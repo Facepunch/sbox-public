@@ -1,4 +1,7 @@
-﻿using System.Collections.Concurrent;
+using Sandbox.Tasks;
+using Sandbox.Diagnostics;
+using System.Threading.Tasks;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -126,7 +129,7 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 		}
 	}
 
-	public record struct Data( SendOrPostCallback Callback, object State, ExpirableSynchronizationContext Source, Sandbox.Engine.GlobalContext Context );
+	public record struct Data( SendOrPostCallback Callback, object State, ExpirableSynchronizationContext Source, object Context );
 
 	private readonly Channel<Data> m_queue = Channel.CreateUnbounded<Data>();
 
@@ -182,14 +185,16 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 		}
 	}
 
+	// Debugger helpers are absent on NativeAOT. Continuations still run; expired contexts
+	// conservatively reject work when its persistence attributes cannot be inspected.
 	private static Type AsyncMethodBuilderCoreType { get; } = typeof( RuntimeHelpers ).Assembly.GetType( "System.Runtime.CompilerServices.AsyncMethodBuilderCore" );
 
-	private static Func<Action, Action> TryGetStateMachineForDebugger { get; } = AsyncMethodBuilderCoreType
-		.GetMethod( nameof( TryGetStateMachineForDebugger ), BindingFlags.Static | BindingFlags.NonPublic )
+	private static Func<Action, Action> TryGetStateMachineForDebugger { get; } = AsyncMethodBuilderCoreType?
+		.GetMethod( nameof( TryGetStateMachineForDebugger ), BindingFlags.Static | BindingFlags.NonPublic )?
 		.CreateDelegate<Func<Action, Action>>();
 
-	private static Func<Action, Task> TryGetContinuationTask { get; } = AsyncMethodBuilderCoreType
-		.GetMethod( nameof( TryGetContinuationTask ), BindingFlags.Static | BindingFlags.NonPublic )
+	private static Func<Action, Task> TryGetContinuationTask { get; } = AsyncMethodBuilderCoreType?
+		.GetMethod( nameof( TryGetContinuationTask ), BindingFlags.Static | BindingFlags.NonPublic )?
 		.CreateDelegate<Func<Action, Task>>();
 
 	private static readonly Regex StateMachineMethodNameRegex = new Regex( @"^<(?<name>[^>]+)>d__[0-9]+(`[0-9]+)?$" );
@@ -227,8 +232,8 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 				.GetValue( action.Target );
 		}
 
-		var task = TryGetContinuationTask( action );
-		var moveNext = TryGetStateMachineForDebugger( action );
+		var task = TryGetContinuationTask?.Invoke( action );
+		var moveNext = TryGetStateMachineForDebugger?.Invoke( action );
 
 		stateMachine = moveNext?.Target as IAsyncStateMachine;
 		isCancelled = task?.IsCanceled ?? false;
@@ -376,7 +381,7 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 		var target = GetCurrentContext();
 		if ( target.IsClosed ) return;
 
-		var data = new Data( d, state, isCancelled ? this : target, Sandbox.Engine.GlobalContext.Current );
+		var data = new Data( d, state, isCancelled ? this : target, TaskServices.Current() );
 
 		target.m_queue.Writer.TryWrite( data );
 	}
@@ -450,7 +455,7 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 		if ( m_queue.Reader.Count == 0 ) return;
 
 		using var cpu = CpuContinuations.Start();
-		var profiling = Profiler.ScopesActive;
+		var profiling = ProfileServices.ScopesActive();
 		var maxProcess = m_queue.Reader.Count + 8;
 		var oldContext = Current;
 		SetSynchronizationContext( this );
@@ -479,8 +484,8 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 					_executingJobs.Enqueue( job );
 				}
 
-				var enterContext = data.Context is not null && data.Context != Sandbox.Engine.GlobalContext.Current;
-				var contextScope = enterContext ? new Sandbox.Engine.GlobalContext.GlobalContextScope( data.Context ) : default;
+				var enterContext = data.Context is not null && data.Context != TaskServices.Current();
+				var contextScope = enterContext ? new TaskContextScope( data.Context ) : default;
 
 				try
 				{
@@ -549,7 +554,7 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 		ProfileScope scope = null;
 		try
 		{
-			if ( TryGetStateMachineForDebugger( action )?.Target is IAsyncStateMachine machine )
+			if ( TryGetStateMachineForDebugger?.Invoke( action )?.Target is IAsyncStateMachine machine )
 				scope = StateMachineProfileScope( machine.GetType() );
 		}
 		catch ( Exception ) { } // Runtime-internal name discovery must never prevent a continuation from running.

@@ -203,7 +203,7 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	/// </summary>
 	internal virtual bool CanBeSharedWith( MemberInfo member )
 	{
-		return MemberInfo is { } info && info.MetadataToken == member.MetadataToken && info.Module == member.Module
+		return MemberInfo is { } info && info.HasSameMetadataDefinitionAs( member )
 			&& Attributes is not null && !HasMemberAttribute;
 	}
 

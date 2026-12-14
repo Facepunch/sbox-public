@@ -1,4 +1,4 @@
-﻿using static Sandbox.Diagnostics.PerformanceStats;
+
 
 namespace Sandbox.Diagnostics;
 
@@ -9,8 +9,7 @@ public static unsafe class Performance
 	/// </summary>
 	public static ScopeSection Scope( string title )
 	{
-		if ( Application.IsUnitTest ) return default;
-		return Timings.Get( title ).Scope();
+		return PerformanceServices.Start( title );
 	}
 
 	/// <summary>
@@ -18,10 +17,10 @@ public static unsafe class Performance
 	/// </summary>
 	public ref struct ScopeSection
 	{
-		internal Timings Source;
+		internal IPerformanceTiming Source;
 		internal ProfileScope.Instance CpuSample;
 		// The scope that was open on this thread when this one opened, open again once this one closes.
-		internal Timings Outer;
+		internal IPerformanceTiming Outer;
 		internal FastTimer Timer;
 		// Snapshot of total GC pause ticks at scope open so we can subtract
 		// GC pause time from this scope's elapsed (keeping per-system times accurate).

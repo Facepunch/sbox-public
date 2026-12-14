@@ -1,6 +1,8 @@
-﻿using System.Threading;
+using System.Threading;
 using System.Threading.Channels;
-using Sandbox.Engine;
+using Sandbox.Tasks;
+using Sandbox.Diagnostics;
+using System.Threading.Tasks;
 
 namespace Sandbox;
 
@@ -13,7 +15,7 @@ public static class MainThread
 	static readonly ProfileScope CpuActions = new( "Tasks.RunQueuedActions" );
 
 	static Channel<IDisposable> Disposables = Channel.CreateUnbounded<IDisposable>();
-	static Channel<(Action Method, GlobalContext Context)> Actions = Channel.CreateUnbounded<(Action, GlobalContext)>();
+	static Channel<(Action Method, object Context)> Actions = Channel.CreateUnbounded<(Action, object)>();
 
 	/// <summary>
 	/// Wait to execute on the main thread
@@ -97,7 +99,7 @@ public static class MainThread
 			return;
 		}
 
-		Actions.Writer.TryWrite( (method, GlobalContext.Current) );
+		Actions.Writer.TryWrite( (method, TaskServices.Current()) );
 	}
 
 	/// <summary>
@@ -108,12 +110,12 @@ public static class MainThread
 		using var cpu = CpuActions.Start();
 		ThreadSafe.AssertIsMainThread();
 
-		var profiling = Profiler.ScopesActive;
+		var profiling = ProfileServices.ScopesActive();
 		while ( Actions.Reader.TryRead( out var action ) )
 		{
 			try
 			{
-				using var scope = new GlobalContext.GlobalContextScope( action.Context );
+				using var scope = new TaskContextScope( action.Context );
 				using var callback = profiling ? ProfileCallbackScopes.ForMethod( action.Method.Method ).Start() : default;
 				action.Method();
 			}

@@ -81,13 +81,13 @@ internal static class DLLImportResolver
 			_ => libraryName
 		};
 
-		if ( NativeLibrary.TryLoad( Path.Combine( NetCore.NativeDllPath, nativeName ), out var handle ) )
+		if ( NativeLibrary.TryLoad( Path.Combine( NativeLibraryPaths.Current, nativeName ), out var handle ) )
 		{
 			return handle;
 		}
 
 		// Our own Linux and macOS libraries are named the usual way (libmeshopt.so)
-		if ( !OperatingSystem.IsWindows() && NativeLibrary.TryLoad( Path.Combine( NetCore.NativeDllPath, $"lib{nativeName}" ), out handle ) )
+		if ( !OperatingSystem.IsWindows() && NativeLibrary.TryLoad( Path.Combine( NativeLibraryPaths.Current, $"lib{nativeName}" ), out handle ) )
 		{
 			return handle;
 		}

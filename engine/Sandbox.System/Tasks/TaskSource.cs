@@ -1,4 +1,6 @@
-﻿using Sandbox.Engine;
+using Sandbox.Tasks;
+using Sandbox.Diagnostics;
+using System.Threading.Tasks;
 using System.Threading;
 
 namespace Sandbox;
@@ -9,7 +11,7 @@ namespace Sandbox;
 public static class GameTask
 {
 
-	private static TaskSource source => GlobalContext.Current.TaskSource;
+	private static TaskSource source => TaskServices.Source();
 
 	/// <inheritdoc cref="TaskSource.Yield"/>
 	public static Task Yield() => source.Yield();
@@ -119,7 +121,7 @@ public static class GameTask
 [Expose]
 public struct TaskSource
 {
-	private static CancellationTokenSource currentGenerationCts => GlobalContext.Current.CancellationTokenSource;
+	private static CancellationTokenSource currentGenerationCts => TaskServices.CancellationSource();
 
 	internal static CancellationToken Cancellation => currentGenerationCts.Token;
 

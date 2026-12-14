@@ -1,4 +1,4 @@
-﻿namespace NativeEngine
+namespace NativeEngine
 {
 	internal enum ButtonCode : int
 	{

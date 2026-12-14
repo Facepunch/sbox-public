@@ -1,4 +1,4 @@
-﻿using Sandbox.Utility;
+using Sandbox.Utility;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -9,7 +9,7 @@ namespace Sandbox.Diagnostics;
 
 public static partial class PerformanceStats
 {
-	public sealed class Timings
+	public sealed class Timings : IPerformanceTiming
 	{
 		internal static ConcurrentDictionary<string, Timings> All = new( StringComparer.OrdinalIgnoreCase );
 
@@ -211,10 +211,12 @@ public static partial class PerformanceStats
 			};
 		}
 
+		void IPerformanceTiming.ScopeFinished( Performance.ScopeSection scope ) => ScopeFinished( scope );
+
 		internal void ScopeFinished( ScopeSection section )
 		{
 			var elapsedTicks = section.Timer.ElapsedTicks;
-			Closed( section.Outer );
+			Closed( (Timings)section.Outer );
 			// Back to the depth it opened at, so a scope left open inside this one can't keep the count up
 			_openCounts[_index] = section.Depth;
 

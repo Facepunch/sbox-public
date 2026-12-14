@@ -1,4 +1,4 @@
-﻿internal static class NetCore
+internal static class NetCore
 {
 	// Keep the native runtime and its allocator alive for the process. On Windows this also keeps its native sentry.dll
 	// ahead of the managed Sentry.dll in the loader: after an unload, the managed assembly shadows tier0's dependency.
@@ -8,18 +8,12 @@
 	/// The native dll folder relative to a game folder, e.g bin/win64/. <see cref="NativeDllPath"/> is made absolute once
 	/// interop initializes, so look for a game folder's native dlls with this instead.
 	/// </summary>
-	internal static string DefaultNativeDllPath => true switch
-	{
-		_ when OperatingSystem.IsWindows() => "bin/win64/",
-		_ when OperatingSystem.IsLinux() => "bin/linuxsteamrt64/",
-		_ when OperatingSystem.IsMacOS() => "bin/osxarm64/",
-		_ => throw new PlatformNotSupportedException()
-	};
+	internal static string DefaultNativeDllPath => Sandbox.NativeLibraryPaths.Default;
 
 	/// <summary>
 	/// Interop will try to load dlls from this path, e.g bin/win64/
 	/// </summary>
-	internal static string NativeDllPath { get; set; } = DefaultNativeDllPath;
+	internal static string NativeDllPath { get => Sandbox.NativeLibraryPaths.Current; set => Sandbox.NativeLibraryPaths.Current = value; }
 
 	/// <summary>
 	/// Full path to one of our own executables sitting alongside this one, e.g. "sbox-dev" →
@@ -27,12 +21,7 @@
 	/// the full path: without UseShellExecute the working directory isn't searched, and with
 	/// it Linux hands the file to xdg-open, which opens a browser instead of running it.
 	/// </summary>
-	internal static string GetExecutablePath( string baseName )
-	{
-		var fileName = OperatingSystem.IsWindows() ? $"{baseName}.exe" : baseName;
-
-		return System.IO.Path.Combine( AppContext.BaseDirectory, fileName );
-	}
+	internal static string GetExecutablePath( string baseName ) => Sandbox.NativeLibraryPaths.GetExecutablePath( baseName );
 
 	/// <summary>
 	/// From here we'll open the native dlls and inject our function pointers into them,

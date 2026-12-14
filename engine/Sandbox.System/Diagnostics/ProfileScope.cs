@@ -31,7 +31,7 @@ public sealed class ProfileScope
 	/// </summary>
 	public static Instance Open( string name, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0 )
 	{
-		if ( !Profiler.ScopesActive ) return default;
+		if ( !ProfileServices.ScopesActive() ) return default;
 		return new ProfileScope( name, file, line ).Start();
 	}
 
@@ -45,18 +45,18 @@ public sealed class ProfileScope
 	/// Begin a scope with a short label for this instance, like the object it works on. Labels are interned, so keep their variety small.
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	internal Instance Start( string label ) => Profiler.ScopesActive ? new( Begin( label ) ) : default;
+	internal Instance Start( string label ) => ProfileServices.ScopesActive() ? new( Begin( label ) ) : default;
 
 	/// <summary>
 	/// Begin a scope on this thread for a caller that can't hold an <see cref="Instance"/>, like a zone opened and closed by
 	/// separate calls: a token for <see cref="End"/>, 0 while nothing profiles.
 	/// </summary>
-	internal ulong BeginToken() => Profiler.ScopesActive ? Begin( null ) : 0;
+	internal ulong BeginToken() => ProfileServices.ScopesActive() ? Begin( null ) : 0;
 
 	/// <summary>End a scope <see cref="BeginToken"/> began, on the thread that began it.</summary>
 	internal static void End( ulong token )
 	{
-		if ( token != 0 ) NativeEngine.Profiler.End( token );
+		if ( token != 0 ) ProfileServices.End( token );
 	}
 
 	ulong Begin( string label )
@@ -64,21 +64,21 @@ public sealed class ProfileScope
 		var id = Volatile.Read( ref _id );
 		if ( id == 0 ) id = Register();
 		if ( id < 0 ) return 0;
-		if ( !t_attached && Profiler.IsRecording && !Attach() ) return 0;
-		return NativeEngine.Profiler.Begin( (uint)id, Profiler.Label( label ) );
+		if ( !t_attached && ProfileServices.IsRecording() && !Attach() ) return 0;
+		return ProfileServices.Begin( (uint)id, ProfileServices.Label( label ) );
 	}
 
 	[ThreadStatic] static bool t_attached;
 
 	// Begin runs without a GC transition, so a recording thread's ring is claimed and allocated here first
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	static bool Attach() => t_attached = NativeEngine.Profiler.AttachThread();
+	static bool Attach() => t_attached = ProfileServices.AttachThread();
 
 	[MethodImpl( MethodImplOptions.NoInlining )]
 	int Register()
 	{
 		// Native registration deduplicates racing threads and hotloaded copies
-		var id = (int)NativeEngine.Profiler.RegisterScope( _name, _file, _line );
+		var id = (int)ProfileServices.RegisterScope( _name, _file, _line );
 		if ( id == 0 ) id = -1; // Registry full, don't retry every time
 		Volatile.Write( ref _id, id );
 		return id;
@@ -93,7 +93,7 @@ public sealed class ProfileScope
 		public void Dispose()
 		{
 			if ( _token == 0 ) return;
-			NativeEngine.Profiler.End( _token );
+			ProfileServices.End( _token );
 			_token = 0;
 		}
 	}

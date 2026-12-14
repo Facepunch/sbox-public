@@ -1,4 +1,6 @@
-﻿using Sandbox.Engine;
+using Sandbox.Tasks;
+using Sandbox.Diagnostics;
+using System.Threading.Tasks;
 using Sandbox.Utility;
 using System.Threading;
 
@@ -87,10 +89,9 @@ internal static partial class SyncContext
 
 		while ( !task.IsCompleted )
 		{
-			SteamNative.Runtime.RunCallbacks();
-			EngineLoop.RunAsyncTasks();
+			TaskServices.Pump();
 			Thread.Yield();
-			IToolsDll.Current?.Spin();
+			TaskServices.Spin();
 		}
 
 		if ( task.Exception != null )
@@ -106,8 +107,7 @@ internal static partial class SyncContext
 
 		while ( !task.IsCompleted )
 		{
-			SteamNative.Runtime.RunCallbacks();
-			EngineLoop.RunAsyncTasks();
+			TaskServices.Pump();
 			Thread.Yield();
 		}
 

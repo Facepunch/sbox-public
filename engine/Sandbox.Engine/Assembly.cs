@@ -1,4 +1,4 @@
-﻿global using Sandbox;
+global using Sandbox;
 global using Sandbox.Diagnostics;
 global using Sandbox.Physics;
 global using Sandbox.Tasks;
@@ -37,3 +37,24 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo( typeof( BaseFileSystem ) )]
 [assembly: TypeForwardedTo( typeof( FileWatch ) )]
 
+
+[assembly: TypeForwardedTo( typeof( IJsonConvert ) )]
+[assembly: TypeForwardedTo( typeof( AutoGenerateAttribute ) )]
+[assembly: TypeForwardedTo( typeof( FGDTypeAttribute ) )]
+[assembly: TypeForwardedTo( typeof( ResourceTypeAttribute ) )]
+[assembly: TypeForwardedTo( typeof( BitFlagsAttribute ) )]
+[assembly: TypeForwardedTo( typeof( AssetPathAttribute ) )]
+[assembly: TypeForwardedTo( typeof( ImageAssetPathAttribute ) )]
+[assembly: TypeForwardedTo( typeof( FilePathAttribute ) )]
+[assembly: TypeForwardedTo( typeof( TextureImagePathAttribute ) )]
+[assembly: TypeForwardedTo( typeof( MapAssetPathAttribute ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Diagnostics.ProfileScope ) )]
+[assembly: TypeForwardedTo( typeof( TaskSource ) )]
+[assembly: TypeForwardedTo( typeof( GameTask ) )]
+[assembly: TypeForwardedTo( typeof( MainThread ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Tasks.SyncTask ) )]
+[assembly: TypeForwardedTo( typeof( Time ) )]
+[assembly: TypeForwardedTo( typeof( ITagSet ) )]
+[assembly: TypeForwardedTo( typeof( MouseButtons ) )]
+[assembly: TypeForwardedTo( typeof( KeyboardModifiers ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Diagnostics.Performance ) )]

@@ -14,6 +14,16 @@ public static class Application
 	/// </summary>
 	internal static bool IsInitialized { get; private set; }
 
+	/// <summary>Panel applications that run directly on Borealis, without the Source 2 engine.</summary>
+	[System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition( "Sandbox.Application.IsManagedOnly" )]
+	internal static bool IsManagedOnly => IsStandalonePanelBuild || isManagedOnly;
+	private static bool isManagedOnly;
+	internal static void SetManagedOnly( bool value ) => isManagedOnly = value;
+
+	/// <summary>Publish-time restriction for apps containing only precompiled panels, without scenes or addon code.</summary>
+	[System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition( "Sandbox.Application.IsStandalonePanelBuild" )]
+	internal static bool IsStandalonePanelBuild => AppContext.TryGetSwitch( "Sandbox.Application.IsStandalonePanelBuild", out var enabled ) && enabled;
+
 	/// <summary>
 	/// True while AppSystem.Shutdown is tearing down static resource references and native subsystems.
 	/// </summary>

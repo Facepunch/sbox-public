@@ -1,4 +1,4 @@
-﻿
+
 namespace Sandbox;
 
 /// <summary>
