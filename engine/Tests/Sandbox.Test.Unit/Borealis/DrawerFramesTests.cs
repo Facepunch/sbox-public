@@ -20,7 +20,8 @@ public class DrawerFramesTests
 		{
 			try { marked?.Invoke(); body(); }
 			catch ( Exception e ) { failure = e; }
-		} ) { IsBackground = true };
+		} )
+		{ IsBackground = true };
 		thread.Start();
 		Assert.IsTrue( thread.Join( TimeSpan.FromSeconds( 30 ) ), "thread didn't finish" );
 		if ( failure is not null ) throw new AssertFailedException( failure.Message, failure );
