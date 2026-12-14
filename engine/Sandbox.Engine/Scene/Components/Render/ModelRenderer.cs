@@ -243,7 +243,8 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		var model = Model ?? Model.Load( "models/dev/box.vmdl" );
 
 		// Lightmapped, it draws a copy of its geometry: one LOD of the body and material group it has
-		var lightmapped = LightmapModel();
+		var authored = UsesAuthoredLightmapUVs;
+		var lightmapped = authored ? null : LightmapModel();
 
 		_sceneObject.ColorTint = Tint;
 		_sceneObject.Model = lightmapped ?? model;
@@ -271,7 +272,8 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 			_sceneObject.SetMaterialOverride( MaterialOverride );
 		}
 
-		_sceneObject.SetLightmap( lightmapped is null ? null : Lightmap.VisibleTextures );
+		var bake = authored ? Scene?.Lightmap : lightmapped is null ? null : Lightmap;
+		_sceneObject.SetLightmap( bake?.VisibleTextures );
 	}
 
 	protected override void OnEnabled()

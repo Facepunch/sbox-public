@@ -143,6 +143,10 @@ public class TestGameTextureResource : ResourceLoader<TestGameMount>
 /// </summary>
 public class TestGameSceneResource : SceneLoader<TestGameMount>
 {
+	public int ShutdownCount { get; private set; }
+
+	protected override void OnShutdown() => ShutdownCount++;
+
 	protected override void BuildScene()
 	{
 		var root = new GameObject( true, "MountedRoot" );

@@ -7,15 +7,9 @@ namespace Sandbox;
 
 internal static partial class VmdlImporter
 {
-	internal static Model Load( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial )
-	{
-		ThreadSafe.AssertIsMainThread();
-		return Prepare( name, bytes, readResource, resolveMaterial ).Last();
-	}
-
 	// Decode the resource and its dependencies on a worker. Native meshes, surfaces and
 	// materials are only touched when the caller publishes the model on the main thread.
-	internal static IEnumerable<Model> Prepare( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial )
+	internal static IEnumerable<Model> Prepare( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial, Func<uint, Surface> resolveSurface = null )
 	{
 		ArgumentNullException.ThrowIfNull( resolveMaterial );
 		var bodies = new List<Dictionary<string, object>>();
@@ -38,22 +32,22 @@ internal static partial class VmdlImporter
 			}
 		}
 
-		return CreateSteps( name, file, import, bodies, draws, resolveMaterial );
+		return CreateSteps( name, file, import, bodies, draws, resolveMaterial, resolveSurface );
 	}
 
 	// Null marks a safe pause between native operations. The last step returns the complete model.
 	static IEnumerable<Model> CreateSteps( string name, ModelFile file, ModelFile.ImportData import,
 		List<Dictionary<string, object>> bodies, List<(string Material, Action<ModelBuilder, Material> Add)> draws,
-		Func<string, Material> resolveMaterial )
+		Func<string, Material> resolveMaterial, Func<uint, Surface> resolveSurface )
 	{
 		ThreadSafe.AssertIsMainThread();
 		var builder = Model.Builder.WithName( name );
-		int bodyCount = 0;
+		int bodyCount = 0, surfaceOffset = 0;
 		Dictionary<int, Vector3> massCenters = null;
 		Dictionary<string, string> clothParents = null;
 		foreach ( var body in bodies )
 		{
-			bodyCount += AddPhysics( builder, body, bodyCount, ref massCenters );
+			bodyCount += AddPhysics( builder, body, bodyCount, ref massCenters, resolveSurface, ref surfaceOffset );
 			ReadClothParents( body, ref clothParents );
 			yield return null;
 		}
@@ -102,7 +96,7 @@ internal static partial class VmdlImporter
 				parentName );
 		}
 
-		var hitboxProperties = AddHitboxes( builder, import.HitboxSets );
+		var hitboxProperties = AddHitboxes( builder, import.HitboxSets, resolveSurface );
 
 		yield return null;
 		foreach ( var (path, add) in draws )

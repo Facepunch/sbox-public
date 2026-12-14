@@ -14,7 +14,7 @@ public sealed class SkeletonBuilder
 
 	public SkeletonBuilder() { }
 
-	// CompiledAnimation.Read owns the data until its callback returns.
+	// The compiled data is borrowed for the duration of CreateSkeleton.
 	internal SkeletonBuilder( KeyValues3 data ) => compiledData = data;
 
 	/// <summary>Add a secondary rig, optionally attached to a previously added bone.</summary>

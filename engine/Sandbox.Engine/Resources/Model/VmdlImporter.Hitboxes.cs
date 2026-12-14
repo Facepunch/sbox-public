@@ -6,7 +6,7 @@ namespace Sandbox;
 
 internal static partial class VmdlImporter
 {
-	static List<(string Set, int Index, int Shape, bool TranslationOnly)> AddHitboxes( ModelBuilder builder, List<Dictionary<string, object>> sets )
+	static List<(string Set, int Index, int Shape, bool TranslationOnly)> AddHitboxes( ModelBuilder builder, List<Dictionary<string, object>> sets, Func<uint, Surface> resolveSurface )
 	{
 		var properties = new List<(string, int, int, bool)>();
 		var builders = new Dictionary<string, HitboxSetBuilder>( StringComparer.OrdinalIgnoreCase );
@@ -44,6 +44,8 @@ internal static partial class VmdlImporter
 					4 => set.AddHull( name, bone, hull.Select( p => (Vector3)Kv.Vector3( p ) ).ToArray() ),
 					_ => throw new InvalidDataException( $"Unsupported hitbox shape {shape} on {name}" )
 				};
+				if ( !string.IsNullOrEmpty( surface ) && resolveSurface?.Invoke( new StringToken( surface ).Value ) is { } resolved )
+					surface = resolved.PhysicsName;
 				hitbox.WithSurface( surface );
 				if ( tags is not null )
 					foreach ( var tag in tags.OfType<string>() ) hitbox.AddTag( tag );

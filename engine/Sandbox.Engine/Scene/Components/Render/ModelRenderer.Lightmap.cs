@@ -15,9 +15,12 @@ public partial class ModelRenderer
 	/// </summary>
 	internal BakedLightmap Lightmap => LightmapOffset is not null && CanLightmap && Scene?.Lightmap is { LuxelSize: > 0 } baked ? baked : null;
 
+	/// <summary>Use the model's existing lightmap UVs instead of generating a new unwrap.</summary>
+	protected virtual bool UsesAuthoredLightmapUVs => false;
+
 	internal void UpdateLightmap()
 	{
-		if ( LightmapOffset is not null ) UpdateObject();
+		if ( UsesAuthoredLightmapUVs || LightmapOffset is not null ) UpdateObject();
 	}
 
 	/// <summary>

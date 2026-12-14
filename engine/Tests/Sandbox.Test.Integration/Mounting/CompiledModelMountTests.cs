@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using Sandbox.Mounting;
+using Sandbox.Resources;
+using System.Text.Json.Nodes;
 using ColorFormat = Borealis.Source2.Models.ColorFormat;
 
 namespace MountingTests;
@@ -11,6 +13,55 @@ namespace MountingTests;
 [TestClass]
 public class CompiledModelMountTests
 {
+	sealed class Source( Material material, Dictionary<string, byte[]> files = null ) : IModelSource
+	{
+		public byte[] ReadDependency( string path ) => files?.GetValueOrDefault( path );
+		public Material ResolveMaterial( string path ) => material;
+		public Surface ResolveSurface( uint hash ) => null;
+	}
+
+	[TestMethod]
+	public void PhysicsGroupsKeepTheirOwnSurfaceIndices()
+	{
+		static byte[] Compile( JsonObject data )
+		{
+			var writer = new ResourceWriter();
+			writer.SetDataBlock( ResourceTests.AnimationResourceGuidTests.CompileData( data ) );
+			return writer.ToArray();
+		}
+
+		var bytes = Compile( new JsonObject { ["m_refPhysicsData"] = new JsonArray( "a.vphys", "b.vphys" ) } );
+		var groups = CompiledModel.ReadPhysics( bytes, new Source( null, new()
+		{
+			["a.vphys"] = Compile( new JsonObject { ["m_name"] = "a" } ),
+			["b.vphys"] = Compile( new JsonObject { ["m_name"] = "b" } )
+		} ) );
+		CollectionAssert.AreEqual( new[] { "a", "b" }, groups.Select( group => (string)group["m_name"] ).ToArray() );
+
+		var mesh = new Dictionary<string, object>
+		{
+			["m_Vertices"] = new object[] { new object[] { 0, 0, 0 }, new object[] { 1, 0, 0 }, new object[] { 0, 1, 0 } },
+			["m_Triangles"] = new object[] { new Dictionary<string, object> { ["m_nIndex"] = new object[] { 0, 1, 2 } } },
+			["m_Materials"] = new byte[] { 1 }
+		};
+		var body = new PhysicsBodyBuilder();
+		CompiledModel.AddCollisionMesh( body, mesh, surfaceCount: 2, surfaceOffset: 3 );
+		Assert.AreEqual( (byte)4, body.Meshes.Single().Materials.Single() );
+
+		CompiledModel.AddCollisionMesh( body, mesh, surfaceCount: 2, surfaceOffset: 254 );
+		Assert.AreEqual( byte.MaxValue, body.Meshes.Last().Materials.Single() );
+
+		// Bad or unrepresentable triangle overrides must not discard the mesh.
+		CompiledModel.AddCollisionMesh( body, mesh, surfaceCount: 1 );
+		CompiledModel.AddCollisionMesh( body, mesh, surfaceCount: 2, surfaceOffset: 255 );
+		mesh["m_Materials"] = new object[] { 256 };
+		CompiledModel.AddCollisionMesh( body, mesh, surfaceCount: 257 );
+		mesh["m_Materials"] = new byte[] { 0, 1 };
+		CompiledModel.AddCollisionMesh( body, mesh, surfaceCount: 2 );
+		Assert.AreEqual( 6, body.Meshes.Count );
+		Assert.IsTrue( body.Meshes.Skip( 2 ).All( m => m.Indices.Length == 3 && m.Materials.Length == 0 ) );
+	}
+
 	struct WeightedVertex
 	{
 		[VertexLayout.Position] public Vector3 Position;
@@ -42,9 +93,16 @@ public class CompiledModelMountTests
 		// Byte index 1 addresses the second palette entry, model bone 256.
 		mesh.Buffers.BonePalette = [0, 256];
 		var source = builder.AddMesh( mesh ).Create();
-		var model = VmdlImporter.Load( "test_skin.vmdl", source.SaveToVmdl(), _ => null, _ => material );
+		var bytes = source.SaveToVmdl();
+		var dependencies = new Source( material );
+		var draw = CompiledModel.Read( bytes, dependencies ).Draws.Single();
+		Assert.AreEqual( Vector3.Forward, draw.GetPosition( draw.GetIndex( 1 ) ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => draw.GetIndex( draw.IndexCount ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => draw.GetPosition( -1 ) );
+
+		var model = CompiledModel.Load( "test_skin.vmdl", bytes, dependencies );
 		var imported = ModelFile.Read( model.SaveToVmdl(), null );
-		var originalFile = ModelFile.Read( source.SaveToVmdl(), null );
+		var originalFile = ModelFile.Read( bytes, null );
 		CollectionAssert.AreEqual( originalFile.Skeleton.Positions.ToArray(), imported.Skeleton.Positions.ToArray() );
 		CollectionAssert.AreEqual( new[] { 0, 256 }, imported.MeshBoneToModelBone( 0 ) );
 		var saved = imported.Meshes.Single();
@@ -122,7 +180,7 @@ public class CompiledModelMountTests
 			native.AddRunTimeAttachment( "weighted", "root", Vector3.Zero, Rotation.Identity, 0.25f, true );
 			native.AddRunTimeAttachment( "weighted", "child", Vector3.Zero, Rotation.Identity, 0.75f, true );
 		} );
-		var model = VmdlImporter.Load( "test_constraints.vmdl", source.SaveToVmdl(), _ => null, _ => material );
+		var model = CompiledModel.Load( "test_constraints.vmdl", source.SaveToVmdl(), new Source( material ) );
 		var constraints = model.GetJson( "BoneConstraintList" );
 		Assert.IsNotNull( constraints );
 		Assert.AreEqual( source.GetJson( "BoneConstraintList" ), constraints );

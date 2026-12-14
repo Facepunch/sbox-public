@@ -1,5 +1,5 @@
 using Borealis.Source2.Sounds;
-using Sandbox.Mounting.Source2;
+using Sandbox.Mounting;
 using Sandbox.Resources;
 using System;
 using System.Buffers.Binary;
@@ -37,14 +37,16 @@ public class MountedSoundTests
 		Assert.AreEqual( (1, 3), (resource.LoopStart, resource.LoopEnd) );
 		Assert.ThrowsException<InvalidDataException>( () => SoundResource.Read( bytes[..^1] ) );
 
-		var sound = SoundLoader.ReadSound( $"mount://test/{Guid.NewGuid():N}.vsnd", bytes );
+		var compiled = CompiledSound.Read( bytes );
+		Assert.ThrowsException<InvalidOperationException>( () => compiled.CreateFromOpusPackets( "pcm.vsnd", [], 0 ) );
+		var sound = compiled.Create( $"mount://test/{Guid.NewGuid():N}.vsnd" );
 		CollectionAssert.AreEqual( new short[] { 1, 2, 3, 4 }, await sound.GetSamplesAsync() );
 	}
 
 	[TestMethod]
 	public void OpusUsesSeekOffsetsAndTrimsEncoderDelayAndPadding()
 	{
-		static SoundFile Load( int skip, int secondPacket )
+		static SoundFile Load( int skip, bool invalidPacket = false )
 		{
 			var writer = new ResourceWriter { ResourceVersion = 5 };
 			// Two silent 960-frame packets. The header and seek table follow the fixed DATA fields.
@@ -52,7 +54,7 @@ public class MountedSoundTests
 				48000 | (4 << 16) | (1 << 24), -1, 1500, BitConverter.SingleToInt32Bits( 1500f / 48000 ),
 				0, 28, 8, 6, 24, 6, 0, 0,
 				skip, 0,
-				0, 0, secondPacket, 960, 6, 1920
+				0, 0, 3, 960, 6, 1920
 			];
 			var data = new byte[fields.Length * sizeof( int )];
 			for ( int i = 0; i < fields.Length; i++ )
@@ -60,11 +62,21 @@ public class MountedSoundTests
 
 			writer.SetDataBlock( data );
 			writer.SetStreamingData( [0xf8, 0xff, 0xfe, 0xf8, 0xff, 0xfe] );
-			return SoundLoader.ReadSound( $"mount://test/{Guid.NewGuid():N}.vsnd", writer.ToArray() );
+			var bytes = writer.ToArray();
+			var resource = CompiledResource.Read( bytes );
+			Assert.AreEqual( data.Length, resource.GetBlock( "DATA" ).Length );
+			var sound = CompiledSound.Read( bytes );
+			Assert.AreEqual( SoundFormat.Opus, sound.Format );
+			Assert.ThrowsException<InvalidOperationException>( () => sound.Create( "opus.vsnd" ) );
+			Assert.AreEqual( skip, BinaryPrimitives.ReadInt32LittleEndian( sound.WaveHeader ) );
+			var secondPacket = checked((int)sound.SeekTable[2]);
+			Assert.AreEqual( 3, secondPacket );
+			return sound.CreateFromOpusPackets( $"mount://test/{Guid.NewGuid():N}.vsnd",
+				[sound.Samples[..secondPacket], invalidPacket ? ReadOnlyMemory<byte>.Empty : sound.Samples[secondPacket..]], skip );
 		}
 
-		Assert.AreEqual( 1500, Load( 312, 3 ).native.GetSampleCount() );
-		Assert.ThrowsException<InvalidDataException>( () => Load( 312, 7 ) );
-		Assert.ThrowsException<InvalidDataException>( () => Load( 500, 3 ) );
+		Assert.AreEqual( 1500, Load( 312 ).native.GetSampleCount() );
+		Assert.ThrowsException<ArgumentException>( () => Load( 312, invalidPacket: true ) );
+		Assert.ThrowsException<InvalidDataException>( () => Load( 500 ) );
 	}
 }

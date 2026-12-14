@@ -1,8 +1,8 @@
 using Sandbox.Animation;
 using Sandbox.Mounting;
-using Sandbox.Mounting.Source2;
 using Sandbox.Resources;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 
@@ -11,11 +11,11 @@ namespace ResourceTests;
 [TestClass]
 public class MountedAnimationTests
 {
-	static byte[] Compile( JsonObject data )
+	static Dictionary<string, object> Compile( JsonObject data )
 	{
 		var writer = new ResourceWriter();
 		writer.SetDataBlock( AnimationResourceGuidTests.CompileData( data ) );
-		return writer.ToArray();
+		return CompiledResource.Read( writer.ToArray() ).ReadData();
 	}
 
 	[TestMethod]
@@ -26,11 +26,10 @@ public class MountedAnimationTests
 			.AddSecondarySkeleton( defaultWeapon, "root" ).Create( "player.skel" );
 		using var weapon = Skeleton.Builder.AddBone( "root", Transform.Zero ).Create( "alternate_weapon.skel" );
 		var reloadData = AnimationResourceGuidTests.ClipData( weapon.ResourcePath );
-		using var reload = AnimationLoader.ReadClip( "weapon_reload.anim", Compile( reloadData ), path => path == weapon.ResourcePath ? weapon : null );
+		using var reload = CompiledAnimation.CreateClip( "weapon_reload.anim", Compile( reloadData ), weapon );
 		var actorData = AnimationResourceGuidTests.ClipData( actor.ResourcePath );
 		actorData["m_secondaryAnimations"] = new JsonArray( "weapon_reload.anim" );
-		using var clip = AnimationLoader.ReadClip( "player_reload.anim", Compile( actorData ),
-			path => path == actor.ResourcePath ? actor : null, path => path == "weapon_reload.anim" ? reload : null );
+		using var clip = CompiledAnimation.CreateClip( "player_reload.anim", Compile( actorData ), actor, reload );
 
 		Assert.IsTrue( clip.IsBound );
 		Assert.AreEqual( 2, clip.FrameCount );
@@ -75,40 +74,43 @@ public class MountedAnimationTests
 	{
 		using var rig = Skeleton.Builder.AddBone( "root", Transform.Zero ).Create( "events.skel" );
 		var data = AnimationResourceGuidTests.ClipData( rig.ResourcePath );
+		Game.TypeLibrary.AddAssembly( typeof( ProceduralTestEvent ).Assembly, false );
 		data["m_events"] = JsonNode.Parse( """
 			[
-				{ "_class": "CNmFootEvent", "m_flStartTime": { "m_flValue": 0.25 }, "m_flDuration": { "m_flValue": 0.5 }, "m_phase": "RightFootDown" },
-				{ "_class": "CNmCustomEvent", "m_flStartTime": { "m_flValue": 0.75 }, "custom": "payload" },
+				{ "_class": "CFootEvent", "m_startTime": 0.25, "m_duration": 0.5, "m_phase": 2 },
+				{ "_class": "CGenericEvent", "m_name": "AE_MANAGED_EVENT", "m_startTime": 0.25, "m_duration": 0.5,
+				  "m_eventData": { "Type": "ResourceTests.ProceduralTestEvent", "Data": "{\"Message\":\"payload\"}" } },
 				{ "_class": "CGenericEvent", "m_name": "AE_FOOTSTEP", "m_startTime": 0.5, "m_duration": 0 }
 			]
 			""" );
 
-		using var clip = AnimationLoader.ReadClip( "mount://test/events.anim", Compile( data ), _ => rig );
-		var events = clip.GetEvents<ClipEvent>().ToArray();
-		Assert.AreEqual( 2, events.Length );
-		Assert.AreEqual( "CNmFootEvent", events[0].Data.Name );
-		Assert.AreEqual( "RightFootDown", events[0].Data.Fields["m_phase"].ToString() );
+		using var clip = CompiledAnimation.CreateClip( "mount://test/events.anim", Compile( data ), rig );
+		var events = clip.GetEvents<ProceduralTestEvent>().ToArray();
+		Assert.AreEqual( 1, events.Length );
+		Assert.AreEqual( "payload", events[0].Data.Message );
 		Assert.AreEqual( 0.25f, events[0].StartTime );
 		Assert.AreEqual( 0.5f, events[0].Duration );
-		Assert.AreEqual( "payload", events[1].Data.Fields["custom"].ToString() );
-		Assert.AreEqual( 4, clip.native.GetNumEvents() );
+		Assert.AreEqual( 3, clip.native.GetNumEvents() );
 	}
 
 	[TestMethod]
 	public void EmbeddedWeaponClipBindsBothSkeletonsFromBytes()
 	{
 		const string actorPath = "actors/actor.vnmskel", weaponPath = "weapons/weapon.vnmskel";
-		using var weapon = AnimationLoader.ReadSkeleton( "mount://test/weapon.skel", Compile( AnimationResourceGuidTests.SkeletonData() ) );
+		using var weapon = CompiledAnimation.CreateSkeleton( "mount://test/weapon.skel", Compile( AnimationResourceGuidTests.SkeletonData() ) );
 		var actorData = AnimationResourceGuidTests.SkeletonData();
 		actorData["m_secondarySkeletons"] = new JsonArray( new JsonObject { ["m_skeleton"] = weaponPath, ["m_attachToBoneID"] = "root" } );
-		using var actor = AnimationLoader.ReadSkeleton( "mount://test/actor.skel", Compile( actorData ), path => path == weaponPath ? weapon : null );
+		using var actor = CompiledAnimation.CreateSkeleton( "mount://test/actor.skel", Compile( actorData ), weapon );
 		Assert.AreEqual( 1, actor.SecondarySkeletons.Count );
 
 		var data = AnimationResourceGuidTests.ClipData( actorPath );
 		data["m_secondaryAnimations"] = new JsonArray( AnimationResourceGuidTests.ClipData( weaponPath ) );
-		var bytes = Compile( data );
-		Assert.IsNull( AnimationLoader.ReadClip( "mount://test/missing.anim", bytes, path => path == actorPath ? actor : null ) );
-		using var clip = AnimationLoader.ReadClip( "mount://test/buy.anim", bytes, path => path == actorPath ? actor : weapon );
+		var compiled = Compile( data );
+		using var missing = CompiledAnimation.CreateClip( "mount://test/missing.anim", compiled, actor );
+		Assert.IsNull( missing );
+		var embedded = (Dictionary<string, object>)((object[])compiled["m_secondaryAnimations"])[0];
+		using var secondary = CompiledAnimation.CreateClip( "mount://test/secondary.anim", embedded, weapon );
+		using var clip = CompiledAnimation.CreateClip( "mount://test/buy.anim", compiled, actor, secondary );
 		Assert.IsTrue( clip.IsBound );
 		Assert.AreEqual( 2, clip.FrameCount );
 		Assert.AreEqual( 7f, clip.GetLocalTransform( 0, 0 ).Position.x, 0.001f );

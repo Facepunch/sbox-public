@@ -20,7 +20,8 @@ public abstract class ResourceLoader
 	/// </summary>
 	public ResourceType Type { get; private set; }
 
-	internal bool IsShutdown { get; private set; }
+	/// <summary>True once the loader is retired, including while shutdown runs.</summary>
+	protected internal bool IsShutdown { get; private set; }
 	internal event Action ShutdownActions;
 
 	static Dictionary<ResourceType, string> extensions = new()

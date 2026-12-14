@@ -21,12 +21,21 @@ internal static partial class VmdlImporter
 		}
 	}
 
-	static int AddPhysics( ModelBuilder builder, Dictionary<string, object> physics, int bodyOffset, ref Dictionary<int, Vector3> massCenters )
+	static int AddPhysics( ModelBuilder builder, Dictionary<string, object> physics, int bodyOffset, ref Dictionary<int, Vector3> massCenters,
+		Func<uint, Surface> resolveSurface, ref int surfaceOffset )
 	{
 		if ( physics.GetValueOrDefault( "m_parts" ) is not object[] { Length: > 0 } parts ) return 0;
 		var names = physics.GetValueOrDefault( "m_boneNames" ) as object[];
 		var poses = physics.GetValueOrDefault( "m_bindPose" ) as object[];
-		var surfaces = physics.GetValueOrDefault( "m_surfacePropertyHashes" ) as object[];
+		var hashes = physics.GetValueOrDefault( "m_surfacePropertyHashes" ) as object[] ?? [];
+		var surfaces = new Surface[hashes.Length];
+		for ( int slot = 0; slot < hashes.Length; slot++ )
+		{
+			uint hash = unchecked((uint)Kv.Number( hashes[slot] ));
+			surfaces[slot] = resolveSurface?.Invoke( hash ) ?? Surface.All.Values.FirstOrDefault( s => s.NameHash == hash );
+		}
+
+		bool addedTable = false;
 
 		for ( int i = 0; i < parts.Length; i++ )
 		{
@@ -42,8 +51,7 @@ internal static partial class VmdlImporter
 			var firstShape = new[] { "m_spheres", "m_capsules", "m_hulls", "m_meshes" }
 				.SelectMany( key => Kv.Objects( shapes.GetValueOrDefault( key ) ) ).FirstOrDefault();
 			var slot = (int)Kv.Number( firstShape?.GetValueOrDefault( "m_nSurfacePropertyIndex" ) );
-			if ( surfaces?.ElementAtOrDefault( slot ) is { } hash )
-				body.Surface = Surface.All.Values.FirstOrDefault( surface => surface.NameHash == unchecked((uint)Kv.Number( hash )) );
+			body.Surface = surfaces.ElementAtOrDefault( slot );
 			body.SetDamping( (float)Kv.Number( part.GetValueOrDefault( "m_flLinearDamping" ) ), (float)Kv.Number( part.GetValueOrDefault( "m_flAngularDamping" ) ) );
 			foreach ( var entry in Kv.Objects( shapes.GetValueOrDefault( "m_capsules" ) ) )
 			{
@@ -64,9 +72,13 @@ internal static partial class VmdlImporter
 			foreach ( var entry in Kv.Objects( shapes.GetValueOrDefault( "m_meshes" ) ) )
 			{
 				var mesh = (Dictionary<string, object>)entry["m_Mesh"];
-				body.AddMesh( CollisionVertices( mesh ), CollisionTriangles( mesh ), [] );
+				if ( !AddCollisionMesh( body, mesh, surfaces.Length, surfaceOffset ) || addedTable ) continue;
+				foreach ( var surface in surfaces ) builder.AddSurface( surface );
+				addedTable = true;
 			}
 		}
+
+		if ( addedTable ) surfaceOffset += surfaces.Length;
 
 		if ( physics.GetValueOrDefault( "m_joints" ) is object[] { Length: > 0 } joints )
 		{
@@ -96,7 +108,39 @@ internal static partial class VmdlImporter
 		return points;
 	}
 
-	internal static uint[] CollisionTriangles( Dictionary<string, object> mesh )
+	internal static bool AddCollisionMesh( PhysicsBodyBuilder body, Dictionary<string, object> mesh, int surfaceCount, int surfaceOffset )
+	{
+		var triangles = CollisionTriangles( mesh );
+		var materials = TriangleMaterials( mesh.GetValueOrDefault( "m_Materials" ), triangles.Length / 3, surfaceCount, surfaceOffset );
+		body.AddMesh( CollisionVertices( mesh ), triangles, materials );
+		return materials.Length > 0;
+	}
+
+	// Each group numbers surfaces from zero. If its optional triangle table can't be represented
+	// in the combined byte indices, keep the collision geometry and use the body's surface.
+	static byte[] TriangleMaterials( object data, int count, int surfaceCount, int surfaceOffset )
+	{
+		if ( surfaceCount == 0 || surfaceOffset > byte.MaxValue ) return [];
+		int limit = Math.Min( surfaceCount, byte.MaxValue + 1 - surfaceOffset );
+		if ( data is byte[] bytes && bytes.Length == count )
+		{
+			foreach ( var index in bytes )
+				if ( index >= limit ) return [];
+			return surfaceOffset == 0 ? bytes : Array.ConvertAll( bytes, index => (byte)(index + surfaceOffset) );
+		}
+
+		if ( data is not object[] values || values.Length != count ) return [];
+		var materials = new byte[count];
+		for ( int i = 0; i < count; i++ )
+		{
+			var index = Kv.Number( values[i], -1 );
+			if ( !(index >= 0 && index < limit) || index != Math.Truncate( index ) ) return [];
+			materials[i] = (byte)(index + surfaceOffset);
+		}
+		return materials;
+	}
+
+	static uint[] CollisionTriangles( Dictionary<string, object> mesh )
 	{
 		var triangles = mesh["m_Triangles"];
 		if ( triangles is object[] rows )
