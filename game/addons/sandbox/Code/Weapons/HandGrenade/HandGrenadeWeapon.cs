@@ -112,10 +112,7 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 		if ( _redeployPending )
 		{
 			_redeployPending = false;
-			if ( body.Animation.Graph is not null )
-				body.Animation.Parameters.TrySet( "b_deploy", true );
-			else
-				body.Set( "b_deploy", true );
+			body.Animation.Parameters.TrySet( "b_deploy", true );
 		}
 
 		// Arm cocked back while cooking (IsCooking is synced, so everyone sees it). Held a moment past the release so the
@@ -129,18 +126,12 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 		if ( !_throwAnimationPending ) return;
 		_throwAnimationPending = false;
 
-		if ( body.Animation.Graph is not null )
-			body.Animation.Parameters.TrySet( "b_attack", true );
-		else
-			body.Set( "b_attack", true );
+		body.Animation.Parameters.TrySet( "b_attack", true );
 	}
 
 	static void SetBodyCharge( SkinnedModelRenderer body, bool charge )
 	{
-		if ( body.Animation.Graph is not null )
-			body.Animation.Parameters.TrySet( "b_charge", charge );
-		else
-			body.Set( "b_charge", charge );
+		body.Animation.Parameters.TrySet( "b_charge", charge );
 	}
 
 	/// <summary>
@@ -161,10 +152,7 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 			// grenade cooking off with nothing to switch to
 			if ( clearHoldType && stillHeld )
 			{
-				if ( body.Animation.Graph is not null )
-					body.Animation.Parameters.TrySet( "holdtype", "none" );
-				else
-					body.Set( "holdtype", "none" );
+				body.Animation.Parameters.TrySet( "holdtype", "none" );
 			}
 		}
 		_animatedBody = null;

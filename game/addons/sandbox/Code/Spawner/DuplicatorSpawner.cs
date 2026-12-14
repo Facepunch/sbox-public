@@ -381,6 +381,11 @@ public sealed class DuplicatorSpawner : ISpawner
 					if ( !go.IsValid() || go.IsDestroyed ) continue;
 
 					Ownable.Set( go, owner );
+
+					// Constraints can have their own owner, which takes priority over the root.
+					foreach ( var child in go.GetComponentsInChildren<Ownable>( includeDisabled: true, includeSelf: false ) )
+						child.Owner = owner;
+
 					go.NetworkSpawn( true, null );
 				}
 			}

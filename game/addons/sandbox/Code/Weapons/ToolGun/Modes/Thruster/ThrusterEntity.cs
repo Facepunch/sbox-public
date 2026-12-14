@@ -6,6 +6,8 @@
 [Pip( PipCategory.Motion ), Icon( "rocket_launch" )]
 public sealed class ThrusterEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Activate.UsesCreator || Reverse.UsesCreator;
+
 	[Property, Range( 0, 1 )]
 	public GameObject OnEffect { get; set; }
 

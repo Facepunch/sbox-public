@@ -31,7 +31,7 @@
                 {
                     <div class="slot body @(BodyOpen ? "on" : "")" tooltip="Model"
                          onclick=@( () => { if ( BodyOpen ) PickCategory( null ); else OpenBody(); } )>
-                        @if ( WornSkin is { } skin )
+                        @if ( Draft.Body is { } skin )
                         {
                             <div class="worn" style="background-image: url( @AvatarCatalog.IconOf( skin ) );"></div>
                         }
@@ -199,7 +199,7 @@
                             }
                         </div>
 
-                        @if ( WornSkin is { AllowTintSelect: true } skin )
+                        @if ( Draft.Body is { AllowTintSelect: true } skin )
                         {
                             var tint = new Tint( skin );
                             <div class="settings">
@@ -286,9 +286,12 @@
                             <div class="grid @(section.Wide ? "wide" : "")">
                                 @foreach ( var item in section.Items )
                                 {
+                                    var incompatible = !Draft.CanWear( item );
+                                    var reason = incompatible ? $"{item.Title} - {Draft.Body.Title} can't wear this item" : null;
+
                                     @if ( section.Market )
                                     {
-                                        <div class="item market @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@item.Title - find it on the Steam Market"
+                                        <div class="item market @(incompatible ? "incompatible" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? $"{item.Title} - find it on the Steam Market")"
                                              onclick=@( () => OpenOnMarket( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
                                         </div>
@@ -299,7 +302,7 @@
                                         var owned = AvatarCatalog.OwnedCount( item );
                                         var carted = definition is null ? 0 : Cart.Count( definition );
 
-                                        <div class="item @(owned > 0 ? "owned" : "locked") @(carted > 0 ? "carted" : "") @(Viewing == item ? "picked" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@TileTip( item )"
+                                        <div class="item @(incompatible ? "incompatible" : "") @(owned > 0 ? "owned" : "locked") @(carted > 0 ? "carted" : "") @(Viewing == item ? "picked" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? TileTip( item ))"
                                              onclick=@( () => OpenItem( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
 
@@ -341,7 +344,7 @@
                                     }
                                     else
                                     {
-                                        <div class="item @(Draft.IsWorn( item ) ? "worn" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@TileTip( item )"
+                                        <div class="item @(incompatible ? "incompatible unavailable" : "") @(Draft.IsWorn( item ) ? "worn" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? TileTip( item ))"
                                              onclick=@( () => Toggle( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
 
@@ -633,7 +636,7 @@
 
     void Hover( Clothing item )
     {
-        if ( Hovered == item ) return;
+        if ( Hovered == item || !Draft.CanWear( item ) ) return;
 
         Hovered = item;
         if ( Viewing is null && Picked is null && !Draft.IsWorn( item ) )

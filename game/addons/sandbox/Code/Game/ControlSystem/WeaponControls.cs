@@ -5,6 +5,8 @@
 [Title( "Weapon Controls" ), Group( "Sandbox" ), Icon( "sports_esports" )]
 public sealed class WeaponControls : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => ShootInput.UsesCreator || SecondaryInput.UsesCreator;
+
 	/// <summary>The input that fires the primary attack when this weapon is controlled via a seat.</summary>
 	[Property, ClientEditable, Group( "#entity.group.input" ), Title( "#input.action.attack1" ), Description( "#weapon.setting.primary.description" )]
 	public ClientInput ShootInput { get; set; }
@@ -65,12 +67,11 @@ public sealed class WeaponControls : Component, IPlayerControllable
 		var weapon = Weapon;
 		if ( !weapon.IsValid() ) return;
 
-		var player = ControlContext.Player;
 		if ( weapon.PrimaryAutomatic ? ShootInput.Down() : ShootInput.Pressed() )
-			Fire( weapon, player, primary: true );
+			Fire( weapon, ShootInput.Controller.Player, primary: true );
 
 		if ( weapon.IsValid() && (weapon.SecondaryAutomatic ? SecondaryInput.Down() : SecondaryInput.Pressed()) )
-			Fire( weapon, player, primary: false );
+			Fire( weapon, SecondaryInput.Controller.Player, primary: false );
 	}
 
 	void Fire( BaseCombatWeapon weapon, Player player, bool primary )

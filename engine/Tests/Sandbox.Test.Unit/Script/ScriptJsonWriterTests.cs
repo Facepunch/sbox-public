@@ -344,14 +344,14 @@ public class ScriptJsonWriterTests
 	}
 
 	/// <summary>
-	/// A script class over a package's <c>JsonWrite</c> in a script file: small files publish a dynamic assembly, large ones (128
-	/// declarations and up) an ordinary one in the script engine's own context. Neither is marked sandboxed, so it gets a writer
-	/// of its own either way, and a script component, which writes through the engine's <c>JsonWrite</c>, doesn't.
+	/// Breen loads small and large script files in its own assembly load context.
+	/// A script class that inherits a package's <c>JsonWrite</c> needs its own writer.
+	/// A script component inherits the engine's <c>JsonWrite</c> and can share the serializer's writer.
 	/// </summary>
 	[TestMethod]
-	[DataRow( 2, true )]
-	[DataRow( 140, false )]
-	public async Task ScriptClassesOverAPackageJsonWrite_GetAWriterOfTheirOwn( int declarations, bool dynamic )
+	[DataRow( 2 )]
+	[DataRow( 140 )]
+	public async Task ScriptClassesOverAPackageJsonWrite_GetAWriterOfTheirOwn( int declarations )
 	{
 		keepConvertPackage ??= await CompilingTests.CodeAccess.R8StreamBridgeBreakTest.Compile( "scriptjson.keepconvert", PackageConvertSource );
 		var library = CreateLibrary();
@@ -365,11 +365,8 @@ public class ScriptJsonWriterTests
 
 		var type = context.TypeLibrary.GetType( "BatchKeep" )?.TargetType;
 		Assert.IsNotNull( type );
-		Assert.AreEqual( dynamic, type.Assembly.IsDynamic, "The batch didn't publish the kind of assembly this case is for" );
-		if ( !dynamic )
-		{
-			Assert.AreNotEqual( AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext( type.Assembly ) );
-		}
+		Assert.IsFalse( type.Assembly.IsDynamic );
+		Assert.AreNotEqual( AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext( type.Assembly ) );
 
 		Assert.IsTrue( Json.JsonWriteNeedsOwnWriter( type ) );
 		Assert.IsFalse( Json.JsonWriteNeedsOwnWriter( context.TypeLibrary.GetType( "BatchComponent" ).TargetType ) );

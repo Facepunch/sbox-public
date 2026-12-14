@@ -142,7 +142,7 @@ public class ClothingBodyTests
 	}
 
 	/// <summary>
-	/// Dressing a restricted model filters garments and automatic underwear, and reacts to allowance changes.
+	/// Changing a model's allowed slots updates which garments from the outfit are visible.
 	/// </summary>
 	[TestMethod]
 	public void DressingRespectsAllowedSlots()
@@ -168,7 +168,7 @@ public class ClothingBodyTests
 		dresser.Apply( outfit );
 		scene.ProcessDeletes();
 		var garments = renderer.GetComponentsInChildren<SkinnedModelRenderer>().Where( x => x != renderer ).ToArray();
-		Assert.AreEqual( 1, garments.Length, "Only the head garment should be added, with no automatic underwear" );
+		Assert.AreEqual( 1, garments.Length, "Only the head garment should be added" );
 		Assert.AreEqual( "models/dev/sphere.vmdl", garments[0].Model.Name );
 		Assert.AreEqual( -1f, renderer.Attributes.GetFloat( "skin_tint", -1f ), "Accessories must not change custom body appearance" );
 
@@ -185,7 +185,29 @@ public class ClothingBodyTests
 		replacement.AllowedSlots = Clothing.Slots.All;
 		dresser.Apply( outfit );
 		scene.ProcessDeletes();
-		Assert.IsTrue( renderer.GetComponentsInChildren<SkinnedModelRenderer>().Count( x => x != renderer ) >= 3 );
+		Assert.AreEqual( 3, renderer.GetComponentsInChildren<SkinnedModelRenderer>().Count( x => x != renderer ) );
+	}
+
+	/// <summary>
+	/// An unrestricted player model alone keeps its bodygroups and gets no extra garments.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "male" )]
+	[DataRow( "female" )]
+	public void PlayerModelWithoutGarments( string tag )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var renderer = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+		var body = CreateHuman();
+		body.BodyTags.Add( tag );
+		var outfit = new ClothingContainer();
+		outfit.Add( body );
+
+		Dresser.GetOrCreate( renderer ).Apply( outfit );
+
+		Assert.IsFalse( renderer.GameObject.Children.Any( x => x.Tags.Has( "clothing" ) ) );
+		Assert.AreEqual( renderer.Model.Parts.DefaultMask, renderer.BodyGroups );
 	}
 
 	/// <summary>
@@ -359,7 +381,7 @@ public class ClothingBodyTests
 	}
 
 	/// <summary>
-	/// Custom bodies do not receive built-in garments, underwear or avatar appearance attributes.
+	/// Custom bodies with no allowed slots ignore garments and avatar appearance attributes.
 	/// </summary>
 	[TestMethod]
 	public void CustomBodyPreservesAuthoredAppearance()

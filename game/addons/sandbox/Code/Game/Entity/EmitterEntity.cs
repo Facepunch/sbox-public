@@ -23,6 +23,8 @@ public enum EmitMode
 [Alias( "emitter" ), Title( "#entity.name.emitter" )]
 public sealed class EmitterEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Mode == EmitMode.Toggle ? ToggleInput.UsesCreator : HoldInput.UsesCreator;
+
 	/// <summary>
 	/// The emitter definition points to a prefab containing a particle system.
 	/// </summary>

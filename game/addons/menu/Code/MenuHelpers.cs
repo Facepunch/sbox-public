@@ -179,15 +179,7 @@ public static class MenuHelpers
 	}
 
 	/// <summary>
-	/// How long the screen gets to settle before a load starts - see <see cref="PrepareForLoad"/>.
-	/// </summary>
-	const int LoadWarmUpMilliseconds = 200;
-
-	/// <summary>
-	/// Get the screen ready for a load before starting it - modals closed, the loading screen up,
-	/// then a moment for both to actually draw. The first steps of a load can hold the main thread
-	/// for a while, and anything still animating when it does (a modal halfway through closing)
-	/// freezes on screen until it lets go.
+	/// Close the modals and give the menu a frame to draw the loading screen before starting the load.
 	/// </summary>
 	public static async Task PrepareForLoad( string title = "#menu.common.loading_dots", string subtitle = "", CancellationToken token = default )
 	{
@@ -197,7 +189,7 @@ public static class MenuHelpers
 		LoadingScreen.Title = title;
 		LoadingScreen.Subtitle = subtitle;
 
-		await Task.Delay( LoadWarmUpMilliseconds, token );
+		await MenuUtility.WaitForNextFrame( token );
 		token.ThrowIfCancellationRequested();
 	}
 

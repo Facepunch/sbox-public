@@ -1,7 +1,6 @@
 /// <summary>
-/// A component that can be driven by the player occupying a linked seat.
-/// <see cref="OnControl"/> runs once per fixed update with the player's input connection active.
-/// When the driver leaves, it runs once more with no player and nothing held.
+/// A component controlled by its creator, a linked driver, or both.
+/// Once both stop controlling it, it gets one final update with nothing held.
 /// </summary>
 public interface IPlayerControllable
 {
@@ -11,7 +10,12 @@ public interface IPlayerControllable
 	bool CanControl( Player player ) => true;
 
 	/// <summary>
-	/// Apply the driver's input during the host's fixed update.
+	/// Whether any bound input should run without a seat.
+	/// </summary>
+	bool HasCreatorInput => false;
+
+	/// <summary>
+	/// Apply both players' inputs once during the host's fixed update.
 	/// </summary>
 	void OnControl();
 }

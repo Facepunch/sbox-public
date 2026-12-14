@@ -110352,6 +110352,20 @@
             },
             "Property": "Position",
             "Value": "-39936,-39936,-1"
+          },
+          {
+            "Target": {
+              "Type": "Component",
+              "IdValue": "b51ad2bb-37bd-47cb-8ac3-80c9f7f4984e"
+            },
+            "Property": "BakedCollision",
+            "Value": {
+              "Physics": {
+                "Id": "342ddd97-99e9-4e1e-be89-c85c8c724b37",
+                "Path": "maps/flatgrass/flatgrass_scene_data/terrain/7beeeaba4edb4b5088d462c7abe5e896/collision_terrain.vphys"
+              },
+              "MapsId": "ed4b92b7-d9c4-89e0-9b2b-f3cd90cfd352"
+            }
           }
         ],
         "MovedObjects": []

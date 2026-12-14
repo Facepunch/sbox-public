@@ -147,28 +147,13 @@ partial class StandaloneExporter
 	}
 
 	/// <summary>
-	/// Resources outside core that engine code loads by name, so nothing references them as assets, and what in the
-	/// export means the game needs them.
+	/// Resources outside core referenced by core surfaces, such as impact sounds, decals and prefabs.
 	/// </summary>
-	private static readonly (string UsedBy, string[] Resources)[] ImpliedResources =
-	[
-		// Dressing a human adds default underwear
-		("models/citizen_human/human.vmdl", [Dresser.DefaultUnderwearPath, Dresser.DefaultBraPath]),
-	];
-
-	/// <summary>
-	/// The resources outside core that engine code loads by name for what the export has: what core surfaces reference
-	/// (impact sounds, decals, prefabs), and <see cref="ImpliedResources"/>. Core's own are shipped already.
-	/// </summary>
-	private IEnumerable<CodeResource> GetImpliedResources( string engineDir, IEnumerable<string> coreFiles )
+	private static IEnumerable<CodeResource> GetCoreSurfaceReferences( string engineDir, IEnumerable<string> coreFiles )
 	{
 		var core = Path.GetFullPath( Path.Combine( engineDir, "core" ) ) + Path.DirectorySeparatorChar;
-		var exported = PackageManifest.Assets.Select( x => x.Name.Replace( '\\', '/' ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 
-		var assets = coreFiles.Where( x => x.EndsWith( ".surface_c", StringComparison.OrdinalIgnoreCase ) )
-			.Concat( ImpliedResources.Where( x => exported.Contains( x.UsedBy + "_c" ) ).SelectMany( x => x.Resources ) );
-
-		foreach ( var path in assets )
+		foreach ( var path in coreFiles.Where( x => x.EndsWith( ".surface_c", StringComparison.OrdinalIgnoreCase ) ) )
 		{
 			var asset = AssetSystem.FindByPath( path );
 			if ( asset is null )

@@ -14,6 +14,8 @@
 [Title( "Four Wheel Vehicle" ), Category( "Vehicles" ), Icon( "directions_car" )]
 public sealed partial class FourWheelVehicle : Component, IPlayerControllable, IResizeConstraint, INpcDrivable
 {
+	bool IPlayerControllable.HasCreatorInput => Forward.UsesCreator || Back.UsesCreator || Left.UsesCreator || Right.UsesCreator || Boost.UsesCreator || Handbrake.UsesCreator;
+
 	public const int WheelCount = 4;
 	public float MinimumResizeScale => 0.25f;
 

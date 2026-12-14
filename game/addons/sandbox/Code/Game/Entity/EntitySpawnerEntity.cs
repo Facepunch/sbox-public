@@ -8,6 +8,8 @@ using Sandbox.UI;
 [Title( "#entity.name.spawner" )]
 public sealed class EntitySpawnerEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => SpawnInput.UsesCreator;
+
 	/// <summary>
 	/// The SENT to spawn.
 	/// </summary>
@@ -78,7 +80,7 @@ public sealed class EntitySpawnerEntity : Component, IPlayerControllable
 
 		_timeSinceLastSpawn = 0;
 
-		var caller = Rpc.Caller ?? GameObject.Network.Owner;
+		var caller = SpawnInput.Controller.Connection ?? Rpc.Caller ?? GameObject.Network.Owner;
 		var player = Player.FindForConnection( caller );
 
 		var spawnData = new Global.ISpawnEvents.SpawnData

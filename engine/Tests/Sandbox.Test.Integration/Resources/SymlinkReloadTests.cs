@@ -1,4 +1,5 @@
 using Sandbox.Engine;
+using Sandbox.Resources;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -533,6 +534,67 @@ public class SymlinkReloadTests
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
 		Assert.AreEqual( 5, DrawCalls( path ) );
+	}
+
+	/// <summary>
+	/// A compiled link still publishes its GUID when the source was queued first.
+	/// A loose override added before the next batch must then win.
+	/// </summary>
+	[TestMethod]
+	public void CompiledGuidChecksLooseFoldersAgainOnRemount()
+	{
+		var path = $"{_folder}/nested/test.vmdl";
+		var sibling = $"{_folder}/nested/other.vmdl_c";
+		var target = Path.Combine( _targets, "test.vmdl_c" );
+		var otherTarget = Path.Combine( _targets, "other.vmdl_c" );
+		var linked = Guid.NewGuid();
+		var loose = Guid.NewGuid();
+
+		File.WriteAllBytes( target, CompiledResource( linked ) );
+		File.WriteAllBytes( otherTarget, CompiledResource( Guid.NewGuid() ) );
+		var source = WriteTarget( "test.vmdl", 0 );
+		Link( path, source );
+		Link( path + "_c", target );
+		Link( sibling, otherTarget );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var guid ) );
+		Assert.AreEqual( linked, guid );
+
+		var folder = Path.Combine( _assetsPath, _folder );
+		Directory.CreateDirectory( Path.Combine( folder, "nested" ) );
+		try
+		{
+			File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CompiledResource( loose ) );
+
+			// A change to just the source doesn't look up the compiled file.
+			Unlink( path );
+			Link( path, source );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out guid ) );
+			Assert.AreEqual( linked, guid );
+
+			Unlink( path + "_c" );
+			Unlink( sibling );
+			Link( path + "_c", target );
+			Link( sibling, otherTarget );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out guid ) );
+			Assert.AreEqual( loose, guid );
+		}
+		finally
+		{
+			Directory.Delete( folder, recursive: true );
+		}
+	}
+
+	static byte[] CompiledResource( Guid guid )
+	{
+		var writer = new ResourceWriter();
+		writer.RegisterAdditionalBlock( 0x44495547, guid.ToByteArray() );
+		return writer.ToArray();
 	}
 
 	/// <summary>

@@ -10,6 +10,8 @@ using Sandbox.Utility;
 [Title( "#tool.entity.lengthconstraintentity" )]
 public sealed class LengthConstraintEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Push.UsesCreator || Pull.UsesCreator || Toggle.UsesCreator || Activate.UsesCreator;
+
 	public enum ConstraintKind
 	{
 		Hydraulic,
@@ -164,11 +166,16 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 	[SignalInput.Analog( Id = nameof( Activate ) )]
 	public void ActivateSignal( SignalEvent value ) => ActivateLength( value.Analog, value.Released );
 
+	private bool _activateDown;
+
 	public void OnControl()
 	{
 		PushLength( Push.GetAnalog() );
 		PullLength( Pull.GetAnalog() );
-		ActivateLength( Activate.GetAnalog(), Activate.Released() );
+
+		var amount = Activate.GetAnalog();
+		ActivateLength( amount, Activate.Released( amount > 0f, ref _activateDown ) );
+
 		if ( Toggle.Pressed() ) ToggleTarget();
 	}
 

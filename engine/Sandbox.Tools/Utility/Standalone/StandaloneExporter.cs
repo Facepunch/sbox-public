@@ -200,9 +200,8 @@ public partial class StandaloneExporter
 			var coreFiles = GetCoreFiles( engineDir );
 			QueueFrom( coreFiles );
 
-			// Resources the engine loads by name for what the game uses, like surfaces' impact sounds and decals. Beside the
-			// game's assets, so ones it has already are only copied once.
-			foreach ( var reference in GetImpliedResources( engineDir, coreFiles ) )
+			// Copy surface references beside the game's assets so shared files are only copied once.
+			foreach ( var reference in GetCoreSurfaceReferences( engineDir, coreFiles ) )
 			{
 				QueueCopy( reference.AbsolutePath, Path.Combine( baseDir, Standalone.GamePath, reference.RelativePath ), BuildStep.CopyCoreAssets );
 			}

@@ -163,11 +163,6 @@ public sealed partial class Dresser
 			}
 		}
 
-		if ( acceptsClothing )
-		{
-			EnsureHumanUnderwear( set, tags );
-		}
-
 		//
 		// Create clothes models
 		//
@@ -291,12 +286,6 @@ public sealed partial class Dresser
 		}
 	}
 
-	// Default underwear paths, cached to avoid repeated allocations. Nothing references these as assets, so exports add them.
-	internal const string DefaultUnderwearPath = "models/citizen_clothes/underwear/y_front_pants/y_front_pants_white.clothing";
-	internal const string DefaultBraPath = "models/citizen_clothes/underwear/bra/bra_white.clothing";
-	static readonly Lazy<Sandbox.Clothing> DefaultUnderwear = new( () => ResourceLibrary.Get<Sandbox.Clothing>( DefaultUnderwearPath ) );
-	static readonly Lazy<Sandbox.Clothing> DefaultBra = new( () => ResourceLibrary.Get<Sandbox.Clothing>( DefaultBraPath ) );
-
 	static bool IsValidModel( string modelName )
 	{
 		if ( string.IsNullOrWhiteSpace( modelName ) )
@@ -308,35 +297,6 @@ public sealed partial class Dresser
 		if ( model.IsError ) return false;
 
 		return true;
-	}
-
-	void EnsureHumanUnderwear( List<ClothingEntry> set, TagSet tags )
-	{
-		var hiddenParts = set.Select( x => x.Clothing.HideBody ).DefaultIfEmpty().Aggregate( ( a, b ) => a | b );
-
-		// Don't add underwear if legs are hidden
-		if ( !hiddenParts.HasFlag( Sandbox.Clothing.BodyGroups.Legs ) )
-		{
-			bool hasUnderwear = set.Any( x => x.Clothing.Category is Sandbox.Clothing.ClothingCategory.Underwear or Sandbox.Clothing.ClothingCategory.Underpants );
-			if ( !hasUnderwear )
-				TryAddDefault( set, DefaultUnderwear.Value, tags );
-		}
-
-		// Don't add bra if chest is hidden
-		if ( tags.Has( "female" ) && !hiddenParts.HasFlag( Sandbox.Clothing.BodyGroups.Chest ) && !set.Any( x => x.Clothing.Category == Sandbox.Clothing.ClothingCategory.Bra ) )
-			TryAddDefault( set, DefaultBra.Value, tags );
-	}
-
-	void TryAddDefault( List<ClothingEntry> set, Sandbox.Clothing clothing, TagSet tags )
-	{
-		if ( clothing is null ) return;
-
-		var entry = new ClothingEntry( clothing );
-
-		if ( !IsValidClothing( entry, tags ) ) return;
-		if ( set.Any( x => !(x.Clothing?.CanBeWornWith( clothing ) ?? true) ) ) return;
-
-		set.Add( entry );
 	}
 
 	bool IsValidClothing( ClothingEntry entry, TagSet tags )

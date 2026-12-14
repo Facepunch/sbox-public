@@ -7,6 +7,11 @@ namespace Sandbox;
 public static partial class MenuUtility
 {
 	/// <summary>
+	/// Wait for the next engine frame so the menu can draw before loading begins.
+	/// </summary>
+	public static Task WaitForNextFrame( CancellationToken token ) => FrameStartWaiters.Next().WaitAsync( token );
+
+	/// <summary>
 	/// A game has been opened. Load the game. If allowLaunchOverride then special launch conditions will be obeyed.
 	/// For example, we might join a lobby instead of loading the game, or we might open the launcher.
 	/// </summary>

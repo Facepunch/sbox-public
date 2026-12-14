@@ -456,8 +456,6 @@ AvatarShelf
 		border-radius: $platform-radius;
 		border: 2px solid transparent;
 		@include slate;
-		cursor: pointer;
-		@include platform-sounds;
 		transition: transform 0.12s ease-out;
 
 		// Not hovered itself - the tile stays hovered over it, rather than losing it to its picture
@@ -467,11 +465,24 @@ AvatarShelf
 			pointer-events: none;
 		}
 
-		&:hover
+		&.incompatible .icon
 		{
-			transform: translateY( -2px );
-			border-color: rgba( 255, 255, 255, 0.25 );
-			background-image: $platform-card-fill-hover;
+			filter: saturate( 0 );
+			opacity: 0.35;
+		}
+
+		// Keep the tooltip on unavailable items. Shop and market listings can still be opened.
+		&:not(.unavailable)
+		{
+			cursor: pointer;
+			@include platform-sounds;
+
+			&:hover
+			{
+				transform: translateY( -2px );
+				border-color: rgba( 255, 255, 255, 0.25 );
+				background-image: $platform-card-fill-hover;
+			}
 		}
 
 		&.worn

@@ -5,6 +5,8 @@
 [Pip( PipCategory.Motion ), Icon( "tire_repair" )]
 public sealed class WheelEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Forward.UsesCreator || Reverse.UsesCreator || Brake.UsesCreator || TurnLeft.UsesCreator || TurnRight.UsesCreator;
+
 	[Property, Range( 0, 1 ), ClientEditable, Title( "#tool.setting.speed" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
 	public float Speed { get; set; } = 0.5f;
 

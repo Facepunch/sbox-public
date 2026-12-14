@@ -79,29 +79,12 @@ public class ClothingScene
 		dresser.UpdateAppearance( container );
 		dresser.Apply( container );
 
-		// Remove any extra clothes (underwear) that were added by the Dresser.
-		foreach ( var child in Body.GameObject.Children.ToArray() )
-		{
-			if ( !child.Tags.Has( "clothing" ) ) continue;
-			if ( child.Name == $"Clothing - {clothing.ResourceName}" ) continue;
-
-			child.Destroy();
-		}
-
 		itemRenderers = Body.GameObject.Children
 			.Where( child => !child.IsDestroyed && child.Tags.Has( "clothing" ) )
 			.SelectMany( child => child.GetComponents<SkinnedModelRenderer>() ).ToArray();
 
-		// Removing the Dresser's default underwear must also restore the limbs it hid.
-		// Skin portraits still preserve their selected skin's bodygroup choices.
-		Body.BodyGroups = (clothing.ReplacesBody ? clothing.BodyGroupMask : null) ?? Body.Model.Parts.DefaultMask;
 		if ( wantsGreySkin )
 		{
-			foreach ( var (name, value) in container.GetBodyGroups( new[] { clothing }, Body.Model ) )
-			{
-				Body.SetBodyGroup( name, value );
-			}
-
 			var greySkin = Material.Load( "models/citizen/skin/citizen_skin_grey.vmat" );
 
 			// The base mannequin also contains untagged materials, such as the mouth.
