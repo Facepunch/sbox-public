@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="../../CompiledUI.Targets" />
 
 	<PropertyGroup>
 		<VersionPrefix>1.0.1</VersionPrefix>
@@ -56,6 +57,7 @@
 	<ItemGroup Condition="'$(LauncherAot)' == 'true'">
 		<ProjectReference Update="@(ProjectReference)" Private="true" />
 		<RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" Trim="true" />
+		<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" Trim="true" />
 	</ItemGroup>
 	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
 

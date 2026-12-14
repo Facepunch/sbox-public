@@ -30,6 +30,11 @@ public partial class Panel
 	{
 		_eventListeners?.RemoveWhere( x => x.Automatic );
 
+		if ( !UIContext.DynamicTypeLibrary )
+		{
+			InitializeCompiledEvents();
+			return;
+		}
 
 		if ( UIContext.Current.TypeLibrary == null || !UIContext.Current.TypeLibrary.TryGetType( GetType(), out var typeDescription ) )
 			return;
@@ -103,8 +108,11 @@ public partial class Panel
 		}
 	}
 
+	/// <summary>Registers build-generated event handlers in compiled panel applications.</summary>
+	protected virtual void InitializeCompiledEvents() { }
+
 	/// <summary>Adds a handler that is replaced when the panel's events are initialized again.</summary>
-	private void AddAutomaticEventListener( string name, Action<PanelEvent> e )
+	protected internal void AddAutomaticEventListener( string name, Action<PanelEvent> e )
 	{
 		var ev = new EventCallback
 		{

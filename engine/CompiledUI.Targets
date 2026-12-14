@@ -1,0 +1,9 @@
+<Project>
+	<PropertyGroup>
+		<SandboxCompiledUI>true</SandboxCompiledUI>
+	</PropertyGroup>
+	<ItemGroup>
+		<CompilerVisibleProperty Include="SandboxCompiledUI" />
+		<ProjectReference Include="$(MSBuildThisFileDirectory)Sandbox.Generator/Sandbox.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+	</ItemGroup>
+</Project>

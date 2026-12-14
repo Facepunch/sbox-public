@@ -1,10 +1,21 @@
 using Sandbox.Engine;
+using System.Reflection;
 namespace Sandbox.UI;
 
 public partial class Panel
 {
 	string loadedStyleSheetPath;
 	InlineStyleSheet[] loadedInlineStylesheets;
+
+	sealed class CompiledStyleSheetMetadata( Type type )
+	{
+		internal readonly StyleSheetAttribute Attribute = type.GetCustomAttribute<StyleSheetAttribute>( false );
+		internal readonly Internal.ClassFileLocationAttribute Location = type.GetCustomAttributes<Internal.ClassFileLocationAttribute>( false ).MinBy( x => x.Path.Length );
+	}
+
+	// Many panels have the same type. Decode these attributes once, without keeping hotloaded types alive.
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, CompiledStyleSheetMetadata> compiledStyleSheetMetadata = new();
+	CompiledStyleSheetMetadata CompiledStyleSheet => compiledStyleSheetMetadata.GetValue( GetType(), static type => new( type ) );
 
 	private void LoadStyleSheet()
 	{
@@ -140,8 +151,8 @@ public partial class Panel
 	/// <returns>True if the attribute exists and we loaded from it, otherwise false</returns>
 	private bool LoadStyleSheetFromAttribute()
 	{
-		var type = UIContext.Current.TypeLibrary?.GetType( GetType() );
-		var attr = type?.GetAttribute<StyleSheetAttribute>( false );
+		var type = UIContext.DynamicTypeLibrary ? UIContext.Current.TypeLibrary?.GetType( GetType() ) : null;
+		var attr = UIContext.DynamicTypeLibrary ? type?.GetAttribute<StyleSheetAttribute>( false ) : CompiledStyleSheet.Attribute;
 
 		if ( attr == null )
 		{
@@ -153,8 +164,7 @@ public partial class Panel
 		}
 
 		var path = attr?.Name;
-		var classFileLocation = type?.GetAttributes<Internal.ClassFileLocationAttribute>()
-			.MinBy( x => x.Path.Length );
+		var classFileLocation = FindClassFileLocation();
 
 		if ( path == null && classFileLocation == null )
 		{
@@ -171,11 +181,8 @@ public partial class Panel
 	/// <returns>True if the attribute exists and we loaded from it, otherwise false</returns>
 	private bool LoadStyleSheetAuto()
 	{
-		var type = UIContext.Current.TypeLibrary?.GetType( GetType() );
-
 		// Get the shortest class file (incase we have MyPanel.SomeStuff.Blah)
-		var classFileLocation = type?.GetAttributes<Internal.ClassFileLocationAttribute>()
-			.MinBy( x => x.Path.Length );
+		var classFileLocation = FindClassFileLocation();
 
 		if ( classFileLocation == null )
 		{
@@ -185,6 +192,12 @@ public partial class Panel
 
 		var fullPath = GetFullPath( null, classFileLocation );
 		return LoadStyleSheetFromPath( fullPath, true );
+	}
+
+	Internal.ClassFileLocationAttribute FindClassFileLocation()
+	{
+		if ( !UIContext.DynamicTypeLibrary ) return CompiledStyleSheet.Location;
+		return UIContext.Current.TypeLibrary?.GetType( GetType() )?.GetAttributes<Internal.ClassFileLocationAttribute>().MinBy( x => x.Path.Length );
 	}
 
 	/// <summary>

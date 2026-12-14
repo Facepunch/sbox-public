@@ -107,7 +107,22 @@ public partial class Panel
 
 		SetAttribute( name, value );
 
-		UIContext.Current.TypeLibrary.SetProperty( this, name, value );
+		if ( UIContext.DynamicTypeLibrary )
+		{
+			UIContext.Current.TypeLibrary.SetProperty( this, name, value );
+			return;
+		}
+
+		var property = PanelProperty.Find( this, name );
+		if ( !property.CanWrite ) return;
+		try
+		{
+			property.SetValue( this, property.PropertyType == typeof( string ) ? value : value.ToType( property.PropertyType ) );
+		}
+		catch ( Exception error )
+		{
+			Log.Warning( error, $"Couldn't set property {GetType()}.{name} ({property.PropertyType}) to {value}" );
+		}
 	}
 
 	Dictionary<string, string> _attributes;

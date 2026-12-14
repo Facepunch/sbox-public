@@ -10,6 +10,7 @@ namespace Sandbox.UI;
 /// </summary>
 [Library( "panel" ), Alias( "div", "span" ), Expose]
 [Title( "Panel" ), Icon( "view_quilt" )]
+[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers( System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicProperties )]
 public partial class Panel : IPanel, IValid, IComponent
 {
 	/// <summary>
