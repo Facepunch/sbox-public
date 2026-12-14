@@ -37,6 +37,9 @@ public sealed class HoverballTool : ToolMode
 	[Property, Metadata( SoundDefinition.Hoverball ), Title( "#tool.setting.disable_sound" ), Group( "#tool.setting.group.sound" ), Order( 2 )]
 	public SoundDefinition DisableSound { get; set; }
 
+	[Property, Metadata( SoundDefinition.Hoverball ), Title( "#tool.setting.active_loop_sound" ), Group( "#tool.setting.group.sound" ), Order( 2 )]
+	public SoundDefinition ActiveLoopSound { get; set; }
+
 	public override string Description => "#tool.hint.hoverballtool.description";
 
 	public override bool UseSnapGrid => true;
@@ -61,7 +64,11 @@ public sealed class HoverballTool : ToolMode
 
 		Spawn( select, hoverballDef.Prefab, placementTrans, WriteConfiguration<HoverballEntity>() );
 		ShootEffects( select );
+		PlayPlaceSound();
 	}
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void PlayPlaceSound() => Toolgun?.PlayModeSound( "weapons/toolgun/sounds/toolgun_hoverball_spawn.sound" );
 
 	public override void OnControl()
 	{

@@ -7,6 +7,7 @@ public sealed class ImpactGrenade : Component, Component.IDamageable
 	[Property] public float ExplosionRadius { get; set; } = 250f;
 	[Property] public float ExplosionDamage { get; set; } = 100f;
 	[Property] public float ExplosionForce { get; set; } = 1.5f;
+	[Property] public SoundEvent ExplosionSound { get; set; }
 
 	[Sync( SyncFlags.FromHost )] Mp5Weapon Launcher { get; set; }
 	GameObject Attacker;
@@ -97,7 +98,8 @@ public sealed class ImpactGrenade : Component, Component.IDamageable
 		Explosion.Spawn( new ExplosionEvent
 		{
 			Source = GameObject, Attacker = Attacker, Position = WorldPosition, Rotation = WorldRotation,
-			Damage = ExplosionDamage, Radius = ExplosionRadius, ForceScale = ExplosionForce
+			Damage = ExplosionDamage, Radius = ExplosionRadius, ForceScale = ExplosionForce,
+			Sound = ExplosionSound
 		} );
 		GameObject.Destroy();
 	}

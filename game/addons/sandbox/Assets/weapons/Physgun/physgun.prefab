@@ -20,6 +20,7 @@
         "__guid": "45dbfc9d-3b70-4986-994e-905d4f1670ba",
         "__enabled": true,
         "Flags": 0,
+        "ActivateSound": "weapons/physgun/sounds/physgun.activate.sound",
         "AttackSound": null,
         "AutoReload": true,
         "Ballistics": {
@@ -47,17 +48,14 @@
           "go": "38c1b57f-3b24-4d7b-b222-982dd9ed9ebf",
           "component_type": "LineRenderer"
         },
-        "ButtonInSound": {
-          "Id": "8ed6cc04-facb-48f1-8f74-dea34d80dbf0",
-          "Path": "weapons/physgun/sounds/physgun.button.in.1.sound"
-        },
-        "ButtonOutSound": {
-          "Id": "c01b704f-2a9a-474b-8100-f785bb5443d7",
-          "Path": "weapons/physgun/sounds/physgun.button.out.1.sound"
-        },
+        "BrakePressSound": "weapons/physgun/sounds/physgun.brake.press.sound",
+        "BrakeReleaseSound": "weapons/physgun/sounds/physgun.brake.release.sound",
+        "ButtonInSound": "weapons/physgun/sounds/physgun.button.press.sound",
+        "ButtonOutSound": "weapons/physgun/sounds/physgun.button.release.sound",
         "CanAim": true,
         "CanCancelReload": true,
         "ClipMaxSize": 30,
+        "DeactivateSound": "weapons/physgun/sounds/physgun.deactivate.sound",
         "DeployTime": 0.2,
         "DisplayIcon": {
           "$compiler": "texture",
@@ -115,35 +113,15 @@
           "_type": "gameobject",
           "prefab": "weapons/physgun/effects/grab.prefab"
         },
-        "GravityDropSound": {
-          "Id": "9994f4f9-0b01-4afb-ad35-a911006cd27b",
-          "Path": "weapons/physgun/sounds/gravgun.shoot.drop.sound"
-        },
-        "GravityDrySound": {
-          "Id": "e5adbd21-eba3-4e5c-8c8f-46ec5f7ca42f",
-          "Path": "weapons/physgun/sounds/gravgun.shoot.dry.sound"
-        },
-        "GravityHoldSound": {
-          "Id": "a9b4e81b-ee16-45e0-92f9-4595281d5a09",
-          "Path": "weapons/physgun/sounds/gravgun.hold.sound"
-        },
-        "GravityLaunchSound": {
-          "Id": "8dd915d9-a147-4121-9339-6d36ecac4353",
-          "Path": "weapons/physgun/sounds/gravgun.shoot.launch.sound"
-        },
-        "GravityLookCloseSound": {
-          "Id": "911e2e0d-fef4-434f-9de5-135f582b65ac",
-          "Path": "weapons/physgun/sounds/gravgun.look.close.sound"
-        },
+        "GravityDropSound": null,
+        "GravityDrySound": null,
+        "GravityGrabSound": "weapons/physgun/sounds/physgun.launch.grab.sound",
+        "GravityHoldSound": "weapons/physgun/sounds/physgun.pulling.loop.sound",
+        "GravityLaunchSound": "weapons/physgun/sounds/physgun.launch.sound",
+        "GravityLookCloseSound": "weapons/physgun/sounds/physgun.servo.down.sound",
         "GravityLookDropCooldown": 0.5,
-        "GravityLookOpenSound": {
-          "Id": "bbb470b2-01e4-4fd3-be53-c4d1b9700533",
-          "Path": "weapons/physgun/sounds/gravgun.look.open.sound"
-        },
-        "GravityPullSound": {
-          "Id": "577c6b4b-dd28-43ab-9ab4-795411f76cf0",
-          "Path": "weapons/physgun/sounds/gravgun.shoot.pull.sound"
-        },
+        "GravityLookOpenSound": "weapons/physgun/sounds/physgun.servo.up.sound",
+        "GravityPullSound": null,
         "Handedness": "Both",
         "HoldBone": "hold_r",
         "HoldType": "tool",
@@ -177,10 +155,7 @@
           "prefab": "weapons/physgun/effects/punt.prefab"
         },
         "Range": 8196,
-        "ReleasedSound": {
-          "Id": "fe22f215-8ed0-49b4-8f4c-5596d93586a1",
-          "Path": "weapons/physgun/sounds/physgun.shoot.end.sound"
-        },
+        "ReleasedSound": "weapons/physgun/sounds/physgun.release.sound",
         "ReloadStartTime": 0,
         "ReloadTime": 2,
         "RetractInput": {
@@ -198,6 +173,8 @@
           "Action": null
         },
         "SlotOrder": 0,
+        "SparkBurstSound": "weapons/physgun/sounds/physgun.sparks.burst.sound",
+        "SparkLoopSound": "weapons/physgun/sounds/physgun.sparks.loop.sound",
         "StartingAmmo": 0,
         "SuccessBeamEffect": null,
         "SuccessImpactEffect": null,
@@ -492,7 +469,7 @@
           {
             "__type": "Sandbox.SoundPointComponent",
             "__guid": "d3511a52-adea-4eee-92ab-ebd116f411e4",
-            "__enabled": true,
+            "__enabled": false,
             "Flags": 0,
             "Distance": 512,
             "DistanceAttenuation": false,
@@ -529,10 +506,7 @@
             "Repeat": false,
             "ReverbEnabled": false,
             "ReverbOverride": false,
-            "SoundEvent": {
-              "Id": "20359398-ea43-4d92-9b7a-2cfe372897da",
-              "Path": "weapons/physgun/sounds/physgun.shoot.start.sound"
-            },
+            "SoundEvent": null,
             "SoundOverride": false,
             "StopOnNew": false,
             "TargetMixer": {
@@ -563,7 +537,7 @@
           {
             "__type": "Sandbox.SoundPointComponent",
             "__guid": "75a73c6d-9838-4f0c-8739-8bb4e7f22442",
-            "__enabled": true,
+            "__enabled": false,
             "Flags": 0,
             "Distance": 1000,
             "DistanceAttenuation": true,
@@ -600,10 +574,7 @@
             "Repeat": false,
             "ReverbEnabled": false,
             "ReverbOverride": false,
-            "SoundEvent": {
-              "Id": "74a1a755-3e42-4bb0-9ee0-cb2471031b36",
-              "Path": "weapons/physgun/sounds/physgun.idle.sound"
-            },
+            "SoundEvent": null,
             "SoundOverride": false,
             "StopOnNew": false,
             "TargetMixer": {

@@ -21,10 +21,7 @@
         "__enabled": true,
         "Flags": 0,
         "ADSInertiaScale": 0.3,
-        "DeploySound": {
-          "Id": "c5b093b4-f006-457c-bbd6-916200f842e1",
-          "Path": "weapons/common/foley/foley_deploy_weapon_03.sound"
-        },
+        "DeploySound": null,
         "EjectBrass": {
           "_type": "gameobject",
           "prefab": "prefabs/effects/default_brasseject.prefab"
@@ -49,22 +46,7 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
-        "ReloadSoundEvents": [
-          {
-            "Time": 0,
-            "Sound": {
-              "Id": "91f8c5b6-bd0f-41e7-89f3-ff06f46b1266",
-              "Path": "weapons/usp/sounds/reload/pistol_mag_out.sound"
-            }
-          },
-          {
-            "Time": 0.6,
-            "Sound": {
-              "Id": "b4ffcd04-f0b9-4409-846b-d843c1bea876",
-              "Path": "weapons/usp/sounds/reload/pistol_mag_in.sound"
-            }
-          }
-        ],
+        "ReloadSoundEvents": [],
         "Renderer": {
           "_type": "component",
           "component_id": "d270c311-cac8-4b91-8f81-bbe7065040a2",

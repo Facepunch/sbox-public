@@ -10,6 +10,7 @@ public sealed partial class RpgProjectile : ProjectileEntity
 	[Property] public GameObject RocketModel { get; set; }
 	[Property] public GameObject Exhaust { get; set; }
 	[Property] public SoundEvent LoopingSound { get; set; }
+	[Property] public SoundEvent ExplosionSound { get; set; }
 	[Property] public float ExplosionRadius { get; set; } = 256f;
 	[Property] public float ExplosionDamage { get; set; } = 150f;
 	[Property] public float ExplosionForce { get; set; } = 1.5f;
@@ -69,7 +70,7 @@ public sealed partial class RpgProjectile : ProjectileEntity
 
 	protected override void OnHit( Collision collision = default )
 	{
-		Explode( ExplosionRadius, ExplosionDamage, ExplosionForce );
+		Explode( ExplosionRadius, ExplosionDamage, ExplosionForce, ExplosionSound );
 	}
 
 	protected override void OnFixedUpdate()

@@ -31,7 +31,14 @@
         "ExplosionDamage": 150,
         "ExplosionForce": 1.5,
         "ExplosionRadius": 256,
-        "LoopingSound": "weapons/rpg/sounds/rocket_loop.sound",
+        "ExplosionSound": {
+          "Id": "b32bfb10-a2aa-494e-89ad-188d80944006",
+          "Path": "weapons/rpg/sounds/rpg-explosion.sound"
+        },
+        "LoopingSound": {
+          "Id": "54271eab-3efd-482b-b3c2-9d997d8b0c36",
+          "Path": "weapons/rpg/sounds/rpg-flight_loop.sound"
+        },
         "OnComponentDestroy": null,
         "OnComponentDisabled": null,
         "OnComponentEnabled": null,
@@ -99,56 +106,6 @@
         "Static": false,
         "Surface": null,
         "SurfaceVelocity": "0,0,0"
-      },
-      {
-        "__type": "Sandbox.SoundPointComponent",
-        "__guid": "65ba7605-00a5-4027-9962-3a7f7b257361",
-        "__enabled": true,
-        "Flags": 0,
-        "Distance": 512,
-        "DistanceAttenuation": false,
-        "DistanceAttenuationOverride": false,
-        "Falloff": [
-          {
-            "x": 0,
-            "y": 1,
-            "in": 3.1415927,
-            "out": -3.1415927,
-            "mode": "Mirrored"
-          },
-          {
-            "x": 1,
-            "y": 0,
-            "in": 0,
-            "out": 0,
-            "mode": "Mirrored"
-          }
-        ],
-        "Force2d": false,
-        "MaxRepeatTime": 1,
-        "MinRepeatTime": 1,
-        "Occlusion": false,
-        "OcclusionOverride": false,
-        "OcclusionRadius": 32,
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "Pitch": 1,
-        "PlayOnStart": true,
-        "ReflectionOverride": false,
-        "Reflections": false,
-        "Repeat": false,
-        "SoundEvent": "weapons/rpg/sounds/rpg_shoot.sound",
-        "SoundOverride": false,
-        "StopOnNew": false,
-        "TargetMixer": {
-          "Name": "game",
-          "Id": "32c2b0a7-6385-4f84-9879-61e456fc6288"
-        },
-        "Volume": 1
       }
     ],
     "Children": [

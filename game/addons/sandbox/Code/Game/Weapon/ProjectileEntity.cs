@@ -9,6 +9,8 @@ public class ProjectileEntity : Component, Component.ICollisionListener
 
 	protected TimeSince TimeSinceCreated;
 
+	bool _exploded;
+
 	protected override void OnStart()
 	{
 		Tags.Add( "projectile" );
@@ -55,8 +57,12 @@ public class ProjectileEntity : Component, Component.ICollisionListener
 	/// Spawns the medium explosion here, credited to the <see cref="Instigator"/>, and destroys the
 	/// projectile. Host only - the explosion is network spawned.
 	/// </summary>
-	protected void Explode( float radius, float damage, float forceScale )
+	protected void Explode( float radius, float damage, float forceScale, SoundEvent sound = null )
 	{
+		// A hit can report several contacts before the projectile is destroyed
+		if ( _exploded ) return;
+		_exploded = true;
+
 		var explosion = Explosion.Spawn( new ExplosionEvent
 		{
 			Source = GameObject,
@@ -65,7 +71,8 @@ public class ProjectileEntity : Component, Component.ICollisionListener
 			Rotation = WorldRotation,
 			Radius = radius,
 			Damage = damage,
-			ForceScale = forceScale
+			ForceScale = forceScale,
+			Sound = sound
 		} );
 
 		if ( explosion.IsValid() )

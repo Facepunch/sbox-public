@@ -53,9 +53,9 @@
     "FootRight": "sounds/footsteps/footstep-grass.sound",
     "FootLaunch": "sounds/footsteps/footstep-grass.sound",
     "FootLand": "sounds/footsteps/footstep-grass.sound",
-    "Bullet": "sounds/impacts/melee/impact-melee-grass.sound",
-    "ImpactHard": "sounds/impacts/melee/impact-melee-grass.sound",
-    "ImpactSoft": "sounds/footsteps/footstep-grass.sound",
+    "Bullet": "sounds/physics/impacts/phys_grass_impact.sound",
+    "ImpactHard": "sounds/physics/impacts/phys_grass_impact.sound",
+    "ImpactSoft": "sounds/physics/impacts/phys_grass_impact.sound",
     "ScrapeRough": null,
     "ScrapeSmooth": null,
     "Break": null

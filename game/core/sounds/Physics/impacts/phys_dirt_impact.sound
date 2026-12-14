@@ -1,0 +1,42 @@
+{
+  "UI": false,
+  "Volume": "0.75",
+  "Pitch": "1",
+  "Decibels": 70,
+  "SelectionMode": "Random",
+  "Sounds": [
+    "sounds/physics/impacts/phys_dirt_impact_01.vsnd",
+    "sounds/physics/impacts/phys_dirt_impact_02.vsnd",
+    "sounds/physics/impacts/phys_dirt_impact_03.vsnd"
+  ],
+  "Occlusion": true,
+  "AirAbsorption": true,
+  "Transmission": true,
+  "OcclusionRadius": 64,
+  "DistanceAttenuation": true,
+  "Distance": 7000,
+  "FalloffMode": "Physical",
+  "MinDistance": 250,
+  "Falloff": [
+    {
+      "x": 0,
+      "y": 1,
+      "in": 3.1415927,
+      "out": -3.1415927,
+      "mode": "Mirrored"
+    },
+    {
+      "x": 1,
+      "y": 0,
+      "in": -0,
+      "out": -0,
+      "mode": "Mirrored"
+    }
+  ],
+  "DefaultMixer": {
+    "Name": "game",
+    "Id": "e2c7bd76-af44-45eb-95d2-8d9a7d494e19"
+  },
+  "__references": [],
+  "__version": 2
+}

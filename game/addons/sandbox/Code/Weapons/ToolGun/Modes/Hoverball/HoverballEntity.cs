@@ -57,6 +57,21 @@ public sealed class HoverballEntity : Component, IPlayerControllable
 	[Property, ClientEditable, Metadata( SoundDefinition.Hoverball ), Title( "#tool.setting.disable_sound" ), Group( "#tool.setting.group.sound" ), Order( 2 )]
 	public SoundDefinition DisableSound { get; set; }
 
+	[Property, ClientEditable, Metadata( SoundDefinition.Hoverball ), Title( "#tool.setting.active_loop_sound" ), Group( "#tool.setting.group.sound" ), Order( 2 )]
+	public SoundDefinition ActiveLoopSound { get; set; }
+
+	// Fallbacks, as placed hoverballs usually have no sounds set
+	private static SoundDefinition _defaultEnableSound => ResourceLibrary.Get<SoundDefinition>( "weapons/toolgun/sounds/toolgun_hoverball_start.sndef" );
+	private static SoundDefinition _defaultDisableSound => ResourceLibrary.Get<SoundDefinition>( "weapons/toolgun/sounds/toolgun_hoverball_stop.sndef" );
+	private static SoundDefinition _defaultActiveLoopSound => ResourceLibrary.Get<SoundDefinition>( "weapons/toolgun/sounds/toolgun_hoverball_active_loop.sndef" );
+
+	private SoundHandle activeLoopSoundHandle;
+
+	// Null until the first update, so one that's placed or loaded already on is quiet
+	private bool? _soundsEnabled;
+
+	private float _lastSoundZ;
+
 	protected override void OnStart()
 	{
 		if ( !Networking.IsHost ) return;
@@ -72,6 +87,16 @@ public sealed class HoverballEntity : Component, IPlayerControllable
 	{
 		if ( OnEffect.IsValid() )
 			OnEffect.Enabled = IsEnabled;
+
+		UpdateSounds();
+	}
+
+	protected override void OnDisabled()
+	{
+		base.OnDisabled();
+
+		StopActiveLoop();
+		_soundsEnabled = null;
 	}
 
 	protected override void OnFixedUpdate()
@@ -128,11 +153,6 @@ public sealed class HoverballEntity : Component, IPlayerControllable
 	{
 		IsEnabled = !IsEnabled;
 
-		if ( IsEnabled )
-			EnableSound?.Play( WorldPosition );
-		else
-			DisableSound?.Play( WorldPosition );
-
 		var rb = GetComponent<Rigidbody>();
 		if ( !rb.IsValid() ) return;
 
@@ -145,5 +165,46 @@ public sealed class HoverballEntity : Component, IPlayerControllable
 		{
 			rb.Gravity = true;
 		}
+	}
+
+	private void UpdateSounds()
+	{
+		var wasEnabled = _soundsEnabled;
+		_soundsEnabled = IsEnabled;
+
+		if ( wasEnabled.HasValue && wasEnabled != IsEnabled )
+		{
+			var toggleSound = IsEnabled ? EnableSound ?? _defaultEnableSound : DisableSound ?? _defaultDisableSound;
+			toggleSound?.Play( WorldPosition );
+		}
+
+		if ( !IsEnabled )
+		{
+			StopActiveLoop();
+			return;
+		}
+
+		// Measured from how it moves, so it's the same on every client
+		var z = WorldPosition.z;
+		var zVelocity = activeLoopSoundHandle.IsValid() && Time.Delta > 0f ? (z - _lastSoundZ) / Time.Delta : 0f;
+		_lastSoundZ = z;
+
+		// Also restarts a loop that ended, without the enable sound
+		if ( !activeLoopSoundHandle.IsValid() || activeLoopSoundHandle.IsStopped )
+			activeLoopSoundHandle = (ActiveLoopSound ?? _defaultActiveLoopSound)?.PlayLoop( WorldPosition, GameObject );
+
+		if ( activeLoopSoundHandle.IsValid() )
+		{
+			var targetPitch = MathX.Remap( zVelocity, -50f, 50f, 0.5f, 1.25f, true );
+			activeLoopSoundHandle.Pitch = MathX.Approach( activeLoopSoundHandle.Pitch, targetPitch, Time.Delta * 2f );
+		}
+	}
+
+	private void StopActiveLoop()
+	{
+		if ( activeLoopSoundHandle.IsValid() )
+			activeLoopSoundHandle.Stop();
+
+		activeLoopSoundHandle = null;
 	}
 }

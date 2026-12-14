@@ -22,10 +22,7 @@
         "Flags": 0,
         "AimFovScale": 0.8,
         "AimFovTransitionTime": 0.15,
-        "AttackSound": {
-          "Id": "f5ae2a24-7e77-45f1-b077-c541e28ec194",
-          "Path": "weapons/m4a1/sounds/m4a1_shoot.sound"
-        },
+        "AttackSound": "weapons/m4a1/sounds/m4a1-gunshot.sound",
         "AutoReload": true,
         "Ballistics": {
           "Damage": 16,

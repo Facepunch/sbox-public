@@ -34,6 +34,8 @@ public sealed class ThrusterEntity : Component, IPlayerControllable
 	/// The fallback sound for all thrusters.
 	/// </summary>
 	private static SoundDefinition _defaultSound => ResourceLibrary.Get<SoundDefinition>( "entities/thruster/sounds/thruster_basic.sndef" );
+	private static SoundDefinition _defaultSoundStart => ResourceLibrary.Get<SoundDefinition>( "entities/thruster/sounds/thruster_basic_start.sndef" );
+	private static SoundDefinition _defaultSoundStop => ResourceLibrary.Get<SoundDefinition>( "entities/thruster/sounds/thruster_basic_stop.sndef" );
 
 	/// <summary>
 	/// Looping sound played while the thruster is active.
@@ -42,11 +44,26 @@ public sealed class ThrusterEntity : Component, IPlayerControllable
 	public SoundDefinition ThrusterSound { get; set; }
 
 	/// <summary>
+	/// One-shot sound played when the thruster activates.
+	/// </summary>
+	[Property, ClientEditable, Metadata( SoundDefinition.Thruster ), Group( "#tool.setting.group.sound" ), Title( "#tool.setting.thruster_start_sound" ), Order( 2 )]
+	public SoundDefinition ThrusterSoundStart { get; set; }
+
+	/// <summary>
+	/// One-shot sound played when the thruster deactivates.
+	/// </summary>
+	[Property, ClientEditable, Metadata( SoundDefinition.Thruster ), Group( "#tool.setting.group.sound" ), Title( "#tool.setting.thruster_stop_sound" ), Order( 2 )]
+	public SoundDefinition ThrusterSoundStop { get; set; }
+
+	/// <summary>
 	/// Current thrust output, -1 to 1. Updated every control frame.
 	/// </summary>
 	public float ThrustAmount { get; private set; }
 
 	private SoundHandle _thrusterSound;
+
+	// So the start and stop sounds only play when thrust starts or stops
+	private bool _soundState;
 
 	protected override void OnEnabled()
 	{
@@ -58,11 +75,20 @@ public sealed class ThrusterEntity : Component, IPlayerControllable
 	protected override void OnDisabled()
 	{
 		_state = false;
+		_soundState = false;
 		StopThrusterSound();
 	}
 
 	protected override void OnUpdate()
 	{
+		if ( _state != _soundState )
+		{
+			_soundState = _state;
+
+			var oneShot = _state ? ThrusterSoundStart ?? _defaultSoundStart : ThrusterSoundStop ?? _defaultSoundStop;
+			oneShot?.Play( WorldPosition, GameObject );
+		}
+
 		if ( _state )
 		{
 			if ( !_thrusterSound.IsValid() )
@@ -124,7 +150,7 @@ public sealed class ThrusterEntity : Component, IPlayerControllable
 		var sound = ThrusterSound ?? _defaultSound;
 		if ( sound is null ) return;
 
-		_thrusterSound = sound.Play( WorldPosition, GameObject );
+		_thrusterSound = sound.PlayLoop( WorldPosition, GameObject );
 	}
 
 	private void StopThrusterSound()

@@ -39,16 +39,7 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
-        "ReloadSoundEvents": [
-          {
-            "Time": 0.3,
-            "Sound": "weapons/sniper/sounds/sniper_mag_out.sound"
-          },
-          {
-            "Time": 1.45,
-            "Sound": "weapons/sniper/sounds/sniper_mag_in.sound"
-          }
-        ],
+        "ReloadSoundEvents": [],
         "Renderer": {
           "_type": "component",
           "component_id": "a1b2c3d4-2225-4aaa-b225-222222222225",

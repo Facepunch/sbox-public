@@ -2,7 +2,7 @@
   "Title": "#asset.basic.title",
   "Description": "",
   "Category": "thruster",
-  "Sound": "entities/thruster/sounds/thruster_loop_default.sound",
+  "Sound": "weapons/toolgun/sounds/toolgun_thruster_active_loop.sound",
   "__references": [],
   "__version": 0
 }

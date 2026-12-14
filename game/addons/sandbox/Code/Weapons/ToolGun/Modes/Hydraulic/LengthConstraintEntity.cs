@@ -8,7 +8,7 @@ using Sandbox.Utility;
 /// just picks which one this instance is, for undo names, tool info and wiring titles.
 /// </summary>
 [Title( "#tool.entity.lengthconstraintentity" )]
-public sealed class LengthConstraintEntity : Component, IPlayerControllable
+public sealed partial class LengthConstraintEntity : Component, IPlayerControllable
 {
 	public enum ConstraintKind
 	{
@@ -203,6 +203,8 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+
+		UpdateMovementSounds();
 
 		if ( !Joint.IsValid() ) return;
 

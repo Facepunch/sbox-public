@@ -20,10 +20,7 @@
         "__guid": "de3c4f5a-6e7d-8901-cdef-012345678902",
         "__enabled": true,
         "Flags": 0,
-        "AttackSound": {
-          "Id": "c1fb968e-3ec9-4a1e-9ddc-a1262a025ac4",
-          "Path": "weapons/crowbar/sounds/crowbar.swing.sound"
-        },
+        "AttackSound": null,
         "AutoReload": true,
         "Ballistics": {
           "Damage": 12,
@@ -86,8 +83,8 @@
         "FirstShellReloadTime": 0,
         "Handedness": "Right",
         "HitSound": {
-          "Id": "2e3985df-f680-4963-bc95-4a570ad0d8dc",
-          "Path": "weapons/crowbar/sounds/crowbar.hit.sound"
+          "Id": "0a6826e5-caeb-46cf-b9eb-b95f7a077fb8",
+          "Path": "weapons/crowbar/sounds/crowbar-attack_hit.sound"
         },
         "HoldBone": "hold_r",
         "HoldType": "melee",

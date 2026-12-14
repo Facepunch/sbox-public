@@ -9,6 +9,11 @@ native class CSfxTable
 		return self->GetCacheStatus();
 	}
 
+	inline bool IsLooped()
+	{
+		return self->pSource && self->pSource->IsLooped();
+	}
+
 	inline int GetSampleCount()
 	{
 		if ( !self->pSource ) return 0;

@@ -53,6 +53,15 @@ public sealed partial class DuplicatorTool : ToolMode
 			angles = default;
 	}
 
+	const string CopySound = "weapons/toolgun/sounds/toolgun.mode.duplicator.copy.sound";
+	const string PasteSound = "weapons/toolgun/sounds/toolgun.mode.duplicator.paste.sound";
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void PlayCopySound() => Toolgun?.PlayModeSound( CopySound );
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void PlayPasteSound() => Toolgun?.PlayModeSound( PasteSound );
+
 	/// <summary>
 	/// Handles copying, placing, and rotating the duplication while reload is held.
 	/// </summary>
@@ -110,6 +119,7 @@ public sealed partial class DuplicatorTool : ToolMode
 
 			Duplicate( GetPlacement( select ) );
 			ShootEffects( select );
+			PlayPasteSound();
 			return;
 		}
 
@@ -125,6 +135,7 @@ public sealed partial class DuplicatorTool : ToolMode
 			Copy( select.GameObject, selectionAngle, Input.Down( "run" ) );
 
 			ShootEffects( select );
+			PlayCopySound();
 		}
 	}
 

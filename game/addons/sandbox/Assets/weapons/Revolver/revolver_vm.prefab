@@ -21,10 +21,7 @@
         "__enabled": true,
         "Flags": 0,
         "ADSInertiaScale": 0.3,
-        "DeploySound": {
-          "Id": "c5b093b4-f006-457c-bbd6-916200f842e1",
-          "Path": "weapons/common/foley/foley_deploy_weapon_03.sound"
-        },
+        "DeploySound": null,
         "EjectBrass": null,
         "IncrementalReloadFinishSounds": [],
         "IncrementalReloadSoundEvents": [],
@@ -46,36 +43,7 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
-        "ReloadSoundEvents": [
-          {
-            "Time": 0,
-            "Sound": {
-              "Id": "0ad27fd5-66b0-4d39-9e6b-4dcbe0e39a02",
-              "Path": "weapons/magnum/sounds/revolver_cylinder_open.sound"
-            }
-          },
-          {
-            "Time": 0.8,
-            "Sound": {
-              "Id": "9ae4675a-7ada-461a-9a7d-84e2dc6b5ae0",
-              "Path": "weapons/magnum/sounds/revolver_cylinder_empty.sound"
-            }
-          },
-          {
-            "Time": 1.7,
-            "Sound": {
-              "Id": "182175c1-ac0c-40d9-b3fd-e9e9ab6118bd",
-              "Path": "weapons/magnum/sounds/revolver_cylinder_insert.sound"
-            }
-          },
-          {
-            "Time": 3.3,
-            "Sound": {
-              "Id": "e690cfb7-d4d5-46cb-a4ae-94d238eaca08",
-              "Path": "weapons/magnum/sounds/revolver_cylinder_close.sound"
-            }
-          }
-        ],
+        "ReloadSoundEvents": [],
         "Renderer": {
           "_type": "component",
           "component_id": "b0db2d30-0b14-489c-b133-38c770c04b0a",

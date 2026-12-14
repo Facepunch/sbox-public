@@ -7,5 +7,17 @@
   "Density": 2700,
   "RollingResistance": 0,
   "BounceThreshold": 40,
+  "SoundCollection": {
+    "FootLeft": null,
+    "FootRight": null,
+    "FootLaunch": null,
+    "FootLand": null,
+    "Bullet": null,
+    "ImpactHard": "sounds/physics/impacts/phys_metal_small_impact.sound",
+    "ImpactSoft": "sounds/physics/impacts/phys_metal_small_impact.sound",
+    "ScrapeRough": null,
+    "ScrapeSmooth": null,
+    "Break": null
+  },
   "__version": 0
 }

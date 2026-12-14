@@ -49,7 +49,7 @@ public sealed class CameraTool : ToolMode
 		if ( Toolgun.IsValid() )
 		{
 			Toolgun.PlayFireAnimation();
-			Sound.Play( "weapons/toolgun/sounds/shoot.sound", Toolgun.GetMuzzleTransform().Position );
+			Sound.Play( "weapons/toolgun/sounds/toolgun.shoot.sound", Toolgun.GetMuzzleTransform().Position );
 		}
 	}
 

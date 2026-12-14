@@ -254,7 +254,7 @@ public partial class Physgun : ScreenWeapon
 			middleSpring = new Vector3.SpringDamped( targetMiddle, targetMiddle, BeamFrequency, BeamDamping );
 		}
 
-
+		UpdateBeamSounds( middleSpring.Current );
 	}
 	
 	/// <summary>
@@ -308,6 +308,8 @@ public partial class Physgun : ScreenWeapon
 			_grabEffect.Destroy();
 			_grabEffect = null;
 		}
+
+		StopBeamSounds();
 	}
 
 	/// <summary>

@@ -42,6 +42,7 @@
 				ShootEffects( select );
 
 				OnConstraintSubmitted( Point1, Point2 );
+				PlayStageSound( 1 );
 
 				return;
 			}
@@ -79,6 +80,8 @@
 		{
 			if ( Stage == 0 )
 			{
+				PlayStageSound( Stage );
+
 				Point1 = select;
 				Stage++;
 				ShootEffects( select );
@@ -92,6 +95,7 @@
 				Create( Point1, Point2, ToolInput.Primary, WriteConstraintConfiguration() );
 				ShootEffects( select );
 				OnConstraintSubmitted( Point1, Point2 );
+				PlayStageSound( Stage );
 			}
 
 			Stage = 0;
@@ -189,6 +193,9 @@
 	/// Follow-up RPCs are ordered after the constraint creation RPC.
 	/// </summary>
 	protected virtual void OnConstraintSubmitted( SelectionPoint point1, SelectionPoint point2 ) { }
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	protected void PlayStageSound( int stage ) => Toolgun?.PlayStageSound( this, stage );
 
 	protected virtual SelectionPoint? GetSecondaryPoint( SelectionPoint select ) => default;
 }

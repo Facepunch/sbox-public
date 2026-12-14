@@ -1,0 +1,17 @@
+{
+  "UI": false,
+  "Volume": "0.75",
+  "Pitch": "1",
+  "SelectionMode": "Random",
+  "Sounds": [
+    "weapons/grenade/sounds/grenade-pull_pin_01.vsnd"
+  ],
+  "DistanceAttenuation": true,
+  "Distance": 2048,
+  "DefaultMixer": {
+    "Name": "weapons",
+    "Id": "df5c2c7c-870d-4db2-8df0-9d5be1f943f2"
+  },
+  "__references": [],
+  "__version": 1
+}

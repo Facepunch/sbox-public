@@ -54,18 +54,9 @@
     "FootRight": null,
     "FootLaunch": null,
     "FootLand": null,
-    "Bullet": {
-      "Id": "d096f8bc-0532-4e35-88b8-a2b009a81ae1",
-      "Path": "sounds/impacts/bullets/impact-bullet-flesh.sound"
-    },
-    "ImpactHard": {
-      "Id": "8e10b533-bae3-4665-b420-7cc60514c677",
-      "Path": "sounds/impacts/melee/impact-melee-flesh.sound"
-    },
-    "ImpactSoft": {
-      "Id": "8e10b533-bae3-4665-b420-7cc60514c677",
-      "Path": "sounds/impacts/melee/impact-melee-flesh.sound"
-    },
+    "Bullet": "sounds/physics/impacts/phys_flesh_impact.sound",
+    "ImpactHard": "sounds/physics/impacts/phys_flesh_impact.sound",
+    "ImpactSoft": "sounds/physics/impacts/phys_flesh_impact.sound",
     "ScrapeRough": null,
     "ScrapeSmooth": null,
     "Break": null

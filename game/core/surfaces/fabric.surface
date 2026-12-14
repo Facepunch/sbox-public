@@ -54,8 +54,8 @@
     "FootLaunch": null,
     "FootLand": null,
     "Bullet": null,
-    "ImpactHard": null,
-    "ImpactSoft": null,
+    "ImpactHard": "sounds/physics/impacts/phys_fabric_impact.sound",
+    "ImpactSoft": "sounds/physics/impacts/phys_fabric_impact.sound",
     "ScrapeRough": null,
     "ScrapeSmooth": null,
     "Break": null

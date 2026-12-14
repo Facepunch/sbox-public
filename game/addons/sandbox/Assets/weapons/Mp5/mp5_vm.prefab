@@ -20,7 +20,7 @@
         "__guid": "0d8179ee-f780-4aab-bed2-a1f42cc41e79",
         "__enabled": true,
         "Flags": 0,
-        "DeploySound": "weapons/common/foley/foley_deploy_weapon_02.sound",
+        "DeploySound": null,
         "ShellEjectGameObject": {
           "_type": "gameobject",
           "go": "f356ae8a-95fe-4a7b-9afe-dc337736eb24"
@@ -36,16 +36,7 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
-        "ReloadSoundEvents": [
-          {
-            "Time": 0.5,
-            "Sound": "weapons/usp/sounds/reload/pistol_mag_out.sound"
-          },
-          {
-            "Time": 1.1,
-            "Sound": "weapons/m4a1/sounds/reload/m4a1_mag_in.sound"
-          }
-        ],
+        "ReloadSoundEvents": [],
         "Renderer": {
           "_type": "component",
           "component_id": "0d315a8a-856e-49cb-b5d6-a16482eaf1be",

@@ -1,0 +1,8 @@
+{
+  "Title": "Basic Start",
+  "Description": "",
+  "Category": "thruster",
+  "Sound": "weapons/toolgun/sounds/toolgun_thruster_start.sound",
+  "__references": [],
+  "__version": 0
+}

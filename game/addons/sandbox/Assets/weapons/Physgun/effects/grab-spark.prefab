@@ -70,7 +70,7 @@
         "Repeat": false,
         "ReverbEnabled": false,
         "ReverbOverride": false,
-        "SoundEvent": "weapons/physgun/sounds/physgun.attach.sound",
+        "SoundEvent": "weapons/physgun/sounds/physgun.grab.sound",
         "SoundOverride": false,
         "StopOnNew": false,
         "TargetMixer": {

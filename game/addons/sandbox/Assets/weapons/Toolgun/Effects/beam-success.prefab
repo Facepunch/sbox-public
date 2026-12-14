@@ -218,7 +218,7 @@
             "Repeat": false,
             "ReverbEnabled": false,
             "ReverbOverride": false,
-            "SoundEvent": "weapons/toolgun/sounds/shoot.sound",
+            "SoundEvent": "weapons/toolgun/sounds/toolgun.shoot.sound",
             "SoundOverride": false,
             "StopOnNew": false,
             "TargetMixer": {

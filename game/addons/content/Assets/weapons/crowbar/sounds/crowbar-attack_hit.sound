@@ -1,0 +1,69 @@
+{
+  "UI": false,
+  "Volume": "0.600000024",
+  "Pitch": "1",
+  "Decibels": 70,
+  "SelectionMode": "Random",
+  "Sounds": [
+    {
+      "Id": "1bb492cb-682b-4d14-b3b4-dcf4c64c2fec",
+      "Path": "weapons/crowbar/sounds/crowbar-attack_hit_01.vsnd"
+    },
+    {
+      "Id": "6043cfbf-3c86-450d-b672-7b78ae8ec2ea",
+      "Path": "weapons/crowbar/sounds/crowbar-attack_hit_02.vsnd"
+    },
+    {
+      "Id": "f6d151aa-39a3-45e8-a8cd-b91ac2956b16",
+      "Path": "weapons/crowbar/sounds/crowbar-attack_hit_03.vsnd"
+    }
+  ],
+  "OcclusionEnabled": true,
+  "Occlusion": true,
+  "ReverbEnabled": true,
+  "Reflections": true,
+  "AirAbsorption": true,
+  "Doppler": true,
+  "Transmission": true,
+  "OcclusionRadius": 64,
+  "DistanceAttenuation": true,
+  "Distance": 7000,
+  "FalloffMode": "Physical",
+  "MinDistance": 100,
+  "Falloff": [
+    {
+      "x": 0,
+      "y": 1,
+      "in": 0,
+      "out": -1.8,
+      "mode": "Mirrored"
+    },
+    {
+      "x": 0.05,
+      "y": 0.22,
+      "in": 3.5,
+      "out": -3.5,
+      "mode": "Mirrored"
+    },
+    {
+      "x": 0.2,
+      "y": 0.04,
+      "in": 0.16,
+      "out": -0.16,
+      "mode": "Mirrored"
+    },
+    {
+      "x": 1,
+      "y": 0,
+      "in": 0,
+      "out": 0,
+      "mode": "Mirrored"
+    }
+  ],
+  "DefaultMixer": {
+    "Name": "weapons",
+    "Id": "df5c2c7c-870d-4db2-8df0-9d5be1f943f2"
+  },
+  "__references": [],
+  "__version": 2
+}

@@ -13,4 +13,25 @@
 	m_flImportScale = 1
 	m_additiveType = "None"
 	m_flImportFrameRate = 69
+	m_eventTracks = 
+	[
+		{
+			m_eventClassName = "CGenericEvent"
+			m_bIsSyncTrack = false
+			m_bIsDisabled = false
+			m_events = 
+			[
+				{
+					m_name = "AE_CL_PLAYSOUND"
+					m_startTime = 0
+					m_duration = 0
+					m_fireDuringTransitions = true
+					m_eventData = 
+					{
+						name = "weapons/crowbar/sounds/crowbar-attack.sound"
+					}
+				},
+			]
+		},
+	]
 }

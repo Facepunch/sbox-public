@@ -21,6 +21,55 @@
         "__enabled": true,
         "Flags": 0,
         "Spark": "weapons/physgun/effects/grab-spark.prefab"
+      },
+      {
+        "__type": "Sandbox.SoundPointComponent",
+        "__guid": "1386c679-8838-4038-ac95-a8824716b203",
+        "__enabled": true,
+        "Flags": 0,
+        "Distance": 512,
+        "DistanceAttenuation": false,
+        "DistanceAttenuationOverride": false,
+        "Falloff": [
+          {
+            "x": 0,
+            "y": 1,
+            "in": 3.1415927,
+            "out": -3.1415927,
+            "mode": "Mirrored"
+          },
+          {
+            "x": 1,
+            "y": 0,
+            "in": 0,
+            "out": 0,
+            "mode": "Mirrored"
+          }
+        ],
+        "Force2d": false,
+        "MaxRepeatTime": 1,
+        "MinRepeatTime": 1,
+        "OcclusionEnabled": false,
+        "OcclusionOverride": false,
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null,
+        "Pitch": 1,
+        "PlayOnStart": true,
+        "Repeat": false,
+        "ReverbEnabled": false,
+        "ReverbOverride": false,
+        "SoundEvent": "weapons/physgun/sounds/physgun.grab.sound",
+        "SoundOverride": false,
+        "StopOnNew": false,
+        "TargetMixer": {
+          "Name": "unknown",
+          "Id": "00000000-0000-0000-0000-000000000000"
+        },
+        "Volume": 1
       }
     ],
     "Children": [

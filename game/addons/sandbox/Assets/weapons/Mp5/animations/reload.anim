@@ -12,4 +12,55 @@
 	m_nEndFrame = -1
 	m_flImportScale = 1
 	m_additiveType = "None"
+	m_eventTracks = 
+	[
+		{
+			m_eventClassName = "CGenericEvent"
+			m_bIsSyncTrack = false
+			m_bIsDisabled = false
+			m_events = 
+			[
+				{
+					m_name = "AE_CL_PLAYSOUND"
+					m_startTime = 0
+					m_duration = 0
+					m_fireDuringTransitions = true
+					m_eventData = 
+					{
+						name = "weapons/mp5/sounds/mp5-reload_start.sound"
+					}
+				},
+				{
+					m_name = "AE_CL_PLAYSOUND"
+					m_startTime = 15
+					m_duration = 0
+					m_fireDuringTransitions = true
+					m_eventData = 
+					{
+						name = "weapons/mp5/sounds/mp5-reoad_remove_mag.sound"
+					}
+				},
+				{
+					m_name = "AE_CL_PLAYSOUND"
+					m_startTime = 50
+					m_duration = 0
+					m_fireDuringTransitions = true
+					m_eventData = 
+					{
+						name = "weapons/mp5/sounds/mp5-reload_finish.sound"
+					}
+				},
+				{
+					m_name = "AE_CL_PLAYSOUND"
+					m_startTime = 38
+					m_duration = 0
+					m_fireDuringTransitions = true
+					m_eventData = 
+					{
+						name = "weapons/mp5/sounds/mp5-reload_insert_mag.sound"
+					}
+				},
+			]
+		},
+	]
 }

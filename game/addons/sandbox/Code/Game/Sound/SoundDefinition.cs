@@ -54,6 +54,24 @@ public class SoundDefinition : GameResource, IDefinitionResource, IResourcePrevi
 		return handle;
 	}
 
+	/// <summary>
+	/// Plays a loop from a random point, so loops started together don't play in step.
+	/// </summary>
+	public SoundHandle PlayLoop( Vector3 position, GameObject parent )
+	{
+		var handle = Play( position, parent );
+
+		// Duration throws until the file is loaded
+		var file = handle.IsValid() ? handle.SoundFile : null;
+		if ( file is null ) return handle;
+
+		file.Preload();
+		if ( file.IsLoaded && file.Duration > 0f )
+			handle.Time = new RangedFloat( 0f, file.Duration ).GetValue();
+
+		return handle;
+	}
+
 	protected override Bitmap CreateAssetTypeIcon( int width, int height )
 	{
 		return CreateSimpleAssetTypeIcon( "🔊", width, height, "#4a90d9" );

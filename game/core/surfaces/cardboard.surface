@@ -53,9 +53,9 @@
     "FootRight": null,
     "FootLaunch": null,
     "FootLand": null,
-    "Bullet": "sounds/impacts/bullets/impact-bullet-plaster.sound",
-    "ImpactHard": "sounds/impacts/melee/impact-melee-dirt.sound",
-    "ImpactSoft": "sounds/impacts/melee/impact-melee-dirt.sound",
+    "Bullet": "sounds/physics/impacts/phys_cardboard_impact.sound",
+    "ImpactHard": "sounds/physics/impacts/phys_cardboard_impact.sound",
+    "ImpactSoft": "sounds/physics/impacts/phys_cardboard_impact.sound",
     "ScrapeRough": null,
     "ScrapeSmooth": null,
     "Break": null

@@ -1,0 +1,8 @@
+{
+  "Title": "Hoverball Default Stop",
+  "Description": null,
+  "Category": "hoverball",
+  "Sound": "weapons/toolgun/sounds/toolgun_hoverball_stop.sound",
+  "__references": [],
+  "__version": 0
+}

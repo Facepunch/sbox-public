@@ -93,15 +93,6 @@ public sealed class SoundPointComponent : BaseSoundComponent, Component.ITempora
 		}
 	}
 
-	/// <summary>
-	/// Return true if the sound is playing
-	/// </summary>
-	bool Component.ITemporaryEffect.IsActive
-	{
-		get
-		{
-			if ( !SoundHandle.IsValid() ) return false;
-			return SoundHandle.IsPlaying;
-		}
-	}
+	bool Component.ITemporaryEffect.IsActive => IsOneShotPlaying;
+	void Component.ITemporaryEffect.DisableLooping() => DisableSoundLooping();
 }
