@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Sandbox;
 using Sandbox.Internal;
 using Sandbox.UI;
+using Sandbox.Rendering;
 using System;
 using System.Linq;
 
@@ -21,14 +22,18 @@ public partial class PanelMetadataTests
 
 	Context context;
 	Func<IUIContext> previousCurrent, previousGame, previousMenu;
+	Func<string, PaintCommandList> previousCommands;
 
 	[TestInitialize]
 	public void Initialize()
 	{
 		Assert.IsFalse( UIContext.DynamicTypeLibrary );
 		ThreadSafe.MarkMainThread();
-		context = new( false );
 		(previousCurrent, previousGame, previousMenu) = (UIContext.GetCurrent, UIContext.GetGame, UIContext.GetMenu);
+		previousCommands = UIHost.CreateCommands;
+		// Metadata tests never draw and must not depend on a GPU test installing a renderer first.
+		UIHost.CreateCommands = _ => null;
+		context = new( false );
 		UIContext.GetCurrent = UIContext.GetGame = UIContext.GetMenu = () => context;
 	}
 
@@ -36,7 +41,8 @@ public partial class PanelMetadataTests
 	public void Cleanup()
 	{
 		(UIContext.GetCurrent, UIContext.GetGame, UIContext.GetMenu) = (previousCurrent, previousGame, previousMenu);
-		context.Dispose();
+		UIHost.CreateCommands = previousCommands;
+		context?.Dispose();
 		AppContext.SetSwitch( "Sandbox.UI.DynamicTypeLibrary", false );
 	}
 

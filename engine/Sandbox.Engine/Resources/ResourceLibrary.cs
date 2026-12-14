@@ -49,6 +49,8 @@ public partial class ResourceSystem
 	{
 		if ( resource.Guid == Guid.Empty ) return false;
 		if ( string.IsNullOrEmpty( resource.ResourcePath ) ) return true;
+		// A runtime material has no package file to resolve, including engine-free UI materials.
+		if ( resource is Material { IsRuntime: true } ) return true;
 
 		var path = g_pResourceSystem.ResolvePackagePath( resource.Guid, resource.ResourcePath );
 		if ( string.Equals( path, resource.ResourcePath, StringComparison.OrdinalIgnoreCase ) )
