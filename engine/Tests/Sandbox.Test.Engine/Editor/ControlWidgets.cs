@@ -79,26 +79,6 @@ public class ControlWidgetsTest
 		Assert.AreEqual( value, roundTrip );
 	}
 
-	/// <summary>
-	/// Every enum a <see cref="SoundEvent"/> shows in the inspector needs to be in the editor type library to be drawn.
-	/// </summary>
-	[TestMethod]
-	public void SoundEventEnumsHaveEditors()
-	{
-		var enums = typeof( SoundEvent ).GetProperties()
-			.Select( x => x.PropertyType )
-			.Where( x => x.IsEnum )
-			.Distinct()
-			.ToList();
-
-		CollectionAssert.Contains( enums, typeof( SoundFalloffMode ) );
-
-		foreach ( var type in enums )
-		{
-			Assert.IsNotNull( GlobalToolsNamespace.EditorTypeLibrary.GetType( type ), $"{type} isn't in EditorTypeLibrary" );
-		}
-	}
-
 	private static SerializedProperty PrepareProperty( string propertyName, object value )
 	{
 		var inst = new Example();

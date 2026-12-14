@@ -9,7 +9,7 @@ namespace Sandbox;
 [Icon( "surround_sound" )]
 [EditorHandle( "materials/gizmo/sound.png" )]
 [Tint( EditorTint.Green )]
-public sealed class SoundBoxComponent : BaseSoundComponent, Component.ITemporaryEffect
+public sealed class SoundBoxComponent : BaseSoundComponent
 {
 	[Property, Title( "Box Size" ), Group( "Box" )]
 	public Vector3 Scale
@@ -61,12 +61,11 @@ public sealed class SoundBoxComponent : BaseSoundComponent, Component.ITemporary
 
 		if ( SoundHandle.IsValid() && SoundHandle.IsPlaying ) return;
 
-		// Or it plays its first frame from the world origin
-		ShortestDistanceToSurface();
-		SoundHandle = Sound.Play( SoundEvent, SndPos );
+		SoundHandle = Sound.Play( SoundEvent );
 
 		if ( SoundHandle.IsValid() )
 		{
+			SoundHandle.Position = SndPos;
 			ApplyOverrides( SoundHandle );
 		}
 
@@ -105,7 +104,4 @@ public sealed class SoundBoxComponent : BaseSoundComponent, Component.ITemporary
 		var listener = Scene.FindClosestListener( Inner.Center );
 		SndPos = Inner.ClosestPoint( listener?.Position ?? default );
 	}
-
-	bool Component.ITemporaryEffect.IsActive => IsOneShotPlaying;
-	void Component.ITemporaryEffect.DisableLooping() => DisableSoundLooping();
 }

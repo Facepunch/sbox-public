@@ -69,15 +69,6 @@ public abstract class BaseSoundComponent : Component
 
 	internal SoundHandle SoundHandleInternal => SoundHandle;
 
-	// Only finite playback should extend the lifetime of a temporary effect.
-	internal bool IsOneShotPlaying => !Repeat && SoundHandle is { IsPlaying: true, IsLooping: false };
-
-	internal void DisableSoundLooping()
-	{
-		Repeat = false;
-		SoundHandle?.StopIfLooping();
-	}
-
 	public virtual void StartSound() { }
 	public virtual void StopSound() { }
 

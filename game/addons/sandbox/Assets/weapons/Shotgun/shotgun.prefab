@@ -22,7 +22,10 @@
         "Flags": 0,
         "AimFovScale": 0.8,
         "AimFovTransitionTime": 0.15,
-        "AttackSound": "weapons/shotgun/sounds/shotgun-gunshot.sound",
+        "AttackSound": {
+          "Id": "c8b7b0c6-f2b2-45d0-b3e0-7fed8ea72073",
+          "Path": "weapons/shotgun/sounds/shotgun_shoot.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 8,

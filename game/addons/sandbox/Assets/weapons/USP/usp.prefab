@@ -23,7 +23,10 @@
         "AimFovScale": 0.8,
         "AimFovTransitionTime": 0.15,
         "AimOffset": "0,0,-0.219999999",
-        "AttackSound": "weapons/usp/sounds/usp-gunshot.sound",
+        "AttackSound": {
+          "Id": "d975fca1-696e-4a95-bfb6-367875d8b2ae",
+          "Path": "weapons/usp/sounds/glock_shoot.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 12,

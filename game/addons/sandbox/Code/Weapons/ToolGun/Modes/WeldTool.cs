@@ -64,7 +64,6 @@ public sealed class WeldTool : BaseConstraintToolMode
 			Point1 = select;
 			Stage = 1;
 			ShootEffects( select );
-			PlayStageSound( 0 );
 		}
 
 		if ( _easyMode && Stage == 1 && IsValidState )
@@ -96,7 +95,6 @@ public sealed class WeldTool : BaseConstraintToolMode
 			CreateRotatedWeld( Point1, Point2, _easyModeAngle );
 			ShootEffects( Point2 );
 			OnConstraintSubmitted( Point1, Point2 );
-			PlayStageSound( 1 );
 			ResetRotation();
 			Stage = 0;
 		}
@@ -115,7 +113,6 @@ public sealed class WeldTool : BaseConstraintToolMode
 		ResetRotation();
 		Stage = 2;
 		ShootEffects( select );
-		PlayStageSound( 0 );
 		return true;
 	}
 

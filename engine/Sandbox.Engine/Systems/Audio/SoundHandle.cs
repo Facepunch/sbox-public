@@ -183,19 +183,6 @@ public partial class SoundHandle : IValid, IDisposable
 	/// </summary>
 	public bool IsPlaying => !IsStopped;
 
-	internal bool IsLooping => sampler is not null && _sfx.IsLooped();
-
-	bool _stopIfLooping;
-
-	internal void StopIfLooping()
-	{
-		// The sound may still be loading when its parent is destroyed.
-		if ( sampler is null )
-			_stopIfLooping = true;
-		else if ( IsLooping )
-			Stop( 0.1f );
-	}
-
 	/// <summary>
 	/// Whether the sound is currently paused or not.
 	/// </summary>
@@ -479,9 +466,6 @@ public partial class SoundHandle : IValid, IDisposable
 		}
 
 		sampler = new AudioSampler( ptr );
-
-		if ( _stopIfLooping && IsLooping )
-			Stop();
 	}
 
 	public void Dispose()

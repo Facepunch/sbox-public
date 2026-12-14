@@ -21,7 +21,10 @@
         "__enabled": true,
         "Flags": 0,
         "AimOffset": "0,0,-1.26",
-        "AttackSound": "weapons/m700/sounds/sniper-gunshot.sound",
+        "AttackSound": {
+          "Id": "f60e6579-98f3-407d-95ea-ad2abe20d922",
+          "Path": "weapons/sniper/sounds/m700_shot.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 100,
@@ -33,7 +36,10 @@
           "SpreadGrowth": "1,1",
           "SpreadRecovery": 0.5
         },
-        "BoltPullSound": null,
+        "BoltPullSound": {
+          "Id": "bc8a13f7-3721-4a7d-beed-0698706b7947",
+          "Path": "weapons/sniper/sounds/sniper_bolt_pull.sound"
+        },
         "PunchDuration": 0.3,
         "PunchFrequency": 1.6,
         "PunchPitch": "0,0",

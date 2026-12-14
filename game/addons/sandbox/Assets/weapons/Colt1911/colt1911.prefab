@@ -22,7 +22,10 @@
         "Flags": 0,
         "AimFovScale": 0.8,
         "AimFovTransitionTime": 0.15,
-        "AttackSound": "weapons/1911/sounds/colt1911-gunshot.sound",
+        "AttackSound": {
+          "Id": "d975fca1-696e-4a95-bfb6-367875d8b2ae",
+          "Path": "weapons/usp/sounds/glock_shoot.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 18,

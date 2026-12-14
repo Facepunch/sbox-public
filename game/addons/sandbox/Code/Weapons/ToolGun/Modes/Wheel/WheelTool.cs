@@ -70,13 +70,7 @@ public sealed class WheelTool : EntityPlacementTool<WheelEntity>
 		var placementTrans = GetPlacementTransform( select, scene );
 		SpawnWheel( select, def, placementTrans, WriteConfiguration<WheelEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
-		PlayPlaceSound();
 	}
-
-	const string PlaceSound = "weapons/toolgun/sounds/toolgun.mode.wheel.shoot.sound";
-
-	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	void PlayPlaceSound() => Toolgun?.PlayModeSound( PlaceSound );
 
 	Transform GetPlacementTransform( SelectionPoint select, Scene scene )
 	{

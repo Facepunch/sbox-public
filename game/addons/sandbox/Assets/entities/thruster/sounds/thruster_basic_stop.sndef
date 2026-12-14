@@ -1,8 +1,0 @@
-{
-  "Title": "Basic",
-  "Description": "",
-  "Category": "thruster",
-  "Sound": "weapons/toolgun/sounds/toolgun_thruster_stop.sound",
-  "__references": [],
-  "__version": 0
-}

@@ -1,9 +1,0 @@
-{
-  "loop": true,
-  "start": 0,
-  "end": 0,
-  "rate": 44100,
-  "compress": false,
-  "bitrate": 256,
-  "guid": "4a12128f-3ac0-4727-83f5-5e219636add5"
-}

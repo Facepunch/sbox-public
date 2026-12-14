@@ -26,8 +26,8 @@
     "FootLaunch": "sounds/footsteps/footstep-dirt.sound",
     "FootLand": "sounds/footsteps/footstep-dirt.sound",
     "Bullet": null,
-    "ImpactHard": "sounds/physics/impacts/phys_dirt_impact.sound",
-    "ImpactSoft": "sounds/physics/impacts/phys_dirt_impact.sound",
+    "ImpactHard": null,
+    "ImpactSoft": null,
     "ScrapeRough": null,
     "ScrapeSmooth": null,
     "Break": null

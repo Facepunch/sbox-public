@@ -22,7 +22,10 @@
         "Flags": 0,
         "AimFovScale": 0.8,
         "AimFovTransitionTime": 0.15,
-        "AttackSound": "weapons/magnum/sounds/revolver-gunshot.sound",
+        "AttackSound": {
+          "Id": "6d4b3a2e-1d60-4654-998b-3feaf30b180c",
+          "Path": "weapons/magnum/sounds/revolver_shoot.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 35,

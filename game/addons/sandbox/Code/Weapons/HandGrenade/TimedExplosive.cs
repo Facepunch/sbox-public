@@ -10,8 +10,6 @@ public sealed class TimedExplosive : Component, Component.IDamageable
 	[Property] public float Damage { get; set; } = 125f;
 	[Property] public float Force { get; set; } = 1f;
 
-	[Property] public SoundEvent ExplosionSound { get; set; }
-
 	/// <summary>Who gets credit/blame for the explosion (the thrower). Host-side only. Falls back to the explosion itself.</summary>
 	public GameObject Attacker { get; set; }
 
@@ -49,8 +47,7 @@ public sealed class TimedExplosive : Component, Component.IDamageable
 			Rotation = WorldRotation,
 			Radius = Radius,
 			Damage = Damage,
-			ForceScale = Force,
-			Sound = ExplosionSound
+			ForceScale = Force
 		} );
 
 		GameObject.Destroy();

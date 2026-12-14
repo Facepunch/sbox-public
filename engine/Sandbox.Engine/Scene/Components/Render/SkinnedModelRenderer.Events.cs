@@ -50,14 +50,9 @@ public sealed partial class SkinnedModelRenderer
 
 		// todo - option to disable sounds
 
-		// Follows the model, so a reload while running doesn't stay behind
-		var handle = Sound.Play( ev.Name, ev.Position );
-		if ( !handle.IsValid() )
-			return;
-
-		handle.Parent = GameObject;
-		handle.FollowParent = true;
-		handle.LocalTransform = new Transform( WorldTransform.PointToLocal( ev.Position ) );
+		// todo - this sound handle should follow the entity
+		// scene sound manager system?
+		Sound.Play( ev.Name, ev.Position );
 	}
 
 	/// <summary>

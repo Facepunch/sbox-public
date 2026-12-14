@@ -30,9 +30,6 @@ public class MeleeWeapon : BaseSandboxWeapon
 	/// </summary>
 	[Property] public float SwingForce { get; set; } = 1000f;
 
-	/// <summary>
-	/// Plays on a hit, over the surface's impact sound.
-	/// </summary>
 	[Property] public SoundEvent HitSound { get; set; }
 
 	public MeleeWeapon()
@@ -107,11 +104,10 @@ public class MeleeWeapon : BaseSandboxWeapon
 		if ( !shot.Hit || !shot.HitObject.IsValid() )
 			return;
 
-		shot.HitObject.PlaySound( HitSound, shot.HitObject.WorldTransform.PointToLocal( shot.HitPosition ) );
-
 		// A melee thunk instead of the surface's bullet ricochet, so the impact prefab is spawned soundless.
 		var sound = shot.Surface?.SoundCollection.ImpactHard
-			?? shot.Surface?.GetBaseSurface()?.SoundCollection.ImpactHard;
+			?? shot.Surface?.GetBaseSurface()?.SoundCollection.ImpactHard
+			?? HitSound;
 
 		shot.HitObject.PlaySound( sound, shot.HitObject.WorldTransform.PointToLocal( shot.HitPosition ) );
 

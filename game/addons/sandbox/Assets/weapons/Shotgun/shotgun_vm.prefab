@@ -25,8 +25,18 @@
           "_type": "gameobject",
           "go": "f356ae8a-95fe-4a7b-9afe-dc337736eb24"
         },
-        "IncrementalReloadFinishSounds": [],
-        "IncrementalReloadSoundEvents": [],
+        "IncrementalReloadFinishSounds": [
+          {
+            "Time": 0.6,
+            "Sound": "weapons/m4a1/sounds/reload/gun_grab_foley.sound"
+          }
+        ],
+        "IncrementalReloadSoundEvents": [
+          {
+            "Time": 0,
+            "Sound": "weapons/shotgun/sounds/shotgun_load.sound"
+          }
+        ],
         "IncrementalReloadStartSounds": [],
         "IsIncremental": true,
         "MuzzleGameObject": {

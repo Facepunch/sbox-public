@@ -85,8 +85,8 @@
         "__enabled": true,
         "Flags": 0,
         "AttackSound": {
-          "Id": "22342c2e-5d14-4822-96f1-1868118441a3",
-          "Path": "weapons/rpg/sounds/rpg-fire_rocket.sound"
+          "Id": "ca8f5547-fb6a-445b-a524-ad07634f8a74",
+          "Path": "weapons/rpg/sounds/rpg_shoot.sound"
         },
         "AutoReload": true,
         "Ballistics": {

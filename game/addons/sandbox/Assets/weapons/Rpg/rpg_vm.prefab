@@ -21,7 +21,10 @@
         "__enabled": true,
         "Flags": 0,
         "ADSInertiaScale": 0.1,
-        "DeploySound": null,
+        "DeploySound": {
+          "Id": "dc3dbe7d-9253-4464-821b-43bb8f168029",
+          "Path": "weapons/common/foley/foley_deploy_weapon_02.sound"
+        },
         "EjectBrass": null,
         "IncrementalReloadFinishSounds": [],
         "IncrementalReloadSoundEvents": [],
@@ -40,7 +43,85 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
-        "ReloadSoundEvents": [],
+        "ReloadSoundEvents": [
+          {
+            "Time": 0.2,
+            "Sound": {
+              "Id": "986c5c6b-fa43-4ec5-804a-5e5c1861ea29",
+              "Path": "weapons/rpg/sounds/rpg_reload_handle.sound"
+            }
+          },
+          {
+            "Time": 0.1,
+            "Sound": {
+              "Id": "6767c4c9-f192-462b-90f5-db04836138a0",
+              "Path": "weapons/rpg/sounds/rpg_reload_rustle_01.sound"
+            }
+          },
+          {
+            "Time": 0.88,
+            "Sound": {
+              "Id": "8b5b4f83-613e-499c-a518-ed84243be364",
+              "Path": "weapons/rpg/sounds/rpg_reload_rustle_02.sound"
+            }
+          },
+          {
+            "Time": 1.2,
+            "Sound": {
+              "Id": "122c74e6-6940-4ad7-a470-dc1fb1442b23",
+              "Path": "weapons/rpg/sounds/rpg_reload_rustle_03.sound"
+            }
+          },
+          {
+            "Time": 1.45,
+            "Sound": {
+              "Id": "b3d70614-f0a1-4af3-a6da-183e7c343af6",
+              "Path": "weapons/rpg/sounds/rpg_reload_missile_insert_01.sound"
+            }
+          },
+          {
+            "Time": 1.78,
+            "Sound": {
+              "Id": "8e320ec1-e225-4f15-bcc1-0b54fde9a9b4",
+              "Path": "weapons/rpg/sounds/rpg_reload_missile_insert_02.sound"
+            }
+          },
+          {
+            "Time": 2.2,
+            "Sound": {
+              "Id": "b6561314-b81a-412e-9ffc-2cba0be14d93",
+              "Path": "weapons/rpg/sounds/rpg_reload_missile_insert_03.sound"
+            }
+          },
+          {
+            "Time": 2.75,
+            "Sound": {
+              "Id": "ebe923da-b5f2-4acf-8485-ec86ac13bf6a",
+              "Path": "weapons/rpg/sounds/rpg_reload_missile_lock_01.sound"
+            }
+          },
+          {
+            "Time": 2.89,
+            "Sound": {
+              "Id": "7fe2b559-b670-4f6d-af9b-c0ea89067b51",
+              "Path": "weapons/rpg/sounds/rpg_reload_missile_lock_02.sound"
+            }
+          },
+          {
+            "Time": 3.3,
+            "Sound": {
+              "Id": "122c74e6-6940-4ad7-a470-dc1fb1442b23",
+              "Path": "weapons/rpg/sounds/rpg_reload_rustle_03.sound"
+            }
+          },
+          {
+            "Time": 3.8,
+            "Sound": {
+              "Id": "84158994-c2b7-448e-813f-291fc4c63e6f",
+              "Path": "weapons/rpg/sounds/rpg_reload_rustle_04.sound"
+            }
+          }
+        ],
         "Renderer": {
           "_type": "component",
           "component_id": "f53dd8cf-dc6a-4d32-ba6e-e7de48ce9fef",

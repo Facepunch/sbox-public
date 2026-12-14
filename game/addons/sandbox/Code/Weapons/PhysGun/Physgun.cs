@@ -20,7 +20,6 @@ public partial class Physgun : Local.IPlayerEvents
 	[Property, Group( "Sound" )] SoundEvent GravityDropSound { get; set; }
 	[Property, Group( "Sound" )] SoundEvent GravityPullSound { get; set; }
 	[Property, Group( "Sound" )] SoundEvent GravityHoldSound { get; set; }
-	[Property, Group( "Sound" )] SoundEvent GravityGrabSound { get; set; }
 	[Property, Group( "Sound" )] SoundEvent GravityLookOpenSound { get; set; }
 	[Property, Group( "Sound" )] SoundEvent GravityLookCloseSound { get; set; }
 	[Property, Group( "Sound" )] float GravityLookDropCooldown { get; set; } = 0.5f;
@@ -101,7 +100,6 @@ public partial class Physgun : Local.IPlayerEvents
 	[Rpc.Broadcast]
 	void PlayGravityLaunch( GameObject target, Vector3 localOffset )
 	{
-		_sinceGravityLaunch = 0;
 		GameObject.PlaySound( GravityLaunchSound );
 		PlayPuntEffect( target, localOffset );
 	}
@@ -129,58 +127,21 @@ public partial class Physgun : Local.IPlayerEvents
 	/// </summary>
 	const float HoldSoundNearDistance = 128f;
 
-	const float HoldSoundFarPitch = 0.75f;
-	const float HoldSoundEmptyPitch = 1.0f;
-	const float HoldSoundPullingPitch = 1.5f;
-	const float HoldSoundHeldPitch = 1.2f;
-
-	float _gravityHoldPitchVel;
-
-	bool _gravityHolding;
-	RealTimeSince _sinceGravityLaunch = 10f;
-
-	// A launch also drops the object and turns the gun off, but only the launch sound should play
-	bool JustLaunched => _sinceGravityLaunch < 0.5f;
+	const float HoldSoundFarPitch = 0.5f;
 
 	void UpdateGravityHoldSound()
 	{
-		// Plays the whole time we're pulling, at nothing or at an object, and while holding one
-		var held = _state.Active && _state.Pulling;
-		var state = held ? _state : _stateHovered;
+		// Plays while holding an object, and while pulling one in
+		var state = _state.Active && _state.Pulling ? _state : _stateHovered;
 
-		var holding = held && _state.IsValid();
-		if ( holding != _gravityHolding )
+		if ( state.Pulling && state.IsValid() && state.Body.IsValid() && state.Body.MotionEnabled )
 		{
-			_gravityHolding = holding;
+			var eye = CurrentAimTransform.Position;
+			var distance = FindClosestPoint( state.Body, eye ).Distance( eye );
 
-			if ( holding )
-				GameObject.PlaySound( GravityGrabSound );
-			else if ( !JustLaunched )
-				GameObject.PlaySound( ReleasedSound );
-		}
-
-		if ( state.Pulling )
-		{
-			var targetPitch = HoldSoundEmptyPitch;
-			if ( state.IsValid() )
-			{
-				var eye = CurrentAimTransform.Position;
-				var distance = state.Body.IsValid() ? FindClosestPoint( state.Body, eye ).Distance( eye ) : state.EndPoint.Distance( eye );
-				targetPitch = (held ? HoldSoundHeldPitch : HoldSoundPullingPitch) * MathX.Remap( distance, HoldSoundFarDistance, HoldSoundNearDistance, HoldSoundFarPitch, 1f, true );
-			}
-
-			// Each pull starts the loop over, pitch included
-			if ( _gravityHoldSound is null )
-			{
-				_gravityHoldSound = GameObject.PlaySound( GravityHoldSound );
-				_gravityHoldPitchVel = 0f;
-			}
-
-			if ( _gravityHoldSound.IsValid() )
-			{
-				_gravityHoldSound.Position = GetMuzzleTransform().Position;
-				_gravityHoldSound.Pitch = MathX.SmoothDamp( _gravityHoldSound.Pitch, targetPitch, ref _gravityHoldPitchVel, 0.25f, Time.Delta );
-			}
+			_gravityHoldSound ??= GameObject.PlaySound( GravityHoldSound );
+			_gravityHoldSound?.Position = GetMuzzleTransform().Position;
+			_gravityHoldSound?.Pitch = MathX.Remap( distance, HoldSoundFarDistance, HoldSoundNearDistance, HoldSoundFarPitch, 1f );
 		}
 		else
 		{
@@ -344,7 +305,6 @@ public partial class Physgun : Local.IPlayerEvents
 	protected override void OnPreRender()
 	{
 		base.OnPreRender();
-		UpdateActivateSound();
 		UpdateGravityHoldSound();
 		UpdateClawSounds();
 
@@ -393,6 +353,15 @@ public partial class Physgun : Local.IPlayerEvents
 
 		if ( Scene.TimeScale == 0 )
 			return;
+
+		if ( Input.Pressed( "use" ) && _state.IsValid() )
+		{
+			ViewModel?.PlaySound( ButtonInSound );
+		}
+		else if ( Input.Released( "use" ) && _state.IsValid() )
+		{
+			ViewModel?.PlaySound( ButtonOutSound );
+		}
 
 		var spinMove = Vector3.Zero;
 		_isSpinning = Input.Down( "use" ) && _state.Active && _state.IsValid();
@@ -512,6 +481,10 @@ public partial class Physgun : Local.IPlayerEvents
 			ViewModel?.RunEvent<ViewModel>( x => x.OnAttack() );
 			GrabHovered();
 		}
+		else if ( Input.Released( "attack1" ) )
+		{
+			ViewModel?.PlaySound( ReleasedSound );
+		}
 		else if ( Input.Pressed( "reload" ) && _stateHovered.IsValid() )
 		{
 			UnfreezeAll( _stateHovered.Body );
@@ -569,6 +542,7 @@ public partial class Physgun : Local.IPlayerEvents
 		else
 		{
 			_stateHovered = default;
+			GameObject.PlaySound( ReleasedSound );
 		}
 	}
 
@@ -695,8 +669,6 @@ public partial class Physgun : Local.IPlayerEvents
 
 	private void UpdateViewModel( ViewModel model )
 	{
-		UpdateViewmodelSounds( _isSpinning, _state.Active || _state.Pulling || _stateHovered.Pulling );
-
 		var parameters = model.Renderer?.Animation.Parameters;
 		if ( parameters is null ) return;
 
@@ -739,8 +711,6 @@ public partial class Physgun : Local.IPlayerEvents
 		CloseBeam();
 		_gravityHoldSound?.Stop( 0.2f );
 		_gravityHoldSound = null;
-		_gravityHolding = false;
-		_wasActivated = false;
 
 		_state = default;
 		_gravityLookOpenSound?.Stop( 0.2f );
@@ -750,7 +720,6 @@ public partial class Physgun : Local.IPlayerEvents
 		_clawsOpen = false;
 		_clawSoundsSuppressed = false;
 		_gravityLookCooldown = 0;
-		ResetViewmodelSounds();
 		_stateHovered = default;
 		_launched = default;
 		_primaryControlDown = false;

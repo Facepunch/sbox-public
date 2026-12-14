@@ -1,33 +1,45 @@
 {
   "UI": false,
-  "Volume": "0.3333",
-  "Pitch": "1",
+  "Volume": "1",
+  "Pitch": "0.8 1",
   "Decibels": 70,
-  "SelectionMode": "RandomExclusive",
+  "SelectionMode": "Random",
   "Sounds": [
-    "weapons/physgun/sounds/physgun_freeze_01.vsnd",
-    "weapons/physgun/sounds/physgun_freeze_02.vsnd",
-    "weapons/physgun/sounds/physgun_freeze_03.vsnd"
+    "weapons/physgun/sounds/physgun.freeze.1.vsnd"
   ],
   "Occlusion": true,
   "AirAbsorption": true,
   "Transmission": true,
   "OcclusionRadius": 64,
   "DistanceAttenuation": true,
-  "Distance": 3500,
+  "Distance": 7000,
   "Falloff": [
     {
       "x": 0,
       "y": 1,
-      "in": 3.1415927,
-      "out": -3.1415927,
+      "in": 0,
+      "out": -1.8,
+      "mode": "Mirrored"
+    },
+    {
+      "x": 0.05,
+      "y": 0.22,
+      "in": 3.5,
+      "out": -3.5,
+      "mode": "Mirrored"
+    },
+    {
+      "x": 0.2,
+      "y": 0.04,
+      "in": 0.16,
+      "out": -0.16,
       "mode": "Mirrored"
     },
     {
       "x": 1,
       "y": 0,
-      "in": -0,
-      "out": -0,
+      "in": 0,
+      "out": 0,
       "mode": "Mirrored"
     }
   ],

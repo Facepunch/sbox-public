@@ -23,10 +23,6 @@
         "ExplosionDamage": 100,
         "ExplosionForce": 1.5,
         "ExplosionRadius": 250,
-        "ExplosionSound": {
-          "Id": "73716afc-d3f0-4426-886a-2657b46eaf46",
-          "Path": "weapons/grenade/sounds/grenade-explosion.sound"
-        },
         "SmokePrefab": {
           "_type": "gameobject",
           "prefab": "weapons/mp5/grenade_smoke.prefab"

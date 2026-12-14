@@ -70,7 +70,6 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 
 		Spawn( select, thrusterDef.Prefab, placementTx, true, _previewTint, Input.Down( "run" ) );
 		ShootEffects( select );
-		PlayPlaceSound();
 		_previewTint = Color.Random;
 	}
 
@@ -86,14 +85,8 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 
 		Spawn( select, thrusterDef.Prefab, placementTx, false, _previewTint, Input.Down( "run" ) );
 		ShootEffects( select );
-		PlayPlaceSound();
 		_previewTint = Color.Random;
 	}
-
-	const string PlaceSound = "weapons/toolgun/sounds/toolgun.mode.balloon.shoot.sound";
-
-	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	void PlayPlaceSound() => Toolgun?.PlayModeSound( PlaceSound );
 
 	protected override void CopyPlacementSettings( BalloonEntity entity )
 	{

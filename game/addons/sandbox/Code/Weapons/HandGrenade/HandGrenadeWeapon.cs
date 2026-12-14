@@ -49,11 +49,6 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 	/// </summary>
 	[Property] public float Force { get; set; } = 1f;
 
-	/// <summary>
-	/// Replaces the explosion prefab's own sound when set.
-	/// </summary>
-	[Property] public SoundEvent ExplosionSound { get; set; }
-
 	[Sync] TimeSince TimeSinceCooked { get; set; }
 	[Sync] bool IsCooking { get; set; }
 	[Sync] bool IsThrowing { get; set; }
@@ -362,7 +357,6 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 			explosive.Radius = Radius;
 			explosive.Damage = MaxDamage;
 			explosive.Force = Force;
-			explosive.ExplosionSound = ExplosionSound;
 			explosive.Attacker = Attacker;
 		}
 
@@ -395,7 +389,6 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 			explosive.Radius = Radius;
 			explosive.Damage = MaxDamage;
 			explosive.Force = Force;
-			explosive.ExplosionSound = ExplosionSound;
 			explosive.Attacker = player.GameObject;
 		}
 
@@ -428,8 +421,7 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 			Rotation = Rotation.Identity,
 			Radius = Radius,
 			Damage = MaxDamage,
-			ForceScale = Force,
-			Sound = ExplosionSound
+			ForceScale = Force
 		} );
 
 		// Spend one grenade host-side; only give up the weapon when the last one is gone (don't discard a

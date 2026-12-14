@@ -1,8 +1,0 @@
-{
-  "Title": "Hoverball Default Start",
-  "Description": null,
-  "Category": "hoverball",
-  "Sound": "weapons/toolgun/sounds/toolgun_hoverball_start.sound",
-  "__references": [],
-  "__version": 0
-}

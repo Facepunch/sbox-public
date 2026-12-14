@@ -72,7 +72,6 @@ public sealed class ThrusterTool : EntityPlacementTool<ThrusterEntity>
 		var placementTrans = GetPlacementTransform( select );
 		Spawn( select, thrusterDef.Prefab, placementTrans, false, WriteConfiguration<ThrusterEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
-		PlayPlaceSound();
 	}
 
 	void OnPlaceNoWeld()
@@ -86,13 +85,7 @@ public sealed class ThrusterTool : EntityPlacementTool<ThrusterEntity>
 		var placementTrans = GetPlacementTransform( select );
 		Spawn( select, thrusterDef.Prefab, placementTrans, true, WriteConfiguration<ThrusterEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
-		PlayPlaceSound();
 	}
-
-	const string PlaceSound = "weapons/toolgun/sounds/toolgun.mode.thruster.shoot.sound";
-
-	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	void PlayPlaceSound() => Toolgun?.PlayModeSound( PlaceSound );
 
 	Transform GetPlacementTransform( SelectionPoint select )
 	{

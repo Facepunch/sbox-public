@@ -20,7 +20,10 @@
         "__guid": "45dbfc9d-3b70-4986-994e-905d4f1670ba",
         "__enabled": true,
         "Flags": 0,
-        "AttackSound": "weapons/mp5/sounds/mp5-gunshot.sound",
+        "AttackSound": {
+          "Id": "dd47064c-fd1b-4f82-bd67-c82b1aedadc8",
+          "Path": "weapons/mp5/sounds/mp5_shoot.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 12,

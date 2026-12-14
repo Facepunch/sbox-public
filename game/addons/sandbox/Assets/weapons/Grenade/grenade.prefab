@@ -20,7 +20,10 @@
         "__guid": "ab522638-2fd4-40a8-b165-36922f5ec630",
         "__enabled": true,
         "Flags": 0,
-        "AttackSound": null,
+        "AttackSound": {
+          "Id": "6e966a76-0733-4d01-a74f-7adb2c300347",
+          "Path": "weapons/m4a1/sounds/reload/gun_grab_foley.sound"
+        },
         "AutoReload": true,
         "Ballistics": {
           "Damage": 12,
@@ -80,10 +83,6 @@
           "go": "00edf338-ad8d-4472-9725-250b57efbaba"
         },
         "DryFireSound": null,
-        "ExplosionSound": {
-          "Id": "73716afc-d3f0-4426-886a-2657b46eaf46",
-          "Path": "weapons/grenade/sounds/grenade-explosion.sound"
-        },
         "FirstShellReloadTime": 0,
         "Force": 1,
         "Handedness": "Right",
@@ -109,7 +108,10 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
-        "PinPullSound": null,
+        "PinPullSound": {
+          "Id": "0dfac9c7-46f5-4353-ae8b-6313ce207775",
+          "Path": "weapons/grenade/sounds/grenade_pin_pull.sound"
+        },
         "Prefab": {
           "_type": "gameobject",
           "prefab": "weapons/grenade/thrown_grenade.prefab"
@@ -176,10 +178,7 @@
         "OnTriggerExit": null,
         "RollingResistance": null,
         "Static": false,
-        "Surface": {
-          "Id": "8bcd020f-b78f-45ab-9e18-7a7460dd50e6",
-          "Path": "weapons/grenade/grenade.surface"
-        },
+        "Surface": null,
         "SurfaceVelocity": "0,0,0"
       },
       {

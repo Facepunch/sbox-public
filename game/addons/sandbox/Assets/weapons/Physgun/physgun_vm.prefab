@@ -22,8 +22,8 @@
         "Flags": 0,
         "ADSInertiaScale": 0.3,
         "DeploySound": {
-          "Id": "b4610928-4bd8-4d3c-984d-22f158c822bc",
-          "Path": "weapons/physgun/sounds/physgun.deploy.sound"
+          "Id": "cd40d880-a62f-4e55-93b7-5caad138cd31",
+          "Path": "weapons/common/foley/foley_deploy_weapon_01.sound"
         },
         "EjectBrass": null,
         "FieldOfView": 77,

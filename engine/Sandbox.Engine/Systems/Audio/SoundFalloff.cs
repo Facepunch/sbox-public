@@ -3,7 +3,6 @@ namespace Sandbox
 	/// <summary>
 	/// How a sound's volume falls off with distance.
 	/// </summary>
-	[Expose]
 	public enum SoundFalloffMode
 	{
 		/// <summary>

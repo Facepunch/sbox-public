@@ -25,11 +25,6 @@ public class ExplosionEvent
 	/// </summary>
 	public PrefabFile Prefab { get; set; }
 
-	/// <summary>
-	/// Replaces the <see cref="Prefab"/>'s own sound when set.
-	/// </summary>
-	public SoundEvent Sound { get; set; }
-
 	public bool Cancelled { get; set; }
 }
 
@@ -93,13 +88,6 @@ public static class Explosion
 			x.DamageTags ??= new();
 			x.DamageTags.Add( DamageTags.Explosion );
 		}, FindMode.EverythingInSelfAndDescendants );
-
-		// Before the network spawn, so every client plays it
-		if ( e.Sound is not null )
-		{
-			foreach ( var sound in go.GetComponentsInChildren<BaseSoundComponent>( true, true ) )
-				sound.SoundEvent = e.Sound;
-		}
 
 		go.Enabled = true;
 		go.NetworkSpawn( true, null );

@@ -13,35 +13,4 @@
 	m_flImportScale = 1
 	m_additiveType = "None"
 	m_flImportFrameRate = 35
-	m_eventTracks = 
-	[
-		{
-			m_eventClassName = "CGenericEvent"
-			m_bIsSyncTrack = false
-			m_bIsDisabled = false
-			m_events = 
-			[
-				{
-					m_name = "AE_CL_PLAYSOUND"
-					m_startTime = 21
-					m_duration = 0
-					m_fireDuringTransitions = true
-					m_eventData = 
-					{
-						name = "weapons/mp5/sounds/mp5-deploy_finish.sound"
-					}
-				},
-				{
-					m_name = "AE_CL_PLAYSOUND"
-					m_startTime = 1
-					m_duration = 0
-					m_fireDuringTransitions = true
-					m_eventData = 
-					{
-						name = "weapons/mp5/sounds/mp5-deploy_start.sound"
-					}
-				},
-			]
-		},
-	]
 }

@@ -53,9 +53,9 @@
     "FootRight": "sounds/footsteps/footstep-concrete.sound",
     "FootLaunch": "sounds/footsteps/footstep-concrete-jump.sound",
     "FootLand": "sounds/footsteps/footstep-concrete-land.sound",
-    "Bullet": "sounds/physics/impacts/phys_ceramic_impact.sound",
-    "ImpactHard": "sounds/physics/impacts/phys_ceramic_medium_impact.sound",
-    "ImpactSoft": "sounds/physics/impacts/phys_ceramic_medium_impact.sound",
+    "Bullet": "sounds/impacts/bullets/impact-bullet-glass.sound",
+    "ImpactHard": "sounds/impacts/bullets/impact-bullet-glass.sound",
+    "ImpactSoft": "sounds/impacts/melee/impact-melee-glass.sound",
     "ScrapeRough": null,
     "ScrapeSmooth": null,
     "Break": null
