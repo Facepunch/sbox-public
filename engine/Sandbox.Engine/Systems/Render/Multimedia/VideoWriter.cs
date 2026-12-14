@@ -263,6 +263,8 @@ public sealed class VideoWriter : IDisposable
 
 	internal VideoWriter( string path, Config config )
 	{
+		// A null string is marshalled as a null pointer, which native Initialize copies without checking
+		ArgumentNullException.ThrowIfNull( path );
 		ValidateConfig( config );
 
 		this.path = path;
