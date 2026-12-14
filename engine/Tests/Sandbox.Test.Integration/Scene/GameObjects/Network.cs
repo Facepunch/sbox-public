@@ -78,6 +78,10 @@ public class NetworkTest
 		var previousInstance = IGameInstance.Current;
 		var previousSceneName = GameNetworkSystem.CurrentSceneName;
 		var wasPlaying = Game.IsPlaying;
+
+		// Up, the snapshot would wait for a frame to draw it
+		LoadingScreen.IsVisible = false;
+
 		string[] stages = ["OnDestroy", "receive", "AfterLoad", "OnStart", "reapply", "SceneLoaded", "OnClientInitialize"];
 		var observed = new List<string>();
 		Scene replacement = null;
@@ -1228,6 +1232,9 @@ public class NetworkTest
 			peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
 			peers.ProcessMessages();
 
+			// Up, the snapshot would wait for a frame to draw it
+			LoadingScreen.IsVisible = false;
+
 			var entry = items.StringTable.Set( "7003", new WorkshopItems.ItemInfo { Id = 7003, TypeName = "map", ResourcesReady = true } );
 			var install = items.InstallAsync( entry );
 			var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Map = "7003", Snapshot = SnapshotMsg.Create() };
@@ -1275,6 +1282,9 @@ public class NetworkTest
 		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
 		peers.ProcessMessages();
 		Assert.IsNull( Game.ActiveScene, "The matching scene-load begin must be processed before its snapshot" );
+
+		// Up, the snapshot would wait for a frame to draw it
+		LoadingScreen.IsVisible = false;
 
 		var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Snapshot = SnapshotMsg.Create() };
 		var handling = SceneNetworkSystem.Instance.OnLoadSceneSnapshotMsg( msg, peers.Host, default );

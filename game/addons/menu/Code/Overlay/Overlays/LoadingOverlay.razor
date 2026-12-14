@@ -89,10 +89,10 @@
 					}
 					else if ( ShowBar )
 					{
-						@foreach ( var segment in Segments() )
+						@foreach ( var segment in _segments )
 						{
 							<div class="segment @(segment.Download.Complete ? "done" : "")" style="flex-grow: @Num( segment.Share );">
-								<div class="fill" style="width: @Num( segment.Download.Fraction * 100 )%;">
+								<div class="fill" style="width: @Num( segment.Shown * 100 )%;">
 									<div class="pulse"></div>
 									<div class="shine"></div>
 								</div>
@@ -188,7 +188,10 @@
     // A step that isn't a download but knows how far through it is - updating a package's shaders
     //
 
-    static double? Step => LoadingView.StepFraction;
+    /// <summary>
+    /// How far through it is, eased (<see cref="Ease"/>).
+    /// </summary>
+    double? Step { get; set; }
 
     /// <summary>
     /// The bar's showing the step - when there isn't a download to show.
@@ -199,7 +202,23 @@
     // The load as a whole, across its stages - what the bar shows when nothing else has anything to say
     //
 
-    static double? Load => LoadingView.LoadFraction;
+    /// <summary>
+    /// How far the load is, eased (<see cref="Ease"/>).
+    /// </summary>
+    double? Load { get; set; }
+
+    /// <summary>
+    /// On from <paramref name="shown"/> towards <paramref name="target"/>, a frame's worth - straight there when it
+    /// goes back down (another step, another load) rather than easing backwards, or when it's close enough.
+    /// </summary>
+    static double? Ease( double? shown, double? target )
+    {
+        if ( target is not { } to ) return null;
+        if ( shown is not { } from || to <= from ) return to;
+
+        var next = from + (to - from) * (1 - Math.Exp( -Math.Min( RealTime.Delta, 0.1 ) * 8 ));
+        return to - next < 0.001 ? to : next;
+    }
 
     bool Loading => !ShowBar && !Stepping && Load is not null;
 
@@ -274,7 +293,7 @@
     /// </summary>
     const float MinShare = 2f;
 
-    record struct Segment( LoadingView.Download Download, float Share );
+    record struct Segment( LoadingView.Download Download, float Share, double Shown = 0 );
 
     /// <summary>
     /// The bar's segments, in the order the downloads became known - each its share of the bytes, then
@@ -303,6 +322,19 @@
 
         var rest = new LoadingView.Download( null, null, bytes, fraction, small.Sum( x => x.Mbps ), small.All( x => x.Complete ) );
         yield return new Segment( rest, Math.Max( MinShare, small.Sum( Share ) ) );
+    }
+
+    /// <summary>
+    /// The segments as drawn, each eased on from where it was last frame (<see cref="Ease"/>).
+    /// </summary>
+    List<Segment> _segments = [];
+
+    void TickSegments()
+    {
+        var was = _segments;
+        _segments = ShowBar
+            ? Segments().Select( ( x, i ) => x with { Shown = Ease( i < was.Count ? was[i].Shown : null, x.Download.Fraction ).Value } ).ToList()
+            : [];
     }
 
     /// <summary>
@@ -492,7 +524,7 @@
 
             // A download's own title left behind ("Download 'Sandbox' Complete") says nothing now
             var title = LoadingView.Title;
-            if ( string.IsNullOrWhiteSpace( title ) || Regex.IsMatch( title, "^(Downloading|Download|Fetching) " ) )
+            if ( string.IsNullOrWhiteSpace( title ) || Regex.IsMatch( title, "^Download(ing)? '" ) )
                 title = LoadingView.FirstTask ?? "#menu.common.loading";
 
             return Regex.Replace( title, "'([^']+)'", "$1" );
@@ -567,8 +599,9 @@
         {
             // A load that made it fills its bar on the way out, rather than fading at wherever the last frame drawn had it -
             // the scene stage is mostly one long frame, then the screen goes the moment it's done
-            if ( _builtLoad is >= 0 and < 1000 && Load is >= 1 )
+            if ( _builtLoad is >= 0 and < 1000 && LoadingView.LoadFraction is >= 1 )
             {
+                Load = 1;
                 _builtLoad = 1000;
                 return _hash = HashCode.Combine( _hash, _builtLoad );
             }
@@ -589,6 +622,8 @@
         var batch = 0;
         foreach ( var download in Batch )
             batch = HashCode.Combine( batch, download.Fraction, download.Complete, download.Mbps );
+        foreach ( var segment in _segments )
+            batch = HashCode.Combine( batch, (int)(segment.Shown * 1000) );
 
         // The step by tenths of a percent - enough to move the bar, not a rebuild every combo
         var step = Step is { } fraction ? (int)(fraction * 1000) : -1;
@@ -605,9 +640,13 @@
             _artGone = false;
         }
 
+        Step = Ease( Step, LoadingView.StepFraction );
+        Load = Ease( Load, LoadingView.LoadFraction );
+
         // Not while the platform menu's switching games - that shows under its own blur
         SetClass( "visible", LoadingView.IsVisible && !MenuProject.Platform.PlatformMenu.IsSwitching );        TickCompletion();
         TickSpeed();
         TickStep();
+        TickSegments();
     }
 }

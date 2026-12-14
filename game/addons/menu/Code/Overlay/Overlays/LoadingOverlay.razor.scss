@@ -515,7 +515,6 @@ LoadingOverlay
 			border-radius: 999px;
 			overflow: hidden;
 			background-color: $platform-selected;
-			transition: width 0.3s ease-out;
 
 			// A soft brightening through the whole fill, over and over - it never sits still, even
 			// when the download does

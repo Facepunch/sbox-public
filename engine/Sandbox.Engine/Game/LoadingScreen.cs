@@ -34,6 +34,7 @@ public static class LoadingScreen
 				Progress = null;
 				StepFraction = null;
 				Package = null;
+				LoadProgress.Stop();
 			}
 
 			_changes++;
@@ -76,6 +77,18 @@ public static class LoadingScreen
 
 	static Package _package;
 	static RealTimeSince _shown;
+
+	/// <summary>
+	/// Show the running game's art and name - the screen loses them each time it hides, so a load within the game
+	/// (changing scene) puts them back.
+	/// </summary>
+	internal static void ShowGame()
+	{
+		if ( Application.GamePackage is not { } game ) return;
+
+		Media = game.LoadingScreen.MediaUrl;
+		Package = game;
+	}
 
 	/// <summary>
 	/// How long the loading screen and the game's art take to come in, matching the menu's loading overlay.
@@ -134,11 +147,9 @@ public static class LoadingScreen
 	static double _stepFraction = double.NaN;
 
 	/// <summary>
-	/// How far the whole game load is, 0 to 1, across all its stages - for a bar that keeps moving once the
-	/// downloads are done. 1 once it's made it into the game, so the screen can finish its bar on the way out; null
-	/// when no game is loading and the last one didn't make it, or a new screen's up before its load has begun.
+	/// How far the whole load is, 0 to 1, across all its stages - for a bar that keeps moving once the downloads are done.
 	/// </summary>
-	public static double? LoadFraction => Api.Activity.CurrentLoad is { Ended: false } ? LoadProgress.Fraction : LoadProgress.Completed ? 1 : null;
+	public static double? LoadFraction => LoadProgress.Completed ? 1 : LoadProgress.Running ? LoadProgress.Fraction : null;
 
 	/// <summary>
 	/// The downloads are all done: anything still waiting in <see cref="Downloads"/> was sized up in advance but turned

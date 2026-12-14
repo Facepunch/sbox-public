@@ -277,6 +277,16 @@ internal sealed class NetSimulation : IDisposable
 		RealTime.Delta = RealTime.FrameDelta( Now - peer.LastFrameTime );
 		peer.LastFrameTime = Now;
 
+		peer.Sent.SentThisFrame.Clear();
+		var transportBefore = Transport.TransportTicks;
+		var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+		var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+
+		// EngineLoop starts each frame like this, and runs tasks (a snapshot waiting behind its loading screen) before the game ticks
+		Application.FrameCount++;
+		FrameStartWaiters.Complete();
+		peer.Sync.Drain();
+
 		// GameInstanceDll.Tick advances the scene clock before timestamping incoming snapshots.
 		// A client changing scene has none until its snapshot comes in
 		var scene = Game.ActiveScene;
@@ -286,13 +296,6 @@ internal sealed class NetSimulation : IDisposable
 			scene.SyncServerTime();
 			Time.Update( scene.TimeNow, scene.TimeDelta );
 		}
-
-		peer.Sent.SentThisFrame.Clear();
-		var transportBefore = Transport.TransportTicks;
-		var allocBefore = GC.GetAllocatedBytesForCurrentThread();
-		var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-
-		peer.Sync.Drain();
 
 		var system = peer.System;
 		WaitForSnapshotEncoding( system );

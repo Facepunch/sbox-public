@@ -138,9 +138,12 @@ public partial class Scene : GameObject
 
 		var withLoadingScreen = !IsEditor && options.ShowLoadingScreen;
 
+		var ownBar = false;
 		if ( withLoadingScreen )
 		{
 			LoadingScreen.IsVisible = true;
+			LoadingScreen.ShowGame();
+			ownBar = LoadProgress.BeginSceneChange();
 			_ = MapReference.ShowLoadingTitleAsync( options.Target, IsNewest );
 			Sound.StopAll( 0.2f );
 		}
@@ -159,7 +162,10 @@ public partial class Scene : GameObject
 					await LoadingScreen.WaitForIntro( token );
 
 				if ( IsValid && IsNewest() )
+				{
+					if ( ownBar ) LoadProgress.Stage( "mount" );
 					target = await options.ResolveAsync( token );
+				}
 			}
 			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
 			{
@@ -203,6 +209,8 @@ public partial class Scene : GameObject
 
 			if ( !withLoadingScreen )
 				return true;
+
+			if ( ownBar ) LoadProgress.Stage( "scene" );
 
 			if ( !replaceExisting )
 			{

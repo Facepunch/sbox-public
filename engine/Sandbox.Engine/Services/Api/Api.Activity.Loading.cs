@@ -390,7 +390,10 @@ internal static partial class Api
 					LoadCompleted( this, data );
 				}
 				else
+				{
+					LoadProgress.Stop();
 					LoadDiscarded( this );
+				}
 			}
 		}
 	}

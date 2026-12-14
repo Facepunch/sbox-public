@@ -214,6 +214,30 @@ internal partial class NetworkSystem
 	/// </summary>
 	internal bool IsJoining => _joinStage != JoinStage.None;
 
+	int _messageHolds;
+
+	/// <summary>
+	/// Hold what peers send, as while joining, until it's disposed - for when what the host sends next needs something
+	/// we haven't made yet, such as the scene of a snapshot we're about to load. Then it's handled in the order it came.
+	/// </summary>
+	internal IDisposable HoldMessages()
+	{
+		_messageHolds++;
+		return new MessageHold( this );
+	}
+
+	sealed class MessageHold( NetworkSystem system ) : IDisposable
+	{
+		bool _released;
+
+		public void Dispose()
+		{
+			if ( _released ) return;
+			_released = true;
+			system._messageHolds--;
+		}
+	}
+
 	/// <summary>
 	/// Identities of the packed messages the game system handles, see <see cref="AddGameHandler{T}"/>.
 	/// </summary>
@@ -249,7 +273,7 @@ internal partial class NetworkSystem
 	/// </summary>
 	void DispatchEarlyMessages()
 	{
-		if ( _earlyMessages.Count == 0 || _joinStage != JoinStage.None )
+		if ( _earlyMessages.Count == 0 || _joinStage != JoinStage.None || _messageHolds > 0 )
 			return;
 
 		_dispatchingEarly = true;
@@ -301,13 +325,14 @@ internal partial class NetworkSystem
 
 	/// <summary>
 	/// While we join, other peers send to us through the host, so everything comes in the order the host had it.
+	/// Also while something's holding them, see <see cref="HoldMessages"/>.
 	/// Returns true if the message was dropped or held for later.
 	/// </summary>
 	bool DropOrHoldWhileJoining( ref NetworkMessage msg )
 	{
 		var fromHost = msg.Source.IsHost;
 
-		if ( _joinStage == JoinStage.None && _earlyMessages.Count == 0 )
+		if ( _joinStage == JoinStage.None && _messageHolds == 0 && _earlyMessages.Count == 0 )
 			return !fromHost && Connection.Local.IsConnecting && !IsResynced;
 
 		var kind = GetJoinMessageKind( ref msg );

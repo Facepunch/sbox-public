@@ -228,6 +228,7 @@ internal partial class NetworkSystem
 		// Kept like Source's, so a reconnect doesn't ask again
 		Networking.Password = password;
 		LoadingScreen.IsVisible = true;
+		LoadProgress.Resume();
 
 		return password;
 	}
@@ -511,8 +512,13 @@ internal partial class NetworkSystem
 		bool IsCurrentSnapshot() => IsCurrentClientHandshake( source, local, handshakeId )
 			&& local.State == Connection.ChannelState.Snapshot;
 
-		LoadingScreen.Title = "Loading Snapshot";
 		Log.Trace( $"[{this}] Got a snapshot" );
+
+		if ( LoadingScreen.IsVisible )
+		{
+			LoadingScreen.Title = "Loading Snapshot";
+			await FrameStartWaiters.Next();
+		}
 
 		if ( !IsCurrentSnapshot() )
 			return;

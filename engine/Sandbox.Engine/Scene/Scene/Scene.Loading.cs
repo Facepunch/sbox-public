@@ -221,6 +221,9 @@ public partial class Scene : GameObject
 				SceneNetworkSystem.OnLoadedScene( sceneInformation?.Title );
 			}
 
+			// The bar fills on the way out
+			if ( this == Game.ActiveScene && LoadingScreen.IsVisible ) LoadProgress.Complete();
+
 			// On Borealis.Vulkan the screen stays up while the game's first frames draw behind it, the spawned player's view among them
 			reveal = this is not PrefabScene && WantsSystemScene && BorealisVulkanRenderBackend.HoldsReveal;
 		}
