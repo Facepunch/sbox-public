@@ -706,12 +706,11 @@ class LauncherWindow : Panel
 
 		var ident = $"{project.Config.Org}.{project.Config.Ident}";
 
-		await LauncherCatalog.Ready;
-
 		PublicPackageSummary package;
 
 		try
 		{
+			await LauncherCatalog.Ready;
 			package = await LauncherCatalog.GetPackageAsync( ident );
 		}
 		catch ( Exception )
