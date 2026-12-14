@@ -483,7 +483,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		}
 
 		CalculateSelectionVertices();
-		
+
 		// A nudge gives the distance to move the new edges by. A drag moves them itself.
 		if ( delta != default )
 		{
