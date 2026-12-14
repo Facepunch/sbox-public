@@ -80,6 +80,9 @@ public partial class Texture
 		}
 	}
 
+	/// <summary>The average linear color recorded at compile time, if available.</summary>
+	public Color? AverageColor => FileHeader?.AverageColor is { } rgb ? new Color( rgb.X, rgb.Y, rgb.Z ) : null;
+
 	/// <summary>The compiled file a loaded texture came from: its path, else the resource name it was loaded by.</summary>
 	internal string FilePath()
 	{

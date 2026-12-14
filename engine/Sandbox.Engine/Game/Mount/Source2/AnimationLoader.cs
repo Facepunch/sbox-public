@@ -1,25 +1,22 @@
 using Sandbox.Animation;
 
-namespace Sandbox.Mounting;
+namespace Sandbox.Mounting.Source2;
 
-public abstract partial class Source2Mount
+sealed class AnimationLoader( Content content, string file ) : ResourceLoader
 {
-	sealed class AnimationAsset( Content content, string file ) : ResourceLoader<Source2Mount>
+	protected override object Load()
 	{
-		protected override object Load()
-		{
-			if ( content.Read( file ) is not { } bytes ) return null;
+		if ( content.Read( file ) is not { } bytes ) return null;
 
-			return Type == ResourceType.AnimationSkeleton ? ReadSkeleton( Path, bytes, ResolveSkeleton )
-				: ReadClip( Path, bytes, ResolveSkeleton, ResolveClip );
-		}
-
-		Clip ResolveClip( string source ) =>
-			Host.FindDependency( System.IO.Path.ChangeExtension( source, ".anim" ), ResourceType.AnimationClip ) is { } uri ? Clip.Load( uri ) : null;
-
-		Skeleton ResolveSkeleton( string source ) =>
-			Host.FindDependency( System.IO.Path.ChangeExtension( source, ".skel" ), ResourceType.AnimationSkeleton ) is { } uri ? Skeleton.Load( uri ) : null;
+		return Type == ResourceType.AnimationSkeleton ? ReadSkeleton( Path, bytes, ResolveSkeleton )
+			: ReadClip( Path, bytes, ResolveSkeleton, ResolveClip );
 	}
+
+	Clip ResolveClip( string source ) =>
+		content.FindDependency( System.IO.Path.ChangeExtension( source, ".anim" ), ResourceType.AnimationClip ) is { } uri ? Clip.Load( uri ) : null;
+
+	Skeleton ResolveSkeleton( string source ) =>
+		content.FindDependency( System.IO.Path.ChangeExtension( source, ".skel" ), ResourceType.AnimationSkeleton ) is { } uri ? Skeleton.Load( uri ) : null;
 
 	/// <summary>Load a compiled clip and bind its compressed tracks to the authored skeleton.</summary>
 	internal static Clip ReadClip( string name, byte[] bytes, Func<string, Skeleton> resolveSkeleton, Func<string, Clip> resolveClip = null )

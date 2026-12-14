@@ -111,6 +111,15 @@ public sealed class LightProbeVolume
 			}
 		}
 
+		return ChooseByPosition( volumes, origin, boundsCenter, boundsExtents, lightGroup, subWorlds, requireAttributes: true );
+	}
+
+	/// <summary>Choose a volume for static geometry before GPU constants are available.</summary>
+	internal static int Choose( List<LightProbeVolume> volumes, BBox bounds ) =>
+		ChooseByPosition( volumes, bounds.Center, bounds.Center, bounds.Extents, 0, ~0UL, requireAttributes: false );
+
+	static int ChooseByPosition( List<LightProbeVolume> volumes, Vector3 origin, Vector3 boundsCenter, Vector3 boundsExtents, uint lightGroup, ulong subWorlds, bool requireAttributes )
+	{
 		var boundsRadiusSq = boundsExtents.LengthSquared;
 
 		var nearestPriority = int.MinValue;
@@ -121,7 +130,7 @@ public sealed class LightProbeVolume
 		for ( int i = 0; i < volumes.Count; i++ )
 		{
 			var volume = volumes[i];
-			if ( !volume.Enabled || volume.Attributes is null || !volume.ShownIn( subWorlds ) ) continue;
+			if ( !volume.Enabled || (requireAttributes && volume.Attributes is null) || !volume.ShownIn( subWorlds ) ) continue;
 			if ( volume.LightGroups.Length > 0 && Array.IndexOf( volume.LightGroups, lightGroup ) < 0 ) continue;
 
 			var mins = volume.BoxMins;

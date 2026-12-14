@@ -42,6 +42,7 @@ public class ModelPropData
 	/// <summary>
 	/// When this model is used as prop_physics, it's health will be set to this value.
 	/// </summary>
+	[JsonNumberHandling( JsonNumberHandling.AllowReadingFromString )]
 	public float Health { get; set; } = -1;
 
 	/// <summary>

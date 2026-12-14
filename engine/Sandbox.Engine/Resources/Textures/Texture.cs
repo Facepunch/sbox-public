@@ -144,6 +144,7 @@ public partial class Texture : Resource, IDisposable
 		// Publish the replacement's metadata and pixels before releasing the old backing so any thread creating a backing
 		// after ReleaseEverywhere's generation cutoff sees the new contents rather than the stale placeholder.
 		MadeAtRunTime = texture.MadeAtRunTime;
+		var streamed = TextureStreamSource.Copy( texture, this );
 		InitialPixels = texture.InitialPixels;
 		InitialColor = texture.InitialColor;
 
@@ -169,7 +170,7 @@ public partial class Texture : Resource, IDisposable
 		RenderBackend.ReleaseEverywhere( this );
 
 		// A device that let the pixels go once it made its copy has nothing to make this texture from: it copies that copy
-		if ( InitialPixels is null && MadeAtRunTime ) RenderBackend.AdoptEverywhere( texture, this );
+		if ( InitialPixels is null && MadeAtRunTime && !streamed ) RenderBackend.AdoptEverywhere( texture, this );
 
 		DirtyVersion++;
 	}

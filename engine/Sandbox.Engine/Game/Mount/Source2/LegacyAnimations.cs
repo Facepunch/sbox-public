@@ -3,7 +3,7 @@ using Sandbox.Animation;
 using System.IO;
 using KV = System.Collections.Generic.Dictionary<string, object>;
 
-namespace Sandbox.Mounting;
+namespace Sandbox.Mounting.Source2;
 
 // Legacy clips use the owning model's skeleton and the element-to-bone table in its animation group.
 sealed class LegacyAnimations

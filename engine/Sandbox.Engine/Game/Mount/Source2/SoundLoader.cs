@@ -2,17 +2,14 @@ using Borealis.Source2.Sounds;
 using System.Buffers.Binary;
 using System.IO;
 
-namespace Sandbox.Mounting;
+namespace Sandbox.Mounting.Source2;
 
-public abstract partial class Source2Mount
+sealed class SoundLoader( Content content, string file ) : ResourceLoader
 {
-	sealed class SoundAsset( Content content, string file ) : ResourceLoader<Source2Mount>
+	protected override object Load()
 	{
-		protected override object Load()
-		{
-			if ( Application.IsHeadless || content.Read( file ) is not { } bytes ) return null;
-			return ReadSound( Path, bytes );
-		}
+		if ( Application.IsHeadless || content.Read( file ) is not { } bytes ) return null;
+		return ReadSound( Path, bytes );
 	}
 
 	internal static SoundFile ReadSound( string path, byte[] bytes )

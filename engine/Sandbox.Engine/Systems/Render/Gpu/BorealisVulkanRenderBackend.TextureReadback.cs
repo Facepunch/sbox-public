@@ -131,12 +131,12 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// <summary>Reads a missing mip from the compiled texture if the file contains it.</summary>
 	unsafe bool ReadStreamedFromFile( Texture texture, NativeRect source, int slice, int mip, NativeRect destination, IntPtr data, ImageFormat format, int pixel, int stride )
 	{
-		if ( MaterialTextureOf( texture )?.Stream is not { Path: { } path } ) return false;
+		if ( MaterialTextureOf( texture )?.Stream is not { } stream ) return false;
 
 		Borealis.Source2.Materials.TextureFile file = null;
 		try
 		{
-			file = Borealis.Backend.TextureStreamer.ReadMips( files, path, mip );
+			file = Borealis.Backend.TextureStreamer.ReadMips( stream.Content, stream.Path, mip );
 			if ( file is null || mip >= file.Mips || mip < file.TopMip || slice >= file.Slices ) return false;
 			if ( ImageFormatOf( file.Format ) is not { } stored ) return false;
 

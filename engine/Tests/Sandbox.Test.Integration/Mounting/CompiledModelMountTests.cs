@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using Sandbox.Mounting;
+using ColorFormat = Borealis.Source2.Models.ColorFormat;
 
 namespace MountingTests;
 
@@ -30,7 +31,7 @@ public class CompiledModelMountTests
 		var material = Material.Create( "test_skin", "shaders/standard.shader" );
 		var mesh = new Mesh( material );
 		mesh.CreateVertexBuffer<WeightedVertex>( vertices.Length, vertices );
-		VertexField[] paintLayout = [new( "COLOR", 1, Borealis.Source2.Models.ColorFormat.R8G8B8A8_UNORM, 4, 1, false, 0 )];
+		VertexField[] paintLayout = [new( "COLOR", 1, ColorFormat.R8G8B8A8_UNORM, 4, 1, false, 0 )];
 		byte[] paint = Enumerable.Range( 0, 24 ).Select( x => (byte)x ).ToArray();
 		mesh.AddVertexStream( paintLayout, 8, paint );
 		mesh.CreateIndexBuffer( 3, new int[] { 0, 1, 2 } );
@@ -67,6 +68,35 @@ public class CompiledModelMountTests
 			Assert.AreEqual( (byte)1, row[bones.Offset] );
 			Assert.AreEqual( (byte)200, row[weights.Offset] );
 			Assert.AreEqual( (byte)55, row[weights.Offset + 1] );
+		}
+	}
+
+	[TestMethod]
+	public void PackedSkinningKeepsTheFourStrongestBoneWeightPairs()
+	{
+		// Eight byte weights, with the largest in the final slot. Wide palettes need 16-bit indices.
+		foreach ( var wide in new[] { false, true } )
+		{
+			int size = wide ? 2 : 1;
+			VertexField[] fields = [
+				new( "BLENDINDICES", 0, wide ? ColorFormat.R32G32B32A32_SINT : ColorFormat.R16G16B16A16_UINT, 0, 0, false, 0 ),
+				new( "blendweight", 0, ColorFormat.R16G16B16A16_UNORM, 8 * size, 0, false, 0 )
+			];
+			byte[] data = new byte[8 * size + 8];
+			for ( int i = 0; i < 8; i++ )
+			{
+				data[i * size] = (byte)i;
+				if ( wide ) data[i * size + 1] = 1;
+			}
+			new byte[] { 5, 40, 20, 30, 10, 60, 10, 80 }.CopyTo( data, 8 * size );
+
+			var source = new MeshVertexBuffer( 1, data.Length, fields, data );
+			var result = VmdlImporter.ReduceBoneWeights( source, data );
+			Assert.AreEqual( wide ? ColorFormat.R16G16B16A16_UINT : ColorFormat.R8G8B8A8_UINT, result.Fields[0].Format );
+			Assert.AreEqual( ColorFormat.R8G8B8A8_UNORM, result.Fields[1].Format );
+			byte[] expected = wide ? [7, 1, 5, 1, 1, 1, 3, 1] : [7, 5, 1, 3];
+			CollectionAssert.AreEqual( expected, result.Data[..(4 * size)] );
+			CollectionAssert.AreEqual( new byte[] { 97, 73, 49, 36 }, result.Data[(8 * size)..(8 * size + 4)] );
 		}
 	}
 

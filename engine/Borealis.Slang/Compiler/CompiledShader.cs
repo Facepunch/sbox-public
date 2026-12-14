@@ -242,6 +242,9 @@ public enum ScalarKind
 /// <summary>A vertex input: its location, the HLSL semantic it reads (<c>TEXCOORD</c>, 13) and its type.</summary>
 public sealed record VertexInputSlot( int Location, string Semantic, int SemanticIndex, ScalarKind Kind, int Components )
 {
+	/// <summary>A scalar HAS_ input asks whether the draw binds the named vertex attribute.</summary>
+	internal string PresenceSemantic => Semantic.StartsWith( "HAS_", StringComparison.Ordinal ) ? Semantic[4..] : null;
+
 	/// <summary>The entry point's parameter field it fills (<c>i.vPositionOs</c>), for code that builds the input itself.</summary>
 	public string Field { get; init; }
 }

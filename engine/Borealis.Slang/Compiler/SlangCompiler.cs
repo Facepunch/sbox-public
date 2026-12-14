@@ -1299,12 +1299,24 @@ public sealed partial class SlangCompiler
 				continue;
 			}
 
-			var usage = Array.IndexOf( Usages, input.Semantic );
+			var presence = input.PresenceSemantic;
+			var usage = Array.IndexOf( Usages, presence ?? input.Semantic );
 			if ( usage < 0 || input.SemanticIndex >= 16 ) throw new ShaderCompileException( path, $"vertex input {input.Field} : {input.Semantic}{input.SemanticIndex} has no stream semantic" );
+			int semantic = usage * 16 + input.SemanticIndex;
+			if ( presence is not null )
+			{
+				if ( input.Components != 1 || input.Kind != ScalarKind.Float )
+					throw new ShaderCompileException( path, $"{input.Semantic}{input.SemanticIndex} must be a float" );
+
+				// A missing stream and an authored (0, 0, 0, 1) fetch the same value. Query the layout directly.
+				text.Append( $"\t{field} = (g_bindless_VertexBuffers[g_nBorealisGeometry].Load( draw.x + GeometryRecord_Semantics + {semantic / 32} * GeometryRecord_SemanticsStride ) & {1u << (semantic % 32)}u) != 0 ? 1.0 : 0.0;\n" );
+				continue;
+			}
+
 			var isFloat = input.Kind == ScalarKind.Float;
 			var convert = isFloat ? "asfloat" : input.Kind == ScalarKind.Int ? "asint" : "";
 			var swizzle = "xyzw"[..input.Components];
-			text.Append( $"\t{field} = {convert}( BorealisGpuDrivenFetch( draw.x, {usage * 16 + input.SemanticIndex}, vertex, {(isFloat ? "true" : "false")} ) ).{swizzle};\n" );
+			text.Append( $"\t{field} = {convert}( BorealisGpuDrivenFetch( draw.x, {semantic}, vertex, {(isFloat ? "true" : "false")} ) ).{swizzle};\n" );
 		}
 
 		text.Append( "\tSurfaceGpuDrivenVertexOutput o;\n" );

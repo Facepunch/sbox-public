@@ -44,7 +44,7 @@ public sealed class ShaderDefaults : IDisposable
 		gpu.WriteBuffer( Uniform, zeros.AsSpan( 0, UniformSize ) );
 		gpu.WriteBuffer( Storage, zeros );
 		var defaults = new byte[32];
-		BinaryPrimitives.WriteSingleLittleEndian( defaults.AsSpan( 12 ), 1 );
+		BinaryPrimitives.WriteSingleLittleEndian( defaults.AsSpan( OneDefaultOffset ), 1 );
 		gpu.WriteBuffer( VertexDefaults, defaults );
 	}
 
@@ -156,6 +156,9 @@ public sealed class ShaderDefaults : IDisposable
 	/// <summary>Where <see cref="VertexDefaults"/> holds zeros, which texture coordinates a mesh lacks read.</summary>
 	public const int ZeroDefaultOffset = 16;
 
+	/// <summary>Offset of the constant 1.0 in the default vertex stream.</summary>
+	internal const int OneDefaultOffset = 3 * sizeof( float );
+
 	/// <summary>
 	/// Map shader inputs to mesh streams, using <see cref="VertexDefaults"/> at <paramref name="defaultBuffer"/> with stride zero for missing inputs.
 	/// Missing inputs read zero bits except for the fourth component of non-texture-coordinate inputs, which holds the bits of <c>1.0f</c>.
@@ -168,11 +171,15 @@ public sealed class ShaderDefaults : IDisposable
 			var input = inputs[i];
 			attributes[i] = streams( input ) is { } attribute
 				? attribute with { Location = input.Location }
-				: new VertexAttribute( input.Location, defaultBuffer, input.Kind == SpirvScalar.Float ? VertexFormat.Float4 : VertexFormat.UInt4, input.Semantic == VertexSemantic.TexCoord ? ZeroDefaultOffset : 0 );
+				: DefaultAttribute( input, defaultBuffer );
 		}
 
 		return attributes;
 	}
+
+	/// <summary>The constant attribute used when a mesh lacks an input.</summary>
+	internal static VertexAttribute DefaultAttribute( VertexInput input, int defaultBuffer ) =>
+		new VertexAttribute( input.Location, defaultBuffer, input.Kind == SpirvScalar.Float ? VertexFormat.Float4 : VertexFormat.UInt4, input.Semantic == VertexSemantic.TexCoord ? ZeroDefaultOffset : 0 );
 
 	/// <summary>
 	/// Write <paramref name="value"/> into a constant buffer laid out as <paramref name="layout"/> says, at the member

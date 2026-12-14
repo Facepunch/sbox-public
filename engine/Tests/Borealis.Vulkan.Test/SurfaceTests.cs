@@ -468,6 +468,35 @@ public class SurfaceTests : GpuTest
 		}
 	}
 
+	[TestMethod]
+	public void SurfaceInputPresenceFollowsTheMeshLayout()
+	{
+		VertexInputSlot[] inputs = [
+			new( 0, "COLOR", 0, ScalarKind.Float, 4 ),
+			new( 1, "HAS_COLOR", 0, ScalarKind.Float, 1 ),
+			new( 2, "HAS_COLOR", 1, ScalarKind.Float, 1 )
+		];
+		var missing = SurfaceProgram.VertexAttributes( new VertexLayout( 12, [new( VertexSemantic.Position, 0, VertexFormat.Float3, 0 )] ), inputs );
+		Assert.AreEqual( new VertexAttribute( 0, 2, VertexFormat.Float4, 0 ), missing[0] );
+		Assert.AreEqual( new VertexAttribute( 1, 2, VertexFormat.Float, 0 ), missing[1] );
+
+		var painted = SurfaceProgram.VertexAttributes( new VertexLayout( 4, [new( VertexSemantic.Color, 0, VertexFormat.UByte4Norm, 0 )], vertexCache: true ), inputs );
+		Assert.AreEqual( new VertexAttribute( 0, 0, VertexFormat.UByte4Norm, 0 ), painted[0] );
+		Assert.AreEqual( new VertexAttribute( 1, 4, VertexFormat.Float, 12 ), painted[1] );
+		Assert.AreEqual( new VertexAttribute( 2, 4, VertexFormat.Float, 0 ), painted[2] );
+	}
+
+	[TestMethod]
+	public void GpuDrivenSurfacePresenceReadsTheSemanticMask()
+	{
+		var shape = new SurfaceShape( "module", "Material" );
+		var input = new VertexInputSlot( 0, "HAS_COLOR", 1, ScalarKind.Float, 1 ) { Field = "mesh.HasColor" };
+		var vertex = SlangCompiler.GpuDrivenVertex( shape, [input] );
+		StringAssert.Contains( vertex, "GeometryRecord_Semantics + 4 * GeometryRecord_SemanticsStride" );
+		StringAssert.Contains( vertex, "& 131072u" ); // COLOR1 is bit 145.
+		Assert.ThrowsException<ShaderCompileException>( () => SlangCompiler.GpuDrivenVertex( shape, [input with { Components = 2 }] ) );
+	}
+
 	/// <summary>
 	/// An interpolated surface (blendable.shader) reads its Varyings from the mesh by semantic and passes them to the pixel
 	/// stage; its fields say which .vmat value they take.

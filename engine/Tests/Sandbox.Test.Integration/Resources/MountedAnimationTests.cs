@@ -1,5 +1,6 @@
 using Sandbox.Animation;
 using Sandbox.Mounting;
+using Sandbox.Mounting.Source2;
 using Sandbox.Resources;
 using System;
 using System.Linq;
@@ -25,10 +26,10 @@ public class MountedAnimationTests
 			.AddSecondarySkeleton( defaultWeapon, "root" ).Create( "player.skel" );
 		using var weapon = Skeleton.Builder.AddBone( "root", Transform.Zero ).Create( "alternate_weapon.skel" );
 		var reloadData = AnimationResourceGuidTests.ClipData( weapon.ResourcePath );
-		using var reload = Source2Mount.ReadClip( "weapon_reload.anim", Compile( reloadData ), path => path == weapon.ResourcePath ? weapon : null );
+		using var reload = AnimationLoader.ReadClip( "weapon_reload.anim", Compile( reloadData ), path => path == weapon.ResourcePath ? weapon : null );
 		var actorData = AnimationResourceGuidTests.ClipData( actor.ResourcePath );
 		actorData["m_secondaryAnimations"] = new JsonArray( "weapon_reload.anim" );
-		using var clip = Source2Mount.ReadClip( "player_reload.anim", Compile( actorData ),
+		using var clip = AnimationLoader.ReadClip( "player_reload.anim", Compile( actorData ),
 			path => path == actor.ResourcePath ? actor : null, path => path == "weapon_reload.anim" ? reload : null );
 
 		Assert.IsTrue( clip.IsBound );
@@ -82,7 +83,7 @@ public class MountedAnimationTests
 			]
 			""" );
 
-		using var clip = Source2Mount.ReadClip( "mount://test/events.anim", Compile( data ), _ => rig );
+		using var clip = AnimationLoader.ReadClip( "mount://test/events.anim", Compile( data ), _ => rig );
 		var events = clip.GetEvents<ClipEvent>().ToArray();
 		Assert.AreEqual( 2, events.Length );
 		Assert.AreEqual( "CNmFootEvent", events[0].Data.Name );
@@ -97,17 +98,17 @@ public class MountedAnimationTests
 	public void EmbeddedWeaponClipBindsBothSkeletonsFromBytes()
 	{
 		const string actorPath = "actors/actor.vnmskel", weaponPath = "weapons/weapon.vnmskel";
-		using var weapon = Source2Mount.ReadSkeleton( "mount://test/weapon.skel", Compile( AnimationResourceGuidTests.SkeletonData() ) );
+		using var weapon = AnimationLoader.ReadSkeleton( "mount://test/weapon.skel", Compile( AnimationResourceGuidTests.SkeletonData() ) );
 		var actorData = AnimationResourceGuidTests.SkeletonData();
 		actorData["m_secondarySkeletons"] = new JsonArray( new JsonObject { ["m_skeleton"] = weaponPath, ["m_attachToBoneID"] = "root" } );
-		using var actor = Source2Mount.ReadSkeleton( "mount://test/actor.skel", Compile( actorData ), path => path == weaponPath ? weapon : null );
+		using var actor = AnimationLoader.ReadSkeleton( "mount://test/actor.skel", Compile( actorData ), path => path == weaponPath ? weapon : null );
 		Assert.AreEqual( 1, actor.SecondarySkeletons.Count );
 
 		var data = AnimationResourceGuidTests.ClipData( actorPath );
 		data["m_secondaryAnimations"] = new JsonArray( AnimationResourceGuidTests.ClipData( weaponPath ) );
 		var bytes = Compile( data );
-		Assert.IsNull( Source2Mount.ReadClip( "mount://test/missing.anim", bytes, path => path == actorPath ? actor : null ) );
-		using var clip = Source2Mount.ReadClip( "mount://test/buy.anim", bytes, path => path == actorPath ? actor : weapon );
+		Assert.IsNull( AnimationLoader.ReadClip( "mount://test/missing.anim", bytes, path => path == actorPath ? actor : null ) );
+		using var clip = AnimationLoader.ReadClip( "mount://test/buy.anim", bytes, path => path == actorPath ? actor : weapon );
 		Assert.IsTrue( clip.IsBound );
 		Assert.AreEqual( 2, clip.FrameCount );
 		Assert.AreEqual( 7f, clip.GetLocalTransform( 0, 0 ).Position.x, 0.001f );

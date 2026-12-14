@@ -190,7 +190,7 @@ internal sealed partial class AggregateRenderFeature
 		public LayerMatch LayerMatch;
 		public uint[] Tags;
 		public int SubWorld;
-		public ShaderParameters LightmapAttributes;
+		public ShaderParameters BakedLighting;
 		public int Class;
 
 		/// <summary>When it last moved (<see cref="RenderWorld.MovedStamps"/>), for lists whose casters' settling decides.</summary>
@@ -603,7 +603,7 @@ internal sealed partial class AggregateRenderFeature
 				|| member.GameLayers != aggregate.GameLayers || member.CastShadows != aggregate.CastShadows || member.IsStatic != aggregate.IsStatic
 				|| member.IsWorld != aggregate.IsWorld || member.HiddenInCaptures != aggregate.HiddenInCaptures || member.Overlay != aggregate.Overlay
 				|| member.LayerMatch != aggregate.LayerMatch || !ReferenceEquals( member.Tags, aggregate.Tags ) || member.SubWorld != world.SubWorlds[index]
-				|| member.Lightmapped != aggregate.Lightmapped || !ReferenceEquals( member.LightmapAttributes, aggregate.LightmapAttributes ) )
+				|| member.Lightmapped != aggregate.Lightmapped || !ReferenceEquals( member.BakedLighting, aggregate.BakedLighting ) )
 			{
 				// Changed geometry can shift argument offsets throughout the resident prefix.
 				Rescan( world );
@@ -1130,7 +1130,7 @@ internal sealed partial class AggregateRenderFeature
 				Tags = aggregate.Tags,
 				SubWorld = subWorlds[i],
 				Lightmapped = aggregate.Lightmapped,
-				LightmapAttributes = aggregate.LightmapAttributes,
+				BakedLighting = aggregate.BakedLighting,
 				Class = cls,
 				Moved = world.MovedStamps[i],
 				FirstSlot = -1,
@@ -1281,7 +1281,7 @@ internal sealed partial class AggregateRenderFeature
 			if ( !ReferenceEquals( a.Aggregate, b.Aggregate ) || a.Index != b.Index || a.DrawVersion != b.DrawVersion || a.Visible != b.Visible || a.GameLayers != b.GameLayers
 				|| a.CastShadows != b.CastShadows || a.IsStatic != b.IsStatic || a.IsWorld != b.IsWorld || a.HiddenInCaptures != b.HiddenInCaptures || a.Overlay != b.Overlay
 				|| a.Lightmapped != b.Lightmapped || a.LayerMatch != b.LayerMatch || !ReferenceEquals( a.Tags, b.Tags ) || a.SubWorld != b.SubWorld
-				|| !ReferenceEquals( a.LightmapAttributes, b.LightmapAttributes ) || a.Class != b.Class || a.FirstArg != b.FirstArg ) return false;
+				|| !ReferenceEquals( a.BakedLighting, b.BakedLighting ) || a.Class != b.Class || a.FirstArg != b.FirstArg ) return false;
 		}
 
 		for ( int m = 0; m < meshMemberCount; m++ )

@@ -75,6 +75,8 @@ public enum SurfaceStateKind
 	AlphaTest,
 	/// <summary>Drawn in the translucent layer without blending (<see cref="SurfaceRenderState.Translucent"/>).</summary>
 	Translucent,
+	/// <summary>Enable the surface's declared depth bias.</summary>
+	DepthBias,
 }
 
 /// <summary>
@@ -170,6 +172,7 @@ public sealed record SurfaceStateLayout( SurfaceRenderDefaults Defaults, IReadOn
 		var blend = d.Blend;
 		bool? depthWrite = d.DepthWrite;
 		var depthTest = d.DepthTest;
+		var depthBias = true;
 		var twoSided = d.TwoSided;
 		var alphaTest = d.AlphaTest;
 		var translucent = d.Translucent;
@@ -182,6 +185,7 @@ public sealed record SurfaceStateLayout( SurfaceRenderDefaults Defaults, IReadOn
 			{
 				case SurfaceStateKind.Blend: blend = set is >= 0 and <= (int)SurfaceBlend.ModulateAdd ? (SurfaceBlend)set : SurfaceBlend.Opaque; break;
 				case SurfaceStateKind.DepthWrite: depthWrite = set != 0; break;
+				case SurfaceStateKind.DepthBias: depthBias = set != 0; break;
 				case SurfaceStateKind.DepthTest: depthTest = set != 0; break;
 				case SurfaceStateKind.TwoSided: twoSided = set != 0; break;
 				case SurfaceStateKind.AlphaTest: alphaTest = set != 0; break;
@@ -189,7 +193,7 @@ public sealed record SurfaceStateLayout( SurfaceRenderDefaults Defaults, IReadOn
 			}
 		}
 
-		return new SurfaceRenderState( blend, depthWrite ?? blend == SurfaceBlend.Opaque, depthTest, d.DepthBias, d.SlopeDepthBias, twoSided, alphaTest, translucent );
+		return new SurfaceRenderState( blend, depthWrite ?? blend == SurfaceBlend.Opaque, depthTest, depthBias ? d.DepthBias : 0, depthBias ? d.SlopeDepthBias : 0, twoSided, alphaTest, translucent );
 	}
 
 	/// <summary>

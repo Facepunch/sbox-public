@@ -84,6 +84,8 @@ internal sealed class SceneAggregateObject : SceneObject
 	/// <summary>The model whose one mesh's draw calls the fragments draw.</summary>
 	internal Model AggregateModel { get; }
 
+	internal int LightProbeHandshake { get; init; }
+
 	/// <summary>The fragments, fragment i drawing draw call i.</summary>
 	internal AggregateFragment[] Fragments { get; }
 

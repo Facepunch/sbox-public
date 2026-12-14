@@ -1547,7 +1547,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				ahead.File = TextureStreamer.ReadWhole( Content, path );
 			}
 
-			var made = Make( path, streamed, ahead.File, ahead.Image, ahead.Staged );
+			var made = Make( path, streamed ? Content : null, ahead.File, ahead.Image, ahead.Staged );
 			if ( made is not null && ahead.Image.IsValid )
 			{
 				Uploads.Release( 0, Gpu.MemorySizeOf( ahead.Image ) );
@@ -1561,9 +1561,24 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
-	internal BackendTexture CreateTexture( TextureFile file, string name ) => Make( name, false, file, default, default );
+	internal BackendTexture CreateTexture( TextureFile file, string name ) => Make( name, null, file, default, default );
 
-	BackendTexture Make( string path, bool streamed, TextureFile texture, TextureHandle image, BufferHandle staged )
+	/// <summary>Read an image owned by the caller. All mip requests stay on the original search path.</summary>
+	internal BackendTexture ReadTexture( ContentFiles content, string path )
+	{
+		var stream = StreamTextures;
+		var file = TextureStreamer.ReadMips( content, path, stream ? TextureFile.Tail : 0 );
+		try
+		{
+			return Make( path, stream ? content : null, file, default, default );
+		}
+		finally
+		{
+			file?.Release();
+		}
+	}
+
+	BackendTexture Make( string path, ContentFiles streamSource, TextureFile texture, TextureHandle image, BufferHandle staged )
 	{
 		if ( texture is null ) return null;
 		if ( texture.Format == Format.Unknown ) return null;
@@ -1582,7 +1597,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		var made = new BackendTexture( this, CreateTexture( texture, path, image, staged ), desc, path ) { Layout = ImageLayout.ShaderRead, Dimension = texture.Dimension };
 		// Track whole textures too so their images can move out of draining blocks.
-		if ( streamed && TextureStreamer.Streams( texture ) ) made.Stream = Streamer.Add( made, path, texture );
+		if ( streamSource is not null && TextureStreamer.Streams( texture ) ) made.Stream = Streamer.Add( made, streamSource, path, texture );
 		else Streamer.Keep( made );
 		return made;
 	}
@@ -1702,7 +1717,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// missing 3D index or scalar textures. Atlas scale and offset are fractions of the texture depth.
 	/// </summary>
 	public ShaderParameters LightProbeVolumeParameters( GpuTexture probe, GpuTexture indices, GpuTexture scalars, Transform transform, Vector3 mins, Vector3 maxs,
-		float atlasZScale = 1.0f, float atlasZOffset = 0.0f )
+		float atlasZScale = 1.0f, float atlasZOffset = 0.0f, BBox atlasRegion = default )
 	{
 		if ( probe is not BackendTexture { Dimension: TextureDimension.Texture3D } ) return null;
 		if ( indices is not BackendTexture { Dimension: TextureDimension.Texture3D } ) indices = probe;
@@ -1723,13 +1738,33 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		const int Layers = 6;
 		var info = Gpu.InfoOf( ((BackendTexture)probe).Handle );
 		var half = new Vector3( 0.5f / info.Width, 0.5f / info.Height, 0.5f / Math.Max( info.Depth, 1 ) );
+		var lower = new Vector3( 0, 0, atlasZOffset );
+		var upper = new Vector3( 1, 1, atlasZOffset + atlasZScale / Layers );
+		var cells = atlasRegion.Size;
+		if ( cells.x > 0 && cells.y > 0 && cells.z > 0 )
+		{
+			// Each face occupies a sixth of the atlas. Apply the cell region to the
+			// world-to-texture rows so the shader keeps its full face-to-face stride.
+			var dimensions = new Vector3( info.Width, info.Height, info.Depth / (float)Layers );
+			var scale = cells / dimensions;
+			var offset = atlasRegion.Mins / dimensions;
+			for ( int i = 0; i < 3; i++ )
+			{
+				rows[i] *= scale[i];
+				rows[i].w += offset[i];
+			}
+			atlasZScale = 1;
+			atlasZOffset = 0;
+			lower = offset.WithZ( offset.z / Layers );
+			upper = (offset + scale).WithZ( (offset.z + scale.z) / Layers );
+		}
 		var constants = new LightProbeVolumeConstants
 		{
 			Row0 = rows[0],
 			Row1 = rows[1],
 			Row2 = rows[2],
-			TextureMin = new Vector4( half.x, half.y, atlasZOffset + half.z, atlasZScale ),
-			TextureMax = new Vector4( 1 - half.x, 1 - half.y, atlasZOffset + atlasZScale / Layers - half.z, atlasZOffset ),
+			TextureMin = new Vector4( lower + half, atlasZScale ),
+			TextureMax = new Vector4( upper - half, atlasZOffset ),
 			Colour = new Vector4( 1, 1, 1, 0 ),
 			Probe = probe.BindlessIndex,
 			Indices = indices.BindlessIndex,

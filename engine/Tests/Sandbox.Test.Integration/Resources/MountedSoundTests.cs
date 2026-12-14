@@ -1,5 +1,5 @@
 using Borealis.Source2.Sounds;
-using Sandbox.Mounting;
+using Sandbox.Mounting.Source2;
 using Sandbox.Resources;
 using System;
 using System.Buffers.Binary;
@@ -37,7 +37,7 @@ public class MountedSoundTests
 		Assert.AreEqual( (1, 3), (resource.LoopStart, resource.LoopEnd) );
 		Assert.ThrowsException<InvalidDataException>( () => SoundResource.Read( bytes[..^1] ) );
 
-		var sound = Source2Mount.ReadSound( $"mount://test/{Guid.NewGuid():N}.vsnd", bytes );
+		var sound = SoundLoader.ReadSound( $"mount://test/{Guid.NewGuid():N}.vsnd", bytes );
 		CollectionAssert.AreEqual( new short[] { 1, 2, 3, 4 }, await sound.GetSamplesAsync() );
 	}
 
@@ -60,7 +60,7 @@ public class MountedSoundTests
 
 			writer.SetDataBlock( data );
 			writer.SetStreamingData( [0xf8, 0xff, 0xfe, 0xf8, 0xff, 0xfe] );
-			return Source2Mount.ReadSound( $"mount://test/{Guid.NewGuid():N}.vsnd", writer.ToArray() );
+			return SoundLoader.ReadSound( $"mount://test/{Guid.NewGuid():N}.vsnd", writer.ToArray() );
 		}
 
 		Assert.AreEqual( 1500, Load( 312, 3 ).native.GetSampleCount() );

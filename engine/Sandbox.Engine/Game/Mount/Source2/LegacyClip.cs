@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 using System.IO;
 using KV = System.Collections.Generic.Dictionary<string, object>;
 
-namespace Sandbox.Mounting;
+namespace Sandbox.Mounting.Source2;
 
 static class LegacyClip
 {
@@ -11,12 +11,16 @@ static class LegacyClip
 	{
 		var clip = Clip.Builder;
 		clip.Skeleton = rig;
-		clip.FrameRate = Convert.ToSingle( animation["fps"] );
+		var fps = Convert.ToSingle( animation["fps"] );
 		clip.IsAdditive = (animation["m_flags"] as KV)?.GetValueOrDefault( "m_bDelta" ) is true;
 		var frames = (KV)animation["m_pData"];
 		int count = Convert.ToInt32( frames["m_nFrames"] );
 		if ( count <= 0 || (long)count * rig.BoneCount > 4 * 1024 * 1024 )
 			throw new InvalidDataException( $"Invalid animation dimensions in {path}" );
+
+		// Zero-rate sequences hold the first pose even when the file stores extra frames.
+		if ( fps == 0 ) count = 1;
+		else clip.FrameRate = fps;
 
 		var bones = rig.Bones.ToDictionary( b => b.Name, b => b.Index, StringComparer.OrdinalIgnoreCase );
 		var morphs = new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );

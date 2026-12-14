@@ -81,7 +81,7 @@ internal static partial class VmdlImporter
 		return parts.Length;
 	}
 
-	static Vector3[] CollisionVertices( Dictionary<string, object> shape )
+	internal static Vector3[] CollisionVertices( Dictionary<string, object> shape )
 	{
 		bool aligned = shape.TryGetValue( "m_AlignedVertices", out var vertices );
 		vertices ??= shape.GetValueOrDefault( "m_VertexPositions" ) ?? shape["m_Vertices"];
@@ -96,7 +96,7 @@ internal static partial class VmdlImporter
 		return points;
 	}
 
-	static uint[] CollisionTriangles( Dictionary<string, object> mesh )
+	internal static uint[] CollisionTriangles( Dictionary<string, object> mesh )
 	{
 		var triangles = mesh["m_Triangles"];
 		if ( triangles is object[] rows )

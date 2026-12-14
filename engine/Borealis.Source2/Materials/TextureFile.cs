@@ -504,6 +504,13 @@ public sealed class TextureFile
 		}
 	}
 
+	/// <summary>Whether a texture can be loaded from its mip tail alone.</summary>
+	internal static bool CanStream( ReadOnlySpan<byte> prefix )
+	{
+		var header = new Header( prefix );
+		return header.TailTop > 0 && !header.Cube && !header.Volume && !header.Array && header.GpuFormat != Format.Unknown;
+	}
+
 	/// <summary>Decode a complete chain straight into the smallest-first layout used for runtime uploads.</summary>
 	internal static byte[] ReadMipChain( byte[] bytes, out int mips )
 	{

@@ -15,9 +15,10 @@ namespace Borealis.Backend;
 /// </summary>
 internal sealed class StreamedTexture
 {
-	public StreamedTexture( BackendTexture texture, string path, TextureFile file )
+	public StreamedTexture( BackendTexture texture, ContentFiles content, string path, TextureFile file )
 	{
 		Texture = texture;
+		Content = content;
 		Path = path;
 		Mips = file.Mips;
 		TailTop = file.TailTop;
@@ -37,6 +38,7 @@ internal sealed class StreamedTexture
 	/// read file.
 	/// </summary>
 	public long ResidentHash { get; set; }
+	public ContentFiles Content { get; }
 	public string Path { get; }
 	public int Mips { get; }
 	public int TailTop { get; }
@@ -374,9 +376,9 @@ internal sealed class TextureStreamer
 	readonly List<TextureHandle> keptImages = new();
 
 	/// <summary>Keep a texture made from a file's tail (or more) streaming, from the next <see cref="Update"/>. Any thread.</summary>
-	public StreamedTexture Add( BackendTexture texture, string path, TextureFile file )
+	public StreamedTexture Add( BackendTexture texture, ContentFiles content, string path, TextureFile file )
 	{
-		var streamed = new StreamedTexture( texture, path, file );
+		var streamed = new StreamedTexture( texture, content, path, file );
 		added.Enqueue( streamed );
 		return streamed;
 	}
@@ -721,7 +723,6 @@ internal sealed class TextureStreamer
 		public StreamedTexture Texture;
 		public int Top;
 		public long Bytes;
-		public ContentFiles Content;
 		public Task<TextureFile> Read;
 		public TextureHandle Image;
 		public int NextMip = -1;
@@ -791,7 +792,7 @@ internal sealed class TextureStreamer
 			long length = -1;
 			try
 			{
-				file = ReadMips( build.Content, build.Texture.Path, build.Top, ref build.Texture.Source, out length, build.UndecodedFrom );
+				file = ReadMips( build.Texture.Content, build.Texture.Path, build.Top, ref build.Texture.Source, out length, build.UndecodedFrom );
 
 				// Between the read and the failure being noted: where a download that completes meanwhile would be seen if the
 				// failure looked the file up afresh
@@ -1088,14 +1089,13 @@ internal sealed class TextureStreamer
 	static readonly Func<object, bool> RecheckFiles = static state =>
 	{
 		var streamer = (TextureStreamer)state;
-		var content = streamer.device.Content;
 		try
 		{
 			for ( int i = 0; i < streamer.recheckCount; i++ )
 			{
 				var texture = streamer.rechecking[i];
 				streamer.rechecking[i] = null;
-				var (file, length) = LengthOf( content.Find( texture.Path ) );
+				var (file, length) = LengthOf( texture.Content.Find( texture.Path ) );
 				if ( file != texture.UnreadableFile || length != texture.UnreadableLength ) streamer.readable.Enqueue( texture );
 			}
 		}
@@ -1363,7 +1363,7 @@ internal sealed class TextureStreamer
 
 	void StartBuild( StreamedTexture texture, int top, long bytes )
 	{
-		var build = new Build { Texture = texture, Top = top, Bytes = bytes, Content = device.Content, Gpu = device.Gpu, Uploads = device.Uploads, UndecodedFrom = CopyResidentMips && top < texture.ResidentTop ? texture.ResidentTop : int.MaxValue };
+		var build = new Build { Texture = texture, Top = top, Bytes = bytes, Gpu = device.Gpu, Uploads = device.Uploads, UndecodedFrom = CopyResidentMips && top < texture.ResidentTop ? texture.ResidentTop : int.MaxValue };
 		BuildsStarted++;
 		build.Read = BackendDevice.Read( Build.ReadFile, build );
 		texture.Building = build;

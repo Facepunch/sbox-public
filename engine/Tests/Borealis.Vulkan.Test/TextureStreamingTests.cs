@@ -154,6 +154,37 @@ public class TextureStreamingTests : GpuTest
 		Device.WaitIdle();
 	}
 
+	[TestMethod]
+	public void PackageTexturePromotesFromItsOwnArchive()
+	{
+		var paths = StreamingTextures( 2 );
+		if ( paths.Count < 2 ) Missing.Content( "Need two streaming textures" );
+		var game = ContentFiles.FindGame();
+		var bytes = game.TryRead( paths[1] );
+		var archive = VpkFileTests.Write( [(paths[0] + "_c", bytes, 32)] );
+		using var package = Borealis.Source2.Resources.VpkFile.Open( "test.vpk", _ => new MemoryStream( archive, writable: false ) );
+		using var backend = new BackendDevice( Device, game ) { StreamTextures = true };
+		var content = new ContentFiles();
+		content.AddPackage( package );
+		using var texture = backend.ReadTexture( content, paths[0] );
+		var full = TextureStreamer.ReadMips( game, paths[1], 0 );
+		try
+		{
+			Assert.IsTrue( texture.Stream.ResidentTop > 0 );
+			for ( int frame = 0; frame < 200 && texture.Stream.ResidentTop > 0; frame++ )
+			{
+				backend.AskTexture( texture, int.MaxValue );
+				backend.BeginFrame();
+				Thread.Sleep( 5 );
+			}
+
+			Assert.AreEqual( 0, texture.Stream.ResidentTop );
+			Assert.AreEqual( full.ContentHash( 0 ), texture.Stream.ResidentHash );
+			SettleImage( backend, texture, full.Width );
+		}
+		finally { full.Release(); }
+	}
+
 	/// <summary>Frames until a swapped-in image is the texture's (a swap waits for others to join it, <see cref="Device.ReplaceAfterFrames"/>).</summary>
 	void SettleImage( BackendDevice backend, BackendTexture texture, int width )
 	{

@@ -107,6 +107,19 @@ public sealed class AggregateRenderer : Renderer, Component.ExecuteInEditor, IHa
 	[Property, Hide]
 	public bool Lightmapped { get; set { field = value; UpdateLightmap(); } }
 
+	/// <summary>The baked probe volume shared by the fragments, or zero if unassigned.</summary>
+	[Property, Hide]
+	public int LightProbeHandshake
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			if ( Active ) Rebuild();
+		}
+	}
+
 	SceneAggregateObject _aggregate;
 
 	internal void UpdateLightmap()
@@ -168,7 +181,7 @@ public sealed class AggregateRenderer : Renderer, Component.ExecuteInEditor, IHa
 		// recompiled into something else shouldn't take the scene load down with it.
 		try
 		{
-			_aggregate = new SceneAggregateObject( Scene.SceneWorld, Model, fragments, castShadows: true );
+			_aggregate = new SceneAggregateObject( Scene.SceneWorld, Model, fragments, castShadows: true ) { LightProbeHandshake = LightProbeHandshake };
 		}
 		catch ( ArgumentException e )
 		{

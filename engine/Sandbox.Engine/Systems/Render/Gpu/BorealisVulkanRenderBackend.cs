@@ -1390,10 +1390,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		_ => AddressMode.Wrap,
 	};
 
-	/// <summary>Requests streamed mips for a material texture at the given draw size. Engine file textures load in full.</summary>
+	/// <summary>Requests streamed mips at the given draw size.</summary>
 	public override void MarkUsed( Texture texture, int requiredMipSize )
 	{
-		if ( texture is null || !Texture.MaterialOrigins.TryGetValue( texture, out _ ) ) return;
+		if ( texture is null ) return;
 		if ( MaterialTextureOf( texture ) is { } backing ) services.AskTexture( backing, requiredMipSize );
 	}
 
@@ -1803,7 +1803,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		// A file the device has loaded for good (the view's lookup tables, which Borealis's view environment reads too):
 		// borrowed, as a frame's target is, rather than read into a second copy
-		if ( !texture.IsRenderTarget && SharedFile( texture ) is { } shared )
+		var source = TextureStreamSource.SourceOf( texture );
+		if ( !texture.IsRenderTarget && source is null && SharedFile( texture ) is { } shared )
 		{
 			textures.Add( texture, new Backing<TextureHandle>( shared.Handle ) { Generation = generation } );
 			Track( shared.Handle, ImageLayout.ShaderRead );
@@ -1847,6 +1848,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				if ( !depth && texture.InitialColor is { } clear ) ClearNew( handle, clear );
 				else Track( handle, ImageLayout.Undefined );
 			}
+		}
+		else if ( source is not null )
+		{
+			var image = services.ReadTexture( source.Files, source.Path );
+			if ( image is null ) return ErrorTexture();
+			handle = image.Handle;
+			streamedImages[handle] = image;
+			Track( handle, ImageLayout.ShaderRead );
 		}
 		else if ( FromFile( texture ) is { } file )
 		{
@@ -1966,10 +1975,12 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	/// <summary>
-	/// Borrows a material texture from the device that loaded it. The worlds holding the material own the image.
+	/// The image that receives mip requests, owned by this texture or by the material that loaded it.
 	/// </summary>
 	BackendTexture MaterialTextureOf( Texture texture )
 	{
+		if ( textures.TryGetValue( texture, out var own )
+			&& streamedImages.TryGetValue( own.Handle, out var image ) ) return image;
 		if ( !Texture.MaterialOrigins.TryGetValue( texture, out var origin ) || origin is not Texture.MaterialOrigin o ) return null;
 		return services.LoadedMaterialTexture( o.Material, o.Parameter ) as BackendTexture;
 	}

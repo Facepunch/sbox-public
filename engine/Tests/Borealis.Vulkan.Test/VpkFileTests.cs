@@ -86,7 +86,7 @@ public class VpkFileTests
 	}
 
 	/// <summary>A version 2 VPK with every file's data after the tree (archive <c>0x7FFF</c>), less any preloaded bytes.</summary>
-	static byte[] Write( (string Path, byte[] Data, int Preload)[] files )
+	internal static byte[] Write( (string Path, byte[] Data, int Preload)[] files )
 	{
 		var tree = new MemoryStream();
 		var data = new MemoryStream();

@@ -14,6 +14,7 @@ public partial class Texture
 		DirtyVersion++; // Layer caches hash this
 
 		// Other devices clear their copies too, or make them from this colour when they next use it
+		TextureStreamSource.Detach( this, preservePixels: false );
 		RenderBackend.ClearEverywhere( this, color );
 		InitialPixels = null;
 		InitialColor = color;
@@ -113,6 +114,7 @@ public partial class Texture
 		}
 
 		// The devices take the same bytes into their copies, or drop them
+		TextureStreamSource.Detach( this, preservePixels: true );
 		RenderBackend.UpdateEverywhere( this, data, x, y, z, width, height, depth );
 		InitialPixels = null;
 		InitialColor = null;
