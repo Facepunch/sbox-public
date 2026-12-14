@@ -76,10 +76,12 @@ public sealed partial class DriverNpc
 	private void ChooseDirection( GameObject body, float reach )
 	{
 		var desired = 0f;
+		var destinationDistance = float.PositiveInfinity;
 		if ( !_roaming && Destination is { } destination )
 		{
 			var local = body.WorldRotation.Inverse * (destination - body.WorldPosition);
 			desired = MathF.Atan2( local.y, local.x ).RadianToDegree();
+			destinationDistance = local.WithZ( 0f ).Length;
 		}
 
 		// One hierarchy walk per sensing pass, shared by every corridor.
@@ -97,7 +99,18 @@ public sealed partial class DriverNpc
 		_steeringRadius = float.PositiveInfinity;
 		_clearance = ahead.Clearance;
 
-		if ( constrained )
+		if ( _stopThere && destinationDistance < 450f )
+		{
+			// Aim through the destination; the arc turns twice its bearing.
+			ConsiderDirection( body, bounds, reach, desired, desired, previousAngle, constrained, ref bestScore,
+				destinationDistance, (desired * 2f).Clamp( -180f, 180f ) );
+			if ( constrained && _clearance < reach - 100f )
+			{
+				var escape = desired >= 0f ? -70f : 70f;
+				ConsiderDirection( body, bounds, reach, escape, desired, previousAngle, true, ref bestScore );
+			}
+		}
+		else if ( constrained )
 		{
 			// Look for exits on both sides as soon as a dead end comes into view.
 			// Cycling through shallow angles first wastes most of the turning room.
@@ -147,10 +160,12 @@ public sealed partial class DriverNpc
 	}
 
 	private void ConsiderDirection( GameObject body, BBox bounds, float reach, float angle, float desired, float previousAngle, bool constrained, ref float bestScore,
-		float turnDistance = 450f )
+		float turnDistance = 450f, float? turnAngle = null )
 	{
 		var direction = Rotation.FromYaw( body.WorldRotation.Yaw() + angle ).Forward;
-		var radius = -turnDistance / (2f * MathF.Sin( angle.DegreeToRadian() ));
+		// Turn around for close targets behind us.
+		var bearing = turnAngle.HasValue ? angle.Clamp( -90f, 90f ) : angle;
+		var radius = -turnDistance / (2f * MathF.Sin( bearing.DegreeToRadian() ));
 		// Don't plan a tighter turn than the current vehicle can actually steer.
 		var steering = Vehicle.IsValid() ? MathF.Abs( Vehicle.GetSteeringInput( radius ) ) : 0f;
 		for ( var i = 0; i < 8 && steering >= 0.99f; i++ )
@@ -160,7 +175,7 @@ public sealed partial class DriverNpc
 		}
 		if ( !float.IsFinite( radius ) || steering >= 0.99f )
 			return;
-		var probe = ProbeCorridor( body, bounds, direction, reach, turnRadius: radius, turnAngle: angle );
+		var probe = ProbeCorridor( body, bounds, direction, reach, turnRadius: radius, turnAngle: turnAngle ?? angle );
 		var score = DirectionScore( angle, desired, previousAngle, probe, constrained );
 		if ( score <= bestScore )
 			return;
