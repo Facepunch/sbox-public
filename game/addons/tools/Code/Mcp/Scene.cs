@@ -476,6 +476,7 @@ public static partial class SceneTools
 		var td = ComponentTools.FindComponentType( type );
 		var session = SessionOf( go );
 
+		using var sceneScope = session.Scene.Push();
 		using ( session.UndoScope( $"Add {td.Name}" ).WithComponentCreations().Push() )
 		{
 			var component = go.Components.Create( td, true );
@@ -526,6 +527,7 @@ public static partial class SceneTools
 		var component = ResolveComponent( id, type );
 		var session = SessionOf( component.GameObject );
 
+		using var sceneScope = session.Scene.Push();
 		using ( session.UndoScope( $"Edit {component.GetType().Name}" ).WithComponentChanges( component ).Push() )
 		{
 			var applied = ApplyComponentProperties( component, properties );
