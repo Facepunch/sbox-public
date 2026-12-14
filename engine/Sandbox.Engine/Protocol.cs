@@ -13,7 +13,7 @@ public static class Protocol
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1131;
+	public static int Network => 1132;
 }
 
 // Api Versions
@@ -40,6 +40,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1132. 14 December 2026 - Network file requests carry a source, revision, offset and manifest checksum
 // 1131. 8 December 2026 - LoadSceneBeginMsg carries the load target; scene snapshots carry the scene's name; LoadSceneSnapshotMsg carries the host's map
 // 1130. 8 December 2026 - Snapshots reference blobs from mounted files instead of sending them
 // 1129. 6 December 2026 - Snapshots carry the age of fixed-step transforms

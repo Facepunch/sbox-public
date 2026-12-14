@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Ξύλινη καρέκλα",
     "asset.wooden_chair.description": "Μια καρέκλα για να καθίσεις. Είναι από ξύλο.",
     "asset.dynamite.description": "Κάνει μπουμ.",
-    "asset.entity_spawner.title": "Δημιουργός οντοτήτων",
-    "asset.entity_spawner.description": "Δημιουργεί επιλεγμένη οντότητα με σενάριο εδώ. Ενεργοποιείται από τον παίκτη ή αυτόματα με χρονόμετρο.",
     "asset.bulblight.title": "Λαμπτήρας",
     "asset.bulblight.description": "Φως που εκπέμπει προς όλες τις κατευθύνσεις",
     "asset.spotlight.title": "Προβολέας",

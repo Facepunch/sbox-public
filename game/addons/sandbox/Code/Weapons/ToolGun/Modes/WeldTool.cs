@@ -92,6 +92,7 @@ public sealed class WeldTool : BaseConstraintToolMode
 
 		if ( Input.Pressed( "attack1" ) )
 		{
+			if ( !LimitsSystem.CanPlace( this ) ) return;
 			CreateRotatedWeld( Point1, Point2, _easyModeAngle );
 			ShootEffects( Point2 );
 			OnConstraintSubmitted( Point1, Point2 );

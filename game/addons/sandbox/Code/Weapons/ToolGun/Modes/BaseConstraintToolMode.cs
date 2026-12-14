@@ -38,6 +38,7 @@
 				Point1 = select;
 				Point2 = point2;
 
+				if ( !LimitsSystem.CanPlace( this ) ) return;
 				Create( Point1, Point2, ToolInput.Secondary, WriteConstraintConfiguration() );
 				ShootEffects( select );
 
@@ -89,6 +90,7 @@
 			{
 				Point2 = select;
 
+				if ( !LimitsSystem.CanPlace( this ) ) return;
 				Create( Point1, Point2, ToolInput.Primary, WriteConstraintConfiguration() );
 				ShootEffects( select );
 				OnConstraintSubmitted( Point1, Point2 );

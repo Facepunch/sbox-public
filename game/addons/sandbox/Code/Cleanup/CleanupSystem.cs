@@ -413,6 +413,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		var removable = Game.ActiveScene.GetComponentsInChildren<Ownable>( true )
 			.Where( o => o.Owner == caller )
 			.Select( o => o.GameObject )
+			.Where( go => go.GetComponentInParent<Ownable>( true, false )?.Owner != caller )
 			.ToList();
 
 		var e = new CleanupEvent { Client = caller, Objects = removable };

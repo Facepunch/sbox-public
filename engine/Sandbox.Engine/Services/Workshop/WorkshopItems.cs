@@ -516,7 +516,6 @@ internal sealed class WorkshopItems
 			if ( !await InstallAsync( entry ) ) return false;
 		}
 
-		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 		return !HasFailures;
 	}
 
@@ -564,18 +563,25 @@ internal sealed class WorkshopItems
 			foreach ( var entry in StringTable.Entries.Values.ToArray() )
 			{
 				var info = entry.Read<ItemInfo>();
+				if ( info.ResourcesReady && items.TryGetValue( info.Id, out var item ) && item.Mount is { } mount )
+				{
+					item.Requirements = Math.Max( item.Requirements, 1 );
+					if ( mount.Version != info.Version )
+					{
+						info.Version = mount.Version;
+						StringTable.Set( entry.Name, info );
+					}
+					continue;
+				}
+
+				// Hide the previous host's revision until our in-flight install finishes.
 				if ( info.ResourcesReady )
-				{
-					if ( items.TryGetValue( info.Id, out var item ) ) item.Requirements = Math.Max( item.Requirements, 1 );
-				}
-				else if ( info.TypeName == "addon" )
-				{
+					StringTable.Set( entry.Name, new ItemInfo { Id = info.Id, TypeName = info.TypeName } );
+
+				if ( info.TypeName == "addon" )
 					pendingAddons.Add( new Storage.QueryItem { Id = info.Id } );
-				}
 				else
-				{
 					await LoadAsync( info.Id, info.TypeName, token );
-				}
 			}
 
 			if ( pendingAddons.Count > 0 )
@@ -589,29 +595,13 @@ internal sealed class WorkshopItems
 		}
 	}
 
-	/// <summary>
-	/// Explains which installed items differ from the host's versions, or returns null when they match.
-	/// </summary>
-	internal string GetVersionMismatch()
+	internal IEnumerable<(NetworkAssetMount Mount, long Version)> WorkshopRequirements()
 	{
-		var names = new List<string>();
 		foreach ( var entry in StringTable.Entries.Values )
 		{
 			var info = entry.Read<ItemInfo>();
-			var mount = Get( info.Id );
-			if ( mount is not null && info.Version != 0 && mount.Version != 0 && info.Version != mount.Version )
-				names.Add( mount.Title );
+			yield return (Get( info.Id )?.Assets, info.Version);
 		}
-
-		return names.Count == 0 ? null : GetVersionMismatchMessage( names );
-	}
-
-	/// <summary>
-	/// Explains why a client cannot join with different installed Workshop content.
-	/// </summary>
-	internal static string GetVersionMismatchMessage( IEnumerable<string> titles )
-	{
-		return $"You can't join this server because its version of {string.Join( ", ", titles )} is different from yours. One of you has an older version - the server needs to update, or yours does.";
 	}
 
 	/// <summary>

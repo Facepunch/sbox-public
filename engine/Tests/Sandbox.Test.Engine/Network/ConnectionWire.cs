@@ -17,6 +17,78 @@ namespace NetworkTests;
 public class ConnectionWireTest
 {
 	[TestMethod]
+	public void UploadRateIsSharedByClients()
+	{
+		var system = new NetworkSystem( "upload-rate-test", new TypeLibrary() );
+		var previous = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 128;
+			Assert.AreEqual( 0.0, system.FileUploadDelay( 1, 128 * 1024 ) );
+			Assert.AreEqual( 1.0, system.FileUploadDelay( 1, 64 * 1024 ) );
+			Assert.AreEqual( 0.0, system.FileUploadDelay( 2, 64 * 1024 ) );
+			Assert.AreEqual( 0.5, system.FileUploadDelay( 2, 64 * 1024 ) );
+			NetworkSystem.FileUploadKiB = 0;
+			Assert.AreEqual( 0.0, system.FileUploadDelay( 2, 1024 ) );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previous;
+		}
+	}
+
+	[TestMethod]
+	public async Task DelayedFileReplyDoesNotBlockMessagesOrSurviveANewHandshake()
+	{
+		var system = new NetworkSystem( "file-upload-test", new TypeLibrary() );
+		var source = new StubConnection { System = system };
+		var sent = 0;
+		source.Sent = _ => sent++;
+		var previous = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 128;
+			var now = (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+			system.FileUploadDelay( now, 32 * 1024 );
+			var ready = source.WaitForFileUpload( 1 );
+			using ( var message = ByteStream.Create( 16 ) )
+			{
+				message.Write( 42 );
+				source.SendStream( message );
+			}
+			Assert.AreEqual( 1, sent );
+			source.HandshakeId = Guid.NewGuid();
+			Assert.IsFalse( await ready.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+			Assert.AreEqual( 1, sent );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previous;
+		}
+	}
+
+	[TestMethod]
+	public async Task FileResponseRoundTripsThroughWorkerAndChunkReceiver()
+	{
+		var source = new StubConnection();
+		var receiver = new StubConnection();
+		var bytes = new byte[400 * 1024];
+		new Random( 42 ).NextBytes( bytes );
+		var id = Guid.NewGuid();
+		byte[] received = null;
+		source.Sent = packet => receiver.OnRawPacketReceived( packet, message => received = message.Data.ToArray() );
+		await source.SendFileResponse( id, bytes ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+
+		using var stream = ByteStream.CreateReader( received );
+		Assert.AreEqual( InternalMessageType.Response, stream.Read<InternalMessageType>() );
+		Assert.AreEqual( id, stream.Read<Guid>() );
+		Assert.AreEqual( InternalMessageType.Packed, stream.Read<InternalMessageType>() );
+		var library = new TypeLibrary();
+		var reader = stream;
+		CollectionAssert.AreEqual( bytes, library.FromBytes<byte[]>( ref reader ) );
+	}
+
+	[TestMethod]
 	public void WorkerSnapshotRoundTripsThroughChunkReceiver()
 	{
 		var library = new TypeLibrary();
@@ -270,7 +342,8 @@ public class ConnectionWireTest
 	internal sealed class StubConnection : Connection
 	{
 		public override bool IsHost => false;
-		internal override void InternalSend( NetPacket packet, NetFlags flags ) { }
+		internal Action<byte[]> Sent;
+		internal override void InternalSend( NetPacket packet, NetFlags flags ) => Sent?.Invoke( packet.Span.ToArray() );
 		internal override void InternalRecv( Sandbox.Network.NetworkSystem.MessageHandler handler ) { }
 		internal override void InternalClose( int closeCode, string closeReason ) { }
 	}

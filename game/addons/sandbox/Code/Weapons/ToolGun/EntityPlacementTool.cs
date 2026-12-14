@@ -42,6 +42,7 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 				return;
 			}
 
+			if ( !LimitsSystem.CanPlace( this, _hovered.IsValid() ) ) return;
 			place();
 		} );
 	}

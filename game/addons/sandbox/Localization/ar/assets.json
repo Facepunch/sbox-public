@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "كرسي خشبي",
     "asset.wooden_chair.description": "كرسي يمكنك الجلوس عليه. إنه مصنوع من الخشب.",
     "asset.dynamite.description": "يحدث انفجارًا.",
-    "asset.entity_spawner.title": "مولّد كيانات",
-    "asset.entity_spawner.description": "ينشئ كيانًا برمجيًا محددًا في هذا الموضع. يُفعّل بإدخال اللاعب أو تلقائيًا بمؤقت.",
     "asset.bulblight.title": "مصباح",
     "asset.bulblight.description": "ضوء يشع في كل الاتجاهات",
     "asset.spotlight.title": "كشاف ضوئي",

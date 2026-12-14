@@ -33,18 +33,28 @@
     @* Clicking the empty space around a shelf or settings dismisses it. The backdrop is inactive during a switch. *@
     <div class="blur @(Covered && !PlatformMenu.IsSwitching ? "on" : "")" onclick=@ClickedAway></div>
 
-    @* Up for a switch - a dim if it's taking a while, all the way over a game's own scene going, and a spinner only while
-       it's downloading, with what's coming down and how far it's got under it *@
     <div @ref="SwitchVeil" class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "")">
-        <Spinner class="large @(Downloading ? "on" : "")" />
-        <div class="download @(Downloading ? "on" : "")">
-            @if ( Downloading )
+        @if ( Progress.Title is { } title )
+        {
+            @if ( Progress.Art is { Length: > 0 } art )
             {
-                <label class="title">@DownloadTitle</label>
-                <div class="bar"><div class="fill" style="width: @((DownloadFraction * 100).ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture ))%;"></div></div>
-                <label class="amount">@DownloadAmount</label>
+                <div class="switch-art" style="background-image: url( @art );"></div>
             }
-        </div>
+            <div class="download">
+                <label class="title">@title</label>
+                <div class="bar">
+                    @if ( Progress.Fraction is { } fraction )
+                    {
+                        <div class="fill" style="width: @((fraction * 100).ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture ))%;"></div>
+                    }
+                    else
+                    {
+                        <div class="fill pending"></div>
+                    }
+                </div>
+                <label class="amount">@Progress.Detail</label>
+            </div>
+        }
     </div>
 
     <ShelfPanel @ref="Shelves" Hidden=@PlatformMenu.IsSwitching />
@@ -209,55 +219,37 @@
 
     bool Covered => PlatformMenu.IsSwitching || Shelf is not null || SettingsPage is not null;
 
-    static bool Downloading => PlatformMenu.IsSwitching && LoadingView.Downloads.Count > 0;
+    readonly record struct SwitchProgress( string Art, string Title, double? Fraction, string Detail );
 
-    /// <summary>
-    /// What's coming down for the switch - "Downloading Sandbox", or a count once it's more than one thing
-    /// </summary>
-    static string DownloadTitle
+    SwitchProgress Progress;
+
+    static SwitchProgress GetSwitchProgress()
     {
-        get
-        {
-            var going = LoadingView.Downloads.Where( x => !x.Complete ).ToList();
-            if ( going.Count > 1 ) return $"Downloading {going.Count} packages";
-            return $"Downloading {going.FirstOrDefault().Title ?? PlatformMenu.Title ?? "game"}";
-        }
+        if ( !PlatformMenu.IsSwitching || PlatformMenu.TimeSinceSwitchStarted < 0.6f ) return default;
+
+        var art = PlatformMenu.Art;
+        var game = PlatformMenu.Title ?? LoadingView.Package?.Title;
+        var downloads = LoadingView.Downloads;
+        if ( downloads.Any( x => !x.Complete ) ) return DownloadProgress( art, game, downloads );
+
+        var step = LoadingView.IsVisible ? LoadingView.StepFraction ?? LoadingView.LoadFraction : null;
+        var status = step.HasValue ? LoadingView.Title : null;
+        if ( string.IsNullOrWhiteSpace( status ) )
+            status = "#menu.common.loading_ellipsis";
+
+        return new( art, game ?? status, step is { } value ? Math.Round( value, 3 ) : null, game is null ? null : status );
     }
 
-    /// <summary>
-    /// How far through all of it, 0 to 1 - by bytes when they're known, by downloads when they aren't
-    /// </summary>
-    static double DownloadFraction
+    static SwitchProgress DownloadProgress( string art, string game, IReadOnlyList<LoadingView.Download> downloads )
     {
-        get
-        {
-            var downloads = LoadingView.Downloads;
-            if ( downloads.Count == 0 ) return 0;
+        var going = downloads.Where( x => !x.Complete ).ToList();
+        var title = going.Count > 1 ? $"Downloading {going.Count} packages" : $"Downloading {going[0].Title ?? game ?? "game"}";
+        var (size, fraction, mbps) = LoadingView.GetProgress( downloads );
+        var amount = size > 0
+            ? $"{MenuProject.Overlay.Overlays.LoadingOverlay.SizeIn( size * fraction, size )} of {MenuProject.Overlay.Overlays.LoadingOverlay.Size( size )}"
+            : $"{fraction * 100:0}%";
 
-            var size = downloads.Sum( x => x.Size );
-            return downloads.All( x => x.Size > 0 )
-                ? downloads.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / size
-                : downloads.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
-        }
-    }
-
-    /// <summary>
-    /// "120 MB of 1.1 GB · 48 Mbps" - the percentage when the sizes aren't known
-    /// </summary>
-    static string DownloadAmount
-    {
-        get
-        {
-            var downloads = LoadingView.Downloads;
-            var fraction = DownloadFraction;
-            var mbps = downloads.Where( x => !x.Complete ).Sum( x => x.Mbps );
-
-            var amount = downloads.All( x => x.Size > 0 )
-                ? $"{MenuProject.Overlay.Overlays.LoadingOverlay.SizeIn( downloads.Sum( x => x.Size ) * fraction, downloads.Sum( x => x.Size ) )} of {MenuProject.Overlay.Overlays.LoadingOverlay.Size( downloads.Sum( x => x.Size ) )}"
-                : $"{fraction * 100:0}%";
-
-            return mbps > 0 ? $"{amount} · {mbps:0} Mbps" : amount;
-        }
+        return new( art, title, Math.Round( fraction, 3 ), mbps > 0 ? $"{amount} · {mbps:0} Mbps" : amount );
     }
 
     /// <summary>
@@ -627,7 +619,7 @@
 
         if ( PlatformMenu.IsCurrent( package ) )
         {
-            BackToCurrent();
+            CloseShelfAndResume();
             return;
         }
 
@@ -652,7 +644,7 @@
 
         if ( item.Id == PlatformMenu.CurrentId )
         {
-            BackToCurrent();
+            CloseShelfAndResume();
             return;
         }
 
@@ -668,9 +660,9 @@
     }
 
     /// <summary>
-    /// The game the platform's on, picked again - its shelf closed, and back into it if it's being played
+    /// Dismiss the shelf and any pause menu underneath it before returning to play.
     /// </summary>
-    void BackToCurrent()
+    internal void CloseShelfAndResume()
     {
         Shelves?.Close();
         Resume();
@@ -712,6 +704,7 @@
         if ( RewardsOpen && !CanDressUp )
             CloseSide();
 
+        Progress = GetSwitchProgress();
         UpdateBackdrops();
         UpdateSafeArea();
 
@@ -755,5 +748,5 @@
         MenuUtility.SetSafeArea( null );
     }
 
-    protected override int BuildHash() => HashCode.Combine( Visible, ShowFront, Paused, Shelf, SettingsPage, HashCode.Combine( backdrops.Count, backdropsAdded, Paging ), HashCode.Combine( PlatformMenu.IsSwitching, PlatformMenu.IsCovering, Downloading, Side, ClicksOff ), Downloading ? HashCode.Combine( DownloadTitle, DownloadAmount, (int)(DownloadFraction * 1000) ) : 0 );
+    protected override int BuildHash() => HashCode.Combine( Visible, ShowFront, Paused, Shelf, SettingsPage, HashCode.Combine( backdrops.Count, backdropsAdded, Paging ), HashCode.Combine( PlatformMenu.IsSwitching, PlatformMenu.IsCovering, Side, ClicksOff ), Progress );
 }

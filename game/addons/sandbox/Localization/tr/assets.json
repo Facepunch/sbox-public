@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Ahşap Sandalye",
     "asset.wooden_chair.description": "Üzerine oturabileceğin bir sandalye. Ahşaptan yapılmış.",
     "asset.dynamite.description": "Bum yapar.",
-    "asset.entity_spawner.title": "Varlık Oluşturucu",
-    "asset.entity_spawner.description": "Burada seçilen betikli varlığı oluşturur. Oyuncu girişiyle veya zamanlayıcıyla otomatik tetiklenir.",
     "asset.bulblight.title": "Ampul",
     "asset.bulblight.description": "Her yöne ışık yayan bir lamba",
     "asset.spotlight.title": "Spot Işık",

@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Dřevěná židle",
     "asset.wooden_chair.description": "Židle, na které můžeš sedět. Je ze dřeva.",
     "asset.dynamite.description": "Dělá bum.",
-    "asset.entity_spawner.title": "Generátor entit",
-    "asset.entity_spawner.description": "Vytvoří zde vybranou skriptovanou entitu. Spouští se vstupem hráče nebo automaticky časovačem.",
     "asset.bulblight.title": "Žárovka",
     "asset.bulblight.description": "Světlo vyzařující do všech směrů",
     "asset.spotlight.title": "Bodový reflektor",

@@ -250,6 +250,9 @@ public static partial class Networking
 	[ConVar( "port", ConVarFlags.Protected )]
 	internal static int Port { get; set; } = 27015;
 
+	[ConVar( "maxplayers", ConVarFlags.Protected, Min = 0, Help = "Player limit when starting a dedicated server. 0 uses the game's setting." )]
+	internal static int MaxPlayersOverride { get; set; }
+
 	[ConCmd( "kick", ConVarFlags.Protected )]
 	private static void Kick( string id, string reason = "" )
 	{
@@ -614,6 +617,9 @@ public static partial class Networking
 
 	static async Task<bool> CreateDedicatedServer( LobbyConfig config, CancellationToken token = default )
 	{
+		if ( MaxPlayersOverride > 0 )
+			config.MaxPlayers = MaxPlayersOverride;
+
 		lock ( NetworkThreadLock )
 		{
 			var net = new NetworkSystem( "server", Engine.IGameInstanceDll.Current.TypeLibrary )

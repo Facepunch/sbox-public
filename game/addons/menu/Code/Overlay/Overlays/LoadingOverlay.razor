@@ -68,7 +68,7 @@
 					}
 					else
 					{
-						<label class="percent">@(ShowBar ? $"{BatchFraction * 100:0}%" : Stepping ? $"{Step * 100:0}%" : Loading ? $"{Load * 100:0}%" : "")</label>
+						<label class="percent">@(ShowBar ? $"{Progress.Fraction * 100:0}%" : Stepping ? $"{Step * 100:0}%" : Loading ? $"{Load * 100:0}%" : "")</label>
 					}
 				</div>
 
@@ -106,18 +106,18 @@
 				   it's coming down - all gone at once the moment it's done, not left behind for the finish.
 				   Empty when the sizes aren't known *@
 				<div class="marker-row">
-					@if ( Downloading && BatchSize > 0 )
+					@if ( Downloading && Progress.Size > 0 )
 					{
-						@if ( BatchMbps > 0 )
+						@if ( Progress.Mbps > 0 )
 						{
-							<div class="stat speed"><icon>speed</icon><label class="num">@($"{BatchMbps:0}")</label><label class="unit">Mbps</label></div>
+							<div class="stat speed"><icon>speed</icon><label class="num">@($"{Progress.Mbps:0}")</label><label class="unit">Mbps</label></div>
 						}
 						<div class="stat done" style="left: @MarkerLeft()%;">
 							<icon>download</icon>
-							<label>@SizeIn( BatchSize * BatchFraction, BatchSize )</label>
+							<label>@SizeIn( Progress.Size * Progress.Fraction, Progress.Size )</label>
 						</div>
 						<div class="stat total">
-							<label>@Size( BatchSize )</label>
+							<label>@Size( Progress.Size )</label>
 						</div>
 					}
 				</div>
@@ -146,43 +146,19 @@
     // What's coming down - all of the load's downloads as one batch, one bar
     //
 
-    static IReadOnlyList<LoadingView.Download> Batch => LoadingView.Downloads;
+    IReadOnlyList<LoadingView.Download> Batch = [];
 
     /// <summary>
     /// Something in the batch is still coming down.
     /// </summary>
-    static bool Downloading => Batch.Any( x => !x.Complete );
+    bool Downloading => Batch.Any( x => !x.Complete );
 
     /// <summary>
     /// The bar's showing the batch - while it's coming down, and full while it has its moment.
     /// </summary>
     bool ShowBar => Downloading || Completing;
 
-    /// <summary>
-    /// All of it, in bytes - 0 when any of it isn't known, and then there's no amounts under the bar.
-    /// </summary>
-    static double BatchSize => Batch.All( x => x.Size > 0 ) ? Batch.Sum( x => x.Size ) : 0;
-
-    /// <summary>
-    /// How far through all of it, 0 to 1 - by bytes when they're known, by downloads when they aren't.
-    /// </summary>
-    static double BatchFraction
-    {
-        get
-        {
-            if ( Batch.Count == 0 ) return 0;
-
-            var size = BatchSize;
-            return size > 0
-                ? Batch.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / size
-                : Batch.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
-        }
-    }
-
-    /// <summary>
-    /// How fast it's all coming down together.
-    /// </summary>
-    static double BatchMbps => Batch.Where( x => !x.Complete ).Sum( x => x.Mbps );
+    (double Size, double Fraction, double Mbps) Progress;
 
     //
     // A step that isn't a download but knows how far through it is - updating a package's shaders
@@ -269,10 +245,10 @@
         get
         {
             if ( !Downloading ) return StepEta;
-            if ( BatchSize <= 0 || _easedMbps <= 0 ) return null;
+            if ( Progress.Size <= 0 || _easedMbps <= 0 ) return null;
 
             // Mbps as the engine counts it - megabytes of 1024 x 1024, times eight
-            var left = BatchSize * (1 - BatchFraction);
+            var left = Progress.Size * (1 - Progress.Fraction);
             var seconds = left / (_easedMbps * 1024 * 1024 / 8);
 
             return TimeSpan.FromSeconds( Math.Max( 1, Math.Round( seconds ) ) ).ToRemainingTimeString();
@@ -281,7 +257,7 @@
 
     void TickSpeed()
     {
-        var mbps = Downloading ? BatchMbps : 0;
+        var mbps = Downloading ? Progress.Mbps : 0;
 
         // Snaps to nothing when it stops; eases towards the rest
         _easedMbps = mbps <= 0 ? 0 : _easedMbps <= 0 ? mbps : _easedMbps + (mbps - _easedMbps) * 0.05;
@@ -300,9 +276,9 @@
     /// one for all those under <see cref="MinShare"/>. Laid out by flex-grow, so the gaps between them
     /// come out of the bar's width rather than spilling over it.
     /// </summary>
-    static IEnumerable<Segment> Segments()
+    IEnumerable<Segment> Segments()
     {
-        var size = BatchSize;
+        var size = Progress.Size;
         float Share( LoadingView.Download download ) => size > 0 ? (float)(download.Size / size * 100) : 100f / Batch.Count;
 
         foreach ( var download in Batch )
@@ -385,17 +361,17 @@
     /// bar keeps what's already down (a join's second batch adds to it, the first batch's segments full),
     /// but the title's about what's left.
     /// </summary>
-    static List<LoadingView.Download> PackagesToCome => Batch.Where( x => !x.Complete && !IsGameOrMap( x ) ).ToList();
+    List<LoadingView.Download> PackagesToCome => Batch.Where( x => !x.Complete && !IsGameOrMap( x ) ).ToList();
 
     /// <summary>
     /// The game or its map, while it's still coming down - it gets the title to itself until it's down.
     /// </summary>
-    static string MainDownloading => Batch.FirstOrDefault( x => !x.Complete && IsGameOrMap( x ) ) is { Title: { } title } ? title : null;
+    string MainDownloading => Batch.FirstOrDefault( x => !x.Complete && IsGameOrMap( x ) ) is { Title: { } title } ? title : null;
 
     /// <summary>
     /// What of the packages is coming down right now - the biggest under way, and how many more are with it.
     /// </summary>
-    static string InProgressText
+    string InProgressText
     {
         get
         {
@@ -436,6 +412,8 @@
 
     void TickCompletion()
     {
+        Batch = LoadingView.Downloads;
+        Progress = LoadingView.GetProgress( Batch );
         if ( !LoadingView.IsVisible )
         {
             Completing = false;
@@ -558,10 +536,10 @@
     const float MarkerMaxGB = 84.5f;
     const float MarkerMaxMB = 80.5f;
 
-    static string MarkerLeft()
+    string MarkerLeft()
     {
-        var max = BatchSize >= 1_000_000_000 ? MarkerMaxGB : MarkerMaxMB;
-        return Num( Math.Clamp( BatchFraction * 100, MarkerMin, max ) );
+        var max = Progress.Size >= 1_000_000_000 ? MarkerMaxGB : MarkerMaxMB;
+        return Num( Math.Clamp( Progress.Fraction * 100, MarkerMin, max ) );
     }
 
     static string Num( double value ) => value.ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture );
@@ -644,7 +622,8 @@
         Load = Ease( Load, LoadingView.LoadFraction );
 
         // Not while the platform menu's switching games - that shows under its own blur
-        SetClass( "visible", LoadingView.IsVisible && !MenuProject.Platform.PlatformMenu.IsSwitching );        TickCompletion();
+        SetClass( "visible", LoadingView.IsVisible && !MenuProject.Platform.PlatformMenu.IsSwitching );
+        TickCompletion();
         TickSpeed();
         TickStep();
         TickSegments();

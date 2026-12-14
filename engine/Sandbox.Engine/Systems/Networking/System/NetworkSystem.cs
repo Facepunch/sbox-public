@@ -434,6 +434,7 @@ internal partial class NetworkSystem
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Ended: left", Connection.Local, ends: true );
 
 		log.Trace( "Disconnect" );
+		ClientHandshakeEnded?.Invoke();
 
 		GameSystem?.Dispose();
 		GameSystem = null;

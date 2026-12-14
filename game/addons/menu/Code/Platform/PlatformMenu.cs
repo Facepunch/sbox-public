@@ -254,6 +254,7 @@ public static class PlatformMenu
 	/// Something's being switched - the blur's up, or on its way
 	/// </summary>
 	public static bool IsSwitching { get; private set; }
+	internal static RealTimeSince TimeSinceSwitchStarted { get; private set; }
 
 	/// <summary>
 	/// The switch is going from a game's own scene - it's faded right out before it's torn down, so it doesn't cut
@@ -468,6 +469,11 @@ public static class PlatformMenu
 	static async Task Switch( Package package, string source = null )
 	{
 		if ( package is null ) return;
+		SelectionSource = source;
+		CurrentId = 0;
+		Details = null;
+		PackageFailed = false;
+		Current = package;
 		package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
 
 		if ( package.IsRemote )
@@ -479,11 +485,7 @@ public static class PlatformMenu
 			}
 		}
 
-		SelectionSource = source;
-		CurrentId = 0;
 		Current = package;
-		Details = null;
-		PackageFailed = false;
 
 		Remember( package );
 
@@ -680,6 +682,7 @@ public static class PlatformMenu
 	static async void Run( Func<Task> work )
 	{
 		if ( IsSwitching ) return;
+		TimeSinceSwitchStarted = 0;
 		IsSwitching = true;
 		IsCovering = Game.InGame;
 

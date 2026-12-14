@@ -28,18 +28,14 @@ static class AssetDownloadCache
 		return RedirectFileSystem.Create( cacheFolder );
 	}
 
-	/// <summary>
-	/// Files a game server sent us. A crc can be forged, so these are kept apart from package
-	/// downloads, which only ever look up their own. Cache filenames never start with a dot.
-	/// </summary>
-	const string HostFolder = ".network";
+	internal static string HostFolder => cacheFolder is null ? null : System.IO.Path.Combine( cacheFolder, ".network" );
 
 	/// <summary>
 	/// We have downloaded an asset file. Store it for reuse in the future
 	/// </summary>
-	public static string StoreFile( string relativePath, ulong crc, byte[] data, bool fromHost = false )
+	public static string StoreFile( string relativePath, ulong crc, byte[] data )
 	{
-		var absPath = GetAbsolutePath( relativePath, crc, fromHost );
+		var absPath = GetAbsolutePath( relativePath, crc );
 
 		// make sure the directory tree exists
 		string directory = System.IO.Path.GetDirectoryName( absPath );
@@ -69,10 +65,10 @@ static class AssetDownloadCache
 	/// <summary>
 	/// Generate the absolute path for this, whether it exists or not
 	/// </summary>
-	internal static string GetAbsolutePath( string path, ulong crc, bool fromHost = false )
+	internal static string GetAbsolutePath( string path, ulong crc )
 	{
 		var cachePath = CreateCacheFilename( path, crc );
-		return fromHost ? System.IO.Path.Combine( cacheFolder, HostFolder, cachePath ) : System.IO.Path.Combine( cacheFolder, cachePath );
+		return System.IO.Path.Combine( cacheFolder, cachePath );
 	}
 
 
@@ -114,30 +110,18 @@ static class AssetDownloadCache
 	/// Where a cached copy of this file is: the absolute path in the download cache,
 	/// <see cref="CoreContent"/>, or null when it has to be downloaded. Only reads, safe off the main thread.
 	/// </summary>
-	internal static string ResolveCached( string path, ulong crc, bool includeHostFiles = false )
+	internal static string ResolveCached( string path, ulong crc, long? size = null )
 	{
 		path = path.NormalizeFilename( false ).Trim( '/', '\\' );
-		if ( EngineFileSystem.CoreContent.FileExists( path ) && EngineFileSystem.CoreContent.GetCrc( path ) == crc )
+		if ( EngineFileSystem.CoreContent.FileExists( path ) && (size is null || EngineFileSystem.CoreContent.FileSize( path ) == size)
+			&& EngineFileSystem.CoreContent.GetCrc( path ) == crc )
 			return CoreContent;
 
 		var cachedFile = GetAbsolutePath( path, crc );
-		if ( System.IO.File.Exists( cachedFile ) )
+		if ( new System.IO.FileInfo( cachedFile ) is { Exists: true } file && (size is null || file.Length == size) )
 			return cachedFile;
 
-		if ( !includeHostFiles )
-			return null;
-
-		var hostFile = GetAbsolutePath( path, crc, fromHost: true );
-		return System.IO.File.Exists( hostFile ) ? hostFile : null;
-	}
-
-	internal static bool TryMount( RedirectFileSystem fs, string path, ulong crc, bool includeHostFiles = false )
-	{
-		var resolved = ResolveCached( path, crc, includeHostFiles );
-		if ( resolved is null ) return false;
-
-		Mount( fs, path, resolved );
-		return true;
+		return null;
 	}
 
 	/// <summary>

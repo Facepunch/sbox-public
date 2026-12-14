@@ -87,6 +87,20 @@ public static class LoadingView
 	}
 
 	/// <summary>
+	/// Weight progress by bytes when every size is known, otherwise count each download equally.
+	/// </summary>
+	internal static (double Size, double Fraction, double Mbps) GetProgress( IReadOnlyList<Download> downloads )
+	{
+		if ( downloads.Count == 0 ) return default;
+
+		var size = downloads.All( x => x.Size > 0 ) ? downloads.Sum( x => x.Size ) : 0;
+		var fraction = size > 0
+			? downloads.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / size
+			: downloads.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
+		return (size, fraction, downloads.Where( x => !x.Complete ).Sum( x => x.Mbps ));
+	}
+
+	/// <summary>
 	/// What a download's title says it's fetching - "Sandbox" out of "Downloading 'Sandbox'".
 	/// </summary>
 	static string NameIn( string title ) => System.Text.RegularExpressions.Regex.Match( title ?? "", "'([^']+)'" ) is { Success: true } m ? m.Groups[1].Value : title;

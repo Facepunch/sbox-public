@@ -18,6 +18,11 @@ internal partial class NetworkSystem
 		&& ReferenceEquals( HostConnection, host ) && ReferenceEquals( Connection.Local, local )
 		&& local?.HandshakeId == handshakeId;
 
+	// Outstanding requests to the previous host may never get a reply.
+	internal event Action ClientHandshakeEnded;
+
+	internal long WorkshopGameVersion { get; private set; }
+
 	void InstallHandshakeMessages()
 	{
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
@@ -66,6 +71,8 @@ internal partial class NetworkSystem
 			State = Connection.ChannelState.LoadingServerInformation
 		};
 		Connection.Local = local;
+		ClientHandshakeEnded?.Invoke();
+		WorkshopGameVersion = 0;
 
 		bool IsLoadingServerInfo() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
 			&& local.State == Connection.ChannelState.LoadingServerInformation;
@@ -138,14 +145,7 @@ internal partial class NetworkSystem
 						return;
 					}
 
-					var ours = Storage.GetInstalledVersion( msg.GameWorkshopId );
-
-					if ( msg.GameWorkshopVersion != 0 && ours != 0 && msg.GameWorkshopVersion != ours )
-					{
-						IGameInstanceDll.Current.Disconnect( WorkshopItems.GetVersionMismatchMessage( [Application.GamePackage.Title] ) );
-						Networking.Disconnect();
-						return;
-					}
+					WorkshopGameVersion = msg.GameWorkshopVersion;
 				}
 			}
 		}

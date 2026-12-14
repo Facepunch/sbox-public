@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Puutuoli",
     "asset.wooden_chair.description": "Tuoli, jolla voi istua. Se on puuta.",
     "asset.dynamite.description": "Se sanoo pam.",
-    "asset.entity_spawner.title": "Entiteettien luoja",
-    "asset.entity_spawner.description": "Luo valitun skriptatun entiteetin tähän. Voidaan käynnistää pelaajan syötteellä tai ajastimella.",
     "asset.bulblight.title": "Hehkulamppu",
     "asset.bulblight.description": "Kaikkiin suuntiin säteilevä valo",
     "asset.spotlight.title": "Kohdevalo",

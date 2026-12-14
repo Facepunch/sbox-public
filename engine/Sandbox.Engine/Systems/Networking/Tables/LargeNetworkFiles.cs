@@ -7,16 +7,28 @@ using System.Threading;
 
 namespace Sandbox;
 
-internal class LargeNetworkFiles
+internal partial class LargeNetworkFiles
 {
 	public BaseFileSystem Files { get; private set; }
 	public StringTable StringTable { get; init; }
 
 	internal readonly record struct LargeFileInfo( long Size, ulong CRC );
 
+	// A host migration can leave files from the previous host mounted until reset.
+	readonly HashSet<Task> liveReads = new();
+	readonly Dictionary<Connection, HostAssetCache> caches = new();
+
+	HostAssetCache CacheFor( Connection host )
+	{
+		if ( host is null ) return null;
+		if ( !caches.TryGetValue( host, out var cache ) )
+			caches[host] = cache = new HostAssetCache( host );
+		return cache;
+	}
+
 	RedirectFileSystem RedirectFileSystem { get; set; }
 
-	HashSet<string> downloadQueue = new();
+	readonly Dictionary<string, LargeFileInfo> downloadQueue = new();
 
 	public LargeNetworkFiles( string name )
 	{
@@ -31,12 +43,23 @@ internal class LargeNetworkFiles
 	/// </summary>
 	public void Reset()
 	{
+		Resetting?.Invoke();
+		var reads = Task.WhenAll( patched.Select( mount => mount.PendingReads ).Concat( liveReads ) );
+		RestoreMounts();
 		StringTable.Reset();
 		downloadQueue.Clear();
 
 		Files?.Dispose();
+		if ( caches.Count > 0 ) _ = ReleaseCaches( caches.Values.ToArray(), reads );
+		caches.Clear();
 		RedirectFileSystem = AssetDownloadCache.CreateRedirectFileSystem();
 		Files = new BaseFileSystem( RedirectFileSystem );
+	}
+
+	static async Task ReleaseCaches( HostAssetCache[] oldCaches, Task reads )
+	{
+		await reads.ConfigureAwait( ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext );
+		foreach ( var cache in oldCaches ) cache.Dispose();
 	}
 
 	/// <summary>
@@ -60,7 +83,7 @@ internal class LargeNetworkFiles
 		return true;
 	}
 
-	internal static LargeFileInfo? ReadFile( BaseFileSystem mounted, string fileName )
+	internal static LargeFileInfo? ReadFile( BaseFileSystem mounted, string fileName, CancellationToken token = default )
 	{
 		Stream stream;
 		try
@@ -80,8 +103,7 @@ internal class LargeNetworkFiles
 		if ( stream is null ) return null;
 		using ( stream )
 		{
-			var size = stream.Length;
-			return new LargeFileInfo( size, Sandbox.Utility.Crc64.FromStream( stream ) );
+			return new( stream.Length, Utility.Crc64.FromStream( stream, token ) );
 		}
 	}
 
@@ -176,7 +198,6 @@ internal class LargeNetworkFiles
 		for ( var i = 0; i < files.Length; i++ )
 		{
 			var file = files[i];
-			downloadQueue.Remove( file.Name );
 			ApplyLocalCopy( file.Name, file.Info, copies[i] );
 		}
 		return true;
@@ -186,34 +207,25 @@ internal class LargeNetworkFiles
 	{
 		if ( !AssetDownloadCache.IsLegalDownload( fileName ) ) return;
 		downloadQueue.Remove( fileName );
-		if ( RedirectFileSystem?.Files.ContainsKey( fileName.NormalizeFilename( true ) ) == true )
+		var connected = Connection.Local?.State == Connection.ChannelState.Connected;
+		if ( !connected && RedirectFileSystem?.Files.ContainsKey( fileName.NormalizeFilename( true ) ) == true )
 		{
-			if ( Files.FileExists( fileName ) && Files.FileSize( fileName ) == contents.Size && Files.GetCrc( fileName ) == contents.CRC )
-				return;
-
-			// The initial join drains missing files. In play, keep serving the current copy until a replacement is available.
-			if ( Connection.Local?.State == Connection.ChannelState.Connected )
-			{
-				var replacement = FindLocalCopy( EngineFileSystem.Mounted, fileName, contents );
-				if ( !replacement.MatchesMounted && replacement.CachePath is null ) return;
-
-				RedirectFileSystem.RemoveRedirect( fileName );
-				ApplyLocalCopy( fileName, contents, replacement );
-				return;
-			}
-
+			if ( Files.FileExists( fileName ) && Files.FileSize( fileName ) == contents.Size && ReadFile( Files, fileName ) == contents ) return;
 			RedirectFileSystem.RemoveRedirect( fileName );
 		}
 
-		ApplyLocalCopy( fileName, contents, FindLocalCopy( EngineFileSystem.Mounted, fileName, contents ) );
+		var local = FindLocalCopy( EngineFileSystem.Mounted, fileName, contents );
+		if ( connected && !local.MatchesMounted && local.CachePath is null ) return;
+		if ( connected && !local.MatchesMounted ) RedirectFileSystem.RemoveRedirect( fileName );
+		ApplyLocalCopy( fileName, contents, local );
 	}
 
 	static LocalCopy FindLocalCopy( BaseFileSystem mounted, string fileName, LargeFileInfo contents )
 	{
-		if ( mounted.FileExists( fileName ) && mounted.FileSize( fileName ) == contents.Size && mounted.GetCrc( fileName ) == contents.CRC )
+		if ( mounted.FileExists( fileName ) && mounted.FileSize( fileName ) == contents.Size && ReadFile( mounted, fileName ) == contents )
 			return new( true, null );
 
-		return new( false, AssetDownloadCache.ResolveCached( fileName, contents.CRC, includeHostFiles: true ) );
+		return new( false, AssetDownloadCache.ResolveCached( fileName, contents.CRC, contents.Size ) );
 	}
 
 	void ApplyLocalCopy( string fileName, LargeFileInfo contents, LocalCopy local )
@@ -233,7 +245,7 @@ internal class LargeNetworkFiles
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
 			Log.Info( $"Queued Network File: {fileName} / {contents.Size} / {contents.CRC}" );
-		downloadQueue.Add( fileName );
+		downloadQueue[fileName] = contents;
 	}
 
 	// How much we ask the host for at once. Small files overlap, so each doesn't cost a round trip of its own.
@@ -249,79 +261,128 @@ internal class LargeNetworkFiles
 
 	internal bool HasPendingDownloads => RedirectFileSystem is not null && downloadQueue.Count > 0;
 
-	private sealed record DownloadOwner( NetworkSystem System, Connection Host, Connection Local, Guid? Handshake, RedirectFileSystem Files )
-	{
-		internal bool IsCurrent( RedirectFileSystem destination ) =>
-			Host is not null && System.IsCurrentClientHandshake( Host, Local, Handshake )
-			&& ReferenceEquals( Files, destination );
+	event Action Resetting;
 
-		internal void Check( RedirectFileSystem destination, CancellationToken token )
+	internal sealed class Join : IDisposable
+	{
+		readonly LargeNetworkFiles downloads;
+		readonly NetworkSystem system;
+		readonly Connection local = Connection.Local;
+		readonly Guid? handshake;
+		readonly CancellationTokenSource lifetime;
+
+		internal Connection Host { get; }
+		internal RedirectFileSystem Files { get; }
+		internal HostAssetCache Cache { get; }
+		internal CancellationToken Token => lifetime.Token;
+		internal bool IsCurrent => !lifetime.IsCancellationRequested && system.IsCurrentClientHandshake( Host, local, handshake );
+
+		internal Join( LargeNetworkFiles downloads, NetworkSystem system, CancellationToken token )
 		{
-			token.ThrowIfCancellationRequested();
-			if ( !IsCurrent( destination ) ) throw new TaskCanceledException( "File download was superseded" );
+			this.downloads = downloads;
+			this.system = system;
+			Host = system.HostConnection;
+			Cache = downloads.CacheFor( Host );
+			handshake = local?.HandshakeId;
+			Files = downloads.RedirectFileSystem;
+			lifetime = CancellationTokenSource.CreateLinkedTokenSource( token );
+			system.ClientHandshakeEnded += lifetime.Cancel;
+			downloads.Resetting += lifetime.Cancel;
+		}
+
+		internal void Check()
+		{
+			if ( Host is null || !IsCurrent ) throw new TaskCanceledException( "File download was superseded" );
+		}
+
+		public void Dispose()
+		{
+			system.ClientHandshakeEnded -= lifetime.Cancel;
+			downloads.Resetting -= lifetime.Cancel;
+			lifetime.Cancel();
+			lifetime.Dispose();
 		}
 	}
 
-	public async Task RunDownloadQueue( NetworkSystem system, CancellationToken token )
+	internal async Task RunDownloadQueue( Join owner, Func<Task> waitForSources = null )
 	{
-		var local = Connection.Local;
-		var owner = new DownloadOwner( system, system.HostConnection, local, local?.HandshakeId, RedirectFileSystem );
-		while ( HasPendingDownloads )
+		var token = owner.Token;
+		var plan = new DownloadPlan( owner.Cache );
+
+		// Include live advertisements in the same budget before starting any transfers.
+		// Updates received during a batch use the remaining budget.
+		while ( true )
 		{
-			owner.Check( RedirectFileSystem, token );
-			await DownloadBatch( owner, token );
+			if ( waitForSources is not null ) await waitForSources();
+			owner.Check();
+			// Fetching a manifest yields to live requirement updates. Recheck before spending any bytes.
+			if ( await CompareSources( plan, owner ) ) continue;
+			if ( HasPendingDownloads )
+			{
+				// Verify a snapshot on a worker. Replaced and newly advertised files stay queued.
+				var queued = downloadQueue.ToArray();
+				var paths = await Task.Run( () => Array.ConvertAll( queued, file => owner.Cache.Resolve( file.Value, token ) ), token );
+				owner.Check();
+				for ( var i = 0; i < queued.Length; i++ )
+				{
+					var (name, info) = queued[i];
+					if ( !downloadQueue.TryGetValue( name, out var current ) || current != info ) continue;
+					if ( paths[i] is { } path ) owner.Files.AddAbsFile( name, path );
+					else plan.Add( new( name, info ) );
+					downloadQueue.Remove( name );
+				}
+				continue;
+			}
+
+			if ( plan.Pending.Count == 0 ) break;
+			await DownloadBatch( plan.Pending.Values, owner );
+			plan.Pending.Clear();
 		}
+
+		owner.Check();
+		ApplyPatches( plan );
+		if ( plan.Downloaded ) owner.Cache.ScheduleTrim();
 	}
 
-	private async Task DownloadBatch( DownloadOwner owner, CancellationToken token )
+	async Task DownloadBatch( IReadOnlyCollection<Download> files, Join owner )
 	{
-		var files = downloadQueue.ToArray();
-		downloadQueue.Clear();
-
-		Log.Info( $"Downloading {files.Length} files.." );
+		Log.Info( $"Downloading {files.Count} files.." );
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 
-		var total = files.Length;
+		var total = files.Count;
 		var completed = 0;
 		var active = new List<PendingDownload>();
 		LoadingScreen.Title = $"Downloading Files (0/{total})";
 
-		using var cts = CancellationTokenSource.CreateLinkedTokenSource( token );
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource( owner.Token );
 		try
 		{
-			foreach ( var file in files )
+			foreach ( var item in files )
 			{
-				// The host stopped advertising it, or we got hold of it some other way
-				if ( !StringTable.Entries.TryGetValue( file, out var entry ) || RedirectFileSystem.FileExists( file.NormalizeFilename( true ) ) )
-				{
-					completed++;
-					LoadingScreen.Title = $"Downloading Files ({completed}/{total})";
-					continue;
-				}
-
-				var info = entry.Read<LargeFileInfo>();
-
+				var info = item.Info;
 				while ( !HasRoomFor( active, info.Size ) )
 				{
-					completed += await WaitForDownloads( active, owner, cts.Token );
+					completed += await WaitForDownloads( active, owner );
 					LoadingScreen.Title = $"Downloading Files ({completed}/{total})";
 				}
 
-				LoadingScreen.Subtitle = file;
+				LoadingScreen.Subtitle = item.Targets[0].Name;
 
-				active.Add( new( info.Size, DownloadFile( file, info, owner, cts.Token ) ) );
+				active.Add( new( info.Size, DownloadFile( item, owner, cts.Token ) ) );
 			}
 
 			while ( active.Count > 0 )
 			{
-				completed += await WaitForDownloads( active, owner, cts.Token );
+				completed += await WaitForDownloads( active, owner );
 				LoadingScreen.Title = $"Downloading Files ({completed}/{total})";
 			}
 		}
 		finally
 		{
 			cts.Cancel();
-			if ( !token.IsCancellationRequested && owner.IsCurrent( RedirectFileSystem ) ) LoadingScreen.Subtitle = null;
+			if ( active.Count > 0 )
+				await Task.WhenAll( active.Select( x => x.Completion ) ).ConfigureAwait( ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext );
+			if ( owner.IsCurrent ) LoadingScreen.Subtitle = null;
 		}
 
 		Log.Info( $"Download Complete ({total} files total) ({sw.Elapsed.TotalSeconds:0.00}s)" );
@@ -341,16 +402,10 @@ internal class LargeNetworkFiles
 	/// <summary>
 	/// Wait for the host to answer something, and take the finished downloads off the list.
 	/// </summary>
-	async Task<int> WaitForDownloads( List<PendingDownload> active, DownloadOwner owner, CancellationToken token )
+	static async Task<int> WaitForDownloads( List<PendingDownload> active, Join owner )
 	{
-		// Wake up now and then, no answers are coming if we lost the host
-		using ( var delayCts = CancellationTokenSource.CreateLinkedTokenSource( token ) )
-		{
-			await Task.WhenAny( active.Select( x => x.Completion ).Append( Task.Delay( 1000, delayCts.Token ) ) );
-			delayCts.Cancel();
-		}
-
-		owner.Check( RedirectFileSystem, token );
+		await Task.WhenAny( active.Select( x => x.Completion ) );
+		owner.Check();
 
 		var completed = active.Where( x => x.Completion.IsCompleted ).ToArray();
 		active.RemoveAll( x => x.Completion.IsCompleted );
@@ -361,55 +416,49 @@ internal class LargeNetworkFiles
 		return completed.Length;
 	}
 
-	/// <summary>
-	/// Ask the host for a file and store it. Asks again if what arrives isn't the file it advertised.
-	/// </summary>
-	async Task DownloadFile( string file, LargeFileInfo info, DownloadOwner owner, CancellationToken token )
+	const int PartSize = 4 * 1024 * 1024;
+
+	async Task DownloadFile( Download download, Join owner, CancellationToken token )
 	{
-		if ( AssetDownloadCache.DebugNetworkFiles )
+		owner.Check();
+		var info = download.Info;
+		bool StillNeeded( string path ) => StringTable.Entries.TryGetValue( path, out var entry )
+			&& entry.Read<LargeFileInfo>() == info && !owner.Files.FileExists( path.NormalizeFilename( true ) );
+
+		// Prefer a pinned revision. A live entry can be replaced during the transfer.
+		var (name, source) = download.Targets.FirstOrDefault( t => t.Patch is not null );
+		for ( int attempt = 0; attempt < MaxAttempts; attempt++ )
 		{
-			Log.Info( $"Download file {file}" );
-		}
-
-		object response = null;
-
-		for ( var attempt = 1; attempt <= MaxAttempts; attempt++ )
-		{
-			if ( attempt > 1 )
+			if ( source is null ) name = download.Targets.FirstOrDefault( t => StillNeeded( t.Name ) ).Name;
+			if ( name is null ) return;
+			if ( AssetDownloadCache.DebugNetworkFiles ) Log.Info( $"Download file {name}" );
+			if ( attempt > 0 ) Log.Info( $"Retrying download of {name} ({attempt + 1}/{MaxAttempts})" );
+			var path = await owner.Cache.Store( info, async offset =>
 			{
-				Log.Info( $"Retrying download of {file} ({attempt}/{MaxAttempts})" );
-			}
+				var request = new RequestFile( name, source?.Mount.Key, source?.Version ?? 0, offset );
+				var reply = await owner.Host.SendRequest( request, token );
+				owner.Check();
+				if ( source is null && !StillNeeded( name ) ) return null;
+				return reply is byte[] part && part.Length == Math.Min( PartSize, info.Size - offset ) ? part : null;
+			}, token );
+			owner.Check();
+			if ( path is null ) continue;
 
-			owner.Check( RedirectFileSystem, token );
-			// A changed advertisement queues the new revision with its own byte reservation.
-			if ( !IsStillAdvertised( file, info ) ) return;
-			response = await owner.Host.SendRequest( new RequestFile { filename = file } ).WaitAsync( token );
-
-			owner.Check( RedirectFileSystem, token );
-			if ( !IsStillAdvertised( file, info ) || owner.Files.FileExists( file.NormalizeFilename( true ) ) ) return;
-
-			if ( response is not byte[] data || !IsAdvertisedFile( data, info ) )
-				continue;
-
-			var fn = AssetDownloadCache.StoreFile( file, info.CRC, data, fromHost: true );
-			if ( fn is not null )
+			foreach ( var (target, patch) in download.Targets )
 			{
-				owner.Files.AddAbsFile( file, fn );
-				downloadQueue.Remove( file );
+				if ( patch is not null ) patch.Changes[target] = path;
+				else if ( StillNeeded( target ) )
+				{
+					owner.Files.AddAbsFile( target, path );
+					downloadQueue.Remove( target );
+				}
 			}
-
 			return;
 		}
 
-		Log.Warning( $"Failed to download file {file}! (response: {response})" );
-	}
-
-	bool IsStillAdvertised( string file, LargeFileInfo info ) =>
-		StringTable.Entries.TryGetValue( file, out var entry ) && entry.Read<LargeFileInfo>() == info;
-
-	static bool IsAdvertisedFile( byte[] data, LargeFileInfo info )
-	{
-		return data.Length == info.Size && Sandbox.Utility.Crc64.FromBytes( data ) == info.CRC;
+		// Live files can change while a client is joining. A pinned revision must match exactly.
+		if ( source is not null ) throw new InvalidDataException( $"Failed to download asset {name}." );
+		Log.Warning( $"Failed to download file {name}!" );
 	}
 
 	internal void NetworkInitialize( GameNetworkSystem instance )
@@ -417,41 +466,100 @@ internal class LargeNetworkFiles
 		instance.AddHandler<RequestFile>( OnRequestNetworkFile );
 	}
 
-	async Task OnRequestNetworkFile( RequestFile file, Connection connection, Guid msgGuid )
+	async Task OnRequestNetworkFile( RequestFile request, Connection client, Guid id )
 	{
-		// The advertised table is the download allowlist. A guessed path must not expose
-		// other mounted files, including server-only scripts excluded from replication.
-		if ( connection.System?.IsHost != true || !AssetDownloadCache.IsLegalDownload( file.filename )
-			|| !StringTable.Entries.TryGetValue( NormalizeFileName( file.filename ), out var entry ) )
+		if ( client.System?.IsHost != true )
 		{
-			Log.Warning( $"Client ({connection.Name}) requested an unadvertised file: {file.filename}" );
-			connection.SendResponse( msgGuid, Array.Empty<byte>() );
+			client.SendResponse( id, Array.Empty<byte>() );
 			return;
 		}
 
-		if ( !EngineFileSystem.Mounted.FileExists( entry.Name ) )
+		// Bound outstanding reads and replies even if the peer ignores the request window.
+		if ( client.PendingFileRequests >= MaxRequests )
 		{
-			Log.Warning( $"Client ({connection.Name}) requested missing file: {entry.Name}" );
-			connection.SendResponse( msgGuid, Array.Empty<byte>() );
+			client.Close( 0, "Too many outstanding file requests." );
 			return;
 		}
-
-		// Always answer, the client is waiting on it and asks again when it gets nothing
-		byte[] contents;
+		client.PendingFileRequests++;
+		using var pending = new Utility.DisposeAction( () => client.PendingFileRequests-- );
+		var handshake = client.HandshakeId;
+		var destination = Files;
+		byte[] response = [];
 		try
 		{
-			contents = await EngineFileSystem.Mounted.ReadAllBytesAsync( entry.Name );
+			response = await ReadRequest( request, client );
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( e, $"Couldn't read {entry.Name} for {connection.Name}" );
-			contents = Array.Empty<byte>();
+			Log.Warning( e, $"Could not serve network file {request.Name}" );
 		}
 
-		connection.SendResponse( msgGuid, contents );
+		if ( Files == destination && client.HandshakeId == handshake ) await client.SendFileResponse( id, response );
 	}
 
-	[Expose]
-	public record struct RequestFile( string filename );
+	async Task<byte[]> ReadRequest( RequestFile request, Connection client )
+	{
+		// Resolve only advertised names. Never open a path supplied directly by a peer.
+		NetworkAssetMount mount = null;
+		bool StillMounted() => client.State == Connection.ChannelState.Welcome && mount.Version == request.Version && Sources().Contains( (mount, request.Version) );
 
+		string name;
+		LargeFileInfo info;
+		if ( request.Source is null )
+		{
+			if ( !AssetDownloadCache.IsLegalDownload( request.Name )
+				|| !StringTable.Entries.TryGetValue( NormalizeFileName( request.Name ), out var entry ) ) return [];
+			name = entry.Name;
+			info = entry.Read<LargeFileInfo>();
+		}
+		else
+		{
+			if ( client.State != Connection.ChannelState.Welcome || request.Version == 0 ) return [];
+			mount = Sources().FirstOrDefault( x => x.Mount.Key == request.Source && x.Version == request.Version ).Mount;
+			if ( mount is null || mount.Version != request.Version ) return [];
+			var index = await mount.GetIndex();
+			if ( request.Name is null )
+			{
+				var reply = index.Reply( request.Fingerprint );
+				return await client.WaitForFileUpload( reply.Length ) && StillMounted() ? reply : [];
+			}
+			if ( !index.Files.TryGetValue( request.Name, out info ) ) return [];
+			name = request.Name;
+		}
+
+		if ( request.Offset < 0 || request.Offset % PartSize != 0 || request.Offset >= info.Size ) return [];
+		var count = (int)Math.Min( PartSize, info.Size - request.Offset );
+		if ( !await client.WaitForFileUpload( count ) ) return [];
+
+		// The advertisement can change while a request waits for bandwidth.
+		if ( mount is not null )
+		{
+			if ( !StillMounted() ) return [];
+		}
+		else if ( !StringTable.Entries.TryGetValue( name, out var current ) || current.Read<LargeFileInfo>() != info ) return [];
+
+		byte[] ReadPart( Stream stream )
+		{
+			if ( stream is null || stream.Length != info.Size ) return Array.Empty<byte>();
+			if ( request.Offset != 0 ) stream.Position = request.Offset;
+			var bytes = new byte[count];
+			stream.ReadExactly( bytes );
+			return bytes;
+		}
+
+		if ( mount is not null ) return await mount.ReadAsync( name, ReadPart );
+		var source = EngineFileSystem.Mounted;
+		var read = Task.Run( () =>
+		{
+			using var stream = source.OpenRead( name );
+			return ReadPart( stream );
+		} );
+		liveReads.Add( read );
+		try { return await read; }
+		finally { liveReads.Remove( read ); }
+	}
+
+	// An unnamed request for a versioned source returns its manifest.
+	[Expose]
+	public record struct RequestFile( string Name, string Source = null, long Version = 0, long Offset = 0, ulong Fingerprint = 0 );
 }

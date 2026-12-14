@@ -51,7 +51,7 @@ internal partial class GameInstanceDll
 	/// <summary>
 	/// Hold and network any small files such as StyleSheets and compiled prefab assets.
 	/// </summary>
-	readonly LargeNetworkFiles NetworkedLargeFiles = new( "LargeFiles" );
+	internal readonly LargeNetworkFiles NetworkedLargeFiles = new( "LargeFiles" );
 
 	/// <summary>
 	/// Hold and network any small files such as StyleSheets and compiled prefab assets.
@@ -146,22 +146,23 @@ internal partial class GameInstanceDll
 	/// Makes downloaded assets and settings available before script startup and resource deserialization.
 	/// Initial table loading and game networking initialization share this mount.
 	/// </summary>
-	private void MountNetworkedFiles()
+	private void MountNetworkedFiles( bool refresh = false )
 	{
-		if ( DidMountNetworkedFiles )
-		{
-			return;
-		}
+		if ( DidMountNetworkedFiles && !refresh ) return;
 
-		EngineFileSystem.ProjectSettings.Mount( NetworkedConfigFiles.Files );
-		Game.Language.FileSystem.Mount( NetworkedLangFiles.Files );
-		FileSystem.Mounted.Mount( NetworkedLargeFiles.Files );
-		FileSystem.Mounted.Mount( NetworkedSmallFiles.Files );
-		DidMountNetworkedFiles = true;
+		if ( !DidMountNetworkedFiles )
+		{
+			EngineFileSystem.ProjectSettings.Mount( NetworkedConfigFiles.Files );
+			Game.Language.FileSystem.Mount( NetworkedLangFiles.Files );
+			FileSystem.Mounted.Mount( NetworkedLargeFiles.Files );
+			FileSystem.Mounted.Mount( NetworkedSmallFiles.Files );
+			DidMountNetworkedFiles = true;
+		}
 
 		NetworkedSmallFiles.Refresh();
 		NetworkedConfigFiles.Refresh();
 		NetworkedLangFiles.Refresh();
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 		Game.Language.Refresh();
 	}
 
@@ -281,6 +282,7 @@ internal partial class GameInstanceDll
 		system.InstallTable( NetworkedConfigFiles.StringTable );
 		system.InstallTable( NetworkedLangFiles.StringTable );
 		system.InstallTable( NetworkedLargeFiles.StringTable );
+		NetworkedLargeFiles.Sources = NetworkSources;
 		system.InstallTable( ReplicatedConvars.StringTable );
 
 		//
@@ -288,6 +290,22 @@ internal partial class GameInstanceDll
 		//
 		system.InstallTable( ConfigTable );
 		ConfigTable.PostNetworkUpdate = UpdateConfigFromNetworkTable;
+	}
+
+	IEnumerable<(NetworkAssetMount Mount, long Version)> NetworkSources()
+	{
+		var system = Networking.System;
+		if ( system is null ) yield break;
+		var items = ServerPackages.WorkshopRequirements().Concat( WorkshopItems.WorkshopRequirements() );
+		var game = PackageManager.GameAssets;
+		items = items.Prepend( (game, system.IsHost ? game?.Version ?? 0 : system.WorkshopGameVersion) );
+
+		foreach ( var (mount, version) in items )
+		{
+			if ( version == 0 ) continue;
+			if ( mount is not null ) yield return (mount, version);
+			else if ( !system.IsHost ) throw new InvalidDataException( "A required asset source is no longer mounted." );
+		}
 	}
 
 	void QueueCodeArchive( StringTable.Entry entry, LoadedAssembly[] installed = null )
@@ -348,13 +366,9 @@ internal partial class GameInstanceDll
 	/// </summary>
 	public async Task<bool> LoadNetworkTables( NetworkSystem system )
 	{
-		var host = system.HostConnection;
-		var local = Connection.Local;
-		var handshake = local?.HandshakeId;
-		var launchToken = _loadGameCts?.Token ?? default;
-		var initialNetworkFiles = NetworkedLargeFiles.Files;
-		bool IsCurrentHandshake() => !launchToken.IsCancellationRequested
-			&& system.IsCurrentClientHandshake( host, local, handshake );
+		using var join = new LargeNetworkFiles.Join( NetworkedLargeFiles, system, _loadGameCts?.Token ?? default );
+		var scripting = Game.Scripting;
+		bool IsCurrentJoin() => join.IsCurrent && !scripting.IsDisposed;
 
 		NetworkCompileGroup = new CompileGroup( "server" );
 
@@ -362,8 +376,10 @@ internal partial class GameInstanceDll
 		using var pauseAssemblyLoading = PauseLoadingAssemblies();
 
 		var loaded = AssemblyEnroller?.GetLoadedAssemblies() ?? [];
-		var archivesResolved = await CodeArchiveTable.ResolveAsync( host, loaded, launchToken );
-		if ( !IsCurrentHandshake() ) return false;
+		bool archivesResolved;
+		try { archivesResolved = await CodeArchiveTable.ResolveAsync( join.Host, loaded, join.Token ); }
+		catch ( OperationCanceledException ) when ( !IsCurrentJoin() ) { return false; }
+		if ( !IsCurrentJoin() ) return false;
 		if ( !archivesResolved )
 		{
 			Disconnect( "Failed to download code archive." );
@@ -378,105 +394,70 @@ internal partial class GameInstanceDll
 		CodeArchiveTable.OnChangeOrAdd = entry => QueueCodeArchive( entry );
 		CodeArchiveTable.PostNetworkUpdate = () => FinishLoadingCodeArchives();
 
-		// We might have loaded new assemblies, here's a safe time to
-		// hotload before we start downloading again.
 		var codeReady = FinishLoadingCodeArchives();
-		if ( !IsCurrentHandshake() ) return false;
+		if ( !IsCurrentJoin() ) return false;
 		if ( !codeReady )
 		{
 			Disconnect( "Failed to compile code archives. Check log for details." );
 			return false;
 		}
 
-		// Load configs from network tables
-		UpdateConfigFromNetworkTable();
-
-		var scripting = Game.Scripting;
-		// Reset replaces the filesystem even if the connection itself has not changed yet.
-		bool IsCurrentJoin() => IsCurrentHandshake() && !scripting.IsDisposed
-			&& ReferenceEquals( NetworkedLargeFiles.Files, initialNetworkFiles );
-
-		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( launchToken );
-		var prepareScripts = scripting.PrepareNetworkFilesAsync( preparationCancellation.Token );
-		ScriptSystem.PreparedScriptFiles scriptPreparation;
-		try
-		{
-			var packagesInstalled = await ServerPackages.InstallAll();
-			if ( !IsCurrentJoin() ) return false;
-			if ( !packagesInstalled )
-			{
-				Disconnect( "Failed to download or load a required server package. Check the log for details." );
-				return false;
-			}
-			var workshopInstalled = await WorkshopItems.InstallAllAsync();
-			if ( !IsCurrentJoin() ) return false;
-			if ( !workshopInstalled )
-			{
-				Disconnect( "Failed to download or load a required Workshop item. Check the log for details." );
-				return false;
-			}
-
-			scriptPreparation = await prepareScripts;
-		}
-		finally
-		{
-			preparationCancellation.Cancel();
-		}
-
+		var prepareScripts = scripting.PrepareNetworkFilesAsync( join.Token );
+		var packagesInstalled = await ServerPackages.InstallAll();
 		if ( !IsCurrentJoin() ) return false;
+		if ( !packagesInstalled )
+		{
+			Disconnect( "Failed to download or load a required server package. Check the log for details." );
+			return false;
+		}
+		var workshopInstalled = await WorkshopItems.InstallAllAsync();
+		if ( !IsCurrentJoin() ) return false;
+		if ( !workshopInstalled )
+		{
+			Disconnect( "Failed to download or load a required Workshop item. Check the log for details." );
+			return false;
+		}
+
 		// New requirements can arrive while a different download is pending.
 		if ( string.IsNullOrWhiteSpace( LoadingScreen.Title ) )
 			LoadingScreen.Title = "Loading..";
+
+		async Task WaitForSources()
+		{
+			while ( ServerPackages.HasPendingClientRequirements || WorkshopItems.HasPending )
+			{
+				if ( !IsCurrentJoin() ) throw new TaskCanceledException();
+				await Task.Delay( 20, join.Token );
+			}
+
+			if ( ServerPackages.ClientRequirements.Any( entry => ServerPackages.Get( entry.Name )?.IsMounted != true ) )
+				throw new LargeNetworkFiles.JoinFailure( "Failed to install server packages. Check log for details." );
+
+			if ( WorkshopItems.HasFailures )
+				throw new LargeNetworkFiles.JoinFailure( "Failed to install Workshop items. Check the log for details." );
+		}
+
 		try
 		{
-			while ( NetworkedLargeFiles.HasPendingDownloads || ServerPackages.HasPendingClientRequirements || WorkshopItems.HasPending )
-			{
-				if ( !IsCurrentJoin() ) return false;
-
-				if ( NetworkedLargeFiles.HasPendingDownloads )
-				{
-					await NetworkedLargeFiles.RunDownloadQueue( system, launchToken );
-				}
-				else
-				{
-					await Task.Delay( 20, launchToken );
-				}
-			}
+			await NetworkedLargeFiles.RunDownloadQueue( join, WaitForSources );
 		}
-		catch ( OperationCanceledException ) when ( !IsCurrentJoin() )
+		catch ( Exception e )
 		{
+			if ( !IsCurrentJoin() ) return false;
+			Log.Warning( e, "Network file synchronization failed" );
+			Disconnect( e is LargeNetworkFiles.JoinFailure ? e.Message : "Failed to download server files. Check the log for details." );
 			return false;
 		}
 
 		if ( !IsCurrentJoin() ) return false;
+		MountNetworkedFiles( refresh: true );
+		if ( !IsCurrentJoin() ) return false;
+		gameInstance?.LoadProjectSettings();
 
-		if ( ServerPackages.ClientRequirements.Any( entry => ServerPackages.Get( entry.Name )?.IsMounted != true ) )
-		{
-			Disconnect( "Failed to install server packages. Check log for details." );
-			return false;
-		}
+		// Load configs from network tables
+		UpdateConfigFromNetworkTable();
 
-		if ( WorkshopItems.HasFailures )
-		{
-			Disconnect( "Failed to install Workshop items. Check the log for details." );
-			return false;
-		}
-
-		// Like Garry's Mod's map check - if the server's files are different, we can't play with what it has
-		var mismatched = ServerPackages.GetMismatchedWorkshopItems();
-		if ( mismatched.Count > 0 )
-		{
-			Disconnect( Sandbox.WorkshopItems.GetVersionMismatchMessage( mismatched.Select( item => item.Title ?? $"Workshop item {item.Id}" ) ) );
-			return false;
-		}
-
-		if ( WorkshopItems.GetVersionMismatch() is { } workshopMismatch )
-		{
-			Disconnect( workshopMismatch );
-			return false;
-		}
-
-		MountNetworkedFiles();
+		var scriptPreparation = await prepareScripts;
 		if ( !IsCurrentJoin() ) return false;
 		// Reuse preparation only if the mounted script sources and references still match.
 		var scriptLoad = scripting.LoadNetworkFiles( scriptPreparation );

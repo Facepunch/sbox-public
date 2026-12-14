@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Деревянный стул",
     "asset.wooden_chair.description": "Стул, на котором можно сидеть. Он сделан из дерева.",
     "asset.dynamite.description": "Делает бум.",
-    "asset.entity_spawner.title": "Генератор сущностей",
-    "asset.entity_spawner.description": "Создаёт выбранную скриптовую сущность в этом месте. Запускается вводом игрока или автоматически по таймеру.",
     "asset.bulblight.title": "Лампочка",
     "asset.bulblight.description": "Свет, излучаемый во все стороны",
     "asset.spotlight.title": "Прожектор",

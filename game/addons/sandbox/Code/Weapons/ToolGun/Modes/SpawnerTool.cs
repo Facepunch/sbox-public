@@ -208,6 +208,7 @@ public sealed class SpawnerTool : ToolMode
 		if ( IsValidState && Input.Pressed( "attack1" ) )
 		{
 			var transform = SnappedPreview ?? GetSpawnTransform( surface.Value );
+			if ( !LimitsSystem.CanSpawn( Spawner ) ) return;
 			DoSpawn( transform, surface.Value );
 			_rotationOffset = Rotation.Identity;
 			_spinRotation = Rotation.Identity;

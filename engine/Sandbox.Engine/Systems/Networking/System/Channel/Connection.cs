@@ -382,8 +382,8 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		var packet = EncodePacket( stream );
-		Send( packet, flags );
-		packet.Release();
+		try { Send( packet, flags ); }
+		finally { packet.Release(); }
 	}
 
 	/// <summary>
@@ -464,9 +464,9 @@ public abstract partial class Connection : BytePack.ISerializer
 			return;
 		}
 		sendsClosed = true;
-		snapshotCancellation?.Cancel();
-		snapshotCancellation?.Dispose();
-		snapshotCancellation = null;
+		sendCancellation?.Cancel();
+		sendCancellation?.Dispose();
+		sendCancellation = null;
 		pendingSends.Clear();
 		_chunkBufferLength = -1;
 		InternalClose( reasonCode, reasonString );
