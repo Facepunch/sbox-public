@@ -110,7 +110,7 @@ public static class MainThread
 		using var cpu = CpuActions.Start();
 		ThreadSafe.AssertIsMainThread();
 
-		var profiling = ProfileServices.ScopesActive();
+		var profiling = ProfileServices.ScopesActive;
 		while ( Actions.Reader.TryRead( out var action ) )
 		{
 			try

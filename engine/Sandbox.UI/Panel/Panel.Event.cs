@@ -226,7 +226,7 @@ public partial class Panel
 	/// </summary>
 	internal void DispatchEventImmediate( PanelEvent evnt )
 	{
-		using var cpu = ProfileServices.ScopesActive() ? ProfileCallbackScopes.ForType( ProfileScopeType, "OnEvent" ).Start() : default;
+		using var cpu = ProfileServices.ScopesActive ? ProfileCallbackScopes.ForType( ProfileScopeType, "OnEvent" ).Start() : default;
 		OnEvent( evnt );
 	}
 

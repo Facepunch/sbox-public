@@ -44,6 +44,7 @@ internal static class NetCore
 
 		// engine is always initialized
 		Managed.SandboxEngine.NativeInterop.Initialize();
+		Sandbox.Diagnostics.Profiler.Initialize();
 
 		// The legacy shader include set ships inside engine2, not as files: shader compiles read it there when
 		// core/shaders/legacy isn't on disk

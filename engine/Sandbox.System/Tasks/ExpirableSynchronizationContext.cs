@@ -455,7 +455,7 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 		if ( m_queue.Reader.Count == 0 ) return;
 
 		using var cpu = CpuContinuations.Start();
-		var profiling = ProfileServices.ScopesActive();
+		var profiling = ProfileServices.ScopesActive;
 		var maxProcess = m_queue.Reader.Count + 8;
 		var oldContext = Current;
 		SetSynchronizationContext( this );

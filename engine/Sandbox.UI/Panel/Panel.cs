@@ -336,7 +336,7 @@ public partial class Panel : IPanel, IValid, IComponent
 
 				if ( razorTreeDirty )
 				{
-					using var cpu = ProfileServices.ScopesActive() ? ProfileCallbackScopes.ForType( ProfileScopeType, "BuildRenderTree" ).Start() : default;
+					using var cpu = ProfileServices.ScopesActive ? ProfileCallbackScopes.ForType( ProfileScopeType, "BuildRenderTree" ).Start() : default;
 					InternalRenderTree();
 					didBuildRenderTree = true;
 				}
@@ -382,7 +382,7 @@ public partial class Panel : IPanel, IValid, IComponent
 			// A child's event can delete this panel
 			if ( IsDeleted ) return;
 
-			using ( ProfileServices.ScopesActive() && OverridesTick ? ProfileCallbackScopes.ForType( ProfileScopeType, "Tick" ).Start() : default )
+			using ( ProfileServices.ScopesActive && OverridesTick ? ProfileCallbackScopes.ForType( ProfileScopeType, "Tick" ).Start() : default )
 				Tick();
 			RunPendingEvents();
 

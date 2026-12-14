@@ -4,7 +4,7 @@ namespace Sandbox.Diagnostics;
 [SkipHotload]
 internal static class ProfileServices
 {
-	internal static Func<bool> ScopesActive = static () => false;
+	internal static volatile bool ScopesActive;
 	internal static Func<bool> IsRecording = static () => false;
 	internal static Func<string, string, int, uint> RegisterScope = static ( _, _, _ ) => 0;
 	internal static Func<string, uint> Label = static _ => 0;

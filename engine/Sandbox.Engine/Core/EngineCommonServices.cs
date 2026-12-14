@@ -17,13 +17,5 @@ internal static class EngineCommonServices
 		TaskServices.Pump = static () => { SteamNative.Runtime.RunCallbacks(); EngineLoop.RunAsyncTasks(); };
 		TaskServices.Spin = static () => IToolsDll.Current?.Spin();
 		PerformanceServices.Start = static title => Application.IsUnitTest ? default : PerformanceStats.Timings.Get( title ).Scope();
-		if ( Application.IsManagedOnly ) return;
-		ProfileServices.ScopesActive = static () => Profiler.ScopesActive;
-		ProfileServices.IsRecording = static () => Profiler.IsRecording;
-		ProfileServices.RegisterScope = static ( name, file, line ) => NativeEngine.Profiler.RegisterScope( name, file, line );
-		ProfileServices.Label = Profiler.Label;
-		ProfileServices.Begin = NativeEngine.Profiler.Begin;
-		ProfileServices.End = NativeEngine.Profiler.End;
-		ProfileServices.AttachThread = NativeEngine.Profiler.AttachThread;
 	}
 }

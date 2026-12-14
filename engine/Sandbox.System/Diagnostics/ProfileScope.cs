@@ -31,7 +31,7 @@ public sealed class ProfileScope
 	/// </summary>
 	public static Instance Open( string name, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0 )
 	{
-		if ( !ProfileServices.ScopesActive() ) return default;
+		if ( !ProfileServices.ScopesActive ) return default;
 		return new ProfileScope( name, file, line ).Start();
 	}
 
@@ -45,13 +45,13 @@ public sealed class ProfileScope
 	/// Begin a scope with a short label for this instance, like the object it works on. Labels are interned, so keep their variety small.
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	internal Instance Start( string label ) => ProfileServices.ScopesActive() ? new( Begin( label ) ) : default;
+	internal Instance Start( string label ) => ProfileServices.ScopesActive ? new( Begin( label ) ) : default;
 
 	/// <summary>
 	/// Begin a scope on this thread for a caller that can't hold an <see cref="Instance"/>, like a zone opened and closed by
 	/// separate calls: a token for <see cref="End"/>, 0 while nothing profiles.
 	/// </summary>
-	internal ulong BeginToken() => ProfileServices.ScopesActive() ? Begin( null ) : 0;
+	internal ulong BeginToken() => ProfileServices.ScopesActive ? Begin( null ) : 0;
 
 	/// <summary>End a scope <see cref="BeginToken"/> began, on the thread that began it.</summary>
 	internal static void End( ulong token )
