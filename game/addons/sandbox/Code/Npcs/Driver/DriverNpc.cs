@@ -78,18 +78,23 @@ public sealed partial class DriverNpc : BaseNpc
 	/// </summary>
 	public void DriveTo( Vector3 destination, float speed, bool stopThere = true, float arriveDistance = 120f )
 	{
+		var starting = Destination is null || HasArrived || _cruiseSpeed <= 1f;
 		Destination = destination;
 		HasArrived = false;
 		_cruiseSpeed = MathF.Max( speed, 0f );
 		_stopThere = stopThere;
 		_arriveDistance = MathF.Max( arriveDistance, 8f );
 		_roaming = false;
-		_recoverAttempts = 0;
-		_maneuverDirection = 0f;
-		_maneuverObstacle = null;
-		_sinceProgress = 0;
-		_lookAgain = 0f;
-		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
+		// Retargeting an active drive must not restart recovery or force another probe.
+		if ( starting )
+		{
+			_recoverAttempts = 0;
+			_maneuverDirection = 0f;
+			_maneuverObstacle = null;
+			_sinceProgress = 0;
+			_lookAgain = 0f;
+			_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
+		}
 	}
 
 	/// <summary>
@@ -250,13 +255,11 @@ public sealed partial class DriverNpc : BaseNpc
 			return;
 		}
 
-		// Allow progress at turn-limited cruise speeds, including slow scripted drives.
-		// After recovery require sustained forward movement, not a particular street length.
-		var progressSpeed = MathF.Min( 100f, _cruiseSpeed * TurnSpeedFraction * 0.5f );
-		var progressDistance = MathF.Min( 600f, _cruiseSpeed * TurnSpeedFraction * 5f );
-		if ( _maneuverDirection != 0f || speed <= progressSpeed )
+		// Count slow traffic as progress; reversals still interrupt recovery progress.
+		var progressDistance = MathF.Min( 600f, MathF.Max( speed, 0f ) * 5f );
+		if ( _maneuverDirection != 0f || speed <= 1f )
 			_sinceForwardInterrupted = 0f;
-		if ( _maneuverDirection == 0f && speed > progressSpeed && (_recoverAttempts == 0 || _sinceForwardInterrupted > 5f)
+		if ( _maneuverDirection == 0f && speed > 1f && (_recoverAttempts == 0 || _sinceForwardInterrupted > 5f)
 			&& body.WorldPosition.DistanceSquared( _progressPosition ) > progressDistance * progressDistance )
 		{
 			_progressPosition = body.WorldPosition;
@@ -340,7 +343,7 @@ public sealed partial class DriverNpc : BaseNpc
 			return true;
 		}
 
-		if ( !_recoverAgain || _sinceProgress < 3f || MathF.Abs( speed ) > MathF.Min( 25f, _cruiseSpeed * TurnSpeedFraction * 0.5f ) )
+		if ( !_recoverAgain || _sinceProgress < 6f || MathF.Abs( speed ) > 25f )
 			return false;
 
 		_recoverAgain = Game.Random.Float( 1f, 2f );
