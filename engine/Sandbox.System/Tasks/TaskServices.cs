@@ -8,6 +8,7 @@ namespace Sandbox.Tasks;
 internal static class TaskServices
 {
 	static readonly CancellationTokenSource DefaultCancellation = new();
+	internal static bool EngineHostBound;
 	internal static Func<object> Current = static () => null;
 	internal static Action<object> SetCurrent = static _ => { };
 	internal static Func<TaskSource> Source = static () => TaskSource.Create();

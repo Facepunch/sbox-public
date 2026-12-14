@@ -40,6 +40,20 @@ public class DesktopTierTests
 	}
 
 	[TestMethod]
+	public void DesktopHostCannotReplaceEngineTaskServices()
+	{
+		var current = Sandbox.Tasks.TaskServices.Current;
+		var setCurrent = Sandbox.Tasks.TaskServices.SetCurrent;
+		var source = Sandbox.Tasks.TaskServices.Source;
+		Assert.IsTrue( Sandbox.Tasks.TaskServices.EngineHostBound );
+		Assert.ThrowsException<InvalidOperationException>( () => new DesktopApplication().Run() );
+		Assert.AreSame( current, Sandbox.Tasks.TaskServices.Current );
+		Assert.AreSame( setCurrent, Sandbox.Tasks.TaskServices.SetCurrent );
+		Assert.AreSame( source, Sandbox.Tasks.TaskServices.Source );
+		Assert.IsNull( DesktopApplication.Current );
+	}
+
+	[TestMethod]
 	public void WindowAndProjectContractsLiveBelowTheEngine()
 	{
 		Assert.AreEqual( "Sandbox.Desktop", typeof( Editor.PanelWindow ).Assembly.GetName().Name );

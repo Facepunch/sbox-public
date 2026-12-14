@@ -10,6 +10,7 @@ internal static class EngineCommonServices
 	[ModuleInitializer]
 	internal static void Initialize()
 	{
+		TaskServices.EngineHostBound = true;
 		TaskServices.Current = static () => GlobalContext.Current;
 		TaskServices.SetCurrent = static context => GlobalContext.Current = (GlobalContext)context;
 		TaskServices.Source = static () => GlobalContext.Current.TaskSource;

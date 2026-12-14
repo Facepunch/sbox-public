@@ -46,6 +46,7 @@ public class DesktopApplication : IUIContext
 
 	public void Run()
 	{
+		if ( TaskServices.EngineHostBound ) throw new InvalidOperationException( "DesktopApplication cannot run inside an engine host. Use PanelAppSystem for engine-hosted panel applications." );
 		if ( Current is not null ) throw new InvalidOperationException( "A desktop application is already running." );
 		Current = this;
 		boot.Start();
