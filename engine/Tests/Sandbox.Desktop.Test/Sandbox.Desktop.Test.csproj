@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="../../CompiledUI.Targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../Sandbox.Desktop/Sandbox.Desktop.csproj" />
+    <ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" />
+    <ProjectReference Include="../../Borealis.ShaderRuntime/Borealis.ShaderRuntime.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Sandbox.Services.Public/Sandbox.Services.Public.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" />
+	<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" />
+  </ItemGroup>
+</Project>

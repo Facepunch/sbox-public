@@ -12,6 +12,7 @@ namespace Sandbox;
 
 public static class Launcher
 {
+	internal static bool SmokeTestFailed;
 	public static int Main()
 	{
 		if ( FindExisting() )
@@ -20,7 +21,7 @@ public static class Launcher
 		var application = new LauncherApplication();
 		application.Run();
 
-		return 0;
+		return SmokeTestFailed ? 1 : 0;
 	}
 
 	/// <summary>
@@ -90,6 +91,7 @@ public class LauncherApplication : DesktopApplication
 		window.MinSize = new Vector2( 880, 540 );
 		window.CanMaximize = false;
 		var root = window.Root.AddChild( new Sandbox.LauncherUI.LauncherWindow( window ) );
+		if ( Environment.GetEnvironmentVariable( "SBOX_LAUNCHER_SMOKE" ) == "1" ) _ = root.SmokeTest();
 	}
 
 	protected override void OnFirstFrame() => LauncherCatalog.Start();

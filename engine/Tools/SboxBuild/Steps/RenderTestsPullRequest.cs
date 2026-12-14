@@ -19,6 +19,7 @@ internal static class RenderTestsPullRequest
 	static readonly string[] RenderingPaths =
 	[
 		"engine/Borealis/", "engine/Borealis.Vulkan/", "engine/Borealis.Backend/", "engine/Borealis.Source2/", "engine/Sandbox.Rendering/",
+		"engine/Borealis.Drawing/", "engine/Borealis.ShaderRuntime/", "engine/Borealis.Shaders/", "engine/Borealis.Content/", "engine/Sandbox.Graphics/", "engine/Sandbox.UI/", "engine/Sandbox.Desktop/", "engine/Tests/Sandbox.Desktop.Test/",
 		"engine/Sandbox.Engine/Systems/Render/", "engine/Sandbox.Engine/Systems/SceneSystem/",
 		"engine/Sandbox.Engine/Scene/Components/Camera/", "engine/Sandbox.Engine/Scene/Components/Effects/",
 		"engine/Sandbox.Engine/Scene/Components/IndirectLighting/", "engine/Sandbox.Engine/Scene/Components/Light/",

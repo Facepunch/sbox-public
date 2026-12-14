@@ -1035,7 +1035,7 @@ public class BorealisVulkanTexturesTest
 			using var bound = (Borealis.Backend.BackendTexture)borealis.BorealisViewOf( copy );
 			Assert.AreSame( stream.Content, bound.Stream.Content );
 			Assert.IsTrue( bound.Stream.ResidentTop > 0 );
-			using var full = Texture.FromVtex( stream.Content.Read( stream.Path ) );
+			using var full = EngineTextureServices.FromVtex( stream.Content.Read( stream.Path ) );
 			Assert.AreEqual( full.GetPixel( 7, 3 ), copy.GetPixel( 7, 3 ), "readback includes nonresident detail" );
 			copy.Clear( Color.Red );
 			Assert.IsNull( TextureStreamSource.SourceOf( copy ) );

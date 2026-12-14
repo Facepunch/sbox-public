@@ -983,4 +983,157 @@ class LauncherWindow : Panel
 			ShowHome();
 		};
 	}
+
+	/// <summary>Exercise launcher screens and persisted data in the published executable, including NativeAOT.</summary>
+	internal async Task SmokeTest()
+	{
+		try
+		{
+			CompiledUiSmoke.Check();
+			await LauncherCatalog.Ready.WaitAsync( TimeSpan.FromSeconds( 20 ) );
+			await Task.Delay( 500 );
+			await CheckRenderedText();
+			await CheckThumbnailImages();
+			if ( PanelHost.SceneServices is not null ) throw new Exception( "A window-only launcher installed scene services." );
+			PlaySound( "ui.navigate.forward" );
+			// An unsupported JSON contract mustn't silently turn the user's project list into an empty one.
+			if ( DesktopApplication.Current.Config.FileExists( "/addons.json" ) )
+			{
+				using var json = System.Text.Json.JsonDocument.Parse( DesktopApplication.Current.Config.ReadAllText( "/addons.json" ) );
+				foreach ( var entry in json.RootElement.EnumerateArray() )
+				{
+					var path = entry.GetProperty( "Path" ).GetString();
+					if ( !System.IO.File.Exists( path ) ) continue;
+					if ( !ProjectList.GetAll().Any( p => string.Equals( p.ConfigFilePath, Project.NormalizeConfigFilePath( path ), StringComparison.OrdinalIgnoreCase ) ) )
+					throw new Exception( $"Project wasn't loaded: {path}" );
+				}
+			}
+
+			var files = new MemoryFileSystem();
+			try
+			{
+				var cookie = new CookieContainer( "smoke", noexpire: true, fileSystem: files );
+				cookie.Set( "enabled", true );
+				cookie.SetString( "folder", "test folder" );
+				cookie.Dispose();
+				cookie = new CookieContainer( "smoke", noexpire: true, fileSystem: files );
+				try
+				{
+					if ( !cookie.Get( "enabled", false ) || cookie.GetString( "folder" ) != "test folder" )
+						throw new Exception( "Preferences didn't round-trip." );
+				}
+				finally { cookie.Dispose(); }
+			}
+			finally { files.Dispose(); }
+
+			SetPage( Page.Samples );
+			await Task.Delay( 500 );
+			if ( samples is not { Count: > 0 } ) throw new Exception( "No sample projects loaded." );
+			ShowCreator();
+			await Task.Delay( 500 );
+			content.Descendants.OfType<ProjectCreatorPanel>().Single().CheckSmokeTest();
+			SetPage( Page.Projects );
+			await LauncherCatalog.Ready.WaitAsync( TimeSpan.FromSeconds( 20 ) );
+			var posts = await LauncherCatalog.Client.GetNewsAsync( 1, 0 ).WaitAsync( TimeSpan.FromSeconds( 20 ) );
+			if ( posts is not { Length: > 0 } || string.IsNullOrEmpty( posts[0].Title ) ) throw new Exception( "News response was empty." );
+			await Task.Delay( 500 );
+			var unexpectedAssemblies = AppDomain.CurrentDomain.GetAssemblies()
+				.Select( assembly => assembly.GetName().Name )
+				.Where( name => Sandbox.Diagnostics.Logging.UseSimpleSink && name == "NLog" || name is "Sandbox.Engine" or "Sandbox.AppSystem" or "Sandbox.Tools" or "Sandbox.Services" or "Refit" or "protobuf-net" or "protobuf-net.Core" or "Sandbox.Compiling" or "Sandbox.Hotload" or "Borealis" or "Borealis.Backend" or "Borealis.Source2" or "Borealis.Slang" || name.StartsWith( "Microsoft.CodeAnalysis", StringComparison.Ordinal ) )
+				.ToArray();
+			if ( unexpectedAssemblies.Length > 0 ) throw new Exception( $"Launcher loaded higher-tier assemblies: {string.Join( ", ", unexpectedAssemblies )}." );
+			using ( var process = System.Diagnostics.Process.GetCurrentProcess() )
+				foreach ( System.Diagnostics.ProcessModule module in process.Modules )
+					if ( module.ModuleName.Contains( "slang-compiler", StringComparison.OrdinalIgnoreCase ) || module.ModuleName.Contains( "spirv_optimizer", StringComparison.OrdinalIgnoreCase ) )
+						throw new Exception( $"Launcher loaded the native shader compiler: {module.ModuleName}." );
+			Log.Info( $"Launcher smoke test passed: {ProjectList.GetAll().Count()} projects, samples, templates, preferences and news." );
+		}
+		catch ( Exception e )
+		{
+			Launcher.SmokeTestFailed = true;
+			Log.Error( e, "Launcher smoke test failed" );
+		}
+		finally { Window.RequestClose(); }
+	}
+
+	async Task CheckThumbnailImages()
+	{
+		var files = new MemoryFileSystem();
+		var mounted = DesktopApplication.Current.FileMount;
+		var path = $"models/launcher-smoke-{Guid.NewGuid():N}.vmdl";
+		try
+		{
+			using var bitmap = new Bitmap( 2, 2 );
+			bitmap.SetPixels( new[] { Color.Red, Color.Red, Color.Red, Color.Red } );
+			files.WriteAllBytes( path + "_c.t.png", bitmap.ToPng() );
+			mounted.Mount( files );
+			using var thumbnail = await Texture.LoadAsync( "thumb:" + path ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			if ( thumbnail is null || thumbnail.Width != 2 || thumbnail.Height != 2 )
+				throw new Exception( "Baked thumbnail did not load." );
+			if ( thumbnail.GetPixels().Any( p => p.r < 250 || p.g > 5 || p.b > 5 || p.a < 250 ) )
+				throw new Exception( "Baked thumbnail pixels did not survive upload." );
+
+			using var missing = await Texture.LoadAsync( "thumb:" + path + ".missing" ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			if ( missing is null || !missing.IsLoaded || missing.Width != 1 || missing.GetPixels().Any( p => p.a != 0 ) )
+				throw new Exception( "Unavailable scene thumbnail did not finish as a transparent placeholder." );
+			Log.Info( "Thumbnail image check passed." );
+		}
+		finally
+		{
+			mounted.UnMount( files );
+			files.Dispose();
+		}
+	}
+
+	async Task CheckRenderedText()
+	{
+		void Capture( Editor.PanelWindow window, Color32[] pixels, string name )
+		{
+			var folder = Environment.GetEnvironmentVariable( "SBOX_LAUNCHER_CAPTURE" );
+			if ( string.IsNullOrWhiteSpace( folder ) ) return;
+			Directory.CreateDirectory( folder );
+			var size = window.Core.Surface.Size;
+			using var bitmap = new Bitmap( (int)size.x, (int)size.y );
+			bitmap.SetPixels( pixels.Select( p => (Color)p ).ToArray() );
+			File.WriteAllBytes( Path.Combine( folder, name + ".png" ), bitmap.ToPng() );
+		}
+
+		Capture( Window, Window.Core.RenderToPixels(), "launcher" );
+		using var probe = new Editor.PanelWindow( "Text rendering check", new Vector2( 320, 96 ), null, borderless: true );
+		probe.Root.Style.BackgroundColor = Color.Black;
+		var label = probe.Root.AddChild<Label>();
+		label.Style.Position = PositionMode.Absolute;
+		label.Style.Left = 16;
+		label.Style.Top = 16;
+		label.Style.FontFamily = "Roboto";
+		label.Style.FontSize = 32;
+		label.Style.FontColor = Color.White;
+		label.Text = "AaBb 0123";
+		await Task.Delay( 250 );
+		var withText = probe.Core.RenderToPixels();
+		Capture( probe, withText, "text" );
+		Log.Info( $"Text check: fonts={FontManager.Instance.FontFamilies.Count()}, measured={label._textBlock?.MeasuredSize}, render={Sandbox.UI.TextBlock.ui_rendertext}" );
+		label.Text = "";
+		await Task.Delay( 250 );
+		var withoutText = probe.Core.RenderToPixels();
+		var ink = 0;
+		for ( int i = 0; i < withText.Length; i++ )
+		{
+			if ( withText[i].r > withoutText[i].r + 32 && withText[i].g > withoutText[i].g + 32 && withText[i].b > withoutText[i].b + 32 ) ink++;
+		}
+		if ( ink < 100 ) throw new Exception( $"Text did not reach the rendered image ({ink} ink pixels)." );
+		Log.Info( $"Text rendering check passed: {ink} ink pixels." );
+
+		var entry = probe.Root.AddChild<TextEntry>();
+		entry.Text = "abc";
+		entry.CaretPosition = 3;
+		var input = new InputEventQueue();
+		input.AddButtonTyped( "backspace", 0, default );
+		input.TickFocused( entry );
+		if ( entry.Text != "ab" ) throw new Exception( "Text entry did not handle queued Backspace." );
+		input.AddKeyTyped( 'Z' );
+		input.TickFocused( entry );
+		if ( entry.Text != "abZ" ) throw new Exception( "Text entry did not handle queued typing." );
+		Log.Info( "Text input check passed." );
+	}
 }

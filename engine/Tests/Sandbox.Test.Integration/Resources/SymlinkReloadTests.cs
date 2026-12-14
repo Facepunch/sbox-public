@@ -353,7 +353,7 @@ public class SymlinkReloadTests
 		Assert.IsTrue( Game.Resources.TryGetNative<Material>( ref reference, out var cached ) );
 		Assert.AreSame( incoming, cached );
 		Assert.AreSame( incoming, Material.Load( new ResourceId { Guid = guid, Path = "/" + second } ) );
-		Assert.AreSame( incoming, Material.FromNative( NativeGlue.Resources.GetMaterial( second, guid ) ) );
+		Assert.AreSame( incoming, EngineMaterialLoader.FromNative( NativeGlue.Resources.GetMaterial( second, guid ) ) );
 		Assert.AreEqual( guid, incoming.Guid );
 		Assert.IsFalse( incoming.IsError );
 		Assert.AreEqual( Material.Load( "materials/default/default_line.vmat" ).ShaderName, incoming.ShaderName );
