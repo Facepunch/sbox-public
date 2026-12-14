@@ -897,6 +897,28 @@ public class ProfilerTests
 	}
 
 	[TestMethod]
+	public void CompareLooksUpCapturesAndRejectsTheSameCapture()
+	{
+		static Profiler.Capture Record()
+		{
+			var task = StartCapture();
+			using ( Parent.Start() ) { }
+			Profiler.StopCapture();
+			return task.GetAwaiter().GetResult();
+		}
+
+		var baseline = Record();
+		var candidate = Record();
+		var result = Editor.Mcp.PerfTools.ProfilerCompare( baseline.Id, candidate.Id ).GetAwaiter().GetResult();
+		var json = System.Text.Json.JsonSerializer.SerializeToElement( result );
+		Assert.AreEqual( baseline.Id, json.GetProperty( "BaselineId" ).GetInt64() );
+		Assert.AreEqual( candidate.Id, json.GetProperty( "CandidateId" ).GetInt64() );
+
+		var error = Assert.ThrowsException<Editor.Mcp.McpException>( () => Editor.Mcp.PerfTools.ProfilerCompare( baseline.Id, baseline.Id ).GetAwaiter().GetResult() );
+		Assert.AreEqual( "Pick two different captures.", error.Message );
+	}
+
+	[TestMethod]
 	public void CompareListsTheScopeThatGrewAsARegression()
 	{
 		static Profiler.Capture Record( long id, double childMs )
