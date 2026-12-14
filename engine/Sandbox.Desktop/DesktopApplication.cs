@@ -39,7 +39,7 @@ public class DesktopApplication : IUIContext
 	bool firstFrame, shuttingDown, sdlInitialized, syncInitialized, uiBound;
 
 	protected virtual int ActiveFrameMs => 16;
-	protected virtual int MaxJobParallelism => 0;
+	protected virtual int MaxJobParallelism => 4;
 	protected virtual void OnInitialized() { }
 	protected virtual void OnFirstFrame() { }
 
@@ -65,6 +65,11 @@ public class DesktopApplication : IUIContext
 	{
 		ThreadSafe.MarkMainThread();
 		DLLImportResolver.SetupResolvers();
+		if ( MaxJobParallelism > 0 )
+		{
+			JobDispatcher.MaxDegreeOfParallelism = Math.Min( JobDispatcher.MaxDegreeOfParallelism, MaxJobParallelism );
+			JobDispatcher.Workers.LimitCount( Math.Max( 0, JobDispatcher.MaxDegreeOfParallelism - 1 ) );
+		}
 		var culture = CultureInfo.ReadOnly( CultureInfo.CreateSpecificCulture( "en-US" ) );
 		CultureInfo.DefaultThreadCurrentCulture = culture;
 		CultureInfo.DefaultThreadCurrentUICulture = culture;

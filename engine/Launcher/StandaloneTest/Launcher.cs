@@ -1,10 +1,9 @@
-﻿global using Sandbox;
+global using Sandbox;
 global using Sandbox.Utility;
 global using System;
 global using System.Collections.Generic;
 global using System.Linq;
 global using System.Threading.Tasks;
-global using static Sandbox.Internal.GlobalToolsNamespace;
 global using static Sandbox.Internal.GlobalSystemNamespace;
 using System.Diagnostics;
 using System.Threading;
@@ -18,8 +17,8 @@ public static class Launcher
 		if ( FindExisting() )
 			return 0;
 
-		var appSystem = new PanelLauncherAppSystem();
-		appSystem.Run();
+		var application = new LauncherApplication();
+		application.Run();
 
 		return 0;
 	}
@@ -29,21 +28,19 @@ public static class Launcher
 	/// </summary>
 	static bool FindExisting()
 	{
-		var currentId = Process.GetCurrentProcess().Id;
-		var currentName = Process.GetCurrentProcess().ProcessName;
-
-		var existing = System.Diagnostics.Process.GetProcesses()
-								.Where( x => x.Id != currentId )
-								.Where( x => x.ProcessName == currentName )
-								.ToList();
-		if ( existing.Count > 0 )
+		using var current = Process.GetCurrentProcess();
+		var existing = Process.GetProcessesByName( current.ProcessName );
+		var found = false;
+		try
 		{
 			// Bringing it to front is Windows only - MainWindowHandle is always zero elsewhere,
 			// and User32 isn't there to call. We still want to bail out either way, so that we
 			// don't end up running two launchers.
-			if ( OperatingSystem.IsWindows() )
+			foreach ( var p in existing )
 			{
-				foreach ( var p in existing )
+				if ( p.Id == current.Id ) continue;
+				found = true;
+				if ( OperatingSystem.IsWindows() )
 				{
 					IntPtr handle = p.MainWindowHandle;
 					if ( IsIconic( handle ) )
@@ -54,11 +51,13 @@ public static class Launcher
 					SetForegroundWindow( handle );
 				}
 			}
-
-			return true;
+		}
+		finally
+		{
+			foreach ( var p in existing ) p.Dispose();
 		}
 
-		return false;
+		return found;
 	}
 
 	const int SW_RESTORE = 9;
@@ -74,11 +73,14 @@ public static class Launcher
 }
 
 /// <summary>
-/// The launcher as a panel UI app - the least engine that can draw panels, one window, no Qt.
+/// The launcher hosted by the standalone desktop UI tier.
 /// </summary>
-public class PanelLauncherAppSystem : PanelAppSystem
+public class LauncherApplication : DesktopApplication
 {
 	Editor.PanelWindow window;
+
+	protected override int ActiveFrameMs => 16;
+	protected override int MaxJobParallelism => 4;
 
 	protected override void OnInitialized()
 	{
@@ -87,12 +89,15 @@ public class PanelLauncherAppSystem : PanelAppSystem
 		window = new Editor.PanelWindow( "Welcome to the s&box editor", new Vector2( 1100, 660 ), null, borderless: true, vsync: true );
 		window.MinSize = new Vector2( 880, 540 );
 		window.CanMaximize = false;
-		window.Root.AddChild( new Sandbox.LauncherUI.LauncherWindow( window ) );
+		var root = window.Root.AddChild( new Sandbox.LauncherUI.LauncherWindow( window ) );
 	}
+
+	protected override void OnFirstFrame() => LauncherCatalog.Start();
 
 	public override void Shutdown()
 	{
 		LauncherPreferences.Save();
+		LauncherCatalog.Shutdown();
 
 		base.Shutdown();
 	}

@@ -1,3 +1,6 @@
+using Project = Sandbox.ProjectDocument;
+using Sandbox.Services;
+using System.Text.Json;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
 using System;
@@ -16,7 +19,7 @@ namespace Sandbox.LauncherUI;
 class LauncherWindow : Panel
 {
 	readonly Editor.PanelWindow Window;
-	readonly Editor.ProjectList ProjectList;
+	readonly ProjectCatalog ProjectList;
 	readonly string samplesPath = Path.GetFullPath( "samples" ) + Path.DirectorySeparatorChar;
 	List<Project> samples;
 
@@ -51,7 +54,7 @@ class LauncherWindow : Panel
 	public LauncherWindow( Editor.PanelWindow window )
 	{
 		Window = window;
-		ProjectList = new Editor.ProjectList();
+		ProjectList = new ProjectCatalog( DesktopApplication.Current.Config );
 
 		AddClass( "editor-window" );
 		SetClass( "style-light", LauncherPreferences.LightTheme );
@@ -182,8 +185,8 @@ class LauncherWindow : Panel
 		resources.AddChild<Panel>().AddClass( "rule" );
 
 		LinkItem( sidebar, "Documentation", "menu_book", "https://sbox.game/dev/doc/" );
-		LinkItem( sidebar, Global.BackendTitle, "public", Global.BackendUrl );
-		LinkItem( sidebar, "API Reference", "data_object", $"{Global.BackendUrl}/api" );
+		LinkItem( sidebar, PublicCatalogClient.WebsiteTitle, "public", PublicCatalogClient.WebsiteUrl );
+		LinkItem( sidebar, "API Reference", "data_object", $"{PublicCatalogClient.WebsiteUrl}/api" );
 		NavItem( sidebar, "Panel Gallery", "widgets", LaunchPanelGallery );
 
 		var gameFolder = Environment.CurrentDirectory;
@@ -194,7 +197,7 @@ class LauncherWindow : Panel
 
 		BuildCloseToggle( sidebar );
 
-		sidebar.Add.Label( $"Version {Application.Version}", "version" );
+		sidebar.Add.Label( $"Version {DesktopApplication.Current.Version}", "version" );
 	}
 
 	/// <summary>
@@ -229,7 +232,7 @@ class LauncherWindow : Panel
 	void LinkItem( Panel sidebar, string title, string icon, string target )
 	{
 		var item = sidebar.Add.Panel( "navitem window-nodrag" );
-		item.AddEventListener( "onclick", () => Editor.EditorUtility.OpenFolder( target ) );
+		item.AddEventListener( "onclick", () => LauncherCatalog.Open( target ) );
 		Stagger( item );
 
 		item.Add.Icon( icon, "icon" );
@@ -414,8 +417,8 @@ class LauncherWindow : Panel
 		{
 			try
 			{
-				await PanelAppSystem.ApiReady;
-				newsCache = await Backend.News.GetPlatformNews( newsCount, 0 );
+				await LauncherCatalog.Ready;
+				newsCache = await LauncherCatalog.Client.GetNewsAsync( newsCount, 0 );
 			}
 			catch ( Exception )
 			{
@@ -448,11 +451,11 @@ class LauncherWindow : Panel
 		foreach ( var post in posts )
 		{
 			var url = post.Url;
-			if ( url is not null && !url.StartsWith( "http" ) ) url = $"{Global.BackendUrl}{url}";
+			if ( url is not null && !url.StartsWith( "http" ) ) url = $"{PublicCatalogClient.WebsiteUrl}{url}";
 			if ( url is not null ) url += url.Contains( '?' ) ? "&utm_source=launcher" : "?utm_source=launcher";
 
 			var card = newsList.Add.Panel( "newscard" );
-			card.AddEventListener( "onclick", () => Editor.EditorUtility.OpenFolder( url ) );
+			card.AddEventListener( "onclick", () => LauncherCatalog.Open( url ) );
 
 			var thumbnail = !string.IsNullOrWhiteSpace( post.ImageThumb ) ? post.ImageThumb
 				: !string.IsNullOrWhiteSpace( post.Image ) ? post.Image : post.Media;
@@ -471,7 +474,7 @@ class LauncherWindow : Panel
 		}
 	}
 
-	static Sandbox.Services.NewsPostDto[] newsCache;
+	static PublicNewsSummary[] newsCache;
 
 	string SortIcon() => sort switch
 	{
@@ -516,7 +519,7 @@ class LauncherWindow : Panel
 		projects = sort switch
 		{
 			SortMethod.Name => projects.OrderBy( x => x.Config.Title ).ToList(),
-			SortMethod.Org => projects.OrderBy( x => x.Package?.Org.Title ).ToList(),
+			SortMethod.Org => projects.OrderBy( OrganizationTitle ).ToList(),
 			_ => projects.OrderByDescending( x => x.LastOpened ).ToList(),
 		};
 
@@ -524,7 +527,7 @@ class LauncherWindow : Panel
 		{
 			bool Matches( Project x ) =>
 				(x.Config.Title?.Contains( filter, StringComparison.OrdinalIgnoreCase ) ?? false) ||
-				(x.Package?.Org.Title?.Contains( filter, StringComparison.OrdinalIgnoreCase ) ?? false);
+				(OrganizationTitle( x )?.Contains( filter, StringComparison.OrdinalIgnoreCase ) ?? false);
 
 			projects = projects.Where( Matches ).ToList();
 			samples = samples.Where( Matches ).ToList();
@@ -655,7 +658,7 @@ class LauncherWindow : Panel
 		text.AddClass( "text" );
 		text.Add.Label( title, "name" );
 
-		var org = project.Config.Org == "local" ? "Local" : project.Package?.Org.Title ?? project.Config.Org;
+		var org = project.Config.Org == "local" ? "Local" : OrganizationTitle( project );
 		text.Add.Label( $"{org} · {RelativeTime( project.LastOpened.LocalDateTime )}", "sub" );
 
 		// Lit while an editor is open on this project - see WatchRunningEditorsAsync
@@ -679,8 +682,7 @@ class LauncherWindow : Panel
 
 		_ = LoadPackageAsync( thumb, letter, stats, project );
 
-		var modes = project.Config.GetMetaOrDefault( "ControlModes", new ControlModeSettings() );
-		if ( modes.VR )
+		if ( project.Config.TryGetMeta( "ControlModes", out JsonElement modes ) && modes.TryGetProperty( "VR", out var vr ) && vr.ValueKind == JsonValueKind.True )
 			row.Add.Panel( "badge" ).Add.Icon( "panorama_photosphere", "icon" );
 
 		if ( project.Pinned )
@@ -690,7 +692,9 @@ class LauncherWindow : Panel
 	}
 
 	// What the backend told us about each published project, for stats and the context menu
-	readonly Dictionary<string, Package> packages = new();
+	readonly Dictionary<string, PublicPackageSummary> packages = new();
+
+	string OrganizationTitle( Project project ) => packages.TryGetValue( project.Config.FullIdent, out var package ) ? package.Org.Title ?? project.Config.Org : project.Config.Org;
 
 	/// <summary>
 	/// A published project has a life on the backend - a real thumbnail, ratings, players.
@@ -702,13 +706,13 @@ class LauncherWindow : Panel
 
 		var ident = $"{project.Config.Org}.{project.Config.Ident}";
 
-		await PanelAppSystem.ApiReady;
+		await LauncherCatalog.Ready;
 
-		Package package;
+		PublicPackageSummary package;
 
 		try
 		{
-			package = await Package.FetchAsync( ident, partial: true );
+			package = await LauncherCatalog.GetPackageAsync( ident );
 		}
 		catch ( Exception )
 		{
@@ -731,10 +735,10 @@ class LauncherWindow : Panel
 		if ( votes > 0 )
 			Stat( stats, "thumb_up", $"{package.VotesUp * 100 / votes}%", "rating" );
 
-		if ( package.Usage.UsersNow > 0 )
-			Stat( stats, "person", $"{Compact( package.Usage.UsersNow )} playing", "playing" );
-		else if ( package.Usage.Total.Users > 0 )
-			Stat( stats, "group", $"{Compact( package.Usage.Total.Users )} players", "players" );
+		if ( package.UsersNow > 0 )
+			Stat( stats, "person", $"{Compact( package.UsersNow )} playing", "playing" );
+		else if ( (package.UsageStats?.Total.Users ?? 0) > 0 )
+			Stat( stats, "group", $"{Compact( (package.UsageStats?.Total.Users ?? 0) )} players", "players" );
 	}
 
 	static void Stat( Panel stats, string icon, string text, string className )
@@ -817,12 +821,12 @@ class LauncherWindow : Panel
 			RefreshProjects();
 		}, "push_pin" ) );
 
-		items.Add( new( "Open Folder", () => Editor.EditorUtility.OpenFolder( System.IO.Path.GetDirectoryName( project.ConfigFilePath ) ), "folder" ) );
+		items.Add( new( "Open Folder", () => LauncherCatalog.Open( System.IO.Path.GetDirectoryName( project.ConfigFilePath ) ), "folder" ) );
 
 		// Published projects have a page on the backend
 		if ( packages.TryGetValue( $"{project.Config.Org}.{project.Config.Ident}", out var package ) && package.Url is not null )
 		{
-			items.Add( new( $"View on {Global.BackendTitle}", () => Editor.EditorUtility.OpenFolder( package.Url ), "open_in_new" ) );
+			items.Add( new( $"View on {PublicCatalogClient.WebsiteTitle}", () => LauncherCatalog.Open( package.Url ), "open_in_new" ) );
 		}
 
 		items.Add( null );
@@ -893,7 +897,7 @@ class LauncherWindow : Panel
 	/// </summary>
 	void LaunchPanelGallery()
 	{
-		Process.Start( new ProcessStartInfo( NetCore.GetExecutablePath( "bin/managed/panelgallery" ) )
+		Process.Start( new ProcessStartInfo( NativeLibraryPaths.GetExecutablePath( "bin/managed/panelgallery" ) )
 		{
 			UseShellExecute = OperatingSystem.IsWindows(),
 			CreateNoWindow = true,
@@ -911,7 +915,7 @@ class LauncherWindow : Panel
 		var path = ProjectPath( project );
 		var info = new ProcessStartInfo
 		{
-			FileName = NetCore.GetExecutablePath( "sbox-dev" ),
+			FileName = NativeLibraryPaths.GetExecutablePath( "sbox-dev" ),
 			UseShellExecute = false,
 			CreateNoWindow = true,
 			WorkingDirectory = Environment.CurrentDirectory

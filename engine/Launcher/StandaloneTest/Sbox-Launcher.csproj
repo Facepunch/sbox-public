@@ -1,7 +1,8 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<VersionPrefix>1.0.1</VersionPrefix>
+		<DefineConstants>$(DefineConstants);SBOX_DESKTOP</DefineConstants>
 		<TargetFramework>net11.0</TargetFramework>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
@@ -14,7 +15,6 @@
 		<LangVersion>15</LangVersion>
 		<OutputPath>..\..\..\game</OutputPath>
 		<OutputType>WinExe</OutputType>
-		<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
 		<PreserveCompilationReferences>false</PreserveCompilationReferences>
 		<PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
 		<PreserveCompilationContext>false</PreserveCompilationContext>
@@ -29,12 +29,15 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\..\Sandbox.AppSystem\Sandbox.AppSystem.csproj" Private="false"/>
-		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj"  Private="false"/>
+		<ProjectReference Include="../../Sandbox.Desktop/Sandbox.Desktop.csproj" Private="false" />
+		<ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" Private="false" />
+		<!-- The launcher uses PanelUI; these are the retired Qt screens. -->
+		<Compile Remove="Widgets\**\*.cs" />
 		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" Private="false" />
-		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" Private="false" />
-		<ProjectReference Include="..\..\Sandbox.Services\Sandbox.Services.csproj" Private="false" />
+		<ProjectReference Include="../../Sandbox.Services.Public/Sandbox.Services.Public.csproj" Private="false" />
 		<ProjectReference Include="..\..\Microsoft.AspNetCore.Components\Microsoft.AspNetCore.Components.csproj" Private="false" />
 	</ItemGroup>
 	
