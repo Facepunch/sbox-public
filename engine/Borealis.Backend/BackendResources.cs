@@ -87,7 +87,6 @@ internal sealed class BackendTexture : GpuTexture
 
 	// Not disposed, and for a view, its lease not closed with its owner (the backend that made the image)
 	bool Usable => !disposed && Lease is not { Closed: true };
-	public override Vector4 SheetData => default;
 
 	public override int ViewIndex( bool srgb, TextureViewDimension dimension )
 	{

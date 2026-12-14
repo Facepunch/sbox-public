@@ -16,6 +16,17 @@ internal sealed class SheetCache
 	readonly Dictionary<object, Vector4> placed = new();
 	readonly List<(ushort[] Rows, int Row, int Height)> writes = new();
 	int row;
+	volatile int generation;
+
+	/// <summary>Changes whenever previously returned rows can be reused for a different sheet.</summary>
+	public int Generation => generation;
+
+	void ResetPlacements()
+	{
+		placed.Clear();
+		row = 0;
+		generation++;
+	}
 
 	/// <summary>
 	/// <paramref name="texture"/>'s sheet data as <c>GetSheetInfo</c> gives it - the cache's v of its first sequence's rows,
@@ -41,8 +52,7 @@ internal sealed class SheetCache
 			if ( row + height > Height )
 			{
 				Log.Warning( "The sheet cache is full, starting over" );
-				placed.Clear();
-				row = 0;
+				ResetPlacements();
 			}
 
 			writes.Add( (rows, row, height) );
@@ -77,9 +87,8 @@ internal sealed class SheetCache
 	{
 		lock ( gate )
 		{
-			placed.Clear();
+			ResetPlacements();
 			writes.Clear();
-			row = 0;
 		}
 	}
 }

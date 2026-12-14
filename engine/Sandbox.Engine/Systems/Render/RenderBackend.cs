@@ -224,6 +224,9 @@ internal abstract class RenderBackend
 	/// <summary>Where this device's sheet cache places sprite sheets (<see cref="SheetData"/>).</summary>
 	protected readonly SheetCache Sheets = new();
 
+	/// <summary>The generation of the placements returned by <see cref="SheetData"/>.</summary>
+	public int SheetGeneration => Sheets.Generation;
+
 	/// <summary>
 	/// <paramref name="texture"/>'s sheet data (<see cref="Texture.SequenceData"/>): where its sheet is in this device's sheet
 	/// cache, placed there the first time it's asked for. Zero for a texture with no sheet. Any thread.
