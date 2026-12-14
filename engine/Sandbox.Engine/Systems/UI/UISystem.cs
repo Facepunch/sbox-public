@@ -197,6 +197,7 @@ internal partial class UISystem
 			Tooltips.Clear();
 		}
 
+		using var sources = new StyleParser.SourceBatch();
 		foreach ( var root in GetActiveRoots() )
 		{
 			root.TickInternal();

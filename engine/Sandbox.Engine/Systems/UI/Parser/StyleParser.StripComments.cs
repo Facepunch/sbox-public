@@ -9,7 +9,7 @@ internal static partial class StyleParser
 		if ( string.IsNullOrWhiteSpace( v ) )
 			return v;
 
-		StringBuilder builder = new();
+		StringBuilder builder = null;
 		var p = new Parse( v );
 
 		int lastSafe = 0;
@@ -29,7 +29,8 @@ internal static partial class StyleParser
 				{
 					p.Pointer++;
 
-					builder.Append( v.Substring( lastSafe, (p.Pointer - 2) - lastSafe ) );
+					builder ??= new();
+					builder.Append( v, lastSafe, (p.Pointer - 2) - lastSafe );
 
 					p = p.JumpToEndOfLine( false );
 
@@ -43,7 +44,8 @@ internal static partial class StyleParser
 					if ( p.IsEnd )
 						throw new System.Exception( "Parse error (file ends in *)" );
 
-					builder.Append( v.Substring( lastSafe, (p.Pointer - 2) - lastSafe ) );
+					builder ??= new();
+					builder.Append( v, lastSafe, (p.Pointer - 2) - lastSafe );
 
 					while ( true )
 					{
@@ -68,7 +70,8 @@ internal static partial class StyleParser
 			p.Pointer++;
 		}
 
-		builder.Append( v.Substring( lastSafe, Math.Min( v.Length - lastSafe, p.Pointer - lastSafe ) ) );
+		if ( builder is null ) return v;
+		builder.Append( v, lastSafe, v.Length - lastSafe );
 		return builder.ToString();
 	}
 }

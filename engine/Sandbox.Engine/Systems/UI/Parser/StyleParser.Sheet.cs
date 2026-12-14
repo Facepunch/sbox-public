@@ -4,22 +4,77 @@ namespace Sandbox.UI;
 
 internal static partial class StyleParser
 {
+	// Panels can also be built on worker threads. Only synchronous parses on the
+	// thread ticking the panels share sources, never variables or mixins.
 	[ThreadStatic]
-	static int IncludeLoops = 0;
+	static SourceCache sources;
 
-	// Every style block in a file has the same path, and working it out hits the filesystem.
-	[ThreadStatic]
-	static Dictionary<string, string> AbsolutePaths;
+	struct SourceCache
+	{
+		public bool InBatch;
+		public Dictionary<string, string> Imports;
+		public Dictionary<string, string> AbsolutePaths;
+		BaseFileSystem mount;
+		int version;
+
+		public void CheckMount()
+		{
+			var current = GlobalContext.Current.FileMount;
+			var changes = BaseFileSystem.MountChanges;
+			if ( mount == current && version == changes ) return;
+
+			Imports?.Clear();
+			AbsolutePaths?.Clear();
+			mount = current;
+			version = changes;
+		}
+	}
+
+	internal readonly ref struct SourceBatch
+	{
+		readonly bool outermost;
+
+		public SourceBatch()
+		{
+			outermost = !sources.InBatch;
+			sources.InBatch = true;
+		}
+
+		public void Dispose()
+		{
+			if ( outermost ) sources = default;
+		}
+	}
+
+	static bool TryParseImport( string path, StyleSheet sheet, bool recover, int depth )
+	{
+		string text = null;
+		var cached = sources.InBatch && (sources.Imports ??= new()).TryGetValue( path, out text );
+		if ( !cached ) text = GlobalContext.Current.FileMount.ReadAllText( path );
+		if ( text is null ) return false;
+
+		// Even malformed comments must leave a dependency for hotload in recovery mode.
+		var filename = path.NormalizeFilename();
+		sheet.AddFilename( filename );
+		if ( !cached )
+		{
+			text = StripComments( text );
+			if ( sources.InBatch ) sources.Imports[path] = text;
+		}
+
+		ParseToSheet( text, filename, sheet, recover, depth + 1 );
+		return true;
+	}
 
 	static string GetAbsolutePath( string filename )
 	{
 		var fileMount = GlobalContext.Current.FileMount;
 		if ( fileMount is null ) return null;
 
-		AbsolutePaths ??= new();
-		if ( !AbsolutePaths.TryGetValue( filename, out var path ) )
+		var paths = sources.AbsolutePaths ??= new();
+		if ( !paths.TryGetValue( filename, out var path ) )
 		{
-			AbsolutePaths[filename] = path = fileMount.GetFullPath( filename );
+			paths[filename] = path = fileMount.GetFullPath( filename );
 		}
 
 		return path;
@@ -27,30 +82,29 @@ internal static partial class StyleParser
 
 	public static StyleSheet ParseSheet( string content, string filename = "none", IEnumerable<(string, string)> variables = null, bool recover = false )
 	{
-		IncludeLoops = 0;
-		AbsolutePaths?.Clear();
+		try
+		{
+			StyleSheet sheet = new();
+			sheet.AddVariables( variables );
 
-		StyleSheet sheet = new();
-		sheet.AddVariables( variables );
+			// Enumerating variables can itself parse a sheet under a different mount.
+			if ( sources.InBatch ) sources.CheckMount();
 
-		ParseToSheet( content, filename, sheet, recover );
+			filename = (filename ?? "none").NormalizeFilename();
+			sheet.AddFilename( filename );
+			ParseToSheet( StripComments( content ), filename, sheet, recover, 1 );
 
-		sheet.BuildIndex();
-
-		return sheet;
+			sheet.BuildIndex();
+			return sheet;
+		}
+		finally
+		{
+			if ( !sources.InBatch ) sources = default;
+		}
 	}
 
-	private static void ParseToSheet( string content, string filename, StyleSheet sheet, bool recover = false )
+	private static void ParseToSheet( string content, string filename, StyleSheet sheet, bool recover, int depth )
 	{
-		IncludeLoops++;
-
-		filename ??= "none";
-		filename = filename.NormalizeFilename();
-
-		sheet.AddFilename( filename );
-
-		content = StripComments( content );
-
 		var p = new Parse( content, filename );
 		while ( !p.IsEnd )
 		{
@@ -78,7 +132,7 @@ internal static partial class StyleParser
 				if ( ParseMixinDefinition( ref p, sheet ) )
 					continue;
 
-				if ( ParseImport( ref p, sheet, filename, recover ) )
+				if ( ParseImport( ref p, sheet, filename, recover, depth ) )
 					continue;
 
 				// Handle top-level @include (emits rules without parent selector)
@@ -108,8 +162,6 @@ internal static partial class StyleParser
 				Log.Warning( $"Skipping malformed rule in {filename}: {e.Message}" );
 			}
 		}
-
-		IncludeLoops--;
 	}
 
 	/// <summary>
@@ -190,16 +242,7 @@ internal static partial class StyleParser
 		return true;
 	}
 
-	private static void TryImport( StyleSheet sheet, string filename, string includeFileAndLine, bool recover = false )
-	{
-		if ( !GlobalContext.Current.FileMount.FileExists( filename ) )
-			throw new System.Exception( $"Missing import {filename} ({includeFileAndLine})" );
-
-		var text = GlobalContext.Current.FileMount.ReadAllText( filename );
-		ParseToSheet( text, filename, sheet, recover );
-	}
-
-	private static bool ParseImport( ref Parse p, StyleSheet sheet, string filename, bool recover = false )
+	private static bool ParseImport( ref Parse p, StyleSheet sheet, string filename, bool recover, int depth )
 	{
 		if ( p.Current != '@' )
 			return false;
@@ -215,7 +258,7 @@ internal static partial class StyleParser
 
 		if ( word == "@import" )
 		{
-			if ( IncludeLoops > 10 )
+			if ( depth > 10 )
 				throw new System.Exception( $"Possible infinite @import loop {p.FileAndLine}" );
 
 			var thisRoot = System.IO.Path.GetDirectoryName( filename );
@@ -243,14 +286,15 @@ internal static partial class StyleParser
 				// if no extension clean it up as an include
 				if ( !System.IO.Path.HasExtension( cleanFile ) ) cleanFile = $"_{cleanFile}.scss";
 
-				// try to find file in local directory, if not found then fall back
-				var localPath = System.IO.Path.Combine( thisRoot, cleanFile ).ToLower();
-				if ( !GlobalContext.Current.FileMount.FileExists( localPath ) )
-				{
-					localPath = cleanFile.ToLower();
-				}
+				// ReadAllText checks existence on the mounted filesystem. Avoid walking the mounts
+				// again for each import, including rooted paths where both candidates are identical.
+				var path = System.IO.Path.Combine( thisRoot, cleanFile ).ToLower();
+				if ( TryParseImport( path, sheet, recover, depth ) ) continue;
 
-				TryImport( sheet, localPath, p.FileAndLine, recover );
+				var fallback = cleanFile.ToLower();
+				if ( path != fallback && TryParseImport( fallback, sheet, recover, depth ) ) continue;
+
+				throw new System.Exception( $"Missing import {fallback} ({p.FileAndLine})" );
 			}
 
 			if ( p.Is( ';' ) )
