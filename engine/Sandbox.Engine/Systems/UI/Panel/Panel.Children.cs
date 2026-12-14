@@ -415,14 +415,27 @@ public partial class Panel
 	{
 		get
 		{
-			foreach ( var child in Children )
-			{
-				yield return child;
+			if ( !HasChildren ) yield break;
 
-				foreach ( var descendant in child.Descendants )
+			// Save one value-type cursor per level instead of allocating two iterators per node.
+			// List enumerators also retain the usual mutation checks when resuming a parent.
+			Stack<List<Panel>.Enumerator> parents = null;
+			var children = _children.GetEnumerator();
+			while ( true )
+			{
+				while ( children.MoveNext() )
 				{
-					yield return descendant;
+					var child = children.Current;
+					if ( child is null ) continue;
+					yield return child;
+
+					if ( !child.HasChildren ) continue;
+					parents ??= new();
+					parents.Push( children );
+					children = child._children.GetEnumerator();
 				}
+
+				if ( parents is null || !parents.TryPop( out children ) ) yield break;
 			}
 		}
 	}
