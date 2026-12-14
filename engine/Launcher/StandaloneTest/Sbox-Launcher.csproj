@@ -10,10 +10,12 @@
 		<GenerateDocumentationFile>False</GenerateDocumentationFile>
 		<AssemblyName>sbox-launcher</AssemblyName>
 		<CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+		<CopyLocalLockFileAssemblies Condition="'$(LauncherAot)' == 'true'">true</CopyLocalLockFileAssemblies>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
 		<LangVersion>15</LangVersion>
 		<OutputPath>..\..\..\game</OutputPath>
+		<OutputPath Condition="'$(LauncherAot)' == 'true' and '$(LauncherAotBuildPath)' != ''">$(LauncherAotBuildPath)</OutputPath>
 		<OutputType>WinExe</OutputType>
 		<PreserveCompilationReferences>false</PreserveCompilationReferences>
 		<PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
@@ -26,6 +28,15 @@
 		<GenerateDependencyFile>false</GenerateDependencyFile>
 		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<CETCompat>false</CETCompat>
+		<!-- Keep PublishAot local: setting it globally also AOT-compiles our netstandard build tools. -->
+		<PublishAot Condition="'$(LauncherAot)' == 'true'">true</PublishAot>
+		<OptimizationPreference Condition="'$(LauncherAot)' == 'true'">Size</OptimizationPreference>
+		<!-- Compact runtime data on disk; IlcDehydrate=false keeps it directly mapped instead. -->
+		<IlcDehydrate Condition="'$(LauncherAot)' == 'true' and '$(IlcDehydrate)' == ''">true</IlcDehydrate>
+		<JsonSerializerIsReflectionEnabledByDefault Condition="'$(LauncherAot)' == 'true'">false</JsonSerializerIsReflectionEnabledByDefault>
+		<!-- The launcher has no .NET meter listeners or distributed HTTP tracing. -->
+		<MetricsSupport Condition="'$(LauncherAot)' == 'true'">false</MetricsSupport>
+		<HttpActivityPropagationSupport Condition="'$(LauncherAot)' == 'true'">false</HttpActivityPropagationSupport>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -41,6 +52,11 @@
 		<ProjectReference Include="..\..\Microsoft.AspNetCore.Components\Microsoft.AspNetCore.Components.csproj" Private="false" />
 	</ItemGroup>
 	
+	<!-- AOT consumes the complete resolved graph; the normal launcher loads shared managed outputs. -->
+	<ItemGroup Condition="'$(LauncherAot)' == 'true'">
+		<ProjectReference Update="@(ProjectReference)" Private="true" />
+		<RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" Trim="true" />
+	</ItemGroup>
 	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
 
 </Project>

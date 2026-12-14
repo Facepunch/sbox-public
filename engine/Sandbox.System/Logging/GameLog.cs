@@ -1,42 +1,35 @@
-﻿using NLog;
-using NLog.Targets;
-
 namespace Sandbox
 {
-	[Target( "GameLog" )]
-	internal sealed class GameLog : Target
+	internal static class GameLog
 	{
-		private readonly object syncRoot = new object();
+		static readonly object syncRoot = new();
 
-		protected override void Write( LogEventInfo logEvent )
+		internal static void Write( Diagnostics.LogSeverity severity, string name, string message, Exception exception )
 		{
-			lock ( syncRoot )
-			{
-				ProtectedWrite( logEvent );
-			}
+			lock ( syncRoot ) ProtectedWrite( severity, name, message, exception );
 		}
 
-		void ProtectedWrite( LogEventInfo logEvent )
+		static void ProtectedWrite( Diagnostics.LogSeverity severity, string name, string message, Exception exception )
 		{
 			var l = Sandbox.LogLevel.Trace;
-			if ( logEvent.Level == NLog.LogLevel.Info ) l = LogLevel.Info;
-			if ( logEvent.Level == NLog.LogLevel.Warn ) l = LogLevel.Warn;
-			if ( logEvent.Level == NLog.LogLevel.Error ) l = LogLevel.Error;
+			if ( severity == Diagnostics.LogSeverity.Info ) l = LogLevel.Info;
+			if ( severity == Diagnostics.LogSeverity.Warn ) l = LogLevel.Warn;
+			if ( severity == Diagnostics.LogSeverity.Error ) l = LogLevel.Error;
 
 			var e = new LogEvent
 			{
 				Level = l,
-				Logger = logEvent.LoggerName,
-				Message = logEvent.FormattedMessage,
+				Logger = name,
+				Message = message,
 				Time = DateTime.Now
 			};
 
-			if ( logEvent.Exception != null && logEvent.Level >= NLog.LogLevel.Error )
+			if ( exception != null && severity >= Diagnostics.LogSeverity.Error )
 			{
-				Diagnostics.Logging.OnException?.Invoke( logEvent.Exception );
+				Diagnostics.Logging.OnException?.Invoke( exception );
 			}
 
-			Diagnostics.Logging.Capture?.Invoke()?.AppendLine( logEvent.FormattedMessage );
+			Diagnostics.Logging.Capture?.Invoke()?.AppendLine( message );
 
 			if ( Diagnostics.Logging.PrintToConsole )
 			{
@@ -55,7 +48,7 @@ namespace Sandbox
 
 				Console.ForegroundColor = GetConsoleColor( e );
 
-				var lines = logEvent.FormattedMessage.Split( '\n', '\r' );
+				var lines = message.Split( '\n', '\r' );
 
 				stream.WriteLine( $" {lines[0]}" );
 
@@ -67,7 +60,7 @@ namespace Sandbox
 				// The console is the only log a headless server usually keeps, so say what the exception was.
 				// One line only: a game that throws every frame shouldn't multiply its log size. The full stack
 				// trace still goes to the log file.
-				if ( logEvent.Exception is { } exception )
+				if ( exception is not null )
 				{
 					var baseException = exception.GetBaseException();
 					var firstLine = (baseException.Message ?? "").Split( '\n', '\r' )[0];
@@ -76,7 +69,7 @@ namespace Sandbox
 			}
 		}
 
-		private ConsoleColor GetConsoleColor( LogEvent e )
+		private static ConsoleColor GetConsoleColor( LogEvent e )
 		{
 			if ( e.Level == LogLevel.Trace ) return ConsoleColor.DarkGray;
 			if ( e.Level == LogLevel.Error ) return ConsoleColor.Red;

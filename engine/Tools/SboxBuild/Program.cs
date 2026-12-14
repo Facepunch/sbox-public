@@ -18,6 +18,7 @@ internal class Program
 
 		// Compound commands (handle multiple related steps with flags)
 		AddBuildCommand( rootCommand );
+		AddBuildLauncherCommand( rootCommand );
 		AddBootstrapCommand( rootCommand );
 		AddFormatCommand( rootCommand );
 
@@ -62,6 +63,17 @@ internal class Program
 	}
 
 	// ── Compound commands ─────────────────────────────────────────────────────
+
+	private static void AddBuildLauncherCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "build-launcher", "Publish the launcher using the already built managed engine" );
+		var aotOption = new Option<bool>( "--aot", "Experiment with NativeAOT; reports incompatible engine dependencies" );
+		var outputOption = new Option<string>( "--output", "Publish directory (required for NativeAOT)" );
+		cmd.AddOption( aotOption );
+		cmd.AddOption( outputOption );
+		cmd.SetHandler( ( bool aot, string output ) => Environment.ExitCode = (int)new BuildLauncher( aot, output ).Run(), aotOption, outputOption );
+		rootCommand.Add( cmd );
+	}
 
 	private static void AddBuildCommand( RootCommand rootCommand )
 	{

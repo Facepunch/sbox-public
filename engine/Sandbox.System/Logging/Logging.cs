@@ -1,6 +1,4 @@
-﻿using NLog;
-using System.Threading.Channels;
-using NLog.Targets;
+﻿using System.Threading.Channels;
 
 namespace Sandbox.Diagnostics;
 
@@ -11,7 +9,7 @@ internal static partial class Logging
 	static readonly object InitializeLock = new();
 
 	/// <summary>
-	/// Set up NLog and the default rule, once. Every <see cref="Logger"/> calls this: one made on another thread while the
+	/// Set up the output sinks and default rule, once. Every <see cref="Logger"/> calls this: one made on another thread while the
 	/// first is still setting up waits for the rules, rather than logging against none (<see cref="ShouldLog"/> said no and
 	/// kept saying it for that logger).
 	/// </summary>
@@ -39,98 +37,34 @@ internal static partial class Logging
 		}
 	}
 
+	// This is constant-folded by NativeAOT for small hosts; normal engine hosts keep NLog.
+	[System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition( "Sandbox.Logging.SimpleSink" )]
+	internal static bool UseSimpleSink => AppContext.TryGetSwitch( "Sandbox.Logging.SimpleSink", out var enabled ) && enabled;
+
+	internal delegate void LogWriter( LogSeverity severity, string name, string message, Exception exception, StackTrace stack );
+	internal static LogWriter CreateWriter( string name ) => UseSimpleSink ? WriteSimple : CreateNLogWriter( name );
+	static FileLogSink simpleSink;
+
 	static void Configure()
 	{
-		var config = new NLog.Config.LoggingConfiguration();
-
-#pragma warning disable CA2000 // Dispose objects before losing scope
-		// Config takes ownership of targets
-		var game_target = new GameLog();
-#pragma warning restore CA2000 // Dispose objects before losing scope
-
-		NLog.LogManager.Setup().SetupExtensions( s =>
+		if ( UseSimpleSink )
 		{
-			s.RegisterLayoutRenderer( "nicestack", ( logEvent ) =>
-			{
-				var frames = logEvent.StackTrace.GetFrames().Skip( 1 ).Take( 10 ).Where( x => x.GetMethod().DeclaringType.Name != "Logger" );
-				var stack = string.Join( "\n", frames.Select( x => $"\t\t{x.GetMethod()?.DeclaringType?.Name}.{x.GetMethod()?.Name} - {x.GetFileName()}:{x.GetFileLineNumber()}" ) );
-				if ( stack.StartsWith( "\t\tLogging.PrintNative - " ) ) return "";
-
-				return $"\n{stack}\n";
-			} );
-		} );
-
-		var appName = Process.GetCurrentProcess().ProcessName.Split( '.' )[0];
-
-		var gamePath = System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
-		gamePath ??= System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User );
-		gamePath ??= AppContext.BaseDirectory;
-
-#pragma warning disable CA2000 // Dispose objects before losing scope
-		// Config takes ownership of targets
-		var file_target = new NLog.Targets.FileTarget
-#pragma warning restore CA2000 // Dispose objects before losing scope
-		{
-			FileName = System.IO.Path.Combine( gamePath, $"logs/{appName}.log" ),
-			ArchiveFileName = System.IO.Path.Combine( gamePath, "logs/" + appName + "-${date:format=yyyy-MM-dd}.log" ),
-			ArchiveOldFileOnStartup = true,
-			ArchiveAboveSize = 512 * 1024 * 1024,
-			ArchiveEvery = FileArchivePeriod.Day,
-			OpenFileCacheSize = 10,
-			MaxArchiveFiles = 10,
-			KeepFileOpen = true,
-			EnableArchiveFileCompression = false,
-
-
-			//DeleteOldFileOnStartup = true,
-			//Layout = "${date:format=yyyy/MM/dd HH\\:mm\\:ss.ffff}\t[${logger}] ${message}\t${exception:format=ToString}${nicestack}"
-			Layout = "${date:format=yyyy/MM/dd HH\\:mm\\:ss.ffff}\t[${logger}] ${message}\t${exception:format=ToString}"
-		};
-
-#pragma warning disable CA2000 // Dispose objects before losing scope
-		// Config takes ownership of targets
-		var debugger_target = new NLog.Targets.DebuggerTarget
-		{
-			Layout = "${message:trimWhiteSpace=true}"
-		};
-#pragma warning restore CA2000 // Dispose objects before losing scope
-
-		//
-		// Targets
-		//
-		config.AddTarget( "file", file_target );
-		config.AddTarget( "console", game_target );
-		config.AddTarget( "debugger", debugger_target );
-		//config.AddTarget( "null", new NLog.Targets.NullTarget() );
-
-		config.LoggingRules.Clear();
-
-		//
-		// Create a logging rule that captures everything
-		//
-		{
-			var rule = new NLog.Config.LoggingRule( "global" );
-			rule.LoggerNamePattern = "*";
-			rule.EnableLoggingForLevels( NLog.LogLevel.Trace, NLog.LogLevel.Fatal );
-			rule.Targets.Add( file_target );
-			rule.Targets.Add( game_target );
-			rule.Targets.Add( debugger_target );
-			//rule.Filters.Add( new WhenMethodFilter( TestLogFilter ) );
-
-			config.LoggingRules.Add( rule );
+			var appName = Process.GetCurrentProcess().ProcessName.Split( '.' )[0];
+			var gamePath = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" )
+				?? Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User ) ?? AppContext.BaseDirectory;
+			simpleSink = new FileLogSink( System.IO.Path.Combine( gamePath, "logs", $"{appName}.log" ) );
+			AppDomain.CurrentDomain.ProcessExit += (_, _) => simpleSink.Dispose();
 		}
-
-		NLog.LogManager.Configuration = config;
-
-		//
-		// When we quit, shut nlog down
-		//
-		AppDomain.CurrentDomain.ProcessExit += ( x, y ) =>
-		{
-			NLog.LogManager.Shutdown();
-		};
+		else ConfigureNLog();
 
 		SetRule( "*", LogLevel.Info );
+	}
+
+	static void WriteSimple( LogSeverity severity, string name, string message, Exception exception, StackTrace stack )
+	{
+		simpleSink.Write( name, message, exception, DateTime.Now );
+		if ( Debugger.IsAttached ) Debugger.Log( 0, name, message.Trim() + Environment.NewLine );
+		GameLog.Write( severity, name, message, exception );
 	}
 
 	// 
