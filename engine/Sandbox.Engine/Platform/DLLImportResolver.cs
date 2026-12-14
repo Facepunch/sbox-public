@@ -1,21 +1,29 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace Sandbox;
 
 internal static class DLLImportResolver
 {
-	private static readonly HashSet<string> registeredAssemblies = new();
+	private static readonly ConditionalWeakTable<Assembly, object> registeredAssemblies = new();
+	private static bool subscribed;
 
 	internal static void SetupResolvers()
 	{
+		lock ( registeredAssemblies )
+		{
+			if ( !subscribed )
+			{
+				AppDomain.CurrentDomain.AssemblyLoad += ( _, args ) => TryRegister( args.LoadedAssembly );
+				subscribed = true;
+			}
+		}
+
 		// Register for all currently loaded assemblies
 		foreach ( var assembly in AppDomain.CurrentDomain.GetAssemblies() )
 			TryRegister( assembly );
-
-		// Register for any assemblies loaded in the future
-		AppDomain.CurrentDomain.AssemblyLoad += ( _, args ) => TryRegister( args.LoadedAssembly );
 	}
 
 	private static void TryRegister( Assembly assembly )
@@ -23,14 +31,24 @@ internal static class DLLImportResolver
 		if ( assembly.IsDynamic )
 			return;
 
-		// AssemblyLoad callbacks can run concurrently. Only one caller should register each name.
+		// Different load contexts can contain assemblies with the same name. Track the instances without retaining them.
 		lock ( registeredAssemblies )
 		{
-			if ( !registeredAssemblies.Add( assembly.FullName ) )
+			if ( registeredAssemblies.TryGetValue( assembly, out _ ) )
 				return;
-		}
 
-		NativeLibrary.SetDllImportResolver( assembly, ResolveFromNativePath );
+			try
+			{
+				NativeLibrary.SetDllImportResolver( assembly, ResolveFromNativePath );
+			}
+			catch ( InvalidOperationException )
+			{
+				// A library (for example meshoptimizer) may have installed its own resolver before the engine starts.
+				// The runtime permits only one resolver per assembly; keep the library's resolver on re-init too.
+			}
+
+			registeredAssemblies.Add( assembly, new object() );
+		}
 	}
 
 	// The runtime asks once per imported function, and some libraries import thousands of them.

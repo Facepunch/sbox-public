@@ -116,16 +116,34 @@ public class CompilerWorkerTests
 				var root = new ContentRoot( "test", directory, directory );
 				var source = Path.Combine( directory, "a.vtex" );
 				var staging = Directory.CreateDirectory( Path.Combine( directory, "staging" ) ).FullName;
-				var job = Task.Run( () => compiler.Compile( new CompileJob( root, [], source, staging, [] ), default ) );
 				using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) );
-				while ( !File.Exists( $"{source}.waiting" ) ) await Task.Delay( 10, timeout.Token );
+				// Compile blocks while talking to the child process; don't wait for a saturated test-host thread pool.
+				var job = Task.Factory.StartNew( () => compiler.Compile( new CompileJob( root, [], source, staging, [] ), timeout.Token ),
+					CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
+				try
+				{
+					while ( !File.Exists( $"{source}.waiting" ) )
+					{
+						if ( job.IsCompleted )
+						{
+							var early = await job;
+							Assert.Fail( $"The worker exited before accepting the job: {early.Log}" );
+						}
+						await Task.Delay( 10, timeout.Token );
+					}
 
-				compiler.Finished();
-				File.WriteAllText( $"{source}.release", "" );
-				var result = await job;
-				Assert.IsTrue( result.Success, result.Log );
-				Assert.AreEqual( 1, compiler.Launches );
-				Assert.AreEqual( 0, compiler.Ended.Count );
+					compiler.Finished();
+					File.WriteAllText( $"{source}.release", "" );
+					var result = await job;
+					Assert.IsTrue( result.Success, result.Log );
+					Assert.AreEqual( 1, compiler.Launches );
+					Assert.AreEqual( 0, compiler.Ended.Count );
+				}
+				finally
+				{
+					timeout.Cancel();
+					await job; // No worker may still be using the temporary files when cleanup removes them.
+				}
 			}
 			finally { compiler.Finished(); }
 		}

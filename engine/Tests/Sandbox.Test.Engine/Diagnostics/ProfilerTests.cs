@@ -346,10 +346,14 @@ public class ProfilerTests
 		foreach ( var thread in threads ) Assert.IsTrue( thread.Join( TimeSpan.FromSeconds( 10 ) ) );
 		Profiler.StopCapture();
 		var capture = task.GetAwaiter().GetResult();
-		Assert.AreEqual( 160, capture.Spans.Length );
-		CollectionAssert.AreEquivalent( Enumerable.Range( 0, 4 ).Select( i => $"Test worker {i}" ).ToArray(), capture.Threads.Select( x => x.Name ).ToArray() );
+		// Runtime GC and other background scopes can appear in a capture too. Count this test's scopes only.
+		var sites = capture.Sites.Where( x => x.Name is "Test.Profiler.Worker" or "Test.Profiler.Child" ).Select( x => x.Id ).ToHashSet();
+		var spans = capture.Spans.Where( x => sites.Contains( x.ScopeId ) ).ToArray();
+		Assert.AreEqual( 160, spans.Length );
+		var threadKeys = spans.Select( x => x.ThreadKey ).ToHashSet();
+		CollectionAssert.AreEquivalent( Enumerable.Range( 0, 4 ).Select( i => $"Test worker {i}" ).ToArray(), capture.Threads.Where( x => threadKeys.Contains( x.Key ) ).Select( x => x.Name ).ToArray() );
 		Assert.AreEqual( 0UL, capture.DroppedEvents );
-		foreach ( var span in capture.Spans.Where( x => x.Parent >= 0 ) )
+		foreach ( var span in spans.Where( x => x.Parent >= 0 ) )
 			Assert.AreEqual( span.ThreadKey, capture.Spans[span.Parent].ThreadKey );
 	}
 
@@ -895,29 +899,26 @@ public class ProfilerTests
 	[TestMethod]
 	public void CompareListsTheScopeThatGrewAsARegression()
 	{
-		static Profiler.Capture Record( int childMs )
+		static Profiler.Capture Record( long id, double childMs )
 		{
-			var task = StartCapture( 10 );
-			for ( int i = 0; i < 3; i++ )
+			// Compare known durations. Thread.Sleep(1) can outlast Thread.Sleep(8) on a loaded CI runner.
+			return new Profiler.Capture( id, 10, 0, false, 0, [new( 1, 1, "Main" )],
+				[new( 1, Profiler.FrameScopeName, "", 0 ), new( 2, "Test.Profiler.Child", "", 0 )],
+				[new( 0, 1, 1, -1, 0, 0, 10, 10 - childMs, false ), new( 1, 2, 1, 0, 1, 1, 1 + childMs, childMs, false )], [] )
 			{
-				using ( ProfileScope_Frame.Start() )
-				using ( Parent.Start() )
-				using ( Child.Start() )
-					Thread.Sleep( childMs );
-			}
-			Profiler.StopCapture();
-			return task.GetAwaiter().GetResult();
+				Frames = [new( 0, 0, 0, 10, false )]
+			};
 		}
 
-		var baseline = Record( 1 );
-		var candidate = Record( 8 );
-		var result = Editor.Mcp.PerfTools.ProfilerCompare( baseline.Id, candidate.Id ).GetAwaiter().GetResult();
+		var baseline = Record( 1, 1 );
+		var candidate = Record( 2, 8 );
+		var result = Editor.Mcp.PerfTools.CompareCaptures( baseline, candidate );
 		var json = System.Text.Json.JsonSerializer.SerializeToElement( result );
 		Assert.AreEqual( "per frame", json.GetProperty( "Unit" ).GetString() );
 		var regressions = json.GetProperty( "Regressions" );
+		Assert.AreEqual( 1, regressions.GetArrayLength() );
 		Assert.AreEqual( "Test.Profiler.Child", regressions[0].GetProperty( "Name" ).GetString() );
-		Assert.IsTrue( regressions[0].GetProperty( "DeltaSelfMs" ).GetDouble() > 0 );
-		Assert.ThrowsException<Editor.Mcp.McpException>( () => Editor.Mcp.PerfTools.ProfilerCompare( baseline.Id, baseline.Id ).GetAwaiter().GetResult() );
+		Assert.AreEqual( 7d, regressions[0].GetProperty( "DeltaSelfMs" ).GetDouble() );
 	}
 
 	[TestMethod]

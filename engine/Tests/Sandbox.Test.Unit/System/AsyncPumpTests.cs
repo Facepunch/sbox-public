@@ -92,7 +92,7 @@ public class AsyncPumpTests
 	/// Send must never silently execute an owning-thread callback on a worker.
 	/// </summary>
 	[TestMethod]
-	[Timeout( 5000 )]
+	[Timeout( 30000 )] // A deadlock bound, not a limit on how quickly CI schedules a fresh thread.
 	public void CrossThreadSendIsRejected()
 	{
 		AsyncPump.RunSynchronously( async () =>

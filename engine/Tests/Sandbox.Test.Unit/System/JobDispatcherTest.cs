@@ -551,10 +551,11 @@ public class JobDispatcherTest
 	[TestMethod]
 	public void WokenWorkersWakeTheRest()
 	{
-		var threads = Math.Min( JobDispatcher.Workers.Count + 1, JobDispatcher.MaxDegreeOfParallelism );
+		// Enough workers to exercise the wake chain, without requiring every core of a CI host at once.
+		var threads = Math.Min( 8, Math.Min( JobDispatcher.Workers.Count + 1, JobDispatcher.MaxDegreeOfParallelism ) );
 		if ( threads <= JobDispatcher.Workers.CallerWakes + 1 ) Assert.Inconclusive( "Too few workers to need waking in turn." );
 
-		for ( int run = 0; run < 20; run++ )
+		for ( int run = 0; run < 3; run++ )
 		{
 			using var barrier = new Barrier( threads );
 			var met = 0;

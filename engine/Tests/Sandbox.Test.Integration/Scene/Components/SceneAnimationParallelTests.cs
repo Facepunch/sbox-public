@@ -15,6 +15,14 @@ public class SceneAnimationParallelTests
 {
 	static Model HumanModel => Model.Load( "models/citizen_human/human.vmdl" );
 
+	static void SetHumanModel( SkinnedModelRenderer renderer )
+	{
+		renderer.Model = HumanModel;
+		// This fixture drives legacy parameters and constraints. Don't depend on the model's default graph.
+		renderer.AnimationGraph = AnimationGraph.Load( "models/citizen_human/animgraphs/human.vanmgrph" );
+		Assert.IsFalse( renderer.AnimationGraph.IsError, "The legacy human animation graph must be available" );
+	}
+
 	/// <summary>
 	/// A crowd of walking humans, each with a bone-merged copy (clothing), some with bone objects and a second skinned model
 	/// held in a hand bone (a hierarchy child, animated after its parent), others with a skinned child on the root object.
@@ -31,9 +39,10 @@ public class SceneAnimationParallelTests
 			go.WorldRotation = Rotation.FromYaw( i * 23 );
 
 			var body = go.Components.Create<SkinnedModelRenderer>( false );
-			body.Model = HumanModel;
+			SetHumanModel( body );
 			body.CreateBoneObjects = i % 3 == 0;
 			body.Enabled = true;
+			Assert.IsTrue( body.SceneModel.HasLegacyAnimationGraph, "The legacy human graph must be running" );
 
 			var speed = 30 + (i * 37) % 170;
 			body.Set( "move_x", speed );
@@ -46,7 +55,7 @@ public class SceneAnimationParallelTests
 			var clothingGo = scene.CreateObject();
 			clothingGo.SetParent( go, false );
 			var clothing = clothingGo.Components.Create<SkinnedModelRenderer>( false );
-			clothing.Model = HumanModel;
+			SetHumanModel( clothing );
 			clothing.BoneMergeTarget = body;
 			clothing.Enabled = true;
 			renderers.Add( clothing );
@@ -55,7 +64,7 @@ public class SceneAnimationParallelTests
 			var looseGo = scene.CreateObject();
 			looseGo.Name = $"loose clothing {i}";
 			var loose = looseGo.Components.Create<SkinnedModelRenderer>( false );
-			loose.Model = HumanModel;
+			SetHumanModel( loose );
 			loose.CreateBoneObjects = i % 4 == 1;
 			loose.BoneMergeTarget = body;
 			loose.Enabled = true;
@@ -64,7 +73,7 @@ public class SceneAnimationParallelTests
 			var layerGo = scene.CreateObject();
 			layerGo.SetParent( looseGo, false );
 			var layer = layerGo.Components.Create<SkinnedModelRenderer>( false );
-			layer.Model = HumanModel;
+			SetHumanModel( layer );
 			layer.BoneMergeTarget = loose;
 			layer.Enabled = true;
 			renderers.Add( layer );
@@ -76,7 +85,7 @@ public class SceneAnimationParallelTests
 				var strayGo = scene.CreateObject();
 				strayGo.SetParent( across, false );
 				var stray = strayGo.Components.Create<SkinnedModelRenderer>( false );
-				stray.Model = HumanModel;
+				SetHumanModel( stray );
 				stray.BoneMergeTarget = body;
 				stray.Enabled = true;
 				renderers.Add( stray );
@@ -89,7 +98,7 @@ public class SceneAnimationParallelTests
 			heldGo.SetParent( holder, false );
 			heldGo.LocalPosition = new Vector3( 4, 0, 0 );
 			var held = heldGo.Components.Create<SkinnedModelRenderer>( false );
-			held.Model = HumanModel;
+			SetHumanModel( held );
 			held.CreateBoneObjects = i % 2 == 0;
 			held.Enabled = true;
 			held.Set( "move_x", 200 - speed );
@@ -188,7 +197,7 @@ public class SceneAnimationParallelTests
 				var go = scene.CreateObject();
 				go.WorldRotation = Rotation.FromYaw( yaw );
 				var body = go.Components.Create<SkinnedModelRenderer>( false );
-				body.Model = HumanModel;
+				SetHumanModel( body );
 				body.Enabled = true;
 				body.Set( "move_x", speed );
 				body.Set( "wish_x", speed );

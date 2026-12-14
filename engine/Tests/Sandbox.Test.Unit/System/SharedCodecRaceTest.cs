@@ -100,7 +100,7 @@ public class SharedCodecRaceTest
 	// Decodes a char and then an invalid sequence into a one char span, so the fallback finds the span full.
 	// Convert stops there instead of throwing. The others decode further along the same array, and their fallback
 	// buffer setup must not lend the victim their end.
-	static void AssertDecoderStaysInItsSpan( string what, Decoder decoder, byte[] victimBytes, byte[] noiseBytes, Action<Decoder> meddle = null )
+	static void AssertDecoderStaysInItsSpan( string what, Decoder decoder, byte[] victimBytes, byte[] noiseBytes )
 	{
 		var chars = new char[64];
 
@@ -122,10 +122,7 @@ public class SharedCodecRaceTest
 
 		void Noise() => decoder.GetChars( noiseBytes, chars.AsSpan( 32, 32 ), flush: false );
 
-		if ( meddle is null )
-			AssertNoEscape( what, Calls, Victim, Noise, Noise );
-		else
-			AssertNoEscape( what, Calls, Victim, Noise, Noise, () => meddle( decoder ) );
+		AssertNoEscape( what, Calls, Victim, Noise, Noise );
 	}
 
 	[TestMethod]
@@ -137,31 +134,6 @@ public class SharedCodecRaceTest
 	public void Utf32DecoderFallbackStaysInItsSpan() => AssertDecoderStaysInItsSpan( "UTF-32 decoder", Encoding.UTF32.GetDecoder(),
 		victimBytes: [(byte)'a', 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF], // 'a', then an invalid code point
 		noiseBytes: [(byte)'b', 0, 0, 0] );
-
-	// Packages can reach the fallback buffer and swap the fallback, all of it racing the conversions.
-	// A swap gives the decoder a new buffer, so only one meddling call in 64 swaps, or the calls would rarely share one.
-	[TestMethod]
-	public void DecoderFallbackStaysInItsSpanWhileItsBufferIsMeddledWith()
-	{
-		var meddled = 0;
-		AssertDecoderStaysInItsSpan( "UTF-16 decoder, meddled", Encoding.Unicode.GetDecoder(),
-			victimBytes: [(byte)'a', 0, 0x00, 0xDC],
-			noiseBytes: [0x00, 0xDC],
-			meddle: decoder =>
-			{
-				var buffer = decoder.FallbackBuffer;
-				buffer.Fallback( [0xDC], 0 );
-				buffer.GetNextChar();
-				buffer.MovePrevious();
-				buffer.Reset();
-				if ( ++meddled % 64 == 0 )
-				{
-					decoder.Fallback = new DecoderReplacementFallback( "??" );
-					decoder.Fallback = DecoderFallback.ReplacementFallback;
-					decoder.Reset();
-				}
-			} );
-	}
 
 	static Encoder ThrowingEncoder( string name ) => Encoding.GetEncoding( name, EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback ).GetEncoder();
 

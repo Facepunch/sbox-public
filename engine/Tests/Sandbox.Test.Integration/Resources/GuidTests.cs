@@ -1,7 +1,7 @@
 using Sandbox.Diagnostics;
 using Sandbox.Engine;
+using Sandbox.Resources;
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
 using Sandbox.ModelEditor.Nodes;
@@ -255,46 +255,37 @@ public class GuidTests
 	[TestMethod]
 	public void MaterialAttributesFollowResourceReload()
 	{
-		var engine = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
 		var path = $"{Path.GetFileName( _testPath )}/world_mapping.vmat";
 		var source = Path.Combine( _assetsPath, path );
-		void Compile( int width, int height )
+		var texture = Material.Load( "materials/default/white.vmat" ).FirstTexture;
+		Assert.IsNotNull( texture );
+		void WriteMaterial( int width, int height )
 		{
-			File.WriteAllText( source, $$"""
-				"Layer0"
+			// Reload a compiled fixture directly: compiler startup and texture compilation aren't part of this contract.
+			var kv = NativeEngine.EngineGlue.LoadKeyValues3( $$"""
 				{
-					"shader" "shaders/unlit.shader"
-					"TextureColor" "[1 1 1 1]"
-					"SystemAttributes"
-					{
-						"WorldMappingWidth" "{{width}}"
-						"WorldMappingHeight" "{{height}}"
-					}
+					m_materialName = "{{path}}"
+					m_shaderName = "shaders/unlit.shader"
+					m_textureParams = [ { m_name = "g_tColor" m_pValue = resource:"{{texture.ResourcePath}}" } ]
+					m_textureAttributes = [ { m_name = "RepresentativeTexture" m_pValue = resource:"{{texture.ResourcePath}}" } ]
+					m_intAttributes = [
+						{ m_name = "WorldMappingWidth" m_nValue = {{width}} },
+						{ m_name = "WorldMappingHeight" m_nValue = {{height}} }
+					]
 				}
 				""" );
-			// The content worker compiles one asset as the editor does: unlit is a Slang module alone, which the native
-			// resource compiler can't compile a material of
-			var start = new ProcessStartInfo( Path.Combine( engine, "bin", "managed", OperatingSystem.IsWindows() ? "contentworker.exe" : "contentworker" ) )
+			try
 			{
-				UseShellExecute = false,
-				CreateNoWindow = true,
-				RedirectStandardOutput = true,
-				RedirectStandardError = true
-			};
-			foreach ( var arg in new[] { "-searchpaths", $"core|{_assetsPath}", "-compile", source } )
-				start.ArgumentList.Add( arg );
-			using var process = Process.Start( start );
-			var output = process.StandardOutput.ReadToEndAsync();
-			var error = process.StandardError.ReadToEndAsync();
-			if ( !process.WaitForExit( 60000 ) )
-			{
-				process.Kill( entireProcessTree: true );
-				Assert.Fail( "Material compiler timed out" );
+				Assert.IsFalse( kv.IsNull );
+				var writer = new ResourceWriter { ResourceVersion = 1 };
+				writer.SetDataBlock( kv.Save() );
+				writer.AddExternalReference( texture.ResourcePath );
+				File.WriteAllBytes( source + "_c", writer.ToArray() );
 			}
-			Assert.AreEqual( 0, process.ExitCode, output.Result + error.Result );
+			finally { kv.DeleteThis(); }
 		}
 
-		Compile( 128, 64 );
+		WriteMaterial( 128, 64 );
 		var material = Material.Load( path );
 		Assert.IsNotNull( material );
 		var attributes = material.Attributes;
@@ -315,7 +306,7 @@ public class GuidTests
 		}
 		Assert.IsTrue( AlignToGrid().AlmostEqual( new Vector2( 0.75f, 1.5f ) ) );
 
-		Compile( 96, 96 );
+		WriteMaterial( 96, 96 );
 		NativeEngine.g_pResourceSystem.ReloadResource( path );
 		Assert.AreSame( material, Material.Load( path ) );
 		Assert.AreSame( attributes, material.Attributes );
@@ -323,7 +314,7 @@ public class GuidTests
 		Assert.AreEqual( 96, attributes.GetInt( "WorldMappingHeight" ) );
 		Assert.IsTrue( AlignToGrid().AlmostEqual( Vector2.One ) );
 
-		Compile( 0, 0 );
+		WriteMaterial( 0, 0 );
 		NativeEngine.g_pResourceSystem.ReloadResource( path );
 		Assert.AreEqual( 0, attributes.GetInt( "WorldMappingWidth" ) );
 		Assert.AreEqual( 0, attributes.GetInt( "WorldMappingHeight" ) );

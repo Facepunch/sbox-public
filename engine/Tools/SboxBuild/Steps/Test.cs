@@ -138,6 +138,17 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			string icd = null;
 			if ( lavapipe && (icd = LavapipeIcd( rootDir )) is null ) return ExitCode.Failure;
 
+			// Shards share their project's outputs, and different projects share references. Build before starting
+			// any test hosts: concurrent dotnet test builds race over reference assemblies, deps files and loaded DLLs.
+			if ( !noBuild )
+			{
+				foreach ( var path in projects.Select( x => x.TestPath ).Distinct() )
+				{
+					if ( !Utility.RunDotnetCommand( engineDir, $"build \"{path}\" -c Release" ) )
+						return ExitCode.Failure;
+				}
+			}
+
 			var together = projects.Where( x => !x.Alone ).ToArray();
 			Log.Info( $"Running {together.Length} test processes at the same time{(lavapipe ? $", Borealis.Vulkan.Test's on Lavapipe ({icd})" : "")}, then {projects.Length - together.Length} alone..." );
 
@@ -205,9 +216,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	/// </summary>
 	private TestResult RunTestProject( TestProject project, string engineDir, string gameDir, string lavapipeIcd )
 	{
-		// --no-build: BuildManaged already compiled all projects in Sandbox-Engine.slnx (including test projects),
-		// and build-addons compiled the addon solution.
-		var noBuildFlag = noBuild ? " --no-build" : string.Empty;
+		// The build phase above, or the caller's build, has finished before any hosts start.
 		var filters = new[] { filter, project.ShardFilter }.Where( x => !string.IsNullOrEmpty( x ) ).Select( x => $"({x})" ).ToArray();
 		var filterFlag = filters.Length == 0 ? string.Empty : $" --filter \"{string.Join( "&", filters )}\"";
 		// MSBuild otherwise tests a solution's projects in parallel
@@ -223,7 +232,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		// A results file too: the console counts inconclusive tests as skipped, and only the results say which they were
 		var trx = Path.Combine( engineDir, "TestResults", "sboxbuild", $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.trx" );
 		if ( File.Exists( trx ) ) File.Delete( trx );
-		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release{noBuildFlag}{sequentialFlag}{filterFlag}{hangFlag}{runSettings}";
+		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release --no-build{sequentialFlag}{filterFlag}{hangFlag}{runSettings}";
 
 		var output = new List<string>();
 		var failedTests = new List<string>();
