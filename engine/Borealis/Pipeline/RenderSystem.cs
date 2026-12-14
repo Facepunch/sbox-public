@@ -298,8 +298,10 @@ public sealed partial class RenderSystem : IDisposable
 		flipTarget = null;
 
 		var device = Device;
-		flipColor = device.CreateTexture( TextureDesc.Target( size.x, size.y, format, samples ), "Borealis flipped output" );
-		if ( samples > 1 ) flipResolved = device.CreateTexture( TextureDesc.Target( size.x, size.y, format ), "Borealis flipped output resolved" );
+		// Multisampled HDR colour is sampled by its weighted resolve, which writes the resolved colour by compute (GpuContext.Resolve)
+		var weighted = samples > 1 && format.IsHdrColor();
+		flipColor = device.CreateTexture( TextureDesc.Target( size.x, size.y, format, samples ) with { SampledMultisampled = weighted }, "Borealis flipped output" );
+		if ( samples > 1 ) flipResolved = device.CreateTexture( TextureDesc.Target( size.x, size.y, format ) with { Storage = weighted }, "Borealis flipped output resolved" );
 		return flipColor;
 	}
 

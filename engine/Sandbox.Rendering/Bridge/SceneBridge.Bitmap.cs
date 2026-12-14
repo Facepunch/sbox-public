@@ -203,7 +203,7 @@ internal sealed partial class SceneBridge
 			var destination = bitmap.GetPointer();
 			if ( bitmap.BytesPerPixel == 4 )
 			{
-				rgba[..(count * 4)].CopyTo( new Span<byte>( destination, count * 4 ) );
+				bitmap.SetPixelData( rgba[..(count * 4)], premultiplied: true );
 				return;
 			}
 

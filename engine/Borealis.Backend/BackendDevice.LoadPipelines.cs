@@ -33,6 +33,7 @@ public sealed partial class BackendDevice
 		("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 3)]),
 		("shaders/passes/frame/framecopy_mips_cs.shader", []),
 		("shaders/passes/frame/framecopy_tail_cs.shader", []),
+		("shaders/passes/frame/msaa_resolve_cs.shader", []),
 		("shaders/passes/frame/downsample_cs.shader", [("D_DOWNSAMPLE_METHOD", 1)]),
 		// Depth chains can fuse the resolve for either sample count.
 		("shaders/passes/frame/downsample_spd.shader", [("D_DOWNSAMPLE_METHOD", 5), ("D_FUSED_DEPTH", 1), ("D_MSAA", 0)]),
