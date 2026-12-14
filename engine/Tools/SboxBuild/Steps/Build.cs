@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using static Facepunch.Constants;
 
 namespace Facepunch.Steps;
@@ -8,9 +9,10 @@ internal static class Build
 		BuildConfiguration config = BuildConfiguration.Developer,
 		bool clean = false,
 		bool skipNative = false,
-		bool skipManaged = false )
+		bool skipManaged = false,
+		bool pullRequest = false )
 	{
-		foreach ( var stage in GetStages( config, clean, skipNative, skipManaged ) )
+		foreach ( var stage in GetStages( config, clean, skipNative, skipManaged, pullRequest ) )
 		{
 			if ( stage.Run() != ExitCode.Success )
 				return ExitCode.Failure;
@@ -23,10 +25,11 @@ internal static class Build
 		BuildConfiguration config = BuildConfiguration.Developer,
 		bool clean = false,
 		bool skipNative = false,
-		bool skipManaged = false )
+		bool skipManaged = false,
+		bool pullRequest = false )
 	{
 		var isPublicSource = IsPublicSourceDistribution();
-		var shouldSkipNative = skipNative || isPublicSource;
+		var shouldSkipNative = skipNative || isPublicSource || (pullRequest && PullRequestNative.TryDownload());
 
 		if ( isPublicSource )
 		{
@@ -52,8 +55,16 @@ internal static class Build
 			yield return ("Dependencies", new DownloadThirdParty().Run);
 			// The legacy shader include set, which engine2 embeds rather than it shipping as files
 			yield return ("Shader packing", new ShaderProc().Run);
-			yield return ("Solutions", new GenerateSolutions( config ).Run);
-			yield return ("Native", new BuildNative( config, clean ).Run);
+			// PRs pair Retail native binaries with the normal Developer managed build.
+			var nativeConfig = pullRequest ? BuildConfiguration.Retail : config;
+			yield return ("Solutions", new GenerateSolutions( nativeConfig ).Run);
+			var native = new BuildNative( nativeConfig, clean );
+			if ( !skipManaged && OperatingSystem.IsWindows() && Utility.IsCi() )
+			{
+				yield return ("Native and managed", () => CompileTogether( native, new BuildManaged( clean, config ) ));
+				yield break;
+			}
+			yield return ("Native", native.Run);
 		}
 
 		if ( !skipManaged )
@@ -61,6 +72,19 @@ internal static class Build
 			yield return ("Managed", new BuildManaged( clean, config ).Run);
 		}
 	}
+
+	// Both compilers need the generated bindings and restored dependencies. From here they
+	// write separate outputs. Wait for both even if one fails and keep both timings in CI.
+	private static ExitCode CompileTogether( BuildNative native, BuildManaged managed ) =>
+		BuildDisplay.Run( "Build native and managed code", () =>
+		{
+			var timer = Stopwatch.StartNew();
+			var nativeTask = Task.Run( () => (Result: native.Run(), Time: timer.Elapsed) );
+			var managedTask = Task.Run( () => (Result: managed.Run(), Time: timer.Elapsed) );
+			var builds = Task.WhenAll( nativeTask, managedTask ).GetAwaiter().GetResult();
+			GitHubActions.Note( $"native {builds[0].Time.TotalSeconds:F0}s, managed {builds[1].Time.TotalSeconds:F0}s" );
+			return builds.All( build => build.Result == ExitCode.Success ) ? ExitCode.Success : ExitCode.Failure;
+		} );
 
 	internal static bool IsPublicSourceDistribution()
 	{

@@ -72,6 +72,7 @@ internal class Program
 		var cleanOption = new Option<bool>( "--clean", getDefaultValue: () => false );
 		var skipNativeOption = new Option<bool>( "--skip-native", getDefaultValue: () => false );
 		var skipManagedOption = new Option<bool>( "--skip-managed", getDefaultValue: () => false );
+		var pullRequestOption = new Option<bool>( "--pull-request", "Reuse compatible native artifacts or build Retail native binaries" );
 		var nvpatchOption = new Option<bool>( "--nvpatch",
 			description: "Apply NvPatch to the game executables once they're built",
 			getDefaultValue: () => false );
@@ -83,21 +84,22 @@ internal class Program
 		cmd.AddOption( cleanOption );
 		cmd.AddOption( skipNativeOption );
 		cmd.AddOption( skipManagedOption );
+		cmd.AddOption( pullRequestOption );
 		cmd.AddOption( nvpatchOption );
 		cmd.AddOption( writeVersionOption );
 
-		cmd.SetHandler( ( BuildConfiguration config, bool clean, bool skipNative, bool skipManaged, bool nvpatch, bool writeVersion ) =>
+		cmd.SetHandler( ( BuildConfiguration config, bool clean, bool skipNative, bool skipManaged, bool nvpatch, bool writeVersion, bool pullRequest ) =>
 		{
 			GitHubActions.Title = skipNative == skipManaged ? "Build" : skipNative ? "Managed" : "Native";
 
 			var result = writeVersion ? new WriteVersion().Run() : ExitCode.Success;
 			if ( result == ExitCode.Success )
-				result = Build.Run( config, clean, skipNative, skipManaged );
+				result = Build.Run( config, clean, skipNative, skipManaged, pullRequest );
 			if ( result == ExitCode.Success && nvpatch )
 				result = new NvPatch().Run();
 
 			Environment.ExitCode = (int)result;
-		}, configOption, cleanOption, skipNativeOption, skipManagedOption, nvpatchOption, writeVersionOption );
+		}, configOption, cleanOption, skipNativeOption, skipManagedOption, nvpatchOption, writeVersionOption, pullRequestOption );
 
 		rootCommand.Add( cmd );
 	}
@@ -174,7 +176,7 @@ internal class Program
 			description: "Kept for scripts: Slang compiles are skipped only when every input is unchanged",
 			getDefaultValue: () => false );
 		var seedOption = new Option<bool>( "--seed",
-			description: "Start from the newest published compiled shaders, so only changed shaders compile",
+			description: "Seed missing core shaders from published artifacts before incremental compilation",
 			getDefaultValue: () => false );
 		cmd.AddOption( forcedOption );
 		cmd.AddOption( seedOption );

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.IO.Hashing;
@@ -29,6 +30,7 @@ internal static class ParallelZip
 
 	const int ReadBufferSize = 1024 * 1024;
 	const long StoreAbove = 1024L * 1024 * 1024;
+	static readonly ZLibCompressionOptions Compression = new() { CompressionLevel = 3 };
 
 	/// <summary>
 	/// A file that's been compressed and is waiting to be written. <see cref="Compressed"/> is
@@ -90,16 +92,18 @@ internal static class ParallelZip
 	{
 		var info = new FileInfo( absolutePath );
 		var crc = new Crc32();
-		var buffer = new byte[ReadBufferSize];
 		long length = 0;
 
 		// Compressed files are held in memory until they're written, which can't go past 2GB.
 		// Nothing in the build is near this, but store anything that big rather than fail.
 		var compressed = info.Length < StoreAbove ? new MemoryStream() : null;
 
-		using ( var input = new FileStream( absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan ) )
-		using ( var deflate = compressed is null ? null : new DeflateStream( compressed, CompressionLevel.Optimal, leaveOpen: true ) )
+		// Reuse the read buffer across entries. Even a tiny file used to allocate a megabyte.
+		var buffer = ArrayPool<byte>.Shared.Rent( ReadBufferSize );
+		try
 		{
+			using var input = new FileStream( absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan );
+			using var deflate = compressed is null ? null : new DeflateStream( compressed, Compression, leaveOpen: true );
 			int read;
 			while ( (read = input.Read( buffer, 0, buffer.Length )) > 0 )
 			{
@@ -107,6 +111,10 @@ internal static class ParallelZip
 				deflate?.Write( buffer, 0, read );
 				length += read;
 			}
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return( buffer );
 		}
 
 		// Already compressed data gets bigger when deflated, store those
@@ -137,8 +145,8 @@ internal static class ParallelZip
 		}
 		else
 		{
-			using var input = new FileStream( file.AbsolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize, FileOptions.SequentialScan );
-			input.CopyTo( output );
+			using var input = new FileStream( file.AbsolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan );
+			input.CopyTo( output, ReadBufferSize );
 		}
 
 		return entry;

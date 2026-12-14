@@ -6,9 +6,9 @@ internal class BuildShaders( bool seed = false )
 {
 	internal ExitCode Run()
 	{
-		// Compiled shaders aren't committed. Starting from the newest published ones means only the
-		// shaders changed since then compile; without them, everything does.
-		if ( seed )
+		// Persistent runners keep compiled content. Seed a missing core set, but don't download
+		// a manifest just to replace a warm set. The compiler checks every input either way.
+		if ( seed && NeedsSeed() )
 		{
 			if ( new DownloadPublicArtifacts( shadersOnly: true ).Run() == ExitCode.Success )
 				GitHubActions.Note( "seeded from published shaders" );
@@ -17,6 +17,13 @@ internal class BuildShaders( bool seed = false )
 		}
 
 		return Compile();
+	}
+
+	private static bool NeedsSeed()
+	{
+		var root = Path.Combine( "game", "core", "shaders" );
+		return Directory.EnumerateFiles( root, "*.shader", SearchOption.AllDirectories )
+			.Any( source => !File.Exists( source + "_c" ) );
 	}
 
 	private ExitCode Compile() => BuildDisplay.Run( "Build shaders", () =>

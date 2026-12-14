@@ -23,15 +23,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				Log.Info( "Skipping dotnet clean as cleanBuild is false." );
 			}
 
-			Log.Info( "Step 2: Dotnet Restore" );
-			BuildDisplay.Status( "Restore managed dependencies" );
-			if ( !Utility.RunDotnetCommand( engineDir, "restore" ) )
-				return ExitCode.Failure;
-
-			// CodeGen is built by the solution build below (Sandbox.Engine references it). Building it
-			// on its own first was a second, Debug build of the whole engine.
-
-			Log.Info( "Step 4: Clear managed folder" );
+			Log.Info( "Step 2: Clear managed folder" );
 			BuildDisplay.Status( "Clear managed output" );
 			string managedDir = Path.Combine( rootDir, "game", "bin", "managed" );
 			if ( Directory.Exists( managedDir ) )
@@ -60,7 +52,8 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 			if ( Directory.Exists( readyToRunDir ) )
 				Directory.Delete( readyToRunDir, true );
 
-			Log.Info( "Step 5: Build Managed" );
+			// dotnet build restores the solution with the same configuration it compiles.
+			Log.Info( "Step 3: Build Managed" );
 			BuildDisplay.Status( "Build managed engine" );
 			if ( !Utility.RunDotnetCommand( engineDir, "build -c Release Sandbox-Engine.slnx -p:TreatWarningsAsErrors=true" ) )
 				return ExitCode.Failure;
@@ -70,7 +63,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				: null;
 			if ( launcherRid is not null )
 			{
-				Log.Info( $"Step 6: Publish {launcherRid} framework-dependent single-file launchers" );
+				Log.Info( $"Step 4: Publish {launcherRid} framework-dependent single-file launchers" );
 				var publishRoot = Path.Combine( Path.GetTempPath(), $"sbox-launchers-{Guid.NewGuid():N}" );
 				Directory.CreateDirectory( publishRoot );
 				var completedLaunchers = 0;
@@ -86,7 +79,9 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				};
 				BuildDisplay.Progress( completedLaunchers, launcherProjects.Length );
 
-				foreach ( var project in launcherProjects )
+				// Each launcher has its own obj and publish directory. Their shared references were
+				// built above, so neither restore nor publish should traverse those projects again.
+				Parallel.ForEach( launcherProjects, project =>
 				{
 					var output = Path.Combine( publishRoot, Path.GetFileNameWithoutExtension( project ) );
 					var launcherDir = Path.Combine( engineDir, "Launcher" );
@@ -96,12 +91,12 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 					// (AppHostRelativeDotNet, set by Launcher/GameDotNet.targets for restore and publish alike).
 					if ( !Utility.RunDotnetCommand( launcherDir,
 						$"restore {project} -r {launcherRid} -p:Configuration=Release -p:SelfContained=false -p:RestoreRecursive=false" ) )
-						return ExitCode.Failure;
+						throw new InvalidOperationException( $"Failed to restore {project}" );
 
 					BuildDisplay.Detail( $"Publish {project}" );
 					if ( !Utility.RunDotnetCommand( launcherDir,
 						$"publish {project} -c Release -r {launcherRid} -p:SelfContained=false -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:BuildProjectReferences=false --no-restore -o \"{output}\"" ) )
-						return ExitCode.Failure;
+						throw new InvalidOperationException( $"Failed to publish {project}" );
 
 					var name = project switch
 					{
@@ -113,8 +108,8 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 					};
 					var extension = OperatingSystem.IsWindows() ? ".exe" : "";
 					File.Copy( Path.Combine( output, name + extension ), Path.Combine( rootDir, "game", name + extension ), true );
-					BuildDisplay.Progress( ++completedLaunchers, launcherProjects.Length );
-				}
+					BuildDisplay.Progress( Interlocked.Increment( ref completedLaunchers ), launcherProjects.Length );
+				} );
 
 				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
 				{
@@ -167,7 +162,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 
 			if ( OperatingSystem.IsMacOS() )
 			{
-				Log.Info( "Step 6: Wrap the game and editor in macOS app bundles" );
+				Log.Info( "Step 4: Wrap the game and editor in macOS app bundles" );
 				BuildDisplay.Status( "Create app bundles" );
 				foreach ( var (name, displayName, identifier, icon) in new[]
 				{
@@ -292,7 +287,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 	/// </summary>
 	private static bool StageLinuxRuntime( string rootDir )
 	{
-		Log.Info( "Step 7: Add app-local ICU to the .NET runtime in game/bin/dotnet" );
+		Log.Info( "Step 5: Add app-local ICU to the .NET runtime in game/bin/dotnet" );
 		BuildDisplay.Status( "Add ICU to the .NET runtime" );
 
 		try
