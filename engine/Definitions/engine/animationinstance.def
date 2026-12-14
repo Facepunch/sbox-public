@@ -55,6 +55,12 @@ native class CModelAnimationInstance as NativeEngine.ModelAnimationInstance
 	[nogc]
 	Transform GetWorldSpaceAnimationTransform( int nBoneIndex );
 	[nogc]
+	bool TryGetWorldSpaceRenderBoneTransform( StringToken boneName, cref out Transform tx );
+	[nogc]
+	bool TryGetLocalSpaceRenderBoneTransform( StringToken boneName, cref out Transform tx );
+	[nogc]
+	bool TryGetWorldSpaceAnimationTransform( StringToken boneName, cref out Transform tx );
+	[nogc]
 	void GetWorldSpaceRenderBoneTransforms( int nNumBones, void* pOut );
 	[nogc]
 	void GetWorldSpaceRenderBonePreviousTransforms( int nNumBones, void* pOut );

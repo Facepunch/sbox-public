@@ -671,7 +671,7 @@ internal sealed partial class ModelDocPreview
 		if ( string.IsNullOrWhiteSpace( boneName ) || PreviewSceneModel is not { } sceneModel )
 			return null;
 
-		var bone = _model.Bones.GetBone( boneName );
+		var bone = _model.Bones.GetBone( (StringToken)boneName );
 		return bone is null ? null : sceneModel.GetBoneWorldTransform( bone.Index );
 	}
 
@@ -805,7 +805,7 @@ internal sealed partial class ModelDocPreview
 		var index = 0;
 		foreach ( var part in physics.Parts )
 		{
-			var bone = string.IsNullOrEmpty( part.BoneName ) ? null : _model.Bones.GetBone( part.BoneName );
+			var bone = string.IsNullOrEmpty( part.BoneName ) ? null : _model.Bones.GetBone( (StringToken)part.BoneName );
 			var tx = bone is null ? _modelObject.WorldTransform.ToWorld( part.Transform ) : PreviewSceneModel.GetBoneWorldTransform( bone.Index );
 
 			using var scope = Gizmo.Scope( $"Physics{index++}", tx );
@@ -1151,7 +1151,7 @@ internal sealed partial class ModelDocPreview
 		var boneMember = node.ClassName.StartsWith( "PhysicsJoint", StringComparison.Ordinal ) ? "parent_body" : "parent_bone";
 		var transform = _modelObject.WorldTransform;
 		if ( node.TryGetMember( boneMember, out var value ) && value is Kv3StringValue text && !string.IsNullOrWhiteSpace( text.Value ) &&
-			_model.Bones.GetBone( text.Value ) is { } bone )
+			_model.Bones.GetBone( (StringToken)text.Value ) is { } bone )
 		{
 			transform = sceneModel.GetBoneWorldTransform( bone.Index );
 		}

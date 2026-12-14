@@ -66,7 +66,7 @@ public partial class BaseCombatWeapon
 		if ( renderer is null )
 			return;
 
-		var parent = renderer.GetBoneObject( HoldBone ) ?? GameObject;
+		var parent = renderer.GetBoneObject( (StringToken)HoldBone ) ?? GameObject;
 
 		WorldModel = WorldModelPrefab.Clone( new CloneConfig
 		{

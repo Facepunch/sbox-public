@@ -32,6 +32,14 @@ internal readonly unsafe struct SceneModelAnimation
 	/// </summary>
 	internal AnimationPose* Pose => HasInstance ? (AnimationPose*)Instance.GetPose() : null;
 
+	// Native publishes the render and animation arrays at the same size. Check the
+	// live pose since the managed model can change before the instance catches up.
+	internal bool HasPoseBone( int index )
+	{
+		var pose = Pose;
+		return pose != null && (uint)index < (uint)pose->BoneCount;
+	}
+
 	internal float m_flDeltaTime => HasInstance ? Instance.GetDeltaTime() : 0;
 	internal BBox m_worldBounds => HasInstance ? owner.AnimatedWorldBounds : default;
 	internal BBox m_localBounds => HasInstance ? owner.AnimatedLocalBounds : default;

@@ -89,10 +89,10 @@ public partial class PlayerControllerTest
 
 		var (pc, body, shoes) = CreateFirstPersonBodyPlayer( scene );
 		var model = body.Model;
-		var neck = model.Bones.GetBone( "neck_0" );
-		var head = model.Bones.GetBone( "head" );
-		var ankle = model.Bones.GetBone( "ankle_R" );
-		var shoeAnkle = shoes.Model.Bones.GetBone( "ankle_R" );
+		var neck = model.Bones.GetBone( (StringToken)"neck_0" );
+		var head = model.Bones.GetBone( (StringToken)"head" );
+		var ankle = model.Bones.GetBone( (StringToken)"ankle_R" );
+		var shoeAnkle = shoes.Model.Bones.GetBone( (StringToken)"ankle_R" );
 		Assert.IsNotNull( neck );
 		Assert.IsNotNull( ankle );
 		Assert.IsNotNull( shoeAnkle );

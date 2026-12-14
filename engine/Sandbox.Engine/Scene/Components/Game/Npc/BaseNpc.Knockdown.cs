@@ -543,7 +543,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 		var root = -1;
 		foreach ( var part in physics.Parts )
 		{
-			if ( model.Bones.GetBone( part.BoneName ) is { } bone && (root < 0 || bone.Index < root) )
+			if ( model.Bones.GetBone( (StringToken)part.BoneName ) is { } bone && (root < 0 || bone.Index < root) )
 				root = bone.Index;
 		}
 

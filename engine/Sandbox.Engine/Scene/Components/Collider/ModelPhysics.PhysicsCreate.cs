@@ -260,7 +260,7 @@ public sealed partial class ModelPhysics
 		var partBones = new BoneCollection.Bone[physics.Parts.Count];
 		for ( int i = 0; i < physics.Parts.Count; i++ )
 		{
-			partBones[i] = bones.GetBone( physics.Parts[i].BoneName );
+			partBones[i] = bones.GetBone( (StringToken)physics.Parts[i].BoneName );
 		}
 
 		var existing = LocalParts ? GameObject.GetAllObjects( false ).ToHashSet() : null;
@@ -307,7 +307,8 @@ public sealed partial class ModelPhysics
 			{
 				go.Flags |= GameObjectFlags.Absolute | GameObjectFlags.PhysicsBone;
 
-				if ( !Renderer.IsValid() || !Renderer.TryGetBoneTransform( bone, out boneWorld ) )
+				// The renderer may use another model with a different bone order.
+				if ( !Renderer.IsValid() || !Renderer.TryGetBoneTransform( bone.NameToken, out boneWorld ) )
 				{
 					// There's no renderer bones, use physics bind pose
 					boneWorld = world.ToWorld( part.Transform );

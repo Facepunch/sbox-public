@@ -45,7 +45,7 @@ public partial class HitboxSet
 			TranslationOnly = cHitBox.m_bTranslationOnly;
 			SurfaceName = cHitBox.m_sSurfaceProperty;
 
-			Bone = bones.GetBone( cHitBox.m_sBoneName );
+			Bone = bones.GetBone( (StringToken)cHitBox.m_sBoneName );
 
 			Shape = cHitBox.m_nShapeType switch
 			{

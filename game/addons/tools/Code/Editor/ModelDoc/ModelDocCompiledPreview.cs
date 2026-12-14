@@ -1006,7 +1006,7 @@ internal sealed class ModelDocCompiledPreview : Panel
 	// Bone bodies follow the animated bone. Static bodies sit at their own transform in model space.
 	private static Transform BodyTransform( Model model, SceneModel sceneModel, PhysicsBody body )
 	{
-		var bone = string.IsNullOrEmpty( body.BoneName ) ? null : model.Bones.GetBone( body.BoneName );
+		var bone = string.IsNullOrEmpty( body.BoneName ) ? null : model.Bones.GetBone( (StringToken)body.BoneName );
 		return bone is null ? sceneModel.Transform.ToWorld( body.Transform ) : sceneModel.GetBoneWorldTransform( bone.Index );
 	}
 

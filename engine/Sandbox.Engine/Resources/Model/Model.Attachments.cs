@@ -47,7 +47,7 @@ public class ModelAttachments
 				var rotation = a.GetInfluenceRotation( 0 );
 
 				LocalTransform = new Transform( offset, rotation );
-				Bone = model.Bones.AllBones.FirstOrDefault( x => x.IsNamed( boneName ) );
+				Bone = model.Bones.GetBone( (StringToken)boneName );
 			}
 		}
 

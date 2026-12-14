@@ -105,7 +105,7 @@ partial class ModelRenderer
 	{
 		foreach ( var bone in model.Bones.AllBones )
 		{
-			if ( target.Bones.GetBone( bone.Name ) is not { } shared )
+			if ( target.Bones.GetBone( bone.NameToken ) is not { } shared )
 				continue;
 
 			var offset = shared.LocalTransform.ToWorld( bone.LocalTransform.ToLocal( global::Transform.Zero ) );
@@ -204,7 +204,7 @@ partial class SkinnedModelRenderer
 	{
 		for ( var b = bone; b is not null && target is not null; b = b.Parent )
 		{
-			if ( target.Bones.HasBone( b.Name ) ) return b;
+			if ( target.Bones.HasBone( b.NameToken ) ) return b;
 		}
 
 		return bone;

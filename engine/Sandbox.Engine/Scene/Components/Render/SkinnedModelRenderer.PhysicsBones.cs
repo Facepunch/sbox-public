@@ -250,7 +250,7 @@ partial class SkinnedModelRenderer
 
 			foreach ( var part in physics.Parts )
 			{
-				var bone = bones.GetBone( part.BoneName );
+				var bone = bones.GetBone( (StringToken)part.BoneName );
 
 				if ( _renderer.TryGetBoneTransform( bone, out var boneWorld ) )
 					boneWorld = worldUnscaled.ToWorld( world.ToLocal( boneWorld ) );
@@ -266,7 +266,7 @@ partial class SkinnedModelRenderer
 					AngularDamping = part.AngularDamping,
 					Mass = part.Mass,
 					MassCenter = part.MassCenterOverride,
-					BodyType = targetBones.HasBone( bone.Name ) ? PhysicsBodyType.Keyframed : PhysicsBodyType.Dynamic
+					BodyType = bone is not null && targetBones.HasBone( bone.NameToken ) ? PhysicsBodyType.Keyframed : PhysicsBodyType.Dynamic
 				};
 				if ( part.OverrideMassCenter )
 					settings.Flags |= PhysicsBodyCreationFlags.OverrideMassCenter;
@@ -284,10 +284,13 @@ partial class SkinnedModelRenderer
 				}
 				else
 				{
-					entry = new Body( body, bone.Index );
+					entry = new Body( body, bone?.Index ?? -1 );
 				}
 
-				boneToBody[bone.Index] = entry;
+				// Joints index every physics part, including parts with no render bone.
+				if ( bone is not null )
+					boneToBody[bone.Index] = entry;
+
 				_bodies.Add( entry );
 
 				foreach ( var sphere in part.Spheres )

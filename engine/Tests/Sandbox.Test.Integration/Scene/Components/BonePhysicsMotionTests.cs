@@ -7,6 +7,42 @@ namespace SceneTests.Components;
 [TestClass]
 public class BonePhysicsMotionTests
 {
+	static IEnumerable<Sandbox.Physics.PhysicsJoint> GetJoints( SkinnedModelRenderer.BonePhysics physics )
+	{
+		var field = typeof( SkinnedModelRenderer.BonePhysics ).GetField( "_joints", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
+		return (IEnumerable<Sandbox.Physics.PhysicsJoint>)field.GetValue( physics );
+	}
+
+	[TestMethod]
+	public void UnboundPhysicsPartsKeepTheirJointIndices()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var body = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+			body.Model = Model.Load( "models/citizen_human/human.vmdl" );
+
+			var builder = Model.Builder.AddBone( "head", Vector3.Zero, Rotation.Identity );
+			builder.AddBody( 1 ).AddSphere( new Sphere( Vector3.Zero, 1 ) );
+			builder.AddBody( 1, boneName: "head" ).AddSphere( new Sphere( Vector3.Zero, 1 ) );
+			builder.AddFixedJoint( 0, 1 );
+
+			var child = new GameObject( body.GameObject, true ).AddComponent<SkinnedModelRenderer>();
+			child.Model = builder.Create();
+			Assert.IsNull( child.Model.Bones.GetBone( (StringToken)child.Model.Physics.Parts[0].BoneName ) );
+			child.BoneMergeTarget = body;
+			Assert.IsNotNull( child.Physics );
+			var joint = GetJoints( child.Physics ).Single();
+			Assert.AreEqual( PhysicsBodyType.Dynamic, joint.Point1.Body.BodyType );
+			Assert.AreEqual( PhysicsBodyType.Keyframed, joint.Point2.Body.BodyType );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	public void RigidCosmeticWeldsKeepTheirAuthoredTargetPose()
 	{
@@ -21,8 +57,7 @@ public class BonePhysicsMotionTests
 			hat.Model = Model.Load( "models/clothing/seasonal/2026/easter_bunny/easter_bunny_hat/easter_bunny_hat_male.vmdl" );
 			hat.BoneMergeTarget = body;
 
-			var field = typeof( SkinnedModelRenderer.BonePhysics ).GetField( "_joints", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
-			var joints = ((IEnumerable<Sandbox.Physics.PhysicsJoint>)field.GetValue( hat.Physics )).ToArray();
+			var joints = GetJoints( hat.Physics ).ToArray();
 			Assert.AreEqual( hat.Model.Physics.Joints.Count, joints.Length );
 			var point = new Transform( new Vector3( 3, 5, 7 ), Rotation.From( 20, 30, 40 ) );
 			for ( int i = 0; i < joints.Length; ++i )
@@ -84,10 +119,10 @@ public class BonePhysicsMotionTests
 				body.WorldPosition = new Vector3( 64 * (MathF.Cos( angle ) - 1), 64 * MathF.Sin( angle ), 0 );
 				body.WorldRotation = Rotation.FromYaw( angle * 180 / MathF.PI );
 				scene.GameTick( 1.0 / fps );
-				Assert.IsTrue( hat.TryGetBoneTransform( "head", out var head ) );
+				Assert.IsTrue( hat.TryGetBoneTransform( (StringToken)"head", out var head ) );
 				foreach ( var name in new[] { "left_ear_04", "right_ear_04" } )
 				{
-					Assert.IsTrue( hat.TryGetBoneTransform( name, out var tip ) );
+					Assert.IsTrue( hat.TryGetBoneTransform( (StringToken)name, out var tip ) );
 					var position = head.PointToLocal( tip.Position );
 					if ( frame >= 11 * fps && previous.TryGetValue( name, out var last ) )
 						peak = Math.Max( peak, position.Distance( last ) );
@@ -166,8 +201,8 @@ public class BonePhysicsMotionTests
 				scene.GameTick( 1.0 / 75 );
 				foreach ( var part in physics.Parts )
 				{
-					var bone = hair.Model.Bones.GetBone( part.BoneName );
-					if ( bone.Parent is null || body.Model.Bones.HasBone( bone.Name ) ) continue;
+					var bone = hair.Model.Bones.GetBone( (StringToken)part.BoneName );
+					if ( bone.Parent is null || body.Model.Bones.HasBone( (StringToken)bone.Name ) ) continue;
 
 					Assert.IsTrue( hair.TryGetBoneTransform( bone, out var child ) );
 					Assert.IsTrue( hair.TryGetBoneTransform( bone.Parent, out var parent ) );
@@ -218,8 +253,8 @@ public class BonePhysicsMotionTests
 				scene.GameTick( 1.0 / fps );
 
 				if ( frame < fps || frame % (fps / sampleRate) != 0 ) continue;
-				Assert.IsTrue( hair.TryGetBoneTransform( "left_03", out var tip ) );
-				Assert.IsTrue( hair.TryGetBoneTransform( "head", out var head ) );
+				Assert.IsTrue( hair.TryGetBoneTransform( (StringToken)"left_03", out var tip ) );
+				Assert.IsTrue( hair.TryGetBoneTransform( (StringToken)"head", out var head ) );
 				var length = head.Position.Distance( tip.Position );
 				if ( frame == fps ) restLength = length;
 				else tips.Add( body.WorldTransform.PointToLocal( tip.Position ) );

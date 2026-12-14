@@ -1019,7 +1019,7 @@ public class ModelBuilderTests
 			Assert.AreEqual( 1, nativeSet.numhitboxes() );
 			Assert.AreEqual( (ushort)1, nativeSet.pHitbox( 0 ).m_nHitBoxIndex );
 			renderer.Enabled = true;
-			var bone = renderer.Model.Bones.GetBone( "head" );
+			var bone = renderer.Model.Bones.GetBone( (StringToken)"head" );
 			renderer.SceneModel.UpdateToBindPose();
 			var hitboxes = go.AddComponent<ModelHitboxes>();
 			hitboxes.Renderer = renderer;

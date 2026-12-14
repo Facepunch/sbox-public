@@ -84,8 +84,8 @@ internal static class ModelDocWizards
 
 				var oldBone = ModelDocKv3Read.String( node, "parent_bone" );
 				var hasParent = !string.IsNullOrWhiteSpace( oldBone );
-				var oldParent = hasParent ? model.Bones.GetBone( oldBone ) : null;
-				var newParent = model.Bones.GetBone( bone );
+				var oldParent = hasParent ? model.Bones.GetBone( (StringToken)oldBone ) : null;
+				var newParent = model.Bones.GetBone( (StringToken)bone );
 				if ( newParent is null || (hasParent && oldParent is null) )
 				{
 					status( "Both attachment bones must exist in the compiled model." );
@@ -212,7 +212,7 @@ internal static class ModelDocWizards
 		if ( string.IsNullOrWhiteSpace( boneName ) )
 			return null;
 
-		var bone = model.Bones.GetBone( boneName );
+		var bone = model.Bones.GetBone( (StringToken)boneName );
 		return bone is null ? null : GetBindPose( bone );
 	}
 
@@ -504,7 +504,7 @@ internal static class ModelDocWizards
 				if ( string.IsNullOrWhiteSpace( element.BoneName ) || existing.Contains( element.BoneName ) )
 					continue;
 
-				var bone = model.Bones.GetBone( element.BoneName );
+				var bone = model.Bones.GetBone( (StringToken)element.BoneName );
 				if ( bone is null )
 					continue;
 
@@ -517,7 +517,7 @@ internal static class ModelDocWizards
 					!byElement.TryGetValue( element.ParentElementId, out var parentBoneName ) )
 					continue;
 
-				var parentBone = model.Bones.GetBone( parentBoneName );
+				var parentBone = model.Bones.GetBone( (StringToken)parentBoneName );
 				if ( parentBone is null )
 					continue;
 
@@ -771,7 +771,7 @@ internal static class ModelDocWizards
 	private static BBox ComputeHitboxBounds( Model model, string boneName )
 	{
 		var bounds = new BBox( new Vector3( -0.5f ), new Vector3( 0.5f ) );
-		var bone = model.Bones.GetBone( boneName );
+		var bone = model.Bones.GetBone( (StringToken)boneName );
 		if ( bone is null )
 			return bounds;
 

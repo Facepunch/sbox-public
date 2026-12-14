@@ -430,16 +430,15 @@ public class ClothingScene
 		if ( fullOutfit )
 			return points.Select( p => renderer.WorldTransform.PointToWorld( p ) );
 
-		var boneName = mode switch
+		StringToken boneName = mode switch
 		{
 			Clothing.IconSetup.IconModes.Hand or Clothing.IconSetup.IconModes.Wrist => FrameLeftHand( renderer ) ? "hand_L" : "hand_R",
 			Clothing.IconSetup.IconModes.Foot => "foot_L",
 			Clothing.IconSetup.IconModes.Head or Clothing.IconSetup.IconModes.Eyes or Clothing.IconSetup.IconModes.Mouth or Clothing.IconSetup.IconModes.Ear => "head",
 			_ => renderer.Model.Bounds.Center.y > 0 ? "hand_L" : "hand_R"
 		};
-		if ( renderer.Model.Bones.HasBone( boneName ) && renderer.TryGetBoneTransform( boneName, out var posed ) )
+		if ( renderer.Model.TryGetBoneTransform( boneName, out var bind ) && renderer.TryGetBoneTransform( boneName, out var posed ) )
 		{
-			var bind = renderer.Model.GetBoneTransform( boneName );
 			return points.Select( p => posed.PointToWorld( bind.PointToLocal( p ) ) );
 		}
 

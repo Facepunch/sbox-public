@@ -477,7 +477,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 
 		foreach ( var bone in model.Bones.AllBones )
 		{
-			if ( !target.Bones.HasBone( bone.Name ) )
+			if ( !target.Bones.HasBone( bone.NameToken ) )
 				return false;
 		}
 

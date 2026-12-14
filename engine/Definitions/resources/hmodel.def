@@ -242,6 +242,8 @@ native class CModel as NativeEngine.IModel
 
 	int NumBones();
 	int FindBoneIndex( string name );
+	[nogc]
+	int FindBoneIndexByHash( uint name );
 	stable string boneName( int iBone );
 	int boneParent( int iBone );
 	Transform GetBoneTransform( int iBone );
