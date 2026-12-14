@@ -84,6 +84,10 @@ public class GameShaderArchiveTests
 			File.WriteAllBytes( compiled, outdated );
 			Assert.ThrowsException<ShaderVersionException>( () => new PrecompiledShaderModules().Describe( compiled ), "The desktop reader never rebuilds." );
 			var upgrades = Path.Combine( folder, "upgrades" );
+			// A temporary IO failure must not poison this shader's upgrade for the rest of the process.
+			File.WriteAllText( upgrades, "blocked cache directory" );
+			Assert.ThrowsException<IOException>( () => GameShaderArchives.Load( compiled, new PrecompiledShaderModules().Describe, () => game, log.Add, upgrades ) );
+			File.Delete( upgrades );
 			log.Clear();
 			string replacement = null;
 			var runtime = new PrecompiledShaderModules();
@@ -102,13 +106,21 @@ public class GameShaderArchiveTests
 			Assert.AreEqual( stamp, File.GetLastWriteTimeUtc( replacement ) );
 			Assert.AreEqual( 1, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "Repeated loads reuse the replacement." );
 
+			// Damage only the derived executable, then reload with a fresh runtime reader.
+			File.WriteAllBytes( replacement, [1, 2, 3] );
+			var repairedRuntime = new PrecompiledShaderModules();
+			var repaired = GameShaderArchives.Load( compiled, path => repairedRuntime.Describe( path, compiled ), () => game, log.Add, upgrades );
+			CollectionAssert.AreEqual( expectedSpirv, repairedRuntime.Compile( repaired, repaired.Modes.Single(), [], null, null ).Compute.Spirv );
+			CollectionAssert.AreEqual( outdated, File.ReadAllBytes( compiled ), "Repair must not modify the downloaded artifact." );
+			Assert.AreEqual( 2, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ) );
+
 			var corruptSource = outdated.ToArray();
 			var sourceAt = corruptSource.AsSpan().IndexOf( Encoding.UTF8.GetBytes( "IncludedValue" ) );
 			Assert.IsTrue( sourceAt >= 0 && sourceAt < 16 + BinaryPrimitives.ReadInt32LittleEndian( corruptSource.AsSpan( 12 ) ), "Local source is embedded in the stable envelope." );
 			corruptSource[sourceAt] ^= 1;
 			File.WriteAllBytes( compiled, corruptSource );
 			Assert.ThrowsException<InvalidDataException>( () => GameShaderArchives.Load( compiled, new PrecompiledShaderModules().Describe, () => game, log.Add, upgrades ) );
-			Assert.AreEqual( 1, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "Damaged embedded source must not be compiled." );
+			Assert.AreEqual( 2, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "Damaged embedded source must not be compiled." );
 		}
 		finally
 		{

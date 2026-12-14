@@ -45,7 +45,17 @@ internal static class GameShaderArchives
 		var versions = $"{PrecompiledShaderArchive.Version}:{ShaderFile.AbiVersion}:{OfflineShaders.CookVersion}:{CompileCache.Identity( native )}";
 		var key = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( identity + ":" + versions ) ) ).ToLowerInvariant();
 		var folder = Path.Combine( cacheFolder ?? Path.Combine( game, ".source2", "shader-upgrades" ), key );
-		return upgrades.GetOrAdd( folder, _ => new Lazy<string>( () => Build( path, bytes, folder, game, native, log ), LazyThreadSafetyMode.ExecutionAndPublication ) ).Value;
+		var upgrade = upgrades.GetOrAdd( folder, _ => new Lazy<string>( () => Build( path, bytes, folder, game, native, log ), LazyThreadSafetyMode.ExecutionAndPublication ) );
+		try
+		{
+			return upgrade.Value;
+		}
+		finally
+		{
+			// Share in-flight builds, not failures or unchecked output paths. The disk cache is
+			// validated on later loads; an older waiter must not remove a newer attempt.
+			upgrades.TryRemove( new KeyValuePair<string, Lazy<string>>( folder, upgrade ) );
+		}
 	}
 
 	static string Build( string original, byte[] bytes, string folder, string game, string native, Action<string> log )
@@ -53,8 +63,17 @@ internal static class GameShaderArchives
 		var output = Path.Combine( folder, Path.GetFileName( original ) );
 		if ( File.Exists( output ) )
 		{
-			PrecompiledShaderArchive.Load( output );
-			return output;
+			try
+			{
+				PrecompiledShaderArchive.Load( output );
+				return output;
+			}
+			catch ( Exception error ) when ( error is InvalidDataException or ShaderVersionException )
+			{
+				// Only this derived cache file is disposable. The original already passed the
+				// version-mismatch gate and its source envelope is verified again below.
+				File.Delete( output );
+			}
 		}
 		Directory.CreateDirectory( folder );
 		// SourceOf reads this immutable snapshot, so a package update cannot mix one archive's key with another's source.
