@@ -170,9 +170,54 @@ public sealed class ModelDocPresenter
 
 		Edit( $"Add {serializedClass}", document =>
 		{
-			var created = document.CreateNode( serializedClass, ResolveCreationParent( serializedClass ) );
+			var target = ResolveCreationParent( serializedClass );
+			var created = document.CreateNode( serializedClass, target );
+			if ( serializedClass == "LODGroup" )
+				InitializeLod( created, target );
 			SelectedPath = created.Path;
 		} );
+	}
+
+	internal IReadOnlyList<string> RenderMeshNames()
+	{
+		if ( Document is null )
+			return [];
+
+		// Match GetAllRenderMeshNodesInDocument's fallback names for unnamed meshes.
+		var unnamed = 0;
+		return Document.RootNode.SelfAndDescendants()
+			.Where( x => x.ClassName is "RenderMeshList" or "Prefab" )
+			.SelectMany( x => x.ClassName == "Prefab" ? GetPrefabContents( x ) : x.Children )
+			.SelectMany( x => x.SelfAndDescendants() )
+			.Where( x => x.Schema is { } schema && Document.Schema.GetBaseChain( schema.ClassName )
+				.Any( type => type.Namespace == ModelDocNamespace.RenderMesh || type.SerializedName is "Primitive" or "RenderPrimitiveMesh" ) )
+			.Where( x => !x.TryGetMember( "disabled", out var value ) || value is not Kv3BooleanValue { Value: true } )
+			.Select( x => x.Name.Length > 0 ? x.Name : $"unnamed_{++unnamed}" )
+			.Distinct( StringComparer.OrdinalIgnoreCase )
+			.ToArray();
+	}
+
+	private void InitializeLod( ModelDocNode created, ModelDocNode parent )
+	{
+		var levels = parent.Children.Where( x => x.ClassName == "LODGroup" && !ReferenceEquals( x.Value, created.Value ) ).ToArray();
+		var previous = levels.MaxBy( x => ModelDocKv3Read.Number( x, "switch_threshold" ) );
+		if ( previous is not null )
+			created.SetMember( "switch_threshold", new Kv3DoubleValue( ModelDocKv3Read.Number( previous, "switch_threshold" ) + 50 ) );
+
+		// The compiler ignores a lone level, then hides unassigned meshes as soon as a second exists.
+		if ( previous is not null && previous.TryGetMember( "meshes", out var meshes ) && meshes is Kv3ArrayValue { Values.Count: > 0 } )
+		{
+			created.SetMember( "meshes", meshes.Clone() );
+			return;
+		}
+
+		var all = new Kv3ArrayValue( RenderMeshNames().Select( name => new Kv3StringValue( name ) ) );
+		if ( all.Values.Count == 0 )
+			return;
+
+		if ( levels.Length == 1 && !previous.TryGetMember( "meshes", out _ ) )
+			previous.SetMember( "meshes", all.Clone() );
+		created.SetMember( "meshes", all );
 	}
 
 	public void DeleteSelected()
@@ -834,6 +879,8 @@ public static class ModelDocPropertyAdapter
 			[("DefaultMaterialGroup", "global_default_material")] = new Kv3StringValue( "" ),
 			[("DefaultMaterialGroup", "remaps")] = new Kv3ArrayValue(),
 			[("MaterialGroup", "remaps")] = new Kv3ArrayValue(),
+			[("LODGroup", "meshes")] = new Kv3ArrayValue(),
+			[("LODGroupAll", "meshes")] = new Kv3ArrayValue(),
 			[("PhysicsMeshFile", "import_filter")] = new Kv3ObjectValue(),
 			[("PhysicsHullFile", "import_filter")] = new Kv3ObjectValue(),
 			[("PhysicsHullFile", "faceMergeAngle")] = new Kv3DoubleValue( 10 ),

@@ -70,6 +70,7 @@ internal sealed class ModelDocSerializedObject : SerializedObject
 		["placement_attach"] = ("placement_mode", "attachment", true),
 		["up_vector"] = ("up_type", 2, false),
 		["mass_center_override"] = ("use_mass_center_override", true, true),
+		["meshes"] = ("auto_simplify_mode", 1, false),
 		["auto_reduction"] = ("auto_simplify_mode", 0, false),
 		["auto_max_error"] = ("auto_simplify_mode", 0, false),
 		["auto_regularize"] = ("auto_simplify_mode", 0, false),

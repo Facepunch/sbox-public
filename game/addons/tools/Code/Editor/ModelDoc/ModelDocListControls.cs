@@ -1,6 +1,5 @@
 using Sandbox.ModelDoc.Document;
 using Sandbox.ModelDoc.Editing;
-using Sandbox.ModelDoc.Schema;
 using Sandbox.UI.Construct;
 using TextEntry = Sandbox.UI.TextEntry;
 
@@ -8,19 +7,6 @@ namespace Editor.ModelDoc;
 
 internal static class ModelDocListControls
 {
-	public static IEnumerable<string> RenderMeshNames( ModelDocPresenter presenter )
-	{
-		if ( presenter?.Document?.RootNode is not { } root )
-			return [];
-
-		return root.SelfAndDescendants()
-			.SelectMany( x => ModelDocPrefabs.IsPrefab( x ) ? presenter.GetPrefabContents( x ).SelectMany( c => c.SelfAndDescendants() ) : [x] )
-			.Where( x => x.Schema?.Namespace == ModelDocNamespace.RenderMesh )
-			.Select( x => x.Name )
-			.Where( x => x.Length > 0 )
-			.Distinct( StringComparer.OrdinalIgnoreCase );
-	}
-
 	public static Kv3Value Value( SerializedProperty property ) =>
 		property is ModelDocSerializedProperty { Node: { } node } && node.TryGetMember( property.Name, out var value ) ? ModelDocKv3Bridge.Unwrap( value ) : null;
 
@@ -127,7 +113,9 @@ internal sealed class ModelDocMeshNamesControl : BaseControl
 			return;
 
 		var listed = ModelDocListControls.Value( property ) is Kv3ArrayValue array ? array.Values.OfType<Kv3StringValue>().Select( x => x.Value ).ToList() : [];
-		var known = ModelDocListControls.RenderMeshNames( (property as ModelDocSerializedProperty)?.Presenter ).ToList();
+		var known = (property as ModelDocSerializedProperty)?.Presenter.RenderMeshNames() ?? [];
+		if ( known.Count == 0 )
+			Add.Label( "Add a mesh under Render Meshes to make it available here.", "muted" );
 		var names = known.Concat( listed.Where( x => !known.Contains( x, StringComparer.OrdinalIgnoreCase ) ) ).ToList();
 
 		void Write( IEnumerable<string> values )

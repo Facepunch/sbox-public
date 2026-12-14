@@ -352,6 +352,70 @@ public class ModelDocSheetPresentationTests
 		Assert.AreEqual( 2.5d, ((Kv3DoubleValue)Find( document, "PhysicsShapeCapsule" ).GetMember( "radius" )).Value );
 	}
 
+	[DataTestMethod]
+	[DataRow( "LODGroup" )]
+	[DataRow( "LODGroupAll" )]
+	public void LodMeshChecklistIsAvailableWithoutAnExistingList( string className )
+	{
+		var document = Parse( $$"""
+			{ _class = "LODGroupList" children = [ { _class = "{{className}}" } ] }
+			""" );
+		var before = document.Serialize();
+		var (_, sheet) = Sheet( document, Find( document, className ) );
+		Assert.AreEqual( typeof( ModelDocMeshNameList ), sheet.GetProperty( "meshes" ).PropertyType );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[TestMethod]
+	public void AddingSecondLodFillsMissingFirstListInTheSameUndoStep()
+	{
+		var document = Parse( """
+			{ _class = "RenderMeshList" children = [ { _class = "RenderMeshFile" name = "paper_crown" } ] },
+			{ _class = "LODGroupList" children = [ { _class = "LODGroup" switch_threshold = 0.0 } ] }
+			""" );
+		var before = document.Serialize();
+		var presenter = new ModelDocPresenter( document );
+		presenter.Select( Find( document, "LODGroup" ).Path );
+		presenter.AddNode( "LODGroup" );
+		var levels = Find( document, "LODGroupList" ).Children;
+		Assert.AreEqual( 2, levels.Count );
+		foreach ( var level in levels )
+		{
+			var meshes = (Kv3ArrayValue)level.GetMember( "meshes" );
+			Assert.AreEqual( "paper_crown", ((Kv3StringValue)meshes.Values.Single()).Value );
+		}
+		Assert.IsTrue( presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[TestMethod]
+	public void NewLodsStartVisibleAndCanBeEditedIndependently()
+	{
+		var document = Parse( """
+			{ _class = "RenderMeshList" children = [
+				{ _class = "RenderMeshFile" name = "crown" },
+				{ _class = "RenderPrimitiveBox" }
+			] }
+			""" );
+		var presenter = new ModelDocPresenter( document );
+		presenter.AddNode( "LODGroup" );
+		var first = presenter.SelectedNode;
+		var meshes = (Kv3ArrayValue)first.GetMember( "meshes" );
+		CollectionAssert.AreEqual( new[] { "crown", "unnamed_1" }, meshes.Values.Cast<Kv3StringValue>().Select( x => x.Value ).ToArray() );
+		presenter.SetNodeProperty( first, "meshes", new Kv3ArrayValue( [new Kv3StringValue( "crown" )] ) );
+		presenter.FinishContinuousEdit();
+		var before = document.Serialize();
+
+		presenter.AddNode( "LODGroup" );
+		var second = presenter.SelectedNode;
+		Assert.AreEqual( 50f, ModelDocKv3Read.Number( second, "switch_threshold" ) );
+		var copied = (Kv3ArrayValue)second.GetMember( "meshes" );
+		Assert.AreEqual( "crown", ((Kv3StringValue)copied.Values.Single()).Value );
+		Assert.AreNotSame( first.GetMember( "meshes" ), copied );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
 	[TestMethod]
 	public void LodGroupShowsItsAutoSimplifySettingsGatedOnTheMode()
 	{
@@ -372,6 +436,10 @@ public class ModelDocSheetPresentationTests
 		sheet.GetProperty( "auto_simplify_mode" ).SetValue( 1 );
 		presenter.FinishContinuousEdit();
 		Assert.IsTrue( reduction.ShouldShow() );
+		Assert.IsFalse( sheet.GetProperty( "meshes" ).ShouldShow() );
+		sheet.GetProperty( "auto_simplify_mode" ).SetValue( 2 );
+		presenter.FinishContinuousEdit();
+		Assert.IsTrue( sheet.GetProperty( "meshes" ).ShouldShow() );
 		Assert.IsFalse( sheet.Any( x => x.Name is "node_name" or "disabled" ) );
 	}
 
