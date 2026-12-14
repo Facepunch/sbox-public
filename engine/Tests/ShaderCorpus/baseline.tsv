@@ -28,6 +28,7 @@ core/passes/frame/fsr1_rcas.shader	ok
 core/passes/frame/line_cs.shader	ok
 core/passes/frame/morph_composite.shader	ok
 core/passes/frame/motion_vectors.shader	ok
+core/passes/frame/msaa_resolve_cs.shader	ok
 core/passes/frame/occlusion_cull_cs.shader	ok
 core/passes/frame/skinning_cs.shader	ok
 core/passes/frame/sort_cs.shader	ok

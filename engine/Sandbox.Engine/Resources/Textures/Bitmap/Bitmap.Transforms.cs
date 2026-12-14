@@ -52,7 +52,12 @@ public partial class Bitmap
 
 			var sampling = smooth ? new SKSamplingOptions( SKFilterMode.Linear, SKMipmapMode.Linear ) : SKSamplingOptions.Default;
 
-			var newBitmap = _bitmap.Resize( info, sampling );
+			// Filter premultiplied, or transparent texels darken the edges
+			using var premultiplied = new SKBitmap( _bitmap.Info.WithAlphaType( SKAlphaType.Premul ) );
+			_bitmap.PeekPixels().ReadPixels( premultiplied.PeekPixels() );
+			using var scaled = premultiplied.Resize( info.WithAlphaType( SKAlphaType.Premul ), sampling );
+			var newBitmap = new SKBitmap( info );
+			scaled.PeekPixels().ReadPixels( newBitmap.PeekPixels() );
 			return new Bitmap( newBitmap );
 		}
 	}

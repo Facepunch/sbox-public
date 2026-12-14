@@ -225,12 +225,16 @@ internal abstract class GpuContext : IDisposable
 	/// <summary>The final colour target and whether it's written through an sRGB view.</summary>
 	public abstract GpuTexture OutputColor( in RenderOutput output, out bool srgbWrite );
 
-	/// <summary>Resolve bound MSAA colour into <see cref="ViewTarget.Resolved"/>.</summary>
+	/// <summary>
+	/// Resolve bound MSAA colour into <see cref="ViewTarget.Resolved"/>. HDR colour weights each sample by its tonemapped
+	/// brightness at the bound view constants' exposure (Karis); other colour is averaged.
+	/// </summary>
 	public abstract void Resolve( in RenderOutput output );
 
 	/// <summary>
 	/// Resolve a multisampled texture output's scratch into the texture over <paramref name="viewport"/>, the view's: the rest
-	/// of the texture keeps what it holds, as a single-sampled output's copy leaves it (<see cref="CopyToOutput"/>).
+	/// of the texture keeps what it holds, as a single-sampled output's copy leaves it (<see cref="CopyToOutput"/>). The scratch
+	/// holds what draws after post processing, already tonemapped, so its samples are averaged.
 	/// </summary>
 	public abstract void ResolveScratch( in RenderOutput output, RectInt viewport );
 
@@ -674,7 +678,7 @@ internal abstract class GpuContext : IDisposable
 
 	/// <summary>
 	/// Allow one lazy frame copy for this translucent layer; with <paramref name="madeBefore"/>, an earlier part of the layer
-	/// made it, and its first reader here only binds it.
+	/// made it, and its first reader here only binds it. A multisampled frame resolves into it as <see cref="Resolve"/> resolves it.
 	/// </summary>
 	public abstract void BeginFrameBufferReads( GpuTexture copy, Rect viewport, bool madeBefore = false );
 

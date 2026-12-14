@@ -1566,7 +1566,8 @@ internal sealed partial class BackendContext : GpuContext
 	public override void Resolve( in RenderOutput output )
 	{
 		if ( recording is null || output.Target is not { Samples: > 1 } target ) return;
-		ResolveInto( target.Color as BackendTexture, target.Resolved as BackendTexture );
+		var (source, destination) = (target.Color as BackendTexture, target.Resolved as BackendTexture);
+		if ( !ResolveWeighted( source, destination, 0, 0 ) ) ResolveInto( source, destination );
 	}
 
 	public override void ResolveScratch( in RenderOutput output, RectInt viewport )
@@ -1619,15 +1620,18 @@ internal sealed partial class BackendContext : GpuContext
 		if ( !frameBufferMadeBefore && !(masked && CopyFrameBufferMasked( source, copy, viewport )) )
 		{
 			int x = (int)viewport.Left, y = (int)viewport.Top;
-			CloseScope();
-			Transition( source, ImageLayout.CopySource, always: true );
-			Transition( copy, ImageLayout.CopyDestination, always: true );
-			if ( source.Samples > 1 )
-				List.ResolveTexture( source.Handle, copy.Handle, (x, y, copy.Width, copy.Height) );
-			else if ( source.Format == copy.Format )
-				List.CopyTextureRegion( source.Handle, copy.Handle, x, y, 0, 0, copy.Width, copy.Height );
-			else
-				List.Blit( source.Handle, (x, y, copy.Width, copy.Height), copy.Handle, (0, 0, copy.Width, copy.Height), Filter.Nearest );
+			if ( !ResolveWeighted( source, copy, x, y ) )
+			{
+				CloseScope();
+				Transition( source, ImageLayout.CopySource, always: true );
+				Transition( copy, ImageLayout.CopyDestination, always: true );
+				if ( source.Samples > 1 )
+					List.ResolveTexture( source.Handle, copy.Handle, (x, y, copy.Width, copy.Height) );
+				else if ( source.Format == copy.Format )
+					List.CopyTextureRegion( source.Handle, copy.Handle, x, y, 0, 0, copy.Width, copy.Height );
+				else
+					List.Blit( source.Handle, (x, y, copy.Width, copy.Height), copy.Handle, (0, 0, copy.Width, copy.Height), Filter.Nearest );
+			}
 			if ( masked ) MaskFrameBufferCopy( copy, viewport, null );
 		}
 

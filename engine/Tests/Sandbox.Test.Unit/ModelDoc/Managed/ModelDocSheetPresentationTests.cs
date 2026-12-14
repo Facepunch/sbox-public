@@ -28,6 +28,178 @@ public class ModelDocSheetPresentationTests
 	}
 
 	[TestMethod]
+	public void ObsoleteConfigsRemainReadableButAreHiddenFromAddNode()
+	{
+		var document = Parse( """{ _class = "ConfigGroup" }""" );
+		var presenter = new ModelDocPresenter( document );
+		Assert.IsNotNull( Find( document, "ConfigGroup" ) );
+		var names = presenter.GetSearchableNodes().Select( x => x.SerializedName ).ToHashSet();
+		Assert.IsTrue( names.Contains( "PhysicsShapeBox" ) );
+		Assert.IsFalse( names.Overlaps( new[] { "ConfigGroup", "ConfigReference", "DynamicConfig", "EditorDynamicConfig" } ) );
+	}
+
+	[TestMethod]
+	public void LivePreviewFollowsEditsAndUndoButIgnoresSelection()
+	{
+		var document = Parse( """{ _class = "RenderMeshList" }""" );
+		var presenter = new ModelDocPresenter( document );
+		var changes = 0;
+		presenter.PreviewChanged += () => changes++;
+		presenter.Select( Find( document, "RenderMeshList" ).Path );
+		Assert.AreEqual( 0, changes );
+
+		presenter.AddNode( "RenderPrimitiveBox" );
+		Assert.AreEqual( 1, changes );
+		presenter.SetNodeProperty( presenter.SelectedNode, "dimensions", ModelDocKv3Bridge.FromClr( new Vector3( 7, 8, 9 ) ) );
+		Assert.AreEqual( 2, changes );
+		presenter.CancelContinuousEdit();
+		Assert.AreEqual( 3, changes );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.IsFalse( document.HasUnsavedEdits );
+		Assert.AreEqual( 4, changes );
+		Assert.IsTrue( presenter.Redo() );
+		Assert.AreEqual( 5, changes );
+	}
+
+	[TestMethod]
+	public void CommonChildrenFollowSelectionAndExistingDefaults()
+	{
+		var document = Parse( """{ _class = "MaterialGroupList" }, { _class = "PhysicsShapeList" }""" );
+		var presenter = new ModelDocPresenter( document );
+		string[] Common() => presenter.GetCommonChildren().Select( x => x.SerializedName ).ToArray();
+
+		presenter.Select( Find( document, "MaterialGroupList" ).Path );
+		CollectionAssert.Contains( Common(), "DefaultMaterialGroup" );
+		presenter.AddNode( "DefaultMaterialGroup" );
+		presenter.Select( Find( document, "MaterialGroupList" ).Path );
+		CollectionAssert.DoesNotContain( Common(), "DefaultMaterialGroup" );
+		CollectionAssert.Contains( Common(), "MaterialGroup" );
+
+		presenter.Select( Find( document, "PhysicsShapeList" ).Path );
+		CollectionAssert.Contains( Common(), "PhysicsShapeBox" );
+		CollectionAssert.DoesNotContain( Common(), "MaterialGroup" );
+	}
+
+	[TestMethod]
+	public void GroupMultipleNodesInTreeOrderAndMoveIntoExistingFolder()
+	{
+		var document = Parse( """
+			{ _class = "PhysicsShapeList" children = [
+				{ _class = "PhysicsShapeBox" name = "A" },
+				{ _class = "PhysicsShapeBox" name = "B" },
+				{ _class = "PhysicsShapeBox" name = "C" },
+				{ _class = "PhysicsShapeBox" name = "D" }
+			] }
+			""" );
+		var presenter = new ModelDocPresenter( document );
+		var before = document.Serialize();
+		var list = Find( document, "PhysicsShapeList" );
+		presenter.SelectMany( [list.Children[2].Path, list.Children[0].Path] );
+		Assert.IsTrue( presenter.TryGroupSelected( "Boxes" ) );
+		var folder = presenter.SelectedNode;
+		Assert.AreEqual( folder, list.Children[0] );
+		Assert.AreEqual( "AC", string.Concat( folder.Children.Select( x => x.Name ) ) );
+		presenter.SelectMany( [list.Children[2].Path, list.Children[1].Path] );
+		Assert.IsTrue( presenter.TryDropSelectionInFolder( list.Children[1], folder ) );
+		Assert.AreEqual( "ACBD", string.Concat( folder.Children.Select( x => x.Name ) ) );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[TestMethod]
+	public void GroupSelectsNewFolderForRename()
+	{
+		var document = Parse( """{ _class = "PhysicsShapeList" children = [ { _class = "PhysicsShapeBox" } ] }""" );
+		var presenter = new ModelDocPresenter( document );
+		presenter.Select( Find( document, "PhysicsShapeBox" ).Path );
+		Assert.IsTrue( presenter.TryGroupSelected( "New Folder" ) );
+		Assert.AreEqual( "New Folder", presenter.SelectedNodes.Single().Name );
+		presenter.RenameSelected( "Boxes" );
+		Assert.AreEqual( "Boxes", Find( document, "PhysicsShapeBox" ).Parent.Name );
+	}
+
+	[DataTestMethod]
+	[DataRow( 0, 1, true, "BAC" )]
+	[DataRow( 0, 2, false, "BAC" )]
+	[DataRow( 2, 0, false, "CAB" )]
+	[DataRow( 2, 0, true, "ACB" )]
+	[DataRow( 1, 0, true, "ABC" )]
+	public void DropBesideSiblingPreservesSelectionAndUndo( int source, int target, bool after, string expected )
+	{
+		var document = Parse( """
+			{ _class = "PhysicsShapeList" children = [
+				{ _class = "PhysicsShapeBox" name = "A" },
+				{ _class = "PhysicsShapeBox" name = "B" },
+				{ _class = "PhysicsShapeBox" name = "C" }
+			] }
+			""" );
+		var presenter = new ModelDocPresenter( document );
+		var children = Find( document, "PhysicsShapeList" ).Children;
+		var before = document.Serialize();
+		presenter.Select( children[source].Path );
+		presenter.MoveBeside( children[source], children[target], after );
+		Assert.AreEqual( expected, string.Concat( Find( document, "PhysicsShapeList" ).Children.Select( x => x.Name ) ) );
+		Assert.AreEqual( "ABC"[source].ToString(), presenter.SelectedNodes.Single().Name );
+		Assert.AreEqual( expected != "ABC", presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[DataTestMethod]
+	[DataRow( "DefaultMaterialGroup", true )]
+	[DataRow( "MaterialGroup", false )]
+	public void EmptyMaterialGroupOffersRemapsWithoutWritingDefaults( string className, bool isDefault )
+	{
+		var document = Parse( """{ _class = "MaterialGroupList" }""" );
+		var group = document.CreateNode( className, Find( document, "MaterialGroupList" ) );
+		var before = document.Serialize();
+		var (presenter, sheet) = Sheet( document, group );
+
+		Assert.AreEqual( typeof( ModelDocRemapList ), sheet.GetProperty( "remaps" ).PropertyType );
+		var toggle = sheet.GetProperty( "use_global_default" );
+		var material = sheet.GetProperty( "global_default_material" );
+		Assert.AreEqual( isDefault, toggle is not null );
+		Assert.AreEqual( isDefault, material is not null );
+		Assert.AreEqual( before, document.Serialize() );
+		if ( isDefault )
+		{
+			Assert.IsFalse( toggle.GetValue<bool>() );
+			Assert.IsFalse( material.ShouldShow() );
+			toggle.SetValue( true );
+			presenter.FinishContinuousEdit();
+			Assert.IsTrue( material.ShouldShow() );
+			Assert.IsTrue( presenter.Undo() );
+			Assert.AreEqual( before, document.Serialize() );
+		}
+	}
+
+	[TestMethod]
+	public void NewPhysicsBoxShowsDefaultGizmoUntilEdited()
+	{
+		var document = Parse( """{ _class = "PhysicsShapeList" }""" );
+		var box = document.CreateNode( "PhysicsShapeBox", Find( document, "PhysicsShapeList" ) );
+		var before = document.Serialize();
+		var (presenter, sheet) = Sheet( document, box );
+
+		Assert.IsTrue( ModelDocKv3Read.TryVector( box, "origin", out var origin ) );
+		Assert.AreEqual( Vector3.Zero, origin );
+		Assert.IsTrue( ModelDocKv3Read.TryVector( box, "angles", out _ ) );
+		Assert.IsTrue( ModelDocKv3Read.TryVector( box, "dimensions", out var dimensions ) );
+		Assert.AreEqual( Vector3.One * 10, dimensions );
+		Assert.AreEqual( sheet.GetProperty( "dimensions" ).GetValue<Vector3>(), dimensions );
+		Assert.IsFalse( ModelDocKv3Read.TryVector( document.RootNode, "dimensions", out _ ) );
+		Assert.AreEqual( before, document.Serialize() );
+
+		var edited = new Vector3( 3, 4, 5 );
+		sheet.GetProperty( "dimensions" ).SetValue( edited );
+		presenter.FinishContinuousEdit();
+		Assert.IsTrue( ModelDocKv3Read.TryVector( box, "dimensions", out var actual ) );
+		Assert.AreEqual( edited, actual );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[TestMethod]
 	public void EnumAttributesGetLabelledDropdownsInTheirStoredForm()
 	{
 		var document = Parse( """

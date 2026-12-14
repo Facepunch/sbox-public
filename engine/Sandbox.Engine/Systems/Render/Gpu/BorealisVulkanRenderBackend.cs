@@ -3408,6 +3408,17 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		context.Viewport = saved;
 	}
 
+	/// <summary>
+	/// Resolve multisampled HDR colour the next draws resolve (<see cref="ResolveColor"/>, a draw sampling its own target) weighted
+	/// by each sample's tonemapped brightness at <paramref name="viewConstants"/>' exposure, as Borealis resolves the frame
+	/// (<see cref="GraphicsContext.WeightedResolve"/>): a block's view constants inside it, null outside, where they average.
+	/// </summary>
+	internal void WeightResolves( byte[] viewConstants )
+	{
+		context.WeightedResolve = viewConstants is null ? null : Shader( "shaders/passes/frame/msaa_resolve_cs.shader" );
+		context.ResolveViewConstants = viewConstants;
+	}
+
 	[ThreadStatic] static Texture outputDepth;
 
 	/// <summary>

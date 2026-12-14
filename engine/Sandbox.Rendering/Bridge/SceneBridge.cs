@@ -1046,7 +1046,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		if ( depthTarget is not null && !depthTarget.IsValid ) return false;
 
 		if ( !Graphics.IsActive && depthTarget is null )
-			return RenderIntoTexture( gpu, camera, target, size ?? target.Size, setup, out viewData );
+			return RenderIntoTexture( gpu, camera, target, size ?? target.Size, setup, out viewData, setup.CaptureOwner );
 
 		if ( !Graphics.IsActive || rendering is not null )
 			return RenderAliasedCapture( camera, setup, target, depthTarget, out viewData );

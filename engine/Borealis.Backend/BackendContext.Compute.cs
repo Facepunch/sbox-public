@@ -166,9 +166,32 @@ internal sealed partial class BackendContext
 	static readonly StringToken MipLevel0 = new( "MipLevel0" ), MipLevel1 = new( "MipLevel1" ), TextureSize = new( "TextureSize" ), InvTextureSize = new( "InvTextureSize" ), DownsampleMethod = new( "D_DOWNSAMPLE_METHOD" );
 	static readonly StringToken MipRegion = new( "MipRegion" );
 	static readonly StringToken MaskOutput = new( "Output" ), MaskMip = new( "Mip" ), MaskSource = new( "MaskSource" ), MaskRegion = new( "MaskRegion" ), MaskCopies = new( "D_COPY" ), MaskSamples = new( "MaskSamples" );
+	static readonly StringToken ResolveSource = new( "ResolveSource" ), ResolveOutput = new( "ResolveOutput" ), ResolveRegion = new( "ResolveRegion" );
 
-	/// <summary>The frame buffer copy's mask, copy and downsample parameters, kept between frames.</summary>
-	readonly BackendParameters maskParameters = new(), copyParameters = new(), mipParameters = new(), tailMipParameters = new();
+	/// <summary>The frame buffer copy's mask, copy and downsample parameters, and the weighted resolve's, kept between frames.</summary>
+	readonly BackendParameters maskParameters = new(), copyParameters = new(), mipParameters = new(), tailMipParameters = new(), resolveParameters = new();
+
+	/// <summary>
+	/// Resolve multisampled HDR colour from (<paramref name="x"/>, <paramref name="y"/>) into the corner of
+	/// <paramref name="destination"/>'s first mip, each sample weighted by its tonemapped brightness at the view constants'
+	/// exposure (<c>msaa_resolve_cs</c>; Karis): an edge resolves to about what averaging after the tonemapper gives, not to
+	/// its brightest side. False, with nothing recorded, unless both are HDR colour, the source sampled and the destination
+	/// storage; the caller averages instead.
+	/// </summary>
+	bool ResolveWeighted( BackendTexture source, BackendTexture destination, int x, int y )
+	{
+		if ( source is not { Samples: > 1 } || destination is null || !source.Format.IsHdrColor() || !destination.Format.IsHdrColor() ) return false;
+		if ( (Gpu.InfoOf( source.Handle ).Usage & TextureUsage.Sampled) == 0 || (Gpu.InfoOf( destination.Handle ).Usage & TextureUsage.Storage) == 0 ) return false;
+		if ( device.MaterialFromShader( "shaders/passes/frame/msaa_resolve_cs.shader" ) is not BackendMaterial { Shader: not null } resolve ) return false;
+
+		int width = Math.Min( source.Width - x, destination.Width ), height = Math.Min( source.Height - y, destination.Height );
+		if ( width <= 0 || height <= 0 ) return true;
+
+		resolveParameters.Set( ResolveSource, source );
+		resolveParameters.Set( ResolveOutput, destination, 0 );
+		resolveParameters.Set( ResolveRegion, new Vector4( x, y, width, height ) );
+		return TryDispatch( resolve, resolveParameters, width, height, 1 );
+	}
 
 	/// <summary>
 	/// Combine the depth-aware mask and frame copy when the formats match. The shader resolves MSAA samples only where

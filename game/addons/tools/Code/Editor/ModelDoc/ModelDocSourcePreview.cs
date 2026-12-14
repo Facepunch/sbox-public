@@ -18,7 +18,7 @@ internal sealed partial class ModelDocPreview
 		if ( string.IsNullOrWhiteSpace( path ) )
 			return;
 
-		using var scope = Gizmo.Scope( "SourceReference" );
+		using var scope = Gizmo.Scope( "SourceReference", _modelObject.WorldTransform );
 		Gizmo.Draw.IgnoreDepth = true;
 
 		var bones = GetSourceSkeleton( path );
@@ -112,7 +112,7 @@ internal sealed partial class ModelDocPreview
 		if ( string.IsNullOrWhiteSpace( path ) || !IsMeshReference( node ) )
 			return;
 
-		using var scope = Gizmo.Scope( "SourceGeometry" );
+		using var scope = Gizmo.Scope( "SourceGeometry", _modelObject.WorldTransform );
 		Gizmo.Draw.IgnoreDepth = false;
 		Gizmo.Draw.Color = Color.Green.WithAlpha( 0.35f );
 		var toModel = SourceToModel( node );

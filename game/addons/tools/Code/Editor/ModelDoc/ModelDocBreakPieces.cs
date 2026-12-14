@@ -15,7 +15,7 @@ internal sealed partial class ModelDocPreview
 
 		foreach ( var piece in _presenter.Document.RootNode.SelfAndDescendants().Where( x => IsBreakPieceNode( x ) && x.ClassName != "BreakPieceList" ) )
 		{
-			var placement = GetBreakPiecePlacement( piece );
+			var placement = GetBreakPieceParent( piece ).PointToWorld( ModelDocKv3Read.Vector( piece, "offset", Vector3.Zero ) );
 			var isSelected = piece.Equals( selected );
 
 			Gizmo.Draw.Color = isSelected ? Color.Yellow : Color.Orange.WithAlpha( 0.5f );
@@ -27,33 +27,30 @@ internal sealed partial class ModelDocPreview
 		if ( !selected.TryGetMember( "offset", out _ ) )
 			return;
 
-		var origin = GetBreakPiecePlacement( selected );
+		var origin = ModelDocKv3Read.Vector( selected, "offset", Vector3.Zero );
+		using var parent = Gizmo.Scope( "Placement", GetBreakPieceParent( selected ).ToWorld( new Transform( origin ) ) );
 		if ( !Gizmo.Control.Position( "BreakPieceOffset", origin, out var moved ) )
 			return;
 
-		var delta = moved - origin;
-		var offset = ModelDocKv3Read.Vector( selected, "offset", Vector3.Zero ) + delta;
-
-		_presenter.SetNodeProperty( selected, "offset", ModelDocKv3Bridge.FromClr( offset ) );
+		_presenter.SetNodeProperty( selected, "offset", ModelDocKv3Bridge.FromClr( moved ) );
 	}
 
 	private static bool IsBreakPieceNode( ModelDocNode node ) =>
 		node is not null && node.ClassName.Contains( "BreakPiece", StringComparison.Ordinal );
 
-	private Vector3 GetBreakPiecePlacement( ModelDocNode piece )
+	private Transform GetBreakPieceParent( ModelDocNode piece )
 	{
-		var offset = ModelDocKv3Read.Vector( piece, "offset", Vector3.Zero );
 		var mode = ModelDocKv3Read.String( piece, "placement_mode" );
 
 		if ( mode.Equals( "bone", StringComparison.OrdinalIgnoreCase ) &&
 			BoneTransform( ModelDocKv3Read.String( piece, "placement_bone" ) ) is { } bone )
-			return bone.PointToWorld( offset );
+			return bone;
 
 		if ( mode.Equals( "attachment", StringComparison.OrdinalIgnoreCase ) &&
 			AttachmentTransform( ModelDocKv3Read.String( piece, "placement_attach" ) ) is { } attachment )
-			return attachment.PointToWorld( offset );
+			return attachment;
 
-		return offset;
+		return _modelObject.WorldTransform;
 	}
 
 	private Transform? AttachmentTransform( string name ) =>

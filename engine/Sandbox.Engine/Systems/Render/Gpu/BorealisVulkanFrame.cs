@@ -440,6 +440,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		view.Viewport = target.Viewport;
 		backend.LendNextBlock( list );
 		backend.DepthRange = target.MaxZ > target.MinZ ? (target.MinZ, target.MaxZ) : (0, 1);
+		backend.WeightResolves( viewConstants );
 		try
 		{
 			using var scope = Graphics.Scope.CreateOnView( backend, view );
@@ -490,6 +491,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 			}
 
 			backend.DepthRange = (0, 1);
+			backend.WeightResolves( null );
 			view.Msaa = MultisampleAmount.MultisampleNone;
 			context.Reclaim();
 		}

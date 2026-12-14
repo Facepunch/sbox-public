@@ -486,13 +486,12 @@ public sealed class GraphicsContext
 		EndScope();
 		Transition( Target, ImageLayout.CopySource );
 
-		// Blits require a single sample. Resolve directly when the destination matches the whole target.
+		// Blits require a single sample. Resolve directly when the destination matches the whole target and can take the resolve.
 		var source = Target;
 		var info = gpu.InfoOf( Target );
-		if ( info.Samples > 1 && ResolvesInto( info, destination ) )
+		if ( info.Samples > 1 && ResolvesInto( info, destination ) && (!Weighted( info ) || TakesWeighted( destination )) )
 		{
-			TransitionForWrite( destination, ImageLayout.CopyDestination );
-			List.ResolveTexture( Target, destination );
+			ResolveTarget( info, destination );
 			return;
 		}
 
@@ -527,17 +526,67 @@ public sealed class GraphicsContext
 				gpu.Destroy( resolvedTarget );
 			}
 
-			resolvedTarget = gpu.CreateTexture( TextureInfo.RenderTarget( info.Width, info.Height, info.Format, name: "Resolved target" ) );
+			resolvedTarget = gpu.CreateTexture( Resolvable( TextureInfo.RenderTarget( info.Width, info.Height, info.Format, name: "Resolved target" ) ) );
 			Track( resolvedTarget, ImageLayout.Undefined );
 			owned.Add( resolvedTarget );
 		}
 
 		resolvedUsed = System.Diagnostics.Stopwatch.GetTimestamp();
 		resolvedFrame = gpu.FrameNumber;
-		TransitionForWrite( resolvedTarget, ImageLayout.CopyDestination );
-		List.ResolveTexture( Target, resolvedTarget );
+		ResolveTarget( info, resolvedTarget );
 		Transition( resolvedTarget, ImageLayout.CopySource );
 		return resolvedTarget;
+	}
+
+	/// <summary>
+	/// The tonemap-weighted resolve (<c>msaa_resolve_cs</c>) a multisampled HDR colour target is resolved with, which weights
+	/// each sample by its brightness at <see cref="ResolveViewConstants"/>' exposure, so an edge resolves to about what averaging
+	/// after the tonemapper gives (Karis). Null, or a target that isn't HDR colour, resolves as the hardware averages.
+	/// </summary>
+	public ShaderFile WeightedResolve { get; set; }
+
+	/// <summary>The view constants (<c>PerViewConstantBuffer_t</c>) of the frame being drawn; null outside one, where targets resolve as the hardware averages.</summary>
+	public byte[] ResolveViewConstants { get; set; }
+
+	/// <summary>Whether the target (<paramref name="info"/>) is multisampled HDR colour <see cref="WeightedResolve"/> resolves.</summary>
+	bool Weighted( in TextureInfo info ) => WeightedResolve is not null && ResolveViewConstants is not null && info.Samples > 1 && IsHdrColor( info.Format ) && (info.Usage & TextureUsage.Sampled) != 0;
+
+	/// <summary>Whether <paramref name="destination"/> is HDR colour compute can write a weighted resolve into.</summary>
+	bool TakesWeighted( TextureHandle destination )
+	{
+		var to = gpu.InfoOf( destination );
+		return IsHdrColor( to.Format ) && (to.Usage & TextureUsage.Storage) != 0;
+	}
+
+	static bool IsHdrColor( Format format ) => format is Format.RGBA16Float or Format.RGBA32Float;
+
+	/// <summary>A texture this context resolves the target into, which compute writes when the resolve is weighted.</summary>
+	static TextureInfo Resolvable( TextureInfo info )
+	{
+		if ( IsHdrColor( info.Format ) ) info.Usage |= TextureUsage.Storage;
+		return info;
+	}
+
+	/// <summary>
+	/// Resolve the whole multisampled target (<paramref name="info"/>) into the first mip of <paramref name="destination"/>, its size:
+	/// weighted (<see cref="WeightedResolve"/>) where both can be, else the hardware's average. The destination's layout is tracked.
+	/// </summary>
+	void ResolveTarget( in TextureInfo info, TextureHandle destination )
+	{
+		if ( Weighted( info ) && TakesWeighted( destination ) )
+		{
+			var attributes = PassAttributes();
+			attributes.Set( "ResolveSource", Target );
+			attributes.Set( "ResolveOutput", destination );
+			attributes.Set( "ResolveRegion", 0, 0, info.Width, info.Height );
+			attributes.SetData( "PerViewConstantBuffer_t", ResolveViewConstants );
+			if ( Dispatch( WeightedResolve, attributes, info.Width, info.Height, 1 ) ) return;
+		}
+
+		EndScope();
+		Transition( Target, ImageLayout.CopySource );
+		TransitionForWrite( destination, ImageLayout.CopyDestination );
+		List.ResolveTexture( Target, destination );
 	}
 
 	/// <summary>Clip one viewport axis against both images. The viewport origin maps to destination texel zero.</summary>
@@ -587,7 +636,7 @@ public sealed class GraphicsContext
 				gpu.Destroy( targetCopy );
 			}
 
-			var copyInfo = TextureInfo.RenderTarget( info.Width, info.Height, info.Format, name: "Sampled target" );
+			var copyInfo = Resolvable( TextureInfo.RenderTarget( info.Width, info.Height, info.Format, name: "Sampled target" ) );
 			copyInfo.Mips = mips;
 			targetCopy = gpu.CreateTexture( copyInfo );
 			Track( targetCopy, ImageLayout.Undefined );
@@ -596,11 +645,11 @@ public sealed class GraphicsContext
 
 		copyUsed = System.Diagnostics.Stopwatch.GetTimestamp();
 		copyFrame = gpu.FrameNumber;
-		Transition( Target, ImageLayout.CopySource );
-		TransitionForWrite( targetCopy, ImageLayout.CopyDestination );
-		if ( info.Samples > 1 ) List.ResolveTexture( Target, targetCopy );
+		if ( info.Samples > 1 ) ResolveTarget( info, targetCopy );
 		else
 		{
+			Transition( Target, ImageLayout.CopySource );
+			TransitionForWrite( targetCopy, ImageLayout.CopyDestination );
 			for ( int mip = 0; mip < (allMips ? mips : 1); mip++ ) List.CopyTexture( Target, targetCopy, mip, 1 );
 		}
 

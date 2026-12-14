@@ -162,6 +162,24 @@ internal sealed class ModelDocPrefabs
 		presenter.NotifyExternalEdit( $"Collapsed prefab '{target}' into {parent.ClassName}." );
 	}
 
+	// The compiler reads linked files from disk. Inline edited prefabs into a disposable
+	// copy so the preview sees unsaved edits without touching either document.
+	internal string PreviewSource( ModelDocDocument document )
+	{
+		var source = document.Serialize();
+		if ( !_documents.Values.Any( x => x.HasUnsavedEdits ) )
+			return source;
+
+		var copy = ModelDocDocument.Parse( source, document.SourcePath );
+		var presenter = new ModelDocPresenter( copy );
+		foreach ( var prefab in copy.RootNode.SelfAndDescendants().Where( IsPrefab ).ToArray() )
+		{
+			if ( FindDocument( ResolveTargetPath( GetTarget( prefab ) ) )?.HasUnsavedEdits == true )
+				Collapse( presenter, prefab, message => throw new InvalidDataException( message ) );
+		}
+		return copy.Serialize();
+	}
+
 	public void CollapseAll( ModelDocPresenter presenter, Action<string> status )
 	{
 		var prefabs = presenter.Document.RootNode.SelfAndDescendants().Where( IsPrefab ).ToArray();
