@@ -483,6 +483,26 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		}
 
 		CalculateSelectionVertices();
+		
+		// A nudge gives the distance to move the new edges by. A drag moves them itself.
+		if ( delta != default )
+		{
+			var vertices = new HashSet<MeshVertex>();
+
+			foreach ( var edge in selectedEdges )
+			{
+				edge.Component.Mesh.GetEdgeVertices( edge.Handle, out var hVertexA, out var hVertexB );
+				vertices.Add( new MeshVertex( edge.Component, hVertexA ) );
+				vertices.Add( new MeshVertex( edge.Component, hVertexB ) );
+			}
+
+			foreach ( var vertex in vertices )
+			{
+				var transform = vertex.Transform;
+				var position = transform.PointToWorld( vertex.Component.Mesh.GetVertexPosition( vertex.Handle ) ) + delta;
+				vertex.Component.Mesh.SetVertexPosition( vertex.Handle, transform.PointToLocal( position ) );
+			}
+		}
 
 		return connectingFaces;
 	}
