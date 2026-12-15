@@ -13,7 +13,7 @@ public sealed partial class GameManager
 
 	private void ApplyGravity()
 	{
-		if ( Scene.IsEditor || Scene.PhysicsWorld is not { } world ) return;
+		if ( Scene.IsEditor || Game.IsOnMenu || Scene.PhysicsWorld is not { } world ) return;
 
 		var gravity = Vector3.Down * Gravity;
 		if ( world.Gravity != gravity )

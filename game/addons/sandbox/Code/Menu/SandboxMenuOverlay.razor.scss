@@ -1,0 +1,157 @@
+SandboxMenuOverlay
+{
+	position: absolute;
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	font-family: Poppins;
+	color: white;
+	pointer-events: none;
+
+	.scene-stage
+	{
+		position: absolute;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		pointer-events: all;
+		cursor: default;
+
+		&.hovering
+		{
+			cursor: grab;
+		}
+
+		&.pointing
+		{
+			cursor: pointer;
+		}
+
+		&.dragging
+		{
+			cursor: grabbing;
+		}
+	}
+
+	.video-backdrop
+	{
+		position: absolute;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		pointer-events: none;
+		background-color: #0b0e14;
+		background-size: cover;
+		background-position: center;
+		opacity: 1;
+		transition: opacity 0.9s ease-out;
+
+		&.fading
+		{
+			opacity: 0;
+		}
+	}
+
+	.left-shade
+	{
+		position: absolute;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		pointer-events: none;
+		background-image: linear-gradient( to right, rgba( 0, 0, 0, 0.92 ) 0%, rgba( 0, 0, 0, 0.6 ) 35%, rgba( 0, 0, 0, 0 ) 60% );
+	}
+
+	.front-chrome
+	{
+		position: absolute;
+		left: 64px;
+		right: 64px;
+		top: 80px;
+		bottom: 120px;
+		pointer-events: none;
+
+		> .inner
+		{
+			max-width: 1920px;
+			width: 100%;
+			height: 100%;
+			margin: 0 auto;
+			position: relative;
+		}
+
+		.header
+		{
+			position: absolute;
+			left: 48px;
+			top: 0;
+			height: 200px;
+			flex-direction: column;
+			align-items: flex-start;
+			justify-content: flex-end;
+
+			.title
+			{
+				font-size: 96px;
+				font-weight: 800;
+				line-height: 1;
+				letter-spacing: -2px;
+				white-space: nowrap;
+				color: white;
+				text-shadow: 0 4px 24px rgba( 0, 0, 0, 0.55 );
+			}
+		}
+
+		.nav
+		{
+			position: absolute;
+			left: 48px;
+			top: 240px;
+			flex-direction: column;
+			align-items: flex-start;
+			pointer-events: none;
+
+			> .tier
+			{
+				flex-direction: column;
+				align-items: flex-start;
+				gap: 14px;
+			}
+
+			.item
+			{
+				pointer-events: all;
+				white-space: nowrap;
+				font-size: 26px;
+				font-weight: 700;
+				letter-spacing: -0.3px;
+				color: rgba( 255, 255, 255, 0.78 );
+				text-shadow: 0 2px 14px rgba( 0, 0, 0, 0.65 );
+				cursor: pointer;
+				sound-in: "sounds/ui/ui.hover.sound";
+				transition: color 0.12s ease, transform 0.15s ease-out;
+
+				&:hover
+				{
+					color: white;
+				}
+
+				&:active
+				{
+					transform: scale( 0.97 );
+					sound-in: "sounds/ui/ui.select.sound";
+				}
+
+				&.disabled
+				{
+					opacity: 0.45;
+					pointer-events: none;
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,160 @@
+@using Sandbox;
+@using Sandbox.Modals;
+@using Sandbox.UI;
+@inherits PanelComponent
+@namespace Sandbox.Menu
+
+<root>
+	<MenuStagePanel @ref="StagePanel"
+					class="@StageClass"
+					Interaction=@Interaction />
+
+	@if ( !_backdropRemoved )
+	{
+		<div class="@BackdropClass" @ref="VideoBackdrop"></div>
+	}
+
+	<div class="left-shade"></div>
+
+	<div class="front-chrome">
+		<div class="inner">
+			<div class="header">
+				<label class="title">Sandbox</label>
+			</div>
+
+			<div class="nav">
+				<div class="tier">
+					<label class="item @(_starting ? "disabled" : "")" onclick=@StartNewGame>Start New Game</label>
+					<label class="item" onclick=@FindMultiplayer>Find Multiplayer Game</label>
+					<label class="item" onclick=@OpenSettings>Settings</label>
+				</div>
+			</div>
+		</div>
+	</div>
+</root>
+
+@code
+{
+	[Property] public SandboxMenuScene MenuScene { get; set; }
+	[Property] public SandboxMenuInteraction Interaction { get; set; }
+
+	MenuStagePanel StagePanel = default;
+	Panel VideoBackdrop = default;
+	Texture _backdropTexture;
+	TimeSince _sinceSceneReady;
+	bool _fadingOut;
+	bool _backdropRemoved;
+	bool _starting;
+
+	bool Hovering => Interaction.IsValid() && Interaction.IsHoveringProp;
+	bool Pointing => Interaction.IsValid() && Interaction.IsHoveringButton;
+	bool Dragging => Interaction.IsValid() && Interaction.IsDraggingProp;
+	bool SceneReady => MenuScene.IsValid() && MenuScene.IsSceneReady;
+	public bool IsVideoReady => _backdropTexture is { Width: > 1 };
+	string StageClass => Dragging ? "scene-stage dragging" : Pointing ? "scene-stage pointing" : Hovering ? "scene-stage hovering" : "scene-stage";
+	string BackdropClass => _fadingOut ? "video-backdrop fading" : "video-backdrop";
+
+	private void EnsureBackdropTexture()
+	{
+		if ( _backdropTexture is not null || _backdropRemoved )
+			return;
+
+		var ident = (Game.Ident ?? "facepunch.sandbox").Split( '#' )[0];
+		_backdropTexture = Texture.Load( $"project:{ident}/presentation/backgrounds/flatgrass-pan.mp4", false )
+			?? Texture.Load( $"project:{ident}/presentation/backgrounds/courtyard.webp", false );
+	}
+
+	protected override async Task OnLoad( LoadingContext context )
+	{
+		EnsureBackdropTexture();
+
+		RealTimeSince waiting = 0f;
+		while ( _backdropTexture is { Width: <= 1 } && waiting < 0.35f )
+		{
+			await GameTask.DelayRealtime( 16 );
+		}
+	}
+
+	protected override void OnTreeFirstBuilt()
+	{
+		base.OnTreeFirstBuilt();
+
+		EnsureBackdropTexture();
+		if ( _backdropTexture is not null && VideoBackdrop.IsValid() )
+		{
+			VideoBackdrop.Style.SetBackgroundImage( _backdropTexture );
+		}
+	}
+
+	protected override void OnStart()
+	{
+		MenuScene ??= Scene.GetAllComponents<SandboxMenuScene>().FirstOrDefault();
+		Interaction ??= Scene.GetAllComponents<SandboxMenuInteraction>().FirstOrDefault();
+		EnsureBackdropTexture();
+	}
+
+	protected override void OnUpdate()
+	{
+		base.OnUpdate();
+
+		if ( !_backdropRemoved )
+		{
+			if ( _backdropTexture is not null && VideoBackdrop.IsValid() )
+			{
+				VideoBackdrop.Style.SetBackgroundImage( _backdropTexture );
+			}
+
+			if ( !_fadingOut && SceneReady )
+			{
+				_fadingOut = true;
+				_sinceSceneReady = 0f;
+			}
+			else if ( _fadingOut && _sinceSceneReady >= 1.0f )
+			{
+				_backdropRemoved = true;
+				_backdropTexture = null;
+			}
+		}
+
+		Interaction?.SetStageActive( SceneReady && StagePanel.IsValid() && StagePanel.HasHovered );
+	}
+
+	async void StartNewGame()
+	{
+		if ( _starting )
+			return;
+
+		_starting = true;
+		StateHasChanged();
+
+		try
+		{
+			var package = await Package.FetchAsync( Game.Ident, false );
+			if ( package is not null )
+			{
+				Game.Overlay.CreateGame( new CreateGameOptions( package ) );
+			}
+			else
+			{
+				Log.Warning( $"SandboxMenuOverlay: Could not fetch package '{Game.Ident}'." );
+			}
+		}
+		finally
+		{
+			_starting = false;
+			StateHasChanged();
+		}
+	}
+
+	void FindMultiplayer()
+	{
+		Game.Overlay.ShowServerList( new ServerListConfig( Game.Ident ) );
+	}
+
+	void OpenSettings()
+	{
+		Game.Overlay.ShowSettingsModal();
+	}
+
+	protected override int BuildHash() => HashCode.Combine( Hovering, Pointing, Dragging, _starting, SceneReady, _fadingOut, _backdropRemoved );
+}
