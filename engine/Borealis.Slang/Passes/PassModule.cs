@@ -810,6 +810,36 @@ public sealed partial class PassModule
 		_ => $"entry {stage}",
 	};
 
+	/// <summary>
+	/// Features referenced outside declarations and combo mappings. Scan all branches, including headers:
+	/// a conditional sampler or render state can exist only in a non-default variant.
+	/// </summary>
+	internal (HashSet<string> Render, HashSet<string> Other) StateFeatures()
+	{
+		var render = new HashSet<string>( StringComparer.Ordinal );
+		var other = new HashSet<string>( StringComparer.Ordinal );
+		if ( Features.Count == 0 ) return (render, other);
+
+		var names = System.Buffers.SearchValues.Create( Features.Select( f => f.Name ).ToArray(), StringComparison.Ordinal );
+		foreach ( var text in IncludesNow().Select( i => i.Text ).Prepend( Text ) )
+		{
+			if ( !text.AsSpan().ContainsAny( names ) ) continue;
+			var source = MaterialInputs.WithoutFeatureMetadata( ShaderDeclaration.Masked( text ).Bare );
+			foreach ( var line in source.AsSpan().EnumerateLines() )
+			{
+				var code = line.TrimStart();
+				if ( !code.ContainsAny( names ) || ComboLine().IsMatch( code ) ) continue;
+
+				// Conditions can select render states. Keep other references for possible sampler
+				// expressions, including multiline annotations and macro definitions.
+				var pixel = code.StartsWith( "RenderState(" ) || (code[0] == '#' && !code[1..].TrimStart().StartsWith( "define" ));
+				PassPreprocessor.AddIdentifiers( code, pixel ? render : other );
+			}
+		}
+
+		return (render, other);
+	}
+
 	/// <summary>The combos a stage's code declares: those of its own block and the common code.</summary>
 	public IReadOnlyList<PassCombo> Combos( StageKind stage ) => combos.TryGetValue( stage, out var list ) ? list : [];
 
@@ -1137,23 +1167,29 @@ internal static partial class PassPreprocessor
 		{
 			var comment = line.IndexOf( "//", StringComparison.Ordinal );
 			var code = comment >= 0 ? line.AsSpan( 0, comment ) : line.AsSpan();
-			for ( int i = 0; i < code.Length; )
-			{
-				if ( !(char.IsLetter( code[i] ) || code[i] == '_') )
-				{
-					// A number's letters (0x1F, 1.0f) are no name
-					if ( char.IsDigit( code[i] ) ) while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] is '_' or '.') ) i++;
-					else i++;
-					continue;
-				}
-
-				var start = i;
-				while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] == '_') ) i++;
-				found.Add( code[start..i].ToString() );
-			}
+			AddIdentifiers( code, found );
 		}
 
 		return found;
+	}
+
+	internal static void AddIdentifiers( ReadOnlySpan<char> code, HashSet<string> found )
+	{
+		var names = found.GetAlternateLookup<ReadOnlySpan<char>>();
+		for ( int i = 0; i < code.Length; )
+		{
+			if ( !(char.IsLetter( code[i] ) || code[i] == '_') )
+			{
+				// A number's letters (0x1F, 1.0f) are no name
+				if ( char.IsDigit( code[i] ) ) while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] is '_' or '.') ) i++;
+				else i++;
+				continue;
+			}
+
+			var start = i;
+			while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] == '_') ) i++;
+			names.Add( code[start..i] );
+		}
 	}
 
 	// With empty (the directives kept), the function-like macros defined now as nothing or an empty statement: a line that only
