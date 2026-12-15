@@ -414,14 +414,20 @@ public class ModalSystem : IModalSystem
 	{
 		var mib = Math.Ceiling( bytes / (1024.0 * 1024.0) );
 
-		Push( new QuestionModal
+		// Asked as we're dropped back to the menu - held as the notice, so the menu moving on doesn't close it
+		if ( _notice.IsValid() )
+			_notice.CloseModal( false );
+
+		_notice = new QuestionModal
 		{
 			Title = "Download Required",
 			Message = $"This server requires {mib:N0} MiB to be downloaded, continue?\n\nRaise net_download_limit to stop being asked.",
 			ConfirmText = "Download",
 			ConfirmIcon = "download",
 			OnConfirm = download
-		} );
+		};
+
+		Push( _notice );
 	}
 
 	/// <summary>
