@@ -791,7 +791,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			if ( !Mounting.MountUtility.TryParse( map, out var mountIdent ) )
 				continue;
 
-			var mount = Mounting.Directory.Get( mountIdent );
+			var mount = await Mounting.Directory.GetAsync( mountIdent );
 			if ( mount is null || !mount.IsInstalled )
 				throw new DisconnectException( $"Mount is not available: {mountIdent}" );
 

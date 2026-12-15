@@ -60,8 +60,8 @@ internal static partial class ThumbLoader
 			{
 				// Shipped thumbnails are named by path. Reading one must not index the game first.
 				if ( !MountUtility.TryParse( filename, out var ident ) ) return;
-				var mount = Mounting.Directory.Get( ident );
-				if ( mount?.IsMounted != true ) return;
+				var mount = await Mounting.Directory.GetAsync( ident );
+				if ( mount?.IsMounted != true || ct.IsCancellationRequested ) return;
 				if ( GetShippedThumbnailPath( mount, filename ) is { } thumbnailFile )
 				{
 					using var compiled = await LoadCompiledThumbAsync( mount.ThumbsFileSystem, thumbnailFile, ct );

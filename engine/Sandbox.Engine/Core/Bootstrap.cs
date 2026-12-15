@@ -159,6 +159,18 @@ internal static class Bootstrap
 		lock ( preparedContexts ) return preparedContexts.Remove( GlobalContext.Current );
 	}
 
+	/// <summary>
+	/// Block until <see cref="PrepareTypeLibraries"/>' worker is done, so nothing changes the libraries while it builds them.
+	/// Only waits on a worker. A failure is left for <see cref="ConsumePreparedTypeLibrary"/> to report.
+	/// </summary>
+	internal static void WaitForPreparedTypeLibraries()
+	{
+		if ( preparedTypeLibraries is not { IsCompleted: false } prepared ) return;
+
+		using var wait = ProfileScope.Open( "Bootstrap.WaitForTypeLibraries" );
+		try { prepared.Wait(); } catch { }
+	}
+
 	[Conditional( "DEBUG" )]
 	internal static void AssertTypeLibraryReady()
 	{

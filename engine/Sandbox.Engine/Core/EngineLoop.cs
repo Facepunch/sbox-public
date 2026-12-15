@@ -272,6 +272,7 @@ internal static class EngineLoop
 		// Run Tasks
 		//
 		FrameStartWaiters.Complete();
+		Mounting.Directory.TickStartup();
 		RunAsyncTasks();
 
 		//

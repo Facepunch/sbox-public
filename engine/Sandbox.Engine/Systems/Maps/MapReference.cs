@@ -193,6 +193,7 @@ internal sealed class MapReference
 
 		if ( mountIdent is not null )
 		{
+			await Mounting.Directory.WaitForSourcesAsync();
 			var meta = Mounting.Directory.GetMetadata( Text );
 			return (meta?.Title ?? meta?.Name, null, meta?.Thumbnail);
 		}

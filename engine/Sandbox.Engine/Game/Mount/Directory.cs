@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.IO;
 using System.Reflection;
 
@@ -29,6 +29,11 @@ public static partial class Directory
 	{
 		using var timing = ProfileScope.Open( "Mounting.Directory.LoadSources" );
 
+		// A host made again drops the mounts still loading for the old one
+		CancelStartup();
+		_mountFromConfig = false;
+		SteamIntegration.Open();
+
 		// Create system first.
 		var config = new Configuration();
 		config.SteamIntegration = new SteamIntegration();
@@ -46,7 +51,11 @@ public static partial class Directory
 
 		LoadAddons();
 
-		LoadAssemblies();
+		BeginLoadAssemblies();
+
+		// The editor and tests carry on from here expecting every mount, and the editor's project load doesn't run engine frames
+		if ( Application.IsEditor || Application.IsUnitTest )
+			DrainSources();
 	}
 
 	//
@@ -148,23 +157,24 @@ public static partial class Directory
 	}
 
 	/// <summary>
-	/// Load mounts from DLLs and mount their assets.
+	/// Add the asset paths of the shipped mount folders now, in listing order, then load their DLLs in the background:
+	/// read, loaded and their mounts initialized on workers, registered on the main thread (<see cref="TickStartup"/>).
 	/// </summary>
-	static void LoadAssemblies()
+	static void BeginLoadAssemblies()
 	{
 		using var timing = ProfileScope.Open( "Mounting.Directory.LoadAssemblies" );
 
+		var folders = new List<MountFolder>();
+
+		// In the order they're listed, which the asset paths and registrations keep
 		foreach ( var folder in System.IO.Directory.EnumerateDirectories( "mounts/" ) )
 		{
-			var folderName = System.IO.Path.GetFileName( folder );
 			var assemblies = System.IO.Directory.GetFiles( folder, "*.dll" );
 			if ( assemblies.Length == 0 )
 				continue;
 
-			GameWindow.Current?.UpdateStartupStatus( $"Loading {folderName.ToTitleCase()} mounts" );
-
+			var folderName = System.IO.Path.GetFileName( folder );
 			var fullPath = System.IO.Path.GetFullPath( folder );
-			var fileSystem = new LocalFileSystem( fullPath );
 
 			// Before the mounts initialize, so their static constructors can find their own assets
 			var assetsPath = System.IO.Path.Combine( fullPath, "Assets" );
@@ -175,64 +185,38 @@ public static partial class Directory
 				EngineFileSystem.AddAssetPath( $"mnt_{folderName}", assetsPath, tail: true, nativePrefixes: prefixes );
 			}
 
-			foreach ( var dll in assemblies )
-			{
-				try
-				{
-					string dllPath = System.IO.Path.GetFullPath( dll );
+			folders.Add( new MountFolder( folderName, fullPath, new LocalFileSystem( fullPath ), assemblies.Select( System.IO.Path.GetFullPath ).ToArray() ) );
 
-					byte[] bytes = File.ReadAllBytes( dllPath );
-					if ( bytes is null ) continue;
-
-					var attrs = AssemblyMetadata.GetCustomAttributes( bytes );
-					var metadata = attrs
-						.Where( a => a.AttributeFullName == "System.Reflection.AssemblyMetadataAttribute" )
-						.Where( a => a.Arguments.Length == 2 )
-						.ToDictionary(
-							a => (string)a.Arguments[0],
-							a => (string)a.Arguments[1]
-						);
-
-					if ( metadata.TryGetValue( "Ident", out var ident ) == false || Project.FindByIdent( ident ) is not null )
-					{
-						// this is an already open project, don't load it twice
-						continue;
-					}
-
-					// Trusted, like every assembly a local project ships precompiled (ActivePackage.IsUncheckedAssembly):
-					// these come with the game install, built by SboxBuild build-mount
-					LoadAssembly( Assembly.Load( bytes ), fileSystem );
-				}
-				catch ( System.Exception e )
-				{
-					Log.Warning( e, $"Exception when loading mount assembly: {dll}" );
-				}
-			}
-
-			// Compiled thumbnails, loaded as {ident}/thumbs/{path}.vtex. Only native resource loads see them, not the managed filesystems.
-			// Registered after LoadAssembly so any Mounts/{ident}/thumbs/ directories created by BaseGameMount.Register are included.
+			// Keep native search-path precedence and GUID discovery ahead of the resource database scan.
 			var mountsPath = System.IO.Path.Combine( fullPath, "Mounts" );
 			if ( System.IO.Directory.Exists( mountsPath ) )
+				AddThumbSearchPaths( folderName, mountsPath, GetMountThumbPrefixes( mountsPath ) );
+		}
+
+		BeginStartup( folders );
+	}
+
+	/// <summary>
+	/// Add a folder's compiled thumbnails, loaded as {ident}/thumbs/{path}.vtex. Only native resource loads see them, not the managed filesystems.
+	/// Registered before the resource database scan. Directories created later by mount registration are empty.
+	/// </summary>
+	static void AddThumbSearchPaths( string folderName, string mountsPath, List<string> thumbPrefixes )
+	{
+		// The resource compiler resolves each GAME path to its owning mod during compilation.
+		var thumbsMod = $"mod_mnt_{folderName}_thumbs";
+		NativeEngine.EngineGlue.AddSearchPath( mountsPath, thumbsMod, false );
+		NativeEngine.EngineGlue.MarkPathIDByRequestOnly( thumbsMod, true );
+
+		if ( thumbPrefixes is { Count: > 0 } )
+		{
+			foreach ( var prefix in thumbPrefixes )
 			{
-				// The resource compiler resolves each GAME path to its owning mod during compilation.
-				var thumbsMod = $"mod_mnt_{folderName}_thumbs";
-				NativeEngine.EngineGlue.AddSearchPath( mountsPath, thumbsMod, false );
-				NativeEngine.EngineGlue.MarkPathIDByRequestOnly( thumbsMod, true );
-
-				var thumbPrefixes = GetMountThumbPrefixes( mountsPath );
-				if ( thumbPrefixes is { Count: > 0 } )
-				{
-					foreach ( var prefix in thumbPrefixes )
-					{
-						NativeEngine.EngineGlue.AddPrefixedSearchPath( mountsPath, "GAME", false, prefix );
-					}
-				}
-				else
-				{
-					NativeEngine.EngineGlue.AddSearchPath( mountsPath, "GAME", false );
-				}
+				NativeEngine.EngineGlue.AddPrefixedSearchPath( mountsPath, "GAME", false, prefix );
 			}
-
+		}
+		else
+		{
+			NativeEngine.EngineGlue.AddSearchPath( mountsPath, "GAME", false );
 		}
 	}
 
@@ -341,7 +325,7 @@ public static partial class Directory
 		if ( !MountUtility.TryParse( filename, out string sourceName ) )
 			return null;
 
-		var source = Get( sourceName );
+		var source = GetForSynchronousUse( sourceName );
 		if ( source is null )
 		{
 			Log.Warning( $"Couldn't find source \"{sourceName}\"" );
@@ -359,7 +343,7 @@ public static partial class Directory
 	}
 
 	/// <summary>
-	/// Get a specific mount by ident
+	/// Get a specific mount by ident. Never waits: null for a shipped mount that is still loading at startup.
 	/// </summary>
 	public static BaseGameMount Get( string ident )
 	{
@@ -369,10 +353,11 @@ public static partial class Directory
 	/// <summary>
 	/// Mount this game if we can. Returns null if it can't be mounted, or the mount object if it can.
 	/// Unlike enabling a mount in settings, this explicitly prepares its resources for use.
+	/// Waits for the mount to register if it is still loading at startup.
 	/// </summary>
 	public static async Task<BaseGameMount> Mount( string ident )
 	{
-		var source = Get( ident );
+		var source = await GetAsync( ident );
 		if ( source is null ) return null;
 		if ( source.HasFailed ) return null;
 		if ( source.IsInstalled == false ) return source;
@@ -393,7 +378,7 @@ public static partial class Directory
 
 	private static async Task CmdSetMountState( string ident, bool mount )
 	{
-		var source = _system.GetSource( ident );
+		var source = await GetAsync( ident );
 		if ( source is null )
 		{
 			Log.Info( $"Unknown mount '{ident}'" );
@@ -428,7 +413,7 @@ public static partial class Directory
 	/// </summary>
 	internal static async Task SetMountState( string name, bool state, bool savePreference = false )
 	{
-		var source = _system.GetSource( name );
+		var source = await GetAsync( name );
 		if ( source is null ) return;
 		if ( state == source.IsMounted ) return;
 		if ( source.IsInstalled == false ) return;
@@ -480,7 +465,7 @@ public static partial class Directory
 		if ( !MountUtility.TryParse( filename, out string sourceName ) )
 			return false;
 
-		var source = Get( sourceName );
+		var source = GetForSynchronousUse( sourceName );
 		if ( source is null )
 		{
 			Log.Warning( $"Couldn't find source \"{sourceName}\"" );
@@ -497,7 +482,7 @@ public static partial class Directory
 		if ( !MountUtility.TryParse( filename, out string sourceName ) )
 			return false;
 
-		var source = Get( sourceName );
+		var source = GetForSynchronousUse( sourceName );
 		if ( source is null )
 		{
 			Log.Warning( $"Couldn't find source \"{sourceName}\"" );
@@ -527,7 +512,7 @@ public static partial class Directory
 		if ( !MountUtility.TryParse( filename, out string sourceName ) )
 			return null;
 
-		var source = Get( sourceName );
+		var source = await GetAsync( sourceName );
 		if ( source is null )
 		{
 			Log.Warning( $"Couldn't find source \"{sourceName}\"" );
@@ -788,11 +773,37 @@ public static partial class Directory
 }
 
 
+/// <summary>
+/// Mounts call this from workers while they initialize at startup, so every call holds a lock that <see cref="Close"/>
+/// takes before the Steam API shuts down. After that they answer as if nothing is installed.
+/// </summary>
 class SteamIntegration : ISteamIntegration
 {
+	static readonly System.Threading.Lock gate = new();
+	static bool closed;
+
+	internal static void Open()
+	{
+		lock ( gate ) closed = false;
+	}
+
+	/// <summary>
+	/// Wait for calls in progress, and answer no to any after. Called before the Steam API is cleaned up.
+	/// </summary>
+	internal static void Close()
+	{
+		lock ( gate ) closed = true;
+	}
+
 	public BaseFileSystem GetFileSystem( long appid )
 	{
-		var dir = SteamNative.Apps.GetAppInstallDir( (int)appid );
+		string dir;
+		lock ( gate )
+		{
+			if ( closed ) return null;
+			dir = SteamNative.Apps.GetAppInstallDir( (int)appid );
+		}
+
 		// Steam can report an install dir that isn't there
 		if ( !System.IO.Directory.Exists( dir ) ) return null;
 
@@ -802,16 +813,16 @@ class SteamIntegration : ISteamIntegration
 
 	public bool IsAppInstalled( long appid )
 	{
-		return SteamNative.Apps.IsInstalled( (int)appid );
+		lock ( gate ) return !closed && SteamNative.Apps.IsInstalled( (int)appid );
 	}
 
 	public bool IsAppOwned( long appid )
 	{
-		return SteamNative.Apps.IsOwned( (int)appid );
+		lock ( gate ) return !closed && SteamNative.Apps.IsOwned( (int)appid );
 	}
 
 	public bool IsDlcInstalled( long appid )
 	{
-		return SteamNative.Apps.IsDlcInstalled( (int)appid );
+		lock ( gate ) return !closed && SteamNative.Apps.IsDlcInstalled( (int)appid );
 	}
 }

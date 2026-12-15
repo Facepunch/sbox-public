@@ -226,6 +226,9 @@ public class AppSystem
 		// Make sure game instance is closed
 		IGameInstanceDll.Current?.CloseGame();
 
+		// Mount DLLs may still be initializing on workers, with the Steam API that's cleaned up below
+		Mounting.Directory.Shutdown();
+
 		// Send shutdown event, should allow us to track successful shutdown vs crash
 		{
 			var analytic = new Api.Events.EventRecord( "Exit" );
