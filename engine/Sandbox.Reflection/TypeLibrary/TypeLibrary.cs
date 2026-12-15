@@ -127,7 +127,7 @@ public partial class TypeLibrary
 		// Engine facades keep forwarding public APIs as their implementation moves into lower tiers.
 		// Forwarded types are still builtin types, never dynamic addon definitions.
 		var types = incoming.GetTypes().AsEnumerable();
-		if ( !isDynamic ) types = types.Concat( incoming.GetForwardedTypes() );
+		if ( !isDynamic ) types = types.Concat( incoming.GetForwardedTypes().Where( type => !typedata.ContainsKey( type ) ) );
 		AddTypes( types, isDynamic );
 	}
 

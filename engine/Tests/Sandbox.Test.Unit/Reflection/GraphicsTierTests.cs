@@ -51,6 +51,34 @@ public class GraphicsTierTests
 	}
 
 	[TestMethod]
+	public void EngineFacadePreservesAlreadyRegisteredForwardedTypes()
+	{
+		var library = new Sandbox.Internal.TypeLibrary();
+		try
+		{
+			library.AddAssembly( typeof( Sandbox.Time ).Assembly, false );
+			var descriptions = new[] { typeof( Sandbox.Time ), typeof( Sandbox.TaskSource ), typeof( Sandbox.MouseButtons ) }
+				.Select( type => library.GetType( type ) ).ToArray();
+			foreach ( var description in descriptions ) Assert.IsNotNull( description );
+			// Snapshot the actual lookup entries: declared overloads can share a member identity.
+			var members = descriptions.SelectMany( type => type.DeclaredMembers )
+				.Select( member => library.GetMemberByIdent( member.Identity ) ).Where( member => member is not null ).Distinct().ToArray();
+			Assert.IsTrue( members.Length > 0 );
+
+			library.AddAssembly( typeof( Sandbox.EngineLoop ).Assembly, false );
+			foreach ( var description in descriptions )
+				Assert.AreSame( description, library.GetType( description.TargetType ) );
+			foreach ( var member in members )
+				Assert.AreSame( member, library.GetMemberByIdent( member.Identity ), $"{member.TypeDescription.TargetType}.{member.Name}" );
+			Assert.IsNotNull( library.GetType( typeof( Sandbox.UI.Panel ) ), "The facade still registers missing forwarded types." );
+		}
+		finally
+		{
+			library.Dispose();
+		}
+	}
+
+	[TestMethod]
 	public void EngineFacadeStillRegistersMovedDrawingTypes()
 	{
 		var library = new Sandbox.Internal.TypeLibrary();
