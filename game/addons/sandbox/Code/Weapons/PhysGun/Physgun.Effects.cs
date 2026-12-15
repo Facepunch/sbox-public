@@ -67,7 +67,7 @@ public partial class Physgun : ScreenWeapon
 	/// <summary>
 	/// The holder's colour for the beam, its effects, the glow and the outline - the only place they get their colour from
 	/// </summary>
-	public Color BeamColor => (HasOwner ? GamePreferences.ParseColor( Owner.PhysgunColor ) : null) ?? DefaultBeamColor;
+	public Color BeamColor => HasOwner ? Owner.PhysgunColorValue : DefaultBeamColor;
 
 	/// <summary>
 	/// The holder's colour for the glow while gravity pulling

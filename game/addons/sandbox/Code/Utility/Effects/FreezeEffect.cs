@@ -7,9 +7,9 @@ public static class FreezeEffect
 	const string UnfreezePrefab = "/weapons/physgun/effects/unfreeze.prefab";
 
 	/// <summary>
-	/// Play the freeze or unfreeze effect on <paramref name="target"/>, here only. Callers broadcast it themselves.
+	/// Play the freeze or unfreeze effect on <paramref name="target"/> in <paramref name="color"/>, here only. Callers broadcast it themselves.
 	/// </summary>
-	public static void Play( GameObject target, bool frozen, IEnumerable<GameObject> flash = null )
+	public static void Play( GameObject target, bool frozen, Color color, IEnumerable<GameObject> flash = null )
 	{
 		if ( !target.IsValid() ) return;
 		if ( !(frozen ? GamePreferences.PhysgunFreezeEffect : GamePreferences.PhysgunUnfreezeEffect) ) return;
@@ -21,6 +21,8 @@ public static class FreezeEffect
 			{
 				emitter.Target = target;
 			}
+
+			PhysgunEffectColor.Apply( effect, color );
 		}
 
 		if ( flash is null ) return;

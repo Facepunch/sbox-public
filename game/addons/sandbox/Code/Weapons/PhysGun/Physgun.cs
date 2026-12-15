@@ -918,7 +918,7 @@ public partial class Physgun : Local.IPlayerEvents
 		if ( go.Tags.Has( "npc" ) )
 			return;
 
-		FreezeEffect.Play( go, true, IsProxy ? null : [go] );
+		FreezeEffect.Play( go, true, BeamColor, IsProxy ? null : [go] );
 
 		if ( body.IsProxy ) return;
 
@@ -949,7 +949,7 @@ public partial class Physgun : Local.IPlayerEvents
 		if ( !IsProxy || !body.IsProxy )
 			PhysicsHold.GetConnectedBodies( body.GameObject, bodies );
 
-		FreezeEffect.Play( body.GameObject, false, IsProxy ? null : bodies.Select( x => x.GameObject ) );
+		FreezeEffect.Play( body.GameObject, false, BeamColor, IsProxy ? null : bodies.Select( x => x.GameObject ) );
 
 		if ( IsProxy && body.IsProxy ) return;
 

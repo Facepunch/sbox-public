@@ -16,6 +16,11 @@ public sealed partial class Player : IPhysgunEvent
 	[Sync] public string PhysgunColor { get; private set; }
 
 	/// <summary>
+	/// <see cref="PhysgunColor"/> as a colour, the weapon's own when they haven't picked one
+	/// </summary>
+	public Color PhysgunColorValue => GamePreferences.ParseColor( PhysgunColor ) ?? Physgun.DefaultBeamColor;
+
+	/// <summary>
 	/// The colour this player's physgun glows while gravity pulling, like <see cref="PhysgunColor"/>
 	/// </summary>
 	[Sync] public string PhysgunPullColor { get; private set; }
