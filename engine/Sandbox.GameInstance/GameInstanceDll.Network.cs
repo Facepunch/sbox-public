@@ -370,7 +370,7 @@ internal partial class GameInstanceDll
 		var scripting = Game.Scripting;
 		bool IsCurrentJoin() => join.IsCurrent && !scripting.IsDisposed;
 
-		NetworkCompileGroup = new CompileGroup( "server" );
+		NetworkCompileGroup = new CompileGroup( "server" ) { OptimizeArchives = Project.IsRetailGameClient };
 
 		// Prevent Tick from loading assemblies while the join does its own enrollment.
 		using var pauseAssemblyLoading = PauseLoadingAssemblies();
