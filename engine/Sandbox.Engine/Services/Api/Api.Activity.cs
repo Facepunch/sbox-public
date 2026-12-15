@@ -47,10 +47,11 @@ internal static partial class Api
 			var gameWorkshopId = Application.GamePackage?.WorkshopId ?? 0;
 			var mapWorkshopId = Application.Map?.WorkshopId ?? 0;
 			var addonWorkshopIds = WorkshopItems.Current?.GetMountedAddonIds() ?? [];
+			var mounts = Sandbox.Mounting.Directory.GetMountedAppIds();
 
 			lock ( updateLock )
 			{
-				queuedUpdate = queuedUpdate.ContinueWith( _ => UpdateActivity( game, gameVersion, map, addons, net, load, origin, gameWorkshopId, mapWorkshopId, addonWorkshopIds ), TaskScheduler.Default ).Unwrap();
+				queuedUpdate = queuedUpdate.ContinueWith( _ => UpdateActivity( game, gameVersion, map, addons, net, load, origin, gameWorkshopId, mapWorkshopId, addonWorkshopIds, mounts ), TaskScheduler.Default ).Unwrap();
 			}
 		}
 
@@ -58,7 +59,7 @@ internal static partial class Api
 		/// Heartbeat for the current game. <paramref name="net"/> is the network state sampled on the
 		/// main thread: mode, players, max.
 		/// </summary>
-		static async Task UpdateActivity( string game, string gameVersion, string map, string[] addons, object net, Dictionary<string, object> load, Origin origin, ulong gameWorkshopId, ulong mapWorkshopId, ulong[] addonWorkshopIds )
+		static async Task UpdateActivity( string game, string gameVersion, string map, string[] addons, object net, Dictionary<string, object> load, Origin origin, ulong gameWorkshopId, ulong mapWorkshopId, ulong[] addonWorkshopIds, long[] mounts )
 		{
 			try
 			{
@@ -119,6 +120,7 @@ internal static partial class Api
 				else if ( game == "facepunch.sandbox" ) data.Add( "game", game );
 				if ( mapWorkshopId != 0 ) data.Add( "mapId", mapWorkshopId );
 				data.Add( "addonIds", addonWorkshopIds );
+				data.Add( "mounts", mounts );
 				data.Add( "st", SessionSeconds.FloorToInt() );
 				data.Add( "sh", SessionId.ToString() );
 				data.Add( "performance", performanceData );

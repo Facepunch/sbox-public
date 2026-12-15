@@ -314,6 +314,14 @@ public static partial class Directory
 	}
 
 	/// <summary>
+	/// The Steam app ids of the enabled mounts.
+	/// </summary>
+	internal static long[] GetMountedAppIds()
+	{
+		return _system?.All.Where( x => x.IsMounted && x.SteamAppId.HasValue ).Select( x => x.SteamAppId.Value ).ToArray() ?? [];
+	}
+
+	/// <summary>
 	/// The third-party notices a mount ships with, read from the <c>ThirdPartyNotices.txt</c> at the root of its folder.
 	/// Null if it has none.
 	/// </summary>

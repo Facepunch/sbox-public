@@ -10,75 +10,75 @@ using System.Text.Json.Nodes;
 /// </summary>
 internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpawnEvents, IToolActionEvents, Component.INetworkListener, Global.ISaveEvents
 {
-	[Range( -1, 1024 )]
+	[Range( -1, 400 )]
 	[Title( "Max Props" ), Group( "Limits" ), Order( 0 )]
 	[ConVar( "sandbox.limit.props", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum props per player. -1 = unlimited, 0 = none allowed." )]
 	public static int MaxPropsPerPlayer { get; set; } = 200;
 
-	[Range( -1, 16 )]
+	[Range( -1, 48 )]
 	[Title( "Max Explosives" ), Group( "Limits" ), Order( 1 )]
 	[ConVar( "sandbox.limit.explosives", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum explosive props per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxExplosivesPerPlayer { get; set; } = 8;
+	public static int MaxExplosivesPerPlayer { get; set; } = 24;
 
-	[Range( -1, 64 )]
+	[Range( -1, 200 )]
 	[Title( "Max Balloons" ), Group( "Limits" ), Order( 3 )]
 	[ConVar( "sandbox.limit.balloons", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum balloons per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxBalloons { get; set; } = 32;
+	public static int MaxBalloons { get; set; } = 100;
 
-	[Range( -1, 512 )]
+	[Range( -1, 2000 )]
 	[Title( "Max Constraints" ), Group( "Limits" ), Order( 2 )]
 	[ConVar( "sandbox.limit.constraints", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum constraints per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxConstraints { get; set; } = 256;
+	public static int MaxConstraints { get; set; } = 1000;
 
-	[Range( -1, 64 )]
+	[Range( -1, 40 )]
 	[Title( "Max Emitters" ), Group( "Limits" ), Order( 4 )]
 	[ConVar( "sandbox.limit.emitters", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum emitters per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxEmitters { get; set; } = 8;
+	public static int MaxEmitters { get; set; } = 20;
 
-	[Range( -1, 64 )]
+	[Range( -1, 100 )]
 	[Title( "Max Thrusters" ), Group( "Limits" ), Order( 5 )]
 	[ConVar( "sandbox.limit.thrusters", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum thrusters per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxThrusters { get; set; } = 24;
+	public static int MaxThrusters { get; set; } = 50;
 
-	[Range( -1, 32 )]
+	[Range( -1, 100 )]
 	[Title( "Max Hoverballs" ), Group( "Limits" ), Order( 6 )]
 	[ConVar( "sandbox.limit.hoverballs", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum hoverballs per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxHoverballs { get; set; } = 12;
+	public static int MaxHoverballs { get; set; } = 50;
 
-	[Range( -1, 32 )]
+	[Range( -1, 100 )]
 	[Title( "Max Wheels" ), Group( "Limits" ), Order( 7 )]
 	[ConVar( "sandbox.limit.wheels", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum wheels per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxWheels { get; set; } = 16;
+	public static int MaxWheels { get; set; } = 50;
 
-	[Range( -1, 64 )]
+	[Range( -1, 20 )]
 	[Title( "Max Cameras" ), Group( "Limits" ), Order( 10 )]
 	[ConVar( "sandbox.limit.cameras", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum cameras per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxCameras { get; set; } = 4;
+	public static int MaxCameras { get; set; } = 10;
 
-	[Range( -1, 64 )]
+	[Range( -1, 20 )]
 	[Title( "Max Dynamite" ), Group( "Limits" ), Order( 11 )]
 	[ConVar( "sandbox.limit.dynamite", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum dynamite per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxDynamite { get; set; } = 8;
+	public static int MaxDynamite { get; set; } = 10;
 
-	[Range( -1, 128 )]
+	[Range( -1, 16 )]
 	[Title( "Max Lights" ), Group( "Limits" ), Order( 12 )]
 	[ConVar( "sandbox.limit.lights", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum lights (bulbs and spot lights) per player. -1 = unlimited, 0 = none allowed." )]
 	public static int MaxLights { get; set; } = 8;
 
-	[Range( -1, 64 )]
+	[Range( -1, 20 )]
 	[Title( "Max NPCs" ), Group( "Limits" ), Order( 13 )]
 	[ConVar( "sandbox.limit.npcs", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum NPCs per player. -1 = unlimited, 0 = none allowed." )]
 	public static int MaxNpcs { get; set; } = 10;
 
-	[Range( -1, 32 )]
+	[Range( -1, 8 )]
 	[Title( "Max Vehicles" ), Group( "Limits" ), Order( 14 )]
 	[ConVar( "sandbox.limit.vehicles", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum vehicles per player. -1 = unlimited, 0 = none allowed." )]
 	public static int MaxVehicles { get; set; } = 4;
 
-	[Range( -1, 64 )]
+	[Range( -1, 20 )]
 	[Title( "Max Ragdolls" ), Group( "Limits" ), Order( 15 )]
 	[ConVar( "sandbox.limit.ragdolls", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum ragdolls per player. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxRagdolls { get; set; } = 16;
+	public static int MaxRagdolls { get; set; } = 10;
 
 	[Range( -1, MaxBuilderBlocksCap )]
 	[Title( "Max Building Blocks Per Player" ), Group( "Limits" ), Order( 16 )]
@@ -91,10 +91,10 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	private static int _maxBuilderBlocks = 512;
 	private const int MaxBuilderBlocksCap = 8196;
 
-	[Range( -1, 512 )]
+	[Range( -1, 200 )]
 	[Title( "Max Entities" ), Group( "Limits" ), Order( 17 )]
 	[ConVar( "sandbox.limit.entities", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting, Help = "Maximum spawned entities per player without a dedicated category. -1 = unlimited, 0 = none allowed." )]
-	public static int MaxEntities { get; set; } = 64;
+	public static int MaxEntities { get; set; } = 100;
 
 	/// <summary>
 	/// One GameObject as far as the limits care: its own component types (not its children's), its prop's model, and
@@ -214,7 +214,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 			if ( (mask & (1 << i)) != 0 ) yield return Limits[i].Category;
 	}
 
-	// A multiplayer host playing alone still has limits. Only a solo session opts out.
+	// Limits only apply in multiplayer, and never to the host.
 	internal static bool Multiplayer => Networking.IsActive && Networking.MaxPlayers > 1;
 	private static bool Enforcing => Networking.IsHost && Multiplayer && EnabledMask() != 0;
 
@@ -242,6 +242,9 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	private bool WouldExceed( Connection player, IEnumerable<Limit> limits, Func<Limit, int> adding )
 	{
+		// The host is never limited
+		if ( player.IsHost ) return false;
+
 		var data = PlayerData.For( player );
 		if ( data is null ) return Networking.IsHost;
 

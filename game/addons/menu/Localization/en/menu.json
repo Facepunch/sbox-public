@@ -957,6 +957,8 @@
     "menu.settings.fsr3": "FSR3",
     "menu.settings.fsr3_quality": "FSR3 Quality",
     "menu.settings.game": "Game",
+    "menu.settings.game.alerts.description": "Shows a small alert in the top right when video memory runs low or the connection is struggling.",
+    "menu.settings.game.alerts.title": "Performance Alerts",
     "menu.settings.game.blurb": "Language and platform preferences.",
     "menu.settings.game.chat.description": "Turns the platform chat off everywhere, including in games that use it.",
     "menu.settings.game.language.description": "The language the menu and any game that's been translated is shown in.",

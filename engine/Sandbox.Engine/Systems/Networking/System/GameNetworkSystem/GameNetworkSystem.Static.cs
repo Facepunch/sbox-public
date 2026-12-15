@@ -81,6 +81,12 @@ public abstract partial class GameNetworkSystem
 			return;
 
 		DedicatedServer.MapName = sceneName;
+
+		// The server list reads the map from this tag
+		var mapIdent = Application.Map?.ServerTag ?? string.Empty;
+		if ( Application.IsDedicatedServer && DedicatedServer.GetData( "mapident" ) != mapIdent )
+			DedicatedServer.SetData( "mapident", mapIdent );
+
 		Networking.System.OnSceneLoaded();
 		CurrentSceneName = sceneName;
 	}

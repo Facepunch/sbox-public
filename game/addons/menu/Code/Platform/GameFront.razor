@@ -37,6 +37,13 @@
                 <MapsPage class="navigator-body" Selected=@MenuUtility.CurrentMap OnPicked=@ChangeMap Back=@( () => { page = null; } ) />
             </div>
         }
+        else if ( Paused && page == OnAddons )
+        {
+            @* Its addons - subscribed and switched on or off from in the game, loaded the next time it's hosted *@
+            <div class="pages">
+                <AddonsPage class="navigator-body" Back=@( () => { page = null; } ) />
+            </div>
+        }
         else if ( Paused )
         {
             <div class="nav" @ref="PauseNav">
@@ -51,6 +58,11 @@
                     @if ( ShowPlayers )
                     {
                         <label class="item" onclick=@( () => page = OnPlayers )>Players</label>
+                    }
+
+                    @if ( ShowAddons )
+                    {
+                        <label class="item" onclick=@( () => page = OnAddons )>Addons</label>
                     }
                 </div>
 
@@ -168,6 +180,12 @@
 
     const string OnPlayers = "players";
     const string OnMaps = "maps";
+    const string OnAddons = "addons";
+
+    /// <summary>
+    /// The loaded game takes addons, and it's the game the platform's on - whose addons the page shows
+    /// </summary>
+    bool ShowAddons => PlatformMenu.AllowsAddons && Shown is { } game && string.Equals( PlatformMenu.Ident?.Split( '#' )[0], game.FullIdent.Split( '#' )[0], StringComparison.OrdinalIgnoreCase );
 
     /// <summary>
     /// Paused, the page it's on rather than the pause menu - null on that
@@ -233,7 +251,7 @@
         if ( PauseNav.IsValid() ) pauseNavFade.Apply( PauseNav );
 
         // Back on the pause menu the next time it's paused - and the page gone if nobody's list is shown any more
-        if ( !Paused || (page == OnPlayers && !ShowPlayers) || (page == OnMaps && !CanChangeMap) ) page = null;
+        if ( !Paused || (page == OnPlayers && !ShowPlayers) || (page == OnMaps && !CanChangeMap) || (page == OnAddons && !ShowAddons) ) page = null;
 
         if ( !Paused ) return;
 
@@ -246,5 +264,5 @@
         actionsHash = hash;
     }
 
-    protected override int BuildHash() => HashCode.Combine( Paused, Shown, ShownTitle, actionsHash, OffHome, ShowPlayers, HashCode.Combine( page, CanChangeMap, titleSize ) );
+    protected override int BuildHash() => HashCode.Combine( Paused, Shown, ShownTitle, actionsHash, OffHome, ShowPlayers, HashCode.Combine( page, CanChangeMap, titleSize, ShowAddons ) );
 }

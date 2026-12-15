@@ -1127,6 +1127,8 @@ public class SettingsCatalog
 			Read = () => Preferences.StreamerMode,
 			Write = value => MenuUtility.SetConsoleVariable( "streamer_mode", ToBool( value ) )
 		} );
+
+		AddConVarToggle( "game.alerts", "game", "#menu.settings.platform", "#menu.settings.game.alerts.title", "#menu.settings.game.alerts.description", "cl_showalerts" );
 	}
 
 	void AddDeveloper()
