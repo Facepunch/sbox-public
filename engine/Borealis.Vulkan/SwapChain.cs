@@ -24,6 +24,12 @@ public struct SwapChainInfo
 	/// linear output is encoded on write.
 	/// </summary>
 	public bool Linear;
+
+	/// <summary>
+	/// Let the driver switch the window to exclusive fullscreen when it covers its display, as NVIDIA's and AMD's Windows
+	/// drivers do unless asked not to. Off by default, which keeps alt-tab and screen capture working.
+	/// </summary>
+	public bool AllowFullScreenExclusive;
 }
 
 /// <summary>
@@ -277,9 +283,11 @@ public sealed unsafe class SwapChain : IDisposable
 
 		var usage = Bindings.Vk.ImageColorAttachment | (caps.supportedUsageFlags & (Bindings.Vk.ImageTransferDst | Bindings.Vk.ImageTransferSrc));
 		var old = swapchain;
+		var exclusive = new VkSurfaceFullScreenExclusiveInfoEXT { sType = VkStructureType.SurfaceFullScreenExclusiveInfoExt, fullScreenExclusive = Bindings.Vk.FullScreenExclusiveDisallowed };
 		var create = new VkSwapchainCreateInfoKHR
 		{
 			sType = VkStructureType.SwapchainCreateInfoKhr,
+			pNext = device.CanDisallowFullScreenExclusive && !info.AllowFullScreenExclusive ? &exclusive : null,
 			surface = surface,
 			minImageCount = count,
 			imageFormat = chosen.format,
