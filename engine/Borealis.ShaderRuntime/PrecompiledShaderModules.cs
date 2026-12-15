@@ -17,6 +17,7 @@ public sealed class PrecompiledShaderModules : IShaderModules
 	readonly bool vertexWaveOps;
 	readonly object gate = new();
 	readonly Dictionary<string, (long Length, DateTime Modified, ShaderFile Shader)> files = new( StringComparer.OrdinalIgnoreCase );
+
 	readonly ConditionalWeakTable<ShaderFile, LoadedShader> loaded = new();
 	readonly ConditionalWeakTable<ShaderFile, Dictionary<string, ShaderFile>> aliases = new();
 
@@ -41,11 +42,32 @@ public sealed class PrecompiledShaderModules : IShaderModules
 				files[path] = (info.Length, info.LastWriteTimeUtc, null);
 				return null;
 			}
-			var shader = ShaderFile.FromModule( path, archive.Modes, archive.Features,
-				archive.Programs.Where( p => p.Type is not (ShaderProgramType.Task or ShaderProgramType.Mesh) ).Select( p => (p.Type, p.StaticCombos, p.DynamicCombos) ), () => archive.BoolAttributes );
-			loaded.Add( shader, new LoadedShader( archive, identity ) );
+			var shader = Describe( path, archive, identity );
 			files[path] = (info.Length, info.LastWriteTimeUtc, shader);
 			return shader;
+		}
+	}
+
+	ShaderFile Describe( string name, RuntimeShader archive, string identity )
+	{
+		var shader = ShaderFile.FromModule( name, archive.Modes, archive.Features,
+			archive.Programs.Where( p => p.Type is not (ShaderProgramType.Task or ShaderProgramType.Mesh) ).Select( p => (p.Type, p.StaticCombos, p.DynamicCombos) ), () => archive.BoolAttributes );
+		loaded.Add( shader, new LoadedShader( archive, identity ) );
+		return shader;
+	}
+
+	/// <inheritdoc/>
+	public ShaderFile DescribeCompiled( string name, byte[] compiled )
+	{
+		try
+		{
+			var archive = PrecompiledShaderArchive.Read( compiled, name, out var identity );
+			return archive.Surface is null ? Describe( name, archive, identity ) : null;
+		}
+		catch ( ShaderVersionException e )
+		{
+			// Only files can be rebuilt from embedded source.
+			throw new InvalidDataException( e.Message, e );
 		}
 	}
 

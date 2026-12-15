@@ -465,6 +465,10 @@ public sealed partial class PassModules : IShaderModules
 		Skips( compiledPath ) ? null : UseOffline ? DescribePrecompiled( compiledPath ) : ModuleBeside( compiledPath ) is { Standalone: true } ? Describe( compiledPath ) : null;
 
 	/// <inheritdoc/>
+	public ShaderFile DescribeCompiled( string name, byte[] compiled ) =>
+		UseOffline && !Skips( name ) ? Precompiled.DescribeCompiled( name, compiled ) : null;
+
+	/// <inheritdoc/>
 	public IReadOnlyCollection<string> BindingNames( ShaderFile shader ) => UseOffline && shader?.Outdated is null ? Precompiled.BindingNames( shader ) : ModuleOf( shader )?.BindingNames() ?? [];
 
 	/// <inheritdoc/>

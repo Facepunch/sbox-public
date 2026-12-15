@@ -44,14 +44,16 @@ public static class PrecompiledShaderArchive
 	}
 
 	/// <summary>Read and validate the executable data. Embedded source is reserved for explicit recovery.</summary>
-	public static RuntimeShader Read( byte[] archive, string name = null )
-	{
-		using var stream = new MemoryStream( archive, writable: false );
-		return Read( stream, name, out _ );
-	}
+	public static RuntimeShader Read( byte[] archive, string name = null ) => Read( archive, name, out _ );
 
 	/// <summary>Read executable data from a seekable stream, skipping the source envelope. Leaves the stream open.</summary>
 	public static RuntimeShader Read( Stream archive, string name = null ) => Read( archive, name, out _ );
+
+	internal static RuntimeShader Read( byte[] archive, string name, out string identity )
+	{
+		using var stream = new MemoryStream( archive, writable: false );
+		return Read( stream, name, out identity );
+	}
 
 	static RuntimeShader Read( Stream archive, string name, out string identity )
 	{

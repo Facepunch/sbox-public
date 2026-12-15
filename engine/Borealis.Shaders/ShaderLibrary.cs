@@ -280,7 +280,8 @@ public sealed class ShaderLibrary : IDisposable
 	readonly Dictionary<string, byte[]> added = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// Replace the shader at <paramref name="path"/>. Returns false if its compiled hash is unchanged.
+	/// Replace the shader at <paramref name="path"/>. Returns false if its compiled hash is unchanged, or if it's a Slang
+	/// compile (<c>SLGC</c>) the <see cref="Modules"/> can't draw from memory: that one is found on disk.
 	/// </summary>
 	public bool Add( string path, byte[] compiled )
 	{
@@ -293,9 +294,17 @@ public sealed class ShaderLibrary : IDisposable
 			if ( added.TryGetValue( key, out var known ) && known.AsSpan().SequenceEqual( hash ) ) return false;
 		}
 
-		var shader = ReadCompiled( compiled, key );
+		var shader = CompiledShaderFormat.IsSlang( compiled ) ? Modules?.DescribeCompiled( key, compiled ) : ReadCompiled( compiled, key );
 		lock ( files )
 		{
+			if ( shader is null )
+			{
+				// Don't let a previous in-memory pass hide a replacement surface on disk.
+				if ( added.Remove( key ) ) files.Remove( key );
+				FileWritten( key );
+				return false;
+			}
+
 			files[key] = new Found( shader, false, default );
 			added[key] = hash;
 			missing.Remove( key );

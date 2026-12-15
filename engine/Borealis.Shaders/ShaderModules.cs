@@ -50,6 +50,12 @@ public interface IShaderModules
 	/// </summary>
 	ShaderFile DescribeStandalone( string compiledPath ) => null;
 
+	/// <summary>
+	/// Describe a cooked Slang pass module supplied in memory. Null for archives handled by a different loader,
+	/// such as material surfaces, or when in-memory modules are not supported.
+	/// </summary>
+	ShaderFile DescribeCompiled( string name, byte[] compiled ) => null;
+
 	/// <summary>Whether the shader at <paramref name="compiledPath"/> is one modules are switched off for (an A/B comparison), so its compiled file draws.</summary>
 	bool Skips( string compiledPath ) => false;
 
