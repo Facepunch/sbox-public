@@ -255,6 +255,8 @@ public sealed unsafe partial class Device : IDisposable
 			messenger = handle;
 		}
 
+		var surfaceCapabilities2 = extensions.Contains( "VK_KHR_get_surface_capabilities2" );
+
 		try
 		{
 			rejectAdapters = options.RejectAdaptersForTests;
@@ -293,7 +295,7 @@ public sealed unsafe partial class Device : IDisposable
 				if ( aftermath is null && Adapter.VendorId == 0x10DE ) message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Aftermath", $"Aftermath GPU crash dumps are off: {noAftermath}" ) );
 			}
 
-			Vk = CreateLogicalDevice( options, out var features, out var computeFamily );
+			Vk = CreateLogicalDevice( options, surfaceCapabilities2, out var features, out var computeFamily );
 			StageAll = Bindings.Vk.StageVertex | Bindings.Vk.StageFragment | Bindings.Vk.StageCompute | (features.meshShaders ? Bindings.Vk.StageTask | Bindings.Vk.StageMesh : 0);
 			independentSets = pipelineLibraries && Adapter.VendorId != 0x10DE;
 			ComputePushStages = pipelineLibraries ? StageAll : Bindings.Vk.StageCompute;
@@ -677,7 +679,7 @@ public sealed unsafe partial class Device : IDisposable
 		return string.Join( ", ", missing );
 	}
 
-	VkDeviceApi CreateLogicalDevice( DeviceOptions options, out Features enabled, out bool asyncCompute )
+	VkDeviceApi CreateLogicalDevice( DeviceOptions options, bool surfaceCapabilities2, out Features enabled, out bool asyncCompute )
 	{
 		using var timing = Enter( "Create Logical Device" );
 
@@ -851,6 +853,8 @@ public sealed unsafe partial class Device : IDisposable
 			}
 		}
 
+		if ( extensions.Contains( "VK_KHR_swapchain" ) && surfaceCapabilities2 && deviceExtensions.Contains( "VK_EXT_full_screen_exclusive" ) ) extensions.Add( "VK_EXT_full_screen_exclusive" );
+
 		var executables = new VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR { sType = VkStructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr };
 		if ( options.ShaderStatistics && deviceExtensions.Contains( "VK_KHR_pipeline_executable_properties" ) )
 		{
@@ -939,6 +943,7 @@ public sealed unsafe partial class Device : IDisposable
 		}
 
 		Presentation = extensions.Contains( "VK_KHR_swapchain" );
+		CanDisallowFullScreenExclusive = extensions.Contains( "VK_EXT_full_screen_exclusive" );
 		faultReports = extensions.Contains( "VK_EXT_device_fault" );
 		AddressReports = extensions.Contains( "VK_EXT_device_address_binding_report" );
 		BufferAddresses = options.BufferAddresses && e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
@@ -962,6 +967,9 @@ public sealed unsafe partial class Device : IDisposable
 
 	/// <summary>Whether swap chains can present with <see cref="PresentMode.FifoLatestReady"/> (VK_EXT_present_mode_fifo_latest_ready).</summary>
 	internal bool FifoLatestReady { get; private set; }
+
+	/// <summary>Whether swap chains can ask the driver not to use exclusive fullscreen (VK_EXT_full_screen_exclusive).</summary>
+	internal bool CanDisallowFullScreenExclusive { get; private set; }
 
 	/// <summary>Whether the device supports fault reports through VK_EXT_device_fault.</summary>
 	bool faultReports;

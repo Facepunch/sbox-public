@@ -1285,13 +1285,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// <summary>
 	/// A swap chain on a window, presenting with vsync or as soon as it can.
 	/// </summary>
-	public SwapChain CreateSwapChain( SurfaceSource surface, int width, int height, bool vsync ) => gpu.CreateSwapChain( new SwapChainInfo
+	public SwapChain CreateSwapChain( SurfaceSource surface, int width, int height, bool vsync, bool allowFullScreenExclusive = false ) => gpu.CreateSwapChain( new SwapChainInfo
 	{
 		Surface = surface,
 		Width = width,
 		Height = height,
 		PresentMode = vsync ? PresentMode.Fifo : NoVSyncMode,
 		Linear = true,
+		AllowFullScreenExclusive = allowFullScreenExclusive,
 	} );
 
 	/// <summary>

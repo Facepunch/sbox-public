@@ -125,6 +125,7 @@ internal enum VkStructureType
 	DeviceAddressBindingCallbackDataExt = 1000354001,
 	MutableDescriptorTypeCreateInfoExt = 1000351002,
 	PhysicalDevicePresentModeFifoLatestReadyFeaturesExt = 1000361000,
+	SurfaceFullScreenExclusiveInfoExt = 1000255000,
 	CalibratedTimestampInfoKhr = 1000184000,
 	LayerSettingsCreateInfoExt = 1000496000,
 	MemoryAllocateFlagsInfo = 1000060000,
@@ -451,6 +452,9 @@ internal static class Vk
 	public const uint TransformIdentity = 0x1;
 	public const uint CompositeAlphaOpaque = 0x1;
 	public const int ColorSpaceSrgbNonlinear = 0;
+
+	// VkFullScreenExclusiveEXT
+	public const int FullScreenExclusiveDisallowed = 2;
 
 	// VkColorComponentFlagBits
 	public const uint ColorComponentAll = 0xF;

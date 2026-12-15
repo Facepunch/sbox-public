@@ -1576,6 +1576,14 @@ internal unsafe struct VkPhysicalDevicePresentModeFifoLatestReadyFeaturesEXT
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkSurfaceFullScreenExclusiveInfoEXT
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public int fullScreenExclusive;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct VkDeviceFaultCountsEXT
 {
 	public VkStructureType sType;
