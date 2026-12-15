@@ -335,6 +335,24 @@ internal partial class LargeNetworkFiles
 			}
 
 			if ( plan.Pending.Count == 0 ) break;
+			try
+			{
+				plan.CheckLimit();
+			}
+			catch
+			{
+				// Nothing was requested. Live files stay queued for a later attempt.
+				foreach ( var download in plan.Pending.Values )
+				{
+					foreach ( var (name, patch) in download.Targets )
+					{
+						if ( patch is null && StringTable.Entries.TryGetValue( name, out var entry ) && entry.Read<LargeFileInfo>() == download.Info )
+							downloadQueue.TryAdd( name, download.Info );
+					}
+				}
+				throw;
+			}
+
 			await DownloadBatch( plan.Pending.Values, owner );
 			plan.Pending.Clear();
 		}

@@ -1,4 +1,6 @@
+using Sandbox.Engine;
 using Sandbox.Internal;
+using Sandbox.Modals;
 using Sandbox.Network;
 using System.IO;
 using System.Threading;
@@ -7,10 +9,50 @@ namespace Sandbox;
 
 internal partial class LargeNetworkFiles
 {
-	internal sealed class JoinFailure( string message ) : Exception( message );
+	internal sealed class JoinFailure( string message, long requiredBytes = 0 ) : Exception( message )
+	{
+		/// <summary>
+		/// Set when the join only failed for needing more than net_download_limit.
+		/// </summary>
+		internal long RequiredBytes { get; } = requiredBytes;
+	}
 
-	[ConVar( "net_download_limit", ConVarFlags.Protected, Min = 0, Help = "Maximum MiB of missing assets to request from a host per join. 0 disables downloads." )]
+	[ConVar( "net_download_limit", ConVarFlags.Protected, Min = 0, Help = "MiB of missing assets to download from a host per join without asking first. 0 disables downloads." )]
 	internal static int MaxDownloadMiB { get; set; } = 1024;
+
+	// A download the player agreed to go over the limit for, on the next join to that server only.
+	static (string Address, long Bytes)? approvedDownload;
+
+	static long TakeApprovedDownload()
+	{
+		if ( approvedDownload is not { } approved || approved.Address != Networking.LastConnectionString ) return 0;
+		approvedDownload = null;
+		return approved.Bytes;
+	}
+
+	/// <summary>
+	/// Whether a join that needs more than net_download_limit can ask the player to download it anyway.
+	/// </summary>
+	internal static bool CanAskToDownload => IModalSystem.Current is not null && !Networking.IsMatchmaking
+		&& !string.IsNullOrWhiteSpace( Networking.LastConnectionString );
+
+	/// <summary>
+	/// After a join failed for needing <paramref name="bytes"/>, ask whether to download it. Yes reconnects with the
+	/// limit lifted to that much for the one join.
+	/// </summary>
+	internal static void AskToDownload( long bytes )
+	{
+		var address = Networking.LastConnectionString;
+		void Accept()
+		{
+			approvedDownload = (address, bytes);
+			Api.Activity.GameRequested( new( "server" ), replace: false );
+			Networking.Connect( address );
+		}
+
+		using var scope = GlobalContext.MenuScope();
+		IModalSystem.Current?.ConfirmDownload( bytes, Accept );
+	}
 
 	// The session supplies the sources clients may request. The default source is the live string table.
 	internal Func<IEnumerable<(NetworkAssetMount Mount, long Version)>> Sources { get; set; } = () => [];
@@ -41,6 +83,8 @@ internal partial class LargeNetworkFiles
 		readonly int limit = Math.Max( 0, MaxDownloadMiB );
 		long reserved;
 
+		readonly long allowed = Math.Max( Math.Max( 0, MaxDownloadMiB ) * 1024L * 1024, TakeApprovedDownload() );
+
 		internal void Add( AdvertisedFile file, Patch target = null )
 		{
 			if ( !Pending.TryGetValue( file.Info, out var download ) )
@@ -48,17 +92,23 @@ internal partial class LargeNetworkFiles
 				if ( file.Info.Size < 0 )
 					throw new InvalidDataException( "Invalid network asset size." );
 
-				if ( limit == 0 )
-					throw new JoinFailure( "This server requires additional files, but downloads are disabled. Set net_download_limit above 0 to join." );
-
-				if ( file.Info.Size > limit * 1024L * 1024 - reserved )
-					throw new JoinFailure( $"This server requires more than your {limit} MiB download limit. Increase net_download_limit to join." );
-
 				reserved += file.Info.Size;
 				Pending.Add( file.Info, download = new( file.Info ) );
 			}
 
 			download.Targets.Add( (file.Name, target) );
+		}
+
+		/// <summary>
+		/// Checked once everything is planned, before requesting any bytes, so a failure knows the whole size.
+		/// </summary>
+		internal void CheckLimit()
+		{
+			if ( limit == 0 && Pending.Count > 0 )
+				throw new JoinFailure( "This server requires additional files, but downloads are disabled. Set net_download_limit above 0 to join." );
+
+			if ( reserved > allowed )
+				throw new JoinFailure( $"This server requires more than your {limit} MiB download limit. Increase net_download_limit to join.", reserved );
 		}
 
 		internal Patch Compare( NetworkAssetMount mount, long version, NetworkAssetManifest installed, byte[] bytes, CancellationToken token )

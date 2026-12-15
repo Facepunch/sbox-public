@@ -53,6 +53,12 @@ public interface IModalSystem
 	public void OpenUrl( string url ) { }
 
 	/// <summary>
+	/// A server we tried to join needs <paramref name="bytes"/> downloaded, more than <c>net_download_limit</c>
+	/// allows without asking. Ask whether to download it, and call <paramref name="download"/> if so.
+	/// </summary>
+	public void ConfirmDownload( long bytes, Action download ) { }
+
+	/// <summary>
 	/// The menu that is shown when escape is pressed while playing.
 	/// </summary>
 	public void PauseMenu();
