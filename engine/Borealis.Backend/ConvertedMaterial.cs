@@ -18,6 +18,11 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 
 	ConvertedMaterial( string shader, Borealis.Slang.MaterialLayout layout ) : base( shader, layout.Size, Described( layout ).Hash, Described( layout ).States )
 	{
+		ReadLayout( layout );
+	}
+
+	void ReadLayout( Borealis.Slang.MaterialLayout layout )
+	{
 		this.layout = layout;
 
 		stateWords = new bool[(layout.Size + 3) / 4];
@@ -29,8 +34,8 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		}
 	}
 
-	readonly Borealis.Slang.MaterialLayout layout;
-	readonly bool[] stateWords;
+	Borealis.Slang.MaterialLayout layout;
+	bool[] stateWords;
 
 	private protected override bool AffectsState( int offset ) => offset < 0 || offset / 4 >= stateWords.Length || stateWords[offset / 4];
 
@@ -352,13 +357,17 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 
 	/// <summary>Reloads file values and textures in place, then reapplies feature overrides. Call between frames.</summary>
 	public void Reload( CompiledShader compiled, MaterialFile file, Func<string, GpuTexture> loadTexture )
+		=> Reload( compiled, file, RulesFor( compiled, file.Shader ), loadTexture );
+
+	internal void Reload( CompiledShader compiled, MaterialFile file, FeatureRules rules, Func<string, GpuTexture> loadTexture )
 	{
 		metadata = compiled.Metadata;
-		Reload( file, RulesFor( compiled, file.Shader ), loadTexture );
-	}
-
-	internal void Reload( MaterialFile file, FeatureRules rules, Func<string, GpuTexture> loadTexture )
-	{
+		var described = Described( compiled.Material );
+		if ( Shader != compiled.Path || LayoutHash != described.Hash || RecordSize != compiled.Material.Size )
+		{
+			ReadLayout( compiled.Material );
+			ChangeLayout( compiled.Path, layout.Size, described.Hash, described.States );
+		}
 		File = file;
 		this.rules = rules;
 		textureLoader = ( _, texture ) => loadTexture( texture );
@@ -501,8 +510,11 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		return -1;
 	}
 
-	/// <summary>The textures <paramref name="file"/> gives this material's texture fields, by path: what <see cref="Reload(MaterialFile, FeatureRules, Func{string, GpuTexture})"/> loads.</summary>
+	/// <summary>The textures <paramref name="file"/> gives this material's texture fields, by path: what <see cref="Reload(CompiledShader, MaterialFile, FeatureRules, Func{string, GpuTexture})"/> loads.</summary>
 	internal IEnumerable<string> TexturesTaken( MaterialFile file )
+		=> TexturesTaken( layout, file );
+
+	internal static IEnumerable<string> TexturesTaken( Borealis.Slang.MaterialLayout layout, MaterialFile file )
 	{
 		foreach ( var field in layout.Fields )
 		{

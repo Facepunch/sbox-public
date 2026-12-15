@@ -13,6 +13,9 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	readonly BorealisVulkanRenderBackend backend;
 	Texture target;
 
+	// The target as Graphics draws into it, made with it rather than every frame
+	RenderTarget targetAsRenderTarget;
+
 	// A surface without a display may have no supported present mode. Keep drawing offscreen and retry swap-chain creation
 	// in Update.
 	SwapChain swapChain;
@@ -253,7 +256,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			{
 				acquiredAhead = false;
 				resizeWanted = true;
-				if ( target is not null ) Draw( backend, target, Color.Black, true, static () => { }, swapChain );
+				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
 				return DrawHidden();
 			}
 
@@ -293,6 +296,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		Size = pixelSize;
 		target?.Dispose();
 		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
+		targetAsRenderTarget = RenderTarget.From( target );
 		return true;
 	}
 
@@ -303,9 +307,10 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	public bool Present( Color background, bool clear, Action draw )
 	{
 		if ( target is null ) return false;
+		targetAsRenderTarget ??= RenderTarget.From( target );
 		if ( swapChain is null )
 		{
-			Draw( backend, target, background, clear, draw, null );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, null );
 			return true;
 		}
 
@@ -314,7 +319,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 
 		try
 		{
-			Draw( backend, target, background, clear, draw, swapChain );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, swapChain );
 		}
 		finally
 		{
@@ -479,7 +484,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		if ( !acquiredAhead ) return;
 		acquiredAhead = false;
-		if ( target is not null ) Draw( backend, target, Color.Black, true, static () => { }, swapChain );
+		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
 		if ( swapChain is { Current.IsValid: true } ) swapChain.Present();
 	}
 
@@ -616,12 +621,13 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// Draws into the window target with optional clearing. UI shaders write gamma-encoded output to a linear 8-bit view so
 	/// blending happens in gamma space.
 	/// </summary>
-	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, target, background, clear, draw, null );
+	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, RenderTarget.From( target ), background, clear, draw, null );
 
-	static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw, SwapChain present )
+	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, SwapChain present )
 	{
+		var target = renderTarget.ColorTarget;
 		using var scope = Graphics.Scope.CreateOn( device );
-		Graphics.RenderTarget = RenderTarget.From( target );
+		Graphics.RenderTarget = renderTarget;
 		if ( clear ) Graphics.Clear( background, true, false, false );
 		scope.Attributes.Set( "UIGammaOutput", true );
 		try
@@ -642,6 +648,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		backend.StopKeepPresenting();
 		target?.Dispose();
 		target = null;
+		targetAsRenderTarget = null;
 	}
 
 	public void Dispose()

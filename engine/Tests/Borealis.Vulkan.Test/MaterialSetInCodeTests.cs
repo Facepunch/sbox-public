@@ -86,6 +86,41 @@ public class MaterialSetInCodeTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// The material editor's live edit: a value set on a loaded file lands on the file's own material, which every draw of
+	/// the file holds, and on its two-sided copy, moving each one's version on; a file not loaded is left alone. Setting it
+	/// every frame (a slider dragged) allocates nothing.
+	/// </summary>
+	[TestMethod]
+	public void AValueSetOnALoadedFileReachesItsDrawsWithoutAllocating()
+	{
+		using var backend = new BackendDevice( Device );
+		const string path = "materials/default/white.vmat";
+		if ( backend.Content.Find( path ) is null ) Missing.Content( $"{path} isn't built" );
+		Assert.IsFalse( backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [1, 0, 0, 0] ), "a file not loaded is left alone" );
+
+		if ( backend.LoadMaterial( path ) is not ConvertedMaterial shared || backend.LoadTwoSidedMaterial( path ) is not ConvertedMaterial twoSided ) { Assert.Inconclusive( "white.vmat isn't drawn as a surface here" ); return; }
+		Assert.AreSame( shared, backend.LoadMaterial( path ), "every draw of the file holds one material" );
+
+		var (version, twoSidedVersion) = (shared.Version, twoSided.Version);
+		Assert.IsTrue( backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [0.25f, 0, 0, 0] ) );
+		Assert.AreEqual( 0.25f, shared.FloatValue( "g_flMetalness" ) );
+		Assert.AreEqual( 0.25f, twoSided.FloatValue( "g_flMetalness" ), "the two-sided copy takes it too" );
+		Assert.AreNotEqual( version, shared.Version, "the material's version moves on" );
+		Assert.AreNotEqual( twoSidedVersion, twoSided.Version, "and the copy's" );
+
+		_ = shared.RenderState;
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		for ( int frame = 0; frame < 100; frame++ )
+		{
+			backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [frame / 100f, 0, 0, 0] );
+			_ = shared.RenderState;
+		}
+
+		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before, "a value set every frame allocated" );
+		Assert.AreEqual( 0.99f, shared.FloatValue( "g_flMetalness" ) );
+	}
+
+	/// <summary>
 	/// A material made in code from a shader alone (complex, which standard stands for, as <c>Material.Create</c> makes one) is
 	/// the surface with its defaults, every texture the error texture as the shader's raw material had, until code sets one; a
 	/// feature set in code reaches its field, and setting none takes it back.

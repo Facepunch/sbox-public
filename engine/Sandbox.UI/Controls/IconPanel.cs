@@ -34,7 +34,9 @@ namespace Sandbox.UI
 			get => base.Text;
 			set
 			{
-				if ( Uri.TryCreate( value, UriKind.Absolute, out _ ) )
+				// Only text with a scheme can be a URL: Uri.TryCreate makes an exception for every icon name it turns down, and
+				// headers set their icon every frame
+				if ( value is not null && value.Contains( ':' ) && Uri.TryCreate( value, UriKind.Absolute, out _ ) )
 				{
 					Style.SetBackgroundImage( value );
 					base.Text = "";

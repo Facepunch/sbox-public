@@ -9,12 +9,14 @@ public class AssetPreviewWidget : Widget
 
 	bool initializing;
 	readonly bool customPreview;
+	Widget overlay;
 
 	public AssetPreviewWidget( AssetPreview p, Widget customWidget = null ) : base( null )
 	{
 		preview = p;
 
-		VerticalSizeMode = SizeMode.CanGrow | SizeMode.Expand;
+		// It can shrink below its preferred height, so the splitter above it in the inspector moves both ways
+		VerticalSizeMode = SizeMode.Flexible;
 		HorizontalSizeMode = SizeMode.Flexible;
 
 		Layout = Layout.Column();
@@ -57,7 +59,20 @@ public class AssetPreviewWidget : Widget
 		//
 
 		if ( preview.CreateToolbar() is { } toolbar )
-			Layout.Add( toolbar );
+		{
+			if ( preview.ToolbarOverlays )
+			{
+				// Over the rendering, which is a native window of its own: so is this, to stay on top of it
+				overlay = toolbar;
+				overlay.Parent = this;
+				overlay.NativeWindow = true;
+				overlay.FixedSize = 24;
+			}
+			else
+			{
+				Layout.Add( toolbar );
+			}
+		}
 
 		if ( preview.CreateWidget( this ) is { } widget )
 		{
@@ -88,7 +103,22 @@ public class AssetPreviewWidget : Widget
 		}
 
 		initializing = false;
+		PlaceOverlay();
 		Update();
+	}
+
+	protected override void DoLayout()
+	{
+		base.DoLayout();
+		PlaceOverlay();
+	}
+
+	void PlaceOverlay()
+	{
+		if ( !overlay.IsValid() ) return;
+		overlay.Position = new Vector2( Width - overlay.Width - 6, 6 );
+		overlay.Show();
+		overlay.Raise();
 	}
 
 	protected override Vector2 SizeHint() => new Vector2( 100, preview?.PreferredHeight ?? 400 );

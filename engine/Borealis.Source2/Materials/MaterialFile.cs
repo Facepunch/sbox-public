@@ -60,11 +60,13 @@ public sealed class MaterialFile
 	public int ShaderVersion { get; init; }
 
 	/// <summary>Read a material from its <c>.vmat_c</c> bytes.</summary>
-	public static MaterialFile Read( byte[] data )
-	{
-		var resource = ResourceFile.Read( data );
-		var root = resource.ReadData();
+	public static MaterialFile Read( byte[] data ) => FromRoot( ResourceFile.Read( data ).ReadData() );
 
+	/// <summary>Read a material from its <c>DATA</c> block alone, as the material compiler writes it.</summary>
+	public static MaterialFile ReadData( ReadOnlySpan<byte> block ) => FromRoot( ResourceFile.ReadObject( block ) );
+
+	static MaterialFile FromRoot( Dictionary<string, object> root )
+	{
 		var material = new MaterialFile
 		{
 			Name = root.Get( "m_materialName" ) as string,

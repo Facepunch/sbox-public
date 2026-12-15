@@ -96,6 +96,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// <summary>Drop a material's objects; they're made again when it next draws. Changing a material does this itself.</summary>
 	public void InvalidateMaterial( GpuMaterial material ) => materialCache?.Invalidate( material );
 
+	/// <summary>After a loaded file is refreshed, between frames. Editors can restore unsaved values on it.</summary>
+	public event Action<string> MaterialReloaded;
+
 	/// <summary>
 	/// Read a loaded material's compiled file (and its shader and textures) again, after it changed on disk; draws pick
 	/// the new one up. Values set in code stay. Call between frames. False when it isn't loaded.
@@ -108,7 +111,70 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			if ( !sharedMaterials.ContainsKey( path ) ) return false;
 		}
 
+		if ( replacedMaterials.TryGetValue( path, out var replaced ) ) return ReloadMaterialFrom( path, replaced );
 		return ReloadMaterialFrom( path, Content.TryRead( path ) is { } data ? ReadMaterial( data ) : null );
+	}
+
+	/// <summary>
+	/// Read a loaded texture's file again, after it was compiled again under the same name (a material's generated texture,
+	/// named for how it's made, when its image's settings or pixels changed), and reload every material drawing it, so they
+	/// draw the new one. The texture it replaces goes: anything else still holding it draws the missing texture until it
+	/// reloads too. Call between frames. False when it isn't loaded.
+	/// </summary>
+	public bool ReloadTexture( string path )
+	{
+		if ( string.IsNullOrEmpty( path ) ) return false;
+
+		GpuTexture old = null;
+		try
+		{
+			lock ( loadedTextures )
+			{
+#pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
+				if ( !loadedTextures.Remove( path, out old ) ) return false;
+#pragma warning restore CA2000
+				if ( !LetGoOfLoaded( old ) ) old = null;
+			}
+
+			// Each from the file it has, which reads its textures again: the new one in place of the one let go of
+			List<(string Path, MaterialFile File)> materials;
+			lock ( sharedMaterials )
+			{
+				materials = [.. materialLives.Where( m => m.Value.AllTextures().Contains( path, StringComparer.OrdinalIgnoreCase ) )
+					.Select( m => (m.Key, sharedMaterials.GetValueOrDefault( m.Key ) switch { ConvertedMaterial c => c.File, BackendMaterial b => b.File, _ => null }) )];
+			}
+
+			foreach ( var (material, file) in materials )
+			{
+				if ( file is null ) ReloadMaterial( material );
+				else ReloadMaterialFrom( material, file );
+			}
+
+			return true;
+		}
+		finally
+		{
+			old?.Dispose();
+		}
+	}
+
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, MaterialFile> replacedMaterials = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// Read <paramref name="file"/> for the material at <paramref name="path"/> in place of its compiled file, on loads and
+	/// reloads, until <see cref="ClearMaterialReplacement"/>: an editor's compile of unsaved edits, held in memory. Takes
+	/// effect at the next reload (<see cref="ReloadMaterial"/>).
+	/// </summary>
+	public void ReplaceMaterial( string path, MaterialFile file )
+	{
+		if ( string.IsNullOrEmpty( path ) || file is null ) return;
+		replacedMaterials[path] = file;
+	}
+
+	/// <summary>The material at <paramref name="path"/> reads its compiled file again from its next reload.</summary>
+	public void ClearMaterialReplacement( string path )
+	{
+		if ( !string.IsNullOrEmpty( path ) ) replacedMaterials.TryRemove( path, out _ );
 	}
 
 	/// <summary>
@@ -161,6 +227,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 
 		ReleaseTextures( [.. release ?? [], .. holds ?? [], .. twoSidedHolds ?? []] );
+		if ( reloaded != Reloaded.None ) MaterialReloaded?.Invoke( path );
 		return reloaded != Reloaded.None;
 	}
 
@@ -204,18 +271,17 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 	/// <summary>
 	/// Reload the surface fields, textures and shader fallback in place, including a two-sided copy that shares the
-	/// surface. Leave the current material intact if the file is unreadable or selects a different surface.
+	/// surface. Leave the current material intact if the file is unreadable or has no surface conversion.
 	/// </summary>
 	Reloaded ReloadConverted( string path, MaterialFile file, ConvertedMaterial converted, ConvertedMaterial twoSided, List<string> holds, List<string> twoSidedHolds )
 	{
 		if ( file is null ) return Reloaded.None;
 		var tier = Surfaces;
-		if ( tier.ConversionFor( file.Shader ) is not { } surface || tier.Layout( surface ) is not { } compiled || compiled.Path != converted.Shader ) return Reloaded.None;
+		if ( tier.ConversionFor( file.Shader ) is not { } surface || tier.Layout( surface ) is not { } compiled ) return Reloaded.None;
 
 		var ruled = WithFeatureRules( file );
 		var rules = ConvertedMaterial.RulesFor( compiled, ruled.Shader );
-		var shader = converted.Fallback is not null || twoSided?.Fallback is not null ? Shaders.Load( file.Shader ) : null;
-		if ( twoSided?.Shader != compiled.Path ) twoSided = null;
+		var shader = Shaders.Load( file.Shader );
 
 		// Finish all reads before assigning textures to any material.
 		var textures = Prepare( converted, holds );
@@ -232,7 +298,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			collectingTextures = held;
 			try
 			{
-				foreach ( var texture in material.TexturesTaken( ruled ) )
+				foreach ( var texture in ConvertedMaterial.TexturesTaken( compiled.Material, ruled ) )
 				{
 					if ( !fields.ContainsKey( texture ) ) fields[texture] = MaterialTextureFile( texture );
 				}
@@ -247,8 +313,12 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 		void Apply( ConvertedMaterial material, (Dictionary<string, GpuTexture> Fields, Dictionary<string, BackendTexture> Fallback) textures )
 		{
-			material.Reload( ruled, rules, textures.Fields.GetValueOrDefault );
-			if ( material.Fallback is not { } fallback ) return;
+			material.Reload( compiled, ruled, rules, textures.Fields.GetValueOrDefault );
+			if ( material.Fallback is not { } fallback )
+			{
+				material.SetAttributes( path, shader, file );
+				return;
+			}
 			fallback.Reload( shader, file, textures.Fallback );
 			lock ( tracked ) tracked.AddOrUpdate( fallback, new AskedFor( path, file ) );
 		}
@@ -2464,7 +2534,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		if ( shader is not null && cpuDrivenFallback )
 			converted.SetFallback( Track( new BackendMaterial( path, shader, file, Textures( file ) ), new AskedFor( path, file ) ) );
 		else if ( shader is not null || file.IntAttributes is { Count: > 0 } )
-			converted.SetAttributes( new BackendMaterial( path, shader, file, null ) );
+			converted.SetAttributes( path, shader, file );
 		return converted;
 	}
 
@@ -2901,6 +2971,57 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	}
 
 	/// <summary>
+	/// Set a value on a loaded material file as every draw of it reads it: its shared material (<see cref="LoadMaterial(string)"/>)
+	/// and its two-sided copy. A material editor's live edit, before the file holds it; reloading the file reads its values again.
+	/// Copies of the file made for values set in code don't take it. False when the file isn't loaded here.
+	/// </summary>
+	public bool SetValueOnLoadedMaterial( string path, string variable, ReadOnlySpan<float> value )
+	{
+		if ( !LoadedFileMaterials( path, out var loaded, out var twoSided ) ) return false;
+		SetValueOnMaterial( loaded, variable, value );
+		if ( twoSided is not null ) SetValueOnMaterial( twoSided, variable, value );
+		return true;
+	}
+
+	/// <summary><see cref="SetValueOnLoadedMaterial"/> for an int, exactly into a surface's int field.</summary>
+	public bool SetIntOnLoadedMaterial( string path, string variable, int value )
+	{
+		if ( !LoadedFileMaterials( path, out var loaded, out var twoSided ) ) return false;
+		SetIntOnMaterial( loaded, variable, value );
+		if ( twoSided is not null ) SetIntOnMaterial( twoSided, variable, value );
+		return true;
+	}
+
+	/// <summary>
+	/// <see cref="SetValueOnLoadedMaterial"/> for features: the loaded file's material takes <paramref name="features"/> over
+	/// the file's own (<see cref="SetFeaturesOnMaterial"/>), its pipelines made as any feature set in code makes them. The
+	/// material editor's feature edit, before the file is compiled again. False when the file isn't loaded.
+	/// </summary>
+	public bool SetFeaturesOnLoadedMaterial( string path, IReadOnlyDictionary<string, int> features )
+	{
+		if ( !LoadedFileMaterials( path, out var loaded, out var twoSided ) ) return false;
+		SetFeaturesOnMaterial( loaded, features );
+		if ( twoSided is not null )
+		{
+			var twoSidedFeatures = features is null ? new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, int>( features, StringComparer.OrdinalIgnoreCase );
+			twoSidedFeatures[BackendMaterial.RenderBackfaces] = 1;
+			SetFeaturesOnMaterial( twoSided, twoSidedFeatures );
+		}
+		return true;
+	}
+
+	bool LoadedFileMaterials( string path, out GpuMaterial loaded, out GpuMaterial twoSided )
+	{
+		lock ( sharedMaterials )
+		{
+			twoSided = null;
+			if ( string.IsNullOrEmpty( path ) || !sharedMaterials.TryGetValue( path, out loaded ) ) { loaded = null; return false; }
+			twoSidedMaterials.TryGetValue( path, out twoSided );
+			return true;
+		}
+	}
+
+	/// <summary>
 	/// Set an int code set on a material (<c>Material.Set( string, int )</c>), exactly into a surface's int field; a material
 	/// made from a <c>.shader</c> takes the float of it, as its variables are floats.
 	/// </summary>
@@ -2975,7 +3096,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 	(MaterialFile File, bool Found) ReadMaterialFile( string path )
 	{
-		if ( readMaterials.TryRemove( path, out var read ) ) return (read.File, true);
+		if ( readMaterials.TryRemove( path, out var read ) && !replacedMaterials.ContainsKey( path ) ) return (read.File, true);
+		if ( replacedMaterials.TryGetValue( path, out var replaced ) ) return (replaced, true);
 		return Content.TryRead( path ) is { } data ? (ReadMaterial( data ), true) : default;
 	}
 

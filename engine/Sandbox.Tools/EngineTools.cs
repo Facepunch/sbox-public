@@ -11,7 +11,6 @@
 		internal static IReadOnlyList<ToolDescription> All { get; } = new List<ToolDescription>
 		{
 			new ToolDescription( "Hammer",                  "For editing maps",                 "hammer",               "handyman" ),
-			new ToolDescription( "Material Editor",         "For editing materials",            "met",                  "insert_photo" ),
 		}.AsReadOnly();
 
 		static readonly HashSet<string> UnavailableTools = new( System.StringComparer.OrdinalIgnoreCase );

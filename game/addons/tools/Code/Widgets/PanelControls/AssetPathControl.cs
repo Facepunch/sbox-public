@@ -34,8 +34,8 @@ public class AssetPathControl : BaseControl
 
 		AssetPathControl > .icon { flex-shrink: 0; font-size: 16px; color: #8a8f98; }
 		AssetPathControl > .thumb { flex-shrink: 0; width: 18px; height: 18px; border-radius: 3px; background-size: cover; background-position: center; background-color: #ffffff0d; }
-		AssetPathControl > .name { flex-shrink: 0; font-weight: 600; white-space: nowrap; }
-		AssetPathControl > .path { flex-shrink: 1; min-width: 0px; opacity: 0.5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		AssetPathControl > .name { flex-shrink: 1; min-width: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		AssetPathControl > .path { flex-shrink: 100; min-width: 0px; opacity: 0.5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 		AssetPathControl > .placeholder { flex-shrink: 1; min-width: 0px; opacity: 0.3; font-style: italic; white-space: nowrap; }
 		AssetPathControl.missing > .icon { color: #ff7b7b; }
 		""";

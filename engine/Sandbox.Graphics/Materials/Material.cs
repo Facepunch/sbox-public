@@ -123,6 +123,44 @@ public sealed partial class Material : Resource
 	string filePath;
 
 	/// <summary>
+	/// Set a value on the loaded file this material reads, as every draw of the file reads it
+	/// (<c>BackendDevice.SetValueOnLoadedMaterial</c>): the material editor's live edit, before the file holds it. Copies made
+	/// for values set in code don't take it. False when the file isn't loaded.
+	/// </summary>
+	internal bool SetOnFile( string name, Vector4 value )
+		=> MaterialServices.SetValueOnFile( FilePath, name, value );
+
+	/// <summary><see cref="SetOnFile(string, Vector4)"/> for an int, exactly into a surface's int field.</summary>
+	internal bool SetOnFile( string name, int value )
+		=> MaterialServices.SetIntOnFile( FilePath, name, value );
+
+	/// <summary>
+	/// <see cref="SetOnFile(string, Vector4)"/> for features: every draw of the loaded file takes <paramref name="features"/>
+	/// over the file's own, its pipelines made in the background. False when the file isn't loaded.
+	/// </summary>
+	internal bool SetFeaturesOnFile( IReadOnlyDictionary<string, int> features )
+		=> MaterialServices.SetFeaturesOnFile( FilePath, features );
+
+	/// <summary>
+	/// The material at <paramref name="path"/> draws <paramref name="data"/> (its compiled <c>DATA</c> block) in place of its
+	/// file from its next reload: an in-memory compile of unsaved edits. Null data, or <see cref="ClearReplacedFile"/>, puts
+	/// the file back.
+	/// </summary>
+	internal static void ReplaceFile( string path, byte[] data )
+		=> MaterialServices.ReplaceFile( path, data );
+
+	/// <summary>The material at <paramref name="path"/> reads its file again from its next reload.</summary>
+	internal static void ClearReplacedFile( string path )
+		=> MaterialServices.ClearReplacedFile( path );
+
+	/// <summary>
+	/// A texture file compiled again under the same name (a generated texture whose image's settings changed): read it again
+	/// where it's loaded, and reload the materials drawing it. For the material editor.
+	/// </summary>
+	internal static void ReloadTextureFile( string path )
+		=> MaterialServices.ReloadTextureFile( path );
+
+	/// <summary>
 	/// The shader a material made in code has (<see cref="Create(string, string, bool)"/>), with no file of its own; null for one
 	/// read from a file.
 	/// </summary>

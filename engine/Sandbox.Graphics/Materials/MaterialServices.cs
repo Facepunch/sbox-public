@@ -32,6 +32,12 @@ internal static class MaterialServices
 	internal static Action<IDisposable> DisposeAtFrameEnd = value => value.Dispose();
 
 	// Scene material editing is supplied by the engine. A drawing-only host owns no loaded scene materials.
+	internal static Func<string, string, Vector4, bool> SetValueOnFile = ( _, _, _ ) => false;
+	internal static Func<string, string, int, bool> SetIntOnFile = ( _, _, _ ) => false;
+	internal static Func<string, IReadOnlyDictionary<string, int>, bool> SetFeaturesOnFile = ( _, _ ) => false;
+	internal static Action<string, byte[]> ReplaceFile = ( _, _ ) => { };
+	internal static Action<string> ClearReplacedFile = _ => { };
+	internal static Action<string> ReloadTextureFile = _ => { };
 
 	static InvalidOperationException HostRequired() => new( "Loading an engine material requires a configured material host." );
 }
