@@ -156,6 +156,14 @@ public class AssetPreview : IDisposable
 		return null;
 	}
 
+	/// <summary>
+	/// Create a toolbar floating over the bottom centre of the preview.
+	/// </summary>
+	public virtual Widget CreateBottomToolbar()
+	{
+		return null;
+	}
+
 	public void FrameScene()
 	{
 		var distance = MathX.SphereCameraDistance( SceneSize.Length * 0.5f, Camera.FieldOfView );

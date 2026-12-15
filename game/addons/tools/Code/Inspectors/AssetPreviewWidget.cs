@@ -10,6 +10,7 @@ public class AssetPreviewWidget : Widget
 	bool initializing;
 	readonly bool customPreview;
 	Widget overlay;
+	Widget bottomOverlay;
 
 	public AssetPreviewWidget( AssetPreview p, Widget customWidget = null ) : base( null )
 	{
@@ -74,6 +75,13 @@ public class AssetPreviewWidget : Widget
 			}
 		}
 
+		if ( preview.CreateBottomToolbar() is { } bottomToolbar )
+		{
+			bottomOverlay = bottomToolbar;
+			bottomOverlay.Parent = this;
+			bottomOverlay.NativeWindow = true;
+		}
+
 		if ( preview.CreateWidget( this ) is { } widget )
 		{
 			//
@@ -115,10 +123,19 @@ public class AssetPreviewWidget : Widget
 
 	void PlaceOverlay()
 	{
-		if ( !overlay.IsValid() ) return;
-		overlay.Position = new Vector2( Width - overlay.Width - 6, 6 );
-		overlay.Show();
-		overlay.Raise();
+		if ( overlay.IsValid() )
+		{
+			overlay.Position = new Vector2( Width - overlay.Width - 6, 6 );
+			overlay.Show();
+			overlay.Raise();
+		}
+
+		if ( bottomOverlay.IsValid() )
+		{
+			bottomOverlay.Position = new Vector2( (Width - bottomOverlay.Width) * 0.5f, Height - bottomOverlay.Height - 8 );
+			bottomOverlay.Show();
+			bottomOverlay.Raise();
+		}
 	}
 
 	protected override Vector2 SizeHint() => new Vector2( 100, preview?.PreferredHeight ?? 400 );
