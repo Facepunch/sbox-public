@@ -61,12 +61,13 @@ internal static unsafe class SpirvOptimizer
 	/// (as vfx does, a bad recipe costs the optimization rather than the shader), with spirv-opt's messages in
 	/// <paramref name="failure"/>.
 	/// </summary>
-	public static byte[] Optimize( string directory, byte[] spirv, out string failure )
+	public static byte[] Optimize( string directory, byte[] spirv, bool hasOfflineInlining, out string failure )
 	{
 		failure = null;
 		var (run, free, _) = Library( directory );
 		if ( run == IntPtr.Zero ) return spirv;
 
+		var tagged = hasOfflineInlining && OfflineInlining.Attach( MemoryMarshal.Cast<byte, uint>( spirv.AsSpan() ) );
 		var recipe = Encoding.UTF8.GetBytes( Recipe + "\0" );
 		uint* output = null;
 		nuint outputWords = 0;
@@ -80,11 +81,17 @@ internal static unsafe class SpirvOptimizer
 		{
 			failure = messages is null ? "spirv-opt failed" : Marshal.PtrToStringUTF8( (IntPtr)messages );
 			if ( messages is not null ) release( messages );
-			return spirv;
+			return tagged ? MemoryMarshal.AsBytes( OfflineInlining.Finish( MemoryMarshal.Cast<byte, uint>( spirv.AsSpan() ) ) ).ToArray() : spirv;
 		}
 
-		var result = new ReadOnlySpan<byte>( output, checked((int)outputWords * 4) ).ToArray();
-		release( output );
-		return result;
+		try
+		{
+			var words = new Span<uint>( output, checked((int)outputWords) );
+			return MemoryMarshal.AsBytes( tagged ? OfflineInlining.Finish( words ) : words ).ToArray();
+		}
+		finally
+		{
+			release( output );
+		}
 	}
 }

@@ -19,6 +19,9 @@ internal sealed unsafe class SlangRequest : IDisposable
 	readonly SlangFileSystem files;
 	readonly Func<string, string> load;
 	readonly bool validateUniformity;
+	readonly string slangDirectory;
+	readonly bool optimizeAfter;
+	bool hasOfflineInlining;
 	readonly int thread = Environment.CurrentManagedThreadId;
 	int unit = -1;
 	bool disposed;
@@ -35,6 +38,8 @@ internal sealed unsafe class SlangRequest : IDisposable
 	{
 		this.load = load;
 		this.validateUniformity = validateUniformity;
+		this.slangDirectory = slangDirectory;
+		this.optimizeAfter = optimizeAfter;
 		using ( SlangCompiler.Zone( CompilePhase.Session ) ) session = SlangApi.Rent( slangDirectory );
 		handle = SlangApi.CreateCompileRequest( session );
 		files = new SlangFileSystem( Load );
@@ -117,7 +122,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 			if ( !ShaderFormat.IsSlangSourceFile( full ) ) return null;
 		}
 
-		return Unchecked( load( full ) );
+		return Rewrite( load( full ) );
 	}
 
 	/// <summary>
@@ -125,7 +130,12 @@ internal sealed unsafe class SlangRequest : IDisposable
 	/// uses it gets the identity it stands for (<see cref="SlangCompiler.Unchecked"/>), the unit and every file it includes
 	/// or imports alike.
 	/// </summary>
-	string Unchecked( string text ) => validateUniformity || text is null || !text.Contains( "asDynamicUniform", StringComparison.Ordinal ) ? text : SlangCompiler.Unchecked( text );
+	string Rewrite( string source )
+	{
+		var text = OfflineInlining.Rewrite( source, optimizeAfter );
+		hasOfflineInlining |= !ReferenceEquals( text, source );
+		return validateUniformity || text is null || !text.Contains( "asDynamicUniform", StringComparison.Ordinal ) ? text : SlangCompiler.Unchecked( text );
+	}
 
 	/// <summary>Compile <paramref name="source"/> as the translation unit, reported as <paramref name="path"/>.</summary>
 	public void AddSource( string path, string source )
@@ -133,7 +143,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 		OnItsThread();
 		var name = Encoding.UTF8.GetBytes( Path.GetFileNameWithoutExtension( path ) + "\0" );
 		var pathBytes = Encoding.UTF8.GetBytes( path + "\0" );
-		var sourceBytes = Encoding.UTF8.GetBytes( Unchecked( source ) + "\0" );
+		var sourceBytes = Encoding.UTF8.GetBytes( Rewrite( source ) + "\0" );
 		fixed ( byte* n = name, p = pathBytes, s = sourceBytes )
 		{
 			unit = SlangApi.AddTranslationUnit( handle, SlangApi.LanguageSlang, n );
@@ -189,7 +199,11 @@ internal sealed unsafe class SlangRequest : IDisposable
 		OnItsThread();
 		var blob = IntPtr.Zero;
 		if ( SlangApi.GetTargetCodeBlob( handle, 0, &blob ) < 0 ) return null;
-		return SlangApi.ReadBlob( blob );
+		var spirv = SlangApi.ReadBlob( blob );
+		if ( spirv is null || !optimizeAfter ) return spirv;
+
+		using var zone = SlangCompiler.Zone( CompilePhase.Optimize );
+		return SpirvOptimizer.Optimize( slangDirectory, spirv, hasOfflineInlining, out _ );
 	}
 
 	/// <summary>The program's reflection, as Slang's JSON.</summary>
