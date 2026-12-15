@@ -17,7 +17,7 @@ public class AppSystem
 	protected Logger log = new Logger( "AppSystem" );
 	internal CMaterialSystem2AppSystemDict _appSystem { get; set; }
 	GameWindow gameWindow;
-	GameStartupWindow startupWindow;
+	StartupSplash startupWindow;
 
 	[DllImport( "user32.dll", CharSet = CharSet.Unicode )]
 	private static extern int MessageBox( IntPtr hWnd, string text, string caption, uint type );
@@ -184,7 +184,10 @@ public class AppSystem
 		// Best effort to sve and flush things.
 		// Might now work because we are in an unstable state.
 
+		// The splash's thread presents on the device until it's stopped, and the early device may still be being made
+		try { gameWindow?.StopStartup(); } catch { }
 		try { startupWindow?.Dispose(); } catch { }
+		try { Graphics.AbandonEarlyDevice(); } catch { }
 		try { ConVarSystem.SaveAll(); } catch { }
 
 		try { ErrorReporter.Flush(); } catch { }
@@ -203,10 +206,15 @@ public class AppSystem
 		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds require PanelAppSystem shutdown." );
 		// The render thread finishes the last frame handed to it and stops before anything it draws with is let go of
 		gameWindow?.StopRenderThread();
+		gameWindow?.StopStartup();
 
 		Sandbox.Diagnostics.Profiler.Shutdown();
+
+		// Quit before the engine took the window: the splash's thread stops and lets go of its swap chain before the device
+		// goes, and a device still being made for it is waited for and let go of
 		startupWindow?.Dispose();
 		startupWindow = null;
+		Graphics.AbandonEarlyDevice();
 
 		Editor.Mcp.McpPipeServer.Stop();
 
@@ -454,7 +462,17 @@ public class AppSystem
 				throw new System.Exception( $"Couldn't initialize startup window: {Borealis.Sdl.SdlApi.GetError()}" );
 
 			Bootstrap.InitApplication( _appSystem, Environment.CurrentDirectory );
-			startupWindow = new GameStartupWindow( createInfo.WindowTitle );
+
+			// Show the real window now; its splash starts drawing as soon as the Vulkan device is ready.
+			try
+			{
+				startupWindow = new StartupSplash( createInfo.WindowTitle );
+			}
+			catch
+			{
+				Graphics.AbandonEarlyDevice();
+				throw;
+			}
 		}
 
 
@@ -463,9 +481,13 @@ public class AppSystem
 		if ( !NativeEngine.EngineGlobal.SourceEnginePreInit( commandLine, _appSystem ) )
 		{
 			startupWindow?.Dispose();
+			startupWindow = null;
+			Graphics.AbandonEarlyDevice();
 			throw new System.Exception( "SourceEnginePreInit failed" );
 		}
 		if ( !Application.IsInitialized ) Bootstrap.InitApplication( _appSystem );
+		// Steam installs its Vulkan overlay/pipeline layers during native pre-init. Keep that ahead of instance creation.
+		if ( startupWindow is not null ) Graphics.BeginEarlyDevice();
 		startupWindow?.UpdateProgress( 0.16f, "Loading the engine" );
 
 		Bootstrap.PreInit( () =>

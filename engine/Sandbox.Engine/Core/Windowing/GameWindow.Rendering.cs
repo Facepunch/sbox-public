@@ -107,6 +107,10 @@ internal sealed partial class GameWindow
 	void RenderOnBorealisVulkan()
 	{
 		using var _ = WindowFrameTiming.Scope();
+
+		// The startup splash in place of the frame, until the menu's shell is usable: the first frame drawn is the shell
+		if ( DrawCover() ) return;
+
 		borealis.DrawsWhileHidden = VR.VRSystem.IsActive;
 		if ( !borealis.Update( window.PixelSize ) ) return;
 

@@ -16,7 +16,10 @@ internal sealed partial class GameWindow : IDisposable
 
 	SdlWindow window;
 	readonly string title;
-	GameStartupWindow startupWindow;
+	StartupSplash startupWindow;
+
+	// The splash, drawn in place of the engine's frames until the menu's shell is usable (Render)
+	StartupSplash cover;
 	WindowMode? windowMode;
 	VideoMode? pendingMode;
 	bool attached;
@@ -37,7 +40,7 @@ internal sealed partial class GameWindow : IDisposable
 		set => window.Title = value;
 	}
 
-	internal GameWindow( string title, GameStartupWindow startupWindow = null )
+	internal GameWindow( string title, StartupSplash startupWindow = null )
 	{
 		ThreadSafe.AssertIsMainThread();
 		var mode = VideoMode.FromCommandLine( RenderSettings.Instance );
@@ -52,14 +55,19 @@ internal sealed partial class GameWindow : IDisposable
 		var initialStartupProgress = startupWindow?.Progress ?? 0.02f;
 		var initialStartupStatus = startupWindow?.Status ?? "Initializing Vulkan";
 
-		// The splash owns the window's software surface, which can't coexist with a swapchain. It keeps
-		// drawing until the first frame, then CompleteStartup promotes the same window.
-		this.startupWindow = startupWindow is { CanTransferToVulkan: true } ? startupWindow : null;
+		// The splash's window is the game's: the splash's thread keeps presenting to it until the first frame, when
+		// CompleteStartup takes its swap chain over
+		this.startupWindow = startupWindow is not null && startupWindow.Handle != IntPtr.Zero ? startupWindow : null;
 		if ( this.startupWindow is null ) startupWindow?.Dispose();
 		startupVideoMode = mode;
 
 		this.title = title;
-		window = this.startupWindow is not null ? new SdlWindow( this.startupWindow.Handle ) : CreateVulkanWindow( title, mode );
+		if ( this.startupWindow is not null )
+		{
+			window = new SdlWindow( this.startupWindow.Handle );
+			this.startupWindow.ReleaseHandle();
+		}
+		else window = CreateVulkanWindow( title, mode );
 
 		try
 		{
@@ -83,11 +91,13 @@ internal sealed partial class GameWindow : IDisposable
 		}
 	}
 
-	void AttachSwapChain( VideoMode mode )
+	void AttachSwapChain( VideoMode mode, BorealisVulkanWindow existing = null )
 	{
 		if ( RenderBackend.Default is BorealisVulkanRenderBackend device )
 		{
-			borealis = new BorealisVulkanWindow( device, window.Handle, WindowVSync( mode ) ) { Samples = SampleCount( mode.Multisample ) };
+			borealis = existing ?? new BorealisVulkanWindow( device, window.Handle, WindowVSync( mode ) );
+			borealis.SetVSync( WindowVSync( mode ) );
+			borealis.Samples = SampleCount( mode.Multisample );
 
 			// Scene changes are written at the sync point, unless the game runs serially
 			// and a frame's drawing runs on the render thread while the main thread records the next one
@@ -97,6 +107,7 @@ internal sealed partial class GameWindow : IDisposable
 				Rendering.RenderSync.Overlapping = BorealisVulkanFrameThread.Draws;
 			}
 		}
+		else existing?.Dispose();
 
 		// Without Borealis.Vulkan nothing draws into the window
 		GameWindowNative.Attach( window.Handle, default );
@@ -104,7 +115,10 @@ internal sealed partial class GameWindow : IDisposable
 		WarnIfFailed( Sdl.StartTextInput( window.Handle ) );
 	}
 
-	/// <summary>Promote the splash's window to the main swapchain. Must run before the first frame.</summary>
+	/// <summary>
+	/// Take the splash's window over, with its swap chain, at the top of the first frame: before the device's first frame,
+	/// so the splash's thread has stopped and the GPU has finished its frames by the time anything else uses the device.
+	/// </summary>
 	internal void CompleteStartup()
 	{
 		if ( startupWindow is not { } splash ) return;
@@ -112,30 +126,68 @@ internal sealed partial class GameWindow : IDisposable
 
 		startupFinished = true;
 		startupWindow = null;
-		if ( splash.TransferToVulkan() == IntPtr.Zero )
+		var swapChain = splash.HandOver();
+
+		// Closed while starting: the game is quitting, and the window stays hidden
+		if ( splash.Closed )
 		{
-			// The splash window can't be promoted, e.g. it was closed during startup, so start over with a fresh one
-			splash.Detach();
-			window.Dispose();
-			window = CreateVulkanWindow( title, startupVideoMode );
-			InitializeVulkanWindow( startupVideoMode );
+			pendingMode = null;
+			swapChain?.Dispose();
+			splash.Dispose();
+			StartupReadiness.Reveal( "closed" );
+			return;
 		}
-		else
-		{
-			AttachSwapChain( startupVideoMode );
-		}
+		AttachSwapChain( startupVideoMode, swapChain );
 		Screen.UpdateFromEngine();
 
-		// The splash carries on over the menu until it's ready to be seen, then fades out. An exported game has no
-		// menu: its own loading screen takes over from the splash, where the splash's bar left off.
+		// An exported game has no menu: its own loading screen takes over from the splash, where the splash's bar left off.
+		// Otherwise the splash carries on in place of the engine's frames until the menu's shell is usable (Render)
 		if ( Application.IsStandalone )
 		{
 			StandaloneLoadingScreen.TakeOver( splash.ShownProgress );
 			splash.Dispose();
 		}
-		else if ( splash.IsDrawable ) StartupScreen.Show( splash );
+		else if ( StartupReadiness.IsCovering ) cover = splash;
 		else splash.Dispose();
+	}
 
+	/// <summary>
+	/// Draw the splash in place of this frame, on the main thread, while the menu's shell isn't usable yet: true if it did, and
+	/// the engine's frame isn't drawn. Its last frame is finished with before the engine's own first one.
+	/// </summary>
+	bool DrawCover()
+	{
+		if ( cover is null ) return false;
+
+		// Layout can queue textures and retire resources even without drawing the menu yet.
+		// Advance the device normally so that work doesn't accumulate until the reveal frame.
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend backend ) backend.FollowFrame();
+
+		if ( !StartupReadiness.TryReveal() )
+		{
+			if ( borealis is not null && cover.PresentCover( borealis, window.PixelSize ) ) return true;
+			StartupReadiness.Reveal( "splash_failed" );
+		}
+
+		EndCover();
+		return false;
+	}
+
+	void EndCover()
+	{
+		if ( cover is not { } splash ) return;
+		cover = null;
+		StartupReadiness.Reveal( "splash_gone" );
+		if ( borealis is not null && RenderBackend.Default is BorealisVulkanRenderBackend backend ) borealis.FinishDirect( backend.Device );
+		splash.Dispose();
+	}
+
+	/// <summary>Stop startup drawing before shutdown releases resources, including before the first engine frame.</summary>
+	internal void StopStartup()
+	{
+		startupWindow?.Dispose();
+		startupWindow = null;
+		EndCover();
 	}
 
 	static SdlWindow CreateVulkanWindow( string title, VideoMode mode )
@@ -255,6 +307,7 @@ internal sealed partial class GameWindow : IDisposable
 	public void ReleaseFrameTarget()
 	{
 		JoinRenderThread();
+		EndCover();
 		drawnScene = null;
 		drawnCameras.Clear();
 		borealis?.ReleaseTarget();
@@ -266,7 +319,8 @@ internal sealed partial class GameWindow : IDisposable
 		if ( window.Handle == IntPtr.Zero ) return;
 
 		if ( Current == this ) Current = null;
-		startupWindow?.Detach();
+		EndCover();
+		startupWindow?.Dispose();
 		startupWindow = null;
 		if ( attached )
 		{

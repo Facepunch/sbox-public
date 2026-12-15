@@ -50,7 +50,7 @@ internal static class Bootstrap
 	{
 		if ( StartupMenu is not { } menu || !loadingFinished ) return null;
 		var bypassMenu = scene is { IsSuspended: false } && Game.InGame && !Game.IsOnMenu && !LoadingScreen.IsVisible;
-		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupScreen.IsCovering, bypassMenu );
+		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupReadiness.IsCovering, bypassMenu );
 		if ( outcome is null ) return null;
 
 		return timestamp =>

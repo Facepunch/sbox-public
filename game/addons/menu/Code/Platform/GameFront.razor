@@ -13,7 +13,7 @@
     any game - it's the pause menu: Resume, changing its map if it has that, the game's own pause actions, and Leave
     back to its menu.
 *@
-<root class="@(Paused ? "paused" : "") @(OffHome ? "paging" : "")">
+<root class="@(Paused ? "paused" : "") @(OffHome ? "paging" : "") @(startup ? "startup" : "")">
 	<div class="inner" @ref="Inner">
     @if ( ShownTitle is { } title )
     {
@@ -92,6 +92,12 @@
 
 @code
 {
+    readonly bool startup = MenuUtility.WaitingForStartupMenu;
+
+    // The dock can finish layout a frame before this newly-created front and its actions.
+    public bool HasStartupLayout => TitleLabel.IsValid() && TitleLabel.Box.Rect.Height > 0
+        && Pages.IsValid() && Pages.Box.Rect.Height > 0;
+
     [Parameter] public bool Paused { get; set; }
 
     [Parameter] public Action OnResume { get; set; }

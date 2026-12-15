@@ -3,7 +3,8 @@ using Sandbox.Utility;
 namespace Sandbox.Engine;
 
 /// <summary>
-/// Joins the startup splash and the platform UI on a presented frame, regardless of which becomes ready first.
+/// Records a client's startup up to the first presented frame of the usable platform menu (or a game started straight
+/// away), with its milestones (<see cref="StartupMilestones"/>).
 /// </summary>
 internal sealed class StartupMenuTiming
 {
@@ -68,8 +69,26 @@ internal sealed class StartupMenuTiming
 		finished = true;
 		Record.SetValue( "outcome", outcome );
 
+		// When the window was shown, the splash first presented, the engine took the window and the splash went
+		foreach ( var (name, ms) in StartupMilestones.All )
+			Record.SetValue( $"milestone_{MilestoneKey( name )}_ms", ms );
+		if ( StartupReadiness.RevealReason is { } reason ) Record.SetValue( "reveal_reason", reason );
+
 		analytic.Complete( elapsed );
 		if ( exportPath is not null ) Export = WriteExport();
+	}
+
+	/// <summary>A milestone's name as a record key: <c>SplashFirstPresent</c> is <c>splash_first_present</c>.</summary>
+	internal static string MilestoneKey( string name )
+	{
+		var key = new System.Text.StringBuilder( name.Length + 4 );
+		for ( var i = 0; i < name.Length; i++ )
+		{
+			var c = name[i];
+			if ( char.IsUpper( c ) && i > 0 ) key.Append( '_' );
+			key.Append( char.ToLowerInvariant( c ) );
+		}
+		return key.ToString();
 	}
 
 	/// <summary>

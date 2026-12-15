@@ -14,7 +14,7 @@
     <div class="backdrops">
         @foreach ( var backdrop in backdrops )
         {
-            <div class="backdrop" @key=@backdrop.Id>
+            <div class="backdrop @(backdrop.Startup ? "startup" : "")" @key=@backdrop.Id>
                 <div class="art @(backdrop.Art.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase ) ? "" : "still")" style="background-image: url( @backdrop.Art );"></div>
                 <div class="shade"></div>
                 <div class="dim"></div>
@@ -33,7 +33,7 @@
     @* Clicking the empty space around a shelf or settings dismisses it. The backdrop is inactive during a switch. *@
     <div class="blur @(Covered && !PlatformMenu.IsSwitching ? "on" : "")" onclick=@ClickedAway></div>
 
-    <div @ref="SwitchVeil" class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "")">
+    <div @ref="SwitchVeil" class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "") @(MenuUtility.WaitingForStartupMenu ? "startup" : "")">
         @if ( Progress.Title is { } title )
         {
             @if ( Progress.Art is { Length: > 0 } art )
@@ -188,7 +188,7 @@
     /// </summary>
     bool ShowFront => Paused || (!PlatformMenu.IsSwitching && PlatformMenu.HasGame && PlatformMenu.CanSwitch && (!PlatformMenu.CurrentHasOwnMenu || PlatformMenu.PackageFailed));
 
-    readonly List<(int Id, string Art)> backdrops = new();
+    readonly List<(int Id, string Art, bool Startup)> backdrops = new();
     int backdropsAdded;
     RealTimeSince sinceBackdrop;
 
@@ -208,7 +208,7 @@
 
         if ( backdrops.LastOrDefault().Art != art )
         {
-            backdrops.Add( (++backdropsAdded, art) );
+            backdrops.Add( (++backdropsAdded, art, MenuUtility.WaitingForStartupMenu) );
             sinceBackdrop = 0;
         }
 
@@ -714,6 +714,7 @@
         if ( Paused || !IsVisible || HasClass( "hidden" ) ) return;
         if ( !DockPanel.IsValid() || !DockPanel.IsVisible || DockPanel.Box.Rect.Height <= 0 ) return;
         if ( !SwitchVeil.IsValid() || SwitchVeil.HasClass( "on" ) ) return;
+        if ( ShowFront && (!Front.IsValid() || !Front.HasStartupLayout) ) return;
 
         MenuUtility.MarkStartupMenuFrame();
     }
