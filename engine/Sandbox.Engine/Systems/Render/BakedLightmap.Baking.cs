@@ -412,6 +412,8 @@ public sealed partial class BakedLightmap : ISceneCompile
 		var fogCorners = Scene.GetAll<VolumetricFogVolume>().SelectMany( x => x.Bounds.Corners.Select( c => x.WorldPosition + x.WorldRotation * c ) ).ToArray();
 		if ( BakeFog && fogCorners.Length > 0 )
 			grids.Add( (null, BBox.FromPoints( fogCorners ), global::Transform.Zero) );
+		// Smallest first: each grid gets at most an even share of the probes left, and what it leaves goes to bigger ones
+		grids.Sort( ( a, b ) => a.Bounds.Volume.CompareTo( b.Bounds.Volume ) );
 
 		// Each grid's volume, none for the fog's, how many probes it is each way and its first luxel
 		var probeSets = new (LightProbeVolume Volume, Vector3Int Size, int First)[grids.Count];
@@ -419,7 +421,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		for ( int v = 0; v < grids.Count; v++ )
 		{
 			var (volume, bounds, place) = grids[v];
-			var probeSize = GetProbeGridSize( bounds.Size, volume is null, luxels.Count );
+			var probeSize = GetProbeGridSize( bounds.Size, volume is null, luxels.Count, grids.Count - v );
 			var count = probeSize.x * probeSize.y * probeSize.z;
 			probeSets[v] = (volume, probeSize, luxels.Count);
 
@@ -689,21 +691,29 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 	static readonly Vector3[] ProbeAxes = [Vector3.Forward, Vector3.Left, Vector3.Up, Vector3.Backward, Vector3.Right, Vector3.Down];
 
-	internal Vector3Int GetProbeGridSize( Vector3 extent, bool fog, int placedLuxels )
+	internal Vector3Int GetProbeGridSize( Vector3 extent, bool fog, int placedLuxels, int grids = 1 )
 	{
 		// Fit whole cells so adjacent probes are at least ProbeSpacing units apart.
 		var cells = extent / ProbeSpacing;
 		const int maxVolumeDimension = 2048;
 		var layers = fog ? 1 : ProbeAxes.Length;
-		if ( !cells.IsFinite || cells.x >= maxVolumeDimension + 1 || cells.y >= maxVolumeDimension + 1 || cells.z >= maxVolumeDimension / layers + 1 )
-			throw new InvalidOperationException( "The probe grid exceeds the volume texture dimensions. Increase Probe Spacing or reduce the volume bounds." );
+		if ( !cells.IsFinite )
+			throw new InvalidOperationException( "The probe volume bounds are not finite." );
 
-		var size = (Vector3Int)Vector3.Max( cells, 1 );
-		var count = (long)size.x * size.y * size.z;
+		// The resolve dispatch has 64 probes per group. Tracing needs six luxels per probe, including fog, shared with the grids still to size.
+		var budget = Math.Min( 65535L * 64, (MaxLuxels - placedLuxels) / ProbeAxes.Length / grids );
+		if ( budget < 1 )
+			throw new InvalidOperationException( "The lightmap leaves no room for light probes. Lower the Size or raise the luxel size." );
 
-		// The resolve dispatch has 64 probes per group. Tracing needs six luxels per probe, including fog.
-		if ( count > 65535L * 64 || placedLuxels + count * ProbeAxes.Length > MaxLuxels )
-			throw new InvalidOperationException( "The probe grid is too large to bake. Increase Probe Spacing or reduce the volume bounds." );
+		// Too big for the texture or the trace buffer: spread the same bounds over fewer probes, as Hammer caps a volume's cells
+		var limit = new Vector3( maxVolumeDimension, maxVolumeDimension, maxVolumeDimension / layers );
+		var fitted = Vector3.Clamp( cells, 1, limit );
+		var size = (Vector3Int)fitted;
+		for ( var scale = 0.99f; (long)size.x * size.y * size.z > budget; scale *= 0.99f )
+			size = (Vector3Int)Vector3.Max( fitted * scale, 1 );
+
+		if ( size != (Vector3Int)Vector3.Clamp( cells, 1, limit + 1 ) )
+			Log.Warning( $"Lightmap: too many light probes at a spacing of {ProbeSpacing} units, using {size.x}x{size.y}x{size.z}. Raise Probe Spacing or shrink the volume to choose." );
 
 		return size;
 	}
