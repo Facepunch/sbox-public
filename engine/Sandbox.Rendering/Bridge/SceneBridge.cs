@@ -189,6 +189,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 	{
 		if ( world is null ) return;
 
+		ForgetCaptures( world );
 		renders.Remove( world, out var render );
 		foreach ( var (key, _) in extras )
 		{

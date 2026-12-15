@@ -340,9 +340,28 @@ internal sealed partial class SceneBridge
 	// The spread capture is done: its camera keeps no world alive meanwhile, and waits for the next
 	void EndSpreadCapture()
 	{
-		spread.Camera.World = null;
-		spreadCameras.Push( spread.Camera );
+		ReturnSpreadCamera( spread.Camera );
 		spread = null;
+	}
+
+	void ReturnSpreadCamera( SceneCamera camera )
+	{
+		camera.World = null;
+		spreadCameras.Push( camera );
+	}
+
+	void ForgetCaptures( SceneWorld world )
+	{
+		if ( captureWorld == world ) FreeCaptureFaces( null );
+		if ( spread?.Camera.World == world ) EndSpreadCapture();
+
+		// Keep other worlds' captures in order, even when the deleted world's first face hasn't drawn yet.
+		for ( int i = queuedSpreads.Count; i > 0; i-- )
+		{
+			var queued = queuedSpreads.Dequeue();
+			if ( queued.Camera.World == world ) ReturnSpreadCamera( queued.Camera );
+			else queuedSpreads.Enqueue( queued );
+		}
 	}
 
 	/// <summary>One face of a capture: the camera's view turned to it, 90 degrees, no UI, into <paramref name="faceTarget"/>.</summary>
