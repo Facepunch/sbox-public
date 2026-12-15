@@ -138,7 +138,7 @@ public class DesktopApplication : IUIContext
 		UIHost.UploadContext = () => new IntPtr( 1 );
 		UIHost.ConfigFileSystem = () => Config;
 		UIHost.JsonOptions = () => JsonOptions;
-		UIHost.OpenUrl = Open;
+		UIHost.OpenUrl = url => OpenUrl( url, Open );
 		UIHost.ScreenSize = () => SurfaceWindow.Focused?.Surface.Size ?? new Vector2( 1920, 1080 );
 		UIHost.WindowCookies = panel => SurfaceWindow.FromPanel( panel )?.ControlCookies;
 		UIHost.IsInWindow = panel => SurfaceWindow.FromPanel( panel ) is not null;
@@ -160,7 +160,13 @@ public class DesktopApplication : IUIContext
 		uiBound = true;
 	}
 
-	/// <summary>Open a URL or filesystem path with its registered desktop application.</summary>
+	internal static void OpenUrl( string url, Action<string> open )
+	{
+		if ( ExternalUrl.TryNormalize( url, out var safeUrl ) )
+			open( safeUrl );
+	}
+
+	/// <summary>Open a trusted URL or filesystem path with its registered desktop application.</summary>
 	public static void Open( string target )
 	{
 		if ( string.IsNullOrWhiteSpace( target ) ) return;
