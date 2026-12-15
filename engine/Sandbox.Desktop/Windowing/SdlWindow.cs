@@ -77,26 +77,6 @@ internal sealed class SdlWindow : IDisposable
 		set => WarnIfFailed( Sdl.SetWindowTitle( Handle, value ?? "" ) );
 	}
 
-	byte[] titleBytes;
-
-	/// <summary>
-	/// Set the title from <paramref name="text"/> without making a string of it: it's encoded into a kept buffer, for a title
-	/// that changes several times a second (the game title).
-	/// </summary>
-	internal unsafe void SetTitle( System.Text.StringBuilder text )
-	{
-		var length = 1;
-		foreach ( var chunk in text.GetChunks() ) length += System.Text.Encoding.UTF8.GetByteCount( chunk.Span );
-		if ( titleBytes is null || titleBytes.Length < length ) titleBytes = new byte[Math.Max( length, 512 )];
-
-		var written = 0;
-		foreach ( var chunk in text.GetChunks() ) written += System.Text.Encoding.UTF8.GetBytes( chunk.Span, titleBytes.AsSpan( written ) );
-		titleBytes[written] = 0;
-
-		fixed ( byte* title = titleBytes )
-			WarnIfFailed( Sdl.SetWindowTitleUtf8( Handle, title ) );
-	}
-
 	internal Vector2 PixelSize
 	{
 		get

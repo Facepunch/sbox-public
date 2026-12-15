@@ -90,7 +90,6 @@ internal sealed partial class SceneBridge
 		warmSamples = window.Samples;
 
 		camera.OnPreRender( renderSize );
-		window.CameraPosition = camera.Position;
 		var viewport = PixelViewport( camera, renderSize );
 		if ( viewport.Width < 1 || viewport.Height < 1 ) return;
 		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;

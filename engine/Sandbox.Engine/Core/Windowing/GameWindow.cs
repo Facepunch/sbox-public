@@ -40,6 +40,13 @@ internal sealed partial class GameWindow : IDisposable
 		set => window.Title = value;
 	}
 
+	internal void SetGameTitle( string gameTitle )
+	{
+		if ( Application.IsStandalone ) return;
+
+		Title = string.IsNullOrWhiteSpace( gameTitle ) ? title : $"{gameTitle} - {title}";
+	}
+
 	internal GameWindow( string title, StartupSplash startupWindow = null )
 	{
 		ThreadSafe.AssertIsMainThread();
