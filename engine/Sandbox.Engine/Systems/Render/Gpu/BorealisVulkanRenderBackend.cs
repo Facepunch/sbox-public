@@ -3771,6 +3771,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		DropStaleUploads();
 		if ( uploads is not null ) return;
 
+		// Waiting for the frame switch or a relocation can pump game continuations. A texture update
+		// there would start a second list, which this assignment would orphan when the wait ends.
+		using var noContext = NoSyncContext.Enter();
 		uploads = gpu.BeginCommandList( QueueType.Graphics, "Engine uploads" );
 		uploadsFrame = uploads.BeganInFrame;
 		written.Clear();
