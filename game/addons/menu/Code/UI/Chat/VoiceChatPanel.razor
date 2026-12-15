@@ -33,9 +33,9 @@
     {
         var hash = new HashCode();
 
-        foreach ( var speaker in Speakers.Take( MaxSpeakers ) )
+        for ( var i = 0; i < Speakers.Count && i < MaxSpeakers; i++ )
         {
-            hash.Add( speaker.Id );
+            hash.Add( Speakers[i].Id );
         }
 
         hash.Add( Overflow );
