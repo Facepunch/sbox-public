@@ -21,6 +21,10 @@ public partial class ServiceApi
 		[Post( "/account/login/2" )]
 		Task<LoginResult> Login( object logindata );
 
+		/// <summary>Get a fresh Web PubSub URL using the current game session.</summary>
+		[Post( "/account/messaging/refresh/1" )]
+		Task<MessagingEndpointResult> RefreshMessagingEndpoint( CancellationToken cancellationToken );
+
 		[Post( "/account/activity/" )]
 		Task Activity( [Body] object activity );
 
@@ -71,6 +75,11 @@ public partial class ServiceApi
 	}
 }
 
+
+public struct MessagingEndpointResult
+{
+	public string MessagingEndpoint { get; set; }
+}
 
 public struct ServiceToken
 {
