@@ -22,7 +22,8 @@ internal static class EngineMaterialLoader
 		if ( Game.Resources.TryGetNative<Material>( ref id, out var resource ) )
 			return resource;
 
-		if ( id.Guid is Guid guid )
+		// Outside the editor a reference with a path loads that path; its GUID only names a resource already known by it
+		if ( id.Guid is Guid guid && !id.IsPathAuthoritative )
 		{
 			var native = NativeGlue.Resources.GetMaterial( id.Path, guid );
 			return FromNative( native, name: native.IsError() ? id.Path : null );
@@ -101,6 +102,7 @@ internal static class EngineMaterialLoader
 			{
 				// The already loaded Material has it's own strong handle, we need to destroy the one just given to us to prevent leak.
 				native.DestroyStrongHandle();
+				Game.Resources.RegisterWeak( material );
 				return material;
 			}
 		}

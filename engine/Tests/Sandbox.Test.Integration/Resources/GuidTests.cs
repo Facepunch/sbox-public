@@ -8,6 +8,10 @@ using Sandbox.ModelEditor.Nodes;
 
 namespace ResourceTests;
 
+/// <summary>
+/// The editor's GUID resolution (tests tagged ToolsMode, run with SBOX_TEST_TOOLS_MODE=1) and resource reloads either host
+/// does. The game's path-authoritative resolution is in <see cref="PathAuthorityTests"/>.
+/// </summary>
 [TestClass]
 public class GuidTests
 {
@@ -65,8 +69,11 @@ public class GuidTests
 	/// Can fetch by GUID only (no path)
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GetByGUIDOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = Guid.Parse( "f8646022-0110-4d96-87a4-540659497d24" );
 
 		var resource = Game.Resources.Get( typeof( Resource ), id );
@@ -78,8 +85,11 @@ public class GuidTests
 	/// Using a combo of a valid GUID but an invalid path should still find the resource by GUID
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void FindByValidGuid()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.Parse( "f8646022-0110-4d96-87a4-540659497d24" ),
@@ -95,8 +105,11 @@ public class GuidTests
 	/// Using a combo of a valid GUID but an invalid path should still find the resource by GUID
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GetByPathOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = "test.scene";
 
 		var resource = Game.Resources.Get( typeof( Resource ), id );
@@ -108,8 +121,11 @@ public class GuidTests
 	/// Using a combo of an invalid Guid but a valid path should still find the resource by path
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void FindByValidPath()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.NewGuid(),
@@ -125,8 +141,11 @@ public class GuidTests
 	/// Can fetch by GUID only (no path)
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByGuidOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = Guid.Parse( "8288cd80-e793-44ba-a9d6-10503d715b7f" );
 
 		var resource = Model.Load( id );
@@ -138,8 +157,11 @@ public class GuidTests
 	/// Using a combo of a valid GUID but an invalid path should still find the resource by GUID
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByValidGuid()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.Parse( "8288cd80-e793-44ba-a9d6-10503d715b7f" ),
@@ -155,8 +177,11 @@ public class GuidTests
 	/// Can fetch by path only (no GUID)
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByPathOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = "model.vmdl";
 
 		var resource = Model.Load( id );
@@ -168,8 +193,11 @@ public class GuidTests
 	/// Using a combo of an invalid Guid but a valid path should still find the resource by path
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByValidPath()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.NewGuid(),
@@ -184,8 +212,11 @@ public class GuidTests
 	[DataTestMethod]
 	[DataRow( false )]
 	[DataRow( true )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void BakedModelReferencesRoundTrip( bool unknownGuids )
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var paths = new[] { $"{folder}/aggregate_0.vmdl", $"{folder}/aggregate_1.vmdl" };
 		var guids = new[] { Guid.NewGuid(), Guid.NewGuid() };
@@ -459,8 +490,11 @@ public class GuidTests
 	/// not the resource that used to live there.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PathReuseAfterRename()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var originalPath = $"{folder}/original.vmdl";
 		var renamedPath = $"{folder}/moved.vmdl";
@@ -510,8 +544,11 @@ public class GuidTests
 	/// A path-only promise must adopt any GUID once it becomes known.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PathOnlyPromiseAdoptsGuidOnLoad()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var relativePath = $"{folder}/promise_test.scene";
 
@@ -535,8 +572,11 @@ public class GuidTests
 	/// A GUID-only promise must adopt the path on load. It also shouldn't do anything weird because it's not got a path.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GuidOnlyPromiseResolvesPathOnLoad()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var currentPath = $"{folder}/guid_only.scene";
 
@@ -569,8 +609,11 @@ public class GuidTests
 	/// Make sure that gets corrected on load.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void StalePathPromiseCorrectedOnLoad()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var stalePath = $"{folder}/gp_stale.scene";
 		var currentPath = $"{folder}/gp_current.scene";

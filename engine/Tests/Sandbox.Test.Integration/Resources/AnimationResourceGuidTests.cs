@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 
 namespace ResourceTests;
 
+/// <summary>Animation references found by GUID after moves, which only the editor follows.</summary>
 [TestClass]
 public class AnimationResourceGuidTests
 {
@@ -30,6 +31,7 @@ public class AnimationResourceGuidTests
 	[TestCleanup]
 	public void Cleanup()
 	{
+		if ( _folder is null ) return;
 		foreach ( var resource in _resources.Distinct().Reverse() )
 		{
 			Game.Resources.Unregister( resource );
@@ -107,8 +109,10 @@ public class AnimationResourceGuidTests
 	};
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void ColdGuidLoadsResolveMovedSkeletonClipAndNestedGraph()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonGuid = Guid.NewGuid();
 		var clipGuid = Guid.NewGuid();
 		var graphGuid = Guid.NewGuid();
@@ -233,8 +237,10 @@ public class AnimationResourceGuidTests
 	[TestMethod]
 	[DataRow( "old.ag" )]
 	[DataRow( "renamed.ag_c" )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void NamedVariationResolvesTheMovedOwnerInsteadOfLoadingItsDefaultGraph( string hint )
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonPath = AssetPath( "variation.skel" );
 		WriteResource( skeletonPath, Guid.NewGuid(), CompileData( SkeletonData() ) );
 		var clipPath = AssetPath( "variation.anim" );
@@ -285,8 +291,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GraphOverTaskLimitFallsBackToReferencePoseAndRecovers()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonPath = AssetPath( "tasklimit.skel" );
 		WriteResource( skeletonPath, Guid.NewGuid(), CompileData( SkeletonData() ) );
 		var clipPath = AssetPath( "tasklimit.anim" );
@@ -333,8 +341,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void TriggerPulsesBoolForOneEvaluationAndPreservesItsValue()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonPath = AssetPath( "trigger.skel" );
 		WriteResource( skeletonPath, Guid.NewGuid(), CompileData( SkeletonData() ) );
 		var clipPath = AssetPath( "trigger.anim" );
@@ -426,8 +436,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PackageClipsWithSharedGuidKeepSeparateSlots()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeleton = AssetPath( "package.skel" );
 		WriteResource( skeleton, Guid.NewGuid(), CompileData( SkeletonData() ) );
 		var guid = Guid.NewGuid();
@@ -469,8 +481,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void SlotIdentityDoesNotMergeReusedPathsOrMixedLegacyReferences()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonPath = AssetPath( "slots.skel" );
 		WriteResource( skeletonPath, Guid.NewGuid(), CompileData( SkeletonData() ) );
 		var firstPath = AssetPath( "first.anim" );
@@ -496,8 +510,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void NativeCacheHitsAreRegisteredInTheCurrentResourceLibrary()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = AssetPath( "context.skel" );
 		var guid = Guid.NewGuid();
 		WriteResource( path, guid, CompileData( SkeletonData() ) );
@@ -514,8 +530,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void UnavailableGuidOnlyChildDoesNotDiscardItsFallbackGraph()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonPath = AssetPath( "fallback.skel" );
 		WriteResource( skeletonPath, Guid.NewGuid(), CompileData( SkeletonData() ) );
 		var builder = Graph.Builder;
@@ -527,8 +545,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void ClipReloadRebindsItsGuidDependencyAndInvalidatesTheCachedSkeleton()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var firstPath = AssetPath( "before.skel" );
 		var secondPath = AssetPath( "after.skel" );
 		var firstGuid = Guid.NewGuid();
@@ -552,8 +572,10 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void WrongTypeGuidDependenciesFailWithoutBindingAnIncompatibleHandle()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var skeletonPath = AssetPath( "type.skel" );
 		var skeletonGuid = Guid.NewGuid();
 		WriteResource( skeletonPath, skeletonGuid, CompileData( SkeletonData() ) );

@@ -23,6 +23,11 @@ internal static class ResourceServices
 	internal static Action<string, IntPtr, ulong> Loaded = ( _, _, _ ) => throw HostRequired();
 	internal static Action<string, Guid> GuidChanged = ( _, _ ) => throw HostRequired();
 	internal static Action<Guid, string> PathChanged = ( _, _ ) => throw HostRequired();
+	/// <summary>
+	/// True when a reference's GUID decides which file it names (the editor, which follows renames). Elsewhere a reference's
+	/// path is authoritative and the GUID is only identity carried by the content.
+	/// </summary>
+	internal static Func<bool> ResolvesByGuid = static () => false;
 	internal static Func<string, Guid?> PathToGuid = _ => null;
 	internal static Func<Guid, string, string> PackagePath = ( _, _ ) => null;
 	internal static Func<Guid, string> GuidToPath = _ => null;

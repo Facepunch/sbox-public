@@ -8,7 +8,7 @@ namespace Sandbox;
 public struct ResourceId : IJsonConvert
 {
 	/// <summary>
-	/// Capture a path's current GUID, when it is registered with the resource system.
+	/// Capture a path's current GUID, when it is registered with the resource system (the editor only).
 	/// </summary>
 	public static ResourceId FromPath( string path )
 	{
@@ -20,12 +20,18 @@ public struct ResourceId : IJsonConvert
 	}
 
 	/// <summary>
+	/// True when <see cref="Path"/> names the resource whatever its GUID says: outside the editor, any reference with a path.
+	/// A stale GUID, or one another file also carries, doesn't redirect it.
+	/// </summary>
+	internal readonly bool IsPathAuthoritative => !string.IsNullOrEmpty( Path ) && !ResourceServices.ResolvesByGuid();
+
+	/// <summary>
 	/// Bind a package reference to its mounted path before consulting any GUID caches.
-	/// Two packages can ship different versions of the same asset.
+	/// Two packages can ship different versions of the same asset. Editor only: elsewhere the path already decides.
 	/// </summary>
 	internal readonly string ResolvePackagePath()
 	{
-		if ( Guid is not Guid guid || guid == System.Guid.Empty )
+		if ( Guid is not Guid guid || guid == System.Guid.Empty || IsPathAuthoritative )
 			return null;
 
 		var path = ResourceServices.PackagePath( guid, Resource.FixPath( Path ) );
@@ -33,11 +39,12 @@ public struct ResourceId : IJsonConvert
 	}
 
 	/// <summary>
-	/// Resolve the current path by GUID, falling back to the stored path when unavailable.
+	/// The path this reference names. In the editor the GUID finds a renamed file, falling back to the stored path; elsewhere
+	/// the stored path is used whenever there is one, and the GUID only finds resources already known by it.
 	/// </summary>
 	public readonly string ResolvePath()
 	{
-		if ( Guid is not Guid guid || guid == System.Guid.Empty )
+		if ( Guid is not Guid guid || guid == System.Guid.Empty || IsPathAuthoritative )
 			return Path;
 
 		var path = ResolvePackagePath() ?? ResourceServices.GuidToPath( guid );
@@ -45,12 +52,12 @@ public struct ResourceId : IJsonConvert
 	}
 
 	/// <summary>
-	/// GUID of the resource, prefer this over path if available.
+	/// GUID of the resource. The editor prefers it over the path to follow renames; elsewhere the path wins when present.
 	/// </summary>
 	public Guid? Guid { get; set; }
 
 	/// <summary>
-	/// Path to the resource, used for feedback and as an alternative when the GUID is not provided.
+	/// Path to the resource. Authoritative outside the editor; in the editor, feedback and a fallback for the GUID.
 	/// </summary>
 	public string Path { get; set; }
 

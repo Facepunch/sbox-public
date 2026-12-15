@@ -178,34 +178,6 @@ internal static class Bootstrap
 			"The main thread accessed shared startup state before the prepared type libraries finished building." );
 	}
 
-	static Task earlyResourceScan;
-
-	/// <summary>
-	/// Scanning the resource database walks every mounted file. Start it as soon as the native file system is
-	/// ready, so it overlaps the rest of startup instead of blocking the menu from loading its resources.
-	/// </summary>
-	internal static void BeginResourceScan()
-	{
-		if ( preparedTypeLibraries is null ) return;
-
-		earlyResourceScan = Task.Run( () =>
-		{
-			using var worker = ProfileScope.Open( "Bootstrap.BeginResourceScan" );
-			g_pResourceSystem.InvalidateDatabase();
-		} );
-	}
-
-	/// <summary>
-	/// The scan started by <see cref="BeginResourceScan"/>, once, or null if the caller needs to scan itself.
-	/// </summary>
-	internal static Task TakeResourceScan()
-	{
-		var scan = earlyResourceScan;
-		earlyResourceScan = null;
-		return scan;
-	}
-
-
 	/// <summary>
 	/// Bootstrap managed services after the startup window has been painted.
 	/// </summary>

@@ -513,7 +513,6 @@ public class AppSystem
 			throw new System.Exception( "SourceEngineInit returned false" );
 		}
 
-		Bootstrap.BeginResourceScan();
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );
 		Bootstrap.Init();
 		gameWindow?.UpdateStartupProgress( 0.4f, Application.IsStandalone ? "Loading the game" : "Building the menu" );

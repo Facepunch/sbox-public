@@ -26,7 +26,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	/// <param name="Alone">Runs after the others have finished, with nothing else on the machine (<see cref="TimingTests"/>).</param>
 	/// <param name="Sequential">Tests the projects of a solution one after another rather than at the same time.</param>
 	/// <param name="Graphics">Contains opt-in drawing tests; <c>--lavapipe</c> enables them with <c>SBOX_TEST_GRAPHICS=1</c>.</param>
-	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false, bool Sequential = false, bool Graphics = false )
+	/// <param name="ToolsMode">Switches the test host to tools mode after boot (<c>SBOX_TEST_TOOLS_MODE=1</c>).</param>
+	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false, bool Sequential = false, bool Graphics = false, bool ToolsMode = false )
 	{
 		public string DisplayName => Shard is null ? Name : $"{Name} ({Shard})";
 		public string TestPath => Path ?? System.IO.Path.Combine( "Tests", Name, $"{Name}.csproj" );
@@ -48,6 +49,12 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	private const string NotTimingTests = "TestCategory!=Timing";
 
 	/// <summary>
+	/// Editor GUID resolution runs in a separate headless host that enables tools mode after boot.
+	/// </summary>
+	private const string ToolsModeTests = "TestCategory=ToolsMode";
+	private const string NotToolsModeTests = "TestCategory!=ToolsMode";
+
+	/// <summary>
 	/// Each Integration host boots an engine and runs serially. Keep the script-heavy projects
 	/// together and run resource tests alongside the exports. Derive the remainder from both
 	/// lists so new namespaces still run. Allocation tests always have their own host.
@@ -62,9 +69,9 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	private static string IntegrationFilter( string[] include = null )
 	{
 		if ( include is null )
-			return string.Join( '&', IntegrationScripts.Concat( IntegrationContent ).Select( x => $"FullyQualifiedName!~{x}" ).Append( NotAllocationTests ) );
+			return string.Join( '&', IntegrationScripts.Concat( IntegrationContent ).Select( x => $"FullyQualifiedName!~{x}" ).Append( NotAllocationTests ).Append( NotToolsModeTests ) );
 
-		return $"({string.Join( '|', include.Select( x => $"FullyQualifiedName~{x}" ) )})&{NotAllocationTests}";
+		return $"({string.Join( '|', include.Select( x => $"FullyQualifiedName~{x}" ) )})&{NotAllocationTests}&{NotToolsModeTests}";
 	}
 
 	/// <summary>
@@ -91,6 +98,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "other", ShardFilter: IntegrationFilter() ),
 		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "scripts and projects", ShardFilter: IntegrationFilter( IntegrationScripts ) ),
 		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "resources and exports", ShardFilter: IntegrationFilter( IntegrationContent ) ),
+		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "tools mode", ShardFilter: $"{ToolsModeTests}&{NotAllocationTests}", ToolsMode: true ),
 		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
 		new( "Sandbox.Test.Unit", NeedsEngine: false, ShardFilter: NotAllocationTests ),
 		new( "Sandbox.Test.Unit", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
@@ -261,6 +269,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			{ "FACEPUNCH_ENGINE", project.NeedsEngine ? gameDir : null },
 			{ "DOTNET_TieredCompilation", project.Isolated ? "0" : null },
 			{ TestMemory.Tag, project.DisplayName },
+			{ "SBOX_TEST_TOOLS_MODE", project.ToolsMode ? "1" : null },
 		};
 
 		// Lavapipe alone, with no implicit layers (vendor switchable graphics, overlays) between it and the tests.

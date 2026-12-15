@@ -188,7 +188,8 @@ internal static class EngineTextureLoader
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid )
+		// Outside the editor a reference with a path loads that path, as a path-only reference does
+		if ( id.Guid is Guid guid && !id.IsPathAuthoritative )
 		{
 			if ( Game.Resources.TryGetNative<Texture>( ref id, out var resource ) )
 				return resource;

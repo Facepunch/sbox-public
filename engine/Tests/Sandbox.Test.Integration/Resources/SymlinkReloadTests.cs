@@ -88,6 +88,7 @@ public class SymlinkReloadTests
 	[TestCleanup]
 	public void TestCleanup()
 	{
+		if ( _targets is null ) return;
 		foreach ( var link in _links )
 			NativeEngine.FullFileSystem.RemoveSymLink( link, "GAME" );
 
@@ -102,8 +103,10 @@ public class SymlinkReloadTests
 	[DataRow( true, true, false )]
 	[DataRow( true, false, true )]
 	[DataRow( false, false, true )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PackageScenesKeepSeparatePromises( bool promiseBeforeMount, bool includePath, bool includeGuid )
 	{
+		ResourceHostMode.RequireToolsMode();
 		var guid = Guid.NewGuid();
 		var first = $"{_folder}/first.scene";
 		var second = $"{_folder}/second.scene";
@@ -139,8 +142,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void StaleScenePromiseLeavesReusedPathAlone()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var old = $"{_folder}/old.scene";
 		var current = $"{_folder}/current.scene";
 		var guid = Guid.NewGuid();
@@ -157,8 +162,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PreMountPromiseSurvivesItsPathBeingReused()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var old = $"{_folder}/old.scene";
 		var current = $"{_folder}/current.scene";
 		var guid = Guid.NewGuid();
@@ -180,8 +187,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void ShaderFollowsGuidPastCachedReplacement()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var current = _folder + ".shader";
 		var old = _folder + "_old.shader";
 		var guid = Guid.NewGuid();
@@ -203,8 +212,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void UnlinkDuringReloadIsProcessedOnNextDrain()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = $"{_folder}/reload.vmat";
 		var other = $"{_folder}/other.vmat_c";
 		var guid = Guid.NewGuid();
@@ -238,8 +249,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void RescanRetiresUnlinkedPackage()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = $"{_folder}/removed.vmat";
 		var guid = Guid.NewGuid();
 		Link( path + "_c", MaterialTarget( "white", guid ) );
@@ -252,8 +265,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GuidlessLooseFileHidesPackage()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = _folder + ".vmat";
 		var file = Path.Combine( _assetsPath, path + "_c" );
 		var guid = Guid.NewGuid();
@@ -275,8 +290,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void ConflictingLooseCompiledGuidStillHidesPackageOnRescan()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = _folder + ".vmat";
 		var file = Path.Combine( _assetsPath, path + "_c" );
 		var package = Guid.NewGuid();
@@ -305,8 +322,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void ReplacingPackageTextureByGuidSkipsOldWrapper()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = $"{_folder}/swap.vtex";
 		Texture MountTexture( string fixture, Guid guid )
 		{
@@ -328,8 +347,10 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void TraceMaterialLifetimeFollowsGeometry()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = $"{_folder}/trace.vmat";
 		Link( path + "_c", MaterialTarget( "default_line", Guid.NewGuid() ) );
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
@@ -375,8 +396,10 @@ public class SymlinkReloadTests
 	[TestMethod]
 	[DataRow( true )]
 	[DataRow( false )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void DuplicatePackageGuidKeepsPathsSeparate( bool unmountFirst )
 	{
+		ResourceHostMode.RequireToolsMode();
 		var guid = Guid.NewGuid();
 		var original = $"{_folder}/original.vmat";
 		var second = $"{_folder}/second.vmat";
@@ -429,8 +452,10 @@ public class SymlinkReloadTests
 	[TestMethod]
 	[DataRow( true )]
 	[DataRow( false )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void LooseFileOverridesPackageUntilRemoved( bool mountFirst )
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = _folder + ".vmat";
 		var local = Guid.NewGuid();
 		var package = Guid.NewGuid();
@@ -475,30 +500,48 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PackageGuidDoesNotRedirectLocalMaterial()
 	{
-		const string localPath = "materials/default/white.vmat";
-		var local = Material.Load( localPath );
-		Assert.AreNotEqual( Guid.Empty, local.Guid );
-		var linked = $"{_folder}/linked.vmat";
-		Link( linked + "_c", MaterialTarget( "default_line", local.Guid ) );
-		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		ResourceHostMode.RequireToolsMode();
+		// Use a fresh local file: the test host switches to tools mode after boot, so a built-in material may predate it.
+		var localPath = $"{_folder}/local.vmat";
+		var folder = Path.Combine( _assetsPath, _folder );
+		Directory.CreateDirectory( folder );
+		var localGuid = Guid.NewGuid();
+		File.Copy( MaterialTarget( "white", localGuid ), Path.Combine( _assetsPath, localPath + "_c" ) );
+		File.WriteAllText( Path.Combine( _assetsPath, localPath + ".meta" ), Json.Serialize( new { guid = localGuid } ) );
+		NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( localPath, true );
+		try
+		{
+			var local = Material.Load( localPath );
+			Assert.AreNotEqual( Guid.Empty, local.Guid );
+			var linked = $"{_folder}/linked.vmat";
+			Link( linked + "_c", MaterialTarget( "default_line", local.Guid ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
-		var incoming = Material.Load( new ResourceId { Path = linked, Guid = local.Guid } );
-		Assert.AreNotSame( local, incoming );
-		Assert.AreSame( local, Material.Load( new ResourceId { Path = localPath, Guid = local.Guid } ) );
-		Assert.AreNotEqual( local.ShaderName, incoming.ShaderName );
-		Assert.AreEqual( localPath, local.ResourcePath );
-		Assert.AreSame( local, Material.Load( (ResourceId)local.Guid ) );
-		Assert.AreSame( local, Material.Load( new ResourceId { Guid = local.Guid, Path = $"{_folder}/old.vmat" } ) );
-		Assert.AreEqual( localPath, NativeEngine.g_pResourceSystem.ResolveGuidToPath( local.Guid ) );
+			var incoming = Material.Load( new ResourceId { Path = linked, Guid = local.Guid } );
+			Assert.AreNotSame( local, incoming );
+			Assert.AreSame( local, Material.Load( new ResourceId { Path = localPath, Guid = local.Guid } ) );
+			Assert.AreNotEqual( local.ShaderName, incoming.ShaderName );
+			Assert.AreEqual( localPath, local.ResourcePath );
+			Assert.AreSame( local, Material.Load( (ResourceId)local.Guid ) );
+			Assert.AreSame( local, Material.Load( new ResourceId { Guid = local.Guid, Path = $"{_folder}/old.vmat" } ) );
+			Assert.AreEqual( localPath, NativeEngine.g_pResourceSystem.ResolveGuidToPath( local.Guid ) );
 
-		// A local wrapper registered during the overlap must still use the GUID index.
-		Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolvePackagePath( local.Guid, localPath ) ) );
-		Unlink( linked + "_c" );
-		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
-		Assert.AreSame( local, Game.Resources.Get<Material>( local.Guid ) );
-		Assert.AreSame( local, Material.Load( (ResourceId)local.Guid ) );
+			// A local wrapper registered during the overlap must still use the GUID index.
+			Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolvePackagePath( local.Guid, localPath ) ) );
+			Unlink( linked + "_c" );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.AreSame( local, Game.Resources.Get<Material>( local.Guid ) );
+			Assert.AreSame( local, Material.Load( (ResourceId)local.Guid ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, recursive: true );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( localPath, false );
+		}
+
 	}
 
 	[TestMethod]
@@ -515,8 +558,10 @@ public class SymlinkReloadTests
 	[TestMethod]
 	[DataRow( true )]
 	[DataRow( false )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void ReplacementUpdatesResidentGuid( bool hasGuid )
 	{
+		ResourceHostMode.RequireToolsMode();
 		var path = $"{_folder}/replaced.vmat";
 		var guid = Guid.NewGuid();
 		Link( path + "_c", MaterialTarget( "white", guid ) );
@@ -613,13 +658,13 @@ public class SymlinkReloadTests
 		{
 			File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CompiledResource( loose ) );
 
-			// A change to just the source doesn't look up the compiled file.
+			// Runtime identity follows the file currently visible through GAME, without a cached map.
 			Unlink( path );
 			Link( path, source );
 			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
 			Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out guid ) );
-			Assert.AreEqual( linked, guid );
+			Assert.AreEqual( loose, guid );
 
 			Unlink( path + "_c" );
 			Unlink( sibling );

@@ -163,6 +163,18 @@ public static class Application
 		LocalInstanceId = CommandLine.GetSwitchInt( "+instanceid", 1 );
 	}
 
+	/// <summary>
+	/// Gives a booted unit-test host the editor's resource identity, after a boot as the game's. Only the flag changes: the
+	/// tool framework and editor were never loaded, and what <see cref="Initialize"/> set up for the game stays.
+	/// </summary>
+	internal static void EnterToolsModeForTests()
+	{
+		if ( !IsInitialized || !IsUnitTest )
+			throw new InvalidOperationException( "Only a booted unit-test host can enter tools mode" );
+
+		IsEditor = true;
+	}
+
 	internal static void Shutdown()
 	{
 		IsInitialized = false;

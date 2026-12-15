@@ -36,9 +36,13 @@ internal static class EngineResourceServices
 		ResourceServices.Loaded = OnResourceLoaded;
 		ResourceServices.GuidChanged = OnGuidChanged;
 		ResourceServices.PathChanged = OnResourcePathChanged;
-		ResourceServices.PathToGuid = static path => !string.IsNullOrEmpty( path ) && NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var guid ) ? guid : null;
+		ResourceServices.ResolvesByGuid = static () => Application.IsEditor;
+		// Only the editor captures a path's GUID for references it writes; elsewhere references keep what content carried
+		ResourceServices.PathToGuid = static path => Application.IsEditor && !string.IsNullOrEmpty( path ) && NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var guid ) ? guid : null;
 		ResourceServices.PackagePath = NativeEngine.g_pResourceSystem.ResolvePackagePath;
-		ResourceServices.GuidToPath = static guid => NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid );
+		ResourceServices.GuidToPath = static guid => Application.IsEditor
+			? NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid )
+			: Game.Resources?.Get<Resource>( guid )?.ResourcePath;
 		ResourceServices.ReadBlock = NativeEngine.EngineGlue.ReadCompiledResourceFileBlock;
 		ResourceServices.JsonOptions = static () => Json.options;
 		ResourceServices.AssetIcon = CreateAssetTypeIcon;
