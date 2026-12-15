@@ -72,8 +72,12 @@ internal static class Bootstrap
 		DLLImportResolver.SetupResolvers();
 		Compiler.Profile = OpenCompilerScope;
 
-		if ( startupTimestamp != 0 && Api.Events.Enabled && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
-			StartupMenu = new StartupMenuTiming();
+		if ( startupTimestamp != 0 && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
+		{
+			var exportPath = StartupMenuTiming.ExportPathFromCommandLine();
+			if ( Api.Events.Enabled || exportPath is not null )
+				StartupMenu = new StartupMenuTiming( exportPath );
+		}
 	}
 
 	static DisposeAction OpenCompilerScope( string name, string file, int line )
