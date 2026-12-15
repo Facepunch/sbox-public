@@ -51,7 +51,7 @@
     /// <summary>
     /// The game it's for, if it's for one
     /// </summary>
-    Package Shown => MenuHelpers.CachedPackage( Config.GamePackageFilter );
+    MenuHelpers.GameDetails Shown => MenuHelpers.CachedGame( Config.GamePackageFilter );
 
     string Title => Shown?.Title ?? Config.GamePackageFilter ?? (Config.MapPackageFilter is { } map ? MenuHelpers.MapTitle( map ) : "Servers");
 
@@ -96,18 +96,20 @@
 
         try
         {
-            // Their games' and maps' names and art too, before they're shown
-            await Task.WhenAll( MenuHelpers.FetchPackages( [Config.GamePackageFilter] ), MenuHelpers.FetchMaps( [Config.MapPackageFilter] ) );
+            _ = MenuHelpers.FetchGames( [Config.GamePackageFilter] );
+            _ = MenuHelpers.FetchMaps( [Config.MapPackageFilter] );
 
             // The outdated ones too - listed, but marked and not joined (ServerTable)
             var found = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", Config.GamePackageFilter }, { "map", Config.MapPackageFilter } }, true, true ) ?? new();
-            await Task.WhenAll( MenuHelpers.FetchPackages( found.Select( x => x.Game ) ), MenuHelpers.FetchMaps( found.Select( x => x.Map ) ) );
 
             if ( !IsValid ) return;
 
             lobbies = found;
             loaded = true;
             error = null;
+
+            _ = MenuHelpers.FetchGames( found.Select( x => x.Game ) );
+            _ = MenuHelpers.FetchMaps( found.Select( x => x.Map ) );
         }
         catch ( Exception e )
         {
@@ -128,5 +130,5 @@
             Refresh();
     }
 
-    protected override int BuildHash() => HashCode.Combine( search, loaded, refreshing, error, lobbies, Shown, MenuHelpers.FriendsPlaying.Key );
+    protected override int BuildHash() => HashCode.Combine( search, loaded, refreshing, error, lobbies, Shown, MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision );
 }

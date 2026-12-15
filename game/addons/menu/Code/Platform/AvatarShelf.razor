@@ -197,13 +197,18 @@
                         <div class="grid">
                             @foreach ( var model in PlayerModels )
                             {
-                                <div class="item skin @(Draft.IsWorn( model ) ? "worn" : "")" tooltip="@model.Title" onclick=@( () => Draft.SetSkin( model ) )>
+                                var owned = AvatarCatalog.IsOwned( model );
+                                <div class="item skin @(Draft.IsWorn( model ) ? "worn" : "") @(Viewing == model ? "picked" : "")" tooltip="@(owned ? model.Title : $"Preview {model.Title}")" onclick=@( () => PickModel( model ) )>
                                     <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( model ) );"></div>
+                                    @if ( !owned && AvatarCatalog.Definition( model ) is { } definition )
+                                    {
+                                        <div class="price"><i>lock</i><label>@definition.Price</label></div>
+                                    }
                                 </div>
                             }
                         </div>
 
-                        @if ( Draft.Body is { AllowTintSelect: true } skin )
+                        @if ( Viewing is null && Draft.Body is { AllowTintSelect: true } skin )
                         {
                             var tint = new Tint( skin );
                             <div class="settings">
@@ -349,7 +354,7 @@
                                     else
                                     {
                                         <div class="item @(incompatible ? "incompatible unavailable" : "") @(Draft.IsWorn( item ) ? "worn" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? TileTip( item ))"
-                                             onclick=@( () => Toggle( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
+                                             onclick=@( () => Equip( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
 
                                             @if ( Draft.TintColor( item ) is { } itemTint )
@@ -713,6 +718,9 @@
 
             if ( On == Tab.Workshop )
             {
+                if ( !Global.IsApiConnected && WorkshopItems is null )
+                    return new( "cloud_off", "Community clothing is unavailable", "Connect to backend services to browse community clothing.", null, null );
+
                 if ( HasQuery && WorkshopItems is { Count: 0 } ) return NothingCalled;
                 if ( WorkshopItems is null ) return new( "cloud_download", "Loading the Workshop", "What the community's made, to try on and vote for", null, null );
 
@@ -770,7 +778,11 @@
         return true;
     }
 
-    void Toggle( Clothing item ) => Draft.Toggle( item );
+    void Equip( Clothing item )
+    {
+        if ( item.ReplacesBody ) PickModel( item );
+        else Draft.Toggle( item );
+    }
 
     void Undo() => Draft.Revert();
 
@@ -781,20 +793,28 @@
 
     bool JustSaved => sinceSaved < 0.9f;
 
-    string SaveClass => JustSaved ? "saved" : Draft.HasChanges && !Draft.Saving ? "" : "off";
+    string SaveClass => JustSaved ? "saved" : Draft.HasChanges ? "" : "off";
 
     void Save()
     {
-        if ( !Draft.HasChanges || Draft.Saving ) return;
+        if ( !Draft.HasChanges ) return;
 
         sinceSaved = 0;
-        _ = Draft.Save();
+        Draft.Save();
     }
 
     int worn = -1;
     bool framed;
 
     readonly ScrollFade itemsFade = new( 32 );
+
+    [Event( "menu.home.rebuild" )]
+    void OnAccountUpdated()
+    {
+        if ( !IsVisible ) return;
+        if ( !Draft.HasChanges ) Draft.Load();
+        if ( On == Tab.Workshop ) _ = LoadWorkshop();
+    }
 
     protected override void TickShown()
     {
@@ -864,5 +884,5 @@
         }
     }
 
-    protected override int ShownHash() => HashCode.Combine( Category, Kind, Draft.Version, Draft.HasChanges, Draft.Saving, JustSaved, HashCode.Combine( Viewing, Sandbox.Services.Inventory.Definitions.Count, Minute, Sandbox.Services.Inventory.Items.Count, Hovered ), HashCode.Combine( CartOpen, Cart.Items.Count, Cart.CheckingOut, BodyOpen, On, HashCode.Combine( Picked, Previewing, votes, WorkshopKey, WorkshopItems?.Count ?? -1, Searching, Query ) ) );
+    protected override int ShownHash() => HashCode.Combine( Category, Kind, Draft.Version, Draft.HasChanges, JustSaved, HashCode.Combine( Global.IsApiConnected, Viewing, Sandbox.Services.Inventory.Definitions.Count, Minute, Sandbox.Services.Inventory.Items.Count, Hovered ), HashCode.Combine( CartOpen, Cart.Items.Count, Cart.CheckingOut, BodyOpen, On, HashCode.Combine( Picked, Previewing, votes, WorkshopKey, WorkshopItems?.Count ?? -1, Searching, Query ) ) );
 }

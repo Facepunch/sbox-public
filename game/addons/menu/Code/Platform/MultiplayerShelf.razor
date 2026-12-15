@@ -95,8 +95,8 @@
                         @foreach ( var (game, row) in Games.Select( ( x, i ) => (x, i) ) )
                         {
                             <div class="game @(row % 2 == 1 ? "alt" : "") @(game.AllOutdated ? "outdated" : "")" @key=@game.Ident onclick=@( () => Scope( game.Ident ) )>
-                                <div class="thumb" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedPackage( game.Ident )?.Thumb )">
-                                    @if ( string.IsNullOrEmpty( MenuHelpers.CachedPackage( game.Ident )?.Thumb ) )
+                                <div class="thumb" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( game.Ident )?.Thumb )">
+                                    @if ( string.IsNullOrEmpty( MenuHelpers.CachedGame( game.Ident )?.Thumb ) )
                                     {
                                         <i>sports_esports</i>
                                     }
@@ -162,8 +162,8 @@
                     var mine = party.Id == PartyRoom.Current?.Id.ValueUnsigned;
 
                     <div class="party @(mine ? "mine" : "")" @key=@party.Id>
-                        <div class="game-art" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedPackage( party.Package )?.Thumb )" tooltip="@(party.GameTitle ?? "")">
-                            @if ( string.IsNullOrEmpty( MenuHelpers.CachedPackage( party.Package )?.Thumb ) )
+                        <div class="game-art" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( party.Package )?.Thumb )" tooltip="@(party.GameTitle ?? "")">
+                            @if ( string.IsNullOrEmpty( MenuHelpers.CachedGame( party.Package )?.Thumb ) )
                             {
                                 <i>@(string.IsNullOrWhiteSpace( party.Package ) ? "groups" : "sports_esports")</i>
                             }
@@ -313,7 +313,7 @@
 
     LiveGame[] Games => GamesOf( lobbies.Where( Matches ) );
 
-    string CategoryOf( string ident ) => MenuHelpers.CachedPackage( ident )?.Tags?.FirstOrDefault( x => MenuUtility.WorkshopGameTags.Contains( x, StringComparer.OrdinalIgnoreCase ) );
+    string CategoryOf( string ident ) => MenuHelpers.CachedGame( ident )?.Tags?.FirstOrDefault( x => MenuUtility.WorkshopGameTags.Contains( x, StringComparer.OrdinalIgnoreCase ) );
 
     static LiveGame[] GamesOf( IEnumerable<LobbyInformation> servers ) => servers
         .GroupBy( x => x.Game )
@@ -398,15 +398,15 @@
         {
             // The outdated ones too - listed, but marked and not joined (ServerTable)
             var found = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", null }, { "map", null } }, true, true ) ?? new();
-
-            // Their games' and maps' names and art, before they're shown
-            await Task.WhenAll( MenuHelpers.FetchPackages( found.Select( x => x.Game ) ), MenuHelpers.FetchMaps( found.Select( x => x.Map ) ) );
             if ( !IsValid ) return;
 
             lobbies = found;
 
             loaded = true;
             error = null;
+
+            _ = MenuHelpers.FetchGames( found.Select( x => x.Game ) );
+            _ = MenuHelpers.FetchMaps( found.Select( x => x.Map ) );
         }
         catch ( Exception e )
         {
@@ -429,8 +429,7 @@
         {
             var found = await PartyService.FindOpenParties();
 
-            // Their games' art, before they're shown
-            await MenuHelpers.FetchPackages( found.Select( x => x.Package ) );
+            _ = MenuHelpers.FetchGames( found.Select( x => x.Package ) );
             if ( !IsValid ) return;
 
             parties = found;
@@ -538,7 +537,7 @@
     Panel ChatPanel;
     Panel ChatBody;
 
-    string GamesArt => scoped is null ? null : MenuHelpers.CachedPackage( scoped )?.Thumb;
+    string GamesArt => scoped is null ? null : MenuHelpers.CachedGame( scoped )?.Thumb;
     ServerTable Table;
     Panel GameRows;
 
@@ -559,7 +558,7 @@
 
     protected override int ShownHash() => HashCode.Combine(
         HashCode.Combine( scoped, flat, search, hideEmpty, hideFull, hideLocked, hideOutdated, Table?.Selected?.LobbyId ),
-        HashCode.Combine( loaded, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, filtersOpen ),
+        HashCode.Combine( loaded, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, filtersOpen, MenuHelpers.ServerDetailsRevision ),
         HashCode.Combine( partiesLoaded, MenuHelpers.HashOf( parties, static x => (x.Id, x.Members, x.GameTitle) ), PartyService.Busy, PartyService.Error, PartyRoom.Current?.Id, MenuHelpers.HasAuthority ),
         HashCode.Combine( Chat.Revision, Chat.Connecting, Chat.Error, Chat.Channel?.MemberCount, ChatLines.Count, Chat.CanInviteParty ) );
 }

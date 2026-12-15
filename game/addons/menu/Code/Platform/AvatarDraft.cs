@@ -22,8 +22,6 @@ public sealed class AvatarDraft
 
 	public bool HasChanges { get; private set; }
 
-	public bool Saving { get; private set; }
-
 	public AvatarDraft() => Load();
 
 	/// <summary>
@@ -146,22 +144,11 @@ public sealed class AvatarDraft
 		Version++;
 	}
 
-	public async Task Save()
+	public void Save()
 	{
-		if ( Saving ) return;
-
-		Saving = true;
-
-		try
-		{
-			saved = Container.Serialize();
-			HasChanges = false;
-			await MenuUtility.SaveAvatar( Container, true, 0 );
-		}
-		finally
-		{
-			Saving = false;
-		}
+		MenuUtility.SaveAvatar( Container );
+		saved = Container.Serialize();
+		HasChanges = false;
 	}
 
 	public void Revert()

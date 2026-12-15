@@ -163,15 +163,13 @@
                 found = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", ident }, { "map", null } }, true, true );
             }
 
-            // Their maps' names and art, before they're shown
-            found ??= new();
-            await MenuHelpers.FetchMaps( found.Select( x => x.Map ) );
-
             if ( !IsValid || ident != Ident || lan != Lan ) return;
 
-            lobbies = found;
+            lobbies = found ?? new();
             loaded = true;
             error = null;
+
+            _ = MenuHelpers.FetchMaps( lobbies.Select( x => x.Map ) );
         }
         catch ( Exception e )
         {
@@ -209,5 +207,5 @@
             Refresh();
     }
 
-    protected override int BuildHash() => HashCode.Combine( Ident, search, loaded, refreshing, error, lobbies, filter, filter == "friends" ? MenuHelpers.FriendsPlaying.Key : null );
+    protected override int BuildHash() => HashCode.Combine( Ident, search, loaded, refreshing, error, lobbies, filter, HashCode.Combine( MenuHelpers.ServerDetailsRevision, filter == "friends" ? MenuHelpers.FriendsPlaying.Key : null ) );
 }
