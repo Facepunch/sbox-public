@@ -13,23 +13,46 @@ namespace MountingTests;
 [TestClass]
 public class CompiledModelMountTests
 {
-	sealed class Source( Material material, Dictionary<string, byte[]> files = null ) : IModelSource
+	class Source( Material material, Dictionary<string, byte[]> files = null ) : IModelSource
 	{
 		public byte[] ReadDependency( string path ) => files?.GetValueOrDefault( path );
 		public Material ResolveMaterial( string path ) => material;
 		public Surface ResolveSurface( uint hash ) => null;
 	}
 
+	sealed class ResolvingSource() : Source( null ), IModelDataSource
+	{
+		public void ResolveModelData( JsonObject data )
+		{
+			Assert.AreEqual( 2, (int)data["vr_carry_type"]["carry_type"] );
+			data["prop_data"]["health"] = 50;
+		}
+	}
+
+	static byte[] Compile( JsonObject data )
+	{
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( ResourceTests.AnimationResourceGuidTests.CompileData( data ) );
+		return writer.ToArray();
+	}
+
+	[TestMethod]
+	public void ResolvesModelDataAfterNativeKeyConversion()
+	{
+		const string keys = """
+			<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:generic:version{7412167c-06e9-4698-aff2-e63eb59037e7} -->
+			{ prop_data = { carry_type = 2 } }
+			""";
+		var bytes = Compile( new JsonObject { ["m_modelInfo"] = new JsonObject { ["m_keyValueText"] = keys } } );
+		var model = CompiledModel.Load( "test_keys.vmdl", bytes, new ResolvingSource() );
+
+		Assert.AreEqual( 2, (int)JsonNode.Parse( model.GetJson( "vr_carry_type" ) )["carry_type"] );
+		Assert.AreEqual( 50, (int)JsonNode.Parse( model.GetJson( "prop_data" ) )["health"] );
+	}
+
 	[TestMethod]
 	public void PhysicsGroupsKeepTheirOwnSurfaceIndices()
 	{
-		static byte[] Compile( JsonObject data )
-		{
-			var writer = new ResourceWriter();
-			writer.SetDataBlock( ResourceTests.AnimationResourceGuidTests.CompileData( data ) );
-			return writer.ToArray();
-		}
-
 		var bytes = Compile( new JsonObject { ["m_refPhysicsData"] = new JsonArray( "a.vphys", "b.vphys" ) } );
 		var groups = CompiledModel.ReadPhysics( bytes, new Source( null, new()
 		{

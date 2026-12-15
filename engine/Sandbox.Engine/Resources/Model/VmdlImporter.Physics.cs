@@ -67,7 +67,12 @@ internal static partial class VmdlImporter
 			foreach ( var entry in Kv.Objects( shapes.GetValueOrDefault( "m_hulls" ) ) )
 			{
 				var hull = (Dictionary<string, object>)entry["m_Hull"];
-				body.AddHull( CollisionVertices( hull ) );
+				var points = CollisionVertices( hull );
+				// Rebuilding a hull can split faces. A convex with V vertices has at most
+				// 3V - 6 edges. Only run vertex reduction if we could exceed 128 edges.
+				body.AddHull( points, simplify: 3 * points.Length - 6 > 128
+					? new PhysicsBodyBuilder.HullSimplify { Method = PhysicsBodyBuilder.SimplifyMethod.IVR }
+					: null );
 			}
 			foreach ( var entry in Kv.Objects( shapes.GetValueOrDefault( "m_meshes" ) ) )
 			{
