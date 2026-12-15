@@ -31,7 +31,7 @@ public partial class RenderSettings
 
 	public bool VSync
 	{
-		get => VideoSettings.Get<bool>( "vsync", true );
+		get => VideoSettings.Get<bool>( "vsync", false );
 		set => VideoSettings.Set<bool>( "vsync", value );
 	}
 
