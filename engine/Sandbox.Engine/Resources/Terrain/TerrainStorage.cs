@@ -423,7 +423,9 @@ public partial class TerrainStorage : GameResource
 		static T[] DecompressMap<T>( ReadOnlySpan<byte> compressed, int length ) where T : unmanaged
 		{
 			// The count is a hint. Only preallocate up to the largest terrain the editor creates.
-			if ( (uint)length <= 8192 * 8192 )
+			// Deflate expands at most 1032 times, so smaller data cannot fill the array.
+			var size = (long)length * System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
+			if ( (uint)length <= 8192 * 8192 && size <= compressed.Length * 1032L )
 			{
 				var map = GC.AllocateUninitializedArray<T>( length );
 				var bytes = MemoryMarshal.AsBytes( map.AsSpan() );
