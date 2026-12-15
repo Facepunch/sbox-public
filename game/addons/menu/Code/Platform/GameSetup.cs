@@ -228,6 +228,19 @@ public sealed partial class GameSetup
 		.Select( x => x.Item );
 
 	/// <summary>
+	/// Recreate just the game's rows in this section as if there were no saved values.
+	/// </summary>
+	public void RestoreDefaults( SettingItem[] items )
+	{
+		for ( int i = 0; i < GameItems.Count; i++ )
+		{
+			var (setting, item) = GameItems[i];
+			if ( items.Contains( item ) )
+				GameItems[i] = (setting, ItemFor( setting, null ));
+		}
+	}
+
+	/// <summary>
 	/// The groups the game puts its settings in, other than the general one, in the order they first come up.
 	/// </summary>
 	public IEnumerable<string> OtherGroups => GameItems

@@ -1,4 +1,4 @@
-﻿namespace Sandbox.UI
+namespace Sandbox.UI
 {
 	/// <summary>
 	/// An interactive 2D panel rendered in the 3D world.
@@ -66,6 +66,10 @@
 			get => SceneObject.Lighting;
 			set => SceneObject.Lighting = value;
 		}
+
+		internal override Matrix? WorldMatrix => ScenePanelObject.BuildPanelToWorldMatrix( Transform );
+
+		internal override void PrepareForDraw() => SceneObject?.BuildCommandList();
 
 		public WorldPanel( SceneWorld world ) : this( world, Sandbox.Engine.GlobalContext.Current.UISystem )
 		{

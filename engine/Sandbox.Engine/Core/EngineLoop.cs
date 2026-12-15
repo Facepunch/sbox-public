@@ -163,7 +163,9 @@ internal static class EngineLoop
 
 			if ( latencyWaitMs > capWaitMs )
 			{
-				if ( BorealisVulkanFrameLatency.Sleep( latencyWaitMs ) > 0 )
+				var sleptMs = BorealisVulkanFrameLatency.Sleep( latencyWaitMs );
+				FramePacingWait.CreditMainThreadMs( sleptMs );
+				if ( sleptMs > 0 )
 					framePacer.AdvanceToNow();
 			}
 			else
@@ -172,6 +174,7 @@ internal static class EngineLoop
 			}
 		}
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
+		FramePacingWait.CreditMainThreadMs( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
 
 		if ( logCompileStalls )
@@ -269,6 +272,7 @@ internal static class EngineLoop
 		// Run Tasks
 		//
 		FrameStartWaiters.Complete();
+		Mounting.Directory.TickStartup();
 		RunAsyncTasks();
 
 		//

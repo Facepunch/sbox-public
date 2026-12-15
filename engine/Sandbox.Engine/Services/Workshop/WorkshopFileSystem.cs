@@ -14,34 +14,56 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	{
 		internal ulong Id;
 		internal WorkshopItemMetaData? Metadata;
-		internal long Version;
-		internal PackageFileSystem Files;
 		internal int References;
+		internal NetworkAssetMount Assets;
+
+		// Serialize the last release with opens of this item, including the wait for outstanding reads.
+		internal async Task ReleaseAsync()
+		{
+			if ( !ThreadSafe.IsMainThread ) await MainThread.Wait();
+			var gate = locks[Id];
+			await gate.WaitAsync();
+			try
+			{
+				if ( --References != 0 ) return;
+				await Assets.DisposeAsync();
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Failed to release Workshop item {Id}" );
+			}
+			finally
+			{
+				if ( References == 0 ) mounted.TryRemove( Id, out _ );
+				gate.Release();
+			}
+
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Storage.OnPackagesUnmounted();
+		}
 	}
 
 	static readonly ProfileScope CpuMountFiles = new( "WorkshopFileSystem.MountFiles" );
-	static readonly Dictionary<ulong, MountedItem> mounted = new();
+	static readonly ConcurrentDictionary<ulong, MountedItem> mounted = new();
 	static readonly ConcurrentDictionary<ulong, SemaphoreSlim> locks = new();
 	MountedItem item;
 
 	internal WorkshopItemMetaData? Metadata => item.Metadata;
-	internal long Version => item.Version;
+	internal NetworkAssetMount Assets => item?.Assets;
+	internal long Version => item.Assets.Version;
 	internal string Title => item.Metadata?.Title ?? $"Workshop item {item.Id}";
 
 	WorkshopFileSystem( MountedItem item )
 	{
 		this.item = item;
 		item.References++;
-		Mount( item.Files );
+		Mount( item.Assets.Source );
 	}
 
 	/// <summary>
 	/// Whether Steam must wait before replacing this item's installed files.
 	/// </summary>
-	internal static bool IsInUse( ulong id )
-	{
-		lock ( mounted ) return mounted.ContainsKey( id );
-	}
+	internal static bool IsInUse( ulong id ) => mounted.ContainsKey( id );
 
 	/// <summary>
 	/// Downloads and mounts an item, or acquires the mount already used by another loader.
@@ -72,10 +94,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		await gate.WaitAsync( token );
 		try
 		{
-			lock ( mounted )
-			{
-				if ( mounted.TryGetValue( id, out var existing ) ) return new WorkshopFileSystem( existing );
-			}
+			if ( mounted.TryGetValue( id, out var existing ) ) return new WorkshopFileSystem( existing );
 
 			var folder = await install();
 			token.ThrowIfCancellationRequested();
@@ -84,13 +103,14 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			var metadata = WorkshopItemMetaData.Read( folder ) ?? WorkshopItemMetaData.FromItemMetadata( await itemMetadata() );
 			token.ThrowIfCancellationRequested();
 
-			using var cpu = CpuMountFiles.Start();
-			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
-			var redirect = item.Files.Redirect;
-			lock ( mounted ) mounted.Add( id, item );
+			var item = new MountedItem { Id = id, Metadata = metadata };
+			item.Assets = new( $"workshop/{id}", Storage.GetInstalledVersion( id ) );
+			var redirect = item.Assets.Source.Redirect;
+			mounted[id] = item;
 
 			try
 			{
+				using var cpu = CpuMountFiles.Start();
 				foreach ( var file in Directory.EnumerateFiles( folder, "*", SearchOption.AllDirectories ) )
 				{
 					token.ThrowIfCancellationRequested();
@@ -103,12 +123,12 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 				// Its shaders an older engine compiled start compiling now, behind the loading screen; the mount doesn't wait
 				PackageShaderWarmup.Start( redirect, title );
 				token.ThrowIfCancellationRequested();
-				lock ( mounted ) return new WorkshopFileSystem( item );
+				return new WorkshopFileSystem( item );
 			}
 			catch
 			{
-				lock ( mounted ) mounted.Remove( id );
-				item.Files.Dispose();
+				await item.Assets.DisposeAsync();
+				mounted.TryRemove( id, out _ );
 				Storage.OnPackagesUnmounted();
 				throw;
 			}
@@ -156,20 +176,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	/// </summary>
 	internal override void Dispose()
 	{
-		if ( item is null ) return;
+		var released = Interlocked.Exchange( ref item, null );
+		if ( released is null ) return;
 		base.Dispose();
-
-		MountedItem released;
-		lock ( mounted )
-		{
-			released = item;
-			item = null;
-			if ( --released.References != 0 ) return;
-			mounted.Remove( released.Id );
-		}
-
-		released.Files.Dispose();
-		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
-		Storage.OnPackagesUnmounted();
+		_ = released.ReleaseAsync();
 	}
 }

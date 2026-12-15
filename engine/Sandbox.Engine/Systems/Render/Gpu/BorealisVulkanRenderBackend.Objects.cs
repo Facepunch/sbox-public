@@ -3,7 +3,7 @@ using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Models;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using BackendVertexField = Borealis.Backend.VertexField;

@@ -13,7 +13,20 @@ public partial class Project
 	/// The compile group every local project's code builds in. Internal so game code can't see
 	/// it - editor code reaches it through the Sandbox.Tools Project extensions.
 	/// </summary>
-	internal static CompileGroup CompileGroup { get; private set; }
+	internal static CompileGroup CompileGroup => compileGroup ??= CreateCompileGroup();
+	private static CompileGroup compileGroup;
+
+	private static CompileGroup CreateCompileGroup()
+	{
+		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not compile addon code." );
+		return new( "local" )
+		{
+			PrintErrorsInConsole = !Application.IsEditor,
+			OnCompileStarted = OnCompileStarted,
+			OnCompileFinished = OnCompileFinished,
+			OnCompileSuccess = OnCompileSuccess
+		};
+	}
 
 
 	/// <summary>
@@ -21,12 +34,8 @@ public partial class Project
 	/// </summary>
 	public static Project Current { get; internal set; }
 
-	internal static List<Project> All;
-
-	static Project()
-	{
-		Clear();
-	}
+	// Reading project metadata in the launcher does not need a compiler or package mounts.
+	internal static List<Project> All = new();
 
 
 	/// <summary>
@@ -36,24 +45,14 @@ public partial class Project
 	{
 		All = new();
 		PackageManager.UnmountTagged( "local" );
-		CompileGroup?.Dispose();
-
-		CompileGroup = new( "local" );
-		CompileGroup.PrintErrorsInConsole = !Application.IsEditor;
-		CompileGroup.OnCompileStarted = OnCompileStarted;
-		CompileGroup.OnCompileFinished = OnCompileFinished;
-		CompileGroup.OnCompileSuccess = OnCompileSuccess;
+		compileGroup?.Dispose();
+		compileGroup = null;
 	}
 
 	internal static void RebuildCompilers()
 	{
-		CompileGroup?.Dispose();
-
-		CompileGroup = new( "local" );
-		CompileGroup.PrintErrorsInConsole = !Application.IsEditor;
-		CompileGroup.OnCompileStarted = OnCompileStarted;
-		CompileGroup.OnCompileFinished = OnCompileFinished;
-		CompileGroup.OnCompileSuccess = OnCompileSuccess;
+		compileGroup?.Dispose();
+		compileGroup = null;
 
 		foreach ( var proj in All )
 		{

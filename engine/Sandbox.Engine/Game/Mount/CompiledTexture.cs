@@ -12,7 +12,7 @@ public sealed class CompiledTexture
 	/// <summary>Load a VTEX from memory, including its mip chain and sprite sheet.</summary>
 	public static Texture Load( string name, byte[] bytes )
 	{
-		var texture = Texture.FromVtex( bytes );
+		var texture = EngineTextureServices.FromVtex( bytes );
 		texture.SetResourceIdentity( name );
 		return texture;
 	}

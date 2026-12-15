@@ -22,7 +22,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// <summary>Invalidates cached folder layouts when a shader source or include changes.</summary>
 	internal static void SourceWritten( string path )
 	{
-		if ( Borealis.Source2.Shaders.ShaderLibrary.IsShaderSource( path ) ) Interlocked.Increment( ref sourcesWritten );
+		if ( Borealis.Shaders.ShaderLibrary.IsShaderSource( path ) ) Interlocked.Increment( ref sourcesWritten );
 	}
 
 	/// <summary>
@@ -137,7 +137,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var files = new List<(string Name, string Full, long Length, long Ticks)>();
 		foreach ( var found in mount.FindFile( folder, "*", recursive: true ) )
 		{
-			if ( !Borealis.Source2.Shaders.ShaderLibrary.IsShaderSource( found ) ) continue;
+			if ( !Borealis.Shaders.ShaderLibrary.IsShaderSource( found ) ) continue;
 			if ( mount.GetFullPath( $"{folder}/{found}" ) is not { } full ) continue;
 
 			var info = new FileInfo( full );

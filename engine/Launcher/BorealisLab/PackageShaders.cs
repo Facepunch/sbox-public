@@ -2,8 +2,8 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using Borealis.Slang;
 using System.IO;
 using System.Text;
@@ -105,7 +105,7 @@ internal static class PackageShaders
 
 	static void Survey( Row row, SlangCompiler compiler, string shaders, string converted, string modules )
 	{
-		var shader = ShaderFile.LoadOutdated( row.Path );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( row.Path );
 		var source = shader.EmbeddedSource;
 		row.Abi = shader.Outdated is null ? "current" : "outdated";
 		row.Programs = source is null ? "" : string.Join( ' ', source.Keys.Select( k => k.Replace( "VFX_PROGRAM_", "" ) ).Order() );

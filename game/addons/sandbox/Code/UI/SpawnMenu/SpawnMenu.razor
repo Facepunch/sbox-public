@@ -32,7 +32,7 @@
             IconSizeButton.Tooltip = "#ui.icon_size.title";
         }
 
-        Scene?.Get<SpawnMenuHost>()?.MoveToolsMenu();
+        this.Scene?.Get<SpawnMenuHost>()?.MoveToolsMenu();
     }
 
     void OpenIconSizeMenu()
@@ -78,7 +78,7 @@
     /// <summary>
     /// Builds the tabs in the shared tools menu.
     /// </summary>
-    public void BuildUtilityTabs() => Scene?.Get<SpawnMenuHost>()?.ToolsMenu?.BuildTabs();
+    public void BuildUtilityTabs() => this.Scene?.Get<SpawnMenuHost>()?.ToolsMenu?.BuildTabs();
 
     /// <summary>
     /// Opens a stored spawnlist in the props tab.

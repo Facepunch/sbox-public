@@ -9,7 +9,7 @@
 <root>
     <div class="side">
         <div class="above"></div>
-        <div class="back" onclick=@Back><i>arrow_back</i><label>Back</label></div>
+        <div class="back" onclick=@GoBack><i>arrow_back</i><label>Back</label></div>
         <label class="heading">Addons</label>
         <div class="rail" @ref="rail">
             @foreach ( var (key, title, icon) in Tabs )
@@ -44,6 +44,11 @@
                 <div class="tool" tooltip="Open Workshop" onclick=@OpenWorkshop><i>open_in_new</i></div>
             </Tools>
         </PanelHead>
+
+        @if ( Game.InGame )
+        {
+            <div class="notice"><i>warning</i><label>Addons don't change in a running game. What you change here loads the next time you host.</label></div>
+        }
 
         <div class="body">
             @if ( error is not null )
@@ -167,7 +172,16 @@
         _ => "No addons for this game yet.",
     };
 
-    void Back() => FrontPages.Of( this )?.GoBack();
+    /// <summary>
+    /// Where back goes, on the pause menu - otherwise back a page of the front
+    /// </summary>
+    [Parameter] public Action Back { get; set; }
+
+    void GoBack()
+    {
+        if ( Back is not null ) Back();
+        else FrontPages.Of( this )?.GoBack();
+    }
 
     void OpenWorkshop() => MenuUtility.OpenUrl( $"https://steamcommunity.com/workshop/browse/?appid=590830&requiredtags%5B%5D=addon&requiredtags%5B%5D={Uri.EscapeDataString( $"target_ident:{loadedFor}" )}" );
 
@@ -475,5 +489,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, HashCode.Combine( error, presetsOpen, presetsVersion, presetSearch ) );
+    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, HashCode.Combine( error, presetsOpen, presetsVersion, presetSearch, Game.InGame ) );
 }

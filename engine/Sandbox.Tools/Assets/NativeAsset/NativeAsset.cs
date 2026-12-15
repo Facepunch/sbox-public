@@ -116,6 +116,12 @@ internal class NativeAsset : Asset
 	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_editor, hammer, pet..)</param>
 	public override void OpenInEditor( string nativeEditor = null )
 	{
+		if ( AssetType == AssetType.Material )
+		{
+			EditorUtility.InspectorObject = this;
+			return;
+		}
+
 		if ( AssetType == AssetType.Shader )
 		{
 			EditorEvent.Run( "open.shader", AbsolutePath );

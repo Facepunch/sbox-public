@@ -22,16 +22,58 @@ public partial class CodeArchiveTest
 		Assert.AreEqual( a.SyntaxTrees.Count(), b.SyntaxTrees.Count() );
 	}
 
-	static async Task<CompilerOutput> CompileAndTest( CodeArchive a )
+	static async Task<CompilerOutput> CompileAndTest( CodeArchive a, Compiler.Configuration? hostConfiguration = null )
 	{
 		using var group = new CompileGroup( "Test" );
 		var compiler = group.GetOrCreateCompiler( "test" );
+		if ( hostConfiguration is { } configuration ) compiler.SetConfiguration( configuration );
 
 		compiler.UpdateFromArchive( a );
 
 		await group.BuildAsync();
 
 		return compiler.Output;
+	}
+
+	[TestMethod]
+	public async Task LegacyEngineArchiveResolvesForwardedGraphicsTypes()
+	{
+		var archive = new CodeArchive { CompilerName = "test", Configuration = new Compiler.Configuration() };
+		archive.References.Add( "Sandbox.Engine" );
+		archive.References.Add( "Sandbox.System" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( """
+			public static class GraphicsProbe
+			{
+				public static Sandbox.ImageFormat Format => Sandbox.ImageFormat.RGBA8888;
+				public static Sandbox.BlendMode Blend => Sandbox.BlendMode.Normal;
+			}
+			""", path: "GraphicsProbe.cs" ) );
+
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ) );
+		Assert.IsTrue( output.Successful, string.Join( "\n", output.Diagnostics ) );
+		Assert.IsFalse( archive.References.Contains( "Sandbox.Graphics" ) );
+	}
+
+	[TestMethod]
+	public async Task LegacyToolsArchiveResolvesForwardedDesktopAndProjectTypes()
+	{
+		var archive = new CodeArchive { CompilerName = "test", Configuration = new Compiler.Configuration { Whitelist = false } };
+		archive.References.Add( "Sandbox.Engine" );
+		archive.References.Add( "Sandbox.Tools" );
+		archive.References.Add( "Sandbox.System" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( """
+			public static class WindowProbe
+			{
+				public static Sandbox.UI.RootPanel Root( Editor.PanelWindow window ) => window.Root;
+				public static Sandbox.DataModel.ProjectConfig Configuration() => new() { Title = "Example" };
+			}
+			""", path: "WindowProbe.cs" ) );
+
+		// Trust belongs to the editor host, not to the received archive's requested settings.
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ), new Compiler.Configuration { Whitelist = false } );
+		Assert.IsTrue( output.Successful, string.Join( "\n", output.Diagnostics ) );
+		Assert.IsFalse( archive.References.Contains( "Sandbox.Desktop" ) );
+		Assert.IsFalse( archive.References.Contains( "Sandbox.Projects" ) );
 	}
 
 	/// <summary>

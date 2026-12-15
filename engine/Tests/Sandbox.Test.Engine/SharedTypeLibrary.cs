@@ -62,6 +62,8 @@ internal static class SharedTypeLibrary
 	{
 		var library = new TypeLibrary();
 		library.AddAssembly( typeof( BaseFileSystem ).Assembly, false );
+		library.AddAssembly( typeof( Material ).Assembly, false );
+		library.AddAssembly( typeof( Sandbox.UI.Panel ).Assembly, false );
 
 		if ( intrinsics )
 		{

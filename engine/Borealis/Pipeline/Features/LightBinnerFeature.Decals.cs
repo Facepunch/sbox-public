@@ -178,13 +178,11 @@ internal sealed partial class LightBinnerFeature
 				hasExtra = true;
 			}
 
-			if ( decal.Color is { } color )
+			if ( decal.Color is not null )
 			{
-				// A sheeted texture's frame data (GetSheetSequenceTextureData)
-				var data = color.SheetData;
-				if ( data != Vector4.Zero )
+				if ( decal.SheetData.w > 0 )
 				{
-					sheet = new( data.x, data.y, data.z, data.w );
+					sheet = decal.SheetData;
 					sequence = decal.SequenceIndex;
 					hasExtra = true;
 				}

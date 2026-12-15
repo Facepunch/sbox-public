@@ -5,7 +5,7 @@ namespace Sandbox.Engine;
 public static class SystemInfo
 {
 	static DriveInfo _driveInfo;
-	static readonly Lazy<string> GameDriveType = new( () => NativeEngine.Sdl.GetPathDriveType( EngineFileSystem.Root.GetFullPath( "/" ) ) );
+	static readonly Lazy<string> GameDriveType = new( () => Borealis.Sdl.SdlApi.GetPathDriveType( EngineFileSystem.Root.GetFullPath( "/" ) ) );
 
 	static SystemInfo()
 	{

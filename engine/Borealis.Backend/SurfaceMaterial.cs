@@ -9,9 +9,12 @@ namespace Borealis.Backend;
 /// record at fixed offsets, with bindless slots for textures. The device checks the generated layout against the
 /// compiled shader on first draw.
 /// </summary>
-public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
+public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometryShader
 {
-	readonly byte[] record;
+	bool IGeometryShader.DepthTest => RenderState.DepthTest;
+	bool IGeometryShader.DepthWrite => RenderState.DepthWrite;
+
+	byte[] record;
 	readonly Dictionary<int, (GpuTexture Texture, bool Srgb)> textures = new();
 	int version, stateVersion;
 
@@ -28,10 +31,10 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
 	}
 
 	/// <summary>The shader's file name (<c>rock.shader</c>).</summary>
-	public string Shader { get; }
+	public string Shader { get; private set; }
 
 	/// <summary>Layout fingerprint expected by the generated material class.</summary>
-	public uint LayoutHash { get; }
+	public uint LayoutHash { get; private set; }
 
 	/// <summary>
 	/// Clip pixels whose opacity is under the cutoff, in colour and depth passes, whatever the render state says
@@ -77,7 +80,23 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
 	(float Constant, float Slope)? testDepthBias;
 
 	/// <summary>Its render state's defaults and the fields that change it: the shader's.</summary>
-	public SurfaceStateLayout States { get; }
+	public SurfaceStateLayout States { get; private set; }
+
+	/// <summary>Replace a file material's shader and record between frames, keeping references held by scene draws.</summary>
+	private protected void ChangeLayout( string shader, int size, uint hash, SurfaceStateLayout states )
+	{
+		Shader = shader;
+		record = new byte[size];
+		LayoutHash = hash;
+		States = states ?? SurfaceStateLayout.Opaque;
+		textures.Clear();
+		Asks.Textures = null;
+		Program = null;
+		Specialization = null;
+		PassesNoted = false;
+		MarkChanged();
+		Restamp();
+	}
 
 	/// <summary>
 	/// Resolves shader defaults and <c>[RenderState]</c> fields with the <see cref="AlphaTest"/> and
@@ -130,7 +149,12 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
 	BackendMaterial attributes;
 
 	/// <summary>Set where <see cref="Attribute"/> reads from: the <c>.shader</c> material, without its textures.</summary>
-	internal void SetAttributes( BackendMaterial material ) => attributes = material;
+	internal void SetAttributes( string path, Borealis.Shaders.ShaderFile shader, Borealis.Source2.Materials.MaterialFile file )
+	{
+		attributes?.Dispose();
+		attributes = shader is not null || file.IntAttributes is { Count: > 0 } ? new BackendMaterial( path, shader, file, null ) : null;
+		Restamp();
+	}
 
 	/// <summary>
 	/// Returns the current feature values and their key for pipeline specialization. Zero denotes an empty feature set.
@@ -396,5 +420,9 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
 	public override ulong SimilarityKey => (ulong)StringComparer.OrdinalIgnoreCase.GetHashCode( Shader );
 
 	/// <inheritdoc/>
-	public override void Dispose() => Interlocked.Exchange( ref fallback, null )?.Dispose();
+	public override void Dispose()
+	{
+		Interlocked.Exchange( ref fallback, null )?.Dispose();
+		Interlocked.Exchange( ref attributes, null )?.Dispose();
+	}
 }

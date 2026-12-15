@@ -60,6 +60,9 @@ public sealed partial class SlangCompiler
 	/// <summary>The engine's folders (the core shaders first): what an include is looked for in after its own folder, and what counts as engine content.</summary>
 	readonly List<string> engineFolders;
 
+	/// <summary>The include search folders used by compilation and offline metadata export.</summary>
+	public IReadOnlyList<string> IncludeFolders => searchPaths.AsReadOnly();
+
 	List<string> searchPathsCache;
 	IReadOnlyList<string> searchPathsFor;
 
@@ -151,7 +154,7 @@ public sealed partial class SlangCompiler
 	/// </summary>
 	internal bool ReadsCache { get; init; } = true;
 
-	/// <summary>Offline compiles (<see cref="CompileOfflineAsync"/>) compile everything again: no output is up to date and no stage cache is read.</summary>
+	/// <summary>Offline compiles (<see cref="CompileCacheAsync"/>) compile everything again: no output is up to date and no stage cache is read.</summary>
 	public bool Rebuild { get; init; }
 
 	/// <summary>Told each offline compile job and what compile threads spent on it.</summary>
@@ -277,6 +280,13 @@ public sealed partial class SlangCompiler
 	{
 		get => SlangApi.MaxSessions;
 		set => SlangApi.MaxSessions = Math.Max( value, 1 );
+	}
+
+	/// <summary>Keep one compiler session after its idle timeout. Disable for apps that rarely need new shaders.</summary>
+	public static bool KeepCompilerWarm
+	{
+		get => SlangWorkers.KeepWarm;
+		set => SlangWorkers.KeepWarm = value;
 	}
 
 	/// <summary>Compiles in this process so far, by kind, from the compiler or from its cache, for reports and tests.</summary>
@@ -459,7 +469,7 @@ public sealed partial class SlangCompiler
 
 	internal static IReadOnlyList<string> PackageFolders( string path ) => SlangOutput.ExtractedRootOf( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
 
-	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileOfflineAsync"/>).</summary>
+	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileCacheAsync"/>).</summary>
 	Action<string, byte[], List<(string Name, string Hash)>> saved;
 
 	async Task<CompiledShader> Cached( string path, ShaderTier tier, Func<string, Task<CompiledShader>> compile )

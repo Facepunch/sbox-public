@@ -1,4 +1,4 @@
-﻿using Sandbox.Diagnostics;
+using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Network;
@@ -17,7 +17,7 @@ public class AppSystem
 	protected Logger log = new Logger( "AppSystem" );
 	internal CMaterialSystem2AppSystemDict _appSystem { get; set; }
 	GameWindow gameWindow;
-	GameStartupWindow startupWindow;
+	StartupSplash startupWindow;
 
 	[DllImport( "user32.dll", CharSet = CharSet.Unicode )]
 	private static extern int MessageBox( IntPtr hWnd, string text, string caption, uint type );
@@ -42,8 +42,11 @@ public class AppSystem
 
 	}
 
+	protected virtual bool UsesNativeEngine => true;
+
 	public virtual void Init()
 	{
+		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds require PanelAppSystem." );
 		InstallRenderers();
 
 		// No collection whose pause grows with the heap while the game runs. The stock collector does its gen2s in the
@@ -131,7 +134,7 @@ public class AppSystem
 
 			Init();
 
-			NativeEngine.EngineGlobal.Plat_SetCurrentFrame( 0 );
+			if ( UsesNativeEngine ) NativeEngine.EngineGlobal.Plat_SetCurrentFrame( 0 );
 
 			// Made once, the loop would otherwise allocate a closure every frame
 			Action pumpFrame = () => RunFrame();
@@ -144,13 +147,17 @@ public class AppSystem
 		}
 		catch ( System.Exception e )
 		{
-			ErrorReporter.Initialize();
-			ErrorReporter.ReportException( e );
-			ErrorReporter.Flush();
+			if ( UsesNativeEngine )
+			{
+				ErrorReporter.Initialize();
+				ErrorReporter.ReportException( e );
+				ErrorReporter.Flush();
+			}
+			else log.Error( e, "Panel application failed" );
 
 			Console.WriteLine( $"Error: ({e.GetType()}) {e.Message}" );
 
-			CrashShutdown();
+			if ( UsesNativeEngine ) CrashShutdown();
 
 			// Only get here if native interop never came up, so Plat_ExitProcess wasn't available.
 			// Rethrow so the real startup error is what the runtime reports.
@@ -160,6 +167,7 @@ public class AppSystem
 
 	protected virtual bool RunFrame()
 	{
+		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not run engine frames." );
 		EngineLoop.RunFrame( _appSystem, out bool wantsToQuit );
 
 		return !wantsToQuit;
@@ -172,10 +180,14 @@ public class AppSystem
 	/// </summary>
 	void CrashShutdown()
 	{
+		if ( Application.IsStandalonePanelBuild ) return;
 		// Best effort to sve and flush things.
 		// Might now work because we are in an unstable state.
 
+		// The splash's thread presents on the device until it's stopped, and the early device may still be being made
+		try { gameWindow?.StopStartup(); } catch { }
 		try { startupWindow?.Dispose(); } catch { }
+		try { Graphics.AbandonEarlyDevice(); } catch { }
 		try { ConVarSystem.SaveAll(); } catch { }
 
 		try { ErrorReporter.Flush(); } catch { }
@@ -191,12 +203,18 @@ public class AppSystem
 
 	public virtual void Shutdown()
 	{
+		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds require PanelAppSystem shutdown." );
 		// The render thread finishes the last frame handed to it and stops before anything it draws with is let go of
 		gameWindow?.StopRenderThread();
+		gameWindow?.StopStartup();
 
 		Sandbox.Diagnostics.Profiler.Shutdown();
+
+		// Quit before the engine took the window: the splash's thread stops and lets go of its swap chain before the device
+		// goes, and a device still being made for it is waited for and let go of
 		startupWindow?.Dispose();
 		startupWindow = null;
+		Graphics.AbandonEarlyDevice();
 
 		Editor.Mcp.McpPipeServer.Stop();
 
@@ -207,6 +225,9 @@ public class AppSystem
 
 		// Make sure game instance is closed
 		IGameInstanceDll.Current?.CloseGame();
+
+		// Mount DLLs may still be initializing on workers, with the Steam API that's cleaned up below
+		Mounting.Directory.Shutdown();
 
 		// Send shutdown event, should allow us to track successful shutdown vs crash
 		{
@@ -270,9 +291,7 @@ public class AppSystem
 
 		// Null all static native-resource and Panel references across every assembly loaded
 		// in this AppDomain — catches engine, base addon, menu addon, game dlls, etc.
-		// Only scan assemblies that actually reference the engine assembly; anything that
-		// doesn't reference it can't possibly hold statics of Texture, Panel, etc.
-		var engineAsmName = typeof( Texture ).Assembly.GetName().Name;
+		// Include references to every resource tier, including assemblies using UI without scenes.
 		Type[] teardownTypes =
 		[
 			typeof( Texture ),
@@ -284,19 +303,20 @@ public class AppSystem
 			typeof( UI.Panel )
 		];
 
+		var resourceAssemblies = teardownTypes.Select( t => t.Assembly.GetName().Name ).ToHashSet();
+
 		foreach ( var asm in AppDomain.CurrentDomain.GetAssemblies() )
 		{
-			// The engine assembly itself always qualifies
-			var isEngineAsm = asm.GetName().Name == engineAsmName;
+			var ownsResources = resourceAssemblies.Contains( asm.GetName().Name );
 
 			// Dynamic assemblies have no manifest references but may still hold Panel statics
 			// (Razor-generated panels compile to dynamic assemblies)
 			var isDynamic = asm.IsDynamic;
 
-			// Static assemblies qualify only if they reference the engine
-			var referencesEngine = !isDynamic && asm.GetReferencedAssemblies().Any( r => r.Name == engineAsmName );
+			// Static assemblies qualify if they reference any resource tier.
+			var referencesResources = !isDynamic && asm.GetReferencedAssemblies().Any( r => resourceAssemblies.Contains( r.Name ) );
 
-			if ( !isEngineAsm && !isDynamic && !referencesEngine )
+			if ( !ownsResources && !isDynamic && !referencesResources )
 				continue;
 
 			ReflectionUtility.NullStaticReferencesOfTypes( asm, teardownTypes );
@@ -442,10 +462,20 @@ public class AppSystem
 		if ( createInfo.WantsGameWindow && !Utility.CommandLine.HasSwitch( "-nowindow" ) )
 		{
 			if ( !NativeEngine.EngineGlobal.SourceEngineInitStartupWindow( _appSystem ) )
-				throw new System.Exception( $"Couldn't initialize startup window: {NativeEngine.Sdl.GetError()}" );
+				throw new System.Exception( $"Couldn't initialize startup window: {Borealis.Sdl.SdlApi.GetError()}" );
 
 			Bootstrap.InitApplication( _appSystem, Environment.CurrentDirectory );
-			startupWindow = new GameStartupWindow( createInfo.WindowTitle );
+
+			// Show the real window now; its splash starts drawing as soon as the Vulkan device is ready.
+			try
+			{
+				startupWindow = new StartupSplash( createInfo.WindowTitle );
+			}
+			catch
+			{
+				Graphics.AbandonEarlyDevice();
+				throw;
+			}
 		}
 
 
@@ -454,9 +484,13 @@ public class AppSystem
 		if ( !NativeEngine.EngineGlobal.SourceEnginePreInit( commandLine, _appSystem ) )
 		{
 			startupWindow?.Dispose();
+			startupWindow = null;
+			Graphics.AbandonEarlyDevice();
 			throw new System.Exception( "SourceEnginePreInit failed" );
 		}
 		if ( !Application.IsInitialized ) Bootstrap.InitApplication( _appSystem );
+		// Steam installs its Vulkan overlay/pipeline layers during native pre-init. Keep that ahead of instance creation.
+		if ( startupWindow is not null ) Graphics.BeginEarlyDevice();
 		startupWindow?.UpdateProgress( 0.16f, "Loading the engine" );
 
 		Bootstrap.PreInit( () =>
@@ -479,7 +513,6 @@ public class AppSystem
 			throw new System.Exception( "SourceEngineInit returned false" );
 		}
 
-		Bootstrap.BeginResourceScan();
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );
 		Bootstrap.Init();
 		gameWindow?.UpdateStartupProgress( 0.4f, Application.IsStandalone ? "Loading the game" : "Building the menu" );

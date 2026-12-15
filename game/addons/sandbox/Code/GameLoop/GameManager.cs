@@ -52,10 +52,22 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		return !e.Cancelled;
 	}
 
+	// Connection IDs change on reconnect. Only reclaim objects still owned by the old ID.
+	private readonly Dictionary<long, Guid> _disconnectedOwners = new();
+
+	private void RestoreOwnership( Connection channel )
+	{
+		if ( !_disconnectedOwners.Remove( (long)channel.SteamId, out var previous ) ) return;
+
+		foreach ( var ownable in Scene.GetComponentsInChildren<Ownable>( true ) )
+			if ( ownable.OwnedBy( previous ) ) ownable.Owner = channel;
+	}
+
 	void Component.INetworkListener.OnActive( Connection channel )
 	{
 		channel.CanSpawnObjects = false;
 
+		RestoreOwnership( channel );
 		var playerData = CreatePlayerInfo( channel );
 		Scene.RunEvent<Global.IConnectionEvents>( x => x.OnPlayerJoined( playerData ) );
 
@@ -69,6 +81,9 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	/// </summary>
 	void Component.INetworkListener.OnDisconnected( Connection channel )
 	{
+		if ( (long)channel.SteamId != 0 && channel.Id != Guid.Empty )
+			_disconnectedOwners[(long)channel.SteamId] = channel.Id;
+
 		var pd = PlayerData.For( channel );
 		if ( pd is not null )
 		{

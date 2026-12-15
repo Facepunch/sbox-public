@@ -1,4 +1,4 @@
-﻿global using System;
+global using System;
 global using System.Collections.Generic;
 global using System.Diagnostics;
 global using System.Linq;
@@ -14,10 +14,12 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Benchmark" )]
 
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
+[assembly: InternalsVisibleTo( "Sandbox.Graphics" )]
 [assembly: InternalsVisibleTo( "Sandbox.Mounting" )]
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
 [assembly: InternalsVisibleTo( "Sandbox.Bind" )]
 [assembly: InternalsVisibleTo( "Sandbox.Reflection" )]
+[assembly: InternalsVisibleTo( "Sandbox.Hotload" )]
 [assembly: InternalsVisibleTo( "Sandbox.Menu" )]
 [assembly: InternalsVisibleTo( "Sandbox.GameInstance" )]
 [assembly: InternalsVisibleTo( "Facepunch.Interopgen" )]
@@ -28,3 +30,14 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Sbox-Server" )]
 
 [assembly: TasksPersistOnContextReset]
+
+[assembly: InternalsVisibleTo( "ProjectBuild" )]
+[assembly: InternalsVisibleTo( "Sandbox.UI" )]
+
+[assembly: InternalsVisibleTo( "Sandbox.Projects" )]
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.Desktop" )]
+
+[assembly: InternalsVisibleTo( "sbox-launcher" )]
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.Desktop.Test" )]

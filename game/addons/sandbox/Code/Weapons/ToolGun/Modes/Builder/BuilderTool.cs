@@ -286,6 +286,7 @@ public sealed class BuilderTool : ToolMode
 
 		var flow = _drawingFlow;
 		_drawingFlow = null;
+		if ( !LimitsSystem.CanPlace( this ) ) return;
 		Place( flow.Transform.Position, flow.Transform.Rotation, flow.Key.Size, Shape, BuilderShapes.Format( flow.Key ), MaterialPath, SurfacePath, Tint, Collisions, SpawnFrozen );
 	}
 

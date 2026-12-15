@@ -92,6 +92,20 @@ class ProjectCreatorPanel : Panel
 		return field;
 	}
 
+	internal void CheckSmokeTest()
+	{
+		if ( _templates.Count == 0 ) throw new Exception( "No project templates loaded." );
+		foreach ( var template in _templates )
+		{
+			using var json = JsonDocument.Parse( template.Config.ToJson() );
+			if ( json.RootElement.GetProperty( "Title" ).GetString() != template.Config.Title )
+				throw new Exception( "Project template JSON did not round-trip." );
+		}
+		_nameBox.Text = "Smoke Test";
+		UpdatePathPreview();
+		if ( string.IsNullOrWhiteSpace( _pathPreview.Text ) ) throw new Exception( "No project path preview." );
+	}
+
 	/// <summary>
 	/// The same template scan the Qt creator did - every folder in /templates with an
 	/// $ident.sbproj in it. The ProjectTemplate meta block is what marks one as shown here,
@@ -99,7 +113,7 @@ class ProjectCreatorPanel : Panel
 	/// </summary>
 	void FindTemplates()
 	{
-		var root = EngineFileSystem.Root;
+		var root = DesktopApplication.Current.Root;
 
 		if ( !root.DirectoryExists( "/templates" ) ) return;
 
@@ -110,7 +124,7 @@ class ProjectCreatorPanel : Panel
 
 			try
 			{
-				var config = JsonSerializer.Deserialize<ProjectConfig>( root.ReadAllText( configPath ) );
+				var config = JsonSerializer.Deserialize( root.ReadAllText( configPath ), ProjectDataJson.Default.ProjectConfig );
 
 				if ( !config.TryGetMeta( "ProjectTemplate", out JsonElement display ) ) continue;
 
@@ -238,7 +252,7 @@ class ProjectCreatorPanel : Panel
 
 		if ( _createGitIgnore.Checked && !File.Exists( Path.Combine( projectPath, ".gitignore" ) ) )
 		{
-			File.Copy( EngineFileSystem.Root.GetFullPath( "/templates/template.gitignore" ), Path.Combine( projectPath, ".gitignore" ) );
+			File.Copy( DesktopApplication.Current.Root.GetFullPath( "/templates/template.gitignore" ), Path.Combine( projectPath, ".gitignore" ) );
 		}
 
 		if ( _setDefaultLocation.Checked )

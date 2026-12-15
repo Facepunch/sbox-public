@@ -65,8 +65,8 @@ public sealed partial class Player : ICameraModifier
 		camera.FovAxis = CameraComponent.Axis.Vertical;
 		view.FieldOfView = Screen.CreateVerticalFieldOfView( Preferences.FieldOfView, 9.0f / 16.0f );
 
-		// the free camera looks at us from outside, so it hides the view model like third person does
-		if ( Controller.ThirdPerson || Scene.Get<FreeCamGameObjectSystem>() is { IsActive: true } )
+		// Photo Mode shows the player from outside, so hide the view model as in third person.
+		if ( Controller.ThirdPerson || Scene.Get<PhotoModeSystem>() is { IsActive: true } )
 			camera.RenderExcludeTags.Add( "firstperson" );
 		else
 			camera.RenderExcludeTags.Remove( "firstperson" );

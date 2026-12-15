@@ -27,7 +27,7 @@
     /// <summary>
     /// The objects selected for editing in the context menu and the Select tool.
     /// </summary>
-    public IReadOnlyCollection<GameObject> Selected => Scene?.Get<SpawnMenuHost>()?.SelectedObjects ?? [];
+    public IReadOnlyCollection<GameObject> Selected => this.Scene?.Get<SpawnMenuHost>()?.SelectedObjects ?? [];
 
     void UpdateCursor()
     {
@@ -37,7 +37,7 @@
             return;
         }
 
-        UpdateHovered( Scene.Get<SpawnMenuHost>()?.HoveredPip );
+        UpdateHovered( this.Scene.Get<SpawnMenuHost>()?.HoveredPip );
     }
 
     internal static GameObject GetSelectableRoot( GameObject hit )
@@ -87,7 +87,7 @@
     /// <summary>
     /// Selects the clicked object, adding it to the selection while Run is held.
     /// </summary>
-    public void SelectObject( GameObject o ) => Scene?.Get<SpawnMenuHost>()?.SelectObject( o );
+    public void SelectObject( GameObject o ) => this.Scene?.Get<SpawnMenuHost>()?.SelectObject( o );
 }
 
 

@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using NativeEngine;
 using Sandbox.Rendering;
@@ -213,7 +213,7 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 		bytes.AsSpan( (int)offset, (int)Math.Min( data.Length, bytes.Length - offset ) ).CopyTo( data );
 	}
 
-	public override void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size )
+	public override void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size )
 	{
 		var bytes = new byte[Math.Max( size, 0 )];
 		ReadBuffer( buffer, bytes, offset );

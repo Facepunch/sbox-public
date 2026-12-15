@@ -1,9 +1,9 @@
-﻿using Borealis.Backend;
+using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Sandbox.Rendering;
 using System.Buffers;
 using System.Runtime.CompilerServices;
@@ -12,7 +12,7 @@ using GpuCommandList = Borealis.Vulkan.CommandList;
 using GpuDevice = Borealis.Vulkan.Device;
 using GpuFormat = Borealis.Vulkan.Format;
 using Num = System.Numerics;
-using ProgramType = Borealis.Source2.Shaders.ShaderProgramType;
+using ProgramType = Borealis.Shaders.ShaderProgramType;
 using RenderViewport = NativeEngine.RenderViewport;
 
 namespace Sandbox;
@@ -254,7 +254,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		public int Revealed;
 	}
 
-	static readonly ConditionalWeakTable<Scene, LoadingDraws> loadingDraws = new();
+	// A UI device must not initialize scene loading state. In NativeAOT even an empty generic
+	// table retains its key type's runtime metadata and the scene's virtual methods.
+	static ConditionalWeakTable<Scene, LoadingDraws> loadingDraws => SceneLoadingState.Draws;
+	static class SceneLoadingState
+	{
+		internal static readonly ConditionalWeakTable<Scene, LoadingDraws> Draws = new();
+	}
 
 	/// <summary>The loading screen's warm-up render for this scene was submitted.</summary>
 	internal static void MarkUnseenRendered( Scene scene )
@@ -1397,6 +1403,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		if ( MaterialTextureOf( texture ) is { } backing ) services.AskTexture( backing, requiredMipSize );
 	}
 
+	public override void ForgetFile( string path ) => Release( path );
+
 	public override void Release( object resource )
 	{
 		// While the render thread draws a frame, what it draws with stays until it's done: released at the main thread's next
@@ -1522,6 +1530,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 			case Texture texture:
 				ReleaseTextureNow( texture, long.MaxValue );
+				break;
+
+			case string path:
+				services.ForgetTexture( path );
 				break;
 
 			case GpuBuffer buffer when buffers.TryGetValue( buffer, out var backing ):
@@ -2225,21 +2237,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// <paramref name="rest"/>, and the selected layers finish readable.
 	/// </summary>
 	void FillMips( GpuCommandList mips, TextureHandle handle, in TextureInfo info, ImageLayout rest, int onlyLayer = -1 )
-	{
-		var filter = info.Format is GpuFormat.R32Float or GpuFormat.RG32Float or GpuFormat.RGBA32Float or GpuFormat.R32Uint or GpuFormat.RG32Uint or GpuFormat.RGBA32Uint ? Filter.Nearest : Filter.Linear;
-		var first = onlyLayer >= 0 ? onlyLayer : 0;
-		var layers = onlyLayer >= 0 ? onlyLayer + 1 : ArrayLayersOf( info );
-		for ( int i = 1; i < info.Mips; i++ )
-		{
-			int sw = Math.Max( info.Width >> (i - 1), 1 ), sh = Math.Max( info.Height >> (i - 1), 1 );
-			int dw = Math.Max( info.Width >> i, 1 ), dh = Math.Max( info.Height >> i, 1 );
-			mips.Barrier( MipBarrier( handle, i - 1, ImageLayout.ShaderRead, ImageLayout.CopySource ) );
-			mips.Barrier( MipBarrier( handle, i, rest, ImageLayout.CopyDestination ) );
-			for ( int layer = first; layer < layers; layer++ ) mips.Blit( handle, (0, 0, sw, sh), handle, (0, 0, dw, dh), filter, i - 1, i, layer, layer );
-			mips.Barrier( MipBarrier( handle, i - 1, ImageLayout.CopySource, ImageLayout.ShaderRead ) );
-			mips.Barrier( MipBarrier( handle, i, ImageLayout.CopyDestination, ImageLayout.ShaderRead ) );
-		}
-	}
+		=> ImageMipmaps.Generate( mips, handle, info, rest, onlyLayer );
 
 	/// <summary>
 	/// Updates mip zero and regenerates lower mips for uncompressed textures only. Array and cube updates use
@@ -2822,7 +2820,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	internal (ShaderFile Shader, SurfaceMaterial Surface) PrepareDraw( Material material )
 	{
 		var shader = ShaderOf( material );
-		if ( shader is null || shader[global::Borealis.Source2.Shaders.ShaderProgramType.Vertex] is null )
+		if ( shader is null || shader[global::Borealis.Shaders.ShaderProgramType.Vertex] is null )
 		{
 			if ( SurfaceOf( material ) is { } surface )
 			{
@@ -2834,7 +2832,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		shader ??= Require( material );
 		var values = MaterialValues ? MaterialFile( material ) : null;
 		drawer.Material = values is not null && ReferenceEquals( values.Shader, shader ) ? values : null;
-		AskWhole( drawer.Material );
+		AskWhole( drawer.Material as global::Borealis.GpuMaterial );
 		return (shader, null);
 	}
 
@@ -3773,6 +3771,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		DropStaleUploads();
 		if ( uploads is not null ) return;
 
+		// Waiting for the frame switch or a relocation can pump game continuations. A texture update
+		// there would start a second list, which this assignment would orphan when the wait ends.
+		using var noContext = NoSyncContext.Enter();
 		uploads = gpu.BeginCommandList( QueueType.Graphics, "Engine uploads" );
 		uploadsFrame = uploads.BeganInFrame;
 		written.Clear();

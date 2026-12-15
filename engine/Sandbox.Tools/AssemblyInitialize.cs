@@ -1,4 +1,4 @@
-﻿global using Editor;
+global using Editor;
 global using Sandbox;
 global using Sandbox.Diagnostics;
 global using System.Collections;
@@ -21,6 +21,10 @@ namespace Editor;
 /// </summary>
 internal static class AssemblyInitialize
 {
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Usage", "CA2255", Justification = "Registers desktop host services before panel windows are created." )]
+	[System.Runtime.CompilerServices.ModuleInitializer]
+	internal static void InitializeDesktopCookies() => DesktopServices.WindowCookies = static () => Sandbox.Internal.GlobalToolsNamespace.EditorCookie;
+
 	public static void Initialize()
 	{
 		Managed.SourceTools.NativeInterop.Initialize();

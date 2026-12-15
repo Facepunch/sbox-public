@@ -131,12 +131,12 @@ public sealed class RopeMaterialPreview : ScenePanel
 	{
 		using ( RenderScene.Push() )
 		{
-			var line = new GameObject( true, "rope" ).AddComponent<LineRenderer>();
+			// LoadInto enables the renderer once the swatch has a material.
+			var line = new GameObject( true, "rope" ).AddComponent<LineRenderer>( startEnabled: false );
 			line.UseVectorPoints = true;
 			line.Color = _tint;
 			line.Face = SceneLineObject.FaceMode.Cylinder;
 			line.CastShadows = false;
-			line.Enabled = false;
 			return line;
 		}
 	}

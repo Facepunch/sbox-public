@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace BorealisVulkanTests;
 

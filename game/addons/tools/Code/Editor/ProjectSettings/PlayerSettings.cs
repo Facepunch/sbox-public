@@ -6,28 +6,30 @@ namespace Editor.ProjectSettingPages;
 /// </summary>
 internal sealed class PlayerSettings
 {
+	const int PlayerLimit = 128;
+
 	/// <summary>
 	/// The minimum amount of players required to play this game.
 	/// </summary>
-	[Range( 1, 64 )]
+	[Range( 1, PlayerLimit )]
 	public int MinimumPlayers { get; set; }
 
 	/// <summary>
 	/// The maximum amount of players this game can have at one time.
 	/// </summary>
-	[Range( 1, 64 )]
+	[Range( 1, PlayerLimit )]
 	public int MaximumPlayers { get; set; }
 
 	/// <summary>
 	/// The fewest players the game is meant for. 1 if it can be played alone.
 	/// </summary>
-	[Range( 0, 64 ), Title( "Recommended Min" )]
+	[Range( 0, PlayerLimit ), Title( "Recommended Min" )]
 	public int RecommendedMinPlayers { get; set; }
 
 	/// <summary>
 	/// The most players the game is meant for. 0 for no limit, e.g. 4+.
 	/// </summary>
-	[Range( 0, 64 ), Title( "Recommended Max" )]
+	[Range( 0, PlayerLimit ), Title( "Recommended Max" )]
 	public int RecommendedMaxPlayers { get; set; }
 
 	/// <summary>

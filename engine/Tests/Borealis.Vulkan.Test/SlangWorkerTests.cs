@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Slang;
 using Borealis.Slang.Native;
 using System.IO;
@@ -18,7 +18,9 @@ namespace BorealisVulkanTests;
 public class SlangWorkerTests
 {
 	[TestMethod]
-	public void IdleCompileThreadsEndWithTheirSessions()
+	[DataRow( true )]
+	[DataRow( false )]
+	public void IdleCompileThreadsEndWithTheirSessions( bool keepWarm )
 	{
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is null ) Missing.Content( "No game content" );
@@ -27,8 +29,11 @@ public class SlangWorkerTests
 
 		var timeout = SlangWorkers.IdleTimeout;
 		var max = SlangApi.MaxSessions;
+		var wasWarm = SlangCompiler.KeepCompilerWarm;
+		var kept = keepWarm ? 1 : 0;
 		try
 		{
+			SlangCompiler.KeepCompilerWarm = keepWarm;
 			SlangWorkers.IdleTimeout = TimeSpan.FromMilliseconds( 300 );
 			SlangApi.MaxSessions = Math.Max( max, 3 );
 
@@ -50,16 +55,17 @@ public class SlangWorkerTests
 			}
 
 			Assert.IsTrue( Burst() >= 3, "a thread and a session per job at once" );
-			Assert.IsTrue( Wait( () => SlangWorkers.Threads == 1 && SlangApi.Sessions == 1 ), $"down to one thread and session once idle ({Left()})" );
+			Assert.IsTrue( Wait( () => SlangWorkers.Threads == kept && SlangApi.Sessions == kept ), $"down to {kept} threads and sessions once idle ({Left()})" );
 
 			// The next burst makes them again, and works
 			Assert.IsTrue( Burst() >= 3, "made again for the next burst" );
-			Assert.IsTrue( Wait( () => SlangWorkers.Threads == 1 && SlangApi.Sessions == 1 ), $"and given back again ({Left()})" );
+			Assert.IsTrue( Wait( () => SlangWorkers.Threads == kept && SlangApi.Sessions == kept ), $"and given back again ({Left()})" );
 		}
 		finally
 		{
 			SlangWorkers.IdleTimeout = timeout;
 			SlangApi.MaxSessions = max;
+			SlangCompiler.KeepCompilerWarm = wasWarm;
 		}
 	}
 

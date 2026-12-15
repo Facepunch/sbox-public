@@ -15,6 +15,10 @@
     cart), Workshop, Search and Camera.
 *@
 <root>
+    <div class="button exit" onclick=@CloseEditor>
+        <i>arrow_back</i>
+        <label>Back to menu</label>
+    </div>
 
     <div class="stage">
         <CitizenPreview @ref="Model" class="model" Outfit=@Draft.Container Interactive=@true PlayIntro=@false
@@ -155,7 +159,7 @@
 
         <div class="body">
 
-            <div class="items @(BandUp ? "picked" : "")" @ref="Items">
+            <div class="items" @ref="Items">
 
                 @* One view at a time - the cart, the body, a tab or a slot - keyed by which, so a new one's made afresh
                    and rises in, and nothing of the last is left behind *@
@@ -449,6 +453,14 @@
                             <div class="heading">
                                 <label class="name">@viewing.Title</label>
 
+                                @if ( ClothingWarning( viewing ) is { } warning )
+                                {
+                                    <div class="clothing-warning">
+                                        <i>warning</i>
+                                        <label>@warning</label>
+                                    </div>
+                                }
+
                                 @if ( !string.IsNullOrWhiteSpace( definition?.Description ) )
                                 {
                                     <label class="description">@definition.Description</label>
@@ -676,8 +688,6 @@
             Items.ScrollOffset = Vector2.Zero;
     }
 
-    bool BandUp => Viewing is not null || Picked is not null || (CartOpen && Cart.Items.Count > 0);
-
     string ViewKey => CartOpen ? "cart" : BodyOpen ? "body" : $"{On}/{WorkshopSort}/{Category?.Title}/{Kind?.Title}";
 
     record BlankPage( string Icon, string Title, string Hint, Action Back, string BackLabel, string BackIcon = "storefront" );
@@ -719,7 +729,12 @@
         }
     }
 
-    public override bool ToDock => true;
+    /// <summary>
+    /// Cover the backdrop so clicking empty space keeps the editor open.
+    /// </summary>
+    public override bool EdgeToEdge => true;
+
+    void CloseEditor() => ShelfPanel.Of( this )?.Close();
 
     public override void OnShelfShown()
     {
@@ -798,7 +813,6 @@
         TickSearch();
         itemsFade.Apply( Items );
 
-        // On down into the dock, fading off as Multiplayer's does - not under a card, which sits at its bottom
         SizeItems();
     }
 

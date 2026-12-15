@@ -181,7 +181,7 @@ internal sealed class RecordingRenderBackend : RenderBackend
 		into.Add( new Entry { Op = Op.SetBufferData, A = buffer, I0 = Math.Max( into.CopyBytes( data, size ), 0 ), I1 = size, I2 = offset } );
 	}
 
-	public override void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size )
+	public override void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size )
 		=> Into.Add( new Entry { Op = Op.ReadBufferAsync, A = buffer, B = callback, I0 = offset, I1 = size } );
 
 	public override void CopyBuffer( GpuBuffer source, GpuBuffer destination, uint sourceOffset, uint destinationOffset, uint size )

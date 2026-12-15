@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "レンズと動き",
     "effects.group.detail_texture": "ディテールと質感",
     "effects.group.art_styles": "アートスタイル",
-    "effects.group.effects": "エフェクト",
-    "freecam.title": "フリーカメラ",
-    "freecam.timescale": "時間スケール",
-    "freecam.smoothing": "カメラの平滑化",
-    "freecam.depth_of_field": "被写界深度",
-    "freecam.blur": "ぼかしの強さ",
-    "freecam.focal_distance": "焦点距離",
-    "freecam.focal_range": "焦点範囲"
+    "effects.group.effects": "エフェクト"
 }

@@ -1,7 +1,7 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -48,7 +48,7 @@ public class ShaderFileTests
 	[TestMethod]
 	public void CompiledCombosRead()
 	{
-		var shader = ShaderFile.Read( Files.Read( "shaders/line.shader" ), "line" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( Files.Read( "shaders/line.shader" ), "line" );
 		CollectionAssert.AreEqual( new[] { "Forward", "Depth" }, shader.Modes.Select( m => m.Name ).ToArray() );
 
 		foreach ( var type in new[] { ShaderProgramType.Vertex, ShaderProgramType.Pixel } )
@@ -79,8 +79,8 @@ public class ShaderFileTests
 	public void EightProgramHeaderReads()
 	{
 		var bytes = Files.Read( "shaders/line.shader" );
-		var shader = ShaderFile.Read( bytes, "line" );
-		var older = ShaderFile.Read( WithEightPrograms( bytes ), "line" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( bytes, "line" );
+		var older = Borealis.Source2.Shaders.Source2ShaderReader.Read( WithEightPrograms( bytes ), "line" );
 		CollectionAssert.AreEqual( shader.Modes.Select( m => m.Name ).ToArray(), older.Modes.Select( m => m.Name ).ToArray() );
 		for ( int type = 0; type < 9; type++ )
 		{
@@ -139,7 +139,7 @@ public class ShaderFileTests
 	[TestMethod]
 	public void LitShaderCombosRead()
 	{
-		var shader = ShaderFile.Read( Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
 		CollectionAssert.AreEqual( new[] { "Forward", "Depth" }, shader.Modes.Select( m => m.Name ).ToArray() );
 		Assert.AreEqual( ("S_MODE_DEPTH", 1), shader.Mode( "Depth" ).Settings.Single() );
 		Assert.IsTrue( shader.FeatureIndex( "F_RENDER_BACKFACES" ) >= 0 );
@@ -165,7 +165,7 @@ public class ShaderFileTests
 	[TestMethod]
 	public void MaterialEditorFieldsRead()
 	{
-		var shader = ShaderFile.Read( Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
 		var variables = shader.Features.Variables;
 
 		var color = variables.Single( v => v.Name == "TextureColor" );
@@ -243,7 +243,7 @@ public class ShaderFileTests
 	[TestMethod]
 	public void ComboIdsFollowModeAndFeatures()
 	{
-		var shader = ShaderFile.Read( Files.Read( "shaders/sky.shader" ), "sky" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( Files.Read( "shaders/sky.shader" ), "sky" );
 		var pixel = shader[ShaderProgramType.Pixel];
 		var features = new int[shader.Features.StaticCombos.Length];
 
@@ -314,7 +314,7 @@ public class ShaderDrawTests : GpuTest
 	[TestMethod]
 	public void LitShaderDrawsForwardAndDepth()
 	{
-		using var library = new ShaderLibrary( Device, ShaderFileTests.Files );
+		using var library = new Borealis.Shaders.ShaderLibrary( Device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		using var defaults = new ShaderDefaults( Device );
 		var shader = library.Load( "shaders/surface_test_rock.shader" );
 		var features = new int[shader.Features.StaticCombos.Length];
@@ -350,7 +350,7 @@ public class ShaderDrawTests : GpuTest
 	[TestMethod]
 	public void EqualVariantsAreShared()
 	{
-		using var library = new ShaderLibrary( Device, ShaderFileTests.Files );
+		using var library = new Borealis.Shaders.ShaderLibrary( Device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		var shader = library.Load( "shaders/surface_test_rock.shader" );
 		var features = new int[shader.Features.StaticCombos.Length];
 
@@ -379,7 +379,7 @@ public class ShaderDrawTests : GpuTest
 	[TestMethod]
 	public void CompiledShadersAddByName()
 	{
-		using var library = new ShaderLibrary( Device, ShaderFileTests.Files );
+		using var library = new Borealis.Shaders.ShaderLibrary( Device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		Assert.IsNull( library.Load( "compiled/anonymous/1.shader" ), "nothing is there before it's added" );
 
 		var basic = ShaderFileTests.Files.Read( "shaders/unlit.shader" );

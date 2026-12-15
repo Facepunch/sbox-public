@@ -20,6 +20,6 @@ public sealed class CompiledMaterial
 	public Material Create( string name, string shader, ITextureSource source )
 	{
 		ArgumentNullException.ThrowIfNull( source );
-		return Material.FromVmat( name, data, shader, source.ResolveTexture );
+		return EngineMaterialServices.FromVmat( name, data, shader, source.ResolveTexture );
 	}
 }

@@ -108,12 +108,13 @@ bool BorealisGpuDrivenUncompressedTangentFrame( uint4 vDraw )
 
 //
 // One vertex input by its semantic (usage * 16 + index): decoded from the stream the geometry record names, with the
-// decoders of the engine's vertex formats. A semantic the mesh doesn't have reads ( 0, 0, 0, 1 ), as the default
-// stream does.
+// decoders of the engine's vertex formats. A semantic the mesh doesn't have reads ( 0, 0, 0, 1 ), or zeros for a
+// texture coordinate, as the default stream does.
 //
 uint4 BorealisGpuDrivenFetch( uint nGeometry, uint nSemantic, uint nVertex, bool bFloat )
 {
-	uint4 result = uint4( 0, 0, 0, bFloat ? asuint( 1.0f ) : 1u );
+	// The default stream's value: zeros for a texture coordinate (usage 5), ( 0, 0, 0, 1 ) for the rest
+	uint4 result = uint4( 0, 0, 0, ( nSemantic >> 4 ) == 5 ? 0u : ( bFloat ? asuint( 1.0f ) : 1u ) );
 
 	ByteAddressBuffer geometry = g_bindless_VertexBuffers[ g_nBorealisGeometry ];
 	uint nMaskWord = nSemantic >> 5;

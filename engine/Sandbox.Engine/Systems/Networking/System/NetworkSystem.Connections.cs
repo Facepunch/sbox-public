@@ -104,7 +104,7 @@ internal partial class NetworkSystem
 			EngineVersion = 234,
 			GamePackage = Application.GamePackage?.GetVersionedIdent() ?? Application.GameIdent ?? "",
 			GameWorkshopId = gameWorkshopId,
-			GameWorkshopVersion = gameWorkshopId != 0 ? Storage.GetInstalledVersion( gameWorkshopId ) : 0,
+			GameWorkshopVersion = PackageManager.GameAssets?.Version ?? 0,
 			Map = Application.Map?.Text,
 			Host = new ChannelInfo { Id = Connection.Local.Id },
 			HostSteamId = Connection.Local.SteamId,
@@ -135,6 +135,7 @@ internal partial class NetworkSystem
 		_joinStage = JoinStage.AwaitingSnapshot;
 		var local = Connection.Local;
 		local.HandshakeId = Guid.Empty;
+		ClientHandshakeEnded?.Invoke();
 		local.State = Connection.ChannelState.Unconnected;
 		_activated = false;
 		host.SendMessage( new RestartHandshakeMsg() );

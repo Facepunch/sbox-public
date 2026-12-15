@@ -1,5 +1,7 @@
 using Sandbox.Engine;
 using System;
+using System.Collections.Generic;
+using System.IO;
 
 namespace ServicesTests;
 
@@ -61,5 +63,71 @@ public class StartupMenuTimingTest
 		Assert.AreEqual( "bypass", ready );
 		timing.Complete( ready, 60 );
 		Assert.AreEqual( "bypass", timing.Record.Data["outcome"] );
+	}
+	/// <summary>
+	/// The launch switch writes the finished record locally and records the trace without analytics.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
+	public void ExportWritesRecord()
+	{
+		Sandbox.ThreadSafe.MarkMainThread();
+		var directory = Path.Combine( Path.GetTempPath(), $"startup-timing-{Guid.NewGuid():N}" );
+		var path = Path.Combine( directory, "nested", "startup.json" );
+		try
+		{
+			var timing = new StartupMenuTiming( path );
+			Assert.AreNotEqual( "disabled", timing.Record.Data.GetValueOrDefault( "profile_status" ) );
+			timing.ShellReady( 1 );
+			timing.Complete( timing.OutcomeForFrame( 1, splashCovering: false, bypassMenu: false ), 90 );
+			Assert.IsTrue( timing.Export.Wait( TimeSpan.FromSeconds( 10 ) ) );
+
+			using var json = System.Text.Json.JsonDocument.Parse( File.ReadAllText( path ) );
+			var record = json.RootElement;
+			Assert.AreEqual( "load.startup", record.GetProperty( "Name" ).GetString() );
+			var data = record.GetProperty( "Data" );
+			Assert.AreEqual( "success", data.GetProperty( "outcome" ).GetString() );
+			Assert.AreEqual( 90, data.GetProperty( "ms" ).GetInt32() );
+			Assert.IsTrue( data.TryGetProperty( "profile_status", out _ ) );
+			Assert.IsFalse( File.Exists( path + ".tmp" ) );
+		}
+		finally
+		{
+			if ( Directory.Exists( directory ) ) Directory.Delete( directory, true );
+		}
+	}
+
+	/// <summary>
+	/// A failed write is logged and never surfaces in startup.
+	/// </summary>
+	[TestMethod]
+	public void ExportFailureIsCaught()
+	{
+		var directory = Path.Combine( Path.GetTempPath(), $"startup-timing-{Guid.NewGuid():N}" );
+		Directory.CreateDirectory( directory );
+		try
+		{
+			// The target is a directory, so replacing it fails
+			var timing = new StartupMenuTiming( directory, capture: false );
+			timing.Complete( "bypass", 10 );
+			Assert.IsTrue( timing.Export.Wait( TimeSpan.FromSeconds( 10 ) ) );
+			Assert.IsTrue( Directory.Exists( directory ) );
+			Assert.IsFalse( File.Exists( directory + ".tmp" ) );
+		}
+		finally
+		{
+			Directory.Delete( directory, true );
+		}
+	}
+
+	/// <summary>
+	/// Only absolute export paths are accepted.
+	/// </summary>
+	[TestMethod]
+	public void ExportPathMustBeAbsolute()
+	{
+		Assert.IsNull( StartupMenuTiming.ParseExportPath( null ) );
+		Assert.IsNull( StartupMenuTiming.ParseExportPath( "startup.json" ) );
+		var absolute = Path.Combine( Path.GetTempPath(), "startup.json" );
+		Assert.AreEqual( absolute, StartupMenuTiming.ParseExportPath( absolute ) );
 	}
 }

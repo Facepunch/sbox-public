@@ -7,6 +7,22 @@ namespace NetworkTests;
 public class SteamConnectionErrorTests
 {
 	[TestMethod]
+	public void PeerProbesBackOffFromEachFailureAndCapAtOneMinute()
+	{
+		var peer = new SteamLobbyConnection( null, default );
+		double now = 0;
+		Assert.IsTrue( peer.TryStartDirectProbe( now ) );
+		foreach ( var delay in new[] { 5, 10, 20, 40, 60, 60 } )
+		{
+			now += 15; // Steam times out after the probe was sent.
+			peer.BackOffDirectProbe( now );
+			now += delay;
+			Assert.IsFalse( peer.TryStartDirectProbe( now - 0.1 ) );
+			Assert.IsTrue( peer.TryStartDirectProbe( now ) );
+		}
+	}
+
+	[TestMethod]
 	public void ConnectedTransportReportsMissingHandshakeRatherThanRouteFailure()
 	{
 		var error = new SteamSessionStatus( ConnectionState.Connected, 0, "" ).DescribeTimeout( 30 );

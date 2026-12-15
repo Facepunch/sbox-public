@@ -148,7 +148,7 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 
 	[Title( "Sheet" )]
 	[Property, FeatureEnabled( "SheetSequence", Icon = "apps" )]
-	public bool SheetSequence { get; set; }
+	public bool SheetSequence { get; set { field = value; UpdateSequence(); } }
 
 	/// <summary>
 	/// Which sequence to use

@@ -1,6 +1,6 @@
 using Borealis.Backend;
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using Borealis.Slang;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -107,7 +107,7 @@ public class BindingNamesIncludeTests
 	/// <summary>A package shader's module, made from its embedded source as the corpus gate makes it; null when it has none it converts.</summary>
 	static PassModule Package( string id, string path, string root, string shaders, string work )
 	{
-		var shader = ShaderFile.LoadOutdated( path );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( path );
 		if ( shader?.EmbeddedSource is not { } source || PassConverter.RefuseEmbedded( source ) is not null ) return null;
 		var stem = Regex.Replace( Path.GetFileName( path ).Split( '.' )[0], "[^a-zA-Z0-9_]", "_" );
 		var text = PassConverter.FromEmbedded( source, (shader.Features?.StaticCombos ?? []).Select( c => (c.Name, c.Min, c.Max) ), stem );

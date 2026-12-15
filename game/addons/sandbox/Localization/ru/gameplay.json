@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Объектив и движение",
     "effects.group.detail_texture": "Детали и текстура",
     "effects.group.art_styles": "Художественные стили",
-    "effects.group.effects": "Эффекты",
-    "freecam.title": "Свободная камера",
-    "freecam.timescale": "Масштаб времени",
-    "freecam.smoothing": "Сглаживание камеры",
-    "freecam.depth_of_field": "Глубина резкости",
-    "freecam.blur": "Сила размытия",
-    "freecam.focal_distance": "Расстояние фокусировки",
-    "freecam.focal_range": "Диапазон фокусировки"
+    "effects.group.effects": "Эффекты"
 }

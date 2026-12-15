@@ -10,7 +10,7 @@ namespace Sandbox;
 /// uploads and readbacks go to <see cref="Default"/>: Borealis.Vulkan's (<c>BorealisVulkanRenderBackend</c>), or none
 /// (<see cref="HeadlessRenderBackend"/>). Callers validate their arguments before they get here, so a backend only lowers the call.
 /// </summary>
-internal abstract class RenderBackend
+internal abstract class RenderBackend : IBufferDevice
 {
 	/// <summary>
 	/// The process's device: a Borealis.Vulkan device's (<see cref="Graphics.Initialize"/>), or none in a process that doesn't draw
@@ -76,6 +76,9 @@ internal abstract class RenderBackend
 	/// <summary>Forget what this device holds for an engine texture or buffer that's being disposed.</summary>
 	public virtual void Release( object resource ) { }
 
+	/// <summary>A compiled texture file was written over: forget what this device loaded from it, so the next load reads the new one.</summary>
+	public virtual void ForgetFile( string path ) { }
+
 	/// <summary>
 	/// A texture is drawn this frame at <paramref name="requiredMipSize"/> texels (<see cref="Texture.MarkUsed"/>): a device
 	/// that streams textures keeps the mips that cover it. Any thread.
@@ -96,7 +99,7 @@ internal abstract class RenderBackend
 	/// </summary>
 	public virtual bool ReadPixels3D( Texture texture, (int X, int Y, int Z, int Width, int Height, int Depth) source, int mip, (int Width, int Height) destination, IntPtr data, ImageFormat format )
 	{
-		var sliceBytes = (long)NativeEngine.ImageLoader.GetMemRequired( destination.Width, destination.Height, 1, 1, format );
+		var sliceBytes = (long)TextureDataSize.GetBytes( destination.Width, destination.Height, 1, 1, format );
 		if ( sliceBytes <= 0 ) return false;
 
 		for ( int z = 0; z < source.Depth; z++ )
@@ -116,7 +119,7 @@ internal abstract class RenderBackend
 		if ( source.x < 0 || source.y < 0 || source.x + source.w > width || source.y + source.h > height ) return false;
 
 		// A block-compressed destination has no size per texel, the row copy below would run past the caller's buffer
-		if ( ImageLoader.GetMemRequired( 4, 4, 1, 1, format ) != 16 * pixel ) return false;
+		if ( TextureDataSize.GetBytes( 4, 4, 1, 1, format ) != 16 * pixel ) return false;
 
 		int decodedWidth = compressed ? (width + 3) & ~3 : width;
 		byte[] converted = null, decoded = null;
@@ -223,6 +226,9 @@ internal abstract class RenderBackend
 
 	/// <summary>Where this device's sheet cache places sprite sheets (<see cref="SheetData"/>).</summary>
 	protected readonly SheetCache Sheets = new();
+
+	/// <summary>The generation of the placements returned by <see cref="SheetData"/>.</summary>
+	public int SheetGeneration => Sheets.Generation;
 
 	/// <summary>
 	/// <paramref name="texture"/>'s sheet data (<see cref="Texture.SequenceData"/>): where its sheet is in this device's sheet
@@ -447,7 +453,7 @@ internal abstract class RenderBackend
 	public abstract void SetBufferData( GpuBuffer buffer, IntPtr data, int size, int offset );
 
 	/// <summary>Read bytes from a buffer once the GPU has written them.</summary>
-	public abstract void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size );
+	public abstract void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size );
 
 	/// <summary>Copy bytes from one buffer to another.</summary>
 	public abstract void CopyBuffer( GpuBuffer source, GpuBuffer destination, uint sourceOffset, uint destinationOffset, uint size );

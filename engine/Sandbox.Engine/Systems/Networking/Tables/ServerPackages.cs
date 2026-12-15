@@ -46,6 +46,8 @@ internal class ServerPackages
 		public bool IsErrored;
 		internal float? DownloadFraction;
 		public PackageManager.ActivePackage activePackage;
+		internal PackageManager.ActivePackage MountedPackage => activePackage is { FileSystem: null, Package: { } package }
+			? PackageManager.Find( package.FullIdent, exactName: true ) : activePackage;
 		private bool resourcesLoaded;
 
 		internal async ValueTask<BaseFileSystem> DownloadAndMount( CancellationToken token, bool reloadResources = true )
@@ -168,14 +170,25 @@ internal class ServerPackages
 		// Refcounts are host-local. Keep one reference to each inherited, completed requirement.
 		foreach ( var entry in entries )
 		{
-			if ( entry.Read<PackageInfo>().ResourcesReady )
-				_refcounts.TryAdd( entry.Name, 1 );
+			var info = entry.Read<PackageInfo>();
+			if ( !info.ResourcesReady ) continue;
+			var download = Get( entry.Name );
+			if ( download?.IsDownloading == true )
+			{
+				// The old host was ready, but our revision isn't known until the install finishes.
+				StringTable.Set( entry.Name, new PackageInfo() );
+				continue;
+			}
+			_refcounts.TryAdd( entry.Name, 1 );
+
+			// Content added during play may be a different revision on the new host.
+			if ( download?.MountedPackage?.NetworkAssets is { } mount && mount.Version != info.WorkshopVersion )
+				SetPackageReady( entry.Name, mount.Version );
 		}
 
 		foreach ( var entry in entries )
 		{
-			if ( entry.Read<PackageInfo>().ResourcesReady )
-				continue;
+			if ( entry.Read<PackageInfo>().ResourcesReady ) continue;
 
 			try
 			{
@@ -230,8 +243,7 @@ internal class ServerPackages
 			LoadingScreen.Title = "Installing Packages";
 		}
 
-		// Install all packages without triggering a resource reload per-package,
-		// then do a single reload at the end.
+		// The join reloads resident resources once the host's files are mounted.
 		await entries.ForEachTaskAsync( entry => ClientInstallPackage( entry, reloadResources: false ) );
 
 		foreach ( var entry in entries )
@@ -241,8 +253,6 @@ internal class ServerPackages
 			Log.Warning( $"Failed to install required server package: {entry.Name}" );
 			return false;
 		}
-
-		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
 		Log.Info( $"Installation Complete ({sw.Elapsed.TotalSeconds:0.00}s)" );
 		return true;
@@ -283,28 +293,15 @@ internal class ServerPackages
 		}
 	}
 
-	/// <summary>
-	/// The workshop items the server has a different version of than we've installed, like Garry's Mod's map check. We
-	/// can't join with those - one of us has an older version, and the workshop only has the latest.
-	/// </summary>
-	internal List<Storage.QueryItem> GetMismatchedWorkshopItems()
+	internal IEnumerable<(NetworkAssetMount Mount, long Version)> WorkshopRequirements()
 	{
-		var mismatched = new List<Storage.QueryItem>();
-
 		foreach ( var entry in ClientRequirements )
 		{
-			if ( Get( entry.Name )?.activePackage?.Package is not { InstallsFromWorkshop: true } package )
-				continue;
-
-			// Each package's entry is the version of its workshop item the server has
-			var server = entry.Read<PackageInfo>().WorkshopVersion;
-			var ours = Storage.GetInstalledVersion( package.WorkshopId );
-
-			if ( server != 0 && ours != 0 && server != ours )
-				mismatched.Add( new Storage.QueryItem { Id = package.WorkshopId, Title = package.Title } );
+			var version = entry.Read<PackageInfo>().WorkshopVersion;
+			if ( version == 0 ) continue;
+			var package = Get( entry.Name )?.MountedPackage;
+			if ( package?.Package is not LocalPackage ) yield return (package?.NetworkAssets, version);
 		}
-
-		return mismatched;
 	}
 
 	/// <inheritdoc cref="AddRequirement(string, bool)"/>
@@ -390,8 +387,7 @@ internal class ServerPackages
 			// Which version of its workshop item we've got, so clients can tell if theirs is the same
 			if ( owner is not null )
 			{
-				var version = dl.activePackage.Package is { InstallsFromWorkshop: true } package ? Storage.GetInstalledVersion( package.WorkshopId ) : 0;
-				owner.SetPackageReady( packageIdent, version );
+				owner.SetPackageReady( packageIdent, dl.MountedPackage?.NetworkAssets?.Version ?? 0 );
 			}
 
 			completed = true;

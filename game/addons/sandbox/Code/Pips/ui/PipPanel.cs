@@ -491,7 +491,7 @@ public class PipPanel : Panel
 		base.Tick();
 		if ( Parent is PipOverlay ) return;
 
-		if ( !_component.IsValid() || _component is IPip { ShowPip: false } || Scene?.Camera is not { IsValid: true } camera || GetVisualCenter().DistanceSquared( camera.WorldPosition ) >= MaxDistance * MaxDistance )
+		if ( !_component.IsValid() || _component is IPip { ShowPip: false } || this.Scene?.Camera is not { IsValid: true } camera || GetVisualCenter().DistanceSquared( camera.WorldPosition ) >= MaxDistance * MaxDistance )
 		{
 			Delete();
 			return;

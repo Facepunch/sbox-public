@@ -166,10 +166,11 @@ public partial class ScriptLoadingTests
 	/// Workshop addons own their network requirements, defer client resources, and release their files on reset.
 	/// </summary>
 	[TestMethod]
-	[DataRow( true, false )]
-	[DataRow( false, false )]
-	[DataRow( false, true )]
-	public void WorkshopAddonLoadsWithoutPackage( bool host, bool migrate )
+	[DataRow( true, false, false )]
+	[DataRow( false, false, false )]
+	[DataRow( false, true, false )]
+	[DataRow( false, true, true )]
+	public void WorkshopAddonLoadsWithoutPackage( bool host, bool migrate, bool inFlight )
 	{
 		var previousSystem = Networking.System;
 		var previousGame = Application.GameIdent;
@@ -177,9 +178,11 @@ public partial class ScriptLoadingTests
 		var folder = Directory.CreateTempSubdirectory( "sbox-workshop-addon-" ).FullName;
 		WorkshopFileSystem mount = null;
 		int downloads = 0;
+		var resume = new TaskCompletionSource();
 		var addons = new WorkshopItems( async ( id, token ) =>
 		{
 			downloads++;
+			if ( inFlight ) await resume.Task;
 			mount = await WorkshopFileSystem.OpenInstalledAsync( id, folder, token );
 			return mount;
 		} );
@@ -209,6 +212,17 @@ public partial class ScriptLoadingTests
 					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
 					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
 				}
+				else if ( inFlight )
+				{
+					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true, Version = 123 } );
+					var install = addons.InstallAllAsync();
+					var promotion = addons.OnBecameHost();
+					Assert.IsFalse( addons.StringTable.Entries["1234"].Read<WorkshopItems.ItemInfo>().ResourcesReady );
+					resume.SetResult();
+					Assert.IsTrue( await install );
+					await promotion;
+					Assert.AreEqual( mount.Version, addons.StringTable.Entries["1234"].Read<WorkshopItems.ItemInfo>().Version );
+				}
 				else
 				{
 					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon" } );
@@ -218,14 +232,10 @@ public partial class ScriptLoadingTests
 					Assert.AreEqual( 0, scripts.Entries.Count, "Mounting must not execute scripts before the host is ready." );
 
 					if ( migrate )
-					{
 						await addons.OnBecameHost();
-					}
 					else
-					{
 						addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true } );
-						await addons.LoadResourcesAsync();
-					}
+					await addons.LoadResourcesAsync();
 					Assert.IsTrue( await addons.InstallAllAsync() );
 					await addons.LoadResourcesAsync();
 				}
@@ -235,6 +245,12 @@ public partial class ScriptLoadingTests
 				Assert.IsTrue( requirement.ResourcesReady );
 				Assert.IsFalse( addons.HasPending );
 				Assert.IsFalse( addons.HasFailures );
+
+				// A live requirement can carry the previous host's revision at handoff.
+				requirement.Version = mount.Version + 1;
+				addons.StringTable.Set( "1234", requirement );
+				await addons.OnBecameHost();
+				Assert.AreEqual( mount.Version, addons.StringTable.Entries["1234"].Read<WorkshopItems.ItemInfo>().Version );
 				Assert.IsTrue( scripts.Entries.ContainsKey( "direct-addon.csx" ) );
 			} );
 

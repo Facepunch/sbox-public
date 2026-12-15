@@ -1,19 +1,19 @@
-﻿using Sandbox.UI;
+using Sandbox.UI;
 using SkiaSharp;
 using Topten.RichTextKit;
 
 namespace Sandbox;
 
-public partial class Bitmap
+public static partial class EngineBitmapExtensions
 {
 	/// <summary>
 	/// Draws text onto this bitmap, laid out as the UI lays it out, its glyphs drawn here on the CPU: each run's shadows
 	/// and outlines under every run's fill, as the UI draws them. Text uses the scope's colours, not the current pen.
 	/// </summary>
 	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "Each paint is disposed by its using scope on every loop iteration, including exceptions." )]
-	public void DrawText( TextRendering.Scope scope, Rect rect, TextFlag flags = TextFlag.Center )
+	public static void DrawText( this Bitmap bitmap, TextRendering.Scope scope, Rect rect, TextFlag flags = TextFlag.Center )
 	{
-		lock ( Sync )
+		lock ( bitmap.Sync )
 		{
 			if ( string.IsNullOrEmpty( scope.Text ) ) return;
 
@@ -46,7 +46,7 @@ public partial class Bitmap
 							paint.StrokeJoin = SKStrokeJoin.Round;
 						}
 
-						DrawRun( run, origin + new Vector2( effect.Offset.X, effect.Offset.Y ), paint, aliased );
+						DrawRun( bitmap, run, origin + new Vector2( effect.Offset.X, effect.Offset.Y ), paint, aliased );
 					}
 				}
 			}
@@ -60,7 +60,7 @@ public partial class Bitmap
 					using var paint = new SKPaint();
 					paint.ColorF = run.Style.TextColor;
 					paint.IsAntialias = !aliased;
-					DrawRun( run, origin, paint, aliased );
+					DrawRun( bitmap, run, origin, paint, aliased );
 				}
 			}
 		}
@@ -72,7 +72,7 @@ public partial class Bitmap
 	/// A run's glyphs at their laid out positions (relative to the block, whose top left is at <paramref name="origin"/>).
 	/// Colour glyphs (emoji) keep their own colours.
 	/// </summary>
-	void DrawRun( FontRun run, Vector2 origin, SKPaint paint, bool aliased )
+	static void DrawRun( Bitmap bitmap, FontRun run, Vector2 origin, SKPaint paint, bool aliased )
 	{
 		using var font = new SKFont( run.Typeface, run.Style.FontSize )
 		{
@@ -84,6 +84,6 @@ public partial class Bitmap
 		using var builder = new SKTextBlobBuilder();
 		builder.AddPositionedRun( run.Glyphs.AsSpan(), font, run.GlyphPositions.AsSpan() );
 		using var blob = builder.Build();
-		if ( blob is not null ) _canvas.DrawText( blob, origin.x, origin.y, paint );
+		if ( blob is not null ) bitmap.Canvas.DrawText( blob, origin.x, origin.y, paint );
 	}
 }

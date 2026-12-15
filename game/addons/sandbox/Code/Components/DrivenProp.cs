@@ -141,7 +141,8 @@ public sealed class DrivenProp : Component, IPhysgunEvent, ICarryEvent
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayFreezeEffect( bool frozen )
 	{
-		FreezeEffect.Play( GameObject, frozen, Driver.IsValid() && !Driver.IsProxy ? [GameObject] : null );
+		var color = Driver.IsValid() ? Driver.PhysgunColorValue : Physgun.DefaultBeamColor;
+		FreezeEffect.Play( GameObject, frozen, color, Driver.IsValid() && !Driver.IsProxy ? [GameObject] : null );
 	}
 
 	bool IsGrounded( Rigidbody body )

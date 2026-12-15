@@ -10,8 +10,14 @@ public sealed partial class GameManager
 	/// Spawn from a string identifier (e.g. "prop:path", "entity:path", "dupe.local:id", "dupe.workshop:id").
 	/// Optional metadata string is passed through to the spawner for type-specific use (e.g. mount bounds/title).
 	/// </summary>
+	public static void Spawn( string ident, string metadata = null, bool forceWorld = false )
+	{
+		if ( LimitsSystem.CanSpawn( ident ) )
+			RequestSpawn( ident, metadata, forceWorld );
+	}
+
 	[Rpc.Broadcast]
-	public static async void Spawn( string ident, string metadata = null, bool forceWorld = false )
+	private static async void RequestSpawn( string ident, string metadata, bool forceWorld )
 	{
 		// if we're the person calling this, then we don't do anything but add the spawn stat
 		if ( Rpc.Caller == Connection.Local )

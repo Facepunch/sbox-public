@@ -308,7 +308,7 @@ public class CubeCaptureTests : RenderGpuTest
 	[TestMethod]
 	public void MultisampledFacesDrawWithTheViewsPipelines()
 	{
-		var core = Borealis.Source2.ContentFiles.FindGame().Roots.FirstOrDefault();
+		var core = Borealis.Content.ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is null ) Missing.Content( "No game content" );
 		if ( !System.IO.File.Exists( System.IO.Path.Combine( EngineFolders.NativeIn( System.IO.Path.GetDirectoryName( core ) ), EngineFolders.Library( "slang" ) ) ) ) Missing.Content( "The engine's Slang isn't built" );
 

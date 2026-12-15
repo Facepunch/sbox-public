@@ -108,6 +108,7 @@ public sealed partial class DuplicatorTool : ToolMode
 				return;
 			}
 
+			if ( !LimitsSystem.CanSpawn( spawner ) ) return;
 			Duplicate( GetPlacement( select ) );
 			ShootEffects( select );
 			return;

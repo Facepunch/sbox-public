@@ -65,7 +65,7 @@ struct ServerInfo
 
 	/// <summary>
 	/// Which version of the game's workshop item the host has (<see cref="Storage.GetInstalledVersion"/>), or 0 if
-	/// it isn't installed from the workshop. Clients with a different one can't join.
+	/// it isn't installed from the workshop. Clients with a different revision compare asset manifests during join.
 	/// </summary>
 	public long GameWorkshopVersion { get; set; }
 

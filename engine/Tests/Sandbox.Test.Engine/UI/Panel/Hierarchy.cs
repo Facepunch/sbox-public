@@ -199,6 +199,35 @@ public class PanelHierarchyTest
 		CollectionAssert.AreEqual( new[] { mid, leafa, leafb, sibling }, top.Descendants.ToArray() );
 	}
 
+	[TestMethod]
+	public void DescendantsResumeParentsAndObserveChildrenAddedAfterYield()
+	{
+		var root = new Panel();
+		var first = root.AddChild<Panel>();
+		var last = root.AddChild<Panel>();
+		using var walk = root.Descendants.GetEnumerator();
+		Assert.IsTrue( walk.MoveNext() );
+		Assert.AreSame( first, walk.Current );
+		var added = first.AddChild<Panel>();
+		Assert.IsTrue( walk.MoveNext() );
+		Assert.AreSame( added, walk.Current );
+		Assert.IsTrue( walk.MoveNext() );
+		Assert.AreSame( last, walk.Current );
+		Assert.IsFalse( walk.MoveNext() );
+	}
+
+	[TestMethod]
+	public void DescendantsDetectChangesToSuspendedSiblings()
+	{
+		var root = new Panel();
+		root.AddChild<Panel>().AddChild<Panel>();
+		using var walk = root.Descendants.GetEnumerator();
+		Assert.IsTrue( walk.MoveNext() );
+		Assert.IsTrue( walk.MoveNext() );
+		root.AddChild<Panel>();
+		Assert.ThrowsException<InvalidOperationException>( () => walk.MoveNext() );
+	}
+
 	/// <summary>
 	/// IsAncestor returns true for the panel itself and anything above it in
 	/// the tree, and false for siblings and children.

@@ -39,7 +39,7 @@ public class ViewEnvironmentTests : GpuTest
 	}
 
 	/// <summary>A read of every member of <c>sbox/view_environment.slangh</c>'s cbuffer, summed as floats: its first element and component.</summary>
-	static string EveryMember( Borealis.Source2.ContentFiles content )
+	static string EveryMember( Borealis.Content.ContentFiles content )
 	{
 		// The header the backend compiles against: the first content root that has it (a game/core checkout's, or an
 		// installation's core folder)
@@ -114,7 +114,7 @@ public class ViewEnvironmentTests : GpuTest
 	/// block's prefix or by name (<see cref="BindingChecks.SameMember"/>), and one that isn't found is a problem too, so
 	/// every field is accounted for.
 	/// </summary>
-	static List<string> Drift( Type type, (string Attribute, int Offset, int Size) block, Borealis.Source2.Shaders.SpirvMember[] members, string producer = null )
+	static List<string> Drift( Type type, (string Attribute, int Offset, int Size) block, Borealis.Shaders.SpirvMember[] members, string producer = null )
 	{
 		producer ??= type.Name;
 		var problems = new List<string>();

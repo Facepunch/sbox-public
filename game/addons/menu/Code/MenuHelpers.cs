@@ -333,7 +333,7 @@ public static class MenuHelpers
 	/// </summary>
 	public static void JoinServer( Sandbox.Network.LobbyInformation server )
 	{
-		if ( !MenuProject.Platform.PlatformMenu.CanChangeGame ) return;
+		if ( !PlatformMenu.CanChangeGame || MenuUtility.IsGameLaunchInProgress ) return;
 
 		if ( !string.IsNullOrEmpty( server.Game ) )
 		{
@@ -343,6 +343,7 @@ public static class MenuHelpers
 			Game.Cookies.Set( $"platform.history.{server.Game}", history.Take( 50 ).ToList() );
 		}
 
+		PlatformRoot.Instance?.CloseShelfAndResume();
 		MenuUtility.Connect( server.LobbyId );
 	}
 

@@ -41,15 +41,35 @@ public partial class TypeLibrary
 
 	internal ConcurrentQueue<Action> PostAddCallbacks;
 
-	internal TypeLibrary()
+	readonly Type onDemandBaseType;
+	readonly object onDemandLock = new();
+
+	internal TypeLibrary( Type onDemandBaseType = null )
 	{
+		this.onDemandBaseType = onDemandBaseType;
 		log = new Logger( $"TypeLibrary" );
 		log.Trace( "Created" );
 
 		int concurrencyLevel = Environment.ProcessorCount;
 		Types = new HashSet<Type>( 512 );
-		typedata = new ConcurrentDictionary<Type, TypeDescription>( concurrencyLevel, 2048 );
-		members = new ConcurrentDictionary<int, MemberDescription>( concurrencyLevel, 65536 );
+		typedata = new ConcurrentDictionary<Type, TypeDescription>( concurrencyLevel, onDemandBaseType is null ? 2048 : 128 );
+		members = new ConcurrentDictionary<int, MemberDescription>( concurrencyLevel, onDemandBaseType is null ? 65536 : 1024 );
+	}
+
+	/// <summary>Compiled panel apps register controls as they construct them, without scanning the engine's assemblies.</summary>
+	internal void RegisterOnDemand( Type type )
+	{
+		if ( onDemandBaseType is null || !type.IsAssignableTo( onDemandBaseType ) || typedata.ContainsKey( type ) ) return;
+		lock ( onDemandLock )
+		{
+			var missing = new List<Type>();
+			for ( var current = type; current is not null && current.IsAssignableTo( onDemandBaseType ); current = current.BaseType )
+			{
+				if ( !typedata.ContainsKey( current ) ) missing.Add( current );
+			}
+			// These are the host's compiled controls, including internal ones. Their bases are added first by AddTypes.
+			if ( missing.Count > 0 ) AddTypes( missing, true );
+		}
 	}
 
 	/// <summary>
@@ -104,7 +124,11 @@ public partial class TypeLibrary
 		if ( incoming == null ) throw new System.ArgumentNullException( nameof( incoming ) );
 
 		log.Trace( $"Registering {incoming} (dynamic:{isDynamic})" );
-		AddTypes( incoming.GetTypes(), isDynamic );
+		// Engine facades keep forwarding public APIs as their implementation moves into lower tiers.
+		// Forwarded types are still builtin types, never dynamic addon definitions.
+		var types = incoming.GetTypes().AsEnumerable();
+		if ( !isDynamic ) types = types.Concat( incoming.GetForwardedTypes().Where( type => !typedata.ContainsKey( type ) ) );
+		AddTypes( types, isDynamic );
 	}
 
 	/// <summary>

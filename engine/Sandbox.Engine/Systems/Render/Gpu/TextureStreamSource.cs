@@ -1,4 +1,4 @@
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using System.Runtime.CompilerServices;
 
@@ -19,7 +19,7 @@ internal sealed record TextureStreamSource( ContentFiles Files, string Path )
 			// to describe the texture and decide whether it has a streamable mip chain.
 			const int prefixSize = 4096;
 			if ( files.TryReadPrefix( path, prefixSize ) is not { } prefix ) return null;
-			if ( prefix.Length < prefixSize ) return Texture.FromVtex( prefix );
+			if ( prefix.Length < prefixSize ) return EngineTextureServices.FromVtex( prefix );
 			var size = TextureHeader.BytesNeeded( prefix );
 			if ( size > prefix.Length )
 			{
@@ -28,13 +28,13 @@ internal sealed record TextureStreamSource( ContentFiles Files, string Path )
 			}
 			if ( TextureFile.CanStream( prefix ) )
 			{
-				var texture = Texture.FromVtex( TextureHeader.Read( prefix ) );
+				var texture = EngineTextureServices.FromVtex( TextureHeader.Read( prefix ) );
 				sources.Add( texture, new TextureStreamSource( files, path ) );
 				return texture;
 			}
 		}
 
-		return files.TryRead( path ) is { } bytes ? Texture.FromVtex( bytes ) : null;
+		return files.TryRead( path ) is { } bytes ? EngineTextureServices.FromVtex( bytes ) : null;
 	}
 
 	internal static bool Copy( Texture from, Texture to )

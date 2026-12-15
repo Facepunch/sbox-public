@@ -78,6 +78,13 @@ public partial class Physgun
 		var apex = aim.Position + state.PullApex;
 		var direction = (apex - state.EndPoint).Normal;
 
+		if ( state.Body.GetComponent<PlayerController>() is { } controller )
+		{
+			controller.PreventGrounding( 0.1f );
+			controller.Body.Velocity += direction * (PullForce * strength * Time.Delta);
+			return;
+		}
+
 		var ragdoll = GetRagdoll( state.Body );
 		if ( !ragdoll.IsValid() )
 		{

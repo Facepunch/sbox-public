@@ -29,6 +29,7 @@ public struct LobbyConfig
 	/// <summary>
 	/// The maximum amount of players this lobby can hold. By default, this will be
 	/// the Max Players set in the current Game Package's project settings.
+	/// Dedicated servers can override this with <c>+maxplayers</c> at launch.
 	/// </summary>
 	public int MaxPlayers { get; set; }
 

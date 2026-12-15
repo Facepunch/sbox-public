@@ -209,7 +209,7 @@ GameFront
 
 	// The front comes in as a switch's veil lifts - the title first, then on down to what you can do. Its own title, not
 	// every .title in its pages (a panel's heading, a setting's name)
-	&:not(.paused)
+	&:not(.paused):not(.startup)
 	{
 		.inner > .header > .title
 		{

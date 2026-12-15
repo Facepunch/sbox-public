@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "木椅",
     "asset.wooden_chair.description": "可以坐的椅子。木头做的。",
     "asset.dynamite.description": "它会轰的一声。",
-    "asset.entity_spawner.title": "实体生成器",
-    "asset.entity_spawner.description": "在此位置生成选定的脚本实体。可由玩家输入触发，也可定时自动生成。",
     "asset.bulblight.title": "灯泡",
     "asset.bulblight.description": "向四周放射光线的灯",
     "asset.spotlight.title": "聚光灯",

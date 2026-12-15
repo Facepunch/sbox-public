@@ -8,7 +8,7 @@ namespace Borealis.Source2.Resources;
 /// Thread-safe reader for Valve pak versions 1 and 2. An entry can hold preload bytes in the directory tree and
 /// read the remaining data from the directory file (archive <c>0x7FFF</c>) or a numbered companion archive.
 /// </summary>
-public sealed class VpkFile : IDisposable
+public sealed class VpkFile : IContentPackage, IDisposable
 {
 	const uint Signature = 0x55AA1234;
 	const ushort InDirectory = 0x7FFF;

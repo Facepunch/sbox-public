@@ -21,7 +21,8 @@ public partial class Model
 		if ( Game.Resources.TryGetNative<Model>( ref id, out var cached ) )
 			return cached;
 
-		if ( id.Guid is Guid guid )
+		// Outside the editor a reference with a path loads that path; its GUID only names a resource already known by it
+		if ( id.Guid is Guid guid && !id.IsPathAuthoritative )
 		{
 			var native = NativeGlue.Resources.GetModel( id.Path, guid );
 			return FromNative( native,

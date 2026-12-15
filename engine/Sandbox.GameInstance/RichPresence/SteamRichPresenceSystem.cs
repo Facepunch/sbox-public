@@ -57,7 +57,7 @@ internal sealed class SteamRichPresenceSystem : IRichPresenceSystem
 
 		SetValue( "in_editor", Application.IsEditor ? "1" : "0" );
 
-		if ( IGameInstance.Current is null )
+		if ( IGameInstance.Current is not { IsOnMenu: false } instance )
 		{
 			SetValue( "steam_display", "#StatusMenu" );
 			SetValue( "gametitle", null );
@@ -106,7 +106,7 @@ internal sealed class SteamRichPresenceSystem : IRichPresenceSystem
 			// In editor
 			SetValue( "steam_display", "#StatusEditor" );
 		}
-		else if ( IGameInstance.Current.Package is Package gamePackage )
+		else if ( instance.Package is Package gamePackage )
 		{
 			if ( Application.Map?.Title is { } mapTitle )
 			{

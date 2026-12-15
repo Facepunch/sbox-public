@@ -31,7 +31,7 @@ public class PanelBackdropBatchingTest
 
 	sealed class NativeBarrier : Panel, IPanelDraw
 	{
-		void IPanelDraw.Draw( CommandList commands )
+		void IPanelDraw.Draw( PaintCommandList commands )
 		{
 			using var painter = Painter.Begin( commands, new Rect( 0, 0, Width, Height ) );
 			painter.Fill = Color.Magenta;

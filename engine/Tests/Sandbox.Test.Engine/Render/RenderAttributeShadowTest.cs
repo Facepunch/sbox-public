@@ -36,7 +36,7 @@ public class RenderAttributeShadowTest
 
 		// Without the copy (a native set wrapped as it is) a native set has nothing to give a managed one
 		var native = NativeEngine.CRenderAttributes.Create();
-		var plain = new RenderAttributes( native );
+		var plain = NativeRenderAttributeBacking.Wrap( native );
 		plain.Set( "Height", 2.5f );
 		var empty = RenderAttributes.CreateManaged();
 		plain.MergeTo( empty );
@@ -73,7 +73,7 @@ public class RenderAttributeShadowTest
 	public void ShadowSetIsTheManagedCopy()
 	{
 		var native = NativeEngine.CRenderAttributes.Create();
-		var source = new RenderAttributes( native );
+		var source = NativeRenderAttributeBacking.Wrap( native );
 		Assert.IsNull( source.ShadowSet, "no copy, no set" );
 
 		source.KeepManagedCopy();

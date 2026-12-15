@@ -31,7 +31,7 @@ public static partial class Game
 		if ( string.IsNullOrWhiteSpace( json ) )
 			return;
 
-		NativeEngine.Sdl.SetClipboardText( json );
+		Borealis.Sdl.SdlApi.SetClipboardText( json );
 		Log.Info( $"Copied {scene.Name} scene to clipboard, paste it into a new scene in the editor." );
 	}
 }

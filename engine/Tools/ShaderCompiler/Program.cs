@@ -8,6 +8,9 @@ public static partial class Program
 	[STAThread]
 	public static int Main( string[] args )
 	{
+		if ( args.Contains( "-verify-drawing" ) )
+			return Borealis.Backend.OfflineShaders.VerifyDrawingShaders( System.IO.Directory.GetCurrentDirectory(), Console.WriteLine ) == 0 ? 0 : 1;
+
 		// Every surface, raw module and pass module (each .shader; a VFX one as the module it converts to) under the shaders
 		// folders compiled offline into name.shader_c beside it (Borealis.Backend.OfflineShaders), only those whose inputs
 		// changed. Needs no engine

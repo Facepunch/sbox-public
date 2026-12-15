@@ -11,7 +11,16 @@ internal partial class NetworkSystem
 	/// <summary>
 	/// The connection we treat as the host. Null when we are the host, or haven't found one yet.
 	/// </summary>
-	internal Connection HostConnection { get; private set; }
+	internal Connection HostConnection
+	{
+		get;
+		private set
+		{
+			if ( ReferenceEquals( field, value ) ) return;
+			field = value;
+			ClientHandshakeEnded?.Invoke();
+		}
+	}
 
 	bool _hostMigrationFromServerInfo;
 

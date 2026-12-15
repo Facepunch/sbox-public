@@ -17,4 +17,7 @@
 		<PackageReference Include="Refit" Version="8.0.0" />
 	</ItemGroup>
   
+  <ItemGroup>
+    <ProjectReference Include="../Sandbox.Services.Public/Sandbox.Services.Public.csproj" />
+  </ItemGroup>
 </Project>

@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "렌즈와 움직임",
     "effects.group.detail_texture": "디테일과 질감",
     "effects.group.art_styles": "아트 스타일",
-    "effects.group.effects": "효과",
-    "freecam.title": "자유 카메라",
-    "freecam.timescale": "시간 배율",
-    "freecam.smoothing": "카메라 부드럽게",
-    "freecam.depth_of_field": "피사계 심도",
-    "freecam.blur": "흐림 강도",
-    "freecam.focal_distance": "초점 거리",
-    "freecam.focal_range": "초점 범위"
+    "effects.group.effects": "효과"
 }

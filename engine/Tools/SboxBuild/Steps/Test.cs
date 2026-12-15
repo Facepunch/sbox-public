@@ -25,7 +25,9 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	/// <param name="Lavapipe">Runs on Lavapipe, Mesa's CPU Vulkan driver, with a GPU required: only with <c>test --lavapipe</c>.</param>
 	/// <param name="Alone">Runs after the others have finished, with nothing else on the machine (<see cref="TimingTests"/>).</param>
 	/// <param name="Sequential">Tests the projects of a solution one after another rather than at the same time.</param>
-	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false, bool Sequential = false )
+	/// <param name="Graphics">Contains opt-in drawing tests; <c>--lavapipe</c> enables them with <c>SBOX_TEST_GRAPHICS=1</c>.</param>
+	/// <param name="ToolsMode">Switches the test host to tools mode after boot (<c>SBOX_TEST_TOOLS_MODE=1</c>).</param>
+	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false, bool Sequential = false, bool Graphics = false, bool ToolsMode = false )
 	{
 		public string DisplayName => Shard is null ? Name : $"{Name} ({Shard})";
 		public string TestPath => Path ?? System.IO.Path.Combine( "Tests", Name, $"{Name}.csproj" );
@@ -47,12 +49,30 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	private const string NotTimingTests = "TestCategory!=Timing";
 
 	/// <summary>
-	/// The Integration tests that compile whole addons (~20s together) or export a standalone game
-	/// (~20s, master only). They run in their own process alongside the rest. Each process boots its
-	/// own engine (~10s).
+	/// Editor GUID resolution runs in a separate headless host that enables tools mode after boot.
 	/// </summary>
-	private const string IntegrationCompileTests = "FullyQualifiedName~ShaderGraphTests.|FullyQualifiedName~AddonTests.BuiltInTest.|FullyQualifiedName~StandaloneTests.";
-	private const string IntegrationOtherTests = "FullyQualifiedName!~ShaderGraphTests.&FullyQualifiedName!~AddonTests.BuiltInTest.&FullyQualifiedName!~StandaloneTests.";
+	private const string ToolsModeTests = "TestCategory=ToolsMode";
+	private const string NotToolsModeTests = "TestCategory!=ToolsMode";
+
+	/// <summary>
+	/// Each Integration host boots an engine and runs serially. Keep the script-heavy projects
+	/// together and run resource tests alongside the exports. Derive the remainder from both
+	/// lists so new namespaces still run. Allocation tests always have their own host.
+	/// </summary>
+	private static readonly string[] IntegrationScripts = ["ScriptingTests.", "ProjectTests.", "PackageTests."];
+	private static readonly string[] IntegrationContent =
+	[
+		"ResourceTests.", "FilesystemTests.", "MountingTests.", "NavigationTests.",
+		"ShaderGraphTests.", "ActionGraphTests.", "AddonTests.BuiltInTest.", "StandaloneTests."
+	];
+
+	private static string IntegrationFilter( string[] include = null )
+	{
+		if ( include is null )
+			return string.Join( '&', IntegrationScripts.Concat( IntegrationContent ).Select( x => $"FullyQualifiedName!~{x}" ).Append( NotAllocationTests ).Append( NotToolsModeTests ) );
+
+		return $"({string.Join( '|', include.Select( x => $"FullyQualifiedName~{x}" ) )})&{NotAllocationTests}&{NotToolsModeTests}";
+	}
 
 	/// <summary>
 	/// Borealis.Vulkan.Test on Lavapipe, split so no part takes much longer than the others: the GPU-driven tests (they share
@@ -66,8 +86,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		$"({string.Join( '|', letters.Select( x => $"FullyQualifiedName~BorealisVulkanTests.{x}" ) )})&FullyQualifiedName!~BorealisVulkanTests.GpuDrivenTests.";
 
 	/// <summary>
-	/// The test projects. They run at the same time, so the whole run takes as long as the slowest one
-	/// (Sandbox.Test.Integration, which is split in two, plus its allocation tests), then those that run alone (a few seconds). Sandbox.Test.Unit, Sandbox.Test.Text, Sandbox.Test.Navigation and Borealis.Test run with
+	/// The projects run together, followed by the tests that run alone.
+	/// Sandbox.Test.Unit, Sandbox.Test.Text, Sandbox.Test.Navigation, Sandbox.Desktop.Test and Borealis.Test run with
 	/// FACEPUNCH_ENGINE removed from their environment: those tiers must work without a built native engine, so a test
 	/// that sneaks in a native dependency fails here rather than on someone's bare checkout. Borealis.Test references
 	/// nothing of the engine at all, so Borealis needing an engine type again fails its build.
@@ -75,8 +95,10 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	/// </summary>
 	private static readonly TestProject[] Projects =
 	[
-		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "most", ShardFilter: $"{IntegrationOtherTests}&{NotAllocationTests}" ),
-		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "compiles and exports", ShardFilter: IntegrationCompileTests ),
+		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "other", ShardFilter: IntegrationFilter() ),
+		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "scripts and projects", ShardFilter: IntegrationFilter( IntegrationScripts ) ),
+		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "resources and exports", ShardFilter: IntegrationFilter( IntegrationContent ) ),
+		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "tools mode", ShardFilter: $"{ToolsModeTests}&{NotAllocationTests}", ToolsMode: true ),
 		new( "Sandbox.Test.Integration", NeedsEngine: true, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
 		new( "Sandbox.Test.Unit", NeedsEngine: false, ShardFilter: NotAllocationTests ),
 		new( "Sandbox.Test.Unit", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
@@ -84,6 +106,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		new( "Sandbox.Test.Engine", NeedsEngine: true, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
 		new( "Sandbox.Test.Text", NeedsEngine: false ),
 		new( "Sandbox.Test.Navigation", NeedsEngine: false ),
+		new( "Sandbox.Desktop.Test", NeedsEngine: false, Graphics: true ),
 		new( "Borealis.Test", NeedsEngine: false, ShardFilter: $"{NotAllocationTests}&{NotTimingTests}" ),
 		new( "Borealis.Test", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
 		new( "Borealis.Test", NeedsEngine: false, Shard: "timing", ShardFilter: TimingTests, Isolated: true, Alone: true ),
@@ -150,7 +173,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			}
 
 			var together = projects.Where( x => !x.Alone ).ToArray();
-			Log.Info( $"Running {together.Length} test processes at the same time{(lavapipe ? $", Borealis.Vulkan.Test's on Lavapipe ({icd})" : "")}, then {projects.Length - together.Length} alone..." );
+			Log.Info( $"Running {together.Length} test processes at the same time{(lavapipe ? $", GPU tests on Lavapipe ({icd})" : "")}, then {projects.Length - together.Length} alone..." );
 
 			// Each run's own crash reports only, and how much memory the tests take together (TestMemory)
 			if ( Directory.Exists( CrashFolder( engineDir ) ) ) Directory.Delete( CrashFolder( engineDir ), true );
@@ -227,7 +250,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		var runSettings = $" -- \"RunConfiguration.DotNetHostPath={DotnetHost( gameDir )}\"{(project.Isolated ? " MSTest.Parallelize.Workers=1" : string.Empty)}";
 
 		// A test hung on Lavapipe (a fence that never signals) ends its process rather than the job's time limit
-		var hangFlag = project.Lavapipe ? " --blame-hang-timeout 15m --blame-hang-dump-type none" : string.Empty;
+		var onLavapipe = project.Lavapipe || (project.Graphics && lavapipeIcd is not null);
+		var hangFlag = onLavapipe ? " --blame-hang-timeout 15m --blame-hang-dump-type none" : string.Empty;
 
 		// A results file too: the console counts inconclusive tests as skipped, and only the results say which they were
 		var trx = Path.Combine( engineDir, "TestResults", "sboxbuild", $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.trx" );
@@ -245,16 +269,18 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			{ "FACEPUNCH_ENGINE", project.NeedsEngine ? gameDir : null },
 			{ "DOTNET_TieredCompilation", project.Isolated ? "0" : null },
 			{ TestMemory.Tag, project.DisplayName },
+			{ "SBOX_TEST_TOOLS_MODE", project.ToolsMode ? "1" : null },
 		};
 
-		// Lavapipe alone, with no implicit layers (vendor switchable graphics, overlays) between it and the tests, and a device
-		// and the validation layer required: a run that can't make one fails rather than going inconclusive. Content isn't
-		// required: some fixtures (glass, foliage, the rail) aren't in what build-content makes, so those stay inconclusive
-		if ( project.Lavapipe )
+		// Lavapipe alone, with no implicit layers (vendor switchable graphics, overlays) between it and the tests.
+		// Borealis.Vulkan.Test requires a device and validation layer; desktop drawing opts into its GPU tests.
+		// Optional Borealis content fixtures (glass, foliage, the rail) can still be inconclusive.
+		if ( onLavapipe )
 		{
 			environment["VK_DRIVER_FILES"] = lavapipeIcd;
 			environment["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";
 			environment["SBOX_TEST_REQUIRE"] = "gpu";
+			if ( project.Graphics ) environment["SBOX_TEST_GRAPHICS"] = "1";
 
 			// glibc gives each thread that allocates its own heap arena and keeps what's freed in it. Lavapipe's and the shader
 			// compiler's many threads grew one M-Z host to 7.2 GB that way (2.9 GB with two arenas, and faster), and with the

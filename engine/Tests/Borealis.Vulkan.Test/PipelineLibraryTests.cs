@@ -876,7 +876,7 @@ public class PipelineLibraryTests : GpuTest
 		try
 		{
 			using ( var device = Open() )
-			using ( var library = new Borealis.Source2.Shaders.ShaderLibrary( device, ShaderFileTests.Files ) )
+			using ( var library = new Borealis.Shaders.ShaderLibrary( device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance ) )
 			{
 				var shader = library.Load( "shaders/unlit.shader" );
 				Assert.IsNotNull( library.Variant( shader, "Default", new int[shader.Features.StaticCombos.Length] ).Vertex.Module );
@@ -885,7 +885,7 @@ public class PipelineLibraryTests : GpuTest
 			}
 
 			using ( var device = Open() )
-			using ( var library = new Borealis.Source2.Shaders.ShaderLibrary( device, ShaderFileTests.Files ) )
+			using ( var library = new Borealis.Shaders.ShaderLibrary( device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance ) )
 			{
 				var recorded = library.ModuleManifest.Loaded;
 				Assert.IsTrue( recorded >= 2 );

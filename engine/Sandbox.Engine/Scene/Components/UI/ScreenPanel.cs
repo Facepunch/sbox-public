@@ -20,6 +20,11 @@ public sealed class ScreenPanel : Component, IRootPanelComponent
 	[Property] public CameraComponent TargetCamera { get; set; }
 
 	/// <summary>
+	/// Omit this panel from normal and high-resolution screenshots, for example camera framing guides.
+	/// </summary>
+	[Property] public bool HideInScreenshots { get; set; }
+
+	/// <summary>
 	/// Where in the render pipeline this panel is drawn.
 	/// </summary>
 	[Property] public RenderTiming Timing { get; set; } = RenderTiming.AfterPostProcess;
@@ -120,6 +125,7 @@ public sealed class ScreenPanel : Component, IRootPanelComponent
 	internal void Render()
 	{
 		if ( !rootPanel.IsValid() ) return;
+		if ( HideInScreenshots && ScreenshotService.IsCapturing ) return;
 
 		rootPanel.Render();
 	}

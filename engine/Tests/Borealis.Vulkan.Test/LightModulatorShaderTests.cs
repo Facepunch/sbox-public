@@ -1,5 +1,5 @@
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 
 namespace BorealisVulkanTests;
 
@@ -17,7 +17,7 @@ public class LightModulatorShaderTests
 		var files = ShaderFileTests.Files;
 		foreach ( var name in new[] { "surface_test_rock", "line" } )
 		{
-			var shader = ShaderFile.Read( files.Read( $"shaders/{name}.shader" ), name );
+			var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( files.Read( $"shaders/{name}.shader" ), name );
 			var pixel = shader[ShaderProgramType.Pixel];
 			Assert.IsTrue( pixel.Variables.Any( v => v.Register == RegisterType.Specialization && v.Attribute == "LightModulators_Enabled" ),
 				$"{name}'s pixel shader specializes on LightModulators_Enabled" );

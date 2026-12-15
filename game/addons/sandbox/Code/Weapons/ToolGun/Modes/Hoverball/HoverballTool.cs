@@ -56,6 +56,7 @@ public sealed class HoverballTool : ToolMode
 		var hoverballDef = ResourceLibrary.Get<HoverballDefinition>( Definition );
 		if ( hoverballDef == null ) return;
 
+		if ( !LimitsSystem.CanPlace( this ) ) return;
 		var pos = select.WorldTransform();
 		var placementTrans = new Transform( pos.Position );
 

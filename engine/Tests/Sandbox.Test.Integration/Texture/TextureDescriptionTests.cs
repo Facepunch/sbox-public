@@ -25,7 +25,7 @@ public class TextureDescriptionTests
 		var bytes = File.ReadAllBytes( Path.Combine( GameFolder, "core", Compiled( pattern ) + "_c" ) );
 		var header = TextureHeader.Read( bytes );
 		var source = TextureFile.Read( bytes );
-		using var texture = Texture.FromVtex( bytes );
+		using var texture = EngineTextureServices.FromVtex( bytes );
 
 		Assert.IsTrue( texture.IsValid );
 		Assert.AreEqual( source.Width, texture.Width );
@@ -60,7 +60,7 @@ public class TextureDescriptionTests
 		{
 			var c = item with { Path = Compiled( item.Path ) };
 			var header = TextureHeader.Read( File.ReadAllBytes( Path.Combine( GameFolder, "core", c.Path + "_c" ) ) );
-			var desc = Texture.DescriptionOf( header );
+			var desc = EngineTextureServices.DescriptionOf( header );
 			Assert.IsNotNull( desc, $"{c.Path}: no description from VTEX format {header.Format}" );
 			Assert.AreEqual( c.Width, desc.Value.m_nWidth, $"{c.Path}: width" );
 			Assert.AreEqual( c.Height, desc.Value.m_nHeight, $"{c.Path}: height" );

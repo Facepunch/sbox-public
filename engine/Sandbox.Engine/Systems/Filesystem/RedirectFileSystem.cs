@@ -83,15 +83,9 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 		AddAbsFile( localPath, absoluteTargetFile );
 	}
 
-	protected override string ConvertPathToInternalImpl( UPath path )
-	{
-		if ( Files.TryGetValue( path, out var target ) )
-		{
-			return base.ConvertPathToInternalImpl( target );
-		}
+	internal string GetTarget( UPath path ) => Files.TryGetValue( path, out var target ) ? base.ConvertPathToInternalImpl( target ) : null;
 
-		return base.ConvertPathToInternalImpl( path );
-	}
+	protected override string ConvertPathToInternalImpl( UPath path ) => GetTarget( path ) ?? base.ConvertPathToInternalImpl( path );
 
 	protected override void CopyFileImpl( UPath srcPath, UPath destPath, bool overwrite )
 	{

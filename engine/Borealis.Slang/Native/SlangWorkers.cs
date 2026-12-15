@@ -91,6 +91,21 @@ internal static class SlangWorkers
 
 	static TimeSpan idleTimeout = TimeSpan.FromSeconds( 30 );
 
+	/// <summary>Keep one idle compiler ready for the next shader. Panel apps can release the last session too.</summary>
+	internal static bool KeepWarm
+	{
+		get { lock ( queue ) return keepWarm; }
+		set
+		{
+			lock ( queue )
+			{
+				keepWarm = value;
+				Monitor.PulseAll( queue );
+			}
+		}
+	}
+	static bool keepWarm = true;
+
 	/// <summary>Compile threads alive now, for tests.</summary>
 	internal static int Threads
 	{
@@ -212,7 +227,8 @@ internal static class SlangWorkers
 					if ( woken || queue.Count > 0 || closed ) continue;
 
 					// Slang requires the thread that created the session to destroy it.
-					if ( threads > 1 && SlangApi.DestroyOwn( keep: 1 ) )
+					var keep = keepWarm ? 1 : 0;
+					if ( threads > keep && SlangApi.DestroyOwn( keep ) )
 					{
 						threads--;
 						live.Remove( Thread.CurrentThread );

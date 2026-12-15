@@ -2,7 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Borealis.Backend;
@@ -61,6 +61,7 @@ public sealed partial class PassModules
 	/// </summary>
 	internal Task<MountedShaders> CompileMounted( string package, IReadOnlyList<string> compiledFiles, Func<IEnumerable<MaterialFile>> materials, bool world = false )
 	{
+		if ( UseOffline ) return Task.FromResult( new MountedShaders( compiledFiles.Count, 0, 0, 0, 0, TimeSpan.Zero ) );
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var generation = FilesGeneration;
 		return Task.Run( async () =>
@@ -81,7 +82,7 @@ public sealed partial class PassModules
 				ShaderFile shader;
 				try
 				{
-					shader = ShaderFile.LoadOutdated( file );
+					shader = global::Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file );
 				}
 				catch ( Exception e ) when ( e is InvalidDataException or IOException or EndOfStreamException )
 				{

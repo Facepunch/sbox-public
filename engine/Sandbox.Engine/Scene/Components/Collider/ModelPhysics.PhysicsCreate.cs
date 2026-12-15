@@ -369,6 +369,14 @@ public sealed partial class ModelPhysics
 		}
 	}
 
+	// Give the bones back to animation. The next enable builds fresh parts from the new pose.
+	internal void ResetLocalParts()
+	{
+		Assert.True( LocalParts );
+		DestroyPhysics();
+		Enabled = false;
+	}
+
 	/// <summary>
 	/// Destroy all the bodies, colliders and joints.
 	/// </summary>

@@ -1,6 +1,7 @@
 using Borealis.Source2.Materials;
 using Borealis.Source2.Models;
 using System.IO;
+using System.Text.Json.Nodes;
 using ColorFormat = Borealis.Source2.Models.ColorFormat;
 
 namespace Sandbox;
@@ -9,7 +10,7 @@ internal static partial class VmdlImporter
 {
 	// Decode the resource and its dependencies on a worker. Native meshes, surfaces and
 	// materials are only touched when the caller publishes the model on the main thread.
-	internal static IEnumerable<Model> Prepare( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial, Func<uint, Surface> resolveSurface = null )
+	internal static IEnumerable<Model> Prepare( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial, Func<uint, Surface> resolveSurface = null, Action<JsonObject> resolveData = null )
 	{
 		ArgumentNullException.ThrowIfNull( resolveMaterial );
 		var bodies = new List<Dictionary<string, object>>();
@@ -32,13 +33,13 @@ internal static partial class VmdlImporter
 			}
 		}
 
-		return CreateSteps( name, file, import, bodies, draws, resolveMaterial, resolveSurface );
+		return CreateSteps( name, file, import, bodies, draws, resolveMaterial, resolveSurface, resolveData );
 	}
 
 	// Null marks a safe pause between native operations. The last step returns the complete model.
 	static IEnumerable<Model> CreateSteps( string name, ModelFile file, ModelFile.ImportData import,
 		List<Dictionary<string, object>> bodies, List<(string Material, Action<ModelBuilder, Material> Add)> draws,
-		Func<string, Material> resolveMaterial, Func<uint, Surface> resolveSurface )
+		Func<string, Material> resolveMaterial, Func<uint, Surface> resolveSurface, Action<JsonObject> resolveData )
 	{
 		ThreadSafe.AssertIsMainThread();
 		var builder = Model.Builder.WithName( name );
@@ -115,7 +116,7 @@ internal static partial class VmdlImporter
 
 		var model = builder.CreateInternal( native =>
 		{
-			if ( file.KeyValues.Length > 0 ) WriteModelKeys( native, file.KeyValues );
+			if ( file.KeyValues.Length > 0 ) WriteModelKeys( native, file.KeyValues, resolveData );
 			AddAttachments( native, import.Attachments );
 			if ( file.MeshGroups.Count == 0 ) return;
 
@@ -333,46 +334,79 @@ internal static partial class VmdlImporter
 		return vertices;
 	}
 
-	static void WriteModelKeys( NativeEngine.ModelBuilder builder, string text )
+	static void WriteModelKeys( NativeEngine.ModelBuilder builder, string text, Action<JsonObject> resolveData )
 	{
-		// The engine converts model keys through v3 itself. CS2 and Deadlock ship v4.
-		int header = text.IndexOf( "-->", StringComparison.Ordinal );
-		if ( header < 0 || !text.AsSpan( 0, header ).Contains( "format:vmdlkeys4:", StringComparison.Ordinal ) )
+		var header = text.IndexOf( "-->", StringComparison.Ordinal );
+		var version4 = header >= 0 && text.AsSpan( 0, header ).Contains( "format:vmdlkeys4:", StringComparison.Ordinal );
+		if ( !version4 && resolveData is null )
 		{
 			builder.SetModelKeyValueText( text );
 			return;
 		}
 
-		// Read v4 as generic KV3 and transfer only the constraint types the pose solver understands.
-		if ( !text.Contains( "BoneConstraintList", StringComparison.Ordinal ) ) return;
-		// Deadlock uses the newer resource_name flag in its game data.
-		var body = text.AsSpan( header + 3 ).TrimStart().ToString().Replace( "resource_name:\"", "resource:\"" );
-		var source = NativeEngine.EngineGlue.LoadKeyValues3( body );
-		if ( source.IsNull ) return;
+		KeyValues3 data;
+		if ( version4 )
+		{
+			// The native reader supports up to v3. Normalize newer resource flags for the generic reader.
+			var body = text.AsSpan( header + 3 ).TrimStart().ToString();
+			data = NativeEngine.EngineGlue.LoadKeyValues3( body.Replace( "resource_name:\"", "resource:\"" ).Replace( "soundevent:\"", "\"" ) );
+		}
+		else
+		{
+			// Keep the format header so the same conversions run as for a native model.
+			data = NativeEngine.ModelBuilder.ReadModelKeyValues( text );
+		}
 
-		var data = KeyValues3.Create();
+		if ( data.IsNull ) return;
 		try
 		{
-			var list = source.FindMember( "BoneConstraintList" );
-			if ( list.IsNull || !list.IsArray() ) return;
-
-			var constraints = data.FindOrCreateMember( "BoneConstraintList" );
-			constraints.SetToEmptyArray();
-			for ( int i = 0; i < list.GetArrayLength(); i++ )
-			{
-				var item = list.GetArrayElement( i );
-				if ( item.GetMemberString( "_class" ) is "CPointConstraint" or "COrientConstraint" or "CQuaternionConstraint"
-					or "CAimConstraint" or "CTwistConstraint" or "CTiltTwistConstraint" or "CMorphConstraint"
-					or "CParentConstraint" or "CBoneConstraintPoseSpaceMorph" or "CBoneConstraintPoseSpaceBone" )
-					constraints.ArrayAddToTail().CopyFrom( item );
-			}
+			if ( !data.IsTable() ) return;
+			if ( version4 ) FilterConstraints( data.FindMember( "BoneConstraintList" ) );
+			if ( resolveData is not null ) ResolveGameData( data, resolveData );
 			if ( !builder.SetModelKeyValues( data ) )
-				throw new InvalidDataException( "Could not serialize model constraints." );
+				throw new InvalidDataException( "Could not serialize model game data." );
 		}
 		finally
 		{
 			data.DeleteThis();
-			source.DeleteThis();
+		}
+	}
+
+	// Only copy edited nodes back. JSON cannot represent all of the native
+	// types in animation and constraint data.
+	static void ResolveGameData( KeyValues3 keys, Action<JsonObject> resolve )
+	{
+		if ( NativeEngine.EngineGlue.KeyValues3ToJson( keys ) is not { } json || JsonNode.Parse( json ) is not JsonObject original ) return;
+		var data = original.DeepClone().AsObject();
+		resolve( data );
+
+		foreach ( var (name, node) in data )
+		{
+			if ( node is null || JsonNode.DeepEquals( node, original[name] ) ) continue;
+			var value = NativeEngine.EngineGlue.JsonToKeyValues3( node.ToJsonString() );
+			if ( value.IsNull ) throw new InvalidDataException( $"Invalid model game data for {name}." );
+			try
+			{
+				keys.FindOrCreateMember( name ).CopyFrom( value );
+			}
+			finally
+			{
+				value.DeleteThis();
+			}
+		}
+	}
+
+	static void FilterConstraints( KeyValues3 list )
+	{
+		if ( list.IsNull || !list.IsArray() ) return;
+		for ( int i = list.GetArrayLength() - 1; i >= 0; i-- )
+		{
+			var item = list.GetArrayElement( i );
+			if ( item.GetMemberString( "_class" ) is "CPointConstraint" or "COrientConstraint" or "CQuaternionConstraint"
+				or "CAimConstraint" or "CTwistConstraint" or "CTiltTwistConstraint" or "CMorphConstraint"
+				or "CParentConstraint" or "CBoneConstraintPoseSpaceMorph" or "CBoneConstraintPoseSpaceBone" )
+				continue;
+			list.ArrayRemoveMultiple( i, 1 );
 		}
 	}
 

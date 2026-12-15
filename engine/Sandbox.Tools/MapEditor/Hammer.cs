@@ -1,4 +1,4 @@
-﻿using Editor.MapDoc;
+using Editor.MapDoc;
 using Native;
 using NativeHammer;
 using System;
@@ -91,7 +91,7 @@ public static partial class Hammer
 	/// </summary>
 	internal static void UpdateActiveMaterial( NativeEngine.IMaterial material )
 	{
-		CurrentMaterial = Material.FromNative( material );
+		CurrentMaterial = EngineMaterialLoader.FromNative( material );
 	}
 
 	internal static void AssertAppValid()

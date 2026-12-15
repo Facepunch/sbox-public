@@ -1,4 +1,5 @@
 using Borealis.Source2.Models;
+using System.Text.Json.Nodes;
 using File = Borealis.Source2.Models.ModelFile;
 
 namespace Sandbox.Mounting;
@@ -10,6 +11,17 @@ public interface IModelSource : IResourceSource
 
 	/// <summary>Resolve an authored surface name hash in the model's own content.</summary>
 	Surface ResolveSurface( uint hash );
+}
+
+/// <summary>A model source that translates game-specific metadata during import.</summary>
+public interface IModelDataSource : IModelSource
+{
+	/// <summary>
+	/// Resolve game data and its dependencies before the model is created.
+	/// Only added or changed non-null top-level values are applied. Removing a top-level key
+	/// or setting it to null leaves the original value intact.
+	/// </summary>
+	void ResolveModelData( JsonObject data );
 }
 
 /// <summary>Load a compiled model or inspect and build individual draws.</summary>
@@ -29,7 +41,8 @@ public sealed class CompiledModel
 	{
 		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( source );
-		return VmdlImporter.Prepare( name, bytes, source.ReadDependency, source.ResolveMaterial, source.ResolveSurface ).Last();
+		return VmdlImporter.Prepare( name, bytes, source.ReadDependency, source.ResolveMaterial, source.ResolveSurface,
+			source is IModelDataSource resolver ? resolver.ResolveModelData : null ).Last();
 	}
 
 	/// <summary>Read a VMDL and its referenced meshes.</summary>

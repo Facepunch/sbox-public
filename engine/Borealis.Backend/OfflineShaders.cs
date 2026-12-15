@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Borealis.ShaderRuntime;
 using System.Threading;
 using System.Threading.Tasks;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Slang;
 using Borealis.Slang.Native;
 
@@ -11,10 +14,13 @@ namespace Borealis.Backend;
 
 /// <summary>
 /// Builds <c>.shader_c</c> files for engine Slang shaders, addon assets and surfaces converted from core VFX
-/// shaders. The runtime reads current offline outputs before compiling.
+/// shaders. The runtime consumes the cooked data without loading the compiler.
 /// </summary>
 public static class OfflineShaders
 {
+	// Raise when cooking metadata changes without changing the binary format.
+	internal const int CookVersion = 1;
+
 	/// <summary>
 	/// Compiles missing or stale shaders under <paramref name="game"/> in parallel. Reports progress and errors to
 	/// <paramref name="log"/> and returns the number of failed sources.
@@ -51,7 +57,7 @@ public static class OfflineShaders
 		{
 			var spent = new SlangWorkers.Tally();
 			SlangWorkers.Spent.Value = spent;
-			var result = await compiler.CompileOfflineAsync( s.Source, s.Output, log ).ConfigureAwait( false );
+			var result = await CompileArchive( compiler, s.Source, s.Output, shaders, log ).ConfigureAwait( false );
 			if ( result is OfflineResult.Compiled or OfflineResult.Failed )
 			{
 				var p = spent.Phases;
@@ -118,7 +124,100 @@ public static class OfflineShaders
 			return Task.FromResult( OfflineResult.Failed );
 		}
 
-		return compiler.CompileOfflineAsync( source, null, log );
+		return CompileArchive( compiler, source, null, Path.Combine( game, "core", "shaders" ), log );
+	}
+
+	/// <summary>The complete shader set used by the desktop drawing tier.</summary>
+	public static IReadOnlyList<string> DrawingShaders { get; } = Array.AsReadOnly( new[]
+	{
+		"ui/ui_basic.shader", "ui/ui_cssbox.shader", "ui/ui_cssbox_batched.shader", "ui/ui_text.shader",
+		"ui/ui_backdropfilter.shader", "ui/ui_filter.shader", "ui/ui_borderwrap.shader", "ui/ui_dropshadow.shader",
+		"passes/frame/downsample_cs.shader", "passes/frame/text_gpufont_cs.shader"
+	} );
+
+	/// <summary>Cook one runtime artifact; compiler records and freshness information stay in the build cache.</summary>
+	internal static async Task<OfflineResult> CompileArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log )
+	{
+		output ??= SlangOutput.PathOf( source );
+		var cacheFolder = compiler.CacheFolder ?? throw new InvalidOperationException( "Offline shader builds require a cache folder." );
+		var cacheKey = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( Path.GetFullPath( output ).Replace( '\\', '/' ) ) ) );
+		var cache = Path.Combine( cacheFolder, "archives", cacheKey + ".slangcache" );
+		Directory.CreateDirectory( Path.GetDirectoryName( cache ) );
+		var result = await compiler.CompileCacheAsync( source, cache, log, [PassModules.NoVertexWaves] ).ConfigureAwait( false );
+		if ( result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return result;
+		var stamp = cache + ".runtime";
+		var input = $"{PrecompiledShaderArchive.Version}:{CookVersion}:{Digest( cache )}";
+		if ( result == OfflineResult.UpToDate && File.Exists( output ) && File.Exists( stamp )
+			&& File.ReadAllText( stamp ) == $"{input}:{Digest( output )}" ) return result;
+		try
+		{
+			var cached = SlangOutput.At( cache ) ?? throw new InvalidDataException( "Shader build cache is missing." );
+			var sources = new ShaderSourceBundle { ApiLevel = cached.ApiLevel, Files = cached.Sources };
+			var declaration = ShaderDeclaration.Parse( ShaderFormat.ModuleText( source, File.ReadAllText( source ) ) );
+			if ( declaration.Kind == ShaderModuleKind.Pass )
+			{
+				await PassModules.ExportPrecompiled( compiler, source, output, shaderFolder, sources ).ConfigureAwait( false );
+			}
+			else
+			{
+				var compiled = declaration.Kind == ShaderModuleKind.Raw
+					? await compiler.CompileRawAsync( source ).ConfigureAwait( false )
+					: await compiler.CompileSurfaceAsync( source ).ConfigureAwait( false );
+				var surface = SurfaceShaders.ExportPrecompiled( compiled, source, compiler.IncludeFolders );
+				WriteAtomic( output, PrecompiledShaderArchive.Write( new RuntimeShader { Name = Path.GetFileName( output ), Surface = surface }, sources ) );
+			}
+			WriteAtomic( stamp, Encoding.UTF8.GetBytes( $"{input}:{Digest( output )}" ) );
+			log?.Invoke( $"{Path.GetFileName( source )}: cooked runtime shader" );
+			return OfflineResult.Compiled;
+		}
+		catch ( Exception e )
+		{
+			log?.Invoke( $"{source}: runtime shader export failed: {e}" );
+			return OfflineResult.Failed;
+		}
+	}
+
+	static string Digest( string path )
+	{
+		using var stream = File.OpenRead( path );
+		return Convert.ToHexString( SHA256.HashData( stream ) );
+	}
+
+	static void WriteAtomic( string path, byte[] data )
+	{
+		Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) ) );
+		var temporary = path + "." + Guid.NewGuid().ToString( "N" ) + ".tmp";
+		try
+		{
+			File.WriteAllBytes( temporary, data );
+			File.Move( temporary, path, overwrite: true );
+		}
+		finally
+		{
+			if ( File.Exists( temporary ) ) File.Delete( temporary );
+		}
+	}
+
+	/// <summary>Checks that every desktop drawing shader is a readable cooked runtime shader.</summary>
+	public static int VerifyDrawingShaders( string game, Action<string> log )
+	{
+		var failed = 0;
+		foreach ( var shader in DrawingShaders )
+		{
+			try
+			{
+				var path = Path.Combine( game, "core", "shaders", shader + "_c" );
+				var archive = ShaderRuntime.PrecompiledShaderArchive.Load( path );
+				if ( archive.Programs.Length == 0 || archive.Programs.Any( p => p.Variants.Length == 0 ) )
+					throw new InvalidDataException( "No executable variants" );
+			}
+			catch ( Exception e )
+			{
+				failed++;
+				log?.Invoke( $"{shader}: {e.Message}. Run SboxBuild build-shaders before publishing the launcher." );
+			}
+		}
+		return failed;
 	}
 
 	/// <summary>Removes stale <c>.slang_c</c> outputs beside shaders that compile to <c>.shader_c</c>.</summary>

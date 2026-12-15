@@ -125,6 +125,11 @@ public static class EditorScene
 	[Shortcut( "editor.save-all", "CTRL+ALT+SHIFT+S" )]
 	public static void SaveAllSessions()
 	{
+		if ( !MaterialSession.SaveAll() && MaterialSession.Unsaved.FirstOrDefault() is { } failed )
+		{
+			EditorUtility.InspectorObject = failed.Asset;
+			Log.Warning( $"Couldn't save {failed.Asset.RelativePath}: {failed.Error}" );
+		}
 		foreach ( var session in SceneEditorSession.All )
 		{
 			session.Save( false );

@@ -1,4 +1,4 @@
-﻿using Sandbox.Diagnostics;
+using Sandbox.Diagnostics;
 using System.Collections.Generic;
 using Sandbox.Tasks;
 using System.IO;
@@ -164,9 +164,11 @@ public abstract class BaseGameMount
 	}
 
 	/// <summary>
-	/// Called on startup, in parallel with other sources. Use this to check for the presence of the game on disk and
+	/// Called on startup, on a worker thread in parallel with other sources, before the mount is registered and before
+	/// its assembly's other static constructors run. Use this to check for the presence of the game on disk and
 	/// set the IsInstalled property if it is. Acquire resource indexes and persistent archive handles in <see cref="Mount"/>,
 	/// since <see cref="Shutdown"/> is only called after mounting has begun.
+	/// Do not wait for engine frames or dispatch work to the main thread from a constructor or Initialize.
 	/// </summary>
 	protected abstract void Initialize( InitializeContext context );
 

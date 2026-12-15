@@ -587,7 +587,11 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 			return;
 
 		connection.OnSessionFailed( failure );
-		Log.Warning( $"Steam session failed in lobby {Id}, peer {steamId}: {failure}" );
+		var message = $"Steam session failed in lobby {Id}, peer {steamId}: {failure}";
+		if ( connection.HasHostFallback )
+			Log.Trace( message );
+		else
+			Log.Warning( message );
 
 		// Steam starts a new session on the next send, without what the old one had in flight.
 		// A join waits on the snapshot that was in it, so it would never finish: fail it instead.

@@ -8,7 +8,7 @@ public abstract partial class Connection
 	// Owned and drained by the main thread. Workers never access the connection or transport.
 	readonly Queue<(Task<byte[][]> Packets, NetFlags Flags, bool PreparedSnapshot, string WireName)> pendingSends = new();
 	bool sendsClosed;
-	CancellationTokenSource snapshotCancellation;
+	CancellationTokenSource sendCancellation;
 	internal bool HasPendingSends => pendingSends.Count > 0;
 
 	internal void SendSnapshot<T>( SnapshotCapture capture, Func<SnapshotMsg, T> envelope, NetFlags flags )
@@ -25,7 +25,7 @@ public abstract partial class Connection
 
 		var serializer = System.TypeLibrary.CreateDetachedSerializer( typeof( T ), typeof( SnapshotMsg ),
 			typeof( SnapshotMsg.GameObjectSystemData ), typeof( ObjectCreateMsg ) );
-		var cancellation = (snapshotCancellation ??= new()).Token;
+		var cancellation = (sendCancellation ??= new()).Token;
 		var logAs = Diagnostics.DevTools.NetworkLog.LogsMessages ? Diagnostics.DevTools.NetworkLog.PeerName( this ) : null;
 		var wireName = Profiler.RecordsNetwork || NetworkDebugSystem.Collects ? typeof( T ).Name : null;
 		QueueSend( Task.Run( () =>

@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Cadeira de madeira",
     "asset.wooden_chair.description": "Uma cadeira onde te podes sentar. É feita de madeira.",
     "asset.dynamite.description": "Faz bum.",
-    "asset.entity_spawner.title": "Gerador de entidades",
-    "asset.entity_spawner.description": "Cria uma entidade programada (SENT) escolhida neste local. Pode ser ativado por um comando do jogador ou automaticamente com um temporizador.",
     "asset.bulblight.title": "Lâmpada",
     "asset.bulblight.description": "Uma luz que irradia em todas as direções",
     "asset.spotlight.title": "Projetor",

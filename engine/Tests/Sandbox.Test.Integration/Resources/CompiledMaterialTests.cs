@@ -35,10 +35,10 @@ public class CompiledMaterialTests
 		var textures = new Dictionary<string, Texture>();
 		try
 		{
-			var material = Material.FromVmat( "test/compiled_material", file, "shaders/standard.shader", texturePath =>
+			var material = EngineMaterialServices.FromVmat( "test/compiled_material", file, "shaders/standard.shader", texturePath =>
 			{
 				if ( !textures.TryGetValue( texturePath, out var texture ) )
-					textures.Add( texturePath, texture = Texture.FromVtex( read( texturePath + "_c" ) ) );
+					textures.Add( texturePath, texture = EngineTextureServices.FromVtex( read( texturePath + "_c" ) ) );
 				return texture;
 			} );
 

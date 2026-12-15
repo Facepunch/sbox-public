@@ -547,6 +547,13 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 			files.UnionWith( matcher.GetResultsInFullPath( buildArtifactsRoot ) );
 		}
 
+		// Unlike the other managed hosts, the desktop launcher is a complete native executable.
+		foreach ( var name in new[] { "sbox-launcher.exe", "sbox-launcher" } )
+		{
+			var launcher = Path.Combine( repositoryRoot, "game", name );
+			if ( File.Exists( launcher ) ) files.Add( launcher );
+		}
+
 		var binaries = files.Count;
 		files.UnionWith( GetRuntimeAssetFiles( repositoryRoot ) );
 

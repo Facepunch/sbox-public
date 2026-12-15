@@ -30,6 +30,9 @@ public static partial class Storage
 
 		void OnProgress( InstallInfo item )
 		{
+			if ( asked is null && item.BytesTotal == 0 )
+				loading?.LoadingProgress( LoadingProgress.Create( item.IsInstalled ? $"Updating '{title}'" : $"Installing '{title}'" ) );
+
 			asked ??= sw.Elapsed.TotalSeconds;
 			if ( item.BytesDownloaded > 0 ) started ??= sw.Elapsed.TotalSeconds;
 
@@ -43,6 +46,7 @@ public static partial class Storage
 
 			if ( tracked is not null )
 			{
+				tracked.IsComplete = false;
 				tracked.IsDownloading = true;
 				tracked.TotalSize = total;
 				tracked.Downloaded = (long)item.BytesDownloaded;

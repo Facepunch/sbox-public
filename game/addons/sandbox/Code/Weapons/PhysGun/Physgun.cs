@@ -764,6 +764,15 @@ public partial class Physgun : Local.IPlayerEvents
 
 		DamageBlame.Blame( _held, Owner );
 
+		// Walking resolves static contacts from the velocity before physics, discarding joint impulses near the floor.
+		if ( _held.GetComponent<PlayerController>() is { } controller )
+		{
+			controller.PreventGrounding( 0.1f );
+			var delta = GetHoldTarget().Position - _state.EndPoint;
+			controller.Body.Velocity = (delta / MathF.Max( 0.05f, Time.Delta )).ClampLength( LaunchForce );
+			return;
+		}
+
 		if ( !_hold.IsHolding )
 		{
 			var beam = !_state.Pulling;
@@ -909,7 +918,7 @@ public partial class Physgun : Local.IPlayerEvents
 		if ( go.Tags.Has( "npc" ) )
 			return;
 
-		FreezeEffect.Play( go, true, IsProxy ? null : [go] );
+		FreezeEffect.Play( go, true, BeamColor, IsProxy ? null : [go] );
 
 		if ( body.IsProxy ) return;
 
@@ -940,7 +949,7 @@ public partial class Physgun : Local.IPlayerEvents
 		if ( !IsProxy || !body.IsProxy )
 			PhysicsHold.GetConnectedBodies( body.GameObject, bodies );
 
-		FreezeEffect.Play( body.GameObject, false, IsProxy ? null : bodies.Select( x => x.GameObject ) );
+		FreezeEffect.Play( body.GameObject, false, BeamColor, IsProxy ? null : bodies.Select( x => x.GameObject ) );
 
 		if ( IsProxy && body.IsProxy ) return;
 
@@ -978,11 +987,19 @@ public partial class Physgun : Local.IPlayerEvents
 		modelPhysics.MotionEnabled = true;
 	}
 
-	[Rpc.Host( NetFlags.OwnerOnly )]
 	void Launch( Rigidbody body, Vector3 force )
 	{
 		if ( !body.IsValid() ) return;
-		if ( body.IsProxy ) return;
+
+		// Release and launch on the same machine that moves the held body.
+		using ( Rpc.FilterInclude( body.Network?.Owner ?? Connection.Host ) )
+			LaunchOnOwner( body, force );
+	}
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void LaunchOnOwner( Rigidbody body, Vector3 force )
+	{
+		if ( !body.IsValid() || body.IsProxy ) return;
 		if ( !AllowsGrab( body.GameObject ) ) return;
 
 		// We already launched.
@@ -992,6 +1009,13 @@ public partial class Physgun : Local.IPlayerEvents
 		DamageBlame.Blame( body.GameObject, Owner );
 
 		_launched = true;
+
+		if ( body.GetComponent<PlayerController>() is { } controller )
+		{
+			controller.PreventGrounding( 0.3f );
+			body.Velocity = force.Normal * LaunchForce;
+			return;
+		}
 
 		// We only hold a ragdoll's root, launch every body or the rest just drags it back.
 		if ( GetRagdoll( body ) is { } ragdoll )

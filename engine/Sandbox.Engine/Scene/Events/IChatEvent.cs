@@ -5,6 +5,7 @@
 /// to prevent the message from being delivered, or set <see cref="RecipientFilter"/>
 /// to control per-connection visibility.
 /// </summary>
+[Expose]
 public class ChatMessageEvent
 {
 	/// <summary>
@@ -29,6 +30,7 @@ public class ChatMessageEvent
 	public Func<Connection, bool> RecipientFilter { get; set; }
 }
 
+[Expose]
 public interface IChatEvent : ISceneEvent<IChatEvent>
 {
 	/// <summary>

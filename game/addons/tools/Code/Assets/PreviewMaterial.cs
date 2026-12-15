@@ -8,6 +8,12 @@ class PreviewMaterial : AssetPreview
 	SkyBox2D skyboxObject;
 
 	static readonly Model Plane = Model.Load( "models/dev/plane_blend.vmdl" );
+	static readonly Model Sphere = Model.Load( "models/dev/sphere.vmdl" );
+
+	// Thumbnails show the material flat, the inspector on a turning sphere
+	bool OnSphere => !IsRenderingThumbnail;
+
+	public override bool ToolbarOverlays => true;
 
 	public PreviewMaterial( Asset asset ) : base( asset )
 	{
@@ -42,7 +48,7 @@ class PreviewMaterial : AssetPreview
 				c.WorldPosition = new Vector3( 0, 0, 0 );
 				c.TintColor = Color.White * 0.1f;
 				var sprite = PrimaryObject.AddComponent<ModelRenderer>();
-				sprite.Model = Plane;
+				sprite.Model = OnSphere ? Sphere : Plane;
 				sprite.MaterialOverride = material;
 			}
 
@@ -61,6 +67,22 @@ class PreviewMaterial : AssetPreview
 		}
 
 		float spin = 180 * cycle;
+
+		if ( OnSphere && PrimaryObject.IsValid() && PrimaryObject.GetComponent<ModelRenderer>() is { } renderer )
+		{
+			Camera.WorldRotation = new Angles( 20, 180, 0 );
+			PrimaryObject.WorldRotation = new Angles( 0, spin, 0 );
+
+			// Fill the height: a wide preview frames by its vertical field of view
+			var bounds = renderer.Model.Bounds;
+			var radius = bounds.Size.x * 0.5f;
+			var aspect = ScreenSize.y > 0 ? MathF.Max( 1, (float)ScreenSize.x / ScreenSize.y ) : 1;
+			var halfVertical = MathF.Atan( MathF.Tan( Camera.FieldOfView.DegreeToRadian() * 0.5f ) / aspect );
+			var distance = radius * 1.15f / MathF.Sin( halfVertical );
+			Camera.WorldPosition = bounds.Center + Camera.WorldRotation.Forward * -distance;
+			return;
+		}
+
 		float pitch = 90;
 
 		Camera.WorldPosition = Vector3.Up * 300;
@@ -101,7 +123,7 @@ class PreviewMaterial : AssetPreview
 		popup.Layout.Add( ps );
 		popup.MaximumWidth = 300;
 		popup.Show();
-		popup.Position = parent.ScreenRect.TopRight - popup.Size;
+		popup.Position = parent.ScreenRect.BottomRight - new Vector2( popup.Size.x, 0 );
 		popup.ConstrainToScreen();
 	}
 }

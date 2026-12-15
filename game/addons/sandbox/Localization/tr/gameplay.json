@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Lens ve Hareket",
     "effects.group.detail_texture": "Ayrıntı ve Doku",
     "effects.group.art_styles": "Sanat Stilleri",
-    "effects.group.effects": "Efektler",
-    "freecam.title": "Serbest Kamera",
-    "freecam.timescale": "Zaman Ölçeği",
-    "freecam.smoothing": "Kamera Yumuşatma",
-    "freecam.depth_of_field": "Alan Derinliği",
-    "freecam.blur": "Bulanıklık Miktarı",
-    "freecam.focal_distance": "Odak Mesafesi",
-    "freecam.focal_range": "Odak Aralığı"
+    "effects.group.effects": "Efektler"
 }

@@ -21,6 +21,7 @@ public sealed partial class PlayerData : Component
 	{
 		// runs on join, after a host change and after loading a save
 		global::Permissions.Refresh( this );
+		RestoreSpawnCounts();
 	}
 
 	/// <summary>

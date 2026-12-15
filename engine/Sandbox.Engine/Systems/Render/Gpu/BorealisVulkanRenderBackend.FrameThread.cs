@@ -259,9 +259,18 @@ internal sealed partial class BorealisVulkanRenderBackend
 	{
 		MainWaits++;
 		var waitStart = ThreadSafe.IsMainThread ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-		using ( Sandbox.Rendering.RenderSync.RenderWait() )
-		using ( MainWaitTiming.Scope() )
-			BorealisVulkanFrameThread.WaitWithoutSyncContext( drawn, LongWait, "render", ref warnedLongWait );
+		// The render thread's draw may acquire the window's image itself (not ahead): that part is presentation waiting
+		var joining = FramePacingWait.Join( frameThread?.SwapChainWait );
+		try
+		{
+			using ( Sandbox.Rendering.RenderSync.RenderWait() )
+			using ( MainWaitTiming.Scope() )
+				BorealisVulkanFrameThread.WaitWithoutSyncContext( drawn, LongWait, "render", ref warnedLongWait );
+		}
+		finally
+		{
+			joining.End();
+		}
 		if ( waitStart != 0 )
 			BorealisVulkanFrameLatency.Joined( Application.FrameCount, System.Diagnostics.Stopwatch.GetElapsedTime( waitStart ).TotalMilliseconds );
 	}

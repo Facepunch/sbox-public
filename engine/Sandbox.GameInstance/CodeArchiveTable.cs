@@ -35,7 +35,7 @@ internal sealed class CodeArchiveTable() : StringTable( "CodeArchive", true )
 			var bytes = loaded.FirstOrDefault( a => a.Name == entry.Name )?.CodeArchiveBytes;
 			if ( bytes is null || Crc64.FromBytes( bytes ) != entry.Checksum )
 			{
-				bytes = await host.SendRequest( new RequestCodeArchive( entry.Name, entry.Checksum ) ).WaitAsync( token ) as byte[];
+				bytes = await host.SendRequest( new RequestCodeArchive( entry.Name, entry.Checksum ), token ) as byte[];
 
 				// A live update or removal takes precedence over an outstanding request.
 				if ( !IsPending( entry ) ) continue;

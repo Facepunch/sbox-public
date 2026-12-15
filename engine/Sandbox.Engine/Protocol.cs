@@ -8,15 +8,16 @@ public static class Protocol
 	/// <summary>
 	/// We cannot play packages with an Api version higher than this.
 	/// </summary>
-	public static int Api => 39;
+	public static int Api => 40;
 
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1131;
+	public static int Network => 1132;
 }
 
 // Api Versions
+// 40. 14 December 2026 - UI and graphics assembly split: Panel.Scene/GameObject are extension properties, the obsolete Panel.Scene setter is removed; IPanelDraw uses PaintCommandList and PaintMipmapFilter
 // 39. 10 December 2026 - Sandboxed .NET runtime: packages are recompiled against the real framework types, the Safe* wrappers are gone
 // 38. 09 December 2026 - Security hardening: framework base class allow-list, extern members, safe OfType and compression streams
 // 37. 04 December 2026 - Scene load rework
@@ -40,6 +41,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1132. 14 December 2026 - Network file requests carry a source, revision, offset and manifest checksum
 // 1131. 8 December 2026 - LoadSceneBeginMsg carries the load target; scene snapshots carry the scene's name; LoadSceneSnapshotMsg carries the host's map
 // 1130. 8 December 2026 - Snapshots reference blobs from mounted files instead of sending them
 // 1129. 6 December 2026 - Snapshots carry the age of fixed-step transforms

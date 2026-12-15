@@ -8,6 +8,9 @@ namespace Sandbox;
 
 internal static partial class PackageManager
 {
+	internal static NetworkAssetMount GameAssets => Application.GamePackage is { InstallsFromWorkshop: true } game
+		? Find( game.FullIdent, exactName: true )?.NetworkAssets : null;
+
 	/// <summary>
 	/// Describes a package that is currently mounted. Mounted packages are shared between client, server and editor.
 	/// We keep track of which host is using which package using Tags.
@@ -22,17 +25,19 @@ internal static partial class PackageManager
 		/// </summary>
 		BaseFileSystem ContentFileSystem { get; set; }
 
+		internal NetworkAssetMount NetworkAssets => (ContentFileSystem as WorkshopFileSystem)?.Assets;
+
 		public BaseFileSystem AssemblyFileSystem { get; private set; }
 
 		/// <summary>
 		/// The project settings folder
 		/// </summary>
-		public BaseFileSystem ProjectSettings { get; private set; }
+		public BaseFileSystem ProjectSettings { get; private set; } = new AggregateFileSystem();
 
 		/// <summary>
 		/// The project's localization folder
 		/// </summary>
-		public BaseFileSystem Localization { get; private set; }
+		public BaseFileSystem Localization { get; private set; } = new AggregateFileSystem();
 
 		public HashSet<string> Tags { get; } = new( StringComparer.OrdinalIgnoreCase );
 
@@ -51,10 +56,8 @@ internal static partial class PackageManager
 				o.FileSystem.Mount( localPackage.Project.CodeFileSystem );
 				o.FileSystem.Mount( localPackage.Project.AssetsFileSystem );
 
-				o.ProjectSettings = new AggregateFileSystem();
 				o.ProjectSettings.Mount( localPackage.Project.ProjectSettingsFileSystem );
 
-				o.Localization = new AggregateFileSystem();
 				o.Localization.Mount( localPackage.Project.LocalizationFileSystem );
 
 				o.AssemblyFileSystem = new AggregateFileSystem();
@@ -160,6 +163,17 @@ internal static partial class PackageManager
 			Tags.Remove( tag );
 		}
 
+		BaseFileSystem localizationFolder, settingsFolder;
+
+		// A host revision can add the first file in either folder after installation.
+		internal void MountDataFolders()
+		{
+			if ( localizationFolder is null && FileSystem.DirectoryExists( "localization" ) )
+				localizationFolder = Localization.CreateAndMount( FileSystem, "localization" );
+			if ( settingsFolder is null && FileSystem.DirectoryExists( "ProjectSettings" ) )
+				settingsFolder = ProjectSettings.CreateAndMount( FileSystem, "ProjectSettings" );
+		}
+
 		/// <summary>
 		/// Set the filesystem up from this downloaded asset
 		/// </summary>
@@ -184,25 +198,7 @@ internal static partial class PackageManager
 			FileSystem = new AggregateFileSystem();
 			FileSystem.Mount( ContentFileSystem );
 
-			//
-			// Mount localization data from this package
-			//
-			Localization = new AggregateFileSystem();
-			if ( FileSystem.DirectoryExists( "localization" ) )
-			{
-				// Mount as a subsystem of the package's FileSystem
-				Localization.Mount( FileSystem.CreateSubSystem( "localization" ) );
-			}
-
-			//
-			// Same for ProjectSettings. Empty if the package hasn't got the folder, so callers get
-			// a filesystem with nothing in it rather than a null.
-			//
-			ProjectSettings = new AggregateFileSystem();
-			if ( FileSystem.DirectoryExists( "ProjectSettings" ) )
-			{
-				ProjectSettings.Mount( FileSystem.CreateSubSystem( "ProjectSettings" ) );
-			}
+			MountDataFolders();
 
 			AssemblyFileSystem = new AggregateFileSystem();
 			if ( Package.TypeName is not ("game" or "tool") )
@@ -417,7 +413,13 @@ internal static partial class PackageManager
 		/// <see cref="AssemblyFileSystem"/>, matching how <see cref="DownloadCompiledDllAsync"/>
 		/// exposes backend dlls, so the normal load path picks them up.
 		/// </summary>
-		internal async Task<bool> CompileCodeArchive()
+		internal Task<bool> CompileCodeArchive()
+		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not compile package code." );
+			return CompileCodeArchiveCore();
+		}
+
+		async Task<bool> CompileCodeArchiveCore()
 		{
 			// get all the code archives
 			var codeArchives = FileSystem.FindFile( "/", "*.cll", true ).ToArray();
@@ -553,6 +555,9 @@ internal static partial class PackageManager
 
 			// Ours as well - for a local package these are wrappers around the project's
 			// filesystems, and the project keeps those
+			settingsFolder?.Dispose();
+			localizationFolder?.Dispose();
+			settingsFolder = localizationFolder = null;
 			ProjectSettings?.Dispose();
 			ProjectSettings = null;
 
@@ -586,6 +591,8 @@ internal static partial class PackageManager
 
 		public Microsoft.CodeAnalysis.PortableExecutableReference Lookup( string reference )
 		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not resolve compiler references." );
+
 			// we can't do anything unless it's in a package
 			if ( !reference.StartsWith( "package." ) )
 				return default;

@@ -2,11 +2,25 @@
 
 @mixin component-theme
 {
+    // The portrait stays in view while the morphs scroll. The fills-sheet class has UISheet give it the host's height.
     FacePoseEditor
     {
         flex-direction: column;
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-height: 0;
         gap: 2px;
         width: 100%;
+
+        .morph-list
+        {
+            @include ui-scroll-column;
+            flex-grow: 1;
+            min-height: 0;
+            gap: 2px;
+            // its scrollbar sits in the host's empty gutter
+            margin-right: -10px;
+        }
 
         .pose-actions
         {

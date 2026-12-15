@@ -30,7 +30,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var info = gpu.InfoOf( handle );
 		if ( mip < 0 ) return false;
 
-		var pixel = NativeEngine.ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+		var pixel = TextureDataSize.GetBytes( 1, 1, 1, 1, format );
 		if ( pixel <= 0 ) return false;
 		stride = stride > 0 ? stride : destination.w * pixel;
 
@@ -87,7 +87,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( list is not null ) return false;
 		if ( source.Width != destination.Width || source.Height != destination.Height ) return false;
 
-		var pixel = NativeEngine.ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+		var pixel = TextureDataSize.GetBytes( 1, 1, 1, 1, format );
 		var slices = Math.Max( info.Depth >> mip, 1 );
 		int width = Math.Max( info.Width >> mip, 1 ), height = Math.Max( info.Height >> mip, 1 );
 		if ( pixel <= 0 || mip < 0 || mip >= info.Mips || ReadFormatOf( info.Format ) is not { } read ) return false;
@@ -279,7 +279,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// Returns false if the texture exceeds what a single readback buffer can hold. Optional <paramref name="onDrop"/> runs
 	/// if the backend is disposed before the readback completes.
 	/// </summary>
-	internal bool ReadTextureAsync( Texture texture, AsyncGPUReadback.BufferReadDelegate callback, Action onDrop = null )
+	internal bool ReadTextureAsync( Texture texture, BufferReadCallback callback, Action onDrop = null )
 	{
 		_ = Recording;
 		var handle = TextureOf( texture );

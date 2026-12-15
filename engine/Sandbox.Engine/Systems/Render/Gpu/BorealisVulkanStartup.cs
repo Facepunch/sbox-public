@@ -31,6 +31,8 @@ internal static class BorealisVulkanStartup
 			// Logged as text: the crash report above is its report, not one of the managed exception reporter's as well
 			Log.Error( e is GpuException ? $"Borealis.Vulkan couldn't start: {failure.Message}" : $"Borealis.Vulkan couldn't start: {e}" );
 
+			if ( Application.IsManagedOnly ) throw;
+
 			EngineGlobal.Plat_MessageBox( "Unable to Start Game", PlayerMessage( failure ) );
 			EngineGlobal.Plat_ExitProcess( 1 );
 			throw;

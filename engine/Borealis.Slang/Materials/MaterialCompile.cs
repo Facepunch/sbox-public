@@ -24,6 +24,9 @@ public sealed class MaterialCompile
 	/// <summary>Every texture the material references (<c>.vtex</c>, relative): what it loads with it.</summary>
 	public IReadOnlyList<string> Textures { get; init; }
 
+	/// <summary>Each texture variable the material sets (<c>g_tColor</c>) and the texture it's set to (<c>.vtex</c>, relative).</summary>
+	public IReadOnlyList<(string Name, string Path)> Variables { get; init; } = [];
+
 	/// <summary>Compiled textures the material names directly (<c>g_tColor "x.vtex_c"</c>), by their source (<c>.vtex</c>): read before it compiles.</summary>
 	public IReadOnlyList<string> Prerequisites { get; init; }
 
@@ -223,6 +226,7 @@ public sealed class MaterialCompile
 			Data = kv.ToString(),
 			Generated = generated,
 			Textures = [.. textures.Select( t => t.Path ).Distinct( StringComparer.OrdinalIgnoreCase )],
+			Variables = textures,
 			Prerequisites = prerequisites,
 			VertexSignature = VertexSignatureText( inputs.VertexInputs ),
 		};

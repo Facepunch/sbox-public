@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Borealis.Slang;
 
-/// <summary>What <see cref="SlangCompiler.CompileOfflineAsync"/> did with a source.</summary>
+/// <summary>What <see cref="SlangCompiler.CompileCacheAsync"/> did with a source.</summary>
 public enum OfflineResult
 {
 	/// <summary>Its offline compile was made from this source and compiler already: nothing to do.</summary>
@@ -16,7 +16,7 @@ public enum OfflineResult
 	/// <summary>Not a module this compiles (a library module, a <c>.slangh</c>-style include).</summary>
 	Skipped,
 
-	/// <summary>Some of it didn't compile; what did is written, the rest compiles in game.</summary>
+	/// <summary>Some stages failed; partial compiler cache data may be retained, but no runtime artifact is published.</summary>
 	Failed,
 }
 
@@ -24,17 +24,17 @@ public sealed partial class SlangCompiler
 {
 	/// <summary>
 	/// Compile every surface or raw pass, or each pass-module variant with an allowed combination and an entry point.
-	/// The default archive path appends <c>_c</c> to the full source filename.
+	/// The output is a private build-cache record, never a runtime <c>.shader_c</c>.
 	/// </summary>
 	/// <remarks>
 	/// Each <paramref name="vertexDefines"/> entry adds a pass-module vertex variant with that define set to 1.
 	/// </remarks>
-	public async Task<OfflineResult> CompileOfflineAsync( string source, string output = null, Action<string> log = null, IReadOnlyList<string> vertexDefines = null )
+	internal async Task<OfflineResult> CompileCacheAsync( string source, string output, Action<string> log = null, IReadOnlyList<string> vertexDefines = null )
 	{
 		vertexDefines ??= [];
 		// Use on-disk casing so the asset system and project scan embed identical source paths.
 		source = OnDiskCasing( Path.GetFullPath( source ) );
-		output ??= SlangOutput.PathOf( source );
+		ArgumentException.ThrowIfNullOrEmpty( output );
 		// A VFX .shader compiles as the module it converts to; one the converter refuses fails with its reason
 		string text;
 		try
@@ -300,7 +300,7 @@ public sealed partial class SlangCompiler
 		?? Path.GetDirectoryName( source );
 
 	/// <summary>
-	/// The combinations of a pass module's combos that <see cref="CompileOfflineAsync"/> compiles for a stage: one mode at a
+	/// The combinations of a pass module's combos that <see cref="CompileCacheAsync"/> compiles for a stage: one mode at a
 	/// time and only a mode some draw has (<see cref="Drawable"/>), what the rules allow, with an entry point.
 	/// </summary>
 	public static IEnumerable<Dictionary<string, int>> OfflineCombinations( PassModule module, StageKind stage ) =>

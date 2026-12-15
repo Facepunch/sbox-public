@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace EngineTests;
 
@@ -845,6 +846,82 @@ public class BorealisVulkanTexturesTest
 		Assert.AreEqual( 0, borealis.ValidationErrors );
 	}
 
+	[UnsafeAccessor( UnsafeAccessorKind.Field, Name = "frameSwitch" )]
+	static extern ref object FrameSwitch( global::Borealis.Vulkan.Device device );
+
+	[TestMethod]
+	public void WaitingToRegisterUploadsDoesNotLoseQueuedTextureUpdates()
+	{
+		RequireVulkan();
+		using var backend = BorealisVulkanRenderBackend.Create( validation: true );
+		using var screen = Texture.Create( 256, 192, ImageFormat.RGBA8888 ).WithDynamicUsage().Finish();
+		using var outer = Texture.Create( 8, 8, ImageFormat.RGBA8888 ).WithDynamicUsage().Finish();
+		var picture = Pixels( 256, 192, ( _, _ ) => new Color32( 10, 20, 30, 255 ) );
+		var pixels = Pixels( 8, 8, ( _, _ ) => new Color32( 40, 50, 60, 255 ) );
+		backend.Update( screen, picture, 0, 0, 0, 256, 192, 1 );
+		backend.Update( outer, pixels, 0, 0, 0, 8, 8, 1 );
+		backend.NextFrame();
+		picture[0] = 100;
+		pixels[0] = 200;
+
+		// Hold the lock BeginList takes to register its recording. The game's context pumps
+		// continuations during contended waits, including uploads of worker-rendered pictures.
+		var gate = FrameSwitch( backend.Device );
+		using var held = new ManualResetEventSlim();
+		using var release = new ManualResetEventSlim();
+		var holder = new Thread( () =>
+		{
+			lock ( gate )
+			{
+				held.Set();
+				release.Wait( 150 );
+			}
+		} );
+		var previous = SynchronizationContext.Current;
+		var context = new Sandbox.Tasks.ExpirableSynchronizationContext( false );
+		bool updated = false;
+		holder.Start();
+		try
+		{
+			held.Wait();
+			SynchronizationContext.SetSynchronizationContext( context );
+			context.Post( _ =>
+			{
+				release.Set();
+				updated = backend.Update( screen, picture, 0, 0, 0, 256, 192, 1 );
+			}, null );
+			Assert.IsTrue( backend.Update( outer, pixels, 0, 0, 0, 8, 8, 1 ) );
+			Assert.AreSame( context, SynchronizationContext.Current );
+			Assert.IsFalse( updated, "The queued update ran inside the device wait" );
+			context.ProcessQueue();
+			Assert.IsTrue( updated );
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext( previous );
+			release.Set();
+			holder.Join();
+		}
+
+		// Even unrelated textures destroyed in later frames wait for an orphaned recording.
+		const int side = 1024;
+		const int bytes = side * side * 4;
+		for ( int i = 0; i < 4; i++ )
+		{
+			using var temporary = Texture.Create( side, side, ImageFormat.RGBA8888 ).WithData( new byte[bytes] ).Finish();
+			backend.TextureOf( temporary );
+			backend.Release( temporary );
+			backend.NextFrame();
+		}
+
+		backend.Device.WaitIdle();
+		for ( int i = 0; i < 8; i++ ) backend.NextFrame();
+		Assert.IsTrue( backend.Device.RetiringBytes < bytes, $"{backend.Device.RetiringBytes} bytes still retiring" );
+		Assert.AreEqual( new Color32( 100, 20, 30, 255 ), backend.ReadPixels( screen )[0] );
+		Assert.AreEqual( new Color32( 200, 50, 60, 255 ), backend.ReadPixels( outer )[0] );
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
 	/// <summary>
 	/// A list of uploads the device recycled unsubmitted (its frame's slot came round again while it was still recording)
 	/// is given up: the next write begins a new list and reaches the buffer, rather than every write and every frame after
@@ -1035,7 +1112,7 @@ public class BorealisVulkanTexturesTest
 			using var bound = (Borealis.Backend.BackendTexture)borealis.BorealisViewOf( copy );
 			Assert.AreSame( stream.Content, bound.Stream.Content );
 			Assert.IsTrue( bound.Stream.ResidentTop > 0 );
-			using var full = Texture.FromVtex( stream.Content.Read( stream.Path ) );
+			using var full = EngineTextureServices.FromVtex( stream.Content.Read( stream.Path ) );
 			Assert.AreEqual( full.GetPixel( 7, 3 ), copy.GetPixel( 7, 3 ), "readback includes nonresident detail" );
 			copy.Clear( Color.Red );
 			Assert.IsNull( TextureStreamSource.SourceOf( copy ) );

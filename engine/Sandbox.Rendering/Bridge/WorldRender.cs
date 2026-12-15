@@ -245,6 +245,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		// A reload writes the objects drawing what it changed again, and so does a model finishing loading
 		using ( Borealis.Zones.WorldLoaded.Start() )
 		{
+			CheckDecalSheets();
 			CheckReloads();
 			CheckLoaded();
 		}
@@ -292,6 +293,25 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		SweepCaches( frame );
 	}
 
+	int sheetGeneration = RenderBackend.Default.SheetGeneration;
+
+	// Static decals keep their sheet rows between frames. The cache can reuse those rows even when no decal changed.
+	void CheckDecalSheets()
+	{
+		var generation = RenderBackend.Default.SheetGeneration;
+		if ( generation == sheetGeneration ) return;
+		sheetGeneration = generation;
+
+		lock ( source.InternalSceneObjects )
+		{
+			foreach ( var sceneObject in source.InternalSceneObjects )
+			{
+				if ( sceneObject is DecalSceneObject && Find( sceneObject ) is DecalObject { SheetData.w: > 0 } )
+					Later( sceneObject, SceneObjectChange.Settings );
+			}
+		}
+	}
+
 	// The frame the sync point last wrote the world in (Sync)
 	ulong syncedFrame;
 
@@ -306,7 +326,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 	{
 		get
 		{
-			if ( lingering.Count > 0 ) return true;
+			if ( lingering.Count > 0 || sheetGeneration != RenderBackend.Default.SheetGeneration ) return true;
 			lock ( gate ) return made.Count + gone.Count + later.Count > 0;
 		}
 	}

@@ -7,6 +7,9 @@ namespace Borealis.Vulkan;
 /// </summary>
 public static class ShaderAbi
 {
+	/// <summary>The globals member prefix for dynamic combos evaluated at run time.</summary>
+	public const string RuntimeComboPrefix = "__combo_";
+
 	/// <summary>Vertex (and compute) shader resources: each stage's resources without an explicit space.</summary>
 	public const int VertexSet = 0;
 

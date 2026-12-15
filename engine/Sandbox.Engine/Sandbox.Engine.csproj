@@ -27,6 +27,8 @@
 
 
 	<ItemGroup>
+		<ProjectReference Include="../Sandbox.Desktop/Sandbox.Desktop.csproj" />
+		<ProjectReference Include="../Sandbox.Projects/Sandbox.Projects.csproj" />
 		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.28" />
 		<PackageReference Include="Facepunch.Breen" Version="1.0.15" />
 		<PackageReference Include="Fleck" Version="1.2.0" />
@@ -51,6 +53,8 @@
 		<ProjectReference Include="../Sandbox.CodeUpgrader/Sandbox.CodeUpgrader.csproj" />
 		<ProjectReference Include="../Sandbox.Compiling/Sandbox.Compiling.csproj" />
 		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
+		<ProjectReference Include="../Sandbox.Graphics/Sandbox.Graphics.csproj" />
+		<ProjectReference Include="../Sandbox.UI/Sandbox.UI.csproj" />
 		<ProjectReference Include="../Sandbox.Hotload/Sandbox.Hotload.csproj" />
 		<ProjectReference Include="../Sandbox.Layout/Sandbox.Layout.csproj" />
 		<ProjectReference Include="../Sandbox.Navigation/Sandbox.Navigation.csproj" />
@@ -79,20 +83,6 @@
 		</ItemGroup>
 	</Target>
 
-	<ItemGroup>
-		<Compile Update="Systems\UI\Styles\BaseStyles.Generated.cs">
-			<DependentUpon>BaseStyles.Generated.tt</DependentUpon>
-			<DesignTime>True</DesignTime>
-			<AutoGen>True</AutoGen>
-		</Compile>
-	</ItemGroup>
-
-	<ItemGroup>
-		<None Update="Systems\UI\Styles\BaseStyles.Generated.tt">
-			<LastGenOutput>BaseStyles.Generated.cs</LastGenOutput>
-			<Generator>TextTemplatingFileGenerator</Generator>
-		</None>
-	</ItemGroup>
 
 	<ItemGroup>
 		<Service Include="{508349b6-6b84-4df5-91f0-309beebad82d}" />

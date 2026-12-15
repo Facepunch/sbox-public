@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Holzstuhl",
     "asset.wooden_chair.description": "Ein Stuhl zum Sitzen. Er besteht aus Holz.",
     "asset.dynamite.description": "Das macht bumm.",
-    "asset.entity_spawner.title": "Entitätenerzeuger",
-    "asset.entity_spawner.description": "Erzeugt hier eine ausgewählte skriptgesteuerte Entität (SENT). Auslösbar durch Spielereingabe oder automatisch per Timer.",
     "asset.bulblight.title": "Glühbirne",
     "asset.bulblight.description": "Ein Licht, das in alle Richtungen strahlt",
     "asset.spotlight.title": "Scheinwerfer",

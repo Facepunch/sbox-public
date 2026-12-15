@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "เก้าอี้ไม้",
     "asset.wooden_chair.description": "เก้าอี้ที่นั่งได้ ทำจากไม้",
     "asset.dynamite.description": "มันดังตูม",
-    "asset.entity_spawner.title": "ตัวสร้างเอนทิตี",
-    "asset.entity_spawner.description": "สร้างเอนทิตีสคริปต์ที่เลือกตรงนี้ สั่งได้ด้วยอินพุตผู้เล่นหรืออัตโนมัติตามเวลา",
     "asset.bulblight.title": "หลอดไฟ",
     "asset.bulblight.description": "แสงที่ส่องออกทุกทิศทาง",
     "asset.spotlight.title": "ไฟสปอตไลต์",

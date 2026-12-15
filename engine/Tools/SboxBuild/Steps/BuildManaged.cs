@@ -23,15 +23,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				Log.Info( "Skipping dotnet clean as cleanBuild is false." );
 			}
 
-			Log.Info( "Step 2: Dotnet Restore" );
-			BuildDisplay.Status( "Restore managed dependencies" );
-			if ( !Utility.RunDotnetCommand( engineDir, "restore" ) )
-				return ExitCode.Failure;
-
-			// CodeGen is built by the solution build below (Sandbox.Engine references it). Building it
-			// on its own first was a second, Debug build of the whole engine.
-
-			Log.Info( "Step 4: Clear managed folder" );
+			Log.Info( "Step 2: Clear managed folder" );
 			BuildDisplay.Status( "Clear managed output" );
 			string managedDir = Path.Combine( rootDir, "game", "bin", "managed" );
 			if ( Directory.Exists( managedDir ) )
@@ -60,7 +52,8 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 			if ( Directory.Exists( readyToRunDir ) )
 				Directory.Delete( readyToRunDir, true );
 
-			Log.Info( "Step 5: Build Managed" );
+			// dotnet build restores the solution with the same configuration it compiles.
+			Log.Info( "Step 3: Build Managed" );
 			BuildDisplay.Status( "Build managed engine" );
 			if ( !Utility.RunDotnetCommand( engineDir, "build -c Release Sandbox-Engine.slnx -p:TreatWarningsAsErrors=true" ) )
 				return ExitCode.Failure;
@@ -70,7 +63,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				: null;
 			if ( launcherRid is not null )
 			{
-				Log.Info( $"Step 6: Publish {launcherRid} framework-dependent single-file launchers" );
+				Log.Info( $"Step 4: Publish {launcherRid} launchers (NativeAOT desktop, framework-dependent game hosts)" );
 				var publishRoot = Path.Combine( Path.GetTempPath(), $"sbox-launchers-{Guid.NewGuid():N}" );
 				Directory.CreateDirectory( publishRoot );
 				var completedLaunchers = 0;
@@ -86,8 +79,19 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				};
 				BuildDisplay.Progress( completedLaunchers, launcherProjects.Length );
 
-				foreach ( var project in launcherProjects )
+				// Each launcher has its own obj and publish directory. Their shared references were
+				// built above, so neither restore nor publish should traverse those projects again.
+				Parallel.ForEach( launcherProjects, project =>
 				{
+					if ( project == "StandaloneTest/Sbox-Launcher.csproj" )
+					{
+						BuildDisplay.Detail( "Publish NativeAOT launcher" );
+						if ( !BuildLauncher.Publish( launcherRid, Path.Combine( rootDir, "game" ) ) )
+							throw new InvalidOperationException( "Failed to publish NativeAOT launcher" );
+						BuildDisplay.Progress( Interlocked.Increment( ref completedLaunchers ), launcherProjects.Length );
+						return;
+					}
+
 					var output = Path.Combine( publishRoot, Path.GetFileNameWithoutExtension( project ) );
 					var launcherDir = Path.Combine( engineDir, "Launcher" );
 					BuildDisplay.Detail( $"Restore {project}" );
@@ -96,25 +100,24 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 					// (AppHostRelativeDotNet, set by Launcher/GameDotNet.targets for restore and publish alike).
 					if ( !Utility.RunDotnetCommand( launcherDir,
 						$"restore {project} -r {launcherRid} -p:Configuration=Release -p:SelfContained=false -p:RestoreRecursive=false" ) )
-						return ExitCode.Failure;
+						throw new InvalidOperationException( $"Failed to restore {project}" );
 
 					BuildDisplay.Detail( $"Publish {project}" );
 					if ( !Utility.RunDotnetCommand( launcherDir,
 						$"publish {project} -c Release -r {launcherRid} -p:SelfContained=false -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:BuildProjectReferences=false --no-restore -o \"{output}\"" ) )
-						return ExitCode.Failure;
+						throw new InvalidOperationException( $"Failed to publish {project}" );
 
 					var name = project switch
 					{
 						"Sbox/Sbox.csproj" => "sbox",
 						"SboxDev/Sbox-Dev.csproj" => "sbox-dev",
-						"StandaloneTest/Sbox-Launcher.csproj" => "sbox-launcher",
 						"SboxServer/Sbox-Server.csproj" => "sbox-server",
 						_ => "benchmark"
 					};
 					var extension = OperatingSystem.IsWindows() ? ".exe" : "";
 					File.Copy( Path.Combine( output, name + extension ), Path.Combine( rootDir, "game", name + extension ), true );
-					BuildDisplay.Progress( ++completedLaunchers, launcherProjects.Length );
-				}
+					BuildDisplay.Progress( Interlocked.Increment( ref completedLaunchers ), launcherProjects.Length );
+				} );
 
 				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
 				{
@@ -153,6 +156,12 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				BuildDisplay.Status( "Remove old launcher files" );
 				var staleFiles = new[] { "sbox", "sbox-dev", "sbox-launcher", "sbox-server", "benchmark" }
 					.SelectMany( name => new[] { $"{name}.dll", $"{name}.runtimeconfig.json" } )
+					// Older desktop launcher builds copied these managed dependencies into the game root.
+					.Concat( new[]
+					{
+						"Borealis.Content", "Borealis.Drawing", "Borealis.Sdl", "Borealis.ShaderRuntime", "Borealis.Shaders",
+						"Borealis.Vulkan", "Sandbox.Layout", "Sandbox.Reflection", "Topten.RichTextKit"
+					}.SelectMany( name => new[] { $"{name}.dll", $"{name}.pdb", $"{name}.xml" } ) )
 					// sbox-standalone belongs in bin/managed; a copy in the root would match the depot's *.exe
 					.Concat( ["sbox-standalone", "sbox-standalone.exe", "sbox-standalone.dll", "sbox-standalone.runtimeconfig.json"] )
 					// sbox-profiler was removed
@@ -167,7 +176,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 
 			if ( OperatingSystem.IsMacOS() )
 			{
-				Log.Info( "Step 6: Wrap the game and editor in macOS app bundles" );
+				Log.Info( "Step 4: Wrap the game and editor in macOS app bundles" );
 				BuildDisplay.Status( "Create app bundles" );
 				foreach ( var (name, displayName, identifier, icon) in new[]
 				{
@@ -292,7 +301,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 	/// </summary>
 	private static bool StageLinuxRuntime( string rootDir )
 	{
-		Log.Info( "Step 7: Add app-local ICU to the .NET runtime in game/bin/dotnet" );
+		Log.Info( "Step 5: Add app-local ICU to the .NET runtime in game/bin/dotnet" );
 		BuildDisplay.Status( "Add ICU to the .NET runtime" );
 
 		try

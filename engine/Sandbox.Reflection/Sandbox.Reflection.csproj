@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <VersionPrefix>1.0.1</VersionPrefix>
@@ -26,7 +26,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" />
-    <ProjectReference Include="..\Sandbox.Hotload\Sandbox.Hotload.csproj" />
     <ProjectReference Include="..\Sandbox.System\Sandbox.System.csproj" />
   </ItemGroup>
   

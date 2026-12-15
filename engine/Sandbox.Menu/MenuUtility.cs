@@ -167,9 +167,9 @@ public static partial class MenuUtility
 	/// </summary>
 	public static string GetClipboardText()
 	{
-		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
+		if ( !Borealis.Sdl.SdlApi.HasClipboardText() ) return null;
 
-		return NativeEngine.Sdl.GetClipboardText();
+		return Borealis.Sdl.SdlApi.GetClipboardText();
 	}
 
 	/// <summary>
@@ -553,20 +553,30 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Keep the startup screen up, showing this status, while something is about to appear, so it doesn't pop in
-	/// once the startup screen has faded. Dispose the returned hold once it's there.
+	/// Kept for menus built against it: the startup splash no longer waits for anything but the shell
+	/// (<see cref="MarkStartupMenuFrame"/>), so this holds nothing up.
 	/// </summary>
-	public static IDisposable HoldStartupScreen( string status ) => StartupScreen.HoldFor( status );
+	public static IDisposable HoldStartupScreen( string status ) => NoHold.Instance;
+
+	sealed class NoHold : IDisposable
+	{
+		public static readonly NoHold Instance = new();
+		public void Dispose() { }
+	}
 
 	/// <summary>
-	/// The engine is waiting for the first usable platform menu frame.
+	/// The engine is waiting for the first usable platform menu frame: the startup splash covers the window until then.
 	/// </summary>
-	public static bool WaitingForStartupMenu => Bootstrap.StartupMenu is not null;
+	public static bool WaitingForStartupMenu => StartupReadiness.IsCovering || Bootstrap.StartupMenu is not null;
 
 	/// <summary>
-	/// The platform dock is visible and accepts input on this frame, subject to the startup splash.
+	/// The platform dock is visible and accepts input on this frame: the startup splash goes, and this frame is the first shown.
 	/// </summary>
-	public static void MarkStartupMenuFrame() => Bootstrap.StartupMenu?.ShellReady( Application.FrameCount );
+	public static void MarkStartupMenuFrame()
+	{
+		StartupReadiness.MarkShellReady( Application.FrameCount );
+		Bootstrap.StartupMenu?.ShellReady( Application.FrameCount );
+	}
 }
 
 /// <summary>

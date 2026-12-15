@@ -281,28 +281,6 @@ public sealed partial class SlangCompiler
 	}
 }
 
-/// <summary>One stage of a pass module, compiled for some combo values.</summary>
-public sealed class CompiledPassStage
-{
-	/// <summary>The stage: SPIR-V, bindings, <c>$Globals</c>, vertex inputs, specialization constants.</summary>
-	public CompiledStage Stage { get; init; }
-
-	/// <summary>Thread group size of a compute stage; zeros otherwise.</summary>
-	public (int X, int Y, int Z) ThreadGroupSize { get; init; }
-
-	/// <summary>Every file the compile read.</summary>
-	public IReadOnlyList<string> Dependencies { get; init; } = [];
-
-	/// <summary>Compile time, or the cache lookup's.</summary>
-	public double Milliseconds { get; init; }
-
-	/// <summary>Whether it came from the compiler's disk cache.</summary>
-	public bool FromCache { get; init; }
-
-	/// <summary>Whether it came from its module's offline compile (<see cref="SlangOutput"/>), which build-shaders makes.</summary>
-	public bool Offline { get; init; }
-}
-
 /// <summary>
 /// Compiled pass stages on disk, one file per stage and combo values: used while the compiler, the module's text and
 /// every file the compile read are as they were.
@@ -379,7 +357,7 @@ internal static class PassCache
 	internal static string Key( string slangDirectory, string key, PassModule module ) => CompileCache.Hash( $"{Format}|{CompileCache.Identity( slangDirectory )}|{key}|{module.Text}" );
 
 	static string Place( string folder, string key, PassModule module ) =>
-		Path.Combine( folder, $"{Path.GetFileNameWithoutExtension( module.Path )}.{CompileCache.Hash( $"{Path.GetFullPath( module.Path ).ToLowerInvariant()}|{key}" )[..16].ToLowerInvariant()}.bin" );
+		Path.Combine( folder, $"{Path.GetFileNameWithoutExtension( module.Path )}.{CompileCache.Hash( $"{Path.GetFullPath( module.Path ).ToLowerInvariant()}|{key}{(module.IsGenericForm ? "|generic" : "")}" )[..16].ToLowerInvariant()}.bin" );
 
 	public static CompiledPassStage Load( string folder, IReadOnlyList<SlangOutput> offline, DependencyPaths paths, string slangDirectory, string key, PassModule module )
 	{

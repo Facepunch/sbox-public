@@ -74,8 +74,6 @@
     "asset.wooden_chair.title": "Wood Chair",
     "asset.wooden_chair.description": "A chair you can sit on. It's made out of wood.",
     "asset.dynamite.description": "It goes boom.",
-    "asset.entity_spawner.title": "Entity Spawner",
-    "asset.entity_spawner.description": "Spawns a chosen SENT at this location. Can be triggered by player input or automatically on a timer.",
     "asset.bulblight.title": "Bulb Light",
     "asset.bulblight.description": "A light that emits radiantly",
     "asset.spotlight.title": "Spot Light",

@@ -52,8 +52,6 @@
     "asset.wooden_chair.title": "Scaun de lemn",
     "asset.wooden_chair.description": "Un scaun pe care te poți așeza. Este făcut din lemn.",
     "asset.dynamite.description": "Face bum.",
-    "asset.entity_spawner.title": "Generator de entități",
-    "asset.entity_spawner.description": "Creează o entitate programată (SENT) aleasă în acest loc. Poate fi activat de o comandă a jucătorului sau automat cu un temporizator.",
     "asset.bulblight.title": "Bec",
     "asset.bulblight.description": "O lumină care radiază în toate direcțiile",
     "asset.spotlight.title": "Reflector",

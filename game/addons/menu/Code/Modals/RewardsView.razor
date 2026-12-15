@@ -1,4 +1,5 @@
 @using Sandbox
+@using MenuProject.Platform
 @using Sandbox.UI
 @using System
 @using System.Linq
@@ -96,10 +97,11 @@
 				@foreach ( var facet in Facets )
 				{
 					var hasGame = !string.IsNullOrWhiteSpace( facet.GameIdent );
+					var linked = hasGame && PlatformMenu.CanSwitch;
 
 					@* One goal - its achievement's art (a tick on it once it's met), what it is, and the game it's in. The
 					   whole row a press into that game. *@
-					<div class="objective @( facet.Met ? "met" : "" ) @( hasGame ? "linked" : "" )" onclick=@( () => OpenGame( facet ) )>
+					<div class="objective @( facet.Met ? "met" : "" ) @( linked ? "linked" : "" )" onclick=@( () => OpenGame( facet ) )>
 
 						<div class="achievement-icon">
 							@if ( !string.IsNullOrWhiteSpace( facet.Icon ) )
@@ -134,7 +136,7 @@
 							}
 						</div>
 
-						@if ( hasGame )
+						@if ( linked )
 						{
 							<icon class="go">chevron_right</icon>
 						}
@@ -271,7 +273,7 @@
 	/// </summary>
 	void OpenGame( RewardFacet facet )
 	{
-		if ( string.IsNullOrWhiteSpace( facet.GameIdent ) ) return;
+		if ( !PlatformMenu.CanSwitch || string.IsNullOrWhiteSpace( facet.GameIdent ) ) return;
 
 		OnLeave?.Invoke();
 		MenuHelpers.LaunchGame( facet.GameIdent );
@@ -283,8 +285,8 @@
 			return;
 
 		OnLeave?.Invoke();
-		MenuProject.Platform.PlatformRoot.Instance?.OpenShelf( MenuProject.Platform.PlatformShelf.Unbox );
+		PlatformRoot.Instance?.OpenShelf( PlatformShelf.Unbox );
 	}
 
-	protected override int BuildHash() => HashCode.Combine( State, IsLoading, LoadFailed, MetCount, CanOpen, WeekEnded, EndsIn );
+	protected override int BuildHash() => HashCode.Combine( State, IsLoading, LoadFailed, MetCount, CanOpen, WeekEnded, EndsIn, PlatformMenu.CanSwitch );
 }

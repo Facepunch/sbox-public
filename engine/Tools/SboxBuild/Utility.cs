@@ -271,10 +271,11 @@ internal static class Utility
 	public static bool NativeInputsMatch( string commit )
 	{
 		var changed = false;
-		// Include the build tooling and generator as well as the native sources and definitions.
+		// Keep the public fallback as strict as .github/actions/native-cache, including
+		// shader sources embedded in engine2 and the platform's tracked binaries.
 		var success = RunProcess(
 			"git",
-			$"diff --name-only --no-renames --no-ext-diff {commit} HEAD -- src/ engine/Definitions/ engine/Tools/SboxBuild/ engine/Tools/InteropGen/ engine/manifest.def",
+			$"diff --name-only --no-renames --no-ext-diff {commit} HEAD -- src/ engine/Definitions/ engine/Tools/SboxBuild/ engine/Tools/InteropGen/ engine/manifest.def engine/Tools/ShaderProc/ game/core/shaders/legacy/ game/bin/{NativePlatform.Current.DirectoryName}/",
 			onDataReceived: ( _, e ) =>
 			{
 				if ( !string.IsNullOrWhiteSpace( e.Data ) )

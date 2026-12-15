@@ -15,7 +15,15 @@
     <!-- Compile the exact DLLs selected by the engine build, including its Roslyn version. -->
     <ReadyToRunFile Include="Breen.dll;Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll" />
     <ReadyToRunFile Include="Sandbox.Engine.dll;Sandbox.System.dll;Sandbox.Razor.dll" />
+    <ReadyToRunFile Include="Sandbox.Graphics.dll" />
+    <ReadyToRunFile Include="Sandbox.UI.dll" />
+    <ReadyToRunFile Include="Sandbox.Desktop.dll" />
+    <ReadyToRunFile Include="Sandbox.Projects.dll;Sandbox.Services.Public.dll" />
     <ReadyToRunFile Include="Borealis.Slang.dll;Borealis.Vulkan.dll;Borealis.Backend.dll" />
+		<ReadyToRunFile Include="Borealis.Content.dll;Borealis.Shaders.dll;Borealis.Drawing.dll;Borealis.ShaderRuntime.dll" />
+    <!-- Panel startup otherwise JITs reflection, layout, text and windowing before it can present. -->
+    <ReadyToRunFile Include="Sandbox.AppSystem.dll;Sandbox.Reflection.dll;Sandbox.Layout.dll;Sandbox.Filesystem.dll;Sandbox.Tools.dll" />
+    <ReadyToRunFile Include="Borealis.dll;Borealis.Sdl.dll;Borealis.Source2.dll;Topten.RichTextKit.dll;SkiaSharp.dll" />
     <Reference Include="@(ReadyToRunFile->'$(ManagedDir)/%(Identity)')" Private="true" />
     <!-- Crossgen uses the engine's other dependencies as references. Leave those DLLs unchanged. -->
     <ManagedDependency Include="$(ManagedDir)/*.dll" Exclude="@(ReadyToRunFile->'$(ManagedDir)/%(Identity)')" />

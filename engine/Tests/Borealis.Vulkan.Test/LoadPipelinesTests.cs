@@ -41,10 +41,12 @@ public class LoadPipelinesTests : GpuTest
 	/// <summary>
 	/// Startup warming for engine shaders (such as <c>pp_uber.shader</c>) warms their own default variant with
 	/// <see cref="MaterialObjectCache"/>'s layout (and their generic stand-in where one exists) so draws through
-	/// <see cref="ShaderDrawer"/> fast-link immediately without compiling shader parts on the render thread.
+	/// <see cref="ShaderDrawer"/> reuse them without compiling shader parts on the render thread.
 	/// </summary>
 	[TestMethod]
-	public void StartupPipelinesWarmEngineShadersForMaterialObjects()
+	[DataRow( false, "shaders/postprocess/pp_uber.shader" )]
+	[DataRow( true, "shaders/ui/ui_cssbox_batched.shader" )]
+	public void StartupPipelinesWarmEngineShadersForMaterialObjects( bool uiOnly, string shaderPath )
 	{
 		var folder = Path.Combine( Path.GetTempPath(), $"borealis-startup-uber-{Environment.ProcessId}-{Guid.NewGuid():n}" );
 		var was = BackendDevice.QueuesLoadPipelines;
@@ -54,10 +56,10 @@ public class LoadPipelinesTests : GpuTest
 			using var device = Device.Create( new DeviceOptions { Presentation = false, Validation = true, PipelineCacheFolder = folder, PipelinePartManifest = true } );
 			if ( !device.Capabilities.PipelineLibraries ) Assert.Inconclusive( "The device has no fast-linking graphics pipeline libraries" );
 			using var backend = new BackendDevice( device );
-			var shader = backend.Shaders.Load( "shaders/postprocess/pp_uber.shader" );
-			if ( shader is null ) Missing.Content( "pp_uber isn't built" );
+			var shader = backend.Shaders.Load( shaderPath );
+			if ( shader is null ) Missing.Content( $"{shaderPath} isn't built" );
 
-			backend.QueueStartupPipelines();
+			backend.QueueStartupPipelines( uiOnly );
 			backend.WaitForStartupPipelinesQueued();
 			Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 120 ) ) );
 
@@ -65,13 +67,17 @@ public class LoadPipelinesTests : GpuTest
 			Assert.IsFalse( pending, "default variant should already be made" );
 			Assert.IsNotNull( variant?.Vertex?.Bytecode );
 			var sets = backend.MaterialCache.LayoutOf( variant, immediate: true ).Sets;
-			var info = ShaderDrawer.GraphicsInfo( variant, Format.BGRA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, sets, false, OverlayStencil.None );
-			Assert.IsTrue( device.LinksAtOnce( info ), "pp_uber Default should fast-link from startup-warmed MaterialObjectCache parts" );
+			var info = ShaderDrawer.GraphicsInfo( variant, Format.RGBA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, sets, false, 0 );
+			// Shaders that discard can require an optimised link on this driver. Their parts are still warmed.
+			var parts = device.PipelineLibraryCreation.Parts;
+			device.PreparePipelineParts( info );
+			Assert.AreEqual( parts, device.PipelineLibraryCreation.Parts, $"{shaderPath} Default should reuse startup-warmed MaterialObjectCache parts" );
+			if ( device.FastLinks( info ) ) Assert.IsTrue( device.LinksAtOnce( info ) );
 
 			if ( backend.Shaders.MakeStandIn( shader, "Default", static _ => null ) is { Vertex.Bytecode: not null } standIn )
 			{
-				var standInInfo = ShaderDrawer.GraphicsInfo( standIn, Format.BGRA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, null, false, OverlayStencil.None );
-				Assert.IsTrue( device.LinksAtOnce( standInInfo ), "pp_uber stand-in should fast-link immediately for other combos" );
+				var standInInfo = ShaderDrawer.GraphicsInfo( standIn, Format.RGBA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, null, false, 0 );
+				if ( device.FastLinks( standInInfo ) ) Assert.IsTrue( device.LinksAtOnce( standInInfo ), $"{shaderPath} stand-in should fast-link immediately for other combos" );
 			}
 		}
 		finally

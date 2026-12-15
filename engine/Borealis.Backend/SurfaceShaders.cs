@@ -1,7 +1,8 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
+using Borealis.ShaderRuntime;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
@@ -12,7 +13,7 @@ using SurfaceManifestRequest = Borealis.Backend.SurfacePipelineManifest.Request;
 namespace Borealis.Backend;
 
 /// <summary>
-/// Compiles Slang surfaces on first use and owns their device modules, layouts, pipelines and material records.
+/// Loads cooked surface and raw shaders on first use and owns their device modules, layouts, pipelines and material records.
 /// </summary>
 public sealed partial class SurfaceShaders : IDisposable
 {
@@ -211,12 +212,23 @@ public sealed partial class SurfaceShaders : IDisposable
 		string surface = null;
 		try
 		{
-			var text = !compiledAlone ? File.ReadAllText( path )
-				: ShaderFormat.IsSlangCompiledFile( SlangOutput.PathOf( path ) ) && SlangOutput.At( SlangOutput.PathOf( path ) ) is { Sources: [var module, ..] } ? module.Text : null;
-			if ( text is not null && !ShaderFormat.IsVfxSource( text ) && ShaderDeclaration.Parse( text ) is { Kind: not ShaderModuleKind.Pass, HasMaterial: true } ) surface = path;
+			if ( UseOffline )
+			{
+				var output = PrecompiledSurfaceShaders.PathOf( path );
+				if ( !File.Exists( output ) ) throw new InvalidDataException( $"{shader}: compiled shader is missing. Rebuild its shader_c." );
+				if ( PrecompiledShaderArchive.IsCompiled( output ) && LoadSurfaceArchive( output )?.Material is not null ) surface = path;
+			}
+			else
+			{
+				var text = !compiledAlone ? File.ReadAllText( path )
+					: ShaderFormat.IsSlangCompiledFile( SlangOutput.PathOf( path ) ) && SlangOutput.At( SlangOutput.PathOf( path ) ) is { Sources: [var module, ..] } ? module.Text : null;
+				if ( text is not null && !ShaderFormat.IsVfxSource( text ) && ShaderDeclaration.Parse( text ) is { Kind: not ShaderModuleKind.Pass, HasMaterial: true } ) surface = path;
+			}
 		}
-		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or InvalidDataException )
 		{
+			if ( UseOffline ) Error?.Invoke( $"{shader}: {e.Message}" );
+			lock ( gameSurfaces ) gameSurfaces[path] = null;
 			return null;
 		}
 
@@ -352,8 +364,15 @@ public sealed partial class SurfaceShaders : IDisposable
 			string path = null;
 			try
 			{
-				path = DefaultSurfaceFile( key, surface, CoreShaders(), device.Content.Roots, Path.Combine( Compiler().CacheFolder, "converted" ), Error );
-				if ( surface is not null && path is not null ) Watch( Path.GetDirectoryName( path ) );
+				path = UseOffline
+					? new[] { CoreShaders() }.Concat( device.Content.Roots.Select( r => Path.Combine( r, "shaders" ) ) ).Select( f => Path.Combine( f, surface ?? key + ".shader" ) ).FirstOrDefault( f => File.Exists( PrecompiledSurfaceShaders.PathOf( f ) ) )
+					: DefaultSurfaceFile( key, surface, CoreShaders(), device.Content.Roots, Path.Combine( Compiler().CacheFolder, "converted" ), Error );
+				if ( UseOffline && path is null )
+				{
+					Watch( CoreShaders() );
+					Error?.Invoke( $"{surface ?? key + ".shader"}: compiled surface is missing. Rebuild its shader_c." );
+				}
+				if ( path is not null ) Watch( Path.GetDirectoryName( path ) );
 			}
 			catch ( InvalidOperationException e )
 			{
@@ -555,7 +574,11 @@ public sealed partial class SurfaceShaders : IDisposable
 		// Reflect material modules on the worker before a draw needs their feature rules.
 		WarmingModules = Task.Run( () =>
 		{
-			foreach ( var path in paths ) ConvertedMaterial.WarmModule( path );
+			foreach ( var path in paths )
+			{
+				if ( UseOffline ) LoadSurfaceArchive( path );
+				else ConvertedMaterial.WarmModule( path );
+			}
 		} );
 	}
 
@@ -611,9 +634,7 @@ public sealed partial class SurfaceShaders : IDisposable
 	public string CacheFolder { get; set; }
 
 	/// <summary>
-	/// Whether compiles read the build's offline compile of each source (<see cref="SlangOutput"/>) first; set before the
-	/// first compile. Off, for tests of compiling itself, and with <c>-no-offline-shaders</c> to compare against run-time
-	/// compiles.
+	/// Whether shaders load cooked runtime resources, upgrading embedded source only for an incompatible version. Disable explicitly for shader authoring and compiler tests.
 	/// </summary>
 	public bool UseOffline { get; set; } = !Environment.GetCommandLineArgs().Any( a => a.Equals( "-no-offline-shaders", StringComparison.OrdinalIgnoreCase ) );
 
@@ -655,7 +676,12 @@ public sealed partial class SurfaceShaders : IDisposable
 	internal void Changed( string path )
 	{
 		path = Path.GetFullPath( path );
-		SlangCompiler.SourceChanged();
+		if ( !UseOffline ) SlangCompiler.SourceChanged();
+		if ( path.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) )
+		{
+			lock ( gameSurfaces ) gameSurfaces.Clear();
+			lock ( defaultPaths ) defaultPaths.Clear();
+		}
 		lock ( programs )
 		{
 			// Before publishing a completed program, check its dependencies against paths changed during compilation.
@@ -685,8 +711,8 @@ public sealed partial class SurfaceShaders : IDisposable
 
 	/// <summary>
 	/// A package's shader folder: searched like <see cref="AddFolder"/>, watched for changes, and every surface and raw
-	/// module in it compiled now on a worker, so its materials' first draws find them ready. A module shipped compiled alone
-	/// (<c>.slang_c</c>, or a <c>.shader_c</c> that's a Slang compile) compiles from the source it embeds when this compiler didn't make it (<see cref="CompiledAlone"/>).
+	/// module in it loaded now on a worker, so its materials' first draws find them ready. Runtime loading requires a cooked
+	/// <c>.shader_c</c>; explicit source authoring mode compiles sources instead.
 	/// Errors go to <see cref="Error"/>, naming <paramref name="package"/> when given.
 	/// </summary>
 	public System.Threading.Tasks.Task Mount( string folder, string package = null )
@@ -699,7 +725,7 @@ public sealed partial class SurfaceShaders : IDisposable
 
 		AddFolder( folder );
 		Watch( folder );
-		var files = MountFiles( folder );
+		var files = MountFiles( folder, UseOffline, LoadSurfaceArchive );
 		Task<SurfaceProgram>[] started;
 		lock ( programs )
 		{
@@ -711,11 +737,12 @@ public sealed partial class SurfaceShaders : IDisposable
 	}
 
 	/// <summary>
-	/// Lists surface and raw module sources for mounting, including sources embedded in standalone compiles. Pass
-	/// modules compile per variant during drawing.
+	/// Lists surface and raw resources for mounting. Runtime mode reads cooked metadata; authoring mode enumerates sources.
 	/// </summary>
-	internal static string[] MountFiles( string folder )
+	internal static string[] MountFiles( string folder, bool compiledOnly = false, Func<string, CompiledShader> read = null )
 	{
+		if ( compiledOnly ) return Directory.EnumerateFiles( folder, "*.shader_c", SearchOption.AllDirectories )
+			.Where( PrecompiledShaderArchive.IsCompiled ).Where( f => (read ?? PrecompiledSurfaceShaders.Load)( f ) is not null ).Select( f => f[..^2] ).ToArray();
 		var sources = ShaderFormat.SlangSources( folder ).Where( f => !IsPassModule( ReadText( f ) ) );
 		var alone = ShaderFormat.CompiledAlone( folder ).Where( f => !IsPassModule( SlangOutput.At( f ) is { Sources: [var module, ..] } ? module.Text : null ) );
 		return sources.Concat( alone.Select( f => f[..^SlangOutput.Suffix.Length] ) ).ToArray();
@@ -759,11 +786,15 @@ public sealed partial class SurfaceShaders : IDisposable
 		CompiledShader reflected = null;
 		try
 		{
-			using ( Zones.SurfaceCompile.Start() ) reflected = Compiler().ReflectAsync( path ).GetAwaiter().GetResult();
+			using ( Zones.SurfaceCompile.Start() ) reflected = UseOffline ? LoadCompiled( path ) : Compiler().ReflectAsync( path ).GetAwaiter().GetResult();
 		}
 		catch ( ShaderCompileException e )
 		{
 			Error?.Invoke( $"{file}: {e.Errors}" );
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or InvalidDataException )
+		{
+			Error?.Invoke( $"{file}: {e.Message}" );
 		}
 
 		lock ( programs )
@@ -811,10 +842,17 @@ public sealed partial class SurfaceShaders : IDisposable
 
 	/// <summary>
 	/// A shader's file: <paramref name="file"/> itself when it's a path, else the first of <see cref="Folders"/> that has it.
-	/// Where there's only its compiled file (a package's <c>.slang_c</c>), the source it embeds (<see cref="CompiledAlone"/>).
+	/// Runtime mode resolves its cooked resource directly. Source authoring mode may recover older embedded source.
 	/// </summary>
 	string Find( string file )
 	{
+		if ( UseOffline )
+		{
+			string[] roots;
+			lock ( programs ) roots = folders.ToArray();
+			return (Path.IsPathRooted( file ) ? new[] { file } : new[] { file }.Concat( roots.Select( f => Path.Combine( f, file ) ) ))
+				.FirstOrDefault( f => File.Exists( PrecompiledSurfaceShaders.PathOf( f ) ) );
+		}
 		if ( File.Exists( file ) ) return file;
 		string[] searched;
 		lock ( programs ) searched = folders.ToArray();
@@ -901,7 +939,6 @@ public sealed partial class SurfaceShaders : IDisposable
 	{
 		changedWhileCompiling[file] = new List<string>();
 		var priority = priorities[file] = background ? CompilePriority.Background() : new CompilePriority { Urgent = true };
-		var compiler = Compiler();
 		return Task.Run( async () =>
 		{
 			SurfaceProgram program = null;
@@ -910,13 +947,19 @@ public sealed partial class SurfaceShaders : IDisposable
 				var path = Find( file );
 				if ( path is null )
 				{
-					// CompiledAlone reports extraction errors once per file.
-					if ( !CompiledOnly( file ) ) Error?.Invoke( $"{file}: no such shader in {string.Join( ", ", folders )}" );
+					if ( UseOffline ) Error?.Invoke( $"{file}: compiled shader is missing from {string.Join( ", ", folders )}. Rebuild its shader_c." );
+					else if ( !CompiledOnly( file ) ) Error?.Invoke( $"{file}: no such shader in {string.Join( ", ", folders )}" );
 				}
 				else
 				{
-					var raw = ShaderDeclaration.KindOf( File.ReadAllText( path ) ) == ShaderModuleKind.Raw;
-					var compiled = await (raw ? compiler.CompileRawAsync( path, priority ) : compiler.CompileSurfaceAsync( path, priority )).ConfigureAwait( false );
+					CompiledShader compiled;
+					if ( UseOffline ) compiled = LoadCompiled( path );
+					else
+					{
+						var raw = ShaderDeclaration.KindOf( File.ReadAllText( path ) ) == ShaderModuleKind.Raw;
+						var compiler = Compiler();
+						compiled = await (raw ? compiler.CompileRawAsync( path, priority ) : compiler.CompileSurfaceAsync( path, priority )).ConfigureAwait( false );
+					}
 					program = new SurfaceProgram( device, compiled ) { SourceFile = file };
 					if ( Manifest?.Take( file, program ) is { Count: > 0 } requests ) program.Prewarm( requests );
 					if ( compiled.GpuDrivenError is { } gpuDrivenError ) Error?.Invoke( $"{file}: no GPU-driven passes, its draws go the CPU-driven way: {gpuDrivenError}" );
@@ -963,6 +1006,11 @@ public sealed partial class SurfaceShaders : IDisposable
 			return program;
 		} );
 	}
+
+	CompiledShader LoadSurfaceArchive( string path ) => GameShaderArchives.Surface( path, () => Path.GetDirectoryName( Path.GetDirectoryName( CoreShaders() ) ), Info );
+
+	CompiledShader LoadCompiled( string path ) => LoadSurfaceArchive( path )
+		?? throw new InvalidDataException( $"{path}: the compiled shader has no surface or raw program. Rebuild its shader_c." );
 
 	/// <summary>Frames a dropped program's file goes without a compile running before the program goes.</summary>
 	internal const int RetireFrames = 3;
@@ -1181,7 +1229,7 @@ internal sealed class SurfaceProgram : IDisposable
 	{
 		this.device = device;
 		Compiled = compiled;
-		LayoutHash = MaterialClassWriter.Hash( compiled.Material );
+		LayoutHash = compiled.Material.Hash();
 		PlacesVertices = compiled.Hooks.HasFlag( SurfaceHooks.VertexStage );
 		Displaces = PlacesVertices || compiled.Hooks.HasFlag( SurfaceHooks.Displaces );
 

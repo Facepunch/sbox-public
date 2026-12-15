@@ -224,11 +224,6 @@ public abstract class GpuTexture : IDisposable
 	public abstract int ViewIndex( bool srgb, TextureViewDimension dimension );
 
 	/// <summary>
-	/// A sheeted texture's sequence data, or zero for one without sequences.
-	/// </summary>
-	public abstract Vector4 SheetData { get; }
-
-	/// <summary>
 	/// Keep every mip resident while it's sampled bindlessly this frame.
 	/// </summary>
 	public abstract void KeepResident();

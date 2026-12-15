@@ -32,7 +32,7 @@ public sealed class ToolsMenu : TabPanel
 		_themeToggle.AddClass( "theme-toggle" );
 		UpdateThemeButton();
 
-		_pinToggle = TabBar.AddChild( new Button( null, "push_pin", () => Scene?.Get<SpawnMenuHost>()?.TogglePin() ) );
+		_pinToggle = TabBar.AddChild( new Button( null, "push_pin", () => this.Scene?.Get<SpawnMenuHost>()?.TogglePin() ) );
 	}
 
 	internal void SetPinned( bool pinned )

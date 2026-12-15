@@ -1,7 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="../../CompiledUI.Targets" />
 
 	<PropertyGroup>
 		<VersionPrefix>1.0.1</VersionPrefix>
+		<DefineConstants>$(DefineConstants);SBOX_DESKTOP</DefineConstants>
 		<TargetFramework>net11.0</TargetFramework>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
@@ -9,12 +11,14 @@
 		<GenerateDocumentationFile>False</GenerateDocumentationFile>
 		<AssemblyName>sbox-launcher</AssemblyName>
 		<CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+		<CopyLocalLockFileAssemblies Condition="'$(LauncherAot)' == 'true'">true</CopyLocalLockFileAssemblies>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
 		<LangVersion>15</LangVersion>
-		<OutputPath>..\..\..\game</OutputPath>
+		<!-- Normal builds keep the launcher and its transitive dependencies in the managed tier. Publishing installs the root executable. -->
+		<OutputPath>..\..\..\game\bin\managed</OutputPath>
+		<OutputPath Condition="'$(LauncherBuildPath)' != ''">$(LauncherBuildPath)</OutputPath>
 		<OutputType>WinExe</OutputType>
-		<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
 		<PreserveCompilationReferences>false</PreserveCompilationReferences>
 		<PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
 		<PreserveCompilationContext>false</PreserveCompilationContext>
@@ -26,18 +30,44 @@
 		<GenerateDependencyFile>false</GenerateDependencyFile>
 		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<CETCompat>false</CETCompat>
+		<!-- Keep PublishAot local: setting it globally also AOT-compiles our netstandard build tools. -->
+		<PublishAot Condition="'$(LauncherAot)' == 'true'">true</PublishAot>
+		<!-- Shared engine APIs still report trim warnings; keep them visible without relaxing C# warnings. -->
+		<IlcTreatWarningsAsErrors Condition="'$(LauncherAot)' == 'true'">false</IlcTreatWarningsAsErrors>
+		<ILLinkTreatWarningsAsErrors Condition="'$(LauncherAot)' == 'true'">false</ILLinkTreatWarningsAsErrors>
+		<WarningsNotAsErrors Condition="'$(LauncherAot)' == 'true'">$(WarningsNotAsErrors);IL2026</WarningsNotAsErrors>
+		<OptimizationPreference Condition="'$(LauncherAot)' == 'true'">Size</OptimizationPreference>
+		<!-- Compact runtime data on disk; IlcDehydrate=false keeps it directly mapped instead. -->
+		<IlcDehydrate Condition="'$(LauncherAot)' == 'true' and '$(IlcDehydrate)' == ''">true</IlcDehydrate>
+		<JsonSerializerIsReflectionEnabledByDefault Condition="'$(LauncherAot)' == 'true'">false</JsonSerializerIsReflectionEnabledByDefault>
+		<!-- The launcher has no .NET meter listeners or distributed HTTP tracing. -->
+		<MetricsSupport Condition="'$(LauncherAot)' == 'true'">false</MetricsSupport>
+		<HttpActivityPropagationSupport Condition="'$(LauncherAot)' == 'true'">false</HttpActivityPropagationSupport>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\..\Sandbox.AppSystem\Sandbox.AppSystem.csproj" Private="false"/>
-		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj"  Private="false"/>
+		<ProjectReference Include="../../Sandbox.Desktop/Sandbox.Desktop.csproj" Private="false" />
+		<ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" Private="false" />
+		<!-- The launcher uses PanelUI; these are the retired Qt screens. -->
+		<Compile Remove="Widgets\**\*.cs" />
 		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" Private="false" />
-		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" Private="false" />
-		<ProjectReference Include="..\..\Sandbox.Services\Sandbox.Services.csproj" Private="false" />
+		<ProjectReference Include="../../Sandbox.Services.Public/Sandbox.Services.Public.csproj" Private="false" />
 		<ProjectReference Include="..\..\Microsoft.AspNetCore.Components\Microsoft.AspNetCore.Components.csproj" Private="false" />
 	</ItemGroup>
 	
+	<!-- AOT consumes the complete resolved graph; the normal launcher loads shared managed outputs. -->
+	<ItemGroup Condition="'$(LauncherAot)' == 'true'">
+		<ProjectReference Update="@(ProjectReference)" Private="true" />
+		<RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" Trim="true" />
+		<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" Trim="true" />
+	</ItemGroup>
+	<!-- ICU is shipped in the native tier, not beside CoreCLR. $ORIGIN is interpreted by the ELF loader. -->
+	<ItemGroup Condition="'$(LauncherAot)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
+		<LinkerArg Include="-Wl,-rpath,'$ORIGIN/bin/linuxsteamrt64'" />
+	</ItemGroup>
 	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
 
 </Project>
