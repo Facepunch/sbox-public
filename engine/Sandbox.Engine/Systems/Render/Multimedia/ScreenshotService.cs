@@ -17,6 +17,12 @@ internal static class ScreenshotService
 	private record ScreenshotRequest( string FilePath );
 
 	private static readonly ConcurrentQueue<ScreenshotRequest> _pendingRequests = new();
+	private static bool _renderingHighRes;
+
+	/// <summary>
+	/// Whether screen panels are being drawn for a screenshot.
+	/// </summary>
+	internal static bool IsCapturing => _renderingHighRes || !_pendingRequests.IsEmpty;
 
 	/// <summary>
 	/// Captures the screen and saves it as a PNG file.
@@ -183,6 +189,7 @@ internal static class ScreenshotService
 
 			// Use the renderer's bitmap capture path, including its GPU resolve and readback.
 			captureBitmap = new Bitmap( width, height );
+			_renderingHighRes = true;
 			camera.RenderToBitmap( captureBitmap );
 
 			var filePath = ScreenCaptureUtility.GenerateScreenshotFilename( "png" );
@@ -204,6 +211,7 @@ internal static class ScreenshotService
 		}
 		finally
 		{
+			_renderingHighRes = false;
 			camera.CustomSize = previousCustomSize;
 
 			captureBitmap?.Dispose();

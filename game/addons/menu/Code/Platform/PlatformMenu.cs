@@ -108,6 +108,11 @@ public static class PlatformMenu
 
 	public static bool AllowsAddons => (CurrentId != 0 ? Details?.GetMeta( "AllowAddons", true ) : Current?.Info.AllowsAddons) ?? true;
 
+	/// <summary>
+	/// Whether the selected game offers the avatar editor on its default main menu.
+	/// </summary>
+	public static bool ShowsAvatar => (CurrentId != 0 ? Details?.GetMeta( "ShowAvatar", false ) : Current?.Info.ShowsAvatar) ?? false;
+
 	public static string[] AddonTypes => (CurrentId != 0 ? Details?.GetMeta<string[]>( "AddonTypes", null ) : Current?.Info.AddonTypes) ?? [];
 
 	public static bool IsDedicatedServerOnly => string.Equals( LaunchMode, "dedicatedserveronly", StringComparison.OrdinalIgnoreCase );

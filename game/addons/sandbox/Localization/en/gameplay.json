@@ -166,12 +166,5 @@
     "effects.group.lens_motion": "Lens & Motion",
     "effects.group.detail_texture": "Detail & Texture",
     "effects.group.art_styles": "Art Styles",
-    "effects.group.effects": "Effects",
-    "freecam.title": "Free Cam",
-    "freecam.timescale": "Timescale",
-    "freecam.smoothing": "Camera Smoothing",
-    "freecam.depth_of_field": "Depth Of Field",
-    "freecam.blur": "Blur Amount",
-    "freecam.focal_distance": "Focal Distance",
-    "freecam.focal_range": "Focal Range"
+    "effects.group.effects": "Effects"
 }

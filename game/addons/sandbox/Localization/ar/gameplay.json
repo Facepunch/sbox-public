@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "العدسة والحركة",
     "effects.group.detail_texture": "التفاصيل والملمس",
     "effects.group.art_styles": "الأنماط الفنية",
-    "effects.group.effects": "تأثيرات",
-    "freecam.title": "كاميرا حرة",
-    "freecam.timescale": "مقياس الزمن",
-    "freecam.smoothing": "تنعيم حركة الكاميرا",
-    "freecam.depth_of_field": "عمق المجال",
-    "freecam.blur": "مقدار الضبابية",
-    "freecam.focal_distance": "مسافة التركيز",
-    "freecam.focal_range": "نطاق التركيز"
+    "effects.group.effects": "تأثيرات"
 }

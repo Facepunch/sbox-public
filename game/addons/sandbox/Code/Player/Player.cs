@@ -52,14 +52,14 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	}
 
 	/// <summary>
-	/// The HUD elements the player wants hidden right now: everything in freecam, otherwise whatever the held weapon hides
+	/// The HUD elements the player wants hidden right now: everything in Photo Mode, otherwise whatever the held weapon hides.
 	/// </summary>
 	public HudElement HiddenHud
 	{
 		get
 		{
-			var freeCam = Scene.Get<FreeCamGameObjectSystem>();
-			if ( freeCam.IsActive )
+			var photoMode = Scene.Get<PhotoModeSystem>();
+			if ( photoMode.IsActive )
 				return HudElement.All;
 
 			var weapon = GetComponent<PlayerInventory>()?.ActiveWeapon;
@@ -97,7 +97,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	}
 
 	/// <summary>
-	/// Feeds <see cref="HiddenHud"/> into the HUD visibility event, so the camera weapon and freecam
+	/// Feeds <see cref="HiddenHud"/> into the HUD visibility event, so the camera weapon and Photo Mode
 	/// hide the HUD through the same path addons use. Panels ask through <see cref="Hud.IsVisible"/>.
 	/// </summary>
 	void IHudEvents.OnHudVisibility( ref HudElement hidden )

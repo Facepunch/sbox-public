@@ -631,16 +631,18 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 		if ( !DrawsWithFallbacks( camera ) )
 		{
-			RenderScreenPanels( timing );
+			RenderScreenPanels( camera, timing );
 			return;
 		}
 
 		using ( Borealis.RedrawnEveryFrame.Begin() )
-			RenderScreenPanels( timing );
+			RenderScreenPanels( camera, timing );
 	}
 
-	void RenderScreenPanels( ScreenPanel.RenderTiming timing )
+	void RenderScreenPanels( SceneCamera camera, ScreenPanel.RenderTiming timing )
 	{
+		// The game thread can already be changing RenderExcludeTags for the next frame.
+		var excluded = camera.ExcludeTags.GetTokens();
 
 		// Runs on the render thread, so iterate the snapshot PreRender() took rather than
 		// the live object index - walking that while the main thread edits it blows up.
@@ -650,7 +652,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 			if ( c.Timing != timing ) continue;
 			var target = c.TargetCamera ?? (IsMainCamera ? this : null);
 			if ( target != this ) continue;
-			if ( RenderExcludeTags.HasAny( c.GameObject.Tags ) ) continue;
+			if ( excluded.Count > 0 && excluded.Overlaps( c.GameObject.Tags.GetTokens() ) ) continue;
 
 			c.Render();
 		}

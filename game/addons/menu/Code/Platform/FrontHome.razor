@@ -30,6 +30,12 @@
                 {
                     <label class="item" onclick=@( () => FrontPages.Of( this )?.Navigate( FrontPages.Addons ) )>Addons</label>
                 }
+
+                @if ( PlatformMenu.ShowsAvatar )
+                {
+                    <label class="item" onclick=@MenuHelpers.OpenAvatarEditor>Customize Avatar</label>
+                }
+
                 <label class="item" onclick=@( () => ModalSystem.Instance?.Settings() )>Settings</label>
             </div>
         </div>

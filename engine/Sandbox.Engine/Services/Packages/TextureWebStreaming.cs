@@ -223,7 +223,7 @@ internal static class TextureWebStreaming
 
 	internal static long DownloadSize( ManifestSchema.File file ) => GetInitialMip( file )?.PrefixSize ?? file.Size;
 
-	internal static async Task<string> TryPrepareAsync( ManifestSchema.File file, CancellationToken token )
+	internal static async Task<string> TryPrepareAsync( ManifestSchema.File file, CancellationToken token, Action<int> received = null )
 	{
 		var mip = GetInitialMip( file );
 		if ( mip is null ) return null;
@@ -233,13 +233,7 @@ internal static class TextureWebStreaming
 		await gate.WaitAsync( token );
 		try
 		{
-			if ( !File.Exists( path ) || new FileInfo( path ).Length != mip.PrefixSize || !Valid( await File.ReadAllBytesAsync( path, token ), mip ) )
-			{
-				var bytes = await DownloadPrefixAsync( http, file, token );
-				Directory.CreateDirectory( Path.GetDirectoryName( path ) );
-				await File.WriteAllBytesAsync( path + ".tmp", bytes, token );
-				File.Move( path + ".tmp", path, true );
-			}
+			await EnsurePrefixAsync( http, file, mip, path, token, received );
 
 			// The physical target owns its metadata, so another package's logical path cannot override it.
 			var metadata = $"{file.Size}\n{file.Url}\n";
@@ -262,7 +256,21 @@ internal static class TextureWebStreaming
 	static bool Valid( byte[] bytes, Services.TextureWebStreamingInfo.Mip mip ) => bytes.Length == mip.PrefixSize
 		&& Convert.ToHexString( SHA256.HashData( bytes ) ).Equals( mip.PrefixHash, StringComparison.OrdinalIgnoreCase );
 
-	internal static async Task<byte[]> DownloadPrefixAsync( HttpClient client, ManifestSchema.File file, CancellationToken token )
+	/// <summary>
+	/// Recheck the prefix under the cache lock. Only the worker that fetches it records bytes.
+	/// </summary>
+	internal static async Task EnsurePrefixAsync( HttpClient client, ManifestSchema.File file, Services.TextureWebStreamingInfo.Mip mip, string path, CancellationToken token, Action<int> received )
+	{
+		if ( File.Exists( path ) && new FileInfo( path ).Length == mip.PrefixSize && Valid( await File.ReadAllBytesAsync( path, token ), mip ) )
+			return;
+
+		var bytes = await DownloadPrefixAsync( client, file, token, received );
+		Directory.CreateDirectory( Path.GetDirectoryName( path ) );
+		await File.WriteAllBytesAsync( path + ".tmp", bytes, token );
+		File.Move( path + ".tmp", path, true );
+	}
+
+	internal static async Task<byte[]> DownloadPrefixAsync( HttpClient client, ManifestSchema.File file, CancellationToken token, Action<int> received = null )
 	{
 		var mip = GetInitialMip( file ) ?? throw new InvalidDataException( "No usable initial texture mip" );
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource( token );
@@ -276,10 +284,9 @@ internal static class TextureWebStreaming
 			|| range.From != 0 || range.To != mip.PrefixSize - 1 || range.Length != file.Size )
 			throw new InvalidDataException( "Server did not return the requested texture range" );
 
-		await using var stream = await response.Content.ReadAsStreamAsync( token );
+		await using var stream = new DownloadStream( await response.Content.ReadAsStreamAsync( token ), received );
 		var bytes = new byte[mip.PrefixSize];
 		await stream.ReadExactlyAsync( bytes, token );
-		RecordNetworkBytes( bytes.Length );
 		if ( await stream.ReadAsync( new byte[1], token ) != 0 || !Valid( bytes, mip ) )
 			throw new InvalidDataException( "Texture prefix hash or length mismatch" );
 		return bytes;

@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Objektiv och rörelse",
     "effects.group.detail_texture": "Detaljer och textur",
     "effects.group.art_styles": "Konststilar",
-    "effects.group.effects": "Effekter",
-    "freecam.title": "Fri kamera",
-    "freecam.timescale": "Tidsskala",
-    "freecam.smoothing": "Kamerautjämning",
-    "freecam.depth_of_field": "Skärpedjup",
-    "freecam.blur": "Oskärpemängd",
-    "freecam.focal_distance": "Fokusavstånd",
-    "freecam.focal_range": "Fokusområde"
+    "effects.group.effects": "Effekter"
 }
