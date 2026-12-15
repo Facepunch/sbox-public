@@ -133,7 +133,7 @@
 
             // Over a game's own menu, the game has the mouse - so nothing here's hovered, and asking that would never
             // hand it over. Where the pointer is says if it's over the dock.
-            return (DockPanel.IsValid() && DockPanel.Box.Rect.IsInside( Mouse.Position ))
+            return (DockPanel.IsValid() && DockPanel.ContainsPointer)
                 || (SideIn is { } side && side.Box.Rect.IsInside( Mouse.Position ));
         }
     }

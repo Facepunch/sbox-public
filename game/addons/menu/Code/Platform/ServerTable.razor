@@ -56,8 +56,8 @@
                     @if ( ShowGame )
                     {
                         <td>
-                            <div class="game-icon" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedPackage( server.Game )?.Thumb )" tooltip="@MenuHelpers.CachedTitle( server.Game )">
-                                @if ( string.IsNullOrEmpty( MenuHelpers.CachedPackage( server.Game )?.Thumb ) )
+                            <div class="game-icon" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( server.Game )?.Thumb )" tooltip="@MenuHelpers.CachedTitle( server.Game )">
+                                @if ( string.IsNullOrEmpty( MenuHelpers.CachedGame( server.Game )?.Thumb ) )
                                 {
                                     <i>sports_esports</i>
                                 }
@@ -330,7 +330,7 @@
     static string CardArt( LobbyInformation server )
     {
         if ( MenuHelpers.MapThumb( server.Map ) is { Length: > 0 } map ) return map;
-        return MenuHelpers.CachedPackage( server.Game )?.Thumb is { Length: > 0 } thumb ? thumb : null;
+        return MenuHelpers.CachedGame( server.Game )?.Thumb is { Length: > 0 } thumb ? thumb : null;
     }
 
     /// <summary>
@@ -377,7 +377,7 @@
     {
         get
         {
-            var hash = 0;
+            var hash = MenuHelpers.ServerDetailsRevision;
             foreach ( var x in Servers ?? [] )
                 hash = HashCode.Combine( hash, x.LobbyId, x.Members, x.MaxMembers, x.Ping, x.Name, x.Map );
             return hash;

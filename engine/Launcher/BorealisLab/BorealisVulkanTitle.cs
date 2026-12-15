@@ -2,11 +2,10 @@ using Borealis.Backend;
 using Sandbox.Rendering;
 using System.Diagnostics;
 
-namespace Sandbox;
+namespace Sandbox.BorealisLab;
 
 /// <summary>
-/// Accumulates frame statistics and refreshes the window title four times per second. The game window passes the reusable
-/// text buffer directly to SDL.
+/// Accumulates frame statistics and refreshes the lab window title four times per second.
 /// </summary>
 internal sealed class BorealisVulkanTitle( string device = "Borealis.Vulkan" )
 {
@@ -18,25 +17,8 @@ internal sealed class BorealisVulkanTitle( string device = "Borealis.Vulkan" )
 	double gpuMs;
 	ManagedFrameCounters sum;
 
-	/// <summary>Count a frame the game window presented, from its last frame's counters.</summary>
-	public void Frame( BorealisVulkanWindow window, BorealisVulkanRenderBackend backend, string name, Action<System.Text.StringBuilder> setTitle )
-		=> Frame( name, ManagedSceneRendering.LastFrame, window.GpuFrameMs, backend.Services, window.CameraPosition, setTitle );
-
-	/// <summary>Passes the reusable title buffer to <paramref name="setTitle"/> when the update interval elapses.</summary>
-	public void Frame( string name, in ManagedFrameCounters counters, double? gpu, BackendDevice services, Vector3? camera, Action<System.Text.StringBuilder> setTitle )
-	{
-		if ( Update( name, counters, gpu, services, camera ) )
-			setTitle( text );
-	}
-
 	/// <summary>Accumulates a presented frame and publishes the title string every <see cref="Interval"/> seconds.</summary>
 	public void Frame( string name, in ManagedFrameCounters counters, double? gpu, BackendDevice services, Vector3? camera, Action<string> setTitle )
-	{
-		if ( Update( name, counters, gpu, services, camera ) )
-			setTitle( text.ToString() );
-	}
-
-	bool Update( string name, in ManagedFrameCounters counters, double? gpu, BackendDevice services, Vector3? camera )
 	{
 		frames++;
 		sum.Add( counters );
@@ -48,7 +30,7 @@ internal sealed class BorealisVulkanTitle( string device = "Borealis.Vulkan" )
 
 		var now = Stopwatch.GetTimestamp();
 		var seconds = Stopwatch.GetElapsedTime( since, now ).TotalSeconds;
-		if ( seconds < Interval ) return false;
+		if ( seconds < Interval ) return;
 
 		text.Clear();
 		text.Append( $"{name} on {device} | {frames / seconds:0} fps" );
@@ -75,6 +57,6 @@ internal sealed class BorealisVulkanTitle( string device = "Borealis.Vulkan" )
 		gpuFrames = 0;
 		gpuMs = 0;
 		sum = default;
-		return true;
+		setTitle( text.ToString() );
 	}
 }

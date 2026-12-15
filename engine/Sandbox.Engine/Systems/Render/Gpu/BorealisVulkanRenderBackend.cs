@@ -1313,14 +1313,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		context.Blit( TextureOf( source ), from, TextureOf( destination ), to );
 	}
 
-	/// <summary>The last map whose content was added, excluding its 3D skybox.</summary>
-	internal string LastMap { get; private set; }
-
 	internal void AddMapContent( string vpk )
 	{
-		// A map's 3D skybox is a map of its own (<map>_sky), loaded after it: it isn't the map being played
-		var mapName = System.IO.Path.GetFileNameWithoutExtension( vpk );
-		if ( LastMap is null || !mapName.EndsWith( "_sky", StringComparison.OrdinalIgnoreCase ) ) LastMap = mapName;
 		vpk = System.IO.Path.GetFullPath( vpk );
 		var sky = System.IO.Path.Combine( System.IO.Path.GetDirectoryName( vpk ), System.IO.Path.GetFileNameWithoutExtension( vpk ) + "_sky.vpk" );
 		var added = mapPackages.Add( vpk );

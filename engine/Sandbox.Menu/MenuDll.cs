@@ -25,7 +25,6 @@ internal sealed partial class MenuDll : IMenuDll
 
 	private PackageLoader Loader { get; set; }
 	private PackageLoader.Enroller Enroller { get; set; }
-	private Task AccountUpdateTask { get; set; }
 
 	/// <summary>
 	/// Runs menu async tasks, so they execute in the same context as the menu.
@@ -126,6 +125,20 @@ internal sealed partial class MenuDll : IMenuDll
 		Json.Initialize();
 	}
 
+	// Steam and the Workshop can be used while the account service is unavailable.
+	static async Task ConnectAccountAsync()
+	{
+		try
+		{
+			await AccountInformation.Update();
+		}
+		catch ( Exception e )
+		{
+			Log.Error( e );
+			if ( string.IsNullOrEmpty( AccountInformation.Session ) ) Api.StartOffline();
+		}
+	}
+
 	public async Task Initialize()
 	{
 		using var scope = EnterScope();
@@ -143,7 +156,7 @@ internal sealed partial class MenuDll : IMenuDll
 
 		// start log in now we start firing Steam callbacks
 		if ( !Application.IsEditor )
-			AccountUpdateTask = AccountInformation.Update();
+			_ = ConnectAccountAsync();
 
 		// start listening to backend messages
 		Sandbox.Services.Messaging.OnMessage += OnMessageFromBackend;
@@ -165,16 +178,6 @@ internal sealed partial class MenuDll : IMenuDll
 		{
 			await LoadResourcesAsync();
 		}
-
-		// The account request has been in flight since the start of Initialize, so loading resources hides most of its latency.
-		if ( AccountUpdateTask is not null )
-		{
-			using var wait = new DisposeAction( Profiler.StartAnalyticWait( "await AccountUpdateTask" ) );
-			await AccountUpdateTask;
-		}
-
-		if ( !string.IsNullOrWhiteSpace( AccountInformation.AvatarJson ) )
-			Avatar.AvatarJson = AccountInformation.AvatarJson;
 
 		using ( ProfileScope.Open( "TypeLibrary.Create<IMenuSystem>" ) )
 		{

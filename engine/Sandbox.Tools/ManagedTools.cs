@@ -98,9 +98,6 @@ internal static class ManagedTools
 			Sandbox.Engine.IToolsDll.Current?.Spin();
 			System.Threading.Thread.Sleep( 16 );
 		}
-
-		if ( !string.IsNullOrWhiteSpace( AccountInformation.AvatarJson ) )
-			Avatar.AvatarJson = AccountInformation.AvatarJson;
 	}
 
 	static bool _wasActiveWindow;

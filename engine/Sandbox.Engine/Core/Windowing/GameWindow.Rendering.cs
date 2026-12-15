@@ -25,7 +25,6 @@ internal sealed partial class GameWindow
 				game.presented = game.borealis.PresentFrame();
 				if ( game.presented ) game.OnPresented();
 			}
-			game.UpdateBorealisVulkanTitle();
 		}
 
 		if ( !game.handedOver ) game.FinishStartupFrame();
@@ -304,18 +303,6 @@ internal sealed partial class GameWindow
 
 		if ( startup is not null && borealis.HasPresentableImage ) onStartupFramePresented = startup;
 	}
-
-	BorealisVulkanTitle borealisTitle;
-
-	// Live stats in the title on Borealis.Vulkan: the game's name, else the map's, else the window's own
-	void UpdateBorealisVulkanTitle()
-	{
-		if ( RenderBackend.Default is not BorealisVulkanRenderBackend backend ) return;
-		borealisTitle ??= new BorealisVulkanTitle();
-		borealisTitle.Frame( borealis, backend, Application.GamePackage?.Title ?? backend.LastMap ?? title, setTitle ??= window.SetTitle );
-	}
-
-	Action<System.Text.StringBuilder> setTitle;
 
 	// Where a Borealis.Vulkan window's frame goes, in the dev tools' timings
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowFrameTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window" );

@@ -142,6 +142,26 @@
 			</div>
 		</div>
 	</div>
+	@if ( PlatformRoot.CanDressUp && BackendState is { } state )
+	{
+		<div class="backend-status @state @(Shelf == PlatformShelf.Avatar ? "above-avatar" : "")" @ref="BackendStatus">
+			@if ( state == "connected" )
+			{
+				<label>#menu.home.backend_connected</label>
+				<i>check_circle</i>
+			}
+			else if ( state == "connecting" )
+			{
+				<label>#menu.home.connecting_backend</label>
+				<Spinner />
+			}
+			else
+			{
+				<label>#menu.home.you_are_offline</label>
+				<Button Icon="cached" Text="#menu.home.reconnect" onclick=@Reconnect />
+			}
+		</div>
+	}
 </root>
 
 @code
@@ -182,6 +202,30 @@
     /// </summary>
     Panel OnlineButton;
     Panel DropSquare;
+
+    bool wasConnected = Global.IsApiConnected;
+    RealTimeUntil connectedUntil = 0;
+
+    string BackendState
+    {
+        get
+        {
+            if ( Global.IsApiConnecting ) return "connecting";
+            if ( !Global.IsApiConnected ) return "offline";
+
+            // The first render after login can run before Tick starts the confirmation timer.
+            return !wasConnected || connectedUntil > 0 ? "connected" : null;
+        }
+    }
+
+    Panel BackendStatus;
+    public bool ContainsPointer => Box.Rect.IsInside( Mouse.Position ) || (BackendState == "offline" && BackendStatus.IsValid() && BackendStatus.Box.Rect.IsInside( Mouse.Position ));
+
+    void Reconnect()
+    {
+        if ( !Global.IsApiConnecting && !Global.IsApiConnected )
+            _ = MenuUtility.RefreshAccountInfo();
+    }
 
     /// <summary>
     /// The weekly drop button, for its panel to rise out of
@@ -326,11 +370,16 @@
     {
         base.Tick();
 
+        if ( !wasConnected && Global.IsApiConnected )
+            connectedUntil = 1.2f;
+
+        wasConnected = Global.IsApiConnected;
+
         var busy = Root?.RewardsOpen == true || Shelf == PlatformShelf.Unbox;
         if ( dropBusy && !busy ) untilRewardsPoll = 0;
         dropBusy = busy;
 
-        if ( untilRewardsPoll <= 0 )
+        if ( Global.IsApiConnected && untilRewardsPoll <= 0 )
         {
             untilRewardsPoll = 60 * 5;
             _ = PollRewards();
@@ -492,7 +541,7 @@
         } );
     }
 
-    protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true ), PartyDeck.ShownOnPlatform,
+    protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true, BackendState ), PartyDeck.ShownOnPlatform,
         MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
         Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryPage?.Search ) );
 }

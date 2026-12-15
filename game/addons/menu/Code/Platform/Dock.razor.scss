@@ -156,6 +156,84 @@ Dock
 		}
 	}
 
+	.backend-status
+	{
+		position: absolute;
+		bottom: 60px;
+		left: 50%;
+		margin-left: -210px;
+		width: 420px;
+		height: 48px;
+		padding: 7px;
+		padding-left: 15px;
+		border-radius: 9px;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 15px;
+		font-weight: 700;
+
+		// Leave the outfit editor's Save and Undo controls clear.
+		&.above-avatar { bottom: 108px; }
+
+		&.offline
+		{
+			background-color: #ffbf00;
+			color: #191824;
+			pointer-events: all;
+		}
+
+		&.connected
+		{
+			background-color: #245747;
+			color: #dcfff0;
+			pointer-events: none;
+			transition: opacity 0.25s ease-in, width 0.25s ease-in, margin-left 0.25s ease-in;
+
+			> i
+			{
+				font-size: 21px;
+				margin-right: 10px;
+				color: #93efc5;
+			}
+
+			&:outro
+			{
+				opacity: 0;
+				width: 220px;
+				margin-left: -110px;
+			}
+		}
+
+		&.connecting
+		{
+			background-color: #35465e;
+			color: #dce5f1;
+			pointer-events: none;
+
+			Spinner
+			{
+				width: 20px;
+				height: 20px;
+				margin-right: 10px;
+
+				.ring
+				{
+					border: 2px solid #526780;
+					border-top-color: #c0d5f0;
+				}
+			}
+		}
+
+		Button
+		{
+			@include platform-text-button( 34px );
+			@include platform-button-primary;
+			border-radius: 6px;
+			padding: 0 14px;
+			gap: 10px;
+		}
+	}
+
 	// The search field slides out of the open tab and back into it as it closes.
 	.library, .discover
 	{

@@ -20,6 +20,18 @@ partial class AvatarShelf
 	/// </summary>
 	static IEnumerable<Clothing> PlayerModels => AvatarCatalog.All.Where( x => x.ReplacesBody );
 
+	void PickModel( Clothing model )
+	{
+		if ( !AvatarCatalog.IsOwned( model ) )
+		{
+			OpenItem( model );
+			return;
+		}
+
+		if ( Viewing is not null ) PutDown();
+		Draft.SetSkin( model );
+	}
+
 	static bool IsEyes( AvatarClothingCategory.Category category ) => category?.Name == "eyes";
 
 	static readonly float[] EyeShades = Enumerable.Range( 0, 12 ).Select( x => x / 11f ).ToArray();

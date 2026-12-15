@@ -1,14 +1,88 @@
+using Sandbox.Rendering;
+using Sandbox.Rendering.Bridge;
+
 namespace EngineTests;
 
 /// <summary>
-/// A camera rendering into a new bitmap each time (a camera preview, <c>RenderToPixmap</c>) reuses the view of the last,
-/// disposed one; what it kept from the last frames (exposure, screen-space reflections, a temporal upscaler's history) is
-/// the last subject's, and starts over: the new subject draws as a fresh view of it does.
+/// Copied images can outlive their views. Recurring destinations keep their history, and a reused view
+/// starts over for a different subject.
 /// </summary>
 [TestClass]
 public class CaptureReuseTests
 {
 	const int Size = 64;
+
+	/// <summary>Each thumbnail keeps its pixels, but only recent captures keep a renderer.</summary>
+	[TestMethod]
+	public void RetainedThumbnailsReleaseTheirViews()
+	{
+		TestGraphics.Require();
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var camera = scene.CreateObject().Components.Create<CameraComponent>();
+		camera.ClearFlags = ClearFlags.All;
+		camera.EnablePostProcessing = false;
+		var images = new Texture[100];
+		var bridge = (SceneBridge)SceneRenderer.Borealis;
+		try
+		{
+			for ( int i = 0; i < images.Length; i++ )
+			{
+				Application.FrameCount++;
+				images[i] = Texture.CreateRenderTarget().WithSize( Size, Size ).WithFormat( ImageFormat.RGBA8888 ).Create();
+				camera.BackgroundColor = i % 2 == 0 ? Color.Red : Color.Blue;
+				Assert.IsTrue( camera.RenderToTexture( images[i] ) );
+			}
+
+			Assert.IsTrue( bridge.HoldsViewsOf( camera.SceneCamera ) );
+			Application.FrameCount += 61;
+			SceneRenderer.BeginFrame();
+			Assert.IsFalse( bridge.HoldsViewsOf( camera.SceneCamera ), "retaining the images kept their camera views" );
+			for ( int i = 0; i < images.Length; i++ )
+			{
+				var pixel = images[i].GetPixel( Size / 2, Size / 2 );
+				Assert.AreEqual( i % 2 == 0 ? 255 : 0, pixel.r, 2, $"image {i} red" );
+				Assert.AreEqual( i % 2 == 0 ? 0 : 255, pixel.b, 2, $"image {i} blue" );
+			}
+		}
+		finally
+		{
+			foreach ( var image in images ) image?.Dispose();
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	[DataRow( 2 )]
+	[DataRow( 10 )]
+	public void ARepeatedTextureRenderKeepsItsView( int interval )
+	{
+		TestGraphics.Require();
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var camera = scene.CreateObject().Components.Create<CameraComponent>();
+		var other = scene.CreateObject().Components.Create<CameraComponent>();
+		var bridge = (SceneBridge)SceneRenderer.Borealis;
+		using var target = Texture.CreateRenderTarget().WithSize( Size, Size ).WithFormat( ImageFormat.RGBA8888 ).Create();
+		using var otherTarget = Texture.CreateRenderTarget().WithSize( Size, Size ).WithFormat( ImageFormat.RGBA8888 ).Create();
+		try
+		{
+			Application.FrameCount++;
+			Assert.IsTrue( camera.RenderToTexture( target ) );
+			// A window camera sweeps idle views even on frames the feed skips.
+			Application.FrameCount += (ulong)interval;
+			Assert.IsTrue( other.RenderToTexture( otherTarget ) );
+			Assert.AreEqual( interval == 2, bridge.HoldsViewsOf( camera.SceneCamera ), "first capture" );
+			Assert.IsTrue( camera.RenderToTexture( target ) );
+			Application.FrameCount += 10;
+			Assert.IsTrue( other.RenderToTexture( otherTarget ) );
+			Assert.IsTrue( bridge.HoldsViewsOf( camera.SceneCamera ), "a repeated capture keeps its history" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 
 	[TestMethod]
 	public void AReusedBitmapViewDrawsAsAFreshOne()

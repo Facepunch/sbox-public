@@ -425,9 +425,13 @@ public static partial class MenuUtility
 	public static Task<AchievementOverview[]> GetAchievementOverviews( int count ) => AchievementOverview.GetFeed( count );
 
 	/// <summary>
-	/// Get a list of recent achievement progress
+	/// Wear the outfit immediately and sync it when connected.
 	/// </summary>
-	public static Task SaveAvatar( ClothingContainer container, bool isActive, int slot ) => container.Store( isActive, slot );
+	public static void SaveAvatar( ClothingContainer container )
+	{
+		container.RemoveUnownedItems();
+		Avatar.Save( container.Serialize() );
+	}
 
 	/// <summary>
 	/// Delete avatar in slot x

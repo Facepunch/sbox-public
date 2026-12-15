@@ -45,7 +45,7 @@ public partial class PartyInvitationCard : Panel
 	/// <summary>
 	/// The game it's on's art, once it's been fetched
 	/// </summary>
-	string Thumb => MenuHelpers.CachedPackage( Invitation?.Package )?.Thumb;
+	string Thumb => MenuHelpers.CachedGame( Invitation?.Package )?.Thumb;
 
 	string Art => MenuHelpers.BackgroundImage( Thumb );
 
@@ -59,7 +59,7 @@ public partial class PartyInvitationCard : Panel
 		if ( Invitation?.Package is { Length: > 0 } package && package != fetchedPackage )
 		{
 			fetchedPackage = package;
-			_ = MenuHelpers.FetchPackages( [package] );
+			_ = MenuHelpers.FetchGames( [package] );
 		}
 	}
 

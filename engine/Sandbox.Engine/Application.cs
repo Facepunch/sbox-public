@@ -201,7 +201,16 @@ public static class Application
 	/// The currently loaded game package. May be null if no game loaded. 
 	/// Controlled by GameMenuDll.
 	/// </summary>
-	internal static Package GamePackage { get; set; }
+	internal static Package GamePackage
+	{
+		get;
+		set
+		{
+			if ( ReferenceEquals( field, value ) ) return;
+			field = value;
+			GameWindow.Current?.SetGameTitle( value?.Title );
+		}
+	}
 
 	/// <summary>
 	/// The currently loaded game package's ident - if applicable.

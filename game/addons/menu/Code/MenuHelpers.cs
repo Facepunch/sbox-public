@@ -225,23 +225,32 @@ public static class MenuHelpers
 	}
 
 
-	/// <summary>
-	/// A package by ident, if it's been fetched - <see cref="FetchPackages"/> fetches them
-	/// </summary>
-	public static Package CachedPackage( string ident ) => !string.IsNullOrEmpty( ident ) && Package.TryGetCached( ident, out var package ) ? package : null;
+	public record GameDetails( string Title, string Thumb, IEnumerable<string> Tags );
 
-	/// <summary>
-	/// A package's title, or its ident if it hasn't been fetched
-	/// </summary>
-	public static string CachedTitle( string ident ) => CachedPackage( ident )?.Title ?? ident;
+	static readonly Dictionary<string, GameDetails> games = new( StringComparer.OrdinalIgnoreCase );
 
-	/// <summary>
-	/// Fetches these packages for <see cref="CachedPackage"/> - published ones only, not a local project
-	/// </summary>
-	public static Task FetchPackages( IEnumerable<string> idents )
+	public static GameDetails CachedGame( string ident ) => string.IsNullOrEmpty( ident ) ? null : games.GetValueOrDefault( ident );
+	public static string CachedTitle( string ident ) => CachedGame( ident )?.Title ?? ident;
+
+	public static Task FetchGames( IEnumerable<string> idents ) =>
+		FetchAll( idents.Where( x => !string.IsNullOrEmpty( x ) && !games.ContainsKey( x ) ), FetchGame );
+
+	static async Task FetchGame( string ident )
 	{
-		var published = idents.Where( x => x is not null && x.Contains( '.' ) && !x.Contains( "local." ) );
-		return FetchAll( published, ident => Package.FetchAsync( ident, true ) );
+		if ( Package.TryGetCached( ident, out var package ) )
+		{
+			games[ident] = new( package.Title, package.Thumb, package.Tags );
+			return;
+		}
+
+		if ( ident.StartsWith( "local.", StringComparison.OrdinalIgnoreCase ) ) return;
+
+		var (item, failed) = await MenuUtility.FindServerGameAsync( ident );
+
+		// A miss is kept too, so an ident Workshop doesn't know isn't asked for again on every refresh. One Steam
+		// couldn't be asked about is tried again next time.
+		if ( item is not null || !failed )
+			games[ident] = item is null ? null : new( item.Title, item.Thumbnail, item.Tags );
 	}
 
 	static readonly Dictionary<string, (string Title, string Thumb)> maps = new( StringComparer.OrdinalIgnoreCase );
@@ -264,11 +273,20 @@ public static class MenuHelpers
 	public static Task FetchMaps( IEnumerable<string> mapsToFetch ) =>
 		FetchAll( mapsToFetch.Where( x => !string.IsNullOrEmpty( x ) && !maps.ContainsKey( x ) ), FetchMap );
 
+	// Server rows use identifiers until their titles and artwork arrive.
+	public static int ServerDetailsRevision { get; private set; }
+
 	static async Task FetchAll( IEnumerable<string> idents, Func<string, Task> fetch )
 	{
+		async Task FetchDetail( string ident )
+		{
+			await fetch( ident );
+			ServerDetailsRevision++;
+		}
+
 		try
 		{
-			await Task.WhenAll( idents.Distinct( StringComparer.OrdinalIgnoreCase ).Select( fetch ) );
+			await Task.WhenAll( idents.Distinct( StringComparer.OrdinalIgnoreCase ).Select( FetchDetail ) );
 		}
 		catch ( Exception e )
 		{

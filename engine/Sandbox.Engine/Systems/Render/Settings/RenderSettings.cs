@@ -241,7 +241,7 @@ public partial class RenderSettings
 
 		Fullscreen = false;
 		Borderless = true;
-		VSync = true;
+		VSync = false;
 		MaxFrameRate = 0;
 		MaxFrameRateInactive = 90;
 		MaxFrameRateMenu = 0;
