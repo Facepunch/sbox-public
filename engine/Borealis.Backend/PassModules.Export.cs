@@ -18,6 +18,7 @@ public sealed partial class PassModules
 		Func<PassModule, StageKind, IReadOnlyDictionary<string, int>, Task<CompiledPassStage>> stageFor )
 	{
 		var shader = DescribeModule( module, output );
+		var (renderFeatures, otherFeatures) = module.StateFeatures();
 		var programs = new List<RuntimeProgram>();
 		foreach ( var kind in Kinds )
 		{
@@ -34,8 +35,10 @@ public sealed partial class PassModules
 			var combos = module.Combos( kind );
 			var genericForm = module.Generic( kind );
 			var lookup = combos.Select( c => new RuntimeLookupCombo { Name = c.Name, Min = c.Min, Max = c.Max, Static = c.Static, Feature = c.Feature } ).ToList();
-			// Features can control sampler and blend state without being a stage's compile-time combo.
-			lookup.AddRange( module.Features.Where( f => !lookup.Any( c => c.Name == f.Name ) )
+			// Keep every feature in the material schema, but don't multiply stages by material-only toggles.
+			var stageFeatures = module.Features.Where( f => combos.Any( c => c.Static && c.Feature == f.Name )
+				|| otherFeatures.Contains( f.Name ) || (kind == StageKind.Pixel && renderFeatures.Contains( f.Name )) ).ToArray();
+			lookup.AddRange( stageFeatures.Where( f => !lookup.Any( c => c.Name == f.Name ) )
 				.Select( f => new RuntimeLookupCombo { Name = f.Name, Min = f.Min, Max = f.Max, Static = true, Feature = f.Name } ) );
 			foreach ( var setting in shader.Modes.SelectMany( m => m.Settings ?? [] ).GroupBy( s => s.Combo ) )
 				if ( !lookup.Any( c => c.Name == setting.Key ) ) lookup.Add( new RuntimeLookupCombo { Name = setting.Key, Min = Math.Min( 0, setting.Min( s => s.Value ) ), Max = Math.Max( 0, setting.Max( s => s.Value ) ), Static = true } );
@@ -44,9 +47,9 @@ public sealed partial class PassModules
 			var dynamics = combos.Where( c => !c.Static && c.Name != PassModule.GpuDrivenCombo ).ToArray();
 			var variants = new List<RuntimeVariant>();
 			var seen = new HashSet<string>( StringComparer.Ordinal );
-			var compiledStages = new Dictionary<string, CompiledPassStage>( StringComparer.Ordinal );
+			var compiledStages = new Dictionary<(int Generic, string Values), (ModuleStage Stage, (int Resource, Annotations Annotations)[] Samplers, RuntimeSpecialization[] Specializations)>();
 			foreach ( var mode in shader.Modes )
-				foreach ( var features in ExportCombinations( module.Features ) )
+				foreach ( var features in ExportCombinations( stageFeatures ) )
 					foreach ( var dynamicValues in ExportCombinations( dynamics ) )
 						for ( var generic = 0; generic <= (genericForm is not null ? 1 : 0); generic++ )
 							for ( var gpuDriven = 0; gpuDriven <= (module.HasGpuDriven( kind ) ? 1 : 0); gpuDriven++ )
@@ -75,18 +78,26 @@ public sealed partial class PassModules
 											compileValues = new Dictionary<string, int>( values, StringComparer.Ordinal );
 											foreach ( var combo in form.Runtime ) compileValues.Remove( combo );
 										}
-										var key = $"{generic}|" + string.Join( ';', compileValues.OrderBy( x => x.Key, StringComparer.Ordinal ).Select( x => $"{x.Key}={x.Value}" ) );
-										if ( !compiledStages.TryGetValue( key, out var compiled ) )
+										var key = (generic, Values: module.KeyOf( compileValues ));
+										if ( !compiledStages.TryGetValue( key, out var entry ) )
 										{
+											CompiledPassStage compiled;
 											try { compiled = await stageFor( stageModule, kind, compileValues ).ConfigureAwait( false ); }
 											catch ( ShaderCompileException ) when ( generic != 0 || (gpuDriven != 0 && module.GeneratesGpuDriven) )
 											{
 												// Optional forms can fail without losing the specific CPU shader: wait for its pipeline instead.
 												compiled = null;
 											}
-											compiledStages[key] = compiled;
+											if ( compiled is not null )
+											{
+												var described = Describe( shader, kind, compiled, key.Values, gpuDriven != 0, compileValues, out entry.Samplers );
+												// Pipeline identity comes from the cooked stage table, so equivalent stages share diagnostic names too.
+												entry.Stage = Copy( described, name: $"{Path.GetFileName( output )} {compiled.Stage.Entry}" );
+												entry.Specializations = compiled.Stage.Specializations.Select( s => new RuntimeSpecialization( s.Attribute, (uint)s.Id, (int)(s.Annotations?.Default is { Length: > 0 } d ? d[0] : 0) ) ).ToArray();
+											}
+											compiledStages[key] = entry;
 										}
-										if ( compiled is null )
+										if ( entry.Stage is null )
 										{
 											// Older archives omit some combinations. A lookup for one reports the exact
 											// missing variant, while the rest of the shader remains usable.
@@ -94,16 +105,15 @@ public sealed partial class PassModules
 											variants.Add( new RuntimeVariant { Values = inputs, Unavailable = true } );
 											continue;
 										}
-										// Pipeline identity comes from the cooked stage table, so equivalent stages share diagnostic names too.
-										stage = Copy( Describe( shader, kind, compiled, key, gpuDriven != 0, compileValues, out var samplers ), name: $"{Path.GetFileName( output )} {compiled.Stage.Entry}" );
-										if ( samplers.Length > 0 )
+										stage = entry.Stage;
+										specializations = entry.Specializations;
+										if ( entry.Samplers.Length > 0 )
 										{
 											int? Value( string name ) => compileValues.TryGetValue( name, out var combo ) ? combo : features.TryGetValue( name, out var feature ) ? feature : null;
 											var resources = stage.Resources.ToArray();
-											foreach ( var (index, annotations) in samplers ) resources[index] = resources[index] with { Sampler = BackendContext.SurfaceSampler( annotations, Value ) };
+											foreach ( var (index, annotations) in entry.Samplers ) resources[index] = resources[index] with { Sampler = BackendContext.SurfaceSampler( annotations, Value ) };
 											stage = Copy( stage, resources: resources );
 										}
-										specializations = compiled.Stage.Specializations.Select( s => new RuntimeSpecialization( s.Attribute, (uint)s.Id, (int)(s.Annotations?.Default is { Length: > 0 } d ? d[0] : 0) ) ).ToArray();
 										if ( kind == StageKind.Vertex && module.Expansion( values ) is { } expansion )
 											stage = Copy( stage, expansion: PrimitiveExpansion.Parse( expansion.From, expansion.Vertices, expansion.Topology ) );
 									}
