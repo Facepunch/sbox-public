@@ -89,6 +89,9 @@ public sealed partial class MaterialInputs
 	/// </summary>
 	public string RepresentativeTexture { get; init; }
 
+	/// <summary>Remove feature declarations, material rules and editor visibility conditions before looking for runtime uses.</summary>
+	internal static string WithoutFeatureMetadata( string text ) => FeatureLine().Replace( ActiveIf().Replace( text, "" ), "" );
+
 	/// <summary>
 	/// The material inputs of <paramref name="module"/> for a material with these feature values (<c>F_TEXTURED</c> = 1;
 	/// a feature it doesn't set is its lowest value).
