@@ -404,22 +404,34 @@ public partial class TerrainStorage : GameResource
 			{
 				var name = reader.Stream.Read<string>();
 				reader.Stream.Read<byte>(); // elementSize (informational)
-				reader.Stream.Read<int>(); // elementCount (informational)
-				int compressedLength = reader.Stream.Read<int>();
-				var compressed = new byte[compressedLength];
-				reader.Stream.Read( compressed, 0, compressedLength );
+				int length = reader.Stream.Read<int>(); // elementCount (informational)
+				var compressed = reader.Stream.ReadArraySpan<byte>();
 
 				switch ( name )
 				{
 					case "heightmap":
-						_heightMap = Decompress<ushort>( compressed ).ToArray();
+						_heightMap = DecompressMap<ushort>( compressed, length );
 						break;
 					case "splatmap":
-						_splatMap = Decompress<uint>( compressed ).ToArray();
+						_splatMap = DecompressMap<uint>( compressed, length );
 						break;
 						// Unknown map type: skip (forward compatibility)
 				}
 			}
+		}
+
+		static T[] DecompressMap<T>( ReadOnlySpan<byte> compressed, int length ) where T : unmanaged
+		{
+			// The count is a hint. Only preallocate up to the largest terrain the editor creates.
+			if ( (uint)length <= 8192 * 8192 )
+			{
+				var map = GC.AllocateUninitializedArray<T>( length );
+				var bytes = MemoryMarshal.AsBytes( map.AsSpan() );
+				if ( DeflateDecoder.TryDecompress( compressed, bytes, out var written ) && written == bytes.Length )
+					return map;
+			}
+
+			return Decompress<T>( compressed.ToArray() ).ToArray();
 		}
 
 		// Compression helpers — also used by JsonUpgrader methods in TerrainStorage.Upgrade.cs
@@ -432,7 +444,7 @@ public partial class TerrainStorage : GameResource
 				deflateStream.CopyTo( decompressedStream );
 			}
 
-			return MemoryMarshal.Cast<byte, T>( decompressedStream.ToArray().AsSpan() );
+			return MemoryMarshal.Cast<byte, T>( decompressedStream.GetBuffer().AsSpan( 0, (int)decompressedStream.Length ) );
 		}
 
 		internal static byte[] Compress<T>( Span<T> data ) where T : struct
