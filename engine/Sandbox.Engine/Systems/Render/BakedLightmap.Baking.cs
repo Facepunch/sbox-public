@@ -508,6 +508,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		attributes.Set( "SkyForward", skyRotation * Vector3.Forward );
 		attributes.Set( "SkyLeft", skyRotation * Vector3.Left );
 		attributes.Set( "SkyUp", skyRotation * Vector3.Up );
+		attributes.Set( "SkyAmbient", (Vector4)Scene.SceneWorld.AmbientLightColor );
 
 		// Once, what's the same every pass. A luxel under another surface would bake black, or lit from its far side, and
 		// bleed out along the join, so it moves out to that surface's open side. Then where in each luxel it can be lit
