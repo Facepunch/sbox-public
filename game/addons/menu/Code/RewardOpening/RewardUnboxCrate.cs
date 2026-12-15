@@ -178,7 +178,7 @@ public sealed class RewardUnboxCrate : Component
 
 		// Start the rustle loop at zero volume
 		_rustleLoop = Sound.Play( "cardboard_rustle_loop", WorldPosition );
-		_rustleLoop.Volume = 0f;
+		if ( _rustleLoop.IsValid() ) _rustleLoop.Volume = 0f;
 	}
 
 	protected override void OnDestroy()
@@ -286,7 +286,7 @@ public sealed class RewardUnboxCrate : Component
 		if ( !_drumrollLoop.IsValid() && !IsFullyOpen )
 		{
 			_drumrollLoop = Sound.Play( "drumroll", WorldPosition );
-			_drumrollLoop.Volume = 0.01f;
+			if ( _drumrollLoop.IsValid() ) _drumrollLoop.Volume = 0.01f;
 		}
 		// Get hit point relative to box center, in local space
 		var localHit = WorldTransform.PointToLocal( hitPosition );
@@ -367,7 +367,7 @@ public sealed class RewardUnboxCrate : Component
 
 		// Play flap open sound, pitched up one semitone per flap
 		var flapSound = Sound.Play( "cardboard_flap_open", WorldPosition );
-		flapSound.Pitch = MathF.Pow( 2f, (_nextFlapIndex - 1) / 12f );
+		if ( flapSound.IsValid() ) flapSound.Pitch = MathF.Pow( 2f, (_nextFlapIndex - 1) / 12f );
 
 		// Increase drumroll volume with each flap
 		// Increase drumroll volume with each flap
@@ -500,7 +500,7 @@ public sealed class RewardUnboxCrate : Component
 			if ( !playedSound )
 			{
 				var clickSound = Sound.Play( "box_shine" );
-				if ( Flaps.Count > 0 )
+				if ( clickSound.IsValid() && Flaps.Count > 0 )
 				{
 					float progress = _nextFlapIndex / (float)Flaps.Count;
 					int semitones = (int)(progress * 12f); // 0-12 semitones over the full progress

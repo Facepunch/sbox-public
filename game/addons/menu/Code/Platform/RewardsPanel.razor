@@ -12,7 +12,10 @@
 <root class="@(Open ? "open" : "")">
 
     <div class="panel" @ref="PanelBox">
-        <RewardsView OnLeave=@( () => PlatformRoot.Instance?.CloseAll() ) />
+        @if ( Open )
+        {
+            <RewardsView OnLeave=@( () => PlatformRoot.Instance?.CloseAll() ) />
+        }
         <div class="flyout-arrow" @ref="Arrow"><div></div></div>
     </div>
 

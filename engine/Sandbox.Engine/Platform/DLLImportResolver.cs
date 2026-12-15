@@ -7,6 +7,7 @@ namespace Sandbox;
 
 internal static class DLLImportResolver
 {
+	[SkipHotload]
 	private static readonly ConditionalWeakTable<Assembly, object> registeredAssemblies = new();
 	private static bool subscribed;
 

@@ -171,7 +171,7 @@
         }
 
         // Not while your drop's being opened
-        if ( side == SidePanel.Rewards && (!CanDressUp || Shelf == PlatformShelf.Unbox) ) return;
+        if ( side == SidePanel.Rewards && Shelf == PlatformShelf.Unbox ) return;
 
         PutAwaySide();
         Side = side;
@@ -372,9 +372,9 @@
     public static bool CanDressUp => PlatformMenu.CanSwitch;
 
     /// <summary>
-    /// Your avatar and your drop's opening are only for a menu - not over a game being played
+    /// Avatar customization is only available from the main menu.
     /// </summary>
-    static bool CanShow( string url ) => (url != PlatformShelf.Avatar && url != PlatformShelf.Unbox) || CanDressUp;
+    static bool CanShow( string url ) => url != PlatformShelf.Avatar || CanDressUp;
 
     public void ToggleShelf( string url )
     {
@@ -699,10 +699,6 @@
         // A game started under the avatar shelf - it goes, it's only for a menu
         if ( Shelf is { } shelf && !CanShow( shelf ) )
             Shelves?.Close();
-
-        // Or under your drop
-        if ( RewardsOpen && !CanDressUp )
-            CloseSide();
 
         Progress = GetSwitchProgress();
         UpdateBackdrops();
