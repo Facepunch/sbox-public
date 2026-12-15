@@ -39,6 +39,52 @@ public class SymlinkReloadTests
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 	}
 
+	[TestMethod]
+	public unsafe void ReloadResizesOnlyIncompatibleAnimationPoses()
+	{
+		var path = ResidentModel( "clothing", 1 );
+		var model = Model.Load( path );
+		var instance = NativeEngine.ModelAnimationInstance.Create();
+		try
+		{
+			instance.SetModel( model.native, Transform.Zero );
+			instance.InitAnimation();
+			var pose = (AnimationPose*)instance.GetPose();
+			Assert.AreEqual( 0, pose->BoneCount );
+
+			var target = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets/models/citizen_human/human.vmdl_c" );
+			Link( path + "_c", target );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsTrue( model.BoneCount > 0 );
+			Assert.AreEqual( model.BoneCount, pose->BoneCount );
+			instance.SetShouldUseAnimGraph( false );
+			instance.SetSequence( "Jump_Standing" );
+			instance.Update( .016f );
+			instance.CalculateWorldSpaceBones();
+			instance.FinishUpdate();
+
+			// A second package can link the same model. Keep its active playback intact.
+			var version = pose->Version;
+			var cycle = instance.GetSequenceCycle();
+			Assert.IsTrue( cycle > 0 );
+			Link( path + "_c", target );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.AreEqual( version, pose->Version );
+			Assert.AreEqual( cycle, instance.GetSequenceCycle() );
+
+			Unlink( path + "_c" );
+			Unlink( path + "_c" );
+			Link( path + "_c", WriteTarget( "static.vmdl_c", 1 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.AreEqual( 0, pose->BoneCount );
+			instance.Update( .016f );
+		}
+		finally
+		{
+			instance.Destroy();
+		}
+	}
+
 	[TestCleanup]
 	public void TestCleanup()
 	{
