@@ -172,7 +172,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		// Disabled ones too, or they'd come back with their place in a bake that's gone
 		foreach ( var light in Scene.Components.GetAll<Light>( FindMode.EverythingInSelfAndDescendants ) )
-			light.BakeLightIndex = -1;
+			(light.BakeLightIndex, light.BakeLightIndexScale) = (-1, 1.0f);
 
 		(Textures, LuxelSize) = (null, 0);
 
@@ -624,14 +624,15 @@ public sealed partial class BakedLightmap : ISceneCompile
 			Resolve();
 		}
 
+		var strengths = new Vector4[placed.Length];
+		strengthBuffer.GetData( strengths.AsSpan() );
+
 		if ( Denoise )
 		{
 			Report( "Denoising", pass );
-			var strengths = new Vector4[placed.Length];
 			var irradiance = new Vector4[placed.Length];
 			var direction = new Vector4[placed.Length];
 			var spread = new Vector4[placed.Length];
-			strengthBuffer.GetData( strengths.AsSpan() );
 			irradianceBuffer.GetData( irradiance.AsSpan() );
 			directionBuffer.GetData( direction.AsSpan() );
 			spreadBuffer.GetData( spread.AsSpan() );
@@ -639,11 +640,22 @@ public sealed partial class BakedLightmap : ISceneCompile
 			await System.Threading.Tasks.Task.Run( () => Blur( size, slots, nearest, placed, surfaces, luxelSize, pass, irradiance, direction, indices, strengths, spread ), cancel.Token );
 			cancel.Token.ThrowIfCancellationRequested();
 
-			strengthBuffer.SetData( strengths.AsSpan() );
 			irradianceBuffer.SetData( irradiance.AsSpan() );
 			directionBuffer.SetData( direction.AsSpan() );
 		}
 
+		// The baked fog has no light colour to scale it at runtime, so its own takes the scale
+		var scales = NormalizeStrengths( strengths, indices, lights.Select( x => { var c = x.SceneObject.LightColor; return MathF.Max( c.r, MathF.Max( c.g, c.b ) ); } ).ToArray(), pass );
+		var packedLights = new BakeLight[Math.Max( 1, lights.Length )];
+		bakeLightBuffer.GetData( packedLights.AsSpan() );
+		for ( int l = 0; l < lights.Length; l++ )
+		{
+			lights[l].BakeLightIndexScale = scales[l];
+			packedLights[l].Fog *= scales[l];
+		}
+
+		strengthBuffer.SetData( strengths.AsSpan() );
+		bakeLightBuffer.SetData( packedLights.AsSpan() );
 		Resolve();
 		Report( "Saving textures", pass );
 		await Apply( lightmap, write, cancel.Token );
@@ -736,6 +748,37 @@ public sealed partial class BakedLightmap : ISceneCompile
 		lightBuffer.SetData<byte>( MemoryMarshal.AsBytes( packed.AsSpan() ) );
 		bakeLightBuffer.SetData( bakeLights.AsSpan() );
 		return crowded;
+	}
+
+	const float MostBakedLight = 10.0f;
+
+	// Divide each light's strengths by its scale so they fill 0 to 1 as Hammer does, capped so a bright light's faint reach keeps 8 bits
+	internal static float[] NormalizeStrengths( Vector4[] strengths, uint[] indices, float[] brightness, int samples )
+	{
+		var lights = brightness.Length;
+		var scales = new float[lights];
+		for ( int i = 0; i < strengths.Length; i++ )
+		{
+			for ( int c = 0; c < 4; c++ )
+			{
+				var light = (int)((indices[i] >> (c * 8)) & 0xFF);
+				if ( light < lights ) scales[light] = MathF.Max( scales[light], strengths[i][c] );
+			}
+		}
+
+		for ( int l = 0; l < lights; l++ )
+			scales[l] = scales[l] > 0.0f ? MathF.Min( scales[l] / samples, MostBakedLight / MathF.Max( brightness[l], 1e-6f ) ) : 1.0f;
+
+		for ( int i = 0; i < strengths.Length; i++ )
+		{
+			for ( int c = 0; c < 4; c++ )
+			{
+				var light = (int)((indices[i] >> (c * 8)) & 0xFF);
+				if ( light < lights ) strengths[i][c] = MathF.Min( strengths[i][c] / scales[light], samples );
+			}
+		}
+
+		return scales;
 	}
 
 	// How far two lights' reaches run into each other, 0 if they don't

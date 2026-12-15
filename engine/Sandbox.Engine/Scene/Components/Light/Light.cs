@@ -62,6 +62,22 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 	} = -1;
 
 	/// <summary>
+	/// What its colour is drawn times with its baked strengths, which the bake stored divided by it so they fill 0 to 1.
+	/// </summary>
+	[Property, Hide]
+	public float BakeLightIndexScale
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			if ( BakeLightIndex >= 0 )
+				UpdateBakedLightIndex();
+		}
+	} = 1.0f;
+
+	/// <summary>
 	/// Baked lighting with realtime shadows from dynamic objects, like Hammer's stationary lights.
 	/// Requires a baked light index and enabled shadows.
 	/// </summary>
@@ -81,7 +97,7 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 	internal void UpdateBakedLightIndex()
 	{
 		if ( _sceneObject.IsValid() )
-			_sceneObject.SetBakedLightIndex( Scene.Lightmap?.PreviewEnabled == false ? -1 : BakeLightIndex, MixedShadows );
+			_sceneObject.SetBakedLightIndex( Scene.Lightmap?.PreviewEnabled == false ? -1 : BakeLightIndex, MixedShadows, BakeLightIndexScale );
 	}
 
 	/// <summary>
