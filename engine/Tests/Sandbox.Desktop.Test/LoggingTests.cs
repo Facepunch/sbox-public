@@ -81,6 +81,35 @@ public class LoggingTests
 		Assert.IsFalse( sink.Write( "Test", "still running", null, DateTime.Now ) );
 	}
 
+	sealed class ManualClock : TimeProvider
+	{
+		public long Timestamp;
+		public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+		public override long GetTimestamp() => Timestamp;
+	}
+
+	[TestMethod]
+	public void FailedDestinationRetriesAfterCooldownAndRecovers()
+	{
+		var clock = new ManualClock();
+		Directory.CreateDirectory( LogPath );
+		using var sink = new FileLogSink( LogPath, clock: clock );
+		Assert.IsFalse( sink.Write( "Test", "broken", null, DateTime.Today ) );
+
+		// Repair the path immediately. Log timestamps do not bypass the cooldown, nor does every dropped record extend it.
+		Directory.Delete( LogPath );
+		clock.Timestamp = TimeSpan.FromSeconds( 9 ).Ticks;
+		for ( int i = 0; i < 100; i++ )
+			Assert.IsFalse( sink.Write( "Test", "cooling down", null, DateTime.Today.AddDays( i ) ) );
+		Assert.IsFalse( File.Exists( LogPath ) );
+
+		clock.Timestamp = TimeSpan.FromSeconds( 10 ).Ticks;
+		Assert.IsTrue( sink.Write( "Test", "recovered", null, DateTime.Today ) );
+		Assert.IsTrue( sink.Write( "Test", "next record", null, DateTime.Today ) );
+		StringAssert.Contains( ReadLiveLog(), "recovered" );
+		StringAssert.Contains( ReadLiveLog(), "next record" );
+	}
+
 	[TestMethod]
 	public void SimpleHostKeepsRichEventsAndExceptionStacks()
 	{

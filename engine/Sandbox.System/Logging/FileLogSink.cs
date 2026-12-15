@@ -10,17 +10,20 @@ internal sealed class FileLogSink : IDisposable
 	readonly string path;
 	readonly int archiveCount;
 	readonly long maximumBytes;
+	readonly TimeProvider clock;
+	long? failedAt;
 	StreamWriter writer;
 	DateTime day;
 	bool disposed;
 
-	internal FileLogSink( string path, int archiveCount = 10, long maximumBytes = 512L * 1024 * 1024 )
+	internal FileLogSink( string path, int archiveCount = 10, long maximumBytes = 512L * 1024 * 1024, TimeProvider clock = null )
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative( archiveCount );
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero( maximumBytes );
 		this.path = Path.GetFullPath( path );
 		this.archiveCount = archiveCount;
 		this.maximumBytes = maximumBytes;
+		this.clock = clock ?? TimeProvider.System;
 	}
 
 	internal bool Write( string name, string message, Exception exception, DateTime time )
@@ -28,6 +31,9 @@ internal sealed class FileLogSink : IDisposable
 		lock ( gate )
 		{
 			if ( disposed ) return false;
+			// A locked or unwritable folder gets at most one attempt every ten seconds, independent of log timestamps.
+			if ( failedAt is long timestamp && clock.GetElapsedTime( timestamp ) < TimeSpan.FromSeconds( 10 ) ) return false;
+			failedAt = null;
 			try
 			{
 				if ( writer is not null && (time.Date > day || writer.BaseStream.Length >= maximumBytes) )
@@ -51,6 +57,7 @@ internal sealed class FileLogSink : IDisposable
 			{
 				// A broken log destination must not take down the host or recursively log its own failure.
 				Close();
+				failedAt = clock.GetTimestamp();
 				return false;
 			}
 		}
