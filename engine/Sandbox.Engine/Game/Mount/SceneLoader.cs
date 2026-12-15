@@ -36,7 +36,7 @@ public abstract class SceneLoader<T> : ResourceLoader<T>, IThumbnailProvider, IT
 
 	protected sealed override object Load()
 	{
-		var scene = new Scene();
+		var scene = new Scene( false, false );
 		scene.SetDeterministicId( (Path ?? string.Empty).ToGuid() );
 
 		SceneFile file = null;

@@ -6,6 +6,43 @@ namespace SceneTests.Prefab;
 [TestClass]
 public class PrefabBuilderTest
 {
+	public sealed class PrefabBuildOnlySystem : GameObjectSystem
+	{
+		public static int Constructions;
+
+		public PrefabBuildOnlySystem( Scene scene ) : base( scene )
+		{
+			Constructions++;
+		}
+	}
+
+	[TestMethod]
+	public void ScopeDoesNotInitializeGameObjectSystems()
+	{
+		var oldTypeLibrary = Game.TypeLibrary;
+		Game.TypeLibrary = SharedTypeLibrary.EngineAndTests;
+		PrefabBuildOnlySystem.Constructions = 0;
+
+		try
+		{
+			var builder = new PrefabBuilder().WithName( "test/isolated.prefab" );
+
+			using ( builder.Scope() )
+			{
+				new GameObject();
+			}
+
+			var prefab = builder.Create();
+			Assert.IsNotNull( prefab );
+			Assert.AreEqual( 0, PrefabBuildOnlySystem.Constructions );
+			PrefabBuilder.Destroy( prefab );
+		}
+		finally
+		{
+			Game.TypeLibrary = oldTypeLibrary;
+		}
+	}
+
 	[TestMethod]
 	public void BasicPrefabIsRegisteredAndRetrievable()
 	{

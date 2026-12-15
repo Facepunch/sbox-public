@@ -48,7 +48,9 @@ public sealed class PrefabBuilder
 	/// </summary>
 	public PrefabBuildScope Scope()
 	{
-		_scene = new Scene();
+		// Mount prefab loaders can run while the game is still starting or before the lobby/game systems
+		// are initialized. A prefab build is an isolated asset scene, not a live game scene.
+		_scene = new Scene( false, false );
 		return new PrefabBuildScope( _scene );
 	}
 
