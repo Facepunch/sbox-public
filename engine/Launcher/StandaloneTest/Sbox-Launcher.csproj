@@ -15,7 +15,8 @@
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
 		<LangVersion>15</LangVersion>
-		<OutputPath>..\..\..\game</OutputPath>
+		<!-- Normal builds keep the launcher and its transitive dependencies in the managed tier. Publishing installs the root executable. -->
+		<OutputPath>..\..\..\game\bin\managed</OutputPath>
 		<OutputPath Condition="'$(LauncherBuildPath)' != ''">$(LauncherBuildPath)</OutputPath>
 		<OutputType>WinExe</OutputType>
 		<PreserveCompilationReferences>false</PreserveCompilationReferences>

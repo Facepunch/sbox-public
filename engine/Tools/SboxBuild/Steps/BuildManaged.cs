@@ -156,6 +156,12 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				BuildDisplay.Status( "Remove old launcher files" );
 				var staleFiles = new[] { "sbox", "sbox-dev", "sbox-launcher", "sbox-server", "benchmark" }
 					.SelectMany( name => new[] { $"{name}.dll", $"{name}.runtimeconfig.json" } )
+					// Older desktop launcher builds copied these managed dependencies into the game root.
+					.Concat( new[]
+					{
+						"Borealis.Content", "Borealis.Drawing", "Borealis.Sdl", "Borealis.ShaderRuntime", "Borealis.Shaders",
+						"Borealis.Vulkan", "Sandbox.Layout", "Sandbox.Reflection", "Topten.RichTextKit"
+					}.SelectMany( name => new[] { $"{name}.dll", $"{name}.pdb", $"{name}.xml" } ) )
 					// sbox-standalone belongs in bin/managed; a copy in the root would match the depot's *.exe
 					.Concat( ["sbox-standalone", "sbox-standalone.exe", "sbox-standalone.dll", "sbox-standalone.runtimeconfig.json"] )
 					// sbox-profiler was removed
