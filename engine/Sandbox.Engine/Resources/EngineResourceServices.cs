@@ -89,8 +89,9 @@ internal static class EngineResourceServices
 
 		// This fires from the engine frame, outside any context scope - the wrapper
 		// could be registered in either context's resource system, so check both.
-		var resource = Engine.GlobalContext.Game.ResourceSystem.Get( typeof( Resource ), resourceName )
-			?? Engine.GlobalContext.Menu.ResourceSystem.Get( typeof( Resource ), resourceName );
+		// Native loads can also finish after these systems have been cleared during shutdown.
+		var resource = Engine.GlobalContext.Game.ResourceSystem?.Get( typeof( Resource ), resourceName )
+			?? Engine.GlobalContext.Menu.ResourceSystem?.Get( typeof( Resource ), resourceName );
 
 		resource?.OnLoaded( new ResourceLoadContext( resourceName, header, (int)dataSize ) );
 	}

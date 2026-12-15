@@ -161,7 +161,7 @@ internal static class ResourceLoader
 			}
 
 			ct.ThrowIfCancellationRequested();
-			var files = await listings[m];
+			var files = await AwaitOutsideSlice( listings[m], sw );
 
 			using var registerFrames = new FrameSlices( RegisterPathsScope, sw );
 			foreach ( var file in files )
@@ -180,7 +180,7 @@ internal static class ResourceLoader
 		{
 			try
 			{
-				preparedScripts = await preparationTask.WaitAsync( ct );
+				preparedScripts = await AwaitOutsideSlice( preparationTask.WaitAsync( ct ), sw );
 			}
 			catch ( OperationCanceledException ) when ( ct.IsCancellationRequested )
 			{
@@ -191,7 +191,6 @@ internal static class ResourceLoader
 				Log.Warning( ex, "Background script preparation failed; falling back to synchronous preparation." );
 				preparedScripts = null;
 			}
-			sw.Restart();
 		}
 
 		types = LoadUncompiledResources( mountFiles, types, options, preparedScripts );
@@ -466,13 +465,66 @@ internal static class ResourceLoader
 	}
 
 	/// <summary>
-	/// Splits a loop across frames. Each frame's part gets 8ms and its own profile scope.
+	/// Awaits worker work without counting the wait against the main thread's slice of the frame. If it resumes in a later
+	/// frame, that frame's slice starts fresh; in the same frame, the slice picks up where it left off. A task that's
+	/// already done doesn't restart anything.
+	/// </summary>
+	internal static async Task<T> AwaitOutsideSlice<T>( Task<T> task, Stopwatch frameTime )
+	{
+		if ( task.IsCompleted )
+			return await task;
+
+		var frame = Application.FrameCount;
+		frameTime.Stop();
+		try
+		{
+			return await task;
+		}
+		finally
+		{
+			if ( Application.FrameCount != frame ) frameTime.Restart();
+			else frameTime.Start();
+		}
+	}
+
+	/// <summary>
+	/// The main-thread slice for a load that resumed on a new engine frame behind a game's loading screen: the frame-rate
+	/// cap's period less <see cref="LoadingFrameHeadroomMs"/>, between <see cref="DefaultSliceMs"/> and
+	/// <see cref="MaxLoadingSliceMs"/>. <see cref="DefaultSliceMs"/> otherwise, and when uncapped.
+	/// </summary>
+	internal static long SliceBudgetMs( bool loadingScreenFrame, double framesPerSecond )
+	{
+		if ( !loadingScreenFrame || !(framesPerSecond > 0) || double.IsInfinity( framesPerSecond ) )
+			return DefaultSliceMs;
+
+		return (long)Math.Clamp( 1000.0 / framesPerSecond - LoadingFrameHeadroomMs, DefaultSliceMs, MaxLoadingSliceMs );
+	}
+
+	/// <summary>A slice everywhere but behind a capped loading screen: the editor, headless, background loads, pumps.</summary>
+	internal const long DefaultSliceMs = 8;
+
+	/// <summary>What a capped loading-screen frame keeps for everything but loading: input, the loading screen's UI, submission.</summary>
+	internal const double LoadingFrameHeadroomMs = 4;
+
+	/// <summary>The longest loading-screen slice, so a low cap (30 Hz) still updates the screen about every frame.</summary>
+	internal const long MaxLoadingSliceMs = 24;
+
+	/// <summary>
+	/// Whether this frame belongs to a game's loading screen: not the editor or headless, not the menu's own background loads.
+	/// </summary>
+	static bool IsLoadingScreenFrame() => LoadingScreen.IsVisible && !Application.IsEditor && !Application.IsHeadless
+		&& GlobalContext.Current != GlobalContext.Menu;
+
+	/// <summary>
+	/// Splits a loop across frames. Each frame's part gets its own profile scope and <see cref="DefaultSliceMs"/>, or a
+	/// slice sized to the frame cap behind a loading screen (<see cref="SliceBudgetMs"/>).
 	/// </summary>
 	private sealed class FrameSlices : IDisposable
 	{
 		readonly ProfileScope _scope;
 		readonly Stopwatch _frameTime;
 		ulong _token;
+		long _budgetMs = DefaultSliceMs;
 
 		public FrameSlices( ProfileScope scope, Stopwatch frameTime )
 		{
@@ -482,9 +534,9 @@ internal static class ResourceLoader
 		}
 
 		/// <summary>
-		/// Whether this frame's part has had its 8ms.
+		/// Whether this frame's part has had its time.
 		/// </summary>
-		public bool FrameIsUsed => _frameTime.ElapsedMilliseconds > 8;
+		public bool FrameIsUsed => _frameTime.ElapsedMilliseconds > _budgetMs;
 
 		/// <summary>
 		/// Ends this frame's part, shows <paramref name="subtitle"/> on the loading screen and waits for the next frame.
@@ -502,6 +554,11 @@ internal static class ResourceLoader
 			var pass = context?.Frame ?? 0;
 			do await Task.Yield();
 			while ( !Application.IsHeadless && context is not null && SynchronizationContext.Current == context && Application.FrameCount == frame && context.Frame - pass < 8 );
+
+			// Only a part that starts a real engine frame gets a longer slice: a queue pumped outside the loop keeps 8ms.
+			_budgetMs = Application.FrameCount != frame && IsLoadingScreenFrame()
+				? SliceBudgetMs( true, EngineLoop.FrameRateLimit.FramesPerSecond )
+				: DefaultSliceMs;
 
 			_frameTime.Restart();
 			_token = _scope.BeginToken();
