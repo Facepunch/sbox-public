@@ -40,7 +40,9 @@ internal static class AsyncGPUReadback
 			var own => own,
 		};
 
-		var data = new byte[rect.Width * rect.Height * Math.Max( ImageLoader.GetMemRequired( 1, 1, 1, 1, format ), 0 )];
+		var pixelSize = ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+		var size = pixelSize > 0 ? Texture.GetReadbackSize( rect.Width, rect.Height, 1, pixelSize ).Size : 0;
+		var data = new byte[size];
 		bool read = false;
 		if ( data.Length > 0 )
 		{

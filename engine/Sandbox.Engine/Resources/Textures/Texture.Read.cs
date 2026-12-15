@@ -164,7 +164,7 @@ public partial class Texture
 	}
 
 	// Block-compressed sizes count blocks while the copy writes texels, so the size check would let it run past the destination
-	private static bool HasTexelSize( ImageFormat format ) => GetImageFormatSize( format, 4, 4 ) == 16 * GetImageFormatSize( format, 1, 1 );
+	private static bool HasTexelSize( ImageFormat format ) => ImageLoader.GetMemRequired( 4, 4, 1, 1, format ) == 16 * GetBlockSize( format );
 
 	private static void ThrowIfNoTexelSize( ImageFormat format )
 	{
@@ -172,12 +172,30 @@ public partial class Texture
 			throw new ArgumentException( $"Can't read pixels as block-compressed format {format}", "dstFormat" );
 	}
 
-	private static int GetImageFormatSize( ImageFormat format, int width, int height )
+	// Native image sizes are signed 32-bit. Validate each product before using it as a stride.
+	internal static (int Stride, int Size) GetReadbackSize( int width, int height, int depth, int bytesPerBlock, bool compressed = false )
 	{
-		if ( width <= 0 || height <= 0 ) throw new ArgumentException( "Width and height must be positive" );
+		if ( width <= 0 || height <= 0 || depth <= 0 || bytesPerBlock <= 0 )
+			throw new ArgumentException( "Invalid texture readback size" );
 
-		return NativeEngine.ImageLoader.GetMemRequired( width, height, 1, 1, format );
+		// Same-format async reads can return raw 4x4 blocks, including partial edge blocks.
+		if ( compressed )
+		{
+			width = (width - 1) / 4 + 1;
+			height = (height - 1) / 4 + 1;
+		}
+
+		long stride = (long)width * bytesPerBlock;
+		if ( stride > int.MaxValue / height / depth )
+			throw new ArgumentException( "Invalid texture readback size" );
+
+		return ((int)stride, (int)(stride * height * depth));
 	}
+
+	private static int GetBlockSize( ImageFormat format ) => ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+
+	private static int GetImageFormatSize( ImageFormat format, int width, int height, int depth = 1 )
+		=> GetReadbackSize( width, height, depth, GetBlockSize( format ), !HasTexelSize( format ) ).Size;
 
 	/// <summary>
 	/// Reads a 2D range of pixel values from the texture at the specified mip level, writing to <paramref name="dstData"/>.
@@ -221,15 +239,7 @@ public partial class Texture
 
 		ThrowIfNoTexelSize( dstFormat );
 
-		var dstStrideBytes = GetImageFormatSize( dstFormat, dstSize.X, 1 );
-		if ( dstStrideBytes <= 0 )
-			throw new ArgumentException( $"{nameof( dstSize )} invalid" );
-		if ( dstStrideBytes > int.MaxValue )
-			throw new ArgumentException( $"{nameof( dstSize )} too large" );
-
-		var sliceSize = GetImageFormatSize( dstFormat, dstSize.X, dstSize.Y );
-		if ( sliceSize <= 0 )
-			throw new ArgumentException( $"{nameof( dstSize )} invalid" );
+		var (dstStrideBytes, sliceSize) = GetReadbackSize( dstSize.X, dstSize.Y, 1, GetBlockSize( dstFormat ) );
 
 		if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
 			throw new ArgumentException( $"{nameof( T )} must be a POD type" );
@@ -367,11 +377,8 @@ public partial class Texture
 
 		ThrowIfNoTexelSize( dstFormat );
 
-		var sliceSize = GetImageFormatSize( dstFormat, dstSize.X, dstSize.Y );
-		if ( sliceSize <= 0 )
-			throw new ArgumentException( $"{nameof( dstSize )} invalid" );
-
-		if ( (long)sliceSize * srcBox.Depth > (long)dstData.Length * Unsafe.SizeOf<T>() )
+		var (_, requiredBytes) = GetReadbackSize( dstSize.X, dstSize.Y, srcBox.Depth, GetBlockSize( dstFormat ) );
+		if ( requiredBytes > (long)dstData.Length * Unsafe.SizeOf<T>() )
 			throw new ArgumentException( "Output size exceeds destination array size", nameof( dstData ) );
 
 		fixed ( T* dataPtr = dstData )
@@ -575,11 +582,8 @@ public partial class Texture
 		if ( dstFormat == ImageFormat.Default ) dstFormat = ImageFormat;
 		if ( dstFormat != ImageFormat ) ThrowIfNoTexelSize( dstFormat );
 
-		var sliceSize = GetImageFormatSize( dstFormat, srcBox.Width, srcBox.Height );
-		if ( sliceSize <= 0 )
-			throw new ArgumentException( $"{nameof( srcBox )} invalid size" );
-
-		var totalBytes = checked(sliceSize * srcBox.Depth);
+		var totalBytes = GetImageFormatSize( dstFormat, srcBox.Width, srcBox.Height, srcBox.Depth );
+		var sliceSize = totalBytes / srcBox.Depth;
 
 		// Create final buffer to hold all slices
 		byte[] resultBuffer = RentCleared( totalBytes );
