@@ -453,7 +453,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>Where a compile of the module at <paramref name="path"/> found what it read, for naming it in cache entries.</summary>
-	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
+	internal DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
 
 	/// <summary>
 	/// Insert the package's folders after engine includes and before mounted content roots.

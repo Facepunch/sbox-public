@@ -12,6 +12,8 @@
 		<Compile Include="..\..\Tools\SboxBuild\Steps\ReadyToRunImages.cs" Link="Build\ReadyToRunImages.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\Steps\SignBatches.cs" Link="Build\SignBatches.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\Steps\TreeInstall.cs" Link="Build\TreeInstall.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\ContentManifest.cs" Link="Build\ContentManifest.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\ParallelZip.cs" Link="Build\ParallelZip.cs" />
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
 		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />

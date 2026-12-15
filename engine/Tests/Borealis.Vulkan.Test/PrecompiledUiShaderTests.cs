@@ -14,6 +14,18 @@ namespace BorealisVulkanTests;
 public class PrecompiledUiShaderTests
 {
 	[TestMethod]
+	public void OfflineGraphIdentityTracksStageSetsAndVertexVariants()
+	{
+		var core = ContentFiles.FindGame().Roots.FirstOrDefault( root => File.Exists( Path.Combine( root, "shaders", "ui", "ui_basic.shader" ) ) );
+		if ( core is null ) Missing.Content( "No core UI shaders" );
+		var native = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
+		var identity = SlangCompiler.OfflineIdentity( native, [] );
+		StringAssert.Contains( identity, SlangCompiler.SurfaceStages );
+		StringAssert.Contains( identity, SlangCompiler.PassStages );
+		Assert.AreNotEqual( identity, SlangCompiler.OfflineIdentity( native, ["OTHER_VERTEX_VARIANT"] ) );
+	}
+
+	[TestMethod]
 	[DataRow( "ui_basic.shader" )]
 	[DataRow( "ui_backdropfilter.shader" )]
 	public async Task ExportedUiVariantsMatchCompilerBackedStagesAndRenderStates( string fileName )

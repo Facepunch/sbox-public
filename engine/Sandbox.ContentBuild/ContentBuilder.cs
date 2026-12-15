@@ -48,6 +48,12 @@ public sealed class BuildRequest
 	/// </summary>
 	public IReadOnlyList<ContentRoot> Roots { get; init; } = [];
 
+	/// <summary>Build only the shader nodes, leaving unrelated records alone.</summary>
+	public bool ShadersOnly { get; init; }
+
+	/// <summary>Packaging cannot silently omit a download that conflicts with an unowned local file.</summary>
+	public bool RequireCloudOutputs { get; init; }
+
 	/// <summary>
 	/// Shipped content available to compilers, mounted before the writable roots. Not inventoried, compiled,
 	/// locked or recorded by this build: installed editors consume engine content and build their projects.
@@ -171,6 +177,9 @@ public sealed class BuildReport
 	public List<string> Removed { get; } = [];
 	public List<string> Warnings { get; } = [];
 
+	/// <summary>Local files prevented publication of required cloud assets, leaving the shipping manifest incomplete.</summary>
+	public bool HasCloudConflicts { get; internal set; }
+
 	/// <summary>
 	/// Why each source in <see cref="Failed"/> or <see cref="Blocked"/> is there: what went wrong, then what its
 	/// compile logged if one failed.
@@ -199,6 +208,9 @@ public sealed class BuildReport
 	/// it is). Why the rest aren't is in <see cref="Log"/>.
 	/// </summary>
 	public HashSet<string> Current { get; } = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>Published files owned by current assets, shaders and cloud dependencies, including unchanged files.</summary>
+	public Dictionary<string, string> OutputHashes { get; } = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// Absolute paths of the files in other output roots (<see cref="BuildRequest.OutputRoots"/>) that a record
@@ -401,6 +413,7 @@ public static class ContentBuilder
 	sealed class Run( BuildRequest request, IAssetCompiler compiler, CancellationToken token, bool asynchronous ) : IDisposable
 	{
 		readonly BuildReport report = new();
+		IReadOnlySet<string> shaders;
 
 		// Cancels the compiles still running when the build stops on an error; the caller's token cancels them too
 		readonly CancellationTokenSource abort = CancellationTokenSource.CreateLinkedTokenSource( token );
@@ -451,6 +464,9 @@ public static class ContentBuilder
 					}
 				}
 
+				shaders = compiler.PrepareShaders();
+				if ( shaders.Count > 0 ) Phase( "shader inventory" );
+
 				if ( request.PrepareCloudAssets is { } prepare )
 				{
 					if ( !await prepare( token ) )
@@ -500,7 +516,8 @@ public static class ContentBuilder
 				for ( var i = 0; i < roots.Count; i++ )
 				{
 					var root = roots[i];
-					foreach ( var source in root.Inventory.Keys.Where( x => roots.Skip( i + 1 ).Any( r => r.SourceOf.ContainsKey( root.Inventory[x].Output ) ) ).ToList() )
+					// Drawing loads core archives by physical path even if an addon shadows them.
+					foreach ( var source in root.Inventory.Keys.Where( x => root.Inventory[x].Kind != AssetKind.Shader && roots.Skip( i + 1 ).Any( r => r.SourceOf.ContainsKey( root.Inventory[x].Output ) ) ).ToList() )
 					{
 						var output = root.Inventory[source].Output;
 						var visible = roots.Last( r => r.SourceOf.ContainsKey( output ) );
@@ -515,10 +532,19 @@ public static class ContentBuilder
 				RemoveDeferredOutputs();
 				if ( report.Error is not null ) return report;
 
-				PublishCloudAssets( cloudAuthored );
+				if ( !request.ShadersOnly ) PublishCloudAssets( cloudAuthored );
 				if ( report.Error is not null ) return report;
 
-				foreach ( var selected in request.Select ?? roots.Select( x => x.Def.Path ).ToList() ) Select( selected );
+				if ( request.ShadersOnly )
+				{
+					foreach ( var root in roots )
+						foreach ( var entry in root.Inventory.Where( x => x.Value.Kind == AssetKind.Shader ) )
+							Add( root, entry.Key );
+				}
+				else
+				{
+					foreach ( var selected in request.Select ?? roots.Select( x => x.Def.Path ).ToList() ) Select( selected );
+				}
 
 				// After selecting, which only takes files: a child source is built for what reads it
 				foreach ( var root in roots )
@@ -595,7 +621,7 @@ public static class ContentBuilder
 			{
 				if ( root.Def.CloudAssetsDirectory is null || request.CanPublishCloudAssets?.Invoke( root.Def ) == false ) continue;
 				authored.UnionWith( shared );
-				try { Changed( CloudAssetOutputs.Publish( root.Def, root.Resolve, authored, report.Warnings ) ); }
+				try { Changed( CloudAssetOutputs.Publish( root.Def, root.Resolve, authored, report, request.RequireCloudOutputs ) ); }
 				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or PublishFailedException )
 				{
 					var message = $"Could not publish cloud assets in {root.Def.Path}: {e.Message}";
@@ -649,8 +675,14 @@ public static class ContentBuilder
 			// Readers in any mounted root may have settled against the retained outputs.
 			if ( cleanupBlocked ) return;
 
-			foreach ( var node in nodes.Values.Where( x => x.State is State.Clean or State.Committed && !x.Root.Declared.ContainsKey( x.Source ) ) )
-				report.Current.Add( Absolute( node.Root, node.Source ) );
+			foreach ( var node in nodes.Values.Where( x => x.State is State.Clean or State.Committed ) )
+			{
+				if ( !node.Root.Declared.ContainsKey( node.Source ) )
+					report.Current.Add( Absolute( node.Root, node.Source ) );
+				if ( node.Root.Store.All.TryGetValue( node.Source, out var record ) )
+					foreach ( var (key, stamp) in record.Outputs )
+						if ( node.Root.Resolve( key ) is { } path ) report.OutputHashes[path] = stamp.Hash;
+			}
 
 			foreach ( var (source, visible) in hidden.Where( x => report.Current.Contains( x.Visible ) ) )
 				report.Current.Add( source );
@@ -687,7 +719,10 @@ public static class ContentBuilder
 				if ( source.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) continue;
 
 				sw.Restart();
-				var kind = compiler.Classify( Path.GetExtension( source ), out var outputExtension );
+				var shader = shaders.Count > 0 && shaders.Contains( Path.GetFullPath( file ) );
+				if ( request.ShadersOnly && !shader ) continue;
+				var outputExtension = ".shader_c";
+				var kind = shader ? AssetKind.Shader : compiler.Classify( Path.GetExtension( source ), out outputExtension );
 				classifyTime += sw.Elapsed;
 				var output = kind is AssetKind.None or AssetKind.Unsupported ? null : Path.ChangeExtension( source, outputExtension );
 				root.Store.CheckSource( source, output );
@@ -901,6 +936,17 @@ public static class ContentBuilder
 						var producer = ProducerOfOutput( prerequisite.File );
 						if ( producer is not null && producer != node ) node.Prerequisites.Add( producer );
 					}
+
+					// Editor builds and older records only have the material fingerprint. Recover its order
+					// edge without invalidating the material or requiring an archive in editor builds.
+					if ( shaders.Count > 0 && node.Record is { } record )
+					{
+						foreach ( var dependency in record.Special )
+						{
+							if ( dependency.ShaderSource() is { } source && shaders.Contains( source ) && Producer( source ) is { } shader && shader != node )
+								node.Prerequisites.Add( shader );
+						}
+					}
 				}
 			}
 		}
@@ -919,7 +965,7 @@ public static class ContentBuilder
 			if ( request.Force ) return;
 
 			var rebuilt = await CheckAll( pending.Where( x => x.State == State.Waiting && x.Record is not null ).ToList(), OutputRebuilt );
-			var candidates = pending.Where( x => x.State == State.Waiting && x.RelocatingOutput is null && (x.Record is null || (rebuilt[x] && RebuiltOutside( x ))) && File.Exists( x.Root.Resolve( x.Output ) ) && (x.Kind != AssetKind.Described || described.ContainsKey( x ) || x.Record is not null) ).ToList();
+			var candidates = pending.Where( x => x.State == State.Waiting && x.Kind != AssetKind.Shader && x.RelocatingOutput is null && (x.Record is null || (rebuilt[x] && RebuiltOutside( x ))) && File.Exists( x.Root.Resolve( x.Output ) ) && (x.Kind != AssetKind.Described || described.ContainsKey( x ) || x.Record is not null) ).ToList();
 			var results = await RunJobs( candidates, node => Compile( Job( node, JobMode.Adopt ) ) );
 
 			var adopted = new List<Node>();
@@ -1237,7 +1283,7 @@ public static class ContentBuilder
 				}
 
 				// What should take longest starts first, so it doesn't end the build alone; ties stay in name order
-				queue = [.. queue.OrderByDescending( Estimate )];
+				queue = [.. queue.OrderByDescending( x => x.Kind == AssetKind.Shader ).ThenByDescending( Estimate )];
 
 				while ( running.Count < Math.Max( 1, request.MaxJobs ) && queue.Count > 0 && !token.IsCancellationRequested )
 				{

@@ -11,7 +11,9 @@ namespace Facepunch.Steps;
 /// </summary>
 /// <param name="onlyRoot">A root under game/ to build, with whatever it reads from the others.</param>
 /// <param name="force">Compile everything again, current or not.</param>
-internal class BuildContent( string onlyRoot = null, bool force = false )
+/// <param name="seed">Seed missing shaders from the published build.</param>
+/// <param name="shadersOnly">Select shader sources without building their consumers.</param>
+internal class BuildContent( string onlyRoot = null, bool force = false, bool seed = false, bool shadersOnly = false )
 {
 	private static string FolderName( ContentRoot root )
 	{
@@ -48,6 +50,8 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 	internal ExitCode Run() => BuildDisplay.Run( "Build content", () =>
 	{
 		var gameDir = Path.Combine( Directory.GetCurrentDirectory(), "game" );
+		var full = onlyRoot is null && !shadersOnly;
+		ContentManifest.Invalidate( gameDir );
 		var worker = Path.Combine( gameDir, "bin", "managed", OperatingSystem.IsWindows() ? "contentworker.exe" : "contentworker" );
 
 		// The projects' compilers, compiled once for every worker, deleted once the workers that load them are gone
@@ -74,10 +78,12 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 				Roots = roots,
 				ReadOnlyMounts = [.. roots.Select( ( root, index ) => ($"cloud_{index}", root.CloudAssetsDirectory) )],
 				MaxJobs = ResourceCompiler.DefaultMaxJobs,
+				ShadersOnly = shadersOnly,
+				RequireCloudOutputs = full && Utility.IsCi(),
 
 				// Compiles stage embedded textures through this mod and publish them with the source's root.
 				OutputRoots = new Dictionary<string, string> { ["transient"] = transient },
-				PrepareCloudAssets = token =>
+				PrepareCloudAssets = shadersOnly ? null : token =>
 				{
 					token.ThrowIfCancellationRequested();
 					BuildDisplay.Status( "Fetch cloud assets" );
@@ -87,7 +93,7 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 					if ( fetched ) BuildDisplay.Status( "Compile" );
 					return Task.FromResult( fetched );
 				},
-				Select = selection is null ? null : [selection],
+				Select = shadersOnly ? [] : selection is null ? null : [selection],
 				Force = force,
 				CompileProgress = progress =>
 				{
@@ -97,7 +103,12 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 				},
 			};
 
-			compiler = new ResourceCompiler( worker, new AssetTypeTable( Path.Combine( gameDir, "bin", "assettypes.txt" ) ), request.Mounts, compilers );
+			if ( seed ) BuildShaders.Seed();
+			compiler = new ResourceCompiler( worker, new AssetTypeTable( Path.Combine( gameDir, "bin", "assettypes.txt" ) ), request.Mounts, compilers )
+			{
+				ShaderGame = gameDir,
+				RebuildShaders = force
+			};
 			report = ContentBuilder.Build( request, compiler );
 		}
 		finally
@@ -139,6 +150,15 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 		Log.Info( $"Job time: {string.Join( ", ", report.JobTime.OrderByDescending( x => x.Value.Time ).Select( x => $"{x.Key} {x.Value.Jobs}x {x.Value.Time.TotalSeconds:F0}s" ) )}" );
 		Log.Info( $"{compiler.Launches} content workers started, {compiler.Evicted} stopped for one with other mounts" + (compiler.Ended.Count > 0 ? $", ended early: {string.Join( "; ", compiler.Ended.GroupBy( x => x ).Select( x => $"{x.Count()}x {x.Key}" ) )}" : "") );
 
-		return report.Success ? ExitCode.Success : ExitCode.Failure;
+		if ( !report.Success ) return ExitCode.Failure;
+		if ( onlyRoot is null && !BuildShaders.Verify( gameDir ) ) return ExitCode.Failure;
+		if ( full )
+		{
+			if ( report.HasCloudConflicts )
+				Log.Warning( "Skipped the content manifest because local files conflict with required cloud assets." );
+			else
+				ContentManifest.Write( gameDir, report.OutputHashes );
+		}
+		return ExitCode.Success;
 	} );
 }

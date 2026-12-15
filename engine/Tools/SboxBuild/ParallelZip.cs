@@ -1,9 +1,14 @@
-using System.Buffers;
+using Facepunch.Steps;
+using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
 using System.IO.Compression;
 using System.IO.Hashing;
+using System.Linq;
 using System.Text;
 using System.Threading.Channels;
+using System.Threading.Tasks;
 
 namespace Facepunch;
 
@@ -42,7 +47,8 @@ internal static class ParallelZip
 
 	/// <param name="files">Zip entry path and the file on disk for each entry.</param>
 	/// <param name="emptyFolders">Folder entries to add, each ending in a slash.</param>
-	internal static void Create( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, IEnumerable<string> emptyFolders = null )
+	/// <param name="content">Expected hashes of generated files, keyed by absolute path.</param>
+	internal static void Create( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, IEnumerable<string> emptyFolders = null, IReadOnlyDictionary<string, string> content = null )
 	{
 		var workers = Environment.ProcessorCount;
 		var central = new List<CentralEntry>( files.Count );
@@ -61,24 +67,28 @@ internal static class ParallelZip
 			{
 				await Parallel.ForEachAsync( ordered, new ParallelOptions { MaxDegreeOfParallelism = workers }, async ( file, token ) =>
 				{
-					await compressed.Writer.WriteAsync( Compress( file.EntryPath, file.AbsolutePath ), token );
+					await compressed.Writer.WriteAsync( Compress( file.EntryPath, file.AbsolutePath, content?.GetValueOrDefault( file.AbsolutePath ) ), token );
 				} );
 
 				compressed.Writer.Complete();
 			}
 			catch ( Exception e )
 			{
-				compressed.Writer.Complete( e );
+				compressed.Writer.TryComplete( e );
 			}
 		} );
 
-		foreach ( var file in compressed.Reader.ReadAllAsync().ToBlockingEnumerable() )
+		try
 		{
-			central.Add( WriteFile( output, file ) );
+			foreach ( var file in compressed.Reader.ReadAllAsync().ToBlockingEnumerable() )
+				central.Add( WriteFile( output, file, content?.GetValueOrDefault( file.AbsolutePath ) ) );
 		}
-
-		// Surface a compression failure rather than writing a zip that's missing files
-		producer.GetAwaiter().GetResult();
+		finally
+		{
+			// A failed stored-file read must also release producers waiting on the bounded channel.
+			compressed.Writer.TryComplete();
+			producer.GetAwaiter().GetResult();
+		}
 
 		foreach ( var folder in emptyFolders ?? [] )
 		{
@@ -88,7 +98,7 @@ internal static class ParallelZip
 		WriteCentralDirectory( output, central );
 	}
 
-	static CompressedFile Compress( string entryPath, string absolutePath )
+	static CompressedFile Compress( string entryPath, string absolutePath, string expected )
 	{
 		var info = new FileInfo( absolutePath );
 		var crc = new Crc32();
@@ -98,24 +108,8 @@ internal static class ParallelZip
 		// Nothing in the build is near this, but store anything that big rather than fail.
 		var compressed = info.Length < StoreAbove ? new MemoryStream() : null;
 
-		// Reuse the read buffer across entries. Even a tiny file used to allocate a megabyte.
-		var buffer = ArrayPool<byte>.Shared.Rent( ReadBufferSize );
-		try
-		{
-			using var input = new FileStream( absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan );
-			using var deflate = compressed is null ? null : new DeflateStream( compressed, Compression, leaveOpen: true );
-			int read;
-			while ( (read = input.Read( buffer, 0, buffer.Length )) > 0 )
-			{
-				crc.Append( buffer.AsSpan( 0, read ) );
-				deflate?.Write( buffer, 0, read );
-				length += read;
-			}
-		}
-		finally
-		{
-			ArrayPool<byte>.Shared.Return( buffer );
-		}
+		using ( var deflate = compressed is null ? null : new DeflateStream( compressed, Compression, leaveOpen: true ) )
+			length = ContentManifest.Copy( absolutePath, deflate ?? Stream.Null, expected, crc );
 
 		// Already compressed data gets bigger when deflated, store those
 		if ( compressed is not null && compressed.Length >= length )
@@ -127,7 +121,7 @@ internal static class ParallelZip
 		return new CompressedFile( entryPath, absolutePath, crc.GetCurrentHashAsUInt32(), length, compressed, info.LastWriteTime );
 	}
 
-	static CentralEntry WriteFile( Stream output, CompressedFile file )
+	static CentralEntry WriteFile( Stream output, CompressedFile file, string expected )
 	{
 		var method = file.Compressed is null ? MethodStore : MethodDeflate;
 		var compressedLength = file.Compressed?.Length ?? file.Length;
@@ -145,8 +139,7 @@ internal static class ParallelZip
 		}
 		else
 		{
-			using var input = new FileStream( file.AbsolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan );
-			input.CopyTo( output, ReadBufferSize );
+			ContentManifest.Copy( file.AbsolutePath, output, expected );
 		}
 
 		return entry;
