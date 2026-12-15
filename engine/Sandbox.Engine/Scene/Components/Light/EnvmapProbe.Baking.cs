@@ -103,6 +103,7 @@ public partial class EnvmapProbe : ISceneCompile
 		Mode = EnvmapProbeMode.Baked;
 
 		UpdateSceneObject();
+		_sceneObject?.RenderDirty();
 		if ( progress is not null ) progress.Current = 3;
 	}
 

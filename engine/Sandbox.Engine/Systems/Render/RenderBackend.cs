@@ -76,6 +76,9 @@ internal abstract class RenderBackend
 	/// <summary>Forget what this device holds for an engine texture or buffer that's being disposed.</summary>
 	public virtual void Release( object resource ) { }
 
+	/// <summary>A compiled texture file was written over: forget what this device loaded from it, so the next load reads the new one.</summary>
+	public virtual void ForgetFile( string path ) { }
+
 	/// <summary>
 	/// A texture is drawn this frame at <paramref name="requiredMipSize"/> texels (<see cref="Texture.MarkUsed"/>): a device
 	/// that streams textures keeps the mips that cover it. Any thread.

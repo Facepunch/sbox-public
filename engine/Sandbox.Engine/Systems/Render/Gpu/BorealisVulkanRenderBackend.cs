@@ -1397,6 +1397,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		if ( MaterialTextureOf( texture ) is { } backing ) services.AskTexture( backing, requiredMipSize );
 	}
 
+	public override void ForgetFile( string path ) => Release( path );
+
 	public override void Release( object resource )
 	{
 		// While the render thread draws a frame, what it draws with stays until it's done: released at the main thread's next
@@ -1522,6 +1524,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 			case Texture texture:
 				ReleaseTextureNow( texture, long.MaxValue );
+				break;
+
+			case string path:
+				services.ForgetTexture( path );
 				break;
 
 			case GpuBuffer buffer when buffers.TryGetValue( buffer, out var backing ):
