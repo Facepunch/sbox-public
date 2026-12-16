@@ -1133,12 +1133,12 @@ public class SettingsCatalog
 			Id = "game.menu_style",
 			Category = "game",
 			Section = "#menu.settings.platform",
-			Title = "Main menu",
-			Description = "Which menu to display. “Original” is the standard s&box menu.",
+			Title = "#menu.settings.game.menu_style.title",
+			Description = "#menu.settings.game.menu_style.description",
 			Kind = SettingKind.Dropdown,
 			OptionsBuilder = () => MenuProject.Menus.MenuRegistry.All
 				.Select( x => new Option( x.Title, x.Id ) )
-				.Prepend( new Option( "Original", MenuProject.Menus.MenuRegistry.Original ) )
+				.Prepend( new Option( "#menu.settings.game.menu_style.original", MenuProject.Menus.MenuRegistry.Original ) )
 				.ToList(),
 			Read = () => MenuProject.Menus.MenuRegistry.Current,
 			Write = value => MenuUtility.SetConsoleVariable( "menu_style", value?.ToString() )

@@ -7,7 +7,8 @@ using Sandbox.UI;
 namespace MenuProject.Menus;
 
 /// <summary>
-/// Put this on a panel and it shows up in the main menu list in the settings.
+/// Put this on a panel and it shows up in the main menu list in the settings. The title can be a localization
+/// token (<c>#menu.menus.minimal</c>).
 /// </summary>
 [AttributeUsage( AttributeTargets.Class )]
 public sealed class AlternativeMenuAttribute : Attribute

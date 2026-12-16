@@ -194,6 +194,7 @@
     bool ShowFront => Paused || (!PlatformMenu.IsSwitching && PlatformMenu.HasGame && PlatformMenu.CanSwitch && (!PlatformMenu.CurrentHasOwnMenu || PlatformMenu.PackageFailed));
 
     bool ShowCustomMenu => ShowFront && !Paused && MenuRegistry.UseCustom;
+
     readonly List<(int Id, string Art, bool Startup)> backdrops = new();
     int backdropsAdded;
     RealTimeSince sinceBackdrop;

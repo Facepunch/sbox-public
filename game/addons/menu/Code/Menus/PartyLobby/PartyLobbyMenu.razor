@@ -7,7 +7,7 @@
 @using MenuProject.MenuUI.Front;
 @namespace MenuProject.Menus
 @inherits Panel
-@attribute [AlternativeMenu( "party_lobby", "Party Lobby" )]
+@attribute [AlternativeMenu( "party_lobby", "#menu.menus.party_lobby" )]
 
 <root>
 	<label class="game">@PlatformMenu.Title</label>
@@ -22,7 +22,7 @@
 		}
 	</div>
 
-	<div class="play" onclick=@Play>PLAY</div>
+	<div class="play" onclick=@Play>#menu.common.play</div>
 </root>
 
 @code

@@ -4,11 +4,11 @@
 @using MenuProject.Platform;
 @namespace MenuProject.Menus
 @inherits Panel
-@attribute [AlternativeMenu( "minimal", "Minimal" )]
+@attribute [AlternativeMenu( "minimal", "#menu.menus.minimal" )]
 
 <root>
 	<label class="game">@PlatformMenu.Title</label>
-	<div class="play" onclick=@Play>Play</div>
+	<div class="play" onclick=@Play>#menu.common.play</div>
 </root>
 
 @code
