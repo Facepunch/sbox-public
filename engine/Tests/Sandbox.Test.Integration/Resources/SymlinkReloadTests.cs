@@ -123,6 +123,40 @@ public class SymlinkReloadTests
 		}
 	}
 
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public unsafe void ToolsReloadResizesPosesBeforeModelChanged()
+	{
+		ResourceHostMode.RequireToolsMode();
+		var path = ResidentModel( "pose", 1 );
+		var model = Model.Load( path );
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var instance = NativeEngine.ModelAnimationInstance.Create();
+		try
+		{
+			instance.SetModel( model.native, Transform.Zero );
+			instance.InitAnimation();
+			Assert.AreEqual( 0, ((AnimationPose*)instance.GetPose())->BoneCount );
+
+			var renderer = scene.CreateObject().AddComponent<ModelRenderer>();
+			renderer.Model = model;
+			var bonesAtReload = -1;
+			renderer.ModelChanged += () => bonesAtReload = ((AnimationPose*)instance.GetPose())->BoneCount;
+
+			Link( path + "_c", Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets/models/citizen_human/human.vmdl_c" ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			Assert.IsTrue( model.BoneCount > 0 );
+			Assert.AreEqual( model.BoneCount, bonesAtReload );
+		}
+		finally
+		{
+			scene.Destroy();
+			instance.Destroy();
+		}
+	}
+
 	[TestCleanup]
 	public void TestCleanup()
 	{
