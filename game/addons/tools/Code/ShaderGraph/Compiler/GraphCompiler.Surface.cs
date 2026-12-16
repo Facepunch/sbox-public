@@ -429,11 +429,11 @@ public sealed partial class GraphCompiler
 			}
 			else
 			{
-				var editorAttribute = property.GetCustomAttribute<BaseNode.EditorAttribute>();
-				if ( editorAttribute == null )
+				var nodeValueEditorAttribute = property.GetCustomAttribute<BaseNode.NodeValueEditorAttribute>();
+				if ( nodeValueEditorAttribute == null )
 					continue;
 
-				var valueProperty = resultNode.GetType().GetProperty( editorAttribute.ValueName );
+				var valueProperty = resultNode.GetType().GetProperty( nodeValueEditorAttribute.ValueName );
 				if ( valueProperty == null )
 					continue;
 
