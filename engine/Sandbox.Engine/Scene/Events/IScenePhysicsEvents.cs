@@ -16,9 +16,8 @@ public interface IScenePhysicsEvents : ISceneEvent<IScenePhysicsEvents>
 	/// </summary>
 	void PostPhysicsStep() { }
 
-	internal static void PostStep()
+	internal static void PostStep( Scene scene )
 	{
-		var scene = Game.ActiveScene;
 		if ( scene.IsValid() ) scene.RunBodyEvent( null, static ( listener, _ ) => listener.PostPhysicsStep() );
 	}
 

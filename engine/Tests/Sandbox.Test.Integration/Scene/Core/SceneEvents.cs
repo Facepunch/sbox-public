@@ -21,7 +21,48 @@ public class SceneEventTest
 	public class PhysicsReceiver : Component, IScenePhysicsEvents
 	{
 		public int Steps;
+		public Rigidbody SleepingBody;
+		public Rigidbody OutOfBoundsBody;
+
+		public void OnFellAsleep( Rigidbody body ) => SleepingBody = body;
+		public void OnOutOfBounds( Rigidbody body ) => OutOfBoundsBody = body;
 		public void PostPhysicsStep() => Steps++;
+	}
+
+	[TestMethod]
+	public void PhysicsEventsStayInOwningSceneWhenAnotherSceneIsActive()
+	{
+		var owner = new Scene();
+		using var ownerScope = owner.Push();
+		var other = new Scene();
+		try
+		{
+			var receiver = owner.CreateObject().Components.Create<PhysicsReceiver>();
+			var go = owner.CreateObject();
+			var body = go.Components.Create<Rigidbody>();
+			go.Components.Create<BoxCollider>();
+			var world = owner.GetSystem<ScenePhysicsSystem>().PhysicsWorld;
+
+			using var otherScope = other.Push();
+			var unrelated = other.CreateObject().Components.Create<PhysicsReceiver>();
+			Assert.AreSame( other, Game.ActiveScene );
+
+			world.OnBodyFellAsleep( body.PhysicsBody );
+			world.OnBodyOutOfBounds( body.PhysicsBody );
+			IScenePhysicsEvents.PostStep( owner );
+
+			Assert.AreSame( body, receiver.SleepingBody );
+			Assert.AreSame( body, receiver.OutOfBoundsBody );
+			Assert.AreEqual( 1, receiver.Steps );
+			Assert.IsNull( unrelated.SleepingBody );
+			Assert.IsNull( unrelated.OutOfBoundsBody );
+			Assert.AreEqual( 0, unrelated.Steps );
+		}
+		finally
+		{
+			other.Destroy();
+			owner.Destroy();
+		}
 	}
 
 	[TestMethod]
@@ -39,11 +80,11 @@ public class SceneEventTest
 		Assert.IsFalse( dispatchedToBody );
 
 		receiver.Enabled = false;
-		IScenePhysicsEvents.PostStep();
+		IScenePhysicsEvents.PostStep( scene );
 		Assert.AreEqual( 0, receiver.Steps );
 
 		receiver.Enabled = true;
-		IScenePhysicsEvents.PostStep();
+		IScenePhysicsEvents.PostStep( scene );
 		Assert.AreEqual( 1, receiver.Steps );
 	}
 
