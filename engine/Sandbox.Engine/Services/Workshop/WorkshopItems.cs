@@ -283,9 +283,9 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Downloads a host-selected item. Resource loading waits until the client has received its scripts.
 	/// </summary>
-	internal Task<bool> InstallAsync( StringTable.Entry entry, bool loadResources = false )
+	internal Task<bool> InstallAsync( StringTable.Entry entry, bool loadResources = false, CancellationToken token = default )
 	{
-		return InstallAsync( entry.Read<ItemInfo>(), publish: false, loadResources, default );
+		return InstallAsync( entry.Read<ItemInfo>(), publish: false, loadResources, token );
 	}
 
 	/// <summary>
@@ -509,11 +509,11 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Mounts the initial item list before the client runs the host's scripts.
 	/// </summary>
-	internal async Task<bool> InstallAllAsync()
+	internal async Task<bool> InstallAllAsync( CancellationToken token = default )
 	{
 		foreach ( var entry in StringTable.Entries.Values.ToArray() )
 		{
-			if ( !await InstallAsync( entry ) ) return false;
+			if ( token.IsCancellationRequested || !await InstallAsync( entry, token: token ) ) return false;
 		}
 
 		return !HasFailures;

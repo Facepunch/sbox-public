@@ -67,6 +67,12 @@ internal class ServerPackages
 					return activePackage.FileSystem;
 			}
 
+			// Shared, so it runs until the game's packages are cleared - our token only stops us waiting
+			return await Install( Current._cancellation.Token, reloadResources ).WaitAsync( token );
+		}
+
+		async Task<BaseFileSystem> Install( CancellationToken token, bool reloadResources )
+		{
 			activePackage = null;
 			resourcesLoaded = false;
 			IsMounted = false;
@@ -96,6 +102,11 @@ internal class ServerPackages
 				IsMounted = true;
 
 				return activePackage.FileSystem;
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				IsErrored = true;
+				return null;
 			}
 			catch ( System.Exception e )
 			{
@@ -149,6 +160,8 @@ internal class ServerPackages
 
 	CaseInsensitiveDictionary<int> _refcounts;
 
+	CancellationTokenSource _cancellation = new();
+
 	internal ServerPackages()
 	{
 		Current = this;
@@ -163,6 +176,11 @@ internal class ServerPackages
 		StringTable.Reset();
 		Downloads = new();
 		_refcounts = new();
+
+		var previous = _cancellation;
+		_cancellation = new();
+		previous.Cancel();
+		previous.Dispose();
 	}
 
 	/// <summary>
@@ -227,8 +245,11 @@ internal class ServerPackages
 	/// <summary>
 	/// Install required server packages, returning false if any remote package fails to mount.
 	/// </summary>
-	internal async Task<bool> InstallAll()
+	internal async Task<bool> InstallAll( CancellationToken token = default )
 	{
+		using var session = CancellationTokenSource.CreateLinkedTokenSource( token, _cancellation.Token );
+		token = session.Token;
+
 		// Conna: let's make a copy here incase the entries table is modified during
 		// the installation. This could happen if a new package is added from
 		// the host while we're installing.
@@ -249,7 +270,13 @@ internal class ServerPackages
 		}
 
 		// The join reloads resident resources once the host's files are mounted.
-		await entries.ForEachTaskAsync( entry => ClientInstallPackage( entry, reloadResources: false ) );
+		try
+		{
+			await entries.ForEachTaskAsync( entry => ClientInstallPackage( entry, reloadResources: false, token ) );
+		}
+		catch ( OperationCanceledException ) when ( token.IsCancellationRequested ) { }
+
+		if ( token.IsCancellationRequested ) return false;
 
 		foreach ( var entry in entries )
 		{
@@ -274,14 +301,14 @@ internal class ServerPackages
 		}
 	}
 
-	internal async Task ClientInstallPackage( StringTable.Entry entry, bool reloadResources = true )
+	internal async Task ClientInstallPackage( StringTable.Entry entry, bool reloadResources = true, CancellationToken token = default )
 	{
 		if ( !IsRequiredOnClient( entry ) )
 			return;
 
 		string ident = entry.Name;
 		Log.Info( $"Installing server package: {ident}" );
-		await DownloadAndMount( ident, reloadResources: reloadResources );
+		await DownloadAndMount( ident, token, reloadResources );
 	}
 
 	/// <summary>
@@ -362,6 +389,10 @@ internal class ServerPackages
 	{
 		ThreadSafe.AssertIsMainThread();
 
+		var cleared = Current._cancellation.Token;
+		using var session = CancellationTokenSource.CreateLinkedTokenSource( token, cleared );
+		token = session.Token;
+
 		// A client download may finish after promotion. Only the host operation that adopted
 		// this requirement can release its resources, after loading and publishing its scripts.
 		var owner = Networking.IsHost ? Current : null;
@@ -398,10 +429,15 @@ internal class ServerPackages
 			completed = true;
 			return fs;
 		}
+		catch ( OperationCanceledException ) when ( cleared.IsCancellationRequested )
+		{
+			return null;
+		}
 		finally
 		{
 			// Release only this caller's reference, including cancellation during a deferred resource scan.
-			if ( !completed )
+			// Clear has already dropped it, and the next session may have added the same ident since.
+			if ( !completed && !cleared.IsCancellationRequested )
 			{
 				owner?.RemoveRequirement( packageIdent );
 			}
