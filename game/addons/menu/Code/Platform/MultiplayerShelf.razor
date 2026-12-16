@@ -5,15 +5,14 @@
 @using Sandbox.Network;
 @using Sandbox.Modals;
 @using MenuProject.Multiplayer;
-@using MenuProject.MenuUI.Components.Multiplayer;
-@using Chat = MenuProject.Multiplayer.GlobalChatService;
+@using MenuProject.MenuUI.Front;
 @namespace MenuProject.Platform
 @page "/shelf/multiplayer"
 @inherits ShelfPage
 
 @*
     Finding people to play with, all at once rather than in tabs - every game's servers (ServerBrowser), open parties and
-    global chat.
+    the friends playing (FriendsRail).
 *@
 <root>
 
@@ -22,9 +21,9 @@
     </div>
 
     <div class="column side">
-        @* Only while there's a party to join (or a problem finding them) - opening down over chat as one comes up, and
-           closing back up when the last goes. In a panel of its own so going out it stays where it is, rather than being
-           moved after chat. *@
+        @* Only while there's a party to join (or a problem finding them) - opening down over the friends as one comes up,
+           and closing back up when the last goes. In a panel of its own so going out it stays where it is, rather than
+           being moved after the friends. *@
         <div class="parties-slot">
         @if ( parties.Length > 0 || !string.IsNullOrEmpty( PartyService.Error ) )
         {
@@ -81,46 +80,9 @@
         }
         </div>
 
-        <div class="panel chat" @ref="ChatPanel">
-            <PanelHead Icon="forum" Title="Global chat">
-                <Tools>
-                    @if ( ChatCount is { } here )
-                    {
-                        <div class="here" tooltip="In chat"><i>person</i><label>@here.ToString( "N0" )</label></div>
-                    }
-                </Tools>
-            </PanelHead>
-
-            <div class="body" @ref="ChatBody">
-                @if ( !string.IsNullOrEmpty( Chat.Error ) )
-                {
-                    <div class="notice"><i>error</i><label>@Chat.Error</label></div>
-                }
-
-                <div class="messages" @ref="Messages">
-                    @if ( ChatLines.Count == 0 )
-                    {
-                        <div class="empty small">
-                            <i>forum</i>
-                            <label>@(Chat.Connecting ? "Joining chat…" : "Say hello, find your next group")</label>
-                        </div>
-                    }
-
-                    @foreach ( var message in ChatLines )
-                    {
-                        <ChatMessage @key=@message.Id Sender=@message.Sender Text=@message.Text PartyId=@message.PartyId />
-                    }
-                </div>
-            </div>
-        </div>
-
-        @* Over chat's faded bottom, not in it - what you'll say, and in a party, a way to post it for anyone to join *@
-        <div class="composer" @ref="Composer">
-            <ChatEntry @ref="ChatInput" Value:bind=@Chat.Draft MaxLength=@(400) Placeholder="Say hello…" onsubmit=@SendChat />
-            @if ( PartyRoom.Current is not null )
-            {
-                <div class="invite @(Chat.CanInviteParty ? "" : "disabled")" tooltip="@InviteTooltip" onclick=@InviteParty><i>campaign</i></div>
-            }
+        <div class="panel friends">
+            <PanelHead Icon="group" Title="Friends playing" Search="Search friends" OnSearch=@( ( string text ) => Friends?.SetSearch( text ) ) />
+            <FriendsRail @ref="Friends" PlayingOnly=@true PlayingTitle=@("In-game") />
         </div>
     </div>
 
@@ -139,13 +101,7 @@
     double nextParties;
     PartyRoom lastParty;
 
-    Panel Messages;
-    bool scrollToEnd = true;
-    bool chatOpen;
-
-    static List<Chat.ChatLine> ChatLines => Chat.Messages;
-
-    static int? ChatCount => Chat.Channel?.MemberCount;
+    bool open;
 
     /// <summary>
     /// The shelf's up - not just left showing as it slides down
@@ -189,30 +145,17 @@
     }
 
     readonly ScrollFade partiesFade = new();
-    readonly ScrollFade messagesFade = new();
 
     protected override void TickShown()
     {
-        // In chat while it's up - out as soon as it's put away, not when it's finished sliding down
-        if ( Shown != chatOpen )
+        // Servers are looked up each time the shelf's opened - as soon as it's up, not when it's finished sliding in
+        if ( Shown != open )
         {
-            chatOpen = Shown;
-            if ( chatOpen )
-            {
-                Chat.Open();
-
-                // Servers are looked up each time the shelf's opened, not on a timer
-                Browser?.Refresh();
-            }
-            else Chat.Close();
+            open = Shown;
+            if ( open ) Browser?.Refresh();
         }
 
         partiesFade.Apply( PartiesBody );
-        messagesFade.Apply( Messages );
-
-        // Chat's messages stop over its message box, however many lines that's grown to
-        if ( Composer.IsValid() && ChatBody is { } chat && chat.IsValid() )
-            chat.Style.PaddingBottom = Length.Pixels( 16 + Composer.Box.Rect.Height * Composer.ScaleFromScreen + 12 );
 
         if ( !Shown ) return;
 
@@ -226,65 +169,12 @@
         if ( RealTime.Now >= nextParties ) _ = RefreshParties();
     }
 
-    protected override void OnAfterTreeRender( bool firstTime )
-    {
-        base.OnAfterTreeRender( firstTime );
-
-        if ( !Messages.IsValid() ) return;
-
-        // Kept at the newest, unless you've scrolled up to read
-        Messages.PreferScrollToBottom = true;
-        if ( scrollToEnd ) Messages.TryScrollToBottom();
-        scrollToEnd = false;
-    }
-
-    ChatEntry ChatInput;
-    Panel Composer;
-
-    void SendChat()
-    {
-        if ( Chat.Send( ChatInput.Text ) )
-        {
-            Chat.Draft = "";
-            ChatInput.Text = "";
-            scrollToEnd = true;
-        }
-
-        ChatInput.Focus();
-    }
-
-    void InviteParty()
-    {
-        if ( !Chat.CanInviteParty ) return;
-
-        Chat.InviteParty();
-        scrollToEnd = true;
-    }
-
-    static string InviteTooltip => PartyRoom.Current?.Owner.IsMe != true ? "Only your party's leader can post it"
-        : Chat.CanInviteParty ? "Post your party in chat for anyone to join" : "Posted - give it a moment";
-
     ServerBrowser Browser;
     Panel PartiesBody;
-    Panel ChatPanel;
-    Panel ChatBody;
+    FriendsRail Friends;
 
-    public override void OnDeleted()
-    {
-        if ( chatOpen ) Chat.Close();
-        base.OnDeleted();
-    }
+    // Looked up again the next time it's opened
+    protected override void OnHidden() => open = false;
 
-    // Out of chat as soon as another page is up
-    protected override void OnHidden()
-    {
-        if ( !chatOpen ) return;
-
-        chatOpen = false;
-        Chat.Close();
-    }
-
-    protected override int ShownHash() => HashCode.Combine(
-        HashCode.Combine( partiesLoaded, MenuHelpers.HashOf( parties, static x => (x.Id, x.Members, x.GameTitle) ), PartyService.Busy, PartyService.Error, PartyRoom.Current?.Id, MenuHelpers.HasAuthority ),
-        HashCode.Combine( Chat.Revision, Chat.Connecting, Chat.Error, Chat.Channel?.MemberCount, ChatLines.Count, Chat.CanInviteParty ) );
+    protected override int ShownHash() => HashCode.Combine( partiesLoaded, MenuHelpers.HashOf( parties, static x => (x.Id, x.Members, x.GameTitle) ), PartyService.Busy, PartyService.Error, PartyRoom.Current?.Id, MenuHelpers.HasAuthority );
 }
