@@ -188,6 +188,8 @@
     "spawnmenu.utility.cleanup_mine": "Clean Up Mine",
     "spawnmenu.utility.cleanup_all": "Clean Up All",
     "spawnmenu.utility.cleanup_player": "Clean Up Player",
+    "spawnmenu.utility.cleanup_one_prop": "1 prop",
+    "spawnmenu.utility.cleanup_many_props": "{count} props",
     "spawnmenu.utility.npcs": "NPCs",
     "spawnmenu.utility.ai_enabled": "AI Enabled",
     "spawnmenu.utility.no_target": "No Target",

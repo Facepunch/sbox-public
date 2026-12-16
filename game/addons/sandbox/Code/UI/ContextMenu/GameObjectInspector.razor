@@ -59,7 +59,7 @@
                                               Title=@overrideName Empty=@(!anyOverride) />
                         @if (anyOverride)
                         {
-                            <UIButton class="material-revert" Text="x" @onclick=@(() => SetWholeMaterialOverride(null))></UIButton>
+                            <UIButton class="material-revert" Icon="close" @onclick=@(() => SetWholeMaterialOverride(null))></UIButton>
                         }
                     </div>
 
@@ -79,7 +79,7 @@
                                                   Title=@(locked && mat is null ? overrideName : mat?.ResourceName ?? Game.Language.GetPhrase( "ui.inspect.default_material" )) />
                             @if (hasOverride)
                             {
-                                <UIButton class="material-revert" Text="x" @onclick=@(() => RevertMaterial(index))></UIButton>
+                                <UIButton class="material-revert" Icon="close" @onclick=@(() => RevertMaterial(index))></UIButton>
                             }
                         </div>
                     }

@@ -20,7 +20,7 @@
         padding: 0;
         gap: 0;
 
-        UIButton.button, .sort-dropdown
+        .sort-dropdown
         {
             @include ui-menu-control;
         }
@@ -58,11 +58,6 @@
                 width: 205px;
                 min-width: 205px;
                 text-transform: none;
-            }
-
-            .size-button
-            {
-                width: $ui-menu-control-height;
             }
 
             .sort-dropdown

@@ -44,6 +44,9 @@ public sealed class Ownable : Component
 		return ownable;
 	}
 
+	internal static Dictionary<Guid, int> CountByOwner()
+		=> Game.ActiveScene.GetAll<Ownable>().Where( x => x.GameObject.IsRoot ).CountBy( x => x._ownerId ).ToDictionary();
+
 	protected override void OnDestroy()
 	{
 		if ( Networking.IsHost && SpawnMask != 0 && !Scene.IsDestroyed )

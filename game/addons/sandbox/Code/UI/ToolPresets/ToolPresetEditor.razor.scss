@@ -130,11 +130,6 @@
 			gap: 8px;
 			flex-shrink: 0;
 
-			> UIButton.button
-			{
-				@include ui-menu-control;
-			}
-
 			.spacer
 			{
 				flex-grow: 1;
