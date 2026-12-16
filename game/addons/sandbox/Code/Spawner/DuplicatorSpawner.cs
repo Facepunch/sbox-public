@@ -10,7 +10,7 @@ public sealed class DuplicatorSpawner : ISpawner
 	public string DisplayName { get; private set; } = "#spawner.duplication";
 	public string Icon { get; init; }
 	public BBox Bounds => Dupe?.Bounds ?? default;
-	public bool IsReady => Dupe is not null && _packagesReady;
+	public bool IsReady => Dupe is not null && Loading is { IsCompletedSuccessfully: true, Result: true };
 	public Task<bool> Loading { get; }
 
 	public string Data => Sandbox.Json.Serialize( new DupeInfo( Icon, Json ) );
@@ -18,8 +18,6 @@ public sealed class DuplicatorSpawner : ISpawner
 	public DuplicationData Dupe { get; private set; }
 
 	public string Json { get; private set; }
-
-	private bool _packagesReady;
 
 	/// <summary>
 	/// The building blocks in this dupe, for limits, permissions and prewarming their models.
@@ -83,6 +81,14 @@ public sealed class DuplicatorSpawner : ISpawner
 		Loading = InstallPackages();
 	}
 
+	private DuplicatorSpawner( string json, string name, string icon )
+	{
+		Json = json;
+		Icon = icon;
+		DisplayName = LocalizedText.Literal( name ) ?? "#spawner.duplication";
+		Loading = LoadJson( json );
+	}
+
 	/// <summary>
 	/// Create a duplicator spawner from a storage or workshop ident.
 	/// Resolution and package installation happen asynchronously via <see cref="ISpawner.Loading"/>.
@@ -123,99 +129,137 @@ public sealed class DuplicatorSpawner : ISpawner
 			name = entry.GetMeta<string>( "name" );
 		}
 
-		var storedDupe = await GameTask.RunInThreadAsync( () => Sandbox.Json.Deserialize<StoredDuplication>( json ) );
-		Dupe = storedDupe?.Resolve();
-		Json = json;
 		DisplayName = LocalizedText.Literal( name ) ?? "#spawner.duplication";
 
-		return await InstallPackages();
+		return await LoadJson( json );
 	}
 
 	/// <summary>
-	/// Create from raw dupe JSON (e.g. from a storage entry). No icon.
+	/// Create from raw dupe JSON (e.g. from a storage entry). No icon. Nothing waits for it: the text is read on
+	/// another thread and its preview models load in the background, until <see cref="ISpawner.Loading"/> is done.
 	/// </summary>
 	public static DuplicatorSpawner FromJson( string json, string name = null, string icon = null )
-	{
-		var dupe = Sandbox.Json.Deserialize<DuplicationData>( json );
-		return new DuplicatorSpawner( dupe, json, name, icon );
-	}
+		=> new( json, name, icon );
 
 	/// <summary>
-	/// Creates a duplicator spawner from the serialized data string. This is what gets synced to clients, so it includes the icon and raw JSON.
+	/// Creates a duplicator spawner from the serialized data string, which includes the icon and raw JSON.
 	/// </summary>
 	/// <param name="data"></param>
 	/// <returns></returns>
 	public static DuplicatorSpawner FromData( string data )
 	{
 		var payload = Sandbox.Json.Deserialize<DupeInfo>( data );
-		var dupe = Sandbox.Json.Deserialize<DuplicationData>( payload.Json );
-		return new DuplicatorSpawner( dupe, payload.Json, icon: payload.Icon );
+		return new DuplicatorSpawner( payload.Json, null, payload.Icon );
 	}
 
-	// Keep model references as data until the load resumes on the main thread.
+	// Reading a dupe's text takes as long as it is big, and loading a model it previews can take far longer.
+	// Neither is worth a frame: the preview draws boxes until its models are in.
+	private async Task<bool> LoadJson( string json )
+	{
+		if ( string.IsNullOrWhiteSpace( json ) ) return false;
+
+		StoredDuplication stored;
+		try
+		{
+			stored = await GameTask.RunInThreadAsync( () => Sandbox.Json.Deserialize<StoredDuplication>( json ) );
+		}
+		catch ( Exception ex ) when ( ex is not OperationCanceledException )
+		{
+			Log.Warning( $"Couldn't read dupe: {ex.Message}" );
+			return false;
+		}
+
+		if ( stored is null ) return false;
+
+		Json = json;
+		Dupe = stored.Resolve();
+
+		// A model from a package isn't there to load until the package is
+		await InstallPackages();
+
+		try
+		{
+			await LoadPreviewModels( stored.PreviewModels );
+		}
+		catch ( Exception ex ) when ( ex is not OperationCanceledException )
+		{
+			// The preview draws boxes for what's missing, the dupe itself is all there
+			Log.Warning( $"Couldn't load a dupe's preview models: {ex.Message}" );
+		}
+
+		return true;
+	}
+
+	// Model references stay data on the thread that reads them, and start out as the error model.
 	private sealed record StoredDuplication( JsonArray Objects, BBox Bounds, List<StoredPreviewModel> PreviewModels, List<string> Packages )
 	{
 		public DuplicationData Resolve() => new()
 		{
 			Objects = Objects,
 			Bounds = Bounds,
-			PreviewModels = ResolvePreviewModels(),
+			PreviewModels = PreviewModels?.Select( x => new DuplicationData.PreviewModel( x.Builder is null && x.Model is not null ? Model.Error : null, x.Transform, x.Bones, x.Bounds, x.Builder ) ).ToList(),
 			Packages = Packages
 		};
-
-		private List<DuplicationData.PreviewModel> ResolvePreviewModels()
-		{
-			if ( PreviewModels is null )
-				return null;
-
-			Dictionary<string, Model> modelsByPath = null;
-			var previews = new List<DuplicationData.PreviewModel>( PreviewModels.Count );
-			foreach ( var preview in PreviewModels )
-			{
-				Model model;
-				if ( preview.Model is JsonValue value && value.TryGetValue<string>( out var path ) && path is not null )
-				{
-					modelsByPath ??= new( StringComparer.Ordinal );
-					if ( !modelsByPath.TryGetValue( path, out model ) )
-					{
-						model = Sandbox.Json.FromNode<Model>( preview.Model );
-						if ( model is { IsError: false } )
-							modelsByPath.Add( path, model );
-					}
-				}
-				else
-				{
-					model = Sandbox.Json.FromNode<Model>( preview.Model );
-				}
-
-				previews.Add( new( model, preview.Transform, preview.Bones, preview.Bounds, preview.Builder ) );
-			}
-
-			return previews;
-		}
 	}
 
 	private record struct StoredPreviewModel( JsonNode Model, Transform Transform, Transform[] Bones, BBox Bounds, BuilderRecipe Builder = null );
 
 	private record DupeInfo( string Icon, string Json );
 
+	// Each model loads once, however many times the dupe uses it
+	private async Task LoadPreviewModels( List<StoredPreviewModel> stored )
+	{
+		if ( stored is null ) return;
+
+		Dictionary<string, Task<Model>> loads = null;
+		var models = new Task<Model>[stored.Count];
+		for ( int i = 0; i < stored.Count; i++ )
+		{
+			if ( stored[i].Builder is not null || stored[i].Model is null ) continue;
+
+			if ( stored[i].Model is not JsonValue value || !value.TryGetValue<string>( out var path ) || string.IsNullOrWhiteSpace( path ) )
+			{
+				// A reference that isn't a path has no load to wait for
+				models[i] = Task.FromResult( Sandbox.Json.FromNode<Model>( stored[i].Model ) );
+				continue;
+			}
+
+			loads ??= new( StringComparer.Ordinal );
+			if ( !loads.TryGetValue( path, out models[i] ) )
+				loads.Add( path, models[i] = Model.LoadAsync( path ) );
+		}
+
+		for ( int i = 0; i < models.Length; i++ )
+		{
+			if ( models[i] is null ) continue;
+
+			var model = await models[i];
+			if ( model is not null )
+				Dupe.PreviewModels[i] = Dupe.PreviewModels[i] with { Model = model };
+		}
+	}
+
 	private async Task<bool> InstallPackages()
 	{
 		if ( Dupe?.Packages is null || Dupe.Packages.Count == 0 )
-		{
-			_packagesReady = true;
 			return true;
-		}
 
 		foreach ( var pkg in Dupe.Packages )
 		{
 			if ( Cloud.IsInstalled( pkg ) )
 				continue;
 
-			await Cloud.Load( pkg );
+			try
+			{
+				await Cloud.Load( pkg );
+			}
+			catch ( Exception ex ) when ( ex is not OperationCanceledException )
+			{
+				// Its models stay boxes in the preview and errors in the paste, like any package that isn't there
+				Log.Warning( $"Couldn't install {pkg} for a dupe: {ex.Message}" );
+			}
 		}
 
-		_packagesReady = true;
 		return true;
 	}
 
@@ -303,6 +347,10 @@ public sealed class DuplicatorSpawner : ISpawner
 	{
 		var scene = Game.ActiveScene;
 		var owner = player.IsValid() ? player.Network.Owner : null;
+		if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+
+		// A dupe that's still being read has no objects to paste yet
+		if ( !await Loading ) return new List<GameObject>();
 		if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 
 		if ( BuilderBlocks.Keys.Count > 0 && BuilderBuildQueue.Current is { } queue )

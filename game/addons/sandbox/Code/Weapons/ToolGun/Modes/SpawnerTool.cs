@@ -296,7 +296,7 @@ public sealed class SpawnerTool : ToolMode
 		if ( player is null ) return;
 
 		var spawner = Spawner;
-		if ( spawner is PropSpawner && (!await spawner.Loading || !player.IsValid() || !this.IsValid() || spawner != Spawner) )
+		if ( spawner is PropSpawner or DuplicatorSpawner && (!await spawner.Loading || !player.IsValid() || !this.IsValid() || spawner != Spawner) )
 			return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData

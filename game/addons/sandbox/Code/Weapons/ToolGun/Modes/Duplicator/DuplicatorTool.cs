@@ -284,6 +284,10 @@ public sealed partial class DuplicatorTool : ToolMode
 		var owner = player.IsValid() ? player.Network.Owner : null;
 		if ( !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
 
+		// The host can still be reading a copy its player already has. The limits are checked once it's there, with
+		// nothing to wait for between the check and the paste: requests that queued up here count one after another.
+		if ( !await currentSpawner.Loading || !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
+
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{
 			Spawner = currentSpawner,
