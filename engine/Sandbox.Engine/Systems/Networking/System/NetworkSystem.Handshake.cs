@@ -80,6 +80,18 @@ internal partial class NetworkSystem
 		bool IsLoadingServerInfo() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
 			&& local.State == Connection.ChannelState.LoadingServerInformation;
 
+		// Friend joins, invites and parties connect without the server list's version filter.
+		// Hosts from before this check send 234, which is older than any current protocol.
+		if ( msg.EngineVersion != Protocol.Network )
+		{
+			log.Info( $"Host is on network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
+			IGameInstanceDll.Current?.Disconnect( msg.EngineVersion > Protocol.Network
+				? "The server is on a newer version of s&box than yours. Restart Steam to update, then join again."
+				: "The server is on an older version of s&box. It can be joined once it's updated." );
+			Networking.Disconnect();
+			return;
+		}
+
 		//
 		// Tell the server all about ourselves
 		//
@@ -261,6 +273,16 @@ internal partial class NetworkSystem
 		{
 			source.Kick( $"Invalid Handshake State {source.State}" );
 			Log.Info( $"Kicking {source.Name} [{source.SteamId}] Invalid Handshake State {source.State}" );
+			return;
+		}
+
+		// Clients from before the client-side check get here with whatever build they're on
+		if ( msg.EngineVersion != Protocol.Network )
+		{
+			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
+			source.Kick( msg.EngineVersion > Protocol.Network
+				? "The server is on an older version of s&box. It can be joined once it's updated."
+				: "Your s&box is out of date. Restart Steam to update, then join again." );
 			return;
 		}
 
