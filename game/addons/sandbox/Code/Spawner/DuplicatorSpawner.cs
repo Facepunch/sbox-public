@@ -389,43 +389,57 @@ public sealed class DuplicatorSpawner : ISpawner
 
 		try
 		{
+			// The whole paste is sent as one message, when this closes
 			using ( scene.BatchGroup() )
 			{
-				foreach ( var entry in objects )
+				// The objects are read switched off, like any other spawner's until it's on the network. Their
+				// properties are in place when this inner batch closes, and nothing has started running.
+				using ( scene.BatchGroup() )
 				{
-					if ( entry is not JsonObject obj )
-						continue;
+					foreach ( var entry in objects )
+					{
+						if ( entry is not JsonObject obj )
+							continue;
 
-					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+						if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 
-					var position = ReadTransformValue( entry["Position"], default( Vector3 ) );
-					var rotation = ReadTransformValue( entry["Rotation"], Rotation.Identity );
-					var scale = ReadTransformValue( entry["Scale"], Vector3.One );
+						var position = ReadTransformValue( entry["Position"], default( Vector3 ) );
+						var rotation = ReadTransformValue( entry["Rotation"], Rotation.Identity );
+						var scale = ReadTransformValue( entry["Scale"], Vector3.One );
 
-					var world = transform.ToWorld( new Transform( position, rotation ) );
-					world.Scale = scale;
+						var world = transform.ToWorld( new Transform( position, rotation ) );
+						world.Scale = scale;
 
-					var go = new GameObject( scene, false );
-					results.Add( go );
-					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world, DisableScripts = true } );
+						obj["Enabled"] = false;
 
-					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
-					if ( !go.IsValid() || go.IsDestroyed ) continue;
+						var go = new GameObject( scene, false );
+						results.Add( go );
+						go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world, DisableScripts = true } );
 
-					Ownable.Set( go, owner );
+						if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+						if ( !go.IsValid() || go.IsDestroyed ) continue;
 
-					// Constraints can have their own owner, which takes priority over the root.
-					foreach ( var child in go.GetComponentsInChildren<Ownable>( includeDisabled: true, includeSelf: false ) )
-						child.Owner = owner;
+						Ownable.Set( go, owner );
 
-					go.NetworkSpawn( true, null );
+						// Constraints can have their own owner, which takes priority over the root.
+						foreach ( var child in go.GetComponentsInChildren<Ownable>( includeDisabled: true, includeSelf: false ) )
+							child.Owner = owner;
+					}
 				}
+
+				if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+
+				// Counting the paste towards the player's limits marks every object it counts, and needs what was
+				// read: a prop's model says if it's a ragdoll or an explosive. Done before any object is sent, the
+				// marks go out with the objects instead of as a refresh of each one afterwards.
+				LimitsSystem.Get( scene )?.TrackNow( owner, results );
+
+				foreach ( var go in results )
+					if ( go.IsValid() && !go.IsDestroyed ) go.NetworkSpawn( true, null );
 			}
 
 			// Enable and network callbacks can run as the batch is disposed, after the last root.
 			if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
-			if ( BuilderBlocks.Count > 0 )
-				LimitsSystem.Get( scene )?.TrackNow( owner, results );
 
 			completed = true;
 			return results;
