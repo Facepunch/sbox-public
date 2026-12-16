@@ -54,13 +54,17 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 	private readonly HashSet<Guid> _baselineObjectIds = new();
 
 	/// <summary>
-	/// Serialized data of baseline objects so we can restore them if destroyed.
+	/// Where to find each baseline object's serialized data, so we can restore it if it's destroyed. Parents come
+	/// before their children.
 	/// </summary>
-	private readonly Dictionary<Guid, string> _baselineObjectData = new();
+	private readonly Dictionary<Guid, BaselineObject> _baselineObjectData = new();
+
+	private int _loadCount;
+	private readonly record struct BaselineObject( Guid ParentId, byte[] Json );
 
 	private static bool _restorePersistedBaseline;
 	private static HashSet<Guid> _persistedBaselineIds;
-	private static Dictionary<Guid, string> _persistedBaselineData;
+	private static Dictionary<Guid, BaselineObject> _persistedBaselineData;
 
 	/// <summary>
 	/// Whether a baseline has been captured.
@@ -80,7 +84,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 
 		_restorePersistedBaseline = true;
 		_persistedBaselineIds = new HashSet<Guid>( Current._baselineObjectIds );
-		_persistedBaselineData = new Dictionary<Guid, string>( Current._baselineObjectData );
+		_persistedBaselineData = new Dictionary<Guid, BaselineObject>( Current._baselineObjectData );
 	}
 
 	void ISceneLoadingEvents.BeforeLoad( Scene scene, SceneLoadOptions options )
@@ -95,8 +99,13 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		// Not the editor's own scene. Not Game.IsPlaying either - a game only sets that once its startup scene's loaded
 		if ( scene.IsEditor ) return;
 
+		var load = ++_loadCount;
+
 		// Wait for the scene's objects, and any map it loads, so they're all part of the baseline
 		if ( !await WaitForMaps() ) return;
+
+		// Another scene started loading on top of this one, its baseline will have both
+		if ( load != _loadCount ) return;
 
 		// When loading a save, restore the baseline captured before the scene was destroyed
 		if ( _restorePersistedBaseline && _persistedBaselineIds is not null )
@@ -149,21 +158,22 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		_baselineObjectIds.Clear();
 		_baselineObjectData.Clear();
 
+		var serialized = new HashSet<Guid>();
 		foreach ( var go in Scene.Children?.ToArray() ?? [] )
 		{
-			CaptureObjectRecursive( go, restorable );
+			CaptureObjectRecursive( go, restorable, null, serialized );
 		}
 
 		Log.Info( $"CleanupSystem: Captured baseline with {_baselineObjectIds.Count} objects." );
 	}
 
-	private void CaptureObjectRecursive( GameObject go, bool restorable )
+	private void CaptureObjectRecursive( GameObject go, bool restorable, byte[] json, HashSet<Guid> serialized )
 	{
 		if ( !go.IsValid() )
 			return;
 
-		// Skip player objects
-		if ( IsPlayerObject( go ) )
+		// Skip player objects. We never go into one, so there's no need to look at its parents
+		if ( HasPlayerComponent( go ) )
 			return;
 
 		if ( go.Flags.Contains( GameObjectFlags.DontDestroyOnLoad ) )
@@ -171,16 +181,48 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 
 		_baselineObjectIds.Add( go.Id );
 
-		var serialized = restorable ? go.Serialize() : null;
-		if ( serialized is not null )
+		// Usually its parent's JSON has it. Not when the parent isn't saved, like a map's top objects, or is a prefab
+		// instance, which only saves what's different from the prefab.
+		if ( restorable && !serialized.Contains( go.Id ) )
 		{
-			_baselineObjectData[go.Id] = serialized.ToJsonString( SnapshotJsonOptions );
+			var node = go.Serialize();
+			json = node is null ? null : JsonSerializer.SerializeToUtf8Bytes( node, SnapshotJsonOptions );
+			ForEachObject( node, ( id, _ ) => serialized.Add( id ) );
+		}
+
+		if ( json is not null )
+		{
+			_baselineObjectData[go.Id] = new BaselineObject( go.Parent?.Id ?? Guid.Empty, json );
 		}
 
 		foreach ( var child in go.Children?.ToArray() ?? [] )
 		{
-			CaptureObjectRecursive( child, restorable );
+			CaptureObjectRecursive( child, restorable, json, serialized );
 		}
+	}
+
+	/// <summary>
+	/// Visits a serialized object and all the children serialized in it.
+	/// </summary>
+	private static void ForEachObject( JsonObject node, Action<Guid, JsonObject> action )
+	{
+		if ( node is null ) return;
+
+		if ( node["__guid"] is { } id ) action( (Guid)id, node );
+
+		if ( node["Children"] is not JsonArray children ) return;
+
+		foreach ( var child in children )
+		{
+			ForEachObject( child as JsonObject, action );
+		}
+	}
+
+	private static bool HasPlayerComponent( GameObject go )
+	{
+		return go.Components.Get<Player>( true ) is not null
+			|| go.Components.Get<PlayerObserver>( true ) is not null
+			|| go.Components.Get<PlayerData>( true ) is not null;
 	}
 
 	/// <summary>
@@ -191,25 +233,10 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		if ( !go.IsValid() )
 			return false;
 
-		if ( go.Components.Get<Player>( true ) is not null )
-			return true;
-
-		if ( go.Components.Get<PlayerObserver>( true ) is not null )
-			return true;
-
-		if ( go.Components.Get<PlayerData>( true ) is not null )
-			return true;
-
-		var parent = go.Parent;
-		while ( parent is not null && parent != go.Scene )
+		for ( var o = go; o is not null && o != go.Scene; o = o.Parent )
 		{
-			if ( parent.Components.Get<Player>( true ) is not null )
+			if ( HasPlayerComponent( o ) )
 				return true;
-			if ( parent.Components.Get<PlayerObserver>( true ) is not null )
-				return true;
-			if ( parent.Components.Get<PlayerData>( true ) is not null )
-				return true;
-			parent = parent.Parent;
 		}
 
 		return false;
@@ -274,7 +301,8 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 			}
 		}
 
-		// Restore destroyed baseline objects
+		// Restore destroyed baseline objects. Parents come first, and bring back their children
+		var parsed = new Dictionary<byte[], Dictionary<Guid, JsonObject>>();
 		foreach ( var kvp in _baselineObjectData )
 		{
 			var id = kvp.Key;
@@ -290,10 +318,20 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 
 			try
 			{
-				var json = JsonNode.Parse( kvp.Value, documentOptions: new JsonDocumentOptions { MaxDepth = SnapshotJsonOptions.MaxDepth } );
-				if ( json is JsonObject jso )
+				var (parentId, json) = kvp.Value;
+
+				if ( !parsed.TryGetValue( json, out var objects ) )
 				{
-					var restored = new GameObject();
+					objects = parsed[json] = new();
+					var root = JsonNode.Parse( json, documentOptions: new JsonDocumentOptions { MaxDepth = SnapshotJsonOptions.MaxDepth } );
+					ForEachObject( root as JsonObject, ( key, value ) => objects[key] = value );
+				}
+
+				if ( objects.TryGetValue( id, out var jso ) )
+				{
+					// Its transform is relative to its parent
+					var parent = Scene.Directory.FindByGuid( parentId );
+					var restored = new GameObject( parent.IsValid() ? parent : null );
 					restored.Deserialize( jso );
 					restoredCount++;
 				}
