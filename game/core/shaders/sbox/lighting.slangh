@@ -835,9 +835,12 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 		// Lookups are in the probe's space (realtime probes are mirrored, so not by the world normal)
 		const float3 vNormalLocal = normalize( mul( float4( vNormalWs, 0.0f ), EnvMapWorldToLocal( index ) ).xyz );
 
+		// Sharper near what it reflects, where the probe asks for contact hardening
+		const float2 vSpecLevel = EnvMapSpecularLevel( index, ClusterEnvMapTexture( index ), vReflectionLocal, vCubePos, vLevel, vRoughness );
+
 		// Specular, toward the normal by roughness against specular aliasing
-		float3 vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vLevel.x ) );
-		float3 vTexel = SampleEnvironmentMapLevel( vWarpLocal, vLevel.x, index, ClusterEnvMapTexture( index ) );
+		float3 vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vSpecLevel.x ) );
+		float3 vTexel = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.x, index, ClusterEnvMapTexture( index ) );
 
 		if ( S_CLOTH_SHADING != 0 )
 		{
@@ -855,8 +858,8 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 		}
 
 	#if ( S_TWO_LOBE_SPECULAR )
-		vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vLevel.y ) );
-		float3 vGlossy = SampleEnvironmentMapLevel( vWarpLocal, vLevel.y, index, ClusterEnvMapTexture( index ) );
+		vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vSpecLevel.y ) );
+		float3 vGlossy = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.y, index, ClusterEnvMapTexture( index ) );
 		vGlossy *= CalcBRDFReflectionFactor( flNDotV, vRoughness.y, f.vSpecularColor );
 		vTexel = lerp( vTexel, vGlossy, f.flTwoLobeSpecularRatio );
 	#endif

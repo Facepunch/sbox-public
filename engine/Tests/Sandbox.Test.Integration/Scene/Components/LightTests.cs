@@ -745,7 +745,9 @@ public partial class LightComponentTest
 		probe.TintColor = new Color( 0.5f, 0.25f, 0.125f );
 		probe.Feathering = 4.0f;
 		probe.Priority = 7;
+		Assert.IsTrue( so.ContactHardening, "hardened by default" );
 		probe.Projection = SceneCubemap.ProjectionMode.Box;
+		probe.ContactHardening = false;
 
 		var bounds = new BBox( new Vector3( -64, -32, -16 ), new Vector3( 64, 32, 16 ) );
 		probe.Bounds = bounds;
@@ -756,6 +758,7 @@ public partial class LightComponentTest
 		Assert.AreEqual( 4.0f, so.Feathering, 0.001f );
 		Assert.AreEqual( 7, so.Priority );
 		Assert.AreEqual( SceneCubemap.ProjectionMode.Box, so.Projection );
+		Assert.IsFalse( so.ContactHardening );
 		Assert.AreEqual( bounds.Mins, so.ProjectionBounds.Mins );
 		Assert.AreEqual( bounds.Maxs, so.ProjectionBounds.Maxs );
 
