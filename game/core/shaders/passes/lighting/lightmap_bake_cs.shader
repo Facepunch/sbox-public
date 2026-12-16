@@ -9,6 +9,8 @@ Mode( Default );
 
 #include "sbox/system.slangh"
 #include "sbox/classes/bvh.slangh"
+#include "sbox/view.slangh"				// The bindless set cookies are read from
+#include "sbox/classes/bindless.slangh"
 #include "sbox/classes/binned_light.slangh"
 
 // 0 traces a pass and 2 prepares the luxels for it. The rest write what's traced so far into the textures the scene is lit from:
@@ -135,7 +137,18 @@ float3 SpreadDirection( float3 vNormal, float2 vSample )
 	return normalize( vTangent * ( r * cos( a ) ) + vBitangent * ( r * sin( a ) ) + vNormal * sqrt( max( 0.0, 1.0 - vSample.x ) ) );
 }
 
-// Bake distance and cone falloff here. Slack preserves the channel just outside the light's reach so filtering fades
+// A light's cookie where it reaches a point, 1 without one. PackLights gives a cookie its index as the binner does
+float3 Cookie( BinnedLight light, float3 vPosition )
+{
+	if ( !light.HasLightCookie() || light.LightCookieTextureIndex == 0xFFFFFFFFu )
+		return float3( 1.0, 1.0, 1.0 );
+
+	const float4 vSample = light.SampleLightCookie( light.GetCookieUV( vPosition ) );
+	return vSample.rgb * vSample.a;
+}
+
+// Bake distance and cone falloff here. A cookie takes the cone's place but stays out of the strength: luxels would blur
+// it, so the renderer samples it per pixel. Slack preserves the channel just outside the light's reach so filtering fades
 // its strength to zero.
 float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float flDistance, float flSlack = 0.0 )
 {
@@ -162,7 +175,7 @@ float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float
 	// CalculateDistanceFalloff
 	const float flClampedSq = max( flDistSq, 1.0 );
 	const float flFalloff = saturate( 1.0 / dot( float2( sqrt( flClampedSq ), flClampedSq ), float2( light.LinearFalloff, light.QuadraticFalloff ) ) - light.FalloffBias );
-	return flFalloff * flCone * light.SpotLightInnerOuterConeCosines.z + flNear;
+	return flFalloff * ( light.HasLightCookie() ? 1.0 : flCone * light.SpotLightInnerOuterConeCosines.z ) + flNear;
 }
 
 // Whether a point sees a light, towards a point across it, -1 to 1 each way, so shadows soften over passes
@@ -204,7 +217,8 @@ float3 DirectLight( float3 vPosition, float3 vNormal, inout uint nState )
 		if ( flStrength <= 0.0 || flNDotL <= 0.0 )
 			continue;
 
-		vLight += Lights[l].Color * ( flStrength * flNDotL * Visibility( l, vPosition, vToLight, flDistance, float2( Random( nState ), Random( nState ) ) * 2.0 - 1.0 ) );
+		const float3 vColour = Lights[l].Color * Cookie( Lights[l], vPosition );
+		vLight += vColour * ( flStrength * flNDotL * Visibility( l, vPosition, vToLight, flDistance, float2( Random( nState ), Random( nState ) ) * 2.0 - 1.0 ) );
 	}
 
 	return vLight;
@@ -232,7 +246,7 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 
 		const BinnedLight light = Lights[nLight];
 		const float3 vToLight = light.Type == LightType::LightTypeDirectional ? BakeLights[nLight].ToSun : normalize( light.GetPosition() - vPosition );
-		vLight += light.Color * ( vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
+		vLight += light.Color * Cookie( light, vPosition ) * ( vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
 	}
 
 	return vLight;
@@ -433,7 +447,7 @@ void ResolveProbe( uint nProbe )
 		{
 			const uint nLight = ( nIndices >> ( c * 8 ) ) & 0xFFu;
 			if ( nLight < (uint)g_nLightCount )
-				vAround += BakeLights[nLight].Fog * vStrengths[c];
+				vAround += BakeLights[nLight].Fog * Cookie( Lights[nLight], Luxels[nFirst].Position ) * vStrengths[c];
 		}
 
 		LiveFog[vCell] = float4( vAround, 1.0 );
