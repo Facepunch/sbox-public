@@ -1,0 +1,23 @@
+﻿@using System;
+@using Sandbox;
+@using Sandbox.UI;
+@using MenuProject.Platform;
+@namespace MenuProject.Menus
+@inherits Panel
+@attribute [AlternativeMenu( "minimal", "Minimal" )]
+
+<root>
+	<label class="game">@PlatformMenu.Title</label>
+	<div class="play" onclick=@Play>Play</div>
+</root>
+
+@code
+{
+	void Play()
+	{
+		if ( PlatformMenu.WhyCantStart() is not null || PlatformMenu.Current is not { } game ) return;
+		MenuHelpers.PlayGame( game );
+	}
+
+	protected override int BuildHash() => HashCode.Combine( PlatformMenu.Title );
+}

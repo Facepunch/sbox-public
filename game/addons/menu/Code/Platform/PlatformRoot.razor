@@ -2,6 +2,7 @@
 @using System.Linq;
 @using Sandbox;
 @using Sandbox.UI;
+@using MenuProject.Menus;
 @namespace MenuProject.Platform
 @inherits RootPanel
 
@@ -25,7 +26,11 @@
     @* Paused, the game blurs under its front. A shelf or settings blurs the front too. *@
     <div class="blur @(Paused && !Covered ? "on" : "")"></div>
 
-    @if ( ShowFront )
+    @if ( ShowCustomMenu )
+    {
+        <CustomMenuHost />
+    }
+    else if ( ShowFront )
     {
         <GameFront @ref="Front" Paused=@Paused OnResume=@Resume />
     }
@@ -188,6 +193,7 @@
     /// </summary>
     bool ShowFront => Paused || (!PlatformMenu.IsSwitching && PlatformMenu.HasGame && PlatformMenu.CanSwitch && (!PlatformMenu.CurrentHasOwnMenu || PlatformMenu.PackageFailed));
 
+    bool ShowCustomMenu => ShowFront && !Paused && MenuRegistry.UseCustom;
     readonly List<(int Id, string Art, bool Startup)> backdrops = new();
     int backdropsAdded;
     RealTimeSince sinceBackdrop;
@@ -714,7 +720,7 @@
         if ( Paused || !IsVisible || HasClass( "hidden" ) ) return;
         if ( !DockPanel.IsValid() || !DockPanel.IsVisible || DockPanel.Box.Rect.Height <= 0 ) return;
         if ( !SwitchVeil.IsValid() || SwitchVeil.HasClass( "on" ) ) return;
-        if ( ShowFront && (!Front.IsValid() || !Front.HasStartupLayout) ) return;
+        if ( ShowFront && !ShowCustomMenu && (!Front.IsValid() || !Front.HasStartupLayout) ) return;
 
         MenuUtility.MarkStartupMenuFrame();
     }
@@ -745,5 +751,5 @@
         MenuUtility.SetSafeArea( null );
     }
 
-    protected override int BuildHash() => HashCode.Combine( Visible, ShowFront, Paused, Shelf, SettingsPage, HashCode.Combine( backdrops.Count, backdropsAdded, Paging ), HashCode.Combine( PlatformMenu.IsSwitching, PlatformMenu.IsCovering, Side, ClicksOff ), Progress );
+    protected override int BuildHash() => HashCode.Combine( Visible, ShowFront, Paused, Shelf, SettingsPage, HashCode.Combine( backdrops.Count, backdropsAdded, Paging ), HashCode.Combine( PlatformMenu.IsSwitching, PlatformMenu.IsCovering, Side, ClicksOff ), HashCode.Combine( Progress, MenuRegistry.Current ) );
 }

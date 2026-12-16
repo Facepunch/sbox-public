@@ -1128,6 +1128,22 @@ public class SettingsCatalog
 			Write = value => MenuUtility.SetConsoleVariable( "streamer_mode", ToBool( value ) )
 		} );
 
+		Items.Add( new SettingItem
+		{
+			Id = "game.menu_style",
+			Category = "game",
+			Section = "#menu.settings.platform",
+			Title = "Main menu",
+			Description = "Which menu to display. “Original” is the standard s&box menu.",
+			Kind = SettingKind.Dropdown,
+			OptionsBuilder = () => MenuProject.Menus.MenuRegistry.All
+				.Select( x => new Option( x.Title, x.Id ) )
+				.Prepend( new Option( "Original", MenuProject.Menus.MenuRegistry.Original ) )
+				.ToList(),
+			Read = () => MenuProject.Menus.MenuRegistry.Current,
+			Write = value => MenuUtility.SetConsoleVariable( "menu_style", value?.ToString() )
+		} );
+
 		AddConVarToggle( "game.alerts", "game", "#menu.settings.platform", "#menu.settings.game.alerts.title", "#menu.settings.game.alerts.description", "cl_showalerts" );
 	}
 
