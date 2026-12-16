@@ -72,6 +72,38 @@ public abstract partial class ToolMode
 		public bool IsPlayer => GameObject.Tags.Has( "player" );
 	}
 
+	private protected (GameObject, GameObject) CreateWeld( SelectionPoint point1, SelectionPoint point2, bool rigid )
+	{
+		var go1 = new GameObject( false, "weld" );
+		go1.Parent = point1.GameObject;
+		go1.LocalTransform = point1.LocalTransform;
+		go1.LocalRotation = Rotation.Identity;
+		go1.Tags.Add( "constraint" );
+
+		var go2 = new GameObject( false, "weld" );
+		go2.Parent = point2.GameObject;
+		go2.LocalTransform = point2.LocalTransform;
+		go2.LocalRotation = Rotation.Identity;
+		go2.Tags.Add( "constraint" );
+
+		var cleanup = go1.AddComponent<ConstraintCleanup>();
+		cleanup.Attachment = go2;
+
+		var joint = go1.AddComponent<FixedJoint>();
+		joint.Attachment = Joint.AttachmentMode.Auto;
+		joint.Body = go2;
+		joint.EnableCollision = true;
+		joint.AngularFrequency = rigid ? 0 : 10;
+		joint.LinearFrequency = rigid ? 0 : 10;
+
+		SetOwner( go2, go1 );
+		go2.NetworkSpawn();
+		go1.NetworkSpawn();
+
+		Track( go1, go2 );
+		return (go1, go2);
+	}
+
 	/// <summary>
 	/// Get a SelectionPoint along a ray.
 	/// </summary>

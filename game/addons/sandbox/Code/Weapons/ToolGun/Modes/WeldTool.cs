@@ -226,31 +226,7 @@ public sealed class WeldTool : BaseConstraintToolMode
 
 	protected override void CreateConstraint( SelectionPoint point1, SelectionPoint point2 )
 	{
-		var go1 = new GameObject( false, "weld" );
-		go1.Parent = point1.GameObject;
-		go1.LocalTransform = point1.LocalTransform;
-		go1.LocalRotation = Rotation.Identity;
-
-		var go2 = new GameObject( false, "weld" );
-		go2.Parent = point2.GameObject;
-		go2.LocalTransform = point2.LocalTransform;
-		go2.LocalRotation = Rotation.Identity;
-
-		var cleanup = go1.AddComponent<ConstraintCleanup>();
-		cleanup.Attachment = go2;
-
-		var joint = go1.AddComponent<FixedJoint>();
-		joint.Attachment = Joint.AttachmentMode.Auto;
-		joint.Body = go2;
-		joint.EnableCollision = true;
-		joint.AngularFrequency = Rigid ? 0 : 10;
-		joint.LinearFrequency = Rigid ? 0 : 10;
-
-		SetOwner( go2, go1 );
-		go2.NetworkSpawn();
-		go1.NetworkSpawn();
-
-		Track( go1, go2 );
+		var (go1, go2) = CreateWeld( point1, point2, Rigid );
 
 		var undo = Player.Undo.Create();
 		undo.Name = "#tool.name.weld";

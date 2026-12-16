@@ -59,6 +59,8 @@
     "tool.setting.builder.collisions": "Collisions",
     "tool.setting.builder.collisions.description": "Collide with props and players. Off still collides with the world, can be selected by tools and turned back on from the Inspector.",
     "tool.setting.builder.frozen.description": "Spawn blocks frozen in place.",
+    "tool.setting.builder.weld": "Weld to Props",
+    "tool.setting.builder.weld.description": "Rigidly weld new blocks to the prop or building block they're placed on. Never welds to the map.",
     "tool.undo.builder": "Building Block",
     "tool.setting.mode": "Mode",
     "tool.setting.is_enabled": "Is Enabled",
