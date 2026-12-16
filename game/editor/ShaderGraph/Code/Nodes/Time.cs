@@ -14,6 +14,6 @@ public sealed class Time : ShaderNode
 	[Hide]
 	public NodeResult.Func Result => ( GraphCompiler compiler ) =>
 	{
-		return new NodeResult( 1, compiler.Time, compiler.IsNotPreview );
+		return new NodeResult( NodeResultType.Float, compiler.Time, compiler.IsNotPreview );
 	};
 }

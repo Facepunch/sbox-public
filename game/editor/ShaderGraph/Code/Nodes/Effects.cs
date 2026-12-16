@@ -42,6 +42,6 @@ public sealed class Fresnel : ShaderNode
 		var normal = Normal.IsValid ? compiler.Result( Normal ).Cast( 3 ) : compiler.WorldNormal;
 		var direction = Direction.IsValid ? compiler.Result( Direction ).Cast( 3 ) : compiler.PositionToCamera( compiler.WorldPosition );
 
-		return new( 3, $"pow( 1.0 - dot( normalize( {normal} ), normalize( {direction} ) ), {power} )" );
+		return new( NodeResultType.Vector3, $"pow( 1.0 - dot( normalize( {normal} ), normalize( {direction} ) ), {power} )" );
 	};
 }
