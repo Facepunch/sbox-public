@@ -1,5 +1,6 @@
 using Sandbox.Audio;
 using System;
+using System.Threading.Tasks;
 
 namespace EngineTests;
 
@@ -140,6 +141,15 @@ public class AudioTest
 	}
 
 	[TestMethod]
+	public async Task PreloadReturnsInterleavedPcm()
+	{
+		var sound = SoundFile.FromPcm( $"preload_{Guid.NewGuid():N}.vsnd", new byte[] { 1, 0, 2, 0, 3, 0, 4, 0 },
+			new SoundFile.PcmOptions { Channels = 2 } );
+
+		CollectionAssert.AreEqual( new short[] { 1, 2, 3, 4 }, await sound.GetSamplesInterleavedAsync() );
+	}
+
+	[TestMethod]
 	[DataRow( 1 )]
 	[DataRow( 3 )]
 	[DataRow( 8 )]
@@ -165,6 +175,7 @@ public class AudioTest
 			for ( int channel = 0; channel < 2; channel++ )
 			{
 				var expected = reference.GetLastReadSamples().Get( channel ).Buffer;
+				Assert.IsTrue( expected.Length > 0 );
 				Assert.IsTrue( expected.SequenceEqual( sampled.GetLastReadSamples().Get( channel ).Buffer ) );
 			}
 		}
