@@ -863,7 +863,8 @@ internal sealed partial class AggregateRenderFeature
 
 	void KeepQuiet( RenderWorld world, TransformBuffer transforms, int firstInstance )
 	{
-		if ( !QuietRefresh || restless.Count > 0 || restlessAggregates.Count > 0 ) return;
+		// Rescan excludes restless meshes until Settle brings them back. Moving aggregates still own resident slots.
+		if ( !QuietRefresh || restlessAggregates.Count > 0 ) return;
 		quietChanges = world.Changes;
 		quietTransforms = transforms;
 		quietFrame = transforms.Frame;
@@ -891,7 +892,7 @@ internal sealed partial class AggregateRenderFeature
 	{
 		if ( quietChanges < 0 ) return false;
 		if ( !QuietRefresh || !ReferenceEquals( transforms, quietTransforms ) || transforms.Frame != quietFrame + 1 || transforms.InstanceCount != quietFirstInstance
-			|| restless.Count > 0 || restlessAggregates.Count > 0 )
+			|| restlessAggregates.Count > 0 )
 		{
 			quietChanges = -1;
 			return false;
