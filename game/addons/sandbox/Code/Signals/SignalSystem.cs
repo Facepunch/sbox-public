@@ -55,14 +55,14 @@ internal sealed partial class SignalSystem : GameObjectSystem<SignalSystem>
 		_deadInstigators.Clear();
 	}
 
-	private static void Deliver( Component component, SignalPort input, SignalEvent value )
+	private static void Deliver( Component component, SignalPort input, SignalEvent value, Delegate call = null )
 	{
 		RememberInstigator( component, value.Instigator );
 
 		try
 		{
 			using var scope = ControlContext.Push( value.Instigator );
-			input.Binding.Invoke( component, value );
+			input.Binding.Invoke( component, value, call );
 		}
 		catch ( Exception exception )
 		{

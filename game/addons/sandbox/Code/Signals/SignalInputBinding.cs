@@ -17,27 +17,62 @@ internal readonly record struct SignalInputBinding(
 		_ => null
 	};
 
+	// Property setters take an object. These save boxing a bool for every delivery.
+	static readonly object BoxedTrue = true;
+	static readonly object BoxedFalse = false;
+
 	/// <summary>
-	/// Delivers the event to the bound method, property, or adapter.
+	/// A direct call to this input's method on one component, for <see cref="Invoke"/>. A wire delivers every tick
+	/// while it's on, and calling the method through reflection allocates each time. Null when there's no method to
+	/// call directly.
 	/// </summary>
-	public void Invoke( Component component, SignalEvent value )
+	internal Delegate CreateCall( Component component )
+	{
+		try
+		{
+			return Kind switch
+			{
+				SignalInputKind.TriggerMethod => Method.CreateDelegate<Action>( component ),
+				SignalInputKind.EventMethod => Method.CreateDelegate<Action<SignalEvent>>( component ),
+				SignalInputKind.BoolMethod => Method.CreateDelegate<Action<bool>>( component ),
+				SignalInputKind.FloatMethod => Method.CreateDelegate<Action<float>>( component ),
+				_ => null
+			};
+		}
+		catch ( Exception )
+		{
+			// A static method, say. Reflection still reaches it
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Delivers the event to the bound method, property, or adapter. <paramref name="call"/> is what
+	/// <see cref="CreateCall"/> made for this component, if anything.
+	/// </summary>
+	public void Invoke( Component component, SignalEvent value, Delegate call = null )
 	{
 		switch ( Kind )
 		{
 			case SignalInputKind.TriggerMethod:
-				if ( value.Pressed ) Method.Invoke( component, null );
+				if ( !value.Pressed ) break;
+				if ( call is Action trigger ) trigger();
+				else Method.Invoke( component, null );
 				break;
 			case SignalInputKind.EventMethod:
-				Method.Invoke( component, [value] );
+				if ( call is Action<SignalEvent> onEvent ) onEvent( value );
+				else Method.Invoke( component, [value] );
 				break;
 			case SignalInputKind.BoolMethod:
-				Method.Invoke( component, [value.Down] );
+				if ( call is Action<bool> onBool ) onBool( value.Down );
+				else Method.Invoke( component, [value.Down] );
 				break;
 			case SignalInputKind.FloatMethod:
-				Method.Invoke( component, [value.Analog] );
+				if ( call is Action<float> onFloat ) onFloat( value.Analog );
+				else Method.Invoke( component, [value.Analog] );
 				break;
 			case SignalInputKind.BoolProperty:
-				Property.SetValue( component, value.Down );
+				Property.SetValue( component, value.Down ? BoxedTrue : BoxedFalse );
 				break;
 			case SignalInputKind.FloatProperty:
 				Property.SetValue( component, value.Analog );
