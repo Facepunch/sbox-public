@@ -124,6 +124,11 @@ internal class ServerPackages
 				if ( resourcesLoaded )
 					return;
 
+				// The package may have been mounted for a caller that reloads later, which leaves its files queued.
+				// Reloaded now, that's what was resident before the mount. Left for the next mount of anything, it's
+				// everything that loaded from the package since. Nothing is queued after a mount that reloaded.
+				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
 				LoadingScreen.Title = $"Loading {activePackage.Package.Title ?? ident}";
 				// Addon resources are part of the game's content, not individual cloud assets.
 				var sourcePackage = string.Equals( activePackage.Package.TypeName, "addon", StringComparison.OrdinalIgnoreCase ) ? null : activePackage.Package;

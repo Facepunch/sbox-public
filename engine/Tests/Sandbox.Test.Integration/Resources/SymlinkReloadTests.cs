@@ -3,6 +3,8 @@ using Sandbox.Resources;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using Sandbox.Tasks;
 
 namespace ResourceTests;
 
@@ -872,6 +874,51 @@ public class SymlinkReloadTests
 
 		Assert.AreEqual( 5, DrawCalls( first ) );
 		Assert.AreEqual( 6, DrawCalls( second ) );
+	}
+
+	/// <summary>
+	/// A client mounts a package the host has started using without reloading resident resources. Whoever asks for
+	/// the package with a reload next gets it, instead of the files staying queued for an unrelated mount.
+	/// </summary>
+	[TestMethod]
+	public void PackageMountedWithoutReloadReloadsForNextCaller()
+	{
+		var path = ResidentModel( "a", 3 );
+		var previousPackages = ServerPackages.Current;
+		var downloadsField = typeof( ServerPackages ).GetField( "Downloads", BindingFlags.Static | BindingFlags.NonPublic );
+		var previousDownloads = downloadsField.GetValue( null );
+
+		try
+		{
+			_ = new ServerPackages();
+			const string ident = "test.deferred";
+
+			// The package as its mount left it: files linked, nothing reloaded
+			var package = new PackageManager.ActivePackage();
+			typeof( PackageManager.ActivePackage ).GetProperty( nameof( package.FileSystem ) ).SetValue( package, new MemoryFileSystem() );
+			typeof( PackageManager.ActivePackage ).GetProperty( nameof( package.Package ) ).SetValue( package, new RemotePackage { Title = "Deferred" } );
+			Link( path + "_c", WriteTarget( "b.vmdl_c", 5 ) );
+			var downloads = (IDictionary<string, ServerPackages.PackageDownload>)downloadsField.GetValue( null );
+			downloads.Add( ident, new ServerPackages.PackageDownload { ident = ident, activePackage = package, IsMounted = true } );
+
+			AsyncPump.RunSynchronously( () => ServerPackages.DownloadAndMount( ident, reloadResources: false ).AsTask() );
+			Assert.AreEqual( 3, DrawCalls( path ) );
+
+			AsyncPump.RunSynchronously( () => ServerPackages.DownloadAndMount( ident ).AsTask() );
+			Assert.AreEqual( 5, DrawCalls( path ) );
+
+			// An install that finds the package mounted by someone else, and the end of a join, load its resources directly
+			var other = ResidentModel( "c", 4 );
+			Link( other + "_c", WriteTarget( "d.vmdl_c", 6 ) );
+			var found = new ServerPackages.PackageDownload { ident = "test.found", activePackage = package, IsMounted = true };
+			AsyncPump.RunSynchronously( () => found.LoadResources() );
+			Assert.AreEqual( 6, DrawCalls( other ) );
+		}
+		finally
+		{
+			typeof( ServerPackages ).GetProperty( nameof( ServerPackages.Current ) ).SetValue( null, previousPackages );
+			downloadsField.SetValue( null, previousDownloads );
+		}
 	}
 
 	/// <summary>
