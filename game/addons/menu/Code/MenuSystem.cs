@@ -103,6 +103,9 @@ public partial class MenuSystem : IMenuSystem
 
 	public void Tick()
 	{
+		// Whether or not the party window's open - it's only for the menu, games have their own voice chat
+		PartyView.SetBroadcastVoice();
+
 		if ( Application.IsEditor ) return;
 
 		TickEscapeToClose();
