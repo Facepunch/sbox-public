@@ -37,6 +37,12 @@ public class DuplicationData
 	/// </summary>
 	public List<string> Packages { get; set; }
 
+	/// <summary>
+	/// This dupe without its <see cref="Objects"/>, as JSON. It can't be pasted, but it draws the same preview,
+	/// at a fraction of the size.
+	/// </summary>
+	public string SerializePreview() => Json.Serialize( new DuplicationData { Bounds = Bounds, PreviewModels = PreviewModels, Packages = Packages } );
+
 	// Keep scene setup, playback, actions and player state out of contraptions.
 	static readonly Type[] BlockedComponents =
 	[

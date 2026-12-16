@@ -20,6 +20,11 @@ public sealed class DuplicatorSpawner : ISpawner
 	public string Json { get; private set; }
 
 	/// <summary>
+	/// The host shares the copy without its objects as soon as it's read, before loading packages and models.
+	/// </summary>
+	internal Task<string> Preview { get; } = Task.FromResult<string>( null );
+
+	/// <summary>
 	/// The building blocks in this dupe, for limits, permissions and prewarming their models.
 	/// </summary>
 	public BuilderDupe.Contents BuilderBlocks => _builderBlocks ??= ReadObjects( BuilderDupe.Read );
@@ -78,6 +83,8 @@ public sealed class DuplicatorSpawner : ISpawner
 		Json = json;
 		Icon = icon;
 		DisplayName = LocalizedText.Literal( name ) ?? "#spawner.duplication";
+		if ( Networking.IsHost )
+			Preview = Task.FromResult( dupe?.SerializePreview() );
 		Loading = InstallPackages();
 	}
 
@@ -86,7 +93,9 @@ public sealed class DuplicatorSpawner : ISpawner
 		Json = json;
 		Icon = icon;
 		DisplayName = LocalizedText.Literal( name ) ?? "#spawner.duplication";
-		Loading = LoadJson( json );
+		var preview = Networking.IsHost ? new TaskCompletionSource<string>() : null;
+		if ( preview is not null ) Preview = preview.Task;
+		Loading = LoadJson( json, preview );
 	}
 
 	/// <summary>
@@ -154,19 +163,28 @@ public sealed class DuplicatorSpawner : ISpawner
 
 	// Reading a dupe's text takes as long as it is big, and loading a model it previews can take far longer.
 	// Neither is worth a frame: the preview draws boxes until its models are in.
-	private async Task<bool> LoadJson( string json )
+	private async Task<bool> LoadJson( string json, TaskCompletionSource<string> preview = null )
 	{
-		if ( string.IsNullOrWhiteSpace( json ) ) return false;
-
 		StoredDuplication stored;
+		string previewJson = null;
 		try
 		{
-			stored = await GameTask.RunInThreadAsync( () => Sandbox.Json.Deserialize<StoredDuplication>( json ) );
+			if ( string.IsNullOrWhiteSpace( json ) ) return false;
+
+			(stored, previewJson) = await GameTask.RunInThreadAsync( () =>
+			{
+				var dupe = Sandbox.Json.Deserialize<StoredDuplication>( json );
+				return (dupe, preview is null || dupe is null ? null : Sandbox.Json.Serialize( dupe with { Objects = null } ));
+			} );
 		}
 		catch ( Exception ex ) when ( ex is not OperationCanceledException )
 		{
 			Log.Warning( $"Couldn't read dupe: {ex.Message}" );
 			return false;
+		}
+		finally
+		{
+			preview?.SetResult( previewJson );
 		}
 
 		if ( stored is null ) return false;

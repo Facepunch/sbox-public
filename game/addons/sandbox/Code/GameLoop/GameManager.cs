@@ -52,6 +52,14 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		return !e.Cancelled;
 	}
 
+	void Component.INetworkListener.OnHostChanged( Connection previousHost, Connection newHost )
+	{
+		// The new host only had our preview. Resend the full copy even if the toolgun is holstered.
+		var tool = Player.FindLocalToolMode<DuplicatorTool>();
+		if ( tool.IsValid() && !string.IsNullOrWhiteSpace( tool.CopiedJson ) )
+			tool.Load( tool.CopiedJson );
+	}
+
 	// Connection IDs change on reconnect. Only reclaim objects still owned by the old ID.
 	private readonly Dictionary<long, Guid> _disconnectedOwners = new();
 
