@@ -5,10 +5,18 @@ namespace Sandbox;
 public partial class Model
 {
 	Lazy<BBox> _physicsBounds;
-	Lazy<SceneModel.PoseBox[]> _poseBoxes;
+	SceneModel.PoseBox[] _poseBoxes;
 
-	// Mesh boxes are shared by every pose. Only the bone matrices vary by instance.
-	internal ReadOnlySpan<SceneModel.PoseBox> PoseBoxes => _poseBoxes.Value;
+	// Only share boxes for loaded, file-backed geometry.
+	internal SceneModel.PoseBox[] GetPoseBoxes()
+	{
+		if ( IsProcedural || native.IsError() ) return LoadPoseBoxes();
+		if ( System.Threading.Volatile.Read( ref _poseBoxes ) is { } cached ) return cached;
+
+		var boxes = LoadPoseBoxes();
+		if ( boxes.Length == 0 ) return boxes;
+		return System.Threading.Interlocked.CompareExchange( ref _poseBoxes, boxes, null ) ?? boxes;
+	}
 
 	unsafe SceneModel.PoseBox[] LoadPoseBoxes()
 	{

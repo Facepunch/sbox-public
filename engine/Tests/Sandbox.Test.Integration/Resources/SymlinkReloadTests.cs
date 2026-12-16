@@ -729,6 +729,10 @@ public class SymlinkReloadTests
 			instance.GetDraws( draws );
 			Assert.AreEqual( 3, draws.Count );
 
+			instance.UpdateToBindPose();
+			var original = instance.RenderBoneBoxes;
+			Assert.IsFalse( original.IsEmpty );
+
 			Link( path + "_c", WriteTarget( "broken.vmdl_c", 0 ) );
 			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
@@ -741,6 +745,8 @@ public class SymlinkReloadTests
 			instance.GetDraws( draws );
 			Assert.AreEqual( count, draws.Count );
 			instance.UpdateToBindPose();
+			var fallback = instance.RenderBoneBoxes;
+			Assert.IsFalse( original == fallback );
 
 			Unlink( path + "_c" );
 			Link( path + "_c", WriteTarget( "repaired.vmdl_c", 5 ) );
@@ -749,6 +755,11 @@ public class SymlinkReloadTests
 			instance.GetDraws( draws );
 			Assert.AreEqual( 5, draws.Count );
 			instance.UpdateToBindPose();
+			Assert.IsFalse( instance.RenderBoneBoxes.IsEmpty );
+			Assert.IsFalse( instance.RenderBoneBoxes == fallback );
+			var second = new SceneModel( world, model, Transform.Zero );
+			second.UpdateToBindPose();
+			Assert.IsTrue( instance.RenderBoneBoxes == second.RenderBoneBoxes );
 		}
 		finally
 		{

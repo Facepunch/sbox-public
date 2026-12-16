@@ -132,9 +132,9 @@ public class PoseBoundsTests
 		clothing.Enabled = true;
 
 		var count = NativeEngine.ModelAnimationInstance.GetRenderBoneBoxes( HumanModel.native, IntPtr.Zero, 0 );
-		var sharedBoxes = body.SceneModel.Model.PoseBoxes;
+		var sharedBoxes = body.SceneModel.RenderBoneBoxes;
 		Assert.IsTrue( sharedBoxes.Length > 0 && sharedBoxes.Length < count, "The human should repeat boxes across its meshes" );
-		Assert.IsTrue( sharedBoxes == clothing.SceneModel.Model.PoseBoxes, "Instances of the same model should share their bone boxes" );
+		Assert.IsTrue( sharedBoxes == clothing.SceneModel.RenderBoneBoxes, "Instances of the same model should share their bone boxes" );
 
 		for ( int i = 0; i < 12; i++ )
 		{
