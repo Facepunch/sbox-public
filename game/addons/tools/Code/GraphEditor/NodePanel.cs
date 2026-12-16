@@ -1,0 +1,241 @@
+using Sandbox;
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using System;
+
+namespace Editor.Graphs;
+
+/// <summary>A node keeps its identity, position and connections when its controls are outside the view.</summary>
+public class NodeItem( string title, string icon, Color color )
+{
+	/// <summary>Limit auto-sized cards while leaving room for a label and a four-component value.</summary>
+	public const float MaxWidth = 336;
+
+	public string Title { get; protected set; } = title;
+	public string Icon { get; } = icon;
+	public Color Color { get; protected set; } = color;
+	public string Tooltip { get; set; }
+	public bool Selectable { get; init; } = true;
+	public bool IsBackdrop { get; init; }
+	public Vector2 Position { get; private set; }
+	public Vector2 Size { get; protected set; } = new( 144, 80 );
+	public NodePanel Panel { get; private set; }
+	public Rect Bounds => new( Position, Size );
+	// Visibility must not depend on whether mounting the card has just changed its width.
+	internal Rect MaximumBounds => new( Position, Size.WithX( Math.Max( Size.x, MaxWidth ) ) );
+
+	/// <summary>Hidden cards can be edited before the next layout measures their content.</summary>
+	public Rect PlacementBounds => IsBackdrop || Panel is { Style.Display: not DisplayMode.None, Box.Rect.Width: > 0 } ? Bounds : MaximumBounds;
+	internal Rect SelectionBounds => IsBackdrop ? new( Position, new Vector2( Size.x, 26 ) ) : Bounds;
+	public event Action Activated;
+
+	public void Place( Vector2 position )
+	{
+		if ( Position == position ) return;
+		Position = position;
+		Panel?.Place( position );
+		OnBoundsChanged();
+	}
+
+	internal void Activate() => Activated?.Invoke();
+	internal void Mount( GraphCanvas canvas )
+	{
+		Panel = canvas.Content.AddChild( new NodePanel( this ) );
+		Panel.Place( Position );
+		Panel.SetClass( "selected", canvas.IsSelected( this ) );
+		Build( Panel );
+	}
+
+	protected virtual void Build( NodePanel panel ) { }
+
+	internal void Unmount()
+	{
+		if ( Panel == null ) return;
+		Panel.Delete( true );
+		Panel = null;
+	}
+
+	internal void Measure( Vector2 size )
+	{
+		if ( size.x <= 0 || size.y <= 0 ) return;
+		if ( size == Size ) return;
+		Size = size;
+		OnBoundsChanged();
+	}
+
+	protected virtual void OnBoundsChanged() { }
+}
+
+/// <summary>A draggable graph node with ordinary panel content. Add controls and sockets to any row.</summary>
+[StyleSheet.Inline( "editor-graph-node", """
+	.graph-node { position: absolute; left: 0; top: 0; flex-direction: column;
+		background-color: #303136; border: 2px solid #484b52; border-radius: 6px; color: #f5f6fa; font-size: 12px; }
+	.graph-node.selected { border-color: #699fff; }
+	.graph-node > .resize-grip { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px;
+		align-items: center; justify-content: center; cursor: nwse-resize; color: #ffffff99; }
+	.graph-node > .resize-grip:hover { color: white; }
+	.graph-node > .resize-grip > .iconpanel { font-size: 15px; }
+	.graph-node > .heading { height: 26px; align-items: center; gap: 5px; padding: 0 8px; margin-bottom: 4px; border-radius: 4px 4px 0 0; }
+	.graph-node > .heading:only-child { margin-bottom: 0; border-radius: 4px; }
+	.graph-node > .heading > .label { font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+	.graph-node > .heading > .iconpanel { font-size: 15px; }
+	.graph-node > .socket-columns > .inputs { flex-direction: column; flex-grow: 1; }
+	.graph-node > .socket-columns > .outputs { flex-direction: column; flex-shrink: 0; }
+	.graph-node .socket-row { min-height: 23px; align-items: center; gap: 8px; margin-left: -9px; margin-right: 10px; }
+	.graph-node .socket-row:last-child { margin-bottom: 6px; }
+	.graph-node .socket-row.output { margin-left: 10px; margin-right: -9px; justify-content: flex-end; }
+	.graph-node .inputs > .socket-row { margin-right: 6px; }
+	.graph-node .outputs > .socket-row { margin-left: 6px; }
+	.graph-node .socket-row > .label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+	.graph-socket { height: 14px; width: 14px; flex-shrink: 0; border-radius: 50%; border: 2px solid #23252a; cursor: crosshair; }
+	.graph-socket:hover { border-color: white; }
+	""" )]
+public sealed class NodePanel : CanvasPanel.Handle
+{
+	private Panel inputs, outputs;
+	public Panel Header { get; }
+	public Sandbox.UI.Label Title { get; }
+	public NodeItem Item { get; }
+
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		Item.Measure( rect.Floor().Size * ScaleFromScreen );
+	}
+
+	public void ResizeTo( Vector2 size )
+	{
+		Style.MaxWidth = Style.Width = size.x;
+		Style.Height = size.y;
+	}
+
+	internal NodePanel( NodeItem item )
+	{
+		Item = item;
+		Style.MaxWidth = NodeItem.MaxWidth;
+		DragEnabled = item.Selectable;
+		Tooltip = item.Tooltip;
+		Positioned = false;
+		LockAxisWithShift = false;
+		AddClass( "graph-node" );
+		Header = Add.Panel( "heading" );
+		Header.Style.BackgroundColor = item.Color;
+		if ( item.Icon != null ) Header.Add.Icon( item.Icon );
+		Title = Header.Add.Label( item.Title );
+	}
+
+	/// <summary>Align inputs and outputs side by side. Call before adding the sockets.</summary>
+	public void UseSocketColumns()
+	{
+		var columns = Add.Panel( "socket-columns" );
+		inputs = columns.Add.Panel( "inputs" );
+		outputs = columns.Add.Panel( "outputs" );
+	}
+
+	public Sandbox.UI.Label AddSocket( SocketPanel socket, string text ) => AddSocket( socket, new Sandbox.UI.Label( text ) );
+
+	/// <summary>Keep the socket on the node edge beside a label or an inline editor.</summary>
+	public T AddSocket<T>( SocketPanel socket, T content ) where T : Panel
+	{
+		var column = socket.IsOutput ? outputs : inputs;
+		var row = (column ?? this).Add.Panel( "socket-row" );
+		row.SetClass( "output", socket.IsOutput );
+		if ( !socket.IsOutput ) row.AddChild( socket );
+		row.AddChild( content );
+		if ( socket.IsOutput ) row.AddChild( socket );
+		return content;
+	}
+
+	// Moving a card only changes the origin of its subtree. Keep its measured layout.
+	internal void Place( Vector2 position )
+	{
+		Position = position;
+		SetNeedsFinalLayout();
+	}
+
+	public override void FinalLayout( Vector2 offset ) => base.FinalLayout( offset + Item.Position * ScaleToScreen );
+
+	protected override bool OnDragStart( MousePanelEvent e ) => ((GraphCanvas)Canvas).StartMove( Item, this, e );
+	protected override void OnDragMove( Vector2 delta ) => ((GraphCanvas)Canvas).MoveSelection( delta );
+	protected override void OnDragFinish( bool cancelled ) => (Canvas as GraphCanvas)?.EndMove( cancelled );
+
+	protected override void OnDoubleClick( MousePanelEvent e )
+	{
+		if ( e.Button != "mouseleft" ) return;
+		Item.Activate();
+		e.StopPropagation();
+	}
+}
+
+/// <summary>A connection endpoint. The owning tool decides which pairs are legal.</summary>
+public class GraphSocket( NodeItem node, bool output, Color tint )
+{
+	public NodeItem Node { get; } = node;
+	public bool IsOutput => output;
+	public Color Tint { get; } = tint;
+	public string Tooltip { get; set; }
+	public SocketPanel Panel { get; internal set; }
+	internal void Detach()
+	{
+		Panel = null;
+		OnDetached();
+	}
+
+	protected virtual void OnDetached() { }
+
+	// Keep the last measured attachment point when the node scrolls out of view.
+	internal Vector2? Offset { get; set; }
+	internal Vector2 Center => Node.Position + (Offset ?? new Vector2( IsOutput ? Node.Size.x : 0, Node.Size.y * 0.5f ));
+
+	/// <summary>Saved grid offset on this input. Use null for automatic routing.</summary>
+	public virtual float? GetBendOffset( WireBend segment ) => null;
+}
+
+/// <summary>Interactive control for an endpoint on a visible card.</summary>
+public sealed class SocketPanel : CanvasPanel.Handle
+{
+	public GraphSocket Socket { get; }
+	public bool IsOutput => Socket.IsOutput;
+
+	public SocketPanel( GraphSocket socket )
+	{
+		Socket = socket;
+		socket.Panel = this;
+		Tooltip = socket.Tooltip;
+		Positioned = false;
+		Style.BackgroundColor = socket.Tint;
+		AddClass( "graph-socket" );
+	}
+
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		Socket.Offset = (rect.Floor().Center - Socket.Node.Panel.Box.Rect.Position) * ScaleFromScreen;
+	}
+
+	public override void OnDeleted()
+	{
+		Socket.Detach();
+		base.OnDeleted();
+	}
+
+	protected override bool OnDragStart( MousePanelEvent e )
+	{
+		var graph = (GraphCanvas)Canvas;
+		if ( e.HasAlt ) graph.Disconnect( Socket );
+		else graph.BeginWire( Socket );
+		return !e.HasAlt;
+	}
+
+	protected override void OnDragMove( Vector2 delta ) { }
+	protected override void OnDragFinish( bool cancelled ) => (Canvas as GraphCanvas)?.EndWire( cancelled );
+	protected override void OnMouseOver( MousePanelEvent e ) => (Canvas as GraphCanvas)?.Hover( Socket, true );
+	protected override void OnMouseOut( MousePanelEvent e ) => (Canvas as GraphCanvas)?.Hover( Socket, false );
+
+	protected override void OnDoubleClick( MousePanelEvent e )
+	{
+		if ( e.Button != "mouseleft" ) return;
+		(Canvas as GraphCanvas)?.ActivateSocket( Socket );
+		e.StopPropagation();
+	}
+}

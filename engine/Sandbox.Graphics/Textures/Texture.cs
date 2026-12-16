@@ -247,6 +247,15 @@ public partial class Texture : Resource, IDisposable
 	/// </summary>
 	public int Depth => Desc.IsCube ? 6 : Desc.m_nDepth;
 
+	/// <summary>Whether the texture has cube faces that a shader can sample by direction.</summary>
+	public bool IsCube => Desc.IsCube;
+
+	/// <summary>Whether the shader accesses the texture as an array, including single-element arrays.</summary>
+	public bool IsArray => Desc.IsArray;
+
+	/// <summary>Whether the texture is sampled with three spatial coordinates.</summary>
+	public bool IsVolume => (Desc.m_nFlags & RuntimeTextureSpecificationFlags.TSPEC_VOLUME_TEXTURE) != 0;
+
 	/// <summary>
 	/// Number of <a href="https://en.wikipedia.org/wiki/Mipmap">mip maps</a> this texture has.
 	/// </summary>

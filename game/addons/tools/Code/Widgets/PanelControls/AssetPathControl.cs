@@ -77,7 +77,12 @@ public class AssetPathControl : BaseControl
 
 		DeleteChildren( true );
 
-		var asset = CurrentAsset;
+		BuildContent( resource, CurrentAsset );
+	}
+
+	/// <summary>Display the selected path. Specialized controls may also accept resources outside the asset database.</summary>
+	protected virtual void BuildContent( string resource, Asset asset )
+	{
 		var typeName = _assetType?.FriendlyName ?? "Asset";
 
 		var missing = asset is null && !string.IsNullOrWhiteSpace( resource );
