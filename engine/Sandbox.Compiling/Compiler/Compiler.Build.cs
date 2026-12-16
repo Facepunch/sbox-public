@@ -14,6 +14,8 @@ partial class Compiler
 	ReceivedArchive currentArchive;
 	internal AssemblyDiskCache DiskCache { get; set; }
 	internal bool PrepareCacheKey { get; set; }
+	internal string PrecompiledAssemblyPath { get; set; }
+	internal bool AllowPrecompiledFallback { get; set; }
 
 	/// <summary>
 	/// Task completed at the end of <see cref="BuildAsync"/>, for other compilers to await if
@@ -96,7 +98,11 @@ partial class Compiler
 		var received = currentArchive;
 		var whitelist = _config.Whitelist;
 		var fastHotload = Group.AllowFastHotload;
-		var cache = DiskCache;
+
+		// Hotload always rebuilds. Only installed source can use the bundled assembly.
+		var local = Output is null && (received is null || received.Bytes is not null) ? DiskCache : null;
+		var dll = Output is null && received is null ? PrecompiledAssemblyPath : null;
+		var fallback = dll is not null && AllowPrecompiledFallback;
 
 		output.Version = new Version( 0, 0, Interlocked.Increment( ref compileCounter ), 0 );
 
@@ -104,44 +110,72 @@ partial class Compiler
 		{
 			// Do the expensive archive building on a worker thread
 
-			var useDiskCache = cache is not null && (received is null || received.Bytes is not null);
-			var checkCache = useDiskCache && Output is null;
+			var checkCache = local is not null || dll is not null;
 			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache, output ) );
 			output.Archive = archive;
 			// A server can strip inactive branches before sending the archive. Keep its parse options intact.
 			var optimize = archive.Configuration.ReleaseMode == ReleaseMode.Release || (received is not null && Group.OptimizeArchives);
 
-			// A source file couldn't be read
-			if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
-				return;
+			var readError = output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error );
+			if ( readError && !fallback ) return;
 
-			// Build a list of references, waiting for other compilers to finish if needed
-
+			// Both archives must use the same policy and resolved references, in the same order.
 			var refs = await BuildReferencesAsync( archive );
+			var paths = received is null && UseAbsoluteSourcePaths ? archive.FileMap : null;
+			string Key( byte[] source ) => CodeArchiveCacheKey.Create( source, AssemblyName, whitelist,
+				archive.Configuration.Unsafe, fastHotload, received is not null, refs, paths, optimize );
 
-			if ( (PrepareCacheKey || useDiskCache) && Output is null )
+			if ( !readError && (checkCache || PrepareCacheKey) )
 			{
 				var hit = await Task.Run( () =>
 				{
 					using var scope = Profile?.Invoke( "Compiler.CacheLookup" );
+					try
+					{
+						output.CacheKey = Key( received?.Bytes ?? output.GetArchiveBytes() );
+					}
+					catch ( Exception e ) when ( e is BadImageFormatException or System.IO.IOException or UnauthorizedAccessException )
+					{
+						log.Trace( $"Couldn't identify {Name} for the assembly cache: {e.Message}" );
+						return false;
+					}
 
-					if ( !TryPrepareCacheKey( output, refs, received, whitelist, fastHotload, optimize ) ) return false;
-					if ( !useDiskCache ) return false;
-					if ( cache.LoadShipped( output ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
-					return cache.LoadLocal( output ) is { } local && TryUseCachedAssembly( output, local, "local" );
+					if ( dll is not null && CompilerOutput.ReadPrecompiled( dll, output.CacheKey ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
+					return local?.Load( output.CacheKey ) is { } bytes && TryUseCachedAssembly( output, bytes, "local" );
 				} );
-				if ( hit )
-					return;
+				if ( hit ) return;
 			}
 
-			// Actually compile, again on a worker thread since it's expensive
+			if ( !readError )
+				await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize ) );
 
-			await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize ) );
-			if ( useDiskCache && output.Successful && output.CacheKey is not null )
+			if ( !output.Successful && fallback )
 			{
-				if ( Output is null )
-					log.Info( $"{AssemblyName} compiled after an assembly cache miss." );
-				await Task.Run( () => cache.Store( output ) );
+				var candidate = await Task.Run( () =>
+				{
+					var archivePath = System.IO.Path.ChangeExtension( dll, ".cll" );
+					if ( !System.IO.File.Exists( archivePath ) ) return null;
+
+					var source = System.IO.File.ReadAllBytes( archivePath );
+					var key = Key( source );
+					if ( CompilerOutput.ReadPrecompiled( dll, key ) is not { } bytes ) return null;
+					return new CompilerOutput( this, source ) { CacheKey = key, AssemblyData = bytes };
+				} );
+				if ( candidate is null || !TryUseCachedAssembly( candidate, candidate.AssemblyData, "shipped fallback" ) )
+				{
+					log.Warning( $"No matching shipped assembly for {dll}." );
+					return;
+				}
+
+				log.Warning( $"{AssemblyName} failed to compile, using the shipped build. {output.Diagnostics.FirstOrDefault( d => d.Severity == DiagnosticSeverity.Error )}" );
+				output = candidate;
+				return;
+			}
+
+			if ( local is not null && output.Successful && output.CacheKey is not null )
+			{
+				log.Info( $"{AssemblyName} compiled after an assembly cache miss." );
+				await Task.Run( () => local.Store( output ) );
 			}
 		}
 		catch ( System.Exception e )
@@ -156,24 +190,6 @@ partial class Compiler
 			_compileTcs.SetResult( output );
 
 			log.Trace( "Build Finished" );
-		}
-	}
-
-	bool TryPrepareCacheKey( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references, ReceivedArchive received, bool whitelist, bool fastHotload, bool optimize )
-	{
-		// CallerFilePath and embedded symbols contain the source paths, so absolute-path builds are keyed by them
-		var absolutePaths = received is null && UseAbsoluteSourcePaths ? output.Archive.FileMap : null;
-
-		try
-		{
-			output.CacheKey = CodeArchiveCacheKey.Create( received?.Bytes ?? output.GetArchiveBytes(), AssemblyName, whitelist, output.Archive.Configuration.Unsafe, fastHotload, received is not null, references, absolutePaths, optimize );
-			return true;
-		}
-		catch ( Exception e ) when ( e is BadImageFormatException or System.IO.IOException or UnauthorizedAccessException )
-		{
-			// A reference that can't be read can't be hashed. The addon still compiles.
-			log.Trace( $"Couldn't identify {Name} for the assembly cache: {e.Message}" );
-			return false;
 		}
 	}
 

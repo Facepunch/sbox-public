@@ -15,7 +15,7 @@ internal class BuildAddons
 
 			if ( !seedOnly && !BuildSolution( gameDir ) ) return ExitCode.Failure;
 
-			Log.Info( "Seeding the bundled addon cache" );
+			Log.Info( "Building bundled addons" );
 
 			string projectBuildPath = Path.Combine( gameDir, "bin", "managed", "ProjectBuild" + (OperatingSystem.IsWindows() ? ".exe" : "") );
 			if ( !File.Exists( projectBuildPath ) )
@@ -24,10 +24,10 @@ internal class BuildAddons
 				return ExitCode.Failure;
 			}
 
-			if ( !AddonCachePublisher.Build( gameDir, ( project, staging ) => Utility.RunProcess( projectBuildPath, $"--project \"{project}\" --seed-cache --out \"{staging}\"", gameDir ) ) )
+			if ( !Utility.RunProcess( projectBuildPath, "--bundled", gameDir ) )
 				return ExitCode.Failure;
 
-			Log.Info( "Bundled addon cache built successfully." );
+			Log.Info( "Bundled addons built successfully." );
 			return ExitCode.Success;
 		}
 		catch ( Exception ex )

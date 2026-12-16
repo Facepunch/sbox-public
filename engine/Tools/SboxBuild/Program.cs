@@ -369,7 +369,7 @@ internal class Program
 	private static void AddBuildAddonsCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "build-addons", "Build addons and menu" );
-		var seedOnly = new Option<bool>( "--seed-only", "Only rebuild the shipped addon DLL cache." );
+		var seedOnly = new Option<bool>( "--seed-only", "Only rebuild the bundled addon assemblies." );
 		cmd.AddOption( seedOnly );
 		cmd.SetHandler( ( bool onlySeeds ) => { Environment.ExitCode = (int)new BuildAddons().Run( onlySeeds ); }, seedOnly );
 		rootCommand.Add( cmd );

@@ -106,6 +106,11 @@ public partial class Project
 
 			Compiler = CompileGroup.CreateCompiler( compilerName, codePath, compilerSettings );
 			ConfigureAssemblyCache( Compiler );
+			if ( IsRetailGameClient && BundledProjectPath( ConfigFilePath ) is { } bundled )
+			{
+				Compiler.PrecompiledAssemblyPath = Path.Combine( GetRootPath(), ".bin", $"{Compiler.AssemblyName}.dll" );
+				Compiler.AllowPrecompiledFallback = bundled == SandboxProject;
+			}
 
 			Compiler.GeneratedCode.AppendLine( $"global using Microsoft.AspNetCore.Components;" );
 			Compiler.GeneratedCode.AppendLine( $"global using Microsoft.AspNetCore.Components.Rendering;" );
@@ -315,6 +320,21 @@ public partial class Project
 	/// </summary>
 	private bool LoadPrecompiled()
 	{
+		// Old menu sources can survive an update. Don't include them in a cache lookup or compile.
+		if ( IsRetailGameClient && BundledProjectPath( ConfigFilePath ) == MenuProject )
+		{
+			const string dll = "package.local.menu.dll";
+			var path = Path.Combine( GetRootPath(), ".bin", dll );
+			if ( !File.Exists( path ) )
+				throw new FileNotFoundException( "Missing retail menu DLL. Verify the installation or run SboxBuild build-addons --seed-only.", path );
+
+			var bytes = File.ReadAllBytes( path );
+			AssemblyFileSystem.CreateDirectory( "/.bin" );
+			AssemblyFileSystem.WriteAllBytes( $"/.bin/{dll}", bytes );
+			Log.Info( $"Loaded shipped {dll}" );
+			return true;
+		}
+
 		// Only load precompiled .bin assemblies in Retail; Developer builds compile with live hotload.
 		if ( !Application.IsRetail || Application.IsEditor || Application.IsUnitTest || Application.IsHeadless || !CanLoadFlatAssemblies( ConfigFilePath, Application.IsStandalone ) )
 			return false;
@@ -355,7 +375,9 @@ public partial class Project
 	internal static bool IsRetailGameClient => Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest &&
 		!Application.IsHeadless && !Application.IsStandalone;
 
-	internal static string ShippedAssemblyCachePath => EngineFileSystem.Root.GetFullPath( AssemblyCacheLayout.ShippedDirectory );
+	internal const string MenuProject = "addons/menu/.sbproj";
+	internal const string SandboxProject = "addons/sandbox/sandbox.sbproj";
+	internal static readonly IReadOnlyList<string> BundledProjects = [MenuProject, SandboxProject, "addons/benchmark/benchmark.sbproj"];
 
 	internal static void ConfigureAssemblyCache( Compiler compiler )
 	{
@@ -366,16 +388,18 @@ public partial class Project
 		if ( Application.IsRetail && !Application.IsEditor )
 			compiler.UseAbsoluteSourcePaths = false;
 
-		var local = EngineFileSystem.Root.GetFullPath( AssemblyCacheLayout.LocalDirectory );
-		compiler.DiskCache = new AssemblyDiskCache( ShippedAssemblyCachePath, local );
+		var local = EngineFileSystem.Root.GetFullPath( AssemblyDiskCache.LocalDirectory );
+		compiler.DiskCache = new AssemblyDiskCache( local );
 	}
 
 	internal static bool CanLoadFlatAssemblies( string configFile, bool standalone ) => standalone || !IsBundledProjectPath( configFile );
 
-	internal static bool IsBundledProjectPath( string projectPath )
+	internal static bool IsBundledProjectPath( string projectPath ) => BundledProjectPath( projectPath ) is not null;
+
+	internal static string BundledProjectPath( string projectPath )
 	{
 		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 		var config = NormalizeConfigFilePath( projectPath );
-		return AssemblyCacheLayout.BundledProjects.Any( path => string.Equals( config, NormalizeConfigFilePath( EngineFileSystem.Root.GetFullPath( path ) ), comparison ) );
+		return BundledProjects.FirstOrDefault( path => string.Equals( config, NormalizeConfigFilePath( EngineFileSystem.Root.GetFullPath( path ) ), comparison ) );
 	}
 }

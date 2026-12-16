@@ -60,7 +60,16 @@ internal static class CodeArchiveCacheKey
 		}
 
 		var hash = SHA256.HashData( inputs.GetBuffer().AsSpan( 0, (int)inputs.Length ) );
-		return $"{AssemblyCacheLayout.GetShortName( assemblyName )}.{Convert.ToHexStringLower( hash.AsSpan( 0, 16 ) )}";
+		return Convert.ToHexStringLower( hash );
+	}
+
+	// Bind the entire assembly to its inputs, even if a valid DLL is copied over another one.
+	internal static byte[] Checksum( string key, byte[] bytes )
+	{
+		using var digest = IncrementalHash.CreateHash( HashAlgorithmName.SHA256 );
+		digest.AppendData( Convert.FromHexString( key ) );
+		digest.AppendData( bytes );
+		return digest.GetHashAndReset();
 	}
 
 	static unsafe byte[] HashReference( PortableExecutableReference reference )
