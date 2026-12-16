@@ -452,6 +452,39 @@ public class HostMigrationTest
 		Assert.AreEqual( 12, restored.Components.Get<LocalStateComponent>().Level );
 	}
 
+	/// <summary>
+	/// What a client was holding, for a package it's still installing say, came from the old host before it
+	/// handed over. The handoff has all of it, so the new host doesn't handle it again once the wait is over.
+	/// </summary>
+	[TestMethod]
+	public async Task HeldMessagesAreDroppedOnBecomingHost()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		var snapshot = SnapshotMsg.Create();
+		SceneNetworkSystem.Instance.GetHandoffSnapshot( ref snapshot );
+		peers.BecomeClient();
+
+		var system = Networking.System;
+		var waiting = new TaskCompletionSource();
+		var hold = system.HoldMessagesUntil( waiting.Task );
+
+		var rpc = ByteStream.Create( 8 );
+		rpc.Write( InternalMessageType.Rpc );
+		using ( var data = ByteStream.CreateReader( rpc.ToArray() ) )
+			system.HandleIncomingMessage( new NetworkSystem.NetworkMessage { Source = peers.Host, Data = data } );
+		rpc.Dispose();
+		Assert.AreEqual( 1, system.HeldMessageCount, "A scene message from the host wasn't held" );
+
+		await system.BecomeHostAsync( peers.Host, snapshot );
+		Assert.AreEqual( 0, system.HeldMessageCount, "The new host kept messages the old host sent before handing over" );
+
+		waiting.SetResult();
+		await hold;
+		Assert.IsFalse( system.IsHoldingMessages );
+	}
+
 	[TestMethod]
 	public async Task MapsLoadedAfterMigrationCanSpawnNetworkContent()
 	{

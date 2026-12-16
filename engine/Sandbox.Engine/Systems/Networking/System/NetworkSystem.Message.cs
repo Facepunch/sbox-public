@@ -188,7 +188,7 @@ internal partial class NetworkSystem
 
 	readonly record struct EarlyMessage( Connection Source, ConnectionInfo Info, byte[] Data, int Length, int Depth );
 
-	readonly List<EarlyMessage> _earlyMessages = new();
+	readonly Queue<EarlyMessage> _earlyMessages = new();
 	int _earlyMessageBytes;
 	bool _dispatchingEarly;
 
@@ -217,6 +217,16 @@ internal partial class NetworkSystem
 	int _messageHolds;
 
 	/// <summary>
+	/// Something is holding what peers send, see <see cref="HoldMessages"/>.
+	/// </summary>
+	internal bool IsHoldingMessages => _messageHolds > 0;
+
+	/// <summary>
+	/// How many messages are waiting to be handled, while joining or for a hold.
+	/// </summary>
+	internal int HeldMessageCount => _earlyMessages.Count;
+
+	/// <summary>
 	/// Hold what peers send, as while joining, until it's disposed - for when what the host sends next needs something
 	/// we haven't made yet, such as the scene of a snapshot we're about to load. Then it's handled in the order it came.
 	/// </summary>
@@ -224,6 +234,45 @@ internal partial class NetworkSystem
 	{
 		_messageHolds++;
 		return new MessageHold( this );
+	}
+
+	/// <summary>
+	/// Hold what peers send until <paramref name="task"/> is done, however it ends, see <see cref="HoldMessages"/>.
+	/// For when what the host sends next needs something that takes a while to get, like a package it started
+	/// using: the game carries on meanwhile instead of waiting on it.
+	/// </summary>
+	internal Task HoldMessagesUntil( Task task )
+	{
+		var held = Hold();
+		_heldUntil = _heldUntil.IsCompleted ? held : Task.WhenAll( _heldUntil, held );
+		return held;
+
+		async Task Hold()
+		{
+			using var hold = HoldMessages();
+
+			try
+			{
+				await task;
+			}
+			catch ( Exception e )
+			{
+				// What was held is handled regardless, like after a wait that failed
+				Log.Warning( e, $"Stopped holding messages: {e.Message}" );
+			}
+		}
+	}
+
+	Task _heldUntil = Task.CompletedTask;
+
+	/// <summary>
+	/// Done once every <see cref="HoldMessagesUntil"/> is. The snapshot we join with isn't a message that gets
+	/// held, but what's in it can need the same things, so loading it waits for this.
+	/// </summary>
+	async Task WaitForHeldMessages()
+	{
+		while ( !_heldUntil.IsCompleted )
+			await _heldUntil;
 	}
 
 	sealed class MessageHold( NetworkSystem system ) : IDisposable
@@ -264,7 +313,7 @@ internal partial class NetworkSystem
 
 		var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( Math.Max( 1, data.Length ) );
 		data.CopyTo( copy );
-		_earlyMessages.Add( new EarlyMessage( msg.Source, msg.Source.Info, copy, data.Length, msg.Depth ) );
+		_earlyMessages.Enqueue( new EarlyMessage( msg.Source, msg.Source.Info, copy, data.Length, msg.Depth ) );
 		_earlyMessageBytes += cost;
 	}
 
@@ -273,16 +322,17 @@ internal partial class NetworkSystem
 	/// </summary>
 	void DispatchEarlyMessages()
 	{
-		if ( _earlyMessages.Count == 0 || _joinStage != JoinStage.None || _messageHolds > 0 )
+		if ( _earlyMessages.Count == 0 || _dispatchingEarly )
 			return;
 
 		_dispatchingEarly = true;
 
 		try
 		{
-			for ( var i = 0; i < _earlyMessages.Count; i++ )
+			// A queued scene snapshot can take its own hold. Leave later creates queued until the scene is ready.
+			while ( !IsJoining && !IsHoldingMessages && _earlyMessages.TryDequeue( out var early ) )
 			{
-				var early = _earlyMessages[i];
+				_earlyMessageBytes -= early.Length + EarlyMessageOverhead;
 
 				// Even from peers that left meanwhile, what the host did about it comes after, see SceneNetworkSystem.OnLeave
 				var msg = new NetworkMessage { Source = early.Source, Data = ByteStream.CreateReader( early.Data.AsSpan( 0, early.Length ) ), Depth = early.Depth };
@@ -305,8 +355,6 @@ internal partial class NetworkSystem
 		}
 		finally
 		{
-			_earlyMessages.Clear();
-			_earlyMessageBytes = 0;
 			_dispatchingEarly = false;
 		}
 	}
@@ -316,10 +364,9 @@ internal partial class NetworkSystem
 	/// </summary>
 	void ClearEarlyMessages()
 	{
-		foreach ( var early in _earlyMessages )
+		while ( _earlyMessages.TryDequeue( out var early ) )
 			global::System.Buffers.ArrayPool<byte>.Shared.Return( early.Data );
 
-		_earlyMessages.Clear();
 		_earlyMessageBytes = 0;
 	}
 

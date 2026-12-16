@@ -549,6 +549,10 @@ internal partial class NetworkSystem
 				await _mountingVPKs;
 				if ( !IsCurrentSnapshot() ) return;
 
+				// A package the host started using while we were joining can be in the snapshot already
+				await WaitForHeldMessages();
+				if ( !IsCurrentSnapshot() ) return;
+
 				await gameSystem.LoadInitialSnapshotAsync( msg.Snapshot, IsCurrentSnapshot );
 			}
 			catch ( OperationCanceledException ) when ( !IsCurrentSnapshot() )

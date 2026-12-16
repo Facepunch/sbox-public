@@ -244,8 +244,9 @@ internal partial class GameInstanceDll
 		{
 			if ( _initialNetworkScriptsPublished && entry.Read<ServerPackages.PackageInfo>().ResourcesReady )
 			{
-				// The host sent script declarations before marking these resources ready.
-				SyncContext.RunBlocking( ServerPackages.ClientInstallPackage( entry ) );
+				// The host sent script declarations before marking these resources ready. What it sends next can
+				// use the package, so that waits until we have it too, while the game carries on.
+				_ = system.HoldMessagesUntil( ServerPackages.ClientInstallPackage( entry ) );
 			}
 			else
 			{
@@ -257,7 +258,7 @@ internal partial class GameInstanceDll
 		{
 			if ( _initialNetworkScriptsPublished && entry.Read<WorkshopItems.ItemInfo>().ResourcesReady )
 			{
-				SyncContext.RunBlocking( WorkshopItems.InstallAsync( entry, loadResources: true ) );
+				_ = system.HoldMessagesUntil( WorkshopItems.InstallAsync( entry, loadResources: true ) );
 			}
 			else
 			{
