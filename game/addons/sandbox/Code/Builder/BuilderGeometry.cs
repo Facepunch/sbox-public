@@ -66,6 +66,18 @@ public sealed partial class BuilderGeometry
 		return model;
 	}
 
+	static readonly Dictionary<BuilderShapeKey, Vector3> CatalogSizes = new();
+
+	internal static Vector3 GetSize( BuilderShapeKey key )
+	{
+		if ( key.Fit ) return key.Size;
+		if ( CatalogSizes.TryGetValue( key, out var size ) ) return size;
+
+		Scratch.Clear();
+		Scratch.Build( key.Shape, key.Size, key.Parameter( 0 ) );
+		return CatalogSizes[key] = BBox.FromPoints( Scratch.triangles ).Size;
+	}
+
 	/// <summary>The catalog model for a spawn menu piece, shared and cached for the session.</summary>
 	public static Model GetModel( BuilderCatalog.Piece piece ) => BuilderModelCache.Get( BuilderShapeKey.For( piece ) );
 

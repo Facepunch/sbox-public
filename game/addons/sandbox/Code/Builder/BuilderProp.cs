@@ -201,7 +201,7 @@ public sealed class BuilderProp : Component
 	/// </summary>
 	public static GameObject Create( BuilderShapeKey key, string pieceId, Transform transform, Material material, Surface surface, bool collisions, bool frozen, Connection owner, string pendingMaterial = null, Color? tint = null )
 	{
-		var go = new GameObject( false, pieceId ?? $"Builder {key.Shape}" );
+		var go = new GameObject( false, key.ObjectName );
 		go.Tags.Add( "removable" );
 		if ( !collisions ) go.Tags.Add( GameManager.NoPropCollisionsTag );
 		go.WorldTransform = transform;
