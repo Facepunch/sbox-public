@@ -40,6 +40,44 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	public void ReloadDetachesActiveAnimationGraphUntilNextUpdate()
+	{
+		var path = $"{_folder}/human.ag";
+		var target = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets/models/citizen_human/animgraphs/human.ag_c" );
+		Link( path + "_c", target );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var model = Model.Load( "models/citizen_human/human.vmdl" );
+		var graph = Sandbox.Animation.Graph.Load( path );
+		var instance = NativeEngine.ModelAnimationInstance.Create();
+		try
+		{
+			instance.SetModel( model.native, Transform.Zero );
+			instance.InitAnimation();
+			instance.SetAnimGraph2( graph.native );
+			instance.SetShouldUseAnimGraph( true );
+			instance.Update( .016f );
+			instance.CalculateWorldSpaceBones();
+			instance.FinishUpdate();
+			Assert.IsFalse( instance.GetAnimGraph2Controller().IsNull );
+
+			Unlink( path + "_c" );
+			Link( path + "_c", target );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull );
+
+			instance.Update( .016f );
+			instance.CalculateWorldSpaceBones();
+			instance.FinishUpdate();
+			Assert.IsFalse( instance.GetAnimGraph2Controller().IsNull );
+		}
+		finally
+		{
+			instance.Destroy();
+		}
+	}
+
+	[TestMethod]
 	public unsafe void ReloadResizesOnlyIncompatibleAnimationPoses()
 	{
 		var path = ResidentModel( "clothing", 1 );
