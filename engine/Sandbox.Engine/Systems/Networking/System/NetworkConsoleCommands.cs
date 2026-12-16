@@ -184,12 +184,13 @@ internal static class NetworkConsoleCommands
 		Section( "Player Info" );
 		var players = Networking.System.ConnectionInfo.All.Values.ToArray();
 		var nameWidth = Math.Max( 24, players.Select( x => x.Name?.Length ?? 0 ).DefaultIfEmpty( 0 ).Max() );
-		output.AppendLine( $"\t{"Name".PadRight( nameWidth )}  {"Steam Id",-17}  {"State",-24}  {"Connected For",-13}  {"Connection Id",-36}  Relay POP" );
+		output.AppendLine( $"\t{"Name".PadRight( nameWidth )}  {"Steam Id",-17}  {"State",-24}  {"Connected For",-13}  {"Unsent",-9}  {"Unacked",-9}  {"Quality Out",-11}  {"Connection Id",-36}  Relay POP" );
 		foreach ( var info in players )
 		{
 			var connectedMinutes = (long)Math.Max( 0, (DateTimeOffset.UtcNow - info.ConnectionTime).TotalMinutes );
-			var relay = Networking.System.FindConnection( info.ConnectionId )?.RelayRoute;
-			output.AppendLine( $"\t{(info.Name ?? "").PadRight( nameWidth )}  {info.SteamId,-17}  {info.State,-24}  {connectedMinutes + "m",-13}  {info.ConnectionId,-36}  {relay}" );
+			var connection = Networking.System.FindConnection( info.ConnectionId );
+			var stats = connection?.Stats ?? default;
+			output.AppendLine( $"\t{(info.Name ?? "").PadRight( nameWidth )}  {info.SteamId,-17}  {info.State,-24}  {connectedMinutes + "m",-13}  {stats.PendingReliableBytes.FormatBytes(),-9}  {stats.UnackedReliableBytes.FormatBytes(),-9}  {stats.RemoteConnectionQuality,-11:0.00}  {info.ConnectionId,-36}  {connection?.RelayRoute}" );
 		}
 		if ( players.Length == 0 ) output.AppendLine( "\tNone" );
 

@@ -83,6 +83,8 @@ public abstract partial class Connection
 					NetworkDebugSystem.TrackWire( pending.WireName, message.Length, outbound: true,
 						decoded: message[0] == FlagRaw ? message.Length - 1 : BitConverter.ToInt32( message, 1 ) );
 
+				ReportSnapshot( message, prepared.Length > 1 ? prepared.Length - 1 : 1 );
+
 				// The worker kept the complete message at index zero and prepared its chunks afterwards.
 				for ( var i = prepared.Length > 1 ? 1 : 0; i < prepared.Length; i++ )
 				{
@@ -109,6 +111,35 @@ public abstract partial class Connection
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Steam's send buffer for a connection, set in Sockets::Initialize. It refuses what's queued past it.
+	/// </summary>
+	internal const int SendBufferSize = 64 * 1024 * 1024;
+
+	/// <summary>
+	/// The size of the last snapshot sent to them as it went on the wire, 0 before one has.
+	/// </summary>
+	internal int SnapshotBytes { get; private set; }
+
+	/// <summary>
+	/// The size of that snapshot before compression.
+	/// </summary>
+	internal int SnapshotDecodedBytes { get; private set; }
+
+	// It's all queued at once, so one too big for the send buffer or the receiver's limits never arrives
+	void ReportSnapshot( byte[] message, int chunks )
+	{
+		SnapshotBytes = message.Length;
+		SnapshotDecodedBytes = message.Length >= 5 && message[0] == FlagCompressed ? BitConverter.ToInt32( message, 1 ) : message.Length - 1;
+
+		var text = $"The snapshot for {Name} [{SteamId}] is {SnapshotBytes.FormatBytes()}, {SnapshotDecodedBytes.FormatBytes()} before compression, in {chunks} chunk(s)";
+
+		if ( SnapshotBytes > SendBufferSize || chunks > MaxChunks || SnapshotDecodedBytes > MaxDecompressedByteSize )
+			Log.Error( $"{text}. It can't arrive: the limits are {SendBufferSize.FormatBytes()} queued, {MaxChunks} chunks and {MaxDecompressedByteSize.FormatBytes()} before compression" );
+		else if ( SnapshotBytes > SendBufferSize / 2 )
+			Log.Warning( $"{text}. That's over half the {SendBufferSize.FormatBytes()} that can be queued" );
 	}
 
 	internal static byte[][] CreatePackets( ReadOnlySpan<byte> encoded, NetFlags flags )

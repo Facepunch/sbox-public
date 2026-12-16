@@ -16,6 +16,7 @@ public abstract partial class Connection
 	byte[] _chunkBuffer;
 	int _chunkBufferLength = -1;
 	uint _chunkExpectedIndex;
+	RealTimeSince _chunkStarted;
 
 	/// <summary>
 	/// Entry point for all incoming transport packets. Handles chunk reassembly transparently;
@@ -70,7 +71,7 @@ public abstract partial class Connection
 
 		if ( index + 1 > total ) throw new InvalidDataException( $"chunkIndex {index} >= total {total}" );
 		if ( total <= 1 ) throw new InvalidDataException( "Chunk total must be > 1" );
-		if ( total > 1024 ) throw new InvalidDataException( $"Chunk total {total} exceeds 1024 limit" );
+		if ( total > MaxChunks ) throw new InvalidDataException( $"Chunk total {total} exceeds {MaxChunks} limit" );
 
 		if ( index == 0 )
 		{
@@ -80,6 +81,7 @@ public abstract partial class Connection
 				_chunkBuffer = GC.AllocateUninitializedArray<byte>( required );
 			_chunkBufferLength = 0;
 			_chunkExpectedIndex = 0;
+			_chunkStarted = 0;
 		}
 
 		//
@@ -104,6 +106,15 @@ public abstract partial class Connection
 
 		chunkData.CopyTo( _chunkBuffer.AsSpan( _chunkBufferLength ) );
 		_chunkBufferLength += chunkData.Length;
+
+		// A joiner has nothing else to watch while its snapshot comes down. The size is to the nearest chunk.
+		if ( Local?.State == ChannelState.MountVPKs && LoadingScreen.TrackDownload( "snapshot", "Snapshot" ) is { } download )
+		{
+			download.TotalSize = (long)total * MaxChunkSize;
+			download.Downloaded = _chunkBufferLength;
+			download.Mbps = index + 1 < total && _chunkStarted > 0.5f ? _chunkBufferLength * 8.0 / (1024 * 1024) / _chunkStarted : 0;
+			download.IsComplete = index + 1 == total;
+		}
 
 		if ( index + 1 < total ) return; // Not the final chunk yet.
 

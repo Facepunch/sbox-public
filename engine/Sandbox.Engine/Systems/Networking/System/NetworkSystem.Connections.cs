@@ -93,6 +93,7 @@ internal partial class NetworkSystem
 		_activateAfterLoad.Remove( channel.Id );
 		(GameSystem as SceneNetworkSystem)?.PendingSceneLoads.Remove( channel.Id );
 		channel.HandshakeId = Guid.NewGuid();
+		channel.JoinStarted = System.Diagnostics.Stopwatch.GetTimestamp();
 		var gameWorkshopId = Application.GamePackage is { InstallsFromWorkshop: true } game ? game.WorkshopId : 0;
 
 		var hello = new ServerInfo
@@ -201,18 +202,35 @@ internal partial class NetworkSystem
 
 		_connectionLookup.Remove( source.Id );
 
+		// What a join that never finished had got to, for the log below
+		var joining = IsHost && source.JoinStarted != 0 && source.State != Connection.ChannelState.Connected ? $"{source.State} in {DescribeJoin( source )}" : null;
+
 		source.State = Connection.ChannelState.Unconnected;
 
 		if ( !IsHost )
 			return;
 
-		Log.Info( $"{source.Name} [{source.SteamId}] disconnected" );
+		var why = source.EndReason is null ? "" : $": {source.EndReason}";
+		if ( joining is null ) Log.Info( $"{source.Name} [{source.SteamId}] disconnected{why}" );
+		else Log.Warning( $"{source.Name} [{source.SteamId}] disconnected while joining{why}. They got to {joining}" );
 
 		ConnectionInfo.Remove( source.Id );
 		OnConnectionInfoUpdated();
 
 		// After the game has handled them leaving, so a snapshot this lets go has that in it
 		RemoveFromJoinBarriers( source );
+	}
+
+	/// <summary>
+	/// How a join has gone so far, for the host's log: how long, and how much of what it was sent is still on its way.
+	/// </summary>
+	static string DescribeJoin( Connection joiner )
+	{
+		var stats = joiner.Stats;
+		var snapshot = joiner.SnapshotBytes > 0 ? $"snapshot {joiner.SnapshotBytes.FormatBytes()} ({joiner.SnapshotDecodedBytes.FormatBytes()} before compression)" : "no snapshot sent";
+		// Steam gives no quality until it has measured some
+		var quality = stats.RemoteConnectionQuality < 0 ? "unknown" : $"{stats.RemoteConnectionQuality:0.00}";
+		return $"{System.Diagnostics.Stopwatch.GetElapsedTime( joiner.JoinStarted ).TotalSeconds:0.0}s, {snapshot}, {stats.PendingReliableBytes.FormatBytes()} unsent, {stats.UnackedReliableBytes.FormatBytes()} unacknowledged, quality out {quality}, ping {stats.Ping}";
 	}
 
 	/// <summary>

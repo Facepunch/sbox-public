@@ -603,6 +603,10 @@ internal partial class NetworkSystem
 			return Task.CompletedTask;
 		}
 
+		// The full account is for net_debug, a join that fails always gets it
+		var took = Networking.Debug ? DescribeJoin( source ) : $"{System.Diagnostics.Stopwatch.GetElapsedTime( source.JoinStarted ).TotalSeconds:0.0}s";
+		Log.Info( $"{source.Name} [{source.SteamId}] joined in {took}" );
+
 		source.State = Connection.ChannelState.Connected;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Peer joined", source );
 
