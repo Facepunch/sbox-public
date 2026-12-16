@@ -102,7 +102,7 @@ internal partial class NetworkSystem
 			ServerData = Networking.ServerData,
 			MaxPlayers = Networking.MaxPlayers,
 			MapName = Networking.MapName,
-			EngineVersion = 234,
+			EngineVersion = Protocol.Network,
 			GamePackage = Application.GamePackage?.GetVersionedIdent() ?? Application.GameIdent ?? "",
 			GameWorkshopId = gameWorkshopId,
 			GameWorkshopVersion = PackageManager.GameAssets?.Version ?? 0,
