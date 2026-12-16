@@ -199,7 +199,7 @@ public partial class MoveModeSwim
 		if ( acrossTrace.Hit || acrossTrace.StartedSolid )
 			return;
 
-		var lowest = waterHeight - SwimLevel * height - 1;
+		var lowest = waterHeight - SwimLevel * height;
 		var down = Trace( across, Controller.WithVertical( across, lowest ) );
 		if ( !down.Hit || down.StartedSolid || !IsStandableSurface( down )
 			|| down.EndPosition.Dot( Controller.UpDirection ) > waterHeight + ExitMaxHeight )

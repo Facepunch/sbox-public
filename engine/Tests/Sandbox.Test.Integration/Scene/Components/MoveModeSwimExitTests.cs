@@ -19,6 +19,7 @@ public class MoveModeSwimExitTests
 	[DataRow( -16f )]
 	[DataRow( -30f )]
 	[DataRow( -46f )]
+	[DataRow( -50f )]
 	public void ClimbsOntoLedge( float ledgeHeight )
 	{
 		var (position, grounded, _) = Swim( ledgeHeight, Vector3.Forward );
@@ -33,6 +34,18 @@ public class MoveModeSwimExitTests
 	{
 		var (position, grounded, _) = Swim( 12, Vector3.Forward, steps: 16 );
 		Assert.IsTrue( grounded && MathF.Abs( position.z - 12 ) < 4, $"Ended at {position}, grounded {grounded}" );
+	}
+
+	/// <summary>
+	/// A ledge just too deep to stand on without swimming isn't climbed, or they'd be swimming again on top.
+	/// </summary>
+	[TestMethod]
+	[DataRow( -50.5f )]
+	[DataRow( -50.9f )]
+	[DataRow( -51.3f )]
+	public void DoesNotClimbLedgeTooDeepToStandOn( float ledgeHeight )
+	{
+		Assert.IsFalse( Swim( ledgeHeight, Vector3.Forward ).Exited );
 	}
 
 	/// <summary>
