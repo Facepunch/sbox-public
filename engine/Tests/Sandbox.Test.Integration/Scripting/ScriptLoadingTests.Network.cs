@@ -61,7 +61,7 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// A source-only edit sends the edited script verbatim even if its generated networking code is identical.
+	/// A source-only edit sends the edited script verbatim even when only trivia changed.
 	/// </summary>
 	[TestMethod]
 	public void ScriptTableSendsOnlyEditedSource()
@@ -85,7 +85,7 @@ public partial class ScriptLoadingTests
 		var edited = source.Replace( "/*one*/", "/*two*/" );
 		var result = Game.Scripting.LoadFile( path, edited );
 		Assert.IsTrue( result.Success );
-		Assert.IsFalse( result.Published, "The generated property has not changed." );
+		Assert.IsTrue( result.Published, "The authored file changed." );
 
 		ExchangeScripts( host, client );
 		CollectionAssert.AreEqual( new[] { path }, received );

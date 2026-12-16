@@ -200,7 +200,7 @@ public sealed class TypeDescription : ISourceLineProvider
 		return false;
 	}
 
-	private static string NormalizeTypeFullName( string fullName )
+	internal static string NormalizeTypeFullName( string fullName )
 	{
 		if ( fullName is null )
 		{

@@ -37,7 +37,7 @@ public static partial class Rpc
 		return bs;
 	}
 
-	static void FinishMessage<TArgs>( ref ByteStream bs, in WrappedMethod m, in TArgs args ) where TArgs : struct, IRpcArguments
+	static void FinishMessage<TArgs>( ref ByteStream bs, in WrappedMethod m, in TArgs args ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		bs.Write( m.MethodIdentity );
 

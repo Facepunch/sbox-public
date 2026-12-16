@@ -9,6 +9,115 @@ namespace ScriptingTests;
 public partial class ScriptLoadingTests
 {
 	/// <summary>
+	/// The delegates are bound once. Include a nested RPC, multiple arguments and an excluded recipient.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void NetworkWrappersAllocateNothingPerCall( bool connected )
+	{
+		var result = Game.Scripting.LoadFile( "allocation.csx", """
+			public class ScriptAllocationProbe : Component
+			{
+				[Sync] public int Value { get; set; }
+				[Rpc.Host] public void Add( int first, int second ) { Value += first + second; }
+				[Rpc.Host] public void Step() { Add( 1, 2 ); }
+				public string Label;
+				public Vector3 Point;
+				[Rpc.Host] public void Record( string label, Vector3 point ) { Label = label; Point = point; }
+			}
+			""" );
+		Assert.IsTrue( result.Success, string.Join( "\n", result.Diagnostics ) );
+		scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = connected ? new ClientAndHost( Game.TypeLibrary ) : null;
+		peers?.BecomeHost();
+		var go = new GameObject( scene );
+		var component = go.Components.Create( Game.TypeLibrary.GetType( "ScriptAllocationProbe" ) );
+		if ( connected )
+		{
+			go.NetworkSpawn();
+		}
+		var type = component.GetType();
+		var property = type.GetProperty( "Value" );
+		var get = property.GetMethod.CreateDelegate<Func<int>>( component );
+		var set = property.SetMethod.CreateDelegate<Action<int>>( component );
+		var step = type.GetMethod( "Step" ).CreateDelegate<Action>( component );
+		var record = type.GetMethod( "Record" ).CreateDelegate<Action<string, Vector3>>( component );
+		var point = new Vector3( 1, 2, 3 );
+
+		// Finish fixture collection before warming the delegates and their compiled script bodies.
+		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: true );
+		const int warmup = 10_000;
+		for ( int i = 0; i < warmup; i++ )
+		{
+			set( i );
+			step();
+			record( "warmup", point );
+			Assert.AreEqual( i + 3, get() );
+		}
+
+		long start = GC.GetAllocatedBytesForCurrentThread();
+		for ( int i = 0; i < 1000; i++ )
+		{
+			set( get() + 1 );
+		}
+		long sync = GC.GetAllocatedBytesForCurrentThread() - start;
+		start = GC.GetAllocatedBytesForCurrentThread();
+		for ( int i = 0; i < 1000; i++ )
+		{
+			step();
+			record( "measured", point );
+		}
+		long rpc = GC.GetAllocatedBytesForCurrentThread() - start;
+		long rejected;
+		using ( Rpc.FilterExclude( static _ => true ) )
+		{
+			step();
+			start = GC.GetAllocatedBytesForCurrentThread();
+			for ( int i = 0; i < 1000; i++ )
+			{
+				step();
+			}
+			rejected = GC.GetAllocatedBytesForCurrentThread() - start;
+		}
+		Assert.AreEqual( warmup + 4002, get() );
+		Assert.AreEqual( "measured", type.GetField( "Label" ).GetValue( component ) );
+		Assert.AreEqual( point, type.GetField( "Point" ).GetValue( component ) );
+		Assert.AreEqual( 0L, sync + rpc + rejected, $"Sync {sync}, RPC {rpc}, rejected {rejected}" );
+	}
+
+	/// <summary>
+	/// A remote call reaches the registered script method by its wire identity and preserves argument order.
+	/// </summary>
+	[TestMethod]
+	public void ScriptRpcRoundTripsToHost()
+	{
+		var result = Game.Scripting.LoadFile( "remote.csx", """
+			public class ScriptRemoteProbe : Component
+			{
+				public static readonly int[] Total = new int[1];
+				[Rpc.Host] public static void Send( int count, float scale ) { Total[0] = (int)(count * scale); }
+			}
+			""" );
+		Assert.IsTrue( result.Success, string.Join( "\n", result.Diagnostics ) );
+		scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = new ClientAndHost( Game.TypeLibrary );
+		peers.BecomeClient();
+		var type = Game.TypeLibrary.GetType( "ScriptRemoteProbe" ).TargetType;
+		var send = type.GetMethod( "Send" ).CreateDelegate<Action<int, float>>();
+		var total = (int[])type.GetField( "Total" ).GetValue( null );
+		peers.Host.Messages.Clear();
+		send( 21, 2.0f );
+		Assert.AreEqual( 0, total[0] );
+		Assert.AreEqual( 1, peers.Host.Messages.Count );
+		peers.BecomeHost();
+		peers.ProcessMessages();
+		Assert.AreEqual( 42, total[0] );
+	}
+
+	/// <summary>
 	/// Interpreted network scripts can pass an authored string literal to a StringToken parameter.
 	/// </summary>
 	[TestMethod]
@@ -93,12 +202,12 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// Generator failures identify the original companion file, not its synthetic declaration path.
+	/// Syntax errors identify the original companion file.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "broken.csx" )]
 	[DataRow( "../broken" )]
-	public void CodeGenerationErrorsKeepOriginalLocations( string path )
+	public void NetworkBatchErrorsKeepOriginalLocations( string path )
 	{
 		const string source = "\nclass Invalid { public int = ; }";
 		var result = Game.Scripting.LoadFiles( new Dictionary<string, string>
@@ -107,7 +216,7 @@ public partial class ScriptLoadingTests
 			[path] = source
 		} );
 		Assert.IsFalse( result.Published );
-		var error = result.Diagnostics.First( error => error.Code == "SCR_CODEGEN" );
+		var error = result.Diagnostics.First( error => error.Code == "CS1001" );
 		Assert.AreEqual( path, error.FilePath );
 		Assert.AreEqual( 2, error.Line );
 		Assert.AreEqual( source.IndexOf( '=' ), error.Start );
@@ -118,7 +227,7 @@ public partial class ScriptLoadingTests
 	/// Large authored scripts keep startup and function locations without duplicating their padding.
 	/// </summary>
 	[TestMethod]
-	public void NetworkingGenerationDoesNotDuplicateSourcePadding()
+	public void NetworkWrappingDoesNotDuplicateSourcePadding()
 	{
 		var source = "/*" + new string( ' ', 40_000 ) + "*/\n" + """
 			class LargeNet : Component { [Sync] public int Value { get; set; } }
@@ -143,7 +252,7 @@ public partial class ScriptLoadingTests
 	/// Wrapped members keep authored navigation, documentation and component update subscriptions.
 	/// </summary>
 	[TestMethod]
-	public void NetworkingGenerationKeepsAuthoredMetadata()
+	public void NetworkWrappingKeepsAuthoredMetadata()
 	{
 		const string path = "metadata.csx";
 		var loaded = Game.Scripting.LoadFile( path, """
@@ -174,7 +283,7 @@ public partial class ScriptLoadingTests
 		var value = type.GetProperty( "Value" );
 		Assert.AreEqual( "A replicated value.", value.GetCustomAttribute<DescriptionAttribute>().Value );
 		var next = Game.TypeLibrary.GetType( "Next" ).TargetType;
-		StringAssert.Contains( next.GetCustomAttribute<DescriptionAttribute>().Value, "<code " );
+		Assert.AreEqual( "Use Next.", next.GetCustomAttribute<DescriptionAttribute>().Value );
 
 		CheckLocation( type, 1 );
 		CheckLocation( value, 6 );
@@ -192,12 +301,12 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// Large authored files load and run with or without networking code generation.
+	/// Large authored files load and run with or without networking attributes.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "" )]
 	[DataRow( "[Sync]" )]
-	public void LargeAuthoredFilesLoadWithAndWithoutNetworkingGeneration( string attribute )
+	public void LargeAuthoredFilesLoadWithAndWithoutNetworkWrapping( string attribute )
 	{
 		var source = "/*" + new string( ' ', 70_000 ) + $$"""
 			*/ class LargeAuthoredComponent : Component { {{attribute}} public int Value { get; set; } }
@@ -245,18 +354,18 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// Named source passes through the addon generator before publication, preserving startup and real native callbacks.
+	/// Named scripts preserve startup behavior and invoke the network callbacks through their original members.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "Broadcast" )]
 	[DataRow( "Host" )]
 	[DataRow( "Owner" )]
-	public void GeneratedSyncAndRpcRunThroughNamedFileLoading( string rpcMode )
+	public void WrappedSyncAndRpcRunThroughNamedFileLoading( string rpcMode )
 	{
 		var source = $$"""
-			[Global] int GeneratedStarts = 0;
-			GeneratedStarts++;
-			public class GeneratedNetworkComponent : Component
+			[Global] int NetworkStarts = 0;
+			NetworkStarts++;
+			public class WrappedNetworkComponent : Component
 			{
 				/// <summary>
 				/// Replicated count.
@@ -266,12 +375,12 @@ public partial class ScriptLoadingTests
 				[Rpc.{{rpcMode}}] public void Add(int amount) { Value += amount; LastCaller = Rpc.Caller.Id; }
 			}
 			""";
-		var loaded = Game.Scripting.LoadFile( "generated-network.csx", source );
+		var loaded = Game.Scripting.LoadFile( "wrapped-network.csx", source );
 		Assert.IsTrue( loaded.Success, string.Join( "\n", loaded.Diagnostics ) );
-		Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "GeneratedStarts" ) );
+		Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "NetworkStarts" ) );
 
 		scene = new Scene();
-		var description = Game.TypeLibrary.GetType( "GeneratedNetworkComponent" );
+		var description = Game.TypeLibrary.GetType( "WrappedNetworkComponent" );
 		var component = new GameObject( scene ).Components.Create( description );
 		var type = component.GetType();
 		var property = type.GetProperty( "Value" );
@@ -290,14 +399,14 @@ public partial class ScriptLoadingTests
 		Assert.AreEqual( 22, command.RunAndReturn<int>() );
 		Assert.IsNull( command.LastError, command.LastError?.Message );
 
-		var unchanged = Game.Scripting.LoadFile( "generated-network.csx", source );
+		var unchanged = Game.Scripting.LoadFile( "wrapped-network.csx", source );
 		Assert.IsTrue( unchanged.Success, string.Join( "\n", unchanged.Diagnostics ) );
 		Assert.IsFalse( unchanged.Published );
-		Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "GeneratedStarts" ) );
+		Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "NetworkStarts" ) );
 		Assert.AreEqual( 22, getter() );
 
 		reloadRoots = [component];
-		var edited = Game.Scripting.LoadFile( "generated-network.csx", source.Replace( "Value += amount;", "Value += amount * 2;" ) );
+		var edited = Game.Scripting.LoadFile( "wrapped-network.csx", source.Replace( "Value += amount;", "Value += amount * 2;" ) );
 		Assert.IsTrue( edited.Success, string.Join( "\n", edited.Diagnostics ) );
 		component = (Component)reloadRoots[0];
 		property = component.GetType().GetProperty( "Value" );
@@ -305,14 +414,14 @@ public partial class ScriptLoadingTests
 		rpc = component.GetType().GetMethod( "Add" ).CreateDelegate<Action<int>>( component );
 		rpc( 1 );
 		Assert.AreEqual( 24, getter() );
-		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "GeneratedStarts" ) );
+		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "NetworkStarts" ) );
 
-		var rejected = Game.Scripting.LoadFile( "generated-network.csx", source.Replace( "Value += amount;", "Value += ;" ) );
+		var rejected = Game.Scripting.LoadFile( "wrapped-network.csx", source.Replace( "Value += amount;", "Value += ;" ) );
 		Assert.IsFalse( rejected.Success );
 		Assert.IsFalse( rejected.Published );
 		rpc( 1 );
 		Assert.AreEqual( 26, getter() );
-		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "GeneratedStarts" ) );
+		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "NetworkStarts" ) );
 
 		var unrelated = Game.Scripting.LoadFile( "other.csx", "int OtherValue() { return 1; }" );
 		Assert.IsTrue( unrelated.Success, string.Join( "\n", unrelated.Diagnostics ) );
@@ -321,21 +430,21 @@ public partial class ScriptLoadingTests
 		rpc = component.GetType().GetMethod( "Add" ).CreateDelegate<Action<int>>( component );
 		rpc( 1 );
 		Assert.AreEqual( 28, getter() );
-		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "GeneratedStarts" ) );
+		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "NetworkStarts" ) );
 
 		Assert.IsTrue( Game.Scripting.LoadFiles( new Dictionary<string, string>() ).Success );
-		Assert.IsNull( Game.TypeLibrary.GetType( "GeneratedNetworkComponent" ) );
+		Assert.IsNull( Game.TypeLibrary.GetType( "WrappedNetworkComponent" ) );
 	}
 
 	/// <summary>
-	/// Generating one file preserves script-only binding and unchanged startup in the rest of the module.
+	/// Wrapping one file preserves script-only binding and unchanged startup in the rest of the module.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "companion.csx" )]
 	[DataRow( "companion" )]
 	[DataRow( "C:/scripts/companion.csx" )]
 	[DataRow( "../companion.csx" )]
-	public void NetworkingGenerationPreservesOtherScriptFiles( string companionPath )
+	public void NetworkWrappingPreservesOtherScriptFiles( string companionPath )
 	{
 		var sources = new Dictionary<string, string>
 		{
@@ -344,7 +453,7 @@ public partial class ScriptLoadingTests
 			["network.csx"] = """
 				#define NETWORK_TEST
 				#if NETWORK_TEST
-				public class GeneratedPeer : Component
+				public class WrappedPeer : Component
 				{
 					[Sync] public int Value { get; set; }
 					public int Read() { return new Companion().Read(); }
@@ -356,7 +465,7 @@ public partial class ScriptLoadingTests
 		Assert.IsTrue( loaded.Success, string.Join( "\n", loaded.Diagnostics ) );
 		Assert.AreEqual( 3, Game.Scripting.Run<int>( "return new Companion().Read();" ) );
 		Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "CompanionStarts" ) );
-		var location = Game.TypeLibrary.GetType( "GeneratedPeer" ).GetAttribute<Sandbox.Internal.SourceLocationAttribute>();
+		var location = Game.TypeLibrary.GetType( "WrappedPeer" ).GetAttribute<Sandbox.Internal.SourceLocationAttribute>();
 		Assert.AreEqual( "network.csx", location.Path );
 		Assert.AreEqual( 3, location.Line );
 
@@ -371,7 +480,7 @@ public partial class ScriptLoadingTests
 	/// target in the same batch needs their declarations for semantic analysis.
 	/// </summary>
 	[TestMethod]
-	public void NetworkingGenerationReusesDeclarationCompanions()
+	public void NetworkWrappingReusesDeclarationCompanions()
 	{
 		const string path = "folder/ordinary source";
 		var sources = new Dictionary<string, string>
@@ -394,10 +503,10 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// A directive inside a companion can override the authored path and line for a generator diagnostic.
+	/// A directive inside a companion can override the authored path and line for a script diagnostic.
 	/// </summary>
 	[TestMethod]
-	public void NetworkingGenerationKeepsCompanionDirectives()
+	public void NetworkWrappingKeepsCompanionDirectives()
 	{
 		var result = Game.Scripting.LoadFiles( new Dictionary<string, string>
 		{
@@ -406,7 +515,7 @@ public partial class ScriptLoadingTests
 		} );
 
 		Assert.IsFalse( result.Published );
-		var error = result.Diagnostics.Single( diagnostic => diagnostic.Code == "SCR_CODEGEN" );
+		var error = result.Diagnostics.Single( diagnostic => diagnostic.Code == "CS1029" );
 		Assert.AreEqual( "workshop/original.csx", error.FilePath );
 		Assert.AreEqual( 92, error.Line );
 	}

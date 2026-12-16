@@ -1,5 +1,4 @@
 using Sandbox.Network;
-using System.Reflection;
 using System.Threading;
 
 namespace Sandbox;
@@ -109,12 +108,10 @@ public sealed partial class ScriptSystem
 	/// </summary>
 	internal FileLoadResult LoadNetworkFiles() => LoadNetworkFiles( null );
 
-	internal sealed record PreparedScriptFiles( Dictionary<string, string> Sources, Dictionary<string, ParsedScriptSource> ParsedSources, Assembly[] References,
-		Dictionary<string, string> Generated, Dictionary<string, Breen.ScriptDocument> Documents );
+	internal sealed record PreparedScriptFiles( Dictionary<string, string> Sources, Dictionary<string, Breen.ScriptDocument> Documents );
 
 	/// <summary>
-	/// Copies the host's source table and the enrolled references on the owner thread. The worker
-	/// generates and parses source using these inputs without touching the live module.
+	/// Copies the host source table on the owner thread. Workers only read authored declarations.
 	/// </summary>
 	internal Task<PreparedScriptFiles> PrepareNetworkFilesAsync( CancellationToken token )
 	{
@@ -122,9 +119,8 @@ public sealed partial class ScriptSystem
 		{
 			var sources = ReadNetworkSources();
 			if ( sources.Count == 0 ) return Task.FromResult<PreparedScriptFiles>( null );
-			var references = GetScriptReferenceAssemblies();
 			using var flow = ExecutionContext.SuppressFlow();
-			return Task.Run( () => PrepareScriptFilesAsync( sources, references, token ) );
+			return Task.Run( () => PrepareScriptFiles( sources, token ) );
 		}
 		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
 		{
@@ -133,25 +129,23 @@ public sealed partial class ScriptSystem
 		}
 	}
 
-	private static async Task<PreparedScriptFiles> PrepareScriptFilesAsync( Dictionary<string, string> sources, Assembly[] references, CancellationToken token )
+	private static PreparedScriptFiles PrepareScriptFiles( Dictionary<string, string> sources, CancellationToken token )
 	{
 		try
 		{
 			token.ThrowIfCancellationRequested();
-			var parsed = ParseScriptFiles( sources, null, token );
-			var generated = await GenerateFilesAsync( sources, parsed, references, token ).ConfigureAwait( false );
-			var files = generated.ToArray();
+			var files = sources.ToArray();
 			var documents = new Breen.ScriptDocument[files.Length];
-			JobDispatcher.For( files.Length, (files, documents, parsed, token), static ( input, i ) =>
+			JobDispatcher.For( files.Length, (files, documents, token), static ( input, i ) =>
 			{
 				input.token.ThrowIfCancellationRequested();
 				var (path, source) = input.files[i];
-				var document = CreateFileDocument( path, source, input.parsed );
+				var document = ScriptNetworkWrappers.ParseFile( source, path );
 
 				document.PrepareDeclarations();
 				input.documents[i] = document;
 			}, itemsPerBatch: 1 );
-			return new( sources, parsed, references, generated, files.Select( ( file, i ) => (file.Key, Document: documents[i]) )
+			return new( sources, files.Select( ( file, i ) => (file.Key, Document: documents[i]) )
 				.ToDictionary( file => file.Key, file => file.Document, StringComparer.Ordinal ) );
 		}
 		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
@@ -184,21 +178,7 @@ public sealed partial class ScriptSystem
 
 	private bool MatchesPreparedFiles( Dictionary<string, string> sources, PreparedScriptFiles prepared ) =>
 		prepared is not null && sources.Count == prepared.Sources.Count
-		&& sources.All( file => prepared.Sources.TryGetValue( file.Key, out var text ) && text == file.Value )
-		&& HasCurrentReferences( prepared );
-
-	private bool HasCurrentReferences( PreparedScriptFiles prepared )
-	{
-		if ( prepared.Sources == prepared.Generated ) return true;
-		try
-		{
-			return prepared.References.SequenceEqual( GetScriptReferenceAssemblies() );
-		}
-		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
-		{
-			return false;
-		}
-	}
+		&& sources.All( file => prepared.Sources.TryGetValue( file.Key, out var text ) && text == file.Value );
 
 	private Dictionary<string, string> ReadNetworkSources()
 	{

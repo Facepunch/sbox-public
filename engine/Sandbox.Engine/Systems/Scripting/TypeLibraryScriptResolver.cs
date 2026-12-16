@@ -47,8 +47,6 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 		var start = members.Count;
 
-		members.AddRange( GetGeneratedBaseMethods( type ) );
-
 		// Every accessible constructor, so a script can name one with base( ... ) when the base has no
 		// parameterless constructor, as GameObjectSystem does not.
 		members.AddRange( type.GetConstructors( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance )
@@ -88,13 +86,12 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	/// </summary>
 	public Type ResolveType( string name, ResolveFilter filter = ResolveFilter.AnyType )
 	{
-		if ( ResolveGeneratedType( name, filter ) is { } generated )
+		if ( ResolveContractType( name, filter ) is { } contract )
 		{
-			return generated;
+			return contract;
 		}
 
-		// Networking attributes must use the same C# names as code generation.
-		// A catalog alias could otherwise attach the attribute without generating its wrapper.
+		// Only the exact networking names above can reserve a wrapped auto-property.
 		var names = GetTypeNames( library.GetTypes( (Type)null ), filter );
 		var type = names.FindExact( name ) ?? names.FindExplicitAlias( name );
 		if ( filter == ResolveFilter.AnyType && type is null && name.Contains( '.' ) )
@@ -209,7 +206,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	public void GetMembers( Type type, List<MemberInfo> members )
 	{
 		var start = members.Count;
-		GetGeneratedMembers( type, members );
+		GetContractMembers( type, members );
 		ScriptFrameworkApi.AddMembers( type, members );
 
 		// These are callback contracts, not reflected runtime APIs. Grant only closed, safe Invoke

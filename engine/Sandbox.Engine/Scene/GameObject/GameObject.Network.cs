@@ -469,14 +469,16 @@ public partial class GameObject
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p )
+	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p ) => WriteNetworkProperty( p );
+
+	internal void WriteNetworkProperty<T>( in WrappedPropertySet<T> p, in ScriptPropertyWrite<T> write = default )
 	{
 		var root = FindNetworkRoot();
 		var slot = NetworkObject.GetPropertySlot( p.MemberIdent, Id );
 
 		if ( root is null )
 		{
-			p.Setter( p.Value );
+			write.Apply( p );
 			return;
 		}
 
@@ -484,14 +486,14 @@ public partial class GameObject
 
 		if ( !net.dataTable.IsRegistered( slot ) )
 		{
-			p.Setter( p.Value );
+			write.Apply( p );
 			return;
 		}
 
 		if ( !net.dataTable.HasControl( slot ) )
 		{
 			if ( NetworkTable.IsReadingChanges )
-				p.Setter( p.Value );
+				write.Apply( p );
 
 			return;
 		}
@@ -499,27 +501,11 @@ public partial class GameObject
 		if ( net.dataTable.UpdateSlotHash( slot, p.Value ) )
 			net.MarkDirty();
 
-		p.Setter( p.Value );
-	}
-
-	/// <summary>
-	/// Reads the original network getter from a script frame containing ordinary values.
-	/// </summary>
-	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
-		string propertyName, int memberIdent, Attribute[] attributes )
-	{
-		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
+		write.Apply( p );
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected T __sync_GetValue<T>( WrappedPropertyGet<T> p )
-	{
-		// We might want to implement lerp or something later on
-		// so keeping this open in case.
-
-		return p.Value;
-	}
+	protected T __sync_GetValue<T>( WrappedPropertyGet<T> p ) => p.Value;
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]

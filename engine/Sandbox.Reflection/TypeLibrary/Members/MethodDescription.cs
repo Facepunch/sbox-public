@@ -124,6 +124,15 @@ public sealed partial class MethodDescription : MemberDescription
 		return string.Join( ",", names );
 	}
 
+	/// <summary>
+	/// Computes the wire identity before a script assembly has entered the type library.
+	/// </summary>
+	internal static int GetScriptIdentity( MethodInfo method ) => IdentityString( StripGenericArity( method.ReturnType.Name ),
+		TypeDescription.NormalizeTypeFullName( method.DeclaringType.FullName ), method.Name, FormatParameterTypeNames( method.GetParameters() ) ).FastHash();
+
+	private static string IdentityString( string result, string owner, string name, string parameters ) =>
+		$"{result}.{owner}.{name}.{parameters}";
+
 	private string GetIdentityHashString()
 	{
 		// Needs to keep in sync with Sandbox.Generator.CodeGen.GetUniqueMethodIdentityString()
@@ -131,7 +140,7 @@ public sealed partial class MethodDescription : MemberDescription
 		// TODO: this will have conflicts for generic types with different numbers of type params
 
 		var declaringTypeName = TypeDescription?.NormalizedFullName;
-		return $"{_returnTypeName}.{declaringTypeName}.{Name}.{_parameterTypeNames}";
+		return IdentityString( _returnTypeName, declaringTypeName, Name, _parameterTypeNames );
 	}
 
 	/// <inheritdoc />

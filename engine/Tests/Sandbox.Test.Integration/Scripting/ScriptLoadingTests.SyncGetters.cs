@@ -8,17 +8,13 @@ namespace ScriptingTests;
 public partial class ScriptLoadingTests
 {
 	/// <summary>
-	/// Script getters can forward ordinary values to a native sync hook. Authored hooks and
-	/// expressions that can change C# dynamic dispatch retain the original wrapper.
+	/// Publish the prepared document and exercise the original accessors, including custom bodies.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "[Sync] public int Value { get; set; }", "int", 1, 0 )]
-	[DataRow( "[Sync( Flags = SyncFlags.Interpolate )] public int Value { get; set; }", "int", 1, 0 )]
-	[DataRow( "[HostSync, Sync( SyncFlags.FromHost )] public int Value { get; set; }", "int", 1, 1 )]
-	[DataRow( "[Sync] public dynamic Value { get; set; }", "dynamic", 0, 1 )]
-	[DataRow( "dynamic saved; [Sync] public int Value { get => saved; set => saved = value; }", "int", 0, 1 )]
-	[DataRow( "protected new T __sync_GetValue<T>( WrappedPropertyGet<T> data ) => data.Value; [Sync] public int Value { get; set; }", "int", 0, 1 )]
-	public void GeneratedSyncGetterUsesTheResolvedHook( string members, string type, int bridgeCalls, int wrappedCalls )
+	[DataRow( "[Sync] public int Value { get; set; }" )]
+	[DataRow( "[Sync( Flags = SyncFlags.Interpolate )] public int Value { get; set; }" )]
+	[DataRow( "int saved; [Sync] public int Value { get => saved; set => saved = value; }" )]
+	public void PreparedSyncAccessorsRunAfterPublication( string members )
 	{
 		var host = new StringTable( "Scripts", true );
 		host.SetString( "getter.csx", $"class GetterOwner : Component {{ {members} }}" );
@@ -28,10 +24,15 @@ public partial class ScriptLoadingTests
 
 		var prepared = Game.Scripting.PrepareNetworkFilesAsync( default ).GetAwaiter().GetResult();
 		Assert.IsNotNull( prepared );
-		var source = prepared.Generated["getter.csx"];
-		Assert.AreEqual( bridgeCalls, source.Split( $"__sync_GetValue<{type}>" ).Length - 1 );
-		Assert.AreEqual( wrappedCalls, source.Split( $"new global::Sandbox.WrappedPropertyGet<{type}>" ).Length - 1 );
-		Assert.AreEqual( bridgeCalls + wrappedCalls, source.Split( $"new global::Sandbox.WrappedPropertySet<{type}>" ).Length - 1 );
+		var result = Game.Scripting.LoadNetworkFiles( prepared );
+		Assert.IsTrue( result.Success, string.Join( "\n", result.Diagnostics ) );
+
+		scene = new Scene();
+		using var scope = scene.Push();
+		var component = scene.CreateObject().Components.Create( Game.TypeLibrary.GetType( "GetterOwner" ) );
+		var property = component.GetType().GetProperty( "Value" );
+		property.SetValue( component, 37 );
+		Assert.AreEqual( 37, property.GetValue( component ) );
 	}
 
 	/// <summary>
@@ -40,13 +41,18 @@ public partial class ScriptLoadingTests
 	[TestMethod]
 	public void ScriptSyncGetterInterpolatesReceivedSnapshots()
 	{
-		var loaded = Game.Scripting.LoadFile( "motion.csx", """
+		const string source = """
 			class ScriptMotion : Component
 			{
 				[Sync( SyncFlags.FromHost | SyncFlags.Interpolate )]
 				public float Amount { get; set; }
 			}
-			""" );
+			""";
+		var initial = Game.Scripting.LoadFile( "motion.csx", source.Replace( " | SyncFlags.Interpolate", "" ) );
+		Assert.IsTrue( initial.Success, string.Join( "\n", initial.Diagnostics ) );
+
+		// Enabling interpolation by editing only the flags must bind a new getter.
+		var loaded = Game.Scripting.LoadFile( "motion.csx", source );
 		Assert.IsTrue( loaded.Success, string.Join( "\n", loaded.Diagnostics ) );
 
 		scene = new Scene();
@@ -77,5 +83,21 @@ public partial class ScriptLoadingTests
 		Receive( now - halfInterval, 10f );
 		Receive( now + halfInterval, 30f );
 		Assert.AreEqual( 20f, get(), 0.01f );
+
+		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: true );
+		for ( int i = 0; i < 10_000; i++ )
+		{
+			get();
+		}
+
+		long start = GC.GetAllocatedBytesForCurrentThread();
+		float total = 0;
+		for ( int i = 0; i < 1000; i++ )
+		{
+			total += get();
+		}
+		long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+		Assert.AreEqual( 20000f, total, 10f );
+		Assert.AreEqual( 0L, allocated );
 	}
 }

@@ -37,9 +37,13 @@ internal static class ProfileCallbackScopes
 		return $"{m.DeclaringType?.FullName ?? "Callback"}.{m.Name}{generics}({parameters})";
 	}
 
-	internal static ProfileScope ForRpc( WrappedMethod method )
+	internal static ProfileScope ForRpc( WrappedMethod method, MethodInfo scriptMethod = null )
 	{
-		var resume = method.Resume.Method;
+		var resume = method.Resume?.Method ?? scriptMethod;
+		if ( resume is null )
+		{
+			return null;
+		}
 		if ( RpcMethods.TryGetValue( resume, out var scope ) ) return scope;
 		return CreateRpc( resume, method.TypeName, method.MethodName );
 	}
