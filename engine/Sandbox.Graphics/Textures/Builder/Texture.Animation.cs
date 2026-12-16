@@ -17,6 +17,9 @@ public partial class Texture
 
 		SKCodecFrameInfo[] _frameInfo;
 
+		bool _hasDecodedFrame;
+		int[] _frameChain;
+
 		internal Animation( SKCodec codec )
 		{
 			Codec = codec;
@@ -53,10 +56,56 @@ public partial class Texture
 				return false;
 
 			// Decode this frame and put it into the bitmap.
-			Codec.GetPixels( Bitmap.Info, Bitmap.GetPixels(), new SKCodecOptions( frameIndex ) );
+			_hasDecodedFrame = DecodeFrame( frameIndex );
 			FrameIndex = frameIndex;
 
 			return true;
+		}
+
+		bool DecodeFrame( int frameIndex )
+		{
+			var chainLength = BuildFrameChain( frameIndex );
+			if ( chainLength == 0 )
+				return DecodeFrame( frameIndex, -1 );
+
+			var priorFrame = FrameIndex;
+			for ( int i = chainLength - 1; i >= 0; i-- )
+			{
+				var frame = _frameChain[i];
+				if ( !DecodeFrame( frame, priorFrame ) )
+					return DecodeFrame( frameIndex, -1 );
+
+				priorFrame = frame;
+			}
+
+			return true;
+		}
+
+		bool DecodeFrame( int frameIndex, int priorFrame )
+		{
+			var options = new SKCodecOptions( frameIndex, priorFrame );
+			return Codec.GetPixels( Bitmap.Info, Bitmap.GetPixels(), options ) == SKCodecResult.Success;
+		}
+
+		int BuildFrameChain( int frameIndex )
+		{
+			if ( !_hasDecodedFrame || FrameIndex >= frameIndex )
+				return 0;
+
+			if ( _frameInfo[FrameIndex].DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious )
+				return 0;
+
+			_frameChain ??= new int[_frameInfo.Length];
+
+			var length = 0;
+			var frame = frameIndex;
+			while ( frame > FrameIndex )
+			{
+				_frameChain[length++] = frame;
+				frame = _frameInfo[frame].RequiredFrame;
+			}
+
+			return frame < 0 ? 0 : length;
 		}
 
 		internal unsafe void Update( Texture texture )
@@ -96,6 +145,8 @@ public partial class Texture
 
 			Duration = 0;
 			FrameIndex = -1;
+			_hasDecodedFrame = false;
+			_frameChain = null;
 		}
 	}
 
