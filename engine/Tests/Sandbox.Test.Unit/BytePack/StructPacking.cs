@@ -140,6 +140,27 @@ public class StructPackingTest
 	}
 
 	[TestMethod]
+	public void Protocol1132SnapshotRequestOmitsBaseline()
+	{
+		var request = new RequestInitialSnapshot { HandshakeId = Guid.NewGuid(), UserData = new() { ["name"] = "client" }, SceneBaseline = 123 };
+		var stream = ByteStream.Create( 128 );
+		try
+		{
+			request.WriteLegacy( ref stream, tl );
+			stream.Position = 0;
+			Assert.AreEqual( BytePack.Identifier.Runtime, stream.Read<BytePack.Identifier>() );
+			Assert.AreEqual( tl.GetType<RequestInitialSnapshot>().Identity, stream.Read<int>() );
+			CollectionAssert.AreEqual( request.UserData, tl.FromBytes<Dictionary<string, string>>( ref stream ) );
+			Assert.AreEqual( request.HandshakeId, tl.FromBytes<Guid>( ref stream ) );
+			Assert.AreEqual( 0, stream.ReadRemaining );
+		}
+		finally
+		{
+			stream.Dispose();
+		}
+	}
+
+	[TestMethod]
 	public void WireMatchesFieldByField()
 	{
 		AssertWire( new PackedGrabState() );

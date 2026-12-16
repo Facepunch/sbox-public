@@ -118,7 +118,7 @@ public static partial class Networking
 					lobby.Data.Add( key, value );
 				}
 
-				// Its tags were cut short of its protocol - it can't be said to be ours, as the tag filter would have it
+				// Steam can truncate the tags before the protocol.
 				if ( includeOutdated && !lobby.Data.ContainsKey( "protocol" ) )
 					continue;
 
@@ -148,9 +148,9 @@ public static partial class Networking
 		QueryLobbies( filters, includeServers, false, ct );
 
 	/// <summary>
-	/// Get all lobbies that match the specified filters - and with <paramref name="includeOutdated"/>, the ones on another
-	/// API version or network protocol too, which can't be joined (<see cref="LobbyInformation.IsOutdated"/>), to show
-	/// them as such. A dedicated server's tags can be cut short: one that doesn't say its protocol isn't listed.
+	/// Get lobbies and servers that match the specified filters and a supported protocol. Set <paramref name="includeOutdated"/>
+	/// to also list unsupported protocols (see <see cref="LobbyInformation.IsOutdated"/>).
+	/// Dedicated servers without a protocol tag are omitted.
 	/// </summary>
 	public static async Task<List<LobbyInformation>> QueryLobbies( Dictionary<string, string> filters, bool includeServers, bool includeOutdated, CancellationToken ct = default )
 	{
@@ -174,12 +174,6 @@ public static partial class Networking
 
 		var q = Sandbox.SteamApi.SteamMatchmaking.LobbyList;
 		q = q.WithKeyValue( "lobby_type", "scene" );
-
-		if ( !includeOutdated )
-		{
-			q = q.WithKeyValue( "protocol", $"{Protocol.Network}" );
-			q = q.WithKeyValue( "api", $"{Protocol.Api}" );
-		}
 
 		foreach ( var filter in filters )
 		{
@@ -233,6 +227,8 @@ public static partial class Networking
 			item.MaxMembers = l.MaxMembers;
 			item.Members = l.MemberCount;
 			item.Data = l.Data.ToDictionary( x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase );
+			if ( !includeOutdated && !Protocol.CanJoin( item.NetworkProtocol ) )
+				continue;
 
 			item.Data.Remove( "name", out item.Name );
 			item.Data.Remove( "map", out item.Map );
