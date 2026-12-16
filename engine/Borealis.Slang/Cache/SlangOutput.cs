@@ -328,6 +328,28 @@ public sealed class SlangOutput
 	/// <summary>The names of the files its compiles read (<see cref="DependencyPaths"/>).</summary>
 	internal IEnumerable<string> DependencyNames => dependencies.Select( d => d.Name );
 
+	// Version 7 keyed SPIR-V by the producer's identity, followed by archive-only options.
+	// Use the recorded identity verbatim. Asking the installed compiler would load Slang and miss older records.
+	internal string Producer => complete && Usable && identity?.IndexOf( '|' ) is > 0 and var end ? identity[..end] : null;
+
+	internal CompiledPassStage ReadStage( PassModule module, StageKind kind, IReadOnlyDictionary<string, int> values )
+	{
+		var key = SlangCompiler.StageKey( module, kind, values, out _ );
+		if ( !TryGet( PassCache.KeyForIdentity( Producer, key, module ), out var bytes ) ) return null;
+		if ( ShaderCacheFile.TryRead( bytes, "", null, ( r, dependencies ) => ShaderBinary.ReadPassStage( r, dependencies, true ), out var stage )
+			&& stage.Stage.Stage == kind ) return stage;
+		throw new InvalidDataException( $"{module.Path}: invalid archived {kind} stage." );
+	}
+
+	internal CompiledShader ReadSurface( string path, ShaderTier tier )
+	{
+		var key = CompileCache.KeyForIdentity( Producer, tier, path, sources[0].Text, false );
+		if ( TryGet( key, out var bytes ) && ShaderCacheFile.TryRead( bytes, "", null,
+			( r, dependencies ) => ShaderBinary.ReadShader( r, path, dependencies, true, SlangCompiler.InstanceHooks ), out var shader )
+			&& shader.Tier == tier && shader.Passes.Count > 0 ) return shader;
+		throw new InvalidDataException( $"{path}: missing or invalid archived {tier} passes." );
+	}
+
 	/// <summary>The keys of its entries.</summary>
 	internal IEnumerable<string> Keys => entries.Keys;
 

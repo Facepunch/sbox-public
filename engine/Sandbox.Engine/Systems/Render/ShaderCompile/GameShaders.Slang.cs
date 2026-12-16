@@ -57,7 +57,8 @@ internal static partial class GameShaders
 			OfflineResult result;
 			try
 			{
-				result = await Task.Run( () => OfflineShaders.CompileGameShaderAsync( game, slangPath, message => { lock ( errors ) errors.Add( message.Replace( slangPath, relativePath ) ); } ), cancel );
+				void Report( string message ) { lock ( errors ) errors.Add( message.Replace( slangPath, relativePath ) ); }
+				result = await Task.Run( () => OfflineShaders.CompileForGameCodeAsync( game, slangPath, Report ), cancel );
 			}
 			catch ( Exception e ) when ( e is not OperationCanceledException )
 			{

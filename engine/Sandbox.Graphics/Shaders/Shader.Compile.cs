@@ -14,7 +14,7 @@ public partial class Shader
 	/// </summary>
 	/// <param name="source">The whole Slang or .shader file</param>
 	/// <param name="token">Stops the compile</param>
-	/// <exception cref="ShaderCompileException">The shader didn't compile</exception>
+	/// <exception cref="ShaderCompileException">Compilation failed.</exception>
 	public static Task<Shader> CompileAsync( string source, CancellationToken token = default )
 	{
 		return ShaderServices.CompileAnonymous( source, token );
@@ -30,7 +30,7 @@ public partial class Shader
 	/// <param name="name">What to call it, like "water" or "effects/water.shader"</param>
 	/// <param name="source">The whole Slang or .shader file</param>
 	/// <param name="token">Stops the compile</param>
-	/// <exception cref="ShaderCompileException">The shader didn't compile</exception>
+	/// <exception cref="ShaderCompileException">Compilation failed.</exception>
 	public static Task<Shader> CompileAsync( string name, string source, CancellationToken token = default )
 	{
 		return ShaderServices.CompileSource( name, source, token );
@@ -41,7 +41,7 @@ public partial class Shader
 	/// using the shader picks it up. Unchanged source isn't compiled again. A dedicated server compiles it too, so
 	/// errors show up there, but returns null, the same as <see cref="Load(string)"/> does there.
 	/// </summary>
-	/// <exception cref="ShaderCompileException">The shader didn't compile</exception>
+	/// <exception cref="ShaderCompileException">Compilation failed or the file belongs to a shipped mount.</exception>
 	public static Task<Shader> CompileFileAsync( string path, CancellationToken token = default )
 	{
 		return CompileFileAsync( ShaderServices.FileSystem(), path, token );
@@ -53,7 +53,7 @@ public partial class Shader
 	/// swaps the new version in, and anything using the shader picks it up. Unchanged source isn't compiled again.
 	/// A dedicated server compiles it too, so errors show up there, but returns null, the same as <see cref="Load(string)"/>.
 	/// </summary>
-	/// <exception cref="ShaderCompileException">The shader didn't compile</exception>
+	/// <exception cref="ShaderCompileException">Compilation failed or the file belongs to a shipped mount.</exception>
 	public static Task<Shader> CompileFileAsync( BaseFileSystem fileSystem, string path, CancellationToken token = default )
 	{
 		return ShaderServices.CompileFile( fileSystem, path, token );

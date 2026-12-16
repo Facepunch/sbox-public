@@ -16,6 +16,19 @@ internal static class Spirv
 	const int DecorationSpecId = 1, DecorationBufferBlock = 3, DecorationBuiltIn = 11, DecorationLocation = 30, DecorationBinding = 33, DecorationDescriptorSet = 34;
 	const int StorageUniformConstant = 0, StorageInput = 1, StorageUniform = 2, StoragePushConstant = 9, StorageBuffer = 12;
 
+	// The capability section comes first. GroupNonUniform through GroupNonUniformQuad require subgroup support.
+	internal static bool UsesSubgroups( ReadOnlySpan<byte> spirv )
+	{
+		const int opCapability = 17;
+		var words = Words( spirv );
+		for ( int i = 5; i < words.Length && (words[i] & 0xffff) == opCapability; i += 2 )
+		{
+			if ( words[i] >> 16 != 2 || i + 1 >= words.Length ) throw new InvalidDataException( "Malformed SPIR-V capability" );
+			if ( words[i + 1] is >= 61 and <= 68 ) return true;
+		}
+		return false;
+	}
+
 	/// <summary>A descriptor variable: name, set, binding, what it is, array count (0 unbounded), image shape.</summary>
 	public readonly record struct Variable( string Name, int Set, int Binding, BindingKind Kind, int Count, TextureShape Shape );
 

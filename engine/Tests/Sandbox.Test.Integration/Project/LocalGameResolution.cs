@@ -299,6 +299,8 @@ public class LocalGameResolutionTest
 			Directory.Delete( root, true );
 		}
 
+		Assert.IsNull( dll.NetworkCompileGroup );
+
 		Project LoadCopy( string peer, int damage )
 		{
 			var path = Path.Combine( root, peer );

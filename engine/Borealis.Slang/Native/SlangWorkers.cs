@@ -106,6 +106,37 @@ internal static class SlangWorkers
 	}
 	static bool keepWarm = true;
 
+	// Budget for the session and temporary allocations of a complex variant. The editor leaves one
+	// logical processor for interactive work and always allows one compile to make progress.
+	internal const long BytesPerWorker = 384L << 20;
+	internal static Func<long> EditorMemoryBudget { get; set; }
+
+	internal static int EditorLimit( int processors, long budget ) =>
+		(int)Math.Clamp( budget / BytesPerWorker, 1, Math.Max( 1, processors - 1 ) );
+
+	// Throttle jobs, not MaxSessions: a worker waiting to rent a session must never be blocked
+	// by an idle worker that owns one. Only the owning thread can release a session.
+	internal static int WorkerLimit
+	{
+		get
+		{
+			lock ( queue ) return Limit();
+		}
+	}
+
+	static int lastLimit;
+
+	static int Limit()
+	{
+		if ( EditorMemoryBudget is not { } budget ) return SlangApi.MaxSessions;
+
+		var limit = EditorLimit( SlangApi.MaxSessions, budget() );
+		// Wake idle owners to release surplus sessions or to help with an existing backlog.
+		if ( limit != lastLimit && waiting > 0 ) Monitor.PulseAll( queue );
+		lastLimit = limit;
+		return limit;
+	}
+
 	/// <summary>Compile threads alive now, for tests.</summary>
 	internal static int Threads
 	{
@@ -146,18 +177,40 @@ internal static class SlangWorkers
 	/// <summary>The <see cref="Spent"/> of the job running on this compile thread.</summary>
 	[ThreadStatic] public static Tally Current;
 
+	// Capture the caller when queuing. Only package updates acquire a loading screen,
+	// and they must still own that same screen when the worker starts.
+	internal readonly record struct ClientCompile( bool FromGameCode = false, Func<IDisposable> BeginLoad = null )
+	{
+		internal IDisposable Enter()
+		{
+			if ( BeginLoad is not null )
+				return BeginLoad() ?? throw new ShaderCompileException( null, "The package loading screen closed before shader conversion." );
+
+			if ( RestrictClientCompiles && !FromGameCode )
+				throw new ShaderCompileException( null, "Runtime shader compilation requires an explicit request from game code." );
+
+			return null;
+		}
+	}
+
+	internal static readonly AsyncLocal<ClientCompile> Client = new();
+	internal static volatile bool RestrictClientCompiles;
+
 	/// <summary>Run <paramref name="job"/> on a compile thread, in the order <paramref name="priority"/> (null: urgent) puts it.</summary>
 	public static Task<T> Run<T>( Func<T> job, CompilePriority priority )
 	{
 		var done = new TaskCompletionSource<T>( TaskCreationOptions.RunContinuationsAsynchronously );
 		var spent = Spent.Value;
+		var client = Client.Value;
 		Enqueue( () =>
 		{
 			var started = spent is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 			Current = spent;
 			try
 			{
-				done.SetResult( job() );
+				T result;
+				using ( client.Enter() ) result = job();
+				done.SetResult( result );
 			}
 			catch ( Exception e )
 			{
@@ -191,15 +244,19 @@ internal static class SlangWorkers
 			queue.Add( (job, cancel, priority) );
 			if ( waiting > 0 ) Monitor.Pulse( queue );
 
-			if ( queue.Count > waiting && threads < SlangApi.MaxSessions )
-			{
-				threads++;
-				start = new Thread( Work ) { IsBackground = true, Priority = Priority, Name = "Slang compile" };
-				live.Add( start );
-			}
+			if ( queue.Count > waiting ) start = NewWorkerIfNeeded( Limit() );
 		}
-
 		start?.Start();
+	}
+
+	// Under the queue lock. Count workers that have started but haven't taken their first job yet.
+	static Thread NewWorkerIfNeeded( int limit )
+	{
+		if ( threads >= limit || threads >= running + queue.Count ) return null;
+		var thread = new Thread( Work ) { IsBackground = true, Priority = Priority, Name = "Slang compile" };
+		threads++;
+		live.Add( thread );
+		return thread;
 	}
 
 	static void Work()
@@ -210,9 +267,10 @@ internal static class SlangWorkers
 		while ( true )
 		{
 			Action job;
+			Thread start = null;
 			lock ( queue )
 			{
-				while ( queue.Count == 0 || closed )
+				while ( true )
 				{
 					// Keep the session alive during process shutdown.
 					if ( closed )
@@ -221,19 +279,30 @@ internal static class SlangWorkers
 						continue;
 					}
 
+					var limit = Limit();
+					if ( EditorMemoryBudget is not null && threads > limit )
+					{
+						// Let active jobs drain. Otherwise a continuous backlog can keep Slang busy
+						// indefinitely and prevent the idle owners from releasing their sessions.
+						if ( Retire( limit ) )
+						{
+							if ( threads == limit && queue.Count > 0 ) Monitor.PulseAll( queue );
+							return;
+						}
+					}
+					else if ( queue.Count > 0 )
+					{
+						// Memory may have recovered with a full queue and no further submissions.
+						if ( EditorMemoryBudget is not null ) start = NewWorkerIfNeeded( limit );
+						break;
+					}
+
 					waiting++;
 					var woken = Monitor.Wait( queue, idleTimeout );
 					waiting--;
 					if ( woken || queue.Count > 0 || closed ) continue;
 
-					// Slang requires the thread that created the session to destroy it.
-					var keep = keepWarm ? 1 : 0;
-					if ( threads > keep && SlangApi.DestroyOwn( keep ) )
-					{
-						threads--;
-						live.Remove( Thread.CurrentThread );
-						return;
-					}
+					if ( Retire( keepWarm ? 1 : 0 ) ) return;
 				}
 
 				var next = Next( queue );
@@ -248,6 +317,7 @@ internal static class SlangWorkers
 
 			try
 			{
+				start?.Start();
 				job();
 			}
 			finally
@@ -256,10 +326,20 @@ internal static class SlangWorkers
 				{
 					running--;
 					runningJobs.Remove( Thread.CurrentThread );
-					if ( closed ) Monitor.PulseAll( queue );
+					if ( closed || (EditorMemoryBudget is not null && running == 0 && threads > Limit()) )
+						Monitor.PulseAll( queue );
 				}
 			}
 		}
+	}
+
+	// Slang only permits destruction on the owning thread, with no sessions in use.
+	static bool Retire( int keep )
+	{
+		if ( threads <= keep || !SlangApi.DestroyOwn( keep ) ) return false;
+		threads--;
+		live.Remove( Thread.CurrentThread );
+		return true;
 	}
 
 	/// <summary>

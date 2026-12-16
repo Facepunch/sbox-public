@@ -36,6 +36,28 @@ public partial class CodeArchiveTest
 	}
 
 	[TestMethod]
+	public async Task DisposingGroupReleasesCompilersAndBuildResults()
+	{
+		var group = new CompileGroup( "Test" );
+		var first = group.GetOrCreateCompiler( "first" );
+		var second = group.GetOrCreateCompiler( "second" );
+		var archive = new CodeArchive { CompilerName = "first", Configuration = new Compiler.Configuration() };
+		archive.References.Add( "Sandbox.Engine" );
+		archive.References.Add( "Sandbox.System" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "public class Example { }", path: "Example.cs" ) );
+		first.UpdateFromArchive( new CodeArchive( archive.Serialize() ) );
+		await group.BuildAsync();
+		Assert.IsTrue( group.BuildResult.Success, group.BuildResult.BuildDiagnosticsString() );
+		Assert.AreEqual( 1, group.BuildResult.Output.Count );
+
+		group.Dispose();
+
+		Assert.IsNull( first.Group );
+		Assert.IsNull( second.Group );
+		Assert.IsNull( group.BuildResult.Output );
+	}
+
+	[TestMethod]
 	public async Task LegacyEngineArchiveResolvesForwardedGraphicsTypes()
 	{
 		var archive = new CodeArchive { CompilerName = "test", Configuration = new Compiler.Configuration() };

@@ -25,7 +25,10 @@ public static class LoadingView
 	/// <summary>
 	/// The title of the current loading step.
 	/// </summary>
-	public static string Title => LoadingScreen.Title;
+	public static string Title => ShaderStatus ?? LoadingScreen.Title;
+
+	/// <summary>Shader work running concurrently with the current loading step or download.</summary>
+	public static string ShaderStatus => LoadingScreen.ShaderStatus;
 
 	/// <summary>
 	/// Additional detail about the current step.

@@ -3,10 +3,16 @@ using System.IO;
 namespace Borealis.Shaders;
 
 /// <summary>
-/// A compiled shader an older engine wrote, for another resource version or ABI epoch: readable, but this engine binds only
-/// the module made from its embedded source (<see cref="IShaderModules"/>).
+/// A readable shader whose GPU record layout is incompatible. Only a prepared replacement can draw.
 /// </summary>
 public sealed class ShaderOutdatedException( string message ) : IOException( message );
+
+internal enum ShaderLoadAction
+{
+	Load,
+	ConvertPreBorealis,
+	Unsupported
+}
 
 /// <summary>
 /// A shader description shared by precompiled modules and optional content-format readers: its modes, features and
@@ -27,10 +33,20 @@ public sealed class ShaderFile
 	public const int ReservedSpecializationIdsVcsVersion = 69;
 
 
-	/// <summary>The shader ABI epoch these bindings follow (<c>VFX_ABI_CURRENT_VERSION</c>).</summary>
+	/// <summary>The shared GPU record layout. Raise only when existing SPIR-V can no longer read the structs
+	/// the renderer writes. Compiler, optimizer, header, shader logic and file-format changes are not ABI changes.</summary>
 	public const int AbiVersion = 4;
 
-	/// <summary>Oldest resource version the engine loads (<c>VFX_SHADER_RESOURCE_VERSION</c>).</summary>
+	// Only Source 2 wrote these pre-Borealis layouts (original, structured buffers, light modulators).
+	// A different archive format or an unknown ABI never grants permission to compile source.
+	internal static ShaderLoadAction Compatibility( int abi, bool source2 = false ) => (AbiVersion, abi, source2) switch
+	{
+		(4, 4, _ ) => ShaderLoadAction.Load,
+		(4, 1 or 2 or 3, true ) => ShaderLoadAction.ConvertPreBorealis,
+		_ => ShaderLoadAction.Unsupported
+	};
+
+	/// <summary>Source 2 writer version, independent of executable compatibility (<c>VFX_SHADER_RESOURCE_VERSION</c>).</summary>
 	public const int ResourceVersion = 4;
 
 	/// <summary>A name for messages: the path it was loaded from, if any.</summary>
@@ -60,6 +76,9 @@ public sealed class ShaderFile
 	/// are as written, and its stages can be compiled again from <see cref="EmbeddedSource"/>.
 	/// </summary>
 	public string Outdated { get; internal set; }
+
+	// Identity of the downloaded artifact before source conversion. Only needed for incompatible Source 2 shaders.
+	internal string PackageIdentity { get; set; }
 
 	internal Lazy<(IReadOnlyDictionary<string, string> Source, string Problem)> EmbeddedSourceReader = new( () => (null, null) );
 

@@ -29,6 +29,56 @@ public class RecordTests
 
 	static string Normal( string text ) => text.Replace( "\r\n", "\n", StringComparison.Ordinal );
 
+	// Captured from the first Borealis release. New records are fine. Existing shaders have
+	// these byte offsets, element types and table strides baked into their instructions.
+	[TestMethod]
+	public void AbiFourRecordsKeepTheirShippedLayouts()
+	{
+		Assert.AreEqual( 4, Borealis.Shaders.ShaderFile.AbiVersion, "Define compatibility for the new ABI before changing the runtime." );
+		var definitions = Compiler().ReflectRecords();
+
+		static string Describe( RecordField field )
+		{
+			var type = field.Struct ?? field.Kind.ToString().ToLowerInvariant() + (field.Components > 1 ? field.Components.ToString() : "");
+			var array = field.ArrayLength > 0 ? $"[{field.ArrayLength}]" : "";
+			return $"{field.Offset} {type} {field.Name}{array}";
+		}
+
+		void Check( string name, int stride, string fields )
+		{
+			var record = definitions.Record( name );
+			Assert.IsNotNull( record, name );
+			Assert.AreEqual( stride, record.Size, name );
+			Assert.AreEqual( fields, string.Join( "; ", record.Fields.Select( Describe ) ), name );
+		}
+
+		Check( "DrawRecord", 32, "0 uint Geometry; 4 uint VertexMaterial; 8 uint PixelMaterial; 12 uint Flags; 16 uint FirstIndex; 20 uint IndexCount; 24 int BaseVertex; 28 int IndexPage" );
+		Check( "GeometryRecord", 32, "0 uint Semantics[8]" );
+		Check( "GeometryStream", 16, "0 uint Page; 4 uint Offset; 8 uint Format; 12 uint Count" );
+		Check( "InstanceRecord", 8, "0 uint Transform; 4 uint Draw" );
+		Check( "LightingRecord", 160, "0 float4 LightmapUvScale; 16 uint LightmapTextureIndices[4]; 32 uint SecondLightmapTextureIndices[4]; 48 float4 ProbeVolumeWorldToLocal[3]; 96 float4 ProbeVolumeLayer0TextureMin; 112 float4 ProbeVolumeLayer0TextureMax; 128 float4 ProbeVolumeColor; 144 uint ProbeVolumeTextureIndices[4]" );
+		Check( "CullViewRecord", 176, "0 float4 Planes[6]; 96 float4 CameraAndThreshold; 112 uint Flags; 116 uint KeepsSmallMeshes; 120 uint SettledStamp; 124 uint RestlessStamp; 128 float4 LodCamera; 144 float LodWidth; 148 uint LodTexels; 152 uint LodMode; 156 float LodUnits; 160 uint ReceiverMask; 164 uint ReceiverMaskAt; 168 uint Reserved0; 172 uint Reserved1" );
+		Check( "ReceiverMaskHeader", 80, "0 float4 RowX; 16 float4 RowY; 32 float4 Sphere0; 48 float4 Sphere1; 64 float Margin; 68 uint Culls; 72 uint Reserved0; 76 uint Reserved1" );
+		Check( "FragmentRecord", 32, "0 float3 Center; 12 uint Draw; 16 float3 Extents; 28 uint Instance" );
+		Check( "ResidentMeshHeader", 32, "0 uint Lods; 4 float SwitchDistances[7]" );
+		Check( "ResidentMeshRecord", 32, "0 float3 Center; 12 float LodScale; 16 float3 Extents; 28 uint Transform" );
+		Check( "BatchRecord", 32, "0 uint First; 4 uint Count; 8 uint Transform; 12 uint Run; 16 uint FirstVisibility; 20 uint Moved; 24 uint Flags; 28 uint FirstVertexBit" );
+		Check( "MultiDraw", 8, "0 uint FirstSlot; 4 uint Count" );
+		Check( "ListedArguments", 16, "0 uint GroupsX; 4 uint GroupsY; 8 uint GroupsZ; 12 uint Entries" );
+		Check( "ListedFragment", 32, "0 uint Transform; 4 uint Draw; 8 uint VertexBase; 12 uint Run; 16 uint CompactRun; 20 uint Reserved0; 24 uint Reserved1; 28 uint Fragment" );
+		Check( "MeshletRun", 16, "0 uint Page; 4 uint First; 8 uint Count; 12 uint Global" );
+		Check( "MeshletRecord", 32, "0 float3 Center; 12 uint FirstTriangle; 16 float3 Extents; 28 uint TriangleCount" );
+		Check( "MeshletLocalRecord", 16, "0 uint Data; 4 uint Triangles; 8 uint Vertices; 12 uint VertexCount" );
+		Check( "LodLevel", 16, "0 uint FirstIndex; 4 uint IndexCount; 8 uint Draw; 12 uint Reserved" );
+		Check( "LodRecord", 128, "0 uint Levels; 4 uint Reserved; 8 float Errors[6]; 32 LodLevel Level[6]" );
+		Check( "HiZCandidates", 32, "0 uint GroupsX; 4 uint GroupsY; 8 uint GroupsZ; 12 uint Count; 16 uint Occluded; 20 uint OccludedIndices; 24 uint CandidateIndices; 28 uint Reserved2" );
+		Check( "HiZCandidate", 64, "0 float3 Center; 12 uint Transform; 16 float3 Extents; 28 uint Draw; 32 uint FirstIndex; 36 uint IndexCount; 40 uint BaseVertex; 44 uint VertexBase; 48 uint Fragment; 52 uint Run; 56 uint CompactRun; 60 uint Meshlets" );
+		Check( "ResidentCullItem", 32, "0 uint FirstEntry; 4 uint Entries; 8 uint Records; 12 uint EntryMap; 16 uint FirstView; 20 uint Views; 24 uint EntryRecords; 28 uint Headers" );
+		Check( "ResidentCullEntry", 8, "0 uint Batch; 4 uint Element" );
+		Check( "ResidentCullEntryRecord", 48, "0 float3 Center; 12 uint Transform; 16 float3 Extents; 28 uint Draw; 32 uint FirstIndex; 36 uint IndexCount; 40 uint BaseVertex; 44 uint Last" );
+		Check( "ResidentCullView", 32, "0 uint View; 4 uint Instances; 8 uint Commands; 12 uint Runs; 16 uint FirstInstance; 20 uint FragmentWords; 24 uint Listed; 28 uint Flags" );
+	}
+
 	/// <summary>Records.g.cs and sbox/record_offsets.slangh are what the definitions make now.</summary>
 	[TestMethod]
 	public void GeneratedFilesAreCurrent()

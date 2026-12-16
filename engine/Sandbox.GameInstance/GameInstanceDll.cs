@@ -194,6 +194,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		AssemblyEnroller?.Dispose();
 		AssemblyEnroller = null;
 
+		ReleaseNetworkCompilers();
 		CodeArchiveTable.Reset();
 		ScriptTable.Reset();
 		_initialNetworkScriptsPublished = false;

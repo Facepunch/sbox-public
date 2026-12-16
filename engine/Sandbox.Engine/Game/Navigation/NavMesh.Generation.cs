@@ -47,7 +47,7 @@ public sealed partial class NavMesh
 	private readonly TileJob[] jobs = new TileJob[MaxBuilds];
 	private int failedBuilds;
 
-	// Builders own tens of MiB of working arrays each, and a load runs one per core. They go when a navmesh is cleared (a
+	// Builders own tens of MiB of working arrays each. They go when a navmesh is cleared (a
 	// build under way then doesn't put its back), and all but IdleBuilders go once no build has started for IdleSeconds, or
 	// once a load's screen has gone (LoadEnded).
 	private static readonly ConcurrentQueue<NavBuilder> builders = new();
@@ -59,6 +59,9 @@ public sealed partial class NavMesh
 	internal static int PooledBuilders => builders.Count;
 
 	private static int MaxBuilds => Math.Max( 2, Environment.ProcessorCount - 1 );
+
+	// Loading a map overlaps tile geometry and builder scratch space with texture and model uploads.
+	internal static int TileBudget( int available, bool loadingGame ) => loadingGame ? Math.Min( available, 8 ) : available;
 
 	private static void RunBuild( TileJob job )
 	{
@@ -94,8 +97,7 @@ public sealed partial class NavMesh
 	private static bool loadEnded;
 
 	/// <summary>
-	/// A loading screen has gone. A load builds its navmesh one tile per core, and what that leaves pooled (Construct: about
-	/// 0.8 GB of builders' fields and tiles' geometry) would stay live through the collection that follows a load, only to
+	/// A loading screen has gone. Pooled builders and tile geometry would stay live through the collection that follows a load, only to
 	/// become garbage IdleSeconds later. All but <see cref="IdleBuilders"/> go now, or once the builds under way are done.
 	/// Main thread.
 	/// </summary>
@@ -356,7 +358,8 @@ public sealed partial class NavMesh
 		}
 		UpdateGeneratedLinks( work );
 
-		int taken = work.Abandoned ? 0 : work.Mesh.TakeJobs( jobs.AsSpan( 0, Math.Max( 0, MaxBuilds - work.Builds.Count ) ) );
+		var budget = TileBudget( jobs.Length, LoadingScreen.IsVisible && !Application.IsEditor && !Application.IsDedicatedServer && !Application.IsHeadless );
+		int taken = work.Abandoned ? 0 : work.Mesh.TakeJobs( jobs.AsSpan( 0, Math.Max( 0, budget - work.Builds.Count ) ) );
 
 		// Bodies are judged once per batch; a tag changed meanwhile counts from the next
 		relevantBodies.Clear();

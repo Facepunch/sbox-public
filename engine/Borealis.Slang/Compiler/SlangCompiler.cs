@@ -282,6 +282,14 @@ public sealed partial class SlangCompiler
 		set => SlangApi.MaxSessions = Math.Max( value, 1 );
 	}
 
+	/// <summary>Bound compiler memory during game loads and retire every session once the burst of work ends.</summary>
+	public static void ConfigureGameClient()
+	{
+		CompileThreads = Math.Min( CompileThreads, 2 );
+		KeepCompilerWarm = false;
+		SlangWorkers.IdleTimeout = TimeSpan.FromMilliseconds( 750 );
+	}
+
 	/// <summary>Keep one compiler session after its idle timeout. Disable for apps that rarely need new shaders.</summary>
 	public static bool KeepCompilerWarm
 	{

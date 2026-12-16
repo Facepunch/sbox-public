@@ -1637,6 +1637,8 @@ float3 EnvMapBoxMaxs(uint nEnvMap){...}
 float3 EnvMapColor(uint nEnvMap){...}
 float EnvMapFeathering(uint nEnvMap){...}
 uint EnvMapProjection(uint nEnvMap){...}
+bool EnvMapContactHardening(uint nEnvMap){...}
+float2 EnvMapSpecularLevel(uint nEnvMap,TextureCube tEnvMap,float3 vReflectionLocal,float3 vPositionLocal,float2 vLevel,float2 vRoughness){...}
 struct EnvMapBlend{
   float Distance;
   float Feathering;
@@ -1851,7 +1853,7 @@ ExtraShaderData_t GetExtraPerInstanceShaderData(uint nTransformIndexID){...}
 #include "sbox/samplers.slangh"
 #include "sbox/classes/binned_light.slangh"
 enum EnvMapFlags{
-  ProjectionBox,ProjectionSphere,ProjectionNoParallax
+  ProjectionBox,ProjectionSphere,ProjectionNoParallax,ContactHardening=0x100,
 };
 #include "sbox/view_environment.slangh"
 #define NumDynamicLights NumLights.x

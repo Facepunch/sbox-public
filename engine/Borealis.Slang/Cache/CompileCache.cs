@@ -38,7 +38,10 @@ internal static class CompileCache
 	/// before; <paramref name="salt"/> when it's known already), the file's name and its text; whether it's the layout entry.
 	/// </summary>
 	public static string Key( string slangDirectory, ShaderTier tier, string path, string text, bool layout, string salt = null ) =>
-		Hash( $"{Format}|{Identity( slangDirectory )}|{tier}{salt ?? ShaderDeclaration.CacheSalt( text )}|{Path.GetFileName( path ).ToLowerInvariant()}|{layout}|{text}" );
+		KeyForIdentity( Identity( slangDirectory ), tier, path, text, layout, salt );
+
+	internal static string KeyForIdentity( string identity, ShaderTier tier, string path, string text, bool layout, string salt = null ) =>
+		Hash( $"{Format}|{identity}|{tier}{salt ?? ShaderDeclaration.CacheSalt( text )}|{Path.GetFileName( path ).ToLowerInvariant()}|{layout}|{text}" );
 
 	/// <summary>The file an entry for <paramref name="path"/> lives in, and the prefix every entry for that file shares.</summary>
 	static (string File, string Prefix) Place( string folder, string path, string key, bool layout )

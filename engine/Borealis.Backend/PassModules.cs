@@ -74,7 +74,7 @@ public sealed partial class PassModules : IShaderModules
 	/// </summary>
 	bool StageSourcesChanged( string key, long generation )
 	{
-		if ( !stageSources.TryGetValue( key, out var known ) || known.Generation == generation ) return false;
+		if ( UseOffline || !stageSources.TryGetValue( key, out var known ) || known.Generation == generation ) return false;
 		foreach ( var (path, time, length) in known.Files )
 		{
 			var info = new FileInfo( path );
@@ -223,8 +223,8 @@ public sealed partial class PassModules : IShaderModules
 	}
 
 	/// <summary>
-	/// Stages compiling on the compile threads now (started by a draw that didn't wait, or waiting for), for loads and reports;
-	/// a mount's (<see cref="CompileMounted(string, IEnumerable{string})"/>) only once a draw has asked for it.
+	/// Outstanding shader work for the loading screen. A package mount counts from discovery through
+	/// the last prepared stage, including work no draw has requested yet.
 	/// </summary>
 	public int Compiling
 	{
@@ -232,7 +232,7 @@ public sealed partial class PassModules : IShaderModules
 		{
 			int count;
 			lock ( stages ) count = running.Values.Count( t => !t.IsCompleted && !(mountOnly.TryGetValue( t, out var p ) && !p.Urgent) );
-			return count + (prewarming is { IsCompleted: false } ? 1 : 0);
+			return count + System.Threading.Volatile.Read( ref mounting ) + (prewarming is { IsCompleted: false } ? 1 : 0);
 		}
 	}
 
@@ -243,7 +243,7 @@ public sealed partial class PassModules : IShaderModules
 	public string CacheFolder { get; set; }
 
 	/// <summary>
-	/// Load cooked shader files, rebuilding embedded source only when their format or ABI is outdated. Set false for
+	/// Load cooked shader files. Only a package mount behind the loading screen may convert pre-Borealis Source 2 shaders. Set false for
 	/// source authoring or compiler tests (<c>-no-offline-shaders</c>). Missing and corrupt current data never compile implicitly.
 	/// </summary>
 	public bool UseOffline { get; set; } = !Environment.GetCommandLineArgs().Any( a => a.Equals( "-no-offline-shaders", StringComparison.OrdinalIgnoreCase ) );
@@ -275,7 +275,8 @@ public sealed partial class PassModules : IShaderModules
 			if ( SlangCompiler.ContentRoots.Count == 0 ) SlangCompiler.ContentRoots = content.Roots.Where( r => !File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) ).ToList();
 			return compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [Path.Combine( Core, "shaders" )] )
 			{
-				CacheFolder = CacheFolder ?? Path.Combine( game, ".source2", "borealispasses" ),
+				// Package stages have their own ABI-keyed cache. Never fall through to an authoring cache from a different ABI.
+				CacheFolder = UseOffline ? null : CacheFolder ?? Path.Combine( game, ".source2", "borealispasses" ),
 				UseOffline = false,
 				// A module made from a package shader's embedded source never has a _c: told as such
 				Compiled = compile => RuntimeShaderCompiles.Record( compile.Cause == RuntimeCompileCause.NoCompiled && IsEmbedded( compile.Path ) ? compile with { Cause = RuntimeCompileCause.EmbeddedSource } : compile, Info ),
@@ -301,7 +302,7 @@ public sealed partial class PassModules : IShaderModules
 				{
 					try
 					{
-						// Warm compatible records only. Outdated shaders recover on demand, not during startup.
+						// Startup only reads current records. Package loading handles pre-Borealis Source 2 shaders.
 						if ( PrecompiledShaderArchive.IsCompiled( file ) ) Precompiled.Describe( file );
 					}
 					catch ( Exception error ) when ( error is IOException or InvalidDataException or ShaderVersionException or UnauthorizedAccessException )
@@ -412,7 +413,15 @@ public sealed partial class PassModules : IShaderModules
 
 	ShaderFile DescribePrecompiled( string compiledPath )
 	{
-		if ( PrecompiledShaderArchive.IsCompiled( compiledPath ) ) return GameShaderArchives.Load( compiledPath, path => Precompiled.Describe( path, compiledPath ), () => Path.GetDirectoryName( Core ), Info );
+		if ( PrecompiledShaderArchive.IsCompiled( compiledPath ) )
+		{
+			try { return GameShaderArchives.Load( compiledPath, path => Precompiled.Describe( path, compiledPath ), () => Path.GetDirectoryName( Core ) ); }
+			catch ( PackageShaderException e )
+			{
+				Error?.Invoke( e.Message );
+				return null;
+			}
+		}
 		if ( !File.Exists( compiledPath ) && compiledPath.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) && File.Exists( compiledPath[..^2] ) )
 			throw new InvalidDataException( $"Precompiled shader '{compiledPath}' is missing. Rebuild the shader with ShaderCompiler; runtime shader compilation is disabled." );
 		return null;
@@ -526,7 +535,7 @@ public sealed partial class PassModules : IShaderModules
 
 	/// <summary>
 	/// Whether a shader an older engine compiled (<see cref="ShaderFile.Outdated"/>, a package's) draws from a module made
-	/// from the source embedded in it (on), compiled here like any module; it draws the error shader when the module doesn't
+	/// from the source embedded in it (on), prepared during package loading. It draws the error shader when the module doesn't
 	/// compile, or with this off (<c>-no-embedded-modules</c>, for comparisons).
 	/// </summary>
 	public bool FromEmbeddedSource { get; set; } = !Environment.GetCommandLineArgs().Any( a => a.Equals( "-no-embedded-modules", StringComparison.OrdinalIgnoreCase ) );
@@ -553,11 +562,14 @@ public sealed partial class PassModules : IShaderModules
 		if ( shader?.Outdated is null || !FromEmbeddedSource ) return null;
 		if ( embedded.TryGetValue( shader, out var known ) ) return known.Value;
 		var folders = IncludeFolders();
-		var (file, report) = Conversion( shader, StandIns, folders );
+		var (file, report) = Conversion( shader, !UseOffline && StandIns, folders );
+		bool first;
+		lock ( reported ) first = reported.Add( shader.Outdated );
+		if ( first ) Info?.Invoke( $"Borealis.Vulkan: {shader.Outdated}. This package needs converted SPIR-V." );
 		Tell( report );
 		fileReports.AddOrUpdate( shader, report );
 		if ( report.Module is null ) return null;
-		return embedded.GetValue( shader, _ => new( MakeEmbedded( file, report, folders ) ) ).Value;
+		return embedded.GetValue( shader, _ => new( MakeEmbedded( file, report, folders, shader.PackageIdentity ) ) ).Value;
 	}
 
 	/// <summary>
@@ -694,7 +706,7 @@ public sealed partial class PassModules : IShaderModules
 		return [Path.Combine( Core, "shaders" ), .. SlangCompiler.ContentFolders( roots )];
 	}
 
-	PassModule MakeEmbedded( string name, ConversionReport report, IReadOnlyList<string> folders )
+	PassModule MakeEmbedded( string name, ConversionReport report, IReadOnlyList<string> folders, string identity )
 	{
 		var text = report.Module;
 		var folder = EmbeddedFolder ?? Path.Combine( Path.GetDirectoryName( Core ), ".source2", "borealisembedded" );
@@ -716,10 +728,11 @@ public sealed partial class PassModules : IShaderModules
 		lock ( embeddedPaths )
 		{
 			embeddedPaths.Add( Path.GetFullPath( path ) );
-			if ( embeddedModules.TryGetValue( path, out var weak ) && weak.TryGetTarget( out var known ) && known.Text == text ) return known;
+			if ( embeddedModules.TryGetValue( path, out var weak ) && weak.TryGetTarget( out var known ) && known.Text == text && known.PackageIdentity == identity ) return known;
 		}
 
-		var module = Kept( PassModule.FromText( path, text, folders ) );
+		var module = Kept( UseOffline ? PassModule.FromArchive( path, text, folders, null ) : PassModule.FromText( path, text, folders ) );
+		module.PackageIdentity = identity;
 		reports.AddOrUpdate( module, report );
 		lock ( embeddedPaths ) embeddedModules[path] = new( module );
 		return module;
@@ -899,6 +912,7 @@ public sealed partial class PassModules : IShaderModules
 
 			// A generic form only where a stage reads a combo at run time: otherwise it's the variant itself
 			if ( generic && !anyGeneric ) return null;
+			if ( waiting && UseOffline ) return ModuleProgram.Pending;
 			if ( generic && waiting && !waitGeneric ) return ModuleProgram.Pending;
 			if ( waiting && !generic && !Borealis( module ) && waitingHere == 0 && System.Threading.Volatile.Read( ref waitingAll ) == 0 && (System.Threading.Volatile.Read( ref unseen ) > 0 || (CompileInBackground && (!shader.ModuleOnly || (!module.MayHave( StageKind.Compute ) && (RedrawnEveryFrame.Active || module.UsesStandardSurface))))) )
 			{
@@ -1064,13 +1078,19 @@ public sealed partial class PassModules : IShaderModules
 	/// (<paramref name="asked"/>) is kept for the next run's <see cref="Prewarm"/>, and moves the stage ahead of every
 	/// background compile (<paramref name="priority"/>: a mount's or a prewarm's) when one is already queued for it.
 	/// </summary>
-	internal Task<CompiledPassStage> Start( PassModule module, StageKind kind, Dictionary<string, int> values, bool asked = true, CompilePriority priority = null, bool forMount = false )
+	internal Task<CompiledPassStage> Start( PassModule module, StageKind kind, Dictionary<string, int> values, bool asked = true, CompilePriority priority = null, bool forMount = false, Func<bool> loading = null )
 	{
 		var key = StageKey( module, kind, values );
-		if ( asked ) Remember( key, module, kind, values );
+		if ( asked && !UseOffline ) Remember( key, module, kind, values );
 		var generation = FilesGeneration;
 		lock ( stages )
 		{
+			if ( forMount && UseOffline && loading?.Invoke() == true )
+			{
+				// A draw before mount may have reported a cache miss. It must not poison the next load.
+				failed.Remove( key );
+				if ( running.TryGetValue( key, out var previous ) && previous.IsFaulted ) running.Remove( key );
+			}
 			if ( stages.ContainsKey( key ) || Failure( key ) is not null ) return null;
 			if ( running.TryGetValue( key, out var known ) )
 			{
@@ -1118,7 +1138,8 @@ public sealed partial class PassModules : IShaderModules
 			}
 
 			// Complete cache hits immediately so a draw can use the stage in this call.
-			var compile = Compiler( module ).CompilePassAsync( module, kind, values, priority );
+			var compile = UseOffline ? PackageStage( module, kind, values, priority, forMount, loading )
+				: Compiler( module ).CompilePassAsync( module, kind, values, priority );
 			if ( compile.IsCompleted ) Forward( compile, reserved );
 			else compile.ContinueWith( t => Forward( t, reserved ), TaskScheduler.Default );
 		}
@@ -1130,18 +1151,33 @@ public sealed partial class PassModules : IShaderModules
 		return reserved.Task;
 	}
 
+	// Only the mount can start a compiler job. Draws, including unseen and one-shot draws, are cache-only.
+	async Task<CompiledPassStage> PackageStage( PassModule module, StageKind kind, Dictionary<string, int> values, CompilePriority priority, bool forMount, Func<bool> loading )
+	{
+		var folder = CacheFolder ?? Path.Combine( Path.GetDirectoryName( Core ), ".source2", "borealispasses" );
+		if ( LegacyShaderCache.Load( folder, module, kind, values, out var key ) is { } cached )
+		{
+			if ( SlangCompiler.GpuDrivenGlobalsError( module, kind, values, cached.Stage ) is { } error ) throw error;
+			return cached;
+		}
+		if ( !forMount || loading?.Invoke() != true )
+			throw new ShaderCompileException( module.Path, $"No prepared {kind} SPIR-V for GPU ABI {ShaderFile.AbiVersion} ({module.KeyOf( values )}). Package conversion is only allowed on the loading screen." );
+		var compiled = await Compiler( module ).CompilePassAsync( module, kind, values, priority ).ConfigureAwait( false );
+		LegacyShaderCache.Save( folder, key, compiled );
+		return compiled;
+	}
+
 	int compilesStarted;
 
 	/// <summary>Stage compiles started here (<see cref="Start"/>), for tests.</summary>
 	internal int CompilesStarted => System.Threading.Volatile.Read( ref compilesStarted );
 
 	/// <summary>
-	/// Queues mount work in the background. Map stages take priority over other mount work, and only stages requested
-	/// by draws count toward <see cref="Compiling"/>.
+	/// Queues a stage within a tracked package mount. Map stages take priority over other mount work.
 	/// </summary>
-	internal Task<CompiledPassStage> StartForMount( PassModule module, StageKind kind, Dictionary<string, int> values, bool leads = false )
+	internal Task<CompiledPassStage> StartForMount( PassModule module, StageKind kind, Dictionary<string, int> values, bool leads = false, Func<bool> loading = null )
 	{
-		return Start( module, kind, values, asked: false, priority: leads ? CompilePriority.Leading() : CompilePriority.Background(), forMount: true );
+		return Start( module, kind, values, asked: false, priority: leads ? CompilePriority.Leading() : CompilePriority.Background(), forMount: true, loading: loading );
 	}
 
 	// Mount compiles no draw has asked for yet (their priority still background)

@@ -18,7 +18,7 @@ public sealed class Source2ShaderReader : IShaderReader
 	/// <summary>Read a Source 2 <c>.shader_c</c> from disk.</summary>
 	public static ShaderFile Load( string path ) => Read( File.ReadAllBytes( path ), path );
 
-	/// <summary>Read a shader description even when its resource version or ABI requires recompilation.</summary>
+	/// <summary>Read a shader description even when its GPU layout is incompatible.</summary>
 	public static ShaderFile ReadOutdated( byte[] data, string name = null ) => ReadCore( data, name ?? "shader", true );
 
 	/// <summary>Read a shader description from disk even when its programs require recompilation.</summary>
@@ -29,12 +29,7 @@ public sealed class Source2ShaderReader : IShaderReader
 		var shader = new ShaderFile( name );
 		var resource = ResourceFile.Read( data );
 		shader.EmbeddedSourceReader = new( () => ReadEmbeddedSource( resource ) );
-		if ( resource.ResourceVersion < ShaderFile.ResourceVersion )
-		{
-			shader.Outdated = $"{name}: shader resource version {resource.ResourceVersion}, the engine needs {ShaderFile.ResourceVersion}";
-			if ( !outdated ) throw new ShaderOutdatedException( shader.Outdated );
-		}
-
+		// The resource version describes the container. Only the stage ABI tells us if its GPU layouts match.
 		// The header and programs are in SPRV; resourcecompiler's files had them in DATA, and older Direct3D-only ones in DXBC
 		var (block, size) = resource.Has( "SPRV" ) && resource.Find( "SPRV" ).Size > 0 ? resource.Find( "SPRV" )
 			: resource.Find( "DATA" ).Size == 0 && resource.Has( "DXBC" ) ? resource.Find( "DXBC" ) : resource.Find( "DATA" );
@@ -61,10 +56,16 @@ public sealed class Source2ShaderReader : IShaderReader
 			if ( (vcs < ShaderFile.MinVcsVersion || vcs > ShaderFile.MaxVcsVersion) && type is (int)ShaderProgramType.Geometry or (int)ShaderProgramType.Hull or (int)ShaderProgramType.Domain ) continue;
 			if ( vcs < ShaderFile.MinVcsVersion || vcs > ShaderFile.MaxVcsVersion ) throw new InvalidDataException( $"{name}: VCS version {vcs}, can read {ShaderFile.MinVcsVersion}..{ShaderFile.MaxVcsVersion}" );
 			var abi = reader.Int();
-			if ( abi != ShaderFile.AbiVersion )
+			switch ( ShaderFile.Compatibility( abi, source2: true ) )
 			{
-				shader.Outdated ??= $"{name}: shader ABI epoch {abi}, expected {ShaderFile.AbiVersion}; it needs recompiling";
-				if ( !outdated ) throw new ShaderOutdatedException( shader.Outdated );
+				case ShaderLoadAction.Load:
+					break;
+				case ShaderLoadAction.ConvertPreBorealis:
+					shader.Outdated ??= $"{name}: {(ShaderProgramType)type} uses GPU layout ABI {abi}, expected {ShaderFile.AbiVersion} (resource {resource.ResourceVersion})";
+					if ( !outdated ) throw new ShaderOutdatedException( shader.Outdated );
+					break;
+				default:
+					throw new InvalidDataException( $"{name}: {(ShaderProgramType)type} has unsupported GPU layout ABI {abi}, expected {ShaderFile.AbiVersion}." );
 			}
 
 			shader.VcsVersion = vcs;
@@ -95,6 +96,7 @@ public sealed class Source2ShaderReader : IShaderReader
 
 			shader.Programs[type] = ShaderProgramReader.Read( shader, (ShaderProgramType)type, reader, start, vcs, programCount );
 		}
+		if ( shader.Outdated is not null ) shader.PackageIdentity = Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( data ) );
 		return shader;
 	}
 

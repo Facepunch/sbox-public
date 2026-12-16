@@ -128,6 +128,20 @@ public static class OfflineShaders
 		return CompileArchive( compiler, source, null, Path.Combine( game, "core", "shaders" ), log );
 	}
 
+	internal static bool RestrictClientCompiles
+	{
+		get => SlangWorkers.RestrictClientCompiles;
+		set => SlangWorkers.RestrictClientCompiles = value;
+	}
+
+	// Shader.CompileAsync and Shader.CompileFileAsync share this scope. It ends before
+	// the caller loads the result, so rendering cannot inherit permission to compile.
+	internal static async Task<OfflineResult> CompileForGameCodeAsync( string game, string source, Action<string> log )
+	{
+		SlangWorkers.Client.Value = new( FromGameCode: true );
+		return await CompileGameShaderAsync( game, source, log ).ConfigureAwait( false );
+	}
+
 	/// <summary>The complete shader set used by the desktop drawing tier.</summary>
 	public static IReadOnlyList<string> DrawingShaders { get; } = Array.AsReadOnly( new[]
 	{
@@ -210,7 +224,9 @@ public static class OfflineShaders
 			var declaration = ShaderDeclaration.Parse( ShaderFormat.ModuleText( source, File.ReadAllText( source ) ) );
 			if ( declaration.Kind == ShaderModuleKind.Pass )
 			{
-				await PassModules.ExportPrecompiled( compiler, source, output, shaderFolder, sources ).ConfigureAwait( false );
+				var module = PassModule.Read( Path.GetFullPath( source ), compiler.IncludeFolders );
+				await PassModules.ExportPrecompiled( source, output, sources, module,
+					( stage, kind, values ) => compiler.CompilePassAsync( stage, kind, values ) ).ConfigureAwait( false );
 			}
 			else
 			{
@@ -237,7 +253,7 @@ public static class OfflineShaders
 		return Convert.ToHexString( SHA256.HashData( stream ) );
 	}
 
-	static void WriteAtomic( string path, byte[] data )
+	internal static void WriteAtomic( string path, byte[] data )
 	{
 		Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) ) );
 		var temporary = path + "." + Guid.NewGuid().ToString( "N" ) + ".tmp";
@@ -300,16 +316,17 @@ public static class OfflineShaders
 
 	/// <summary>
 	/// <see cref="CompileGameShaderAsync"/> for every <c>.shader</c> (Slang or VFX) under a game project's folder <paramref name="folder"/>
-	/// (its assets), a few at a time. Returns how many didn't fully compile. <paramref name="finished"/> is told each shader
+	/// (its assets), up to <paramref name="maxConcurrentSources"/> at a time. Returns how many didn't fully compile. <paramref name="finished"/> is told each shader
 	/// that compiled or failed, with what its compile logged: <paramref name="log"/> has every shader's lines interleaved.
 	/// </summary>
-	public static async Task<int> CompileGameShadersAsync( string game, string folder, Action<string> log, Action<string, OfflineResult, IReadOnlyList<string>> finished = null, CancellationToken cancel = default )
+	public static async Task<int> CompileGameShadersAsync( string game, string folder, Action<string> log, int maxConcurrentSources,
+		Action<string, OfflineResult, IReadOnlyList<string>> finished = null, CancellationToken cancel = default )
 	{
 		if ( !Directory.Exists( folder ) ) return 0;
 		var sources = ModuleSources( folder ).Where( f => !IsHidden( folder, f ) ).ToList();
 		RemoveStaleCompiles( sources.Select( Path.GetDirectoryName ), log );
 		var failed = 0;
-		using var gate = new SemaphoreSlim( Math.Max( 1, Environment.ProcessorCount / 4 ) );
+		using var gate = new SemaphoreSlim( maxConcurrentSources, maxConcurrentSources );
 		await Task.WhenAll( sources.Select( async s =>
 		{
 			await gate.WaitAsync( cancel ).ConfigureAwait( false );

@@ -96,8 +96,12 @@ public class CompileGroup : IDisposable
 	/// </summary>
 	public void Dispose()
 	{
-		_compilers.Clear();
+		// Each compiler removes itself. Leaving it for finalization keeps its Roslyn state alive through the next GC.
+		foreach ( var compiler in _compilers.ToArray() )
+			compiler.Dispose();
+
 		_recompileList.Clear();
+		BuildResult = default;
 
 		log.Trace( "Dispose" );
 	}

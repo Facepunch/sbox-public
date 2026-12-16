@@ -19,6 +19,8 @@ public sealed partial class PassModule
 	/// <summary>Its text.</summary>
 	public string Text { get; }
 
+	internal string PackageIdentity { get; set; }
+
 	readonly System.Collections.Concurrent.ConcurrentDictionary<StageKind, string> stageTexts = new();
 
 	/// <summary>
@@ -280,7 +282,7 @@ public sealed partial class PassModule
 		return module.stages;
 	}
 
-	void ReadDeclarations( byte[] bytes )
+	internal void ReadDeclarations( byte[] bytes )
 	{
 		using var r = new BinaryReader( new MemoryStream( bytes, writable: false ) );
 		List<PassCombo> Combos()
@@ -332,6 +334,20 @@ public sealed partial class PassModule
 		var names = new HashSet<string>( StringComparer.Ordinal );
 		for ( int i = r.ReadInt32(); i > 0; i-- ) names.Add( r.ReadString() );
 		bindingNames = names;
+	}
+
+	// Reconstruct material declarations from shipped reflection. Never run Slang to reflect a cooked surface.
+	internal static PassModule FromArchive( string path, string text, IReadOnlyList<string> folders, MaterialLayout layout, bool pass = false )
+	{
+		var paths = SlangCompiler.WithPackage( folders, SlangCompiler.PackageFolders( path ) );
+		if ( layout is not null && ShaderDeclaration.Parse( text ).HasMaterial && !SurfaceDeclarations.HasOwnBlock( path, text ) )
+		{
+			var includes = LegacyShaders.With( paths );
+			var block = SurfaceDeclarations.Generate( layout, System.IO.Path.GetFileNameWithoutExtension( path ),
+				name => SurfaceDeclarations.ReadInclude( name, includes ) );
+			text += "\n#if " + SurfaceDeclarations.BlockDefine + "\n" + block + "#endif\n";
+		}
+		return new PassModule( path, text, paths, generateGpuDriven: pass && !PassConverter.IsFromEmbedded( text ) ) { SurfaceLayout = layout };
 	}
 
 	/// <summary>Read the module at <paramref name="path"/>, finding its includes beside it and in <paramref name="searchPaths"/>.</summary>

@@ -431,8 +431,8 @@ internal class GameInstance : IGameInstance
 			}
 		};
 
-		// The editor's asset system compiles shaders
-		if ( !Application.IsEditor && !Application.IsHeadless )
+		// Only development clients hotload shader source. Retail clients consume cooked packages.
+		if ( !Application.IsRetail && !Application.IsEditor && !Application.IsHeadless )
 		{
 			Sandbox.Engine.Shaders.ShaderHotload.Watch( FileSystem.Mounted );
 		}

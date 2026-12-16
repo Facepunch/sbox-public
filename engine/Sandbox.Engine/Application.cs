@@ -132,14 +132,6 @@ public static class Application
 	/// </summary>
 	public static bool IsVR => VRSystem.IsActive; // garry: I think this is right? But feels like this should be set at startup and never change?
 
-	/// <summary>
-	/// Slang global sessions the editor compiles shaders on at most (the game and the offline shader build keep theirs). Each
-	/// holds its own copy of Slang's core module, about 250 MB, kept while the editor runs: destroying an idle session can crash
-	/// a compile reflecting on another thread (<c>spReflection_ToJson</c>). Once that race is fixed, idle sessions give their
-	/// memory back and this cap can go.
-	/// </summary>
-	internal const int EditorCompileThreads = 4;
-
 	internal static void Initialize( bool dedicated, bool headless, bool toolsMode, bool testMode, bool isRetail )
 	{
 		if ( IsInitialized )
@@ -157,8 +149,10 @@ public static class Application
 		// The game window's render thread takes a core of its own: the job workers leave it one
 		if ( !dedicated && !testMode && !headless && !toolsMode && BorealisVulkanFrameThread.Draws ) JobDispatcher.Workers.ReserveForRenderThread();
 
-		// The editor compiles shaders on at most EditorCompileThreads Slang sessions, before its first compile
-		if ( toolsMode ) Borealis.Slang.SlangCompiler.CompileThreads = Math.Min( Borealis.Slang.SlangCompiler.CompileThreads, EditorCompileThreads );
+		// Retail workers accept explicit game source or a job owned by the current loading screen.
+		if ( isRetail && !toolsMode && !dedicated && !testMode ) Borealis.Backend.OfflineShaders.RestrictClientCompiles = true;
+
+		if ( !toolsMode && !dedicated && !headless && !testMode ) Borealis.Slang.SlangCompiler.ConfigureGameClient();
 		IsBenchmark = Environment.GetEnvironmentVariable( "SBOX_MODE" ) == "BENCHMARK";
 		LocalInstanceId = CommandLine.GetSwitchInt( "+instanceid", 1 );
 	}

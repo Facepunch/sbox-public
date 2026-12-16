@@ -3,10 +3,10 @@ using Borealis.Content;
 using Borealis.ShaderRuntime;
 using Borealis.Shaders;
 using Borealis.Slang;
+using PackageCache = Borealis.Backend.LegacyShaderCache;
 using System.Buffers.Binary;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 
 namespace BorealisVulkanTests;
@@ -17,24 +17,178 @@ namespace BorealisVulkanTests;
 public class GameShaderArchiveTests
 {
 	[TestMethod]
-	public void OnlyVersionMismatchEntersTheUpgradePath()
+	public void ShippedMountsLoadTheirOwnSpirv()
 	{
-		var calls = 0;
-		string Upgrade() { calls++; return "replacement"; }
-		Assert.AreEqual( "current", GameShaderArchives.ReadVersioned( "current", path => path, Upgrade ) );
-		Assert.AreEqual( 0, calls );
-		Assert.ThrowsException<InvalidDataException>( () => GameShaderArchives.ReadVersioned<string>( "corrupt", _ => throw new InvalidDataException(), Upgrade ) );
-		Assert.ThrowsException<FileNotFoundException>( () => GameShaderArchives.ReadVersioned<string>( "missing", _ => throw new FileNotFoundException(), Upgrade ) );
-		Assert.ThrowsException<KeyNotFoundException>( () => GameShaderArchives.ReadVersioned<string>( "missing variant", _ => throw new KeyNotFoundException(), Upgrade ) );
-		Assert.AreEqual( 0, calls, "Content failures must never invoke a compiler." );
-		Assert.AreEqual( "replacement", GameShaderArchives.ReadVersioned( "old", path => path == "old" ? throw new ShaderVersionException( path, "format" ) : path, Upgrade ) );
-		Assert.AreEqual( 1, calls );
+		var core = ContentFiles.FindGame().Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		var mounts = Path.Combine( Path.GetDirectoryName( core ), "mounts" );
+		if ( !Directory.Exists( mounts ) ) Missing.Content( "No shipped mounts" );
+		var files = Directory.GetFiles( mounts, "*.shader_c", SearchOption.AllDirectories );
+		if ( files.Length == 0 ) Missing.Content( "No shipped mount shaders" );
+		var counts = SlangCompiler.Counts;
+		foreach ( var file in files )
+		{
+			var shader = GameShaderArchives.Load( file, PrecompiledShaderArchive.Load,
+				() => throw new AssertFailedException( $"{file} must be cooked by the mount build." ) );
+			Assert.IsTrue( shader.Surface is not null || shader.Programs.Any( p => p.Variants.Any( v => v.Stage?.Spirv is { Length: > 0 } ) ), file );
+		}
+		Assert.AreEqual( counts, SlangCompiler.Counts );
 	}
 
 	[TestMethod]
-	[DataRow( "format" )]
-	[DataRow( "abi" )]
-	public async Task OutdatedShaderUpgradesEmbeddedModuleAndLocalIncludeOnce( string mismatch )
+	[DataRow( false )]
+	[DataRow( true )]
+	public async Task VersionSevenReusesArchivedSpirvWithoutSlang( bool surface )
+	{
+		var core = ContentFiles.FindGame().Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		var game = Path.GetDirectoryName( core );
+		var folder = Directory.CreateTempSubdirectory( "borealis-v7-" ).FullName;
+		try
+		{
+			var source = Path.Combine( folder, "legacy.shader" );
+			var shaders = Path.Combine( core, "shaders" );
+			var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] ) { CacheFolder = Path.Combine( folder, "cache" ), UseOffline = false };
+			File.WriteAllText( source, surface ? """
+				import sbox.surface.v1;
+				[VertexLayout( VertexLayout.Standard )]
+				public struct Legacy : ISurface
+				{
+					public float Roughness;
+					public void Evaluate( SurfaceInput i, inout SurfaceOutput o ) { o.Roughness = Roughness; }
+				}
+				""" : """
+				#include "sbox/pass.slangh"
+				Mode( Default );
+				RWStructuredBuffer<uint> g_Output : register(u0);
+				[shader("compute")]
+				[numthreads(1,1,1)]
+				void MainCs() { g_Output[0] = 42; }
+				""" );
+			var messages = new List<string>();
+			var file = source + "_c";
+			Assert.AreEqual( OfflineResult.Compiled, await compiler.CompileCacheAsync( source, file, messages.Add, [PassModules.NoVertexWaves] ), string.Join( "\n", messages ) );
+			var before = surface ? compiler.CompileSurface( source ).Pass( ShaderPasses.Forward ).Pixel.Spirv
+				: compiler.CompilePass( PassModule.Read( source, [shaders] ), StageKind.Compute, new Dictionary<string, int>() ).Stage.Spirv;
+			var original = File.ReadAllBytes( file );
+			File.Delete( source );
+			var counts = SlangCompiler.Counts;
+			var runtime = GameShaderArchives.Load( file, PrecompiledShaderArchive.Load, () => game, Path.Combine( folder, "upgrades" ) );
+			var after = surface ? runtime.Surface.Pass( ShaderPasses.Forward ).Pixel.Spirv
+				: runtime.Programs.Single().Variants.Single().Stage.Spirv;
+			CollectionAssert.AreEqual( before, after );
+			if ( surface ) Assert.IsNotNull( runtime.Surface.Metadata );
+			Assert.AreEqual( counts, SlangCompiler.Counts );
+			CollectionAssert.AreEqual( original, File.ReadAllBytes( file ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	public async Task VersionSevenVertexWithoutWaveOperationsWorksOnBothDeviceTypes()
+	{
+		var core = ContentFiles.FindGame().Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		var game = Path.GetDirectoryName( core );
+		var folder = Directory.CreateTempSubdirectory( "borealis-v7-vertex-" ).FullName;
+		try
+		{
+			var source = Path.Combine( folder, "legacy.shader" );
+			var shaders = Path.Combine( core, "shaders" );
+			var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] ) { CacheFolder = Path.Combine( folder, "cache" ), UseOffline = false };
+			File.WriteAllText( source, """
+				#include "sbox/pass.slangh"
+				Mode( Forward, S_MODE_FORWARD );
+				StaticCombo( S_MODE_FORWARD, 0..1, Sys( VS ) );
+				[shader("vertex")]
+				float4 MainVs( uint id : SV_VertexID ) : SV_Position { return float4( id, 0, 0, 1 ); }
+				[shader("pixel")]
+				float4 MainPs() : SV_Target0 { return 1; }
+				""" );
+			var file = source + "_c";
+			var messages = new List<string>();
+			Assert.AreEqual( OfflineResult.Compiled, await compiler.CompileCacheAsync( source, file, messages.Add ), string.Join( "\n", messages ) );
+			File.Delete( source );
+			var counts = SlangCompiler.Counts;
+			byte[] Read( bool waves )
+			{
+				var runtime = new PrecompiledShaderModules( waves );
+				var shader = GameShaderArchives.Load( file, runtime.Describe, () => game, Path.Combine( folder, "upgrades" ) );
+				var program = runtime.Compile( shader, shader.Modes.Single(), [], null, null );
+				Assert.IsNotNull( program.Pixel.Spirv, "Mode settings for the vertex stage must not change the archived pixel key." );
+				return program.Vertex.Spirv;
+			}
+			CollectionAssert.AreEqual( Read( true ), Read( false ) );
+			Assert.AreEqual( counts, SlangCompiler.Counts );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	public void PackageCacheMigratesTheReleaseKeyWithoutConsultingChangedHeaders()
+	{
+		var folder = Directory.CreateTempSubdirectory( "borealis-package-cache-" ).FullName;
+		try
+		{
+			const StageKind kind = StageKind.Compute;
+			var path = Path.Combine( folder, "effect.0123456789abcdef.shader" );
+			var module = PassModule.FromText( path, "[shader(\"compute\")] void MainCs() {}" );
+			module.PackageIdentity = "original-package";
+			var values = new Dictionary<string, int> { ["D_TEST"] = 1 };
+			var stage = SlangCompiler.StageKey( module, kind, values, out _ );
+			var old = PassCache.Place( folder, stage, module, legacy: true );
+			var key = PassCache.KeyForIdentity( "41:slang 2026.14:v2026.3 vulkan1.2 scalar r1:" + SpirvOptimizer.DefaultRecipe, stage, module );
+			var compiled = new CompiledPassStage { Stage = new CompiledStage { Stage = kind, Entry = "MainCs", Bindings = [], Inputs = [], Spirv = [3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] } };
+			var header = Path.Combine( folder, "lighting.slangh" );
+			File.WriteAllText( header, "changed" );
+			var bytes = ShaderCacheFile.Write( key, [(header, CompileCache.Hash( "old" ))], w => ShaderBinary.WritePassStage( w, compiled ) );
+			File.WriteAllBytes( old, bytes );
+			Assert.IsFalse( ShaderCacheFile.TryRead( bytes, key, name => name, ( r, d ) => ShaderBinary.ReadPassStage( r, d, false ), out _ ), "Editor must still invalidate." );
+			var migrated = PackageCache.Load( folder, module, kind, values, out var runtimeKey );
+			Assert.IsNotNull( migrated );
+			File.Delete( old );
+			var updated = PassModule.FromText( path, module.Text + " // new converter" );
+			updated.PackageIdentity = module.PackageIdentity;
+			Assert.IsNotNull( PackageCache.Load( folder, updated, kind, values, out _ ) );
+			Assert.AreNotEqual( runtimeKey, PackageCache.Key( module, kind, values, ShaderFile.AbiVersion + 1 ) );
+			Assert.IsNull( PackageCache.Load( folder, module, kind, new Dictionary<string, int>(), out _ ) );
+			updated.PackageIdentity = "other-package";
+			Assert.IsNull( PackageCache.Load( folder, updated, kind, values, out _ ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public async Task RetailWorkersRejectUnscopedAndExpiredJobs( bool queuedDuringLoad )
+	{
+		var ran = false;
+		var previous = Borealis.Slang.Native.SlangWorkers.Client.Value;
+		var required = Borealis.Slang.Native.SlangWorkers.RestrictClientCompiles;
+		try
+		{
+			Borealis.Slang.Native.SlangWorkers.RestrictClientCompiles = true;
+			Borealis.Slang.Native.SlangWorkers.Client.Value = new( BeginLoad: queuedDuringLoad ? () => null : null );
+			var queued = Borealis.Slang.Native.SlangWorkers.Run( () => ran = true, null );
+			await Assert.ThrowsExceptionAsync<ShaderCompileException>( async () => await queued );
+			Assert.IsFalse( ran );
+		}
+		finally
+		{
+			Borealis.Slang.Native.SlangWorkers.Client.Value = previous;
+			Borealis.Slang.Native.SlangWorkers.RestrictClientCompiles = required;
+		}
+	}
+
+	[TestMethod]
+	public async Task CookedArchivesNeverCompileEmbeddedSource()
 	{
 		var content = ContentFiles.FindGame();
 		var core = content.Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
@@ -61,80 +215,44 @@ public class GameShaderArchiveTests
 			var log = new List<string>();
 			Assert.AreEqual( OfflineResult.Compiled, await OfflineShaders.CompileArchive( compiler, source, null, shaderFolder, log.Add ), string.Join( "\n", log ) );
 			var compiled = source + "_c";
-			var current = new PrecompiledShaderModules();
-			var expected = current.Describe( compiled );
-			var expectedSpirv = current.Compile( expected, expected.Modes.Single(), [], null, null ).Compute.Spirv;
 			File.Delete( source );
 			File.Delete( include );
 
-			var untouched = Path.Combine( folder, "must-not-be-created" );
-			Assert.IsNotNull( GameShaderArchives.Load( compiled, new PrecompiledShaderModules().Describe,
-				() => throw new AssertFailedException( "Current shaders must not initialize upgrade services." ), log.Add, untouched ) );
-			Assert.IsFalse( Directory.Exists( untouched ) );
+			var counts = SlangCompiler.Counts;
+			string NoRepack() => throw new AssertFailedException( "Only format 7 needs repacking." );
+			Assert.IsNotNull( GameShaderArchives.Load( compiled, PrecompiledShaderArchive.Load, NoRepack ) );
+			var bytes = File.ReadAllBytes( compiled );
+			var header = 16 + BinaryPrimitives.ReadInt32LittleEndian( bytes.AsSpan( 12 ) );
+			var payload = header + 40;
+			var errors = new List<string>();
+			var passes = new PassModules( null, content, null ) { UseOffline = true, Error = errors.Add };
 
-			var outdated = File.ReadAllBytes( compiled );
-			if ( mismatch == "format" ) BinaryPrimitives.WriteInt32LittleEndian( outdated.AsSpan( 4 ), PrecompiledShaderArchive.Version + 1 );
-			else
+			async Task Reject( string reason )
 			{
-				var runtimeHeader = 16 + BinaryPrimitives.ReadInt32LittleEndian( outdated.AsSpan( 12 ) );
-				var payload = runtimeHeader + 40;
-				BinaryPrimitives.WriteInt32LittleEndian( outdated.AsSpan( payload ), ShaderFile.AbiVersion + 1 );
-				SHA256.HashData( outdated.AsSpan( payload ) ).CopyTo( outdated.AsSpan( runtimeHeader + 8, 32 ) );
-			}
-			File.WriteAllBytes( compiled, outdated );
-			Assert.ThrowsException<ShaderVersionException>( () => new PrecompiledShaderModules().Describe( compiled ), "The desktop reader never rebuilds." );
-			var upgrades = Path.Combine( folder, "upgrades" );
-			// A temporary IO failure must not poison this shader's upgrade for the rest of the process.
-			File.WriteAllText( upgrades, "blocked cache directory" );
-			Assert.ThrowsException<IOException>( () => GameShaderArchives.Load( compiled, new PrecompiledShaderModules().Describe, () => game, log.Add, upgrades ) );
-			File.Delete( upgrades );
-			log.Clear();
-			string replacement = null;
-			var runtime = new PrecompiledShaderModules();
-			var restored = GameShaderArchives.Load( compiled, path => { replacement = path; return runtime.Describe( path, compiled ); }, () => game, log.Add, upgrades );
-			Assert.IsNotNull( restored );
-			Assert.AreEqual( compiled, restored.Name, "The cached executable keeps its original resource identity." );
-			Assert.AreNotEqual( compiled, replacement );
-			Assert.IsTrue( replacement.StartsWith( upgrades, StringComparison.OrdinalIgnoreCase ) );
-			CollectionAssert.AreEqual( expectedSpirv, runtime.Compile( restored, restored.Modes.Single(), [], null, null ).Compute.Spirv );
-			CollectionAssert.AreEqual( outdated, File.ReadAllBytes( compiled ), "Downloaded artifacts remain untouched." );
-			Assert.IsFalse( File.Exists( source ) );
-			Assert.IsFalse( File.Exists( include ) );
-			Assert.AreEqual( 1, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ) );
-			var stamp = File.GetLastWriteTimeUtc( replacement );
-			Assert.AreSame( restored, GameShaderArchives.Load( compiled, path => runtime.Describe( path, compiled ), () => game, log.Add, upgrades ) );
-			Assert.AreEqual( stamp, File.GetLastWriteTimeUtc( replacement ) );
-			Assert.AreEqual( 1, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "Repeated loads reuse the replacement." );
-
-			// Damage only the derived executable, then reload with a fresh runtime reader.
-			File.WriteAllBytes( replacement, [1, 2, 3] );
-			var repairedRuntime = new PrecompiledShaderModules();
-			var repaired = GameShaderArchives.Load( compiled, path => repairedRuntime.Describe( path, compiled ), () => game, log.Add, upgrades );
-			CollectionAssert.AreEqual( expectedSpirv, repairedRuntime.Compile( repaired, repaired.Modes.Single(), [], null, null ).Compute.Spirv );
-			CollectionAssert.AreEqual( outdated, File.ReadAllBytes( compiled ), "Repair must not modify the downloaded artifact." );
-			Assert.AreEqual( 2, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ) );
-
-			// Independent builders bypass the process-local Lazy dictionary, as separate clients do.
-			var sharedFolder = Path.Combine( folder, "shared-upgrade" );
-			var concurrentLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
-			async Task<string[]> BuildTogether() => await Task.WhenAll( Enumerable.Range( 0, 4 ).Select( _ => Task.Run( () =>
-				GameShaderArchives.Build( compiled, outdated, sharedFolder, game, EngineFolders.NativeIn( game ), concurrentLog.Enqueue ) ) ) );
-			for ( var attempt = 0; attempt < 2; attempt++ )
-			{
-				var outputs = await BuildTogether();
-				Assert.AreEqual( 1, outputs.Distinct().Count() );
-				Assert.IsNotNull( PrecompiledShaderArchive.Load( outputs[0] ) );
-				Assert.AreEqual( attempt + 1, concurrentLog.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "only one builder cooks a missing or damaged shared archive" );
-				if ( attempt == 0 ) File.WriteAllBytes( outputs[0], [1, 2, 3] );
+				File.WriteAllBytes( compiled, bytes );
+				var error = Assert.ThrowsException<PackageShaderException>( () => GameShaderArchives.Load( compiled, PrecompiledShaderArchive.Load, NoRepack ) );
+				StringAssert.Contains( error.Message, reason );
+				errors.Clear();
+				var result = await passes.CompileMounted( "Test", [compiled], () => true, () => throw new AssertFailedException( "Archive started Slang" ) );
+				Assert.AreEqual( 0, result.Stages );
+				StringAssert.Contains( errors.Single(), reason );
+				Assert.AreEqual( counts, SlangCompiler.Counts );
 			}
 
-			var corruptSource = outdated.ToArray();
-			var sourceAt = corruptSource.AsSpan().IndexOf( Encoding.UTF8.GetBytes( "IncludedValue" ) );
-			Assert.IsTrue( sourceAt >= 0 && sourceAt < 16 + BinaryPrimitives.ReadInt32LittleEndian( corruptSource.AsSpan( 12 ) ), "Local source is embedded in the stable envelope." );
-			corruptSource[sourceAt] ^= 1;
-			File.WriteAllBytes( compiled, corruptSource );
-			Assert.ThrowsException<InvalidDataException>( () => GameShaderArchives.Load( compiled, new PrecompiledShaderModules().Describe, () => game, log.Add, upgrades ) );
-			Assert.AreEqual( 2, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "Damaged embedded source must not be compiled." );
+			// Even an ABI known to the Source 2 converter is unsupported in a cooked Borealis archive.
+			foreach ( var abi in new[] { 0, 1, 2, 3, 5 } )
+			{
+				BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( payload ), abi );
+				SHA256.HashData( bytes.AsSpan( payload ) ).CopyTo( bytes.AsSpan( header + 8, 32 ) );
+				await Reject( $"incompatible ABI {abi}" );
+			}
+			BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 4 ), PrecompiledShaderArchive.Version + 1 );
+			await Reject( "incompatible format" );
+			BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 4 ), PrecompiledShaderArchive.Version );
+			bytes[payload] ^= 1;
+			File.WriteAllBytes( compiled, bytes );
+			Assert.ThrowsException<InvalidDataException>( () => GameShaderArchives.Load( compiled, PrecompiledShaderArchive.Load, NoRepack ) );
+			Assert.AreEqual( counts, SlangCompiler.Counts );
 		}
 		finally
 		{

@@ -55,7 +55,7 @@ internal static class EditorContentBuild
 	/// <summary>
 	/// Memory left free beside the compiles: one that runs in the editor's process and fails to allocate ends the editor.
 	/// </summary>
-	const long MemoryReserve = 3L << 30;
+	internal const long MemoryReserve = 3L << 30;
 
 	public static bool IsBuilding => building;
 
@@ -309,7 +309,7 @@ internal static class EditorContentBuild
 	/// <summary>
 	/// Physical memory free system wide and commit this process can still make. Unknown, so unlimited, off Windows.
 	/// </summary>
-	static (long Physical, long Commit) AvailableMemory()
+	internal static (long Physical, long Commit) AvailableMemory()
 	{
 		var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
 		if ( !OperatingSystem.IsWindows() || !GlobalMemoryStatusEx( ref status ) ) return (long.MaxValue, long.MaxValue);

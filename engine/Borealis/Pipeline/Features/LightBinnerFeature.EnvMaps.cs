@@ -31,10 +31,10 @@ internal sealed partial class LightBinnerFeature
 		public Vector4 NormalizationSH;
 
 		/// <summary>
-		/// The cubemap's bindless index, flags (its <see cref="EnvMapProjection"/> and <see cref="EnvMapFlags"/>), priority
-		/// (sorting only), unused.
+		/// Keep projection alone in y. Shipped SPIR-V compares the entire word against Sphere.
+		/// Additional flags occupy the previously unused w word.
 		/// </summary>
-		public uint CubemapIndex, Flags, Priority, Unused;
+		public uint CubemapIndex, Projection, Priority, Flags;
 
 		public const int NativeSize = 128;
 
@@ -129,7 +129,8 @@ internal sealed partial class LightBinnerFeature
 			BoxMins = new( bounds.Mins, 0 ),
 			BoxMaxs = new( bounds.Maxs, 0 ),
 			Color = new( tint.r, tint.g, tint.b, envMap.Feathering ),
-			Flags = (uint)envMap.Projection | (envMap.ContactHardening ? (uint)EnvMapFlags.ContactHardening : 0),
+			Projection = (uint)envMap.Projection,
+			Flags = envMap.ContactHardening ? (uint)EnvMapFlags.ContactHardening : 0,
 
 			// Offset because it's unsigned, and flipped so higher priority sorts first
 			Priority = PriorityKey( envMap.Priority ),

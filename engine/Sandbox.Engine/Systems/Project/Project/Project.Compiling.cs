@@ -169,7 +169,7 @@ public partial class Project
 			}
 
 			// A typed class per Slang surface in the project's assets, from its reflection, carried in the archive
-			if ( HasAssetsPath() )
+			if ( HasAssetsPath() && (Config.Type != "mount" || Application.IsEditor) )
 			{
 				var assets = GetAssetsPath();
 				Compiler.AdditionalFilesProvider = () => SurfaceDescriptions( assets );

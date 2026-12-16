@@ -72,6 +72,10 @@ internal static partial class GameShaders
 		if ( !fileSystem.FileExists( relativePath ) )
 			throw new FileNotFoundException( $"Couldn't find {path}", path );
 
+		if ( !Application.IsEditor && (Mounting.MountUtility.IsMountPath( path ) ||
+			Borealis.Backend.GameShaderArchives.IsShippedMount( EngineFileSystem.Root.GetFullPath( "/" ), fileSystem.GetFullPath( relativePath ) )) )
+			throw new ShaderCompileException( path, ["Mount shaders must be precompiled with build-mount."] );
+
 		// A .shader written in Slang compiles with Slang, with the Slang files beside it for its imports; a VFX one as the
 		// standalone module it makes, its own includes expanded into it
 		var text = fileSystem.ReadAllText( relativePath );
@@ -93,17 +97,7 @@ internal static partial class GameShaders
 		if ( IsSlang( source ) )
 			return await CompileSlang( $"anonymous/slang_{Interlocked.Increment( ref anonymousCount )}.shader", source, [], token );
 
-		var relativePath = $"anonymous/{Interlocked.Increment( ref anonymousCount )}.shader";
-		var fileSystem = SourceFileSystem( relativePath, source );
-
-		try
-		{
-			return await CompileSlang( relativePath, Converted( fileSystem, relativePath, relativePath ), [], token );
-		}
-		finally
-		{
-			fileSystem.Dispose();
-		}
+		return await CompileSource( $"anonymous/{Interlocked.Increment( ref anonymousCount )}.shader", source, token );
 	}
 
 	/// <summary>

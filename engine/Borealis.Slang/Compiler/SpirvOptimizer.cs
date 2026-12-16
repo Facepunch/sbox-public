@@ -15,7 +15,7 @@ namespace Borealis.Slang;
 internal static unsafe class SpirvOptimizer
 {
 	/// <summary>vfx's default recipe: Slang's own default-level passes, then spirv-opt's size passes.</summary>
-	const string DefaultRecipe = "--wrap-opkill --eliminate-dead-branches --merge-return --inline-entry-points-exhaustive --eliminate-dead-functions " +
+	internal const string DefaultRecipe = "--wrap-opkill --eliminate-dead-branches --merge-return --inline-entry-points-exhaustive --eliminate-dead-functions " +
 		"--eliminate-dead-code-aggressive --private-to-local --scalar-replacement=100 --ccp --simplify-instructions --convert-local-access-chains " +
 		"--eliminate-local-single-block --eliminate-dead-code-aggressive --vector-dce -Os";
 

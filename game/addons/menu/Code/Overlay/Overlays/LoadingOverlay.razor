@@ -323,6 +323,9 @@
     {
         get
         {
+            // Downloads own the headline and percentage. Keep simultaneous shader work visible underneath.
+            if ( LoadingView.ShaderStatus is { } shaders ) return ShowBar ? shaders : null;
+
             if ( ShowBar )
             {
                 _detailFor = null;
