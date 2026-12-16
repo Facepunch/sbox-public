@@ -5,6 +5,18 @@ public class ConsoleOverlay : Panel
 	[MenuConVar( "consoleoverlay", Help = "Enable the console to draw at the top of the screen all the time", Saved = true )]
 	public static bool ConsoleOverlayEnabled { get; set; }
 
+	[MenuConVar( "console_enabled", Help = "Master switch for the console: when off, the console window can't be opened and no console messages are drawn", Saved = true )]
+	public static bool ConsoleEnabled { get; set; } = true;
+
+	public static bool IsConsoleEnabled
+	{
+		get
+		{
+			var value = MenuUtility.GetConsoleVariable( "console_enabled" );
+			return !string.Equals( value, "False", StringComparison.OrdinalIgnoreCase ) && value != "0";
+		}
+	}
+
 	internal Panel Output;
 
 	public ConsoleOverlay()
@@ -15,6 +27,9 @@ public class ConsoleOverlay : Panel
 
 	private void OnConsoleMessage( LogEvent e )
 	{
+		if ( !IsConsoleEnabled )
+			return;
+
 		if ( MenuUtility.GetConsoleVariable( "consoleoverlay" ) != "True" )
 			return;
 
