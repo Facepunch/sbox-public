@@ -379,13 +379,15 @@ public sealed class BuilderTool : ToolMode
 		var direction = free - start;
 		if ( direction.Length < 0.01f ) return snapped;
 
-		return _alignment.AlignOnRay( Scene, camera, plane, start, direction.Normal, free, snapped );
+		direction = direction.Normal;
+		var minDistance = BuilderPlacement.MinStep( OffGrid ? 0 : grid ) / MathF.Min( MathF.Abs( direction.x ), MathF.Abs( direction.y ) );
+		return _alignment.AlignOnRay( Scene, camera, plane, start, direction, minDistance, free, snapped );
 	}
 
-	internal bool TryAlignHeight( Vector3 center, Vector3 normal, out float height )
+	internal bool TryAlignHeight( Vector3 center, Vector3 normal, int grid, out float height )
 	{
 		height = 0;
-		return Aligning && Scene.Camera is { } camera && _alignment.TryAlignHeight( Scene, camera, center, normal, out height );
+		return Aligning && Scene.Camera is { } camera && _alignment.TryAlignHeight( Scene, camera, center, normal, grid, out height );
 	}
 
 	internal void ShowGrid( in BuilderPlane plane, int grid, Vector3 aim, Vector3 snapped, Vector3? cursor = null )

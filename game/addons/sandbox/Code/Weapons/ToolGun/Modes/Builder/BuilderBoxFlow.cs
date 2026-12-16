@@ -65,7 +65,7 @@ internal sealed class BuilderBoxFlow : BuilderFlow
 			var proportions = PlaneProportions();
 			var corner = Tool.KeepProportions && proportions.x > 0 && proportions.y > 0
 				? Tool.PlaceProportional( _plane, start, end, new Vector2( proportions.x, proportions.y ), grid )
-				: Tool.PlacePoint( _plane, end, grid );
+				: BuilderPlacement.KeepOpen( _plane, start, Tool.PlacePoint( _plane, end, grid ), end, Tool.OffGrid ? 0 : grid );
 
 			Tool.ShowGrid( _plane, grid, _plane.ToWorld( end ), _plane.ToWorld( corner ) );
 
@@ -88,7 +88,7 @@ internal sealed class BuilderBoxFlow : BuilderFlow
 		var keepHeight = Tool.KeepProportions && p.z > 0 && proportional > 0;
 
 		var aimed = (float)grid;
-		if ( !keepHeight && Tool.TryAlignHeight( center, _plane.Normal, out var aligned ) )
+		if ( !keepHeight && Tool.TryAlignHeight( center, _plane.Normal, grid, out var aligned ) )
 		{
 			_heightFollowsAim = true;
 			_height = Math.Clamp( aligned, -BuilderShapeKey.MaxSize, BuilderShapeKey.MaxSize );

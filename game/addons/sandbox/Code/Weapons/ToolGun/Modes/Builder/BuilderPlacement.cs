@@ -64,6 +64,29 @@ public static class BuilderPlacement
 
 	public static int ClampGrid( int grid ) => Math.Clamp( grid / GridStep * GridStep, MinGrid, MaxGrid );
 
+	internal static float MinStep( float grid ) => grid > 0 ? grid : MinGrid;
+
+	internal static Vector2 KeepOpen( in BuilderPlane plane, Vector2 start, Vector2 corner, Vector2 aim, float grid )
+	{
+		var face = plane.FaceMax - plane.FaceMin;
+		return new( KeepOpen( start.x, corner.x, aim.x, grid, face.x ), KeepOpen( start.y, corner.y, aim.y, grid, face.y ) );
+	}
+
+	static float KeepOpen( float start, float corner, float aim, float grid, float face )
+	{
+		const float tolerance = 0.01f;
+		var cell = MinStep( grid );
+		var step = face > 0 ? Math.Clamp( face * 0.5f, BuilderShapeKey.MinSize, cell ) : cell;
+		if ( MathF.Abs( corner - start ) >= step - tolerance ) return corner;
+
+		var side = aim < start ? -step : step;
+		var open = start + side;
+		if ( grid <= 0 || step < cell ) return open;
+
+		open = open.SnapToGrid( grid );
+		return MathF.Abs( open - start ) >= step - tolerance ? open : open + side;
+	}
+
 	/// <summary>
 	/// The corner of a footprint from <paramref name="start"/> towards <paramref name="aim"/> whose sides keep the
 	/// <paramref name="ratio"/> (plane right : forward). The shorter side is a whole number of grid cells (pass 0 for off
@@ -76,7 +99,7 @@ public static class BuilderPlacement
 		var delta = aim - start;
 		var scale = MathF.Max( MathF.Abs( delta.x ) / ratio.x, MathF.Abs( delta.y ) / ratio.y );
 		var shortest = MathF.Min( ratio.x, ratio.y );
-		if ( grid > 0 ) scale = MathF.Max( grid, (scale * shortest).SnapToGrid( grid ) ) / shortest;
+		scale = MathF.Max( MinStep( grid ), grid > 0 ? (scale * shortest).SnapToGrid( grid ) : scale * shortest ) / shortest;
 
 		var side = ratio * scale;
 		return start + new Vector2( delta.x < 0 ? -side.x : side.x, delta.y < 0 ? -side.y : side.y );
