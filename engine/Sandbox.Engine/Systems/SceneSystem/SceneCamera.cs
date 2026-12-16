@@ -1121,6 +1121,9 @@ public enum SceneCameraDebugMode
 
 	[Title( "Shader IDs" ), Icon( "sell" )]
 	ShaderIDColor = 16,
+	[Title( "Light Count" ), Icon( "lightbulb_circle" )]
+	LightCount = 7,
+
 	[Title( "Clustered Light Culling" ), Icon( "scatter_plot" )]
 	ClusteredLightCulling = 50,
 
