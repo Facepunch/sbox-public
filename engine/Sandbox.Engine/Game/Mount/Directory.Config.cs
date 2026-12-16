@@ -153,6 +153,7 @@ public static partial class Directory
 					pending = SetMountState( mount.Ident, true );
 
 				await pending;
+				await mount.PrepareAsync();
 			}
 			catch ( System.Exception e )
 			{
