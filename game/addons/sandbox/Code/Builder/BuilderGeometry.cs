@@ -7,7 +7,7 @@ namespace Sandbox;
 public sealed partial class BuilderGeometry
 {
 	// Bump when recipes change so hotload cannot reuse old meshes/collision.
-	public const int GeometryVersion = 15;
+	public const int GeometryVersion = 16;
 
 	const float TextureUnit = BuilderCatalog.Unit;
 
@@ -189,7 +189,7 @@ public sealed partial class BuilderGeometry
 		}
 
 		return builder.WithHullBounds( bounds ).WithViewBounds( bounds )
-			.WithName( $"builder/{key.Shape}_{key.X}x{key.Y}x{key.Z}_{key.P0}_{key.P1}_{key.P2}_{key.P3}_{key.P4}_{key.P5}_{key.P6}_{key.P7}{(key.Fit ? "f" : "")}_v{GeometryVersion}" )
+			.WithName( "" )
 			.WithSurface( "plastic" ).Create();
 	}
 

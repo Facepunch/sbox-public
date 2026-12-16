@@ -107,6 +107,8 @@ public sealed class BuilderProp : Component
 
 	protected override void OnUpdate() => Refresh();
 
+	protected override void OnRefresh() => Refresh();
+
 	protected override void OnDestroy()
 	{
 		if ( _leased is { } key ) BuilderModelCache.Release( key, _leaseGeneration );
