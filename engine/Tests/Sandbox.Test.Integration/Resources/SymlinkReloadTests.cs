@@ -40,10 +40,21 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
-	public void ReloadDetachesActiveAnimationGraphUntilNextUpdate()
+	public void ReloadDetachesActiveAnimationGraphUntilNextUpdate() => CheckGraphReload();
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void ToolsReloadDetachesActiveAnimationGraphUntilNextUpdate()
+	{
+		ResourceHostMode.RequireToolsMode();
+		CheckGraphReload();
+	}
+
+	void CheckGraphReload()
 	{
 		var path = $"{_folder}/human.ag";
-		var target = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets/models/citizen_human/animgraphs/human.ag_c" );
+		var assets = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets" );
+		var target = Path.Combine( assets, "models/citizen_human/animgraphs/human.ag_c" );
 		Link( path + "_c", target );
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
@@ -56,20 +67,45 @@ public class SymlinkReloadTests
 			instance.InitAnimation();
 			instance.SetAnimGraph2( graph.native );
 			instance.SetShouldUseAnimGraph( true );
-			instance.Update( .016f );
-			instance.CalculateWorldSpaceBones();
-			instance.FinishUpdate();
-			Assert.IsFalse( instance.GetAnimGraph2Controller().IsNull );
 
+			void Update()
+			{
+				instance.Update( .016f );
+				instance.CalculateWorldSpaceBones();
+				instance.FinishUpdate();
+				Assert.IsFalse( instance.GetAnimGraph2Controller().IsNull );
+			}
+
+			Update();
 			Unlink( path + "_c" );
 			Link( path + "_c", target );
 			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 			Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull );
+			Update();
 
+			foreach ( var dependency in new[] { "animations/clips/idlepose_default.anim_c", "animgraphs/human.skel_c" } )
+			{
+				var name = $"models/citizen_human/{dependency}";
+				var copy = Path.Combine( _targets, Path.GetFileName( name ) );
+				File.Copy( Path.Combine( assets, name ), copy );
+				Link( name, copy );
+				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+				Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull, name );
+				Update();
+			}
+
+			Unlink( path + "_c" );
+			Link( path + "_c", WriteTarget( "broken.ag_c", 0 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull );
 			instance.Update( .016f );
 			instance.CalculateWorldSpaceBones();
 			instance.FinishUpdate();
-			Assert.IsFalse( instance.GetAnimGraph2Controller().IsNull );
+
+			Unlink( path + "_c" );
+			Link( path + "_c", target );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Update();
 		}
 		finally
 		{
@@ -131,7 +167,6 @@ public class SymlinkReloadTests
 		var path = ResidentModel( "pose", 1 );
 		var model = Model.Load( path );
 		var scene = new Scene();
-		using var scope = scene.Push();
 		var instance = NativeEngine.ModelAnimationInstance.Create();
 		try
 		{
@@ -139,6 +174,7 @@ public class SymlinkReloadTests
 			instance.InitAnimation();
 			Assert.AreEqual( 0, ((AnimationPose*)instance.GetPose())->BoneCount );
 
+			using var scope = scene.Push();
 			var renderer = scene.CreateObject().AddComponent<ModelRenderer>();
 			renderer.Model = model;
 			var bonesAtReload = -1;
@@ -698,19 +734,21 @@ public class SymlinkReloadTests
 
 			Assert.IsTrue( model.IsError );
 			model.native.GetTotalMeshCounts( out _, out _, out var count );
+			Assert.IsTrue( count > 0 );
+			Assert.AreNotEqual( 3, count );
 			Assert.AreEqual( count, model.MeshInfo.TotalDrawCalls );
 			Assert.AreEqual( count, SceneObject.ModelDraws.For( model ).Draws.Length );
-			instance.UpdateToBindPose();
 			instance.GetDraws( draws );
 			Assert.AreEqual( count, draws.Count );
+			instance.UpdateToBindPose();
 
 			Unlink( path + "_c" );
 			Link( path + "_c", WriteTarget( "repaired.vmdl_c", 5 ) );
 			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 			Assert.IsFalse( model.IsError );
-			instance.UpdateToBindPose();
 			instance.GetDraws( draws );
 			Assert.AreEqual( 5, draws.Count );
+			instance.UpdateToBindPose();
 		}
 		finally
 		{
