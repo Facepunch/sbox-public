@@ -39,6 +39,10 @@ public abstract class SceneLoader<T> : ResourceLoader<T>, IThumbnailProvider, IT
 		var scene = new Scene();
 		scene.SetDeterministicId( (Path ?? string.Empty).ToGuid() );
 
+		// temp: generate a navmesh with default agent settings until we work out a better way
+		scene.NavMesh.IsEnabled = true;
+		scene.NavMesh.GenerateLinks = true;
+
 		SceneFile file = null;
 		try
 		{
