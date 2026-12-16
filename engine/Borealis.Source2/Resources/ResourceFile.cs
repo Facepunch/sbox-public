@@ -42,7 +42,7 @@ public sealed class ResourceFile
 	/// The header's size, the resource version, and where the block table starts and how many entries it has, each checked
 	/// against the bytes: packages are untrusted, so a negative or overflowing field is rejected here rather than read past.
 	/// </summary>
-	static (int HeaderSize, int Version, int Table, int Count) ReadHeader( ReadOnlySpan<byte> data )
+	internal static (int HeaderSize, int Version, int Table, int Count) ReadHeader( ReadOnlySpan<byte> data )
 	{
 		if ( data.Length < 16 ) throw new InvalidDataException( "Too small to be a resource" );
 
@@ -60,7 +60,7 @@ public sealed class ResourceFile
 	}
 
 	/// <summary>Block table entry <paramref name="index"/>: where it is, and where its block starts and how long it is, checked.</summary>
-	static (int Entry, int Offset, int Size) ReadEntry( ReadOnlySpan<byte> data, int table, int index )
+	internal static (int Entry, int Offset, int Size) ReadEntry( ReadOnlySpan<byte> data, int table, int index )
 	{
 		var entry = table + index * 12;
 		var offset = entry + 4L + BinaryPrimitives.ReadInt32LittleEndian( data[(entry + 4)..] );

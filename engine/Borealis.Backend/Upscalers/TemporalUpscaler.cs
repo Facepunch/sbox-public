@@ -119,7 +119,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 		if ( !string.IsNullOrEmpty( Directory ) ) yield return Directory;
 		for ( var dir = new DirectoryInfo( AppContext.BaseDirectory ); dir is not null; dir = dir.Parent )
 		{
-			yield return Path.Combine( dir.FullName, EngineFolders.Native );
+			yield return EngineFolders.NativeIn( dir.FullName );
 			yield return EngineFolders.NativeIn( Path.Combine( dir.FullName, "game" ) );
 		}
 	}

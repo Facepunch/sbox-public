@@ -95,4 +95,28 @@ public class ModelFileGeometryTests
 		Assert.AreEqual( expected.Z, vertices[1].Position.z, 1e-5f );
 		Assert.AreEqual( lod0[0].IndexBuffers[0][2], indices[2] );
 	}
+
+	[TestMethod]
+	public void FileGeometrySharesASnapshotUntilCollected()
+	{
+		var content = ContentFiles.FindGame();
+		const string path = "models/dev/box.vmdl";
+		if ( content.Find( path ) is null ) Assert.Inconclusive( "No compiled core content" );
+		var source = new FileGeometrySource();
+		var reference = ReadTwice( source, content, path );
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+		Assert.IsFalse( reference.IsAlive, "a live model should not pin the decoded buffers" );
+		Assert.IsNotNull( source.Read( content, path ) );
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.NoInlining )]
+	static WeakReference ReadTwice( FileGeometrySource source, ContentFiles content, string path )
+	{
+		var first = source.Read( content, path );
+		Assert.IsNotNull( first );
+		Assert.AreSame( first, source.Read( content, path ) );
+		return new WeakReference( first );
+	}
 }

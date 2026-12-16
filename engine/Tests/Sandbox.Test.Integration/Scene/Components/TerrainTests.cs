@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Text;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using Sandbox.Resources;
 
 namespace SceneTests.Components;
@@ -8,6 +10,21 @@ namespace SceneTests.Components;
 [TestClass]
 public class TerrainComponentTest
 {
+	[TestMethod]
+	public void StoredMapUsesActualDataWhenCountIsStale()
+	{
+		var values = new uint[65536];
+		values[0] = 123;
+		values[^1] = uint.MaxValue;
+		using var stream = new MemoryStream();
+		using ( var deflate = new DeflateStream( stream, CompressionLevel.Optimal, leaveOpen: true ) )
+			deflate.Write( MemoryMarshal.AsBytes( values.AsSpan() ) );
+
+		var compressed = stream.ToArray();
+		foreach ( var count in new[] { values.Length, 0, -1, int.MaxValue, values.Length - 1, values.Length + 1 } )
+			CollectionAssert.AreEqual( values, TerrainStorage.DecompressMap<uint>( compressed, count ) );
+	}
+
 	/// <summary>
 	/// An unavailable map blob leaves usable empty maps at the saved resolution.
 	/// </summary>

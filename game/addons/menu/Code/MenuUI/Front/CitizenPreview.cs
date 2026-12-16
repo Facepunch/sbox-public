@@ -163,6 +163,7 @@ public sealed class CitizenPreview : Panel
 	bool HasSomeone => Outfit is not null || LocalUser || !string.IsNullOrWhiteSpace( _avatarJson );
 
 	CancellationTokenSource _wearCancel;
+	(ClothingContainer Shown, ClothingContainer Committed)? _pendingWear;
 
 	/// <summary>
 	/// Framed - by <see cref="Frame"/> or <see cref="FrameHead"/> - so the camera's eased to where that puts it
@@ -228,7 +229,7 @@ public sealed class CitizenPreview : Panel
 	Vector2 _lastPan;
 
 	/// <summary>
-	/// How far in the wheel's zoomed, 0 (as framed) to 1 (their face, close up)
+	/// Wheel zoom runs from full body (-1) through the category framing (0) to close-up (1).
 	/// </summary>
 	float _zoom;
 
@@ -284,8 +285,11 @@ public sealed class CitizenPreview : Panel
 
 		var goal = _onHead is { } distance ? OnHead( distance ) : _framed;
 
-		// Zoomed - on their head, in to their face; on anything else, straight in on what it's framed on
-		if ( WheelZooms && _zoom > 0 )
+		if ( WheelZooms && _zoom < 0 )
+		{
+			goal = goal.LerpTo( new Vector3( CameraDistance, CameraSide, CameraHeight ), -_zoom );
+		}
+		else if ( WheelZooms && _zoom > 0 )
 		{
 			var close = _onHead is not null ? OnHead( CloseUpDistance ) : goal.WithX( MathF.Min( goal.x, ZoomedDistance ) );
 			goal = goal.LerpTo( close, _zoom );
@@ -325,9 +329,12 @@ public sealed class CitizenPreview : Panel
 		Outfit = committed ?? shown;
 		Unstill();
 
-		// Not stood there yet - they'll be dressed in it when they are
+		// The initial dress uses a snapshot. Keep only the latest change while it loads.
 		if ( !_dressed || !_renderer.IsValid() || _scene is null )
+		{
+			_pendingWear = (shown, Outfit);
 			return;
+		}
 
 		_wearCancel?.Cancel();
 		_wearCancel = new CancellationTokenSource();
@@ -406,7 +413,9 @@ public sealed class CitizenPreview : Panel
 	void Build()
 	{
 		_built = true;
+		_dressed = false;
 
+		_wearCancel?.Cancel();
 		_cancel?.Cancel();
 		_cancel = new CancellationTokenSource();
 
@@ -472,7 +481,6 @@ public sealed class CitizenPreview : Panel
 					panel.AddClass( "settling" );
 					renderer.PlaybackRate = SettleRate;
 					_settling = true;
-					_dressed = false;
 				}
 
 				_renderer = renderer;
@@ -497,6 +505,12 @@ public sealed class CitizenPreview : Panel
 				// Dressed - give the pose a moment more at speed, then show them
 				_dressed = true;
 				_settleUntil = SettleSeconds;
+
+				if ( _pendingWear is { } pending )
+				{
+					_pendingWear = null;
+					Wear( pending.Shown, pending.Committed );
+				}
 
 				// Line up on their head once the pose has played - the same moment they're shown, or a
 				// beat longer if they're striking it for real
@@ -585,7 +599,8 @@ public sealed class CitizenPreview : Panel
 		// In or out a step - towards what's under the pointer, which stays under it
 		if ( WheelZooms )
 		{
-			ZoomAt( MousePosition, Math.Clamp( _zoom - value.y * 0.12f, 0f, 1f ) );
+			var minimum = _onHead is not null || _framed.x < CameraDistance ? -1f : 0f;
+			ZoomAt( MousePosition, Math.Clamp( _zoom - value.y * 0.12f, minimum, 1f ) );
 			return;
 		}
 
@@ -635,11 +650,10 @@ public sealed class CitizenPreview : Panel
 	{
 		if ( zoom == _zoom || !_hasFrame ) return;
 
-		var before = DepthAt( _zoom );
-		var after = DepthAt( zoom );
+		var previous = _zoom;
 		_zoom = zoom;
 
-		// All the way out - back to how it's framed
+		// Below the category framing the camera recentres on the whole body.
 		if ( zoom <= 0 )
 		{
 			_pan = default;
@@ -648,7 +662,7 @@ public sealed class CitizenPreview : Panel
 
 		var width = MathF.Max( Box.Rect.Width, 1 );
 		var perPixel = 2 * MathF.Tan( FieldOfView.DegreeToRadian() * 0.5f ) / width;
-		var closer = (before - after) * perPixel;
+		var closer = (DepthAt( MathF.Max( previous, 0 ) ) - DepthAt( zoom )) * perPixel;
 
 		var fromMiddle = pointer - new Vector2( Box.Rect.Width, Box.Rect.Height ) * 0.5f;
 
@@ -862,6 +876,7 @@ public sealed class CitizenPreview : Panel
 
 	public override void OnDeleted()
 	{
+		_wearCancel?.Cancel();
 		_cancel?.Cancel();
 		base.OnDeleted();
 	}

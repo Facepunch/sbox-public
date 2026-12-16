@@ -76,7 +76,7 @@
     bool _visible;
 
     /// <summary>
-    /// update every second
+    /// Update every second while it's open. Hidden it stays the same, so opening it always rebuilds it.
     /// </summary>
-    protected override int BuildHash() => System.HashCode.Combine( RealTime.Now.CeilToInt(), HostName, _mapTitle );
+    protected override int BuildHash() => _visible ? System.HashCode.Combine( RealTime.Now.CeilToInt(), HostName, _mapTitle ) : 0;
 }

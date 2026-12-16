@@ -618,6 +618,11 @@ public partial class SoundHandle : IValid, IDisposable
 	}
 
 	/// <summary>
+	/// A game's sounds play on unheard behind the loading screen: heard there, they'd come before the game is seen.
+	/// </summary>
+	internal bool Unheard => Audio.AudioEngine.Loading && !ListenLocal && Scene is { } scene && scene == Game.ActiveScene;
+
+	/// <summary>
 	/// Rank this sound for one of its mixer's voices by how loud it is at its nearest listener. Occlusion isn't counted: it's
 	/// only simulated for sounds with a voice, so it would hold the others at whatever it was when they lost theirs. Nor is a
 	/// fade in, which would hold a new sound back until it's half way in. One that held a voice in the last snapshot, or is

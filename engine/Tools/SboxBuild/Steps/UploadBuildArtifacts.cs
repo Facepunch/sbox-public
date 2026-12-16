@@ -216,7 +216,7 @@ internal class UploadBuildArtifacts
 		"game/addons/content/Assets/",
 	};
 
-	internal ExitCode Run()
+	internal ExitCode Run( bool useManifest = false )
 	{
 		try
 		{
@@ -230,7 +230,8 @@ internal class UploadBuildArtifacts
 			var repoRoot = Path.TrimEndingDirectorySeparator( Path.GetFullPath( Directory.GetCurrentDirectory() ) );
 
 			// (zip entry path, absolute source path)
-			var files = CollectRunnableFiles( repoRoot );
+			var content = useManifest ? ContentManifest.Read( Path.Combine( repoRoot, "game" ) ) : null;
+			var files = CollectRunnableFiles( repoRoot, content );
 			if ( files.Count == 0 )
 			{
 				Log.Error( "No runnable build files were found to package. Did the build/content steps run?" );
@@ -249,13 +250,13 @@ internal class UploadBuildArtifacts
 
 			try
 			{
-				var zipSize = CreateArchive( files, zipPath );
+				var zipSize = CreateArchive( files, zipPath, content );
 
 				// R2 takes one write at a time per object, but separate objects can go up together,
 				// so the full build uploads while the compilers zip is made and uploaded.
 				var buildUpload = Task.Run( () => UploadZip( s3, bucket, zipPath, $"builds/{commit}.zip" ) );
 
-				var compilersSize = CreateArchive( SelectCompilerFiles( repoRoot, files ), compilersZipPath, CompilerEmptyFolders );
+				var compilersSize = CreateArchive( SelectCompilerFiles( repoRoot, files ), compilersZipPath, content, CompilerEmptyFolders );
 				var compilersUploaded = UploadZip( s3, bucket, compilersZipPath, $"builds/{commit}-compilers.zip" );
 
 				// Immutable, commit-keyed objects.
@@ -291,7 +292,7 @@ internal class UploadBuildArtifacts
 	/// include/exclude globs (see <see cref="IncludeGlobs"/> / <see cref="ExcludeGlobs"/>)
 	/// to the <c>game/</c> folder.
 	/// </summary>
-	internal static List<(string EntryPath, string AbsolutePath)> CollectRunnableFiles( string repoRoot )
+	internal static List<(string EntryPath, string AbsolutePath)> CollectRunnableFiles( string repoRoot, IReadOnlyDictionary<string, string> content = null )
 	{
 		var gameRoot = Path.Combine( repoRoot, "game" );
 		if ( !Directory.Exists( gameRoot ) )
@@ -315,6 +316,17 @@ internal class UploadBuildArtifacts
 				continue;
 
 			files.Add( (entry, absolutePath) );
+		}
+
+		// Tests run before packaging. Use the manifest for generated content so removed files
+		// fail the ZIP read and unrelated test outputs never enter the archive.
+		if ( content is not null )
+		{
+			var tracked = SyncPublicRepo.GetTrackedGamePaths( repoRoot );
+			files.RemoveAll( file => Sandbox.ContentBuild.ContentRoots.IsRuntimeFile( file.AbsolutePath )
+				&& (!tracked.Contains( file.EntryPath ) || content.ContainsKey( file.AbsolutePath )) );
+			foreach ( var match in matcher.Match( gameRoot, content.Keys ).Files )
+				files.Add( ("game/" + ToForwardSlash( match.Path ), Path.GetFullPath( match.Path, gameRoot )) );
 		}
 
 		return files;
@@ -347,11 +359,11 @@ internal class UploadBuildArtifacts
 	/// <summary>
 	/// Zips the files and returns the zip's size.
 	/// </summary>
-	private static long CreateArchive( IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, string zipPath, IEnumerable<string> emptyFolders = null )
+	private static long CreateArchive( IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, string zipPath, IReadOnlyDictionary<string, string> content, IEnumerable<string> emptyFolders = null )
 	{
 		Log.Info( $"Creating {Path.GetFileName( zipPath )} ({files.Count} file(s))..." );
 
-		ParallelZip.Create( zipPath, files, emptyFolders );
+		ParallelZip.Create( zipPath, files, emptyFolders, content );
 
 		var size = new FileInfo( zipPath ).Length;
 		Log.Info( $"Packaged {files.Count} file(s) into {Path.GetFileName( zipPath )} ({Utility.FormatSize( size )})" );

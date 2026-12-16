@@ -125,7 +125,11 @@ internal sealed class NetSimulation : IDisposable
 
 		using ( peer.Enter() )
 		{
-			peer.System = new NetworkSystem( name, _typeLibrary );
+			peer.System = new NetworkSystem( name, _typeLibrary )
+			{
+				// Queue the read itself. Waiting for a worker's completion races its continuation posting.
+				SnapshotReaders = new TaskFactory( TaskScheduler.FromCurrentSynchronizationContext() )
+			};
 			Networking.System = peer.System;
 
 			peer.SceneSystem = new SceneNetworkSystem( _typeLibrary, peer.System );

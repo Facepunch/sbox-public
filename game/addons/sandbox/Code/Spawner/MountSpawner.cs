@@ -123,24 +123,13 @@ public sealed class MountSpawner : ISpawner
 		var prop = go.AddComponent<Prop>();
 		prop.Model = Model;
 
-		if ( !HasModel || (Model.Physics?.Parts?.Count ?? 0) == 0 )
-		{
-			var collider = go.AddComponent<BoxCollider>();
-			// Very thin boxes can stall physics shape creation on large, flat models.
-			var size = bounds.Size;
-			var longest = MathF.Max( size.x, MathF.Max( size.y, size.z ) );
-			collider.Scale = Vector3.Max( size, MathF.Max( 0.25f, longest / 4096f ) );
-			collider.Center = bounds.Center;
-			go.AddComponent<Rigidbody>();
-		}
-
 		var meta = go.AddComponent<MountMetadata>();
 		meta.GameTitle = GameTitle;
 		meta.BoundsSize = bounds.Size;
 		meta.BoundsCenter = bounds.Center;
 
 		Ownable.Set( go, player.Network.Owner );
-		go.NetworkSpawn( true, null );
+		PropSpawner.SpawnWithPhysics( prop, bounds );
 
 		return Task.FromResult( new List<GameObject> { go } );
 	}

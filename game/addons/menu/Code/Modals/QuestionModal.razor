@@ -19,6 +19,11 @@
                 <label class="message">@Message</label>
             }
 
+            @if ( Body is not null )
+            {
+                @Body
+            }
+
             @if ( Entry is not null )
             {
                 <TextEntry @ref=_entry class="entry" Value:bind=@Entry onsubmit=@Confirm />
@@ -46,6 +51,7 @@
     public string Title { get; set; }
 
     public string Message { get; set; }
+    public RenderFragment Body { get; set; }
 
     public string ConfirmText { get; set; } = "#menu.common.ok";
     public string ConfirmIcon { get; set; }

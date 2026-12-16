@@ -16,6 +16,18 @@ public unsafe class SdlEventsTests
 	static int polls;
 
 	[TestMethod]
+	public void MenuActivityIgnoresWindowEventsAndControllerDrift()
+	{
+		Assert.IsFalse( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.WindowPixelSizeChanged } ) );
+		Assert.IsFalse( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.GamepadAxisMotion, GamepadAxis = { Value = 200 } } ) );
+		Assert.IsTrue( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.GamepadAxisMotion, GamepadAxis = { Value = short.MinValue } } ) );
+		Assert.IsTrue( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.GamepadButtonDown } ) );
+		Assert.IsTrue( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.KeyDown } ) );
+		Assert.IsTrue( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.MouseWheel } ) );
+		Assert.IsTrue( SdlEvents.IsUserInput( new Sdl.Event { Type = Sdl.EventType.MouseMotion } ) );
+	}
+
+	[TestMethod]
 	public void PanelCloseDoesNotQuitTheApplication() => WithEvents( () =>
 	{
 		var window = new FakePanelWindow { Handle = 1234 };

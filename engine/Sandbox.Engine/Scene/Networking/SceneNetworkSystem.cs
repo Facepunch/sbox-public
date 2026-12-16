@@ -616,18 +616,21 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		GetSnapshot( source, ref msg, includeLocalObjects: false );
 	}
 
+	// Match a worker snapshot without changing a peer's visibility or flushing collections.
+	internal SnapshotCapture CaptureForDump()
+	{
+		var capture = new SnapshotCapture();
+		GetSnapshot( null, ref capture.Snapshot, false, capture: capture );
+		return capture;
+	}
+
 	internal override SnapshotCapture CaptureSnapshot( Connection source, bool handoff = false, SnapshotCapture shared = null )
 	{
 		if ( shared is null && Game.ActiveScene.IsValid() )
 			Game.ActiveScene.SendPendingCollectionChanges();
 
-		var capture = new SnapshotCapture();
+		var capture = new SnapshotCapture( shared );
 		GetSnapshot( handoff ? null : source, ref capture.Snapshot, handoff, shared?.Snapshot, capture );
-		if ( shared is not null )
-		{
-			capture.SceneJson = shared.SceneJson;
-			capture.SceneBlobs = shared.SceneBlobs;
-		}
 		return capture;
 	}
 
@@ -662,8 +665,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				// Blobs the receiver already has in a mounted file (eg. the map's scene) are referenced, not sent.
 				using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
 
-				// Written as text right away, so nothing in it is left for the worker to run
-				var json = NetworkJson.Serialize( Game.ActiveScene, includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions );
+				var json = NetworkJson.Serialize( Game.ActiveScene, includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions, capture );
 				msg.BlobSources = blobs.Sources;
 				if ( capture is null )
 				{
@@ -672,9 +674,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				}
 				else
 				{
-					capture.SceneJson = new Lazy<string>( () => System.Text.Encoding.UTF8.GetString( json ) );
-					var detachedBlobs = blobs.Detach();
-					capture.SceneBlobs = new Lazy<byte[]>( () => BlobDataSerializer.PackBlobs( detachedBlobs ) );
+					capture.CaptureScene( json, blobs );
 				}
 			}
 
@@ -692,7 +692,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		using ( analytic.ScopeTimer( "NetworkObjectTime" ) )
 		{
+			using var blobs = capture is null ? null : BlobDataSerializer.Capture( referenceMounted: true );
 			Game.ActiveScene.SerializeNetworkObjects( source, msg.NetworkObjects, includeLocalObjects, capture );
+			capture?.CaptureObjectBlobs( blobs );
 		}
 
 		if ( capture is null )
@@ -824,11 +826,25 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// We have received a snapshot of the world.
 	/// </summary>
-	public override Task SetSnapshotAsync( SnapshotMsg msg ) => ApplySnapshotAsync( msg, static () => true );
+	public override Task SetSnapshotAsync( SnapshotMsg msg ) => ApplySnapshotAsync( msg, static () => true, allowWorker: false );
 
 	internal override Task LoadInitialSnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent ) => ApplySnapshotAsync( msg, isCurrent );
 
-	private async Task ApplySnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent )
+	// Only detached message data is read here. Resolve resources, objects and references
+	// later on the main thread, in the same callback batch as a small synchronous load.
+	static (JsonObject Scene, JsonObject[] Objects) ParseSnapshot( SnapshotMsg msg )
+	{
+		var scene = string.IsNullOrWhiteSpace( msg.SceneData ) ? null : JsonNode.Parse( msg.SceneData ).AsObject();
+		var objects = new JsonObject[msg.NetworkObjects.Count];
+		for ( int i = 0; i < objects.Length; i++ )
+		{
+			if ( msg.NetworkObjects[i] is ObjectCreateMsg oc )
+				objects[i] = JsonNode.Parse( oc.JsonData ).AsObject();
+		}
+		return (scene, objects);
+	}
+
+	private async Task ApplySnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent, bool allowWorker = true )
 	{
 		ThreadSafe.AssertIsMainThread();
 
@@ -836,6 +852,19 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			return;
 
 		var snapshotVPKs = MountedVPKs;
+
+		(JsonObject Scene, JsonObject[] Objects) parsed;
+		// Only yield before replacing the scene when the caller can revalidate its load.
+		if ( allowWorker && (msg.SceneData?.Length >= 65536 || msg.NetworkObjects.Count >= 32 ||
+			msg.NetworkObjects.Any( x => x is ObjectCreateMsg { JsonData.Length: >= 65536 } )) )
+		{
+			parsed = await NetworkSystem.SnapshotReaders.StartNew( () => ParseSnapshot( msg ) );
+			if ( !isCurrent() ) return;
+		}
+		else
+		{
+			parsed = ParseSnapshot( msg );
+		}
 
 		// Nothing we destroy here is news to anyone
 		using ( SuppressDestroyMessages() )
@@ -865,15 +894,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			using var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData, msg.BlobSources );
 			using var batchGroup = CallbackBatch.Batch();
 
-			if ( !string.IsNullOrWhiteSpace( msg.SceneData ) )
-			{
-				var sceneData = JsonNode.Parse( msg.SceneData ).AsObject();
-				scene.Deserialize( sceneData, networkDeserializeOptionsCreate );
-			}
+			if ( parsed.Scene is not null )
+				scene.Deserialize( parsed.Scene, networkDeserializeOptionsCreate );
 
-			foreach ( var nwo in msg.NetworkObjects )
+			for ( int i = 0; i < msg.NetworkObjects.Count; i++ )
 			{
-				if ( nwo is not ObjectCreateMsg oc )
+				if ( msg.NetworkObjects[i] is not ObjectCreateMsg oc )
 					continue;
 
 				// Fold blobs into the shared scope - Deserialize is deferred to the batch flush,
@@ -881,7 +907,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				blobs.Load( oc.BlobData );
 
 				var go = new GameObject();
-				go.Deserialize( JsonNode.Parse( oc.JsonData ).AsObject(), networkDeserializeOptionsCreate );
+				go.Deserialize( parsed.Objects[i], networkDeserializeOptionsCreate );
 				createdNetworkObjects.Add( (go, oc) );
 			}
 

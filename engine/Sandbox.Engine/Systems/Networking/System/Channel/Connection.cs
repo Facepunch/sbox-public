@@ -79,6 +79,16 @@ public abstract partial class Connection : BytePack.ISerializer
 	internal Guid HandshakeId { get; set; }
 
 	/// <summary>
+	/// When the host started their handshake, a <see cref="System.Diagnostics.Stopwatch"/> timestamp. 0 for one it hasn't.
+	/// </summary>
+	internal long JoinStarted { get; set; }
+
+	/// <summary>
+	/// Why the connection ended, as the transport knows it. Null when it doesn't say.
+	/// </summary>
+	internal string EndReason { get; set; }
+
+	/// <summary>
 	/// The <see cref="NetworkSystem"/> this connection belongs to.
 	/// </summary>
 	internal NetworkSystem System { get; set; }
@@ -392,6 +402,9 @@ public abstract partial class Connection : BytePack.ISerializer
 	/// </summary>
 	internal const int MaxChunkSize = 128 * 1024; // ~quarter of Steam's k_cbMaxSteamNetworkingSocketsMessageSizeSend
 
+	// The most chunks a receiver puts back together, so 128 MB a message
+	internal const int MaxChunks = 1024;
+
 	internal void Send( NetPacket encoded, NetFlags flags )
 	{
 		byte[][] packets = null;
@@ -464,6 +477,7 @@ public abstract partial class Connection : BytePack.ISerializer
 			return;
 		}
 		sendsClosed = true;
+		JoinBaseline = null;
 		sendCancellation?.Cancel();
 		sendCancellation?.Dispose();
 		sendCancellation = null;

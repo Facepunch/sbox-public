@@ -424,6 +424,13 @@ public static partial class Directory
 		}
 		else
 		{
+			// A provider may have become available since it was first registered.
+			if ( HasDeferredTypes( source.GetType().Assembly ) )
+			{
+				if ( !ThreadSafe.IsMainThread ) await MainThread.Wait();
+				AddTypeAssembly( source.GetType().Assembly );
+			}
+
 			await _system.Mount( name );
 		}
 
@@ -655,9 +662,15 @@ public static partial class Directory
 	/// </summary>
 	internal static void AddTypeAssembly( Assembly assembly, bool registerConsoleMembers = true )
 	{
+		if ( RegisterTypes( assembly, registerConsoleMembers ) ) UpdateUpgraders();
+	}
+
+	static bool RegisterTypes( Assembly assembly, bool registerConsoleMembers )
+	{
 		lock ( _typeAssemblies )
 		{
-			if ( _typeAssemblies.Contains( assembly ) ) return;
+			deferredTypes.Remove( assembly );
+			if ( _typeAssemblies.Contains( assembly ) ) return false;
 			_typeAssemblies.Add( assembly );
 			if ( registerConsoleMembers ) _standaloneAssemblies.Add( assembly );
 		}
@@ -690,14 +703,20 @@ public static partial class Directory
 			throw;
 		}
 
-		UpdateUpgraders();
 		UpdateConsoleMembers( assembly );
+		return true;
+	}
+
+	static bool HasDeferredTypes( Assembly assembly )
+	{
+		lock ( _typeAssemblies ) return deferredTypes.Contains( assembly );
 	}
 
 	internal static void RemoveTypeAssembly( Assembly assembly )
 	{
 		lock ( _typeAssemblies )
 		{
+			deferredTypes.Remove( assembly );
 			if ( !_typeAssemblies.Remove( assembly ) ) return;
 			_standaloneAssemblies.Remove( assembly );
 		}

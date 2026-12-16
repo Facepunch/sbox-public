@@ -1677,8 +1677,10 @@ internal sealed class MaterialObjectCache : IDisposable
 		lock ( passLock )
 		{
 			var frame = Gpu.FrameNumber;
+			var slot = (int)(frame % (ulong)Gpu.FramesInFlight);
 			if ( frame != passFrame )
 			{
+				Gpu.WaitForFrameSlot( slot );
 				passFrame = frame;
 				passUsed = 0;
 				DestroyRetiredPassBuffers( frame );
@@ -1699,7 +1701,7 @@ internal sealed class MaterialObjectCache : IDisposable
 			}
 
 			passUsed = offset + size;
-			start = Gpu.FrameSlot * PassRegionSize + offset;
+			start = slot * PassRegionSize + offset;
 			buffer = passBuffer;
 		}
 

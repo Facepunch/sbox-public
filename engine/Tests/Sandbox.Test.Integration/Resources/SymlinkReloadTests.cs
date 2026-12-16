@@ -3,6 +3,8 @@ using Sandbox.Resources;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using Sandbox.Tasks;
 
 namespace ResourceTests;
 
@@ -37,6 +39,80 @@ public class SymlinkReloadTests
 
 		// Anything a previous test linked and nobody reloaded yet
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+	}
+
+	[TestMethod]
+	public void ReloadDetachesActiveAnimationGraphUntilNextUpdate() => CheckGraphReload();
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void ToolsReloadDetachesActiveAnimationGraphUntilNextUpdate()
+	{
+		ResourceHostMode.RequireToolsMode();
+		CheckGraphReload();
+	}
+
+	void CheckGraphReload()
+	{
+		var path = $"{_folder}/human.ag";
+		var assets = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets" );
+		var target = Path.Combine( assets, "models/citizen_human/animgraphs/human.ag_c" );
+		Link( path + "_c", target );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var model = Model.Load( "models/citizen_human/human.vmdl" );
+		var graph = Sandbox.Animation.Graph.Load( path );
+		var instance = NativeEngine.ModelAnimationInstance.Create();
+		try
+		{
+			instance.SetModel( model.native, Transform.Zero );
+			instance.InitAnimation();
+			instance.SetAnimGraph2( graph.native );
+			instance.SetShouldUseAnimGraph( true );
+
+			void Update()
+			{
+				instance.Update( .016f );
+				instance.CalculateWorldSpaceBones();
+				instance.FinishUpdate();
+				Assert.IsFalse( instance.GetAnimGraph2Controller().IsNull );
+			}
+
+			Update();
+			Unlink( path + "_c" );
+			Link( path + "_c", target );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull );
+			Update();
+
+			foreach ( var dependency in new[] { "animations/clips/idlepose_default.anim_c", "animgraphs/human.skel_c" } )
+			{
+				var name = $"models/citizen_human/{dependency}";
+				var copy = Path.Combine( _targets, Path.GetFileName( name ) );
+				File.Copy( Path.Combine( assets, name ), copy );
+				Link( name, copy );
+				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+				Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull, name );
+				Update();
+			}
+
+			Unlink( path + "_c" );
+			Link( path + "_c", WriteTarget( "broken.ag_c", 0 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsTrue( instance.GetAnimGraph2Controller().IsNull );
+			instance.Update( .016f );
+			instance.CalculateWorldSpaceBones();
+			instance.FinishUpdate();
+
+			Unlink( path + "_c" );
+			Link( path + "_c", target );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Update();
+		}
+		finally
+		{
+			instance.Destroy();
+		}
 	}
 
 	[TestMethod]
@@ -81,6 +157,40 @@ public class SymlinkReloadTests
 		}
 		finally
 		{
+			instance.Destroy();
+		}
+	}
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public unsafe void ToolsReloadResizesPosesBeforeModelChanged()
+	{
+		ResourceHostMode.RequireToolsMode();
+		var path = ResidentModel( "pose", 1 );
+		var model = Model.Load( path );
+		var scene = new Scene();
+		var instance = NativeEngine.ModelAnimationInstance.Create();
+		try
+		{
+			instance.SetModel( model.native, Transform.Zero );
+			instance.InitAnimation();
+			Assert.AreEqual( 0, ((AnimationPose*)instance.GetPose())->BoneCount );
+
+			using var scope = scene.Push();
+			var renderer = scene.CreateObject().AddComponent<ModelRenderer>();
+			renderer.Model = model;
+			var bonesAtReload = -1;
+			renderer.ModelChanged += () => bonesAtReload = ((AnimationPose*)instance.GetPose())->BoneCount;
+
+			Link( path + "_c", Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets/models/citizen_human/human.vmdl_c" ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			Assert.IsTrue( model.BoneCount > 0 );
+			Assert.AreEqual( model.BoneCount, bonesAtReload );
+		}
+		finally
+		{
+			scene.Destroy();
 			instance.Destroy();
 		}
 	}
@@ -599,6 +709,67 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	public void FailedModelReloadRefreshesDrawsAndRecovers() => CheckFailedModelReload();
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void FailedModelReloadRefreshesDrawsInTools()
+	{
+		ResourceHostMode.RequireToolsMode();
+		CheckFailedModelReload();
+	}
+
+	void CheckFailedModelReload()
+	{
+		var path = ResidentModel( "draws", 3 );
+		var model = Model.Load( path );
+		var world = new SceneWorld();
+		try
+		{
+			var instance = new SceneModel( world, model, Transform.Zero );
+			var draws = new List<SceneObjectDraw>();
+			instance.GetDraws( draws );
+			Assert.AreEqual( 3, draws.Count );
+
+			instance.UpdateToBindPose();
+			var original = instance.RenderBoneBoxes;
+			Assert.IsFalse( original.IsEmpty );
+
+			Link( path + "_c", WriteTarget( "broken.vmdl_c", 0 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			Assert.IsTrue( model.IsError );
+			model.native.GetTotalMeshCounts( out _, out _, out var count );
+			Assert.IsTrue( count > 0 );
+			Assert.AreNotEqual( 3, count );
+			Assert.AreEqual( count, model.MeshInfo.TotalDrawCalls );
+			Assert.AreEqual( count, SceneObject.ModelDraws.For( model ).Draws.Length );
+			instance.GetDraws( draws );
+			Assert.AreEqual( count, draws.Count );
+			instance.UpdateToBindPose();
+			var fallback = instance.RenderBoneBoxes;
+			Assert.IsFalse( original == fallback );
+
+			Unlink( path + "_c" );
+			Link( path + "_c", WriteTarget( "repaired.vmdl_c", 5 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsFalse( model.IsError );
+			instance.GetDraws( draws );
+			Assert.AreEqual( 5, draws.Count );
+			instance.UpdateToBindPose();
+			Assert.IsFalse( instance.RenderBoneBoxes.IsEmpty );
+			Assert.IsFalse( instance.RenderBoneBoxes == fallback );
+			var second = new SceneModel( world, model, Transform.Zero );
+			second.UpdateToBindPose();
+			Assert.IsTrue( instance.RenderBoneBoxes == second.RenderBoneBoxes );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
 	public void NewLinkReloadsResidentResource()
 	{
 		var path = ResidentModel( "a", 3 );
@@ -703,6 +874,51 @@ public class SymlinkReloadTests
 
 		Assert.AreEqual( 5, DrawCalls( first ) );
 		Assert.AreEqual( 6, DrawCalls( second ) );
+	}
+
+	/// <summary>
+	/// A client mounts a package the host has started using without reloading resident resources. Whoever asks for
+	/// the package with a reload next gets it, instead of the files staying queued for an unrelated mount.
+	/// </summary>
+	[TestMethod]
+	public void PackageMountedWithoutReloadReloadsForNextCaller()
+	{
+		var path = ResidentModel( "a", 3 );
+		var previousPackages = ServerPackages.Current;
+		var downloadsField = typeof( ServerPackages ).GetField( "Downloads", BindingFlags.Static | BindingFlags.NonPublic );
+		var previousDownloads = downloadsField.GetValue( null );
+
+		try
+		{
+			_ = new ServerPackages();
+			const string ident = "test.deferred";
+
+			// The package as its mount left it: files linked, nothing reloaded
+			var package = new PackageManager.ActivePackage();
+			typeof( PackageManager.ActivePackage ).GetProperty( nameof( package.FileSystem ) ).SetValue( package, new MemoryFileSystem() );
+			typeof( PackageManager.ActivePackage ).GetProperty( nameof( package.Package ) ).SetValue( package, new RemotePackage { Title = "Deferred" } );
+			Link( path + "_c", WriteTarget( "b.vmdl_c", 5 ) );
+			var downloads = (IDictionary<string, ServerPackages.PackageDownload>)downloadsField.GetValue( null );
+			downloads.Add( ident, new ServerPackages.PackageDownload { ident = ident, activePackage = package, IsMounted = true } );
+
+			AsyncPump.RunSynchronously( () => ServerPackages.DownloadAndMount( ident, reloadResources: false ).AsTask() );
+			Assert.AreEqual( 3, DrawCalls( path ) );
+
+			AsyncPump.RunSynchronously( () => ServerPackages.DownloadAndMount( ident ).AsTask() );
+			Assert.AreEqual( 5, DrawCalls( path ) );
+
+			// An install that finds the package mounted by someone else, and the end of a join, load its resources directly
+			var other = ResidentModel( "c", 4 );
+			Link( other + "_c", WriteTarget( "d.vmdl_c", 6 ) );
+			var found = new ServerPackages.PackageDownload { ident = "test.found", activePackage = package, IsMounted = true };
+			AsyncPump.RunSynchronously( () => found.LoadResources() );
+			Assert.AreEqual( 6, DrawCalls( other ) );
+		}
+		finally
+		{
+			typeof( ServerPackages ).GetProperty( nameof( ServerPackages.Current ) ).SetValue( null, previousPackages );
+			downloadsField.SetValue( null, previousDownloads );
+		}
 	}
 
 	/// <summary>

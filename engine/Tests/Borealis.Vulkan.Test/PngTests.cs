@@ -1,3 +1,4 @@
+using Borealis.Content;
 using Borealis.Source2.Compression;
 using System.Buffers.Binary;
 using System.IO;
@@ -62,6 +63,55 @@ public class PngTests
 			var (width, height, rgba) = Png.Decode( File( compressed, chunkSize ) );
 			Assert.AreEqual( (Width, Height), (width, height) );
 			CollectionAssert.AreEqual( Pixels( Rows() ), rgba, $"{chunkSize}-byte chunks" );
+		}
+	}
+
+	[TestMethod]
+	public void PooledDecodeWritesOnlyItsPiece()
+	{
+		var file = File( Compress( Rows() ), 3 );
+		var guard = ContentBuffers.Rent( 128 );
+		try
+		{
+			guard.Span.Fill( 0xa5 );
+			var pixels = Png.DecodePooled( file, Width, Height );
+			try
+			{
+				CollectionAssert.AreEqual( Pixels( Rows() ), pixels.Span.ToArray() );
+				Assert.IsFalse( guard.Span.ContainsAnyExcept( (byte)0xa5 ) );
+			}
+			finally
+			{
+				ContentBuffers.Return( pixels );
+			}
+
+			Assert.ThrowsException<InvalidDataException>( () => Png.DecodePooled( file, Width + 1, Height ) );
+			var rows = Rows();
+			rows[0] = 7;
+			Assert.ThrowsException<InvalidDataException>( () => Png.DecodePooled( File( Compress( rows ), 3 ), Width, Height ) );
+		}
+		finally
+		{
+			ContentBuffers.Return( guard );
+		}
+	}
+
+	[TestMethod]
+	public void PooledRgbaCompactionMatchesEveryRowFilter()
+	{
+		const int height = 250;
+		var rows = new byte[(Width * 4 + 1) * height];
+		new Random( 41 ).NextBytes( rows );
+		for ( int y = 0; y < height; y++ ) rows[y * (Width * 4 + 1)] = (byte)(y % 5);
+		var png = File( Compress( rows ), 13, height: height );
+		var pixels = Png.DecodePooled( png, Width, height );
+		try
+		{
+			CollectionAssert.AreEqual( Png.Decode( png ).Rgba, pixels.Span.ToArray() );
+		}
+		finally
+		{
+			ContentBuffers.Return( pixels );
 		}
 	}
 

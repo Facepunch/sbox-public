@@ -62,7 +62,7 @@ managed static class Sandbox.SteamApi.Callbacks
 	static void LobbyChatMessage( ulong lobbyId, ulong memberId, void* message, int length );
 	static void NetworkingDebugOutput( int level, string message );
 	static void SocketConnected( HSteamListenSocket socket, HSteamNetConnection connection );
-	static void SocketDisconnected( HSteamListenSocket socket, HSteamNetConnection connection );
+	static void SocketDisconnected( HSteamListenSocket socket, HSteamNetConnection connection, int state, int reason, string detail );
 	static bool ShouldAcceptConnection( HSteamListenSocket socket, HSteamNetConnection connection );
 	static void Disconnected( HSteamNetConnection connection, int reasonCode, string reasonString );
 	static bool ShouldAcceptSession( ulong steamId );
@@ -228,7 +228,8 @@ native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
 	static HSteamNetConnection ConnectP2P( ulong steamId, int virtualPort );
 	static HSteamNetConnection ConnectByIPAddress( string address );
 	static void CloseConnection( HSteamNetConnection connection, int reason, string description );
-	static void SendMessages( void* messages, int count );
+	static void DropConnection( HSteamNetConnection connection, int reason, string description );
+	static void SendMessages( void* messages, int count, void* results );
 	static int ReceiveMessagesOnConnection( HSteamNetConnection connection, void* messages, int maxMessages );
 
 	static bool IsAvailable();

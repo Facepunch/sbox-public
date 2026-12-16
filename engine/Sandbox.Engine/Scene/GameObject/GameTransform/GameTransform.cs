@@ -114,8 +114,8 @@ public partial class GameTransform
 				return;
 			}
 
-			if ( !(GameObject?.CanUpdateTransform( Local, ref value ) ?? false) )
-				return;
+			if ( GameObject is null ) return;
+			GameObject.ApplyTransformRestrictions( ref value, worldSpace: false );
 
 			if ( Proxy is not null )
 			{
@@ -248,8 +248,8 @@ public partial class GameTransform
 
 		set
 		{
-			if ( !(GameObject?.CanUpdateTransform( World, ref value ) ?? false) )
-				return;
+			if ( GameObject is null ) return;
+			GameObject.ApplyTransformRestrictions( ref value, worldSpace: true );
 
 			SetWorldInternal( value );
 		}

@@ -1,0 +1,118 @@
+@using Sandbox;
+@using Sandbox.UI;
+@inherits UtilityPage
+@namespace Sandbox
+@attribute [Icon( "speed" )]
+@attribute [Title( "#spawnmenu.utility.limits" )]
+@attribute [Group( "#spawnmenu.utility.group.world" )]
+@attribute [Order( 2 )]
+
+<root class="page">
+
+    @{ var player = SelectedPlayer; }
+    @if ( !LimitsSystem.Multiplayer )
+    {
+        <div class="note">#spawnmenu.utility.limits_singleplayer</div>
+    }
+    else if ( player is not null )
+    {
+        <div class="section-header">#spawnmenu.utility.limits_players</div>
+        <div @ref="PlayerRow" class="list-entry clickable @(IsOpen ? "open" : "")" @onclick=@TogglePlayers>
+            <img class="list-entry-avatar" src="avatar:@player.SteamId" />
+            <div class="list-entry-info">
+                <Label class="list-entry-name" Tokenize=@false Text=@player.DisplayName />
+                <Label class="list-entry-detail" Tokenize=@false Text=@Describe( player ) />
+            </div>
+            <i class="expand">@(IsOpen ? "expand_less" : "expand_more")</i>
+        </div>
+    }
+
+    @{
+        var counts = player is null ? null : PlayerData.For( player )?.SpawnCounts;
+        var limited = player is not { IsHost: true };
+    }
+    <div class="limits">
+        @foreach ( var (category, max) in LimitsSystem.All )
+        {
+            var count = counts?.GetValueOrDefault( category ) ?? 0;
+            var capped = limited && max >= 0;
+            var fraction = capped ? (max == 0 ? 1f : Math.Clamp( count / (float)max, 0f, 1f )) : 0f;
+
+            <div class="limit @(capped && count >= max ? "full" : "")">
+                <div class="limit-bar" style="width: @((int)(fraction * 100))%;"></div>
+                <Label class="limit-name" Text=@category />
+                <Label class="limit-count" Tokenize=@false Text=@CountText( count, max, counts is not null, limited ) />
+            </div>
+        }
+    </div>
+</root>
+
+@code
+{
+    Panel PlayerRow;
+    Popup Players;
+    Connection Selected;
+    bool IsOpen => Players.IsValid() && !Players.IsDeleting;
+
+    Connection SelectedPlayer => !LimitsSystem.Multiplayer ? null
+        : Connection.All.Contains( Selected ) ? Selected : Connection.Local ?? Connection.All.FirstOrDefault();
+
+    void TogglePlayers()
+    {
+        if ( IsOpen )
+        {
+            Players.Delete();
+            return;
+        }
+
+        Players = new Popup( PlayerRow, Popup.PositionMode.BelowStretch, 0 ) { CloseWhenParentIsHidden = true };
+        Players.AddClass( "dropdown-popup" );
+        Players.AddClass( "limits-players" );
+        var current = SelectedPlayer;
+        foreach ( var player in Connection.All )
+        {
+            var row = (Button)Players.AddOption( null, () => Selected = player );
+            row.Descendants.OfType<Label>().First( x => x.HasClass( "button-text" ) ).Tokenize = false;
+            row.Text = player.DisplayName;
+            row.Active = player == current;
+        }
+    }
+
+    protected override int BuildHash()
+    {
+        var player = SelectedPlayer;
+        var hash = new HashCode();
+        hash.Add( LimitsSystem.Multiplayer );
+        hash.Add( IsOpen );
+        hash.Add( player );
+        hash.Add( player?.DisplayName );
+        hash.Add( player?.IsHost );
+
+        var counts = player is null ? null : PlayerData.For( player )?.SpawnCounts;
+        foreach ( var (category, max) in LimitsSystem.All )
+            hash.Add( HashCode.Combine( max, counts?.GetValueOrDefault( category ) ) );
+
+        return hash.ToHashCode();
+    }
+
+    // "12 / 200", or just the 12 for someone with no limit, or just the 200 while nothing's being counted
+    static string CountText( int count, int max, bool counted, bool limited )
+    {
+        var limit = max < 0 || (counted && !limited) ? "∞" : max.ToString();
+        return counted ? $"{count} / {limit}" : limit;
+    }
+
+    static string Describe( Connection connection )
+    {
+        if ( connection.IsHost )
+            return Game.Language.GetPhrase( "spawnmenu.utility.limits_host" );
+
+        // Explosives and ragdolls are props too, so adding the categories up would count them twice.
+        var counts = PlayerData.For( connection )?.SpawnCounts;
+        var full = LimitsSystem.All.Count( x => x.Max >= 0 && (counts?.GetValueOrDefault( x.Category ) ?? 0) >= x.Max );
+
+        return full == 0
+            ? Game.Language.GetPhrase( "spawnmenu.utility.limits_none_reached" )
+            : Game.Language.GetPhrase( "spawnmenu.utility.limits_reached", new() { { "count", full } } );
+    }
+}

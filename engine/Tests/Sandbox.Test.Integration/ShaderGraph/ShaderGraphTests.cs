@@ -23,15 +23,26 @@ public class ShaderGraphTest
 		packageLoader.ToolsMode = true;
 		enroller = packageLoader.CreateEnroller( "shadergraph_test" );
 
+		// Other tests in this host register entire projects and their compilers.
+		Project.Clear();
 		var project = Project.AddFromFile( "addons/tools/.sbproj" );
 		await Project.SyncWithPackageManager();
-		await Project.CompileAsync();
+		if ( !await Project.CompileAsync() )
+			Assert.Fail( $"Tools addon compilation failed.\n{string.Join( Environment.NewLine, Project.GetCompileDiagnostics() )}" );
 
 		enroller.LoadPackage( project.Package.FullIdent, true );
 		packageLoader.Tick();
 
 		var loadedAssemblies = enroller.GetLoadedAssemblies();
 		Assert.IsTrue( loadedAssemblies.Length > 0, "No assemblies were loaded from the tools addon" );
+	}
+
+	[TestCleanup]
+	public void Cleanup()
+	{
+		enroller?.Dispose();
+		packageLoader?.Dispose();
+		Project.Clear();
 	}
 
 	/// <summary>

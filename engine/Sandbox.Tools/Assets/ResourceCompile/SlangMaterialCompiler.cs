@@ -378,7 +378,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	/// <summary>
 	/// The compiler of the special dependency a material has on its shader (<see cref="ShaderFingerprint"/>).
 	/// </summary>
-	internal const string ShaderSpecial = "SlangMaterialCompiler";
+	internal const string ShaderSpecial = Sandbox.ContentBuild.SpecialDependency.MaterialShader;
 
 	static readonly JsonSerializerOptions fingerprintJson = new() { IncludeFields = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
@@ -395,7 +395,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	/// in its runtime references) reads as unknown, so the build compiles it again. Change it when what a material's compile
 	/// writes changes.
 	/// </summary>
-	const string DependencyVersion = "2";
+	const string DependencyVersion = Sandbox.ContentBuild.SpecialDependency.MaterialShaderVersion;
 
 	/// <summary>
 	/// The name and fingerprint of a material's special dependency on its shader (<see cref="ShaderFingerprint"/>), with the

@@ -236,7 +236,6 @@ public abstract class BaseGameMount
 	async Task<bool> PrepareResourcesAsync( int generation )
 	{
 		await PreparationSlots.WaitAsync().ConfigureAwait( false );
-		InsidePreparation.Value = true;
 		try
 		{
 			EnsureResources( generation );
@@ -244,24 +243,7 @@ public abstract class BaseGameMount
 		}
 		finally
 		{
-			InsidePreparation.Value = false;
 			PreparationSlots.Release();
-		}
-	}
-
-	/// <summary>
-	/// Index on this thread. Dependencies it asks for run inline, as they do under <see cref="PrepareAsync"/>.
-	/// </summary>
-	internal void Index()
-	{
-		InsidePreparation.Value = true;
-		try
-		{
-			EnsureResources();
-		}
-		finally
-		{
-			InsidePreparation.Value = false;
 		}
 	}
 
@@ -282,6 +264,10 @@ public abstract class BaseGameMount
 
 			// The mount and its awaited child work can look up entries already registered.
 			// Other callers, including shutdown, wait until the entire index is published.
+			// A synchronous first lookup can index a mount too. Its dependencies must
+			// run inline even when all the asynchronous preparation slots are busy.
+			var nested = InsidePreparation.Value;
+			InsidePreparation.Value = true;
 			_insideMount.Value = true;
 			try
 			{
@@ -309,6 +295,7 @@ public abstract class BaseGameMount
 			{
 				if ( failedEntries is not null ) _state = MountState.Failed;
 				_insideMount.Value = false;
+				InsidePreparation.Value = nested;
 			}
 		}
 

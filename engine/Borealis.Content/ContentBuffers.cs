@@ -54,6 +54,9 @@ public static class ContentBuffers
 	/// <summary>Bytes of a slab (16 MiB): the largest piece cut from one.</summary>
 	public const int SlabBytes = 1 << SlabShift;
 
+	/// <summary>Smallest piece a rental can occupy.</summary>
+	public const int MinPieceBytes = 1 << MinShift;
+
 	/// <summary>The largest array kept between uses (64 MiB); larger ones are made each time.</summary>
 	public const int LargestPooled = 1 << LargestShift;
 
@@ -274,6 +277,9 @@ public static class ContentBuffers
 		if ( quiet >= seconds ) Trim( 0 );
 		else if ( quiet >= Math.Min( QuietSeconds, seconds ) && HeldBytes > MaxKeptBytes ) Trim( MaxKeptBytes );
 	}
+
+	/// <summary>Release the load's peak before the post-load collection. Keep one slab for the first frames.</summary>
+	public static void TrimAfterLoad() => Trim( SlabBytes );
 
 	/// <summary>Let every free slab and kept array go.</summary>
 	public static void Clear() => Trim( 0 );

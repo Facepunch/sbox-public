@@ -18,6 +18,76 @@ public class SceneEventTest
 		public void Poke() => Pokes++;
 	}
 
+	public class PhysicsReceiver : Component, IScenePhysicsEvents
+	{
+		public int Steps;
+		public Rigidbody SleepingBody;
+		public Rigidbody OutOfBoundsBody;
+
+		public void OnFellAsleep( Rigidbody body ) => SleepingBody = body;
+		public void OnOutOfBounds( Rigidbody body ) => OutOfBoundsBody = body;
+		public void PostPhysicsStep() => Steps++;
+	}
+
+	[TestMethod]
+	public void PhysicsEventsStayInOwningSceneWhenAnotherSceneIsActive()
+	{
+		var owner = new Scene();
+		using var ownerScope = owner.Push();
+		var other = new Scene();
+		try
+		{
+			var receiver = owner.CreateObject().Components.Create<PhysicsReceiver>();
+			var go = owner.CreateObject();
+			var body = go.Components.Create<Rigidbody>();
+			go.Components.Create<BoxCollider>();
+			var world = owner.GetSystem<ScenePhysicsSystem>().PhysicsWorld;
+
+			using var otherScope = other.Push();
+			var unrelated = other.CreateObject().Components.Create<PhysicsReceiver>();
+			Assert.AreSame( other, Game.ActiveScene );
+
+			world.OnBodyFellAsleep( body.PhysicsBody );
+			world.OnBodyOutOfBounds( body.PhysicsBody );
+			IScenePhysicsEvents.PostStep( owner );
+
+			Assert.AreSame( body, receiver.SleepingBody );
+			Assert.AreSame( body, receiver.OutOfBoundsBody );
+			Assert.AreEqual( 1, receiver.Steps );
+			Assert.IsNull( unrelated.SleepingBody );
+			Assert.IsNull( unrelated.OutOfBoundsBody );
+			Assert.AreEqual( 0, unrelated.Steps );
+		}
+		finally
+		{
+			other.Destroy();
+			owner.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void PhysicsEventsSkipRigidbodiesAndTrackEnabledListeners()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var body = scene.CreateObject().Components.Create<Rigidbody>();
+		var receiver = scene.CreateObject().Components.Create<PhysicsReceiver>();
+		Assert.IsTrue( scene.GetAll<IScenePhysicsEvents>().Contains( body ) );
+
+		var dispatchedToBody = false;
+		scene.RunBodyEvent( null, ( listener, _ ) => dispatchedToBody |= listener is Rigidbody );
+		Assert.IsFalse( dispatchedToBody );
+
+		receiver.Enabled = false;
+		IScenePhysicsEvents.PostStep( scene );
+		Assert.AreEqual( 0, receiver.Steps );
+
+		receiver.Enabled = true;
+		IScenePhysicsEvents.PostStep( scene );
+		Assert.AreEqual( 1, receiver.Steps );
+	}
+
 	/// <summary>
 	/// Scene.RunEvent reaches every enabled component implementing the interface,
 	/// and skips disabled ones by default.

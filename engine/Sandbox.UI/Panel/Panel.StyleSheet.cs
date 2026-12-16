@@ -77,7 +77,8 @@ public partial class Panel
 	{
 		foreach ( var type in inlineStyleSheets.Keys )
 		{
-			if ( Sandbox.Internal.IsolatedAssemblyContext.IsPackageType( type ) ) inlineStyleSheets.TryRemove( type, out _ );
+			// TreeView<GameOption> belongs to the engine assembly but keeps GameOption's load context alive.
+			if ( type.IsCollectible ) inlineStyleSheets.TryRemove( type, out _ );
 		}
 	}
 

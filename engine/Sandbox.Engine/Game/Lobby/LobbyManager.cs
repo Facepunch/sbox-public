@@ -205,6 +205,11 @@ internal static class LobbyManager
 		if ( IMenuSystem.Current is null )
 			return;
 
+		// Before the repeat filter, so it doesn't hold back someone else's invite to the same party
+		var friend = new Friend( memberid );
+		if ( friend.IsBlocked )
+			return;
+
 		if ( ActiveLobbies.Contains( lobbyid ) || !_invites.TryReceive( lobbyid, RealTime.Now ) )
 			return;
 
@@ -214,7 +219,6 @@ internal static class LobbyManager
 			return;
 		}
 
-		var friend = new Friend( memberid );
 		var lobby = new Sandbox.SteamApi.Lobby( lobbyid );
 
 		// Up to the menu how it's shown - see IMenuSystem.OnPartyInvite

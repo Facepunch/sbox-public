@@ -54,6 +54,30 @@ public class TerrainJoinTests
 
 	static ushort[] Heights( SimPeer peer, Guid id ) => peer.Scene.Directory.FindByGuid( id )?.Components.Get<SimTerrainHolder>()?.Storage?.HeightMap;
 
+	[TestMethod]
+	public void SnapshotStoresRepeatedTerrainOnceAcrossSceneAndObjects()
+	{
+		using var sim = new NetSimulation();
+		var sceneId = LoadTerrain( sim );
+		var a = LoadTerrain( sim );
+		var b = LoadTerrain( sim );
+		sim.As( sim.Host, () =>
+		{
+			var before = sim.Host.SceneSystem.CaptureForDump().Materialize();
+			Assert.IsTrue( before.BlobData?.Length > 0 );
+			sim.Host.Scene.Directory.FindByGuid( a ).NetworkSpawn();
+			sim.Host.Scene.Directory.FindByGuid( b ).NetworkSpawn();
+			var after = sim.Host.SceneSystem.CaptureForDump().Materialize();
+			Assert.AreEqual( 2, after.NetworkObjects.Count );
+			CollectionAssert.AreEqual( before.BlobData, after.BlobData );
+			Assert.IsTrue( after.NetworkObjects.Cast<ObjectCreateMsg>().All( obj => obj.BlobData is null ) );
+		} );
+		var client = sim.Join();
+		var expected = sim.As( sim.Host, () => Heights( sim.Host, sceneId ).ToArray() );
+		foreach ( var id in new[] { sceneId, a, b } )
+			CollectionAssert.AreEqual( expected, sim.As( client, () => Heights( client, id ) ) );
+	}
+
 	/// <summary>
 	/// Joiners get the terrain the host has: as loaded while it's unchanged, and as edited once it changes in place.
 	/// </summary>

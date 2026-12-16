@@ -4,12 +4,8 @@
 /// Gives back the memory a game left free once it has closed to the menu. A map's load raises the managed heap to a few
 /// GB live (Construct's models, materials and scene); once the game has gone that's free, but the collector keeps it:
 /// free space between what's still live, and regions it hands back only so fast after each collection. Background
-/// collections a few seconds apart from 10 seconds after the close, until what's live stops shrinking, turn what the game
-/// left into free regions the collector gives back over the next seconds, without stopping the threads for more than a
-/// few milliseconds. It doesn't compact: that stops every thread while it moves what the menu keeps live, a frozen frame.
-/// On Satori a background collection is a concurrent gen2. In the low latency mode the app systems set it doesn't compact
-/// either, apart from what its incremental relocation moves within a few milliseconds, and its trimmer gives free regions
-/// back at its own pace (<see cref="ManagedHeap"/>).
+/// collections first free the game's objects and unloading assemblies. Once what's live settles, one blocking compaction
+/// in a quiet menu gives the remaining unused memory back to the OS.
 /// </summary>
 internal static class ClosedGameMemory
 {
@@ -31,19 +27,65 @@ internal static class ClosedGameMemory
 	/// <summary>Bytes; a quarter of this less live than the last collection counts as still shrinking.</summary>
 	internal const long Threshold = 256L << 20;
 
-	/// <summary>Counts closes, so one queued before another close or a load is dropped.</summary>
-	static int closes;
+	/// <summary>Seconds without menu input before a blocking collection.</summary>
+	internal const double MenuIdleSeconds = 2;
+
+	static int closeVersion;
+
+	/// <summary>Cancel a pending cleanup as soon as a new load starts, even if that load later fails.</summary>
+	internal static void GameLoading() => closeVersion++;
 
 	/// <summary>Not on a dedicated server, in a terminal, a test, a benchmark or the editor.</summary>
 	static bool Enabled => !Application.IsDedicatedServer && !Application.IsHeadless && !Application.IsUnitTest && !Application.IsBenchmark && !Application.IsEditor;
 
+	/// <summary>Mounts register their types over several frames after the splash. Reclaim their startup
+	/// allocations once, when the menu is quiet. A game load supersedes this cleanup.</summary>
+	internal static async Task MenuReady()
+	{
+		if ( !Enabled || Application.IsStandalone || LoadingScreen.IsVisible || Game.InGame ) return;
+
+		var version = closeVersion;
+		await Mounting.Directory.WhenSourcesReady;
+		if ( version != closeVersion || Application.IsShuttingDown ) return;
+
+		// Release the streaming pool's idle slabs before collecting. Let finalizers
+		// and weak reflection caches settle before measuring the space left unused.
+		Borealis.Content.ContentBuffers.Clear();
+		NativeHeap.TrimLater( trimWindows: true );
+		ManagedHeap.RequestFullCollection();
+
+		await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
+		await CompactWhenIdle( version, "loading the menu", Threshold / 2 );
+	}
+
+	static bool StillInMenu( int version ) => version == closeVersion && !Application.IsShuttingDown
+		&& Game.IsMainMenuVisible && !LoadingScreen.IsVisible;
+
+	// Once the heap settles, wait only for input to stop. Don't keep trimming GPU pools
+	// or requesting more collections while the player uses the menu.
+	static async Task CompactWhenIdle( int version, string cause, long threshold )
+	{
+		for ( int step = 0; step < Steps && StillInMenu( version ); step++ )
+		{
+			if ( Engine.SdlEvents.SecondsSinceInput >= MenuIdleSeconds )
+			{
+				Return( cause, threshold );
+				return;
+			}
+
+			await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
+		}
+	}
+
 	/// <summary>A game has closed to the menu: give its memory back in a few seconds if the menu's still up then.</summary>
 	internal static void GameClosed()
 	{
-		closes++;
-		BorealisVulkanRenderBackend.Breadcrumb( "game closed to the menu, closes:", closes );
+		closeVersion++;
+		BorealisVulkanRenderBackend.Breadcrumb( "game closed to the menu, version:", closeVersion );
 		BorealisVulkanWindow.RemakeAfterClose();
-		if ( Enabled ) _ = ReturnLater( closes );
+		if ( !Enabled ) return;
+		Graphics.MarkGameShaders();
+		_ = ReturnLater( closeVersion );
 	}
 
 	static async Task ReturnLater( int close )
@@ -51,22 +93,42 @@ internal static class ClosedGameMemory
 		await Task.Delay( TimeSpan.FromSeconds( Seconds ) );
 		var lastLive = long.MaxValue;
 		long fullBefore = -1;
+		bool releasedThumbnails = false;
 		for ( int step = 0; step < Steps; step++ )
 		{
-			if ( close != closes || !Game.IsMainMenuVisible || LoadingScreen.IsVisible ) return;
+			if ( !StillInMenu( close ) ) return;
+
+			// Drop unused texture file and decoded mip buffers before the first collection.
+			// Waiting for the streaming pool's idle timeout can miss every collection after a close.
+			if ( step == 0 )
+			{
+				Borealis.Content.ContentBuffers.Clear();
+				Graphics.ReleaseGameShaders();
+			}
+
+			// A single spawn icon opens the entire baked ZIP directory. Let a worker
+			// finish its read rather than stalling a frame waiting for the archive.
+			if ( !releasedThumbnails ) releasedThumbnails = BakeCache.TryCloseIdle();
+
+			// Models, their textures and upload pages become unused over several frames after a close.
+			Graphics.BorealisVulkanDevice?.TrimAfterGameClose();
 
 			// On Satori what's live is judged only after the last step's collection ran: a request made while another collection is
 			// under way comes to nothing there, and then it's made again
 			if ( !ManagedHeap.IsSatori || fullBefore < 0 || ManagedHeap.FullCollectionRan( fullBefore ) )
 			{
 				var live = Live( GC.GetGCMemoryInfo( GCKind.Background ) );
-				if ( StoppedShrinking( lastLive, live ) ) break;
+				if ( StoppedShrinking( lastLive, live ) )
+				{
+					await CompactWhenIdle( close, "closing a game", Threshold );
+					return;
+				}
 				lastLive = live;
 				BorealisVulkanRenderBackend.Breadcrumb( "background collection after a close, live MiB:", live >> 20 );
 			}
 
 			fullBefore = ManagedHeap.RequestFullCollection();
-			NativeHeap.TrimLater();
+			NativeHeap.TrimLater( trimWindows: true );
 			await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
 		}
 	}
@@ -139,7 +201,7 @@ internal static class ClosedGameMemory
 	/// what stays live (2.4 GB after a big editor scene) with one aggressive collection, a pause right after the load.
 	/// With <paramref name="contentLoaded"/> the caller has waited for the renderer's content already (a scene's load), so it
 	/// doesn't wait again: waited twice, the load's last frames took 4 more behind the loading screen (0.4-0.5 s on Construct).
-	/// In a game it doesn't compact (<see cref="CompactsAfterLoad"/>): a background collection starts instead.
+	/// In a game it doesn't compact (<see cref="CompactsAfterLoad"/>): a background collection follows the first frames.
 	/// </summary>
 	internal static async Task CompactAfterLoad( Scene scene, bool contentLoaded = false )
 	{
@@ -149,8 +211,11 @@ internal static class ClosedGameMemory
 		if ( !contentLoaded ) await BorealisVulkanRenderBackend.WaitForContent( scene );
 		if ( load != loads || !scene.IsValid ) return;
 
-		if ( CompactsAfterLoad( Application.IsEditor ) ) Return( "a scene's load" );
-		else _ = ManagedHeap.CollectFullAsync();
+		if ( CompactsAfterLoad( Application.IsEditor ) )
+		{
+			Borealis.Content.ContentBuffers.TrimAfterLoad();
+			Return( "a scene's load" );
+		}
 		NativeHeap.TrimLater();
 		_ = SettleAfterLoad( load, new WeakReference<Scene>( scene ) );
 	}
@@ -176,7 +241,19 @@ internal static class ClosedGameMemory
 	{
 		bool IsCurrentLoad() => load == loads && scene.TryGetTarget( out var target ) && target.IsValid;
 
-		await Task.Delay( TimeSpan.FromSeconds( SettleSeconds ) );
+		// The first visible frames stream the high mips. Let them reuse the loader's slabs
+		// before trimming, without delaying the loading screen or keeping the scene alive.
+		var delay = SettleSeconds;
+		if ( !CompactsAfterLoad( Application.IsEditor ) )
+		{
+			await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
+			if ( !IsCurrentLoad() ) return;
+			Borealis.Content.ContentBuffers.TrimAfterLoad();
+			_ = ManagedHeap.CollectFullAsync();
+			delay -= StepSeconds;
+		}
+
+		await Task.Delay( TimeSpan.FromSeconds( delay ) );
 		if ( !IsCurrentLoad() ) return;
 
 		var collected = ManagedHeap.CollectFullAsync();

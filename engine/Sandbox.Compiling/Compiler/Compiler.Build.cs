@@ -108,6 +108,8 @@ partial class Compiler
 			var checkCache = useDiskCache && Output is null;
 			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache, output ) );
 			output.Archive = archive;
+			// A server can strip inactive branches before sending the archive. Keep its parse options intact.
+			var optimize = archive.Configuration.ReleaseMode == ReleaseMode.Release || (received is not null && Group.OptimizeArchives);
 
 			// A source file couldn't be read
 			if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
@@ -123,7 +125,7 @@ partial class Compiler
 				{
 					using var scope = Profile?.Invoke( "Compiler.CacheLookup" );
 
-					if ( !TryPrepareCacheKey( output, refs, received, whitelist, fastHotload ) ) return false;
+					if ( !TryPrepareCacheKey( output, refs, received, whitelist, fastHotload, optimize ) ) return false;
 					if ( !useDiskCache ) return false;
 					if ( cache.LoadShipped( output ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
 					return cache.LoadLocal( output ) is { } local && TryUseCachedAssembly( output, local, "local" );
@@ -134,7 +136,7 @@ partial class Compiler
 
 			// Actually compile, again on a worker thread since it's expensive
 
-			await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload ) );
+			await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize ) );
 			if ( useDiskCache && output.Successful && output.CacheKey is not null )
 			{
 				if ( Output is null )
@@ -157,14 +159,14 @@ partial class Compiler
 		}
 	}
 
-	bool TryPrepareCacheKey( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references, ReceivedArchive received, bool whitelist, bool fastHotload )
+	bool TryPrepareCacheKey( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references, ReceivedArchive received, bool whitelist, bool fastHotload, bool optimize )
 	{
 		// CallerFilePath and embedded symbols contain the source paths, so absolute-path builds are keyed by them
 		var absolutePaths = received is null && UseAbsoluteSourcePaths ? output.Archive.FileMap : null;
 
 		try
 		{
-			output.CacheKey = CodeArchiveCacheKey.Create( received?.Bytes ?? output.GetArchiveBytes(), AssemblyName, whitelist, output.Archive.Configuration.Unsafe, fastHotload, received is not null, references, absolutePaths );
+			output.CacheKey = CodeArchiveCacheKey.Create( received?.Bytes ?? output.GetArchiveBytes(), AssemblyName, whitelist, output.Archive.Configuration.Unsafe, fastHotload, received is not null, references, absolutePaths, optimize );
 			return true;
 		}
 		catch ( Exception e ) when ( e is BadImageFormatException or System.IO.IOException or UnauthorizedAccessException )
@@ -255,10 +257,9 @@ partial class Compiler
 		return archive;
 	}
 
-	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload )
+	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload, bool optimize )
 	{
 		var archive = output.Archive;
-		var releaseMode = archive.Configuration.ReleaseMode == ReleaseMode.Release;
 		var conf = archive.Configuration;
 
 		var options = incrementalState.Compilation?.Options;
@@ -268,8 +269,8 @@ partial class Compiler
 							.WithPlatform( Microsoft.CodeAnalysis.Platform.AnyCpu );
 
 		options = options
-					.WithDeterministic( releaseMode ? true : false )
-					.WithOptimizationLevel( releaseMode ? OptimizationLevel.Release : OptimizationLevel.Debug )
+					.WithDeterministic( optimize )
+					.WithOptimizationLevel( optimize ? OptimizationLevel.Release : OptimizationLevel.Debug )
 					.WithGeneralDiagnosticOption( conf.TreatWarningsAsErrors ? ReportDiagnostic.Error : ReportDiagnostic.Default )
 					.WithSpecificDiagnosticOptions( conf.GetReportDiagnostics() )
 					.WithNullableContextOptions( conf.Nullables ? NullableContextOptions.Enable : NullableContextOptions.Disable )

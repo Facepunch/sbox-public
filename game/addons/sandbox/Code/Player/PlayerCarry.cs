@@ -184,7 +184,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		{
 			var move = Input.AnalogMove;
 			Player.Controller.WishVelocity = Vector3.Zero;
-			_targetOffset = _rotation.Rotate( HoldFrame, move, true );
+			_targetOffset = _rotation.Rotate( HoldFrame, move );
 		}
 
 		TurnToTarget();
@@ -446,7 +446,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		var pitch = MathX.RadianToDegree( -MathF.Asin( eye.Forward.z.Clamp( -1.0f, 1.0f ) ) );
 		eye = eye.WithRotation( HoldFrame * Rotation.FromPitch( pitch.Clamp( -75.0f, 75.0f ) ) );
 
-		var distance = PhysicsHold.ClampGrabDistance( body, center, eye, 0.0f, HoldDistance );
+		var distance = PhysicsHold.GetHoldDistance( body, center, eye, HoldDistance );
 		var position = eye.Position + eye.Forward * distance;
 
 		// And keep it our radius plus its own from the line through the middle of us, so at no angle can it push us away
@@ -517,7 +517,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 			}
 
 			// Critically damped so it stays at the hold point when we turn, rather than trailing behind
-			_hold.Hold( body, body.PhysicsBody.MassCenter, 1.0f );
+			_hold.Hold( body.PhysicsBody );
 			_simulated = Held;
 			_simulated.Root.RunEvent<ICarryEvent>( x => x.OnCarryPickup( Player ) );
 		}

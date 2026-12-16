@@ -45,7 +45,7 @@ public partial class Physgun
 
 	static bool IsPullLock( GrabState state )
 	{
-		return state.IsValid() && state.Pulling && state.Body.IsValid() && state.Body.MotionEnabled;
+		return state.Pulling && state.IsValid() && state.Body.MotionEnabled;
 	}
 
 	/// <summary>

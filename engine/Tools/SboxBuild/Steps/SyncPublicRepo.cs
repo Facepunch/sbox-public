@@ -612,7 +612,7 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		return runtimeAssets;
 	}
 
-	private static HashSet<string> GetTrackedGamePaths( string repositoryRoot )
+	internal static HashSet<string> GetTrackedGamePaths( string repositoryRoot )
 	{
 		var info = new ProcessStartInfo( "git", "ls-files --cached -z -- game" )
 		{

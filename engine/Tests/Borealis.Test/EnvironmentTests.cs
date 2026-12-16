@@ -149,16 +149,19 @@ public class EnvironmentTests
 	}
 
 	/// <summary>
-	/// A probe's projection (<c>SceneCubemap.Projection</c>) goes in its record's flags word, as the shaders'
-	/// <c>EnvMapFlags</c> number it: box 0, sphere 1.
+	/// A probe's projection (<c>SceneCubemap.Projection</c>) goes in the low byte of its record's flags word, as the
+	/// shaders' <c>EnvMapFlags</c> number it (box 0, sphere 1), and contact hardening in the bit above.
 	/// </summary>
 	[TestMethod]
 	public void EnvMapProjectionPacksIntoFlags()
 	{
+		const uint hardening = (uint)EnvMapFlags.ContactHardening;
 		var probe = new EnvMapObject( null, new BBox( new Vector3( -10 ), new Vector3( 10 ) ), new Transform( Vector3.Zero ) );
-		Assert.AreEqual( 0u, LightBinnerFeature.Pack( probe ).Flags, "box by default" );
+		Assert.AreEqual( hardening, LightBinnerFeature.Pack( probe ).Flags, "box, hardened by default" );
 		probe.Projection = EnvMapProjection.Sphere;
-		Assert.AreEqual( 1u, probe.Packed.Flags, "repacked as a sphere" );
+		Assert.AreEqual( 1u | hardening, probe.Packed.Flags, "repacked as a sphere" );
+		probe.ContactHardening = false;
+		Assert.AreEqual( 1u, probe.Packed.Flags, "repacked without hardening" );
 	}
 
 	/// <summary>

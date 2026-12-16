@@ -146,12 +146,26 @@ internal class Program
 
 	private static void AddBuildContentCommand( RootCommand rootCommand )
 	{
+		var upload = new Command( "upload-content", "Upload the full content build to this CI run's shared storage" );
+		var storage = new Argument<string>( "storage", "Shared build storage root" );
+		upload.AddArgument( storage );
+		upload.SetHandler( ( string folder ) =>
+		{
+			if ( !ulong.TryParse( Environment.GetEnvironmentVariable( "GITHUB_RUN_ID" ), out var run ) || run == 0 )
+				throw new InvalidOperationException( "A GitHub Actions run ID is required." );
+			ContentManifest.Upload( Path.GetFullPath( "game" ), Path.Combine( Path.GetFullPath( folder ), run.ToString() ) );
+		}, storage );
+		rootCommand.Add( upload );
+
 		var cmd = new Command( "build-content", "Build game content" );
 		var rootOption = new Option<string>( "--root", description: "Only build the content root at this path under game/, with whatever it reads from the others", getDefaultValue: () => null );
 		var forceOption = new Option<bool>( "--force", description: "Compile everything again, current or not", getDefaultValue: () => false );
 		cmd.AddOption( rootOption );
 		cmd.AddOption( forceOption );
-		cmd.SetHandler( ( string root, bool force ) => Environment.ExitCode = (int)new BuildContent( root, force ).Run(), rootOption, forceOption );
+		var seed = new Option<bool>( "--seed", "Seed missing shaders from the published build" );
+		cmd.AddOption( seed );
+		cmd.SetHandler( ( string root, bool force, bool seedShaders ) =>
+			Environment.ExitCode = (int)new BuildContent( root, force, seedShaders ).Run(), rootOption, forceOption, seed );
 		rootCommand.Add( cmd );
 	}
 
@@ -194,7 +208,7 @@ internal class Program
 		cmd.AddOption( seedOption );
 		cmd.SetHandler( ( bool _, bool seed ) =>
 		{
-			Environment.ExitCode = (int)new BuildShaders( seed ).Run();
+			Environment.ExitCode = (int)new BuildContent( seed: seed, shadersOnly: true ).Run();
 		}, forcedOption, seedOption );
 		rootCommand.Add( cmd );
 	}
@@ -505,7 +519,7 @@ internal class Program
 		var cmd = new Command( "publish-build", "Upload the runnable build zip to R2, then report the build to the backend" );
 		cmd.SetHandler( () =>
 		{
-			if ( new UploadBuildArtifacts().Run() != ExitCode.Success )
+			if ( new UploadBuildArtifacts().Run( useManifest: true ) != ExitCode.Success )
 			{
 				Environment.ExitCode = (int)ExitCode.Failure;
 				return;

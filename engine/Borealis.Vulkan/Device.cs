@@ -353,15 +353,14 @@ public sealed unsafe partial class Device : IDisposable
 			fixedStorageBuffers = Bindless.BufferCount + FixedSingleBuffers;
 			if ( options.PipelineCacheFolder is { } folder ) pipelineCachePath = PipelineCacheFile.PathFor( folder, properties.vendorID, properties.deviceID, properties.driverVersion, new ReadOnlySpan<byte>( properties.pipelineCacheUUID, 16 ) );
 
-			byte[] cacheData = null;
-			if ( pipelineCachePath is not null )
+			pipelineCacheGeneration = options.PipelineCacheGeneration;
+			CreatePipelineLayouts();
+			if ( options.DeferRecordedShaders && pipelineCachePath is not null )
 			{
-				using var load = Enter( "Load Pipeline Cache" );
-				cacheData = PipelineCacheFile.Load( pipelineCachePath, out var cacheProblem );
-				if ( cacheProblem is not null ) CacheUnusable( "pipeline_cache", "PipelineCacheFile.Load", cacheProblem );
+				gameCachePath = pipelineCachePath;
+				pipelineCachePath += ".menu";
 			}
-
-			using ( Enter( "Create Pipeline Cache" ) ) CreatePipelineCache( cacheData ?? options.PipelineCacheData, fromFile: cacheData is not null );
+			LoadPipelineCache( pipelineCachePath, options.PipelineCacheData );
 			using ( Enter( "Create Frames" ) ) CreateFrames();
 			using ( Enter( "Create Markers" ) ) CreateMarkers( options.ProgressMarkers );
 			using ( Enter( "Create Default View Set" ) ) CreateDefaultViewSet();
@@ -998,6 +997,9 @@ public sealed unsafe partial class Device : IDisposable
 
 	/// <summary>Reset <see cref="PeakDeviceLocalUsed"/> to the current usage.</summary>
 	public void ResetPeakDeviceLocal() => Allocator.ResetPeaks();
+
+	/// <summary>Let empty host and device blocks from the previous game expire at the normal paced rate.</summary>
+	public void TrimAfterGameClose() => Allocator.EndRelaxedRetention();
 
 	int LargestDeviceLocalHeap()
 	{

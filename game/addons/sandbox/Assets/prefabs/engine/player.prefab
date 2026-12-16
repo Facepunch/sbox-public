@@ -7,7 +7,7 @@
     "Position": "0,0,0",
     "Rotation": "0,0,0,1",
     "Scale": "1,1,1",
-    "Tags": "player",
+    "Tags": "player,physgun_unfreezable",
     "Enabled": true,
     "NetworkMode": 1,
     "NetworkFlags": 0,

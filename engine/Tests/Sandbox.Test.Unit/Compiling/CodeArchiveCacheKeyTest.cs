@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Immutable;
 using System.IO;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 
@@ -51,6 +52,39 @@ public class CodeArchiveCacheKeyTest
 		Assert.AreNotEqual( key, Key( archive, allowUnsafe: true ) );
 		Assert.AreNotEqual( key, Key( archive, hotload: true ) );
 		Assert.AreNotEqual( key, Key( archive, upgrade: true ) );
+	}
+
+	[TestMethod]
+	public async Task ClientOptimizesDebugArchiveWithoutChangingSymbols()
+	{
+		var archive = new CodeArchive { CompilerName = "test", Configuration = new() };
+		archive.References.Add( "Sandbox.System" );
+		archive.References.Add( "Sandbox.Engine" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( """
+			#if DEBUG
+			public class DebugBranch {}
+			#endif
+			""", path: "Game.cs" ) );
+		var bytes = archive.Serialize();
+
+		async Task<string> Build( bool optimize )
+		{
+			using var group = new CompileGroup( "test" ) { OptimizeArchives = optimize };
+			var compiler = group.GetOrCreateCompiler( archive.CompilerName );
+			compiler.PrepareCacheKey = true;
+			compiler.UpdateFromArchive( new CodeArchive( bytes ), bytes );
+			Assert.IsTrue( await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
+
+			var assembly = System.Reflection.Assembly.Load( compiler.Output.AssemblyData );
+			Assert.IsNotNull( assembly.GetType( "DebugBranch" ) );
+			var debug = assembly.GetCustomAttribute<System.Diagnostics.DebuggableAttribute>();
+			Assert.IsNotNull( debug );
+			Assert.AreEqual( !optimize, debug.IsJITOptimizerDisabled );
+			Assert.IsNotNull( compiler.Output.CacheKey );
+			return compiler.Output.CacheKey;
+		}
+
+		Assert.AreNotEqual( await Build( false ), await Build( true ) );
 	}
 
 	/// <summary>

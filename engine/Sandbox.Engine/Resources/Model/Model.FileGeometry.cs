@@ -1,3 +1,4 @@
+using Borealis.Content;
 using Borealis.Source2.Models;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -6,34 +7,38 @@ namespace Sandbox;
 
 public partial class Model
 {
-	// A file model's compiled geometry, read once, for its vertex and index reads on Borealis.Vulkan
-	static readonly ConditionalWeakTable<Model, ModelFile> fileGeometry = new();
+	// Keep one decoded snapshot across a burst of vertex, index and draw-call reads. The model
+	// may outlive the scene that needed the CPU copy, so let GC reclaim the entire snapshot.
+	static readonly ConditionalWeakTable<Model, FileGeometrySource> fileGeometry = new();
 
-	/// <summary>
-	/// On Borealis.Vulkan Source 2's render system is the empty one: a file model's buffers are only
-	/// descriptions there, with nothing to read back. Its geometry comes from its compiled file instead, as Borealis.Vulkan
-	/// draws it. Null with Source 2's device, for a model made in code (its buffers keep their contents) or one with no file.
-	/// </summary>
 	ModelFile FileGeometry()
 	{
 		if ( IsProcedural || Graphics.BorealisVulkanContent is not { } content ) return null;
 		var path = ResourcePath;
 		if ( string.IsNullOrEmpty( path ) ) return null;
-		if ( fileGeometry.TryGetValue( this, out var known ) ) return known;
+		return fileGeometry.GetValue( this, static _ => new() ).Read( content, path );
+	}
+}
 
-		ModelFile file;
+internal sealed class FileGeometrySource
+{
+	readonly WeakReference<ModelFile> snapshot = new( null );
+
+	internal ModelFile Read( ContentFiles content, string path )
+	{
+		if ( snapshot.TryGetTarget( out var known ) ) return known;
 		try
 		{
-			file = content.TryRead( path ) is { } data ? ModelFile.Read( data, content.TryRead ) : null;
+			if ( content.TryRead( path ) is not { } data ) return null;
+			var file = ModelFile.Read( data, content.TryRead );
+			snapshot.SetTarget( file );
+			return file;
 		}
 		catch ( Exception e )
 		{
 			Log.Warning( $"Reading {path}'s geometry: {e.Message}" );
-			file = null;
+			return null;
 		}
-
-		if ( file is not null ) fileGeometry.AddOrUpdate( this, file );
-		return file;
 	}
 }
 

@@ -5,6 +5,7 @@ using System.Threading;
 namespace SystemTests;
 
 [TestClass]
+[DoNotParallelize]
 public class StringBuilderRaceTest
 {
 	/// <summary>

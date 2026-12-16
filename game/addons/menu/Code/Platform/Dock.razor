@@ -542,6 +542,6 @@
     }
 
     protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true, BackendState ), PartyDeck.ShownOnPlatform,
-        MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
+        InParty ? MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ) : 0, HashCode.Combine( PartyInvites.Hash,
         Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryPage?.Search ) );
 }

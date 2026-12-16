@@ -736,6 +736,9 @@ internal sealed class TextureStreamer
 		/// </summary>
 		public int UndecodedFrom = int.MaxValue;
 
+		/// <summary>Even the mips already on the GPU could not be decoded from the replacement file.</summary>
+		public bool BadHeldMip;
+
 		/// <summary>The device its image is made on, on the worker that reads it.</summary>
 		public Device Gpu;
 
@@ -816,6 +819,7 @@ internal sealed class TextureStreamer
 				}
 				catch ( InvalidDataException )
 				{
+					build.BadHeldMip = true;
 					file.Release();
 					return null;
 				}
@@ -1035,7 +1039,8 @@ internal sealed class TextureStreamer
 	// A texture whose file couldn't give mips from top: not tried from there or finer again until its file changes, said once
 	void Failed( StreamedTexture texture, Build build )
 	{
-		var top = build.Top;
+		// Every finer request would reread and decode the same broken resident mip chain.
+		var top = build.BadHeldMip ? build.UndecodedFrom : build.Top;
 		texture.Unreadable = Math.Max( texture.Unreadable, top );
 		(texture.UnreadableFile, texture.UnreadableLength) = (build.ReadFrom, build.ReadLength);
 		if ( !unreadable.Contains( texture ) ) unreadable.Add( texture );

@@ -44,6 +44,9 @@ public class CompileGroup : IDisposable
 	/// </summary>
 	public bool AllowFastHotload { get; set; } = false;
 
+	/// <summary>Optimize received code without changing the archive's preprocessor symbols.</summary>
+	internal bool OptimizeArchives { get; init; }
+
 	/// <summary>
 	/// Returns true if build was successful
 	/// </summary>

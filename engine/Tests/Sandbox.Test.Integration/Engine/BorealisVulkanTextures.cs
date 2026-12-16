@@ -604,7 +604,7 @@ public class BorealisVulkanTexturesTest
 			BitConverter.TryWriteBytes( mip1.AsSpan( 8 ), (ushort)0x07E0 );
 			var mip0 = new byte[64];
 			for ( int i = 0; i < 4; i++ ) BitConverter.TryWriteBytes( mip0.AsSpan( i * 16 + 8 ), (ushort)(0xF800 | i) );
-			using var texture = Texture.Create( 8, 8, ImageFormat.DXT3 ).WithMips( 2 ).WithData( [.. mip1, .. mip0] ).Finish();
+			using var texture = Texture.Create( 8, 8, ImageFormat.DXT3 ).WithStaticUsage().WithMips( 2 ).WithData( [.. mip1, .. mip0] ).Finish();
 			var handle = borealis.TextureOf( texture );
 			Assert.AreEqual( 2, borealis.Device.InfoOf( handle ).Mips, "made with its mips" );
 
@@ -923,12 +923,10 @@ public class BorealisVulkanTexturesTest
 	}
 
 	/// <summary>
-	/// A list of uploads the device recycled unsubmitted (its frame's slot came round again while it was still recording)
-	/// is given up: the next write begins a new list and reaches the buffer, rather than every write and every frame after
-	/// it throwing that the list isn't recording (the game, in its menu after a failed load, 2026-11-24).
+	/// An unsubmitted list follows the recording across frame slots. Writes on both sides of the slot reuse must arrive.
 	/// </summary>
 	[TestMethod]
-	public void UploadsTheDeviceRecycledAreGivenUp()
+	public void UploadsSurviveFrameSlotReuse()
 	{
 		RequireVulkan();
 		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
@@ -943,13 +941,13 @@ public class BorealisVulkanTexturesTest
 			// The device's frames move on past every frame in flight without the backend submitting its list
 			for ( int i = 0; i < 4; i++ ) borealis.Device.BeginFrame();
 
-			buffer.SetData( new uint[] { 5, 6, 7, 8 } );
+			buffer.SetData( new uint[] { 7, 8 }, 2 );
 			borealis.NextFrame();
 
 			var read = new uint[4];
 			buffer.GetData( read, 0, 4 );
-			CollectionAssert.AreEqual( new uint[] { 5, 6, 7, 8 }, read, "the write after it reached the buffer" );
-			Assert.AreEqual( 1, borealis.StaleUploadLists );
+			CollectionAssert.AreEqual( new uint[] { 1, 2, 7, 8 }, read, "both writes reached the buffer" );
+			Assert.AreEqual( 0, borealis.StaleUploadLists );
 		}
 		finally
 		{
@@ -1467,6 +1465,8 @@ public class BorealisVulkanTexturesTest
 		RequireVulkan();
 		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
+		var previous = RenderBackend.Default;
+		RenderBackend.SetDefault( borealis );
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		try
 		{
@@ -1482,6 +1482,7 @@ public class BorealisVulkanTexturesTest
 		}
 		finally
 		{
+			RenderBackend.SetDefault( previous );
 			Borealis.RenderHost.Current = host;
 		}
 
@@ -1534,7 +1535,7 @@ public class BorealisVulkanTexturesTest
 	static Color32 ReadImage( BorealisVulkanRenderBackend borealis, Borealis.Vulkan.TextureHandle image, int size )
 	{
 		using var probe = Texture.Create( size, size, ImageFormat.RGBA8888 ).Finish();
-		borealis.Borrow( probe, image, Borealis.Vulkan.ImageLayout.ShaderRead );
+		borealis.Borrow( probe, image, borealis.LayoutOfImage( image ) );
 		return borealis.ReadPixels( probe )[0];
 	}
 

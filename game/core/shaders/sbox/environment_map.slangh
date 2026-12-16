@@ -33,7 +33,23 @@ float3 EnvMapColor( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Color.xy
 float EnvMapFeathering( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Color.w; }
 
 /// The probe's projection, an EnvMapFlags value (its Sphere or Box setting; native's flags word).
-uint EnvMapProjection( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Attributes.y; }
+uint EnvMapProjection( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Attributes.y & (uint)EnvMapFlags::ProjectionMask; }
+
+/// Whether the probe sharpens reflections of surfaces near the pixel (its Contact Hardening setting).
+bool EnvMapContactHardening( uint nEnvMap ) { return ( BinnedEnvMapBuffer[nEnvMap].Attributes.y & (uint)EnvMapFlags::ContactHardening ) != 0; }
+
+/// The level to sample a probe's specular at, from the roughness level `vLevel`. With contact hardening it's one mip
+/// sharper per halving of the projected hit's distance from the pixel over its distance from the probe (blur doubles per
+/// mip), fading back to `vLevel` as roughness rises. Both positions are in the probe's space.
+float2 EnvMapSpecularLevel( uint nEnvMap, TextureCube tEnvMap, float3 vReflectionLocal, float3 vPositionLocal, float2 vLevel, float2 vRoughness )
+{
+	if ( !EnvMapContactHardening( nEnvMap ) )
+		return vLevel;
+
+	const float flConeRatio = distance( vReflectionLocal, vPositionLocal ) / length( vReflectionLocal );
+	const float flMipCount = EnvMapNumLevels( tEnvMap );
+	return lerp( saturate( vLevel + log2( clamp( flConeRatio, exp2( -flMipCount ), 1.0f ) ) / flMipCount ), vLevel, vRoughness * vRoughness );
+}
 
 /// Walk probes in cluster order. Each probe contributes to the coverage left by earlier probes.
 struct EnvMapBlend

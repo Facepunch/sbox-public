@@ -270,7 +270,8 @@ internal static partial class SteamNetwork
 		{
 			get
 			{
-				if ( !timeUntilFetchStats )
+				// Closed: what it was as it closed
+				if ( !timeUntilFetchStats || handle.Id == 0 )
 					return cachedStats;
 
 				cachedStats = SteamNative.NetworkingSockets.GetConnectionStats( Handle ).ForConnection( DisplayName );
@@ -291,7 +292,7 @@ internal static partial class SteamNetwork
 			if ( !SteamNative.NetworkingSockets.IsAvailable() )
 				return;
 
-			MessagesSent += OutgoingSteamMessage.SendQueued( OutgoingMessages.Reader );
+			MessagesSent += OutgoingSteamMessage.SendQueued( OutgoingMessages.Reader, refusedSends );
 			MessagesRecieved += IncomingSteamMessage.Receive( IncomingMessages.Writer, handle, SteamNative.NetworkingSockets.ReceiveMessagesOnConnection );
 		}
 
@@ -300,13 +301,24 @@ internal static partial class SteamNetwork
 			OutgoingSteamMessage.Enqueue( OutgoingMessages.Writer, handle, packet, flags );
 		}
 
+		readonly System.Collections.Concurrent.ConcurrentQueue<OutgoingSteamMessage.Refused> refusedSends = new();
+
 		internal override void InternalRecv( NetworkSystem.MessageHandler handler )
 		{
+			while ( refusedSends.TryDequeue( out var refused ) )
+				refused.Report( Name );
+
 			while ( IncomingMessages.Reader.TryRead( out var msg ) )
 			{
 				msg.Dispatch( this, handler );
 			}
 		}
+
+		/// <summary>
+		/// Close without sending what's queued first. A full send buffer takes minutes to drain, and the peer
+		/// would wait on it before hearing why.
+		/// </summary>
+		internal bool DropUnsent;
 
 		internal override void InternalClose( int closeCode, string closeReason )
 		{
@@ -314,10 +326,15 @@ internal static partial class SteamNetwork
 			if ( handle.Id == 0 )
 				return;
 
+			// Kept for whoever logs the close
+			cachedStats = SteamNative.NetworkingSockets.GetConnectionStats( handle ).ForConnection( DisplayName );
+			EndReason ??= $"closed by us, {closeReason}";
+
 			closeCode = Math.Clamp( closeCode, (int)NetConnectionEnd.App_Min, (int)NetConnectionEnd.Misc_Max );
 			OutgoingSteamMessage.Close( OutgoingMessages );
 			IncomingSteamMessage.Close( IncomingMessages );
-			SteamNative.NetworkingSockets.CloseConnection( handle, closeCode, closeReason );
+			if ( DropUnsent ) SteamNative.NetworkingSockets.DropConnection( handle, closeCode, closeReason );
+			else SteamNative.NetworkingSockets.CloseConnection( handle, closeCode, closeReason );
 
 			handle = default;
 		}

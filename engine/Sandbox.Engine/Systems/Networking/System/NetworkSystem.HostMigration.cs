@@ -346,13 +346,13 @@ internal partial class NetworkSystem
 			_pendingHostId = Guid.Empty;
 			Connection.Local.State = Connection.ChannelState.Connected;
 
+			// Whatever we were holding came from before the handoff, which has all of it
+			ClearEarlyMessages();
+
 			// Still joining, the handoff is our snapshot now: we load it as a joiner
 			var joining = _joinStage != JoinStage.None;
 			if ( joining )
-			{
-				ClearEarlyMessages();
 				_joinStage = JoinStage.Loading;
-			}
 
 			IGameInstanceDll.Current?.OnBecameHost();
 

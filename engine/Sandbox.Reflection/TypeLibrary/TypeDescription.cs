@@ -200,7 +200,7 @@ public sealed class TypeDescription : ISourceLineProvider
 		return false;
 	}
 
-	private static string NormalizeTypeFullName( string fullName )
+	internal static string NormalizeTypeFullName( string fullName )
 	{
 		if ( fullName is null )
 		{
@@ -409,11 +409,11 @@ public sealed class TypeDescription : ISourceLineProvider
 		|| System.Attribute.IsDefined( type, typeof( LibraryAttribute ), false )
 		|| (type.IsNestedPublic && DeclaresExposure( type.DeclaringType ));
 
-	internal static TypeDescription Create( TypeLibrary typeLibrary, Type type, bool dynamicAssembly, TypeDescription target )
+	internal static TypeDescription Create( TypeLibrary typeLibrary, Type type, bool dynamicAssembly, TypeDescription target, ConcurrentDictionary<Type, DisplayInfo> baseDisplays = null )
 	{
 		target ??= new TypeDescription( typeLibrary );
 
-		target.Init( type, dynamicAssembly );
+		target.Init( type, dynamicAssembly, baseDisplays );
 
 
 		return target;
@@ -447,12 +447,12 @@ public sealed class TypeDescription : ISourceLineProvider
 	/// <summary>
 	/// This needs to generate a unique string per member on a type.
 	/// </summary>
-	static string GetMemberIdentity( MemberInfo info )
+	internal static string GetMemberIdentity( MemberInfo info )
 	{
 		return $"{info.DeclaringType}/{info}";
 	}
 
-	private void Init( Type type, bool dynamicAssembly )
+	private void Init( Type type, bool dynamicAssembly, ConcurrentDictionary<Type, DisplayInfo> baseDisplays )
 	{
 		IsValid = true;
 		TargetType = type;
@@ -471,10 +471,10 @@ public sealed class TypeDescription : ISourceLineProvider
 		{
 			foreach ( var prev in Members )
 			{
-				if ( ReferenceEquals( prev.TypeDescription, this ) )
+				if ( ReferenceEquals( prev.TypeDescription, this ) && prev.Ident is { } prevIdent )
 				{
 					previousPool ??= new Dictionary<string, MemberDescription>();
-					previousPool[prev.Ident] = prev;
+					previousPool[prevIdent] = prev;
 				}
 			}
 		}
@@ -595,7 +595,7 @@ public sealed class TypeDescription : ISourceLineProvider
 		_exposePrivateMemberHook = exposePrivateHook;
 
 		CaptureAttributes();
-		displayInfo = DisplayInfo.ForMember( type, true, Attributes );
+		displayInfo = DisplayInfo.ForMember( type, true, Attributes, baseDisplays );
 		Revision++;
 	}
 
@@ -636,8 +636,7 @@ public sealed class TypeDescription : ISourceLineProvider
 				continue;
 			}
 
-			var ident = StringPool.Get( GetMemberIdentity( x ) );
-			AddReflectedMember( created, x, ident, previousPool, null, exposedIndex++ );
+			AddReflectedMember( created, x, previousPool, null, exposedIndex++ );
 		}
 
 		for ( int i = 0; i < baseInheritable.Length; i++ )
@@ -679,7 +678,7 @@ public sealed class TypeDescription : ISourceLineProvider
 			}
 
 			var borrowed = baseMember.CanBeSharedWith( derivedInfo ) ? baseMember : null;
-			AddReflectedMember( created, derivedInfo, baseMember.Ident, previousPool, borrowed, exposedIndex++ );
+			AddReflectedMember( created, derivedInfo, previousPool, borrowed, exposedIndex++ );
 		}
 
 		return created;
@@ -721,7 +720,6 @@ public sealed class TypeDescription : ISourceLineProvider
 				continue;
 			}
 
-			string ident;
 			MemberDescription inherited = null;
 			var declaringType = x.DeclaringType;
 
@@ -740,7 +738,6 @@ public sealed class TypeDescription : ISourceLineProvider
 					continue;
 				}
 
-				ident = inherited.Ident;
 				if ( !inherited.CanBeSharedWith( x ) )
 				{
 					inherited = null;
@@ -764,21 +761,22 @@ public sealed class TypeDescription : ISourceLineProvider
 
 					inherited = candidate;
 				}
-
-				ident = inherited?.Ident ?? StringPool.Get( GetMemberIdentity( x ) );
 			}
 
-			AddReflectedMember( created, x, ident, previousPool, inherited, exposedIndex++ );
+			AddReflectedMember( created, x, previousPool, inherited, exposedIndex++ );
 		}
 
 		return created;
 	}
 
-	private void AddReflectedMember( List<MemberDescription> created, MemberInfo info, string ident,
+	private void AddReflectedMember( List<MemberDescription> created, MemberInfo info,
 		Dictionary<string, MemberDescription> previousPool, MemberDescription inherited, int orderIndex )
 	{
+		// Only re-initialising after hotload matches members by identity. Otherwise the member builds it when first asked.
+		string ident = previousPool is null ? null : StringPool.Get( GetMemberIdentity( info ) );
+
 		MemberDescription previous = null;
-		previousPool?.TryGetValue( ident, out previous );
+		if ( ident is not null ) previousPool.TryGetValue( ident, out previous );
 
 		var member = MemberDescription.Create( this, info, previous, inherited );
 		if ( member is null ) return;
@@ -812,7 +810,8 @@ public sealed class TypeDescription : ISourceLineProvider
 		return bases;
 	}
 
-	internal void Dispose()
+	/// <param name="reinitialiseLater">This description is kept to be re-initialised if its type comes back, which matches members by <see cref="MemberDescription.Ident"/>.</param>
+	internal void Dispose( bool reinitialiseLater = false )
 	{
 		foreach ( var attr in Attributes )
 		{
@@ -838,6 +837,7 @@ public sealed class TypeDescription : ISourceLineProvider
 		{
 			if ( ReferenceEquals( member.TypeDescription, this ) )
 			{
+				if ( reinitialiseLater ) member.MaterializeIdent();
 				member.Dispose();
 			}
 		}

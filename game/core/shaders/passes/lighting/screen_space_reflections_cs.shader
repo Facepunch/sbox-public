@@ -115,7 +115,7 @@ float4 Pass_Intersect( int2 vPixel )
 
     // Lobe ~ roughness * hit distance, stretched by 1/NdotV along the plane of incidence; one isotropic mip tap at the axes' geometric mean
     float flDistPx = length( trace.HitUv * Dimensions - ( vPixel + 0.5 ) );
-    float flMip = log2( max( flRoughness * flRoughness * flDistPx * rsqrt( dot( vNormal, -vRayWs ) ), 1 ) );
+    float flMip = log2( max( flRoughness  * flDistPx * rsqrt( dot( vNormal, -vRayWs ) ), 1 ) );
 
     // Overbright history is Inf in half float and turns NaN in the upscale and mips; keep it finite
     float3 vColor = tColor.SampleLevel( g_sTrilinearClamp, vHitLastFrameUv, flMip ).rgb;

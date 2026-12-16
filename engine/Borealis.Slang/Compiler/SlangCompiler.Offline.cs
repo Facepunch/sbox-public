@@ -22,6 +22,13 @@ public enum OfflineResult
 
 public sealed partial class SlangCompiler
 {
+	// The graph checks this before reading a module, so cover every possible stage set.
+	internal static string OfflineIdentity( string native, IReadOnlyList<string> vertexDefines ) =>
+		$"{CompileCache.Identity( native )}|api {ShaderApi.Level}|{SurfaceStages}|{PassStages}{VertexVariants( vertexDefines )}";
+
+	static string VertexVariants( IReadOnlyList<string> defines ) =>
+		defines.Count == 0 ? "" : $"|vertex {string.Join( ',', defines )}";
+
 	/// <summary>
 	/// Compile every surface or raw pass, or each pass-module variant with an allowed combination and an entry point.
 	/// The output is a private build-cache record, never a runtime <c>.shader_c</c>.
@@ -56,7 +63,7 @@ public sealed partial class SlangCompiler
 		var paths = Paths( source );
 		// Validation changes diagnostics only. An unchecked build can reuse a checked archive.
 		var validates = Validates( source );
-		var vertexVariants = vertexDefines.Count == 0 ? "" : $"|vertex {string.Join( ',', vertexDefines )}";
+		var vertexVariants = VertexVariants( vertexDefines );
 		// Version stage discovery in the archive identity so a change triggers an offline rebuild.
 		string Identity( string checking ) => $"{CompileCache.Identity( slangDirectory )}|{(pass ? PassStages : raw ? "raw" : SurfaceStages)}{checking}{vertexVariants}{ShaderDeclaration.CacheSalt( declaration )}";
 		var identity = Identity( validates ? "|checked" : "" );
@@ -249,7 +256,7 @@ public sealed partial class SlangCompiler
 	/// <summary>
 	/// Bump this archive identity when the set of compiled surface passes changes.
 	/// </summary>
-	const string SurfaceStages = "surface;stages 2";
+	internal const string SurfaceStages = "surface;stages 2";
 
 	/// <summary>
 	/// Embed the module first, followed by the package files it reads, using paths relative to the package root.

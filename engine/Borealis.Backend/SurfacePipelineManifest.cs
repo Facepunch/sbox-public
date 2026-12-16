@@ -110,6 +110,18 @@ internal sealed class SurfacePipelineManifest
 		return requests;
 	}
 
+	/// <summary>A released program needs its pipelines again on the next game load, including draws first seen this run.</summary>
+	public void Rearm( string file )
+	{
+		if ( path is null ) return;
+		lock ( gate )
+		{
+			var prefix = file + "\t";
+			var requests = lines.FindAll( line => line.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) );
+			if ( requests.Count > 0 ) pending[file] = requests;
+		}
+	}
+
 	/// <summary>Discards a request that cannot be replayed.</summary>
 	public void Drop( in Request request, string file )
 	{

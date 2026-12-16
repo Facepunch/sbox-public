@@ -12,11 +12,14 @@
 		<Compile Include="..\..\Tools\SboxBuild\Steps\ReadyToRunImages.cs" Link="Build\ReadyToRunImages.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\Steps\SignBatches.cs" Link="Build\SignBatches.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\Steps\TreeInstall.cs" Link="Build\TreeInstall.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\ContentManifest.cs" Link="Build\ContentManifest.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\ParallelZip.cs" Link="Build\ParallelZip.cs" />
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
 		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />
 		<!-- Exercise the menu's pure party grouping without Steam or the UI runtime. -->
 		<Compile Include="..\..\..\game\addons\menu\Code\MenuUI\Front\FriendPartyGrouping.cs" Link="Menu\FriendPartyGrouping.cs" />
+		<Compile Include="..\..\..\game\addons\sandbox\Code\Weapons\ToolGun\Modes\Duplicator\DupeSelection.cs" Link="Sandbox\DupeSelection.cs" />
 		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocPresenter.cs" Link="ModelDoc\Managed\ModelDocPresenter.cs" />
 		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocSerializedObject.cs" Link="ModelDoc\Managed\ModelDocSerializedObject.cs" />
 		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocNodeChanges.cs" Link="ModelDoc\Managed\ModelDocNodeChanges.cs" />

@@ -25,7 +25,7 @@ public sealed partial class ModelFile
 			ViewBounds = Bounds( "m_vViewMin", "m_vViewMax" );
 		}
 
-		internal void ReadPhysics( ResourceFile resource, List<(string Type, int Offset, int Size)> blocks, Dictionary<string, object> root,
+		internal void ReadPhysics( ResourceFile resource, IReadOnlyList<(string Type, int Offset, int Size)> blocks, Dictionary<string, object> root,
 			Dictionary<string, object> control, string name, Func<string, byte[]> external )
 		{
 			if ( control?.Get( "embedded_physics" ) is Dictionary<string, object> physics )

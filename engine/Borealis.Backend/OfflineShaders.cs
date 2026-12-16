@@ -20,6 +20,7 @@ public static class OfflineShaders
 {
 	// Raise when cooking metadata changes without changing the binary format.
 	internal const int CookVersion = 1;
+	static readonly string[] VertexDefines = [PassModules.NoVertexWaves];
 
 	/// <summary>
 	/// Compiles missing or stale shaders under <paramref name="game"/> in parallel. Reports progress and errors to
@@ -135,20 +136,73 @@ public static class OfflineShaders
 		"passes/frame/downsample_cs.shader", "passes/frame/text_gpufont_cs.shader"
 	} );
 
+	static string ArchiveCache( SlangCompiler compiler, string published )
+	{
+		var cacheFolder = compiler.CacheFolder ?? throw new InvalidOperationException( "Offline shader builds require a cache folder." );
+		var cacheKey = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( Path.GetFullPath( published ).Replace( '\\', '/' ) ) ) );
+		return Path.Combine( cacheFolder, "archives", cacheKey + ".slangcache" );
+	}
+
+	/// <summary>Update generated headers once before inventory. Converted shaders retain the original source's output path.</summary>
+	public static IEnumerable<(string Source, string Module)> ContentSources( string game )
+	{
+		if ( UpdateRecords( game, Console.WriteLine ) != 0 ) throw new InvalidDataException( "Shader record generation failed." );
+		var sources = Sources( game, Console.WriteLine );
+		RemoveStaleCompiles( sources.Select( s => Path.GetDirectoryName( s.Output ?? s.Source ) ), Console.WriteLine );
+		return sources.Select( s => (s.Output is null ? s.Source : s.Output[..^2], s.Source) );
+	}
+
+	/// <summary>Shared by shader jobs running in one content worker.</summary>
+	public sealed class ContentCompiler
+	{
+		readonly SlangCompiler compiler;
+		readonly string shaders;
+
+		/// <summary>Identity of the compiler, optimizer and cooked runtime format.</summary>
+		public uint Fingerprint { get; }
+
+		/// <summary>Use the same stage and archive caches as the standalone cooker.</summary>
+		public ContentCompiler( string game, bool rebuild )
+		{
+			// A headless content worker can use the same parallelism as CompileAll.
+			SlangCompiler.CompileThreads = Environment.ProcessorCount;
+			var native = EngineFolders.NativeIn( game );
+			shaders = Path.Combine( game, "core", "shaders" );
+			compiler = new SlangCompiler( native, [shaders] ) { CacheFolder = Path.Combine( game, ".source2", "borealisoffline" ), UseOffline = false, Rebuild = rebuild, ValidateUniformity = ValidateUniformity };
+			var identity = $"{SlangCompiler.OfflineIdentity( native, VertexDefines )}:{PrecompiledShaderArchive.Version}:{Borealis.Shaders.ShaderFile.AbiVersion}:{CookVersion}";
+			Fingerprint = BitConverter.ToUInt32( SHA256.HashData( Encoding.UTF8.GetBytes( identity ) ) );
+		}
+
+		/// <summary>Cook into the job's staging tree and report the transitive inputs of the cached stages.</summary>
+		public async Task<string[]> Compile( string source, string module, string output, Action<string> log )
+		{
+			Directory.CreateDirectory( Path.GetDirectoryName( output ) );
+			var published = SlangOutput.PathOf( source );
+			var result = await CompileArchive( compiler, module, output, shaders, log, published ).ConfigureAwait( false );
+			if ( result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return null;
+			var cache = SlangOutput.At( ArchiveCache( compiler, published ) );
+			var paths = compiler.Paths( module );
+			return cache.DependencyNames.Select( paths.Resolve ).Append( module ).Append( source ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
+		}
+	}
+
 	/// <summary>Cook one runtime artifact; compiler records and freshness information stay in the build cache.</summary>
-	internal static async Task<OfflineResult> CompileArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log )
+	internal static async Task<OfflineResult> CompileArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log, string published = null )
 	{
 		output ??= SlangOutput.PathOf( source );
-		var cacheFolder = compiler.CacheFolder ?? throw new InvalidOperationException( "Offline shader builds require a cache folder." );
-		var cacheKey = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( Path.GetFullPath( output ).Replace( '\\', '/' ) ) ) );
-		var cache = Path.Combine( cacheFolder, "archives", cacheKey + ".slangcache" );
+		published ??= output;
+		var cache = ArchiveCache( compiler, published );
 		Directory.CreateDirectory( Path.GetDirectoryName( cache ) );
-		var result = await compiler.CompileCacheAsync( source, cache, log, [PassModules.NoVertexWaves] ).ConfigureAwait( false );
+		var result = await compiler.CompileCacheAsync( source, cache, log, VertexDefines ).ConfigureAwait( false );
 		if ( result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return result;
 		var stamp = cache + ".runtime";
-		var input = $"{PrecompiledShaderArchive.Version}:{CookVersion}:{Digest( cache )}";
-		if ( result == OfflineResult.UpToDate && File.Exists( output ) && File.Exists( stamp )
-			&& File.ReadAllText( stamp ) == $"{input}:{Digest( output )}" ) return result;
+		var input = $"{PrecompiledShaderArchive.Version}:{Borealis.Shaders.ShaderFile.AbiVersion}:{CookVersion}:{Digest( cache )}";
+		if ( result == OfflineResult.UpToDate && File.Exists( published ) && File.Exists( stamp )
+			&& File.ReadAllText( stamp ) == $"{input}:{Digest( published )}" )
+		{
+			if ( published != output ) File.Copy( published, output );
+			return result;
+		}
 		try
 		{
 			var cached = SlangOutput.At( cache ) ?? throw new InvalidDataException( "Shader build cache is missing." );

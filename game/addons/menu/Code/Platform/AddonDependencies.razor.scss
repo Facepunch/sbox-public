@@ -1,0 +1,53 @@
+@import "/Platform/_platform.scss";
+
+AddonDependencies
+{
+	flex-direction: column;
+	max-height: 48vh;
+	overflow-y: scroll;
+	scrollbar-width: thin;
+	scrollbar-color: $platform-faint transparent;
+	gap: 4px;
+
+	.choice
+	{
+		flex-shrink: 0;
+		align-items: center;
+		gap: 10px;
+		padding: 8px;
+		border-radius: $platform-radius;
+		background-color: $platform-button;
+		cursor: pointer;
+
+		&:hover { background-color: $platform-button-hover; }
+		i { font-size: 22px; color: $platform-icon; }
+		&.picked i { color: $platform-selected; }
+	}
+
+	.art
+	{
+		width: 40px;
+		height: 40px;
+		flex-shrink: 0;
+		border-radius: 5px;
+		background-size: cover;
+		background-position: center;
+	}
+
+	.details
+	{
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.title
+	{
+		font-size: 14px;
+		font-weight: 600;
+		color: $platform-text;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.action { font-size: 12px; color: $platform-muted; }
+}

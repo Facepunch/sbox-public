@@ -290,6 +290,12 @@ namespace Sandbox
 
 			_config.m_nImageFormat.ThrowIfInvalid();
 
+			// A GPU-only texture can be larger than the maximum CPU upload.
+			if ( data.IsEmpty || dataLength == 0 )
+			{
+				return CreateInternal( name, anonymous, ReadOnlySpan<byte>.Empty );
+			}
+
 			var depth = _config.m_nDepth;
 			var faces = 1;
 			if ( _config.m_nFlags.Contains( RuntimeTextureSpecificationFlags.TSPEC_CUBE_TEXTURE ) )
@@ -302,12 +308,6 @@ namespace Sandbox
 
 			var mips = (_config.m_nNumMipLevels <= 0) ? 1 : _config.m_nNumMipLevels;
 			var memoryRequiredWithMips = TextureDataSize.GetBytes( _config.m_nWidth, _config.m_nHeight, depth, mips, _config.m_nImageFormat ) * faces;
-
-			// Early out sanity checks if we have no data
-			if ( data.IsEmpty || dataLength == 0 )
-			{
-				return CreateInternal( name, anonymous, ReadOnlySpan<byte>.Empty );
-			}
 
 			if ( dataLength <= 0 )
 				dataLength = data.Length;

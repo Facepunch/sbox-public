@@ -34,6 +34,29 @@ public static partial class Kv3
 		}
 	}
 
+	// Shared boxes for the values that repeat most (flags, small ints, zero and one), which documents hold by the
+	// thousand; boxes are immutable, so every reader can hand out the same ones
+	static readonly object True = true, False = false, LongZero = 0L, LongOne = 1L, DoubleZero = 0.0, DoubleOne = 1.0;
+	static readonly object FloatZero = 0f, FloatOne = 1f;
+	const int SmallMax = 255;
+	static readonly object[] IntBoxes = BoxRange( i => i - 1 ), UIntBoxes = BoxRange( i => (uint)i );
+
+	static object[] BoxRange<T>( Func<int, T> make )
+	{
+		var boxes = new object[SmallMax + 1];
+		for ( int i = 0; i < boxes.Length; i++ ) boxes[i] = make( i );
+		return boxes;
+	}
+
+	// Ints from -1, uints from 0
+	static object Box( int value ) => (uint)(value + 1) <= SmallMax ? IntBoxes[value + 1] : value;
+	static object Box( uint value ) => value <= SmallMax ? UIntBoxes[value] : value;
+	static object Box( long value ) => value == 0 ? LongZero : value == 1 ? LongOne : value;
+
+	// By bits, so -0 keeps its sign
+	static object Box( float value ) => BitConverter.SingleToInt32Bits( value ) switch { 0 => FloatZero, 0x3F800000 => FloatOne, _ => value };
+	static object Box( double value ) => BitConverter.DoubleToInt64Bits( value ) switch { 0 => DoubleZero, 0x3FF0000000000000 => DoubleOne, _ => value };
+
 	sealed class Parser
 	{
 		readonly Values values, auxiliary;
@@ -120,30 +143,30 @@ public static partial class Kv3
 			switch ( type )
 			{
 				case 1: return null;
-				case 2: return lane.Bytes.Byte() != 0;
-				case 3: return lane.Eights.Long();
+				case 2: return lane.Bytes.Byte() != 0 ? True : False;
+				case 3: return Box( lane.Eights.Long() );
 				case 4: return lane.Eights.ULong();
-				case 5: return BitConverter.Int64BitsToDouble( lane.Eights.Long() );
+				case 5: return Box( BitConverter.Int64BitsToDouble( lane.Eights.Long() ) );
 				case 6: return String( values.Ints.Int() );
 				case 7 when version is Version0 or Version1: return values.Bytes.Bytes( values.Ints.Count( values.Bytes.Remaining ) );
 				case 7:
 					if ( nextBlob >= Blobs.Length ) throw new InvalidDataException( "KV3 blob value without a blob" );
 					return Blobs[nextBlob++];
-				case 11: return lane.Ints.Int();
-				case 12: return (uint)lane.Ints.Int();
-				case 13: return true;
-				case 14: return false;
-				case 15: return 0L;
-				case 16: return 1L;
-				case 17: return 0.0;
-				case 18: return 1.0;
-				case 19: return BitConverter.Int32BitsToSingle( lane.Ints.Int() );
-				case 20 when version >= Version4: return (int)(short)lane.Shorts.UShort();
-				case 21 when version >= Version4: return (uint)lane.Shorts.UShort();
-				case 22 when version >= Version4: return (int)(sbyte)lane.Bytes.Byte();
-				case 23 when version >= Version4: return (uint)lane.Bytes.Byte();
-				case 26 when version >= Version5: return 0u;
-				case 27 when version >= Version5: return 1u;
+				case 11: return Box( lane.Ints.Int() );
+				case 12: return Box( (uint)lane.Ints.Int() );
+				case 13: return True;
+				case 14: return False;
+				case 15: return LongZero;
+				case 16: return LongOne;
+				case 17: return DoubleZero;
+				case 18: return DoubleOne;
+				case 19: return Box( BitConverter.Int32BitsToSingle( lane.Ints.Int() ) );
+				case 20 when version >= Version4: return Box( (int)(short)lane.Shorts.UShort() );
+				case 21 when version >= Version4: return Box( (uint)lane.Shorts.UShort() );
+				case 22 when version >= Version4: return Box( (int)(sbyte)lane.Bytes.Byte() );
+				case 23 when version >= Version4: return Box( (uint)lane.Bytes.Byte() );
+				case 26 when version >= Version5: return UIntBoxes[0];
+				case 27 when version >= Version5: return UIntBoxes[1];
 				default: throw new InvalidDataException( $"KV3 value type {type} isn't supported" );
 			}
 		}

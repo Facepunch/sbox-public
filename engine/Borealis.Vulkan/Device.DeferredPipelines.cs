@@ -330,6 +330,16 @@ public sealed unsafe partial class Device
 		// Vertex input and fragment output parts can be built before any shader modules exist.
 		foreach ( var entry in partManifest.TakeUnshaded() ) QueueRecorded( entry, default );
 
+		if ( !options.DeferRecordedShaders ) PrewarmRecordedShaders();
+	}
+
+	/// <summary>Start reading recorded shaders that programs haven't already provided. Runs once per device.</summary>
+	public void PrewarmRecordedShaders()
+	{
+		if ( disposed || Interlocked.Exchange( ref replayStarted, 1 ) != 0 ) return;
+		LoadGamePipelineCache();
+		if ( partManifest is null ) return;
+
 		// Shader parts from the SPIR-V kept beside the manifest, in the order the last run first needed them, so a first
 		// frame's parts don't wait for its program to compile or its variant to be made: the program's own module finds them
 		// by SPIR-V. On a worker, so making the device doesn't wait for the files
@@ -339,6 +349,7 @@ public sealed unsafe partial class Device
 
 	// SPIR-V of shaders the manifest has parts of, by hash (spirv/<hash>.spv beside it), and the modules made from it
 	string spirvFolder;
+	int replayStarted;
 	Task spirvLoad;
 	Action<UInt128> queueingRecordedParts;
 	readonly HashSet<UInt128> spirvKept = new();
@@ -382,7 +393,7 @@ public sealed unsafe partial class Device
 	}
 
 	/// <summary>Persist each module's SPIR-V once for manifest replay.</summary>
-	void KeepSpirv( UInt128 hash, ReadOnlySpan<byte> spirv )
+	void KeepSpirv( UInt128 hash, ReadOnlySpan<byte> spirv, byte[] immutable )
 	{
 		if ( partManifest is null ) return;
 		lock ( spirvKept )
@@ -392,7 +403,7 @@ public sealed unsafe partial class Device
 
 		var path = SpirvPath( hash );
 		if ( System.IO.File.Exists( path ) ) return;
-		var bytes = spirv.ToArray();
+		var bytes = immutable ?? spirv.ToArray();
 		lock ( moduleDestroys )
 		{
 			moduleDestroys.Add( Task.Run( () =>

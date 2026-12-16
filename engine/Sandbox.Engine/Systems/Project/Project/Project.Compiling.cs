@@ -352,7 +352,7 @@ public partial class Project
 			.Select( d => new CodeArchive.AdditionalFile( d.Description, "surfaces/" + System.IO.Path.ChangeExtension( d.Path, Generator.SurfaceClassWriter.Extension ) ) );
 	}
 
-	static bool IsRetailGameClient => Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest &&
+	internal static bool IsRetailGameClient => Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest &&
 		!Application.IsHeadless && !Application.IsStandalone;
 
 	internal static string ShippedAssemblyCachePath => EngineFileSystem.Root.GetFullPath( AssemblyCacheLayout.ShippedDirectory );

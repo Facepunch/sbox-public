@@ -12,6 +12,9 @@ internal struct SteamConnectionStats
 	internal float OutPacketsPerSecond;
 	internal int SendRateBytesPerSecond;
 	internal float ConnectionQuality;
+	internal float ConnectionQualityRemote;
+	internal int PendingReliable;
+	internal int SentUnackedReliable;
 
 	internal readonly ConnectionStats ForConnection( string name ) => new( name )
 	{
@@ -21,6 +24,9 @@ internal struct SteamConnectionStats
 		OutBytesPerSecond = OutBytesPerSecond,
 		OutPacketsPerSecond = OutPacketsPerSecond,
 		SendRateBytesPerSecond = SendRateBytesPerSecond,
-		ConnectionQuality = ConnectionQuality
+		ConnectionQuality = ConnectionQuality,
+		RemoteConnectionQuality = ConnectionQualityRemote,
+		PendingReliableBytes = PendingReliable,
+		UnackedReliableBytes = SentUnackedReliable
 	};
 }

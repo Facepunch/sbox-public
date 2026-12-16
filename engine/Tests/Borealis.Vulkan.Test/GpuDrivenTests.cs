@@ -3079,7 +3079,7 @@ public class GpuDrivenTests : RenderGpuTest
 
 	/// <summary>
 	/// Frame chunks a busy stretch added (a map's frames) are freed once their frame slot has gone a while without taking
-	/// from them; each slot keeps its first.
+	/// from them. A slot still drawing keeps what it uses. A fully idle slot releases everything.
 	/// </summary>
 	[TestMethod]
 	public void IdleFrameChunksAreFreed()
@@ -3100,6 +3100,13 @@ public class GpuDrivenTests : RenderGpuTest
 		}
 
 		Assert.AreEqual( 3, tables.FrameChunks );
+		for ( int f = 0; f < tables.FrameSlots * (GpuDrivenTables.IdleChunkTurns + 2); f++ )
+			tables.BeginFrame();
+
+		Assert.AreEqual( 0, tables.FrameChunks );
+		var resumed = tables.Allocate( 1024 );
+		Assert.IsTrue( Device.IsAlive( resumed.Buffer ) );
+		Assert.AreEqual( 1, tables.FrameChunks );
 		Device.WaitIdle();
 	}
 

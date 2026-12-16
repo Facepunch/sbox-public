@@ -244,8 +244,9 @@ internal partial class GameInstanceDll
 		{
 			if ( _initialNetworkScriptsPublished && entry.Read<ServerPackages.PackageInfo>().ResourcesReady )
 			{
-				// The host sent script declarations before marking these resources ready.
-				SyncContext.RunBlocking( ServerPackages.ClientInstallPackage( entry ) );
+				// The host sent script declarations before marking these resources ready. What it sends next can
+				// use the package, so that waits until we have it too, while the game carries on.
+				_ = system.HoldMessagesUntil( ServerPackages.ClientInstallPackage( entry ) );
 			}
 			else
 			{
@@ -257,7 +258,7 @@ internal partial class GameInstanceDll
 		{
 			if ( _initialNetworkScriptsPublished && entry.Read<WorkshopItems.ItemInfo>().ResourcesReady )
 			{
-				SyncContext.RunBlocking( WorkshopItems.InstallAsync( entry, loadResources: true ) );
+				_ = system.HoldMessagesUntil( WorkshopItems.InstallAsync( entry, loadResources: true ) );
 			}
 			else
 			{
@@ -370,7 +371,7 @@ internal partial class GameInstanceDll
 		var scripting = Game.Scripting;
 		bool IsCurrentJoin() => join.IsCurrent && !scripting.IsDisposed;
 
-		NetworkCompileGroup = new CompileGroup( "server" );
+		NetworkCompileGroup = new CompileGroup( "server" ) { OptimizeArchives = Project.IsRetailGameClient };
 
 		// Prevent Tick from loading assemblies while the join does its own enrollment.
 		using var pauseAssemblyLoading = PauseLoadingAssemblies();
@@ -403,14 +404,14 @@ internal partial class GameInstanceDll
 		}
 
 		var prepareScripts = scripting.PrepareNetworkFilesAsync( join.Token );
-		var packagesInstalled = await ServerPackages.InstallAll();
+		var packagesInstalled = await ServerPackages.InstallAll( join.Token );
 		if ( !IsCurrentJoin() ) return false;
 		if ( !packagesInstalled )
 		{
 			Disconnect( "Failed to download or load a required server package. Check the log for details." );
 			return false;
 		}
-		var workshopInstalled = await WorkshopItems.InstallAllAsync();
+		var workshopInstalled = await WorkshopItems.InstallAllAsync( join.Token );
 		if ( !IsCurrentJoin() ) return false;
 		if ( !workshopInstalled )
 		{

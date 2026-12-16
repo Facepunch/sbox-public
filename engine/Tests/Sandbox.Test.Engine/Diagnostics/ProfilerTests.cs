@@ -961,10 +961,13 @@ public class ProfilerTests
 		Profiler.Update( frameBoundary: true );
 		using ( ProfileScope_Frame.Start() )
 		{
+			// Keep sampled runtime timestamps clear of both frame boundaries.
+			Thread.Sleep( 10 );
 			var garbage = new List<byte[]>();
 			for ( int i = 0; i < 64; i++ ) garbage.Add( new byte[64 * 1024] );
 			GC.KeepAlive( garbage );
 			GC.Collect( 0, GCCollectionMode.Forced, true );
+			Thread.Sleep( 10 );
 		}
 		Profiler.Update( frameBoundary: true );
 		Profiler.StopCapture();
@@ -987,25 +990,22 @@ public class ProfilerTests
 	[TestMethod]
 	public void AllocationSamplesAreChargedToTheOpenScope()
 	{
-		static void Run( ProfileScope scope, bool allocate )
-		{
-			using var _ = scope.Start();
-			var keep = new List<byte[]>();
-			var timer = System.Diagnostics.Stopwatch.StartNew();
-			while ( timer.ElapsedMilliseconds < 5 )
-			{
-				if ( allocate ) keep.Add( new byte[16 * 1024] );
-			}
-			GC.KeepAlive( keep );
-		}
-
 		var task = StartCapture( 2 );
 		Profiler.Update( frameBoundary: true );
 		using ( ProfileScope_Frame.Start() )
 		{
-			Run( ProfileScope_Quiet, false );
-			Run( ProfileScope_Allocating, true );
-			Run( ProfileScope_Quiet, false );
+			using ( ProfileScope_Quiet.Start() ) Thread.Sleep( 5 );
+			using ( ProfileScope_Allocating.Start() )
+			{
+				// Allocate a fixed amount away from scope boundaries. Runtime allocation
+				// ticks and profiler spans use separately calibrated clocks.
+				Thread.Sleep( 10 );
+				var keep = new byte[512][];
+				for ( int i = 0; i < keep.Length; i++ ) keep[i] = new byte[16 * 1024];
+				GC.KeepAlive( keep );
+				Thread.Sleep( 10 );
+			}
+			using ( ProfileScope_Quiet.Start() ) Thread.Sleep( 5 );
 		}
 		Profiler.Update( frameBoundary: true );
 		Profiler.StopCapture();

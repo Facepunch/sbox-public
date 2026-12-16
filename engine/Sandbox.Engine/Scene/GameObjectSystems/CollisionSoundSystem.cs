@@ -106,7 +106,7 @@ public sealed partial class CollisionSoundSystem : GameObjectSystem<CollisionSou
 
 			if ( pending.Networked )
 			{
-				PlayCollisionSound( (ushort)pending.Surface.Index, pending.Position, pending.Speed );
+				PlayCollisionSound( pending.Surface.NameHash, pending.Position, pending.Speed );
 			}
 			else
 			{
@@ -118,9 +118,9 @@ public sealed partial class CollisionSoundSystem : GameObjectSystem<CollisionSou
 	}
 
 	[Rpc.Broadcast( NetFlags.Unreliable )]
-	private void PlayCollisionSound( ushort index, Vector3 pos, float speed )
+	private void PlayCollisionSound( uint surfaceHash, Vector3 pos, float speed )
 	{
-		var surface = Surface.FindByIndex( index );
+		var surface = Surface.FindByNameHash( surfaceHash );
 		if ( surface == null ) return;
 
 		surface.PlayCollisionSound( pos, speed );

@@ -433,7 +433,7 @@ internal static partial class PackageManager
 			analytic.SetValue( "version", Package.Revision?.VersionId );
 			analytic.SetValue( "archives", codeArchives );
 
-			using var group = new CompileGroup( Package.Ident );
+			using var group = new CompileGroup( Package.Ident ) { OptimizeArchives = Project.IsRetailGameClient };
 			group.ReferenceProvider = this;
 
 			using ( analytic.ScopeTimer( "LoadArchives" ) )

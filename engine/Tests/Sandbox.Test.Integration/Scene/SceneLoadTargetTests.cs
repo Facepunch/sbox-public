@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Sandbox.Network;
@@ -55,6 +56,38 @@ public class SceneLoadTargetTests
 	{
 		Assert.IsFalse( AsyncPump.RunSynchronously( MissingTarget( target ).ExistsAsync ) );
 		Assert.IsNull( AsyncPump.RunSynchronously( () => MissingTarget( target ).ResolveAsync() ) );
+	}
+
+	[TestMethod]
+	public void SandboxGeneratesNavigationForHammerMaps()
+	{
+		var root = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/sandbox" );
+		var config = ProjectDocument.ReadConfig( Path.Combine( root, "sandbox.sbproj" ) );
+		var project = new Project( (DirectoryInfo)null ) { Config = config };
+		using var cleanup = new Sandbox.Utility.DisposeAction( project.Dispose );
+		Application.GamePackage = new LocalPackage( project );
+
+		// Use Sandbox's actual map loader and settings without loading the rest of the game.
+		var startup = new SceneFile();
+		startup.LoadFromJson( File.ReadAllText( Path.Combine( root, "Assets/scenes/sandbox.scene" ) ) );
+		startup.RegisterWeakResourceId( "scenes/sandbox.scene" );
+
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			const string map = "maps/dev/preview_flat.vpk";
+			Assert.IsTrue( scene.Load( map ) );
+			SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 30 ) ) );
+			Assert.AreEqual( map, scene.GetComponentInChildren<MapInstance>()?.MapName );
+			Assert.IsTrue( scene.NavMesh.IsEnabled );
+			Assert.IsNotNull( scene.NavMesh.GetRandomPoint() );
+		}
+		finally
+		{
+			scene.Destroy();
+			GC.KeepAlive( startup );
+		}
 	}
 
 	/// <summary>

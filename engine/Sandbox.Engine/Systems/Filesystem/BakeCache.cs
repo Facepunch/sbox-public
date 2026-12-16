@@ -11,6 +11,7 @@ internal static class BakeCache
 	internal static string FilePath => EngineFileSystem.Root.GetFullPath( "/core/bake.cache" );
 
 	static readonly object sync = new();
+	static BakeCacheIndex index;
 	static ZipArchive archive;
 	static bool opened;
 
@@ -21,15 +22,22 @@ internal static class BakeCache
 		if ( !File.Exists( path ) ) return;
 
 		// The editor can replace the pack while a client is reading this version.
-		var file = File.Open( path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete );
+		FileStream file = null;
 		try
 		{
-			archive = new ZipArchive( file, ZipArchiveMode.Read );
+			file = File.Open( path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete );
+			index = BakeCacheIndex.TryOpen( file );
+			if ( index is null )
+			{
+				file.Position = 0;
+				archive = new ZipArchive( file, ZipArchiveMode.Read );
+			}
+
+			file = null; // The index or ZipArchive owns the stream until Close.
 		}
-		catch
+		finally
 		{
-			file.Dispose();
-			throw;
+			file?.Dispose();
 		}
 	}
 
@@ -44,6 +52,7 @@ internal static class BakeCache
 			try
 			{
 				if ( !opened ) Open();
+				if ( index is not null ) return index.TryGet( key, out data );
 
 				if ( archive?.GetEntry( key ) is not { } entry || entry.Length > Array.MaxLength ) return false;
 
@@ -61,13 +70,28 @@ internal static class BakeCache
 		}
 	}
 
-	/// <summary>
-	/// Release the archive on shutdown or when the editor publishes a new bake.
-	/// </summary>
+	/// <summary>Drop the thumbnail index between games without waiting for a reader.</summary>
+	internal static bool TryCloseIdle()
+	{
+		if ( !System.Threading.Monitor.TryEnter( sync ) ) return false;
+		try
+		{
+			Close();
+			return true;
+		}
+		finally
+		{
+			System.Threading.Monitor.Exit( sync );
+		}
+	}
+
+	/// <summary>Release the archive. The next lookup opens it again.</summary>
 	internal static void Close()
 	{
 		lock ( sync )
 		{
+			index?.Close();
+			index = null;
 			archive?.Dispose();
 			archive = null;
 			opened = false;

@@ -161,6 +161,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			PassProgressMarkers = passMarkers,
 			HangWatch = frames && Environment.GetEnvironmentVariable( "BOREALIS_HANGWATCH" ) != "0",
 			PipelineCacheFolder = pipelineCacheFolder,
+			PipelineCacheGeneration = Borealis.Slang.SlangCompiler.Version,
+			DeferRecordedShaders = frames && Graphics.DeferGameShaders,
 			Message = message,
 
 			InstanceExtensions = required?.InstanceExtensions,

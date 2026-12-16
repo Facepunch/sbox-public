@@ -184,12 +184,13 @@ internal static class NetworkConsoleCommands
 		Section( "Player Info" );
 		var players = Networking.System.ConnectionInfo.All.Values.ToArray();
 		var nameWidth = Math.Max( 24, players.Select( x => x.Name?.Length ?? 0 ).DefaultIfEmpty( 0 ).Max() );
-		output.AppendLine( $"\t{"Name".PadRight( nameWidth )}  {"Steam Id",-17}  {"State",-24}  {"Connected For",-13}  {"Connection Id",-36}  Relay POP" );
+		output.AppendLine( $"\t{"Name".PadRight( nameWidth )}  {"Steam Id",-17}  {"State",-24}  {"Connected For",-13}  {"Unsent",-9}  {"Unacked",-9}  {"Quality Out",-11}  {"Connection Id",-36}  Relay POP" );
 		foreach ( var info in players )
 		{
 			var connectedMinutes = (long)Math.Max( 0, (DateTimeOffset.UtcNow - info.ConnectionTime).TotalMinutes );
-			var relay = Networking.System.FindConnection( info.ConnectionId )?.RelayRoute;
-			output.AppendLine( $"\t{(info.Name ?? "").PadRight( nameWidth )}  {info.SteamId,-17}  {info.State,-24}  {connectedMinutes + "m",-13}  {info.ConnectionId,-36}  {relay}" );
+			var connection = Networking.System.FindConnection( info.ConnectionId );
+			var stats = connection?.Stats ?? default;
+			output.AppendLine( $"\t{(info.Name ?? "").PadRight( nameWidth )}  {info.SteamId,-17}  {info.State,-24}  {connectedMinutes + "m",-13}  {stats.PendingReliableBytes.FormatBytes(),-9}  {stats.UnackedReliableBytes.FormatBytes(),-9}  {stats.RemoteConnectionQuality,-11:0.00}  {info.ConnectionId,-36}  {connection?.RelayRoute}" );
 		}
 		if ( players.Length == 0 ) output.AppendLine( "\tNone" );
 
@@ -210,31 +211,43 @@ internal static class NetworkConsoleCommands
 		var scene = Game.ActiveScene;
 
 		// No connection, so nothing is culled and no peer's state changes
-		var snapshot = SnapshotMsg.Create();
-		sceneSystem.GetSnapshot( null, ref snapshot );
+		var start = System.Diagnostics.Stopwatch.GetTimestamp();
+		var capture = sceneSystem.CaptureForDump();
+		var captureTime = System.Diagnostics.Stopwatch.GetElapsedTime( start );
+		var snapshot = capture.Materialize();
 
 		var stream = ByteStream.Create( 1024 );
-		stream.Write( InternalMessageType.Packed );
-		system.Serialize( new InitialSnapshotResponse { Snapshot = snapshot }, ref stream );
-		var rawBytes = stream.Length;
-		var packet = Connection.EncodePacket( stream.ToSpan(), count: false );
-		var wireBytes = packet.Length;
-		packet.Release();
-		stream.Dispose();
+		int rawBytes, wireBytes, fullBytes;
+		var baseline = SnapshotBaseline.Reader( scene.Source as SceneFile )?.Invoke();
+		try
+		{
+			stream.Write( InternalMessageType.Packed );
+			system.Serialize( new InitialSnapshotResponse { Snapshot = snapshot }, ref stream );
+			rawBytes = stream.Length;
+			wireBytes = fullBytes = Connection.EncodeSnapshot( stream.ToSpan(), count: false ).Length;
+			if ( baseline is not null )
+				wireBytes = Connection.EncodeSnapshot( stream.ToSpan(), baseline, count: false ).Length;
+		}
+		finally
+		{
+			stream.Dispose();
+		}
 
 		var folder = $"snapshot_dump_{DateTime.Now:yyyyMMdd_HHmmss}";
 		FileSystem.Data.CreateDirectory( $"{folder}/objects" );
 		FileSystem.Data.WriteAllText( $"{folder}/scene.json", Indent( snapshot.SceneData ) );
 
+		var blobOwners = new Dictionary<Guid, string>();
 		var objects = new List<(string Name, Guid Id, int Json, int Blob, int Table)>();
 		foreach ( var create in snapshot.NetworkObjects.OfType<ObjectCreateMsg>() )
 		{
 			var name = scene.Directory.FindByGuid( create.Guid )?.Name ?? "Unknown";
 			objects.Add( (name, create.Guid, create.JsonData?.Length ?? 0, create.BlobData?.Length ?? 0, create.TableData?.Length ?? 0) );
 
-			var json = create.JsonData is null ? "" : Encoding.UTF8.GetString( create.JsonData );
+			var json = JsonNode.Parse( create.JsonData );
+			FindBlobOwners( json, null, null, "", blobOwners );
 			var file = string.Concat( name.Select( c => char.IsLetterOrDigit( c ) ? c : '_' ) );
-			FileSystem.Data.WriteAllText( $"{folder}/objects/{objects.Count:D4}_{file}.json", Indent( json ) );
+			FileSystem.Data.WriteAllText( $"{folder}/objects/{objects.Count:D4}_{file}.json", json.ToJsonString( new JsonSerializerOptions { WriteIndented = true } ) );
 		}
 
 		static string KB( long bytes ) => $"{bytes / 1024f:0.0} KB";
@@ -243,14 +256,15 @@ internal static class NetworkConsoleCommands
 		var sceneJsonBytes = Encoding.UTF8.GetByteCount( snapshot.SceneData ?? "" );
 
 		var output = new StringBuilder();
-		output.AppendLine( $"Join snapshot: {KB( wireBytes )} on the wire, {KB( rawBytes )} uncompressed" );
+		output.AppendLine( $"Join snapshot: {KB( fullBytes )} compressed, {KB( rawBytes )} uncompressed, {captureTime.TotalMilliseconds:0.00} ms capture" );
+		if ( baseline is not null )
+			output.AppendLine( $"With matching scene: {KB( wireBytes )} compressed" );
 		output.AppendLine( "Not culled: a joiner only gets the objects they can see, plus always transmit and snapshot objects." );
 		output.AppendLine();
 		output.AppendLine( $"{"Scene JSON",-72} {KB( sceneJsonBytes ),10}" );
-		output.AppendLine( $"{"Scene blobs",-72} {KB( snapshot.BlobData?.Length ?? 0 ),10}" );
+		output.AppendLine( $"{"Shared scene and object blobs",-72} {KB( snapshot.BlobData?.Length ?? 0 ),10}" );
 
 		var blobs = BlobDataSerializer.ParseFile( snapshot.BlobData );
-		var blobOwners = new Dictionary<Guid, string>();
 		if ( !string.IsNullOrEmpty( snapshot.SceneData ) )
 			FindBlobOwners( JsonNode.Parse( snapshot.SceneData ), null, null, "", blobOwners );
 		foreach ( var (id, data) in blobs.OrderByDescending( x => x.Value.Length ) )
