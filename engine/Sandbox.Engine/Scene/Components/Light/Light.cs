@@ -78,6 +78,21 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 	} = 1.0f;
 
 	/// <summary>
+	/// Past the lights a bake can index: its direct light is baked into the lightmap's irradiance and it isn't drawn in realtime.
+	/// </summary>
+	[Property, Hide]
+	public bool BakedIntoIrradiance
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			UpdateBakedLightIndex();
+		}
+	}
+
+	/// <summary>
 	/// Baked lighting with realtime shadows from dynamic objects, like Hammer's stationary lights.
 	/// Requires a baked light index and enabled shadows.
 	/// </summary>
@@ -97,7 +112,7 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 	internal void UpdateBakedLightIndex()
 	{
 		if ( _sceneObject.IsValid() )
-			_sceneObject.SetBakedLightIndex( Scene.Lightmap?.PreviewEnabled == false ? -1 : BakeLightIndex, MixedShadows, BakeLightIndexScale );
+			_sceneObject.SetBakedLightIndex( Scene.Lightmap?.PreviewEnabled == false ? -1 : BakeLightIndex, MixedShadows, BakeLightIndexScale, BakedIntoIrradiance && Scene.Lightmap?.PreviewEnabled != false );
 	}
 
 	/// <summary>
@@ -442,7 +457,7 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 			if ( LegacyData is { } legacy )
 				_sceneObject.ApplyLegacy( legacy );
 
-			if ( BakeLightIndex >= 0 )
+			if ( BakeLightIndex >= 0 || BakedIntoIrradiance )
 				UpdateBakedLightIndex();
 
 			OnTransformChanged();
