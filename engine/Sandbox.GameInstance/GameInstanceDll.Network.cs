@@ -445,6 +445,13 @@ internal partial class GameInstanceDll
 		catch ( Exception e )
 		{
 			if ( !IsCurrentJoin() ) return false;
+			// Too big to download without asking. Leave, then offer to come back and download it.
+			if ( e is LargeNetworkFiles.JoinFailure { RequiredBytes: > 0 } tooBig && LargeNetworkFiles.CanAskToDownload )
+			{
+				Disconnect();
+				LargeNetworkFiles.AskToDownload( tooBig.RequiredBytes );
+				return false;
+			}
 			Log.Warning( e, "Network file synchronization failed" );
 			Disconnect( e is LargeNetworkFiles.JoinFailure ? e.Message : "Failed to download server files. Check the log for details." );
 			return false;

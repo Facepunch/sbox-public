@@ -407,6 +407,30 @@ public class ModalSystem : IModalSystem
 	}
 
 	/// <summary>
+	/// A server we tried to join needs more downloaded than net_download_limit allows without asking. Confirming
+	/// joins again with the limit lifted for that much.
+	/// </summary>
+	public void ConfirmDownload( long bytes, Action download )
+	{
+		var mib = Math.Ceiling( bytes / (1024.0 * 1024.0) );
+
+		// Asked as we're dropped back to the menu - held as the notice, so the menu moving on doesn't close it
+		if ( _notice.IsValid() )
+			_notice.CloseModal( false );
+
+		_notice = new QuestionModal
+		{
+			Title = "Download Required",
+			Message = $"This server requires {mib:N0} MiB to be downloaded, continue?\n\nRaise net_download_limit to stop being asked.",
+			ConfirmText = "Download",
+			ConfirmIcon = "download",
+			OnConfirm = download
+		};
+
+		Push( _notice );
+	}
+
+	/// <summary>
 	/// <c>menu_mock_notice</c> - a notice like the host's when it drops you, to look at without being dropped.
 	/// With "error" for the two paragraph kind a failed load gives.
 	/// </summary>
