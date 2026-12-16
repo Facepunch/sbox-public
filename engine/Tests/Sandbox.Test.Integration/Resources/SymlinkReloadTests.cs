@@ -637,6 +637,54 @@ public class SymlinkReloadTests
 	}
 
 	[TestMethod]
+	public void FailedModelReloadRefreshesDrawsAndRecovers() => CheckFailedModelReload();
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void FailedModelReloadRefreshesDrawsInTools()
+	{
+		ResourceHostMode.RequireToolsMode();
+		CheckFailedModelReload();
+	}
+
+	void CheckFailedModelReload()
+	{
+		var path = ResidentModel( "draws", 3 );
+		var model = Model.Load( path );
+		var world = new SceneWorld();
+		try
+		{
+			var instance = new SceneModel( world, model, Transform.Zero );
+			var draws = new List<SceneObjectDraw>();
+			instance.GetDraws( draws );
+			Assert.AreEqual( 3, draws.Count );
+
+			Link( path + "_c", WriteTarget( "broken.vmdl_c", 0 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			Assert.IsTrue( model.IsError );
+			model.native.GetTotalMeshCounts( out _, out _, out var count );
+			Assert.AreEqual( count, model.MeshInfo.TotalDrawCalls );
+			Assert.AreEqual( count, SceneObject.ModelDraws.For( model ).Draws.Length );
+			instance.UpdateToBindPose();
+			instance.GetDraws( draws );
+			Assert.AreEqual( count, draws.Count );
+
+			Unlink( path + "_c" );
+			Link( path + "_c", WriteTarget( "repaired.vmdl_c", 5 ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsFalse( model.IsError );
+			instance.UpdateToBindPose();
+			instance.GetDraws( draws );
+			Assert.AreEqual( 5, draws.Count );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
 	public void NewLinkReloadsResidentResource()
 	{
 		var path = ResidentModel( "a", 3 );
