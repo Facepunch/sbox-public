@@ -181,18 +181,17 @@ sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 		}
 	}
 
-	void OnBodyOutOfBounds( PhysicsBody body )
-	{
-		var rb = body.Component as Rigidbody;
-		if ( rb.IsValid() == false ) return;
-		IScenePhysicsEvents.Post( x => x.OnOutOfBounds( rb ) );
-	}
+	void OnBodyOutOfBounds( PhysicsBody body ) => PostBodyEvent( body, static ( listener, rb ) => listener.OnOutOfBounds( rb ) );
 
-	void OnBodyFellAsleep( PhysicsBody body )
+	void OnBodyFellAsleep( PhysicsBody body ) => PostBodyEvent( body, static ( listener, rb ) => listener.OnFellAsleep( rb ) );
+
+	static void PostBodyEvent( PhysicsBody body, Action<IScenePhysicsEvents, Rigidbody> action )
 	{
 		var rb = body.Component as Rigidbody;
-		if ( rb.IsValid() == false ) return;
-		IScenePhysicsEvents.Post( x => x.OnFellAsleep( rb ) );
+		if ( !rb.IsValid() ) return;
+
+		var scene = Game.ActiveScene;
+		if ( scene.IsValid() ) scene.RunBodyEvent( rb, action );
 	}
 
 	void DebugDrawPhysics()

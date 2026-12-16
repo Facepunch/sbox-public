@@ -28,6 +28,25 @@ public partial class Scene : GameObject
 		internal static readonly string Value = $"Event<{typeof( T ).FullName ?? typeof( T ).Name}>";
 	}
 
+	internal void RunBodyEvent( Rigidbody body, Action<IScenePhysicsEvents, Rigidbody> action )
+	{
+		var profiling = Profiler.ScopesActive;
+		foreach ( var listener in bodyEventListeners.EnumerateLocked() )
+		{
+			if ( listener is IValid { IsValid: false } ) continue;
+
+			try
+			{
+				using var cpu = profiling ? ProfileCallbackScopes.ForType( listener.GetType(), EventScopeName<IScenePhysicsEvents>.Value ).Start() : default;
+				action( listener, body );
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, e.Message );
+			}
+		}
+	}
+
 	/// <summary>
 	/// Run an IRenderThread event using the snapshot published during render preparation.
 	/// Safe to call from the render thread: the main thread only refills the list after joining rendering.

@@ -28,6 +28,9 @@ public partial class Scene : GameObject
 	internal HashSetEx<Component> fixedUpdateComponents = new();
 	internal HashSetEx<Component> preRenderComponents = new();
 
+	// Rigidbody needs PrePhysicsStep, but its sleep and out-of-bounds callbacks are empty.
+	readonly HashSetEx<IScenePhysicsEvents> bodyEventListeners = new();
+
 	// Per-type cache: maps a concrete type to the flat array of all indexable types
 	// (the type itself + base types up to the stop types, plus all their interfaces).
 	// Avoids repeated Type.GetInterfaces() allocations on every Add/Remove.
@@ -65,6 +68,7 @@ public partial class Scene : GameObject
 
 		objectsInIndex.Clear();
 		objectIndex.Clear();
+		bodyEventListeners.Clear();
 		updateComponents.Clear();
 		fixedUpdateComponents.Clear();
 		preRenderComponents.Clear();
@@ -84,6 +88,7 @@ public partial class Scene : GameObject
 		// clear the old list
 		objectsInIndex.Clear();
 		objectIndex.Clear();
+		bodyEventListeners.Clear();
 
 		// We can't clear updateComponents etc because ActionGraph add to them manually
 
@@ -114,6 +119,9 @@ public partial class Scene : GameObject
 			objectIndex.GetOrCreate( t ).Add( obj );
 		}
 
+		if ( obj is IScenePhysicsEvents listener && obj is not Rigidbody )
+			bodyEventListeners.Add( listener );
+
 		// little bit of magic for components
 		if ( obj is Component c )
 		{
@@ -134,6 +142,9 @@ public partial class Scene : GameObject
 		{
 			objectIndex.GetOrCreate( t ).Remove( obj );
 		}
+
+		if ( obj is IScenePhysicsEvents listener && obj is not Rigidbody )
+			bodyEventListeners.Remove( listener );
 
 		// little bit of magic for components
 		if ( obj is Component c )
