@@ -60,7 +60,7 @@ internal static class ResourceLoader
 		using var scope = FindFilesScope.Start();
 		try
 		{
-			return fileSystem.FindFile( "/", "*", true ).ToList();
+			return fileSystem.FindFiles( "/", "*", true );
 		}
 		catch ( Exception ) when ( !fileSystem.IsValid )
 		{

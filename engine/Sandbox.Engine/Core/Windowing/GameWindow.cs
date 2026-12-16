@@ -176,6 +176,7 @@ internal sealed partial class GameWindow : IDisposable
 			StartupReadiness.Reveal( "splash_failed" );
 		}
 
+		if ( StartupReadiness.RevealReason == "shell" ) _ = ClosedGameMemory.MenuReady();
 		EndCover();
 		return false;
 	}

@@ -168,6 +168,8 @@ public static partial class Kv3
 				position = written;
 			}
 
+			// One blob is the whole output: hand it over rather than copy it
+			if ( count == 1 ) return [output];
 			source = output;
 		}
 

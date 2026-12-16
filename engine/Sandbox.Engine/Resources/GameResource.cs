@@ -197,8 +197,10 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 #pragma warning restore CS0618 // Type or member is obsolete
 			ResourceIdLong = ResourcePath.FastHash64();
 
-			// Sol: the actual load happens via LoadGameResource, what's this for?
-			Manifest = AsyncResourceLoader.Load( ResourcePath );
+			// LoadGameResource reads the file. A native manifest here would also load and pin
+			// every dependency of every registered prefab, outfit, etc. Tools await it in WaitForLoadAsync.
+			if ( Application.IsEditor )
+				Manifest = AsyncResourceLoader.Load( ResourcePath );
 		}
 
 		if ( id.Guid is Guid guid && guid != default )

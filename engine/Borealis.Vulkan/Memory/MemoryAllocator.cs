@@ -1132,6 +1132,14 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// <summary><see cref="SparesFreedPerTrim"/> for a device's allocator.</summary>
 	public const int DeviceSparesFreedPerTrim = 2;
 
+	long endRelaxedBefore;
+
+	/// <summary>Use the normal idle timeout for blocks already empty, even on heaps with room to spare.</summary>
+	internal void EndRelaxedRetention()
+	{
+		lock ( allocationLock ) endRelaxedBefore = System.Diagnostics.Stopwatch.GetTimestamp();
+	}
+
 	/// <summary>
 	/// Move on to <paramref name="newFrame"/>: free the empty blocks kept as spares for <see cref="SpareFrames"/> frames, up
 	/// to <see cref="SparesFreedPerTrim"/>. Once per frame; allocates nothing.
@@ -1148,7 +1156,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			{
 				var block = spares[i];
 				var heap = HeapOf( block );
-				var seconds = Relaxed( heap ) ? RelaxedSpareSeconds : SpareSeconds;
+				var seconds = block.EmptySinceTicks > endRelaxedBefore && Relaxed( heap ) ? RelaxedSpareSeconds : SpareSeconds;
 				if ( !OverBudget( heap ) && (frame - block.EmptySince < SpareFrames || (seconds > 0 && System.Diagnostics.Stopwatch.GetElapsedTime( block.EmptySinceTicks ).TotalSeconds < seconds)) )
 				{
 					i++;

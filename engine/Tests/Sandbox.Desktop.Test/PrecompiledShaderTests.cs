@@ -34,6 +34,13 @@ public class PrecompiledShaderTests
 		CollectionAssert.AreEqual( original.BindingNames, shader.BindingNames );
 		var program = shader.Programs.Single();
 		var stage = program.Variants[0].Stage;
+		var other = program.Variants[2].Stage;
+		Assert.AreNotSame( stage, other );
+		Assert.AreSame( stage.Resources, other.Resources );
+		Assert.AreSame( stage.GlobalMembers, other.GlobalMembers );
+		Assert.AreSame( stage.ConstantBuffers, other.ConstantBuffers );
+		Assert.AreSame( stage.GlobalMembers[0].Variable, stage.Resources[0].Variable );
+		Assert.AreSame( program.Variants[0].Specializations, program.Variants[1].Specializations );
 		Assert.AreSame( stage, program.Variants[1].Stage, "Normalized aliases share their ready stage." );
 		Assert.AreSame( stage.Spirv, program.Variants[2].Stage.Spirv, "Different device variants can share their SPIR-V blob." );
 		Assert.AreEqual( (3, 2, 128), stage.Globals );
@@ -139,12 +146,20 @@ public class PrecompiledShaderTests
 		Fails( corrupt, "length" );
 		corrupt = bytes.ToArray();
 		BinaryPrimitives.WriteInt32LittleEndian( corrupt.AsSpan( RuntimeOffset( corrupt ) ), ShaderFile.AbiVersion + 1 );
+		Fails( corrupt, "integrity" );
 		SHA256.HashData( corrupt.AsSpan( RuntimeOffset( corrupt ) ) ).CopyTo( corrupt.AsSpan( RuntimeHeader( corrupt ) + 8, 32 ) );
 		Fails( corrupt, "ABI" );
 
 		static void Fails( byte[] bytes, string reason )
 		{
-			try { PrecompiledShaderArchive.Read( bytes, "fixture.shader_c" ); Assert.Fail( "Invalid archive was accepted." ); }
+			Check( () => PrecompiledShaderArchive.Read( bytes, "fixture.shader_c" ), reason );
+			using var stream = new MemoryStream( bytes );
+			Check( () => PrecompiledShaderArchive.Read( stream, "fixture.shader_c" ), reason );
+		}
+
+		static void Check( Action read, string reason )
+		{
+			try { read(); Assert.Fail( "Invalid archive was accepted." ); }
 			catch ( Exception ex ) when ( ex is InvalidDataException or ShaderVersionException )
 			{
 				StringAssert.Contains( ex.Message, "fixture.shader_c" );
@@ -271,7 +286,54 @@ public class PrecompiledShaderTests
 		}
 	}
 
-	static RuntimeShader Fixture()
+	[TestMethod]
+	public void StreamedArchiveOwnsItsBytesAcrossWindowBoundaries()
+	{
+		// Both the SPIR-V and a shared variable exceed the reader's 64 KiB window.
+		var spirv = new byte[200_000];
+		BinaryPrimitives.WriteUInt32LittleEndian( spirv, 0x07230203 );
+		var fixture = Fixture( spirv, new byte[100_000] );
+		fixture.Programs[0].Variants[2].Stage.AttributeMap[1] = 3;
+		var bytes = PrecompiledShaderArchive.Write( fixture );
+		using var stream = new TrickleStream( bytes );
+		var streamed = PrecompiledShaderArchive.Read( stream );
+		var fromMemory = PrecompiledShaderArchive.Read( bytes );
+		System.Array.Clear( bytes );
+
+		var variants = streamed.Programs[0].Variants;
+		Assert.AreSame( variants[0].Stage.GlobalMembers, variants[2].Stage.GlobalMembers );
+		Assert.AreEqual( 2, variants[0].Stage.AttributeMap[1] );
+		Assert.AreEqual( 3, variants[2].Stage.AttributeMap[1] );
+		var expected = PrecompiledShaderArchive.Write( fixture );
+		CollectionAssert.AreEqual( expected, PrecompiledShaderArchive.Write( streamed ) );
+		CollectionAssert.AreEqual( expected, PrecompiledShaderArchive.Write( fromMemory ) );
+	}
+
+	sealed class TrickleStream( byte[] bytes ) : MemoryStream( bytes, writable: false )
+	{
+		public override int Read( Span<byte> buffer ) => base.Read( buffer[..Math.Min( buffer.Length, 7 )] );
+		public override int Read( byte[] buffer, int offset, int count ) => base.Read( buffer, offset, Math.Min( count, 7 ) );
+	}
+
+	[TestMethod]
+	public void LookupWithManyInputsFindsItsVariant()
+	{
+		var combos = Enumerable.Range( 0, 80 ).Select( i => new RuntimeLookupCombo { Name = $"D_{i}", Max = 1 } ).ToArray();
+		var values = Enumerable.Range( 0, combos.Length ).Select( i => i % 2 ).ToArray();
+		var stage = Fixture().Programs[0].Variants[0].Stage;
+		using var file = new ArchiveFile( new RuntimeShader
+		{
+			Modes = [new() { Name = "Forward", Settings = [] }],
+			Programs = [new() { Type = ShaderProgramType.Vertex, LookupCombos = combos, Variants = [new() { Values = values, Stage = stage }] }]
+		} );
+		var modules = new PrecompiledShaderModules();
+		var shader = modules.Describe( file.Path );
+		Assert.AreEqual( stage.Name, modules.Compile( shader, shader.Modes[0], [], name => int.Parse( name[2..] ) % 2, null ).Vertex.Name );
+		var ex = Assert.ThrowsException<InvalidDataException>( () => modules.Compile( shader, shader.Modes[0], [], _ => 1, null ) );
+		StringAssert.Contains( ex.Message, "D_0=1, D_1=1" );
+	}
+
+	static RuntimeShader Fixture( byte[] spirv = null, byte[] expression = null )
 	{
 		var variable = new ShaderVariable
 		{
@@ -294,9 +356,9 @@ public class PrecompiledShaderTests
 			FloatMin = [-0.5f],
 			FloatMax = [0.5f],
 			TextureEnding = "_color",
-			Expression = [3, 4]
+			Expression = expression ?? [3, 4]
 		};
-		byte[] spirv = [3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+		spirv ??= [3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 		ModuleStage Stage( string name ) => new()
 		{
 			Type = ShaderProgramType.Vertex,

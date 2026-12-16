@@ -44,7 +44,8 @@ public sealed class TextureFile
 	/// <summary>
 	/// Each mip's data (all its slices, tightly packed), largest first; null for the mips finer than <see cref="TopMip"/>
 	/// when only some were read. Read pooled, each array may be longer than its mip and a mip stored raw is a slice of the
-	/// file's own array (<see cref="Mip"/> is exactly it), and they're gone once <see cref="Release"/>d.
+	/// file's array or of the piece its raw mips were moved to (<see cref="Mip"/> is exactly it), and they're gone once
+	/// <see cref="Release"/>d.
 	/// </summary>
 	public byte[][] MipData { get; private init; }
 
@@ -103,7 +104,7 @@ public sealed class TextureFile
 
 	/// <summary>
 	/// Decode every mip <see cref="ReadPooled"/> left to be decoded, into <see cref="ContentBuffers"/> pieces, and let the
-	/// file go once no mip is in it.
+	/// file go, its raw mips moved to a piece of their own when they're a small part of it (<see cref="Compact"/>).
 	/// </summary>
 	public void Decode()
 	{
@@ -113,7 +114,7 @@ public sealed class TextureFile
 			if ( MipData[mip] is null ) DecodeMip( mip );
 		}
 
-		LetFileGo();
+		Compact();
 	}
 
 	void DecodeMip( int mip )
@@ -136,17 +137,47 @@ public sealed class TextureFile
 		DecodedBytes += size;
 	}
 
-	// The file's piece back once no mip is read from it
-	void LetFileGo()
+	/// <summary>
+	/// Let the file's piece go once only a small part of it is still read: its raw mips (slices of it) and those left
+	/// compressed. Mips of 32 KiB or less are stored raw, so nearly every file with compressed mips has some, and held whole
+	/// for them it kept the compressed bytes of the mips already decoded too. When they need at most half its piece they're
+	/// copied into one of their own; the file goes back at once when nothing is read from it.
+	/// </summary>
+	void Compact()
 	{
 		if ( file.IsNull ) return;
+		long needed = 0;
 		for ( int mip = TopMip; mip < Mips; mip++ )
 		{
-			if ( pooledMips[mip].IsNull ) return;
+			if ( pooledMips[mip].IsNull ) needed += MipData[mip] is null ? fileStored[mip] : MipBytes( mip );
+		}
+
+		// Moving a tiny tail into another minimum-size rental would save nothing.
+		if ( needed > file.Capacity / 2 || (needed > 0 && file.Capacity <= ContentBuffers.MinPieceBytes) ) return;
+
+		var piece = needed > 0 ? ContentBuffers.Rent( (int)needed ) : default;
+		var at = 0;
+		for ( int mip = TopMip; mip < Mips && needed > 0; mip++ )
+		{
+			if ( !pooledMips[mip].IsNull ) continue;
+			if ( MipData[mip] is null )
+			{
+				// Left compressed: decoded from the piece when it's needed
+				file.Span.Slice( filePositions[mip], fileStored[mip] ).CopyTo( piece.Span[at..] );
+				filePositions[mip] = at;
+				at += fileStored[mip];
+				continue;
+			}
+
+			var bytes = MipBytes( mip );
+			MipData[mip].AsSpan( mipOffsets[mip], bytes ).CopyTo( piece.Span[at..] );
+			MipData[mip] = piece.Array;
+			mipOffsets[mip] = piece.Offset + at;
+			at += bytes;
 		}
 
 		ContentBuffers.Return( file );
-		file = default;
+		file = piece;
 	}
 
 	static void Decompress( ReadOnlySpan<byte> source, Span<byte> into, int compression )
@@ -195,7 +226,7 @@ public sealed class TextureFile
 
 	/// <summary>
 	/// Like <see cref="Read(byte[], int)"/>, with optional pooled mip storage. Call <see cref="Release"/> after upload
-	/// when pooling is enabled. PNG mip storage is always unpooled.
+	/// when pooling is enabled.
 	/// </summary>
 	public static TextureFile Read( ReadOnlySpan<byte> data, int top, bool pooled ) => Read( data, top, pooled, default, int.MaxValue, hash: false );
 
@@ -232,7 +263,7 @@ public sealed class TextureFile
 		top = Math.Clamp( top < 0 ? header.TailTop : top, 0, header.Mips - 1 );
 
 		var mipData = new byte[header.Mips][];
-		var hashes = new long[header.Mips];
+		var hashes = hash ? new long[header.Mips] : null;
 		long decoded = 0;
 		ContentBuffer[] pieces = null;
 		int[] offsets = null, positions = null, storedSizes = null;
@@ -240,11 +271,21 @@ public sealed class TextureFile
 		if ( header.Png )
 		{
 			if ( header.HeaderBytes > data.Length ) throw new InvalidDataException( $"Texture's PNG starts at {header.HeaderBytes}, past {data.Length}" );
-			var (width, height, rgba) = Png.Decode( data[header.HeaderBytes..] );
-			if ( width != header.Width || height != header.Height ) throw new InvalidDataException( $"Texture's PNG is {width}x{height}, not {header.Width}x{header.Height}" );
-			mipData[0] = rgba;
+			var png = data[header.HeaderBytes..];
+			if ( pooled )
+			{
+				var pixels = Png.DecodePooled( png, header.Width, header.Height );
+				pieces = [pixels];
+				offsets = [pixels.Offset];
+				mipData[0] = pixels.Array;
+			}
+			else
+			{
+				var (width, height, rgba) = Png.Decode( png );
+				if ( width != header.Width || height != header.Height ) throw new InvalidDataException( $"Texture's PNG is {width}x{height}, not {header.Width}x{header.Height}" );
+				mipData[0] = rgba;
+			}
 			top = 0;
-			pooled = false;
 		}
 		else if ( header.GpuFormat != Format.Unknown )
 		{
@@ -332,7 +373,7 @@ public sealed class TextureFile
 			owned = default;
 		}
 
-		return new TextureFile
+		var texture = new TextureFile
 		{
 			Width = header.Width,
 			Height = header.Height,
@@ -355,12 +396,16 @@ public sealed class TextureFile
 			mipHashes = hashes,
 			DecodedBytes = decoded,
 		};
+
+		// The file kept for its raw or undecoded mips: only what they need of it, when that's a small part
+		texture.Compact();
+		return texture;
 	}
 
 	/// <summary>Bytes decompressed into mip storage. This excludes mips decoded into staging scratch space.</summary>
 	public long DecodedBytes { get; private set; }
 
-	// Each read mip's stored bytes, hashed as they're read (0 for a PNG's, which are made from it)
+	// Each read mip's stored bytes, hashed as they're read (0 for a PNG's, which are made from it); null when not hashed
 	long[] mipHashes;
 
 	static long Hash( ReadOnlySpan<byte> bytes )

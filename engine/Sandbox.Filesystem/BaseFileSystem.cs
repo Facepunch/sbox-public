@@ -133,7 +133,9 @@ public class BaseFileSystem
 	/// <summary>
 	/// Get a list of files
 	/// </summary>
-	public IEnumerable<string> FindFile( string folder, string pattern = "*", bool recursive = false )
+	public IEnumerable<string> FindFile( string folder, string pattern = "*", bool recursive = false ) => FindFiles( folder, pattern, recursive );
+
+	internal List<string> FindFiles( string folder, string pattern, bool recursive )
 	{
 		folder = FixPath( folder );
 
@@ -146,10 +148,10 @@ public class BaseFileSystem
 			foreach ( var path in system.EnumeratePaths( folder, "*", recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly, Zio.SearchTarget.File ) )
 			{
 				// zio's pattern matching is case sensitive, which we don't want
-				if ( hasPattern && !FileSystemName.MatchesSimpleExpression( pattern, Path.GetFileName( path.FullName ), ignoreCase: true ) )
+				if ( hasPattern && !FileSystemName.MatchesSimpleExpression( pattern, Path.GetFileName( path.FullName.AsSpan() ), ignoreCase: true ) )
 					continue;
 
-				var found = path.FullName.Substring( folder.Length ).Trim( '/' );
+				var found = path.FullName.AsSpan( folder.Length ).Trim( '/' ).ToString();
 				foundFiles.Add( found );
 			}
 		}

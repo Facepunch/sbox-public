@@ -947,6 +947,7 @@ public class TextureStreamingTests : GpuTest
 
 			Assert.IsTrue( backend.Streamer.ReadFailures > failures, "the build failed" );
 			for ( int frame = 0; frame < 4; frame++ ) backend.BeginFrame();
+			Assert.AreEqual( failures + 1, backend.Streamer.ReadFailures, "no retries of the same damaged mips" );
 			Assert.AreEqual( top, stream.ResidentTop, "it keeps the mips it holds" );
 			Assert.AreEqual( width, Device.InfoOf( texture.Handle ).Width, "and the image it has" );
 			Assert.IsNull( stream.Building );
@@ -1623,8 +1624,12 @@ public class TextureStreamingTests : GpuTest
 
 			// A copy of the live image waiting, then the cap back
 			Device.ReplaceAfterFrames = 100000;
-			var copy = Device.Relocate( texture.Handle, texture.Layout );
+			// Relocate can decline a move when no existing block has space. Make the copy
+			// explicitly so the pending swap is tested with dedicated images too.
+			var info = Device.InfoOf( texture.Handle );
+			var copy = Device.CreateTexture( info );
 			Assert.IsTrue( copy.IsValid );
+			Device.CopyMips( texture.Handle, texture.Layout, 0, copy, 0, info.Mips );
 			texture.Swap( copy );
 			Assert.IsTrue( Device.IsReplacing( texture.Handle ) );
 			backend.TextureMaxSide = capped;

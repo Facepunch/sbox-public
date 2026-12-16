@@ -77,8 +77,11 @@ public static partial class Graphics
 				b.Device.BuildersYield = true;
 				if ( !Application.IsStandalonePanelBuild && scenes )
 				{
-					b.Services.Surfaces.Warm();
-					b.Services.Passes.Warm();
+					gameShadersPending = DeferGameShaders;
+					if ( !gameShadersPending ) b.Services.Surfaces.Warm();
+					// In cooked builds this walks every core archive, including unused game and tool shaders.
+					// The player reads the passes requested by startup pipelines and draws instead.
+					if ( !gameShadersPending || !b.Services.Passes.UseOffline ) b.Services.Passes.Warm();
 
 					// Scene history includes shaders a panel app never draws. Keep that work out of its startup.
 					b.Services.Passes.Prewarm();
@@ -203,6 +206,31 @@ public static partial class Graphics
 
 	// The process's Borealis.Vulkan device; null in a process that doesn't draw
 	static BorealisVulkanRenderBackend _borealisVulkan;
+
+	// A menu draws its own UI and may request individual surfaces. Leave the full set of
+	// map shaders and the previous game's recorded pipelines until a game is loading.
+	internal static bool DeferGameShaders => !Application.IsEditor && !Application.IsStandalone && !Application.IsUnitTest && !Application.IsBenchmark;
+	static bool gameShadersPending;
+
+	internal static void WarmGameShaders()
+	{
+		if ( !gameShadersPending || _borealisVulkan is null ) return;
+		gameShadersPending = false;
+		_borealisVulkan.Device.PrewarmRecordedShaders();
+		_borealisVulkan.Services.Surfaces.Warm();
+	}
+
+	internal static void MarkGameShaders()
+	{
+		if ( DeferGameShaders ) _borealisVulkan?.Services.Surfaces.MarkWarmedPrograms();
+	}
+
+	internal static void ReleaseGameShaders()
+	{
+		if ( !DeferGameShaders || _borealisVulkan is null ) return;
+		_borealisVulkan.Services.Surfaces.ReleaseUnusedPrograms();
+		gameShadersPending = true;
+	}
 
 	// A device message at its own severity
 	static void LogDeviceMessage( Borealis.Vulkan.DeviceMessage m )

@@ -108,9 +108,9 @@ public class AppSystem
 	/// <summary>
 	/// Create the Game (Sandbox.GameInstance)
 	/// </summary>
-	protected void CreateGame()
+	protected void CreateGame( bool deferPreJit = false )
 	{
-		GameInstanceDll.Create();
+		GameInstanceDll.Create( deferPreJit );
 	}
 
 	/// <summary>

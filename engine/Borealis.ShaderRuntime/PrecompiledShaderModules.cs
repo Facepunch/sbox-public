@@ -137,7 +137,8 @@ public sealed class PrecompiledShaderModules : IShaderModules
 
 	(RuntimeVariant Variant, int Index) Select( ShaderFile shader, ProgramTable program, Dictionary<string, int> settings, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, bool gpuDriven = false, bool generic = false )
 	{
-		var values = new int[program.Program.LookupCombos.Length];
+		var length = program.Program.LookupCombos.Length;
+		Span<int> values = length <= 64 ? stackalloc int[length] : new int[length];
 		for ( int i = 0; i < values.Length; i++ )
 		{
 			var combo = program.Program.LookupCombos[i];
@@ -154,11 +155,11 @@ public sealed class PrecompiledShaderModules : IShaderModules
 			else value = dynamicCombos?.Invoke( combo.Name ) ?? combo.Min;
 			values[i] = Math.Clamp( value, combo.Min, combo.Max );
 		}
-		var key = string.Join( ',', values );
-		if ( !program.Indices.TryGetValue( key, out var variantIndex ) )
+		if ( !program.Indices.TryGetValue( values, out var variantIndex ) )
 		{
-			var requested = string.Join( ", ", program.Program.LookupCombos.Select( ( combo, i ) => $"{combo.Name}={values[i]}" ) );
-			throw new InvalidDataException( $"Precompiled shader '{shader.Name}' has no {program.Program.Type} variant for [{requested}]. Rebuild the shader archive with the required feature and device variants." );
+			var requested = new string[length];
+			for ( int i = 0; i < length; i++ ) requested[i] = $"{program.Program.LookupCombos[i].Name}={values[i]}";
+			throw new InvalidDataException( $"Precompiled shader '{shader.Name}' has no {program.Program.Type} variant for [{string.Join( ", ", requested )}]. Rebuild the shader archive with the required feature and device variants." );
 		}
 		return (program.Program.Variants[variantIndex], program.StageIndices[variantIndex]);
 	}
@@ -226,7 +227,8 @@ public sealed class PrecompiledShaderModules : IShaderModules
 		internal readonly RuntimeProgram Program;
 		internal readonly bool HasGeneric;
 		internal readonly HashSet<string> GenericRuntimeCombos;
-		internal readonly Dictionary<string, int> Indices;
+		/// <summary>Variant indices by lookup values, keyed by the variants' own value arrays.</summary>
+		internal readonly Dictionary<int[], int>.AlternateLookup<ReadOnlySpan<int>> Indices;
 		internal readonly int[] StageIndices;
 		internal ProgramTable( RuntimeProgram program )
 		{
@@ -237,7 +239,9 @@ public sealed class PrecompiledShaderModules : IShaderModules
 				.SelectMany( v => v.Stage?.GlobalMembers ?? [] ).Select( m => m.Variable )
 				.Where( v => v?.Name?.StartsWith( ShaderAbi.RuntimeComboPrefix, StringComparison.Ordinal ) == true && !string.IsNullOrEmpty( v.Attribute ) )
 				.Select( v => v.Attribute ).ToHashSet( StringComparer.Ordinal );
-			Indices = program.Variants.Select( ( v, i ) => (Key: string.Join( ',', v.Values ), Index: i) ).ToDictionary( v => v.Key, v => v.Index, StringComparer.Ordinal );
+			var indices = new Dictionary<int[], int>( program.Variants.Length, ArrayKeyComparer<int>.Instance );
+			for ( int i = 0; i < program.Variants.Length; i++ ) indices.Add( program.Variants[i].Values, i );
+			Indices = indices.GetAlternateLookup<ReadOnlySpan<int>>();
 			var stages = new Dictionary<ModuleStage, int>( ReferenceEqualityComparer.Instance );
 			StageIndices = new int[program.Variants.Length];
 			for ( int i = 0; i < program.Variants.Length; i++ )

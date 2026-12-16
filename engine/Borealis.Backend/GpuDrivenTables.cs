@@ -1876,7 +1876,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		public int IdleTurns;
 	}
 
-	/// <summary>Idle turns before freeing surplus chunks in a frame slot.</summary>
+	/// <summary>Idle turns before freeing an unused chunk, including the first when the slot stops drawing.</summary>
 	internal const int IdleChunkTurns = 200;
 
 	/// <summary>Idle turns before freeing an oversized cull chunk, so a spike doesn't hold one per frame slot for long.</summary>
@@ -1965,8 +1965,8 @@ internal sealed class GpuDrivenTables : IDisposable
 		}
 
 		frame = (frame + 1) % FrameSlots;
-		Recycle( uploads, keepFirst: true );
-		Recycle( cullRegions, keepFirst: false );
+		Recycle( uploads );
+		Recycle( cullRegions );
 
 		lock ( frameVisibility )
 		{
@@ -1988,7 +1988,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		ForgetStale();
 	}
 
-	void Recycle( FrameChunksByMemory chunksByMemory, bool keepFirst )
+	void Recycle( FrameChunksByMemory chunksByMemory )
 	{
 		lock ( chunksByMemory )
 		{
@@ -1998,8 +1998,7 @@ internal sealed class GpuDrivenTables : IDisposable
 				var chunk = chunks[i];
 				chunk.IdleTurns = chunk.Used == 0 ? chunk.IdleTurns + 1 : 0;
 				chunk.Used = 0;
-				if ( i == 0 && keepFirst ) continue;
-				var idleTurns = !keepFirst && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
+				var idleTurns = chunksByMemory == cullRegions && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
 				if ( chunk.IdleTurns <= idleTurns ) continue;
 
 				// The frame that last used it is done; its buffer goes once the GPU is done like anything destroyed.

@@ -79,13 +79,54 @@ public sealed partial class SpirvReflection
 	const int StorageUniformConstant = 0, StorageInput = 1, StorageUniform = 2, StorageBuffer = 12;
 	const int OpKill = 252, OpTerminateInvocation = 4416, OpDemoteToHelperInvocation = 5380, BuiltInSampleMask = 20, BuiltInFragDepth = 22, BuiltInInstanceIndex = 43, BuiltInBaseVertex = 4424, BuiltInBaseInstance = 4425;
 
+	// Read the caller's bytecode in place. A surface's pixel stage can be hundreds of thousands of words.
+	static ReadOnlySpan<uint> Words( ReadOnlySpan<byte> spirv )
+	{
+		if ( spirv.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian( spirv ) != 0x07230203 ) throw new InvalidDataException( "Not SPIR-V" );
+		var words = MemoryMarshal.Cast<byte, uint>( spirv );
+		if ( BitConverter.IsLittleEndian ) return words;
+		var swapped = new uint[words.Length];
+		BinaryPrimitives.ReverseEndianness( words, swapped );
+		return swapped;
+	}
+
+	// A rewrite changes only a handful of instructions. Keep those edits in source order,
+	// then copy the unchanged regions directly to the final bytecode in one pass.
+	sealed class ModuleEdits
+	{
+		readonly List<(int At, int Remove, uint[] Insert)> edits = new();
+
+		public void Replace( int at, int remove, uint[] insert ) => edits.Add( (at, remove, insert) );
+
+		public byte[] Apply( ReadOnlySpan<uint> words, uint bound )
+		{
+			int count = words.Length;
+			foreach ( var edit in edits ) count += edit.Insert.Length - edit.Remove;
+
+			var bytes = new byte[checked(count * 4)];
+			var result = MemoryMarshal.Cast<byte, uint>( bytes );
+			var remaining = result;
+			int start = 0;
+			foreach ( var (at, remove, insert) in edits )
+			{
+				words[start..at].CopyTo( remaining );
+				remaining = remaining[(at - start)..];
+				insert.CopyTo( remaining );
+				remaining = remaining[insert.Length..];
+				start = at + remove;
+			}
+
+			words[start..].CopyTo( remaining );
+			result[3] = bound;
+			if ( !BitConverter.IsLittleEndian ) BinaryPrimitives.ReverseEndianness( result, result );
+			return bytes;
+		}
+	}
+
 	/// <summary>Reflect a SPIR-V module.</summary>
 	public static SpirvReflection Read( ReadOnlySpan<byte> spirv )
 	{
-		if ( spirv.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian( spirv ) != 0x07230203 ) throw new InvalidDataException( "Not SPIR-V" );
-
-		var words = new uint[spirv.Length / 4];
-		for ( int i = 0; i < words.Length; i++ ) words[i] = BinaryPrimitives.ReadUInt32LittleEndian( spirv[(i * 4)..] );
+		var words = Words( spirv );
 
 		var types = new Dictionary<uint, (int Op, int Start, int Count)>();
 		var constants = new Dictionary<uint, uint>();
@@ -249,7 +290,7 @@ public sealed partial class SpirvReflection
 	}
 
 	/// <summary>A member type's size in bytes as laid out: scalars by width, vectors by count, matrices by stride, arrays by stride; 0 if unknown.</summary>
-	static int SizeOf( uint type, Dictionary<uint, (int Op, int Start, int Count)> types, uint[] words, Dictionary<uint, uint> constants, Dictionary<uint, Dictionary<int, uint>> decorations, uint matrixStride )
+	static int SizeOf( uint type, Dictionary<uint, (int Op, int Start, int Count)> types, ReadOnlySpan<uint> words, Dictionary<uint, uint> constants, Dictionary<uint, Dictionary<int, uint>> decorations, uint matrixStride )
 	{
 		if ( !types.TryGetValue( type, out var t ) ) return 0;
 		switch ( t.Op )
@@ -272,7 +313,7 @@ public sealed partial class SpirvReflection
 		}
 	}
 
-	static SpirvInput Input( int location, uint type, Dictionary<uint, (int Op, int Start, int Count)> types, uint[] words )
+	static SpirvInput Input( int location, uint type, Dictionary<uint, (int Op, int Start, int Count)> types, ReadOnlySpan<uint> words )
 	{
 		var (op, start, _) = types[type];
 		var components = 1;
@@ -303,10 +344,7 @@ public sealed partial class SpirvReflection
 	/// </summary>
 	public static byte[] WithoutOutputs( ReadOnlySpan<byte> spirv, uint locations )
 	{
-		if ( spirv.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian( spirv ) != 0x07230203 ) throw new InvalidDataException( "Not SPIR-V" );
-
-		var words = new uint[spirv.Length / 4];
-		for ( int i = 0; i < words.Length; i++ ) words[i] = BinaryPrimitives.ReadUInt32LittleEndian( spirv[(i * 4)..] );
+		var words = Words( spirv );
 
 		// Locations, output variables and pointer types
 		var located = new Dictionary<uint, uint>();
@@ -374,24 +412,26 @@ public sealed partial class SpirvReflection
 
 		// SPIR-V before 1.4 lists only inputs and outputs in an entry point's interface; from 1.4 every global it uses
 		var listsPrivate = words[1] >= 0x00010400;
-		var result = new List<uint>( words.Length + 8 );
-		result.AddRange( words.AsSpan( 0, 5 ) );
-		result[3] = bound;
+		var edits = new ModuleEdits();
 		for ( int i = 5; i < words.Length; )
 		{
 			var op = (int)(words[i] & 0xFFFF);
 			var count = (int)(words[i] >> 16);
-			var instruction = words.AsSpan( i, count );
+			var instruction = words.Slice( i, count );
 			i += count;
 
-			if ( op is OpDecorate or OpDecorateId or OpDecorateString && demoted.Contains( instruction[1] ) ) continue;
+			if ( op is OpDecorate or OpDecorateId or OpDecorateString && demoted.Contains( instruction[1] ) )
+			{
+				edits.Replace( i - count, count, [] );
+				continue;
+			}
 
 			if ( op == OpVariable && demoted.Contains( instruction[2] ) )
 			{
 				var variable = instruction.ToArray();
 				variable[1] = privateOf[variable[1]];
 				variable[3] = StoragePrivate;
-				result.AddRange( variable );
+				edits.Replace( i - count, count, variable );
 				continue;
 			}
 
@@ -408,24 +448,28 @@ public sealed partial class SpirvReflection
 				}
 
 				kept[0] = (uint)kept.Count << 16 | (uint)op;
-				result.AddRange( kept );
+				edits.Replace( i - count, count, kept.ToArray() );
 				continue;
 			}
 
-			result.AddRange( instruction );
 			if ( op == OpTypePointer && added.TryGetValue( i - count, out var pointerTypes ) )
 			{
-				foreach ( var (id, pointee) in pointerTypes ) result.AddRange( [4u << 16 | OpTypePointer, id, StoragePrivate, pointee] );
+				foreach ( var (id, pointee) in pointerTypes ) edits.Replace( i, 0, [4u << 16 | OpTypePointer, id, StoragePrivate, pointee] );
 			}
 		}
 
-		var bytes = new byte[result.Count * 4];
-		for ( int w = 0; w < result.Count; w++ ) BinaryPrimitives.WriteUInt32LittleEndian( bytes.AsSpan( w * 4 ), result[w] );
-		return bytes;
+		return edits.Apply( words, bound );
 	}
 
-	static string ReadString( uint[] words, int start, int end )
+	static string ReadString( ReadOnlySpan<uint> words, int start, int end )
 	{
+		if ( BitConverter.IsLittleEndian )
+		{
+			var text = MemoryMarshal.AsBytes( words[start..end] );
+			var zero = text.IndexOf( (byte)0 );
+			return Encoding.UTF8.GetString( zero < 0 ? text : text[..zero] );
+		}
+
 		var bytes = new List<byte>();
 		for ( int i = start; i < end; i++ )
 		{

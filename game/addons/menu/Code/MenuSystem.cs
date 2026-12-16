@@ -189,6 +189,8 @@ public partial class MenuSystem : IMenuSystem
 
 	SoundFile menuTrack;
 	SoundFile loadingTrack;
+	RealTimeUntil retryMenuTrack;
+	RealTimeUntil retryLoadingTrack;
 
 	/// <summary>
 	/// Volume multiplier for menu and loading screen music.
@@ -202,9 +204,6 @@ public partial class MenuSystem : IMenuSystem
 	/// </summary>
 	void UpdateMusic()
 	{
-		menuTrack ??= SoundFile.Load( "music/menu.mp3" );
-		loadingTrack ??= SoundFile.Load( "music/menu-loading.wav" );
-
 		var current = Game.Music.Track;
 		bool isOurs = current is null || current == menuTrack || current == loadingTrack;
 		if ( !isOurs )
@@ -219,7 +218,7 @@ public partial class MenuSystem : IMenuSystem
 
 		if ( isLoading )
 		{
-			Game.Music.Play( loadingTrack, fade: 0.5f, volume: 0.5f * MenuMusicVolume );
+			PlayTrack( ref loadingTrack, ref retryLoadingTrack, "music/menu-loading.wav", 0.5f );
 		}
 		else if ( isInGame )
 		{
@@ -227,8 +226,26 @@ public partial class MenuSystem : IMenuSystem
 		}
 		else
 		{
-			Game.Music.Play( menuTrack, fade: 0.5f, volume: 0.1f * MenuMusicVolume );
+			PlayTrack( ref menuTrack, ref retryMenuTrack, "music/menu.mp3", 0.1f );
 		}
+	}
+
+	// Audio can be unavailable, for example when there is no output device. Retry
+	// without loading both tracks and logging a failed play on every menu frame.
+	static void PlayTrack( ref SoundFile track, ref RealTimeUntil retry, string path, float volume )
+	{
+		if ( !track.IsValid() )
+		{
+			if ( !retry ) return;
+			track = SoundFile.Load( path );
+			if ( !track.IsValid() )
+			{
+				retry = 5;
+				return;
+			}
+		}
+
+		Game.Music.Play( track, fade: 0.5f, volume: volume * MenuMusicVolume );
 	}
 
 	void IMenuSystem.OnPackageClosed( Package package )

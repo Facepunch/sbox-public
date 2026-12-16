@@ -1218,6 +1218,22 @@ public class MemoryAllocatorTests : GpuTest
 		Assert.AreEqual( 0ul, allocator.Reserved );
 	}
 
+	[TestMethod]
+	public void ClosingGameShortensOnlyExistingSparesLifetime()
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { GrowBlocks = false, MakeBlocksAhead = false, SpareSeconds = 0, RelaxedSpareSeconds = 60 };
+		var chunk = new VkMemoryRequirements { size = 2 * allocator.OwnBufferSize, alignment = 256, memoryTypeBits = ~0u };
+		var first = allocator.Allocate( chunk, MemoryLocation.Device, image: false );
+		var second = allocator.Allocate( chunk, MemoryLocation.Device, image: false );
+		allocator.Free( first );
+		allocator.EndRelaxedRetention();
+		allocator.Trim( 1 );
+		Assert.AreEqual( 2 * chunk.size, allocator.Reserved, "the frame grace period still applies" );
+		allocator.Free( second );
+		allocator.Trim( 1 + MemoryAllocator.SpareFrames );
+		Assert.AreEqual( chunk.size, allocator.Reserved, "a newly freed block still gets the relaxed timeout" );
+	}
+
 	/// <summary>
 	/// While its heap is well under its budget, a device's allocator keeps spares for <see cref="MemoryAllocator.RelaxedSpareSeconds"/>
 	/// and keeps several own buffers of a size (a view drawn every half a minute made its buffers again each time, three cull

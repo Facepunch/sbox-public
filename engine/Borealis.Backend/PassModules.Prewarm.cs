@@ -60,8 +60,9 @@ public sealed partial class PassModules
 					// prewarming them before SourceOf runs reads stale pre-update headers and misses the archive.
 					if ( a.Path.StartsWith( extractedFolder, StringComparison.OrdinalIgnoreCase ) && SlangOutput.Of( a.Path ) is null ) return;
 					if ( !File.Exists( a.Path ) || ModuleBeside( Path.ChangeExtension( a.Path, ".shader_c" ) ) is not { } module ) return;
-					if ( !MatchesPrewarmCombos( module, a.Kind, a.Values ) || !module.Has( a.Kind, a.Values ) ) return;
-					var task = Start( module, a.Kind, a.Values, asked: false, priority: CompilePriority.Background() );
+					var stage = PrewarmModule( module, a.Kind, a.Values );
+					if ( stage is null || !stage.Has( a.Kind, a.Values ) ) return;
+					var task = Start( stage, a.Kind, a.Values, asked: false, priority: CompilePriority.Background() );
 					if ( task is null ) return;
 					System.Threading.Interlocked.Increment( ref readAhead );
 					task.ContinueWith( t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted );
@@ -75,10 +76,9 @@ public sealed partial class PassModules
 	}
 
 	/// <summary>
-	/// Whether a remembered <c>stages.txt</c> combo map matches the module's current combo schema for <paramref name="kind"/>,
-	/// rejecting stale keys left over after a shader edit adds or removes a combo.
+	/// The module that a draw used with these defines, or null for stale combinations left by a shader edit.
 	/// </summary>
-	bool MatchesPrewarmCombos( PassModule module, StageKind kind, Dictionary<string, int> values )
+	PassModule PrewarmModule( PassModule module, StageKind kind, Dictionary<string, int> values )
 	{
 		var declared = module.Combos( kind );
 		HashSet<string> modeSettings = null;
@@ -86,7 +86,7 @@ public sealed partial class PassModules
 		{
 			if ( name == NoVertexWaves )
 			{
-				if ( kind != StageKind.Vertex || VertexWaves || value != 1 ) return false;
+				if ( kind != StageKind.Vertex || VertexWaves || value != 1 ) return null;
 				continue;
 			}
 
@@ -102,24 +102,27 @@ public sealed partial class PassModules
 
 			if ( match is not null )
 			{
-				if ( value < match.Min || value > match.Max ) return false;
+				if ( value < match.Min || value > match.Max ) return null;
 				continue;
 			}
 
 			modeSettings ??= ModeSettingNames( module );
-			if ( !modeSettings.Contains( name ) ) return false;
+			if ( !modeSettings.Contains( name ) ) return null;
 		}
 
-		var runtime = module.Generic( kind )?.Runtime;
+		// A stand-in omits all the combos it reads at runtime. Using those defines on the original
+		// source misses the offline archive and starts a Slang compile no draw can reuse.
+		(PassModule Module, IReadOnlyList<string> Runtime)? generic = null;
 		foreach ( var combo in declared )
 		{
 			if ( values.ContainsKey( combo.Name ) ) continue;
 			if ( combo.Name == PassModule.GpuDrivenCombo ) continue;
-			if ( runtime is not null && runtime.Contains( combo.Name ) ) continue;
-			return false;
+			generic ??= module.Generic( kind );
+			if ( generic is not { } form || !form.Runtime.Contains( combo.Name ) ) return null;
 		}
 
-		return true;
+		if ( generic is not { } standIn ) return module;
+		return standIn.Runtime.Any( values.ContainsKey ) ? null : standIn.Module;
 	}
 
 	static HashSet<string> ModeSettingNames( PassModule module )

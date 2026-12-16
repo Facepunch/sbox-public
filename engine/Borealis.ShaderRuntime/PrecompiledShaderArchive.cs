@@ -39,15 +39,28 @@ public static class PrecompiledShaderArchive
 
 	internal static RuntimeShader Load( string path, out string identity )
 	{
-		using var stream = File.OpenRead( path );
+		// The payload streams through the reader's window, so the file needs no buffer of its own.
+		using var stream = new FileStream( path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan );
 		return Read( stream, path, out identity );
 	}
 
 	/// <summary>Read and validate the executable data. Embedded source is reserved for explicit recovery.</summary>
 	public static RuntimeShader Read( byte[] archive, string name = null )
 	{
-		using var stream = new MemoryStream( archive, writable: false );
-		return Read( stream, name, out _ );
+		try
+		{
+			using var stream = new MemoryStream( archive, writable: false );
+			var (length, digest) = Header( stream, name );
+			// Hash and read the payload where it lies: everything read is copied out, nothing keeps the caller's array.
+			var offset = (int)stream.Position;
+			if ( !CryptographicOperations.FixedTimeEquals( SHA256.HashData( archive.AsSpan( offset, length ) ), digest ) ) throw new InvalidDataException( "Shader archive integrity check failed." );
+			using var reader = ArchiveReader.FromMemory( archive, offset, length );
+			return Payload( reader, name );
+		}
+		catch ( Exception ex ) when ( IsCorrupt( ex ) )
+		{
+			throw Incompatible( name, ex );
+		}
 	}
 
 	/// <summary>Read executable data from a seekable stream, skipping the source envelope. Leaves the stream open.</summary>
@@ -58,57 +71,92 @@ public static class PrecompiledShaderArchive
 		identity = null;
 		try
 		{
-			using var header = new BinaryReader( archive, Encoding.UTF8, leaveOpen: true );
-			if ( archive.Length < 16 || header.ReadUInt32() != Magic ) throw new InvalidDataException( "Cooked shader header is absent." );
-			if ( header.ReadInt32() != Version ) throw new ShaderVersionException( name, "version" );
-			header.ReadInt32(); // Source API level: only recovery tools interpret it.
-			var sourceLength = header.ReadInt32();
-			if ( sourceLength < 4 || sourceLength > archive.Length - archive.Position - 40 ) throw new InvalidDataException( "Source envelope length is invalid." );
-			archive.Seek( sourceLength, SeekOrigin.Current );
-			var length = header.ReadInt64();
-			var digest = header.ReadBytes( 32 );
-			if ( length <= 0 || length > int.MaxValue || length != archive.Length - archive.Position ) throw new InvalidDataException( "Cooked shader length is invalid." );
-			var payload = header.ReadBytes( (int)length );
-			if ( !CryptographicOperations.FixedTimeEquals( SHA256.HashData( payload ), digest ) ) throw new InvalidDataException( "Shader archive integrity check failed." );
-			identity = Convert.ToHexString( digest );
-			using var stream = new MemoryStream( payload, writable: false );
-			using var reader = new BinaryReader( stream, Encoding.UTF8 );
-			if ( reader.ReadInt32() != ShaderFile.AbiVersion ) throw new ShaderVersionException( name, "ABI" );
-			var blobs = Array( reader, r => { var bytes = Bytes( r ); ValidateSpirv( bytes ); return bytes; } );
-			var stages = Array( reader, r => ReadStage( r, blobs ) );
-			var result = new RuntimeShader
+			var (length, digest) = Header( archive, name );
+			// The payload is hashed as it is read. Nothing read escapes unless the whole payload then matches its digest, and a
+			// payload that fails to parse is still hashed to the end, so corruption is reported as such, ahead of its symptoms.
+			using var reader = ArchiveReader.FromStream( archive, length );
+			RuntimeShader result;
+			try
 			{
-				Name = String( reader ),
-				UsesStandardSurface = reader.ReadBoolean(),
-				GpuDrivenReadsDrawIds = reader.ReadBoolean(),
-				Modes = Array( reader, r => new ShaderMode { Name = String( r ), Fallback = String( r ), Settings = Array( r, x => (String( x ), x.ReadInt32()) ) } ),
-				Features = Array( reader, ReadCombo ),
-				BindingNames = Array( reader, String ),
-				BoolAttributes = Array( reader, r => (Name: String( r ), Value: r.ReadBoolean()) ).ToDictionary( x => x.Name, x => x.Value, StringComparer.OrdinalIgnoreCase ),
-				Programs = Array( reader, r => new RuntimeProgram
-				{
-					Type = (ShaderProgramType)r.ReadInt32(),
-					StaticCombos = Array( r, ReadCombo ),
-					DynamicCombos = Array( r, ReadCombo ),
-					LookupCombos = Array( r, x => new RuntimeLookupCombo { Name = String( x ), Min = x.ReadInt32(), Max = x.ReadInt32(), Static = x.ReadBoolean(), Feature = String( x ) } ),
-					Variants = Array( r, x => new RuntimeVariant
-					{
-						Values = Array( x, y => y.ReadInt32() ),
-						Unavailable = x.ReadBoolean(),
-						Stage = StageAt( stages, x.ReadInt32() ),
-						Specializations = Array( x, y => new RuntimeSpecialization( String( y ), y.ReadUInt32(), y.ReadInt32() ) )
-					} )
-				} ),
-				Surface = reader.ReadBoolean() ? SurfaceShaderBinary.Read( reader, blobs, name ) : null
-			};
-			if ( stream.Position != stream.Length ) throw new InvalidDataException( "Unexpected data after shader tables." );
-			Validate( result );
+				result = Payload( reader, name );
+			}
+			catch ( Exception ) when ( !reader.HashMatches( digest ) )
+			{
+				throw new InvalidDataException( "Shader archive integrity check failed." );
+			}
+			if ( !reader.HashMatches( digest ) ) throw new InvalidDataException( "Shader archive integrity check failed." );
+			identity = Convert.ToHexString( digest );
 			return result;
 		}
-		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException )
+		catch ( Exception ex ) when ( IsCorrupt( ex ) )
 		{
-			throw new InvalidDataException( $"Precompiled shader '{name ?? "<memory>"}' is missing or incompatible: {ex.Message} Rebuild the shader archive with the current shader tools.", ex );
+			throw Incompatible( name, ex );
 		}
+	}
+
+	static bool IsCorrupt( Exception ex ) => ex is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException;
+
+	static InvalidDataException Incompatible( string name, Exception ex ) =>
+		new( $"Precompiled shader '{name ?? "<memory>"}' is missing or incompatible: {ex.Message} Rebuild the shader archive with the current shader tools.", ex );
+
+	/// <summary>Checks the header, skips the source envelope and returns the runtime payload's length and digest; the stream is left at the payload.</summary>
+	static (int Length, byte[] Digest) Header( Stream archive, string name )
+	{
+		using var header = new BinaryReader( archive, Encoding.UTF8, leaveOpen: true );
+		if ( archive.Length < 16 || header.ReadUInt32() != Magic ) throw new InvalidDataException( "Cooked shader header is absent." );
+		if ( header.ReadInt32() != Version ) throw new ShaderVersionException( name, "version" );
+		header.ReadInt32(); // Source API level: only recovery tools interpret it.
+		var sourceLength = header.ReadInt32();
+		if ( sourceLength < 4 || sourceLength > archive.Length - archive.Position - 40 ) throw new InvalidDataException( "Source envelope length is invalid." );
+		archive.Seek( sourceLength, SeekOrigin.Current );
+		var length = header.ReadInt64();
+		var digest = header.ReadBytes( 32 );
+		if ( length <= 0 || length > int.MaxValue || length != archive.Length - archive.Position ) throw new InvalidDataException( "Cooked shader length is invalid." );
+		return ((int)length, digest);
+	}
+
+	// Record tables shared within a payload by their bytes (ArchiveReader.Shared).
+	const int SharedVariables = 0, SharedAttributeMaps = 1, SharedConstants = 2, SharedResources = 3, SharedMembers = 4, SharedConstantBuffers = 5, SharedRenderStates = 6, SharedSpecializations = 7;
+
+	static RuntimeShader Payload( ArchiveReader reader, string name )
+	{
+		if ( reader.ReadInt32() != ShaderFile.AbiVersion ) throw new ShaderVersionException( name, "ABI" );
+		var blobs = Array( reader, r => { var bytes = r.Bytes(); ValidateSpirv( bytes ); return bytes; } );
+		var stages = Array( reader, r => ReadStage( r, blobs ) );
+		var result = new RuntimeShader
+		{
+			Name = reader.String(),
+			UsesStandardSurface = reader.ReadBoolean(),
+			GpuDrivenReadsDrawIds = reader.ReadBoolean(),
+			Modes = Array( reader, r => new ShaderMode { Name = r.String(), Fallback = r.String(), Settings = Array( r, x => (x.String(), x.ReadInt32()) ) } ),
+			Features = Array( reader, ReadCombo ),
+			BindingNames = Array( reader, r => r.String() ),
+			BoolAttributes = Array( reader, r => (Name: r.String(), Value: r.ReadBoolean()) ).ToDictionary( x => x.Name, x => x.Value, StringComparer.OrdinalIgnoreCase ),
+			Programs = Array( reader, r => new RuntimeProgram
+			{
+				Type = (ShaderProgramType)r.ReadInt32(),
+				StaticCombos = Array( r, ReadCombo ),
+				DynamicCombos = Array( r, ReadCombo ),
+				LookupCombos = Array( r, x => new RuntimeLookupCombo { Name = x.String(), Min = x.ReadInt32(), Max = x.ReadInt32(), Static = x.ReadBoolean(), Feature = x.String() } ),
+				Variants = Array( r, x => new RuntimeVariant
+				{
+					Values = Array( x, y => y.ReadInt32() ),
+					Unavailable = x.ReadBoolean(),
+					Stage = StageAt( stages, x.ReadInt32() ),
+					Specializations = x.Shared( SharedSpecializations, y => SkipTable( y, SkipSpecializations ), y => Array( y, z => new RuntimeSpecialization( z.String(), z.ReadUInt32(), z.ReadInt32() ) ) )
+				} )
+			} ),
+			Surface = reader.ReadBoolean() ? Surface( reader, blobs, name ) : null
+		};
+		if ( reader.Remaining != 0 ) throw new InvalidDataException( "Unexpected data after shader tables." );
+		Validate( result );
+		return result;
+	}
+
+	static Borealis.Slang.CompiledShader Surface( ArchiveReader reader, byte[][] blobs, string name )
+	{
+		using var nested = new BinaryReader( reader, Encoding.UTF8, leaveOpen: true );
+		return SurfaceShaderBinary.Read( nested, blobs, name );
 	}
 
 	/// <summary>Write a complete cooked shader. Callers publish the result atomically.</summary>
@@ -239,10 +287,10 @@ public static class PrecompiledShaderArchive
 			foreach ( var combo in program.LookupCombos )
 				if ( combo is null || string.IsNullOrEmpty( combo.Name ) || combo.Min > combo.Max || !names.Add( combo.Name ) || (combo.Feature is not null && !featureNames.Contains( combo.Feature )) )
 					throw new InvalidDataException( "Invalid lookup input." );
-			var keys = new HashSet<string>( StringComparer.Ordinal );
+			var keys = new HashSet<int[]>( ArrayKeyComparer<int>.Instance );
 			foreach ( var variant in program.Variants )
 			{
-				if ( variant?.Values is null || variant.Specializations is null || variant.Values.Length != program.LookupCombos.Length || !keys.Add( string.Join( ',', variant.Values ) ) ) throw new InvalidDataException( "Invalid or duplicate variant key." );
+				if ( variant?.Values is null || variant.Specializations is null || variant.Values.Length != program.LookupCombos.Length || !keys.Add( variant.Values ) ) throw new InvalidDataException( "Invalid or duplicate variant key." );
 				for ( int i = 0; i < variant.Values.Length; i++ )
 					if ( variant.Values[i] < program.LookupCombos[i].Min || variant.Values[i] > program.LookupCombos[i].Max ) throw new InvalidDataException( "Variant key is out of range." );
 				if ( variant.Stage is { } stage )
@@ -281,35 +329,66 @@ public static class PrecompiledShaderArchive
 		Array( w, s.RecordTextures, WriteMember );
 	}
 
-	static ModuleStage ReadStage( BinaryReader r, byte[][] blobs ) => new()
+	// Stages are unique, but the tables inside them repeat across a shader's stages (one archive held 142,198 variable records
+	// of which 108 differed). Each table and variable is shared by its bytes; a hit skips its parse. Every skip below mirrors
+	// the read beside it, and ArchiveReader.Shared only keeps a record whose read consumed what its skip measured.
+	static ModuleStage ReadStage( ArchiveReader r, byte[][] blobs ) => new()
 	{
 		Type = (ShaderProgramType)r.ReadInt32(),
-		Name = String( r ),
+		Name = r.String(),
 		Spirv = BlobAt( blobs, r.ReadInt32() ),
-		AttributeMap = Bytes( r ),
+		AttributeMap = r.Shared( SharedAttributeMaps, x => x.SkipBytes(), x => x.Bytes() ),
 		ThreadGroupSize = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
-		Constants = Array( r, ReadConstant ),
-		GenericConstants = Array( r, ReadConstant ),
-		Resources = Array( r, x => new ModuleResource( x.ReadInt32(), x.ReadInt32(), ReadVariable( x ), x.ReadBoolean() ? ReadSampler( x ) : null, String( x ) ) ),
+		Constants = ReadConstants( r ),
+		GenericConstants = ReadConstants( r ),
+		Resources = r.Shared( SharedResources, x => SkipTable( x, SkipResource ), x => Array( x, y => new ModuleResource( y.ReadInt32(), y.ReadInt32(), ReadVariable( y ), y.ReadBoolean() ? ReadSampler( y ) : null, y.String() ) ) ),
 		Globals = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
-		GlobalMembers = Array( r, ReadMember ),
-		ConstantBuffers = Array( r, x => new ConstantBufferLayout { Name = String( x ), Size = x.ReadInt32(), Members = Array( x, y => (String( y ), y.ReadInt32(), y.ReadInt32(), y.ReadInt32(), y.ReadInt32()) ) } ),
-		RenderStates = Array( r, x => (x.ReadInt32(), ReadVariable( x )) ),
+		GlobalMembers = ReadMembers( r ),
+		ConstantBuffers = r.Shared( SharedConstantBuffers, x => SkipTable( x, SkipConstantBuffer ), x => Array( x, y => new ConstantBufferLayout { Name = y.String(), Size = y.ReadInt32(), Members = Array( y, z => (z.String(), z.ReadInt32(), z.ReadInt32(), z.ReadInt32(), z.ReadInt32()) ) } ) ),
+		RenderStates = r.Shared( SharedRenderStates, x => SkipTable( x, SkipRenderState ), x => Array( x, y => (y.ReadInt32(), ReadVariable( y )) ) ),
 		Expansion = new PrimitiveExpansion( (ExpandedPrimitive)r.ReadInt32(), r.ReadInt32(), (PrimitiveTopology)r.ReadInt32() ),
 		GpuDriven = r.ReadBoolean(),
-		RecordTextures = Array( r, ReadMember )
+		RecordTextures = ReadMembers( r )
 	};
 
+	static SpecializationConstant[] ReadConstants( ArchiveReader r ) => r.Shared( SharedConstants, x => x.SkipFixed( 8 ), x => Array( x, ReadConstant ) );
+	static (ShaderVariable, int)[] ReadMembers( ArchiveReader r ) => r.Shared( SharedMembers, x => SkipTable( x, SkipMember ), x => Array( x, ReadMember ) );
+
+	/// <summary>Skips a table of items, each skipped by <paramref name="item"/>.</summary>
+	static void SkipTable( ArchiveReader r, Action<ArchiveReader> item ) { var count = r.Count(); for ( int i = 0; i < count; i++ ) item( r ); }
+
+	static void SkipVariable( ArchiveReader r )
+	{
+		if ( !r.ReadBoolean() ) return;
+		r.SkipBytes(); r.SkipBytes(); // Name, Attribute
+		r.Skip( 6 * 4 ); // Source, SourceIndex, Type, Register, RegisterElements, RenderStateId
+		r.SkipBytes(); // DefaultTexture
+		r.SkipFixed( 4 ); r.SkipFixed( 4 ); // IntDefault, FloatDefault
+		r.SkipBytes(); // UiGroup
+		r.Skip( 2 * 4 ); // UiType, UiStep
+		r.SkipFixed( 4 ); r.SkipFixed( 4 ); r.SkipFixed( 4 ); r.SkipFixed( 4 ); // IntMin, IntMax, FloatMin, FloatMax
+		r.SkipBytes(); r.SkipBytes(); // TextureEnding, Expression
+	}
+
+	static void SkipMember( ArchiveReader r ) { SkipVariable( r ); r.Skip( 4 ); }
+	static void SkipRenderState( ArchiveReader r ) { r.Skip( 4 ); SkipVariable( r ); }
+	static void SkipResource( ArchiveReader r ) { r.Skip( 2 * 4 ); SkipVariable( r ); if ( r.ReadBoolean() ) r.Skip( SamplerBytes ); r.SkipBytes(); }
+	static void SkipConstantBuffer( ArchiveReader r ) { r.SkipBytes(); r.Skip( 4 ); SkipTable( r, x => { x.SkipBytes(); x.Skip( 4 * 4 ); } ); }
+	static void SkipSpecializations( ArchiveReader r ) { r.SkipBytes(); r.Skip( 2 * 4 ); }
+
+	/// <summary>What <see cref="WriteSampler"/> writes: eleven 4-byte fields and a bool.</summary>
+	const int SamplerBytes = 11 * 4 + 1;
+
 	static void WriteMember( BinaryWriter w, (ShaderVariable Variable, int Offset) m ) { WriteVariable( w, m.Variable ); w.Write( m.Offset ); }
-	static (ShaderVariable, int) ReadMember( BinaryReader r ) => (ReadVariable( r ), r.ReadInt32());
+	static (ShaderVariable, int) ReadMember( ArchiveReader r ) => (ReadVariable( r ), r.ReadInt32());
 	static void WriteConstant( BinaryWriter w, SpecializationConstant c ) { w.Write( c.Id ); w.Write( c.Value ); }
-	static SpecializationConstant ReadConstant( BinaryReader r ) => new( r.ReadUInt32(), r.ReadUInt32() );
+	static SpecializationConstant ReadConstant( ArchiveReader r ) => new( r.ReadUInt32(), r.ReadUInt32() );
 
 	static void WriteCombo( BinaryWriter w, ShaderCombo c )
 	{
 		String( w, c.Name ); String( w, c.Group ); w.Write( c.Specialization ); w.Write( c.Min ); w.Write( c.Max ); w.Write( c.Source ); w.Write( c.FeatureIndex ); Array( w, c.Strings, String );
 	}
-	static ShaderCombo ReadCombo( BinaryReader r ) => new() { Name = String( r ), Group = String( r ), Specialization = r.ReadBoolean(), Min = r.ReadInt32(), Max = r.ReadInt32(), Source = r.ReadInt32(), FeatureIndex = r.ReadInt32(), Strings = Array( r, String ) };
+	static ShaderCombo ReadCombo( ArchiveReader r ) => new() { Name = r.String(), Group = r.String(), Specialization = r.ReadBoolean(), Min = r.ReadInt32(), Max = r.ReadInt32(), Source = r.ReadInt32(), FeatureIndex = r.ReadInt32(), Strings = Array( r, x => x.String() ) };
 
 	static void WriteVariable( BinaryWriter w, ShaderVariable v )
 	{
@@ -322,28 +401,30 @@ public static class PrecompiledShaderArchive
 		Array( w, v.FloatMin, ( x, y ) => x.Write( y ) ); Array( w, v.FloatMax, ( x, y ) => x.Write( y ) );
 		String( w, v.TextureEnding ); Bytes( w, v.Expression );
 	}
-	static ShaderVariable ReadVariable( BinaryReader r ) => !r.ReadBoolean() ? null : new()
+	static ShaderVariable ReadVariable( ArchiveReader r ) => r.Shared( SharedVariables, SkipVariable, ReadUniqueVariable );
+
+	static ShaderVariable ReadUniqueVariable( ArchiveReader r ) => !r.ReadBoolean() ? null : new()
 	{
-		Name = String( r ),
-		Attribute = String( r ),
+		Name = r.String(),
+		Attribute = r.String(),
 		Source = (VariableSource)r.ReadInt32(),
 		SourceIndex = r.ReadInt32(),
 		Type = (VariableType)r.ReadInt32(),
 		Register = (RegisterType)r.ReadInt32(),
 		RegisterElements = r.ReadInt32(),
 		RenderStateId = r.ReadInt32(),
-		DefaultTexture = String( r ),
+		DefaultTexture = r.String(),
 		IntDefault = Array( r, x => x.ReadInt32() ),
 		FloatDefault = Array( r, x => x.ReadSingle() ),
-		UiGroup = String( r ),
+		UiGroup = r.String(),
 		UiType = r.ReadInt32(),
 		UiStep = r.ReadSingle(),
 		IntMin = Array( r, x => x.ReadInt32() ),
 		IntMax = Array( r, x => x.ReadInt32() ),
 		FloatMin = Array( r, x => x.ReadSingle() ),
 		FloatMax = Array( r, x => x.ReadSingle() ),
-		TextureEnding = String( r ),
-		Expression = Bytes( r )
+		TextureEnding = r.String(),
+		Expression = r.Bytes()
 	};
 
 	static void WriteSampler( BinaryWriter w, SamplerInfo s )
@@ -351,7 +432,7 @@ public static class PrecompiledShaderArchive
 		w.Write( (int)s.MinFilter ); w.Write( (int)s.MagFilter ); w.Write( (int)s.MipFilter ); w.Write( (int)s.AddressU ); w.Write( (int)s.AddressV ); w.Write( (int)s.AddressW );
 		w.Write( s.MaxAnisotropy ); w.Write( (int)s.Compare ); w.Write( s.MinLod ); w.Write( s.MaxLod ); w.Write( s.MipBias ); w.Write( s.FixedMipBias );
 	}
-	static SamplerInfo ReadSampler( BinaryReader r ) => new()
+	static SamplerInfo ReadSampler( ArchiveReader r ) => new()
 	{
 		MinFilter = (Filter)r.ReadInt32(),
 		MagFilter = (Filter)r.ReadInt32(),
@@ -368,22 +449,14 @@ public static class PrecompiledShaderArchive
 	};
 
 	static void String( BinaryWriter w, string value ) => Bytes( w, value is null ? null : Encoding.UTF8.GetBytes( value ) );
-	static string String( BinaryReader r ) { var bytes = Bytes( r ); return bytes is null ? null : Encoding.UTF8.GetString( bytes ); }
 	static void Bytes( BinaryWriter w, byte[] value ) { w.Write( value?.Length ?? -1 ); if ( value is not null ) w.Write( value ); }
-	static byte[] Bytes( BinaryReader r ) { var count = Count( r ); return count == -1 ? null : r.ReadBytes( count ); }
 	static void Array<T>( BinaryWriter w, IReadOnlyCollection<T> values, Action<BinaryWriter, T> write )
 	{
 		w.Write( values?.Count ?? -1 ); if ( values is not null ) foreach ( var value in values ) write( w, value );
 	}
-	static T[] Array<T>( BinaryReader r, Func<BinaryReader, T> read )
+	static T[] Array<T>( ArchiveReader r, Func<ArchiveReader, T> read )
 	{
-		var count = Count( r ); if ( count == -1 ) return null;
+		var count = r.Count(); if ( count <= 0 ) return count == 0 ? [] : null;
 		var values = new T[count]; for ( int i = 0; i < count; i++ ) values[i] = read( r ); return values;
-	}
-	static int Count( BinaryReader r )
-	{
-		var count = r.ReadInt32();
-		if ( count < -1 || count > r.BaseStream.Length - r.BaseStream.Position ) throw new InvalidDataException( "Invalid table length." );
-		return count;
 	}
 }

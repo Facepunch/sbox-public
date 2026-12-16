@@ -162,6 +162,9 @@ public partial class TypeLibrary
 				(waves[depth] ??= new List<Type>()).Add( t );
 			}
 
+			// Siblings walk the same base chain to inherit display attributes. Only share this
+			// reflection work inside the batch, so a hotload always sees the new attributes.
+			var baseDisplays = new ConcurrentDictionary<Type, DisplayInfo>();
 			for ( int i = 0; i < waves.Count; i++ )
 			{
 				var wave = waves[i];
@@ -171,12 +174,12 @@ public partial class TypeLibrary
 				{
 					for ( int j = 0; j < wave.Count; j++ )
 					{
-						AddType( wave[j], isDynamic );
+						AddType( wave[j], isDynamic, baseDisplays );
 					}
 				}
 				else
 				{
-					System.Threading.Tasks.Parallel.ForEach( wave, AddTypeParallelOptions, t => AddType( t, isDynamic ) );
+					System.Threading.Tasks.Parallel.ForEach( wave, AddTypeParallelOptions, t => AddType( t, isDynamic, baseDisplays ) );
 				}
 			}
 		}
@@ -461,11 +464,11 @@ public partial class TypeLibrary
 		return depth;
 	}
 
-	private void AddType( Type type, bool dynamicAssembly )
+	private void AddType( Type type, bool dynamicAssembly, ConcurrentDictionary<Type, DisplayInfo> baseDisplays = null )
 	{
 		TypeDescription previous = TakeRemovedType( type );
 
-		var typeData = TypeDescription.Create( this, type, dynamicAssembly, previous );
+		var typeData = TypeDescription.Create( this, type, dynamicAssembly, previous, baseDisplays );
 
 		typedata[type] = typeData;
 
@@ -548,7 +551,7 @@ public partial class TypeLibrary
 				}
 
 				StoreRemovedType( typeDescription );
-				typeDescription?.Dispose();
+				typeDescription?.Dispose( reinitialiseLater: true );
 			}
 		}
 

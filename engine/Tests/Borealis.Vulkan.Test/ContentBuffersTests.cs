@@ -11,6 +11,27 @@ namespace BorealisVulkanTests;
 public class ContentBuffersTests
 {
 	[TestMethod]
+	public void EndOfLoadKeepsOutstandingReads()
+	{
+		ContentBuffers.Clear();
+		var reading = ContentBuffers.Rent( 4096 );
+		try
+		{
+			reading.Span.Fill( 0x55 );
+			ContentBuffers.Return( ContentBuffers.Rent( ContentBuffers.SlabBytes ) );
+			ContentBuffers.Return( ContentBuffers.Rent( ContentBuffers.SlabBytes + 1 ) );
+			ContentBuffers.TrimAfterLoad();
+			Assert.AreEqual( (long)ContentBuffers.SlabBytes, ContentBuffers.HeldBytes );
+			Assert.IsFalse( reading.Span.ContainsAnyExcept( (byte)0x55 ) );
+		}
+		finally
+		{
+			ContentBuffers.Return( reading );
+			ContentBuffers.Clear();
+		}
+	}
+
+	[TestMethod]
 	public void KeptArraysGoOnceNothingStreams()
 	{
 		ContentBuffers.Clear();

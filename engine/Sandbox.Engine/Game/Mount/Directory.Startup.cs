@@ -183,7 +183,13 @@ public static partial class Directory
 
 		try
 		{
-			AddTypeAssembly( assembly );
+			// Keep every provider visible in settings. An uninstalled provider has no
+			// resources to deserialize until a game requests its component types.
+			if ( !Application.IsEditor && !Application.IsUnitTest && !Application.IsHeadless
+				&& !Application.IsDedicatedServer && prepared.Mounts.Length > 0 && !prepared.Mounts.Any( x => x.IsInstalled ) )
+				DeferTypeAssembly( assembly );
+			else
+				AddTypeAssembly( assembly );
 		}
 		catch ( System.Exception e )
 		{
@@ -205,6 +211,54 @@ public static partial class Directory
 		}
 
 		ReflectionUtility.RunAllStaticConstructors( assembly );
+	}
+
+	static readonly List<Assembly> deferredTypes = new();
+
+	internal static void DeferTypeAssembly( Assembly assembly )
+	{
+		lock ( _typeAssemblies )
+		{
+			if ( !_typeAssemblies.Contains( assembly ) && !deferredTypes.Contains( assembly ) )
+				deferredTypes.Add( assembly );
+		}
+	}
+
+	// Game packages can use a provider's components even without a local installation.
+	// Finish registration before loading any package, sharing the work over loading frames.
+	internal static async Task PrepareGameTypesAsync( CancellationToken token = default )
+	{
+		await WaitForSourcesAsync();
+		Assembly[] pending;
+		lock ( _typeAssemblies ) pending = deferredTypes.ToArray();
+
+		// Each addition invalidates the library's attribute cache. Scan the whole
+		// library for JSON upgraders just once, including after a cancelled load.
+		bool changed = false;
+		try
+		{
+			foreach ( var assembly in pending )
+			{
+				token.ThrowIfCancellationRequested();
+				if ( !HasDeferredTypes( assembly ) ) continue;
+
+				try
+				{
+					changed |= RegisterTypes( assembly, registerConsoleMembers: true );
+				}
+				catch ( Exception e )
+				{
+					Log.Warning( e, $"Couldn't register mount assembly {assembly.GetName().Name}" );
+					RemoveAssembly( assembly );
+				}
+
+				await Task.Yield();
+			}
+		}
+		finally
+		{
+			if ( changed ) UpdateUpgraders();
+		}
 	}
 
 	static void Discard( IEnumerable<PreparedAssembly> assemblies )
@@ -319,6 +373,7 @@ public static partial class Directory
 
 	static void CancelStartup()
 	{
+		lock ( _typeAssemblies ) deferredTypes.Clear();
 		var startup = _startup;
 		_startup = null;
 

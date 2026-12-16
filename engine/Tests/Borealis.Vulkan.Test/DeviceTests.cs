@@ -1036,6 +1036,42 @@ public class DeviceTests : GpuTest
 		Assert.IsTrue( second.GetPipelineCacheData().Length >= data.Length / 2 );
 	}
 
+	[TestMethod]
+	public void MenuCacheLeavesTheGameCacheUntilPrewarm()
+	{
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-pipelines-{Guid.NewGuid():N}" );
+		var options = new DeviceOptions { Presentation = false, PipelineCacheFolder = folder, DeferRecordedShaders = true, PipelinePartManifest = false };
+		try
+		{
+			string menu, game;
+			using ( var first = Device.Create( options ) )
+			{
+				menu = first.PipelineCachePath;
+				using ( new SampleScene( first, Format.RGBA8Unorm ) ) { }
+				RequireCachingDriver( first.GetPipelineCacheData() );
+				first.PrewarmRecordedShaders();
+				game = first.PipelineCachePath;
+				Assert.AreNotEqual( menu, game );
+				Assert.IsTrue( File.Exists( menu ) );
+				Assert.IsFalse( first.PipelineCacheLoaded );
+				using ( new SampleScene( first, Format.RGBA8Unorm ) ) { }
+			}
+
+			Assert.IsTrue( File.Exists( game ) );
+			using var second = Device.Create( options );
+			Assert.AreEqual( menu, second.PipelineCachePath );
+			Assert.IsTrue( second.PipelineCacheLoaded );
+			second.PrewarmRecordedShaders();
+			second.PrewarmRecordedShaders();
+			Assert.AreEqual( game, second.PipelineCachePath );
+			Assert.IsTrue( second.PipelineCacheLoaded );
+		}
+		finally
+		{
+			if ( Directory.Exists( folder ) ) Directory.Delete( folder, true );
+		}
+	}
+
 	/// <summary>
 	/// A device with a pipeline cache folder saves its cache there when disposed, after making pipelines, and the next
 	/// device for the same GPU loads it; a device that made none since loading doesn't write it again.
@@ -1114,11 +1150,11 @@ public class DeviceTests : GpuTest
 
 	/// <summary>
 	/// A cache the size of a big map's (Construct's runs to about 300 MiB) is within what's saved, and a large one is saved
-	/// whole from native memory without a managed copy, and loads back in one array. 64 MiB shows a copy as plainly as 300
+	/// and loaded without a managed copy. 64 MiB shows a copy as plainly as 300
 	/// did (any copy is the whole size) and writes a fifth of the file: 300 MiB took 9 s.
 	/// </summary>
 	[TestMethod]
-	public unsafe void AMapSizedPipelineCacheSavesWithoutAManagedCopy()
+	public unsafe void AMapSizedPipelineCacheLoadsAndSavesWithoutAManagedCopy()
 	{
 		var mapSized = 300 << 20;
 		Assert.IsTrue( mapSized <= PipelineCacheFile.MaxBytes, "a map's cache is within the cap" );
@@ -1137,11 +1173,13 @@ public class DeviceTests : GpuTest
 			Assert.IsTrue( allocated < 1 << 20, $"saving {size} B allocated {allocated} B" );
 
 			before = GC.GetAllocatedBytesForCurrentThread();
-			var loaded = PipelineCacheFile.Load( path );
+			var loaded = PipelineCacheFile.Load( path, bytes =>
+			{
+				Assert.IsTrue( new ReadOnlySpan<byte>( data, size ).SequenceEqual( bytes ), "as saved" );
+			}, out var problem );
 			allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-			Assert.IsNotNull( loaded, "loads back" );
-			Assert.IsTrue( span.SequenceEqual( loaded ), "as saved" );
-			Assert.IsTrue( allocated < size + (1 << 20), $"loading {size} B allocated {allocated} B" );
+			Assert.IsTrue( loaded, problem );
+			Assert.IsTrue( allocated < 1 << 20, $"loading {size} B allocated {allocated} B" );
 		}
 		finally
 		{
@@ -1162,6 +1200,8 @@ public class DeviceTests : GpuTest
 			new Random( 3 ).NextBytes( data );
 			Assert.IsTrue( PipelineCacheFile.Save( path, data ) );
 			CollectionAssert.AreEqual( data, PipelineCacheFile.Load( path ), "a good file loads as saved" );
+			Assert.IsFalse( PipelineCacheFile.Load( path, _ => Assert.Fail( "an obsolete cache reached the driver" ), out var problem, generation: 1 ) );
+			Assert.IsNull( problem, "updating the compiler is not file corruption" );
 
 			var bytes = File.ReadAllBytes( path );
 			bytes[^1] ^= 1;

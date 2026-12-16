@@ -1046,29 +1046,89 @@ public sealed unsafe partial class Device
 	/// <summary>
 	/// Make a shader module from SPIR-V.
 	/// </summary>
-	public ShaderHandle CreateShader( ReadOnlySpan<byte> spirv, string name = null )
+	public ShaderHandle CreateShader( ReadOnlySpan<byte> spirv, string name = null ) => CreateShaderCore( spirv, name, null );
+
+	/// <summary>
+	/// Create a module from immutable bytecode. The replay cache can write the same array on a worker
+	/// after this returns. Callers that reuse or modify the buffer must use <see cref="CreateShader(ReadOnlySpan{byte}, string)"/>.
+	/// </summary>
+	public ShaderHandle CreateImmutableShader( byte[] spirv, string name = null ) => CreateShaderCore( spirv, name, spirv );
+
+	ShaderHandle CreateShaderCore( ReadOnlySpan<byte> spirv, string name, byte[] immutable )
 	{
 		if ( spirv.Length < 20 || spirv.Length % 4 != 0 || MemoryMarshal.Read<uint>( spirv ) != 0x07230203 )
 			throw new ArgumentException( $"Shader {name} isn't SPIR-V" );
 
+		var hash = pipelineLibraries ? SpirvHash( spirv ) : 0;
+		var module = AcquireShaderModule( hash, spirv, name );
+		aftermath?.AddShader( spirv, name );
+
+		var (index, generation) = Shaders.Add( new ShaderRecord { Module = module, Hash = hash, Discards = LinksDiscardsOptimised && Discards( spirv ) } );
+		var handle = new ShaderHandle( index, generation );
+		if ( pipelineLibraries )
+		{
+			KeepSpirv( hash, spirv, immutable );
+			ShaderMade( handle, hash );
+		}
+		return handle;
+	}
+
+	// The manifest, the program and several of its passes can all supply the same SPIR-V.
+	// Count native modules through deferred destruction, independently of the parts' logical lifetime.
+	readonly Dictionary<UInt128, (ulong Module, int Users)> shaderModules = new();
+
+	ulong AcquireShaderModule( UInt128 hash, ReadOnlySpan<byte> spirv, string name )
+	{
+		if ( pipelineLibraries )
+		{
+			lock ( shaderModules )
+			{
+				if ( shaderModules.TryGetValue( hash, out var shared ) )
+				{
+					shaderModules[hash] = (shared.Module, shared.Users + 1);
+					return shared.Module;
+				}
+			}
+		}
+
+		// Never hold a lock over a driver call: different modules are made in parallel.
+		ulong module;
 		fixed ( byte* code = spirv )
 		{
 			var info = new VkShaderModuleCreateInfo { sType = VkStructureType.ShaderModuleCreateInfo, codeSize = (nuint)spirv.Length, pCode = (uint*)code };
-			ulong module;
 			using ( Zone( ZoneShaderModule, name ) ) Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( $"vkCreateShaderModule ({name})" );
 			SetName( VkObjectType.ShaderModule, module, name );
-			aftermath?.AddShader( spirv, name );
-
-			var hash = pipelineLibraries ? SpirvHash( spirv ) : 0;
-			var (index, generation) = Shaders.Add( new ShaderRecord { Module = module, Hash = hash, Discards = LinksDiscardsOptimised && Discards( spirv ) } );
-			var handle = new ShaderHandle( index, generation );
-			if ( pipelineLibraries )
-			{
-				KeepSpirv( hash, spirv );
-				ShaderMade( handle, hash );
-			}
-			return handle;
 		}
+		if ( !pipelineLibraries ) return module;
+
+		ulong winner;
+		lock ( shaderModules )
+		{
+			if ( shaderModules.TryAdd( hash, (module, 1) ) ) return module;
+			var shared = shaderModules[hash];
+			shaderModules[hash] = (shared.Module, shared.Users + 1);
+			winner = shared.Module;
+		}
+		Vk.vkDestroyShaderModule( Vk.Device, module, null );
+		return winner;
+	}
+
+	void ReleaseShaderModule( ShaderRecord record )
+	{
+		if ( pipelineLibraries )
+		{
+			lock ( shaderModules )
+			{
+				var shared = shaderModules[record.Hash];
+				if ( shared.Users > 1 )
+				{
+					shaderModules[record.Hash] = (shared.Module, shared.Users - 1);
+					return;
+				}
+				shaderModules.Remove( record.Hash );
+			}
+		}
+		Vk.vkDestroyShaderModule( Vk.Device, record.Module, null );
 	}
 
 	static VkDescriptorType DescriptorType( BindingType type ) => type switch
@@ -1230,7 +1290,7 @@ public sealed unsafe partial class Device
 		};
 
 		ulong pipeline;
-		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, pipelineCache, 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name})" );
+		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name})" );
 		return pipeline;
 	}
 
@@ -1254,7 +1314,7 @@ public sealed unsafe partial class Device
 		return info;
 	}
 
-	void CreatePipelineCache( byte[] data, bool fromFile = false )
+	void CreatePipelineLayouts()
 	{
 		var empty = new VkDescriptorSetLayoutCreateInfo { sType = VkStructureType.DescriptorSetLayoutCreateInfo };
 		ulong layout;
@@ -1270,14 +1330,30 @@ public sealed unsafe partial class Device
 		}
 
 		ViewSetLayout = CreateBindingLayout( viewSlots );
+	}
 
+	void LoadPipelineCache( string path, byte[] fallback )
+	{
+		if ( path is not null )
+		{
+			using var load = Enter( "Load Pipeline Cache" );
+			if ( PipelineCacheFile.Load( path, data => CreatePipelineCache( data, fromFile: true ), out var problem, pipelineCacheGeneration ) ) return;
+			if ( problem is not null ) CacheUnusable( "pipeline_cache", "PipelineCacheFile.Load", problem );
+		}
+
+		CreatePipelineCache( fallback );
+	}
+
+	void CreatePipelineCache( ReadOnlySpan<byte> data, bool fromFile = false )
+	{
+		using var scope = Enter( "Create Pipeline Cache" );
 		fixed ( byte* initial = data )
 		{
-			var info = new VkPipelineCacheCreateInfo { sType = VkStructureType.PipelineCacheCreateInfo, initialDataSize = (nuint)(data?.Length ?? 0), pInitialData = initial };
+			var info = new VkPipelineCacheCreateInfo { sType = VkStructureType.PipelineCacheCreateInfo, initialDataSize = (nuint)data.Length, pInitialData = initial };
 			ulong cache;
 
 			// Data from another driver or GPU is rejected; start empty then
-			PipelineCacheLoaded = data is { Length: > 0 };
+			PipelineCacheLoaded = !data.IsEmpty;
 			var made = Vk.vkCreatePipelineCache( Vk.Device, &info, null, &cache );
 			if ( made != VkResult.Success )
 			{
@@ -1289,7 +1365,7 @@ public sealed unsafe partial class Device
 				Vk.vkCreatePipelineCache( Vk.Device, &info, null, &cache ).Check( "vkCreatePipelineCache" );
 			}
 
-			pipelineCache = cache;
+			Volatile.Write( ref pipelineCache, cache );
 		}
 
 		savedSize = CacheSize();
@@ -1304,7 +1380,29 @@ public sealed unsafe partial class Device
 		return Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, null ) == VkResult.Success ? size : 0;
 	}
 
+	readonly object pipelineCacheGate = new();
 	string pipelineCachePath;
+	string gameCachePath;
+	ulong menuPipelineCache;
+
+	// The driver keeps a copy of the cache in host memory. Keep the menu's small cache
+	// separate from maps, and switch before replaying game pipelines. Workers already
+	// building pipelines can finish with the old handle, which lives until device shutdown.
+	void LoadGamePipelineCache()
+	{
+		lock ( pipelineCacheGate )
+		{
+			if ( gameCachePath is null ) return;
+			SaveCurrentPipelineCache();
+			var menu = pipelineCache;
+			LoadPipelineCache( gameCachePath, null );
+			menuPipelineCache = menu;
+			pipelineCachePath = gameCachePath;
+			gameCachePath = null;
+		}
+	}
+
+	int pipelineCacheGeneration;
 	int pipelinesMade, pipelinesSaved, computeMade;
 	long pipelineTicks, computeTicks;
 
@@ -1333,6 +1431,11 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public bool SavePipelineCache()
 	{
+		lock ( pipelineCacheGate ) return SaveCurrentPipelineCache();
+	}
+
+	bool SaveCurrentPipelineCache()
+	{
 		if ( pipelineCachePath is null || pipelineCache == 0 ) return false;
 		partManifest?.Save();
 
@@ -1355,7 +1458,7 @@ public sealed unsafe partial class Device
 		{
 			// Grown since it was sized: the next save takes it whole
 			if ( Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, data ) != VkResult.Success ) return false;
-			if ( !PipelineCacheFile.Save( pipelineCachePath, new ReadOnlySpan<byte>( data, (int)size ) ) ) return false;
+			if ( !PipelineCacheFile.Save( pipelineCachePath, new ReadOnlySpan<byte>( data, (int)size ), pipelineCacheGeneration ) ) return false;
 		}
 		finally
 		{
@@ -1372,10 +1475,11 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public byte[] GetPipelineCacheData()
 	{
+		var cache = Volatile.Read( ref pipelineCache );
 		nuint size;
-		Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, null ).Check( "vkGetPipelineCacheData" );
+		Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, null ).Check( "vkGetPipelineCacheData" );
 		var data = new byte[(int)size];
-		fixed ( byte* p = data ) Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, p ).Check( "vkGetPipelineCacheData" );
+		fixed ( byte* p = data ) Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, p ).Check( "vkGetPipelineCacheData" );
 		return data;
 	}
 
@@ -1387,6 +1491,7 @@ public sealed unsafe partial class Device
 		retiredPipelineLayouts.Clear();
 		Vk.vkDestroyDescriptorSetLayout( Vk.Device, emptySetLayout, null );
 		Vk.vkDestroyPipelineCache( Vk.Device, pipelineCache, null );
+		if ( menuPipelineCache != 0 ) Vk.vkDestroyPipelineCache( Vk.Device, menuPipelineCache, null );
 	}
 
 	//
@@ -1703,7 +1808,7 @@ public sealed unsafe partial class Device
 							shadersGoing.Remove( shader );
 						}
 
-						Vk.vkDestroyShaderModule( Vk.Device, record.Module, null );
+						ReleaseShaderModule( record );
 					}
 					finally
 					{
@@ -1775,7 +1880,7 @@ public sealed unsafe partial class Device
 		}
 
 		DestroyParts( pipelines );
-		foreach ( var record in Shaders.All() ) Vk.vkDestroyShaderModule( Vk.Device, record.Module, null );
+		foreach ( var record in Shaders.All() ) ReleaseShaderModule( record );
 		foreach ( var record in Layouts.All() ) Vk.vkDestroyDescriptorSetLayout( Vk.Device, record.SetLayout, null );
 		foreach ( var record in Samplers.All() ) Vk.vkDestroySampler( Vk.Device, record.Sampler, null );
 		foreach ( var record in Views.All() ) Vk.vkDestroyImageView( Vk.Device, record.View, null );

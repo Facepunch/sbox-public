@@ -79,10 +79,18 @@ public static partial class Json
 		context.JsonSerializerOptions = options;
 		BaseFileSystem.JsonSerializerOptions = options;
 
-		if ( typeLibrary is not null )
+		if ( typeLibrary is null ) return;
+
+		// The menu needs metadata for only a fraction of the engine. Let it populate on use.
+		// The game warms its options after loading the package and adding its types.
+		if ( !Application.IsEditor && !Application.IsStandalone && !Application.IsHeadless && !Application.IsUnitTest )
 		{
-			PopulateReflectionCache( typeLibrary );
+			StopWarmUp();
+			options.MakeReadOnly();
+			return;
 		}
+
+		PopulateReflectionCache( typeLibrary );
 	}
 
 	/// <summary>

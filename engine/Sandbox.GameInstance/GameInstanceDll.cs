@@ -311,6 +311,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		if ( hadPreviousEnvironment )
 		{
 			// Its type library's strings needn't be kept around for the next game
+			DisplayInfo.ClearTitleCache();
 			StringPool.Clear();
 
 			// Start collecting what the last game left, in the background: a blocking collection of the whole heap freezes
@@ -660,6 +661,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false )
 	{
 		ThreadSafe.AssertIsMainThread();
+		ClosedGameMemory.GameLoading();
 
 		var previous = _loadGameTask;
 
@@ -698,6 +700,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		try
 		{
+			PreJitEngine();
+			Graphics.WarmGameShaders();
 			await DoLoadGamePackageAsync( ident, flags, solo, token );
 			token.ThrowIfCancellationRequested();
 
@@ -827,7 +831,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				await Task.Yield();
 			}
 
-			await Mounting.Directory.IndexMounts( ( done, total ) => LoadingScreen.Title = $"Indexing Mounts ({done}/{total})", ct );
+			await Mounting.Directory.PrepareGameTypesAsync( ct );
+			ct.ThrowIfCancellationRequested();
 
 			if ( !await newInstance.LoadAsync( AssemblyEnroller, ct ) )
 			{
@@ -1031,11 +1036,22 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		return Game.ActiveScene.GetListenerMetrics();
 	}
 
-	public static void Create()
+	public static void Create( bool deferPreJit = false )
 	{
-		IGameInstanceDll.Current = new GameInstanceDll();
+		var game = new GameInstanceDll();
+		IGameInstanceDll.Current = game;
+		if ( !deferPreJit ) game.PreJitEngine();
+	}
 
-		// PreJIT the methods in these dlls on background threads to avoid stalls during gameplay
+	bool preJitStarted;
+
+	// The player opens on a menu. Prepare the rest of the engine in parallel with
+	// the first game load, without compiling every gameplay method at menu startup.
+	void PreJitEngine()
+	{
+		if ( preJitStarted ) return;
+		preJitStarted = true;
+
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( GameInstanceDll ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Vector3 ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Bootstrap ).Assembly );

@@ -766,6 +766,12 @@ public class PipelineLibraryTests : GpuTest
 		var second = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
 		second.Sets = [Device.CreateBindingLayout( slots )];
 
+		ulong Module( ShaderHandle shader ) => Device.Shaders.Get( shader.Index, shader.Generation ).Module;
+		Assert.AreNotEqual( first.VertexShader, second.VertexShader );
+		Assert.AreEqual( Module( first.VertexShader ), Module( second.VertexShader ) );
+		Assert.AreEqual( Module( first.FragmentShader ), Module( second.FragmentShader ) );
+		Assert.AreNotEqual( Module( first.VertexShader ), Module( first.FragmentShader ) );
+
 		var a = Device.CreateGraphicsPipeline( first );
 		Assert.AreEqual( 4, Device.PipelineLibraryCreation.Parts );
 		var b = Device.CreateGraphicsPipeline( second );
@@ -795,11 +801,12 @@ public class PipelineLibraryTests : GpuTest
 		RequireLibraries();
 		var folder = Path.Combine( Path.GetTempPath(), $"borealis-part-manifest-{Environment.ProcessId}-{Guid.NewGuid():n}" );
 		var errors = new List<string>();
-		Device Open() => Device.Create( new DeviceOptions
+		Device Open( bool defer = false ) => Device.Create( new DeviceOptions
 		{
 			Presentation = false,
 			Validation = true,
 			PipelineCacheFolder = folder,
+			DeferRecordedShaders = defer,
 			PipelinePartManifest = true,
 			Message = m => { if ( m.Severity == MessageSeverity.Error ) lock ( errors ) errors.Add( $"{m.Id}: {m.Text}" ); },
 		} );
@@ -828,6 +835,16 @@ public class PipelineLibraryTests : GpuTest
 			var file = Path.Combine( folder, "pipeline-parts.txt" );
 			Assert.IsTrue( File.Exists( file ) );
 			Assert.AreEqual( 2, Directory.GetFiles( Path.Combine( folder, "spirv" ), "*.spv" ).Length, "the vertex and pixel shaders' SPIR-V" );
+			using ( var device = Open( defer: true ) )
+			{
+				Assert.AreEqual( 2, device.PartManifest.Queued, "only vertex input and output at the menu" );
+				device.CreateShader( Load( "triangle.vs.spv" ), "requested at the menu" );
+				Assert.AreEqual( 3, device.PartManifest.Queued );
+				device.PrewarmRecordedShaders();
+				device.PrewarmRecordedShaders();
+				Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 30 ) ) );
+				Assert.AreEqual( 4, device.PartManifest.Queued, "game load picks up the remaining shader once" );
+			}
 			File.AppendAllLines( file, ["1\tP\tnot a hash", "garbage", "1\tO\t999.1\t1\t1\t0"] );
 
 			using ( var device = Open() )

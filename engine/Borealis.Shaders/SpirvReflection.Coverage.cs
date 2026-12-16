@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 
@@ -24,23 +23,20 @@ public sealed partial class SpirvReflection
 	/// </summary>
 	public static byte[] CoverageForKills( ReadOnlySpan<byte> spirv )
 	{
-		if ( spirv.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian( spirv ) != 0x07230203 ) throw new InvalidDataException( "Not SPIR-V" );
-
-		var words = new uint[spirv.Length / 4];
-		for ( int i = 0; i < words.Length; i++ ) words[i] = BinaryPrimitives.ReadUInt32LittleEndian( spirv[(i * 4)..] );
+		var words = Words( spirv );
 
 		uint entry = 0, boolType = 0, uintType = 0, trueId = 0, falseId = 0;
 		int entryAt = -1, firstFunction = -1, firstDecoration = -1, firstType = -1, entries = 0;
 		var pointers = new Dictionary<uint, (uint Storage, uint Pointee)>();
 		var typeOf = new Dictionary<uint, uint>();
 		var uintConstants = new Dictionary<uint, uint>();
-		var arrays = new List<(uint Id, uint Element, uint Length)>();
-		var kills = new List<int>();
+		var kills = new List<(int At, uint Block)>();
 		var demotes = new List<int>();
 
-		// Blocks: label → (function, first instruction, terminator, merge instruction or -1)
-		var blocks = new Dictionary<uint, (uint Function, int First, int Terminator, int Merge)>();
-		var predecessors = new Dictionary<uint, List<uint>>();
+		// Each block has one two-word OpLabel. An operand with the same bits only affects the capacity hint.
+		var labels = words.Count( (2u << 16) | OpLabel );
+		var blocks = new Dictionary<uint, (int First, int Terminator, int Merge)>( labels );
+		var predecessors = new Dictionary<uint, uint>( labels );
 		var returns = new List<(uint Function, int At)>();
 		uint function = 0, block = 0;
 		int blockFirst = -1, lastMerge = -1;
@@ -71,9 +67,6 @@ public sealed partial class SpirvReflection
 				case OpTypeInt when count > 3 && words[i + 2] == 32 && words[i + 3] == 0:
 					uintType = words[i + 1];
 					break;
-				case OpTypeArray when count > 3:
-					arrays.Add( (words[i + 1], words[i + 2], words[i + 3]) );
-					break;
 				case OpTypePointer when count > 3:
 					pointers[words[i + 1]] = (words[i + 2], words[i + 3]);
 					break;
@@ -99,7 +92,7 @@ public sealed partial class SpirvReflection
 					lastMerge = i;
 					break;
 				case OpBranch or OpBranchConditional or OpSwitch or OpReturn or OpReturnValue or OpKill or OpTerminateInvocation or OpUnreachable:
-					blocks[block] = (function, blockFirst, i, lastMerge);
+					blocks[block] = (blockFirst, i, lastMerge);
 					if ( op == OpBranch ) Edge( block, words[i + 1] );
 					else if ( op == OpBranchConditional )
 					{
@@ -112,7 +105,7 @@ public sealed partial class SpirvReflection
 						Edge( block, words[i + 2] );
 						for ( int w = 4; w < count; w += 2 ) Edge( block, words[i + w] );
 					}
-					else if ( op is OpKill or OpTerminateInvocation ) kills.Add( i );
+					else if ( op is OpKill or OpTerminateInvocation ) kills.Add( (i, block) );
 					else if ( op is OpReturn or OpReturnValue ) returns.Add( (function, i) );
 					break;
 				case OpDemoteToHelperInvocation:
@@ -125,7 +118,8 @@ public sealed partial class SpirvReflection
 					if ( target.Storage is StorageBuffer or StorageUniform or StoragePhysicalBuffer or StorageImage ) return null;
 					break;
 				case OpVariable or OpAccessChain or OpInBoundsAccessChain or OpPtrAccessChain or OpFunctionParameter or OpCopyObject or OpLoad or OpSelect or OpPhi when count > 2:
-					typeOf[words[i + 2]] = words[i + 1];
+					// Only pointer results can be the destination of a store.
+					if ( pointers.ContainsKey( words[i + 1] ) ) typeOf[words[i + 2]] = words[i + 1];
 					break;
 				default:
 					if ( IsAtomic( op ) ) return null;
@@ -138,32 +132,34 @@ public sealed partial class SpirvReflection
 
 		void Edge( uint from, uint to )
 		{
-			if ( !predecessors.TryGetValue( to, out var list ) ) predecessors[to] = list = new();
-			list.Add( from );
+			// We only follow a unique predecessor. Zero marks a join (never a SPIR-V id).
+			if ( !predecessors.TryAdd( to, from ) ) predecessors[to] = 0;
 		}
 
 		if ( entries != 1 || firstFunction < 0 || kills.Count + demotes.Count == 0 ) return null;
-		if ( returns.Exists( r => r.Function == entry && (words[r.At] & 0xFFFF) == OpReturnValue ) ) return null;
+		foreach ( var r in returns )
+		{
+			if ( r.Function == entry && (words[r.At] & 0xFFFF) == OpReturnValue ) return null;
+		}
 
 		// Each kill leaves the innermost selection it ends a branch of, for that selection's merge
 		var exits = new Dictionary<int, uint>();
-		foreach ( var at in kills )
+		foreach ( var (at, killed) in kills )
 		{
-			var killed = blocks.First( b => b.Value.Terminator == at ).Key;
 			var current = killed;
 			uint merge = 0;
 			for ( int depth = 0; depth < 16 && merge == 0; depth++ )
 			{
-				if ( !predecessors.TryGetValue( current, out var from ) || from.Count != 1 || !blocks.TryGetValue( from[0], out var header ) ) return null;
+				if ( !predecessors.TryGetValue( current, out var from ) || from == 0 || !blocks.TryGetValue( from, out var header ) ) return null;
 				var terminator = (int)(words[header.Terminator] & 0xFFFF);
 				if ( terminator == OpBranchConditional && header.Merge >= 0 && (words[header.Merge] & 0xFFFF) == OpSelectionMerge )
 				{
 					// The selection's merge is where this one goes on, not a branch of it: the kill is in the construct around it
 					var candidate = words[header.Merge + 1];
 					if ( candidate != current ) merge = candidate;
-					current = from[0];
+					current = from;
 				}
-				else if ( terminator == OpBranch && header.Merge < 0 ) current = from[0];
+				else if ( terminator == OpBranch && header.Merge < 0 ) current = from;
 				else return null;
 			}
 
@@ -210,55 +206,44 @@ public sealed partial class SpirvReflection
 
 		// SPIR-V before 1.4 lists only inputs and outputs in an entry point's interface; from 1.4 every global it uses
 		var listsPrivate = words[1] >= 0x00010400;
-		var result = new List<uint>( words.Length + globals.Count + 32 );
-		result.AddRange( words.AsSpan( 0, 5 ) );
+		var edits = new ModuleEdits();
 		for ( int i = 5; i < words.Length; )
 		{
-			var op = (int)(words[i] & 0xFFFF);
 			var count = (int)(words[i] >> 16);
-			var instruction = words.AsSpan( i, count );
-
-			if ( i == decorateAt ) result.AddRange( [4u << 16 | OpDecorate, mask, DecorationBuiltIn, BuiltInSampleMask] );
-			if ( i == firstFunction ) result.AddRange( globals );
+			if ( i == decorateAt ) edits.Replace( i, 0, [4u << 16 | OpDecorate, mask, DecorationBuiltIn, BuiltInSampleMask] );
+			if ( i == firstFunction ) edits.Replace( i, 0, globals.ToArray() );
 
 			if ( i == entryAt )
 			{
-				result.Add( (uint)(count + (listsPrivate ? 2 : 1)) << 16 | (uint)op );
-				result.AddRange( instruction[1..] );
-				result.Add( mask );
-				if ( listsPrivate ) result.Add( dropped );
+				uint[] extra = listsPrivate ? [mask, dropped] : [mask];
+				edits.Replace( i, 1, [(uint)(count + extra.Length) << 16 | OpEntryPoint] );
+				edits.Replace( i + count, 0, extra );
 			}
 			else if ( exits.TryGetValue( i, out var merge ) )
 			{
-				result.AddRange( [3u << 16 | OpStore, dropped, trueId, 2u << 16 | OpBranch, merge] );
+				edits.Replace( i, count, [3u << 16 | OpStore, dropped, trueId, 2u << 16 | OpBranch, merge] );
 			}
 			else if ( demoted.Contains( i ) )
 			{
-				result.AddRange( [3u << 16 | OpStore, dropped, trueId] );
+				edits.Replace( i, count, [3u << 16 | OpStore, dropped, trueId] );
 			}
-			else
+			else if ( entryReturns.Contains( i ) )
 			{
-				if ( entryReturns.Contains( i ) )
-				{
-					// Its coverage as it returns: none when it dropped the pixel
-					var isDropped = bound++;
-					var covered = bound++;
-					var element = bound++;
-					result.AddRange( [4u << 16 | OpLoad, boolType, isDropped, dropped] );
-					result.AddRange( [6u << 16 | OpSelect, uintType, covered, isDropped, zero, all] );
-					result.AddRange( [5u << 16 | OpAccessChain, outUint, element, mask, zero] );
-					result.AddRange( [3u << 16 | OpStore, element, covered] );
-				}
-
-				result.AddRange( instruction );
+				// Its coverage as it returns: none when it dropped the pixel
+				var isDropped = bound++;
+				var covered = bound++;
+				var element = bound++;
+				edits.Replace( i, 0, [
+					4u << 16 | OpLoad, boolType, isDropped, dropped,
+					6u << 16 | OpSelect, uintType, covered, isDropped, zero, all,
+					5u << 16 | OpAccessChain, outUint, element, mask, zero,
+					3u << 16 | OpStore, element, covered
+				] );
 			}
 
 			i += count;
 		}
 
-		result[3] = bound;
-		var bytes = new byte[result.Count * 4];
-		for ( int w = 0; w < result.Count; w++ ) BinaryPrimitives.WriteUInt32LittleEndian( bytes.AsSpan( w * 4 ), result[w] );
-		return bytes;
+		return edits.Apply( words, bound );
 	}
 }

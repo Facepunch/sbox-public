@@ -46,10 +46,16 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 		get => library.GetType( MemberInfo.DeclaringType );
 	}
 
+	string _ident;
+
 	/// <summary>
-	/// Unique identifier based on full name
+	/// Unique identifier based on full name. Built on first use: only re-initialising a description after hotload reads it.
 	/// </summary>
-	internal string Ident { get; set; }
+	internal string Ident
+	{
+		get => _ident ??= MemberInfo is { } info ? StringPool.Get( TypeDescription.GetMemberIdentity( info ) ) : null;
+		set => _ident = value;
+	}
 
 	/// <summary>
 	/// Name of this type member.
@@ -213,7 +219,43 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	/// <returns></returns>
 	protected virtual int GetIdentityHash()
 	{
-		return $"{TypeDescription.FullName}.{Name}".FastHash();
+		return FastHashJoined( TypeDescription.FullName, Name );
+	}
+
+	/// <summary>
+	/// The <see cref="SandboxSystemExtensions.FastHash(string)"/> of <paramref name="parts"/> joined with '.', without building the string.
+	/// </summary>
+	internal static int FastHashJoined( params ReadOnlySpan<string> parts )
+	{
+		int length = parts.Length - 1;
+		foreach ( var part in parts )
+		{
+			length += part?.Length ?? 0;
+		}
+
+		char[] rented = null;
+		Span<char> buffer = length <= 256 ? stackalloc char[256] : (rented = System.Buffers.ArrayPool<char>.Shared.Rent( length ));
+
+		int position = 0;
+		for ( int i = 0; i < parts.Length; i++ )
+		{
+			if ( i > 0 ) buffer[position++] = '.';
+
+			var part = parts[i];
+			if ( part is null ) continue;
+
+			part.CopyTo( buffer[position..] );
+			position += part.Length;
+		}
+
+		var hash = (int)Sandbox.Hashing.XxHash3.HashToUInt64( System.Runtime.InteropServices.MemoryMarshal.AsBytes( buffer[..position] ) );
+
+		if ( rented is not null )
+		{
+			System.Buffers.ArrayPool<char>.Shared.Return( rented );
+		}
+
+		return hash;
 	}
 
 	public override string ToString() => MemberInfo.ToString();
@@ -221,7 +263,6 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	protected void CaptureAttributes( MemberInfo member )
 	{
 		HashSet<string> tags = null;
-		List<Attribute> attrList = null;
 
 		SourceLine = 0;
 		SourceFile = null;
@@ -229,7 +270,8 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 		HasMemberAttribute = false;
 
 		// TODO: why not inherit? we lose [RequireComponentAttribute] from base classes
-		var attributes = member.GetCustomAttributes( false );
+		// Reflection hands back a new Attribute[] each call, which we keep rather than copy
+		var attributes = member.GetCustomAttributes( typeof( Attribute ), false );
 		foreach ( var attr in attributes )
 		{
 			if ( attr is IMemberAttribute ma )
@@ -253,14 +295,17 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 				_attributeSourceLine = location.Line;
 				SourceFile = location.Path;
 			}
-
-			attrList ??= new( attributes.Length );
-			attrList.Add( attr as Attribute );
 		}
 
 		Tags = tags?.ToArray() ?? Array.Empty<string>();
-		Attributes = attrList?.ToArray() ?? Array.Empty<Attribute>();
+		Attributes = attributes.Length == 0 ? Array.Empty<Attribute>()
+			: attributes as Attribute[] ?? Array.ConvertAll( attributes, x => (Attribute)x );
 	}
+
+	/// <summary>
+	/// Build <see cref="Ident"/> while <see cref="MemberInfo"/> is still set, for a description that will be re-initialised.
+	/// </summary>
+	internal void MaterializeIdent() => _ = Ident;
 
 	/// <summary>
 	/// Utility function to check whether this string matches this type. Will search name and classname.

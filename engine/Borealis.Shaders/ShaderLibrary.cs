@@ -892,7 +892,7 @@ public sealed class ShaderLibrary : IDisposable
 		lock ( modules )
 		{
 			if ( modules.TryGetValue( spirv, out var module ) ) return module;
-			module = gpu.CreateShader( spirv, name );
+			module = gpu.CreateImmutableShader( spirv, name );
 			modules[spirv] = module;
 			return module;
 		}
@@ -916,7 +916,7 @@ public sealed class ShaderLibrary : IDisposable
 			{
 				var changed = coverage ? SpirvReflection.CoverageForKills( spirv ) : null;
 				if ( locations != 0 ) changed = SpirvReflection.WithoutOutputs( changed ?? spirv, locations ) ?? changed;
-				module = changed is null ? default : gpu.CreateShader( changed, $"{stage}{(locations != 0 ? $" without outputs {locations:x}" : "")}{(coverage ? " writing coverage" : "")}" );
+				module = changed is null ? default : gpu.CreateImmutableShader( changed, $"{stage}{(locations != 0 ? $" without outputs {locations:x}" : "")}{(coverage ? " writing coverage" : "")}" );
 				fitted[key] = module;
 			}
 

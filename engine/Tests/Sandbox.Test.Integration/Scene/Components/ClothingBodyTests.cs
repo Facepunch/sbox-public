@@ -8,6 +8,25 @@ namespace SceneTests.Components;
 [TestClass]
 public class ClothingBodyTests
 {
+	[TestMethod]
+	public void CatalogEntryKeepsModelPathWithoutPreloadingDependencies()
+	{
+		const string path = "models/citizen_clothes/body/human01.clothing";
+		var assets = new LocalFileSystem( System.IO.Path.Combine( System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets" ) );
+		var preset = (Clothing)GameResource.GetPromise( typeof( Clothing ), "___catalog_test.clothing" );
+		try
+		{
+			preset.LoadFromJson( assets.ReadAllText( path ) );
+			Assert.IsNull( preset.Manifest );
+			Assert.AreEqual( "models/citizen_human/human.vmdl", preset.BodyModel );
+			Assert.IsFalse( Model.Load( preset.BodyModel ).IsError );
+		}
+		finally
+		{
+			Game.Resources.Unregister( preset );
+		}
+	}
+
 	/// <summary>
 	/// A player model with no clothing slots supports live tint edits. Removing it restores the renderer's original tint.
 	/// </summary>

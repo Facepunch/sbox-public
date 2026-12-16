@@ -1,15 +1,15 @@
 using Borealis.Source2.Compression;
 using Borealis.Source2.Resources;
+using System.Buffers;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace Borealis.Source2.Models;
 
 public sealed partial class ModelFile
 {
 	// Buffer descriptors carry either inline bytes or a reference to a separate payload block.
-	static (MeshVertexBuffer[], MeshIndexBuffer[]) ReadMeshBuffers( ResourceFile file, List<(string Type, int Offset, int Size)> blocks,
+	static (MeshVertexBuffer[], MeshIndexBuffer[]) ReadMeshBuffers( ResourceFile file, IReadOnlyList<(string Type, int Offset, int Size)> blocks,
 		Dictionary<string, object> mesh, string name, Reread reread )
 	{
 		(int Count, int Stride, byte[] Bytes, Func<byte[]> Again) Read( Dictionary<string, object> descriptor, bool index )
@@ -37,7 +37,7 @@ public sealed partial class ModelFile
 			{
 				var slotType = f.Get( "m_nSlotType" );
 				var perInstance = slotType is "RENDER_SLOT_PER_INSTANCE" || Kv.Number( slotType ) == 1;
-				var semantic = f["m_pSemanticName"] is byte[] text ? Encoding.ASCII.GetString( text ).TrimEnd( '\0' ) : (string)f["m_pSemanticName"];
+				var semantic = f["m_pSemanticName"] is byte[] text ? VertexField.SemanticName( text.AsSpan().TrimEnd( (byte)0 ) ) : VertexField.SemanticName( (string)f["m_pSemanticName"] );
 				return new VertexField( semantic, (int)Kv.Number( f.Get( "m_nSemanticIndex" ) ), (ColorFormat)(int)Kv.Number( f.Get( "m_Format" ) ),
 					(int)Kv.Number( f.Get( "m_nOffset" ) ), (int)Kv.Number( f.Get( "m_nSlot" ) ), perInstance, (int)Kv.Number( f.Get( "m_nInstanceStepRate" ) ) );
 			} ).ToArray();
@@ -69,14 +69,32 @@ public sealed partial class ModelFile
 				var capacity = Zstd.FrameContentSize( data );
 				var limit = compressed ? Meshopt.EncodedBound( count, stride, index ) : size;
 				if ( capacity > limit ) throw new InvalidDataException( "Zstandard frame exceeds the split buffer bound" );
-				var decoded = GC.AllocateUninitializedArray<byte>( checked((int)(capacity < 0 ? limit : capacity)) );
+				var length = checked((int)(capacity < 0 ? limit : capacity));
+				if ( compressed )
+				{
+					// The meshopt stream is scratch: unpacked into a pooled array, garbage only the decoded buffer leaves
+					var unpacked = ArrayPool<byte>.Shared.Rent( length );
+					try
+					{
+						var stream = unpacked.AsSpan( 0, Zstd.Decompress( data, unpacked.AsSpan( 0, length ) ) );
+						return Decode( stream );
+					}
+					finally
+					{
+						ArrayPool<byte>.Shared.Return( unpacked );
+					}
+				}
+
+				var decoded = GC.AllocateUninitializedArray<byte>( length );
 				var written = Zstd.Decompress( data, decoded );
-				if ( !compressed && written == size && written == decoded.Length ) return decoded;
+				if ( written == size && written == decoded.Length ) return decoded;
 				data = decoded.AsSpan( 0, written );
 			}
-			if ( compressed ) return index ? Meshopt.DecodeIndexBuffer( data, count, stride ) : Meshopt.DecodeVertexBuffer( data, count, stride );
+			if ( compressed ) return Decode( data );
 			if ( data.Length != size ) throw new InvalidDataException( "Invalid split buffer length" );
 			return data.ToArray();
 		}
+
+		byte[] Decode( ReadOnlySpan<byte> stream ) => index ? Meshopt.DecodeIndexBuffer( stream, count, stride ) : Meshopt.DecodeVertexBuffer( stream, count, stride );
 	}
 }

@@ -659,26 +659,19 @@ public static class PlatformMenu
 		return task;
 	}
 
-	/// <summary>
-	/// The front's art, held so it's still loaded when the front comes back in
-	/// </summary>
-	static Texture[] preloadedArt;
+	// Only the backdrop is visible on the front. Game cards and page headers load their
+	// own art on demand, so unopened shelves don't keep decoded thumbnails in RAM.
+	static Texture preloadedBackdrop;
 
-	/// <summary>
-	/// Download the front's art before it's revealed, so it comes in with the front rather than popping in after - as
-	/// much as there is after a few seconds
-	/// </summary>
 	static async Task PreloadArtAsync()
 	{
-		var loads = new[] { BackdropArt, Art }
-			.Where( x => !string.IsNullOrWhiteSpace( x ) )
-			.Distinct()
-			.Select( x => Texture.LoadAsync( x, false ) )
-			.ToArray();
+		var url = BackdropArt;
+		preloadedBackdrop = null;
+		if ( string.IsNullOrWhiteSpace( url ) ) return;
 
-		await Task.WhenAny( Task.WhenAll( loads ), GameTask.DelayRealtime( 3000 ) );
-
-		preloadedArt = loads.Where( x => x.IsCompletedSuccessfully ).Select( x => x.Result ).ToArray();
+		var load = Texture.LoadAsync( url, false );
+		await Task.WhenAny( load, GameTask.DelayRealtime( 3000 ) );
+		if ( load.IsCompletedSuccessfully ) preloadedBackdrop = load.Result;
 	}
 
 	/// <summary>

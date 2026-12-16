@@ -2,6 +2,7 @@ using Borealis.Vulkan;
 using Borealis.Source2.Compression;
 using Borealis.Source2.Resources;
 using Borealis.Source2.Shaders;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
@@ -116,15 +117,16 @@ public sealed class ModelMesh
 	/// <summary>
 	/// Read a mesh from its decoded <c>CRenderMesh</c> and buffer blocks. <paramref name="againBuffers"/> gives the buffer block
 	/// again, when the file can be read again: its buffers can then be let go once they're on the GPU (<see cref="MeshVertexBuffer.Release"/>).
+	/// <paramref name="againMeshlets"/> gives the meshlet block again, so its cooked levels' indices can be let go too.
 	/// </summary>
 	internal static ModelMesh Read( Dictionary<string, object> root, ReadOnlySpan<byte> buffers, string name, int index, ulong meshGroups, byte lods, bool morphs, string morphTexture,
 		MorphSet morphSet = null, ReadOnlySpan<byte> meshlets = default, Func<ReadOnlyMemory<byte>> againBuffers = null,
-		(MeshVertexBuffer[] Vertices, MeshIndexBuffer[] Indices)? meshBuffers = null, bool mergeStreams = true )
+		(MeshVertexBuffer[] Vertices, MeshIndexBuffer[] Indices)? meshBuffers = null, bool mergeStreams = true, Func<ReadOnlyMemory<byte>> againMeshlets = null )
 	{
 		var (vertexBuffers, indexBuffers) = meshBuffers ?? ReadBuffers( buffers, name, againBuffers );
 
 		// The compiler's meshlets (an MSHL block), each index buffer given its ranges'
-		if ( !meshlets.IsEmpty && CookedMeshlets.Read( meshlets, vertexBuffers, indexBuffers ) is { } cooked )
+		if ( !meshlets.IsEmpty && CookedMeshlets.Read( meshlets, vertexBuffers, indexBuffers, againMeshlets ) is { } cooked )
 		{
 			for ( int i = 0; i < indexBuffers.Length; i++ )
 			{
@@ -341,7 +343,8 @@ public sealed class ModelMesh
 		return () =>
 		{
 			var span = block().Span;
-			var data = Buffer( span, Offset( span, index ? 8 : 0 ) + number * 24, name, index ).Data;
+			// Only the bytes: the fields were read with the buffer
+			var data = Buffer( span, Offset( span, index ? 8 : 0 ) + number * 24, name, index, fields: false ).Data;
 
 			// A file rebuilt since it was read (an asset recompiled under a running game) isn't the one its draws were made from
 			if ( data.Length != length ) throw new InvalidDataException( $"Mesh {name} changed since it was read" );
@@ -369,8 +372,9 @@ public sealed class ModelMesh
 	/// <summary>
 	/// <c>RenderMeshBufferData_t</c>: <c>int elementCount, int elementSize</c>, a resource array of 56-byte
 	/// <c>RenderMeshInputLayoutField_t</c>s and one of the data, meshopt encoded when it's shorter than count times size.
+	/// Without <paramref name="fields"/> (a buffer decoded again), its fields are checked but not read.
 	/// </summary>
-	static (int Count, int Stride, VertexField[] Fields, byte[] Data) Buffer( ReadOnlySpan<byte> block, int at, string name, bool index = false )
+	static (int Count, int Stride, VertexField[] Fields, byte[] Data) Buffer( ReadOnlySpan<byte> block, int at, string name, bool index = false, bool fields = true )
 	{
 		if ( at < 0 || at + 24L > block.Length ) throw new InvalidDataException( $"Mesh {name} has a buffer at {at}, past its block" );
 		var count = BinaryPrimitives.ReadInt32LittleEndian( block[at..] );
@@ -386,14 +390,14 @@ public sealed class ModelMesh
 		if ( fieldStart < 0 || fieldStart + fieldCount * 56L > block.Length || dataStart < 0 || dataStart + (long)dataSize > block.Length )
 			throw new InvalidDataException( $"Mesh {name} has a buffer whose fields or data run past its block" );
 
-		var fields = new VertexField[fieldCount];
-		for ( int f = 0; f < fieldCount; f++ )
+		var layout = fields ? new VertexField[fieldCount] : [];
+		for ( int f = 0; f < layout.Length; f++ )
 		{
 			var field = block[(fieldStart + f * 56)..];
 			var semantic = field[..32];
 			var length = semantic.IndexOf( (byte)0 );
-			fields[f] = new VertexField(
-				Encoding.ASCII.GetString( length < 0 ? semantic : semantic[..length] ),
+			layout[f] = new VertexField(
+				VertexField.SemanticName( length < 0 ? semantic : semantic[..length] ),
 				BinaryPrimitives.ReadInt32LittleEndian( field[32..] ),
 				(ColorFormat)BinaryPrimitives.ReadUInt32LittleEndian( field[36..] ),
 				BinaryPrimitives.ReadInt32LittleEndian( field[40..] ),
@@ -404,20 +408,27 @@ public sealed class ModelMesh
 
 		var source = block.Slice( dataStart, (int)dataSize );
 		var size = count * stride;
-		if ( source.Length >= size ) return (count, stride, fields, source[..size].ToArray());
+		if ( source.Length >= size ) return (count, stride, layout, source[..size].ToArray());
+		if ( (descriptor & 0x08000000) == 0 ) return (count, stride, layout, Decode( source, count, stride, index ));
 
-		if ( (descriptor & 0x08000000) != 0 )
+		// Zstandard around the meshopt stream: unpacked into pooled scratch, garbage only the decoded buffer leaves
+		var frameSize = Zstd.FrameContentSize( source );
+		if ( frameSize > size ) throw new InvalidDataException( $"Mesh {name} has a Zstandard frame larger than the decoded buffer" );
+		var capacity = frameSize >= 0 ? (int)frameSize : size;
+		var unpacked = ArrayPool<byte>.Shared.Rent( capacity );
+		try
 		{
-			var frameSize = Zstd.FrameContentSize( source );
-			if ( frameSize > size ) throw new InvalidDataException( $"Mesh {name} has a Zstandard frame larger than the decoded buffer" );
-			var unpacked = GC.AllocateUninitializedArray<byte>( frameSize >= 0 ? (int)frameSize : size );
-			var length = Zstd.Decompress( source, unpacked );
-			source = unpacked.AsSpan( 0, length );
+			var written = Zstd.Decompress( source, unpacked.AsSpan( 0, capacity ) );
+			return (count, stride, layout, Decode( unpacked.AsSpan( 0, written ), count, stride, index ));
 		}
-
-		var data = index ? Meshopt.DecodeIndexBuffer( source, count, stride ) : Meshopt.DecodeVertexBuffer( source, count, stride );
-		return (count, stride, fields, data);
+		finally
+		{
+			ArrayPool<byte>.Shared.Return( unpacked );
+		}
 	}
+
+	static byte[] Decode( ReadOnlySpan<byte> source, int count, int stride, bool index )
+		=> index ? Meshopt.DecodeIndexBuffer( source, count, stride ) : Meshopt.DecodeVertexBuffer( source, count, stride );
 }
 
 /// <summary>
@@ -564,6 +575,31 @@ internal sealed class BufferBytes
 public readonly record struct VertexField( string Semantic, int SemanticIndex, ColorFormat Format, int Offset, int Slot, bool PerInstance, int InstanceStepRate )
 {
 	internal bool PacksTangentFrame => Format is ColorFormat.R10G10B10A2_UNORM or ColorFormat.R8G8B8A8_UNORM or ColorFormat.R32_UINT;
+
+	// The semantics compiled meshes use, shared by every field naming one rather than a string per field read
+	static readonly string[] KnownSemantics = ["POSITION", "NORMAL", "TEXCOORD", "TANGENT", "COLOR", "BLENDINDICES", "BLENDWEIGHT", "BLENDWEIGHTS", "BINORMAL", "PSIZE", "POSITIONT"];
+
+	/// <summary>A semantic's name from its ASCII bytes: the shared string for a known one (exactly as spelled), a new one otherwise.</summary>
+	internal static string SemanticName( ReadOnlySpan<byte> ascii )
+	{
+		foreach ( var known in KnownSemantics )
+		{
+			if ( System.Text.Ascii.Equals( ascii, known ) ) return known;
+		}
+
+		return Encoding.ASCII.GetString( ascii );
+	}
+
+	/// <summary>A semantic's name: the shared string for a known one (exactly as spelled), else the one given.</summary>
+	internal static string SemanticName( string name )
+	{
+		foreach ( var known in KnownSemantics )
+		{
+			if ( string.Equals( name, known, StringComparison.Ordinal ) ) return known;
+		}
+
+		return name;
+	}
 	internal bool NeedsTangentRepack => Semantic.Equals( "NORMAL", StringComparison.OrdinalIgnoreCase )
 		&& Format is ColorFormat.R8G8B8A8_UNORM or ColorFormat.R32_UINT;
 

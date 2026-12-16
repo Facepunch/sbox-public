@@ -290,6 +290,24 @@ public partial class TerrainStorage : GameResource
 		ControlMap.AsSpan().Fill( compactMaterial.Packed );
 	}
 
+	/// <summary>Inflate a stored map directly into its final array. Older assets can have an inaccurate element count.</summary>
+	internal static T[] DecompressMap<T>( byte[] compressed, int count ) where T : unmanaged
+	{
+		// Only trust plausible sizes for the initial allocation. Deflate expands at most 1032 times.
+		var size = (long)count * System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
+		if ( size > 0 && size <= Array.MaxLength && size <= compressed.LongLength * 1032 )
+		{
+			using var source = new MemoryStream( compressed, writable: false );
+			using var inflater = new DeflateStream( source, CompressionMode.Decompress );
+			var map = GC.AllocateUninitializedArray<T>( count );
+			var bytes = MemoryMarshal.AsBytes( map.AsSpan() );
+			if ( inflater.ReadAtLeast( bytes, bytes.Length, throwOnEndOfStream: false ) == bytes.Length && inflater.ReadByte() == -1 )
+				return map;
+		}
+
+		return TerrainMapBlob.Decompress<T>( compressed ).ToArray();
+	}
+
 	/// <summary>
 	/// Stores heightmaps and control maps. Serializes as a binary blob for efficiency,
 	/// with fallback reading of the legacy base64+deflate JSON format for existing files.
@@ -404,7 +422,7 @@ public partial class TerrainStorage : GameResource
 			{
 				var name = reader.Stream.Read<string>();
 				reader.Stream.Read<byte>(); // elementSize (informational)
-				reader.Stream.Read<int>(); // elementCount (informational)
+				var count = reader.Stream.Read<int>();
 				int compressedLength = reader.Stream.Read<int>();
 				var compressed = new byte[compressedLength];
 				reader.Stream.Read( compressed, 0, compressedLength );
@@ -412,10 +430,10 @@ public partial class TerrainStorage : GameResource
 				switch ( name )
 				{
 					case "heightmap":
-						_heightMap = Decompress<ushort>( compressed ).ToArray();
+						_heightMap = DecompressMap<ushort>( compressed, count );
 						break;
 					case "splatmap":
-						_splatMap = Decompress<uint>( compressed ).ToArray();
+						_splatMap = DecompressMap<uint>( compressed, count );
 						break;
 						// Unknown map type: skip (forward compatibility)
 				}
@@ -432,7 +450,7 @@ public partial class TerrainStorage : GameResource
 				deflateStream.CopyTo( decompressedStream );
 			}
 
-			return MemoryMarshal.Cast<byte, T>( decompressedStream.ToArray().AsSpan() );
+			return MemoryMarshal.Cast<byte, T>( decompressedStream.GetBuffer().AsSpan( 0, (int)decompressedStream.Length ) );
 		}
 
 		internal static byte[] Compress<T>( Span<T> data ) where T : struct
