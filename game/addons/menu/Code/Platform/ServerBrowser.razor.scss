@@ -1,0 +1,399 @@
+@import "/Platform/_platform.scss";
+@import "/styles/_theme.scss";
+
+// The server browser - a panel (the platform-panel mixin, from what it's in): its bar, then the games they're on or the
+// servers themselves (ServerTable). Which servers down a rail out on the art at its left.
+ServerBrowser
+{
+	// Its first row as far under its bar's tools as they're under its top
+	> .body
+	{
+		padding-top: 0;
+	}
+
+	// Which servers - a heading and a rail left of the panel, out on the art, as wide and as far down the screen as a
+	// page's sections are (the platform-side mixin). The one showing lit.
+	> .sources
+	{
+		position: absolute;
+		left: -276px;
+		top: 26.5vh;
+		width: $platform-side-width;
+		flex-direction: column;
+		gap: 4px;
+		font-family: $platform-font;
+		color: $platform-text;
+		pointer-events: all;
+
+		.heading
+		{
+			position: absolute;
+			left: 0;
+			top: -6.5vh;
+			font-size: 34px;
+			font-weight: 700;
+			color: $platform-text;
+		}
+
+		.source
+		{
+			@include platform-nav-item;
+		}
+
+		// What the rows under it are - small capitals, clear of the rows above
+		.section
+		{
+			@include platform-caps;
+			margin: 36px 0 -2px 12px;
+			color: $platform-faint;
+		}
+
+		// Its name, and a switch at the end of the row - on in the platform's blue
+		.option
+		{
+			@include platform-sounds;
+			flex-shrink: 0;
+			height: 32px;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			padding: 0 10px 0 12px;
+			border-radius: $platform-pill;
+			font-size: 14px;
+			font-weight: 500;
+			color: $platform-muted;
+			cursor: pointer;
+			transition: background-color 0.12s ease;
+
+			&:hover
+			{
+				background-color: $platform-hover-wash;
+				color: $platform-text;
+			}
+
+			&.on
+			{
+				color: $platform-text;
+			}
+		}
+
+		.switch
+		{
+			@include platform-switch;
+		}
+	}
+
+	// On one game's servers: the whole list's title, quiet and a way back out to it, then the game - its art a square
+	// with its corners rounded
+	.crumbs
+	{
+		gap: 8px;
+
+		.tile, .all
+		{
+			cursor: pointer;
+			@include platform-sounds;
+		}
+
+		.all
+		{
+			flex-shrink: 0;
+			font-size: 15px;
+			font-weight: 600;
+			color: $platform-muted;
+			white-space: nowrap;
+			text-decoration-line: underline;
+			text-decoration-style: dotted;
+			text-decoration-thickness: 1px;
+			text-decoration-color: $platform-faint;
+			text-underline-offset: 4px;
+			transition: color 0.12s ease;
+
+			&:hover
+			{
+				color: $platform-text;
+			}
+		}
+
+		.sep
+		{
+			flex-shrink: 0;
+			font-size: 15px;
+			color: $platform-faint;
+		}
+
+		.game-art
+		{
+			width: 22px;
+			height: 22px;
+			flex-shrink: 0;
+			border-radius: $platform-radius;
+			background-color: $platform-button;
+			background-size: cover;
+			background-position: center;
+		}
+	}
+
+	// The platform's own (platform-empty) - in the middle of the list
+	.empty
+	{
+		@include platform-empty;
+		flex-grow: 1;
+		justify-content: center;
+	}
+
+	// Room kept for the scrollbar whether it's there or not, so it never sits over the rows' ends
+	.rows
+	{
+		flex-grow: 1;
+		min-height: 0;
+		flex-direction: column;
+		overflow-y: scroll;
+		scrollbar-width: thin;
+		scrollbar-color: $platform-faint transparent;
+		scrollbar-gutter: stable;
+
+		> *
+		{
+			flex-shrink: 0;
+		}
+
+		// Every other row a shade lighter, to follow one across
+		> .alt
+		{
+			background-color: rgba( 255, 255, 255, 0.025 );
+		}
+	}
+
+	.game
+	{
+		height: 64px;
+		align-items: center;
+		gap: 14px;
+		padding: 0 8px;
+		border-radius: $platform-radius;
+		transition: background-color 0.12s ease;
+	}
+
+	// The game's art
+	.game > .thumb
+	{
+		width: 48px;
+		height: 48px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: $platform-radius;
+		background-color: $platform-button;
+		background-size: cover;
+		background-position: center;
+	}
+
+	// Under the game we're on, before everyone else's
+	.rows > .divider
+	{
+		height: 1px;
+		flex-shrink: 0;
+		margin: 8px 4px;
+		background-color: rgba( white, 0.08 );
+	}
+
+	.game > .thumb > i
+	{
+		font-size: 24px;
+		color: $platform-faint;
+	}
+
+	.game > .about
+	{
+		flex-grow: 1;
+		flex-shrink: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	// Its line pulled up under it - Poppins' line leaves room under the letters
+	.game > .about .name
+	{
+		margin-bottom: -3px;
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.game
+	{
+		cursor: pointer;
+		@include platform-press-sound;
+
+		.type
+		{
+			width: 140px;
+			flex-shrink: 0;
+			justify-content: flex-end;
+			text-align: right;
+		}
+
+		> .about
+		{
+			.sub-line
+			{
+				min-width: 0;
+				align-items: center;
+				gap: 12px;
+			}
+
+			// Its name, and a tag after it when it's the game we're on
+			.name-line
+			{
+				min-width: 0;
+				align-items: center;
+				gap: 8px;
+			}
+
+			.name
+			{
+				flex-shrink: 1;
+				min-width: 0;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+
+			.current-tag
+			{
+				flex-shrink: 0;
+				padding: 1px 6px;
+				border-radius: 3px;
+				background-color: $platform-primary;
+				font-size: 10px;
+				font-weight: 700;
+				text-transform: uppercase;
+				color: white;
+			}
+		}
+
+		// The game we're on - first, and lit
+		&.current
+		{
+			border-radius: $platform-radius;
+			background-color: rgba( $platform-primary, 0.14 );
+		}
+
+		.category
+		{
+			flex-shrink: 0;
+			padding: 2px 8px;
+			border-radius: 3px;
+			font-size: 10px;
+			font-weight: 700;
+			letter-spacing: 0.5px;
+			text-transform: uppercase;
+			color: #9cc0ff;
+			background-color: rgba( $platform-primary, 0.2 );
+		}
+
+		.friends
+		{
+			align-items: center;
+			font-size: 11px;
+			color: $platform-good;
+
+			.face
+			{
+				width: 16px;
+				height: 16px;
+				margin-right: -3px;
+				border-radius: 3px;
+				border: 1px solid rgba( 12, 15, 22, 1 );
+				background-size: cover;
+			}
+
+			label
+			{
+				margin-left: 9px;
+				white-space: nowrap;
+			}
+		}
+
+		// "160 players on 12 servers", in Inter as the servers' numbers are
+		.playing
+		{
+			flex-shrink: 0;
+			font-family: Inter;
+			font-size: 12px;
+			color: $platform-muted;
+			font-variant-numeric: tabular-nums;
+		}
+
+		&:hover
+		{
+			background-color: rgba( 255, 255, 255, 0.05 );
+		}
+
+		// A row's shape while they load - solid, just its parts breathing, and only faded in once it's been a moment so
+		// a quick fetch doesn't flash it
+		&.skeleton
+		{
+			pointer-events: none;
+			transition: opacity 0.3s ease-out 0.35s;
+
+			&:intro
+			{
+				opacity: 0;
+			}
+
+			> .thumb, .bone
+			{
+				animation: browser-breathe 1.4s ease-in-out infinite alternate;
+			}
+
+			> .thumb
+			{
+				background-color: rgb( 30, 37, 52 );
+			}
+
+			> .about
+			{
+				gap: 9px;
+			}
+
+			.bone
+			{
+				flex-shrink: 0;
+				height: 10px;
+				border-radius: 3px;
+				background-color: rgb( 42, 50, 68 );
+			}
+
+			.name-bone
+			{
+				height: 13px;
+			}
+
+			.playing-bone
+			{
+				width: 150px;
+			}
+
+			.category-bone
+			{
+				width: 64px;
+				height: 18px;
+			}
+		}
+	}
+}
+
+@keyframes browser-breathe
+{
+	from
+	{
+		opacity: 0.6;
+	}
+
+	to
+	{
+		opacity: 1;
+	}
+}

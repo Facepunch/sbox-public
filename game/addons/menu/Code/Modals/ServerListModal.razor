@@ -1,47 +1,28 @@
-﻿@using System;
-@using System.Linq;
+@using System;
 @using Sandbox;
 @using Sandbox.UI;
 @using Sandbox.Modals;
-@using Sandbox.Network;
 @using MenuProject.Platform;
 
 @namespace MenuProject.Modals
 @inherits MenuProject.Modals.BaseModal
 
 @*
-    A game's servers, or a map's - the Multiplayer shelf's table (ServerTable) on a panel of the platform's in the middle of
-    the screen, a search over it. Each server's game beside it when it's a map's, any game's. Kept up to date while it's up.
+    A game's servers, or a map's - the server browser (ServerBrowser), as on the Multiplayer shelf, in the middle of the
+    screen.
 *@
 <root>
 
-    <div class="panel">
-        <PanelHead Title=@Title Icon=@(Config.MapPackageFilter is not null && Config.GamePackageFilter is null ? "map" : "public") Art=@(Shown?.Thumb ?? MenuHelpers.MapThumb( Config.MapPackageFilter ))
-                   Search="Search servers or maps" OnSearch=@( ( string text ) => { search = text ?? ""; } )>
-            <Tools>
-                <div class="tool @(refreshing ? "busy" : "")" onclick=@RefreshNow tooltip="Refresh"><i>refresh</i></div>
-                <div class="tool" onclick=@( () => CloseModal( false ) ) tooltip="Close"><i>close</i></div>
-            </Tools>
-        </PanelHead>
-
-        <div class="body">
-            @if ( !string.IsNullOrEmpty( error ) )
-            {
-                <div class="status error"><i>error</i><label>@error</label></div>
-            }
-            else
-            {
-                <ServerTable Servers=@Matching Loading=@(!loaded) ShowGame=@(Config.GamePackageFilter is null)
-                             EmptyText=@(string.IsNullOrWhiteSpace( search ) ? "Nobody's playing on a server right now" : "Nothing matches that") />
-            }
-        </div>
-    </div>
+    <ServerBrowser @ref="Browser" Game=@Config.GamePackageFilter Map=@Config.MapPackageFilter Title=@Title
+                   Icon=@(Config.MapPackageFilter is not null && Config.GamePackageFilter is null ? "map" : "public")
+                   Art=@(Shown?.Thumb ?? MenuHelpers.MapThumb( Config.MapPackageFilter )) OnClose=@( () => CloseModal( false ) ) />
 
 </root>
 
 @code
 {
     ServerListConfig Config;
+    ServerBrowser Browser;
 
     public ServerListModal( ServerListConfig config )
     {
@@ -55,80 +36,13 @@
 
     string Title => Shown?.Title ?? Config.GamePackageFilter ?? (Config.MapPackageFilter is { } map ? MenuHelpers.MapTitle( map ) : "Servers");
 
-    List<LobbyInformation> lobbies = new();
-    bool loaded;
-    bool refreshing;
-    string error;
-    string search = "";
-    bool stale = true;
-
-    /// <summary>
-    /// Its servers matching the search over their names and maps
-    /// </summary>
-    List<LobbyInformation> Matching
+    // Looked up once as it opens - the refresh button's there for more
+    protected override void OnAfterTreeRender( bool firstTime )
     {
-        get
-        {
-            var query = search?.Trim();
-            if ( string.IsNullOrEmpty( query ) ) return lobbies;
+        base.OnAfterTreeRender( firstTime );
 
-            return lobbies.Where( x => $"{x.Name} {x.Map} {MenuHelpers.MapTitle( x.Map )}".Contains( query, StringComparison.OrdinalIgnoreCase ) ).ToList();
-        }
+        if ( firstTime ) Browser?.Refresh();
     }
 
-    void Refresh() => _ = RefreshServers();
-
-    /// <summary>
-    /// They asked, so look for new servers too, not only the ones we already know
-    /// </summary>
-    void RefreshNow()
-    {
-        Sandbox.Services.ServerList.Invalidate();
-        Refresh();
-    }
-
-    async Task RefreshServers()
-    {
-        if ( refreshing ) return;
-
-        refreshing = true;
-        stale = false;
-
-        try
-        {
-            _ = MenuHelpers.FetchGames( [Config.GamePackageFilter] );
-            _ = MenuHelpers.FetchMaps( [Config.MapPackageFilter] );
-
-            // The outdated ones too - listed, but marked and not joined (ServerTable)
-            var found = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", Config.GamePackageFilter }, { "map", Config.MapPackageFilter } }, true, true ) ?? new();
-
-            if ( !IsValid ) return;
-
-            lobbies = found;
-            loaded = true;
-            error = null;
-
-            _ = MenuHelpers.FetchGames( found.Select( x => x.Game ) );
-            _ = MenuHelpers.FetchMaps( found.Select( x => x.Map ) );
-        }
-        catch ( Exception e )
-        {
-            error = $"Couldn't find servers: {e.Message}";
-        }
-        finally
-        {
-            refreshing = false;
-        }
-    }
-
-    public override void Tick()
-    {
-        base.Tick();
-
-        // Looked up once as it opens - the refresh button's there for more
-        if ( stale && !refreshing )
-            Refresh();
-    }
-
-    protected override int BuildHash() => HashCode.Combine( search, loaded, refreshing, error, lobbies, Shown, MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision );
+    protected override int BuildHash() => HashCode.Combine( Shown, MenuHelpers.ServerDetailsRevision );
 }

@@ -12,133 +12,13 @@
 @inherits ShelfPage
 
 @*
-    Finding people to play with, all at once rather than in tabs.
+    Finding people to play with, all at once rather than in tabs - every game's servers (ServerBrowser), open parties and
+    global chat.
 *@
 <root>
 
     <div class="column main">
-        <div class="panel games" @ref="GamesPanel">
-            <PanelHead Title=@(scoped is null ? "Playing now" : MenuHelpers.CachedTitle( scoped )) Icon=@(scoped is null ? "public" : "sports_esports") Art=@GamesArt
-                       Back=@(scoped is null ? null : (Action)Unscope) Search=@(scoped is null ? "Search games, servers or maps" : "Search servers or maps")
-                       OnSearch=@( ( string text ) => { search = text ?? ""; } )>
-                <Tools>
-                    <div class="filters-wrap">
-                        <div class="tool filters @(filtersOpen ? "open" : "") @(FilterCount > 0 ? "counted" : "")" tooltip="Filters" onclick=@ToggleFilters>
-                            <i>tune</i>
-                            @if ( FilterCount > 0 )
-                            {
-                                <div class="count"><label>@FilterCount</label></div>
-                            }
-                        </div>
-
-                        @if ( filtersOpen )
-                        {
-                            <div class="menu filters-menu">
-                                @foreach ( var (title, on, toggle) in Filters )
-                                {
-                                    <div class="option @(on ? "on" : "")" onclick=@toggle>
-                                        <label>@title</label>
-                                        <div class="switch @(on ? "on" : "")"><div class="knob"></div></div>
-                                    </div>
-                                }
-                            </div>
-                        }
-                    </div>
-
-                    <div class="tool @(flat ? "open" : "")" onclick=@ToggleFlat tooltip="@(flat ? "Group servers by game" : "Every server in one list")"><i>@(flat ? "format_list_bulleted" : "view_agenda")</i></div>
-
-                    <div class="tool @(refreshing ? "busy" : "")" onclick=@RefreshNow tooltip="Refresh"><i>refresh</i></div>
-                </Tools>
-            </PanelHead>
-
-            <div class="body">
-                @if ( !string.IsNullOrEmpty( error ) )
-                {
-                    <div class="empty error"><i>error</i><label>@error</label></div>
-                }
-                else if ( flat && scoped is null )
-                {
-                    <ServerTable @ref="Table" @key=@("*") Servers=@AllServers ShowGame=@true Loading=@(!loaded)
-                                 EmptyText=@(string.IsNullOrWhiteSpace( search ) ? "No servers that fit your filters" : "Nothing matches that") />
-                }
-                else if ( scoped is not null )
-                {
-                    <ServerTable @ref="Table" @key=@scoped Servers=@ScopedServers
-                                 EmptyText=@(string.IsNullOrWhiteSpace( search ) ? "No servers that fit your filters" : "Nothing matches that") />
-                }
-                else if ( loaded && Games.Length == 0 )
-                {
-                    <div class="empty">
-                        <i>public_off</i>
-                        <label>@(string.IsNullOrWhiteSpace( search ) ? "Nobody's on a server right now" : "Nothing matches that")</label>
-                    </div>
-                }
-                else
-                {
-                    <div class="rows" @ref="GameRows">
-                        @if ( !loaded )
-                        {
-                            @* A game row's shape - its art, its name over how many are playing, its kind on the right *@
-                            @for ( var i = 0; i < 6; i++ )
-                            {
-                                <div class="game skeleton @(i % 2 == 1 ? "alt" : "")">
-                                    <div class="thumb"></div>
-                                    <div class="about">
-                                        <div class="bone name-bone" style="width: @(SkeletonWidths[i % SkeletonWidths.Length] * 3)px;"></div>
-                                        <div class="sub-line"><div class="bone playing-bone"></div></div>
-                                    </div>
-                                    <div class="type"><div class="bone category-bone"></div></div>
-                                </div>
-                            }
-                        }
-
-                        @foreach ( var (game, row) in Games.Select( ( x, i ) => (x, i) ) )
-                        {
-                            <div class="game @(row % 2 == 1 ? "alt" : "") @(game.AllOutdated ? "outdated" : "")" @key=@game.Ident onclick=@( () => Scope( game.Ident ) )>
-                                <div class="thumb" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( game.Ident )?.Thumb )">
-                                    @if ( string.IsNullOrEmpty( MenuHelpers.CachedGame( game.Ident )?.Thumb ) )
-                                    {
-                                        <i>sports_esports</i>
-                                    }
-                                </div>
-
-                                <div class="about">
-                                    <div class="name-line">
-                                        <label class="name">@MenuHelpers.CachedTitle( game.Ident )</label>
-                                        @if ( game.AllOutdated )
-                                        {
-                                            <label class="outdated-tag" tooltip="Its servers are all on another version of s&box - they're listed, but can't be joined">Outdated</label>
-                                        }
-                                    </div>
-
-                                    <div class="sub-line">
-                                        <label class="playing">@($"{(game.Players == 1 ? "1 player" : $"{game.Players:N0} players")} on {(game.Servers == 1 ? "1 server" : $"{game.Servers:N0} servers")}{(game.Outdated > 0 && !game.AllOutdated ? $" · {game.Outdated:N0} outdated" : "")}")</label>
-
-                                        @if ( FriendsIn( game.Ident ) is { Count: > 0 } friends )
-                                        {
-                                            <div class="friends" tooltip="@string.Join( ", ", friends.Select( x => x.Name ) )">
-                                                @foreach ( var friend in friends.Take( 3 ) )
-                                                {
-                                                    <div class="face" style="background-image: url( avatar:@friend.Id );"></div>
-                                                }
-                                                <label>@(friends.Count == 1 ? $"{friends[0].Name} is playing" : $"{friends[0].Name} and {friends.Count - 1} more playing")</label>
-                                            </div>
-                                        }
-                                    </div>
-                                </div>
-
-                                <div class="type">
-                                    @if ( CategoryOf( game.Ident ) is { } category )
-                                    {
-                                        <label class="category">@category</label>
-                                    }
-                                </div>
-                            </div>
-                        }
-                    </div>
-                }
-            </div>
-        </div>
+        <ServerBrowser @ref="Browser" Title="All games and servers" />
     </div>
 
     <div class="column side">
@@ -170,9 +50,15 @@
                         </div>
 
                         <div class="about">
-                            <label class="party-name">@party.Name</label>
+                            <div class="name-line">
+                                <label class="party-name">@party.Name</label>
+                                <label class="count">@($"{party.Members} / {party.MaxMembers}")</label>
+                            </div>
                             <div class="party-line">
-                                <label class="party-info">@(string.IsNullOrWhiteSpace( party.GameTitle ) ? $"{party.Members} of {party.MaxMembers}" : $"{party.Members} of {party.MaxMembers} · {party.GameTitle}")</label>
+                                @if ( !string.IsNullOrWhiteSpace( party.GameTitle ) )
+                                {
+                                    <label class="party-info">@party.GameTitle</label>
+                                }
                                 <div class="leader @(new Friend( party.OwnerId ).IsFriend ? "friend" : "")" tooltip="Leads it">
                                     <div class="face" style="background-image: url( avatar:@party.OwnerId );"></div>
                                     <label>@(new Friend( party.OwnerId ).Name)</label>
@@ -186,7 +72,7 @@
                         }
                         else
                         {
-                            <div class="join @(CanJoinParty ? "" : "disabled")" tooltip="@(PartyRoom.Current is null ? "Join" : "Leave your party first")" onclick=@( () => JoinParty( party.Id ) )><i>play_arrow</i></div>
+                            <div class="join @(CanJoinParty ? "" : "disabled")" tooltip="@(PartyRoom.Current is null ? "" : "Leave your party first")" onclick=@( () => JoinParty( party.Id ) )><i>play_arrow</i><label>Join</label></div>
                         }
                     </div>
                 }
@@ -242,52 +128,10 @@
 
 @code
 {
-    /// <summary>
-    /// How long each skeleton row's name is - different down the rows, as the names they stand in for are
-    /// </summary>
-    static readonly int[] SkeletonWidths = [60, 46, 72, 54, 66, 40];
-
     public override bool ToDock => true;
 
     // Pulled in to the middle - a click either side of its columns goes through to put it away
     public override bool ClicksThrough => true;
-
-    /// <summary>
-    /// A game being played - how many on how many servers, and how many of those are on another version (outdated)
-    /// </summary>
-    record LiveGame( string Ident, int Players, int Servers, int Outdated )
-    {
-        /// <summary>
-        /// None of its servers can be joined - they're all on another version
-        /// </summary>
-        public bool AllOutdated => Outdated >= Servers;
-    }
-
-    List<LobbyInformation> lobbies = new();
-    bool loaded;
-    bool refreshing;
-    string error;
-
-    string scoped;
-
-    string search = "";
-    bool hideEmpty;
-    bool hideFull;
-    bool hideLocked;
-    bool hideOutdated;
-
-    bool filtersOpen;
-
-    const string FlatCookie = "platform.multiplayer.flat";
-
-    bool flat = Game.Cookies.Get( FlatCookie, false );
-
-    void ToggleFlat()
-    {
-        flat = !flat;
-        scoped = null;
-        Game.Cookies.Set( FlatCookie, flat );
-    }
 
     PartyRoom.Entry[] parties = [];
     bool partiesLoaded;
@@ -307,116 +151,6 @@
     /// The shelf's up - not just left showing as it slides down
     /// </summary>
     bool Shown => ShelfPanel.Of( this ) is { IsOpen: true } shelf && shelf.CurrentPanel == this;
-
-
-    int FilterCount => (hideEmpty ? 1 : 0) + (hideFull ? 1 : 0) + (hideLocked ? 1 : 0) + (hideOutdated ? 1 : 0);
-
-    LiveGame[] Games => GamesOf( lobbies.Where( Matches ) );
-
-    string CategoryOf( string ident ) => MenuHelpers.CachedGame( ident )?.Tags?.FirstOrDefault( x => MenuUtility.WorkshopGameTags.Contains( x, StringComparer.OrdinalIgnoreCase ) );
-
-    static LiveGame[] GamesOf( IEnumerable<LobbyInformation> servers ) => servers
-        .GroupBy( x => x.Game )
-        .Where( x => !string.IsNullOrEmpty( x.Key ) )
-        .Select( x => new LiveGame( x.Key, x.Sum( y => y.Members ), x.Count(), x.Count( y => y.IsOutdated ) ) )
-        // Those that can be joined first
-        .OrderBy( x => x.AllOutdated )
-        .ThenByDescending( x => x.Players )
-        .ThenByDescending( x => x.Servers )
-        .ToArray();
-
-    /// <summary>
-    /// The picked game's servers that are showing - the table puts them in its order
-    /// </summary>
-    List<LobbyInformation> ScopedServers => lobbies.Where( x => x.Game == scoped && Matches( x ) ).ToList();
-
-    List<LobbyInformation> AllServers => lobbies.Where( x => !string.IsNullOrEmpty( x.Game ) && Matches( x ) ).ToList();
-
-    bool Fits( LobbyInformation server )
-    {
-        if ( hideEmpty && server.Members == 0 ) return false;
-        if ( hideFull && server.IsFull ) return false;
-        if ( hideLocked && server.IsPasswordProtected ) return false;
-        if ( hideOutdated && server.IsOutdated ) return false;
-        return true;
-    }
-
-    bool Matches( LobbyInformation server )
-    {
-        if ( !Fits( server ) ) return false;
-
-        var query = search?.Trim();
-        if ( string.IsNullOrEmpty( query ) ) return true;
-
-        var text = $"{server.Name} {server.Map} {MenuHelpers.MapTitle( server.Map )} {server.Game} {MenuHelpers.CachedTitle( server.Game )}";
-        return text.Contains( query, StringComparison.OrdinalIgnoreCase );
-    }
-
-    static List<Friend> FriendsIn( string ident ) => MenuHelpers.FriendsPlaying.ByGame.GetValueOrDefault( ident );
-
-    void Scope( string ident ) => scoped = ident;
-
-    void Unscope() => scoped = null;
-
-    void ToggleFilters() => filtersOpen = !filtersOpen;
-
-    (string Title, bool On, Action Toggle)[] Filters =>
-    [
-        ("Only servers with people on", hideEmpty, () => hideEmpty = !hideEmpty),
-        ("Only servers with room", hideFull, () => hideFull = !hideFull),
-        ("No locked servers", hideLocked, () => hideLocked = !hideLocked),
-        ("Only servers on your version", hideOutdated, () => hideOutdated = !hideOutdated),
-    ];
-
-    protected override void OnMouseDown( MousePanelEvent e )
-    {
-        base.OnMouseDown( e );
-
-        if ( e.Target is { } target && target.AncestorsAndSelf.Any( x => x.HasClass( "menu" ) || x.HasClass( "filters" ) ) ) return;
-
-        filtersOpen = false;
-    }
-
-    void Refresh() => _ = RefreshGames();
-
-    /// <summary>
-    /// They asked, so look for new servers too, not only the ones we already know
-    /// </summary>
-    void RefreshNow()
-    {
-        Sandbox.Services.ServerList.Invalidate();
-        Refresh();
-    }
-
-    async Task RefreshGames()
-    {
-        if ( refreshing ) return;
-
-        refreshing = true;
-
-        try
-        {
-            // The outdated ones too - listed, but marked and not joined (ServerTable)
-            var found = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", null }, { "map", null } }, true, true ) ?? new();
-            if ( !IsValid ) return;
-
-            lobbies = found;
-
-            loaded = true;
-            error = null;
-
-            _ = MenuHelpers.FetchGames( found.Select( x => x.Game ) );
-            _ = MenuHelpers.FetchMaps( found.Select( x => x.Map ) );
-        }
-        catch ( Exception e )
-        {
-            error = $"Couldn't find servers: {e.Message}";
-        }
-        finally
-        {
-            refreshing = false;
-        }
-    }
 
     async Task RefreshParties()
     {
@@ -456,7 +190,6 @@
 
     readonly ScrollFade partiesFade = new();
     readonly ScrollFade messagesFade = new();
-    readonly ScrollFade gameRowsFade = new();
 
     protected override void TickShown()
     {
@@ -469,14 +202,13 @@
                 Chat.Open();
 
                 // Servers are looked up each time the shelf's opened, not on a timer
-                Refresh();
+                Browser?.Refresh();
             }
             else Chat.Close();
         }
 
         partiesFade.Apply( PartiesBody );
         messagesFade.Apply( Messages );
-        gameRowsFade.Apply( GameRows );
 
         // Chat's messages stop over its message box, however many lines that's grown to
         if ( Composer.IsValid() && ChatBody is { } chat && chat.IsValid() )
@@ -532,14 +264,10 @@
     static string InviteTooltip => PartyRoom.Current?.Owner.IsMe != true ? "Only your party's leader can post it"
         : Chat.CanInviteParty ? "Post your party in chat for anyone to join" : "Posted - give it a moment";
 
-    Panel GamesPanel;
+    ServerBrowser Browser;
     Panel PartiesBody;
     Panel ChatPanel;
     Panel ChatBody;
-
-    string GamesArt => scoped is null ? null : MenuHelpers.CachedGame( scoped )?.Thumb;
-    ServerTable Table;
-    Panel GameRows;
 
     public override void OnDeleted()
     {
@@ -557,8 +285,6 @@
     }
 
     protected override int ShownHash() => HashCode.Combine(
-        HashCode.Combine( scoped, flat, search, hideEmpty, hideFull, hideLocked, hideOutdated, Table?.Selected?.LobbyId ),
-        HashCode.Combine( loaded, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, filtersOpen, MenuHelpers.ServerDetailsRevision ),
         HashCode.Combine( partiesLoaded, MenuHelpers.HashOf( parties, static x => (x.Id, x.Members, x.GameTitle) ), PartyService.Busy, PartyService.Error, PartyRoom.Current?.Id, MenuHelpers.HasAuthority ),
         HashCode.Combine( Chat.Revision, Chat.Connecting, Chat.Error, Chat.Channel?.MemberCount, ChatLines.Count, Chat.CanInviteParty ) );
 }

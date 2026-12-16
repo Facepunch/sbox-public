@@ -8,7 +8,7 @@
     A panel's bar - the way back, its tile and title, then its tools at the end. Given a search, a tool opens a box across
     the bar in place of the title, its clear closing it again.
 *@
-<root class="head">
+<root class="head @(searching ? "searching" : "")">
 
     @if ( Back is not null )
     {
@@ -32,7 +32,8 @@
         else
         {
             <div class="heading">
-                <div class="tile" style="@MenuHelpers.BackgroundImage( Art )">
+                @* A new tile for each picture - an emptied style leaves the last one on it *@
+                <div class="tile @(string.IsNullOrEmpty( Art ) ? "" : "art")" @key=@(Art ?? "") style="@MenuHelpers.BackgroundImage( Art )">
                     @if ( string.IsNullOrEmpty( Art ) )
                     {
                         <i>@Icon</i>
@@ -41,13 +42,14 @@
                 <label class="title">@Title</label>
             </div>
         }
+    }
 
-        <div class="spacer"></div>
+    @* Always there, so it's never left behind after the tools - gone while the search fills the bar (.searching) *@
+    <div class="spacer"></div>
 
-        @if ( OnSearch is not null )
-        {
-            <div class="tool" onclick=@OpenSearch tooltip="Search"><i>search</i></div>
-        }
+    @if ( !searching && OnSearch is not null )
+    {
+        <div class="tool" onclick=@OpenSearch tooltip="Search"><i>search</i></div>
     }
 
     @Tools

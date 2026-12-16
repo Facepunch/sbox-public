@@ -30,13 +30,13 @@ public static partial class Networking
 	public static Task<List<LobbyInformation>> QueryLanServers( string gameIdent, CancellationToken ct = default ) =>
 		QueryServers( gameIdent, null, new Dictionary<string, string>(), ct, lan: true );
 
-	private static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false )
+	private static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false, bool includeOutdated = false )
 	{
 		var list = new List<LobbyInformation>();
 
 		try
 		{
-			using var serverList = new ServerList();
+			using var serverList = new ServerList( includeOutdated );
 
 			if ( !string.IsNullOrEmpty( mapIdent ) )
 				serverList.AddFilter( "gametagsand", $"mapident:{mapIdent}" );
@@ -118,6 +118,10 @@ public static partial class Networking
 					lobby.Data.Add( key, value );
 				}
 
+				// Its tags were cut short of its protocol - it can't be said to be ours, as the tag filter would have it
+				if ( includeOutdated && !lobby.Data.ContainsKey( "protocol" ) )
+					continue;
+
 				// Steam's own flag, not a tag - same key as a lobby's
 				lobby.Data["pw"] = e.HasPassword ? "1" : "0";
 
@@ -146,7 +150,7 @@ public static partial class Networking
 	/// <summary>
 	/// Get all lobbies that match the specified filters - and with <paramref name="includeOutdated"/>, the ones on another
 	/// API version or network protocol too, which can't be joined (<see cref="LobbyInformation.IsOutdated"/>), to show
-	/// them as such. Dedicated servers are listed whatever their version either way: their tags can be cut short.
+	/// them as such. A dedicated server's tags can be cut short: one that doesn't say its protocol isn't listed.
 	/// </summary>
 	public static async Task<List<LobbyInformation>> QueryLobbies( Dictionary<string, string> filters, bool includeServers, bool includeOutdated, CancellationToken ct = default )
 	{
@@ -165,7 +169,7 @@ public static partial class Networking
 
 		if ( includeServers )
 		{
-			serverListTask = QueryServers( filters.GetValueOrDefault( "game" ), filters.GetValueOrDefault( "map" ), filters.Without( "game" ).Without( "map" ), ct );
+			serverListTask = QueryServers( filters.GetValueOrDefault( "game" ), filters.GetValueOrDefault( "map" ), filters.Without( "game" ).Without( "map" ), ct, includeOutdated: includeOutdated );
 		}
 
 		var q = Sandbox.SteamApi.SteamMatchmaking.LobbyList;

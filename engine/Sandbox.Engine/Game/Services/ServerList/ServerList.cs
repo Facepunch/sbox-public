@@ -13,12 +13,21 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	/// <summary>
 	/// Creates a server list filtered to the current network protocol.
 	/// </summary>
-	public ServerList()
+	public ServerList() : this( false )
+	{
+	}
+
+	/// <summary>
+	/// With <paramref name="anyProtocol"/>, servers on another network protocol are listed too - they can't be joined
+	/// </summary>
+	internal ServerList( bool anyProtocol )
 	{
 		Sandbox.InteropSystem.AllocWeak( this );
 
 		serverlist = SteamNative.ServerList.Create( this );
-		serverlist.AddFilter( "gametagsand", $"protocol:{Protocol.Network}" );
+
+		if ( !anyProtocol )
+			serverlist.AddFilter( "gametagsand", $"protocol:{Protocol.Network}" );
 	}
 
 	~ServerList()
