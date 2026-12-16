@@ -200,13 +200,15 @@ public partial class CodeArchiveTest
 	/// Multiple source roots can contain the same relative filename. Both survive a deterministic round trip.
 	/// </summary>
 	[TestMethod]
-	public void DuplicateSourcePathsRoundTrip()
+	[DataRow( "Shared.cs" )]
+	[DataRow( "shared.cs" )]
+	public void DuplicateSourcePathsRoundTrip( string secondPath )
 	{
 		var archive = new CodeArchive { Configuration = new Compiler.Configuration() };
 		foreach ( var name in new[] { "First", "Second" } )
 		{
 			var path = $"C:/build/{name}/Shared.cs";
-			archive.FileMap[path] = "Shared.cs";
+			archive.FileMap[path] = name == "First" ? "Shared.cs" : secondPath;
 			archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( $"class {name} {{}}", path: path ) );
 			archive.AdditionalFiles.Add( new( "<div/>", $"{name}.razor" ) );
 		}
@@ -218,6 +220,9 @@ public partial class CodeArchiveTest
 		var copy = new CodeArchive( bytes );
 		Assert.AreEqual( 2, copy.SyntaxTrees.Select( tree => tree.FilePath ).Distinct().Count() );
 		CollectionAssert.AreEqual( bytes, copy.Serialize() );
+
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "class Old {}", path: "Old.cs" ) );
+		Assert.IsTrue( archive.MatchesShippedSources( new CompilerOutput( null, bytes ) ) );
 	}
 
 	/// <summary>

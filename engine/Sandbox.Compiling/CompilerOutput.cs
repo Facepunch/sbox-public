@@ -46,18 +46,21 @@ public class CompilerOutput
 	internal byte[] GetArchiveBytes() => archiveBytes ??= Archive.Serialize();
 	internal string CacheKey { get; set; }
 
-	internal static byte[] ReadPrecompiled( string dll, string key )
+	internal static byte[] ReadPrecompiledChecksum( string dll )
+	{
+		var hash = ReadPrecompiledFile( Path.ChangeExtension( dll, ".sha256" ), SHA256.HashSizeInBytes );
+		return hash?.Length == SHA256.HashSizeInBytes ? hash : null;
+	}
+
+	internal static byte[] ReadPrecompiledFile( string path, int maxLength )
 	{
 		try
 		{
-			var file = new FileInfo( dll );
-			var hash = new FileInfo( Path.ChangeExtension( dll, ".sha256" ) );
-			if ( !file.Exists || !hash.Exists || file.Length > 32L * 1024 * 1024 || hash.Length != SHA256.HashSizeInBytes )
+			var file = new FileInfo( path );
+			if ( !file.Exists || file.Length > maxLength || file.Attributes.HasFlag( FileAttributes.ReparsePoint ) )
 				return null;
-			if ( (file.Attributes | hash.Attributes).HasFlag( FileAttributes.ReparsePoint ) ) return null;
 
-			var bytes = File.ReadAllBytes( dll );
-			return File.ReadAllBytes( hash.FullName ).AsSpan().SequenceEqual( CodeArchiveCacheKey.Checksum( key, bytes ) ) ? bytes : null;
+			return File.ReadAllBytes( path );
 		}
 		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
 		{

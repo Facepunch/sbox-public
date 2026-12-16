@@ -125,6 +125,9 @@ partial class Compiler
 			string Key( byte[] source ) => CodeArchiveCacheKey.Create( source, AssemblyName, whitelist,
 				archive.Configuration.Unsafe, fastHotload, received is not null, refs, paths, optimize );
 
+			CompilerOutput candidate = null;
+			byte[] checksum = null;
+			byte[] shippedBytes = null;
 			if ( !readError && (checkCache || PrepareCacheKey) )
 			{
 				var hit = await Task.Run( () =>
@@ -140,7 +143,39 @@ partial class Compiler
 						return false;
 					}
 
-					if ( dll is not null && CompilerOutput.ReadPrecompiled( dll, output.CacheKey ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
+					if ( dll is not null ) checksum = CompilerOutput.ReadPrecompiledChecksum( dll );
+
+					// Only edits checked against this shipped build can bypass the leftover-source check.
+					string editKey = null;
+					if ( fallback && local is not null && checksum is not null )
+					{
+						editKey = Convert.ToHexStringLower( CodeArchiveCacheKey.Checksum( output.CacheKey, checksum ) );
+						if ( local.Load( editKey ) is { } edit && TryUseCachedAssembly( output, edit, "local" ) )
+						{
+							output.CacheKey = editKey;
+							return true;
+						}
+					}
+
+					if ( checksum is not null && ReadShippedDll( output.CacheKey ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
+					if ( fallback )
+					{
+						candidate = ReadShippedArchive();
+						if ( candidate is not null && archive.MatchesShippedSources( candidate ) && TryUseCachedAssembly( candidate, candidate.AssemblyData, "shipped" ) )
+						{
+							log.Info( $"{AssemblyName} matches all shipped sources. Ignoring extra .cs or .razor files." );
+							candidate.Diagnostics.AddRange( output.Diagnostics );
+							output = candidate;
+							return true;
+						}
+
+						if ( candidate is not null && editKey is not null )
+						{
+							output.CacheKey = editKey;
+							return false;
+						}
+					}
+
 					return local?.Load( output.CacheKey ) is { } bytes && TryUseCachedAssembly( output, bytes, "local" );
 				} );
 				if ( hit ) return;
@@ -151,16 +186,7 @@ partial class Compiler
 
 			if ( !output.Successful && fallback )
 			{
-				var candidate = await Task.Run( () =>
-				{
-					var archivePath = System.IO.Path.ChangeExtension( dll, ".cll" );
-					if ( !System.IO.File.Exists( archivePath ) ) return null;
-
-					var source = System.IO.File.ReadAllBytes( archivePath );
-					var key = Key( source );
-					if ( CompilerOutput.ReadPrecompiled( dll, key ) is not { } bytes ) return null;
-					return new CompilerOutput( this, source ) { CacheKey = key, AssemblyData = bytes };
-				} );
+				candidate ??= await Task.Run( ReadShippedArchive );
 				if ( candidate is null || !TryUseCachedAssembly( candidate, candidate.AssemblyData, "shipped fallback" ) )
 				{
 					log.Warning( $"No matching shipped assembly for {dll}." );
@@ -170,6 +196,31 @@ partial class Compiler
 				log.Warning( $"{AssemblyName} failed to compile, using the shipped build. {output.Diagnostics.FirstOrDefault( d => d.Severity == DiagnosticSeverity.Error )}" );
 				output = candidate;
 				return;
+			}
+
+			byte[] ReadShippedDll( string key )
+			{
+				checksum ??= CompilerOutput.ReadPrecompiledChecksum( dll );
+				if ( checksum is null ) return null;
+
+				shippedBytes ??= CompilerOutput.ReadPrecompiledFile( dll, 32 * 1024 * 1024 );
+				return shippedBytes is not null && checksum.AsSpan().SequenceEqual( CodeArchiveCacheKey.Checksum( key, shippedBytes ) )
+					? shippedBytes : null;
+			}
+
+			CompilerOutput ReadShippedArchive()
+			{
+				try
+				{
+					var source = System.IO.File.ReadAllBytes( System.IO.Path.ChangeExtension( dll, ".cll" ) );
+					var key = Key( source );
+					if ( ReadShippedDll( key ) is not { } bytes ) return null;
+					return new CompilerOutput( this, source ) { CacheKey = key, AssemblyData = bytes };
+				}
+				catch ( Exception e ) when ( e is System.IO.IOException or UnauthorizedAccessException or BadImageFormatException )
+				{
+					return null;
+				}
 			}
 
 			if ( local is not null && output.Successful && output.CacheKey is not null )

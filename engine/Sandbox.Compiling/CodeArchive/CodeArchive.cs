@@ -105,7 +105,19 @@ public class CodeArchive
 	/// <summary>
 	/// Serialize to a byte array
 	/// </summary>
-	public byte[] Serialize()
+	public byte[] Serialize() => Serialize( null );
+
+	// Steam updates can leave old source files in the install. Compare the complete build
+	// with only those extra paths excluded, without changing what a local edit compiles.
+	internal bool MatchesShippedSources( CompilerOutput shipped )
+	{
+		var paths = shipped.Archive.SyntaxTrees.Select( tree => shipped.Archive.SourcePath( tree.FilePath ) )
+			.Concat( shipped.Archive.AdditionalFiles.Select( file => file.LocalPath ) )
+			.ToHashSet( StringComparer.Ordinal );
+		return Serialize( paths ).AsSpan().SequenceEqual( shipped.GetArchiveBytes() );
+	}
+
+	byte[] Serialize( HashSet<string> shippedPaths )
 	{
 		using var scope = Compiler.Profile?.Invoke( "Compiler.SerializeArchive" );
 		using var bs = ByteStream.Create( 128 );
@@ -128,6 +140,7 @@ public class CodeArchive
 		foreach ( var file in files )
 		{
 			var localPath = SourcePath( file.FilePath );
+			if ( shippedPaths is not null && !shippedPaths.Contains( localPath ) ) continue;
 			var path = file.FilePath == Generator.Processor.CompilerExtraPath ? file.FilePath : localPath;
 			if ( !seen.Add( path ) )
 			{
@@ -142,6 +155,7 @@ public class CodeArchive
 		}
 
 		var additional = AdditionalFiles.Select( file => file with { LocalPath = PortablePath( file.LocalPath ) } )
+			.Where( file => shippedPaths is null || !file.LocalPath.EndsWith( ".razor", StringComparison.OrdinalIgnoreCase ) || shippedPaths.Contains( file.LocalPath ) )
 			.OrderBy( file => file.LocalPath, StringComparer.Ordinal )
 			.ThenBy( file => file.Text, StringComparer.Ordinal )
 			.ToList();

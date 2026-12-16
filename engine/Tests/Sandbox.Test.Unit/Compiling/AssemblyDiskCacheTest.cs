@@ -31,6 +31,44 @@ public class AssemblyDiskCacheTest
 	public void Cleanup() => root.Delete( true );
 
 	/// <summary>
+	/// Extra source alone must not replace the shipped DLL, even if an earlier client cached it.
+	/// </summary>
+	[TestMethod]
+	public async Task SandboxIgnoresLeftoverSources()
+	{
+		var original = await Build( null );
+		original.WritePrecompiled( root.FullName, includeArchive: true );
+		var cache = new AssemblyDiskCache( Local );
+		File.WriteAllText( Path.Combine( root.FullName, "Old.cs" ), "public class Old {}" );
+		var local = await Build( cache );
+		Assert.AreNotEqual( original.CacheKey, local.CacheKey );
+		var shipped = await Build( cache, bundled: true );
+		CollectionAssert.AreEqual( original.AssemblyData, shipped.AssemblyData );
+		CollectionAssert.AreEqual( original.GetArchiveBytes(), shipped.GetArchiveBytes() );
+
+		var razor = Path.Combine( root.FullName, "Old.razor" );
+		File.WriteAllText( razor, "<div />" );
+		Assert.AreEqual( original.Version, (await Build( cache, bundled: true )).Version );
+		File.Delete( razor );
+
+		File.WriteAllText( Path.Combine( root.FullName, "Game.cs" ), "public class Edited {}" );
+		var edited = await Build( cache, bundled: true );
+		Assert.AreNotEqual( original.Version, edited.Version );
+		Assert.IsTrue( edited.Archive.SyntaxTrees.Any( t => t.FilePath == "Old.cs" ) );
+
+		// A repeat launch only needs the shipped checksum, even if the archive is unavailable.
+		File.Delete( Archive );
+		Assert.AreEqual( edited.Version, (await Build( cache, bundled: true )).Version );
+
+		// Steam now ships the edited class, so Old.cs becomes a leftover again.
+		File.Delete( Path.Combine( root.FullName, "Old.cs" ) );
+		var updated = await Build( null );
+		updated.WritePrecompiled( root.FullName, includeArchive: true );
+		File.WriteAllText( Path.Combine( root.FullName, "Old.cs" ), "public class Old {}" );
+		Assert.AreEqual( updated.Version, (await Build( cache, bundled: true )).Version );
+	}
+
+	/// <summary>
 	/// A failed initial Sandbox compile gets the shipped DLL and its own archive, without caching the failure.
 	/// </summary>
 	[TestMethod]
