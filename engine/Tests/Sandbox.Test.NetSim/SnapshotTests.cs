@@ -103,6 +103,7 @@ public class SnapshotTests
 		for ( int i = 0; i < 300 && !client.IsConnected; i++ ) sim.Step();
 		Assert.IsTrue( client.IsConnected );
 		Assert.IsNull( client.ToHost.JoinBaseline );
+		Assert.IsTrue( client.ToHost.Remote.SnapshotDecodedBytes > client.ToHost.Remote.SnapshotBytes );
 		Assert.AreEqual( source == "matching" ? 1 : 0, sim.Host.Sent.SceneDeltas );
 		sim.As( client, () =>
 		{

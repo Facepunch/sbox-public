@@ -77,9 +77,17 @@ public abstract partial class Connection
 		if ( codec == FlagCompressed )
 			return LZ4.CompressBlock( src, target );
 
-		// The larger hash table at level 3 finds repeated megabyte-sized properties.
-		int level = src.Length >= 2 * 1024 * 1024 ? 3 : 1;
-		using var dictionary = baseline?.CreateDictionary();
+		// Larger tables pay off when much of a large snapshot can match the authored scene.
+		// Runtime objects compress faster with the smaller tables.
+		bool large = src.Length >= 2 * 1024 * 1024;
+		int level = large ? 2 : 1;
+		if ( baseline is not null )
+		{
+			if ( !large ) level = 3;
+			else if ( baseline.Length >= src.Length / 2 ) level = 5;
+		}
+
+		using var dictionary = baseline?.CreateDictionary( level );
 		bool success = dictionary is null
 			? ZstandardEncoder.TryCompress( src, target, out var length, level, SnapshotBaseline.WindowLog )
 			: ZstandardEncoder.TryCompress( src, target, out length, dictionary, SnapshotBaseline.WindowLog );

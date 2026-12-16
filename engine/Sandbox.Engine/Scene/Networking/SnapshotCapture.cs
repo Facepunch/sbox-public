@@ -121,6 +121,7 @@ internal sealed class SnapshotBaseline
 {
 	internal const int WindowLog = 23;
 	readonly byte[] data;
+	internal int Length => data.Length;
 	internal ulong Hash { get; }
 
 	internal SnapshotBaseline( byte[] bytes )
@@ -129,7 +130,7 @@ internal sealed class SnapshotBaseline
 		Hash = XxHash3.HashToUInt64( bytes );
 	}
 
-	internal ZstandardDictionary CreateDictionary() => ZstandardDictionary.Create( data );
+	internal ZstandardDictionary CreateDictionary( int level = 0 ) => ZstandardDictionary.Create( data, level );
 
 	// Capture only the local mount and path. The worker never touches a live SceneFile.
 	// Zstd accepts arbitrary bytes, so a bounded prefix of the compiled scene works
