@@ -188,7 +188,7 @@ public sealed partial class BuilderGeometry
 			if ( hasSphere ) AddSphereCollision( builder, scale, offset );
 		}
 
-		return builder.WithHullBounds( bounds ).WithViewBounds( bounds )
+		return builder.WithMass( 0 ).WithHullBounds( bounds ).WithViewBounds( bounds )
 			.WithName( "" )
 			.WithSurface( "plastic" ).Create();
 	}
