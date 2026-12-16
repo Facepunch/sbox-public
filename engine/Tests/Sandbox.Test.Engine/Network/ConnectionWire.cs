@@ -89,15 +89,50 @@ public class ConnectionWireTest
 	}
 
 	[TestMethod]
+	public void ConcurrentJoinsCanUseTheSameSceneBytes()
+	{
+		var data = Enumerable.Repeat( (byte)42, 256 * 1024 ).ToArray();
+		var baseline = new SnapshotBaseline( new byte[32768] );
+		var packets = Enumerable.Range( 0, 4 ).Select( _ => Task.Run( () => Connection.EncodeSnapshot( data, baseline, count: false ) ) ).ToArray();
+		foreach ( var packet in Task.WhenAll( packets ).GetAwaiter().GetResult() )
+		{
+			Assert.AreEqual( Connection.FlagZstd, packet[0] );
+			Assert.AreEqual( baseline.Hash, BinaryPrimitives.ReadUInt64LittleEndian( packet.AsSpan( 5 ) ) );
+			Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( packet ) );
+			Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( packet, new SnapshotBaseline( new byte[16384] ) ) );
+			CollectionAssert.AreEqual( data, Connection.Decode( packet, baseline ).ToArray() );
+		}
+	}
+
+	[TestMethod]
+	public void SnapshotCompressionRequiresExactDecodedLength()
+	{
+		var data = Enumerable.Repeat( (byte)42, 256 * 1024 ).ToArray();
+		var bytes = Connection.EncodeSnapshot( data );
+		Assert.AreEqual( Connection.FlagZstd, bytes[0] );
+		Assert.AreEqual( 0UL, BinaryPrimitives.ReadUInt64LittleEndian( bytes.AsSpan( 5 ) ) );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes.AsSpan( 0, 12 ) ) );
+		CollectionAssert.AreEqual( data, Connection.Decode( bytes, new SnapshotBaseline( new byte[32768] ) ).ToArray() );
+		CollectionAssert.AreEqual( data, Connection.Decode( bytes ).ToArray() );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes.AsSpan( 0, bytes.Length - 1 ) ) );
+		BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 1 ), data.Length - 1 );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes ) );
+		BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 1 ), data.Length + 1 );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes ) );
+	}
+
+	[TestMethod]
 	public void WorkerSnapshotRoundTripsThroughChunkReceiver()
 	{
 		var library = new TypeLibrary();
 		library.AddAssembly( typeof( Scene ).Assembly, false );
-		var capture = new SnapshotCapture { SceneJson = new Lazy<string>( () => "{}" ) };
-		capture.AddObject( System.Text.Json.JsonSerializer.SerializeToUtf8Bytes( new JsonObject { ["Name"] = "Worker snapshot" } ) );
+		var capture = new SnapshotCapture();
+		using ( var blobs = BlobDataSerializer.Capture() )
+			capture.CaptureScene( "{}"u8.ToArray(), blobs );
+		var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes( new JsonObject { ["Name"] = "Worker snapshot" } );
 		var table = new byte[400 * 1024];
 		new Random( 42 ).NextBytes( table );
-		capture.Snapshot.NetworkObjects.Add( new ObjectCreateMsg { TableData = table } );
+		capture.Snapshot.NetworkObjects.Add( new ObjectCreateMsg { JsonData = json, TableData = table } );
 		var serializer = library.CreateDetachedSerializer( typeof( InitialSnapshotResponse ), typeof( SnapshotMsg ),
 			typeof( SnapshotMsg.GameObjectSystemData ), typeof( ObjectCreateMsg ) );
 		var encoded = Task.Run( () => capture.Encode( serializer, s => new InitialSnapshotResponse { Snapshot = s }, NetFlags.Reliable ) ).GetAwaiter().GetResult();

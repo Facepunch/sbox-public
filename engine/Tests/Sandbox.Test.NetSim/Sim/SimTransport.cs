@@ -48,6 +48,7 @@ internal sealed class SimTrafficStats
 {
 	public long Bytes;
 	public long Messages;
+	public int SceneDeltas;
 
 	/// <summary>
 	/// Messages whose bytes this peer already sent to someone else in the same frame.
@@ -217,7 +218,7 @@ internal sealed class SimTransport
 
 		var stats = from.Owner.Sent;
 		var uncompressed = data.Length;
-		var type = CountByType ? Classify( data, out uncompressed ) : default;
+		var type = CountByType ? Classify( data, from.Remote.JoinBaseline, out uncompressed ) : default;
 
 		var reliable = (flags & NetFlags.Reliable) != 0;
 		var lossRoll = Settings.Loss > 0 ? _random.NextDouble() : 1;
@@ -242,6 +243,8 @@ internal sealed class SimTransport
 
 		SendLog?.Add( $"{_sim.Frame} {from} {type} {uncompressed}" );
 		stats.Add( type, data.Length, uncompressed );
+		if ( data[0] == Connection.FlagZstd && System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian( data[5..] ) != 0 )
+			stats.SceneDeltas++;
 		if ( !stats.SentThisFrame.Add( Sandbox.Hashing.XxHash3.HashToUInt64( data ) ) )
 			stats.Repeats++;
 
@@ -305,7 +308,7 @@ internal sealed class SimTransport
 	byte[] _classifyBuffer = new byte[1024];
 
 	// Not Connection.Decode: that shares one buffer with the receive path, which may be mid message right now
-	InternalMessageType Classify( ReadOnlySpan<byte> data, out int uncompressed )
+	InternalMessageType Classify( ReadOnlySpan<byte> data, SnapshotBaseline baseline, out int uncompressed )
 	{
 		uncompressed = data.Length;
 
@@ -320,7 +323,7 @@ internal sealed class SimTransport
 		if ( _classifyBuffer.Length < length )
 			_classifyBuffer = new byte[length];
 
-		Sandbox.Compression.LZ4.DecompressBlock( data[5..], _classifyBuffer );
+		Connection.Decompress( data, _classifyBuffer.AsSpan( 0, length ), baseline );
 		return (InternalMessageType)_classifyBuffer[0];
 	}
 }

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 
 namespace NetSim;
 
@@ -34,12 +33,14 @@ public class SnapshotBenchmarks
 	[DataRow( "players" )]
 	[DataRow( "procedural" )]
 	[DataRow( "authored" )]
+	[DataRow( "modified" )]
 	public void SnapshotJoin( string workload )
 	{
 		if ( Environment.GetEnvironmentVariable( "SBOX_NETSIM_BENCH" ) != "1" )
 			Assert.Inconclusive( "set SBOX_NETSIM_BENCH=1" );
 
 		using var sim = new NetSimulation();
+		using var mount = new SnapshotSceneMount();
 		var ids = sim.As( sim.Host, () =>
 		{
 			var objects = new List<Guid>();
@@ -59,14 +60,18 @@ public class SnapshotBenchmarks
 				objects.Add( go.Id );
 			}
 
-			if ( workload == "authored" )
+			if ( workload is "authored" or "modified" )
 			{
-				var file = new SceneFile();
-				file.LoadFromJson( JsonSerializer.Serialize( new { GameObjects = Game.ActiveScene.CreateSceneFile().GameObjects } ) );
-				const string path = "netsim/benchmark.scene";
-				file.RegisterWeakResourceId( path );
-				file.Register( path );
-				Game.ActiveScene.Source = file;
+				mount.Save( "netsim/benchmark.scene" );
+				if ( workload == "modified" )
+				{
+					for ( int i = 0; i < 900; i++ )
+					{
+						var prop = Game.ActiveScene.Directory.FindByGuid( objects[i] );
+						prop.Name = $"Moved {i}";
+						prop.LocalPosition = new Vector3( -i, i, 42 );
+					}
+				}
 			}
 
 			MeasureCapture( sim, 21 );
@@ -79,6 +84,8 @@ public class SnapshotBenchmarks
 		sim.As( client, () =>
 		{
 			foreach ( var id in ids ) Assert.IsNotNull( client.Scene.Directory.FindByGuid( id ) );
+			if ( workload == "modified" )
+				Assert.AreEqual( new Vector3( -899, 899, 42 ), client.Scene.Directory.FindByGuid( ids[899] ).LocalPosition );
 		} );
 	}
 

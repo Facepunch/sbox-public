@@ -464,6 +464,7 @@ public abstract partial class Connection : BytePack.ISerializer
 			return;
 		}
 		sendsClosed = true;
+		JoinBaseline = null;
 		sendCancellation?.Cancel();
 		sendCancellation?.Dispose();
 		sendCancellation = null;

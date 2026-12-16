@@ -23,6 +23,9 @@ internal partial class NetworkSystem
 
 	internal long WorkshopGameVersion { get; private set; }
 
+	// NetSim schedules these reads on the peer's frame queue so worker timing can't change the join frame.
+	internal TaskFactory SnapshotReaders { get; init; } = new( TaskScheduler.Default );
+
 	void InstallHandshakeMessages()
 	{
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
@@ -349,6 +352,8 @@ internal partial class NetworkSystem
 
 		var output = new Welcome();
 		output.HandshakeId = msg.HandshakeId;
+		if ( Game.ActiveScene?.Source is SceneFile scene )
+			output.SceneResource = scene.ResourceIdLong;
 
 		foreach ( var table in tables )
 		{
@@ -414,8 +419,15 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		// Only read a scene already registered locally. The peer never supplies a path.
+		var file = msg.SceneResource == 0 ? null : Game.Resources.GetByIdLong<SceneFile>( msg.SceneResource );
+		var read = SnapshotBaseline.Reader( file );
+		var baseline = read is null ? null : SnapshotReaders.StartNew( read );
+
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
+		if ( !IsWaitingForTables() ) return;
+		var prepared = baseline is null ? null : await baseline;
 		if ( !IsWaitingForTables() ) return;
 
 		log.Trace( $"Game Network System: {GameSystem}" );
@@ -430,6 +442,8 @@ internal partial class NetworkSystem
 
 		var output = new RequestInitialSnapshot();
 
+		source.JoinBaseline = prepared;
+		output.SceneBaseline = source.JoinBaseline?.Hash ?? 0;
 		output.HandshakeId = msg.HandshakeId;
 		output.UserData = UserInfo.Local.UserData;
 
@@ -460,7 +474,7 @@ internal partial class NetworkSystem
 
 		log.Trace( $"[{this}] Requesting a snapshot" );
 
-		SendSnapshotWhenSeen( source );
+		SendSnapshotWhenSeen( source, msg.SceneBaseline );
 		return Task.CompletedTask;
 	}
 
@@ -657,6 +671,7 @@ internal partial class NetworkSystem
 		Api.Activity.LoadFinished();
 
 		Connection.Local.State = Connection.ChannelState.Connected;
+		source.JoinBaseline = null;
 		_joinStage = JoinStage.None;
 		_activated = true;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Joined", source, starts: true );

@@ -243,6 +243,7 @@ struct LogMsg
 struct Welcome
 {
 	public Guid HandshakeId { get; set; }
+	public ulong SceneResource { get; set; }
 }
 
 [Expose]
@@ -266,6 +267,7 @@ struct RequestInitialSnapshot
 {
 	public Dictionary<string, string> UserData { get; set; }
 	public Guid HandshakeId { get; set; }
+	public ulong SceneBaseline { get; set; }
 }
 
 [Expose]

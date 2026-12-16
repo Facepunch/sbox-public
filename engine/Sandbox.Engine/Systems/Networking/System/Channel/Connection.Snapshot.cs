@@ -10,6 +10,7 @@ public abstract partial class Connection
 	bool sendsClosed;
 	CancellationTokenSource sendCancellation;
 	internal bool HasPendingSends => pendingSends.Count > 0;
+	internal SnapshotBaseline JoinBaseline { get; set; }
 
 	internal void SendSnapshot<T>( SnapshotCapture capture, Func<SnapshotMsg, T> envelope, NetFlags flags )
 	{
@@ -80,7 +81,7 @@ public abstract partial class Connection
 				var message = prepared[0];
 				if ( pending.WireName is not null )
 					NetworkDebugSystem.TrackWire( pending.WireName, message.Length, outbound: true,
-						decoded: message[0] == FlagCompressed ? BitConverter.ToInt32( message, 1 ) : message.Length - 1 );
+						decoded: message[0] == FlagRaw ? message.Length - 1 : BitConverter.ToInt32( message, 1 ) );
 
 				// The worker kept the complete message at index zero and prepared its chunks afterwards.
 				for ( var i = prepared.Length > 1 ? 1 : 0; i < prepared.Length; i++ )

@@ -129,7 +129,7 @@ public abstract partial class Connection
 
 	private void DeliverDecoded( ReadOnlySpan<byte> encoded, NetworkSystem.MessageHandler handler )
 	{
-		var payload = Decode( encoded );
+		var payload = Decode( encoded, JoinBaseline );
 
 		// Compressed size by message. An RPC's is counted by method as it's handled, see TakeReceivedRpc
 		if ( payload.Length > 0 && (Profiler.RecordsNetwork || NetworkDebugSystem.Collects) )

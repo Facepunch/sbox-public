@@ -120,9 +120,11 @@ public class SnapshotEncodingTest
 		library.AddAssembly( typeof( Scene ).Assembly, false );
 		var serializer = library.CreateDetachedSerializer( typeof( InitialSnapshotResponse ), typeof( SnapshotMsg ),
 			typeof( SnapshotMsg.GameObjectSystemData ), typeof( ObjectCreateMsg ) );
-		var capture = new SnapshotCapture { SceneJson = new Lazy<string>( () => "{}" ) };
-		capture.AddObject( System.Text.Json.JsonSerializer.SerializeToUtf8Bytes( new JsonObject { ["Name"] = "Captured" } ) );
-		capture.Snapshot.NetworkObjects.Add( new ObjectCreateMsg { Guid = Guid.NewGuid(), TableData = [1, 2, 3] } );
+		var capture = new SnapshotCapture();
+		using ( var blobs = BlobDataSerializer.Capture() )
+			capture.CaptureScene( "{}"u8.ToArray(), blobs );
+		var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes( new JsonObject { ["Name"] = "Captured" } );
+		capture.Snapshot.NetworkObjects.Add( new ObjectCreateMsg { Guid = Guid.NewGuid(), JsonData = json, TableData = [1, 2, 3] } );
 		capture.Snapshot.GameObjectSystems.Add( new SnapshotMsg.GameObjectSystemData { Id = Guid.NewGuid(), Type = 42, SnapshotData = [4, 5] } );
 		var snapshot = capture.Materialize();
 		var expected = library.ToBytes( new InitialSnapshotResponse { Snapshot = snapshot } );

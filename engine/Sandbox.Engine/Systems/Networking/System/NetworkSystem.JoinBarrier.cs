@@ -11,6 +11,7 @@ internal partial class NetworkSystem
 	{
 		public Connection Joiner;
 		public Guid HandshakeId;
+		public ulong SceneBaseline;
 		public ushort Attempt;
 		public readonly HashSet<Guid> Waiting = new();
 		public RealTimeSince Started;
@@ -44,9 +45,9 @@ internal partial class NetworkSystem
 	/// <summary>
 	/// Send the joiner their snapshot once the other peers have seen them joining.
 	/// </summary>
-	void SendSnapshotWhenSeen( Connection joiner )
+	void SendSnapshotWhenSeen( Connection joiner, ulong sceneBaseline )
 	{
-		var barrier = new JoinBarrier { Joiner = joiner, HandshakeId = joiner.HandshakeId, Attempt = joiner.NextJoinAttempt(), Started = 0 };
+		var barrier = new JoinBarrier { Joiner = joiner, HandshakeId = joiner.HandshakeId, SceneBaseline = sceneBaseline, Attempt = joiner.NextJoinAttempt(), Started = 0 };
 
 		foreach ( var c in _connections )
 		{
@@ -78,7 +79,7 @@ internal partial class NetworkSystem
 			FinishJoinBarrier( barrier );
 	}
 
-	void SendJoinSnapshot( Connection joiner, Guid handshakeId )
+	void SendJoinSnapshot( Connection joiner, Guid handshakeId, ulong sceneBaseline )
 	{
 		// Also taken outside message handling, which is where the scene's clock is current
 		using var sceneScope = (GameSystem as SceneNetworkSystem)?.PushScope() ?? default;
@@ -90,7 +91,9 @@ internal partial class NetworkSystem
 			GameSystem.GetMountedVPKs( joiner, ref vpks );
 			joiner.SendMessage( vpks );
 
-			GameSystem.SendSnapshot( joiner, snapshot => new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = snapshot } );
+			// A scene or its source can change while waiting for the other peers.
+			GameSystem.SendSnapshot( joiner, snapshot => new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = snapshot },
+				readBaseline: SnapshotBaseline.Reader( Game.ActiveScene?.Source as SceneFile, sceneBaseline ) );
 		}
 		else
 		{
@@ -106,7 +109,7 @@ internal partial class NetworkSystem
 		if ( !_connections.Contains( joiner ) || joiner.HandshakeId != barrier.HandshakeId || joiner.State != Connection.ChannelState.Snapshot )
 			return;
 
-		SendJoinSnapshot( joiner, barrier.HandshakeId );
+		SendJoinSnapshot( joiner, barrier.HandshakeId, barrier.SceneBaseline );
 	}
 
 	void On_JoinSeen( JoinSeenMsg msg, Connection source, Guid msgId )
