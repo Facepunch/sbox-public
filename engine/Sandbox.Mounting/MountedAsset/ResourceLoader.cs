@@ -13,6 +13,9 @@ public abstract class ResourceLoader
 {
 	protected static readonly Logger Log = new Logger( "ResourceLoader" );
 
+	internal static readonly AsyncLocal<MountLifetime> CurrentLifetime = new();
+	MountLifetime lifetime;
+
 	internal BaseGameMount Mount { get; private set; }
 
 	/// <summary>
@@ -138,6 +141,7 @@ public abstract class ResourceLoader
 	void Setup( ResourceType type, string path, int relativeStart, BaseGameMount mount )
 	{
 		Mount = mount;
+		lifetime = mount.Lifetime;
 		IsShutdown = false;
 		Path = path;
 		_relativeStart = relativeStart;
@@ -191,7 +195,16 @@ public abstract class ResourceLoader
 
 		try
 		{
-			_loadTask = LoadAsync();
+			var previous = CurrentLifetime.Value;
+			CurrentLifetime.Value = lifetime;
+			try
+			{
+				_loadTask = LoadAsync();
+			}
+			finally
+			{
+				CurrentLifetime.Value = previous;
+			}
 
 			if ( _loadTask is not null )
 			{

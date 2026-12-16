@@ -99,7 +99,7 @@ public partial class Texture : Resource, IDisposable
 	internal Color? InitialColor { get; set; }
 
 	/// <summary>
-	/// Made in code (<see cref="Create(string, bool, TextureBuilder, IntPtr, int)"/>) rather than loaded from a file: its
+	/// Made in code (<see cref="Create(string, bool, TextureBuilder, IntPtr, int, TextureMipSource)"/>) rather than loaded from a file: its
 	/// name, if it has one, isn't a file another device could read it from.
 	/// </summary>
 	internal bool MadeAtRunTime { get; set; }
@@ -116,6 +116,8 @@ public partial class Texture : Resource, IDisposable
 		{
 			if ( value == field ) return;
 			field = value;
+			// A newer view write supersedes pending copies even after the engine takes the pixels back.
+			if ( value ) Interlocked.Increment( ref DirtyVersion );
 			Interlocked.Increment( ref viewDraws );
 		}
 	}
@@ -350,6 +352,7 @@ public partial class Texture : Resource, IDisposable
 		if ( !destroyed )
 		{
 			destroyed = true;
+			TextureServices.ForgetStream( this );
 
 			// A texture made again with its name is a new one
 			ForgetNamed( this );
@@ -518,13 +521,16 @@ public partial class Texture : Resource, IDisposable
 	/// <summary>Used by the device drawing (when it isn't Source 2's, which keeps its own count) this frame.</summary>
 	internal void UsedOnDevice() => _deviceUsedFrame = TextureServices.FrameCount();
 
-	int _markedUsedMipSize;
+	int _markedUsedMipSize = -1;
+
+	// The first touch can precede lazy creation of the device image.
+	internal int MarkedMipSize => _markedUsedFrame == TextureServices.FrameCount() ? _markedUsedMipSize : -1;
 
 	/// <summary>
 	/// Tells texture streaming this texture is being used.
 	/// This is usually automatic, but useful for bindless pipelines.
 	/// </summary>
-	/// <param name="requiredMipSize">The size in texels the texture is drawn at: streaming keeps the mips that cover it resident.</param>
+	/// <param name="requiredMipSize">The size in texels the texture is drawn at: streaming keeps the mips that cover it resident. Zero marks the texture as used without requesting finer mips.</param>
 	public void MarkUsed( int requiredMipSize = 0 )
 	{
 		// Streaming only needs one touch per texture per frame, skip repeat calls

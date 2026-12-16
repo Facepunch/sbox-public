@@ -22,6 +22,10 @@ namespace Sandbox
 		internal IntPtr _dataPtr = IntPtr.Zero;
 		internal bool _asAnonymous = true;
 		private Sequence[] _sequences;
+		Action<TextureMipRequest> _source;
+		int _authored;
+		int? _requestedMips;
+		bool _fullChain;
 
 		internal bool HasData
 		{
@@ -73,19 +77,82 @@ namespace Sandbox
 			return this;
 		}
 
-		/// <inheritdoc cref="TextureBuilder.WithMips"/>
+		/// <summary>
+		/// Generate mipmaps. For a reloadable source, complete the chain from the last supplied level down to 1×1.
+		/// </summary>
 		public Texture2DBuilder WithMips()
 		{
+			_fullChain = true;
+			_requestedMips = null;
 			int numMips = (int)Math.Log2( Math.Min( config._config.m_nWidth, config._config.m_nHeight ) ) + 1;
 			config.WithMips( numMips );
 			return this;
 		}
 
-		/// <inheritdoc cref="TextureBuilder.WithMips"/>
+		/// <summary>Set the total mip count, including any levels supplied by a reloadable source.</summary>
 		public Texture2DBuilder WithMips( int mips )
 		{
+			_fullChain = false;
+			_requestedMips = mips;
 			config.WithMips( mips );
 			return this;
+		}
+
+		/// <summary>
+		/// Supply immutable, reloadable levels, starting at full resolution. Fill every requested span or throw.
+		/// The engine chooses the batch. Finish, pixel reads and updates may call synchronously on their caller,
+		/// streaming and missing-level copies call on workers. Reads can overlap across copies and may finish
+		/// after disposal. Throw IOException for a transient read failure or ObjectDisposedException to close
+		/// the shared source permanently.
+		/// Keep the source reopenable and thread-safe. Never retain the request or its memory.
+		/// The callback supplies CPU data only. GPU copies can become visible in a later frame.
+		/// RGB888 and BGR888 callbacks fill three bytes per pixel. The resulting texture is opaque RGBA8888.
+		/// Use WithMips() to complete a partial chain of 8-bit colour or intensity levels.
+		/// </summary>
+		public Texture2DBuilder WithMipSource( int mipCount, Action<TextureMipRequest> read )
+		{
+			ArgumentNullException.ThrowIfNull( read );
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero( mipCount );
+			if ( _source is not null ) throw new InvalidOperationException( "Only one texture source may be specified." );
+			_source = read;
+			_authored = mipCount;
+			return this;
+		}
+
+		/// <summary>
+		/// Fill the full-resolution pixels synchronously on demand. Add WithMips() to generate smaller levels.
+		/// The threading, lifetime and ownership rules of <see cref="WithMipSource"/> apply.
+		/// </summary>
+		public Texture2DBuilder WithPixelSource( Action<Span<byte>> read )
+		{
+			ArgumentNullException.ThrowIfNull( read );
+			return WithMipSource( 1, request => read( request[0].Data ) );
+		}
+
+		private Texture FinishSource()
+		{
+			ref var spec = ref config._config;
+			if ( _data is not null || _dataPtr != IntPtr.Zero || _sequences is not null || config._initialColor.HasValue ||
+				spec.m_nFlags != 0 || spec.m_nMultisampleType != RenderMultisampleType.RENDER_MULTISAMPLE_NONE ||
+				spec.m_nUsage == TextureUsage.TEXTURE_USAGE_DYNAMIC || spec.m_nImageFormat.IsDepthFormat() )
+				throw new InvalidOperationException( "A texture source requires a sampled 2D texture without data, sequences, depth, UAV, dynamic usage or multisampling." );
+
+			if ( spec.m_nWidth <= 0 || spec.m_nHeight <= 0 ) throw new ArgumentException( "Invalid texture source dimensions." );
+			int max = System.Numerics.BitOperations.Log2( (uint)Math.Max( spec.m_nWidth, spec.m_nHeight ) ) + 1;
+			int count = _fullChain ? max : _requestedMips ?? _authored;
+			if ( count < _authored || count > max ) throw new ArgumentException( $"Expected {_authored} to {max} mip levels, got {count}." );
+			var format = spec.m_nImageFormat == ImageFormat.Default ? ImageFormat.RGBA8888 : spec.m_nImageFormat;
+			if ( count > _authored && format is not (ImageFormat.RGBA8888 or ImageFormat.RGBA8888_LINEAR or ImageFormat.LINEAR_RGBA8888
+				or ImageFormat.BGRA8888 or ImageFormat.BGRA8888_LINEAR or ImageFormat.LINEAR_BGRA8888 or ImageFormat.RGB888 or ImageFormat.BGR888
+				or ImageFormat.A8 or ImageFormat.I8 or ImageFormat.IA88) )
+				throw new NotSupportedException( $"Cannot generate mip levels for {format}. Supply authored levels instead." );
+
+			spec.m_nNumMipLevels = (short)count;
+			spec.m_nUsage = TextureUsage.TEXTURE_USAGE_GPU_ONLY;
+			if ( TextureServices.IsShuttingDown() ) return null;
+			var source = new TextureMipSource( spec.m_nWidth, spec.m_nHeight, format, count, _authored, _source );
+			spec.m_nImageFormat = source.Format;
+			return Texture.Create( _name, _asAnonymous, config, IntPtr.Zero, 0, source );
 		}
 
 		/// <inheritdoc cref="TextureBuilder.WithFormat"/>
@@ -150,6 +217,7 @@ namespace Sandbox
 
 		/// <summary>
 		/// Provide a name to identify the texture by, allowing it to be retrieved with <see cref="Texture.Load(string, bool)"/>.
+		/// WithAnonymous(false) reuses an existing named texture without replacing its pixels or source.
 		/// </summary>
 		/// <param name="name">Desired texture name</param>
 		public Texture2DBuilder WithName( string name )
@@ -236,6 +304,7 @@ namespace Sandbox
 		/// </summary>
 		public Texture Finish()
 		{
+			if ( _source is not null ) return FinishSource();
 			config._config.m_nNumMipLevels = Math.Max( config._config.m_nNumMipLevels, (short)1 );
 			config._config.m_nWidth = Math.Max( config._config.m_nWidth, (short)1 );
 			config._config.m_nHeight = Math.Max( config._config.m_nHeight, (short)1 );

@@ -484,6 +484,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		// Behind a loading screen nobody watches the frames: what a map loads is made and streamed with bigger budgets
 		services.Loading = GameLoading( Sandbox.Engine.GlobalContext.Game?.ActiveScene );
 		services.BeginFrame();
+		PublishCopies();
 		TimeFrame();
 		if ( frame % PipelineCacheSaveFrames == 0 ) FlushPipelineCache();
 	}
@@ -1253,6 +1254,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		{
 			SubmitUploads();
 			services.BeginFrame();
+			PublishCopies();
 		}
 
 		acquiredIn[swapChain] = gpu.FrameNumber;
@@ -1473,6 +1475,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		AdoptNow( from, to, System.Threading.Interlocked.Increment( ref backingGeneration ) );
 	}
 
+	void InstallCopy( Texture texture, TextureHandle image, long generation )
+	{
+		lock ( textureOwners )
+		{
+			textures.Add( texture, new Backing<TextureHandle>( image ) { Collected = collectedTextures, Owned = true, Generation = generation } );
+			textureOwners.Add( image );
+		}
+		backingsVersion++;
+	}
+
 	void AdoptNow( Texture from, Texture to, long generation )
 	{
 		TextureHandle source;
@@ -1489,13 +1501,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var info = gpu.InfoOf( source );
 		var copy = gpu.CreateTexture( info );
 		Track( copy, ImageLayout.Undefined );
-		lock ( textureOwners )
-		{
-			textures.Add( to, new Backing<TextureHandle>( copy ) { Collected = collectedTextures, Owned = true, Generation = generation } );
-			textureOwners.Add( copy );
-		}
-
-		backingsVersion++;
+		InstallCopy( to, copy, generation );
 		var layers = ArrayLayersOf( info );
 		void CopyAll()
 		{
@@ -1693,7 +1699,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	TextureHandle BoundTextureOf( Texture texture )
 	{
 		if ( !loweringDispatch ) return SampledTextureOf( texture );
-		EngineWrites( texture );
+		if ( texture.UAVAccess ) EngineWrites( texture );
+		else TakeViewPixels( texture );
 		return TextureOf( texture );
 	}
 
@@ -1703,7 +1710,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	void EngineWrites( Texture texture, bool whole = false )
 	{
-		if ( texture is null || !texture.DrawnByView ) return;
+		if ( texture is null ) return;
+		if ( pendingCopies.Count > 0 ) CancelCopy( texture, partialWrite: !whole );
+		TakeViewPixels( texture, whole );
+	}
+
+	void TakeViewPixels( Texture texture, bool whole = false )
+	{
+		if ( !texture.DrawnByView ) return;
 
 		// What the view drew is found by the flag, so before it's cleared (with the queue drawn first, LeaveView)
 		var drawn = whole ? null : RenderedInto?.Invoke( this, texture ) as BackendTexture;
@@ -1859,10 +1873,12 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 		else if ( source is not null )
 		{
-			var image = services.ReadTexture( source.Files, source.Path );
+			var image = source.Create( services, UploadList() );
 			if ( image is null ) return ErrorTexture();
 			handle = image.Handle;
 			streamedImages[handle] = image;
+			int size = texture.MarkedMipSize;
+			if ( size >= 0 ) services.AskTexture( image, size );
 			Track( handle, ImageLayout.ShaderRead );
 		}
 		else if ( FromFile( texture ) is { } file )
@@ -3388,19 +3404,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 
 		_ = Recording;
-		var from = SampledTextureOf( source );
-		EngineWrites( destination );
-		var to = TextureOf( destination );
-
-		// A streamed texture's image can hold fewer mips than the texture describes
-		gpu.CheckCopy( from, sourceMip, sourceSlice, to, destinationMip, destinationSlice );
-		if ( sourceMip == destinationMip && sourceSlice == 0 && destinationSlice == 0 )
-		{
-			context.CopyTexture( from, to, sourceMip );
-			return;
-		}
-
-		context.CopyTexture( from, sourceMip, sourceSlice, to, destinationMip, destinationSlice );
+		if ( source == destination && sourceMip == destinationMip && sourceSlice == destinationSlice ) return;
+		CopyLevel( source, sourceMip, sourceSlice, destination, destinationMip, destinationSlice );
 	}
 
 	public override void ResolveColor( Texture destination, Rect viewport )
@@ -3953,6 +3958,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		SubmitUploads();
 		services.BeginFrame();
+		PublishCopies();
 		PollReadbacks();
 		FreeCollectedBackings();
 		TakeReplacedShaders();
@@ -3970,6 +3976,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		if ( MaterialStencil.Resolve?.Target == this ) MaterialStencil.Resolve = null;
 		BaseFileSystem.FileWritten -= shaderFileWritten;
 		StopFrameThread();
+		foreach ( var texture in pendingCopies.Keys ) CancelCopy( texture );
 		BorealisVulkanFrameLatency.Forget( gpu );
 		Unregister( this );
 		while ( workerUpdates.TryDequeue( out var update ) ) ArrayPool<byte>.Shared.Return( update.Data );

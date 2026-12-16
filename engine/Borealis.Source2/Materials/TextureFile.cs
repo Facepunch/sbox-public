@@ -64,6 +64,7 @@ public sealed class TextureFile
 	{
 		get
 		{
+			if ( packedBytes > 0 ) return packedBytes;
 			if ( pooledMips is null )
 			{
 				long whole = 0;
@@ -214,6 +215,46 @@ public sealed class TextureFile
 		var d = Dimension == TextureDimension.Texture3D ? Math.Max( Depth >> mip, 1 ) : 1;
 		return Format.RowPitch( w ) * Format.Rows( h ) * d * Slices;
 	}
+
+	// A runtime source supplies a contiguous range in the same order as raw VTEX mips.
+	// The omitted coarser levels must be copied from the current image before publication.
+	int packedBytes;
+	internal static TextureFile FromMips( int width, int height, int mips, Format format, int tail, int top, int end,
+		byte[] data, ContentBuffer rental = default )
+	{
+		var file = new TextureFile
+		{
+			Width = width,
+			Height = height,
+			Depth = 1,
+			Slices = 1,
+			Mips = mips,
+			Dimension = TextureDimension.Texture2D,
+			Format = format,
+			TopMip = top,
+			TailTop = tail,
+			MipData = new byte[mips][],
+			mipOffsets = new int[mips],
+			Pooled = !rental.IsNull
+		};
+		if ( file.Pooled )
+		{
+			file.pooledMips = new ContentBuffer[mips];
+			file.pooledMips[top] = rental;
+		}
+		int offset = rental.Offset;
+		for ( int mip = end - 1; mip >= top; mip-- )
+		{
+			file.MipData[mip] = data;
+			file.mipOffsets[mip] = offset;
+			offset = checked(offset + file.MipBytes( mip ));
+		}
+		if ( offset - rental.Offset != (file.Pooled ? rental.Length : data.Length) ) throw new InvalidDataException( "Unexpected mip data size." );
+		if ( !file.Pooled ) file.packedBytes = data.Length;
+		return file;
+	}
+
+	internal static TextureFile ReadTail( ReadOnlySpan<byte> prefix ) => Read( prefix, Tail, false, default, int.MaxValue, hash: true );
 
 	/// <summary>Read a texture from its <c>.vtex_c</c> bytes.</summary>
 	public static TextureFile Read( byte[] data ) => Read( data, 0 );

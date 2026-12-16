@@ -389,6 +389,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( !started || gpu.IsLost ) return;
 
 		services.BeginFrameServices();
+		PublishCopies();
 		TimeFrame();
 		if ( frame % PipelineCacheSaveFrames == 0 ) FlushPipelineCache();
 	}

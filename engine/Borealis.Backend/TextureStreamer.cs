@@ -39,6 +39,38 @@ internal sealed class StreamedTexture
 	/// </summary>
 	public long ResidentHash { get; set; }
 	public ContentFiles Content { get; }
+
+	// A runtime source is immutable over this stream's lifetime. Only the engine texture
+	// owns its callback, so a callback capturing that texture cannot root its own backing.
+	internal WeakReference<Func<int, int, TextureFile>> Reader;
+
+	internal volatile bool SourceClosed;
+	internal int ReaderFailures, SkipWindows;
+	// A view can keep the image alive after its owner gives it up.
+	internal volatile bool Detached;
+
+	internal TextureFile ReadMip( int level ) => Reader is null
+		? TextureStreamer.ReadMips( Content, Path, level )
+		: ReadRange( level, level + 1 );
+
+	internal TextureFile ReadRange( int top, int end )
+	{
+		if ( Detached || (SourceClosed && top < TailTop) ) return null;
+		try
+		{
+			if ( Reader.TryGetTarget( out var read ) && read( top, Math.Min( end, Mips ) ) is { } file ) return file;
+		}
+		catch ( Exception e ) when ( e is IOException or InvalidDataException )
+		{
+			return null; // Retry at the next recheck.
+		}
+		catch ( ObjectDisposedException )
+		{
+			// No later retry can reopen this source. Keep the resident image usable.
+		}
+		SourceClosed = true;
+		return null;
+	}
 	public string Path { get; }
 	public int Mips { get; }
 	public int TailTop { get; }
@@ -127,7 +159,7 @@ internal sealed class StreamedTexture
 	internal long UnreadableLength = -1;
 
 	/// <summary>The finest mip a build may start from: what it wants, coarser than any it couldn't read.</summary>
-	public int Reachable => Math.Max( Wanted, Unreadable + 1 );
+	public int Reachable => SourceClosed || Detached ? ResidentTop : Math.Max( Wanted, Unreadable + 1 );
 
 	/// <summary>The finest mip it wants: what was asked for lately, or its tail, no finer than <see cref="Coarsest"/>.</summary>
 	public int Wanted => Pinned ? 0 : Math.Max( Math.Min( Math.Min( Asked, AskedBefore ), TailTop ), Coarsest );
@@ -376,9 +408,10 @@ internal sealed class TextureStreamer
 	readonly List<TextureHandle> keptImages = new();
 
 	/// <summary>Keep a texture made from a file's tail (or more) streaming, from the next <see cref="Update"/>. Any thread.</summary>
-	public StreamedTexture Add( BackendTexture texture, ContentFiles content, string path, TextureFile file )
+	public StreamedTexture Add( BackendTexture texture, ContentFiles content, string path, TextureFile file, Func<int, int, TextureFile> read = null )
 	{
 		var streamed = new StreamedTexture( texture, content, path, file );
+		if ( read is not null ) streamed.Reader = new( read );
 		added.Enqueue( streamed );
 		return streamed;
 	}
@@ -504,7 +537,7 @@ internal sealed class TextureStreamer
 	/// Whether a texture's new image of mips from <paramref name="top"/> may still be swapped in: asked by the device on the
 	/// thread that begins frames, so only what's safe to read there (its pin, the cap, its fixed sizes).
 	/// </summary>
-	Func<bool> PublishFor( StreamedTexture texture, int top ) => () => texture.Pinned || top >= texture.CoarsestFor( MaxSide );
+	Func<bool> PublishFor( StreamedTexture texture, int top ) => () => !texture.Detached && (texture.Pinned || top >= texture.CoarsestFor( MaxSide ));
 
 	// Restore the previous residency if a tighter cap cancels a pending swap.
 	void WithdrawCapped( bool capped )
@@ -795,7 +828,9 @@ internal sealed class TextureStreamer
 			long length = -1;
 			try
 			{
-				file = ReadMips( build.Texture.Content, build.Texture.Path, build.Top, ref build.Texture.Source, out length, build.UndecodedFrom );
+				file = build.Texture.Reader is not null
+					? build.Texture.ReadRange( build.Top, build.UndecodedFrom )
+					: ReadMips( build.Texture.Content, build.Texture.Path, build.Top, ref build.Texture.Source, out length, build.UndecodedFrom );
 
 				// Between the read and the failure being noted: where a download that completes meanwhile would be seen if the
 				// failure looked the file up afresh
@@ -811,7 +846,7 @@ internal sealed class TextureStreamer
 			if ( file is null || file.TopMip != build.Top ) return file;
 
 			// If the file changed, decode mips that cannot be copied on the worker so malformed data fails this read.
-			if ( build.UndecodedFrom < file.Mips && file.ContentHash( build.UndecodedFrom ) != build.Texture.ResidentHash )
+			if ( build.Texture.Reader is null && build.UndecodedFrom < file.Mips && file.ContentHash( build.UndecodedFrom ) != build.Texture.ResidentHash )
 			{
 				try
 				{
@@ -874,7 +909,7 @@ internal sealed class TextureStreamer
 			if ( !build.Read.IsCompleted ) continue;
 
 			var texture = build.Texture;
-			if ( !texture.Pinned && build.Top < texture.Coarsest )
+			if ( texture.Detached || (!texture.Pinned && build.Top < texture.Coarsest) )
 			{
 				Drop( build, i-- );
 				continue;
@@ -920,7 +955,15 @@ internal sealed class TextureStreamer
 				build.NextMip = file.Mips - 1;
 
 				// Growing: the mips it holds are copied from its image on the GPU, not decoded and written from the file again
-				if ( CopyResidentMips && build.Top < texture.ResidentTop && HoldsResidentMips( gpu, texture, file ) )
+				bool copy = CopyResidentMips && build.Top < texture.ResidentTop && HoldsResidentMips( gpu, texture, file );
+				if ( texture.Reader is not null && build.UndecodedFrom < file.Mips && (!copy || build.UndecodedFrom != texture.ResidentTop) )
+				{
+					// A pending swap, withdrawal or policy change invalidated the planned copy.
+					// Discard the partial build. The next worker can read the complete range.
+					Drop( build, i-- );
+					continue;
+				}
+				if ( copy )
 				{
 					var held = file.Mips - texture.ResidentTop;
 					CopiedBytes += gpu.CopyMips( texture.Texture.Handle, texture.Texture.Layout, 0, build.Image, texture.ResidentTop - build.Top, held );
@@ -977,7 +1020,11 @@ internal sealed class TextureStreamer
 			unpublished[texture] = snapshot;
 			ResidentBytes += build.Bytes - texture.ResidentBytes;
 			build.LetGo();
-			if ( build.Top < texture.ResidentTop ) texture.LastNeededTime = System.Diagnostics.Stopwatch.GetTimestamp();
+			if ( build.Top < texture.ResidentTop )
+			{
+				texture.LastNeededTime = System.Diagnostics.Stopwatch.GetTimestamp();
+				if ( texture.Unreadable < 0 ) texture.ReaderFailures = 0;
+			}
 			texture.ResidentTop = build.Top;
 			texture.ResidentBytes = build.Bytes;
 			texture.ResidentHash = file.ContentHash( build.Top );
@@ -1012,7 +1059,7 @@ internal sealed class TextureStreamer
 	static bool HoldsResidentMips( Device gpu, StreamedTexture texture, TextureFile file )
 	{
 		// The file stores what the image holds: not rebuilt since (same size and format, other pixels), nor unknown
-		if ( texture.ResidentHash == 0 || texture.ResidentHash != file.ContentHash( texture.ResidentTop ) ) return false;
+		if ( texture.Reader is null && (texture.ResidentHash == 0 || texture.ResidentHash != file.ContentHash( texture.ResidentTop )) ) return false;
 		var handle = texture.Texture.Handle;
 		if ( !texture.Texture.IsValid || texture.Texture.Layout == ImageLayout.Undefined || gpu.IsReplacing( handle ) ) return false;
 		var info = gpu.InfoOf( handle );
@@ -1043,10 +1090,22 @@ internal sealed class TextureStreamer
 		var top = build.BadHeldMip ? build.UndecodedFrom : build.Top;
 		texture.Unreadable = Math.Max( texture.Unreadable, top );
 		(texture.UnreadableFile, texture.UnreadableLength) = (build.ReadFrom, build.ReadLength);
-		if ( !unreadable.Contains( texture ) ) unreadable.Add( texture );
+		if ( !texture.SourceClosed && !unreadable.Contains( texture ) ) unreadable.Add( texture );
 		ReadFailures++;
-		if ( !reportedUnreadable.Add( texture.Path ) ) return;
-		Console.Error.WriteLine( $"Borealis.Vulkan: streaming {texture.Path}: its file can't give mips from {top}; it keeps the mips it has" );
+		var name = texture.Path;
+		if ( texture.Reader is not null )
+		{
+			// Retry after 1, 2, 4, ... windows. A bad archive stays recoverable without
+			// being reopened every window. A coarser fallback doesn't clear the delay.
+			texture.SkipWindows = (1 << texture.ReaderFailures) - 1;
+			texture.ReaderFailures = Math.Min( texture.ReaderFailures + 1, 6 );
+			if ( texture.ReaderFailures > 1 ) return;
+
+			// Keep anonymous sources distinct without retaining their names after disposal.
+			if ( name is null or "runtime" or "unnamed" ) name = $"runtime {texture.Texture.Width}x{texture.Texture.Height} #{texture.GetHashCode():x}";
+		}
+		else if ( !reportedUnreadable.Add( name ) ) return;
+		Console.Error.WriteLine( $"Borealis.Vulkan: streaming {name}: its source can't give mips from {top}; it keeps the mips it has" );
 	}
 
 	readonly HashSet<string> reportedUnreadable = new( StringComparer.OrdinalIgnoreCase );
@@ -1059,7 +1118,7 @@ internal sealed class TextureStreamer
 	int recheckCount;
 	Task<bool> recheck;
 
-	/// <summary>Textures whose finer mips were tried again because their file changed after a read of it failed, so far.</summary>
+	/// <summary>Retries after a file changed or a runtime reader's backoff elapsed.</summary>
 	public int UnreadableRetried { get; private set; }
 
 	/// <summary>Called on the worker once a build has read its file (the file it read), for the tests to change it then.</summary>
@@ -1128,12 +1187,22 @@ internal sealed class TextureStreamer
 		}
 
 		if ( unreadable.Count == 0 || now % (uint)Math.Max( WindowFrames, 1 ) != 0 || recheck is { IsCompleted: false } ) return;
-		unreadable.RemoveAll( static texture => texture.Forgotten || texture.Unreadable < 0 );
-		if ( unreadable.Count == 0 ) return;
-		if ( rechecking.Length < unreadable.Count ) rechecking = new StreamedTexture[unreadable.Count * 2];
-		unreadable.CopyTo( rechecking );
-		recheckCount = unreadable.Count;
-		recheck = BackendDevice.Read( RecheckFiles, this );
+		unreadable.RemoveAll( static texture => texture.Forgotten || texture.SourceClosed || texture.Unreadable < 0 );
+		recheckCount = 0;
+		foreach ( var texture in unreadable )
+		{
+			if ( texture.Reader is { } reader )
+			{
+				// Runtime readers have no file to stat. Only the actual read needs a worker.
+				if ( texture.SkipWindows > 0 ) texture.SkipWindows--;
+				else if ( reader.TryGetTarget( out _ ) ) readable.Enqueue( texture );
+				continue;
+			}
+
+			if ( rechecking.Length <= recheckCount ) Array.Resize( ref rechecking, unreadable.Count * 2 );
+			rechecking[recheckCount++] = texture;
+		}
+		if ( recheckCount > 0 ) recheck = BackendDevice.Read( RecheckFiles, this );
 	}
 
 	/// <summary>Builds whose file couldn't be read so far.</summary>
@@ -1240,7 +1309,7 @@ internal sealed class TextureStreamer
 		candidates.Clear();
 		foreach ( var texture in textures )
 		{
-			if ( texture.Building is null && !texture.Pinned && texture.ResidentTop < texture.TailTop ) candidates.Add( texture );
+			if ( !texture.Detached && texture.Building is null && !texture.Pinned && texture.ResidentTop < texture.TailTop ) candidates.Add( texture );
 		}
 
 		candidates.Sort( static ( a, b ) =>
@@ -1257,7 +1326,7 @@ internal sealed class TextureStreamer
 		foreach ( var texture in candidates )
 		{
 			if ( available >= 0 || builds.Count >= BuildsAtOnce ) break;
-			var top = texture.ResidentTop < texture.Wanted ? texture.Wanted : texture.ResidentTop + 1;
+			var top = texture.SourceClosed ? texture.TailTop : Math.Max( texture.Wanted, texture.ResidentTop + 1 );
 			var bytes = texture.BytesFrom( top );
 			available += texture.ResidentBytes - bytes;
 			StartBuild( texture, top, bytes );
@@ -1368,7 +1437,9 @@ internal sealed class TextureStreamer
 
 	void StartBuild( StreamedTexture texture, int top, long bytes )
 	{
-		var build = new Build { Texture = texture, Top = top, Bytes = bytes, Gpu = device.Gpu, Uploads = device.Uploads, UndecodedFrom = CopyResidentMips && top < texture.ResidentTop ? texture.ResidentTop : int.MaxValue };
+		if ( texture.Detached ) return;
+		var copy = CopyResidentMips && top < texture.ResidentTop && (texture.Reader is null || !device.Gpu.IsReplacing( texture.Texture.Handle ));
+		var build = new Build { Texture = texture, Top = top, Bytes = bytes, Gpu = device.Gpu, Uploads = device.Uploads, UndecodedFrom = copy ? texture.ResidentTop : int.MaxValue };
 		BuildsStarted++;
 		build.Read = BackendDevice.Read( Build.ReadFile, build );
 		texture.Building = build;

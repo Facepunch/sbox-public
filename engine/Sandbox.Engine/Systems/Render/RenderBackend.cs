@@ -137,6 +137,28 @@ internal abstract class RenderBackend : IBufferDevice
 					stored = ImageFormat.RGBA8888;
 				}
 
+				// BC2 and BC3 store identical colour blocks. The image loader handles BC3, so
+				// decode the colour that way and replace its alpha with BC2's explicit nibbles.
+				if ( stored == ImageFormat.DXT3 )
+				{
+					decoded = ArrayPool<byte>.Shared.Rent( decodedWidth * decodedHeight * 4 );
+					fixed ( byte* src = bytes )
+					fixed ( byte* dst = decoded )
+					{
+						if ( !ImageLoader.ConvertImageFormat( (IntPtr)src, ImageFormat.DXT5, (IntPtr)dst, ImageFormat.RGBA8888, decodedWidth, decodedHeight, 0, decodedWidth * 4 ) ) return false;
+					}
+
+					for ( int y = 0; y < decodedHeight; y++ )
+						for ( int x = 0; x < decodedWidth; x++ )
+						{
+							int block = ((y / 4) * (decodedWidth / 4) + x / 4) * 16;
+							int alpha = bytes[block + (y % 4) * 2 + (x % 4) / 2] >> ((x % 2) * 4);
+							decoded[(y * decodedWidth + x) * 4 + 3] = (byte)((alpha & 15) * 17);
+						}
+					bytes = decoded;
+					stored = ImageFormat.RGBA8888;
+				}
+
 				if ( stored != format )
 				{
 					converted = ArrayPool<byte>.Shared.Rent( decodedWidth * decodedHeight * pixel );
