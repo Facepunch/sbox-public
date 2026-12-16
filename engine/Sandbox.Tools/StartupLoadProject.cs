@@ -347,6 +347,9 @@ static class StartupLoadProject
 		options.SingleThreaded = false;
 		options.ConsoleOutput = false;
 
+		// Start every compile so they share the compile threads, then finish them in order
+		var compiles = gr.Select( x => ShaderCompile.Compile( x.SourcePath, x.Asset.RelativePath, options, default ) ).ToArray();
+
 		FastTimer timer = FastTimer.StartNew();
 		for ( int i = 0; i < gr.Length; i++ )
 		{
@@ -356,7 +359,7 @@ static class StartupLoadProject
 			StepProgress( (float)i / gr.Length );
 
 			ShaderUpgrade.WarnIfLegacy( sourcePath, asset.RelativePath );
-			var result = await ShaderCompile.Compile( sourcePath, asset.RelativePath, options, default );
+			var result = await compiles[i];
 			if ( !result.Success ) ShaderCompiles.Failed( sourcePath, result );
 
 			// A device of its own (Borealis.Vulkan) may already hold the compile this replaced. Not mat_reloadshaders: native reads
