@@ -16,6 +16,12 @@ public interface IScenePhysicsEvents : ISceneEvent<IScenePhysicsEvents>
 	/// </summary>
 	void PostPhysicsStep() { }
 
+	internal static void PostStep()
+	{
+		var scene = Game.ActiveScene;
+		if ( scene.IsValid() ) scene.RunBodyEvent( null, static ( listener, _ ) => listener.PostPhysicsStep() );
+	}
+
 	/// <summary>
 	/// Called when a rigidbody goes out of bounds.
 	/// </summary>

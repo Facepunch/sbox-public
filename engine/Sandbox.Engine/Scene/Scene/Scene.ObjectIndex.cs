@@ -28,7 +28,7 @@ public partial class Scene : GameObject
 	internal HashSetEx<Component> fixedUpdateComponents = new();
 	internal HashSetEx<Component> preRenderComponents = new();
 
-	// Rigidbody needs PrePhysicsStep, but its sleep and out-of-bounds callbacks are empty.
+	// Rigidbody only implements PrePhysicsStep. Skip it for post-step, sleep and out-of-bounds events.
 	readonly HashSetEx<IScenePhysicsEvents> bodyEventListeners = new();
 
 	// Per-type cache: maps a concrete type to the flat array of all indexable types

@@ -146,7 +146,7 @@ sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 		// Called after the positions of everything are updated, because I assume that people are going to want
 		// to access those positions and do shit with them.
 		//
-		IScenePhysicsEvents.Post( x => x.PostPhysicsStep() );
+		IScenePhysicsEvents.PostStep();
 	}
 
 	void OnIntersectionStart( Collision c )

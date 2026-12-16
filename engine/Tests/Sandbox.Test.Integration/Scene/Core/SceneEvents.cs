@@ -18,6 +18,35 @@ public class SceneEventTest
 		public void Poke() => Pokes++;
 	}
 
+	public class PhysicsReceiver : Component, IScenePhysicsEvents
+	{
+		public int Steps;
+		public void PostPhysicsStep() => Steps++;
+	}
+
+	[TestMethod]
+	public void PhysicsEventsSkipRigidbodiesAndTrackEnabledListeners()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var body = scene.CreateObject().Components.Create<Rigidbody>();
+		var receiver = scene.CreateObject().Components.Create<PhysicsReceiver>();
+		Assert.IsTrue( scene.GetAll<IScenePhysicsEvents>().Contains( body ) );
+
+		var dispatchedToBody = false;
+		scene.RunBodyEvent( null, ( listener, _ ) => dispatchedToBody |= listener is Rigidbody );
+		Assert.IsFalse( dispatchedToBody );
+
+		receiver.Enabled = false;
+		IScenePhysicsEvents.PostStep();
+		Assert.AreEqual( 0, receiver.Steps );
+
+		receiver.Enabled = true;
+		IScenePhysicsEvents.PostStep();
+		Assert.AreEqual( 1, receiver.Steps );
+	}
+
 	/// <summary>
 	/// Scene.RunEvent reaches every enabled component implementing the interface,
 	/// and skips disabled ones by default.

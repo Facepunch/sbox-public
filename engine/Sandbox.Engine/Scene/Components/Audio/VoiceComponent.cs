@@ -252,18 +252,15 @@ public class Voice : Component
 
 	internal void UpdateSound()
 	{
-		// Lipsync analysis is expensive, only run it when something consumes the result.
-		// Applied every frame so toggling LipSync or late binding a Renderer affects the live voice.
-		if ( LipSync && (Renderer.IsValid() || lipSyncRequested < 1.0f) )
-		{
-			_lipSync ??= new LipSyncContext();
-		}
-		else
-		{
+		var needsLipSync = LipSync && (Renderer.IsValid() || lipSyncRequested < 1.0f);
+		if ( !needsLipSync )
 			ReleaseLipSync();
-		}
 
 		if ( SoundHandle is not { IsValid: true } sound ) return;
+
+		// Creating a context is expensive. Wait for playback and reuse it between speech bursts.
+		if ( needsLipSync )
+			_lipSync ??= new LipSyncContext();
 
 		sound.TargetMixer = TargetMixer;
 		sound.Distance = Distance;

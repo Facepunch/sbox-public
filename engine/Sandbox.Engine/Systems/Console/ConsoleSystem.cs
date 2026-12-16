@@ -73,6 +73,11 @@ public static partial class ConsoleSystem
 		//
 		if ( IGameInstanceDll.Current is { } dll && dll.TryGetReplicatedVarValue( convarName, out var replicatedValue ) )
 		{
+			// The JIT folds these casts for concrete value types, avoiding a boxed result on every read.
+			if ( typeof( T ) == typeof( float ) ) return (T)(object)replicatedValue.ToFloat();
+			if ( typeof( T ) == typeof( bool ) ) return (T)(object)replicatedValue.ToBool();
+			if ( typeof( T ) == typeof( int ) ) return (T)(object)replicatedValue.ToInt();
+
 			return (T)replicatedValue.ToType( typeof( T ) );
 		}
 

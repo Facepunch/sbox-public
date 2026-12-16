@@ -296,6 +296,7 @@ public class NetworkTest
 	[DataRow( NetworkFlags.NoPositionSync )]
 	[DataRow( NetworkFlags.NoRotationSync )]
 	[DataRow( NetworkFlags.NoScaleSync )]
+	[DataRow( NetworkFlags.NoTransformSync )]
 	public void ProxyKeepsUnsyncedComponentLocal( NetworkFlags flags )
 	{
 		Assert.IsNotNull( TypeLibrary.GetType<ModelRenderer>(), "TypeLibrary hasn't been given the game assembly" );

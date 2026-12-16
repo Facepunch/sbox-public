@@ -198,18 +198,13 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	/// </summary>
 	internal void PositionRendererBonesFromPhysics()
 	{
-		var rootBody = GetComponentInChildren<Rigidbody>( true, true );
-
-		if ( Scene.IsEditor )
+		if ( Scene.IsEditor || !IgnoreRoot )
 		{
-			if ( rootBody.IsValid() && rootBody.PhysicsBody.MotionEnabled )
+			var rootBody = GetComponentInChildren<Rigidbody>( true, true );
+			if ( rootBody.IsValid() && (Scene.IsEditor ? rootBody.PhysicsBody.MotionEnabled : rootBody.MotionEnabled) )
 			{
 				WorldTransform = rootBody.WorldTransform;
 			}
-		}
-		else if ( !IgnoreRoot && rootBody.IsValid() && rootBody.MotionEnabled )
-		{
-			WorldTransform = rootBody.WorldTransform;
 		}
 
 		if ( !Renderer.IsValid() )

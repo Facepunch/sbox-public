@@ -68,7 +68,7 @@ sealed partial class ScenePhysics2dSystem : GameObjectSystem<ScenePhysics2dSyste
 			rb.UpdateTransformFromBody();
 		}
 
-		IScenePhysicsEvents.Post( x => x.PostPhysicsStep() );
+		IScenePhysicsEvents.PostStep();
 	}
 
 	void UpdateKeyframeTransforms()

@@ -25,6 +25,7 @@ public sealed partial class Model : Resource
 		this.Name = name;
 		this.procedural = procedural;
 		_animationGraph = new( LoadAnimationGraph );
+		_poseBoxes = new( LoadPoseBoxes );
 
 		RegisterWeakResourceId( Name, native.GetGuid() );
 	}
@@ -61,6 +62,7 @@ public sealed partial class Model : Resource
 		_physics?.Dispose();
 		_physics = default;
 		_physicsBounds = null;
+		_poseBoxes = new( LoadPoseBoxes );
 
 		_morphs?.Dispose();
 		_morphs = null;
