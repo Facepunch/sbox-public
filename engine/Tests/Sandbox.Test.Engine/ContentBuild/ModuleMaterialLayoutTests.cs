@@ -55,5 +55,29 @@ public class ModuleMaterialLayoutTests
 		StringAssert.Contains( material, "VSInputSignature", "the material records its vertex inputs" );
 	}
 
+	/// <summary>
+	/// A material's <c>ToolAttributes</c> are in its compiled file's edit info, where the mapping tools look its hotspot
+	/// rectangles up (<c>Asset.FindStringEditInfo( "SubrectDefinition" )</c>).
+	/// </summary>
+	[TestMethod]
+	public void MaterialsKeepTheirToolAttributes()
+	{
+		using var fx = new ContentFixture();
+		var root = new ContentRoot( fx.Mod, fx.Root, Path.Combine( fx.Parent, "state" ) );
+		fx.Write( "materials/hs.vmat", "Layer0\n{\n\tshader \"shaders/complex.shader\"\n\tToolAttributes\n\t{\n\t\tSubrectDefinition \"materials/hs.rect\"\n\t}\n}\n" );
+
+		var compiler = CompilerWorkerTests.Compiler( [root] );
+		try
+		{
+			var report = ContentBuilder.Build( new BuildRequest { Roots = [root], MaxJobs = 1 }, compiler );
+			Assert.IsTrue( report.Success, report.Log.ToString() );
+		}
+		finally { compiler.Finished(); }
+
+		var material = System.Text.Encoding.Latin1.GetString( fx.Read( "materials/hs.vmat_c" ) );
+		StringAssert.Contains( material, "SubrectDefinition" );
+		StringAssert.Contains( material, "materials/hs.rect" );
+	}
+
 	static string Fields( MeshVertexBuffer vertices ) => string.Join( ", ", vertices.Fields.Select( f => $"{f.Semantic}{f.SemanticIndex}:{f.Format}" ) );
 }
