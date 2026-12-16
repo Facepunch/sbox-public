@@ -86,8 +86,14 @@ public sealed class WebSurface : IDisposable
 			}
 
 			htmlInitialized = true;
-			return SteamNative.HtmlSurface.CreateBrowser( "Mozilla/5.0 (Linux; U; X11; en-US; Facepunch Sandbox; ) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.121 Safari/537.36" );
+			return CreateBrowser( SteamNative.HtmlSurface.CreateBrowser );
 		}
+	}
+
+	internal static ulong CreateBrowser( Func<string, ulong> createBrowser )
+	{
+		// Steam embeds this product name in its own User-Agent.
+		return createBrowser( "Facepunch Sandbox" );
 	}
 
 	async Task CreateAsync()

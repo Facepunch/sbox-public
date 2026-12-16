@@ -6,6 +6,19 @@ namespace WebTests;
 public class WebSurfaceTest
 {
 	[TestMethod]
+	public void CreateBrowserPassesOnlyProductNameToSteam()
+	{
+		string userAgent = null;
+		WebSurface.CreateBrowser( value =>
+		{
+			userAgent = value;
+			return 1;
+		} );
+
+		Assert.AreEqual( "Facepunch Sandbox", userAgent );
+	}
+
+	[TestMethod]
 	[DataRow( "http://google.com", true )]
 	[DataRow( "https://google.com", true )]
 	[DataRow( "https://api.google.com", true )]
