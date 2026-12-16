@@ -518,10 +518,13 @@ public sealed partial class BakedLightmap : ISceneCompile
 		attributes.SetCombo( "D_STAGE", 2 );
 		attributes.Set( "LuxelSize", luxelSize );
 
-		for ( int i = 0; i < placed.Length; i += 1 << 20 )
+		// Dispatches past the 2s Windows driver timeout lose the device, so go in small pieces, reading back to wait for each
+		var gpuSync = new Vector4[1];
+		for ( int i = 0; i < placed.Length; i += 1 << 18 )
 		{
 			attributes.Set( "LuxelOffset", i );
-			shader.Dispatch( Math.Min( 1 << 20, placed.Length - i ), 1, 1 );
+			shader.Dispatch( Math.Min( 1 << 18, placed.Length - i ), 1, 1 );
+			strengthBuffer.GetData( gpuSync.AsSpan() );
 		}
 
 		// A luxel's lights never change from here, so their textures are made now, as the bytes they're saved as
@@ -555,20 +558,11 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		attributes.SetCombo( "D_STAGE", 0 );
 
-		var frame = new System.Diagnostics.Stopwatch();
 		var previewed = System.Diagnostics.Stopwatch.StartNew();
 
-		// The editor's own frame, which a heavy scene can take well past any fixed limit just to draw
-		var idle = double.MaxValue;
-		for ( int i = 0; i < 4; i++ )
-		{
-			frame.Restart();
-			await System.Threading.Tasks.Task.Delay( 1, cancel.Token );
-			idle = Math.Min( idle, frame.Elapsed.TotalMilliseconds );
-		}
-
-		// Luxels traced a frame: more while tracing adds under 16ms to the editor's frame, fewer when it adds more
+		// Luxels traced a frame: more while the main thread waits under 16ms on the GPU, fewer when it waits more, and fast past 100ms
 		var budget = 1 << 14;
+		var gpu = new System.Diagnostics.Stopwatch();
 		int pass = 0, next = 0;
 
 		// What's traced so far into the textures, every luxel each time
@@ -598,6 +592,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		while ( pass < (int)Quality )
 		{
 			var previousPass = pass;
+			gpu.Restart();
 			for ( var traced = 0; traced < budget && pass < (int)Quality; )
 			{
 				var count = Math.Min( budget - traced, placed.Length - next );
@@ -612,13 +607,16 @@ public sealed partial class BakedLightmap : ISceneCompile
 				pass++;
 			}
 
+			strengthBuffer.GetData( gpuSync.AsSpan() );
+			gpu.Stop();
+
 			if ( pass != previousPass )
 				Report( $"Tracing · {pass:n0} of {(int)Quality:n0} passes", pass );
 
 			// Not Component.Task, which waits on scene time
-			frame.Restart();
 			await System.Threading.Tasks.Task.Delay( 1, cancel.Token );
-			budget = Math.Clamp( (int)(budget * (frame.Elapsed.TotalMilliseconds > idle + 16 ? 0.7f : 1.25f)), 1 << 12, 1 << 22 ) & ~63;
+			var scale = gpu.Elapsed.TotalMilliseconds > 100 ? 0.5f : gpu.Elapsed.TotalMilliseconds > 16 ? 0.7f : 1.25f;
+			budget = Math.Clamp( (int)(budget * scale), 1 << 12, 1 << 22 ) & ~63;
 
 			// Four times a second is live enough
 			if ( previewed.ElapsedMilliseconds < 250 ) continue;
