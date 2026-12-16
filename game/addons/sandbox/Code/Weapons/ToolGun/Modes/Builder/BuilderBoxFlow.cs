@@ -93,7 +93,7 @@ internal sealed class BuilderBoxFlow : BuilderFlow
 			_heightFollowsAim = true;
 			_height = Math.Clamp( aligned, -BuilderShapeKey.MaxSize, BuilderShapeKey.MaxSize );
 		}
-		else if ( !_heightFollowsAim || BuilderPlacement.TryGetHeight( center, _plane.Normal, eyes, out aimed ) )
+		else if ( !_heightFollowsAim || BuilderPlacement.TryGetHeight( _plane, _footprintStart, _footprintEnd, eyes, out aimed ) )
 		{
 			var height = Tool.OffGrid ? aimed : aimed.SnapToGrid( grid );
 
