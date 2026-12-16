@@ -1109,6 +1109,7 @@ public class ShadowCacheTests
 	[TestMethod]
 	public void CamerasWithOtherTagsKeepTheirOwnShadows() => WithoutUpdates( () =>
 	{
+		using var clock = FreezeTime();
 		var viewer = new StringToken( "viewer" ).Value;
 		var ui = new StringToken( "ui" ).Value;
 		var world = new RenderWorld();

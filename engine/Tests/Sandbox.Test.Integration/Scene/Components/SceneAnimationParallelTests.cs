@@ -158,25 +158,34 @@ public class SceneAnimationParallelTests
 	{
 		if ( JobDispatcher.Workers.Count == 0 ) Assert.Inconclusive( "No workers to run in parallel on." );
 
+		// Use the motion check to load the model and graph and exercise the full
+		// animation path before either side of the exact comparison.
+		var nextFrame = RunCrowd( 1, 21 );
 		var serial = RunCrowd( 1, 20 );
 		var parallel = RunCrowd( JobDispatcher.Workers.Count + 1, 20 );
 
 		Assert.AreEqual( serial.Count, parallel.Count, "The same objects and bones" );
+		Assert.AreEqual( serial.Count, nextFrame.Count, "The same objects and bones on the next frame" );
 
 		var moved = false;
 		for ( int i = 0; i < serial.Count; i++ )
 		{
 			var a = serial[i];
 			var b = parallel[i];
-			Assert.IsTrue( Same( a, b ), $"Transform {i} differs: serial {a}, parallel {b}" );
+			if ( !Same( a, b ) )
+				Assert.Fail( $"Transform {i} differs: serial {Describe( a )}, parallel {Describe( b )}" );
 		}
 
-		var again = RunCrowd( 1, 21 );
 		for ( int i = 0; i < serial.Count && !moved; i++ )
-			moved = serial[i].Position.Distance( again[i].Position ) > 0.001f;
+			moved = serial[i].Position.Distance( nextFrame[i].Position ) > 0.001f;
 
 		Assert.IsTrue( moved, "The crowd should be animating" );
 	}
+
+	static string Describe( Transform t ) =>
+		$"pos {t.Position.x:R},{t.Position.y:R},{t.Position.z:R} " +
+		$"rot {t.Rotation.x:R},{t.Rotation.y:R},{t.Rotation.z:R},{t.Rotation.w:R} " +
+		$"scale {t.Scale.x:R},{t.Scale.y:R},{t.Scale.z:R}";
 
 	/// <summary>
 	/// One walking human's world bones after some frames on one thread, alone or updated after other humans of the same model
