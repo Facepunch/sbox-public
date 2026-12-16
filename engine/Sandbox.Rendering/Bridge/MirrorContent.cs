@@ -644,7 +644,10 @@ internal static class MirrorContent
 		if ( drawn.Width != texture.Width || drawn.Height != texture.Height || drawn.Mips != Math.Max( texture.Mips, 1 ) ) return false;
 		// The engine backend maps all of its camera stencil formats onto the same device depth format.
 		var format = texture.ImageFormat.HasCameraStencil() ? TextureFormat.D32FS8 : Source2Formats.From( texture.ImageFormat );
-		return drawn.Samples == Source2Formats.Samples( texture.MultisampleType ) && drawn.Format == format;
+		var samples = RenderBackend.Default is BorealisVulkanRenderBackend borealis
+			? Source2Formats.Samples( borealis.BestMultisampleType( texture.MultisampleType ) )
+			: Source2Formats.Samples( texture.MultisampleType );
+		return drawn.Samples == samples && drawn.Format == format;
 	}
 
 	/// <summary>

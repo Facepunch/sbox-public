@@ -663,7 +663,7 @@ internal sealed partial class SceneBridge
 		state.System.MayFinishLater = child;
 
 		var size = new Vector2Int( target.Width, target.Height );
-		var samples = depthTarget is null ? 1 : Source2Formats.Samples( depthTarget.MultisampleType );
+		var samples = depthTarget is null ? 1 : Source2Formats.Samples( Graphics.BestMultisampleType( depthTarget.MultisampleType ) );
 		var useIntermediate = !format.IsFloat();
 		var renderFormat = useIntermediate ? TextureFormat.RGBA16161616F : format;
 		var depthFormat = depthTarget is null ? state.System.DepthFormat : TextureFormat.D32FS8;
