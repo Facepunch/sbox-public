@@ -210,6 +210,10 @@ public partial class MenuSystem : IMenuSystem
 		if ( !isOurs )
 			return;
 
+		// Switching games on the platform menu loads under its own veil, carry on with whatever's playing
+		if ( PlatformMenu.IsSwitching )
+			return;
+
 		bool isLoading = LoadingScreen.IsVisible && (IGameInstance.Current is null || IGameInstance.Current.IsLoading);
 		bool isInGame = IGameInstance.Current is not null;
 

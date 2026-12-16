@@ -1,0 +1,95 @@
+@import "/UI/Theme.scss";
+
+@mixin component-theme
+{
+    .dropdown-popup.popup-panel.limits-players
+    {
+        max-height: 320px;
+        overflow-y: scroll;
+    }
+
+    LimitsPage
+    {
+        flex-direction: column;
+
+        .list-entry
+        {
+            .expand
+            {
+                flex-shrink: 0;
+                font-size: 20px;
+                color: $ui-text-label;
+            }
+
+            &.open
+            {
+                background-color: $ui-blue-soft;
+
+                .list-entry-name
+                {
+                    color: $ui-text-strong;
+                }
+            }
+        }
+
+        .limits
+        {
+            flex-direction: column;
+            flex-shrink: 0;
+            margin-top: 4px;
+        }
+
+        .limit
+        {
+            position: relative;
+            flex-direction: row;
+            align-items: center;
+            flex-shrink: 0;
+            min-height: 28px;
+            padding: 0px 8px;
+            margin-bottom: 2px;
+            background-color: $ui-catalog-surface;
+            border-radius: $ui-menu-radius;
+            overflow: hidden;
+            font-size: $ui-settings-font;
+
+            // how much of the limit is used, behind the text
+            .limit-bar
+            {
+                position: absolute;
+                left: 0px;
+                top: 0px;
+                bottom: 0px;
+                background-color: $ui-blue-soft;
+            }
+
+            .limit-name
+            {
+                flex-grow: 1;
+                color: $ui-text;
+                text-transform: capitalize;
+            }
+
+            .limit-count
+            {
+                flex-shrink: 0;
+                color: $ui-text-label;
+            }
+
+            &.full
+            {
+                .limit-bar
+                {
+                    background-color: rgba( $ui-danger, 0.2 );
+                }
+
+                .limit-count
+                {
+                    color: $ui-danger;
+                }
+            }
+        }
+    }
+}
+
+@import "/UI/Theme/Apply.scss";

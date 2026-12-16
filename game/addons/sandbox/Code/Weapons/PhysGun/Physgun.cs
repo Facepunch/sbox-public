@@ -387,7 +387,7 @@ public partial class Physgun : Local.IPlayerEvents
 
 			if ( Input.Pressed( "reload" ) )
 			{
-				UnfreezeAll( _state.Body );
+				TryUnfreezeAll( _state.Body );
 				Input.Clear( "reload" );
 			}
 
@@ -487,7 +487,7 @@ public partial class Physgun : Local.IPlayerEvents
 		}
 		else if ( Input.Pressed( "reload" ) && _stateHovered.IsValid() )
 		{
-			UnfreezeAll( _stateHovered.Body );
+			TryUnfreezeAll( _stateHovered.Body );
 		}
 	}
 
@@ -940,7 +940,21 @@ public partial class Physgun : Local.IPlayerEvents
 		body.MotionEnabled = true;
 	}
 
-	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void TryUnfreezeAll( Rigidbody body )
+	{
+		if ( !body.IsValid() ) return;
+
+		var bodies = new HashSet<Rigidbody>();
+		PhysicsHold.GetConnectedBodies( body.GameObject, bodies );
+
+		// Nothing is frozen, so there's nothing to unfreeze
+		if ( bodies.All( x => x.MotionEnabled ) ) return;
+
+		UnfreezeAll( body );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void UnfreezeAll( Rigidbody body )
 	{
 		if ( !body.IsValid() ) return;

@@ -168,6 +168,12 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 		new( () => MaxEntities, "#limit.entities", IsGeneralEntity, tool => tool is ButtonTool )
 	];
 
+	/// <summary>
+	/// Every limit's category (the key its count is under in <see cref="PlayerData.SpawnCounts"/>) and its
+	/// current maximum, below zero when unlimited.
+	/// </summary>
+	internal static IEnumerable<(string Category, int Max)> All => Limits.Select( x => (x.Category, x.Max()) );
+
 	public LimitsSystem( Scene scene ) : base( scene ) { }
 
 	void Component.INetworkListener.OnBecameHost( Connection previousHost ) => RebuildSpawnCounts();

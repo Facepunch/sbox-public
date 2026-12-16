@@ -239,7 +239,11 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	{
 		var connection = Rpc.Caller;
 
-		var player = SpawnPlayer( connection );
+		// Someone still joining has no PlayerData yet
+		var playerData = PlayerData.For( connection );
+		if ( !playerData.IsValid() ) return;
+
+		var player = SpawnPlayer( playerData );
 		if ( !player.IsValid() )
 			return;
 
