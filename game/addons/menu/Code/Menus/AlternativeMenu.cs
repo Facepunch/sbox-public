@@ -8,13 +8,16 @@ namespace MenuProject.Menus;
 
 /// <summary>
 /// Put this on a panel and it shows up in the main menu list in the settings. The title can be a localization
-/// token (<c>#menu.menus.minimal</c>).
+/// token (<c>#menu.menus.minimal</c>). Set <see cref="CustomBackground"/> if the menu draws its own background.
 /// </summary>
 [AttributeUsage( AttributeTargets.Class )]
 public sealed class AlternativeMenuAttribute : Attribute
 {
 	public string Id { get; }
 	public string Title { get; }
+
+	/// <summary>The menu draws its own background, so the game's backdrop isn't shown.</summary>
+	public bool CustomBackground { get; set; }
 
 	public AlternativeMenuAttribute( string id, string title )
 	{
@@ -37,6 +40,9 @@ public static class MenuRegistry
 
 	/// <summary>An alternative menu is selected, and it still exists.</summary>
 	public static bool UseCustom => Current != Original && All.Any( x => x.Id == Current );
+
+	/// <summary>The selected menu replaces the game's backdrop with its own.</summary>
+	public static bool HasCustomBackground => All.Any( x => x.Id == Current && x.CustomBackground );
 
 	public static Panel Create( string id )
 	{

@@ -206,7 +206,7 @@
     {
         if ( PlatformMenu.IsSwitching ) return;
 
-        var art = ShowFront && !Paused ? PlatformMenu.BackdropArt : null;
+        var art = ShowFront && !Paused && !MenuRegistry.HasCustomBackground ? PlatformMenu.BackdropArt : null;
         if ( string.IsNullOrWhiteSpace( art ) )
         {
             backdrops.Clear();
