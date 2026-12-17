@@ -331,6 +331,20 @@ public class ShaderDeclarationTests
 		StringAssert.Contains( Instance( SurfaceHooks.Light ), "extension T : SurfaceHookLight {}", "the hook is checked against its signature" );
 	}
 
+	[TestMethod]
+	public void ImportedSpecializationsShareOnePipelineEntryPerId()
+	{
+		var stage = new CompiledStage
+		{
+			Specializations = [new( 107, "Fog", null ), new( 103, "Shadows", null ), new( 107, "Fog", null )]
+		};
+
+		var constants = BackendContext.LikelySurfaceConstants( stage, false, new Dictionary<string, int> { ["Fog"] = 1 } );
+		Assert.AreEqual( constants.Length, constants.DistinctBy( c => c.Id ).Count() );
+		Assert.AreEqual( 1u, constants.Single( c => c.Id == 107 ).Value );
+		CollectionAssert.AreEqual( new[] { 107, 103 }, stage.Specializations.Select( s => s.Id ).ToArray() );
+	}
+
 	/// <summary>A compiled shader's hooks are kept with it (<see cref="ShaderBinary"/>), every one.</summary>
 	[TestMethod]
 	public void HooksAreKeptWithTheCompiledShader()
