@@ -207,6 +207,11 @@ public class AsyncPostProcessTests
 			Assert.IsFalse( Plans( translucent, out var translucentHistory ), "nothing opaque drawn, nothing traced" );
 			Assert.IsFalse( translucentHistory );
 
+			var water = new RenderWorld();
+			water.Add( new MeshObject( TestMesh( false ), new Transform( new Vector3( 30, 0, 0 ) ) ) { LayerMatch = LayerMatch.Water } );
+			Assert.IsTrue( Plans( water, out var waterHistory ), "water alone contributes opaque normals" );
+			Assert.IsTrue( waterHistory );
+
 			var world = new RenderWorld();
 			world.Add( new MeshObject( TestMesh( false ), new Transform( new Vector3( 30, 0, 0 ) ) ) );
 			Assert.IsTrue( Plans( world, out var history ) );
