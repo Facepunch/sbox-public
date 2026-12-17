@@ -23,6 +23,19 @@ ServerTable
 		pointer-events: none;
 	}
 
+	// A map from a mounted game - which, on its tooltip. Warning coloured when that game isn't installed.
+	.mount
+	{
+		flex-shrink: 0;
+		font-size: 14px;
+		color: $platform-muted;
+
+		&.missing
+		{
+			color: $platform-warning;
+		}
+	}
+
 	> table
 	{
 		@include platform-table-flush;
@@ -108,11 +121,18 @@ ServerTable
 
 		.map
 		{
+			align-items: center;
+			gap: 6px;
 			font-family: Inter;
 			color: #c3cad8;
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
+
+			label
+			{
+				flex-shrink: 1;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
 		}
 
 		.players

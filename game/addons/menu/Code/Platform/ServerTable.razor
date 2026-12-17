@@ -90,7 +90,13 @@
                             <label>@MenuHelpers.CachedTitle( server.Game )</label>
                         </td>
                     }
-                    <td class="map">@MenuHelpers.MapTitle( server.Map )</td>
+                    <td class="map">
+                        <label>@MenuHelpers.MapTitle( server.Map )</label>
+                        @if ( MenuHelpers.MapMount( server.Map ) is { } mount )
+                        {
+                            <i class="mount @(mount.Installed ? "" : "missing")" tooltip="Requires @mount.Title">extension</i>
+                        }
+                    </td>
                     <td class="players">
                         <label>@($"{server.Members}/{server.MaxMembers}")</label>
                     </td>
@@ -298,6 +304,7 @@
         if ( !PlatformMenu.CanChangeGame ) return "Servers can't be joined from the editor";
         if ( server.IsOutdated ) return OutdatedReason( server );
         if ( server.IsFull ) return "It's full";
+        if ( MenuHelpers.MapMount( server.Map ) is { Installed: false } mount ) return $"Requires {mount.Title}";
         if ( !MenuHelpers.HasAuthority ) return "Only the party leader can join a server";
         return null;
     }

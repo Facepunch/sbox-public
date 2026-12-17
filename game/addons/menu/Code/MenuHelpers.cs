@@ -261,9 +261,21 @@ public static class MenuHelpers
 	public static string MapTitle( string map ) => CachedMap( map ).Title ?? map;
 
 	/// <summary>
-	/// A map's picture, if it's been fetched and has one
+	/// A map's picture, if it's been fetched and has one. A mount map's comes from its game, so only when that's installed.
 	/// </summary>
-	public static string MapThumb( string map ) => CachedMap( map ).Thumb;
+	public static string MapThumb( string map ) => MapMount( map ) is { Installed: true } ? $"thumb:{map}" : CachedMap( map ).Thumb;
+
+	/// <summary>
+	/// The game a mount map needs, and whether it's installed - null for any other map. One we don't have a mount for
+	/// at all goes by its ident.
+	/// </summary>
+	public static (string Title, bool Installed)? MapMount( string map )
+	{
+		if ( !Sandbox.Mounting.MountUtility.TryParse( map, out var ident ) ) return null;
+
+		var mount = Sandbox.Mounting.Directory.Get( ident );
+		return (mount?.Title ?? ident, mount?.IsInstalled == true);
+	}
 
 	static (string Title, string Thumb) CachedMap( string map ) => !string.IsNullOrEmpty( map ) && maps.TryGetValue( map, out var found ) ? found : default;
 
