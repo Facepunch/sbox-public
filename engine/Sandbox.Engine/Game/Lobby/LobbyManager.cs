@@ -1,6 +1,7 @@
 using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.SteamApi;
+using System.Collections.Concurrent;
 using System.Threading;
 
 namespace Sandbox;
@@ -57,23 +58,21 @@ internal static class LobbyManager
 		_lobbies.RemoveAll( x => !x.TryGetTarget( out var l ) || l == lobby );
 	}
 
-	static Dictionary<ulong, TaskCompletionSource<bool>> _refreshAwaiters = new();
+	// Several friend lobbies can time out on worker threads while Steam delivers updates on the main thread.
+	static readonly ConcurrentDictionary<ulong, TaskCompletionSource<bool>> _refreshAwaiters = new();
 	internal static async Task<bool> Refresh( Lobby lobby )
 	{
 		if ( !SteamNative.Matchmaking.RequestLobbyData( lobby.Id ) )
 			return false;
 
-		var awaiter = _refreshAwaiters.GetOrCreate( lobby.Id );
+		var awaiter = _refreshAwaiters.GetOrAdd( lobby.Id, static _ => new TaskCompletionSource<bool>() );
 
 		// wait 5s for a success, otherwise fail
 		using var cts = new CancellationTokenSource( TimeSpan.FromSeconds( 5 ) );
 		cts.Token.Register( () =>
 		{
-			if ( _refreshAwaiters.TryGetValue( lobby.Id, out var a ) )
-			{
-				_refreshAwaiters.Remove( lobby.Id );
-				a.TrySetResult( false );
-			}
+			if ( _refreshAwaiters.TryRemove( new KeyValuePair<ulong, TaskCompletionSource<bool>>( lobby.Id, awaiter ) ) )
+				awaiter.TrySetResult( false );
 		} );
 
 		return await awaiter.Task;
@@ -83,7 +82,7 @@ internal static class LobbyManager
 	{
 		if ( lobbyid == targetid )
 		{
-			if ( _refreshAwaiters.Remove( lobbyid, out var awaiter ) )
+			if ( _refreshAwaiters.TryRemove( lobbyid, out var awaiter ) )
 			{
 				awaiter.TrySetResult( true );
 			}
