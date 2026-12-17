@@ -499,7 +499,12 @@ public sealed partial class ShaderGraphWindow
 			// The engine serializes shader builds. Start only the requested preview while the dialog is open.
 			var document = create();
 			if ( viewport.IsVisible ) _ = viewport.PrepareShader( document.Domain );
-			var path = await window.PickSaveFile( Project.Current.GetAssetsPath(), $"Shader graph|{extension[1..]}" );
+
+			var assetsPath = Project.Current.GetAssetsPath();
+			if ( !Directory.Exists( $"{assetsPath}/shaders" ) )
+				Directory.CreateDirectory( $"{assetsPath}/shaders" );
+
+			var path = await window.PickSaveFile( $"{assetsPath}/shaders/untitled", $"Shader graph (*{extension})|{extension[1..]}" );
 			if ( string.IsNullOrEmpty( path ) || closing ) return;
 			if ( !Path.HasExtension( path ) ) path += extension;
 			path = GraphAssets.Resolve( path, projectOnly: false );
