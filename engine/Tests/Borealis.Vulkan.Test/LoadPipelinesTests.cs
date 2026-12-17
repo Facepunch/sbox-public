@@ -153,8 +153,21 @@ public class LoadPipelinesTests : GpuTest
 			var filter = backend.Shaders.Load( BackendDevice.CubeFilterShader );
 			if ( filter is null ) Missing.Content( "envmap_filtering_cs isn't built" );
 
-			backend.Loading = true;
-			backend.WaitForLoadPipelinesQueued();
+			device.HoldBuilders = queue;
+			try
+			{
+				backend.Loading = true;
+				backend.WaitForLoadPipelinesQueued();
+				if ( queue )
+				{
+					Assert.IsTrue( backend.CompilingShaders );
+					Assert.IsFalse( backend.CompilingSceneStages, "optional dispatches alone must not hold a scene" );
+				}
+			}
+			finally
+			{
+				device.HoldBuilders = false;
+			}
 			Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 120 ) ) );
 			Assert.IsFalse( backend.LoadPipelinesPending );
 			var before = device.ComputePipelineCreation.Made;

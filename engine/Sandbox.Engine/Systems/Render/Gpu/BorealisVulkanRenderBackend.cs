@@ -288,6 +288,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	internal static int UnseenRenderWaitFrames { get; set; } = 8;
 
 	const int ContentWaitLimitSeconds = 60;
+	const int PipelineWarmupSeconds = 3;
 
 	/// <summary>
 	/// Waits behind the loading screen for models, textures and pipelines requested by the scene.
@@ -300,11 +301,17 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var deadline = TimeSpan.FromSeconds( ContentWaitLimitSeconds );
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var made = false;
+		var reported = false;
 		var rendersAt = 0;
 		ulong madeFrame = 0;
 		while ( scene.IsValid )
 		{
-			if ( services.LoadingModels || services.CompilingShaders )
+			var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime( start );
+			// A previous run's shaders and common dispatches may never be used by this scene.
+			// Keep waiting for requested stages, fallbacks and draws even after the warmup budget expires.
+			var compiling = elapsed.TotalSeconds < PipelineWarmupSeconds ? services.CompilingShaders
+				: services.CompilingSceneStages || services.Gpu.DeferredPipelines.Pending > 0;
+			if ( services.LoadingModels || compiling )
 			{
 				made = false;
 			}
@@ -322,10 +329,15 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				if ( rendered && !services.StreamingTextures ) break;
 			}
 
-			if ( System.Diagnostics.Stopwatch.GetElapsedTime( start ) >= deadline )
+			if ( elapsed >= deadline )
 			{
-				Log.Warning( $"Borealis content wait exceeded {ContentWaitLimitSeconds} seconds (LoadingModels: {services.LoadingModels}, CompilingShaders: {services.CompilingShaders}, StreamingTextures: {services.StreamingTextures})." );
+				Log.Warning( $"Borealis content wait exceeded {ContentWaitLimitSeconds} seconds (models={services.LoadingModels}, textures={services.StreamingTextures}, {services.DescribeShaderWork()})." );
 				break;
+			}
+			if ( !reported && elapsed.TotalSeconds >= 5 )
+			{
+				reported = true;
+				Log.Info( $"Borealis content still loading (models={services.LoadingModels}, textures={services.StreamingTextures}, {services.DescribeShaderWork()})." );
 			}
 
 			await FrameStartWaiters.Next();
@@ -394,7 +406,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		long seen = -1;
 		return () => (RenderBackend.Default as BorealisVulkanRenderBackend)?.services is { } services
-			&& StillMaking( services.LoadingModels, services.CompilingStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
+			&& StillMaking( services.LoadingModels, services.CompilingSceneStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
 	}
 
 	/// <summary>

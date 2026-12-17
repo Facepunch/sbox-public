@@ -224,16 +224,18 @@ public sealed partial class PassModules : IShaderModules
 	}
 
 	/// <summary>
-	/// Outstanding shader work for the loading screen. A package mount counts from discovery through
-	/// the last prepared stage, including work no draw has requested yet.
+	/// Outstanding shader work including replay of stages from previous runs.
 	/// </summary>
-	public int Compiling
+	public int Compiling => CountCompiling( includeReplay: true );
+
+	internal int CountCompiling( bool includeReplay )
 	{
-		get
+		lock ( stages )
 		{
-			int count;
-			lock ( stages ) count = running.Values.Count( t => !t.IsCompleted && !(mountOnly.TryGetValue( t, out var p ) && !p.Urgent) );
-			return count + System.Threading.Volatile.Read( ref mounting ) + (prewarming is { IsCompleted: false } ? 1 : 0);
+			// A draw promotes an existing task to urgent even if it started as a background guess.
+			var background = includeReplay ? mountOnly : priorities;
+			var count = running.Values.Count( t => !t.IsCompleted && !(background.TryGetValue( t, out var p ) && !p.Urgent) );
+			return count + System.Threading.Volatile.Read( ref mounting ) + (includeReplay && prewarming is { IsCompleted: false } ? 1 : 0);
 		}
 	}
 
