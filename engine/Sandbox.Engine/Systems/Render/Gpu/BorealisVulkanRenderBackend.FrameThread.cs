@@ -67,6 +67,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		LimitTextureSize();
 		BiasMips( next );
 		BorealisVulkanFrame.LoadViewTextures();
+		services.LoadShadowFilterQuality = Rendering.ShadowMapper.ShadowFilter;
 		services.Loading = GameLoading( Sandbox.Engine.GlobalContext.Game?.ActiveScene );
 	}
 
