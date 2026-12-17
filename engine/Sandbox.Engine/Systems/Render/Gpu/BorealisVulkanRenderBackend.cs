@@ -1692,7 +1692,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	(TextureHandle Handle, ImageLayout? ViewLayout) ReadSourceOf( Texture texture )
 	{
-		if ( texture.DrawnByView && RenderedInto?.Invoke( this, texture ) is BackendTexture rendered )
+		if ( (texture.DrawnByView || texture.Depth == 6) && RenderedInto?.Invoke( this, texture ) is BackendTexture rendered )
 			return (rendered.Handle, rendered.Layout);
 
 		return (TextureOf( texture ), null);

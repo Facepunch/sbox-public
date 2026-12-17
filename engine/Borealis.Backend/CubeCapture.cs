@@ -1,12 +1,13 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Shaders;
+using System.Runtime.InteropServices;
 
 namespace Borealis.Backend;
 
 /// <summary>
 /// <c>Render</c> copies each of the six cube faces as it finishes so later faces can sample it.
-/// For incremental captures, <see cref="RenderFace"/> leaves the cube untouched until <see cref="FinishFaces"/> copies all six faces.
+/// For incremental captures, <see cref="RenderFace"/> leaves the cube untouched until <see cref="FinishFaces(GpuTexture, int?)"/> copies all six faces.
 /// </summary>
 /// <remarks>
 /// Each GGX pass samples a snapshot of the cube to avoid a read/write hazard. Faces require a <see cref="BackendRenderHost"/> on the same device.
@@ -37,6 +38,7 @@ public sealed class CubeCapture : IDisposable
 
 	// Compact destinations share an RGBA16F work cube for rendering and filtering.
 	BackendTexture work;
+	byte[] reprojectionBuffer;
 	readonly ShaderFile filter;
 	readonly ShaderDrawer drawer;
 	readonly ShaderAttributes attributes = new();
@@ -121,20 +123,140 @@ public sealed class CubeCapture : IDisposable
 		}, 0 );
 	}
 
+	/// <summary>Six per-face capture transforms stored inline without heap allocation.</summary>
+	public struct FaceTransforms
+	{
+		/// <summary>Capture transform for face 0.</summary>
+		public Transform F0;
+
+		/// <summary>Capture transform for face 1.</summary>
+		public Transform F1;
+
+		/// <summary>Capture transform for face 2.</summary>
+		public Transform F2;
+
+		/// <summary>Capture transform for face 3.</summary>
+		public Transform F3;
+
+		/// <summary>Capture transform for face 4.</summary>
+		public Transform F4;
+
+		/// <summary>Capture transform for face 5.</summary>
+		public Transform F5;
+
+		/// <summary>Gets or sets the capture transform for face <paramref name="index"/> (<c>0..5</c>).</summary>
+		public Transform this[int index]
+		{
+			readonly get => index switch
+			{
+				0 => F0,
+				1 => F1,
+				2 => F2,
+				3 => F3,
+				4 => F4,
+				5 => F5,
+				_ => throw new ArgumentOutOfRangeException( nameof( index ) )
+			};
+			set
+			{
+				switch ( index )
+				{
+					case 0: F0 = value; break;
+					case 1: F1 = value; break;
+					case 2: F2 = value; break;
+					case 3: F3 = value; break;
+					case 4: F4 = value; break;
+					case 5: F5 = value; break;
+					default: throw new ArgumentOutOfRangeException( nameof( index ) );
+				}
+			}
+		}
+
+		/// <summary>Creates a <see cref="FaceTransforms"/> with every face set to <paramref name="transform"/>.</summary>
+		public static FaceTransforms Uniform( in Transform transform ) => new()
+		{
+			F0 = transform,
+			F1 = transform,
+			F2 = transform,
+			F3 = transform,
+			F4 = transform,
+			F5 = transform,
+		};
+	}
+
+	/// <summary>
+	/// Pose and static proxy geometry for reprojecting un-updated cubemap faces (<c>D_PASS == 2</c>) from their previous captures.
+	/// </summary>
+	public struct ReprojectionSetup
+	{
+		/// <summary>Current probe transform in mirrored cube space (<c>WorldTransform.WithScale( -1 )</c>).</summary>
+		public Transform CurrentCubeTransform;
+
+		/// <summary>Previous capture transforms in mirrored cube space for faces <c>0..5</c> (<c>WorldTransform.WithScale( -1 )</c>).</summary>
+		public FaceTransforms PrevFaceTransforms;
+
+		/// <summary>Parallax proxy mode (<c>0</c> = Box, <c>1</c> = Sphere, <c>2</c> = NoParallax).</summary>
+		public int ProjectionMode;
+
+		/// <summary>Parallax proxy bounds in mirrored cube space (<c>new BBox( -probeBounds.Maxs, -probeBounds.Mins )</c>).</summary>
+		public BBox Bounds;
+	}
+
+	[StructLayout( LayoutKind.Sequential, Pack = 4 )]
+	struct ReprojectionConstants
+	{
+		public Matrix CurCubeToWorld;
+		public Matrix PrevWorldToCube0;
+		public Matrix PrevWorldToCube1;
+		public Matrix PrevWorldToCube2;
+		public Matrix PrevWorldToCube3;
+		public Matrix PrevWorldToCube4;
+		public Matrix PrevWorldToCube5;
+		public Vector3 BoxMins;
+		public uint Size;
+		public Vector3 BoxMaxs;
+		public uint StaleFaceMask;
+		public uint ProjectionMode;
+		public uint Pad0;
+		public uint Pad1;
+		public uint Pad2;
+	}
+
 	/// <summary>
 	/// The caller renders and submits each face in <c>SceneCamera.CubeRotations</c> order. <paramref name="afterFace"/> runs after the copy to the cube, with that face's target.
 	/// Use filter quality 0 for fast, 1 for quality, or null to skip filtering.
 	/// </summary>
 	public void Render( GpuTexture cube, Action<int, ViewTarget> renderFace, int? filterQuality, Action<int, ViewTarget> afterFace = null )
+		=> Render( cube, renderFace, filterQuality, 0x3Fu, null, afterFace );
+
+	/// <summary>
+	/// Renders only the faces selected by <paramref name="faceMask"/> (bits <c>0..5</c>) in <c>SceneCamera.CubeRotations</c> order,
+	/// optionally reprojecting unrendered faces using <paramref name="reprojection"/>, and runs <paramref name="filterQuality"/> if set.
+	/// </summary>
+	public void Render( GpuTexture cube, Action<int, ViewTarget> renderFace, int? filterQuality, uint faceMask, ReprojectionSetup? reprojection = null, Action<int, ViewTarget> afterFace = null )
 	{
 		var destination = Destination( cube );
+		faceMask &= 0x3Fu;
+		var staleMask = (~faceMask) & 0x3Fu;
+		var hasReprojection = reprojection is not null && staleMask != 0 && filter is not null;
 
 		using var zone = Zones.CubeCapture.Start();
 		var into = Into( destination );
-		ClearMip0( into );
-		if ( into != destination ) CopyOut( into, destination, 0, 1 );
+		if ( into != destination && faceMask != 0x3Fu )
+		{
+			CopyIn( destination, into, 0, 1 );
+		}
+		else if ( afterFace is not null && faceMask == 0x3Fu )
+		{
+			ClearMip0( into );
+			if ( into != destination ) CopyOut( into, destination, 0, 1 );
+		}
+
+		if ( hasReprojection ) SnapshotMip0( into );
+
 		for ( int i = 0; i < 6; i++ )
 		{
+			if ( (faceMask & (1u << i)) == 0 ) continue;
 			var target = Target( i );
 			renderFace( i, target );
 			CopyFace( i, target, into );
@@ -144,10 +266,16 @@ public sealed class CubeCapture : IDisposable
 			afterFace?.Invoke( i, target );
 		}
 
+		if ( hasReprojection ) ReprojectStaleFaces( into, staleMask, reprojection.Value );
+
 		if ( filterQuality is { } quality )
 		{
 			Filter( into, quality );
-			if ( into != destination ) CopyOut( into, destination, 1, Mips - 1 );
+			if ( into != destination ) CopyOut( into, destination, hasReprojection ? 0 : 1, hasReprojection ? Mips : Mips - 1 );
+		}
+		else if ( into != destination && hasReprojection )
+		{
+			CopyOut( into, destination, 0, 1 );
 		}
 	}
 
@@ -162,19 +290,26 @@ public sealed class CubeCapture : IDisposable
 
 	/// <summary>Convert the work cube's selected mips and faces to the destination format, leaving both cubes readable.</summary>
 	void CopyOut( BackendTexture from, BackendTexture cube, int firstMip, int mips, int face = -1 )
+		=> BlitMips( from, cube, firstMip, mips, face, "Cube capture copy out" );
+
+	/// <summary>Seed the work cube's selected mips and faces from the compact destination cube, leaving both cubes readable.</summary>
+	void CopyIn( BackendTexture from, BackendTexture into, int firstMip, int mips, int face = -1 )
+		=> BlitMips( from, into, firstMip, mips, face, "Cube capture copy in" );
+
+	void BlitMips( BackendTexture from, BackendTexture to, int firstMip, int mips, int face, string label )
 	{
-		var list = gpu.BeginCommandList( QueueType.Graphics, "Cube capture copy out" );
+		var list = gpu.BeginCommandList( QueueType.Graphics, label );
 		list.Barrier( Mip( from.Handle, firstMip, mips, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferRead, face ) );
-		list.Barrier( Mip( cube.Handle, firstMip, mips, ImageLayout.ShaderRead, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, face ) );
+		list.Barrier( Mip( to.Handle, firstMip, mips, ImageLayout.ShaderRead, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, face ) );
 		for ( int mip = firstMip; mip < firstMip + mips; mip++ )
 		{
 			var side = Math.Max( size >> mip, 1 );
 			for ( int f = face < 0 ? 0 : face; f < (face < 0 ? 6 : face + 1); f++ )
-				list.Blit( from.Handle, (0, 0, side, side), cube.Handle, (0, 0, side, side), Borealis.Vulkan.Filter.Nearest, mip, mip, f, f );
+				list.Blit( from.Handle, (0, 0, side, side), to.Handle, (0, 0, side, side), Borealis.Vulkan.Filter.Nearest, mip, mip, f, f );
 		}
 
 		list.Barrier( Mip( from.Handle, firstMip, mips, ImageLayout.CopySource, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.AllCommands, MemoryAccess.ShaderRead, face ) );
-		list.Barrier( Mip( cube.Handle, firstMip, mips, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.AllCommands, MemoryAccess.ShaderRead, face ) );
+		list.Barrier( Mip( to.Handle, firstMip, mips, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.AllCommands, MemoryAccess.ShaderRead, face ) );
 		gpu.Submit( list );
 	}
 
@@ -183,7 +318,7 @@ public sealed class CubeCapture : IDisposable
 
 	/// <summary>
 	/// Render face <paramref name="i"/> into its target and leave it there, for a capture spread over frames: its faces go
-	/// into the cube together (<see cref="FinishFaces"/>), so the cube keeps its last capture until the new one is whole.
+	/// into the cube together (<see cref="FinishFaces(GpuTexture, int?)"/>), so the cube keeps its last capture until the new one is whole.
 	/// Nothing else may capture at this size until it's finished.
 	/// </summary>
 	public void RenderFace( int i, Action<int, ViewTarget> renderFace )
@@ -194,14 +329,107 @@ public sealed class CubeCapture : IDisposable
 
 	/// <summary>Copy the six faces <see cref="RenderFace"/> rendered into <paramref name="cube"/>, then filter it as <see cref="Render(GpuTexture, Action{int, ViewTarget}, int?, Action{int, ViewTarget})"/> does.</summary>
 	public void FinishFaces( GpuTexture cube, int? filterQuality )
+		=> FinishFaces( cube, filterQuality, 0x3Fu, null );
+
+	/// <summary>
+	/// Copy the faces selected by <paramref name="faceMask"/> (bits <c>0..5</c>) that <see cref="RenderFace"/> rendered into
+	/// <paramref name="cube"/>, optionally reproject unrendered faces from <paramref name="reprojection"/>, and filter it.
+	/// </summary>
+	public void FinishFaces( GpuTexture cube, int? filterQuality, uint faceMask, ReprojectionSetup? reprojection = null )
 	{
 		var destination = Destination( cube );
+		faceMask &= 0x3Fu;
+		var staleMask = (~faceMask) & 0x3Fu;
+		var hasReprojection = reprojection is not null && staleMask != 0 && filter is not null;
 
 		using var zone = Zones.CubeCapture.Start();
 		var into = Into( destination );
-		for ( int i = 0; i < 6; i++ ) CopyFace( i, Target( i ), into );
+		if ( into != destination && faceMask != 0x3Fu ) CopyIn( destination, into, 0, 1 );
+		if ( hasReprojection ) SnapshotMip0( into );
+
+		for ( int i = 0; i < 6; i++ )
+		{
+			if ( (faceMask & (1u << i)) != 0 ) CopyFace( i, Target( i ), into );
+		}
+
+		if ( hasReprojection ) ReprojectStaleFaces( into, staleMask, reprojection.Value );
 		if ( filterQuality is { } quality ) Filter( into, quality );
-		if ( into != destination ) CopyOut( into, destination, 0, filterQuality is null ? 1 : Mips );
+		if ( into != destination )
+		{
+			if ( filterQuality is not null || faceMask == 0x3Fu || hasReprojection )
+			{
+				CopyOut( into, destination, 0, filterQuality is null ? 1 : Mips );
+			}
+			else
+			{
+				for ( int i = 0; i < 6; i++ )
+				{
+					if ( (faceMask & (1u << i)) != 0 ) CopyOut( into, destination, 0, 1, i );
+				}
+			}
+		}
+	}
+
+	void SnapshotMip0( BackendTexture cube )
+	{
+		var list = gpu.BeginCommandList( QueueType.Graphics, "Cube capture snapshot mip 0" );
+		list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+		list.Barrier( Mip( filterSource.Handle, 0, 1, filterSource.Layout, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		list.CopyTexture( cube.Handle, filterSource.Handle, 0, 6 );
+		list.Barrier( Mip( filterSource.Handle, 0, 1, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
+		filterSource.Layout = ImageLayout.ShaderRead;
+		list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.CopySource, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
+		gpu.Submit( list );
+	}
+
+	static Matrix WorldToCubeMatrix( in Transform transform )
+	{
+		var scale = transform.Scale;
+		var scaleSquared = scale.x * scale.x;
+		if ( MathF.Abs( scaleSquared - 1.0f ) >= 1e-3f && scaleSquared != 0.0f ) scale /= scaleSquared;
+		return Matrix.CreateTranslation( -transform.Position )
+			* Matrix.CreateRotation( transform.Rotation ).Transpose()
+			* Matrix.CreateScale( scale );
+	}
+
+	void ReprojectStaleFaces( BackendTexture cube, uint staleFaceMask, in ReprojectionSetup reprojection )
+	{
+		if ( filter is null || staleFaceMask == 0 ) return;
+
+		var prevTransforms = reprojection.PrevFaceTransforms;
+		var curWorldToCube = WorldToCubeMatrix( reprojection.CurrentCubeTransform );
+		var constants = new ReprojectionConstants
+		{
+			CurCubeToWorld = curWorldToCube.Inverted,
+			PrevWorldToCube0 = WorldToCubeMatrix( prevTransforms.F0 ),
+			PrevWorldToCube1 = WorldToCubeMatrix( prevTransforms.F1 ),
+			PrevWorldToCube2 = WorldToCubeMatrix( prevTransforms.F2 ),
+			PrevWorldToCube3 = WorldToCubeMatrix( prevTransforms.F3 ),
+			PrevWorldToCube4 = WorldToCubeMatrix( prevTransforms.F4 ),
+			PrevWorldToCube5 = WorldToCubeMatrix( prevTransforms.F5 ),
+			BoxMins = reprojection.Bounds.Mins,
+			Size = (uint)size,
+			BoxMaxs = reprojection.Bounds.Maxs,
+			StaleFaceMask = staleFaceMask,
+			ProjectionMode = (uint)reprojection.ProjectionMode,
+		};
+
+		reprojectionBuffer ??= new byte[Marshal.SizeOf<ReprojectionConstants>()];
+		MemoryMarshal.Write( reprojectionBuffer, in constants );
+
+		var mip0Array = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.Texture2DArray, BaseMip = 0, MipCount = 1, LayerCount = 6 } );
+		var list = gpu.BeginCommandList( QueueType.Graphics, "Cube capture reproject" );
+		list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.ShaderRead, ImageLayout.General, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite ) );
+		attributes.Clear();
+		attributes.Set( "Source", filterSource.Handle );
+		attributes.Set( "DownsampleOutput", mip0Array );
+		attributes.SetData( "EnvmapReprojection_t", reprojectionBuffer );
+		attributes.SetCombo( "D_QUALITY", 0 );
+		attributes.SetCombo( "D_PASS", 2 );
+		drawer.Dispatch( list, filter, attributes, size, size, 6 );
+		list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.General, ImageLayout.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
+		gpu.Submit( list );
+		gpu.Destroy( mip0Array );
 	}
 
 	// Native clears only mip 0 of the float cube to red.
@@ -258,51 +486,52 @@ public sealed class CubeCapture : IDisposable
 		if ( filter is null ) return;
 
 		var list = gpu.BeginCommandList( QueueType.Graphics, "Cube capture filter" );
-		var mip0 = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.TextureCube, BaseMip = 0, MipCount = 1, LayerCount = 6 } );
+		Span<TextureViewHandle> cubeViews = stackalloc TextureViewHandle[Mips - 1];
+		for ( int m = 0; m < Mips - 1; m++ ) cubeViews[m] = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.TextureCube, BaseMip = m, MipCount = 1, LayerCount = 6 } );
 		Span<TextureViewHandle> mips = stackalloc TextureViewHandle[Mips];
 		for ( int i = 1; i < Mips; i++ ) mips[i] = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.Texture2DArray, BaseMip = i, MipCount = 1, LayerCount = 6 } );
 
-		// Each mip from mip 0, four bilinear taps a texel
+		// Cascaded downsample: each mip from mip i - 1, four bilinear taps a texel
 		list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.ShaderRead, ImageLayout.General, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite ) );
 		attributes.Clear();
-		attributes.Set( "DownsampleInput", mip0 );
 		attributes.SetCombo( "D_PASS", 0 );
 		attributes.SetCombo( "D_QUALITY", 0 );
 		for ( int i = 1; i < Mips; i++ )
 		{
+			if ( i > 1 )
+				list.Barrier( Mip( cube.Handle, i - 1, 1, ImageLayout.General, ImageLayout.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
+
 			var mipSize = size >> i;
+			attributes.Set( "DownsampleInput", cubeViews[i - 1] );
 			attributes.Set( "DownsampleOutput", mips[i] );
 			attributes.Set( "Size", mipSize );
 			drawer.Dispatch( list, filter, attributes, mipSize, mipSize, 6 );
-			list.Barrier( PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead | MemoryAccess.ShaderWrite );
 		}
 
-		// GGX, twice, each pass reading what the last left
+		// Single GGX pass over the cascaded downsample pyramid
 		attributes.Clear();
 		attributes.Set( "Source", filterSource.Handle );
 		for ( int i = 1; i < Mips; i++ ) attributes.Set( FilterDestinations[i - 1], mips[i] );
 		attributes.SetCombo( "D_QUALITY", quality );
 		attributes.SetCombo( "D_PASS", 1 );
 		attributes.Set( "BaseResolution", size );
-		for ( int pass = 0; pass < 2; pass++ )
-		{
-			list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
-			list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.General, ImageLayout.CopySource, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
-			list.Barrier( TextureBarrier.Transition( filterSource.Handle, filterSource.Layout, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
-			for ( int m = 0; m < Mips; m++ ) list.CopyTexture( cube.Handle, filterSource.Handle, m, 6 );
-			list.Barrier( TextureBarrier.Transition( filterSource.Handle, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
-			filterSource.Layout = ImageLayout.ShaderRead;
-			list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.CopySource, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
-			list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.CopySource, ImageLayout.General, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite ) );
 
-			drawer.Dispatch( list, filter, attributes, FilterTexels( size / 2 ), 6, 1 );
-		}
+		list.Barrier( Mip( cube.Handle, 0, Mips - 1, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+		list.Barrier( Mip( cube.Handle, Mips - 1, 1, ImageLayout.General, ImageLayout.CopySource, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+		list.Barrier( TextureBarrier.Transition( filterSource.Handle, filterSource.Layout, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		for ( int m = 0; m < Mips; m++ ) list.CopyTexture( cube.Handle, filterSource.Handle, m, 6 );
+		list.Barrier( TextureBarrier.Transition( filterSource.Handle, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
+		filterSource.Layout = ImageLayout.ShaderRead;
+		list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.CopySource, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
+		list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.CopySource, ImageLayout.General, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite ) );
+
+		drawer.Dispatch( list, filter, attributes, FilterTexels( size / 2 ), 6, 1 );
 
 		list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.General, ImageLayout.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
 		gpu.Submit( list );
 		cube.Layout = ImageLayout.ShaderRead;
 
-		gpu.Destroy( mip0 );
+		for ( int m = 0; m < Mips - 1; m++ ) gpu.Destroy( cubeViews[m] );
 		for ( int i = 1; i < Mips; i++ ) gpu.Destroy( mips[i] );
 	}
 

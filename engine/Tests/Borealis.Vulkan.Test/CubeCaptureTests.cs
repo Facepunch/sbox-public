@@ -386,6 +386,309 @@ public class CubeCaptureTests : RenderGpuTest
 		}
 	}
 
+	/// <summary>
+	/// Cascaded downsample (<c>j - 1 -&gt; j</c>) preserves small bright HDR lights in mip 6 consistently across texel shifts,
+	/// instead of spiking or dropping out as mip-0-only sampling did.
+	/// </summary>
+	[TestMethod]
+	public void CascadedDownsampleIsShiftInvariantForSmallHdrLights()
+	{
+		using var backend = new BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var capture = new CubeCapture( backend, Size );
+			if ( !capture.CanFilter ) Missing.Content( "envmap_filtering_cs isn't built" );
+
+			float CaptureMip6ForPatch( int patchX, int patchY )
+			{
+				var world = new RenderWorld();
+				using var system = new RenderSystem { ParallelRecording = false };
+				var view = new RenderView { Name = "Cascaded HDR patch", FieldOfView = 90, Capture = true, Viewport = new Rect( 0, 0, Size, Size ) };
+				using var cube = CubeCapture.CreateCube( backend, Size, $"Cascaded HDR ({patchX},{patchY})" );
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( cube, ( i, target ) =>
+				{
+					system.Render( world, view, target );
+					WriteFacePatch( backend, target, 0, 0, Size, Size, 0.2f, 0.2f, 0.2f, 1f );
+					if ( i == 1 ) WriteFacePatch( backend, target, patchX, patchY, 4, 4, 100f, 100f, 100f, 1f );
+				}, 1 );
+				Device.WaitIdle();
+
+				var handle = BackendDevice.Unwrap( cube ).Texture;
+				for ( int mip = 1; mip < CubeCapture.Mips; mip++ )
+					Assert.IsTrue( Read( handle, mip, 1 ).All( float.IsFinite ), $"mip {mip} is finite" );
+
+				return Read( handle, CubeCapture.Mips - 1, 1 )[0];
+			}
+
+			var mip6A = CaptureMip6ForPatch( 6, 6 );
+			var mip6B = CaptureMip6ForPatch( 10, 10 );
+
+			Assert.IsTrue( mip6A > 0.21f && mip6A < 1.0f, $"patch (6,6) reaches mip 6 cleanly ({mip6A})" );
+			Assert.IsTrue( mip6B > 0.21f && mip6B < 1.0f, $"patch (10,10) reaches mip 6 cleanly ({mip6B})" );
+			var relDiff = MathF.Abs( mip6A - mip6B ) / MathF.Max( mip6A, mip6B );
+			Assert.IsTrue( relDiff < 0.35f, $"mip 6 stays shift-invariant across 4-texel shift ({mip6A} vs {mip6B}, relDiff={relDiff})" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
+	/// Signed negative texels in an RGBA16F cubemap do not produce NaN or collapse filtered mips under <c>pow(..., 1/2.2)</c>
+	/// and negative GGX polynomial weights.
+	/// </summary>
+	[TestMethod]
+	public void NegativeTexelsDoNotProduceNaNOrCollapseFilteredMips()
+	{
+		using var backend = new BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var capture = new CubeCapture( backend, Size );
+			if ( !capture.CanFilter ) Missing.Content( "envmap_filtering_cs isn't built" );
+
+			var world = new RenderWorld();
+			using var system = new RenderSystem { ParallelRecording = false };
+			var view = new RenderView { Name = "Negative texel guard", FieldOfView = 90, Capture = true, Viewport = new Rect( 0, 0, Size, Size ) };
+			using var cube = CubeCapture.CreateCube( backend, Size, "Negative texel guard" );
+
+			backend.BeginFrame();
+			RenderHost.Current.NextFrame();
+			capture.Render( cube, ( i, target ) =>
+			{
+				system.Render( world, view, target );
+				WriteFacePatch( backend, target, 0, 0, Size, Size, 0.5f, 0.5f, 0.5f, 1f );
+				if ( i == 1 ) WriteFacePatch( backend, target, 16, 16, 4, 4, -0.05f, -0.05f, -0.05f, 1f );
+			}, 1 );
+			Device.WaitIdle();
+
+			var handle = BackendDevice.Unwrap( cube ).Texture;
+			for ( int mip = 1; mip < CubeCapture.Mips; mip++ )
+			{
+				for ( int face = 0; face < 6; face++ )
+				{
+					var texels = Read( handle, mip, face );
+					Assert.IsTrue( texels.All( float.IsFinite ), $"mip {mip} face {face} has no NaN/Inf" );
+					if ( face == 1 )
+					{
+						var redAvg = texels.Where( ( _, idx ) => idx % 4 == 0 ).Average();
+						Assert.IsTrue( redAvg > 0.25f, $"mip {mip} face 1 did not collapse to zero ({redAvg})" );
+					}
+				}
+			}
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
+	/// Partial face updates (<c>faceMask</c>) with static Box/Sphere parallax reprojection (<c>D_PASS == 2</c>) update only
+	/// the requested slices while reprojecting untouched stale slices to the new probe pose and keeping all 7 mips coherent.
+	/// </summary>
+	[TestMethod]
+	public void PartialFaceUpdateReprojectsStaleFacesAcrossBoxAndSphereParallax()
+	{
+		using var backend = new BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var capture = new CubeCapture( backend, Size );
+			if ( !capture.CanFilter ) Missing.Content( "envmap_filtering_cs isn't built" );
+
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Vector3( -1, 0.2f, -0.3f ).Normal;
+			world.Lighting.SunColor = new Color( 2, 2, 2 );
+			world.Lighting.AmbientColor = new Color( 0.5f, 0.5f, 0.5f, 1 );
+			world.Lighting.SunShadowCascades = 0;
+			// Front face sits at X = 300, spanning Y = [50, 250], Z = [-100, 100]: off-center from (0,0,0), centered from (0,150,0).
+			world.Add( new MeshObject( ObjectAttributeTests.BoxMesh( backend, backend.CreateMaterial( "Reproj box", Color.White ) ), new Transform( new Vector3( 350, 150, 0 ), Rotation.Identity, new Vector3( 1, 2, 2 ) ) ) );
+
+			var renderView = new RenderView { Name = "Partial reprojection", FieldOfView = 90, ZNear = 16, ZFar = 4096, Viewport = new Rect( 0, 0, Size, Size ) };
+			var systems = new RenderSystem[6];
+			var middle = (Size / 2 * Size + Size / 2) * 4;
+			var pos0 = Vector3.Zero;
+			var pos1 = new Vector3( 0, 150, 0 );
+			var prevTransforms = CubeCapture.FaceTransforms.Uniform( new Transform( pos0, Rotation.Identity ).WithScale( -1 ) );
+			Rotation[] faceRotations =
+			[
+				Rotation.LookAt( Vector3.Backward, Vector3.Right ),
+				Rotation.LookAt( Vector3.Forward, Vector3.Right ),
+				Rotation.LookAt( Vector3.Right, Vector3.Up ),
+				Rotation.LookAt( Vector3.Left, Vector3.Down ),
+				Rotation.LookAt( Vector3.Down, Vector3.Right ),
+				Rotation.LookAt( Vector3.Up, Vector3.Right ),
+			];
+
+			void RenderWorldFace( Vector3 pos, int face, ViewTarget target, List<int> asked )
+			{
+				asked?.Add( face );
+				renderView.Position = pos;
+				renderView.Rotation = faceRotations[face];
+				(systems[face] ??= new RenderSystem { ParallelRecording = false }).Render( world, renderView, target );
+			}
+
+			try
+			{
+				// 1. Box parallax via CubeCapture.Render partial mask (face 0 only; face 1 is stale)
+				using var boxCube = CubeCapture.CreateCube( backend, Size, "Partial box reproj" );
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( boxCube, ( i, t ) => RenderWorldFace( pos0, i, t, null ), 1 );
+				Device.WaitIdle();
+
+				var boxHandle = BackendDevice.Unwrap( boxCube ).Texture;
+				var initialCenter = Read( boxHandle, 0, 1 )[middle];
+				Assert.IsTrue( initialCenter < 0.02f, $"at pos0 face 1 center misses the off-center box ({initialCenter})" );
+
+				var asked = new List<int>();
+				var boxReproj = new CubeCapture.ReprojectionSetup
+				{
+					CurrentCubeTransform = new Transform( pos1, Rotation.Identity ).WithScale( -1 ),
+					PrevFaceTransforms = prevTransforms,
+					ProjectionMode = 0,
+					Bounds = BBox.FromPositionAndSize( 0, 600 ),
+				};
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( boxCube, ( i, t ) => RenderWorldFace( pos1, i, t, asked ), 1, 1u << 0, boxReproj );
+				Device.WaitIdle();
+
+				CollectionAssert.AreEqual( new[] { 0 }, asked, "only face 0 was rendered" );
+				var reprojectedCenter = Read( boxHandle, 0, 1 )[middle];
+				Assert.IsTrue( reprojectedCenter > 0.05f, $"stale face 1 center reprojects the box into view ({reprojectedCenter})" );
+
+				for ( int mip = 0; mip < CubeCapture.Mips; mip++ )
+				{
+					for ( int face = 0; face < 6; face++ )
+					{
+						var texels = Read( boxHandle, mip, face );
+						Assert.IsTrue( texels.All( float.IsFinite ), $"box reproj mip {mip} face {face} is finite" );
+						if ( mip > 0 ) Assert.AreEqual( 1f, texels[3], $"box reproj mip {mip} face {face} filtered" );
+					}
+				}
+
+				// 2. Sphere parallax via RenderFace + FinishFaces partial mask
+				using var sphereCube = CubeCapture.CreateCube( backend, Size, "Partial sphere reproj" );
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( sphereCube, ( i, t ) => RenderWorldFace( pos0, i, t, null ), 1 );
+				Device.WaitIdle();
+
+				var sphereHandle = BackendDevice.Unwrap( sphereCube ).Texture;
+				Assert.IsTrue( Read( sphereHandle, 0, 1 )[middle] < 0.02f, "initial sphere cube face 1 center is dark" );
+
+				var sphereReproj = new CubeCapture.ReprojectionSetup
+				{
+					CurrentCubeTransform = new Transform( pos1, Rotation.Identity ).WithScale( -1 ),
+					PrevFaceTransforms = prevTransforms,
+					ProjectionMode = 1,
+					Bounds = BBox.FromPositionAndSize( 0, 600 ),
+				};
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.RenderFace( 0, ( i, t ) => RenderWorldFace( pos1, i, t, null ) );
+				capture.FinishFaces( sphereCube, 1, 1u << 0, sphereReproj );
+				Device.WaitIdle();
+
+				var sphereCenter = Read( sphereHandle, 0, 1 )[middle];
+				Assert.IsTrue( sphereCenter > 0.05f, $"sphere reprojection brings box into stale face 1 center ({sphereCenter})" );
+				for ( int mip = 0; mip < CubeCapture.Mips; mip++ )
+				{
+					for ( int face = 0; face < 6; face++ )
+						Assert.IsTrue( Read( sphereHandle, mip, face ).All( float.IsFinite ), $"sphere reproj mip {mip} face {face} is finite" );
+				}
+
+				// 3. Consecutive partial moves (pos0 -> pos1Mid -> pos1) do not compound parallax across frames.
+				using var multiCube = CubeCapture.CreateCube( backend, Size, "Multi-frame reproj" );
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( multiCube, ( i, t ) => RenderWorldFace( pos0, i, t, null ), 1 );
+				Device.WaitIdle();
+
+				var pos1Mid = new Vector3( 0, 75, 0 );
+				var move1 = new CubeCapture.ReprojectionSetup
+				{
+					CurrentCubeTransform = new Transform( pos1Mid, Rotation.Identity ).WithScale( -1 ),
+					PrevFaceTransforms = prevTransforms,
+					ProjectionMode = 0,
+					Bounds = BBox.FromPositionAndSize( 0, 600 ),
+				};
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( multiCube, ( i, t ) => RenderWorldFace( pos1Mid, i, t, null ), 1, 1u << 0, move1 );
+				Device.WaitIdle();
+
+				var move2 = new CubeCapture.ReprojectionSetup
+				{
+					CurrentCubeTransform = new Transform( pos1, Rotation.Identity ).WithScale( -1 ),
+					PrevFaceTransforms = CubeCapture.FaceTransforms.Uniform( new Transform( pos1Mid, Rotation.Identity ).WithScale( -1 ) ),
+					ProjectionMode = 0,
+					Bounds = BBox.FromPositionAndSize( 0, 600 ),
+				};
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( multiCube, ( i, t ) => RenderWorldFace( pos1, i, t, null ), 1, 1u << 2, move2 );
+				Device.WaitIdle();
+
+				var multiHandle = BackendDevice.Unwrap( multiCube ).Texture;
+				var multiCenter = Read( multiHandle, 0, 1 )[middle];
+				Assert.IsTrue( multiCenter > 0.05f, $"multi-frame reprojection tracks pos1 without compounding ({multiCenter})" );
+				Assert.IsTrue( Read( multiHandle, 0, 1 ).All( float.IsFinite ), "multi-frame mip 0 finite" );
+			}
+			finally
+			{
+				foreach ( var s in systems ) s?.Dispose();
+			}
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>Writes an RGBA16F linear colour patch into <paramref name="target"/>'s colour texture, preserving its layout.</summary>
+	void WriteFacePatch( BackendDevice backend, ViewTarget target, int x, int y, int width, int height, float r, float g, float b, float a )
+	{
+		var texel = new byte[8];
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 0 ), (Half)r );
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 2 ), (Half)g );
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 4 ), (Half)b );
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 6 ), (Half)a );
+
+		var bytes = new byte[width * height * 8];
+		for ( int i = 0; i < bytes.Length; i += 8 ) texel.CopyTo( bytes, i );
+
+		var buffer = Device.CreateBuffer( new BufferInfo { Size = bytes.Length, Usage = BufferUsage.CopySource, Name = "Face patch" } );
+		Device.WriteBuffer( buffer, bytes );
+
+		var (color, layout) = BackendDevice.Unwrap( target.Color );
+		var finalLayout = layout == ImageLayout.Undefined ? ImageLayout.CopySource : layout;
+		var list = Device.BeginCommandList( QueueType.Graphics, "Write face patch" );
+		list.Barrier( TextureBarrier.Transition( color, layout, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		list.CopyBufferToTexture( buffer, 0, color, 0, 0, width, height, x, y );
+		list.Barrier( TextureBarrier.Transition( color, ImageLayout.CopyDestination, finalLayout, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.AllCommands, MemoryAccess.MemoryRead | MemoryAccess.MemoryWrite ) );
+		Device.Wait( Device.Submit( list ) );
+		Device.Destroy( buffer );
+		if ( layout == ImageLayout.Undefined ) BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+	}
+
 	/// <summary>A cube's mip and face as floats, RGBA.</summary>
 	float[] Read( TextureHandle texture, int mip, int face )
 	{

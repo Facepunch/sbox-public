@@ -82,6 +82,9 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 	}
 	int _queuedFrames;
 	float _queuedTime;
+	int _nextFaceCursor;
+	bool _hasInitialCapture;
+	CubemapRendering.FaceTransforms _faceCaptureTransforms;
 
 	public bool Dirty;
 
@@ -95,7 +98,10 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 			field = value;
 			if ( value != EnvmapProbeMode.Realtime )
+			{
 				Dirty = false;
+				ResetPartialCaptureState();
+			}
 			UpdateSceneObject();
 		}
 	}
@@ -303,6 +309,25 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 	public int FrameInterval { get; set; } = 5;
 
 	/// <summary>
+	/// Number of cubemap faces to re-render per dynamic update cycle (1..6).
+	/// </summary>
+	[ShowIf( nameof( Mode ), EnvmapProbeMode.Realtime )]
+	[Property, Range( 1, 6 ), DefaultValue( 6 )]
+	public int FacesPerUpdate
+	{
+		get;
+		set => field = value.Clamp( 1, 6 );
+	} = 6;
+
+	/// <summary>
+	/// Reproject un-updated faces from their previous capture pose using the probe's static projection proxy so partial or moving updates do not tear across faces.
+	/// </summary>
+	[ShowIf( nameof( Mode ), EnvmapProbeMode.Realtime )]
+	[HideIf( nameof( FacesPerUpdate ), 6 )]
+	[Property, DefaultValue( true )]
+	public bool ReprojectStaleFaces { get; set; } = true;
+
+	/// <summary>
 	/// Minimum amount of reflection bounces to render when first enabled before settling, at cost of extra performance on load
 	/// Often times you don't need this
 	/// </summary>
@@ -346,12 +371,20 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 		Transform.OnTransformChanged -= OnTransformChanged;
 
 		Dirty = false;
+		ResetPartialCaptureState();
 
 		_sceneObject?.Delete();
 		_sceneObject = null;
 
 		_dynamicTexture?.Dispose();
 		_dynamicTexture = null;
+	}
+
+	void ResetPartialCaptureState()
+	{
+		_hasInitialCapture = false;
+		_nextFaceCursor = 0;
+		_faceCaptureTransforms = default;
 	}
 
 	protected override async Task OnLoad( LoadingContext context )
@@ -523,9 +556,13 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 							.WithMips( numMips )
 							.WithFormat( ImageFormat.RGBA16161616F )
 							.Finish();
+		_dynamicTexture.Clear( Color.Transparent );
+		ResetPartialCaptureState();
 	}
 
-	internal void RenderCubemap()
+	internal void RenderCubemap() => RenderCubemap( forceFullCapture: false );
+
+	internal void RenderCubemap( bool forceFullCapture )
 	{
 		if ( Mode != EnvmapProbeMode.Realtime || _dynamicTexture is null )
 		{
@@ -533,19 +570,72 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			return;
 		}
 
-		RenderCubemap( _dynamicTexture, CubemapRendering.GGXFilterType.Fast, RenderExcludeTags );
+		RenderCubemapCore( _dynamicTexture, CubemapRendering.GGXFilterType.Fast, RenderExcludeTags, renderer: null, forceFullCapture: forceFullCapture );
 	}
 
 	internal void RenderCubemap( Texture target, CubemapRendering.GGXFilterType filterType, TagSet excludeTags = null, Rendering.ISceneRenderer renderer = null )
+		=> RenderCubemapCore( target, filterType, excludeTags, renderer, forceFullCapture: false );
+
+	void RenderCubemapCore( Texture target, CubemapRendering.GGXFilterType filterType, TagSet excludeTags, Rendering.ISceneRenderer renderer, bool forceFullCapture )
 	{
 		if ( target is null )
 			return;
 
-		target.Clear( Color.Red );
-
 		if ( target.UAVAccess )
 		{
-			CubemapRendering.Render( Scene.SceneWorld, target, WorldTransform.WithScale( 1 ), ZNear.Clamp( 1, ZFar ), ZFar.Clamp( ZNear, 1024 * 16 ), filterType, excludeTags, renderer );
+			var znear = ZNear.Clamp( 1, ZFar );
+			var zfar = ZFar.Clamp( ZNear, 1024 * 16 );
+			var renderTx = WorldTransform.WithScale( 1 );
+
+			if ( target == _dynamicTexture && Mode == EnvmapProbeMode.Realtime )
+			{
+				var currentCubeTx = WorldTransform.WithScale( -1 );
+				var facesPerUpdate = FacesPerUpdate.Clamp( 1, 6 );
+
+				if ( !_hasInitialCapture || forceFullCapture || facesPerUpdate >= 6 )
+				{
+					_faceCaptureTransforms = CubemapRendering.FaceTransforms.Uniform( currentCubeTx );
+
+					_hasInitialCapture = true;
+					_nextFaceCursor = 0;
+
+					CubemapRendering.Render( Scene.SceneWorld, target, renderTx, znear, zfar, filterType, excludeTags, renderer );
+				}
+				else
+				{
+					var prevTransforms = _faceCaptureTransforms;
+
+					uint faceMask = 0;
+					for ( int n = 0; n < facesPerUpdate; n++ )
+					{
+						var face = (_nextFaceCursor + n) % 6;
+						faceMask |= 1u << face;
+						if ( !ReprojectStaleFaces )
+							_faceCaptureTransforms[face] = currentCubeTx;
+					}
+
+					// When stale faces are reprojected in place into mip 0, all 6 slices now share currentCubeTx.
+					if ( ReprojectStaleFaces )
+						_faceCaptureTransforms = CubemapRendering.FaceTransforms.Uniform( currentCubeTx );
+
+					_nextFaceCursor = (_nextFaceCursor + facesPerUpdate) % 6;
+
+					var partial = new CubemapRendering.PartialCaptureOptions(
+						faceMask,
+						ReprojectStaleFaces,
+						currentCubeTx,
+						prevTransforms,
+						Projection,
+						new BBox( -Bounds.Maxs, -Bounds.Mins )
+					);
+
+					CubemapRendering.Render( Scene.SceneWorld, target, renderTx, znear, zfar, filterType, excludeTags, renderer, partial );
+				}
+			}
+			else
+			{
+				CubemapRendering.Render( Scene.SceneWorld, target, renderTx, znear, zfar, filterType, excludeTags, renderer );
+			}
 		}
 
 		// Just finished rendering, signal to component that we're done
