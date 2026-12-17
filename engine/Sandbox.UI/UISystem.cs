@@ -12,7 +12,20 @@ namespace Sandbox;
 internal partial class UISystem
 {
 
-	internal PanelInput Input { get; set; } = new();
+	internal PanelInput Input
+	{
+		get;
+		set
+		{
+			field = value;
+			field.Owner = this;
+		}
+	}
+
+	internal UISystem()
+	{
+		Input = new();
+	}
 
 	internal readonly PaintCommandList GlobalCommandList = UIHost.CreateCommands( "UI" );
 

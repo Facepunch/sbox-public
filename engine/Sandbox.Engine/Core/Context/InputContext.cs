@@ -481,6 +481,10 @@ internal sealed class InputContext
 
 	internal void UpdateInputFromUI( InputState mouseState, IPanel mouseFocus, bool mouseCapture, InputState keyboardState, IPanel keyboardFocus )
 	{
+		// The UI won't see the release of anything it has pressed, so it'd still be dragging when it gets the mouse back
+		if ( MouseState == InputState.UI && mouseState != InputState.UI )
+			TargetUISystem?.Input.CancelPointerInteraction();
+
 		MouseFocusPanel = mouseFocus;
 		MouseState = mouseState;
 		MouseCapture = mouseCapture;

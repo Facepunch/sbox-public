@@ -292,6 +292,8 @@ public sealed class ScrollBar : Panel
 		_pressedThumb = false;
 	}
 
+	protected override void OnDragCancel( DragEvent e ) => OnDragEnd( e );
+
 	void ScrollBy( Panel owner, float delta )
 	{
 		var offset = owner.ScrollOffset;

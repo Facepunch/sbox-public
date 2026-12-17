@@ -7,6 +7,11 @@ namespace Sandbox.UI;
 internal class PanelInput
 {
 	/// <summary>
+	/// The UI this is the mouse for. Null for a world input, which points into UI that has its own.
+	/// </summary>
+	internal UISystem Owner { get; set; }
+
+	/// <summary>
 	/// Panel we're currently hovered over
 	/// </summary>
 	public Panel Hovered { get; private set; }
@@ -584,6 +589,9 @@ internal class PanelInput
 				// A press over nothing can't drag - clear the last press's target or the drag watch dereferences a null Active
 				Dragged = false;
 				DragTarget = null;
+
+				// It's still clicking away from whatever has focus
+				Input.Owner?.ClearFocus();
 				return;
 			}
 
