@@ -203,7 +203,8 @@ public class SceneMapLoader : MapLoader
 			{
 				ShadowsEnabled = data.CastShadows,
 				ShadowCascadeCount = 4,
-				ShadowCascadeSplitRatio = 0.91f
+				ShadowCascadeSplitRatio = 0.91f,
+				ContactShadows = true
 			};
 
 			sceneLight.Tags.Add( "light_directional" );
