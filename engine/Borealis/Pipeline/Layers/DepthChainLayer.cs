@@ -12,6 +12,8 @@ internal sealed class DepthChainLayer( params DepthPrepassLayer[] prepasses ) : 
 	static readonly StringToken DepthChainPrevFrameName = new( "DepthChainDownsamplePrevFrame" );
 
 	GpuTexture chain;
+	internal WaterDepthLayer Water { get; init; }
+	bool includeWater;
 
 	// This frame's prepasses draw nothing: the depth holds only its clear
 	bool cleared;
@@ -19,7 +21,7 @@ internal sealed class DepthChainLayer( params DepthPrepassLayer[] prepasses ) : 
 	public override bool IsNeeded( RenderFrame frame ) => frame.System.DepthPrepass;
 
 	public override FrameResources Writes => FrameResources.DepthChain;
-	public override FrameResources Reads( RenderFrame frame ) => FrameResources.Depth;
+	public override FrameResources Reads( RenderFrame frame ) => Water?.IsNeeded( frame ) == true ? FrameResources.WaterDepth : FrameResources.Depth;
 
 	// Dispatches into a chain BeforeSegments pooled, through its own context
 	public override bool RecordsOffMainThread => true;
@@ -36,7 +38,8 @@ internal sealed class DepthChainLayer( params DepthPrepassLayer[] prepasses ) : 
 		chain = frame.System.OcclusionActive ? frame.System.OcclusionHistory.Target( width, height ) : frame.System.Transients.Get( TransientTextureRole.DepthChain, SharedPasses.DepthChainDesc( width, height ) );
 		frameContext.Attributes.Set( DepthChainName, chain );
 		frameContext.Attributes.Set( DepthChainPrevFrameName, chain );
-		cleared = PrepassesEmpty( frame );
+		includeWater = Water?.IsNeeded( frame ) == true;
+		cleared = !includeWater && PrepassesEmpty( frame );
 	}
 
 	/// <summary>
@@ -59,7 +62,14 @@ internal sealed class DepthChainLayer( params DepthPrepassLayer[] prepasses ) : 
 		var viewport = frame.View.Viewport;
 		var target = frame.Output.Target;
 		// Far depth's min and max in every mip, as building the chain of a cleared depth makes
-		if ( cleared ) rc.ClearTexture( chain, Color.Transparent );
+		if ( includeWater )
+		{
+			// The water resolve is viewport-local, even for an offset view into a larger target.
+			frame.UseViewConstants( rc, Water.Surface.Constants );
+			SharedPasses.BuildDepthChain( rc, Water.Surface.DepthTexture, chain, false, chain.Width, chain.Height );
+			frame.UseFrameConstants( rc );
+		}
+		else if ( cleared ) rc.ClearTexture( chain, Color.Transparent );
 		else SharedPasses.BuildDepthChain( rc, target.Depth, chain, target.Samples > 1, (int)viewport.Width, (int)viewport.Height );
 
 		// Readable by the draws and passes after it: a device that tracks layouts by hand binds only what's readable

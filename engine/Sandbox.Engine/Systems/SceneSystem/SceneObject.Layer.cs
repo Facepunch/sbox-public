@@ -38,12 +38,20 @@ public enum SceneRenderLayer
 	OverlayWithoutDepth = 30,
 
 	ToolOverlay = 40,
-	ToolScreenOverlay = 50
+	ToolScreenOverlay = 50,
+
+	/// <summary>
+	/// Opaque water surface: drawn by the water layer, which provides the refraction textures to its shader.
+	/// </summary>
+	Water = 60
 }
 
 
 internal static class SceneRenderLayerHelper
 {
+	/// <summary>Token string of the water layer, shared with SceneObject.WaterMatch.</summary>
+	public const string WaterToken = "WaterLayer";
+
 	/// <summary>
 	/// Internally we don't pass these enums, they're just string tokens.
 	/// No need to expose the actual string tokens to people unless we expose the render pipeline fully to them.
@@ -54,7 +62,8 @@ internal static class SceneRenderLayerHelper
 		{ SceneRenderLayer.OverlayWithDepth, "OverlayWithDepth" },
 		{ SceneRenderLayer.OverlayWithoutDepth, "OverlayWithoutDepth" },
 		{ SceneRenderLayer.ToolOverlay, "ToolOverlay" },
-		{ SceneRenderLayer.ToolScreenOverlay, "ToolScreenOverlay" }
+		{ SceneRenderLayer.ToolScreenOverlay, "ToolScreenOverlay" },
+		{ SceneRenderLayer.Water, WaterToken }
 	};
 }
 
