@@ -1,3 +1,4 @@
+using Borealis.Vulkan;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -32,14 +33,15 @@ internal static class Spirv
 	/// <summary>A descriptor variable: name, set, binding, what it is, array count (0 unbounded), image shape.</summary>
 	public readonly record struct Variable( string Name, int Set, int Binding, BindingKind Kind, int Count, TextureShape Shape );
 
-	/// <summary>The module's descriptor variables and the locations of its stage inputs.</summary>
-	public static (List<Variable> Variables, List<int> Inputs, bool PushConstants) Read( ReadOnlySpan<byte> spirv )
+	/// <summary>Assign stage-local sampler slots in place and reflect the resulting module.</summary>
+	public static (List<Variable> Variables, List<int> Inputs, bool PushConstants) AssignBindings( Span<byte> spirv, string path, string entry )
 	{
 		var words = Words( spirv );
 		var names = new Dictionary<uint, string>();
 		var types = new Dictionary<uint, (int Op, int Start)>();
 		var constants = new Dictionary<uint, uint>();
 		var decorations = new Dictionary<uint, Dictionary<int, uint>>();
+		var bindingWords = new Dictionary<uint, int>();
 		var variables = new List<(uint Id, uint Type, int Storage)>();
 
 		for ( int i = 5; i < words.Length; )
@@ -51,6 +53,9 @@ internal static class Spirv
 			{
 				case OpName:
 					names[words[i + 1]] = ReadString( words, i + 2, i + count );
+					break;
+				case OpDecorate when words[i + 2] == DecorationBinding:
+					bindingWords[words[i + 1]] = i + 3;
 					break;
 				case OpDecorate:
 					if ( !decorations.TryGetValue( words[i + 1], out var set ) ) decorations[words[i + 1]] = set = new();
@@ -71,6 +76,7 @@ internal static class Spirv
 		}
 
 		var result = new List<Variable>();
+		List<(Variable Sampler, int Word)> overflow = null;
 		var inputs = new List<int>();
 		var push = false;
 		foreach ( var (id, pointerType, storage) in variables )
@@ -88,7 +94,8 @@ internal static class Spirv
 				continue;
 			}
 
-			if ( decorated is null || !decorated.TryGetValue( DecorationDescriptorSet, out var descriptorSet ) || !decorated.TryGetValue( DecorationBinding, out var binding ) ) continue;
+			if ( decorated is null || !decorated.TryGetValue( DecorationDescriptorSet, out var descriptorSet ) || !bindingWords.TryGetValue( id, out var bindingWord ) ) continue;
+			var binding = words[bindingWord];
 			if ( storage != StorageUniformConstant && storage != StorageUniform && storage != StorageBuffer ) continue;
 
 			var element = words[types[pointerType].Start + 1];
@@ -126,9 +133,36 @@ internal static class Spirv
 					throw new InvalidDataException( $"SPIR-V binding {descriptorSet}.{binding} of a type the compiler doesn't describe (op {elementOp})" );
 			}
 
-			// Aliases (a byte-address buffer read through two views, the bindless arrays) share a binding: keep the first
-			if ( result.Exists( v => v.Set == (int)descriptorSet && v.Binding == (int)binding ) ) continue;
-			result.Add( new Variable( names.GetValueOrDefault( id ) ?? "", (int)descriptorSet, (int)binding, kind, arrayCount, shape ) );
+			var variable = new Variable( names.GetValueOrDefault( id ) ?? "", (int)descriptorSet, (int)binding, kind, arrayCount, shape );
+			// Slang numbers even unused declarations. Wait until we know every live slot before filling the holes.
+			if ( kind == BindingKind.Sampler && descriptorSet is ShaderAbi.VertexSet or ShaderAbi.FragmentSet && binding >= ShaderAbi.TextureBase )
+			{
+				(overflow ??= []).Add( (variable, bindingWord) );
+				continue;
+			}
+
+			// Views of the same buffer and the bindless texture arrays intentionally alias.
+			var alias = result.FindIndex( v => v.Set == variable.Set && v.Binding == variable.Binding );
+			if ( alias < 0 ) result.Add( variable );
+			else if ( result[alias].Kind != kind )
+				throw new ShaderCompileException( path, $"{entry}: set {descriptorSet} binding {binding} is shared by {result[alias].Name} ({result[alias].Kind}) and {variable.Name} ({kind})" );
+		}
+
+		if ( overflow is not null )
+		{
+			foreach ( var group in overflow.GroupBy( x => (x.Sampler.Set, x.Sampler.Binding) ) )
+			{
+				var sampler = group.First().Sampler;
+				var slot = ShaderAbi.SamplerBase;
+				while ( slot < ShaderAbi.TextureBase && result.Exists( v => v.Set == sampler.Set && v.Binding == slot ) ) slot++;
+				if ( slot == ShaderAbi.TextureBase )
+					throw new ShaderCompileException( path, $"{entry}: no free sampler binding for {sampler.Name} in set {sampler.Set} (limit {ShaderAbi.TextureBase - ShaderAbi.SamplerBase})" );
+
+				// Rewrite only the sampler IDs. A texture or buffer can already occupy the original binding.
+				foreach ( var (_, word) in group )
+					BinaryPrimitives.WriteUInt32LittleEndian( spirv[(word * 4)..], (uint)slot );
+				result.Add( sampler with { Binding = slot } );
+			}
 		}
 
 		result.Sort( ( a, b ) => a.Set != b.Set ? a.Set.CompareTo( b.Set ) : a.Binding.CompareTo( b.Binding ) );
