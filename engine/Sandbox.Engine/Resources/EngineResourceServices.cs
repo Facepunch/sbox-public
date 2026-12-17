@@ -13,7 +13,7 @@ internal static class EngineResourceServices
 	[ModuleInitializer]
 	internal static void Initialize()
 	{
-		ResourceServices.RegisterWeak = static resource => Game.Resources.RegisterWeak( resource );
+		ResourceServices.RegisterWeak = static resource => MainThread.Queue( () => Game.Resources?.RegisterWeak( resource ) );
 		ResourceServices.Unregister = static resource => MainThread.Queue( () => Game.Resources?.Unregister( resource ) );
 		ResourceServices.QueueDispose = MainThread.QueueDispose;
 		EngineTextureServices.Initialize();

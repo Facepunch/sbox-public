@@ -31,7 +31,7 @@ public sealed partial class Clip : Resource, IDisposable
 		shared = !procedural;
 		SetResourceIdentity( name, procedural ? null : native.GetGuid() );
 		if ( !NativeGlue.Resources.IsAnonymousResource( native.GetBindingPtr() ) )
-			Game.Resources.RegisterWeak( this );
+			ResourceServices.RegisterWeak( this );
 	}
 
 	/// <summary>
@@ -64,7 +64,7 @@ public sealed partial class Clip : Resource, IDisposable
 			if ( ResourcePath != FixPath( path ) )
 				throw new InvalidOperationException( $"Mounted animation clip '{path}' must be created by its loader, not shared from '{ResourcePath}'." );
 			if ( Game.Resources.Get<Clip>( ResourcePath ) != this )
-				Game.Resources.RegisterWeak( this );
+				ResourceServices.RegisterWeak( this );
 			return;
 		}
 
@@ -104,7 +104,7 @@ public sealed partial class Clip : Resource, IDisposable
 			// If we're using a cached one we don't need this handle, we'll leak
 			native.DestroyStrongHandle();
 			if ( !NativeGlue.Resources.IsAnonymousResource( clip.native.GetBindingPtr() ) )
-				Game.Resources.RegisterWeak( clip );
+				ResourceServices.RegisterWeak( clip );
 			return clip;
 		}
 

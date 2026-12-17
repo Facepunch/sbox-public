@@ -116,6 +116,8 @@ public partial class ResourceSystem
 	/// </summary>
 	internal void RegisterWeak( Resource resource )
 	{
+		ThreadSafe.AssertIsMainThread();
+
 		if ( !string.IsNullOrEmpty( resource.ResourcePath ) )
 		{
 #pragma warning disable CS0618 // Type or member is obsolete

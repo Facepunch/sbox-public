@@ -39,7 +39,7 @@ public sealed class Graph : Resource, IDisposable
 		shared = !procedural;
 		SetResourceIdentity( name, procedural ? null : native.GetGuid() );
 		if ( !NativeGlue.Resources.IsAnonymousResource( native.GetBindingPtr() ) )
-			Game.Resources.RegisterWeak( this );
+			ResourceServices.RegisterWeak( this );
 	}
 
 	/// <summary>
@@ -78,7 +78,7 @@ public sealed class Graph : Resource, IDisposable
 			if ( ResourcePath != FixPath( path ) )
 				throw new InvalidOperationException( $"Mounted animation graph '{path}' must be created by its loader, not shared from '{ResourcePath}'." );
 			if ( Game.Resources.Get<Graph>( ResourcePath ) != this )
-				Game.Resources.RegisterWeak( this );
+				ResourceServices.RegisterWeak( this );
 			return;
 		}
 
@@ -117,7 +117,7 @@ public sealed class Graph : Resource, IDisposable
 		{
 			native.DestroyStrongHandle();
 			if ( !NativeGlue.Resources.IsAnonymousResource( graph.native.GetBindingPtr() ) )
-				Game.Resources.RegisterWeak( graph );
+				ResourceServices.RegisterWeak( graph );
 			return graph;
 		}
 
