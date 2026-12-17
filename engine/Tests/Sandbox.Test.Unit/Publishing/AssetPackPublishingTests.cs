@@ -150,7 +150,7 @@ public class AssetPackPublishingTests
 			{
 				Assert.AreEqual( 0UL, id );
 				reserve( remoteId );
-				return Task.FromResult( 0UL );
+				throw new IOException( "Steam didn't accept the upload" );
 			}
 
 			Assert.AreEqual( remoteId, id );
