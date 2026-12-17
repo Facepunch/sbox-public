@@ -72,6 +72,14 @@ public partial class Panel
 			}
 
 			var oldParent = _parent;
+
+			// Mouse-out can only walk the current parent chain. Move the subtree's hover with it.
+			if ( HasHovered )
+			{
+				Switch( PseudoClass.Hover, false, oldParent, value );
+				Switch( PseudoClass.Hover, true, value );
+			}
+
 			_parent = null;
 
 			if ( oldParent != null )
