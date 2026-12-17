@@ -390,6 +390,7 @@ public partial class Project
 
 		var local = EngineFileSystem.Root.GetFullPath( AssemblyDiskCache.LocalDirectory );
 		compiler.DiskCache = new AssemblyDiskCache( local );
+		if ( compiler.Group.IsRuntime ) compiler.TrimBuildMemory = ClosedGameMemory.TrimBuildMemory;
 	}
 
 	internal static bool CanLoadFlatAssemblies( string configFile, bool standalone ) => standalone || !IsBundledProjectPath( configFile );

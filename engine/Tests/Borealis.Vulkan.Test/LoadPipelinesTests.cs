@@ -44,9 +44,12 @@ public class LoadPipelinesTests : GpuTest
 	/// <see cref="ShaderDrawer"/> reuse them without compiling shader parts on the render thread.
 	/// </summary>
 	[TestMethod]
-	[DataRow( false, "shaders/postprocess/pp_uber.shader" )]
-	[DataRow( true, "shaders/ui/ui_cssbox_batched.shader" )]
-	public void StartupPipelinesWarmEngineShadersForMaterialObjects( bool uiOnly, string shaderPath )
+	[DataRow( false, "shaders/postprocess/pp_uber.shader", null, 0 )]
+	[DataRow( true, "shaders/ui/ui_cssbox_batched.shader", null, 0 )]
+	[DataRow( true, "shaders/ui/ui_cssbox_batched.shader", "D_NO_ZTEST", 0 )]
+	[DataRow( false, "shaders/ui/ui_cssbox_batched.shader", "D_WORLDPANEL", 0 )]
+	[DataRow( false, "shaders/ui/ui_cssbox_batched.shader", "D_WORLDPANEL", 1 )]
+	public void StartupPipelinesWarmEngineShadersForMaterialObjects( bool uiOnly, string shaderPath, string combo, int ddgi )
 	{
 		var folder = Path.Combine( Path.GetTempPath(), $"borealis-startup-uber-{Environment.ProcessId}-{Guid.NewGuid():n}" );
 		var was = BackendDevice.QueuesLoadPipelines;
@@ -59,11 +62,13 @@ public class LoadPipelinesTests : GpuTest
 			var shader = backend.Shaders.Load( shaderPath );
 			if ( shader is null ) Missing.Content( $"{shaderPath} isn't built" );
 
-			backend.QueueStartupPipelines( uiOnly );
+			const int shadowQuality = 2;
+			backend.QueueStartupPipelines( uiOnly, shadowQuality );
 			backend.WaitForStartupPipelinesQueued();
 			Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 120 ) ) );
 
-			var variant = backend.Shaders.Variant( shader, "Default", [], static _ => null, static _ => null, false, out var pending );
+			int? Attribute( string name ) => name switch { "ShadowFilterQuality" => shadowQuality, "DDGI_Enabled" => ddgi, _ => null };
+			var variant = backend.Shaders.Variant( shader, "Default", [], name => name == combo ? 1 : null, Attribute, false, out var pending );
 			Assert.IsFalse( pending, "default variant should already be made" );
 			Assert.IsNotNull( variant?.Vertex?.Bytecode );
 			var sets = backend.MaterialCache.LayoutOf( variant, immediate: true ).Sets;

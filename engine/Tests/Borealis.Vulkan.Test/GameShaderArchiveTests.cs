@@ -71,13 +71,93 @@ public class GameShaderArchiveTests
 			var original = File.ReadAllBytes( file );
 			File.Delete( source );
 			var counts = SlangCompiler.Counts;
-			var runtime = GameShaderArchives.Load( file, PrecompiledShaderArchive.Load, () => game, Path.Combine( folder, "upgrades" ) );
-			var after = surface ? runtime.Surface.Pass( ShaderPasses.Forward ).Pixel.Spirv
-				: runtime.Programs.Single().Variants.Single().Stage.Spirv;
-			CollectionAssert.AreEqual( before, after );
-			if ( surface ) Assert.IsNotNull( runtime.Surface.Metadata );
+			if ( surface )
+			{
+				var runtime = GameShaderArchives.Load( file, PrecompiledShaderArchive.Load, () => game, Path.Combine( folder, "upgrades" ) );
+				CollectionAssert.AreEqual( before, runtime.Surface.Pass( ShaderPasses.Forward ).Pixel.Spirv );
+				Assert.IsNotNull( runtime.Surface.Metadata );
+			}
+			else
+			{
+				var passes = new PassModules( null, new ContentFiles( core ), null ) { UseOffline = true };
+				var budget = SlangOutput.Budget;
+				SlangOutput.Release();
+				SlangOutput.Budget = original.LongLength * 2;
+				try
+				{
+					var upgrades = Path.Combine( folder, "upgrades" );
+					Assert.IsNull( GameShaderArchives.Load( file, PrecompiledShaderArchive.Load, () => game, upgrades ) );
+					var snapshot = Directory.GetFiles( upgrades, "legacy.shader_c", SearchOption.AllDirectories ).Single();
+					File.SetLastWriteTimeUtc( snapshot, DateTime.UtcNow.AddDays( -1 ) );
+					var written = File.GetLastWriteTimeUtc( snapshot );
+					var stale = Path.Combine( Directory.GetParent( snapshot ).Parent.FullName, "runtime.shader_c" );
+					File.WriteAllText( stale, "old pass tables" );
+					SlangOutput.Release();
+					Assert.IsNull( GameShaderArchives.Load( file, PrecompiledShaderArchive.Load, () => game, upgrades ) );
+					Assert.IsFalse( File.Exists( stale ) );
+					Assert.AreEqual( written, File.GetLastWriteTimeUtc( snapshot ), "Reopening an unchanged archive must not rewrite its snapshot." );
+					Assert.IsNull( GameShaderArchives.Surface( file, () => game ) );
+					Assert.AreEqual( original.LongLength, SlangOutput.HeldBytes, "Extracting sources must not cache a second copy." );
+					var mounted = passes.Describe( file );
+					SlangOutput.Budget = 1;
+					var other = Path.Combine( folder, "other.shader_c" );
+					File.Copy( file, other );
+					Assert.IsNotNull( SlangOutput.At( other ) );
+					Assert.AreSame( mounted, passes.Describe( file ), "Eviction must not duplicate a live pass." );
+					File.SetLastWriteTimeUtc( file, File.GetLastWriteTimeUtc( file ).AddSeconds( 5 ) );
+					Assert.AreNotSame( mounted, passes.Describe( file ), "A new file generation needs a new pass." );
+				}
+				finally
+				{
+					SlangOutput.Budget = budget;
+				}
+				var shader = passes.Describe( file );
+				Assert.IsTrue( passes.Has( shader ) );
+				Assert.AreEqual( 0, passes.StagesCompiled );
+				Assert.IsNotNull( passes.ModuleOf( shader )?.Archive );
+				var mode = shader.Modes.Single();
+				CollectionAssert.AreEqual( before, passes.Compile( shader, mode, [], null, null ).Compute.Spirv );
+				CollectionAssert.AreEqual( before, passes.Compile( shader, mode, [], null, null ).Compute.Spirv );
+				Assert.AreEqual( 1, passes.StagesCompiled );
+			}
 			Assert.AreEqual( counts, SlangCompiler.Counts );
 			CollectionAssert.AreEqual( original, File.ReadAllBytes( file ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	public void MalformedArchiveStageReportsOnceAcrossDraws()
+	{
+		var core = ContentFiles.FindGame().Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		var folder = Directory.CreateTempSubdirectory( "borealis-bad-stage-" ).FullName;
+		try
+		{
+			const string text = """
+				#include "sbox/pass.slangh"
+				Mode( Default );
+				[shader("compute")]
+				[numthreads(1,1,1)]
+				void MainCs() {}
+				""";
+			var source = Path.Combine( folder, "broken.shader" );
+			var module = PassModule.FromText( source, text, [Path.Combine( core, "shaders" )] );
+			var stage = SlangCompiler.StageKey( module, StageKind.Compute, new Dictionary<string, int>(), out _ );
+			var key = PassCache.KeyForIdentity( "test", stage, module );
+			var file = source + "_c";
+			// Valid archive and entry key, but the stage payload ends before its first field.
+			SlangOutput.Write( file, "test|offline", text, true, [], [new( key, ShaderCacheFile.Write( key, [], _ => { } ) )],
+				sources: [(Path.GetFileName( source ), text)] );
+			var errors = new List<string>();
+			var passes = new PassModules( null, new ContentFiles( core ), null ) { UseOffline = true, Error = errors.Add };
+			var shader = passes.Describe( file );
+			for ( int i = 0; i < 2; i++ )
+				Assert.IsNull( passes.Compile( shader, shader.Modes.Single(), [], null, null ) );
+			Assert.AreEqual( 1, passes.CompilesStarted );
+			StringAssert.Contains( errors.Single(), "invalid archived Compute stage" );
 		}
 		finally
 		{
@@ -112,8 +192,8 @@ public class GameShaderArchiveTests
 			var counts = SlangCompiler.Counts;
 			byte[] Read( bool waves )
 			{
-				var runtime = new PrecompiledShaderModules( waves );
-				var shader = GameShaderArchives.Load( file, runtime.Describe, () => game, Path.Combine( folder, "upgrades" ) );
+				var runtime = new PassModules( null, new ContentFiles( core ), null ) { UseOffline = true, VertexWaves = waves };
+				var shader = runtime.Describe( file );
 				var program = runtime.Compile( shader, shader.Modes.Single(), [], null, null );
 				Assert.IsNotNull( program.Pixel.Spirv, "Mode settings for the vertex stage must not change the archived pixel key." );
 				return program.Vertex.Spirv;

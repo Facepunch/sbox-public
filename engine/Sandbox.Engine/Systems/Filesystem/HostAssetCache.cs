@@ -7,8 +7,8 @@ using FileInfo = Sandbox.LargeNetworkFiles.LargeFileInfo;
 namespace Sandbox;
 
 /// <summary>
-/// Untrusted host bytes live outside the package cache. Each session pins the blobs it uses
-/// until its redirects have been removed. Last write time records the last successful use.
+/// Untrusted host bytes live outside the package cache. Verified blobs stay on disk for later joins.
+/// Last write time records the last successful use.
 /// </summary>
 internal sealed class HostAssetCache( string root, string server ) : IDisposable
 {
@@ -23,24 +23,20 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 	} )
 	{ }
 
-	[ConVar( "net_download_cache", ConVarFlags.Protected, Min = 0, Help = "Host asset cache size in MiB. Active files are retained until disconnect." )]
-	internal static int MaxMiB { get; set; } = 2048;
-
 	readonly string folder = root is null ? null : Path.GetFullPath( root );
-	static readonly Dictionary<string, int> pins = new( StringComparer.OrdinalIgnoreCase );
 	readonly HashSet<string> used = new( StringComparer.OrdinalIgnoreCase );
 	bool disposed;
 
-	// Publish or claim a verified blob atomically with respect to eviction.
+	// Publish or claim a verified blob for this session.
 	bool Pin( string path, string temp = null )
 	{
-		lock ( pins )
+		lock ( used )
 		{
 			if ( disposed ) throw new TaskCanceledException();
 			if ( temp is not null ) File.Move( temp, path, overwrite: true );
 			else if ( !File.Exists( path ) ) return false;
 
-			if ( used.Add( path ) ) pins[path] = pins.GetValueOrDefault( path ) + 1;
+			used.Add( path );
 			return true;
 		}
 	}
@@ -52,8 +48,8 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 		if ( folder is null ) return null;
 		var path = BlobPath( info );
 		if ( !File.Exists( path ) ) return null;
-		// A verified, pinned blob is immutable for this session.
-		lock ( pins )
+		// A verified blob is immutable for this session.
+		lock ( used )
 			if ( used.Contains( path ) ) return path;
 		try
 		{
@@ -108,55 +104,33 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 		}
 	}
 
-	// Run on a worker. Never delete a newly pinned or recently touched file from an older scan.
-	internal void Trim( long limit )
+	// Partial writes abandoned by a crash. An active write holds its file open exclusively.
+	internal void RemoveAbandonedWrites()
 	{
 		if ( folder is null || !Directory.Exists( folder ) ) return;
 		try
 		{
-			// Include abandoned partial writes. An active write holds the file open exclusively.
 			var cutoff = DateTime.UtcNow.AddDays( -1 );
-			var files = new DirectoryInfo( folder ).EnumerateFiles( "*.bin*" )
-				.Where( f => f.Extension == ".bin" || f.LastWriteTimeUtc < cutoff )
-				.OrderBy( f => f.LastWriteTimeUtc ).ToArray();
-			var total = files.Sum( f => f.Length );
-			foreach ( var file in files )
+			foreach ( var file in new DirectoryInfo( folder ).EnumerateFiles( "*.bin*" ) )
 			{
-				if ( total <= limit ) break;
-				lock ( pins )
-				{
-					if ( pins.ContainsKey( file.FullName ) || File.GetLastWriteTimeUtc( file.FullName ) != file.LastWriteTimeUtc ) continue;
-					var length = file.Length;
-					try
-					{
-						file.Delete();
-						total -= length;
-					}
-					catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { continue; }
-				}
+				if ( file.Extension == ".bin" || file.LastWriteTimeUtc >= cutoff ) continue;
+				try { file.Delete(); }
+				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { }
 			}
 		}
 		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
 		{
-			Log.Warning( $"Could not trim host asset cache: {e.Message}" );
+			Log.Warning( $"Could not clean host asset cache: {e.Message}" );
 		}
-	}
-
-	internal void ScheduleTrim()
-	{
-		var limit = Math.Max( 0, MaxMiB ) * 1024L * 1024;
-		_ = Task.Run( () => Trim( limit ) );
 	}
 
 	public void Dispose()
 	{
-		lock ( pins )
+		lock ( used )
 		{
 			if ( disposed ) return;
 			disposed = true;
-			foreach ( var path in used )
-				if ( --pins[path] == 0 ) pins.Remove( path );
 		}
-		if ( used.Count > 0 ) ScheduleTrim();
+		if ( used.Count > 0 ) _ = Task.Run( RemoveAbandonedWrites );
 	}
 }

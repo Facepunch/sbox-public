@@ -9,6 +9,7 @@ namespace Sandbox.Upgraders
 	internal class ArrayUpgrader : Hotload.InstanceUpgrader
 	{
 		private readonly Dictionary<Type, bool> BlittableStructsCache = new Dictionary<Type, bool>();
+		private readonly Dictionary<Type, bool> SkippableElementTypes = new();
 		private readonly Dictionary<(Type Old, Type New), bool> ChangedStructsCache = new Dictionary<(Type Old, Type New), bool>();
 
 		private SkipUpgrader SkipUpgrader;
@@ -35,6 +36,7 @@ namespace Sandbox.Upgraders
 
 			ConverterCache.Clear();
 			BlittableStructsCache.Clear();
+			SkippableElementTypes.Clear();
 			ChangedStructsCache.Clear();
 		}
 
@@ -347,15 +349,11 @@ namespace Sandbox.Upgraders
 		/// </summary>
 		public bool CanSkipType( Type t )
 		{
-			var ti = t.GetTypeInfo();
+			if ( t.IsPrimitive || t.IsPointer || t == typeof( string ) ) return true;
+			if ( SkippableElementTypes.TryGetValue( t, out var skip ) ) return skip;
 
-			if ( ti.IsPrimitive ) return true;
-			if ( ti.IsPointer ) return true;
-			if ( t == typeof( string ) ) return true;
-			if ( SkipUpgrader.ShouldProcessType( t ) ) return true;
-			if ( t.IsSealed && (AutoSkipUpgrader?.ShouldProcessType( t ) ?? false) ) return true;
-
-			return false;
+			return SkippableElementTypes[t] = SkipUpgrader.ShouldProcessType( t )
+				|| (t.IsSealed && (AutoSkipUpgrader?.ShouldProcessType( t ) ?? false));
 		}
 	}
 }

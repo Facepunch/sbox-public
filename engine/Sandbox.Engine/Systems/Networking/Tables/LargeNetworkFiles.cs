@@ -309,13 +309,12 @@ internal partial class LargeNetworkFiles
 		var token = owner.Token;
 		var plan = new DownloadPlan( owner.Cache );
 
-		// Include live advertisements in the same budget before starting any transfers.
-		// Updates received during a batch use the remaining budget.
+		// Plan live advertisements and versioned sources together before starting any transfers.
 		while ( true )
 		{
 			if ( waitForSources is not null ) await waitForSources();
 			owner.Check();
-			// Fetching a manifest yields to live requirement updates. Recheck before spending any bytes.
+			// Fetching a manifest yields to live requirement updates. Recheck before requesting any files.
 			if ( await CompareSources( plan, owner ) ) continue;
 			if ( HasPendingDownloads )
 			{
@@ -341,7 +340,6 @@ internal partial class LargeNetworkFiles
 
 		owner.Check();
 		ApplyPatches( plan );
-		if ( plan.Downloaded ) owner.Cache.ScheduleTrim();
 	}
 
 	async Task DownloadBatch( IReadOnlyCollection<Download> files, Join owner )

@@ -392,7 +392,7 @@ internal partial class GameInstanceDll
 			return false;
 		}
 
-		NetworkCompileGroup = new CompileGroup( "server" ) { OptimizeArchives = Project.IsRetailGameClient };
+		NetworkCompileGroup = new CompileGroup( "server" ) { IsRuntime = !Application.IsEditor, OptimizeArchives = Project.IsRetailGameClient };
 		foreach ( var entry in CodeArchiveTable.Entries.Values )
 		{
 			QueueCodeArchive( entry, loaded );

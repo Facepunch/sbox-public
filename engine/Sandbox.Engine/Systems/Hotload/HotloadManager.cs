@@ -263,8 +263,8 @@ internal class HotloadManager : IDisposable
 				if ( workerThreadsStarted )
 				{
 					using var timerThreads = eventRecord?.ScopeTimer( "WorkerThreadStart" );
-					// Resume worker threads
-					WorkerThread.Start();
+					// A completion callback can already have started the workers by queueing a task.
+					TaskSource.EnsureWorkerThreadsStarted();
 				}
 
 				eventRecord?.Submit();

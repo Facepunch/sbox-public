@@ -88,7 +88,7 @@ public static partial class Graphics
 				}
 
 				// The pipelines the menu's first frame draws with, made ahead on the builders
-				b.Services.QueueStartupPipelines( uiOnly: !scenes );
+				b.Services.QueueStartupPipelines( uiOnly: !scenes, shadowFilterQuality: Rendering.ShadowMapper.ShadowFilter );
 			} );
 			// Keep the task owning an early device until setup succeeded. Failure cleanup first stops the splash,
 			// then AbandonEarlyDevice can release the device even when setup never published it here.

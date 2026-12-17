@@ -208,6 +208,8 @@ internal sealed partial class SceneBridge
 	{
 		public int Next { get; set; }
 		public int RemainingFaces { get; set; } = System.Numerics.BitOperations.PopCount( FaceMask & 0x3Fu );
+		public bool DeferPipelines { get; set; }
+		public bool RetryAfterBuild { get; set; }
 	}
 
 	// The spread capture whose faces render now, and those waiting behind it in the order they started: one at a time, as
@@ -367,14 +369,38 @@ internal sealed partial class SceneBridge
 			while ( s.Next < 6 )
 			{
 				var face = s.Next;
-				s.Next++;
-				if ( (s.FaceMask & (1u << face)) == 0 ) continue;
+				if ( (s.FaceMask & (1u << face)) == 0 )
+				{
+					s.Next++;
+					continue;
+				}
 
+				// Full probes can keep their previous cube while a new material's pipeline builds.
+				// A forced drain must finish now so its caller can reuse the face targets.
+				var device = MirrorContent.Gpu;
+				s.DeferPipelines = !s.Quick && ms < double.MaxValue && !CameraComponent.DrawsWaitForPipelines;
+				var skipped = s.DeferPipelines ? device.Gpu.DeferredPipelines.SkippedDraws : 0;
+				var standIns = device.CompilingStandInDraws;
+				var pending = device.Passes.PendingAsks;
 				var faceStart = System.Diagnostics.Stopwatch.GetTimestamp();
 				s.Capture.RenderFace( face, renderSpreadFace );
-				s.RemainingFaces--;
 				rendered = true;
 				FaceMs += (System.Diagnostics.Stopwatch.GetElapsedTime( faceStart ).TotalMilliseconds - FaceMs) * 0.1;
+				if ( s.DeferPipelines && (device.Gpu.DeferredPipelines.SkippedDraws != skipped
+					|| device.CompilingStandInDraws != standIns || device.Passes.PendingAsks != pending) )
+				{
+					// A build may have finished during recording. Retry once even then, but don't
+					// let a permanently unavailable shader hold up the entire probe queue.
+					var building = device.HasPendingShaderWork;
+					if ( building || !s.RetryAfterBuild )
+					{
+						s.RetryAfterBuild = !building;
+						return;
+					}
+				}
+				s.RetryAfterBuild = false;
+				s.Next++;
+				s.RemainingFaces--;
 				if ( System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalMilliseconds + FaceMs > ms ) break;
 			}
 
@@ -391,7 +417,7 @@ internal sealed partial class SceneBridge
 	void RenderSpreadFace( int i, ViewTarget faceTarget )
 	{
 		var s = spread;
-		RenderCaptureFace( MirrorContent.Gpu, s.Camera, s.View, s.Size, i, faceTarget, parallel: FacesInDrawing, quick: s.Quick );
+		RenderCaptureFace( MirrorContent.Gpu, s.Camera, s.View, s.Size, i, faceTarget, parallel: FacesInDrawing, quick: s.Quick, deferPipelines: s.DeferPipelines );
 	}
 
 	// The spread capture is done: its camera keeps no world alive meanwhile, and waits for the next
@@ -403,7 +429,7 @@ internal sealed partial class SceneBridge
 	}
 
 	/// <summary>One face of a capture: the camera's view turned to it, 90 degrees, no UI, into <paramref name="faceTarget"/>.</summary>
-	void RenderCaptureFace( BackendDevice device, SceneCamera camera, ViewSetup view, int size, int i, ViewTarget faceTarget, bool parallel = false, bool quick = false )
+	void RenderCaptureFace( BackendDevice device, SceneCamera camera, ViewSetup view, int size, int i, ViewTarget faceTarget, bool parallel = false, bool quick = false, bool deferPipelines = false )
 	{
 		var face = view;
 		face.Transform = new Transform( camera.Position, camera.Rotation * SceneCamera.CubeRotations[i] );
@@ -450,7 +476,7 @@ internal sealed partial class SceneBridge
 		// finishes now
 		var overlaps = quick && parallel && OverlapQuickFaces && state.System.ParallelRecording;
 		state.System.FinishesWhenAsked = overlaps;
-		using var wait = !quick || CameraComponent.DrawsWaitForPipelines ? device.WaitForPipelinesScope( includeCustomShaders: true ) : default;
+		using var wait = (!quick && !deferPipelines) || CameraComponent.DrawsWaitForPipelines ? device.WaitForPipelinesScope( includeCustomShaders: true ) : default;
 		using ( new Drawing( this, prepared ) )
 			prepared.System.Render( render.World, prepared.View, faceTarget, null );
 		FinishLeftFace();

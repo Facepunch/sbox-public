@@ -642,24 +642,6 @@ public class LocalGameResolutionTest
 		Assert.IsTrue( component.GameObject.Children.Any( x => x.Name == "MountedRoot" ) );
 	}
 
-	[TestMethod]
-	public void OverBudgetJoinReportsDownloadLimit()
-	{
-		using var game = new TestGame();
-		WriteProject( game.Root, "joingame", "game", ".sbproj" );
-		Project.AddAddonPath( game.Root );
-		var system = Networking.System = new NetworkSystem( "joining client", game.Dll.TypeLibrary );
-		system.Connect( new TestConnection( Guid.NewGuid(), isHost: true ) );
-		Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadGamePackageAsync( "local.joingame", GameLoadingFlags.Remote | GameLoadingFlags.Reload, default ) ) );
-		game.Dll.InstallNetworkTables( system );
-		var files = game.Dll.NetworkedLargeFiles;
-		files.AddFile( "oversized.vpk", new LargeNetworkFiles.LargeFileInfo( long.MaxValue, 123 ) );
-		files.Refresh();
-		Assert.IsFalse( SyncContext.RunBlocking( game.Dll.LoadNetworkTables( system ).WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
-		StringAssert.Contains( system.FailureReason, $"{LargeNetworkFiles.MaxDownloadMiB} MiB download limit" );
-		StringAssert.Contains( system.FailureReason, "net_download_limit" );
-	}
-
 	/// <summary>
 	/// A joining client needs its bundled map's assets before it can deserialize the host's scene. The host requires
 	/// the map's project, like any map it loads, and advertises no Workshop download for that ID.

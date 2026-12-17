@@ -200,79 +200,69 @@ public class LargeNetworkFilesDownloadTests
 	}
 
 	[TestMethod]
-	[DataRow( 0, "downloads are disabled" )]
-	[DataRow( 1, "1 MiB download limit" )]
-	public void LiveFileExplainsDownloadLimitBeforeRequestingBytes( int limit, string reason )
+	public void LiveFileOverAGigabyteIsRequested()
 	{
-		var previous = LargeNetworkFiles.MaxDownloadMiB;
-		try
+		// Arrange
+		const string huge = "assets/huge.vpk";
+		downloads.AddFile( huge, new LargeNetworkFiles.LargeFileInfo( 2048L * 1024 * 1024, 42 ) );
+		downloads.Refresh();
+		host.DropResponses = true;
+		AsyncPump.RunSynchronously( async () =>
 		{
-			LargeNetworkFiles.MaxDownloadMiB = limit;
-			Advertise( 1, limit * 1024 * 1024 + 1 );
-			var failure = Assert.ThrowsException<LargeNetworkFiles.JoinFailure>( RunDownloadQueue );
-			StringAssert.Contains( failure.Message, reason );
-			StringAssert.Contains( failure.Message, "net_download_limit" );
-			Assert.AreEqual( 0, host.Requests.Count );
-		}
-		finally
-		{
-			LargeNetworkFiles.MaxDownloadMiB = previous;
-		}
+			// Act
+			var pending = RunDownloadQueueAsync();
+			await host.RequestSent.Task.WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			downloads.Reset();
+
+			// Assert
+			await Assert.ThrowsExceptionAsync<TaskCanceledException>( () => pending.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+			CollectionAssert.AreEqual( new[] { huge }, host.Requests );
+		} );
 	}
 
 	[TestMethod]
-	public void LateSourceUsesRemainingJoinBudget()
+	public void LateSourceIsComparedAfterTheCurrentBatch()
 	{
-		var limit = LargeNetworkFiles.MaxDownloadMiB;
-		try
+		// Arrange
+		const string late = "assets/late.bin";
+		var live = Advertise( 1, 4096 ).Single();
+		hostFiles.WriteAllBytes( late, new byte[] { 1, 2, 3 } );
+		AsyncPump.RunSynchronously( async () =>
 		{
-			LargeNetworkFiles.MaxDownloadMiB = 1;
-			var live = Advertise( 1, 1024 * 1024 ).Single();
-			AsyncPump.RunSynchronously( async () =>
-			{
-				using var mount = await WorkshopFileSystem.OpenInstalledAsync( 421005, cacheFolder, default );
-				host.BeforeResponse = _ => downloads.Sources = () => [(mount.Assets, 1)];
-				host.Manifest = _ => new() { ["late.bin"] = new( 1, 1 ) };
-				await Assert.ThrowsExceptionAsync<LargeNetworkFiles.JoinFailure>( () => RunDownloadQueueAsync() );
-				Assert.AreEqual( 1, host.Manifests );
-				CollectionAssert.AreEqual( new[] { live }, host.Requests );
-			} );
-		}
-		finally
-		{
-			LargeNetworkFiles.MaxDownloadMiB = limit;
-		}
+			using var mount = await WorkshopFileSystem.OpenInstalledAsync( 421005, cacheFolder, default );
+			host.BeforeResponse = _ => downloads.Sources = () => [(mount.Assets, 1)];
+			host.Manifest = _ => new() { [late] = LargeNetworkFiles.ReadFile( hostFiles, late ).Value };
+
+			// Act
+			await RunDownloadQueueAsync();
+
+			// Assert
+			Assert.AreEqual( 1, host.Manifests );
+			CollectionAssert.AreEqual( new[] { live, late }, host.Requests );
+			downloads.Reset();
+		} );
 	}
 
 	[TestMethod]
-	public void LiveAndVersionedFilesShareTheConfiguredBudget()
+	public void LiveAndVersionedFilesShareOneDownload()
 	{
-		var limit = LargeNetworkFiles.MaxDownloadMiB;
-		try
+		// Arrange
+		var live = Advertise( 1, 1024 * 1024 ).Single();
+		AsyncPump.RunSynchronously( async () =>
 		{
-			LargeNetworkFiles.MaxDownloadMiB = 1;
-			var live = Advertise( 1, 1024 * 1024 ).Single();
-			AsyncPump.RunSynchronously( async () =>
-			{
-				await using var mount = new NetworkAssetMount( "test/mixed", 1 );
-				downloads.Sources = () => [(mount, 2)];
-				host.Manifest = _ => new() { ["extra.bin"] = new( 1, 1 ) };
-				await Assert.ThrowsExceptionAsync<LargeNetworkFiles.JoinFailure>( () => RunDownloadQueueAsync() );
-				Assert.AreEqual( 0, host.Requests.Count );
+			await using var mount = new NetworkAssetMount( "test/mixed", 1 );
+			downloads.Sources = () => [(mount, 2)];
+			host.Manifest = _ => new() { [live] = LargeNetworkFiles.ReadFile( hostFiles, live ).Value };
 
-				// Exactly at the limit. Both sources need the same bytes.
-				host.Manifest = _ => new() { [live] = LargeNetworkFiles.ReadFile( hostFiles, live ).Value };
-				await RunDownloadQueueAsync();
-				CollectionAssert.AreEqual( new[] { live }, host.Requests );
-				Assert.IsTrue( downloads.Files.FileExists( live ) );
-				Assert.IsTrue( mount.Source.FileExists( live ) );
-				downloads.Reset();
-			} );
-		}
-		finally
-		{
-			LargeNetworkFiles.MaxDownloadMiB = limit;
-		}
+			// Act
+			await RunDownloadQueueAsync();
+
+			// Assert
+			CollectionAssert.AreEqual( new[] { live }, host.Requests );
+			Assert.IsTrue( downloads.Files.FileExists( live ) );
+			Assert.IsTrue( mount.Source.FileExists( live ) );
+			downloads.Reset();
+		} );
 	}
 
 	[TestMethod]
@@ -306,18 +296,28 @@ public class LargeNetworkFilesDownloadTests
 	{
 		AsyncPump.RunSynchronously( async () =>
 		{
+			// Arrange
 			using var first = await WorkshopFileSystem.OpenInstalledAsync( 421001, cacheFolder, default );
 			using var second = await WorkshopFileSystem.OpenInstalledAsync( 421002, cacheFolder, default );
 			// The second requirement arrives while the first manifest is in flight.
 			downloads.Sources = () => host.Manifests == 0
 				? [(first.Assets, 1)]
 				: [(first.Assets, 1), (second.Assets, 1)];
-			host.Manifest = id => new() { ["large.vpk"] = new( id == "workshop/421001" ? LargeNetworkFiles.MaxDownloadMiB * 1024L * 1024 : 1, 42 ) };
+			// No size is too large to join. The first item needs more than a gigabyte.
+			host.Manifest = id => new() { ["large.vpk"] = new( id == "workshop/421001" ? 2048L * 1024 * 1024 : 1, 42 ) };
+			host.DropResponses = true;
+			var requested = new TaskCompletionSource<int>( TaskCreationOptions.RunContinuationsAsynchronously );
+			host.OnRequest = _ => requested.TrySetResult( host.Manifests );
 
-			await Assert.ThrowsExceptionAsync<LargeNetworkFiles.JoinFailure>( () =>
-				RunDownloadQueueAsync() );
-			Assert.AreEqual( 2, host.Manifests );
-			Assert.AreEqual( 0, host.Requests.Count );
+			// Act
+			var pending = RunDownloadQueueAsync();
+			var manifests = await requested.Task.WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			downloads.Reset();
+
+			// Assert
+			Assert.AreEqual( 2, manifests );
+			await Assert.ThrowsExceptionAsync<TaskCanceledException>( () => pending.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+			CollectionAssert.AreEqual( new[] { "large.vpk" }, host.Requests );
 		} );
 	}
 

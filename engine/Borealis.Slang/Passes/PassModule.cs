@@ -19,6 +19,7 @@ public sealed partial class PassModule
 	/// <summary>Its text.</summary>
 	public string Text { get; }
 
+	internal SlangOutput Archive { get; set; }
 	internal string PackageIdentity { get; set; }
 
 	readonly System.Collections.Concurrent.ConcurrentDictionary<StageKind, string> stageTexts = new();

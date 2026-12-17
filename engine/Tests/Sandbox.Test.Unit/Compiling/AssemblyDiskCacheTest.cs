@@ -134,6 +134,57 @@ public class AssemblyDiskCacheTest
 	}
 
 	/// <summary>
+	/// Runtime builds can serve the same source to a client and rebuild after an edit without retaining Roslyn.
+	/// </summary>
+	[TestMethod]
+	public async Task RuntimeRebuildAndReceive()
+	{
+		var path = Path.Combine( root.FullName, "Game.cs" );
+		File.WriteAllText( path, "#warning example {0}\npublic class Game {}" );
+		using var group = new CompileGroup( "Runtime" ) { IsRuntime = true };
+		var compiler = group.CreateCompiler( "test", root.FullName, new() );
+		compiler.UseAbsoluteSourcePaths = false;
+		compiler.DiskCache = new AssemblyDiskCache( Local );
+		Assert.IsTrue( await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
+		AssertRuntimeOutput( compiler );
+
+		var bytes = compiler.Output.GetArchiveBytes();
+		using var client = new CompileGroup( "Client" ) { IsRuntime = true };
+		var receiver = client.CreateCompiler( "test", null, new() );
+		receiver.UpdateFromArchive( new CodeArchive( bytes ), bytes );
+		Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
+		AssertRuntimeOutput( receiver );
+		CollectionAssert.AreEqual( bytes, receiver.Output.Archive.Serialize() );
+
+		File.WriteAllText( path, "public class Game : Missing {}" );
+		compiler.MarkForRecompile();
+		Assert.IsFalse( await group.BuildAsync() );
+		var error = group.BuildResult.Diagnostics.First( d => d.GetMessage().Contains( "Missing" ) );
+		Assert.IsNull( error.Location.SourceTree );
+		Assert.AreEqual( "Game.cs", error.Location.GetLineSpan().Path );
+		Assert.IsNull( compiler.BuildResult );
+
+		File.WriteAllText( path, "public class Edited {}" );
+		compiler.MarkForRecompile();
+		Assert.IsTrue( await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
+		Assert.IsFalse( compiler.incrementalState.HasState );
+		Assert.IsTrue( compiler.Output.Archive.Sources.Any( f => f.Text.Contains( "class Edited" ) ) );
+
+		static void AssertRuntimeOutput( Compiler compiler )
+		{
+			Assert.IsFalse( compiler.incrementalState.HasState );
+			Assert.IsNull( compiler.BuildResult );
+			Assert.IsNotNull( compiler.MetadataReference );
+			Assert.IsTrue( compiler.Output.Archive.Sources.All( f => f.Tree is null ) );
+			var warning = compiler.Output.Diagnostics.First( d => d.Id == "CS1030" );
+			Assert.IsTrue( warning.GetMessage().Contains( "example {0}" ) );
+			Assert.IsNull( warning.Location.SourceTree );
+			Assert.AreEqual( "Game.cs", warning.Location.GetLineSpan().Path );
+			Assert.AreEqual( 0, warning.Location.GetLineSpan().StartLinePosition.Line );
+		}
+	}
+
+	/// <summary>
 	/// A clean launch hits the local entry. Truncation falls back, and edits compile under another key.
 	/// </summary>
 	[TestMethod]
