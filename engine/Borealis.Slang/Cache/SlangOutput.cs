@@ -30,6 +30,7 @@ public sealed class SlangOutput
 	const int Oldest = 6;
 
 	readonly byte[] data;
+	internal byte[] ArchiveBytes => data;
 	readonly Dictionary<string, (int Offset, int Length)> entries = new( StringComparer.Ordinal );
 	readonly List<(int Offset, int Length)> records = [];
 
@@ -205,16 +206,19 @@ public sealed class SlangOutput
 		public DateTime Time;
 		public long Length;
 		public SlangOutput Output;
+		public bool Archive;
 		public long Used;
 	}
 
 	static readonly Dictionary<string, Held> loaded = new( StringComparer.OrdinalIgnoreCase );
+	// Legacy passes keep reading stages after eviction. Find a live archive without extending its lifetime.
+	static readonly Dictionary<string, (DateTime Time, long Length, WeakReference<SlangOutput> Output)> archives = new( StringComparer.OrdinalIgnoreCase );
 	static long heldBytes, uses;
 
 	/// <summary>
 	/// The bytes of compiled files kept read in memory at most (<see cref="At"/>): past it the files asked for least recently
 	/// are let go and read again when next asked for, so visiting games with their own shaders doesn't grow the process for
-	/// good. What was read from them (compiled shaders) is copied out, so letting a file go never takes it from a user.
+	/// good. This limits cache ownership only. Live legacy passes retain their own archive until unloaded.
 	/// </summary>
 	internal static long Budget { get; set; } = 32L << 20;
 
@@ -233,6 +237,7 @@ public sealed class SlangOutput
 		lock ( loaded )
 		{
 			loaded.Clear();
+			archives.Clear();
 			heldBytes = 0;
 		}
 	}
@@ -245,17 +250,32 @@ public sealed class SlangOutput
 	/// null when there's none or it can't be read. A read that fails (the file held open or being replaced) is tried again a
 	/// few times and never remembered, so the next ask reads it afresh.
 	/// </summary>
-	public static SlangOutput At( string path )
+	public static SlangOutput At( string path ) => ReadFile( path, false );
+
+	internal static SlangOutput OpenArchive( string path ) => ReadFile( path, true );
+
+	static SlangOutput ReadFile( string path, bool archive )
 	{
 		var info = new FileInfo( path );
 		if ( !info.Exists ) return null;
-		lock ( loaded )
+		path = info.FullName;
+
+		SlangOutput Existing()
 		{
 			if ( loaded.TryGetValue( path, out var known ) && known.Time == info.LastWriteTimeUtc && known.Length == info.Length )
 			{
 				known.Used = ++uses;
+				known.Archive |= archive;
 				return known.Output;
 			}
+			if ( archives.TryGetValue( path, out var live ) && live.Time == info.LastWriteTimeUtc && live.Length == info.Length
+				&& live.Output.TryGetTarget( out var target ) ) return target;
+			return null;
+		}
+
+		lock ( loaded )
+		{
+			if ( Existing() is { } existing ) return existing;
 		}
 
 		byte[] bytes = null;
@@ -282,8 +302,10 @@ public sealed class SlangOutput
 		var output = new SlangOutput( bytes );
 		lock ( loaded )
 		{
+			if ( Existing() is { } existing ) return existing;
+			archives.Remove( path );
 			if ( loaded.Remove( path, out var old ) ) heldBytes -= old.Output.data.Length;
-			loaded[path] = new Held { Time = info.LastWriteTimeUtc, Length = info.Length, Output = output, Used = ++uses };
+			loaded[path] = new Held { Time = info.LastWriteTimeUtc, Length = info.Length, Output = output, Archive = archive, Used = ++uses };
 			heldBytes += bytes.Length;
 			Trim( path );
 		}
@@ -305,6 +327,10 @@ public sealed class SlangOutput
 
 			loaded.Remove( oldest, out var gone );
 			heldBytes -= gone.Output.data.Length;
+			if ( !gone.Archive ) continue;
+			foreach ( var (name, entry) in archives )
+				if ( !entry.Output.TryGetTarget( out _ ) ) archives.Remove( name );
+			archives[oldest] = (gone.Time, gone.Length, new( gone.Output ));
 		}
 	}
 
@@ -551,7 +577,12 @@ public sealed class SlangOutput
 	public static string SourceOf( string compiled, string folder, out string problem )
 	{
 		compiled = Path.GetFullPath( compiled );
-		var output = At( compiled );
+		return ExtractSource( At( compiled ), compiled, folder, out problem );
+	}
+
+	internal static string ExtractSource( SlangOutput output, string compiled, string folder, out string problem )
+	{
+		compiled = Path.GetFullPath( compiled );
 		problem = output is null ? "unreadable" : output.problem
 			?? (!ShaderApi.Supported( output.apiLevel ) ? ShaderApi.LevelReason( output.apiLevel )
 			: output.sources.Count == 0 ? "compiled without its source" : null);
