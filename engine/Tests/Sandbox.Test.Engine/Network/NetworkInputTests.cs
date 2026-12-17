@@ -417,6 +417,79 @@ public class NetworkInputTests
 	}
 
 	/// <summary>
+	/// The key we tell people to press is one that works: the default until it's bound, then every key of the first bind.
+	/// An action with no default can be bound on just the second slot, or not at all.
+	/// </summary>
+	[TestMethod]
+	public void ButtonOriginMatchesBinding()
+	{
+		using var scope = new ActionCaptureScope();
+		Input.UsingController = false;
+		var game = string.IsNullOrEmpty( Application.GameIdent ) ? "common" : Application.GameIdent;
+		var binds = Sandbox.Engine.InputBinds.FindCollection( game );
+
+		binds.Actions.Remove( "Voice" );
+		Assert.AreEqual( "V", Input.GetButtonOrigin( "Voice" ) );
+
+		binds.Set( "Voice", 0, "mouse5 + v" );
+		binds.Set( "Voice", 1, "mouse4" );
+		Assert.AreEqual( "MOUSE5 + V", Input.GetButtonOrigin( "Voice" ) );
+
+		Input.InputSettings.Actions.Add( new InputAction( "NoDefault", null ) );
+		Assert.IsNull( Input.GetButtonOrigin( "NoDefault" ) );
+
+		binds.Set( "NoDefault", 1, "mouse4" );
+		Assert.AreEqual( "MOUSE4", Input.GetButtonOrigin( "NoDefault" ) );
+
+		binds.Set( "NoDefault", 1, null );
+		Assert.IsNull( Input.GetButtonOrigin( "NoDefault" ) );
+
+		Input.InputSettings.Actions.Add( new InputAction( "Gamepad", "g", GamepadCode.A ) );
+		Input.InputSettings.Actions.Add( new InputAction( "NoGamepad", "h" ) );
+		Input.UsingController = true;
+		Assert.AreEqual( "A", Input.GetButtonOrigin( "Gamepad" ) );
+		Assert.AreEqual( "G", Input.GetButtonOrigin( "Gamepad", ignoreController: true ) );
+		Assert.IsNull( Input.GetButtonOrigin( "NoGamepad" ) );
+	}
+
+	/// <summary>
+	/// Clearing the first bind moves the second up, and an action with nothing bound stays that way once saved and loaded.
+	/// Older files saved an empty bind for one that was on its default.
+	/// </summary>
+	[TestMethod]
+	public void ClearedBindingSurvivesSave()
+	{
+		using var scope = new ActionCaptureScope();
+		var binds = new Sandbox.Engine.BindCollection( "common" );
+
+		binds.Set( "Voice", 1, "mouse4" );
+		binds.GetBind( "Voice" ).Clear( 0 );
+		Assert.AreEqual( "mouse4", binds.Get( "Voice", 0 ) );
+		Assert.AreEqual( "", binds.Get( "Voice", 1 ) );
+		Assert.AreEqual( "mouse4", Reload().Get( "Voice", 0 ) );
+
+		binds.GetBind( "Voice" ).Clear( 0 );
+		binds.GetBind( "NoDefault" );
+		Assert.AreEqual( "", Reload().Get( "Voice", 0 ) );
+		Assert.IsNull( Reload().GetBind( "NoDefault", create: false ) );
+
+		var loaded = Reload();
+		loaded.ResetToDefaults();
+		Assert.AreEqual( "v", loaded.Get( "Voice", 0 ), ignoreCase: true );
+
+		EngineFileSystem.Config.WriteAllText( binds.ConfigPath, """{ "Schema": 1, "Binds": { "voice": "", "jump": "j" } }""" );
+		loaded = new Sandbox.Engine.BindCollection( "common" );
+		Assert.AreEqual( "v", loaded.Get( "Voice", 0 ), ignoreCase: true );
+		Assert.AreEqual( "j", loaded.Get( "Jump", 0 ) );
+
+		Sandbox.Engine.BindCollection Reload()
+		{
+			binds.SaveToDisk();
+			return new Sandbox.Engine.BindCollection( "common" );
+		}
+	}
+
+	/// <summary>
 	/// A physical mouse tap while Ctrl is held reaches the host even when several frames pass before sending.
 	/// Key edges survive multiple commands in one update and a stale command cannot restore a released key.
 	/// </summary>
