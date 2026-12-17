@@ -10,10 +10,16 @@ public sealed class ShaderSourceBundle
 	public IReadOnlyList<(string Name, string Text)> Files { get; init; } = [];
 }
 
-/// <summary>Executable shader data targets a different runtime format or binding ABI; source recovery may upgrade it.</summary>
+/// <summary>Executable shader data targets a different runtime format or binding ABI.</summary>
 public sealed class ShaderVersionException : InvalidOperationException
 {
 	/// <summary>Identify the incompatible shader and version field.</summary>
 	public ShaderVersionException( string name, string field )
-		: base( $"Precompiled shader '{name ?? "<memory>"}' {field} is incompatible. Rebuild it from its embedded source with the current shader tools." ) { }
+		: base( $"Precompiled shader '{name ?? "<memory>"}' has incompatible {field}. Rebuild the archive with compatible shader tools." ) { }
+
+	internal ShaderVersionException( string name, string field, int actual, int expected )
+		: this( name, $"{field} {actual} (expected {expected})" ) { }
+
+	// The game can read the original SPIR-V from format 7. ABI failures never take that path.
+	internal int? ArchiveVersion { get; init; }
 }

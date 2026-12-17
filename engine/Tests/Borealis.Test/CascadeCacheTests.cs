@@ -162,6 +162,7 @@ public class CascadeCacheTests
 	[TestMethod]
 	public void FarCascadeScrollsAlongItsYAxis()
 	{
+		using var clock = FreezeTime();
 		var world = SunWorld();
 		Box( world, new Vector3( 100, 0, 0 ), isStatic: true );
 		var view = LookingDownX();

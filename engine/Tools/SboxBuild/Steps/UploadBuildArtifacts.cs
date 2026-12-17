@@ -34,8 +34,6 @@ internal class UploadBuildArtifacts
 		// and published on Windows (steam_branch.yml pushes the win64 and content depots from it, the public sync takes bin/<platform>
 		// and the assets), and the Linux launchers in it, which look for .NET in bin/dotnet alone, don't start from it
 		"bin/dotnet/**",
-		"bin/precompile/*.dll",
-		"bin/precompile/*.sha256",
 		"bin/assettypes.txt",
 		"bin/enginetools.txt",
 		"addons/**",

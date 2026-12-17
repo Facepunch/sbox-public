@@ -229,14 +229,21 @@ internal partial class GameInstanceDll
 	/// </summary>
 	internal CompileGroup NetworkCompileGroup { get; private set; }
 
+	void ReleaseNetworkCompilers()
+	{
+		CodeArchiveTable.OnChangeOrAdd = null;
+		CodeArchiveTable.PostNetworkUpdate = null;
+		NetworkCompileGroup?.Dispose();
+		NetworkCompileGroup = null;
+	}
+
 	/// <summary>
 	/// Registers the session's replicated tables and their live update handlers.
 	/// </summary>
 	public void InstallNetworkTables( NetworkSystem system )
 	{
 		// Buffer live changes in the table until the join snapshot has been resolved.
-		CodeArchiveTable.OnChangeOrAdd = null;
-		CodeArchiveTable.PostNetworkUpdate = null;
+		ReleaseNetworkCompilers();
 		system.AddHandler<RequestCodeArchive>( CodeArchiveTable.OnRequest );
 		system.InstallTable( CodeArchiveTable );
 		system.InstallTable( ServerPackages.StringTable );
@@ -371,8 +378,6 @@ internal partial class GameInstanceDll
 		var scripting = Game.Scripting;
 		bool IsCurrentJoin() => join.IsCurrent && !scripting.IsDisposed;
 
-		NetworkCompileGroup = new CompileGroup( "server" ) { OptimizeArchives = Project.IsRetailGameClient };
-
 		// Prevent Tick from loading assemblies while the join does its own enrollment.
 		using var pauseAssemblyLoading = PauseLoadingAssemblies();
 
@@ -387,6 +392,7 @@ internal partial class GameInstanceDll
 			return false;
 		}
 
+		NetworkCompileGroup = new CompileGroup( "server" ) { IsRuntime = !Application.IsEditor, OptimizeArchives = Project.IsRetailGameClient };
 		foreach ( var entry in CodeArchiveTable.Entries.Values )
 		{
 			QueueCodeArchive( entry, loaded );

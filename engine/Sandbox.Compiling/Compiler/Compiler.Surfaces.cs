@@ -53,7 +53,12 @@ partial class Compiler
 
 			var path = $"_gen_surface_{System.IO.Path.GetFileNameWithoutExtension( file.LocalPath )}_{file.LocalPath.FastHash():x}.cs";
 			if ( !seen.Add( path ) ) continue;
-			trees.Add( CSharpSyntaxTree.ParseText( SourceText.From( code, System.Text.Encoding.UTF8 ), parseOptions, path ) );
+			// ReplaceSyntaxTrees uses input tree identity to decide which files need code generation.
+			var text = SourceText.From( code, System.Text.Encoding.UTF8 );
+			var previous = incrementalState.HasState ? incrementalState.SyntaxTrees.FirstOrDefault( t => t.FilePath == path ) : null;
+			trees.Add( previous is not null && previous.Options.Equals( parseOptions ) && previous.GetText().ContentEquals( text )
+				? previous
+				: CSharpSyntaxTree.ParseText( text, parseOptions, path ) );
 		}
 
 		return trees;

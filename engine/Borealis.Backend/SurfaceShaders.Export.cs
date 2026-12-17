@@ -8,9 +8,9 @@ namespace Borealis.Backend;
 public sealed partial class SurfaceShaders
 {
 	/// <summary>Bakes material rules and attributes while shader source and its includes are available.</summary>
-	internal static CompiledShader ExportPrecompiled( CompiledShader compiled, string source, IReadOnlyList<string> includeFolders = null )
+	internal static CompiledShader ExportPrecompiled( CompiledShader compiled, string source, IReadOnlyList<string> includeFolders = null, PassModule module = null )
 	{
-		var module = PassModule.Read( source, includeFolders ?? [Path.GetDirectoryName( source )] );
+		module ??= PassModule.Read( source, includeFolders ?? [Path.GetDirectoryName( source )] );
 		var shaderCount = compiled.Material?.Fields.Select( f => f.ShaderNames?.Count ?? 0 ).DefaultIfEmpty().Max() ?? 0;
 		var rules = Enumerable.Range( 0, Math.Max( 1, shaderCount ) ).Select( i => FeatureRuleCompiler.Read( module, i ) ).ToArray();
 		var names = AttributeFeatures( module );

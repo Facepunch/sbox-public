@@ -88,7 +88,7 @@ public static partial class Graphics
 				}
 
 				// The pipelines the menu's first frame draws with, made ahead on the builders
-				b.Services.QueueStartupPipelines( uiOnly: !scenes );
+				b.Services.QueueStartupPipelines( uiOnly: !scenes, shadowFilterQuality: Rendering.ShadowMapper.ShadowFilter );
 			} );
 			// Keep the task owning an early device until setup succeeded. Failure cleanup first stops the splash,
 			// then AbandonEarlyDevice can release the device even when setup never published it here.
@@ -818,7 +818,11 @@ public static partial class Graphics
 
 	/// <summary>
 	/// Copies pixel data from one texture to another on the GPU.
-	/// This does not automatically resize or scale the texture, format and size should be equal.
+	/// The selected levels must match in size and format. Copies requiring streamed data become
+	/// visible at a later frame boundary. Until then, draws see the previous contents. A subsequent
+	/// copy of the pending level shares the read. A failed read leaves the destination unchanged.
+	/// Writing to the destination, including binding it as a render target or generating mips,
+	/// cancels a pending copy. Partial writes operate on the previously visible pixels.
 	/// </summary>
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture )
 	{
@@ -852,8 +856,12 @@ public static partial class Graphics
 
 	/// <summary>
 	/// Copies pixel data from one texture to another on the GPU.
-	/// This does not automatically resize or scale the texture, format and size should be equal.
-	/// This one lets you copy to/from arrays / specific mips.
+	/// The selected levels must match in size and format. Copies requiring streamed data become
+	/// visible at a later frame boundary. Until then, draws see the previous contents. A subsequent
+	/// copy of the pending level shares the read. A failed read leaves the destination unchanged.
+	/// Writing to the destination, including binding it as a render target or generating mips,
+	/// cancels a pending copy. Partial writes operate on the previously visible pixels.
+	/// Select a mip and array slice independently on each texture.
 	/// </summary>
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture, int srcMipSlice = 0, int srcArraySlice = 0, int dstMipSlice = 0, int dstArraySlice = 0 )
 	{

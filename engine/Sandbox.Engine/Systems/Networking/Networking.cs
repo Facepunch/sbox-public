@@ -513,8 +513,7 @@ public static partial class Networking
 	/// </summary>
 	public static async Task<bool> JoinBestLobby( string ident )
 	{
-		// get all lobbies
-		var lobbies = await QueryLobbies( ident );
+		var lobbies = await QueryPublicLobbies( ident );
 
 		//
 		// try to join most populated with the fewest historic hosts

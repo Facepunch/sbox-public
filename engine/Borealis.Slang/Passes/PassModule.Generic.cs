@@ -31,6 +31,6 @@ public sealed partial class PassModule
 		var coverage = stage == StageKind.Pixel && (GenericCombos.Discards( Text ) || includes.Any( GenericCombos.Discards ));
 		if ( candidates.Count == 0 && !coverage ) return null;
 		if ( GenericCombos.Transform( Text, candidates, includes, coverage ) is not { } form ) return null;
-		return (new PassModule( Path, form.Text, searchPaths ) { SurfaceLayout = SurfaceLayout, IsGenericForm = true }, form.Runtime);
+		return (new PassModule( Path, form.Text, searchPaths ) { SurfaceLayout = SurfaceLayout, IsGenericForm = true, Archive = Archive, PackageIdentity = PackageIdentity }, form.Runtime);
 	}
 }

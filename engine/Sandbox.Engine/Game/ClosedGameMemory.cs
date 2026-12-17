@@ -201,7 +201,7 @@ internal static class ClosedGameMemory
 	/// what stays live (2.4 GB after a big editor scene) with one aggressive collection, a pause right after the load.
 	/// With <paramref name="contentLoaded"/> the caller has waited for the renderer's content already (a scene's load), so it
 	/// doesn't wait again: waited twice, the load's last frames took 4 more behind the loading screen (0.4-0.5 s on Construct).
-	/// In a game it doesn't compact (<see cref="CompactsAfterLoad"/>): a background collection follows the first frames.
+	/// Game clients collect when the loading screen closes, after the first frames and any shader updates.
 	/// </summary>
 	internal static async Task CompactAfterLoad( Scene scene, bool contentLoaded = false )
 	{
@@ -211,24 +211,39 @@ internal static class ClosedGameMemory
 		if ( !contentLoaded ) await BorealisVulkanRenderBackend.WaitForContent( scene );
 		if ( load != loads || !scene.IsValid ) return;
 
-		if ( CompactsAfterLoad( Application.IsEditor ) )
+		if ( Application.IsEditor )
 		{
 			Borealis.Content.ContentBuffers.TrimAfterLoad();
 			Return( "a scene's load" );
 		}
+
 		NativeHeap.TrimLater();
 		_ = SettleAfterLoad( load, new WeakReference<Scene>( scene ) );
 	}
 
-	/// <summary>
-	/// Whether a load's end compacts the heap (<see cref="Return"/>): in the editor only. In a game the compaction stopped every
-	/// thread behind the loading screen, a second of the load (Construct: 780-980 MiB given back in 0.98-1.05 s on an RX 5700 XT
-	/// machine), and a load isn't made longer to give memory back. A background collection frees the same objects without
-	/// stopping the threads, though the space between what stays live isn't compacted.
-	/// </summary>
-	internal static bool CompactsAfterLoad( bool editor ) => editor;
+	/// <summary>Keep compiler scratch space from overlapping emit and scene load. A local project
+	/// compiles in the menu before its loading screen opens. Never pause during gameplay.</summary>
+	internal static void TrimBuildMemory( string phase, long committedBefore )
+	{
+		if ( !Enabled || (Game.InGame && !LoadingScreen.IsVisible) ) return;
+		if ( GC.GetGCMemoryInfo().TotalCommittedBytes - committedBefore < Threshold ) return;
 
-	/// <summary>Seconds after a load's compaction before the second one: what the first frames and the editor's own work after the load leave.</summary>
+		Return( phase );
+	}
+
+	/// <summary>Only block when the loading screen still covers the frame. A screenless load can finish during play.</summary>
+	internal static void GameLoadFinished( bool behindLoadingScreen )
+	{
+		if ( !Enabled ) return;
+
+		Borealis.Content.ContentBuffers.TrimAfterLoad();
+		if ( behindLoadingScreen )
+			Return( "loading a game scene", threshold: 0 );
+		else
+			_ = ManagedHeap.CollectFullAsync();
+	}
+
+	/// <summary>Seconds before collecting what the first frames and the editor's own work after the load leave.</summary>
 	internal const float SettleSeconds = 60;
 
 	/// <summary>
@@ -241,19 +256,7 @@ internal static class ClosedGameMemory
 	{
 		bool IsCurrentLoad() => load == loads && scene.TryGetTarget( out var target ) && target.IsValid;
 
-		// The first visible frames stream the high mips. Let them reuse the loader's slabs
-		// before trimming, without delaying the loading screen or keeping the scene alive.
-		var delay = SettleSeconds;
-		if ( !CompactsAfterLoad( Application.IsEditor ) )
-		{
-			await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
-			if ( !IsCurrentLoad() ) return;
-			Borealis.Content.ContentBuffers.TrimAfterLoad();
-			_ = ManagedHeap.CollectFullAsync();
-			delay -= StepSeconds;
-		}
-
-		await Task.Delay( TimeSpan.FromSeconds( delay ) );
+		await Task.Delay( TimeSpan.FromSeconds( SettleSeconds ) );
 		if ( !IsCurrentLoad() ) return;
 
 		var collected = ManagedHeap.CollectFullAsync();

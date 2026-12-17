@@ -109,10 +109,38 @@ internal sealed partial class SignalSystem
 
 	static void DeliverWire( SignalConnection connection, SignalEvent signal )
 	{
-		if ( !TryFindInput( connection.Target, connection.Input, out var input ) ) return;
+		if ( !TryResolveInput( connection, out var input, out var call ) ) return;
 		connection.DeliveredDown = signal.Down;
 		connection.DeliveredActive = IsActive( signal );
-		Deliver( connection.Target, input, signal );
+		Deliver( connection.Target, input, signal, call );
+	}
+
+	/// <summary>
+	/// The input a wire feeds and the direct call to it, kept on the wire between deliveries. A hotload makes new
+	/// ports for the type, which drops what was kept.
+	/// </summary>
+	static bool TryResolveInput( SignalConnection connection, out SignalPort input, out Delegate call )
+	{
+		var target = connection.Target;
+		var ports = GetTypePorts( target );
+
+		if ( ports is not null && ReferenceEquals( connection.ResolvedPorts, ports )
+			&& ReferenceEquals( connection.ResolvedTarget, target ) && ReferenceEquals( connection.ResolvedInputId, connection.Input ) )
+		{
+			input = connection.ResolvedInput;
+			call = connection.ResolvedCall;
+			return true;
+		}
+
+		call = null;
+		if ( !TryFindInput( target, connection.Input, out input ) ) return false;
+
+		connection.ResolvedPorts = ports;
+		connection.ResolvedTarget = target;
+		connection.ResolvedInputId = connection.Input;
+		connection.ResolvedInput = input;
+		connection.ResolvedCall = call = input.Binding.CreateCall( target );
+		return true;
 	}
 
 	static void PublishMidPipEdit( WireInfo wire, PropertyDescription property, SignalOutput port, SignalConnection connection )

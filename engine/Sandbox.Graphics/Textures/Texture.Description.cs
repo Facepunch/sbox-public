@@ -5,7 +5,7 @@ namespace Sandbox;
 public partial class Texture
 {
 	/// <summary>
-	/// Made by <see cref="Create(string, bool, TextureBuilder, IntPtr, int)"/> as a texture of its own: its description is
+	/// Made by <see cref="Create(string, bool, TextureBuilder, IntPtr, int, TextureMipSource)"/> as a texture of its own: its description is
 	/// what it was made with.
 	/// </summary>
 	bool describedAtCreation;
@@ -14,7 +14,7 @@ public partial class Texture
 	/// Its description as Source 2 makes one from a creation config (<c>CRenderDeviceBase::FindOrCreateTexture2</c>): the
 	/// config's size, format and flags, with what generating mips needs where it has mips and isn't given all of them.
 	/// </summary>
-	internal static CTextureDesc DescriptionOf( in TextureCreationConfig_t config, int dataSize )
+	internal static CTextureDesc DescriptionOf( in TextureCreationConfig_t config, int dataSize, bool hasMipSource = false )
 	{
 		var desc = new CTextureDesc
 		{
@@ -31,7 +31,7 @@ public partial class Texture
 		};
 
 		var alreadyHasMipsAndIsStatic = config.m_nUsage == TextureUsage.TEXTURE_USAGE_STATIC && dataSize == MemorySize( desc );
-		if ( desc.m_nNumMipLevels > 1 && !alreadyHasMipsAndIsStatic )
+		if ( desc.m_nNumMipLevels > 1 && !hasMipSource && !alreadyHasMipsAndIsStatic )
 			desc.m_nFlags |= RuntimeTextureSpecificationFlags.TSPEC_TEXTURE_GEN_MIP_MAPS | RuntimeTextureSpecificationFlags.TSPEC_RENDER_TARGET | RuntimeTextureSpecificationFlags.TSPEC_RENDER_TARGET_SAMPLEABLE;
 
 		return desc;

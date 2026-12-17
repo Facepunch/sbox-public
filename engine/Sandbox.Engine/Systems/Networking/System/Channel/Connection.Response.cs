@@ -71,12 +71,18 @@ public abstract partial class Connection
 
 	internal int PendingFileRequests;
 
+	/// <summary>
+	/// Whether file replies to this connection count against net_server_download_rate.
+	/// </summary>
+	internal virtual bool PacesFileUploads => true;
+
 	// Wait before reading the file, outside the reliable send queue.
 	internal async Task<bool> WaitForFileUpload( int bytes )
 	{
 		var handshake = HandshakeId;
 		while ( !sendsClosed && HandshakeId == handshake )
 		{
+			if ( !PacesFileUploads ) return true;
 			var now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
 			var delay = System.FileUploadDelay( now, bytes );
 			if ( delay <= 0 ) return true;

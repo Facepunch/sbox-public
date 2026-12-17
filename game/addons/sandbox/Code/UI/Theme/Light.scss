@@ -23,6 +23,7 @@ $ui-menu-body: rgba( 222, 229, 235, 0.94 );
 $ui-catalog-surface: rgba( 246, 248, 250, 0.94 );
 $ui-resource-preview-bg: $ui-catalog-surface;
 $ui-catalog-selected-bg: #2967ba;
+$ui-button-bg: $ui-catalog-selected-bg;
 $ui-sidebar-heading-text: $ui-catalog-selected-bg;
 
 // solid surfaces that float over everything, dropdown lists and pickers

@@ -7,14 +7,13 @@
 #include "sbox/samplers.slangh"
 #include "sbox/classes/binned_light.slangh"
 
-// The flags word: the projection in the low byte, switches above it
+// Projection in Attributes.y and independent switches in Attributes.w.
 enum EnvMapFlags
 {
     ProjectionBox,
     ProjectionSphere,
     ProjectionNoParallax,
 
-    ProjectionMask = 0xFF,
     ContactHardening = 0x100,
 };
 
@@ -33,7 +32,7 @@ struct BinnedEnvMap
     float4 BoxMaxs;
     float4 Color; // w - feathering
     float4 NormalizationSH; // Unused
-    uint4   Attributes; // x = cubemap texture index, y = flags (EnvMapFlags), z = unused, w = unused
+    uint4   Attributes; // x = cubemap texture index, y = projection, z = priority, w = flags
 
     uint GetCubemapIndex() { return Attributes.x; }
 };

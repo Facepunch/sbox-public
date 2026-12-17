@@ -1649,7 +1649,12 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 	}
 
-	BackendTexture Make( string path, ContentFiles streamSource, TextureFile texture, TextureHandle image, BufferHandle staged )
+	/// <summary>Record a prepared tail with the host's other uploads. Only subsequent builds read the source.</summary>
+	internal BackendTexture CreateTexture( TextureFile tail, string path, ContentFiles files, Func<int, int, TextureFile> read, CommandList list )
+		=> Make( path, files, tail, default, default, read, list );
+
+	BackendTexture Make( string path, ContentFiles streamSource, TextureFile texture, TextureHandle image, BufferHandle staged,
+		Func<int, int, TextureFile> read = null, CommandList list = null )
 	{
 		if ( texture is null ) return null;
 		if ( texture.Format == Format.Unknown ) return null;
@@ -1666,9 +1671,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			Format = TextureFormat.RGBA8888,
 		};
 
-		var made = new BackendTexture( this, CreateTexture( texture, path, image, staged ), desc, path ) { Layout = ImageLayout.ShaderRead, Dimension = texture.Dimension };
+		var handle = list is null ? CreateTexture( texture, path, image, staged ) : texture.Create( Gpu, path, list );
+		var made = new BackendTexture( this, handle, desc, path ) { Layout = ImageLayout.ShaderRead, Dimension = texture.Dimension };
 		// Track whole textures too so their images can move out of draining blocks.
-		if ( streamSource is not null && TextureStreamer.Streams( texture ) ) made.Stream = Streamer.Add( made, streamSource, path, texture );
+		if ( (streamSource is not null || read is not null) && TextureStreamer.Streams( texture ) )
+			made.Stream = Streamer.Add( made, streamSource, path, texture, read );
 		else Streamer.Keep( made );
 		return made;
 	}

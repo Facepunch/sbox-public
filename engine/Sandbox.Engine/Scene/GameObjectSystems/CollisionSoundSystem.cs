@@ -1,4 +1,6 @@
-﻿namespace Sandbox;
+﻿using Sandbox.Engine;
+
+namespace Sandbox;
 
 /// <summary>
 /// This system exists to collect pending collision sounds and filter them into a unique set, to avoid
@@ -104,17 +106,28 @@ public sealed partial class CollisionSoundSystem : GameObjectSystem<CollisionSou
 		{
 			if ( pending.Surface is null ) continue;
 
-			if ( pending.Networked )
+			if ( !pending.Networked )
 			{
-				PlayCollisionSound( pending.Surface.NameHash, pending.Position, pending.Speed );
+				pending.Surface.PlayCollisionSound( pending.Position, pending.Speed );
+			}
+			else if ( Networking.System?.ServerProtocol == Protocol.LegacyNetwork )
+			{
+				PlayCollisionSound( (ushort)pending.Surface.Index, pending.Position, pending.Speed );
 			}
 			else
 			{
-				pending.Surface.PlayCollisionSound( pending.Position, pending.Speed );
+				PlayCollisionSound( pending.Surface.NameHash, pending.Position, pending.Speed );
 			}
 		}
 
 		Pending.Clear();
+	}
+
+	// Keep the original method and signature for protocol 1132 peers without surface hashes.
+	[Rpc.Broadcast( NetFlags.Unreliable )]
+	private void PlayCollisionSound( ushort index, Vector3 pos, float speed )
+	{
+		Surface.FindByIndex( index )?.PlayCollisionSound( pos, speed );
 	}
 
 	[Rpc.Broadcast( NetFlags.Unreliable )]

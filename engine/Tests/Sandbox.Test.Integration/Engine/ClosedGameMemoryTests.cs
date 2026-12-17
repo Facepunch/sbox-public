@@ -34,17 +34,6 @@ public class ClosedGameMemoryTests
 	}
 
 	/// <summary>
-	/// A game's load doesn't end with a compaction behind its loading screen: that stopped every thread for a second of
-	/// Construct's load to give memory back. The editor's still compacts.
-	/// </summary>
-	[TestMethod]
-	public void OnlyTheEditorCompactsAfterALoad()
-	{
-		Assert.IsFalse( Sandbox.ClosedGameMemory.CompactsAfterLoad( editor: false ), "a game's load doesn't compact" );
-		Assert.IsTrue( Sandbox.ClosedGameMemory.CompactsAfterLoad( editor: true ), "the editor's does" );
-	}
-
-	/// <summary>
 	/// The editor compacts while nobody uses it only once it's been idle long enough, nothing plays or compiles, no
 	/// compaction ran lately, and none ran yet in this idle stretch.
 	/// </summary>

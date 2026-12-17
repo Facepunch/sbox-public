@@ -22,12 +22,14 @@ internal partial class NetworkSystem
 	internal event Action ClientHandshakeEnded;
 
 	internal long WorkshopGameVersion { get; private set; }
+	internal int ServerProtocol { get; private set; }
 
 	// NetSim schedules these reads on the peer's frame queue so worker timing can't change the join frame.
 	internal TaskFactory SnapshotReaders { get; init; } = new( TaskScheduler.Default );
 
 	void InstallHandshakeMessages()
 	{
+		ServerProtocol = Protocol.Network;
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
 		AddHandler<UserInfo>( On_Handshake_ClientInfo );
 		AddHandler<Welcome>( On_Handshake_Welcome );
@@ -81,8 +83,9 @@ internal partial class NetworkSystem
 			&& local.State == Connection.ChannelState.LoadingServerInformation;
 
 		// Friend joins, invites and parties connect without the server list's version filter.
-		// Hosts from before this check send 234, which is older than any current protocol.
-		if ( msg.EngineVersion != Protocol.Network )
+		// Release 26.12.15b sent a placeholder in ServerInfo, even on direct joins.
+		var protocol = msg.EngineVersion == 234 ? Protocol.LegacyNetwork : msg.EngineVersion;
+		if ( !Protocol.CanJoin( protocol ) )
 		{
 			log.Info( $"Host is on network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
 			IGameInstanceDll.Current?.Disconnect( msg.EngineVersion > Protocol.Network
@@ -95,7 +98,9 @@ internal partial class NetworkSystem
 		//
 		// Tell the server all about ourselves
 		//
+		ServerProtocol = protocol;
 		var output = UserInfo.Local;
+		output.EngineVersion = ServerProtocol;
 
 		if ( !source.OnReceiveServerInfo( ref output, msg ) )
 		{
@@ -468,6 +473,22 @@ internal partial class NetworkSystem
 		output.SceneBaseline = source.JoinBaseline?.Hash ?? 0;
 		output.HandshakeId = msg.HandshakeId;
 		output.UserData = UserInfo.Local.UserData;
+
+		if ( ServerProtocol == Protocol.LegacyNetwork )
+		{
+			var stream = ByteStream.Create( 256 );
+			try
+			{
+				stream.Write( InternalMessageType.Packed );
+				output.WriteLegacy( ref stream, TypeLibrary );
+				source.SendStream( stream );
+			}
+			finally
+			{
+				stream.Dispose();
+			}
+			return;
+		}
 
 		source.SendMessage( output );
 	}

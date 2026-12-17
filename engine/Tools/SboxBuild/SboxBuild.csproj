@@ -16,7 +16,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-	<Compile Include="..\..\Sandbox.Compiling\CodeArchive\AssemblyCacheLayout.cs" Link="AssemblyCacheLayout.cs" />
 	<Compile Include="..\..\..\src\**\*.build.cs" LinkBase="Modules" />
 	<Using Include="Facepunch.Native" />
 	<Using Include="Facepunch.Native.ModuleKind" Static="true" />

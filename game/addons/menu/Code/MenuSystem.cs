@@ -84,7 +84,6 @@ public partial class MenuSystem : IMenuSystem
 		MenuUtility.SetModalSystem( null );
 		ModalSystem.Instance = null;
 
-		MenuProject.Multiplayer.GlobalChatService.Close();
 		gameClosingPanel?.Delete();
 		gameClosingPanel = null;
 
@@ -104,7 +103,9 @@ public partial class MenuSystem : IMenuSystem
 
 	public void Tick()
 	{
-		MenuProject.Multiplayer.GlobalChatService.Tick();
+		// Whether or not the party window's open - it's only for the menu, games have their own voice chat
+		PartyView.SetBroadcastVoice();
+
 		if ( Application.IsEditor ) return;
 
 		TickEscapeToClose();

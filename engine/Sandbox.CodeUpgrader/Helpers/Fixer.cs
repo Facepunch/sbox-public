@@ -16,6 +16,9 @@ public abstract partial class Fixer : CodeFixProvider
 	/// </summary>
 	public virtual bool CanApplyDuringCompilation( IEnumerable<SyntaxTree> trees ) => false;
 
+	/// <summary>Opt in when fixes across documents can safely share a single semantic snapshot.</summary>
+	internal virtual CodeAction CreateArchiveFix( Project project, ImmutableArray<Diagnostic> diagnostics ) => null;
+
 	public virtual Task RunTests( IFixerTest tester ) => Task.CompletedTask;
 
 	public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create( Target.Rule.Id );

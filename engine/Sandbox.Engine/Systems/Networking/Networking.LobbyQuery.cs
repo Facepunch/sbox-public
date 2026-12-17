@@ -1,6 +1,8 @@
 ﻿using Sandbox.Engine;
 using Sandbox.Network;
 using Sandbox.Services;
+using Sandbox.SteamApi;
+using System.Globalization;
 using System.Threading;
 
 namespace Sandbox;
@@ -8,7 +10,7 @@ namespace Sandbox;
 public static partial class Networking
 {
 	/// <summary>
-	/// Get all lobbies for the current game.
+	/// Get public lobbies and friends-only lobbies hosted by Steam friends for the current game.
 	/// </summary>
 	public static Task<List<LobbyInformation>> QueryLobbies( CancellationToken ct = default ) => QueryLobbies( Application.GameIdent, ct );
 
@@ -30,13 +32,13 @@ public static partial class Networking
 	public static Task<List<LobbyInformation>> QueryLanServers( string gameIdent, CancellationToken ct = default ) =>
 		QueryServers( gameIdent, null, new Dictionary<string, string>(), ct, lan: true );
 
-	private static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false )
+	private static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false, bool includeOutdated = false )
 	{
 		var list = new List<LobbyInformation>();
 
 		try
 		{
-			using var serverList = new ServerList();
+			using var serverList = new ServerList( includeOutdated );
 
 			if ( !string.IsNullOrEmpty( mapIdent ) )
 				serverList.AddFilter( "gametagsand", $"mapident:{mapIdent}" );
@@ -118,6 +120,10 @@ public static partial class Networking
 					lobby.Data.Add( key, value );
 				}
 
+				// Steam can truncate the tags before the protocol.
+				if ( includeOutdated && !lobby.Data.ContainsKey( "protocol" ) )
+					continue;
+
 				// Steam's own flag, not a tag - same key as a lobby's
 				lobby.Data["pw"] = e.HasPassword ? "1" : "0";
 
@@ -144,11 +150,19 @@ public static partial class Networking
 		QueryLobbies( filters, includeServers, false, ct );
 
 	/// <summary>
-	/// Get all lobbies that match the specified filters - and with <paramref name="includeOutdated"/>, the ones on another
-	/// API version or network protocol too, which can't be joined (<see cref="LobbyInformation.IsOutdated"/>), to show
-	/// them as such. Dedicated servers are listed whatever their version either way: their tags can be cut short.
+	/// Get lobbies and servers that match the specified filters and a supported protocol, including
+	/// friends-only lobbies advertised by their hosts. Set <paramref name="includeOutdated"/>
+	/// to also list unsupported protocols (see <see cref="LobbyInformation.IsOutdated"/>).
+	/// Dedicated servers without a protocol tag are omitted.
 	/// </summary>
-	public static async Task<List<LobbyInformation>> QueryLobbies( Dictionary<string, string> filters, bool includeServers, bool includeOutdated, CancellationToken ct = default )
+	public static Task<List<LobbyInformation>> QueryLobbies( Dictionary<string, string> filters, bool includeServers, bool includeOutdated, CancellationToken ct = default ) =>
+		QueryLobbies( filters, includeServers, includeOutdated, includeFriends: true, ct );
+
+	// Automatic matchmaking should only join public games.
+	internal static Task<List<LobbyInformation>> QueryPublicLobbies( string gameIdent, CancellationToken ct = default ) =>
+		QueryLobbies( new() { ["game"] = gameIdent }, includeServers: true, includeOutdated: false, includeFriends: false, ct );
+
+	static async Task<List<LobbyInformation>> QueryLobbies( Dictionary<string, string> filters, bool includeServers, bool includeOutdated, bool includeFriends, CancellationToken ct )
 	{
 		if ( Application.IsDedicatedServer )
 		{
@@ -165,39 +179,15 @@ public static partial class Networking
 
 		if ( includeServers )
 		{
-			serverListTask = QueryServers( filters.GetValueOrDefault( "game" ), filters.GetValueOrDefault( "map" ), filters.Without( "game" ).Without( "map" ), ct );
+			serverListTask = QueryServers( filters.GetValueOrDefault( "game" ), filters.GetValueOrDefault( "map" ), filters.Without( "game" ).Without( "map" ), ct, includeOutdated: includeOutdated );
 		}
 
-		var q = Sandbox.SteamApi.SteamMatchmaking.LobbyList;
-		q = q.WithKeyValue( "lobby_type", "scene" );
+		var q = CreateLobbyQuery( filters );
+		if ( includeFriends && SteamClient.IsValid && !ThreadSafe.IsMainThread )
+			await MainThread.Wait();
 
-		if ( !includeOutdated )
-		{
-			q = q.WithKeyValue( "protocol", $"{Protocol.Network}" );
-			q = q.WithKeyValue( "api", $"{Protocol.Api}" );
-		}
-
-		foreach ( var filter in filters )
-		{
-			if ( filter.Value is null ) continue;
-			if ( filter.Key == "hidden" || filter.Key == "hdn" ) continue;
-
-			q = q.WithKeyValue( filter.Key, filter.Value );
-		}
-
-		if ( filters.TryGetValue( "hidden", out var hdn ) && hdn.ToBool() == true )
-		{
-			// include hidden servers
-		}
-		else
-		{
-			// Hide hidden servers by default
-			q = q.WithKeyValue( "hdn", "0" );
-		}
-
-		// by key name
-		q = q.WithMaxResults( 1000 );
-
+		// Start the metadata requests alongside the public search, while we're on the main thread.
+		var friends = includeFriends && !ct.IsCancellationRequested ? RefreshFriendLobbies() : [];
 		var lobbies = await q.RequestAsync( ct ).ConfigureAwait( false );
 
 		var found = new List<LobbyInformation>();
@@ -215,33 +205,106 @@ public static partial class Networking
 			return found;
 		}
 
-		if ( lobbies == null || lobbies.Length == 0 )
-			return found;
-
-		foreach ( var l in lobbies )
+		foreach ( var lobby in lobbies )
 		{
-			var item = new LobbyInformation();
-			item.LobbyId = l.Id;
-			item.OwnerId = l.Owner.Id;
-			item.Ping = LobbyPing.Estimate( item.OwnerId, l.GetData( LobbyPing.MetadataKey ) );
-			item.IsPingEstimated = item.Ping >= 0;
+			friends.Remove( lobby.Id );
+			AddLobbyResult( found, q, ReadLobby( lobby ), includeOutdated );
+		}
 
-			item.MaxMembers = l.MaxMembers;
-			item.Members = l.MemberCount;
-			item.Data = l.Data.ToDictionary( x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase );
-
-			item.Data.Remove( "name", out item.Name );
-			item.Data.Remove( "map", out item.Map );
-			item.Data.Remove( "game", out item.Game );
-
-			if ( string.IsNullOrEmpty( item.Name ) ) item.Name = $"{item.LobbyId}";
-			if ( string.IsNullOrEmpty( item.Map ) ) item.Map = "";
-			if ( string.IsNullOrEmpty( item.Game ) ) item.Game = "";
-
-			found.Add( item );
+		foreach ( var (id, (friendId, refresh)) in friends )
+		{
+			if ( await refresh.WaitAsync( ct ).ConfigureAwait( false ) )
+				AddLobbyResult( found, q, ReadLobby( new Lobby( id ) ), includeOutdated, friendId );
 		}
 
 		return found;
 	}
 
+	static LobbyInformation ReadLobby( Lobby lobby )
+	{
+		return new LobbyInformation
+		{
+			LobbyId = lobby.Id,
+			OwnerId = lobby.Owner.Id,
+			MaxMembers = lobby.MaxMembers,
+			Members = lobby.MemberCount,
+			Data = lobby.Data.ToDictionary( x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase )
+		};
+	}
+
+	internal static void AddLobbyResult( List<LobbyInformation> found, LobbyQuery query, LobbyInformation item, bool includeOutdated, ulong friendId = 0 )
+	{
+		if ( !includeOutdated && !Protocol.CanJoin( item.NetworkProtocol ) )
+			return;
+
+		if ( friendId != 0 )
+		{
+			// Presence can be stale after migration. Check the current host and privacy before listing it.
+			if ( item.OwnerId != friendId || item.Get( "access_level" ) != nameof( LobbyPrivacy.FriendsOnly ) )
+				return;
+
+			if ( item.IsFull || !query.Matches( item.Data ) )
+				return;
+		}
+
+		item.Ping = LobbyPing.Estimate( item.OwnerId, item.Get( LobbyPing.MetadataKey ) );
+		item.IsPingEstimated = item.Ping >= 0;
+		item.Data.Remove( "name", out item.Name );
+		item.Data.Remove( "map", out item.Map );
+		item.Data.Remove( "game", out item.Game );
+
+		if ( string.IsNullOrEmpty( item.Name ) ) item.Name = $"{item.LobbyId}";
+		if ( string.IsNullOrEmpty( item.Map ) ) item.Map = "";
+		if ( string.IsNullOrEmpty( item.Game ) ) item.Game = "";
+
+		found.Add( item );
+	}
+
+	internal static LobbyQuery CreateLobbyQuery( Dictionary<string, string> filters )
+	{
+		var q = SteamMatchmaking.LobbyList.WithKeyValue( "lobby_type", "scene" );
+		foreach ( var (key, value) in filters )
+		{
+			if ( value is null || key is "hidden" or "hdn" ) continue;
+			q = q.WithKeyValue( key, value );
+		}
+
+		if ( !filters.TryGetValue( "hidden", out var hidden ) || !hidden.ToBool() )
+			q = q.WithKeyValue( "hdn", "0" );
+
+		return q.WithMaxResults( 1000 );
+	}
+
+	// Steam leaves friends-only lobbies out of searches. Only their host advertises a connect string.
+	static Dictionary<ulong, (ulong FriendId, Task<bool> Refresh)> RefreshFriendLobbies()
+	{
+		Dictionary<ulong, (ulong, Task<bool>)> lobbies = new();
+		if ( !SteamMatchmaking.IsAvailable ) return lobbies;
+
+		foreach ( var id in SteamFriends.GetFriendIds() )
+		{
+			var friend = new Friend( id );
+			if ( !friend.IsPlayingThisGame ) continue;
+
+			if ( !TryGetFriendLobbyId( friend.GetRichPresence( "connect" ), friend.GetRichPresence( "steam_player_group" ), out var lobbyId ) )
+				continue;
+
+			if ( lobbies.ContainsKey( lobbyId ) ) continue;
+			lobbies.Add( lobbyId, (id, new Lobby( lobbyId ).Refresh()) );
+		}
+
+		return lobbies;
+	}
+
+	internal static bool TryGetFriendLobbyId( string connect, string group, out ulong lobbyId )
+	{
+		lobbyId = 0;
+		const string prefix = "+connect ";
+		if ( connect is null || !connect.StartsWith( prefix, StringComparison.Ordinal ) ) return false;
+
+		// Public lobbies use their lobby id as the group, so Steam already lists them.
+		var target = connect.AsSpan( prefix.Length );
+		return !target.SequenceEqual( group ) && ulong.TryParse( target, NumberStyles.None, CultureInfo.InvariantCulture, out lobbyId )
+			&& new SteamId( lobbyId ).AccountType == SteamId.AccountTypes.Lobby;
+	}
 }

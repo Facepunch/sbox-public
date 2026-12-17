@@ -14,9 +14,9 @@ public sealed partial class PassModules
 	/// Writes executable pass-module tables into a compiled shader. All source interpretation, combo rules,
 	/// sampler annotations and render-state expressions are resolved here, while the compiler is available.
 	/// </summary>
-	internal static async Task ExportPrecompiled( SlangCompiler compiler, string source, string output, string shaderFolder, ShaderSourceBundle sources = null )
+	internal static async Task ExportPrecompiled( string source, string output, ShaderSourceBundle sources, PassModule module,
+		Func<PassModule, StageKind, IReadOnlyDictionary<string, int>, Task<CompiledPassStage>> stageFor )
 	{
-		var module = PassModule.FromText( Path.GetFullPath( source ), ShaderFormat.ModuleText( source, File.ReadAllText( source ) ), compiler.IncludeFolders );
 		var shader = DescribeModule( module, output );
 		var programs = new List<RuntimeProgram>();
 		foreach ( var kind in Kinds )
@@ -78,7 +78,7 @@ public sealed partial class PassModules
 										var key = $"{generic}|" + string.Join( ';', compileValues.OrderBy( x => x.Key, StringComparer.Ordinal ).Select( x => $"{x.Key}={x.Value}" ) );
 										if ( !compiledStages.TryGetValue( key, out var compiled ) )
 										{
-											try { compiled = await compiler.CompilePassAsync( stageModule, kind, compileValues ).ConfigureAwait( false ); }
+											try { compiled = await stageFor( stageModule, kind, compileValues ).ConfigureAwait( false ); }
 											catch ( ShaderCompileException ) when ( generic != 0 || (gpuDriven != 0 && module.GeneratesGpuDriven) )
 											{
 												// Optional forms can fail without losing the specific CPU shader: wait for its pipeline instead.
@@ -88,6 +88,9 @@ public sealed partial class PassModules
 										}
 										if ( compiled is null )
 										{
+											// Older archives omit some combinations. A lookup for one reports the exact
+											// missing variant, while the rest of the shader remains usable.
+											if ( generic == 0 && gpuDriven == 0 ) continue;
 											variants.Add( new RuntimeVariant { Values = inputs, Unavailable = true } );
 											continue;
 										}

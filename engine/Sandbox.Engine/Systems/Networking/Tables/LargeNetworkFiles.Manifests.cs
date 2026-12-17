@@ -9,9 +9,6 @@ internal partial class LargeNetworkFiles
 {
 	internal sealed class JoinFailure( string message ) : Exception( message );
 
-	[ConVar( "net_download_limit", ConVarFlags.Protected, Min = 0, Help = "Maximum MiB of missing assets to request from a host per join. 0 disables downloads." )]
-	internal static int MaxDownloadMiB { get; set; } = 1024;
-
 	// The session supplies the sources clients may request. The default source is the live string table.
 	internal Func<IEnumerable<(NetworkAssetMount Mount, long Version)>> Sources { get; set; } = () => [];
 
@@ -36,10 +33,7 @@ internal partial class LargeNetworkFiles
 	sealed class DownloadPlan( HostAssetCache cache )
 	{
 		internal readonly Dictionary<LargeFileInfo, Download> Pending = new();
-		internal bool Downloaded => reserved > 0;
 		internal readonly Dictionary<NetworkAssetMount, Patch> Patches = new();
-		readonly int limit = Math.Max( 0, MaxDownloadMiB );
-		long reserved;
 
 		internal void Add( AdvertisedFile file, Patch target = null )
 		{
@@ -48,13 +42,6 @@ internal partial class LargeNetworkFiles
 				if ( file.Info.Size < 0 )
 					throw new InvalidDataException( "Invalid network asset size." );
 
-				if ( limit == 0 )
-					throw new JoinFailure( "This server requires additional files, but downloads are disabled. Set net_download_limit above 0 to join." );
-
-				if ( file.Info.Size > limit * 1024L * 1024 - reserved )
-					throw new JoinFailure( $"This server requires more than your {limit} MiB download limit. Increase net_download_limit to join." );
-
-				reserved += file.Info.Size;
 				Pending.Add( file.Info, download = new( file.Info ) );
 			}
 

@@ -34,7 +34,11 @@ public static partial class Program
 					return 1;
 				}
 
-				return Borealis.Backend.OfflineShaders.CompileGameShadersAsync( System.IO.Directory.GetCurrentDirectory(), folder, Console.WriteLine ).GetAwaiter().GetResult() == 0 ? 0 : 1;
+				// Mount builds run in their own process. Allow both independent files and variants to fill the machine.
+				var workers = Environment.ProcessorCount;
+				Borealis.Slang.SlangCompiler.CompileThreads = workers;
+				var failed = Borealis.Backend.OfflineShaders.CompileGameShadersAsync( System.IO.Directory.GetCurrentDirectory(), folder, Console.WriteLine, workers ).GetAwaiter().GetResult();
+				return failed == 0 ? 0 : 1;
 			}
 
 			var dump = Array.IndexOf( args, "--dump-spirv" );

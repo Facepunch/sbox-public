@@ -394,10 +394,6 @@ void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiv
 		float4 vCookie = lightData.SampleLightCookie( lightData.GetCookieUV( f.vPositionWs ) );
 		float3 vCookieColor = vCookie.rgb * vCookie.a;
 
-		// The baked strength has the cookie's brightness already: only its hue here
-		if ( bBaked && any( vCookieColor ) )
-			vCookieColor = normalize( vCookieColor );
-
 		vLightColor *= vCookieColor;
 		flSpot = 1.0f;
 	}

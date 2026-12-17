@@ -10,7 +10,7 @@ internal enum EnvMapProjection : uint
 }
 
 /// <summary>
-/// The switches above the projection in an envmap record's flags word, as the shaders' <c>EnvMapFlags</c> number them.
+/// The switches in an envmap record's flags word, as the shaders' <c>EnvMapFlags</c> number them.
 /// </summary>
 [Flags]
 internal enum EnvMapFlags : uint

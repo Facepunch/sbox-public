@@ -1,6 +1,7 @@
 using System;
 using Borealis.Backend;
 using Borealis.Slang;
+using Borealis.Slang.Native;
 using System.IO;
 using System.Threading;
 
@@ -17,6 +18,50 @@ internal static class GameSlangShaders
 {
 	static Task running;
 	static bool again;
+
+	internal static void ConfigureWorkers()
+	{
+		SlangCompiler.CompileThreads = Environment.ProcessorCount;
+		SlangWorkers.EditorMemoryBudget = AvailableShaderMemory;
+	}
+
+	// Called under the worker queue lock. Sample once per half second, including during long builds.
+	static long nextSample;
+	static long budget;
+
+	static long AvailableShaderMemory()
+	{
+		var now = Environment.TickCount64;
+		if ( now < nextSample ) return budget;
+
+		var (physical, commit) = EditorContentBuild.AvailableMemory();
+		var available = Math.Min( physical, commit );
+		if ( OperatingSystem.IsLinux() )
+		{
+			const string prefix = "MemAvailable:";
+			try
+			{
+				foreach ( var line in File.ReadLines( "/proc/meminfo" ) )
+				{
+					if ( !line.StartsWith( prefix, StringComparison.Ordinal ) ) continue;
+					if ( long.TryParse( line.AsSpan( prefix.Length ).TrimEnd( " kB" ), out var kib ) ) available = kib << 10;
+					break;
+				}
+			}
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { }
+		}
+
+		if ( available == long.MaxValue )
+		{
+			// Without a live OS reading, only use the last GC sample to reduce the old eight-worker limit.
+			var memory = GC.GetGCMemoryInfo();
+			available = memory.MemoryLoadBytes > 0 ? memory.TotalAvailableMemoryBytes - memory.MemoryLoadBytes : 0;
+			available = Math.Min( available, EditorContentBuild.MemoryReserve + 8 * SlangWorkers.BytesPerWorker );
+		}
+
+		nextSample = now + 500;
+		return budget = available - EditorContentBuild.MemoryReserve;
+	}
 
 	/// <summary>Whether the project's shaders are compiling.</summary>
 	internal static bool IsCompiling => running is { IsCompleted: false };
@@ -103,7 +148,7 @@ internal static class GameSlangShaders
 			failed = 0;
 			foreach ( var folder in Folders() )
 			{
-				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, Report, Finished, cancel ), cancel );
+				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, Report, SlangWorkers.WorkerLimit, Finished, cancel ), cancel );
 			}
 		}
 		while ( again && !cancel.IsCancellationRequested );

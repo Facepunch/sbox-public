@@ -30,4 +30,12 @@ public sealed class SignalConnection
 	internal bool DeliveredActive;
 	internal bool SentDown;
 	internal bool SentActive;
+
+	// The input this wire last delivered to, so a delivery doesn't look it up or go through reflection again.
+	// Only good while the target, the input id and the target type's ports are the ones it was resolved from.
+	internal object ResolvedPorts;
+	internal Component ResolvedTarget;
+	internal string ResolvedInputId;
+	internal SignalPort ResolvedInput;
+	internal Delegate ResolvedCall;
 }

@@ -615,7 +615,7 @@ public sealed class ShaderLibrary : IDisposable
 		// Outdated programs use incompatible bindings. Their embedded source must supply the module.
 		if ( shader.Outdated is not null && !gpuDriven )
 		{
-			NotLoaded( shader.Name, $"{shader.Outdated}, and the module made from its embedded source doesn't compile here" );
+			NotLoaded( shader.Name, $"{shader.Outdated}, and no compatible shader variant is ready" );
 			return ErrorVariant( dynamicCombos, attributes, requested );
 		}
 

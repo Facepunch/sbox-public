@@ -666,7 +666,7 @@ public sealed partial class SurfaceShaders : IDisposable
 	public string CacheFolder { get; set; }
 
 	/// <summary>
-	/// Whether shaders load cooked runtime resources, upgrading embedded source only for an incompatible version. Disable explicitly for shader authoring and compiler tests.
+	/// Load compiled surfaces without running Slang. Disable explicitly for shader authoring and compiler tests.
 	/// </summary>
 	public bool UseOffline { get; set; } = !Environment.GetCommandLineArgs().Any( a => a.Equals( "-no-offline-shaders", StringComparison.OrdinalIgnoreCase ) );
 
@@ -1044,7 +1044,7 @@ public sealed partial class SurfaceShaders : IDisposable
 		} );
 	}
 
-	CompiledShader LoadSurfaceArchive( string path ) => GameShaderArchives.Surface( path, () => Path.GetDirectoryName( Path.GetDirectoryName( CoreShaders() ) ), Info );
+	CompiledShader LoadSurfaceArchive( string path ) => GameShaderArchives.Surface( path, () => Path.GetDirectoryName( Path.GetDirectoryName( CoreShaders() ) ) );
 
 	CompiledShader LoadCompiled( string path ) => LoadSurfaceArchive( path )
 		?? throw new InvalidDataException( $"{path}: the compiled shader has no surface or raw program. Rebuild its shader_c." );

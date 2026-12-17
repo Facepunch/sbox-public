@@ -214,6 +214,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	{
 		if ( heldImages.ContainsKey( image ) )
 		{
+			if ( streamedImages.TryGetValue( image, out var owned ) && owned.Stream is { } stream ) stream.Detached = true;
 			imagesOnlyViewsHold.Add( image );
 			return false;
 		}

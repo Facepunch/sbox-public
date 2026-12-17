@@ -25,6 +25,8 @@ internal static partial class EngineTextureServices
 		TextureServices.Release = static texture => RenderBackend.Default.Release( texture );
 		TextureServices.ForgetFile = static path => RenderBackend.Default.ForgetFile( path );
 		TextureServices.ReleaseEverywhere = RenderBackend.ReleaseEverywhere;
+		TextureServices.InitializeStream = TextureStreamSource.Initialize;
+		TextureServices.ForgetStream = TextureStreamSource.Forget;
 		TextureServices.CopyStream = TextureStreamSource.Copy;
 		TextureServices.DetachStream = TextureStreamSource.Detach;
 		TextureServices.AdoptEverywhere = RenderBackend.AdoptEverywhere;

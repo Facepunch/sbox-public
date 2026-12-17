@@ -37,6 +37,37 @@ public partial class PackageLoaderTest
 	}
 
 	[TestMethod]
+	public async Task PendingBuildRequiresEveryCachedAssemblyToMatch()
+	{
+		var folder = Guid.NewGuid().ToString( "N" );
+		byte[] bytes = [1, 2, 3, 4];
+		var crc = Sandbox.Utility.Crc64.FromBytes( bytes );
+		var first = new ManifestSchema.File { Path = $"{folder}/first.dll", Crc = crc.ToString( "x" ) };
+		var second = new ManifestSchema.File { Path = $"{folder}/second.dll", Crc = crc.ToString( "x" ) };
+		var path = AssetDownloadCache.StoreFile( first.Path, crc, bytes );
+		try
+		{
+			var partial = await PackageManager.ActivePackage.LoadCompiledDllsAsync( "test", [first, second], cacheOnly: true, default );
+			Assert.IsNull( partial.Dlls );
+
+			AssetDownloadCache.StoreFile( second.Path, crc, [5, 6, 7, 8] );
+			var corrupt = await PackageManager.ActivePackage.LoadCompiledDllsAsync( "test", [first, second], cacheOnly: true, default );
+			Assert.IsNull( corrupt.Dlls );
+
+			AssetDownloadCache.StoreFile( second.Path, crc, bytes );
+			var complete = await PackageManager.ActivePackage.LoadCompiledDllsAsync( "test", [first, second], cacheOnly: true, default );
+			var dlls = complete.Dlls;
+			Assert.IsNotNull( dlls, complete.Error );
+			CollectionAssert.AreEqual( bytes, dlls.ReadAllBytes( "first.dll" ).ToArray() );
+			CollectionAssert.AreEqual( bytes, dlls.ReadAllBytes( "second.dll" ).ToArray() );
+		}
+		finally
+		{
+			System.IO.Directory.Delete( System.IO.Path.GetDirectoryName( path ), true );
+		}
+	}
+
+	[TestMethod]
 	[TestCategory( "LiveBackend" )]
 	[DataRow( "facepunch.testbed" )]
 	[DataRow( "facepunch.walker" )]

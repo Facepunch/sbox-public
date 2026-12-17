@@ -1,6 +1,6 @@
 @import "/Platform/_platform.scss";
 
-// The sidebar and panel layout are shared with CreateGamePage and ServersPage.
+// The sidebar and panel layout are shared with CreateGamePage.
 AddonsPage
 {
 	@include platform-side;

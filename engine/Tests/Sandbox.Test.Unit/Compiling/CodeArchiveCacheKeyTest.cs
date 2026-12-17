@@ -16,20 +16,18 @@ namespace CompilingTests;
 public class CodeArchiveCacheKeyTest
 {
 	/// <summary>
-	/// Show the addon short name while keeping its full identity in the 128-bit build hash.
+	/// Assembly names affect identity without becoming filesystem paths.
 	/// </summary>
 	[TestMethod]
-	public void ReadablePortableFileNames()
+	public void PortableFileNames()
 	{
 		static string ForAssembly( string name ) => CodeArchiveCacheKey.Create( [1], name, true, false, false, false, [] );
-		var menu = ForAssembly( "package.local.menu" );
-		Assert.IsTrue( System.Text.RegularExpressions.Regex.IsMatch( menu, @"\Amenu\.[0-9a-f]{32}\z" ) );
-		Assert.AreNotEqual( menu, ForAssembly( "package.other.menu" ) );
+		Assert.AreNotEqual( ForAssembly( "package.local.menu" ), ForAssembly( "package.other.menu" ) );
 		foreach ( var name in new[] { "package.CON", "package.a/b", "package." } )
 		{
 			var key = ForAssembly( name );
-			Assert.IsTrue( key.StartsWith( "addon.", StringComparison.Ordinal ) );
-			Assert.IsTrue( AssemblyCacheLayout.EntryName.IsMatch( $"{key}.dll" ) );
+			Assert.AreEqual( 64, key.Length );
+			Assert.IsTrue( key.All( char.IsAsciiHexDigit ) );
 		}
 	}
 
@@ -154,8 +152,8 @@ public class CodeArchiveCacheKeyTest
 			using var install = new CompileGroup( "Install" );
 			var local = Create( install, "install" );
 			var shipped = root.CreateSubdirectory( "shipped" ).FullName;
-			AssemblyDiskCache.Write( shipped, seed.Output.CacheKey, seed.Output.AssemblyData );
-			local.DiskCache = new AssemblyDiskCache( shipped, null );
+			local.PrecompiledAssemblyPath = Path.Combine( shipped, "package.test.dll" );
+			seed.Output.WritePrecompiled( shipped );
 			Assert.IsTrue( await install.BuildAsync(), install.BuildResult.BuildDiagnosticsString() );
 			CollectionAssert.AreEqual( seed.Output.AssemblyData, local.Output.AssemblyData );
 		}

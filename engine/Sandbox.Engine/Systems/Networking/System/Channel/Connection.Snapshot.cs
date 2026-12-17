@@ -79,11 +79,13 @@ public abstract partial class Connection
 
 				// Counted here, as it goes, like everything else sent: its size before encoding is in its header
 				var message = prepared[0];
+				var decoded = message.Length >= 5 && message[0] is FlagCompressed or FlagZstd
+					? BitConverter.ToInt32( message, 1 )
+					: message.Length - 1;
 				if ( pending.WireName is not null )
-					NetworkDebugSystem.TrackWire( pending.WireName, message.Length, outbound: true,
-						decoded: message[0] == FlagRaw ? message.Length - 1 : BitConverter.ToInt32( message, 1 ) );
+					NetworkDebugSystem.TrackWire( pending.WireName, message.Length, outbound: true, decoded: decoded );
 
-				ReportSnapshot( message, prepared.Length > 1 ? prepared.Length - 1 : 1 );
+				ReportSnapshot( message.Length, decoded, prepared.Length > 1 ? prepared.Length - 1 : 1 );
 
 				// The worker kept the complete message at index zero and prepared its chunks afterwards.
 				for ( var i = prepared.Length > 1 ? 1 : 0; i < prepared.Length; i++ )
@@ -129,10 +131,10 @@ public abstract partial class Connection
 	internal int SnapshotDecodedBytes { get; private set; }
 
 	// It's all queued at once, so one too big for the send buffer or the receiver's limits never arrives
-	void ReportSnapshot( byte[] message, int chunks )
+	void ReportSnapshot( int bytes, int decoded, int chunks )
 	{
-		SnapshotBytes = message.Length;
-		SnapshotDecodedBytes = message.Length >= 5 && message[0] == FlagCompressed ? BitConverter.ToInt32( message, 1 ) : message.Length - 1;
+		SnapshotBytes = bytes;
+		SnapshotDecodedBytes = decoded;
 
 		var text = $"The snapshot for {Name} [{SteamId}] is {SnapshotBytes.FormatBytes()}, {SnapshotDecodedBytes.FormatBytes()} before compression, in {chunks} chunk(s)";
 

@@ -296,6 +296,8 @@ public sealed partial class Compiler : IDisposable
 
 	public void Dispose()
 	{
+		if ( Group is null ) return;
+
 		Dispose( true );
 		GC.SuppressFinalize( this );
 	}

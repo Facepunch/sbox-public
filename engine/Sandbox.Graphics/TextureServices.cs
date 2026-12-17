@@ -20,8 +20,11 @@ internal static class TextureServices
 	internal static Action<Texture> Release = _ => { };
 	internal static Action<string> ForgetFile = _ => { };
 	internal static Action<Texture> ReleaseEverywhere = _ => { };
+	internal static Action<Texture, TextureMipSource> InitializeStream = static ( texture, source ) => texture.InitialPixels = source.Read( 0 );
+	internal static Action<Texture> ForgetStream = _ => { };
 	internal static Func<Texture, Texture, bool> CopyStream = ( _, _ ) => false;
-	internal static Action<Texture, bool> DetachStream = ( _, _ ) => { };
+	// First level to preserve, or the mip count when the write replaces every level.
+	internal static Action<Texture, int> DetachStream = ( _, _ ) => { };
 	internal static Action<Texture, Texture> AdoptEverywhere = ( _, _ ) => { };
 	internal static Action<Texture, Color> ClearEverywhere = ( _, _ ) => { };
 	internal static Updater UpdateEverywhere = ( Texture _, ReadOnlySpan<byte> _, int _, int _, int _, int _, int _, int _ ) => throw HostRequired();

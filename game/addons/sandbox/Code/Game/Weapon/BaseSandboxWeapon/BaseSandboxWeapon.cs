@@ -275,7 +275,7 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 		WorldPosition = position;
 		Slot = -1;
 
-		Ownable.Set( GameObject, owner );
+		Network.Refresh( Ownable.Set( GameObject, owner ) );
 		GameObject.Tags.Add( "removable" );
 
 		IsDropped = true;

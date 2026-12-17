@@ -13,7 +13,10 @@ partial class Compiler
 	sealed record ReceivedArchive( CodeArchive Archive, byte[] Bytes );
 	ReceivedArchive currentArchive;
 	internal AssemblyDiskCache DiskCache { get; set; }
+	internal Action<string, long> TrimBuildMemory { get; set; }
 	internal bool PrepareCacheKey { get; set; }
+	internal string PrecompiledAssemblyPath { get; set; }
+	internal bool AllowPrecompiledFallback { get; set; }
 
 	/// <summary>
 	/// Task completed at the end of <see cref="BuildAsync"/>, for other compilers to await if
@@ -96,7 +99,12 @@ partial class Compiler
 		var received = currentArchive;
 		var whitelist = _config.Whitelist;
 		var fastHotload = Group.AllowFastHotload;
-		var cache = DiskCache;
+		var runtime = Group.IsRuntime;
+
+		// Hotload always rebuilds. Only installed source can use the bundled assembly.
+		var local = Output is null && (received is null || received.Bytes is not null) ? DiskCache : null;
+		var dll = Output is null && received is null ? PrecompiledAssemblyPath : null;
+		var fallback = dll is not null && AllowPrecompiledFallback;
 
 		output.Version = new Version( 0, 0, Interlocked.Increment( ref compileCounter ), 0 );
 
@@ -104,44 +112,140 @@ partial class Compiler
 		{
 			// Do the expensive archive building on a worker thread
 
-			var useDiskCache = cache is not null && (received is null || received.Bytes is not null);
-			var checkCache = useDiskCache && Output is null;
-			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache, output ) );
+			var checkCache = local is not null || dll is not null;
+			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache && !runtime, output ) );
 			output.Archive = archive;
 			// A server can strip inactive branches before sending the archive. Keep its parse options intact.
 			var optimize = archive.Configuration.ReleaseMode == ReleaseMode.Release || (received is not null && Group.OptimizeArchives);
 
-			// A source file couldn't be read
-			if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
-				return;
+			var readError = output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error );
+			if ( readError && !fallback ) return;
 
-			// Build a list of references, waiting for other compilers to finish if needed
-
+			// Both archives must use the same policy and resolved references, in the same order.
 			var refs = await BuildReferencesAsync( archive );
+			var paths = received is null && UseAbsoluteSourcePaths ? archive.FileMap : null;
+			string Key( byte[] source ) => CodeArchiveCacheKey.Create( source, AssemblyName, whitelist,
+				archive.Configuration.Unsafe, fastHotload, received is not null, refs, paths, optimize );
 
-			if ( (PrepareCacheKey || useDiskCache) && Output is null )
+			CompilerOutput candidate = null;
+			byte[] checksum = null;
+			byte[] shippedBytes = null;
+			if ( !readError && (checkCache || PrepareCacheKey) )
 			{
 				var hit = await Task.Run( () =>
 				{
 					using var scope = Profile?.Invoke( "Compiler.CacheLookup" );
+					try
+					{
+						output.CacheKey = Key( received?.Bytes ?? output.GetArchiveBytes() );
+					}
+					catch ( Exception e ) when ( e is BadImageFormatException or System.IO.IOException or UnauthorizedAccessException )
+					{
+						log.Trace( $"Couldn't identify {Name} for the assembly cache: {e.Message}" );
+						return false;
+					}
 
-					if ( !TryPrepareCacheKey( output, refs, received, whitelist, fastHotload, optimize ) ) return false;
-					if ( !useDiskCache ) return false;
-					if ( cache.LoadShipped( output ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
-					return cache.LoadLocal( output ) is { } local && TryUseCachedAssembly( output, local, "local" );
+					if ( dll is not null ) checksum = CompilerOutput.ReadPrecompiledChecksum( dll );
+
+					// Only edits checked against this shipped build can bypass the leftover-source check.
+					string editKey = null;
+					if ( fallback && local is not null && checksum is not null )
+					{
+						editKey = Convert.ToHexStringLower( CodeArchiveCacheKey.Checksum( output.CacheKey, checksum ) );
+						if ( local.Load( editKey ) is { } edit && TryUseCachedAssembly( output, edit, "local" ) )
+						{
+							output.CacheKey = editKey;
+							return true;
+						}
+					}
+
+					if ( checksum is not null && ReadShippedDll( output.CacheKey ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
+					if ( fallback )
+					{
+						candidate = ReadShippedArchive();
+						if ( candidate is not null && archive.MatchesShippedSources( candidate ) && TryUseCachedAssembly( candidate, candidate.AssemblyData, "shipped" ) )
+						{
+							log.Info( $"{AssemblyName} matches all shipped sources. Ignoring extra .cs or .razor files." );
+							candidate.Diagnostics.AddRange( output.Diagnostics );
+							output = candidate;
+							return true;
+						}
+
+						if ( candidate is not null && editKey is not null )
+						{
+							output.CacheKey = editKey;
+							return false;
+						}
+					}
+
+					return local?.Load( output.CacheKey ) is { } bytes && TryUseCachedAssembly( output, bytes, "local" );
 				} );
-				if ( hit )
-					return;
+				if ( hit ) return;
 			}
 
-			// Actually compile, again on a worker thread since it's expensive
-
-			await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize ) );
-			if ( useDiskCache && output.Successful && output.CacheKey is not null )
+			if ( !readError )
 			{
-				if ( Output is null )
-					log.Info( $"{AssemblyName} compiled after an assembly cache miss." );
-				await Task.Run( () => cache.Store( output ) );
+				var committed = TrimBuildMemory is null ? 0 : GC.GetGCMemoryInfo().TotalCommittedBytes;
+				try
+				{
+					await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize, runtime ) );
+				}
+				finally
+				{
+					// A diagnostic can retain the whole compilation, including when a generator fails.
+					if ( runtime )
+					{
+						for ( int i = 0; i < output.Diagnostics.Count; i++ )
+							output.Diagnostics[i] = output.Diagnostics[i].WithoutCompilation();
+					}
+				}
+
+				TrimBuildMemory?.Invoke( "compiling game code", committed );
+			}
+
+			if ( !output.Successful && fallback )
+			{
+				candidate ??= await Task.Run( ReadShippedArchive );
+				if ( candidate is null || !TryUseCachedAssembly( candidate, candidate.AssemblyData, "shipped fallback" ) )
+				{
+					log.Warning( $"No matching shipped assembly for {dll}." );
+					return;
+				}
+
+				log.Warning( $"{AssemblyName} failed to compile, using the shipped build. {output.Diagnostics.FirstOrDefault( d => d.Severity == DiagnosticSeverity.Error )}" );
+				output = candidate;
+				return;
+			}
+
+			byte[] ReadShippedDll( string key )
+			{
+				checksum ??= CompilerOutput.ReadPrecompiledChecksum( dll );
+				if ( checksum is null ) return null;
+
+				shippedBytes ??= CompilerOutput.ReadPrecompiledFile( dll, 32 * 1024 * 1024 );
+				return shippedBytes is not null && checksum.AsSpan().SequenceEqual( CodeArchiveCacheKey.Checksum( key, shippedBytes ) )
+					? shippedBytes : null;
+			}
+
+			CompilerOutput ReadShippedArchive()
+			{
+				try
+				{
+					var source = System.IO.File.ReadAllBytes( System.IO.Path.ChangeExtension( dll, ".cll" ) );
+					var key = Key( source );
+					if ( ReadShippedDll( key ) is not { } bytes ) return null;
+					return new CompilerOutput( this, source ) { CacheKey = key, AssemblyData = bytes };
+				}
+				catch ( Exception e ) when ( e is System.IO.IOException or UnauthorizedAccessException or BadImageFormatException )
+				{
+					return null;
+				}
+			}
+
+			if ( local is not null && output.Successful && output.CacheKey is not null )
+			{
+				log.Info( $"{AssemblyName} compiled after an assembly cache miss." );
+				await Task.Run( () => local.Store( output ) );
 			}
 		}
 		catch ( System.Exception e )
@@ -156,24 +260,6 @@ partial class Compiler
 			_compileTcs.SetResult( output );
 
 			log.Trace( "Build Finished" );
-		}
-	}
-
-	bool TryPrepareCacheKey( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references, ReceivedArchive received, bool whitelist, bool fastHotload, bool optimize )
-	{
-		// CallerFilePath and embedded symbols contain the source paths, so absolute-path builds are keyed by them
-		var absolutePaths = received is null && UseAbsoluteSourcePaths ? output.Archive.FileMap : null;
-
-		try
-		{
-			output.CacheKey = CodeArchiveCacheKey.Create( received?.Bytes ?? output.GetArchiveBytes(), AssemblyName, whitelist, output.Archive.Configuration.Unsafe, fastHotload, received is not null, references, absolutePaths, optimize );
-			return true;
-		}
-		catch ( Exception e ) when ( e is BadImageFormatException or System.IO.IOException or UnauthorizedAccessException )
-		{
-			// A reference that can't be read can't be hashed. The addon still compiles.
-			log.Trace( $"Couldn't identify {Name} for the assembly cache: {e.Message}" );
-			return false;
 		}
 	}
 
@@ -257,8 +343,9 @@ partial class Compiler
 		return archive;
 	}
 
-	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload, bool optimize )
+	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload, bool optimize, bool runtime )
 	{
+		var committed = TrimBuildMemory is null ? 0 : GC.GetGCMemoryInfo().TotalCommittedBytes;
 		var archive = output.Archive;
 		var conf = archive.Configuration;
 
@@ -281,7 +368,7 @@ partial class Compiler
 		{
 			inputSyntaxTrees =
 			[
-				.. archive.SyntaxTrees.Select( tree => StampAssembly( tree, output.Version ) ),
+				.. archive.GetBuildTrees( cache: !runtime ).Select( tree => StampAssembly( tree, output.Version ) ),
 				.. ProcessRazorFiles(archive, output), // processed razor files
 				.. ProcessSurfaceFiles( archive ), // a typed class per Slang surface
 			];
@@ -338,6 +425,7 @@ partial class Compiler
 			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output, fastHotload );
 
 			compiler = processor.Compilation;
+			if ( runtime ) inputSyntaxTrees = null;
 
 			ilHotloadSupported = processor.ILHotloadSupported;
 			hotloadOriginalTrees = processor.HotloadOriginalTrees;
@@ -363,35 +451,34 @@ partial class Compiler
 			}
 		}
 
-		using ( var xmlStream = new System.IO.MemoryStream() )
+		// The generator and access walker have finished. Release their working space before emit.
+		TrimBuildMemory?.Invoke( "game code generation and checks", committed );
+
+		using ( var xmlStream = runtime ? null : new System.IO.MemoryStream() )
 		using ( var peStream = new System.IO.MemoryStream() )
 		{
 			using var scope = Profile?.Invoke( "Compiler.Emit" );
 			var emitOptions = new EmitOptions()
 				.WithDebugInformationFormat( DebugInformationFormat.Embedded );
 
-			BuildResult = compiler.Emit( peStream: peStream, xmlDocumentationStream: xmlStream, options: emitOptions );
+			var result = compiler.Emit( peStream: peStream, xmlDocumentationStream: xmlStream, options: emitOptions );
+			if ( !runtime ) BuildResult = result;
 
-			if ( BuildResult.Success )
-			{
-				output.Successful = true;
-
-			}
-
+			output.Successful = result.Success;
+			output.Diagnostics.AddRange( result.Diagnostics );
 			output.AssemblyData = peStream.ToArray();
-			output.XmlDocumentation = System.Text.Encoding.UTF8.GetString( xmlStream.ToArray() );
+			if ( xmlStream is not null )
+				output.XmlDocumentation = System.Text.Encoding.UTF8.GetString( xmlStream.ToArray() );
 		}
 
-		output.Diagnostics.AddRange( BuildResult.Diagnostics );
-
-		if ( !BuildResult.Success )
+		if ( !output.Successful )
 		{
 			return;
 		}
 
 		// Code fixes can change declarations across files. Don't reuse generated trees derived
 		// from those edits on a later compile of the original source (including after the fix is no longer needed).
-		if ( sourceUpgraded )
+		if ( sourceUpgraded || runtime )
 			incrementalState.Reset();
 		else
 			incrementalState.Update( archive, inputSyntaxTrees, WithHotloadOriginalTrees( compiler, hotloadOriginalTrees ) );

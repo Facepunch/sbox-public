@@ -132,13 +132,15 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	private static readonly Limit BuilderBlocks = new( () => MaxBuilderBlocks, "#limit.builder", x => x.Has<BuilderProp>(), tool => tool is BuilderTool );
 
+	private static readonly Limit Constraints = new( () => MaxConstraints, "#limit.constraints", x => x.IsConstraint, tool => tool is BaseConstraintToolMode );
+
 	private static readonly Limit[] Categories =
 	[
 		BuilderBlocks,
 		new( () => MaxPropsPerPlayer, "#limit.props", x => x.Has<Prop>() ),
 		new( () => MaxExplosivesPerPlayer, "#limit.explosives", x => x.IsExplosive ),
 		new( () => MaxRagdolls, "#limit.ragdolls", x => x.IsRagdoll ),
-		new( () => MaxConstraints, "#limit.constraints", x => x.IsConstraint, tool => tool is BaseConstraintToolMode ),
+		Constraints,
 		new( () => MaxBalloons, "#limit.balloons", x => x.Has<BalloonEntity>(), tool => tool is BalloonTool ),
 		new( () => MaxThrusters, "#limit.thrusters", x => x.Has<ThrusterEntity>(), tool => tool is ThrusterTool ),
 		new( () => MaxEmitters, "#limit.emitters", x => x.Has<EmitterEntity>(), tool => tool is EmitterTool ),
@@ -478,6 +480,12 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	{
 		if ( player is null || !Networking.IsHost || !Multiplayer || MaxBuilderBlocks < 0 ) return true;
 		return !WouldExceed( player, [BuilderBlocks], _ => adding );
+	}
+
+	internal bool CheckConstraintLimit( Connection player )
+	{
+		if ( player is null || !Networking.IsHost || !Multiplayer || MaxConstraints < 0 ) return true;
+		return !WouldExceed( player, [Constraints], _ => 1 );
 	}
 
 	/// <summary>

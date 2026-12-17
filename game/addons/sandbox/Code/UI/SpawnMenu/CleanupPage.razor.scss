@@ -1,4 +1,16 @@
-CleanupPage UIButton
+@import "/UI/Theme.scss";
+
+@mixin component-theme
 {
-    margin-bottom: 2px;
+    CleanupPage UIButton.button
+    {
+        margin-bottom: 4px;
+
+        IconPanel, .iconpanel
+        {
+            font-size: 20px;
+        }
+    }
 }
+
+@import "/UI/Theme/Apply.scss";

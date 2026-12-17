@@ -9,16 +9,24 @@ namespace Sandbox.Services;
 public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandle
 {
 	SteamNative.ServerList serverlist;
+	readonly bool anyProtocol;
 
 	/// <summary>
-	/// Creates a server list filtered to the current network protocol.
+	/// Creates a server list filtered to protocols this client can join.
 	/// </summary>
-	public ServerList()
+	public ServerList() : this( false )
+	{
+	}
+
+	/// <summary>
+	/// Include unsupported protocols when the browser wants to show outdated servers.
+	/// </summary>
+	internal ServerList( bool anyProtocol )
 	{
 		Sandbox.InteropSystem.AllocWeak( this );
 
+		this.anyProtocol = anyProtocol;
 		serverlist = SteamNative.ServerList.Create( this );
-		serverlist.AddFilter( "gametagsand", $"protocol:{Protocol.Network}" );
 	}
 
 	~ServerList()
@@ -68,6 +76,7 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	{
 		var entry = JsonSerializer.Deserialize<Entry>( json );
 		var tags = entry.Tags;
+		var protocol = 0;
 		int count = 0;
 		foreach ( var tag in tags )
 		{
@@ -77,6 +86,9 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 				var value = tag.AsSpan( separator + 1 );
 				switch ( tag.AsSpan( 0, separator ) )
 				{
+					case "protocol":
+						int.TryParse( value, out protocol );
+						break;
 					case "game":
 						entry.Game = value.ToString().ToLower();
 						continue;
@@ -93,6 +105,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 
 			tags[count++] = tag;
 		}
+
+		// Steam's tag filters are conjunctive. Match either supported protocol here.
+		if ( !anyProtocol && !Protocol.CanJoin( protocol ) )
+			return;
 
 		Array.Resize( ref tags, count );
 		entry.Tags = tags;

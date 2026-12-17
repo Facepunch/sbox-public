@@ -104,7 +104,8 @@ public static class PrecompiledShaderArchive
 	{
 		using var header = new BinaryReader( archive, Encoding.UTF8, leaveOpen: true );
 		if ( archive.Length < 16 || header.ReadUInt32() != Magic ) throw new InvalidDataException( "Cooked shader header is absent." );
-		if ( header.ReadInt32() != Version ) throw new ShaderVersionException( name, "version" );
+		var format = header.ReadInt32();
+		if ( format != Version ) throw new ShaderVersionException( name, "format version", format, Version ) { ArchiveVersion = format };
 		header.ReadInt32(); // Source API level: only recovery tools interpret it.
 		var sourceLength = header.ReadInt32();
 		if ( sourceLength < 4 || sourceLength > archive.Length - archive.Position - 40 ) throw new InvalidDataException( "Source envelope length is invalid." );
@@ -120,7 +121,8 @@ public static class PrecompiledShaderArchive
 
 	static RuntimeShader Payload( ArchiveReader reader, string name )
 	{
-		if ( reader.ReadInt32() != ShaderFile.AbiVersion ) throw new ShaderVersionException( name, "ABI" );
+		var abi = reader.ReadInt32();
+		if ( ShaderFile.Compatibility( abi ) != ShaderLoadAction.Load ) throw new ShaderVersionException( name, "ABI", abi, ShaderFile.AbiVersion );
 		var blobs = Array( reader, r => { var bytes = r.Bytes(); ValidateSpirv( bytes ); return bytes; } );
 		var stages = Array( reader, r => ReadStage( r, blobs ) );
 		var result = new RuntimeShader

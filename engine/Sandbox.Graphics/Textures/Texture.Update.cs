@@ -6,6 +6,9 @@ namespace Sandbox;
 
 public partial class Texture
 {
+	// The renderer can observe a CPU update a frame later, after it invalidated a deferred copy.
+	internal int LastPartialUpdate;
+
 	/// <summary>
 	/// Clear this texture with a solid color
 	/// </summary>
@@ -14,7 +17,7 @@ public partial class Texture
 		DirtyVersion++; // Layer caches hash this
 
 		// Other devices clear their copies too, or make them from this colour when they next use it
-		TextureServices.DetachStream( this, false );
+		TextureServices.DetachStream( this, Mips );
 		TextureServices.ClearEverywhere( this, color );
 		InitialPixels = null;
 		InitialColor = color;
@@ -26,8 +29,8 @@ public partial class Texture
 	/// <param name="data">The raw data pixels, appropriate for this textures format.</param>
 	/// <param name="x">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
 	/// <param name="y">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
-	/// <param name="width">Width of the image contained in <paramref name="data"/>.</param>
-	/// <param name="height">Height of the image contained in <paramref name="data"/>.</param>
+	/// <param name="width">Width of the supplied region. Zero extends to the right edge.</param>
+	/// <param name="height">Height of the supplied region. Zero extends to the bottom edge.</param>
 	public void Update( ReadOnlySpan<byte> data, int x = 0, int y = 0, int width = 0, int height = 0 )
 	{
 		UpdateInternal( data, x, y, 0, width, height, 1 );
@@ -39,8 +42,8 @@ public partial class Texture
 	/// <param name="data">The raw data pixels, appropriate for this textures format.</param>
 	/// <param name="x">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
 	/// <param name="y">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
-	/// <param name="width">Width of the image contained in <paramref name="data"/>.</param>
-	/// <param name="height">Height of the image contained in <paramref name="data"/>.</param>
+	/// <param name="width">Width of the supplied region. Zero extends to the right edge.</param>
+	/// <param name="height">Height of the supplied region. Zero extends to the bottom edge.</param>
 	public void Update<T>( ReadOnlySpan<T> data, int x = 0, int y = 0, int width = 0, int height = 0 ) where T : struct
 	{
 		UpdateInternal( MemoryMarshal.Cast<T, byte>( data ), x, y, 0, width, height, 1 );
@@ -52,8 +55,8 @@ public partial class Texture
 	/// <param name="data">The raw data pixels, appropriate for this textures format.</param>
 	/// <param name="x">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
 	/// <param name="y">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
-	/// <param name="width">Width of the image contained in <paramref name="data"/>.</param>
-	/// <param name="height">Height of the image contained in <paramref name="data"/>.</param>
+	/// <param name="width">Width of the supplied region. Zero extends to the right edge.</param>
+	/// <param name="height">Height of the supplied region. Zero extends to the bottom edge.</param>
 	public void Update( ReadOnlySpan<Color32> data, int x = 0, int y = 0, int width = 0, int height = 0 )
 	{
 		UpdateInternal( MemoryMarshal.Cast<Color32, byte>( data ), x, y, 0, width, height, 1 );
@@ -77,8 +80,8 @@ public partial class Texture
 	/// <param name="x">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
 	/// <param name="y">If updating a subsegment of the texture, this will be start coordinates on the target texture. (Top Left)</param>
 	/// <param name="z">If updating a subsegment of the texture, this will be start coordinates on the target texture.</param>
-	/// <param name="width">Width of the image contained in <paramref name="data"/>.</param>
-	/// <param name="height">Height of the image contained in <paramref name="data"/>.</param>
+	/// <param name="width">Width of the supplied region. Zero extends to the right edge.</param>
+	/// <param name="height">Height of the supplied region. Zero extends to the bottom edge.</param>
 	/// <param name="depth">Depth of the image contained in <paramref name="data"/>.</param>
 	public void Update3D( ReadOnlySpan<byte> data, int x = 0, int y = 0, int z = 0, int width = 0, int height = 0, int depth = 0 )
 	{
@@ -92,29 +95,34 @@ public partial class Texture
 		if ( x < 0 || y < 0 || z < 0 || width < 0 || height < 0 || depth < 0 )
 			throw new ArgumentException( "Update region can't be negative" );
 
-		if ( (long)x + width > Width || (long)y + height > Height || (long)z + depth > Math.Max( Depth, 1 ) )
+		if ( width == 0 ) width = Width - x;
+		if ( height == 0 ) height = Height - y;
+		if ( width <= 0 || height <= 0 || (long)x + width > Width || (long)y + height > Height || (long)z + depth > Math.Max( Depth, 1 ) )
 			throw new ArgumentException( "Update region is outside the texture" );
 
 		// A block-compressed texture takes whole 4x4 blocks: from a block's corner, to a block's edge or the texture's. Refused
 		// before anything changes, so the texture keeps its pixels and its devices their copies
-		if ( ImageFormat is ImageFormat.DXT1 or ImageFormat.DXT1_ONEBITALPHA or ImageFormat.DXT3 or ImageFormat.DXT5 or ImageFormat.DXT5_NM
-			or ImageFormat.ATI1N or ImageFormat.ATI2N or ImageFormat.BC6H or ImageFormat.BC7 )
+		bool compressed = ImageFormat is ImageFormat.DXT1 or ImageFormat.DXT1_ONEBITALPHA or ImageFormat.DXT3 or ImageFormat.DXT5 or ImageFormat.DXT5_NM
+			or ImageFormat.ATI1N or ImageFormat.ATI2N or ImageFormat.BC6H or ImageFormat.BC7;
+		if ( compressed )
 		{
-			int w = width > 0 ? width : Width, h = height > 0 ? height : Height;
-			if ( x % 4 != 0 || y % 4 != 0 || (w % 4 != 0 && x + w != Width) || (h % 4 != 0 && y + h != Height) )
-				throw new ArgumentException( $"A {ImageFormat} texture is updated in whole 4x4 blocks: {x},{y} {w}x{h} isn't" );
+			if ( x % 4 != 0 || y % 4 != 0 || (width % 4 != 0 && x + width != Width) || (height % 4 != 0 && y + height != Height) )
+				throw new ArgumentException( $"A {ImageFormat} texture is updated in whole 4x4 blocks: {x},{y} {width}x{height} isn't" );
 		}
-
-		DirtyVersion++; // Layer caches hash this
 
 		var memRequired = TextureDataSize.GetBytes( width, height, depth, ImageFormat, false );
 		if ( data.Length < memRequired )
 		{
-			throw new Exception( $"{data.Length} bytes is not enough data to update texture! {memRequired} required." );
+			throw new ArgumentException( $"Texture update needs {memRequired} bytes, got {data.Length}.", nameof( data ) );
 		}
 
 		// The devices take the same bytes into their copies, or drop them
-		TextureServices.DetachStream( this, true );
+		// Upload regenerates uncompressed mips. Compressed levels beyond the base must survive the write.
+		bool whole = width == Width && height == Height;
+		int preserveFrom = whole ? (compressed ? 1 : Mips) : 0;
+		TextureServices.DetachStream( this, preserveFrom );
+		DirtyVersion++; // A failed source read must leave the old contents and caches intact.
+		if ( !whole ) LastPartialUpdate = DirtyVersion;
 		TextureServices.UpdateEverywhere( this, data, x, y, z, width, height, depth );
 		InitialPixels = null;
 		InitialColor = null;

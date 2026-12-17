@@ -205,7 +205,7 @@ public static partial class MenuUtility
 			}
 
 			Log.Info( "Searching for games.." );
-			var lobbies = await Networking.QueryLobbies( ident, token ).WaitAsync( token );
+			var lobbies = await Networking.QueryPublicLobbies( ident, token ).WaitAsync( token );
 			CheckGameLaunchAuthority();
 			token.ThrowIfCancellationRequested();
 			Log.Info( $"..found {lobbies.Count} available matches" );

@@ -74,6 +74,48 @@ public class GameShaderConversionTests
 
 	static string Cached( string name ) => EngineFileSystem.Root.GetFullPath( $"/.source2/shadercache/compiled/tests/{name}.shader" );
 
+	[TestMethod]
+	[DoNotParallelize]
+	public void GameCodeCanCompileSourceAndFilesDuringGameplay()
+	{
+		var files = FileSystem.CreateMemoryFileSystem();
+		var getFiles = ShaderServices.FileSystem;
+		var visible = LoadingScreen.IsVisible;
+		var restricted = Borealis.Backend.OfflineShaders.RestrictClientCompiles;
+		try
+		{
+			LoadingScreen.IsVisible = false;
+			Borealis.Backend.OfflineShaders.RestrictClientCompiles = true;
+			AsyncPump.RunSynchronously( () => Shader.CompileAsync( "tests/runtime_source", Vfx ) );
+			Assert.IsTrue( ShaderFormat.IsSlangCompiledFile( Cached( "runtime_source" ) + "_c" ) );
+			AsyncPump.RunSynchronously( () => Shader.CompileAsync( Vfx ) );
+
+			files.CreateDirectory( "tests" );
+			files.WriteAllText( "tests/from_file.shader", Vfx );
+			AsyncPump.RunSynchronously( () => Shader.CompileFileAsync( files, "tests/from_file.shader" ) );
+			Assert.IsTrue( ShaderFormat.IsSlangCompiledFile( Cached( "from_file" ) + "_c" ) );
+
+			ShaderServices.FileSystem = () => files;
+			files.WriteAllText( "tests/from_game.shader", """
+				#include "sbox/pass.slangh"
+				Mode( Default );
+				[shader("pixel")]
+				float4 MainPs() : SV_Target0 { return 1; }
+				""" );
+			AsyncPump.RunSynchronously( () => Shader.CompileFileAsync( "tests/from_game.shader" ) );
+			Assert.IsTrue( ShaderFormat.IsSlangCompiledFile( Cached( "from_game" ) + "_c" ) );
+			Assert.IsFalse( LoadingScreen.IsVisible );
+			Assert.IsNull( LoadingScreen.ShaderStatus );
+		}
+		finally
+		{
+			Borealis.Backend.OfflineShaders.RestrictClientCompiles = restricted;
+			ShaderServices.FileSystem = getFiles;
+			LoadingScreen.IsVisible = visible;
+			files.Dispose();
+		}
+	}
+
 	/// <summary>The cache holds the module the VFX text makes, compiled by Slang.</summary>
 	[TestMethod]
 	public void VfxSourceCompilesAsAStandaloneModule()

@@ -1,4 +1,5 @@
 ﻿using System.Buffers;
+using System.Reflection;
 using System.Runtime.Loader;
 using Sandbox.Internal;
 
@@ -82,8 +83,29 @@ public class SandboxedFastHotloadTest
 
 			// As PackageLoader.TryFastHotload does
 			using var hotload = new ILHotload( "r3" );
-			ILHotload.IgnoreAttachedDebugger = true;
-			Assert.IsTrue( hotload.Replace( outgoing, outgoing, incoming ), "fast hotload didn't apply" );
+			var previous = ILHotload.IgnoreAttachedDebugger;
+			var messages = new System.Text.StringBuilder();
+			void Capture( LogEvent e )
+			{
+				if ( e.Logger == "ILHotload/r3" && e.Level >= LogLevel.Warn )
+					messages.AppendLine( e.Message );
+			}
+
+			Sandbox.Diagnostics.Logging.OnEmitted += Capture;
+			try
+			{
+				ILHotload.IgnoreAttachedDebugger = true;
+				if ( !hotload.Replace( outgoing, outgoing, incoming ) )
+				{
+					var marker = incoming.GetCustomAttribute<SupportsILHotloadAttribute>();
+					Assert.Fail( $"Fast hotload failed. Supported: {hotload.IsSupported}, outgoing: {outgoing.GetName().Version}, expected: {marker?.PreviousAssemblyVersion ?? "no hotload marker"}.\n{messages}" );
+				}
+			}
+			finally
+			{
+				Sandbox.Diagnostics.Logging.OnEmitted -= Capture;
+				ILHotload.IgnoreAttachedDebugger = previous;
+			}
 
 			foreach ( var name in Probes )
 			{

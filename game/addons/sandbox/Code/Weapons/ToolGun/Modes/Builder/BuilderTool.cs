@@ -40,9 +40,14 @@ public sealed class BuilderTool : ToolMode
 	[Property, Group( PhysicsGroup ), Order( 21 ), Title( "#tool.setting.freeze" ), Description( "#tool.setting.builder.frozen.description" )]
 	public bool SpawnFrozen { get; set; } = true;
 
+	[Property, Group( PhysicsGroup ), Order( 22 ), Title( "#tool.setting.builder.weld" ), Description( "#tool.setting.builder.weld.description" )]
+	public bool WeldToProps { get; set; }
+
 	const int MaxPathLength = 256;
 
 	const float ReachTolerance = 256f;
+
+	const float WeldTolerance = 2f;
 
 	const float PreviewRebuildInterval = 0.1f;
 
@@ -64,6 +69,7 @@ public sealed class BuilderTool : ToolMode
 	BuilderFlow _drawingFlow;
 	BuilderPlane _hoverPlane;
 	(BuilderPlane Plane, Vector2 Point, SelectionPoint Hit)? _hoverStart;
+	SelectionPoint _drawnOn;
 	bool _placeThisFrame;
 	bool _primaryQueued;
 	BuilderFaceRef? _stickyFace;
@@ -278,6 +284,7 @@ public sealed class BuilderTool : ToolMode
 			_drawingFlow = Flow;
 			_previewModel = null;
 			_drawingFlow.Begin( hover.Plane, hover.Point );
+			_drawnOn = hover.Hit;
 			ShootEffects( hover.Hit );
 			return;
 		}
@@ -287,7 +294,8 @@ public sealed class BuilderTool : ToolMode
 		var flow = _drawingFlow;
 		_drawingFlow = null;
 		if ( !LimitsSystem.CanPlace( this ) ) return;
-		Place( flow.Transform.Position, flow.Transform.Rotation, flow.Key.Size, Shape, BuilderShapes.Format( flow.Key ), MaterialPath, SurfacePath, Tint, Collisions, SpawnFrozen );
+		Place( flow.Transform.Position, flow.Transform.Rotation, flow.Key.Size, Shape, BuilderShapes.Format( flow.Key ), MaterialPath, SurfacePath, Tint, Collisions, SpawnFrozen,
+			WeldToProps ? _drawnOn : default );
 	}
 
 	void OnSecondary()
@@ -379,13 +387,15 @@ public sealed class BuilderTool : ToolMode
 		var direction = free - start;
 		if ( direction.Length < 0.01f ) return snapped;
 
-		return _alignment.AlignOnRay( Scene, camera, plane, start, direction.Normal, free, snapped );
+		direction = direction.Normal;
+		var minDistance = BuilderPlacement.MinStep( OffGrid ? 0 : grid ) / MathF.Min( MathF.Abs( direction.x ), MathF.Abs( direction.y ) );
+		return _alignment.AlignOnRay( Scene, camera, plane, start, direction, minDistance, free, snapped );
 	}
 
-	internal bool TryAlignHeight( Vector3 center, Vector3 normal, out float height )
+	internal bool TryAlignHeight( Vector3 center, Vector3 normal, int grid, out float height )
 	{
 		height = 0;
-		return Aligning && Scene.Camera is { } camera && _alignment.TryAlignHeight( Scene, camera, center, normal, out height );
+		return Aligning && Scene.Camera is { } camera && _alignment.TryAlignHeight( Scene, camera, center, normal, grid, out height );
 	}
 
 	internal void ShowGrid( in BuilderPlane plane, int grid, Vector3 aim, Vector3 snapped, Vector3? cursor = null )
@@ -502,7 +512,7 @@ public sealed class BuilderTool : ToolMode
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Place( Vector3 position, Rotation rotation, Vector3 size, BuilderCatalog.Shape shape, string parameters, string materialPath, string surfacePath, Color tint, bool collisions, bool frozen )
+	void Place( Vector3 position, Rotation rotation, Vector3 size, BuilderCatalog.Shape shape, string parameters, string materialPath, string surfacePath, Color tint, bool collisions, bool frozen, SelectionPoint weldTo )
 	{
 		var player = Player;
 		if ( !player.IsValid() ) return;
@@ -548,6 +558,14 @@ public sealed class BuilderTool : ToolMode
 		var go = BuilderProp.Create( key, null, transform, material, surface, collisions, frozen, owner, pendingMaterial: material is null ? materialPath : null, tint: ClampTint( tint ) );
 		Track( go );
 
+		if ( CanWeld( go, weldTo ) && LimitsSystem.Get( Scene )?.CheckConstraintLimit( owner ) != false )
+		{
+			var anchor = new Transform( go.WorldPosition );
+			weldTo.LocalTransform = weldTo.GameObject.WorldTransform.ToLocal( anchor );
+			CreateWeld( new SelectionPoint { GameObject = go, LocalTransform = go.WorldTransform.ToLocal( anchor ) }, weldTo, rigid: true );
+			CheckContraptionStats( go );
+		}
+
 		var undo = player.Undo.Create();
 		undo.Name = "#tool.undo.builder";
 		undo.Icon = "construction";
@@ -555,6 +573,17 @@ public sealed class BuilderTool : ToolMode
 
 		PlaceEffects( transform );
 		FirePostToolAction( ToolInput.Primary );
+	}
+
+	static bool CanWeld( GameObject block, SelectionPoint point )
+	{
+		if ( !point.IsValid() || point.IsWorld || point.IsPlayer || !CanTarget( point ) ) return false;
+
+		var body = point.GameObject.GetComponentInParent<Rigidbody>();
+		if ( !body.IsValid() ) return false;
+
+		var bounds = DuplicationData.GetWorldBounds( block ).Grow( WeldTolerance );
+		return bounds.Overlaps( DuplicationData.GetWorldBounds( body.GameObject ) );
 	}
 
 	static Color ClampTint( Color tint )

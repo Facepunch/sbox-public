@@ -24,39 +24,49 @@ public partial class Texture
 	/// </summary>
 	public static Texture Transparent { get; internal set; } = Create( 1, 1 ).WithData( new byte[4] { 128, 128, 128, 0 } ).Finish();
 
-	internal static unsafe Texture Create( string name, bool anonymous, TextureBuilder builder, IntPtr data, int dataSize )
+	internal static unsafe Texture Create( string name, bool anonymous, TextureBuilder builder, IntPtr data, int dataSize, TextureMipSource source = null )
 	{
 		var config = builder._config.GetWithFixes();
 		config.m_nImageFormat.ThrowIfInvalid();
 
-		var made = DescriptionOf( config, dataSize );
-		var result = FindOrMake( string.IsNullOrEmpty( name ) ? "unnamed" : name, anonymous, config, made, data, dataSize, out var found );
-		if ( !string.IsNullOrWhiteSpace( name ) )
-			result?.RegisterWeakResourceId( name );
-
-		if ( result is not null )
+		var made = DescriptionOf( config, dataSize, source is not null );
+		if ( !CanMake( config, made, data, dataSize, out var problem ) )
 		{
-			result.CreatedMultisample = config.m_nMultisampleType;
-			result.MadeAtRunTime = true;
+			Log.Warning( $"Texture.Create: {problem}" );
+			return null;
 		}
 
-		// A new texture is described by what it was made with, unless it's named as a compiled file that exists (then by the
-		// file); one found by its name keeps its description
-		if ( result is not null && !found && !result.gotdesc && (anonymous || !IsCompiledName( name ) || result.FileDescription is null) )
+		var key = NameKey( string.IsNullOrEmpty( name ) ? "unnamed" : name );
+		if ( !anonymous )
+		{
+			lock ( Named.Textures )
+			{
+				if ( NamedTexture( key ) is { } existing ) return existing;
+			}
+		}
+
+		var result = new Texture( key ) { CreatedMultisample = config.m_nMultisampleType, MadeAtRunTime = true };
+		if ( source is not null || anonymous || !IsCompiledName( name ) || result.FileDescription is null )
 		{
 			result._desc = made;
 			result.gotdesc = true;
 			result.describedAtCreation = true;
 		}
 
-		// The drawing device makes its copy from these, and a headless process reads them back; what's drawn makes a copy
-		// cleared (InitialColor)
-		if ( result is not null )
-		{
-			result.InitialPixels = data != IntPtr.Zero && dataSize > 0 ? new ReadOnlySpan<byte>( (void*)data, dataSize ).ToArray() : null;
-			result.InitialColor = builder._initialColor ?? Color.Transparent;
-		}
+		result.InitialColor = builder._initialColor ?? Color.Transparent;
+		if ( source is not null ) TextureServices.InitializeStream( result, source );
+		else if ( data != IntPtr.Zero && dataSize > 0 ) result.InitialPixels = new ReadOnlySpan<byte>( (void*)data, dataSize ).ToArray();
 
+		// Publish only after the initial read succeeds. Never call user code under the cache lock.
+		if ( !anonymous )
+		{
+			lock ( Named.Textures )
+			{
+				if ( NamedTexture( key ) is { } winner ) return winner;
+				Named.Textures[key] = new WeakReference<Texture>( result );
+			}
+		}
+		if ( !string.IsNullOrWhiteSpace( name ) ) result.RegisterWeakResourceId( name );
 		return result;
 	}
 
@@ -75,49 +85,13 @@ public partial class Texture
 	/// <summary>A run-time texture's name as names are compared: <c>:</c> as <c>_</c>, no leading slash, any case.</summary>
 	static string NameKey( string name ) => name.Replace( ':', '_' ).TrimStart( '/' ).ToLowerInvariant();
 
-	/// <summary>
-	/// The texture made at run time with <paramref name="name"/>: one already made with that name when it isn't
-	/// <paramref name="anonymous"/> (<paramref name="found"/>, whatever it was made with), else a new one. Null, with a warning,
-	/// for what can't be made: no mips, no usage or scope, a scoped texture that isn't dynamic, a static one with no data, a
-	/// render target in a format that can't be drawn to, or data that's neither the top mip nor every mip.
-	/// </summary>
-	static Texture FindOrMake( string name, bool anonymous, in TextureCreationConfig_t config, in CTextureDesc desc, IntPtr data, int dataSize, out bool found )
+	static Texture NamedTexture( string key )
 	{
-		found = false;
-		if ( !CanMake( config, desc, data, dataSize, out var problem ) )
-		{
-			Log.Warning( $"Texture.Create: {problem}" );
-			return null;
-		}
-
-		var key = NameKey( name );
-		Texture texture;
-		lock ( Named.Textures )
-		{
-			if ( !anonymous )
-			{
-				if ( Named.Textures.TryGetValue( key, out var weak ) && weak.TryGetTarget( out var known ) && known.IsValid )
-				{
-					found = true;
-					return known;
-				}
-
-				// A compiled file's texture already loaded by that name
-				if ( IsCompiledName( key ) && Find( key.EndsWith( "_c" ) ? key[..^2] : key ) is { IsValid: true } loaded )
-				{
-					found = true;
-					return loaded;
-				}
-			}
-
-			texture = new Texture( key );
-			if ( !anonymous ) Named.Textures[key] = new WeakReference<Texture>( texture );
-		}
-
-		return texture;
+		if ( Named.Textures.TryGetValue( key, out var weak ) && weak.TryGetTarget( out var known ) && known.IsValid ) return known;
+		if ( IsCompiledName( key ) && Find( key.EndsWith( "_c" ) ? key[..^2] : key ) is { IsValid: true } loaded ) return loaded;
+		return null;
 	}
 
-	/// <summary>Whether a texture can be made with this config and data, else why not.</summary>
 	static bool CanMake( in TextureCreationConfig_t config, in CTextureDesc desc, IntPtr data, int dataSize, out string problem )
 	{
 		problem = config switch

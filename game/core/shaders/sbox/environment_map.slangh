@@ -33,10 +33,10 @@ float3 EnvMapColor( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Color.xy
 float EnvMapFeathering( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Color.w; }
 
 /// The probe's projection, an EnvMapFlags value (its Sphere or Box setting; native's flags word).
-uint EnvMapProjection( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Attributes.y & (uint)EnvMapFlags::ProjectionMask; }
+uint EnvMapProjection( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Attributes.y; }
 
 /// Whether the probe sharpens reflections of surfaces near the pixel (its Contact Hardening setting).
-bool EnvMapContactHardening( uint nEnvMap ) { return ( BinnedEnvMapBuffer[nEnvMap].Attributes.y & (uint)EnvMapFlags::ContactHardening ) != 0; }
+bool EnvMapContactHardening( uint nEnvMap ) { return ( BinnedEnvMapBuffer[nEnvMap].Attributes.w & (uint)EnvMapFlags::ContactHardening ) != 0; }
 
 /// The level to sample a probe's specular at, from the roughness level `vLevel`. With contact hardening it's one mip
 /// sharper per halving of the projected hit's distance from the pixel over its distance from the probe (blur doubles per

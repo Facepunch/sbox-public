@@ -21,6 +21,7 @@ public partial class Project
 		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not compile addon code." );
 		return new( "local" )
 		{
+			IsRuntime = !Application.IsEditor,
 			PrintErrorsInConsole = !Application.IsEditor,
 			OnCompileStarted = OnCompileStarted,
 			OnCompileFinished = OnCompileFinished,

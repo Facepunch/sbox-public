@@ -11,9 +11,13 @@ public static class Protocol
 	public static int Api => 40;
 
 	/// <summary>
-	/// We cannot talk to servers or clients with a network protocol different to this.
+	/// The protocol we host on and require from joining clients.
 	/// </summary>
 	public static int Network => 1134;
+
+	internal const int LegacyNetwork = 1132;
+
+	internal static bool CanJoin( int protocol ) => protocol == Network || protocol == LegacyNetwork;
 }
 
 // Api Versions

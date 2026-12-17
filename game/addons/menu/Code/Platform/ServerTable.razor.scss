@@ -31,7 +31,7 @@ ServerTable
 	// A picked one's card over its bottom - the last row clears it
 	&.picked tbody
 	{
-		padding-bottom: 150px;
+		padding-bottom: 156px;
 	}
 
 	tr.server
@@ -45,6 +45,29 @@ ServerTable
 			@include platform-tile( 14px, 22px );
 			background-size: cover;
 			background-position: center;
+		}
+
+		// Its game's icon, then its name
+		.game-name
+		{
+			align-items: center;
+			gap: 8px;
+
+			// Square with its corners rounded, as a game's art is - the host beside it stays a circle
+			.game-icon
+			{
+				flex-shrink: 0;
+				border-radius: $platform-radius;
+			}
+
+			label
+			{
+				flex-shrink: 1;
+				color: #c3cad8;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
 		}
 
 		.name
@@ -67,6 +90,14 @@ ServerTable
 				color: $platform-muted;
 			}
 
+			// On another version - why, on its tooltip
+			.old
+			{
+				flex-shrink: 0;
+				font-size: 14px;
+				color: $platform-warning;
+			}
+
 			.friend
 			{
 				flex-shrink: 0;
@@ -87,37 +118,14 @@ ServerTable
 		.players
 		{
 			align-items: center;
-			gap: 10px;
 			font-variant-numeric: tabular-nums;
 
-			// Every digit as wide as the next, set on the label itself - it doesn't come down from the row - and to the
-			// right, so the counts line up over each other
+			// Every digit as wide as the next, set on the label itself - it doesn't come down from the row - so the
+			// counts line up over each other at the column's right
 			label
 			{
-				width: 44px;
-				text-align: right;
 				font-family: Inter;
 				font-variant-numeric: tabular-nums;
-			}
-
-			.fullness
-			{
-				width: 60px;
-				height: 4px;
-				border-radius: 2px;
-				background-color: rgba( 255, 255, 255, 0.1 );
-			}
-
-			.fill
-			{
-				height: 4px;
-				border-radius: 2px;
-				background-color: $platform-primary;
-
-				&.full
-				{
-					background-color: #ff8a94;
-				}
 			}
 		}
 
@@ -126,25 +134,7 @@ ServerTable
 			opacity: 0.55;
 		}
 
-		// On another version - listed, faded back with a tag saying so, and not joined (ServerTable.WhyNotJoin)
-		&.outdated
-		{
-			opacity: 0.5;
-		}
-
-		.outdated-tag
-		{
-			flex-shrink: 0;
-			padding: 1px 6px;
-			border-radius: 3px;
-			background-color: rgba( $platform-warning, 0.16 );
-			font-size: 10px;
-			font-weight: 700;
-			text-transform: uppercase;
-			color: $platform-warning;
-		}
-
-		// A row's shape while they load - its icons, bars where its words go, an empty fullness bar. Only faded in once
+		// A row's shape while they load - its icons, bars where its words go. Only faded in once
 		// it's been a moment, so a quick fetch doesn't flash it.
 		&.skeleton
 		{
@@ -172,7 +162,6 @@ ServerTable
 			.count
 			{
 				width: 34px;
-				margin-left: 10px;
 			}
 
 			.ping-bone
@@ -199,8 +188,8 @@ ServerTable
 	}
 
 	// Picking one doesn't push the list up.
-	// The one picked, over the table's bottom - a panel of the platform's own: dark glass with a faint edge along its
-	// top, its map's art, what it is, a tile each for what there is to know, and the way in
+	// The one picked, over the table's bottom - its map's art across the card's left, faded out into it, with its name
+	// over that; who's on it, how full and far it is and the way in down its right.
 	.band
 	{
 		position: absolute;
@@ -212,44 +201,67 @@ ServerTable
 		border-bottom-left-radius: $platform-radius;
 		border-bottom-right-radius: $platform-radius;
 		border-top: 1px solid rgba( 255, 255, 255, 0.08 );
-		background-color: $platform-glass;
-		background-image: $platform-glass-fill;
+		// Flat, so the art fades out into exactly it
+		background-color: rgb( 17, 20, 29 );
 		box-shadow: 0 -12px 28px rgba( 0, 0, 0, 0.35 );
-		transition: opacity 0.25s ease-out, transform 0.3s ease-out;
+		overflow: hidden;
+		// Slid up from under the panel's bottom edge, solid all the way - faded in, its art would show through the
+		// shade and fade over it until they'd caught up
+		transition: transform 0.25s ease-out;
 
 		&:intro
 		{
-			opacity: 0;
-			transform: translateY( 24px );
+			transform: translateY( 156px );
 		}
 
 		> .card
 		{
 			position: relative;
 			flex-grow: 1;
-			align-items: center;
-			gap: 16px;
-			padding: 14px 16px;
-			transition: opacity 0.2s ease-out;
+			height: 150px;
+			align-items: stretch;
+		}
 
-			&:intro
-			{
-				opacity: 0;
-			}
+		// The map's art, its shade under the words, and its fade into the card - one over the next, behind the rest
+		.art, .art-shade, .art-fade
+		{
+			position: absolute;
+			left: 0;
+			top: 0;
+			bottom: 0;
+			width: 66%;
+		}
+
+		.art
+		{
+			background-color: $platform-panel;
+			background-size: cover;
+			background-position: center;
+		}
+
+		.art-shade
+		{
+			background-image: linear-gradient( 180deg, rgba( 17, 20, 29, 0.2 ), rgba( 17, 20, 29, 0.8 ) );
+		}
+
+		.art-fade
+		{
+			background-image: linear-gradient( 90deg, rgba( 17, 20, 29, 0 ) 30%, rgba( 17, 20, 29, 1 ) 100% );
 		}
 
 		// Up in the corner, plain - puts it away
 		.dismiss
 		{
 			position: absolute;
-			top: 8px;
-			right: 10px;
+			top: 6px;
+			right: 8px;
+			z-index: 2;
 			cursor: pointer;
 			@include platform-sounds;
 
 			i
 			{
-				font-size: 18px;
+				font-size: 16px;
 				color: $platform-muted;
 				transition: color 0.12s ease;
 			}
@@ -260,178 +272,260 @@ ServerTable
 			}
 		}
 
-		// Its map's art, square - just to see, not to open
-		.map
-		{
-			width: 86px;
-			height: 86px;
-			flex-shrink: 0;
-			align-items: center;
-			justify-content: center;
-			border-radius: $platform-radius;
-			background-color: $platform-panel;
-			background-size: cover;
-			background-position: center;
-
-			> i
-			{
-				font-size: 30px;
-				color: $platform-faint;
-			}
-		}
-
-		// Its name, where it is under it, then its tiles
+		// Over the art: its game up in the corner, its name and map along the bottom
 		.about
 		{
+			position: relative;
 			flex-grow: 1;
 			min-width: 0;
 			flex-direction: column;
-			justify-content: center;
+			justify-content: flex-end;
+			padding: 14px 16px;
 
-			.server-name, .where
+			.game-chip
 			{
+				position: absolute;
+				left: 14px;
+				top: 12px;
+				height: 24px;
+				align-items: center;
+				gap: 6px;
+				padding: 0 8px 0 4px;
+				border-radius: $platform-radius;
+				background-color: rgba( 8, 9, 12, 0.65 );
+				font-size: 12px;
+				font-weight: 600;
+				color: $platform-text;
+
+				.game-icon
+				{
+					width: 16px;
+					height: 16px;
+					flex-shrink: 0;
+					border-radius: 3px;
+					background-color: $platform-button;
+					background-size: cover;
+					background-position: center;
+				}
+			}
+
+			.server-name
+			{
+				flex-shrink: 0;
+				font-size: 22px;
+				font-weight: 700;
+				color: $platform-text;
+				text-shadow: 0 2px 8px rgba( 0, 0, 0, 0.6 );
 				white-space: nowrap;
 				overflow: hidden;
 				text-overflow: ellipsis;
 			}
 
-			.server-name
-			{
-				font-size: 16px;
-				font-weight: 700;
-				color: $platform-text;
-			}
-
 			.where
 			{
+				flex-shrink: 0;
+				align-items: center;
+				gap: 8px;
+
+				.lock
+				{
+					flex-shrink: 0;
+					font-size: 14px;
+					color: $platform-muted;
+				}
+			}
+
+			.map-name
+			{
+				flex-shrink: 1;
+				font-family: Inter;
 				font-size: 12px;
-				color: $platform-muted;
+				color: #c3cad8;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
 			}
 		}
 
-		.stats
+		// Down the right: who's on it, how full and far, the way in
+		.side
 		{
-			flex-wrap: wrap;
-			gap: 6px;
-			margin-top: 10px;
+			position: relative;
+			width: 320px;
+			flex-shrink: 0;
+			flex-direction: column;
+			gap: 10px;
+			padding: 14px 16px;
 		}
 
-		// A recessed box each
-		.stat
+		// Whose it is at the left, your friends on it at the right - clear of the dismiss
+		.people
 		{
-			flex-direction: column;
-			justify-content: center;
-			gap: 4px;
-			height: 34px;
-			padding: 0 12px;
-			border-radius: $platform-radius;
-			background-color: rgba( 255, 255, 255, 0.04 );
+			flex-shrink: 0;
+			align-items: center;
+			justify-content: space-between;
+			gap: 14px;
+			padding-right: 14px;
+		}
 
-			.value
+		.host
+		{
+			flex-shrink: 1;
+			min-width: 0;
+			align-items: center;
+			gap: 9px;
+
+			.avatar
 			{
-				flex-direction: row;
+				position: relative;
+				width: 34px;
+				height: 34px;
+				flex-shrink: 0;
 				align-items: center;
-				gap: 6px;
-				font-size: 13px;
-				font-weight: 700;
-				color: $platform-text;
-				white-space: nowrap;
+				justify-content: center;
+				border-radius: 17px;
+				background-color: $platform-button;
+				background-size: cover;
+				background-position: center;
 
-				i
+				> i
 				{
-					font-size: 15px;
+					font-size: 18px;
 					color: $platform-icon;
 				}
 			}
 
-			.avatar
+			.who
 			{
-				width: 18px;
-				height: 18px;
+				flex-shrink: 1;
+				min-width: 0;
+				flex-direction: column;
+			}
+
+			.caption
+			{
+				@include platform-caps;
+				margin-bottom: -3px;
+				font-size: 9px;
+				color: $platform-faint;
+			}
+
+			.name
+			{
+				font-size: 13px;
+				font-weight: 700;
+				color: $platform-text;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+
+			&.friend .name
+			{
+				color: $platform-good;
+			}
+		}
+
+		// Their faces overlapping, ringed green, then how many
+		.friends
+		{
+			flex-shrink: 0;
+			align-items: center;
+
+			.face
+			{
+				width: 26px;
+				height: 26px;
 				flex-shrink: 0;
-				border-radius: 9px;
+				border-radius: 13px;
+				border: 2px solid $platform-good;
+				background-color: $platform-button;
 				background-size: cover;
 				background-position: center;
 			}
 
-			// Several faces, overlapping
-			.faces
+			.face + .face
 			{
-				flex-direction: row;
-
-				.avatar + .avatar
-				{
-					margin-left: -7px;
-				}
+				margin-left: -8px;
 			}
 
-			&.friend .value label, &.host.friend .value label
+			label
 			{
-				color: $platform-good;
-			}
-
-			&.locked .value i
-			{
-				color: $front-trophy;
-			}
-		}
-
-		// How many of how many, and how full that is - a bar beside it, as the list has
-		.stat.players
-		{
-			.of
-			{
-				font-weight: 600;
-				color: $platform-muted;
-			}
-
-			.fill-track
-			{
-				flex-shrink: 0;
-				width: 64px;
-				height: 4px;
 				margin-left: 6px;
-				border-radius: 2px;
-				background-color: rgba( 255, 255, 255, 0.1 );
-				overflow: hidden;
+				font-family: Inter;
+				font-size: 12px;
+				font-weight: 700;
+				color: $platform-good;
+				white-space: nowrap;
+			}
+		}
 
-				.fill
+		.numbers
+		{
+			flex-shrink: 0;
+			align-items: flex-end;
+			justify-content: space-between;
+			font-family: Inter;
+			font-variant-numeric: tabular-nums;
+
+			.count
+			{
+				align-items: flex-end;
+				gap: 5px;
+				font-size: 18px;
+				font-weight: 700;
+				color: $platform-text;
+
+				.of
 				{
-					height: 100%;
-					border-radius: 2px;
-					background-color: $platform-primary;
+					margin-bottom: 2px;
+					font-size: 13px;
+					font-weight: 600;
+					color: $platform-muted;
+				}
+			}
+
+			.ping
+			{
+				gap: 6px;
+				font-size: 13px;
+				font-weight: 600;
+			}
+		}
+
+		.fill-track
+		{
+			flex-shrink: 0;
+			height: 4px;
+			margin-top: -4px;
+			border-radius: 2px;
+			background-color: rgba( 255, 255, 255, 0.1 );
+			overflow: hidden;
+
+			.fill
+			{
+				height: 100%;
+				border-radius: 2px;
+				background-color: $platform-primary;
+
+				&.full
+				{
+					background-color: #ff8a94;
 				}
 			}
 		}
 
-		// Its bars and the number side by side, as in the table - not pushed to the right as there
-		// The list's size - its bars and number as they are in the table
-		.stat.ping .value
-		{
-			justify-content: flex-start;
-			font-family: Inter;
-			font-size: 12px;
-			font-weight: 500;
-			font-variant-numeric: tabular-nums;
-		}
-
-		.stat.ping.good .value { color: $platform-good; }
-		.stat.ping.okay .value { color: #f2c14e; }
-		.stat.ping.bad .value { color: #ff8a94; }
-		.stat.ping.unknown .value { color: $platform-faint; }
-
-		// At the end of the tiles' row, as tall as them
+		// At the column's foot, right across it
 		.join
 		{
-			width: 150px;
-			height: 34px;
-			margin-left: auto;
+			height: 36px;
+			margin-top: auto;
 			flex-shrink: 0;
 			align-items: center;
 			justify-content: center;
 			gap: 8px;
 			border-radius: $platform-radius;
-			font-size: 15px;
+			font-size: 14px;
 			font-weight: 700;
 			color: white;
 			@include platform-button-primary;
@@ -450,6 +544,14 @@ ServerTable
 				background-color: $platform-button-hover;
 				background-image: none;
 				cursor: default;
+			}
+
+			// On another version - there's nothing to do about it here, so it's barely there and takes no pointer
+			&.old
+			{
+				opacity: 0.35;
+				background-color: $platform-button;
+				pointer-events: none;
 			}
 		}
 	}
