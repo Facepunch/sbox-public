@@ -321,7 +321,7 @@ public class PipelineLibraryTests : GpuTest
 		var taken = new List<bool>();
 		Device.PipelinesOnBuilders = true;
 		Device.HoldBuilders = true;
-		Device.BuilderTook = taken.Add;
+		Device.BuilderTook = ( pipeline, _ ) => taken.Add( pipeline );
 		try
 		{
 			var vs = Shader( "triangle.vs.spv" );
@@ -1038,6 +1038,59 @@ public class PipelineLibraryTests : GpuTest
 		}
 
 		Assert.AreEqual( 0, errors.Count, string.Join( "\n", errors.Take( 5 ) ) );
+	}
+
+	[TestMethod]
+	public void LoadComputeStartsBeforeFallbacks()
+	{
+		RequireLibraries();
+		var fallback = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
+		fallback.Name = "fallback";
+		var compute = new ComputePipelineInfo { Shader = Shader( "pattern.cs.spv" ), Entry = "MainCs", Name = "dispatch" };
+		var taken = new List<string>();
+		Device.HoldBuilders = true;
+		Device.BuilderTook = ( _, name ) => taken.Add( name );
+		try
+		{
+			Device.QueueFallbackParts( fallback );
+			Assert.AreEqual( 1, Device.FallbackPartsPending );
+			Assert.IsTrue( Device.QueueComputePipeline( compute ) );
+			StringAssert.Contains( Device.DescribePipelineWork(), "compute=1" );
+			Device.HoldBuilders = false;
+			Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+			CollectionAssert.AreEqual( new[] { "dispatch", "fallback" }, taken );
+			Assert.AreEqual( 0, Device.ComputePipelinesQueued );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+			Device.BuilderTook = null;
+		}
+	}
+
+	[TestMethod]
+	public void PredictedFallbackOnlyHoldsLoadOnceRequested()
+	{
+		RequireLibraries();
+		var info = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
+		Device.HoldBuilders = true;
+		try
+		{
+			Device.QueueFallbackParts( info, predicted: true );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+			StringAssert.Contains( Device.DescribePipelineWork(), "queued ahead=1" );
+			Device.QueueFallbackParts( info );
+			Assert.AreEqual( 1, Device.FallbackPartsPending );
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+		}
+
+		Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+		Assert.IsTrue( Device.LinksAtOnce( info ) );
+		Assert.AreEqual( 0, Device.FallbackPartsPending );
 	}
 
 	/// <summary>

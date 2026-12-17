@@ -1646,7 +1646,7 @@ internal sealed class SurfaceProgram : IDisposable
 
 		foreach ( var (pass, family) in chosen )
 		{
-			QueueFallbackForPass( pass, family, blockingLoad: true );
+			QueueFallbackForPass( pass, family, noted: true );
 		}
 	}
 
@@ -1665,7 +1665,7 @@ internal sealed class SurfaceProgram : IDisposable
 			foreach ( var pass in passes.Values ) all.Add( (pass, FamilyOfPass( pass.Pass.Name )) );
 		}
 
-		foreach ( var (pass, family) in all ) QueueFallbackForPass( pass, family, blockingLoad: false );
+		foreach ( var (pass, family) in all ) QueueFallbackForPass( pass, family, noted: false );
 	}
 
 	static SurfacePassFamilies FamilyOfPass( string name )
@@ -1677,14 +1677,14 @@ internal sealed class SurfaceProgram : IDisposable
 		return SurfacePassFamilies.Forward;
 	}
 
-	void QueueFallbackForPass( PassObjects pass, SurfacePassFamilies family, bool blockingLoad )
+	void QueueFallbackForPass( PassObjects pass, SurfacePassFamilies family, bool noted )
 	{
 		var withNormals = device.Surfaces.ForwardNormals;
 		if ( FallbackInfo( pass, family, withNormals ) is { } info )
 		{
 			try
 			{
-				if ( blockingLoad ) device.Gpu.QueueFallbackParts( info );
+				if ( noted ) device.Gpu.QueueFallbackParts( info, predicted: true );
 				else if ( device.Gpu.FastLinks( info ) ) device.Gpu.QueuePipelineParts( info, PipelineParts.PreRasterization | PipelineParts.FragmentShader, speculative: false, order: 500 );
 			}
 			catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
