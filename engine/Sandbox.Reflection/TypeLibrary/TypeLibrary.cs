@@ -145,8 +145,23 @@ public partial class TypeLibrary
 		if ( types.Length == 0 )
 			return;
 
-		PostAddCallbacks = new ConcurrentQueue<Action>();
+		// Waiting for parallel reflection can pump the game queue and start another mount
+		// inside this registration. Publish the entire batch before running any callbacks.
+		var callbacks = new ConcurrentQueue<Action>();
+		using ( Sandbox.Tasks.SyncContext.Scope( null ) )
+		{
+			var previous = PostAddCallbacks;
+			PostAddCallbacks = callbacks;
+			try { RegisterBatch( types, isDynamic ); }
+			finally { PostAddCallbacks = previous; }
+		}
 
+		while ( callbacks.TryDequeue( out var callback ) )
+			callback();
+	}
+
+	void RegisterBatch( Type[] types, bool isDynamic )
+	{
 		try
 		{
 			// Bases first, so derived types can share the descriptions of the members they inherit
@@ -197,16 +212,6 @@ public partial class TypeLibrary
 			InvalidateCache();
 			ResetBytePack();
 		}
-
-		//
-		// Call the callbacks on the main thread
-		//
-		while ( PostAddCallbacks.TryDequeue( out var callback ) )
-		{
-			callback();
-		}
-
-		PostAddCallbacks = null;
 	}
 
 	// These types get sucked in the library

@@ -149,7 +149,7 @@ public class LoadPipelinesTests : GpuTest
 		{
 			using var device = Device.Create( new DeviceOptions { Presentation = false, Validation = true, PipelineCacheFolder = folder, PipelinePartManifest = true } );
 			if ( !device.Capabilities.PipelineLibraries ) Assert.Inconclusive( "The device has no fast-linking graphics pipeline libraries" );
-			using var backend = new BackendDevice( device ) { GpuDriven = true };
+			using var backend = new BackendDevice( device ) { GpuDriven = true, LoadShadowFilterQuality = 2 };
 			var filter = backend.Shaders.Load( BackendDevice.CubeFilterShader );
 			if ( filter is null ) Missing.Content( "envmap_filtering_cs isn't built" );
 
@@ -198,6 +198,15 @@ public class LoadPipelinesTests : GpuTest
 				("shaders/passes/frame/skinning_cs.shader", []),
 				("shaders/passes/frame/skinning_cs.shader", [("D_MORPH", 1)]),
 				("shaders/passes/frame/skinning_cs.shader", [("D_DEFORMATION_VOLUME", 1)]),
+				("shaders/passes/lighting/particle_lighting_cs.shader", [("D_PASS", 0)]),
+				("shaders/passes/lighting/particle_lighting_cs.shader", [("D_PASS", 1)]),
+				("shaders/postprocess/postprocess_bloom_cs.shader", [("D_STAGE", 0)]),
+				("shaders/postprocess/postprocess_bloom_cs.shader", [("D_STAGE", 1)]),
+				("shaders/postprocess/postprocess_bloom_cs.shader", [("D_STAGE", 2)]),
+				("shaders/sprite/sprite_cs.shader", []),
+				("shaders/passes/frame/sort_cs.shader", [("D_CLEAR", 1)]),
+				("shaders/passes/frame/sort_cs.shader", [("D_LOCAL", 1)]),
+				("shaders/passes/frame/sort_cs.shader", []),
 				("shaders/passes/lighting/screen_space_reflections_classify_cs.shader", [("D_MSAA_NORMALS", 1)]),
 				("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 1), ("D_MSAA_NORMALS", 1)]),
 				("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 2), ("D_MSAA_NORMALS", 0)]),
@@ -205,6 +214,9 @@ public class LoadPipelinesTests : GpuTest
 				("shaders/passes/gpu_driven/borealis_gpu_driven_mark_cs.shader", [("D_MSAA", 0)]),
 				("shaders/passes/gpu_driven/borealis_gpu_driven_mark_cs.shader", [("D_MSAA", 1)]),
 				("shaders/passes/gpu_driven/borealis_gpu_driven_compact_cs.shader", [("D_PARTS", 0)]),
+				("shaders/passes/gpu_driven/borealis_gpu_driven_compact_cs.shader", [("D_PARTS", 1)]),
+				("shaders/passes/gpu_driven/borealis_gpu_driven_compact_cs.shader", [("D_PARTS", 2)]),
+				("shaders/passes/gpu_driven/borealis_gpu_driven_compact_cs.shader", [("D_PARTS", 3)]),
 				("shaders/passes/gpu_driven/borealis_gpu_driven_compact_cs.shader", [("D_PARTS", 4)]),
 				("shaders/passes/gpu_driven/borealis_meshlet_cull_cs.shader", []),
 			];
@@ -212,6 +224,7 @@ public class LoadPipelinesTests : GpuTest
 			{
 				if ( backend.Shaders.Load( path ) is not { } shader ) continue;
 				attributes.Clear();
+				attributes.Set( "ShadowFilterQuality", backend.LoadShadowFilterQuality );
 				foreach ( var (name, value) in combos ) attributes.SetCombo( name, value );
 				objectDrawer.Dispatch( list, shader, attributes, 0, 0, 0 );
 			}

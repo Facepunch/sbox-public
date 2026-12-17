@@ -482,6 +482,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		BiasMips( Application.FrameCount );
 
 		// Behind a loading screen nobody watches the frames: what a map loads is made and streamed with bigger budgets
+		services.LoadShadowFilterQuality = Rendering.ShadowMapper.ShadowFilter;
 		services.Loading = GameLoading( Sandbox.Engine.GlobalContext.Game?.ActiveScene );
 		services.BeginFrame();
 		PublishCopies();

@@ -52,14 +52,6 @@ public partial class MenuSystem : IMenuSystem
 		PlatformMenu.Start();
 
 		_ = ShowStreamerModePromptIfNeeded();
-		_ = FetchResolutionsWhenIdle();
-	}
-
-	static async Task FetchResolutionsWhenIdle()
-	{
-		// Fetch resolutions early so opening the settings doesn't stutter later, but not while the menu is first appearing.
-		await GameTask.DelayRealtime( 3000 );
-		MenuProject.Settings.SettingsCatalog.FetchResolutions();
 	}
 
 	static async Task ShowStreamerModePromptIfNeeded()
