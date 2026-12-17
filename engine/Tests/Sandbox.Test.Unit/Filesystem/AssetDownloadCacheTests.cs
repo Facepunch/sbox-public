@@ -8,8 +8,9 @@ namespace FilesystemTests;
 public class AssetDownloadCacheTests
 {
 	[TestMethod]
-	public async Task EvictLeastRecentlyUsedUnpinnedBlobs()
+	public async Task OldBlobsAreKeptAndAbandonedWritesAreRemoved()
 	{
+		// Arrange
 		var folder = Path.Combine( Path.GetTempPath(), $"blobs_{Guid.NewGuid():N}" );
 		try
 		{
@@ -17,19 +18,24 @@ public class AssetDownloadCacheTests
 			byte[] data = [1, 2, 3, 4];
 			var info = new LargeNetworkFiles.LargeFileInfo( data.Length, Sandbox.Utility.Crc64.FromBytes( data ) );
 			var active = await cache.Store( info, _ => Task.FromResult( data ) );
-			string older, newer;
+			string older;
 			using ( var first = new HostAssetCache( folder, "first" ) )
-			using ( var second = new HostAssetCache( folder, "second" ) )
-			{
 				older = await first.Store( info, _ => Task.FromResult( data ) );
-				newer = await second.Store( info, _ => Task.FromResult( data ) );
-			}
-			File.SetLastWriteTimeUtc( active, DateTime.UtcNow.AddDays( -3 ) );
-			File.SetLastWriteTimeUtc( older, DateTime.UtcNow.AddDays( -1 ) );
-			cache.Trim( 8 );
-			Assert.IsFalse( File.Exists( older ) );
-			Assert.IsTrue( File.Exists( newer ) );
+			var abandoned = older + ".partial";
+			File.WriteAllBytes( abandoned, data );
+			var recent = active + ".partial";
+			File.WriteAllBytes( recent, data );
+			File.SetLastWriteTimeUtc( older, DateTime.UtcNow.AddDays( -30 ) );
+			File.SetLastWriteTimeUtc( abandoned, DateTime.UtcNow.AddDays( -2 ) );
+
+			// Act
+			cache.RemoveAbandonedWrites();
+
+			// Assert
+			Assert.IsTrue( File.Exists( older ) );
 			Assert.IsTrue( File.Exists( active ) );
+			Assert.IsTrue( File.Exists( recent ) );
+			Assert.IsFalse( File.Exists( abandoned ) );
 			File.WriteAllBytes( active, [4, 3, 2, 1] );
 			using var reconnect = new HostAssetCache( folder, "active" );
 			Assert.IsNull( reconnect.Resolve( info ) );

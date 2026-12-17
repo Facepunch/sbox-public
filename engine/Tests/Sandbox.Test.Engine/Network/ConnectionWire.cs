@@ -68,6 +68,38 @@ public class ConnectionWireTest
 	}
 
 	[TestMethod]
+	public async Task LocalInstanceFileReplyIgnoresTheUploadRate()
+	{
+		// Arrange
+		var system = new NetworkSystem( "local-upload-test", new TypeLibrary() );
+		var remote = new StubConnection { System = system };
+		using var socket = new System.Net.Sockets.TcpClient();
+		var local = new TcpChannel( socket ) { System = system };
+		var previous = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 1;
+			var now = (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+			system.FileUploadDelay( now, 1024 * 1024 );
+
+			// Act
+			var paced = remote.WaitForFileUpload( 1 );
+			var unpaced = local.WaitForFileUpload( 4 * 1024 * 1024 );
+
+			// Assert
+			Assert.IsTrue( unpaced.IsCompletedSuccessfully && unpaced.Result );
+			Assert.IsFalse( paced.IsCompleted );
+			remote.HandshakeId = Guid.NewGuid();
+			Assert.IsFalse( await paced.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previous;
+			local.Close( 0, "test" );
+		}
+	}
+
+	[TestMethod]
 	public async Task FileResponseRoundTripsThroughWorkerAndChunkReceiver()
 	{
 		var source = new StubConnection();
