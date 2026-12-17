@@ -68,15 +68,6 @@ public abstract class NetworkSocket
 	}
 
 	/// <summary>
-	/// Set the current map name. This will be displayed to other players when they
-	/// query servers.
-	/// </summary>
-	internal virtual void SetMapName( string name )
-	{
-
-	}
-
-	/// <summary>
 	/// Called once a second
 	/// </summary>
 	internal virtual void Tick( NetworkSystem networkSystem )

@@ -80,7 +80,7 @@ public abstract partial class GameNetworkSystem
 		if ( Networking.IsConnecting )
 			return;
 
-		DedicatedServer.MapName = sceneName;
+		DedicatedServer.MapName = Application.Map?.Title ?? sceneName;
 
 		// The server list reads the map from this tag
 		var mapIdent = Application.Map?.Text ?? string.Empty;

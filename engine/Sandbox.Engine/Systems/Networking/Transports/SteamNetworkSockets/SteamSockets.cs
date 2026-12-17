@@ -169,10 +169,5 @@ internal static partial class SteamNetwork
 		{
 			DedicatedServer.Name = name;
 		}
-
-		internal override void SetMapName( string name )
-		{
-			DedicatedServer.MapName = name;
-		}
 	}
 }

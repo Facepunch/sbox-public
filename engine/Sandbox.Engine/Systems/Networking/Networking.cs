@@ -143,11 +143,6 @@ public static partial class Networking
 			if ( !IsHost || System is null )
 				return;
 
-			foreach ( var s in System.Sockets )
-			{
-				s.SetMapName( value );
-			}
-
 			var msg = new MapNameMsg { Name = value };
 			System.Broadcast( msg, Connection.ChannelState.Welcome );
 		}
