@@ -1,6 +1,7 @@
 using Borealis.Vulkan.Bindings;
 using System.Buffers.Binary;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Borealis.Vulkan;
 
@@ -205,7 +206,7 @@ public sealed unsafe partial class Device
 
 	// Optimised links waiting for the background threads, and how many are running
 	readonly Queue<(PipelineHandle Handle, LinkedParts Parts, ulong Layout)> optimiseQueue = new();
-	Thread[] optimisers;
+	Task<Thread[]> optimisers;
 	int optimising;
 	bool stopOptimising;
 
@@ -1101,24 +1102,27 @@ public sealed unsafe partial class Device
 			}
 
 			optimiseQueue.Enqueue( (handle, parts, layout) );
-			if ( optimisers is null )
-			{
-				// Few, and at the lowest priority: they compete with the work making first frames, not the frame
-				optimisers = new Thread[Math.Clamp( Environment.ProcessorCount / 4, 1, 4 )];
-				for ( int i = 0; i < optimisers.Length; i++ )
-				{
-					// Below the builders too: a pipeline a draw skips matters more than a faster one that draws
-					optimisers[i] = new Thread( Optimise ) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = $"Borealis.Vulkan optimised links {i}" };
-					optimisers[i].Start();
-				}
-			}
-
+			// Thread.Start waits for the new thread to run. Never hold up a draw while low-priority workers start.
+			optimisers ??= Task.Run( StartOptimisers );
 			Monitor.Pulse( optimiseQueue );
 		}
 	}
 
+	Thread[] StartOptimisers()
+	{
+		var threads = new Thread[Math.Clamp( Environment.ProcessorCount / 4, 1, 4 )];
+		for ( int i = 0; i < threads.Length; i++ )
+		{
+			threads[i] = new Thread( Optimise ) { IsBackground = true, Name = $"Borealis.Vulkan optimised links {i}" };
+			threads[i].Start();
+		}
+		return threads;
+	}
+
 	void Optimise()
 	{
+		// Lower priority after startup so a busy loading screen cannot starve the startup handshake.
+		Thread.CurrentThread.Priority = ThreadPriority.Lowest;
 		// Lowest does nothing on Linux
 		ThreadNice.LowerCurrent( ThreadNice.Lowest );
 
@@ -1180,15 +1184,18 @@ public sealed unsafe partial class Device
 	/// <summary>Stop the background threads, finishing the links they're making; links still queued aren't made.</summary>
 	void StopOptimising()
 	{
-		Thread[] threads;
+		Task<Thread[]> startup;
 		lock ( optimiseQueue )
 		{
 			stopOptimising = true;
-			threads = optimisers;
+			startup = optimisers;
 			Monitor.PulseAll( optimiseQueue );
 		}
 
-		foreach ( var thread in threads ?? [] ) thread.Join();
+		if ( startup is not null )
+		{
+			foreach ( var thread in startup.GetAwaiter().GetResult() ) thread.Join();
+		}
 
 		lock ( optimiseQueue )
 		{
