@@ -221,6 +221,16 @@ internal static class ClosedGameMemory
 		_ = SettleAfterLoad( load, new WeakReference<Scene>( scene ) );
 	}
 
+	/// <summary>Keep compiler scratch space from overlapping emit and scene load. A local project
+	/// compiles in the menu before its loading screen opens. Never pause during gameplay.</summary>
+	internal static void TrimBuildMemory( string phase, long committedBefore )
+	{
+		if ( !Enabled || (Game.InGame && !LoadingScreen.IsVisible) ) return;
+		if ( GC.GetGCMemoryInfo().TotalCommittedBytes - committedBefore < Threshold ) return;
+
+		Return( phase );
+	}
+
 	/// <summary>Only block when the loading screen still covers the frame. A screenless load can finish during play.</summary>
 	internal static void GameLoadFinished( bool behindLoadingScreen )
 	{

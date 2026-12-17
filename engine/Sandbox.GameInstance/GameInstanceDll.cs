@@ -371,10 +371,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			Configuration = newConfig
 		};
 
-		foreach ( var tree in compiler.Output.Archive.SyntaxTrees )
+		foreach ( var file in compiler.Output.Archive.Sources )
 		{
-			var text = tree.GetText().ToString();
-			var newTree = CSharpSyntaxTree.ParseText( text, path: tree.FilePath, encoding: System.Text.Encoding.UTF8, options: newConfig.GetParseOptions() );
+			var newTree = CSharpSyntaxTree.ParseText( file.Text, path: file.FilePath, encoding: System.Text.Encoding.UTF8, options: newConfig.GetParseOptions() );
 
 			//
 			// Make sure we strip any disabled text trivia from the tree

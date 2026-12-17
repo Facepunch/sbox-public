@@ -47,6 +47,9 @@ public class CompileGroup : IDisposable
 	/// <summary>Optimize received code without changing the archive's preprocessor symbols.</summary>
 	internal bool OptimizeArchives { get; init; }
 
+	/// <summary>Game clients and servers rebuild from source without keeping Roslyn state for edits.</summary>
+	internal bool IsRuntime { get; init; }
+
 	/// <summary>
 	/// Returns true if build was successful
 	/// </summary>

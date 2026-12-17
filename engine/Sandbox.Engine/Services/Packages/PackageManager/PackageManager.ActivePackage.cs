@@ -446,7 +446,7 @@ internal static partial class PackageManager
 			analytic.SetValue( "version", Package.Revision?.VersionId );
 			analytic.SetValue( "archives", codeArchives );
 
-			using var group = new CompileGroup( Package.Ident ) { OptimizeArchives = Project.IsRetailGameClient };
+			using var group = new CompileGroup( Package.Ident ) { IsRuntime = !Application.IsEditor, OptimizeArchives = Project.IsRetailGameClient };
 			group.ReferenceProvider = this;
 
 			using ( analytic.ScopeTimer( "LoadArchives" ) )
@@ -493,7 +493,7 @@ internal static partial class PackageManager
 												.Select( x => new
 												{
 													x.Severity,
-													x.Location?.SourceTree?.FilePath,
+													FilePath = x.Location.GetLineSpan().Path,
 													x.Location?.GetLineSpan().StartLinePosition,
 													Message = x.GetMessage()
 												} )

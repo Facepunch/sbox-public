@@ -13,6 +13,7 @@ partial class Compiler
 	sealed record ReceivedArchive( CodeArchive Archive, byte[] Bytes );
 	ReceivedArchive currentArchive;
 	internal AssemblyDiskCache DiskCache { get; set; }
+	internal Action<string, long> TrimBuildMemory { get; set; }
 	internal bool PrepareCacheKey { get; set; }
 	internal string PrecompiledAssemblyPath { get; set; }
 	internal bool AllowPrecompiledFallback { get; set; }
@@ -98,6 +99,7 @@ partial class Compiler
 		var received = currentArchive;
 		var whitelist = _config.Whitelist;
 		var fastHotload = Group.AllowFastHotload;
+		var runtime = Group.IsRuntime;
 
 		// Hotload always rebuilds. Only installed source can use the bundled assembly.
 		var local = Output is null && (received is null || received.Bytes is not null) ? DiskCache : null;
@@ -111,7 +113,7 @@ partial class Compiler
 			// Do the expensive archive building on a worker thread
 
 			var checkCache = local is not null || dll is not null;
-			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache, output ) );
+			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache && !runtime, output ) );
 			output.Archive = archive;
 			// A server can strip inactive branches before sending the archive. Keep its parse options intact.
 			var optimize = archive.Configuration.ReleaseMode == ReleaseMode.Release || (received is not null && Group.OptimizeArchives);
@@ -182,7 +184,24 @@ partial class Compiler
 			}
 
 			if ( !readError )
-				await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize ) );
+			{
+				var committed = TrimBuildMemory is null ? 0 : GC.GetGCMemoryInfo().TotalCommittedBytes;
+				try
+				{
+					await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload, optimize, runtime ) );
+				}
+				finally
+				{
+					// A diagnostic can retain the whole compilation, including when a generator fails.
+					if ( runtime )
+					{
+						for ( int i = 0; i < output.Diagnostics.Count; i++ )
+							output.Diagnostics[i] = output.Diagnostics[i].WithoutCompilation();
+					}
+				}
+
+				TrimBuildMemory?.Invoke( "compiling game code", committed );
+			}
 
 			if ( !output.Successful && fallback )
 			{
@@ -324,8 +343,9 @@ partial class Compiler
 		return archive;
 	}
 
-	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload, bool optimize )
+	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload, bool optimize, bool runtime )
 	{
+		var committed = TrimBuildMemory is null ? 0 : GC.GetGCMemoryInfo().TotalCommittedBytes;
 		var archive = output.Archive;
 		var conf = archive.Configuration;
 
@@ -348,7 +368,7 @@ partial class Compiler
 		{
 			inputSyntaxTrees =
 			[
-				.. archive.SyntaxTrees.Select( tree => StampAssembly( tree, output.Version ) ),
+				.. archive.GetBuildTrees( cache: !runtime ).Select( tree => StampAssembly( tree, output.Version ) ),
 				.. ProcessRazorFiles(archive, output), // processed razor files
 				.. ProcessSurfaceFiles( archive ), // a typed class per Slang surface
 			];
@@ -405,6 +425,7 @@ partial class Compiler
 			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output, fastHotload );
 
 			compiler = processor.Compilation;
+			if ( runtime ) inputSyntaxTrees = null;
 
 			ilHotloadSupported = processor.ILHotloadSupported;
 			hotloadOriginalTrees = processor.HotloadOriginalTrees;
@@ -430,35 +451,34 @@ partial class Compiler
 			}
 		}
 
-		using ( var xmlStream = new System.IO.MemoryStream() )
+		// The generator and access walker have finished. Release their working space before emit.
+		TrimBuildMemory?.Invoke( "game code generation and checks", committed );
+
+		using ( var xmlStream = runtime ? null : new System.IO.MemoryStream() )
 		using ( var peStream = new System.IO.MemoryStream() )
 		{
 			using var scope = Profile?.Invoke( "Compiler.Emit" );
 			var emitOptions = new EmitOptions()
 				.WithDebugInformationFormat( DebugInformationFormat.Embedded );
 
-			BuildResult = compiler.Emit( peStream: peStream, xmlDocumentationStream: xmlStream, options: emitOptions );
+			var result = compiler.Emit( peStream: peStream, xmlDocumentationStream: xmlStream, options: emitOptions );
+			if ( !runtime ) BuildResult = result;
 
-			if ( BuildResult.Success )
-			{
-				output.Successful = true;
-
-			}
-
+			output.Successful = result.Success;
+			output.Diagnostics.AddRange( result.Diagnostics );
 			output.AssemblyData = peStream.ToArray();
-			output.XmlDocumentation = System.Text.Encoding.UTF8.GetString( xmlStream.ToArray() );
+			if ( xmlStream is not null )
+				output.XmlDocumentation = System.Text.Encoding.UTF8.GetString( xmlStream.ToArray() );
 		}
 
-		output.Diagnostics.AddRange( BuildResult.Diagnostics );
-
-		if ( !BuildResult.Success )
+		if ( !output.Successful )
 		{
 			return;
 		}
 
 		// Code fixes can change declarations across files. Don't reuse generated trees derived
 		// from those edits on a later compile of the original source (including after the fix is no longer needed).
-		if ( sourceUpgraded )
+		if ( sourceUpgraded || runtime )
 			incrementalState.Reset();
 		else
 			incrementalState.Update( archive, inputSyntaxTrees, WithHotloadOriginalTrees( compiler, hotloadOriginalTrees ) );

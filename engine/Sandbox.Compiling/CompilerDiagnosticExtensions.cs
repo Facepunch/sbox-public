@@ -7,6 +7,15 @@ namespace Sandbox;
 /// </summary>
 public static class CompilerDiagnosticExtensions
 {
+	internal static Diagnostic WithoutCompilation( this Diagnostic diagnostic )
+	{
+		var source = diagnostic.GetDisplayLocation();
+		var span = source.GetMappedLineSpan();
+		var location = span.IsValid ? Location.Create( span.Path, source.SourceSpan, span.Span ) : Location.None;
+		return Diagnostic.Create( diagnostic.Id, diagnostic.Descriptor.Category, diagnostic.GetMessage(),
+			diagnostic.Severity, diagnostic.DefaultSeverity, diagnostic.Descriptor.IsEnabledByDefault, diagnostic.WarningLevel, location: location );
+	}
+
 	/// <summary>
 	/// Returns the original location, or <see cref="Location.None"/> if its span extends past the source text.
 	/// </summary>
