@@ -200,7 +200,7 @@ internal sealed class ModelDocSerializedProperty : SerializedProperty
 
 	public override void SetValue<T>( T value )
 	{
-		if ( ToKv3( value ) is not { } kv3 )
+		if ( ModelDocKv3Bridge.FromClr( value, PropertyType ) is not { } kv3 )
 			return;
 
 		_value = Rewrap( _value, ModelDocKv3Bridge.MatchKind( _value, kv3 ) );
@@ -365,6 +365,4 @@ internal sealed class ModelDocSerializedProperty : SerializedProperty
 	private static Kv3Value Rewrap( Kv3Value original, Kv3Value value ) => ModelDocKv3Bridge.Rewrap( original, value );
 
 	private static object ToClr( Kv3Value value, string name ) => ModelDocKv3Bridge.ToClr( value, name );
-
-	private static Kv3Value ToKv3( object value ) => ModelDocKv3Bridge.FromClr( value );
 }

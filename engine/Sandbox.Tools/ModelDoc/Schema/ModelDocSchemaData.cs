@@ -1640,7 +1640,7 @@ public static class ModelDocSchemaData
 			[
 				new( "bone_cull_type", "BoneCull_t",
 					displayName: "Bone Cull Type",
-					helpText: "How the skeleton is culled for animated models. Models without animation are always culled aggressively.\nAggressive: removes bones that are not skinned or referenced.\nLeaf Only: removes those bones only when they have no children.\nNone: keeps every bone.",
+					helpText: "How the skeleton is culled. Models with a Skeleton set keep every bone.\nAggressive: removes bones that are not skinned or referenced.\nLeaf Only: removes those bones only when they have no children.\nNone: keeps every bone.",
 					subTypeToken: "TOOLATTR_SUBTYPE_CHOICES",
 					choices: ["&GetBoneCullTypeChoices"],
 					defaultExpression: "BONE_CULL_AGGRESSIVE" ),

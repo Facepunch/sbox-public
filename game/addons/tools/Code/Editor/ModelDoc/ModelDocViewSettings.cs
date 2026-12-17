@@ -168,11 +168,35 @@ internal sealed partial class ModelDocPreview
 			var lods = EditorUtility.GetLodCount( _model );
 			var physics = _model.Physics;
 
-			Line( $"{info.TotalTriangles:N0} tris   {info.TotalVertices:N0} verts   {info.TotalDrawCalls} draw calls" );
+			if ( lods > 1 )
+			{
+				// The totals cover every level at once, which is never what's on screen
+				var lod = DisplayedLod( lods );
+				int triangles = 0, vertices = 0, drawCalls = 0;
+				foreach ( var mesh in info.Meshes )
+				{
+					if ( mesh.LodMask != 0 && (mesh.LodMask & (1 << lod)) == 0 )
+						continue;
+
+					triangles += mesh.Triangles;
+					vertices += mesh.Vertices;
+					drawCalls += mesh.DrawCalls.Length;
+				}
+
+				Line( $"LOD {lod}   {triangles:N0} tris   {vertices:N0} verts   {drawCalls} draw calls" );
+			}
+			else
+			{
+				Line( $"{info.TotalTriangles:N0} tris   {info.TotalVertices:N0} verts   {info.TotalDrawCalls} draw calls" );
+			}
+
 			Line( $"{_model.MeshCount} meshes   {lods} LODs   {_model.Materials.Length} materials   {_model.MaterialGroupCount} groups" );
 			Line( $"{_model.BoneCount} bones   {_model.Attachments.All.Count()} attachments   {_model.HitboxSet.All.Count()} hitboxes   {(_model.Morphs?.Names?.Count() ?? 0)} morphs" );
 			Line( $"physics: {physics?.Parts.Count ?? 0} parts   {physics?.Joints.Count ?? 0} joints" );
 			Line( $"bounds {bounds.Size.x:0.#} x {bounds.Size.y:0.#} x {bounds.Size.z:0.#}   centre {bounds.Center}" );
+
+			if ( lods > 1 )
+				Line( $"switch threshold at this view {ViewSwitchThreshold:0.#}" );
 		}
 
 		void Line( string text ) => Gizmo.Draw.ScreenText( text, new Vector2( left, 12 + line++ * 16 ), size: 12 );

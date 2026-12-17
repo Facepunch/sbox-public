@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using Sandbox.ModelDoc.Schema;
@@ -94,6 +95,13 @@ public sealed class ModelDocNode
 		TryGetMember( "node_name", out var nodeName ) && nodeName is Kv3StringValue nodeText ? nodeText.Value :
 		"";
 
+	private static readonly SearchValues<char> s_nameCharacters =
+		SearchValues.Create( "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_@" );
+
+	// What the compiler takes for a node's name (ModelDocIsValidUnqualifiedName). It leaves out a node named anything
+	// else, and everything under it: a mesh then compiles empty.
+	internal static bool IsValidName( string name ) => !name.AsSpan().ContainsAnyExcept( s_nameCharacters );
+
 	// Legacy AnimGraph1 lists and everything under them still compile but are read-only.
 	public bool IsLegacyAnimation => ModelDocSchema.LegacyAnimationLists.Contains( ClassName ) || Parent?.IsLegacyAnimation == true;
 
@@ -124,6 +132,10 @@ public sealed class ModelDocNode
 
 		if ( name == "children" && value is not Kv3ArrayValue )
 			throw new ModelDocEditException( Path, "The children member must be an array." );
+
+		// Anything else in a name becomes an underscore, as ModelDocSanitizeName does
+		if ( name is "name" or "node_name" && value is Kv3StringValue { Value: var text } && !IsValidName( text ) )
+			value = new Kv3StringValue( string.Concat( text.Select( c => s_nameCharacters.Contains( c ) ? c : '_' ) ) );
 
 		if ( TryGetAttribute( Document.Schema, Schema, name, out var attribute ) &&
 			!ModelDocValue.IsValueCompatible( attribute, value, out var expected ) )

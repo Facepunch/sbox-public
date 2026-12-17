@@ -153,6 +153,34 @@ public class ModelDocDocumentTests
 	}
 
 	[TestMethod]
+	public void NamesTheCompilerRejectsAreReportedAndNeverWritten()
+	{
+		var document = ModelDocDocument.Parse( $$"""
+			{{Header}}
+			{
+				rootNode =
+				{
+					_class = "RootNode"
+					children =
+					[
+						{
+							_class = "RenderMeshList"
+							children = [ { _class = "RenderPrimitiveBox" name = "lod 0" } ]
+						},
+					]
+				}
+			}
+			""" );
+
+		var mesh = document.RootNode.Children.Single().Children.Single();
+		Assert.AreEqual( mesh.Path, document.Diagnostics.Single( d => d.Code == "NameInvalid" ).Path );
+
+		mesh.Rename( "lod-1.high" );
+		Assert.AreEqual( "lod_1_high", mesh.Name );
+		Assert.IsFalse( document.Diagnostics.Any( d => d.Code == "NameInvalid" ) );
+	}
+
+	[TestMethod]
 	public void RemoveMemberRemovesFirstOccurrenceUnlessAllAreRequested()
 	{
 		var document = ModelDocDocument.Parse( $$"""

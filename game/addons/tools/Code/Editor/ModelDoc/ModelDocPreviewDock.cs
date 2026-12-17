@@ -132,7 +132,8 @@ internal sealed partial class ModelDocPreview : Panel
 		if ( _model == model && _renderer.IsValid() )
 			return;
 
-		var frame = !preserveView || !HasModel;
+		// A model with nothing in it left the view nowhere worth keeping
+		var frame = !preserveView || !HasModel || _model.RenderBounds.Size.IsNearZeroLength;
 		var lod = _lods?.Value;
 		SimulatePhysics = false;
 		_previewedMaterialGroup = null;

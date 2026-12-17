@@ -174,15 +174,34 @@ public sealed class ModelDocPresenter
 			var created = document.CreateNode( serializedClass, target );
 			if ( serializedClass == "LODGroup" )
 				InitializeLod( created, target );
+			else if ( created.Schema.Namespace == ModelDocNamespace.Bone )
+				created.Rename( UniqueBoneName() );
 			SelectedPath = created.Path;
 		} );
 	}
 
-	internal IReadOnlyList<string> RenderMeshNames()
+	// The compiler ties bones together by name, so a new one can't go without
+	private string UniqueBoneName()
 	{
-		if ( Document is null )
-			return [];
+		var taken = _document.RootNode.SelfAndDescendants()
+			.Where( x => x.Schema?.Namespace == ModelDocNamespace.Bone )
+			.Select( x => x.Name )
+			.Concat( ExternalSuggestions?.Invoke( "MODELDOC_ATTRIBUTE_SUBTYPE_BONE_NAME" ) ?? [] )
+			.ToHashSet( StringComparer.OrdinalIgnoreCase );
 
+		var name = "bone";
+		for ( var i = 1; taken.Contains( name ); i++ )
+			name = $"bone_{i}";
+
+		return name;
+	}
+
+	internal IReadOnlyList<string> RenderMeshNames() =>
+		Document is null ? [] : MeshReferenceNames().Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
+
+	// The name each render mesh is listed by, in document order
+	private string[] MeshReferenceNames()
+	{
 		// Match GetAllRenderMeshNodesInDocument's fallback names for unnamed meshes.
 		var unnamed = 0;
 		return Document.RootNode.SelfAndDescendants()
@@ -193,19 +212,26 @@ public sealed class ModelDocPresenter
 				.Any( type => type.Namespace == ModelDocNamespace.RenderMesh || type.SerializedName is "Primitive" or "RenderPrimitiveMesh" ) )
 			.Where( x => !x.TryGetMember( "disabled", out var value ) || value is not Kv3BooleanValue { Value: true } )
 			.Select( x => x.Name.Length > 0 ? x.Name : $"unnamed_{++unnamed}" )
-			.Distinct( StringComparer.OrdinalIgnoreCase )
 			.ToArray();
 	}
 
 	private void InitializeLod( ModelDocNode created, ModelDocNode parent )
 	{
 		var levels = parent.Children.Where( x => x.ClassName == "LODGroup" && !ReferenceEquals( x.Value, created.Value ) ).ToArray();
+
+		// The compiler ignores a lone level, so the first one added arrives with LOD 0 ahead of it
+		if ( levels.Length == 0 )
+		{
+			var first = _document.CreateNode( "LODGroup", parent );
+			first.Reparent( parent, parent.Children.ToList().IndexOf( created ) );
+			levels = [first];
+		}
+
 		var previous = levels.MaxBy( x => ModelDocKv3Read.Number( x, "switch_threshold" ) );
-		if ( previous is not null )
-			created.SetMember( "switch_threshold", new Kv3DoubleValue( ModelDocKv3Read.Number( previous, "switch_threshold" ) + 50 ) );
+		created.SetMember( "switch_threshold", new Kv3DoubleValue( ModelDocKv3Read.Number( previous, "switch_threshold" ) + 50 ) );
 
 		// The compiler ignores a lone level, then hides unassigned meshes as soon as a second exists.
-		if ( previous is not null && previous.TryGetMember( "meshes", out var meshes ) && meshes is Kv3ArrayValue { Values.Count: > 0 } )
+		if ( previous.TryGetMember( "meshes", out var meshes ) && meshes is Kv3ArrayValue { Values.Count: > 0 } )
 		{
 			created.SetMember( "meshes", meshes.Clone() );
 			return;
@@ -252,9 +278,9 @@ public sealed class ModelDocPresenter
 			}
 
 			if ( source.TryGetMember( "name", out var nameValue ) && nameValue is Kv3StringValue name )
-				duplicate.Rename( $"{name.Value} Copy" );
+				duplicate.Rename( $"{name.Value}_copy" );
 			else if ( source.TryGetMember( "node_name", out var nodeNameValue ) && nodeNameValue is Kv3StringValue nodeName )
-				duplicate.Rename( $"{nodeName.Value} Copy" );
+				duplicate.Rename( $"{nodeName.Value}_copy" );
 
 			document.Validate();
 			SelectedPath = duplicate.Path;
@@ -341,7 +367,36 @@ public sealed class ModelDocPresenter
 		if ( string.IsNullOrWhiteSpace( name ) || SelectedNode is not { } node )
 			return;
 
-		Edit( $"Rename {node.ClassName}", _ => node.Rename( name.Trim() ) );
+		Edit( $"Rename {node.ClassName}", _ =>
+		{
+			var meshes = MeshReferenceNames();
+			node.Rename( name.Trim() );
+			RenameMeshReferences( meshes, MeshReferenceNames() );
+		} );
+	}
+
+	// LOD groups and body groups list their meshes by name, and naming a mesh renumbers the unnamed ones after it
+	private void RenameMeshReferences( string[] before, string[] after )
+	{
+		var renamed = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		for ( var i = 0; i < before.Length; i++ )
+		{
+			if ( before[i] != after[i] )
+				renamed.TryAdd( before[i], after[i] );
+		}
+
+		if ( renamed.Count == 0 )
+			return;
+
+		foreach ( var list in _document.RootNode.SelfAndDescendants() )
+		{
+			if ( !list.TryGetMember( "meshes", out var value ) || value is not Kv3ArrayValue meshes ||
+				!meshes.Values.Any( x => x is Kv3StringValue mesh && renamed.ContainsKey( mesh.Value ) ) )
+				continue;
+
+			list.SetMember( "meshes", new Kv3ArrayValue( meshes.Values.Select( x =>
+				x is Kv3StringValue mesh && renamed.TryGetValue( mesh.Value, out var name ) ? new Kv3StringValue( name ) : x ) ) );
+		}
 	}
 
 	public void GroupSelected( string name ) => TryGroupSelected( name );
@@ -467,6 +522,8 @@ public sealed class ModelDocPresenter
 	{
 		if ( node is null || value is null || _document is null )
 			return false;
+
+		FinishContinuousEdit();
 
 		try
 		{
@@ -674,11 +731,12 @@ public sealed class ModelDocPresenter
 			if ( IsParentAllowed( parent, schema ) ) return parent;
 		var existing = _document.RootNode.SelfAndDescendants().FirstOrDefault( x => IsParentAllowed( x, schema ) );
 		if ( existing is not null ) return existing;
-		var list = _document.Schema.Nodes.FirstOrDefault( x => !x.IsAbstract &&
-			x.SerializedName.EndsWith( "List", StringComparison.Ordinal ) &&
+		// The lists and the skeleton exist once per document, so a child that needs one brings it along.
+		var container = _document.Schema.Nodes.FirstOrDefault( x =>
+			x.CreationBehavior == ModelDocNodeCreationBehavior.OmnipresentSingleton &&
 			_document.Schema.GetBaseChain( schema.ClassName ).Any( child => child.ValidParents?.Contains( x.SerializedName ) == true ) &&
 			IsParentAllowed( _document.RootNode, x ) );
-		if ( list is not null ) return _document.CreateNode( list.SerializedName, _document.RootNode );
+		if ( container is not null ) return _document.CreateNode( container.SerializedName, _document.RootNode );
 		throw new InvalidOperationException( $"Select a valid parent for {serializedClass}." );
 	}
 

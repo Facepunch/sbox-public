@@ -179,6 +179,21 @@ public static class ModelDocKv3Bridge
 		};
 	}
 
+	/// <summary>Number entries write their text, so a numeric property reads it back as a number. Null when it isn't one yet.</summary>
+	public static Kv3Value FromClr( object value, Type propertyType )
+	{
+		if ( value is string text )
+		{
+			if ( propertyType == typeof( float ) )
+				return double.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number ) ? new Kv3DoubleValue( number ) : null;
+
+			if ( propertyType == typeof( int ) )
+				return long.TryParse( text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer ) ? new Kv3IntValue( integer ) : null;
+		}
+
+		return FromClr( value );
+	}
+
 
 	private static readonly Dictionary<string, string> s_resourceMembers = new( StringComparer.OrdinalIgnoreCase )
 	{
@@ -505,7 +520,7 @@ public sealed class ModelDocKv3Property : SerializedProperty
 
 	public override void SetValue<T>( T value )
 	{
-		if ( ModelDocKv3Bridge.FromClr( value ) is not { } kv3 )
+		if ( ModelDocKv3Bridge.FromClr( value, PropertyType ) is not { } kv3 )
 			return;
 
 		var original = _get();

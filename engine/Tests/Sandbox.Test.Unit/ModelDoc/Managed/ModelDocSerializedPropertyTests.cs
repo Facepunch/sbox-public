@@ -70,6 +70,25 @@ public class ModelDocSerializedPropertyTests
 	}
 
 	[TestMethod]
+	public void NumberTypedAsTextIsStoredAsANumber()
+	{
+		var document = ModelDocDocument.CreateEmpty();
+		var presenter = new ModelDocPresenter( document );
+		presenter.AddNode( "ModelModifier_ScaleAndMirror" );
+		var node = presenter.SelectedNode;
+		var property = new ModelDocSerializedObject( presenter, node ).GetProperty( "scale" );
+
+		// NumberEntry writes its text
+		property.SetValue( "2.5" );
+		property.SetValue( "-" );
+		presenter.FinishContinuousEdit();
+
+		Assert.IsTrue( node.TryGetMember( "scale", out var scale ) );
+		Assert.AreEqual( 2.5, ((Kv3DoubleValue)scale).Value );
+		Assert.AreEqual( 0, document.Diagnostics.Count( x => x.Severity == ModelDocDiagnosticSeverity.Error ) );
+	}
+
+	[TestMethod]
 	public void SuggestionsAndViewportPickingBelongToTheOwningPresenter()
 	{
 		var document = ModelDocDocument.Parse( Header + """

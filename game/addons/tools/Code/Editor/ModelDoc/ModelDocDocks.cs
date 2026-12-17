@@ -744,6 +744,7 @@ internal sealed class ModelDocNodeEditor : Panel
 
 	internal Action<ModelDocNode> CollapsePrefab { get; init; }
 	internal Action<ModelDocNode> ReloadPrefab { get; init; }
+	internal Func<float> ViewSwitchThreshold { get; init; }
 
 	public ModelDocNodeEditor( ModelDocPresenter presenter )
 	{
@@ -827,6 +828,7 @@ internal sealed class ModelDocNodeEditor : Panel
 			AddPrefabSection( node );
 
 		AddReferencedModelButton( node );
+		AddLodThresholdButton( node );
 		AddGameKeysSheet( node );
 
 		// The header edits the name
@@ -961,6 +963,20 @@ internal sealed class ModelDocNodeEditor : Panel
 		if ( type == typeof( float ) || type == typeof( double ) ) return float.TryParse( text, out var number ) ? number : 0f;
 
 		return text;
+	}
+
+	// Thresholds are a size on screen rather than a distance, so the easy way to pick one is to look at it
+	private void AddLodThresholdButton( ModelDocNode node )
+	{
+		if ( node.ClassName != "LODGroup" )
+			return;
+
+		var button = ModelDocNodeUi.Button( ModelDocNodeUi.Row( _canvas, "buttons" ), "Set Threshold From View", "center_focus_weak", () =>
+		{
+			_presenter.SetNodeProperty( node, "switch_threshold", new Kv3DoubleValue( Math.Round( ViewSwitchThreshold(), 1 ) ) );
+			_presenter.FinishContinuousEdit();
+		} );
+		button.Tooltip = "Switch to this LOD once the model is as small as it is in the viewport now";
 	}
 
 	private void AddReferencedModelButton( ModelDocNode node )

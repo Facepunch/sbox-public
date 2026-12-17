@@ -401,7 +401,8 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 		{
 			MenuRequested = ShowNodeContextMenu,
 			CollapsePrefab = node => _prefabs.Collapse( _presenter, node, SetStatus ),
-			ReloadPrefab = node => RefreshPrefab( ModelDocPrefabs.ResolveTargetPath( ModelDocPrefabs.GetTarget( node ) ), force: true )
+			ReloadPrefab = node => RefreshPrefab( ModelDocPrefabs.ResolveTargetPath( ModelDocPrefabs.GetTarget( node ) ), force: true ),
+			ViewSwitchThreshold = () => _preview.ViewSwitchThreshold
 		};
 		_preview = new ModelDocPreview( _presenter ) { BackgroundClicked = _outliner.SelectRoot };
 
@@ -496,7 +497,6 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 	{
 		var file = _menuBar.AddMenu( "File" );
 		Option( file, "Save", "save", Save, "Ctrl+S" );
-		Option( file, "Save and Compile", "save_as", SaveAndCompile, "Ctrl+Shift+S" );
 		file.AddSeparator();
 
 		var import = file.AddMenu( "Import", "input" );
@@ -524,7 +524,6 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 		Option( edit, "Move Node To...", "drive_file_move", ShowReparentMenu );
 
 		var asset = _menuBar.AddMenu( "Asset" );
-		Option( asset, "Compile", "play_arrow", Compile, "Ctrl+Alt+S" );
 		Option( asset, "Force Compile", "refresh", ForceCompile, "F9" );
 
 		var tools = _menuBar.AddMenu( "Tools" );
@@ -825,20 +824,10 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 
 	private bool HandleShortcut( ButtonEvent e )
 	{
-		if ( e.HasCtrl && e.HasAlt )
-		{
-			if ( e.Button != "s" )
-				return false;
-
-			Compile();
-			return true;
-		}
-
 		if ( e.HasCtrl && e.HasShift )
 		{
 			switch ( e.Button )
 			{
-				case "s": SaveAndCompile(); return true;
 				case "z": Redo(); return true;
 				case "a": ShowAddNodeMenu(); return true;
 			}
@@ -916,16 +905,7 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 			RefreshUi();
 	}
 
-	private async void SaveAndCompile()
-	{
-		if ( await SaveDocument() )
-			CompileAsset( false );
-	}
-
-	private void Compile() => CompileAsset( false );
-	private void ForceCompile() => CompileAsset( true );
-
-	private void CompileAsset( bool force )
+	private void ForceCompile()
 	{
 		if ( !_presenter.CanSave )
 		{
@@ -954,12 +934,12 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 			return;
 		}
 
-		var result = ModelDocCompiler.Compile( _presenter.Document, sourcePath, new() { ForceRebuild = force } );
+		var result = ModelDocCompiler.Compile( _presenter.Document, sourcePath, new() { ForceRebuild = true } );
 		SetProblems( result.Diagnostics );
 
 		if ( result.Success )
 		{
-			SetStatus( force ? "Forced managed model compile completed." : "Managed model compile completed." );
+			SetStatus( "Forced managed model compile completed." );
 			_asset ??= AssetSystem.FindByPath( sourcePath ) ?? AssetSystem.RegisterFile( sourcePath );
 			ActivateModel();
 			CancelLivePreview();
@@ -1028,7 +1008,7 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 
 	private void GroupSelected()
 	{
-		if ( _presenter.TryGroupSelected( "New Folder" ) )
+		if ( _presenter.TryGroupSelected( "folder" ) )
 			_outliner.BeginRename();
 	}
 
@@ -1206,6 +1186,7 @@ public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IE
 		}
 
 		_preview?.PreviewMaterialGroup( _prefabNode ?? _presenter.SelectedNode );
+		_preview?.PreviewLod( _prefabNode ?? _presenter.SelectedNode );
 
 		SetProblems( [.. _presenter.Diagnostics, .. _presenter.AnalysisDiagnostics] );
 		_morphExplorer?.Refresh();

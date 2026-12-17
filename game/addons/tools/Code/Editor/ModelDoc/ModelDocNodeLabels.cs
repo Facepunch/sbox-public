@@ -102,7 +102,12 @@ internal static class ModelDocNodeLabels
 		{
 			case "LODGroup":
 				{
-					var level = LodLevel( node, parent ?? node.Parent );
+					var level = LodLevel( node, parent );
+
+					// An auto level builds its meshes, so it has no list of its own to count
+					if ( ModelDocKv3Read.Number( node, "auto_simplify_mode" ) != 0 )
+						return $"LOD {level} · auto {ModelDocKv3Read.Number( node, "auto_reduction", 0.5f ) * 100:0}%";
+
 					var meshes = Count( node, "meshes" );
 					return $"LOD {level} · {Plural( meshes, "mesh", "meshes" )}";
 				}
@@ -154,9 +159,9 @@ internal static class ModelDocNodeLabels
 	private static string Text( ModelDocNode node, string member ) => ModelDocKv3Read.String( node, member ).Trim();
 
 	// Native orders LODs by switch threshold, so the level is the rank, not the position in the list
-	private static int LodLevel( ModelDocNode node, ModelDocNode parent )
+	internal static int LodLevel( ModelDocNode node, ModelDocNode parent = null )
 	{
-		var siblings = parent?.Children.Where( x => x.ClassName == "LODGroup" ).ToList() ?? [node];
+		var siblings = (parent ?? node.Parent)?.Children.Where( x => x.ClassName == "LODGroup" ).ToList() ?? [node];
 		return siblings
 			.Select( ( x, i ) => (Node: x, Threshold: ModelDocKv3Read.Number( x, "switch_threshold" ), Index: i) )
 			.OrderBy( x => x.Threshold ).ThenBy( x => x.Index )

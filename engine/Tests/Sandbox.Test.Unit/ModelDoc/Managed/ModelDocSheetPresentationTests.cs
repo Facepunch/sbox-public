@@ -114,7 +114,7 @@ public class ModelDocSheetPresentationTests
 		var presenter = new ModelDocPresenter( document );
 		presenter.Select( Find( document, "PhysicsShapeBox" ).Path );
 		Assert.IsTrue( presenter.TryGroupSelected( "New Folder" ) );
-		Assert.AreEqual( "New Folder", presenter.SelectedNodes.Single().Name );
+		Assert.AreEqual( "New_Folder", presenter.SelectedNodes.Single().Name );
 		presenter.RenameSelected( "Boxes" );
 		Assert.AreEqual( "Boxes", Find( document, "PhysicsShapeBox" ).Parent.Name );
 	}
@@ -398,22 +398,56 @@ public class ModelDocSheetPresentationTests
 			] }
 			""" );
 		var presenter = new ModelDocPresenter( document );
+
+		// A lone level does nothing, so the first one added brings LOD 0 with it
 		presenter.AddNode( "LODGroup" );
 		var first = presenter.SelectedNode;
-		var meshes = (Kv3ArrayValue)first.GetMember( "meshes" );
-		CollectionAssert.AreEqual( new[] { "crown", "unnamed_1" }, meshes.Values.Cast<Kv3StringValue>().Select( x => x.Value ).ToArray() );
+		var levels = Find( document, "LODGroupList" ).Children;
+		Assert.AreEqual( 2, levels.Count );
+		Assert.AreEqual( first, levels[1] );
+		Assert.AreEqual( 0f, ModelDocKv3Read.Number( levels[0], "switch_threshold" ) );
+		Assert.AreEqual( 50f, ModelDocKv3Read.Number( first, "switch_threshold" ) );
+		foreach ( var level in levels )
+		{
+			var meshes = (Kv3ArrayValue)level.GetMember( "meshes" );
+			CollectionAssert.AreEqual( new[] { "crown", "unnamed_1" }, meshes.Values.Cast<Kv3StringValue>().Select( x => x.Value ).ToArray() );
+		}
+
 		presenter.SetNodeProperty( first, "meshes", new Kv3ArrayValue( [new Kv3StringValue( "crown" )] ) );
 		presenter.FinishContinuousEdit();
 		var before = document.Serialize();
 
 		presenter.AddNode( "LODGroup" );
 		var second = presenter.SelectedNode;
-		Assert.AreEqual( 50f, ModelDocKv3Read.Number( second, "switch_threshold" ) );
+		Assert.AreEqual( 100f, ModelDocKv3Read.Number( second, "switch_threshold" ) );
 		var copied = (Kv3ArrayValue)second.GetMember( "meshes" );
 		Assert.AreEqual( "crown", ((Kv3StringValue)copied.Values.Single()).Value );
 		Assert.AreNotSame( first.GetMember( "meshes" ), copied );
 		Assert.IsTrue( presenter.Undo() );
 		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[TestMethod]
+	public void RenamingAMeshKeepsItInItsLodGroups()
+	{
+		var document = Parse( """
+			{ _class = "RenderMeshList" children = [
+				{ _class = "RenderPrimitiveBox" },
+				{ _class = "RenderPrimitiveSphere" }
+			] }
+			""" );
+		var presenter = new ModelDocPresenter( document );
+		presenter.AddNode( "LODGroup" );
+
+		// Naming the box leaves the sphere as the first unnamed mesh
+		presenter.Select( Find( document, "RenderPrimitiveBox" ).Path );
+		presenter.RenameSelected( "lod 1" );
+
+		foreach ( var level in Find( document, "LODGroupList" ).Children )
+		{
+			var meshes = (Kv3ArrayValue)level.GetMember( "meshes" );
+			CollectionAssert.AreEqual( new[] { "lod_1", "unnamed_1" }, meshes.Values.Cast<Kv3StringValue>().Select( x => x.Value ).ToArray() );
+		}
 	}
 
 	[TestMethod]

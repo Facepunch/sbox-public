@@ -98,6 +98,7 @@ public sealed partial class ModelDocWindow
 	{
 		_preview.SetModel( model, preserveView: true );
 		_preview.PreviewMaterialGroup( _prefabNode ?? _presenter.SelectedNode );
+		_preview.PreviewLod( _prefabNode ?? _presenter.SelectedNode );
 		_morphExplorer?.Refresh();
 		_compiledPreview?.Refresh();
 		_boneMergeTool?.Refresh();

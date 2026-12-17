@@ -249,6 +249,60 @@ internal sealed partial class ModelDocPreview
 		_lods.Tooltip = count > 1 ? "LOD" : "This model has a single LOD";
 	}
 
+	private bool _lodFromSelection;
+
+	// Selecting a LOD group shows that level, and leaving it hands the choice back to Auto
+	public void PreviewLod( ModelDocNode node )
+	{
+		var level = node?.ClassName == "LODGroup" ? ModelDocNodeLabels.LodLevel( node ) : -1;
+		if ( level < 0 && !_lodFromSelection )
+			return;
+
+		// A level added since the last compile isn't on the model yet
+		if ( level >= EditorUtility.GetLodCount( _model ) )
+			level = -1;
+
+		_lodFromSelection = level >= 0;
+
+		var value = level.ToString();
+		if ( _lods.Value?.ToString() == value )
+			return;
+
+		_lods.Value = value;
+		EditorUtility.SetLodOverride( PreviewSceneModel, level );
+	}
+
+	// What the renderer compares switch thresholds against for this view: 50 over the pixel width of a unit sphere
+	// at the model's centre (CModel::LODLevelForScreenSize).
+	internal float ViewSwitchThreshold
+	{
+		get
+		{
+			if ( !HasModel )
+				return 0;
+
+			var distance = _camera.WorldPosition.Distance( _modelObject.WorldTransform.PointToWorld( _model.RenderBounds.Center ) );
+			var tanHalfFov = MathF.Tan( MathX.DegreeToRadian( _camera.FieldOfView ) * 0.5f );
+			var pixels = (distance < 0.5f ? 1 : Math.Clamp( 0.5f / (distance * tanHalfFov), 0, 1 )) * _view.Box.RectInner.Width;
+			return pixels > 0 ? 50 / pixels : 0;
+		}
+	}
+
+	// The fixed level, or the one Auto picks for this view the way the renderer does
+	private int DisplayedLod( int count )
+	{
+		if ( int.TryParse( _lods.Value?.ToString(), out var chosen ) && chosen >= 0 )
+			return chosen;
+
+		var thresholds = EditorUtility.GetLodSwitchDistances( _model );
+		var view = ViewSwitchThreshold;
+		var lod = thresholds.Count - 1;
+		while ( lod > 0 && (thresholds[lod] <= 0 || thresholds[lod] >= view) )
+			lod--;
+
+		return Math.Clamp( lod, 0, count - 1 );
+	}
+
 	private void RebuildMaterialGroups()
 	{
 		if ( !_materialGroups.IsValid() )
@@ -583,14 +637,14 @@ internal sealed partial class ModelDocPreview
 
 		if ( node.ClassName is "LODGroup" or "LODGroupAll" )
 		{
+			// A model can carry more thresholds than it has levels
 			var distances = EditorUtility.GetLodSwitchDistances( _model );
-			if ( distances.Count == 0 )
-				return;
+			var levels = Math.Min( distances.Count, EditorUtility.GetLodCount( _model ) );
 
 			Gizmo.Draw.Color = Color.White.WithAlpha( 0.7f );
 			var top = _model.RenderBounds.Maxs.WithX( 0 ).WithY( 0 );
-			for ( var index = 0; index < distances.Count; index++ )
-				Gizmo.Draw.ScreenText( $"LOD {index}: {distances[index]:0} units", top, new Vector2( 8, index * 14 ), size: 11 );
+			for ( var index = 0; index < levels; index++ )
+				Gizmo.Draw.ScreenText( $"LOD {index} from threshold {distances[index]:0.#}", top, new Vector2( 8, index * 14 ), size: 11 );
 
 			return;
 		}

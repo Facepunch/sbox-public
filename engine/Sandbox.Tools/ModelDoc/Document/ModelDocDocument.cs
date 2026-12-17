@@ -516,6 +516,12 @@ public sealed class ModelDocDocument
 			}
 		}
 
+		if ( !ModelDocNode.IsValidName( node.Name ) )
+		{
+			AddDiagnostic( ModelDocDiagnosticSeverity.Warning, "NameInvalid", path,
+				$"The compiler leaves out '{node.Name}'. A name can only have letters, numbers and underscores." );
+		}
+
 		foreach ( var member in node.Value.Members )
 		{
 			var memberPath = $"{path}.{member.Name}";
