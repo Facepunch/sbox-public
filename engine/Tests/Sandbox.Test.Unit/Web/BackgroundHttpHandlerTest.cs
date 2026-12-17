@@ -11,6 +11,13 @@ public class BackgroundHttpHandlerTest
 	{
 		public int ThreadId;
 		public CancellationToken Token;
+		public bool Disposed;
+
+		protected override void Dispose( bool disposing )
+		{
+			Disposed |= disposing;
+			base.Dispose( disposing );
+		}
 
 		protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
 		{
@@ -20,6 +27,18 @@ public class BackgroundHttpHandlerTest
 			Assert.IsTrue( request.Headers.Contains( "X-User-Id" ) );
 			return Task.FromResult( new HttpResponseMessage() );
 		}
+	}
+
+	[TestMethod]
+	public void DisposingHandlerDisposesTransport()
+	{
+		using var transport = new Transport();
+		using ( new BackgroundHttpHandler( transport ) )
+		{
+			Assert.IsFalse( transport.Disposed );
+		}
+
+		Assert.IsTrue( transport.Disposed );
 	}
 
 	[TestMethod]

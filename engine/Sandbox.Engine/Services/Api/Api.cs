@@ -132,6 +132,7 @@ class BackendHttpHandler : DelegatingHandler
 	[ConVar( "backend_debug", ConVarFlags.Protected, Help = "Print backend queries" )]
 	public static bool backend_debug { get; set; } = false;
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "BackgroundHttpHandler owns and disposes the transport through DelegatingHandler." )]
 	public BackendHttpHandler()
 	{
 		// default handler
