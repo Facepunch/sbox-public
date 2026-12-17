@@ -1286,8 +1286,8 @@ public class SettingsCatalog
 		}
 	}
 
-	/// <summary>Asks DXGI what the display can do. Can stutter, so it's done once on startup.</summary>
-	public static void FetchResolutions()
+	/// <summary>Enumerate display modes on demand because SDL blocks the main thread.</summary>
+	static void FetchResolutions()
 	{
 		const float smallestAspect = 1.5f;
 
