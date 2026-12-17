@@ -24,12 +24,16 @@ $ui-separator: #384042;
 $ui-menu-body: rgba( $ui-well, 0.93 );
 $ui-catalog-surface: rgba( $ui-popup-bg, 0.93 );
 $ui-resource-preview-bg: #51595c;
+$ui-resource-preview-hover-bg: #42494c;
 $ui-catalog-selected-bg: $ui-selected-bg;
 $ui-button-bg: $ui-catalog-selected-bg;
 $ui-sidebar-heading-text: $ui-hover-border;
 
 $ui-popup-bg-light: #2a3032;
 $ui-popup-hover: $ui-separator;
+
+$ui-tooltip-bg: rgba( 46, 46, 46, 0.9 );
+$ui-tooltip-shadow: none;
 
 $ui-control-border: #465053;
 $ui-control-bg: $ui-popup-bg-light;

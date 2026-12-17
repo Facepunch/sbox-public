@@ -42,6 +42,11 @@ public partial class BaseInventoryItem : Component, Component.IPressable
 	[Property, Group( "Inventory" )] public int SlotOrder { get; set; } = 0;
 
 	/// <summary>
+	/// Is the player allow to drop this weapon from their inventory?
+	/// </summary>
+	[Property, Group( "Inventory" ), Sync( SyncFlags.FromHost )] public bool CanBeDropped { get; set; } = true;
+
+	/// <summary>
 	/// The slot this item occupies, or -1 if unassigned. Set by the inventory.
 	/// </summary>
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnSlotChanged ) )] public int Slot { get; set; } = -1;

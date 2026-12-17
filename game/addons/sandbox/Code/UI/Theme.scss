@@ -184,6 +184,27 @@ $ui-section-gap: 20px;
 	}
 }
 
+@mixin ui-tooltip
+{
+	@include ui-hint;
+	padding: 8px 16px;
+	background-color: $ui-tooltip-bg;
+	border: 0;
+	color: $ui-text;
+
+	&::before
+	{
+		content: "";
+		position: absolute;
+		left: 0px;
+		right: 0px;
+		top: 0px;
+		bottom: 0px;
+		border-radius: 2px;
+		box-shadow: $ui-tooltip-shadow;
+	}
+}
+
 @mixin ui-selected( $background: $ui-selected-bg )
 {
 	color: $ui-selected-text;

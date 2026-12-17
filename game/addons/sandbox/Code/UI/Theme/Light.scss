@@ -21,7 +21,8 @@ $ui-text-disabled-hover: #8a8a8a;
 
 $ui-menu-body: rgba( 222, 229, 235, 0.94 );
 $ui-catalog-surface: rgba( 246, 248, 250, 0.94 );
-$ui-resource-preview-bg: $ui-catalog-surface;
+$ui-resource-preview-bg: #c9ced3;
+$ui-resource-preview-hover-bg: #b9bfc5;
 $ui-catalog-selected-bg: #2967ba;
 $ui-button-bg: $ui-catalog-selected-bg;
 $ui-sidebar-heading-text: $ui-catalog-selected-bg;
@@ -31,6 +32,10 @@ $ui-popup-bg: #e8e8e8;
 $ui-popup-bg-light: #f8f8f8;
 $ui-popup-hover: #d6d6d6;
 $ui-well: #d9d9d9;
+
+$ui-tooltip-bg: $ui-popup-bg-light;
+$ui-tooltip-text: $ui-text-strong;
+$ui-tooltip-shadow: 0px 0px 32px rgba( 0, 0, 0, 0.1 );
 
 // controls inside a section
 $ui-control-border: #989898;
