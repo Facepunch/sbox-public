@@ -288,6 +288,8 @@ internal static partial class Api
 			string _stage = "start";
 			FastTimer _stageTimer = FastTimer.StartNew();
 
+			List<Dictionary<string, object>> _scriptFailures;
+
 			long _bytes;
 			int _files;
 			int _downloads;
@@ -330,6 +332,12 @@ internal static partial class Api
 				if ( files == 0 ) Interlocked.Increment( ref _cachedDownloads );
 
 				lock ( _stages ) _downloadSeconds += seconds;
+			}
+
+			public void ScriptFailure( string file, string code, ulong workshop )
+			{
+				if ( Ended || _scriptFailures?.Count >= 8 ) return;
+				(_scriptFailures ??= []).Add( new() { ["file"] = file.Truncate( 120 ), ["code"] = code, ["workshop"] = workshop } );
 			}
 
 			public void End( string outcome, string reason = null )
@@ -376,6 +384,7 @@ internal static partial class Api
 				};
 
 				if ( reason is not null ) data["reason"] = reason.Truncate( 200 );
+				if ( _scriptFailures is not null ) data["scripts"] = _scriptFailures;
 				if ( Origin is not null ) data["origin"] = Origin.ToData();
 
 				var e = new Events.EventRecord( "game.load" );

@@ -1,6 +1,7 @@
 using Sandbox.Network;
 using Sandbox.Tasks;
 using Sandbox.Diagnostics;
+using Sentry;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -282,8 +283,7 @@ internal partial class GameInstanceDll
 				// Package downloads can still finish through the async and Steam callbacks pumped here.
 				SyncContext.RunBlocking( ServerPackages.WaitForDownloads() );
 				SyncContext.RunBlocking( WorkshopItems.WaitForDownloadsAsync() );
-				var result = Game.Scripting.LoadNetworkFiles();
-				if ( !result.Success ) DisconnectForScriptErrors( result );
+				ReportScriptLoad( Game.Scripting.LoadNetworkFiles( onlyNewDiagnostics: true ) );
 			}
 		};
 		system.InstallTable( NetworkedSmallFiles.StringTable );
@@ -479,12 +479,8 @@ internal partial class GameInstanceDll
 		var scriptLoad = scripting.LoadNetworkFiles( scriptPreparation );
 		if ( !IsCurrentJoin() ) return false;
 
-		_initialNetworkScriptsPublished = scriptLoad.Success;
-		if ( !scriptLoad.Success )
-		{
-			DisconnectForScriptErrors( scriptLoad );
-			return false;
-		}
+		_initialNetworkScriptsPublished = ReportScriptLoad( scriptLoad );
+		if ( !_initialNetworkScriptsPublished ) return false;
 
 		await ServerPackages.LoadResources();
 		if ( !IsCurrentJoin() ) return false;
@@ -493,16 +489,28 @@ internal partial class GameInstanceDll
 	}
 
 	/// <summary>
-	/// A client that cannot load the host's script set cannot safely continue deserializing its scene.
+	/// Logs failures from the received scripts and disconnects if the remaining sources could not be applied.
 	/// </summary>
-	private void DisconnectForScriptErrors( ScriptSystem.FileLoadResult result )
+	private bool ReportScriptLoad( ScriptSystem.FileLoadResult result )
 	{
 		foreach ( var diagnostic in result.Diagnostics )
 		{
-			Log.Warning( $"{diagnostic.FilePath}: {diagnostic}" );
+			var mount = WorkshopItems.FindFile( diagnostic.FilePath, Game.Scripting.ReadNetworkSource( diagnostic.FilePath ) );
+			var addon = mount?.DisplayName;
+			var message = addon is null ? $"{diagnostic.FilePath}: {diagnostic}" : $"{diagnostic.FilePath} from {addon}: {diagnostic}";
+
+			Log.Warning( message );
+			SentrySdk.AddBreadcrumb( message, "script.load" );
+			Api.Activity.CurrentLoad?.ScriptFailure( diagnostic.FilePath, diagnostic.Code, mount?.Id ?? 0 );
 		}
 
-		Disconnect( "Failed to load server scripts. Check log for details." );
+		if ( !result.Applied )
+		{
+			Disconnect( "Failed to load server scripts. Check log for details." );
+			return false;
+		}
+
+		return true;
 	}
 
 	static string[] _interestingExtensions = new[] { "_c", ".scss", ".ttf" };

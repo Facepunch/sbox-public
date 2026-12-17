@@ -51,7 +51,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	internal WorkshopItemMetaData? Metadata => item.Metadata;
 	internal NetworkAssetMount Assets => item?.Assets;
 	internal long Version => item.Assets.Version;
+	internal ulong Id => item.Id;
 	internal string Title => item.Metadata?.Title ?? $"Workshop item {item.Id}";
+	internal string DisplayName => $"{Title} (Workshop {Id})";
 
 	WorkshopFileSystem( MountedItem item )
 	{

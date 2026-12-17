@@ -24,6 +24,9 @@ public sealed partial class ScriptSystem
 		/// </summary>
 		public bool Published { get; internal init; }
 
+		internal Script.ScriptError LoadError { get; init; }
+		internal bool Applied => LoadError is null && !RequiresReload;
+
 		/// <summary>
 		/// Whether the script module needs recovery at the next game tick or source load.
 		/// </summary>
@@ -32,7 +35,7 @@ public sealed partial class ScriptSystem
 		/// <summary>
 		/// Compilation, publication and startup diagnostics, with individual source filenames retained.
 		/// </summary>
-		public IReadOnlyList<Script.ScriptError> Diagnostics { get; internal init; }
+		public IReadOnlyList<Script.ScriptError> Diagnostics { get; internal set; }
 	}
 
 	/// <summary>
@@ -190,7 +193,7 @@ public sealed partial class ScriptSystem
 				foreach ( var path in startupPaths )
 				{
 					var result = Module.RunStartup( publication, path );
-					if ( result.Error is { } error ) _fileStartupErrors[path] = error.ToEngineError();
+					if ( result.Error is { } error ) _fileStartupErrors[path] = error.ToEngineError( path );
 				}
 			}
 
@@ -215,11 +218,13 @@ public sealed partial class ScriptSystem
 		}
 
 		var diagnostics = Diagnostics;
+		var requiresReload = RequiresReload;
 		return new FileLoadResult
 		{
-			Success = !RequiresReload && diagnostics.Count == 0,
+			Success = !requiresReload && diagnostics.Count == 0,
 			Published = revision.HasValue && Module.Revision != revision,
-			RequiresReload = RequiresReload,
+			LoadError = _fileLoadError,
+			RequiresReload = requiresReload,
 			Diagnostics = diagnostics
 		};
 	}

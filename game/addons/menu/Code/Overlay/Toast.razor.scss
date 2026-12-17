@@ -65,6 +65,16 @@ Toast
 		color: $platform-muted;
 	}
 
+	&.addon-script-warning
+	{
+		max-width: 480px;
+
+		.subtitle
+		{
+			white-space: pre-line;
+		}
+	}
+
 	&.loading
 	{
 		i

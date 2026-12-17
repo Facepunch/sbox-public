@@ -29,6 +29,8 @@ public partial class MenuOverlay : RootPanel
 	/// </summary>
 	public Panel NotificationCorner;
 
+	HashSet<string> failedAddons;
+
 	public static void Init()
 	{
 		Shutdown();
@@ -77,6 +79,19 @@ public partial class MenuOverlay : RootPanel
 	{
 		base.Tick();
 
+		if ( failedAddons is not null && !LoadingScreen.IsVisible )
+		{
+			BottomRight.Queue( new MenuProject.Toast
+			{
+				Title = "Some addons failed to load",
+				Message = string.Join( "\n", failedAddons ),
+				Icon = "extension_off",
+				ExtraClasses = "addon-script-warning"
+			}, duration: 8f );
+
+			failedAddons = null;
+		}
+
 		// The deck spends most of its time living in the menu page, and goes with it if the page is
 		// torn down (the avatar editor swaps the scene) - bring a new one back
 		if ( !MenuProject.PartyDeck.Instance.IsValid() )
@@ -99,6 +114,14 @@ public partial class MenuOverlay : RootPanel
 
 	public static void Queue( string message, string icon = "info", float duration = 4f )
 		=> Queue( BuildMessage( message, icon ), duration );
+
+	[Event( "game.addonsfailed" )]
+	static void ShowFailedAddons( HashSet<string> addons )
+	{
+		if ( Instance is not { } overlay ) return;
+
+		(overlay.failedAddons ??= []).UnionWith( addons );
+	}
 
 	public static void Question( string message, string icon, Action yes, Action no )
 	{

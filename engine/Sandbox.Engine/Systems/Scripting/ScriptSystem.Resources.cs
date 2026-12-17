@@ -1,3 +1,4 @@
+using Sandbox.Engine;
 using System.Threading;
 
 namespace Sandbox;
@@ -87,6 +88,8 @@ public sealed partial class ScriptSystem
 		var waiting = Module.Diagnostics.SkipLast( Module.LastError is null ? 0 : 1 )
 			.Select( diagnostic => diagnostic.ToEngineError().FilePath ).ToHashSet( StringComparer.Ordinal );
 
+		var workshop = _context == GlobalContext.Game && Networking.IsHost ? WorkshopItems.Current : null;
+		HashSet<string> failedAddons = null;
 		if ( !MatchesPreparedFiles( snapshot, prepared ) ) prepared = null;
 		while ( true )
 		{
@@ -94,18 +97,16 @@ public sealed partial class ScriptSystem
 			using ( prepared is null ? default : CpuPublishPreparedAddon.Start() )
 				result = LoadFiles( snapshot, restart, prepared );
 			prepared = null; // Diagnostic recovery modifies the snapshot before retrying.
-			if ( result.Success )
-			{
-				return;
-			}
+			if ( result.Success ) break;
 			foreach ( var diagnostic in result.Diagnostics )
 			{
-				Log.Warning( $"{diagnostic.FilePath}: {diagnostic}" );
+				var file = diagnostic.FilePath;
+				var addon = workshop is not null && restart.Contains( file ) && snapshot.TryGetValue( file, out var source )
+					? workshop.FindFile( file, source )?.DisplayName : null;
+				Log.Warning( addon is null ? $"{file}: {diagnostic}" : $"{file} from {addon}: {diagnostic}" );
+				if ( addon is not null ) (failedAddons ??= []).Add( addon );
 			}
-			if ( result.Published || result.RequiresReload )
-			{
-				return;
-			}
+			if ( result.Published || result.RequiresReload ) break;
 
 			// Only a source-located rejection can be isolated safely. Each retry drops the rejected source. Earlier mounts may still supply the same path.
 			var rejected = result.Diagnostics.FirstOrDefault( diagnostic => restart.Contains( diagnostic.ResourcePath ) );
@@ -119,7 +120,7 @@ public sealed partial class ScriptSystem
 					continue;
 				}
 
-				return;
+				break;
 			}
 			var path = rejected.ResourcePath;
 			if ( shadowedSources is not null && shadowedSources.TryGetValue( path, out var versions )
@@ -138,10 +139,13 @@ public sealed partial class ScriptSystem
 			{
 				snapshot.Remove( path );
 			}
-			if ( restart.Count == 0 && (removed is null || removed.Count == 0) )
-			{
-				return;
-			}
+			if ( restart.Count == 0 && (removed is null || removed.Count == 0) ) break;
+		}
+
+		if ( failedAddons is not null )
+		{
+			using var scope = GlobalContext.MenuScope();
+			IMenuDll.Current?.RunEvent( "game.addonsfailed", failedAddons );
 		}
 	}
 }
