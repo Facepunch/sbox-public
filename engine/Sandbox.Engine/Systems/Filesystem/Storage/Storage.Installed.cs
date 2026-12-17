@@ -131,6 +131,31 @@ public static partial class Storage
 		return Json.Deserialize<InstallInfo>( json );
 	}
 
+	// Steam can block on IPC or disk on the first install check. Serialize those reads
+	// with client shutdown, leaving download state and callbacks on the calling thread.
+	static readonly object installReadLock = new();
+
+	static async Task<InstallInfo> ReadInstallInfoAsync( ulong id, CancellationToken token )
+	{
+		token.ThrowIfCancellationRequested();
+		if ( Application.IsDedicatedServer || !SteamClient.IsValid || SynchronizationContext.Current is null )
+			return GetInstallInfo( id );
+
+		var session = SteamClient.Session;
+		var item = await Task.Run( () =>
+		{
+			lock ( installReadLock )
+			{
+				token.ThrowIfCancellationRequested();
+				if ( !SteamClient.IsValid || session != SteamClient.Session ) return null;
+				return GetInstallInfo( id );
+			}
+		}, token );
+
+		token.ThrowIfCancellationRequested();
+		return SteamClient.IsValid && session == SteamClient.Session ? item : null;
+	}
+
 	/// <summary>
 	/// Resolves a local installation when Steam has no usable folder. SceneLab uses the game's Steam libraries.
 	/// </summary>
@@ -150,7 +175,7 @@ public static partial class Storage
 		if ( Application.IsDedicatedServer )
 			await Sandbox.Network.DedicatedServer.LogOnToSteamAsync();
 
-		var item = GetInstallInfo( id );
+		var item = await ReadInstallInfoAsync( id, token );
 
 		// Offline, use the local copy. Steam would leave a download pending indefinitely.
 		if ( item is null || !IsSteamOnline() )
