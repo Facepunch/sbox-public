@@ -83,7 +83,7 @@ public abstract partial class GameNetworkSystem
 		DedicatedServer.MapName = sceneName;
 
 		// The server list reads the map from this tag
-		var mapIdent = Application.Map?.ServerTag ?? string.Empty;
+		var mapIdent = Application.Map?.Text ?? string.Empty;
 		if ( Application.IsDedicatedServer && DedicatedServer.GetData( "mapident" ) != mapIdent )
 			DedicatedServer.SetData( "mapident", mapIdent );
 
@@ -330,7 +330,6 @@ internal static class DedicatedServer
 				{ "revision", Application.GamePackage?.Revision?.VersionId.ToString() ?? string.Empty },
 				{ "protocol", Protocol.Network.ToString() },
 				{ "gameident", Application.GameIdent },
-				{ "mapident", Application.Map?.ServerTag ?? string.Empty },
 				{ "buildid", Application.Version },
 				{ "hdn", config.Hidden ? "1" : "0" },
 				{ "api", Protocol.Api.ToString() }
@@ -341,6 +340,9 @@ internal static class DedicatedServer
 			{
 				_data[kvp.Key] = kvp.Value;
 			}
+
+			// Last - it can be a long path, and Steam cuts the tags short
+			_data["mapident"] = Application.Map?.Text ?? string.Empty;
 
 			var passwordProtected = Networking.System?.Access.HasPassword ?? false;
 			SteamNative.GameServer.SetAdvertisement( gameTitle, hostname, mapName, config.MaxPlayers, passwordProtected, GameTags );

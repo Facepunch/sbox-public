@@ -104,7 +104,8 @@ public static partial class Networking
 					if ( string.IsNullOrEmpty( t ) )
 						continue;
 
-					var split = t.Split( ':' );
+					// On the first colon only - a map can be a mount:// path
+					var split = t.Split( ':', 2 );
 					if ( split.Length != 2 )
 						continue;
 

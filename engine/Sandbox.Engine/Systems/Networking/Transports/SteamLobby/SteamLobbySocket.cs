@@ -250,11 +250,6 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		SteamLobby.SetData( "name", name );
 	}
 
-	internal override void SetMapName( string name )
-	{
-		SteamLobby.SetData( "map", name );
-	}
-
 	internal override void OnHostChanged( Connection newHost )
 	{
 		if ( !Owner.IsMe )
@@ -556,7 +551,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		}
 
 		SteamLobby.SetData( "_ownerid", $"{Utility.Steam.SteamId}" );
-		SteamLobby.SetData( "map", Networking.MapName );
+		SteamLobby.SetData( "map", Application.Map?.Text ?? string.Empty );
 
 		// Follows sv_password, and the password a new host took over
 		if ( networkSystem.IsHost )

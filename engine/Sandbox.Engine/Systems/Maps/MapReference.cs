@@ -13,7 +13,6 @@ internal sealed class MapReference
 	internal ulong WorkshopId { get; private set; }
 	internal Package LocalProject { get; }
 	internal string ShortName { get; private set; }
-	internal string ServerTag => Text?.Contains( ':' ) == false ? Text : string.Empty;
 
 	/// <summary>
 	/// What to load it by - a Workshop item as <c>workshop://{id}</c>, anything else as <see cref="Text"/>.
