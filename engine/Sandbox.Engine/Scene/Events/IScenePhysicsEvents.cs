@@ -3,6 +3,7 @@
 /// <summary>
 /// Allows events before and after the the physics step
 /// </summary>
+[Expose]
 public interface IScenePhysicsEvents : ISceneEvent<IScenePhysicsEvents>
 {
 	/// <summary>
