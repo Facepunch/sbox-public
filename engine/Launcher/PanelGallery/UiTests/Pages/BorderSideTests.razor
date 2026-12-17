@@ -1,0 +1,28 @@
+@using Sandbox.PanelGallery;
+@namespace PanelGallery.UiTests
+@inherits UiTestPage
+
+@attribute [Group( "Borders" )]
+@attribute [Title( "border sides" )]
+@attribute [Description( "One-sided and two-sided borders on rotated panels" )]
+@attribute [Icon( "border_bottom" )]
+
+<root>
+    <h2>Partial borders</h2>
+    <p>Only the specified sides should be visible. Look for a faint outline on the other sides or a tick at the end of a border.</p>
+    <div class="cases">
+        <UiTestCase Caption="Bottom" Setup="@Sample" Css="border-bottom: 1px solid red" />
+        <UiTestCase Caption="Rounded bottom" Setup="@Rounded" Css="border-bottom: 3px solid red" />
+        <UiTestCase Caption="Adjacent sides" Setup="@Sample" Css="@Adjacent" />
+        <UiTestCase Caption="Rounded join" Setup="@Rounded" Css="@Adjacent" />
+        <UiTestCase Caption="Opposite sides" Setup="@Sample" Css="border-left: 3px solid cyan; border-right: 3px solid red" />
+        <UiTestCase Caption="Dashed top" Setup="@Rounded" Css="border-top: 4px dashed cyan" />
+    </div>
+</root>
+
+@code
+{
+    const string Sample = "width: 160px; height: 80px; transform: rotate( 7deg )";
+    const string Rounded = Sample + "; border-radius: 20px";
+    const string Adjacent = "border-left: 8px solid cyan; border-bottom: 4px solid red";
+}

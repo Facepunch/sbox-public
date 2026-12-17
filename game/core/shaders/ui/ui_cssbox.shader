@@ -200,7 +200,7 @@ float4 AddImageBorder( float2 texCoord )
 		{
 			vBoxBorder = BorderSideColor( i.vTexCoord.xy * BoxSize );
 			vBoxBorder.xyz = SrgbGammaToLinear( vBoxBorder.xyz );
-			vBoxBorder.a = saturate( vBoxBorder.a ) * ( 1.0 - SdfCoverage( PaddingBoxSdf( pos ) ) );
+			vBoxBorder.a = saturate( vBoxBorder.a ) * BoxBorderCoverage( pos, BoxSize, CornerRadius, CornerRadiusV, BorderWidth, dOuter, PaddingBoxSdf( pos ) );
 		}
 		else
 		{
