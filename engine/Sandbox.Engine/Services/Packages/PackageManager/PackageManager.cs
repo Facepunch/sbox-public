@@ -61,7 +61,10 @@ internal static partial class PackageManager
 			if ( local.Project.Broken )
 				throw new InvalidOperationException( $"Couldn't load local project '{local.FullIdent}'" );
 
-			if ( options.ContextTag != "game" && local.Project.NeedsInstallCompilation )
+			if ( options.SkipCode && local.TypeName == "game" )
+				local.Project.MountGamePaths();
+
+			if ( !options.SkipCode && options.ContextTag != "game" && local.Project.NeedsInstallCompilation )
 			{
 				options.Loading?.LoadingProgress( LoadingProgress.Create( $"Compiling {local.Title}" ) );
 				if ( await Project.AddGameFromFile( local.Project.ConfigFilePath ) is null )
@@ -276,5 +279,29 @@ internal static partial class PackageManager
 		return ActivePackages.FirstOrDefault( x => x.Package is not LocalPackage && (exactName
 			? string.Equals( x.Package.FullIdent, packageIdent, StringComparison.OrdinalIgnoreCase )
 			: x.Package.IsNamed( packageIdent )) );
+	}
+
+	/// <summary>
+	/// The code archives of the compiled assemblies a published package and its references have installed.
+	/// Local projects have none: a joining client always builds those from the host's archive.
+	/// </summary>
+	internal static IEnumerable<(string Name, byte[] Archive)> InstalledArchives( string packageIdent, HashSet<string> seen = null )
+	{
+		seen ??= new( StringComparer.OrdinalIgnoreCase );
+		if ( packageIdent is null || !seen.Add( packageIdent ) || Find( packageIdent ) is not { Package: not LocalPackage, AssemblyFileSystem: { } files } active )
+			yield break;
+
+		foreach ( var dll in files.FindFile( "", "*.dll", true ) )
+		{
+			var archive = Path.ChangeExtension( dll, ".cll" );
+			if ( !dll.EndsWith( ".editor.dll", StringComparison.OrdinalIgnoreCase ) && files.FileExists( archive ) )
+				yield return (Path.GetFileNameWithoutExtension( dll ), files.ReadAllBytes( archive ).ToArray());
+		}
+
+		foreach ( var child in active.Package.EnumeratePackageReferences() )
+		{
+			foreach ( var installed in InstalledArchives( child, seen ) )
+				yield return installed;
+		}
 	}
 }

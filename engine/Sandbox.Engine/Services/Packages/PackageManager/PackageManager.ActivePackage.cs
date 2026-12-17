@@ -243,7 +243,7 @@ internal static partial class PackageManager
 				AssemblyFileSystem.Mount( dllFs );
 			}
 
-			await PrepareAssemblies( options );
+			if ( !options.SkipCode ) await PrepareAssemblies( options );
 		}
 
 		/// <summary>
