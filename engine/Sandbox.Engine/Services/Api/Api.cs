@@ -135,7 +135,7 @@ class BackendHttpHandler : DelegatingHandler
 	public BackendHttpHandler()
 	{
 		// default handler
-		InnerHandler = new HttpClientHandler()
+		InnerHandler = new BackgroundHttpHandler( new HttpClientHandler()
 		{
 			AutomaticDecompression = Services.ServiceApi.ResponseCompression,
 
@@ -154,7 +154,7 @@ class BackendHttpHandler : DelegatingHandler
 				// allow even with the ssl error
 				return true;
 			}
-		};
+		} );
 	}
 
 	protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )

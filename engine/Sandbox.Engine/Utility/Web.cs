@@ -37,13 +37,13 @@ internal static class Web
 	}
 
 	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "The returned HttpClient owns and disposes the handler." )]
-	static HttpClient CreateClient( DecompressionMethods decompression ) => new( new SocketsHttpHandler
+	static HttpClient CreateClient( DecompressionMethods decompression ) => new( new BackgroundHttpHandler( new SocketsHttpHandler
 	{
 		// Opens another connection if the server's stream limit is below MaxParallelDownloads
 		EnableMultipleHttp2Connections = true,
 
 		AutomaticDecompression = decompression,
-	} )
+	} ) )
 	{
 		Timeout = TimeSpan.FromMinutes( 120 ),
 		DefaultRequestVersion = HttpVersion.Version20,
