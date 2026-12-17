@@ -7,7 +7,7 @@
 <root class="@RootClasses">
 
 	<div @ref="MessageList" class="messages">
-		@foreach ( var entry in Entries )
+		@foreach ( var entry in VisibleEntries )
 		{
 			var fadeClass = !ShowInput && entry.TimeSinceAdded > MessageFadeTime ? "faded" : "";
 
@@ -51,6 +51,12 @@
 	Panel MessageList;
 	TextEntry InputBox;
 	readonly List<ChatLine> Entries = new();
+
+	/// <summary>
+	/// Leaves out anyone muted since they said it
+	/// </summary>
+	IEnumerable<ChatLine> VisibleEntries => Entries.Where( x => x.SteamId <= 0 || !MenuUtility.IsChatMuted( x.SteamId ) );
+
 	bool WantsFocus;
 
 	/// <summary>
@@ -227,6 +233,6 @@
 		// menu scene's clock, which stands still while a game's running, so a message that came in
 		// then (someone joining) never faded until something else rebuilt it
 		var faded = Entries.Count( x => x.TimeSinceAdded > MessageFadeTime );
-		return System.HashCode.Combine( ShowInput, InputPrefix, Entries.Count, faded );
+		return System.HashCode.Combine( ShowInput, InputPrefix, Entries.Count, VisibleEntries.Count(), faded );
 	}
 }

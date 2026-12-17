@@ -87,9 +87,6 @@
 
     void PartyRoom.IEventListener.OnChatMessage( Friend friend, string message )
     {
-        if ( friend.IsBlocked )
-            return;
-
         Panel?.AddMessage( friend.Name, message, (long)friend.Id, "party" );
     }
 

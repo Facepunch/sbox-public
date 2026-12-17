@@ -6,7 +6,7 @@ namespace Sandbox.Platform;
 /// Platform-level text chat system. Provides an API for sending and receiving chat messages to users.
 /// </summary>
 [Expose]
-public static class Chat
+public static partial class Chat
 {
 	/// <summary>
 	/// The rate limit between chat messages per user.
@@ -76,11 +76,7 @@ public static class Chat
 	{
 		if ( sender is not null )
 		{
-			//
-			// Check if the sender is blocked
-			//
-			var friend = new Friend( sender.SteamId );
-			if ( friend.IsBlocked )
+			if ( IsMuted( sender ) )
 				return;
 
 			message = Utility.Steam.FilterChat( message, sender.SteamId );
@@ -265,6 +261,10 @@ public static class Chat
 		}
 		else if ( source is not null )
 		{
+			// Everyone else still gets it, only the host has muted them
+			if ( IsMuted( source ) )
+				return;
+
 			// Filter the host's local copy after sending, so clients use their own preferences.
 			e.Message = Utility.Steam.FilterChat( e.Message, source.SteamId );
 		}

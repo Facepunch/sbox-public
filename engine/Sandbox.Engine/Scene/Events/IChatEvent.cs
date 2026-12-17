@@ -38,5 +38,9 @@ public interface IChatEvent : ISceneEvent<IChatEvent>
 	/// to prevent the message from being shown or relayed, or set <paramref name="e"/>.RecipientFilter
 	/// to control per-connection visibility.
 	/// </summary>
+	/// <remarks>
+	/// The host gets this for every message, even from players it has muted, as it decides who else sees them.
+	/// Check <see cref="Platform.Chat.IsMuted(Connection)"/> before showing one in your own chat UI.
+	/// </remarks>
 	void OnChatMessage( ChatMessageEvent e ) { }
 }
