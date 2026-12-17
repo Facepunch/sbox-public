@@ -102,7 +102,8 @@ public class UIResourceGrid : BaseControl
 			UpdateThumb();
 		}
 
-		string _thumbPath;
+		readonly string _thumbPath;
+		Texture _thumb;
 
 		public override void Tick()
 		{
@@ -116,14 +117,13 @@ public class UIResourceGrid : BaseControl
 		/// </summary>
 		void UpdateThumb()
 		{
-			if ( _thumbPath is null ) return;
-
+			// Asked for every frame: the loader disposes thumbnails nobody asks for, and loads them again when they're back
 			var state = ThumbnailLoader.Get( _thumbPath, IsVisible, out var texture );
 			SetClass( "thumb-loading", state == ThumbnailLoader.State.Loading );
-			if ( state == ThumbnailLoader.State.Loading ) return;
+			if ( ReferenceEquals( texture, _thumb ) ) return;
 
-			if ( texture.IsValid() ) Style.SetBackgroundImage( texture );
-			_thumbPath = null;
+			Style.SetBackgroundImage( texture );
+			_thumb = texture;
 		}
 
 		public bool Matches( string path ) => !string.IsNullOrEmpty( path ) && path.Equals( _resource.ResourcePath, StringComparison.OrdinalIgnoreCase );
