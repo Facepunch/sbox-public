@@ -118,7 +118,7 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 	protected override int OnProcessInstance( object oldInstance, object newInstance )
 	{
 		var oldWrapped = Wrap( oldInstance );
-		var newWrapped = Wrap( newInstance );
+		var newWrapped = ReferenceEquals( oldInstance, newInstance ) ? oldWrapped : Wrap( newInstance );
 
 		// Keep the source intact while upgrading: replacement constructors can read it.
 		// Reuse this snapshot for the upgraded items instead of allocating a second collection.
@@ -129,7 +129,6 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 		// while this method runs.
 
 		var expectedItemCount = 0;
-		var warnedThreadInterference = false;
 		var warnedKeyCollision = false;
 
 		var oldPath = CurrentPath;
@@ -166,15 +165,6 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 					continue;
 				}
 
-				// Error if another thread is interfering during the hotload, we should be the only managed thread running.
-				// Some collections don't have a Count, so have to skip the check there
-
-				if ( newWrapped.Count is { } count && count != expectedItemCount && !warnedThreadInterference )
-				{
-					warnedThreadInterference = true;
-					Log( HotloadEntryType.Error, $"Another thread is modifying this collection during hotload", CurrentDstField );
-				}
-
 				// Try adding the item, keys might start colliding if instances overriding Equals have changed during the hotload,
 				// or Equals was overridden incorrectly and depended on something mutable.
 
@@ -195,6 +185,12 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 
 				warnedKeyCollision = true;
 				Log( HotloadEntryType.Error, $"Collection keys ({newKey}) have started colliding during hotload", CurrentDstField );
+			}
+
+			// ConcurrentDictionary.Count takes every stripe lock. Check the completed collection once.
+			if ( newWrapped.Count is { } count && count != expectedItemCount )
+			{
+				Log( HotloadEntryType.Error, $"Another thread is modifying this collection during hotload", CurrentDstField );
 			}
 
 			return 1;
