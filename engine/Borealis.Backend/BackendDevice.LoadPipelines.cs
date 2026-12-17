@@ -117,7 +117,8 @@ public sealed partial class BackendDevice
 
 	static readonly (string Shader, (string Name, int Value)[] Combos, Format Color, VertexStreamLayout Layout)[] startupDraws =
 	[
-		("shaders/ui/ui_cssbox_batched.shader", [], Format.RGBA8Unorm, null),
+		// PainterBatcher disables depth for screen UI. The default combo is neither this nor a world panel.
+		("shaders/ui/ui_cssbox_batched.shader", [("D_NO_ZTEST", 1)], Format.RGBA8Unorm, null),
 	];
 
 	// The engine's own .shader draws redrawn every frame whatever the game: the UI's, post processing's, sprites' and lines'.
@@ -142,7 +143,7 @@ public sealed partial class BackendDevice
 	Task startupPipelines;
 
 	/// <summary>Warm first-frame pipelines and prepare engine shader stand-ins once per device. Panel apps only need UI shaders.</summary>
-	public void QueueStartupPipelines( bool uiOnly = false )
+	public void QueueStartupPipelines( bool uiOnly = false, int shadowFilterQuality = 3 )
 	{
 		if ( !QueuesLoadPipelines || startupPipelines is not null ) return;
 		var library = Shaders;
@@ -155,6 +156,14 @@ public sealed partial class BackendDevice
 			foreach ( var (path, combos, color, layout) in startupDraws )
 			{
 				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects );
+			}
+			// World panels include the lighting library. A probe face can disable DDGI even in a lit scene,
+			// so warm both fragment specializations with the view's shadow quality.
+			if ( !uiOnly && !stopLoadPipelines && library.Load( "shaders/ui/ui_cssbox_batched.shader" ) is { } panel )
+			{
+				foreach ( var ddgi in new[] { 0, 1 } )
+					QueueParts( gpu, library, panel, [("D_WORLDPANEL", 1)], Format.RGBA16Float, null, objects,
+						name => name switch { "ShadowFilterQuality" => shadowFilterQuality, "DDGI_Enabled" => ddgi, _ => null } );
 			}
 
 			foreach ( var path in standInShaders )
@@ -257,13 +266,13 @@ public sealed partial class BackendDevice
 	}
 
 	// Match the draw's material-object layout so its pipeline can reuse the warmed parts.
-	void QueueParts( Device gpu, ShaderLibrary library, ShaderFile shader, (string Name, int Value)[] combos, Format color, VertexStreamLayout layout, MaterialObjectCache objects )
+	void QueueParts( Device gpu, ShaderLibrary library, ShaderFile shader, (string Name, int Value)[] combos, Format color, VertexStreamLayout layout, MaterialObjectCache objects, Func<string, int?> attributes = null )
 	{
 		try
 		{
 			for ( var tries = 0; tries < 2400 && !stopLoadPipelines; tries++ )
 			{
-				var variant = library.Variant( shader, shader.Modes[0].Name, [], name => Combo( combos, name ), static _ => null, false, out var pending );
+				var variant = library.Variant( shader, shader.Modes[0].Name, [], name => Combo( combos, name ), attributes ?? (static _ => null), false, out var pending );
 				if ( !pending && variant?.Vertex?.Bytecode is null )
 				{
 					return;
