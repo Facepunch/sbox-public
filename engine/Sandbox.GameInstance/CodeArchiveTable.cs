@@ -48,6 +48,16 @@ internal sealed class CodeArchiveTable() : StringTable( "CodeArchive", true )
 		return true;
 	}
 
+	/// <summary>
+	/// True if the host has this exact archive under this name.
+	/// </summary>
+	internal bool Advertises( string name, byte[] archive ) => Entries.GetValueOrDefault( name ) switch
+	{
+		AdvertisedArchive advertised => advertised.Checksum == Crc64.FromBytes( archive ),
+		{ Data: { } data } => Crc64.FromBytes( data ) == Crc64.FromBytes( archive ),
+		_ => false
+	};
+
 	bool IsPending( Entry entry ) => entry.Data is null && Entries.GetValueOrDefault( entry.Name ) == entry;
 
 	internal void OnRequest( RequestCodeArchive request, Connection client, System.Guid id )

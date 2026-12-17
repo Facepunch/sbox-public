@@ -54,6 +54,12 @@ internal struct PackageLoadOptions
 	internal bool IsDependency { get; set; }
 
 	/// <summary>
+	/// Install without compiling the package's code. A joining client takes its code from the host's archives,
+	/// or loads its install when that is the host's build.
+	/// </summary>
+	internal bool SkipCode { get; set; }
+
+	/// <summary>
 	/// Loading progress callbacks
 	/// </summary>
 	internal ILoadingInterface Loading { get; set; }

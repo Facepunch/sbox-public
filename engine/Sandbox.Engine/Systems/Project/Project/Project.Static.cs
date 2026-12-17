@@ -324,6 +324,12 @@ public partial class Project
 
 	private void StartCompilation()
 	{
+		MountGamePaths();
+		pendingCompilation = CompileAsync();
+	}
+
+	internal void MountGamePaths()
+	{
 		NativeEngine.FullFileSystem.AddProjectPath( ConfigFilePath, NativeSearchPath( GetAssetsPath() ) );
 
 		// What the editor's put on disk for it - the cloud assets its own use, and generated files - found from there as
@@ -331,8 +337,6 @@ public partial class Project
 		var sbox = Path.Combine( GetRootPath(), ".sbox" );
 		NativeEngine.FullFileSystem.AddCloudPath( "mod_cloud", Path.Combine( sbox, "cloud" ) );
 		NativeEngine.FullFileSystem.AddCloudPath( "mod_transient", Path.Combine( sbox, "transient" ) );
-
-		pendingCompilation = CompileAsync();
 	}
 
 	internal static Project AddFromFile( string path, bool active = true )

@@ -180,7 +180,7 @@ public class LocalGameResolutionTest
 	}
 
 	/// <summary>
-	/// A listen host advertises its archive. Matching peers keep their assembly and older peers request the host's code.
+	/// Joining clients only compile the host's game, even when a local copy is installed.
 	/// </summary>
 	[TestMethod]
 	[DataRow( 20, false, false )]
@@ -224,9 +224,9 @@ public class LocalGameResolutionTest
 			var connection = new TestConnection( Guid.NewGuid(), isHost: true );
 			Networking.System.Connect( connection );
 
-			LoadCopy( "client", clientDamage );
-			Assert.AreEqual( clientDamage, ReadDamage() );
-			var installedType = dll.TypeLibrary.GetType( "ArchiveProbeWeapon" ).TargetType;
+			var client = LoadCopy( "client", clientDamage );
+			Assert.IsFalse( client.HasCompiler );
+			Assert.IsNull( dll.TypeLibrary.GetType( "ArchiveProbeWeapon" ) );
 			Assert.AreEqual( 0, dll.CodeArchiveTable.Entries.Count );
 
 			dll.InstallNetworkTables( Networking.System );
@@ -242,30 +242,25 @@ public class LocalGameResolutionTest
 			} );
 
 			var loading = dll.LoadNetworkTables( Networking.System );
-			var requests = connection.Messages.Where( m => m.Type == InternalMessageType.Request ).ToArray();
-			Assert.AreEqual( clientDamage == 20 ? 0 : 1, requests.Length );
-			if ( requests.Length > 0 )
-			{
-				var server = new NetworkSystem( "listen host", dll.TypeLibrary );
-				typeof( NetworkSystem ).GetProperty( nameof( NetworkSystem.IsHost ) ).SetValue( server, true );
-				server.AddHandler<RequestCodeArchive>( hostArchives.OnRequest );
-				peer.System = server;
-				peer.State = Connection.ChannelState.Welcome;
-				Deliver( requests.Single(), peer );
+			var request = connection.Messages.Single( m => m.Type == InternalMessageType.Request );
+			var server = new NetworkSystem( "listen host", dll.TypeLibrary );
+			typeof( NetworkSystem ).GetProperty( nameof( NetworkSystem.IsHost ) ).SetValue( server, true );
+			server.AddHandler<RequestCodeArchive>( hostArchives.OnRequest );
+			peer.System = server;
+			peer.State = Connection.ChannelState.Welcome;
+			Deliver( request, peer );
 
-				if ( updateDuringJoin ) SendHotload();
+			if ( updateDuringJoin ) SendHotload();
 
-				var response = peer.Messages.Single( m => m.Type == InternalMessageType.Response );
-				if ( corruptDownload ) response.Raw[^1] ^= 1;
-				Deliver( response, connection );
-			}
+			var response = peer.Messages.Single( m => m.Type == InternalMessageType.Response );
+			if ( corruptDownload ) response.Raw[^1] ^= 1;
+			Deliver( response, connection );
 
 			Assert.AreEqual( !corruptDownload, SyncContext.RunBlocking( loading.WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
 			if ( corruptDownload ) return;
 
 			Assert.AreEqual( updateDuringJoin ? 35 : 20, ReadDamage() );
-			Assert.AreEqual( clientDamage == 20 ? 0 : 1, dll.NetworkCompileGroup.BuildResult.Output?.Count ?? 0 );
-			Assert.AreEqual( clientDamage == 20, installedType == dll.TypeLibrary.GetType( "ArchiveProbeWeapon" ).TargetType );
+			Assert.AreEqual( 1, dll.NetworkCompileGroup.BuildResult.Output.Count );
 			Assert.AreEqual( 1, dll.CodeArchiveTable.Entries.Count );
 
 			if ( clientDamage == 20 )
@@ -318,7 +313,9 @@ public class LocalGameResolutionTest
 				}
 				""" );
 			Project.AddAddonPath( path );
-			Assert.IsTrue( SyncContext.RunBlocking( dll.LoadGamePackageAsync( "local.archiveprobe", GameLoadingFlags.Remote | GameLoadingFlags.Reload, default ) ) );
+			var flags = GameLoadingFlags.Reload;
+			if ( peer == "client" ) flags |= GameLoadingFlags.Remote;
+			Assert.IsTrue( SyncContext.RunBlocking( dll.LoadGamePackageAsync( "local.archiveprobe", flags, default ) ) );
 			return Project.FindByIdent( "local.archiveprobe" );
 		}
 
