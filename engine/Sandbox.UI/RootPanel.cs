@@ -124,6 +124,7 @@ public partial class RootPanel : Panel
 		PanelCommandList.Enabled = false;
 		PanelCommandList.DisposePainter(); // tasks can keep a deleted root alive
 		_recording.Clear();
+		styleRuleUpdates.Clear();
 
 		UISystem.RemoveRoot( this );
 	}

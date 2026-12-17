@@ -54,6 +54,7 @@ internal class PanelInput
 		{
 			state.Active = null;
 			state.DragTarget = null;
+			state.MouseDownEvent = null;
 		}
 	}
 
@@ -457,7 +458,12 @@ internal class PanelInput
 		public Panel Active;
 		public bool Dragged;
 
-		MousePanelEvent MouseDownEvent;
+		/// <summary>
+		/// The press that started the current hold, so the drag watch can see whether a handler stopped it.
+		/// Only set while pressed: its <see cref="PanelEvent.This"/> is the root it bubbled to, which would
+		/// otherwise keep a deleted UI tree and its scene alive.
+		/// </summary>
+		internal MousePanelEvent MouseDownEvent;
 
 		/// <summary>
 		/// Then panel that is potentially being dragged
@@ -502,7 +508,7 @@ internal class PanelInput
 			//
 			// Watch drag - we might have started dragging
 			//
-			if ( Pressed && down && DragTarget != null && mouseMoved && MouseDownEvent.Propagate )
+			if ( Pressed && down && DragTarget != null && mouseMoved && MouseDownEvent is { Propagate: true } )
 			{
 				var delta = StartHoldOffsetLocal - (DragTarget.MousePosition + DragTarget.ScrollOffset);
 
@@ -576,16 +582,14 @@ internal class PanelInput
 			}
 
 			Active = hovered;
+			Dragged = false;
+			DragTarget = null;
+			MouseDownEvent = null;
 
 			UIHost.ClosePopups( hovered );
 
 			if ( Active == null )
-			{
-				// A press over nothing can't drag - clear the last press's target or the drag watch dereferences a null Active
-				Dragged = false;
-				DragTarget = null;
 				return;
-			}
 
 			PressScreenPos = Input.CursorPosition;
 
@@ -593,7 +597,6 @@ internal class PanelInput
 
 			if ( MouseButton == ButtonCode.MouseLeft || MouseButton == ButtonCode.MouseRight )
 			{
-				Dragged = false;
 				DragTarget = Active.FindDragTarget();
 
 				if ( DragTarget != null )
@@ -630,6 +633,8 @@ internal class PanelInput
 				return;
 			}
 
+			MouseDownEvent = null;
+
 			// Pressing can restyle the panel out from under the cursor (a :active scale-down shrinks its hit box),
 			// so the release then lands on whatever is behind it. The cursor barely moving is still a click.
 			var nearPress = Active != null && (Input.CursorPosition - PressScreenPos).Length <= Input.ClickSlop;
@@ -647,10 +652,11 @@ internal class PanelInput
 				Input.ClearDropTarget();
 
 				Dragged = default;
-				DragTarget = default;
 				StartHoldOffsetLocal = default;
 				StartHoldOffsetScreen = default;
 			}
+
+			DragTarget = null;
 
 			if ( Active == null )
 				return;
