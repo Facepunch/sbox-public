@@ -215,7 +215,7 @@ float4 SampleWaterPlanarReflection( float2 uv )
 }
 
 // Keep engine lights, shadows, AO and fog while using the selected water reflection source.
-float4 WaterShade( Material m, CombinerInput input, float3 reflection, float3 capturedReflection, float capturedReflectionWeight, float fresnel, float3 transmitted, float transmittedCoverage, bool underwater )
+float4 WaterShade( Material m, CombinerInput input, float3 reflection, float3 capturedReflection, float capturedReflectionWeight, float fresnel, float3 transmitted, float3 transmittedFog, float transmittedCoverage, bool underwater )
 {
 	// Water starts at two percent reflectance, independent of its surface colour.
 	input.vSpecularColor = float3( 0.02037, 0.02037, 0.02037 );
@@ -246,8 +246,9 @@ float4 WaterShade( Material m, CombinerInput input, float3 reflection, float3 ca
 	}
 
 	float3 indirectSpecular = reflection * selectedFactor;
+	// transmitted is the scene copy; transmittedFog the material's water fog, which no scene atmosphere has touched.
 	// Emissive decals remain visible without scene lights.
-	float4 color = float4( diffuse + directSpecular + indirectSpecular + transmitted + m.Emission, 1 );
+	float4 color = float4( diffuse + directSpecular + indirectSpecular + transmitted + transmittedFog + m.Emission, 1 );
 	if ( g_bWireframeMode )
 		return g_vWireframeColor;
 	if ( ToolsVis::WantsToolsVis() )
@@ -259,12 +260,11 @@ float4 WaterShade( Material m, CombinerInput input, float3 reflection, float3 ca
 	// only to radiance and coverage that do not already contain it; fog is affine (A*C+B).
 	float3 reflectedCapture = capturedReflection * selectedFactor;
 	float3 reflectedCoverage = capturedReflectionWeight * selectedFactor;
-	// The capture's oblique far plane clips what lies under the farthest water, so it holds no fog there.
-	float captured = saturate( 2 - 4 * distance( m.WorldPosition, g_vCameraPositionWs ) / g_flFarPlane );
-	float3 remote = transmitted * captured + reflectedCapture;
-	float3 remoteCoverage = transmittedCoverage * captured + reflectedCoverage;
-	float3 foggedRemote = (RefractionHasSceneFog ? transmitted * captured : 0) + reflectedCapture;
-	float3 foggedCoverage = (RefractionHasSceneFog ? transmittedCoverage * captured : 0) + reflectedCoverage;
+	// The scene copy is the main view's own, so it holds the scene's fog and volumetric fog all the way down.
+	float3 remote = transmitted + reflectedCapture;
+	float3 remoteCoverage = transmittedCoverage + reflectedCoverage;
+	float3 foggedRemote = (RefractionHasSceneFog ? transmitted : 0) + reflectedCapture;
+	float3 foggedCoverage = (RefractionHasSceneFog ? transmittedCoverage : 0) + reflectedCoverage;
 	float3 scatter = Fog::Apply( m.WorldPosition, 0 );
 	float3 transmission = Fog::Apply( m.WorldPosition, 1 ) - scatter;
 	float3 foggedColor = transmission * (color.rgb - foggedRemote)
