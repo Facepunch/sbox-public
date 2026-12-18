@@ -943,6 +943,7 @@
     "menu.settings.dlaa": "DLAA",
     "menu.settings.dlss": "DLSS",
     "menu.settings.dlss_quality": "DLSS Quality",
+    "menu.settings.fsr3_unavailable": "FSR3 isn't available on this device. Choose another option.",
     "menu.settings.dlss_unavailable": "DLSS isn't available on this device. Choose another option.",
     "menu.settings.downloaded_content": "Downloaded content",
     "menu.settings.every_upscaler_renders_to_a_target_that_can_t": "Every upscaler renders to a target that can't be multisampled, so this has no effect while one is on.",

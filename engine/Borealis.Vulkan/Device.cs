@@ -744,7 +744,6 @@ public sealed unsafe partial class Device : IDisposable
 
 		foreach ( var f in v12 ) e12.values[f] = s12.values[f];
 		if ( !options.StorageBufferUpdateAfterBind ) e12.values[VkPhysicalDeviceVulkan12Features.DescriptorBindingStorageBufferUpdateAfterBind] = 0;
-		if ( options.BufferAddresses ) e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] = s12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress];
 
 		ReadOnlySpan<int> v13 =
 		[
@@ -778,6 +777,11 @@ public sealed unsafe partial class Device : IDisposable
 		{
 			if ( deviceExtensions.Contains( name ) && !extensions.Contains( name ) ) extensions.Add( name );
 		}
+
+		// NGX allocates addressable memory when it requests this extension. Enable the Vulkan 1.2 feature
+		// independently of the engine's optional tracking of its own buffer addresses.
+		if ( options.BufferAddresses || extensions.Contains( "VK_KHR_buffer_device_address" ) )
+			e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] = s12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress];
 
 		var fault = new VkPhysicalDeviceFaultFeaturesEXT { sType = VkStructureType.PhysicalDeviceFaultFeaturesExt };
 		if ( deviceExtensions.Contains( "VK_EXT_device_fault" ) )
@@ -937,7 +941,7 @@ public sealed unsafe partial class Device : IDisposable
 		Presentation = extensions.Contains( "VK_KHR_swapchain" );
 		faultReports = extensions.Contains( "VK_EXT_device_fault" );
 		AddressReports = extensions.Contains( "VK_EXT_device_address_binding_report" );
-		BufferAddresses = e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
+		BufferAddresses = options.BufferAddresses && e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
 		memoryBudget = extensions.Contains( "VK_EXT_memory_budget" );
 		calibrate = calibration is null ? null : calibrationKhr ? vk.vkGetCalibratedTimestampsKHR : vk.vkGetCalibratedTimestampsEXT;
 		timestampBits = (int)Math.Min( families[graphics].timestampValidBits, compute >= 0 ? families[compute].timestampValidBits : 64u );

@@ -8,6 +8,8 @@ Mode( Default );
 
 #include "sbox/system.slangh"
 
+float2 g_vFsrOutputSize < Attribute( "FsrOutputSize" ); >;
+
 // The CPU maps user sharpness from 0..1 to FFX attenuation from 2..0.
 float g_flFsrRcasAttenuation < Attribute( "FsrRcasAttenuation" ); Default( 0.2f ); >;
 
@@ -19,15 +21,26 @@ RWTexture2D<float4>	g_tFsrOutput	< Attribute( "FsrOutput" ); >;
 #include "passes/frame/ffx/ffx_a.h"
 
 #define FSR_RCAS_F 1
-AF4 FsrRcasLoadF( ASU2 p ) { return g_tFsrInput.Load( int3( p, 0 ) ); }
-void FsrRcasInputF( inout AF1 r, inout AF1 g, inout AF1 b ) {}
+AF4 FsrRcasLoadF( ASU2 p ) { return g_tFsrInput.Load( int3( clamp( p, 0, int2( g_vFsrOutputSize ) - 1 ), 0 ) ); }
+void FsrRcasInputF( inout AF1 r, inout AF1 g, inout AF1 b )
+{
+	// RCAS expects bounded colour. Map HDR taps in full precision before sharpening.
+	float scale = rcp( 1.0 + max( max( r, g ), max( b, 0.0 ) ) );
+	r = max( r, 0.0 ) * scale;
+	g = max( g, 0.0 ) * scale;
+	b = max( b, 0.0 ) * scale;
+}
 
 #include "passes/frame/ffx/ffx_fsr1.h"
 
 void FsrRcasFilter( int2 pos, AU4 con )
 {
+	if ( any( pos >= int2( g_vFsrOutputSize ) ) ) return;
+
 	AF3 c;
 	FsrRcasF( c.r, c.g, c.b, pos, con );
+	c = saturate( c );
+	FsrSrtmInvF( c );
 	g_tFsrOutput[ pos ] = float4( c, 1.0 );
 }
 

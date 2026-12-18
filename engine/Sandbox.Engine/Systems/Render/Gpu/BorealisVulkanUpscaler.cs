@@ -125,8 +125,10 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	/// Selects render size and jitter before scene rendering. Without temporal history, FSR3 and DLSS fall back to FSR1
 	/// below native resolution and turn off at native resolution.
 	/// </summary>
-	public bool Begin( Vector2Int display, bool allowed, bool temporalAllowed = true )
+	public bool Begin( Vector2Int display, ClearFlags clearFlags, bool temporalAllowed = true )
 	{
+		// Upscalers can replace alpha with opaque colour. Overlays need their original coverage to blend over the world.
+		var allowed = (clearFlags & ClearFlags.Color) != 0;
 		var (mode, scale) = allowed ? Settings() : (Mode.Off, 1.0f);
 		sharpness = allowed ? settingsSharpness : 0;
 		if ( !temporalAllowed && mode is Mode.Fsr3 or Mode.Dlss )
@@ -137,6 +139,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		DisplaySize = display;
 		var render = new Vector2Int( Math.Max( 1, (int)(scale * display.x) ), Math.Max( 1, (int)(scale * display.y) ) );
 
+		if ( mode is not (Mode.Fsr3 or Mode.Dlss) ) failed = null;
 		if ( mode is Mode.Fsr3 or Mode.Dlss && !EnsureTemporal( mode, render, display ) )
 		{
 			if ( mode == Mode.Dlss && !warnedDlss )
@@ -145,7 +148,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 				// An NVIDIA GPU whose DLSS didn't start says why above (Borealis.Vulkan: ...)
 				Log.Warning( TemporalUpscaler.Supports( backend.Device, TemporalUpscalerKind.Dlss )
 					? "DLSS (r_upscaling 4) couldn't start on this system - falling back to no upscaling."
-					: "DLSS (r_upscaling 4) is unavailable on this system (requires an NVIDIA GPU) - falling back to no upscaling." );
+					: "DLSS (r_upscaling 4) is unavailable on this system (requires a DLSS-capable NVIDIA GPU and driver) - falling back to no upscaling." );
 			}
 			else if ( mode == Mode.Fsr3 && !warnedFsr3 )
 			{
@@ -220,9 +223,9 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	bool EnsureTemporal( Mode mode, Vector2Int render, Vector2Int display )
 	{
 		var kind = mode == Mode.Dlss ? TemporalUpscalerKind.Dlss : TemporalUpscalerKind.Fsr3;
+		if ( failed == (kind, render, display) ) return false;
 		if ( temporal is not null && temporal.Kind == kind && temporal.RenderSize == (render.x, render.y) && temporal.DisplaySize == (display.x, display.y) ) return true;
 
-		if ( failed == (kind, render, display) ) return false;
 
 		DropTemporal();
 		TemporalUpscaler.Message ??= ( severity, text ) =>
@@ -326,7 +329,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	/// viewport.
 	/// Temporal upscalers take the vertical field of view in radians.
 	/// </summary>
-	public void Upscale( BorealisVulkanFrame frame, BorealisVulkanView view, Rect displayViewport, in GpuViewConstants upscaledConstants, float zNear, float verticalFov )
+	public void Upscale( BorealisVulkanFrame frame, BorealisVulkanView view, Rect displayViewport, in GpuViewConstants upscaledConstants, float zNear, float zFar, float verticalFov )
 	{
 		var renderViewport = view.Viewport;
 		var color = frame.SceneColor;
@@ -376,7 +379,13 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 
 			case Mode.Fsr3:
 			case Mode.Dlss:
-				if ( !temporalReady || !Temporal( color, zNear, verticalFov ) ) backend.StretchBlit( color, renderViewport, output, displayViewport );
+				if ( !temporalReady || !Temporal( color, zNear, zFar, verticalFov ) )
+				{
+					// DLSS creates its feature on first dispatch. Retire a failed context at the next Begin, after submission.
+					if ( temporalReady ) failed = (temporal.Kind, RenderSize, DisplaySize);
+					else resetHistory = true;
+					backend.StretchBlit( color, renderViewport, output, displayViewport );
+				}
 				break;
 
 			default:
@@ -424,7 +433,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		rcas.DispatchWithAttributes( rcasAttributes, groups.x * 64, groups.y, 1 );
 	}
 
-	bool Temporal( Texture color, float zNear, float verticalFov )
+	bool Temporal( Texture color, float zNear, float zFar, float verticalFov )
 	{
 		// Wall-clock time between dispatches, clamped as native's (a hitch decays the history hard for one frame otherwise)
 		var now = RealTime.NowDouble;
@@ -438,6 +447,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 			Sharpness = sharpness,
 			FrameTimeDeltaMs = delta,
 			CameraNear = zNear,
+			CameraFar = zFar,
 			CameraFovVertical = verticalFov,
 			Reset = resetHistory,
 		};
