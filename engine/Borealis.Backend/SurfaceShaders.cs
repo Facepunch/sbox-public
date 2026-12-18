@@ -253,7 +253,6 @@ public sealed partial class SurfaceShaders : IDisposable
 		["skin"] = "skin.shader",
 		["eyeball"] = "eyeball_surface.shader",
 		["citizen_eye"] = "citizen_eye.shader",
-		["bark"] = null,
 		["terrain_preview"] = "terrain_preview.shader",
 		["water_simple"] = "water_simple.shader",
 		["terrain"] = "terrain_surface.shader",
@@ -1170,8 +1169,9 @@ internal sealed class SurfaceProgram : IDisposable
 
 	// Generic pipelines asked for and not linked yet (LinkGeneric), under the pipelines' lock: what to link once their parts
 	// are made; null for one that never links at once
-	readonly Dictionary<PipelineKey, GraphicsPipelineInfo?> unlinked = new();
-	readonly Dictionary<ImmediateKey, GraphicsPipelineInfo?> unlinkedImmediate = new();
+	readonly record struct PendingLink( GraphicsPipelineInfo? Info, bool Predicted );
+	readonly Dictionary<PipelineKey, PendingLink> unlinked = new();
+	readonly Dictionary<ImmediateKey, PendingLink> unlinkedImmediate = new();
 
 	/// <summary>The pipelines draws asked this program for, for tests.</summary>
 	internal int PipelineCount => pipelines.Count;
@@ -1816,8 +1816,8 @@ internal sealed class SurfaceProgram : IDisposable
 			else
 			{
 				pipelines[key] = made;
-				Prewarmed++;
-				AheadGeneric( key, r.Pass, r.Layout, r.VertexConstants, r.PixelConstants, r.State, r.Ids, r.OpaqueFade, r.DepthEqual, normals );
+				AheadGeneric( key, r.Pass, r.Layout, r.VertexConstants, r.PixelConstants, r.State, r.Ids, r.OpaqueFade, r.DepthEqual, normals, predicted: true );
+				Interlocked.Increment( ref Prewarmed );
 			}
 		}
 	}
@@ -1875,14 +1875,14 @@ internal sealed class SurfaceProgram : IDisposable
 	}
 
 	/// <summary>A generic pipeline (<see cref="LinkGeneric"/>), left out of the manifest. Under the pipelines' lock.</summary>
-	PipelineHandle GenericPipeline( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals )
+	PipelineHandle GenericPipeline( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals, bool predicted = false )
 	{
 		if ( disposed ) return default;
 		return LinkGeneric( pipelines, unlinked, key, () =>
 		{
 			var info = Info( pass, layout, key.Color, key.Depth, key.Samples, vertexConstants, pixelConstants, state, ids, opaqueFade, depthEqual, normals, key.Stencil, generic: true );
 			return info with { FragmentWave32 = key.FragmentWave32, MadeOnBuilders = false, Name = $"{info.Name} generic" };
-		} );
+		}, predicted );
 	}
 
 	/// <summary>
@@ -1890,17 +1890,26 @@ internal sealed class SurfaceProgram : IDisposable
 	/// none until its parts are made, which <see cref="PrepareParts"/> queues as the program's materials load (and this, if
 	/// nothing did). None ever for one that can't fast-link. Under the pipelines' lock.
 	/// </summary>
-	PipelineHandle LinkGeneric<TKey>( IDictionary<TKey, PipelineHandle> made, Dictionary<TKey, GraphicsPipelineInfo?> waiting, TKey key, Func<GraphicsPipelineInfo> describe )
+	PipelineHandle LinkGeneric<TKey>( IDictionary<TKey, PipelineHandle> made, Dictionary<TKey, PendingLink> waiting, TKey key, Func<GraphicsPipelineInfo> describe, bool predicted = false )
 	{
-		if ( !waiting.TryGetValue( key, out var info ) )
+		var first = !waiting.TryGetValue( key, out var pending );
+		if ( first )
 		{
 			var described = describe();
-			info = device.Gpu.FastLinks( described ) ? described : null;
-			waiting[key] = info;
-			if ( info is { } queue && !device.Gpu.LinksAtOnce( queue ) ) device.Gpu.QueueFallbackParts( queue );
+			waiting[key] = pending = new PendingLink( device.Gpu.FastLinks( described ) ? described : null, predicted );
 		}
 
-		if ( info is not { } ready || !device.Gpu.LinksAtOnce( ready ) ) return default;
+		if ( pending.Info is not { } ready ) return default;
+		if ( !device.Gpu.LinksAtOnce( ready ) )
+		{
+			// The first draw promotes replay work even when a builder already owns the parts.
+			if ( first || pending.Predicted && !predicted )
+			{
+				if ( !first ) waiting[key] = pending with { Predicted = false };
+				device.Gpu.QueueFallbackParts( ready, predicted );
+			}
+			return default;
+		}
 		waiting.Remove( key );
 		PipelineHandle pipeline;
 		using ( Zones.PipelineCreate.Start() ) pipeline = device.Gpu.CreateGraphicsPipeline( ready );
@@ -1912,7 +1921,7 @@ internal sealed class SurfaceProgram : IDisposable
 	/// Links (or queues the parts of) the generic fallback shared across specialization values when the pass supports it.
 	/// The caller holds the pipelines lock.
 	/// </summary>
-	void AheadGeneric( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals )
+	void AheadGeneric( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals, bool predicted = false )
 	{
 		if ( !device.Surfaces.GenericDraws || disposed ) return;
 		var pixelStage = pass.Pixel.IsValid ? pass.Pass.Pixel : null;
@@ -1925,7 +1934,7 @@ internal sealed class SurfaceProgram : IDisposable
 		if ( vertex is null || pixelStage is not null && pixel is null ) return;
 
 		var generic = key with { Constants = BackendContext.GenericKey( perPixel, opaqueFade, skybox ), Features = 0, Generic = true };
-		if ( !pipelines.ContainsKey( generic ) ) GenericPipeline( generic, pass, layout, vertex, pixel, state, ids, opaqueFade, depthEqual, normals );
+		if ( !pipelines.ContainsKey( generic ) ) GenericPipeline( generic, pass, layout, vertex, pixel, state, ids, opaqueFade, depthEqual, normals, predicted );
 
 		static bool Has( SpecializationConstant[] constants, uint id )
 		{

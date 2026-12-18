@@ -761,6 +761,44 @@ public class SurfaceTests : GpuTest
 		}
 	}
 
+	[TestMethod]
+	public void ReplayFallbackOnlyBlocksOnceDrawn()
+	{
+		if ( !Device.Capabilities.PipelineLibraries ) Assert.Inconclusive( "Requires pipeline libraries" );
+		var rock = Compiler().CompileSurface( Path.Combine( Surfaces, "rock.shader" ) );
+		using var backend = new BackendDevice( Device );
+		backend.Surfaces.GenericDraws = true;
+		using var program = new SurfaceProgram( backend, rock );
+		var pass = program.Pass( ShaderPasses.Forward );
+		var vertex = BackendContext.GenericConstants( pass.Pass.Vertex, false, false, false );
+		var pixel = BackendContext.GenericConstants( pass.Pass.Pixel, false, false, false );
+		var request = new SurfacePipelineManifest.Request( pass, backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1,
+			null, null, 42, SurfaceRenderState.Opaque, false, false, false, false );
+		var info = program.Info( pass, request.Layout, request.Color, request.Depth, 1, vertex, pixel, request.State, false, false, false, false, generic: true );
+		if ( !Device.FastLinks( info ) ) Assert.Inconclusive( "Requires fast linking" );
+
+		var timeout = TimeSpan.FromSeconds( 60 );
+		Device.HoldBuilders = true;
+		try
+		{
+			program.Prewarm( [request] );
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => System.Threading.Volatile.Read( ref program.Prewarmed ) == 1, timeout ) );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+			for ( int i = 0; i < 2; i++ )
+			{
+				var draw = program.Pipeline( pass, request.Layout, request.Color, request.Depth, 1, vertex, pixel,
+					BackendContext.GenericKey( false, false, false ), request.State, generic: true );
+				Assert.IsFalse( draw.IsValid );
+				Assert.AreEqual( 1, Device.FallbackPartsPending );
+			}
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+			Assert.IsTrue( Device.WaitForPendingPipelines( timeout ) );
+		}
+	}
+
 	/// <summary>
 	/// The surface pipeline manifest (<see cref="SurfacePipelineManifest"/>): a pipeline a draw made is recorded by what asked
 	/// for it, saved, read back by the next run and made ahead on a worker once the program compiles, so the same request

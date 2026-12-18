@@ -31,6 +31,8 @@ public sealed unsafe partial class Device
 	// Fallbacks can also use the builders reserved from ahead work.
 	readonly Queue<(GraphicsPipelineInfo Info, PipelineParts Parts, string Line)> fallbackQueue = new();
 	int buildingFallback;
+	bool fallbackTurn;
+	int requestedPartsInFlight;
 
 	/// <summary>Whether a deferred pipeline's fragment part is made on a builder of its own (<c>BOREALIS_SPLIT_PARTS=0</c> turns it off, to compare).</summary>
 	static readonly bool splitParts = Environment.GetEnvironmentVariable( "BOREALIS_SPLIT_PARTS" ) != "0";
@@ -242,7 +244,7 @@ public sealed unsafe partial class Device
 	{
 		get
 		{
-			lock ( buildQueue ) return fallbackQueue.Count + buildingFallback;
+			lock ( buildQueue ) return fallbackQueue.Count + buildingFallback + Volatile.Read( ref requestedPartsInFlight );
 		}
 	}
 
@@ -755,6 +757,11 @@ public sealed unsafe partial class Device
 
 	/// <summary>Called as a builder takes work, under the queues' lock: true for a pipeline a draw asked for, false for a part. For tests.</summary>
 	internal Action<bool, string> BuilderTook { get; set; }
+	internal Action<PipelineParts> BeforePartBuild { get; set; }
+	internal bool FallbackQueueIdle
+	{
+		get { lock ( buildQueue ) return fallbackQueue.Count + buildingFallback == 0; }
+	}
 
 	// Builders making parts ahead (the manifest's, guesses), and how many are kept for what draws wait for
 	int buildingAhead;
@@ -841,7 +848,7 @@ public sealed unsafe partial class Device
 			var oldest = activeBuilds.Count == 0 ? default : activeBuilds.Values.MinBy( job => job.Started );
 			var age = activeBuilds.Count == 0 ? "none" : $"{oldest.Name ?? "unnamed"} ({Environment.TickCount64 - oldest.Started} ms)";
 			return $"draws={buildQueue.Count + buildingDeferred}, split={urgentQueue.Count}, compute={computeQueuedPending.Count}, " +
-				$"fallback={fallbackQueue.Count + buildingFallback}, queued ahead={prepareQueue.Count}, speculative={speculativeQueue.Count}, " +
+				$"fallback={FallbackPartsPending}, queued ahead={prepareQueue.Count}, speculative={speculativeQueue.Count}, " +
 				$"active={building}, finished={buildsFinished}, oldest={age}";
 		}
 	}
@@ -867,8 +874,10 @@ public sealed unsafe partial class Device
 				isJob = TakeDeferred( out job );
 				if ( isJob ) DeferredTaken?.Invoke( job.Handle );
 				var urgent = !isJob && urgentQueue.TryDequeue( out prepare );
-				var compute = !isJob && !urgent && buildingAhead < AheadLimit && computeWarmupQueue.TryDequeue( out prepare );
+				// Start the first dispatch promptly, then alternate while both queues have work.
+				var compute = !isJob && !urgent && !fallbackTurn && buildingAhead < AheadLimit && computeWarmupQueue.TryDequeue( out prepare );
 				fallback = !isJob && !urgent && !compute && fallbackQueue.TryDequeue( out prepare );
+				if ( compute || fallback ) fallbackTurn = compute && fallbackQueue.Count > 0;
 				ahead = !urgent && !isJob && !fallback;
 				if ( ahead && !compute && !prepareQueue.TryDequeue( out prepare, out _ ) )
 				{
@@ -891,7 +900,7 @@ public sealed unsafe partial class Device
 				if ( isJob ) madeDeferred = MakeDeferred( job.Handle, job.Info, job.Layout, job.Requested );
 				else if ( prepare.Parts == PipelinePartManifest.Compute ) MakeComputeAhead( prepare.Info, prepare.Line );
 				else if ( prepare.Parts == WholeAhead ) MakeWholeAhead( prepare.Info );
-				else PrepareParts( prepare.Info, prepare.Parts, guess );
+				else PrepareParts( prepare.Info, prepare.Parts, guess, fallback );
 			}
 			catch ( Exception e ) when ( e is GpuException or InvalidOperationException or ArgumentException )
 			{
@@ -1001,6 +1010,7 @@ public sealed unsafe partial class Device
 			computeWarmupQueue.Clear();
 			buildQueue.Clear();
 			fallbackQueue.Clear();
+			fallbackTurn = false;
 			prepareQueue.Clear();
 			speculativeQueue.Clear();
 			computeQueuedPending.Clear();
