@@ -83,4 +83,42 @@ public class SceneModelAnimationInstanceTests
 			world.Delete();
 		}
 	}
+
+	/// <summary>
+	/// A reload of its model puts the scene model on a new instance (native's in-place rebuild breaks the pose): what was set
+	/// on the old one carries over, and it keeps animating.
+	/// </summary>
+	[TestMethod]
+	public void ModelReloadKeepsSettings()
+	{
+		var world = new SceneWorld();
+		try
+		{
+			var model = new SceneModel( world, Human, Placement );
+			PlaySequence( model );
+			model.PlaybackRate = 0.5f;
+			model.LowDetailAnimation = true;
+			var graph = model.AnimationGraph;
+
+			// What Model.OnReloaded does for its scene objects, without dropping the shared model's cached data
+			SceneObject.ModelReloaded( Human );
+
+			Assert.IsFalse( model.UseAnimGraph );
+			Assert.AreEqual( 0.5f, model.PlaybackRate );
+			Assert.IsTrue( model.LowDetailAnimation );
+			Assert.AreEqual( graph, model.AnimationGraph );
+			Assert.AreEqual( "Jump_Standing", model.CurrentSequence.Name );
+
+			var hand = Human.Bones.GetBone( "hand_R" ).Index;
+			var start = model.GetBoneWorldTransform( hand );
+			for ( int frame = 0; frame < 10; frame++ ) model.Update( 1.0f / 30.0f );
+			Assert.IsTrue( model.GetBoneWorldTransform( hand ).Position.Distance( start.Position ) > 0.1f, "animates after the reload" );
+
+			model.Delete();
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
 }
