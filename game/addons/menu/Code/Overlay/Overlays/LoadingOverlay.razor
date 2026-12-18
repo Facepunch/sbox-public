@@ -307,10 +307,15 @@
 
     void TickSegments()
     {
-        var was = _segments;
-        _segments = ShowBar
-            ? Segments().Select( ( x, i ) => x with { Shown = Ease( i < was.Count ? was[i].Shown : null, x.Download.Fraction ).Value } ).ToList()
-            : [];
+        if ( ShowBar )
+        {
+            var was = _segments;
+            _segments = Segments().Select( ( x, i ) => x with { Shown = Ease( i < was.Count ? was[i].Shown : null, x.Download.Fraction ).Value } ).ToList();
+        }
+        else
+        {
+            _segments.Clear();
+        }
     }
 
     /// <summary>
