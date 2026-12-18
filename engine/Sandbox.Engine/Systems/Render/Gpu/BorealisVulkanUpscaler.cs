@@ -118,7 +118,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	Texture output, intermediate, depth, motionVectors, temporalDepth;
 	RenderTarget depthTarget, motionTarget, temporalDepthTarget;
 	static Material motionMaterial;
-	ComputeShader easu, rcas;
+	static ComputeShader easu, rcas;
 	RenderAttributes easuAttributes, rcasAttributes, depthAttributes;
 
 	/// <summary>
@@ -277,8 +277,6 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		if ( Active == Mode.Fsr1 )
 		{
 			intermediate = Target( intermediate, DisplaySize, ImageFormat.RGBA16161616F, "Borealis.Vulkan FSR1 EASU" );
-			easu ??= new ComputeShader( "shaders/passes/frame/fsr1_easu.shader" );
-			rcas ??= new ComputeShader( "shaders/passes/frame/fsr1_rcas.shader" );
 			easuAttributes ??= RenderAttributes.CreateManaged();
 			rcasAttributes ??= RenderAttributes.CreateManaged();
 		}
@@ -403,6 +401,8 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	/// <summary>Make the materials upscaling draws with, on the main thread at startup: frames draw on the render thread.</summary>
 	internal static void WarmUp()
 	{
+		easu ??= new ComputeShader( "shaders/passes/frame/fsr1_easu.shader" );
+		rcas ??= new ComputeShader( "shaders/passes/frame/fsr1_rcas.shader" );
 		_ = DepthResolve;
 		motionMaterial ??= Material.FromShader( "shaders/passes/frame/motion_vectors.shader" );
 	}

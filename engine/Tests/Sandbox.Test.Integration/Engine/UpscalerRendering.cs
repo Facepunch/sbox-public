@@ -36,6 +36,7 @@ public class UpscalerRendering
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
+		BorealisVulkanUpscaler.WarmUp();
 		var previousBackend = RenderBackend.Default;
 		var previousMode = ConVarSystem.Find( "r_upscaling" ).Value;
 		var previousScale = ConVarSystem.Find( "r_render_scale" ).Value;
