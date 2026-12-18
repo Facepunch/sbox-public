@@ -16,16 +16,41 @@ internal static class WorkshopAddons
 	/// </summary>
 	internal static async Task<Storage.QueryItem[]> GetEnabledAddonsAsync( string gameIdent, CancellationToken token = default )
 	{
-		var result = await new Storage.Query
-		{
-			SubscribedOnly = true,
-			TagsRequired = { "addon", $"target_ident:{gameIdent}" }
-		}.Run( token );
+		// Filter tags after the query so IDs from failed pages keep their subscription order.
+		var result = await new Storage.Query { SubscribedOnly = true }.Run( token );
+		var addons = await SelectAddonsAsync( result, gameIdent, id => Storage.IsSubscribed( id ) && IsAddonEnabled( gameIdent, id ),
+			Storage.ReadInstallInfoAsync, token );
+		await Storage.PrefetchInstallDetailsAsync( addons, token );
+		return addons;
+	}
 
+	internal static async Task<Storage.QueryItem[]> SelectAddonsAsync( Storage.QueryResult result, string gameIdent,
+		Func<ulong, bool> enabled, Func<ulong, CancellationToken, Task<Storage.InstallInfo>> readInstall, CancellationToken token )
+	{
+		if ( result.Failed )
+			Log.Warning( "Steam couldn't return all Workshop subscriptions. Checking installed addon metadata for missing details." );
+
+		var target = $"target_ident:{gameIdent}";
 		var addons = new List<Storage.QueryItem>();
 		foreach ( var item in result.Items )
 		{
-			if ( !IsAddonEnabled( gameIdent, item.Id ) ) continue;
+			token.ThrowIfCancellationRequested();
+			if ( item.Banned ) continue;
+			if ( result.FailedIds?.Contains( item.Id ) == true && string.IsNullOrEmpty( item.Title ) )
+			{
+				if ( !enabled( item.Id ) ) continue;
+				var folder = Storage.AddonDownloads.LocalFolder( await readInstall( item.Id, token ) );
+				if ( folder is null ) continue;
+
+				var metadata = await Task.Run( () => WorkshopItemMetaData.Read( folder ), token );
+				if ( metadata is not { } local || !IsAddonMetadataForGame( local, gameIdent ) ) continue;
+				if ( local.WorkshopId != 0 && local.WorkshopId != item.Id ) continue;
+				addons.Add( new Storage.QueryItem { Id = item.Id, Title = local.Title ?? $"Workshop item {item.Id}", InstalledAddonFolder = folder } );
+				continue;
+			}
+
+			if ( !item.Tags.Contains( target, StringComparer.OrdinalIgnoreCase ) ||
+				!item.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase ) || !enabled( item.Id ) ) continue;
 
 			// Validate the item itself; addons have no backend package to look up.
 			if ( !IsAddonForGame( item, gameIdent ) )
@@ -37,7 +62,6 @@ internal static class WorkshopAddons
 			addons.Add( item );
 		}
 
-		await Storage.PrefetchInstallDetailsAsync( addons, token );
 		return addons.ToArray();
 	}
 

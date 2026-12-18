@@ -13,13 +13,63 @@ namespace ScriptingTests;
 public partial class ScriptLoadingTests
 {
 	[TestMethod]
+	public void WorkshopStartupRecoversOnlyMissingDetailsFromFailedPages()
+	{
+		var folder = Directory.CreateTempSubdirectory( "sbox-workshop-recovery-" ).FullName;
+		try
+		{
+			var metadata = Json.Serialize( new WorkshopItemMetaData { Title = "Installed", TypeName = "addon", Meta = "{\"ParentPackage\":\"org.game\"}" } );
+			File.WriteAllText( Path.Combine( folder, WorkshopItemMetaData.FileName ), metadata );
+			var result = new Storage.QueryResult
+			{
+				Failed = true,
+				FailedIds = [2, 3, 4, 5],
+				Items = [
+					new() { Id = 1 }, // Omitted on a successful page
+					new() { Id = 2 },
+					new() { Id = 3, Banned = true },
+					new() { Id = 4 }, // Disabled
+					new() { Id = 5 }, // Updating
+					new() { Id = 6, Title = "Online", Tags = ["addon", "target_ident:org.game"], Metadata = metadata }
+				]
+			};
+			Task<Storage.InstallInfo> ReadInstall( ulong id, CancellationToken token )
+			{
+				Assert.IsTrue( id is 2 or 5 );
+				var state = Storage.ItemState.Installed;
+				if ( id == 5 ) state |= Storage.ItemState.Downloading;
+				return Task.FromResult( new Storage.InstallInfo { State = state, InstallFolder = folder } );
+			}
+
+			AsyncPump.RunSynchronously( async () =>
+			{
+				var addons = await WorkshopAddons.SelectAddonsAsync( result, "org.game", id => id != 4, ReadInstall, default );
+				Assert.AreEqual( 2, addons.Length );
+				Assert.AreEqual( 2UL, addons[0].Id );
+				Assert.AreEqual( "Installed", addons[0].Title );
+				Assert.AreEqual( 6UL, addons[1].Id );
+				Assert.IsNull( addons[1].InstalledAddonFolder );
+				using var mount = await WorkshopFileSystem.OpenAddonAsync( addons[0], new Storage.AddonDownloads(), default );
+				Assert.IsTrue( WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, "org.game" ) );
+
+				var other = await WorkshopAddons.SelectAddonsAsync( result, "org.other", id => id != 4, ReadInstall, default );
+				Assert.AreEqual( 0, other.Length );
+			} );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
 	public void WorkshopClientRejectsCachedFolderAfterFailedUpdate()
 	{
 		const string cached = "older-version";
 		const string failure = "Download stalled";
-		Assert.IsNull( Storage.MountableFolder( cached, failure, client: true ) );
-		Assert.AreEqual( cached, Storage.MountableFolder( cached, null, client: true ) );
-		Assert.AreEqual( cached, Storage.MountableFolder( cached, failure, client: false ) );
+		Assert.IsNull( Storage.MountableFolder( cached, failure, requiredByServer: true ) );
+		Assert.AreEqual( cached, Storage.MountableFolder( cached, null, requiredByServer: true ) );
+		Assert.AreEqual( cached, Storage.MountableFolder( cached, failure, requiredByServer: false ) );
 	}
 
 	[TestMethod]

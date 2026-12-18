@@ -86,6 +86,7 @@ internal class ServerPackages
 				var o = new PackageLoadOptions
 				{
 					PackageIdent = ident,
+					RequiredByServer = Networking.IsClient && Current.StringTable.Entries.ContainsKey( ident ),
 					ContextTag = "game",
 					Loading = loading,
 					CancellationToken = token,

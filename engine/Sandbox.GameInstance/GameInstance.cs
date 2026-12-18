@@ -250,6 +250,7 @@ internal class GameInstance : IGameInstance
 			PackageIdent = identWithVersion,
 			Package = _package,
 			SkipCode = joining,
+			RequiredByServer = joining,
 			ReloadResources = !joining,
 			ContextTag = "gamemenu",
 			CancellationToken = token,

@@ -9,16 +9,15 @@ public static partial class Storage
 {
 	// Steam can leave the old folder in place on a failed update. A client must fail
 	// the install so the join stops before mounting that copy or running scripts.
-	internal static string MountableFolder( string folder, string error, bool client )
-		=> client && error is not null ? null : folder;
+	internal static string MountableFolder( string folder, string error, bool requiredByServer )
+		=> requiredByServer && error is not null ? null : folder;
 
 	/// <summary>
 	/// Installs Workshop content with shared loading progress and download diagnostics.
 	/// </summary>
-	internal static async Task<string> InstallContentAsync( ulong id, string title, ILoadingInterface loading, CancellationToken token, bool prefetch = false, string ident = null, AddonDownloads addons = null )
+	internal static async Task<string> InstallContentAsync( ulong id, string title, ILoadingInterface loading, CancellationToken token, bool prefetch = false, string ident = null, AddonDownloads addons = null, bool requiredByServer = false )
 	{
 		using var textureDownload = TextureWebStreaming.BeginDownload();
-		var client = Networking.IsClient && !prefetch && addons is null;
 		ident ??= id.ToString( System.Globalization.CultureInfo.InvariantCulture );
 		var progress = LoadingProgress.Create( $"Downloading '{title}'" );
 
@@ -126,7 +125,7 @@ public static partial class Storage
 		else
 			Api.Activity.CurrentLoad?.Downloaded( 0, 0, 0 );
 
-		folder = MountableFolder( folder, error, client );
+		folder = MountableFolder( folder, error, requiredByServer );
 		if ( folder is null )
 		{
 			Log.Warning( $"Couldn't install workshop item {id} for {ident}" );

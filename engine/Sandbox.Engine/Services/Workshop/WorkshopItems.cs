@@ -57,10 +57,10 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Mounts an item under its Workshop title, so its download shows what it is.
 	/// </summary>
-	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token )
+	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token, bool requiredByServer = false )
 	{
 		var title = (await Storage.GetItemAsync( id, token ))?.Title ?? $"Workshop item {id}";
-		return await WorkshopFileSystem.OpenAsync( id, title, token );
+		return await WorkshopFileSystem.OpenAsync( id, title, token, requiredByServer: requiredByServer );
 	}
 
 	/// <summary>
@@ -439,7 +439,7 @@ internal sealed class WorkshopItems
 			else if ( addons is not null )
 				mount = await WorkshopFileSystem.OpenAddonAsync( addon, addons, token );
 			else
-				mount = await OpenAsync( id, token );
+				mount = await OpenAsync( id, token, requiredByServer: Networking.IsClient );
 			token.ThrowIfCancellationRequested();
 			var validContent = item.TypeName == "addon"
 				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )

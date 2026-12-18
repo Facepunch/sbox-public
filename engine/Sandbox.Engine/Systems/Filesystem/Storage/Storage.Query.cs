@@ -162,6 +162,7 @@ public static partial class Storage
 			var found = details.Items.ToDictionary( item => item.Id );
 			var result = AccountResults( localIds.Select( id => found.GetValueOrDefault( id ) ?? new QueryItem { Id = id } ), localIds );
 			result.Failed = details.Failed;
+			result.FailedIds = details.FailedIds;
 			return result;
 		}
 
@@ -314,6 +315,7 @@ public static partial class Storage
 		/// True when Steam could not complete the request.
 		/// </summary>
 		public bool Failed { get; internal set; }
+		internal HashSet<ulong> FailedIds { get; set; }
 
 		internal Query SourceQuery;
 		internal Func<CancellationToken, Task<QueryResult>> NextUserPage;

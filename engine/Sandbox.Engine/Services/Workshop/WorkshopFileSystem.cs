@@ -70,9 +70,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	/// <summary>
 	/// Downloads and mounts an item, or acquires the mount already used by another loader.
 	/// </summary>
-	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, string ident = null )
+	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, string ident = null, bool requiredByServer = false )
 	{
-		return OpenAsync( id, title, () => Storage.InstallContentAsync( id, title, loading, token, ident: ident ),
+		return OpenAsync( id, title, () => Storage.InstallContentAsync( id, title, loading, token, ident: ident, requiredByServer: requiredByServer ),
 			async () => (await Storage.GetItemAsync( id, token ))?.Metadata, token );
 	}
 
@@ -80,6 +80,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	// can use it without another round trip to Steam.
 	internal static Task<WorkshopFileSystem> OpenAddonAsync( Storage.QueryItem addon, Storage.AddonDownloads downloads, CancellationToken token )
 	{
+		if ( addon.InstalledAddonFolder is { } folder )
+			return OpenInstalledAsync( addon.Id, folder, token );
+
 		return OpenAsync( addon.Id, addon.Title, () => Storage.InstallContentAsync( addon.Id, addon.Title, null, token, addons: downloads ),
 			() => Task.FromResult( addon.Metadata ), token );
 	}

@@ -59,6 +59,9 @@ internal struct PackageLoadOptions
 	/// </summary>
 	internal bool SkipCode { get; set; }
 
+	/// <summary>Fail the mount if Steam couldn't update content required by the server.</summary>
+	internal bool RequiredByServer { get; set; }
+
 	/// <summary>
 	/// Loading progress callbacks
 	/// </summary>

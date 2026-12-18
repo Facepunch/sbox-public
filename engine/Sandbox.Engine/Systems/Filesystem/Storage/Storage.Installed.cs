@@ -135,7 +135,7 @@ public static partial class Storage
 	// with client shutdown, leaving download state and callbacks on the calling thread.
 	static readonly object installReadLock = new();
 
-	static async Task<InstallInfo> ReadInstallInfoAsync( ulong id, CancellationToken token )
+	internal static async Task<InstallInfo> ReadInstallInfoAsync( ulong id, CancellationToken token )
 	{
 		token.ThrowIfCancellationRequested();
 		if ( Application.IsDedicatedServer || !SteamClient.IsValid || SynchronizationContext.Current is null )
@@ -266,7 +266,7 @@ public static partial class Storage
 		if ( addons.Count == 0 || !IsSteamOnline() ) return;
 
 		var oldest = WorkshopItemCache.OldestResponse( OutdatedCheckAge );
-		var ids = addons.Where( x => ItemsById.Find( x.Id, oldest ) is null ).Select( x => x.Id ).ToArray();
+		var ids = addons.Where( x => x.InstalledAddonFolder is null && ItemsById.Find( x.Id, oldest ) is null ).Select( x => x.Id ).ToArray();
 		if ( ids.Length == 0 ) return;
 
 		try
