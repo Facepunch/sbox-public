@@ -1509,7 +1509,12 @@ internal sealed class SurfaceProgram : IDisposable
 			if ( !ids ) info.VertexBuffers[1] = new VertexBufferLayout( 0, VertexStepRate.Instance );
 			if ( tools != ToolsPass.None ) ToolsViewStage.Apply( device.Shaders, ref info, tools, ToolsViews.ShaderColor( Compiled.Name ) );
 
-			if ( generic ) return LinkGeneric( immediatePipelines, unlinkedImmediate, key, () => info with { MadeOnBuilders = false, Name = $"{info.Name} generic" } );
+			if ( generic )
+			{
+				// Capture only on a generic miss, not on every pipeline lookup.
+				var fallback = info;
+				return LinkGeneric( immediatePipelines, unlinkedImmediate, key, () => fallback with { MadeOnBuilders = false, Name = $"{fallback.Name} generic" } );
+			}
 
 			using ( Zones.PipelineCreate.Start() ) made = device.Gpu.CreateGraphicsPipeline( info );
 			immediatePipelines[key] = made;
