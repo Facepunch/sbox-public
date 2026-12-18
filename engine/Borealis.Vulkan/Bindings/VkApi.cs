@@ -61,7 +61,11 @@ internal static unsafe class VkLoader
 	{
 		yield return name;
 		yield return Path.Combine( AppContext.BaseDirectory, name );
-		if ( OperatingSystem.IsMacOS() ) yield return Path.Combine( AppContext.BaseDirectory, "bin", "osxarm64", name );
+		if ( OperatingSystem.IsMacOS() )
+		{
+			yield return Path.Combine( AppContext.BaseDirectory, "bin", "osxarm64", name );
+			yield return Path.Combine( AppContext.BaseDirectory, "..", "osxarm64", name );
+		}
 	}
 
 	/// <summary><c>vkGetInstanceProcAddr</c> itself, for libraries that load Vulkan from it.</summary>
