@@ -12,7 +12,7 @@ namespace EngineTests;
 [TestClass, DoNotParallelize]
 public unsafe class WindowInputTests
 {
-	static bool relative, failCapture;
+	static bool relative, failCapture, failShow;
 	static int screensaverDisables, screensaverEnables;
 	static int creates, destroys, shows, hides, overrideCalls, stops, starts;
 	static IntPtr relativeWindow, textWindow, selected;
@@ -97,9 +97,36 @@ public unsafe class WindowInputTests
 		SetActivation( true );
 		WindowInput.OnEditorGameFocusChange( 20, true );
 		failCapture = true;
-		WindowInput.SetRelativeMouseMode( true );
+		InputRouter.UpdateMouseCapture( true );
 		Assert.IsFalse( WindowInput.GetRelativeMouseMode() );
+		Assert.IsTrue( InputRouter.MouseCursorVisible );
 		Assert.AreEqual( 0, overrideCalls );
+
+		failCapture = false;
+		InputRouter.UpdateMouseCapture( true );
+		Assert.IsFalse( InputRouter.MouseCursorVisible );
+		warp = default;
+		failCapture = true;
+		InputRouter.UpdateMouseCapture( false );
+		Assert.IsFalse( InputRouter.MouseCursorVisible );
+		Assert.AreEqual( 0, warp.Item1 );
+		failCapture = false;
+		InputRouter.UpdateMouseCapture( false );
+		Assert.IsTrue( InputRouter.MouseCursorVisible );
+		Assert.AreEqual( 20, warp.Item1 );
+	} );
+
+	[TestMethod]
+	public void FailedShowRetriesTheSameCursor() => WithInput( () =>
+	{
+		SdlCursors.SetCursor( "none" );
+		failShow = true;
+		SdlCursors.SetCursor( "arrow" );
+		var before = shows;
+		failShow = false;
+		SdlCursors.SetCursor( "arrow" );
+		SdlCursors.SetCursor( "arrow" );
+		Assert.AreEqual( before + 1, shows );
 	} );
 
 	[TestMethod]
@@ -298,7 +325,7 @@ public unsafe class WindowInputTests
 			PanelWindows.SkipNextCaptureDelta = false;
 			surfacesDestroyed = 0;
 			failColor = false;
-			relative = failCapture = false;
+			relative = failCapture = failShow = false;
 			creates = destroys = shows = hides = overrideCalls = stops = starts = 0;
 			WindowInput.Initialize();
 			WindowInput.SetEditorMainWindow( 10 );
@@ -360,7 +387,7 @@ public unsafe class WindowInputTests
 	[UnmanagedCallersOnly] static nint CreateCursor( int type ) { creates++; return (IntPtr)(100 + type); }
 	[UnmanagedCallersOnly] static void DestroyCursor( nint cursor ) => destroys++;
 	[UnmanagedCallersOnly] static byte SetCursor( nint cursor ) { selected = cursor; return 1; }
-	[UnmanagedCallersOnly] static byte Show() { shows++; return 1; }
+	[UnmanagedCallersOnly] static byte Show() { shows++; return failShow ? (byte)0 : (byte)1; }
 	[UnmanagedCallersOnly] static byte Hide() { hides++; return 1; }
 	[UnmanagedCallersOnly] static byte GetRelative( nint window ) => relative && relativeWindow == window ? (byte)1 : (byte)0;
 	[UnmanagedCallersOnly] static byte SetRelative( nint window, byte value ) { if ( failCapture ) return 0; relativeWindow = window; relative = value != 0; return 1; }

@@ -27,7 +27,7 @@ public class TextInputBlockTests
 		var context = new InputContext { TargetUISystem = surface.System };
 
 		context.IN_Button( true, opener, opener, false, default );
-		context.UpdateInputFromUI( InputContext.InputState.UI, panel, false, InputContext.InputState.UI, panel );
+		context.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
 
 		context.IN_Text( "y" );
 		context.IN_Button( true, next, next, false, default );
