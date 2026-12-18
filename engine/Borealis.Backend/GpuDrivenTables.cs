@@ -1871,8 +1871,9 @@ internal sealed class GpuDrivenTables : IDisposable
 		public int Slot;
 		public long Size;
 		public long Used;
+		public bool LargeCull;
 
-		/// <summary>Turns of its frame slot in a row it wasn't taken from: past <see cref="IdleChunkTurns"/> it's freed.</summary>
+		/// <summary>Consecutive turns of its frame slot that didn't need this much space.</summary>
 		public int IdleTurns;
 	}
 
@@ -1996,9 +1997,11 @@ internal sealed class GpuDrivenTables : IDisposable
 			for ( int i = chunks.Count - 1; i >= 0; i-- )
 			{
 				var chunk = chunks[i];
-				chunk.IdleTurns = chunk.Used == 0 ? chunk.IdleTurns + 1 : 0;
+				// Below half full, the same work fits in a smaller power-of-two chunk.
+				var idle = chunk.LargeCull ? chunk.Used < chunk.Size / 2 : chunk.Used == 0;
+				chunk.IdleTurns = idle ? chunk.IdleTurns + 1 : 0;
 				chunk.Used = 0;
-				var idleTurns = chunksByMemory == cullRegions && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
+				var idleTurns = chunk.LargeCull ? IdleLargeCullChunkTurns : IdleChunkTurns;
 				if ( chunk.IdleTurns <= idleTurns ) continue;
 
 				// The frame that last used it is done; its buffer goes once the GPU is done like anything destroyed.
@@ -2047,7 +2050,7 @@ internal sealed class GpuDrivenTables : IDisposable
 				var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.Indirect, Memory = memory, Name = memory == MemoryLocation.Upload ? "Borealis GPU-driven frame" : "Borealis GPU-driven cull regions" } );
 				lock ( pagesLock ) owned.Add( buffer );
 				// The ids name a frame chunk's instance records by its slot in 10 bits (BorealisGpuDrivenIds)
-				found = new Chunk { Buffer = buffer, Slot = gpu.EncodableBindlessIndex( buffer ), Size = size };
+				found = new Chunk { Buffer = buffer, Slot = gpu.EncodableBindlessIndex( buffer ), Size = size, LargeCull = chunksByMemory == cullRegions && size > ChunkBytes };
 				chunks.Add( found );
 				Take( found, aligned, out offset );
 			}
@@ -2061,6 +2064,8 @@ internal sealed class GpuDrivenTables : IDisposable
 	static bool Take( Chunk chunk, long bytes, out long offset )
 	{
 		offset = 0;
+		// Ordinary requests together could keep a spike's cull buffer busy indefinitely.
+		if ( chunk.LargeCull && bytes <= ChunkBytes ) return false;
 		if ( Volatile.Read( ref chunk.Used ) + bytes > chunk.Size ) return false;
 
 		var end = Interlocked.Add( ref chunk.Used, bytes );

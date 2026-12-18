@@ -3110,6 +3110,27 @@ public class GpuDrivenTests : RenderGpuTest
 		Device.WaitIdle();
 	}
 
+	[TestMethod]
+	[DataRow( 4, 4, false )] // Ordinary requests together would fill half the spike buffer.
+	[DataRow( 3, 5, false )] // The oversized request fits in a smaller chunk.
+	[DataRow( 3, 8, true )]  // The oversized request still uses half the buffer.
+	public void CullSpikeBufferLifetime( int firstMiB, int secondMiB, bool keepSpike )
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		tables.BeginFrame();
+		var spike = tables.AllocateDeviceCull( 16 << 20 );
+		for ( int i = 0; i < 30 * tables.FrameSlots; i++ )
+		{
+			tables.BeginFrame();
+			tables.AllocateDeviceCull( firstMiB << 20 );
+			tables.AllocateDeviceCull( secondMiB << 20 );
+		}
+
+		Assert.AreEqual( keepSpike, Device.IsAlive( spike.Buffer ) );
+		Device.WaitIdle();
+	}
+
 	/// <summary>
 	/// Draw and lighting records are found without a lock by recording threads (a lock per draw kept them waiting on each
 	/// other): threads asking for the same records at once each get the one record made for each.
