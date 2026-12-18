@@ -136,7 +136,10 @@ public static partial class Graphics
 		else if ( pipelineCache is not null && !scenes )
 			pipelineCache = System.IO.Path.Combine( pipelineCache, "panels" );
 
-		return new DeviceSettings( validation, gpuAssisted, gpuAssistedDescriptors, syncValidation, markers, passMarkers, gpuDiagnostics, pipelineCache, EngineFileSystem.Root.GetFullPath( "/" ) );
+		// The driver can crash before login sets the launch tag, or in an offline session.
+		BorealisVulkanCrashReports.Instance.SetTag( "launch_guid", Api.LaunchGuid );
+		var dumpFolder = System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "gpu-dumps", Api.LaunchGuid );
+		return new DeviceSettings( validation, gpuAssisted, gpuAssistedDescriptors, syncValidation, markers, passMarkers, gpuDiagnostics, pipelineCache, dumpFolder );
 	}
 
 	static BorealisVulkanRenderBackend CreateDevice( DeviceSettings o, VulkanDeviceRequirements required ) => BorealisVulkanRenderBackend.Create(
