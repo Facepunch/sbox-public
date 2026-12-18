@@ -33,7 +33,7 @@ partial class PublishWizard : BaseWizard
 
 		var projectType = Project.Config.Type;
 
-		if ( projectType == "game" )
+		if ( projectType is "game" or "addon" )
 		{
 			AddStep( new AssetReviewWizardPage() { Project = Project, PublishConfig = Config } );
 		}

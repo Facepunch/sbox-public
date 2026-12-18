@@ -55,7 +55,7 @@ internal sealed class PublishResourceRulesWidget : PublishSection
 		Layout.Add( new Label.Body( "Include or exclude files using the buttons below. Example: include scenes/*.scene, then exclude scenes/dev*.scene. Exclusions are saved with !; the last matching rule wins. Configured scenes, Resources folders and required dependencies still ship." ) ).SetStyles( "margin-bottom: 0px;" );
 		var toolbar = Layout.AddRow();
 		toolbar.Spacing = 6;
-		agentText.Add( new Label( "AI is good at figuring out which assets your game needs to run. Paste this prompt into your preferred AI tool with access to your project. Or use the suggestions and file lists below to adjust what’s included yourself." ) { Color = Theme.TextLight, WordWrap = true, Alignment = TextFlag.LeftTop } );
+		agentText.Add( new Label( $"AI is good at figuring out which assets your {project.Config.Type} needs to run. Paste this prompt into your preferred AI tool with access to your project. Or use the suggestions and file lists below to adjust what’s included yourself." ) { Color = Theme.TextLight, WordWrap = true, Alignment = TextFlag.LeftTop } );
 		agent = agentActions.Add( new PublishButton( "Copy agent prompt", "smart_toy", primary: true ) );
 		agent.ToolTip = "Copy a request to review these publishing rules with your coding agent. Includes the current rules, including unsaved edits.";
 		agent.Clicked = () => _ = CopyAgentPrompt();
