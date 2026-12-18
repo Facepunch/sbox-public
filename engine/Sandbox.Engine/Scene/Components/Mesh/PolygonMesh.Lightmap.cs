@@ -7,6 +7,7 @@ namespace Sandbox;
 partial class PolygonMesh
 {
 	float _luxelSize;
+	int _lightmapLayout;
 	Vector2 _lightmapOffset;
 	Vector3 _lightmapScale = Vector3.One;
 	readonly Dictionary<HalfEdgeHandle, Vector2> _lightmapUvs = [];
@@ -21,12 +22,13 @@ partial class PolygonMesh
 	/// Where this mesh sits in a baked lightmap: the size of a luxel in world units, zero for no lightmap, the
 	/// corner of its charts in luxels, and the scale it's drawn at.
 	/// </summary>
-	internal void SetLightmap( float luxelSize, Vector2 offset, Vector3 scale )
+	internal void SetLightmap( float luxelSize, int layout, Vector2 offset, Vector3 scale )
 	{
-		if ( _luxelSize == luxelSize && _lightmapOffset == offset && _lightmapScale == scale )
+		if ( _luxelSize == luxelSize && _lightmapLayout == layout && _lightmapOffset == offset && _lightmapScale == scale )
 			return;
 
 		_luxelSize = luxelSize;
+		_lightmapLayout = layout;
 		_lightmapOffset = offset;
 		_lightmapScale = scale;
 		IsLightmapDirty = true;
@@ -37,16 +39,16 @@ partial class PolygonMesh
 		_lightmapUvs.Clear();
 
 		if ( _luxelSize > 0 )
-			ComputeLightmapUvs( _luxelSize, _lightmapScale, _lightmapUvs );
+			ComputeLightmapUvs( _luxelSize, _lightmapLayout, _lightmapScale, _lightmapUvs );
 	}
 
 	/// <summary>
 	/// Unwrap for a lightmap, in luxels of a size in world units. Returns the size the charts fill.
 	/// </summary>
-	internal Vector2Int ComputeLightmapUvs( float luxelSize, Vector3 scale, Dictionary<HalfEdgeHandle, Vector2> uvs = null )
+	internal Vector2Int ComputeLightmapUvs( float luxelSize, int layout, Vector3 scale, Dictionary<HalfEdgeHandle, Vector2> uvs = null )
 	{
 		var (corners, faces, edges) = LightmapCorners( scale );
-		var cornerUvs = LightmapUnwrap.Pack( LightmapUnwrap.Split( corners, faces ), luxelSize, out var size );
+		var cornerUvs = LightmapUnwrap.Pack( LightmapUnwrap.Split( corners, faces ), luxelSize, layout, out var size );
 
 		if ( uvs is not null )
 		{

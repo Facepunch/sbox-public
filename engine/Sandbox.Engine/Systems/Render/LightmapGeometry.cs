@@ -39,7 +39,7 @@ internal static class LightmapGeometry
 	}
 
 	// The last unwrap of each body and scale of a model, which every instance like it shares
-	static readonly ConditionalWeakTable<Model, ConcurrentDictionary<(ulong, int, float, float, float), (float LuxelSize, Draw[] Draws)>> cache = new();
+	static readonly ConditionalWeakTable<Model, ConcurrentDictionary<(ulong, int, float, float, float), (float LuxelSize, int Layout, Draw[] Draws)>> cache = new();
 
 	// A model's charts at each body and scale, the same whatever size a luxel is
 	static readonly ConditionalWeakTable<Model, ConcurrentDictionary<(ulong, int, float, float, float), LightmapUnwrap.Charts>> charts = new();
@@ -53,27 +53,27 @@ internal static class LightmapGeometry
 	/// <summary>
 	/// The size <see cref="Unwrap"/> would fill at a luxel size, without building anything. Zero if it would be null.
 	/// </summary>
-	public static Vector2Int Size( Model model, ulong bodyGroups, int lod, Vector3 scale, float luxelSize )
-		=> Charts( model, bodyGroups, lod, scale ) is { } split ? LightmapUnwrap.Size( split, luxelSize ) : default;
+	public static Vector2Int Size( Model model, ulong bodyGroups, int lod, Vector3 scale, float luxelSize, int layout )
+		=> Charts( model, bodyGroups, lod, scale ) is { } split ? LightmapUnwrap.Size( split, luxelSize, layout ) : default;
 
 	/// <summary>
 	/// Unwrap the draw calls a renderer's body groups and LOD draw, for luxels of a size in world units at a scale: its
 	/// draws with lightmap coordinates in luxels from the corner of its own charts. Null if the model has nothing to draw,
 	/// or any of it can't be read.
 	/// </summary>
-	public static Draw[] Unwrap( Model model, ulong bodyGroups, int lod, Vector3 scale, float luxelSize )
+	public static Draw[] Unwrap( Model model, ulong bodyGroups, int lod, Vector3 scale, float luxelSize, int layout )
 	{
 		var unwraps = cache.GetOrCreateValue( model );
 		var key = (bodyGroups, lod, scale.x, scale.y, scale.z);
 
-		if ( unwraps.TryGetValue( key, out var cached ) && cached.LuxelSize == luxelSize )
+		if ( unwraps.TryGetValue( key, out var cached ) && cached.LuxelSize == luxelSize && cached.Layout == layout )
 			return cached.Draws;
 
-		if ( Charts( model, bodyGroups, lod, scale ) is not { } layout )
+		if ( Charts( model, bodyGroups, lod, scale ) is not { } split )
 			return null;
 
 		var sources = Read( model, bodyGroups, lod );
-		var uvs = LightmapUnwrap.Pack( layout, luxelSize, out var size );
+		var uvs = LightmapUnwrap.Pack( split, luxelSize, layout, out var size );
 		var draws = new Draw[sources.Length];
 		var corner = 0;
 
@@ -88,11 +88,11 @@ internal static class LightmapGeometry
 			for ( int k = 0; k < indices.Length; k++, corner++ )
 			{
 				var uv = uvs[corner];
-				var split = (source.Indices[k], BitConverter.SingleToInt32Bits( uv.x ), BitConverter.SingleToInt32Bits( uv.y ));
+				var vertexKey = (source.Indices[k], BitConverter.SingleToInt32Bits( uv.x ), BitConverter.SingleToInt32Bits( uv.y ));
 
-				if ( !seen.TryGetValue( split, out var index ) )
+				if ( !seen.TryGetValue( vertexKey, out var index ) )
 				{
-					seen[split] = index = vertices.Count;
+					seen[vertexKey] = index = vertices.Count;
 					vertices.Add( source.Vertices[source.Indices[k]] );
 					vertexUvs.Add( uv );
 				}
@@ -103,7 +103,7 @@ internal static class LightmapGeometry
 			draws[i] = new Draw( source.Material, vertices.ToArray(), indices, source.ModelStreams, vertexUvs.ToArray() );
 		}
 
-		return (unwraps[key] = (luxelSize, draws)).Draws;
+		return (unwraps[key] = (luxelSize, layout, draws)).Draws;
 	}
 
 	// Read back from the GPU once, every instance like it and unwraps at other luxel sizes reuse it
