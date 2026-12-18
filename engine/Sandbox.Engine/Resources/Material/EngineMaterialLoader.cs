@@ -102,7 +102,7 @@ internal static class EngineMaterialLoader
 			{
 				// The already loaded Material has it's own strong handle, we need to destroy the one just given to us to prevent leak.
 				native.DestroyStrongHandle();
-				Game.Resources.RegisterWeak( material );
+				ResourceServices.RegisterWeak( material );
 				return material;
 			}
 		}
