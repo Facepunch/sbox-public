@@ -33,7 +33,7 @@ internal static class GitHubActions
 		static bool IsTransient( Exception ex ) => ex switch
 		{
 			TaskCanceledException => true, // HTTP request timeout
-			HttpRequestException http => (int?)http.StatusCode is null or 408 or 429 or >= 500,
+			HttpRequestException http => (int?)http.StatusCode is null or 408 or >= 500,
 			_ => false
 		};
 
@@ -42,14 +42,27 @@ internal static class GitHubActions
 		{
 			try
 			{
-				using var jobs = JsonDocument.Parse( await client.GetStringAsync( url, timeout.Token ) );
+				using var response = await client.GetAsync( url, timeout.Token );
+				var body = await response.Content.ReadAsStringAsync( timeout.Token );
+				if ( retries < 3 && RateLimitDelay( response, body, retries ) is { } delay )
+				{
+					Log.Warning( $"GitHub rate limit reached. Retrying {name} status check in {delay.TotalSeconds:N0}s." );
+					retries++;
+					await Task.Delay( delay, timeout.Token );
+					continue;
+				}
+
+				response.EnsureSuccessStatusCode();
+				using var jobs = JsonDocument.Parse( body );
 				var job = jobs.RootElement.GetProperty( "jobs" ).EnumerateArray().Single( j => j.GetProperty( "name" ).GetString() == name );
 				if ( job.GetProperty( "status" ).GetString() == "completed" )
 				{
 					var conclusion = job.GetProperty( "conclusion" ).GetString();
 					if ( conclusion == "success" ) return true;
 
-					Note( $"{name} concluded with {conclusion}. Build not published." );
+					var message = $"{name} concluded with {conclusion}. Build not published.";
+					Log.Warning( message );
+					Note( message );
 					return false;
 				}
 
@@ -61,8 +74,29 @@ internal static class GitHubActions
 				retries++;
 			}
 
-			await Task.Delay( TimeSpan.FromSeconds( 15 ), timeout.Token );
+			await Task.Delay( TimeSpan.FromSeconds( 30 ), timeout.Token );
 		}
+	}
+
+	private static TimeSpan? RateLimitDelay( HttpResponseMessage response, string body, int retries )
+	{
+		if ( (int)response.StatusCode is not (403 or 429) ) return null;
+
+		var headers = response.Headers;
+		if ( headers.RetryAfter?.Delta is { } delay ) return delay;
+
+		// A 403 can also mean missing permissions. Only retry a confirmed rate limit.
+		if ( headers.TryGetValues( "X-RateLimit-Remaining", out var remaining ) && remaining.Contains( "0" ) )
+		{
+			if ( headers.TryGetValues( "X-RateLimit-Reset", out var reset ) && long.TryParse( reset.FirstOrDefault(), out var seconds ) )
+				return TimeSpan.FromSeconds( Math.Max( 1, seconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1 ) );
+		}
+		else if ( (int)response.StatusCode == 403 && !body.Contains( "rate limit", StringComparison.OrdinalIgnoreCase ) )
+		{
+			return null;
+		}
+
+		return TimeSpan.FromMinutes( 1 << retries );
 	}
 
 	internal record TestCount( string Project, int Passed, int Failed, int Skipped, int Inconclusive = 0 );

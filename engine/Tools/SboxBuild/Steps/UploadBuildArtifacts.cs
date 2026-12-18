@@ -256,6 +256,8 @@ internal class UploadBuildArtifacts
 			var parts = Channel.CreateUnbounded<(int Number, int Length)>();
 			using var stop = new CancellationTokenSource();
 			var upload = UploadParts( s3, bucket, zip, key, parts.Reader, stop.Token );
+			var publish = false;
+			bool uploaded;
 			try
 			{
 				Log.Info( $"Packaging {files.Count} files and uploading {key}..." );
@@ -264,25 +266,26 @@ internal class UploadBuildArtifacts
 				ParallelZip.Create( compilers, compilerFiles, CompilerEmptyFolders, content, maxWorkers: workers );
 
 				if ( checks is not null && checks.GetAwaiter().GetResult() != ExitCode.Success )
-					throw new InvalidOperationException( "Build validation failed. Discarding both archives." );
+				{
+					Log.Warning( "Build validation failed. Discarding both archives." );
+					return ExitCode.Failure;
+				}
 
 				if ( requiredJob is not null && !GitHubActions.WaitForJobSuccess( requiredJob ).GetAwaiter().GetResult() )
-					throw new InvalidOperationException( $"{requiredJob} did not pass. Discarding both archives." );
+					return ExitCode.Failure;
 
-				if ( !UploadZip( s3, bucket, compilers, compilerKey ) )
-					throw new IOException( "Failed to publish the compiler archive." );
-
-				parts.Writer.Complete();
+				// Publish the main archive last so a compiler upload failure can't expose a runnable build.
+				publish = UploadZip( s3, bucket, compilers, compilerKey );
+				if ( !publish ) return ExitCode.Failure;
 			}
-			catch ( Exception ex )
+			finally
 			{
-				stop.Cancel();
-				parts.Writer.TryComplete( ex );
-				upload.GetAwaiter().GetResult();
-				throw;
+				if ( !publish ) stop.Cancel();
+				parts.Writer.TryComplete();
+				uploaded = upload.GetAwaiter().GetResult();
 			}
 
-			if ( !upload.GetAwaiter().GetResult() )
+			if ( !uploaded )
 			{
 				GitHubActions.Note( "multipart upload failed, retrying from disk" );
 				if ( !UploadZip( s3, bucket, zip, key ) ) return ExitCode.Failure;
@@ -439,6 +442,7 @@ internal class UploadBuildArtifacts
 				}, token );
 				tags.Add( new PartETag( part.Number, result.ETag ) );
 			} );
+			stop.ThrowIfCancellationRequested();
 			await s3.CompleteMultipartUploadAsync( new CompleteMultipartUploadRequest
 			{
 				BucketName = bucket,
@@ -451,7 +455,8 @@ internal class UploadBuildArtifacts
 		}
 		catch ( Exception ex )
 		{
-			Log.Warning( $"Multipart upload of {key} failed: {ex.Message}" );
+			if ( !stop.IsCancellationRequested )
+				Log.Warning( $"Multipart upload of {key} failed: {ex.Message}" );
 			if ( id is not null )
 			{
 				try { await s3.AbortMultipartUploadAsync( new AbortMultipartUploadRequest { BucketName = bucket, Key = key, UploadId = id } ); }
