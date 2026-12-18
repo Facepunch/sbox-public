@@ -272,6 +272,8 @@ public sealed unsafe partial class CommandList : PaintCommandList
 		return Volatile.Read( ref _splitEpochPublished ) == RenderSync.Epoch ? Volatile.Read( ref _held ) : recorded;
 	}
 
+	internal bool HasCommands => Playback().Entries.Count != 0;
+
 	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining )]
 	void AddEntry( delegate*< ref Entry, CommandList, void > execute, Entry data, StageInputs reads = StageInputs.Unknown )
 	{
@@ -1715,6 +1717,17 @@ public sealed unsafe partial class CommandList : PaintCommandList
 		}
 
 		AddEntry( &Execute, new Entry { Object1 = a } );
+	}
+
+	/// <summary>Capture the value at recording time without allocating a closure per command.</summary>
+	internal void AddAction( Action<int> action, int value )
+	{
+		static void Execute( ref Entry entry, CommandList commandList )
+		{
+			((Action<int>)entry.Object1)( entry.Count );
+		}
+
+		AddEntry( &Execute, new Entry { Object1 = action, Count = value } );
 	}
 
 	/// <summary>

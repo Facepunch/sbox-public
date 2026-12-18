@@ -178,14 +178,11 @@ public class SceneLineObject : SceneCustomObject
 	/// <summary>The points the vertices were last asked to be made from.</summary>
 	private LinePoint[] _sourcePoints = [];
 
-	/// <summary>Whether the vertex buffer holds the vertices of <see cref="_source"/>: their dispatch ran in a view.</summary>
-	private bool _hasCurrentVertices;
-
-	/// <summary>
-	/// Whether this frame's draws make the vertices first. A line that hasn't changed keeps the ones it has; one facing the
-	/// camera makes them in each view, since its dispatch reads the view's camera position.
-	/// </summary>
-	private bool _buildsVertices;
+	// An older frame can still be generating its vertices while we record a new source.
+	// Only the version recorded in the dispatch's own list can become current.
+	private int _sourceVersion;
+	private volatile int _builtVersion;
+	private readonly Action<int> _markBuilt;
 
 	private int _pointCount;
 	private int _pointCapacity;
@@ -195,6 +192,7 @@ public class SceneLineObject : SceneCustomObject
 
 	public SceneLineObject( SceneWorld sceneWorld ) : base( sceneWorld )
 	{
+		_markBuilt = version => _builtVersion = version;
 #pragma warning disable CS0618
 		LineTexture = Texture.White;
 #pragma warning restore CS0618
@@ -333,7 +331,6 @@ public class SceneLineObject : SceneCustomObject
 
 		_commandList.Reset();
 		_generateList.Reset();
-		_prepared = false;
 	}
 
 	private int CalculateIndexCount()
@@ -364,8 +361,6 @@ public class SceneLineObject : SceneCustomObject
 	{
 		_commandList.Reset();
 		_generateList.Reset();
-		_prepared = false;
-		_buildsVertices = false;
 
 		var indexCount = CalculateIndexCount();
 
@@ -376,9 +371,9 @@ public class SceneLineObject : SceneCustomObject
 			return;
 
 		UpdateVertexSource();
-		_buildsVertices = Face == FaceMode.Camera || !_hasCurrentVertices;
 
-		if ( _buildsVertices )
+		// Camera-facing vertices depend on the view, even when the points are unchanged.
+		if ( Face == FaceMode.Camera || _builtVersion != _sourceVersion )
 		{
 			// Upload point data to GPU (deferred to render thread)
 			_generateList.SetBufferData( _pointBuffer, _points, 0, _pointCount );
@@ -389,6 +384,7 @@ public class SceneLineObject : SceneCustomObject
 
 			_generateList.ResourceBarrierTransition( (GpuBuffer)_vertexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
 			_generateList.ResourceBarrierTransition( (GpuBuffer)_indexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
+			_generateList.AddAction( _markBuilt, _sourceVersion );
 		}
 
 		SetComputeAttributes( _commandList );
@@ -427,14 +423,7 @@ public class SceneLineObject : SceneCustomObject
 
 		points.CopyTo( _sourcePoints );
 		_source = source;
-		_hasCurrentVertices = false;
-	}
-
-	/// <summary>Records the points' upload and the dispatch making the vertices from them.</summary>
-	private void BuildVertices()
-	{
-		_generateList.ExecuteOnRenderThread();
-		_hasCurrentVertices = true;
+		_sourceVersion++;
 	}
 
 	void SetComputeAttributes( CommandList list )
@@ -450,18 +439,18 @@ public class SceneLineObject : SceneCustomObject
 		list.Attributes.Set( "RoundedCapSegments", _csAttributes.GetInt( "RoundedCapSegments" ) );
 	}
 
-	internal override bool PreparesRunDraw => !IsGameDrawn && _buildsVertices;
+	internal override bool PreparesRunDraw => !IsGameDrawn && _generateList.HasCommands;
 
 	internal override void PrepareRunDraw()
 	{
-		BuildVertices();
+		_generateList.ExecuteOnRenderThread();
 		_prepared = true;
 	}
 
 	public override void RenderSceneObject()
 	{
 		base.RenderSceneObject();
-		if ( _buildsVertices && !_prepared ) BuildVertices();
+		if ( _generateList.HasCommands && !_prepared ) _generateList.ExecuteOnRenderThread();
 		_prepared = false;
 		_commandList.ExecuteOnRenderThread();
 	}
