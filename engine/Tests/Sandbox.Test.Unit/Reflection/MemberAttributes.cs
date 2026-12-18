@@ -63,6 +63,39 @@ public class MemberAttributesTest
 		tl.RemoveAssembly( ThisAssembly );
 	}
 
+	[TestMethod, TestCategory( Allocations.Category )]
+	public void GetCustomAttributeDoesNotAllocate()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+		tl.AddAssembly( ThisAssembly, false );
+
+		var property = tl.GetType<ClassWithAttributedProps>().GetProperty( nameof( ClassWithAttributedProps.Marked ) );
+
+		void Query()
+		{
+			for ( int i = 0; i < 100; i++ )
+			{
+				_ = property.GetCustomAttribute<MarkerAttribute>();
+				_ = property.GetCustomAttribute<DerivedMarkerAttribute>();
+				_ = property.GetCustomAttribute<GenericMarkerAttribute<int>>();
+				_ = property.GetCustomAttribute<GenericMarkerAttribute<string>>();
+				_ = property.GetCustomAttribute<GenericMarkerAttribute<float>>();
+				_ = property.GetCustomAttribute<UnusedAttribute>();
+				_ = property.GetCustomAttribute<Attribute>();
+			}
+		}
+
+		Allocations.AssertSettles( "Querying a member's attributes", Query );
+
+		foreach ( var attributes in new Attribute[][] { [null, null], [], null } )
+		{
+			property.Attributes = attributes;
+			Allocations.AssertSettles( "Querying a member without attributes", Query );
+		}
+
+		tl.RemoveAssembly( ThisAssembly );
+	}
+
 	[TestMethod]
 	public void GetCustomAttributeKeepsArrayOrder()
 	{
@@ -103,12 +136,6 @@ public class MemberAttributesTest
 
 		Assert.AreSame( expected, actual );
 		Assert.AreEqual( expectMatch, actual is not null );
-
-		var before = GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 100; i++ )
-			_ = member.GetCustomAttribute<T>();
-
-		Assert.AreEqual( 0L, GC.GetAllocatedBytesForCurrentThread() - before );
 		return actual;
 	}
 }

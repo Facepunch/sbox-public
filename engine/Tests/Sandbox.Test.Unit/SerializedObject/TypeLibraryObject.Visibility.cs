@@ -23,19 +23,16 @@ public partial class SerializedObjectTest
 	/// Inspectors ask every property several times a second: asking costs at most the attribute list's enumerator.
 	/// </summary>
 	[TestMethod]
-	[TestCategory( "Allocations" )]
+	[TestCategory( Allocations.Category )]
 	public void ShouldShowAllocatesLittle()
 	{
 		var so = typeLibrary.GetSerializedObject( new VisibilityProperties() );
 		var property = so.GetProperty( nameof( VisibilityProperties.OneOfTwoConditionsShows ) );
 
-		for ( int i = 0; i < 100; i++ ) property.ShouldShow();
-
-		var before = System.GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 100; i++ ) property.ShouldShow();
-		var perCall = (System.GC.GetAllocatedBytesForCurrentThread() - before) / 100.0;
-
-		Assert.IsTrue( perCall <= 64, $"{perCall} bytes a call" );
+		Allocations.AssertSettles( "100 calls to ShouldShow", () =>
+		{
+			for ( int i = 0; i < 100; i++ ) property.ShouldShow();
+		}, allowedPerPass: 100 * 64 );
 	}
 
 	[System.AttributeUsage( System.AttributeTargets.Property, AllowMultiple = true )]

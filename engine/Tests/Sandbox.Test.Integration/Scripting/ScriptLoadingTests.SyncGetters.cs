@@ -2,6 +2,7 @@ using Sandbox.Network;
 using SceneTests;
 using System;
 using System.Linq;
+using System.Threading;
 
 namespace ScriptingTests;
 
@@ -39,7 +40,38 @@ public partial class ScriptLoadingTests
 	/// A proxy reads the interpolated value between two received snapshots through its actual CLR property.
 	/// </summary>
 	[TestMethod]
-	public void ScriptSyncGetterInterpolatesReceivedSnapshots()
+	public void ScriptSyncGetterInterpolatesReceivedSnapshots() =>
+		WithInterpolatedSyncGetter( get => Assert.AreEqual( 20f, get(), 0.01f ) );
+
+	/// <summary>
+	/// Reading an interpolated value every frame allocates nothing.
+	/// </summary>
+	[TestMethod, TestCategory( Allocations.Category )]
+	public void ScriptSyncGetterInterpolatesWithoutAllocating() => WithInterpolatedSyncGetter( get =>
+	{
+		float total = 0;
+		AssertScriptSettles( "An interpolated script getter", () =>
+		{
+			total = 0;
+			for ( int i = 0; i < 1000; i++ )
+			{
+				total += get();
+			}
+		} );
+		Assert.AreEqual( 20000f, total, 10f );
+	} );
+
+	/// <summary>
+	/// Script bodies start out interpreted, which boxes the values they return, and Breen compiles the ones called often
+	/// in the background. Sleeping between passes gives that time to finish when the machine is busy.
+	/// </summary>
+	private static void AssertScriptSettles( string what, Action pass ) =>
+		Allocations.AssertSettles( what, pass, beforePass: static () => Thread.Sleep( 1 ) );
+
+	/// <summary>
+	/// Runs <paramref name="test"/> with a proxy's getter, halfway between received snapshots of 10 and 30.
+	/// </summary>
+	private void WithInterpolatedSyncGetter( Action<Func<float>> test )
 	{
 		const string source = """
 			class ScriptMotion : Component
@@ -82,22 +114,7 @@ public partial class ScriptLoadingTests
 
 		Receive( now - halfInterval, 10f );
 		Receive( now + halfInterval, 30f );
-		Assert.AreEqual( 20f, get(), 0.01f );
 
-		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: true );
-		for ( int i = 0; i < 10_000; i++ )
-		{
-			get();
-		}
-
-		long start = GC.GetAllocatedBytesForCurrentThread();
-		float total = 0;
-		for ( int i = 0; i < 1000; i++ )
-		{
-			total += get();
-		}
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
-		Assert.AreEqual( 20000f, total, 10f );
-		Assert.AreEqual( 0L, allocated );
+		test( get );
 	}
 }

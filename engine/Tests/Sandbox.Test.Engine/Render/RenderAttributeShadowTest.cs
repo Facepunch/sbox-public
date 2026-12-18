@@ -130,7 +130,7 @@ public class RenderAttributeShadowTest
 	/// A managed set filled every frame (a block's, a command list's) reuses its arrays: setting numbers, vectors, matrices,
 	/// and constant bytes again, or after a clear, allocates nothing.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void SettingAgainAllocatesNothing()
 	{
 		var set = RenderAttributes.CreateManaged();
@@ -143,17 +143,15 @@ public class RenderAttributeShadowTest
 			set.SetCombo( "D_GRID", 1 );
 		}
 
-		Fill( 1 );
-		set.Clear();
-		Fill( 2 );
-		var before = System.GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 10; i++ )
+		Allocations.AssertSettles( "Setting values again", () =>
 		{
-			Fill( i );
-			if ( i == 5 ) set.Clear();
-		}
+			for ( int i = 0; i < 10; i++ )
+			{
+				Fill( i );
+				if ( i == 5 ) set.Clear();
+			}
+		} );
 
-		Assert.AreEqual( 0, System.GC.GetAllocatedBytesForCurrentThread() - before, "bytes allocated setting values again" );
 		CollectionAssert.AreEqual( new[] { 9f, 2, 3, 4 }, set.Managed.GetFloats( "Offset" ) );
 	}
 

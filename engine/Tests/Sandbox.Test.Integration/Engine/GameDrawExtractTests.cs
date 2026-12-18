@@ -236,12 +236,13 @@ public class GameDrawExtractTests
 			Assert.IsNull( GameDrawExtract.NotCovered, "recorded" );
 			var recorded = GameDrawExtract.Recorded;
 
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			for ( int i = 0; i < 50; i++ ) GameDrawExtract.Extract( cameras, record: true );
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			var extracts = 0;
+			Allocations.AssertSettles( "A warm extract", () =>
+			{
+				for ( int i = 0; i < 10; i++, extracts++ ) GameDrawExtract.Extract( cameras, record: true );
+			} );
 
-			Assert.AreEqual( recorded + 50 * customs.Count * 2, GameDrawExtract.Recorded, "each object recorded opaque and for shadows every extract" );
-			Assert.AreEqual( 0, allocated, "nothing allocated once warm" );
+			Assert.AreEqual( recorded + extracts * customs.Count * 2, GameDrawExtract.Recorded, "each object recorded opaque and for shadows every extract" );
 		}
 		finally
 		{

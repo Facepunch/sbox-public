@@ -11,7 +11,7 @@ public partial class ScriptLoadingTests
 	/// <summary>
 	/// The delegates are bound once. Include a nested RPC, multiple arguments and an excluded recipient.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	[DataRow( true )]
 	[DataRow( false )]
 	public void NetworkWrappersAllocateNothingPerCall( bool connected )
@@ -46,45 +46,39 @@ public partial class ScriptLoadingTests
 		var record = type.GetMethod( "Record" ).CreateDelegate<Action<string, Vector3>>( component );
 		var point = new Vector3( 1, 2, 3 );
 
-		// Finish fixture collection before warming the delegates and their compiled script bodies.
-		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: true );
-		const int warmup = 10_000;
-		for ( int i = 0; i < warmup; i++ )
+		int expected = 0;
+		AssertScriptSettles( "Script sync properties", () =>
 		{
-			set( i );
-			step();
-			record( "warmup", point );
-			Assert.AreEqual( i + 3, get() );
-		}
+			for ( int i = 0; i < 1000; i++, expected++ )
+			{
+				set( get() + 1 );
+			}
+		} );
+		Assert.AreEqual( expected, get() );
 
-		long start = GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 1000; i++ )
+		AssertScriptSettles( "Script RPCs", () =>
 		{
-			set( get() + 1 );
-		}
-		long sync = GC.GetAllocatedBytesForCurrentThread() - start;
-		start = GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 1000; i++ )
-		{
-			step();
-			record( "measured", point );
-		}
-		long rpc = GC.GetAllocatedBytesForCurrentThread() - start;
-		long rejected;
-		using ( Rpc.FilterExclude( static _ => true ) )
-		{
-			step();
-			start = GC.GetAllocatedBytesForCurrentThread();
-			for ( int i = 0; i < 1000; i++ )
+			for ( int i = 0; i < 1000; i++, expected += 3 )
 			{
 				step();
+				record( "measured", point );
 			}
-			rejected = GC.GetAllocatedBytesForCurrentThread() - start;
+		} );
+		Assert.AreEqual( expected, get() );
+
+		using ( Rpc.FilterExclude( static _ => true ) )
+		{
+			AssertScriptSettles( "Script RPCs that reach nobody", () =>
+			{
+				for ( int i = 0; i < 1000; i++ )
+				{
+					step();
+				}
+			} );
 		}
-		Assert.AreEqual( warmup + 4002, get() );
+		Assert.AreEqual( expected, get() );
 		Assert.AreEqual( "measured", type.GetField( "Label" ).GetValue( component ) );
 		Assert.AreEqual( point, type.GetField( "Point" ).GetValue( component ) );
-		Assert.AreEqual( 0L, sync + rpc + rejected, $"Sync {sync}, RPC {rpc}, rejected {rejected}" );
 	}
 
 	/// <summary>

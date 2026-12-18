@@ -237,17 +237,12 @@ public class FrameThreadTests
 				thread.Join();
 			} );
 
-			var bytes = new List<long>();
-			var settled = 0;
-			for ( int i = 0; i < 100 && settled < 5; i++ )
+			Allocations.AssertBytesSettle( "a hand-over and join on the frame thread", () =>
 			{
 				thread.HandOver();
 				thread.Join();
-				bytes.Add( frameThreadBytes );
-				settled = frameThreadBytes == 0 ? settled + 1 : 0;
-			}
-
-			Assert.AreEqual( 5, settled, $"the frame thread kept allocating: {string.Join( ", ", bytes )}" );
+				return frameThreadBytes;
+			} );
 		}
 		finally
 		{
