@@ -545,6 +545,9 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 
 	float _zfar = 100000;
 
+	// Only the perspective projection extends to infinity. Frustum corners, picking and lighting need a finite ZFar.
+	internal bool InfiniteFarPlane { get; set; }
+
 	/// <summary>
 	/// The camera's zFar distance. This is the furthest distance this camera will be able to render.
 	/// This value totally depends on the game you're making. Shorter the better, sensible ranges would be

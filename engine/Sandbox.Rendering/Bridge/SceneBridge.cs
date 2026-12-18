@@ -959,6 +959,10 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		view.ClipPlane = setup.ProjectionMatrix is null ? null : setup.ClipPlane;
 		view.ClipSpaceBounds = setup.ClipSpaceBounds ?? RenderView.FullClipSpace;
 
+		// Build this at the target's aspect ratio, including off-centre captures. Explicit view overrides win.
+		if ( camera.InfiniteFarPlane && !view.Orthographic && view.Projection is null && setup.ZFar is null )
+			view.Projection = Matrix.CreateProjection( view.ZNear, float.PositiveInfinity, view.FieldOfView, aspect, view.ClipSpaceBounds );
+
 		// The view's own ambient light, from the world's and the camera's, as CameraRenderer.Configure works it out: the world's
 		// lighting is shared by every view of it
 		var ambient = camera.AmbientLightColor;

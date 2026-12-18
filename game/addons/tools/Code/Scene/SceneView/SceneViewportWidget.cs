@@ -328,7 +328,7 @@ public partial class SceneViewportWidget : Widget
 		{
 			_activeCamera.ClearFlags = source.ClearFlags;
 			_activeCamera.ZNear = source.ZNear;
-			_activeCamera.ZFar = source.ZFar;
+			_activeCamera.SetEditorFarPlane( source.ZFar );
 			_activeCamera.FieldOfView = source.FieldOfView;
 			_activeCamera.FovAxis = source.FovAxis;
 			_activeCamera.EnablePostProcessing = source.EnablePostProcessing;
@@ -339,7 +339,8 @@ public partial class SceneViewportWidget : Widget
 		{
 			_activeCamera.ClearFlags = ClearFlags.Color | ClearFlags.Depth | ClearFlags.Stencil;
 			_activeCamera.ZNear = EditorPreferences.CameraZNear;
-			_activeCamera.ZFar = wantOrtho ? MASSIVEZFAR : EditorPreferences.CameraZFar;
+			var far = EditorPreferences.CameraInfiniteZFar ? float.PositiveInfinity : EditorPreferences.CameraZFar;
+			_activeCamera.SetEditorFarPlane( wantOrtho ? MASSIVEZFAR : far );
 			_activeCamera.FieldOfView = CurrentFOV;
 			_activeCamera.FovAxis = CameraComponent.Axis.Horizontal;
 			_activeCamera.EnablePostProcessing = State.EnablePostProcessing;
