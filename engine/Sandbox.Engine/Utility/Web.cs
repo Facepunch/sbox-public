@@ -332,25 +332,44 @@ internal static class Web
 		return null;
 	}
 
-	/// <summary>
-	/// Download a url to a string
-	/// </summary>
+	// Limit time without data. Large manifests can take longer than this to transfer.
+	internal static async Task<string> DownloadManifestText( HttpClient http, string url, TimeSpan timeout, CancellationToken token )
+	{
+		using var stall = CancellationTokenSource.CreateLinkedTokenSource( token );
+		stall.CancelAfter( timeout );
+		using var stream = await http.GetStreamAsync( url, stall.Token ).ConfigureAwait( false );
+		return await ReadManifestText( stream, () => stall.CancelAfter( timeout ), stall.Token ).ConfigureAwait( false );
+	}
+
+	internal static async Task<string> ReadManifestText( Stream stream, Action resetTimeout, CancellationToken token )
+	{
+		using var reader = new StreamReader( stream );
+		using var buffer = MemoryPool<char>.Shared.Rent( 8192 );
+		var text = new System.Text.StringBuilder();
+		while ( true )
+		{
+			resetTimeout();
+			var count = await reader.ReadAsync( buffer.Memory, token ).ConfigureAwait( false );
+			if ( count == 0 ) return text.ToString();
+			text.Append( buffer.Memory.Span[..count] );
+		}
+	}
+
 	public static async Task<T> DownloadJson<T>( string url, CancellationToken cancelToken = default )
 	{
-		var json = await DownloadString( url, cancelToken );
-
-		try
+		for ( int attempt = 1; ; attempt++ )
 		{
-			return JsonSerializer.Deserialize<T>( json, new JsonSerializerOptions( JsonSerializerOptions.Default ) { PropertyNameCaseInsensitive = true } );
-		}
-		catch ( OperationCanceledException )
-		{
-			throw;
-		}
-		catch ( Exception ex )
-		{
-			Log.Warning( ex, $"Error downloading json {url}" );
-			return default;
+			try
+			{
+				var json = await DownloadManifestText( client, url, TimeSpan.FromSeconds( 8 ), cancelToken );
+				return JsonSerializer.Deserialize<T>( json, new JsonSerializerOptions( JsonSerializerOptions.Default ) { PropertyNameCaseInsensitive = true } );
+			}
+			catch ( Exception e ) when ( attempt < 3 && !cancelToken.IsCancellationRequested &&
+				e is IOException or OperationCanceledException or HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } )
+			{
+				Log.Warning( $"Retrying manifest '{url}' after attempt {attempt}: {e.Message}" );
+				await Task.Delay( Random.Shared.Next( 500, 1000 ) * attempt, cancelToken );
+			}
 		}
 	}
 

@@ -176,35 +176,62 @@ class BackendHttpHandler : DelegatingHandler
 			Log.Info( $"[Api] [{request.Method}] {url}" );
 		}
 
+		var lookup = request.Options.TryGetValue( new HttpRequestOptionsKey<Refit.RestMethodInfo>( Refit.HttpRequestMessageOptions.RestMethodInfo ), out var method )
+			&& method.HostingType == typeof( Services.ServiceApi.IPackageApi ) && method.Name == nameof( Services.ServiceApi.IPackageApi.Get );
+
 		int tries = 0;
-
-		retry:
-
+		HttpResponseMessage response;
 		AddHeaders( request );
 
-		tries++;
-		var response = await base.SendAsync( request, cancellationToken );
-
-		if ( backend_debug )
+		while ( true )
 		{
-			Log.Info( $"[Api] Response: [{response.StatusCode}]" );
-		}
-
-		//
-		// Our servers are down, retry?
-		//
-		if ( response.StatusCode >= System.Net.HttpStatusCode.InternalServerError )
-		{
-			if ( tries <= 5 )
+			tries++;
+			response = null;
+			var delay = TimeSpan.FromMilliseconds( (lookup ? Random.Shared.Next( 500, 1000 ) : 500) * tries );
+			try
 			{
-				await Task.Delay( 500 * tries );
-				goto retry;
+				if ( lookup )
+				{
+					using var attempt = CancellationTokenSource.CreateLinkedTokenSource( cancellationToken );
+					attempt.CancelAfter( TimeSpan.FromSeconds( 8 ) );
+					response = await base.SendAsync( request, attempt.Token );
+
+					// Refit may read the body without a token, including on an error response.
+					await response.Content.LoadIntoBufferAsync( attempt.Token );
+				}
+				else
+				{
+					response = await base.SendAsync( request, cancellationToken );
+				}
+
+				if ( backend_debug ) Log.Info( $"[Api] Response: [{response.StatusCode}]" );
+
+				var retry = (int)response.StatusCode >= 500 || (lookup && (int)response.StatusCode is 408 or 429);
+				if ( !retry || tries >= (lookup ? 3 : 6) ) break;
+				if ( lookup && response.Headers.RetryAfter is { } retryAfter )
+				{
+					var wait = retryAfter.Delta ?? retryAfter.Date - DateTimeOffset.UtcNow;
+					if ( wait > TimeSpan.FromSeconds( 10 ) ) break;
+					if ( wait > delay ) delay = wait.Value;
+				}
 			}
+			catch ( Exception e )
+			{
+				if ( !lookup || cancellationToken.IsCancellationRequested || tries >= 3 || e is not (HttpRequestException or OperationCanceledException or System.IO.IOException) )
+				{
+					response?.Dispose();
+					throw;
+				}
+				Log.Warning( $"Retrying {url} after attempt {tries}: {e.Message}" );
+			}
+
+			response?.Dispose();
+			await Task.Delay( delay, cancellationToken );
 		}
 
 		if ( response.StatusCode == System.Net.HttpStatusCode.BadRequest )
 		{
-			eventRecord.SetValue( "message", response.Content.ReadAsStringAsync().Result );
+			eventRecord.SetValue( "message", await response.Content.ReadAsStringAsync( cancellationToken ) );
 		}
 
 		eventRecord.SetValue( "status", (int)response.StatusCode );
