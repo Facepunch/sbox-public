@@ -1971,7 +1971,7 @@ internal sealed partial class BackendContext
 
 		// A prepass draws ids once the view's ids targets are there, which only prepasses that draw ids ask for
 		var ids = visibility is not null && cull.Ids && r.Color is null && device.IdsTargetsFor( visibility ) && ready;
-		var lists = ready && cull.Visibility && !unlisted;
+		var lists = ready && cull.Visibility && !unlisted && visibility.IdsReady;
 		if ( lists ) visibility.ListsFrame = visibility.ClearedFrame;
 		return (compact, shaders, visibility, ids, lists);
 	}
