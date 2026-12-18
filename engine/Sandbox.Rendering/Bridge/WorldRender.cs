@@ -998,7 +998,9 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		mesh.DrawsTranslucent = flags.HasFlag( SceneObjectFlags.IsTranslucent ) || mesh.Mesh is { } drawn && drawn.BlendForLod( 0 ) != MeshBlend.Opaque;
 		mesh.DepthPrepass = !flags.HasFlag( SceneObjectFlags.NoZPrepass );
 		mesh.OcclusionCulling = !flags.HasFlag( SceneObjectFlags.NoOcclusionCulling );
-		mesh.WantsFrameBufferCopy = flags.HasFlag( SceneObjectFlags.WantsFrameBufferCopyTexture );
+		mesh.WantsFrameBufferCopy = flags.HasFlag( SceneObjectFlags.WantsFrameBufferCopyTexture )
+			|| !sceneObject.FrameBufferCopySetInCode
+			&& (mesh.MaterialOverride is { } material ? RenderMesh.ReadsFrameBuffer( material ) : mesh.Mesh is { ReadsFrameBufferCopy: true });
 		mesh.Decal = flags.HasFlag( SceneObjectFlags.IsDecal );
 		// The engine reads the attribute from a legacy shader's old compiled file (complex.shader_c), which lacks what the
 		// shader the device draws it as declares: an unbaked draw of such a material asks for a probe too, unless code chose

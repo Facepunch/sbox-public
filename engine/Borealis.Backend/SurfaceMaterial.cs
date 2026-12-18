@@ -376,7 +376,7 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometry
 	public override bool DithersLodFade => RenderState is { AlphaTest: true, Translucent: false };
 
 	/// <summary>The scene requests a frame-buffer copy through the material's <c>bWantsFBCopyTexture</c> attribute.</summary>
-	public override bool ReadsFrameBuffer => false;
+	public override bool ReadsFrameBuffer => Attribute( "bWantsFBCopyTexture", false );
 
 	/// <summary>Never: a surface draws its depth with its own pass (vertices it moves, opacity it clips).</summary>
 	public override bool ShadowFastPath => false;

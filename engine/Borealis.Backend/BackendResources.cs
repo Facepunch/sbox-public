@@ -1332,7 +1332,7 @@ internal sealed class BackendMaterial : GpuMaterial, IStreamDependent, IDrawingM
 	}
 
 	long dithersLodFade;
-	public override bool ReadsFrameBuffer => false;
+	public override bool ReadsFrameBuffer => Attribute( "bWantsFBCopyTexture", false );
 
 	/// <summary>
 	/// Shaders that declare plain vertex transforms can share the depth-only material. Other shaders need their own depth
