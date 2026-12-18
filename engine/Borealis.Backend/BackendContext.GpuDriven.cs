@@ -2139,8 +2139,8 @@ internal sealed partial class BackendContext
 		var tables = device.GpuDrivenTables;
 		if ( tables.AnyRings )
 		{
-			foreach ( var (material, _) in plan.Materials ) if ( tables.Rings( material ) ) return false;
-			foreach ( var (material, _) in plan.SurfaceMaterials ) if ( tables.Rings( material ) ) return false;
+			foreach ( var (material, _, _) in plan.Materials ) if ( tables.Rings( material ) ) return false;
+			foreach ( var (material, _, _) in plan.SurfaceMaterials ) if ( tables.Rings( material ) ) return false;
 			foreach ( var material in plan.OtherMaterials ) if ( tables.Rings( material ) ) return false;
 		}
 
@@ -2149,12 +2149,12 @@ internal sealed partial class BackendContext
 		var frame = device.GpuDrivenFrame;
 		if ( System.Threading.Volatile.Read( ref plan.CheckedFrame ) != frame )
 		{
-			foreach ( var (material, version) in plan.Materials )
+			foreach ( var (material, version, _) in plan.Materials )
 			{
 				if ( MaterialVersion( material ) != version ) return false;
 			}
 
-			foreach ( var (material, version) in plan.SurfaceMaterials )
+			foreach ( var (material, version, _) in plan.SurfaceMaterials )
 			{
 				if ( material.Version != version ) return false;
 			}
@@ -2349,8 +2349,8 @@ internal sealed partial class BackendContext
 
 		var scratch = planScratch ??= new();
 		var (materials, surfaces, others, attributes, models, geometries, seen) = (scratch.Materials, scratch.Surfaces, scratch.Others, scratch.Attributes, scratch.Models, scratch.Geometries, scratch.Seen);
-		(BackendMaterial, int)[] keptMaterials;
-		(SurfaceMaterial, int)[] keptSurfaces;
+		(BackendMaterial, int, int)[] keptMaterials;
+		(SurfaceMaterial, int, int)[] keptSurfaces;
 		GpuMaterial[] keptOthers;
 		(BackendParameters, int)[] keptAttributes;
 		BackendModel[] keptModels;
@@ -2361,8 +2361,8 @@ internal sealed partial class BackendContext
 			{
 				if ( batch.Material is { } material && seen.Add( material ) )
 				{
-					if ( material is BackendMaterial native ) materials.Add( (native, native.Version) );
-					else if ( material is SurfaceMaterial surface ) surfaces.Add( (surface, surface.Version) );
+					if ( material is BackendMaterial native ) materials.Add( (native, native.Version, native.RecordVersion) );
+					else if ( material is SurfaceMaterial surface ) surfaces.Add( (surface, surface.Version, surface.RecordVersion) );
 					else others.Add( material );
 				}
 				// A freed one's batches drew nothing. BackendMesh's default Use has no liveness or lifetime work.
@@ -2405,6 +2405,7 @@ internal sealed partial class BackendContext
 			Version = cull.PlanVersion,
 			VisibilityEpoch = device.GpuDrivenTables.VisibilityEpoch,
 			RecordEpoch = device.GpuDrivenTables.RecordEpoch,
+			PageEpoch = device.GpuDrivenTables.PageEpoch,
 			Batches = batches.Length,
 			Commands = commands,
 			Fragments = fragments,
@@ -2436,8 +2437,8 @@ internal sealed partial class BackendContext
 		public const int KeepUpTo = 1 << 16;
 
 		public readonly HashSet<object> Seen = new( ReferenceEqualityComparer.Instance );
-		public readonly List<(BackendMaterial, int)> Materials = new();
-		public readonly List<(SurfaceMaterial, int)> Surfaces = new();
+		public readonly List<(BackendMaterial, int, int)> Materials = new();
+		public readonly List<(SurfaceMaterial, int, int)> Surfaces = new();
 		public readonly List<GpuMaterial> Others = new();
 		public readonly List<(BackendParameters, int)> Attributes = new();
 		public readonly List<BackendModel> Models = new();

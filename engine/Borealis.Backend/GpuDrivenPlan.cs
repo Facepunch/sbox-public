@@ -19,7 +19,7 @@ internal sealed class GpuDrivenPlans
 		{
 			foreach ( var plan in plans )
 			{
-				if ( plan.Key == key ) return plan.Version == version && plan.Batches == batches && plan.RecordEpoch == tables.RecordEpoch
+				if ( plan.Key == key ) return plan.Version == version && plan.Batches == batches && plan.RecordsCurrent( tables )
 					&& (plan.VisibilityEpoch == tables.VisibilityEpoch || !(key.Ids || key.Lists || key.Visibility)) ? plan : null;
 			}
 
@@ -85,7 +85,23 @@ internal sealed class GpuDrivenPlan
 
 	public int VisibilityEpoch;
 
-	public int RecordEpoch;
+	public int RecordEpoch, PageEpoch;
+
+	// Both resident culling and recording need valid records. Recheck once per retirement, under the plans lock.
+	public bool RecordsCurrent( GpuDrivenTables tables )
+	{
+		var epoch = tables.RecordEpoch;
+		if ( RecordEpoch == epoch ) return true;
+		if ( PageEpoch != tables.PageEpoch ) return false;
+
+		foreach ( var (material, _, records) in Materials )
+			if ( material.RecordVersion != records ) return false;
+		foreach ( var (material, _, records) in SurfaceMaterials )
+			if ( material.RecordVersion != records ) return false;
+
+		RecordEpoch = epoch;
+		return true;
+	}
 
 	/// <summary>Its buckets' commands and fragments, its multi-draws' slots, and the compacted slots it uses.</summary>
 	public int Commands, Fragments, Written, CompactUsed;
@@ -99,8 +115,8 @@ internal sealed class GpuDrivenPlan
 	public (GpuMaterial Material, ShaderParameters Attributes, ShaderVariant Variant, int VertexAttributes, int PixelAttributes)[] Checks;
 
 	/// <summary>Every material the batches draw with, and its version then.</summary>
-	public (BackendMaterial Material, int Version)[] Materials;
-	public (SurfaceMaterial Material, int Version)[] SurfaceMaterials;
+	public (BackendMaterial Material, int Version, int RecordVersion)[] Materials;
+	public (SurfaceMaterial Material, int Version, int RecordVersion)[] SurfaceMaterials;
 	public GpuMaterial[] OtherMaterials;
 
 	/// <summary>Version of each object attribute set used to build lighting records.</summary>
