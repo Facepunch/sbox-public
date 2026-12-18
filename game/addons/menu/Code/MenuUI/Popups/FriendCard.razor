@@ -199,13 +199,15 @@
 	public Friend Friend { get; set; }
 
 	/// <summary>
-	/// Open the user menu from a clicked name or avatar, replacing any existing popup.
+	/// Open the user menu from a clicked name or avatar, replacing any existing popup. It stays where it opened, as
+	/// what was clicked can go away under it, like a message leaving the chat. Clicks in it count as clicks in
+	/// <paramref name="owner"/> for focus, or in what was clicked when that's not given.
 	/// </summary>
-	public static void ShowFromClick( PanelEvent e, Friend friend )
+	public static FriendCard ShowFromClick( PanelEvent e, Friend friend, Panel owner = null )
 	{
 		e.StopPropagation();
 		Popup.CloseAll();
-		Show( e.This, friend, PositionMode.AboveCenter, 8 );
+		return Show( owner ?? e.This, friend, PositionMode.AboveCenter, 8, anchor: e.This.Box.Rect );
 	}
 
 	/// <summary>
@@ -226,7 +228,7 @@
 	/// </summary>
 	public override void OnLayout( ref Rect layoutRect )
 	{
-		if ( Position != PositionMode.AboveCenter || !PopupSource.IsValid() )
+		if ( Position != PositionMode.AboveCenter || (AnchorRect is null && !PopupSource.IsValid()) )
 		{
 			base.OnLayout( ref layoutRect );
 			KeepLevelWith( ref layoutRect );
@@ -234,9 +236,9 @@
 		}
 
 		var bounds = FindRootPanel().Box.Rect;
-		var anchor = PopupSource.Box.Rect;
+		var anchor = AnchorRect ?? PopupSource.Box.Rect;
 		var margin = 12 * ScaleToScreen;
-		var gap = PopupSourceOffset * PopupSource.ScaleToScreen;
+		var gap = PopupSourceOffset * ScaleToScreen;
 		var above = anchor.Top - bounds.Top - margin - gap;
 		var below = bounds.Bottom - margin - anchor.Bottom - gap;
 		var top = above < layoutRect.Height && below > above

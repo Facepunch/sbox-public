@@ -266,6 +266,8 @@ public class TreeRow : Panel
 		e.StopPropagation();
 	}
 
+	protected override void OnDragCancel( DragEvent e ) => OnDragEnd( e );
+
 	protected override void OnDragEnter( PanelEvent e )
 	{
 		if ( !IsSiblingDrag( e ) ) return;

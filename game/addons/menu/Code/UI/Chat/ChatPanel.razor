@@ -38,7 +38,7 @@
 				{
 					<span class="channel-label">@InputPrefix</span>
 				}
-				<TextEntry @ref="InputBox" MaxLength="@(Sandbox.Platform.Chat.MaxMessageLength)" Placeholder="#menu.home.type_a_message" onsubmit="@OnInputSubmit" />
+				<TextEntry @ref="InputBox" MaxLength="@(Sandbox.Platform.Chat.MaxMessageLength)" Placeholder="#menu.home.type_a_message" onsubmit="@OnInputSubmit" oncancel=@( () => OnDismiss?.Invoke() ) />
 		</div>
 	}
 
@@ -52,6 +52,11 @@
 	TextEntry InputBox;
 	readonly List<ChatLine> Entries = new();
 	bool WantsFocus;
+
+	/// <summary>
+	/// Between <see cref="FocusInput"/> and <see cref="BlurInput"/>, when focus landing on this goes on to the text input
+	/// </summary>
+	bool IsTyping;
 
 	string RootClasses => ShowInput ? "input-visible" : "input-hidden";
 
@@ -116,11 +121,28 @@
 		MessageList?.TryScrollToBottom();
 	}
 
+	public ChatPanel()
+	{
+		// Clicking a message, or the card of who sent it, isn't clicking away from the chat
+		AcceptsFocus = true;
+		TabIndex = -1;
+	}
+
+	/// <summary>
+	/// Clicked somewhere in here that isn't the text input - keep typing in that. The input hands its focus to this when
+	/// it blurs too, which isn't a reason to take it back once we're done typing.
+	/// </summary>
+	protected override void OnFocus( PanelEvent e )
+	{
+		if ( e.Target == this && IsTyping ) FocusInput();
+	}
+
 	/// <summary>
 	/// Focus the text input.
 	/// </summary>
 	public void FocusInput()
 	{
+		IsTyping = true;
 		WantsFocus = true;
 
 		if ( InputBox is not null )
@@ -128,19 +150,25 @@
 	}
 
 	/// <summary>
-	/// Blur the text input.
+	/// Blur the text input, and put away the card opened from a message - in a game, there's no cursor to use it with.
 	/// </summary>
 	public void BlurInput()
 	{
+		// This rather than the input, which would hand its focus to this. Not if something else was clicked and has it now.
+		if ( HasInputFocus ) Blur();
+
+		IsTyping = false;
 		WantsFocus = false;
-		InputBox?.Blur();
+
+		UserCard?.Delete();
+		UserCard = null;
 	}
 
 	/// <summary>
 	/// Whether the text input has focus, or has asked for it and is waiting - it's made a frame after it's
-	/// shown, and focus lands a frame after that.
+	/// shown, and focus lands a frame after that. This has it for a moment when it's clicked, before passing it on.
 	/// </summary>
-	public bool HasInputFocus => WantsFocus || (InputBox?.HasFocus ?? false);
+	public bool HasInputFocus => WantsFocus || HasFocus || (InputBox?.HasFocus ?? false);
 
 	protected override void OnAfterTreeRender( bool firstTime )
 	{
@@ -184,11 +212,13 @@
 			Entries.RemoveAt( 0 );
 	}
 
+	FriendCard UserCard;
+
 	void OpenUserMenu( PanelEvent e, ChatLine entry )
 	{
 		if ( entry.SteamId <= 0 ) return;
 
-		FriendCard.ShowFromClick( e, new Friend( entry.SteamId ) );
+		UserCard = FriendCard.ShowFromClick( e, new Friend( entry.SteamId ), this );
 	}
 
 	protected override int BuildHash()

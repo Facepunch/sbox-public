@@ -46,6 +46,37 @@ public class MouseClickTests
 		Button( false, 3 );
 		Assert.AreEqual( 1, panel.TripleClicks );
 	}
+
+	/// <summary>
+	/// A press can close the UI it lands on, handing the mouse back to the game before the button's let go. The release
+	/// goes to the game, so the UI has to drop the press itself or it's still dragging when it next gets the mouse.
+	/// </summary>
+	[TestMethod]
+	[DataRow( InputContext.InputState.Ignore )]
+	[DataRow( InputContext.InputState.Game )]
+	public void LosingTheMouseLetsGoOfWhatWasPressed( object newState )
+	{
+		using var surface = new UISurface();
+		var panel = new Recorder { Parent = surface.Root };
+		var context = new InputContext { TargetUISystem = surface.System };
+		var mouse = surface.Input.MouseStates[0];
+
+		context.UpdateInputFromUI( InputContext.InputState.UI, panel, false, InputContext.InputState.UI, panel );
+		context.IN_Button( true, ButtonCode.MouseLeft, ButtonCode.MouseLeft, false, default );
+		mouse.Update( true, panel );
+		mouse.DragTarget = panel;
+		mouse.Dragged = true;
+
+		context.UpdateInputFromUI( InputContext.InputState.UI, panel, false, InputContext.InputState.UI, panel );
+		Assert.IsTrue( mouse.Dragged, "Keeping the mouse keeps the drag" );
+
+		context.UpdateInputFromUI( (InputContext.InputState)newState, null, false, InputContext.InputState.Game, null );
+		Assert.IsFalse( mouse.Pressed );
+		Assert.IsFalse( mouse.Dragged );
+		Assert.IsNull( mouse.DragTarget );
+		Assert.IsFalse( surface.Input.GetInputData().Mouse0 );
+	}
+
 	[TestMethod]
 	public void GameInputReportsPressCountButKeepsGestureEventsOnRelease()
 	{
