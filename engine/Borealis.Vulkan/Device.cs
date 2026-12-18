@@ -303,7 +303,7 @@ public sealed unsafe partial class Device : IDisposable
 
 			using ( Enter( "Create Memory Allocator" ) )
 			{
-				Allocator = new MemoryAllocator( Vk, memory, Adapter.Integrated ) { Owner = this, BudgetLimit = options.MemoryBudgetBytes, SpareSeconds = MemoryAllocator.DeviceSpareSeconds, RelaxedSpareSeconds = MemoryAllocator.DeviceRelaxedSpareSeconds, DeviceAddresses = BufferAddresses, OwnBigContentImages = MemoryAllocator.BigContentImagesOwn, MakeDrainBlocksAhead = MemoryAllocator.DrainBlocksAheadDefault, SparesFreedPerTrim = MemoryAllocator.DeviceSparesFreedPerTrim, PaceFrees = MemoryAllocator.DevicePacesFrees, ReuseImageAllocations = MemoryAllocator.ImageAllocationReuse };
+				Allocator = new MemoryAllocator( Vk, memory, Adapter.Integrated ) { Owner = this, BudgetLimit = options.MemoryBudgetBytes, HoldToBudget = MemoryAllocator.PagingCorrupts( Adapter.VendorId, Adapter.Discrete, deviceExtensions.Contains( "VK_EXT_pageable_device_local_memory" ) ), SpareSeconds = MemoryAllocator.DeviceSpareSeconds, RelaxedSpareSeconds = MemoryAllocator.DeviceRelaxedSpareSeconds, DeviceAddresses = BufferAddresses, OwnBigContentImages = MemoryAllocator.BigContentImagesOwn, MakeDrainBlocksAhead = MemoryAllocator.DrainBlocksAheadDefault, SparesFreedPerTrim = MemoryAllocator.DeviceSparesFreedPerTrim, PaceFrees = MemoryAllocator.DevicePacesFrees, ReuseImageAllocations = MemoryAllocator.ImageAllocationReuse };
 				Allocator.Warn = text => message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.MemoryBudget", text ) );
 				RefreshMemoryBudget();
 			}
@@ -951,7 +951,7 @@ public sealed unsafe partial class Device : IDisposable
 			var kind = heap.DeviceLocal ? "device local" : "host";
 			var ours = $"; Borealis.Vulkan {heap.Reserved >> 20} MiB reserved, {heap.Used >> 20} used, {heap.Stranded >> 20} stranded, {heap.HostVisible >> 20} host-visible, {heap.Mapped >> 20} mapped";
 			heaps.Add( memoryBudget
-				? $"{kind}: process {heap.Usage >> 20} MiB, budget {heap.Budget >> 20} of {heap.Size >> 20} MiB ({(heap.Size - heap.Budget) >> 20} MiB elsewhere{(heap.DeviceLocal && Allocator.BudgetLimit > 0 ? " or capped" : "")}){ours}"
+				? $"{kind}: process {heap.Usage >> 20} MiB, budget {heap.Budget >> 20} of {heap.Size >> 20} MiB ({(heap.Size - heap.Budget) >> 20} MiB elsewhere{(heap.DeviceLocal && Allocator.BudgetLimit > 0 ? " or capped" : "")}{(heap.DeviceLocal && Allocator.HoldToBudget ? " or held back" : "")}){ours}"
 				: $"{kind}: heap {heap.Size >> 20} MiB{ours}" );
 		}
 
