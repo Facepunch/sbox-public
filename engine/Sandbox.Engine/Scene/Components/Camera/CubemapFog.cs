@@ -38,11 +38,28 @@ public class CubemapFog : Component
 	[Property]
 	public Color Tint { get; set; } = Color.White;
 
+	(Material Material, ulong Frame, int SetInCode, int Shader) _skyTextureKey;
+	Texture _skyTexture;
+
+	Texture SkyTexture( Material material )
+	{
+		if ( material is null ) return null;
+
+		var key = (material, Application.FrameCount, material.SetInCodeVersion, material.ShaderVersion);
+		if ( key != _skyTextureKey )
+		{
+			_skyTextureKey = key;
+			_skyTexture = material.GetTexture( "g_tSkyTexture" );
+		}
+
+		return _skyTexture;
+	}
+
 	internal void SetupCamera( CameraComponent camera, SceneCamera sceneCamera )
 	{
 		// garry: I don't like making them select a texture, so I try to get the texture
 		// from a skybox material.
-		var tex = Sky?.GetTexture( "g_tSkyTexture" );
+		var tex = SkyTexture( Sky );
 		var tint = Tint;
 
 		// Take it straight from the skybox if it's null
@@ -52,7 +69,7 @@ public class CubemapFog : Component
 
 			if ( skybox.IsValid() && !skybox.Tags.HasAny( camera.RenderExcludeTags ) )
 			{
-				tex = skybox.SkyMaterial?.GetTexture( "g_tSkyTexture" );
+				tex = SkyTexture( skybox.SkyMaterial );
 				tint *= skybox.Tint;
 			}
 		}
