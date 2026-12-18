@@ -20,6 +20,7 @@ internal static class ResourceLoader
 		public Task<List<string>> PreEnumeratedFiles { get; init; }
 		public Func<string, bool> IncludeExtension { get; init; }
 		public Task<ScriptSystem.PreparedScriptFiles> ScriptPreparation { get; init; }
+		public Action<BaseFileSystem, IReadOnlyList<string>> OnMountEnumerated { get; init; }
 	}
 
 	// Native resource extensions (with _c suffix) not covered by AssetTypeAttribute.
@@ -173,6 +174,7 @@ internal static class ResourceLoader
 			}
 
 			mountFiles.Add( new EnumeratedMount( mount.FileSystem, mount.Title, files ) );
+			options.OnMountEnumerated?.Invoke( mount.FileSystem, files );
 		}
 
 		ScriptSystem.PreparedScriptFiles preparedScripts = null;
@@ -233,6 +235,152 @@ internal static class ResourceLoader
 
 		foreach ( var type in types )
 			AddWatcherForType( type.Value );
+	}
+
+	/// <summary>
+	/// Reconciles scripts, GameResources and indexed paths after a mount has been removed from
+	/// <see cref="EngineFileSystem.Mounted"/>. Paths still provided by another remaining mount are reloaded
+	/// so shadowed assets are restored; paths no longer present are unregistered and removed.
+	/// </summary>
+	internal static void UnloadMountResources( IReadOnlyCollection<string> files, CancellationToken token = default )
+	{
+		ThreadSafe.AssertIsMainThread();
+		if ( files is null || files.Count == 0 )
+		{
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			return;
+		}
+
+		var fs = EngineFileSystem.Mounted;
+		var types = GetAssetTypes();
+		var typesByExtension = types.GetAlternateLookup<ReadOnlySpan<char>>();
+		var nativeExtensions = NativeExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
+
+		var restoredScripts = new Dictionary<string, string>( StringComparer.Ordinal );
+		var removedScripts = new List<string>();
+		var uncompiledToReconcile = new List<(AssetTypeAttribute Type, string Path)>();
+		var compiledToReconcile = new List<(AssetTypeAttribute Type, string Path)>();
+		var nativePathsToCheck = new List<string>();
+
+		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var rawPath in files )
+		{
+			token.ThrowIfCancellationRequested();
+			if ( string.IsNullOrWhiteSpace( rawPath ) ) continue;
+
+			var normalized = rawPath.NormalizeFilename();
+			if ( !seen.Add( normalized ) ) continue;
+
+			var ext = System.IO.Path.GetExtension( normalized.AsSpan() );
+			if ( typesByExtension.TryGetValue( ext, out var type ) )
+			{
+				if ( type.TargetType == typeof( ScriptResource ) )
+				{
+					if ( GlobalContext.Current != GlobalContext.Menu && !GlobalContext.Current.ReceivesNetworkScripts )
+					{
+						if ( fs is not null && fs.FileExists( normalized ) )
+						{
+							if ( LoadUncompiledResource( type, normalized, fs, reloadExisting: true ) is ScriptResource script )
+							{
+								restoredScripts[script.ResourcePath] = script.Source;
+							}
+						}
+						else
+						{
+							var fixedPath = Resource.FixPath( normalized );
+							if ( Game.Resources.Get<Resource>( fixedPath ) is { } existingScript )
+							{
+								Game.Resources.Unregister( existingScript );
+							}
+							Game.Resources.UnregisterPath( fixedPath );
+							removedScripts.Add( fixedPath );
+						}
+					}
+				}
+				else if ( type.IsUncompiled )
+				{
+					uncompiledToReconcile.Add( (type, normalized) );
+				}
+				else
+				{
+					compiledToReconcile.Add( (type, normalized) );
+				}
+			}
+			else if ( nativeExtensions.Contains( ext ) )
+			{
+				nativePathsToCheck.Add( normalized );
+			}
+		}
+
+		// Publish script removals/restorations before reconciling GameResources that may depend on script types.
+		if ( restoredScripts.Count > 0 || removedScripts.Count > 0 )
+		{
+			using ( PublishScriptsScope.Start() )
+			{
+				PublishScriptResources( restoredScripts, removedScripts, prepared: null );
+			}
+		}
+
+		foreach ( var (type, path) in uncompiledToReconcile )
+		{
+			token.ThrowIfCancellationRequested();
+			if ( fs is not null && fs.FileExists( path ) )
+			{
+				LoadUncompiledResource( type, path, fs, reloadExisting: true );
+			}
+			else
+			{
+				var fixedPath = Resource.FixPath( path );
+				if ( Game.Resources.Get<Resource>( fixedPath ) is { } existing )
+				{
+					if ( existing is GameResource gr )
+						gr.DestroyInternal();
+					else
+						Game.Resources.Unregister( existing );
+				}
+				Game.Resources.UnregisterPath( fixedPath );
+			}
+		}
+
+		var restoredResources = new List<GameResource>();
+		foreach ( var (type, path) in compiledToReconcile )
+		{
+			token.ThrowIfCancellationRequested();
+			var compiledPath = path.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ? path : path + "_c";
+			var logicalPath = Resource.FixPath( compiledPath );
+
+			if ( fs is not null && fs.FileExists( compiledPath ) )
+			{
+				if ( Game.Resources.LoadGameResource( type, compiledPath, fs, deferPostload: true, knownToExist: true ) is { } reloaded )
+				{
+					restoredResources.Add( reloaded );
+				}
+			}
+			else
+			{
+				if ( ResourceLibrary.TryGet<GameResource>( logicalPath, out var existing ) )
+				{
+					existing.DestroyInternal();
+				}
+				Game.Resources.UnregisterPath( logicalPath );
+			}
+		}
+
+		foreach ( var resource in restoredResources )
+		{
+			token.ThrowIfCancellationRequested();
+			PostLoad( resource );
+		}
+
+		foreach ( var path in nativePathsToCheck )
+		{
+			if ( fs is null || !fs.FileExists( path ) )
+			{
+				Game.Resources.UnregisterPath( path );
+			}
+		}
+
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 	}
 
 	/// <summary>

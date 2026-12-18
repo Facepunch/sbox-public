@@ -43,6 +43,13 @@ public partial class ResourceSystem
 		PathIndex[path.FastHash64()] = path;
 	}
 
+	internal void UnregisterPath( string path )
+	{
+		path = Resource.FixPath( path );
+		if ( string.IsNullOrEmpty( path ) ) return;
+		PathIndex.Remove( path.FastHash64() );
+	}
+
 	// A mounted resource belongs to its path. Keep unbound promises in the GUID
 	// index until the file supplying their path arrives.
 	static bool ShouldIndexGuid( Resource resource )
