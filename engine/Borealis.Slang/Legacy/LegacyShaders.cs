@@ -12,9 +12,6 @@ namespace Borealis.Slang;
 /// </summary>
 public static partial class LegacyShaders
 {
-	/// <summary>The folder's name under the engine's shaders folder.</summary>
-	public const string Folder = "legacy";
-
 	/// <summary>A file only the engine's shaders folder has, which finds it whether or not its <see cref="Folder"/> is there.</summary>
 	const string EngineMarker = "sbox/pass.slangh";
 
