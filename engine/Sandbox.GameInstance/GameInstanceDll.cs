@@ -732,6 +732,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			{
 				using ( IMenuDll.Current?.PushScope() )
 				{
+					if ( !flags.Contains( GameLoadingFlags.Menu ) )
+					{
+						IMenuSystem.Current?.OnPackageClosed( null );
+					}
+
 					IModalSystem.Current?.Notice( "Loading Error", $"An error occurred when loading this game.\n\n{message}", "error" );
 				}
 
@@ -921,7 +926,13 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			{
 				using var _ = GlobalContext.GameScope();
 
-				newInstance.Close();
+				// When cancelled (e.g. Disconnect or a superseding load), the caller already handles
+				// modals and menu teardown; calling Close() here would dismiss a Disconnect notice.
+				if ( !ct.IsCancellationRequested )
+				{
+					newInstance.Close();
+				}
+
 				newInstance.Shutdown();
 				newInstance = default;
 			}
