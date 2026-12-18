@@ -369,13 +369,48 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	// the driver's free then)
 	long UsageForBudget( int heap ) => HeapUsage( heap ) - Math.Max( freeingAtFetch[heap] - System.Threading.Interlocked.Read( ref heapFreeing[heap] ), 0 );
 
-	long HeapBudget( int heap ) => BudgetLimit > 0 && DeviceLocalHeap( heap ) ? Math.Min( BudgetLimit, driverBudget[heap] ) : driverBudget[heap];
+	/// <summary>
+	/// Keep every device allocation that can go to system memory within the driver's budget less a reserve
+	/// (<see cref="MinBudgetReserve"/>), as DXVK does on discrete GPUs, so the process never makes the driver page video
+	/// memory out. Off, the driver's budget holds content alone. The device turns it on where paging goes wrong
+	/// (<see cref="PagingCorrupts"/>).
+	/// </summary>
+	public bool HoldToBudget { get; init; }
 
+	/// <summary>
+	/// Whether a discrete GPU's Vulkan driver corrupts textures and loses the device when Windows pages its video memory
+	/// out: NVIDIA's without VK_EXT_pageable_device_local_memory (before Turing). <c>BOREALIS_HOLD_TO_BUDGET=1</c> or
+	/// <c>0</c> says so for any GPU, for comparisons.
+	/// </summary>
+	public static bool PagingCorrupts( uint vendorId, bool discrete, bool pageable ) => Environment.GetEnvironmentVariable( "BOREALIS_HOLD_TO_BUDGET" ) switch
+	{
+		"1" => true,
+		"0" => false,
+		_ => OperatingSystem.IsWindows() && vendorId == 0x10DE && discrete && !pageable,
+	};
+
+	/// <summary>
+	/// The least and most of a device-local heap's budget kept unused with <see cref="HoldToBudget"/>: a hundredth of the
+	/// heap between them, as DXVK keeps, so the driver's own small allocations still fit.
+	/// </summary>
+	public const long MinBudgetReserve = 4L << 20, MaxBudgetReserve = 256L << 20;
+
+	// A device-local heap's within BudgetLimit, less the reserve when holding to it
+	long HeapBudget( int heap )
+	{
+		if ( !DeviceLocalHeap( heap ) ) return driverBudget[heap];
+		var budget = driverBudget[heap];
+		if ( HoldToBudget ) budget = Math.Max( budget - Math.Clamp( (long)(properties.Heap( heap ).size / 100), MinBudgetReserve, MaxBudgetReserve ), 0 );
+		return BudgetLimit > 0 ? Math.Min( BudgetLimit, budget ) : budget;
+	}
+
+	// Whether the over-budget warning stays said: a heap over its budget, or while holding to it (where refusals keep usage
+	// just under) within PressureBelow of it
 	bool AnyOverBudget()
 	{
 		for ( int i = 0; i < heapReserved.Length; i++ )
 		{
-			if ( DeviceLocalHeap( i ) && HeapUsage( i ) > HeapBudget( i ) ) return true;
+			if ( DeviceLocalHeap( i ) && HeapUsage( i ) > (HoldToBudget ? (long)(HeapBudget( i ) * PressureBelow) : HeapBudget( i )) ) return true;
 		}
 
 		return false;
@@ -383,7 +418,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 	/// <summary>
 	/// Enforces the device-local budget for allocations that can fall back to system memory. The driver budget applies
-	/// to content allocations, and an explicit <see cref="BudgetLimit"/> also covers other eligible allocations.
+	/// to content allocations, and to every eligible one with <see cref="HoldToBudget"/> or an explicit
+	/// <see cref="BudgetLimit"/>.
 	/// </summary>
 	void CheckBudget( int type, ulong size, bool content, bool refusable )
 	{
@@ -394,7 +430,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		lock ( allocationLock )
 		{
 			var over = UsageForBudget( heap ) + (long)size > HeapBudget( heap );
-			if ( !over || !refusable || !(content || BudgetLimit > 0) ) return;
+			if ( !over || !refusable || !(content || BudgetLimit > 0 || HoldToBudget) ) return;
 
 			// Spares kept for reuse go first, and blocks let go that wait for their paced free (PaceFrees): the driver's sample
 			// counted them

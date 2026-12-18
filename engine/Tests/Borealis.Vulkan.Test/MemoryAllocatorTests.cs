@@ -450,6 +450,45 @@ public class MemoryAllocatorTests : GpuTest
 	}
 
 	/// <summary>
+	/// Holding to the budget (<see cref="MemoryAllocator.HoldToBudget"/>), the driver's budget less
+	/// <see cref="MemoryAllocator.MinBudgetReserve"/> and up holds render targets as well as content: past it they go to
+	/// system memory rather than make the driver page video memory out. Otherwise they still go past it.
+	/// </summary>
+	[TestMethod]
+	public void HoldingToTheBudgetPutsTargetsInSystemMemory()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) )
+			Assert.Inconclusive( "Every memory type is device-local (Lavapipe): there's no system memory to fall back to" );
+
+		foreach ( var hold in (bool[])[true, false] )
+		{
+			using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, HoldToBudget = hold };
+			var heaps = (int)properties.memoryHeapCount;
+			var nothing = new ulong[heaps];
+			var budget = new ulong[heaps];
+			for ( int i = 0; i < heaps; i++ )
+			{
+				var reserve = Math.Clamp( (long)(properties.Heap( i ).size / 100), MemoryAllocator.MinBudgetReserve, MemoryAllocator.MaxBudgetReserve );
+				budget[i] = (ulong)reserve + allocator.BlockSize * 3 / 2;
+			}
+
+			allocator.UpdateBudget( nothing, budget );
+
+			var eighth = new VkMemoryRequirements { size = allocator.BlockSize / 8, alignment = 256, memoryTypeBits = ~0u };
+			var placed = new List<Allocation>();
+			for ( int i = 0; i < 12; i++ ) placed.Add( allocator.Allocate( eighth, MemoryLocation.Device, image: true, target: true ) );
+
+			bool DeviceLocal( Allocation a ) => (properties.Type( a.Block.TypeIndex ).propertyFlags & Vk.MemoryDeviceLocal) != 0;
+			Assert.IsTrue( placed.Take( 8 ).All( DeviceLocal ), $"holding {hold}: the first block fits the budget" );
+			if ( hold ) Assert.IsFalse( placed.Skip( 8 ).Any( DeviceLocal ), "holding to the budget puts them in system memory past it" );
+			else Assert.IsTrue( placed.Skip( 8 ).All( DeviceLocal ), "otherwise targets go past the driver's budget" );
+
+			foreach ( var allocation in placed ) allocator.Free( allocation );
+		}
+	}
+
+	/// <summary>
 	/// A content image block under half full, whose contents fit in the room its kind's other blocks have, is drained: it
 	/// takes nothing new, and once what's in it has gone elsewhere it's empty and stops draining.
 	/// </summary>
