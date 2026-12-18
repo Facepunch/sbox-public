@@ -834,6 +834,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 	}
 
+	internal override void ReleaseAggregate( AggregateObject aggregate ) => gpuDrivenTables?.ReleaseFragments( aggregate );
+
 	// Surface programs finishing can make a material GPU-driven
 	internal override int ProgramsVersion => surfaces?.ReadyVersion ?? 0;
 
