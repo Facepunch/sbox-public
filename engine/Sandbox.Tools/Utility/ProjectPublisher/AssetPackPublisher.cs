@@ -26,11 +26,17 @@ public sealed class AssetPackPublisher
 	readonly Func<string, ulong> readId;
 	readonly Action<string, ulong> writeId;
 	readonly SubmitItem submit;
+	readonly AssetPackKind kind;
 	readonly ulong originalId;
 	Receipt receipt;
 	Storage.Publisher item;
 
 	sealed record Receipt( ulong Id, bool Submitted );
+
+	/// <summary>
+	/// Whether this publisher submits an asset pack or an editor pack.
+	/// </summary>
+	public AssetPackKind Kind => kind;
 
 	/// <summary>
 	/// The linked or reserved Workshop item, including a new item whose first upload needs retrying.
@@ -60,18 +66,19 @@ public sealed class AssetPackPublisher
 	/// <summary>
 	/// Opens the folder's item, recovering a previous interrupted submission from the project temporary directory.
 	/// </summary>
-	public AssetPackPublisher( string folder, string temporary, Func<string, ulong> readId, Action<string, ulong> writeId )
-		: this( folder, temporary, readId, writeId, null )
+	public AssetPackPublisher( string folder, string temporary, Func<string, ulong> readId, Action<string, ulong> writeId, AssetPackKind kind = AssetPackKind.AssetPack )
+		: this( folder, temporary, readId, writeId, null, kind )
 	{
 	}
 
-	internal AssetPackPublisher( string folder, string temporary, Func<string, ulong> readId, Action<string, ulong> writeId, SubmitItem submit )
+	internal AssetPackPublisher( string folder, string temporary, Func<string, ulong> readId, Action<string, ulong> writeId, SubmitItem submit, AssetPackKind kind = AssetPackKind.AssetPack )
 	{
 		this.folder = Path.GetFullPath( folder );
 		this.temporary = temporary;
 		this.readId = readId;
 		this.writeId = writeId;
 		this.submit = submit ?? SubmitToSteam;
+		this.kind = kind;
 		originalId = readId( folder );
 		markerPath = Path.Combine( this.folder, ".workshop#local.json" );
 		attemptId = ReadAttemptId();
@@ -149,14 +156,15 @@ public sealed class AssetPackPublisher
 			if ( !FirstSubmission && tags is null )
 				throw new InvalidOperationException( "Read the linked item's tags before publishing." );
 
-			if ( tags?.Contains( "assetpack" ) == true )
+			var requiredTag = kind.Tag();
+			if ( tags?.Contains( requiredTag, StringComparer.OrdinalIgnoreCase ) == true )
 			{
 				tags = null;
 			}
 			else
 			{
-				tags = new[] { "assetpack" }.Concat( tags ?? [] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
-				if ( tags.Count > 32 ) throw new InvalidOperationException( "Remove a Workshop tag to make room for assetpack." );
+				tags = new[] { requiredTag }.Concat( tags ?? [] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
+				if ( tags.Count > 32 ) throw new InvalidOperationException( $"Remove a Workshop tag to make room for {requiredTag}." );
 			}
 
 			details = details with { Tags = tags, Visibility = details.Visibility ?? (FirstSubmission ? Storage.Visibility.Unlisted : null) };

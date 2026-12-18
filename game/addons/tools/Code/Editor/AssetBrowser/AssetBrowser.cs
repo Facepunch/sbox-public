@@ -642,7 +642,8 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 		if ( this is LocalAssetBrowser )
 		{
-			menu.AddOption( "Asset Workshop", "workspaces", () => AssetWorkshop.Open() );
+			menu.AddOption( "Asset Workshop", "workspaces", () => AssetWorkshop.Open( AssetPackKind.AssetPack ) );
+			menu.AddOption( "Editor Workshop", "extension", () => AssetWorkshop.Open( AssetPackKind.EditorPack ) );
 			menu.AddSeparator();
 		}
 

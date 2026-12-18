@@ -27,6 +27,22 @@
 		padding: 12px 16px;
 	}
 
+	.search-bar
+	{
+		align-items: center;
+		gap: 8px;
+	}
+
+	.pack-kind-toggle
+	{
+		flex-shrink: 0;
+
+		.button
+		{
+			gap: 6px;
+		}
+	}
+
 	.search-bar .textentry, .install-location, .notice-text
 	{
 		flex: 1;
