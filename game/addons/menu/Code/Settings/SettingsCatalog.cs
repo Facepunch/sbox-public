@@ -1128,6 +1128,22 @@ public class SettingsCatalog
 			Write = value => MenuUtility.SetConsoleVariable( "streamer_mode", ToBool( value ) )
 		} );
 
+		Items.Add( new SettingItem
+		{
+			Id = "game.menu_style",
+			Category = "game",
+			Section = "#menu.settings.platform",
+			Title = "#menu.settings.game.menu_style.title",
+			Description = "#menu.settings.game.menu_style.description",
+			Kind = SettingKind.Dropdown,
+			OptionsBuilder = () => MenuProject.Menus.MenuRegistry.All
+				.Select( x => new Option( x.Title, x.Id ) )
+				.Prepend( new Option( "#menu.settings.game.menu_style.original", MenuProject.Menus.MenuRegistry.Original ) )
+				.ToList(),
+			Read = () => MenuProject.Menus.MenuRegistry.Current,
+			Write = value => MenuUtility.SetConsoleVariable( "menu_style", value?.ToString() )
+		} );
+
 		AddConVarToggle( "game.alerts", "game", "#menu.settings.platform", "#menu.settings.game.alerts.title", "#menu.settings.game.alerts.description", "cl_showalerts" );
 	}
 
