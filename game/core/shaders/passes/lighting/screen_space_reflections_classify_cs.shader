@@ -71,27 +71,36 @@ DynamicCombo( D_MSAA_NORMALS, 0..1, Sys( PC ) );
         GroupMemoryBarrierWithGroupSync();
 
         bool classified = groupHasReflection != 0u;
+        int scale = (int)ScaleInv;
         if ( inside && !classified )
         {
-            OutRadiance[vDispatch] = 0;
-            OutGuide[vDispatch] = 0;
+            // At full resolution the trace is the result. Otherwise the upscale skips zero-depth guides
+            // and the mip generator overwrites the trace, so its unclassified radiance needs no clear.
+            if ( scale == 1 )
+                OutRadiance[vDispatch] = 0;
+            else
+                OutGuide[vDispatch] = 0;
         }
 
         // The full-res texels this one stands for, unless the upscale writes them; the last row and column also take any
         // the low-res size dropped, which no tile reaches
-        uint fullWidth, fullHeight;
-        OutFull.GetDimensions( fullWidth, fullHeight );
-        int scale = (int)ScaleInv;
-        if ( inside && scale > 1 )
+        if ( scale > 1 )
         {
-            int2 lo = vDispatch * scale;
-            int2 hi = lo + scale;
+            uint fullWidth, fullHeight;
+            OutFull.GetDimensions( fullWidth, fullHeight );
             int2 last = int2( fullWidth, fullHeight );
-            hi = select( vDispatch == int2( uint2( radianceWidth, radianceHeight ) ) - 1, last, min( hi, last ) );
-            for ( int y = lo.y; y < hi.y; y++ )
-                for ( int x = lo.x; x < hi.x; x++ )
-                    if ( !classified || x >= int( radianceWidth ) * scale || y >= int( radianceHeight ) * scale )
-                        OutFull[int2( x, y )] = 0;
+            int2 covered = int2( radianceWidth, radianceHeight ) * scale;
+            // Walk the tile in 8x8 blocks so adjacent lanes write adjacent texels.
+            int2 origin = int2( vGroupCoord ) * 8 * scale;
+            int2 end = origin + 8 * scale;
+            int2 hi = select( end >= covered, last, min( end, last ) );
+            if ( !classified || any( hi > covered ) )
+            {
+                for ( int y = origin.y + vGroupThread.y; y < hi.y; y += 8 )
+                    for ( int x = origin.x + vGroupThread.x; x < hi.x; x += 8 )
+                        if ( !classified || x >= covered.x || y >= covered.y )
+                            OutFull[int2( x, y )] = 0;
+            }
         }
 
         if ( vGroupThread.x != 0 || vGroupThread.y != 0 || !classified )
