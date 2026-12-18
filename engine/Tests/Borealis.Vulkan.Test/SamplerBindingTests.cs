@@ -4,6 +4,7 @@ using Borealis.Shaders;
 using Borealis.Slang;
 using Borealis.Vulkan;
 using System.IO;
+using PackageCache = Borealis.Backend.LegacyShaderCache;
 
 namespace BorealisVulkanTests;
 
@@ -20,6 +21,58 @@ public class SamplerBindingTests
 		var module = PassModule.FromText( Path.Combine( Path.GetTempPath(), "sampler_bindings.shader" ), text, [shaders] );
 		var compiler = new SlangCompiler( native, [shaders] ) { UseOffline = false };
 		return compiler.CompilePass( module, StageKind.Pixel, new Dictionary<string, int>() ).Stage;
+	}
+
+	[TestMethod]
+	public void LegacyPackagesKeepValidBytecodeButRejectHiddenSamplerCollisions()
+	{
+		var stage = Compile( """
+			SamplerState Late : register(s34);
+			Texture2D image : register(t0);
+			[shader("pixel")] float4 MainPs( float2 uv : TEXCOORD0 ) : SV_Target0 { return image.Sample( Late, uv ); }
+			""" );
+		var folder = Directory.CreateTempSubdirectory( "borealis-sampler-" );
+		try
+		{
+			var module = PassModule.FromText( Path.Combine( folder.FullName, "test.shader" ), "" );
+			var values = new Dictionary<string, int>();
+			var key = PackageCache.Key( module, StageKind.Pixel, values, ShaderFile.AbiVersion );
+			var sampler = stage.Bindings.Single( b => b.Kind == BindingKind.Sampler );
+			var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>( stage.Spirv );
+			for ( int i = 5; i < words.Length; i += (int)(words[i] >> 16) )
+			{
+				// OpDecorate Binding. Simulate the old compiler assigning the sampler a texture slot.
+				if ( (words[i] & 0xffff) != 71 || words[i + 2] != 33 || words[i + 3] != sampler.Binding ) continue;
+				words[i + 3] = (uint)ShaderAbi.Texture( 2 );
+				var sparse = new CompiledStage
+				{
+					Stage = stage.Stage,
+					Entry = stage.Entry,
+					Spirv = stage.Spirv,
+					Inputs = stage.Inputs,
+					Bindings = stage.Bindings.Select( b => b == sampler ? b with { Binding = ShaderAbi.Texture( 2 ) } : b ).ToArray()
+				};
+				PackageCache.Save( folder.FullName, key, new CompiledPassStage { Stage = sparse } );
+				Assert.IsNotNull( PackageCache.Load( folder.FullName, module, StageKind.Pixel, values, out _ ) );
+				words[i + 3] = (uint)ShaderAbi.Texture( 0 );
+				var old = new CompiledStage
+				{
+					Stage = stage.Stage,
+					Entry = stage.Entry,
+					Spirv = stage.Spirv,
+					Inputs = stage.Inputs,
+					Bindings = stage.Bindings.Where( b => b.Kind != BindingKind.Sampler ).ToArray()
+				};
+				PackageCache.Save( folder.FullName, key, new CompiledPassStage { Stage = old } );
+				Assert.IsNull( PackageCache.Load( folder.FullName, module, StageKind.Pixel, values, out _ ) );
+				return;
+			}
+			Assert.Fail( "No sampler binding decoration" );
+		}
+		finally
+		{
+			folder.Delete( recursive: true );
+		}
 	}
 
 	[TestMethod]

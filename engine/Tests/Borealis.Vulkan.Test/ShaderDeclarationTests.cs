@@ -361,14 +361,14 @@ public class ShaderDeclarationTests
 			return hooks ? bytes : bytes[..^8];
 		}
 
-		CompiledShader Read( byte[] bytes )
+		CompiledShader Read( byte[] bytes, Func<string, SurfaceHooks> declared = null )
 		{
 			using var r = new BinaryReader( new MemoryStream( bytes ) );
-			return ShaderBinary.ReadShader( r, "m.shader", [], false );
+			return ShaderBinary.ReadShader( r, "m.shader", [], false, declared );
 		}
 
 		Assert.AreEqual( SurfaceHooks.Light | SurfaceHooks.ShadowOpacity, Read( Written( true ) ).Hooks );
-		Assert.AreEqual( SurfaceHooks.Light | SurfaceHooks.ShadowOpacity, Read( Written( false ) ).Hooks, "an older entry: read from its instance file" );
+		Assert.AreEqual( SurfaceHooks.Light | SurfaceHooks.ShadowOpacity, Read( Written( false ), SlangCompiler.InstanceHooks ).Hooks, "an older entry: read from its instance file" );
 	}
 
 	/// <summary>
