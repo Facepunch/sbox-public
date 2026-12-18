@@ -47,9 +47,83 @@ public class EnvmapCaptureDrawingTests
 		TestGraphics.Require();
 		var bridge = (SceneBridge)Sandbox.Rendering.SceneRenderer.Borealis;
 		var first = CaptureBothWays( bridge, new Vector3( 300, 60, 0 ), new Vector3( -40, 0, -300 ) );
+		Assert.IsNull( bridge.CaptureFacesWorld, "the unloaded world's faces are freed at once" );
 		var second = CaptureBothWays( bridge, new Vector3( -200, 250, 40 ), new Vector3( 0, -300, 120 ) );
 		Assert.AreNotSame( first, second );
-		Assert.AreSame( second, bridge.CaptureFacesWorld, "the faces are the new world's" );
+		Assert.IsNull( bridge.CaptureFacesWorld, "and so are the next world's, once it unloads" );
+	}
+
+	/// <summary>
+	/// A world unloaded partway through a spread capture: the capture under way and the one queued for it go, the capture
+	/// queued for a live world stays and finishes as its whole capture does.
+	/// </summary>
+	[TestMethod]
+	public void UnloadDropsOnlyTheDeletedWorldsSpreadCaptures()
+	{
+		TestGraphics.Require();
+		var bridge = (SceneBridge)Sandbox.Rendering.SceneRenderer.Borealis;
+		var dead = BoxScene( new Vector3( 300, 60, 0 ) );
+		var live = BoxScene( new Vector3( -40, 0, -300 ) );
+		using var whole = Cube();
+		using var deadA = Cube();
+		using var deadB = Cube();
+		using var liveSpread = Cube();
+		var deadDestroyed = false;
+		try
+		{
+			CubemapRendering.Render( live.SceneWorld, whole, Transform.Zero, 1, 4096, CubemapRendering.GGXFilterType.Fast );
+
+			bridge.FacesInDrawing = true;
+			bridge.SpreadCaptureMs = 0;
+			try
+			{
+				CubemapRendering.Render( dead.SceneWorld, deadA, Transform.Zero, 1, 4096, CubemapRendering.GGXFilterType.Fast );
+				CubemapRendering.Render( dead.SceneWorld, deadB, Transform.Zero, 1, 4096, CubemapRendering.GGXFilterType.Fast );
+				CubemapRendering.Render( live.SceneWorld, liveSpread, Transform.Zero, 1, 4096, CubemapRendering.GGXFilterType.Fast );
+			}
+			finally
+			{
+				bridge.SpreadCaptureMs = -1;
+			}
+
+			// The smallest budget renders one face of the first capture
+			bridge.DrawingBudgetMs = 0.001;
+			bridge.DrawCaptures();
+			Assert.AreEqual( 5 + 6 + 6, bridge.QueuedFaces, "one face drawn, two captures queued behind" );
+
+			dead.Destroy();
+			deadDestroyed = true;
+			Assert.AreEqual( 6, bridge.QueuedFaces, "only the live world's capture is left" );
+			Assert.IsNull( bridge.CaptureFacesWorld, "the deleted world's faces are freed at once" );
+
+			bridge.DrawingBudgetMs = 10000;
+			bridge.DrawCaptures();
+			Assert.IsFalse( bridge.CaptureSpread, "the live capture finishes" );
+			CollectionAssert.AreEqual( Pixels( whole ), Pixels( liveSpread ), "as its whole capture" );
+			Assert.AreSame( live.SceneWorld, bridge.CaptureFacesWorld );
+		}
+		finally
+		{
+			bridge.FacesInDrawing = false;
+			bridge.DrawingBudgetMs = 0;
+			if ( !deadDestroyed ) dead.Destroy();
+			live.Destroy();
+		}
+	}
+
+	/// <summary>A scene of a lit red box at <paramref name="position"/>, ticked and ready to capture.</summary>
+	static Scene BoxScene( Vector3 position )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		scene.CreateObject().Components.Create<AmbientLight>().Color = Color.White;
+		var box = scene.CreateObject().Components.Create<ModelRenderer>();
+		box.Model = Model.Load( "models/dev/box.vmdl" );
+		box.MaterialOverride = Material.Load( "materials/dev/primary_red.vmat" );
+		box.WorldPosition = position;
+		scene.GameTick( 1.0 / 60 );
+		scene.PreRender();
+		return scene;
 	}
 
 	/// <summary>
