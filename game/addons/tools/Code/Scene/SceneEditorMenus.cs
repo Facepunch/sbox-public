@@ -212,6 +212,26 @@ public static class SceneEditorMenus
 		gos.DispatchEdited( nameof( GameObject.LocalPosition ) );
 	}
 
+	[Menu( "Editor", "Scene/Transforms/Align Selection to Workplane" )]
+	[Shortcut( "gameObject.align-to-workplane", "" )]
+	public static void AlignToWorkPlane()
+	{
+		using var scope = SceneEditorSession.Scope();
+
+		var selection = EditorScene.Selection.OfType<GameObject>().ToArray();
+		var objects = selection.Where( go => !selection.Any( other => other != go && go.IsAncestor( other ) ) ).ToArray();
+		if ( objects.Length == 0 ) return;
+
+		objects.DispatchPreEdited( nameof( GameObject.LocalRotation ) );
+		using ( SceneEditorSession.Active.UndoScope( "Align Selection to Workplane" )
+			.WithGameObjectChanges( objects, GameObjectUndoFlags.Properties ).Push() )
+		{
+			foreach ( var go in objects )
+				go.WorldRotation = WorkPlane.Current.Rotation;
+		}
+		objects.DispatchEdited( nameof( GameObject.LocalRotation ) );
+	}
+
 	[Menu( "Editor", "Scene/Transforms/Reset Rotation And Scale" )]
 	[Shortcut( "gameObject.reset-rotation-and-scale", "CTRL+0" )]
 	public static void ClearRotationAndScale()

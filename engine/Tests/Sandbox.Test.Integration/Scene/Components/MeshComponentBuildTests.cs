@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -292,6 +293,35 @@ public class MeshComponentBuildTests
 	}
 
 	[TestMethod]
+	public void HideInGameRestoresPaintedModel()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>( false );
+			component.Mesh = CreateBox();
+			component.Enabled = true;
+
+			component.Enabled = false;
+			var mesh = component.Mesh;
+			mesh.SetVertexColor( mesh.GetFaceEdges( mesh.TriangleToFace( 0 ) )[0], Color.Red );
+			component.Enabled = true;
+
+			Model VisibleModel() => scene.SceneWorld.SceneObjects.Single( x => x.IsValid() && x.Component == component ).Model;
+			var painted = VisibleModel();
+			Assert.AreNotSame( component.Model, painted );
+			component.HideInGame = true;
+			component.HideInGame = false;
+			Assert.AreSame( painted, VisibleModel() );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
 	public void EditorHideInGameTagsSceneObject()
 	{
 		var scene = Scene.CreateEditorScene();
@@ -499,6 +529,41 @@ public class MeshComponentBuildTests
 	}
 
 	[TestMethod]
+	public void PaintedMeshRemainsPickableAndSkipsUnchangedStrokes()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Mesh = CreateBox();
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			var corner = component.Mesh.GetFaceEdges( component.Mesh.TriangleToFace( 0 ) )[0];
+
+			component.Mesh.SetVertexBlend( corner, Color.Red );
+			component.RebuildMesh();
+			var painted = obj.Model;
+			Assert.AreNotSame( component.Model, painted );
+			Assert.AreSame( component.Model, painted.TraceSource );
+			Assert.IsTrue( painted.Trace.Ray( new Vector3( 6, 8, 32 ), new Vector3( 6, 8, -16 ) ).Run().Hit );
+
+			component.Mesh.SetVertexBlend( corner, Color.Red );
+			component.RebuildMesh();
+			Assert.AreSame( painted, obj.Model );
+
+			// An explicit rebuild must publish the latest stroke even within the same frame.
+			component.Mesh.SetVertexBlend( corner, Color.Blue );
+			component.RebuildMesh();
+			Assert.AreNotSame( painted, obj.Model );
+			Assert.IsFalse( component.Mesh.IsVertexDataDirty );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
 	public void FirstPaintRestoresVertexDataInPlace()
 	{
 		var scene = Scene.CreateEditorScene();
@@ -508,6 +573,8 @@ public class MeshComponentBuildTests
 			var component = scene.CreateObject().AddComponent<MeshComponent>();
 			component.Mesh = CreateBox();
 			var model = component.Model;
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			Assert.AreSame( model, obj.Model );
 			var meshes = RenderMeshes( component.Mesh );
 
 			Assert.IsTrue( component.Mesh.GetFaceVerticesConnectedToFace( component.Mesh.TriangleToFace( 0 ), out var vertices ) );
@@ -517,6 +584,11 @@ public class MeshComponentBuildTests
 			Assert.IsFalse( component.Mesh.IsVertexDataDirty );
 			Assert.IsFalse( component.Mesh.IsDirty );
 			Assert.AreSame( model, component.Model );
+			Assert.AreNotSame( model, obj.Model );
+			var snapshot = obj.Model.ReadRenderModel( null );
+			var data = snapshot.Meshes.Single().VertexBuffers.Single().Data;
+			var painted = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
+			Assert.IsTrue( painted.ToArray().Any( v => v.Color == (Color32)Color.Red ) );
 			CollectionAssert.AreEqual( meshes, RenderMeshes( component.Mesh ) );
 			Assert.AreEqual( 24, PaintedVertexRefCount( component.Mesh ) );
 			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Red ) );
@@ -526,6 +598,7 @@ public class MeshComponentBuildTests
 			component.Mesh.IsDirty = true;
 			component.RebuildMesh();
 			Assert.AreNotSame( model, component.Model );
+			Assert.AreSame( component.Model, obj.Model );
 			Assert.AreEqual( 24, PaintedVertexRefCount( component.Mesh ) );
 			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Blue ) );
 		}

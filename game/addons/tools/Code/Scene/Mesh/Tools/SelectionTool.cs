@@ -583,6 +583,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Selection.OnItemAdded -= OnMeshSelectionChanged;
 		Selection.OnItemRemoved -= OnMeshSelectionChanged;
 
+		EndMoveSelection();
 		EndBoxSelectUndoScope();
 		EndSelection();
 		_lastToggleClickElement = null;
@@ -1021,15 +1022,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			}
 			else
 			{
-				foreach ( var vertex in _vertexSelection )
-				{
-					var transform = vertex.Transform;
-					var position = vertex.Component.Mesh.GetVertexPosition( vertex.Handle );
-					position = transform.PointToWorld( position ) - delta;
-					vertex.Component.Mesh.SetVertexPosition( vertex.Handle, transform.PointToLocal( position ) );
-				}
-
-				UpdateTexturesAfterNudge();
+				NudgeVertices( -delta );
 			}
 
 			Pivot.Translate( -delta );
@@ -1083,7 +1076,15 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Tool?.MoveMode?.OnBegin( this );
 	}
 
-	private void UpdateTexturesAfterNudge()
+	protected void NudgeVertices( Vector3 delta )
+	{
+		foreach ( var vertex in _vertexSelection )
+			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( vertex.PositionWorld + delta ) );
+
+		UpdateSelectionTextures();
+	}
+
+	void UpdateSelectionTextures()
 	{
 		if ( !ShouldLockTexture() )
 		{
@@ -1175,8 +1176,43 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Tool?.MoveMode?.OnBegin( this );
 	}
 
+	(MeshVertex Vertex, Vector3 Start, Vector3 End)[] _sphere;
+
+	internal void BeginToSphere()
+	{
+		if ( _meshSelectionDirty ) CalculateSelectionVertices();
+		if ( _vertexSelection.Count < 3 ) return;
+
+		var center = CalculateSelectionOrigin();
+		var radius = _vertexSelection.Average( v => v.PositionWorld.Distance( center ) );
+		_sphere = _vertexSelection.Select( vertex =>
+		{
+			var start = vertex.PositionWorld;
+			return (vertex, start, center + (start - center).Normal * radius);
+		} ).ToArray();
+	}
+
+	internal void UpdateToSphere( float amount )
+	{
+		if ( _sphere is null ) return;
+
+		using var scope = SceneEditorSession.Scope();
+		_undoScope ??= SceneEditorSession.Active.UndoScope( "To Sphere" )
+			.WithComponentChanges( _sphere.Select( v => v.Vertex.Component ).Distinct() ).Push();
+
+		foreach ( var (vertex, start, end) in _sphere )
+		{
+			var position = Vector3.Lerp( start, end, amount );
+			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( position ) );
+		}
+
+		UpdateSelectionTextures();
+		Tool?.MoveMode?.OnBegin( this );
+	}
+
 	public void EndMoveSelection()
 	{
+		_sphere = null;
 		_undoScope?.Dispose();
 		_undoScope = null;
 	}
@@ -1445,8 +1481,19 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		if ( !isFinal ) return;
 
 		using var undoScope = SceneEditorSession.Active.UndoScope( "Lasso Selection" ).Push();
-
 		LassoSelection( lassoPoints );
+	}
+
+	protected void LassoSelection( List<Vector2> lassoPoints )
+	{
+		if ( lassoPoints.Count < 3 ) return;
+
+		var bounds = Rect.FromPoints( lassoPoints[0], lassoPoints[0] );
+		foreach ( var point in lassoPoints )
+			bounds = bounds.AddPoint( point );
+
+		if ( bounds.Width > 0 && bounds.Height > 0 )
+			LassoSelection( lassoPoints, bounds, Gizmo.Camera.GetFrustum( bounds ) );
 	}
 
 	IDisposable _boxSelectUndoScope;
@@ -1463,7 +1510,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 	{
 		_boxSelectUndoScope ??= SceneEditorSession.Active.UndoScope( "Box Selection" ).Push();
 
-		LassoSelection( [screenRect.TopLeft, screenRect.TopRight, screenRect.BottomRight, screenRect.BottomLeft] );
+		LassoSelection( [screenRect.TopLeft, screenRect.TopRight, screenRect.BottomRight, screenRect.BottomLeft], screenRect, frustum );
 	}
 
 	/// <summary>
@@ -1486,22 +1533,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		return false;
 	}
 
-	protected void LassoSelection( List<Vector2> lassoPoints )
+	void LassoSelection( List<Vector2> lassoPoints, Rect lassoBounds, Frustum frustum )
 	{
-		var minX = float.MaxValue;
-		var maxX = float.MinValue;
-		var minY = float.MaxValue;
-		var maxY = float.MinValue;
-
-		foreach ( var p in lassoPoints )
-		{
-			if ( p.x < minX ) minX = p.x;
-			if ( p.x > maxX ) maxX = p.x;
-			if ( p.y < minY ) minY = p.y;
-			if ( p.y > maxY ) maxY = p.y;
-		}
-
-		var lassoBounds = new Rect( minX, minY, maxX - minX, maxY - minY );
 		var cameraPos = Gizmo.Camera.Position;
 		var cameraForward = Gizmo.Camera.Rotation.Forward;
 
@@ -1521,9 +1554,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 			var transform = component.Transform.World;
 			var worldBounds = mesh.CalculateBounds( transform );
-			var meshScreenBounds = GetScreenRectFromBounds( worldBounds );
-
-			if ( !lassoBounds.IsInside( meshScreenBounds ) )
+			if ( !frustum.IsInside( worldBounds, partially: true ) )
 			{
 				foreach ( var element in selectedElements[component] )
 					previous.Add( element );
@@ -1692,21 +1723,6 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		}
 	}
 
-	private Rect GetScreenRectFromBounds( BBox bounds )
-	{
-		var min = new Vector2( float.MaxValue, float.MaxValue );
-		var max = new Vector2( float.MinValue, float.MinValue );
-
-		foreach ( var corner in bounds.Corners )
-		{
-			var screenPos = Gizmo.Camera.ToScreen( corner );
-			min = Vector2.Min( min, screenPos );
-			max = Vector2.Max( max, screenPos );
-		}
-
-		return new Rect( min.x, min.y, max.x - min.x, max.y - min.y );
-	}
-
 	protected void WrapTextureToSelection( MeshFace sourceFace )
 	{
 		var faces = Selection.OfType<MeshFace>().ToArray();
@@ -1856,6 +1872,18 @@ public static class SelectionToolSidebarExtensions
 		var space = ControlWidget.Create( so.GetProperty( nameof( SelectionTool.PivotSpace ) ) );
 		space.Enabled = hasSelection;
 		group.Add( space );
+
+		var row = group.AddRow();
+		row.Spacing = 8;
+		row.Add( new Label( "To Sphere" ) );
+		var slider = row.Add( new FloatSlider( sidebar ) { Maximum = 1, Value = 0, Enabled = hasSelection }, 1 );
+		slider.EditingStarted = tool.BeginToSphere;
+		slider.OnValueEdited = () => tool.UpdateToSphere( slider.Value );
+		slider.EditingFinished = () =>
+		{
+			tool.EndMoveSelection();
+			slider.Value = 0;
+		};
 	}
 
 	/// <summary>
