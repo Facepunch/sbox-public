@@ -94,6 +94,10 @@ public static partial class Storage
 		internal bool IsInstalled => State.HasFlag( ItemState.Installed ) && !string.IsNullOrEmpty( InstallFolder );
 		internal bool IsDownloading => (State & (ItemState.Downloading | ItemState.DownloadPending)) != 0;
 
+		// Zero is an unknown revision, never proof that two installs match.
+		internal bool MatchesHost( long? requiredVersion ) =>
+			requiredVersion is > 0 && Timestamp == requiredVersion && IsInstalled && !State.HasFlag( ItemState.Downloading );
+
 		/// <summary>
 		/// Steam can miss an update flag. When Workshop details are available, also compare the timestamps.
 		/// </summary>
@@ -135,11 +139,17 @@ public static partial class Storage
 	// with client shutdown, leaving download state and callbacks on the calling thread.
 	static readonly object installReadLock = new();
 
-	internal static async Task<InstallInfo> ReadInstallInfoAsync( ulong id, CancellationToken token )
+	static Task<InstallInfo> ReadInstallInfoAsync( ulong id, CancellationToken token ) =>
+		ReadInstallDataAsync( () => GetInstallInfo( id ), token );
+
+	internal static Task<InstallInfo[]> ReadInstallBatchAsync( ulong[] ids, CancellationToken token ) =>
+		ReadInstallDataAsync( () => ids.Select( GetInstallInfo ).ToArray(), token );
+
+	static async Task<T> ReadInstallDataAsync<T>( Func<T> read, CancellationToken token ) where T : class
 	{
 		token.ThrowIfCancellationRequested();
 		if ( Application.IsDedicatedServer || !SteamClient.IsValid || SynchronizationContext.Current is null )
-			return GetInstallInfo( id );
+			return read();
 
 		var session = SteamClient.Session;
 		var item = await Task.Run( () =>
@@ -148,7 +158,7 @@ public static partial class Storage
 			{
 				token.ThrowIfCancellationRequested();
 				if ( !SteamClient.IsValid || session != SteamClient.Session ) return null;
-				return GetInstallInfo( id );
+				return read();
 			}
 		}, token );
 
@@ -192,7 +202,7 @@ public static partial class Storage
 	/// <summary>
 	/// Returns the installed folder and Steam's download outcome. A failed update may leave a usable older copy.
 	/// </summary>
-	internal static async Task<(string Folder, string Error)> InstallAsync( ulong id, Action<InstallInfo> progress = null, CancellationToken token = default, AddonDownloads addons = null )
+	internal static async Task<(string Folder, string Error)> InstallAsync( ulong id, Action<InstallInfo> progress = null, CancellationToken token = default, AddonDownloads addons = null, long? requiredVersion = null )
 	{
 		// A dedicated server downloads through the game server, which might not be up yet
 		if ( Application.IsDedicatedServer )
@@ -209,6 +219,10 @@ public static partial class Storage
 
 		// In use - what's mounted is what we've got, Steam rewriting files we're using breaks things
 		if ( item.IsInstalled && WorkshopFileSystem.IsInUse( id ) )
+			return (item.InstallFolder, null);
+
+		// Steam's latest may be newer than the server. Don't start an unnecessary update.
+		if ( item.MatchesHost( requiredVersion ) && !item.IsDownloading && !requested.ContainsKey( id ) )
 			return (item.InstallFolder, null);
 
 		if ( addons?.LocalOnly == true )
@@ -248,6 +262,10 @@ public static partial class Storage
 			addons?.Record( failure );
 			item = GetInstallInfo( id );
 		}
+
+		// A background download may already have been in flight. Check what Steam left on disk.
+		if ( failure is { } failed && requiredVersion.HasValue && item?.MatchesHost( requiredVersion ) != true )
+			return (null, $"{failed.Message}: {failed.Help}");
 
 		var folder = addons is not null && failure is not null
 			? AddonDownloads.LocalFolder( item )

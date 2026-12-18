@@ -86,7 +86,8 @@ internal class ServerPackages
 				var o = new PackageLoadOptions
 				{
 					PackageIdent = ident,
-					RequiredByServer = Networking.IsClient && Current.StringTable.Entries.ContainsKey( ident ),
+					RequiredWorkshopVersion = Networking.IsClient && Current.StringTable.Entries.TryGetValue( ident, out var entry )
+						? entry.Read<PackageInfo>().WorkshopVersion : null,
 					ContextTag = "game",
 					Loading = loading,
 					CancellationToken = token,

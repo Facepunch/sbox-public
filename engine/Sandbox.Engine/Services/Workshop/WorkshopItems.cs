@@ -57,10 +57,10 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Mounts an item under its Workshop title, so its download shows what it is.
 	/// </summary>
-	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token, bool requiredByServer = false )
+	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token, long? requiredVersion = null )
 	{
 		var title = (await Storage.GetItemAsync( id, token ))?.Title ?? $"Workshop item {id}";
-		return await WorkshopFileSystem.OpenAsync( id, title, token, requiredByServer: requiredByServer );
+		return await WorkshopFileSystem.OpenAsync( id, title, token, requiredVersion: requiredVersion );
 	}
 
 	/// <summary>
@@ -322,7 +322,7 @@ internal sealed class WorkshopItems
 				TypeName = typeName,
 				MountedInto = FileSystem.Mounted
 			};
-			item.Install = InstallItemAsync( item, id, item.Cancellation.Token, addons, addon );
+			item.Install = InstallItemAsync( item, requirement, item.Cancellation.Token, addons, addon );
 			items.Add( id, item );
 		}
 
@@ -429,8 +429,9 @@ internal sealed class WorkshopItems
 		}
 	}
 
-	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ulong id, CancellationToken token, Storage.AddonDownloads addons, Storage.QueryItem addon )
+	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ItemInfo requirement, CancellationToken token, Storage.AddonDownloads addons, Storage.QueryItem addon )
 	{
+		var id = requirement.Id;
 		WorkshopFileSystem mount = null;
 		try
 		{
@@ -439,7 +440,7 @@ internal sealed class WorkshopItems
 			else if ( addons is not null )
 				mount = await WorkshopFileSystem.OpenAddonAsync( addon, addons, token );
 			else
-				mount = await OpenAsync( id, token, requiredByServer: Networking.IsClient );
+				mount = await OpenAsync( id, token, requiredVersion: Networking.IsClient ? requirement.Version : null );
 			token.ThrowIfCancellationRequested();
 			var validContent = item.TypeName == "addon"
 				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )

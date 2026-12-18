@@ -250,7 +250,7 @@ internal class GameInstance : IGameInstance
 			PackageIdent = identWithVersion,
 			Package = _package,
 			SkipCode = joining,
-			RequiredByServer = joining,
+			RequiredWorkshopVersion = joining ? Networking.System?.WorkshopGameVersion ?? 0 : null,
 			ReloadResources = !joining,
 			ContextTag = "gamemenu",
 			CancellationToken = token,

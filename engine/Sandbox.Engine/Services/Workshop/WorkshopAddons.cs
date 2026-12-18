@@ -19,16 +19,30 @@ internal static class WorkshopAddons
 		// Filter tags after the query so IDs from failed pages keep their subscription order.
 		var result = await new Storage.Query { SubscribedOnly = true }.Run( token );
 		var addons = await SelectAddonsAsync( result, gameIdent, id => Storage.IsSubscribed( id ) && IsAddonEnabled( gameIdent, id ),
-			Storage.ReadInstallInfoAsync, token );
+			Storage.ReadInstallBatchAsync, token );
 		await Storage.PrefetchInstallDetailsAsync( addons, token );
 		return addons;
 	}
 
 	internal static async Task<Storage.QueryItem[]> SelectAddonsAsync( Storage.QueryResult result, string gameIdent,
-		Func<ulong, bool> enabled, Func<ulong, CancellationToken, Task<Storage.InstallInfo>> readInstall, CancellationToken token )
+		Func<ulong, bool> enabled, Func<ulong[], CancellationToken, Task<Storage.InstallInfo[]>> readBatch, CancellationToken token )
 	{
+		Dictionary<ulong, Storage.QueryItem> recovered = null;
 		if ( result.Failed )
+		{
 			Log.Warning( "Steam couldn't return all Workshop subscriptions. Checking installed addon metadata for missing details." );
+			var missing = result.Items.Where( item => !item.Banned && string.IsNullOrEmpty( item.Title )
+				&& result.FailedIds?.Contains( item.Id ) == true && enabled( item.Id ) ).Select( item => item.Id );
+			recovered = new();
+			// Limit time under the Steam shutdown lock. File reads run outside it, off the game thread.
+			foreach ( var ids in missing.Chunk( 32 ) )
+			{
+				var installs = await readBatch( ids, token );
+				if ( installs is null ) break;
+				var local = await Task.Run( () => ReadInstalledAddons( installs, gameIdent, token ), token );
+				foreach ( var addon in local ) recovered[addon.Id] = addon;
+			}
+		}
 
 		var target = $"target_ident:{gameIdent}";
 		var addons = new List<Storage.QueryItem>();
@@ -36,16 +50,9 @@ internal static class WorkshopAddons
 		{
 			token.ThrowIfCancellationRequested();
 			if ( item.Banned ) continue;
-			if ( result.FailedIds?.Contains( item.Id ) == true && string.IsNullOrEmpty( item.Title ) )
+			if ( recovered is not null && recovered.TryGetValue( item.Id, out var addon ) )
 			{
-				if ( !enabled( item.Id ) ) continue;
-				var folder = Storage.AddonDownloads.LocalFolder( await readInstall( item.Id, token ) );
-				if ( folder is null ) continue;
-
-				var metadata = await Task.Run( () => WorkshopItemMetaData.Read( folder ), token );
-				if ( metadata is not { } local || !IsAddonMetadataForGame( local, gameIdent ) ) continue;
-				if ( local.WorkshopId != 0 && local.WorkshopId != item.Id ) continue;
-				addons.Add( new Storage.QueryItem { Id = item.Id, Title = local.Title ?? $"Workshop item {item.Id}", InstalledAddonFolder = folder } );
+				if ( enabled( item.Id ) ) addons.Add( addon );
 				continue;
 			}
 
@@ -63,6 +70,21 @@ internal static class WorkshopAddons
 		}
 
 		return addons.ToArray();
+	}
+
+	static List<Storage.QueryItem> ReadInstalledAddons( Storage.InstallInfo[] installs, string gameIdent, CancellationToken token )
+	{
+		var addons = new List<Storage.QueryItem>();
+		foreach ( var item in installs )
+		{
+			token.ThrowIfCancellationRequested();
+			var folder = Storage.AddonDownloads.LocalFolder( item );
+			if ( folder is null || WorkshopItemMetaData.Read( folder ) is not { } local ) continue;
+			if ( local.WorkshopId != 0 && local.WorkshopId != item.PublishedFileId ) continue;
+			if ( !IsAddonMetadataForGame( local, gameIdent ) ) continue;
+			addons.Add( new Storage.QueryItem { Id = item.PublishedFileId, Title = local.Title ?? $"Workshop item {item.PublishedFileId}", InstalledAddonFolder = folder } );
+		}
+		return addons;
 	}
 
 	/// <summary>

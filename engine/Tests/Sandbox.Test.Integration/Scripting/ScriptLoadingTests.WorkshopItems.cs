@@ -33,12 +33,13 @@ public partial class ScriptLoadingTests
 					new() { Id = 6, Title = "Online", Tags = ["addon", "target_ident:org.game"], Metadata = metadata }
 				]
 			};
-			Task<Storage.InstallInfo> ReadInstall( ulong id, CancellationToken token )
+			Task<Storage.InstallInfo[]> ReadInstall( ulong[] ids, CancellationToken token )
 			{
-				Assert.IsTrue( id is 2 or 5 );
-				var state = Storage.ItemState.Installed;
-				if ( id == 5 ) state |= Storage.ItemState.Downloading;
-				return Task.FromResult( new Storage.InstallInfo { State = state, InstallFolder = folder } );
+				CollectionAssert.AreEqual( new ulong[] { 2, 5 }, ids );
+				return Task.FromResult<Storage.InstallInfo[]>( [
+					new() { PublishedFileId = 2, State = Storage.ItemState.Installed, InstallFolder = folder },
+					new() { PublishedFileId = 5, State = Storage.ItemState.Installed | Storage.ItemState.Downloading, InstallFolder = folder }
+				] );
 			}
 
 			AsyncPump.RunSynchronously( async () =>
@@ -63,13 +64,44 @@ public partial class ScriptLoadingTests
 	}
 
 	[TestMethod]
-	public void WorkshopClientRejectsCachedFolderAfterFailedUpdate()
+	public void WorkshopStartupBatchesFailedSubscriptionPages()
 	{
-		const string cached = "older-version";
-		const string failure = "Download stalled";
-		Assert.IsNull( Storage.MountableFolder( cached, failure, requiredByServer: true ) );
-		Assert.AreEqual( cached, Storage.MountableFolder( cached, null, requiredByServer: true ) );
-		Assert.AreEqual( cached, Storage.MountableFolder( cached, failure, requiredByServer: false ) );
+		var result = new Storage.QueryResult { Failed = true, FailedIds = [] };
+		for ( ulong id = 1; id <= 65; ++id )
+		{
+			result.FailedIds.Add( id );
+			result.Items.Add( new() { Id = id } );
+		}
+
+		var sizes = new List<int>();
+		AsyncPump.RunSynchronously( async () =>
+		{
+			await WorkshopAddons.SelectAddonsAsync( result, "org.game", _ => true, ( ids, token ) =>
+			{
+				sizes.Add( ids.Length );
+				return Task.FromResult( new Storage.InstallInfo[ids.Length] );
+			}, default );
+		} );
+		CollectionAssert.AreEqual( new[] { 32, 32, 1 }, sizes );
+	}
+
+	[TestMethod]
+	public void WorkshopClientCanUseAnInstalledHostRevisionEvenWhenSteamHasAnUpdate()
+	{
+		var item = new Storage.InstallInfo
+		{
+			State = Storage.ItemState.Installed | Storage.ItemState.NeedsUpdate,
+			InstallFolder = "installed",
+			Timestamp = 123
+		};
+		Assert.IsTrue( item.MatchesHost( 123 ) );
+		Assert.IsFalse( item.MatchesHost( 124 ) );
+		Assert.IsFalse( item.MatchesHost( null ) );
+		item.State |= Storage.ItemState.Downloading;
+		Assert.IsFalse( item.MatchesHost( 123 ) );
+		item.State = Storage.ItemState.Installed;
+		item.Timestamp = 0;
+		Assert.IsFalse( item.MatchesHost( 0 ) );
 	}
 
 	[TestMethod]

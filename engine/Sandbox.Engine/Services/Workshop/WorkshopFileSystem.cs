@@ -70,9 +70,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	/// <summary>
 	/// Downloads and mounts an item, or acquires the mount already used by another loader.
 	/// </summary>
-	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, string ident = null, bool requiredByServer = false )
+	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, string ident = null, long? requiredVersion = null )
 	{
-		return OpenAsync( id, title, () => Storage.InstallContentAsync( id, title, loading, token, ident: ident, requiredByServer: requiredByServer ),
+		return OpenAsync( id, title, () => Storage.InstallContentAsync( id, title, loading, token, ident: ident, requiredVersion: requiredVersion ),
 			async () => (await Storage.GetItemAsync( id, token ))?.Metadata, token );
 	}
 
