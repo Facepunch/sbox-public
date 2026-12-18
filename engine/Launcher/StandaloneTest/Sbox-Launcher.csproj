@@ -61,7 +61,6 @@
 	<!-- AOT consumes the complete resolved graph; the normal launcher loads shared managed outputs. -->
 	<ItemGroup Condition="'$(LauncherAot)' == 'true'">
 		<ProjectReference Update="@(ProjectReference)" Private="true" />
-		<RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" Trim="true" />
 		<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" Trim="true" />
 	</ItemGroup>
 	<!-- ICU is shipped in the native tier, not beside CoreCLR. $ORIGIN is interpreted by the ELF loader. -->

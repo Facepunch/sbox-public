@@ -9,7 +9,6 @@
     <ProjectReference Include="../../Sandbox.Services.Public/Sandbox.Services.Public.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" />
 	<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" />
   </ItemGroup>
 </Project>

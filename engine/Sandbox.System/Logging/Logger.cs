@@ -5,8 +5,6 @@ namespace Sandbox.Diagnostics;
 [StackTraceHidden]
 public class Logger
 {
-	readonly Logging.LogWriter write;
-
 	/// <summary>
 	/// Name of this logger.
 	/// </summary>
@@ -14,18 +12,15 @@ public class Logger
 
 	public Logger( string name )
 	{
-		Logging.InitializeConfig();
-
 		Name = name;
-		write = Logging.CreateWriter( name );
 
 		Logging.RegisterLogger( Name );
 	}
 
-	internal void DoInfo( FormattableString message ) => WriteToTargets( LogSeverity.Info, null, message );
-	internal void DoTrace( FormattableString message ) => WriteToTargets( LogSeverity.Trace, null, message );
-	internal void DoWarning( FormattableString message ) => WriteToTargets( LogSeverity.Warn, null, message );
-	internal void DoError( FormattableString message ) => WriteToTargets( LogSeverity.Error, null, message );
+	internal void DoInfo( FormattableString message ) => WriteToTargets( LogLevel.Info, null, message );
+	internal void DoTrace( FormattableString message ) => WriteToTargets( LogLevel.Trace, null, message );
+	internal void DoWarning( FormattableString message ) => WriteToTargets( LogLevel.Warn, null, message );
+	internal void DoError( FormattableString message ) => WriteToTargets( LogLevel.Error, null, message );
 
 	/// <inheritdoc cref="Info(object)"/>
 	public void Info( FormattableString message ) => DoInfo( message );
@@ -37,7 +32,7 @@ public class Logger
 	public void Error( FormattableString message ) => DoError( message );
 
 	/// <inheritdoc cref="Error(Exception, object)"/>
-	public void Error( Exception exception, FormattableString message ) => WriteToTargets( LogSeverity.Error, exception, message );
+	public void Error( Exception exception, FormattableString message ) => WriteToTargets( LogLevel.Error, exception, message );
 
 	/// <summary>
 	/// Log an exception as an error, with given message override.
@@ -50,10 +45,10 @@ public class Logger
 	/// Log an exception as an error.
 	/// </summary>
 	/// <param name="exception">The exception to log.</param>
-	public void Error( Exception exception ) => WriteToTargets( LogSeverity.Error, exception, $"{exception.Message}" );
+	public void Error( Exception exception ) => WriteToTargets( LogLevel.Error, exception, $"{exception.Message}" );
 
 	/// <inheritdoc cref="Warning(Exception, object)"/>
-	public void Warning( Exception exception, FormattableString message ) => WriteToTargets( LogSeverity.Warn, exception, message );
+	public void Warning( Exception exception, FormattableString message ) => WriteToTargets( LogLevel.Warn, exception, message );
 
 	/// <summary>
 	/// Log an exception as a warning, with given message override.
@@ -70,7 +65,7 @@ public class Logger
 	{
 		if ( message is Exception ex )
 		{
-			WriteToTargets( LogSeverity.Info, ex, $"{ex.Message}" );
+			WriteToTargets( LogLevel.Info, ex, $"{ex.Message}" );
 			return;
 		}
 
@@ -85,7 +80,7 @@ public class Logger
 	{
 		if ( message is Exception ex )
 		{
-			WriteToTargets( LogSeverity.Trace, ex, $"{ex.Message}" );
+			WriteToTargets( LogLevel.Trace, ex, $"{ex.Message}" );
 			return;
 		}
 
@@ -122,20 +117,9 @@ public class Logger
 		Error( $"{message}" );
 	}
 
-	internal void WriteToTargets( LogSeverity severity, Exception ex, FormattableString message, string name = null, bool captureStack = true )
+	internal void WriteToTargets( LogLevel level, Exception ex, FormattableString message, string name = null, bool captureStack = true )
 	{
 		name ??= Name;
-
-		LogLevel level = (int)severity switch
-		{
-			0 => LogLevel.Trace,
-			1 => LogLevel.Trace,
-			2 => LogLevel.Info,
-			3 => LogLevel.Warn,
-			4 => LogLevel.Error,
-			5 => LogLevel.Error,
-			_ => LogLevel.Info,
-		};
 
 		if ( !Logging.ShouldLog( name, level ) )
 			return;
@@ -160,7 +144,7 @@ public class Logger
 			stackTrace = new StackTrace( 0, level == LogLevel.Error );
 		}
 
-		write( severity, name, defaultMessage, ex, stackTrace );
+		Logging.WriteToSinks( level, name, defaultMessage, ex );
 
 		string stacktrace = null;
 		LoggedStack deferredStack = null;

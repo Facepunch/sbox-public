@@ -4,67 +4,30 @@ namespace Sandbox.Diagnostics;
 
 internal static partial class Logging
 {
-	static bool _initialized;
-	static bool _initializing;
-	static readonly object InitializeLock = new();
+	static FileLogSink fileSink;
 
-	/// <summary>
-	/// Set up the output sinks and default rule, once. Every <see cref="Logger"/> calls this: one made on another thread while the
-	/// first is still setting up waits for the rules, rather than logging against none (<see cref="ShouldLog"/> said no and
-	/// kept saying it for that logger).
-	/// </summary>
-	internal static void InitializeConfig()
+	static Logging()
 	{
-		if ( System.Threading.Volatile.Read( ref _initialized ) )
-			return;
-
-		lock ( InitializeLock )
-		{
-			// A logger made by the set-up itself (the same thread, the lock being reentrant) carries on
-			if ( _initialized || _initializing )
-				return;
-
-			_initializing = true;
-			try
-			{
-				Configure();
-			}
-			finally
-			{
-				_initializing = false;
-				System.Threading.Volatile.Write( ref _initialized, true );
-			}
-		}
-	}
-
-	// This is constant-folded by NativeAOT for small hosts; normal engine hosts keep NLog.
-	[System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition( "Sandbox.Logging.SimpleSink" )]
-	internal static bool UseSimpleSink => AppContext.TryGetSwitch( "Sandbox.Logging.SimpleSink", out var enabled ) && enabled;
-
-	internal delegate void LogWriter( LogSeverity severity, string name, string message, Exception exception, StackTrace stack );
-	internal static LogWriter CreateWriter( string name ) => UseSimpleSink ? WriteSimple : CreateNLogWriter( name );
-	static FileLogSink simpleSink;
-
-	static void Configure()
-	{
-		if ( UseSimpleSink )
-		{
-			var appName = Process.GetCurrentProcess().ProcessName.Split( '.' )[0];
-			var gamePath = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" )
-				?? Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User ) ?? AppContext.BaseDirectory;
-			simpleSink = new FileLogSink( System.IO.Path.Combine( gamePath, "logs", $"{appName}.log" ) );
-			AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => simpleSink.Dispose();
-		}
-		else ConfigureNLog();
-
 		SetRule( "*", LogLevel.Info );
+
+		var appName = Process.GetCurrentProcess().ProcessName.Split( '.' )[0];
+		var gamePath = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" )
+			?? Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User ) ?? AppContext.BaseDirectory;
+		fileSink = new FileLogSink( System.IO.Path.Combine( gamePath, "logs", $"{appName}.log" ) );
+		AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => Shutdown();
 	}
 
-	static void WriteSimple( LogSeverity severity, string name, string message, Exception exception, StackTrace stack )
+	internal static void Shutdown() => System.Threading.Interlocked.Exchange( ref fileSink, null )?.Dispose();
+
+	internal static void WriteToSinks( LogLevel level, string name, string message, Exception exception )
 	{
-		simpleSink.Write( name, message, exception, DateTime.Now );
-		if ( Debugger.IsAttached ) Debugger.Log( 0, name, message.Trim() + Environment.NewLine );
-		GameLog.Write( severity, name, message, exception );
+		var sink = fileSink;
+		if ( sink is null ) return;
+
+		// A failing exception formatter, console or reporting callback must not prevent event delivery.
+		try { sink.Write( name, message, exception, DateTime.Now ); } catch { }
+		try { GameLog.Write( level, name, message, exception ); } catch { }
+		if ( Debugger.IsLogging() ) Debugger.Log( (int)level, name, message.Trim() + "\n" );
 	}
 
 	// 

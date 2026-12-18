@@ -3,7 +3,7 @@ using System.IO;
 
 namespace Sandbox.Diagnostics;
 
-/// <summary>A synchronous, flushed file sink for hosts without configurable logging targets.</summary>
+/// <summary>A synchronous file sink that flushes each record before returning.</summary>
 internal sealed class FileLogSink : IDisposable
 {
 	readonly object gate = new();
@@ -28,29 +28,25 @@ internal sealed class FileLogSink : IDisposable
 
 	internal bool Write( string name, string message, Exception exception, DateTime time )
 	{
+		// Exception formatters can run addon code. Keep them outside the file lock.
+		var details = GameLog.FormatException( exception );
 		lock ( gate )
 		{
 			if ( disposed ) return false;
-			// A locked or unwritable folder gets at most one attempt every ten seconds, independent of log timestamps.
-			if ( failedAt is long timestamp && clock.GetElapsedTime( timestamp ) < TimeSpan.FromSeconds( 10 ) ) return false;
-			failedAt = null;
 			try
 			{
-				if ( writer is not null && (time.Date > day || writer.BaseStream.Length >= maximumBytes) )
-				{
-					Close();
-					Archive();
-				}
-				if ( writer is null )
-				{
-					Directory.CreateDirectory( Path.GetDirectoryName( path ) );
-					Archive();
-					writer = new StreamWriter( new FileStream( path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete ), new UTF8Encoding( false ) ) { AutoFlush = true };
-					day = time.Date;
-				}
+				if ( !EnsureWriter( time.Date ) ) return false;
 
-				// One write/flush per record, including multiline messages and exceptions.
-				writer.WriteLine( $"{time.ToString( "yyyy/MM/dd HH:mm:ss.ffff", CultureInfo.InvariantCulture )}\t[{name}] {message}\t{exception}" );
+				Span<char> timestamp = stackalloc char[24];
+				time.TryFormat( timestamp, out var length, "yyyy/MM/dd HH:mm:ss.ffff", CultureInfo.InvariantCulture );
+				writer.Write( timestamp[..length] );
+				writer.Write( "\t[" );
+				writer.Write( name );
+				writer.Write( "] " );
+				writer.Write( message );
+				writer.Write( '\t' );
+				writer.WriteLine( details );
+				writer.Flush();
 				return true;
 			}
 			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
@@ -63,23 +59,57 @@ internal sealed class FileLogSink : IDisposable
 		}
 	}
 
-	void Archive()
+	bool EnsureWriter( DateTime date )
+	{
+		// During a rotation failure we can still append. After a write failure there's no writer.
+		if ( failedAt is long failure )
+		{
+			if ( clock.GetElapsedTime( failure ) < TimeSpan.FromSeconds( 10 ) )
+				return writer is not null;
+
+			failedAt = null;
+		}
+		else if ( writer is not null && date <= day && writer.BaseStream.Position < maximumBytes )
+		{
+			return true;
+		}
+
+		Close();
+		Directory.CreateDirectory( Path.GetDirectoryName( path ) );
+		try { Archive( date ); }
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		{
+			// A reader can block rotation while still allowing us to append.
+			failedAt = clock.GetTimestamp();
+		}
+
+		writer = new StreamWriter( new FileStream( path, FileMode.Append, FileAccess.Write, FileShare.Read | FileShare.Delete ), new UTF8Encoding( false ) );
+		day = date;
+		return true;
+	}
+
+	void Archive( DateTime date )
 	{
 		if ( !File.Exists( path ) || new FileInfo( path ).Length == 0 ) return;
 		var directory = Path.GetDirectoryName( path );
 		var prefix = Path.GetFileNameWithoutExtension( path ) + "-";
-		var date = File.GetLastWriteTime( path ).ToString( "yyyy-MM-dd", CultureInfo.InvariantCulture );
-		var index = 0;
-		string destination;
-		do destination = Path.Combine( directory, $"{prefix}{date}.{index++:D4}.log" );
-		while ( File.Exists( destination ) );
-		File.Move( path, destination );
 
 		// Only our exact date/sequence names qualify, including archives written by the previous sink.
 		var archives = Directory.EnumerateFiles( directory, prefix + "*.log" )
 			.Select( file => (File: file, Key: ArchiveKey( Path.GetFileNameWithoutExtension( file )[prefix.Length..] )) )
-			.Where( item => item.Key is not null ).OrderByDescending( item => item.Key.Value.Date ).ThenByDescending( item => item.Key.Value.Sequence );
-		foreach ( var item in archives.Skip( archiveCount ) ) File.Delete( item.File );
+			.Where( item => item.Key is not null ).OrderByDescending( item => item.Key.Value.Date ).ThenByDescending( item => item.Key.Value.Sequence ).ToArray();
+
+		// Reusing a gap left by pruning would make the newest archive look like the oldest.
+		var last = archives.FirstOrDefault( item => item.Key.Value.Date == date );
+		var suffix = last.Key is null ? "" : FormattableString.Invariant( $".{last.Key.Value.Sequence + 1}" );
+		var destination = Path.Combine( directory, FormattableString.Invariant( $"{prefix}{date:yyyy-MM-dd}{suffix}.log" ) );
+		File.Move( path, destination );
+		foreach ( var file in archives.Select( item => item.File ).Prepend( destination ).Skip( archiveCount ) )
+		{
+			// A locked old archive must not interrupt the live log.
+			try { File.Delete( file ); }
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { }
+		}
 	}
 
 	static (DateTime Date, int Sequence)? ArchiveKey( string suffix )

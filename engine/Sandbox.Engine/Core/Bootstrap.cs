@@ -263,7 +263,7 @@ internal static class Bootstrap
 			catch { }
 			Log.Error( ex );
 			EngineGlobal.Plat_MessageBox( "Bootstrap::PreInit Error", $"Failed to bootstrap engine: {ex.Message}\n\n{ex.StackTrace}" );
-			try { NLog.LogManager.Shutdown(); } catch { }
+			Logging.Shutdown();
 			EngineGlobal.Plat_ExitProcess( 1 );
 		}
 	}
@@ -275,7 +275,7 @@ internal static class Bootstrap
 	{
 		// When we exit the process from C++, make sure we flush the C# Sdk
 		try { ErrorReporter.Flush(); } catch { }
-		try { NLog.LogManager.Shutdown(); } catch { }
+		Logging.Shutdown();
 
 		// Calling Environment.Exit would be ideal but it calls C++ global destructors which fucks everything up
 		// Source 2 depends on the process just being terminated abruptly and doing no cleanup... :)
@@ -530,7 +530,7 @@ internal static class Bootstrap
 				This either means that we've messed something up, or you've edited a base addon - in that case, verify your game files.
 				Take a look at your Log files if you're still having problems.
 				""" );
-			try { NLog.LogManager.Shutdown(); } catch { }
+			Logging.Shutdown();
 			EngineGlobal.Plat_ExitProcess( 1 );
 		}
 	}

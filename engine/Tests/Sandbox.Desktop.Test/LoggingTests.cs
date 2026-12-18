@@ -39,6 +39,21 @@ public class LoggingTests
 	}
 
 	[TestMethod]
+	public void BrokenExceptionFormatterDoesNotDisableFileLogging()
+	{
+		using var sink = new FileLogSink( LogPath );
+		Assert.IsTrue( sink.Write( "Test", "error", new BrokenException(), DateTime.Now ) );
+		Assert.IsTrue( sink.Write( "Test", "next record", null, DateTime.Now ) );
+		StringAssert.Contains( ReadLiveLog(), nameof( BrokenException ) );
+		StringAssert.Contains( ReadLiveLog(), "next record" );
+	}
+
+	sealed class BrokenException : Exception
+	{
+		public override string ToString() => throw new IOException();
+	}
+
+	[TestMethod]
 	public void ConcurrentWritersKeepEveryRecordIntact()
 	{
 		using var sink = new FileLogSink( LogPath );
@@ -54,11 +69,27 @@ public class LoggingTests
 		File.WriteAllText( Path.Combine( directory, "another-2026-12-14.0000.log" ), "keep" );
 		File.WriteAllText( LogPath, "previous session" );
 		using var sink = new FileLogSink( LogPath, archiveCount: 2, maximumBytes: 1 );
-		for ( int i = 0; i < 4; i++ ) Assert.IsTrue( sink.Write( "Test", $"record {i}", null, DateTime.Now ) );
+		var time = new DateTime( 2026, 12, 14 );
+		for ( int i = 0; i < 4; i++ ) Assert.IsTrue( sink.Write( "Test", $"record {i}", null, time ) );
 		Assert.AreEqual( 5, Directory.GetFiles( directory, "*.log" ).Length );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( directory, "launcher-2026-12-14.2.log" ) ), "record 1" );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( directory, "launcher-2026-12-14.3.log" ) ), "record 2" );
 		Assert.AreEqual( "keep", File.ReadAllText( Path.Combine( directory, "launcher-not-an-archive.log" ) ) );
 		Assert.AreEqual( "keep", File.ReadAllText( Path.Combine( directory, "another-2026-12-14.0000.log" ) ) );
 		StringAssert.Contains( ReadLiveLog(), "record 3" );
+	}
+
+	[TestMethod]
+	public void RotationCountsUtf8BytesAndUsesTheRotationDate()
+	{
+		// 32 characters plus the platform newline, but 36 bytes before the newline.
+		using var sink = new FileLogSink( LogPath, maximumBytes: 35 );
+		var time = new DateTime( 2026, 12, 14 );
+		Assert.IsTrue( sink.Write( "A", "世界", null, time ) );
+		Assert.IsTrue( sink.Write( "A", "next", null, time ) );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( directory, "launcher-2026-12-14.log" ) ), "世界" );
+		Assert.IsTrue( sink.Write( "A", "tomorrow", null, time.AddDays( 1 ) ) );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( directory, "launcher-2026-12-15.log" ) ), "next" );
 	}
 
 	[TestMethod]
@@ -89,6 +120,30 @@ public class LoggingTests
 	}
 
 	[TestMethod]
+	public void LockedFilesDoNotInterruptLogging()
+	{
+		if ( !OperatingSystem.IsWindows() ) return; // Windows readers can deny rename and delete.
+
+		var clock = new ManualClock();
+		var time = new DateTime( 2026, 12, 14 );
+		var old = Path.Combine( directory, "launcher-2026-12-13.log" );
+		File.WriteAllText( old, "locked archive" );
+		File.WriteAllText( LogPath, "previous session" );
+		using var archiveReader = File.Open( old, FileMode.Open, FileAccess.Read, FileShare.ReadWrite );
+		using var sink = new FileLogSink( LogPath, archiveCount: 1, clock: clock );
+		using ( File.Open( LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ) )
+		{
+			Assert.IsTrue( sink.Write( "Test", "during lock", null, time ) );
+			StringAssert.Contains( ReadLiveLog(), "previous session" );
+		}
+
+		clock.Timestamp = TimeSpan.FromSeconds( 10 ).Ticks;
+		Assert.IsTrue( sink.Write( "Test", "after lock", null, time ) );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( directory, "launcher-2026-12-14.log" ) ), "during lock" );
+		StringAssert.Contains( ReadLiveLog(), "after lock" );
+	}
+
+	[TestMethod]
 	public void FailedDestinationRetriesAfterCooldownAndRecovers()
 	{
 		var clock = new ManualClock();
@@ -111,9 +166,32 @@ public class LoggingTests
 	}
 
 	[TestMethod]
-	public void SimpleHostKeepsRichEventsAndExceptionStacks()
+	[DoNotParallelize]
+	public void FailingErrorReporterDoesNotSuppressEvents()
 	{
-		Assert.IsTrue( Logging.UseSimpleSink );
+		var error = new InvalidOperationException( "reported" );
+		var previous = Logging.OnException;
+		bool reported = false, emitted = false;
+		void Capture( LogEvent e ) => emitted |= e.Exception == error;
+		Logging.OnEmitted += Capture;
+		Logging.OnException = ex =>
+		{
+			reported = ex == error;
+			throw new InvalidOperationException( "reporter failed" );
+		};
+		try { new Logger( "ReporterTest" ).Error( error ); }
+		finally
+		{
+			Logging.OnException = previous;
+			Logging.OnEmitted -= Capture;
+		}
+		Assert.IsTrue( reported );
+		Assert.IsTrue( emitted );
+	}
+
+	[TestMethod]
+	public void LoggerKeepsRichEventsAndExceptionStacks()
+	{
 		var name = "LoggingTests-" + Guid.NewGuid();
 		var exception = new InvalidOperationException( "test exception" );
 		LogEvent received = default;
