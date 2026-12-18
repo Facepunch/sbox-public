@@ -249,6 +249,8 @@ internal enum VkPresentMode
 /// <summary>Flag values, grouped by the flags type they belong to.</summary>
 internal static class Vk
 {
+	public const uint ApiVersion10 = 1u << 22;
+	public const uint ApiVersion12 = (1u << 22) | (2u << 12);
 	public const uint ApiVersion13 = (1u << 22) | (3u << 12);
 	public const ulong WholeSize = ulong.MaxValue;
 	public const uint QueueFamilyIgnored = ~0u;

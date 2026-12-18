@@ -79,6 +79,20 @@ public sealed unsafe partial class Device : IDisposable
 	/// <summary>Whether a Vulkan loader is installed, without creating anything.</summary>
 	public static bool IsSupported => VkLoader.IsAvailable;
 
+	// The loader can be older than the API we request from the driver. Vulkan 1.0 has no version query.
+	internal static void CheckLoaderVersion( delegate* unmanaged< uint*, VkResult > enumerateVersion )
+	{
+		uint version = Bindings.Vk.ApiVersion10;
+		if ( enumerateVersion != null )
+		{
+			var result = enumerateVersion( &version );
+			if ( result != VkResult.Success ) throw new GpuException( "vkEnumerateInstanceVersion", result ) { Stage = "loader" };
+		}
+
+		if ( version < Bindings.Vk.ApiVersion12 )
+			throw new GpuException( $"The Vulkan loader is {Bindings.Vk.ApiMajor( version )}.{Bindings.Vk.ApiMinor( version )}. Borealis.Vulkan needs a Vulkan 1.2 or newer loader." ) { Stage = "loader", Call = "vkEnumerateInstanceVersion" };
+	}
+
 	Device( DeviceOptions options )
 	{
 		Profiler = options.Profiler;
@@ -90,6 +104,7 @@ public sealed unsafe partial class Device : IDisposable
 
 			if ( options.FailStartupForTests == "loader" ) throw new GpuException( "No Vulkan loader was found (simulated for a test)" );
 			VkGlobal.Load();
+			CheckLoaderVersion( VkGlobal.vkEnumerateInstanceVersion );
 		}
 		catch ( GpuException e )
 		{
@@ -103,10 +118,6 @@ public sealed unsafe partial class Device : IDisposable
 		crashDumpFolder = options.CrashDumpFolder;
 		WatchStaleHandles();
 		FramesInFlight = Math.Clamp( options.FramesInFlight, 1, 4 );
-
-		uint loaderVersion = Bindings.Vk.ApiVersion13;
-		if ( VkGlobal.vkEnumerateInstanceVersion != null ) VkGlobal.vkEnumerateInstanceVersion( &loaderVersion );
-		if ( loaderVersion < Bindings.Vk.ApiVersion13 ) throw new GpuException( $"The Vulkan loader is {Bindings.Vk.ApiMajor( loaderVersion )}.{Bindings.Vk.ApiMinor( loaderVersion )}; Borealis.Vulkan needs 1.3" ) { Stage = "loader", Call = "vkEnumerateInstanceVersion" };
 
 		// GPUPerfAPI must request extensions before instance creation.
 		var counterSelection = options.GpuCounters;

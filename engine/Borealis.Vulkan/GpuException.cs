@@ -41,7 +41,7 @@ public sealed class GpuException : Exception
 	public string Call { get; internal set; }
 
 	/// <summary>
-	/// For a device that couldn't be made, how far it got: <c>loader</c> (no Vulkan 1.3 loader), <c>instance</c>,
+	/// For a device that couldn't be made, how far it got: <c>loader</c> (missing, outdated or unusable Vulkan loader), <c>instance</c>,
 	/// <c>adapter</c> (no GPU has what Borealis.Vulkan needs), <c>device</c> (the chosen GPU's device couldn't be made),
 	/// <c>setup</c> (the device was made, what it needs next wasn't); null for a failure once it was.
 	/// </summary>
