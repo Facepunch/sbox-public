@@ -33,7 +33,8 @@ public class SurfaceAttributeTests : GpuTest
 	}
 
 	/// <summary>
-	/// A compiled material naming a shader alias (complex, simple; <c>.shader</c> or <c>.vfx</c>) that doesn't set
+	/// A compiled material naming a shader alias (complex, simple; <c>.shader</c> or <c>.vfx</c>) or a surface that only infers
+	/// the attribute (blendable, glass) that doesn't set
 	/// <c>NeedsLightProbe</c> itself needs a probe the engine's flags miss (<see cref="Borealis.GpuMaterial.NeedsUnflaggedLightProbe"/>),
 	/// as its surface and as its <c>.shader</c> material: the engine reads the attribute from the alias's old compiled shader,
 	/// which lacks it. Not one that sets the attribute (either way), one that reads no baked light from a probe
@@ -78,8 +79,15 @@ public class SurfaceAttributeTests : GpuTest
 			Assert.IsFalse( Classic( legacy, File( legacy, usesProbe: 0 ) ), $"{legacy}: and as its .shader material" );
 		}
 
-		Assert.IsFalse( Loaded( File( "shaders/standard.shader" ) ), "standard's compiled shader declares the attribute itself" );
-		Assert.IsFalse( Classic( "shaders/standard.shader", File( "shaders/standard.shader" ) ) );
+		// A surface that only infers the attribute (blendable, glass) leaves it out of its compiled shader too
+		foreach ( var surface in new[] { "shaders/blendable.shader", "shaders/glass.shader" } )
+		{
+			Assert.IsTrue( Loaded( File( surface ) ), $"{surface}: the engine's flags miss it" );
+			Assert.IsFalse( Loaded( File( surface, 1 ) ), $"{surface}: one setting the attribute is flagged by the engine" );
+			Assert.IsFalse( Loaded( File( surface, usesProbe: 0 ), probe: null ), $"{surface}: one reading no baked light from a probe" );
+		}
+
+		Assert.IsFalse( Classic( "shaders/standard.shader", File( "shaders/standard.shader" ) ), "standard's compiled shader declares the attribute itself" );
 		Assert.IsFalse( Classic( "shaders/complex.shader", null ), "a material with no compiled file" );
 	}
 }
