@@ -634,12 +634,15 @@ public sealed partial class PassModule
 	/// <see cref="ProgramValues(StageKind)"/> with <paramref name="values"/> over them, in this thread's scratch dictionary: for reads that
 	/// look them up and keep nothing of them (<see cref="KeyOf"/> copies what it keeps).
 	/// </summary>
-	static Dictionary<string, int> ScratchValues( StageKind stage, IReadOnlyDictionary<string, int> values )
+	static Dictionary<string, int> ScratchValues( StageKind stage, IReadOnlyDictionary<string, int> values, HashSet<string> only = null )
 	{
 		var all = scratchValues ??= new Dictionary<string, int>( StringComparer.Ordinal );
 		all.Clear();
 		ProgramValues( stage, all );
-		foreach ( var (name, value) in values ) all[name] = value;
+		foreach ( var (name, value) in values )
+		{
+			if ( only is null || only.Contains( name ) ) all[name] = value;
+		}
 		return all;
 	}
 
@@ -676,7 +679,7 @@ public sealed partial class PassModule
 
 	Preprocessed Preprocess( Dictionary<string, int> all, string key )
 	{
-		if ( lines.TryGetValue( key, out var known ) && Current( known ) ) return known;
+		if ( TryGetPreprocessed( key, out var known ) ) return known;
 
 		System.Threading.Interlocked.Increment( ref Preprocesses );
 		var read = new List<(string Path, string Hash)>();
@@ -693,7 +696,7 @@ public sealed partial class PassModule
 			lineCounts[program] = made.Count;
 		}
 
-		return lines[key] = new Preprocessed( made, read );
+		return CachePreprocessed( key, new Preprocessed( made, read ) );
 	}
 
 	/// <summary>
@@ -704,7 +707,7 @@ public sealed partial class PassModule
 	T Derived<T>( Dictionary<string, int> all, string what, Func<List<string>, T> reading, Func<T, string> encode, Func<string, T> decode )
 	{
 		var key = KeyOf( all );
-		if ( lines.TryGetValue( key, out var known ) && Current( known ) )
+		if ( TryGetPreprocessed( key, out var known ) )
 		{
 			// Preprocessed this run for another read: this one is kept too
 			var read = known.Read( what, reading );
@@ -734,7 +737,80 @@ public sealed partial class PassModule
 		public T Read<T>( string what, Func<List<string>, T> reading ) => (T)read.GetOrAdd( what, _ => reading( Lines ) );
 	}
 
-	readonly System.Collections.Concurrent.ConcurrentDictionary<string, Preprocessed> lines = new( StringComparer.Ordinal );
+	// Keep only recent preprocessed line buffers so enumerating many combinations cannot retain gigabytes of expanded
+	// source text; the small derived results (entry presence, render states, expansion) remain cached in derived entries.
+	const int MaxCachedPreprocesses = 64;
+	readonly object linesGate = new();
+	readonly Dictionary<string, LinkedListNode<(string Key, Preprocessed Entry)>> lines = new( StringComparer.Ordinal );
+	readonly LinkedList<(string Key, Preprocessed Entry)> linesOrder = new();
+
+	bool TryGetPreprocessed( string key, out Preprocessed entry )
+	{
+		LinkedListNode<(string Key, Preprocessed Entry)> node;
+		Preprocessed candidate;
+		lock ( linesGate )
+		{
+			if ( !lines.TryGetValue( key, out node ) )
+			{
+				entry = null;
+				return false;
+			}
+
+			candidate = node.Value.Entry;
+		}
+
+		if ( Current( candidate ) )
+		{
+			lock ( linesGate )
+			{
+				if ( lines.TryGetValue( key, out var current ) && ReferenceEquals( current, node ) && ReferenceEquals( current.Value.Entry, candidate ) )
+				{
+					linesOrder.Remove( current );
+					linesOrder.AddFirst( current );
+				}
+			}
+
+			entry = candidate;
+			return true;
+		}
+
+		lock ( linesGate )
+		{
+			if ( lines.TryGetValue( key, out var current ) && ReferenceEquals( current, node ) && ReferenceEquals( current.Value.Entry, candidate ) )
+			{
+				linesOrder.Remove( current );
+				lines.Remove( key );
+			}
+		}
+
+		entry = null;
+		return false;
+	}
+
+	Preprocessed CachePreprocessed( string key, Preprocessed entry )
+	{
+		lock ( linesGate )
+		{
+			if ( lines.TryGetValue( key, out var existing ) )
+			{
+				existing.Value = (key, entry);
+				linesOrder.Remove( existing );
+				linesOrder.AddFirst( existing );
+			}
+			else
+			{
+				lines[key] = linesOrder.AddFirst( (key, entry) );
+				while ( lines.Count > MaxCachedPreprocesses )
+				{
+					var oldest = linesOrder.Last;
+					linesOrder.RemoveLast();
+					lines.Remove( oldest.Value.Key );
+				}
+			}
+		}
+
+		return entry;
+	}
 
 	/// <summary>
 	/// Whether it can have an entry point for the stage (<c>MainVs</c>, <c>MainPs</c>, <c>MainCs</c>, <c>MainTs</c>,
@@ -842,6 +918,189 @@ public sealed partial class PassModule
 	/// <summary>The entry point a stage compiles.</summary>
 	public static string Entry( StageKind stage ) => stage switch { StageKind.Vertex => "MainVs", StageKind.Compute => "MainCs", StageKind.Task => "MainTs", StageKind.Mesh => "MainMs", _ => "MainPs" };
 
+	sealed class CachedDependencies( HashSet<string> names, List<(string Path, string Hash)> includes )
+	{
+		public HashSet<string> Names { get; } = names;
+		public List<(string Path, string Hash)> Includes { get; } = includes;
+		public long CheckedAt = Environment.TickCount64;
+		public readonly int Rechecks = System.Threading.Volatile.Read( ref rechecks );
+	}
+
+	readonly object renderStateDepsGate = new();
+	CachedDependencies renderStateDeps;
+
+	/// <summary>
+	/// Names (features, combos, macros) that can affect any <c>RenderState</c> directive in the pixel stage or its
+	/// includes, directly or through enclosing <c>#if</c>/<c>#define</c>/<c>#include</c> directives. Unrelated features
+	/// cannot change render states and are excluded from preprocessing and lookup tables.
+	/// </summary>
+	internal HashSet<string> RenderStateDependencies()
+	{
+		CachedDependencies cached;
+		lock ( renderStateDepsGate ) cached = renderStateDeps;
+		if ( cached is not null && DependenciesCurrent( cached ) ) return cached.Names;
+
+		var computed = ComputeRenderStateDependencies();
+		lock ( renderStateDepsGate )
+		{
+			renderStateDeps = computed;
+			return computed.Names;
+		}
+	}
+
+	static bool DependenciesCurrent( CachedDependencies cached )
+	{
+		if ( cached.Rechecks != System.Threading.Volatile.Read( ref rechecks ) ) return false;
+		var now = Environment.TickCount64;
+		if ( now - System.Threading.Volatile.Read( ref cached.CheckedAt ) < IncludeCheckMs ) return true;
+		if ( !cached.Includes.TrueForAll( i => PassCache.FileHash( i.Path ) == i.Hash ) ) return false;
+		System.Threading.Volatile.Write( ref cached.CheckedAt, now );
+		return true;
+	}
+
+	CachedDependencies ComputeRenderStateDependencies()
+	{
+		var macroDeps = new Dictionary<string, HashSet<string>>( StringComparer.Ordinal );
+		var macroFiles = new Dictionary<string, HashSet<string>>( StringComparer.Ordinal );
+		var includeEdges = new Dictionary<string, List<(string From, string[] Conditions)>>( StringComparer.OrdinalIgnoreCase );
+		var needed = new HashSet<string>( StringComparer.Ordinal );
+		var neededFiles = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var scanned = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var includes = new List<(string Path, string Hash)>();
+
+		void AddMacroDep( string name, string file, IEnumerable<string> deps )
+		{
+			if ( !macroDeps.TryGetValue( name, out var set ) ) macroDeps[name] = set = new( StringComparer.Ordinal );
+			set.UnionWith( deps );
+			if ( !macroFiles.TryGetValue( name, out var files ) ) macroFiles[name] = files = new( StringComparer.OrdinalIgnoreCase );
+			files.Add( file );
+		}
+
+		IEnumerable<string> Identifiers( string text )
+		{
+			foreach ( Match m in IdentifierToken().Matches( text ) ) yield return m.Value;
+		}
+
+		var queue = new Queue<(string Path, string Text)>();
+		var rootPath = System.IO.Path.GetFullPath( Path );
+		scanned.Add( rootPath );
+		queue.Enqueue( (rootPath, StageText( StageKind.Pixel )) );
+
+		while ( queue.Count > 0 )
+		{
+			var (file, raw) = queue.Dequeue();
+			var conditions = new Stack<HashSet<string>>();
+			conditions.Push( new( StringComparer.Ordinal ) );
+			string[] ActiveConditions() => [.. conditions.SelectMany( c => c )];
+
+			var comment = false;
+			var rawLines = PassPreprocessor.Split( raw );
+			for ( int i = 0; i < rawLines.Length; i++ )
+			{
+				var line = rawLines[i];
+				while ( line.EndsWith( '\\' ) && i + 1 < rawLines.Length ) line = line[..^1] + rawLines[++i];
+
+				var commented = comment;
+				if ( comment || line.Contains( '/' ) ) PassPreprocessor.Code( line, ref comment );
+
+				var trimmed = line.AsSpan().TrimStart();
+				if ( commented || trimmed.IsEmpty || trimmed[0] != '#' )
+				{
+					if ( RenderStateLine().Match( line ) is { Success: true } rs )
+					{
+						needed.UnionWith( Identifiers( rs.Groups["value"].Value ) );
+						needed.UnionWith( ActiveConditions() );
+						neededFiles.Add( file );
+					}
+					continue;
+				}
+
+				var directive = trimmed[1..].TrimStart();
+				var length = 0;
+				while ( length < directive.Length && char.IsLetter( directive[length] ) ) length++;
+				var word = PassPreprocessor.Directive( directive[..length] );
+				if ( word is null ) continue;
+
+				var rest = PassPreprocessor.StripComment( directive[length..] ).Trim();
+				switch ( word )
+				{
+					case "if":
+					case "ifdef":
+					case "ifndef":
+						conditions.Push( new( Identifiers( rest.ToString() ), StringComparer.Ordinal ) );
+						break;
+					case "elif":
+						conditions.Peek().UnionWith( Identifiers( rest.ToString() ) );
+						break;
+					case "endif":
+						if ( conditions.Count > 1 ) conditions.Pop();
+						break;
+					case "define":
+						{
+							var nameLen = 0;
+							while ( nameLen < rest.Length && PassPreprocessor.IsWordChar( rest[nameLen] ) ) nameLen++;
+							if ( nameLen == 0 ) break;
+							var name = rest[..nameLen].ToString();
+							var body = nameLen < rest.Length && char.IsWhiteSpace( rest[nameLen] ) ? rest[nameLen..].Trim().ToString() : "";
+							AddMacroDep( name, file, Identifiers( body ).Concat( ActiveConditions() ) );
+							break;
+						}
+					case "undef":
+						{
+							var nameLen = 0;
+							while ( nameLen < rest.Length && PassPreprocessor.IsWordChar( rest[nameLen] ) ) nameLen++;
+							if ( nameLen > 0 ) AddMacroDep( rest[..nameLen].ToString(), file, ActiveConditions() );
+							break;
+						}
+					case "include":
+						{
+							if ( PassPreprocessor.IncludeName( rest ) is { } name && Include( file, name ) is { } found )
+							{
+								if ( !includeEdges.TryGetValue( found.Path, out var edges ) ) includeEdges[found.Path] = edges = [];
+								edges.Add( (file, ActiveConditions()) );
+								if ( scanned.Add( found.Path ) )
+								{
+									includes.Add( (found.Path, PassCache.FileHash( found.Path )) );
+									queue.Enqueue( found );
+								}
+							}
+							break;
+						}
+				}
+			}
+		}
+
+		foreach ( var combo in Combos( StageKind.Pixel ) )
+		{
+			if ( combo.Feature is not null ) AddMacroDep( combo.Name, rootPath, [combo.Feature] );
+		}
+
+		// Fixed-point closure across #define/#undef dependencies and conditional #include edges.
+		for ( var changed = true; changed; )
+		{
+			changed = false;
+			foreach ( var file in neededFiles.ToArray() )
+			{
+				if ( !includeEdges.TryGetValue( file, out var edges ) ) continue;
+				foreach ( var (from, conds) in edges )
+				{
+					changed |= neededFiles.Add( from );
+					foreach ( var c in conds ) changed |= needed.Add( c );
+				}
+			}
+
+			foreach ( var name in needed.ToArray() )
+			{
+				if ( macroDeps.TryGetValue( name, out var deps ) )
+					foreach ( var dep in deps ) changed |= needed.Add( dep );
+				if ( macroFiles.TryGetValue( name, out var files ) )
+					foreach ( var f in files ) changed |= neededFiles.Add( f );
+			}
+		}
+
+		return new CachedDependencies( needed, includes );
+	}
+
 	/// <summary>
 	/// The render states the pixel stage sets with these combo and feature values, in order: each state's name and its
 	/// value, evaluated (a number, or a constant's name such as <c>INV_SRC_ALPHA</c>). States whose value doesn't evaluate
@@ -849,7 +1108,7 @@ public sealed partial class PassModule
 	/// </summary>
 	public IReadOnlyList<(string State, string Value)> RenderStates( IReadOnlyDictionary<string, int> values )
 	{
-		var all = ScratchValues( StageKind.Pixel, values );
+		var all = ScratchValues( StageKind.Pixel, values, RenderStateDependencies() );
 		return Derived<IReadOnlyList<(string, string)>>( all, "render states", lines =>
 		{
 			var states = new List<(string, string)>();
@@ -1082,6 +1341,9 @@ public sealed partial class PassModule
 
 	[GeneratedRegex( @"\[\s*shader\s*\(\s*""mesh""\s*\)\s*\]" )]
 	private static partial Regex MeshEntry();
+
+	[GeneratedRegex( @"\b[A-Za-z_]\w*" )]
+	private static partial Regex IdentifierToken();
 }
 
 /// <summary>A combo or feature: its name, range, whether it's static, and the feature a static combo follows.</summary>
@@ -1277,7 +1539,7 @@ internal static partial class PassPreprocessor
 	}
 
 	/// <summary>An <c>#include</c>'s name, from what follows the word: <c>"name"</c> or <c>&lt;name&gt;</c> (<c>^["&lt;]([^"&gt;]+)["&gt;]</c>).</summary>
-	static string IncludeName( ReadOnlySpan<char> rest )
+	internal static string IncludeName( ReadOnlySpan<char> rest )
 	{
 		if ( rest.Length < 3 || rest[0] is not ('"' or '<') ) return null;
 		var end = rest[1..].IndexOfAny( '"', '>' );
@@ -1333,9 +1595,9 @@ internal static partial class PassPreprocessor
 	// Each text's lines, split once: a module's includes are preprocessed again for every combo values it's asked with
 	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, string[]> splits = new();
 
-	static string[] Split( string text ) => splits.GetValue( text, static t => t.Replace( "\r\n", "\n" ).Split( '\n' ) );
+	internal static string[] Split( string text ) => splits.GetValue( text, static t => t.Replace( "\r\n", "\n" ).Split( '\n' ) );
 
-	static ReadOnlySpan<char> StripComment( ReadOnlySpan<char> text )
+	internal static ReadOnlySpan<char> StripComment( ReadOnlySpan<char> text )
 	{
 		var comment = text.IndexOf( "//" );
 		if ( comment >= 0 ) text = text[..comment];
@@ -1382,7 +1644,7 @@ internal static partial class PassPreprocessor
 	}
 
 	/// <summary>A directive's word as the string the switch reads, without making one; null for one it doesn't know.</summary>
-	static string Directive( ReadOnlySpan<char> word ) => word switch
+	internal static string Directive( ReadOnlySpan<char> word ) => word switch
 	{
 		"if" => "if",
 		"ifdef" => "ifdef",
@@ -1397,7 +1659,7 @@ internal static partial class PassPreprocessor
 	};
 
 	/// <summary>What <c>\w</c> matches: letters, non-spacing marks, decimal digits and connector punctuation.</summary>
-	static bool IsWordChar( char c ) => char.GetUnicodeCategory( c ) is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter
+	internal static bool IsWordChar( char c ) => char.GetUnicodeCategory( c ) is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter
 		or UnicodeCategory.TitlecaseLetter or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter or UnicodeCategory.NonSpacingMark
 		or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.ConnectorPunctuation;
 

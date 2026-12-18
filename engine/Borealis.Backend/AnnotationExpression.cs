@@ -10,8 +10,29 @@ internal static class AnnotationExpression
 	public static string Choose( string expression, Func<string, int?> values )
 	{
 		var text = Unwrap( expression );
+		if ( !TrySplitTernary( text, out var condition, out var whenTrue, out var whenFalse ) ) return text;
+		return Condition( condition, values ) != 0 ? Choose( whenTrue, values ) : Choose( whenFalse, values );
+	}
+
+	/// <summary>Collects every variable name referenced by conditional expressions in <paramref name="expression"/>.</summary>
+	public static void AddNames( string expression, HashSet<string> names )
+	{
+		if ( string.IsNullOrEmpty( expression ) ) return;
+		var text = Unwrap( expression );
+		if ( !TrySplitTernary( text, out var condition, out var whenTrue, out var whenFalse ) ) return;
+		AddConditionNames( condition, names );
+		AddNames( whenTrue, names );
+		AddNames( whenFalse, names );
+	}
+
+	static bool TrySplitTernary( string text, out string condition, out string whenTrue, out string whenFalse )
+	{
 		var question = TopLevel( text, "?" );
-		if ( question < 0 ) return text;
+		if ( question < 0 )
+		{
+			condition = whenTrue = whenFalse = null;
+			return false;
+		}
 
 		// Skip nested conditionals when matching the colon to the question mark.
 		var depth = 0;
@@ -28,8 +49,39 @@ internal static class AnnotationExpression
 			}
 		}
 
-		if ( colon < 0 ) return text;
-		return Condition( text[..question], values ) != 0 ? Choose( text[(question + 1)..colon], values ) : Choose( text[(colon + 1)..], values );
+		if ( colon < 0 )
+		{
+			condition = whenTrue = whenFalse = null;
+			return false;
+		}
+
+		condition = text[..question];
+		whenTrue = text[(question + 1)..colon];
+		whenFalse = text[(colon + 1)..];
+		return true;
+	}
+
+	static void AddConditionNames( string text, HashSet<string> names )
+	{
+		text = Unwrap( text );
+		var either = TopLevel( text, "||" );
+		if ( either >= 0 ) { AddConditionNames( text[..either], names ); AddConditionNames( text[(either + 2)..], names ); return; }
+		var both = TopLevel( text, "&&" );
+		if ( both >= 0 ) { AddConditionNames( text[..both], names ); AddConditionNames( text[(both + 2)..], names ); return; }
+
+		foreach ( var op in Comparisons )
+		{
+			var at = TopLevel( text, op );
+			if ( at < 0 ) continue;
+			AddConditionNames( text[..at], names );
+			AddConditionNames( text[(at + op.Length)..], names );
+			return;
+		}
+
+		if ( text.StartsWith( '!' ) ) { AddConditionNames( text[1..], names ); return; }
+		if ( text.Length == 0 || int.TryParse( text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _ ) ) return;
+		if ( text.Equals( "true", StringComparison.OrdinalIgnoreCase ) || text.Equals( "false", StringComparison.OrdinalIgnoreCase ) ) return;
+		names.Add( text );
 	}
 
 	static int Condition( string text, Func<string, int?> values )
