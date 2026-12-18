@@ -124,6 +124,14 @@ public sealed class NodePanel : CanvasPanel.Handle
 		Title = Header.Add.Label( item.Title );
 	}
 
+	protected override Panel CreateTooltipPanel()
+	{
+		// Dont create a tooltip panel if we are being dragged.
+		if ( IsDragging ) return null;
+
+		return base.CreateTooltipPanel();
+	}
+
 	/// <summary>Align inputs and outputs side by side. Call before adding the sockets.</summary>
 	public void UseSocketColumns()
 	{
