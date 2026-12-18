@@ -61,7 +61,7 @@ internal enum MeshRuns : ushort
 	Refraction = 2048,
 
 	/// <summary>
-	/// Unfaded opaque overlays in the prepass. Drawn before the world; excluded from <see cref="Opaque"/>.
+	/// Unfaded opaque overlays in the prepass. Drawn before the world, and again in the world's forward pass; excluded from <see cref="Opaque"/>.
 	/// </summary>
 	OverlayPrepass = 4096,
 
