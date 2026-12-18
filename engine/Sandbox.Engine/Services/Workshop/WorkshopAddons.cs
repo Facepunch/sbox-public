@@ -12,27 +12,61 @@ internal static class WorkshopAddons
 	static CookieContainer AddonSettings => addonSettings ??= new( "workshop-addons", true );
 
 	/// <summary>
-	/// Subscribed addons targeting this game that the user has left enabled.
+	/// Optional editor hook returning Workshop addon IDs that should be skipped when loading a game
+	/// (for example the currently open project or addons overridden by a local disk mount).
 	/// </summary>
-	internal static async Task<Storage.QueryItem[]> GetEnabledAddonsAsync( string gameIdent, CancellationToken token = default )
+	internal static Func<string, IReadOnlySet<ulong>> GetEditorSuppressedIds { get; set; }
+
+	/// <summary>
+	/// Optional editor hook that mounts enabled local-disk addons after Workshop addons load.
+	/// </summary>
+	internal static Func<string, CancellationToken, Task> LoadEditorLocalAddonsAsync { get; set; }
+
+	/// <summary>
+	/// Optional editor hook that unmounts local-disk addons when the active game shuts down.
+	/// </summary>
+	internal static Action ClearEditorLocalAddons { get; set; }
+
+	/// <summary>
+	/// All subscribed addons targeting this game (both enabled and disabled).
+	/// </summary>
+	internal static async Task<Storage.QueryItem[]> GetSubscribedAddonsAsync( string gameIdent, CancellationToken token = default )
 	{
 		var result = await new Storage.Query
 		{
 			SubscribedOnly = true,
 			TagsRequired = { "addon", $"target_ident:{gameIdent}" }
-		}.Run( token );
+		}.RunAll( token );
 
 		var addons = new List<Storage.QueryItem>();
 		foreach ( var item in result.Items )
 		{
-			if ( !IsAddonEnabled( gameIdent, item.Id ) ) continue;
-
 			// Validate the item itself; addons have no backend package to look up.
 			if ( !IsAddonForGame( item, gameIdent ) )
 			{
 				Log.Warning( $"Skipping Workshop item {item.Id}: its metadata does not describe an addon for '{gameIdent}'." );
 				continue;
 			}
+
+			addons.Add( item );
+		}
+
+		return addons.ToArray();
+	}
+
+	/// <summary>
+	/// Subscribed addons targeting this game that the user has left enabled.
+	/// </summary>
+	internal static async Task<Storage.QueryItem[]> GetEnabledAddonsAsync( string gameIdent, CancellationToken token = default )
+	{
+		var suppressed = Application.IsEditor ? GetEditorSuppressedIds?.Invoke( gameIdent ) : null;
+		var subscribed = await GetSubscribedAddonsAsync( gameIdent, token );
+
+		var addons = new List<Storage.QueryItem>();
+		foreach ( var item in subscribed )
+		{
+			if ( !IsAddonEnabled( gameIdent, item.Id ) ) continue;
+			if ( suppressed is not null && suppressed.Contains( item.Id ) ) continue;
 
 			addons.Add( item );
 		}

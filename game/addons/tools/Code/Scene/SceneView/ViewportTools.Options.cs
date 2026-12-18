@@ -17,6 +17,11 @@ partial class ViewportTools
 			var group = AddGroup();
 			group.Layout.Add( new ViewportButton( "wifi", OpenNetworkSettings ) { ToolTip = "Network settings" } );
 
+			if ( EditorUtility.Addons.IsAvailable )
+			{
+				group.Layout.Add( new AddonsToolbarButton( group ) );
+			}
+
 			layout.Add( group );
 		}
 
@@ -146,6 +151,78 @@ partial class ViewportTools
 		{
 			base.OnMouseReleased( e );
 			e.Accepted = true;
+		}
+	}
+
+	private sealed class AddonsToolbarButton : Widget
+	{
+		int _localCount = -1;
+		int _workshopCount = -1;
+
+		public AddonsToolbarButton( Widget parent ) : base( parent )
+		{
+			FixedWidth = Theme.ControlHeight;
+			FixedHeight = Theme.ControlHeight;
+			Cursor = CursorShape.Finger;
+			RefreshState();
+		}
+
+		[Event( "addons.changed" )]
+		void RefreshState()
+		{
+			if ( !IsValid ) return;
+
+			var local = EditorUtility.Addons.MountedLocalCount;
+			var workshop = EditorUtility.Addons.MountedWorkshopCount;
+			if ( local == _localCount && workshop == _workshopCount ) return;
+
+			_localCount = local;
+			_workshopCount = workshop;
+			ToolTip = local > 0 || workshop > 0
+				? $"Addons ({local} local, {workshop} workshop mounted)"
+				: "Addons (none mounted)";
+			Update();
+		}
+
+		[EditorEvent.Frame]
+		void OnFrame()
+		{
+			RefreshState();
+		}
+
+		protected override void OnMousePress( MouseEvent e )
+		{
+			if ( e.LeftMouseButton )
+			{
+				var popup = new AddonManagerPopup( this );
+				popup.OpenAt( ScreenRect.BottomLeft + new Vector2( 0, 4 ), animate: true );
+				e.Accepted = true;
+			}
+		}
+
+		protected override void OnPaint()
+		{
+			Paint.Antialiasing = true;
+			Paint.TextAntialiasing = true;
+
+			var total = Math.Max( 0, _localCount ) + Math.Max( 0, _workshopCount );
+			var color = _localCount > 0 ? Theme.Green : _workshopCount > 0 ? Theme.Blue : Theme.TextLight;
+
+			Paint.ClearBrush();
+			Paint.SetPen( Paint.HasMouseOver ? color.Lighten( 0.4f ) : color );
+			Paint.DrawIcon( LocalRect, "extension", HeaderBarStyle.IconSize, TextFlag.Center );
+
+			if ( total > 0 )
+			{
+				var badgeRect = new Rect( LocalRect.Right - 11, LocalRect.Bottom - 11, 11, 11 );
+				Paint.ClearPen();
+				Paint.SetBrush( _localCount > 0 ? Theme.Green : Theme.Blue );
+				Paint.DrawCircle( badgeRect );
+
+				Paint.SetPen( Theme.TextDark );
+				Paint.SetDefaultFont( 7, 700 );
+				Paint.DrawText( badgeRect, total > 9 ? "+" : total.ToString(), TextFlag.Center );
+			}
 		}
 	}
 }

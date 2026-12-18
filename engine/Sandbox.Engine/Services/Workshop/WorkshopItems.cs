@@ -41,6 +41,7 @@ internal sealed class WorkshopItems
 		internal bool Failed;
 		internal int Requirements;
 		internal BaseFileSystem MountedInto;
+		internal HashSet<string> OwnedFiles;
 		internal WorkshopFileSystem Mount => Install.IsCompletedSuccessfully ? Install.Result : null;
 	}
 
@@ -476,12 +477,25 @@ internal sealed class WorkshopItems
 			}
 
 			var mounts = new ResourceLoader.ResourceMount[toLoad.Count];
+			var itemByFs = new Dictionary<BaseFileSystem, Item>( toLoad.Count );
 			for ( int i = 0; i < toLoad.Count; i++ )
 			{
 				mounts[i] = new ResourceLoader.ResourceMount( toLoad[i].Mount, toLoad[i].Mount.Title );
+				itemByFs[toLoad[i].Mount] = toLoad[i];
 			}
 
-			await ResourceLoader.LoadAllGameResourceAsync( mounts, new() { Token = linkedToken, ScriptPreparation = preparation } );
+			await ResourceLoader.LoadAllGameResourceAsync( mounts, new()
+			{
+				Token = linkedToken,
+				ScriptPreparation = preparation,
+				OnMountEnumerated = ( fs, files ) =>
+				{
+					if ( itemByFs.TryGetValue( fs, out var target ) )
+					{
+						target.OwnedFiles = new HashSet<string>( files, StringComparer.OrdinalIgnoreCase );
+					}
+				}
+			} );
 
 			for ( int i = 0; i < toLoad.Count; i++ )
 			{
@@ -631,6 +645,51 @@ internal sealed class WorkshopItems
 			mount.Dispose();
 		}
 		item.Cancellation.Dispose();
+	}
+
+	/// <summary>
+	/// Whether a Workshop item is currently mounted without failure.
+	/// </summary>
+	internal bool IsMounted( ulong id ) => items.TryGetValue( id, out var item ) && !item.Failed && item.Mount is not null;
+
+	/// <summary>
+	/// Mounts and loads a single Workshop addon at runtime (for editor hotloading).
+	/// </summary>
+	internal async Task<bool> MountAddonAsync( Storage.QueryItem addon, CancellationToken token = default )
+	{
+		ThreadSafe.AssertIsMainThread();
+		if ( addon is null || addon.Id == 0 ) return false;
+		if ( IsMounted( addon.Id ) ) return true;
+
+		await Storage.PrefetchInstallDetailsAsync( [addon], token );
+		await LoadAddonsAsync( [addon], token );
+		return IsMounted( addon.Id );
+	}
+
+	/// <summary>
+	/// Unmounts a Workshop addon at runtime and reconciles any scripts and GameResources it supplied.
+	/// </summary>
+	internal async Task<bool> UnmountAddonAsync( ulong id, CancellationToken token = default )
+	{
+		ThreadSafe.AssertIsMainThread();
+		if ( id == 0 ) return false;
+
+		await resourceLoading.WaitAsync( token );
+		Item item;
+		try
+		{
+			if ( !items.TryGetValue( id, out item ) ) return false;
+			items.Remove( id );
+			StringTable.Remove( id.ToString( CultureInfo.InvariantCulture ) );
+			Release( item );
+		}
+		finally
+		{
+			resourceLoading.Release();
+		}
+
+		ResourceLoader.UnloadMountResources( item.OwnedFiles, token );
+		return true;
 	}
 
 	/// <summary>

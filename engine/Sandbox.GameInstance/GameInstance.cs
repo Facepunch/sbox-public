@@ -124,6 +124,7 @@ internal class GameInstance : IGameInstance
 
 		Sandbox.Engine.Shaders.GameShaders.Shutdown();
 
+		WorkshopAddons.ClearEditorLocalAddons?.Invoke();
 		GameInstanceDll.Current.WorkshopItems.Clear();
 
 		if ( activePackage != null && !Application.IsStandalone )
@@ -344,6 +345,11 @@ internal class GameInstance : IGameInstance
 			}
 
 			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
+
+			if ( Application.IsEditor && WorkshopAddons.LoadEditorLocalAddonsAsync is { } loadLocalAddons )
+			{
+				await loadLocalAddons( Application.GameIdent, token );
+			}
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait
