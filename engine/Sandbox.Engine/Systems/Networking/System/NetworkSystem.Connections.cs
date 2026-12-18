@@ -14,6 +14,11 @@ internal partial class NetworkSystem
 	public IEnumerable<Connection> Connections => _connections;
 
 	/// <summary>
+	/// How many connections there are, connected or still joining.
+	/// </summary>
+	internal int ConnectionCount => _connections.Count;
+
+	/// <summary>
 	/// Stand-ins for peers we have no direct connection to, see <see cref="Connection.Find"/>.
 	/// </summary>
 	[SkipHotload]
