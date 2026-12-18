@@ -886,7 +886,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	public const int PagesAheadInBurst = 3;
 
 	/// <summary>
-	/// Reuses a spare dedicated buffer of the same size and type, or allocates one.
+	/// Reuses a spare dedicated buffer of the same size and type (or, but for <paramref name="ahead"/>, the smallest a little
+	/// bigger: <see cref="BufferSpareSlack"/>), or allocates one.
 	/// With <paramref name="ahead"/>, repeated requests for upload or geometry pages trigger worker allocations.
 	/// </summary>
 	Allocation OwnBuffer( int type, ulong size, ulong alignment, bool content, bool refusable, bool fallback, bool ahead )
@@ -894,9 +895,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		lock ( allocationLock )
 		{
 			Allocations++;
-			foreach ( var block in spares )
+			if ( SpareBuffer( type, size, fallback, exact: ahead ) is { } block )
 			{
-				if ( !block.Dedicated || !block.Reusable || block.Used != 0 || block.Size != size || block.TypeIndex != type || block.Images || block.Fallback != fallback ) continue;
 				Unspare( block );
 				block.Content = content;
 				block.TryAllocate( size, alignment, out var spareOffset, out var spareNode );
@@ -974,6 +974,58 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 				allocator.Add( block );
 			}
 		}, (this, type, size, AllocationTrace.Resource), preferLocal: false );
+	}
+
+	/// <summary>How much bigger than a buffer a spare own allocation it takes may be: a sixteenth. Pages (<c>ahead</c>) take their exact size only.</summary>
+	const ulong BufferSpareSlack = 16;
+
+	/// <summary>Own buffer spares from <see cref="LargeSpareSize"/> up are kept only up to <see cref="LargeSpareBytes"/> in all, the oldest going first.</summary>
+	public const ulong LargeSpareSize = 32ul << 20, LargeSpareBytes = 256ul << 20;
+
+	// Bytes of large own buffer spares kept (LargeSpare)
+	ulong largeSpareBytes;
+
+	static bool LargeSpare( MemoryBlock block ) => block.Dedicated && block.Reusable && !block.Images && block.Size >= LargeSpareSize;
+
+	/// <summary>
+	/// The smallest empty own buffer allocation of <paramref name="type"/> that holds <paramref name="size"/>: of exactly that
+	/// size, or with up to <see cref="BufferSpareSlack"/> over unless <paramref name="exact"/>; under the lock.
+	/// </summary>
+	MemoryBlock SpareBuffer( int type, ulong size, bool fallback, bool exact )
+	{
+		MemoryBlock best = null;
+		foreach ( var block in spares )
+		{
+			if ( !block.Dedicated || !block.Reusable || block.Used != 0 || block.Size < size || block.TypeIndex != type || block.Images || block.Fallback != fallback ) continue;
+			if ( block.Size != size && (exact || block.Size - size > size / BufferSpareSlack) ) continue;
+			if ( best is not null && block.Size >= best.Size ) continue;
+			best = block;
+			if ( block.Size == size ) break;
+		}
+
+		return best;
+	}
+
+	/// <summary>
+	/// Makes room for <paramref name="block"/>, which just emptied, among the large spares: frees the oldest until it fits
+	/// <see cref="LargeSpareBytes"/>, or says it can't be kept. Under the lock.
+	/// </summary>
+	bool FitsLargeSpares( MemoryBlock block )
+	{
+		if ( !LargeSpare( block ) || block.Spare ) return true;
+		if ( block.Size > LargeSpareBytes ) return false;
+		for ( int i = 0; i < spares.Count && largeSpareBytes + block.Size > LargeSpareBytes; )
+		{
+			var old = spares[i];
+			if ( !LargeSpare( old ) ) i++;
+			else
+			{
+				Remove( old );
+				FreeBlock( old );
+			}
+		}
+
+		return true;
 	}
 
 	/// <summary>Empty own buffer allocations of <paramref name="size"/> kept, but for <paramref name="except"/>; under the lock.</summary>
@@ -1115,7 +1167,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			// Dedicated blocks go at once, but for big buffers' of each size and a few images' kept as spares for a while (Trim);
 			// shared ones once empty, keeping a spare or two per kind for a while
 			var relaxed = Relaxed( HeapOf( block ), block.Size );
-			if ( block.Dedicated && block.Reusable && SparePages( block.TypeIndex, block.Size, block.Fallback, block ) + (relaxed && !block.Fallback ? makingPagesAhead.GetValueOrDefault( (block.TypeIndex, block.Size) ) : 0) < (relaxed ? RelaxedOwnSpares : 1) ) KeepSpare( block );
+			if ( block.Dedicated && block.Reusable && SparePages( block.TypeIndex, block.Size, block.Fallback, block ) + (relaxed && !block.Fallback ? makingPagesAhead.GetValueOrDefault( (block.TypeIndex, block.Size) ) : 0) < (relaxed ? RelaxedOwnSpares : 1) && FitsLargeSpares( block ) ) KeepSpare( block );
 			else if ( block.Dedicated && block.Images && block.Used == 0 && KeepsImageSpare( block ) ) KeepSpare( block );
 			else if ( block.Dedicated || (block.Used == 0 && KindOf( block ).Spares - (block.Spare ? 1 : 0) >= (relaxed ? RelaxedSharedSpares : 1)) )
 			{
@@ -1761,6 +1813,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( !(block.Dedicated && block.Images) ) heapSpareBytes[HeapOf( block )] += (long)block.Size;
 		if ( !block.Dedicated ) KindOf( block ).Spares++;
 		else if ( block.Images ) imageSpareBytes += block.Size;
+		if ( LargeSpare( block ) ) largeSpareBytes += block.Size;
 	}
 
 	void Unspare( MemoryBlock block )
@@ -1771,6 +1824,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( !(block.Dedicated && block.Images) ) heapSpareBytes[HeapOf( block )] -= (long)block.Size;
 		if ( !block.Dedicated ) KindOf( block ).Spares--;
 		else if ( block.Images ) imageSpareBytes -= block.Size;
+		if ( LargeSpare( block ) ) largeSpareBytes -= block.Size;
 	}
 
 	void FreeBlock( MemoryBlock block, bool counted = true )
