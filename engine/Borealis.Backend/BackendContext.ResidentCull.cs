@@ -1010,7 +1010,7 @@ internal sealed partial class BackendContext
 	/// Draw a call's resident prefix from what the setup culled for its view and plan, then the view's own batches after it
 	/// as a call of their own; false, having drawn nothing, when the setup culled nothing for it.
 	/// </summary>
-	bool DrawResidentCulled( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, ReadOnlySpan<GpuBuffer.IndirectDrawIndexedArguments> args, TransformBuffer transforms, int depthBias, float slopeScaledDepthBias, Span<bool> drawn, in GpuDrivenCull cull, GpuDrivenPlan plan, int prefix )
+	bool DrawResidentCulled( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, ReadOnlySpan<GpuBuffer.IndirectDrawIndexedArguments> args, TransformBuffer transforms, int depthBias, float slopeScaledDepthBias, Span<bool> drawn, in GpuDrivenCull cull, GpuDrivenPlan plan, int prefix, List<GpuDrivenBucket> buckets )
 	{
 		if ( !device.GpuDrivenResidentCull || cull.View is null || plan.Drawn.Length != prefix ) return false;
 
@@ -1030,8 +1030,8 @@ internal sealed partial class BackendContext
 		var resolver = Resolver( device.MaterialCache );
 		if ( ids && shaders.Ids is not null ) idsShaderVariant ??= Variant( shaders.Ids, "Default" );
 
-		gpuDrivenBuckets = plan.Buckets;
-		gpuDrivenBucketCount = plan.Buckets.Count;
+		gpuDrivenBuckets = buckets;
+		gpuDrivenBucketCount = buckets.Count;
 		try
 		{
 			cullRuns.Clear();
