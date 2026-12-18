@@ -28,8 +28,8 @@
 		overflow-y: auto;
 
 		.source-group { flex-direction: column; flex-shrink: 0; }
-		.source-heading { margin: 0 10px 6px; font-size: 10px; font-weight: 600; letter-spacing: 1px; color: $text-muted; }
-		.navitem { justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: 5px; color: rgba( $text, 0.75 ); }
+		.source-heading { margin: 0 10px 6px; font-family: Poppins; font-size: 10px; font-weight: 600; letter-spacing: 1px; color: $text-muted; }
+		.navitem { justify-content: flex-start; height: 30px; padding: 0 10px; color: rgba( $text, 0.75 ); }
 		.navitem .icon { width: 18px; flex-shrink: 0; margin-right: 9px; text-align: center; }
 		.navitem .button-right-column { min-width: 0; flex-shrink: 1; }
 		.navitem .button-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -52,9 +52,9 @@
 	{
 		.toolbar { height: 42px; padding: 5px 8px; gap: 3px; font-family: Roboto; background-color: $surface; border-bottom: 1px solid $line; }
 		.toolbar > .button { width: $control-height; padding: 0; }
-		.crumbs, .textentry.search { height: $control-height; background-color: $raised; border-radius: 5px; }
+		.crumbs, .textentry.search { height: $control-height; background-color: $raised; border-radius: $control-radius; }
 		.crumbs { flex: 1; min-width: 0; padding: 0 5px; margin: 0 3px; gap: 0; }
-		.crumbs > .button { padding: 0 2px; align-items: center; border-radius: 3px; flex-shrink: 1; min-width: 0; }
+		.crumbs > .button { padding: 0 2px; align-items: center; border-radius: $control-radius; flex-shrink: 1; min-width: 0; }
 		.crumbs > .button:hover { background-color: $raised-hover; color: $text; }
 		.crumbs > .button:last-child { color: $text; font-weight: 500; flex-shrink: 0; max-width: 75%; }
 		.crumbs .button-right-column { min-width: 0; }

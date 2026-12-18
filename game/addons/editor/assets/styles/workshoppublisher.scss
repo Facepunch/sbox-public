@@ -4,14 +4,6 @@
 {
 	flex-direction: column;
 
-	// buttons here read as written, like the upload button
-	.flatbutton
-	{
-		font-size: 12px;
-		letter-spacing: 0;
-		text-transform: none;
-	}
-
 	.tabbar
 	{
 		flex-shrink: 0;
@@ -107,6 +99,7 @@
 		}
 	}
 
+	// An image well rather than a button: outlined, not filled
 	.icon-picker
 	{
 		width: 108px;
@@ -117,8 +110,11 @@
 		justify-content: center;
 		padding: 8px;
 		gap: 6px;
+		background-color: transparent;
+		border: 1px solid $line;
 		background-size: cover;
 		background-position: center;
+		&:hover { background-color: $raised; }
 
 		> .icon
 		{

@@ -1,7 +1,7 @@
 // Dock chrome shares the containing editor's palette, rather than the control's fallback colors.
 .dockhost
 {
-	font-family: Poppins;
+	font-family: Inter;
 	background-color: $dock-ground;
 	color: $dock-text;
 	.dock-tabs, .dock-splitter { background-color: $dock-ground; }
@@ -17,8 +17,10 @@
 			background-color: $dock-surface;
 			color: $dock-text;
 			border-color: transparent;
+			border-top-color: $accent;
 		}
 		&:focus { border-color: transparent; }
+		&.selected:focus { border-top-color: $accent; }
 	}
 	&.floating > .dock-window-title { background-color: $dock-ground; color: $dock-muted; }
 }
@@ -35,8 +37,9 @@
 		color: $dock-light-muted;
 		border-color: transparent;
 		&:hover { background-color: $dock-light-surface; color: $dock-light-text; }
-		&.selected { background-color: $dock-light-surface; color: $dock-light-text; border-color: transparent; }
+		&.selected { background-color: $dock-light-surface; color: $dock-light-text; border-color: transparent; border-top-color: $accent; }
 		&:focus { border-color: transparent; }
+		&.selected:focus { border-top-color: $accent; }
 	}
 	&.floating > .dock-window-title { background-color: $dock-light-ground; color: $dock-light-muted; }
 }
