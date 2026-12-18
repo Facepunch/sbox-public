@@ -490,10 +490,11 @@ public sealed partial class ShaderGraphWindow
 			if ( viewport.IsVisible ) _ = viewport.PrepareShader( document.Domain );
 
 			var assetsPath = Project.Current.GetAssetsPath();
-			if ( !Directory.Exists( $"{assetsPath}/shaders" ) )
-				Directory.CreateDirectory( $"{assetsPath}/shaders" );
+			var shadersPath = $"{assetsPath}/shaders";
+			if ( !Directory.Exists( shadersPath ) )
+				Directory.CreateDirectory( shadersPath );
 
-			var path = await window.PickSaveFile( $"{assetsPath}/shaders/untitled", $"ShaderGraph (*{extension})|{extension[1..]}" );
+			var path = await window.PickSaveFile( $"{shadersPath}/untitled", $"ShaderGraph (*{extension})|{extension[1..]}" );
 			if ( string.IsNullOrEmpty( path ) || closing ) return;
 			if ( !Path.HasExtension( path ) ) path += extension;
 			path = GraphAssets.Resolve( path, projectOnly: false );
