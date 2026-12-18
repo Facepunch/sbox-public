@@ -43,8 +43,22 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 		lock ( tags ) said = $"{message}; fingerprint [{fingerprint}]; tags {string.Join( ", ", tags.OrderBy( t => t.Key ).Select( t => $"{t.Key}={t.Value}" ) )}";
 		Log.Info( $"Crash report sent: {said}" );
 
-		Native( () => NativeErrorReporter.CaptureEvent( "borealis_vulkan", message, report?.Diagnostics,
-			Attachment( report?.AftermathPath ), Attachment( report?.AftermathJsonPath ), Attachment( report?.DeviceFaultPath ) ) );
+		Native( () =>
+		{
+			// Reserve the diagnostic text first. The JSON can be regenerated from the dump.
+			const int budget = 50 * 1024 * 1024;
+			var diagnostics = report?.Diagnostics;
+			long remaining = budget - System.Text.Encoding.UTF8.GetByteCount( diagnostics ?? string.Empty );
+			if ( remaining < 0 )
+			{
+				diagnostics = "GPU diagnostics exceeded the attachment budget.";
+				remaining = budget - diagnostics.Length; // ASCII
+			}
+			var dump = Attachment( report?.AftermathPath, ref remaining );
+			var fault = Attachment( report?.DeviceFaultPath, ref remaining );
+			var json = Attachment( report?.AftermathJsonPath, ref remaining );
+			NativeErrorReporter.CaptureEvent( "borealis_vulkan", message, diagnostics, dump, json, fault );
+		} );
 
 		// Flush queued reports before process exit.
 		if ( !exiting ) return;
@@ -53,10 +67,20 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 	}
 
 	// A missing or oversized vendor dump must not prevent the report itself from going out.
-	static string Attachment( string path )
+	static string Attachment( string path, ref long remaining )
 	{
-		if ( path is null ) return null;
-		try { return new System.IO.FileInfo( path ).Length is > 0 and <= 50 * 1024 * 1024 ? path : null; }
+		if ( string.IsNullOrEmpty( path ) ) return null;
+		try
+		{
+			var file = new System.IO.FileInfo( path );
+			var size = file.Length;
+			if ( size <= 0 || size > remaining ) return null;
+			remaining -= size;
+			// Native file reads can still require extended paths even when .NET accepts the original.
+			var full = file.FullName;
+			if ( !OperatingSystem.IsWindows() || full.Length < 260 || full.StartsWith( @"\\?\" ) ) return full;
+			return full.StartsWith( @"\\" ) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+		}
 		catch ( System.IO.IOException ) { return null; }
 		catch ( UnauthorizedAccessException ) { return null; }
 	}
