@@ -32,7 +32,21 @@ public static class ThumbnailLoader
 	/// </summary>
 	const int StaleFrames = 3;
 
-	static readonly Dictionary<string, Texture> Loaded = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>
+	/// Loaded thumbnails kept around so scrolling back shows them straight away. Past this many, the ones asked for
+	/// longest ago are disposed: browsing a few thousand icons would otherwise keep every one of them in VRAM.
+	/// </summary>
+	const int MaxLoaded = 512;
+
+	sealed class Entry( Texture texture, int frame )
+	{
+		public readonly Texture Texture = texture;
+
+		/// <summary>The frame it was last asked for.</summary>
+		public int Wanted = frame;
+	}
+
+	static readonly Dictionary<string, Entry> Loaded = new( StringComparer.OrdinalIgnoreCase );
 	static readonly HashSet<string> Failed = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
@@ -55,7 +69,13 @@ public static class ThumbnailLoader
 		texture = null;
 		if ( string.IsNullOrWhiteSpace( path ) ) return State.Failed;
 
-		if ( Loaded.TryGetValue( path, out texture ) ) return State.Ready;
+		if ( Loaded.TryGetValue( path, out var entry ) )
+		{
+			if ( want ) entry.Wanted = _frame;
+			texture = entry.Texture;
+			return State.Ready;
+		}
+
 		if ( Failed.Contains( path ) ) return State.Failed;
 
 		if ( want && !InFlight.Contains( path ) )
@@ -89,6 +109,9 @@ public static class ThumbnailLoader
 	/// </summary>
 	public static void Clear()
 	{
+		foreach ( var entry in Loaded.Values )
+			entry.Texture.Dispose();
+
 		Loaded.Clear();
 		Failed.Clear();
 		Queue.Clear();
@@ -103,6 +126,8 @@ public static class ThumbnailLoader
 		_frame++;
 		_spentMs = 0;
 		_jobs = 0;
+
+		Evict();
 
 		while ( Queue.TryPeek( out var path ) )
 		{
@@ -120,6 +145,26 @@ public static class ThumbnailLoader
 			Wanted.Remove( path );
 			LoadAsync( path );
 			Spend( start );
+		}
+	}
+
+	/// <summary>
+	/// Dispose the least recently asked for thumbnails over <see cref="MaxLoaded"/>, but never one still on screen. A cell
+	/// that shows it again asks for it and it's loaded again.
+	/// </summary>
+	static void Evict()
+	{
+		if ( Loaded.Count <= MaxLoaded ) return;
+
+		var unused = Loaded.Where( x => _frame - x.Value.Wanted > StaleFrames )
+			.OrderBy( x => x.Value.Wanted )
+			.Take( Loaded.Count - MaxLoaded )
+			.ToList();
+
+		foreach ( var (path, entry) in unused )
+		{
+			Loaded.Remove( path );
+			entry.Texture.Dispose();
 		}
 	}
 
@@ -148,11 +193,10 @@ public static class ThumbnailLoader
 		InFlight.Remove( path );
 
 		if ( texture.IsValid() )
-			Loaded[path] = texture;
+			Loaded[path] = new Entry( texture, _frame );
 		else
 			Failed.Add( path );
 	}
-
 }
 
 /// <summary>
