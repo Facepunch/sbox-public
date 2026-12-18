@@ -464,7 +464,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			BillboardMode = (uint)c.Billboard,
 			FogStrengthCutout = packedFogAndAlpha,
 			Lighting = packedExponent,
-			DepthFeather = c.DepthFeather,
+			DepthFeather = c.Opaque ? 0f : c.DepthFeather,
 			CameraFade = SpriteData.PackFadeRange( c.CameraFadeNear, c.CameraFadeFar ),
 			NormalTextureHandle = c.IsRefractive ? c.NormalTexture.Index : 0,
 			RefractionStrength = MathF.Max( c.RefractionStrength, 0.0f ),
