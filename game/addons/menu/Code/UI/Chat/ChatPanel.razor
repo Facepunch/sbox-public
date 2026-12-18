@@ -55,7 +55,22 @@
 	/// <summary>
 	/// Leaves out anyone muted since they said it
 	/// </summary>
-	IEnumerable<ChatLine> VisibleEntries => Entries.Where( x => x.SteamId <= 0 || !MenuUtility.IsChatMuted( x.SteamId ) );
+	IEnumerable<ChatLine> VisibleEntries => Entries.Where( x => !IsMuted( x ) );
+
+	/// <summary>
+	/// Whether each sender's muted, worked out once a tick in <see cref="BuildHash"/> - most messages come from a few people
+	/// </summary>
+	readonly Dictionary<long, bool> SendersMuted = new();
+
+	bool IsMuted( ChatLine entry )
+	{
+		if ( entry.SteamId <= 0 ) return false;
+
+		if ( !SendersMuted.TryGetValue( entry.SteamId, out var muted ) )
+			SendersMuted[entry.SteamId] = muted = MenuUtility.IsChatMuted( entry.SteamId );
+
+		return muted;
+	}
 
 	bool WantsFocus;
 
@@ -232,7 +247,17 @@
 		// Rebuilt as each one's due to fade - by its own real time since it came in. Time.Now is the
 		// menu scene's clock, which stands still while a game's running, so a message that came in
 		// then (someone joining) never faded until something else rebuilt it
-		var faded = Entries.Count( x => x.TimeSinceAdded > MessageFadeTime );
-		return System.HashCode.Combine( ShowInput, InputPrefix, Entries.Count, VisibleEntries.Count(), faded );
+		// Mutes are checked again each time, as someone can be blocked on Steam at any time.
+		// Every tick, so no LINQ - its iterators allocate.
+		SendersMuted.Clear();
+
+		int faded = 0, visible = 0;
+		foreach ( var entry in Entries )
+		{
+			if ( entry.TimeSinceAdded > MessageFadeTime ) faded++;
+			if ( !IsMuted( entry ) ) visible++;
+		}
+
+		return System.HashCode.Combine( ShowInput, InputPrefix, Entries.Count, visible, faded );
 	}
 }
