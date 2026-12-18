@@ -22,13 +22,12 @@ RWTexture2D<float4>	g_tFsrOutput	< Attribute( "FsrOutput" ); >;
 
 #define FSR_RCAS_F 1
 AF4 FsrRcasLoadF( ASU2 p ) { return g_tFsrInput.Load( int3( clamp( p, 0, int2( g_vFsrOutputSize ) - 1 ), 0 ) ); }
+static float rcasScale;
 void FsrRcasInputF( inout AF1 r, inout AF1 g, inout AF1 b )
 {
-	// RCAS expects bounded colour. Map HDR taps in full precision before sharpening.
-	float scale = rcp( 1.0 + max( max( r, g ), max( b, 0.0 ) ) );
-	r = max( r, 0.0 ) * scale;
-	g = max( g, 0.0 ) * scale;
-	b = max( b, 0.0 ) * scale;
+	r = max( r, 0.0 ) * rcasScale;
+	g = max( g, 0.0 ) * rcasScale;
+	b = max( b, 0.0 ) * rcasScale;
 }
 
 #include "passes/frame/ffx/ffx_fsr1.h"
@@ -37,10 +36,18 @@ void FsrRcasFilter( int2 pos, AU4 con )
 {
 	if ( any( pos >= int2( g_vFsrOutputSize ) ) ) return;
 
+	// Keep all five taps in the same linear range. Inverting a tone curve after sharpening
+	// can turn an isolated white pixel into an arbitrarily bright HDR highlight.
+	float3 peak = FsrRcasLoadF( pos ).rgb;
+	peak = max( peak, FsrRcasLoadF( pos + int2( 0, -1 ) ).rgb );
+	peak = max( peak, FsrRcasLoadF( pos + int2( -1, 0 ) ).rgb );
+	peak = max( peak, FsrRcasLoadF( pos + int2( 1, 0 ) ).rgb );
+	peak = max( peak, FsrRcasLoadF( pos + int2( 0, 1 ) ).rgb );
+	float range = max( 1.0, max( peak.r, max( peak.g, peak.b ) ) );
+	rcasScale = rcp( range );
 	AF3 c;
 	FsrRcasF( c.r, c.g, c.b, pos, con );
-	c = saturate( c );
-	FsrSrtmInvF( c );
+	c = saturate( c ) * range;
 	g_tFsrOutput[ pos ] = float4( c, 1.0 );
 }
 

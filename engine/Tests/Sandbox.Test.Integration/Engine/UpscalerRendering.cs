@@ -30,6 +30,45 @@ public class UpscalerRendering
 	}
 
 	[TestMethod]
+	public void MaximumRcasSharpnessKeepsIsolatedHighlightsBounded()
+	{
+		TestGraphics.Require();
+		ThreadSafe.MarkMainThread();
+		using var backend = BorealisVulkanRenderBackend.Create( validation: true );
+		var previous = RenderBackend.Default;
+		RenderBackend.SetDefault( backend );
+		try
+		{
+			const int size = 16;
+			var pixels = new Half[size * size * 4];
+			Array.Fill( pixels, (Half)0.25f );
+			int white = (size * 4 + 4) * 4, hdr = (size * 12 + 12) * 4;
+			Array.Fill( pixels, (Half)1, white, 3 );
+			Array.Fill( pixels, (Half)4, hdr, 3 );
+			using var input = Texture.Create( size, size, ImageFormat.RGBA16161616F ).WithData<Half>( pixels ).Finish();
+			using var output = Texture.Create( size, size, ImageFormat.RGBA16161616F ).WithUAVBinding().Finish();
+			var compute = new ComputeShader( "shaders/passes/frame/fsr1_rcas.shader" );
+			using ( Graphics.Scope.CreateOn( backend ) )
+			{
+				Graphics.Attributes.Set( "FsrInput", input );
+				Graphics.Attributes.Set( "FsrOutput", output );
+				Graphics.Attributes.Set( "FsrOutputSize", new Vector2( size, size ) );
+				Graphics.Attributes.Set( "FsrRcasAttenuation", 0f );
+				compute.DispatchWithAttributes( Graphics.Attributes, 64, 1, 1 );
+			}
+			output.GetPixels( (0, 0, size, size), 0, 0, pixels.AsSpan(), ImageFormat.RGBA16161616F );
+			// RCAS uses an approximate reciprocal. Allow 1% loss but no overshoot.
+			Assert.IsTrue( (float)pixels[white] is >= 0.99f and <= 1f, $"White peak: {pixels[white]}" );
+			Assert.IsTrue( (float)pixels[hdr] is >= 3.96f and <= 4f, $"HDR peak: {pixels[hdr]}" );
+			Assert.AreEqual( 0, backend.ValidationErrors );
+		}
+		finally
+		{
+			RenderBackend.SetDefault( previous );
+		}
+	}
+
+	[TestMethod]
 	[DataRow( 0 )]
 	[DataRow( 2 )]
 	public void SpatialUpscalingPreservesHdrAtTheEdges( int mode )
