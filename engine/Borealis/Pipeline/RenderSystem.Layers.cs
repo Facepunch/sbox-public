@@ -25,7 +25,9 @@ public sealed partial class RenderSystem
 		var bloom = new BloomLayer();
 		contactShadows = new ContactShadowLayer();
 		var opaque = new OpaqueLayer();
-		reflections = new ScreenSpaceReflectionsLayer( opaque );
+		var water = new WaterLayer();
+		var waterDepth = new WaterDepthLayer( water );
+		reflections = new ScreenSpaceReflectionsLayer( opaque, water );
 		overlayPrepass = new OverlayDepthPrepassLayer();
 		var prepass = new DepthPrepassLayer( overlayPrepass );
 		return
@@ -40,7 +42,8 @@ public sealed partial class RenderSystem
 			new LateDepthPrepassLayer( overlayPrepass ),
 
 			// Pass inputs and outputs determine queue waits; this list is also the serial execution order.
-			new DepthChainLayer( overlayPrepass, prepass ),
+			waterDepth,
+			new DepthChainLayer( overlayPrepass, prepass ) { Water = waterDepth },
 
 			// On graphics before the depth goes to async compute: the shadow maps' culls read it
 			new ShadowReceiverMaskLayer(),
@@ -70,11 +73,14 @@ public sealed partial class RenderSystem
 			// Tools-only materials.
 			new ToolsUtilLayer( translucent: false ),
 			new StaticOverlayLayer(),
-			new ScreenSpaceReflectionsHistoryLayer( reflections ),
+			new ScreenSpaceReflectionsHistoryLayer( reflections, water, afterWater: false ),
 			new StageLayer( RenderStage.AfterOpaque ),
 
 			new Skybox3DLayer(),
 			new SkyLayer(),
+			// Looking up through water needs the sky too. Keep SSR history paired with the final opaque normals.
+			water,
+			new ScreenSpaceReflectionsHistoryLayer( reflections, water, afterWater: true ),
 			new StageLayer( RenderStage.AfterSkybox ),
 
 			// Decals sample scene depth.

@@ -465,4 +465,7 @@ public enum LayerMatch : byte
 
 	/// <summary>Ordered screen-space tool geometry after post processing.</summary>
 	ToolScreenOverlay,
+
+	/// <summary>Opaque water that reads the scene behind it before writing surface depth.</summary>
+	Water,
 }

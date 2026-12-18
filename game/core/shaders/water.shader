@@ -201,6 +201,8 @@ bool HasRefractionTexture < Attribute( "HasRefractionTexture" ); Default( 0 ); >
 bool HasPlanarReflection < Attribute( "HasPlanarReflection" ); Default( 0 ); >;
 bool ReflectionEnabled < Attribute( "ReflectionEnabled" ); Default( 1 ); >;
 Texture2D RefractionTexture < Attribute( "RefractionTexture" ); SrgbRead( false ); >;
+// The scene's depth before the water drew: single-sample, viewport-sized, reverse-Z (zero is sky).
+Texture2D RefractionDepthTextureWater < Attribute( "RefractionDepthTextureWater" ); SrgbRead( false ); >;
 float4 RefractionViewport < Attribute( "RefractionViewport" ); Default4( 0, 0, 1, 1 ); >;
 Texture2D PlanarReflectionTexture < Attribute( "PlanarReflectionTexture" ); SrgbRead( false ); >;
 Texture2D PlanarReflectionDepthTexture < Attribute( "PlanarReflectionDepthTexture" ); SrgbRead( false ); >;
@@ -252,6 +254,45 @@ float WaterFresnel( float cosine )
 	return saturate( (rs * rs + rp * rp) * 0.5 );
 }
 
+// The opaque scene the refraction texture holds at a viewport uv: its depth along the view axis and world position.
+// False on sky, where the depth buffer is empty.
+bool WaterRefractionScene( float2 uv, out float viewDepth, out float3 world )
+{
+	viewDepth = 1e30;
+	world = 0;
+	uint width, height;
+	RefractionDepthTextureWater.GetDimensions( width, height );
+	int2 pixel = clamp( int2( ( RefractionViewport.xy + uv * RefractionViewport.zw ) * float2( width, height ) ), int2( 0, 0 ), int2( width - 1, height - 1 ) );
+	float depth = saturate( ( RefractionDepthTextureWater.Load( int3( pixel, 0 ) ).r - g_flViewportMinZ ) / ( g_flViewportMaxZ - g_flViewportMinZ ) );
+	if ( depth <= 0 )
+		return false;
+
+	// At the texel centre, so silhouettes don't get a false depth slope.
+	float2 texelUv = ( ( float2( pixel ) + 0.5 ) / float2( width, height ) - RefractionViewport.xy ) / RefractionViewport.zw;
+	float4 point = mul( g_matProjectionToView, float4( texelUv.x * 2 - 1, 1 - texelUv.y * 2, depth, 1 ) );
+	if ( point.w <= 0.000001 )
+		return false;
+
+	float3 viewPoint = point.xyz / point.w;
+	viewDepth = -viewPoint.z;
+	world = g_vCameraPositionWs + Vector3VsToWs( viewPoint );
+	return true;
+}
+
+// The material's through-surface fog at a scene point: the native height gradient measured
+// down from the mean plane along world Z. A zero range disables it, and sky is the deepest water there is.
+float WaterRefractionFog( bool hit, float3 world )
+{
+	float end = WaterFogDepthRange.y;
+	if ( !( end > 0 ) )
+		return 0;
+
+	float start = clamp( WaterFogDepthRange.x, 0, end );
+	float depth = hit ? Origin.z - world.z : 1e30;
+	float gradient = end > start ? saturate( ( depth - start ) / ( end - start ) ) : ( depth >= end ? 1 : 0 );
+	return pow( gradient, clamp( WaterFogDepthCurve, 0.1, 4 ) );
+}
+
 // Screen-space reflections read the normal and roughness from the water's own opaque pixels.
 [shader( "pixel" )] ForwardOutput MainPs( PixelInput i )
 {
@@ -282,18 +323,36 @@ float WaterFresnel( float cosine )
 	float reflectedCoverage = fresnel;
 	float transmission = HasRefractionTexture ? 1 - saturate( underwater ? UndersideOpacity : Opacity ) : 0;
 	float3 refraction = 0;
+	float fogAmount = 0;
 	if ( HasRefractionTexture )
 	{
+		// Distortion must not pull in something in front of the water: there the undistorted pixel is the scene behind.
 		float2 refractUv = clamp( uv + distortion * RefractionStrength * (underwater ? 2.0 : 0.25), 0.001, 0.999 );
+		float surfaceDepth = dot( m.WorldPosition - g_vCameraPositionWs, g_vCameraDirWs.xyz );
+		float sceneDepth;
+		float3 sceneWorld;
+		bool sceneHit = WaterRefractionScene( refractUv, sceneDepth, sceneWorld );
+		if ( sceneHit && sceneDepth < surfaceDepth - ( 1 + 0.005 * surfaceDepth ) )
+		{
+			refractUv = uv;
+			sceneHit = WaterRefractionScene( refractUv, sceneDepth, sceneWorld );
+		}
+
 		refraction = RefractionTexture.SampleLevel( g_sBilinearClamp,
 			RefractionViewport.xy + refractUv * RefractionViewport.zw, 0 ).rgb;
+		if ( !underwater )
+			fogAmount = WaterRefractionFog( sceneHit, sceneWorld );
 	}
 	float3 coveredColor = (underwater ? UndersideColor : SurfaceColor) * (1 - transmission) * (1 - overlay.a) + overlay.rgb;
 	transmission *= 1 - overlay.a;
 	m.Albedo = coveredColor * (1 - reflectedCoverage);
 	m.Metalness = 0;
 	m.AmbientOcclusion = 1;
+	// The material's fog mixes into the copy, caustics included, and is lit by nothing: only the scene part carries the
+	// copy's own scene fog.
 	float transmittedCoverage = transmission * (1 - reflectedCoverage);
+	float3 transmittedFog = WaterFogColor * fogAmount * transmittedCoverage;
+	transmittedCoverage *= 1 - fogAmount;
 	float3 transmitted = refraction * transmittedCoverage;
 
 	Decals::Apply( m.WorldPosition, m );
@@ -328,7 +387,7 @@ float WaterFresnel( float cosine )
 		if ( captureWeight < 1 )
 			reflection += SampleWaterEnvironment( m, view, m.Normal, m.Roughness ) * (1 - captureWeight);
 	}
-	return ForwardOut( WaterShade( m, lightingInput, reflection, capturedReflection, captureWeight, fresnel, transmitted, transmittedCoverage, underwater ), normals );
+	return ForwardOut( WaterShade( m, lightingInput, reflection, capturedReflection, captureWeight, fresnel, transmitted, transmittedFog, transmittedCoverage, underwater ), normals );
 #endif
 }
 
