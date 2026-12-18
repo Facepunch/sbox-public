@@ -1,5 +1,6 @@
 using Sandbox.Services;
 using Sandbox.SteamApi;
+using System.IO;
 using System.Text.Json;
 
 namespace Sandbox;
@@ -215,23 +216,53 @@ public static partial class Storage
 		}
 
 		/// <summary>
-		/// Submit the item update and wait for Steam's result.
+		/// Submit the item update and wait for Steam's result. Throws an <see cref="IOException"/> saying why if Steam
+		/// doesn't accept it.
 		/// </summary>
-		public async Task<bool> Submit( string changeNotes = "" )
+		public async Task Submit( string changeNotes = "" )
 		{
-			if ( !SteamClient.IsValid || IsPublishing ) return false;
+			if ( IsPublishing )
+				throw new InvalidOperationException( $"Workshop item {ItemId} is already being submitted." );
+
+			if ( !SteamClient.IsValid )
+				throw Rejected( Result.NotLoggedOn );
 
 			var update = JsonSerializer.Serialize( new { title, description, metadata, contentFolder, previewImage, visibility, tags, additionalPreviews, keyValues } );
 			var call = native.Submit( update, changeNotes );
-			if ( call == 0 ) return false;
+			if ( call == 0 )
+				throw Rejected( Result.Fail );
 
 			IsPublishing = true;
 			var result = await SteamCalls.GetResultAsync( call, native.GetSubmitResult, fallback: Result.IOFailure );
 			IsFinished = true;
-			if ( result != Result.OK ) return false;
+			if ( result != Result.OK )
+				throw Rejected( result );
 
 			await RefreshChangedItemsAsync( [ItemId] );
-			return true;
 		}
+
+		IOException Rejected( Result result ) => new( $"Steam didn't accept the upload to workshop item {ItemId} ({result}). {Reason( result )}" );
+
+		/// <summary>
+		/// What a SubmitItemUpdate result means, from the Steamworks docs for SubmitItemUpdateResult_t and CreateItemResult_t
+		/// </summary>
+		static string Reason( Result result ) => result switch
+		{
+			Result.NotLoggedOn or Result.NoConnection => "Steam isn't running, or isn't logged in.",
+			Result.IOFailure => "Lost contact with Steam before it answered. Try again.",
+			Result.Timeout or Result.RemoteCallFailed => "Steam didn't answer in time. Try again.",
+			Result.ServiceUnavailable => "The Workshop service is unavailable. Try again later.",
+			Result.InvalidParam => "Steam rejected the request - the app ID doesn't match the item's, or the preview image is under 16 bytes.",
+			Result.AccessDenied => "Steam denied access. The account might not own s&box, or might not be allowed to change this item.",
+			Result.FileNotFound => "Steam couldn't find the item, its preview image or the files to upload. The item might have been deleted.",
+			Result.ItemDeleted => "The item has been deleted.",
+			Result.LockingFailed => "Steam couldn't lock the item. Another upload to it might still be running.",
+			Result.LimitExceeded => "The preview image is 1 MB or bigger, or the account's Steam Cloud is full.",
+			Result.InsufficientPrivilege => "The account is restricted from uploading (a Workshop ban, account lock or community ban). Only Steam Support can lift it.",
+			Result.Banned => "The account is banned from uploading to this Workshop.",
+			Result.ServiceReadOnly => "Steam blocks uploads for a while after a password or email change.",
+			Result.DuplicateName => "The account already has a workshop item with this name.",
+			_ => "Steam didn't say why.",
+		};
 	}
 }
