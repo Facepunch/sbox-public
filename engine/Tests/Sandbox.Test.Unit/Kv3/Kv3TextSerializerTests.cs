@@ -233,10 +233,9 @@ public class Kv3TextSerializerTests
 
 		Assert.IsTrue( files.Length > 0, $"No shipped .vmdl files found under '{gamePath}'." );
 
-		foreach ( var file in files )
+		foreach ( var (file, source) in ShippedFiles.Read( files, File.ReadAllText ) )
 		{
 			var relativePath = Path.GetRelativePath( repositoryRoot, file );
-			var source = File.ReadAllText( file );
 			var firstParse = ParseWithPath( source, relativePath );
 			var firstWrite = Kv3TextSerializer.Write( firstParse );
 			var secondParse = ParseWithPath( firstWrite, relativePath );

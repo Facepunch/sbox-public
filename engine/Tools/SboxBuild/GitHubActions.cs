@@ -9,6 +9,62 @@ namespace Facepunch;
 /// </summary>
 internal static class GitHubActions
 {
+	internal static HttpClient CreateClient()
+	{
+		var http = new HttpClient { BaseAddress = new Uri( "https://api.github.com/" ), Timeout = TimeSpan.FromSeconds( 30 ) };
+		http.DefaultRequestHeaders.UserAgent.ParseAdd( "SboxBuild" );
+		http.DefaultRequestHeaders.Accept.ParseAdd( "application/vnd.github+json" );
+		var token = Environment.GetEnvironmentVariable( "GH_TOKEN" ) ?? Environment.GetEnvironmentVariable( "GITHUB_TOKEN" );
+		if ( !string.IsNullOrEmpty( token ) ) http.DefaultRequestHeaders.Authorization = new( "Bearer", token );
+		return http;
+	}
+
+	// The Windows runner holds the unpublished upload. Check the latest Linux job
+	// in this run, including a previous success on a Windows-only rerun.
+	internal static async Task<bool> WaitForJobSuccess( string name )
+	{
+		var repo = Environment.GetEnvironmentVariable( "GITHUB_REPOSITORY" );
+		var run = Environment.GetEnvironmentVariable( "GITHUB_RUN_ID" );
+		var url = $"repos/{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100";
+		using var client = CreateClient();
+		using var timeout = new CancellationTokenSource( TimeSpan.FromMinutes( 90 ) );
+		Log.Info( $"Checking {name} before publishing..." );
+
+		static bool IsTransient( Exception ex ) => ex switch
+		{
+			TaskCanceledException => true, // HTTP request timeout
+			HttpRequestException http => (int?)http.StatusCode is null or 408 or 429 or >= 500,
+			_ => false
+		};
+
+		var retries = 0;
+		while ( true )
+		{
+			try
+			{
+				using var jobs = JsonDocument.Parse( await client.GetStringAsync( url, timeout.Token ) );
+				var job = jobs.RootElement.GetProperty( "jobs" ).EnumerateArray().Single( j => j.GetProperty( "name" ).GetString() == name );
+				if ( job.GetProperty( "status" ).GetString() == "completed" )
+				{
+					var conclusion = job.GetProperty( "conclusion" ).GetString();
+					if ( conclusion == "success" ) return true;
+
+					Note( $"{name} concluded with {conclusion}. Build not published." );
+					return false;
+				}
+
+				retries = 0;
+			}
+			catch ( Exception ex ) when ( retries < 3 && !timeout.IsCancellationRequested && IsTransient( ex ) )
+			{
+				Log.Warning( $"Retrying {name} status check: {ex.Message}" );
+				retries++;
+			}
+
+			await Task.Delay( TimeSpan.FromSeconds( 15 ), timeout.Token );
+		}
+	}
+
 	internal record TestCount( string Project, int Passed, int Failed, int Skipped, int Inconclusive = 0 );
 	internal record FailedTest( string Name, string Message, string Location );
 	internal record Link( string Label, string Url );

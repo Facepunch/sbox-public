@@ -88,20 +88,29 @@ internal static class ContentManifest
 		var incoming = Directory.CreateDirectory( destination + ".upload-" + Guid.NewGuid().ToString( "N" ) ).FullName;
 		try
 		{
-			Parallel.ForEach( files, new ParallelOptions { MaxDegreeOfParallelism = 16 }, file =>
+			// A round trip per small file dominates the two SMB downloads and cleanup.
+			// Keep large assets loose for robocopy, and verify both paths against the manifest.
+			var loose = Directory.CreateDirectory( Path.Combine( incoming, "loose" ) ).FullName;
+			var small = new List<(string EntryPath, string AbsolutePath)>();
+			var large = new List<KeyValuePair<string, string>>();
+			foreach ( var file in files )
 			{
-				var target = Path.Combine( incoming, Path.GetRelativePath( game, file.Key ) );
-				for ( var attempt = 0; ; attempt++ )
+				if ( new FileInfo( file.Key ).Length < 512 * 1024 )
+					small.Add( (Path.GetRelativePath( game, file.Key ).Replace( '\\', '/' ), file.Key) );
+				else
+					large.Add( file );
+			}
+
+			RetryWrite( () => ParallelZip.Create( Path.Combine( incoming, "small.zip" ), small, content: files ) );
+			Parallel.ForEach( large, new ParallelOptions { MaxDegreeOfParallelism = 16 }, file =>
+			{
+				var target = Path.Combine( loose, Path.GetRelativePath( game, file.Key ) );
+				RetryWrite( () =>
 				{
-					try
-					{
-						Directory.CreateDirectory( Path.GetDirectoryName( target ) );
-						using var output = File.Create( target );
-						Copy( file.Key, output, file.Value );
-						break;
-					}
-					catch ( IOException ) when ( attempt < 3 ) { Thread.Sleep( TimeSpan.FromSeconds( 5 ) ); }
-				}
+					Directory.CreateDirectory( Path.GetDirectoryName( target ) );
+					using var output = File.Create( target );
+					Copy( file.Key, output, file.Value );
+				} );
 			} );
 
 			if ( Directory.Exists( destination ) ) Directory.Delete( destination, true );
@@ -110,6 +119,23 @@ internal static class ContentManifest
 		finally
 		{
 			if ( Directory.Exists( incoming ) ) Directory.Delete( incoming, true );
+		}
+	}
+
+	// Each attempt recreates the destination, so a partial SMB write is never resumed.
+	private static void RetryWrite( Action write )
+	{
+		for ( var attempt = 0; ; attempt++ )
+		{
+			try
+			{
+				write();
+				return;
+			}
+			catch ( IOException ) when ( attempt < 3 )
+			{
+				Thread.Sleep( TimeSpan.FromSeconds( 5 ) );
+			}
 		}
 	}
 }

@@ -10,9 +10,10 @@ internal static class Build
 		bool clean = false,
 		bool skipNative = false,
 		bool skipManaged = false,
-		bool pullRequest = false )
+		bool pullRequest = false,
+		bool prContent = false )
 	{
-		foreach ( var stage in GetStages( config, clean, skipNative, skipManaged, pullRequest ) )
+		foreach ( var stage in GetStages( config, clean, skipNative, skipManaged, pullRequest, prContent ) )
 		{
 			if ( stage.Run() != ExitCode.Success )
 				return ExitCode.Failure;
@@ -26,8 +27,12 @@ internal static class Build
 		bool clean = false,
 		bool skipNative = false,
 		bool skipManaged = false,
-		bool pullRequest = false )
+		bool pullRequest = false,
+		bool prContent = false )
 	{
+		var content = prContent
+			? new ShaderCorpus( [], update: false, pullRequest: true, requirePackages: ShaderCorpus.PackagesRequired )
+			: null;
 		var isPublicSource = IsPublicSourceDistribution();
 		var shouldSkipNative = skipNative || isPublicSource || (pullRequest && PullRequestNative.TryDownload());
 
@@ -61,7 +66,7 @@ internal static class Build
 			var native = new BuildNative( nativeConfig, clean );
 			if ( !skipManaged && OperatingSystem.IsWindows() && Utility.IsCi() )
 			{
-				yield return ("Native and managed", () => CompileTogether( native, new BuildManaged( clean, config ) ));
+				yield return ("Native and managed", () => CompileTogether( native, clean, config, content ));
 				yield break;
 			}
 			yield return ("Native", native.Run);
@@ -69,20 +74,23 @@ internal static class Build
 
 		if ( !skipManaged )
 		{
-			yield return ("Managed", new BuildManaged( clean, config ).Run);
+			yield return ("Managed", new BuildManaged( clean, config, content is null ? null : () => content.RunWithContent() ).Run);
 		}
 	}
 
 	// Both compilers need the generated bindings and restored dependencies. From here they
 	// write separate outputs. Wait for both even if one fails and keep both timings in CI.
-	private static ExitCode CompileTogether( BuildNative native, BuildManaged managed ) =>
+	private static ExitCode CompileTogether( BuildNative native, bool clean, BuildConfiguration config, ShaderCorpus content ) =>
 		BuildDisplay.Run( "Build native and managed code", () =>
 		{
 			var timer = Stopwatch.StartNew();
 			var nativeTask = Task.Run( () => (Result: native.Run(), Time: timer.Elapsed) );
+			var managed = new BuildManaged( clean, config, content is null ? null :
+				() => content.RunWithContent( () => nativeTask.GetAwaiter().GetResult().Result ) );
 			var managedTask = Task.Run( () => (Result: managed.Run(), Time: timer.Elapsed) );
 			var builds = Task.WhenAll( nativeTask, managedTask ).GetAwaiter().GetResult();
-			GitHubActions.Note( $"native {builds[0].Time.TotalSeconds:F0}s, managed {builds[1].Time.TotalSeconds:F0}s" );
+			var label = content is null ? "managed" : "managed including content checks";
+			GitHubActions.Note( $"native {builds[0].Time.TotalSeconds:F0}s, {label} {builds[1].Time.TotalSeconds:F0}s" );
 			return builds.All( build => build.Result == ExitCode.Success ) ? ExitCode.Success : ExitCode.Failure;
 		} );
 
