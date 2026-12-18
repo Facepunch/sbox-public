@@ -51,7 +51,7 @@ internal sealed class WorkshopItems
 
 	internal WorkshopItems( Func<ulong, CancellationToken, Task<WorkshopFileSystem>> createMount = null )
 	{
-		this.createMount = createMount ?? OpenAsync;
+		this.createMount = createMount;
 	}
 
 	/// <summary>
@@ -82,7 +82,7 @@ internal sealed class WorkshopItems
 	/// Mounts all enabled startup addons first, then loads and publishes all of their scripts and resources
 	/// together so CLR assembly crystallization and TypeLibrary registration happen once for the batch.
 	/// </summary>
-	internal async Task LoadAddonsAsync( Storage.QueryItem[] addons, CancellationToken token )
+	internal async Task LoadAddonsAsync( Storage.QueryItem[] addons, CancellationToken token, bool startup = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 		if ( addons is null || addons.Length == 0 )
@@ -100,6 +100,10 @@ internal sealed class WorkshopItems
 		var batchToken = linkedBatch.Token;
 		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( batchToken );
 		var preparation = loadResources ? TryPrepareAddonScripts( addons, preparationCancellation.Token ) : null;
+		// Host migration also uses this path, but its addons are already required by the session.
+		var downloads = startup ? new Storage.AddonDownloads() : null;
+		var previousTitle = LoadingScreen.Title;
+		string addonTitle = null;
 
 		try
 		{
@@ -111,13 +115,20 @@ internal sealed class WorkshopItems
 					continue;
 				}
 
+				if ( startup )
+				{
+					var title = string.IsNullOrWhiteSpace( addon.Title ) ? $"Workshop item {addon.Id}" : addon.Title;
+					LoadingScreen.Title = addonTitle = $"Loading addon {i + 1} of {addons.Length} — {title}";
+				}
 				var requirement = new ItemInfo { Id = addon.Id, TypeName = "addon" };
-				if ( await InstallItemRequirementAsync( requirement, publish, batchToken ) is { } item )
+				if ( await InstallItemRequirementAsync( requirement, publish, batchToken, downloads, addon ) is { } item )
 				{
 					mounted.Add( (item, requirement) );
 				}
 			}
 
+			if ( addonTitle is not null && LoadingScreen.Title == addonTitle ) LoadingScreen.Title = previousTitle;
+			addonTitle = null;
 			if ( loadResources && mounted.Count > 0 )
 			{
 				var mountedItems = new Item[mounted.Count];
@@ -161,6 +172,7 @@ internal sealed class WorkshopItems
 		}
 		finally
 		{
+			if ( addonTitle is not null && LoadingScreen.Title == addonTitle ) LoadingScreen.Title = previousTitle;
 			preparationCancellation.Cancel();
 
 			if ( publish && !committed )
@@ -291,7 +303,7 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Acquires a requirement for one item and waits for its files to mount without loading resources yet.
 	/// </summary>
-	private async Task<Item> InstallItemRequirementAsync( ItemInfo requirement, bool publish, CancellationToken token )
+	private async Task<Item> InstallItemRequirementAsync( ItemInfo requirement, bool publish, CancellationToken token, Storage.AddonDownloads addons = null, Storage.QueryItem addon = null )
 	{
 		ThreadSafe.AssertIsMainThread();
 		var id = requirement.Id;
@@ -310,7 +322,7 @@ internal sealed class WorkshopItems
 				TypeName = typeName,
 				MountedInto = FileSystem.Mounted
 			};
-			item.Install = InstallItemAsync( item, id, item.Cancellation.Token );
+			item.Install = InstallItemAsync( item, id, item.Cancellation.Token, addons, addon );
 			items.Add( id, item );
 		}
 
@@ -417,12 +429,17 @@ internal sealed class WorkshopItems
 		}
 	}
 
-	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ulong id, CancellationToken token )
+	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ulong id, CancellationToken token, Storage.AddonDownloads addons, Storage.QueryItem addon )
 	{
 		WorkshopFileSystem mount = null;
 		try
 		{
-			mount = await createMount( id, token );
+			if ( createMount is not null )
+				mount = await createMount( id, token );
+			else if ( addons is not null )
+				mount = await WorkshopFileSystem.OpenAddonAsync( addon, addons, token );
+			else
+				mount = await OpenAsync( id, token );
 			token.ThrowIfCancellationRequested();
 			var validContent = item.TypeName == "addon"
 				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )

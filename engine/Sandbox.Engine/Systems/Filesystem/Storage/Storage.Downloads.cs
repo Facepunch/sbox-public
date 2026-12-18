@@ -62,7 +62,9 @@ public static partial class Storage
 	static void FailDownload( ulong id, Failure failure, Result? result = null )
 	{
 		var code = result is { } r ? $" (Steam result {r} / {(int)r})" : "";
-		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}{code}" );
+		var item = GetInstallInfo( id );
+		var state = item is null ? "state unavailable" : $"{item.State}, {item.BytesDownloaded}/{item.BytesTotal} bytes";
+		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}{code} ({state})" );
 		End( id, failure );
 	}
 
@@ -141,18 +143,20 @@ public static partial class Storage
 	/// <summary>
 	/// A failed download - what went wrong, short, and what that means and what to do about it
 	/// </summary>
-	readonly record struct Failure( string Message, string Help );
+	internal readonly record struct Failure( string Message, string Help, bool ServiceFailure = false );
 
-	static readonly Failure CouldntStart = new( "Steam wouldn't start it", "Try again in a moment" );
-	static readonly Failure Stalled = new( "Download stalled", "Check your connection" );
+	static readonly Failure CouldntStart = new( "Steam wouldn't start it", "Try again in a moment", true );
+	static readonly Failure Stalled = new( "Download stalled", "Check your connection", true );
 
 	/// <summary>
 	/// What one of Steam's results means for a workshop download
 	/// </summary>
-	static Failure Explain( Result result ) => result switch
+	internal static Failure Explain( Result result ) => result switch
 	{
 		Result.NoConnection or Result.Timeout or Result.ConnectFailed or Result.ServiceUnavailable or Result.RemoteCallFailed
-			=> new( "Couldn't reach Steam", "Check your connection" ),
+			=> new( "Couldn't reach Steam", "Check your connection", true ),
+
+		Result.Fail => new( "Steam couldn't download this item", "Restart Steam and try again", true ),
 
 		Result.NotLoggedOn => new( "Steam is offline", "Log in to Steam to download" ),
 		Result.FileNotFound => new( "Removed from the Workshop", "Its creator deleted it" ),
@@ -165,7 +169,7 @@ public static partial class Storage
 			=> new( "Couldn't save it", "Restart the game and try again" ),
 
 		Result.Busy or Result.LimitExceeded or Result.RateLimitExceeded or Result.Pending
-			=> new( "Steam is busy", "Try again in a bit" ),
+			=> new( "Steam is busy", "Try again in a bit", true ),
 
 		Result.Cancelled => new( "Download cancelled", "Steam cancelled it" ),
 

@@ -343,7 +343,7 @@ internal class GameInstance : IGameInstance
 				Log.Warning( e, $"Couldn't query Workshop addons: {e.Message}" );
 			}
 
-			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
+			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token, startup: true );
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait

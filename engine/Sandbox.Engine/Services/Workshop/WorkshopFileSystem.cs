@@ -76,6 +76,14 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			async () => (await Storage.GetItemAsync( id, token ))?.Metadata, token );
 	}
 
+	// Startup already has the item's metadata. Even older installs without metadata.json
+	// can use it without another round trip to Steam.
+	internal static Task<WorkshopFileSystem> OpenAddonAsync( Storage.QueryItem addon, Storage.AddonDownloads downloads, CancellationToken token )
+	{
+		return OpenAsync( addon.Id, addon.Title, () => Storage.InstallContentAsync( addon.Id, addon.Title, null, token, addons: downloads ),
+			() => Task.FromResult( addon.Metadata ), token );
+	}
+
 	/// <summary>
 	/// Opens an already installed item through the same shared mount path. <paramref name="itemMetadata"/> stands in
 	/// for the item's Steam metadata.

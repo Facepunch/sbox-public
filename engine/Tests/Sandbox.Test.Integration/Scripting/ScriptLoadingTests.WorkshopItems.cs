@@ -1,5 +1,6 @@
 using Sandbox.Engine;
 using Sandbox.Network;
+using Sandbox.SteamApi;
 using Sandbox.Tasks;
 using System;
 using System.Collections.Generic;
@@ -11,6 +12,45 @@ namespace ScriptingTests;
 
 public partial class ScriptLoadingTests
 {
+	[TestMethod]
+	public void WorkshopClientRejectsCachedFolderAfterFailedUpdate()
+	{
+		const string cached = "older-version";
+		const string failure = "Download stalled";
+		Assert.IsNull( Storage.MountableFolder( cached, failure, client: true ) );
+		Assert.AreEqual( cached, Storage.MountableFolder( cached, null, client: true ) );
+		Assert.AreEqual( cached, Storage.MountableFolder( cached, failure, client: false ) );
+	}
+
+	[TestMethod]
+	public void WorkshopAddonDownloadFailuresAreScopedToOneBatch()
+	{
+		var downloads = new Storage.AddonDownloads();
+		downloads.Record( Storage.Explain( Result.Fail ) );
+		Assert.IsFalse( downloads.LocalOnly );
+
+		downloads.Record( null );
+		downloads.Record( Storage.Explain( Result.NoConnection ) );
+		downloads.Record( Storage.Explain( Result.FileNotFound ) );
+		downloads.Record( Storage.Explain( Result.AccessDenied ) );
+		Assert.IsFalse( downloads.LocalOnly );
+
+		downloads.Record( Storage.Explain( Result.Timeout ) );
+		Assert.IsTrue( downloads.LocalOnly );
+		Assert.IsFalse( new Storage.AddonDownloads().LocalOnly );
+	}
+
+	[TestMethod]
+	public void WorkshopAddonFallbackUsesOnlyAvailableFiles()
+	{
+		var item = new Storage.InstallInfo { InstallFolder = "installed", State = Storage.ItemState.DownloadPending };
+		Assert.IsNull( Storage.AddonDownloads.LocalFolder( item ) );
+		item.State |= Storage.ItemState.Installed;
+		Assert.AreEqual( "installed", Storage.AddonDownloads.LocalFolder( item ) );
+		item.State |= Storage.ItemState.Downloading;
+		Assert.IsNull( Storage.AddonDownloads.LocalFolder( item ) );
+	}
+
 	[TestMethod]
 	public void PreparedAddonUsesTheMountedSourceWhenItChanges()
 	{
@@ -536,13 +576,18 @@ public partial class ScriptLoadingTests
 				Assert.IsTrue( addons.StringTable.Entries.ContainsKey( "2103" ) );
 
 				using var cts = new CancellationTokenSource();
+				var previousTitle = LoadingScreen.Title;
+				cts.CancelAfter( TimeSpan.FromSeconds( 10 ) );
 				var loading = cancellingAddons.LoadAddonsAsync(
-					[new Storage.QueryItem { Id = 2201 }, new Storage.QueryItem { Id = 2202 }], cts.Token );
-				while ( cancellingAddons.Get( 2201 ) is null ) await Task.Delay( 5 );
+					[new Storage.QueryItem { Id = 2201 }, new Storage.QueryItem { Id = 2202, Title = "Test addon" }], cts.Token, startup: true );
+				while ( !cancellingAddons.StringTable.Entries.ContainsKey( "2202" ) ) await Task.Delay( 5, cts.Token );
+				StringAssert.Contains( LoadingScreen.Title, "2 of 2" );
+				StringAssert.Contains( LoadingScreen.Title, "Test addon" );
 				Assert.IsFalse( cancellingAddons.StringTable.Entries["2201"].Read<WorkshopItems.ItemInfo>().ResourcesReady );
 
 				cts.Cancel();
 				await AssertWorkshopRequestCancelled( loading );
+				Assert.AreEqual( previousTitle, LoadingScreen.Title );
 				Assert.AreEqual( 0, cancellingAddons.StringTable.Entries.Count );
 			} );
 		}

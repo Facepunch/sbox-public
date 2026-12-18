@@ -35,7 +35,13 @@ public static partial class Storage
 		try
 		{
 			if ( !SteamNative.Workshop.StartQuery( id, json, cursor ) ) return null;
-			return await completion.Task.WaitAsync( token ).ConfigureAwait( false );
+			return await completion.Task.WaitAsync( TimeSpan.FromSeconds( 20 ), token ).ConfigureAwait( false );
+		}
+		catch ( TimeoutException )
+		{
+			token.ThrowIfCancellationRequested();
+			Log.Warning( $"Steam didn't answer Workshop query {id} within 20 seconds" );
+			return null;
 		}
 		finally
 		{
