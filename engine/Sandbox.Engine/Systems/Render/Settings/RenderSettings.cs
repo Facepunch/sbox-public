@@ -25,6 +25,7 @@ public partial class RenderSettings
 	{
 		MigrateStretchUpscaling();
 		MigratePostProcessSettings();
+		MigrateMenuFrameRate();
 		RenderScale = RenderScale;
 
 		Config.ApplyAll( this );
@@ -44,7 +45,7 @@ public partial class RenderSettings
 
 	public int MaxFrameRateMenu
 	{
-		get => ConVarSystem.GetNativeInt( "fps_max_menu", 0 );
+		get => ConVarSystem.GetNativeInt( "fps_max_menu", 400 );
 		set => ConVarSystem.SetInt( "fps_max_menu", value, true );
 	}
 
@@ -129,6 +130,18 @@ public partial class RenderSettings
 
 		UpscalerMode = UpscalerMode.Off;
 		VideoSettings.Save();
+	}
+
+	// fps_max_menu used to default to 0 (uncapped) and every install saved it, so move them to the new default once
+	void MigrateMenuFrameRate()
+	{
+		if ( VideoSettings.Get<bool>( "fps.menu.capped", false ) )
+			return;
+
+		VideoSettings.Set<bool>( "fps.menu.capped", true );
+		if ( MaxFrameRateMenu <= 0 ) MaxFrameRateMenu = 400;
+		VideoSettings.Save();
+		ConsoleConfig.Save();
 	}
 
 	const string RenderScaleKey = "render.scale";
@@ -244,7 +257,7 @@ public partial class RenderSettings
 		VSync = false;
 		MaxFrameRate = 0;
 		MaxFrameRateInactive = 90;
-		MaxFrameRateMenu = 0;
+		MaxFrameRateMenu = 400;
 		DefaultFOV = 90;
 
 		VideoSettings.Save();
