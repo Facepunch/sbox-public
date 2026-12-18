@@ -559,6 +559,7 @@ internal sealed class GpuDrivenTables : IDisposable
 				if ( removedDraws.Count > 0 )
 				{
 					ForgetOwnerRecords( slot, static ( page, key ) => key.IndexPage == page );
+					PageEpoch++;
 					Interlocked.Increment( ref recordEpoch );
 				}
 				ForgetDraws( removedDraws );
@@ -812,11 +813,16 @@ internal sealed class GpuDrivenTables : IDisposable
 
 		// Registered by the thread that made it, outside its shard's lock: a level's record made while registering may take
 		// the same shard's
-		var (positionPage, positionOffset) = PositionStream( geometryRecord );
-		var range = new Borealis.Backend.Meshlets.MeshletStore.Range( indexPage, firstIndex, indexCount, baseVertex, positionPage, positionOffset );
+		var range = DrawRange( geometryRecord, indexPage, firstIndex, indexCount, baseVertex );
 		Meshlets?.RegisterDraw( index, range );
 		Lods?.RegisterDraw( index, range );
 		return index;
+	}
+
+	Meshlets.MeshletStore.Range DrawRange( uint geometryRecord, int indexPage, uint firstIndex, uint indexCount, int baseVertex )
+	{
+		var (positionPage, positionOffset) = PositionStream( geometryRecord );
+		return new( indexPage, firstIndex, indexCount, baseVertex, positionPage, positionOffset );
 	}
 
 	/// <summary>
@@ -905,11 +911,17 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Where draw records find their ranges' generated levels (<see cref="BackendDevice.GeneratedLods"/>), or null.</summary>
 	public Lods.LodStore Lods { get; set; }
 
-	/// <summary>A draw record's geometry and material records, flags and base vertex, as <see cref="Draw"/> made it.</summary>
-	public (uint Geometry, uint Vertex, uint Pixel, uint Flags, int BaseVertex) DrawFields( uint index )
+	DrawRecord ReadDraw( uint index )
 	{
 		var record = default( DrawRecord );
 		draws.Read( index * (uint)DrawStride, MemoryMarshal.AsBytes( new Span<DrawRecord>( ref record ) ) );
+		return record;
+	}
+
+	/// <summary>A draw record's geometry and material records, flags and base vertex, as <see cref="Draw"/> made it.</summary>
+	public (uint Geometry, uint Vertex, uint Pixel, uint Flags, int BaseVertex) DrawFields( uint index )
+	{
+		var record = ReadDraw( index );
 		return (record.Geometry, record.VertexMaterial, record.PixelMaterial, record.Flags, record.BaseVertex);
 	}
 
@@ -1677,6 +1689,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		foreach ( var (key, record) in materialRecords )
 		{
 			if ( !stages.Contains( (key.Material, key.Stage) ) ) continue;
+			key.Material.RecordVersion++;
 			(records ??= new()).Add( record );
 			materialRecords.TryRemove( key, out _ );
 		}
@@ -1695,6 +1708,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		foreach ( var (key, record) in materialRecords )
 		{
 			if ( key.Material is not { } material || !superseded.Contains( material ) || key.Version >= latestVersions[material] ) continue;
+			material.RecordVersion++;
 			(records ??= new()).Add( record );
 			materialRecords.TryRemove( key, out _ );
 		}
@@ -1730,6 +1744,7 @@ internal sealed class GpuDrivenTables : IDisposable
 				continue;
 			}
 
+			material.RecordVersion++;
 			made.Ring = false;
 			made.Made = made.Frames = 0;
 			made.Keys = made.LastKeys = 0;
@@ -1790,6 +1805,7 @@ internal sealed class GpuDrivenTables : IDisposable
 
 			foreach ( var material in freed )
 			{
+				material.RecordVersion++;
 				ringMaterials.TryRemove( material, out _ );
 				latestVersions.Remove( material );
 				superseded.Remove( material );
@@ -1801,6 +1817,9 @@ internal sealed class GpuDrivenTables : IDisposable
 
 		if ( records is not null ) ForgetMaterialUsers( records );
 	}
+
+	/// <summary>Page retirement invalidates plans independently of their materials.</summary>
+	public int PageEpoch { get; private set; }
 
 	/// <summary>Changes when cached fragment or draw references may have been retired.</summary>
 	public int RecordEpoch => Volatile.Read( ref recordEpoch );
@@ -1817,9 +1836,27 @@ internal sealed class GpuDrivenTables : IDisposable
 			// cleared before the slots are reused (FreeDraws)
 			if ( materialDraws.Count > 0 && (Meshlets is not null || Lods is not null) )
 			{
-				var gone = materialDraws.ToHashSet();
-				Meshlets?.ForgetDraws( gone );
-				Lods?.ForgetDraws( gone );
+				HashSet<uint> unknown = null;
+				foreach ( var draw in materialDraws )
+				{
+					var d = ReadDraw( draw );
+					var range = DrawRange( d.Geometry, d.IndexPage, d.FirstIndex, d.IndexCount, d.BaseVertex );
+					// The vertex page can go before the index page. Without its position stream the original key is unknown.
+					if ( range.PositionPage < 0 )
+					{
+						(unknown ??= new()).Add( draw );
+						continue;
+					}
+
+					Meshlets?.ForgetDraw( draw, range );
+					Lods?.ForgetDraw( draw, range );
+				}
+
+				if ( unknown is not null )
+				{
+					Meshlets?.ForgetDraws( unknown );
+					Lods?.ForgetDraws( unknown );
+				}
 			}
 
 			ForgetDraws( materialDraws );
