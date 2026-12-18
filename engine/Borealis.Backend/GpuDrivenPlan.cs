@@ -171,27 +171,30 @@ internal sealed class GpuDrivenPlanReads
 	public int ValueCount => Combos.Length + Integers.Length + Hashed.Length;
 
 	long[] first, recent;
+	List<BackendContext.GpuDrivenBucket> firstBuckets, recentBuckets;
 
-	internal bool Matches( ReadOnlySpan<long> values )
+	internal List<BackendContext.GpuDrivenBucket> Match( ReadOnlySpan<long> values )
 	{
 		var baseline = System.Threading.Volatile.Read( ref first );
-		if ( baseline is null ) return false;
-		if ( values.SequenceEqual( baseline ) ) return true;
-		if ( System.Threading.Volatile.Read( ref recent ) is null ) return false;
-		lock ( this ) return values.SequenceEqual( recent );
+		if ( baseline is null ) return null;
+		if ( values.SequenceEqual( baseline ) ) return firstBuckets;
+		if ( System.Threading.Volatile.Read( ref recent ) is null ) return null;
+		lock ( this ) return values.SequenceEqual( recent ) ? recentBuckets : null;
 	}
 
-	internal void Keep( ReadOnlySpan<long> values )
+	internal void Keep( ReadOnlySpan<long> values, List<BackendContext.GpuDrivenBucket> buckets )
 	{
 		lock ( this )
 		{
 			if ( first is null )
 			{
+				firstBuckets = buckets;
 				System.Threading.Volatile.Write( ref first, values.ToArray() );
 			}
 			else if ( !values.SequenceEqual( first ) )
 			{
 				// A different pass can pass the full check too. Reuse this storage if the fingerprint changes again.
+				recentBuckets = buckets;
 				if ( recent is null ) System.Threading.Volatile.Write( ref recent, values.ToArray() );
 				else values.CopyTo( recent );
 			}
