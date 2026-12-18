@@ -74,6 +74,9 @@ cbuffer ViewEnvironment EXTERNAL_DESC_SET( b, g_viewSet, 0 )
 	float4 g_DirectionalLightColor; // w fogstrength
 	float4 g_DirectionalLightDirection; // w holds the extra directional light count on Borealis.
 
+	// World to shadow space. The renderer fills each matrix's last row, which an affine matrix leaves unused, per view:
+	// [3].xyz translates a camera-relative position (the matrix's translation plus its rotation of the lighting offset),
+	// [3].w is the world size of a shadow texel (g_DirectionalLightInverseShadowMapSize / length( [0].xyz )).
 	float4x4 g_DirectionalLightWorldToShadowViewMatrices[MAX_CASCADE_COUNT];
 	uint4 g_DirectionalLightShadowMapTextureIndex;
 	uint g_DirectionalLightCascadeCount;
