@@ -53,6 +53,8 @@ public enum CompilePhase
 /// gets the engine's passes, instantiated for it in a generated instance file; a raw module is compiled as written, its
 /// <c>[shader]</c> entry points mapped to passes by name. Both come out the same: SPIR-V per pass, bindings, and the
 /// material record's layout. See docs/reference/borealis-slang-materials.md.
+/// On a helper function, <c>[NoInlineOffline]</c> prevents inlining during shader compilation but lets the driver
+/// decide afterwards. With no external SPIR-V optimizer it behaves like <c>[noinline]</c>.
 /// </summary>
 public sealed partial class SlangCompiler
 {
@@ -1048,7 +1050,6 @@ public sealed partial class SlangCompiler
 		request.Compile( path );
 
 		var spirv = request.Code() ?? throw new ShaderCompileException( path, $"{entry}: Slang returned no code. {request.Diagnostics}" );
-		using ( Zone( CompilePhase.Optimize ) ) spirv = SpirvOptimizer.Optimize( slangDirectory, spirv, out _ );
 
 		// The pixel stage's own resources go in set 1, as vfx puts them, so the two stages' bindings never collide
 		if ( stage == StageKind.Pixel ) spirv = Spirv.MoveSet( spirv, 0, 1 );
