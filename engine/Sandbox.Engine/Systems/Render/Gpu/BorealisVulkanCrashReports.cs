@@ -37,18 +37,28 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 		Native( () => NativeErrorReporter.SetFingerprint( part1, part2, part3 ) );
 	}
 
-	public void Send( string message, bool exiting = true )
+	public void Send( string message, bool exiting = true, Borealis.Vulkan.GpuCrashReport report = null )
 	{
 		string said;
 		lock ( tags ) said = $"{message}; fingerprint [{fingerprint}]; tags {string.Join( ", ", tags.OrderBy( t => t.Key ).Select( t => $"{t.Key}={t.Value}" ) )}";
 		Log.Info( $"Crash report sent: {said}" );
 
-		Native( () => NativeErrorReporter.CaptureEvent( "borealis_vulkan", message ) );
+		Native( () => NativeErrorReporter.CaptureEvent( "borealis_vulkan", message, report?.Diagnostics,
+			Attachment( report?.AftermathPath ), Attachment( report?.AftermathJsonPath ), Attachment( report?.DeviceFaultPath ) ) );
 
 		// Flush queued reports before process exit.
 		if ( !exiting ) return;
 		Native( () => NativeErrorReporter.Flush( 3000 ) );
 		Sandbox.Engine.ErrorReporter.Flush();
+	}
+
+	// A missing or oversized vendor dump must not prevent the report itself from going out.
+	static string Attachment( string path )
+	{
+		if ( path is null ) return null;
+		try { return new System.IO.FileInfo( path ).Length is > 0 and <= 50 * 1024 * 1024 ? path : null; }
+		catch ( System.IO.IOException ) { return null; }
+		catch ( UnauthorizedAccessException ) { return null; }
 	}
 
 	public nint ThreadCrashContext()

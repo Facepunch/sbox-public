@@ -16,7 +16,7 @@ public interface ICrashReporter
 	void SetFingerprint( string part1, string part2 = null, string part3 = null );
 
 	/// <summary>Sends a report with the current crash context. Waits for delivery when <paramref name="exiting"/> is true.</summary>
-	void Send( string message, bool exiting = true );
+	void Send( string message, bool exiting = true, GpuCrashReport report = null );
 
 	/// <summary>
 	/// The native crash context of the calling thread (a <c>GraphicsCrashContext_t</c>: the driver call it's in and the

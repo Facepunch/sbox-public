@@ -25,6 +25,15 @@ public sealed class GpuCrashReport
 	/// <summary>The whole report, the conclusion included, as native logged it and sent it in its <c>gpu_crash</c> breadcrumb.</summary>
 	public string Diagnostics { get; init; }
 
+	/// <summary>Vendor binary returned by VK_EXT_device_fault, if written.</summary>
+	public string DeviceFaultPath { get; init; }
+
+	/// <summary>NVIDIA Aftermath dump written for this loss, if available.</summary>
+	public string AftermathPath { get; init; }
+
+	/// <summary>Decoded JSON paired with <see cref="AftermathPath"/>, if written.</summary>
+	public string AftermathJsonPath { get; init; }
+
 	/// <summary>The verdict: what the evidence adds up to.</summary>
 	public string Conclusion { get; init; }
 
@@ -50,7 +59,8 @@ public sealed unsafe partial class Device
 	// The call that saw the loss and what it returned, and the queue it was on, for the report's first lines and its tags
 	string lostCall;
 	string lostResult;
-	QueueType lostQueue;
+	QueueType? lostQueue;
+	string LostQueueName => lostQueue switch { QueueType.Compute => "compute", QueueType.Graphics => "graphics", _ => "unknown" };
 	ulong lostFrame;
 	int lossReported;
 	GpuCrashReport lossReport;
@@ -135,6 +145,8 @@ public sealed unsafe partial class Device
 		var fault = string.IsNullOrEmpty( summary.FaultType ) ? "unavailable" : summary.FaultType;
 		var shader = string.IsNullOrEmpty( summary.Shader ) ? null : summary.Shader;
 		reporter.SetTag( "gpu_crash_call", summary.FailingCall );
+		reporter.SetTag( "gpu_crash_frame", lostFrame.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
+		reporter.SetTag( "gpu_crash_queue", LostQueueName );
 		reporter.SetTag( "gpu_crash_fault", fault );
 		reporter.SetTag( "gpu_crash_shader", shader );
 		if ( shader is not null ) reporter.SetTag( "gpu_crash_shader_source", shaderSource?.Invoke( shader ) );
@@ -148,7 +160,7 @@ public sealed unsafe partial class Device
 		else if ( shader is not null ) reporter.SetFingerprint( "gpu_crash", fault, shader );
 		else reporter.SetFingerprint( "gpu_crash", fault, summary.FailingCall );
 
-		reporter.Send( $"GPU crash: {summary.FailingCall} -> {lostResult ?? "unknown"} ({fault})" );
+		reporter.Send( $"GPU crash: {summary.FailingCall} -> {lostResult ?? "unknown"} ({fault})", report: report );
 	}
 
 	/// <summary>Everything the device knows about its loss, in native's report's order. Reads only host memory and instance-level queries.</summary>
@@ -165,18 +177,19 @@ public sealed unsafe partial class Device
 		var cut = call.IndexOfAny( ['(', ' '] );
 		var failingCall = cut > 0 ? call[..cut] : call;
 		text.Append( $"Failing call: {(lostCall ?? "(unknown)")} -> {lostResult ?? "(unknown)"}\n" );
-		text.Append( $"Frame: {lostFrame}, queue: {(lostQueue == QueueType.Compute ? "compute" : "graphics")}\n" );
+		text.Append( $"Frame: {lostFrame}, queue: {LostQueueName}\n" );
 
 		var (over, near) = AppendDeviceContext( text );
 		text.Append( $"Diagnostics: device_fault={YesNo( faultReports )} breadcrumbs={YesNo( MarkerWords )} address_binding={YesNo( AddressReports || bufferAddresses )} nv_checkpoints={YesNo( Checkpoints )} aftermath={YesNo( aftermath is not null )}\n" );
 
-		var faultType = AppendDeviceFaults( text, ref hadFaultAddress, ref memoryFault );
+		var faultType = AppendDeviceFaults( text, ref hadFaultAddress, ref memoryFault, out var faultPath );
 		var outcome = AppendBreadcrumbs( text );
 		AppendRecentShaders( text );
 		AppendCheckpoints( text );
 
 		// Aftermath's dump comes on a driver thread some time after the loss is seen, so the report waits for it or it never names a shader
 		string shader = null;
+		string dumpPath = null, jsonPath = null;
 		if ( aftermath is { } nv )
 		{
 			nv.WaitForCrashDump();
@@ -188,7 +201,10 @@ public sealed unsafe partial class Device
 				for ( int i = 0; i < blamed.Count; i++ ) text.Append( $"  [{i}] {blamed[i]}\n" );
 			}
 
-			foreach ( var written in nv.WrittenDumps() ) text.Append( $"Aftermath GPU crash dump: {written}\n" );
+			var files = nv.WrittenDumps();
+			dumpPath = files.LastOrDefault( p => p.EndsWith( ".nv-gpudmp", StringComparison.Ordinal ) );
+			if ( dumpPath is not null && files.Contains( dumpPath + ".json" ) ) jsonPath = dumpPath + ".json";
+			foreach ( var written in files ) text.Append( $"Aftermath GPU crash dump: {written}\n" );
 		}
 
 		// State what the evidence adds up to. An empty fault section plus an empty breadcrumb section is a real finding,
@@ -256,6 +272,9 @@ public sealed unsafe partial class Device
 		return new GpuCrashReport
 		{
 			Diagnostics = text.ToString(),
+			DeviceFaultPath = faultPath,
+			AftermathPath = dumpPath,
+			AftermathJsonPath = jsonPath,
 			Conclusion = conclusion.ToString(),
 			Summary = new GpuCrashSummary( failingCall, faultType, shader, over, near ),
 		};
@@ -302,8 +321,9 @@ public sealed unsafe partial class Device
 	/// decode. The fault type for the tag: the first address's (<c>WRITE_INVALID</c>), <c>none</c> with no address,
 	/// <c>unavailable</c> without the report.
 	/// </summary>
-	string AppendDeviceFaults( StringBuilder text, ref bool hadAddress, ref bool memoryFault )
+	string AppendDeviceFaults( StringBuilder text, ref bool hadAddress, ref bool memoryFault, out string path )
 	{
+		path = null;
 		if ( !faultReports )
 		{
 			text.Append( "[device_faults] VK_EXT_device_fault not enabled - no fault address available\n" );
@@ -345,7 +365,7 @@ public sealed unsafe partial class Device
 
 		if ( fault.Binary is { Length: > 0 } binary )
 		{
-			var path = WriteDump( "gpu_crash_dumps", "device_fault", ".bin", binary );
+			path = WriteDump( "gpu_crash_dumps", "device_fault", ".bin", binary );
 			text.Append( path is not null ? $"  Vendor binary: {binary.Length} bytes written to {path}\n" : $"  Vendor binary: {binary.Length} bytes (failed to write to disk)\n" );
 		}
 

@@ -76,11 +76,11 @@ internal sealed unsafe class DeviceQueue : IDisposable
 			var result = vk.vkGetSemaphoreCounterValue( vk.Device, Timeline, &value );
 			if ( result != VkResult.Success && device.IsHung )
 			{
-				if ( device.DriverSaysLost( result, "vkGetSemaphoreCounterValue" ) ) return Submitted;
+				if ( device.DriverSaysLost( result, "vkGetSemaphoreCounterValue", Type ) ) return Submitted;
 				return Volatile.Read( ref completed );
 			}
 
-			device.Check( result, "vkGetSemaphoreCounterValue" );
+			device.Check( result, "vkGetSemaphoreCounterValue", Type );
 
 			// A value past all submissions indicates driver loss. A subsequent submission would signal a value below the timeline.
 			if ( value > Submitted )
@@ -1085,7 +1085,7 @@ public sealed unsafe partial class Device
 
 				submits[submitCount++] = submit;
 				using var submitting = Enter( "vkQueueSubmit2" );
-				using ( InCall( "vkQueueSubmit2"u8 ) ) Check( QueueSubmit( queue, submitCount, submits ), "vkQueueSubmit2" );
+				using ( InCall( "vkQueueSubmit2"u8 ) ) Check( QueueSubmit( queue, submitCount, submits ), "vkQueueSubmit2", queue.Type );
 				accepted = true;
 
 				// Mark the list submitted immediately after Vulkan accepts it so later failures cannot free in-flight resources.
@@ -1257,7 +1257,7 @@ public sealed unsafe partial class Device
 		{
 			VkResult result;
 			using ( InCall( "vkQueueSubmit2"u8 ) ) lock ( queue.HandleLock ) result = Vk.vkQueueSubmit2( queue.Handle, 1, &submit, 0 );
-			Check( result, "vkQueueSubmit2" );
+			Check( result, "vkQueueSubmit2", queue.Type );
 			Interlocked.Increment( ref submissions );
 			queue.Pending.Clear();
 			Volatile.Write( ref queue.Flushed, value );
@@ -1499,24 +1499,18 @@ public sealed unsafe partial class Device
 		var semaphore = queue.Timeline;
 		var value = point.Value;
 		var info = new VkSemaphoreWaitInfo { sType = VkStructureType.SemaphoreWaitInfo, semaphoreCount = 1, pSemaphores = &semaphore, pValues = &value };
-		return TryWaitDone( Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)Math.Max( 0, timeout.Ticks ) * 100 ) );
+		return TryWaitDone( Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)Math.Max( 0, timeout.Ticks ) * 100 ), queue.Type );
 	}
 
 	/// <summary>
 	/// A host watcher treats device loss as completion so the frame thread can report it. A timeout leaves the wait
 	/// pending.
 	/// </summary>
-	internal bool TryWaitDone( VkResult result )
+	internal bool TryWaitDone( VkResult result, QueueType queue )
 	{
 		if ( result == VkResult.Timeout ) return false;
-		if ( result == VkResult.ErrorDeviceLost )
-		{
-			lostReturned = true;
-			MarkLost( "vkWaitSemaphores returned VK_ERROR_DEVICE_LOST", byDriver: true, call: "vkWaitSemaphores" );
-			return true;
-		}
-
-		Check( result, "vkWaitSemaphores" );
+		if ( DriverSaysLost( result, "vkWaitSemaphores", queue ) ) return true;
+		result.Check( "vkWaitSemaphores" );
 		return true;
 	}
 

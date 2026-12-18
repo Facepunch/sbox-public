@@ -21,6 +21,7 @@ public class CrashReportTests
 		public readonly List<(string Category, string Text)> Breadcrumbs = new();
 		public readonly List<(string Message, bool Exiting, string[] Fingerprint)> Sent = new();
 		public string[] Fingerprint;
+		public GpuCrashReport Report;
 		public readonly nint Context = (nint)NativeMemory.AllocZeroed( 256 );
 		public readonly nint LayoutCount = (nint)NativeMemory.AllocZeroed( 4 );
 
@@ -40,8 +41,9 @@ public class CrashReportTests
 
 		public void SetFingerprint( string part1, string part2 = null, string part3 = null ) => Fingerprint = new[] { part1, part2, part3 }.Where( p => p is not null ).ToArray();
 
-		public void Send( string message, bool exiting = true )
+		public void Send( string message, bool exiting = true, GpuCrashReport report = null )
 		{
+			Report = report;
 			lock ( Sent ) Sent.Add( (message, exiting, Fingerprint) );
 		}
 
@@ -80,9 +82,13 @@ public class CrashReportTests
 			Assert.AreEqual( Device.VendorTag( device.Adapter.VendorId ), reporter.Tag( "gpu_vendor" ) );
 
 			device.Wait( device.Submit( device.BeginCommandList( QueueType.Graphics, "Finished list" ) ) );
-			device.MarkLost( "Lost on purpose", call: "vkQueueSubmit2 (3 lists)", result: "VK_ERROR_DEVICE_LOST" );
+			device.MarkLost( "Lost on purpose", call: "vkQueueSubmit2 (3 lists)", result: "VK_ERROR_DEVICE_LOST", queue: QueueType.Compute );
 			var report = device.ReportLoss( shader => "core" );
 
+			Assert.AreSame( report, reporter.Report );
+			Assert.AreEqual( device.FrameNumber.ToString(), reporter.Tag( "gpu_crash_frame" ) );
+			Assert.AreEqual( "compute", reporter.Tag( "gpu_crash_queue" ) );
+			StringAssert.Contains( report.Diagnostics, "queue: compute" );
 			Assert.AreEqual( "vkQueueSubmit2", report.Summary.FailingCall );
 			Assert.AreEqual( "vkQueueSubmit2", reporter.Tag( "gpu_crash_call" ) );
 			Assert.AreEqual( "unavailable", reporter.Tag( "gpu_crash_fault" ) );
@@ -683,6 +689,7 @@ public class CrashReportTests
 
 			device.ReportLoss();
 			Assert.AreEqual( call, reporter.Tag( "gpu_crash_call" ) );
+			Assert.AreEqual( "unknown", reporter.Tag( "gpu_crash_queue" ) );
 			Assert.AreEqual( 1, reporter.Sent.Count );
 			Assert.IsTrue( reporter.Sent[0].Exiting, "sent and flushed: the process exits next" );
 			device.ReportLoss();

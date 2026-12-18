@@ -674,7 +674,7 @@ public sealed unsafe class SwapChain : IDisposable
 
 		device.RememberEvent( "presented image, result*16+image:", (int)result * 16 + index );
 		if ( result is VkResult.ErrorOutOfDate or VkResult.Suboptimal ) outOfDate = true;
-		else device.Check( result, "vkQueuePresentKHR" );
+		else device.Check( result, "vkQueuePresentKHR", queue.Type );
 	}
 
 	void NotePresentWait( bool waited )
