@@ -485,14 +485,35 @@ public sealed unsafe partial class Device : IDisposable
 
 	bool rejectAdapters;
 
+	/// <summary>Only rank a complete list. A layer can report fewer GPUs on the count query than on the fill.</summary>
+	internal static ReadOnlySpan<nint> EnumeratePhysicalDevices( nint instance, delegate* unmanaged< nint, uint*, nint*, VkResult > enumerate, Action<DeviceMessage> message = null )
+	{
+		uint count;
+		enumerate( instance, &count, null ).Check( "vkEnumeratePhysicalDevices" );
+		if ( count == 0 ) return [];
+
+		// Grow even if another count query would report the same size. Bound retries for a broken driver.
+		for ( int attempt = 0; attempt < 8; attempt++ )
+		{
+			var devices = new nint[count];
+			var written = count;
+			VkResult result;
+			fixed ( nint* p = devices ) result = enumerate( instance, &written, p );
+			if ( result == VkResult.Success ) return devices.AsSpan( 0, (int)written );
+			if ( result != VkResult.Incomplete ) throw new GpuException( "vkEnumeratePhysicalDevices", result );
+			if ( attempt == 0 )
+				message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Adapter", "Vulkan returned an incomplete GPU list. Retrying with more space." ) );
+			count *= 2;
+		}
+
+		throw new GpuException( "vkEnumeratePhysicalDevices", VkResult.Incomplete );
+	}
+
 	nint ChooseAdapter( string preferred, Func<nint, nint> selectRequired, out VkPhysicalDeviceProperties chosen )
 	{
 		using var timing = Enter( "Choose Adapter" );
 
-		uint count;
-		Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, null ).Check( "vkEnumeratePhysicalDevices" );
-		var devices = new nint[count];
-		fixed ( nint* p = devices ) Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, p ).Check( "vkEnumeratePhysicalDevices" );
+		var devices = EnumeratePhysicalDevices( Instance.Instance, Instance.vkEnumeratePhysicalDevices, message );
 
 		// An external runtime can require one device; then it's the only one considered
 		nint requiredDevice = 0;
@@ -559,7 +580,13 @@ public sealed unsafe partial class Device : IDisposable
 			}
 		}
 
-		if ( best != 0 ) return best;
+		if ( best != 0 )
+		{
+			if ( chosen.deviceType == 1 && requiredDevice == 0 )
+				message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Adapter",
+					$"Selected an integrated GPU. Vulkan reported {devices.Length} {(devices.Length == 1 ? "adapter" : "adapters")}.{rejected}" ) );
+			return best;
+		}
 
 		var reason = devices.Length == 0 ? "No GPU has a Vulkan driver"
 			: requiredDevice != 0 ? $"The required GPU does not support what Borealis.Vulkan needs.{rejected}"
