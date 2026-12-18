@@ -1855,8 +1855,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		TextureHandle handle;
 		if ( texture.IsRenderTarget )
 		{
-			// Its samples (a multisampled one is still sampled, as Texture2DMS) and an array's layers, as it was made
-			var samples = SamplesOf( texture.MultisampleType );
+			// Its samples (a multisampled one is still sampled, as Texture2DMS) and an array's layers, as it was made,
+			// clamped to what the device supports so unsupported sample counts fall back cleanly
+			var samples = SamplesOf( BestMultisampleType( texture.MultisampleType ) );
 			var info = TextureInfo.RenderTarget( texture.Width, texture.Height, FormatOf( texture.ImageFormat ), samples, $"Engine target {texture.Width}x{texture.Height}" );
 			info.Usage |= TextureUsage.Sampled;
 			info.Mips = samples > 1 ? 1 : Math.Max( texture.Mips, 1 );

@@ -14,6 +14,15 @@ public sealed partial class Device
 	/// </summary>
 	static bool UnrollsCountedDraws( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp;
 
+	/// <summary>
+	/// KosmicKrisp on macOS Metal 4 hangs the command queue (<c>MTL_COMMAND_QUEUE_ERROR_TIMEOUT</c> /
+	/// <c>VK_ERROR_DEVICE_LOST</c>) on multisampled fragment passes with discard/bindless lowering (standard surface
+	/// draws and UI filters at 2x/4x MSAA). Keep color targets single-sampled until the driver fixes MSAA;
+	/// <c>BOREALIS_KOSMICKRISP_MSAA=1</c> opts back in for driver testing.
+	/// </summary>
+	internal static bool DisablesMsaa( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp
+		&& Environment.GetEnvironmentVariable( "BOREALIS_KOSMICKRISP_MSAA" ) != "1";
+
 	/// <summary>Number of entries in <see cref="IndirectCounts"/>.</summary>
 	internal const int IndirectCountWords = 1 << 16;
 

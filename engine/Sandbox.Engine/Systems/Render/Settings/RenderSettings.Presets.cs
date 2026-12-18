@@ -38,7 +38,8 @@ public partial class RenderSettings
 
 		foreach ( var preset in Presets )
 		{
-			if ( ValuesFor( preset ) == current )
+			var values = ValuesFor( preset );
+			if ( values with { AntiAliasQuality = GetSupportedAntiAliasQuality( values.AntiAliasQuality ) } == current )
 				return preset;
 		}
 
