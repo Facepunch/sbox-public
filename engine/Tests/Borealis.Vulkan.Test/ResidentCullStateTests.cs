@@ -10,6 +10,27 @@ namespace BorealisVulkanTests;
 public class ResidentCullStateTests
 {
 	[TestMethod]
+	public void ShadowFacesThatOverflowOneBufferFallBackToPerCallCulling()
+	{
+		const int faces = 41 * 6 + 2;
+		var group = new System.Collections.Generic.List<BackendContext.ResidentAssignment>();
+		var plan = new GpuDrivenPlan { Batches = 1, Runs = [default] };
+		for ( int i = 0; i < faces; i++ )
+		{
+			var view = new BackendContext.ResidentAssignment { Plan = plan };
+			view.Output.Fragments = view.Output.Slots = 320_000;
+			group.Add( view );
+		}
+
+		const int header = 8192;
+		Assert.IsFalse( BackendContext.TrySizeResidentGroup( group, header, true, out _, out _ ) );
+
+		foreach ( var view in group ) view.Output.Fragments = view.Output.Slots = 1024;
+		Assert.IsTrue( BackendContext.TrySizeResidentGroup( group, header, true, out var bytes, out var staged ) );
+		Assert.IsTrue( staged > header && bytes >= staged + (long)faces * 1024 * (GpuDrivenTables.CommandStride + GpuDrivenTables.InstanceStride) );
+	}
+
+	[TestMethod]
 	public void LastFramesAssignmentsLetGoOfTheirViews()
 	{
 		var culls = new ResidentCullState();

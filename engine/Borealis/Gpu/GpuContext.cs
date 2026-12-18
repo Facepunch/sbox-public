@@ -436,6 +436,11 @@ internal abstract class GpuContext : IDisposable
 
 		public int Count => Slots.Length;
 
+		CullClusters cullClusters;
+
+		/// <summary>Spatial bounds of its meshes, made on first use; shared by every view's cull. Safe from any thread.</summary>
+		internal CullClusters CullClusters => CullClusters.GetOrCreate( ref cullClusters, Centers, Extents );
+
 		public ResidentMeshes( RenderMesh mesh, Vector3[] centers, Vector3[] extents, int[] slots, float[] lodScales, ShaderParameters[] lightmaps = null, ShaderParameters[] probes = null, uint[] moved = null )
 		{
 			Centers = centers;

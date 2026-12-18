@@ -56,6 +56,11 @@ internal sealed class AggregateObject : RenderObject
 	public ReadOnlySpan<Vector3> Centers => centers;
 	public ReadOnlySpan<Vector3> Extents => extents;
 
+	CullClusters cullClusters;
+
+	/// <summary>Spatial bounds of its fragments, made on first use; shared by every view's cull. Safe from any thread.</summary>
+	internal CullClusters CullClusters => CullClusters.GetOrCreate( ref cullClusters, centers, extents );
+
 	/// <summary>The most indices any fragment's draw has: what bounds the meshlets a fragment can have.</summary>
 	public uint MaxIndexCount { get; }
 

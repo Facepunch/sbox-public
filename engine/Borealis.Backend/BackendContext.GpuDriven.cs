@@ -859,6 +859,97 @@ internal sealed partial class BackendContext
 	ShaderAttributes cullAttributes;
 	byte[] cullConstants;
 	readonly List<(int Bucket, BufferHandle Page, IndexFormat Format, int First, int Count)> cullRuns = new();
+	readonly CullOutput callOutput = new();
+	int[] rejectedByBatch = [];
+
+	static CullClusters BoundsOf( in GpuDrivenBatch batch ) => batch.Instances ? null : batch.Owner switch
+	{
+		AggregateObject aggregate when aggregate.Fragments.Length > 1 => aggregate.CullClusters,
+		ResidentMeshes meshes when meshes.Count > 1 => meshes.CullClusters,
+		_ => null,
+	};
+
+	// Keep a valid indirect range even when the entire batch is outside. Ordered draws need their original slots.
+	static int Rejected( CullClusters bounds, in CullClusters.Planes planes )
+		=> bounds is null ? 0 : bounds.Count - Math.Max( 1, bounds.Candidates( in planes ) );
+
+	/// <summary>View-local layout. Count starts as the number rejected from a page run; Pack replaces it with the draw limit.</summary>
+	internal sealed class CullOutput
+	{
+		public (int First, int Count)[] Runs = [];
+		public int Fragments, Slots;
+
+		public void Begin( GpuDrivenPlan plan, in CullClusters.Planes planes, int runCapacity, int fragments, Dictionary<CullClusters, int> shared = null )
+		{
+			if ( Runs.Length < runCapacity ) Runs = new (int, int)[runCapacity];
+			else Array.Clear( Runs, 0, runCapacity );
+			Fragments = fragments;
+			Slots = fragments + (plan?.CompactUsed ?? 0);
+			if ( plan is null || plan.Key.KeepsOrder ) return;
+
+			var records = MemoryMarshal.Cast<uint, BatchRecord>( plan.BatchRecords.AsSpan() );
+			for ( int i = 0; i < records.Length; i++ )
+			{
+				var bounds = plan.Bounds[i];
+				if ( bounds is null ) continue;
+				int rejected;
+				if ( shared is null ) rejected = Rejected( bounds, in planes );
+				else
+				{
+					ref var cached = ref CollectionsMarshal.GetValueRefOrAddDefault( shared, bounds, out var found );
+					if ( !found ) cached = Rejected( bounds, in planes );
+					rejected = cached;
+				}
+				if ( rejected == 0 ) continue;
+				var run = records[i].Run;
+				Runs[run].Count += rejected;
+				var bucket = plan.Buckets[plan.Runs[run].Bucket];
+				Fragments -= rejected;
+				Slots -= rejected;
+				if ( bucket.PrepassMeshlets || bucket.ShadowMeshlets || plan.Key.Lists && !bucket.DepthOnly ) Slots -= rejected;
+			}
+		}
+
+		// Every rejected entry saves an ordinary slot and, where listed, at least one compacted slot of its index size.
+		public void Pack( ReadOnlySpan<(int Bucket, BufferHandle Page, IndexFormat Format, int First, int Count)> runs, int compactBase, bool meshlets )
+		{
+			int first = 0, compact = Fragments, bucket = -1, rejected16 = 0, rejected32 = 0, survivors = 0;
+			for ( int i = 0; i < runs.Length; i++ )
+			{
+				ref readonly var run = ref runs[i];
+				if ( run.Bucket != bucket )
+				{
+					bucket = run.Bucket;
+					rejected16 = rejected32 = survivors = 0;
+				}
+
+				if ( run.Count == TaskTail )
+				{
+					Runs[i] = (1, TaskTail);
+				}
+				else if ( run.First < compactBase )
+				{
+					var rejected = Runs[i].Count;
+					if ( run.Format == IndexFormat.UInt16 ) rejected16 += rejected;
+					else rejected32 += rejected;
+					Runs[i] = (first, run.Count - rejected);
+					first += run.Count - rejected;
+					survivors += run.Count - rejected;
+				}
+				else
+				{
+					var task = run.Count < 0;
+					var rejected = task || !meshlets ? rejected16 + rejected32 : run.Format == IndexFormat.UInt16 ? rejected16 : rejected32;
+					var count = (task ? -1 - run.Count : run.Count) - rejected;
+					if ( meshlets ) count = Math.Min( count, survivors * (int)MeshletChunks );
+					Runs[i] = (compact, task ? TaskRunCount( count ) : count);
+					compact += count;
+				}
+			}
+			System.Diagnostics.Debug.Assert( first == Fragments && compact <= Slots );
+			Slots = compact;
+		}
+	}
 
 	static class CullAttribute
 	{
@@ -928,14 +1019,6 @@ internal sealed partial class BackendContext
 		// the bounds per instance.
 		var masked = ReceiverMaskSlot( cull ) >= 0;
 		var boxes = masked || !cull.Shadow && device.HiZOcclusion;
-		for ( int b = plan is not null ? prefixBuckets : 0; b < gpuDrivenBucketCount; b++ )
-		{
-			batchCount += gpuDrivenBuckets[b].Batches.Count;
-			foreach ( var (_, index) in gpuDrivenBuckets[b].Batches )
-			{
-				if ( batches[index].Instances ) instanceFragments += batches[index].Count + (boxes ? InstanceBoxWords : 0);
-			}
-		}
 
 		// The visibility-driven forward pass: the view's ids and lists, compacting only
 		var (compact, shaders, visibility, ids, lists) = CullState( cull );
@@ -945,16 +1028,37 @@ internal sealed partial class BackendContext
 
 		// The view and per-batch inputs precede the per-fragment outputs. Compacted slots follow the ordinary
 		// instance records and commands.
-		var slotCount = totalFragments;
-		if ( listing )
+		var planes = compact ? new CullClusters.Planes( in cull ) : default;
+		if ( compact )
 		{
-			slotCount += plan?.CompactUsed ?? 0;
-			for ( int b = plan is not null ? prefixBuckets : 0; b < gpuDrivenBucketCount; b++ )
+			callOutput.Begin( plan, in planes, batches.Length + 2 * gpuDrivenBucketCount, totalFragments );
+			if ( rejectedByBatch.Length < batches.Length ) rejectedByBatch = new int[batches.Length];
+		}
+		for ( int b = plan is not null ? prefixBuckets : 0; b < gpuDrivenBucketCount; b++ )
+		{
+			var bucket = gpuDrivenBuckets[b];
+			var rejected = 0;
+			batchCount += bucket.Batches.Count;
+			foreach ( var (_, index) in bucket.Batches )
 			{
-				var (slots32, slots16) = CompactSlots( gpuDrivenBuckets[b], meshlets, lists );
-				slotCount += slots32 + slots16;
+				if ( batches[index].Instances ) instanceFragments += batches[index].Count + (boxes ? InstanceBoxWords : 0);
+				if ( !compact ) continue;
+				rejectedByBatch[index] = Rejected( BoundsOf( batches[index] ), in planes );
+				rejected += rejectedByBatch[index];
+			}
+
+			if ( !compact ) continue;
+			callOutput.Fragments -= rejected;
+			callOutput.Slots -= rejected;
+			if ( listing )
+			{
+				var (slots32, slots16) = CompactSlots( bucket, meshlets, lists );
+				var limit = (bucket.Fragments - rejected) * (int)MeshletChunks;
+				callOutput.Slots += Math.Min( slots32 + slots16 - rejected, Math.Min( slots32, limit ) + Math.Min( slots16, limit ) );
 			}
 		}
+		var candidates = compact ? callOutput.Fragments : totalFragments;
+		var slotCount = compact ? callOutput.Slots : totalFragments;
 
 		var hiz = !meshTasks && ids && HiZFor( cull, visibility, totalFragments );
 		var hizFirstSlot = hiz ? slotCount : 0;
@@ -965,7 +1069,7 @@ internal sealed partial class BackendContext
 		var runCapacity = batchCount + 2 * gpuDrivenBucketCount;
 		var runsOffset = CullViewBytes + batchCount * CullBatchBytes;
 		var listedOffset = (runsOffset + (compact ? runCapacity * MultiDraw.Size : 0) + 15) & ~15;
-		var transformSlotsOffset = listedOffset + (listing ? ListedArguments.Size + totalFragments * ListedFragment.Size : 0);
+		var transformSlotsOffset = listedOffset + (listing ? ListedArguments.Size + candidates * ListedFragment.Size : 0);
 		var filter = cull.Filter != ResidentFilter.None && !listing;
 		var movedOffset = transformSlotsOffset + ((instanceFragments * 4 + 15) & ~15);
 		var instanceOffset = movedOffset + (filter ? (totalFragments * 4 + 15) & ~15 : 0);
@@ -975,7 +1079,7 @@ internal sealed partial class BackendContext
 
 		// A prepass culled in two phases: the Hi-Z tail after the rest
 		var hizTail = (frameBytes + 15) & ~15;
-		if ( hiz ) frameBytes = hizTail + HiZTailBytes( runCapacity * MultiDraw.Size, totalFragments );
+		if ( hiz ) frameBytes = hizTail + HiZTailBytes( runCapacity * MultiDraw.Size, candidates );
 		var deviceRegion = DeviceCullRegions;
 		if ( !deviceRegion ) System.Threading.Interlocked.Increment( ref device.HostCullRegions );
 		var (frameBuffer, frameSlot, frameOffset) = deviceRegion ? tables.AllocateDeviceCull( frameBytes ) : tables.Allocate( frameBytes );
@@ -1283,6 +1387,7 @@ internal sealed partial class BackendContext
 
 					cullBatch.Count = (uint)fragmentCount;
 					cullBatch.Run = compact ? (uint)cullRuns.Count : (uint)written;
+					if ( compact ) callOutput.Runs[cullRuns.Count].Count += rejectedByBatch[index];
 					cullBatch.FirstVisibility = vertexBase != GpuDrivenTables.NoVisibility ? visibilityFirst : GpuDrivenTables.NoVisibility;
 					cullBatch.Moved = filter ? WriteMoved( batch, fragmentCount, movedWords, movedBase, ref movedWritten ) : 0;
 					cullBatch.Flags = (bucket.Ids || bucket.ShadowMeshlets ? 1u : 0u) | (bucketLists ? 2u : 0u) | kind | HiZFlags( batch, bucket.Surface is not null && !bucket.SurfacePositionsOnly );
@@ -1341,6 +1446,14 @@ internal sealed partial class BackendContext
 
 		SetObjectAttributes( null );
 
+		// KeepPlan stores the full layout: another view of the same plan may see every cluster.
+		if ( compact )
+		{
+			callOutput.Pack( CollectionsMarshal.AsSpan( cullRuns ), totalFragments, meshlets );
+			for ( int i = 0; i < cullRuns.Count; i++ )
+				cullRuns[i] = cullRuns[i] with { First = callOutput.Runs[i].First, Count = callOutput.Runs[i].Count };
+		}
+
 		// Each multi-draw's first slot, and its count from 0, which the culling counts up; a task run's tail 1 and 1
 		var runs = MemoryMarshal.Cast<byte, MultiDraw>( data.Slice( runsOffset, compact ? cullRuns.Count * MultiDraw.Size : 0 ) );
 		for ( int i = 0; i < runs.Length; i++ ) runs[i] = new MultiDraw { FirstSlot = (uint)cullRuns[i].First, Count = cullRuns[i].Count == TaskTail ? 1u : 0u };
@@ -1361,7 +1474,7 @@ internal sealed partial class BackendContext
 
 		// The view's mask and stamps were cleared before the frame's segments (BeginGpuDrivenView)
 		var region = new CulledRegion( frameBuffer, frameSlot, frameOffset, runsOffset, listedOffset, instanceOffset, fragmentOffset, commandOffset, firstInstance, compacted, compacted16, hizOffsets.Runs2, hizOffsets.Listed2, hizOffsets.Candidates, hizFirstSlot );
-		if ( DrawCulledRegion( cull, region, batchCount, compact, shaders, visibility, ids, lists, meshlets, depth, samples, depthBias, slopeScaledDepthBias, resolver, totalFragments, dispatch: true ) ) return true;
+		if ( DrawCulledRegion( cull, region, batchCount, compact, shaders, visibility, ids, lists, meshlets, depth, samples, depthBias, slopeScaledDepthBias, resolver, candidates, dispatch: true ) ) return true;
 
 		// Its cull was skipped (its pipeline is still being made): nothing wrote the commands, so the batches go the CPU-driven way
 		drawn.Clear();
@@ -2336,10 +2449,13 @@ internal sealed partial class BackendContext
 		var (movedWords, movedAt) = KeptMoved( records, moved, movedBase );
 
 		var buckets = new List<GpuDrivenBucket>( checks.Length );
+		var bounds = new CullClusters[records.Length / (CullBatchBytes / 4)];
+		var record = 0;
 		var (commands, fragments) = (0, 0);
 		for ( int b = 0; b < checks.Length; b++ )
 		{
 			buckets.Add( gpuDrivenBuckets[b].Kept() );
+			foreach ( var (_, index) in gpuDrivenBuckets[b].Batches ) bounds[record++] = BoundsOf( batches[index] );
 			commands += gpuDrivenBuckets[b].Commands;
 			fragments += gpuDrivenBuckets[b].Fragments;
 		}
@@ -2420,6 +2536,7 @@ internal sealed partial class BackendContext
 			Models = keptModels,
 			Geometries = keptGeometries,
 			BatchRecords = records,
+			Bounds = bounds,
 			Moved = movedWords,
 			MovedAt = movedAt,
 			Runs = CollectionsMarshal.AsSpan( cullRuns )[..runs].ToArray(),

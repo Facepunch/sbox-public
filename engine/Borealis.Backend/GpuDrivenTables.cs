@@ -2,7 +2,6 @@ using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Shaders;
 using System.Linq;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -1872,7 +1871,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		public long Size;
 		public long Used;
 
-		/// <summary>Turns of its frame slot in a row it wasn't taken from: past <see cref="IdleChunkTurns"/> it's freed.</summary>
+		/// <summary>Consecutive turns of its frame slot that didn't need this much space.</summary>
 		public int IdleTurns;
 	}
 
@@ -1882,8 +1881,9 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Idle turns before freeing an oversized cull chunk, so a spike doesn't hold one per frame slot for long.</summary>
 	const int IdleLargeCullChunkTurns = 20;
 
-	/// <summary>Bytes of a frame chunk; one allocation that needs more gets the next power of two, so sizes that drift with visible counts reuse a chunk.</summary>
+	/// <summary>Ordinary frame chunks are 4 MiB. Larger requests grow in 1 MiB steps to absorb small changes in visible counts.</summary>
 	const long ChunkBytes = 4L << 20;
+	const long LargeChunkStep = 1L << 20;
 
 	/// <summary>Frame chunks there are, for tests.</summary>
 	internal int FrameChunks
@@ -1996,19 +1996,27 @@ internal sealed class GpuDrivenTables : IDisposable
 			for ( int i = chunks.Count - 1; i >= 0; i-- )
 			{
 				var chunk = chunks[i];
-				chunk.IdleTurns = chunk.Used == 0 ? chunk.IdleTurns + 1 : 0;
+				var largeCull = chunksByMemory == cullRegions && chunk.Size > ChunkBytes;
+				var idle = largeCull ? chunk.Used < chunk.Size / 2 : chunk.Used == 0;
+				chunk.IdleTurns = idle ? chunk.IdleTurns + 1 : 0;
 				chunk.Used = 0;
-				var idleTurns = chunksByMemory == cullRegions && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
+				var idleTurns = largeCull ? IdleLargeCullChunkTurns : IdleChunkTurns;
 				if ( chunk.IdleTurns <= idleTurns ) continue;
 
 				// The frame that last used it is done; its buffer goes once the GPU is done like anything destroyed.
-				chunks.RemoveAt( i );
-				lock ( pagesLock ) owned.Remove( chunk.Buffer );
-				gpu.Destroy( chunk.Buffer );
+				FreeChunk( chunks, i );
 			}
 
-			Volatile.Write( ref chunksByMemory.Current, chunks.Count > 0 ? chunks[0] : null );
+			Volatile.Write( ref chunksByMemory.Current, chunks.Find( static c => c.Size == ChunkBytes ) );
 		}
+	}
+
+	void FreeChunk( List<Chunk> chunks, int index )
+	{
+		var buffer = chunks[index].Buffer;
+		chunks.RemoveAt( index );
+		lock ( pagesLock ) owned.Remove( buffer );
+		gpu.Destroy( buffer );
 	}
 
 	/// <summary>
@@ -2028,22 +2036,30 @@ internal sealed class GpuDrivenTables : IDisposable
 
 		lock ( chunksByMemory )
 		{
-			// Another chunk of the frame's with room, else a new one; it becomes the current one
+			// Keep large chunks off the lock-free path so ordinary traffic can't pin a spike's buffer.
+			var large = aligned > ChunkBytes;
 			Chunk found = null;
+			var spare = -1;
 			offset = 0;
 			var chunks = chunksByMemory.Frames[frame];
-			foreach ( var c in chunks )
+			for ( int i = 0; i < chunks.Count; i++ )
 			{
+				var c = chunks[i];
+				if ( (c.Size > ChunkBytes) != large ) continue;
 				if ( Take( c, aligned, out offset ) )
 				{
 					found = c;
 					break;
 				}
+
+				if ( large && c.Used == 0 ) spare = i;
 			}
 
 			if ( found is null )
 			{
-				var size = aligned <= ChunkBytes ? ChunkBytes : (long)BitOperations.RoundUpToPowerOf2( (ulong)aligned );
+				// Replace an unused, too-small buffer instead of retaining every step of a growing region.
+				if ( spare >= 0 ) FreeChunk( chunks, spare );
+				var size = large ? (aligned + LargeChunkStep - 1) & -LargeChunkStep : ChunkBytes;
 				var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.Indirect, Memory = memory, Name = memory == MemoryLocation.Upload ? "Borealis GPU-driven frame" : "Borealis GPU-driven cull regions" } );
 				lock ( pagesLock ) owned.Add( buffer );
 				// The ids name a frame chunk's instance records by its slot in 10 bits (BorealisGpuDrivenIds)
@@ -2052,7 +2068,7 @@ internal sealed class GpuDrivenTables : IDisposable
 				Take( found, aligned, out offset );
 			}
 
-			Volatile.Write( ref chunksByMemory.Current, found );
+			if ( !large ) Volatile.Write( ref chunksByMemory.Current, found );
 			return (found.Buffer, found.Slot, offset);
 		}
 	}
