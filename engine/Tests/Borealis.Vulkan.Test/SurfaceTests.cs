@@ -20,6 +20,48 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class SurfaceTests : GpuTest
 {
+	[TestMethod]
+	[TestCategory( "Slow" )]
+	public void SharedVaryingsReadMeshSemantics()
+	{
+		Compiler();
+		var folder = Directory.CreateTempSubdirectory( "shared-varyings-" ).FullName;
+		try
+		{
+			var module = Path.Combine( folder, "shared.shader" );
+			File.WriteAllText( Path.Combine( folder, "mesh.slangh" ), """
+				public struct SharedVaryings
+				{
+					public float4 Color : COLOR0; public float4 Blend : TEXCOORD4;
+					public float3 PropLighting : TEXCOORD5;
+				}
+				""" );
+			File.WriteAllText( module, """
+				import sbox.surface.v1;
+				#include "mesh.slangh"
+				public struct SharedSurface : ISurface
+				{
+					typealias Varyings = SharedVaryings;
+					float Scale = 1;
+					public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
+					{
+						o.Albedo = i.Varyings.PropLighting * i.Varyings.Color.rgb * i.Varyings.Blend.r * Scale;
+					}
+				}
+				""" );
+			var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
+			var compiler = new SlangCompiler( bin, [folder, Path.Combine( Core, "shaders" )] );
+			var generated = compiler.CompileSurface( module ).Generated;
+			StringAssert.Contains( generated, "v.Color = mesh.Color;" );
+			StringAssert.Contains( generated, "v.Blend = mesh.Blend;" );
+			StringAssert.Contains( generated, "v.PropLighting = mesh.PropLighting;" );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
 	const int Width = 256, Height = 160;
 
 	static string Core => ContentFiles.FindGame().Roots.FirstOrDefault();
