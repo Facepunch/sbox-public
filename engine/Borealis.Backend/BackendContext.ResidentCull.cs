@@ -1,6 +1,7 @@
 ﻿using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Shaders;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Borealis.Backend;
@@ -22,7 +23,7 @@ internal sealed partial class BackendContext
 		public BackendDevice.VisibilityView Visibility;
 		public BufferHandle Stamps;
 		public CulledRegion Region;
-		public int Fragments;
+		public readonly CullOutput Output = new();
 		public bool Lists;
 
 		/// <summary>
@@ -72,10 +73,14 @@ internal sealed partial class BackendContext
 	/// The region follows the per-call layout. One word per batch after the view record lets statistics count each
 	/// surviving batch once.
 	/// </summary>
-	static (int Bytes, int Runs, int Listed, int Instances, int FragmentWords, int Commands, int HiZ, int HiZFirstSlot) ResidentRegion( GpuDrivenPlan plan, bool ids, bool lists, bool hiz = false )
+	static (int Bytes, int Runs, int Listed, int Instances, int FragmentWords, int Commands, int HiZ, int HiZFirstSlot) ResidentRegion( ResidentAssignment work )
 	{
-		var fragments = plan.Fragments;
-		var slots = plan.Written + plan.CompactUsed;
+		var plan = work.Plan;
+		var ids = plan.Key.Ids;
+		var lists = work.Lists || plan.Key.Meshlets && (work.Visibility is not null || !ids);
+		var hiz = work.HiZ;
+		var fragments = work.Output.Fragments;
+		var slots = work.Output.Slots;
 		var hizFirstSlot = hiz ? slots : 0;
 		slots += hizFirstSlot;
 		var runs = CullViewBytes + SeenBytes( plan );
@@ -258,6 +263,8 @@ internal sealed partial class BackendContext
 		public void Clear() => Count = 0;
 	}
 
+	readonly Dictionary<CullClusters, int> residentRejected = new();
+
 	internal override void CullResident( ReadOnlySpan<GpuDrivenCull> views )
 	{
 		residentDeferred.Clear();
@@ -314,6 +321,9 @@ internal sealed partial class BackendContext
 			}
 		}
 
+		// Different materials and passes can draw the same immutable bounds. Only the view's planes affect rejection.
+		int sizedView = -1;
+		CullClusters.Planes planes = default;
 		foreach ( var (v, plan, lists, visibility) in residentFound )
 		{
 			residentPrepasses.TryGetValue( plan, out var prepass );
@@ -328,13 +338,21 @@ internal sealed partial class BackendContext
 			assignment.WritesStamps = false;
 			assignment.Skipped = false;
 			if ( assignment.FromPrepass ) System.Threading.Interlocked.Increment( ref device.ResidentCullListsFromIds );
-			assignment.Fragments = plan.Fragments;
+			if ( sizedView != v )
+			{
+				residentRejected.Clear();
+				planes = new CullClusters.Planes( in views[v] );
+				sizedView = v;
+			}
+			assignment.Output.Begin( plan, in planes, plan.Runs.Length, plan.Fragments, residentRejected );
+			assignment.Output.Pack( plan.Runs, plan.CompactBase, plan.Key.Meshlets );
 			residentWork.Add( assignment );
 		}
 
 		// Not kept past the cull: it names views' visibility, which a context kept with its render system would hold on to
 		residentFound.Clear();
 		residentPrepasses.Clear();
+		residentRejected.Clear();
 
 		foreach ( var work in residentWork )
 		{
@@ -455,7 +473,7 @@ internal sealed partial class BackendContext
 			if ( work.Skipped ) continue;
 			var key = work.Plan.Key;
 			var (stages, access) = RegionReaders( key );
-			var bytes = ResidentRegion( work.Plan, key.Ids, work.Lists || key.Meshlets, work.HiZ ).Bytes;
+			var bytes = ResidentRegion( work ).Bytes;
 			ResidentBufferReady( r.List, work.Region.Buffer, stages, access, work.Region.Offset, bytes );
 		}
 		PublishResidentStamps( r.List, shaderReadWrite );
@@ -507,27 +525,13 @@ internal sealed partial class BackendContext
 		}
 	}
 
-	/// <summary>
-	/// A plan's multi-draws' first command slots and zeroed counts, as a view's region holds them: a compacted one's slots
-	/// follow the plan's own fragments (<see cref="ResidentRun"/>).
-	/// </summary>
-	static uint[] ResidentRunWords( GpuDrivenPlan plan )
+	/// <summary>Draw from exactly the slots reserved for this view, not the full plan's layout.</summary>
+	static (int Bucket, BufferHandle Page, IndexFormat Format, int First, int Count) ResidentRun( ResidentAssignment work, int i )
 	{
-		var words = new uint[plan.Runs.Length * 2];
-		for ( int i = 0; i < plan.Runs.Length; i++ )
-		{
-			words[i * 2] = (uint)ResidentRun( plan, i, default ).First;
-			if ( plan.Runs[i].Count == TaskTail ) words[i * 2 + 1] = 1;
-		}
-		return words;
-	}
-
-	/// <summary>A plan's multi-draw as a view's region draws it: a compacted one from <paramref name="compacted"/>, after the plan's fragments.</summary>
-	static (int Bucket, BufferHandle Page, IndexFormat Format, int First, int Count) ResidentRun( GpuDrivenPlan plan, int i, BufferHandle compacted, BufferHandle compacted16 = default )
-	{
-		var run = plan.Runs[i];
-		var page = run.Format == IndexFormat.UInt16 && compacted16.IsValid ? compacted16 : compacted;
-		return plan.Compacted[i] ? run with { Page = page, First = run.First - plan.CompactBase + plan.Written } : run;
+		var run = work.Plan.Runs[i];
+		var page = run.Format == IndexFormat.UInt16 && work.Region.Compacted16.IsValid ? work.Region.Compacted16 : work.Region.Compacted;
+		var (first, count) = work.Output.Runs[i];
+		return (run.Bucket, work.Plan.Compacted[i] ? page : run.Page, run.Format, first, count);
 	}
 
 	static bool ReadsStamps( ResidentAssignment work ) => work.Lists && !work.FromPrepass;
@@ -555,6 +559,20 @@ internal sealed partial class BackendContext
 		}
 
 		return null;
+	}
+
+	// All shadow faces can share a dispatch. Fall back to per-call culls if their combined offsets won't fit.
+	internal static bool TrySizeResidentGroup( List<ResidentAssignment> group, int headerBytes, bool deviceRegion, out int bytes, out int stagedBytes )
+	{
+		bytes = stagedBytes = headerBytes;
+		foreach ( var work in group )
+		{
+			var layout = ResidentRegion( work );
+			if ( layout.Bytes <= 0 || layout.Bytes > int.MaxValue - bytes ) return false;
+			bytes += layout.Bytes;
+			stagedBytes += layout.Listed + (Listing( work ) ? ListedArguments.Size : 0) - (deviceRegion ? SeenBytes( work.Plan ) : 0) + (work.HiZ ? HiZTailBytes( work.Plan.Runs.Length * MultiDraw.Size, 0 ) : 0);
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -600,17 +618,8 @@ internal sealed partial class BackendContext
 
 		var squeezeAt = residentItems.Count * ResidentItemBytes + group.Count * ResidentViewBytes;
 		var headerBytes = (squeezeAt + squeezeRuns * 8 + 15) & ~15;
-		var bytes = headerBytes;
-		var stagedBytes = headerBytes;
 		var deviceRegion = DeviceCullRegions;
-		foreach ( var work in group )
-		{
-			var ids = work.Plan.Key.Ids;
-			var listing = work.Lists || work.Plan.Key.Meshlets && (work.Visibility is not null || !ids);
-			var layout = ResidentRegion( work.Plan, ids, listing, work.HiZ );
-			bytes += layout.Bytes;
-			stagedBytes += layout.Listed + (listing ? ListedArguments.Size : 0) - (deviceRegion ? SeenBytes( work.Plan ) : 0) + (work.HiZ ? HiZTailBytes( work.Plan.Runs.Length * MultiDraw.Size, 0 ) : 0);
-		}
+		if ( !TrySizeResidentGroup( group, headerBytes, deviceRegion, out var bytes, out var stagedBytes ) ) return false;
 
 		var list = recording.List;
 		if ( !deviceRegion ) System.Threading.Interlocked.Increment( ref device.HostCullRegions );
@@ -650,7 +659,7 @@ internal sealed partial class BackendContext
 			// shadow views' (it has no visibility)
 			var meshlets = plan.Key.Meshlets && (work.Visibility is not null || !ids);
 			var listing = work.Lists || meshlets;
-			var layout = ResidentRegion( plan, ids, listing, work.HiZ );
+			var layout = ResidentRegion( work );
 			// Staged for a device region without the survivor flags (the GPU clears those), so what follows them sits earlier
 			var shift = deviceRegion ? SeenBytes( plan ) : 0;
 			var inputBytes = layout.Listed + (listing ? ListedArguments.Size : 0) - shift;
@@ -658,11 +667,14 @@ internal sealed partial class BackendContext
 			var (compacted, compacted16) = meshlets ? MeshletCompacted( work.Visibility ) : work.Visibility is { } own ? (own.Compacted, default) : default;
 			var regionOffset = offset + at;
 
-			var runWords = plan.ResidentRunWords ??= ResidentRunWords( plan );
-			runWords.CopyTo( MemoryMarshal.Cast<byte, uint>( region.Slice( layout.Runs - shift, runWords.Length * 4 ) ) );
+			var hizRuns = MemoryMarshal.Cast<byte, MultiDraw>( region.Slice( layout.Runs - shift, plan.Runs.Length * MultiDraw.Size ) );
+			for ( int i = 0; i < hizRuns.Length; i++ )
+			{
+				var (first, count) = work.Output.Runs[i];
+				hizRuns[i] = new MultiDraw { FirstSlot = (uint)first, Count = count == TaskTail ? 1u : 0u };
+			}
 			// A device region stages the Hi-Z tail's arguments after the rest of the view's input
 			var hizHeadBytes = work.HiZ ? HiZTailBytes( plan.Runs.Length * MultiDraw.Size, 0 ) : 0;
-			var hizRuns = MemoryMarshal.Cast<uint, MultiDraw>( runWords.AsSpan() );
 			var hiz = !work.HiZ ? default : deviceRegion ? WriteHiZTail( data.Slice( stagedAt + inputBytes, hizHeadBytes ), 0, hizRuns, layout.HiZFirstSlot, layout.HiZ ) : WriteHiZTail( region, layout.HiZ, hizRuns, layout.HiZFirstSlot );
 			WriteCullView( views[work.ViewIndex], region, plan.Key.NoColor, work.HiZ ? HiZBitsSlot( work.Visibility ) : uint.MaxValue, work.HiZ ? (uint)(regionOffset + hiz.Candidates) : 0, receivers: defer );
 			if ( !deviceRegion ) region.Slice( CullViewBytes, SeenBytes( plan ) ).Clear();
@@ -757,7 +769,7 @@ internal sealed partial class BackendContext
 			foreach ( var work in group )
 			{
 				var key = work.Plan.Key;
-				var regionBytes = ResidentRegion( work.Plan, key.Ids, work.Lists || key.Meshlets, work.HiZ ).Bytes;
+				var regionBytes = ResidentRegion( work ).Bytes;
 				var (stages, access) = RegionReaders( key );
 				later.Regions.Add( (work.Region.Buffer, work.Region.Offset, regionBytes, stages, access) );
 				later.Assignments.Add( work );
@@ -1035,13 +1047,13 @@ internal sealed partial class BackendContext
 		try
 		{
 			cullRuns.Clear();
-			for ( int i = 0; i < plan.Runs.Length; i++ ) cullRuns.Add( ResidentRun( plan, i, assignment.Region.Compacted, assignment.Region.Compacted16 ) );
+			for ( int i = 0; i < plan.Runs.Length; i++ ) cullRuns.Add( ResidentRun( assignment, i ) );
 
 			// A prepass whose own batches follow: their call marks these ids with its own
 			markLater = ids && prefix < batches.Length && device.MergedMarks;
-			DrawCulledRegion( cull, assignment.Region, 0, compact, shaders, visibility, ids, lists, meshlets, depth, samples, depthBias, slopeScaledDepthBias, resolver, assignment.Fragments, dispatch: false );
+			DrawCulledRegion( cull, assignment.Region, 0, compact, shaders, visibility, ids, lists, meshlets, depth, samples, depthBias, slopeScaledDepthBias, resolver, assignment.Output.Fragments, dispatch: false );
 			plan.Drawn.AsSpan().CopyTo( drawn );
-			TimeGpuDriven( start, drawn[..prefix], assignment.Fragments );
+			TimeGpuDriven( start, drawn[..prefix], plan.Fragments );
 		}
 		finally
 		{
@@ -1199,6 +1211,10 @@ internal sealed class ResidentCullState
 			}
 		}
 	}
+
+	/// <summary>Full plan inputs and per-view output capacity for the current frame, for tests.</summary>
+	internal long InputFragments { get { lock ( assigned ) return assigned.Values.Sum( a => (long)a.Plan.Fragments ); } }
+	internal long ReservedFragments { get { lock ( assigned ) return assigned.Values.Sum( a => (long)a.Output.Fragments ); } }
 
 	/// <summary>How many views it keeps calls or assignments of, for tests.</summary>
 	internal int HeldViews

@@ -130,8 +130,8 @@ internal sealed class GpuDrivenPlan
 	public bool[] Compacted;
 	public bool[] Drawn;
 
-	/// <summary>Its multi-draws' words in a resident cull's view region (first command slot, count), made the first time.</summary>
-	public uint[] ResidentRunWords;
+	/// <summary>Immutable world bounds in batch record order. Output capacities belong to the view, not the plan.</summary>
+	public CullClusters[] Bounds;
 
 	/// <summary>
 	/// The first setup uploads the batch records and entry map, then expands the entry records and mesh headers on the

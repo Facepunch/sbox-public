@@ -1052,6 +1052,116 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// An aggregate of more than 1024 fragments, a small cluster in front of the camera and the rest well outside the
+	/// frustum behind it, in one view without shadows: the resident cull sizes its outputs for the fragments that survive
+	/// the frustum, not the full plan, and draws the pixels each call culling its own does. Turning the camera round, so the
+	/// fragments behind show, keeps that.
+	/// </summary>
+	[TestMethod]
+	public void ResidentCullReservesOutputsForFrustumSurvivorsOnly()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
+		RequireGpuDrivenDepth( backend );
+		RequireCountedDraws( backend );
+
+		if ( backend.ResidentCullShader is null ) Missing.Content( "borealis_resident_cull_cs isn't compiled" );
+
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var system = new RenderSystem { ParallelRecording = false };
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Resident cull reserve test" );
+
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Vector3( 0.5f, 0.35f, -0.8f ).Normal;
+			world.Lighting.SunColor = new Color( 1.25f, 1.15f, 1.0f );
+			world.Lighting.AmbientColor = new Color( 0.12f, 0.15f, 0.2f, 1 );
+			world.Lighting.SunShadowCascades = 0;
+
+			// 40 boxes ahead of the camera (x > 0), 1200 behind it (x < -1000)
+			var centres = new List<Vector3>();
+			for ( int i = 0; i < 40; i++ ) centres.Add( new Vector3( 100 + i % 8 * 30, i / 8 * 40 - 80, 40 ) );
+			for ( int i = 0; i < 1200; i++ ) centres.Add( new Vector3( -1000 - i % 40 * 40, i / 40 * 40 - 600, 40 ) );
+
+			var vertices = new List<MeshVertex>();
+			var indices = new List<uint>();
+			var fragments = new AggregateObject.FragmentDraw[centres.Count];
+			for ( int b = 0; b < centres.Count; b++ )
+			{
+				var firstIndex = indices.Count;
+				Box( vertices, indices, centres[b], 8 );
+				fragments[b] = new AggregateObject.FragmentDraw
+				{
+					Transform = Matrix3x4.Identity,
+					BoundsMin = centres[b] - 8,
+					BoundsMax = centres[b] + 8,
+					DrawTint = Vector3.One,
+					Args = new GpuBuffer.IndirectDrawIndexedArguments { IndexCount = (uint)(indices.Count - firstIndex), InstanceCount = 1, FirstIndex = (uint)firstIndex, BaseVertex = 0, FirstInstance = (uint)b },
+				};
+			}
+
+			var material = backend.CreateMaterial( "Resident cull reserve boxes", new Color( 0.5f, 0.6f, 0.4f ) );
+			var mesh = BackendMesh.Create( backend, vertices.ToArray(), indices.ToArray(), material, "Resident cull reserve boxes" );
+			world.Add( new AggregateObject( mesh, fragments ) { IsStatic = true } );
+
+			var view = new RenderView { Name = "Resident cull reserve test", FieldOfView = 70, ZNear = 4, ZFar = 4000, ClearColor = new Color( 0.3f, 0.4f, 0.5f ), Viewport = new Rect( 0, 0, Width, Height ) };
+			view.Position = new Vector3( -400, 0, 200 );
+
+			byte[] Frame( bool cull )
+			{
+				backend.GpuDrivenResidentCull = cull;
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				system.Render( world, view, target );
+				Device.WaitIdle();
+				var (texture, layout) = BackendDevice.Unwrap( target.Color );
+				var pixels = ReadBack( texture, layout );
+				BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+				return pixels;
+			}
+
+			// Each call culling its own until its plans are kept, then the resident cull until calls draw from it and its outputs settle
+			byte[] Both( string facing )
+			{
+				// Neither GPU path is an independent reference: both size their output from the same clusters.
+				backend.GpuDriven = false;
+				var reference = Frame( false );
+				backend.GpuDriven = true;
+				for ( int i = 0; i < 3; i++ ) Frame( false );
+				var own = Frame( false );
+				Assert.AreEqual( 0, Different( reference, own ), $"{facing}: per-call culling draws the CPU-driven pixels" );
+				var calls = backend.ResidentCullCalls;
+				for ( int i = 0; i < 4 && backend.ResidentCullCalls == calls; i++ ) Frame( true );
+				Frame( true );
+				var culled = Frame( true );
+				Assert.IsTrue( backend.ResidentCullCalls > calls, $"{facing}: calls drew from the resident cull" );
+				Assert.AreEqual( 0, Different( own, culled ), $"{facing}: the resident cull draws what each call culling its own does" );
+				return own;
+			}
+
+			view.Rotation = Rotation.LookAt( new Vector3( 1, 0, -0.15f ) );
+			var ahead = Both( "ahead" );
+			Assert.IsTrue( backend.ResidentCulls.InputFragments > 1024, $"the plan holds more than 1024 fragments ({backend.ResidentCulls.InputFragments})" );
+			var reserved = backend.ResidentCulls.ReservedFragments;
+			Assert.IsTrue( reserved > 0 && reserved < backend.ResidentCulls.InputFragments / 2,
+				$"outputs are sized for the frustum's survivors ({reserved} of {backend.ResidentCulls.InputFragments})" );
+
+			view.Rotation = Rotation.LookAt( new Vector3( -1, 0, -0.15f ) );
+			var behind = Both( "reversed" );
+			Assert.IsTrue( backend.ResidentCulls.ReservedFragments > reserved, "turning around grows the same plan's output" );
+			Assert.IsTrue( Different( ahead, behind ) > 0, "the two directions show different boxes" );
+
+			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
 	/// <see cref="BackendDevice.MergedMarks"/>: the resident prepass leaves its ids for the main view's own batches
 	/// (a box moved every frame) to mark, in the main view and in its 3D skybox, which keeps its visibility passes. Merged and separate marks
 	/// produce the same pixels, single-sampled and multisampled, serial and on workers, and with normals from the ids.
@@ -3107,6 +3217,49 @@ public class GpuDrivenTests : RenderGpuTest
 		var resumed = tables.Allocate( 1024 );
 		Assert.IsTrue( Device.IsAlive( resumed.Buffer ) );
 		Assert.AreEqual( 1, tables.FrameChunks );
+		Device.WaitIdle();
+	}
+
+	[TestMethod]
+	public void LargeCullChunksGrowWithoutKeepingEverySize()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		const int MiB = 1 << 20;
+		tables.BeginFrame();
+		var ordinary = tables.AllocateDeviceCull( 4 * MiB );
+		Assert.AreEqual( 4L * MiB, Device.SizeOf( ordinary.Buffer ) );
+		var first = tables.AllocateDeviceCull( 8 * MiB + 1 );
+		Assert.AreEqual( 9L * MiB, Device.SizeOf( first.Buffer ) );
+
+		for ( int i = 0; i < tables.FrameSlots; i++ ) tables.BeginFrame();
+		Assert.AreEqual( first.Buffer, tables.AllocateDeviceCull( 9 * MiB ).Buffer );
+		for ( int i = 0; i < tables.FrameSlots; i++ ) tables.BeginFrame();
+		var grown = tables.AllocateDeviceCull( 10 * MiB );
+		Assert.AreEqual( 10L * MiB, Device.SizeOf( grown.Buffer ) );
+		Assert.IsFalse( Device.IsAlive( first.Buffer ), "the smaller spare was replaced" );
+		var second = tables.AllocateDeviceCull( 5 * MiB );
+		Assert.AreNotEqual( grown.Buffer, second.Buffer );
+		Assert.IsTrue( Device.IsAlive( grown.Buffer ), "both regions are in use this frame" );
+		Device.WaitIdle();
+	}
+
+	[TestMethod]
+	public void SmallerCullsReleaseASpikeBuffer()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		tables.BeginFrame();
+		var spike = tables.AllocateDeviceCull( 16 << 20 );
+		for ( int i = 0; i < 30 * tables.FrameSlots; i++ )
+		{
+			tables.BeginFrame();
+			tables.AllocateDeviceCull( 3 << 20 );
+			tables.AllocateDeviceCull( 5 << 20 );
+		}
+
+		Assert.IsFalse( Device.IsAlive( spike.Buffer ) );
+		Assert.AreEqual( 2 * tables.FrameSlots, tables.FrameChunks );
 		Device.WaitIdle();
 	}
 
