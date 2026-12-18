@@ -22,6 +22,9 @@ public readonly record struct GpuCrashSummary( string FailingCall, string FaultT
 /// </summary>
 public sealed class GpuCrashReport
 {
+	internal Device.BreadcrumbOutcome Progress { get; init; }
+	internal ulong? FaultedShaderHash { get; init; }
+
 	/// <summary>The whole report, the conclusion included, as native logged it and sent it in its <c>gpu_crash</c> breadcrumb.</summary>
 	public string Diagnostics { get; init; }
 
@@ -147,8 +150,13 @@ public sealed unsafe partial class Device
 		reporter.SetTag( "gpu_crash_call", summary.FailingCall );
 		reporter.SetTag( "gpu_crash_frame", lostFrame.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
 		reporter.SetTag( "gpu_crash_queue", LostQueueName );
+		reporter.SetTag( "gpu_crash_progress", report.Progress.ToString() );
+		ReportQueueProgress( reporter, graphicsQueue );
+		if ( computeQueue != graphicsQueue ) ReportQueueProgress( reporter, computeQueue );
 		reporter.SetTag( "gpu_crash_fault", fault );
 		reporter.SetTag( "gpu_crash_shader", shader );
+		reporter.SetTag( "gpu_crash_shader_match", report.FaultedShaderHash.HasValue ? "faulted_warp" : shader is null ? "none" : "candidate" );
+		reporter.SetTag( "gpu_crash_shader_hash", report.FaultedShaderHash?.ToString( "x16" ) );
 		if ( shader is not null ) reporter.SetTag( "gpu_crash_shader_source", shaderSource?.Invoke( shader ) );
 		reporter.SetTag( "gpu_vram_over_budget", summary.VramOverBudget ? "yes" : summary.VramNearBudget ? "near" : "no" );
 
@@ -161,6 +169,18 @@ public sealed unsafe partial class Device
 		else reporter.SetFingerprint( "gpu_crash", fault, summary.FailingCall );
 
 		reporter.Send( $"GPU crash: {summary.FailingCall} -> {lostResult ?? "unknown"} ({fault})", report: report );
+	}
+
+	// Never query the driver after loss. Its timeline may have jumped to UINT64_MAX.
+	static void ReportQueueProgress( ICrashReporter reporter, DeviceQueue queue )
+	{
+		var prefix = queue.Type == QueueType.Compute ? "gpu_compute" : "gpu_graphics";
+		var completed = queue.CompletedSeen;
+		var flushed = Volatile.Read( ref queue.Flushed );
+		var submitted = queue.Submitted;
+		reporter.SetTag( $"{prefix}_completed", completed.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
+		reporter.SetTag( $"{prefix}_outstanding", (flushed - Math.Min( flushed, completed )).ToString( System.Globalization.CultureInfo.InvariantCulture ) );
+		reporter.SetTag( $"{prefix}_held", (submitted - Math.Min( submitted, flushed )).ToString( System.Globalization.CultureInfo.InvariantCulture ) );
 	}
 
 	/// <summary>Everything the device knows about its loss, in native's report's order. Reads only host memory and instance-level queries.</summary>
@@ -189,14 +209,20 @@ public sealed unsafe partial class Device
 
 		// Aftermath's dump comes on a driver thread some time after the loss is seen, so the report waits for it or it never names a shader
 		string shader = null;
+		ulong? faultedHash = null;
 		string dumpPath = null, jsonPath = null;
 		if ( aftermath is { } nv )
 		{
 			nv.WaitForCrashDump();
-			var blamed = nv.CrashShaderNames();
+			var blamed = nv.CrashShaderNames( out faultedHash, out var faultedName );
+			if ( faultedHash is { } hash )
+			{
+				shader = faultedName;
+				text.Append( $"Faulted warp: {shader ?? "unknown shader"}, Aftermath hash 0x{hash:x16}\n" );
+			}
+			else if ( blamed.Count > 0 ) shader = blamed[0];
 			if ( blamed.Count > 0 )
 			{
-				shader = blamed[0];
 				text.Append( "Potentially faulting shaders:\n" );
 				for ( int i = 0; i < blamed.Count; i++ ) text.Append( $"  [{i}] {blamed[i]}\n" );
 			}
@@ -272,6 +298,8 @@ public sealed unsafe partial class Device
 		return new GpuCrashReport
 		{
 			Diagnostics = text.ToString(),
+			Progress = outcome,
+			FaultedShaderHash = faultedHash,
 			DeviceFaultPath = faultPath,
 			AftermathPath = dumpPath,
 			AftermathJsonPath = jsonPath,

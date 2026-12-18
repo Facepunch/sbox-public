@@ -1290,7 +1290,7 @@ public sealed unsafe partial class Device
 		};
 
 		ulong pipeline;
-		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name})" );
+		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name},{DescribeStage( "compute", info.Shader, info.Entry, info.Constants )})" );
 		return pipeline;
 	}
 

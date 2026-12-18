@@ -68,6 +68,57 @@ public class CrashReportTests
 		}
 	}
 
+	[TestMethod]
+	public void OnlyFaultedWarpsIdentifyTheShader()
+	{
+		var names = new Dictionary<string, ulong>();
+		var faulted = Aftermath.ReadShaderInfo( """
+			[{"Shader infos":{"Info":{"Shader name":"fragment_01","Shader hash":18446744073709551614}}},
+			 {"Faulted Warps":[]},{"Other Warps":[{"Shader GPU PC Address":"fragment_01 @ 0x100"}]}]
+			""", names );
+		Assert.IsNull( faulted );
+		Assert.AreEqual( ulong.MaxValue - 1, names["fragment_01"] );
+		faulted = Aftermath.ReadShaderInfo( """[{"Faulted Warps":[{"Shader GPU PC Address":"fragment_01 @ 0x100"}]}]""", names );
+		Assert.AreEqual( "fragment_01", faulted );
+	}
+
+	[TestMethod]
+	[Timeout( 60_000 )]
+	public void RefusedFlushReportsOnceAndCanBeRetried()
+	{
+		WithDevice( ( device, reporter ) =>
+		{
+			var point = device.SubmitLater( device.BeginCommandList( QueueType.Graphics, "Probe face" ) );
+			device.FailSubmitsForTests = Borealis.Vulkan.Bindings.VkResult.ErrorOutOfDeviceMemory;
+			try
+			{
+				for ( int i = 0; i < 2; i++ )
+					Assert.ThrowsException<GpuException>( () => device.Flush() );
+			}
+			finally { device.FailSubmitsForTests = Borealis.Vulkan.Bindings.VkResult.Success; }
+
+			var detail = reporter.Breadcrumbs.Single( b => b.Category == "gpu_submit" ).Text;
+			StringAssert.Contains( detail, "Probe face" );
+			StringAssert.Contains( detail, "ErrorOutOfDeviceMemory" );
+			StringAssert.Contains( detail, "MiB reserved" );
+			Assert.IsFalse( device.IsLost );
+			device.Flush();
+			device.Wait( point );
+			Assert.IsTrue( device.IsComplete( point ) );
+
+			var next = device.SubmitLater( device.BeginCommandList( QueueType.Graphics, "Next face" ) );
+			device.FailSubmitsForTests = Borealis.Vulkan.Bindings.VkResult.ErrorOutOfHostMemory;
+			try { Assert.ThrowsException<GpuException>( () => device.Flush() ); }
+			finally { device.FailSubmitsForTests = Borealis.Vulkan.Bindings.VkResult.Success; }
+			var reports = reporter.Breadcrumbs.Where( b => b.Category == "gpu_submit" ).ToArray();
+			Assert.AreEqual( 2, reports.Length );
+			StringAssert.Contains( reports[1].Text, "Next face" );
+			StringAssert.Contains( reports[1].Text, "ErrorOutOfHostMemory" );
+			device.Flush();
+			device.Wait( next );
+		} );
+	}
+
 	/// <summary>
 	/// A device lost in <c>vkQueueSubmit2</c> sends native's report once: one <c>gpu_crash</c> breadcrumb with the report
 	/// (its sections and conclusion), the <c>gpu_crash_*</c>, <c>gpu_vram_over_budget</c> and bindless ring tags, and the
@@ -82,12 +133,20 @@ public class CrashReportTests
 			Assert.AreEqual( Device.VendorTag( device.Adapter.VendorId ), reporter.Tag( "gpu_vendor" ) );
 
 			device.Wait( device.Submit( device.BeginCommandList( QueueType.Graphics, "Finished list" ) ) );
+			var completed = device.LastSubmitted( QueueType.Graphics ).Value;
+			device.SubmitLater( device.BeginCommandList( QueueType.Graphics, "Held list" ) );
 			device.MarkLost( "Lost on purpose", call: "vkQueueSubmit2 (3 lists)", result: "VK_ERROR_DEVICE_LOST", queue: QueueType.Compute );
 			var report = device.ReportLoss( shader => "core" );
 
 			Assert.AreSame( report, reporter.Report );
 			Assert.AreEqual( device.FrameNumber.ToString(), reporter.Tag( "gpu_crash_frame" ) );
 			Assert.AreEqual( "compute", reporter.Tag( "gpu_crash_queue" ) );
+			Assert.AreEqual( "0", reporter.Tag( "gpu_graphics_outstanding" ) );
+			Assert.AreEqual( "1", reporter.Tag( "gpu_graphics_held" ) );
+			Assert.AreEqual( completed.ToString(), reporter.Tag( "gpu_graphics_completed" ) );
+			Assert.IsNotNull( reporter.Tag( "gpu_crash_progress" ) );
+			Assert.AreEqual( "none", reporter.Tag( "gpu_crash_shader_match" ) );
+			Assert.IsNull( reporter.Tag( "gpu_crash_shader_hash" ) );
 			StringAssert.Contains( report.Diagnostics, "queue: compute" );
 			Assert.AreEqual( "vkQueueSubmit2", report.Summary.FailingCall );
 			Assert.AreEqual( "vkQueueSubmit2", reporter.Tag( "gpu_crash_call" ) );
