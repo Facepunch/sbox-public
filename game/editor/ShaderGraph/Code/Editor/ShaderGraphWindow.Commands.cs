@@ -493,7 +493,7 @@ public sealed partial class ShaderGraphWindow
 			if ( !Directory.Exists( $"{assetsPath}/shaders" ) )
 				Directory.CreateDirectory( $"{assetsPath}/shaders" );
 
-			var path = await window.PickSaveFile( $"{assetsPath}/shaders/untitled", $"Shader graph (*{extension})|{extension[1..]}" );
+			var path = await window.PickSaveFile( $"{assetsPath}/shaders/untitled", $"ShaderGraph (*{extension})|{extension[1..]}" );
 			if ( string.IsNullOrEmpty( path ) || closing ) return;
 			if ( !Path.HasExtension( path ) ) path += extension;
 			path = GraphAssets.Resolve( path, projectOnly: false );
