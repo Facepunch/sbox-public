@@ -149,8 +149,9 @@ partial class PolygonMesh
 		if ( _subdivisionLevels is null ) return;
 
 		int count = 0;
-		foreach ( var (face, _) in _meshFaces )
+		foreach ( var face in Topology.FaceHandles )
 		{
+			if ( !TryGetFaceMesh( face, out _ ) ) continue;
 			int level = GetSubdivisionLevel( face );
 			if ( level > 0 ) count += GridFor( face, level ).QuadCount;
 		}
@@ -159,8 +160,9 @@ partial class PolygonMesh
 		using var lines = new PooledSpan<int>( count * 4 );
 		var indices = lines.Span;
 		int next = 0;
-		foreach ( var (face, range) in _meshFaces )
+		foreach ( var face in Topology.FaceHandles )
 		{
+			if ( !TryGetFaceMesh( face, out var range ) ) continue;
 			int level = GetSubdivisionLevel( face );
 			if ( level == 0 ) continue;
 			var grid = GridFor( face, level );

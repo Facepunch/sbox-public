@@ -44,7 +44,7 @@ partial class PolygonMesh
 		}
 		finally
 		{
-			_faceNormalCache.Clear();
+			_faceNormalCache = null;
 		}
 
 		var baked = new List<BakedSubmesh>( groups.Count );
