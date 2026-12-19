@@ -607,6 +607,114 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// Resident instances whose placements change every frame, as clutter's do while it streams in, beside resident
+	/// aggregates: the first change plans the aggregates once without the instances, the changes after it plan nothing, and
+	/// the instances are drawn as the views' own batches meanwhile, as the whole list's plan draws them once they stay put.
+	/// </summary>
+	[TestMethod]
+	public void InstancesChangedEveryFrameKeepTheAggregatesPlans()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
+		RequireGpuDrivenDepth( backend );
+		RequireCountedDraws( backend );
+
+		var previousHost = RenderHost.Current;
+		var settleFrames = Borealis.Features.AggregateRenderFeature.SettleFrames;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			Borealis.Features.AggregateRenderFeature.SettleFrames = 4;
+			using var system = new RenderSystem { ParallelRecording = false };
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "GPU-driven patched instances test" );
+
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Vector3( 0.5f, 0.35f, -0.8f ).Normal;
+			world.Lighting.SunColor = new Color( 1.25f, 1.15f, 1.0f );
+			world.Lighting.AmbientColor = new Color( 0.12f, 0.15f, 0.2f, 1 );
+			world.Lighting.SunShadowCascades = 2;
+
+			for ( int row = 0; row < Rows; row++ )
+			{
+				var (mesh, fragments) = Boxes( backend, backend.CreateMaterial( $"Patched boxes {row}", new Color( 0.3f + row * 0.2f, 0.6f, 0.4f ) ), row * 120 - 120 );
+				world.Add( new AggregateObject( mesh, fragments ) { IsStatic = true } );
+			}
+
+			var vertices = new List<MeshVertex>();
+			var indices = new List<uint>();
+			Box( vertices, indices, Vector3.Zero, 10 );
+			var single = BackendMesh.Create( backend, vertices.ToArray(), indices.ToArray(), backend.CreateMaterial( "Patched instances", new Color( 0.9f, 0.3f, 0.2f ) ), "Patched instance box" );
+			var instances = new InstancedMeshObject { Mesh = new RenderMesh( single.Geometry, single.Bounds, [[single.Draws[0]]] ), IsStatic = true };
+			Transform[] Placements( float shift ) => new[] { -160, -80, 0, 80, 160 }.Select( y => new Transform( new Vector3( 60, y + shift, 40 ) ) ).ToArray();
+			instances.SetInstances( Placements( 0 ), default );
+			world.Add( instances );
+
+			var view = new RenderView { Name = "GPU-driven patched instances test", FieldOfView = 70, ZNear = 4, ZFar = 4000, ClearColor = new Color( 0.3f, 0.4f, 0.5f ), Viewport = new Rect( 0, 0, Width, Height ) };
+			view.Position = new Vector3( -500, -300, 300 );
+			view.Rotation = Rotation.LookAt( -view.Position.WithZ( view.Position.z - 40 ) );
+
+			byte[] Frame( bool resident )
+			{
+				backend.GpuDrivenResident = resident;
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				system.Render( world, view, target );
+				Device.WaitIdle();
+				var (texture, layout) = BackendDevice.Unwrap( target.Color );
+				var pixels = ReadBack( texture, layout );
+				BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+				return pixels;
+			}
+
+			// What the views' own batches draw, then resident until the whole list draws from a plan
+			Frame( false );
+			var own = Frame( false );
+			var feature = system.GetFeature<Borealis.Features.AggregateRenderFeature>();
+			var hits = backend.GpuDrivenPlanHits;
+			byte[] resident = null;
+			for ( int i = 0; i < 8 && backend.GpuDrivenPlanHits == hits; i++ ) resident = Frame( true );
+			Assert.IsTrue( backend.GpuDrivenPlanHits > hits, "a call drawn from a plan" );
+			Assert.IsTrue( feature.ResidentFor( system.MainPass ) is { MeshGroups.Count: > 0 }, "the instances draw resident" );
+			Assert.AreEqual( 0, Different( own, resident ), "resident draws what the views' own batches do" );
+
+			// Placements changed every frame, back where they were on the last
+			var patches = feature.InstancedPatches;
+			long builds = 0;
+			for ( int i = 0; i < 6; i++ )
+			{
+				instances.SetInstances( Placements( i % 2 == 0 ? 15 : 0 ), default );
+				hits = backend.GpuDrivenPlanHits;
+				Frame( true );
+				if ( i == 1 ) builds = backend.GpuDrivenPlanBuilds;
+				if ( i >= 2 ) Assert.IsTrue( backend.GpuDrivenPlanHits > hits, $"change {i}: the aggregates drawn from their plan" );
+			}
+
+			Assert.IsTrue( feature.InstancedPatches > patches, "the changes patched the lists" );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "the changes after the first planned nothing again" );
+
+			// Before they settle: the instances drawn as the views' own batches
+			var churning = Frame( true );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "still unsettled, nothing planned" );
+
+			// Put for longer than they take to settle: the whole list planned again, once
+			for ( int i = 0; i < Borealis.Features.AggregateRenderFeature.SettleFrames + 2; i++ ) Frame( true );
+			Assert.IsTrue( backend.GpuDrivenPlanBuilds > builds, "settled, the whole list planned again" );
+			builds = backend.GpuDrivenPlanBuilds;
+			hits = backend.GpuDrivenPlanHits;
+			var settled = Frame( true );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "settled, a frame like the last makes no plan" );
+			Assert.IsTrue( backend.GpuDrivenPlanHits > hits, "settled, drawn from a plan" );
+			Assert.AreEqual( 0, Different( churning, settled ), "unsettled, the instances drew what the whole list's plan draws" );
+			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			Borealis.Features.AggregateRenderFeature.SettleFrames = settleFrames;
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
 	/// Resident aggregates in a Slang surface whose render state turns alpha test on (the material's own
 	/// <see cref="SurfaceMaterial.AlphaTest"/> off), and in one whose render state blends, draw from kept plans: a frame
 	/// like the last makes no plan, and the pixels are those of the views' own batches.

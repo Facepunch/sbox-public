@@ -36,6 +36,12 @@ internal sealed partial class AggregateRenderFeature
 
 		public int Version;
 
+		/// <summary>
+		/// <see cref="Version"/> of its batches before <see cref="InstancedDeviceFrom"/>, which <see cref="PatchInstanced"/>
+		/// leaves alone: the device's plans of only those survive a patch (<see cref="PlanOf"/>).
+		/// </summary>
+		public int PlanVersion;
+
 		/// <summary>Triangles and fragments of all its batches, for the stats.</summary>
 		public long Triangles;
 		public int Fragments;
@@ -432,6 +438,19 @@ internal sealed partial class AggregateRenderFeature
 	/// <summary>Resident list selected during preparation, or null.</summary>
 	internal ResidentList ResidentFor( ViewPass pass ) => pass.State<Batches>( this ).Resident;
 
+	// The frame instanced placements last changed (PatchInstanced), and whether that's within SettleFrames of this one.
+	// Not int.MinValue, so the frame minus it can't overflow
+	int instancedPatchFrame = int.MinValue / 2;
+	bool instancedChurning;
+
+	/// <summary>
+	/// The version and leading batches of a list its device plans cover. Each patch of the instanced groups (clutter adding
+	/// a tile's placements while it streams in) replaces them, and a plan of the whole list is made again from scratch, so
+	/// while they keep changing the plans leave them out and the views draw them as their own batches. Once they have stayed
+	/// put for <see cref="SettleFrames"/>, the whole list is planned again.
+	/// </summary>
+	internal (int Version, int Batches) PlanOf( ResidentList list ) => instancedChurning ? (list.PlanVersion, list.InstancedDeviceFrom) : (list.Version, list.DeviceCount);
+
 	/// <summary>
 	/// Resolve residency once per view and frame. Either feature can prepare first.
 	/// </summary>
@@ -507,7 +526,8 @@ internal sealed partial class AggregateRenderFeature
 			foreach ( var pass in residentViews )
 			{
 				if ( pass.State<Batches>( this ).Resident is not { } list ) continue;
-				into.Add( CullFor( pass, true, list, list.Version, list.DeviceCount ) );
+				var (version, batches) = PlanOf( list );
+				into.Add( CullFor( pass, true, list, version, batches ) );
 			}
 		}
 	}
@@ -562,6 +582,7 @@ internal sealed partial class AggregateRenderFeature
 		}
 
 		var animatedCasters = RenderHost.Current?.Shadows.AnimatedCasters ?? true;
+		instancedChurning = transforms.Generation - instancedPatchFrame < SettleFrames;
 
 		var sameWorld = ReferenceEquals( world, residentWorld ) && meshesWanted == residentMeshes && overlaysWanted == residentOverlays && volumesKey == residentVolumesKey
 			&& !meshesLeftChanged && !overlaysStale && !settled && programs == residentPrograms && animatedCasters == residentAnimatedCasters;
@@ -707,7 +728,7 @@ internal sealed partial class AggregateRenderFeature
 		if ( changed ) DropResidentLists();
 		else
 		{
-			if ( instancedChanged ) PatchInstanced();
+			if ( instancedChanged ) PatchInstanced( transforms.Generation );
 			if ( settling ) DropSettledLists();
 			else if ( allKept && !instancedChanged ) KeepQuiet( world, transforms, firstInstance );
 		}
@@ -720,11 +741,14 @@ internal sealed partial class AggregateRenderFeature
 	int patchedVersion;
 
 	/// <summary>
-	/// Rebuild the instanced suffix of each list and retain unchanged owners. A new list version invalidates device
-	/// plans and view membership marks.
+	/// Rebuild the instanced suffix of each list and retain unchanged owners. A new list version invalidates view membership
+	/// marks and the device's plans of the whole list; those of the batches before the suffix are kept (<see cref="PlanOf"/>).
 	/// </summary>
-	void PatchInstanced()
+	void PatchInstanced( int frame )
 	{
+		// The first patch of a run makes the plans once without the instanced groups; the patches after it keep them
+		instancedPatchFrame = frame;
+		instancedChurning = true;
 		foreach ( var ((casters, mask), list) in residentLists )
 		{
 			lock ( list )
@@ -1409,7 +1433,7 @@ internal sealed partial class AggregateRenderFeature
 		if ( residentLists.TryGetValue( (casters, mask), out var list ) ) return list;
 
 		using var zone = Zones.ResidentLists.Start();
-		list = new ResidentList { Version = residentVersion };
+		list = new ResidentList { Version = residentVersion, PlanVersion = residentVersion };
 		listedVersion = residentVersion;
 		if ( list.Holds.Length < residentWorld.Count ) list.Holds = new bool[residentWorld.Count];
 		var settles = Settles( casters );
