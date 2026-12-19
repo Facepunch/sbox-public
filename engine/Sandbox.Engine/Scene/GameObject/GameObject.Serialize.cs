@@ -570,6 +570,16 @@ public partial class GameObject
 					// A network refresh only reaches the components of the object it names
 					if ( options.IsNetworkRefresh && !options.FromHost && c is not null && c.GameObject != this )
 						continue;
+
+					// The component with this id was replaced by one of another type (e.g. "Replace Component"),
+					// so the existing one can't be reused. Destroy it now to free its id for the new component.
+					// Only for local (prefab/editor) refreshes of our own components - network refreshes must not
+					// destroy or create components through this path.
+					if ( !options.IsNetworkRefresh && c is not null && c.GameObject == this && c.GetType() != componentType.TargetType )
+					{
+						c.Destroy();
+						c = null;
+					}
 				}
 
 				// Components should be created disabled, and then enabled in deserialize
