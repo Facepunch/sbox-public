@@ -255,8 +255,16 @@ public partial class GameTransform
 		tx.Rotation = _rotationBuffer?.IsEmpty == false ? _rotationBuffer.QueryAndCull( now, cullBefore ).Rotation : _targetLocal.Rotation;
 		tx.Scale = _scaleBuffer?.IsEmpty == false ? _scaleBuffer.QueryAndCull( now, cullBefore ).Value : _targetLocal.Scale;
 
+		// Entries outlive the end of the move until they're culled, so most frames near the end
+		// produce the same pose. Exact comparison so tiny per-frame steps still propagate.
+		var changed = !tx.Position.Equals( _interpolatedLocal.Position )
+			|| !tx.Rotation.Equals( _interpolatedLocal.Rotation )
+			|| !tx.Scale.Equals( _interpolatedLocal.Scale );
+
 		_interpolatedLocal = tx;
-		TransformChanged( true );
+
+		if ( changed )
+			TransformChanged( true );
 
 		if ( (_positionBuffer?.IsEmpty ?? true) && (_rotationBuffer?.IsEmpty ?? true) && (_scaleBuffer?.IsEmpty ?? true) )
 		{
