@@ -17,6 +17,7 @@ public partial class PanelRenderTreeBuilder : Microsoft.AspNetCore.Components.Re
 		CurrentScope.Sequence = sequence;
 		CurrentScope.Loop = loop;
 		CurrentScope.ChildIndex = 0;
+		CurrentScope.TextApplied = false;
 
 		// Split so a null key doesn't box the loop index
 		CurrentScope.Hash = key is null
@@ -27,6 +28,7 @@ public partial class PanelRenderTreeBuilder : Microsoft.AspNetCore.Components.Re
 	void PopScope()
 	{
 		contentBuilder.Clear();
+		hasPendingContent = false;
 		CurrentScope = stack.Pop();
 	}
 
@@ -38,5 +40,10 @@ public partial class PanelRenderTreeBuilder : Microsoft.AspNetCore.Components.Re
 		public Block Block { get; set; }
 		public int ChildIndex { get; set; }
 		public int Hash { get; set; }
+
+		/// <summary>
+		/// True once text content has been applied directly to this scope's label element during the current render.
+		/// </summary>
+		public bool TextApplied { get; set; }
 	}
 }
