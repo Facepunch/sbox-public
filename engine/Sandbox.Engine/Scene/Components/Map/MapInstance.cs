@@ -203,22 +203,53 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	{
 		base.OnUpdate();
 
+		// OnLoad is still choosing between the launch map and the configured MapName - a scene loaded without the
+		// loading flow ticks while it does, and reloading the unchanged configured map here would cancel the launch
+		// map. A MapName set since then is a new request, and loads as usual - as does every change after one,
+		// including a change back to the configured map.
+		if ( choosingMap && !replacementStarted && MapName == choosingFrom )
+			return;
+
 		if ( loadedMapName != MapName )
 		{
+			if ( choosingMap ) replacementStarted = true;
 			_ = LoadMapAsync( MapName, null );
 		}
 	}
 
+	bool choosingMap;
+	string choosingFrom;
+	bool replacementStarted;
+
 	async Task<bool> LoadMapAsync( LoadingContext context )
 	{
-		var launch = LaunchArguments.Map;
-		if ( UseMapFromLaunch && !ContentComesFromSnapshot && !string.IsNullOrWhiteSpace( launch ) && await LoadMapAsync( launch, context ) )
+		var configured = MapName;
+		choosingMap = true;
+		choosingFrom = configured;
+		replacementStarted = false;
+		try
 		{
-			MapName = launch;
-			return true;
-		}
+			var launch = LaunchArguments.Map;
+			if ( UseMapFromLaunch && !ContentComesFromSnapshot && !string.IsNullOrWhiteSpace( launch ) && await LoadMapAsync( launch, context ) )
+			{
+				// Only take the launch map's name if nothing asked for another map meanwhile
+				if ( !replacementStarted && MapName == configured ) MapName = launch;
+				return true;
+			}
 
-		return Active && !string.IsNullOrWhiteSpace( MapName ) && await LoadMapAsync( MapName, context );
+			// OnUpdate already started loading a MapName set while the launch map loaded - that load is its own
+			if ( replacementStarted )
+				return true;
+
+			// Otherwise fall back to MapName, whatever it is now
+			return Active && !string.IsNullOrWhiteSpace( MapName ) && await LoadMapAsync( MapName, context );
+		}
+		finally
+		{
+			choosingMap = false;
+			choosingFrom = null;
+			replacementStarted = false;
+		}
 	}
 
 	async Task<bool> LoadMapAsync( string mapName, LoadingContext context )
