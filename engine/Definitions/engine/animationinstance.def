@@ -104,6 +104,7 @@ native class CModelAnimationInstance as NativeEngine.ModelAnimationInstance
 	float DirectPlayback_GetSequenceDuration();
 
 	bool SBox_GetAttachment( StringToken name, bool worldspace, cref out Transform tx );
+	bool GetLocalAttachments( int count, void* names, void* transforms );
 
 	void SetShouldUseAnimGraph( bool bEnabled );
 	bool GetShouldUseAnimGraph();

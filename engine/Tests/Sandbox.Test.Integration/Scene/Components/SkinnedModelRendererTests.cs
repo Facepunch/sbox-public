@@ -784,6 +784,36 @@ public class SkinnedRendererTest
 		scene.ProcessDeletes();
 	}
 
+	[TestMethod]
+	public void BatchedLocalAttachmentsFollowNamesAndOrder()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var renderer = CreateHumanRenderer( scene, out var go );
+			go.WorldTransform = new Transform( new Vector3( 100, 20, 10 ), Rotation.FromYaw( 30 ) );
+			renderer.CreateAttachments = true;
+			scene.GameTick();
+
+			var model = renderer.SceneModel;
+			var names = renderer.Model.Attachments.All.Select( a => a.Name ).Reverse().Append( "HAND_r" ).ToArray();
+			var tokens = names.Select( name => (StringToken)name ).ToArray();
+			var transforms = new Transform[names.Length];
+			Assert.IsTrue( model.GetLocalAttachments( tokens, transforms ) );
+			for ( int i = 0; i < names.Length; i++ )
+				Assert.AreEqual( model.GetAttachment( names[i], false ).Value, transforms[i], names[i] );
+
+			Assert.IsFalse( model.GetLocalAttachments( tokens, transforms.AsSpan( 1 ) ) );
+			tokens[0] = "not_an_attachment";
+			Assert.IsFalse( model.GetLocalAttachments( tokens, transforms ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// GetAttachment resolves the human's authored hand_R attachment near the model in
 	/// world space, returns local space when asked, follows the GameObject when it moves,

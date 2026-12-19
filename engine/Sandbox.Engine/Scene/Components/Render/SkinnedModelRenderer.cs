@@ -628,9 +628,13 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 	/// return true if any transforms have changed.
 	/// </summary>
 	Transform[] _parentSpaceScratch;
+	Transform[] _attachmentScratch;
 
 	bool UpdateGameObjectsFromBones()
 	{
+		if ( boneToGameObject.Count == 0 && attachmentToGameObject.Count == 0 )
+			return false;
+
 		bool transformsChanged = false;
 
 		var mergeTarget = RootBoneMergeTarget;
@@ -639,7 +643,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 		Transform? mergeOffset = mergeTarget.IsValid() ? WorldTransform.ToLocal( mergeTarget.WorldTransform ) : default;
 
 		// Pull every parent-space bone in one interop call rather than one per bone object.
-		var boneCount = Model.IsValid() ? Model.BoneCount : 0;
+		var boneCount = boneToGameObject.Count > 0 && Model.IsValid() ? Model.BoneCount : 0;
 		if ( _parentSpaceScratch is null || _parentSpaceScratch.Length < boneCount )
 			_parentSpaceScratch = new Transform[boneCount];
 		SceneModel.GetParentSpaceBones( _parentSpaceScratch.AsSpan( 0, boneCount ) );
@@ -671,9 +675,19 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 			transformsChanged |= entry.Value.Transform.SetLocalTransformFast( transform );
 		}
 
+		if ( attachmentToGameObject.Count == 0 )
+			return transformsChanged;
+
+		attachmentNames ??= attachmentToGameObject.Keys.Select( x => (StringToken)x.Name ).ToArray();
+		if ( _attachmentScratch is null || _attachmentScratch.Length < attachmentNames.Length )
+			_attachmentScratch = new Transform[attachmentNames.Length];
+
+		// A model reload can temporarily leave old names in the hierarchy. Still update the ones that resolve.
+		var complete = SceneModel.GetLocalAttachments( attachmentNames, _attachmentScratch );
+		var index = 0;
 		foreach ( var entry in attachmentToGameObject )
 		{
-			var transform = SceneModel.GetAttachment( entry.Key.Name, false );
+			var transform = complete ? _attachmentScratch[index++] : SceneModel.GetAttachment( entry.Key.Name, false );
 			if ( !transform.HasValue )
 				continue;
 

@@ -139,6 +139,9 @@ internal readonly unsafe struct SceneModelAnimation
 	internal void DirectPlayback_SetSequenceStartTime( float time ) { if ( HasInstance ) Instance.DirectPlayback_SetSequenceStartTime( time ); }
 	internal float DirectPlayback_GetSequenceDuration() => HasInstance ? Instance.DirectPlayback_GetSequenceDuration() : 0;
 
+	internal bool GetLocalAttachments( int count, IntPtr names, IntPtr transforms ) =>
+		HasInstance && Instance.GetLocalAttachments( count, names, transforms );
+
 	internal bool SBox_GetAttachment( StringToken name, bool worldspace, out Transform tx )
 	{
 		tx = default;
