@@ -250,6 +250,15 @@ internal static partial class SteamNetwork
 		protected void InitHandle( HSteamNetConnection h )
 		{
 			handle = h;
+			UpdateSendRate();
+		}
+
+		private int appliedSendRate;
+
+		private void UpdateSendRate()
+		{
+			if ( IsValid )
+				appliedSendRate = SteamNative.NetworkingSockets.UpdateSendRate( handle, Networking.SendRateBytes, Networking.SendRateSdrBytes, appliedSendRate );
 		}
 
 		public override void Kick( string reason )
@@ -274,6 +283,8 @@ internal static partial class SteamNetwork
 				if ( !timeUntilFetchStats || handle.Id == 0 )
 					return cachedStats;
 
+				// Steam can change routes without reconnecting.
+				UpdateSendRate();
 				cachedStats = SteamNative.NetworkingSockets.GetConnectionStats( Handle ).ForConnection( DisplayName );
 
 				timeUntilFetchStats = 0.5f;
