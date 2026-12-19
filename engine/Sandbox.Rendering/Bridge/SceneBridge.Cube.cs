@@ -47,6 +47,15 @@ internal sealed partial class SceneBridge
 	/// face is in its slice (<see cref="RunCaptureFaceStages"/>); no work after the faces runs other than the filter.
 	/// </summary>
 	public void RenderToCube( SceneCamera camera, Texture cube, in ViewSetup setup, CubemapRendering.GGXFilterType? filter = null )
+		=> RenderToCubeCore( camera, cube, setup, filter, CubemapRendering.CurrentPartialCapture );
+
+	/// <summary>
+	/// Render selected cube faces into <paramref name="cube"/> with optional stale-face parallax reprojection and GGX filtering.
+	/// </summary>
+	public void RenderToCube( SceneCamera camera, Texture cube, in ViewSetup setup, CubemapRendering.GGXFilterType? filter, in CubemapRendering.PartialCaptureOptions partial )
+		=> RenderToCubeCore( camera, cube, setup, filter, partial );
+
+	void RenderToCubeCore( SceneCamera camera, Texture cube, in ViewSetup setup, CubemapRendering.GGXFilterType? filter, CubemapRendering.PartialCaptureOptions? partial )
 	{
 		if ( cube is null || Gpu is null || MirrorContent.Gpu is not { } device ) return;
 
@@ -54,8 +63,31 @@ internal sealed partial class SceneBridge
 		if ( !camera.World.IsValid() ) return;
 		if ( cube.Depth != 6 ) throw new Exception( "Expected a texture with 6 depth slices for RenderToCubeTexture" );
 
+		var faceMask = partial.HasValue ? (partial.Value.FaceMask & 0x3Fu) : 0x3Fu;
+		if ( faceMask == 0 ) return;
+
 		var size = cube.Width;
 		if ( size <= 0 || MirrorContent.CaptureCube( cube ) is not { } target ) return;
+
+		CubeCapture.ReprojectionSetup? reprojection = null;
+		if ( partial is { ReprojectStaleFaces: true } p && faceMask != 0x3Fu )
+		{
+			reprojection = new CubeCapture.ReprojectionSetup
+			{
+				CurrentCubeTransform = p.CurrentCubeTransform,
+				PrevFaceTransforms = new CubeCapture.FaceTransforms
+				{
+					F0 = p.PrevFaceTransforms.F0,
+					F1 = p.PrevFaceTransforms.F1,
+					F2 = p.PrevFaceTransforms.F2,
+					F3 = p.PrevFaceTransforms.F3,
+					F4 = p.PrevFaceTransforms.F4,
+					F5 = p.PrevFaceTransforms.F5,
+				},
+				ProjectionMode = p.Projection == SceneCubemap.ProjectionMode.Box ? 0 : 1,
+				Bounds = p.Bounds
+			};
+		}
 
 		// Captures run first in the engine's frame: its device frame starts before the faces record, not inside one
 		Gpu.FollowFrame();
@@ -86,7 +118,7 @@ internal sealed partial class SceneBridge
 			copy.Rotation = camera.Rotation;
 			copy.World = camera.World;
 			copy.ExcludeTags.SetFrom( camera.ExcludeTags );
-			queuedSpreads.Enqueue( new SpreadCapture( copy, target, capture, view, quality, size, QuickCapture ) );
+			queuedSpreads.Enqueue( new SpreadCapture( copy, target, capture, view, quality, size, QuickCapture, faceMask, reprojection ) );
 			if ( !FacesInDrawing ) ContinueSpreadCapture( SpreadCaptureMs );
 			return;
 		}
@@ -94,8 +126,16 @@ internal sealed partial class SceneBridge
 		// While a loaded scene waits behind its screen for these (BorealisVulkanRenderBackend.Revealing), captures run back to back:
 		// their faces record on workers, as spread faces do once the screen has gone
 		var parallel = !hooked && BorealisVulkanRenderBackend.Revealing is not null;
-		capture.Render( target, ( i, faceTarget ) => RenderCaptureFace( device, camera, view, size, i, faceTarget, parallel ), quality,
-			hooked ? ( i, faceTarget ) => RunCaptureFaceStages( camera, i, faceTarget ) : null );
+		if ( faceMask == 0x3Fu && reprojection is null )
+		{
+			capture.Render( target, ( i, faceTarget ) => RenderCaptureFace( device, camera, view, size, i, faceTarget, parallel ), quality,
+				hooked ? ( i, faceTarget ) => RunCaptureFaceStages( camera, i, faceTarget ) : null );
+		}
+		else
+		{
+			capture.Render( target, ( i, faceTarget ) => RenderCaptureFace( device, camera, view, size, i, faceTarget, parallel ), quality,
+				faceMask, reprojection, hooked ? ( i, faceTarget ) => RunCaptureFaceStages( camera, i, faceTarget ) : null );
+		}
 	}
 
 	// The engine's drawing on a capture face, for a camera's stages (RunCaptureFaceStages)
@@ -163,10 +203,11 @@ internal sealed partial class SceneBridge
 	/// </summary>
 	internal static float QuickSizeCull { get; set; } = 0.03f;
 
-	/// <summary>A capture spread over frames: a copy of its camera, its cube, whether it's quick and the next face to render.</summary>
-	sealed record SpreadCapture( SceneCamera Camera, GpuTexture Target, CubeCapture Capture, ViewSetup View, int? Filter, int Size, bool Quick )
+	/// <summary>A capture spread over frames: a copy of its camera, its cube, whether it's quick, the face bitmask and the next face to render.</summary>
+	sealed record SpreadCapture( SceneCamera Camera, GpuTexture Target, CubeCapture Capture, ViewSetup View, int? Filter, int Size, bool Quick, uint FaceMask, CubeCapture.ReprojectionSetup? Reprojection )
 	{
 		public int Next { get; set; }
+		public int RemainingFaces { get; set; } = System.Numerics.BitOperations.PopCount( FaceMask & 0x3Fu );
 		public bool DeferPipelines { get; set; }
 		public bool RetryAfterBuild { get; set; }
 	}
@@ -200,7 +241,16 @@ internal sealed partial class SceneBridge
 	internal bool CaptureSpread => spread is not null || queuedSpreads.Count > 0;
 
 	/// <summary>The faces the spread captures still have to render: the one under way's and those waiting.</summary>
-	internal int QueuedFaces => (spread is null ? 0 : 6 - spread.Next) + 6 * queuedSpreads.Count;
+	internal int QueuedFaces
+	{
+		get
+		{
+			var count = spread?.RemainingFaces ?? 0;
+			foreach ( var queued in queuedSpreads )
+				count += queued.RemainingFaces;
+			return count;
+		}
+	}
 
 	/// <summary>
 	/// Milliseconds a spread capture's face takes, as the last ones took on average: for the scheduler, to start as many
@@ -318,6 +368,13 @@ internal sealed partial class SceneBridge
 			s.Camera.OnPreRender( new Vector2( s.Size, s.Size ) );
 			while ( s.Next < 6 )
 			{
+				var face = s.Next;
+				if ( (s.FaceMask & (1u << face)) == 0 )
+				{
+					s.Next++;
+					continue;
+				}
+
 				// Full probes can keep their previous cube while a new material's pipeline builds.
 				// A forced drain must finish now so its caller can reuse the face targets.
 				var device = MirrorContent.Gpu;
@@ -326,7 +383,7 @@ internal sealed partial class SceneBridge
 				var standIns = device.CompilingStandInDraws;
 				var pending = device.Passes.PendingAsks;
 				var faceStart = System.Diagnostics.Stopwatch.GetTimestamp();
-				s.Capture.RenderFace( s.Next, renderSpreadFace );
+				s.Capture.RenderFace( face, renderSpreadFace );
 				rendered = true;
 				FaceMs += (System.Diagnostics.Stopwatch.GetElapsedTime( faceStart ).TotalMilliseconds - FaceMs) * 0.1;
 				if ( s.DeferPipelines && (device.Gpu.DeferredPipelines.SkippedDraws != skipped
@@ -343,12 +400,16 @@ internal sealed partial class SceneBridge
 				}
 				s.RetryAfterBuild = false;
 				s.Next++;
+				s.RemainingFaces--;
 				if ( System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalMilliseconds + FaceMs > ms ) break;
 			}
 
-			if ( s.Next < 6 ) break;
+			if ( s.RemainingFaces > 0 ) break;
 			FinishLeftFace();
-			s.Capture.FinishFaces( s.Target, s.Filter );
+			if ( s.FaceMask == 0x3Fu && s.Reprojection is null )
+				s.Capture.FinishFaces( s.Target, s.Filter );
+			else
+				s.Capture.FinishFaces( s.Target, s.Filter, s.FaceMask, s.Reprojection );
 			EndSpreadCapture();
 		}
 	}

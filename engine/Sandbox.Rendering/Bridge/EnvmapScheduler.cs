@@ -358,6 +358,7 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var spreads = spread && SpreadFaces;
 		var isQuick = bridge is not null && spreads && QuickFirstCaptures && !captured.TryGetValue( envmap, out _ );
+		var refiningQuick = !isQuick && quick.TryGetValue( envmap, out _ );
 		if ( bridge is not null )
 		{
 			bridge.SpreadCaptureMs = spreads ? Math.Max( credit, 0 ) : -1;
@@ -366,7 +367,8 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 
 		try
 		{
-			envmap.RenderCubemap();
+			// Initial captures render all 6 faces inside EnvmapProbe; quick refinements also force all 6 faces so no slice stays quick when FacesPerUpdate < 6.
+			envmap.RenderCubemap( forceFullCapture: refiningQuick );
 		}
 		finally
 		{
