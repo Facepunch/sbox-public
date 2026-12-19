@@ -184,7 +184,7 @@ public class SelectorsTest
 		StyleBlock entry = new();
 		Assert.IsTrue( entry.SetSelector( ".a:not(.b)" ) );
 		Assert.AreEqual( "a", entry.Selectors[0].Classes.First() );
-		Assert.AreEqual( "b", entry.Selectors[0].Not.Classes.First() );
+		Assert.AreEqual( "b", entry.Selectors[0].Not[0].Classes.First() );
 		Assert.AreEqual( false, entry.Selectors[0].UniversalSelector );
 	}
 
@@ -194,7 +194,7 @@ public class SelectorsTest
 		StyleBlock entry = new();
 		Assert.IsTrue( entry.SetSelector( ".a:not( .b )" ) );
 		Assert.AreEqual( "a", entry.Selectors[0].Classes.First() );
-		Assert.AreEqual( "b", entry.Selectors[0].Not.Classes.First() );
+		Assert.AreEqual( "b", entry.Selectors[0].Not[0].Classes.First() );
 		Assert.AreEqual( false, entry.Selectors[0].UniversalSelector );
 	}
 
@@ -204,9 +204,31 @@ public class SelectorsTest
 		StyleBlock entry = new();
 		Assert.IsTrue( entry.SetSelector( ".a:not(:hover)" ) );
 		Assert.AreEqual( "a", entry.Selectors[0].Classes.First() );
-		Assert.IsNull( entry.Selectors[0].Not.Classes );
-		Assert.AreEqual( PseudoClass.Hover, entry.Selectors[0].Not.Flags & PseudoClass.Hover );
+		Assert.IsNull( entry.Selectors[0].Not[0].Classes );
+		Assert.AreEqual( PseudoClass.Hover, entry.Selectors[0].Not[0].Flags & PseudoClass.Hover );
 		Assert.AreEqual( false, entry.Selectors[0].UniversalSelector );
+	}
+
+	[TestMethod]
+	public void NotSelectorChained()
+	{
+		StyleBlock entry = new();
+		Assert.IsTrue( entry.SetSelector( ".a:not(.b):not(.c)" ) );
+		Assert.AreEqual( 2, entry.Selectors[0].Not.Count );
+		Assert.AreEqual( "b", entry.Selectors[0].Not[0].Classes.First() );
+		Assert.AreEqual( "c", entry.Selectors[0].Not[1].Classes.First() );
+
+		var selector = StyleParser.ParseSelector( ".a:not(.b):not(.c)" );
+		var panel = new Panel();
+		panel.AddClass( "a" );
+		Assert.IsTrue( selector.Test( panel ) );
+
+		// either one rules it out, not only the last
+		panel.AddClass( "b" );
+		Assert.IsFalse( selector.Test( panel ) );
+		panel.RemoveClass( "b" );
+		panel.AddClass( "c" );
+		Assert.IsFalse( selector.Test( panel ) );
 	}
 
 	[TestMethod]
@@ -335,9 +357,9 @@ public class SelectorsTest
 		Assert.IsTrue( entry.SetSelector( "div:not(:has(.excluded))" ) );
 		Assert.AreEqual( "div", entry.Selectors[0].Element );
 		Assert.IsNotNull( entry.Selectors[0].Not );
-		Assert.IsNotNull( entry.Selectors[0].Not.Has );
-		Assert.AreEqual( 1, entry.Selectors[0].Not.Has.Length );
-		Assert.AreEqual( "excluded", entry.Selectors[0].Not.Has[0].Classes.First() );
+		Assert.IsNotNull( entry.Selectors[0].Not[0].Has );
+		Assert.AreEqual( 1, entry.Selectors[0].Not[0].Has.Length );
+		Assert.AreEqual( "excluded", entry.Selectors[0].Not[0].Has[0].Classes.First() );
 	}
 
 	[TestMethod]

@@ -342,13 +342,16 @@ public sealed partial class Player : ICameraModifier
 
 		_seatedAngles.pitch = _seatedAngles.pitch.Clamp( -89, 89 );
 
-		// Derive velocity from position delta and add it to the target distance
-		var speed = (seatPos - _lastSeatWorldPos).Length / Time.Delta;
-		_lastSeatWorldPos = seatPos;
-		var targetDistance = _minCameraDistance + speed * SeatedCameraVelocityScale;
+		// Photo mode can pause time while the camera still updates.
+		var dt = Time.Delta;
+		if ( dt > 0f )
+		{
+			var speed = (seatPos - _lastSeatWorldPos).Length / dt;
+			var targetDistance = _minCameraDistance + speed * SeatedCameraVelocityScale;
+			_smoothedDistance = _smoothedDistance.LerpTo( targetDistance, dt * SeatedCameraPositionSpeed );
+		}
 
-		// Smooth orbit distance
-		_smoothedDistance = _smoothedDistance.LerpTo( targetDistance, Time.Delta * SeatedCameraPositionSpeed );
+		_lastSeatWorldPos = seatPos;
 
 		// Compose rotation: yaw around world up, then pitch around local right, no gimbal lock
 		var camRot = Rotation.FromYaw( _seatedAngles.yaw ) * Rotation.FromPitch( _seatedAngles.pitch );

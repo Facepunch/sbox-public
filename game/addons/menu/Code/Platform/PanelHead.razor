@@ -104,17 +104,18 @@
     public void CloseSearch()
     {
         searching = false;
+        focusSearch = false;
         OnSearch?.Invoke( "" );
     }
 
-    protected override void OnAfterTreeRender( bool firstTime )
+    public override void Tick()
     {
-        base.OnAfterTreeRender( firstTime );
+        base.Tick();
 
-        if ( focusSearch && SearchBox.IsValid() )
-        {
-            focusSearch = false;
-            SearchBox.Focus();
-        }
+        if ( !focusSearch || !SearchBox.IsValid() ) return;
+        if ( SearchBox.ComputedStyle is null || !SearchBox.IsVisible ) return;
+
+        focusSearch = false;
+        SearchBox.Focus();
     }
 }
