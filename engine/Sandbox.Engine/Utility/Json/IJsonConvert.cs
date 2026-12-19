@@ -60,6 +60,59 @@ file class JsonSerializedConvert<T> : JsonConverter<T> where T : IJsonConvert
 		using var document = JsonDocument.Parse( buffer.WrittenMemory, new JsonDocumentOptions { MaxDepth = Math.Max( options.MaxDepth, 64 ) } );
 		document.RootElement.WriteTo( writer );
 	}
+
+	/// <summary>
+	/// Only component types can be dictionary keys: their JSON is a reference that reads back to the same instance.
+	/// Other types keep the serializer's default (unsupported) dictionary key behaviour.
+	/// </summary>
+	static readonly bool supportsPropertyName = typeof( T ).IsAssignableTo( typeof( Component ) );
+
+	/// <summary>
+	/// Lets a component type be a dictionary key: the key is the component reference JSON <c>JsonRead</c> reads, held as a string.
+	/// </summary>
+	public override T ReadAsPropertyName( ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options )
+	{
+		if ( !supportsPropertyName )
+			return base.ReadAsPropertyName( ref reader, typeToConvert, options );
+
+		var text = reader.GetString();
+		var keyReader = new Utf8JsonReader( System.Text.Encoding.UTF8.GetBytes( text ?? "" ), new JsonReaderOptions { MaxDepth = Math.Max( options.MaxDepth, 64 ) } );
+
+		if ( !keyReader.Read() )
+			throw new JsonException( $"Dictionary key '{text}' is not valid for {typeof( T )}" );
+
+		var result = (T)T.JsonRead( ref keyReader, typeToConvert );
+
+		// The key must be exactly one value, nothing after the reference
+		if ( keyReader.Read() )
+			throw new JsonException( $"Dictionary key '{text}' has trailing data for {typeof( T )}" );
+
+		return result;
+	}
+
+	/// <summary>
+	/// Writes a component key as the reference JSON <c>JsonWrite</c> gives, as a string. Always into a writer of its own, so
+	/// <c>JsonWrite</c> never sees the serializer's writer.
+	/// </summary>
+	public override void WriteAsPropertyName( Utf8JsonWriter writer, T value, JsonSerializerOptions options )
+	{
+		if ( !supportsPropertyName )
+		{
+			base.WriteAsPropertyName( writer, value, options );
+			return;
+		}
+
+		var buffer = new System.Buffers.ArrayBufferWriter<byte>( 256 );
+		using ( var own = new Utf8JsonWriter( buffer, new JsonWriterOptions { Encoder = writer.Options.Encoder, MaxDepth = writer.Options.MaxDepth } ) )
+		{
+			T.JsonWrite( value, own );
+		}
+
+		if ( buffer.WrittenCount == 0 )
+			throw new JsonException( $"{typeof( T )} wrote nothing for a dictionary key" );
+
+		writer.WritePropertyName( System.Text.Encoding.UTF8.GetString( buffer.WrittenSpan ) );
+	}
 }
 
 /// <summary>
