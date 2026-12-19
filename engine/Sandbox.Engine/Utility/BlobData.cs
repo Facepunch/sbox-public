@@ -99,6 +99,11 @@ public abstract class BlobData
 	/// </summary>
 	private protected virtual bool HashesContent => false;
 
+	// A live mesh already holds its geometry. Only keep the mounted reference and
+	// fingerprint, and serialize again whenever the caller needs actual bytes.
+	internal virtual bool ReferenceOnly => false;
+	private protected Guid? StoredId => _kept?.Id;
+
 	/// <summary>
 	/// A hash of the data as it is now, for blobs that <see cref="HashesContent"/>. Called on loaded blobs only.
 	/// </summary>
