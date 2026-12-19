@@ -22,6 +22,15 @@ public partial class Styles
 		animationStart = default;
 		animStyle = default;
 		animationComplete = false;
+
+		OnAnimationReset();
+	}
+
+	/// <summary>
+	/// Called after <see cref="ResetAnimation"/>, so styles that run their animation on another instance can reset that too.
+	/// </summary>
+	internal virtual void OnAnimationReset()
+	{
 	}
 
 	/// <summary>
