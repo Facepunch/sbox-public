@@ -24,6 +24,69 @@ internal static class CubemapRendering
 		Quality
 	};
 
+	/// <summary>Six per-face capture transforms stored inline without heap allocation.</summary>
+	internal struct FaceTransforms
+	{
+		public Transform F0, F1, F2, F3, F4, F5;
+
+		public Transform this[int index]
+		{
+			readonly get => index switch
+			{
+				0 => F0,
+				1 => F1,
+				2 => F2,
+				3 => F3,
+				4 => F4,
+				5 => F5,
+				_ => throw new ArgumentOutOfRangeException( nameof( index ) )
+			};
+			set
+			{
+				switch ( index )
+				{
+					case 0: F0 = value; break;
+					case 1: F1 = value; break;
+					case 2: F2 = value; break;
+					case 3: F3 = value; break;
+					case 4: F4 = value; break;
+					case 5: F5 = value; break;
+					default: throw new ArgumentOutOfRangeException( nameof( index ) );
+				}
+			}
+		}
+
+		public static FaceTransforms Uniform( in Transform transform ) => new()
+		{
+			F0 = transform,
+			F1 = transform,
+			F2 = transform,
+			F3 = transform,
+			F4 = transform,
+			F5 = transform,
+		};
+	}
+
+	/// <summary>
+	/// Partial face capture and stale-face parallax reprojection options passed from <see cref="EnvmapProbe"/> to the renderer.
+	/// </summary>
+	internal readonly record struct PartialCaptureOptions(
+		uint FaceMask,
+		bool ReprojectStaleFaces,
+		Transform CurrentCubeTransform,
+		FaceTransforms PrevFaceTransforms,
+		SceneCubemap.ProjectionMode Projection,
+		BBox Bounds )
+	{
+		public bool IsPartial => (FaceMask & 0x3Fu) != 0x3Fu;
+	}
+
+	[ThreadStatic]
+	static PartialCaptureOptions? currentPartialCapture;
+
+	/// <summary>Active partial capture options for the synchronous <see cref="ISceneRenderer.RenderToCube"/> call in flight.</summary>
+	internal static PartialCaptureOptions? CurrentPartialCapture => currentPartialCapture;
+
 	/// <summary>
 	/// Renders a cubemap from a scene at the specified transform position and applies filtering.
 	/// </summary>
@@ -36,6 +99,19 @@ internal static class CubemapRendering
 	/// <param name="excludeTags">Objects with any of these tags will be excluded from the render.</param>
 	/// <param name="renderer">The renderer to capture with, rather than the frame's (<see cref="SceneRenderer.Current"/>): for tools that compare them.</param>
 	public static void Render( SceneWorld world, Texture cubemapTexture, Transform cubemapTransform, float znear, float zfar, GGXFilterType filterType, ITagSet excludeTags = null, ISceneRenderer renderer = null )
+	{
+		RenderCore( world, cubemapTexture, cubemapTransform, znear, zfar, filterType, excludeTags, renderer, partialCapture: null );
+	}
+
+	/// <summary>
+	/// Renders selected cubemap faces from a scene, optionally reprojecting stale faces from their prior capture poses, and applies filtering.
+	/// </summary>
+	public static void Render( SceneWorld world, Texture cubemapTexture, Transform cubemapTransform, float znear, float zfar, GGXFilterType filterType, ITagSet excludeTags, ISceneRenderer renderer, in PartialCaptureOptions partialCapture )
+	{
+		RenderCore( world, cubemapTexture, cubemapTransform, znear, zfar, filterType, excludeTags, renderer, partialCapture );
+	}
+
+	static void RenderCore( SceneWorld world, Texture cubemapTexture, Transform cubemapTransform, float znear, float zfar, GGXFilterType filterType, ITagSet excludeTags, ISceneRenderer renderer, PartialCaptureOptions? partialCapture )
 	{
 		if ( !Graphics.IsAvailable )
 			throw new Exception( "Tried to call CubemapRendering.Render from a dedicated server" );
@@ -61,6 +137,15 @@ internal static class CubemapRendering
 		if ( !cubemapTexture.Width.IsPowerOfTwo() ) throw new Exception( "Cubemap texture must be power of two" );
 		if ( cubemapTexture.Mips != 7 ) throw new Exception( $"Cubemap texture must have 7 mip levels (this has {cubemapTexture.Mips})" );
 
-		(renderer ?? SceneRenderer.Current).RenderToCube( camera, cubemapTexture, default, filterType );
+		var previous = currentPartialCapture;
+		currentPartialCapture = partialCapture;
+		try
+		{
+			(renderer ?? SceneRenderer.Current).RenderToCube( camera, cubemapTexture, default, filterType );
+		}
+		finally
+		{
+			currentPartialCapture = previous;
+		}
 	}
 }
