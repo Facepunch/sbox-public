@@ -317,6 +317,153 @@ public class BreakFromPrefabTest : SceneTest
 		Assert.IsFalse( l2.PrefabInstance.IsModified(), "promoted L2 instance must not be spuriously marked as modified after reparent" );
 	}
 
+	// Copying a nested instance in the editor and pasting it into the scene must give a full instance
+	// that keeps its overrides and world transform through save and reopen (sbox-public #12215).
+	[TestMethod]
+	public void CopiedNestedInstancePastedIntoSceneSurvivesSaveReload()
+	{
+		using var registration = RegisterNestedPrefabs( out var outerScene );
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var outer = outerScene.Clone();
+		outer.Name = "Outer";
+		outer.WorldTransform = new Transform( new Vector3( 100, 200, 300 ), Rotation.From( 0, 90, 0 ), 2.0f );
+		var nested = outer.Children[0];
+		Assert.IsTrue( nested.IsNestedPrefabInstanceRoot, "sanity: copying a nested instance" );
+
+		nested.LocalTransform = new Transform( new Vector3( 10, 0, 0 ), Rotation.From( 30, 0, 0 ), 1.5f );
+		nested.Components.Get<PrefabInstanceStatComponent>().Number = 99;
+		var worldTransform = nested.WorldTransform;
+		Assert.IsFalse( worldTransform.Rotation.AlmostEqual( Rotation.Identity ), "sanity: nonidentity world rotation" );
+		Assert.IsFalse( worldTransform.Scale.AlmostEqual( Vector3.One ), "sanity: nonidentity world scale" );
+
+		var text = global::Editor.EditorScene.WriteClipboard( scene, new[] { nested } );
+		var (objects, instances) = global::Editor.SceneInstanceClipboard.Read( scene, text );
+		var pasted = global::Editor.SceneInstanceClipboard.Paste( scene, objects.Single(), instances );
+		pasted.Name = "Pasted";
+
+		Assert.IsTrue( pasted.IsOutermostPrefabInstanceRoot, "pasted copy must be a full prefab instance" );
+		Assert.IsFalse( pasted.IsNestedPrefabInstanceRoot );
+		Assert.AreEqual( 99, pasted.Components.Get<PrefabInstanceStatComponent>().Number );
+		Assert.IsTrue( worldTransform.AlmostEqual( pasted.WorldTransform, 0.01f ), $"pasted copy keeps the copied world transform, got {pasted.WorldTransform}" );
+
+		// Copying must not convert or otherwise disturb the original nested instance
+		Assert.IsTrue( nested.IsNestedPrefabInstanceRoot, "original stays nested after copy" );
+		Assert.AreSame( outer, nested.Parent );
+
+		var reopened = SaveAndReopen( scene );
+		using var reopenedScope = reopened.Push();
+
+		var restored = GetSceneObject( reopened, "Pasted" );
+		Assert.IsTrue( restored.IsOutermostPrefabInstanceRoot );
+		var stat = restored.Components.Get<PrefabInstanceStatComponent>();
+		Assert.IsNotNull( stat, "components must survive save and reopen" );
+		Assert.AreEqual( 99, stat.Number, "overrides must survive save and reopen" );
+		Assert.IsTrue( worldTransform.AlmostEqual( restored.WorldTransform, 0.01f ), $"transform must survive save and reopen, got {restored.WorldTransform}" );
+
+		// The original nested instance is preserved through save and reopen
+		var restoredOuter = GetSceneObject( reopened, "Outer" );
+		Assert.IsTrue( restoredOuter.IsOutermostPrefabInstanceRoot );
+		var original = restoredOuter.Children.Single();
+		Assert.IsTrue( original.IsNestedPrefabInstanceRoot, "original must still be a nested instance" );
+		var originalStat = original.Components.Get<PrefabInstanceStatComponent>();
+		Assert.AreEqual( 99, originalStat.Number, "original keeps its override" );
+		Assert.IsTrue( worldTransform.AlmostEqual( original.WorldTransform, 0.01f ), $"original keeps its transform, got {original.WorldTransform}" );
+		Assert.AreSame( original, restoredOuter.Components.Get<RefHolderComponent>().Target, "references into the original must still resolve" );
+
+		// The copy maps the leaf prefab onto its own, distinct objects and components
+		var leafRoot = Guid.Parse( LeafRootGuid );
+		var leafComp = Guid.Parse( LeafCompGuid );
+		var lookup = restored.PrefabInstance.PrefabToInstanceLookup;
+		Assert.AreEqual( restored.Id, lookup[leafRoot], "prefab root maps to the pasted object" );
+		Assert.AreEqual( stat.Id, lookup[leafComp], "prefab component maps to the pasted component" );
+		Assert.AreNotEqual( original.Id, restored.Id, "pasted object must have its own id" );
+		Assert.AreNotEqual( originalStat.Id, stat.Id, "pasted component must have its own id" );
+		Assert.AreEqual( original.Id, original.PrefabInstance.PrefabToInstanceLookup[leafRoot], "original root mapping is untouched" );
+		Assert.AreEqual( originalStat.Id, original.PrefabInstance.PrefabToInstanceLookup[leafComp], "original component mapping is untouched" );
+	}
+
+	// Cutting a nested instance from a transformed parent and pasting it at the scene root must keep its
+	// world transform, not its local one, and survive save and reopen as a full instance (sbox-public #12215).
+	[TestMethod]
+	public void CutNestedInstancePastedAtSceneRootKeepsWorldTransform()
+	{
+		using var registration = RegisterNestedPrefabs( out var outerScene );
+
+		var scene = Scene.CreateEditorScene();
+		scene.WantsSystemScene = false;
+		var session = new CutEditingSession( scene );
+		using var undoSounds = session.SuppressUndoSounds();
+		try
+		{
+			using var sceneScope = scene.Push();
+
+			var outer = outerScene.Clone();
+			outer.WorldTransform = new Transform( new Vector3( 100, 200, 300 ), Rotation.From( 0, 90, 0 ), 2.0f );
+			var nested = outer.Children[0];
+			Assert.IsTrue( nested.IsNestedPrefabInstanceRoot, "sanity: cutting a nested instance" );
+
+			nested.LocalTransform = new Transform( new Vector3( 10, 0, 0 ), Rotation.From( 30, 0, 0 ), 1.5f );
+			nested.Components.Get<PrefabInstanceStatComponent>().Number = 42;
+			var worldTransform = nested.WorldTransform;
+			Assert.IsFalse( worldTransform.AlmostEqual( nested.LocalTransform, 0.01f ), "sanity: world and local transforms differ" );
+
+			session.Selection.Clear();
+			session.Selection.Add( nested );
+
+			// A failed clipboard write must leave the selection and objects intact
+			Assert.ThrowsException<InvalidOperationException>( () =>
+				global::Editor.EditorScene.CutSelection( session, new[] { nested }, _ => throw new InvalidOperationException( "clipboard unavailable" ) ) );
+			scene.ProcessDeletes();
+			Assert.IsTrue( nested.IsValid(), "failed cut must not remove the nested instance" );
+			Assert.AreSame( outer, nested.Parent, "failed cut must keep the nested instance in its outer instance" );
+			Assert.IsTrue( nested.IsNestedPrefabInstanceRoot, "failed cut must keep the nested instance linked" );
+			CollectionAssert.AreEqual( new[] { nested }, session.Selection.OfType<GameObject>().ToArray(), "failed cut must keep the selection" );
+
+			// The editor's Cut command, capturing what it hands to the OS clipboard
+			string text = null;
+			global::Editor.EditorScene.CutSelection( session, new[] { nested }, written =>
+			{
+				Assert.IsTrue( nested.IsValid(), "clipboard is written before the selection is removed" );
+				text = written;
+			} );
+			Assert.IsFalse( string.IsNullOrEmpty( text ), "cut writes the selection to the clipboard" );
+			scene.ProcessDeletes();
+			Assert.IsFalse( nested.IsValid(), "cut removes the nested instance" );
+			Assert.AreEqual( 0, session.Selection.OfType<GameObject>().Count(), "cut clears the selection" );
+			Assert.AreEqual( 0, outer.Children.Count, "cut removes the nested instance from its outer instance" );
+
+			var (objects, instances) = global::Editor.SceneInstanceClipboard.Read( scene, text );
+			var pasted = global::Editor.SceneInstanceClipboard.Paste( scene, objects.Single(), instances );
+			pasted.Name = "Pasted";
+
+			Assert.AreSame( scene, pasted.Parent, "pasted at the scene root" );
+			Assert.IsTrue( pasted.IsOutermostPrefabInstanceRoot, "pasted cut must be a full prefab instance" );
+			Assert.AreEqual( 42, pasted.Components.Get<PrefabInstanceStatComponent>().Number );
+			Assert.IsTrue( worldTransform.AlmostEqual( pasted.WorldTransform, 0.01f ), $"pasted cut keeps the world transform, got {pasted.WorldTransform}" );
+
+			var reopened = SaveAndReopen( scene );
+			using var reopenedScope = reopened.Push();
+
+			var restored = GetSceneObject( reopened, "Pasted" );
+			Assert.IsTrue( restored.IsOutermostPrefabInstanceRoot );
+			Assert.AreEqual( 42, restored.Components.Get<PrefabInstanceStatComponent>()?.Number, "overrides must survive save and reopen" );
+			Assert.IsTrue( worldTransform.AlmostEqual( restored.WorldTransform, 0.01f ), $"transform must survive save and reopen, got {restored.WorldTransform}" );
+		}
+		finally
+		{
+			session.Destroy();
+		}
+	}
+
+	/// <summary>Runs editor commands against a scene without creating an editor dock.</summary>
+	private sealed class CutEditingSession( Scene scene ) : global::Editor.GameEditorSession( null, scene )
+	{
+		public override bool IsPlaying => false;
+	}
+
 	// dump_scene serializes with BreakPrefabInstances so the output can be pasted into an editor
 	// that doesn't have the game's prefabs. Instances must come out as full, unlinked hierarchies.
 	[TestMethod]
