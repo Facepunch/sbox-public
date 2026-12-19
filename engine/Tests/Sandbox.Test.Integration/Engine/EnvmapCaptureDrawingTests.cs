@@ -180,6 +180,218 @@ public class EnvmapCaptureDrawingTests
 		}
 	}
 
+	/// <summary>
+	/// <see cref="EnvmapProbe"/> defaults keep <see cref="EnvmapProbe.FacesPerUpdate"/> at 6 and
+	/// <see cref="EnvmapProbe.ReprojectStaleFaces"/> enabled, clamp out-of-range values, and always capture all 6 faces
+	/// on the probe's initial realtime capture even when <see cref="EnvmapProbe.FacesPerUpdate"/> is smaller than 6.
+	/// </summary>
+	[TestMethod]
+	public void EnvmapProbeDefaultsAndFirstCaptureGuarantee()
+	{
+		TestGraphics.Require();
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			scene.CreateObject().Components.Create<AmbientLight>().Color = Color.White;
+			var box = scene.CreateObject().Components.Create<ModelRenderer>();
+			box.Model = Model.Load( "models/dev/box.vmdl" );
+			box.MaterialOverride = Material.Load( "materials/dev/primary_white.vmat" );
+			box.WorldPosition = new Vector3( 300, 0, 0 );
+
+			var probe = scene.CreateObject().Components.Create<EnvmapProbe>();
+			Assert.AreEqual( 6, probe.FacesPerUpdate );
+			Assert.IsTrue( probe.ReprojectStaleFaces );
+
+			probe.FacesPerUpdate = 0;
+			Assert.AreEqual( 1, probe.FacesPerUpdate );
+			probe.FacesPerUpdate = 99;
+			Assert.AreEqual( 6, probe.FacesPerUpdate );
+
+			probe.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+			probe.Resolution = EnvmapProbe.CubemapResolution.Small;
+			probe.FacesPerUpdate = 1;
+			probe.ReprojectStaleFaces = true;
+
+			scene.GameTick( 1.0 / 60 );
+			scene.PreRender();
+			scene.PrepareSceneForRendering();
+			probe.RenderCubemap();
+
+			var cubemap = scene.SceneWorld.SceneObjects.OfType<SceneCubemap>().Single();
+			var dynamicTex = cubemap.Texture;
+			Assert.IsNotNull( dynamicTex );
+			Assert.AreEqual( 7, dynamicTex.Mips );
+
+			// Initial capture must populate all 6 faces (slice 1 sees the white box at +X) and keep all mips finite.
+			var size = dynamicTex.Width;
+			var facePixels = new ulong[size * size];
+			dynamicTex.GetPixels( (0, 0, size, size), 1, 0, facePixels.AsSpan(), ImageFormat.RGBA16161616F );
+			var center = facePixels[size / 2 * size + size / 2];
+			var r = (float)BitConverter.UInt16BitsToHalf( (ushort)(center & 0xFFFF) );
+			Assert.IsTrue( float.IsFinite( r ) && r > 0.05f, $"first capture renders slice 1 even with FacesPerUpdate=1 ({r})" );
+
+			for ( int mip = 0; mip < dynamicTex.Mips; mip++ )
+			{
+				var mipSize = Math.Max( 1, size >> mip );
+				var mipPixels = new ulong[mipSize * mipSize];
+				for ( int slice = 0; slice < 6; slice++ )
+				{
+					dynamicTex.GetPixels( (0, 0, mipSize, mipSize), slice, mip, mipPixels.AsSpan(), ImageFormat.RGBA16161616F );
+					foreach ( var p in mipPixels )
+					{
+						Assert.IsTrue( float.IsFinite( (float)BitConverter.UInt16BitsToHalf( (ushort)(p & 0xFFFF) ) ), $"mip {mip} slice {slice} finite" );
+					}
+				}
+			}
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// A spread partial capture (<see cref="CubemapRendering.PartialCaptureOptions"/>) queues only its masked faces
+	/// (<see cref="SceneBridge.QueuedFaces"/>), reprojects untouched stale slices using the probe's static parallax bounds,
+	/// and keeps every mip finite.
+	/// </summary>
+	[TestMethod]
+	public void SpreadPartialCaptureQueuesMaskedFacesAndReprojectsStaleSlices()
+	{
+		TestGraphics.Require();
+		var bridge = (SceneBridge)Sandbox.Rendering.SceneRenderer.Borealis;
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var cube = Cube();
+		try
+		{
+			scene.CreateObject().Components.Create<AmbientLight>().Color = Color.White;
+			var box = scene.CreateObject().Components.Create<ModelRenderer>();
+			box.Model = Model.Load( "models/dev/box.vmdl" );
+			box.MaterialOverride = Material.Load( "materials/dev/primary_red.vmat" );
+			box.WorldPosition = new Vector3( 350, 150, 0 );
+			box.WorldScale = new Vector3( 1, 2, 2 );
+
+			scene.GameTick( 1.0 / 60 );
+			scene.PreRender();
+			scene.PrepareSceneForRendering();
+
+			var pos0 = Transform.Zero;
+			var pos1 = new Transform( new Vector3( 0, 150, 0 ) );
+			CubemapRendering.Render( scene.SceneWorld, cube, pos0, 1, 4096, CubemapRendering.GGXFilterType.Fast );
+
+			var initialFace1 = new ulong[Size * Size];
+			cube.GetPixels( (0, 0, Size, Size), 1, 0, initialFace1.AsSpan(), ImageFormat.RGBA16161616F );
+			var midIdx = Size / 2 * Size + Size / 2;
+			var beforeRed = (float)BitConverter.UInt16BitsToHalf( (ushort)(initialFace1[midIdx] & 0xFFFF) );
+			Assert.IsTrue( beforeRed < 0.02f, $"initial face 1 center misses off-center box ({beforeRed})" );
+
+			var prevTransforms = CubemapRendering.FaceTransforms.Uniform( pos0.WithScale( -1 ) );
+			var partial = new CubemapRendering.PartialCaptureOptions(
+				FaceMask: 1u << 0,
+				ReprojectStaleFaces: true,
+				CurrentCubeTransform: pos1.WithScale( -1 ),
+				PrevFaceTransforms: prevTransforms,
+				Projection: SceneCubemap.ProjectionMode.Box,
+				Bounds: BBox.FromPositionAndSize( 0, 600 ) );
+
+			bridge.FacesInDrawing = true;
+			bridge.SpreadCaptureMs = 0;
+			try
+			{
+				CubemapRendering.Render( scene.SceneWorld, cube, pos1, 1, 4096, CubemapRendering.GGXFilterType.Fast, excludeTags: null, renderer: null, partial );
+			}
+			finally
+			{
+				bridge.SpreadCaptureMs = -1;
+			}
+
+			Assert.AreEqual( 1, bridge.QueuedFaces, "only 1 masked face queued for spread capture" );
+			bridge.DrawingBudgetMs = 10000;
+			bridge.DrawCaptures();
+			Assert.IsFalse( bridge.CaptureSpread );
+
+			var reprojectedFace1 = new ulong[Size * Size];
+			cube.GetPixels( (0, 0, Size, Size), 1, 0, reprojectedFace1.AsSpan(), ImageFormat.RGBA16161616F );
+			var afterRed = (float)BitConverter.UInt16BitsToHalf( (ushort)(reprojectedFace1[midIdx] & 0xFFFF) );
+			Assert.IsTrue( afterRed > 0.05f, $"stale face 1 center reprojects red box into view ({afterRed})" );
+
+			foreach ( var p in Pixels( cube ) )
+			{
+				Assert.IsTrue( float.IsFinite( (float)BitConverter.UInt16BitsToHalf( (ushort)(p & 0xFFFF) ) ), "all mips/faces remain finite" );
+			}
+		}
+		finally
+		{
+			bridge.FacesInDrawing = false;
+			bridge.DrawingBudgetMs = 0;
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// Consecutive partial updates on a moving <see cref="EnvmapProbe"/> with <see cref="EnvmapProbe.ReprojectStaleFaces"/>
+	/// update all stored face poses after each pass so stale faces reproject by single deltas without compounding drift.
+	/// </summary>
+	[TestMethod]
+	public void EnvmapProbeMultiFrameMovingReprojectionDoesNotCompoundParallax()
+	{
+		TestGraphics.Require();
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			scene.CreateObject().Components.Create<AmbientLight>().Color = Color.White;
+			// box.vmdl is 50x50x50; at (150, -350, 0) with scale (2, 1, 2) its +Y face sits at Y = -325, X in [100, 200].
+			var box = scene.CreateObject().Components.Create<ModelRenderer>();
+			box.Model = Model.Load( "models/dev/box.vmdl" );
+			box.MaterialOverride = Material.Load( "materials/dev/primary_red.vmat" );
+			box.WorldPosition = new Vector3( 150, -350, 0 );
+			box.WorldScale = new Vector3( 2, 1, 2 );
+
+			var probe = scene.CreateObject().Components.Create<EnvmapProbe>();
+			probe.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+			probe.Resolution = EnvmapProbe.CubemapResolution.Small;
+			probe.Projection = SceneCubemap.ProjectionMode.Box;
+			probe.Bounds = BBox.FromPositionAndSize( 0, 600 );
+			probe.FacesPerUpdate = 1;
+			probe.ReprojectStaleFaces = true;
+			probe.WorldPosition = Vector3.Zero;
+
+			scene.GameTick( 1.0 / 60 );
+			scene.PreRender();
+			scene.PrepareSceneForRendering();
+
+			// Initial full capture at (0,0,0): face 2 (-Y) misses X=[100,200].
+			probe.RenderCubemap();
+
+			var dynamicTex = scene.SceneWorld.SceneObjects.OfType<SceneCubemap>().Single().Texture;
+			var size = dynamicTex.Width;
+			var midIdx = size / 2 * size + size / 2;
+			var pixels = new ulong[size * size];
+
+			dynamicTex.GetPixels( (0, 0, size, size), 2, 0, pixels.AsSpan(), ImageFormat.RGBA16161616F );
+			var r0 = (float)BitConverter.UInt16BitsToHalf( (ushort)(pixels[midIdx] & 0xFFFF) );
+			Assert.IsTrue( r0 < 0.02f, $"initial face 2 center misses box ({r0})" );
+
+			// Partial move 1 (renders face 0, reprojects face 2) then move 2 (renders face 1, reprojects face 2 again).
+			probe.WorldPosition = new Vector3( 75, 0, 0 );
+			probe.RenderCubemap();
+
+			probe.WorldPosition = new Vector3( 150, 0, 0 );
+			probe.RenderCubemap();
+
+			dynamicTex.GetPixels( (0, 0, size, size), 2, 0, pixels.AsSpan(), ImageFormat.RGBA16161616F );
+			var r2 = (float)BitConverter.UInt16BitsToHalf( (ushort)(pixels[midIdx] & 0xFFFF) );
+			Assert.IsTrue( float.IsFinite( r2 ) && r2 > 0.05f, $"face 2 tracks (150,0,0) without compounding overshoot ({r2})" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>A scene of two boxes captured whole, then spread with its faces in the drawings; their cubes compared. The scene's world.</summary>
 	static SceneWorld CaptureBothWays( SceneBridge bridge, Vector3 red, Vector3 white )
 	{
