@@ -61,7 +61,11 @@ internal sealed class WaterLayer : MeshLayer
 		rc.BarrierToPixelShaderRead( source.Depth );
 		frame.BeginPass( rc, frame.Target( rc, color: false, final: false ) with
 		{
-			Depth = DepthTexture, Samples = 1, Size = Constants.TargetSize, Viewport = Constants.Viewport, ColorFormat = TextureFormat.None,
+			Depth = DepthTexture,
+			Samples = 1,
+			Size = Constants.TargetSize,
+			Viewport = Constants.Viewport,
+			ColorFormat = TextureFormat.None,
 		} );
 		rc.Clear( Color.Transparent, clearColor: false, clearDepth: true );
 		// Draws at the bound target size, so this is a full-size resolve.
