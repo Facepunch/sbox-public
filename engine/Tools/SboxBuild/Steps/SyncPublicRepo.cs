@@ -400,12 +400,12 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 
 		Log.Info( "Creating clone for filtering..." );
 
-		// The temporary clone lives only for this job. Borrow local objects while the file transport
-		// still computes the same shallow boundary and tags, without repacking the entire history.
+		// Keep the clone isolated. Borrowing the checkout's objects also brings in tags
+		// outside the shallow history, changing the commits produced by the filter.
 		// LFS content is read from this checkout's object store, the clone only needs the pointers
 		var environment = new Dictionary<string, string> { ["GIT_LFS_SKIP_SMUDGE"] = "1" };
 
-		if ( Utility.RunProcess( "git", $"clone --reference-if-able \"{repositoryRoot}\" --config core.longpaths=true --shallow-exclude {SHALLOW_EXCLUDE_TAG} \"{localFilePath}\" \"{filteredRepoPath}\"", environmentVariables: environment ) )
+		if ( Utility.RunProcess( "git", $"clone --config core.longpaths=true --shallow-exclude {SHALLOW_EXCLUDE_TAG} \"{localFilePath}\" \"{filteredRepoPath}\"", environmentVariables: environment ) )
 		{
 			return filteredRepoPath;
 		}
