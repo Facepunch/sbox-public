@@ -161,6 +161,8 @@ void FilterCubemapFast( uint3 DispatchThreadID )
     int mip_level = 0;
 
 	AdjustIdAndMipLevel( id, mip_level );
+	if ( mip_level <= 0 )
+		return;
 
 	float3 dir, adir, frameZ;
 	{
@@ -268,7 +270,9 @@ void FilterCubemapFast( uint3 DispatchThreadID )
 					// Reduce fireflies by sampling a bit higher mip level
                     sample_level += float(mip_level) / 5.0f;
 
-					color.xyz += pow( SampleEnvironmentMapLevel( sample_dir, sample_level ).xyz, 1.0f / 2.2f ) * sample_weight;
+					float3 vSample = SampleEnvironmentMapLevel( sample_dir, sample_level ).xyz;
+					vSample = select( isfinite( vSample ), max( vSample, 0.0f ), 0.0f );
+					color.xyz += pow( vSample, 1.0f / 2.2f ) * sample_weight;
 					color.w += sample_weight;
 				}
 			}
