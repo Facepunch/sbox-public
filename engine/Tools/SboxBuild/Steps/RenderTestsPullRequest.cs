@@ -89,21 +89,11 @@ internal static class RenderTestsPullRequest
 		return ok ? files.ToArray() : null;
 	}
 
-	static HttpClient GitHub()
-	{
-		var http = new HttpClient { BaseAddress = new Uri( "https://api.github.com/" ), Timeout = TimeSpan.FromSeconds( 30 ) };
-		http.DefaultRequestHeaders.UserAgent.ParseAdd( "sbox-render-tests" );
-		http.DefaultRequestHeaders.Accept.ParseAdd( "application/vnd.github+json" );
-		var token = Environment.GetEnvironmentVariable( "GH_TOKEN" ) ?? Environment.GetEnvironmentVariable( "GITHUB_TOKEN" );
-		if ( !string.IsNullOrEmpty( token ) ) http.DefaultRequestHeaders.Authorization = new( "Bearer", token );
-		return http;
-	}
-
 	static string[] LiveLabels( int number )
 	{
 		try
 		{
-			using var http = GitHub();
+			using var http = GitHubActions.CreateClient();
 			var json = http.GetStringAsync( $"repos/{Environment.GetEnvironmentVariable( "GITHUB_REPOSITORY" )}/issues/{number}/labels" ).GetAwaiter().GetResult();
 			using var labels = JsonDocument.Parse( json );
 			return labels.RootElement.EnumerateArray().Select( x => x.GetProperty( "name" ).GetString() ).ToArray();
@@ -119,7 +109,7 @@ internal static class RenderTestsPullRequest
 	{
 		try
 		{
-			using var http = GitHub();
+			using var http = GitHubActions.CreateClient();
 			using var body = new StringContent( JsonSerializer.Serialize( new { labels = new[] { RunLabel } } ), System.Text.Encoding.UTF8, "application/json" );
 			http.PostAsync( $"repos/{Environment.GetEnvironmentVariable( "GITHUB_REPOSITORY" )}/issues/{number}/labels", body ).GetAwaiter().GetResult().EnsureSuccessStatusCode();
 		}

@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace Facepunch;
 
 /// <summary>
-/// Writes a zip with every core compressing files at once. ZipArchive deflates one entry at a
+/// Writes a zip with parallel compression. ZipArchive deflates one entry at a
 /// time, which made zipping the build the slowest part of uploading it. Entries are written
 /// in the order they finish, which zip doesn't care about.
 /// </summary>
@@ -45,15 +45,44 @@ internal static class ParallelZip
 
 	record CentralEntry( byte[] Name, ushort Method, uint Crc, long CompressedLength, long Length, long Offset, uint DosTime, uint ExternalAttributes );
 
+	/// <summary>Report complete parts of the append-only archive as soon as another handle can read them.</summary>
+	internal static void CreateInParts( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files,
+		IReadOnlyDictionary<string, string> content, int partSize, Action<int, int> ready, int? maxWorkers = null )
+	{
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero( partSize );
+		var number = 0;
+		long offset = 0;
+		void QueueThrough( long end )
+		{
+			while ( offset < end )
+			{
+				var length = (int)Math.Min( partSize, end - offset );
+				ready( ++number, length );
+				offset += length;
+			}
+		}
+
+		Create( zipPath, files, content: content, maxWorkers: maxWorkers, onEntryWritten: output =>
+		{
+			if ( output.Position - offset < partSize ) return;
+			output.Flush();
+			QueueThrough( output.Position / partSize * partSize );
+		} );
+		// Include the central directory and any final short part only after the archive closes.
+		QueueThrough( new FileInfo( zipPath ).Length );
+	}
+
 	/// <param name="files">Zip entry path and the file on disk for each entry.</param>
 	/// <param name="emptyFolders">Folder entries to add, each ending in a slash.</param>
 	/// <param name="content">Expected hashes of generated files, keyed by absolute path.</param>
-	internal static void Create( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, IEnumerable<string> emptyFolders = null, IReadOnlyDictionary<string, string> content = null )
+	/// <param name="onEntryWritten">The archive is append-only. A reader can flush and consume completed ranges while compression continues.</param>
+	/// <param name="maxWorkers">Limit compression when sharing the runner with tests.</param>
+	internal static void Create( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, IEnumerable<string> emptyFolders = null, IReadOnlyDictionary<string, string> content = null, Action<FileStream> onEntryWritten = null, int? maxWorkers = null )
 	{
-		var workers = Environment.ProcessorCount;
+		var workers = Math.Min( maxWorkers ?? Environment.ProcessorCount, Environment.ProcessorCount );
 		var central = new List<CentralEntry>( files.Count );
 
-		using var output = new FileStream( zipPath, FileMode.Create, FileAccess.Write, FileShare.None, ReadBufferSize );
+		using var output = new FileStream( zipPath, FileMode.Create, FileAccess.Write, onEntryWritten is null ? FileShare.None : FileShare.Read, ReadBufferSize );
 
 		// Bounded, so finished files can't pile up in memory faster than they're written
 		var compressed = Channel.CreateBounded<CompressedFile>( workers );
@@ -81,7 +110,10 @@ internal static class ParallelZip
 		try
 		{
 			foreach ( var file in compressed.Reader.ReadAllAsync().ToBlockingEnumerable() )
+			{
 				central.Add( WriteFile( output, file, content?.GetValueOrDefault( file.AbsolutePath ) ) );
+				onEntryWritten?.Invoke( output );
+			}
 		}
 		finally
 		{
@@ -139,7 +171,12 @@ internal static class ParallelZip
 		}
 		else
 		{
-			ContentManifest.Copy( file.AbsolutePath, output, expected );
+			// Stored entries read the source twice. Tests may be running between
+			// reads, so verify the bytes we wrote match the ZIP header too.
+			var crc = new Crc32();
+			var written = ContentManifest.Copy( file.AbsolutePath, output, expected, crc );
+			if ( written != file.Length || crc.GetCurrentHashAsUInt32() != file.Crc )
+				throw new InvalidDataException( $"File changed while packaging: {file.EntryPath}" );
 		}
 
 		return entry;

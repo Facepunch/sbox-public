@@ -63,7 +63,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	private static readonly string[] IntegrationContent =
 	[
 		"ResourceTests.", "FilesystemTests.", "MountingTests.", "NavigationTests.",
-		"ShaderGraphTests.", "ActionGraphTests.", "AddonTests.BuiltInTest.", "StandaloneTests."
+		"ShaderGraphTests.", "ActionGraphTests.", "AddonTests.BuiltInTest.", "StandaloneTests.",
+		"EngineTests.ShaderUpgradeCompileTests.", "EngineTests.MaterialSheetSchemaTests.", "EngineTests.MaterialEditorDescriptionTests."
 	];
 
 	private static string IntegrationFilter( string[] include = null )

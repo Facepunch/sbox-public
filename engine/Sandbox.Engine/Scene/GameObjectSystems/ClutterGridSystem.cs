@@ -513,7 +513,9 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		if ( _painted == null )
 		{
 			var settings = new ClutterSettings( 0, new ClutterDefinition() );
-			_painted = new ClutterLayer( settings, null, this );
+			// Painted storage is replaced as a whole. Keep its per-model batch count low because streaming
+			// other layers can rebuild the GPU-driven draw plans for the entire world.
+			_painted = new ClutterLayer( settings, null, this, chunkTiles: 128 );
 		}
 
 		// The layer owns both rendering and collision for its instances.

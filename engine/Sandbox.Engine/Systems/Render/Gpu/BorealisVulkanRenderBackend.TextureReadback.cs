@@ -220,8 +220,10 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var copy = gpu.BeginCommandList( QueueType.Graphics, "Readback" );
 		context.Begin( copy );
 		if ( viewLayout is { } layout ) context.Track( handle, layout );
+		// The window can present its last frame again immediately after a screenshot.
+		var restore = context.LayoutOf( handle );
 		context.CopyToBuffer( handle, readback, mip, layer );
-		if ( viewLayout is { } restore ) context.PrepareNative( handle, restore, false );
+		if ( restore != ImageLayout.Undefined ) context.PrepareNative( handle, restore, false );
 		context.Finish();
 		using ( Sandbox.Rendering.RenderSync.Readback( "Texture.GetPixels" ) ) gpu.Wait( gpu.Submit( copy ) );
 		return gpu.Map( readback );

@@ -2,12 +2,13 @@
 
 namespace Facepunch.Steps;
 
-internal class BuildManaged( bool clean, BuildConfiguration configuration )
+internal class BuildManaged( bool clean, BuildConfiguration configuration, Func<ExitCode> alongsideLaunchers = null )
 {
 	internal ExitCode Run() => BuildDisplay.Run( "Build managed code", () =>
 	{
 		string engineDir = Path.Combine( Directory.GetCurrentDirectory(), "engine" );
 		string rootDir = Directory.GetCurrentDirectory();
+		string publishRoot = null;
 
 		try
 		{
@@ -64,8 +65,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 			if ( launcherRid is not null )
 			{
 				Log.Info( $"Step 4: Publish {launcherRid} launchers (NativeAOT desktop, framework-dependent game hosts)" );
-				var publishRoot = Path.Combine( Path.GetTempPath(), $"sbox-launchers-{Guid.NewGuid():N}" );
-				Directory.CreateDirectory( publishRoot );
+				publishRoot = Directory.CreateTempSubdirectory( "sbox-launchers-" ).FullName;
 				var completedLaunchers = 0;
 				BuildDisplay.Status( $"Publish {launcherRid} launchers" );
 
@@ -81,7 +81,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 
 				// Each launcher has its own obj and publish directory. Their shared references were
 				// built above, so neither restore nor publish should traverse those projects again.
-				Parallel.ForEach( launcherProjects, project =>
+				void PublishLaunchers() => Parallel.ForEach( launcherProjects, project =>
 				{
 					if ( project == "StandaloneTest/Sbox-Launcher.csproj" )
 					{
@@ -119,6 +119,17 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 					BuildDisplay.Progress( Interlocked.Increment( ref completedLaunchers ), launcherProjects.Length );
 				} );
 
+				// On Windows the content worker only needs the engine and managed tools,
+				// which are ready before the root launchers are published.
+				if ( alongsideLaunchers is null )
+					PublishLaunchers();
+				else
+				{
+					var result = ExitCode.Failure;
+					Parallel.Invoke( PublishLaunchers, () => result = alongsideLaunchers() );
+					if ( result != ExitCode.Success ) return result;
+				}
+
 				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
 				{
 					// With the runtime build's crossgen2, which the build's restore put in place: the SDK's has the stock JIT
@@ -146,8 +157,6 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 					}
 					Log.Info( $"ReadyToRun images in {readyToRunDir} are {ReadyToRunImages.IdentifierOf( Path.Combine( crossgen2Dir, "tools", "crossgen2.exe" ) )}'s, of runtime commit {ReadyToRunImages.CommitOf( Path.Combine( crossgen2Dir, "tools", "crossgen2.exe" ) )}" );
 				}
-
-				Directory.Delete( publishRoot, true );
 
 				if ( OperatingSystem.IsLinux() && !StageLinuxRuntime( rootDir ) )
 					return ExitCode.Failure;
@@ -196,6 +205,14 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 		{
 			Log.Error( $"Build failed with error: {ex}" );
 			return ExitCode.Failure;
+		}
+		finally
+		{
+			if ( publishRoot is not null )
+			{
+				try { Directory.Delete( publishRoot, true ); }
+				catch ( Exception ex ) { Log.Warning( $"Could not clean up {publishRoot}: {ex.Message}" ); }
+			}
 		}
 	} );
 

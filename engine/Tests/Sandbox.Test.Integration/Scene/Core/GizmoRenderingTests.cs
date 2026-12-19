@@ -97,6 +97,90 @@ public class GizmoRenderingTests
 		Assert.AreEqual( 2, instance.World.SceneObjects.Count );
 	}
 
+	/// <summary>
+	/// A skinned model drawn from DrawGizmos follows its object when it moves, without the caller updating its bones (issue 10174).
+	/// </summary>
+	[TestMethod]
+	public void MovingSkinnedGizmoModelMovesItsBones()
+	{
+		var model = LoadSkinnedModel();
+		var owner = new object();
+		var start = new Transform( new Vector3( 16, 32, 64 ) );
+		var translated = new Transform( new Vector3( 48, -40, 64 ) );
+		var turned = new Transform( new Vector3( 80, 24, 96 ), Rotation.FromYaw( 90 ) );
+
+		// Only DrawGizmos's call: nothing touches the bones between frames
+		using var instance = new Gizmo.Instance();
+		var first = DrawModel( instance, owner, start, model );
+		var startBone = start.ToLocal( first.GetBoneWorldTransform( SkinnedBone ) );
+
+		// The first move only translates, as dragging with the move tool does
+		var atTranslated = DrawModel( instance, owner, translated, model );
+		var translatedBone = translated.ToLocal( atTranslated.GetBoneWorldTransform( SkinnedBone ) );
+
+		Assert.AreSame( first, atTranslated, "the gizmo model is reused across frames" );
+		Assert.AreEqual( 0f, translatedBone.Position.Distance( startBone.Position ), 0.01f, "the bone keeps its place on the object after a translation" );
+		Assert.AreEqual( 0f, translatedBone.Rotation.Distance( startBone.Rotation ), 0.1f, "the bone keeps its rotation on the object after a translation" );
+
+		var atTurned = DrawModel( instance, owner, turned, model );
+		var turnedBone = turned.ToLocal( atTurned.GetBoneWorldTransform( SkinnedBone ) );
+
+		Assert.AreSame( first, atTurned, "the gizmo model is reused across frames" );
+		Assert.AreEqual( 0f, turnedBone.Position.Distance( startBone.Position ), 0.01f, "the bone follows the object as it turns" );
+		Assert.AreEqual( 0f, turnedBone.Rotation.Distance( startBone.Rotation ), 0.1f, "the bone turns with the object" );
+	}
+
+	/// <summary>
+	/// A skinned gizmo model given a non-bind pose keeps that pose when its object moves: only the world-space bones follow.
+	/// </summary>
+	[TestMethod]
+	public void MovingPosedSkinnedGizmoModelKeepsItsPose()
+	{
+		var model = LoadSkinnedModel();
+		var owner = new object();
+		var start = new Transform( new Vector3( 16, 32, 64 ) );
+		var end = new Transform( new Vector3( 80, 24, 96 ), Rotation.FromYaw( 90 ) );
+
+		using var instance = new Gizmo.Instance();
+		var first = DrawModel( instance, owner, start, model );
+
+		// The caller poses the model once, as DrawGizmos might after drawing it
+		first.UpdateToBindPose();
+		var bindBone = start.ToLocal( first.GetBoneWorldTransform( SkinnedBone ) );
+		var bindPose = first.GetParentSpaceBone( SkinnedBone );
+		var pose = new Transform( bindPose.Position + new Vector3( 0, 0, 24 ), bindPose.Rotation * Rotation.FromPitch( 45 ) );
+		first.UpdateToBindPose( () => first.SetParentSpaceBone( SkinnedBone, pose ) );
+
+		var posedBone = start.ToLocal( first.GetBoneWorldTransform( SkinnedBone ) );
+		Assert.AreNotEqual( 0f, posedBone.Position.Distance( bindBone.Position ), 0.01f, "the pose moves the bone away from the bind pose" );
+
+		var moved = DrawModel( instance, owner, end, model );
+		var movedBone = end.ToLocal( moved.GetBoneWorldTransform( SkinnedBone ) );
+		var keptPose = moved.GetParentSpaceBone( SkinnedBone );
+
+		Assert.AreSame( first, moved, "the gizmo model is reused across frames" );
+		Assert.AreEqual( 0f, movedBone.Position.Distance( posedBone.Position ), 0.01f, "the posed bone follows the object" );
+		Assert.AreEqual( 0f, movedBone.Rotation.Distance( posedBone.Rotation ), 0.1f, "the posed bone turns with the object" );
+		Assert.AreEqual( 0f, keptPose.Position.Distance( pose.Position ), 0.01f, "the pose position is kept" );
+		Assert.AreEqual( 0f, keptPose.Rotation.Distance( pose.Rotation ), 0.1f, "the pose rotation is kept" );
+	}
+
+	const int SkinnedBone = 1;
+
+	static Model LoadSkinnedModel()
+	{
+		var model = Model.Load( "models/citizen_human/human.vmdl" );
+		if ( model is not { IsValid: true } || model.BoneCount <= SkinnedBone ) Missing.Content( "The compiled Citizen human model is required." );
+		return model;
+	}
+
+	static SceneModel DrawModel( Gizmo.Instance instance, object owner, Transform transform, Model model )
+	{
+		using ( instance.Push() )
+		using ( Gizmo.ObjectScope( owner, transform ) )
+			return Gizmo.Draw.Model( model );
+	}
+
 	[TestMethod, TestCategory( Allocations.Category )]
 	public void LargeSphereBuffersSettleWithoutAllocating()
 	{

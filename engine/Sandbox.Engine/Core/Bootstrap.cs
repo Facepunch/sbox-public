@@ -362,6 +362,9 @@ internal static class Bootstrap
 				InitEngineConVars();
 			}
 
+			if ( !Application.IsDedicatedServer )
+				Settings.RenderSettings.Instance.ApplyUpscaling();
+
 			using ( ProfileScope.Open( "ConsoleConfig.ExecuteAutoexec" ) )
 			{
 				ConsoleConfig.ExecuteAutoexec();

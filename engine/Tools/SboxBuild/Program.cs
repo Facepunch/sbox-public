@@ -85,6 +85,7 @@ internal class Program
 		var skipNativeOption = new Option<bool>( "--skip-native", getDefaultValue: () => false );
 		var skipManagedOption = new Option<bool>( "--skip-managed", getDefaultValue: () => false );
 		var pullRequestOption = new Option<bool>( "--pull-request", "Reuse compatible native artifacts or build Retail native binaries" );
+		var prContentOption = new Option<bool>( "--pr-content", "Build seeded content and check the shader corpus for a Windows PR" );
 		var nvpatchOption = new Option<bool>( "--nvpatch",
 			description: "Apply NvPatch to the game executables once they're built",
 			getDefaultValue: () => false );
@@ -99,19 +100,23 @@ internal class Program
 		cmd.AddOption( pullRequestOption );
 		cmd.AddOption( nvpatchOption );
 		cmd.AddOption( writeVersionOption );
+		cmd.AddOption( prContentOption );
 
-		cmd.SetHandler( ( BuildConfiguration config, bool clean, bool skipNative, bool skipManaged, bool nvpatch, bool writeVersion, bool pullRequest ) =>
+		cmd.SetHandler( ( BuildConfiguration config, bool clean, bool skipNative, bool skipManaged, bool nvpatch, bool writeVersion, bool pullRequest, bool prContent ) =>
 		{
+			if ( prContent && (!OperatingSystem.IsWindows() || skipManaged || config != BuildConfiguration.Developer) )
+				throw new ArgumentException( "--pr-content requires a Windows Developer build with managed code." );
+
 			GitHubActions.Title = skipNative == skipManaged ? "Build" : skipNative ? "Managed" : "Native";
 
 			var result = writeVersion ? new WriteVersion().Run() : ExitCode.Success;
 			if ( result == ExitCode.Success )
-				result = Build.Run( config, clean, skipNative, skipManaged, pullRequest );
+				result = Build.Run( config, clean, skipNative, skipManaged, pullRequest, prContent );
 			if ( result == ExitCode.Success && nvpatch )
 				result = new NvPatch().Run();
 
 			Environment.ExitCode = (int)result;
-		}, configOption, cleanOption, skipNativeOption, skipManagedOption, nvpatchOption, writeVersionOption, pullRequestOption );
+		}, configOption, cleanOption, skipNativeOption, skipManagedOption, nvpatchOption, writeVersionOption, pullRequestOption, prContentOption );
 
 		rootCommand.Add( cmd );
 	}
@@ -244,15 +249,18 @@ internal class Program
 			getDefaultValue: () => false );
 		var requirePackagesOption = new Option<bool>( "--require-packages",
 			description: "Fail without a package inventory: no corpus folders, no package .shader_c in them, or no package entries in the baseline. Default: SBOX_SHADER_CORPUS_REQUIRED=1",
-			getDefaultValue: () => Environment.GetEnvironmentVariable( "SBOX_SHADER_CORPUS_REQUIRED" ) == "1" );
+			getDefaultValue: () => ShaderCorpus.PackagesRequired );
 		cmd.AddOption( corpusOption );
 		cmd.AddOption( updateOption );
 		cmd.AddOption( pullRequestOption );
 		cmd.AddOption( requirePackagesOption );
-		cmd.SetHandler( ( string[] corpus, bool update, bool pullRequest, bool requirePackages ) =>
+		var buildContent = new Option<bool>( "--build-content", "Also run build-content --seed alongside the corpus check" );
+		cmd.AddOption( buildContent );
+		cmd.SetHandler( ( string[] corpus, bool update, bool pullRequest, bool requirePackages, bool withContent ) =>
 		{
-			Environment.ExitCode = (int)new ShaderCorpus( corpus, update, pullRequest, requirePackages ).Run();
-		}, corpusOption, updateOption, pullRequestOption, requirePackagesOption );
+			var check = new ShaderCorpus( corpus, update, pullRequest, requirePackages );
+			Environment.ExitCode = (int)(withContent ? check.RunWithContent() : check.Run());
+		}, corpusOption, updateOption, pullRequestOption, requirePackagesOption, buildContent );
 		rootCommand.Add( cmd );
 	}
 
@@ -495,7 +503,22 @@ internal class Program
 	private static void AddUploadBuildArtifactsCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "upload-build-artifacts", "Package a runnable build into a zip and upload it to R2" );
-		cmd.SetHandler( () => { Environment.ExitCode = (int)new UploadBuildArtifacts().Run(); } );
+		var steam = new Option<bool>( "--with-steam-staging", "Publish to Steam staging concurrently with R2" );
+		cmd.AddOption( steam );
+		cmd.SetHandler( ( bool withSteamStaging ) =>
+		{
+			Task<ExitCode> staging = null;
+			if ( withSteamStaging )
+			{
+				GitHubActions.Title = "Upload build and Steam staging";
+				staging = Task.Run( () => new UploadSteam( "staging" ).Run() );
+			}
+
+			var result = new UploadBuildArtifacts().Run();
+			if ( staging is not null && staging.GetAwaiter().GetResult() != ExitCode.Success )
+				result = ExitCode.Failure;
+			Environment.ExitCode = (int)result;
+		}, steam );
 		rootCommand.Add( cmd );
 	}
 
@@ -516,10 +539,15 @@ internal class Program
 
 	private static void AddPublishBuildCommand( RootCommand rootCommand )
 	{
-		var cmd = new Command( "publish-build", "Upload the runnable build zip to R2, then report the build to the backend" );
-		cmd.SetHandler( () =>
+		var cmd = new Command( "publish-build", "Test and publish the Windows PR build once both platforms pass" );
+		var filterOption = new Option<string>( "--test-filter", "Filter for the Windows PR tests" ) { IsRequired = true };
+		cmd.AddOption( filterOption );
+		cmd.SetHandler( ( string filter ) =>
 		{
-			if ( new UploadBuildArtifacts().Run( useManifest: true ) != ExitCode.Success )
+			GitHubActions.Title = "Tests and publish build";
+			var tests = new Test( noBuild: true, filter: filter, skipBorealis: true );
+			var upload = new UploadBuildArtifacts();
+			if ( upload.Run( useManifest: true, validate: tests.Run, requiredJob: "Linux" ) != ExitCode.Success )
 			{
 				Environment.ExitCode = (int)ExitCode.Failure;
 				return;
@@ -531,7 +559,7 @@ internal class Program
 				Log.Warning( "Couldn't report the build to the backend." );
 				GitHubActions.Note( "not reported to the backend" );
 			}
-		} );
+		}, filterOption );
 		rootCommand.Add( cmd );
 	}
 

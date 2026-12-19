@@ -234,6 +234,7 @@ native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
 
 	static bool IsAvailable();
 	static Steam::Networking::ConnectionStats GetConnectionStats( HSteamNetConnection handle );
+	static int UpdateSendRate( HSteamNetConnection handle, int directRate, int sdrRate, int appliedRate );
 	static string GetRelayPOP( HSteamNetConnection handle, out string remotePOP );
 	static bool Initialize( int timeoutSeconds, bool dedicatedServer );
 }

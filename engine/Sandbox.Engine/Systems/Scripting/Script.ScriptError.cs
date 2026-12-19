@@ -46,6 +46,11 @@ public sealed partial class Script
 		/// </summary>
 		public int Column { get; }
 
+		/// <summary>
+		/// The text of the source line, when it's known.
+		/// </summary>
+		public string SourceLine { get; internal set; }
+
 		internal ScriptError( string code, string message, int start = 0, int length = 0, string filePath = "", int line = 0, int column = 0 )
 		{
 			Code = code;

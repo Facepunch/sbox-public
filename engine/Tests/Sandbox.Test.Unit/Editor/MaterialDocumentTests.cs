@@ -33,10 +33,9 @@ public class MaterialDocumentTests
 	public void EveryRepoMaterialSavesAsTheSameBytes()
 	{
 		var count = 0;
-		foreach ( var file in RepoMaterials() )
+		foreach ( var (file, bytes) in ShippedFiles.Read( RepoMaterials(), File.ReadAllBytes ) )
 		{
 			count++;
-			var bytes = File.ReadAllBytes( file );
 			var document = MaterialDocument.FromBytes( bytes, file );
 			Assert.IsFalse( document.IsDirty, file );
 			CollectionAssert.AreEqual( bytes, document.ToBytes(), file );

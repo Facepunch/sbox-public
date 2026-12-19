@@ -1,11 +1,19 @@
+using Sandbox;
+using Sandbox.Hashing;
 using System.IO;
 using System.Runtime.InteropServices;
-using Sandbox;
 
 namespace HalfEdgeMesh;
 
 partial class Mesh
 {
+	internal ulong HashTopology()
+	{
+		var hash = XxHash3.HashToUInt64( MemoryMarshal.AsBytes( VertexList.AsSpan() ) );
+		hash = XxHash3.HashToUInt64( MemoryMarshal.AsBytes( HalfEdgeList.AsSpan() ), (long)hash );
+		return XxHash3.HashToUInt64( MemoryMarshal.AsBytes( FaceList.AsSpan() ), (long)hash );
+	}
+
 	/// <summary>
 	/// Size in bytes of what <see cref="Serialize"/> writes.
 	/// </summary>

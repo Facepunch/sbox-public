@@ -33,7 +33,11 @@ public sealed class StyleSelector
 	/// A ~B
 	/// </summary>
 	public StyleSelector Parent;
-	public StyleSelector Not;
+
+	/// <summary>
+	/// What this must not match, one for each :not() on it. It has to fail them all.
+	/// </summary>
+	public List<StyleSelector> Not;
 	public bool ImmediateParent;
 
 	/// <summary>
@@ -111,7 +115,11 @@ public sealed class StyleSelector
 		if ( NthChild != null ) SelfScore += 10;
 
 		// :not doesn't count as anything special, but we do count its content score
-		if ( Not != null ) SelfScore += Not.UpdateScore();
+		if ( Not != null )
+		{
+			foreach ( var not in Not )
+				SelfScore += not.UpdateScore();
+		}
 
 		// This isn't actually perfectly accurate and you might be able to engineer weird situations
 		// but it should be fine 99% of the time. If it isn't then the move is to get rid of AnyOf and 
@@ -281,8 +289,11 @@ public sealed class StyleSelector
 
 		if ( Not != null )
 		{
-			if ( Not.Test( target ) )
-				return false;
+			foreach ( var not in Not )
+			{
+				if ( not.Test( target ) )
+					return false;
+			}
 		}
 
 		// UniversalSelector

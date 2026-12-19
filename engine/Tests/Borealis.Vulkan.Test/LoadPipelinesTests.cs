@@ -198,6 +198,8 @@ public class LoadPipelinesTests : GpuTest
 			[
 				("shaders/passes/frame/line_cs.shader", []),
 				("shaders/passes/frame/depthaware_mask_cs.shader", []),
+				("shaders/passes/frame/fsr1_easu.shader", []),
+				("shaders/passes/frame/fsr1_rcas.shader", []),
 				("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 1)]),
 				("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 2)]),
 				("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 3)]),

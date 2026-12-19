@@ -44,6 +44,24 @@ public class BuggyLoadComponent : Component
 }
 
 /// <summary>
+/// Starts the scene loading from its first update, with a loading task that stays pending until released.
+/// </summary>
+public class StartsLoadingOnUpdate : Component, IUpdateSubscriber
+{
+	public readonly TaskCompletionSource Release = new();
+	bool _started;
+
+	protected override void OnUpdate()
+	{
+		if ( _started ) return;
+		_started = true;
+
+		Scene.StartLoading();
+		Scene.AddLoadingTask( new LoadingContext { Task = Release.Task } );
+	}
+}
+
+/// <summary>
 /// Pins the loading phase: it waits for the loading tasks, then finishes with AfterLoad - unless it was
 /// cancelled, or a task threw a <see cref="Component.SceneLoadException"/>, which fails the load with its message.
 /// </summary>
@@ -189,6 +207,31 @@ public class SceneLoadingPhaseTest : SceneTest
 
 		Assert.AreEqual( 1, _probe.AfterLoadCalls );
 		Assert.IsNull( _scene.LoadingFailure );
+	}
+
+	/// <summary>
+	/// A tick that starts loading ticks again without advancing time a second time. The game advances
+	/// the scene's time first and ticks with no delta.
+	/// </summary>
+	[TestMethod]
+	public void TickThatStartsLoadingDoesNotAdvanceTimeAgain()
+	{
+		var loader = _scene.CreateObject().Components.Create<StartsLoadingOnUpdate>();
+
+		AsyncPump.RunSynchronously( async () =>
+		{
+			var before = _scene.TimeNow;
+
+			_scene.GameTick( 0 );
+
+			Assert.IsTrue( _scene.IsLoading );
+			Assert.AreEqual( before, _scene.TimeNow );
+
+			loader.Release.SetResult();
+			await _scene.WaitForLoading();
+		} );
+
+		Assert.IsFalse( _scene.IsLoading );
 	}
 
 	/// <summary>

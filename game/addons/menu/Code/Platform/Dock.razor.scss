@@ -560,6 +560,39 @@ Dock
 		}
 	}
 
+	// Something's gone wrong - red, so it's seen, with how many
+	.pill.errors
+	{
+		padding: 0 10px 0 8px;
+		gap: 6px;
+		background-color: rgba( $platform-danger, 0.18 );
+
+		> i, > label
+		{
+			color: $platform-danger;
+		}
+
+		> label
+		{
+			font-weight: 700;
+		}
+
+		&:hover
+		{
+			background-color: rgba( $platform-danger, 0.3 );
+		}
+
+		&.open
+		{
+			background-color: $platform-danger;
+
+			> i, > label
+			{
+				color: white;
+			}
+		}
+	}
+
 	.square.rewards
 	{
 		position: relative;

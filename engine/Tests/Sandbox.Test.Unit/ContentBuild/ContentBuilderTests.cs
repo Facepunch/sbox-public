@@ -339,25 +339,66 @@ public class ContentBuilderTests
 		fx.Write( "leftover.vmdl_c", "test" );
 		var source = Path.Combine( fx.Root, "shaders", "ui.shader_c" );
 		var run = Path.Combine( fx.Dir, "run" );
-		var uploaded = Path.Combine( run, "content", "shaders", "ui.shader_c" );
-		var hashes = new Dictionary<string, string> { [source] = Hashing.File( source ) };
+		var large = Path.Combine( fx.Root, "large.vtex_c" );
+		File.WriteAllBytes( large, new byte[512 * 1024] );
+		var uploaded = Path.Combine( run, "content", "loose", "large.vtex_c" );
+		var zip = Path.Combine( run, "content", "small.zip" );
+		string ReadSmall( string name )
+		{
+			using var archive = System.IO.Compression.ZipFile.OpenRead( zip );
+			using var reader = new StreamReader( archive.Entries.Single().Open() );
+			Assert.AreEqual( name, archive.Entries.Single().FullName );
+			return reader.ReadToEnd();
+		}
+		var hashes = new Dictionary<string, string> { [source] = Hashing.File( source ), [large] = Hashing.File( large ) };
 		ContentManifest.Write( fx.Root, hashes );
 		void Upload() => ContentManifest.Upload( fx.Root, run );
 		Upload();
-		Assert.AreEqual( File.ReadAllText( source ), File.ReadAllText( uploaded ) );
-		Assert.IsFalse( File.Exists( Path.Combine( run, "content", "leftover.vmdl_c" ) ) );
-		File.WriteAllText( source, "modified" );
+		Assert.AreEqual( File.ReadAllText( source ), ReadSmall( "shaders/ui.shader_c" ) );
+		Assert.AreEqual( Hashing.File( large ), Hashing.File( uploaded ) );
+		Assert.IsFalse( File.Exists( Path.Combine( run, "content", "loose", "leftover.vmdl_c" ) ) );
+		File.AppendAllText( large, "changed" );
 		Assert.IsInstanceOfType( Assert.ThrowsException<AggregateException>( Upload ).InnerException, typeof( InvalidDataException ) );
-		Assert.AreEqual( "original", File.ReadAllText( uploaded ).Trim() );
+		Assert.AreEqual( hashes[large], Hashing.File( uploaded ) );
+		File.WriteAllText( source, "modified" );
+		Assert.ThrowsException<InvalidDataException>( Upload );
+		Assert.AreEqual( "original", ReadSmall( "shaders/ui.shader_c" ).Trim() );
 
 		fx.Write( "new.vmat_c", "next" );
 		var next = Path.Combine( fx.Root, "new.vmat_c" );
 		ContentManifest.Write( fx.Root, new Dictionary<string, string> { [next] = Hashing.File( next ) } );
 		Upload();
 		Assert.IsFalse( File.Exists( uploaded ) );
-		Assert.IsTrue( File.Exists( Path.Combine( run, "content", "new.vmat_c" ) ) );
+		Assert.AreEqual( "next", ReadSmall( "new.vmat_c" ).Trim() );
 		ContentManifest.Invalidate( fx.Root );
 		Assert.ThrowsException<FileNotFoundException>( Upload );
+	}
+
+	[TestMethod]
+	public void ContentZipPartsAreReadableAndNeverRewritten()
+	{
+		using var fx = new Fixture();
+		var zip = Path.Combine( fx.Dir, "parts.zip" );
+		var source = Path.Combine( fx.Root, "ui.shader_c" );
+		var data = new byte[4096];
+		new Random( 42 ).NextBytes( data );
+		File.WriteAllBytes( source, data );
+
+		var text = Path.Combine( fx.Root, "compressible.vmat_c" );
+		File.WriteAllText( text, new string( 'a', 8192 ) );
+		const int partSize = 64;
+		using var received = new MemoryStream();
+		Facepunch.ParallelZip.CreateInParts( zip, [("game/ui.shader_c", source), ("game/text.vmat_c", text)], null, partSize, ( number, length ) =>
+		{
+			Assert.AreEqual( (number - 1L) * partSize, received.Length );
+			Assert.IsTrue( length > 0 && length <= partSize );
+			using var reader = new FileStream( zip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite );
+			reader.Position = received.Length;
+			var part = new byte[length];
+			reader.ReadExactly( part );
+			received.Write( part );
+		} );
+		CollectionAssert.AreEqual( File.ReadAllBytes( zip ), received.ToArray() );
 	}
 
 	[TestMethod]

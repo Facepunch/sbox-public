@@ -392,10 +392,10 @@ public partial class Scene : GameObject
 
 		// If we started loading, then try to run a full tick again - because we might
 		// be able to immediately finish the load and be ready to render propertly on
-		// the next render!
+		// the next render! This frame's time has already been advanced, so don't advance it again.
 		if ( IsLoading )
 		{
-			GameTick();
+			GameTick( 0 );
 		}
 
 	}

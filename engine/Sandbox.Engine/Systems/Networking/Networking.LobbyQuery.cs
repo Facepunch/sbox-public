@@ -29,8 +29,14 @@ public static partial class Networking
 	/// <summary>
 	/// Dedicated servers for a specific game on the local network.
 	/// </summary>
-	public static Task<List<LobbyInformation>> QueryLanServers( string gameIdent, CancellationToken ct = default ) =>
-		QueryServers( gameIdent, null, new Dictionary<string, string>(), ct, lan: true );
+	public static async Task<List<LobbyInformation>> QueryLanServers( string gameIdent, CancellationToken ct = default )
+	{
+		// Steam is trusted to say when it's done looking, but nothing should wait on it forever
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource( ct );
+		cts.CancelAfter( TimeSpan.FromSeconds( 10 ) );
+
+		return await QueryServers( gameIdent, null, new Dictionary<string, string>(), cts.Token, lan: true );
+	}
 
 	private static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false, bool includeOutdated = false )
 	{
@@ -71,11 +77,9 @@ public static partial class Networking
 
 			while ( serverList.IsQuerying )
 			{
+				// Stop waiting on the server list if the caller timed out/cancelled, and return what's answered so far
 				if ( ct.IsCancellationRequested )
-				{
-					// Stop waiting on the server list if the caller timed out/cancelled, return anything collected so far
-					return list;
-				}
+					break;
 
 				await Task.Yield();
 			}

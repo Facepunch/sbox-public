@@ -43,7 +43,11 @@ internal static class BlobDataSerializer
 		Guid guid;
 		byte[] data;
 
-		if ( blob.Unchanged is { } kept )
+		var kept = !blob.ReferenceOnly || _current.Sources is not null ? blob.Unchanged : null;
+		if ( kept is not null && _current.TryReference( kept.Id ) )
+			return kept.Id;
+
+		if ( kept?.Data is not null )
 		{
 			(guid, data) = (kept.Id, kept.Data);
 		}
@@ -51,11 +55,9 @@ internal static class BlobDataSerializer
 		{
 			data = SerializeBlob( blob );
 			guid = DeriveContentGuid( data );
-			blob.Keep( guid, data );
+			if ( !blob.ReferenceOnly ) blob.Keep( guid, data );
+			if ( _current.TryReference( guid ) ) return guid;
 		}
-
-		if ( _current.TryReference( guid ) )
-			return guid;
 
 		_current.Blobs[guid] = new RegisteredBlob( blob, data );
 		return guid;
@@ -106,12 +108,14 @@ internal static class BlobDataSerializer
 		if ( _current == null )
 			return null;
 
+		byte[] blobData;
 		if ( _current.Blobs.TryGetValue( guid, out var registeredBlob ) )
-			return registeredBlob.Blob;
-
-		// Fall back to pre-existing binary data loaded from file
-		var binaryData = _current.BinaryData;
-		if ( binaryData == null || !binaryData.TryGetValue( guid, out var blobData ) )
+		{
+			if ( !registeredBlob.Blob.ReferenceOnly ) return registeredBlob.Blob;
+			// A live writer may have changed since capture.
+			blobData = registeredBlob.Data;
+		}
+		else if ( !_current.BinaryData.TryGetValue( guid, out blobData ) )
 		{
 			_current.WarnMissing( guid );
 			return null;
@@ -125,7 +129,10 @@ internal static class BlobDataSerializer
 
 		// Its bytes as stored, under the id the file has them by, unless they were of an older version
 		if ( blobData.Length >= sizeof( int ) && BinaryPrimitives.ReadInt32LittleEndian( blobData ) == instance.Version )
-			instance.Keep( guid, blobData );
+		{
+			if ( !instance.ReferenceOnly ) instance.Keep( guid, blobData );
+			else if ( _current.FromFile && registeredBlob.Blob is null ) instance.Keep( guid, null );
+		}
 
 		return instance;
 	}
@@ -412,6 +419,7 @@ internal static class BlobDataSerializer
 		private Func<Dictionary<Guid, byte[]>> _resolveBinaryData;
 		private readonly BlobContext _previous;
 
+		internal bool FromFile => _resolveBinaryData is not null;
 		internal Dictionary<Guid, byte[]> BinaryData => _binaryData ??= _resolveBinaryData?.Invoke() ?? new();
 
 		/// <summary>

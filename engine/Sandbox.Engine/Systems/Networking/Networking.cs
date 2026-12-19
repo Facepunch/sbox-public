@@ -235,8 +235,11 @@ public static partial class Networking
 	[ConVar( "net_fakelag", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate latency in ms" )]
 	internal static int FakeLag { get; set; } = 0;
 
-	[ConVar( "net_send_rate", ConVarFlags.Protected, Help = "What each Steam connection sends at, in KiB/s. Steam doesn't measure the link, so sending faster than the other end can take loses packets." )]
+	[ConVar( "net_send_rate", ConVarFlags.Protected, Help = "Default Steam send rate per connection in KiB/s." )]
 	internal static int SendRate { get; set; } = 5120;
+
+	[ConVar( "net_send_rate_sdr", ConVarFlags.Protected, Help = "Maximum send rate in KiB/s for Steam sockets using Steam Datagram Relay." )]
+	internal static int SendRateSdr { get; set; } = 1024;
 
 	[ConVar( "net_query_port", ConVarFlags.Protected )]
 	internal static int QueryPort { get; set; } = 27016;
@@ -419,10 +422,13 @@ public static partial class Networking
 
 	private static int? _appliedSendRate;
 
+	internal static int SendRateBytes => Math.Clamp( SendRate, 64, 1024 * 1024 ) * 1024;
+	internal static int SendRateSdrBytes => Math.Min( SendRateBytes, Math.Clamp( SendRateSdr, 64, 1024 * 1024 ) * 1024 );
+
 	private static void UpdateSendRate()
 	{
-		var rate = Math.Clamp( SendRate, 64, 1024 * 1024 );
-		if ( _appliedSendRate != rate && SteamNative.NetworkingUtils.SetSendRate( rate * 1024 ) )
+		var rate = SendRateBytes;
+		if ( _appliedSendRate != rate && SteamNative.NetworkingUtils.SetSendRate( rate ) )
 			_appliedSendRate = rate;
 	}
 

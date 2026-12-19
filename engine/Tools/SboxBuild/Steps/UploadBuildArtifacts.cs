@@ -1,5 +1,9 @@
-using System.IO.Compression;
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Threading.Channels;
 using Amazon.S3;
+using Amazon.S3.Model;
 using Amazon.S3.Transfer;
 using Microsoft.Extensions.FileSystemGlobbing;
 using static Facepunch.Constants;
@@ -214,75 +218,110 @@ internal class UploadBuildArtifacts
 		"game/addons/content/Assets/",
 	};
 
-	internal ExitCode Run( bool useManifest = false )
+	internal ExitCode Run( bool useManifest = false, Func<ExitCode> validate = null, string requiredJob = null )
 	{
+		Task<ExitCode> checks = null;
+		string temp = null;
 		try
 		{
-			var connection = R2.CreateS3Client();
-			if ( connection is null )
-				return ExitCode.Failure;
+			// Snapshot both file lists before tests can create files under game/.
+			var root = Directory.GetCurrentDirectory();
+			var content = useManifest ? ContentManifest.Read( Path.Combine( root, "game" ) ) : null;
+			var files = CollectRunnableFiles( root, content );
+			var compilerFiles = SelectCompilerFiles( root, files );
+			if ( validate is not null )
+				checks = Task.Run( validate );
 
-			using var s3 = connection.Value.Client;
-			var bucket = connection.Value.Bucket;
-
-			var repoRoot = Path.TrimEndingDirectorySeparator( Path.GetFullPath( Directory.GetCurrentDirectory() ) );
-
-			// (zip entry path, absolute source path)
-			var content = useManifest ? ContentManifest.Read( Path.Combine( repoRoot, "game" ) ) : null;
-			var files = CollectRunnableFiles( repoRoot, content );
 			if ( files.Count == 0 )
-			{
-				Log.Error( "No runnable build files were found to package. Did the build/content steps run?" );
-				return ExitCode.Failure;
-			}
+				throw new InvalidOperationException( "No runnable files found. Did the build and content steps run?" );
 
 			var commit = GetCommit();
 			if ( string.IsNullOrEmpty( commit ) )
-			{
-				Log.Error( "Unable to determine the commit hash to key the build artifact." );
-				return ExitCode.Failure;
-			}
+				throw new InvalidOperationException( "Unable to determine the build commit." );
 
-			var zipPath = Path.Combine( Path.GetTempPath(), $"sbox-build-{commit}-{Guid.NewGuid():N}.zip" );
-			var compilersZipPath = Path.Combine( Path.GetTempPath(), $"sbox-compilers-{commit}-{Guid.NewGuid():N}.zip" );
+			var connection = R2.CreateS3Client();
+			if ( connection is null ) return ExitCode.Failure;
+			using var s3 = connection.Value.Client;
+			var bucket = connection.Value.Bucket;
 
+			temp = Directory.CreateTempSubdirectory( "sbox-build-" ).FullName;
+			var zip = Path.Combine( temp, "build.zip" );
+			var compilers = Path.Combine( temp, "compilers.zip" );
+			var key = $"builds/{commit}.zip";
+			var compilerKey = $"builds/{commit}-compilers.zip";
+
+			// Upload completed ranges while compressing. R2 keeps the parts private
+			// until the writer closes successfully. Leave CPU time for test hosts.
+			int? workers = checks is null ? null : Math.Clamp( Environment.ProcessorCount / 2, 1, 12 );
+			var parts = Channel.CreateUnbounded<(int Number, int Length)>();
+			using var stop = new CancellationTokenSource();
+			var upload = UploadParts( s3, bucket, zip, key, parts.Reader, stop.Token );
+			var publish = false;
+			bool uploaded;
 			try
 			{
-				var zipSize = CreateArchive( files, zipPath, content );
+				Log.Info( $"Packaging {files.Count} files and uploading {key}..." );
+				ParallelZip.CreateInParts( zip, files, content, UploadPartSize,
+					( number, length ) => parts.Writer.TryWrite( (number, length) ), workers );
+				ParallelZip.Create( compilers, compilerFiles, CompilerEmptyFolders, content, maxWorkers: workers );
 
-				// R2 takes one write at a time per object, but separate objects can go up together,
-				// so the full build uploads while the compilers zip is made and uploaded.
-				var buildUpload = Task.Run( () => UploadZip( s3, bucket, zipPath, $"builds/{commit}.zip" ) );
+				if ( checks is not null && checks.GetAwaiter().GetResult() != ExitCode.Success )
+				{
+					Log.Warning( "Build validation failed. Discarding both archives." );
+					return ExitCode.Failure;
+				}
 
-				var compilersSize = CreateArchive( SelectCompilerFiles( repoRoot, files ), compilersZipPath, content, CompilerEmptyFolders );
-				var compilersUploaded = UploadZip( s3, bucket, compilersZipPath, $"builds/{commit}-compilers.zip" );
-
-				// Immutable, commit-keyed objects.
-				if ( !buildUpload.GetAwaiter().GetResult() || !compilersUploaded )
+				if ( requiredJob is not null && !GitHubActions.WaitForJobSuccess( requiredJob ).GetAwaiter().GetResult() )
 					return ExitCode.Failure;
 
-				// Hand the size to the later report-build step so it can record the artifact's byte size.
-				Utility.SetGitHubEnv( "BUILD_ARTIFACT_BYTES", zipSize.ToString() );
-
-				Log.Info( $"Build artifact available at {R2.PublicBaseUrl}/builds/{commit}.zip" );
-				Log.Info( $"Compilers artifact available at {R2.PublicBaseUrl}/builds/{commit}-compilers.zip" );
-				GitHubActions.AddLink( "Build", $"{R2.PublicBaseUrl}/builds/{commit}.zip" );
-				GitHubActions.AddLink( "Compilers", $"{R2.PublicBaseUrl}/builds/{commit}-compilers.zip" );
-				GitHubActions.Note( $"{Utility.FormatSize( zipSize )}, compilers {Utility.FormatSize( compilersSize )}" );
-
-				return ExitCode.Success;
+				// Publish the main archive last so a compiler upload failure can't expose a runnable build.
+				publish = UploadZip( s3, bucket, compilers, compilerKey );
+				if ( !publish ) return ExitCode.Failure;
 			}
 			finally
 			{
-				try { if ( File.Exists( zipPath ) ) File.Delete( zipPath ); } catch { }
-				try { if ( File.Exists( compilersZipPath ) ) File.Delete( compilersZipPath ); } catch { }
+				if ( !publish ) stop.Cancel();
+				parts.Writer.TryComplete();
+				uploaded = upload.GetAwaiter().GetResult();
 			}
+
+			if ( !uploaded )
+			{
+				GitHubActions.Note( "multipart upload failed, retrying from disk" );
+				if ( !UploadZip( s3, bucket, zip, key ) ) return ExitCode.Failure;
+			}
+
+			var size = new FileInfo( zip ).Length;
+			Utility.SetGitHubEnv( "BUILD_ARTIFACT_BYTES", size.ToString() );
+			Link( "Build", key );
+			Link( "Compilers", compilerKey );
+			GitHubActions.Note( $"{Utility.FormatSize( size )}, compilers {Utility.FormatSize( new FileInfo( compilers ).Length )}" );
+			return ExitCode.Success;
 		}
 		catch ( Exception ex )
 		{
 			Log.Error( $"Build artifact upload failed with error: {ex}" );
 			return ExitCode.Failure;
 		}
+		finally
+		{
+			if ( temp is not null )
+			{
+				try { Directory.Delete( temp, true ); }
+				catch ( Exception ex ) { Log.Warning( $"Could not clean up {temp}: {ex.Message}" ); }
+			}
+
+			// A packaging failure must not hide test results.
+			if ( checks is null ) validate?.Invoke();
+			else if ( !checks.IsCompleted ) checks.GetAwaiter().GetResult();
+		}
+	}
+
+	private static void Link( string label, string key )
+	{
+		var url = $"{R2.PublicBaseUrl}/{key}";
+		Log.Info( $"{label} artifact available at {url}" );
+		GitHubActions.AddLink( label, url );
 	}
 
 	/// <summary>
@@ -316,7 +355,7 @@ internal class UploadBuildArtifacts
 			files.Add( (entry, absolutePath) );
 		}
 
-		// Tests run before packaging. Use the manifest for generated content so removed files
+		// Use the manifest for generated content so removed files
 		// fail the ZIP read and unrelated test outputs never enter the archive.
 		if ( content is not null )
 		{
@@ -355,21 +394,6 @@ internal class UploadBuildArtifacts
 	}
 
 	/// <summary>
-	/// Zips the files and returns the zip's size.
-	/// </summary>
-	private static long CreateArchive( IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, string zipPath, IReadOnlyDictionary<string, string> content, IEnumerable<string> emptyFolders = null )
-	{
-		Log.Info( $"Creating {Path.GetFileName( zipPath )} ({files.Count} file(s))..." );
-
-		ParallelZip.Create( zipPath, files, emptyFolders, content );
-
-		var size = new FileInfo( zipPath ).Length;
-		Log.Info( $"Packaged {files.Count} file(s) into {Path.GetFileName( zipPath )} ({Utility.FormatSize( size )})" );
-
-		return size;
-	}
-
-	/// <summary>
 	/// One part at a time only managed ~13MB/s. R2 rate limits writes to the same object
 	/// (https://developers.cloudflare.com/r2/platform/limits/), and the SDK default of 10
 	/// parallel 5MiB parts got rejected with "Reduce your concurrent request rate for the
@@ -382,7 +406,88 @@ internal class UploadBuildArtifacts
 	/// Big parts keep the request rate down: a ~5GB archive is ~40 requests at 128MiB
 	/// rather than ~1000 at the SDK's 5MiB default.
 	/// </summary>
-	private const long UploadPartSize = 128 * 1024 * 1024;
+	private const int UploadPartSize = 128 * 1024 * 1024;
+
+	private static async Task<bool> UploadParts( IAmazonS3 s3, string bucket, string path, string key, ChannelReader<(int Number, int Length)> parts, CancellationToken stop )
+	{
+		string id = null;
+		try
+		{
+			var start = await s3.InitiateMultipartUploadAsync( new InitiateMultipartUploadRequest
+			{
+				BucketName = bucket,
+				Key = key,
+				ContentType = "application/zip"
+			} );
+			id = start.UploadId;
+			var tags = new ConcurrentBag<PartETag>();
+			await Parallel.ForEachAsync( parts.ReadAllAsync( stop ), new ParallelOptions { MaxDegreeOfParallelism = UploadConcurrency, CancellationToken = stop }, async ( part, token ) =>
+			{
+				using var input = new FileStream( path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1024 * 1024, FileOptions.Asynchronous );
+				var offset = (part.Number - 1L) * UploadPartSize;
+				input.Position = offset;
+				var digest = await PartDigest( input, part.Length, token );
+				input.Position = offset;
+				var result = await s3.UploadPartAsync( new UploadPartRequest
+				{
+					BucketName = bucket,
+					Key = key,
+					UploadId = id,
+					PartNumber = part.Number,
+					InputStream = input,
+					PartSize = part.Length,
+					MD5Digest = digest,
+					DisablePayloadSigning = true,
+					DisableDefaultChecksumValidation = true
+				}, token );
+				tags.Add( new PartETag( part.Number, result.ETag ) );
+			} );
+			stop.ThrowIfCancellationRequested();
+			await s3.CompleteMultipartUploadAsync( new CompleteMultipartUploadRequest
+			{
+				BucketName = bucket,
+				Key = key,
+				UploadId = id,
+				PartETags = tags.OrderBy( t => t.PartNumber ).ToList()
+			} );
+			Log.Info( $"Uploaded {key} in {tags.Count} parts" );
+			return true;
+		}
+		catch ( Exception ex )
+		{
+			if ( !stop.IsCancellationRequested )
+				Log.Warning( $"Multipart upload of {key} failed: {ex.Message}" );
+			if ( id is not null )
+			{
+				try { await s3.AbortMultipartUploadAsync( new AbortMultipartUploadRequest { BucketName = bucket, Key = key, UploadId = id } ); }
+				catch ( Exception abort ) { Log.Warning( $"Could not abort upload: {abort.Message}" ); }
+			}
+			return false;
+		}
+	}
+
+	// Content-MD5 covers this part only. Avoid holding four full 128 MiB parts alongside
+	// the compressor's buffers, and never read into the next part of the growing file.
+	private static async Task<string> PartDigest( Stream input, int remaining, CancellationToken token )
+	{
+		using var hash = IncrementalHash.CreateHash( HashAlgorithmName.MD5 );
+		var buffer = ArrayPool<byte>.Shared.Rent( 1024 * 1024 );
+		try
+		{
+			while ( remaining > 0 )
+			{
+				var size = Math.Min( remaining, buffer.Length );
+				await input.ReadExactlyAsync( buffer.AsMemory( 0, size ), token );
+				hash.AppendData( buffer, 0, size );
+				remaining -= size;
+			}
+			return Convert.ToBase64String( hash.GetHashAndReset() );
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return( buffer );
+		}
+	}
 
 	private static bool UploadZip( IAmazonS3 s3, string bucket, string zipPath, string key )
 	{

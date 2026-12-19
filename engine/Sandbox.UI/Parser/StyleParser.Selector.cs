@@ -249,7 +249,9 @@ internal static partial class StyleParser
 			var inner = p.ReadInnerBrackets();
 			if ( string.IsNullOrEmpty( inner ) ) return;
 
-			rule.Not = ParseSelector( inner );
+			// A selector can carry several, and it has to pass every one: a:not(.b):not(.c)
+			rule.Not ??= new();
+			rule.Not.Add( ParseSelector( inner ) );
 			return;
 		}
 
