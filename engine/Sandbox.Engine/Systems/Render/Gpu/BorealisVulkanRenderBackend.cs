@@ -545,20 +545,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		gpu.SetAnisotropyLimit( ConVarSystem.GetFloat( "r_max_anisotropy", 4, true ) );
 	}
 
-	int textureSizeChanges = -1;
+	[ConVar( "r_texture_stream_max_resolution", Help = "Largest side of the finest mip streamed textures may hold. -1 for any." )]
+	internal static int TextureMaxResolution { get; set; } = -1;
 
-	/// <summary>
-	/// The largest side streamed textures' mips may have: native's <c>r_texture_stream_max_resolution</c> (-1 for any), which the
-	/// texture quality profiles set; read again when a convar changed, before anything records in the frame.
-	/// </summary>
-	void LimitTextureSize()
-	{
-		var changes = ConVarSystem.Changes;
-		if ( changes == textureSizeChanges ) return;
-		textureSizeChanges = changes;
-		var side = ConVarSystem.GetFloat( "r_texture_stream_max_resolution", -1, true );
-		services.TextureMaxSide = side >= 1 ? (int)side : 0;
-	}
+	void LimitTextureSize() => services.TextureMaxSide = TextureMaxResolution;
 
 	float mipBias;
 	ulong mipBiasFrame;
