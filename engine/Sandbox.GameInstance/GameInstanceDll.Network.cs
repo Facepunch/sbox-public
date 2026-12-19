@@ -586,6 +586,7 @@ internal partial class GameInstanceDll
 		// its size and checksum must come from the mount that actually serves client requests.
 		if ( ShouldUseLargeDownload( filename, 0 ) )
 		{
+			// A .vmap in the listing can produce a .vpk name that wasn't actually enumerated.
 			if ( !source.FileExists( filename ) ) return default;
 		}
 		else
@@ -694,19 +695,25 @@ internal partial class GameInstanceDll
 		// Workers resolve the source and the mounted download winner as they read. Keep both
 		// mount graphs and redirect targets stable from enumeration through publication.
 		using var mounts = BaseFileSystem.KeepMountsStable();
+		var mounted = EngineFileSystem.Mounted;
+		HostFileCache.Listing listing;
 		string[] files;
 		using ( CpuListHostContent.Start() )
 		{
-			files = fs.FindFile( "/", "*", true ).Select( GetNetworkFileName ).Where( name => name is not null ).ToArray();
+			listing = cache?.ListFiles( fs, mounted );
+			files = (listing?.Names ?? fs.FindFiles( "/", "*", true )).Select( GetNetworkFileName ).Where( name => name is not null ).ToArray();
 			cache?.Trim( files );
 		}
 
+		using ( listing )
 		using ( CpuPrepareHostContent.Start() )
 		{
-			var mounted = EngineFileSystem.Mounted;
 			var contents = new PreparedNetworkFile[files.Length];
-			JobDispatcher.For( files.Length, (fs, mounted, files, contents, cache), static ( input, i ) =>
-				input.contents[i] = ReadNetworkFile( input.fs, input.mounted, input.files[i], input.cache ), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
+			JobDispatcher.For( files.Length, (fs, mounted, files, contents, listing), static ( input, i ) =>
+			{
+				var name = input.files[i];
+				input.contents[i] = input.listing is null ? ReadNetworkFile( input.fs, input.mounted, name ) : input.listing.Read( name );
+			}, itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
 
 			foreach ( var file in contents )
 				PublishNetworkFile( fs, file, NetworkedSmallFiles, NetworkedLargeFiles );

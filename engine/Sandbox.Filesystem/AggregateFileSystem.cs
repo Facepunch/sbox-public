@@ -10,6 +10,8 @@ internal class AggregateFileSystem : BaseFileSystem
 
 	}
 
+	internal List<Zio.IFileSystem> GetMounts() => ((Zio.FileSystems.AggregateFileSystem)system).GetFileSystems();
+
 	public void UnMountAll()
 	{
 		lock ( MountLock )
