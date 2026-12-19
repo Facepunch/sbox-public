@@ -129,7 +129,11 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometry
 
 	BackendMaterial fallback;
 
-	internal void SetFallback( BackendMaterial material ) => fallback = material;
+	internal void SetFallback( BackendMaterial material )
+	{
+		fallback = material;
+		InvalidateVertexAnimation();
+	}
 
 	/// <summary>
 	/// Reads the scene flag from the compiled shader when available. Otherwise material attributes override module
@@ -153,6 +157,7 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometry
 	{
 		attributes?.Dispose();
 		attributes = shader is not null || file.IntAttributes is { Count: > 0 } ? new BackendMaterial( path, shader, file, null ) : null;
+		InvalidateVertexAnimation();
 		Restamp();
 	}
 
@@ -405,7 +410,38 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometry
 	/// Known from the start: <see cref="Attribute"/> reads its <c>.shader</c> material and its module's declarations, not its
 	/// program, so a material nothing draws (a LOD that's never near enough) doesn't leave its objects asked each frame.
 	/// </summary>
-	public override bool? AnimatesVertices => Attribute( "AnimatesVertices", false );
+	public override bool? AnimatesVertices
+	{
+		get
+		{
+			var version = Volatile.Read( ref attributeVersion );
+			if ( animatedVersion == version ) return true;
+			if ( staticVersion == version ) return false;
+			return ResolveVertexAnimation( version );
+		}
+	}
+
+	// Publishing just the matching version keeps the result atomic across reloads.
+	int attributeVersion = 1;
+	volatile int animatedVersion;
+	volatile int staticVersion;
+
+	bool? ResolveVertexAnimation( int version )
+	{
+		if ( (Fallback ?? attributes) is { Shader: not null } compiled )
+			return compiled.AnimatesVertices;
+
+		// A fallback can reload independently of this surface.
+		if ( Fallback is not null ) return Attribute( "AnimatesVertices", false );
+
+		var moves = Attribute( "AnimatesVertices", false );
+		if ( moves ) animatedVersion = version;
+		else staticVersion = version;
+		return moves;
+	}
+
+	// Reloading attributes needn't change the render pass or force meshes to be reclassified.
+	private protected void InvalidateVertexAnimation() => Interlocked.Increment( ref attributeVersion );
 
 	/// <summary>
 	/// Once its program has compiled: whether its module declares <c>BoolAttribute( ReadsSunShadowsOffSurfaces, true )</c>
