@@ -104,6 +104,10 @@ public struct LobbyInformation
 	public string Map;
 	public string Game;
 
+	// Where a dedicated server answers queries - its addons are asked for there (Networking.QueryServerAddons)
+	internal uint QueryAddress;
+	internal int QueryPort;
+
 	/// <summary>
 	/// Round-trip latency in milliseconds, or -1 if unknown. Steam lobbies use a relay-route estimate.
 	/// </summary>
@@ -171,6 +175,33 @@ public struct LobbyInformation
 
 internal static class DedicatedServer
 {
+	// A rule's value is short, so the ids go out a few to a rule: addons0, addons1 and so on, ended by an empty one
+	const int AddonsPerRule = 10;
+
+	/// <summary>
+	/// The Workshop ids of the addons it runs, comma separated - what a rules query on it answers with.
+	/// </summary>
+	internal static void SetAddons( string ids )
+	{
+		var rules = ids.Split( ',', StringSplitOptions.RemoveEmptyEntries ).Chunk( AddonsPerRule ).Select( chunk => string.Join( ',', chunk ) ).Append( "" );
+
+		foreach ( var (rule, index) in rules.Select( ( rule, index ) => (rule, index) ) )
+			SteamNative.GameServer.SetKeyValue( $"addons{index}", rule );
+	}
+
+	/// <summary>
+	/// The ids <see cref="SetAddons"/> put in a server's rules, comma separated again.
+	/// </summary>
+	internal static string ReadAddons( Dictionary<string, string> rules )
+	{
+		var found = new List<string>();
+
+		while ( rules?.GetValueOrDefault( $"addons{found.Count}" ) is { Length: > 0 } rule )
+			found.Add( rule );
+
+		return string.Join( ',', found );
+	}
+
 	internal static SteamNetwork.IpListenSocket IpSocket { get; private set; }
 	internal static SteamNetwork.IdListenSocket IdSocket { get; private set; }
 
@@ -346,6 +377,7 @@ internal static class DedicatedServer
 
 			var passwordProtected = Networking.System?.Access.HasPassword ?? false;
 			SteamNative.GameServer.SetAdvertisement( gameTitle, hostname, mapName, config.MaxPlayers, passwordProtected, GameTags );
+			SetAddons( WorkshopItems.Current?.AddonIds ?? "" );
 
 			Networking.UpdateServerName( hostname );
 			Networking.MaxPlayers = config.MaxPlayers;

@@ -9,7 +9,6 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 	private readonly Dictionary<Connection, Player> _creators = new();
 	private HashSet<Component> _previous = new();
 	private HashSet<Component> _current = new();
-	private readonly HashSet<GameObject> _driven = new();
 	private readonly LinkedGameObjectBuilder _linked = new() { ComponentSnapshot = new() };
 
 	/// <summary>
@@ -21,7 +20,7 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 	}
 
 	/// <summary>
-	/// Keeps occupied seats in entry order. The first driver on a linked contraption gets control.
+	/// Keeps occupied seats in entry order. The first one seated who can control a component gets it.
 	/// </summary>
 	internal void SetSeat( Player player, BaseChair seat )
 	{
@@ -81,7 +80,6 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 			_players.Clear();
 			_creators.Clear();
 			_controls.Clear();
-			_driven.Clear();
 			_linked.Clear();
 		}
 	}
@@ -120,21 +118,12 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 	{
 		if ( !seat.IsValid() || !seat.Active || seat.GameObject.IsDestroyed ) return;
 		if ( !player.IsValid() || player.GameObject.IsDestroyed || player.Controller is not { Active: true } ) return;
-		if ( _driven.Contains( seat.GameObject.Root ) ) return;
 
 		if ( player.Network?.Owner is not { } connection ) return;
 		var driver = new ControlContext.Controller( player, connection );
 
 		_linked.Clear();
 		_linked.AddConnected( seat.GameObject );
-
-		foreach ( var obj in _linked.Objects )
-		{
-			if ( _driven.Contains( obj ) ) return;
-		}
-
-		foreach ( var obj in _linked.Objects )
-			_driven.Add( obj );
 
 		foreach ( var component in _linked.ComponentSnapshot )
 		{

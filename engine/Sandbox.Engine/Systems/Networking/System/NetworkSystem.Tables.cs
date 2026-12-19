@@ -113,6 +113,7 @@ internal partial class NetworkSystem
 			Broadcast( bs, Connection.ChannelState.Welcome );
 
 			table.ClearChanges();
+			table.OnSent?.Invoke();
 
 			bs.Dispose();
 		}

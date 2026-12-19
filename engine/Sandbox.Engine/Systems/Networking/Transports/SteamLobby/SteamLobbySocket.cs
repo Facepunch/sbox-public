@@ -169,6 +169,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		steamlobby.Value.SetData( "access_level", $"{config.Privacy}" );
 		steamlobby.Value.SetData( "presence_group", $"{Guid.NewGuid():N}" );
 		steamlobby.Value.SetData( "pw", Networking.System?.Access.HasPassword == true ? "1" : "0" );
+		steamlobby.Value.SetData( "addons", WorkshopItems.Current?.AddonIds ?? "" );
 
 		return lobby;
 	}
@@ -242,6 +243,11 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 	internal override void SetData( string key, string value )
 	{
 		SteamLobby.SetData( key, value );
+	}
+
+	internal override void SetAddons( string ids )
+	{
+		SteamLobby.SetData( "addons", ids );
 	}
 
 	internal override void SetServerName( string name )

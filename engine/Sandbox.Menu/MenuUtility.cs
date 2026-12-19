@@ -381,6 +381,21 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Dedicated servers, the internet's or the local network's. <paramref name="found"/> is called with all of them so
+	/// far each time more have responded. Gives up waiting on Steam after 30 seconds.
+	/// </summary>
+	public static async Task<List<Network.LobbyInformation>> QueryServers( string game, string map, bool lan, Action<IReadOnlyList<Network.LobbyInformation>> found )
+	{
+		using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) );
+		return await Networking.QueryServers( game, lan ? null : map, new Dictionary<string, string>(), timeout.Token, lan, includeOutdated: !lan, found );
+	}
+
+	/// <summary>
+	/// The Workshop ids of the addons a server runs, comma separated. A dedicated server is asked for them.
+	/// </summary>
+	public static Task<string> QueryServerAddons( Network.LobbyInformation server ) => Networking.QueryServerAddons( server );
+
+	/// <summary>
 	/// Connect to a lobby and close all open modals.
 	/// </summary>
 	public static void Connect( ulong lobbyId )

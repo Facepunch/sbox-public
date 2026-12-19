@@ -120,6 +120,28 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 		IsQuerying = false;
 	}
 
+	static readonly Dictionary<ulong, TaskCompletionSource<Dictionary<string, string>>> rulesRequests = new();
+	static ulong lastRulesRequest;
+
+	/// <summary>
+	/// Ask one server for its rules, the key values it set. Null if it doesn't answer.
+	/// </summary>
+	internal static Task<Dictionary<string, string>> QueryRules( uint address, int queryPort )
+	{
+		var request = new TaskCompletionSource<Dictionary<string, string>>();
+		var id = ++lastRulesRequest;
+		rulesRequests[id] = request;
+		SteamNative.ServerList.RequestRules( address, queryPort, id );
+		return request.Task;
+	}
+
+	internal static void OnRulesReceived( ulong requestId, string json )
+	{
+		if ( !rulesRequests.Remove( requestId, out var request ) ) return;
+
+		request.SetResult( string.IsNullOrEmpty( json ) ? null : JsonSerializer.Deserialize<Dictionary<string, string>>( json ) );
+	}
+
 	/// <summary>
 	/// Stops receiving results and releases the Steam query.
 	/// </summary>
@@ -143,6 +165,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	public struct Entry
 	{
 		public string IPAddressAndPort { get; set; }
+
+		// Where it answers queries, for QueryRules
+		[System.Text.Json.Serialization.JsonInclude] internal uint QueryAddress { get; set; }
+		[System.Text.Json.Serialization.JsonInclude] internal int QueryPort { get; set; }
 		public ulong SteamId { get; set; }
 		public string Map { get; set; }
 		public string Game { get; set; }

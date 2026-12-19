@@ -225,6 +225,7 @@
     bool hideFull;
     bool hideLocked;
     bool hideOutdated;
+    bool dedicatedOnly;
     bool flat = Sandbox.Game.Cookies.Get( FlatCookie, false );
 
     ServerTable Table;
@@ -249,7 +250,7 @@
 
     bool Grouped => EveryGame && !flat && scoped is null;
 
-    int FilterCount => (hideEmpty ? 1 : 0) + (hideFull ? 1 : 0) + (hideLocked ? 1 : 0) + (hideOutdated ? 1 : 0);
+    int FilterCount => (hideEmpty ? 1 : 0) + (hideFull ? 1 : 0) + (hideLocked ? 1 : 0) + (hideOutdated ? 1 : 0) + (dedicatedOnly ? 1 : 0);
 
     (string Title, bool On, Action Toggle)[] Filters =>
     [
@@ -257,6 +258,7 @@
         ("Has room", hideFull, () => hideFull = !hideFull),
         ("No password", hideLocked, () => hideLocked = !hideLocked),
         ("On your version", hideOutdated, () => hideOutdated = !hideOutdated),
+        ("Dedicated only", dedicatedOnly, () => dedicatedOnly = !dedicatedOnly),
     ];
 
     /// <summary>
@@ -281,6 +283,7 @@
                 if ( hideFull && server.IsFull ) return false;
                 if ( hideLocked && server.IsPasswordProtected ) return false;
                 if ( hideOutdated && server.IsOutdated ) return false;
+                if ( dedicatedOnly && !ServerTable.IsDedicated( server ) ) return false;
 
                 if ( source == "friends" && !ServerTable.HostIsFriend( server ) && MenuHelpers.FriendsPlaying.ByLobby.GetValueOrDefault( server.LobbyId ) is not { Count: > 0 } ) return false;
 
@@ -401,28 +404,48 @@
             _ = MenuHelpers.FetchGames( [game] );
             _ = MenuHelpers.FetchMaps( [map] );
 
-            List<LobbyInformation> found;
+            // What's listed is still there on a refresh, until everything's in. The first time there's nothing, so
+            // they're listed as they're found: lobbies answer at once, dedicated servers one by one.
+            var first = loadedFor != wanted;
+            var players = new List<LobbyInformation>();
+            var servers = new List<LobbyInformation>();
 
-            if ( lan )
+            void Fetch( IEnumerable<LobbyInformation> added )
             {
-                found = await Networking.QueryLanServers( game ) ?? new();
-                if ( map is not null ) found = found.Where( x => x.Map == map ).ToList();
+                _ = MenuHelpers.FetchGames( added.Select( x => x.Game ) );
+                _ = MenuHelpers.FetchMaps( added.Select( x => x.Map ) );
             }
-            else
+
+            void Show()
+            {
+                // Something else is wanted by now - Tick asks for that
+                if ( !IsValid || wanted != Wanted ) return;
+
+                // Steam's LAN query can't be told which map
+                lobbies = [.. players, .. servers.Where( x => !lan || map is null || x.Map == map )];
+                loadedFor = wanted;
+                error = null;
+            }
+
+            var dedicated = MenuUtility.QueryServers( game, map, lan, responded =>
+            {
+                Fetch( responded.Skip( servers.Count ) );
+                servers = responded.ToList();
+                if ( first ) Show();
+            } );
+
+            if ( !lan )
             {
                 // The outdated ones too - listed, but marked and not joined (ServerTable)
-                found = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", game }, { "map", map } }, true, true ) ?? new();
+                players = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", game }, { "map", map } }, false, true ) ?? new();
+                Fetch( players );
+                if ( first ) Show();
             }
 
-            // Something else is wanted by now - Tick asks for that
-            if ( !IsValid || wanted != Wanted ) return;
+            servers = await dedicated ?? new();
+            Show();
 
-            lobbies = found;
-            loadedFor = wanted;
-            error = null;
-
-            _ = MenuHelpers.FetchGames( found.Select( x => x.Game ).Append( PlatformMenu.Ident ).Where( x => !string.IsNullOrEmpty( x ) ) );
-            _ = MenuHelpers.FetchMaps( found.Select( x => x.Map ) );
+            _ = MenuHelpers.FetchGames( [PlatformMenu.Ident] );
         }
         catch ( Exception e )
         {
@@ -455,6 +478,6 @@
 
     protected override int BuildHash() => HashCode.Combine(
         HashCode.Combine( Game, Map, Title, Icon, Art, source, scoped, flat ),
-        HashCode.Combine( search, hideEmpty, hideFull, hideLocked, hideOutdated ),
+        HashCode.Combine( search, hideEmpty, hideFull, hideLocked, hideOutdated, dedicatedOnly ),
         HashCode.Combine( loadedFor, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision, PlatformMenu.Ident ) );
 }

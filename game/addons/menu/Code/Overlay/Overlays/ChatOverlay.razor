@@ -75,6 +75,12 @@
     {
         if ( !InGame ) return;
 
+        if ( e.Sender is null && e.Icon is not null )
+        {
+            Panel?.AddNotice( e.Icon, e.Message );
+            return;
+        }
+
         if ( e.Sender is null )
         {
             Panel?.AddSystemMessage( "ℹ", e.Message );

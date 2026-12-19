@@ -19,6 +19,11 @@ public class ChatMessageEvent
 	public Connection Sender { get; init; }
 
 	/// <summary>
+	/// The icon of a notice - a server setting changed, say - from <see cref="Sandbox.Platform.Chat.AddNotice"/>. Null for anything else.
+	/// </summary>
+	public string Icon { get; init; }
+
+	/// <summary>
 	/// Set to true to prevent this message from being delivered.
 	/// </summary>
 	public bool Suppress { get; set; } = false;

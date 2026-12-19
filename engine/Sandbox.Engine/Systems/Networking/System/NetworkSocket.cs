@@ -59,6 +59,14 @@ public abstract class NetworkSocket
 	}
 
 	/// <summary>
+	/// The Workshop addons this server runs, as comma separated ids, for someone looking at it before they join.
+	/// </summary>
+	internal virtual void SetAddons( string ids )
+	{
+
+	}
+
+	/// <summary>
 	/// Set the name of the server. This will be displayed to other players when they
 	/// query servers.
 	/// </summary>

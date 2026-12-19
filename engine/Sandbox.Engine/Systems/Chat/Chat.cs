@@ -104,17 +104,27 @@ public static partial class Chat
 	public static void AddText( string message )
 	{
 		if ( !Enabled ) return;
+
+		AddNotice( null, message );
+	}
+
+	/// <summary>
+	/// Add a notice to the chat and the console, drawn apart from what players say, with an icon of
+	/// its own - a material icon's name. Local only, and still in the console for a game without chat.
+	/// </summary>
+	public static void AddNotice( string icon, string message )
+	{
 		if ( string.IsNullOrWhiteSpace( message ) ) return;
 
-		var e = new ChatMessageEvent { Message = message };
-		DispatchSceneEvent( e );
+		var e = new ChatMessageEvent { Message = message, Icon = icon };
+		if ( Enabled ) DispatchSceneEvent( e );
 
 		if ( e.Suppress )
 			return;
 
 		Log.Info( $"{e.Message}" );
 
-		OnMessage?.Invoke( e );
+		if ( Enabled ) OnMessage?.Invoke( e );
 	}
 
 	/// <summary>

@@ -26,6 +26,10 @@
 				{
 					<span class="channel-label">#menu.home.party</span>
 				}
+				@if ( !string.IsNullOrEmpty( entry.Icon ) )
+				{
+					<icon>@entry.Icon</icon>
+				}
 				<span class="text">@entry.Message</span>
 			</div>
 		}
@@ -46,7 +50,7 @@
 
 @code
 {
-	record ChatLine( string Name, string Message, long SteamId, RealTimeSince TimeSinceAdded, string ExtraClass = "", string Channel = "" );
+	record ChatLine( string Name, string Message, long SteamId, RealTimeSince TimeSinceAdded, string ExtraClass = "", string Channel = "", string Icon = "" );
 
 	Panel MessageList;
 	TextEntry InputBox;
@@ -137,6 +141,19 @@
 		if ( string.IsNullOrWhiteSpace( text ) ) return;
 
 		Entries.Add( new ChatLine( icon, text, 0, 0, "system" ) );
+		TrimEntries();
+		StateHasChanged();
+		MessageList?.TryScrollToBottom();
+	}
+
+	/// <summary>
+	/// Add a notice from the engine - a server setting changed, say - with a material icon before it
+	/// </summary>
+	public void AddNotice( string icon, string text )
+	{
+		if ( string.IsNullOrWhiteSpace( text ) ) return;
+
+		Entries.Add( new ChatLine( "", text, 0, 0, "notice", Icon: icon ) );
 		TrimEntries();
 		StateHasChanged();
 		MessageList?.TryScrollToBottom();

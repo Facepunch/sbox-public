@@ -54,7 +54,19 @@ internal sealed class WorkshopItems
 	internal WorkshopItems( Func<ulong, CancellationToken, Task<WorkshopFileSystem>> createMount = null )
 	{
 		this.createMount = createMount;
+		StringTable.OnSent = () =>
+		{
+			if ( Application.IsDedicatedServer ) DedicatedServer.SetAddons( AddonIds );
+
+			foreach ( var socket in Networking.System?.Sockets ?? [] ) socket.SetAddons( AddonIds );
+		};
 	}
+
+	/// <summary>
+	/// The addons clients are asked for, as comma separated Workshop ids. A server shows these to someone browsing.
+	/// </summary>
+	internal string AddonIds => string.Join( ',', StringTable.Entries.Values.Select( entry => entry.Read<ItemInfo>() )
+		.Where( info => info.TypeName == "addon" && info.ResourcesReady ).Select( info => info.Id ) );
 
 	/// <summary>
 	/// Mounts an item under its Workshop title, so its download shows what it is.
@@ -527,6 +539,7 @@ internal sealed class WorkshopItems
 					item.Failed = item.Disabled = true;
 					item.MountedInto.UnMount( item.Mount );
 					Log.Warning( $"Disabled {item.Mount.DisplayName}: it has script errors" );
+					foreach ( var error in errors ) Log.Warning( $"{error.FilePath}: {error}" );
 
 					// The menu lists it with its errors
 					using var scope = Engine.GlobalContext.MenuScope();
