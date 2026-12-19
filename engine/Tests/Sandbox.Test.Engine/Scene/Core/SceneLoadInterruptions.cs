@@ -185,6 +185,50 @@ public class SceneLoadInterruptionTest : SceneTest
 	}
 
 	/// <summary>
+	/// A newer load that takes over from one whose components are still loading doesn't inherit their loading: the
+	/// replaced scene's objects are gone, and one of them failing afterwards doesn't fail the newer load.
+	/// </summary>
+	[TestMethod]
+	public void TakeoverDropsReplacedSceneLoadingTasks()
+	{
+		var source = new Scene();
+		SceneFile file;
+		using ( source.Push() )
+		{
+			var stale = source.CreateObject();
+			stale.Name = "stale_loader";
+			stale.Components.Create<SceneTests.Components.LoadProbe>();
+			file = source.CreateSceneFile();
+		}
+		source.Destroy();
+		file.RegisterWeakResourceId( "interrupt_stale_loader.scene" );
+
+		var olderOptions = new SceneLoadOptions { ShowLoadingScreen = true };
+		olderOptions.SetScene( file );
+
+		LoadingScreen.SkipIntro();
+		var older = _scene.LoadAsync( olderOptions );
+		_pump.RunUntil( () => Count( "stale_loader" ) == 1 && _scene.HasLoadingTasks );
+
+		var probe = _scene.GetAllComponents<SceneTests.Components.LoadProbe>().Single();
+
+		var newer = _scene.LoadAsync( Options( "replacement" ) );
+		_pump.RunUntil( () => Count( "replacement" ) == 1 );
+
+		Assert.AreEqual( 0, Count( "stale_loader" ) );
+
+		// the replaced scene's component gives up on its load
+		probe.Completion.SetException( new Component.SceneLoadException( "stale map" ) );
+
+		_pump.RunUntil( () => older.IsCompleted && newer.IsCompleted && !_scene.IsLoading );
+
+		Assert.IsTrue( older.IsCanceled );
+		Assert.IsNull( _scene.LoadingFailure );
+		Assert.IsTrue( newer.Result );
+		Assert.AreEqual( 1, _probe.AfterLoadCalls );
+	}
+
+	/// <summary>
 	/// A load without the loading screen that takes over from loading in progress takes the screen down - nothing else will.
 	/// </summary>
 	[TestMethod]

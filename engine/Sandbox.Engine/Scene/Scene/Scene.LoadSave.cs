@@ -203,6 +203,9 @@ public partial class Scene : GameObject
 				_load = CancellationTokenSource.CreateLinkedTokenSource( token );
 				cancel = _load.Token;
 				_loadingMainTask = default;
+
+				// what the older load was waiting for belongs to the scene we're replacing - this load mustn't wait on it, or fail with it
+				_loadingTasks.Clear();
 			}
 
 			BuildScene( target, options );
