@@ -63,6 +63,24 @@ public partial class RenderAttributes
 	/// <summary>Remove a combo from the managed set.</summary>
 	internal void DeleteCombo( StringToken name ) => ManagedValues?.RemoveCombo( name );
 
+	/// <summary>
+	/// Whether a get reads <paramref name="values"/> rather than the native set: a managed set's own values, or, on the render
+	/// thread, the managed copy of a native set made here (every set here goes into the copy too, which Borealis.Vulkan draws
+	/// with), as its frame was handed over. The native set is the main thread's and is written for the next frame meanwhile,
+	/// so reading it on the render thread reads a value that belongs to a different frame.
+	/// </summary>
+	bool ReadsManaged( out ManagedRenderAttributes values )
+	{
+		if ( attributes?.IsValid != true )
+		{
+			values = Managed;
+			return true;
+		}
+
+		values = manuallyAllocated && ThreadSafe.IsRenderThread ? Shadow : null;
+		return values is not null;
+	}
+
 	~RenderAttributes()
 	{
 		TryFree();
@@ -354,7 +372,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public bool GetBool( in StringToken name, in bool defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetFloats( name ) is { Length: > 0 } f ? f[0] != 0 : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetFloats( name ) is { Length: > 0 } f ? f[0] != 0 : defaultValue;
 		return attributes.GetBoolValue( name, defaultValue );
 	}
 

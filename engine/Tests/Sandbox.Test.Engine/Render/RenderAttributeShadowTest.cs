@@ -66,6 +66,61 @@ public class RenderAttributeShadowTest
 	}
 
 	/// <summary>
+	/// The render thread reads a camera's bool attributes (its early UI flag, planning the output) as the frame was handed
+	/// over, from the managed copy, while the main thread writes the next frame's into the native set. Before, GetBool read
+	/// the native set the main thread was writing, so it returned the next frame's value. Covers bools set as bools and as
+	/// ints (native GetBool reads the int list, so a non-zero int is true) and missing keys returning the default.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
+	public void RenderThreadReadsTheSetAsHandedOverNotTheNativeSet()
+	{
+		var overlapping = Sandbox.Rendering.RenderSync.Overlapping;
+		try
+		{
+			var camera = new RenderAttributes();
+			Assert.IsFalse( camera.IsManaged, "a native set, with a managed copy" );
+			camera.Set( "enableEarlyUI", true );
+			camera.Set( "asInt", 2 );
+			camera.Set( "offNow", false );
+
+			// Handed over, then the main thread writes the next frame's values
+			Sandbox.Rendering.RenderSync.Overlapping = true;
+			Sandbox.Rendering.RenderSync.HandOver();
+			camera.Set( "enableEarlyUI", false );
+			camera.Set( "asInt", 0 );
+			camera.Set( "offNow", true );
+
+			bool early = false, asInt = false, offNow = true, missingTrue = false, missingFalse = true;
+			var renderThread = new System.Threading.Thread( () =>
+			{
+				ThreadSafe.MarkRenderThread();
+				early = camera.GetBool( "enableEarlyUI" );
+				asInt = camera.GetBool( "asInt" );
+				offNow = camera.GetBool( "offNow", true );
+				missingTrue = camera.GetBool( "neverSet", true );
+				missingFalse = camera.GetBool( "neverSet" );
+			} );
+			renderThread.Start();
+			Assert.IsTrue( renderThread.Join( 10000 ) );
+
+			Assert.IsTrue( early, "the frame handed over reads its own value" );
+			Assert.IsTrue( asInt, "a non-zero int reads as true" );
+			Assert.IsFalse( offNow, "a false value isn't replaced by the default" );
+			Assert.IsTrue( missingTrue, "a missing key reads the default" );
+			Assert.IsFalse( missingFalse, "a missing key reads the default" );
+
+			Assert.IsFalse( camera.GetBool( "enableEarlyUI" ), "the main thread reads what it wrote" );
+			Assert.IsFalse( camera.GetBool( "asInt", true ) );
+			Assert.IsTrue( camera.GetBool( "offNow" ) );
+			Assert.IsTrue( camera.GetBool( "neverSet", true ) );
+		}
+		finally
+		{
+			Sandbox.Rendering.RenderSync.Overlapping = overlapping;
+		}
+	}
+
+	/// <summary>
 	/// The managed copy as a set of its own (what a dynamic object draws with on Borealis.Vulkan) is managed, reads what's set
 	/// on the native set after it's made, and is the same set every time.
 	/// </summary>
