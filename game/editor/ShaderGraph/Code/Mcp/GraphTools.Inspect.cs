@@ -81,7 +81,7 @@ public static partial class GraphTools
 			return new
 			{
 				name, label = definition?.PortLabel( name, false ) ?? name, description = definition?.PortDescription( name, false ),
-				textureKind = definition?.Parameter( name )?.TextureInput is {} image ? NodeCatalog.ImageKind( image.Kind ) : null,
+				textureKind = definition?.Parameter( name )?.TextureKind,
 				boolean = definition?.IsBoolean( name, false ) == true, width = definition?.PortWidth( name, false ) ?? 0, source = connected ? data[name] : null,
 				wireBends = connected && hasBends ? new
 				{

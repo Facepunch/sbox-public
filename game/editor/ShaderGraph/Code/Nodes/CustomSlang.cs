@@ -1,5 +1,6 @@
 using Sandbox;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -17,9 +18,9 @@ internal sealed partial class GraphNode
 		try { return DefineSlang( Slang ); }
 		catch ( ArgumentException error )
 		{
-			// Keep malformed imports editable, with any existing wires still visible.
+			// Keep malformed imports editable without advertising a fictitious preview output.
 			var message = error.Message;
-			return new( "CustomSlang", Inputs.Keys.ToArray(), ["Result"],
+			return new( "CustomSlang", Inputs.Keys.ToArray(), [],
 				(_, node, _) => throw GraphCompileException.At( node.Id, "Slang", message ), Category: "Utility", Title: "Custom Slang" );
 		}
 	}
@@ -29,17 +30,26 @@ internal sealed partial class GraphNode
 		if ( Kind != "CustomSlang" ) throw new ArgumentException( "Choose a Custom Slang node." );
 		var next = DefineSlang( code );
 		foreach ( var port in Inputs.Keys )
+		{
 			if ( !next.Inputs.Contains( port ) ) throw new ArgumentException( $"Disconnect '{port}' before removing it." );
+			if ( next.Parameter( port )?.TextureKind != CustomOperation.Parameter( port )?.TextureKind )
+				throw new ArgumentException( $"Disconnect '{port}' before changing its texture type." );
+		}
+		// A broken import may still have wires even when its signature could not be read.
+		foreach ( var wire in document.OutputWires( Id ) )
+			if ( !next.Outputs.Contains( wire.Output ) ) throw new ArgumentException( $"Disconnect '{wire.Output}' before removing it." );
 		SetText( document, "Slang", code );
+		custom = next;
 	}
 
-	// Only read the signature here. The normal ShaderFunction path emits and deduplicates the body.
+	// Parse the interface once per edit. ShaderFunction handles declaration and call order.
 	internal static NodeDefinition DefineSlang( string source, string title = null )
 	{
-		var match = Regex.Match( source ?? "", @"^\s*(float[234]?)\s+([a-zA-Z_]\w*)\s*\(([^()]*)\)\s*\{(.*)\}\s*$",
+		var code = Regex.Replace( source ?? "", @"//[^\r\n]*|/\*.*?\*/", " ", RegexOptions.Singleline | RegexOptions.NonBacktracking );
+		var match = Regex.Match( code, @"^\s*(void|float[234]?)\s+([a-zA-Z_]\w*)\s*\(([^()]*)\)\s*\{(.*)\}\s*$",
 			RegexOptions.Singleline | RegexOptions.NonBacktracking );
-		if ( !match.Success || source.Contains( '#' ) )
-			throw new ArgumentException( "Supply one Slang function using float through float4 without preprocessor directives." );
+		if ( !match.Success || code.Contains( '#' ) )
+			throw new ArgumentException( "Supply one Slang function returning void or float through float4 without preprocessor directives." );
 		var body = match.Groups[4].Value.Trim();
 		int depth = 0;
 		foreach ( var c in body )
@@ -49,11 +59,33 @@ internal sealed partial class GraphNode
 		}
 		if ( depth != 0 ) throw new ArgumentException( "Check the braces in your Slang function." );
 		var args = match.Groups[3].Value.Split( ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries );
-		var inputs = args.Select( Argument ).ToArray();
-		var names = inputs.Select( input => input.Name ).ToHashSet();
-		if ( inputs.Any( input => names.Contains( input.StorageKey ) ) )
-			throw new ArgumentException( "An argument has the same name as another input's saved default." );
-		var fn = new ShaderFunction( Width( match.Groups[1].Value ), inputs, body );
+		var result = match.Groups[1].Value;
+		var inputs = new List<ShaderInput>();
+		var outputs = new List<(string Name, int Width)>();
+		var names = new HashSet<string>();
+		foreach ( var arg in args )
+		{
+			var m = Regex.Match( arg, @"^(out\s+)?(float[234]?|bool|Texture2D|Texture3D|TextureCube|Texture2DArray)\s+([a-zA-Z_]\w*)$" );
+			var output = m.Groups[1].Success;
+			var type = m.Groups[2].Value;
+			var name = m.Groups[3].Value;
+			if ( !m.Success || GraphDocument.ReservedPortName( name ) || name is "Slang" or "BypassInput" || (!output && name == "Result") )
+				throw new ArgumentException( $"Invalid argument '{arg}'. Use a type and name such as float3 Tint." );
+			if ( !names.Add( name ) ) throw new ArgumentException( $"Duplicate argument '{name}'." );
+			if ( !output )
+			{
+				inputs.Add( Input( type, name ) );
+				continue;
+			}
+			if ( result != "void" ) throw new ArgumentException( "Use void as the return type when declaring out parameters." );
+			if ( !type.StartsWith( "float", StringComparison.Ordinal ) ) throw new ArgumentException( "Outputs must be float through float4." );
+			outputs.Add( (name, Width( type )) );
+		}
+		if ( outputs.Count > 0 ) CheckOutputWrites( body, outputs );
+		var fn = new ShaderFunction( result == "void" ? 0 : Width( result ), inputs.ToArray(), body )
+		{
+			OutParameters = result == "void" ? outputs.ToArray() : null
+		};
 		var id = "Custom_" + GraphAssets.Revision( source )[..16];
 		return fn.Define( id, new DisplayInfo { Name = title ?? match.Groups[2].Value, Group = "Utility" } ) with
 		{
@@ -62,14 +94,27 @@ internal sealed partial class GraphNode
 		};
 
 		static int Width( string type ) => type.Length == 5 ? 1 : type[^1] - '0';
-		static ShaderInput Argument( string arg )
+		static ShaderInput Input( string type, string name )
 		{
-			var m = Regex.Match( arg, @"^(float[234]?)\s+([a-zA-Z_]\w*)$" );
-			if ( !m.Success || GraphDocument.ReservedPortName( m.Groups[2].Value ) || m.Groups[2].Value is "Slang" or "BypassInput" or "Result" )
-				throw new ArgumentException( $"Invalid argument '{arg}'. Use a type and name such as float3 Tint." );
-			var name = m.Groups[2].Value;
-			var width = Width( m.Groups[1].Value );
+			if ( type == "bool" ) return new( name, 1 ) { IsBoolean = true, Description = "Zero is false. Any other value is true." };
+			if ( type.StartsWith( "Texture", StringComparison.Ordinal ) )
+				return new( name, 0, "" )
+				{
+					TextureKind = NodeCatalog.ImageKind( type ), IsRequired = true,
+					Description = $"Connect a {type} Texture output. Previews use the source texture before material processing."
+				};
+			var width = Width( type );
 			return name == "UV" && width == 2 ? ShaderInput.Uv( name ) : new( name, width, "1" );
 		}
+	}
+
+	// Slang permits an unwritten out parameter. Catch missing assignments without trying to
+	// prove control flow or evaluate the shader. Comments have already been removed.
+	private static void CheckOutputWrites( string body, List<(string Name, int Width)> outputs )
+	{
+		var writes = Regex.Matches( body, @"\b(\w+)\s*(?:\.\w+|\[[^\]]+\])?\s*=(?!=)" )
+			.Select( m => m.Groups[1].Value ).ToHashSet();
+		foreach ( var (name, _) in outputs )
+			if ( !writes.Contains( name ) ) throw new ArgumentException( $"Assign a value to out parameter '{name}'." );
 	}
 }

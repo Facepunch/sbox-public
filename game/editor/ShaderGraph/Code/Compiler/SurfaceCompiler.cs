@@ -601,9 +601,30 @@ internal sealed partial class SurfaceCompiler
 
 		var expression = Work.BeginExpression().Append( "sg_" ).Append( name ).Append( "( " );
 		var start = expression.Length;
-		foreach ( var input in function.Inputs ) AppendArgument( Operand( node, input ).As( input.Width ) );
+		foreach ( var input in function.Inputs )
+		{
+			if ( input.TextureKind != null )
+			{
+				AppendArgument( TextureArgument( node, input, this ).Resource );
+				continue;
+			}
+			var value = Operand( node, input ).As( input.Width );
+			AppendArgument( input.IsBoolean ? $"({value} != 0.0)" : value );
+		}
 		if ( toggle != null ) AppendArgument( toggle );
 		if ( choice != null ) AppendArgument( choice );
+		if ( function.OutParameters != null )
+		{
+			foreach ( var (port, width) in function.OutParameters )
+			{
+				var local = NewLocal( width );
+				body.AppendLine( $"        {FloatType( width )} {local.Code};" );
+				Work.Values[new( node.Id, port )] = new( local );
+				AppendArgument( local.Code );
+			}
+			body.Append( "        " ).Append( expression ).AppendLine( " );" );
+			return default;
+		}
 		return new( expression.Append( " )" ).ToString(), function.Width );
 
 		void AppendArgument( string code )
@@ -637,10 +658,15 @@ internal sealed partial class SurfaceCompiler
 		return local;
 	}
 
-	private Value DeclareLocal( Value expression )
+	private Value NewLocal( int width )
 	{
 		surface.generatedLocals++;
-		var local = new Value( surface.Work.LocalName( localCount++ ), expression.Width );
+		return new( surface.Work.LocalName( localCount++ ), width );
+	}
+
+	private Value DeclareLocal( Value expression )
+	{
+		var local = NewLocal( expression.Width );
 		body.AppendLine( $"        {FloatType( local.Width )} {local.Code} = {expression.Code};" );
 		return local;
 	}
@@ -693,6 +719,11 @@ internal sealed partial class SurfaceCompiler
 				}
 				var expression = item.Function != null ? InvokeFunction( item.Node, item.Function ) :
 					item.Definition.Emit( this, item.Node, socket.Output );
+				if ( item.Definition?.WritesOutputs == true )
+				{
+					Program = null;
+					continue;
+				}
 				// These sockets name an existing value. Keep that value through chains of calls and reroutes.
 				var forwardsValue = item.Function?.ForwardsArgument == true || item.Definition?.ComponentInput != null ||
 					item.Definition?.Name == "Reroute" || (arguments != null && item.Definition?.Name == "SubgraphInput");

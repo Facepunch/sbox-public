@@ -201,6 +201,18 @@ internal sealed partial class GraphPage
 			EditPin( level, new( child.NodeId, child.Port, child.IsOutput ), false );
 		else if ( socket is ShaderSocket { IsOutput: false } input )
 			Run( () => Edit( "Disconnect", () => document.DisconnectInput( level, input.NodeId, input.Port ) ) );
+		else if ( socket is ShaderSocket output )
+		{
+			// Use visible destinations so a shared group input is edited only once.
+			// Exposed group pins are part of the interface, not ordinary input wires.
+			var inputs = view.ConnectedInputs( output ).OfType<ShaderSocket>().ToArray();
+			if ( inputs.Length == 0 ) return;
+			Run( () => Edit( "Disconnect Output", () =>
+			{
+				foreach ( var target in inputs )
+					document.DisconnectInput( level, target.NodeId, target.Port );
+			} ) );
+		}
 	}
 
 	private void HoverConnection( GraphSocket origin, GraphSocket hovered )
@@ -215,7 +227,8 @@ internal sealed partial class GraphPage
 		}
 		if ( origin is not ShaderSocket start || hovered is not ShaderSocket end || origin.IsOutput == hovered.IsOutput )
 		{
-			owner.Hint( origin == null && hovered is ShaderSocket socket ? SocketHint( socket ) : null );
+			owner.Hint( origin != null ? "Scroll to zoom or drag near an edge to pan. Esc to cancel."
+				: hovered is ShaderSocket socket ? SocketHint( socket ) : null );
 			return;
 		}
 
@@ -353,7 +366,7 @@ internal sealed partial class GraphPage
 			{ Kind: "CommentNode" } => "Drag the header to move the comment or the corner to resize. F2 to rename. Edit the text and color in Properties.",
 			{ Kind: GraphDocument.GroupType } => "Double-click to edit the group. F2 to rename. Edit pins in Properties. Ctrl+Shift+G to ungroup.",
 			{ Kind: "SubgraphNode" } => "Double-click to open this function in a tab. Alt+click an input to disconnect it.",
-			{ IsOutput: true } => "Drag a wire to an input to connect it. Alt+click a connected input to disconnect it.",
+			{ IsOutput: true } => "Drag to connect. Alt+click an input or output to disconnect.",
 			_ => "F2 to rename. Ctrl+D to duplicate. Ctrl+G to group. Double-click an output to preview."
 		};
 	}

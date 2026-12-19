@@ -135,33 +135,42 @@ public partial class GraphCanvas
 	public override void Tick()
 	{
 		base.Tick();
+		if ( origin != null && hovered == null && Viewport.IsInside( MousePosition ) )
+		{
+			// Pan faster near the edge, stopping as soon as a socket is under the pointer.
+			var margin = Math.Min( 36 * ScaleToScreen, Math.Min( Viewport.Width, Viewport.Height ) * 0.25f );
+			var delta = Viewport.Grow( -margin ).ClosestPoint( MousePosition ) - MousePosition;
+			if ( delta != Vector2.Zero ) Pan( delta * 18 * Math.Min( RealTime.Delta, 0.05f ) );
+		}
 		UpdateViews();
 	}
 
 	/// <summary>Keep the full graph selectable. Only create controls for nodes close enough to read.</summary>
 	public void UpdateViews( bool force = false )
 	{
-		if ( IsEditing ) { needsViews = true; return; }
+		if ( IsEditing && origin == null ) { needsViews = true; return; }
 		var screen = Viewport;
 		if ( screen.Width <= 0 || screen.Height <= 0 ) return;
 		var visible = Rect.FromPoints( ScreenToCanvas( screen.TopLeft ), ScreenToCanvas( screen.BottomRight ) );
 		// Resizing can change the scale without changing the visible graph coordinates.
 		bool overview = screen.Width * ScaleFromScreen < visible.Width * 0.38f;
 		if ( !force && !needsViews && lastView == visible && IsOverview == overview ) return;
+		bool refresh = needsViews;
 		needsViews = false;
 		lastView = visible;
 
 		// At less than five pixels per line, draw selectable cards instead of controls.
 		bool wasOverview = IsOverview;
 		IsOverview = overview;
-		if ( IsOverview && wasOverview ) return;
+		if ( IsOverview && wasOverview && !refresh ) return;
 
 		// Keep controls from the previous detailed view for a return trip. A wider
 		// eviction margin prevents churn when a card straddles the edge while panning.
 		var margin = visible.Grow( 96 );
 		foreach ( var node in nodes )
 		{
-			if ( !node.Selectable ) continue;
+			// Keep the handle receiving the drag alive while mounting new destinations.
+			if ( !node.Selectable || node == origin?.Node ) continue;
 			var bounds = node.MaximumBounds;
 			bool show = !IsOverview && margin.Overlaps( bounds );
 			if ( node.Panel == null )
@@ -200,7 +209,7 @@ public partial class GraphCanvas
 		painter.Stroke = default;
 		foreach ( var node in nodes )
 		{
-			if ( !node.Selectable || node.IsBackdrop != backdrops || !node.Bounds.Overlaps( lastView ) ) continue;
+			if ( !node.Selectable || node == origin?.Node || node.IsBackdrop != backdrops || !node.Bounds.Overlaps( lastView ) ) continue;
 			var rect = Rect.FromPoints( CanvasToScreen( node.Bounds.TopLeft ), CanvasToScreen( node.Bounds.BottomRight ) );
 			var header = rect.Height * Math.Min( 1, 28 / node.Size.y );
 			bool selected = IsSelected( node );

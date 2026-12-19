@@ -41,7 +41,10 @@ public partial class GraphCanvas : CanvasPanel
 	/// <summary>A selection, node, connection or bend is still being dragged.</summary>
 	public bool IsEditing => IsBoxSelecting || origin != null || moving.Count > 0 || resizing || wires.IsDragging;
 
-	protected override bool CanNavigate => !IsEditing;
+	// Wheel zoom preserves the socket's mouse capture. Starting a separate
+	// middle-button drag would move focus away from the socket and cancel it.
+	protected override bool CanNavigate => origin != null || !IsEditing;
+	protected override bool IsPanButton( string button ) => origin == null && base.IsPanButton( button );
 
 	public GraphCanvas()
 	{
@@ -129,6 +132,10 @@ public partial class GraphCanvas : CanvasPanel
 		if ( output == null ) connections.Remove( input );
 		else connections[input] = output;
 	}
+
+	/// <summary>Inputs wired to this output on the current canvas.</summary>
+	public IEnumerable<GraphSocket> ConnectedInputs( GraphSocket output ) =>
+		connections.Where( pair => pair.Value == output ).Select( pair => pair.Key );
 
 	/// <summary>Remove a selection and every wire touching it in one pass over each collection.</summary>
 	public void RemoveNodes( Predicate<NodeItem> remove )
@@ -243,6 +250,7 @@ public partial class GraphCanvas : CanvasPanel
 	{
 		var start = origin;
 		origin = null;
+		needsViews = true;
 		HoverConnection?.Invoke( null, null );
 		if ( cancelled || start == null ) return;
 		if ( hovered == null ) CreateRequested?.Invoke( start, ScreenToCanvas( MousePosition ) );

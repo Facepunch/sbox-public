@@ -26,7 +26,7 @@ public static partial class GraphTools
 		return new { revision = next, file };
 	}
 
-	/// <summary>Supply one Slang function for a CustomSlang node. Float through float4 arguments become named input sockets.</summary>
+	/// <summary>Supply one Slang function for a CustomSlang node. Return float through float4 or use void with named out parameters of those types. Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray.</summary>
 	[McpTool( "shadergraph_set_slang" )]
 	public static Task<string> SetSlang( string path, string revision, string node, string source ) =>
 		EditAsync( path, revision, doc => doc.FindNode( node ).SetSlang( doc, source ), node, "Slang" );

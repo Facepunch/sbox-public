@@ -9,7 +9,7 @@ using System.Linq;
 namespace Editor.ShaderGraph;
 
 internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port, int width, bool output ) :
-	GraphSocket( owner, output, NodeCatalog.Find( node.Kind )?.IsBoolean( port, output ) == true ? Color.FromBytes( 225, 128, 167 ) : width switch
+	GraphSocket( owner, output, FunctionGraph.Describe( node, node.Kind )?.IsBoolean( port, output ) == true ? Color.FromBytes( 225, 128, 167 ) : width switch
 	{
 		1 => Color.FromBytes( 181, 189, 201 ),
 		2 => Color.FromBytes( 110, 187, 240 ),

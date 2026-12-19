@@ -68,6 +68,14 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	internal bool IsRequired { get; init; }
 	internal bool IsFunctionArgument { get; init; }
 	internal GraphNode TextureInput { get; init; }
+	internal string TextureKind { get; init; }
+	internal bool IsBoolean { get; init; }
+	internal string SlangType => TextureKind switch
+	{
+		"TextureSampler" => "Texture2D",
+		{} kind => kind,
+		_ => IsBoolean ? "bool" : SurfaceCompiler.FloatType( Width )
+	};
 	internal string DefaultError { get; init; }
 	/// <summary>Require the authored vector to match Width. Other inputs accept scalar splats or resize vectors.</summary>
 	internal string ExactWidthError { get; init; }
@@ -142,7 +150,7 @@ public abstract record ShaderOperation
 		}
 		foreach ( var input in inputs )
 		{
-			if ( input == null || input.Width is < 1 or > 4 )
+			if ( input == null || (input.TextureKind == null && input.Width is < 1 or > 4) )
 				throw new ArgumentException( $"Input '{input?.Name}' needs one to four components." );
 			if ( input.IsRgb && input.Width != 3 )
 				throw new ArgumentException( $"RGB input '{input.Name}' needs three components." );
@@ -161,13 +169,21 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 	/// <summary>Optional scalar sockets for a vector result, for example "XY" or "RGB".</summary>
 	public string Channels { get; init; }
 
+	/// <summary>A void function writes all of its output sockets in a single call.</summary>
+	internal (string Name, int Width)[] OutParameters { get; init; }
+
 	internal override NodeDefinition Define( string name, DisplayInfo display )
 	{
-		if ( Width is < 1 or > 4 ) throw new ArgumentException( $"Output '{Output}' needs one to four components." );
-		if ( string.IsNullOrWhiteSpace( Body ) ) throw new ArgumentException( "Supply a Slang function body." );
+		if ( OutParameters == null && Width is < 1 or > 4 ) throw new ArgumentException( $"Output '{Output}' needs one to four components." );
+		if ( OutParameters?.Length != 0 && string.IsNullOrWhiteSpace( Body ) ) throw new ArgumentException( "Supply a Slang function body." );
 		string[] outputs = [Output];
 		int[] widths = null;
-		if ( Channels != null )
+		if ( OutParameters != null )
+		{
+			outputs = OutParameters.Select( p => p.Name ).ToArray();
+			widths = OutParameters.Select( p => p.Width ).ToArray();
+		}
+		else if ( Channels != null )
 		{
 			if ( Width < 2 || (Channels != "XYZW"[..Width] && Channels != "RGBA"[..Width]) )
 				throw new ArgumentException( $"Declare one XYZW or RGBA channel per component of '{Output}'." );
@@ -177,20 +193,33 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 			widths = [Width, .. Enumerable.Repeat( 1, Width )];
 		}
 		var inputNames = InputNames( Inputs, Toggle, Choice );
+		// Texture arguments bind the resource directly. Traversing the sample would also read its UVs.
+		Func<string, SocketReads> reads = null;
+		if ( Inputs.Any( p => p.TextureKind != null ) )
+		{
+			var values = Inputs.Where( p => p.TextureKind == null ).Select( p => p.Name ).ToArray();
+			reads = _ => new( values );
+		}
 		var declaration = Declaration( name );
 		return new( name, inputNames, outputs, (c, node, _) => c.Call( name, this, declaration, node ),
 			ResultWidth: Width, Parameters: Inputs, Category: display.Group ?? "Math", Title: display.Name,
 			Aliases: display.Alias, InputWidths: Inputs.Select( p => p.Width ).ToArray(), OutputWidths: widths, Toggle: Toggle )
-			{ Choices = Choice == null ? [] : [Choice], ComponentSource = Channels == null ? null : Output };
+		{
+			Choices = Choice == null ? [] : [Choice], ComponentSource = Channels == null ? null : Output,
+			Reads = reads, WritesOutputs = OutParameters != null
+		};
 	}
 
 	internal string Declaration( string name )
 	{
-		var parameters = Inputs.Select( p => $"{SurfaceCompiler.FloatType( p.Width )} {p.Name}" );
+		var parameters = Inputs.Select( p => $"{p.SlangType} {p.Name}" );
+		if ( OutParameters != null )
+			parameters = parameters.Concat( OutParameters.Select( p => $"out {SurfaceCompiler.FloatType( p.Width )} {p.Name}" ) );
 		if ( Toggle is {} setting ) parameters = parameters.Append( $"bool {setting.Name}" );
 		if ( Choice is {} choice ) parameters = parameters.Append( $"int {choice.Name}" );
 		var body = Body.ReplaceLineEndings( "\n    " );
-		return $"{SurfaceCompiler.FloatType( Width )} sg_{name}( {string.Join( ", ", parameters )} )\n{{\n    {body}\n}}";
+		var result = OutParameters == null ? SurfaceCompiler.FloatType( Width ) : "void";
+		return $"{result} sg_{name}( {string.Join( ", ", parameters )} )\n{{\n    {body}\n}}";
 	}
 
 	/// <summary>An optional boolean argument, editable live in previews and constant in the saved shader.</summary>

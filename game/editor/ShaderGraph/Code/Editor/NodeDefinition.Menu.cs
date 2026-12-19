@@ -11,7 +11,7 @@ internal sealed partial record NodeDefinition
 	private string[] outputTips;
 
 	// All instances share the same help. Format only the sockets the user hovers.
-	internal const string PreviewHint = "Double-click to preview this output.";
+	internal const string PreviewHint = "Double-click to preview. Alt+click to disconnect all outgoing wires.";
 	internal string OutputTip( string port )
 	{
 		var index = Array.IndexOf( Outputs, port );
@@ -91,10 +91,10 @@ internal sealed partial record NodeDefinition
 		if ( input )
 		{
 			var target = document.FindNode( node );
-			if ( target.Kind == "SubgraphNode" && document.Describe( target )?.Parameter( socket )?.TextureInput is {} texture )
+			if ( document.Describe( target )?.Parameter( socket )?.TextureKind is {} texture )
 			{
 				port = "Texture";
-				return TextureOutput( port ) == NodeCatalog.ImageKind( texture.Kind );
+				return TextureOutput( port ) == texture;
 			}
 			var limit = document.WidthLimit( target, socket );
 			bool vertex = (PixelOnly || PixelOutputs != null) && document.FeedsVertex( node, socket );

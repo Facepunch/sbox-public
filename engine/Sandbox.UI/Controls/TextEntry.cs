@@ -985,7 +985,18 @@ public partial class TextEntry : BaseControl
 
 		if ( Property is not null )
 		{
-			Property.As.String = Text;
+			// Accept leading decimals without overwriting the property while the user
+			// is still typing a sign or decimal separator.
+			if ( Numeric && Property.PropertyType == typeof( float ) )
+			{
+				if ( TryNumeric<float>( out var value ) ) Property.As.Float = value;
+			}
+			else if ( Numeric && Property.PropertyType == typeof( double ) )
+			{
+				if ( TryNumeric<double>( out var value ) ) Property.As.Double = value;
+			}
+			else
+				Property.As.String = Text;
 		}
 
 		if ( Numeric )
@@ -1095,13 +1106,7 @@ public partial class TextEntry : BaseControl
 	/// <returns>The correctly formatted version of <see cref="Text"/>.</returns>
 	public virtual string FixNumeric()
 	{
-		// Invariant culture with comma tolerated as a decimal separator, so the result
-		// doesn't change with the user's locale
-		var text = Text?.Replace( ',', '.' );
-
-		if ( !float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out var floatValue ) )
-			floatValue = 0;
-
+		if ( !TryNumeric<float>( out var floatValue ) ) floatValue = 0;
 		floatValue = floatValue.Clamp( MinValue ?? floatValue, MaxValue ?? floatValue );
 
 		if ( WholeNumbers )
@@ -1109,6 +1114,9 @@ public partial class TextEntry : BaseControl
 
 		return floatValue.ToString( NumberFormat, CultureInfo.InvariantCulture );
 	}
+
+	bool TryNumeric<T>( out T value ) where T : System.Numerics.INumberBase<T> =>
+		T.TryParse( Text?.Replace( ',', '.' ), NumberStyles.Float, CultureInfo.InvariantCulture, out value ) && T.IsFinite( value );
 
 	protected override void OnDragSelect( SelectionEvent e )
 	{
