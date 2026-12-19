@@ -552,10 +552,8 @@ internal partial class GameInstanceDll
 		if ( !AssetDownloadCache.IsLegalDownload( filename ) )
 			return false;
 
-		if ( _netIncludePaths.Any( x => filename.WildcardMatch( x ) ) )
-			return true;
-
-		return _interestingExtensions.Any( x => filename.EndsWith( x ) );
+		return _interestingExtensions.Any( x => filename.EndsWith( x ) )
+			|| _netIncludePaths.Any( x => filename.WildcardMatch( x ) );
 	}
 
 	string GetNetworkFileName( string filename )
