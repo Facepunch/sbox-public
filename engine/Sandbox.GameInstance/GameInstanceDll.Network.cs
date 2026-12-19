@@ -572,7 +572,7 @@ internal partial class GameInstanceDll
 			AddNetworkFile( fs, EngineFileSystem.Mounted, name, NetworkedSmallFiles, NetworkedLargeFiles );
 	}
 
-	readonly record struct PreparedNetworkFile( string Name, byte[] Contents, LargeNetworkFiles.LargeFileInfo? Large );
+	internal readonly record struct PreparedNetworkFile( string Name, byte[] Contents, LargeNetworkFiles.LargeFileInfo? Large );
 
 	internal static void AddNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename,
 		SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
@@ -580,44 +580,40 @@ internal partial class GameInstanceDll
 		PublishNetworkFile( source, ReadNetworkFile( source, mounted, filename ), smallFiles, largeFiles );
 	}
 
-	static PreparedNetworkFile ReadNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename )
+	internal static PreparedNetworkFile ReadNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename, HostFileCache cache = null )
 	{
 		// Native formats always go large. Only check that the candidate exists in the source;
 		// its size and checksum must come from the mount that actually serves client requests.
 		if ( ShouldUseLargeDownload( filename, 0 ) )
 		{
-			return source.FileExists( filename ) ? ReadLargeFile() : default;
+			if ( !source.FileExists( filename ) ) return default;
+		}
+		else
+		{
+			using var stream = Open( source, filename );
+			if ( stream is null ) return default;
+			if ( !ShouldUseLargeDownload( filename, stream.Length ) )
+				return cache is null ? Prepare( stream, filename, false ) : cache.Read( stream, filename, false );
 		}
 
-		Stream stream;
-		try
-		{
-			stream = source.OpenRead( filename );
-		}
-		catch ( FileNotFoundException )
-		{
-			return default;
-		}
-		catch ( DirectoryNotFoundException )
-		{
-			return default;
-		}
+		using var download = Open( mounted, filename );
+		if ( download is null ) return new( filename, null, null );
+		return cache is null ? Prepare( download, filename, true ) : cache.Read( download, filename, true );
 
-		if ( stream is null ) return default;
-		using ( stream )
+		static Stream Open( BaseFileSystem fs, string path )
 		{
-			var size = stream.Length;
-			if ( !ShouldUseLargeDownload( filename, size ) )
-			{
-				var bytes = new byte[size];
-				stream.ReadExactly( bytes );
-				return new( filename, bytes, null );
-			}
+			try { return fs.OpenRead( path ); }
+			catch ( FileNotFoundException ) { return null; }
+			catch ( DirectoryNotFoundException ) { return null; }
 		}
+	}
 
-		return ReadLargeFile();
-
-		PreparedNetworkFile ReadLargeFile() => new( filename, null, LargeNetworkFiles.ReadFile( mounted, filename ) );
+	static PreparedNetworkFile Prepare( Stream stream, string name, bool large )
+	{
+		if ( large ) return new( name, null, new LargeNetworkFiles.LargeFileInfo( stream.Length, Utility.Crc64.FromStream( stream ) ) );
+		var bytes = new byte[stream.Length];
+		stream.ReadExactly( bytes );
+		return new( name, bytes, null );
 	}
 
 	static void PublishNetworkFile( BaseFileSystem source, PreparedNetworkFile file, SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
@@ -686,14 +682,14 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
-		PublishHostContentFiles( fs );
+		PublishHostContentFiles( fs, Application.IsEditor ? EditorHostFiles.Content : null );
 		NetworkTransientGeneratedFiles( project );
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
 			Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
 	}
 
-	void PublishHostContentFiles( BaseFileSystem fs )
+	void PublishHostContentFiles( BaseFileSystem fs, HostFileCache cache )
 	{
 		// Workers resolve the source and the mounted download winner as they read. Keep both
 		// mount graphs and redirect targets stable from enumeration through publication.
@@ -702,14 +698,15 @@ internal partial class GameInstanceDll
 		using ( CpuListHostContent.Start() )
 		{
 			files = fs.FindFile( "/", "*", true ).Select( GetNetworkFileName ).Where( name => name is not null ).ToArray();
+			cache?.Trim( files );
 		}
 
 		using ( CpuPrepareHostContent.Start() )
 		{
 			var mounted = EngineFileSystem.Mounted;
 			var contents = new PreparedNetworkFile[files.Length];
-			JobDispatcher.For( files.Length, (fs, mounted, files, contents), static ( input, i ) =>
-				input.contents[i] = ReadNetworkFile( input.fs, input.mounted, input.files[i] ), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
+			JobDispatcher.For( files.Length, (fs, mounted, files, contents, cache), static ( input, i ) =>
+				input.contents[i] = ReadNetworkFile( input.fs, input.mounted, input.files[i], input.cache ), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
 
 			foreach ( var file in contents )
 				PublishNetworkFile( fs, file, NetworkedSmallFiles, NetworkedLargeFiles );
@@ -741,6 +738,6 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
-		PublishHostContentFiles( transientFs );
+		PublishHostContentFiles( transientFs, Application.IsEditor ? EditorHostFiles.Transient : null );
 	}
 }
