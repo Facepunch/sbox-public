@@ -16,11 +16,11 @@ internal static class ImageUrl
 
 	internal static bool IsAppropriate( string url )
 	{
-		if ( !Uri.TryCreate( url, UriKind.Absolute, out var uri ) ) return false;
+		// Every texture load asks this. Uri.TryCreate allocates a UriFormatException for each local path it rejects
+		if ( !url.StartsWith( "http://", StringComparison.OrdinalIgnoreCase ) && !url.StartsWith( "https://", StringComparison.OrdinalIgnoreCase ) )
+			return false;
 
-		if ( uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps ) return false;
-
-		return true;
+		return Uri.TryCreate( url, UriKind.Absolute, out _ );
 	}
 
 	internal static Texture Load( string filename, bool warnOnMissing )
