@@ -45,15 +45,26 @@ internal sealed partial class BorealisVulkanRenderBackend
 		}
 	}
 
-	static bool IsShaderFile( string name ) =>
-		name.EndsWith( ".shader", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase );
-
 	/// <summary>
 	/// Package filenames on disk are hashes. Use the mounted name for the extension and check compiled files for Slang
-	/// content.
+	/// content. A failed read needs a retry, unlike a legacy compile.
 	/// </summary>
-	static bool IsModuleFile( string name, string full ) =>
-		!name.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) || Borealis.Slang.ShaderFormat.IsSlangCompiledFile( full );
+	static bool? IsModuleFile( string name, string full )
+	{
+		if ( !name.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) ) return true;
+
+		try
+		{
+			using var stream = File.OpenRead( full );
+			Span<byte> header = stackalloc byte[4];
+			stream.ReadExactly( header );
+			return Borealis.Slang.ShaderFormat.IsSlangCompiled( header );
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		{
+			return null;
+		}
+	}
 
 	/// <summary>Cache version for mount changes and replacements of the game or menu file system.</summary>
 	internal static long MountsVersion() => ((long)BaseFileSystem.MountChanges << 32)
@@ -80,8 +91,8 @@ internal sealed partial class BorealisVulkanRenderBackend
 			}
 
 			if ( string.Equals( Path.GetFileName( full ), Path.GetFileName( path ), StringComparison.OrdinalIgnoreCase ) ) return full;
-			var laid = LayOut( mount, path, full );
-			failed |= laid is null;
+			var laid = LayOut( mount, path, full, out var layoutFailed );
+			failed |= layoutFailed;
 			return laid;
 		}
 
@@ -92,8 +103,17 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// Copies a package shader folder with its relative paths intact. Returns null if a source changes or disappears during
 	/// the copy.
 	/// </summary>
-	internal static string LayOut( BaseFileSystem mount, string path, string full )
+	internal static string LayOut( BaseFileSystem mount, string path, string full, out bool failed )
 	{
+		// A legacy compile is never copied into a Slang source folder. Don't resolve every mounted
+		// shader and include just to return a path that won't exist.
+		var module = IsModuleFile( path, full );
+		if ( module != true )
+		{
+			failed = module is null;
+			return null;
+		}
+
 		path = path.Replace( '\\', '/' );
 		var folder = Path.GetDirectoryName( path )?.Replace( '\\', '/' ) ?? "";
 		var name = Path.GetFileName( path );
@@ -106,6 +126,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 
 		// Retry once if a source changed without a write notification.
 		if ( done is not null && !done.Holds( name, full ) ) done = Run( folders, folder, Replace( mount, folders, folder, layout, mounts, written ) );
+		failed = done is null;
 		return done is null ? null : Path.Combine( done.Target, name );
 	}
 
@@ -156,7 +177,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 			var copy = Path.Combine( target, name );
 			if ( File.Exists( copy ) ) continue;
 
-			if ( IsShaderFile( name ) && !IsModuleFile( name, full ) ) continue;
+			if ( IsModuleFile( name, full ) != true ) continue;
 			Directory.CreateDirectory( Path.GetDirectoryName( copy ) );
 
 			// Publish complete files atomically. Concurrent layouts of the same sources can share the winning copy.
