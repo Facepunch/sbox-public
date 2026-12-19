@@ -731,11 +731,6 @@ internal partial class GameInstanceDll
 
 		var transientFs = new LocalFileSystem( transientFolder );
 
-		foreach ( var file in transientFs.FindFile( "/", "*", true ) )
-		{
-			UpdateNetworkFile( transientFs, file );
-		}
-
 		var watcher = transientFs.Watch();
 		watcher.OnChanges += w =>
 		{
@@ -746,5 +741,6 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
+		PublishHostContentFiles( transientFs );
 	}
 }
