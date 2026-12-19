@@ -689,7 +689,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 		return transformsChanged;
 	}
 
-	internal void MergeDescendants( ConcurrentQueue<GameTransform> changedTransforms = null )
+	internal void MergeDescendants( ConcurrentQueue<GameTransform> changedTransforms = null, bool advance = false )
 	{
 		foreach ( var child in _mergeChildren )
 		{
@@ -709,7 +709,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 				continue;
 
 			so.Transform = parent.Transform;
-			so.MergeBones( parent );
+			so.MergeBones( parent, advance && child.OwnUpdateSkipped );
 			if ( child.Physics is { } physics )
 				physics.LastMergeTransform = so.Transform;
 
@@ -728,7 +728,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 				}
 			}
 
-			child.MergeDescendants( changedTransforms );
+			child.MergeDescendants( changedTransforms, advance );
 		}
 	}
 

@@ -54,12 +54,12 @@ internal readonly unsafe struct SceneModelAnimation
 	/// Merge from another scene model's bones. Both animate the same way (the switch is per process); an instance can't merge
 	/// from a native animatable object.
 	/// </summary>
-	internal void MergeFrom( SceneModel parent )
+	internal void MergeFrom( SceneModel parent, bool advance )
 	{
 		if ( !HasInstance ) return;
 
 		var source = parent.animNative.Instance;
-		if ( !source.IsNull ) Instance.MergeFrom( source );
+		if ( !source.IsNull ) Instance.MergeFrom( source, advance );
 	}
 
 	internal void SetWorldSpaceRenderBoneTransform( int bone, Transform tx ) { if ( HasInstance ) Instance.SetWorldSpaceRenderBoneTransform( bone, tx ); }

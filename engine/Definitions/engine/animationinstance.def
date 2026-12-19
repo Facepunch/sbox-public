@@ -37,7 +37,7 @@ native class CModelAnimationInstance as NativeEngine.ModelAnimationInstance
 	void InitAnimation();
 	void Update( float dt );
 	void SetBindPose();
-	void MergeFrom( NativeEngine.ModelAnimationInstance parent );
+	void MergeFrom( NativeEngine.ModelAnimationInstance parent, bool advance );
 	void CalculateWorldSpaceBones();
 	void FinishUpdate();
 
