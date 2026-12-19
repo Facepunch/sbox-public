@@ -553,7 +553,7 @@ public partial class GameObject
 				//
 				if ( componentType is null || componentType.TargetType.IsAbstract )
 				{
-					Log.Warning( $"Missing Component: couldn't find Component type {componentTypeName} on {this}" );
+					Log.Warning( $"Missing Component: couldn't find Component type {componentTypeName} on {this}{DescribeDeserializeSource()}" );
 
 					var missing = new MissingComponent( componentJson );
 					Components.AddMissing( missing );
@@ -970,6 +970,33 @@ public partial class GameObject
 
 			componentJson.Remove( propertyAndAttribute.Property.Name );
 		}
+	}
+
+	/// <summary>
+	/// Describes which file is being deserialized, and which prefab this object is an instance of,
+	/// so warnings can point at something. Empty if we don't know.
+	/// </summary>
+	private string DescribeDeserializeSource()
+	{
+		var source = ActionGraph.SerializationOptions?.SourceLocation switch
+		{
+			GameResourceSourceLocation g => g.Resource?.ResourcePath,
+			MapSourceLocation m => m.MapPathName,
+			null => null,
+			var x => x.ToString()
+		};
+
+		if ( string.IsNullOrEmpty( source ) )
+			source = Scene?.Source?.ResourcePath;
+
+		var prefab = PrefabInstanceRoot?.PrefabInstanceSource;
+
+		var result = string.IsNullOrEmpty( source ) ? "" : $" in '{source}'";
+
+		if ( !string.IsNullOrEmpty( prefab ) && !string.Equals( prefab, source, StringComparison.OrdinalIgnoreCase ) )
+			result += $" (prefab instance of '{prefab}')";
+
+		return result;
 	}
 
 	/// <summary>
