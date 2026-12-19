@@ -37,6 +37,12 @@ public static partial class Game
 	public static ScriptSystem Scripting => GlobalContext.Game.Scripting;
 
 	/// <summary>
+	/// Workshop IDs of the addons mounted in the current game, on the host and on clients. Empty when no game is
+	/// running. Look them up with <see cref="Storage.Query"/> (<c>FileIds</c>) for their titles, descriptions and thumbnails.
+	/// </summary>
+	public static IReadOnlyList<ulong> MountedAddons => WorkshopItems.Current?.GetMountedAddonIds() ?? [];
+
+	/// <summary>
 	/// The input context for this context (menu, gamemenu, client)
 	/// </summary>
 	internal static InputContext InputContext
