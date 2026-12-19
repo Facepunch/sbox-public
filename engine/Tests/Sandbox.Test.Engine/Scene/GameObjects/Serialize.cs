@@ -621,6 +621,44 @@ public class SerializeTest : SceneTest
 		Assert.IsTrue( baseComp2.Flag );
 	}
 
+	/// <summary>
+	/// Non-public members declared on a constructed generic base component must deserialize
+	/// with their concrete types, not the open generic ones (sbox-public #1474).
+	/// </summary>
+	[TestMethod]
+	public void DeserializesNonPublicMembersFromConstructedGenericBase()
+	{
+		using var scope = new Scene().Push();
+
+		var go1 = new GameObject();
+		go1.Components.Create<IntGenericBaseComponent>().SetValues( [1, 2, 3], 4 );
+
+		var node = go1.Serialize();
+		SceneUtility.MakeIdGuidsUnique( node );
+
+		// Pretend the generic base is from a dynamic assembly so its non-public setter is allowed,
+		// as it would be for game code.
+		var baseType = Game.TypeLibrary.GetType( typeof( GenericBaseComponent<> ) );
+		Assert.IsNotNull( baseType );
+		var wasDynamic = baseType.IsDynamicAssembly;
+		baseType.IsDynamicAssembly = true;
+
+		try
+		{
+			var go2 = new GameObject();
+			go2.Deserialize( node );
+
+			var comp = go2.GetComponent<IntGenericBaseComponent>();
+			Assert.IsNotNull( comp );
+			CollectionAssert.AreEqual( new[] { 1, 2, 3 }, comp.GetValues() );
+			Assert.AreEqual( 4, comp.GetField() );
+		}
+		finally
+		{
+			baseType.IsDynamicAssembly = wasDynamic;
+		}
+	}
+
 	[TestMethod]
 	public void SerializesComponentEnabledFlag()
 	{
@@ -843,6 +881,25 @@ public class InheritedPropertyComponentBase : Component
 }
 
 public sealed class InheritedPropertyComponent : InheritedPropertyComponentBase
+{
+}
+
+public class GenericBaseComponent<T> : Component
+{
+	[Sandbox.Property] protected List<T> Values { get; set; } = new();
+	[Sandbox.Property] protected T Field;
+
+	public void SetValues( List<T> values, T field )
+	{
+		Values = values;
+		Field = field;
+	}
+
+	public List<T> GetValues() => Values;
+	public T GetField() => Field;
+}
+
+public sealed class IntGenericBaseComponent : GenericBaseComponent<int>
 {
 }
 
