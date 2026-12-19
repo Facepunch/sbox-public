@@ -2423,6 +2423,65 @@ public class NetworkTest
 	private static int CreateMsgCount( TestConnection connection )
 		=> connection.Messages.Count( m => m.Payload is ObjectCreateMsg );
 
+	/// <summary>
+	/// Cloning a prefab of props under a networked object builds their procedural components without
+	/// refreshing the network root for each one - each refresh snapshots the whole root (sbox-public #1304).
+	/// Changing a prop's model once it's cloned still networks the updated components.
+	/// </summary>
+	[TestMethod]
+	public void PropPrefabClonedUnderNetworkedObjectDoesNotRefreshRoot()
+	{
+		using var scope = new Scene().Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var arrow = Model.Load( "models/arrow.vmdl" );
+
+		// Disabled, so the props never build their procedural components and the prefab has none of them
+		var template = new GameObject( false );
+		for ( int i = 0; i < 4; i++ )
+			new GameObject( template ).Components.Create<Prop>().Model = arrow;
+
+		Assert.AreEqual( 0, template.GetComponentsInChildren<ModelRenderer>( true ).Count(), "The prefab shouldn't carry procedural components" );
+
+		using var prefab = Helpers.RegisterPrefabFromJson( "prop_refresh_1304.prefab", template.Serialize().ToJsonString() );
+		template.DestroyImmediate();
+
+		var root = new GameObject();
+		root.NetworkSpawn();
+		clientAndHost.Client.Messages.Clear();
+
+		var clone = GameObject.Clone( "prop_refresh_1304.prefab", global::Transform.Zero, root );
+
+		var props = clone.GetComponentsInChildren<Prop>().ToArray();
+		Assert.AreEqual( 4, props.Length );
+		foreach ( var prop in props )
+		{
+			Assert.AreEqual( arrow, prop.Components.Get<ModelRenderer>()?.Model, "Cloned prop should build its renderer" );
+			Assert.IsNotNull( prop.Components.Get<ModelCollider>(), "Cloned prop should build its collider" );
+			Assert.IsNotNull( prop.Components.Get<Rigidbody>(), "Cloned prop should build its rigidbody" );
+		}
+
+		Assert.AreEqual( 0, PropRefreshMsgCount( clientAndHost.Client ), "Cloning props under a networked object refreshed the root" );
+
+		// Once cloned, a prop that changes its components under the networked object still networks them
+		var changed = props[0];
+		changed.Model = Model.Load( "models/dev/box.vmdl" );
+
+		var rendererRefreshed = clientAndHost.Client.Messages
+			.Select( m => m.Payload )
+			.OfType<ObjectRefreshComponentMsg>()
+			.Where( m => m.GameObjectId == changed.GameObject.Id )
+			.Select( m => JsonNode.Parse( m.JsonData ) )
+			.Any( json => json?["__type"]?.ToString().EndsWith( "ModelRenderer" ) == true
+				&& json["Model"]?.ToString().Contains( "models/dev/box" ) == true );
+
+		Assert.IsTrue( rendererRefreshed, "The changed prop's renderer with its new model should reach the client" );
+	}
+
+	private static int PropRefreshMsgCount( TestConnection connection )
+		=> connection.Messages.Count( m => m.Payload is ObjectRefreshComponentMsg or ObjectDestroyComponentMsg or ObjectRefreshMsg );
+
 	private class VisibilityController : Component, Component.INetworkVisible
 	{
 		public bool Visible;

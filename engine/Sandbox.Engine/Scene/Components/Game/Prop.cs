@@ -150,6 +150,19 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	/// </summary>
 	internal Surface InheritedSurface;
 
+	/// <summary>
+	/// Network a procedural component we added, changed or destroyed. Not while our GameObject is still being
+	/// cloned: it isn't networked yet, whoever spawns or refreshes it sends it whole, and each refresh would
+	/// snapshot the entire network root it was cloned under.
+	/// </summary>
+	void RefreshProcedural( Component p )
+	{
+		if ( GameObject.IsInitializingClone )
+			return;
+
+		Network?.Refresh( p );
+	}
+
 	void ClearProcedurals()
 	{
 		if ( ProceduralComponents is null )
@@ -158,7 +171,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		foreach ( var p in ProceduralComponents )
 		{
 			p.Destroy();
-			Network?.Refresh( p );
+			RefreshProcedural( p );
 		}
 
 		ProceduralComponents.Clear();
@@ -209,7 +222,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		if ( !p.IsValid() ) return;
 
 		p.Destroy();
-		Network?.Refresh( p );
+		RefreshProcedural( p );
 	}
 
 	void AddProcedural( Component p )
@@ -223,7 +236,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 			ProceduralComponents.Add( p );
 		}
 
-		Network?.Refresh( p );
+		RefreshProcedural( p );
 	}
 
 	internal override void OnEnabledInternal()
