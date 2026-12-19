@@ -350,6 +350,154 @@ public class NetworkInputTests
 	}
 
 	/// <summary>
+	/// A wheel notch in every frame is a new press each frame, even though the action was down in the last sample.
+	/// A held button is only pressed once, a held button released and re-pressed between frames is pressed again,
+	/// and a repeated down without a release is not a new press.
+	/// </summary>
+	[TestMethod]
+	public void WheelNotchEveryFrameIsPressedEachFrame()
+	{
+		using var input = new ActionCaptureScope();
+		// The scope swaps in its own bind collections, and the original bind is put back explicitly as well.
+		// Common binds: an empty game collection falls back to them, so space stays bound to Jump
+		var common = Sandbox.Engine.InputBinds.FindCollection( "common" );
+		var originalBind = common.Get( "SlotNext", 0 );
+		common.Set( "SlotNext", 0, "mwheelup" );
+		try
+		{
+			AssertWheelNotchEveryFrameIsPressed( input );
+		}
+		finally
+		{
+			common.Set( "SlotNext", 0, originalBind );
+		}
+
+		Assert.AreEqual( originalBind, common.Get( "SlotNext", 0 ) );
+	}
+
+	private static void AssertWheelNotchEveryFrameIsPressed( ActionCaptureScope input )
+	{
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Pressed( "SlotNext" ) );
+
+		for ( var frame = 0; frame < 3; frame++ )
+		{
+			Input.OnButton( ButtonCode.MouseWheelUp, "mwheelup", true );
+			Input.OnButton( ButtonCode.MouseWheelUp, "mwheelup", false );
+			input.Frame.Flip();
+			Assert.IsTrue( Input.Pressed( "SlotNext" ), $"notch in frame {frame} was not pressed" );
+		}
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Pressed( "SlotNext" ) );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ) );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+
+		// Held across a flip, then released and pressed again before the next flip: a new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ), "release and re-press between frames was not pressed" );
+		Assert.IsTrue( Input.Down( "Jump" ) );
+
+		// A repeated down without a release (key repeat) is not a new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Pressed( "Jump" ), "repeated down without release was pressed" );
+		Assert.IsTrue( Input.Down( "Jump" ) );
+	}
+
+	/// <summary>
+	/// A held action released and pressed again, then released by game code before the next frame,
+	/// keeps its previous sample: the next frame reports the release rather than losing it.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void RepressDiscardedByReleaseKeepsReleaseTransition( bool releaseAll )
+	{
+		using var input = new ActionCaptureScope();
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+
+		if ( releaseAll )
+		{
+			Input.ReleaseActions();
+		}
+		else
+		{
+			Input.ReleaseAction( "Jump" );
+		}
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+		Assert.IsTrue( Input.Released( "Jump" ), "discarded re-press lost the release transition" );
+
+		// The next real press after the discard is a single new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ) );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+	}
+
+	/// <summary>
+	/// A held action released and pressed again, then with its pending press and release discarded
+	/// before the next frame (without going through ReleaseActions), still reports the release:
+	/// the stale re-press mark must not erase the previous down sample.
+	/// </summary>
+	[TestMethod]
+	public void RepressWithDiscardedAccumulationKeepsReleaseTransition()
+	{
+		using var input = new ActionCaptureScope();
+		var jump = 1UL << Input.GetActionIndex( "Jump" );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		Assert.AreEqual( jump, input.Frame.AccumActionsPressed & jump );
+
+		// Discard the pending accumulated actions only, leaving the rest of the context alone
+		input.Frame.AccumActionsPressed = 0;
+		input.Frame.AccumActionsReleased = 0;
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+		Assert.IsTrue( Input.Released( "Jump" ), "discarded accumulation lost the release transition" );
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Released( "Jump" ) );
+
+		// The next real press is a single new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ) );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+	}
+
+	/// <summary>
 	/// Clearing a physical action overrides it, while releasing a game-set tap preserves its pending press.
 	/// </summary>
 	[TestMethod]
