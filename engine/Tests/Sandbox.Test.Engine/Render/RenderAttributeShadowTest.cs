@@ -120,6 +120,75 @@ public class RenderAttributeShadowTest
 		}
 	}
 
+	enum Quality { Low, High }
+
+	[TestMethod, DoNotParallelize]
+	public void RenderThreadReadsValuesTexturesAndCombosFromTheSameFrame()
+	{
+		var camera = new RenderAttributes();
+		Assert.IsFalse( camera.IsManaged );
+
+		void Write( int frame, Texture texture )
+		{
+			camera.Set( "Height", frame + 0.5f );
+			camera.Set( "Offset", new Vector3( frame, 2, 3 ) );
+			camera.Set( "Tint", new Vector4( 4, frame, 6, 7 ) );
+			camera.Set( "View", new Angles( 8, 9, frame ) );
+			camera.Set( "Transform", Matrix.CreateTranslation( new Vector3( frame, 2, 3 ) ) );
+			camera.Set( "Index", int.MinValue + frame );
+			camera.Set( "Mask", uint.MaxValue - (uint)frame );
+			camera.Set( "Color", texture );
+			camera.SetCombo( "D_ENABLED", frame == 1 );
+			camera.SetCombo( "D_MODE", 256 + frame );
+			camera.SetComboEnum( "D_QUALITY", frame == 1 ? Quality.High : Quality.Low );
+		}
+
+		object Read() => new
+		{
+			Height = camera.GetFloat( "Height" ),
+			Offset = camera.GetVector( "Offset" ),
+			Tint = camera.GetVector4( "Tint" ),
+			View = camera.GetAngles( "View" ),
+			Transform = camera.GetMatrix( "Transform" ),
+			Index = camera.GetInt( "Index" ),
+			Mask = camera.GetUInt( "Mask" ),
+			Color = camera.GetTexture( "Color" ),
+			Enabled = camera.GetComboBool( "D_ENABLED" ),
+			Mode = camera.GetComboInt( "D_MODE" ),
+			QualityLevel = camera.GetComboEnum( "D_QUALITY", Quality.Low ),
+			Late = camera.GetFloat( "Late", -1f )
+		};
+
+		var overlapping = Sandbox.Rendering.RenderSync.Overlapping;
+		try
+		{
+			Write( 1, Texture.White );
+			var first = Read();
+			Sandbox.Rendering.RenderSync.Overlapping = true;
+			Sandbox.Rendering.RenderSync.HandOver();
+			Write( 2, Texture.Black );
+			camera.Set( "Late", 42f );
+			var second = Read();
+
+			object rendered = null;
+			var renderThread = new System.Threading.Thread( () =>
+			{
+				ThreadSafe.MarkRenderThread();
+				rendered = Read();
+			} );
+			renderThread.Start();
+			Assert.IsTrue( renderThread.Join( 10000 ) );
+
+			Assert.AreNotEqual( first, second );
+			Assert.AreEqual( first, rendered, "all getters must see the handed-over frame" );
+			Assert.AreEqual( second, Read(), "the main thread still sees its changes" );
+		}
+		finally
+		{
+			Sandbox.Rendering.RenderSync.Overlapping = overlapping;
+		}
+	}
+
 	/// <summary>
 	/// The managed copy as a set of its own (what a dynamic object draws with on Borealis.Vulkan) is managed, reads what's set
 	/// on the native set after it's made, and is the same set every time.
