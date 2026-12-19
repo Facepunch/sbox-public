@@ -39,7 +39,10 @@ struct EnvMap
             // Sharper near what it reflects, where the probe asks for contact hardening
             const float2 vSpecLevel = EnvMapSpecularLevel(index, ClusterEnvMapTexture(index), vParallaxReflectionCubemapLocal, vCubePos, vLevel, Roughness);
 
-            float3 vNormalWarpWs = normalize(lerp(vParallaxReflectionCubemapLocal, vNormalCubemapLocal, vSpecLevel.x)); // Used to reduce specular aliasing
+            float3 vParallaxDirLocal = NormalizeSafe(vParallaxReflectionCubemapLocal);
+            float3 vNormalWarpWs = NormalizeSafe(lerp(vParallaxDirLocal, vNormalCubemapLocal, vSpecLevel.x)); // Used to reduce specular aliasing
+            if (dot(vNormalWarpWs, vNormalWarpWs) == 0.0f)
+                vNormalWarpWs = vNormalCubemapLocal;
             float3 vCubeSample = SampleEnvironmentMapLevel(vNormalWarpWs, vSpecLevel.x, index, ClusterEnvMapTexture(index));
 
             // Over what the earlier probes left uncovered, until the pixel is covered
