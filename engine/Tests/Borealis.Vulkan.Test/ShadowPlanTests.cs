@@ -36,7 +36,8 @@ public class ShadowPlanTests : RenderGpuTest
 				var core = Fixtures.Core;
 				var compiler = new Borealis.Slang.SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [Path.Combine( core, "shaders" )] )
 				{
-					CacheFolder = Path.Combine( folder.FullName, "offline" ), UseOffline = false
+					CacheFolder = Path.Combine( folder.FullName, "offline" ),
+					UseOffline = false
 				};
 				// Cook the complete module, including the Depth mode absent from embedded program bodies.
 				var module = Path.Combine( folder.FullName, "plan_rock.shader" );
@@ -87,7 +88,8 @@ public class ShadowPlanTests : RenderGpuTest
 				BoundsMax = new Vector3( 600, 600, 0 ),
 				DrawTint = Vector3.One,
 				Args = new GpuBuffer.IndirectDrawIndexedArguments { IndexCount = (uint)floorIndices.Count, InstanceCount = 1 },
-			}] ) { IsStatic = true } );
+			}] )
+			{ IsStatic = true } );
 			var view = new RenderView { FieldOfView = 70, ZNear = 4, ZFar = 4000, Viewport = new Rect( 0, 0, 320, 200 ), Position = new Vector3( -500, -300, 300 ) };
 			view.Rotation = Rotation.LookAt( -view.Position.WithZ( 260 ) );
 			LightObject Spot( float y )
@@ -95,7 +97,9 @@ public class ShadowPlanTests : RenderGpuTest
 				var position = new Vector3( -100, y, 300 );
 				var light = new LightObject( LightObject.LightKind.Spot, new Transform( position, Rotation.LookAt( -position ) ) )
 				{
-					Radius = 900, ConeOuter = 65, Color = new Color( 20, 20, 20 )
+					Radius = 900,
+					ConeOuter = 65,
+					Color = new Color( 20, 20, 20 )
 				};
 				world.Add( light );
 				return light;
