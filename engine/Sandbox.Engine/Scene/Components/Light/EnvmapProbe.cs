@@ -523,6 +523,7 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 							.WithMips( numMips )
 							.WithFormat( ImageFormat.RGBA16161616F )
 							.Finish();
+		_dynamicTexture.Clear( Color.Transparent );
 	}
 
 	internal void RenderCubemap()
@@ -540,8 +541,6 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 	{
 		if ( target is null )
 			return;
-
-		target.Clear( Color.Red );
 
 		if ( target.UAVAccess )
 		{
