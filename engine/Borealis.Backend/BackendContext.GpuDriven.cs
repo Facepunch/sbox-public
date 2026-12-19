@@ -972,11 +972,11 @@ internal sealed partial class BackendContext
 		// compacted triangles and their 16-bit meshlets, or its task run and tail
 		var runCapacity = batchCount + 2 * gpuDrivenBucketCount;
 		var runsOffset = CullViewBytes + batchCount * CullBatchBytes;
-		var listedOffset = (runsOffset + (compact ? runCapacity * MultiDraw.Size : 0) + 15) & ~15;
-		var transformSlotsOffset = listedOffset + (listing ? ListedArguments.Size + totalFragments * ListedFragment.Size : 0);
+		var transformSlotsOffset = (runsOffset + (compact ? runCapacity * MultiDraw.Size : 0) + 15) & ~15;
 		var filter = cull.Filter != ResidentFilter.None && !listing;
 		var movedOffset = transformSlotsOffset + ((instanceFragments * 4 + 15) & ~15);
-		var instanceOffset = movedOffset + (filter ? (totalFragments * 4 + 15) & ~15 : 0);
+		var listedOffset = movedOffset + (filter ? (totalFragments * 4 + 15) & ~15 : 0);
+		var instanceOffset = listedOffset + (listing ? ListedArguments.Size + totalFragments * ListedFragment.Size : 0);
 		var fragmentOffset = instanceOffset + slotCount * GpuDrivenTables.InstanceStride;
 		var commandOffset = (fragmentOffset + (ids ? slotCount * 4 : 0) + 15) & ~15;
 		var frameBytes = commandOffset + slotCount * GpuDrivenTables.CommandStride;
@@ -988,12 +988,10 @@ internal sealed partial class BackendContext
 		if ( !deviceRegion ) System.Threading.Interlocked.Increment( ref device.HostCullRegions );
 		var (frameBuffer, frameSlot, frameOffset) = deviceRegion ? tables.AllocateDeviceCull( frameBytes ) : tables.Allocate( frameBytes );
 		var headBytes = listedOffset + (listing ? ListedArguments.Size : 0);
-		var tailBytes = instanceOffset - transformSlotsOffset;
-		// Staged for a device region: the head, the transform slots and moved words, and the Hi-Z tail's counts and arguments
+		// Keep all CPU inputs before the GPU-written list entries so one copy stages them together.
 		var hizHeadBytes = hiz ? HiZTailBytes( runCapacity * MultiDraw.Size, 0 ) : 0;
-		var upload = deviceRegion ? r.List.AllocateUpload( headBytes + tailBytes + hizHeadBytes, 16 ) : default;
+		var upload = deviceRegion ? r.List.AllocateUpload( headBytes + hizHeadBytes, 16 ) : default;
 		var data = deviceRegion ? upload.Data : Gpu.Map( frameBuffer ).Slice( (int)frameOffset, frameBytes );
-		var stagedTransforms = deviceRegion ? headBytes : transformSlotsOffset;
 		var firstInstance = (uint)((frameOffset + instanceOffset) / GpuDrivenTables.InstanceStride);
 		var (compacted, compacted16) = lists ? (visibility.Compacted, default) : meshlets ? MeshletCompacted( visibility ) : default;
 
@@ -1004,9 +1002,9 @@ internal sealed partial class BackendContext
 			MemoryMarshal.Write( data.Slice( listedOffset, ListedArguments.Size ), new ListedArguments { GroupsX = 0, GroupsY = 1, GroupsZ = 1, Entries = 0 } );
 		}
 		var batchRecords = MemoryMarshal.Cast<byte, uint>( data.Slice( CullViewBytes, batchCount * CullBatchBytes ) );
-		var transformSlots = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms, instanceFragments * 4 ) );
+		var transformSlots = MemoryMarshal.Cast<byte, uint>( data.Slice( transformSlotsOffset, instanceFragments * 4 ) );
 		var slotsWritten = 0;
-		var movedTarget = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms + (movedOffset - transformSlotsOffset), filter ? totalFragments * 4 : 0 ) );
+		var movedTarget = MemoryMarshal.Cast<byte, uint>( data.Slice( movedOffset, filter ? totalFragments * 4 : 0 ) );
 		var movedBase = (uint)(frameOffset + movedOffset);
 		var movedWritten = 0;
 
@@ -1364,16 +1362,15 @@ internal sealed partial class BackendContext
 		for ( int i = 0; i < runs.Length; i++ ) runs[i] = new MultiDraw { FirstSlot = (uint)cullRuns[i].First, Count = cullRuns[i].Count == TaskTail ? 1u : 0u };
 
 		// The view record, with the Hi-Z tail's candidates where the prepass is culled in two phases
-		var hizOffsets = !hiz ? default : deviceRegion ? WriteHiZTail( data.Slice( headBytes + tailBytes, hizHeadBytes ), 0, runs, hizFirstSlot, hizTail ) : WriteHiZTail( data, hizTail, runs, hizFirstSlot );
+		var hizOffsets = !hiz ? default : deviceRegion ? WriteHiZTail( data.Slice( headBytes, hizHeadBytes ), 0, runs, hizFirstSlot, hizTail ) : WriteHiZTail( data, hizTail, runs, hizFirstSlot );
 		WriteCullView( cull, data, r.Color is null, hiz ? HiZBitsSlot( visibility ) : uint.MaxValue, hiz ? (uint)(frameOffset + hizOffsets.Candidates) : 0, receivers: true );
 
 		if ( deviceRegion )
 		{
 			CloseScope( flushClears: false );
 			// The listed entries and output slots are GPU-written. Copy just the header and CPU inputs.
-			r.List.CopyBuffer( upload.Buffer, upload.Offset, frameBuffer, frameOffset, listing ? headBytes : headBytes + tailBytes );
-			if ( listing && tailBytes != 0 ) r.List.CopyBuffer( upload.Buffer, upload.Offset + headBytes, frameBuffer, frameOffset + transformSlotsOffset, tailBytes );
-			if ( hiz ) r.List.CopyBuffer( upload.Buffer, upload.Offset + headBytes + tailBytes, frameBuffer, frameOffset + hizTail, hizHeadBytes );
+			r.List.CopyBuffer( upload.Buffer, upload.Offset, frameBuffer, frameOffset, headBytes );
+			if ( hiz ) r.List.CopyBuffer( upload.Buffer, upload.Offset + headBytes, frameBuffer, frameOffset + hizTail, hizHeadBytes );
 			BarrierCullInputs( r.List );
 		}
 
