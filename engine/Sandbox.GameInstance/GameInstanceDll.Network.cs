@@ -707,12 +707,6 @@ internal partial class GameInstanceDll
 		using ( CpuPrepareHostContent.Start() )
 		{
 			var mounted = EngineFileSystem.Mounted;
-			if ( Application.IsEditor || files.Length <= 1 )
-			{
-				foreach ( var file in files )
-					AddNetworkFile( fs, mounted, file, NetworkedSmallFiles, NetworkedLargeFiles );
-				return;
-			}
 			var contents = new PreparedNetworkFile[files.Length];
 			JobDispatcher.For( files.Length, (fs, mounted, files, contents), static ( input, i ) =>
 				input.contents[i] = ReadNetworkFile( input.fs, input.mounted, input.files[i] ), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
