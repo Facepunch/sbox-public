@@ -325,6 +325,23 @@ public partial class ProjectPublisher
 					}
 				}
 
+				progress?.SetProgressMessage( $"Found {AddedAssets.Count:n0}" );
+			}
+
+			if ( !referencesCollected )
+			{
+				foreach ( var script in FindReferencedScriptAssets( AddedAssets, AssetSystem.All, cancel ) )
+				{
+					cancel.ThrowIfCancellationRequested();
+					AddedAssets.Add( script );
+				}
+			}
+
+			foreach ( var asset in AddedAssets )
+			{
+				cancel.ThrowIfCancellationRequested();
+				await YieldPreview( cancel );
+
 				foreach ( var file in asset.GetAdditionalContentFiles() )
 				{
 					if ( !IncludeSourceFiles && !file.EndsWith( ".rect" ) )
@@ -341,14 +358,12 @@ public partial class ProjectPublisher
 				// Collect game-side files (data files to be packaged like navdata)
 				foreach ( var file in asset.GetAdditionalGameFiles() )
 				{
-					var absPath = FileSystem.Mounted.GetFullPath( file );
+					var absPath = FileSystem.Mounted?.GetFullPath( file );
 					if ( !string.IsNullOrEmpty( absPath ) && System.IO.File.Exists( absPath ) )
 					{
 						await AddFile( absPath, file );
 					}
 				}
-
-				progress?.SetProgressMessage( $"Found {AddedAssets.Count:n0}" );
 			}
 
 			List<Task> tasks = new List<Task>();
