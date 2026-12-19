@@ -17,6 +17,17 @@ internal unsafe static partial class PhysicsTrace
 		public fixed uint TagRequire[NumTagFields];
 		public fixed uint TagAny[NumTagFields];
 		public fixed uint TagExclude[NumTagFields];
+
+		/// <summary>
+		/// Rule tag bits (<see cref="CollisionTagBits"/>) to reject. Combined with the tag lists by AND.
+		/// </summary>
+		public ulong RuleExcludeMask;
+
+		/// <summary>
+		/// Rule tag bits of which a shape needs one. Same set as <see cref="TagAny"/>: a match in either passes.
+		/// </summary>
+		public ulong RuleAnyMask;
+
 		public IntPtr FilterDelegate;
 		public byte TriggerFilter;
 		public ushort ObjectSetMask;

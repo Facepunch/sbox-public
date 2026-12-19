@@ -152,18 +152,30 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 	}
 
 	private int _collisionRulesHash;
+	private CollisionTagBits _syncedTagBits;
+
+	/// <summary>
+	/// The bits native shapes were last masked with, which can trail <see cref="CollisionRules"/> until the next step.
+	/// </summary>
+	internal override CollisionTagBits RuleTagBits => _syncedTagBits;
+
+	internal override void OnCollisionRulesChanged() => UpdateCollisionRulesHash();
+
 	private void UpdateCollisionRulesHash()
 	{
-		if ( CollisionRules is null )
+		if ( CollisionRules is null || !world.IsValid )
 			return;
 
 		var hash = CollisionRules.GetHashCode();
-		if ( _collisionRulesHash == hash )
+		var tagBits = CollisionRules.RuntimeTagBits;
+		if ( _collisionRulesHash == hash && _syncedTagBits == tagBits )
 			return;
 
 		var json = Json.SerializeAsObject( CollisionRules );
+		json["RuleTags"] = tagBits.ToJson();
 		world.SetCollisionRulesFromJson( json.ToJsonString() );
 		_collisionRulesHash = hash;
+		_syncedTagBits = tagBits;
 	}
 
 	DelegateFunctionPointer onIntersectionFunctionPointer;
