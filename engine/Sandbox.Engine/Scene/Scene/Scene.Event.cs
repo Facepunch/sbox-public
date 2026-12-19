@@ -3,24 +3,63 @@
 public partial class Scene : GameObject
 {
 	/// <summary>
-	/// Run an event on all components. The find argument is unused when calling this on a scene.
+	/// Run an event on all components. On a scene only the Enabled/Disabled flags of <paramref name="find"/>
+	/// matter, choosing whether active and/or inactive components are included. The location flags are
+	/// ignored because the scene is the root. GameObjectSystems are included whenever enabled objects are.
 	/// </summary>
 	public override void RunEvent<T>( Action<T> action, FindMode find = FindMode.EnabledInSelfAndDescendants )
 	{
-		var profiling = Profiler.ScopesActive;
-		foreach ( var c in Query<T>() )
+		bool enabled = find.Contains( FindMode.Enabled );
+		bool disabled = find.Contains( FindMode.Disabled );
+
+		if ( enabled == disabled )
 		{
-			try
+			enabled = true;
+			disabled = true;
+		}
+
+		// Inactive components aren't in the object index, so walk the hierarchy for them.
+		// Collect them up front so receivers disabled during the enabled pass don't get the event twice.
+		List<T> inactive = null;
+		if ( disabled )
+		{
+			inactive = new List<T>();
+			Components.GetAll( inactive, FindMode.DisabledInSelfAndDescendants );
+		}
+
+		var profiling = Profiler.ScopesActive;
+
+		if ( enabled )
+		{
+			foreach ( var c in Query<T>() )
 			{
-				using var cpu = profiling && c is not null ? ProfileCallbackScopes.ForType( c.GetType(), EventScopeName<T>.Value ).Start() : default;
-				action( c );
-			}
-			catch ( System.Exception e )
-			{
-				Log.Warning( e, e.Message );
+				RunEventOn( c, action, profiling );
 			}
 		}
 
+		if ( inactive is not null )
+		{
+			foreach ( var c in inactive )
+			{
+				// An earlier receiver may have destroyed it
+				if ( c is IValid v && !v.IsValid ) continue;
+
+				RunEventOn( c, action, profiling );
+			}
+		}
+	}
+
+	static void RunEventOn<T>( T target, Action<T> action, bool profiling )
+	{
+		try
+		{
+			using var cpu = profiling && target is not null ? ProfileCallbackScopes.ForType( target.GetType(), EventScopeName<T>.Value ).Start() : default;
+			action( target );
+		}
+		catch ( System.Exception e )
+		{
+			Log.Warning( e, e.Message );
+		}
 	}
 
 	internal static class EventScopeName<T>
