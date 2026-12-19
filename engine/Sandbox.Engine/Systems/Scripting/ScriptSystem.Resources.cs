@@ -44,6 +44,82 @@ public sealed partial class ScriptSystem
 	}
 
 	/// <summary>
+	/// Compiles the declarations of what LoadResourceFiles would publish, without publishing or running any of it.
+	/// Returns the compile: pass it to LoadResourceFiles with the same sources to publish it, then dispose its Compiled.
+	/// Returns null with the errors if it won't compile - a syntax error stops the compile, so it comes alone.
+	/// Returns null with no errors where there's nothing to compile. What only fails as it's published, like a type
+	/// name that's taken, isn't found here.
+	/// </summary>
+	internal PreparedScriptFiles CompileResourceFiles( IReadOnlyDictionary<string, string> sources, PreparedScriptFiles prepared, out List<Script.ScriptError> errors )
+	{
+		CheckContextAccess();
+		errors = null;
+		if ( _context.ReceivesNetworkScripts || sources.Count == 0 )
+		{
+			return null;
+		}
+
+		var snapshot = ResourceSnapshot( sources, null, out var restart );
+		if ( !MatchesPreparedFiles( snapshot, prepared ) ) prepared = null;
+
+		try
+		{
+			RecoverFaultedModule();
+			var changes = FileChanges( snapshot, restart, prepared, [] );
+			if ( changes.Count == 0 ) return null;
+
+			var compiled = CompileChanges( changes );
+			if ( compiled.Diagnostics.Count == 0 )
+			{
+				var documents = changes.Where( change => change.Document is not null ).ToDictionary( change => change.FileId, change => change.Document, StringComparer.Ordinal );
+				return new( snapshot, documents ) { Compiled = compiled };
+			}
+
+			errors = compiled.Diagnostics.Select( diagnostic => diagnostic.ToEngineError() ).ToList();
+			compiled.Dispose();
+		}
+		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
+		{
+			errors = [LoadError( exception )];
+		}
+
+		foreach ( var error in errors )
+		{
+			error.SourceLine = SourceLine( snapshot.GetValueOrDefault( error.ResourcePath ), error.Line );
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// The named files with a resource scan laid over them, and which of them the scan restarts.
+	/// </summary>
+	Dictionary<string, string> ResourceSnapshot( IReadOnlyDictionary<string, string> sources, IReadOnlyCollection<string> removed, out HashSet<string> restart )
+	{
+		var snapshot = new Dictionary<string, string>( _namedFiles, StringComparer.Ordinal );
+		restart = new HashSet<string>( StringComparer.Ordinal );
+		foreach ( var (path, source) in sources )
+		{
+			if ( _wasNetworkClient && !IsSharedFile( path ) )
+			{
+				continue;
+			}
+
+			snapshot[path] = source;
+			restart.Add( path );
+		}
+		if ( removed is not null )
+		{
+			foreach ( var path in removed )
+			{
+				snapshot.Remove( path );
+			}
+		}
+
+		return snapshot;
+	}
+
+	/// <summary>
 	/// Publishes a resource scan or watcher notification together, preserving files outside that notification.
 	/// File-local compile errors are logged and excluded before retrying the remaining candidate. A rejected
 	/// replacement retains its last accepted source. An interrupted publication leaves recovery to the next tick or edit.
@@ -63,33 +139,13 @@ public sealed partial class ScriptSystem
 			return;
 		}
 
-		var snapshot = new Dictionary<string, string>( _namedFiles, StringComparer.Ordinal );
-		var restart = new HashSet<string>( StringComparer.Ordinal );
-		foreach ( var (path, source) in sources )
-		{
-			if ( _wasNetworkClient && !IsSharedFile( path ) )
-			{
-				continue;
-			}
-
-			snapshot[path] = source;
-			restart.Add( path );
-		}
-		if ( removed is not null )
-		{
-			foreach ( var path in removed )
-			{
-				snapshot.Remove( path );
-			}
-		}
+		var snapshot = ResourceSnapshot( sources, removed, out var restart );
 
 		// Files published while still waiting on a missing type have never been compiled. The module lists
 		// those first and then its most recent chunk error, which is not a waiting file, so leave that out.
 		var waiting = Module.Diagnostics.SkipLast( Module.LastError is null ? 0 : 1 )
 			.Select( diagnostic => diagnostic.ToEngineError().FilePath ).ToHashSet( StringComparer.Ordinal );
 
-		var workshop = _context == GlobalContext.Game && Networking.IsHost ? WorkshopItems.Current : null;
-		HashSet<string> failedAddons = null;
 		if ( !MatchesPreparedFiles( snapshot, prepared ) ) prepared = null;
 		while ( true )
 		{
@@ -101,10 +157,7 @@ public sealed partial class ScriptSystem
 			foreach ( var diagnostic in result.Diagnostics )
 			{
 				var file = diagnostic.FilePath;
-				var addon = workshop is not null && restart.Contains( file ) && snapshot.TryGetValue( file, out var source )
-					? workshop.FindFile( file, source )?.DisplayName : null;
-				Log.Warning( addon is null ? $"{file}: {diagnostic}" : $"{file} from {addon}: {diagnostic}" );
-				if ( addon is not null ) (failedAddons ??= []).Add( addon );
+				Log.Warning( $"{file}: {diagnostic}" );
 			}
 			if ( result.Published || result.RequiresReload ) break;
 
@@ -141,11 +194,23 @@ public sealed partial class ScriptSystem
 			}
 			if ( restart.Count == 0 && (removed is null || removed.Count == 0) ) break;
 		}
+	}
 
-		if ( failedAddons is not null )
+	/// <summary>
+	/// One line of a script's source, by its one-based number - null if it hasn't got that many.
+	/// </summary>
+	static string SourceLine( string source, int line )
+	{
+		if ( source is null || line < 1 ) return null;
+
+		using var reader = new System.IO.StringReader( source );
+		string text = null;
+		for ( var i = 0; i < line; i++ )
 		{
-			using var scope = GlobalContext.MenuScope();
-			IMenuDll.Current?.RunEvent( "game.addonsfailed", failedAddons );
+			text = reader.ReadLine();
+			if ( text is null ) return null;
 		}
+
+		return text.Truncate( 400 );
 	}
 }

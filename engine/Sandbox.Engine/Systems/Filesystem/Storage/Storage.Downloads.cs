@@ -156,7 +156,7 @@ public static partial class Storage
 		Result.NoConnection or Result.Timeout or Result.ConnectFailed or Result.ServiceUnavailable or Result.RemoteCallFailed
 			=> new( "Couldn't reach Steam", "Check your connection", true ),
 
-		Result.Fail => new( "Steam couldn't download this item", "Restart Steam and try again", true ),
+		Result.Fail => new( "Steam Workshop couldn't download it", "Steam gave no reason. Restart Steam and try again", true ),
 
 		Result.NotLoggedOn => new( "Steam is offline", "Log in to Steam to download" ),
 		Result.FileNotFound => new( "Removed from the Workshop", "Its creator deleted it" ),
@@ -173,6 +173,6 @@ public static partial class Storage
 
 		Result.Cancelled => new( "Download cancelled", "Steam cancelled it" ),
 
-		_ => new( "Download failed", $"Steam said {result}" ),
+		_ => new( "Steam Workshop couldn't download it", $"Steam Workshop error: {result}" ),
 	};
 }

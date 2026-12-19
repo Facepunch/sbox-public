@@ -20,6 +20,9 @@ internal static class ResourceLoader
 		public Task<List<string>> PreEnumeratedFiles { get; init; }
 		public Func<string, bool> IncludeExtension { get; init; }
 		public Task<ScriptSystem.PreparedScriptFiles> ScriptPreparation { get; init; }
+
+		/// <summary>When set, a mount with a script that won't compile is left out of the load whole, and added to this with its errors.</summary>
+		public Dictionary<BaseFileSystem, List<Script.ScriptError>> FailedMounts { get; init; }
 	}
 
 	// Native resource extensions (with _c suffix) not covered by AssetTypeAttribute.
@@ -87,7 +90,7 @@ internal static class ResourceLoader
 
 		RegisterPaths( allFiles, allExtensions );
 		var options = new LoadOptions { ReloadExisting = reloadExisting, SourcePackage = sourcePackage };
-		EnumeratedMount[] mounts = [new EnumeratedMount( fileSystem, null, allFiles )];
+		List<EnumeratedMount> mounts = [new EnumeratedMount( fileSystem, null, allFiles )];
 		types = LoadUncompiledResources( mounts, types, options );
 
 		var allResources = new List<GameResource>();
@@ -238,15 +241,16 @@ internal static class ResourceLoader
 	/// <summary>
 	/// Loads source assets before compiled resources, allowing their declarations to participate in deserialization.
 	/// Scripts across all mounts publish together in one batch and execute in path order before other source assets;
-	/// ordinary resource loads only read their source.
+	/// ordinary resource loads only read their source. With <see cref="LoadOptions.FailedMounts"/>, a mount with a
+	/// script that won't compile is taken out of <paramref name="mounts"/> before anything is published, so nothing of it loads.
 	/// </summary>
-	private static Dictionary<string, AssetTypeAttribute> LoadUncompiledResources( IReadOnlyList<EnumeratedMount> mounts,
+	private static Dictionary<string, AssetTypeAttribute> LoadUncompiledResources( List<EnumeratedMount> mounts,
 		Dictionary<string, AssetTypeAttribute> types, LoadOptions options, ScriptSystem.PreparedScriptFiles awaitedPreparation = null )
 	{
 		using var scope = LoadUncompiledScope.Start();
 		var knownExtensions = types.GetAlternateLookup<ReadOnlySpan<char>>();
-		var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
-		Dictionary<string, Stack<string>> shadowedSources = null;
+		// Every script found, in mount order.
+		var found = new List<(BaseFileSystem Mount, AssetTypeAttribute Type, string File, string Path, string Source)>();
 
 		// Clients receive scripts from the host. The menu never runs mounted scripts.
 		if ( GlobalContext.Current != GlobalContext.Menu && !GlobalContext.Current.ReceivesNetworkScripts )
@@ -264,29 +268,82 @@ internal static class ResourceLoader
 					if ( LoadUncompiledResource( type, path, mount.FileSystem, options.ReloadExisting ) is not ScriptResource script )
 						continue;
 
-					if ( scripts.TryGetValue( script.ResourcePath, out var previous ) )
-					{
-						shadowedSources ??= new( StringComparer.Ordinal );
-						if ( !shadowedSources.TryGetValue( script.ResourcePath, out var versions ) )
-						{
-							versions = new Stack<string>();
-							shadowedSources.Add( script.ResourcePath, versions );
-						}
-
-						versions.Push( previous );
-					}
-
-					scripts[script.ResourcePath] = script.Source;
+					found.Add( (mount.FileSystem, type, path, script.ResourcePath, script.Source) );
 				}
 			}
 		}
 
-		if ( scripts.Count > 0 )
+		if ( found.Count > 0 )
 		{
+			// What gets published: for each path the last mount's copy, with the copies it covers kept as fallbacks.
+			// A failed mount's copies are left out, so a copy it covered takes its place.
+			var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
+			var owners = new Dictionary<string, BaseFileSystem>( StringComparer.Ordinal );
+			Dictionary<string, Stack<string>> shadowedSources = null;
+
+			void LayScripts()
+			{
+				scripts.Clear();
+				owners.Clear();
+				shadowedSources = null;
+				foreach ( var (mount, _, _, path, source) in found )
+				{
+					if ( options.FailedMounts?.ContainsKey( mount ) == true ) continue;
+
+					if ( scripts.TryGetValue( path, out var covered ) )
+					{
+						shadowedSources ??= new( StringComparer.Ordinal );
+						if ( !shadowedSources.TryGetValue( path, out var versions ) ) shadowedSources.Add( path, versions = new() );
+						versions.Push( covered );
+					}
+
+					scripts[path] = source;
+					owners[path] = mount;
+				}
+			}
+
+			LayScripts();
+
 			options.Token.ThrowIfCancellationRequested();
 			using ( PublishScriptsScope.Start() )
 			{
-				PublishScriptResources( scripts, removed: [], awaitedPreparation, shadowedSources );
+				// A mount with a script that won't compile is left out whole, before any of it is published or run.
+				// Leaving it out can break a mount that used its types, so this repeats until none fail.
+				var prepared = awaitedPreparation;
+				if ( options.FailedMounts is { } failedMounts )
+				{
+					prepared = CompileScriptResources( scripts, prepared, out var errors );
+					while ( errors is not null )
+					{
+						var before = failedMounts.Count;
+						foreach ( var error in errors )
+						{
+							if ( !owners.TryGetValue( error.ResourcePath, out var mount ) ) continue;
+							if ( !failedMounts.TryGetValue( mount, out var all ) ) failedMounts[mount] = all = [];
+							all.Add( error );
+						}
+
+						if ( failedMounts.Count == before ) break;
+
+						LayScripts();
+						prepared = CompileScriptResources( scripts, null, out errors );
+					}
+				}
+
+				// What compiled clean is published as it is, not compiled again.
+				using ( prepared?.Compiled )
+				{
+					PublishScriptResources( scripts, removed: [], prepared, shadowedSources );
+				}
+
+				// A script resource a failed mount shared with one still standing reads that one's copy again.
+				foreach ( var (mount, type, file, path, _) in found )
+				{
+					if ( options.FailedMounts?.ContainsKey( mount ) == true && owners.TryGetValue( path, out var owner ) )
+						LoadUncompiledResource( type, file, owner, reloadExisting: true );
+				}
+
+				mounts.RemoveAll( mount => options.FailedMounts?.ContainsKey( mount.FileSystem ) == true );
 			}
 			types = GetAssetTypes();
 		}
@@ -610,6 +667,24 @@ internal static class ResourceLoader
 		catch ( Exception exception )
 		{
 			Log.Warning( exception, "Exception when publishing script resources" );
+		}
+	}
+
+	/// <summary>
+	/// Compiles these scripts without publishing them. Returns the compile to publish, or null with their errors.
+	/// </summary>
+	private static ScriptSystem.PreparedScriptFiles CompileScriptResources( IReadOnlyDictionary<string, string> scripts, ScriptSystem.PreparedScriptFiles prepared,
+		out List<Script.ScriptError> errors )
+	{
+		errors = null;
+		try
+		{
+			return scripts.Count == 0 ? null : Game.Scripting.CompileResourceFiles( scripts, prepared, out errors );
+		}
+		catch ( Exception exception )
+		{
+			Log.Warning( exception, "Exception when compiling script resources" );
+			return null;
 		}
 	}
 

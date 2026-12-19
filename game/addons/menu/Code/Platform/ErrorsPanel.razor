@@ -1,0 +1,194 @@
+@using System;
+@using Sandbox;
+@using Sandbox.UI;
+@namespace MenuProject.Platform
+@inherits Panel
+
+@*
+    Everything that's gone wrong (PlatformErrors), rising out of the dock above its errors button - one list to read
+    through and clear, rather than a card each.
+*@
+<root class="@(Open ? "open" : "")">
+
+    <div class="panel" @ref="PanelBox">
+        @if ( Open )
+        {
+            <PanelHead Icon="error" Title="@Heading">
+                <Tools>
+                    <div class="tool" onclick=@Copy tooltip="@(sinceCopied < 2 ? "Copied" : "Copy all")"><i>@(sinceCopied < 2 ? "check" : "content_copy")</i></div>
+                    <div class="tool" onclick=@PlatformErrors.Clear tooltip="Clear all"><i>delete_sweep</i></div>
+                </Tools>
+            </PanelHead>
+
+            <div class="list">
+                @* Newest first *@
+                @for ( var i = PlatformErrors.Count - 1; i >= 0; i-- )
+                {
+                    var entry = PlatformErrors.All[i];
+
+                    var open = entry.Details is not null && opened.Contains( entry.Key );
+
+                    <div class="entry" @key=@entry.Key>
+                    <div class="row @(entry.Details is not null ? "has-details" : "") @(open ? "open" : "")" onclick=@( () => Toggle( entry ) )>
+                        <div class="thumb" style="@MenuHelpers.BackgroundImage( entry.Thumb )">
+                            @if ( string.IsNullOrEmpty( entry.Thumb ) )
+                            {
+                                <i>@entry.Icon</i>
+                            }
+                        </div>
+                        <div class="text">
+                            <label class="title">@entry.Title</label>
+                            @if ( !string.IsNullOrEmpty( entry.Help ) )
+                            {
+                                <label class="help">@entry.Help</label>
+                            }
+                        </div>
+                        <label class="message">@entry.Message</label>
+                        @if ( entry.Details is not null )
+                        {
+                            <i class="chevron">@(open ? "expand_less" : "expand_more")</i>
+                        }
+                        <div class="dismiss" onclick=@( ( PanelEvent e ) => { e.StopPropagation(); PlatformErrors.Remove( entry.Key ); } ) tooltip="Dismiss"><i>close</i></div>
+                    </div>
+                    @if ( open )
+                    {
+                        <div class="details">
+                            @if ( entry.WorkshopId != 0 )
+                            {
+                                <div class="origin" tooltip="Open its Workshop page" onclick=@( () => MenuUtility.OpenUrl( $"https://steamcommunity.com/sharedfiles/filedetails/?id={entry.WorkshopId}" ) )>
+                                    <label>Workshop @entry.WorkshopId</label>
+                                    <i>open_in_new</i>
+                                </div>
+                            }
+                            @foreach ( var error in entry.Details )
+                            {
+                                <div class="error">
+                                    <div class="where">
+                                        @if ( !string.IsNullOrEmpty( error.Code ) )
+                                        {
+                                            <label class="code">@error.Code</label>
+                                        }
+                                        <label class="file">@(string.IsNullOrEmpty( error.FilePath ) ? "script" : error.FilePath)</label>
+                                        @if ( error.Line > 0 )
+                                        {
+                                            <label class="pos">@($"{error.Line}:{error.Column}")</label>
+                                        }
+                                    </div>
+                                    <label class="what">@error.Message</label>
+                                    @if ( Snippet( error ) is { } snippet )
+                                    {
+                                        <div class="source">
+                                            <label class="gutter">@error.Line</label>
+                                            <div class="line">
+                                                <label>@snippet.Before</label>
+                                                <label class="bad">@snippet.Bad</label>
+                                                <label>@snippet.After</label>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    </div>
+                }
+            </div>
+        }
+        <div class="flyout-arrow" @ref="Arrow"><div></div></div>
+    </div>
+
+</root>
+
+@code
+{
+    [Parameter]
+    public bool Open
+    {
+        get;
+        set
+        {
+            if ( value && !field ) Unfold();
+            field = value;
+        }
+    }
+
+    Panel PanelBox;
+    Panel Arrow;
+
+    /// <summary>
+    /// The rows opened to show their errors
+    /// </summary>
+    readonly HashSet<string> opened = new();
+
+    /// <summary>
+    /// How many script errors we'll show unasked when the list opens - more than this and it's a wall of text
+    /// </summary>
+    const int UnfoldedErrors = 4;
+
+    /// <summary>
+    /// The list's just opened - the newest rows start open, as many as fit the budget, so the errors are there to
+    /// read without a click each. A row with too many stays shut.
+    /// </summary>
+    void Unfold()
+    {
+        opened.Clear();
+
+        var shown = 0;
+        for ( var i = PlatformErrors.Count - 1; i >= 0; i-- )
+        {
+            var entry = PlatformErrors.All[i];
+            if ( entry.Details is null ) continue;
+
+            shown += entry.Details.Count;
+            if ( shown > UnfoldedErrors ) break;
+
+            opened.Add( entry.Key );
+        }
+    }
+
+    void Toggle( PlatformErrors.Entry entry )
+    {
+        if ( entry.Details is null ) return;
+        if ( !opened.Remove( entry.Key ) ) opened.Add( entry.Key );
+    }
+
+    /// <summary>
+    /// The line of source an error's about, cut around the part at fault so it can be marked - without its indent
+    /// </summary>
+    static (string Before, string Bad, string After)? Snippet( Script.ScriptError error )
+    {
+        if ( string.IsNullOrWhiteSpace( error.SourceLine ) ) return null;
+
+        var line = error.SourceLine.TrimEnd();
+        var indent = line.Length - line.TrimStart().Length;
+        line = line[indent..];
+
+        var start = Math.Clamp( error.Column - 1 - indent, 0, line.Length );
+        var length = Math.Clamp( Math.Max( error.Length, 1 ), 0, line.Length - start );
+
+        static string Tidy( string text ) => text.Replace( "\t", "    " );
+        return (Tidy( line[..start] ), Tidy( line.Substring( start, length ) ), Tidy( line[(start + length)..] ));
+    }
+
+    RealTimeSince sinceCopied = 10;
+
+    /// <summary>
+    /// Every error as text, to paste somewhere - to whoever made the addon, say
+    /// </summary>
+    void Copy()
+    {
+        Clipboard.SetText( PlatformErrors.AsText() );
+        sinceCopied = 0;
+    }
+
+    static string Heading => PlatformErrors.Count == 1 ? "1 error" : $"{PlatformErrors.Count} errors";
+
+    public override void Tick()
+    {
+        base.Tick();
+
+        Dock.PlaceOver( this, Arrow, Dock.ErrorsButton );
+    }
+
+    protected override int BuildHash() => HashCode.Combine( Open, PlatformErrors.Version, opened.Count, sinceCopied < 2 );
+}

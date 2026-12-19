@@ -109,7 +109,11 @@ public sealed partial class ScriptSystem
 		if ( IsSharedFile( entry.Name ) ) _pendingScriptPaths?.Add( entry.Name );
 	}
 
-	internal sealed record PreparedScriptFiles( Dictionary<string, string> Sources, Dictionary<string, Breen.ScriptDocument> Documents );
+	internal sealed record PreparedScriptFiles( Dictionary<string, string> Sources, Dictionary<string, Breen.ScriptDocument> Documents )
+	{
+		/// <summary>These files compiled and ready to publish, when CompileResourceFiles made this.</summary>
+		public Breen.PreparedScriptUpdate Compiled { get; init; }
+	}
 
 	/// <summary>
 	/// Copies the host source table on the owner thread. Workers only read authored declarations.

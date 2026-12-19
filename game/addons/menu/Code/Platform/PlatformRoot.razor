@@ -70,6 +70,7 @@
 		<div class="inner">
 			<FriendsPanel @ref="FriendsSide" Open=@(FriendsOpen && !PlatformMenu.IsSwitching) />
 			<RewardsPanel @ref="RewardsSide" Open=@(RewardsOpen && !PlatformMenu.IsSwitching) />
+			<ErrorsPanel @ref="ErrorsSide" Open=@(ErrorsOpen && !PlatformMenu.IsSwitching) />
 		</div>
 	</div>
 
@@ -145,14 +146,17 @@
     GameFront Front;
     FriendsPanel FriendsSide;
     RewardsPanel RewardsSide;
+    ErrorsPanel ErrorsSide;
 
-    public enum SidePanel { None, Friends, Rewards }
+    public enum SidePanel { None, Friends, Rewards, Errors }
 
     public SidePanel Side { get; private set; }
 
     public bool FriendsOpen => Side == SidePanel.Friends;
 
     public bool RewardsOpen => Side == SidePanel.Rewards;
+
+    public bool ErrorsOpen => Side == SidePanel.Errors;
 
     internal Rect? RewardsBounds => Visible && RewardsOpen && !PlatformMenu.IsSwitching && RewardsSide.IsValid()
         ? RewardsSide.Box.Rect : null;
@@ -161,6 +165,7 @@
     {
         SidePanel.Friends when FriendsSide.IsValid() => FriendsSide,
         SidePanel.Rewards when RewardsSide.IsValid() => RewardsSide,
+        SidePanel.Errors when ErrorsSide.IsValid() => ErrorsSide,
         _ => null
     };
 
@@ -700,6 +705,12 @@
             Resume();
 
         TickModalPause();
+
+        // Paused with script errors nobody's looked at - straight to them, and then they've been seen
+        // The last one dismissed - nothing left to list
+        if ( ErrorsOpen && PlatformErrors.Count == 0 ) CloseSide();
+        else if ( ErrorsOpen ) PlatformErrors.MarkSeen();
+        else if ( Paused && PlatformErrors.Unseen > 0 ) ToggleSide( SidePanel.Errors );
 
         // A game started under the avatar shelf - it goes, it's only for a menu
         if ( Shelf is { } shelf && !CanShow( shelf ) )

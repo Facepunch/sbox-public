@@ -141,6 +141,51 @@ public sealed partial class ScriptSystem
 		return result;
 	}
 
+	/// <summary>
+	/// The changes that take the module's named files to a snapshot. Adds the files to start afterwards to startupPaths.
+	/// </summary>
+	private List<Breen.ScriptFileChange> FileChanges( Dictionary<string, string> snapshot, IReadOnlySet<string> restart, PreparedScriptFiles prepared, List<string> startupPaths )
+	{
+		var previousFiles = _restoreNamedFiles ? new Dictionary<string, string>() : _namedFiles;
+		var changes = new List<Breen.ScriptFileChange>();
+		foreach ( var (path, source) in snapshot.OrderBy( x => x.Key, StringComparer.Ordinal ) )
+		{
+			var exists = previousFiles.TryGetValue( path, out var previous );
+			if ( exists && previous == source && restart?.Contains( path ) != true ) continue;
+			var document = prepared is null ? ScriptNetworkWrappers.ParseFile( source, path ) : prepared.Documents[path];
+			changes.Add( exists ? Breen.ScriptFileChange.Replace( document ) : Breen.ScriptFileChange.Add( document ) );
+			startupPaths.Add( path );
+		}
+
+		foreach ( var path in previousFiles.Keys.Except( snapshot.Keys ) )
+		{
+			changes.Add( Breen.ScriptFileChange.Remove( path ) );
+		}
+
+		return changes;
+	}
+
+	/// <summary>
+	/// Compiles changes without publishing them. Startup gets fresh locals, which a compile has to be made after.
+	/// </summary>
+	private Breen.PreparedScriptUpdate CompileChanges( List<Breen.ScriptFileChange> changes )
+	{
+		Module.SetStartupStore( "local", new() );
+		return Module.PrepareBatch( changes );
+	}
+
+	/// <summary>
+	/// A failed compile or publish as an error, at the script line it came from when that's known.
+	/// </summary>
+	private static Script.ScriptError LoadError( Exception exception )
+	{
+		if ( exception is ScriptNetworkWrappers.SyncIndexerException indexer ) return indexer.Diagnostic();
+
+		var frame = Breen.ScriptStackTrace.GetFrames( exception ).FirstOrDefault();
+		return new( exception is Breen.ScriptException fault ? fault.Code : "SCR_LOAD", exception.Message,
+			frame?.Span.Start ?? 0, frame?.Span.Length ?? 0, frame?.FilePath ?? "", frame?.Line ?? 0, frame?.Column ?? 0 );
+	}
+
 	private FileLoadResult ApplyFiles( Dictionary<string, string> snapshot, IReadOnlySet<string> restart, Action updateTable = null, PreparedScriptFiles prepared = null )
 	{
 		CheckContextAccess();
@@ -150,29 +195,15 @@ public sealed partial class ScriptSystem
 		{
 			RecoverFaultedModule();
 			revision = Module.Revision;
-			var previousFiles = _restoreNamedFiles ? new Dictionary<string, string>() : _namedFiles;
-			var changes = new List<Breen.ScriptFileChange>();
 			var startupPaths = new List<string>();
-			foreach ( var (path, source) in snapshot.OrderBy( x => x.Key, StringComparer.Ordinal ) )
-			{
-				var exists = previousFiles.TryGetValue( path, out var previous );
-				if ( exists && previous == source && restart?.Contains( path ) != true ) continue;
-				var document = prepared is null ? ScriptNetworkWrappers.ParseFile( source, path ) : prepared.Documents[path];
-				changes.Add( exists ? Breen.ScriptFileChange.Replace( document ) : Breen.ScriptFileChange.Add( document ) );
-				startupPaths.Add( path );
-			}
-
-			foreach ( var path in previousFiles.Keys.Except( snapshot.Keys ) )
-			{
-				changes.Add( Breen.ScriptFileChange.Remove( path ) );
-			}
+			var changes = FileChanges( snapshot, restart, prepared, startupPaths );
 
 			Breen.PublishedScriptRevision publication = null;
 			if ( changes.Count > 0 )
 			{
-				Module.SetStartupStore( "local", new() );
 				_publishingNamedFiles = true;
-				publication = Module.ApplyBatch( changes );
+				using var compiled = prepared?.Compiled is null ? CompileChanges( changes ) : null;
+				publication = Module.ApplyBatch( prepared?.Compiled ?? compiled );
 			}
 
 			_restoreNamedFiles = false;
@@ -202,15 +233,9 @@ public sealed partial class ScriptSystem
 				UnregisterAssembly();
 			}
 		}
-		catch ( ScriptNetworkWrappers.SyncIndexerException exception )
-		{
-			_fileLoadError = exception.Diagnostic();
-		}
 		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
 		{
-			var frame = Breen.ScriptStackTrace.GetFrames( exception ).FirstOrDefault();
-			_fileLoadError = new( exception is Breen.ScriptException fault ? fault.Code : "SCR_LOAD", exception.Message,
-				frame?.Span.Start ?? 0, frame?.Span.Length ?? 0, frame?.FilePath ?? "", frame?.Line ?? 0, frame?.Column ?? 0 );
+			_fileLoadError = LoadError( exception );
 		}
 		finally
 		{

@@ -39,6 +39,8 @@ internal sealed class WorkshopItems
 		internal string TypeName;
 		internal bool ResourcesLoaded;
 		internal bool Failed;
+		// Left out of this game for its script errors. Not tried again.
+		internal bool Disabled;
 		internal int Requirements;
 		internal BaseFileSystem MountedInto;
 		internal WorkshopFileSystem Mount => Install.IsCompletedSuccessfully ? Install.Result : null;
@@ -145,6 +147,12 @@ internal sealed class WorkshopItems
 			{
 				foreach ( var (item, requirement) in mounted )
 				{
+					if ( item.Failed )
+					{
+						RollbackRequirement( item, requirement.Id );
+						continue;
+					}
+
 					var updated = requirement;
 					updated.Version = item.Mount.Version;
 					updated.ResourcesReady = true;
@@ -332,6 +340,9 @@ internal sealed class WorkshopItems
 			return null;
 		}
 
+		// Asking again for a disabled item doesn't put it back in front of clients while it fails again.
+		if ( item.Disabled ) return null;
+
 		using var linked = CancellationTokenSource.CreateLinkedTokenSource( token, item.Cancellation.Token );
 		var linkedToken = linked.Token;
 		if ( publish && !StringTable.Entries.ContainsKey( key ) )
@@ -396,6 +407,7 @@ internal sealed class WorkshopItems
 			if ( loadResources && !item.ResourcesLoaded )
 			{
 				await LoadResourcesBatchAsync( [item], linkedToken, reloadSymlinks: true );
+				if ( item.Failed ) return false;
 			}
 
 			linkedToken.ThrowIfCancellationRequested();
@@ -476,7 +488,7 @@ internal sealed class WorkshopItems
 			for ( int i = 0; i < batch.Count; i++ )
 			{
 				var item = batch[i];
-				if ( !item.ResourcesLoaded && item.Mount is not null && seen.Add( item ) )
+				if ( !item.ResourcesLoaded && !item.Disabled && item.Mount is not null && seen.Add( item ) )
 				{
 					toLoad.Add( item );
 				}
@@ -499,11 +511,28 @@ internal sealed class WorkshopItems
 				mounts[i] = new ResourceLoader.ResourceMount( toLoad[i].Mount, toLoad[i].Mount.Title );
 			}
 
-			await ResourceLoader.LoadAllGameResourceAsync( mounts, new() { Token = linkedToken, ScriptPreparation = preparation } );
+			// An addon that won't compile is left out. Anything else, like a map, loads without its bad scripts.
+			var broken = new Dictionary<BaseFileSystem, List<Script.ScriptError>>();
+			var addons = toLoad.TrueForAll( item => item.TypeName == "addon" );
+			await ResourceLoader.LoadAllGameResourceAsync( mounts, new() { Token = linkedToken, ScriptPreparation = preparation, FailedMounts = addons ? broken : null } );
 
 			for ( int i = 0; i < toLoad.Count; i++ )
 			{
 				var item = toLoad[i];
+
+				// A script of its has errors, so none of it loaded. Off for this game: nothing reads its files, and
+				// callers drop its requirement so clients don't fetch it.
+				if ( broken.TryGetValue( item.Mount, out var errors ) )
+				{
+					item.Failed = item.Disabled = true;
+					item.MountedInto.UnMount( item.Mount );
+					Log.Warning( $"Disabled {item.Mount.DisplayName}: it has script errors" );
+
+					// The menu lists it with its errors
+					using var scope = Engine.GlobalContext.MenuScope();
+					Engine.IMenuDll.Current?.RunEvent( "game.addondisabled", new Storage.QueryItem { Id = item.Mount.Id, Title = item.Mount.Title }, errors );
+					continue;
+				}
 				// Scripts and resources are already published. A bad font must leave their mount available to clients.
 				try
 				{
@@ -637,6 +666,10 @@ internal sealed class WorkshopItems
 		previous.Cancel();
 		foreach ( var item in released ) Release( item );
 		previous.Dispose();
+
+		// The menu's list of disabled addons is this game's
+		using var scope = Engine.GlobalContext.MenuScope();
+		Engine.IMenuDll.Current?.RunEvent( "game.addonscleared" );
 	}
 
 	static void Release( Item item )

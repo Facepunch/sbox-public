@@ -102,6 +102,15 @@
 		</div>
 
 		<div class="right">
+			@* Only there when something's gone wrong - every failure's in its list, rather than a card each *@
+			@if ( PlatformErrors.Count > 0 )
+			{
+				<div class="pill errors @(Root?.ErrorsOpen == true ? "open" : "")" onclick=@( () => Root?.ToggleSide( PlatformRoot.SidePanel.Errors ) ) tooltip="@(PlatformErrors.Count == 1 ? "1 error" : $"{PlatformErrors.Count} errors")" @ref="ErrorsPill">
+					<i>error</i>
+					<label>@PlatformErrors.Count</label>
+				</div>
+			}
+
 			<div class="square rewards @(Root?.RewardsOpen == true ? "open" : "") @(Shelf == PlatformShelf.Unbox ? "disabled" : "")" onclick=@( () => Root?.ToggleSide( PlatformRoot.SidePanel.Rewards ) ) tooltip="@DropTooltip" @ref="DropSquare">
 				@if ( Drop is { Kind: "ready" } or { Kind: "progress", Met: > 0 } )
 				{
@@ -202,6 +211,7 @@
     /// </summary>
     Panel OnlineButton;
     Panel DropSquare;
+    Panel ErrorsPill;
 
     bool wasConnected = Global.IsApiConnected;
     RealTimeUntil connectedUntil = 0;
@@ -236,6 +246,11 @@
     /// The Friends button, for the friends list to rise out of
     /// </summary>
     internal static Panel FriendsAnchor { get; private set; }
+
+    /// <summary>
+    /// The errors button, for its list to rise out of
+    /// </summary>
+    internal static Panel ErrorsButton { get; private set; }
 
     const int MaxShownSeats = 6;
 
@@ -388,6 +403,7 @@
         PartyDeck.PlatformAnchor = PartyButton;
         DropButton = DropSquare;
         FriendsAnchor = OnlineButton;
+        ErrorsButton = ErrorsPill;
 
         // Set up and then cancelled - put away, not up again the next time you're in a party
         if ( !PartyView.Exists && !PartyDeck.Drafting ) PartyDeck.ShownOnPlatform = false;
@@ -514,6 +530,22 @@
     internal const float PopupOffset = 25;
 
     /// <summary>
+    /// Centres a flyout over the dock button it came up from, kept on screen, with its arrow pointing at the button
+    /// </summary>
+    internal static void PlaceOver( Panel flyout, Panel arrow, Panel button )
+    {
+        if ( !button.IsValid() || flyout.Parent is not { } area ) return;
+
+        var scale = flyout.ScaleFromScreen;
+        var width = flyout.Box.Rect.Width * scale;
+        var room = area.Box.Rect.Width * scale;
+        var centre = (button.Box.Rect.Center.x - area.Box.Rect.Left) * scale;
+
+        flyout.Style.Left = Length.Pixels( Math.Clamp( centre - width / 2, 16, Math.Max( 16, room - width - 16 ) ) );
+        PointAt( arrow, button );
+    }
+
+    /// <summary>
     /// Puts a flyout's arrow (platform-flyout-arrow) under the middle of the button it came up from
     /// </summary>
     internal static void PointAt( Panel arrow, Panel button )
@@ -541,7 +573,7 @@
         } );
     }
 
-    protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true, BackendState ), PartyDeck.ShownOnPlatform,
+    protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true, BackendState, PlatformErrors.Count, Root?.ErrorsOpen == true ), PartyDeck.ShownOnPlatform,
         InParty ? MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ) : 0, HashCode.Combine( PartyInvites.Hash,
         Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryPage?.Search ) );
 }
