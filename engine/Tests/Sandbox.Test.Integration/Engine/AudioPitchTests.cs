@@ -43,6 +43,55 @@ public class AudioPitchTests
 	}
 
 	[TestMethod]
+	[DataRow( 4000, 1f )]
+	[DataRow( 48000, 4f )]
+	[DataRow( 96000, 4f )]
+	public void StreamPitchIsIndependentOfSampleRate( int rate, float pitch )
+	{
+		var push = new PcmStream( 1, rate );
+		var pull = new PcmStream( 1, rate, samples =>
+		{
+			samples.Fill( 8192 );
+			return true;
+		} );
+		short[] data = new short[rate];
+		Array.Fill( data, (short)8192 );
+		push.Write( data );
+		using var output = new MultiChannelBuffer( 1 );
+		double position = 0;
+		for ( int i = 1; i <= 8; ++i )
+		{
+			push.Sample( position, pitch, null );
+			position = pull.Sample( position, pitch, output );
+			double expected = i * AudioEngine.MixBufferSize * (double)rate * pitch / AudioEngine.SamplingRate;
+			Assert.AreEqual( expected, position, 0.01 );
+			Assert.AreEqual( rate - (int)expected, push.QueuedFrames );
+			Assert.AreEqual( 0.25f, output.Get( 0 ).Buffer[^1] );
+		}
+	}
+
+	[TestMethod]
+	public void ClosedStreamIgnoresLateWritesAndDrainsQueuedAudio()
+	{
+		using var stream = new SoundStream( Sound.VoiceSampleRate );
+		using var handle = stream.Play();
+		short[] samples = [8192, 4096];
+		stream.WriteData( samples.AsSpan() );
+		stream.Close();
+
+		stream.WriteData( samples.AsSpan() );
+		Assert.AreEqual( 0, stream.WriteVoiceData( [0xf8, 0xff, 0xfe] ) );
+		Assert.AreEqual( 2, stream.QueuedSampleCount );
+
+		var voice = handle.sampler;
+		voice.Sample( 1 );
+		Assert.AreEqual( 0.25f, voice.GetLastReadSamples().Get( 0 ).Buffer[0] );
+		Assert.IsFalse( voice.ShouldContinueMixing );
+		stream.WriteData( samples.AsSpan() );
+		Assert.AreEqual( 0, stream.QueuedSampleCount );
+	}
+
+	[TestMethod]
 	public void StreamSurvivesUnderrunAndDrainsAfterDispose()
 	{
 		using var stream = new SoundStream( 22050, 2 );

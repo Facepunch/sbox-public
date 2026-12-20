@@ -33,6 +33,17 @@ public class SoundNameAliasTests
 	}
 
 	[TestMethod]
+	public void GeneratedSoundUsesTheSamePathAsLoad()
+	{
+		var name = $"sounds/{Guid.NewGuid():N}.vsnd";
+		var sound = Tone( "/" + name, 64 );
+		Assert.IsNotNull( sound );
+		Assert.AreSame( sound, SoundFile.Load( name ) );
+		Assert.AreSame( sound, SoundFile.Load( "/" + name ) );
+		Assert.AreSame( sound, Tone( name, 32 ) );
+	}
+
+	[TestMethod]
 	public void DistinctNamesStillCreateSounds()
 	{
 		var id = Guid.NewGuid().ToString( "N" );
