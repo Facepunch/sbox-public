@@ -604,7 +604,19 @@ internal sealed class TransformBuffer : IDisposable
 	/// </summary>
 	public int AddSkinned( MeshObject owner, int mesh, Color tint, int blendWeights, ReadOnlySpan<Matrix3x4> bones )
 	{
-		var count = 2 + bones.Length;
+		var (slot, at) = ReserveSkinned( owner, mesh, tint, blendWeights, bones.Length );
+		for ( int i = 0; i < bones.Length; i++ ) WriteBone( at + i, i == 0, bones[i] );
+		return slot;
+	}
+
+	/// <summary>
+	/// <see cref="AddSkinned"/>'s base and morph entries, and its bones' room, which <see cref="WriteBone"/> fills: on any
+	/// thread, after the last entry the frame adds before it and before anything adds another. Returns the base slot and
+	/// where the bones start.
+	/// </summary>
+	public (int Slot, int Bones) ReserveSkinned( MeshObject owner, int mesh, Color tint, int blendWeights, int boneCount )
+	{
+		var count = 2 + boneCount;
 		while ( Count + count > entries.Length ) Array.Resize( ref entries, entries.Length * 2 );
 
 		var local = Count;
@@ -621,17 +633,8 @@ internal sealed class TransformBuffer : IDisposable
 
 		entries[local + 1] = default;
 
-		for ( int i = 0; i < bones.Length; i++ )
-		{
-			ref var bone = ref entries[local + 2 + i];
-			bone = default;
-			bone.Row0 = bones[i].Row0;
-			bone.Row1 = bones[i].Row1;
-			bone.Row2 = bones[i].Row2;
-		}
-
-		// SetupBones copies the extra data into the first bone too
-		if ( bones.Length > 0 )
+		// SetupBones copies the extra data into the first bone too, as it is now (before any vertex-cache offset)
+		if ( boneCount > 0 )
 		{
 			ref var bone = ref entries[local + 2];
 			bone.Alpha = first.Alpha;
@@ -641,7 +644,20 @@ internal sealed class TransformBuffer : IDisposable
 		}
 
 		Count += count;
-		return FrameBase + local;
+		return (FrameBase + local, local + 2);
+	}
+
+	/// <summary>
+	/// A bone <see cref="ReserveSkinned"/> made room for, at <paramref name="at"/> (where its bones start, plus its index):
+	/// the first keeps the extra data its reservation gave it.
+	/// </summary>
+	public void WriteBone( int at, bool first, in Matrix3x4 bone )
+	{
+		ref var entry = ref entries[at];
+		if ( !first ) entry = default;
+		entry.Row0 = bone.Row0;
+		entry.Row1 = bone.Row1;
+		entry.Row2 = bone.Row2;
 	}
 
 	/// <summary>

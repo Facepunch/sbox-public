@@ -542,6 +542,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		var volumesKey = volumes.Count > 0 && !pass.IsShadow ? LightProbeVolume.Key( volumes, pass.View.SubWorlds ) : 0;
 
 		classifying = (world, pass, visible, camera, tanHalfFov, screenWidth, sortCamera, volumes, volumesKey, transforms.Generation, textureSizes);
+		var classifyZone = Zones.MeshClassify.Start();
 		if ( Parallel && visible.Count >= MinParallelClassify && JobDispatcher.MaxDegreeOfParallelism > 1 )
 			JobDispatcher.ForBatched( visible.Count, this, static ( feature, start, end ) =>
 			{
@@ -551,6 +552,8 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		else
 			Classify( 0, visible.Count );
 		classifying = default;
+		classifyZone.Dispose();
+		var listsZone = Zones.MeshLists.Start();
 
 		// Bucket indices refer to the visible list and must retain its order across worker ranges.
 		var visibleSpan = CollectionsMarshal.AsSpan( visible );
@@ -614,7 +617,9 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		layers.ReadArea.Union( readArea );
 		layers.Callbacks |= callbacks;
 		layers.Stencil |= stencil;
+		listsZone.Dispose();
 
+		var emitZone = Zones.MeshEmit.Start();
 		for ( int bit = 0; bit < buckets.Length; bit++ )
 		{
 			if ( buckets[bit].Count == 0 && (bit != 0 || layers.Instanced.Count == 0) ) continue;
@@ -628,7 +633,13 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			if ( Lists[bit].Runs == MeshRuns.StaticOverlay ) RenderOrders( buckets[bit], layers.ByBit[bit], layers.OverlayOrders );
 		}
 
+		emitZone.Dispose();
+
+		// The bones the emitted skinned meshes reserved, worked out side by side now that the view has reserved them all
+		FillBones( transforms );
+
 		// GPU-driven opaque meshes share a call with aggregates when occlusion culling allows it.
+		using var takeZone = Zones.MeshTakeGpuDriven.Start();
 		if ( Occlusion is null && RenderHost.Current?.Device is { DrawsMeshesGpuDriven: true } device ) TakeGpuDriven( layers, device.DrawsSkinnedGpuDriven, pass.IsShadow );
 		if ( (layers.Custom & MeshRuns.Opaque) != 0 ) TakeCustom( layers );
 	}
