@@ -52,6 +52,16 @@
     "RecommendedMaxPlayers": 64,
     "Coop": true,
     "Versus": true,
+    "AddonTypes": [
+      "Weapon",
+      "Vehicle",
+      "NPC",
+      "Entity",
+      "Tool",
+      "Effect",
+      "UI",
+      "Utility"
+    ],
     "WorkshopTags": [
       "Building",
       "Casual",
