@@ -234,7 +234,11 @@ internal static unsafe class LodBuilder
 		if ( stride > 0 ) FillAttributes( local, positions, vertexCount, baseVertex + (int)min, config, coordinates, normal, colors, sets, normals, colorSets, stride, attributes, weights );
 
 		var floats = System.Runtime.InteropServices.MemoryMarshal.Cast<V3, float>( positions.AsSpan() );
-		var mesh = ClusterLod.Build( floats, local, attributes, stride, weights, (1u << (sets * 2)) - 1, ClusterLod.Config.For( meshlets ) );
+		// No sloppy fallback for a mapped mesh: it merges vertices by cell across its charts, whose coarse triangles then
+		// sample between them (a map object's lightmap gutters, black)
+		var lodConfig = ClusterLod.Config.For( meshlets );
+		lodConfig.FallbackSloppy = sets == 0;
+		var mesh = ClusterLod.Build( floats, local, attributes, stride, weights, (1u << (sets * 2)) - 1, lodConfig );
 		return mesh.Clusters.Length <= MeshletStore.MaxRunMeshlets ? ClusterLevel.Of( mesh, floats, min ) : null;
 	}
 

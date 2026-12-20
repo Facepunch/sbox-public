@@ -174,7 +174,7 @@ internal static unsafe partial class ClusterLod
 			fixed ( float* p = positions )
 				GeneratePositionRemap( r, p, (nuint)vertexCount, 12 );
 
-			// Protect bits on attribute seams for permissive mode
+			// Protect bits on attribute seams for permissive mode, on both sides of each
 			if ( protectMask != 0 && this.attributeCount > 0 )
 			{
 				for ( int i = 0; i < vertexCount; i++ )
@@ -183,8 +183,10 @@ internal static unsafe partial class ClusterLod
 					if ( r == i ) continue;
 					for ( int j = 0; j < this.attributeCount; j++ )
 					{
-						if ( (protectMask & (1u << j)) != 0 && attributes[i * this.attributeCount + j] != attributes[r * this.attributeCount + j] )
-							locks[i] |= VertexProtect;
+						if ( (protectMask & (1u << j)) == 0 || attributes[i * this.attributeCount + j] == attributes[r * this.attributeCount + j] ) continue;
+						locks[i] |= VertexProtect;
+						locks[r] |= VertexProtect;
+						break;
 					}
 				}
 			}
