@@ -75,6 +75,10 @@ internal sealed partial class BackendContext
 					else sampledMips.Add( (texture, mip) );
 					break;
 
+				// The wrong shape to sample is left unset, so the dispatch reads the default of the shape it declares, as a draw does
+				case BackendTexture texture when resource.Kind == ShaderResourceKind.Texture && texture.IsValid && !FitsShape( texture, resource ):
+					break;
+
 				case BackendTexture texture when resource.Kind is ShaderResourceKind.Texture or ShaderResourceKind.StorageTexture:
 					attributes.SetById( id, texture.Handle );
 					if ( storage ) written.Add( texture );

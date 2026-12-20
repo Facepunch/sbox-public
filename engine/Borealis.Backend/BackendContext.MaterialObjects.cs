@@ -234,6 +234,18 @@ internal sealed partial class BackendContext
 	/// </summary>
 	internal static Binding TextureBinding( Device gpu, ShaderDefaults defaults, BackendTexture texture, ImageLayout layout, in ShaderResource resource )
 	{
+		if ( texture is not { IsValid: true } || !FitsShape( texture, resource ) || layout != ImageLayout.ShaderRead ) return defaults.For( resource );
+
+		var srgb = resource.Variable.RenderStateId == 1 && gpu.InfoOf( texture.Handle ).Format.HasSrgb();
+		return Binding.Sampled( resource.Binding, texture.Handle, srgb );
+	}
+
+	/// <summary>
+	/// Whether <paramref name="texture"/> is the shape <paramref name="resource"/> samples (its dimension and whether it's
+	/// multisampled), such as a missing file's 2D placeholder given to a volume. One that isn't is reported once.
+	/// </summary>
+	internal static bool FitsShape( BackendTexture texture, in ShaderResource resource )
+	{
 		var expected = resource.Dimension switch
 		{
 			SpirvImageDimension.Cube => TextureDimension.TextureCube,
@@ -244,16 +256,10 @@ internal sealed partial class BackendContext
 		};
 
 		var multisampled = resource.Dimension == SpirvImageDimension.Texture2DMS;
-		if ( texture is { IsValid: true } && (texture.Dimension != expected || (texture.Samples > 1) != multisampled) )
-		{
-			BindingChecks.WrongShape( resource.Name, expected, multisampled, texture.Name, texture.Dimension, texture.Samples );
-			return defaults.For( resource );
-		}
+		if ( texture.Dimension == expected && (texture.Samples > 1) == multisampled ) return true;
 
-		if ( texture is not { IsValid: true } || layout != ImageLayout.ShaderRead ) return defaults.For( resource );
-
-		var srgb = resource.Variable.RenderStateId == 1 && gpu.InfoOf( texture.Handle ).Format.HasSrgb();
-		return Binding.Sampled( resource.Binding, texture.Handle, srgb );
+		BindingChecks.WrongShape( resource.Name, expected, multisampled, texture.Name, texture.Dimension, texture.Samples );
+		return false;
 	}
 
 	bool DrawWithMaterialObject( GpuMaterial material, StringToken shaderMode, RenderMesh mesh, in RenderMesh.Draw draw, int firstInstance, int instances, int depthBias, float slopeScaledDepthBias, bool stripPixelShader, in IndirectDraws indirect )
