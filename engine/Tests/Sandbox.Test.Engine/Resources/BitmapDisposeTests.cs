@@ -12,27 +12,23 @@ public class BitmapDisposeTests
 	public void DisposeWaitsForAnOperationInProgress()
 	{
 		using var bitmap = new Bitmap( 64, 64 );
-		using var inOperation = new ManualResetEventSlim();
-		using var release = new ManualResetEventSlim();
+		using var disposing = new ManualResetEventSlim();
 
-		var operation = Task.Run( () =>
+		Task dispose;
+		lock ( bitmap.Sync )
 		{
-			lock ( bitmap.Sync )
+			dispose = Task.Factory.StartNew( () =>
 			{
-				inOperation.Set();
-				release.Wait( 10000 );
-				bitmap.SetPixels( new Color[64 * 64] );
-			}
-		} );
+				disposing.Set();
+				bitmap.Dispose();
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
 
-		Assert.IsTrue( inOperation.Wait( 10000 ), "The operation never started" );
+			Assert.IsTrue( disposing.Wait( 10000 ), "Dispose never started" );
+			Assert.IsFalse( dispose.Wait( 250 ), "Dispose freed the bitmap while another thread was writing its pixels" );
+			Assert.IsTrue( bitmap.IsValid );
+			bitmap.SetPixels( new Color[64 * 64] );
+		}
 
-		var dispose = Task.Run( bitmap.Dispose );
-		Assert.IsFalse( dispose.Wait( 250 ), "Dispose freed the bitmap while another thread was writing its pixels" );
-		Assert.IsTrue( bitmap.IsValid );
-
-		release.Set();
-		operation.Wait( 10000 );
 		Assert.IsTrue( dispose.Wait( 10000 ) );
 		Assert.IsFalse( bitmap.IsValid );
 	}
