@@ -1647,11 +1647,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			var result = vk.vkAllocateMemory( vk.Device, &info, null, &memory );
 
 			// Out of memory with spares kept or blocks still waiting for the driver's free on the worker: once they're freed, again
-			if ( result is VkResult.ErrorOutOfDeviceMemory or VkResult.ErrorOutOfHostMemory && (FreeSpares() || !releasing.IsEmpty || !paced.IsEmpty) )
-			{
-				FinishReleases();
+			if ( result is VkResult.ErrorOutOfDeviceMemory or VkResult.ErrorOutOfHostMemory && ReleaseUnused() )
 				result = vk.vkAllocateMemory( vk.Device, &info, null, &memory );
-			}
 
 			result.Check( "vkAllocateMemory" );
 		}
@@ -1696,6 +1693,14 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	bool FreeSpares()
 	{
 		lock ( allocationLock ) return FreeSparesLocked();
+	}
+
+	/// <summary>Out of memory: spares and blocks waiting for the driver's free are freed in the driver now; whether there were any.</summary>
+	internal bool ReleaseUnused()
+	{
+		if ( !FreeSpares() && releasing.IsEmpty && paced.IsEmpty ) return false;
+		FinishReleases();
+		return true;
 	}
 
 	// Under the lock

@@ -295,7 +295,18 @@ public sealed unsafe partial class Device
 			Allocation memory = default;
 			try
 			{
-				using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				try
+				{
+					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				}
+				catch ( GpuException e ) when ( info.Memory == MemoryLocation.Upload && e.Result is (int)VkResult.ErrorOutOfDeviceMemory or (int)VkResult.ErrorOutOfHostMemory )
+				{
+					// Out of upload memory while upload pages no list holds keep theirs: once those are freed, again, before it's reported
+					if ( !ReleaseFreePages() ) throw;
+					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+					MemoryAllocator.LastFailure = null;
+				}
+
 				using ( BindingMemory( VkObjectType.Buffer, info.Name, memory ) ) Vk.vkBindBufferMemory( Vk.Device, buffer, memory.Memory, memory.Offset ).Check( "vkBindBufferMemory" );
 				if ( bufferAddresses ) NoteBufferAddress( buffer, info.Name, info.Size, memory );
 			}

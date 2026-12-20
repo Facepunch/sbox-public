@@ -287,6 +287,57 @@ public sealed unsafe partial class Device
 		}
 	}
 
+	/// <summary>Out of upload memory: free every page no list or GPU work holds, small and big, in the driver for a retry; whether there were any.</summary>
+	internal bool ReleaseFreePages()
+	{
+		var any = false;
+		foreach ( var pages in FreePages )
+		{
+			while ( pages.TryTake( out var page ) )
+			{
+				ReleaseIdlePage( page );
+				any = true;
+			}
+		}
+
+		lock ( freeBigPages )
+		{
+			foreach ( var page in freeBigPages ) ReleaseIdlePage( page );
+			any |= freeBigPages.Count > 0;
+			freeBigPages.Clear();
+			freeBigPageBytes = 0;
+		}
+
+		// Their blocks, kept as spares or queued for a paced free, go back to the driver before the retry
+		if ( any ) Allocator.ReleaseUnused();
+		return any;
+	}
+
+	// A page no list or work holds: its memory now. One with a bindless slot is retired the usual way, as the slot's removal expects.
+	void ReleaseIdlePage( UploadPage page )
+	{
+		if ( Volatile.Read( ref Get( page.Buffer ).BindlessSlot ) > 0 )
+		{
+			DestroyPage( page );
+			return;
+		}
+
+		Interlocked.Add( ref UploadPageBytes, -page.Size );
+		CountPage( Get( page.Buffer ).Memory.Block, -page.Size );
+		BufferRecord record;
+		var gated = EnterGate();
+		try
+		{
+			record = Buffers.Remove( page.Buffer.Index, page.Buffer.Generation );
+		}
+		finally
+		{
+			if ( gated ) ExitGate();
+		}
+
+		FreeBuffer( record );
+	}
+
 	internal void DestroyPage( UploadPage page )
 	{
 		Interlocked.Add( ref UploadPageBytes, -page.Size );
