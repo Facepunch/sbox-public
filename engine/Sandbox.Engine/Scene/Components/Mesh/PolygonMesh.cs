@@ -7,13 +7,15 @@ namespace Sandbox;
 /// An editable mesh made up of polygons, triangulated into a model
 /// </summary>
 [Expose]
-public sealed partial class PolygonMesh : IJsonConvert
+public sealed partial class PolygonMesh : IJsonConvert, ICloneable
 {
-	internal HalfEdgeMesh.Mesh Topology { get; private init; } = new();
+	Geometry _geometry;
+	Geometry Data => _geometry ?? LoadGeometry();
+	internal HalfEdgeMesh.Mesh Topology => Data.Topology;
 
 	// Hammer triangulates transformed positions. Keep the import placement so moving the mesh preserves its diagonals.
-	internal Transform? TriangulationTransform { get; set; }
-	internal float CollisionTolerance { get; set; }
+	internal Transform? TriangulationTransform { get => Data.TriangulationTransform; set => Data.TriangulationTransform = value; }
+	internal float CollisionTolerance { get => Data.CollisionTolerance; set => Data.CollisionTolerance = value; }
 
 	private readonly List<FaceHandle> _triangleFaces = new();
 	private readonly List<FaceHandle> _badFaces = new();
@@ -98,27 +100,27 @@ public sealed partial class PolygonMesh : IJsonConvert
 	private Material DefaultMaterial = Material.Load( "materials/dev/reflectivity_30.vmat" );
 	private Vector2 DefaultTextureSize => CalculateTextureSize( DefaultMaterial );
 
-	private VertexData<Vector3> Positions { get; init; }
-	private HalfEdgeData<Color32> Blends { get; init; }
-	private HalfEdgeData<Vector3> CornerNormals;
-	private HalfEdgeData<Vector3> EnsureCornerNormals() => CornerNormals ??= Topology.CreateHalfEdgeData<Vector3>( nameof( CornerNormals ) );
+	private VertexData<Vector3> Positions => Data.Positions;
+	private HalfEdgeData<Color32> Blends => Data.Blends;
+	private HalfEdgeData<Vector3> CornerNormals => Data.CornerNormals;
+	private HalfEdgeData<Vector3> EnsureCornerNormals() => Data.CornerNormals ??= Topology.CreateHalfEdgeData<Vector3>( nameof( CornerNormals ) );
 	internal void SetCornerNormal( HalfEdgeHandle corner, Vector3 normal )
 	{
 		EnsureCornerNormals()[corner] = normal;
 		_isDirty = true;
 	}
 
-	private HalfEdgeData<Color32> SecondaryBlends;
-	private HalfEdgeData<Color32> EnsureSecondaryBlends() => SecondaryBlends ??= Topology.CreateHalfEdgeData<Color32>( nameof( SecondaryBlends ) );
-	private HalfEdgeData<Color32> Colors { get; init; }
-	private HalfEdgeData<Vector2> TextureCoord { get; init; }
-	private FaceData<Vector3> TextureUAxis { get; init; }
-	private FaceData<Vector3> TextureVAxis { get; init; }
-	private FaceData<Vector2> TextureScale { get; init; }
-	private FaceData<Vector2> TextureOffset { get; init; }
-	private FaceData<int> MaterialIndex { get; init; }
-	private HalfEdgeData<bool> EdgeSmoothing { get; init; }
-	private HalfEdgeData<int> EdgeFlags { get; init; }
+	private HalfEdgeData<Color32> SecondaryBlends => Data.SecondaryBlends;
+	private HalfEdgeData<Color32> EnsureSecondaryBlends() => Data.SecondaryBlends ??= Topology.CreateHalfEdgeData<Color32>( nameof( SecondaryBlends ) );
+	private HalfEdgeData<Color32> Colors => Data.Colors;
+	private HalfEdgeData<Vector2> TextureCoord => Data.TextureCoord;
+	private FaceData<Vector3> TextureUAxis => Data.TextureUAxis;
+	private FaceData<Vector3> TextureVAxis => Data.TextureVAxis;
+	private FaceData<Vector2> TextureScale => Data.TextureScale;
+	private FaceData<Vector2> TextureOffset => Data.TextureOffset;
+	private FaceData<int> MaterialIndex => Data.MaterialIndex;
+	private HalfEdgeData<bool> EdgeSmoothing => Data.EdgeSmoothing;
+	private HalfEdgeData<int> EdgeFlags => Data.EdgeFlags;
 
 	public VertexHandle VertexHandleFromIndex( int index ) => new( index, Topology );
 	public HalfEdgeHandle HalfEdgeHandleFromIndex( int index ) => new( index, Topology );
@@ -280,7 +282,8 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 			_transform = value;
 
-			ComputeFaceTextureParametersFromCoordinates();
+			if ( _geometry is not null )
+				ComputeFaceTextureParametersFromCoordinates();
 
 			_isDirty = true;
 		}
@@ -296,37 +299,61 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public PolygonMesh()
 	{
-		Positions = Topology.CreateVertexData<Vector3>( nameof( Positions ) );
-		Blends = Topology.CreateHalfEdgeData<Color32>( nameof( Blends ) );
-		Colors = Topology.CreateHalfEdgeData<Color32>( nameof( Colors ) );
-		TextureCoord = Topology.CreateHalfEdgeData<Vector2>( nameof( TextureCoord ) );
-		TextureUAxis = Topology.CreateFaceData<Vector3>( nameof( TextureUAxis ) );
-		TextureVAxis = Topology.CreateFaceData<Vector3>( nameof( TextureVAxis ) );
-		TextureScale = Topology.CreateFaceData<Vector2>( nameof( TextureScale ) );
-		TextureOffset = Topology.CreateFaceData<Vector2>( nameof( TextureOffset ) );
-		MaterialIndex = Topology.CreateFaceData<int>( nameof( MaterialIndex ) );
-		EdgeSmoothing = Topology.CreateHalfEdgeData<bool>( nameof( EdgeSmoothing ) );
-		EdgeFlags = Topology.CreateHalfEdgeData<int>( nameof( EdgeFlags ) );
-
-		Topology.OnCopyFaceVertexData = ( dst, src ) =>
-		{
-			if ( CornerNormals is not null ) CornerNormals[dst] = CornerNormals[src];
-			Colors[dst] = Colors[src];
-			Blends[dst] = Blends[src];
-			if ( SecondaryBlends is not null ) SecondaryBlends[dst] = SecondaryBlends[src];
-			TextureCoord[dst] = TextureCoord[src];
-		};
-
-		Topology.OnClearFaceVertexData = ( hEdge ) =>
-		{
-			if ( CornerNormals is not null ) CornerNormals[hEdge] = default;
-			Colors[hEdge] = default;
-			Blends[hEdge] = default;
-			if ( SecondaryBlends is not null ) SecondaryBlends[hEdge] = default;
-			TextureCoord[hEdge] = default;
-		};
-
 		IsDirty = true;
+	}
+
+	// Keep the topology, its streams and callbacks together. A mesh backed by a blob needs none of them.
+	sealed class Geometry
+	{
+		public readonly HalfEdgeMesh.Mesh Topology = new();
+		public Transform? TriangulationTransform;
+		public float CollisionTolerance;
+		public readonly VertexData<Vector3> Positions;
+		public readonly HalfEdgeData<Color32> Blends;
+		public HalfEdgeData<Vector3> CornerNormals;
+		public HalfEdgeData<Color32> SecondaryBlends;
+		public readonly HalfEdgeData<Color32> Colors;
+		public readonly HalfEdgeData<Vector2> TextureCoord;
+		public readonly FaceData<Vector3> TextureUAxis;
+		public readonly FaceData<Vector3> TextureVAxis;
+		public readonly FaceData<Vector2> TextureScale;
+		public readonly FaceData<Vector2> TextureOffset;
+		public readonly FaceData<int> MaterialIndex;
+		public readonly HalfEdgeData<bool> EdgeSmoothing;
+		public readonly HalfEdgeData<int> EdgeFlags;
+
+		public Geometry()
+		{
+			Positions = Topology.CreateVertexData<Vector3>( nameof( Positions ) );
+			Blends = Topology.CreateHalfEdgeData<Color32>( nameof( Blends ) );
+			Colors = Topology.CreateHalfEdgeData<Color32>( nameof( Colors ) );
+			TextureCoord = Topology.CreateHalfEdgeData<Vector2>( nameof( TextureCoord ) );
+			TextureUAxis = Topology.CreateFaceData<Vector3>( nameof( TextureUAxis ) );
+			TextureVAxis = Topology.CreateFaceData<Vector3>( nameof( TextureVAxis ) );
+			TextureScale = Topology.CreateFaceData<Vector2>( nameof( TextureScale ) );
+			TextureOffset = Topology.CreateFaceData<Vector2>( nameof( TextureOffset ) );
+			MaterialIndex = Topology.CreateFaceData<int>( nameof( MaterialIndex ) );
+			EdgeSmoothing = Topology.CreateHalfEdgeData<bool>( nameof( EdgeSmoothing ) );
+			EdgeFlags = Topology.CreateHalfEdgeData<int>( nameof( EdgeFlags ) );
+
+			Topology.OnCopyFaceVertexData = ( dst, src ) =>
+			{
+				if ( CornerNormals is not null ) CornerNormals[dst] = CornerNormals[src];
+				Colors[dst] = Colors[src];
+				Blends[dst] = Blends[src];
+				if ( SecondaryBlends is not null ) SecondaryBlends[dst] = SecondaryBlends[src];
+				TextureCoord[dst] = TextureCoord[src];
+			};
+
+			Topology.OnClearFaceVertexData = ( hEdge ) =>
+			{
+				if ( CornerNormals is not null ) CornerNormals[hEdge] = default;
+				Colors[hEdge] = default;
+				Blends[hEdge] = default;
+				if ( SecondaryBlends is not null ) SecondaryBlends[hEdge] = default;
+				TextureCoord[hEdge] = default;
+			};
+		}
 	}
 
 	/// <summary>

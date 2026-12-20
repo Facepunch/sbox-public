@@ -151,7 +151,7 @@ internal static class BlobDataSerializer
 		try
 		{
 			int dataVersion = stream.Read<int>();
-			var reader = new BlobData.Reader { Stream = stream, DataVersion = dataVersion };
+			var reader = new BlobData.Reader { Stream = stream, DataVersion = dataVersion, Data = blobData };
 
 			if ( dataVersion < instance.Version )
 				instance.Upgrade( ref reader, dataVersion );

@@ -30,6 +30,10 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 
 			field = value;
 
+			// Smoothing and lightmap offset may have been assigned before the mesh
+			field?.SetSmoothingAngle( SmoothingAngle );
+			UpdateLightmap();
+
 			RebuildMesh();
 		}
 	}

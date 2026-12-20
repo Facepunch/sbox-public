@@ -125,7 +125,7 @@ public abstract class BlobData
 
 			// Not loaded yet, so its stored bytes are its data
 			if ( _pending is { } pending )
-				return ReferenceEquals( pending, kept.Data ) ? kept : null;
+				return ReferenceOnly || ReferenceEquals( pending, kept.Data ) ? kept : null;
 
 			return kept.Hash is { } hash && HashContent() == hash ? kept : null;
 		}
@@ -156,7 +156,7 @@ public abstract class BlobData
 			if ( dataVersion != Version )
 				return false;
 
-			var reader = new Reader { Stream = stream, DataVersion = dataVersion };
+			var reader = new Reader { Stream = stream, DataVersion = dataVersion, Data = data };
 			ReadSummary( ref reader );
 		}
 		finally
@@ -185,6 +185,9 @@ public abstract class BlobData
 	/// </summary>
 	public ref struct Reader
 	{
+		// Backing storage for readers that index sections without copying their contents.
+		internal byte[] Data { get; init; }
+
 		/// <summary>
 		/// The underlying byte stream.
 		/// </summary>

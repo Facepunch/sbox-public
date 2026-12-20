@@ -591,6 +591,28 @@ public class PolygonMeshSubdivisionTests
 	}
 
 	[TestMethod]
+	public void ClonedSculptIsKeptAndIndependent()
+	{
+		var mesh = new PolygonMesh();
+		var face = Quad( mesh );
+		mesh.SetSubdivisionLevel( face, 2 );
+		mesh.EditSubdivisionOffsets( face )[^1] = Vector3.Up * 8;
+		var saved = Json.Serialize( mesh );
+
+		// Clone a live mesh, and one that was just loaded.
+		foreach ( var source in new[] { mesh, Json.Deserialize<PolygonMesh>( saved ) } )
+		{
+			var copy = (PolygonMesh)((ICloneable)source).Clone();
+			Assert.AreEqual( saved, Json.Serialize( copy ) );
+
+			copy.EditSubdivisionOffsets( copy.FaceHandles.Single() )[^1] = Vector3.Up * 20;
+			copy.Rebuild();
+			Assert.AreEqual( 20f, copy.GetSubdivisionSurface( copy.FaceHandles.Single() ).Positions[^1].z );
+			Assert.AreEqual( saved, Json.Serialize( source ) );
+		}
+	}
+
+	[TestMethod]
 	public void LevelSurvivesRoundTrip()
 	{
 		var mesh = new PolygonMesh();
