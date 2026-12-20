@@ -123,7 +123,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, IText
 
 	uint IWeakInteropHandle.InteropHandle { get; set; }
 
-	private SoundHandle Sound;
+	internal SoundHandle Sound { get; private set; }
 
 	/// <summary>
 	/// Access audio properties for this video playback.
@@ -317,16 +317,28 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, IText
 		MainThread.QueueDispose( this );
 	}
 
+	PcmStream audioStream;
+
 	internal void OnInitAudioInternal( int sampleRate, int channels )
 	{
-		SampleRate = sampleRate;
-		Channels = channels;
+		if ( channels is < 1 or > 8 || sampleRate <= 0 ) return;
 
-		MainThread.Queue( OnAudioReadyInternal );
+		var decoder = native;
+		var stream = new PcmStream( channels, sampleRate, Read );
+		System.Threading.Interlocked.Exchange( ref audioStream, stream )?.Close();
+		MainThread.Queue( () => OnAudioReadyInternal( stream ) );
+
+		unsafe bool Read( Span<short> destination )
+		{
+			fixed ( short* data = destination )
+				return decoder.ReadAudio( (IntPtr)data, destination.Length * sizeof( short ) );
+		}
 	}
 
 	internal void OnFreeAudioInternal()
 	{
+		// Native frees the decoder after this returns. Wait for any in-flight read here.
+		System.Threading.Interlocked.Exchange( ref audioStream, null )?.Close();
 		MainThread.Queue( FreeAudio );
 	}
 
@@ -336,24 +348,22 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, IText
 		Sound = null;
 	}
 
-	internal void OnAudioReadyInternal()
+	void OnAudioReadyInternal( PcmStream stream )
 	{
+		if ( !native.IsValid || stream != audioStream ) return;
 		FreeAudio();
 
-		var stream = native.IsValid ? native.GetAudioStream() : null;
-		if ( stream is not null )
+		SampleRate = stream.Rate;
+		Channels = stream.Channels;
+		Sound = Sandbox.Sound.PlayFile( default, Audio.Volume, 1, 0, 0, "Video Stream", stream );
+		if ( Sound is not null )
 		{
-			Sound = stream.Play();
-			if ( Sound is not null )
-			{
-				Sound.Position = Audio.Position;
-				Sound.ListenLocal = Audio.ListenLocal;
-				Sound.TargetMixer = Audio.TargetMixer;
-				Sound.Volume = Audio.Volume;
-				Sound.Distance = Audio.Distance;
-				Sound.Falloff = Audio.Falloff;
-				Sound.LipSync.Enabled = Audio.LipSync;
-			}
+			Sound.Position = Audio.Position;
+			Sound.ListenLocal = Audio.ListenLocal;
+			Sound.TargetMixer = Audio.TargetMixer;
+			Sound.Distance = Audio.Distance;
+			Sound.Falloff = Audio.Falloff;
+			Sound.LipSync.Enabled = Audio.LipSync;
 		}
 
 		OnAudioReady?.Invoke();
@@ -415,6 +425,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, IText
 			return;
 		}
 
+		System.Threading.Interlocked.Exchange( ref audioStream, null )?.Close();
 		FreeAudio();
 
 		if ( Texture is not null )

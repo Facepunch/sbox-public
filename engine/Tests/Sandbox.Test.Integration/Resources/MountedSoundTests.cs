@@ -75,7 +75,7 @@ public class MountedSoundTests
 				[sound.Samples[..secondPacket], invalidPacket ? ReadOnlyMemory<byte>.Empty : sound.Samples[secondPacket..]], skip );
 		}
 
-		Assert.AreEqual( 1500, Load( 312 ).native.GetSampleCount() );
+		Assert.AreEqual( 1500, Load( 312 ).SampleCount );
 		Assert.ThrowsException<ArgumentException>( () => Load( 312, invalidPacket: true ) );
 		Assert.ThrowsException<InvalidDataException>( () => Load( 500 ) );
 	}

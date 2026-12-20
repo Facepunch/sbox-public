@@ -1,0 +1,18 @@
+include "sbox/media/audio_decoder.h"
+
+native class AudioRead as NativeEngine.AudioRead
+{
+	static AudioRead Begin( string path );
+	bool IsComplete();
+	int Size();
+	bool CopyTo( void* output, int bytes );
+	void Dispose(); [delete]
+}
+
+native class AudioDecoder as NativeEngine.AudioDecoder
+{
+	static AudioDecoder Open( int format, int rate, int channels, int frames, void* data, int bytes, void* header, int headerSize, void* seek, int count );
+	bool Seek( int frame );
+	int Read( void* output, int frames );
+	void Dispose(); [delete]
+}

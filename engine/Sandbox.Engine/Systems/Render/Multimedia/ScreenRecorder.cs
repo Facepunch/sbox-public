@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using System.Runtime.InteropServices;
 
 namespace Sandbox;
@@ -178,7 +178,7 @@ internal static class ScreenRecorder
 	/// <summary>
 	/// Captures an audio frame from the provided audio buffers.
 	/// </summary>
-	public static void RecordAudioSample( CAudioMixDeviceBuffers buffers )
+	public static void RecordAudioSample( Sandbox.Audio.MultiChannelBuffer buffers )
 	{
 		// Drop until video is ready
 		if ( !_isRecording || _videoWriter == null ) return;

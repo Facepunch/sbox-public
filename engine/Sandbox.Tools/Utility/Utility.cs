@@ -563,7 +563,7 @@ public static partial class EditorUtility
 		if ( fullPath == null )
 			return false;
 
-		g_pSoundSystem.PlaySoundAtOSLevel( fullPath );
+		AudioNative.PlaySoundAtOSLevel( fullPath );
 		return true;
 	}
 

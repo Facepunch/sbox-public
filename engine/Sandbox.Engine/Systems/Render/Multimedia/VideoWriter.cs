@@ -385,11 +385,11 @@ public sealed class VideoWriter : IDisposable
 	/// <summary>
 	/// Internal for now as I have no idea, how to expose audio recording in a good way yet.
 	/// </summary>
-	internal void AddAudioSamples( CAudioMixDeviceBuffers buffers )
+	internal void AddAudioSamples( Sandbox.Audio.MultiChannelBuffer buffers )
 	{
 		lock ( _lock )
 		{
-			if ( native.IsValid ) native.AddAudioSamples( buffers );
+			if ( native.IsValid ) native.AddAudioSamples( ref buffers.View );
 		}
 	}
 }

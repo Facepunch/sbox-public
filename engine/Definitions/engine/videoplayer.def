@@ -34,7 +34,7 @@ native class CVideoPlayer as NativeEngine.CVideoPlayer
 	int GetPacketQueueDepth();
 	int GetFrameQueueDepth();
 
-	CAudioStreamManaged GetAudioStream();
+	bool ReadAudio( CastTo[uint8*] void* data, int length );
 }
 
 managed class Sandbox.VideoPlayer

@@ -1,0 +1,16 @@
+include "sbox/media/dsp/smbpitchshift.h"
+include "sbox/media/dsp/vmix_dsp.h"
+
+native class CPitchShiftFFT as NativeEngine.PitchShift
+{
+	static PitchShift Create(); [new]
+	void Dispose(); [delete]
+	void Process( void* input, void* output, float pitch );
+}
+
+native class DspInstance
+{
+	static DspInstance Create( int channels, int count, void* types, void* parameters );
+	void Dispose(); [delete]
+	void ProcessChannel( CastTo[CAudioMixBuffer*] void* input, CastTo[CAudioMixBuffer*] void* output, int nChannelIndex );
+}
