@@ -39,6 +39,8 @@ internal sealed class WorkshopItems
 		internal string TypeName;
 		internal bool ResourcesLoaded;
 		internal bool Failed;
+		// Left out of this game for its script errors. Not tried again.
+		internal bool Disabled;
 		internal int Requirements;
 		internal BaseFileSystem MountedInto;
 		internal WorkshopFileSystem Mount => Install.IsCompletedSuccessfully ? Install.Result : null;
@@ -51,16 +53,28 @@ internal sealed class WorkshopItems
 
 	internal WorkshopItems( Func<ulong, CancellationToken, Task<WorkshopFileSystem>> createMount = null )
 	{
-		this.createMount = createMount ?? OpenAsync;
+		this.createMount = createMount;
+		StringTable.OnSent = () =>
+		{
+			if ( Application.IsDedicatedServer ) DedicatedServer.SetAddons( AddonIds );
+
+			foreach ( var socket in Networking.System?.Sockets ?? [] ) socket.SetAddons( AddonIds );
+		};
 	}
+
+	/// <summary>
+	/// The addons clients are asked for, as comma separated Workshop ids. A server shows these to someone browsing.
+	/// </summary>
+	internal string AddonIds => string.Join( ',', StringTable.Entries.Values.Select( entry => entry.Read<ItemInfo>() )
+		.Where( info => info.TypeName == "addon" && info.ResourcesReady ).Select( info => info.Id ) );
 
 	/// <summary>
 	/// Mounts an item under its Workshop title, so its download shows what it is.
 	/// </summary>
-	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token )
+	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token, long? requiredVersion = null )
 	{
 		var title = (await Storage.GetItemAsync( id, token ))?.Title ?? $"Workshop item {id}";
-		return await WorkshopFileSystem.OpenAsync( id, title, token );
+		return await WorkshopFileSystem.OpenAsync( id, title, token, requiredVersion: requiredVersion );
 	}
 
 	/// <summary>
@@ -82,7 +96,7 @@ internal sealed class WorkshopItems
 	/// Mounts all enabled startup addons first, then loads and publishes all of their scripts and resources
 	/// together so CLR assembly crystallization and TypeLibrary registration happen once for the batch.
 	/// </summary>
-	internal async Task LoadAddonsAsync( Storage.QueryItem[] addons, CancellationToken token )
+	internal async Task LoadAddonsAsync( Storage.QueryItem[] addons, CancellationToken token, bool startup = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 		if ( addons is null || addons.Length == 0 )
@@ -100,6 +114,10 @@ internal sealed class WorkshopItems
 		var batchToken = linkedBatch.Token;
 		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( batchToken );
 		var preparation = loadResources ? TryPrepareAddonScripts( addons, preparationCancellation.Token ) : null;
+		// Host migration also uses this path, but its addons are already required by the session.
+		var downloads = startup ? new Storage.AddonDownloads() : null;
+		var previousTitle = LoadingScreen.Title;
+		string addonTitle = null;
 
 		try
 		{
@@ -111,13 +129,20 @@ internal sealed class WorkshopItems
 					continue;
 				}
 
+				if ( startup )
+				{
+					var title = string.IsNullOrWhiteSpace( addon.Title ) ? $"Workshop item {addon.Id}" : addon.Title;
+					LoadingScreen.Title = addonTitle = $"Loading addon {i + 1} of {addons.Length} — {title}";
+				}
 				var requirement = new ItemInfo { Id = addon.Id, TypeName = "addon" };
-				if ( await InstallItemRequirementAsync( requirement, publish, batchToken ) is { } item )
+				if ( await InstallItemRequirementAsync( requirement, publish, batchToken, downloads, addon ) is { } item )
 				{
 					mounted.Add( (item, requirement) );
 				}
 			}
 
+			if ( addonTitle is not null && LoadingScreen.Title == addonTitle ) LoadingScreen.Title = previousTitle;
+			addonTitle = null;
 			if ( loadResources && mounted.Count > 0 )
 			{
 				var mountedItems = new Item[mounted.Count];
@@ -134,6 +159,12 @@ internal sealed class WorkshopItems
 			{
 				foreach ( var (item, requirement) in mounted )
 				{
+					if ( item.Failed )
+					{
+						RollbackRequirement( item, requirement.Id );
+						continue;
+					}
+
 					var updated = requirement;
 					updated.Version = item.Mount.Version;
 					updated.ResourcesReady = true;
@@ -161,6 +192,7 @@ internal sealed class WorkshopItems
 		}
 		finally
 		{
+			if ( addonTitle is not null && LoadingScreen.Title == addonTitle ) LoadingScreen.Title = previousTitle;
 			preparationCancellation.Cancel();
 
 			if ( publish && !committed )
@@ -291,7 +323,7 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Acquires a requirement for one item and waits for its files to mount without loading resources yet.
 	/// </summary>
-	private async Task<Item> InstallItemRequirementAsync( ItemInfo requirement, bool publish, CancellationToken token )
+	private async Task<Item> InstallItemRequirementAsync( ItemInfo requirement, bool publish, CancellationToken token, Storage.AddonDownloads addons = null, Storage.QueryItem addon = null )
 	{
 		ThreadSafe.AssertIsMainThread();
 		var id = requirement.Id;
@@ -310,7 +342,7 @@ internal sealed class WorkshopItems
 				TypeName = typeName,
 				MountedInto = FileSystem.Mounted
 			};
-			item.Install = InstallItemAsync( item, id, item.Cancellation.Token );
+			item.Install = InstallItemAsync( item, requirement, item.Cancellation.Token, addons, addon );
 			items.Add( id, item );
 		}
 
@@ -319,6 +351,9 @@ internal sealed class WorkshopItems
 			Log.Warning( $"Workshop item {id} is already required as {item.TypeName}, not {typeName}." );
 			return null;
 		}
+
+		// Asking again for a disabled item doesn't put it back in front of clients while it fails again.
+		if ( item.Disabled ) return null;
 
 		using var linked = CancellationTokenSource.CreateLinkedTokenSource( token, item.Cancellation.Token );
 		var linkedToken = linked.Token;
@@ -384,6 +419,7 @@ internal sealed class WorkshopItems
 			if ( loadResources && !item.ResourcesLoaded )
 			{
 				await LoadResourcesBatchAsync( [item], linkedToken, reloadSymlinks: true );
+				if ( item.Failed ) return false;
 			}
 
 			linkedToken.ThrowIfCancellationRequested();
@@ -417,12 +453,18 @@ internal sealed class WorkshopItems
 		}
 	}
 
-	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ulong id, CancellationToken token )
+	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ItemInfo requirement, CancellationToken token, Storage.AddonDownloads addons, Storage.QueryItem addon )
 	{
+		var id = requirement.Id;
 		WorkshopFileSystem mount = null;
 		try
 		{
-			mount = await createMount( id, token );
+			if ( createMount is not null )
+				mount = await createMount( id, token );
+			else if ( addons is not null )
+				mount = await WorkshopFileSystem.OpenAddonAsync( addon, addons, token );
+			else
+				mount = await OpenAsync( id, token, requiredVersion: Networking.IsClient ? requirement.Version : null );
 			token.ThrowIfCancellationRequested();
 			var validContent = item.TypeName == "addon"
 				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )
@@ -458,7 +500,7 @@ internal sealed class WorkshopItems
 			for ( int i = 0; i < batch.Count; i++ )
 			{
 				var item = batch[i];
-				if ( !item.ResourcesLoaded && item.Mount is not null && seen.Add( item ) )
+				if ( !item.ResourcesLoaded && !item.Disabled && item.Mount is not null && seen.Add( item ) )
 				{
 					toLoad.Add( item );
 				}
@@ -481,11 +523,29 @@ internal sealed class WorkshopItems
 				mounts[i] = new ResourceLoader.ResourceMount( toLoad[i].Mount, toLoad[i].Mount.Title );
 			}
 
-			await ResourceLoader.LoadAllGameResourceAsync( mounts, new() { Token = linkedToken, ScriptPreparation = preparation } );
+			// An addon that won't compile is left out. Anything else, like a map, loads without its bad scripts.
+			var broken = new Dictionary<BaseFileSystem, List<Script.ScriptError>>();
+			var addons = toLoad.TrueForAll( item => item.TypeName == "addon" );
+			await ResourceLoader.LoadAllGameResourceAsync( mounts, new() { Token = linkedToken, ScriptPreparation = preparation, FailedMounts = addons ? broken : null } );
 
 			for ( int i = 0; i < toLoad.Count; i++ )
 			{
 				var item = toLoad[i];
+
+				// A script of its has errors, so none of it loaded. Off for this game: nothing reads its files, and
+				// callers drop its requirement so clients don't fetch it.
+				if ( broken.TryGetValue( item.Mount, out var errors ) )
+				{
+					item.Failed = item.Disabled = true;
+					item.MountedInto.UnMount( item.Mount );
+					Log.Warning( $"Disabled {item.Mount.DisplayName}: it has script errors" );
+					foreach ( var error in errors ) Log.Warning( $"{error.FilePath}: {error}" );
+
+					// The menu lists it with its errors
+					using var scope = Engine.GlobalContext.MenuScope();
+					Engine.IMenuDll.Current?.RunEvent( "game.addondisabled", new Storage.QueryItem { Id = item.Mount.Id, Title = item.Mount.Title }, errors );
+					continue;
+				}
 				// Scripts and resources are already published. A bad font must leave their mount available to clients.
 				try
 				{
@@ -619,6 +679,10 @@ internal sealed class WorkshopItems
 		previous.Cancel();
 		foreach ( var item in released ) Release( item );
 		previous.Dispose();
+
+		// The menu's list of disabled addons is this game's
+		using var scope = Engine.GlobalContext.MenuScope();
+		Engine.IMenuDll.Current?.RunEvent( "game.addonscleared" );
 	}
 
 	static void Release( Item item )

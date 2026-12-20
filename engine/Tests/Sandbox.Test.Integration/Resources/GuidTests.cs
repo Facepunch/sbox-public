@@ -209,6 +209,74 @@ public class GuidTests
 		Assert.AreEqual( resource.Guid, Guid.Parse( "8288cd80-e793-44ba-a9d6-10503d715b7f" ) );
 	}
 
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void CompiledOnlyModelStaysPathOnlyAcrossScans()
+	{
+		ResourceHostMode.RequireToolsMode();
+
+		var path = $"{Path.GetFileName( _testPath )}/cloud.vmdl";
+		File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CreateAggregateModel( 1 ).SaveToVmdl() );
+		var json = Json.Serialize( new ResourceId { Path = path, Guid = Guid.NewGuid() } );
+
+		string Save( string input )
+		{
+			Assert.AreEqual( Guid.Empty, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+			Assert.IsFalse( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
+
+			var model = Json.Deserialize<Model>( input );
+			Assert.IsFalse( model.IsError );
+			var result = Json.Serialize( model );
+			UnloadModel( model );
+			return result;
+		}
+
+		var saved = Save( json );
+		Assert.AreEqual( path, JsonNode.Parse( saved ).GetValue<string>() );
+		NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		Assert.AreEqual( saved, Save( saved ) );
+	}
+
+	[DataTestMethod]
+	[DataRow( "models/dev/plane.vmdl" )]
+	[DataRow( "models/editor/ground_node.vmdl" )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void CoreModelKeepsStoredGuid( string path )
+	{
+		ResourceHostMode.RequireToolsMode();
+
+		var engine = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
+		var meta = new Editor.MetaData( Path.Combine( engine, "core", path + ".meta" ) );
+		var guid = meta.Get<Guid>( "guid" );
+		Assert.AreNotEqual( Guid.Empty, guid );
+		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+
+		var model = Model.Load( new ResourceId { Path = path, Guid = Guid.NewGuid() } );
+		Assert.IsFalse( model.IsError );
+		Assert.AreEqual( guid, JsonNode.Parse( Json.Serialize( model ) )["Id"].GetValue<Guid>() );
+	}
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void SourceModelPersistsGuidForCompiledLookup()
+	{
+		ResourceHostMode.RequireToolsMode();
+
+		var path = $"{Path.GetFileName( _testPath )}/source.vmdl";
+		File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CreateAggregateModel( 1 ).SaveToVmdl() );
+		var meta = new Editor.MetaData( Path.Combine( _assetsPath, path + ".meta" ) );
+		var guid = Editor.NativeAsset.ResolveGuid( path, meta );
+		Assert.AreNotEqual( Guid.Empty, guid );
+		Assert.AreEqual( guid, meta.Get<Guid>( "guid" ) );
+
+		NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path, meta ) );
+		var reference = JsonNode.Parse( Json.Serialize( Model.Load( path ) ) );
+		Assert.AreEqual( guid, reference["Id"].GetValue<Guid>() );
+		Assert.AreEqual( path, reference["Path"].GetValue<string>() );
+	}
+
 	[DataTestMethod]
 	[DataRow( false )]
 	[DataRow( true )]

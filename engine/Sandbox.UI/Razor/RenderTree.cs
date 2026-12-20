@@ -15,12 +15,33 @@ public partial class PanelRenderTreeBuilder : Microsoft.AspNetCore.Components.Re
 	int contentHash = 0;
 	StringBuilder contentBuilder = new();
 
+	/// <summary>
+	/// True when AddContent was called since the last flush, even if the content was empty.
+	/// Empty content still needs to be applied so text can be cleared.
+	/// </summary>
+	bool hasPendingContent;
+
 	void FlushContent()
 	{
-		if ( contentBuilder.Length == 0 ) return;
+		if ( !hasPendingContent ) return;
+		hasPendingContent = false;
 
 		var block = GetBlock( contentHash );
 		var label = CurrentScope.Element as Label;
+
+		// Content written straight into a label element replaces its text. An empty binding that
+		// follows text already applied to this label during this render (<label>@A<span/>@B</label>)
+		// must not erase it.
+		if ( label != null && contentBuilder.Length == 0 && CurrentScope.TextApplied )
+		{
+			contentBuilder.Clear();
+			return;
+		}
+
+		if ( label != null )
+		{
+			CurrentScope.TextApplied = true;
+		}
 
 		if ( label == null && (contentBuilder.Length > 0 || block.ElementPanel.IsValid()) )
 		{
@@ -242,6 +263,7 @@ public partial class PanelRenderTreeBuilder : Microsoft.AspNetCore.Components.Re
 		contentHash = scope.Hash;
 
 		contentBuilder.Append( content );
+		hasPendingContent = true;
 
 		//Log.Info( $"	AddContentT {scope.Sequence} [{content}]" );
 	}

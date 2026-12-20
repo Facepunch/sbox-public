@@ -90,6 +90,12 @@ public sealed partial class ShaderGraphWindow
 		Command( edit, "Find in Graph", "search", Find, "Ctrl+F" );
 		Command( edit, "Select All", "select_all", () => Current?.SelectAll(), "Ctrl+A", p => p.CanSelectAll );
 		Command( edit, "Add Node", "add", () => Current?.AddNode(), "Shift+A" );
+		var quick = edit.AddMenu( "Quick Add", "keyboard" );
+		quick.AboutToShow += _ =>
+		{
+			quick.Clear();
+			NodeShortcuts( quick );
+		};
 		Command( edit, "Add Function...", "functions", PickFunction );
 		edit.AddSeparator();
 		AddSelectionCommands( edit );
@@ -196,13 +202,18 @@ public sealed partial class ShaderGraphWindow
 		var context = new UI.Menu();
 		if ( page.SelectionCount == 1 )
 		{
-			if ( page.Document.Describe( item.Model ) is { Outputs.Length: > 0 } && item.Model.Kind is not ("Reroute" or GraphDocument.GroupType) )
-				context.AddOption( page.ShowsPreview( item.Model ) ? "Hide Node Preview" : "Show Node Preview", "preview", () => page.TogglePreview( item ) );
-			if ( page.Document.Describe( item.Model ) is { CanCreate: true } type )
+			var type = page.Document.Describe( item.Model );
+			if ( (type is { Outputs.Length: > 0 } || item.Model.Kind == "CustomSlang") && item.Model.Kind is not ("Reroute" or GraphDocument.GroupType) )
+			{
+				var preview = context.AddOption( page.ShowsPreview( item.Model ) ? "Hide Node Preview" : "Show Node Preview", "preview", () => page.TogglePreview( item ) );
+				preview.Enabled = type is { Outputs.Length: > 0 };
+			}
+			if ( type is { CanCreate: true } )
 			{
 				var starred = GraphPage.IsFavourite( type.Name );
 				context.AddOption( starred ? "Remove from Favourites" : "Add to Favourites", starred ? "star" : "star_border",
 					() => GraphPage.ToggleFavourite( type.Name ) );
+				NodeShortcuts( context.AddMenu( "Assign Shortcut", "keyboard" ), type );
 			}
 			if ( page.Document.CanReplace( item.Model ) )
 			{
@@ -730,6 +741,31 @@ public sealed partial class ShaderGraphWindow
 		return true;
 	}
 
+	private static readonly string[] defaultNodes = ["Float", "Float2", "Float3", "Float4", "Color", "TextureSampler", "Multiply", "Add", "Lerp"];
+	private static string ShortcutKey( int slot ) => $"ShaderGraph.QuickAdd.{slot + 1}";
+	private static NodeDefinition ShortcutNode( int slot ) => NodeCatalog.Find( EditorCookie.Get( ShortcutKey( slot ), defaultNodes[slot] ) );
+
+	private void NodeShortcuts( UI.Menu menu, NodeDefinition assign = null )
+	{
+		for ( int i = 0; i < defaultNodes.Length; i++ )
+		{
+			var slot = i;
+			var node = ShortcutNode( slot );
+			var option = menu.AddOption( node?.DisplayName ?? "Unassigned", node?.Icon, () =>
+			{
+				if ( assign == null ) Current?.QuickAdd( node );
+				else EditorCookie.Set( ShortcutKey( slot ), assign.Name );
+			} );
+			option.Shortcut = (slot + 1).ToString();
+			option.Enabled = assign != null || (Current != null && node is { CanCreate: true } && node.Supports( Current.Document.Domain ));
+		}
+		menu.AddSeparator();
+		menu.AddOption( "Reset Shortcuts", "restart_alt", () =>
+		{
+			for ( int i = 0; i < defaultNodes.Length; i++ ) EditorCookie.Set( ShortcutKey( i ), defaultNodes[i] );
+		} );
+	}
+
 	public override void OnButtonTyped( ButtonEvent e )
 	{
 		if ( e.HasCtrl )
@@ -760,6 +796,8 @@ public sealed partial class ShaderGraphWindow
 		else if ( e.Button == "f" ) Current?.Frame();
 		else if ( e.Button == "a" && e.HasShift ) Current?.AddNode();
 		else if ( e.Button == "c" && e.HasShift ) Current?.CommentSelection();
+		else if ( !e.HasAlt && !e.HasShift && e.Button is [>= '1' and <= '9'] && Current != null )
+			Current.QuickAdd( ShortcutNode( e.Button[0] - '1' ) );
 		else { base.OnButtonTyped( e ); return; }
 		e.StopPropagation = true;
 	}

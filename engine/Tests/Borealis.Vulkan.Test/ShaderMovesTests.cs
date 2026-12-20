@@ -60,15 +60,14 @@ public class ShaderMovesTests : GpuTest
 	}
 
 	/// <summary>A path that didn't move costs no allocation: every shader lookup asks.</summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void APathThatDidntMoveAllocatesNothing()
 	{
 		string[] paths = ["shaders/standard.shader", "shaders/passes/frame/copytexture.shader_c", "copytexture_not", "postprocess/pp_uber", "materials/dev/x.vmat"];
-		for ( int i = 0; i < 100; i++ ) foreach ( var path in paths ) ShaderAliases.ResolveMoved( path );
-
-		var before = GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 1000; i++ ) foreach ( var path in paths ) ShaderAliases.ResolveMoved( path );
-		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before );
+		Allocations.AssertSettles( "Resolving paths that didn't move", () =>
+		{
+			for ( int i = 0; i < 1000; i++ ) foreach ( var path in paths ) ShaderAliases.ResolveMoved( path );
+		} );
 	}
 
 	/// <summary>Every moved shader is at its new path and nothing is left at its old one; none moved onto another's name.</summary>

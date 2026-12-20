@@ -548,12 +548,18 @@ public static class EditorScene
 		if ( session is null )
 			return;
 
+		CutSelection( session, selection, EditorUtility.Clipboard.Copy );
+	}
+
+	/// <summary>
+	/// Writes the selection to the clipboard, then removes it from its scene as one undo step.
+	/// If writing to the clipboard fails, nothing is removed.
+	/// </summary>
+	internal static void CutSelection( Scene.ISceneEditorSession session, GameObject[] selection, Action<string> writeClipboard )
+	{
 		using var scene = session.Scene.Push();
 
-		var options = new GameObject.SerializeOptions();
-		var serializedObjects = selection.Select( x => x.Serialize( options ) ).ToArray();
-
-		EditorUtility.Clipboard.Copy( SceneInstanceClipboard.Write( session.Scene, selection, serializedObjects ) );
+		writeClipboard( WriteClipboard( session.Scene, selection ) );
 
 		using ( session.UndoScope( "Cut" ).WithGameObjectDestructions( selection ).Push() )
 		{
@@ -582,26 +588,36 @@ public static class EditorScene
 	[Shortcut( "editor.copy", "CTRL+C" )]
 	public static void Copy()
 	{
-		var options = new GameObject.SerializeOptions();
-
 		var selection = CopyableSelection();
 		if ( !selection.Any() ) return;
 
-		var serialized = selection.Select( x =>
-		{
-			using var blobs = BlobDataSerializer.Capture();
+		EditorUtility.Clipboard.Copy( WriteClipboard( SceneEditorSession.Active.Scene, selection ) );
+	}
 
-			var s = x.Serialize( options );
-			// When we copy we keep the world transform.
-			s["Position"] = JsonValue.Create( x.WorldPosition );
-			s["Rotation"] = JsonValue.Create( x.WorldRotation );
-			s["Scale"] = JsonValue.Create( x.WorldScale );
+	/// <summary>
+	/// Builds the clipboard text for Copy and Cut, keeping each object's world transform.
+	/// </summary>
+	internal static string WriteClipboard( Scene scene, GameObject[] selection )
+	{
+		var serialized = selection.Select( SerializeForCopy ).ToArray();
+		return SceneInstanceClipboard.Write( scene, selection, serialized );
+	}
 
-			blobs.SaveTo( s );
-			return s;
-		} );
+	/// <summary>
+	/// Serializes a GameObject for the clipboard, keeping its world transform.
+	/// </summary>
+	internal static JsonObject SerializeForCopy( GameObject x )
+	{
+		using var blobs = BlobDataSerializer.Capture();
 
-		EditorUtility.Clipboard.Copy( SceneInstanceClipboard.Write( SceneEditorSession.Active.Scene, selection, serialized ) );
+		var s = SceneInstanceClipboard.Serialize( x );
+		// When we copy we keep the world transform.
+		s["Position"] = JsonValue.Create( x.WorldPosition );
+		s["Rotation"] = JsonValue.Create( x.WorldRotation );
+		s["Scale"] = JsonValue.Create( x.WorldScale );
+
+		blobs.SaveTo( s );
+		return s;
 	}
 
 	/// <summary>

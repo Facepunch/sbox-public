@@ -70,7 +70,16 @@ internal sealed partial class GraphPage
 
 	internal void AddThumbnail( NodePanel panel, GraphNode node, NodeDefinition type )
 	{
-		if ( type == null || !thumbnails.TryGetValue( node.Id, out var port ) || Array.IndexOf( type.Outputs, port ) < 0 ) return;
+		if ( type == null || !thumbnails.TryGetValue( node.Id, out var port ) ) return;
+		if ( Array.IndexOf( type.Outputs, port ) < 0 )
+		{
+			if ( type.Outputs.Length == 0 )
+			{
+				thumbnails.Remove( node.Id );
+				return;
+			}
+			thumbnails[node.Id] = port = type.Outputs[0];
+		}
 
 		// Node panels are virtualized. Unmounting releases the render target,
 		// the preview scene and any in-flight compile for this socket.

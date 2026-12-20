@@ -53,16 +53,14 @@ internal static class ModelDocNodeUi
 		return entry;
 	}
 
-	public static Panel Foldout( Panel parent, string title, string icon, bool open = false )
+	public static Panel Foldout( Panel parent, string title )
 	{
 		var section = parent.Add.Panel( "modeldoc-foldout" );
-		section.SetClass( "open", open );
 
 		var header = section.Add.Panel( "foldout-header" );
-		header.Add.Icon( "chevron_right", "foldout-arrow" );
-		if ( !string.IsNullOrEmpty( icon ) )
-			header.Add.Icon( icon, "foldout-icon" );
 		header.Add.Label( title, "foldout-title" );
+		header.Add.Panel( "foldout-divider" );
+		header.Add.Icon( "chevron_right", "foldout-arrow" );
 		header.AddEventListener( "onclick", () => section.SetClass( "open", !section.HasClass( "open" ) ) );
 
 		return section.Add.Panel( "foldout-body" );
@@ -783,7 +781,7 @@ internal sealed class ModelDocNodeEditor : Panel
 			ModelDocNodeUi.Button( actions, "Redo Prefab", "redo", () => owner.Redo() );
 		}
 
-		var raw = ModelDocNodeUi.Foldout( _canvas, "KV3 Text", "code" );
+		var raw = ModelDocNodeUi.Foldout( _canvas, "KV3 Text" );
 		raw.AddChild( new ModelDocRawKv3Editor( owner, node ) );
 	}
 
@@ -840,7 +838,7 @@ internal sealed class ModelDocNodeEditor : Panel
 		if ( ModelDocHandPoseEditor.IsHandPosePair( node ) )
 			_canvas.AddChild( new ModelDocHandPoseEditor( _presenter, node ) );
 
-		var raw = ModelDocNodeUi.Foldout( _canvas, "KV3 Text", "code" );
+		var raw = ModelDocNodeUi.Foldout( _canvas, "KV3 Text" );
 		_raw = raw.AddChild( new ModelDocRawKv3Editor( _presenter, node ) );
 
 		_canvas.ScrollOffset = scroll;

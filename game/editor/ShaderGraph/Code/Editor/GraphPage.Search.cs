@@ -21,6 +21,12 @@ internal sealed partial class GraphPage
 
 	internal void Replace( GraphNode node ) => Picker( node.Position, replace: node );
 
+	internal void QuickAdd( NodeDefinition type )
+	{
+		if ( view.IsEditing || type is not { CanCreate: true } || !type.Supports( document.Domain ) ) return;
+		Run( () => Insert( "Add " + type.DisplayName, () => document.AddNode( type.Name, level, InsertionPoint( true ) ) ) );
+	}
+
 	internal void ToggleMute()
 	{
 		if ( SelectionCount != 1 ) return;
@@ -48,7 +54,7 @@ internal sealed partial class GraphPage
 	{
 		if ( source is { IsOutput: true, Port: "Texture" } && document.Describe( source.Model )?.TextureOutput( source.Port ) != null )
 		{
-			owner.Hint( "Connect Texture to an image input on a function. Use Result to work with the sampled color." );
+			owner.Hint( "Connect Texture to a texture input on a function or Custom Slang node. Use Result for sampled color." );
 			return;
 		}
 		var point = view.PanelPositionToScreenPosition( view.CanvasToScreen( position ) );
@@ -78,10 +84,21 @@ internal sealed partial class GraphPage
 			} );
 		}
 
-		_ = new GraphSearch( popup, replace != null ? "Replace with" : source == null ? "Search nodes" : "Search compatible nodes", Search );
+		string folder = null;
+		var folders = types.ToLookup( type => type.Category ?? "Other" );
+		_ = new GraphSearch( popup, replace != null ? "Replace with" : source == null ? "Search nodes" : "Search compatible nodes", Search, GraphSearch.Mode.Categories );
 
-		IEnumerable<GraphSearch.Result> Search( string query, bool _ )
+		IEnumerable<GraphSearch.Result> Search( string query, bool browse )
 		{
+			var all = string.IsNullOrWhiteSpace( query );
+			if ( !browse || !all ) folder = null;
+			if ( folder != null )
+			{
+				yield return new( folder, "arrow_back", "Back", "Return to all folders.", () => folder = null, Navigate: true );
+				foreach ( var type in folders[folder] ) yield return choices[type.Name] with { Detail = null };
+				yield break;
+			}
+
 			if ( replace == null && IsFunction && level == null && document.MaterialOutput is { Kind: "FunctionResult" } )
 			{
 				var output = source?.IsOutput == true;
@@ -91,16 +108,21 @@ internal sealed partial class GraphPage
 						output ? "Return this value to callers." : "Expose an input to callers.",
 						() => Run( () => AddPort( position, source ) ) );
 			}
-			var all = string.IsNullOrWhiteSpace( query );
 			if ( all )
 			{
 				foreach ( var name in favourites )
 					if ( choices.TryGetValue( name, out var item ) ) yield return item with { Icon = "star", Detail = "Favourite" };
 				foreach ( var name in recent )
 					if ( !favourites.Contains( name ) && choices.TryGetValue( name, out var item ) ) yield return item with { Detail = "Recent" };
+				if ( browse )
+				{
+					foreach ( var group in folders.OrderBy( g => g.Key ) )
+						yield return new( group.Key, "folder", group.Count().ToString(), $"Browse {group.Key} nodes.", () => folder = group.Key, Navigate: true );
+					yield break;
+				}
 			}
 			foreach ( var type in NodeDefinition.Search( types, query ) )
-				if ( !all || (!favourites.Contains( type.Name ) && !recent.Contains( type.Name )) ) yield return choices[type.Name];
+				yield return choices[type.Name];
 		}
 	}
 
@@ -170,6 +192,6 @@ internal sealed partial class GraphPage
 			}
 		}
 
-		_ = new GraphSearch( new GraphPopup( anchor, 346, alignRight: true ), "Find in graph", Filter, parameters: true );
+		_ = new GraphSearch( new GraphPopup( anchor, 346, alignRight: true ), "Find in graph", Filter, GraphSearch.Mode.Parameters );
 	}
 }

@@ -63,6 +63,20 @@ public partial class RenderAttributes
 	/// <summary>Remove a combo from the managed set.</summary>
 	internal void DeleteCombo( StringToken name ) => ManagedValues?.RemoveCombo( name );
 
+	// The main thread can already be writing the next frame. Only native sets we own
+	// mirror every write into a managed copy that preserves the handed-over frame.
+	bool ReadsManaged( out ManagedRenderAttributes values )
+	{
+		if ( attributes?.IsValid != true )
+		{
+			values = Managed;
+			return true;
+		}
+
+		values = manuallyAllocated && ThreadSafe.IsRenderThread ? Shadow : null;
+		return values is not null;
+	}
+
 	~RenderAttributes()
 	{
 		TryFree();
@@ -145,23 +159,22 @@ public partial class RenderAttributes
 		if ( attributes?.IsValid != true )
 			return Managed?.GetCombo( k ) is int managed ? (T)(object)managed : defaultValue;
 
-		return (T)(object)(int)attributes.GetComboValue( k, (byte)(int)(object)defaultValue );
+		return (T)(object)GetComboInt( k, (int)(object)defaultValue );
 	}
 
 	public bool GetComboBool( in StringToken k, in bool defaultValue = false )
 	{
-		if ( attributes?.IsValid != true )
-			return Managed?.GetCombo( k ) is int managed ? managed == 1 : defaultValue;
-
-		return attributes.GetComboValue( k, (byte)(defaultValue ? 1 : 0) ) == 1;
+		return GetComboInt( k, defaultValue ? 1 : 0 ) == 1;
 	}
 
 	public int GetComboInt( in StringToken k, in int defaultValue = 0 )
 	{
-		if ( attributes?.IsValid != true )
-			return Managed?.GetCombo( k ) ?? defaultValue;
+		if ( !ReadsManaged( out var values ) )
+			return attributes.GetComboValue( k, (byte)defaultValue );
 
-		return attributes.GetComboValue( k, (byte)defaultValue );
+		// Native combos and their defaults are bytes, even when read from the copy.
+		var value = values?.GetCombo( k ) ?? defaultValue;
+		return manuallyAllocated ? (byte)value : value;
 	}
 
 	/// <summary>
@@ -354,7 +367,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public bool GetBool( in StringToken name, in bool defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetFloats( name ) is { Length: > 0 } f ? f[0] != 0 : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetFloats( name ) is { Length: > 0 } f ? f[0] != 0 : defaultValue;
 		return attributes.GetBoolValue( name, defaultValue );
 	}
 
@@ -363,7 +376,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public Vector3 GetVector( in StringToken name, in Vector3 defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetFloats( name ) is { Length: >= 3 } f ? new Vector3( f[0], f[1], f[2] ) : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetFloats( name ) is { Length: >= 3 } f ? new Vector3( f[0], f[1], f[2] ) : defaultValue;
 		return attributes.GetVectorValue( name, defaultValue );
 	}
 
@@ -372,9 +385,9 @@ public partial class RenderAttributes
 	/// </summary>
 	public Vector4 GetVector4( in StringToken name, in Vector4 defaultValue = default )
 	{
-		if ( attributes?.IsValid != true )
+		if ( ReadsManaged( out var values ) )
 		{
-			return Managed?.GetFloats( name ) switch
+			return values?.GetFloats( name ) switch
 			{
 				{ Length: 2 } f => new Vector4( f[0], f[1], 0, 0 ),
 				{ Length: 3 } f => new Vector4( f[0], f[1], f[2], 0 ),
@@ -386,11 +399,11 @@ public partial class RenderAttributes
 	}
 
 	/// <summary>
-	/// Get a vector4 value - else defaultValue if missing
+	/// Get angles - else defaultValue if missing
 	/// </summary>
 	public Angles GetAngles( in StringToken name, in Angles defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetFloats( name ) is { Length: >= 3 } f ? new Angles( f[0], f[1], f[2] ) : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetFloats( name ) is { Length: >= 3 } f ? new Angles( f[0], f[1], f[2] ) : defaultValue;
 
 		var d = new Vector3( defaultValue.pitch, defaultValue.yaw, defaultValue.roll );
 		d = attributes.GetVectorValue( name, d );
@@ -403,7 +416,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public float GetFloat( in StringToken name, in float defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetFloats( name ) is { Length: > 0 } f ? f[0] : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetFloats( name ) is { Length: > 0 } f ? f[0] : defaultValue;
 		return attributes.GetFloatValue( name, defaultValue );
 	}
 
@@ -412,7 +425,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public int GetInt( in StringToken name, in int defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetInt( name, defaultValue ) ?? defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetInt( name, defaultValue ) ?? defaultValue;
 		return attributes.GetIntValue( name, defaultValue );
 	}
 
@@ -421,7 +434,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public uint GetUInt( in StringToken name, in uint defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetUInt( name, defaultValue ) ?? defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetUInt( name, defaultValue ) ?? defaultValue;
 		return unchecked((uint)attributes.GetIntValue( name, unchecked((int)defaultValue) ));
 	}
 
@@ -430,7 +443,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public Matrix GetMatrix( in StringToken name, in Matrix defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.GetFloats( name ) is { Length: 16 } f ? MemoryMarshal.Cast<float, Matrix>( f )[0] : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.GetFloats( name ) is { Length: 16 } f ? MemoryMarshal.Cast<float, Matrix>( f )[0] : defaultValue;
 		return attributes.GetVMatrixValue( name, defaultValue );
 	}
 
@@ -439,7 +452,7 @@ public partial class RenderAttributes
 	/// </summary>
 	public Texture GetTexture( in StringToken name, in Texture defaultValue = default )
 	{
-		if ( attributes?.IsValid != true ) return Managed?.Get( name ) is ManagedRenderAttributes.TextureValue t ? t.Texture : defaultValue;
+		if ( ReadsManaged( out var values ) ) return values?.Get( name ) is ManagedRenderAttributes.TextureValue t ? t.Texture : defaultValue;
 		if ( GetUsedTexture( name ) is { } set ) return set;
 
 		return attributes.GetTexture( name ) ?? defaultValue;

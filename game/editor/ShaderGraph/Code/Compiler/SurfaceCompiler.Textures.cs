@@ -188,7 +188,11 @@ internal sealed partial class SurfaceCompiler
 		return owner;
 	}
 
-	private readonly record struct BoundTexture( string Field, bool Attribute, string Processor );
+	private readonly record struct BoundTexture( string Field, bool Attribute, string Processor )
+	{
+		// Material slots are bindless. Render attributes and forwarded arguments are already native textures.
+		public string Resource => Attribute ? Field : Field + ".Get()";
+	}
 	private bool PreviewProcessor => preview && !PostProcess;
 
 	private BoundTexture BindTexture( GraphNode node, bool fallback = false )

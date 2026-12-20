@@ -13,7 +13,7 @@ internal static class SdlCursors
 	static readonly Dictionary<Sdl.SystemCursor, IntPtr> system = new();
 	static readonly Dictionary<string, IntPtr> custom = new( StringComparer.OrdinalIgnoreCase );
 	static IntPtr selected;
-	static bool initialized, temporaryCursor;
+	static bool initialized, selectionApplied;
 
 	static readonly CaseInsensitiveDictionary<Sdl.SystemCursor> CursorLookup = new()
 	{
@@ -64,7 +64,7 @@ internal static class SdlCursors
 
 	static void Select( IntPtr cursor )
 	{
-		if ( selected == cursor && !temporaryCursor ) return;
+		if ( selected == cursor && selectionApplied ) return;
 		selected = cursor;
 		Restore();
 	}
@@ -88,16 +88,16 @@ internal static class SdlCursors
 	internal static void Restore()
 	{
 		if ( !initialized ) return;
-		temporaryCursor = false;
-		Sdl.SetCursor( selected );
-		if ( selected == IntPtr.Zero ) Sdl.HideCursor();
-		else Sdl.ShowCursor();
+		// A failed change must not suppress the next request for the same cursor.
+		selectionApplied = selected == IntPtr.Zero
+			? Sdl.HideCursor()
+			: Sdl.SetCursor( selected ) && Sdl.ShowCursor();
 	}
 
 	internal static void ShowArrow()
 	{
 		if ( !initialized ) return;
-		temporaryCursor = true;
+		selectionApplied = false;
 		Sdl.SetCursor( GetSystemCursor( Sdl.SystemCursor.Default ) );
 		Sdl.ShowCursor();
 	}

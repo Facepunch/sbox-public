@@ -200,6 +200,10 @@ internal sealed class ProjectSettingsWindow : Window
 			AddCategoryToList( typeof( ReferencesCategory ), "Other" );
 			AddCategoryToList( typeof( CursorCategory ), "Other" );
 		}
+		else if ( project.Config.Type == "addon" )
+		{
+			AddCategoryToList( typeof( PublishingCategory ), "Project" );
+		}
 		else if ( project.Config.Type == "map" )
 		{
 			AddCategoryToList( typeof( ReferencesCategory ), "Project" );

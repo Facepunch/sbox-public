@@ -432,7 +432,6 @@ internal static class HotloadExtensions
 			// Ignore these assemblies because they can't hold anything
 			// that can be swappable.
 
-			hotload.IgnoreAssembly<NLog.Logger>();
 			hotload.IgnoreAssembly<Sentry.SentryStackFrame>();
 			hotload.IgnoreAssembly<System.Net.Http.HttpClient>();
 

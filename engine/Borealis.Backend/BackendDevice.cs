@@ -3565,8 +3565,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 			var withNormals = Surfaces.ForwardNormals;
 			var writesNormals = variant.Pixel is not null && WritesNormals( variant );
-			QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, withNormals && writesNormals, blockingLoad: true );
-			if ( writesNormals ) QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, !withNormals, blockingLoad: false );
+			QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, withNormals && writesNormals, preferred: true );
+			if ( writesNormals ) QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, !withNormals, preferred: false );
 		}
 		catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
 		{
@@ -3574,7 +3574,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 	}
 
-	void QueueVariantFallback( ShaderVariant variant, BindingLayoutHandle[] sets, SpecializationConstant[] vertexConstants, SpecializationConstant[] fragmentConstants, bool normals, bool blockingLoad )
+	void QueueVariantFallback( ShaderVariant variant, BindingLayoutHandle[] sets, SpecializationConstant[] vertexConstants, SpecializationConstant[] fragmentConstants, bool normals, bool preferred )
 	{
 		var info = new GraphicsPipelineInfo
 		{
@@ -3595,7 +3595,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		FitOutputs( ref info, variant.Pixel, coverage );
 		if ( !Gpu.FastLinks( info ) ) return;
 
-		if ( blockingLoad ) Gpu.QueueFallbackParts( info );
+		if ( preferred ) Gpu.QueueFallbackParts( info, predicted: true );
 		else Gpu.QueuePipelineParts( info, PipelineParts.FragmentShader, speculative: false, order: 500 );
 	}
 

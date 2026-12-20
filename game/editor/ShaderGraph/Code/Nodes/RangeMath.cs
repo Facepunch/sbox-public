@@ -2,9 +2,13 @@ namespace Editor.ShaderGraph;
 
 public static class RangeMath
 {
-	/// <summary>Multiply A by B and add C component by component. Scalar inputs apply to every channel.</summary>
+	/// <summary>Multiply Value by Scale, then add Offset. Scalar inputs apply to every channel.</summary>
 	[ShaderNode( IsPure = true ), Title( "Multiply Add" ), Category( "Math" ), Alias( "Scale and Bias", "MAD" )]
-	public static ShaderIntrinsic MultiplyAdd() => new( "mad", [new( "A", 1 ), new( "B", 1, "1" ), new( "C", 1 )] );
+	public static ShaderIntrinsic MultiplyAdd() => new( "mad", [
+		new( "A", 1 ) { Label = "Value" },
+		new( "B", 1, "1" ) { Label = "Scale", Description = "Multiply Value by this amount." },
+		new( "C", 1 ) { Label = "Offset", Description = "Add this amount after scaling." }
+	] );
 
 	/// <summary>Quantize a value in steps of Increment using floor rounding. A zero increment returns zero.</summary>
 	[ShaderNode( IsPure = true ), Category( "Math" ), Alias( "Quantize" )]

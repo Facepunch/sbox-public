@@ -5,6 +5,12 @@
 // servers themselves (ServerTable). Which servers down a rail out on the art at its left.
 ServerBrowser
 {
+	// While it's still asking Steam, the refresh tool's arrow turns
+	PanelHead .tool.busy i
+	{
+		animation: browser-turn 0.9s linear infinite;
+	}
+
 	// Its first row as far under its bar's tools as they're under its top
 	> .body
 	{
@@ -382,6 +388,19 @@ ServerBrowser
 				height: 18px;
 			}
 		}
+	}
+}
+
+@keyframes browser-turn
+{
+	from
+	{
+		transform: rotate( 0deg );
+	}
+
+	to
+	{
+		transform: rotate( 360deg );
 	}
 }
 

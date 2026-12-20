@@ -435,7 +435,10 @@ void UnpackFogAndAlpha( uint packed, out float fogStrength, out float alphaCutof
 #if ( S_MODE_DEPTH == 1 )
 	// Keep neutral samples covered in the quarter-resolution refraction mask to avoid holes between normals.
 	#if ( !D_REFRACTION_TEST )
-	OpaqueFadeDepth(col.a * tintColor.a , i.vPositionSs.xy );
+		#if ( D_OPAQUE && !D_BLEND )
+			if ( col.a < alphaCutoff ) discard;
+		#endif
+		OpaqueFadeDepth( col.a * tintColor.a, i.vPositionSs.xy );
 	#endif
 	return 1;
 #else

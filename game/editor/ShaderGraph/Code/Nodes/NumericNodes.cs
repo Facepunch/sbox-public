@@ -61,8 +61,12 @@ public static class NumericNodes
 	public static ShaderFunction Sawtooth() => new( 1, [new( "Phase", 1 ), new( "Frequency", 1, "1" )],
 		"return frac( Phase * Frequency );" );
 
-	/// <summary>Map a periodic input to a smooth zero-to-one oscillation. Frequency is cycles per unit of Phase.</summary>
+	/// <summary>Oscillate between 0 and 1, or between -1 and 1 with Signed enabled. Frequency is cycles per unit of Phase.</summary>
 	[ShaderNode( IsPure = true ), Category( "Math" ), Alias( "Oscillator" )]
 	public static ShaderFunction SineWave() => new( 1, [new( "Phase", 1 ), new( "Frequency", 1, "1" )],
-		"return 0.5 + 0.5 * sin( 6.2831853 * Phase * Frequency );" );
+		"""
+		float wave = sin( 6.2831853 * Phase * Frequency );
+		return Signed ? wave : 0.5 + 0.5 * wave;
+		""" )
+	{ Toggle = new( "Signed", false ) { Description = "Output -1 to 1 instead of 0 to 1." } };
 }

@@ -96,6 +96,17 @@ public static partial class MenuUtility
 	public static void SetVoiceMuted( SteamId id, bool muted ) => Platform.VoiceChat.SetMuted( id, muted );
 
 	/// <summary>
+	/// Have we muted this player's chat messages? Players blocked on Steam are always muted, and you never are.
+	/// </summary>
+	public static bool IsChatMuted( SteamId id ) => Platform.Chat.IsMuted( id );
+
+	/// <summary>
+	/// Mute or unmute this player's chat messages, in every game and in party chat. Remembered between
+	/// sessions. Blocking someone on Steam mutes them regardless.
+	/// </summary>
+	public static void SetChatMuted( SteamId id, bool muted ) => Platform.Chat.SetMuted( id, muted );
+
+	/// <summary>
 	/// Collect the subtitle lines being spoken right now, from the running game's
 	/// scene (or the menu's own scene when not in a game). Used by the menu's
 	/// subtitle overlay.
@@ -368,6 +379,21 @@ public static partial class MenuUtility
 			PartyRoom.Current?.SetBroadcastVoice();
 		}
 	}
+
+	/// <summary>
+	/// Dedicated servers, the internet's or the local network's. <paramref name="found"/> is called with all of them so
+	/// far each time more have responded. Gives up waiting on Steam after 30 seconds.
+	/// </summary>
+	public static async Task<List<Network.LobbyInformation>> QueryServers( string game, string map, bool lan, Action<IReadOnlyList<Network.LobbyInformation>> found )
+	{
+		using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) );
+		return await Networking.QueryServers( game, lan ? null : map, new Dictionary<string, string>(), timeout.Token, lan, includeOutdated: !lan, found );
+	}
+
+	/// <summary>
+	/// The Workshop ids of the addons a server runs, comma separated. A dedicated server is asked for them.
+	/// </summary>
+	public static Task<string> QueryServerAddons( Network.LobbyInformation server ) => Networking.QueryServerAddons( server );
 
 	/// <summary>
 	/// Connect to a lobby and close all open modals.

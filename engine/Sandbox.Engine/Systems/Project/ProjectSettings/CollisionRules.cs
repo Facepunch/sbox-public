@@ -165,6 +165,14 @@ public class CollisionRules : ConfigData
 	[JsonIgnore]
 	internal Dictionary<StringToken, Result>.KeyCollection RuntimeTags => _runtimeDefaults.Keys;
 
+	private CollisionTagBits _runtimeTagBits;
+
+	/// <summary>
+	/// A bit for each of <see cref="RuntimeTags"/>, rebuilt whenever they change.
+	/// </summary>
+	[JsonIgnore]
+	internal CollisionTagBits RuntimeTagBits => _runtimeTagBits;
+
 	/// <summary>
 	/// Gets or sets <see cref="Pairs"/> in its serialized form for JSON.
 	/// </summary>
@@ -317,6 +325,7 @@ public class CollisionRules : ConfigData
 		foreach ( var tag in Tags ) defaults.TryAdd( tag, Result.Unset );
 		_runtimeDefaults = defaults;
 		_runtimePairs = pairs;
+		_runtimeTagBits = new CollisionTagBits( defaults.Keys );
 	}
 
 	protected override void OnValidate()

@@ -182,7 +182,8 @@ internal static partial class PackageManager
 		//
 		foreach ( var packageName in dependancies )
 		{
-			await InstallAsync( options with { PackageIdent = packageName, Package = null } );
+			// A dependency can't use its parent's Workshop timestamp to validate a failed update.
+			await InstallAsync( options with { PackageIdent = packageName, Package = null, RequiredWorkshopVersion = options.RequiredWorkshopVersion.HasValue ? 0 : null } );
 			options.CancellationToken.ThrowIfCancellationRequested();
 		}
 

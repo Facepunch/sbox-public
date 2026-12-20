@@ -86,7 +86,7 @@ public class WorldVisibilityTests
 	}
 
 	/// <summary>The server asks for every networked object and connection each tick: the queries allocate nothing.</summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void QueriesDontAllocate()
 	{
 		var (map, _, visibility, _) = CoreMaps().Where( x => x.Visibility is { IsEmpty: false } ).OrderByDescending( x => x.Visibility.ClusterCount ).FirstOrDefault();
@@ -110,12 +110,12 @@ public class WorldVisibilityTests
 			}
 		}
 
-		Run( 2000 );
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		Allocations.AssertSettles( "Visibility queries", () => Run( 2000 ) );
+
+		seen = 0;
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		Run( 100000 );
 		var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime( start );
-		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before, "bytes allocated" );
 		Console.WriteLine( $"{map}: {elapsed.TotalMilliseconds * 1000 / 200000:F3} us a query ({seen} of 200000 seen)" );
 	}
 

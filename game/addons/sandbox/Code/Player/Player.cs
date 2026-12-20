@@ -77,7 +77,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	/// </summary>
 	public bool WantsHideHud => HiddenHud != HudElement.None;
 
-	bool IsSeatBlocked => Controller.Hovered.IsValid() && Controller.Hovered.GetComponent<ISitTarget>() is not null && IsHeld( GameObject );
+	bool IsSeatBlocked => Controller.Hovered.IsValid() && (Controller.Hovered is FourWheelVehicle || Controller.Hovered.GetComponent<ISitTarget>() is not null) && IsHeld( GameObject );
 
 	/// <summary>
 	/// What pressing use would do to the thing the player is looking at, or null if there's nothing to show.

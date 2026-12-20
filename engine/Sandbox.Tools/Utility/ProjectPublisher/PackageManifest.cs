@@ -248,10 +248,13 @@ public partial class ProjectPublisher
 			assets = assets.Distinct().ToList();
 			var candidates = assets;
 
-			if ( project.Config.Type == "game" )
+			// Games and addons can publish only what their roots reference. Other projects publish every asset.
+			var selectsAssets = project.Config.Type is "game" or "addon";
+
+			if ( selectsAssets )
 				assets = await FindAssetsToPublish( project, assets, cancel );
 
-			await CollectAssets( assets, cancel, referencesCollected: project.Config.Type == "game" && publishingOptions.PublishUsedAssetsOnly );
+			await CollectAssets( assets, cancel, referencesCollected: selectsAssets && publishingOptions.PublishUsedAssetsOnly );
 
 			// Compile selected assets before copying loose resources, so a clean build cannot ship their sources.
 			if ( !string.IsNullOrWhiteSpace( publishingOptions.Resources ) )
@@ -264,7 +267,7 @@ public partial class ProjectPublisher
 				}
 			}
 
-			if ( project.Config.Type == "game" )
+			if ( selectsAssets )
 			{
 				if ( publishingOptions.PublishUsedAssetsOnly ) await IncludeResourceDirectories( project, cancel );
 				if ( IsPreview || publishingOptions.PublishUsedAssetsOnly ) await BuildAssetReview( project, candidates, cancel, assets );

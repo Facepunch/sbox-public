@@ -311,7 +311,9 @@ public struct TaskSource
 
 		EnsureWorkerThreadsStarted();
 
-		await tcs.Task;
+		// Complete on the worker rather than hopping back to the caller's context, so the main
+		// thread can block on the result (e.g. while it is already processing its queue)
+		await tcs.Task.ConfigureAwait( false );
 		CancelIfInvalid();
 	}
 
@@ -345,7 +347,7 @@ public struct TaskSource
 
 		EnsureWorkerThreadsStarted();
 
-		var result = await tcs.Task;
+		var result = await tcs.Task.ConfigureAwait( false );
 		CancelIfInvalid();
 		return result;
 	}
@@ -399,7 +401,7 @@ public struct TaskSource
 
 		EnsureWorkerThreadsStarted();
 
-		await await tcs.Task;
+		await (await tcs.Task.ConfigureAwait( false )).ConfigureAwait( false );
 		CancelIfInvalid();
 	}
 
@@ -452,7 +454,7 @@ public struct TaskSource
 
 		EnsureWorkerThreadsStarted();
 
-		var result = await await tcs.Task;
+		var result = await (await tcs.Task.ConfigureAwait( false )).ConfigureAwait( false );
 		CancelIfInvalid();
 		return result;
 	}

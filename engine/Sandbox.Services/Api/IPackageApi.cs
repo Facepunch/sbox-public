@@ -8,7 +8,7 @@ public partial class ServiceApi
 	public interface IPackageApi
 	{
 		[Get( "/package/get/2/{packageIdent}" )]
-		Task<PackageDto> Get( string packageIdent );
+		Task<PackageDto> Get( string packageIdent, System.Threading.CancellationToken cancellationToken = default );
 
 		[Post( "/package/favourite/2/{packageIdent}" )]
 		Task<PackageFavouriteResult> SetFavourite( string packageIdent, [Query] bool state );

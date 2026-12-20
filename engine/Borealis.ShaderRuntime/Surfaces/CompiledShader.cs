@@ -141,8 +141,14 @@ public sealed class CompiledStage
 	/// <summary>Vertex inputs (vertex stage), by location.</summary>
 	public IReadOnlyList<VertexInputSlot> Inputs { get; init; }
 
-	/// <summary>Specialization constants from <c>SpecializedConstant()</c> globals, set per pipeline from their attributes.</summary>
-	public IReadOnlyList<SpecializationSlot> Specializations { get; init; } = [];
+	/// <summary>One specialization slot per constant ID, set per pipeline from its attribute.</summary>
+	public IReadOnlyList<SpecializationSlot> Specializations
+	{
+		get;
+		// Slang can emit a SpecId once per imported module. Vulkan takes one map entry for all uses of that ID.
+		// Normalize here so stages read from older archives follow the same rule as freshly compiled ones.
+		init => field = value.Count < 2 ? value : value.DistinctBy( slot => slot.Id ).ToArray();
+	} = [];
 
 	/// <summary>
 	/// Whether the stage can read its <see cref="Specializations"/> from <c>$Globals</c> when their baked switches

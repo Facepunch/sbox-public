@@ -153,8 +153,21 @@ public class LoadPipelinesTests : GpuTest
 			var filter = backend.Shaders.Load( BackendDevice.CubeFilterShader );
 			if ( filter is null ) Missing.Content( "envmap_filtering_cs isn't built" );
 
-			backend.Loading = true;
-			backend.WaitForLoadPipelinesQueued();
+			device.HoldBuilders = queue;
+			try
+			{
+				backend.Loading = true;
+				backend.WaitForLoadPipelinesQueued();
+				if ( queue )
+				{
+					Assert.IsTrue( backend.CompilingShaders );
+					Assert.IsFalse( backend.CompilingSceneStages, "optional dispatches alone must not hold a scene" );
+				}
+			}
+			finally
+			{
+				device.HoldBuilders = false;
+			}
 			Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 120 ) ) );
 			Assert.IsFalse( backend.LoadPipelinesPending );
 			var before = device.ComputePipelineCreation.Made;
@@ -185,6 +198,8 @@ public class LoadPipelinesTests : GpuTest
 			[
 				("shaders/passes/frame/line_cs.shader", []),
 				("shaders/passes/frame/depthaware_mask_cs.shader", []),
+				("shaders/passes/frame/fsr1_easu.shader", []),
+				("shaders/passes/frame/fsr1_rcas.shader", []),
 				("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 1)]),
 				("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 2)]),
 				("shaders/passes/frame/framecopy_mask_cs.shader", [("D_COPY", 3)]),

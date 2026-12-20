@@ -965,7 +965,15 @@ internal sealed partial class BackendContext
 		// The bounds of each group of 64 entries follow the entry records (the expand dispatch writes them; the culls find them
 		// from the entry count), then the batch headers
 		var headersOffset = entryRecordsOffset + entries * Marshal.SizeOf<ResidentCullEntryRecord>() + (entries + 63) / 64 * ResidentGroupBoundsBytes;
-		var bytes = headersOffset + batches * ResidentHeaderBytes;
+		long bytes = headersOffset + batches * ResidentHeaderBytes;
+		// Streaming changes entry counts a little on each rebuild. Dedicated Vulkan allocations are reused
+		// by exact size, so group large plans into size classes with at most 1/16 extra space.
+		if ( bytes >= 4 << 20 )
+		{
+			var step = 1L << (System.Numerics.BitOperations.Log2( (ulong)bytes ) - 4);
+			bytes = (bytes + step - 1) & -step;
+		}
+
 		var copied = entryRecordsOffset;
 		// Written into the frame's chunk and copied into video memory, before this setup's dispatches
 		var buffer = Gpu.CreateBuffer( new BufferInfo { Size = bytes, Usage = BufferUsage.Storage | BufferUsage.CopyDestination, Memory = MemoryLocation.Device, Name = "Borealis resident plan" } );

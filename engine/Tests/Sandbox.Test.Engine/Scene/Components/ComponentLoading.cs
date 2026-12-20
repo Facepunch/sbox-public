@@ -82,6 +82,133 @@ public class ComponentLoadingTest : SceneTest
 		Assert.IsFalse( probes[1].IsValid );
 		scene.Destroy();
 	}
+
+	private const string InnerLoadPrefabPath = "___load_probe_inner.prefab";
+	private const string OuterLoadPrefabPath = "___load_probe_outer.prefab";
+
+	/// <summary>
+	/// Loading a scene that places a prefab nesting another prefab builds both cached prefab templates.
+	/// Only the placed instance's components load; the templates never run, so they must not load too.
+	/// </summary>
+	[TestMethod]
+	public void SceneLoadRunsNestedPrefabLoadOnlyOnInstance()
+	{
+		using var inner = SceneTests.Helpers.RegisterPrefabFromJson( InnerLoadPrefabPath, """
+		{
+			"__guid": "5c0ad1e0-0001-4b01-8001-000000000001",
+			"__version": 2,
+			"Flags": 0,
+			"Name": "InnerRoot",
+			"Enabled": true,
+			"Components": [
+				{
+					"__type": "LoadProbe",
+					"__guid": "5c0ad1e0-0001-4b01-8001-000000000002",
+					"__enabled": true
+				}
+			],
+			"Children": []
+		}
+		""" );
+
+		using var outer = SceneTests.Helpers.RegisterPrefabFromJson( OuterLoadPrefabPath, $$"""
+		{
+			"__guid": "5c0ad1e0-0002-4b02-8002-000000000001",
+			"__version": 2,
+			"Flags": 0,
+			"Name": "OuterRoot",
+			"Enabled": true,
+			"Components": [
+				{
+					"__type": "LoadProbe",
+					"__guid": "5c0ad1e0-0002-4b02-8002-000000000002",
+					"__enabled": true
+				}
+			],
+			"Children": [
+				{
+					"__guid": "5c0ad1e0-0002-4b02-8002-000000000003",
+					"__version": 2,
+					"__Prefab": "{{InnerLoadPrefabPath}}",
+					"__PrefabInstancePatch": {
+						"AddedObjects": [],
+						"RemovedObjects": [],
+						"PropertyOverrides": [],
+						"MovedObjects": []
+					},
+					"__PrefabIdToInstanceId": {
+						"5c0ad1e0-0001-4b01-8001-000000000001": "5c0ad1e0-0002-4b02-8002-000000000003",
+						"5c0ad1e0-0001-4b01-8001-000000000002": "5c0ad1e0-0002-4b02-8002-000000000004"
+					}
+				}
+			]
+		}
+		""" );
+
+		// Record every load callback that runs while the level loads, before anything else can build templates
+		var loadLog = new List<(string Name, Scene Scene)>();
+		LoadProbe.LoadLog = loadLog;
+		Scene scene;
+		try
+		{
+			scene = SceneTests.Helpers.LoadSceneFromJson( "___load_probe_level.scene", $$"""
+			{
+				"__guid": "5c0ad1e0-0003-4b03-8003-000000000001",
+				"__version": 2,
+				"__Prefab": "{{OuterLoadPrefabPath}}",
+				"__PrefabInstancePatch": {
+					"AddedObjects": [],
+					"RemovedObjects": [],
+					"PropertyOverrides": [],
+					"MovedObjects": []
+				},
+				"__PrefabIdToInstanceId": {}
+			}
+			""" );
+		}
+		finally
+		{
+			LoadProbe.LoadLog = null;
+		}
+		using var scope = scene.Push();
+
+		// Asserted before any prefab lookup below, so only the level load can have built and loaded templates
+		var templateLoadsDuringSceneLoad = loadLog.Where( x => x.Scene is PrefabScene ).Select( x => x.Name ).ToArray();
+		var instanceLoadsDuringSceneLoad = loadLog.Count( x => x.Scene == scene );
+
+		var innerTemplate = SceneUtility.GetPrefabScene( ResourceLibrary.Get<PrefabFile>( InnerLoadPrefabPath ) );
+		var outerTemplate = SceneUtility.GetPrefabScene( ResourceLibrary.Get<PrefabFile>( OuterLoadPrefabPath ) );
+
+		var instanceProbes = scene.Components.GetAll<LoadProbe>( FindMode.EverythingInSelfAndDescendants ).ToArray();
+		var templateProbes = innerTemplate.Components.GetAll<LoadProbe>( FindMode.EverythingInSelfAndDescendants )
+			.Concat( outerTemplate.Components.GetAll<LoadProbe>( FindMode.EverythingInSelfAndDescendants ) )
+			.ToArray();
+
+		try
+		{
+			// Loading the level ran load callbacks only on the placed instance, never on the templates it built
+			Assert.AreEqual( 0, templateLoadsDuringSceneLoad.Length,
+				$"Prefab templates loaded during scene load: {string.Join( ", ", templateLoadsDuringSceneLoad )}" );
+			Assert.AreEqual( 2, instanceLoadsDuringSceneLoad );
+
+			// The outer root and its nested inner root each load exactly once
+			Assert.AreEqual( 2, instanceProbes.Length );
+			foreach ( var probe in instanceProbes )
+				Assert.AreEqual( 1, probe.LoadCount, $"{probe.GameObject.Name} should load once" );
+
+			// Inner template, outer template and the outer template's nested copy of inner
+			Assert.AreEqual( 3, templateProbes.Length );
+			foreach ( var probe in templateProbes )
+				Assert.AreEqual( 0, probe.LoadCount, $"Prefab template {probe.GameObject.Name} should not load" );
+		}
+		finally
+		{
+			foreach ( var probe in instanceProbes.Concat( templateProbes ) )
+				probe.Completion.TrySetResult();
+
+			scene.Destroy();
+		}
+	}
 }
 
 /// <summary>
@@ -97,8 +224,20 @@ public sealed class LoadProbe : Component
 	internal TaskCompletionSource Completion { get; } = new();
 	internal UnauthorizedAccessException Failure { get; } = new( "Rejected probe load" );
 
+	/// <summary>
+	/// How many times this component's load callback has run.
+	/// </summary>
+	internal int LoadCount { get; private set; }
+
+	/// <summary>
+	/// When set, every load callback records its object's name and the scene it ran in.
+	/// </summary>
+	internal static List<(string Name, Scene Scene)> LoadLog { get; set; }
+
 	protected override Task OnLoad()
 	{
+		LoadCount++;
+		LoadLog?.Add( (GameObject.Name, Scene) );
 		return FailImmediately ? System.Threading.Tasks.Task.FromException( Failure ) : Completion.Task;
 	}
 }

@@ -7,7 +7,7 @@
 <root class="@RootClasses">
 
 	<div @ref="MessageList" class="messages">
-		@foreach ( var entry in Entries )
+		@foreach ( var entry in VisibleEntries )
 		{
 			var fadeClass = !ShowInput && entry.TimeSinceAdded > MessageFadeTime ? "faded" : "";
 
@@ -25,6 +25,10 @@
 				@if ( entry.Channel == "party" && ShowChannelLabel )
 				{
 					<span class="channel-label">#menu.home.party</span>
+				}
+				@if ( !string.IsNullOrEmpty( entry.Icon ) )
+				{
+					<icon>@entry.Icon</icon>
 				}
 				<span class="text">@entry.Message</span>
 			</div>
@@ -46,11 +50,32 @@
 
 @code
 {
-	record ChatLine( string Name, string Message, long SteamId, RealTimeSince TimeSinceAdded, string ExtraClass = "", string Channel = "" );
+	record ChatLine( string Name, string Message, long SteamId, RealTimeSince TimeSinceAdded, string ExtraClass = "", string Channel = "", string Icon = "" );
 
 	Panel MessageList;
 	TextEntry InputBox;
 	readonly List<ChatLine> Entries = new();
+
+	/// <summary>
+	/// Leaves out anyone muted since they said it
+	/// </summary>
+	IEnumerable<ChatLine> VisibleEntries => Entries.Where( x => !IsMuted( x ) );
+
+	/// <summary>
+	/// Whether each sender's muted, worked out once a tick in <see cref="BuildHash"/> - most messages come from a few people
+	/// </summary>
+	readonly Dictionary<long, bool> SendersMuted = new();
+
+	bool IsMuted( ChatLine entry )
+	{
+		if ( entry.SteamId <= 0 ) return false;
+
+		if ( !SendersMuted.TryGetValue( entry.SteamId, out var muted ) )
+			SendersMuted[entry.SteamId] = muted = MenuUtility.IsChatMuted( entry.SteamId );
+
+		return muted;
+	}
+
 	bool WantsFocus;
 
 	/// <summary>
@@ -116,6 +141,19 @@
 		if ( string.IsNullOrWhiteSpace( text ) ) return;
 
 		Entries.Add( new ChatLine( icon, text, 0, 0, "system" ) );
+		TrimEntries();
+		StateHasChanged();
+		MessageList?.TryScrollToBottom();
+	}
+
+	/// <summary>
+	/// Add a notice from the engine - a server setting changed, say - with a material icon before it
+	/// </summary>
+	public void AddNotice( string icon, string text )
+	{
+		if ( string.IsNullOrWhiteSpace( text ) ) return;
+
+		Entries.Add( new ChatLine( "", text, 0, 0, "notice", Icon: icon ) );
 		TrimEntries();
 		StateHasChanged();
 		MessageList?.TryScrollToBottom();
@@ -226,7 +264,17 @@
 		// Rebuilt as each one's due to fade - by its own real time since it came in. Time.Now is the
 		// menu scene's clock, which stands still while a game's running, so a message that came in
 		// then (someone joining) never faded until something else rebuilt it
-		var faded = Entries.Count( x => x.TimeSinceAdded > MessageFadeTime );
-		return System.HashCode.Combine( ShowInput, InputPrefix, Entries.Count, faded );
+		// Mutes are checked again each time, as someone can be blocked on Steam at any time.
+		// Every tick, so no LINQ - its iterators allocate.
+		SendersMuted.Clear();
+
+		int faded = 0, visible = 0;
+		foreach ( var entry in Entries )
+		{
+			if ( entry.TimeSinceAdded > MessageFadeTime ) faded++;
+			if ( !IsMuted( entry ) ) visible++;
+		}
+
+		return System.HashCode.Combine( ShowInput, InputPrefix, Entries.Count, visible, faded );
 	}
 }

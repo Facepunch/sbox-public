@@ -45,7 +45,7 @@ internal static class FunctionGraph
 	internal static string TextureSocket( string id ) => "Texture_" + id;
 	internal static ShaderInput TextureArgument( GraphNode node ) => new( TextureSocket( node.Id ), 0 )
 	{
-		Label = node.TextureName, TextureInput = node,
+		Label = node.TextureName, TextureInput = node, TextureKind = NodeCatalog.ImageKind( node.Kind ),
 		Description = "Connect a Texture output or leave empty to use the function's image."
 	};
 

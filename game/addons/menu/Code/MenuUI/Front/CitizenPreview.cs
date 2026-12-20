@@ -373,8 +373,8 @@ public sealed class CitizenPreview : Panel
 
 	/// <summary>
 	/// Studio lighting, for them stood at the middle facing the camera: a white key light from in front, up and off to the
-	/// side, casting their shadows, and only a little flat light everywhere, so they keep their shape. The camera's
-	/// tonemapped as the avatar editor scene's (avatar.scene) is.
+	/// side, casting their shadows, only a little flat light everywhere, so they keep their shape, and a cubemap around them
+	/// for metal and anything shiny to reflect. The camera's tonemapped as the avatar editor scene's (avatar.scene) is.
 	/// </summary>
 	static void LightStudio( CameraComponent camera )
 	{
@@ -398,6 +398,11 @@ public sealed class CitizenPreview : Panel
 		key.LightColor = new Color( 1f, 0.97f, 0.92f ) * 1.7f;
 		key.SkyColor = Color.Black;
 		key.Shadows = true;
+
+		var envmap = new GameObject( true, "Envmap" ).AddComponent<EnvmapProbe>();
+		envmap.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+		envmap.Texture = Texture.Load( "textures/cubemaps/default2.vtex" );
+		envmap.Bounds = BBox.FromPositionAndSize( Vector3.Zero, 100000 );
 	}
 
 	/// <summary>

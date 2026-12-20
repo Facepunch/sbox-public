@@ -29,12 +29,34 @@ public static partial class Networking
 	/// <summary>
 	/// Dedicated servers for a specific game on the local network.
 	/// </summary>
-	public static Task<List<LobbyInformation>> QueryLanServers( string gameIdent, CancellationToken ct = default ) =>
-		QueryServers( gameIdent, null, new Dictionary<string, string>(), ct, lan: true );
+	public static async Task<List<LobbyInformation>> QueryLanServers( string gameIdent, CancellationToken ct = default )
+	{
+		// Steam is trusted to say when it's done looking, but nothing should wait on it forever
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource( ct );
+		cts.CancelAfter( TimeSpan.FromSeconds( 10 ) );
 
-	private static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false, bool includeOutdated = false )
+		return await QueryServers( gameIdent, null, new Dictionary<string, string>(), cts.Token, lan: true );
+	}
+
+	/// <summary>
+	/// The Workshop ids of the addons a server runs, comma separated. A lobby has them in its data; a dedicated
+	/// server is asked for its rules, since its listing has no room for them.
+	/// </summary>
+	internal static async Task<string> QueryServerAddons( LobbyInformation server )
+	{
+		if ( server.QueryPort == 0 )
+			return server.Get( "addons" );
+
+		return DedicatedServer.ReadAddons( await ServerList.QueryRules( server.QueryAddress, server.QueryPort ) );
+	}
+
+	/// <summary>
+	/// Dedicated servers. <paramref name="found"/> is called with all of them so far each time more have responded.
+	/// </summary>
+	internal static async Task<List<LobbyInformation>> QueryServers( string gameIdent, string mapIdent, IReadOnlyDictionary<string, string> filters, CancellationToken ct, bool lan = false, bool includeOutdated = false, Action<IReadOnlyList<LobbyInformation>> found = null )
 	{
 		var list = new List<LobbyInformation>();
+		var read = 0;
 
 		try
 		{
@@ -69,66 +91,79 @@ public static partial class Networking
 			if ( lan ) serverList.QueryLan();
 			else serverList.Query();
 
-			while ( serverList.IsQuerying )
+			// The servers that have responded since the last look
+			void ReadResponses()
 			{
-				if ( ct.IsCancellationRequested )
+				if ( read == serverList.Count ) return;
+
+				for ( ; read < serverList.Count; read++ )
 				{
-					// Stop waiting on the server list if the caller timed out/cancelled, return anything collected so far
-					return list;
+					var e = serverList[read];
+					var lobby = new LobbyInformation
+					{
+						LobbyId = e.SteamId,
+						OwnerId = e.SteamId,
+						Game = e.Game,
+						Name = e.Name,
+						Map = e.Map,
+						Members = e.Players,
+						MaxMembers = e.MaxPlayers,
+						Ping = e.Ping,
+						QueryAddress = e.QueryAddress,
+						QueryPort = e.QueryPort,
+						Data = new()
+					};
+
+					foreach ( var t in e.Tags )
+					{
+						if ( string.IsNullOrEmpty( t ) )
+							continue;
+
+						// On the first colon only - a map can be a mount:// path
+						var split = t.Split( ':', 2 );
+						if ( split.Length != 2 )
+							continue;
+
+						var key = split[0];
+						var value = split[1];
+
+						switch ( key )
+						{
+							case "mapident":
+								lobby.Map = value;
+								break;
+							case "gameident":
+								lobby.Game = value;
+								break;
+						}
+
+						lobby.Data.Add( key, value );
+					}
+
+					// Steam can truncate the tags before the protocol.
+					if ( includeOutdated && !lobby.Data.ContainsKey( "protocol" ) )
+						continue;
+
+					// Steam's own flag, not a tag - same key as a lobby's
+					lobby.Data["pw"] = e.HasPassword ? "1" : "0";
+
+					list.Add( lobby );
 				}
 
+				found?.Invoke( list );
+			}
+
+			while ( serverList.IsQuerying )
+			{
+				// Stop waiting on the server list if the caller timed out/cancelled, and return what's answered so far
+				if ( ct.IsCancellationRequested )
+					break;
+
+				ReadResponses();
 				await Task.Yield();
 			}
 
-			foreach ( var e in serverList )
-			{
-				var lobby = new LobbyInformation
-				{
-					LobbyId = e.SteamId,
-					OwnerId = e.SteamId,
-					Game = e.Game,
-					Name = e.Name,
-					Map = e.Map,
-					Members = e.Players,
-					MaxMembers = e.MaxPlayers,
-					Ping = e.Ping,
-					Data = new()
-				};
-
-				foreach ( var t in e.Tags )
-				{
-					if ( string.IsNullOrEmpty( t ) )
-						continue;
-
-					var split = t.Split( ':' );
-					if ( split.Length != 2 )
-						continue;
-
-					var key = split[0];
-					var value = split[1];
-
-					switch ( key )
-					{
-						case "mapident":
-							lobby.Map = value;
-							break;
-						case "gameident":
-							lobby.Game = value;
-							break;
-					}
-
-					lobby.Data.Add( key, value );
-				}
-
-				// Steam can truncate the tags before the protocol.
-				if ( includeOutdated && !lobby.Data.ContainsKey( "protocol" ) )
-					continue;
-
-				// Steam's own flag, not a tag - same key as a lobby's
-				lobby.Data["pw"] = e.HasPassword ? "1" : "0";
-
-				list.Add( lobby );
-			}
+			ReadResponses();
 		}
 		catch ( OperationCanceledException )
 		{

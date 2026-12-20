@@ -14,6 +14,8 @@ internal sealed class SnapshotSceneMount : IDisposable
 		Sandbox.Engine.GlobalContext.Current.FileMount = files;
 	}
 
+	public void SaveBlobs( string path, byte[] data ) => files.WriteAllBytes( path + "_d", data );
+
 	public void Save( string path, bool mounted = true )
 	{
 		var json = JsonSerializer.Serialize( new { GameObjects = Game.ActiveScene.CreateSceneFile().GameObjects } );
@@ -40,6 +42,81 @@ public class SnapshotTests
 {
 	[TestInitialize]
 	public void Init() => ThreadSafe.MarkMainThread();
+
+	[TestMethod]
+	public void MountedMeshJoin()
+	{
+		if ( !TestInit.NativePhysics )
+			Assert.Inconclusive( "Set SBOX_NETSIM_PHYSICS=1 to load mesh materials" );
+
+		using var sim = new NetSimulation();
+		using var mount = new SnapshotSceneMount();
+		const string path = "netsim/mesh.scene";
+		bool large = Environment.GetEnvironmentVariable( "SBOX_NETSIM_LARGE" ) == "1";
+		var ids = sim.As( sim.Host, () =>
+		{
+			var source = new PolygonMesh();
+			for ( int i = 0; i < (large ? 128 : 2); i++ )
+			{
+				source.AddFace( source.AddVertex( new Vector3( i, 0, 0 ) ),
+					source.AddVertex( new Vector3( i, 32, 0 ) ), source.AddVertex( new Vector3( i, 0, 32 ) ) );
+			}
+
+			string json;
+			byte[] data;
+			using ( var blobs = BlobDataSerializer.Capture() )
+			{
+				json = Json.ToNode( source ).ToJsonString();
+				data = blobs.ToByteArray();
+			}
+			var (canonicalId, payload) = BlobDataSerializer.ParseFile( data ).Single();
+			if ( !large )
+			{
+				// Older mounted scenes can have ids that weren't derived from the bytes.
+				var id = Guid.NewGuid();
+				data = BlobDataSerializer.PackBlobs( [new( id, 1, payload )] );
+				json = json.Replace( canonicalId.ToString(), id.ToString() );
+			}
+			mount.SaveBlobs( path, data );
+			var count = large ? 1 + 96 * 1024 * 1024 / data.Length : 2;
+			MeshComponent first = null, last = null;
+			using ( BlobDataSerializer.LoadFrom( path ) )
+			{
+				for ( int i = 0; i < count; i++ )
+				{
+					var component = new GameObject( false, $"Mesh {i}" ).Components.Create<MeshComponent>();
+					component.Collision = MeshComponent.CollisionType.None;
+					component.Mesh = Json.Deserialize<PolygonMesh>( json );
+					first ??= component;
+					last = component;
+				}
+			}
+			var before = sim.Host.SceneSystem.CaptureForDump().Materialize();
+			Console.WriteLine( $"Mounted {count} meshes of {data.Length} B, sent {before.BlobData?.Length ?? 0} B" );
+			if ( large ) SnapshotBenchmarks.MeasureCapture( sim, 11 );
+			Assert.IsTrue( before.BlobSources.Contains( path ) );
+			var original = BlobDataSerializer.ParseFile( before.BlobData );
+			Assert.IsFalse( original.ContainsKey( canonicalId ) );
+			if ( !large )
+			{
+				using var unmounted = new SnapshotSceneMount();
+				var fallback = sim.Host.SceneSystem.CaptureForDump().Materialize();
+				Assert.IsTrue( BlobDataSerializer.ParseFile( fallback.BlobData ).ContainsKey( canonicalId ) );
+			}
+			first.Mesh.SetVertexPosition( first.Mesh.VertexHandles.First(), new Vector3( 5, 6, 7 ) );
+			var after = sim.Host.SceneSystem.CaptureForDump().Materialize();
+			Assert.AreEqual( 1, BlobDataSerializer.ParseFile( after.BlobData ).Keys.Except( original.Keys ).Count() );
+			return (edited: first.GameObject.Id, unchanged: last.GameObject.Id);
+		} );
+		var client = sim.Join( 1000 );
+		sim.As( client, () =>
+		{
+			Vector3 Position( Guid guid ) => client.Scene.Directory.FindByGuid( guid )
+				.GetComponent<MeshComponent>( true ).Mesh.GetVertexPositions().First();
+			Assert.AreEqual( new Vector3( 5, 6, 7 ), Position( ids.edited ) );
+			Assert.AreEqual( Vector3.Zero, Position( ids.unchanged ) );
+		} );
+	}
 
 	[TestMethod]
 	public void WorkerKeepsLargeStringsAndIdsAsCaptured()

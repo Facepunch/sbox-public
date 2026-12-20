@@ -79,6 +79,20 @@ public sealed unsafe partial class Device : IDisposable
 	/// <summary>Whether a Vulkan loader is installed, without creating anything.</summary>
 	public static bool IsSupported => VkLoader.IsAvailable;
 
+	// The loader can be older than the API we request from the driver. Vulkan 1.0 has no version query.
+	internal static void CheckLoaderVersion( delegate* unmanaged< uint*, VkResult > enumerateVersion )
+	{
+		uint version = Bindings.Vk.ApiVersion10;
+		if ( enumerateVersion != null )
+		{
+			var result = enumerateVersion( &version );
+			if ( result != VkResult.Success ) throw new GpuException( "vkEnumerateInstanceVersion", result ) { Stage = "loader" };
+		}
+
+		if ( version < Bindings.Vk.ApiVersion12 )
+			throw new GpuException( $"The Vulkan loader is {Bindings.Vk.ApiMajor( version )}.{Bindings.Vk.ApiMinor( version )}. Borealis.Vulkan needs a Vulkan 1.2 or newer loader." ) { Stage = "loader", Call = "vkEnumerateInstanceVersion" };
+	}
+
 	Device( DeviceOptions options )
 	{
 		Profiler = options.Profiler;
@@ -90,6 +104,7 @@ public sealed unsafe partial class Device : IDisposable
 
 			if ( options.FailStartupForTests == "loader" ) throw new GpuException( "No Vulkan loader was found (simulated for a test)" );
 			VkGlobal.Load();
+			CheckLoaderVersion( VkGlobal.vkEnumerateInstanceVersion );
 		}
 		catch ( GpuException e )
 		{
@@ -103,10 +118,6 @@ public sealed unsafe partial class Device : IDisposable
 		crashDumpFolder = options.CrashDumpFolder;
 		WatchStaleHandles();
 		FramesInFlight = Math.Clamp( options.FramesInFlight, 1, 4 );
-
-		uint loaderVersion = Bindings.Vk.ApiVersion13;
-		if ( VkGlobal.vkEnumerateInstanceVersion != null ) VkGlobal.vkEnumerateInstanceVersion( &loaderVersion );
-		if ( loaderVersion < Bindings.Vk.ApiVersion13 ) throw new GpuException( $"The Vulkan loader is {Bindings.Vk.ApiMajor( loaderVersion )}.{Bindings.Vk.ApiMinor( loaderVersion )}; Borealis.Vulkan needs 1.3" ) { Stage = "loader", Call = "vkEnumerateInstanceVersion" };
 
 		// GPUPerfAPI must request extensions before instance creation.
 		var counterSelection = options.GpuCounters;
@@ -485,14 +496,35 @@ public sealed unsafe partial class Device : IDisposable
 
 	bool rejectAdapters;
 
+	/// <summary>Only rank a complete list. A layer can report fewer GPUs on the count query than on the fill.</summary>
+	internal static ReadOnlySpan<nint> EnumeratePhysicalDevices( nint instance, delegate* unmanaged< nint, uint*, nint*, VkResult > enumerate, Action<DeviceMessage> message = null )
+	{
+		uint count;
+		enumerate( instance, &count, null ).Check( "vkEnumeratePhysicalDevices" );
+		if ( count == 0 ) return [];
+
+		// Grow even if another count query would report the same size. Bound retries for a broken driver.
+		for ( int attempt = 0; attempt < 8; attempt++ )
+		{
+			var devices = new nint[count];
+			var written = count;
+			VkResult result;
+			fixed ( nint* p = devices ) result = enumerate( instance, &written, p );
+			if ( result == VkResult.Success ) return devices.AsSpan( 0, (int)written );
+			if ( result != VkResult.Incomplete ) throw new GpuException( "vkEnumeratePhysicalDevices", result );
+			if ( attempt == 0 )
+				message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Adapter", "Vulkan returned an incomplete GPU list. Retrying with more space." ) );
+			count *= 2;
+		}
+
+		throw new GpuException( "vkEnumeratePhysicalDevices", VkResult.Incomplete );
+	}
+
 	nint ChooseAdapter( string preferred, Func<nint, nint> selectRequired, out VkPhysicalDeviceProperties chosen )
 	{
 		using var timing = Enter( "Choose Adapter" );
 
-		uint count;
-		Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, null ).Check( "vkEnumeratePhysicalDevices" );
-		var devices = new nint[count];
-		fixed ( nint* p = devices ) Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, p ).Check( "vkEnumeratePhysicalDevices" );
+		var devices = EnumeratePhysicalDevices( Instance.Instance, Instance.vkEnumeratePhysicalDevices, message );
 
 		// An external runtime can require one device; then it's the only one considered
 		nint requiredDevice = 0;
@@ -559,7 +591,13 @@ public sealed unsafe partial class Device : IDisposable
 			}
 		}
 
-		if ( best != 0 ) return best;
+		if ( best != 0 )
+		{
+			if ( chosen.deviceType == 1 && requiredDevice == 0 )
+				message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Adapter",
+					$"Selected an integrated GPU. Vulkan reported {devices.Length} {(devices.Length == 1 ? "adapter" : "adapters")}.{rejected}" ) );
+			return best;
+		}
 
 		var reason = devices.Length == 0 ? "No GPU has a Vulkan driver"
 			: requiredDevice != 0 ? $"The required GPU does not support what Borealis.Vulkan needs.{rejected}"
@@ -706,7 +744,6 @@ public sealed unsafe partial class Device : IDisposable
 
 		foreach ( var f in v12 ) e12.values[f] = s12.values[f];
 		if ( !options.StorageBufferUpdateAfterBind ) e12.values[VkPhysicalDeviceVulkan12Features.DescriptorBindingStorageBufferUpdateAfterBind] = 0;
-		if ( options.BufferAddresses ) e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] = s12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress];
 
 		ReadOnlySpan<int> v13 =
 		[
@@ -740,6 +777,11 @@ public sealed unsafe partial class Device : IDisposable
 		{
 			if ( deviceExtensions.Contains( name ) && !extensions.Contains( name ) ) extensions.Add( name );
 		}
+
+		// NGX allocates addressable memory when it requests this extension. Enable the Vulkan 1.2 feature
+		// independently of the engine's optional tracking of its own buffer addresses.
+		if ( options.BufferAddresses || extensions.Contains( "VK_KHR_buffer_device_address" ) )
+			e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] = s12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress];
 
 		var fault = new VkPhysicalDeviceFaultFeaturesEXT { sType = VkStructureType.PhysicalDeviceFaultFeaturesExt };
 		if ( deviceExtensions.Contains( "VK_EXT_device_fault" ) )
@@ -899,7 +941,7 @@ public sealed unsafe partial class Device : IDisposable
 		Presentation = extensions.Contains( "VK_KHR_swapchain" );
 		faultReports = extensions.Contains( "VK_EXT_device_fault" );
 		AddressReports = extensions.Contains( "VK_EXT_device_address_binding_report" );
-		BufferAddresses = e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
+		BufferAddresses = options.BufferAddresses && e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
 		memoryBudget = extensions.Contains( "VK_EXT_memory_budget" );
 		calibrate = calibration is null ? null : calibrationKhr ? vk.vkGetCalibratedTimestampsKHR : vk.vkGetCalibratedTimestampsEXT;
 		timestampBits = (int)Math.Min( families[graphics].timestampValidBits, compute >= 0 ? families[compute].timestampValidBits : 64u );

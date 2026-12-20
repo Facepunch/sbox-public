@@ -114,7 +114,7 @@ internal interface IBatchedParticleSpriteRenderer : ISpriteRenderGroup
 		const float blurReciprocal = 0.02f;
 
 		var packedFogAndAlpha = SpriteData.PackFogAndAlphaCutout( this.FogStrength, 0.001f );
-		var depthFeather = DepthFeather;
+		var depthFeather = Opaque && !Additive ? 0f : DepthFeather;
 		var packedCameraFade = SpriteData.PackFadeRange( CameraFadeNear, CameraFadeFar );
 		var sizeFade = ApparentSizeFade;
 		var packedSizeFade = sizeFade.Max > sizeFade.Min && !Opaque ? SpriteData.PackFadeRange( sizeFade.Min, sizeFade.Max ) : 0u;

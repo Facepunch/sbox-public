@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Sandbox.Diagnostics;
 
 namespace EngineTests;
@@ -8,25 +9,26 @@ public class NativeLoggingTest
 	[TestMethod]
 	public void PartialLinesResumeAfterTheNewline()
 	{
-		Logging.GetLogger( "NativeLoggingTest" );
-		var previousConfig = NLog.LogManager.Configuration;
-		using var target = new NLog.Targets.MemoryTarget { Layout = "${message}" };
-		var config = new NLog.Config.LoggingConfiguration();
-		config.AddRuleForAllLevels( target );
-		NLog.LogManager.Configuration = config;
+		var messages = new List<string>();
+		void Capture( Sandbox.LogEvent e )
+		{
+			if ( e.Logger == "engine/NativeLoggingTest" ) messages.Add( e.Message );
+		}
+
+		Logging.OnEmitted += Capture;
 		try
 		{
 			Logging.PrintNative( 0, "NativeLoggingTest", "first\nsec" );
 			Logging.PrintNative( 0, "NativeLoggingTest", "ond" );
-			Assert.AreEqual( 1, target.Logs.Count );
+			Assert.AreEqual( 1, messages.Count );
 			Logging.PrintNative( 0, "NativeLoggingTest", " line\r\nthird\npar" );
 			Logging.PrintNative( 0, "NativeLoggingTest", "tial\n" );
 			Logging.PrintNative( 0, "NativeLoggingTest", "last\n" );
-			CollectionAssert.AreEqual( new[] { "first", "second line\r\nthird", "partial", "last" }, target.Logs.ToArray() );
+			CollectionAssert.AreEqual( new[] { "first", "second line\r\nthird", "partial", "last" }, messages.ToArray() );
 		}
 		finally
 		{
-			NLog.LogManager.Configuration = previousConfig;
+			Logging.OnEmitted -= Capture;
 		}
 	}
 }

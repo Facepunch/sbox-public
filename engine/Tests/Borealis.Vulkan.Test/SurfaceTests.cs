@@ -20,6 +20,48 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class SurfaceTests : GpuTest
 {
+	[TestMethod]
+	[TestCategory( "Slow" )]
+	public void SharedVaryingsReadMeshSemantics()
+	{
+		Compiler();
+		var folder = Directory.CreateTempSubdirectory( "shared-varyings-" ).FullName;
+		try
+		{
+			var module = Path.Combine( folder, "shared.shader" );
+			File.WriteAllText( Path.Combine( folder, "mesh.slangh" ), """
+				public struct SharedVaryings
+				{
+					public float4 Color : COLOR0; public float4 Blend : TEXCOORD4;
+					public float3 PropLighting : TEXCOORD5;
+				}
+				""" );
+			File.WriteAllText( module, """
+				import sbox.surface.v1;
+				#include "mesh.slangh"
+				public struct SharedSurface : ISurface
+				{
+					typealias Varyings = SharedVaryings;
+					float Scale = 1;
+					public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
+					{
+						o.Albedo = i.Varyings.PropLighting * i.Varyings.Color.rgb * i.Varyings.Blend.r * Scale;
+					}
+				}
+				""" );
+			var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
+			var compiler = new SlangCompiler( bin, [folder, Path.Combine( Core, "shaders" )] );
+			var generated = compiler.CompileSurface( module ).Generated;
+			StringAssert.Contains( generated, "v.Color = mesh.Color;" );
+			StringAssert.Contains( generated, "v.Blend = mesh.Blend;" );
+			StringAssert.Contains( generated, "v.PropLighting = mesh.PropLighting;" );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
 	const int Width = 256, Height = 160;
 
 	static string Core => ContentFiles.FindGame().Roots.FirstOrDefault();
@@ -716,6 +758,44 @@ public class SurfaceTests : GpuTest
 		finally
 		{
 			program.Dispose(); // Throws if a shared module is destroyed twice
+		}
+	}
+
+	[TestMethod]
+	public void ReplayFallbackOnlyBlocksOnceDrawn()
+	{
+		if ( !Device.Capabilities.PipelineLibraries ) Assert.Inconclusive( "Requires pipeline libraries" );
+		var rock = Compiler().CompileSurface( Path.Combine( Surfaces, "rock.shader" ) );
+		using var backend = new BackendDevice( Device );
+		backend.Surfaces.GenericDraws = true;
+		using var program = new SurfaceProgram( backend, rock );
+		var pass = program.Pass( ShaderPasses.Forward );
+		var vertex = BackendContext.GenericConstants( pass.Pass.Vertex, false, false, false );
+		var pixel = BackendContext.GenericConstants( pass.Pass.Pixel, false, false, false );
+		var request = new SurfacePipelineManifest.Request( pass, backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1,
+			null, null, 42, SurfaceRenderState.Opaque, false, false, false, false );
+		var info = program.Info( pass, request.Layout, request.Color, request.Depth, 1, vertex, pixel, request.State, false, false, false, false, generic: true );
+		if ( !Device.FastLinks( info ) ) Assert.Inconclusive( "Requires fast linking" );
+
+		var timeout = TimeSpan.FromSeconds( 60 );
+		Device.HoldBuilders = true;
+		try
+		{
+			program.Prewarm( [request] );
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => System.Threading.Volatile.Read( ref program.Prewarmed ) == 1, timeout ) );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+			for ( int i = 0; i < 2; i++ )
+			{
+				var draw = program.Pipeline( pass, request.Layout, request.Color, request.Depth, 1, vertex, pixel,
+					BackendContext.GenericKey( false, false, false ), request.State, generic: true );
+				Assert.IsFalse( draw.IsValid );
+				Assert.AreEqual( 1, Device.FallbackPartsPending );
+			}
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+			Assert.IsTrue( Device.WaitForPendingPipelines( timeout ) );
 		}
 	}
 

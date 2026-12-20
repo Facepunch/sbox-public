@@ -91,14 +91,17 @@ public static class ColorAdjustments
 		"return float4( Color.a > 0.0 ? Color.rgb / Color.a : float3( 0 ), Color.a );" )
 	{ Channels = "RGBA" };
 
-	/// <summary>Approximate the tint of a glowing object between 1000 and 40000 kelvin. White is balanced at 6500 K. Set emission intensity separately.</summary>
+	/// <summary>Approximate the tint of a glowing object up to 40000 kelvin. White is balanced at 6500 K. Below 1000 K the glow fades to black.</summary>
 	[ShaderNode( IsPure = true ), Category( "Color" ), Alias( "Color Temperature", "Kelvin" )]
 	public static ShaderFunction Blackbody() => new( 3, [new( "Kelvin", 1, "6500" ) { DragStep = 1 }],
 		"""
-		// Planck radiance ratios at 610, 550 and 460 nm, normalized to the strongest channel.
+		// Evaluate Planck ratios with negative exponents so cold inputs cannot overflow.
 		float3 c = 14387769.0 / float3( 610.0, 550.0, 460.0 );
-		float3 rgb = (exp( c / 6500.0 ) - 1.0) / (exp( c / clamp( Kelvin, 1000.0, 40000.0 ) ) - 1.0);
-		return rgb / max( rgb.r, max( rgb.g, rgb.b ) );
+		float3 falloff = exp( -c / clamp( Kelvin, 1.0, 40000.0 ) );
+		float3 rgb = (exp( c / 6500.0 ) - 1.0) * falloff / (1.0 - falloff);
+		// Stop normalizing below the red channel's radiance at 1000 K.
+		float floorRed = (exp( c.r / 6500.0 ) - 1.0) / (exp( c.r / 1000.0 ) - 1.0);
+		return rgb / max( floorRed, max( rgb.r, max( rgb.g, rgb.b ) ) );
 		""" );
 
 	/// <summary>Convert a wavelength in nanometers to an approximate linear RGB spectral color. Visible wavelengths are roughly 380 to 780 nm.</summary>

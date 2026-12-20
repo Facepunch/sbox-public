@@ -1038,7 +1038,7 @@ class LauncherWindow : Panel
 			await Task.Delay( 500 );
 			var unexpectedAssemblies = AppDomain.CurrentDomain.GetAssemblies()
 				.Select( assembly => assembly.GetName().Name )
-				.Where( name => Sandbox.Diagnostics.Logging.UseSimpleSink && name == "NLog" || name is "Sandbox.Engine" or "Sandbox.AppSystem" or "Sandbox.Tools" or "Sandbox.Services" or "Refit" or "protobuf-net" or "protobuf-net.Core" or "Sandbox.Compiling" or "Sandbox.Hotload" or "Borealis" or "Borealis.Backend" or "Borealis.Source2" or "Borealis.Slang" || name.StartsWith( "Microsoft.CodeAnalysis", StringComparison.Ordinal ) )
+				.Where( name => name is "Sandbox.Engine" or "Sandbox.AppSystem" or "Sandbox.Tools" or "Sandbox.Services" or "Refit" or "protobuf-net" or "protobuf-net.Core" or "Sandbox.Compiling" or "Sandbox.Hotload" or "Borealis" or "Borealis.Backend" or "Borealis.Source2" or "Borealis.Slang" || name.StartsWith( "Microsoft.CodeAnalysis", StringComparison.Ordinal ) )
 				.ToArray();
 			if ( unexpectedAssemblies.Length > 0 ) throw new Exception( $"Launcher loaded higher-tier assemblies: {string.Join( ", ", unexpectedAssemblies )}." );
 			using ( var process = System.Diagnostics.Process.GetCurrentProcess() )

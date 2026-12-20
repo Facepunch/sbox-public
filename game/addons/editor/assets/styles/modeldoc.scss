@@ -8,6 +8,8 @@
 	background-color: $ground;
 	color: $text;
 
+	.dialog-title, .section-title, .picker-title, .picker-section { font-family: Poppins; }
+
 	scrollbar
 	{
 		// Keep the bar pickable while faded out.
@@ -78,7 +80,7 @@
 		gap: 14px;
 		background-color: $surface;
 		border: 1px solid $line;
-		border-radius: 6px;
+		border-radius: $control-radius;
 
 		.dialog-title { font-size: 15px; font-weight: 600; }
 		.dialog-body { flex-direction: column; gap: 8px; min-height: 0; overflow-y: scroll; }
@@ -90,6 +92,9 @@
 		.dialog-buttons > .button { padding: 0 12px; }
 	}
 }
+
+// Menus open in windows of their own, outside .modeldoc
+.modeldoc-menu-heading, .diagnostics-title { font-family: Poppins; }
 
 @import "_modeldoc-nodes.scss";
 @import "_modeldoc-preview.scss";

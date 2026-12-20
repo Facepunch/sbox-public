@@ -315,6 +315,13 @@ public sealed partial class BackendDevice
 	/// </summary>
 	public bool CompilingStages => Passes.Compiling > 0 || (surfaces?.Compiling ?? 0) > 0 || LoadPipelinesPending;
 
+	/// <summary>Stages requested by draws, surface compiles and fallback parts, excluding optional pipeline warmup.</summary>
+	public bool CompilingSceneStages => Passes.CountCompiling( includeReplay: false ) > 0 || (surfaces?.Compiling ?? 0) > 0 || Gpu.FallbackPartsPending > 0;
+
+	/// <summary>Snapshot for diagnosing a slow content wait.</summary>
+	public string DescribeShaderWork() => $"passes={Passes.CountCompiling( includeReplay: false )}/{Passes.Compiling}, surfaces={surfaces?.Compiling ?? 0}, " +
+		$"queuing load={loadPipelines is { IsCompleted: false }}, {Gpu.DescribePipelineWork()}";
+
 	/// <summary>The time between the last two frames' starts, for the load budget.</summary>
 	void TimeFrame()
 	{

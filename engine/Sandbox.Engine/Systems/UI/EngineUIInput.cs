@@ -145,7 +145,7 @@ internal static class EngineUIInput
 			}
 		}
 
-		Game.InputContext.UpdateInputFromUI( mouseState, system.Input.Hovered, Panel.MouseCapture is not null, buttonState, system.CurrentFocus );
+		Game.InputContext.UpdateInputFromUI( mouseState, system.Input.Hovered, buttonState, system.CurrentFocus );
 	}
 
 	internal static void TickWorldInput( this UISystem system )

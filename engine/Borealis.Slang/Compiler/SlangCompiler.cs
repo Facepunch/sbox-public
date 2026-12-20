@@ -177,7 +177,7 @@ public sealed partial class SlangCompiler
 	/// defines and passes, the generated instance and GPU-driven files, the source rewrites, reflection. A change to the
 	/// generated text alone fails <c>GeneratedCodeNeedsAVersion</c> until <see cref="GeneratedFingerprint"/> is updated here too.
 	/// </summary>
-	public const int Version = 41;
+	public const int Version = 43;
 
 	/// <summary>The <see cref="Fingerprint"/> of the generated code <see cref="Version"/> was raised for.</summary>
 	internal const string GeneratedFingerprint = "1CCC8D1A34E59BB4";
@@ -323,7 +323,7 @@ public sealed partial class SlangCompiler
 	/// A file read set safe to add to from several compile threads at once; with <paramref name="keepTexts"/>, the texts read
 	/// too (what a pass's annotation macros are defined in).
 	/// </summary>
-	sealed class ReadFiles( string first, bool keepTexts = false )
+	sealed class ReadFiles( string first, bool keepTexts = false, string varyingType = null )
 	{
 		readonly HashSet<string> files = new( StringComparer.OrdinalIgnoreCase ) { first };
 		readonly StringBuilder texts = keepTexts ? new() : null;
@@ -333,7 +333,8 @@ public sealed partial class SlangCompiler
 			lock ( files )
 			{
 				files.Add( path );
-				texts?.Append( text ).Append( '\n' );
+				if ( texts is not null && (varyingType is null || text.Contains( varyingType, StringComparison.Ordinal )) )
+					texts.Append( text ).Append( '\n' );
 			}
 		}
 
@@ -675,7 +676,9 @@ public sealed partial class SlangCompiler
 		var directory = Path.GetDirectoryName( path );
 		var module = Path.GetFileNameWithoutExtension( path );
 
-		var read = new ReadFiles( path );
+		// A surface can declare its mesh semantics in a shared include. Only keep headers naming its varyings.
+		var type = material.VaryingsType;
+		var read = new ReadFiles( path, keepTexts: type is not null && type != "NoVaryings", varyingType: type );
 		var (layout, hooks, varyingFields) = await SlangWorkers.Run( () => Reflected( path, declaration, ShaderTier.Surface, read ), priority ).ConfigureAwait( false );
 		CheckHooks( path, material, hooks );
 
@@ -692,7 +695,7 @@ public sealed partial class SlangCompiler
 			Defines = defines,
 			Features = layout.Features,
 			VaryingFields = varyingFields,
-			MeshVaryings = stage ? [] : MaterialSource.MeshVaryings( declaration.Text, material.VaryingsType ),
+			MeshVaryings = stage ? [] : MaterialSource.MeshVaryings( declaration.Text + "\n" + read.Texts(), type ),
 			ClipDistances = material.ClipDistances,
 		};
 		var instance = InstanceFile( shape );
@@ -1053,7 +1056,7 @@ public sealed partial class SlangCompiler
 		// The pixel stage's own resources go in set 1, as vfx puts them, so the two stages' bindings never collide
 		if ( stage == StageKind.Pixel ) spirv = Spirv.MoveSet( spirv, 0, 1 );
 
-		using ( Zone( CompilePhase.Describe ) ) return StageReflection.Describe( stage, entry, spirv, request.ReflectionJson(), request.Annotations );
+		using ( Zone( CompilePhase.Describe ) ) return StageReflection.Describe( path, stage, entry, spirv, request.ReflectionJson(), request.Annotations );
 	}
 
 	/// <summary>

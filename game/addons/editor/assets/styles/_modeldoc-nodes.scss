@@ -11,9 +11,9 @@
 	.modeldoc-row.buttons { flex-wrap: wrap; }
 	.flatbutton { flex-shrink: 0; }
 
-	// Outliner
-	.modeldoc-outliner { flex-direction: column; width: 100%; height: 100%; padding: 4px; gap: 4px; }
-	.modeldoc-outliner .outliner-tree { background-color: $ground; border-radius: 6px; padding: 2px; }
+	// Outliner. Its bar is a toolbar row: a control's height and 3px either side.
+	.modeldoc-outliner { flex-direction: column; width: 100%; height: 100%; padding: 3px 4px 4px 4px; gap: 3px; }
+	.modeldoc-outliner .outliner-tree { background-color: $ground; border-radius: $control-radius; padding: 2px; }
 	.outliner-bar { gap: 2px; }
 	.outliner-tree { flex-grow: 1; min-height: 0; }
 	.outliner-tree .tree-icon { width: 16px; height: 16px; margin-right: 6px; flex-shrink: 0; background-size: contain; background-repeat: no-repeat; background-position: center; }
@@ -25,13 +25,21 @@
 
 	// Node editor
 	.modeldoc-node-editor { flex-direction: column; width: 100%; height: 100%; }
-	.modeldoc-node-header { flex-direction: row; align-items: center; flex-shrink: 0; gap: 6px; padding: 8px 8px 4px 8px; }
+	.modeldoc-node-header { flex-direction: row; align-items: center; flex-shrink: 0; gap: 6px; min-height: 30px; padding: 3px 8px; }
 	.modeldoc-node-header > .textentry, .modeldoc-node-header > .node-title { flex-grow: 1; min-width: 0; }
 	.modeldoc-node-header > .node-title { font-weight: 600; white-space: nowrap; overflow: hidden; }
 	.modeldoc-node-header > .node-type { flex-shrink: 0; color: rgba( $text-muted, 0.8 ); }
 	.node-canvas { flex-direction: column; flex-grow: 1; min-height: 0; padding: 8px; gap: 8px; overflow-y: scroll; }
 	.node-canvas > * { flex-shrink: 0; }
 	.node-canvas ControlSheet > .body { overflow: visible; }
+
+	// One gutter: the title, group headings, row labels and the edges of fields all start on the canvas edge,
+	// and fields end on it. The sheet's own insets would step each of them in by a different amount.
+	.node-canvas .controlgroup { padding: 0; }
+	.node-canvas .controlgroup > .header { min-height: $control-height; padding: 0; }
+	.node-canvas .controlgroup > .header > .lead { width: 150px; }
+	.node-canvas .controlgroup:first-child > .header { margin-top: 0; }
+	.node-canvas ControlSheetRow > .left, .node-canvas .property-row > .left { padding-left: 0; }
 
 	// Matches ControlSheetRow, which the sheet's own rows use.
 	.modeldoc-properties { flex-direction: column; gap: 6px; }
@@ -41,10 +49,39 @@
 	.property-row > .right { flex-direction: column; flex-grow: 1; flex-basis: 0; min-width: 0; gap: 3px; justify-content: center; }
 	.property-row > .right > .muted { min-height: $control-height; align-items: center; color: $text-faint; }
 
+	// Headed and folded like a property group, so the canvas has one kind of section
 	.modeldoc-foldout { flex-direction: column; }
-	.modeldoc-foldout > .foldout-header { flex-direction: row; align-items: center; gap: 4px; height: $control-height; cursor: pointer; color: $text-muted; }
-	.modeldoc-foldout > .foldout-header:hover { color: $text; }
-	.modeldoc-foldout > .foldout-header > .foldout-arrow { font-size: 16px; }
+	.modeldoc-foldout > .foldout-header
+	{
+		flex-direction: row;
+		align-items: center;
+		height: $control-height;
+		color: rgba( #c4c8cf, 0.6 );
+		font-family: Poppins;
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.5px;
+		cursor: pointer;
+
+		&:hover { color: $text; }
+		> .foldout-title { flex-shrink: 0; width: 150px; text-transform: uppercase; }
+		> .foldout-divider { flex-grow: 1; height: 1px; margin-right: 8px; background-color: #ffffff0d; }
+		> .foldout-arrow
+		{
+			flex-shrink: 0;
+			width: 19px;
+			height: 19px;
+			border-radius: 10px;
+			background-color: #0006;
+			font-size: 14px;
+			align-items: center;
+			justify-content: center;
+			text-align: center;
+		}
+	}
+	.modeldoc-foldout.open > .foldout-header { color: #c4c8cf; }
+	.modeldoc-foldout.open > .foldout-header:hover { color: $text; }
+	.modeldoc-foldout.open > .foldout-header > .foldout-divider { background-color: #ffffff1a; }
 	.modeldoc-foldout.open > .foldout-header > .foldout-arrow { transform: rotate( 90deg ); }
 	.modeldoc-foldout > .foldout-body { display: none; flex-direction: column; gap: 4px; padding-top: 4px; }
 	.modeldoc-foldout.open > .foldout-body { display: flex; }
@@ -67,7 +104,7 @@
 		align-items: center;
 		height: 24px;
 		padding: 0 2px 0 8px;
-		border-radius: 6px;
+		border-radius: $control-radius;
 		color: $text-muted;
 		cursor: pointer;
 
@@ -84,7 +121,7 @@
 		padding: 0 4px 0 8px;
 		background-color: $raised;
 		border: 1px solid transparent;
-		border-radius: 3px;
+		border-radius: $control-radius;
 		cursor: pointer;
 	}
 	.choice-dropdown:hover { background-color: $raised-hover; }

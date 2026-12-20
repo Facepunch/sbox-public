@@ -128,13 +128,12 @@ partial class VertexPaintTool
 					for ( int i = 0; i < blendCount + 1 && i < masks.Length; i++ )
 					{
 						var (maskId, maskVec, layerLabel) = masks[i];
-						var pixmap = CreateBlendPixmap( material, 42, maskVec );
 
 						var w = new BlendWidget
 						{
 							FixedWidth = size,
 							FixedHeight = size + BlendWidget.LabelHeight,
-							Pixmap = CreateBlendPixmap( tool.Tool.ActiveMaterial, size, maskVec ),
+							Pixmap = CreateBlendPixmap( material, size, maskVec ),
 							Selected = i == 1,
 							Label = layerLabel
 						};
@@ -264,7 +263,8 @@ partial class VertexPaintTool
 			if ( material.Flags.GetInt( "VertexPaintUI3Layer" ) == 1 ) return 2;
 			if ( material.Flags.GetInt( "VertexPaintUI2Layer" ) == 1 ) return 1;
 
-			return 0;
+			// Older compiled blend materials have the feature but predate the paint UI attributes.
+			return material.GetFeature( "F_MULTIBLEND" ).Clamp( 0, 3 );
 		}
 
 		void UpdateModeVisibility( PaintMode mode )

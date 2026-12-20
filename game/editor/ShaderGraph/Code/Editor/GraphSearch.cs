@@ -11,43 +11,54 @@ namespace Editor.ShaderGraph;
 /// <summary>Keep focus on the query and reuse one screen of result buttons as the user scrolls.</summary>
 internal sealed class GraphSearch : UI.TextEntry
 {
-	internal sealed record Result( string Title, string Icon, string Detail, string Help, Action Choose );
+	internal sealed record Result( string Title, string Icon, string Detail, string Help, Action Choose, bool Navigate = false );
+	internal enum Mode { None, Parameters, Categories }
 
 	private const int RowHeight = 27, VisibleRows = 14;
 	private readonly GraphPopup popup;
 	private readonly PopupRows<Result> list;
 	private readonly UI.Label empty;
 	private readonly UI.ButtonGroup modes;
+	private readonly Mode mode;
 	private readonly Func<string, bool, IEnumerable<Result>> filter;
 	private List<Result> matches;
 	private int selected;
 
-	internal GraphSearch( GraphPopup popup, string placeholder, Func<string, bool, IEnumerable<Result>> filter, bool parameters = false, string emptyMessage = "No matching nodes" )
+	internal GraphSearch( GraphPopup popup, string placeholder, Func<string, bool, IEnumerable<Result>> filter, Mode mode = Mode.None, string emptyMessage = "No matching nodes" )
 	{
 		this.popup = popup;
 		this.filter = filter;
+		this.mode = mode;
 		popup.AddClass( "dropdown graph-search" );
 		popup.AddChild( this );
 		Icon = "search";
 		Placeholder = placeholder;
 		Style.BackgroundColor = Color.FromBytes( 20, 23, 24 );
 		Style.MarginBottom = 6;
-		if ( parameters )
+		if ( mode != Mode.None )
 		{
+			const string key = "ShaderGraph.BrowseFolders";
+			bool categories = mode == Mode.Categories;
 			modes = popup.AddChild<UI.ButtonGroup>();
 			modes.Style.MarginBottom = 6;
 			modes.AddButton( "All nodes", null ).Value = false;
-			modes.AddButton( "Parameters", null ).Value = true;
-			modes.SelectedButton = modes.Children.First();
-			modes.Tooltip = "Press Tab to switch between nodes and parameters.";
-			modes.ValueChanged = _ => { Refresh( Text ); Focus(); };
+			modes.AddButton( categories ? "Folders" : "Parameters", null ).Value = true;
+			modes.SelectedButton = categories && EditorCookie.Get( key, true ) ? modes.Children.Last() : modes.Children.First();
+			modes.Tooltip = categories ? "Press Tab to switch views. Typing searches all folders." : "Press Tab to switch between nodes and parameters.";
+			modes.ValueChanged = _ =>
+			{
+				if ( categories ) EditorCookie.Set( key, modes.Value is true );
+				Refresh( Text );
+				Focus();
+			};
 		}
 
 		matches = filter( "", false ).ToList();
 		list = popup.AddChild( new PopupRows<Result>( matches, VisibleRows, RowHeight, "row", Bind, Choose ) );
 		empty = list.Add.Label( emptyMessage, "empty" );
 		OnTextEdited = Refresh;
-		SelectFirst();
+		if ( modes?.Value is true ) Refresh( "" );
+		else SelectFirst();
 		Focus();
 	}
 
@@ -69,7 +80,7 @@ internal sealed class GraphSearch : UI.TextEntry
 	private void SelectFirst()
 	{
 		selected = 0;
-		if ( modes != null ) empty.Text = modes.Value is true ? "No matching parameters" : "No matching nodes";
+		if ( mode == Mode.Parameters ) empty.Text = modes.Value is true ? "No matching parameters" : "No matching nodes";
 		empty.Style.Display = matches.Count == 0 ? DisplayMode.Flex : DisplayMode.None;
 		list.Highlight( selected );
 	}
@@ -77,6 +88,13 @@ internal sealed class GraphSearch : UI.TextEntry
 	private void Choose( Result item )
 	{
 		if ( !popup.IsValid || item == null || !matches.Contains( item ) ) return;
+		if ( item.Navigate )
+		{
+			item.Choose();
+			Refresh( Text );
+			Focus();
+			return;
+		}
 		popup.Delete();
 		item.Choose();
 	}

@@ -341,7 +341,11 @@ public partial struct MeshTraceRequest
 		return t;
 	}
 
-	internal static unsafe MeshTraceRequest From( PhysicsTrace.Request request, SceneWorld targetWorld, int cullMode )
+	/// <param name="request">The physics trace to mirror.</param>
+	/// <param name="targetWorld">The scene world to trace against.</param>
+	/// <param name="cullMode">Triangle culling mode.</param>
+	/// <param name="tagBits">The bits of the request's rule masks. Mesh traces only filter by tag list, so masked tags are added to the lists.</param>
+	internal static unsafe MeshTraceRequest From( PhysicsTrace.Request request, SceneWorld targetWorld, int cullMode, CollisionTagBits tagBits )
 	{
 		MeshTraceInput meshTraceRequest = new();
 		meshTraceRequest.start = request.StartPos;
@@ -355,7 +359,29 @@ public partial struct MeshTraceRequest
 			meshTraceRequest.tagExclude[i] = request.TagExclude[i];
 		}
 
+		if ( tagBits is not null )
+		{
+			AppendMaskTags( meshTraceRequest.tagAny, request.RuleAnyMask, tagBits );
+			AppendMaskTags( meshTraceRequest.tagExclude, request.RuleExcludeMask, tagBits );
+		}
+
 		return new MeshTraceRequest { request = meshTraceRequest, targetWorld = targetWorld };
+	}
+
+	/// <summary>
+	/// Fill the free slots of an 8-entry tag list with the tags of a rule mask, dropping any that don't fit.
+	/// </summary>
+	static unsafe void AppendMaskTags( uint* list, ulong mask, CollisionTagBits tagBits )
+	{
+		int slot = 0;
+		while ( slot < 8 && list[slot] != 0 ) slot++;
+
+		while ( mask != 0 && slot < 8 )
+		{
+			int bit = System.Numerics.BitOperations.TrailingZeroCount( mask );
+			mask &= mask - 1;
+			list[slot++] = tagBits.GetToken( bit );
+		}
 	}
 
 	public struct Result

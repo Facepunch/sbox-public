@@ -146,6 +146,8 @@ internal partial class NetworkSystem
 			{
 				LaunchArguments.Map = msg.Map;
 
+				// The package installer needs the host revision before it asks Steam for an update.
+				WorkshopGameVersion = msg.GameWorkshopId != 0 ? msg.GameWorkshopVersion : 0;
 				bool success = await IGameInstanceDll.Current.LoadGamePackageAsync( msg.GamePackage, flags, default );
 				if ( !IsLoadingServerInfo() ) return;
 				if ( !success )
@@ -156,7 +158,9 @@ internal partial class NetworkSystem
 				}
 
 				// The game is loaded during the handshake, independently of the session's map and addon requirements.
-				if ( msg.GameWorkshopId != 0 && Application.GamePackage is not LocalPackage )
+				if ( Application.GamePackage is LocalPackage )
+					WorkshopGameVersion = 0;
+				else if ( msg.GameWorkshopId != 0 )
 				{
 					if ( Application.GamePackage?.WorkshopId != msg.GameWorkshopId )
 					{
@@ -164,8 +168,6 @@ internal partial class NetworkSystem
 						Networking.Disconnect();
 						return;
 					}
-
-					WorkshopGameVersion = msg.GameWorkshopVersion;
 				}
 			}
 		}

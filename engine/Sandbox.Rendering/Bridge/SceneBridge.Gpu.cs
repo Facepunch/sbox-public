@@ -407,7 +407,7 @@ internal sealed partial class SceneBridge
 		var displayViewport = PixelViewport( camera, size, fullTarget );
 		state = destination is null ? StateFor( camera, setup.ViewHash ) : CaptureStateFor( camera, setup.ViewHash, destination, null, directCapture: false );
 		var upscaler = upscale ? state.GpuUpscaler ??= new BorealisVulkanUpscaler( backend ) : null;
-		var upscaling = upscaler?.Begin( display, allowed: true, temporalAllowed: !camera.DisableAntiAliasing ) ?? false;
+		var upscaling = upscaler?.Begin( display, camera.ClearFlags, temporalAllowed: !camera.DisableAntiAliasing && !camera.Ortho ) ?? false;
 		upscaler?.Track( setup.Transform?.Position ?? camera.Position, setup.Transform?.Rotation ?? camera.Rotation, camera.World );
 		if ( camera.DisableAntiAliasing ) samples = 1;
 		if ( upscaling )
@@ -633,7 +633,7 @@ internal sealed partial class SceneBridge
 		// Native's frustum: a horizontal field of view; the upscalers take the vertical one
 		var aspect = view.Viewport.Height > 0 ? view.Viewport.Width / view.Viewport.Height : 1.0f;
 		var verticalFov = 2.0f * MathF.Atan( MathF.Tan( view.FieldOfView.DegreeToRadian() * 0.5f ) / aspect );
-		upscaler.Upscale( frame, gpuView, displayViewport, constants, view.ZNear, verticalFov );
+		upscaler.Upscale( frame, gpuView, displayViewport, constants, view.ZNear, view.ZFar, verticalFov );
 	}
 
 	readonly record struct CaptureOutput( CameraState State, GpuTexture Color, GpuTexture Depth );

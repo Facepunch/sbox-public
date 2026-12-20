@@ -288,6 +288,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	internal static int UnseenRenderWaitFrames { get; set; } = 8;
 
 	const int ContentWaitLimitSeconds = 60;
+	const int PipelineWarmupSeconds = 3;
 
 	/// <summary>
 	/// Waits behind the loading screen for models, textures and pipelines requested by the scene.
@@ -300,11 +301,17 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var deadline = TimeSpan.FromSeconds( ContentWaitLimitSeconds );
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var made = false;
+		var reported = false;
 		var rendersAt = 0;
 		ulong madeFrame = 0;
 		while ( scene.IsValid )
 		{
-			if ( services.LoadingModels || services.CompilingShaders )
+			var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime( start );
+			// A previous run's shaders and common dispatches may never be used by this scene.
+			// Keep waiting for requested stages, fallbacks and draws even after the warmup budget expires.
+			var compiling = elapsed.TotalSeconds < PipelineWarmupSeconds ? services.CompilingShaders
+				: services.CompilingSceneStages || services.Gpu.DeferredPipelines.Pending > 0;
+			if ( services.LoadingModels || compiling )
 			{
 				made = false;
 			}
@@ -322,10 +329,15 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				if ( rendered && !services.StreamingTextures ) break;
 			}
 
-			if ( System.Diagnostics.Stopwatch.GetElapsedTime( start ) >= deadline )
+			if ( elapsed >= deadline )
 			{
-				Log.Warning( $"Borealis content wait exceeded {ContentWaitLimitSeconds} seconds (LoadingModels: {services.LoadingModels}, CompilingShaders: {services.CompilingShaders}, StreamingTextures: {services.StreamingTextures})." );
+				Log.Warning( $"Borealis content wait exceeded {ContentWaitLimitSeconds} seconds (models={services.LoadingModels}, textures={services.StreamingTextures}, {services.DescribeShaderWork()})." );
 				break;
+			}
+			if ( !reported && elapsed.TotalSeconds >= 5 )
+			{
+				reported = true;
+				Log.Info( $"Borealis content still loading (models={services.LoadingModels}, textures={services.StreamingTextures}, {services.DescribeShaderWork()})." );
 			}
 
 			await FrameStartWaiters.Next();
@@ -394,7 +406,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		long seen = -1;
 		return () => (RenderBackend.Default as BorealisVulkanRenderBackend)?.services is { } services
-			&& StillMaking( services.LoadingModels, services.CompilingStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
+			&& StillMaking( services.LoadingModels, services.CompilingSceneStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
 	}
 
 	/// <summary>
@@ -533,20 +545,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		gpu.SetAnisotropyLimit( ConVarSystem.GetFloat( "r_max_anisotropy", 4, true ) );
 	}
 
-	int textureSizeChanges = -1;
+	[ConVar( "r_texture_stream_max_resolution", Help = "Largest side of the finest mip streamed textures may hold. -1 for any." )]
+	internal static int TextureMaxResolution { get; set; } = -1;
 
-	/// <summary>
-	/// The largest side streamed textures' mips may have: native's <c>r_texture_stream_max_resolution</c> (-1 for any), which the
-	/// texture quality profiles set; read again when a convar changed, before anything records in the frame.
-	/// </summary>
-	void LimitTextureSize()
-	{
-		var changes = ConVarSystem.Changes;
-		if ( changes == textureSizeChanges ) return;
-		textureSizeChanges = changes;
-		var side = ConVarSystem.GetFloat( "r_texture_stream_max_resolution", -1, true );
-		services.TextureMaxSide = side >= 1 ? (int)side : 0;
-	}
+	void LimitTextureSize() => services.TextureMaxSide = TextureMaxResolution;
 
 	float mipBias;
 	ulong mipBiasFrame;
@@ -1693,7 +1695,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	(TextureHandle Handle, ImageLayout? ViewLayout) ReadSourceOf( Texture texture )
 	{
-		if ( texture.DrawnByView && RenderedInto?.Invoke( this, texture ) is BackendTexture rendered )
+		if ( (texture.DrawnByView || texture.Depth == 6) && RenderedInto?.Invoke( this, texture ) is BackendTexture rendered )
 			return (rendered.Handle, rendered.Layout);
 
 		return (TextureOf( texture ), null);

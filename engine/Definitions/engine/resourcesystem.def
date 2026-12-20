@@ -42,6 +42,7 @@ native accessor g_pResourceSystem as NativeEngine.g_pResourceSystem
 	}
 
 	bool ResolvePathToGuid( string path, out Guid guid );
+	bool GetOrCreateGuid( string path, out Guid guid );
 	inline string ResolvePackagePath( Guid guid, string hint )
 	{
 		CUtlString path;

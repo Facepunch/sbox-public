@@ -11,7 +11,7 @@ internal readonly record struct FrameRateLimit( double FramesPerSecond, string S
 	{
 		var settings = RenderSettings.Instance;
 		var limit = new FrameRateLimit( settings.MaxFrameRate, "fps_max" );
-		if ( Game.IsMainMenuVisible ) limit = limit.Tighten( settings.MaxFrameRateMenu, "fps_max_menu" );
+		if ( Game.IsMainMenuVisible || Game.IsOnMenu ) limit = limit.Tighten( settings.MaxFrameRateMenu, "fps_max_menu" );
 		if ( !appActive ) limit = limit.Tighten( settings.MaxFrameRateInactive, "fps_max_inactive" );
 		// Running ahead of the refresh rate just stalls the main thread on presentation.
 		if ( vsync ) limit = limit.Tighten( refreshRate, "vsync" );

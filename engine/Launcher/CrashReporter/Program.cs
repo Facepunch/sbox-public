@@ -19,11 +19,13 @@ class Program
 		var dsn = envelope.TryGetDsn();
 		var eventId = envelope.TryGetEventId();
 
-		// Attach NVIDIA Aftermath GPU crash dump files if available
-		AttachAftermathFiles( envelope );
-
-		// Attach the VK_EXT_device_fault vendor blob (AMD) if available
-		AttachDeviceFaultFile( envelope );
+		var sentryEvent = envelope.TryGetEvent()?.TryParseAsJson();
+		var tags = sentryEvent?["tags"] as System.Text.Json.Nodes.JsonObject;
+		if ( GpuDumpFolder( envelope.FilePath, tags?["launch_guid"]?.ToString() ) is { } dumpFolder )
+		{
+			AttachAftermathFiles( envelope, dumpFolder );
+			AttachDeviceFaultFile( envelope, dumpFolder );
+		}
 
 		// Attach the crashing process's log if available
 		AttachLatestLog( envelope );
@@ -46,8 +48,6 @@ class Program
 		}
 
 		// Submit to our own API
-		var sentryEvent = envelope.TryGetEvent()?.TryParseAsJson();
-		var tags = sentryEvent?["tags"];
 		var processName = sentryEvent?["contexts"]?["process"]?["name"]?.GetValue<string>();
 
 		var shutdownCrash = tags?["shutdown_crash"]?.GetValue<string>() == "true";
@@ -89,26 +89,29 @@ class Program
 		return 0;
 	}
 
+	// A recent dump may belong to another running game or the previous launch.
+	static string? GpuDumpFolder( string? envelopePath, string? launchId )
+	{
+		if ( string.IsNullOrEmpty( envelopePath ) || !Guid.TryParseExact( launchId, "N", out var launch ) )
+			return null;
+
+		var root = FindGameRoot( envelopePath );
+		return root is null ? null : Path.Combine( root, ".source2", "gpu-dumps", launch.ToString( "N" ) );
+	}
+
 	/// <summary>
 	/// Looks for the most recent NVIDIA Aftermath GPU crash dump files and attaches them to the envelope.
-	/// Files are located in game/aftermath_dumps/ and include:
+	/// Files in this launch's aftermath_dumps directory include:
 	/// - *.nv-gpudmp - The GPU crash dump file
 	/// - *.nv-gpudmp.json - The decoded JSON representation
 	/// - *.nvdbg - Shader debug info files
 	/// - *.spv - SPIR-V shader binaries
 	/// </summary>
-	static void AttachAftermathFiles( Envelope envelope )
+	static void AttachAftermathFiles( Envelope envelope, string dumpFolder )
 	{
 		try
 		{
-			var envelopePath = envelope.FilePath;
-			if ( string.IsNullOrEmpty( envelopePath ) )
-				return;
-
-			// Walk upward to find the game directory that holds aftermath_dumps and the game executable
-			var gameDir = FindGameRoot( envelopePath, "aftermath_dumps" );
-
-			var aftermathDir = Path.Combine( gameDir ?? string.Empty, "aftermath_dumps" );
+			var aftermathDir = Path.Combine( dumpFolder, "aftermath_dumps" );
 			if ( !Directory.Exists( aftermathDir ) )
 			{
 				Console.WriteLine( $"No aftermath_dumps directory found at {aftermathDir}" );
@@ -191,16 +194,11 @@ class Program
 	/// <summary>
 	/// Attaches the most recent gpu_crash_dumps/device_fault_*.bin, which only the GPU vendor can decode.
 	/// </summary>
-	static void AttachDeviceFaultFile( Envelope envelope )
+	static void AttachDeviceFaultFile( Envelope envelope, string dumpFolder )
 	{
 		try
 		{
-			var envelopePath = envelope.FilePath;
-			if ( string.IsNullOrEmpty( envelopePath ) )
-				return;
-
-			var gameDir = FindGameRoot( envelopePath, "gpu_crash_dumps" );
-			var dumpDir = Path.Combine( gameDir ?? string.Empty, "gpu_crash_dumps" );
+			var dumpDir = Path.Combine( dumpFolder, "gpu_crash_dumps" );
 			if ( !Directory.Exists( dumpDir ) )
 				return;
 

@@ -245,24 +245,9 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		if ( !targetEdge.IsValid() )
 			return false;
 
-		var modifiers = Gizmo.KeyboardModifiers;
-		var shift = modifiers.HasFlag( KeyboardModifiers.Shift );
-		var ctrl = modifiers.HasFlag( KeyboardModifiers.Ctrl );
-
-		if ( shift && !ctrl )
-		{
-			var start = Selection.OfType<MeshEdge>().LastOrDefault( edge =>
-				IsSelectableElement( edge ) && edge.Component == targetEdge.Component && !edge.Equals( targetEdge ) );
-			if ( start.IsValid() && FindShortestEdgePath( start, targetEdge ) is { Count: > 0 } path )
-			{
-				ApplyElementSelection( path.Cast<IMeshElement>(), modifiers, "Select Edge Path" );
-				return true;
-			}
-		}
-
 		targetEdge.Component.Mesh.FindEdgeLoopForEdges( [targetEdge.Handle], out var loopEdges );
 		ApplyElementSelection( loopEdges.Select( edge => (IMeshElement)new MeshEdge( targetEdge.Component, edge ) ),
-			modifiers, "Select Edge Loop" );
+			Gizmo.KeyboardModifiers, "Select Edge Loop" );
 		return true;
 	}
 
@@ -483,6 +468,8 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		}
 
 		CalculateSelectionVertices();
+		if ( delta != Vector3.Zero )
+			NudgeVertices( delta );
 
 		return connectingFaces;
 	}

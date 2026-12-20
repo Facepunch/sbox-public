@@ -110,7 +110,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		{
 			var field = layout.Fields[f];
 			if ( !field.IsTexture || !Fills( field, variable ) ) continue;
-			var own = File is { } file && Lookup( field, file.Textures, out _ ) is { } path && textureLoader?.Invoke( variable, path ) is { } loaded && Takes( field, loaded ) ? loaded : null;
+			var own = File is { } file && Lookup( layout, field, file.Textures, out _ ) is { } path && textureLoader?.Invoke( variable, path ) is { } loaded && Takes( field, loaded ) ? loaded : null;
 			SetTexture( field.Offset, own ?? (field.Kind == MaterialFieldKind.Texture2D ? unsetFill : null), field.Srgb );
 		}
 	}
@@ -277,7 +277,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 			return field.Source is null || !IsSource( variable );
 		}
 
-		return field.IsTexture && field.Source is null && Numbered( field, variable );
+		return field.IsTexture && field.Source is null && Numbered( layout, field, variable );
 	}
 
 	/// <summary>Whether a field's <c>[Source]</c> is <paramref name="variable"/>.</summary>
@@ -292,7 +292,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	}
 
 	/// <summary>Matches numbered texture variables such as <c>g_tColor2</c> to the field for <c>g_tColor</c>.</summary>
-	static bool Numbered( MaterialField field, string variable )
+	static bool Numbered( Borealis.Slang.MaterialLayout layout, MaterialField field, string variable )
 	{
 		// g_t + the name, the first of its names
 		var stem = Names( field )[0];
@@ -300,6 +300,15 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		for ( int i = stem.Length; i < variable.Length; i++ )
 		{
 			if ( !char.IsAsciiDigit( variable[i] ) ) return false;
+		}
+
+		// A second texture (WorldVertexTransition's Color2) owns its binding. Only use
+		// the legacy numbered alias when the surface has no field for that name.
+		foreach ( var other in layout.Fields )
+		{
+			if ( other.IsTexture && (string.Equals( other.Source, variable, StringComparison.OrdinalIgnoreCase )
+				|| string.Equals( Names( other )[0], variable, StringComparison.OrdinalIgnoreCase )) )
+				return false;
 		}
 
 		return true;
@@ -387,7 +396,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		{
 			if ( field.IsTexture )
 			{
-				if ( Lookup( field, file.Textures, out var variable ) is { } texture && loadTexture( variable, texture ) is { } loaded && Takes( field, loaded ) ) SetTexture( field.Offset, loaded, field.Srgb );
+				if ( Lookup( layout, field, file.Textures, out var variable ) is { } texture && loadTexture( variable, texture ) is { } loaded && Takes( field, loaded ) ) SetTexture( field.Offset, loaded, field.Srgb );
 				else if ( reload && GetTexture( field.Offset ) is not null ) SetTexture( field.Offset, null, field.Srgb );
 				continue;
 			}
@@ -518,12 +527,12 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	{
 		foreach ( var field in layout.Fields )
 		{
-			if ( field.IsTexture && Lookup( field, file.Textures, out _ ) is { } texture ) yield return texture;
+			if ( field.IsTexture && Lookup( layout, field, file.Textures, out _ ) is { } texture ) yield return texture;
 		}
 	}
 
 	// The texture a field takes from a file's textures, with the variable that names it
-	static string Lookup( MaterialField field, IReadOnlyDictionary<string, string> textures, out string variable )
+	static string Lookup( Borealis.Slang.MaterialLayout layout, MaterialField field, IReadOnlyDictionary<string, string> textures, out string variable )
 	{
 		variable = field.Source;
 		if ( variable is not null ) return textures.TryGetValue( variable, out var named ) ? named : null;
@@ -537,7 +546,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		foreach ( var (numbered, texture) in textures )
 		{
 			variable = numbered;
-			if ( Numbered( field, numbered ) ) return texture;
+			if ( Numbered( layout, field, numbered ) ) return texture;
 		}
 
 		variable = null;

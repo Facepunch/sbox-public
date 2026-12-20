@@ -34,6 +34,11 @@ public sealed class PanelStyle : Styles
 	}
 	internal bool IsDirty => isDirty;
 
+	/// <summary>
+	/// The animation runs on <see cref="Final"/>, so that's what needs resetting.
+	/// </summary>
+	internal override void OnAnimationReset() => Final?.ResetAnimation();
+
 	internal PanelStyle( Panel panel )
 	{
 		this.panel = panel;

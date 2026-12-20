@@ -182,7 +182,22 @@ Use **Boolean** for a material checkbox or constant mask. Connect it to **Select
 
 Choose **Advanced** under Shading Model for subsurface masking, RGB transmission, a tangent-space bent normal and a second specular lobe. Connect the channels you need. Unconnected extensions do not add lighting code.
 
-**Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Arguments and the return type can be `float`, `float2`, `float3` or `float4`. The signature defines the sockets. For example, `float3 Tint( float2 UV, float Amount ) { return float3( UV, Amount ); }` uses mesh UVs by default. Disconnect a wired input before removing it. Click outside the field to apply.
+**Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
+
+Return `float`, `float2`, `float3` or `float4` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
+
+```hlsl
+void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask )
+{
+    Mask = step( 0.5, frac( UV.x * Scale ) );
+    if ( Flip ) Mask = 1.0 - Mask;
+    Color = float3( UV, Mask );
+}
+```
+
+Inputs accept the same numeric types plus `bool`, `Texture2D`, `TextureCube`, `Texture3D` and `Texture2DArray`. An unwired `float2 UV` uses mesh UVs. A zero mask means false. Connect a matching **Texture** output to pass the resource directly.
+
+Custom Slang reads the source texture in previews. Material image processors run when the texture is built. For a matching preview of an inverted sample, set **Processor** to **None** and use `1.0 - sampleColor` in the function, or pass the texture node's sampled **Result** into a `float4` input.
 
 **Texture Array** samples a 2D array using UV coordinates and a zero-based **Slice**. Each reference can choose its own coordinates and slice. Supply the array by its render attribute name at runtime.
 

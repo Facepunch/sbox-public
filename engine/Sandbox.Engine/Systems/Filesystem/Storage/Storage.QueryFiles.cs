@@ -35,7 +35,13 @@ public static partial class Storage
 		try
 		{
 			if ( !SteamNative.Workshop.StartQuery( id, json, cursor ) ) return null;
-			return await completion.Task.WaitAsync( token ).ConfigureAwait( false );
+			return await completion.Task.WaitAsync( TimeSpan.FromSeconds( 20 ), token ).ConfigureAwait( false );
+		}
+		catch ( TimeoutException )
+		{
+			token.ThrowIfCancellationRequested();
+			Log.Warning( $"Steam didn't answer Workshop query {id} within 20 seconds" );
+			return null;
 		}
 		finally
 		{
@@ -103,7 +109,8 @@ public static partial class Storage
 		var requestedIds = workshopItemIds.Where( workshopItemId => workshopItemId is not (0 or ulong.MaxValue) ).Distinct().ToArray();
 		var idsToFetch = maxCacheAge.HasValue ? requestedIds : requestedIds.Where( workshopItemId => ItemsById.Find( workshopItemId ) is null );
 
-		var pages = await Task.WhenAll( idsToFetch.Chunk( 50 ).Select( chunk =>
+		var chunks = idsToFetch.Chunk( 50 ).ToArray();
+		var pages = await Task.WhenAll( chunks.Select( chunk =>
 		{
 			var age = ItemsById.GetCacheAge( chunk, maxCacheAge ?? DetailsCacheAge );
 			return RunPageAsync( new { FileIds = chunk, MaxCacheAge = age }, "*", token, age );
@@ -113,12 +120,16 @@ public static partial class Storage
 			? requestedIds.Select( id => ItemsById.Find( id )?.Copy() ).OfType<QueryItem>().ToList()
 			: pages.SelectMany( page => page.Items ).Where( item => !string.IsNullOrEmpty( item.Title ) ).ToList();
 
+		// An omitted item on a successful page may have been deleted. Only failed pages
+		// are eligible for recovery from an installed copy.
+		var failed = pages.Any( page => page.Failed );
 		return new QueryResult
 		{
 			Items = items,
 			ResultCount = items.Count,
 			TotalCount = items.Count,
-			Failed = pages.Any( page => page.Failed )
+			Failed = failed,
+			FailedIds = failed ? chunks.Where( ( _, i ) => pages[i].Failed ).SelectMany( ids => ids ).ToHashSet() : null
 		};
 	}
 }

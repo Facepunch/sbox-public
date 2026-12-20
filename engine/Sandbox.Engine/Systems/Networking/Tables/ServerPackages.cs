@@ -86,6 +86,8 @@ internal class ServerPackages
 				var o = new PackageLoadOptions
 				{
 					PackageIdent = ident,
+					RequiredWorkshopVersion = Networking.IsClient && Current.StringTable.Entries.TryGetValue( ident, out var entry )
+						? entry.Read<PackageInfo>().WorkshopVersion : null,
 					ContextTag = "game",
 					Loading = loading,
 					CancellationToken = token,
@@ -259,28 +261,37 @@ internal class ServerPackages
 
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 
-		// What's coming down, all of it sized up before the first byte - so the loading screen can show
-		// it as one bar, room made for each, rather than one download after another
-		if ( entries.Length > 0 )
-		{
-			LoadingScreen.Title = "Checking Packages";
-			await LoadingScreen.ReserveDownloads( entries.Select( entry => entry.Name ) );
+		static bool Mounted( StringTable.Entry entry ) =>
+			Get( entry.Name ) is { IsMounted: true, IsErrored: false, activePackage.FileSystem: not null };
 
-			LoadingScreen.Title = "Installing Packages";
-		}
-
-		// The join reloads resident resources once the host's files are mounted.
 		try
 		{
-			await entries.ForEachTaskAsync( entry => ClientInstallPackage( entry, reloadResources: false, token ) );
-		}
-		catch ( OperationCanceledException ) when ( token.IsCancellationRequested ) { }
+			if ( entries.Length == 0 ) return !token.IsCancellationRequested;
 
-		if ( token.IsCancellationRequested ) return false;
+			LoadingScreen.Title = "Checking Packages";
+			await LoadingScreen.ReserveDownloads( entries.Select( entry => entry.Name ), token );
+
+			LoadingScreen.Title = "Installing Packages";
+			await entries.ForEachTaskAsync( async entry =>
+			{
+				if ( token.IsCancellationRequested ) return;
+				await ClientInstallPackage( entry, reloadResources: false, token );
+				if ( token.IsCancellationRequested || Mounted( entry ) ) return;
+
+				Log.Warning( $"Failed to install required server package: {entry.Name}" );
+				session.Cancel();
+			}, token: token );
+		}
+		catch ( OperationCanceledException ) when ( token.IsCancellationRequested ) { return false; }
+		finally
+		{
+			// Stop queued size checks that outlived the loading screen's initial wait.
+			session.Cancel();
+		}
 
 		foreach ( var entry in entries )
 		{
-			if ( Get( entry.Name ) is { IsMounted: true, IsErrored: false, activePackage.FileSystem: not null } ) continue;
+			if ( Mounted( entry ) ) continue;
 
 			Log.Warning( $"Failed to install required server package: {entry.Name}" );
 			return false;

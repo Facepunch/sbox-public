@@ -111,11 +111,11 @@ internal sealed partial class GraphDocument
 		if ( ResolveOutput( sourceNode, ref output, !restoreExisting, out var origin ) is {} sourceError )
 			return sourceError;
 
-		var texture = destination.Parameter( input )?.TextureInput;
+		var texture = destination.Parameter( input );
 		var resource = origin.TextureOutput( output );
-		if ( texture != null && resource != NodeCatalog.ImageKind( texture.Kind ) )
-			return texture.Kind == "TextureCube" ? "Connect a cubemap Texture output." : "Connect a 2D Texture output.";
-		if ( resource != null && texture == null ) return "Use Result for sampled colors. Texture connects to function texture inputs.";
+		if ( texture?.TextureKind != null && resource != texture.TextureKind )
+			return $"Connect the Texture output of a {texture.SlangType} node.";
+		if ( resource != null && texture?.TextureKind == null ) return "Use Result for sampled colors. Texture connects to texture inputs.";
 		var limit = WidthLimit( model, input );
 		if ( limit == 0 ) return "Append Vector needs a valid input on each side. Repair the other input or reduce it to three components or fewer.";
 		if ( limit < 4 && ConnectionWidth( source, output, origin.PortWidth( output, true ) ) > limit )

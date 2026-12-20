@@ -65,7 +65,7 @@ internal static class BorealisVulkanStartup
 	{
 		var first = e.Adapters.Count > 0 ? e.Adapters[0] : null;
 		var text = new System.Text.StringBuilder();
-		if ( e.Stage == "loader" ) text.Append( "Your Vulkan runtime is too old to start the game: it needs Vulkan 1.3.\n\n" );
+		if ( e.Stage == "loader" ) text.Append( $"The game couldn't start Vulkan. It requires a Vulkan 1.2 or newer loader and a Vulkan 1.3 capable GPU and driver.\n\n{e.Message}\n\n" );
 		else if ( first is null && e.Stage == "setup" ) text.Append( $"The graphics device couldn't be started: {e.Message}\n\n" );
 		else if ( first is null ) text.Append( $"No graphics device that can run the game was found: {e.Message}\n\n" );
 		else if ( e.Stage == "device" || e.Stage == "setup" ) text.Append( $"Your graphics device \"{first.Name}\" couldn't be started ({first.Missing}).\n\n" );

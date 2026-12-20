@@ -4,27 +4,14 @@ namespace Sandbox
 	{
 		static readonly object syncRoot = new();
 
-		internal static void Write( Diagnostics.LogSeverity severity, string name, string message, Exception exception )
+		internal static void Write( LogLevel level, string name, string message, Exception exception )
 		{
-			lock ( syncRoot ) ProtectedWrite( severity, name, message, exception );
+			lock ( syncRoot ) ProtectedWrite( level, name, message, exception );
 		}
 
-		static void ProtectedWrite( Diagnostics.LogSeverity severity, string name, string message, Exception exception )
+		static void ProtectedWrite( LogLevel level, string name, string message, Exception exception )
 		{
-			var l = Sandbox.LogLevel.Trace;
-			if ( severity == Diagnostics.LogSeverity.Info ) l = LogLevel.Info;
-			if ( severity == Diagnostics.LogSeverity.Warn ) l = LogLevel.Warn;
-			if ( severity == Diagnostics.LogSeverity.Error ) l = LogLevel.Error;
-
-			var e = new LogEvent
-			{
-				Level = l,
-				Logger = name,
-				Message = message,
-				Time = DateTime.Now
-			};
-
-			if ( exception != null && severity >= Diagnostics.LogSeverity.Error )
+			if ( exception != null && level == LogLevel.Error )
 			{
 				Diagnostics.Logging.OnException?.Invoke( exception );
 			}
@@ -34,19 +21,19 @@ namespace Sandbox
 			if ( Diagnostics.Logging.PrintToConsole )
 			{
 				var now = DateTime.Now;
-				var stream = e.Level == LogLevel.Error ? Console.Error : Console.Out;
+				var stream = level == LogLevel.Error ? Console.Error : Console.Out;
 
 				Console.ForegroundColor = ConsoleColor.Cyan;
 				stream.Write( now.ToString( "HH:mm:ss " ) );
 
-				var logger = e.Logger ?? " ";
+				var logger = name ?? " ";
 				if ( logger.Length > 8 ) logger = logger.Substring( 0, 8 );
 				if ( logger.Length < 8 ) logger += new string( ' ', 8 - logger.Length );
 
 				Console.ForegroundColor = ConsoleColor.Green;
 				stream.Write( logger );
 
-				Console.ForegroundColor = GetConsoleColor( e );
+				Console.ForegroundColor = GetConsoleColor( level );
 
 				var lines = message.Split( '\n', '\r' );
 
@@ -69,11 +56,11 @@ namespace Sandbox
 			}
 		}
 
-		private static ConsoleColor GetConsoleColor( LogEvent e )
+		private static ConsoleColor GetConsoleColor( LogLevel level )
 		{
-			if ( e.Level == LogLevel.Trace ) return ConsoleColor.DarkGray;
-			if ( e.Level == LogLevel.Error ) return ConsoleColor.Red;
-			if ( e.Level == LogLevel.Warn ) return ConsoleColor.Yellow;
+			if ( level == LogLevel.Trace ) return ConsoleColor.DarkGray;
+			if ( level == LogLevel.Error ) return ConsoleColor.Red;
+			if ( level == LogLevel.Warn ) return ConsoleColor.Yellow;
 
 			return ConsoleColor.White;
 		}
@@ -147,7 +134,13 @@ namespace Sandbox
 
 		private static void PrintException( Exception exception, StringBuilder sb )
 		{
-			sb.AppendLine( exception?.ToString() ?? "<null>" );
+			sb.AppendLine( FormatException( exception ) ?? "<null>" );
+		}
+
+		internal static string FormatException( Exception exception )
+		{
+			try { return exception?.ToString(); }
+			catch { return exception.GetType().FullName; }
 		}
 	}
 }

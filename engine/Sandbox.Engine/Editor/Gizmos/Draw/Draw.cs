@@ -134,7 +134,15 @@ public static partial class Gizmo
 			if ( so.Flags.CastShadows != castShadows ) so.Flags.CastShadows = castShadows;
 			so.Model = model;
 			so.ColorTint = Color;
-			so.Transform = tx;
+
+			if ( so.Transform != tx )
+			{
+				so.Transform = tx;
+
+				// Skinned meshes draw from world-space bones. Move those with the model, keeping whatever pose it has
+				if ( model.BoneCount > 0 )
+					so.FinishBoneUpdate();
+			}
 
 			return so;
 		}

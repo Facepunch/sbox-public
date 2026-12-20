@@ -378,10 +378,9 @@ public class ModelDocDocumentTests
 		Assert.IsTrue( files.Length > 0, "No shipped .vmdl files were found." );
 		var uncoveredKeys = new System.Collections.Generic.SortedSet<string>( StringComparer.Ordinal );
 
-		foreach ( var file in files )
+		foreach ( var (file, source) in ShippedFiles.Read( files, File.ReadAllText ) )
 		{
 			var relativePath = Path.GetRelativePath( repositoryRoot, file );
-			var source = File.ReadAllText( file );
 			var sourceKv3 = Kv3TextSerializer.Parse( source );
 
 			if ( !sourceKv3.Header.FormatName.StartsWith( "modeldoc", StringComparison.Ordinal ) )

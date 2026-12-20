@@ -1,5 +1,6 @@
 using Borealis.Shaders;
 using Borealis.Slang;
+using Borealis.Vulkan;
 using System.IO;
 using System.Linq;
 
@@ -51,8 +52,27 @@ internal static class LegacyShaderCache
 	static readonly string[] PreviousOptimizers = ["v2026.3 vulkan1.2 scalar r1:" + SpirvOptimizer.DefaultRecipe, "none"];
 
 	static CompiledPassStage Read( byte[] bytes, string key, StageKind kind ) =>
-		ShaderCacheFile.TryRead( bytes, key, null, ( r, dependencies ) => ShaderBinary.ReadPassStage( r, dependencies, true ), out var stage )
-			&& stage.Stage.Stage == kind ? stage : null;
+		ShaderCacheFile.TryRead( bytes, key, null, ( r, dependencies ) => Validate( ShaderBinary.ReadPassStage( r, dependencies, true ) ), out var stage )
+			&& stage?.Stage.Stage == kind ? stage : null;
+
+	static CompiledPassStage Validate( CompiledPassStage stage )
+	{
+		// Old reflection kept only the first variable at a binding. Check the actual bytecode before
+		// reusing a converted package, preserving sparse samplers that don't collide with another resource.
+		if ( stage.Stage.Bindings.Any( b => b.Set is ShaderAbi.VertexSet or ShaderAbi.FragmentSet && b.Binding >= ShaderAbi.TextureBase ) )
+		{
+			// Reflection sorts by set and binding, so aliases are adjacent.
+			var bindings = SpirvReflection.Read( stage.Stage.Spirv ).Bindings;
+			for ( int i = 1; i < bindings.Count; i++ )
+			{
+				var a = bindings[i - 1];
+				var b = bindings[i];
+				if ( a.Set == b.Set && a.Binding == b.Binding && a.Set is ShaderAbi.VertexSet or ShaderAbi.FragmentSet
+					&& (a.Type == BindingType.Sampler) != (b.Type == BindingType.Sampler) ) return null;
+			}
+		}
+		return stage;
+	}
 
 	internal static void Save( string folder, string key, CompiledPassStage stage )
 	{

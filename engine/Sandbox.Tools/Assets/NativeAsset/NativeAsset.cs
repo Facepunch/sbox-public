@@ -21,7 +21,6 @@ internal class NativeAsset : Asset
 		Assert.NotNull( AssetType ); // agh? Maybe we mock up an unknown type type?
 
 		AssetId = native.GetAssetIndexInt();
-		Guid = native.GetGuid();
 		Name = native.GetFriendlyName_Transient().NormalizeFilename( false );
 		RelativePath = native.GetRelativePath_Transient( AssetLocation_t.Invalid ).NormalizeFilename( false );
 		Path = System.IO.Path.ChangeExtension( RelativePath, AssetType.FileExtension ).NormalizeFilename( false );
@@ -32,11 +31,7 @@ internal class NativeAsset : Asset
 		AbsoluteCompiledPath = Sandbox.CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( native.GetAbsolutePath_Transient( AssetLocation_t.Game ).NormalizeFilename( false, false ) );
 		IsDeleted = string.IsNullOrEmpty( AbsolutePath );
 
-		if ( MetaData is { } meta && NativeEngine.g_pResourceSystem.NeedsGuidWrite( RelativePath ) )
-		{
-			// DB has minted a new guid for this asset, make sure it's persisted in the .meta
-			meta.Set( "guid", Guid );
-		}
+		Guid = ResolveGuid( RelativePath, MetaData );
 
 		if ( AssetSystem.CloudDirectory is not null )
 		{
@@ -55,6 +50,21 @@ internal class NativeAsset : Asset
 		// Reload all tags.
 		LoadUserTags();
 		UpdateAutoTags();
+	}
+
+	internal static Guid ResolveGuid( string path, MetaData meta )
+	{
+		// Cloud and compiled-only assets have nowhere to persist a new GUID.
+		if ( meta is null )
+			return NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var existing ) ? existing : Guid.Empty;
+
+		if ( !NativeEngine.g_pResourceSystem.GetOrCreateGuid( path, out var guid ) )
+			return Guid.Empty;
+
+		if ( NativeEngine.g_pResourceSystem.NeedsGuidWrite( path ) )
+			meta.Set( "guid", guid );
+
+		return guid;
 	}
 
 	/// <summary>

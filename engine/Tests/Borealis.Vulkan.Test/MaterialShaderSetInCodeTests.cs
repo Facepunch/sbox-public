@@ -3,6 +3,7 @@ using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Materials;
+using Borealis.Slang;
 using Sandbox;
 
 namespace BorealisVulkanTests;
@@ -16,6 +17,42 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class MaterialShaderSetInCodeTests : RenderGpuTest
 {
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void NumberedTextureWithItsOwnFieldDoesNotOverwriteBase( bool explicitSource )
+	{
+		using var backend = new BackendDevice( Device );
+		var layout = Borealis.Slang.MaterialLayout.Create( "Transition", [
+			new MaterialField( "Color", MaterialFieldKind.Texture2D, 1, 0, null, null, null, null, true ),
+			new MaterialField( "Color2", MaterialFieldKind.Texture2D, 1, 0, null, null, null, null, true ) { Source = explicitSource ? "g_tOther" : null },
+		] );
+		var file = new MaterialFile
+		{
+			Name = "transition",
+			Shader = "shaders/transition.shader",
+			Ints = new Dictionary<string, int>(),
+			Floats = new Dictionary<string, float>(),
+			Vectors = new Dictionary<string, float[]>(),
+			IntAttributes = new Dictionary<string, int>(),
+			Textures = new Dictionary<string, string> { [explicitSource ? "g_tOther" : "g_tColor2"] = "sand" },
+		};
+		var shader = new CompiledShader { Name = "Transition", Material = layout, Path = file.Shader, Passes = new Dictionary<string, CompiledPass>() };
+		using var material = ConvertedMaterial.Create( shader, file, file.Name, _ => backend.ErrorTexture );
+		Assert.AreEqual( 1, material.TexturesTaken( file ).Count() );
+		Assert.IsNull( material.Texture( "g_tColor" ) );
+		Assert.AreSame( backend.ErrorTexture, material.Texture( "g_tColor2" ) );
+		using var grass = backend.CreateTexture( new TextureDesc { Width = 4, Height = 4, Depth = 1, Format = TextureFormat.RGBA8888, Samples = 1, Mips = 1, RenderTarget = true }, "Grass" );
+		Assert.IsTrue( material.Set( "g_tColor", grass ) );
+		using var sand = backend.CreateTexture( new TextureDesc { Width = 4, Height = 4, Depth = 1, Format = TextureFormat.RGBA8888, Samples = 1, Mips = 1, RenderTarget = true }, "Sand" );
+		Assert.IsTrue( material.Set( "g_tColor2", sand ) );
+		Assert.AreSame( sand, material.Texture( "g_tColor2" ) );
+		Assert.AreSame( grass, material.Texture( "g_tColor" ) );
+		material.ResetTexture( "g_tColor2" );
+		Assert.AreSame( grass, material.Texture( "g_tColor" ) );
+		Assert.AreSame( backend.ErrorTexture, material.Texture( "g_tColor2" ) );
+	}
+
 	/// <summary>
 	/// water.vmat's shader is both a standalone module and a surface (water_surface): the file draws as the surface, and so
 	/// does its copy with a tint set in code, where it was the module's material. What draws where the surface can't (its

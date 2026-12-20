@@ -54,11 +54,14 @@ internal sealed partial class SurfaceCompiler
 	}
 
 	private Library library;
+	private HashSet<GraphDiagnostic> textureWarnings;
 	internal GraphDiagnostic FunctionWarning => library == null ? null : library.Warning ?? DependencyWarnings().FirstOrDefault();
 
 	// Asset aliases and repeated calls share a snapshot. Report each function's warnings once.
 	internal IEnumerable<GraphDiagnostic> DependencyWarnings()
 	{
+		if ( textureWarnings != null )
+			foreach ( var warning in textureWarnings ) yield return warning;
 		if ( library == null ) yield break;
 		foreach ( var (path, document) in library.Documents.DistinctBy( pair => pair.Value ) )
 		{
@@ -201,13 +204,7 @@ internal sealed partial class SurfaceCompiler
 				int index = 0;
 				foreach ( var argument in compiler.arguments.Values )
 				{
-					var type = argument.TextureInput?.Kind switch
-					{
-						null => FloatType( argument.Width ),
-						"TextureCube" => "TextureCube",
-						_ => "Texture2D"
-					};
-					methods.Append( $", {type} arg{index}" );
+					methods.Append( $", {argument.SlangType} arg{index}" );
 					if ( argument.TextureInput != null && PreviewProcessor ) methods.Append( $", float arg{index}_processor" );
 					index++;
 				}
@@ -255,11 +252,15 @@ internal sealed partial class SurfaceCompiler
 	// Passing a resource never evaluates the source node's UVs or emits a redundant sample.
 	private BoundTexture TextureArgument( GraphNode call, ShaderInput input, SurfaceCompiler body )
 	{
-		if ( Link( call, input.Name ) is not {} source ) return body.BindTexture( input.TextureInput, fallback: true );
+		if ( Link( call, input.Name ) is not {} source )
+		{
+			if ( input.TextureInput == null ) throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Name}'." );
+			return body.BindTexture( input.TextureInput, fallback: true );
+		}
 		var (wire, node) = TraceSource( graph, source, ReferencedNodes );
 		var type = node?.Kind == null ? null : NodeCatalog.Find( node.Kind );
-		if ( type?.TextureOutput( wire.Source.Output ) != NodeCatalog.ImageKind( input.TextureInput.Kind ) )
-			throw GraphCompileException.At( call.Id, input.Name, $"Connect a matching texture to '{input.Label}'." );
+		if ( type?.TextureOutput( wire.Source.Output ) != input.TextureKind )
+			throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Label ?? input.Name}'." );
 		ReferencedNodes?.Add( node.Id );
 		if ( type.ReferenceKind != null )
 		{
@@ -267,6 +268,16 @@ internal sealed partial class SurfaceCompiler
 				throw GraphCompileException.At( node.Id, null, "Replace the missing texture reference from the blackboard." );
 			ReferencedNodes?.Add( owner.Id );
 			node = owner;
+		}
+		// Custom Slang owns its samples. A build-time image operation cannot be applied to
+		// the function's result, which may combine several textures or only read dimensions.
+		if ( call.Kind == "CustomSlang" && !preview && !PostProcess && !node.TextureAttribute )
+		{
+			var processor = TextureProcessor.Read( node );
+			if ( processor != TextureProcessor.DefaultIndex && processor != NoProcessor )
+				(surface.textureWarnings ??= new()).Add( new( "Warning",
+					$"'{input.Name}' previews the source texture. {TextureProcessor.Options[processor]} runs when the material is built. For matching previews, set Processor to None and apply the operation in Slang.",
+					call.Id, input.Name, functionAsset ) );
 		}
 		return BindTexture( node );
 	}
@@ -293,9 +304,7 @@ internal sealed partial class SurfaceCompiler
 			if ( input.TextureInput != null )
 			{
 				var texture = TextureArgument( model, input, function.Body );
-				// Material fields are bindless slots. Attribute fields and forwarded arguments are native textures.
-				if ( !texture.Attribute ) return texture.Field + ".Get()";
-				return PreviewProcessor ? $"{texture.Field}, {texture.Processor}" : texture.Field;
+				return PreviewProcessor ? $"{texture.Resource}, {texture.Processor}" : texture.Resource;
 			}
 			if ( Link( model, name ) is {} socket ) return Read( socket ).As( input.Width );
 			var value = UnwiredOperand( model, input );

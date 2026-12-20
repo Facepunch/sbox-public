@@ -7,7 +7,7 @@ partial class PublishWizard
 	class AssetReviewWizardPage : PublishWizardPage
 	{
 		public override string PageTitle => "Review Published Content";
-		public override string PageSubtitle => "Choose what ships with your game. Publishing settings are saved to your project.";
+		public override string PageSubtitle => $"Choose what ships with your {TypeName}. Publishing settings are saved to your project.";
 
 		PublishSettingsWidget settings;
 

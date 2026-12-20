@@ -229,7 +229,8 @@ public static partial class Game
 
 		/// <summary>
 		/// Show a player's card where the mouse is - who they are and what they're up to, with ways to invite,
-		/// add them as a friend, or mute their voice (see <see cref="Platform.VoiceChat.IsMuted(Connection)"/>).
+		/// add them as a friend, or mute their voice or chat messages (see <see cref="Platform.VoiceChat.IsMuted(Connection)"/>
+		/// and <see cref="Platform.Chat.IsMuted(Connection)"/>).
 		/// Games can't mute players themselves, so this is how a scoreboard should let people do it.
 		/// Only one is open at a time - showing another replaces it. Close it with <see cref="ClosePlayerCard"/>.
 		/// </summary>

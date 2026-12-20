@@ -1,5 +1,6 @@
 using Borealis.Vulkan.Bindings;
 using System.Buffers.Binary;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -56,6 +57,9 @@ internal sealed class PipelinePart( PartKey key, uint kind, UInt128 shader, UInt
 
 	/// <summary>Made from a guess (<see cref="Device.QueuePipelineParts"/>, speculative), and whether a pipeline has linked it since.</summary>
 	public bool Guessed, GuessUsed;
+
+	/// <summary>A draw requested this part while another builder was making it.</summary>
+	public bool RequestedFallback;
 
 	/// <summary>The library, once made.</summary>
 	public ulong Pipeline;
@@ -345,14 +349,14 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public void PreparePipelineParts( in GraphicsPipelineInfo info, PipelineParts parts = PipelineParts.All ) => PrepareParts( info, parts, guess: false );
 
-	void PrepareParts( in GraphicsPipelineInfo info, PipelineParts parts, bool guess )
+	void PrepareParts( in GraphicsPipelineInfo info, PipelineParts parts, bool guess, bool fallback = false )
 	{
 		if ( !UsesLibraries( info ) ) return;
 		var layout = PipelineLayout( info.Sets, graphics: true );
 		using ( Zone( ZonePipeline, info.Name ) )
 		{
-			if ( (parts & PipelineParts.PreRasterization) != 0 ) Part( PipelineParts.PreRasterization, info, layout, use: false, guess );
-			if ( (parts & PipelineParts.FragmentShader) != 0 ) Part( PipelineParts.FragmentShader, info, layout, use: false, guess );
+			if ( (parts & PipelineParts.PreRasterization) != 0 ) Part( PipelineParts.PreRasterization, info, layout, use: false, guess, fallback );
+			if ( (parts & PipelineParts.FragmentShader) != 0 ) Part( PipelineParts.FragmentShader, info, layout, use: false, guess, fallback );
 			if ( (parts & PipelineParts.VertexInput) != 0 && !info.MeshShader.IsValid ) Part( PipelineParts.VertexInput, info, layout, use: false );
 			if ( (parts & PipelineParts.FragmentOutput) != 0 ) Part( PipelineParts.FragmentOutput, info, layout, use: false );
 		}
@@ -423,7 +427,7 @@ public sealed unsafe partial class Device
 	/// A part by its key: made here if nobody has it. With <paramref name="use"/>, waited for if another thread is making it
 	/// and counted as used until <see cref="Release"/>; without, returned as it is.
 	/// </summary>
-	PipelinePart Part( PipelineParts kind, in GraphicsPipelineInfo info, ulong layout, bool use, bool guess = false )
+	PipelinePart Part( PipelineParts kind, in GraphicsPipelineInfo info, ulong layout, bool use, bool guess = false, bool fallback = false )
 	{
 		PipelinePart part = null;
 		try
@@ -463,6 +467,14 @@ public sealed unsafe partial class Device
 					make = !cache.TryGetValue( key, out part );
 					if ( make ) cache[key] = part = new PipelinePart( key, (uint)kind, shader, task ) { Guessed = guess };
 					if ( use ) part.Users++;
+
+					// The fallback worker can return immediately. Transfer its load hold to the
+					// existing builder until it publishes the part, even if several draws ask.
+					if ( fallback && !make && !part.Ready && !part.RequestedFallback )
+					{
+						part.RequestedFallback = true;
+						Interlocked.Increment( ref requestedPartsInFlight );
+					}
 
 					guessUsed = use && part.Guessed && !part.GuessUsed;
 					if ( guessUsed ) part.GuessUsed = true;
@@ -540,6 +552,7 @@ public sealed unsafe partial class Device
 		Exception failed = null;
 		try
 		{
+			BeforePartBuild?.Invoke( kind );
 			made = MakeGraphicsWithShaders( info, kind, library: true, layout, null, 0, 0 );
 			SetName( VkObjectType.Pipeline, made, $"{info.Name} ({kind})" );
 		}
@@ -558,6 +571,7 @@ public sealed unsafe partial class Device
 				part.Pipeline = made;
 				part.Failed = failed;
 				part.Ready = true;
+				if ( part.RequestedFallback ) Interlocked.Decrement( ref requestedPartsInFlight );
 				if ( failed is not null )
 				{
 					// A destroy may have dropped this entry already. Don't evict a new maker's entry.
@@ -680,6 +694,32 @@ public sealed unsafe partial class Device
 	}
 
 	UInt128 ShaderHash( ShaderHandle shader ) => shader.IsValid ? Shaders.Get( shader.Index, shader.Generation ).Hash : 0;
+
+	// Called only by the failed-result interpolated string handler. Reuse the pipeline library's SPIR-V key.
+	string DescribeStage( string stage, ShaderHandle shader, string entry, SpecializationConstant[] constants )
+	{
+		var hash = ShaderHash( shader );
+		var key = hash == 0 ? "unavailable" : hash.ToString( "x32" );
+		var values = constants is { Length: > 0 } ? string.Join( ",", constants.Select( c => $"{c.Id}=0x{c.Value:x8}" ) ) : "none";
+		return $" {stage} {entry ?? "main"} SPIR-V key={key} specialization={values}";
+	}
+
+	string DescribeGraphicsStages( in GraphicsPipelineInfo info, PipelineParts parts )
+	{
+		var text = $"parts={parts}";
+		if ( (parts & PipelineParts.PreRasterization) != 0 )
+		{
+			if ( info.MeshShader.IsValid )
+			{
+				if ( info.TaskShader.IsValid ) text += DescribeStage( "task", info.TaskShader, info.TaskEntry, info.TaskConstants );
+				text += DescribeStage( "mesh", info.MeshShader, info.MeshEntry, info.MeshConstants );
+			}
+			else text += DescribeStage( "vertex", info.VertexShader, info.VertexEntry, info.VertexConstants );
+		}
+		if ( (parts & PipelineParts.FragmentShader) != 0 && info.FragmentShader.IsValid )
+			text += DescribeStage( "fragment", info.FragmentShader, info.FragmentEntry, info.FragmentConstants );
+		return text;
+	}
 
 	static BlendState BlendOf( in GraphicsPipelineInfo info, int target ) => info.Blend is { Length: > 0 } ? info.Blend[Math.Min( target, info.Blend.Length - 1 )] : BlendState.Opaque;
 	static uint WriteMaskOf( BlendState blend ) => blend.WriteMask == 0 ? Bindings.Vk.ColorComponentAll : (uint)blend.WriteMask & Bindings.Vk.ColorComponentAll;
@@ -1006,7 +1046,7 @@ public sealed unsafe partial class Device
 		};
 
 		ulong pipeline;
-		using ( Enter( "vkCreateGraphicsPipelines" ) ) using ( InCall( libraryCount > 0 ? "vkCreateGraphicsPipelines (link libraries)"u8 : "vkCreateGraphicsPipelines"u8, info.Name ) ) Vk.vkCreateGraphicsPipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateGraphicsPipelines ({info.Name ?? "link"})" );
+		using ( Enter( "vkCreateGraphicsPipelines" ) ) using ( InCall( libraryCount > 0 ? "vkCreateGraphicsPipelines (link libraries)"u8 : "vkCreateGraphicsPipelines"u8, info.Name ) ) Vk.vkCreateGraphicsPipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateGraphicsPipelines ({info.Name ?? "link"}, {DescribeGraphicsStages( info, parts )})" );
 		return pipeline;
 	}
 

@@ -11,7 +11,8 @@ namespace Borealis.Vulkan;
 /// </summary>
 internal sealed class PipelinePartManifest
 {
-	const string Header = "borealis pipeline parts 1";
+	// Version 1 can replay SPIR-V with overlapping sampler bindings and duplicate specialization IDs.
+	const string Header = "borealis pipeline parts 2";
 
 	/// <summary>Lines kept at most: the ones used longest ago go first.</summary>
 	public const int MaxEntries = 20000;

@@ -34,7 +34,7 @@ internal sealed class ModelDocSkeletonMap : Panel
 
 		var buttons = Add.Panel( "modeldoc-tool-bar" );
 		buttons.AddChild( new PanelButton( "Load Mapping", "refresh", "flatbutton", LoadMapping ) );
-		buttons.AddChild( new PanelButton( "Create Ragdoll From Mapping", "sports_volleyball", "flatbutton", CreateRagdoll ) ).AddClass( "primarybutton" );
+		buttons.AddChild( new PanelButton( "Create Ragdoll From Mapping", "sports_volleyball", "primarybutton", CreateRagdoll ) );
 	}
 
 	public void Refresh()

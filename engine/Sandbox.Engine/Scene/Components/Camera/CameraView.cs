@@ -7,6 +7,7 @@ namespace Sandbox;
 /// (<see cref="CameraEffectSystem"/>) apply on top. Read the composed result from
 /// <see cref="CameraComponent.View"/>.
 /// </summary>
+[Expose]
 public struct CameraView : IEquatable<CameraView>
 {
 	/// <summary>Where the camera sits, in world space.</summary>
@@ -49,6 +50,7 @@ public struct CameraView : IEquatable<CameraView>
 /// component: when a camera composes its view it runs every modifier in <see cref="CameraOrder"/>,
 /// then hands the final view to <see cref="PostCameraSetup"/> so things can be placed against it.
 /// </summary>
+[Expose]
 public interface ICameraModifier
 {
 	/// <summary>Lower runs first - a player's camera ~0, vehicles ~100, held weapons ~200.</summary>

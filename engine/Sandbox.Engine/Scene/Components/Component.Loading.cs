@@ -25,6 +25,11 @@ public partial class Component
 			return;
 
 		var scene = owner.Scene;
+
+		// A prefab's cached template never awakes or runs, only its instances load.
+		if ( scene is PrefabCacheScene )
+			return;
+
 		var loadContext = new LoadingContext();
 
 		Task task;

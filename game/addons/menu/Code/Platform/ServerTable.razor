@@ -9,9 +9,10 @@
 
 @*
     Servers in a table (Sandbox.UI.Table), as Garry's Mod lists them - who's hosting, its name and anything worth knowing,
-    its game where they're any game's, its map, how full and its ping, sorted by any of those headings.
+    its game where they're any game's, its map, how full and its ping, sorted by any of those headings. Clicking one
+    opens it (ServerModal).
 *@
-<root class="@(Selected is not null ? "picked" : "")">
+<root>
 
     <table columns="28px minmax( 172px, 1fr ) @(ShowGame ? "minmax( 132px, 196px ) " : "")minmax( 112px, 212px ) minmax( 84px, 96px ) minmax( 62px, 86px )" align="left left @(ShowGame ? "left " : "")left right right"
            sortcolumn=@sortBy sortdescending=@sortDescending onsort=@Sort>
@@ -52,7 +53,7 @@
 
             @foreach ( var server in Sorted )
             {
-                <tr class="server @(server.IsFull ? "full" : "") @(server.IsOutdated ? "outdated" : "") @(server.LobbyId == selected ? "selected" : "")" @key=@server.LobbyId onclick=@( () => selected = server.LobbyId ) onrightclick=@( ( PanelEvent e ) => OpenMenu( e.This, server ) )>
+                <tr class="server @(server.IsFull ? "full" : "") @(server.IsOutdated ? "outdated" : "")" @key=@server.LobbyId onclick=@( () => ModalSystem.Instance?.Open( new MenuProject.Modals.ServerModal { Server = server } ) ) onrightclick=@( ( PanelEvent e ) => OpenMenu( e.This, server ) )>
                     <td>
                         @if ( IsDedicated( server ) )
                         {
@@ -90,7 +91,13 @@
                             <label>@MenuHelpers.CachedTitle( server.Game )</label>
                         </td>
                     }
-                    <td class="map">@MenuHelpers.MapTitle( server.Map )</td>
+                    <td class="map">
+                        <label>@MenuHelpers.MapTitle( server.Map )</label>
+                        @if ( MenuHelpers.MapMount( server.Map ) is { } mount )
+                        {
+                            <i class="mount @(mount.Installed ? "" : "missing")" tooltip="Requires @mount.Title">extension</i>
+                        }
+                    </td>
                     <td class="players">
                         <label>@($"{server.Members}/{server.MaxMembers}")</label>
                     </td>
@@ -109,98 +116,6 @@
         <div class="empty">
             <i>dns</i>
             <label>@EmptyText</label>
-        </div>
-    }
-
-    @if ( Selected is { } picked )
-    {
-        @* Comes up over the table's bottom when one's first picked, and stays as the next is picked - what's in it just
-           changes. Its map's art is the card, its name over it; who's on it, how full and far it is, and the way in at
-           its right. *@
-        <div class="band">
-            <div class="card">
-                @* Just to see, not to open: the map's page would let you start it in any game, and you pick the game
-                   first. Faded out across into the card, and darkened under the words. A new one for each picture - an
-                   emptied style leaves the last on it. *@
-                <div class="art" @key=@(CardArt( picked ) ?? "") style="@MenuHelpers.BackgroundImage( CardArt( picked ) )"></div>
-                <div class="art-shade"></div>
-                <div class="art-fade"></div>
-
-                <div class="about">
-                    <div class="game-chip">
-                        <div class="game-icon" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( picked.Game )?.Thumb )"></div>
-                        <label>@MenuHelpers.CachedTitle( picked.Game )</label>
-                    </div>
-
-                    <label class="server-name">@picked.Name</label>
-
-                    <div class="where">
-                        <label class="map-name">@(string.IsNullOrEmpty( picked.Map ) ? "No map" : MenuHelpers.MapTitle( picked.Map ))</label>
-
-                        @* As its row has it. That it's outdated is on the way in. *@
-                        @if ( picked.IsPasswordProtected )
-                        {
-                            <i class="lock" tooltip="Needs a password">lock</i>
-                        }
-                    </div>
-                </div>
-
-                <div class="side">
-                    @* Whose it is, and your friends on it *@
-                    <div class="people">
-                        @if ( HostName( picked ) is { } host )
-                        {
-                            <div class="host @(HostIsFriend( picked ) ? "friend" : "")">
-                                <div class="avatar" style="background-image: url( avatar:@picked.OwnerId );"></div>
-                                <div class="who">
-                                    <label class="caption">Host</label>
-                                    <label class="name">@host</label>
-                                </div>
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="host">
-                                <div class="avatar glyph"><i>dns</i></div>
-                                <div class="who">
-                                    <label class="caption">Host</label>
-                                    <label class="name">Dedicated</label>
-                                </div>
-                            </div>
-                        }
-
-                        @if ( FriendsOn( picked ).Where( x => x.Id != picked.OwnerId ).ToList() is { Count: > 0 } friends )
-                        {
-                            <div class="friends" tooltip="@string.Join( ", ", friends.Select( x => x.Name ) )">
-                                @foreach ( var friend in friends.Take( 4 ) )
-                                {
-                                    <div class="face" style="background-image: url( avatar:@friend.Id );"></div>
-                                }
-                                <label>@(friends.Count == 1 ? "1 friend" : $"{friends.Count} friends")</label>
-                            </div>
-                        }
-                    </div>
-
-                    @* How full, and how far *@
-                    <div class="numbers">
-                        <div class="count"><label>@picked.Members</label><label class="of">@($"/ {picked.MaxMembers}")</label></div>
-                        <div class="ping @MenuHelpers.PingClass( picked.Ping )">
-                            <div class="ping-bars">@for ( var i = 0; i < 4; i++ ) { <div class="bar @(i < PingBars( picked ) ? "on" : "")"></div> }</div>
-                            <label>@PingText( picked )</label>
-                        </div>
-                    </div>
-
-                    <div class="fill-track"><div class="fill @(picked.IsFull ? "full" : "")" style="width: @FullPercent( picked )%;"></div></div>
-
-                    <div class="join @(WhyNotJoin( picked ) is null ? "" : "disabled") @(picked.IsOutdated ? "old" : "")" tooltip="@(WhyNotJoin( picked ) ?? "")" onclick=@( () => Join( picked ) )>
-                        <i>@(picked.IsOutdated ? "update" : picked.IsFull ? "block" : "play_arrow")</i>
-                        <label>@(picked.IsOutdated ? (picked.IsNewerVersion ? "Newer version" : "Outdated") : picked.IsFull ? "Full" : "Join")</label>
-                    </div>
-                </div>
-
-                @* Put away - back to just the list. Last, so it's over the column it's in the corner of. *@
-                <div class="dismiss" tooltip="Close" onclick=@( () => selected = 0 )><i>close</i></div>
-            </div>
         </div>
     }
 
@@ -232,7 +147,6 @@
     [Parameter] public bool ShowGame { get; set; }
 
     Panel Body;
-    ulong selected;
     string sortBy = "players";
     bool sortDescending = true;
 
@@ -257,11 +171,6 @@
     }
 
     /// <summary>
-    /// The server clicked on, while it's still listed
-    /// </summary>
-    public LobbyInformation? Selected => selected == 0 ? null : (Servers ?? []).Where( x => x.LobbyId == selected ).Select( x => (LobbyInformation?)x ).FirstOrDefault();
-
-    /// <summary>
     /// A heading pressed - the table says which and which way (Players starts busiest first, the rest A to Z)
     /// </summary>
     void Sort( PanelEvent e )
@@ -275,29 +184,30 @@
     /// <summary>
     /// A dedicated server - Steam's server list gives its own id as its owner's, there's no player hosting it
     /// </summary>
-    static bool IsDedicated( LobbyInformation server ) => server.OwnerId != 0 && server.OwnerId == server.LobbyId;
+    internal static bool IsDedicated( LobbyInformation server ) => server.OwnerId != 0 && server.OwnerId == server.LobbyId;
 
     static bool HasHost( LobbyInformation server ) => server.OwnerId != 0 && !IsDedicated( server );
 
-    static string HostName( LobbyInformation server ) => HasHost( server ) ? new Friend( server.OwnerId ).Name : null;
+    internal static string HostName( LobbyInformation server ) => HasHost( server ) ? new Friend( server.OwnerId ).Name : null;
 
     internal static bool HostIsFriend( LobbyInformation server ) => HasHost( server ) && new Friend( server.OwnerId ).IsFriend;
 
     /// <summary>
     /// Its ping - in ms unless it's under the Ping heading, which says so
     /// </summary>
-    static string PingText( LobbyInformation server, bool unit = true ) => server.Ping < 0 ? "—" : $"{server.Ping}{(unit ? " ms" : "")}";
+    internal static string PingText( LobbyInformation server, bool unit = true ) => server.Ping < 0 ? "—" : $"{server.Ping}{(unit ? " ms" : "")}";
 
     /// <summary>
     /// How many of its four signal bars are lit - four under 50ms, one from 150, none when it's not known
     /// </summary>
-    static int PingBars( LobbyInformation server ) => server.Ping < 0 ? 0 : server.Ping < 50 ? 4 : server.Ping < 100 ? 3 : server.Ping < 150 ? 2 : 1;
+    internal static int PingBars( LobbyInformation server ) => server.Ping < 0 ? 0 : server.Ping < 50 ? 4 : server.Ping < 100 ? 3 : server.Ping < 150 ? 2 : 1;
 
-    static string WhyNotJoin( LobbyInformation server )
+    internal static string WhyNotJoin( LobbyInformation server )
     {
         if ( !PlatformMenu.CanChangeGame ) return "Servers can't be joined from the editor";
         if ( server.IsOutdated ) return OutdatedReason( server );
         if ( server.IsFull ) return "It's full";
+        if ( MenuHelpers.MapMount( server.Map ) is { Installed: false } mount ) return $"Requires {mount.Title}";
         if ( !MenuHelpers.HasAuthority ) return "Only the party leader can join a server";
         return null;
     }
@@ -305,22 +215,22 @@
     /// <summary>
     /// Why one on another version can't be joined - and whose version it is that needs updating
     /// </summary>
-    static string OutdatedReason( LobbyInformation server ) => server.IsNewerVersion ? "Your game is out of date" : "Server out of date";
+    internal static string OutdatedReason( LobbyInformation server ) => server.IsNewerVersion ? "Your game is out of date" : "Server out of date";
 
     /// <summary>
     /// How full it is, as a percentage - its card's bar
     /// </summary>
-    static string FullPercent( LobbyInformation server ) => server.MaxMembers <= 0 ? "0"
+    internal static string FullPercent( LobbyInformation server ) => server.MaxMembers <= 0 ? "0"
         : (Math.Clamp( (float)server.Members / server.MaxMembers, 0, 1 ) * 100).ToString( "0.#", System.Globalization.CultureInfo.InvariantCulture );
 
-    static List<Friend> FriendsOn( LobbyInformation server ) => MenuHelpers.FriendsPlaying.ByLobby.GetValueOrDefault( server.LobbyId ) ?? [];
+    internal static List<Friend> FriendsOn( LobbyInformation server ) => MenuHelpers.FriendsPlaying.ByLobby.GetValueOrDefault( server.LobbyId ) ?? [];
 
     bool HasFriends( LobbyInformation server ) => HostIsFriend( server ) || FriendsOn( server ).Count > 0;
 
     /// <summary>
     /// Its map's thumb, or failing that its game's
     /// </summary>
-    static string CardArt( LobbyInformation server )
+    internal static string CardArt( LobbyInformation server )
     {
         if ( MenuHelpers.MapThumb( server.Map ) is { Length: > 0 } map ) return map;
         return MenuHelpers.CachedGame( server.Game )?.Thumb is { Length: > 0 } thumb ? thumb : null;
@@ -347,13 +257,6 @@
             menu.AddOption( "badge", "Copy Steam ID", () => Clipboard.SetText( server.OwnerId.ToString() ) );
     }
 
-    void Join( LobbyInformation server )
-    {
-        if ( WhyNotJoin( server ) is not null ) return;
-
-        MenuHelpers.JoinServer( server );
-    }
-
     readonly ScrollFade bodyFade = new();
 
     public override void Tick()
@@ -377,5 +280,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( ServersHash, selected, sortBy, sortDescending, MenuHelpers.FriendsPlaying.Key, EmptyText, HashCode.Combine( MenuHelpers.HasAuthority, Loading, ShowGame ) );
+    protected override int BuildHash() => HashCode.Combine( ServersHash, sortBy, sortDescending, MenuHelpers.FriendsPlaying.Key, EmptyText, HashCode.Combine( MenuHelpers.HasAuthority, Loading, ShowGame ) );
 }

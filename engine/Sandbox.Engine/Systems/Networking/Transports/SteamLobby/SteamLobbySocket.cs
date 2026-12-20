@@ -169,6 +169,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		steamlobby.Value.SetData( "access_level", $"{config.Privacy}" );
 		steamlobby.Value.SetData( "presence_group", $"{Guid.NewGuid():N}" );
 		steamlobby.Value.SetData( "pw", Networking.System?.Access.HasPassword == true ? "1" : "0" );
+		steamlobby.Value.SetData( "addons", WorkshopItems.Current?.AddonIds ?? "" );
 
 		return lobby;
 	}
@@ -244,15 +245,15 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		SteamLobby.SetData( key, value );
 	}
 
+	internal override void SetAddons( string ids )
+	{
+		SteamLobby.SetData( "addons", ids );
+	}
+
 	internal override void SetServerName( string name )
 	{
 		SteamLobby.SetData( "auto_name", "0" );
 		SteamLobby.SetData( "name", name );
-	}
-
-	internal override void SetMapName( string name )
-	{
-		SteamLobby.SetData( "map", name );
 	}
 
 	internal override void OnHostChanged( Connection newHost )
@@ -556,7 +557,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		}
 
 		SteamLobby.SetData( "_ownerid", $"{Utility.Steam.SteamId}" );
-		SteamLobby.SetData( "map", Networking.MapName );
+		SteamLobby.SetData( "map", Application.Map?.Text ?? string.Empty );
 
 		// Follows sv_password, and the password a new host took over
 		if ( networkSystem.IsHost )

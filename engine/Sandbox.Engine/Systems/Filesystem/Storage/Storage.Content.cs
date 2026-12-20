@@ -10,7 +10,7 @@ public static partial class Storage
 	/// <summary>
 	/// Installs Workshop content with shared loading progress and download diagnostics.
 	/// </summary>
-	internal static async Task<string> InstallContentAsync( ulong id, string title, ILoadingInterface loading, CancellationToken token, bool prefetch = false, string ident = null )
+	internal static async Task<string> InstallContentAsync( ulong id, string title, ILoadingInterface loading, CancellationToken token, bool prefetch = false, string ident = null, AddonDownloads addons = null, long? requiredVersion = null )
 	{
 		using var textureDownload = TextureWebStreaming.BeginDownload();
 		ident ??= id.ToString( System.Globalization.CultureInfo.InvariantCulture );
@@ -92,7 +92,7 @@ public static partial class Storage
 
 		try
 		{
-			(folder, error) = await InstallAsync( id, OnProgress, token );
+			(folder, error) = await InstallAsync( id, OnProgress, token, addons, requiredVersion );
 			installSeconds = sw.Elapsed.TotalSeconds;
 		}
 		catch ( OperationCanceledException ) when ( token.IsCancellationRequested )

@@ -35,7 +35,6 @@ public class MapReferenceTests
 		var isGameFile = valid && name is not null && !text.StartsWith( "mount://" );
 		Assert.AreEqual( isGameFile, MapReference.IsAssetPath( text ) );
 		Assert.AreEqual( isGameFile ? text : null, map.Asset );
-		Assert.AreEqual( text?.Contains( ':' ) == false ? text : "", map.ServerTag );
 		Assert.IsNull( map.Title );
 	}
 

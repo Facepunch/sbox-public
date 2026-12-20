@@ -24,10 +24,10 @@ class ClutterLayer
 	private readonly record struct ClutterBatchKey( Vector2Int Chunk, Model Model, bool CastShadows );
 
 	/// <summary>
-	/// Tiles along each side of a chunk. A tile change gathers its batches again, and every resident GPU-driven plan that
-	/// draws them is remade: a chunk keeps both small.
+	/// Tiles along each side of a render chunk. Small chunks limit how much we gather again on a streaming update.
+	/// Layers rebuilt as a whole can group sparse placements across more tiles without changing collision granularity.
 	/// </summary>
-	private const int ChunkTiles = 4;
+	private readonly int _chunkTiles;
 
 	/// <summary>
 	/// One <see cref="SceneModelInstances"/> per chunk and model. The engine multi-draws every object of a pipeline
@@ -95,8 +95,9 @@ class ClutterLayer
 	/// </summary>
 	private Borealis.DistanceFade _fade;
 
-	public ClutterLayer( ClutterSettings settings, GameObject parentObject, ClutterGridSystem gridSystem )
+	public ClutterLayer( ClutterSettings settings, GameObject parentObject, ClutterGridSystem gridSystem, int chunkTiles = 4 )
 	{
+		_chunkTiles = chunkTiles;
 		Settings = settings;
 		ParentObject = parentObject;
 		GridSystem = gridSystem;
@@ -411,7 +412,7 @@ class ClutterLayer
 			if ( !ModelInstancesByTile.TryGetValue( tileCoord, out var instances ) || instances.Count == 0 )
 				continue;
 
-			var chunk = new Vector2Int( (int)MathF.Floor( tileCoord.x / (float)ChunkTiles ), (int)MathF.Floor( tileCoord.y / (float)ChunkTiles ) );
+			var chunk = new Vector2Int( (int)MathF.Floor( tileCoord.x / (float)_chunkTiles ), (int)MathF.Floor( tileCoord.y / (float)_chunkTiles ) );
 
 			var countsByModel = new Dictionary<ClutterBatchKey, int>();
 			foreach ( var instance in instances )

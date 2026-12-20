@@ -59,6 +59,9 @@ internal struct PackageLoadOptions
 	/// </summary>
 	internal bool SkipCode { get; set; }
 
+	/// <summary>Null for optional content, zero for a server requirement with no advertised revision.</summary>
+	internal long? RequiredWorkshopVersion { get; set; }
+
 	/// <summary>
 	/// Loading progress callbacks
 	/// </summary>

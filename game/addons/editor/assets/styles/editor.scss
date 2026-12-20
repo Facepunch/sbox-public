@@ -8,6 +8,9 @@
 $control-height: 24px;
 $control-gap: 4px;
 
+// Fields and buttons round like tabs, as the Qt editor's do (Editor.Theme.ControlRadius).
+$control-radius: 4px;
+
 // Editor progress bars supply the fill width as the operation advances.
 .editor-window .progress
 {
@@ -57,9 +60,9 @@ $control-gap: 4px;
 	.curve-inspector-title { color: $text-muted; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
 	.curve-key-field { gap: 4px; }
 	.curve-key-field > .label { color: $text-muted; font-size: 11px; }
-	.curve-key-field > .textentry { width: 100%; min-width: 0px; flex-grow: 0; padding: 0 8px; background-color: $raised; border: 1px solid transparent; border-radius: 3px; }
+	.curve-key-field > .textentry { width: 100%; min-width: 0px; flex-grow: 0; padding: 0 8px; background-color: $raised; border: 1px solid transparent; }
 	.curve-key-field > .textentry:focus { border-color: $accent; }
-	.curve-inspector > .button { width: 100%; padding: 0px 10px; background-color: $raised; border-radius: 3px; }
+	.curve-inspector > .button { width: 100%; padding: 0px 10px; background-color: $raised; border-radius: $control-radius; }
 	.curve-inspector > .button:hover { background-color: $raised-hover; }
 	.curve-inspector > .curve-tangent-mode { justify-content: space-between; }
 	.curve-inspector > .toolbar-separator { margin: 0px; }
@@ -95,11 +98,16 @@ $control-gap: 4px;
 	height: 100%;
 	background-color: $ground;
 	color: $text;
-	font-family: Poppins;
+	font-family: Inter;
 	font-size: 12px;
 	border: 1px solid $line;
 	pointer-events: all;
 }
+
+// Inter for text, as the Qt editor uses, and Poppins for headings. A window gives its own titles the same.
+// ControlSheet asks for Poppins throughout.
+.heading, .sectionlabel, .lockup, .controlgroup > .header, .empty .title { font-family: Poppins; }
+ControlSheet { font-family: Inter; }
 
 //
 // Title bar chrome
@@ -208,7 +216,7 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 	height: 38px;
 	padding: 0 12px;
 	margin-bottom: 2px;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	color: $text-muted;
 	pointer-events: all;
 	cursor: pointer;
@@ -269,7 +277,7 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	background-color: $raised;
 	border: 1px solid $line;
 	color: $text-muted;
@@ -287,7 +295,6 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 	width: 24px;
 	height: 24px;
 	border: 0;
-	border-radius: 3px;
 	background-color: transparent;
 }
 .iconbutton.compact:hover { background-color: $raised-hover; }
@@ -300,7 +307,7 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 	align-items: center;
 	height: $control-height;
 	padding: 0 14px;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	background-color: $accent;
 	color: $on-accent;
 	font-weight: 600;
@@ -318,20 +325,16 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 .primarybutton:active { background-color: $accent-active; transform: scale( 0.97 ); }
 .primarybutton .icon { font-size: 15px; margin-right: 6px; }
 
+// The quiet button beside a primary one: filled, and it reads as written
 .flatbutton
 {
 	height: $control-height;
-	padding: 0 16px;
+	padding: 0 10px;
 	flex-direction: row;
 	align-items: center;
-	border-radius: 8px;
-	background-color: transparent;
-	border: 1px solid $line;
+	border-radius: $control-radius;
+	background-color: $raised-hover;
 	color: $text;
-	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 1px;
-	text-transform: uppercase;
 	transition: background-color 0.12s ease-out;
 
 	&:not(.disabled)
@@ -342,7 +345,7 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 }
 
 .flatbutton.disabled { background-color: $raised; color: $text-muted; pointer-events: none; }
-.flatbutton:hover { background-color: $raised; }
+.flatbutton:hover { background-color: $line; }
 .flatbutton:active { background-color: $ground; transform: scale( 0.97 ); }
 .flatbutton .icon { font-size: 15px; margin-right: 6px; }
 
@@ -359,7 +362,7 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 	padding: 0 11px;
 	flex-direction: row;
 	align-items: center;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	background-color: $control;
 	border: 1px solid $control;
 	pointer-events: all;
@@ -400,14 +403,14 @@ ControlSheet ControlSheetRow > .left
 .editor-window, .os-popup
 {
 	.gradient-control, .curvecontrol, .colorcontrol, AssetPathControl { height: $control-height; }
-	AssetPathControl { background-color: $control; &:hover { background-color: $control-hover; } }
+	AssetPathControl { background-color: $control; border-radius: $control-radius; &:hover { background-color: $control-hover; } }
 	EnumControl > .dropdown, .dropdown-control > .dropdown, EnumControl > .buttongroup { min-height: $control-height; }
 
 	.gradient-control
 	{
 		padding: 0;
 		border: 0;
-		border-radius: 8px;
+		border-radius: $control-radius;
 		overflow: hidden;
 
 		&:focus { outline: 2px solid $accent; }
@@ -417,11 +420,11 @@ ControlSheet ControlSheetRow > .left
 	{
 		background-color: $control;
 		border: 1px solid $control;
+		border-radius: $control-radius;
 	}
 
 	.colorcontrol
 	{
-		border-radius: 8px;
 		gap: 4px;
 		> .colortextentry { height: 100%; padding: 0 4px; background-color: transparent; border: 0px; }
 	}
@@ -452,12 +455,13 @@ ControlSheet ControlSheetRow > .left
 		> .entry, > .entry > NumberEntry { height: 100%; }
 	}
 
-	// With the 1px field border, each chip sits 3px from the left, top and bottom.
+	// With the 1px field border, each chip sits 3px from the left, top and bottom, so it rounds less than its field.
 	NumberEntry.prefixed, .slidercontrol.property { padding-left: 2px; }
 	NumberEntry.prefixed > .prefix-label, .slidercontrol.property > .prefix-chip
 	{
 		height: 18px;
 		margin-left: 0;
+		border-radius: 2px;
 	}
 }
 
@@ -508,7 +512,7 @@ ControlSheet ControlSheetRow > .left
 	flex-direction: row;
 	flex-shrink: 1;
 	min-width: 0;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	overflow: hidden;
 	border: 1px solid $line;
 	background-color: $raised;
@@ -628,7 +632,7 @@ EnumControl > .buttongroup
 	align-items: center;
 	height: $control-height;
 	padding: 0 8px;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	pointer-events: all;
 	cursor: pointer;
 	transition: background-color 0.12s ease-out;
@@ -664,11 +668,11 @@ EnumControl > .buttongroup
 	flex-shrink: 0;
 	min-width: 160px;
 	padding: 6px;
-	border-radius: 8px;
+	border-radius: $control-radius;
 	background-color: $control;
 	border: 1px solid $control;
 	color: $text;
-	font-family: Poppins;
+	font-family: Inter;
 	font-size: 12px;
 	pointer-events: all;
 	transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
@@ -694,7 +698,7 @@ EnumControl > .buttongroup
 	flex-shrink: 0;
 	height: 27px;
 	padding: 0 10px;
-	border-radius: 6px;
+	border-radius: $control-radius;
 	// Menus grow to their widest item rather than wrapping it
 	white-space: nowrap;
 	pointer-events: all;
@@ -740,7 +744,7 @@ EnumControl > .buttongroup
 	align-items: center;
 	background-color: transparent;
 	border: 0;
-	border-radius: 3px;
+	border-radius: $control-radius;
 	color: inherit;
 	font-size: 11px;
 	&:hover { background-color: $raised-hover; color: $text; }
@@ -754,26 +758,30 @@ EnumControl > .buttongroup
 }
 
 // Tabs share their chrome with docking. The controls only supply layout and input.
+// A tab row is as tall as a toolbar, and the open tab carries the accent along its top edge.
 .tabbar
 {
-	min-height: 27px;
-	padding: 3px 3px 0 3px;
+	min-height: 30px;
+	padding: 4px 4px 0 0;
 	gap: 2px;
 	background-color: $ground;
 }
 .tabbar > .tab
 {
 	position: relative;
-	padding: 2px 4px 2px 8px;
+	height: 26px;
+	padding: 0 10px;
 	gap: 6px;
 	border: 1px solid transparent;
+	border-top-width: 2px;
+	border-bottom-width: 0;
 	border-radius: 4px 4px 0 0;
 	background-color: transparent;
 	color: $text-muted;
 	cursor: pointer;
 	font-size: 12px;
 	&:hover, &.selected { background-color: $dock-surface; color: $text; }
-	&:focus { border-top-color: $accent; }
+	&.selected, &:focus { border-top-color: $accent; }
 	&.dragging { opacity: 0.45; }
 	&.drop-before::before, &.drop-after::after
 	{
@@ -798,10 +806,12 @@ EnumControl > .buttongroup
 		font-size: 10px;
 	}
 	&.selected > .tab-count { background-color: rgba( $accent, 0.2 ); color: $accent-hover; }
+	// The close button brings its own room, so it sits nearer the edge than a title does
 	> .tab-close
 	{
 		width: 18px;
 		height: 18px;
+		margin-right: -6px;
 		border-radius: 4px;
 		opacity: 0.4;
 		> .icon { font-size: 13px; }
@@ -909,8 +919,8 @@ EnumControl > .buttongroup
 .style-light .titlebar .windowbutton:active { background-color: $l-raised-hover; }
 .style-light .navitem:active { background-color: $l-raised-hover; }
 
-.style-light .flatbutton { border-color: $l-line; color: $l-text; }
-.style-light .flatbutton:hover { background-color: $l-raised; }
+.style-light .flatbutton { background-color: $l-raised; color: $l-text; }
+.style-light .flatbutton:hover { background-color: $l-raised-hover; }
 .style-light .primarybutton.disabled,
 .style-light .flatbutton.disabled { background-color: $l-raised; color: $l-text-muted; }
 .style-light .primarybutton:focus { outline-color: $accent; }
@@ -955,6 +965,29 @@ EnumControl > .buttongroup
 .style-light .empty .hint { color: $l-text-faint; }
 
 //
+// Menus and popups. Left alone they keep the blue-gray they wear in a game; here every floating
+// surface is the tooltip's gray.
+//
+.os-popup { font-family: Inter; }
+.menulist { background-color: $raised; border-color: $line; color: $text; }
+.popup-panel { background-color: $raised; color: $text; }
+
+// A popup's options, as a DropDown lists its choices, read as menu rows
+.popup-panel.flat-top { padding: 4px; }
+.popup-panel > .button
+{
+	height: 26px;
+	padding: 0 8px;
+	align-items: center;
+	border-radius: $control-radius;
+	color: $text-muted;
+	font-family: Inter;
+	font-size: 12px;
+	font-weight: 400;
+	&:hover, &.active { background-color: $raised-hover; color: $text; }
+}
+
+//
 // Tooltips - each one is an OS window of its own, so like the popup menus it carries the base
 // style itself. The compositor rounds and borders the window.
 //
@@ -969,7 +1002,7 @@ EnumControl > .buttongroup
 	margin: 0;
 	background-color: $raised;
 	color: $text;
-	font-family: Poppins;
+	font-family: Inter;
 	font-size: 12px;
 	font-weight: normal;
 	opacity: 1;

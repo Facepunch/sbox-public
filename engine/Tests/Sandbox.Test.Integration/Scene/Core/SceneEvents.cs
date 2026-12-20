@@ -109,9 +109,8 @@ public class SceneEventTest
 	}
 
 	/// <summary>
-	/// Scene.RunEvent documents that the FindMode argument is unused - disabled
-	/// components are never reached scene-wide. GameObject.RunEvent honors the
-	/// FindMode, so a subtree dispatch can include disabled components.
+	/// Scene.RunEvent and GameObject.RunEvent both honor the FindMode, so scene-wide
+	/// and subtree dispatches can include disabled components.
 	/// </summary>
 	[TestMethod]
 	public void DispatchWithDisabled()
@@ -123,15 +122,35 @@ public class SceneEventTest
 		var disabled = new GameObject( root ).Components.Create<PokeReceiver>();
 		disabled.Enabled = false;
 
-		// Scene-wide: the find argument is unused, disabled stays unreached
+		// Scene-wide dispatch honors the FindMode
 		scene.RunEvent<IPokeEvent>( x => x.Poke(),
 			FindMode.Enabled | FindMode.Disabled | FindMode.InSelf | FindMode.InDescendants );
-		Assert.AreEqual( 0, disabled.Pokes );
+		Assert.AreEqual( 1, disabled.Pokes );
 
 		// Subtree dispatch honors the FindMode
 		root.RunEvent<IPokeEvent>( x => x.Poke(),
 			FindMode.Enabled | FindMode.Disabled | FindMode.InSelf | FindMode.InDescendants );
-		Assert.AreEqual( 1, disabled.Pokes );
+		Assert.AreEqual( 2, disabled.Pokes );
+	}
+
+	/// <summary>
+	/// Scene.RunEvent with EverythingInSelfAndDescendants reaches components on
+	/// disabled GameObjects, each exactly once (issue #11555).
+	/// </summary>
+	[TestMethod]
+	public void SceneRunEventEverythingReachesDisabledGameObject()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var active = scene.CreateObject().Components.Create<PokeReceiver>();
+		var hidden = scene.CreateObject().Components.Create<PokeReceiver>();
+		hidden.GameObject.Enabled = false;
+
+		scene.RunEvent<IPokeEvent>( x => x.Poke(), FindMode.EverythingInSelfAndDescendants );
+
+		Assert.AreEqual( 1, active.Pokes );
+		Assert.AreEqual( 1, hidden.Pokes );
 	}
 
 	/// <summary>

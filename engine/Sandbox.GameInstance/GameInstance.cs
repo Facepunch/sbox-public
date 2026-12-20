@@ -250,6 +250,7 @@ internal class GameInstance : IGameInstance
 			PackageIdent = identWithVersion,
 			Package = _package,
 			SkipCode = joining,
+			RequiredWorkshopVersion = joining ? Networking.System?.WorkshopGameVersion ?? 0 : null,
 			ReloadResources = !joining,
 			ContextTag = "gamemenu",
 			CancellationToken = token,
@@ -343,7 +344,7 @@ internal class GameInstance : IGameInstance
 				Log.Warning( e, $"Couldn't query Workshop addons: {e.Message}" );
 			}
 
-			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
+			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token, startup: true );
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait
@@ -514,7 +515,24 @@ internal class GameInstance : IGameInstance
 	/// <summary>
 	/// The scene it's on is its menu scene. The game's own scene, whoever's asking - the s&amp;box menu has one of its own.
 	/// </summary>
-	public bool IsOnMenu => !Application.IsDedicatedServer && IsMenuScene( GlobalContext.Game.ActiveScene?.Source );
+	public bool IsOnMenu
+	{
+		get
+		{
+			if ( Application.IsDedicatedServer ) return false;
+
+			// The frame limiter asks every frame, so only resolve the menu scene again when the scene changes
+			var scene = GlobalContext.Game.ActiveScene?.Source;
+			var check = _menuCheck;
+			if ( check is null || !ReferenceEquals( check.Scene, scene ) )
+				_menuCheck = check = new MenuCheck( scene, IsMenuScene( scene ) );
+
+			return check.OnMenu;
+		}
+	}
+
+	sealed record MenuCheck( GameResource Scene, bool OnMenu );
+	MenuCheck _menuCheck;
 
 	public bool ReturnToMenu()
 	{

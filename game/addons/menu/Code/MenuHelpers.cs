@@ -233,7 +233,7 @@ public static class MenuHelpers
 	public static string CachedTitle( string ident ) => CachedGame( ident )?.Title ?? ident;
 
 	public static Task FetchGames( IEnumerable<string> idents ) =>
-		FetchAll( idents.Where( x => !string.IsNullOrEmpty( x ) && !games.ContainsKey( x ) ), FetchGame );
+		FetchAll( idents.Where( x => !string.IsNullOrEmpty( x ) && !games.ContainsKey( x ) ), FetchGame, fetchingGames );
 
 	static async Task FetchGame( string ident )
 	{
@@ -261,9 +261,21 @@ public static class MenuHelpers
 	public static string MapTitle( string map ) => CachedMap( map ).Title ?? map;
 
 	/// <summary>
-	/// A map's picture, if it's been fetched and has one
+	/// A map's picture, if it's been fetched and has one. A mount map's comes from its game, so only when that's installed.
 	/// </summary>
-	public static string MapThumb( string map ) => CachedMap( map ).Thumb;
+	public static string MapThumb( string map ) => MapMount( map ) is { Installed: true } ? $"thumb:{map}" : CachedMap( map ).Thumb;
+
+	/// <summary>
+	/// The game a mount map needs, and whether it's installed - null for any other map. One we don't have a mount for
+	/// at all goes by its ident.
+	/// </summary>
+	public static (string Title, bool Installed)? MapMount( string map )
+	{
+		if ( !Sandbox.Mounting.MountUtility.TryParse( map, out var ident ) ) return null;
+
+		var mount = Sandbox.Mounting.Directory.Get( ident );
+		return (mount?.Title ?? ident, mount?.IsInstalled == true);
+	}
 
 	static (string Title, string Thumb) CachedMap( string map ) => !string.IsNullOrEmpty( map ) && maps.TryGetValue( map, out var found ) ? found : default;
 
@@ -271,22 +283,49 @@ public static class MenuHelpers
 	/// Fetches these maps' names and art for <see cref="MapTitle"/> and <see cref="MapThumb"/>
 	/// </summary>
 	public static Task FetchMaps( IEnumerable<string> mapsToFetch ) =>
-		FetchAll( mapsToFetch.Where( x => !string.IsNullOrEmpty( x ) && !maps.ContainsKey( x ) ), FetchMap );
+		FetchAll( mapsToFetch.Where( x => !string.IsNullOrEmpty( x ) && !maps.ContainsKey( x ) ), FetchMap, fetchingMaps );
 
 	// Server rows use identifiers until their titles and artwork arrive.
 	public static int ServerDetailsRevision { get; private set; }
 
-	static async Task FetchAll( IEnumerable<string> idents, Func<string, Task> fetch )
+	// Being fetched now - a server list asks again as more servers come in, before the first answers are back
+	static readonly HashSet<string> fetchingGames = new( StringComparer.OrdinalIgnoreCase );
+	static readonly HashSet<string> fetchingMaps = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// How many Steam's asked about in a frame. Each takes the main thread the best part of a millisecond to start, and
+	/// a server list has dozens at once - all in the one frame is a hitch as it opens.
+	/// </summary>
+	const int FetchesPerFrame = 4;
+
+	static async Task FetchAll( IEnumerable<string> idents, Func<string, Task> fetch, HashSet<string> fetching )
 	{
 		async Task FetchDetail( string ident )
 		{
-			await fetch( ident );
-			ServerDetailsRevision++;
+			try
+			{
+				await fetch( ident );
+				ServerDetailsRevision++;
+			}
+			finally
+			{
+				fetching.Remove( ident );
+			}
 		}
 
 		try
 		{
-			await Task.WhenAll( idents.Distinct( StringComparer.OrdinalIgnoreCase ).Select( FetchDetail ) );
+			var started = new List<Task>();
+
+			foreach ( var ident in idents.Where( fetching.Add ).ToArray() )
+			{
+				started.Add( FetchDetail( ident ) );
+
+				if ( started.Count % FetchesPerFrame == 0 )
+					await MenuUtility.WaitForNextFrame( default );
+			}
+
+			await Task.WhenAll( started );
 		}
 		catch ( Exception e )
 		{

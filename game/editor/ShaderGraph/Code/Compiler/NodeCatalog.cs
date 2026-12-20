@@ -50,6 +50,8 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 
 	// Equal expressions may share a local only when evaluating the node has no shader-side effects.
 	internal bool IsPure { get; init; }
+	// The emitter populates the whole set of output slots instead of returning one expression.
+	internal bool WritesOutputs { get; init; }
 	internal static string DefaultOutput( ICollection<string> ports, string title, out string error )
 	{
 		error = null;
@@ -105,7 +107,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	public bool HasImage { get; init; }
 
 	internal string TextureOutput( string port ) =>
-		port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" ? ReferenceKind ?? Name : null;
+		port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" or "Texture3D" or "Texture2DArray" ? ReferenceKind ?? Name : null;
 
 	// Boolean values cross the arithmetic boundary as scalar masks (zero or one).
 	internal bool IsBoolean( string port, bool output ) => Name switch
@@ -113,6 +115,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 		"Boolean" or "BooleanReference" or "Compare" or "Approximately" or "InRange" => output,
 		"And" or "Or" or "Xor" or "Not" or "Nand" or "Nor" or "Xnor" or "Implication" or "NotImplication" => true,
 		"Select" => !output && port == "Condition",
+		"CustomSlang" => !output && Parameter( port )?.IsBoolean == true,
 		_ => false
 	};
 	public ShaderChoice[] Choices { get => field ?? (HasImage ? SurfaceCompiler.TextureChoices : []); init; }
@@ -246,15 +249,15 @@ internal static class NodeCatalog
 		{ Domain = NodeDomain.Surface, PixelOnly = true, Description = "Return 1 for a front-facing triangle and 0 for a back-facing triangle." },
 		TextureLayout( cube: false ),
 		TextureLayout( cube: true ),
-		new( "Texture3D", TextureInputs, ["Result", "R", "G", "B", "A"], (c, n, _) => c.SampleVolume( n ),
-			InputWidth: 3, OutputWidths: [4, 1, 1, 1, 1], Category: "Texture", Title: "Volume Texture", Aliases: ["Texture3D", "UVW"] )
+		new( "Texture3D", TextureInputs, ["Result", "R", "G", "B", "A", "Texture"], (c, n, _) => c.SampleVolume( n ),
+			InputWidth: 3, OutputWidths: [4, 1, 1, 1, 1, 0], Category: "Texture", Title: "Volume Texture", Aliases: ["Texture3D", "UVW"] )
 		{
 			HasImage = true, ComponentSource = "Result", Choices = SurfaceCompiler.VolumeChoices,
 			Description = "Sample a 3D texture at UVW. Choose a volume for preview and set the named render attribute on the draw.",
 			InputDescriptions = new() { ["Coords"] = "Normalized XYZ coordinates. Defaults to the middle slice." }
 		},
-		new( "Texture2DArray", ["Coords", "Slice"], ["Result", "R", "G", "B", "A"], (c, n, _) => c.SampleVolume( n ),
-			InputWidths: [2, 1], OutputWidths: [4, 1, 1, 1, 1], Category: "Texture", Title: "Texture Array",
+		new( "Texture2DArray", ["Coords", "Slice"], ["Result", "R", "G", "B", "A", "Texture"], (c, n, _) => c.SampleVolume( n ),
+			InputWidths: [2, 1], OutputWidths: [4, 1, 1, 1, 1, 0], Category: "Texture", Title: "Texture Array",
 			Parameters: [ShaderInput.Uv(), SurfaceCompiler.ArraySlice] )
 		{
 			HasImage = true, ComponentSource = "Result", Choices = SurfaceCompiler.SamplerChoices,

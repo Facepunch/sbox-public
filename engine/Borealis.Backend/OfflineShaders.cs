@@ -203,7 +203,13 @@ public static class OfflineShaders
 	/// <summary>Cook one runtime artifact; compiler records and freshness information stay in the build cache.</summary>
 	internal static async Task<OfflineResult> CompileArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log, string published = null )
 	{
-		output ??= SlangOutput.PathOf( source );
+		// The asset system and project scan can spell the same file differently. Both the cache key
+		// and the name stored in the runtime archive depend on the output path.
+		if ( output is null )
+		{
+			source = SlangCompiler.OnDiskCasing( Path.GetFullPath( source ) );
+			output = SlangOutput.PathOf( source );
+		}
 		published ??= output;
 		var cache = ArchiveCache( compiler, published );
 		Directory.CreateDirectory( Path.GetDirectoryName( cache ) );

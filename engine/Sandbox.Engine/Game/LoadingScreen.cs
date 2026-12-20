@@ -276,7 +276,7 @@ public static class LoadingScreen
 
 	/// <summary>
 	/// Make room for packages about to be downloaded - each looked up and checked against the download
-	/// cache, all at once, so <see cref="Downloads"/> knows the whole of it before the first byte comes
+	/// cache, in parallel, so <see cref="Downloads"/> knows the whole of it before the first byte comes
 	/// down. Ones that aren't packages, or are local, are skipped. With <paramref name="withReferences"/>,
 	/// everything they reference too, and everything that references - what installing them pulls in
 	/// (the cloud assets a game uses), less anything already installed. Package info
@@ -296,7 +296,7 @@ public static class LoadingScreen
 			try
 			{
 				var package = await Package.Fetch( ident, false );
-				if ( package is null ) return;
+				if ( package is null || token.IsCancellationRequested ) return;
 
 				// What it pulls in, sized alongside it rather than after
 				var references = withReferences
@@ -309,6 +309,7 @@ public static class LoadingScreen
 				if ( package.IsRemote )
 				{
 					var size = await package.GetDownloadSizeAsync( token: token );
+					if ( token.IsCancellationRequested ) return;
 
 					var download = size < 0 ? null : TrackDownload( package.FullIdent, package.Title );
 					if ( download is not null && !download.IsComplete && !download.IsDownloading )
@@ -327,7 +328,10 @@ public static class LoadingScreen
 			}
 		}
 
-		var sizing = Task.WhenAll( idents.Where( x => IsPackage( x ) && Unseen( x ) ).Select( Reserve ) );
+		// A server can list thousands of packages. Leave room for the installs that share these requests.
+		var sizing = idents.TakeWhile( _ => !token.IsCancellationRequested )
+			.Where( x => IsPackage( x ) && Unseen( x ) )
+			.ForEachTaskAsync( Reserve, maxRunning: 16 );
 		try
 		{
 			await sizing.WaitAsync( ReserveWait, token );

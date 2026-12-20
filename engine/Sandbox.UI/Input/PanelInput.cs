@@ -67,6 +67,9 @@ internal class PanelInput
 	/// </summary>
 	internal void CancelPointerInteraction()
 	{
+		if ( Panel.MouseCapture is { } captured && captured.UISystem.Input == this )
+			captured.SetMouseCapture( false );
+
 		var dropTarget = DropTarget;
 		var dragSource = MouseStates[0].DragTarget;
 		var cancelled = MouseStates
