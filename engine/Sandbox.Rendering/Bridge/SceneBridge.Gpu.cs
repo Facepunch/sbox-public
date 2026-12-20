@@ -8,6 +8,8 @@ namespace Sandbox.Rendering.Bridge;
 internal sealed partial class SceneBridge
 {
 	static readonly StringToken UIGammaOutput = new( "UIGammaOutput" );
+	static readonly StringToken UIFrameGrabEncoded = new( "UIFrameGrabEncoded" );
+	static readonly StringToken UberHdrHeadroom = new( "UberHdrHeadroom" );
 	static readonly StringToken CopySource = new( "CustomTexture1" );
 	static readonly StringToken SrgbTransfer = new( "D_SRGB_TRANSFER" );
 	static readonly StringToken OverName = new( "D_OVER" );
@@ -350,11 +352,15 @@ internal sealed partial class SceneBridge
 		// through its sRGB view meanwhile and their linear results are encoded (a game's own compositing at AfterUI, RUN IT
 		// AGAIN's glare)
 		var srgbWrite = gpuView.SrgbWrite;
+
+		// Gamma-encoded UI in a float target (an HDR window's) stays encoded in a grab of it, where an 8-bit one's sRGB view decodes it
+		var grabsEncoded = encode && BorealisVulkanWindow.GrabsEncoded( gpuView.Target?.ColorTarget );
 		foreach ( ref readonly var step in plan.OutputSteps )
 		{
 			if ( !step.Runs ) continue;
 
 			Graphics.Attributes.Set( UIGammaOutput, step.Colour == StageColour.Gamma );
+			Graphics.Attributes.Set( UIFrameGrabEncoded, grabsEncoded && step.Colour == StageColour.Gamma );
 			var srgb = encode ? step.Colour == StageColour.Linear : srgbWrite;
 			if ( gpuView.SrgbWrite != srgb )
 			{
@@ -384,6 +390,7 @@ internal sealed partial class SceneBridge
 		}
 
 		Graphics.Attributes.Set( UIGammaOutput, false );
+		Graphics.Attributes.Set( UIFrameGrabEncoded, false );
 		if ( gpuView.SrgbWrite != srgbWrite )
 		{
 			gpuView.SrgbWrite = srgbWrite;
@@ -793,6 +800,10 @@ internal sealed partial class SceneBridge
 			effects |= UberPostEffect.Output;
 			if ( encode ) effects |= UberPostEffect.Encode;
 			uberAttributes.Set( UberEffectsName, (int)effects );
+
+			// Into an HDR window (a float target the UI is gamma-encoded in): the tonemapped highlights out to the display's peak
+			var hdr = encode && BorealisVulkanWindow.GrabsEncoded( gpuView.Target?.ColorTarget );
+			uberAttributes.Set( UberHdrHeadroom, hdr && BorealisVulkanWindow.Drawing is { } window ? window.HdrHeadroom : 1f );
 			uberAttributes.Set( UberSource, frame.Color );
 			uberAttributes.Set( FlipXName, flipX );
 			uberAttributes.Set( FlipYName, flipY );

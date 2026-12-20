@@ -140,7 +140,12 @@ public sealed unsafe partial class Device : IDisposable
 			{
 				if ( available.Contains( name ) ) extensions.Add( name );
 			}
+
+			// The colour spaces past sRGB a swap chain can present in (SwapChainInfo.Hdr)
+			if ( available.Contains( "VK_EXT_swapchain_colorspace" ) ) extensions.Add( "VK_EXT_swapchain_colorspace" );
 		}
+
+		HdrColorSpaces = extensions.Contains( "VK_EXT_swapchain_colorspace" );
 
 		foreach ( var name in options.InstanceExtensions ?? [] )
 		{
@@ -962,6 +967,9 @@ public sealed unsafe partial class Device : IDisposable
 
 	/// <summary>Whether swap chains can present with <see cref="PresentMode.FifoLatestReady"/> (VK_EXT_present_mode_fifo_latest_ready).</summary>
 	internal bool FifoLatestReady { get; private set; }
+
+	/// <summary>Whether swap chains can present in colour spaces past sRGB (VK_EXT_swapchain_colorspace), for <see cref="SwapChainInfo.Hdr"/>.</summary>
+	public bool HdrColorSpaces { get; private set; }
 
 	/// <summary>Whether the device supports fault reports through VK_EXT_device_fault.</summary>
 	bool faultReports;

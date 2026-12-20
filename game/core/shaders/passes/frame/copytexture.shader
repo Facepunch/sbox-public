@@ -94,7 +94,7 @@ struct PS_OUTPUT
 	DynamicCombo( D_CHANNEL_CHOICE, 0..1, Sys( ALL ) );
 	DynamicCombo( D_MSAA, 0..1, Sys( ALL ) );
 	DynamicCombo( D_MSAA_COLOR, 0..1, Sys( ALL ) ); // A multisampled colour source, reads its first sample
-	DynamicCombo( D_SRGB_TRANSFER, 0..2, Sys( ALL ) );
+	DynamicCombo( D_SRGB_TRANSFER, 0..3, Sys( ALL ) );
 	DynamicCombo( D_OVER, 0..1, Sys( ALL ) );
 
 	PS_OUTPUT o;
@@ -135,7 +135,9 @@ struct PS_OUTPUT
 		}
 		#endif // D_MSAA
 
-		vColorOutput.rgb *= g_vColorTint.rgb;
+		#if ( D_SRGB_TRANSFER != 3 )
+			vColorOutput.rgb *= g_vColorTint.rgb;
+		#endif
 	}
 
 	#if ( D_SRGB_TRANSFER == 1 && D_OVER )
@@ -148,6 +150,10 @@ struct PS_OUTPUT
 	#elif ( D_SRGB_TRANSFER == 2 )
 		clip( vColorOutput.a > 0.0 ? 1.0 : -1.0 );
 		vColorOutput.rgb = SrgbGammaToLinear( vColorOutput.rgb );
+	#elif ( D_SRGB_TRANSFER == 3 )
+		// An HDR window's present: its gamma-encoded colour, past 1.0 where the frame was, decoded and put at paper white in
+		// scRGB (the tint: paper white over 80 nits)
+		vColorOutput = float4( SrgbGammaToLinear( max( vColorOutput.rgb, 0.0 ) ) * g_vColorTint.rgb, 1.0 );
 	#endif
 
 	o.vColor.rgba = vColorOutput.rgba;

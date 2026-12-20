@@ -835,6 +835,7 @@ internal static unsafe partial class SdlApi
 		internal static delegate* unmanaged< uint, byte*, long, byte > SetNumberProperty = (delegate* unmanaged< uint, byte*, long, byte >)Native.SdlNative.GetExport( "SDL_SetNumberProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte, byte > SetBooleanProperty = (delegate* unmanaged< uint, byte*, byte, byte >)Native.SdlNative.GetExport( "SDL_SetBooleanProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte, byte > GetBooleanProperty = (delegate* unmanaged< uint, byte*, byte, byte >)Native.SdlNative.GetExport( "SDL_GetBooleanProperty" );
+		internal static delegate* unmanaged< uint, byte*, float, float > GetFloatProperty = (delegate* unmanaged< uint, byte*, float, float >)Native.SdlNative.GetExport( "SDL_GetFloatProperty" );
 		internal static delegate* unmanaged< uint, nint > CreateWindowWithProperties = (delegate* unmanaged< uint, nint >)Native.SdlNative.GetExport( "SDL_CreateWindowWithProperties" );
 		internal static delegate* unmanaged< nint, uint > GetDisplayForWindow = (delegate* unmanaged< nint, uint >)Native.SdlNative.GetExport( "SDL_GetDisplayForWindow" );
 		internal static delegate* unmanaged< nint, nint, byte > SetWindowFullscreenMode = (delegate* unmanaged< nint, nint, byte >)Native.SdlNative.GetExport( "SDL_SetWindowFullscreenMode" );

@@ -361,6 +361,57 @@ public class SettingsCatalog
 			Write = value => Render.VSync = ToBool( value )
 		} );
 
+		static string HdrUnavailable() => EditorLocked() ?? (RenderSettings.HdrAvailable ? null : "#menu.settings.display.hdr.unavailable");
+
+		Items.Add( new SettingItem
+		{
+			Id = "display.hdr",
+			Category = "display",
+			Section = "#menu.settings.hdr",
+			Title = "#menu.settings.hdr",
+			Description = "#menu.settings.display.hdr.description",
+			Options = OffOn,
+			DisabledReason = HdrUnavailable,
+			Read = () => Render.Hdr,
+			Write = value => Render.Hdr = ToBool( value )
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "display.hdr_paperwhite",
+			Category = "display",
+			Section = "#menu.settings.hdr",
+			Title = "#menu.settings.hdr_paper_white",
+			Description = "#menu.settings.display.hdr_paperwhite.description",
+			Kind = SettingKind.Slider,
+			Min = 80,
+			Max = 500,
+			Step = 10,
+			IsVisible = StagedHdr,
+			DisabledReason = HdrUnavailable,
+			// Unset (0) follows the system's SDR content brightness, shown as what that is
+			Read = () => Render.HdrPaperWhite > 0 ? Render.HdrPaperWhite : MathF.Round( RenderSettings.HdrPaperWhiteInUse ),
+			Write = value => Render.HdrPaperWhite = ToFloat( value )
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "display.hdr_peak",
+			Category = "display",
+			Section = "#menu.settings.hdr",
+			Title = "#menu.settings.hdr_peak_brightness",
+			Description = "#menu.settings.display.hdr_peak.description",
+			Kind = SettingKind.Slider,
+			Min = 400,
+			Max = 4000,
+			Step = 50,
+			IsVisible = StagedHdr,
+			DisabledReason = HdrUnavailable,
+			// Unset (0) is the display's peak as the system reports it, shown as what that is
+			Read = () => Render.HdrPeakBrightness > 0 ? Render.HdrPeakBrightness : MathF.Round( RenderSettings.HdrPeakBrightnessInUse ),
+			Write = value => Render.HdrPeakBrightness = ToFloat( value )
+		} );
+
 		Items.Add( new SettingItem
 		{
 			Id = "display.fps",
@@ -734,6 +785,8 @@ public class SettingsCatalog
 
 	/// <summary>The staged window mode, which the resolution row follows.</summary>
 	string StagedWindowMode => Find( "display.mode" )?.Value?.ToString() ?? "borderless";
+
+	bool StagedHdr() => ToBool( Find( "display.hdr" )?.Value );
 
 	static AntiAliasChoice ReadAntiAliasingChoice() =>
 		ChoiceFor( Render.AntiAliasMode, RenderSettings.GetSupportedAntiAliasQuality( Render.AntiAliasQuality ) );
