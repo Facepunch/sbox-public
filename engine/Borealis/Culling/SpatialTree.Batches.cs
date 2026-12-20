@@ -7,7 +7,8 @@ namespace Borealis.Culling;
 /// Moves taken in batches (<see cref="MoveLater"/>). Re-inserting every leaf that leaves its padding costs a walk down and a
 /// rebalance up the tree each: about half a microsecond, every frame, for each of tens of thousands of physics props or
 /// players, and the tree grows worse with every one. A batch of many instead puts each leaf's new bounds in place and
-/// refits the tree once, and builds it again (binned SAH) when that has left it much worse than it was built.
+/// refits the paths above them once (<see cref="RefitFrom"/>), and builds the tree again (binned SAH) when that has left it
+/// much worse than it was built.
 /// </summary>
 internal sealed partial class SpatialTree
 {
@@ -100,7 +101,7 @@ internal sealed partial class SpatialTree
 			moves[escaped++] = move;
 		}
 
-		if ( escaped < Math.Max( MinBatch, root == Null ? 0 : nodes[root].LeafCount / 16 ) )
+		if ( escaped < MinBatch )
 		{
 			for ( int i = 0; i < escaped; i++ )
 			{
@@ -120,7 +121,7 @@ internal sealed partial class SpatialTree
 			}
 
 			Refits++;
-			var cost = RefitAll();
+			var cost = RefitFrom( moves[..escaped] );
 			if ( builtCost <= 0 || cost > builtCost * RebuildFactor ) Rebuild();
 		}
 
@@ -143,7 +144,7 @@ internal sealed partial class SpatialTree
 	float RefitAll()
 	{
 		var order = Branches();
-		var area = 0.0f;
+		var area = 0.0;
 		for ( int i = order.Length - 1; i >= 0; i-- )
 		{
 			ref var node = ref nodes[order[i]];
@@ -154,7 +155,57 @@ internal sealed partial class SpatialTree
 			area += Area( node.Min, node.Max );
 		}
 
-		return Relative( area );
+		(areaSum, areaVersion, partialRefits) = (area, version, 0);
+		return Relative( (float)area );
+	}
+
+	/// <summary>The branches' areas summed as <see cref="RefitAll"/> last found them and partial refits kept them since.</summary>
+	double areaSum;
+
+	/// <summary>The tree's cost from <see cref="areaSum"/>, for the tests: <see cref="Cost"/> without going over it again.</summary>
+	internal float RunningCost => Relative( (float)areaSum );
+
+	/// <summary>The tree's shape (<see cref="version"/>) <see cref="areaSum"/> holds for, or -1.</summary>
+	int areaVersion = -1;
+	int partialRefits;
+
+	/// <summary>Partial refits before the next is a whole one, so the running area doesn't drift.</summary>
+	const int PartialRefitRun = 64;
+
+	/// <summary>
+	/// Refit only the paths from <paramref name="moves"/>' leaves up, each as far as a branch its children leave unchanged, and
+	/// keep the summed area as it goes; returns the tree's SAH cost. A tree of tens of thousands of still props then costs only
+	/// the moving ones' paths, where a whole refit went over every branch. The whole refit still when the tree changed shape
+	/// since the last (the sum isn't known) or when the moves would cover most of it anyway.
+	/// </summary>
+	float RefitFrom( ReadOnlySpan<Pending> moves )
+	{
+		if ( root == Null ) return 0;
+		var branches = nodes[root].LeafCount - 1;
+		if ( areaVersion != version || partialRefits >= PartialRefitRun || moves.Length * 4 > branches ) return RefitAll();
+
+		partialRefits++;
+		var area = areaSum;
+		foreach ( ref readonly var move in moves )
+		{
+			for ( var index = nodes[move.Leaf].Parent; index != Null; index = nodes[index].Parent )
+			{
+				ref var node = ref nodes[index];
+				ref readonly var child1 = ref nodes[node.Child1];
+				ref readonly var child2 = ref nodes[node.Child2];
+				var min = Vector3.Min( child1.Min, child2.Min );
+				var max = Vector3.Max( child1.Max, child2.Max );
+
+				// Unchanged: what's above already holds it (it was fitted after this branch last changed)
+				if ( min == node.Min && max == node.Max ) break;
+				area += Area( min, max ) - Area( node.Min, node.Max );
+				node.Min = min;
+				node.Max = max;
+			}
+		}
+
+		areaSum = area;
+		return Relative( (float)area );
 	}
 
 	int[] branchScratch = [];

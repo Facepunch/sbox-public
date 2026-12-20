@@ -270,6 +270,7 @@ public class SpatialTreeTests
 	/// between reads and leaves removed while a move of theirs was held.
 	/// </summary>
 	[TestMethod]
+	[DoNotParallelize]
 	public void BatchedMovesFindWhatImmediateMovesFind()
 	{
 		var (minBatch, factor) = (SpatialTree.MinBatch, SpatialTree.RebuildFactor);
@@ -343,6 +344,7 @@ public class SpatialTreeTests
 
 	/// <summary>A rebuilt tree keeps its leaves' handles and moves its version, so marks made of its old shape are made again.</summary>
 	[TestMethod]
+	[DoNotParallelize]
 	public void RebuildKeepsHandlesAndMovesTheVersion()
 	{
 		var (minBatch, factor) = (SpatialTree.MinBatch, SpatialTree.RebuildFactor);
@@ -372,5 +374,77 @@ public class SpatialTreeTests
 		{
 			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (minBatch, factor);
 		}
+	}
+
+	/// <summary>
+	/// Players walking and props bouncing among many still props, fewer each frame than a sixteenth of the tree (once re-inserted
+	/// one by one): each batch refits only their paths up, which leaves every branch as a whole refit would, keeps the tree's
+	/// cost as a running sum that matches it, and finds what a look at every leaf finds.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void PartialRefitsLeaveWhatAWholeOneDoes()
+	{
+		var (minBatch, factor) = (SpatialTree.MinBatch, SpatialTree.RebuildFactor);
+		try
+		{
+			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (256, 1.5f);
+			var random = new Random( 5 );
+			var tree = new SpatialTree();
+			var boxes = new List<(Vector3 Min, Vector3 Max)>();
+			var leaves = new List<int>();
+			var heading = new List<Vector3>();
+			for ( int i = 0; i < 12000; i++ )
+			{
+				var at = new Vector3( random.NextSingle() * 4000, random.NextSingle() * 4000, 0 );
+				boxes.Add( (at, at + new Vector3( 2 )) );
+				leaves.Add( tree.Add( at, at + new Vector3( 2 ), i ) );
+				var angle = random.NextSingle() * MathF.Tau;
+				heading.Add( new Vector3( MathF.Cos( angle ), MathF.Sin( angle ), 0 ) * 6 );
+			}
+
+			tree.Settle();
+			var refits = tree.Refits;
+			for ( int frame = 0; frame < 150; frame++ )
+			{
+				// 100 players crossing the square and 400 props bouncing
+				for ( int i = 0; i < 500; i++ )
+				{
+					var (min, _) = boxes[i];
+					var at = i < 100 ? min + heading[i] : new Vector3( min.x, min.y, MathF.Abs( MathF.Sin( frame * 0.3f + i ) ) * 60 );
+					if ( at.x < 0 || at.x > 4000 || at.y < 0 || at.y > 4000 ) heading[i] = -heading[i];
+					boxes[i] = (at, at + new Vector3( 2 ));
+					tree.MoveLater( leaves[i], at, at + new Vector3( 2 ) );
+				}
+
+				tree.Settle();
+				if ( frame % 10 != 9 ) continue;
+
+				// Validate checks every branch holds exactly its children's bounds
+				tree.Validate();
+				Assert.AreEqual( tree.Cost(), tree.RunningCost, tree.Cost() * 1e-4f, $"the running cost matches the tree's (frame {frame})" );
+			}
+
+			Assert.IsTrue( tree.Refits - refits >= 100, $"the moves were refitted in batches ({tree.Refits - refits})" );
+			for ( int q = 0; q < 50; q++ )
+			{
+				var center = new Vector3( random.NextSingle() * 4000, random.NextSingle() * 4000, random.NextSingle() * 60 );
+				var query = new SpatialTree.SphereQuery { Center = center, Radius = 150 };
+				var results = new List<int>();
+				tree.Query( ref query, results );
+				var expected = Enumerable.Range( 0, boxes.Count ).Where( i => SphereTouches( center, 150, boxes[i].Min, boxes[i].Max ) ).ToHashSet();
+				Assert.IsTrue( expected.IsSubsetOf( results ), $"query {q} found every leaf it touches" );
+			}
+		}
+		finally
+		{
+			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (minBatch, factor);
+		}
+	}
+
+	static bool SphereTouches( Vector3 center, float radius, Vector3 min, Vector3 max )
+	{
+		var closest = Vector3.Min( Vector3.Max( center, min ), max );
+		return (closest - center).LengthSquared <= radius * radius;
 	}
 }
