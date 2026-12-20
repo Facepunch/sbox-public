@@ -445,9 +445,10 @@ internal sealed partial class AggregateRenderFeature
 
 	/// <summary>
 	/// The version and leading batches of a list its device plans cover. Each patch of the instanced groups (clutter adding
-	/// a tile's placements while it streams in) replaces them, and a plan of the whole list is made again from scratch, so
-	/// while they keep changing the plans leave them out and the views draw them as their own batches. Once they have stayed
-	/// put for <see cref="SettleFrames"/>, the whole list is planned again.
+	/// a tile's placements while it streams in) replaces them, and a plan of the whole list is made again from scratch. A lone
+	/// patch is planned at once: the views drawing every instanced group as their own batches costs far more per frame than one
+	/// plan. Only while patches keep following each other within <see cref="SettleFrames"/> do the plans leave them out; once
+	/// they have stayed put that long, the whole list is planned again.
 	/// </summary>
 	internal (int Version, int Batches) PlanOf( ResidentList list ) => instancedChurning ? (list.PlanVersion, list.InstancedDeviceFrom) : (list.Version, list.DeviceCount);
 
@@ -582,7 +583,7 @@ internal sealed partial class AggregateRenderFeature
 		}
 
 		var animatedCasters = RenderHost.Current?.Shadows.AnimatedCasters ?? true;
-		instancedChurning = transforms.Generation - instancedPatchFrame < SettleFrames;
+		instancedChurning = instancedChurning && transforms.Generation - instancedPatchFrame < SettleFrames;
 
 		var sameWorld = ReferenceEquals( world, residentWorld ) && meshesWanted == residentMeshes && overlaysWanted == residentOverlays && volumesKey == residentVolumesKey
 			&& !meshesLeftChanged && !overlaysStale && !settled && programs == residentPrograms && animatedCasters == residentAnimatedCasters;
@@ -749,9 +750,9 @@ internal sealed partial class AggregateRenderFeature
 	/// </summary>
 	void PatchInstanced( int frame )
 	{
-		// The first patch of a run makes the plans once without the instanced groups; the patches after it keep them
+		// A lone patch plans the whole list again. The second of a run makes the plans once without the instanced groups; the patches after it keep them
+		instancedChurning = frame - instancedPatchFrame < SettleFrames;
 		instancedPatchFrame = frame;
-		instancedChurning = true;
 		foreach ( var ((casters, mask), list) in residentLists )
 		{
 			lock ( list )
