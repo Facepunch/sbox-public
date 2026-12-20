@@ -247,8 +247,9 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		var sequentialFlag = project.Sequential ? " -m:1" : string.Empty;
 		// Run settings after the --. The test host runs on game/bin/dotnet's dotnet rather than the one running this:
 		// given a host path, vstest starts testhost.dll with it on every platform, never testhost.exe. An isolated
-		// project also overrides the assembly's [Parallelize]
-		var runSettings = $" -- \"RunConfiguration.DotNetHostPath={DotnetHost( gameDir )}\"{(project.Isolated ? " MSTest.Parallelize.Workers=1" : string.Empty)}";
+		// project also overrides the assembly's [Parallelize] and turns tiered compilation off in the test host only
+		var isolatedSettings = project.Isolated ? " MSTest.Parallelize.Workers=1 RunConfiguration.EnvironmentVariables.DOTNET_TieredCompilation=0" : string.Empty;
+		var runSettings = $" -- \"RunConfiguration.DotNetHostPath={DotnetHost( gameDir )}\"{isolatedSettings}";
 
 		// A test hung on Lavapipe (a fence that never signals) ends its process rather than the job's time limit
 		var onLavapipe = project.Lavapipe || (project.Graphics && lavapipeIcd is not null);
@@ -268,7 +269,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		var environment = new Dictionary<string, string>
 		{
 			{ "FACEPUNCH_ENGINE", project.NeedsEngine ? gameDir : null },
-			{ "DOTNET_TieredCompilation", project.Isolated ? "0" : null },
+			{ "DOTNET_TieredCompilation", null },
 			{ TestMemory.Tag, project.DisplayName },
 			{ "SBOX_TEST_TOOLS_MODE", project.ToolsMode ? "1" : null },
 		};
