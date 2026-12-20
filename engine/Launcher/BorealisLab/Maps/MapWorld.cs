@@ -38,6 +38,18 @@ internal sealed partial class MapWorld : IDisposable
 
 	/// <summary>The 3D skybox's world, when the map has one.</summary>
 	public RenderWorld SkyWorld { get; private set; }
+
+	/// <summary>The map's own entities (not its 3D skybox's), as its entity lumps list them.</summary>
+	public IReadOnlyList<Borealis.Source2.World.MapEntity> Entities { get; private set; } = [];
+
+	/// <summary>
+	/// With <c>-fly</c>, the main level's geometry as model draws placed in the world (a call of -1 is the whole model at its
+	/// first level of detail; else one aggregate draw call, numbered as the world numbers them), for <see cref="FlyPath"/>.
+	/// </summary>
+	public List<(ModelFile File, NumericsMatrix Transform, int Call)> Solids { get; } = new();
+
+	readonly bool collectSolids = Args.Has( "-fly" );
+
 	public RenderSystem System { get; }
 	public ViewTarget Target { get; private set; }
 
@@ -117,6 +129,7 @@ internal sealed partial class MapWorld : IDisposable
 		World.Lighting.SunShadowCascades = 3;
 
 		var level = LoadLevel( World, content, map, castShadows, aggregatesAsMeshes, bakedLighting, entities );
+		Entities = level.Entities;
 		AddField( content, castShadows );
 		var reference = entities ? level.Entities.FirstOrDefault( e => e.ClassName == "skybox_reference" ) : null;
 		var skyName = reference?.String( "targetMapName" ) is { Length: > 0 } target ? Path.ChangeExtension( target.Replace( '\\', '/' ), null ) : null;
@@ -220,6 +233,7 @@ internal sealed partial class MapWorld : IDisposable
 				target.Add( obj );
 				meshObjects.Add( obj );
 				level.Meshes.Add( obj );
+				if ( collectSolids && target == World ) Solids.Add( (file, o.Transform, -1) );
 				MeshObjects++;
 				if ( o.LightProbeVolume != 0 )
 				{
@@ -255,6 +269,7 @@ internal sealed partial class MapWorld : IDisposable
 					continue;
 				}
 
+				if ( collectSolids && target == World ) AddSolids( file, a );
 				foreach ( var aggregate in MakeAggregates( Mesh( a.Model, file, file.DefaultMeshGroupMask, 0 ), file, a ) )
 				{
 					aggregate.CastShadows = castShadows;
@@ -369,6 +384,28 @@ internal sealed partial class MapWorld : IDisposable
 		}
 
 		return (mins, maxs);
+	}
+
+	/// <summary>An aggregate's fragments as <see cref="Solids"/>, placed as <see cref="MakeAggregates"/> places them.</summary>
+	void AddSolids( ModelFile file, WorldAggregate aggregate )
+	{
+		var calls = new List<(int Mesh, int Call)>();
+		for ( int m = 0; m < file.Meshes.Count; m++ )
+		{
+			for ( int c = 0; c < file.Meshes[m].DrawCalls.Count; c++ ) calls.Add( (m, c) );
+		}
+
+		var transform = 0;
+		foreach ( var fragment in aggregate.Meshes )
+		{
+			var index = file.AggregateDrawCall( fragment.DrawCall );
+			if ( index < 0 ) continue;
+			var (m, c) = calls[index];
+			var call = file.Meshes[m].DrawCalls[c];
+			if ( call.Primitive != PrimitiveKind.Triangles || call.IndexCount == 0 ) continue;
+			var world = fragment.HasTransform && transform < aggregate.FragmentTransforms.Count ? aggregate.FragmentTransforms[transform++] : NumericsMatrix.Identity;
+			Solids.Add( (file, world, index) );
+		}
 	}
 
 	/// <summary>
