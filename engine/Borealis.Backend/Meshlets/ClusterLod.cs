@@ -113,7 +113,9 @@ internal static unsafe partial class ClusterLod
 		public int OptimizeClustersLevel = 1;
 		public float SimplifyRatio = 0.5f, SimplifyThreshold = 0.85f;
 		public float ErrorMergePrevious = 1.0f, ErrorMergeAdditive = 0.0f, ErrorFactorSloppy = 2.0f, ErrorEdgeLimit = 0.0f;
-		public bool ErrorClamped = true, Permissive = true, FallbackSloppy = true, Regularize, PreserveFolds, OptimizeBounds;
+		// ErrorClamped off: it clamps attribute error to the position error's scale, so a flat textured surface (a facade with
+		// windows) reported almost no error however far its texture and lightmap coordinates slid, and was cut coarse up close
+		public bool ErrorClamped, Permissive = true, FallbackSloppy = true, Regularize, PreserveFolds, OptimizeBounds;
 	}
 
 	/// <summary>
