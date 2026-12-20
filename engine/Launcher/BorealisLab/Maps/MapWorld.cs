@@ -69,12 +69,14 @@ internal sealed partial class MapWorld : IDisposable
 		this.gpu = gpu;
 		timer = Stopwatch.StartNew();
 
-		// The map is the shortest-named package under maps/ (a map in a folder of its own, maps/city/name.vpk, is city/name);
-		// its 3D skybox is the one its skybox_reference names, or else name_sky
+		// The map is the package -map names (name or folder/name), else the shortest-named one under maps/ (a map in a folder
+		// of its own, maps/city/name.vpk, is city/name); its 3D skybox is the one its skybox_reference names, or else name_sky
 		var maps = Path.Combine( folder, "maps" );
 		var vpks = Directory.GetFiles( maps, "*.vpk", SearchOption.AllDirectories );
 		string MapName( string path ) => Path.ChangeExtension( Path.GetRelativePath( maps, path ), null ).Replace( '\\', '/' );
-		var vpk = vpks.Where( x => !Path.GetFileNameWithoutExtension( x ).EndsWith( "_sky", StringComparison.OrdinalIgnoreCase ) ).OrderBy( x => x.Length ).First();
+		var named = Args.String( "-map" );
+		var vpk = vpks.FirstOrDefault( x => MapName( x ).Equals( named, StringComparison.OrdinalIgnoreCase ) || Path.GetFileNameWithoutExtension( x ).Equals( named, StringComparison.OrdinalIgnoreCase ) )
+			?? vpks.Where( x => !Path.GetFileNameWithoutExtension( x ).EndsWith( "_sky", StringComparison.OrdinalIgnoreCase ) ).OrderBy( x => x.Length ).First();
 		var map = MapName( vpk );
 
 		var content = new ContentFiles( folder );
