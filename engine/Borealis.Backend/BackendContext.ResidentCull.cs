@@ -390,7 +390,8 @@ internal sealed partial class BackendContext
 		var scope = timer?.Begin( r.List, "Resident cull", PassTimer.ScopeKind.Own, count: false ) ?? -1;
 		r.List.Marker( "Resident cull" );
 
-		// Only the copied prefixes feed expansion; the expansion writes the remaining records for the cull.
+		// Only the copied prefixes feed expansion; the expansion writes the remaining records for the cull. One expanded again
+		// (its meshes move) writes them after earlier frames' culls read them
 		foreach ( var plan in residentExpands )
 		{
 			r.List.Barrier( new BufferBarrier
@@ -402,6 +403,18 @@ internal sealed partial class BackendContext
 				DestinationStage = PipelineStage.ComputeShader,
 				DestinationAccess = MemoryAccess.ShaderRead,
 			} );
+			if ( plan.EntryRecordsWritten )
+			{
+				r.List.Barrier( new BufferBarrier
+				{
+					Buffer = plan.Records,
+					Offset = plan.EntryRecords,
+					SourceStage = PipelineStage.ComputeShader,
+					SourceAccess = MemoryAccess.ShaderRead,
+					DestinationStage = PipelineStage.ComputeShader,
+					DestinationAccess = MemoryAccess.ShaderWrite,
+				} );
+			}
 		}
 		var expanded = true;
 		foreach ( var plan in residentExpands ) expanded &= ExpandResident( shader, plan );
@@ -825,12 +838,17 @@ internal sealed partial class BackendContext
 			Expand = (uint)plan.EntryRecords,
 			ExpandMap = (uint)plan.EntryMap,
 			ExpandHeaders = (uint)plan.Headers,
+			Transforms = TransformsSlot(),
 		} );
 		if ( !DispatchResidentShader( shader, plan.Records, default, plan.Entries, default ) ) return false;
 		plan.EntryRecordsWritten = true;
+		plan.ExpandedFrame = device.GpuDrivenFrame;
 		recording.Expanded.Add( plan );
 		return true;
 	}
+
+	/// <summary>The bindless slot of the frame's transforms (<c>g_TransformBuffer</c>), or <see cref="uint.MaxValue"/>.</summary>
+	uint TransformsSlot() => attributes.Get( TransformBufferName ) is GpuBuffer { Resource: BackendBuffer { Live: true } transforms } ? (uint)Gpu.BindlessIndex( transforms.Handle ) : uint.MaxValue;
 
 	const string FrameAttribute = "BorealisCullFrame";
 	const string StampsAttribute = "BorealisCullStamps";
@@ -933,8 +951,9 @@ internal sealed partial class BackendContext
 		// Written again for a forward plan whose view's prepass now draws with another plan (the old buffer is let go)
 		if ( plan.Records.IsValid && !(plan.Key.Lists && prepass is not null && !ReferenceEquals( plan.IdsFrom, prepass )) )
 		{
-			// Copied by a setup that then culled nothing: its entry records are still to write
-			if ( !plan.EntryRecordsWritten && !residentExpands.Contains( plan ) ) residentExpands.Add( plan );
+			// Copied by a setup that then culled nothing: its entry records are still to write. A plan with meshes that move
+			// places their bounds again each frame
+			if ( (!plan.EntryRecordsWritten || plan.LiveBounds && plan.ExpandedFrame != device.GpuDrivenFrame) && !residentExpands.Contains( plan ) ) residentExpands.Add( plan );
 			return true;
 		}
 

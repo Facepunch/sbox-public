@@ -88,7 +88,9 @@ public class ResidentChurnTests
 		var device = HeadlessRenderHost.Headless;
 		(device.ResidentAggregates, device.ResidentMeshes) = (true, true);
 		var settleFrames = AggregateRenderFeature.SettleFrames;
+		var live = AggregateRenderFeature.LiveMeshes;
 		AggregateRenderFeature.SettleFrames = 6;
+		AggregateRenderFeature.LiveMeshes = false;
 		try
 		{
 			var model = InstancedMeshTests.ModelWithLods();
@@ -143,6 +145,111 @@ public class ResidentChurnTests
 		finally
 		{
 			AggregateRenderFeature.SettleFrames = settleFrames;
+			AggregateRenderFeature.LiveMeshes = live;
+			(device.ResidentAggregates, device.ResidentMeshes) = (false, false);
+		}
+	}
+
+	/// <summary>
+	/// Players and props that keep moving, culled on the GPU: they stay in the lists, whose bounds their transforms place, with
+	/// no list made again while they move; the settled casters' lists leave them out until they keep still; and a prop spawned
+	/// moving joins once its draw has kept the same for the settling frames.
+	/// </summary>
+	[TestMethod]
+	public void MovingPropsStayResident()
+	{
+		var device = HeadlessRenderHost.Headless;
+		(device.ResidentAggregates, device.ResidentMeshes) = (true, true);
+		var settleFrames = AggregateRenderFeature.SettleFrames;
+		var live = AggregateRenderFeature.LiveMeshes;
+		var whole = Borealis.Shadows.ShadowMapper.FarCacheRedrawWhole;
+		AggregateRenderFeature.SettleFrames = 6;
+		AggregateRenderFeature.LiveMeshes = true;
+
+		// The far cascade's cache drawn every frame, to see what its settled casters' list holds, which takes casters that
+		// aren't static as the backend's does
+		Borealis.Shadows.ShadowMapper.FarCacheRedrawWhole = true;
+		device.SettledResident = true;
+		try
+		{
+			var model = InstancedMeshTests.ModelWithLods();
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Angles( 60, 30, 0 ).Forward;
+			world.Add( new MeshObject( model, new Transform( new Vector3( 5, 0, 0 ) ) ) { IsStatic = true } );
+			var walker = new MeshObject( model, new Transform( new Vector3( 5, 2, 0 ) ) );
+			var prop = new MeshObject( model, new Transform( new Vector3( 5, -2, 0 ) ) );
+			world.Add( walker );
+			world.Add( prop );
+
+			using var system = new RenderSystem { DepthPrepass = false };
+			Borealis.Shadows.ShadowMapper.ResetCache();
+			var aggregates = system.GetFeature<AggregateRenderFeature>();
+			var meshes = system.GetFeature<MeshRenderFeature>();
+			var view = LookingDownX();
+			var frame = 0;
+			MeshObject spawned = null;
+
+			// The most the settled casters' lists held on any frame since asked
+			var settledMost = 0;
+			void Step( bool moveProp )
+			{
+				frame++;
+				walker.Transform = new Transform( new Vector3( 5, 2, 0.01f * frame ) );
+				if ( moveProp ) prop.Transform = new Transform( new Vector3( 5, -2, 0.01f * frame ) );
+				if ( spawned is not null ) spawned.Transform = new Transform( new Vector3( 5, -4, 0.01f * frame ) );
+				CollectAndPrepare( system, world, view );
+				foreach ( var pass in system.ShadowMaps.Passes.ToArray() )
+				{
+					if ( pass.StaticFilter is not (StaticFilter.Settled or StaticFilter.SettledNoStatic) ) continue;
+					if ( aggregates.ResidentFor( pass ) is { } list ) settledMost = Math.Max( settledMost, list.MeshGroups.Sum( g => g.Owner.Count ) );
+				}
+			}
+
+			int Resident() => aggregates.ResidentFor( system.MainPass ).MeshGroups.Sum( g => g.Owner.Count );
+			int Drawn() => meshes.RunsFor( system.MainPass ).Opaque.Sum( r => r.Count );
+
+			// Both move: all three are resident, in a group whose bounds are in model space, and the view draws none itself
+			for ( int i = 0; i < 3; i++ ) Step( true );
+			var made = aggregates.ResidentListsMade;
+			var main = aggregates.ResidentFor( system.MainPass );
+			settledMost = 0;
+			for ( int i = 0; i < 3 * AggregateRenderFeature.SettleFrames; i++ )
+			{
+				Step( true );
+				Assert.AreEqual( 3, Resident(), $"all three resident while two move (frame {frame})" );
+				Assert.AreEqual( 0, Drawn(), $"the view draws none itself (frame {frame})" );
+				Assert.AreSame( main, aggregates.ResidentFor( system.MainPass ), $"the same list while they move (frame {frame})" );
+			}
+
+			Assert.IsTrue( main.MeshGroups.Single().Owner.LocalBounds, "the group's bounds are placed by the transforms" );
+			Assert.AreEqual( made, aggregates.ResidentListsMade, "no list made again while they move" );
+			Assert.IsTrue( settledMost <= 1, $"the settled casters' lists hold only the still mesh ({settledMost})" );
+
+			// The prop keeps still: the settled casters' lists take it back, never the walker
+			settledMost = 0;
+			for ( int i = 0; i < AggregateRenderFeature.SettleFrames + 4; i++ ) Step( false );
+			Assert.AreEqual( 2, settledMost, "the settled casters' lists took the prop back" );
+			Assert.AreEqual( 3, Resident() );
+
+			// A prop spawned moving: drawn by the view until its draw has kept the same for the settling frames, then resident
+			spawned = new MeshObject( model, new Transform( new Vector3( 5, -4, 0 ) ) );
+			world.Add( spawned );
+			for ( int i = 0; i < AggregateRenderFeature.SettleFrames - 1; i++ )
+			{
+				Step( false );
+				Assert.AreEqual( 1, Drawn(), $"the view draws the spawned prop (frame {frame})" );
+			}
+
+			for ( int i = 0; i < 3; i++ ) Step( false );
+			Assert.AreEqual( 4, Resident(), "the spawned prop joined while still moving" );
+			Assert.AreEqual( 0, Drawn(), "nothing drawn the view's own way" );
+		}
+		finally
+		{
+			AggregateRenderFeature.SettleFrames = settleFrames;
+			AggregateRenderFeature.LiveMeshes = live;
+			Borealis.Shadows.ShadowMapper.FarCacheRedrawWhole = whole;
+			device.SettledResident = false;
 			(device.ResidentAggregates, device.ResidentMeshes) = (false, false);
 		}
 	}

@@ -236,6 +236,39 @@ internal sealed class TransformBuffer : IDisposable
 	}
 
 	/// <summary>Write a kept entry of a run from a world transform and a tint.</summary>
+	/// <summary><see cref="CurrentKeptSlot"/>'s answer for an object with no current kept slot.</summary>
+	public const int NoKeptSlot = -2;
+
+	/// <summary>
+	/// <see cref="KeptSlotFor"/> for an object whose kept slot is current, or <see cref="NoKeptSlot"/>: touching only its own
+	/// entry and slot, so objects can be looked at side by side. <paramref name="wrote"/>: its entry was written again, which
+	/// the caller passes to <see cref="KeptWritten"/> after.
+	/// </summary>
+	public int CurrentKeptSlot( int index, MeshObject obj, in Matrix m, int version, out bool wrote )
+	{
+		wrote = false;
+		if ( (uint)index >= (uint)keptByIndex.Length ) return NoKeptSlot;
+		ref var keep = ref keptByIndex[index];
+		var slot = keep.Slot;
+		if ( (uint)slot >= (uint)keptCapacity || owners[slot] != obj ) return NoKeptSlot;
+		if ( keep.Version != version )
+		{
+			kept[slot] = MakeEntry( m, obj.Tint ) with { VertexCacheOffset = kept[slot].VertexCacheOffset };
+			keep.Version = version;
+			wrote = true;
+		}
+
+		used[slot] = frame;
+		return slot;
+	}
+
+	/// <summary>A kept entry <see cref="CurrentKeptSlot"/> wrote: uploaded with the frame's.</summary>
+	public void KeptWritten( int slot )
+	{
+		dirty[frame % FramesInFlight].Add( slot );
+		KeptWrites++;
+	}
+
 	public void WriteKept( int slot, in Matrix m, Color tint )
 	{
 		kept[slot] = MakeEntry( m, tint ) with { VertexCacheOffset = kept[slot].VertexCacheOffset };

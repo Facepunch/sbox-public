@@ -812,6 +812,114 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// Boxes that keep moving, turning, and crossing in and out of view stay in the resident lists
+	/// (<see cref="Borealis.Features.AggregateRenderFeature.LiveMeshes"/>), their bounds placed by their transforms on the GPU:
+	/// the main view prepares none of them, and every frame, shadows included, is the one drawn with them out of the lists by
+	/// the views' own batches. One whose scale changes partway leaves the lists and comes back.
+	/// </summary>
+	[TestMethod]
+	public void MovingMeshesStayResidentAndDrawWhatTheViewsDo()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
+		RequireGpuDrivenDepth( backend );
+		RequireCountedDraws( backend );
+		if ( backend.ResidentCullShader is null ) Missing.Content( "borealis_resident_cull_cs isn't compiled" );
+
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		var live = Borealis.Features.AggregateRenderFeature.LiveMeshes;
+		var settleFrames = Borealis.Features.AggregateRenderFeature.SettleFrames;
+		Borealis.Features.AggregateRenderFeature.SettleFrames = 4;
+		try
+		{
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Moving resident meshes test" );
+
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Vector3( 0.5f, 0.35f, -0.8f ).Normal;
+			world.Lighting.SunColor = new Color( 1.25f, 1.15f, 1.0f );
+			world.Lighting.AmbientColor = new Color( 0.12f, 0.15f, 0.2f, 1 );
+			world.Lighting.SunShadowCascades = 2;
+
+			// One box, three LODs of a colour each (the last only two faces), and a copy whose draws have tints
+			var vertices = new List<MeshVertex>();
+			var indices = new List<uint>();
+			Box( vertices, indices, Vector3.Zero, 10 );
+			var lodMaterials = new[] { new Color( 0.9f, 0.2f, 0.2f ), new Color( 0.2f, 0.9f, 0.2f ), new Color( 0.2f, 0.2f, 0.9f ) }
+				.Select( ( c, i ) => backend.CreateMaterial( $"Moving resident LOD {i}", c ) ).ToArray();
+			var single = BackendMesh.Create( backend, vertices.ToArray(), indices.ToArray(), lodMaterials[0], "Moving resident LOD box" );
+			var draw = single.Draws[0];
+			RenderMesh.Draw[][] lods = [[draw], [draw with { Material = lodMaterials[1] }], [draw with { Material = lodMaterials[2], IndexCount = 12 }]];
+			var model = new RenderMesh( single.Geometry, single.Bounds, lods, [0, 30, 90] );
+			RenderMesh.Draw[][] tintedLods = [[draw with { Tint = new Vector3( 1, 0.6f, 0.6f ) }], [lods[1][0] with { Tint = new Vector3( 0.6f, 1, 0.6f ) }], [lods[2][0]]];
+			var tinted = new RenderMesh( single.Geometry, single.Bounds, tintedLods, [0, 30, 90] );
+
+			// A still field, and a box in four that moves
+			var random = new Random( 4321 );
+			var movers = new List<(MeshObject Box, Vector3 From, float Scale, float Phase)>();
+			for ( int i = 0; i < 160; i++ )
+			{
+				var position = new Vector3( random.NextSingle() * 1600 - 200, random.NextSingle() * 1600 - 800, random.NextSingle() * 60 );
+				var scale = 0.5f + random.NextSingle() * 2.5f;
+				var box = new MeshObject( i % 2 == 0 ? model : tinted, new Transform( position, Rotation.FromYaw( random.NextSingle() * 360 ), scale ) ) { IsStatic = i % 4 != 0 };
+				world.Add( box );
+				if ( !box.IsStatic ) movers.Add( (box, position, scale, random.NextSingle() * 6) );
+			}
+
+			var view = new RenderView { Name = "Moving resident meshes test", FieldOfView = 70, ZNear = 4, ZFar = 4000, ClearColor = new Color( 0.3f, 0.4f, 0.5f ), Viewport = new Rect( 0, 0, Width, Height ) };
+			view.Position = new Vector3( -400, 0, 200 );
+			view.Rotation = Rotation.LookAt( new Vector3( 1, 0, -0.15f ) );
+
+			// The same frames each way: each mover sweeps across, in and out of view, and turns; the first doubles its scale on
+			// the eighth frame
+			const int Frames = 20, Compared = 8;
+			List<byte[]> Run( bool liveMeshes )
+			{
+				Borealis.Features.AggregateRenderFeature.LiveMeshes = liveMeshes;
+				using var system = new RenderSystem { ParallelRecording = false };
+				var meshes = system.GetFeature<Borealis.Features.MeshRenderFeature>();
+				var frames = new List<byte[]>();
+				for ( int f = 0; f < Frames; f++ )
+				{
+					for ( int m = 0; m < movers.Count; m++ )
+					{
+						var (box, from, scale, phase) = movers[m];
+						var at = from + new Vector3( 80 * MathF.Cos( f * 0.3f + phase ), 1100 * MathF.Sin( f * 0.25f + phase ), 20 * MathF.Sin( f * 0.5f ) );
+						box.Transform = new Transform( at, Rotation.FromYaw( f * 15 + phase * 60 ), m == 0 && f >= 8 ? scale * 2 : scale );
+					}
+
+					backend.BeginFrame();
+					RenderHost.Current.NextFrame();
+					system.Render( world, view, target );
+					Device.WaitIdle();
+					if ( f >= Frames - Compared )
+					{
+						var (texture, layout) = BackendDevice.Unwrap( target.Color );
+						frames.Add( ReadBack( texture, layout ) );
+						BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+						var prepared = meshes.RunsFor( system.MainPass ).GpuDriven.Count;
+						if ( liveMeshes ) Assert.AreEqual( 0, prepared, $"frame {f}: the main view prepared none of the moving boxes" );
+						else Assert.IsTrue( prepared > 0, $"frame {f}: out of the lists, the main view draws the moving boxes itself" );
+					}
+				}
+
+				return frames;
+			}
+
+			var own = Run( false );
+			var resident = Run( true );
+			for ( int i = 0; i < Compared; i++ ) Assert.AreEqual( 0, Different( own[i], resident[i] ), $"frame {Frames - Compared + i}: resident draws what the views' own batches do ({Differences( own[i], resident[i] )})" );
+			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+			Borealis.Features.AggregateRenderFeature.LiveMeshes = live;
+			Borealis.Features.AggregateRenderFeature.SettleFrames = settleFrames;
+		}
+	}
+
+	/// <summary>
 	/// An instanced object's meshes (<see cref="InstancedMeshObject"/>) in an alpha-tested surface, two LODs of a colour each:
 	/// past the switch distance both LODs draw dithered for the fade's length (<see cref="BackendDevice.LodFadeTime"/>), then
 	/// the new one alone, as a device that switches at once draws it; and a mesh that changed LOD out of view comes back in
@@ -1069,6 +1177,10 @@ public class GpuDrivenTests : RenderGpuTest
 
 		var previousHost = RenderHost.Current;
 		RenderHost.Current = new BackendRenderHost( backend );
+
+		// The moving box drawn by the main view's own batches: resident, it would leave the main view nothing to mark
+		var live = Borealis.Features.AggregateRenderFeature.LiveMeshes;
+		Borealis.Features.AggregateRenderFeature.LiveMeshes = false;
 		try
 		{
 			using var system = new RenderSystem { ParallelRecording = false };
@@ -1166,6 +1278,7 @@ public class GpuDrivenTests : RenderGpuTest
 		{
 			Device.WaitIdle();
 			RenderHost.Current = previousHost;
+			Borealis.Features.AggregateRenderFeature.LiveMeshes = live;
 		}
 	}
 
@@ -2108,6 +2221,10 @@ public class GpuDrivenTests : RenderGpuTest
 		var previousHost = RenderHost.Current;
 		var host = new BackendRenderHost( backend ) { Occlusion = true };
 		RenderHost.Current = host;
+
+		// The moving trashcan as a mesh draw's instances: resident, a moving mesh is culled by the resident cull instead
+		var live = Borealis.Features.AggregateRenderFeature.LiveMeshes;
+		Borealis.Features.AggregateRenderFeature.LiveMeshes = false;
 		try
 		{
 			using var system = new RenderSystem { ParallelRecording = false };
@@ -2194,6 +2311,7 @@ public class GpuDrivenTests : RenderGpuTest
 		{
 			Device.WaitIdle();
 			RenderHost.Current = previousHost;
+			Borealis.Features.AggregateRenderFeature.LiveMeshes = live;
 		}
 	}
 

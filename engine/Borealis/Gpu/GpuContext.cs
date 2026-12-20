@@ -376,8 +376,17 @@ internal abstract class GpuContext : IDisposable
 	/// </summary>
 	internal sealed class ResidentMeshes
 	{
-		/// <summary>Each mesh's world bounds, transform slot, and LOD scale (its largest scale, or -1 - LOD for a fixed LOD).</summary>
+		/// <summary>
+		/// Each mesh's world bounds (model-space bounds with <see cref="LocalBounds"/>), transform slot, and LOD scale (its largest
+		/// scale, or -1 - LOD for a fixed LOD).
+		/// </summary>
 		public readonly Vector3[] Centers, Extents;
+
+		/// <summary>
+		/// Its meshes' bounds are in model space, and the culls place them by each one's transform as it is that frame: a group
+		/// with meshes that move (props, objects carried around), which then stay resident, GPU-culled, while they do.
+		/// </summary>
+		public bool LocalBounds;
 		public readonly int[] Slots;
 		public readonly float[] LodScales;
 
