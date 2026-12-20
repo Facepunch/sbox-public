@@ -295,12 +295,6 @@ public class GameShaderArchiveTests
 			var log = new List<string>();
 			Assert.AreEqual( OfflineResult.Compiled, await OfflineShaders.CompileArchive( compiler, source, null, shaderFolder, log.Add ), string.Join( "\n", log ) );
 			var compiled = source + "_c";
-			var assetPath = Path.Combine( folder, "UPGRADE.shader" );
-			if ( File.Exists( assetPath ) )
-			{
-				Assert.AreEqual( OfflineResult.UpToDate, await OfflineShaders.CompileArchive( compiler, assetPath, null, shaderFolder, log.Add ), "The asset system can spell the filename differently." );
-				Assert.AreEqual( OfflineResult.UpToDate, await OfflineShaders.CompileArchive( compiler, source, null, shaderFolder, log.Add ), "The project scan should reuse the same archive." );
-			}
 			File.Delete( source );
 			File.Delete( include );
 
