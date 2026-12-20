@@ -83,26 +83,65 @@ internal sealed partial class SpatialTree
 		lock ( settleLock )
 		{
 			if ( pendingCount == 0 ) return;
-			ApplyPending();
+			ApplyPending( false );
 		}
 	}
 
-	void ApplyPending()
+	/// <summary>
+	/// <see cref="Settle"/> with many moves (<see cref="MinParallelMoves"/>) checked, and many branches refitted, side by side on
+	/// the job threads: for the frame's settle, from a thread that isn't one of them. The tree comes out as <see cref="Settle"/>
+	/// leaves it.
+	/// </summary>
+	public void SettleSideBySide()
+	{
+		if ( Volatile.Read( ref pendingCount ) == 0 ) return;
+		lock ( settleLock )
+		{
+			if ( pendingCount == 0 ) return;
+			ApplyPending( JobDispatcher.MaxDegreeOfParallelism > 1 );
+		}
+	}
+
+	/// <summary>Moves at least that <see cref="SettleSideBySide"/> checks on the job threads; as many branches, it refits there.</summary>
+	internal static int MinParallelMoves { get; set; } = 8192;
+
+	/// <summary>Whether <see cref="SettleSideBySide"/> would work side by side: moves pending past <see cref="MinParallelMoves"/>.</summary>
+	public bool SettlesSideBySide => Volatile.Read( ref pendingCount ) >= MinParallelMoves;
+
+	// By pending move, whether CheckEscapes found it out of its padding (its fat bounds then already placed)
+	byte[] escapes = [];
+
+	void ApplyPending( bool parallel )
 	{
 		// Those out of their padding, as Move would re-insert
 		var moves = pending.AsSpan( 0, pendingCount );
 		var escaped = 0;
-		for ( int i = 0; i < moves.Length; i++ )
+		parallel &= moves.Length >= MinParallelMoves;
+		if ( parallel )
 		{
-			var move = moves[i];
-			if ( move.Leaf == Null ) continue;
-			pendingSlots[move.Leaf] = 0;
-			if ( !Escapes( move.Leaf, move.Min, move.Max ) ) continue;
-			moves[escaped++] = move;
+			// Each move touches only its own leaf: checked, and the leaf padded again, side by side; kept in order after
+			if ( escapes.Length < moves.Length ) escapes = new byte[Math.Max( moves.Length, escapes.Length * 2 )];
+			JobDispatcher.ForBatched( moves.Length, this, static ( tree, start, end ) => tree.CheckEscapes( start, end ) );
+			for ( int i = 0; i < moves.Length; i++ )
+			{
+				if ( escapes[i] != 0 ) moves[escaped++] = moves[i];
+			}
+		}
+		else
+		{
+			for ( int i = 0; i < moves.Length; i++ )
+			{
+				var move = moves[i];
+				if ( move.Leaf == Null ) continue;
+				pendingSlots[move.Leaf] = 0;
+				if ( !Escapes( move.Leaf, move.Min, move.Max ) ) continue;
+				moves[escaped++] = move;
+			}
 		}
 
 		if ( escaped < MinBatch )
 		{
+			// Re-inserted at their bounds, whether or not they were padded already
 			for ( int i = 0; i < escaped; i++ )
 			{
 				var move = moves[i];
@@ -111,21 +150,41 @@ internal sealed partial class SpatialTree
 		}
 		else
 		{
-			for ( int i = 0; i < escaped; i++ )
+			if ( !parallel )
 			{
-				var move = moves[i];
-				ref var node = ref nodes[move.Leaf];
-				var margin = Margin( move.Min, move.Max );
-				node.Min = move.Min - margin;
-				node.Max = move.Max + margin;
+				for ( int i = 0; i < escaped; i++ ) Pad( moves[i] );
 			}
 
 			Refits++;
-			var cost = RefitFrom( moves[..escaped] );
+			var cost = RefitFrom( moves[..escaped], parallel );
 			if ( builtCost <= 0 || cost > builtCost * RebuildFactor ) Rebuild();
 		}
 
 		Volatile.Write( ref pendingCount, 0 );
+	}
+
+	/// <summary>A moved leaf's bounds, padded: as a batch places them before refitting.</summary>
+	void Pad( in Pending move )
+	{
+		ref var node = ref nodes[move.Leaf];
+		var margin = Margin( move.Min, move.Max );
+		node.Min = move.Min - margin;
+		node.Max = move.Max + margin;
+	}
+
+	/// <summary>The pending moves from <paramref name="start"/> to <paramref name="end"/>: which escape, each padded at its bounds if so.</summary>
+	void CheckEscapes( int start, int end )
+	{
+		for ( int i = start; i < end; i++ )
+		{
+			ref readonly var move = ref pending[i];
+			escapes[i] = 0;
+			if ( move.Leaf == Null ) continue;
+			pendingSlots[move.Leaf] = 0;
+			if ( !Escapes( move.Leaf, move.Min, move.Max ) ) continue;
+			escapes[i] = 1;
+			Pad( move );
+		}
 	}
 
 	/// <summary>Whether bounds leave the leaf's padding, or have shrunk well inside it (<see cref="Move"/>).</summary>
@@ -141,9 +200,10 @@ internal sealed partial class SpatialTree
 	/// <summary>
 	/// Every branch's bounds from its children's again, children before parents; returns the tree's SAH cost (<see cref="Cost"/>).
 	/// </summary>
-	float RefitAll()
+	float RefitAll( bool parallel = false )
 	{
 		var order = Branches();
+		if ( parallel && order.Length >= MinParallelMoves ) return RefitSideBySide( order );
 		var area = 0.0;
 		for ( int i = order.Length - 1; i >= 0; i-- )
 		{
@@ -178,11 +238,11 @@ internal sealed partial class SpatialTree
 	/// the moving ones' paths, where a whole refit went over every branch. The whole refit still when the tree changed shape
 	/// since the last (the sum isn't known) or when the moves would cover most of it anyway.
 	/// </summary>
-	float RefitFrom( ReadOnlySpan<Pending> moves )
+	float RefitFrom( ReadOnlySpan<Pending> moves, bool parallel = false )
 	{
 		if ( root == Null ) return 0;
 		var branches = nodes[root].LeafCount - 1;
-		if ( areaVersion != version || partialRefits >= PartialRefitRun || moves.Length * 4 > branches ) return RefitAll();
+		if ( areaVersion != version || partialRefits >= PartialRefitRun || moves.Length * 4 > branches ) return RefitAll( parallel );
 
 		partialRefits++;
 		var area = areaSum;
@@ -208,8 +268,95 @@ internal sealed partial class SpatialTree
 		return Relative( (float)area );
 	}
 
+	/// <summary>Subtrees <see cref="RefitSideBySide"/> refits apart, about.</summary>
+	const int RefitTasks = 64;
+
+	// RefitSideBySide's subtrees, the branches above them (in breadth-first order), and each subtree's summed area
+	readonly List<int> refitRoots = new(), refitTop = new();
+	double[] refitAreas = [];
+
+	/// <summary>
+	/// <see cref="RefitAll"/> with the tree split into subtrees (whole ones, a range each of <paramref name="order"/>, which lists
+	/// every subtree's branches together) refitted side by side, then the branches above them here. The area is summed in a
+	/// fixed order, so the same tree sums the same.
+	/// </summary>
+	float RefitSideBySide( ReadOnlySpan<int> order )
+	{
+		// Down from the root a level at a time, until there are enough subtrees
+		refitRoots.Clear();
+		refitTop.Clear();
+		refitRoots.Add( root );
+		while ( refitRoots.Count < RefitTasks )
+		{
+			var level = refitRoots.Count;
+			var split = false;
+			for ( int i = 0; i < level; i++ )
+			{
+				var index = refitRoots[i];
+				ref readonly var node = ref nodes[index];
+				if ( node.IsLeaf )
+				{
+					refitRoots.Add( index );
+					continue;
+				}
+
+				refitTop.Add( index );
+				refitRoots.Add( node.Child1 );
+				refitRoots.Add( node.Child2 );
+				split = true;
+			}
+
+			refitRoots.RemoveRange( 0, level );
+			if ( !split ) break;
+		}
+
+		if ( refitAreas.Length < refitRoots.Count ) refitAreas = new double[Math.Max( refitRoots.Count, RefitTasks * 2 )];
+		JobDispatcher.ForBatched( refitRoots.Count, this, static ( tree, start, end ) =>
+		{
+			for ( int i = start; i < end; i++ ) tree.refitAreas[i] = tree.RefitSubtree( tree.refitRoots[i] );
+		}, itemsPerBatch: 1 );
+
+		var area = 0.0;
+		for ( int i = 0; i < refitRoots.Count; i++ ) area += refitAreas[i];
+		for ( int i = refitTop.Count - 1; i >= 0; i-- )
+		{
+			ref var node = ref nodes[refitTop[i]];
+			ref readonly var child1 = ref nodes[node.Child1];
+			ref readonly var child2 = ref nodes[node.Child2];
+			node.Min = Vector3.Min( child1.Min, child2.Min );
+			node.Max = Vector3.Max( child1.Max, child2.Max );
+			area += Area( node.Min, node.Max );
+		}
+
+		(areaSum, areaVersion, partialRefits) = (area, version, 0);
+		return Relative( (float)area );
+	}
+
+	/// <summary>A subtree's branches refitted, children before parents, from its range of <see cref="Branches"/>; their summed area.</summary>
+	double RefitSubtree( int subtree )
+	{
+		ref readonly var top = ref nodes[subtree];
+		if ( top.IsLeaf ) return 0;
+		var first = branchAt[subtree];
+		var area = 0.0;
+		for ( int i = first + top.LeafCount - 2; i >= first; i-- )
+		{
+			ref var node = ref nodes[branchScratch[i]];
+			ref readonly var child1 = ref nodes[node.Child1];
+			ref readonly var child2 = ref nodes[node.Child2];
+			node.Min = Vector3.Min( child1.Min, child2.Min );
+			node.Max = Vector3.Max( child1.Max, child2.Max );
+			area += Area( node.Min, node.Max );
+		}
+
+		return area;
+	}
+
 	int[] branchScratch = [];
 	int[] stackScratch = [];
+
+	/// <summary>By node, a branch's place in <see cref="Branches"/>: its subtree's branches follow it, its own first.</summary>
+	int[] branchAt = [];
 	int branchCount, branchVersion = -1;
 
 	/// <summary>The branches, each before its children: kept while the tree keeps its shape (<see cref="version"/>).</summary>
@@ -221,6 +368,7 @@ internal sealed partial class SpatialTree
 		if ( branchScratch.Length < leaves ) branchScratch = new int[Math.Max( leaves, branchScratch.Length * 2 )];
 		if ( stackScratch.Length < nodes[root].Height + 2 ) stackScratch = new int[Math.Max( nodes[root].Height + 2, 64 )];
 
+		if ( branchAt.Length < nodes.Length ) branchAt = new int[nodes.Length];
 		var count = 0;
 		var stack = stackScratch;
 		var top = 0;
@@ -230,6 +378,7 @@ internal sealed partial class SpatialTree
 			var index = stack[--top];
 			ref readonly var node = ref nodes[index];
 			if ( node.IsLeaf ) continue;
+			branchAt[index] = count;
 			branchScratch[count++] = index;
 			stack[top++] = node.Child1;
 			stack[top++] = node.Child2;

@@ -236,6 +236,12 @@ internal sealed partial class AggregateRenderFeature
 		/// <summary>A live member's model-space bounds and LOD scale as its groups have them: either changing puts it out to settle.</summary>
 		public BBox Local;
 		public float LodScale;
+
+		/// <summary>
+		/// The frame a live member was last seen to move (<see cref="TransformBuffer.Generation"/>; the rescan's while it's
+		/// restless): the refresh settles it the settling frames after.
+		/// </summary>
+		public int MovedFrame;
 	}
 
 	/// <summary>
@@ -386,10 +392,22 @@ internal sealed partial class AggregateRenderFeature
 	/// <summary>A mesh changed on <paramref name="frame"/>: it's restless, and looked at again when it could have settled.</summary>
 	void Restless( MeshObject mesh, int frame, int version, int draw, bool member = false )
 	{
-		var due = frame + SettleFrames;
+		var due = frame + (member ? MemberLookFrames : SettleFrames);
 		restless[mesh] = new RestlessMesh( frame, version, draw, due, member, frame );
 		settleQueue.Enqueue( mesh, due );
 	}
+
+	/// <summary>
+	/// How long a live member's restless entry waits in <see cref="settleQueue"/>: the refresh settles it, which looks at every
+	/// member each frame; the queue only forgets one that's gone or no longer lives.
+	/// </summary>
+	int MemberLookFrames => SettleFrames * 16;
+
+	/// <summary>The soonest frame a restless live member can settle (<see cref="MeshMember.MovedFrame"/>), as the last refresh found them.</summary>
+	int memberDue = int.MaxValue;
+
+	/// <summary>The frame of the last refresh, for a rescan: when it takes restless members to have last moved.</summary>
+	int refreshFrame;
 
 	/// <summary>
 	/// Resident meshes that move stay resident, GPU-culled by bounds placed by their transforms (<see cref="MeshMember.Live"/>).
@@ -462,10 +480,33 @@ internal sealed partial class AggregateRenderFeature
 
 		/// <summary><see cref="Static"/> for the far cascade's cache, as <see cref="SettledLods"/>.</summary>
 		StaticLods,
+
+		/// <summary>
+		/// What's drawn over a cache (<see cref="StaticFilter.Unsettled"/>): meshes that aren't static and don't animate
+		/// vertices, which the GPU takes while they haven't settled by the cache's stamps. One moving lately (<see cref="restless"/>)
+		/// is taken whatever its stamp, until it keeps still and the list is made again. Aggregates and instanced meshes are
+		/// left to the view's own batches.
+		/// </summary>
+		Unsettled,
 	}
 
 	/// <summary>Whether a list's casters are taken by when each last moved, on the GPU.</summary>
 	static bool Settles( ResidentCasters casters ) => casters is ResidentCasters.Settled or ResidentCasters.SettledNotStatic or ResidentCasters.SettledLods;
+
+	/// <summary>
+	/// Whether a list holds when each caster last moved, for the GPU to take them by: made again when a live member starts or
+	/// stops moving (<see cref="DropSettledLists"/>).
+	/// </summary>
+	static bool ByMoves( ResidentCasters casters ) => Settles( casters ) || casters == ResidentCasters.Unsettled;
+
+	/// <summary>A moving member's word in an <see cref="ResidentCasters.Unsettled"/> list: past any cache's stamp, so always drawn over it.</summary>
+	const uint AlwaysUnsettled = 0x7fffffffu;
+
+	/// <summary>
+	/// Whether views over a cache (<see cref="StaticFilter.Unsettled"/>) draw moving meshes from a resident list rather than
+	/// cull them on the CPU. Off: as before, for comparisons.
+	/// </summary>
+	internal static bool UnsettledLists { get; set; } = !Array.Exists( Environment.GetCommandLineArgs(), a => a.Equals( "-no-unsettled-lists", StringComparison.OrdinalIgnoreCase ) );
 
 	/// <summary>Whether a list holds the LODs of a static caster that don't animate vertices, of one that animates others.</summary>
 	static bool SplitsLods( ResidentCasters casters ) => casters is ResidentCasters.SettledLods or ResidentCasters.StaticLods;
@@ -473,7 +514,7 @@ internal sealed partial class AggregateRenderFeature
 	/// <summary>
 	/// Shadow caches exclude animating casters. Split lists can retain their non-animating LODs.
 	/// </summary>
-	static bool LeavesOutAnimating( ResidentCasters casters, RenderObject obj ) => obj.AnimatesVertices && (SplitsLods( casters ) ? obj.AnimatesAllLods : Settles( casters ));
+	static bool LeavesOutAnimating( ResidentCasters casters, RenderObject obj ) => obj.AnimatesVertices && (SplitsLods( casters ) ? obj.AnimatesAllLods : ByMoves( casters ));
 
 	/// <summary>Number of resident lists built.</summary>
 	internal int ResidentListsMade { get; private set; }
@@ -600,8 +641,8 @@ internal sealed partial class AggregateRenderFeature
 	{
 		var meshesWanted = MeshesResident();
 		var overlaysWanted = meshesWanted && OverlaysResident();
-		var membersSettled = false;
-		var settled = meshesWanted && Settle( world, transforms.Generation, out membersSettled );
+		refreshFrame = transforms.Generation;
+		var settled = meshesWanted && Settle( world, transforms.Generation );
 		var volumesKey = meshesWanted && world.DrawnLightProbeVolumes.Count > 0 ? LightProbeVolume.Key( world.DrawnLightProbeVolumes, 0 ) : 0;
 
 		// Retry rejected meshes when the device finishes compiling new material programs.
@@ -633,8 +674,8 @@ internal sealed partial class AggregateRenderFeature
 		}
 		argCount = argPrefixCount = residentArgCount;
 
-		// A live member that settled goes back in the settled casters' lists, which the quiet frame wouldn't make again
-		if ( membersSettled ) quietChanges = -1;
+		// A live member that may have settled is looked at, for the settled casters' lists to take it again
+		if ( memberDue <= transforms.Generation ) quietChanges = -1;
 		if ( Quiet( world, transforms ) ) return;
 		var firstInstance = transforms.InstanceCount;
 		var allKept = true;
@@ -644,7 +685,7 @@ internal sealed partial class AggregateRenderFeature
 		var movedStamps = world.MovedStamps;
 		var changed = false;
 		var instancedChanged = false;
-		var settling = SettleAggregates( transforms.Generation ) | membersSettled;
+		var settling = SettleAggregates( transforms.Generation );
 		for ( int m = 0; m < memberCount; m++ )
 		{
 			ref var member = ref members[m];
@@ -737,6 +778,7 @@ internal sealed partial class AggregateRenderFeature
 		}
 
 		var restlessAt = RestlessAt( world );
+		var due = int.MaxValue;
 		for ( int m = 0; m < meshMemberCount; m++ )
 		{
 			ref var member = ref meshMembers[m];
@@ -753,12 +795,24 @@ internal sealed partial class AggregateRenderFeature
 
 			// A live one that only moved stays resident, its bounds placed by its transform on the GPU: only the settled casters'
 			// lists leave it out until it keeps still
-			if ( (check & MemberCheck.Moved) != 0 && !restlessAt[index] )
+			if ( (check & MemberCheck.Moved) != 0 )
 			{
-				Restless( member.Mesh, transforms.Generation, entryVersions[index], drawVersions[index], member: true );
-				restlessAt[index] = true;
+				if ( !restlessAt[index] )
+				{
+					Restless( member.Mesh, transforms.Generation, entryVersions[index], drawVersions[index], member: true );
+					restlessAt[index] = true;
+					settling = true;
+				}
+			}
+			else if ( restlessAt[index] && transforms.Generation - member.MovedFrame >= SettleFrames )
+			{
+				// Kept still the settling frames: the settled casters' lists take it again
+				restless.Remove( member.Mesh );
+				restlessAt[index] = false;
 				settling = true;
 			}
+
+			if ( restlessAt[index] ) due = Math.Min( due, member.MovedFrame + SettleFrames );
 
 			if ( (check & MemberCheck.Wrote) != 0 ) transforms.KeptWritten( slot );
 			if ( (check & MemberCheck.Slot) != 0 )
@@ -776,6 +830,7 @@ internal sealed partial class AggregateRenderFeature
 			}
 		}
 
+		memberDue = due;
 		if ( moved )
 		{
 			Rescan( world );
@@ -842,7 +897,7 @@ internal sealed partial class AggregateRenderFeature
 		if ( member.DrawVersion != drawVersions[index] || member.EntryVersion != entryVersions[index] || (!obj.IsStatic && member.Moved != movedStamps[index]) )
 		{
 			if ( !member.Live || obj.IsStatic || member.DrawVersion != drawVersions[index] || obj.LocalBounds != member.Local || LodScaleOf( obj ) != member.LodScale ) return MemberCheck.Expel;
-			(member.EntryVersion, member.Moved) = (entryVersions[index], movedStamps[index]);
+			(member.EntryVersion, member.Moved, member.MovedFrame) = (entryVersions[index], movedStamps[index], transforms.Generation);
 			check = MemberCheck.Moved;
 		}
 
@@ -919,7 +974,6 @@ internal sealed partial class AggregateRenderFeature
 		if ( !ShadowsLeaveResidentOut ) return;
 		foreach ( var pass in passes )
 		{
-			if ( pass.StaticFilter == StaticFilter.Unsettled ) continue;
 			PrepareResident( world, pass, transforms );
 			if ( pass.State<Batches>( this ).Resident is not { } list ) continue;
 			var held = HeldBytes( list );
@@ -927,8 +981,33 @@ internal sealed partial class AggregateRenderFeature
 
 			// The query skips resident members, so conservatively count a nonempty resident list as visible.
 			pass.ResidentInView = list.DeviceCount > 0;
-			var tree = pass.StaticFilter is StaticFilter.NoStatic or StaticFilter.SettledNoStatic ? world.DynamicTree : world.Tree;
+			if ( pass.StaticFilter == StaticFilter.Unsettled ) CountNewlySettled( world, pass, list );
+			var tree = pass.StaticFilter is StaticFilter.NoStatic or StaticFilter.SettledNoStatic or StaticFilter.Unsettled ? world.DynamicTree : world.Tree;
 			pass.TreeKept = TreeKept( tree, held, list, list.Version );
+		}
+	}
+
+	/// <summary>
+	/// A view over a cache counts the casters it drew that have settled since (<see cref="ViewPass.NewlySettled"/>), for the
+	/// cache to be drawn again with them: its list's meshes, which the CPU no longer culls, are counted here, any one
+	/// enough. A member that moved lately can't have settled, so only those that have kept still are looked at.
+	/// </summary>
+	void CountNewlySettled( RenderWorld world, ViewPass pass, ResidentList list )
+	{
+		if ( pass.NewlySettled is not { Value: 0 } count || !ReferenceEquals( world, residentWorld ) ) return;
+		var stamps = world.MovedStamps;
+		var holds = list.Holds;
+		var moving = RestlessAt( world );
+		for ( int m = 0; m < meshMemberCount; m++ )
+		{
+			var index = meshMembers[m].Index;
+			if ( !holds[index] || moving[index] || meshMembers[m].Mesh.IsStatic ) continue;
+			var moved = stamps[index];
+			if ( !Shadows.SettledCasters.SettledBy( moved, pass.SettledStamp, pass.RestlessStamp ) && Shadows.SettledCasters.Settled( moved ) )
+			{
+				count.Value++;
+				return;
+			}
 		}
 	}
 
@@ -1132,14 +1211,15 @@ internal sealed partial class AggregateRenderFeature
 	readonly List<(ResidentCasters, uint)> staleListKeys = new();
 
 	/// <summary>
-	/// Invalidate settled-caster lists. Unused group owners are released on the next full invalidation.
+	/// Invalidate the lists that hold when their casters moved (<see cref="ByMoves"/>). Unused group owners are released on
+	/// the next full invalidation.
 	/// </summary>
 	void DropSettledLists()
 	{
 		staleListKeys.Clear();
 		foreach ( var key in residentLists.Keys )
 		{
-			if ( Settles( key.Casters ) ) staleListKeys.Add( key );
+			if ( ByMoves( key.Casters ) ) staleListKeys.Add( key );
 		}
 
 		foreach ( var key in staleListKeys )
@@ -1177,13 +1257,13 @@ internal sealed partial class AggregateRenderFeature
 
 	/// <summary>
 	/// Restart the settling delay for changed meshes and forget removed meshes. Return true when a mesh becomes
-	/// eligible again; <paramref name="membersSettled"/> when a live member does, which the settled casters' lists take again. Every moving prop and player is restless, so only the meshes whose delay could have run out are
+	/// eligible again (a live member the refresh settles, <see cref="MeshMember.MovedFrame"/>; here it's only forgotten when gone,
+	/// or waits as any other when it no longer lives). Every moving prop and player is restless, so only the meshes whose delay could have run out are
 	/// looked at: when one changed since, the world's change counts (<see cref="RenderWorld.ChangedAt"/>, noted here each
 	/// frame) say on which frame this would have seen it last, and its delay runs from there.
 	/// </summary>
-	bool Settle( RenderWorld world, int frame, out bool membersSettled )
+	bool Settle( RenderWorld world, int frame )
 	{
-		membersSettled = false;
 		if ( restless.Count == 0 )
 		{
 			settleQueue.Clear();
@@ -1204,9 +1284,24 @@ internal sealed partial class AggregateRenderFeature
 			if ( Unsafe.IsNullRef( ref entry ) || entry.Due != due ) continue;
 
 			var index = mesh.IndexIn( world );
+			var known = ReferenceEquals( restlessAtWorld, world ) && index >= 0 && index < restlessAt.Length;
 			if ( index < 0 )
 			{
 				restless.Remove( mesh );
+				continue;
+			}
+
+			// A live member: the refresh settles it. One that no longer lives (made static, say) waits as any other
+			if ( entry.Member )
+			{
+				if ( Lives( mesh ) ) entry = entry with { Due = frame + MemberLookFrames };
+				else
+				{
+					entry = new RestlessMesh( frame, entryVersions[index], drawVersions[index], frame + SettleFrames, false, frame );
+					if ( known ) restlessAt[index] = false;
+				}
+
+				settleQueue.Enqueue( mesh, entry.Due );
 				continue;
 			}
 
@@ -1218,12 +1313,9 @@ internal sealed partial class AggregateRenderFeature
 			if ( seen >= 0 && changedAt[index] <= seen ) last = versions ? frame : entry.Frame;
 			else if ( seen < 0 && versions ) last = frame;
 			else last = FrameSeeing( changedAt[index], frame );
-			var known = ReferenceEquals( restlessAtWorld, world ) && index < restlessAt.Length;
 			if ( frame - last >= SettleFrames )
 			{
-				// A live member joins the settled casters' lists again; any other, the lists
-				if ( entry.Member ) membersSettled = true;
-				else settled = true;
+				settled = true;
 				if ( known ) restlessAt[index] = false;
 				restless.Remove( mesh );
 				continue;
@@ -1231,14 +1323,14 @@ internal sealed partial class AggregateRenderFeature
 
 			// One that lives and only moves since its draw last changed (spawned moving, say) joins the lists as a restless member
 			var drawFrame = drawVersions[index] != entry.Draw ? frame : entry.DrawFrame;
-			var member = entry.Member;
-			if ( !member && frame - drawFrame >= SettleFrames && Lives( mesh ) )
+			var member = frame - drawFrame >= SettleFrames && Lives( mesh );
+			if ( member )
 			{
-				member = settled = true;
+				settled = true;
 				if ( known ) restlessAt[index] = true;
 			}
 
-			entry = new RestlessMesh( last, entryVersions[index], drawVersions[index], last + SettleFrames, member, drawFrame );
+			entry = new RestlessMesh( last, entryVersions[index], drawVersions[index], member ? frame + MemberLookFrames : last + SettleFrames, member, drawFrame );
 			settleQueue.Enqueue( mesh, entry.Due );
 		}
 
@@ -1419,6 +1511,13 @@ internal sealed partial class AggregateRenderFeature
 				if ( overlay ) mesh.MayBeResident = true;
 				if ( restless.TryGetValue( mesh, out var restlessMesh ) && !(restlessMesh.Member && Lives( mesh )) )
 				{
+					// A member's that no longer lives waits as any other, from now
+					if ( restlessMesh.Member )
+					{
+						Restless( mesh, refreshFrame, entryVersions[i], drawVersions[i] );
+						if ( ReferenceEquals( restlessAtWorld, world ) && i < restlessAt.Length ) restlessAt[i] = false;
+					}
+
 					if ( overlay ) BlockOverlay( mesh, i );
 					continue;
 				}
@@ -1478,6 +1577,7 @@ internal sealed partial class AggregateRenderFeature
 					Live = live,
 					Local = live ? mesh.LocalBounds : default,
 					LodScale = live ? LodScaleOf( mesh ) : 0,
+					MovedFrame = refreshFrame,
 				};
 			}
 		}
@@ -1654,6 +1754,7 @@ internal sealed partial class AggregateRenderFeature
 			StaticFilter.Settled when pass.SplitsLods => settled ? ResidentCasters.SettledLods : ResidentCasters.StaticLods,
 			StaticFilter.Settled => settled ? ResidentCasters.Settled : ResidentCasters.Static,
 			StaticFilter.SettledNoStatic when settled => ResidentCasters.SettledNotStatic,
+			StaticFilter.Unsettled when settled && UnsettledLists => ResidentCasters.Unsettled,
 			_ => (ResidentCasters)(-1),
 		};
 		if ( casters < 0 ) return null;
@@ -1673,7 +1774,7 @@ internal sealed partial class AggregateRenderFeature
 		listedVersion = residentVersion;
 		if ( list.Holds.Length < residentWorld.Count ) list.Holds = new bool[residentWorld.Count];
 		var settles = Settles( casters );
-		for ( int m = 0; m < memberCount; m++ )
+		for ( int m = 0; m < (casters == ResidentCasters.Unsettled ? 0 : memberCount); m++ )
 		{
 			ref readonly var member = ref members[m];
 			var aggregate = member.Aggregate;
@@ -1721,7 +1822,7 @@ internal sealed partial class AggregateRenderFeature
 
 		if ( meshMemberCount > 0 ) AddMeshGroups( list, casters, mask, shadow );
 		(list.InstancedGroupsFrom, list.InstancedDeviceFrom, list.InstancedTrianglesFrom, list.InstancedFragmentsFrom) = (list.MeshGroups.Count, list.DeviceCount, list.Triangles, list.Fragments);
-		if ( instancedMemberCount > 0 ) AddInstancedGroups( list, casters, mask, shadow );
+		if ( instancedMemberCount > 0 && casters != ResidentCasters.Unsettled ) AddInstancedGroups( list, casters, mask, shadow );
 		if ( meshMemberCount > 0 && !shadow && residentOverlays ) AddOverlays( list, mask );
 		residentLists[(casters, mask)] = list;
 		ResidentListsMade++;
@@ -1773,7 +1874,7 @@ internal sealed partial class AggregateRenderFeature
 			var probes = groupScratch.Probes.AsSpan( 0, count );
 			var moved = groupScratch.Moved.AsSpan( 0, count );
 			var objects = groupScratch.Objects.AsSpan( 0, count );
-			var (hasLightmaps, hasProbes, hasMoved) = (key.Lightmap.HasValue, key.Probe.HasValue, Settles( casters ));
+			var (hasLightmaps, hasProbes, hasMoved) = (key.Lightmap.HasValue, key.Probe.HasValue, ByMoves( casters ));
 
 			// A group with a live member has its meshes' bounds in model space, placed by their transforms on the GPU
 			var local = false;
@@ -1798,7 +1899,7 @@ internal sealed partial class AggregateRenderFeature
 				scales[i] = LodScaleOf( obj );
 				lightmaps[i] = hasLightmaps ? obj.LightmapAttributes : null;
 				probes[i] = hasProbes ? member.Probe : null;
-				moved[i] = hasMoved ? GpuContext.MovedWord( member.Moved, obj.IsStatic ) : 0;
+				moved[i] = !hasMoved ? 0 : casters == ResidentCasters.Unsettled && member.Live && restless.ContainsKey( obj ) ? AlwaysUnsettled : GpuContext.MovedWord( member.Moved, obj.IsStatic );
 				objects[i] = obj;
 				list.Holds[member.Index] = true;
 			}
@@ -2201,7 +2302,7 @@ internal sealed partial class AggregateRenderFeature
 	static bool TakesCaster( ResidentCasters casters, bool isStatic ) => casters switch
 	{
 		ResidentCasters.Static or ResidentCasters.StaticLods => isStatic,
-		ResidentCasters.NotStatic or ResidentCasters.SettledNotStatic => !isStatic,
+		ResidentCasters.NotStatic or ResidentCasters.SettledNotStatic or ResidentCasters.Unsettled => !isStatic,
 		_ => true,
 	};
 
