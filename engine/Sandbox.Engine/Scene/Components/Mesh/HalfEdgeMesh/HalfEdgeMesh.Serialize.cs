@@ -1,6 +1,7 @@
 using Sandbox;
 using Sandbox.Hashing;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace HalfEdgeMesh;
@@ -14,24 +15,66 @@ partial class Mesh
 		return XxHash3.HashToUInt64( MemoryMarshal.AsBytes( FaceList.AsSpan() ), (long)hash );
 	}
 
-	/// <summary>
-	/// Size in bytes of what <see cref="Serialize"/> writes.
-	/// </summary>
-	internal int SerializedSize => 3 * sizeof( int ) + MemoryMarshal.AsBytes( VertexList.AsSpan() ).Length
-		+ MemoryMarshal.AsBytes( HalfEdgeList.AsSpan() ).Length + MemoryMarshal.AsBytes( FaceList.AsSpan() ).Length;
-
-	/// <summary>
-	/// The counts, then every vertex's edge, every half edge's vertex, opposite, next and face, and every face's edge, as ints.
-	/// The structs are exactly those ints in that order, so each list is written as it is in memory.
-	/// </summary>
-	internal void Serialize( ref ByteStream stream )
+	// A null map keeps the original indices. Otherwise deleted slots map to -1.
+	internal readonly record struct Slots( int Count, int[] Map )
 	{
-		stream.Write( VertexCount );
-		stream.Write( HalfEdgeCount );
-		stream.Write( FaceCount );
-		stream.Write( VertexList.AsSpan() );
-		stream.Write( HalfEdgeList.AsSpan() );
-		stream.Write( FaceList.AsSpan() );
+		public int this[int index] => Map is null || (uint)index >= (uint)Map.Length ? index : Map[index];
+	}
+
+	static Slots GetSlots<T>( ComponentList<T> list, bool compact )
+	{
+		if ( !compact ) return new( list.Count, null );
+
+		int first = 0;
+		while ( first < list.Count && list.IsAllocated( first ) ) first++;
+		if ( first == list.Count ) return new( list.Count, null );
+
+		var map = new int[list.Count];
+		for ( int i = 0; i < first; i++ ) map[i] = i;
+		int count = first;
+		for ( int i = first; i < map.Length; i++ )
+			map[i] = list.IsAllocated( i ) ? count++ : -1;
+		return new( count, map );
+	}
+
+	internal (Slots, Slots, Slots) GetSlots( bool compact ) =>
+		(GetSlots( VertexList, compact ), GetSlots( HalfEdgeList, compact ), GetSlots( FaceList, compact ));
+
+	/// <summary>Write the section length and topology, remapping references in the original order.</summary>
+	internal void Serialize( ref ByteStream stream, Slots vertices, Slots edges, Slots faces )
+	{
+		stream.Write( 3 * sizeof( int ) + vertices.Count * Unsafe.SizeOf<Vertex>()
+			+ edges.Count * Unsafe.SizeOf<HalfEdge>() + faces.Count * Unsafe.SizeOf<Face>() );
+		stream.Write( vertices.Count );
+		stream.Write( edges.Count );
+		stream.Write( faces.Count );
+
+		if ( vertices.Map is null && edges.Map is null && faces.Map is null )
+		{
+			stream.Write( VertexList.AsSpan() );
+			stream.Write( HalfEdgeList.AsSpan() );
+			stream.Write( FaceList.AsSpan() );
+			return;
+		}
+
+		for ( int i = 0; i < VertexCount; i++ )
+			if ( vertices[i] >= 0 ) stream.Write( new Vertex { Edge = edges[VertexList[i].Edge] } );
+
+		for ( int i = 0; i < HalfEdgeCount; i++ )
+		{
+			if ( edges[i] < 0 ) continue;
+			var edge = HalfEdgeList[i];
+			stream.Write( new HalfEdge
+			{
+				Vertex = vertices[edge.Vertex],
+				OppositeEdge = edges[edge.OppositeEdge],
+				NextEdge = edges[edge.NextEdge],
+				Face = faces[edge.Face]
+			} );
+		}
+
+		for ( int i = 0; i < FaceCount; i++ )
+			if ( faces[i] >= 0 ) stream.Write( new Face { Edge = edges[FaceList[i].Edge] } );
 	}
 
 	public void Deserialize( BinaryReader reader )

@@ -734,4 +734,50 @@ public class MeshComponentBuildTests
 			headless.SetValue( null, wasHeadless );
 		}
 	}
+
+	/// <summary>
+	/// A file gets a mesh without the slots its deleted faces left; the live mesh and its other copies keep them, so its
+	/// indices stay those a selection holds. The mesh read back is the same, in the same order.
+	/// </summary>
+	[TestMethod]
+	public void FileWritesLeaveOutDeadSlots()
+	{
+		var mesh = CreateBox();
+		// Delete the three faces meeting at vertex zero, so vertices, half edges and faces all move.
+		var faces = mesh.FaceHandles.ToArray();
+		mesh.RemoveFaces( [faces[0], faces[2], faces[5]] );
+		var corner = mesh.GetFaceEdges( faces[1] )[0];
+		mesh.SetVertexColor( corner, Color.Red );
+		mesh.SetVertexBlend( corner, Color.Blue );
+		mesh.SetSecondaryVertexBlend( corner, Color.Green );
+		mesh.SetTextureCoord( corner, new Vector2( 5, 6 ) );
+		mesh.SetCornerNormal( corner, Vector3.Up );
+		var whole = Json.Serialize( mesh );
+
+		string file;
+		using ( BlobDataSerializer.Suppress() )
+			file = Json.Serialize( mesh );
+
+		Assert.AreEqual( 6, mesh.Topology.FaceCount );
+		Assert.AreEqual( whole, Json.Serialize( mesh ) );
+		Assert.IsTrue( file.Length < whole.Length, $"{file.Length} >= {whole.Length}" );
+
+		var loaded = Json.Deserialize<PolygonMesh>( file );
+		Assert.AreEqual( 3, loaded.Topology.FaceCount );
+		Assert.AreEqual( 7, loaded.Topology.VertexCount );
+		Assert.AreEqual( 18, loaded.Topology.HalfEdgeCount );
+		var painted = loaded.GetFaceEdges( loaded.FaceHandles.First() )[0];
+		Assert.AreEqual( (Color32)Color.Red, loaded.GetVertexColor( painted ) );
+		Assert.AreEqual( (Color32)Color.Blue, loaded.GetVertexBlend( painted ) );
+		Assert.AreEqual( (Color32)Color.Green, loaded.GetSecondaryVertexBlend( painted ) );
+		Assert.AreEqual( new Vector2( 5, 6 ), loaded.GetTextureCoord( painted ) );
+		CollectionAssert.AreEqual( mesh.FaceHandles.Select( mesh.GetFaceCenter ).ToArray(), loaded.FaceHandles.Select( loaded.GetFaceCenter ).ToArray() );
+		CollectionAssert.AreEqual( mesh.Rebuild().GetVertices(), loaded.Rebuild().GetVertices() );
+		using ( BlobDataSerializer.Suppress() )
+		{
+			Assert.AreEqual( file, Json.Serialize( loaded ) );
+			mesh.RemoveFaces( mesh.FaceHandles.ToArray() );
+			Assert.AreEqual( Json.Serialize( new PolygonMesh() ), Json.Serialize( mesh ) );
+		}
+	}
 }
