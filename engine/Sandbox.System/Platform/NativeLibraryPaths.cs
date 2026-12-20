@@ -13,5 +13,19 @@ internal static class NativeLibraryPaths
 	internal static string Current { get; set; } = Default;
 
 	internal static string GetExecutablePath( string baseName )
-		=> System.IO.Path.Combine( AppContext.BaseDirectory, OperatingSystem.IsWindows() ? $"{baseName}.exe" : baseName );
+	{
+		var name = OperatingSystem.IsWindows() ? $"{baseName}.exe" : baseName;
+
+		// we might be one of the executables in bin/managed ourselves
+		var game = System.IO.Path.TrimEndingDirectorySeparator( AppContext.BaseDirectory );
+		if ( System.IO.Path.GetFileName( System.IO.Path.GetDirectoryName( game ) ) == "bin" )
+			game = System.IO.Path.GetDirectoryName( System.IO.Path.GetDirectoryName( game ) );
+
+		var path = System.IO.Path.Combine( game, name );
+		if ( System.IO.File.Exists( path ) )
+			return path;
+
+		var managed = System.IO.Path.Combine( game, "bin", "managed", name );
+		return System.IO.File.Exists( managed ) ? managed : path;
+	}
 }
