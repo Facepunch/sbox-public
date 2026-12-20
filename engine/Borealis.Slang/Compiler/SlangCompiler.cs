@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -316,8 +317,10 @@ public sealed partial class SlangCompiler
 		return task.GetAwaiter().GetResult();
 	}
 
-	/// <summary>A task that completes when all of <paramref name="tasks"/> have, without throwing their exceptions.</summary>
-	static Task Settled( Task[] tasks ) => Task.WhenAll( tasks ).ContinueWith( static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default );
+	// Observe the aggregate failure here. Callers read individual results in stage order
+	// so the reported error doesn't depend on which worker finished first.
+	static ConfiguredTaskAwaitable Settled( Task[] tasks ) =>
+		Task.WhenAll( tasks ).ConfigureAwait( ConfigureAwaitOptions.SuppressThrowing );
 
 	/// <summary>
 	/// A file read set safe to add to from several compile threads at once; with <paramref name="keepTexts"/>, the texts read
@@ -731,7 +734,7 @@ public sealed partial class SlangCompiler
 		var gpuVertexSkinnedJob = stage ? null : GpuVertex( vertexSkinnedJob, With( GpuDriven, VertexAnimation ) );
 		Task<CompiledStage>[] jobs = [vertexJob, vertexLightmappedJob, forwardJob, forwardAlphaTestJob, depthAlphaTestJob, depthTranslucentJob, forwardTranslucentJob, depthVertexJob, depthVertexPlainJob, vertexSkinnedJob, depthVertexSkinnedJob,
 			gpuForwardJob, gpuForwardAlphaTestJob, gpuDepthAlphaTestJob, gpuForwardTranslucentJob, gpuVertexJob, gpuVertexLightmappedJob, gpuVertexSkinnedJob];
-		await Settled( [.. jobs.Where( j => j is not null ).Distinct()] ).ConfigureAwait( false );
+		await Settled( [.. jobs.Where( j => j is not null ).Distinct()] );
 
 		var vertex = vertexJob.GetAwaiter().GetResult();
 		var vertexLightmapped = vertexLightmappedJob.GetAwaiter().GetResult();
@@ -895,7 +898,7 @@ public sealed partial class SlangCompiler
 			var vertexJob = SlangWorkers.Run( () => CompileEntry( path, source, "MainVs", StageKind.Vertex, directory, read ), priority );
 			var forwardJob = SlangWorkers.Run( () => CompileEntry( path, source, "MainPs", StageKind.Pixel, directory, read ), priority );
 			var depthJob = Has( "DepthPs", "pixel" ) ? SlangWorkers.Run( () => CompileEntry( path, source, "DepthPs", StageKind.Pixel, directory, read ), priority ) : null;
-			await Settled( depthJob is null ? [layoutJob, vertexJob, forwardJob] : [layoutJob, vertexJob, forwardJob, depthJob] ).ConfigureAwait( false );
+			await Settled( depthJob is null ? [layoutJob, vertexJob, forwardJob] : [layoutJob, vertexJob, forwardJob, depthJob] );
 
 			var layout = layoutJob.GetAwaiter().GetResult();
 			var vertex = vertexJob.GetAwaiter().GetResult();

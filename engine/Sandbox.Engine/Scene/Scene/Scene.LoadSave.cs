@@ -698,7 +698,7 @@ public partial class Scene : GameObject
 
 		using var sceneScope = Push();
 		using var optionsScope = target.PushSerializationScope();
-		using var blobs = BlobDataSerializer.Capture();
+		using var blobs = BlobDataSerializer.Capture( forFile: true );
 
 		target.Id = Id;
 		// SceneFile consumers, including MapInstance, can deserialize these objects directly.

@@ -6,6 +6,48 @@ namespace SceneTests;
 [TestClass]
 public class DecalTests
 {
+	[TestMethod, DoNotParallelize]
+	public void TransientChangesRespectLimitAndClear()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var oldLimit = DecalGameSystem.MaxDecals;
+		try
+		{
+			DecalGameSystem.MaxDecals = 1;
+			var permanent = scene.CreateObject().AddComponent<Decal>();
+			permanent.Transient = true;
+			permanent.Transient = false;
+
+			var first = scene.CreateObject().AddComponent<Decal>();
+			first.Transient = true;
+			first.Transient = true;
+			Assert.IsTrue( permanent.IsValid() );
+			Assert.IsTrue( first.IsValid() );
+
+			var next = scene.CreateObject( false );
+			var decal = next.AddComponent<Decal>();
+			decal.Transient = true;
+			Assert.IsTrue( first.IsValid() );
+			next.Enabled = true;
+			Assert.IsFalse( first.IsValid() );
+			Assert.IsTrue( decal.IsValid() );
+
+			scene.Get<DecalGameSystem>().ClearDecals();
+			Assert.IsFalse( decal.IsValid() );
+			Assert.IsTrue( permanent.IsValid() );
+
+			DecalGameSystem.MaxDecals = -1;
+			permanent.Transient = true;
+			Assert.IsFalse( permanent.IsValid() );
+		}
+		finally
+		{
+			DecalGameSystem.MaxDecals = oldLimit;
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	public void DecalProjectsOneSequenceAndAnimatesItsFrames()
 	{

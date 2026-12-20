@@ -476,7 +476,16 @@ public sealed record MeshVertexBuffer( int Count, int Stride, VertexField[] Fiel
 	public bool LegacyTangentFrame => Find( "NORMAL" )?.Format is ColorFormat.R8G8B8A8_UNORM;
 
 	/// <summary>A float field's values for a vertex (position, normal, uv...), widened to four.</summary>
-	public Vector4 Read( VertexField field, int vertex ) => field.Read( Data.AsSpan( vertex * Stride + field.Offset ) );
+	public Vector4 Read( VertexField field, int vertex ) => GetReader().Read( field, vertex );
+
+	/// <summary>Hold the decoded bytes for a sequence of reads, even after upload releases the buffer.</summary>
+	internal Reader GetReader() => new( Data, Stride );
+
+	internal readonly struct Reader( byte[] bytes, int stride )
+	{
+		internal ReadOnlySpan<byte> Field( VertexField field, int vertex ) => bytes.AsSpan( vertex * stride + field.Offset );
+		internal Vector4 Read( VertexField field, int vertex ) => field.Read( Field( field, vertex ) );
+	}
 
 	/// <inheritdoc/>
 	public override string ToString() => $"{Count} x {Stride} ({string.Join( ", ", Fields )})";
@@ -518,7 +527,15 @@ public sealed record MeshIndexBuffer( int Count, int Size, byte[] Data )
 	public static MeshIndexBuffer Wide( uint[] indices ) => new( indices );
 
 	/// <summary>An index.</summary>
-	public uint this[int i] => wide is not null ? wide[i] : Size == 2 ? BinaryPrimitives.ReadUInt16LittleEndian( Data.AsSpan( i * 2 ) ) : BinaryPrimitives.ReadUInt32LittleEndian( Data.AsSpan( i * 4 ) );
+	public uint this[int i] => GetReader()[i];
+
+	/// <summary>Hold the decoded indices for a sequence of reads, even after upload releases the buffer.</summary>
+	internal Reader GetReader() => new( wide, Data, Size );
+
+	internal readonly struct Reader( uint[] wide, byte[] bytes, int size )
+	{
+		internal uint this[int i] => wide is not null ? wide[i] : size == 2 ? BinaryPrimitives.ReadUInt16LittleEndian( bytes.AsSpan( i * 2 ) ) : BinaryPrimitives.ReadUInt32LittleEndian( bytes.AsSpan( i * 4 ) );
+	}
 
 	/// <inheritdoc/>
 	public override string ToString() => $"{Count} x {Size}";

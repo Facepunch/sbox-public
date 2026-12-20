@@ -294,8 +294,10 @@ public partial class PolygonMesh
 			ref var stream = ref writer.Stream;
 			var mesh = _source ?? throw new InvalidOperationException( "Mesh blobs are only written from a mesh" );
 			mesh.CleanupUnusedMaterials();
-			var cornerNormals = mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan();
-			var secondaryBlends = mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan();
+			// Undo and tool copies must keep the original indices held by selections.
+			var (vertices, edges, faces) = mesh.Topology.GetSlots( BlobDataSerializer.IsPersistent );
+			var cornerNormals = edges.Count == 0 || mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan();
+			var secondaryBlends = edges.Count == 0 || mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan();
 
 			stream.Write( SectionCount + (secondaryBlends.Length > 0 ? 1 : 0) + (cornerNormals.Length > 0 ? 1 : 0)
 				+ (mesh.CollisionTolerance > 0 ? 1 : 0) + (mesh.TriangulationTransform.HasValue ? 1 : 0) );
@@ -313,19 +315,18 @@ public partial class PolygonMesh
 				stream.Write( t.Rotation );
 				stream.Write( t.Scale );
 			}
-			if ( cornerNormals.Length > 0 ) WriteSection( ref stream, "cornernormals", cornerNormals );
-			if ( secondaryBlends.Length > 0 ) WriteSection( ref stream, "secondaryblends", secondaryBlends );
+			if ( cornerNormals.Length > 0 ) WriteSection( ref stream, "cornernormals", cornerNormals, edges );
+			if ( secondaryBlends.Length > 0 ) WriteSection( ref stream, "secondaryblends", secondaryBlends, edges );
 
 			stream.Write( SectionTopology );
-			stream.Write( mesh.Topology.SerializedSize );
-			mesh.Topology.Serialize( ref stream );
+			mesh.Topology.Serialize( ref stream, vertices, edges, faces );
 
-			WriteSection( ref stream, SectionPositions, mesh.Positions.AsSpan() );
-			WriteSection( ref stream, SectionBlends, mesh.Blends.AsSpan() );
-			WriteSection( ref stream, SectionColors, mesh.Colors.AsSpan() );
-			WriteSection( ref stream, SectionTextureCoord, mesh.TextureCoord.AsSpan() );
-			WriteSection( ref stream, SectionMaterialIndex, mesh.MaterialIndex.AsSpan() );
-			WriteSection( ref stream, SectionEdgeFlags, mesh.EdgeFlags.AsSpan() );
+			WriteSection( ref stream, SectionPositions, mesh.Positions.AsSpan(), vertices );
+			WriteSection( ref stream, SectionBlends, mesh.Blends.AsSpan(), edges );
+			WriteSection( ref stream, SectionColors, mesh.Colors.AsSpan(), edges );
+			WriteSection( ref stream, SectionTextureCoord, mesh.TextureCoord.AsSpan(), edges );
+			WriteSection( ref stream, SectionMaterialIndex, mesh.MaterialIndex.AsSpan(), faces );
+			WriteSection( ref stream, SectionEdgeFlags, mesh.EdgeFlags.AsSpan(), edges );
 		}
 
 		public override void Deserialize( ref Reader reader )
@@ -361,10 +362,18 @@ public partial class PolygonMesh
 			}
 		}
 
-		static void WriteSection<T>( ref ByteStream stream, string name, ReadOnlySpan<T> data ) where T : unmanaged
+		static void WriteSection<T>( ref ByteStream stream, string name, ReadOnlySpan<T> data, HalfEdgeMesh.Mesh.Slots slots ) where T : unmanaged
 		{
 			stream.Write( name );
-			stream.WriteArray( MemoryMarshal.AsBytes( data ) );
+			stream.Write( slots.Count * Unsafe.SizeOf<T>() );
+			if ( slots.Map is null )
+			{
+				stream.Write( data );
+				return;
+			}
+
+			for ( int i = 0; i < data.Length; i++ )
+				if ( slots.Map[i] >= 0 ) stream.Write( data[i] );
 		}
 
 		static byte[] ReadBytes( ref ByteStream stream, int byteLength )

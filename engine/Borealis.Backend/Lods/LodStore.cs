@@ -437,9 +437,10 @@ internal sealed class LodStore : IDisposable
 			Colors = new( 4 );
 			Normals = null;
 			Positions = scratch.Rent<V3>( vertexCount );
+			var reader = vertices.GetReader();
 			for ( int v = 0; v < vertexCount; v++ )
 			{
-				var p = vertices.Read( position, Offset + v );
+				var p = reader.Read( position, Offset + v );
 				Positions[v] = new V3( p.X, p.Y, p.Z );
 			}
 
@@ -449,7 +450,7 @@ internal sealed class LodStore : IDisposable
 				if ( field.Format is not (ColorFormat.R32G32_FLOAT or ColorFormat.R16G16_FLOAT or ColorFormat.R32G32B32_FLOAT or ColorFormat.R32G32B32A32_FLOAT or ColorFormat.R16G16B16A16_FLOAT or ColorFormat.R16G16_UNORM or ColorFormat.R16G16_SNORM) ) continue;
 				var set = scratch.Rent<System.Numerics.Vector2>( vertexCount );
 				Sets.Add( set );
-				for ( int v = 0; v < vertexCount; v++ ) set[v] = Coordinate( vertices, field, Offset + v );
+				for ( int v = 0; v < vertexCount; v++ ) set[v] = Coordinate( reader, field, Offset + v );
 			}
 
 			foreach ( var field in vertices.Fields )
@@ -460,7 +461,7 @@ internal sealed class LodStore : IDisposable
 				Colors.Add( set );
 				for ( int v = 0; v < vertexCount; v++ )
 				{
-					var c = vertices.Read( field, Offset + v );
+					var c = reader.Read( field, Offset + v );
 					set[v] = new System.Numerics.Vector4( c.X, c.Y, c.Z, c.W );
 				}
 			}
@@ -468,7 +469,7 @@ internal sealed class LodStore : IDisposable
 			if ( vertices.Find( "NORMAL" ) is { } normalField && normalField.Format is ColorFormat.R10G10B10A2_UNORM or ColorFormat.R32G32B32_FLOAT or ColorFormat.R32G32B32A32_FLOAT )
 			{
 				Normals = scratch.Rent<V3>( vertexCount );
-				for ( int v = 0; v < vertexCount; v++ ) Normals[v] = Normal( vertices, normalField, Offset + v );
+				for ( int v = 0; v < vertexCount; v++ ) Normals[v] = Normal( reader, normalField, Offset + v );
 			}
 		}
 
@@ -549,10 +550,11 @@ internal sealed class LodStore : IDisposable
 				try
 				{
 					var indices = indexArray.AsSpan( 0, count );
+					var reader = s.Indices.GetReader();
 					uint min = uint.MaxValue, max = 0;
 					for ( int k = 0; k < count; k++ )
 					{
-						var index = s.Indices[s.IndexBase + k];
+						var index = reader[s.IndexBase + k];
 						indices[k] = index;
 						min = Math.Min( min, index );
 						max = Math.Max( max, index );
@@ -992,14 +994,14 @@ internal sealed class LodStore : IDisposable
 	//
 
 	/// <summary>A vertex's texture coordinate pair.</summary>
-	static System.Numerics.Vector2 Coordinate( MeshVertexBuffer vertices, Borealis.Source2.Models.VertexField field, int vertex )
+	static System.Numerics.Vector2 Coordinate( MeshVertexBuffer.Reader vertices, Borealis.Source2.Models.VertexField field, int vertex )
 	{
 		var uv = vertices.Read( field, vertex );
 		return new System.Numerics.Vector2( uv.X, uv.Y );
 	}
 
 	/// <summary>A vertex's normal: floats, or a compressed tangent frame's octahedral normal (<c>_DecompressNormal</c>).</summary>
-	static V3 Normal( MeshVertexBuffer vertices, Borealis.Source2.Models.VertexField field, int vertex )
+	static V3 Normal( MeshVertexBuffer.Reader vertices, Borealis.Source2.Models.VertexField field, int vertex )
 	{
 		if ( field.Format != ColorFormat.R10G10B10A2_UNORM )
 		{
@@ -1007,7 +1009,7 @@ internal sealed class LodStore : IDisposable
 			return new V3( n.X, n.Y, n.Z );
 		}
 
-		var packed = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian( vertices.Data.AsSpan( vertex * vertices.Stride + field.Offset ) );
+		var packed = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian( vertices.Field( field, vertex ) );
 		var x = (packed & 1023) / 1023f * 2 - 1;
 		var y = ((packed >> 10) & 1023) / 1023f * 2 - 1;
 		var normal = new V3( x, y, 1 - MathF.Abs( x ) - MathF.Abs( y ) );

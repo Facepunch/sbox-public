@@ -50,7 +50,53 @@ public class SceneLineHandOverTests
 		}
 	}
 
+	[TestMethod]
+	public void DrawOnlyIndicesGeneratedForTheCurrentLine()
+	{
+		ThreadSafe.MarkMainThread();
+		var world = new SceneWorld();
+		try
+		{
+			var line = new SceneLineObject( world )
+			{
+				Face = SceneLineObject.FaceMode.Cylinder,
+				TessellationLevel = 12,
+				StartCap = SceneLineObject.CapStyle.Rounded,
+				EndCap = SceneLineObject.CapStyle.Rounded
+			};
+
+			int Record( params Vector3[] points )
+			{
+				line.StartLine();
+				foreach ( var point in points )
+					line.AddLinePoint( point, Color.White, 2 );
+				line.EndLine();
+				RenderSync.HandOver();
+				var draw = RecordDraw( line, true );
+				return draw.Entries.ToArray().SingleOrDefault( e => e.Op == DrawRecording.Op.DrawIndexed ).I1;
+			}
+
+			Assert.AreEqual( 72, Record( Vector3.Zero, Vector3.Forward ) );
+			Assert.AreEqual( 72, Record( Vector3.Zero, Vector3.Up ) );
+			Assert.AreEqual( 0, Record( Vector3.Zero, Vector3.Zero ) );
+			Assert.AreEqual( 72, Record( Vector3.Zero, Vector3.Up ) );
+			line.Face = SceneLineObject.FaceMode.Normal;
+			Assert.AreEqual( 120, Record( Vector3.Zero, Vector3.Up ) );
+			Assert.AreEqual( 0, Record() );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
 	static int Draw( SceneLineObject line, bool prepare = true )
+	{
+		var into = RecordDraw( line, prepare );
+		return into.Entries.ToArray().SingleOrDefault( e => e.Op == DrawRecording.Op.Dispatch ).Attributes?.GetInt( "PointCount" ) ?? 0;
+	}
+
+	static DrawRecording RecordDraw( SceneLineObject line, bool prepare )
 	{
 		var into = new DrawRecording();
 		var backend = new RecordingRenderBackend();
@@ -69,6 +115,6 @@ public class SceneLineHandOverTests
 			backend.End();
 		}
 
-		return into.Entries.ToArray().SingleOrDefault( e => e.Op == DrawRecording.Op.Dispatch ).Attributes?.GetInt( "PointCount" ) ?? 0;
+		return into;
 	}
 }

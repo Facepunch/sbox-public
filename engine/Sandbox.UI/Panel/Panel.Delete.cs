@@ -178,6 +178,7 @@ public partial class Panel
 
 			_renderChildren = null;
 			_childrenHash = null;
+			_childView = null;
 			_children = null;
 			_parent = null;
 		}
