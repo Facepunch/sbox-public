@@ -65,8 +65,9 @@ DynamicCombo( D_MSAA_NORMALS, 0..1, Sys( PC ) );
             int2 vPixel = min( vDispatch * (int)ScaleInv + (int)ScaleInv / 2, int2( g_vViewportSize ) - 1 );
             reflects = Depth::GetNormalized( vPixel ) > 0.0001f && Roughness::Sample( vPixel ) < RoughnessCutoff;
         }
+        // Each wave's first lane may set it at once: atomically, as plain stores from several waves race
         if ( WaveActiveAnyTrue( reflects ) && WaveIsFirstLane() )
-            groupHasReflection = 1u;
+            InterlockedOr( groupHasReflection, 1u );
 
         GroupMemoryBarrierWithGroupSync();
 
