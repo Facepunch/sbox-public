@@ -5031,12 +5031,6 @@ public sealed partial class PolygonMesh : IJsonConvert
 		_submeshes.AddRange( submeshes.Values );
 
 		_faceNormalCache = null;
-
-		// The capacity hints assume quads: give back what triangles and skipped faces left unused
-		_triangleFaces.TrimExcess();
-		_meshIndices.TrimExcess();
-		_meshVertices.TrimExcess();
-		_meshTriangleMaterials.TrimExcess();
 	}
 
 	ModelBuilder CreateRenderModelBuilder()
