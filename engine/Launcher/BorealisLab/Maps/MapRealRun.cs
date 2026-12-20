@@ -93,6 +93,8 @@ internal static class MapRealRun
 		var load = Stopwatch.StartNew();
 		using var map = new MapWorld( gpu, folder, core, castShadows: false, aggregatesAsMeshes: Args.Has( "-aggregates-as-meshes" ), bakedLighting: !Args.Has( "-nobaked" ), entities: !Args.Has( "-noentities" ), gpuDriven: gpuDriven );
 		map.SetTarget( options.Width, options.Height, options.Samples );
+		// -field-view: time the geometry field from its own view (MapWorld.Field.cs)
+		if ( Args.Has( "-field-view" ) && map.FieldView is { } fieldView ) options = options with { Views = [fieldView] };
 		map.System.DepthPrepass = !Args.Has( "-noprepass" );
 		// -lod-ranges: what generated LODs make of each material's ranges (LodRanges)
 		if ( Args.Has( "-lod-ranges" ) && map.Backend.LodStore is { } labelled ) labelled.Labelled = true;
