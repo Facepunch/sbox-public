@@ -135,7 +135,19 @@ public partial class TypeLibrary
 			}
 			else
 			{
-				var packerType = typeof( TypePacker<> ).MakeGenericType( type );
+				Type packerType;
+
+				try
+				{
+					packerType = typeof( TypePacker<> ).MakeGenericType( type );
+				}
+				catch ( ArgumentException e ) when ( e.InnerException is TypeLoadException )
+				{
+					// The packer's new() constraint failed: abstract, interface or no public parameterless constructor.
+					// Name the type instead of the packer constraint.
+					throw new NotSupportedException( $"Type '{type}' can't be serialized: it needs to be a concrete type with a public parameterless constructor", e );
+				}
+
 				return (BytePack.Packer)Activator.CreateInstance( packerType, new object[] { t } );
 			}
 		}
@@ -342,7 +354,15 @@ file class TypePacker<T> : Packer where T : new()
 					_ => throw new NotImplementedException()
 				};
 
-				Serialize( ref bs, value );
+				try
+				{
+					Serialize( ref bs, value );
+				}
+				catch ( NotSupportedException e )
+				{
+					// Say which member led to the unsupported type, it's often nested deep inside what was sent
+					throw new NotSupportedException( $"{typeof( T ).Name}.{member.Name}: {e.Message}", e );
+				}
 			}
 		}
 		finally

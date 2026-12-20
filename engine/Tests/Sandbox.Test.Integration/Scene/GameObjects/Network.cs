@@ -2028,6 +2028,63 @@ public class NetworkTest
 		Assert.IsTrue( peers.Client.Messages.Any( x => x.Payload is ObjectRefreshComponentMsg ) );
 	}
 
+	/// <summary>
+	/// A component RPC argument goes out as a reference. A custom class holding something without a
+	/// parameterless constructor can't be sent, and the error names the RPC, the argument's class and
+	/// member, and the offending type rather than the serializer's internal packer constraint.
+	/// </summary>
+	[TestMethod]
+	public void RpcWithUnserializableArgumentNamesMethodClassAndMember()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeClient();
+
+		var go = new GameObject();
+		var component = go.Components.Create<NetworkTestComponent>();
+		var attributes = new Attribute[] { new Rpc.BroadcastAttribute() };
+
+		// What the codegen wrapper of [Rpc.Broadcast] void OnHit( object argument ) calls
+		void OnHit( object argument )
+		{
+			var method = new WrappedMethod
+			{
+				Object = component,
+				TypeName = "MyGame.Player",
+				MethodName = "OnHit",
+				Attributes = attributes,
+				Resume = () => { }
+			};
+
+			Rpc.OnCallInstanceRpc( go, component, method, new object[] { argument } );
+		}
+
+		peers.Host.Messages.Clear();
+		OnHit( component );
+		Assert.AreEqual( 1, peers.Host.Messages.Count, "A component argument is sent as a reference" );
+
+		var payload = new RpcHitInfo { Attacker = new RpcUnconstructible( 1 ) };
+		var e = Assert.ThrowsException<NotSupportedException>( () => OnHit( payload ) );
+
+		StringAssert.Contains( e.Message, "MyGame.Player.OnHit" );
+		StringAssert.Contains( e.Message, $"{nameof( RpcHitInfo )}.{nameof( RpcHitInfo.Attacker )}" );
+		StringAssert.Contains( e.Message, typeof( RpcUnconstructible ).FullName );
+		Assert.IsFalse( e.Message.Contains( "TypePacker" ), e.Message );
+	}
+
+	// Exposed so the test assembly's type library knows them, as a game's own types always are
+	[Expose]
+	public sealed class RpcUnconstructible
+	{
+		public RpcUnconstructible( int value ) { }
+	}
+
+	[Expose]
+	public sealed class RpcHitInfo
+	{
+		public RpcUnconstructible Attacker { get; set; }
+	}
+
 	private sealed class RestartOnLoadingFinished() : GameInstance( "test.game", default ), IGameInstance
 	{
 		void IGameInstance.OnLoadingFinished() => Networking.System.RestartHandshake();

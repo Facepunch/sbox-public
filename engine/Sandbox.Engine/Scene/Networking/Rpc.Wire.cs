@@ -54,7 +54,16 @@ public static partial class Rpc
 			throw new ArgumentException( $"RPC {m.TypeName}.{m.MethodName} has too many arguments" );
 
 		bs.Write( (byte)args.Count );
-		args.Write( GlobalContext.Current.TypeLibrary, ref bs );
+
+		try
+		{
+			args.Write( GlobalContext.Current.TypeLibrary, ref bs );
+		}
+		catch ( NotSupportedException e )
+		{
+			// Say which RPC the unsupported argument was passed to
+			throw new NotSupportedException( $"Can't send RPC {m.TypeName}.{m.MethodName}: {e.Message}", e );
+		}
 	}
 
 	/// <summary>

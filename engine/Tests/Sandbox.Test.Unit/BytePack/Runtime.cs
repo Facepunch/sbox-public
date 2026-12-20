@@ -197,6 +197,16 @@ class RecursiveClass
 	public RecursiveClass Other { get; set; }
 }
 
+class ClassWithoutParameterlessConstructor
+{
+	public ClassWithoutParameterlessConstructor( int value ) { }
+}
+
+class ClassHoldingUnconstructible
+{
+	public ClassWithoutParameterlessConstructor Inner { get; set; } = new( 1 );
+}
+
 // Building tlA/tlB scans every type in Bootstrap's assembly, which is expensive - so this
 // class is [DoNotParallelize] (methods run one at a time, never touching tlA/tlB concurrently)
 // and the pair is built once for the whole class instead of once per test method.
@@ -281,6 +291,20 @@ public class RuntimeTest : BaseRoundTrip
 		b.Other = a;
 
 		Assert.ThrowsException<SerializationException>( () => DoRoundTrip( a ) );
+	}
+
+	/// <summary>
+	/// A nested type without a parameterless constructor names the type and the member holding it,
+	/// rather than leaking the packer's generic constraint failure.
+	/// </summary>
+	[TestMethod]
+	public void UnconstructibleMemberErrorNamesTypeAndMember()
+	{
+		var e = Assert.ThrowsException<NotSupportedException>( () => tlA.ToBytes( new ClassHoldingUnconstructible() ) );
+
+		StringAssert.Contains( e.Message, $"{nameof( ClassHoldingUnconstructible )}.{nameof( ClassHoldingUnconstructible.Inner )}" );
+		StringAssert.Contains( e.Message, typeof( ClassWithoutParameterlessConstructor ).FullName );
+		Assert.IsFalse( e.Message.Contains( "TypePacker" ), e.Message );
 	}
 
 	[TestMethod]
