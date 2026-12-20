@@ -670,7 +670,8 @@ internal sealed partial class AggregateRenderFeature
 			var index = member.Index;
 			if ( member.DrawVersion != drawVersions[index] || member.CastShadows != obj.CastShadows || member.GameLayers != obj.GameLayers || member.IsStatic != obj.IsStatic )
 			{
-				Rescan( world );
+				// Only its own groups change: the rescan keeps the lists and the refresh patches them (KeepListsForInstanced)
+				Rescan( world, transforms.Generation );
 				RefreshResident( world, transforms );
 				return;
 			}
@@ -725,6 +726,8 @@ internal sealed partial class AggregateRenderFeature
 			return;
 		}
 
+		instancedChanged |= instancedMembersChanged;
+		instancedMembersChanged = false;
 		if ( changed ) DropResidentLists();
 		else
 		{
@@ -753,6 +756,8 @@ internal sealed partial class AggregateRenderFeature
 		{
 			lock ( list )
 			{
+				// A new member can be past the end of what the list was made for
+				if ( list.Holds.Length < residentWorld.Count ) Array.Resize( ref list.Holds, residentWorld.Count );
 				for ( int m = 0; m < instancedMemberCount; m++ ) list.Holds[instancedMembers[m].Index] = false;
 				list.MeshGroups.RemoveRange( list.InstancedGroupsFrom, list.MeshGroups.Count - list.InstancedGroupsFrom );
 				list.DeviceCount = list.InstancedDeviceFrom;
@@ -1102,6 +1107,7 @@ internal sealed partial class AggregateRenderFeature
 		residentWorld = world;
 		residentStructure = world.MeshStructure;
 		quietChanges = -1;
+		instancedMembersChanged = false;
 		memberCount = 0;
 		meshMemberCount = 0;
 		instancedMemberCount = 0;
@@ -1249,11 +1255,56 @@ internal sealed partial class AggregateRenderFeature
 
 		if ( keeps && SameMembers() )
 		{
-			RestoreMembers();
+			if ( SameInstancedMembers() ) RestoreMembers();
+			else KeepListsForInstanced();
 			return;
 		}
 
 		DropResidentLists();
+	}
+
+	/// <summary>Set when a rescan kept the lists while instanced members came, went or moved: the refresh patches their instanced groups.</summary>
+	bool instancedMembersChanged;
+
+	readonly HashSet<RenderObject> instancedSeen = new( ReferenceEqualityComparer.Instance );
+
+	/// <summary>
+	/// Keep the lists when only instanced objects came, went or moved to another index (clutter streaming chunks in and out):
+	/// their aggregates and meshes stay, what they held of the old instanced members is let go, and the refresh patches their
+	/// instanced groups (<see cref="PatchInstanced"/>) instead of making every list, and every view's plan, again.
+	/// </summary>
+	void KeepListsForInstanced()
+	{
+		keptMembers.AsSpan( 0, memberCount ).CopyTo( members );
+		keptMeshMembers.AsSpan( 0, meshMemberCount ).CopyTo( meshMembers );
+		residentArgsVersion = keptArgsVersion;
+
+		foreach ( var list in residentLists.Values )
+		{
+			lock ( list )
+			{
+				for ( int m = 0; m < keptInstancedMemberCount; m++ ) list.Holds[keptInstancedMembers[m].Index] = false;
+			}
+		}
+
+		// No patch makes a group of an object that's no longer a member again
+		instancedSeen.Clear();
+		for ( int m = 0; m < instancedMemberCount; m++ ) instancedSeen.Add( instancedMembers[m].Object );
+		staleInstancedKeys.Clear();
+		foreach ( var (key, _) in instancedOwners )
+		{
+			if ( !instancedSeen.Contains( key.Object ) ) staleInstancedKeys.Add( key );
+		}
+
+		foreach ( var key in staleInstancedKeys )
+		{
+			ReleaseOwner( instancedOwners[key].Owner );
+			instancedOwners.Remove( key );
+		}
+
+		instancedSeen.Clear();
+		instancedMembersChanged = true;
+		ResidentListsKept++;
 	}
 
 	// The members before a rescan that may keep the lists (Rescan's structureFrame), kept between rescans
@@ -1283,10 +1334,13 @@ internal sealed partial class AggregateRenderFeature
 		return true;
 	}
 
-	/// <summary>Whether a rescan found what <see cref="KeepMembers"/> held: the same objects at the same places, drawn alike.</summary>
+	/// <summary>
+	/// Whether a rescan found the aggregates and meshes <see cref="KeepMembers"/> held: the same objects at the same places, drawn
+	/// alike (<see cref="SameInstancedMembers"/> for the instanced objects).
+	/// </summary>
 	bool SameMembers()
 	{
-		if ( memberCount != keptMemberCount || meshMemberCount != keptMeshMemberCount || instancedMemberCount != keptInstancedMemberCount || residentArgCount != keptArgCount ) return false;
+		if ( memberCount != keptMemberCount || meshMemberCount != keptMeshMemberCount || residentArgCount != keptArgCount ) return false;
 		if ( residentClasses.Count != keptClasses.Count || overlayBlockers.Count != keptBlockers.Count ) return false;
 		for ( int c = 0; c < residentClasses.Count; c++ )
 		{
@@ -1316,6 +1370,13 @@ internal sealed partial class AggregateRenderFeature
 				|| !ReferenceEquals( a.Probe, b.Probe ) || a.Overlay != b.Overlay ) return false;
 		}
 
+		return true;
+	}
+
+	/// <summary>Whether a rescan found the instanced objects <see cref="KeepMembers"/> held, at the same places and drawn alike.</summary>
+	bool SameInstancedMembers()
+	{
+		if ( instancedMemberCount != keptInstancedMemberCount ) return false;
 		for ( int m = 0; m < instancedMemberCount; m++ )
 		{
 			ref readonly var a = ref instancedMembers[m];

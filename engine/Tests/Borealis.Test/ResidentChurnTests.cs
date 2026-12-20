@@ -77,4 +77,80 @@ public class ResidentChurnTests
 			(device.ResidentAggregates, device.ResidentMeshes) = (false, false);
 		}
 	}
+
+	/// <summary>
+	/// Clutter streaming in and out: instanced objects added, removed (another moving into its place) and emptied patch the
+	/// lists' instanced groups, and never make the lists again.
+	/// </summary>
+	[TestMethod]
+	public void InstancedObjectsComingAndGoingPatchTheLists()
+	{
+		var device = HeadlessRenderHost.Headless;
+		(device.ResidentAggregates, device.ResidentMeshes) = (true, true);
+		try
+		{
+			var model = InstancedMeshTests.ModelWithLods();
+			var world = new RenderWorld();
+			world.Add( new MeshObject( model, new Transform( new Vector3( 5, 0, 0 ) ) ) { IsStatic = true } );
+
+			InstancedMeshObject Clutter( float y )
+			{
+				var obj = new InstancedMeshObject { Mesh = model };
+				obj.SetInstances( [new Transform( new Vector3( 10, y, 0 ) ), new Transform( new Vector3( 12, y, 0 ) )], default );
+				world.Add( obj );
+				return obj;
+			}
+
+			var first = Clutter( -2 );
+
+			using var system = new RenderSystem { DepthPrepass = false };
+			Borealis.Shadows.ShadowMapper.ResetCache();
+			var aggregates = system.GetFeature<AggregateRenderFeature>();
+			var meshes = system.GetFeature<MeshRenderFeature>();
+			var view = LookingDownX();
+			for ( int i = 0; i < 3; i++ ) CollectAndPrepare( system, world, view );
+
+			var list = aggregates.ResidentFor( system.MainPass );
+			var made = aggregates.ResidentListsMade;
+			RenderObject[] Instanced() => list.MeshGroups.Skip( list.InstancedGroupsFrom ).Select( g => g.Members.Single() ).ToArray();
+			CollectionAssert.AreEqual( new RenderObject[] { first }, Instanced(), "the first chunk is resident" );
+
+			void Frames( string step )
+			{
+				for ( int i = 0; i < 2; i++ ) CollectAndPrepare( system, world, view );
+				Assert.AreSame( list, aggregates.ResidentFor( system.MainPass ), $"{step}: the same list" );
+				Assert.AreEqual( made, aggregates.ResidentListsMade, $"{step}: no list made again" );
+				Assert.AreEqual( 0, meshes.RunsFor( system.MainPass ).Opaque.Count, $"{step}: the views draw nothing themselves" );
+			}
+
+			// A chunk streamed in joins the lists
+			var second = Clutter( 2 );
+			var patches = aggregates.InstancedPatches;
+			Frames( "added" );
+			CollectionAssert.AreEqual( new RenderObject[] { first, second }, Instanced(), "added: its group after the first's" );
+			Assert.IsTrue( aggregates.InstancedPatches > patches, "added: the lists patched" );
+			Assert.IsTrue( list.Holds[second.Index], "added: the views leave it out" );
+
+			// The first streamed out: the second moves into its place, and the first's owner is let go
+			var secondIndex = second.Index;
+			var released = aggregates.ResidentOwnersReleased;
+			world.Remove( first );
+			Assert.AreNotEqual( secondIndex, second.Index, "the second moved into the first's place" );
+			Frames( "removed" );
+			CollectionAssert.AreEqual( new RenderObject[] { second }, Instanced(), "removed: only the second's group" );
+			Assert.IsTrue( list.Holds[second.Index], "removed: the views leave the second out at its new place" );
+			Assert.IsFalse( list.Holds[secondIndex], "removed: nothing held where it was" );
+			Assert.IsTrue( aggregates.ResidentOwnersReleased > released, "removed: the first's owner let go" );
+
+			// Emptied, it's no longer a member
+			second.SetInstances( [], default );
+			Frames( "emptied" );
+			Assert.AreEqual( 0, Instanced().Length, "emptied: no instanced group" );
+			Assert.IsFalse( list.Holds[second.Index], "emptied: not held" );
+		}
+		finally
+		{
+			(device.ResidentAggregates, device.ResidentMeshes) = (false, false);
+		}
+	}
 }
