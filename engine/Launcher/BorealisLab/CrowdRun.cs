@@ -148,10 +148,11 @@ internal static class CrowdRun
 			var load = Stopwatch.StartNew();
 			var (world, citizens) = Build( device, animationWorld, count );
 			var props = Props( device, world, Math.Max( Args.Int( "-props", 0 ), 0 ) );
+			var statics = Statics( device, world, Math.Max( Args.Int( "-statics", 0 ), 0 ) );
 			// -tree-min-batch N, -tree-rebuild F: when the spatial trees take a frame's moves in a batch, and rebuild after one
 			global::Borealis.Culling.SpatialTree.MinBatch = Args.Int( "-tree-min-batch", global::Borealis.Culling.SpatialTree.MinBatch );
 			global::Borealis.Culling.SpatialTree.RebuildFactor = Args.Float( "-tree-rebuild", global::Borealis.Culling.SpatialTree.RebuildFactor );
-			Console.WriteLine( $"{gpu.Adapter}, {count} citizens, {citizens.Sum( c => c.Worn.Length )} clothing models worn, {props.Length} moving props, loaded in {load.Elapsed.TotalSeconds:0.0} s" );
+			Console.WriteLine( $"{gpu.Adapter}, {count} citizens, {citizens.Sum( c => c.Worn.Length )} clothing models worn, {props.Length} moving props, {statics} still ones, loaded in {load.Elapsed.TotalSeconds:0.0} s" );
 
 			var eye = new Vector3( -760, -120, 64 );
 			var focus = new Vector3( 0, 0, 55 );
@@ -431,6 +432,27 @@ internal static class CrowdRun
 		}
 
 		return props;
+	}
+
+	/// <summary>
+	/// -statics N: boxes over the plaza that never move, as a map's props don't, from their own seed: the GPU culls them from
+	/// the resident lists. None by default.
+	/// </summary>
+	static int Statics( BackendDevice device, RenderWorld world, int count )
+	{
+		if ( count == 0 ) return 0;
+		var box = device.LoadModel( "models/dev/box.vmdl" ) ?? throw new InvalidOperationException( "models/dev/box.vmdl isn't built" );
+		var random = new Random( 991 );
+		for ( int i = 0; i < count; i++ )
+		{
+			var angle = random.NextSingle() * MathF.Tau;
+			var distance = MathF.Sqrt( random.NextSingle() ) * Extent * 1.5f;
+			var position = new Vector3( MathF.Cos( angle ) * distance, MathF.Sin( angle ) * distance, 0 );
+			var size = 0.03f + random.NextSingle() * 0.05f;
+			world.Add( new MeshObject( box, new Transform( position, Rotation.FromYaw( random.NextSingle() * 360 ), size ) ) { IsStatic = true } );
+		}
+
+		return count;
 	}
 
 	/// <summary>Bounce and spin every prop to where it is on <paramref name="frame"/>.</summary>
