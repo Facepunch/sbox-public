@@ -99,15 +99,36 @@ public static partial class Graphics
 
 			// The GPU in every native crash report, as native's renderer put it there once its device was made
 			BorealisVulkanCrashReports.Instance.UpdateGpu( adapter );
-			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){(options.GpuAssisted ? ", GPU-assisted validation on" : options.Validation ? ", validation on" : "")}{(early is not null ? ", prepared on a worker" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
+			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){DescribeValidation( options, _borealisVulkan.Device.ValidationEnabled )}{(early is not null ? ", prepared on a worker" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
+			if ( options.ValidationAsked && !_borealisVulkan.Device.ValidationEnabled )
+				Log.Warning( "Vulkan validation was asked for, but the Khronos validation layer (VK_LAYER_KHRONOS_validation) isn't installed: nothing is validated" );
 		}
 
 		if ( !Application.IsStandalonePanelBuild && IsAvailable && scenes )
 			Cmaa2Renderer.Initialize();
 	}
 
+	/// <summary>
+	/// The validation the device has, as the startup line says it: what was asked for once the layer loaded, or that it
+	/// couldn't load, so a run without errors isn't taken for a validated one.
+	/// </summary>
+	internal static string DescribeValidation( DeviceSettings options, bool enabled )
+	{
+		if ( !options.ValidationAsked ) return "";
+		if ( !enabled ) return ", validation unavailable";
+
+		var checks = new List<string>();
+		if ( options.GpuAssisted || options.GpuAssistedDescriptors ) checks.Add( options.GpuAssistedDescriptors ? "GPU-assisted with descriptors" : "GPU-assisted" );
+		if ( options.SyncValidation ) checks.Add( "synchronization" );
+		return checks.Count == 0 ? ", validation on" : $", validation on ({string.Join( ", ", checks )})";
+	}
+
 	/// <summary>How the process's Borealis.Vulkan device is made, from the command line.</summary>
-	internal readonly record struct DeviceSettings( bool Validation, bool GpuAssisted, bool GpuAssistedDescriptors, bool SyncValidation, bool Markers, bool PassMarkers, bool GpuDiagnostics, string PipelineCache, string CrashDumpFolder );
+	internal readonly record struct DeviceSettings( bool Validation, bool GpuAssisted, bool GpuAssistedDescriptors, bool SyncValidation, bool Markers, bool PassMarkers, bool GpuDiagnostics, string PipelineCache, string CrashDumpFolder )
+	{
+		/// <summary>Whether any validation was asked for, which needs the layer.</summary>
+		public bool ValidationAsked => Validation || GpuAssisted || GpuAssistedDescriptors || SyncValidation;
+	}
 
 	static DeviceSettings DeviceOptionsFromCommandLine( bool scenes )
 	{
