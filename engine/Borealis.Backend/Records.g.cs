@@ -10,7 +10,7 @@ namespace Borealis.Backend;
 /// <summary>The record definitions these structs were generated from: the hash of sbox/records.slangh.</summary>
 internal static class RecordDefinitionsHash
 {
-	public const string Value = "D48AF9DF6AC9DD4F";
+	public const string Value = "1ADC6F9FC8F2E763";
 }
 
 /// <summary>A GPU-driven draw: what a fragment draws with, made once (GpuDrivenTables.Draw).</summary>
@@ -733,10 +733,10 @@ internal partial struct LodRecord
 	/// <summary>How many levels it has (at most 6).</summary>
 	public uint Levels;
 
-	/// <summary>Byte offset of <see cref="Reserved"/> in the record.</summary>
-	public const int ReservedOffset = 4;
-	/// <summary>Unused.</summary>
-	public uint Reserved;
+	/// <summary>Byte offset of <see cref="ClusterDraw"/> in the record.</summary>
+	public const int ClusterDrawOffset = 4;
+	/// <summary>Its cluster LOD level's draw record plus one (0: none): drawn instead of the levels where its meshlets are cut by the view and forward compacts the same cut (LodStore.ClusterLevelFlag).</summary>
+	public uint ClusterDraw;
 
 	/// <summary>Byte offset of <see cref="Errors"/> in the record.</summary>
 	public const int ErrorsOffset = 8;

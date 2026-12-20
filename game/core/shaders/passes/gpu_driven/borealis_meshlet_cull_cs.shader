@@ -59,12 +59,14 @@ cbuffer BorealisMeshletCull_t
 	uint g_nMeshletHiZLevels;
 	uint g_nMeshletHiZCounts;		// byte offset of the second phase's HiZCandidates in g_Frame, whose occluded indices the culled meshlets' join
 	float4 g_nMeshletHiZDepth;		// the depth range the view draws into (its minimum and maximum), which the Hi-Z holds
+	float4 g_nMeshletLod;			// cluster LOD levels' cut: the LOD camera, and the scale making an error at a distance one of the view's limits (negative: -scale, regardless of distance, a texel view's; 0: full detail)
 };
 
 static const uint None = 0xffffffffu;
 
-// Meshlets a group takes of a fragment at a time: at most four chunks a fragment (BackendContext.MeshletChunks)
-static const uint ChunkMeshlets = 1024;
+// Meshlets a group takes of a fragment at a time: a whole run (MeshletStore.MaxRunMeshlets), so every fragment is one chunk
+// and stamped for forward's compaction, which a cluster LOD level needs (forward would otherwise draw its full detail)
+static const uint ChunkMeshlets = 4096;
 
 uint LoadIndex( ByteAddressBuffer page, uint nIndex, bool b32 )
 {
@@ -163,6 +165,81 @@ bool MeshletHidden( MeshletView view, float3 vCenter, float3 vExtents, float3x4 
 	return flNear < flFar;
 }
 
+// A cluster LOD level (draw record flag 4, Borealis.Backend.Lods.LodStore.ClusterLevelFlag): its run's records are followed by
+// as many LOD records (MeshletLodRecord, 32 bytes): its group's sphere centre, radius and error (halves, radius low), then the
+// same of the group it was simplified from (error 0: the mesh's own triangles). A cluster is in the view's cut when its
+// group's error projects over the limit and its refined group's doesn't; a group is encoded once, so the clusters on both
+// sides of its choice compute the same projection and the cut has no cracks or overlaps.
+static const uint ClusterLevelFlag = 4;
+static const uint LodRecord_Group = 0;
+static const uint LodRecord_GroupRadiusError = 12;
+static const uint LodRecord_Refined = 16;
+static const uint LodRecord_RefinedRadiusError = 28;
+
+// A group's error in the view's limits (1: at the limit), its sphere under the instance's transform of largest scale flScale
+float ClusterError( float3 vCenter, uint nRadiusError, float3x4 mTransform, float flScale )
+{
+	float2 v = f16tof32( uint2( nRadiusError & 0xffffu, nRadiusError >> 16 ) );
+	if ( !( v.y > 0 ) )
+		return 0;
+
+	float flLod = g_nMeshletLod.w;
+	if ( flLod < 0 )
+		return v.y * flScale * -flLod;
+
+	float3 vWorld = mul( mTransform, float4( vCenter, 1 ) );
+	float flDistance = max( length( vWorld - g_nMeshletLod.xyz ) - v.x * flScale, 1e-4 );
+	return v.y * flScale * flLod / flDistance;
+}
+
+bool ClusterInCut( ByteAddressBuffer meshlets, uint nAt, float3x4 mTransform, float flScale )
+{
+	uint nRefined = meshlets.Load( nAt + LodRecord_RefinedRadiusError );
+
+	// Full detail: the mesh's own clusters
+	if ( g_nMeshletLod.w == 0 )
+		return ( nRefined >> 16 ) == 0;
+
+	float3 vGroup = asfloat( meshlets.Load3( nAt + LodRecord_Group ) );
+	float3 vRefined = asfloat( meshlets.Load3( nAt + LodRecord_Refined ) );
+	return ClusterError( vGroup, meshlets.Load( nAt + LodRecord_GroupRadiusError ), mTransform, flScale ) > 1
+		&& ClusterError( vRefined, nRefined, mTransform, flScale ) <= 1;
+}
+
+// The clusters of a cluster LOD level an instance's cut can take: its run's depth table follows its LOD records (a header
+// record, then 16 bytes a DAG depth; Borealis.Backend.Meshlets.ClusterLevel.DepthTable). Over the mesh's sphere, a depth
+// whose smallest own error projects over the limit even at the far side, or whose largest parent error projects under it
+// even at the near side (both spheres' radii taken off), has no cluster in the cut. The depths are in order: the first and
+// one past the last cluster of those that may.
+uint2 ClusterRange( ByteAddressBuffer meshlets, uint nTableAt, float3x4 mTransform, float flScale )
+{
+	float flLod = g_nMeshletLod.w;
+	float4 vSphere = asfloat( meshlets.Load4( nTableAt ) );
+	uint nDepths = meshlets.Load( nTableAt + 16 );
+	float flWidest = asfloat( meshlets.Load( nTableAt + 20 ) );
+	float flDistance = flLod > 0 ? length( mul( mTransform, float4( vSphere.xyz, 1 ) ) - g_nMeshletLod.xyz ) : 0;
+	float flNear = max( flDistance - ( vSphere.w + flWidest ) * flScale, 1e-4 );
+	float flFar = max( flDistance + vSphere.w * flScale, 1e-4 );
+	float flUnit = flScale * abs( flLod );
+
+	uint2 vRange = uint2( None, 0 );
+	for ( uint d = 0; d < min( nDepths, 64u ); d++ )
+	{
+		uint4 vDepth = meshlets.Load4( nTableAt + 32 + d * 16 );
+		float flOwn = asfloat( vDepth.z ), flParent = asfloat( vDepth.w );
+		bool bMay = vDepth.y > 0;
+		if ( flLod == 0 )
+			bMay = bMay && flOwn == 0;
+		else if ( flLod < 0 )
+			bMay = bMay && flOwn * flUnit <= 1.001 && flParent * flUnit > 0.999;
+		else
+			bMay = bMay && flOwn * flUnit / flFar <= 1.001 && flParent * flUnit / flNear > 0.999;
+		if ( bMay )
+			vRange = uint2( min( vRange.x, vDepth.x ), max( vRange.y, vDepth.x + vDepth.y ) );
+	}
+	return vRange.x < vRange.y ? vRange : uint2( 0, 0 );
+}
+
 // The kept meshlets of the chunk a group is on: first triangle << 8 | triangles
 groupshared uint gs_Kept[ChunkMeshlets];
 groupshared uint gs_Hidden;
@@ -172,6 +249,8 @@ groupshared uint gs_Padded;
 groupshared uint gs_At;
 groupshared uint gs_Jobs;
 groupshared uint gs_Hole;
+groupshared uint gs_Lo;		// a cluster level's kept triangles: the lowest kept, and one past the highest
+groupshared uint gs_Hi;
 groupshared uint gs_Scan[64];
 
 // Below this share of a fragment's triangles culled, copying the rest costs more than drawing them: it draws whole
@@ -345,12 +424,18 @@ void SortRun( uint nRun, uint nThread )
 	ByteAddressBuffer draws = g_bindless_VertexBuffers[ g_nMeshletDraws ];
 	uint nDrawAt = nDrawRecord * DrawRecord_Size;
 	uint4 vDraw = uint4( draws.Load( nDrawAt + DrawRecord_FirstIndex ), draws.Load( nDrawAt + DrawRecord_IndexCount ), draws.Load( nDrawAt + DrawRecord_BaseVertex ), draws.Load( nDrawAt + DrawRecord_IndexPage ) );
-	bool b32 = ( draws.Load( nDrawAt + DrawRecord_Flags ) & 2 ) != 0;
+	uint nDrawFlags = draws.Load( nDrawAt + DrawRecord_Flags );
+	bool b32 = ( nDrawFlags & 2 ) != 0;
+	bool bCluster = ( nDrawFlags & ClusterLevelFlag ) != 0;
+	float flScale = sqrt( max( max( dot( mTransform._m00_m10_m20, mTransform._m00_m10_m20 ), dot( mTransform._m01_m11_m21, mTransform._m01_m11_m21 ) ), dot( mTransform._m02_m12_m22, mTransform._m02_m12_m22 ) ) );
 	uint nPage = vDraw.w | ( b32 ? 0x80000000u : 0 );
 	bool bWhole = false;
 	MeshletView view = View();
 	bool bShadow = g_nMeshletPass == 2;
 	bool bHiZ = g_nMeshletHiZLevels != 0 && g_nMeshletPass == 0;
+
+	// A cluster LOD level's instance tests only the clusters its cut can take
+	uint2 vClusters = bCluster && bOneChunk ? ClusterRange( meshlets, ( vRun.y + 2 * vRun.z ) * MeshletRecord_Size, mTransform, flScale ) : uint2( 0, nMeshlets );
 
 	for ( uint nChunk = 0; nChunk < nMeshlets && !bWhole; nChunk += ChunkMeshlets )
 	{
@@ -362,17 +447,20 @@ void SortRun( uint nRun, uint nThread )
 			gs_Padded = 0;
 			gs_Hole = None;
 			gs_Hidden = 0;
+			gs_Lo = None;
+			gs_Hi = 0;
 		}
 		GroupMemoryBarrierWithGroupSync();
 
 		// Each meshlet tested once; a kept one joins the list (a 16-bit one's triangles padded to an even count). In a second
 		// phase, one behind the Hi-Z is counted with the occluded instead
-		for ( uint m = nThread; m < nChunkMeshlets; m += 64 )
+		for ( uint m = max( vClusters.x, nChunk ) - nChunk + nThread; m < min( nChunkMeshlets, vClusters.y - nChunk ); m += 64 )
 		{
 			uint nAt = ( vRun.y + nChunk + m ) * MeshletRecord_Size;
 			uint4 r0 = uint4( meshlets.Load3( nAt + MeshletRecord_Center ), meshlets.Load( nAt + MeshletRecord_FirstTriangle ) );
 			uint4 r1 = uint4( meshlets.Load3( nAt + MeshletRecord_Extents ), meshlets.Load( nAt + MeshletRecord_TriangleCount ) );
-			bool bOutside = MeshletOutside( view, asfloat( r0.xyz ), asfloat( r1.xyz ), mTransform, bShadow );
+			bool bOutside = ( bCluster && !ClusterInCut( meshlets, ( vRun.y + vRun.z + nChunk + m ) * MeshletRecord_Size, mTransform, flScale ) )
+				|| MeshletOutside( view, asfloat( r0.xyz ), asfloat( r1.xyz ), mTransform, bShadow );
 			if ( !bOutside && bHiZ && MeshletHidden( view, asfloat( r0.xyz ), asfloat( r1.xyz ), mTransform ) )
 				InterlockedAdd( gs_Hidden, r1.w );
 			else if ( !bOutside )
@@ -382,6 +470,11 @@ void SortRun( uint nRun, uint nThread )
 				gs_Kept[nSlot] = r0.w << 8 | ( r1.w & 0xff );
 				InterlockedAdd( gs_Triangles, r1.w );
 				InterlockedAdd( gs_Padded, b32 ? r1.w : r1.w + ( r1.w & 1 ) );
+				if ( bCluster )
+				{
+					InterlockedMin( gs_Lo, r0.w );
+					InterlockedMax( gs_Hi, r0.w + r1.w );
+				}
 			}
 		}
 
@@ -398,6 +491,20 @@ void SortRun( uint nRun, uint nThread )
 		{
 			if ( bOneChunk && nThread == 0 && nFragment != None )
 				g_MeshletStamps.Store4( nFragment * 16, uint4( g_nMeshletFrame, None, 0, 0 ) );
+			GroupMemoryBarrierWithGroupSync();
+			continue;
+		}
+
+		// A cluster level's cut whose clusters are one run of its indices (a far copy's few coarse ones, often one): drawn
+		// where they are, with no copy, its stamp (kind 3) giving forward's compaction that range of the page to scan
+		if ( bCluster && bOneChunk && gs_Hi - gs_Lo == nKept )
+		{
+			if ( nThread == 0 )
+			{
+				WriteDraw( TakeSlot( g_Frame.Load( nEntry + ListedFragment_Run ) ), nTransform, nDrawRecord, nVertexBase, nKept * 3, vDraw.x + gs_Lo * 3, vDraw.z );
+				if ( nFragment != None )
+					g_MeshletStamps.Store4( nFragment * 16, uint4( g_nMeshletFrame, vDraw.x + gs_Lo * 3, nKept, 3 ) );
+			}
 			GroupMemoryBarrierWithGroupSync();
 			continue;
 		}

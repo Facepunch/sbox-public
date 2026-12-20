@@ -167,13 +167,19 @@ Fragment LoadFragment( uint nEntry )
 		{
 			if ( vStamp.z == 0 )
 				f.bNone = true;
+			else if ( vStamp.y != None && vStamp.w == 3 )
+			{
+				// A cluster level's cut drawn in place: that run of the page's indices
+				f.nFirst = vStamp.y;
+				f.nScan = vStamp.z;
+			}
 			else if ( vStamp.y != None && vStamp.w == 2 )
 			{
 				// Kept triangles' numbers, which the task shaders' mesh groups wrote
 				f.nListed = vStamp.y;
 				f.nScan = vStamp.z;
 			}
-			else if ( vStamp.y != None && vStamp.w != 2 )
+			else if ( vStamp.y != None && vStamp.w < 2 )
 			{
 				f.bPrepass = true;
 				f.nFirst = vStamp.y;

@@ -294,8 +294,9 @@ struct LodRecord
 {
 	/// How many levels it has (at most 6).
 	uint Levels;
-	/// Unused.
-	uint Reserved;
+	/// Its cluster LOD level's draw record plus one (0: none): drawn instead of the levels where its meshlets are cut by
+	/// the view and forward compacts the same cut (LodStore.ClusterLevelFlag).
+	uint ClusterDraw;
 	/// Each level's error: a fraction of the fragment's bounds' half diagonal.
 	float Errors[6];
 	/// Each level.

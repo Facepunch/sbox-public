@@ -62,6 +62,15 @@ internal sealed class MeshletSet
 	}
 	public MeshletRecord[] Meshlets { get; }
 
+	/// <summary>
+	/// A cluster LOD level's records (<see cref="ClusterLevel.Lod"/>: one per meshlet, then its depth table), placed after them:
+	/// its run names the meshlets only. Null for others.
+	/// </summary>
+	public MeshletLodRecord[] Lod { get; init; }
+
+	/// <summary>Records it takes in a page: its meshlets', and its LOD records.</summary>
+	public int Records => Meshlets.Length + (Lod?.Length ?? 0);
+
 	/// <summary>Whether the range's indices are already in this order where they're drawn from (cooked): nothing to rewrite.</summary>
 	public bool InPlace { get; init; }
 

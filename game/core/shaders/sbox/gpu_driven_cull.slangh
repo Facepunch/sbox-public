@@ -294,10 +294,31 @@ uint LevelDraw( uint nLodTable, uint nDrawRecord, uint nLevel, out uint2 vRange 
 	return lods.Load( nLevelAt + LodLevel_Draw );
 }
 
+// A draw's cluster LOD level (LodRecord.ClusterDraw): its draw record, or None
+uint ClusterLevelDraw( uint nLodTable, uint nLodCount, uint nDrawRecord )
+{
+	if ( nLodTable == None || nDrawRecord >= nLodCount )
+		return None;
+	uint nDraw = g_bindless_VertexBuffers[ nLodTable ].Load( nDrawRecord * LodRecord_Size + LodRecord_ClusterDraw );
+	return nDraw != 0 ? nDraw - 1 : None;
+}
+
+// Whether a fragment draws its cluster LOD level nCluster in a view, in place of its levels: where the view's meshlet cull
+// cuts it, with forward drawing the same cut. That's a shadow view's meshlet cull, a prepass's (bMeshletView) of a fragment
+// it draws ids for with its vertex bits (bIds), and forward's of a fragment listed for compaction (bListed: its prepass drew
+// its ids, so cut it too); each with its run published (before that, both pick levels)
+bool DrawsClusters( uint nCluster, uint nMeshletRuns, uint nBatchFlags, bool bMeshletView, bool bShadow, bool bIds, bool bListed )
+{
+	if ( nCluster == None || nMeshletRuns == None || ( nBatchFlags & BatchWhole ) != 0 )
+		return false;
+	bool bCut = ( nBatchFlags & 2 ) != 0 ? bListed : bMeshletView && ( nBatchFlags & 1 ) != 0 && ( bShadow || bIds );
+	return bCut && g_bindless_VertexBuffers[ nMeshletRuns ].Load( nCluster * MeshletRun_Size + MeshletRun_Count ) - 1 < 4096u;
+}
+
 // Two-phase Hi-Z candidates start at vViewFlags.w with indirect dispatch arguments and counters, followed at byte 32 by
 // 64-byte records, 256 per group.
 // See docs/reference/borealis-gpu-driven.md, "Hi-Z occlusion".
-bool HiZDeferred( uint4 vViewFlags, uint4 vVisibility, float3 vCenter, float3 vExtents, uint nTransform, uint nDrawRecord, uint3 vDraw, uint nVertexBase, uint nFragment, uint nRun, bool bMeshletView, uint nMeshletRuns, bool bInstanceBox )
+bool HiZDeferred( uint4 vViewFlags, uint4 vVisibility, float3 vCenter, float3 vExtents, uint nTransform, uint nDrawRecord, uint3 vDraw, uint nVertexBase, uint nFragment, uint nRun, bool bMeshletView, uint nMeshletRuns, bool bInstanceBox, bool bCluster )
 {
 	// An ids fragment of the prepass (flags 1), or a mesh draw's instance there (flags 5) with a box it's tested by
 	uint nKind = vVisibility.z & 7;
@@ -310,7 +331,7 @@ bool HiZDeferred( uint4 vViewFlags, uint4 vVisibility, float3 vCenter, float3 vE
 		return false;
 
 	bool bMeshlets = false;
-	if ( bMeshletView && ( vVisibility.z & 12 ) == 0 && nMeshletRuns != None && ( vVisibility.y & TaskRun ) == 0 )
+	if ( bMeshletView && ( ( vVisibility.z & 12 ) == 0 || bCluster ) && nMeshletRuns != None && ( vVisibility.y & TaskRun ) == 0 )
 		bMeshlets = g_bindless_VertexBuffers[ nMeshletRuns ].Load( nDrawRecord * MeshletRun_Size + MeshletRun_Count ) - 1 < 4096u;
 
 	uint nAt;

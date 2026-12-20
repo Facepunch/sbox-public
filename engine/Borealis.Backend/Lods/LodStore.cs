@@ -23,6 +23,12 @@ internal sealed class LodStore : IDisposable
 	/// <summary>Coarser levels a range can have.</summary>
 	public const int MaxLevels = 6;
 
+	/// <summary>
+	/// <see cref="DrawRecord.Flags"/> bit of a cluster LOD level's draw record: its meshlet run's records are followed by as
+	/// many <see cref="MeshletLodRecord"/>s, which its meshlet culls cut by.
+	/// </summary>
+	public const uint ClusterLevelFlag = 4;
+
 	/// <summary>Byte stride of a draw's LOD record. Level errors are fractions of the fragment bounds' half diagonal.</summary>
 	public const int RecordBytes = LodRecord.Size;
 
@@ -35,7 +41,7 @@ internal sealed class LodStore : IDisposable
 	/// <summary>Bytes of a view's levels: a byte per aggregate visibility fragment (level, last direction, changed before).</summary>
 	public const int StateSliceBytes = GpuDrivenTables.FrameVisibilityFragmentBase;
 
-	const uint CacheMagic = 0x53444F4C, CacheVersion = 7;
+	const uint CacheMagic = 0x53444F4C, CacheVersion = 10;
 	const int CounterRing = 4;
 
 	readonly Device gpu;
@@ -81,6 +87,9 @@ internal sealed class LodStore : IDisposable
 		public bool Color;
 		public Label Label;
 		public (uint First, uint Count)[] Placed;
+
+		/// <summary>Where its cluster LOD level's indices went (count: its full-detail clusters'); count 0 without one.</summary>
+		public (uint First, uint Count) ClusterPlaced;
 		public readonly List<uint> Draws = new();
 
 		/// <summary>
@@ -481,6 +490,15 @@ internal sealed class LodStore : IDisposable
 			return LodBuilder.Build( indices, v => positions[v - offset], vertexBase, config, readers, normals is null ? null : v => normals[v - offset], colorReaders, scratch );
 		}
 
+		/// <summary>The range's cluster LOD level from these, or null when it can't have one.</summary>
+		public ClusterLevel MakeClusters( ReadOnlySpan<uint> indices, int vertexBase, LodConfig config, MeshletConfig meshlets )
+		{
+			var (positions, normals, offset) = (Positions, Normals, Offset);
+			var readers = Sets.Select( set => (Func<int, System.Numerics.Vector2>)(v => set[v - offset]) ).ToArray();
+			var colorReaders = Colors.Select( set => (Func<int, System.Numerics.Vector4>)(v => set[v - offset]) ).ToArray();
+			return LodBuilder.BuildClusters( indices, v => positions[v - offset], vertexBase, config, meshlets, readers, normals is null ? null : v => normals[v - offset], colorReaders, scratch );
+		}
+
 		public void Dispose()
 		{
 			if ( Positions is not null ) scratch.Return( Positions );
@@ -570,7 +588,10 @@ internal sealed class LodStore : IDisposable
 					}
 					else
 					{
+						// Discrete levels, and a cluster level beside them where the range can have one and meshlets are culled
 						chain = attributes.Make( indices, s.VertexBase, Config );
+						if ( chain is not null && Config.Clusters && Meshlets is { } store && attributes.MakeClusters( indices, s.VertexBase, Config, store.Config ) is { } clusters )
+							chain = LodChain.With( chain, clusters );
 						if ( key is not null ) WriteCached( key, chain );
 					}
 				}
@@ -677,6 +698,10 @@ internal sealed class LodStore : IDisposable
 			levels[k] = new LodLevel { FirstIndex = placed[k].First, IndexCount = placed[k].Count, Draw = tables.Draw( geometry, vertex, pixel, flags, placed[k].First, placed[k].Count, baseVertex, entry.Range.PageSlot ) };
 			if ( RecordLevelDrawsForTest ) lock ( LevelDrawsForTest ) LevelDrawsForTest.Add( (levels[k].Draw, entry.Cooked) );
 		}
+
+		// The cluster level's draw, flagged for the meshlet culls to cut
+		var clusters = entry.ClusterPlaced;
+		if ( clusters.Count > 0 ) lod.ClusterDraw = tables.Draw( geometry, vertex, pixel, flags | ClusterLevelFlag, clusters.First, clusters.Count, baseVertex, entry.Range.PageSlot ) + 1;
 
 		return record;
 	}
@@ -800,12 +825,16 @@ internal sealed class LodStore : IDisposable
 					list.UpdateBuffer<ushort>( page, narrow, first * 2L );
 				}
 
-				placed.Add( (first, (uint)level.Length) );
+				// A cluster level's draws cover its full-detail clusters only (ClusterLevel.SourceIndices); its meshlets reach the rest
+				var clusters = k == entry.Chain.Discrete ? entry.Chain.Clusters : null;
+				var drawn = clusters is not null ? (uint)clusters.SourceIndices : (uint)level.Length;
+				if ( clusters is not null ) entry.ClusterPlaced = (first, drawn);
+				else placed.Add( (first, drawn) );
 				// The level's indices over the same vertices: the range's key but for where its indices are
-				var levelRange = entry.Range with { FirstIndex = first, IndexCount = (uint)level.Length };
+				var levelRange = entry.Range with { FirstIndex = first, IndexCount = drawn };
 				// Cooked levels' meshlet requests take their own buffers; built or cached ones read the level as it is
 				var levelIndices = entry.LevelBuffers?[k] ?? MeshIndexBuffer.Wide( level );
-				(meshletRequests ??= new()).Add( (levelRange, s with { Indices = levelIndices, IndexBase = 0 }) );
+				(meshletRequests ??= new()).Add( (levelRange, s with { Indices = levelIndices, IndexBase = 0, Prebuilt = clusters?.Set() }) );
 				LevelTriangles += level.Length / 3;
 			}
 
@@ -818,11 +847,12 @@ internal sealed class LodStore : IDisposable
 			{
 				entry.Placed = placed.ToArray();
 				foreach ( var (first, count) in entry.Placed ) levelRanges.Add( entry.Range with { FirstIndex = first, IndexCount = count } );
+				if ( entry.ClusterPlaced.Count > 0 ) levelRanges.Add( entry.Range with { FirstIndex = entry.ClusterPlaced.First, IndexCount = entry.ClusterPlaced.Count } );
 				entry.State = entry.Placed.Length > 0 ? Phase.Published : Phase.None;
 				draws = entry.State == Phase.Published ? entry.Draws.ToArray() : [];
 
 				entry.Source = null;
-				entry.Chain = new LodChain { Levels = [], Errors = entry.Chain.Errors };
+				entry.Chain = new LodChain { Levels = [], Errors = entry.Chain.Errors[..entry.Chain.Discrete] };
 				if ( entry.State == Phase.Published )
 				{
 					Published++;
@@ -1021,7 +1051,7 @@ internal sealed class LodStore : IDisposable
 	string Key( ReadOnlySpan<uint> indices, ReadOnlySpan<V3> positions, List<System.Numerics.Vector2[]> sets, V3[] normals, List<System.Numerics.Vector4[]> colors, int vertexCount )
 	{
 		using var hash = System.Security.Cryptography.IncrementalHash.CreateHash( System.Security.Cryptography.HashAlgorithmName.SHA256 );
-		Span<int> head = [(int)CacheVersion, Config.MaxLevels, BitConverter.SingleToInt32Bits( Config.Ratio ), BitConverter.SingleToInt32Bits( Config.KeepRatio ), Config.MinTriangles, Config.MinRangeTriangles, BitConverter.SingleToInt32Bits( Config.NormalWeight ), BitConverter.SingleToInt32Bits( Config.ColorWeight ), Config.Permissive ? 1 : 0, indices.Length, positions.Length];
+		Span<int> head = [(int)CacheVersion, Config.MaxLevels, BitConverter.SingleToInt32Bits( Config.Ratio ), BitConverter.SingleToInt32Bits( Config.KeepRatio ), Config.MinTriangles, Config.MinRangeTriangles, BitConverter.SingleToInt32Bits( Config.NormalWeight ), BitConverter.SingleToInt32Bits( Config.ColorWeight ), Config.Permissive ? 1 : 0, Config.Clusters ? Meshlets?.Config.MaxVertices ?? 0 : -1, Config.Clusters ? Meshlets?.Config.MaxTriangles ?? 0 : -1, indices.Length, positions.Length];
 		hash.AppendData( MemoryMarshal.AsBytes( head ) );
 		hash.AppendData( MemoryMarshal.AsBytes( indices ) );
 		hash.AppendData( MemoryMarshal.AsBytes( positions ) );
@@ -1030,6 +1060,9 @@ internal sealed class LodStore : IDisposable
 		foreach ( var set in colors ) hash.AppendData( MemoryMarshal.AsBytes( set.AsSpan( 0, vertexCount ) ) );
 		return Convert.ToHexString( hash.GetHashAndReset() );
 	}
+
+	/// <summary>Level count bit of a cached chain whose last level is a cluster level.</summary>
+	const uint ClusterCacheFlag = 1u << 31;
 
 	/// <summary>A cached chain; null with <paramref name="empty"/> set for a range cached as having none.</summary>
 	LodChain ReadCached( string key, out bool empty )
@@ -1046,8 +1079,10 @@ internal sealed class LodStore : IDisposable
 				var bytes = buffer.AsSpan( 0, length );
 				if ( bytes.Length < 12 ) return null;
 				var head = MemoryMarshal.Cast<byte, uint>( bytes.Slice( 0, 12 ) );
-				if ( head[0] != CacheMagic || head[1] != CacheVersion || head[2] > MaxLevels ) return null;
-				var levels = (int)head[2];
+				// A chain with a cluster level (ClusterCacheFlag): its last, with its records after the levels' indices
+				var clustered = (head[2] & ClusterCacheFlag) != 0;
+				if ( head[0] != CacheMagic || head[1] != CacheVersion || (head[2] & ~ClusterCacheFlag) > MaxLevels + (clustered ? 1u : 0u) || clustered && (head[2] & ~ClusterCacheFlag) < 2 ) return null;
+				var levels = (int)(head[2] & ~ClusterCacheFlag);
 				if ( levels == 0 )
 				{
 					empty = bytes.Length == 12;
@@ -1060,7 +1095,8 @@ internal sealed class LodStore : IDisposable
 				var errors = MemoryMarshal.Cast<byte, float>( bytes.Slice( 12 + levels * 4, levels * 4 ) ).ToArray();
 				long total = 0;
 				foreach ( var count in counts ) total += count;
-				if ( bytes.Length != table + total * 4 ) return null;
+				var tail = table + total * 4;
+				if ( clustered ? bytes.Length < tail + 24 : bytes.Length != tail ) return null;
 
 				var chain = new uint[levels][];
 				var at = table;
@@ -1070,7 +1106,15 @@ internal sealed class LodStore : IDisposable
 					at += (int)counts[k] * 4;
 				}
 
-				return new LodChain { Levels = chain, Errors = errors };
+				if ( !clustered ) return new LodChain { Levels = chain, Errors = errors };
+				var info = MemoryMarshal.Cast<byte, uint>( bytes.Slice( at, 24 ) );
+				var (sourceTriangles, dagLevels, clusterCount, lodCount) = (info[0] | (long)info[1] << 32, (int)info[2], (int)info[3], (int)info[4]);
+				if ( lodCount < clusterCount || bytes.Length != tail + 24 + clusterCount * (long)MeshletRecord.Size + lodCount * (long)MeshletLodRecord.Size || sourceTriangles * 3 > chain[^1].Length ) return null;
+				at += 24;
+				var records = MemoryMarshal.Cast<byte, MeshletRecord>( bytes.Slice( at, clusterCount * MeshletRecord.Size ) ).ToArray();
+				var lod = MemoryMarshal.Cast<byte, MeshletLodRecord>( bytes.Slice( at + clusterCount * MeshletRecord.Size, lodCount * MeshletLodRecord.Size ) ).ToArray();
+				var discrete = new LodChain { Levels = chain[..^1], Errors = errors[..^1] };
+				return LodChain.With( discrete, new ClusterLevel { Indices = chain[^1], Records = records, Lod = lod, Levels = dagLevels, SourceTriangles = sourceTriangles } );
 			}
 			finally
 			{
@@ -1093,11 +1137,19 @@ internal sealed class LodStore : IDisposable
 			using ( var file = System.IO.File.Create( temp ) )
 			{
 				var levels = chain?.Levels.Length ?? 0;
-				Span<uint> head = [CacheMagic, CacheVersion, (uint)levels];
+				var clusters = chain?.Clusters;
+				Span<uint> head = [CacheMagic, CacheVersion, (uint)levels | (clusters is not null ? ClusterCacheFlag : 0)];
 				file.Write( MemoryMarshal.AsBytes( head ) );
 				for ( int k = 0; k < levels; k++ ) file.Write( BitConverter.GetBytes( (uint)chain.Levels[k].Length ) );
 				for ( int k = 0; k < levels; k++ ) file.Write( BitConverter.GetBytes( chain.Errors[k] ) );
 				for ( int k = 0; k < levels; k++ ) file.Write( MemoryMarshal.AsBytes( chain.Levels[k].AsSpan() ) );
+				if ( clusters is not null )
+				{
+					Span<uint> info = [(uint)clusters.SourceTriangles, (uint)(clusters.SourceTriangles >> 32), (uint)clusters.Levels, (uint)clusters.Records.Length, (uint)clusters.Lod.Length, 0];
+					file.Write( MemoryMarshal.AsBytes( info ) );
+					file.Write( MemoryMarshal.AsBytes( clusters.Records.AsSpan() ) );
+					file.Write( MemoryMarshal.AsBytes( clusters.Lod.AsSpan() ) );
+				}
 			}
 
 			System.IO.File.Move( temp, path, overwrite: true );
