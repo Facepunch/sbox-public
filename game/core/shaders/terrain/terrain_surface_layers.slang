@@ -68,6 +68,12 @@ static const float TerrainTileUnits = 32.0f;
 
 TerrainData TerrainInfo() { return TerrainBuffer[0]; }
 Texture2D TerrainTexture( int slot ) { return BindlessTexture2D( uint( slot ) ).Get(); }
+
+// The bindless table read as unsigned integers (bindless.slangh's g_bindless_Texture2DUint), for the R32_UINT control map: a
+// float view of it isn't valid and can flush its bits
+Texture2D<uint> TerrainBitsTextures[] : register( t16, space4 );
+Texture2D<uint> TerrainControlBits( int slot ) { return TerrainBitsTextures[NonUniformResourceIndex( uint( slot ) )]; }
+int2 TerrainControlSize( Texture2D<uint> control ) { uint w, h; control.GetDimensions( w, h ); return int2( w, h ); }
 SamplerState TerrainLayerSampler() { return BindlessSampler( uint( TerrainInfo().SamplerIndex ) ); }
 
 /// The 0-1 heightmap and control map uv of a terrain-local position.
@@ -107,15 +113,15 @@ float3 TerrainWorldNormal( float2 uv, out float3 tangentU, out float3 tangentV )
 /// Terrain::GatherControlQuad returns raw control bits in bilinear weight order: (0,0), (1,0), (0,1), (1,1).
 uint4 TerrainGatherControlQuad( float2 uv, out float4 weights )
 {
-	Texture2D control = TerrainTexture( TerrainInfo().ControlMapTexture );
-	float2 size = TerrainTextureSize( control, 0 );
+	Texture2D<uint> control = TerrainControlBits( TerrainInfo().ControlMapTexture );
+	float2 size = TerrainControlSize( control );
 	float2 pixel = uv * size - 0.5;
 	float2 f = frac( pixel );
 	weights = float4( ( 1.0 - f.x ) * ( 1.0 - f.y ), f.x * ( 1.0 - f.y ), ( 1.0 - f.x ) * f.y, f.x * f.y );
 
 	// Gather returns w=(0,0) z=(1,0) x=(0,1) y=(1,1); reordered to match the weights
 	float2 gatherUv = ( floor( pixel ) + 1.0 ) / size;
-	return asuint( control.GatherRed( TerrainPointClamp, gatherUv ).wzxy );
+	return control.GatherRed( TerrainPointClamp, gatherUv ).wzxy;
 }
 
 /// Terrain_HeightBlendWeight: the overlay's share of a height-aware blend.
@@ -440,7 +446,9 @@ float3 TerrainDisplacement( float3 local, TerrainData terrain, Texture2D heightM
 
 	float2 size = TerrainTextureSize( heightMap, 0 );
 	float2 uv = local.xy / ( size * terrain.UnitsPerTexel );
-	CompactTerrainMaterial control = CompactTerrainMaterial::DecodeFromFloat( TerrainTexture( terrain.ControlMapTexture ).SampleLevel( TerrainPointClamp, uv, 0 ).r );
+	Texture2D<uint> controlBits = TerrainControlBits( terrain.ControlMapTexture );
+	int2 controlSize = TerrainControlSize( controlBits );
+	CompactTerrainMaterial control = CompactTerrainMaterial::Decode( controlBits.Load( int3( clamp( int2( floor( uv * controlSize ) ), 0, controlSize - 1 ), 0 ) ) );
 
 	TerrainLayerData base = TerrainLayers[control.BaseTextureId];
 	SamplerState filtering = TerrainLayerSampler();
