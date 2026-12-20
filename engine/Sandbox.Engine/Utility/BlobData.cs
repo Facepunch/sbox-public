@@ -144,7 +144,7 @@ public abstract class BlobData
 	/// Keeps <paramref name="data"/> (version prefix + payload) to deserialize on first use, if this blob
 	/// loads on demand and the data is current. Data that needs upgrading is loaded right away.
 	/// </summary>
-	internal bool TryDeferLoad( byte[] data )
+	internal virtual bool TryDeferLoad( byte[] data )
 	{
 		if ( !LoadOnDemand )
 			return false;

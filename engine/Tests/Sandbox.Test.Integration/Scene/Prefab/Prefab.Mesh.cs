@@ -103,6 +103,10 @@ public partial class InstancesTest
 		var json = template.Serialize()["Mesh"].ToJsonString();
 		Assert.AreSame( pending, template.Mesh.PendingData );
 
+		// An independent inline load should share the same bytes, even for a binary prefab.
+		var reloaded = Json.Deserialize<PolygonMesh>( json );
+		Assert.AreSame( pending, reloaded.PendingData );
+
 		// Enabling a live component needs geometry for its model and collision.
 		PolygonMesh CloneMesh() => template.GameObject.Clone( Transform.Zero, startEnabled: false )
 			.Components.Get<MeshComponent>( includeDisabled: true ).Mesh;
@@ -114,6 +118,9 @@ public partial class InstancesTest
 		Assert.AreEqual( 6, firstMesh.VertexHandles.Count() );
 		Assert.IsNull( firstMesh.PendingData );
 		firstMesh.SetVertexPosition( firstMesh.VertexHandles.First(), new Vector3( 9, 8, 7 ) );
+		var edited = Json.Deserialize<PolygonMesh>( Json.Serialize( firstMesh ) );
+		Assert.AreEqual( new Vector3( 9, 8, 7 ), edited.GetVertexPosition( edited.VertexHandles.First() ) );
+		Assert.AreEqual( Vector3.Zero, reloaded.GetVertexPosition( reloaded.VertexHandles.First() ) );
 
 		Assert.AreSame( pending, secondMesh.PendingData );
 		Assert.AreSame( pending, template.Mesh.PendingData );

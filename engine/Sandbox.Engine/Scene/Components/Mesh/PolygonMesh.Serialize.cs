@@ -270,6 +270,38 @@ public partial class PolygonMesh
 		protected override bool LoadOnDemand => true;
 		protected override void ReadSummary( ref Reader reader ) => Deserialize( ref reader );
 
+		// Nested prefabs can load the same mesh from different files. Share only the bytes,
+		// before indexing sections, so each blob keeps its own mounted id.
+		internal override bool TryDeferLoad( byte[] data ) => base.TryDeferLoad( ShareBytes( data ) );
+
+		static readonly Dictionary<ulong, WeakReference<byte[]>> _payloads = new();
+		static int _nextSweep = 1024;
+
+		static byte[] ShareBytes( byte[] data )
+		{
+			var hash = XxHash3.HashToUInt64( data );
+			byte[] existing;
+			lock ( _payloads )
+			{
+				if ( !_payloads.TryGetValue( hash, out var weak ) || !weak.TryGetTarget( out existing ) )
+				{
+					if ( _payloads.Count >= _nextSweep )
+					{
+						foreach ( var entry in _payloads )
+							if ( !entry.Value.TryGetTarget( out _ ) )
+								_payloads.Remove( entry.Key );
+
+						_nextSweep = Math.Max( 1024, _payloads.Count * 2 );
+					}
+
+					_payloads[hash] = new( data );
+					return data;
+				}
+			}
+
+			return data.AsSpan().SequenceEqual( existing ) ? existing : data;
+		}
+
 		float CollisionTolerance;
 		Transform? TriangulationTransform;
 
