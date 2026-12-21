@@ -19,7 +19,7 @@ namespace Borealis.Backend;
 public static class OfflineShaders
 {
 	// Raise when cooking metadata changes without changing the binary format.
-	internal const int CookVersion = 2;
+	internal const int CookVersion = 3;
 	static readonly string[] VertexDefines = [PassModules.NoVertexWaves];
 
 	/// <summary>
