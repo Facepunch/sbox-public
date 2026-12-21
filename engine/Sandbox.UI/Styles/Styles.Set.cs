@@ -2617,12 +2617,16 @@ namespace Sandbox.UI
 			return true;
 		}
 
+		/// <summary>
+		/// The baked mask gradient's angle, in radians from <see cref="TryParseAngle"/>. Stored in degrees,
+		/// the unit authors write mask-angle in, so a gradient's own angle and an explicit mask-angle agree.
+		/// </summary>
 		bool SetMaskAngle( float value )
 		{
 			if ( value < 0 )
 				return false;
 
-			MaskAngle = value;
+			MaskAngle = value.RadianToDegree();
 			return true;
 		}
 
