@@ -45,33 +45,7 @@ internal readonly unsafe struct SceneModelAnimation
 	internal BBox m_localBounds => HasInstance ? owner.AnimatedLocalBounds : default;
 
 	internal void InitAnimation() { if ( HasInstance ) Instance.InitAnimation(); }
-	/// <summary>
-	/// Advance by <paramref name="dt"/> at the playback rate. An animgraph only steps forward: a looping clip wraps its time
-	/// past the end but not past the start, so a step back runs it below zero, and sampling there selects frames before the
-	/// clip's first. So the graph holds still for a backward step, while a sequence still plays backwards.
-	/// </summary>
-	internal void Update( float dt )
-	{
-		if ( !HasInstance ) return;
-
-		var rate = Instance.GetPlaybackRate();
-		if ( dt * rate < 0 && Instance.GetShouldUseAnimGraph() && owner.GraphDefinition is not null )
-		{
-			// The real step still counts for the instance's time and bone velocities, only the graph doesn't advance
-			Instance.SetPlaybackRate( 0 );
-			try
-			{
-				Instance.Update( dt );
-			}
-			finally
-			{
-				Instance.SetPlaybackRate( rate );
-			}
-			return;
-		}
-
-		Instance.Update( dt );
-	}
+	internal void Update( float dt ) { if ( HasInstance ) Instance.Update( dt ); }
 	internal void SetBindPose() { if ( HasInstance ) Instance.SetBindPose(); }
 	internal void CalculateWorldSpaceBones() { if ( HasInstance ) Instance.CalculateWorldSpaceBones(); }
 	internal void FinishUpdate() { if ( HasInstance ) Instance.FinishUpdate(); }

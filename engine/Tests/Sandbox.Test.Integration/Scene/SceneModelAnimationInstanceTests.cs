@@ -49,27 +49,37 @@ public class SceneModelAnimationInstanceTests
 	}
 
 	/// <summary>
-	/// A backward step holds a looping animgraph clip where it is, keeping the playback rate, so its float channels are
-	/// decoded from the clip's frames. Running the clip's time back past its start would select a frame before the first.
+	/// A negative playback rate rewinds a looping animgraph clip past its start and on from its end, on its own, in a blend
+	/// or playing in reverse. Its float channels decode from the clip's own frames, its root motion runs the other way, and
+	/// only the events it passes fire.
 	/// </summary>
-	[TestMethod]
-	public void NegativePlaybackRateHoldsLoopingClipWithFloatChannels()
+	[DataTestMethod]
+	[DataRow( "clip" )]
+	[DataRow( "blend" )]
+	[DataRow( "reversed" )]
+	public void NegativePlaybackRateRewindsLoopingClip( string kind )
 	{
+		Game.TypeLibrary.AddAssembly( typeof( ResourceTests.ProceduralTestEvent ).Assembly, false );
+
 		using var skeleton = Sandbox.Animation.Skeleton.Builder.AddBone( "root", Transform.Zero ).AddFloatChannelSet( "curve", "frame" ).Create();
 		var clipBuilder = Sandbox.Animation.Clip.Builder;
 		clipBuilder.Skeleton = skeleton;
 
-		// Eleven still frames whose channel holds the frame number: sampling decodes only the channel, as in the reported crash.
-		// A clip time of -0.1 or below selects frame -1 or earlier.
+		// Eleven still frames whose channel holds the frame number, moving 100 units over the clip, with an event halfway.
+		// Sampling decodes only the channel, as in the reported crash: a clip time of -0.1 or below selects frame -1 or earlier.
 		var frames = new float[11];
 		for ( int i = 0; i < frames.Length; i++ )
 		{
 			frames[i] = i;
-			clipBuilder.AddFrame( [Transform.Zero] );
+			clipBuilder.AddFrame( [Transform.Zero], new Transform( new Vector3( i * 10, 0, 0 ) ) );
 		}
-		using var clip = clipBuilder.AddFloatChannelTrack( "curve", "frame", frames ).Create();
+		using var clip = clipBuilder.AddFloatChannelTrack( "curve", "frame", frames ).AddEvent( 0.5f, new ResourceTests.ProceduralTestEvent() ).Create();
+
+		var reversed = kind == "reversed";
 		var builder = Sandbox.Animation.Graph.Builder.WithSkeleton( skeleton );
-		var node = builder.Clip( clip, new Sandbox.Animation.GraphBuilder.ClipSettings { Looping = true } );
+		var settings = new Sandbox.Animation.GraphBuilder.ClipSettings { Looping = true, PlayInReverse = reversed ? builder.Constant( true ) : null };
+		var node = builder.Clip( clip, settings );
+		if ( kind == "blend" ) node = builder.Blend( node, builder.Clip( clip, settings ), 0.5f );
 		using var graph = builder.Create( node );
 
 		var world = new SceneWorld();
@@ -79,38 +89,38 @@ public class SceneModelAnimationInstanceTests
 			var model = new SceneModel( world, rig, Transform.Zero ) { UseAnimGraph = true };
 			model.Animation.Graph = graph;
 
-			// The graph's output channel against the clip's own sample, which only takes a time within 0-1
-			void AssertSampledAt( float time )
+			void Step( float seconds, float time, float motion, int events )
 			{
+				model.Update( seconds );
+
+				Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var info ) );
+				Assert.IsTrue( info.IsValid, "the clip plays" );
+				Assert.AreEqual( time, info.NormalizedTime, 0.001f, "clip time" );
+
+				// The graph's output channel against the clip's own sample
 				Assert.IsTrue( model.Animation.Debug.TryGetFloatChannel( "curve", "frame", out var sampled ), "the graph outputs the channel" );
-				Assert.IsTrue( clip.TryGetFloatChannel( time, "curve", "frame", out var expected ) );
-				Assert.AreEqual( expected, sampled, 0.001f, $"channel at clip time {time}" );
+				Assert.IsTrue( clip.TryGetFloatChannel( reversed ? 1 - time : time, "curve", "frame", out var expected ) );
+				Assert.AreEqual( expected, sampled, 0.02f, $"channel at clip time {time}" );
+
+				Assert.AreEqual( reversed ? -motion : motion, model.RootMotion.Position.x, 0.1f, $"root motion at clip time {time}" );
+				Assert.AreEqual( events, model.animNative.PendingAnimationEvents(), $"events at clip time {time}" );
 			}
 
-			model.Update( 0.1f );
-			Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var started ) );
-			Assert.IsTrue( started.IsValid, "the clip plays" );
-			var held = started.NormalizedTime;
-			Assert.IsTrue( held > 0.0f && held < 1.0f, $"the clip is partway through: {held}" );
-			AssertSampledAt( held );
-			Assert.IsTrue( model.Animation.Debug.TryGetFloatChannel( "curve", "frame", out var channel ) && channel > 0.0f, $"the channel is animated: {channel}" );
+			// The clip lasts a third of a second, so 0.04 seconds is 12% of it
+			Step( 0.1f, 0.3f, 30, 0 );
 
-			// Three steps back take the clip's time from 0.3 past zero
 			model.PlaybackRate = -1.0f;
-			for ( int step = 0; step < 3; step++ )
-			{
-				model.Update( 0.05f );
-				Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var back ) );
-				Assert.AreEqual( held, back.NormalizedTime, $"held after step back {step}" );
-				Assert.AreEqual( -1.0f, model.PlaybackRate, "keeps the playback rate" );
-				AssertSampledAt( back.NormalizedTime );
-			}
+			Step( 0.04f, 0.18f, -12, 0 );
+			Step( 0.04f, 0.06f, -12, 0 );
+			Step( 0.04f, 0.94f, -12, 0 );
+			Step( 0.04f, 0.82f, -12, 0 );
+			Step( 0.04f, 0.70f, -12, 0 );
+			Step( 0.04f, 0.58f, -12, 0 );
+			Step( 0.04f, 0.46f, -12, 1 );
+			Assert.AreEqual( -1.0f, model.PlaybackRate, "keeps the playback rate" );
 
 			model.PlaybackRate = 1.0f;
-			model.Update( 0.05f );
-			Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var forward ) );
-			Assert.IsTrue( forward.NormalizedTime > held && forward.NormalizedTime <= 1.0f, $"a positive rate still plays the clip: {held} to {forward.NormalizedTime}" );
-			AssertSampledAt( forward.NormalizedTime );
+			Step( 0.04f, 0.58f, 12, 1 );
 
 			model.Delete();
 		}
