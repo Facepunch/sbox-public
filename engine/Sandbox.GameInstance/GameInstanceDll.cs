@@ -1075,6 +1075,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 			token.ThrowIfCancellationRequested();
 			PreJitEngine();
+			PreJitRenderer();
 			await Mounting.Directory.PrepareGameTypesAsync( token );
 		}
 		catch ( OperationCanceledException )
@@ -1105,6 +1106,23 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( GameInstanceDll ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Vector3 ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Bootstrap ).Assembly );
+	}
+
+	/// <summary>
+	/// Compiles the renderer's assemblies ahead on worker threads. The menu draws only UI, so a game's first frames used to
+	/// compile everything a 3D scene draws with (shadows, meshes, the GPU-driven passes): about 0.3 s over its first two frames.
+	/// </summary>
+	static void PreJitRenderer()
+	{
+		foreach ( var assembly in AppDomain.CurrentDomain.GetAssemblies() )
+		{
+			if ( assembly.IsDynamic ) continue;
+
+			var name = assembly.GetName().Name;
+			if ( name is null || !(name == "Borealis" || name.StartsWith( "Borealis.", StringComparison.Ordinal )) ) continue;
+
+			_ = Sandbox.ReflectionUtility.PreJITAsync( assembly );
+		}
 	}
 
 	/// <summary>
