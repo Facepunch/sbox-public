@@ -921,6 +921,9 @@ public sealed partial class BackendDevice
 			if ( sharedMaterials.ContainsKey( path ) ) return true;
 		}
 
+		// Read before, and kept for copies of it (LoadCopy)
+		if ( readMaterials.ContainsKey( path ) && !materialReads.ContainsKey( path ) ) return true;
+
 		var read = materialReads.GetOrAdd( path, static ( path, device ) => device.StartMaterialRead( path ), this );
 		if ( !read.IsCompleted )
 		{
