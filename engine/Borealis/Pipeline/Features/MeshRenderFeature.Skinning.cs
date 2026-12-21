@@ -54,7 +54,6 @@ internal sealed partial class MeshRenderFeature
 
 	readonly List<SkinJob> skinJobs = new();
 	int skinJobsGeneration = -1;
-	Matrix3x4[] skinScratch = new Matrix3x4[64];
 	TransformBuffer frameTransforms;
 	GpuMaterial skinningShader;
 
@@ -88,8 +87,6 @@ internal sealed partial class MeshRenderFeature
 			obj.SkinSlots.AsSpan().Fill( -1 );
 		}
 
-		var worldBones = obj.BoneMatrices;
-		var bindPose = mesh.BindPose;
 		var objectMatrix = Matrix3x4.From( objectToWorld );
 
 		var drawn = true;
@@ -127,22 +124,61 @@ internal sealed partial class MeshRenderFeature
 				continue;
 			}
 
-			if ( skinScratch.Length < skin.BoneCount ) skinScratch = new Matrix3x4[Math.Max( skin.BoneCount, skinScratch.Length * 2 )];
-			for ( int b = 0; b < skin.BoneCount; b++ )
-			{
-				// Posed bones, or the bind pose at the object's transform
-				var master = skin.MasterBones[b];
-				var world = (uint)master < (uint)worldBones.Length ? worldBones[master]
-					: (uint)master < (uint)bindPose.Length ? Matrix3x4.Concat( objectMatrix, bindPose[master] ) : objectMatrix;
-				skinScratch[b] = Matrix3x4.Concat( world, skin.InverseBindPoses[b] );
-			}
-
-			var slot = transforms.AddSkinned( obj, m, tint, skin.BlendWeightCount, skinScratch.AsSpan( 0, skin.BoneCount ) );
+			// Its bones are worked out with the view's others once its runs are emitted (FillBones)
+			var (slot, bones) = transforms.ReserveSkinned( obj, m, tint, skin.BlendWeightCount, skin.BoneCount );
+			boneFills.Add( new BoneFill( obj, skin, bones, objectMatrix ) );
+			boneFillCount += skin.BoneCount;
 			obj.SkinSlots[m] = slot;
 			if ( computed ) AddSkinJob( obj, m, slot, cacheOffset, transforms );
 		}
 
 		return drawn;
+	}
+
+	/// <summary>A skinned mesh whose bone entries <see cref="FillBones"/> writes: where they start, and its object's transform for bones its pose lacks.</summary>
+	readonly record struct BoneFill( MeshObject Object, RenderMesh.MeshSkin Skin, int At, Matrix3x4 ObjectMatrix );
+
+	readonly List<BoneFill> boneFills = new();
+	int boneFillCount;
+
+	/// <summary>Bones a view's fill must have to go across the job threads; fewer are worked out on the caller's.</summary>
+	internal static int MinParallelBones { get; set; } = 8192;
+
+	/// <summary>
+	/// Write the bones the view's skinned meshes reserved (<see cref="WriteBones"/>): each the posed bone (or the bind pose at
+	/// the object's transform) after its inverse bind pose. Hundreds of thousands a frame with a crowd, so across the job
+	/// threads, each into its own entries.
+	/// </summary>
+	void FillBones( TransformBuffer transforms )
+	{
+		if ( boneFills.Count == 0 ) return;
+		using var zone = Zones.MeshBones.Start();
+		if ( Parallel && boneFillCount >= MinParallelBones && JobDispatcher.MaxDegreeOfParallelism > 1 )
+			JobDispatcher.ForBatched( boneFills.Count, (Fills: boneFills, Transforms: transforms), static ( s, start, end ) => FillBoneRange( s.Fills, s.Transforms, start, end ) );
+		else
+			FillBoneRange( boneFills, transforms, 0, boneFills.Count );
+		boneFills.Clear();
+		boneFillCount = 0;
+	}
+
+	static void FillBoneRange( List<BoneFill> fills, TransformBuffer transforms, int start, int end )
+	{
+		var span = CollectionsMarshal.AsSpan( fills );
+		for ( int i = start; i < end; i++ )
+		{
+			ref readonly var fill = ref span[i];
+			var skin = fill.Skin;
+			var worldBones = fill.Object.BoneMatrices;
+			var bindPose = fill.Object.Mesh.BindPose;
+			for ( int b = 0; b < skin.BoneCount; b++ )
+			{
+				// Posed bones, or the bind pose at the object's transform
+				var master = skin.MasterBones[b];
+				var world = (uint)master < (uint)worldBones.Length ? worldBones[master]
+					: (uint)master < (uint)bindPose.Length ? Matrix3x4.Concat( fill.ObjectMatrix, bindPose[master] ) : fill.ObjectMatrix;
+				transforms.WriteBone( fill.At + b, b == 0, Matrix3x4.Concat( world, skin.InverseBindPoses[b] ) );
+			}
+		}
 	}
 
 	void AddSkinJob( MeshObject obj, int modelMesh, int slot, int cacheOffset, TransformBuffer transforms )
