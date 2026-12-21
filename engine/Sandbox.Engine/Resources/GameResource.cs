@@ -328,18 +328,26 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	}
 
 	/// <summary>
-	/// called to upgrade a bunch of json to the latest version
+	/// Whether this type's upgraders write only values as parsed JSON holds them (<see cref="Json.Parsed"/>), so a file they
+	/// upgraded can keep its nodes. Others' can write values readers only get from parsed text, so those are copied.
+	/// </summary>
+	internal virtual bool UpgradersWriteParsedValues => false;
+
+	/// <summary>
+	/// called to upgrade a bunch of json to the latest version. True when it ran upgraders, which can write values readers
+	/// only get as parsed text (an <c>int</c> read as a <c>long</c>).
 	/// </summary>
 	/// <param name="node"></param>
-	void JsonUpgrade( JsonObject node )
+	bool JsonUpgrade( JsonObject node )
 	{
 		if ( ResourceVersion == 0 )
-			return;
+			return false;
 
 		var serializedVersion = (int)(node["__version"] ?? 0);
-		if ( serializedVersion >= ResourceVersion ) return;
+		if ( serializedVersion >= ResourceVersion ) return false;
 
 		JsonUpgrader.Upgrade( serializedVersion, node, GetType() );
+		return true;
 	}
 
 	string ISourcePathProvider.Path => ResourcePath;
@@ -371,10 +379,16 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 
 		using var blobs = BlobDataSerializer.Load( BinaryData, ResourcePath );
 
-		JsonUpgrade( jso );
+		var upgraded = JsonUpgrade( jso );
 		jso.Remove( "__version" );
 
-		Deserialize( jso );
+		// The parsed root is ours: its JSON-typed values are taken rather than copied, unless upgraders wrote into it
+		// (copying turns what they wrote into parsed text, which is what readers expect)
+		using ( PushSerializationScope() )
+		{
+			OnJsonDeserialize( jso );
+			Json.DeserializeToObject( this, jso, ownsRoot: !upgraded || UpgradersWriteParsedValues );
+		}
 
 		BinaryData = null;
 		_awaitingLoad = false;
