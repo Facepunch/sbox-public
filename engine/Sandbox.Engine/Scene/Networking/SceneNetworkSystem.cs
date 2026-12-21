@@ -854,17 +854,33 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		var snapshotVPKs = MountedVPKs;
 
 		(JsonObject Scene, JsonObject[] Objects) parsed;
+		IDisposable preloaded = null;
 		// Only yield before replacing the scene when the caller can revalidate its load.
 		if ( allowWorker && (msg.SceneData?.Length >= 65536 || msg.NetworkObjects.Count >= 32 ||
 			msg.NetworkObjects.Any( x => x is ObjectCreateMsg { JsonData.Length: >= 65536 } )) )
 		{
-			parsed = await NetworkSystem.SnapshotReaders.StartNew( () => ParseSnapshot( msg ) );
+			HashSet<string> natives;
+			(parsed, natives) = await NetworkSystem.SnapshotReaders.StartNew( () =>
+			{
+				var snapshot = ParseSnapshot( msg );
+				return (snapshot, NativePreload.Paths( snapshot.Scene, snapshot.Objects ));
+			} );
 			if ( !isCurrent() ) return;
+
+			// Its models and materials load side by side while we wait, where deserializing would load each in turn
+			preloaded = await NativePreload.LoadAsync( natives, isCurrent );
+			if ( !isCurrent() )
+			{
+				preloaded.Dispose();
+				return;
+			}
 		}
 		else
 		{
 			parsed = ParseSnapshot( msg );
 		}
+
+		using var releasePreloaded = preloaded;
 
 		// Nothing we destroy here is news to anyone
 		using ( SuppressDestroyMessages() )
