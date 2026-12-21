@@ -112,6 +112,93 @@ public class RotationTest
 	}
 
 	/// <summary>
+	/// Pitches just short of +-90 shouldn't snap to the pole.
+	/// </summary>
+	[TestMethod]
+	public void AnglesNearPolesKeepPitch()
+	{
+		foreach ( var pitch in new[] { 89.25f, 89.5f, 89.9f, -89.5f } )
+		{
+			foreach ( var yaw in new[] { -120f, 0f, 30f } )
+			{
+				foreach ( var roll in new[] { 0f, 20f } )
+				{
+					var src = new Angles( pitch, yaw, roll ).ToRotation();
+					var angles = src.Angles();
+					var dst = angles.ToRotation();
+
+					Assert.AreEqual( pitch, angles.pitch, 0.01f );
+					Assert.IsTrue( src.Forward.Dot( dst.Forward ) >= MathF.Cos( 0.1f.DegreeToRadian() ) );
+					Assert.IsTrue( src.Up.Dot( dst.Up ) >= MathF.Cos( 0.1f.DegreeToRadian() ) );
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Sweep pitch in fine steps through both poles with yaw and roll applied. The converted
+	/// angles must keep the pitch right up to the pole (and the equivalent pitch past it) and
+	/// reproduce the orientation closely enough that a single skipped step would be caught.
+	/// This is the conversion cameras go through every frame (SceneCamera.Rotation.Angles()).
+	/// </summary>
+	[TestMethod]
+	public void AnglesSweepThroughPolesStayContinuous()
+	{
+		const float stepDegrees = 0.002f;
+
+		// Below the step size, so a sample reporting the neighbouring (or pole) pitch fails
+		const float pitchTolerance = stepDegrees / 4f;
+
+		// One step moves the axes by ~3.5e-5, round trip error must stay well under that
+		var stepLength = stepDegrees.DegreeToRadian();
+		var vectorTolerance = stepLength / 3f;
+
+		foreach ( var sign in new[] { 1f, -1f } )
+		{
+			foreach ( var yaw in new[] { -120f, 35f } )
+			{
+				foreach ( var roll in new[] { 25f, -70f } )
+				{
+					Rotation? previous = null;
+
+					// 88 -> 92 degrees in 0.002 degree steps
+					for ( var step = 0; step <= 2000; step++ )
+					{
+						var magnitude = 88f + step * stepDegrees;
+						var pitch = magnitude * sign;
+
+						var src = new Angles( pitch, yaw, roll ).ToRotation();
+						var angles = src.Angles();
+						var dst = angles.ToRotation();
+
+						// Past the pole the same orientation is expressed as 180 - pitch (with yaw / roll flipped)
+						var expectedPitch = (magnitude <= 90f ? magnitude : 180f - magnitude) * sign;
+						var context = $"pitch {pitch} yaw {yaw} roll {roll} -> {angles}";
+
+						Assert.AreEqual( expectedPitch, angles.pitch, pitchTolerance, $"pitch {context}" );
+
+						Assert.IsTrue( (src.Forward - dst.Forward).Length < vectorTolerance, $"forward {context} error {(src.Forward - dst.Forward).Length}" );
+						Assert.IsTrue( (src.Left - dst.Left).Length < vectorTolerance, $"left {context} error {(src.Left - dst.Left).Length}" );
+						Assert.IsTrue( (src.Up - dst.Up).Length < vectorTolerance, $"up {context} error {(src.Up - dst.Up).Length}" );
+
+						if ( previous.HasValue )
+						{
+							// Consecutive outputs must move by one step, not jump
+							var forwardMove = (previous.Value.Forward - dst.Forward).Length;
+							var upMove = (previous.Value.Up - dst.Up).Length;
+
+							Assert.IsTrue( forwardMove < stepLength + 2f * vectorTolerance, $"forward jump {context} moved {forwardMove}" );
+							Assert.IsTrue( upMove < stepLength + 2f * vectorTolerance, $"up jump {context} moved {upMove}" );
+						}
+
+						previous = dst;
+					}
+				}
+			}
+		}
+	}
+
+	/// <summary>
 	/// Test converting to and from tricky angles against other engines
 	/// </summary>
 	[TestMethod]
