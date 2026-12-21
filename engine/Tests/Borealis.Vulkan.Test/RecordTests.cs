@@ -70,7 +70,7 @@ public class RecordTests
 		Check( "MeshletRecord", 32, "0 float3 Center; 12 uint FirstTriangle; 16 float3 Extents; 28 uint TriangleCount" );
 		Check( "MeshletLocalRecord", 16, "0 uint Data; 4 uint Triangles; 8 uint Vertices; 12 uint VertexCount" );
 		Check( "LodLevel", 16, "0 uint FirstIndex; 4 uint IndexCount; 8 uint Draw; 12 uint Reserved" );
-		Check( "LodRecord", 128, "0 uint Levels; 4 uint Reserved; 8 float Errors[6]; 32 LodLevel Level[6]" );
+		Check( "LodRecord", 128, "0 uint Levels; 4 uint ClusterDraw; 8 float Errors[6]; 32 LodLevel Level[6]" );
 		Check( "HiZCandidates", 32, "0 uint GroupsX; 4 uint GroupsY; 8 uint GroupsZ; 12 uint Count; 16 uint Occluded; 20 uint OccludedIndices; 24 uint CandidateIndices; 28 uint Reserved2" );
 		Check( "HiZCandidate", 64, "0 float3 Center; 12 uint Transform; 16 float3 Extents; 28 uint Draw; 32 uint FirstIndex; 36 uint IndexCount; 40 uint BaseVertex; 44 uint VertexBase; 48 uint Fragment; 52 uint Run; 56 uint CompactRun; 60 uint Meshlets" );
 		Check( "ResidentCullItem", 32, "0 uint FirstEntry; 4 uint Entries; 8 uint Records; 12 uint EntryMap; 16 uint FirstView; 20 uint Views; 24 uint EntryRecords; 28 uint Headers" );

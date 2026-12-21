@@ -1,4 +1,4 @@
-﻿using Borealis.Gpu;
+using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Content;
 using Borealis.Source2.Materials;
@@ -511,7 +511,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		get => gpuDrivenTables is not null;
 		set
 		{
-			if ( value && gpuDrivenTables is null ) gpuDrivenTables = new GpuDrivenTables( Gpu ) { LevelRoom = GeneratedLods && Borealis.Backend.Meshlets.MeshOptimizer.Available ? LodLevelRoom : 0 };
+			if ( value && gpuDrivenTables is null ) gpuDrivenTables = new GpuDrivenTables( Gpu ) { LevelRoom = GeneratedLods && Borealis.Backend.Meshlets.MeshOptimizer.Available ? LevelRoomNow : 0 };
 		}
 	}
 
@@ -1362,10 +1362,27 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		{
 			if ( value == permissiveLods || Volatile.Read( ref lodStoreTried ) ) return;
 			permissiveLods = value;
-			if ( gpuDrivenTables is { LevelRoom: > 0 } tables ) tables.LevelRoom = value ? PermissiveLodLevelRoom : LodLevelRoom;
+			if ( gpuDrivenTables is { LevelRoom: > 0 } tables ) tables.LevelRoom = LevelRoomNow;
 		}
 	}
 	bool permissiveLods;
+
+	/// <summary>
+	/// Whether ranges of enough triangles get a cluster LOD level beside their discrete ones
+	/// (<see cref="Borealis.Backend.Lods.LodConfig.Clusters"/>): every cluster of a meshoptimizer cluster DAG, of which the
+	/// meshlet culls draw the cut whose error projects under <see cref="LodPixels"/>, cluster by cluster, where a prepass
+	/// draws its ids and forward compacts the same cut (or a shadow view cuts it); discrete levels elsewhere. On unless
+	/// <c>-no-cluster-lod</c>; read when the first range asks for levels.
+	/// </summary>
+	public bool ClusterLods { get; set; } = !HasSwitch( "-no-cluster-lod" );
+
+	/// <summary>The room pages keep for cluster levels while <see cref="ClusterLods"/> is on, over that for discrete levels: a cluster level holds its range's triangles and its coarser clusters, about twice the range.</summary>
+	public static float ClusterLodLevelRoom { get; set; } = 2.0f;
+
+	/// <summary>Whether ranges get cluster levels: <see cref="ClusterLods"/>, but not while task and mesh shaders draw meshlets (<see cref="MeshletTasks"/>), whose task shader draws every cluster.</summary>
+	bool ClusterLevels => ClusterLods && !MeshletTasks;
+
+	float LevelRoomNow => (permissiveLods ? PermissiveLodLevelRoom : LodLevelRoom) + (ClusterLevels ? ClusterLodLevelRoom : 0);
 
 	/// <summary>The error a generated level may have, in pixels at the fragment's nearest point (texels in a texel-sized cascade); <c>-lodgen-pixels</c>.</summary>
 	public float LodPixels { get; set; } = float.TryParse( SwitchValue( "-lodgen-pixels" ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pixels ) && pixels > 0 ? pixels : 1.0f;
@@ -1387,7 +1404,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			{
 				if ( !lodStoreTried )
 				{
-					lodStore = new Borealis.Backend.Lods.LodStore( Gpu, gpuDrivenTables, Borealis.Backend.Lods.LodConfig.Default with { Permissive = permissiveLods }, LodThreads, CacheFolder( "-no-lod-cache", "borealislods" ) ) { UseCooked = CookedMeshlets, Scratch = Scratch, Uploads = Uploads };
+					lodStore = new Borealis.Backend.Lods.LodStore( Gpu, gpuDrivenTables, Borealis.Backend.Lods.LodConfig.Default with { Permissive = permissiveLods, Clusters = ClusterLevels }, LodThreads, CacheFolder( "-no-lod-cache", "borealislods" ) ) { UseCooked = CookedMeshlets, Scratch = Scratch, Uploads = Uploads };
 					gpuDrivenTables.Lods = lodStore;
 					Volatile.Write( ref lodStoreTried, true );
 				}

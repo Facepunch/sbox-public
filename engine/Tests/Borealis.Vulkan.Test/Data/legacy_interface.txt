@@ -2475,7 +2475,7 @@ RWTexture2D<uint>g_tQuadOverdrawUAV<Attribute("QuadOverdrawUAV");
 #define LodLevel_Reserved 12
 #define LodRecord_Size 128
 #define LodRecord_Levels 0
-#define LodRecord_Reserved 4
+#define LodRecord_ClusterDraw 4
 #define LodRecord_Errors 8
 #define LodRecord_ErrorsStride 4
 #define LodRecord_Level 32

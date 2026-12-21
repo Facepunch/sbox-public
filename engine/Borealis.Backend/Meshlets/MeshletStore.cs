@@ -25,8 +25,11 @@ internal sealed class MeshletStore : IDisposable
 	/// </summary>
 	public readonly record struct Range( int PageSlot, uint FirstIndex, uint IndexCount, int BaseVertex, int PositionPage, long PositionOffset );
 
-	/// <summary>Where a range's indices and vertices are on the CPU, to build from.</summary>
-	public sealed record Source( BufferHandle IndexPage, IndexFormat Format, MeshIndexBuffer Indices, int IndexBase, MeshVertexBuffer Vertices, Borealis.Source2.Models.VertexField Position, int VertexBase );
+	/// <summary>
+	/// Where a range's indices and vertices are on the CPU, to build from; or its meshlets already made (<paramref name="Prebuilt"/>:
+	/// a cluster LOD level's, <see cref="ClusterLevel.Set"/>), taken as they are.
+	/// </summary>
+	public sealed record Source( BufferHandle IndexPage, IndexFormat Format, MeshIndexBuffer Indices, int IndexBase, MeshVertexBuffer Vertices, Borealis.Source2.Models.VertexField Position, int VertexBase, MeshletSet Prebuilt = null );
 
 	/// <summary>Records each meshlet page holds.</summary>
 	public const int PageRecords = 1 << 17;
@@ -125,6 +128,9 @@ internal sealed class MeshletStore : IDisposable
 		public long IndexBytes, LocalTrianglesAt, LocalVerticesAt, LocalVertexBytes;
 		public long UploadedFrame;
 		public uint PageSlot, First, Count, Global;
+
+		/// <summary>Records it holds in its page: <see cref="Count"/> meshlets, and a cluster LOD level's LOD records after them.</summary>
+		public uint Records;
 		public readonly List<uint> Draws = new();
 	}
 
@@ -358,7 +364,7 @@ internal sealed class MeshletStore : IDisposable
 
 		// A cooked range's indices are in the page in this order already
 		var indexBytes = set.InPlace ? 0 : (set.IndexCount * (wide ? 4L : 2L) + 3) & ~3L;
-		var recordBytes = set.Meshlets.Length * (long)MeshletSet.RecordBytes;
+		var recordBytes = set.Records * (long)MeshletSet.RecordBytes;
 		var local = entry.Local;
 		var triangleBytes = local is null ? 0 : local.Triangles.Length * 4L;
 		var vertexBytes = local is null ? 0 : (local.Vertices.Length * (wide ? 4L : 2L) + 3) & ~3L;
@@ -380,6 +386,7 @@ internal sealed class MeshletStore : IDisposable
 		var mapped = gpu.Map( staging );
 		if ( !set.InPlace ) Write( mapped, set.IndexSpan, wide );
 		MemoryMarshal.AsBytes( set.Meshlets.AsSpan() ).CopyTo( mapped[(int)indexBytes..] );
+		if ( set.Lod is { } lod ) MemoryMarshal.AsBytes( lod.AsSpan() ).CopyTo( mapped[(int)(indexBytes + set.Meshlets.Length * (long)MeshletSet.RecordBytes)..] );
 		if ( local is not null )
 		{
 			MemoryMarshal.AsBytes( local.Triangles.AsSpan() ).CopyTo( mapped[(int)(indexBytes + recordBytes)..] );
@@ -436,10 +443,10 @@ internal sealed class MeshletStore : IDisposable
 			var s = entry.Source;
 			var count = (int)entry.Range.IndexCount;
 
-			var set = Cooked( s, count );
-			var cooked = set is not null;
+			var set = s.Prebuilt ?? Cooked( s, count );
+			var cooked = set is not null && s.Prebuilt is null;
 			if ( cooked ) Interlocked.Increment( ref CookedHits );
-			else
+			else if ( set is null )
 			{
 				// The disk cache key hashes the config, indices and every vertex position from the lowest index through the highest.
 				var indexArray = Scratch.Rent<uint>( count );
@@ -721,7 +728,7 @@ internal sealed class MeshletStore : IDisposable
 			{
 				if ( !entries.Remove( range, out var entry ) || entry.State != State.Published ) continue;
 				foreach ( var draw in entry.Draws ) ClearRun( draw );
-				if ( entry.Count > 0 ) FreeRecords( (int)(entry.Global / PageRecords), (int)entry.First, (int)entry.Count );
+				if ( entry.Records > 0 ) FreeRecords( (int)(entry.Global / PageRecords), (int)entry.First, (int)entry.Records );
 			}
 
 			foreach ( var range in waitingDraws.Keys.Where( r => r.PageSlot == slot ).ToList() ) waitingDraws.Remove( range );
@@ -894,8 +901,8 @@ internal sealed class MeshletStore : IDisposable
 			}
 
 			int target, first;
-			lock ( gate ) (target, first) = LocalData ? (-1, 0) : TakeRecords( set.Meshlets.Length );
-			if ( target < 0 && pageUsed + set.Meshlets.Length > PageRecords )
+			lock ( gate ) (target, first) = LocalData ? (-1, 0) : TakeRecords( set.Records );
+			if ( target < 0 && pageUsed + set.Records > PageRecords )
 			{
 				var size = PageRecords * (long)(MeshletSet.RecordBytes + (LocalData ? LocalRecordBytes : 0));
 				page = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.CopyDestination, Memory = MemoryLocation.Device, Name = "Borealis meshlet page" } );
@@ -919,9 +926,13 @@ internal sealed class MeshletStore : IDisposable
 			if ( appended ) (target, first) = (pageIndex, pageUsed);
 			BufferHandle into;
 			lock ( gate ) into = pages[target];
-			var recordBytes = set.Meshlets.Length * (long)MeshletSet.RecordBytes;
+			var recordBytes = set.Records * (long)MeshletSet.RecordBytes;
 			if ( staging.IsValid ) list.CopyBuffer( staging, (entry.IndexBytes + 3) & ~3L, into, first * (long)MeshletSet.RecordBytes, recordBytes );
-			else list.UpdateBuffer<MeshletRecord>( into, set.Meshlets, first * (long)MeshletSet.RecordBytes );
+			else
+			{
+				list.UpdateBuffer<MeshletRecord>( into, set.Meshlets, first * (long)MeshletSet.RecordBytes );
+				if ( set.Lod is { } lod ) list.UpdateBuffer<MeshletLodRecord>( into, lod, (first + set.Meshlets.Length) * (long)MeshletSet.RecordBytes );
+			}
 			bytes += recordBytes;
 			if ( entry.Local is { } local ) bytes += UploadLocal( list, set, local, s.Format == IndexFormat.UInt32, entry );
 			if ( entry.Corners is { } table ) bytes += UploadCorners( list, table, entry );
@@ -933,14 +944,15 @@ internal sealed class MeshletStore : IDisposable
 				entry.PageSlot = (uint)(appended ? pageSlot : gpu.BindlessIndex( into ));
 				entry.First = (uint)first;
 				entry.Count = (uint)set.Meshlets.Length;
+				entry.Records = (uint)set.Records;
 				entry.Global = (uint)(target * PageRecords + first);
-				pageLive[target] += set.Meshlets.Length;
+				pageLive[target] += set.Records;
 				entry.State = State.Uploaded;
 				entry.UploadedFrame = frame;
 				uploaded.Add( entry );
 			}
 
-			if ( appended ) pageUsed += set.Meshlets.Length;
+			if ( appended ) pageUsed += set.Records;
 		}
 
 		uploads?.Charge( UploadUse.Meshlets, bytes );

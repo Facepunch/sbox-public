@@ -92,6 +92,13 @@ internal sealed partial class BackendContext
 
 		/// <summary>The depth range the view draws into, which the Hi-Z holds (its minimum and maximum).</summary>
 		public System.Numerics.Vector4 HiZDepth;
+
+		/// <summary>
+		/// The cut of cluster LOD levels (<see cref="Lods.LodStore.ClusterLevelFlag"/>): the LOD camera and the scale that makes
+		/// an error at a distance one of its limits (error * scale / distance), or with a negative scale, -scale makes it one
+		/// regardless of distance (a view whose levels go by texels); 0: full detail.
+		/// </summary>
+		public System.Numerics.Vector4 Lod;
 	}
 
 	/// <summary><c>borealis_hiz_cs</c>'s <c>BorealisHiZ_t</c> (<see cref="HandFilledConstants"/>).</summary>
@@ -1113,7 +1120,9 @@ internal sealed partial class BackendContext
 					if ( hasAggregate && !bucket.IdsShader ) break;
 				}
 
-				bucket.PrepassMeshlets = meshlets && bucket.Ids && hasAggregate;
+				// With cluster LOD levels, every bucket that draws ids: its meshes' fragments that draw cluster levels are listed
+				// for the meshlet cull (DrawsClusters), the rest drawn as they were
+				bucket.PrepassMeshlets = meshlets && bucket.Ids && (hasAggregate || device.LodStore is { Config.Clusters: true });
 				var bucketCompact = bucketLists || bucket.PrepassMeshlets || bucket.ShadowMeshlets;
 
 				// Its meshlets culled and drawn by task and mesh shaders: a task group per listed fragment, as many as a task draw takes
@@ -1776,11 +1785,11 @@ internal sealed partial class BackendContext
 	bool MeshletStampsReady( BackendDevice.VisibilityView visibility ) => visibility is { MeshletStampsCleared: true } && device.MeshletStore is not null
 		&& visibility.PrepassCompacted.IsValid && visibility.PrepassCompacted16.IsValid && visibility.MeshletStamps.IsValid;
 
-	/// <summary>Chunks of 1024 meshlets a listed fragment has at most (4096 meshlets), each with a compacted slot of its own.</summary>
+	/// <summary>Chunks a listed fragment has at most, each with a compacted slot of its own (one, as a chunk takes a whole run; slots are counted by triangles).</summary>
 	internal const uint MeshletChunks = 4;
 
 	/// <summary>Meshlets in one chunk of <c>borealis_meshlet_cull_cs</c>, which draws each chunk's kept ones with a command of its own.</summary>
-	const uint ChunkMeshlets = 1024;
+	const uint ChunkMeshlets = 4096;
 
 	/// <summary>
 	/// Compacted slots a fragment of <paramref name="indexCount"/> indices can take: a chunk of its meshlets each, at most
@@ -1867,6 +1876,7 @@ internal sealed partial class BackendContext
 			HiZLevels = hiz.Buffer.IsValid ? (uint)visibility.HiZLevels : 0,
 			HiZCounts = hiz.Counts,
 			HiZDepth = hiz.Depth,
+			Lod = ClusterCut( cull ),
 		};
 
 		meshletConstants ??= new byte[Marshal.SizeOf<MeshletCullConstants>()];
@@ -1916,6 +1926,19 @@ internal sealed partial class BackendContext
 
 		r.List.Marker( "end GPU-driven meshlets" );
 		timer?.End( r.List, scope );
+	}
+
+	/// <summary>
+	/// <see cref="MeshletCullConstants.Lod"/> for a view: the same limit its levels are picked by (LodMode), so a view that
+	/// picks a cluster level cuts it at the same error.
+	/// </summary>
+	System.Numerics.Vector4 ClusterCut( in GpuDrivenCull cull )
+	{
+		if ( !cull.GeneratedLods || device.LodStore is null ) return default;
+		var limit = device.LodPixels;
+		if ( cull.LodTexels ) return cull.LodWidth > 0 ? new System.Numerics.Vector4( cull.LodCamera.x, cull.LodCamera.y, cull.LodCamera.z, -cull.LodWidth / limit ) : default;
+		if ( !(cull.LodCamera.w > 0) || !(cull.LodWidth > 0) ) return default;
+		return new System.Numerics.Vector4( cull.LodCamera.x, cull.LodCamera.y, cull.LodCamera.z, cull.LodWidth * 0.5f / (cull.LodCamera.w * limit) );
 	}
 
 	/// <summary>

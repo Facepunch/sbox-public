@@ -490,10 +490,26 @@ void Squeeze( uint nGroup, uint nThread )
 				nViewDraw = LevelDraw( g_nResidentLodTable, nDrawRecord, nLevel, vViewRange );
 		}
 
+		// Its cluster LOD level where this view's meshlet cull cuts it and forward draws the same cut (DrawsClusters)
+		bool bCluster = false;
+		uint nCluster = bKept ? ClusterLevelDraw( g_nResidentLodTable, g_nResidentLodCount, nDrawRecord ) : None;
+		if ( nCluster != None )
+		{
+			bool bIds = nFragment != None && nVertexBase != None;
+			bool bListedHere = bIds && ( vVisibility.z & 2 ) != 0 && ( ( vViewOut.w & 1 ) != 0 ? bPrepassIds : g_Stamps.Load( nFragment * 4 ) == g_nResidentFrame );
+			bCluster = DrawsClusters( nCluster, g_nResidentMeshletRuns, vVisibility.z, ( vViewOut.w & 4 ) != 0, ( vViewFlags.x & 1 ) != 0, bIds, bListedHere );
+			if ( bCluster )
+			{
+				ByteAddressBuffer clusterDraws = g_bindless_VertexBuffers[ g_nResidentDraws ];
+				nViewDraw = nCluster;
+				vViewRange = uint2( clusterDraws.Load( nCluster * DrawRecord_Size + DrawRecord_FirstIndex ), clusterDraws.Load( nCluster * DrawRecord_Size + DrawRecord_IndexCount ) );
+			}
+		}
+
 		// A prepass's fragment forward didn't see last frame waits for the second phase (two-phase Hi-Z occlusion)
 		if ( bKept )
 		{
-			if ( HiZDeferred( vViewFlags, vVisibility, vCenter, vExtents, nViewTransform, nViewDraw, uint3( vViewRange, vDraw.z ), nVertexBase, nFragment, vBatch.w, ( vViewOut.w & 4 ) != 0, g_nResidentMeshletRuns, false ) )
+			if ( HiZDeferred( vViewFlags, vVisibility, vCenter, vExtents, nViewTransform, nViewDraw, uint3( vViewRange, vDraw.z ), nVertexBase, nFragment, vBatch.w, ( vViewOut.w & 4 ) != 0, g_nResidentMeshletRuns, false, bCluster ) )
 				bKept = false;
 		}
 
@@ -528,7 +544,9 @@ void Squeeze( uint nGroup, uint nThread )
 
 		// List ID fragments with meshlets for borealis_meshlet_cull_cs and stamp them for forward compaction. Only
 		// aggregate fragments use this list in a depth prepass.
-		bool bMeshlets = bKept && !bListed && ( vViewOut.w & 4 ) != 0 && ( vVisibility.z & 1 ) != 0 && ( vVisibility.z & BatchWhole ) == 0 && ( ( vViewFlags.x & 1 ) != 0 || ( vVisibility.z & 12 ) == 0 ) && g_nResidentMeshletRuns != None
+		// Meshes' fragments too where their level is a cluster LOD level (draw record flag 4), which only its meshlets cut
+		bool bMeshlets = bKept && !bListed && ( vViewOut.w & 4 ) != 0 && ( vVisibility.z & 1 ) != 0 && ( vVisibility.z & BatchWhole ) == 0
+			&& ( ( vViewFlags.x & 1 ) != 0 || ( vVisibility.z & 12 ) == 0 || bCluster ) && g_nResidentMeshletRuns != None
 			&& g_bindless_VertexBuffers[ g_nResidentMeshletRuns ].Load( nViewDraw * MeshletRun_Size + MeshletRun_Count ) - 1 < 4096u;
 
 		// In a bucket drawn with task and mesh shaders (the sixth word's top bit), it takes a slot of the bucket's task run
