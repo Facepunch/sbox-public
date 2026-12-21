@@ -6,6 +6,7 @@ namespace Sandbox;
 /// <summary>
 /// Enables video playback and access to the video texture and audio.
 /// </summary>
+[Expose]
 public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, ITexturePresentation
 {
 	internal CVideoPlayer native;
@@ -291,6 +292,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, IText
 		return Owned().IsValid ? native.GetMetadata( key ) : null;
 	}
 
+	[ActionGraphInclude]
 	public VideoPlayer()
 	{
 		Audio = new AudioAccessor( this );

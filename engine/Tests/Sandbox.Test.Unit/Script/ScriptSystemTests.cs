@@ -527,6 +527,35 @@ public class ScriptSystemTests
 		}
 	}
 
+	/// <summary>
+	/// Sandbox addons can name VideoPlayer in scripts and build it, control playback and set its volume from action graphs.
+	/// </summary>
+	[TestMethod]
+	public void VideoPlayerIsAvailableToScriptsAndActionGraphs()
+	{
+		var script = context.Scripting.CreateScript( "return typeof(VideoPlayer);" );
+		Assert.AreSame( typeof( VideoPlayer ), script.RunAndReturn<Type>(), script.LastError?.ToString() );
+
+		var loader = new Sandbox.ActionGraphs.TypeLoader( () => SharedLibrary.Value );
+		Assert.AreSame( typeof( VideoPlayer ), loader.TypeFromIdentifier( "Sandbox.VideoPlayer" ) );
+		Assert.AreEqual( 1, loader.GetConstructors( typeof( VideoPlayer ) ).Count );
+
+		foreach ( var name in new[] { "Play", "Pause", "Resume", "Seek" } )
+		{
+			Assert.IsTrue( loader.GetMethods( typeof( VideoPlayer ), name ).Count > 0, name );
+		}
+
+		foreach ( var name in new[] { "PlaybackTime", "Duration", "Texture", "Audio" } )
+		{
+			var property = loader.GetProperty( typeof( VideoPlayer ), name );
+			Assert.IsNotNull( property, name );
+			Assert.IsTrue( loader.CanRead( property ), name );
+		}
+
+		Assert.IsTrue( loader.CanWrite( loader.GetProperty( typeof( VideoPlayer ), "OnFinished" ) ) );
+		Assert.IsTrue( loader.CanWrite( loader.GetProperty( typeof( VideoPlayer.AudioAccessor ), "Volume" ) ) );
+	}
+
 	[Expose]
 	public sealed class Host
 	{
