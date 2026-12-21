@@ -696,6 +696,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// The previous load hid the loading screen on its way out, it's ours now
 		LoadingScreen.IsVisible = true;
 
+		menuWarmCancel.Cancel();
 		var launch = Api.Activity.LoadBegin( ident, flags.Contains( GameLoadingFlags.Remote ), flags.Contains( GameLoadingFlags.Menu ) );
 
 		try
@@ -1041,7 +1042,54 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		var game = new GameInstanceDll();
 		IGameInstanceDll.Current = game;
 		if ( !deferPreJit ) game.PreJitEngine();
+		else if ( !Application.IsEditor && !Application.IsDedicatedServer && !Application.IsStandalone ) _ = game.WarmOnMenuAsync();
 	}
+
+	/// <summary>
+	/// Cancelled when a game starts loading: from there, the load does what <see cref="WarmOnMenuAsync"/> hadn't got to.
+	/// </summary>
+	readonly CancellationTokenSource menuWarmCancel = new();
+
+	/// <summary>
+	/// Once the menu's up and has had a few seconds to itself, does what the first game load would otherwise do: compiles
+	/// the engine ahead on worker threads, and registers the mount assemblies whose types start-up put off (in the menu's and
+	/// the game's type libraries, one assembly a frame on the main thread). That was about 0.3 s of the first load.
+	/// </summary>
+	async Task WarmOnMenuAsync()
+	{
+		var token = menuWarmCancel.Token;
+
+		try
+		{
+			while ( !StartupMilestones.All.ContainsKey( "ShellRevealed" ) )
+				await Task.Delay( 250, token );
+
+			await Task.Delay( MenuWarmDelayMs, token );
+			await MainThread.Wait();
+
+			while ( LoadingScreen.IsVisible )
+			{
+				await Task.Delay( 250, token );
+				await MainThread.Wait();
+			}
+
+			token.ThrowIfCancellationRequested();
+			PreJitEngine();
+			await Mounting.Directory.PrepareGameTypesAsync( token );
+		}
+		catch ( OperationCanceledException )
+		{
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, "Warming up on the menu failed; the first game load does it instead" );
+		}
+	}
+
+	/// <summary>
+	/// How long after the shell shows <see cref="WarmOnMenuAsync"/> starts, so the menu's own first seconds go first.
+	/// </summary>
+	const int MenuWarmDelayMs = 3000;
 
 	bool preJitStarted;
 
