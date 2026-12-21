@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Borealis.Features;
@@ -357,9 +358,23 @@ internal sealed partial class AggregateRenderFeature
 
 	/// <summary>
 	/// Meshes tracked here use view-local batches until their draw and entry versions stay unchanged for
-	/// <see cref="SettleFrames"/> frames.
+	/// <see cref="SettleFrames"/> frames: from the frame a change to them was last seen, with their versions then, and the
+	/// frame <see cref="Settle"/> looks at them next.
 	/// </summary>
-	readonly Dictionary<MeshObject, (int Frame, int Version, int Draw)> restless = new( ReferenceEqualityComparer.Instance );
+	readonly Dictionary<MeshObject, RestlessMesh> restless = new( ReferenceEqualityComparer.Instance );
+
+	record struct RestlessMesh( int Frame, int Version, int Draw, int Due );
+
+	/// <summary>The restless meshes by when <see cref="Settle"/> looks at them next (a mesh's <see cref="RestlessMesh.Due"/>).</summary>
+	readonly PriorityQueue<MeshObject, int> settleQueue = new();
+
+	/// <summary>A mesh changed on <paramref name="frame"/>: it's restless, and looked at again when it could have settled.</summary>
+	void Restless( MeshObject mesh, int frame, int version, int draw )
+	{
+		var due = frame + SettleFrames;
+		restless[mesh] = new RestlessMesh( frame, version, draw, due );
+		settleQueue.Enqueue( mesh, due );
+	}
 
 	/// <summary>Frames a mesh that moved stays still before it's resident again.</summary>
 	internal static int SettleFrames { get; set; } = 60;
@@ -681,7 +696,7 @@ internal sealed partial class AggregateRenderFeature
 			// Changed meshes use view-local batches until they settle.
 			if ( member.DrawVersion != drawVersions[index] || member.EntryVersion != entryVersions[index] || (!member.Mesh.IsStatic && member.Moved != movedStamps[index]) )
 			{
-				restless[member.Mesh] = (transforms.Generation, entryVersions[index], drawVersions[index]);
+				Restless( member.Mesh, transforms.Generation, entryVersions[index], drawVersions[index] );
 				moved = true;
 				continue;
 			}
@@ -863,7 +878,8 @@ internal sealed partial class AggregateRenderFeature
 
 	void KeepQuiet( RenderWorld world, TransformBuffer transforms, int firstInstance )
 	{
-		// Rescan excludes restless meshes until Settle brings them back. Moving aggregates still own resident slots.
+		// Restless meshes aren't members, and Settle looks at them before a quiet frame can begin: with players and props always
+		// moving, the members would otherwise be gone over every frame
 		if ( !QuietRefresh || restlessAggregates.Count > 0 ) return;
 		quietChanges = world.Changes;
 		quietTransforms = transforms;
@@ -1011,49 +1027,123 @@ internal sealed partial class AggregateRenderFeature
 
 	/// <summary>
 	/// Restart the settling delay for changed meshes and forget removed meshes. Return true when a mesh becomes
-	/// eligible again.
+	/// eligible again. Every moving prop and player is restless, so only the meshes whose delay could have run out are
+	/// looked at: when one changed since, the world's change counts (<see cref="RenderWorld.ChangedAt"/>, noted here each
+	/// frame) say on which frame this would have seen it last, and its delay runs from there.
 	/// </summary>
 	bool Settle( RenderWorld world, int frame )
 	{
-		if ( restless.Count == 0 ) return false;
+		if ( restless.Count == 0 )
+		{
+			settleQueue.Clear();
+			return false;
+		}
 
+		NoteChanges( world, frame );
 		var entryVersions = world.EntryVersions;
 		var drawVersions = world.DrawVersions;
+		var changedAt = world.ChangedAt;
 		var settled = false;
-		var done = settleDone;
-		foreach ( var (mesh, (moved, version, draw)) in restless )
+		while ( settleQueue.TryPeek( out var mesh, out var due ) && due <= frame )
 		{
+			settleQueue.Dequeue();
+			ref var entry = ref CollectionsMarshal.GetValueRefOrNullRef( restless, mesh );
+
+			// Settled already, or looked at again since this was queued
+			if ( Unsafe.IsNullRef( ref entry ) || entry.Due != due ) continue;
+
 			var index = mesh.IndexIn( world );
 			if ( index < 0 )
 			{
-				done.Add( mesh );
+				restless.Remove( mesh );
 				continue;
 			}
 
-			if ( entryVersions[index] != version || drawVersions[index] != draw )
+			// The frame it was last seen to change: its own unless it changed since. A version change the counts can't place (they
+			// aren't kept that far back, or it came with no count) is taken as seen now
+			var versions = entryVersions[index] != entry.Version || drawVersions[index] != entry.Draw;
+			var seen = ChangesSeen( entry.Frame );
+			int last;
+			if ( seen >= 0 && changedAt[index] <= seen ) last = versions ? frame : entry.Frame;
+			else if ( seen < 0 && versions ) last = frame;
+			else last = FrameSeeing( changedAt[index], frame );
+			if ( frame - last >= SettleFrames )
 			{
-				done.Add( mesh );
+				restless.Remove( mesh );
+				settled = true;
 				continue;
 			}
 
-			if ( frame - moved < SettleFrames ) continue;
-			done.Add( mesh );
-			settled = true;
+			entry = new RestlessMesh( last, entryVersions[index], drawVersions[index], last + SettleFrames );
+			settleQueue.Enqueue( mesh, entry.Due );
 		}
 
-		foreach ( var mesh in done )
-		{
-			var index = mesh.IndexIn( world );
-			if ( index >= 0 && (entryVersions[index] != restless[mesh].Version || drawVersions[index] != restless[mesh].Draw) ) restless[mesh] = (frame, entryVersions[index], drawVersions[index]);
-			else restless.Remove( mesh );
-		}
-
-		done.Clear();
 		return settled;
 	}
 
-	// Settle's meshes to look at again, kept: a moving mesh is looked at every frame
-	readonly List<MeshObject> settleDone = new();
+	// RenderWorld.Changes as Settle found it on each of the last frames, oldest first in the ring from changesStart
+	int[] changeFrames = [];
+	long[] changeCounts = [];
+	int changesStart, changesCount;
+	RenderWorld changesWorld;
+
+	void NoteChanges( RenderWorld world, int frame )
+	{
+		var capacity = SettleFrames + 2;
+		if ( !ReferenceEquals( world, changesWorld ) || changeFrames.Length != capacity )
+		{
+			changeFrames = new int[capacity];
+			changeCounts = new long[capacity];
+			(changesStart, changesCount, changesWorld) = (0, 0, world);
+		}
+
+		// Looked again in the same frame (after a rescan): what it saw then counts as seen this frame
+		if ( changesCount > 0 && changeFrames[(changesStart + changesCount - 1) % capacity] == frame )
+		{
+			changeCounts[(changesStart + changesCount - 1) % capacity] = world.Changes;
+			return;
+		}
+
+		if ( changesCount == capacity )
+		{
+			changesStart = (changesStart + 1) % capacity;
+			changesCount--;
+		}
+
+		changeFrames[(changesStart + changesCount) % capacity] = frame;
+		changeCounts[(changesStart + changesCount) % capacity] = world.Changes;
+		changesCount++;
+	}
+
+	/// <summary>The world's change count Settle saw on <paramref name="frame"/>, or -1 if it didn't look then or no longer knows.</summary>
+	long ChangesSeen( int frame )
+	{
+		for ( int i = changesCount - 1; i >= 0; i-- )
+		{
+			var at = (changesStart + i) % changeFrames.Length;
+			if ( changeFrames[at] == frame ) return changeCounts[at];
+			if ( changeFrames[at] < frame ) break;
+		}
+
+		return -1;
+	}
+
+	/// <summary>
+	/// The first frame Settle would have seen a change counted <paramref name="change"/>: the first it looked whose count had
+	/// reached it. The oldest it knows when it reached it before that (an upper bound), and <paramref name="frame"/> if none did.
+	/// </summary>
+	int FrameSeeing( long change, int frame )
+	{
+		int low = 0, high = changesCount;
+		while ( low < high )
+		{
+			var middle = (low + high) >> 1;
+			if ( changeCounts[(changesStart + middle) % changeFrames.Length] >= change ) high = middle;
+			else low = middle + 1;
+		}
+
+		return low < changesCount ? changeFrames[(changesStart + low) % changeFrames.Length] : frame;
+	}
 
 	/// <summary>Debug tinting requires view-local draws.</summary>
 	bool MeshesResident() => Meshes is { DebugViews: DebugViews.None, UseMeshMaterials: true } && RenderHost.Current?.Device is { DrawsMeshesResident: true };
@@ -1186,7 +1276,7 @@ internal sealed partial class AggregateRenderFeature
 
 				if ( unseen && structureFrame >= 0 && !mesh.IsStatic )
 				{
-					restless[mesh] = (structureFrame, entryVersions[i], drawVersions[i]);
+					Restless( mesh, structureFrame, entryVersions[i], drawVersions[i] );
 					if ( overlay ) BlockOverlay( mesh, i );
 					continue;
 				}

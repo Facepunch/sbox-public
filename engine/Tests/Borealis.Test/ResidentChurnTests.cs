@@ -77,4 +77,73 @@ public class ResidentChurnTests
 			(device.ResidentAggregates, device.ResidentMeshes) = (false, false);
 		}
 	}
+
+	/// <summary>
+	/// Players and props that keep moving: the still meshes' lists take quiet frames meanwhile, a moving prop joins them only
+	/// once it has kept still for the settling frames, and one that moves again before then waits again from its last move.
+	/// </summary>
+	[TestMethod]
+	public void MovingPropsSettleFromTheirLastMove()
+	{
+		var device = HeadlessRenderHost.Headless;
+		(device.ResidentAggregates, device.ResidentMeshes) = (true, true);
+		var settleFrames = AggregateRenderFeature.SettleFrames;
+		AggregateRenderFeature.SettleFrames = 6;
+		try
+		{
+			var model = InstancedMeshTests.ModelWithLods();
+			var world = new RenderWorld();
+			world.Add( new MeshObject( model, new Transform( new Vector3( 5, 0, 0 ) ) ) { IsStatic = true } );
+			var walker = new MeshObject( model, new Transform( new Vector3( 5, 2, 0 ) ) );
+			var prop = new MeshObject( model, new Transform( new Vector3( 5, -2, 0 ) ) );
+			world.Add( walker );
+			world.Add( prop );
+
+			using var system = new RenderSystem { DepthPrepass = false };
+			Borealis.Shadows.ShadowMapper.ResetCache();
+			var aggregates = system.GetFeature<AggregateRenderFeature>();
+			var meshes = system.GetFeature<MeshRenderFeature>();
+			var view = LookingDownX();
+			var frame = 0;
+			void Step( bool moveProp )
+			{
+				frame++;
+				walker.Transform = new Transform( new Vector3( 5, 2, 0.01f * frame ) );
+				if ( moveProp ) prop.Transform = new Transform( new Vector3( 5, -2, 0.01f * frame ) );
+				CollectAndPrepare( system, world, view );
+			}
+
+			int Resident() => aggregates.ResidentFor( system.MainPass ).MeshGroups.Sum( g => g.Owner.Count );
+
+			// Both move: only the still mesh is resident, and its lists stay quiet while they do
+			for ( int i = 0; i < 4; i++ ) Step( true );
+			var quiet = aggregates.QuietFrames;
+			for ( int i = 0; i < 3 * AggregateRenderFeature.SettleFrames; i++ )
+			{
+				Step( true );
+				Assert.AreEqual( 1, Resident(), $"only the still mesh resident while they move (frame {frame})" );
+				Assert.AreEqual( 2, meshes.RunsFor( system.MainPass ).Opaque.Sum( r => r.Count ), $"the view draws the two moving meshes (frame {frame})" );
+			}
+
+			Assert.IsTrue( aggregates.QuietFrames - quiet >= 2 * AggregateRenderFeature.SettleFrames, $"the lists quiet while only restless meshes move ({aggregates.QuietFrames - quiet} quiet frames)" );
+
+			// The prop stops, starts again for a frame partway, then keeps still: it settles the settling frames after its last move
+			for ( int i = 0; i < AggregateRenderFeature.SettleFrames - 2; i++ ) Step( false );
+			Step( true );
+			for ( int i = 0; i < AggregateRenderFeature.SettleFrames - 1; i++ )
+			{
+				Step( false );
+				Assert.AreEqual( 1, Resident(), $"the prop waits from its last move (frame {frame})" );
+			}
+
+			for ( int i = 0; i < 2; i++ ) Step( false );
+			Assert.AreEqual( 2, Resident(), "the prop joined the still mesh once it kept still" );
+			Assert.AreEqual( 1, meshes.RunsFor( system.MainPass ).Opaque.Sum( r => r.Count ), "the walker still drawn by the view" );
+		}
+		finally
+		{
+			AggregateRenderFeature.SettleFrames = settleFrames;
+			(device.ResidentAggregates, device.ResidentMeshes) = (false, false);
+		}
+	}
 }
