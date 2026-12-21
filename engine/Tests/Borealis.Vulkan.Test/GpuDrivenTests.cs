@@ -607,6 +607,122 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// Consecutive placement changes reuse the aggregates' plan. The first quiet frame plans the instances again.
+	/// </summary>
+	[TestMethod]
+	public void InstancesChangedEveryFrameKeepTheAggregatesPlans()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
+		RequireGpuDrivenDepth( backend );
+		RequireCountedDraws( backend );
+
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var system = new RenderSystem { ParallelRecording = false };
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "GPU-driven patched instances test" );
+
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Vector3( 0.5f, 0.35f, -0.8f ).Normal;
+			world.Lighting.SunColor = new Color( 1.25f, 1.15f, 1.0f );
+			world.Lighting.AmbientColor = new Color( 0.12f, 0.15f, 0.2f, 1 );
+			world.Lighting.SunShadowCascades = 2;
+
+			for ( int row = 0; row < Rows; row++ )
+			{
+				var (mesh, fragments) = Boxes( backend, backend.CreateMaterial( $"Patched boxes {row}", new Color( 0.3f + row * 0.2f, 0.6f, 0.4f ) ), row * 120 - 120 );
+				world.Add( new AggregateObject( mesh, fragments ) { IsStatic = true } );
+			}
+
+			var vertices = new List<MeshVertex>();
+			var indices = new List<uint>();
+			Box( vertices, indices, Vector3.Zero, 10 );
+			var single = BackendMesh.Create( backend, vertices.ToArray(), indices.ToArray(), backend.CreateMaterial( "Patched instances", new Color( 0.9f, 0.3f, 0.2f ) ), "Patched instance box" );
+			var instances = new InstancedMeshObject { Mesh = new RenderMesh( single.Geometry, single.Bounds, [[single.Draws[0]]] ), IsStatic = true };
+			Transform[] Placements( float shift ) => new[] { -160, -80, 0, 80, 160 }.Select( y => new Transform( new Vector3( 60, y + shift, 40 ) ) ).ToArray();
+			instances.SetInstances( Placements( 0 ), default );
+			world.Add( instances );
+			var neighbor = new InstancedMeshObject { Mesh = instances.Mesh, IsStatic = true };
+			neighbor.SetInstances( [new Transform( new Vector3( 60, 120, 110 ) )], default );
+			world.Add( neighbor );
+
+			var view = new RenderView { Name = "GPU-driven patched instances test", FieldOfView = 70, ZNear = 4, ZFar = 4000, ClearColor = new Color( 0.3f, 0.4f, 0.5f ), Viewport = new Rect( 0, 0, Width, Height ) };
+			view.Position = new Vector3( -500, -300, 300 );
+			view.Rotation = Rotation.LookAt( -view.Position.WithZ( view.Position.z - 40 ) );
+
+			byte[] Frame( bool resident )
+			{
+				backend.GpuDrivenResident = resident;
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				system.Render( world, view, target );
+				Device.WaitIdle();
+				var (texture, layout) = BackendDevice.Unwrap( target.Color );
+				var pixels = ReadBack( texture, layout );
+				BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+				return pixels;
+			}
+
+			// Use the same placement changes in both paths so the shadow history matches.
+			byte[] Move( float shift, bool resident )
+			{
+				instances.SetInstances( Placements( shift ), default );
+				return Frame( resident );
+			}
+
+			Frame( false );
+			Frame( false );
+			Move( 15, false );
+			var hidden = Move( 10000, false );
+			var own = Move( 0, false );
+			Assert.IsTrue( Different( own, hidden ) > 0, "the instances are visible at their original positions" );
+			var feature = system.GetFeature<Borealis.Features.AggregateRenderFeature>();
+			var hits = backend.GpuDrivenPlanHits;
+			byte[] resident = null;
+			for ( int i = 0; i < 8 && backend.GpuDrivenPlanHits == hits; i++ ) resident = Frame( true );
+			Assert.IsTrue( backend.GpuDrivenPlanHits > hits, "a call drawn from a plan" );
+			Assert.IsTrue( feature.ResidentFor( system.MainPass ) is { MeshGroups.Count: > 0 }, "the instances draw resident" );
+			Assert.AreEqual( 0, Different( own, resident ), "resident draws what the views' own batches do" );
+
+			var patches = feature.InstancedPatches;
+			Move( 15, true );
+			var list = feature.ResidentFor( system.MainPass );
+			Assert.AreEqual( list.DeviceCount, feature.PlanOf( list ).Batches, "one change keeps the instances in the plan" );
+
+			// Stream out of view, then back in while the aggregates keep their plan.
+			Assert.AreEqual( 0, Different( hidden, Move( 10000, true ) ), "the instances left the view" );
+			var builds = backend.GpuDrivenPlanBuilds;
+			for ( int i = 0; i < 5; i++ )
+			{
+				var visible = i % 2 == 0;
+				hits = backend.GpuDrivenPlanHits;
+				var churning = Move( visible ? 0 : 10000, true );
+				Assert.IsTrue( backend.GpuDrivenPlanHits > hits, $"change {i}: the aggregates drawn from their plan" );
+				Assert.AreEqual( 0, Different( visible ? own : hidden, churning ), $"change {i}: visibility follows the placements" );
+			}
+			Assert.IsTrue( feature.InstancedPatches > patches, "the changes patched the lists" );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "no rebuild during consecutive changes" );
+
+			var quiet = Frame( true );
+			Assert.IsTrue( backend.GpuDrivenPlanBuilds > builds, "the first quiet frame plans the whole list" );
+			builds = backend.GpuDrivenPlanBuilds;
+			hits = backend.GpuDrivenPlanHits;
+			var settled = Frame( true );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "the next frame makes no plan" );
+			Assert.IsTrue( backend.GpuDrivenPlanHits > hits, "drawn from a plan" );
+			Assert.AreEqual( 0, Different( own, quiet ), "the rebuild draws the same instances" );
+			Assert.AreEqual( 0, Different( own, settled ), "the full plan draws the same instances" );
+			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
 	/// Resident aggregates in a Slang surface whose render state turns alpha test on (the material's own
 	/// <see cref="SurfaceMaterial.AlphaTest"/> off), and in one whose render state blends, draw from kept plans: a frame
 	/// like the last makes no plan, and the pixels are those of the views' own batches.

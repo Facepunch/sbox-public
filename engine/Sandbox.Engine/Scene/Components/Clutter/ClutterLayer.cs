@@ -21,7 +21,7 @@ class ClutterLayer
 	/// <summary>
 	/// Batches organized by chunk and model. The engine picks LODs per instance and view, so batches are keyed by model.
 	/// </summary>
-	private readonly record struct ClutterBatchKey( Vector2Int Chunk, Model Model, bool CastShadows );
+	private readonly record struct ClutterBatchKey( Vector2Int Chunk, Model Model, bool CastShadows, bool OwnTile );
 
 	/// <summary>
 	/// Tiles along each side of a render chunk. Small chunks limit how much we gather again on a streaming update.
@@ -41,9 +41,6 @@ class ClutterLayer
 	private readonly HashSet<ClutterBatchKey> _changedModels = [];
 	private readonly List<PreparedInstances> _retiredPrepared = [];
 
-	// A model's instances from every tile, gathered for SetInstances, which copies them.
-	private Transform[] _gathered = [];
-
 	/// <summary>
 	/// One tile's instances of one model. The pooled buffer returns once the tile leaves its batch.
 	/// </summary>
@@ -52,17 +49,47 @@ class ClutterLayer
 		public Transform[] Transforms { get; }
 		public int Count { get; }
 
-		private int _next;
+		/// <summary>
+		/// The union of the instances' boxes, and the model bounds they were taken from.
+		/// </summary>
+		public BBox Bounds { get; private set; }
+		public BBox ModelBounds { get; private set; }
 
-		public PreparedInstances( int count )
+		private int _next;
+		private readonly bool _pooled;
+
+		public PreparedInstances( int count, ClutterBatchKey key )
 		{
 			Count = count;
-			Transforms = System.Buffers.ArrayPool<Transform>.Shared.Rent( count );
+			ModelBounds = key.Model.Bounds;
+			_pooled = !key.OwnTile;
+			Transforms = _pooled ? System.Buffers.ArrayPool<Transform>.Shared.Rent( count ) : new Transform[count];
 		}
 
-		public void Add( Transform transform ) => Transforms[_next++] = transform;
+		public void Add( Transform transform )
+		{
+			var box = ModelBounds.Transform( transform );
+			Bounds = _next == 0 ? box : Bounds.AddBBox( box );
+			Transforms[_next++] = transform;
+		}
 
-		public void Dispose() => System.Buffers.ArrayPool<Transform>.Shared.Return( Transforms );
+		/// <summary>
+		/// Measure again against a model whose bounds changed since this was prepared.
+		/// </summary>
+		public void Refresh( in BBox modelBounds )
+		{
+			ModelBounds = modelBounds;
+			for ( int i = 0; i < Count; i++ )
+			{
+				var box = modelBounds.Transform( Transforms[i] );
+				Bounds = i == 0 ? box : Bounds.AddBBox( box );
+			}
+		}
+
+		public void Dispose()
+		{
+			if ( _pooled ) System.Buffers.ArrayPool<Transform>.Shared.Return( Transforms );
+		}
 	}
 
 	private readonly HashSet<Vector2Int> _activeCoords = [];
@@ -378,6 +405,50 @@ class ClutterLayer
 			if ( body.IsValid() ) body.Remove();
 	}
 
+	private Vector2Int ChunkOf( Vector2Int coord ) => new( (int)MathF.Floor( coord.x / (float)_chunkTiles ), (int)MathF.Floor( coord.y / (float)_chunkTiles ) );
+
+	private Dictionary<ClutterBatchKey, PreparedInstances> PrepareTile( Vector2Int coord, List<ClutterInstance> instances )
+	{
+		// A dense tile already fills a batch. Streaming its neighbour shouldn't rewrite its bounds or GPU entries.
+		bool ownTile = instances.Count >= 4096;
+		var chunk = ownTile ? coord : ChunkOf( coord );
+		ClutterBatchKey Key( ClutterEntry entry ) => new( chunk, entry.Model, entry.CastShadows, ownTile );
+
+		// A single entry needs neither a counting pass by model nor a dictionary lookup per placement.
+		var first = instances[0].Entry;
+		int same = 1;
+		while ( same < instances.Count && ReferenceEquals( instances[same].Entry, first ) ) same++;
+		if ( same == instances.Count )
+		{
+			if ( first?.Model == null ) return [];
+			var key = Key( first );
+			var tile = new PreparedInstances( instances.Count, key );
+			foreach ( var instance in instances ) tile.Add( instance.Transform );
+			return new() { [key] = tile };
+		}
+
+		var countsByModel = new Dictionary<ClutterBatchKey, int>();
+		foreach ( var instance in instances )
+		{
+			if ( instance.Entry?.Model == null ) continue;
+			var key = Key( instance.Entry );
+			countsByModel.TryGetValue( key, out var count );
+			countsByModel[key] = count + 1;
+		}
+
+		var prepared = new Dictionary<ClutterBatchKey, PreparedInstances>( countsByModel.Count );
+		foreach ( var (key, count) in countsByModel )
+			prepared[key] = new PreparedInstances( count, key );
+
+		foreach ( var instance in instances )
+		{
+			if ( instance.Entry?.Model == null ) continue;
+			prepared[Key( instance.Entry )].Add( instance.Transform );
+		}
+
+		return prepared;
+	}
+
 	public void RebuildBatches()
 	{
 		// Don't build batch list on headless. We only care about collisions.
@@ -412,32 +483,7 @@ class ClutterLayer
 			if ( !ModelInstancesByTile.TryGetValue( tileCoord, out var instances ) || instances.Count == 0 )
 				continue;
 
-			var chunk = new Vector2Int( (int)MathF.Floor( tileCoord.x / (float)_chunkTiles ), (int)MathF.Floor( tileCoord.y / (float)_chunkTiles ) );
-
-			var countsByModel = new Dictionary<ClutterBatchKey, int>();
-			foreach ( var instance in instances )
-			{
-				if ( instance.Entry?.Model == null )
-					continue;
-
-				var key = new ClutterBatchKey( chunk, instance.Entry.Model, instance.Entry.CastShadows );
-				countsByModel.TryGetValue( key, out var count );
-				countsByModel[key] = count + 1;
-			}
-
-			var prepared = new Dictionary<ClutterBatchKey, PreparedInstances>( countsByModel.Count );
-			foreach ( var (key, count) in countsByModel )
-				prepared[key] = new PreparedInstances( count );
-
-			foreach ( var instance in instances )
-			{
-				if ( instance.Entry?.Model == null )
-					continue;
-
-				var key = new ClutterBatchKey( chunk, instance.Entry.Model, instance.Entry.CastShadows );
-				prepared[key].Add( instance.Transform );
-			}
-
+			var prepared = PrepareTile( tileCoord, instances );
 			_preparedTiles[tileCoord] = prepared;
 
 			foreach ( var (key, tile) in prepared )
@@ -469,25 +515,40 @@ class ClutterLayer
 			if ( !_batches.TryGetValue( key, out var batch ) )
 			{
 				batch = new SceneModelInstances( scene.SceneWorld, key.Model );
+				if ( key.OwnTile ) batch.InstanceGroup = ChunkOf( key.Chunk );
 				batch.Flags.CastShadows = key.CastShadows;
 				_batches[key] = batch;
+			}
+
+			if ( key.OwnTile )
+			{
+				var tile = tiles[0];
+				batch.SetInstancesOwned( tile.Transforms, tile.Bounds, tile.ModelBounds );
+				batch.Fade = _fade;
+				continue;
 			}
 
 			int total = 0;
 			foreach ( var tile in tiles )
 				total += tile.Count;
 
-			if ( _gathered.Length < total )
-				_gathered = new Transform[Math.Max( total, _gathered.Length * 2 )];
-
+			// Exact array, owned by the batch from here on.
+			var gathered = new Transform[total];
 			int at = 0;
+			var bounds = default( BBox );
+			var modelBounds = key.Model.Bounds;
 			foreach ( var tile in tiles )
 			{
-				tile.Transforms.AsSpan( 0, tile.Count ).CopyTo( _gathered.AsSpan( at ) );
+				// The model's bounds changed since this tile was prepared (e.g. it finished loading).
+				if ( !SceneModelInstances.SameBounds( tile.ModelBounds, modelBounds ) )
+					tile.Refresh( modelBounds );
+
+				tile.Transforms.AsSpan( 0, tile.Count ).CopyTo( gathered.AsSpan( at ) );
+				bounds = at == 0 ? tile.Bounds : bounds.AddBBox( tile.Bounds );
 				at += tile.Count;
 			}
 
-			batch.SetInstances( _gathered.AsSpan( 0, total ) );
+			batch.SetInstancesOwned( gathered, bounds, modelBounds );
 			batch.Fade = _fade;
 		}
 

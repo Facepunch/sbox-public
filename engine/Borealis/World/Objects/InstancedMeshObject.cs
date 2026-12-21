@@ -37,6 +37,9 @@ public sealed class InstancedMeshObject : RenderObject
 	/// </summary>
 	public int Count => instances.Length;
 
+	/// <summary>Spatial group for objects streamed independently but drawn together. Fixed before publication.</summary>
+	internal Vector2Int? InstanceGroup { get; set; }
+
 	/// <summary>
 	/// Colour multiplier of every placement. Alpha is ignored.
 	/// </summary>

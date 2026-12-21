@@ -499,7 +499,8 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 			foreach ( var item in meshDraws ) Meshes.WriteGpuDrivenBatch( view, item, depth, forceDepthOnly, out list[count++] );
 		}
 
-		context.DrawGpuDriven( mode, alone ? deviceBatches : list.AsSpan( 0, count ), args.AsSpan( 0, argCount ), transforms, depthBias, slopeBias, drawn, CullFor( view, depth, resident, resident?.Version ?? 0, residentCount ) );
+		var (planVersion, planBatches) = resident is not null ? PlanOf( resident ) : (0, 0);
+		context.DrawGpuDriven( mode, alone ? deviceBatches : list.AsSpan( 0, count ), args.AsSpan( 0, argCount ), transforms, depthBias, slopeBias, drawn, CullFor( view, depth, resident, planVersion, planBatches ) );
 
 		// Batches the device counted what survived of (not mesh draws, which the CPU culled): the caller counts the rest
 		var counted = Math.Min( context.GpuCountedBatches, residentCount + batches.Length );
@@ -783,7 +784,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		// Release device records when their group owner goes away.
 		foreach ( var owner in meshOwners.Values ) ReleaseOwner( owner.Owner );
 		meshOwners.Clear();
-		foreach ( var owner in instancedOwners.Values ) ReleaseOwner( owner.Owner );
+		foreach ( var owner in instancedOwners.Values ) ReleaseOwner( owner.Group.Owner );
 		instancedOwners.Clear();
 		if ( statsSlot != 0 ) RenderHost.Current?.Device?.ReleaseCullStats( statsSlot );
 		statsSlot = 0;

@@ -150,10 +150,28 @@ internal sealed class TransformBuffer : IDisposable
 
 	/// <summary>
 	/// This buffer's frames, and the kept slots written in each of the last <see cref="FramesInFlight"/>: a GPU buffer last
-	/// current three frames ago needs those.
+	/// current three frames ago needs those. Consecutive writes join one range, packed as <c>start &lt;&lt; 32 | end</c> (end exclusive).
 	/// </summary>
 	int frame;
-	readonly List<int>[] dirty = [new(), new(), new()];
+	readonly List<long>[] dirty = [new(), new(), new()];
+
+	void MarkDirty( int slot )
+	{
+		var list = dirty[frame % FramesInFlight];
+		if ( list.Count > 0 )
+		{
+			ref var range = ref CollectionsMarshal.AsSpan( list )[^1];
+			var start = (int)(range >> 32);
+			var end = (int)range;
+			if ( (uint)(slot - start) <= (uint)(end - start) )
+			{
+				if ( slot == end ) range = (long)start << 32 | (uint)(end + 1);
+				return;
+			}
+		}
+
+		list.Add( (long)slot << 32 | (uint)(slot + 1) );
+	}
 
 	/// <summary>
 	/// Frames a kept slot can go undrawn before it's given back, and how often to look for those.
@@ -239,7 +257,7 @@ internal sealed class TransformBuffer : IDisposable
 	public void WriteKept( int slot, in Matrix m, Color tint )
 	{
 		kept[slot] = MakeEntry( m, tint ) with { VertexCacheOffset = kept[slot].VertexCacheOffset };
-		dirty[frame % FramesInFlight].Add( slot );
+		MarkDirty( slot );
 		KeptWrites++;
 	}
 
@@ -247,7 +265,7 @@ internal sealed class TransformBuffer : IDisposable
 	public void WriteKept( int slot, in Matrix3x4 m, Color tint )
 	{
 		kept[slot] = new Entry { Row0 = m.Row0, Row1 = m.Row1, Row2 = m.Row2, Alpha = tint.a, TintRgb888 = PackRgb888( tint ), VertexCacheOffset = kept[slot].VertexCacheOffset };
-		dirty[frame % FramesInFlight].Add( slot );
+		MarkDirty( slot );
 		KeptWrites++;
 	}
 
@@ -257,12 +275,33 @@ internal sealed class TransformBuffer : IDisposable
 	/// </summary>
 	void MakeRuns()
 	{
+		bool reclaimed = false;
 		foreach ( var (owner, index, count) in wantedRuns )
 		{
+			// A streamed object can leave or swap indices between asking for slots and getting them.
+			if ( World is not null && owner.IndexIn( World ) != index ) continue;
+
 			// Asked for twice in a frame (the resident refresh and a view that draws it itself): made once
 			if ( (uint)index < (uint)keptByIndex.Length && keptByIndex[index] is { Version: int.MinValue, Slot: var made } && (uint)made < (uint)keptCapacity && owners[made] == owner && runs[made] == count ) continue;
 
 			var start = TakeRange( count );
+			if ( start < 0 && !reclaimed && World is not null )
+			{
+				// A streamed tile can leave thousands of slots behind. Reclaim orphan runs before growing every buffer.
+				reclaimed = true;
+				for ( int slot = 0; slot < keptCapacity; )
+				{
+					var length = runs[slot];
+					if ( length > 0 )
+					{
+						var current = owners[slot].IndexIn( World );
+						if ( (uint)current >= (uint)keptByIndex.Length || keptByIndex[current].Slot != slot )
+							ReleaseRun( slot );
+					}
+					slot += Math.Max( 1, length );
+				}
+				start = TakeRange( count );
+			}
 			if ( start < 0 )
 			{
 				// The free range at the end, if any, grows to fit it
@@ -698,7 +737,7 @@ internal sealed class TransformBuffer : IDisposable
 	/// </summary>
 	internal int InstanceSlot( int instance ) => (int)ids[instance];
 
-	int[] dirtyScratch = [];
+	long[] dirtyScratch = [];
 
 	/// <summary>
 	/// Number of persistent slots uploaded to the current GPU buffer by the last <see cref="Upload"/>.
@@ -749,12 +788,24 @@ internal sealed class TransformBuffer : IDisposable
 	}
 
 	/// <summary>
-	/// The kept slots written in the frames a buffer missed, sorted, in runs: slots a few apart go up as one copy.
+	/// The kept slots written in the frames a buffer missed, as sorted, merged ranges: ranges a few slots apart go up as one copy.
 	/// </summary>
 	void UploadDirty( GpuContext context, GpuBuffer<Entry> buffer )
 	{
-		var total = dirty[0].Count + dirty[1].Count + dirty[2].Count;
-		if ( total == 0 ) return;
+		var count = dirty[0].Count + dirty[1].Count + dirty[2].Count;
+		if ( count == 0 ) return;
+
+		if ( dirtyScratch.Length < count ) dirtyScratch = new long[Math.Max( count, dirtyScratch.Length * 2 )];
+		var ranges = dirtyScratch.AsSpan( 0, count );
+		var at = 0;
+		var total = 0;
+		foreach ( var list in dirty )
+		{
+			var span = CollectionsMarshal.AsSpan( list );
+			span.CopyTo( ranges[at..] );
+			at += span.Length;
+			foreach ( var range in span ) total += (int)range - (int)(range >> 32);
+		}
 
 		if ( total > keptCapacity / 4 )
 		{
@@ -762,33 +813,26 @@ internal sealed class TransformBuffer : IDisposable
 			return;
 		}
 
-		if ( dirtyScratch.Length < total ) dirtyScratch = new int[Math.Max( total, dirtyScratch.Length * 2 )];
-		var slots = dirtyScratch.AsSpan( 0, total );
-		var at = 0;
-		foreach ( var list in dirty )
-		{
-			CollectionsMarshal.AsSpan( list ).CopyTo( slots[at..] );
-			at += list.Count;
-		}
-
-		slots.Sort();
+		ranges.Sort();
 
 		const int Gap = 8;
-		var first = slots[0];
-		var last = first;
-		for ( int i = 1; i < slots.Length; i++ )
+		var first = (int)(ranges[0] >> 32);
+		var end = (int)ranges[0];
+		for ( int i = 1; i < ranges.Length; i++ )
 		{
-			if ( slots[i] - last <= Gap )
+			var start = (int)(ranges[i] >> 32);
+			if ( start - end < Gap )
 			{
-				last = slots[i];
+				end = Math.Max( end, (int)ranges[i] );
 				continue;
 			}
 
-			UploadKept( context, buffer, first, last - first + 1 );
-			first = last = slots[i];
+			UploadKept( context, buffer, first, end - first );
+			first = start;
+			end = (int)ranges[i];
 		}
 
-		UploadKept( context, buffer, first, last - first + 1 );
+		UploadKept( context, buffer, first, end - first );
 	}
 
 	/// <summary>

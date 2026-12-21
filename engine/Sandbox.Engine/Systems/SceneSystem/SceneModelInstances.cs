@@ -15,6 +15,8 @@ public sealed class SceneModelInstances : SceneObject
 	Transform[] instances = [];
 	Color[] tints = [];
 
+	internal Vector2Int? InstanceGroup { get; set; }
+
 	internal override bool OwnsRenderObject => true;
 
 	internal override Borealis.RenderObject MakeRenderObject( Rendering.ISceneWorldRender render ) => new Borealis.InstancedMeshObject();
@@ -79,6 +81,29 @@ public sealed class SceneModelInstances : SceneObject
 	}
 
 	/// <summary>
+	/// Replace all instances, taking <paramref name="transforms"/> without copying: the caller must not touch it afterwards.
+	/// <paramref name="bounds"/> is the union of each instance's <paramref name="modelBounds"/> transformed by it. It
+	/// stands in for measuring them only if this object's model bounds are exactly that and its transform is exactly zero.
+	/// </summary>
+	internal void SetInstancesOwned( Transform[] transforms, in BBox bounds, in BBox modelBounds )
+	{
+		instances = transforms;
+		tints = [];
+
+		if ( transforms.Length > 0 && Model is { } model && SameBounds( model.Bounds, modelBounds ) && Transform.Equals( Transform.Zero ) )
+			KeepBounds( bounds );
+		else
+			UpdateBounds( Transform );
+
+		NotifyChanged( Rendering.SceneObjectChange.Instances );
+	}
+
+	/// <summary>
+	/// Exact, unlike <see cref="BBox.Equals(BBox)"/> whose vectors compare approximately.
+	/// </summary>
+	internal static bool SameBounds( in BBox a, in BBox b ) => a.Mins.Equals( b.Mins ) && a.Maxs.Equals( b.Maxs );
+
+	/// <summary>
 	/// The bounds are the instances' union, which move with the transform and change with the model.
 	/// </summary>
 	void UpdateBounds( in Transform transform )
@@ -114,7 +139,11 @@ public sealed class SceneModelInstances : SceneObject
 		if ( obj is not Borealis.InstancedMeshObject drawn ) return;
 
 		// The arrays are replaced whole by each SetInstances and never changed, so the render object takes them as they are
-		if ( (change & Rendering.SceneObjectChange.Instances) != 0 ) drawn.Adopt( instances, tints );
+		if ( (change & Rendering.SceneObjectChange.Instances) != 0 )
+		{
+			drawn.InstanceGroup = InstanceGroup;
+			drawn.Adopt( instances, tints );
+		}
 		if ( (change & Rendering.SceneObjectChange.Settings) != 0 ) drawn.Fade = Fade;
 		render.WriteInstances( this, drawn, change );
 	}
