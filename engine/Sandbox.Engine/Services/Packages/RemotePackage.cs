@@ -10,6 +10,11 @@ internal sealed class RemotePackage : Package
 	public override bool IsRemote => true;
 	public PackageRevision Version { get; set; }
 
+	/// <summary>
+	/// Read back from what the backend told us before (<see cref="Package.FetchKnownRevision"/>), not asked for now.
+	/// </summary>
+	internal bool KnownFromDisk { get; init; }
+
 	JsonElement? cachedJson;
 
 	public static RemotePackage FromDto( PackageDto p )
