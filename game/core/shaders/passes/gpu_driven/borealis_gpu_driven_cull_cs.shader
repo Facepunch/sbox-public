@@ -41,7 +41,7 @@ cbuffer BorealisGpuDrivenCull_t
 	uint g_nCullCorners;		// compaction's (borealis_gpu_driven_compact_cs)
 	uint g_nCullLodFadeNow;		// this frame's stamp for LOD fades: time in ticks of 1/256 s (bits 0-13) and frame (bits 14-23) (sbox/lod_fade.slangh)
 	uint g_nCullLodFadeTicks;	// how long a LOD fade lasts, in ticks; 0: LODs switch at once
-	uint g_nCullTransforms;	// bindless slot of the frame's transforms (g_TransformBuffer), for a mesh draw's instances against a receiver mask; else None
+	uint g_nCullTransforms;	// bindless slot of the frame's transforms (g_TransformBuffer): for a mesh draw's instances against a receiver mask, and resident meshes' model-space bounds (ResidentLocalBounds); else None
 	uint g_nCullRowGroups;		// the dispatch's groups a row: a group per batch, in rows within the device's dispatch limits
 	uint g_nCullPad0;
 	uint g_nCullPad1;
@@ -173,6 +173,7 @@ uint TakeSlot( uint nRun )
 				uint nMeshAt = ( vBatch.x + 1 + i ) * ResidentMeshRecord_Size;
 				float3 vCenter = asfloat( fragments.Load3( nMeshAt + ResidentMeshRecord_Center ) );
 				float3 vExtents = asfloat( fragments.Load3( nMeshAt + ResidentMeshRecord_Extents ) );
+				PlaceResidentBounds( vHeader0.x, g_nCullTransforms, fragments.Load( nMeshAt + ResidentMeshRecord_Transform ), vCenter, vExtents );
 				vBoxCenter = vCenter;
 				vBoxExtents = vExtents;
 

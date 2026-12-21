@@ -236,6 +236,39 @@ internal sealed class TransformBuffer : IDisposable
 	}
 
 	/// <summary>Write a kept entry of a run from a world transform and a tint.</summary>
+	/// <summary><see cref="CurrentKeptSlot"/>'s answer for an object with no current kept slot.</summary>
+	public const int NoKeptSlot = -2;
+
+	/// <summary>
+	/// <see cref="KeptSlotFor"/> for an object whose kept slot is current, or <see cref="NoKeptSlot"/>: touching only its own
+	/// entry and slot, so objects can be looked at side by side. <paramref name="wrote"/>: its entry was written again, which
+	/// the caller passes to <see cref="KeptWritten"/> after.
+	/// </summary>
+	public int CurrentKeptSlot( int index, MeshObject obj, in Matrix m, int version, out bool wrote )
+	{
+		wrote = false;
+		if ( (uint)index >= (uint)keptByIndex.Length ) return NoKeptSlot;
+		ref var keep = ref keptByIndex[index];
+		var slot = keep.Slot;
+		if ( (uint)slot >= (uint)keptCapacity || owners[slot] != obj ) return NoKeptSlot;
+		if ( keep.Version != version )
+		{
+			kept[slot] = MakeEntry( m, obj.Tint ) with { VertexCacheOffset = kept[slot].VertexCacheOffset };
+			keep.Version = version;
+			wrote = true;
+		}
+
+		used[slot] = frame;
+		return slot;
+	}
+
+	/// <summary>A kept entry <see cref="CurrentKeptSlot"/> wrote: uploaded with the frame's.</summary>
+	public void KeptWritten( int slot )
+	{
+		dirty[frame % FramesInFlight].Add( slot );
+		KeptWrites++;
+	}
+
 	public void WriteKept( int slot, in Matrix m, Color tint )
 	{
 		kept[slot] = MakeEntry( m, tint ) with { VertexCacheOffset = kept[slot].VertexCacheOffset };
@@ -604,7 +637,19 @@ internal sealed class TransformBuffer : IDisposable
 	/// </summary>
 	public int AddSkinned( MeshObject owner, int mesh, Color tint, int blendWeights, ReadOnlySpan<Matrix3x4> bones )
 	{
-		var count = 2 + bones.Length;
+		var (slot, at) = ReserveSkinned( owner, mesh, tint, blendWeights, bones.Length );
+		for ( int i = 0; i < bones.Length; i++ ) WriteBone( at + i, i == 0, bones[i] );
+		return slot;
+	}
+
+	/// <summary>
+	/// <see cref="AddSkinned"/>'s base and morph entries, and its bones' room, which <see cref="WriteBone"/> fills: on any
+	/// thread, after the last entry the frame adds before it and before anything adds another. Returns the base slot and
+	/// where the bones start.
+	/// </summary>
+	public (int Slot, int Bones) ReserveSkinned( MeshObject owner, int mesh, Color tint, int blendWeights, int boneCount )
+	{
+		var count = 2 + boneCount;
 		while ( Count + count > entries.Length ) Array.Resize( ref entries, entries.Length * 2 );
 
 		var local = Count;
@@ -621,17 +666,8 @@ internal sealed class TransformBuffer : IDisposable
 
 		entries[local + 1] = default;
 
-		for ( int i = 0; i < bones.Length; i++ )
-		{
-			ref var bone = ref entries[local + 2 + i];
-			bone = default;
-			bone.Row0 = bones[i].Row0;
-			bone.Row1 = bones[i].Row1;
-			bone.Row2 = bones[i].Row2;
-		}
-
-		// SetupBones copies the extra data into the first bone too
-		if ( bones.Length > 0 )
+		// SetupBones copies the extra data into the first bone too, as it is now (before any vertex-cache offset)
+		if ( boneCount > 0 )
 		{
 			ref var bone = ref entries[local + 2];
 			bone.Alpha = first.Alpha;
@@ -641,7 +677,20 @@ internal sealed class TransformBuffer : IDisposable
 		}
 
 		Count += count;
-		return FrameBase + local;
+		return (FrameBase + local, local + 2);
+	}
+
+	/// <summary>
+	/// A bone <see cref="ReserveSkinned"/> made room for, at <paramref name="at"/> (where its bones start, plus its index):
+	/// the first keeps the extra data its reservation gave it.
+	/// </summary>
+	public void WriteBone( int at, bool first, in Matrix3x4 bone )
+	{
+		ref var entry = ref entries[at];
+		if ( !first ) entry = default;
+		entry.Row0 = bone.Row0;
+		entry.Row1 = bone.Row1;
+		entry.Row2 = bone.Row2;
 	}
 
 	/// <summary>

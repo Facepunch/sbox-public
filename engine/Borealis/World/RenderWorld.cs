@@ -614,7 +614,7 @@ public sealed class RenderWorld
 		if ( settled ) SettledChanges.Add( center, extents );
 
 		var leaf = _treeLeaves[index];
-		if ( leaf >= 0 ) Tree.Move( leaf, center - extents, center + extents );
+		if ( leaf >= 0 ) Tree.MoveLater( leaf, center - extents, center + extents );
 		else if ( leaf == NotAdded && obj.SizeCulled ) _treeLeaves[index] = Tree.Add( center - extents, center + extents, index );
 		else if ( leaf == NotAdded )
 		{
@@ -624,6 +624,30 @@ public sealed class RenderWorld
 		}
 
 		SyncDynamic( obj );
+	}
+
+	/// <summary>
+	/// Apply the moves both trees held (<see cref="SpatialTree.MoveLater"/>), side by side when each has a batch's worth: the
+	/// same props and players move in both.
+	/// </summary>
+	internal void SettleTrees()
+	{
+		// Many moves (everything moving): each tree's settle works side by side itself, one tree after the other
+		if ( (Tree.SettlesSideBySide || DynamicTree.SettlesSideBySide) && JobDispatcher.MaxDegreeOfParallelism > 1 )
+		{
+			Tree.SettleSideBySide();
+			DynamicTree.SettleSideBySide();
+			return;
+		}
+
+		if ( Tree.PendingMoves >= SpatialTree.MinBatch && DynamicTree.PendingMoves >= SpatialTree.MinBatch && JobDispatcher.MaxDegreeOfParallelism > 1 )
+		{
+			JobDispatcher.For( 2, this, static ( world, i ) => (i == 0 ? world.Tree : world.DynamicTree).Settle(), itemsPerBatch: 1 );
+			return;
+		}
+
+		Tree.Settle();
+		DynamicTree.Settle();
 	}
 
 	/// <summary>Transform an AABB without transforming its eight corners.</summary>
@@ -661,7 +685,7 @@ public sealed class RenderWorld
 
 		var center = _boundsCenters[index];
 		var extents = _boundsExtents[index];
-		if ( leaf >= 0 ) DynamicTree.Move( leaf, center - extents, center + extents );
+		if ( leaf >= 0 ) DynamicTree.MoveLater( leaf, center - extents, center + extents );
 		else _dynamicTreeLeaves[index] = DynamicTree.Add( center - extents, center + extents, index );
 	}
 

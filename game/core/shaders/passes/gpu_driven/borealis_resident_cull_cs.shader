@@ -40,6 +40,10 @@ cbuffer BorealisResidentCull_t
 	uint g_nResidentSqueezeRuns;	// the table's multi-draws, a group each
 	uint g_nResidentMerge;		// not 0: one-instance draws of the same command share an instanced one (WaveTakeDrawSlot)
 	uint g_nResidentRowGroups;	// the dispatch's groups a row: in rows within the device's dispatch limits
+	uint g_nResidentTransforms;	// bindless slot of the frame's transforms (g_TransformBuffer), which an expansion places model-space bounds by (ResidentLocalBounds); else None
+	uint g_nResidentPad0;
+	uint g_nResidentPad1;
+	uint g_nResidentPad2;
 };
 
 // A batch record (BatchRecord) as the culls read it: first, count, transform and run; then first visibility fragment,
@@ -161,6 +165,13 @@ void ExpandEntry( uint n, out float3 vBoundsMin, out float3 vBoundsMax )
 		vCenter = fragments.Load3( nMeshAt + ResidentMeshRecord_Center );
 		vExtents = fragments.Load3( nMeshAt + ResidentMeshRecord_Extents );
 		nTransform = fragments.Load( nMeshAt + ResidentMeshRecord_Transform );
+
+		// A group with meshes that move: their bounds placed by their transforms this frame (the plan is expanded every frame)
+		float3 vPlacedCenter = asfloat( vCenter );
+		float3 vPlacedExtents = asfloat( vExtents );
+		PlaceResidentBounds( fragments.Load( vBatch.x * ResidentMeshHeader_Size + ResidentMeshHeader_Lods ), g_nResidentTransforms, nTransform, vPlacedCenter, vPlacedExtents );
+		vCenter = asuint( vPlacedCenter );
+		vExtents = asuint( vPlacedExtents );
 		nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? fragments.Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;
 		nLast = fragments.Load( nMeshAt + ResidentMeshRecord_LodScale );
 		if ( i == 0 )

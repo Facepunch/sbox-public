@@ -93,7 +93,7 @@ internal static class CrowdRun
 
 	struct Frame
 	{
-		public double Animate, Render, Copy, Gpu;
+		public double Animate, Render, Copy, Gpu, Collect, Prepare, Setup, Record, WorkerRecord, Submit;
 	}
 
 	public static int Run( Source2Backend backend )
@@ -136,7 +136,9 @@ internal static class CrowdRun
 
 		using var device = new BackendDevice( gpu );
 		var previousHost = RenderHost.Current;
-		RenderHost.Current = new BackendRenderHost( device );
+		// -zones: Borealis's profiler zones totalled, printed for each run
+		var zones = Args.Has( "-zones" ) ? new ZoneTotalsHost( device ) : null;
+		RenderHost.Current = zones ?? new BackendRenderHost( device );
 		var animationWorld = new SceneWorld();
 		var system = new RenderSystem();
 		var target = ViewTarget.Create( new Vector2Int( width, height ), samples, TextureFormat.RGBA16161616F, system.DepthFormat, "Crowd" );
@@ -145,7 +147,12 @@ internal static class CrowdRun
 		{
 			var load = Stopwatch.StartNew();
 			var (world, citizens) = Build( device, animationWorld, count );
-			Console.WriteLine( $"{gpu.Adapter}, {count} citizens, {citizens.Sum( c => c.Worn.Length )} clothing models worn, loaded in {load.Elapsed.TotalSeconds:0.0} s" );
+			var props = Props( device, world, Math.Max( Args.Int( "-props", 0 ), 0 ) );
+			var statics = Statics( device, world, Math.Max( Args.Int( "-statics", 0 ), 0 ) );
+			// -tree-min-batch N, -tree-rebuild F: when the spatial trees take a frame's moves in a batch, and rebuild after one
+			global::Borealis.Culling.SpatialTree.MinBatch = Args.Int( "-tree-min-batch", global::Borealis.Culling.SpatialTree.MinBatch );
+			global::Borealis.Culling.SpatialTree.RebuildFactor = Args.Float( "-tree-rebuild", global::Borealis.Culling.SpatialTree.RebuildFactor );
+			Console.WriteLine( $"{gpu.Adapter}, {count} citizens, {citizens.Sum( c => c.Worn.Length )} clothing models worn, {props.Length} moving props, {statics} still ones, loaded in {load.Elapsed.TotalSeconds:0.0} s" );
 
 			var eye = new Vector3( -760, -120, 64 );
 			var focus = new Vector3( 0, 0, 55 );
@@ -157,6 +164,12 @@ internal static class CrowdRun
 			long frameNumber = 0;
 			var step = 0;
 
+			// -passes: GPU time by pass, totalled over the measured frames
+			using var passTimer = Args.Has( "-passes" ) ? new PassTimer( gpu, statistics: false ) { SplitRendering = true } : null;
+			device.PassTimer = passTimer;
+			var passes = new Maps.PassTotals();
+			var timings = new List<PassTimer.Timing>();
+
 			// The window's title shows the frames' stats live, as the game window's does on Borealis.Vulkan
 			var title = new BorealisVulkanTitle();
 			Action<string> setTitle = text => window.Title = text;
@@ -165,6 +178,7 @@ internal static class CrowdRun
 			{
 				var f = default( Frame );
 				var t0 = Stopwatch.GetTimestamp();
+				Move( props, step );
 				Animate( citizens, step++, view, eye, focus );
 				var t1 = Stopwatch.GetTimestamp();
 
@@ -172,6 +186,7 @@ internal static class CrowdRun
 				if ( !swapChain.Acquire( out var image ) ) image = default;
 				var slot = (int)(frameNumber % 4);
 				device.FrameStartTimestamp = (timestamps, slot * 2);
+				passTimer?.BeginFrame( frameNumber );
 				var t2 = Stopwatch.GetTimestamp();
 
 				RenderHost.Current.NextFrame();
@@ -188,8 +203,11 @@ internal static class CrowdRun
 				f.Gpu = double.NaN;
 				var old = (int)((frameNumber + 1) % 4);
 				if ( frameNumber >= 4 && timestamps.TryRead( old * 2, ticks ) ) f.Gpu = (ticks[1] - ticks[0]) * period;
+				if ( passTimer is not null && frameNumber >= 3 && passTimer.TryRead( frameNumber - 3, timings, null ) ) passes.Add( timings );
 				frameNumber++;
 				f.Animate = Ms( t0, t1 );
+				var phases = system.Stats;
+				(f.Collect, f.Prepare, f.Setup, f.Record, f.WorkerRecord, f.Submit) = (phases.CollectMs, phases.PrepareMs, phases.SetupMs, phases.RecordMs, phases.WorkerRecordMs, phases.SubmitMs);
 				f.Render = Ms( t2, t3 );
 				f.Copy = Ms( t3, t4 );
 				title.Frame( "Borealis Lab: Crowd Near", Sandbox.Rendering.ManagedFrameCounters.From( system.Stats ), f.Gpu, device, eye, setTitle );
@@ -212,6 +230,8 @@ internal static class CrowdRun
 
 				// Each run measures the same stretch of the loop, as SceneLab's rewind does
 				step = 0;
+				zones?.Clear();
+				passes.Clear();
 				var measured = new List<Frame>( frames );
 				var frameTimes = new List<double>( frames );
 				var last = Stopwatch.GetTimestamp();
@@ -237,10 +257,25 @@ internal static class CrowdRun
 				double Median( Func<Frame, double> f ) => Percentile( measured.Select( f ).Where( x => !double.IsNaN( x ) ), 0.5 );
 				double Mean( Func<Frame, double> f ) => measured.Select( f ).Where( x => !double.IsNaN( x ) ).DefaultIfEmpty( double.NaN ).Average();
 				var s = system.Stats;
-				var line = $"{variant.Name,-9} animate {Median( f => f.Animate ),6:0.000} render {Median( f => f.Render ),6:0.000} copy {Median( f => f.Copy ),5:0.000} cpu {Median( f => f.Render + f.Copy ),6:0.000} (mean {Mean( f => f.Render + f.Copy ):0.000}) frame {Percentile( frameTimes, 0.5 ),6:0.000} (mean {frameTimes.DefaultIfEmpty( double.NaN ).Average():0.000}) gpu {Median( f => f.Gpu ),6:0.000} (mean {Mean( f => f.Gpu ):0.000})  "
+				var line = $"{variant.Name,-9} animate {Median( f => f.Animate ),6:0.000} render {Median( f => f.Render ),6:0.000} (collect {Median( f => f.Collect ):0.000}, prepare {Median( f => f.Prepare ):0.000}, setup {Median( f => f.Setup ):0.000}, record {Median( f => f.Record ):0.000}, workers {Median( f => f.WorkerRecord ):0.000}, submit {Median( f => f.Submit ):0.000}) copy {Median( f => f.Copy ),5:0.000} cpu {Median( f => f.Render + f.Copy ),6:0.000} (mean {Mean( f => f.Render + f.Copy ):0.000}) frame {Percentile( frameTimes, 0.5 ),6:0.000} (mean {frameTimes.DefaultIfEmpty( double.NaN ).Average():0.000}) gpu {Median( f => f.Gpu ),6:0.000} (mean {Mean( f => f.Gpu ):0.000})  "
 					+ $"{s.Draws}+{s.DepthDraws} depth+{s.ShadowDraws} shadow draws, {s.ObjectsVisible} objects visible, {s.Triangles / 1e6:0.00}M tris";
 				Console.WriteLine( line );
 				lines.Add( line );
+				var trees = $"trees: {world.Tree.Refits} refits and {world.Tree.Rebuilds} builds (cost {world.Tree.Cost():0.0}), dynamic {world.DynamicTree.Refits} and {world.DynamicTree.Rebuilds} (cost {world.DynamicTree.Cost():0.0})";
+				Console.WriteLine( trees );
+				lines.Add( trees );
+				if ( zones is not null )
+				{
+					var table = zones.Describe( measured.Count );
+					Console.WriteLine( table );
+					lines.Add( table );
+				}
+				if ( passTimer is not null )
+				{
+					var table = passes.Describe( $"Crowd {variant.Name}", width * height, false );
+					Console.WriteLine( table );
+					lines.Add( table );
+				}
 				csv.AppendLine( FormattableString.Invariant( $"{variant.Name},{measured.Count},{Median( f => f.Animate ):0.0000},{Median( f => f.Render ):0.0000},{Median( f => f.Copy ):0.0000},{Median( f => f.Render + f.Copy ):0.0000},{Percentile( frameTimes, 0.5 ):0.0000},{Median( f => f.Gpu ):0.0000},{s.Draws},{s.DepthDraws},{s.ShadowDraws},{s.ObjectsVisible},{s.Triangles},{Mean( f => f.Render + f.Copy ):0.0000},{frameTimes.DefaultIfEmpty( double.NaN ).Average():0.0000},{Mean( f => f.Gpu ):0.0000}" ) );
 			}
 
@@ -372,6 +407,67 @@ internal static class CrowdRun
 	/// A frame of the crowd, as SceneLab's <c>CrowdScene.Animate</c> moves it: walkers on their circles, everyone's
 	/// sequence a sixtieth of a second on, faces moving, the camera swaying. Clothing bones follow the body's by name.
 	/// </summary>
+	/// <summary>A box tumbling over the plaza: where it bounces, how high and fast, and how it spins.</summary>
+	record struct Prop( MeshObject Object, Vector3 Home, float Height, float Rate, float Phase, Vector3 Spin, float Size );
+
+	/// <summary>
+	/// -props N: boxes over the plaza that move every frame, as physics props do, from their own seed. None by default.
+	/// </summary>
+	static Prop[] Props( BackendDevice device, RenderWorld world, int count )
+	{
+		if ( count == 0 ) return [];
+		var box = device.LoadModel( "models/dev/box.vmdl" ) ?? throw new InvalidOperationException( "models/dev/box.vmdl isn't built" );
+		var random = new Random( 777 );
+		var props = new Prop[count];
+		for ( int i = 0; i < count; i++ )
+		{
+			var angle = random.NextSingle() * MathF.Tau;
+			var distance = MathF.Sqrt( random.NextSingle() ) * Extent;
+			var home = new Vector3( MathF.Cos( angle ) * distance, MathF.Sin( angle ) * distance, 0 );
+			var spin = new Vector3( random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f ) * 360;
+			var size = 0.03f + random.NextSingle() * 0.05f;
+			var obj = new MeshObject( box, new Transform( home, Rotation.Identity, size ) );
+			world.Add( obj );
+			props[i] = new Prop( obj, home, 10 + random.NextSingle() * 60, 0.5f + random.NextSingle(), random.NextSingle(), spin, size );
+		}
+
+		return props;
+	}
+
+	/// <summary>
+	/// -statics N: boxes over the plaza that never move, as a map's props don't, from their own seed: the GPU culls them from
+	/// the resident lists. None by default.
+	/// </summary>
+	static int Statics( BackendDevice device, RenderWorld world, int count )
+	{
+		if ( count == 0 ) return 0;
+		var box = device.LoadModel( "models/dev/box.vmdl" ) ?? throw new InvalidOperationException( "models/dev/box.vmdl isn't built" );
+		var random = new Random( 991 );
+		for ( int i = 0; i < count; i++ )
+		{
+			var angle = random.NextSingle() * MathF.Tau;
+			var distance = MathF.Sqrt( random.NextSingle() ) * Extent * 1.5f;
+			var position = new Vector3( MathF.Cos( angle ) * distance, MathF.Sin( angle ) * distance, 0 );
+			var size = 0.03f + random.NextSingle() * 0.05f;
+			world.Add( new MeshObject( box, new Transform( position, Rotation.FromYaw( random.NextSingle() * 360 ), size ) ) { IsStatic = true } );
+		}
+
+		return count;
+	}
+
+	/// <summary>Bounce and spin every prop to where it is on <paramref name="frame"/>.</summary>
+	static void Move( Prop[] props, int frame )
+	{
+		var t = frame % LoopFrames / 60.0f;
+		foreach ( var p in props )
+		{
+			var bounce = MathF.Abs( MathF.Sin( (t * p.Rate + p.Phase) * MathF.PI ) );
+			var position = p.Home + new Vector3( 0, 0, 10 + bounce * p.Height );
+			var rotation = Rotation.From( p.Spin.x * t, p.Spin.y * t, p.Spin.z * t );
+			p.Object.Transform = new Transform( position, rotation, p.Size );
+		}
+	}
+
 	static void Animate( Citizen[] citizens, int frame, RenderView view, Vector3 eye, Vector3 focus )
 	{
 		var t = frame % LoopFrames / 60.0f;

@@ -16,7 +16,13 @@ internal static class Zones
 	public static readonly Zone CaptureFaceMade = new( "Borealis Capture Face (system made)", Color.Blue );
 	public static readonly Zone CaptureFace = new( "Borealis Capture Face", Color.Blue );
 	public static readonly Zone Prepare = new( "Borealis Prepare", Color.Green );
+	public static readonly Zone TreeSettle = new( "Borealis Tree Settle", Color.Yellow );
 	public static readonly Zone MeshPrepare = new( "Borealis Mesh Prepare", Color.Green );
+	public static readonly Zone MeshClassify = new( "Borealis Mesh Classify", Color.Green );
+	public static readonly Zone MeshLists = new( "Borealis Mesh Lists", Color.Green );
+	public static readonly Zone MeshEmit = new( "Borealis Mesh Emit", Color.Green );
+	public static readonly Zone MeshBones = new( "Borealis Mesh Bones", Color.Green );
+	public static readonly Zone MeshTakeGpuDriven = new( "Borealis Mesh Take GPU-driven", Color.Green );
 	public static readonly Zone AggregatePrepare = new( "Borealis Aggregate Prepare", Color.Green );
 	public static readonly Zone ResidentRefresh = new( "Borealis Resident Refresh", Color.Green );
 	public static readonly Zone LightPrepare = new( "Borealis Light Prepare", Color.Green );

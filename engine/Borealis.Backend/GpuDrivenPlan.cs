@@ -144,6 +144,15 @@ internal sealed class GpuDrivenPlan
 	public bool EntryRecordsWritten;
 
 	/// <summary>
+	/// Its batches include resident meshes whose bounds the culls place by their transforms (<see cref="Borealis.Gpu.GpuContext.ResidentMeshes.LocalBounds"/>):
+	/// its entry records are expanded again each frame, from that frame's transforms.
+	/// </summary>
+	public bool LiveBounds;
+
+	/// <summary>The frame (<see cref="BackendDevice.GpuDrivenFrame"/>) its entry records were last expanded in.</summary>
+	public uint ExpandedFrame;
+
+	/// <summary>
 	/// A forward plan that compacts: the prepass plan whose ids its records' entries name (<see cref="ResidentCullEntry.PrepassIds"/>).
 	/// A view whose prepass draws with that plan lists from them in the same dispatch; any other reads its prepass's stamps.
 	/// </summary>

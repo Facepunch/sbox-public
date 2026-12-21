@@ -40,18 +40,19 @@ internal sealed partial class SpatialTree
 	/// <summary>
 	/// Nodes in use, leaves and branches.
 	/// </summary>
-	public int NodeCount => nodeCount;
+	public int NodeCount { get { Settle(); return nodeCount; } }
 
 	/// <summary>
 	/// Counts up whenever a leaf is added, removed, moved to another place in the tree or given another item: marks made of
 	/// the tree (<see cref="Mark"/>) are good while it hasn't moved.
 	/// </summary>
-	public int Version { get; private set; }
+	public int Version { get { Settle(); return version; } }
+	int version;
 
 	/// <summary>
 	/// Longest path from the root to a leaf.
 	/// </summary>
-	public int Height => root == Null ? 0 : nodes[root].Height;
+	public int Height { get { Settle(); return root == Null ? 0 : nodes[root].Height; } }
 
 	void BuildFreeList( int from )
 	{
@@ -115,6 +116,7 @@ internal sealed partial class SpatialTree
 
 	public void Remove( int leaf )
 	{
+		Forget( leaf );
 		RemoveLeaf( leaf );
 		FreeNode( leaf );
 	}
@@ -124,21 +126,21 @@ internal sealed partial class SpatialTree
 	/// </summary>
 	public bool Move( int leaf, in Vector3 min, in Vector3 max )
 	{
-		ref var node = ref nodes[leaf];
-		var margin = Margin( min, max );
-		var fatMin = min - margin;
-		var fatMax = max + margin;
+		Forget( leaf );
 
 		// Box2D shrink hysteresis avoids retaining oversized leaves.
-		if ( Contains( node.Min, node.Max, min, max )
-			&& Contains( fatMin - 4.0f * margin, fatMax + 4.0f * margin, node.Min, node.Max ) )
-			return false;
-
-		RemoveLeaf( leaf );
-		node.Min = fatMin;
-		node.Max = fatMax;
-		InsertLeaf( leaf );
+		if ( !Escapes( leaf, min, max ) ) return false;
+		Reinsert( leaf, min, max );
 		return true;
+	}
+
+	void Reinsert( int leaf, in Vector3 min, in Vector3 max )
+	{
+		RemoveLeaf( leaf );
+		var margin = Margin( min, max );
+		nodes[leaf].Min = min - margin;
+		nodes[leaf].Max = max + margin;
+		InsertLeaf( leaf );
 	}
 
 	/// <summary>
@@ -147,7 +149,7 @@ internal sealed partial class SpatialTree
 	public void SetItem( int leaf, int item )
 	{
 		nodes[leaf].Item = item;
-		Version++;
+		version++;
 	}
 
 	/// <summary>
@@ -156,6 +158,7 @@ internal sealed partial class SpatialTree
 	/// </summary>
 	public void Mark( ReadOnlySpan<byte> leftOut, ref bool[] kept )
 	{
+		Settle();
 		if ( kept.Length < nodes.Length ) kept = new bool[nodes.Length];
 		if ( root != Null )
 			MarkSubtree( root, leftOut, kept );
@@ -184,7 +187,7 @@ internal sealed partial class SpatialTree
 
 	void InsertLeaf( int leaf )
 	{
-		Version++;
+		version++;
 		if ( root == Null )
 		{
 			root = leaf;
@@ -254,7 +257,7 @@ internal sealed partial class SpatialTree
 
 	void RemoveLeaf( int leaf )
 	{
-		Version++;
+		version++;
 		if ( leaf == root )
 		{
 			root = Null;
@@ -364,6 +367,7 @@ internal sealed partial class SpatialTree
 	/// </summary>
 	internal void Validate()
 	{
+		Settle();
 		if ( root == Null )
 		{
 			if ( nodeCount != 0 ) throw new InvalidOperationException( "Empty tree has live nodes" );

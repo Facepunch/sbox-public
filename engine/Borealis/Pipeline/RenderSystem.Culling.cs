@@ -26,6 +26,9 @@ public sealed partial class RenderSystem
 			world.ResolveAnimation();
 		}
 
+		// The frame's moves into the trees, before its views query them side by side
+		using ( Zones.TreeSettle.Start() ) world.SettleTrees();
+
 		mainPass.Reset( features.Count );
 		mainPass.View = view;
 		mainPass.Root = view;

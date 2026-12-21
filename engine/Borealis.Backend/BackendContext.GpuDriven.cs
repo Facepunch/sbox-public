@@ -1463,7 +1463,8 @@ internal sealed partial class BackendContext
 				Corners = lists && device.MeshletStore is { } cornerStore ? (uint)cornerStore.CornerSlotCovering( tables.DrawRecords ) : uint.MaxValue,
 				LodFadeNow = device.LodFadeNow,
 				LodFadeTicks = fades.Ticks,
-				Transforms = (ReceiverMaskSlot( cull ) >= 0 || region.HiZ) && attributes.Get( TransformBufferName ) is GpuBuffer { Resource: BackendBuffer { Live: true } transformBuffer } ? (uint)Gpu.BindlessIndex( transformBuffer.Handle ) : uint.MaxValue,
+				// Also where no receiver mask or Hi-Z asks: resident meshes that move place their bounds by their transforms
+				Transforms = TransformsSlot(),
 				RowGroups = (uint)device.CullRowGroups,
 			} );
 			cullAttributes.Clear();
@@ -2413,8 +2414,12 @@ internal sealed partial class BackendContext
 			if ( big ) planScratch = null;
 		}
 
+		var liveBounds = false;
+		foreach ( ref readonly var batch in batches ) liveBounds |= batch.Owner is ResidentMeshes { LocalBounds: true };
+
 		device.PlansFor( cull.Plan ).Keep( new GpuDrivenPlan
 		{
+			LiveBounds = liveBounds,
 			Key = PlanKey( shaderMode, cull, color, depth, samples ),
 			Version = cull.PlanVersion,
 			VisibilityEpoch = device.GpuDrivenTables.VisibilityEpoch,
@@ -3167,7 +3172,7 @@ internal sealed partial class BackendContext
 		ref var header = ref MemoryMarshal.AsRef<ResidentMeshHeader>( bytes[..ResidentMeshHeader.Size] );
 		var switches = meshes.SwitchDistances;
 		var fades = meshes.FadesByDistance;
-		header.Lods = (uint)meshes.LodCount | (uint)switches.Length << 8 | (meshes.FadesLods ? 1u << 16 : 0) | (fades ? 1u << 17 : 0);
+		header.Lods = (uint)meshes.LodCount | (uint)switches.Length << 8 | (meshes.FadesLods ? 1u << 16 : 0) | (fades ? 1u << 17 : 0) | (meshes.LocalBounds ? ResidentLocalBounds : 0);
 		var distances = header.SwitchDistances;
 		for ( int i = 0; i < distances.Length; i++ ) distances[i] = i + 1 < switches.Length ? switches[i + 1] : 0;
 
@@ -3184,6 +3189,9 @@ internal sealed partial class BackendContext
 			records[i] = new ResidentMeshRecord { Center = meshes.Centers[i], LodScale = meshes.LodScales[i], Extents = meshes.Extents[i], Transform = (uint)(meshes.Slots[i] + slotOffset) };
 		}
 	}
+
+	/// <summary>A resident mesh header's LOD word with this bit: its records' bounds are in model space (<see cref="Borealis.Gpu.GpuContext.ResidentMeshes.LocalBounds"/>).</summary>
+	const uint ResidentLocalBounds = 1u << 18;
 
 	/// <summary>A resident mesh batch's draw word with this bit is a list of a draw record per mesh in the fragment table.</summary>
 	const uint MeshDrawList = 0x80000000u;

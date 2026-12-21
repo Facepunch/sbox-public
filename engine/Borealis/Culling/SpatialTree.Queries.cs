@@ -47,6 +47,7 @@ internal sealed partial class SpatialTree
 	void Query<T>( ref T query, List<int> results, bool classified, out int rejected, bool[] kept = null ) where T : struct, ISpatialQuery
 	{
 		rejected = 0;
+		Settle();
 		if ( root == Null ) return;
 
 		// Stack capacity: one pending sibling per level plus the current node.
