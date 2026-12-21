@@ -29,6 +29,20 @@ namespace Sandbox
 		internal long instanceId;
 		private int renderPrimType = (int)RenderPrimitiveType.RENDER_PRIM_TRIANGLES;
 
+		// Whether the models built with the native mesh have bones, or null before one was built (BuildingModel)
+		private bool? skinned;
+
+		// What made the native mesh (every constructor sets it), and each edit since in order, for RebuildNative. Edits of different
+		// kinds set different fields, so one replaces the last of its kind unless a sub mesh came between: what one makes reads them.
+		private readonly Func<IMesh> createNative;
+		private readonly List<(NativeEdit Kind, Action<IMesh> Apply)> nativeEdits = [];
+		private enum NativeEdit { SubMesh, PrimitiveType, Material, Bounds, UvDensity, VertexRange, IndexRange, IndexBuffer }
+
+		// The models built with the native mesh, and each native mesh RebuildNative moved from with its models, which draw its
+		// buffers too: edits reach it, and it's kept, until they're all collected or destroyed. Each had the vertex buffer.
+		private List<WeakReference<Model>> nativeModels = [];
+		private readonly List<(IMesh Native, List<WeakReference<Model>> Models)> earlierNatives = [];
+
 		public Mesh() : this( null, MeshPrimitiveType.Triangles )
 		{
 
@@ -44,27 +58,70 @@ namespace Sandbox
 				name = "mesh";
 
 			renderPrimType = (int)MeshPrimTypeToRenderPrimType( primType );
-			native = MeshGlue.CreateRenderMesh( material != null ? material.native : IntPtr.Zero, renderPrimType, name );
+			createNative = () => MeshGlue.CreateRenderMesh( material != null ? material.native : IntPtr.Zero, (int)MeshPrimTypeToRenderPrimType( primType ), name );
+			native = createNative();
 
 			if ( native.IsNull ) throw new Exception( "RenderMesh pointer cannot be null!" );
 
 			instanceId = native.GetBindingPtr().ToInt64();
 		}
 
-		private Mesh( IMesh native, long instanceId )
+		// Edit the native mesh, and each one it moved from that a model still draws, as the one all its models shared before
+		private void EditNative( NativeEdit kind, Action<IMesh> apply )
 		{
-			if ( native.IsNull ) throw new Exception( "RenderMesh pointer cannot be null!" );
+			ReleaseEarlierNatives();
+			apply( native );
+			foreach ( var (earlier, _) in earlierNatives ) apply( earlier );
+			var last = nativeEdits.FindLastIndex( e => e.Kind == kind || e.Kind == NativeEdit.SubMesh );
+			if ( kind != NativeEdit.SubMesh && last >= 0 && nativeEdits[last].Kind == kind )
+				nativeEdits.RemoveAt( last );
+			nativeEdits.Add( (kind, apply) );
+		}
 
-			this.native = native;
-			this.instanceId = instanceId;
+		private void ReleaseEarlierNatives() => earlierNatives.RemoveAll( e =>
+		{
+			if ( e.Models.Exists( Alive ) ) return false;
+			MainThread.Queue( () => e.Native.DestroyStrongHandle() );
+			return true;
+		} );
+
+		private static bool Alive( WeakReference<Model> model ) => model.TryGetTarget( out var m ) && m.IsValid;
+
+		// ModelBuilder is building a model: only models without bones share a native mesh, as each maps its bones by a table sized then
+		internal void BuildingModel( bool withBones )
+		{
+			if ( skinned is { } was && (was || withBones) ) RebuildNative();
+			skinned = withBones;
+		}
+
+		// ModelBuilder built the model with the native mesh, which edits reach while it's alive. Those let go of leave as the list fills.
+		internal void BuiltModel( Model model )
+		{
+			if ( nativeModels.Count == nativeModels.Capacity ) nativeModels.RemoveAll( m => !Alive( m ) );
+			nativeModels.Add( new( model ) );
+		}
+
+		// Move to a new native mesh made as this one was, without its bones. Models built with the old one keep its bones and edits.
+		private void RebuildNative()
+		{
+			var rebuilt = createNative();
+			if ( rebuilt.IsNull ) throw new Exception( "RenderMesh pointer cannot be null!" );
+			foreach ( var (_, apply) in nativeEdits ) apply( rebuilt );
+			// The vertices are ours: this only has every draw read buffer 0, as every draw of the old one does
+			if ( Buffers.Vertices.IsValid ) MeshGlue.SetMeshVertexBuffer( rebuilt );
+			earlierNatives.Add( (native, nativeModels) );
+			nativeModels = [];
+			ReleaseEarlierNatives();
+			native = rebuilt;
+			instanceId = rebuilt.GetBindingPtr().ToInt64();
 		}
 
 		~Mesh()
 		{
-			var n = native;
+			var natives = earlierNatives.Select( e => e.Native ).Append( native ).ToArray();
 			native = default;
 
-			MainThread.Queue( () => n.DestroyStrongHandle() );
+			MainThread.Queue( () => Array.ForEach( natives, n => n.DestroyStrongHandle() ) );
 		}
 
 		/// <inheritdoc cref="IValid.IsValid"/>
@@ -78,7 +135,7 @@ namespace Sandbox
 			set
 			{
 				renderPrimType = (int)MeshPrimTypeToRenderPrimType( value );
-				MeshGlue.SetMeshPrimType( native, renderPrimType );
+				EditNative( NativeEdit.PrimitiveType, n => MeshGlue.SetMeshPrimType( n, (int)MeshPrimTypeToRenderPrimType( value ) ) );
 			}
 		}
 
@@ -87,7 +144,7 @@ namespace Sandbox
 		/// </summary>
 		public Material Material
 		{
-			set => MeshGlue.SetMeshMaterial( native, value != null ? value.native : IntPtr.Zero );
+			set => EditNative( NativeEdit.Material, n => MeshGlue.SetMeshMaterial( n, value != null ? value.native : IntPtr.Zero ) );
 		}
 
 		/// <summary>
@@ -115,7 +172,8 @@ namespace Sandbox
 			startIndex = Math.Clamp( startIndex, 0, indices );
 			indexCount = Math.Clamp( indexCount, 0, indices - startIndex );
 
-			MeshGlue.AddMeshDrawCall( native, material != null ? material.native : IntPtr.Zero, renderPrimType, startIndex, indexCount, startVertex, vertexCount );
+			var primType = renderPrimType;
+			EditNative( NativeEdit.SubMesh, n => MeshGlue.AddMeshDrawCall( n, material != null ? material.native : IntPtr.Zero, primType, startIndex, indexCount, startVertex, vertexCount ) );
 			return this;
 		}
 
@@ -126,7 +184,7 @@ namespace Sandbox
 		{
 			set
 			{
-				MeshGlue.SetMeshBounds( native, value.Mins, value.Maxs );
+				EditNative( NativeEdit.Bounds, n => MeshGlue.SetMeshBounds( n, value.Mins, value.Maxs ) );
 			}
 
 			// TODO - get
@@ -139,7 +197,7 @@ namespace Sandbox
 		{
 			set
 			{
-				MeshGlue.SetMeshUvDensity( native, value );
+				EditNative( NativeEdit.UvDensity, n => MeshGlue.SetMeshUvDensity( n, value ) );
 			}
 		}
 
@@ -148,7 +206,7 @@ namespace Sandbox
 		/// </summary>
 		public void SetVertexRange( int start, int count )
 		{
-			MeshGlue.SetMeshVertexRange( native, start, count );
+			EditNative( NativeEdit.VertexRange, n => MeshGlue.SetMeshVertexRange( n, start, count ) );
 		}
 
 		/// <summary>
@@ -156,7 +214,7 @@ namespace Sandbox
 		/// </summary>
 		public void SetIndexRange( int start, int count )
 		{
-			MeshGlue.SetMeshIndexRange( native, start, count );
+			EditNative( NativeEdit.IndexRange, n => MeshGlue.SetMeshIndexRange( n, start, count ) );
 		}
 
 		/// <summary>

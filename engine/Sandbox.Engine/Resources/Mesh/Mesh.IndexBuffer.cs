@@ -274,7 +274,7 @@ namespace Sandbox
 				ib = new( indexCount, data );
 
 				// The indices are ours: the render mesh only learns its draws read buffer 0
-				MeshGlue.SetMeshIndexBuffer( native );
+				EditNative( NativeEdit.IndexBuffer, n => MeshGlue.SetMeshIndexBuffer( n ) );
 
 				SetIndexRange( 0, ib.ElementCount );
 			}
@@ -309,13 +309,13 @@ namespace Sandbox
 				if ( !ib.IsValid )
 				{
 					ib = new( elementCount );
-					MeshGlue.SetMeshIndexBuffer( native );
+					EditNative( NativeEdit.IndexBuffer, n => MeshGlue.SetMeshIndexBuffer( n ) );
 					SetIndexRange( 0, elementCount );
 					return;
 				}
 
 				ib.SetSize( elementCount );
-				MeshGlue.SetMeshIndexBuffer( native );
+				EditNative( NativeEdit.IndexBuffer, n => MeshGlue.SetMeshIndexBuffer( n ) );
 			}
 		}
 
