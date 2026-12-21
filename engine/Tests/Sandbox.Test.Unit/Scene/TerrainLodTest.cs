@@ -37,10 +37,15 @@ public class TerrainLodTest
 	/// would let a node be drawn coarse where it visibly isn't - the spikes this LOD exists to prevent.
 	/// </summary>
 	[TestMethod]
-	public void ErrorBoundsTheFullDetailSurface()
+	[DataRow( 200, false )] // not a whole number of nodes, so edge nodes hang off the map
+	[DataRow( 33, true )] // zigzags growing to the map's edge, a texel into the edge nodes' cells
+	public void ErrorBoundsTheFullDetailSurface( int resolution, bool zigzag )
 	{
-		const int resolution = 200; // not a whole number of nodes, so edge nodes hang off the map
 		var heights = Heights( resolution );
+		if ( zigzag )
+			for ( int i = 0; i < heights.Length; i++ )
+				heights[i] = (ushort)(32000 + (i % resolution % 2 == 0 ? 900 : -900) * (i % resolution));
+
 		var tree = TerrainLodTree.Build( heights, resolution );
 		var tiles = TerrainHeightBounds.TileCounts( resolution );
 
@@ -76,7 +81,7 @@ public class TerrainLodTest
 	}
 
 	static TerrainLodSelection.View View( Vector3 camera, RectInt? dirty = null ) =>
-		new( camera, UnitsPerTexel: 50, HeightScale: 20000, HeightMargin: 0, ProjectionScale: 1000, PixelError: 1, DisplacementDistance: 0, Dirty: dirty );
+		new( camera, UnitsPerTexel: 50, HeightScale: 20000, HeightMargin: 0, Scale: Vector3.One, ProjectionScale: 1000, PixelError: 1, DisplacementDistance: 0, Dirty: dirty );
 
 	// The leaf level covering each finest tile, after checking leaves cover the map exactly once
 	static int[,] LevelsByTile( TerrainLodSelection selection, int[] tiles )
@@ -180,10 +185,11 @@ public class TerrainLodTest
 	{
 		const int resolution = 520;
 		const float unitsPerTexel = 50;
-		var heights = Heights( resolution );
+		var heights = new ushort[resolution * resolution];
+		heights[300 * resolution + 300] = 65535;
 		var selection = new TerrainLodSelection();
 		selection.Select( TerrainHeightBounds.Build( heights, resolution ), TerrainLodTree.Build( heights, resolution ), View( new Vector3( 3000, 9000, 20000 ) ) );
-		Assert.IsTrue( selection.Nodes.Count > 1 );
+		Assert.IsTrue( selection.Nodes.Any( n => n.Meshlet.Level > 1 && n.Meshlet.BlockOffset.x > 0 ), "Some nodes away from the corner are coarse" );
 
 		// As Terrain_ClipmapMeshlet was
 		static Vector2 Rings( TerrainClipmap.Meshlet m, Vector2 blockLocal, Vector2 camera )
@@ -242,6 +248,124 @@ public class TerrainLodTest
 		}
 
 		Assert.IsTrue( cliffAtFullDetail, "The cliff, 100000 units away, still has full-detail nodes" );
+	}
+
+	static int LevelAt( TerrainLodSelection selection, int x, int y )
+	{
+		foreach ( var node in selection.Nodes )
+		{
+			var corner = node.Meshlet.BlockOffset * (1 << node.Meshlet.Level);
+			int size = Cells << node.Meshlet.Level;
+			if ( x >= corner.x && y >= corner.y && x < corner.x + size && y < corner.y + size ) return node.Meshlet.Level;
+		}
+
+		Assert.Fail( $"Nothing drawn at {x},{y}" );
+		return -1;
+	}
+
+	/// <summary>
+	/// Holes are cut by the vertices, so flat ground is drawn finely around one: a coarse node's vertices all miss it, and it's
+	/// drawn solid. A hole too far away to see, or ground that's all hole, needs none of that.
+	/// </summary>
+	[TestMethod]
+	public void HolesInFlatGroundAreDrawnFinely()
+	{
+		const int resolution = 512;
+		var bounds = TerrainHeightBounds.Build( new ushort[resolution * resolution], resolution );
+		var tree = TerrainLodTree.Build( new ushort[resolution * resolution], resolution );
+		var control = new uint[resolution * resolution];
+		var hole = new CompactTerrainMaterial( 0 ) { IsHole = true }.Packed;
+		var selection = new TerrainLodSelection();
+		var above = View( new Vector3( 12800, 12800, 3000 ) );
+
+		void Fill( RectInt region, uint value )
+		{
+			for ( int y = region.Top; y < region.Bottom; y++ )
+				for ( int x = region.Left; x < region.Right; x++ )
+					control[y * resolution + x] = value;
+		}
+
+		var region = new RectInt( 261, 263, 8, 8 );
+		var none = TerrainHoles.Build( control, resolution, null, default );
+		Assert.AreEqual( 0, none.Count );
+		Fill( region, hole );
+		var holes = TerrainHoles.Build( control, resolution, none, region );
+		Assert.AreEqual( 64, holes.Count );
+		Assert.AreEqual( 0, none.Count, "The one before, which a frame may be drawing with, is left alone" );
+
+		selection.Select( bounds, tree, above, holes );
+		Assert.AreEqual( 0, LevelAt( selection, 264, 266 ) );
+		Assert.IsTrue( selection.Nodes.Any( n => n.Meshlet.Level > 1 ), "Ground away from it stays coarse" );
+
+		selection.Select( bounds, tree, View( new Vector3( 12800, 12800, 1e8f ) ), holes );
+		Assert.AreEqual( 1, selection.Nodes.Count, "Too far to see" );
+
+		Fill( region, 0 );
+		holes = TerrainHoles.Build( control, resolution, holes, region );
+		selection.Select( bounds, tree, above, holes );
+		Assert.AreEqual( 1, selection.Nodes.Count, "Filled in again" );
+
+		var all = new RectInt( 0, 0, resolution, resolution );
+		Fill( all, hole );
+		selection.Select( bounds, tree, above, TerrainHoles.Build( control, resolution, holes, all ) );
+		Assert.AreEqual( 1, selection.Nodes.Count, "Nothing but hole" );
+	}
+
+	/// <summary>
+	/// Displacement counts where the shader applies it, a square around the camera however high the camera is; and an
+	/// orthographic view's error grows with the terrain's scale.
+	/// </summary>
+	[TestMethod]
+	public void DisplacementAndScaleCountAsTheyAreDrawn()
+	{
+		const int resolution = 512;
+		var flat = new ushort[resolution * resolution];
+		var bounds = TerrainHeightBounds.Build( flat, resolution );
+		var tree = TerrainLodTree.Build( flat, resolution );
+		var selection = new TerrainLodSelection();
+
+		var map = View( new Vector3( 4000, 4000, 50000 ) ) with { HeightMargin = 40, DisplacementDistance = 3000, ProjectionScale = 0.1f, Orthographic = true };
+		selection.Select( bounds, tree, map );
+		Assert.AreEqual( 0, LevelAt( selection, 80, 80 ), "Under the camera" );
+		Assert.AreEqual( 0, LevelAt( selection, 130, 130 ), "The corner of the square" );
+		Assert.IsTrue( LevelAt( selection, 400, 400 ) > 1, "Past it" );
+
+		var hills = Heights( resolution, cliff: false, ripples: 0 );
+		int Count( float scale )
+		{
+			var view = View( new Vector3( 12800, 12800, 50000 ) ) with { Scale = new Vector3( scale ), ProjectionScale = 0.002f, Orthographic = true };
+			selection.Select( TerrainHeightBounds.Build( hills, resolution ), TerrainLodTree.Build( hills, resolution ), view );
+			return selection.Nodes.Count;
+		}
+
+		Assert.IsTrue( Count( 10 ) > Count( 1 ) );
+	}
+
+	/// <summary>
+	/// While errors aren't known, a node goes by its height range: never coarser than its error would make it, and still coarse
+	/// where the ground is flat. A shader that may move vertices anywhere isn't culled by the ground's own heights.
+	/// </summary>
+	[TestMethod]
+	public void UnknownErrorsAndShadersAreConservative()
+	{
+		const int resolution = 512;
+		var heights = Heights( resolution, ripples: 0 );
+		for ( int y = 0; y < resolution; y++ ) Array.Fill( heights, (ushort)9000, y * resolution, 128 );
+		var bounds = TerrainHeightBounds.Build( heights, resolution );
+		var tree = TerrainLodTree.Build( heights, resolution );
+		var view = View( new Vector3( 12800, 12800, 40000 ) );
+		TerrainLodSelection known = new(), stale = new();
+
+		known.Select( bounds, tree, view );
+		stale.Select( bounds, tree, view with { Stale = new RectInt( 0, 0, resolution, resolution ) } );
+		for ( int y = 0; y < resolution; y += Cells )
+			for ( int x = 0; x < resolution; x += Cells )
+				Assert.IsTrue( LevelAt( stale, x, y ) <= LevelAt( known, x, y ), $"{x},{y}" );
+		Assert.IsTrue( LevelAt( stale, 0, 0 ) > 0, "Flat ground stays coarse" );
+
+		stale.Select( bounds, tree, view with { LooseBounds = true } );
+		foreach ( var node in stale.Nodes )
+			Assert.IsTrue( node.Mins.z <= 0 && node.Maxs.z >= view.HeightScale );
 	}
 
 	/// <summary>

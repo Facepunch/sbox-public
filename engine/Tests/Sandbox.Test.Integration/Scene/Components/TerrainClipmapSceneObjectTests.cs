@@ -23,16 +23,20 @@ public class TerrainClipmapSceneObjectTests
 		var world = new SceneWorld();
 		try
 		{
+			var camera = new Vector3( 2000, 6000, 25000 );
 			var terrain = new TerrainClipmapSceneObject( world )
 			{
-				UnitsPerTexel = 48.828125f,
-				HeightScale = 20000.0f,
-				Lod = new( TerrainHeightBounds.Build( heights, resolution ), TerrainLodTree.Build( heights, resolution ) ),
+				Lod = new()
+				{
+					Bounds = TerrainHeightBounds.Build( heights, resolution ),
+					Tree = TerrainLodTree.Build( heights, resolution ),
+					UnitsPerTexel = 48.828125f,
+					HeightScale = 20000.0f,
+					Camera = camera,
+				},
 			};
 			terrain.Build( 2, 2, null );
 
-			var camera = new Vector3( 2000, 6000, 25000 );
-			terrain.UpdateClipCamera( camera );
 			var view = Frustum( camera, Rotation.From( 60, 0, 0 ) );
 			Span<int> counts = stackalloc int[2];
 			terrain.UpdateView( view, camera, counts );
@@ -66,6 +70,8 @@ public class TerrainClipmapSceneObjectTests
 				CollectionAssert.AreEqual( fine, terrain.CameraMeshlets( 0 ).ToArray(), $"The fine tier after view {i}" );
 				CollectionAssert.AreEqual( coarse, terrain.CameraMeshlets( 1 ).ToArray(), $"The coarse tier after view {i}" );
 			}
+
+			Assert.AreEqual( 7, terrain.CameraSelections, "Each view's nodes are picked once, not again after another view" );
 		}
 		finally
 		{

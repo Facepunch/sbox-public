@@ -45,6 +45,12 @@ public partial class Terrain
 		return (height / (2.0f * tanHalf), false);
 	}
 
+	// The camera nodes are picked for in shadow passes, terrain-local. The last one while there's none.
+	Vector3 _clipCameraLocal;
+
+	// How far out the scene object's shader displaces vertices
+	float _displacementFadeDist;
+
 	// What the scene object picks nodes by this frame
 	TerrainClipmapSceneObject.LodInputs GetLodInputs()
 	{
@@ -55,8 +61,32 @@ public partial class Terrain
 				displacement = MathF.Max( displacement, MathF.Abs( material?.DisplacementScale ?? 0.0f ) );
 		}
 
+		RectInt? dirty = null;
+		foreach ( var (region, _) in _unread )
+			dirty = Union( dirty, region );
+
+		var cam = ClipCamera;
+		if ( cam.IsValid() )
+			_clipCameraLocal = WorldTransform.PointToLocal( cam.WorldPosition );
+
 		var (scale, orthographic) = ProjectionScale();
-		return new( _heightBounds, _lodTree, _gpuDirty, displacement, scale, orthographic, LodPixelError );
+		return new()
+		{
+			Bounds = _heightBounds,
+			Tree = _lodTree,
+			Holes = _holes,
+			Dirty = dirty,
+			Stale = _staleErrors,
+			Transform = WorldTransform,
+			UnitsPerTexel = UnitsPerTexel,
+			HeightScale = Storage.TerrainHeight,
+			HeightMargin = displacement,
+			DisplacementDistance = _displacementFadeDist,
+			Camera = _clipCameraLocal,
+			ProjectionScale = scale,
+			Orthographic = orthographic,
+			PixelError = LodPixelError,
+		};
 	}
 
 	// World units between heightmap texels
@@ -130,11 +160,7 @@ public partial class Terrain
 
 		var material = MaterialOverride ?? Material.Load( "materials/core/terrain.vmat" );
 
-		_so = new TerrainClipmapSceneObject( Scene.SceneWorld )
-		{
-			UnitsPerTexel = UnitsPerTexel,
-			HeightScale = Storage.TerrainHeight,
-		};
+		_so = new TerrainClipmapSceneObject( Scene.SceneWorld );
 
 		// How many of the finest LOD levels carry the subdivided (displaceable) mesh
 		int displacedLevels = SubdivisionFactor > 1 ? SubdivisionLodCount : 0;
@@ -158,8 +184,6 @@ public partial class Terrain
 		_so.Attributes.SetCombo( "D_GRID", Storage?.Materials.Count == 0 );
 
 		_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
-		_so.Lod = GetLodInputs();
-
 		_so.Attributes.Set( "Terrain", TerrainBuffer );
 		_so.Attributes.Set( "TerrainMaterials", MaterialsBuffer );
 
@@ -169,9 +193,9 @@ public partial class Terrain
 		_so.Attributes.Set( "ClipMorphEndCells", 2e9f );
 
 		// Displacement fades to zero at this distance; nodes nearer count it as error, so they're fine enough to show it
-		float fadeDist = DisplacementFadeTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
-		_so.Attributes.Set( "DisplacementFadeDist", fadeDist );
-		_so.DisplacementDistance = fadeDist;
+		_displacementFadeDist = DisplacementFadeTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
+		_so.Attributes.Set( "DisplacementFadeDist", _displacementFadeDist );
+		_so.Lod = GetLodInputs();
 
 		// We want these accessible globally too, probably
 		Scene.RenderAttributes.Set( "Terrain", TerrainBuffer );
@@ -249,80 +273,85 @@ public partial class Terrain
 		TerrainBuffer.SetData( MemoryMarshal.CreateReadOnlySpan( ref gpuTerrain, 1 ) );
 
 		if ( _so.IsValid() )
-		{
-			_so.UnitsPerTexel = UnitsPerTexel;
-			_so.HeightScale = Storage.TerrainHeight;
-		}
+			_so.Lod = GetLodInputs();
 	}
 
 	// Texels from the camera that vertex displacement fades out over, at the finest subdivided level
 	const int DisplacementFadeTexels = 128;
 
-	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap. The errors are rebuilt off the main
-	// thread after an edit; until they're in, the region edited on the GPU (not read back) draws in full detail.
+	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap
 	internal TerrainHeightBounds _heightBounds;
 	internal TerrainLodTree _lodTree;
-	internal RectInt? _gpuDirty;
-	internal System.Threading.Tasks.Task<TerrainLodTree> _lodTreeBuild;
-	bool _lodTreeStale;
-	int _gpuEdits, _lodTreeBuildEdits;
 
-	/// <summary>Rebuild the height data from the CPU heightmap. The node errors are built now when <paramref name="wait"/>, else off the main thread.</summary>
-	internal void UpdateHeightData( bool wait )
+	// The errors are rebuilt off the main thread after an edit, from heights that may change under it: what it reads there is in
+	// _staleErrors, where nodes go by their height range until a build that started after the last change is in
+	internal System.Threading.Tasks.Task<TerrainLodTree> _lodTreeBuild;
+	internal RectInt? _staleErrors;
+	int _heightVersion, _lodTreeBuildVersion;
+
+	// Regions edited on the GPU and not read back, which draw in full detail
+	internal readonly List<(RectInt Region, SyncFlags Flags)> _unread = new();
+
+	/// <summary>Build the height data of new maps.</summary>
+	internal void BuildHeightData()
+	{
+		_heightBounds = TerrainHeightBounds.Build( Storage.HeightMap, Storage.Resolution );
+		_lodTree = TerrainLodTree.Build( Storage.HeightMap, Storage.Resolution );
+		_lodTreeBuild = null;
+		_staleErrors = null;
+		_unread.Clear();
+	}
+
+	/// <summary>The CPU heights changed in <paramref name="region"/> (texels, on the map).</summary>
+	internal void HeightsChanged( RectInt region )
 	{
 		// Nothing drawn yet: creating the texture maps builds it
-		if ( !wait && _heightBounds is null )
+		if ( _heightBounds is null )
 			return;
 
 		_heightBounds = TerrainHeightBounds.Build( Storage.HeightMap, Storage.Resolution );
+		_staleErrors = Union( _staleErrors, region );
+		_heightVersion++;
+		RebuildLodTree();
+	}
 
-		if ( !wait )
-		{
-			RebuildLodTree();
-			return;
-		}
-
-		// A build still running read older heights
-		_lodTreeBuild = null;
-		_lodTreeStale = false;
-		_lodTree = TerrainLodTree.Build( Storage.HeightMap, Storage.Resolution );
-		_gpuDirty = null;
+	static RectInt Union( RectInt? a, RectInt b )
+	{
+		if ( a is { } both ) b.Add( both );
+		return b;
 	}
 
 	void RebuildLodTree()
 	{
+		// ApplyLodTree starts another when this one's heights are old
 		if ( _lodTreeBuild is { IsCompleted: false } )
-		{
-			_lodTreeStale = true;
 			return;
-		}
 
 		var heights = Storage.HeightMap;
 		int resolution = Storage.Resolution;
-		_lodTreeBuildEdits = _gpuEdits;
+		_lodTreeBuildVersion = _heightVersion;
 		_lodTreeBuild = System.Threading.Tasks.Task.Run( () => TerrainLodTree.Build( heights, resolution ) );
 	}
 
-	// Take a finished error build: it covers the GPU edits read back before it started
+	// Take a finished error build
 	internal void ApplyLodTree()
 	{
 		if ( _lodTreeBuild is not { IsCompleted: true } build )
 			return;
 
 		_lodTreeBuild = null;
+		bool current = _lodTreeBuildVersion == _heightVersion;
 		if ( build.IsFaulted )
 			Log.Warning( build.Exception, "Terrain LOD errors failed to build" );
-		else if ( Storage is not null && build.Result.Source == Storage.HeightMap )
+		else if ( build.Result.Source == Storage?.HeightMap )
 		{
+			// Heights changed since it started are still in _staleErrors
 			_lodTree = build.Result;
-			if ( _gpuEdits == _lodTreeBuildEdits ) _gpuDirty = null;
+			if ( current ) _staleErrors = null;
 		}
 
-		if ( _lodTreeStale && Storage is not null )
-		{
-			_lodTreeStale = false;
+		if ( !current && Storage is not null )
 			RebuildLodTree();
-		}
 	}
 
 	/// <summary>
@@ -332,19 +361,46 @@ public partial class Terrain
 	/// </summary>
 	internal void HeightsChangedOnGpu( RectInt? region )
 	{
-		_gpuEdits++;
 		if ( region is { } r )
-		{
-			if ( _gpuDirty is { } dirty )
-			{
-				dirty.Add( r );
-				r = dirty;
-			}
-
-			_gpuDirty = r;
-		}
+			AddUnread( r, SyncFlags.Height );
 
 		RebakeNormalMap();
+	}
+
+	/// <summary>The control map was edited on the GPU in <paramref name="region"/> (texels): draw it in full detail until it's read back, for its holes.</summary>
+	internal void ControlChangedOnGpu( RectInt region ) => AddUnread( region, SyncFlags.Control );
+
+	void AddUnread( RectInt region, SyncFlags flags )
+	{
+		if ( Storage is null )
+			return;
+
+		region = ClampToResolution( region );
+		if ( region.Width <= 0 || region.Height <= 0 )
+			return;
+
+		// A stroke's dabs overlap: keep them as one
+		for ( int i = 0; i < _unread.Count; i++ )
+		{
+			var (r, f) = _unread[i];
+			if ( f != flags || r.Left > region.Right || r.Right < region.Left || r.Top > region.Bottom || r.Bottom < region.Top )
+				continue;
+
+			_unread[i] = (Union( r, region ), f);
+			return;
+		}
+
+		_unread.Add( (region, flags) );
+	}
+
+	/// <summary>The CPU has read back <paramref name="region"/> (texels, on the map).</summary>
+	internal void ReadBackFromGpu( SyncFlags flags, RectInt region )
+	{
+		_unread.RemoveAll( u => flags.HasFlag( u.Flags )
+			&& u.Region.Left >= region.Left && u.Region.Right <= region.Right && u.Region.Top >= region.Top && u.Region.Bottom <= region.Bottom );
+
+		if ( flags.HasFlag( SyncFlags.Height ) )
+			HeightsChanged( region );
 	}
 
 	/// <summary>

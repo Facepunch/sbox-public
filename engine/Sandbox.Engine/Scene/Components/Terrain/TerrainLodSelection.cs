@@ -18,10 +18,13 @@ internal sealed class TerrainLodSelection
 
 	/// <summary>
 	/// What the selection is for, in terrain-local space. <see cref="ProjectionScale"/> is the screen's height in pixels over
-	/// 2 tan(fov/2), or with <see cref="Orthographic"/> pixels per unit; <see cref="Dirty"/> is a texel region edited on the
-	/// GPU whose heights aren't known here yet.
+	/// 2 tan(fov/2), or with <see cref="Orthographic"/> pixels per unit, in world units: <see cref="Scale"/> is the terrain's.
+	/// <see cref="Dirty"/> is a texel region edited on the GPU whose heights aren't known here yet, <see cref="Stale"/> one whose
+	/// heights are but whose errors aren't. <see cref="LooseBounds"/> is for shaders that may move vertices anywhere in the
+	/// terrain's height range.
 	/// </summary>
-	public readonly record struct View( Vector3 Camera, float UnitsPerTexel, float HeightScale, float HeightMargin, float ProjectionScale, float PixelError, float DisplacementDistance, RectInt? Dirty, bool Orthographic = false );
+	public readonly record struct View( Vector3 Camera, float UnitsPerTexel, float HeightScale, float HeightMargin, Vector3 Scale, float ProjectionScale, float PixelError,
+		float DisplacementDistance, RectInt? Dirty, RectInt? Stale = null, bool Orthographic = false, bool LooseBounds = false );
 
 	/// <summary>A selected node and its local bounds.</summary>
 	public struct Node
@@ -64,7 +67,7 @@ internal sealed class TerrainLodSelection
 
 	private static ref byte State( byte[][] state, TerrainHeightBounds bounds, int level, int x, int y ) => ref state[level][y * bounds.Tiles( level ) + x];
 
-	public void Select( TerrainHeightBounds bounds, TerrainLodTree tree, in View view )
+	public void Select( TerrainHeightBounds bounds, TerrainLodTree tree, in View view, TerrainHoles holes = null )
 	{
 		Reset( bounds );
 		_leaves.Clear();
@@ -72,13 +75,14 @@ internal sealed class TerrainLodSelection
 		Nodes.Clear();
 
 		if ( tree is not null && tree.Resolution != bounds.Resolution ) tree = null;
+		if ( holes is not null && (holes.Resolution != bounds.Resolution || holes.Count == 0) ) holes = null;
 
 		// Top down: split while the node's error is visible
 		_work.Push( Key( bounds.Levels - 1, 0, 0 ) );
 		while ( _work.TryPop( out var key ) )
 		{
 			var (level, x, y) = Unpack( key );
-			if ( level > 0 && Visible( bounds, tree, view, level, x, y ) )
+			if ( level > 0 && Visible( bounds, tree, holes, view, level, x, y ) )
 			{
 				State( _state, bounds, level, x, y ) = Split;
 				PushChildren( bounds, level, x, y, toLeaves: false );
@@ -106,6 +110,13 @@ internal sealed class TerrainLodSelection
 			}
 
 			var (mins, maxs) = Box( bounds, view, level, x, y );
+			if ( view.LooseBounds )
+			{
+				float slack = 2.0f * view.UnitsPerTexel * (1 << level);
+				mins = new Vector3( mins.x - slack, mins.y - slack, MathF.Min( 0.0f, view.HeightScale ) - slack );
+				maxs = new Vector3( maxs.x + slack, maxs.y + slack, MathF.Max( 0.0f, view.HeightScale ) + slack );
+			}
+
 			Nodes.Add( new Node
 			{
 				Meshlet = new Meshlet { BlockOffset = new Vector2( x * Cells, y * Cells ), Level = level, Pad = edges | ((uint)Cells << 4) },
@@ -116,34 +127,41 @@ internal sealed class TerrainLodSelection
 	}
 
 	// Whether a node's error covers more than the allowed pixels from the camera
-	private static bool Visible( TerrainHeightBounds bounds, TerrainLodTree tree, in View view, int level, int x, int y )
+	private static bool Visible( TerrainHeightBounds bounds, TerrainLodTree tree, TerrainHoles holes, in View view, int level, int x, int y )
 	{
 		var (mins, maxs) = Box( bounds, view, level, x, y );
 
+		// A coarse surface stays within its node's heights, which bounds the error while it isn't known
 		float error;
-		if ( Dirty( view, level, x, y ) ) error = 1.0f;
-		else if ( tree is not null ) error = tree.Error( level, x, y );
-		else error = (maxs.z - mins.z) / MathF.Max( MathF.Abs( view.HeightScale ), 1e-3f );
-
-		float worldError = error * MathF.Abs( view.HeightScale );
+		if ( Overlaps( view.Dirty, level, x, y ) ) error = MathF.Abs( view.HeightScale );
+		else if ( tree is null || Overlaps( view.Stale, level, x, y ) ) error = maxs.z - mins.z - 2.0f * view.HeightMargin;
+		else error = tree.Error( level, x, y ) * MathF.Abs( view.HeightScale );
 
 		var c = view.Camera;
-		var nearest = new Vector3( Math.Clamp( c.x, mins.x, maxs.x ), Math.Clamp( c.y, mins.y, maxs.y ), Math.Clamp( c.z, mins.z, maxs.z ) );
-		float distance = MathF.Max( nearest.Distance( c ), 1e-3f );
+		var offset = new Vector3( Math.Clamp( c.x, mins.x, maxs.x ), Math.Clamp( c.y, mins.y, maxs.y ), Math.Clamp( c.z, mins.z, maxs.z ) ) - c;
 
-		// Vertex displacement is relief the heightmap doesn't have
-		if ( distance < view.DisplacementDistance ) worldError += view.HeightMargin;
+		// Vertex displacement is relief the heightmap doesn't have. It fades over a square around the camera, however high that
+		// is, snapped to two texels
+		if ( MathF.Max( MathF.Abs( offset.x ), MathF.Abs( offset.y ) ) < view.DisplacementDistance + 2.0f * view.UnitsPerTexel ) error += view.HeightMargin;
+
+		// Vertices cut holes, so a hole's edge can be off by a cell
+		float worldError = error * MathF.Abs( view.Scale.z );
+		if ( holes is not null && holes.HasEdge( level, x, y ) )
+			worldError = MathF.Max( worldError, view.UnitsPerTexel * (1 << level) * MathF.Max( MathF.Abs( view.Scale.x ), MathF.Abs( view.Scale.y ) ) );
+
+		float distance = MathF.Max( (offset * view.Scale).Length, 1e-3f );
 
 		// Orthographic: a unit spans the same pixels at any distance
 		return worldError * view.ProjectionScale > view.PixelError * (view.Orthographic ? 1.0f : distance);
 	}
 
-	private static bool Dirty( in View view, int level, int x, int y )
+	// Whether a node's vertices, or the texels beside them that they average, are in a texel region
+	private static bool Overlaps( RectInt? region, int level, int x, int y )
 	{
-		if ( view.Dirty is not { } dirty ) return false;
+		if ( region is not { } r ) return false;
 		int size = Cells << level;
 		int x0 = x * size, y0 = y * size;
-		return x0 <= dirty.Right && x0 + size >= dirty.Left && y0 <= dirty.Bottom && y0 + size >= dirty.Top;
+		return x0 <= r.Right && x0 + size >= r.Left && y0 <= r.Bottom && y0 + size >= r.Top;
 	}
 
 	/// <summary>A node's local bounds: its texels, and the heights its vertices (texel-corner averages) can reach.</summary>
@@ -154,7 +172,7 @@ internal sealed class TerrainLodSelection
 		int x1 = Math.Min( x0 + size, bounds.Resolution ), y1 = Math.Min( y0 + size, bounds.Resolution );
 
 		float low = 0.0f, high = 1.0f;
-		if ( !Dirty( view, level, x, y ) && bounds.Query( x0 - 1, y0 - 1, x1 + 1, y1 + 1, out var lo, out var hi ) )
+		if ( !Overlaps( view.Dirty, level, x, y ) && bounds.Query( x0 - 1, y0 - 1, x1 + 1, y1 + 1, out var lo, out var hi ) )
 		{
 			low = lo / 65535.0f;
 			high = hi / 65535.0f;

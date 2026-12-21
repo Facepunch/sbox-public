@@ -783,9 +783,27 @@ public class TerrainComponentTest
 		scene.ProcessDeletes();
 	}
 
+	static Terrain CreateDrawnTerrain( Scene scene )
+	{
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = CreateSmallStorage();
+		terrain.Enabled = true;
+
+		// Creating the texture maps does this, on a machine with a GPU
+		terrain.BuildHeightData();
+		return terrain;
+	}
+
+	static ushort HighestBound( Terrain terrain )
+	{
+		Assert.IsTrue( terrain._heightBounds.Query( 0, 0, 64, 64, out _, out var high ) );
+		return high;
+	}
+
 	/// <summary>
 	/// Editing heights refreshes what culling and detail go by, however the edit gets to the GPU. Left stale, raised ground is
-	/// culled while it's on screen, and a sculpted region stays at full detail for good.
+	/// culled while it's on screen, and new relief is drawn as the flat ground it was.
 	/// </summary>
 	[TestMethod]
 	[DataRow( false )]
@@ -794,47 +812,93 @@ public class TerrainComponentTest
 	{
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+		var region = new RectInt( 40, 40, 8, 8 );
 
-		var storage = CreateSmallStorage();
-		var go = scene.CreateObject();
-		var terrain = go.Components.Create<Terrain>( false );
-		terrain.Storage = storage;
-		terrain.Enabled = true;
-
-		// Creating the texture maps does this, on a machine with a GPU
-		terrain.UpdateHeightData( wait: true );
-
-		ushort High()
-		{
-			Assert.IsTrue( terrain._heightBounds.Query( 0, 0, 64, 64, out _, out var high ) );
-			return high;
-		}
-
-		Assert.IsTrue( High() < ushort.MaxValue );
+		Assert.IsTrue( HighestBound( terrain ) < ushort.MaxValue );
 		var before = terrain._lodTree.Error( 1, 1, 1 );
 
-		// Sculpted on the GPU, then read back
-		var region = new RectInt( 40, 40, 8, 8 );
-		terrain.HeightsChangedOnGpu( region );
-		Assert.AreEqual( region, terrain._gpuDirty );
-
-		storage.HeightMap[44 * 64 + 45] = ushort.MaxValue;
+		terrain.Storage.HeightMap[44 * 64 + 45] = ushort.MaxValue;
 		if ( syncWholeTexture ) terrain.SyncGPUTexture();
 		else terrain.ApplyStorageChanges( Terrain.SyncFlags.Height, region );
 
-		Assert.AreEqual( ushort.MaxValue, High(), "Culling knows the new height at once" );
-		Assert.IsNotNull( terrain._gpuDirty, "Full detail until the errors are in" );
+		Assert.AreEqual( ushort.MaxValue, HighestBound( terrain ), "Culling knows the new height at once" );
+		Assert.AreEqual( syncWholeTexture ? new RectInt( 0, 0, 64, 64 ) : region, terrain._staleErrors, "Its errors aren't known yet" );
 
 		terrain._lodTreeBuild.Wait();
 		terrain.ApplyLodTree();
-		Assert.IsNull( terrain._gpuDirty, "The errors cover the edit" );
+		Assert.IsNull( terrain._staleErrors );
 		Assert.IsTrue( terrain._lodTree.Error( 1, 1, 1 ) > before, "The spike is an error to draw coarse" );
 
 		var bounds = terrain._heightBounds;
-		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, region );
+		terrain.Storage.ControlMap[10 * 64 + 10] = new CompactTerrainMaterial( 0 ) { IsHole = true }.Packed;
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, new RectInt( 10, 10, 1, 1 ) );
 		Assert.AreSame( bounds, terrain._heightBounds, "Painting doesn't change heights" );
+		Assert.AreEqual( 1, terrain._holes.Count );
+		Assert.IsTrue( terrain._holes.HasEdge( 0, 0, 0 ) );
 
-		go.Destroy();
+		terrain.GameObject.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// A region sculpted on the GPU stays at full detail until that region is read back, whatever else is read back or built
+	/// meanwhile, and its errors stay unknown until a build that started after it was.
+	/// </summary>
+	[TestMethod]
+	public void SculptedRegionsWaitForTheirOwnReadBack()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+
+		var a = new RectInt( 0, 0, 8, 8 );
+		var b = new RectInt( 30, 30, 8, 8 );
+
+		terrain.HeightsChangedOnGpu( a );
+		terrain.HeightsChangedOnGpu( new RectInt( 4, 0, 8, 8 ) );
+		Assert.AreEqual( 1, terrain._unread.Count, "A stroke's dabs are one region" );
+		terrain.HeightsChangedOnGpu( b );
+
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, a );
+		Assert.AreEqual( 2, terrain._unread.Count, "Only part of the first stroke was read" );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Control, new RectInt( 0, 0, 64, 64 ) );
+		Assert.AreEqual( 2, terrain._unread.Count, "Heights weren't read" );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, new RectInt( 0, 0, 12, 8 ) );
+		Assert.AreEqual( (b, Terrain.SyncFlags.Height), terrain._unread.Single() );
+
+		// The first read back's build finishes having started before the second: its result is used, but not trusted there
+		var first = terrain._lodTreeBuild;
+		first.Wait();
+		if ( terrain._lodTreeBuild == first )
+		{
+			terrain.HeightsChanged( a );
+			terrain._lodTreeBuild = first;
+			terrain.ApplyLodTree();
+		}
+
+		// Builds finish until they've caught up. The unread stroke is still unread
+		while ( terrain._lodTreeBuild is { } build )
+		{
+			Assert.IsNotNull( terrain._staleErrors );
+			build.Wait();
+			terrain.ApplyLodTree();
+		}
+
+		Assert.IsNull( terrain._staleErrors );
+		Assert.AreEqual( 1, terrain._unread.Count, "No build stands in for a read back" );
+
+		// Up to the map's last row and column, though the brush goes past them
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, b );
+		terrain.HeightsChangedOnGpu( new RectInt( 60, 60, 20, 20 ) );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, new RectInt( 60, 60, 4, 4 ) );
+		Assert.AreEqual( 0, terrain._unread.Count );
+
+		terrain.ControlChangedOnGpu( b );
+		terrain.SyncGPUTexture();
+		Assert.AreEqual( 0, terrain._unread.Count, "Uploading the CPU's maps overwrites what wasn't read" );
+
+		terrain.GameObject.Destroy();
 		scene.ProcessDeletes();
 	}
 

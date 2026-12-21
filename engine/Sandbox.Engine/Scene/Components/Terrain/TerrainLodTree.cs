@@ -64,12 +64,13 @@ internal sealed class TerrainLodTree
 						for ( int cx = 0; cx <= Cells; cx++ )
 							corners[cy * side + cx] = Corner( ox + cx * coarse, oy + cy * coarse );
 
-					// The finer level's vertices against the node's triangles (split along the x0y0 - x1y1 diagonal, as the block mesh is)
+					// The finer level's vertices against the node's triangles (split along the x0y0 - x1y1 diagonal, as the block mesh is),
+					// with the first past the map's edge, which the triangles cut by it reach to
 					float missed = 0.0f;
-					for ( int b = 0; b <= Cells * 2 && oy + b * fine <= resolution; b++ )
+					for ( int b = 0; b <= Cells * 2 && oy + (b - 1) * fine < resolution; b++ )
 					{
 						int cy = b >> 1;
-						for ( int a = 0; a <= Cells * 2 && ox + a * fine <= resolution; a++ )
+						for ( int a = 0; a <= Cells * 2 && ox + (a - 1) * fine < resolution; a++ )
 						{
 							int cx = a >> 1;
 							float c00 = corners[cy * side + cx];

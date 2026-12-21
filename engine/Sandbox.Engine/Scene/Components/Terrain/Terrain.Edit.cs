@@ -21,8 +21,7 @@ public partial class Terrain
 
 
 	bool _hasHoles;
-	int[] _rowHoleCounts;
-	int _holeCount;
+	internal TerrainHoles _holes;
 
 	RectInt ClampToResolution( RectInt region )
 	{
@@ -37,31 +36,8 @@ public partial class Terrain
 
 	void UpdateHoleState( RectInt region )
 	{
-		int res = Storage.Resolution;
-
-		if ( _rowHoleCounts?.Length != res )
-		{
-			_rowHoleCounts = new int[res];
-			_holeCount = 0;
-			region = new RectInt( 0, 0, res, res );
-		}
-
-		region = ClampToResolution( region );
-
-		for ( int y = region.Top; y < region.Bottom; y++ )
-		{
-			int count = 0;
-			foreach ( var packed in Storage.ControlMap.AsSpan( y * res, res ) )
-			{
-				if ( new CompactTerrainMaterial( packed ).IsHole )
-					count++;
-			}
-
-			_holeCount += count - _rowHoleCounts[y];
-			_rowHoleCounts[y] = count;
-		}
-
-		_hasHoles = _holeCount > 0;
+		_holes = TerrainHoles.Build( Storage.ControlMap, Storage.Resolution, _holes, ClampToResolution( region ) );
+		_hasHoles = _holes.Count > 0;
 
 		if ( _so.IsValid() )
 			_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
@@ -84,14 +60,11 @@ public partial class Terrain
 
 		// Download anything from the GPU we need
 		if ( flags.HasFlag( SyncFlags.Height ) )
-		{
 			HeightMap.GetPixels( regionTuple, 0, 0, Storage.HeightMap.AsSpan(), ImageFormat.R16, regionTuple, HeightMap.Width );
-			UpdateHeightData( wait: false );
-		}
-
 		if ( flags.HasFlag( SyncFlags.Control ) )
 			ControlMap.GetPixels( regionTuple, 0, 0, Storage.ControlMap.AsSpan(), ImageFormat.R32_UINT, regionTuple, ControlMap.Width );
 
+		ReadBackFromGpu( flags, region );
 		ApplyCollisionChanges( flags, region );
 	}
 
@@ -101,11 +74,14 @@ public partial class Terrain
 	public void SyncGPUTexture()
 	{
 		UploadMaps();
-		UpdateHeightData( wait: false );
+		HeightsChanged( new RectInt( 0, 0, Storage.Resolution, Storage.Resolution ) );
 	}
 
 	void UploadMaps()
 	{
+		// Edits not read back are overwritten
+		_unread.Clear();
+
 		if ( !Graphics.IsAvailable ) return;
 
 		HeightMap.Update( new ReadOnlySpan<ushort>( Storage.HeightMap ) );
@@ -123,7 +99,7 @@ public partial class Terrain
 
 		UploadMaps();
 		if ( flags.HasFlag( SyncFlags.Height ) )
-			UpdateHeightData( wait: false );
+			HeightsChanged( region );
 
 		ApplyCollisionChanges( flags, region );
 	}

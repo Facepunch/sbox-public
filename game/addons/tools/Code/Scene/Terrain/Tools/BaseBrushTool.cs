@@ -274,9 +274,11 @@ public abstract class BaseBrushTool : EditorTool
 		// Grow the dirty region (+1 to be conservative of the floor) 
 		_dirtyRegion.Add( new RectInt( x, y, size + 1, size + 1 ) );
 
-		// Heights changed on the GPU - schedule a normal rebake for live feedback
+		// Changed on the GPU - schedule a normal rebake for live feedback, and draw it in full detail
 		if ( Mode != SculptMode.Hole )
 			terrain.InvalidateHeightMap( new RectInt( x, y, size + 1, size + 1 ) );
+		else
+			terrain.InvalidateControlMap( new RectInt( x, y, size + 1, size + 1 ) );
 	}
 
 	T[] CopyRegion<T>( T[] data, int stride, RectInt rect ) where T : unmanaged
@@ -313,9 +315,9 @@ public abstract class BaseBrushTool : EditorTool
 	{
 		// Clamp our dirty region within the bounds of the terrain
 		_dirtyRegion.Left = Math.Clamp( _dirtyRegion.Left, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution - 1 );
+		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution );
 		_dirtyRegion.Top = Math.Clamp( _dirtyRegion.Top, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution - 1 );
+		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution );
 
 		if ( Mode != SculptMode.Hole )
 		{

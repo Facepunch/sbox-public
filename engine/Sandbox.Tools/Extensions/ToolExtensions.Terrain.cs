@@ -18,4 +18,13 @@ public static partial class SandboxToolExtensions
 	{
 		terrain.HeightsChangedOnGpu( region );
 	}
+
+	/// <summary>
+	/// Call after editing the control map on the GPU. The terrain draws the edited texel region in full detail, so holes in it
+	/// show, until the edit is read back (<see cref="Terrain.SyncCPUTexture"/>).
+	/// </summary>
+	public static void InvalidateControlMap( this Terrain terrain, RectInt region )
+	{
+		terrain.ControlChangedOnGpu( region );
+	}
 }

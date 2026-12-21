@@ -78,8 +78,8 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		_heightBounds = null;
 		_lodTree = null;
 		_lodTreeBuild = null;
-		_lodTreeStale = false;
-		_gpuDirty = null;
+		_staleErrors = null;
+		_unread.Clear();
 	}
 
 	void OnTerrainChanged()
@@ -104,10 +104,6 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		}
 
 		_so.Attributes.Set( "VertexDisplacement", UseVertexDisplacement );
-
-		var cam = ClipCamera;
-		if ( cam.IsValid() )
-			_so.UpdateClipCamera( cam.WorldPosition );
 
 		if ( Storage is null )
 			return;
@@ -275,7 +271,7 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 			.Finish();
 
 		UpdateHoleState( new RectInt( 0, 0, Storage.Resolution, Storage.Resolution ) );
-		UpdateHeightData( wait: true );
+		BuildHeightData();
 		RebakeNormalMap();
 	}
 }

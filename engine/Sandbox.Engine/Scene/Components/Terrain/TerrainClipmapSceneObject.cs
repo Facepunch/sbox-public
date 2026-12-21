@@ -10,9 +10,6 @@ namespace Sandbox;
 /// </summary>
 internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 {
-	public float UnitsPerTexel;
-	public float HeightScale;
-
 	// A queued normal bake, run on the render thread before we draw so every pass this frame samples fresh data
 	public void QueueBake( CommandList bake )
 	{
@@ -54,39 +51,81 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		using ( Borealis.RedrawnEveryFrame.OneOff() ) bake.ExecuteOnRenderThread();
 	}
 
-	/// <summary>What nodes are picked by, besides the view.</summary>
-	/// <param name="Bounds">The heightmap's tile heights, which bound the nodes. Nothing draws without them.</param>
-	/// <param name="Tree">The nodes' errors. Without it nodes are judged by their height range.</param>
-	/// <param name="Dirty">A texel region edited on the GPU whose heights the CPU doesn't have yet: drawn in full detail, unculled by height.</param>
-	/// <param name="HeightMargin">How far vertex displacement can move the surface off the heightmap: node bounds grow by it, and nodes
-	/// within <see cref="DisplacementDistance"/> count it as error.</param>
-	/// <param name="ProjectionScale">The main camera's (<see cref="TerrainLodSelection.View"/>), which shadow passes pick nodes for. A camera pass uses its own view's.</param>
-	/// <param name="Orthographic">Whether the main camera is orthographic.</param>
-	/// <param name="PixelError">How many pixels of error a node may show before it's split.</param>
-	public readonly record struct LodInputs( TerrainHeightBounds Bounds, TerrainLodTree Tree = null, RectInt? Dirty = null, float HeightMargin = 0.0f,
-		float ProjectionScale = 1000.0f, bool Orthographic = false, float PixelError = 1.0f );
-
-	private LodInputs _lod;
-
-	/// <summary>Set together: the render thread may be drawing the frame before.</summary>
-	public LodInputs Lod
+	/// <summary>What nodes are picked and culled by, besides the view.</summary>
+	public readonly record struct LodInputs()
 	{
-		set { lock ( _cullLock ) _lod = value; }
+		/// <summary>The heightmap's tile heights, which bound the nodes. Nothing draws without them.</summary>
+		public TerrainHeightBounds Bounds { get; init; }
+
+		/// <summary>The nodes' errors. Without it nodes are judged by their height range.</summary>
+		public TerrainLodTree Tree { get; init; }
+
+		public TerrainHoles Holes { get; init; }
+
+		/// <summary>A texel region edited on the GPU that the CPU doesn't have yet: drawn in full detail, unculled by height.</summary>
+		public RectInt? Dirty { get; init; }
+
+		/// <summary>A texel region whose heights changed since <see cref="Tree"/> was built.</summary>
+		public RectInt? Stale { get; init; }
+
+		public Transform Transform { get; init; } = Transform.Zero;
+		public float UnitsPerTexel { get; init; }
+		public float HeightScale { get; init; }
+
+		/// <summary>How far vertex displacement can move the surface off the heightmap: node bounds grow by it, and nodes within
+		/// <see cref="DisplacementDistance"/> count it as error.</summary>
+		public float HeightMargin { get; init; }
+		public float DisplacementDistance { get; init; }
+
+		/// <summary>The main camera in terrain-local space, which shadow passes pick nodes for. A camera pass uses its own camera.</summary>
+		public Vector3 Camera { get; init; }
+
+		/// <summary>The main camera's (<see cref="TerrainLodSelection.View"/>), for shadow passes too.</summary>
+		public float ProjectionScale { get; init; } = 1000.0f;
+		public bool Orthographic { get; init; }
+
+		/// <summary>How many pixels of error a node may show before it's split.</summary>
+		public float PixelError { get; init; } = 1.0f;
 	}
 
-	public float DisplacementDistance { get; set; }
+	// What's set, and what was before the first change since the hand-over in _lodEpoch, which the frame handed over draws with:
+	// the height map and terrain buffer it reads are written once it's drawn, and its passes have to pick the same nodes
+	private LodInputs _lod = new(), _lodBefore = new();
+	private long _lodEpoch = -1;
+
+	public LodInputs Lod
+	{
+		set
+		{
+			lock ( _cullLock )
+			{
+				if ( !RenderSync.Overlapping || RenderSync.OnRenderThread )
+				{
+					_lodEpoch = -1;
+				}
+				else if ( _lodEpoch != RenderSync.Epoch )
+				{
+					_lodBefore = _lod;
+					_lodEpoch = RenderSync.Epoch;
+				}
+
+				_lod = value;
+			}
+		}
+	}
+
+	/// <summary>What the frame drawing on this thread draws with. The caller holds the cull lock.</summary>
+	internal ref readonly LodInputs Drawn =>
+		ref (_lodEpoch >= 0 && _lodEpoch == RenderSync.Epoch && RenderSync.OnRenderThread ? ref _lodBefore : ref _lod);
 
 	// The view's frustum in terrain-local space, refreshed whenever the view is culled
 	private readonly Plane[] _cullPlanes = new Plane[6];
-
-	// The main camera in terrain-local space, which shadow passes pick nodes for. A camera pass uses its own camera.
-	private Vector3 _clipCameraLocal;
 
 	// The nodes picked for a camera, and those its frustum sees
 	private sealed class CameraNodes
 	{
 		public readonly TerrainLodSelection Selection = new();
-		public (TerrainLodSelection.View View, TerrainHeightBounds Bounds, TerrainLodTree Tree)? SelectedFor;
+		public (TerrainLodSelection.View View, TerrainHeightBounds Bounds, TerrainLodTree Tree, TerrainHoles Holes)? SelectedFor;
 		public (Frustum Frustum, Transform Transform)? CulledFor;
 		public long LastUsed;
 
@@ -101,8 +140,11 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	private CameraNodes _camera;
 	private long _cameraUses;
 
+	/// <summary>How many times nodes were picked for a camera, for the tests.</summary>
+	internal int CameraSelections { get; private set; }
+
 	private readonly TerrainLodSelection _shadowSelection = new();
-	private (TerrainLodSelection.View View, TerrainHeightBounds Bounds, TerrainLodTree Tree)? _shadowSelectedFor;
+	private (TerrainLodSelection.View View, TerrainHeightBounds Bounds, TerrainLodTree Tree, TerrainHoles Holes)? _shadowSelectedFor;
 
 	// Held to draw, and to change what drawing reads: the main thread runs the next frame while the render thread draws
 	private readonly System.Threading.Lock _cullLock = new();
@@ -166,15 +208,13 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		}
 	}
 
-	internal void UpdateClipCamera( Vector3 cameraWorld )
-	{
-		var cameraLocal = Transform.PointToLocal( cameraWorld );
-		lock ( _cullLock ) _clipCameraLocal = cameraLocal;
-		Attributes.Set( "TerrainCameraLocal", new Vector2( cameraLocal.x, cameraLocal.y ) );
-	}
+	// Built-in terrain shaders keep their vertices in the nodes' bounds, and skip displacement in shadow passes. Others may not.
+	private bool HasKnownShader => _material is { anonymousShader: null } material
+		&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader";
 
-	private TerrainLodSelection.View ViewFor( Vector3 cameraLocal, float projectionScale, bool orthographic ) =>
-		new( cameraLocal, UnitsPerTexel, HeightScale, _lod.HeightMargin, projectionScale, _lod.PixelError, DisplacementDistance, _lod.Dirty, orthographic );
+	private TerrainLodSelection.View ViewFor( in LodInputs lod, Vector3 cameraLocal, float projectionScale, bool orthographic ) =>
+		new( cameraLocal, lod.UnitsPerTexel, lod.HeightScale, lod.HeightMargin, lod.Transform.Scale, projectionScale, lod.PixelError, lod.DisplacementDistance,
+			lod.Dirty, lod.Stale, orthographic, LooseBounds: _material is not null && !HasKnownShader );
 
 	private const int MinCapacity = 256;
 
@@ -227,9 +267,9 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	}
 
 	// The nodes for a view: those picked for it before, else picked now over the ones unused longest. The caller holds the cull lock.
-	private CameraNodes SelectCamera( in TerrainLodSelection.View view )
+	private CameraNodes SelectCamera( in LodInputs lod, in TerrainLodSelection.View view )
 	{
-		var key = (view, _lod.Bounds, _lod.Tree);
+		var key = (view, lod.Bounds, lod.Tree, lod.Holes);
 		var camera = _cameras[0];
 		foreach ( var c in _cameras )
 		{
@@ -245,9 +285,10 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		camera.LastUsed = ++_cameraUses;
 		if ( camera.SelectedFor != key )
 		{
-			camera.Selection.Select( _lod.Bounds, _lod.Tree, view );
+			camera.Selection.Select( lod.Bounds, lod.Tree, view, lod.Holes );
 			camera.SelectedFor = key;
 			camera.CulledFor = null;
+			CameraSelections++;
 		}
 
 		return camera;
@@ -259,24 +300,25 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	/// </summary>
 	internal Vector2 UpdateView( Frustum frustum, Vector3 cameraWorld, Span<int> counts, float? projectionScale = null, bool orthographic = false )
 	{
-		var cameraLocal = Transform.PointToLocal( cameraWorld );
-		var clipCamera = new Vector2( cameraLocal.x, cameraLocal.y );
-
 		lock ( _cullLock )
 		{
+			ref readonly var lod = ref Drawn;
+			var cameraLocal = lod.Transform.PointToLocal( cameraWorld );
+			var clipCamera = new Vector2( cameraLocal.x, cameraLocal.y );
+
 			counts.Clear();
-			if ( _lod.Bounds is null || _tiers.Length == 0 ) return clipCamera;
+			if ( lod.Bounds is null || _tiers.Length == 0 ) return clipCamera;
 
-			var camera = _camera = SelectCamera( ViewFor( cameraLocal, projectionScale ?? _lod.ProjectionScale, orthographic ) );
+			var camera = _camera = SelectCamera( lod, ViewFor( lod, cameraLocal, projectionScale ?? lod.ProjectionScale, orthographic ) );
 
-			var key = (frustum, Transform);
+			var key = (frustum, lod.Transform);
 			if ( camera.CulledFor != key )
 			{
 				var nodes = camera.Selection.Nodes;
 				Grow( ref camera.Visible[0], nodes.Count );
 				Grow( ref camera.Visible[1], nodes.Count );
 
-				TerrainLodSelection.ToLocalPlanes( frustum, Transform, _cullPlanes );
+				TerrainLodSelection.ToLocalPlanes( frustum, lod.Transform, _cullPlanes );
 				(camera.Counts[0], camera.Counts[1]) = TerrainLodSelection.Cull( nodes, _cullPlanes, _tierLevel, _density, camera.Visible[0], camera.Visible[1] );
 				camera.CulledFor = key;
 			}
@@ -313,7 +355,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		using var held = _cullLock.EnterScope();
 		if ( shadow )
 		{
-			clipCamera = new Vector2( _clipCameraLocal.x, _clipCameraLocal.y );
+			clipCamera = new Vector2( Drawn.Camera.x, Drawn.Camera.y );
 		}
 		else
 		{
@@ -331,13 +373,8 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 		if ( shadow )
 		{
-			// Built-in terrain shaders skip vertex displacement in shadow passes. Other shaders may move vertices
-			// outside the node bounds, so their shadow passes draw every node.
-			bool known = Graphics.Backend is BorealisVulkanRenderBackend && UnitsPerTexel > 0
-				&& _material is { anonymousShader: null } material
-				&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader";
-
-			DrawShadow( known ? ((BorealisVulkanRenderBackend)Graphics.Backend).Device : null );
+			// Shaders that may move vertices outside the node bounds draw every node
+			DrawShadow( HasKnownShader && Graphics.Backend is BorealisVulkanRenderBackend backend ? backend.Device : null );
 			return;
 		}
 
@@ -354,7 +391,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	{
 		// Shadow depth may be clamped. Only the clip-space side planes can rule out a caster.
 		Span<Plane> planes = stackalloc Plane[4];
-		TerrainLodSelection.ToLocalPlanes( Graphics.Frustum, Transform, planes );
+		TerrainLodSelection.ToLocalPlanes( Graphics.Frustum, Drawn.Transform, planes );
 
 		Span<int> counts = stackalloc int[2];
 		GpuBuffer<Meshlet>[] buffers = null;
@@ -395,12 +432,13 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	internal int CullShadow( ReadOnlySpan<Plane> planes, Span<int> counts )
 	{
 		counts.Clear();
-		if ( _lod.Bounds is null || _tiers.Length == 0 ) return 0;
+		ref readonly var lod = ref Drawn;
+		if ( lod.Bounds is null || _tiers.Length == 0 ) return 0;
 
-		var key = (ViewFor( _clipCameraLocal, _lod.ProjectionScale, _lod.Orthographic ), _lod.Bounds, _lod.Tree);
+		var key = (ViewFor( lod, lod.Camera, lod.ProjectionScale, lod.Orthographic ), lod.Bounds, lod.Tree, lod.Holes);
 		if ( _shadowSelectedFor != key )
 		{
-			_shadowSelection.Select( _lod.Bounds, _lod.Tree, key.Item1 );
+			_shadowSelection.Select( lod.Bounds, lod.Tree, key.Item1, lod.Holes );
 			_shadowSelectedFor = key;
 		}
 
