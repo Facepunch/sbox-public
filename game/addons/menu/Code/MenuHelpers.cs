@@ -425,16 +425,6 @@ public static class MenuHelpers
 	public static bool IsVerified( Storage.QueryItem item ) => item?.OwnerId == VerifiedOwner;
 
 	/// <summary>
-	/// A drop's waiting in <paramref name="state"/> - one to open, or this week's earned and not over yet. The rail's
-	/// and the dock's pip.
-	/// </summary>
-	public static bool RewardReady( RewardState state )
-	{
-		var window = state?.Windows.FirstOrDefault();
-		return state?.Pending is not null || (window?.IsEligible == true && (window.EndsAt == default || window.EndsAt > DateTimeOffset.UtcNow));
-	}
-
-	/// <summary>
 	/// How a ping's holding up, for its colour (the platform-ping mixin) - good, okay or bad, or unknown when there isn't
 	/// one (under 0). The server list's and the players'.
 	/// </summary>
@@ -516,20 +506,4 @@ public static class MenuHelpers
 	/// <see cref="TimeAgo(System.DateTimeOffset)"/> for a UTC <see cref="System.DateTime"/>.
 	/// </summary>
 	public static string TimeAgo( System.DateTime utc ) => TimeAgo( new System.DateTimeOffset( System.DateTime.SpecifyKind( utc, System.DateTimeKind.Utc ) ) );
-
-	/// <summary>
-	/// Opens a game's menu page, or launches it directly in VR.
-	/// </summary>
-	public static void LaunchGame( string gameIdent )
-	{
-		// alex: in VR we don't show modals properly (this needs some thought as to how we're going to do it)
-		// so for the purposes of being able to play tech jam games, we'll just launch games directly
-		if ( Application.IsVR )
-		{
-			MenuUtility.OpenGame( gameIdent, true );
-			return;
-		}
-
-		Game.Overlay.ShowGameModal( gameIdent );
-	}
 }

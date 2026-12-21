@@ -184,7 +184,7 @@ PartyDeck .party-deck-content
 
 	&.joining .head .status-icon icon
 	{
-		color: $platform-reward;
+		color: $front-success;
 	}
 
 	&.failed .head .status-icon icon
@@ -204,7 +204,7 @@ PartyDeck .party-deck-content
 		{
 			height: 100%;
 			border-radius: 999px;
-			background-image: linear-gradient( 90deg, $front-reward-deep, $platform-reward );
+			background-image: linear-gradient( 90deg, $front-success-deep, $front-success );
 			transition: width 0.3s ease-out;
 		}
 	}
