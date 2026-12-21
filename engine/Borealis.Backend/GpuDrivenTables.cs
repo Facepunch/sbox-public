@@ -952,17 +952,36 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// Cache each owner's fragment range by geometry and material records. Releasable runs use power-of-two sizes, and
 	/// the first colour request must request LODs even when depth created the records.
 	/// </summary>
-	public uint FragmentsOf<T>( object owner, uint geometry, uint vertexMaterial, uint pixelMaterial, uint flags, int count, T state, Action<T, Span<byte>> write, bool releasable = false, int indexPage = -1, Action<T> requestColorLods = null )
+	public uint FragmentsOf<T>( object owner, uint geometry, uint vertexMaterial, uint pixelMaterial, uint flags, int count, T state, Action<T, Span<byte>> write, bool releasable = false, int indexPage = -1, Action<T> requestColorLods = null, bool residentMeshes = false )
 	{
 		// Reads are lock-free across views. Owners have few keys and infrequent writes, so one writer lock suffices.
 		var key = new OwnerRecordKey( geometry, vertexMaterial, pixelMaterial, flags, indexPage );
 		var byKey = ownerFragments.GetValue( owner, static _ => new( concurrencyLevel: 1, capacity: 4 ) );
 		if ( !byKey.TryGetValue( key, out var entry ) )
 		{
-			// Written outside the lock: writing makes draw records, under the draw table's lock. Into a pooled buffer, cleared as
-			// a new one is, which the table copies: owners streamed in and out (clutter) write theirs each time the lists are made
 			var sizeClass = releasable ? SizeClass( count ) : -1;
 			var length = (releasable ? 1 << sizeClass : count) * FragmentStride;
+			// Mesh records fill every word and need no draw records. Write them straight into the page, once across views.
+			if ( residentMeshes && length >= 256 << 10 )
+			{
+				lock ( byKey )
+				{
+					if ( byKey.TryGetValue( key, out entry ) ) return entry.First;
+					lock ( releasableFragments )
+					{
+						if ( TryAllocateMeshRun( length, sizeClass, out var first, out var destination ) )
+						{
+							write( state, destination[..(count * FragmentStride)] );
+							releasableFragments[first] = new( sizeClass, key, byKey );
+							byKey[key] = new( first, false );
+							return first;
+						}
+					}
+				}
+			}
+
+			// Written outside the lock: writing makes draw records, under the draw table's lock. Into a pooled buffer, cleared as
+			// a new one is, which the table copies: owners streamed in and out (clutter) write theirs each time the lists are made
 			var rented = System.Buffers.ArrayPool<byte>.Shared.Rent( length );
 			var records = rented.AsSpan( 0, length );
 			records.Clear();
@@ -997,6 +1016,43 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Releasable runs reused and released, for the tests.</summary>
 	internal int FragmentRunsReused { get; private set; }
 	internal int FragmentRunsReleased { get; private set; }
+
+	// Dense mesh runs live on fixed pages. Streaming a new chunk must not move every other chunk's records.
+	// BatchRecord.First: page bit, 14-bit bindless slot, 17-bit record offset (see FragmentPage in gpu_driven_cull.slangh).
+	const uint MeshPage = 1u << 31;
+	const int PageShift = 17;
+	readonly Dictionary<int, BufferHandle> meshPages = new();
+	readonly Stack<uint>[] freeMeshRuns = new Stack<uint>[32];
+
+	bool TryAllocateMeshRun( int length, int sizeClass, out uint first, out Span<byte> destination )
+	{
+		var free = freeMeshRuns[sizeClass] ??= new();
+		if ( free.TryPop( out first ) )
+		{
+			FragmentRunsReused++;
+		}
+		else
+		{
+			var size = Math.Max( FragmentStride << PageShift, length );
+			var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = "Borealis resident meshes" } );
+			if ( !gpu.TryBindlessIndex( buffer, out var slot, BackendDevice.RawBufferReserve ) )
+			{
+				gpu.Destroy( buffer );
+				destination = default;
+				return false;
+			}
+
+			meshPages.Add( slot, buffer );
+			first = MeshPage | (uint)slot << PageShift;
+			for ( int at = length; at < size; at += length )
+				free.Push( first | (uint)(at / FragmentStride) );
+		}
+
+		var page = meshPages[(int)((first & ~MeshPage) >> PageShift)];
+		var offset = (int)(first & ((1u << PageShift) - 1)) * FragmentStride;
+		destination = gpu.Map( page ).Slice( offset, length );
+		return true;
+	}
 
 	uint AppendReleasable( ReadOnlySpan<byte> records, int sizeClass, OwnerRecordKey key, System.Collections.Concurrent.ConcurrentDictionary<OwnerRecordKey, FragmentEntry> cache )
 	{
@@ -1926,7 +1982,11 @@ internal sealed class GpuDrivenTables : IDisposable
 			for ( int i = 0; i < releasedFragments.Count; i++ )
 			{
 				var (released, first, sizeClass) = releasedFragments[i];
-				if ( frameNumber - released > FrameSlots ) (freeFragments[sizeClass] ??= new()).Push( first );
+				if ( frameNumber - released > FrameSlots )
+				{
+					var free = (first & MeshPage) != 0 ? freeMeshRuns : freeFragments;
+					(free[sizeClass] ??= new()).Push( first );
+				}
 				else releasedFragments[kept++] = (released, first, sizeClass);
 			}
 
@@ -2075,6 +2135,8 @@ internal sealed class GpuDrivenTables : IDisposable
 		materials.Dispose();
 		fragments.Dispose();
 		lighting.Dispose();
+		foreach ( var page in meshPages.Values ) gpu.Destroy( page );
+		meshPages.Clear();
 		lock ( pagesLock )
 		{
 			foreach ( var buffer in owned ) gpu.Destroy( buffer );
