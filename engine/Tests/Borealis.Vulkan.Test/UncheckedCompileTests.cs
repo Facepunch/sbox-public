@@ -61,8 +61,8 @@ public class UncheckedCompileTests
 		}
 
 		// Without the identity in its place, Slang's emitter refuses asDynamicUniform's marker: what Unchecked is for
-		CollectionAssert.DoesNotContain( SlangRequest.Arguments( [], new Dictionary<string, string>(), false, true ), "-validate-uniformity" );
-		CollectionAssert.Contains( SlangRequest.Arguments( [], new Dictionary<string, string>(), false, true, validateUniformity: true ), "-validate-uniformity" );
+		CollectionAssert.DoesNotContain( SlangRequest.Arguments( [], new Dictionary<string, string>(), false ), "-validate-uniformity" );
+		CollectionAssert.Contains( SlangRequest.Arguments( [], new Dictionary<string, string>(), false, validateUniformity: true ), "-validate-uniformity" );
 		StringAssert.StartsWith( SlangCompiler.Unchecked( "x" ), "#ifndef asDynamicUniform\n#define asDynamicUniform( x ) ( x )" );
 	}
 

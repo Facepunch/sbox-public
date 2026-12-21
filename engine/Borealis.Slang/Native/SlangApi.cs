@@ -201,6 +201,8 @@ internal static unsafe class SlangApi
 			if ( setPurge ) Environment.SetEnvironmentVariable( PurgeDelay, "0" );
 			try
 			{
+				// Slang loads its SPIR-V backend by name. An older Vulkan SDK on PATH may lack -Xspirv-opt.
+				if ( OperatingSystem.IsWindows() ) NativeLibrary.Load( Path.Combine( directory, "slang-glslang.dll" ) );
 				handle = NativeLibrary.Load( path );
 				LoadExports( handle );
 				library = handle;

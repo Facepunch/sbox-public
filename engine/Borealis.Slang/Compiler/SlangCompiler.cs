@@ -21,14 +21,11 @@ public enum CompilePhase
 	/// <summary>A surface's material struct, reflected.</summary>
 	Reflect,
 
-	/// <summary>One stage's request: Slang, the optimizer and reflection.</summary>
+	/// <summary>One stage's request: Slang and reflection.</summary>
 	Stage,
 
-	/// <summary>Slang compiling a request.</summary>
+	/// <summary>Slang compiling and optimizing a request.</summary>
 	Slang,
-
-	/// <summary>The SPIR-V optimizer.</summary>
-	Optimize,
 
 	/// <summary>Reading a stage's bindings and inputs.</summary>
 	Describe,
@@ -178,10 +175,10 @@ public sealed partial class SlangCompiler
 	/// defines and passes, the generated instance and GPU-driven files, the source rewrites, reflection. A change to the
 	/// generated text alone fails <c>GeneratedCodeNeedsAVersion</c> until <see cref="GeneratedFingerprint"/> is updated here too.
 	/// </summary>
-	public const int Version = 43;
+	public const int Version = 44;
 
 	/// <summary>The <see cref="Fingerprint"/> of the generated code <see cref="Version"/> was raised for.</summary>
-	internal const string GeneratedFingerprint = "1CCC8D1A34E59BB4";
+	internal const string GeneratedFingerprint = "F836C6AC4164B624";
 
 	/// <summary>
 	/// A hash of what the compiler generates for fixed inputs (the Slang command lines, instance and GPU-driven files and
@@ -198,7 +195,7 @@ public sealed partial class SlangCompiler
 				var defines = Defines( stage );
 				foreach ( var (name, value) in set ?? [] ) defines[name] = value;
 				// Validation does not affect the generated code, so both modes share a fingerprint.
-				text.AppendJoin( ' ', SlangRequest.Arguments( ["include"], defines, stage == StageKind.Vertex, true, validateUniformity: true ) ).Append( '\n' );
+				text.AppendJoin( ' ', SlangRequest.Arguments( ["include"], defines, stage == StageKind.Vertex, validateUniformity: true ) ).Append( '\n' );
 			}
 		}
 
@@ -630,7 +627,7 @@ public sealed partial class SlangCompiler
 		// Package includes take precedence over other mounted content. Legacy includes are searched last.
 		List<string> paths = [.. extraSearchPaths, .. WithPackage( searchPaths, packageFolders )];
 		if ( legacy && legacyFolder is not null ) paths.Add( legacyFolder );
-		var request = new SlangRequest( slangDirectory, paths, defines, stage == StageKind.Vertex, SpirvOptimizer.Available( slangDirectory ), path =>
+		var request = new SlangRequest( slangDirectory, paths, defines, stage == StageKind.Vertex, path =>
 		{
 			var file = Source( path );
 			read?.Add( path, file.Text );
@@ -1054,7 +1051,6 @@ public sealed partial class SlangCompiler
 		request.Compile( path );
 
 		var spirv = request.Code() ?? throw new ShaderCompileException( path, $"{entry}: Slang returned no code. {request.Diagnostics}" );
-		using ( Zone( CompilePhase.Optimize ) ) spirv = SpirvOptimizer.Optimize( slangDirectory, spirv, out _ );
 
 		// The pixel stage's own resources go in set 1, as vfx puts them, so the two stages' bindings never collide
 		if ( stage == StageKind.Pixel ) spirv = Spirv.MoveSet( spirv, 0, 1 );
