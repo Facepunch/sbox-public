@@ -200,6 +200,199 @@ public class WorkTests
 		}
 	}
 
+	/// <summary>Streaming a few more objects must not double every large transform buffer.</summary>
+	[TestMethod]
+	public void LargeTransformBuffersFollowDemand()
+	{
+		using var transforms = new TransformBuffer();
+		using var context = RenderHost.Current.Device.CreateContext();
+		var world = Boxes( TestMesh( false ), 2 );
+		const int count = 40000;
+
+		void Frame( int extra )
+		{
+			transforms.Clear();
+			transforms.KeptRunFor( 0, world.Objects[0], count, 1, out var write );
+			if ( write )
+				for ( int i = 0; i < count; i++ ) transforms.WriteKept( i, Matrix.Identity, Color.White );
+			for ( int i = 0; i < extra; i++ ) transforms.Add( Matrix.Identity, Color.White );
+			context.Begin();
+			transforms.Upload( context );
+			context.End();
+		}
+
+		for ( int i = 0; i < 5; i++ ) Frame( 0 );
+		transforms.KeptSlotFor( 1, (MeshObject)world.Objects[1], Matrix.Identity, 1 );
+		Frame( 0 );
+		Assert.IsTrue( transforms.FrameBase < count + 1024 );
+		for ( int i = 0; i < 3; i++ ) Frame( count );
+		Assert.IsTrue( transforms.Current.ElementCount >= count * 2 );
+		for ( int i = 0; i < 96; i++ ) Frame( 0 );
+		for ( int i = 0; i < 3; i++ )
+		{
+			Frame( 0 );
+			Assert.IsTrue( transforms.Current.ElementCount < count * 1.15 );
+			var entries = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, TransformBuffer.Entry>( ((HeadlessBuffer)transforms.Current.Resource).Contents );
+			Assert.AreEqual( 1f, entries[count - 1].Alpha );
+		}
+	}
+
+	static void UploadTransforms( TransformBuffer transforms )
+	{
+		using var context = RenderHost.Current.Device.CreateContext();
+		context.Begin();
+		transforms.Upload( context );
+		context.End();
+	}
+
+	static TransformBuffer.Entry Uploaded( TransformBuffer transforms, int slot ) =>
+		System.Runtime.InteropServices.MemoryMarshal.Cast<byte, TransformBuffer.Entry>( ((HeadlessBuffer)transforms.Current.Resource).Contents )[slot];
+
+	static void MakeLargeRun( TransformBuffer transforms )
+	{
+		var owner = transforms.World.Objects[0];
+		const int count = 20000;
+		transforms.Clear();
+		Assert.AreEqual( -1, transforms.KeptRunFor( 0, owner, count, 1, out _ ) );
+		transforms.Clear();
+		Assert.AreEqual( 0, transforms.KeptRunFor( 0, owner, count, 1, out var write ) );
+		Assert.IsTrue( write );
+		for ( int i = 0; i < count; i++ ) transforms.WriteKept( i, Matrix.Identity, Color.White );
+	}
+
+	[TestMethod]
+	public void LargeTransformsReuseOneBufferUntilMotionNeedsHistory()
+	{
+		using var transforms = new TransformBuffer { World = Boxes( TestMesh( false ), 1 ) };
+		MakeLargeRun( transforms );
+		UploadTransforms( transforms );
+		var buffer = transforms.Current;
+		for ( int i = 1; i <= 4; i++ )
+		{
+			transforms.Clear();
+			transforms.WriteKept( i, Matrix.Identity, Color.Red );
+			UploadTransforms( transforms );
+			Assert.AreSame( buffer, transforms.Current );
+			Assert.AreEqual( 1, transforms.KeptUploaded );
+			Assert.AreEqual( TransformBuffer.PackRgb888( Color.Red ), Uploaded( transforms, i ).TintRgb888 );
+		}
+
+		transforms.TracksSkins = true;
+		for ( int i = 0; i < 4; i++ )
+		{
+			var previous = transforms.Current;
+			transforms.Clear();
+			transforms.WriteKept( 101 + i, Matrix.Identity, Color.Blue );
+			UploadTransforms( transforms );
+			Assert.AreSame( previous, transforms.Previous );
+			Assert.AreNotSame( previous, transforms.Current );
+			Assert.AreEqual( TransformBuffer.PackRgb888( Color.Blue ), Uploaded( transforms, 101 ).TintRgb888 );
+		}
+
+		transforms.TracksSkins = false;
+		transforms.Clear();
+		transforms.WriteKept( 500, Matrix.Identity, Color.Red );
+		UploadTransforms( transforms );
+		transforms.Abandon();
+		transforms.Clear();
+		UploadTransforms( transforms );
+		Assert.AreEqual( transforms.KeptCapacity, transforms.KeptUploaded );
+	}
+
+	[TestMethod]
+	public void OversizedChildTailGrowsTheParentOnceAndKeepsItsRoom()
+	{
+		var world = Boxes( TestMesh( false ), 1 );
+		using var parent = new TransformBuffer { World = world };
+		using var child = new TransformBuffer { World = world };
+		MakeLargeRun( parent );
+		UploadTransforms( parent );
+		var original = parent.Current.ElementCount;
+		for ( int frame = 0; frame < 36; frame++ )
+		{
+			Assert.IsTrue( parent.CanLendTo( child ) );
+			child.Clear( parent );
+			for ( int i = 0; i < original; i++ ) child.Add( Matrix.Identity, Color.Blue );
+			UploadTransforms( child );
+			if ( frame == 0 )
+			{
+				Assert.AreNotSame( parent.Current, child.Current );
+				Assert.AreEqual( parent.KeptCapacity, child.KeptUploaded );
+			}
+			else
+			{
+				Assert.AreSame( parent.Current, child.Current );
+				Assert.AreEqual( 0, child.KeptUploaded );
+				Assert.AreEqual( parent.FrameBase, child.FrameBase );
+			}
+
+			parent.Clear();
+			UploadTransforms( parent );
+		}
+
+		for ( int i = 0; i < 32; i++ )
+		{
+			parent.Clear();
+			UploadTransforms( parent );
+		}
+		Assert.AreEqual( original, parent.Current.ElementCount, "release the spare tail after the child stops drawing" );
+	}
+
+	[TestMethod]
+	public void NestedTransformsShareOnlyMatchingRunsAndUseDisjointTails()
+	{
+		var world = Boxes( TestMesh( false ), 2 );
+		using var parent = new TransformBuffer { World = world };
+		using var first = new TransformBuffer { World = world };
+		using var second = new TransformBuffer { World = world };
+		MakeLargeRun( parent );
+		var own = parent.Add( Matrix.Identity, Color.Red );
+		UploadTransforms( parent );
+		Assert.IsTrue( parent.CanLendTo( first ) );
+		first.Clear( parent );
+		Assert.AreEqual( 0, first.KeptRunFor( 0, world.Objects[0], 20000, 1, out var write ) );
+		Assert.IsFalse( write );
+		Assert.AreEqual( -1, first.KeptRunFor( 0, world.Objects[0], 20000, 2, out _ ) );
+		Assert.AreEqual( -1, first.KeptRunFor( 0, world.Objects[0], 19999, 1, out _ ) );
+		Assert.AreEqual( -1, first.KeptRunFor( 0, world.Objects[1], 20000, 1, out _ ) );
+		var a = first.Add( Matrix.Identity, Color.Blue );
+		UploadTransforms( first );
+		Assert.AreSame( parent.Current, first.Current );
+		Assert.AreEqual( 0, first.KeptUploaded );
+		Assert.IsFalse( first.CanLendTo( second ) );
+
+		second.Clear( parent );
+		var b = second.Add( Matrix.Identity, Color.White );
+		UploadTransforms( second );
+		Assert.AreSame( parent.Current, second.Current );
+		Assert.IsTrue( own < a && a < b );
+		Assert.AreEqual( TransformBuffer.PackRgb888( Color.Red ), Uploaded( parent, own ).TintRgb888 );
+		Assert.AreEqual( TransformBuffer.PackRgb888( Color.Blue ), Uploaded( parent, a ).TintRgb888 );
+		Assert.AreEqual( TransformBuffer.PackRgb888( Color.White ), Uploaded( parent, b ).TintRgb888 );
+
+		second.Clear( parent );
+		while ( second.FrameBase + second.Count <= parent.Current.ElementCount ) second.Add( Matrix.Identity, Color.Blue );
+		UploadTransforms( second );
+		Assert.AreNotSame( parent.Current, second.Current );
+		Assert.AreEqual( TransformBuffer.PackRgb888( Color.White ), Uploaded( second, 10000 ).TintRgb888 );
+		Assert.AreEqual( TransformBuffer.PackRgb888( Color.Blue ), Uploaded( second, parent.Current.ElementCount ).TintRgb888 );
+
+		var layout = first.BorrowedLayout;
+		parent.Clear();
+		Assert.AreEqual( layout, first.BorrowedLayout );
+		parent.KeptRunFor( 0, world.Objects[0], 19999, 2, out _ );
+		Assert.AreNotEqual( layout, first.BorrowedLayout, "resizing frees the slots the child cached" );
+
+		first.TracksSkins = true;
+		Assert.IsFalse( parent.CanLendTo( first ) );
+		first.Clear();
+		UploadTransforms( first );
+		Assert.IsNull( first.Previous, "a borrowed buffer cannot supply motion history" );
+		first.TracksSkins = false;
+		first.World = new RenderWorld();
+		Assert.IsFalse( parent.CanLendTo( first ) );
+	}
+
 	/// <summary>
 	/// A rigid mesh's transform entry is kept: written when the object moves or changes tint and not otherwise, and uploaded
 	/// into each of the buffers frames in flight read once it's written, so what the buffer a frame draws with holds stays what

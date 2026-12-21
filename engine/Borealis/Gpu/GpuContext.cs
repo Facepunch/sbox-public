@@ -385,8 +385,11 @@ internal abstract class GpuContext : IDisposable
 		public readonly int LodCount;
 		public readonly float[] SwitchDistances;
 
-		/// <summary>Per LOD and draw: what names its visibility, the same in every view and pass, and its records when tinted.</summary>
+		/// <summary>Per LOD and draw keys for tinted records and for visibility without a shared placement.</summary>
 		public readonly object[][] VisibilityKeys;
+
+		/// <summary>Immutable instance order shared by views. Transform slots and tinted records stay local to this group.</summary>
+		public InstancedMeshObject.Placement Placement;
 
 		/// <summary>
 		/// A model with draw tints: each mesh's slot is the first of a kept run of an entry per draw of every LOD, a LOD's

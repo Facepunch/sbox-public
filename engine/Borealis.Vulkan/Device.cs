@@ -991,7 +991,7 @@ public sealed unsafe partial class Device : IDisposable
 		foreach ( var heap in budgets[..count] )
 		{
 			var kind = heap.DeviceLocal ? "device local" : "host";
-			var ours = $"; Borealis.Vulkan {heap.Reserved >> 20} MiB reserved, {heap.Used >> 20} used, {heap.Stranded >> 20} stranded, {heap.HostVisible >> 20} host-visible, {heap.Mapped >> 20} mapped";
+			var ours = $"; Borealis.Vulkan {heap.Reserved >> 20} MiB reserved, {heap.Used >> 20} used, {heap.CachedEmpty >> 20} in empty spares, {heap.LiveSlack >> 20} free in live blocks, {heap.HostVisible >> 20} host-visible, {heap.Mapped >> 20} mapped";
 			heaps.Add( memoryBudget
 				? $"{kind}: process {heap.Usage >> 20} MiB, budget {heap.Budget >> 20} of {heap.Size >> 20} MiB ({(heap.Size - heap.Budget) >> 20} MiB elsewhere{(heap.DeviceLocal && Allocator.BudgetLimit > 0 ? " or capped" : "")}){ours}"
 				: $"{kind}: heap {heap.Size >> 20} MiB{ours}" );

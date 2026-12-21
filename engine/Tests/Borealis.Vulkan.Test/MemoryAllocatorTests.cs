@@ -370,10 +370,19 @@ public class MemoryAllocatorTests : GpuTest
 		Assert.AreEqual( (long)requirements.size, heap.Used );
 		Assert.AreEqual( (long)allocator.BlockSize, heap.Usage, "usage moves with what's reserved between reads" );
 		Assert.AreEqual( (long)(allocator.BlockSize - requirements.size), heap.Stranded );
+		Assert.AreEqual( heap.Stranded, heap.LiveSlack );
+		Assert.AreEqual( 0L, heap.CachedEmpty );
 
 		allocator.Free( allocation );
 		allocator.GetHeaps( heaps );
 		Assert.AreEqual( 0, heaps[heap.Index].Used );
+		Assert.AreEqual( heap.Reserved, heaps[heap.Index].CachedEmpty );
+		Assert.AreEqual( 0L, heaps[heap.Index].LiveSlack );
+
+		var reused = allocator.Allocate( requirements, MemoryLocation.Device, image: true );
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( heap, heaps[heap.Index] );
+		allocator.Free( reused );
 	}
 
 	/// <summary>
@@ -1003,6 +1012,26 @@ public class MemoryAllocatorTests : GpuTest
 		foreach ( var allocation in pages.Concat( others ) ) allocator.Free( allocation );
 	}
 
+	/// <summary>Vertex and index pages share small blocks. The last index page mustn't hold a 16 MiB block open.</summary>
+	[TestMethod]
+	public void GeometryPageBlocksStaySmall()
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { MakeBlocksAhead = false };
+		var pages = new List<Allocation>();
+		foreach ( var kib in new ulong[] { 256, 512, 1024, 4096, 2048, 4096, 4096 } )
+		{
+			var requirements = new VkMemoryRequirements { size = kib << 10, alignment = 256, memoryTypeBits = ~0u };
+			var page = allocator.Allocate( requirements, MemoryLocation.Device, image: false, content: true );
+			Assert.IsFalse( page.Block.Dedicated );
+			Assert.IsTrue( page.Block.Size <= MemoryAllocator.PageBlockSize );
+			pages.Add( page );
+		}
+
+		Assert.AreEqual( 18ul << 20, allocator.Reserved );
+		Assert.AreEqual( 5L, allocator.DriverAllocations );
+		foreach ( var page in pages ) allocator.Free( page );
+	}
+
 	/// <summary>
 	/// Spare upload pages leave a block (<see cref="MemoryAllocator.PagesMayMove"/>) when it holds nothing but pages, is at
 	/// most a quarter full, and the kind's other blocks have room for them.
@@ -1169,10 +1198,18 @@ public class MemoryAllocatorTests : GpuTest
 		var block = texture.Block;
 		allocator.Free( texture );
 		Assert.AreEqual( big.size, allocator.Reserved, "kept as a spare" );
+		var heap = (int)allocator.MemoryProperties.Type( block.TypeIndex ).heapIndex;
+		Span<MemoryHeapBudget> heaps = stackalloc MemoryHeapBudget[16];
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( (long)big.size, heaps[heap].CachedEmpty );
+		Assert.AreEqual( 0L, heaps[heap].LiveSlack );
 
 		var made = allocator.DriverAllocations;
 		var again = allocator.Allocate( big with { size = big.size - big.size / 32 }, MemoryLocation.Device, image: true, content: true );
 		Assert.AreSame( block, again.Block, "a slightly smaller image takes it" );
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( 0L, heaps[heap].CachedEmpty );
+		Assert.AreEqual( (long)(big.size / 32), heaps[heap].LiveSlack );
 		Assert.AreEqual( made, allocator.DriverAllocations, "without the driver" );
 		Assert.AreEqual( 1, allocator.ImageAllocationsReused );
 		allocator.Free( again );
@@ -1191,6 +1228,9 @@ public class MemoryAllocatorTests : GpuTest
 		allocator.Trim( 1 );
 		allocator.Trim( 2 + MemoryAllocator.SpareFrames );
 		Assert.AreEqual( 0ul, allocator.Reserved, "trimmed like any spare" );
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( 0L, heaps[heap].CachedEmpty );
+		Assert.AreEqual( 0L, heaps[heap].LiveSlack );
 	}
 
 	/// <summary>

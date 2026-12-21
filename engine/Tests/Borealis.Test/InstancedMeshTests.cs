@@ -41,7 +41,7 @@ public class InstancedMeshTests
 		return obj;
 	}
 
-	static IDisposable ResidentMeshes( bool on )
+	internal static IDisposable ResidentMeshes( bool on )
 	{
 		var device = HeadlessRenderHost.Headless;
 		(device.ResidentAggregates, device.ResidentMeshes) = (on, on);

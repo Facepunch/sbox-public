@@ -52,8 +52,7 @@ public sealed partial class RenderSystem
 		if ( collectedResident )
 		{
 			using var resident = Zones.CollectResident.Start();
-			transforms.World = world;
-			transforms.Clear();
+			BeginTransforms( world );
 			mainPass.ResidentHolds = aggregates.CollectHolds( world, mainPass, transforms );
 			mainPass.TreeKept = aggregates.CollectTreeKept( world, mainPass );
 		}

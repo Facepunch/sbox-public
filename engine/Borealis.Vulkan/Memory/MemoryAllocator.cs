@@ -662,7 +662,9 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 				System.Threading.Monitor.Wait( allocationLock, 50 );
 			}
 
-			freshSize = large ? LargeBlockSize : NextBlockSize( type, image, content, fallback, size + alignment, image && !content ? AlignUp( size, alignment ) : 0 );
+			// A full geometry page starts at offset zero in its new block, already aligned.
+			var fits = content && !image ? size : size + alignment;
+			freshSize = large ? LargeBlockSize : NextBlockSize( type, image, content, fallback, fits, image && !content ? AlignUp( size, alignment ) : 0 );
 			if ( !ExistingBlocksOnly ) makingNow.Add( key );
 		}
 
@@ -849,7 +851,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// </summary>
 	public bool GrowBlocks { get; init; } = true;
 
-	/// <summary>Growth limit for shared upload-page blocks. Smaller blocks can drain as demand for pages falls.</summary>
+	/// <summary>Growth limit for shared upload and geometry pages. Content buffers can't be relocated out of a part-used block.</summary>
 	public const ulong PageBlockSize = 4ul << 20;
 
 	/// <summary>The first small block of a kind (<see cref="GrowBlocks"/>).</summary>
@@ -885,7 +887,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 		var flags = properties.Type( type ).propertyFlags;
 		var readback = (flags & Vk.MemoryHostCached) != 0 && (flags & Vk.MemoryDeviceLocal) == 0;
-		var most = !image && content && (flags & Vk.MemoryHostVisible) != 0 ? PageBlockSize : blockSize;
+		var most = !image && content ? PageBlockSize : blockSize;
 		var next = largest == 0 ? (readback ? FirstReadbackBlockSize : FirstBlockSize) : Math.Min( largest * 2, most );
 		while ( next < fits && next < most ) next *= 2;
 		return Math.Max( Math.Min( next, most ), Math.Min( fits, blockSize ) );

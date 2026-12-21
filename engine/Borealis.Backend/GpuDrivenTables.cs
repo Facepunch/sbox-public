@@ -171,7 +171,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		this.gpu = gpu;
 		FrameSlots = Math.Max( 3, gpu.FramesInFlight + 1 );
 		uploads = new( FrameSlots );
-		cullRegions = new( FrameSlots );
+		cullRegions = new( 1 );
 		geometry = new Table( this, gpu, "Borealis GPU-driven geometry", 1 << 20 );
 		draws = new Table( this, gpu, "Borealis GPU-driven draws", 1 << 20 );
 		materials = new Table( this, gpu, "Borealis GPU-driven materials", 1 << 20 );
@@ -949,7 +949,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	readonly ConditionalWeakTable<object, System.Collections.Concurrent.ConcurrentDictionary<OwnerRecordKey, FragmentEntry>> ownerFragments = new();
 
 	/// <summary>
-	/// Cache each owner's fragment range by geometry and material records. Releasable runs use power-of-two sizes, and
+	/// Cache each owner's fragment range by geometry and material records. Releasable runs round up to reusable sizes, and
 	/// the first colour request must request LODs even when depth created the records.
 	/// </summary>
 	public uint FragmentsOf<T>( object owner, uint geometry, uint vertexMaterial, uint pixelMaterial, uint flags, int count, T state, Action<T, Span<byte>> write, bool releasable = false, int indexPage = -1, Action<T> requestColorLods = null )
@@ -962,7 +962,7 @@ internal sealed class GpuDrivenTables : IDisposable
 			// Written outside the lock: writing makes draw records, under the draw table's lock. Into a pooled buffer, cleared as
 			// a new one is, which the table copies: owners streamed in and out (clutter) write theirs each time the lists are made
 			var sizeClass = releasable ? SizeClass( count ) : -1;
-			var length = (releasable ? 1 << sizeClass : count) * FragmentStride;
+			var length = (releasable ? sizeClass : count) * FragmentStride;
 			var rented = System.Buffers.ArrayPool<byte>.Shared.Rent( length );
 			var records = rented.AsSpan( 0, length );
 			records.Clear();
@@ -982,11 +982,16 @@ internal sealed class GpuDrivenTables : IDisposable
 		return entry.First;
 	}
 
-	/// <summary>Size classes of releasable fragment runs: <c>1 &lt;&lt; class</c> records each.</summary>
-	static int SizeClass( int count ) => count <= 1 ? 0 : 32 - System.Numerics.BitOperations.LeadingZeroCount( (uint)count - 1 );
+	/// <summary>Capacity in records. Keep small runs interchangeable and use four sizes per doubling above 16.</summary>
+	static int SizeClass( int count )
+	{
+		if ( count <= 16 ) return (int)BitOperations.RoundUpToPowerOf2( (uint)Math.Max( count, 1 ) );
+		var step = 1 << (BitOperations.Log2( (uint)(count - 1) ) - 2);
+		return (count + step - 1) & -step;
+	}
 
 	/// <summary>Released runs that no frame can read any more, by size class; and live releasable runs, by first record.</summary>
-	readonly Stack<uint>[] freeFragments = new Stack<uint>[32];
+	readonly Dictionary<int, Stack<uint>> freeFragments = new();
 	readonly record struct FragmentRun( int SizeClass, OwnerRecordKey Key, System.Collections.Concurrent.ConcurrentDictionary<OwnerRecordKey, FragmentEntry> Cache );
 	readonly Dictionary<uint, FragmentRun> releasableFragments = new();
 
@@ -1002,9 +1007,8 @@ internal sealed class GpuDrivenTables : IDisposable
 	{
 		lock ( releasableFragments )
 		{
-			if ( freeFragments[sizeClass] is { Count: > 0 } free )
+			if ( freeFragments.TryGetValue( sizeClass, out var free ) && free.TryPop( out var reused ) )
 			{
-				var reused = free.Pop();
 				fragments.Write( reused * FragmentStride, records );
 				releasableFragments[reused] = new( sizeClass, key, cache );
 				FragmentRunsReused++;
@@ -1058,7 +1062,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	public const long FrameMeshVisibilityBits = 1L << 25;
 
 	/// <summary>
-	/// Start owner masks small because each view allocates the full capacity. Double on demand up to
+	/// Start owner masks small because each view allocates the full capacity. Grow on demand up to
 	/// <see cref="FrameVisibilityBitBase"/>.
 	/// </summary>
 	public const long FirstOwnerVisibilityBits = 1L << 25;
@@ -1082,6 +1086,54 @@ internal sealed class GpuDrivenTables : IDisposable
 
 	readonly ConditionalWeakTable<object, VisibilityRun> visibilityOwners = new();
 
+	// The same placement can have different transform slots in a reflection or refraction view.
+	// Only share the addresses. Each view still has its own stamps, vertex mask and LOD history.
+	sealed class PlacementVisibility( GpuContext.ResidentMeshes meshes )
+	{
+		public readonly object[][] Keys = meshes.VisibilityKeys.Select( draws => Array.ConvertAll( draws, _ => new object() ) ).ToArray();
+		public int Users;
+	}
+
+	readonly ConditionalWeakTable<InstancedMeshObject.Placement, PlacementVisibility> placementVisibility = new();
+	readonly ConditionalWeakTable<GpuContext.ResidentMeshes, PlacementVisibility> visibilityGroups = new();
+
+	internal object VisibilityKey( GpuContext.ResidentMeshes meshes, int lod, int draw )
+	{
+		if ( meshes.Placement is not { } placement ) return meshes.VisibilityKeys[lod][draw];
+		if ( visibilityGroups.TryGetValue( meshes, out var group ) ) return group.Keys[lod][draw];
+
+		lock ( visibilityOwners )
+		{
+			if ( !visibilityGroups.TryGetValue( meshes, out group ) )
+			{
+				if ( !placementVisibility.TryGetValue( placement, out group ) )
+				{
+					group = new PlacementVisibility( meshes );
+					placementVisibility.Add( placement, group );
+				}
+				group.Users++;
+				visibilityGroups.Add( meshes, group );
+			}
+			return group.Keys[lod][draw];
+		}
+	}
+
+	internal void ReleasePlacementVisibility( GpuContext.ResidentMeshes meshes )
+	{
+		if ( meshes.Placement is null ) return;
+		lock ( visibilityOwners )
+		{
+			if ( !visibilityGroups.TryGetValue( meshes, out var group ) ) return;
+			visibilityGroups.Remove( meshes );
+			if ( --group.Users != 0 ) return;
+			placementVisibility.Remove( meshes.Placement );
+			foreach ( var draws in group.Keys )
+			{
+				foreach ( var key in draws ) ReleaseVisibility( key );
+			}
+		}
+	}
+
 	/// <summary>Stamps below <see cref="FrameVisibilityFragmentBase"/> and words of vertex bits below <see cref="FrameVisibilityBitBase"/>, which owners' runs take.</summary>
 	readonly RangeAllocator visibilityStamps = new( FrameVisibilityFragmentBase ), visibilityWords = new( FrameVisibilityBitBase / 32 );
 
@@ -1093,8 +1145,10 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Moves when released runs are free again: an owner that found no room looks again in the next.</summary>
 	int visibilityGeneration;
 
-	/// <summary>The vertex bits owners may take now (<see cref="FirstOwnerVisibilityBits"/>), and how many more those that found no room since the last frame asked for. Under the owners' lock.</summary>
-	long ownerVisibilityBits = FirstOwnerVisibilityBits, visibilityShort;
+	// Under the owners' lock. Requests that fit the stamp table individually may not fit together.
+	long ownerVisibilityBits = FirstOwnerVisibilityBits;
+	readonly List<(int Fragments, long Words)> visibilityShort = new();
+	readonly RangeAllocator projectedStamps = new( FrameVisibilityFragmentBase );
 
 	/// <summary>Disabling growth gives owners the full visibility range from the first frame.</summary>
 	internal bool GrowVisibility
@@ -1155,10 +1209,10 @@ internal sealed class GpuDrivenTables : IDisposable
 	internal int VisibilityNoRoom { get; private set; }
 
 	/// <summary>
-	/// Stable owner stamp and vertex-bit offsets let prepass and forward identify the same fragments across buckets. A
-	/// failed allocation can retry after runs become available.
+	/// Stable vertex-bit offsets let prepass and forward identify the same fragments across buckets.
+	/// A mask-only owner keeps its vertex bits and has no stamp range. Failed allocations retry after space is freed.
 	/// </summary>
-	public (uint First, uint VertexBase) Visibility( object owner, int fragments, int vertices )
+	public (uint First, uint VertexBase) Visibility( object owner, int fragments, int vertices, bool maskOnly = false )
 	{
 		if ( visibilityOwners.TryGetValue( owner, out var known ) && (known.Final || known.Generation == Volatile.Read( ref visibilityGeneration )) )
 		{
@@ -1174,8 +1228,8 @@ internal sealed class GpuDrivenTables : IDisposable
 				return (known.First, known.VertexBase);
 			}
 
-			var run = new VisibilityRun { Fragments = fragments, Words = (vertices + 31L) / 32, Generation = visibilityGeneration, Named = visibilityFrame };
-			if ( fragments <= 0 || vertices <= 0 || fragments > visibilityStamps.Capacity || run.Words > visibilityWords.Capacity ) run.Final = true;
+			var run = new VisibilityRun { Fragments = maskOnly ? 0 : fragments, Words = (vertices + 31L) / 32, Generation = visibilityGeneration, Named = visibilityFrame };
+			if ( fragments <= 0 || vertices <= 0 || run.Fragments > visibilityStamps.Capacity || run.Words > visibilityWords.Capacity ) run.Final = true;
 			else if ( !TryPlace( run, out var grows ) && !grows )
 			{
 				// Owners collected without a release hold runs no frame can draw any more: they're free in a few frames.
@@ -1193,10 +1247,11 @@ internal sealed class GpuDrivenTables : IDisposable
 	bool TryPlace( VisibilityRun run, out bool grows )
 	{
 		grows = false;
-		if ( !visibilityStamps.TryAllocate( run.Fragments, out var first ) ) return false;
+		long first = NoVisibility;
+		if ( run.Fragments > 0 && !visibilityStamps.TryAllocate( run.Fragments, out first ) ) return false;
 		if ( !visibilityWords.TryAllocate( run.Words, out var word ) )
 		{
-			visibilityStamps.Free( first, run.Fragments );
+			if ( run.Fragments > 0 ) visibilityStamps.Free( first, run.Fragments );
 			return false;
 		}
 
@@ -1204,8 +1259,8 @@ internal sealed class GpuDrivenTables : IDisposable
 		if ( (word + run.Words) * 32 > ownerVisibilityBits )
 		{
 			visibilityWords.Free( word, run.Words );
-			visibilityStamps.Free( first, run.Fragments );
-			visibilityShort += run.Words * 32;
+			if ( run.Fragments > 0 ) visibilityStamps.Free( first, run.Fragments );
+			visibilityShort.Add( (run.Fragments, run.Words) );
 			grows = true;
 			return false;
 		}
@@ -1223,12 +1278,29 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// </summary>
 	void GrowOwnerVisibility()
 	{
-		if ( visibilityShort == 0 ) return;
-		var wanted = visibilityWords.Top * 32 + visibilityShort;
-		visibilityShort = 0;
-		var grown = ownerVisibilityBits;
-		while ( grown < wanted && grown < FrameVisibilityBitBase ) grown *= 2;
-		grown = Math.Min( grown, FrameVisibilityBitBase );
+		if ( visibilityShort.Count == 0 ) return;
+
+		// Replay against the stamp ranges still available after this frame's successful placements.
+		// Counting the same free stamps repeatedly could grow every view to the device limit.
+		projectedStamps.CopyFreeRanges( visibilityStamps );
+		var wanted = visibilityWords.Top * 32;
+		foreach ( var (fragments, words) in visibilityShort )
+		{
+			if ( fragments == 0 || projectedStamps.TryAllocate( fragments, out _ ) ) wanted += words * 32;
+		}
+		visibilityShort.Clear();
+		if ( wanted <= ownerVisibilityBits )
+		{
+			// A smaller request may have taken the last stamps meanwhile. Let pressure aging reclaim them.
+			visibilityRanOut = true;
+			return;
+		}
+
+		// Every view pays for the capacity. Grow by at least a quarter and round
+		// to 4 MiB boundaries, keeping room for streaming without doubling all the masks.
+		const long step = FirstOwnerVisibilityBits;
+		var grown = Math.Max( wanted, ownerVisibilityBits + ownerVisibilityBits / 4 );
+		grown = Math.Min( (grown + step - 1) & -step, FrameVisibilityBitBase );
 		if ( grown == ownerVisibilityBits ) return;
 
 		ownerVisibilityBits = grown;
@@ -1871,9 +1943,9 @@ internal sealed class GpuDrivenTables : IDisposable
 		public int Slot;
 		public long Size;
 		public long Used;
-		public bool LargeCull;
+		public ulong CullFrame;
 
-		/// <summary>Consecutive turns of its frame slot that didn't need this much space.</summary>
+		/// <summary>Turns of its frame slot in a row it wasn't taken from: past <see cref="IdleChunkTurns"/> it's freed.</summary>
 		public int IdleTurns;
 	}
 
@@ -1883,8 +1955,19 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Idle turns before freeing an oversized cull chunk, so a spike doesn't hold one per frame slot for long.</summary>
 	const int IdleLargeCullChunkTurns = 20;
 
-	/// <summary>Bytes of a frame chunk; one allocation that needs more gets the next power of two, so sizes that drift with visible counts reuse a chunk.</summary>
+	/// <summary>Minimum chunk size. Large upload chunks double, device culls use finer size classes.</summary>
 	const long ChunkBytes = 4L << 20;
+
+	static long ChunkSize( long bytes, bool cull )
+	{
+		if ( bytes <= ChunkBytes ) return ChunkBytes;
+		if ( !cull ) return (long)BitOperations.RoundUpToPowerOf2( (ulong)bytes );
+
+		// A cull can ask for hundreds of MiB at once. Leave room for counts to drift without
+		// doubling the allocation as soon as a view crosses a power of two.
+		var step = 1L << (BitOperations.Log2( (ulong)bytes ) - 4);
+		return (bytes + step - 1) & -step;
+	}
 
 	/// <summary>Frame chunks there are, for tests.</summary>
 	internal int FrameChunks
@@ -1916,7 +1999,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	readonly FrameChunksByMemory uploads, cullRegions;
 	int frame;
 
-	/// <summary>Start a frame: reuse the chunks of the frame <see cref="FrameSlots"/> back, which the device has finished.</summary>
+	/// <summary>Rotate the upload ring and reclaim completed device culls.</summary>
 	public void BeginFrame()
 	{
 		// Released fragment runs the frames still in flight can't read any more
@@ -1927,8 +2010,14 @@ internal sealed class GpuDrivenTables : IDisposable
 			for ( int i = 0; i < releasedFragments.Count; i++ )
 			{
 				var (released, first, sizeClass) = releasedFragments[i];
-				if ( frameNumber - released > FrameSlots ) (freeFragments[sizeClass] ??= new()).Push( first );
-				else releasedFragments[kept++] = (released, first, sizeClass);
+				if ( frameNumber - released <= FrameSlots )
+				{
+					releasedFragments[kept++] = (released, first, sizeClass);
+					continue;
+				}
+
+				if ( !freeFragments.TryGetValue( sizeClass, out var free ) ) freeFragments[sizeClass] = free = new();
+				free.Push( first );
 			}
 
 			releasedFragments.RemoveRange( kept, releasedFragments.Count - kept );
@@ -1947,7 +2036,7 @@ internal sealed class GpuDrivenTables : IDisposable
 					var (released, run) = releasedVisibility[i];
 					if ( visibilityFrame - released > FrameSlots )
 					{
-						visibilityStamps.Free( run.First, run.Fragments );
+						if ( run.Fragments > 0 ) visibilityStamps.Free( run.First, run.Fragments );
 						visibilityWords.Free( run.VertexBase / 32, run.Words );
 						aged |= run.Aged;
 					}
@@ -1993,15 +2082,17 @@ internal sealed class GpuDrivenTables : IDisposable
 	{
 		lock ( chunksByMemory )
 		{
-			var chunks = chunksByMemory.Frames[frame];
+			var cull = chunksByMemory == cullRegions;
+			var chunks = chunksByMemory.Frames[cull ? 0 : frame];
 			for ( int i = chunks.Count - 1; i >= 0; i-- )
 			{
 				var chunk = chunks[i];
-				// Below half full, the same work fits in a smaller power-of-two chunk.
-				var idle = chunk.LargeCull ? chunk.Used < chunk.Size / 2 : chunk.Used == 0;
-				chunk.IdleTurns = idle ? chunk.IdleTurns + 1 : 0;
+				// Only device culls share a pool across frames. They have no CPU readers. Both
+				// queues must have passed the last use before another frame overwrites it.
+				if ( cull && chunk.Used != 0 && !gpu.IsFrameComplete( chunk.CullFrame ) ) continue;
+				chunk.IdleTurns = chunk.Used == 0 ? chunk.IdleTurns + 1 : 0;
 				chunk.Used = 0;
-				var idleTurns = chunk.LargeCull ? IdleLargeCullChunkTurns : IdleChunkTurns;
+				var idleTurns = cull && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
 				if ( chunk.IdleTurns <= idleTurns ) continue;
 
 				// The frame that last used it is done; its buffer goes once the GPU is done like anything destroyed.
@@ -2010,7 +2101,8 @@ internal sealed class GpuDrivenTables : IDisposable
 				gpu.Destroy( chunk.Buffer );
 			}
 
-			Volatile.Write( ref chunksByMemory.Current, chunks.Count > 0 ? chunks[0] : null );
+			// A pooled chunk is stamped with this frame under the lock before workers can append to it.
+			Volatile.Write( ref chunksByMemory.Current, !cull && chunks.Count > 0 ? chunks[0] : null );
 		}
 	}
 
@@ -2034,9 +2126,16 @@ internal sealed class GpuDrivenTables : IDisposable
 			// Another chunk of the frame's with room, else a new one; it becomes the current one
 			Chunk found = null;
 			offset = 0;
-			var chunks = chunksByMemory.Frames[frame];
+			var cull = chunksByMemory == cullRegions;
+			var chunks = chunksByMemory.Frames[cull ? 0 : frame];
 			foreach ( var c in chunks )
 			{
+				if ( cull )
+				{
+					if ( c.Used != 0 && c.CullFrame != gpu.FrameNumber ) continue;
+					// Don't pin a spike's allocation with small views once demand subsides.
+					if ( c.Used == 0 && c.Size > Math.Max( ChunkBytes, aligned * 2 ) ) continue;
+				}
 				if ( Take( c, aligned, out offset ) )
 				{
 					found = c;
@@ -2046,15 +2145,19 @@ internal sealed class GpuDrivenTables : IDisposable
 
 			if ( found is null )
 			{
-				var size = aligned <= ChunkBytes ? ChunkBytes : (long)BitOperations.RoundUpToPowerOf2( (ulong)aligned );
+				var size = ChunkSize( aligned, cull );
 				var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.Indirect, Memory = memory, Name = memory == MemoryLocation.Upload ? "Borealis GPU-driven frame" : "Borealis GPU-driven cull regions" } );
 				lock ( pagesLock ) owned.Add( buffer );
 				// The ids name a frame chunk's instance records by its slot in 10 bits (BorealisGpuDrivenIds)
-				found = new Chunk { Buffer = buffer, Slot = gpu.EncodableBindlessIndex( buffer ), Size = size, LargeCull = chunksByMemory == cullRegions && size > ChunkBytes };
-				chunks.Add( found );
+				found = new Chunk { Buffer = buffer, Slot = gpu.EncodableBindlessIndex( buffer ), Size = size };
+				// First fit prefers the smallest available device chunk. Keep the upload ring's order.
+				var index = chunks.Count;
+				if ( cull ) while ( index > 0 && chunks[index - 1].Size > size ) index--;
+				chunks.Insert( index, found );
 				Take( found, aligned, out offset );
 			}
 
+			if ( cull ) found.CullFrame = gpu.FrameNumber;
 			Volatile.Write( ref chunksByMemory.Current, found );
 			return (found.Buffer, found.Slot, offset);
 		}
@@ -2064,8 +2167,6 @@ internal sealed class GpuDrivenTables : IDisposable
 	static bool Take( Chunk chunk, long bytes, out long offset )
 	{
 		offset = 0;
-		// Ordinary requests together could keep a spike's cull buffer busy indefinitely.
-		if ( chunk.LargeCull && bytes <= ChunkBytes ) return false;
 		if ( Volatile.Read( ref chunk.Used ) + bytes > chunk.Size ) return false;
 
 		var end = Interlocked.Add( ref chunk.Used, bytes );

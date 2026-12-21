@@ -5,6 +5,7 @@
 #include "sbox/pass.slangh"
 
 Mode( Default );
+BoolAttribute( SupportsPagedVisibility, true );
 
 #include "sbox/system.slangh"
 
@@ -64,7 +65,7 @@ cbuffer BorealisGpuDrivenCull_t
 	uint g_nCullLodFadeTicks;
 	uint g_nCullTransforms;
 	uint g_nCullRowGroups;		// the cull's (borealis_gpu_driven_cull_cs)
-	uint g_nCullPad0;
+	uint g_nCullMaskPages;
 	uint g_nCullPad1;
 	uint g_nCullPad2;
 };
@@ -100,7 +101,7 @@ uint TakeSlot( uint nRun )
 }
 
 // Triangles a lane takes at once in each scan
-static const uint Batch = 8;
+static const uint Batch = 4;
 
 // Threads a group has: most fragments are a few hundred triangles, and a large one is split over groups
 static const uint GroupSize = 256;
@@ -117,7 +118,7 @@ uint LargeCapacity() { return g_Large.Load( 32 ); }
 uint PartAt( uint nPart ) { return 48 + nPart * 4; }
 uint LargeRecord( uint nLarge ) { return 48 + PartCapacity() * 4 + nLarge * LargeWords * 4; }
 
-// The optional ownership masks follow the fragment records. Each byte records a lane's eight triangles, four lanes per
+// The optional ownership masks follow the fragment records. Each byte records a lane's four triangles, four lanes per
 // word.
 uint BitsParts() { return g_Large.Load( 36 ); }
 uint PartBits( uint nPart, uint nThread ) { return LargeRecord( LargeCapacity() ) + nPart * GroupSize + ( nThread & ~3u ); }
@@ -200,6 +201,15 @@ uint TriangleIndex( Fragment f, uint t, uint k )
 	return ( i & 1 ) != 0 ? nWord >> 16 : nWord & 0xffff;
 }
 
+// Directory entries are physical word offsets. Untouched blocks read the permanently blank first page.
+// First-corner IDs stay in vertex space so normals and motion can reconstruct the original vertex.
+uint MaskWord( uint w )
+{
+	if ( g_nCullMaskPages != 0 )
+		w = g_Mask.Load( ( 8u << 20 ) + ( w >> 5 ) * 4 ) + ( w & 31 );
+	return g_Mask.Load( w * 4 );
+}
+
 // Batch index and mask reads to overlap memory latency. Every triangle sharing a marked provoking vertex counts.
 uint CountOwned( Fragment f, uint nLo, uint nHi, uint nThread )
 {
@@ -215,7 +225,7 @@ uint CountOwned( Fragment f, uint nLo, uint nHi, uint nThread )
 			vBit[k] = f.nVertexBase + TriangleIndex( f, min( t0 + GroupSize * k, nHi - 1 ), 0 );
 		uint vWord[Batch];
 		[unroll] for ( uint k = 0; k < Batch; k++ )
-			vWord[k] = g_Mask.Load( ( vBit[k] >> 5 ) * 4 );
+			vWord[k] = MaskWord( vBit[k] >> 5 );
 		[unroll] for ( uint k = 0; k < Batch; k++ )
 			nMine += t0 + GroupSize * k < nHi ? ( vWord[k] >> ( vBit[k] & 31 ) ) & 1 : 0;
 	}
@@ -249,7 +259,7 @@ bool AnyMarked( Fragment f, uint nThread )
 		uint nAny = 0;
 		for ( uint w = nFirstWord; w <= nLastWord; w++ )
 		{
-			uint nWord = g_Mask.Load( w * 4 );
+			uint nWord = MaskWord( w );
 			if ( w == nFirstWord )
 				nWord &= 0xffffffffu << ( nLo & 31 );
 			if ( w == nLastWord )
@@ -265,7 +275,7 @@ bool AnyMarked( Fragment f, uint nThread )
 	uint nAny = 0;
 	for ( uint w = nFirstWord + nThread; w <= nLastWord; w += GroupSize )
 	{
-		uint nWord = g_Mask.Load( w * 4 );
+		uint nWord = MaskWord( w );
 		if ( w == nFirstWord )
 			nWord &= 0xffffffffu << ( nLo & 31 );
 		if ( w == nLastWord )
@@ -311,7 +321,7 @@ void CopyOwned( Fragment f, uint nLo, uint nHi, uint nStart, uint nThread )
 			vFirst[k] = TriangleIndex( f, min( t0 + GroupSize * k, nHi - 1 ), 0 );
 		uint vWord[Batch];
 		[unroll] for ( uint k = 0; k < Batch; k++ )
-			vWord[k] = g_Mask.Load( ( ( f.nVertexBase + vFirst[k] ) >> 5 ) * 4 );
+			vWord[k] = MaskWord( ( f.nVertexBase + vFirst[k] ) >> 5 );
 		[unroll] for ( uint k = 0; k < Batch; k++ )
 		{
 			uint t = t0 + GroupSize * k;
@@ -333,7 +343,7 @@ void CopyOwned( Fragment f, uint nLo, uint nHi, uint nStart, uint nThread )
 	}
 }
 
-// A scan of nLo to nHi, at most one chunk (every lane's eight triangles at once): each lane's triangles' first indices
+// A scan of nLo to nHi, at most one chunk (every lane's four triangles at once): each lane's triangles' first indices
 // and which own a sample (a bit each), read once for both the count and the copy
 void ScanChunk( Fragment f, uint nLo, uint nHi, uint nThread, out uint vFirst[Batch], out uint nOwnedBits )
 {
@@ -341,7 +351,7 @@ void ScanChunk( Fragment f, uint nLo, uint nHi, uint nThread, out uint vFirst[Ba
 		vFirst[k] = TriangleIndex( f, min( nLo + nThread + GroupSize * k, nHi - 1 ), 0 );
 	uint vWord[Batch];
 	[unroll] for ( uint k = 0; k < Batch; k++ )
-		vWord[k] = g_Mask.Load( ( ( f.nVertexBase + vFirst[k] ) >> 5 ) * 4 );
+		vWord[k] = MaskWord( ( f.nVertexBase + vFirst[k] ) >> 5 );
 	nOwnedBits = 0;
 	[unroll] for ( uint k = 0; k < Batch; k++ )
 	{

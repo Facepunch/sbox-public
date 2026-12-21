@@ -828,6 +828,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		if ( gpuDrivenTables is not { } tables ) return;
 		tables.ReleaseFragments( owner );
 		if ( owner is not GpuContext.ResidentMeshes meshes ) return;
+		tables.ReleasePlacementVisibility( meshes );
 		foreach ( var keys in meshes.VisibilityKeys )
 		{
 			foreach ( var key in keys ) tables.ReleaseFragments( key );
@@ -1602,6 +1603,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		// Read ahead on a worker for a model loading asynchronously (LoadModelAsync), else from the content's folders or
 		// packages (a map's VPK); a streamed texture's tail, unless it doesn't stream. Its mips are pooled until written.
 		if ( readTextures.Remove( path, out var ahead ) ) CountAhead( ahead, -1 );
+		else deferredProbes.Remove( path, out ahead.File );
 		try
 		{
 			if ( !streamed && ahead.File?.TopMip > 0 )
@@ -1796,6 +1798,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// </summary>
 	public ShaderParameters LightProbeVolumeParameters( GpuTexture probe, GpuTexture indices, GpuTexture scalars, Transform transform, Vector3 mins, Vector3 maxs,
 		float atlasZScale = 1.0f, float atlasZOffset = 0.0f, BBox atlasRegion = default )
+		=> WriteProbe( null, probe, indices, scalars, transform, mins, maxs, atlasZScale, atlasZOffset, atlasRegion );
+
+	ShaderParameters WriteProbe( ShaderParameters attributes, GpuTexture probe, GpuTexture indices, GpuTexture scalars, Transform transform, Vector3 mins, Vector3 maxs,
+		float atlasZScale, float atlasZOffset, BBox atlasRegion )
 	{
 		if ( probe is not BackendTexture { Dimension: TextureDimension.Texture3D } ) return null;
 		if ( indices is not BackendTexture { Dimension: TextureDimension.Texture3D } ) indices = probe;
@@ -1849,13 +1855,35 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			Scalars = scalars.BindlessIndex,
 		};
 
-		var attributes = CreateParameters();
+		attributes ??= ProbeParameters();
 		attributes.SetData( "PerBatchLightProbeVolumeConstantBuffer_t", constants );
+		return attributes;
+	}
+
+	// The same features and grouping key during Prepare, before Setup writes the bindless indices.
+	static ShaderParameters ProbeParameters()
+	{
+		var attributes = new BackendParameters();
 		attributes.Set( "UsesBakedLightmaps", false );
 		attributes.Set( "UsesBakedLightingFromProbe", true );
 		attributes.SetCombo( "D_BAKED_LIGHTING_FROM_PROBE", 1 );
 		attributes.SetCombo( "D_BAKED_LIGHTING_FROM_LIGHTMAP", 0 );
 		return attributes;
+	}
+
+	/// <summary>Bind a held probe's full-resolution data the first time an object selects the volume.</summary>
+	internal void DeferProbe( LightProbeVolume volume, string path, GpuTexture indices, GpuTexture scalars, float scale, float offset, BBox region )
+	{
+		var attributes = ProbeParameters();
+		volume.Attributes = attributes;
+		volume.Defer( () =>
+		{
+			var before = Gpu.DeferredUploadBytes;
+			using var uploads = Gpu.DeferUploads();
+			var probe = HeldTexture( path );
+			Uploads.Charge( UploadUse.Models, Gpu.DeferredUploadBytes - before );
+			WriteProbe( attributes, probe, indices, scalars, volume.Transform, volume.BoxMins, volume.BoxMaxs, scale, offset, region );
+		} );
 	}
 
 	/// <summary><c>PerBatchLightProbeVolumeConstantBuffer_t</c>.</summary>
@@ -2031,6 +2059,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		GpuTexture forgotten;
 		lock ( loadedTextures )
 		{
+			if ( deferredProbes.Remove( path, out var probe ) ) probe.Release();
 #pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
 			if ( !loadedTextures.Remove( path, out forgotten ) ) return;
 #pragma warning restore CA2000
@@ -2451,6 +2480,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				if ( !textureLives.TryGetValue( texture, out var life ) || life.Holders == 0 ) continue;
 				if ( --life.Holders > 0 || life.Pinned ) continue;
 				textureLives.Remove( texture );
+				if ( deferredProbes.Remove( texture, out var probe ) ) probe.Release();
 #pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
 				if ( loadedTextures.Remove( texture, out var loaded ) && LetGoOfLoaded( loaded ) ) (freed ??= new()).Add( loaded );
 #pragma warning restore CA2000
@@ -4096,8 +4126,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		public int Width, Height, Samples;
 		public BufferHandle Mask, Stamps;
 
-		/// <summary>The vertex bits <see cref="Mask"/> holds: the tables' <see cref="GpuDrivenTables.MaskBits"/> when it was made.</summary>
+		/// <summary>Addressable vertex bits. A paged mask covers the entire virtual range from its first use.</summary>
 		public long MaskBits;
+		public bool PagedMask;
 
 		/// <summary>
 		/// The mask words the frame's marks set from 0 (<c>borealis_gpu_driven_mark_cs</c>), which the next frame's clear
@@ -4911,7 +4942,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			if ( state.Released ) return null;
 			if ( !state.Mask.IsValid )
 			{
-				var (mask, maskBits) = VisibilityMask();
+				var (mask, maskBits, paged) = VisibilityMask();
 				BufferHandle stamps;
 				try
 				{
@@ -4923,7 +4954,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 					throw;
 				}
 
-				(state.Mask, state.MaskBits, state.Stamps) = (mask, maskBits, stamps);
+				(state.Mask, state.MaskBits, state.Stamps, state.PagedMask) = (mask, maskBits, stamps, paged);
 				visibilityBuffers.Add( state.Mask );
 				visibilityBuffers.Add( state.Stamps );
 			}
@@ -4998,9 +5029,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			var (capacity, words) = (DemandStart( compacted, 0, InitialCompactedIndices ), DemandStart( dirtyWords, 0, InitialDirtyWords ));
 			BufferHandle mask = default, stamps = default, buffer = default, dirty = default, demand = default;
 			long maskBits;
+			bool paged;
 			try
 			{
-				(mask, maskBits) = VisibilityMask();
+				(mask, maskBits, paged) = VisibilityMask();
 				stamps = VisibilityStamps();
 				buffer = VisibilityCompacted( capacity );
 				dirty = VisibilityDirty( words );
@@ -5032,7 +5064,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 					visibilityBuffers.Add( idsCalls );
 				}
 
-				(state.Mask, state.MaskBits, state.Stamps) = (mask, maskBits, stamps);
+				(state.Mask, state.MaskBits, state.Stamps, state.PagedMask) = (mask, maskBits, stamps, paged);
 				visibilityBuffers.Add( mask );
 				// Match capacity to this frame's demand before recording. Frame start retries failed growth.
 				if ( maskBits < (gpuDrivenTables?.MaskBits ?? maskBits) && !GrowMask( state ) ) Volatile.Write( ref masksGrownTo, 0 );
@@ -5049,9 +5081,6 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				state.UsedFrame = GpuDrivenFrame;
 				state.Ready = true;
 			}
-
-			// Its meshlet prepass's buffers too, which its first prepass call with meshlets would make
-			if ( meshletStore is not null ) PrepassCompactedFor( state );
 		}
 		catch ( GpuException )
 		{
@@ -5064,11 +5093,29 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 	}
 
-	// The triangle mask, as big as the tables' room this frame (GrowVisibilityMasks): copied out only for the debug figure
-	(BufferHandle Mask, long Bits) VisibilityMask()
+	// The mark shader assigns physical pages to blocks of first corners that won a sample this frame.
+	// 8 MiB of 128-byte pages and one 32-bit address per 1024 virtual bits (4 MiB). The debug
+	// figure reads a flat mask back, so keep that layout for it and for already small views.
+	const int MaskPageBytes = 128;
+	internal const int MaskPayloadBytes = (8 << 20) - MaskPageBytes; // Last page holds the allocation cursor.
+	internal const int PagedMaskBytes = MaskPayloadBytes + MaskPageBytes + (int)(GpuDrivenTables.MaxVisibilityBits / 1024 * 4);
+
+	// Include the cursor and one directory entry per reachable page. Each growth clears the new range before use.
+	internal static long MaskDirectoryClearBytes( long bits ) => MaskPageBytes + (bits + 1023) / 1024 * 4;
+
+	internal bool PageVisibilityMasks { get; set; } = !HasSwitch( "-no-paged-visibility" );
+
+	// The constants still fit the old layout. Both cooked modules must explicitly support page translation.
+	internal static bool SupportsPagedVisibility( ShaderFile mark, ShaderFile compact ) =>
+		mark?.ModuleAttribute( "SupportsPagedVisibility" ) == true && compact?.ModuleAttribute( "SupportsPagedVisibility" ) == true;
+
+	(BufferHandle Mask, long Bits, bool Paged) VisibilityMask()
 	{
 		var bits = gpuDrivenTables?.MaskBits ?? GpuDrivenTables.MaxVisibilityBits;
-		return (VisibilityBuffer( new BufferInfo { Size = bits / 8, Usage = BufferUsage.Storage | BufferUsage.CopyDestination | (Figure is not null ? BufferUsage.CopySource : 0), Name = "Borealis visibility mask" } ), bits);
+		bool paged = PageVisibilityMasks && Figure is null && bits / 8 > PagedMaskBytes && SupportsPagedVisibility( visibilityMark, visibilityCompact );
+		var size = paged ? PagedMaskBytes : bits / 8;
+		var mask = VisibilityBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.CopyDestination | (Figure is not null ? BufferUsage.CopySource : 0), Name = "Borealis visibility mask" } );
+		return (mask, paged ? GpuDrivenTables.MaxVisibilityBits : bits, paged);
 	}
 
 	// The mask bits views' masks were last grown to (GrowVisibilityMasks)
@@ -5162,9 +5209,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	{
 		try
 		{
-			var (mask, bits) = VisibilityMask();
+			var (mask, bits, paged) = VisibilityMask();
 			if ( visibilityBuffers.Remove( state.Mask ) ) Gpu.Destroy( state.Mask );
-			(state.Mask, state.MaskBits) = (mask, bits);
+			(state.Mask, state.MaskBits, state.PagedMask) = (mask, bits, paged);
 			visibilityBuffers.Add( mask );
 			(state.DirtyFrame, state.DirtyKept) = (0, false);
 			VisibilityMasksGrown++;
@@ -6091,6 +6138,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		{
 			foreach ( var (_, ahead) in readTextures ) ReleaseAhead( ahead );
 			readTextures.Clear();
+			foreach ( var probe in deferredProbes.Values ) probe.Release();
+			deferredProbes.Clear();
 			readAheadBytes = 0;
 			readMaterials.Clear();
 		}

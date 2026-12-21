@@ -844,6 +844,7 @@ internal sealed partial class AggregateRenderFeature
 
 	/// <summary><see cref="RenderWorld.Changes"/> at the look the quiet frames take, or -1 while there's none.</summary>
 	long quietChanges = -1;
+	int quietBorrowedLayout;
 	TransformBuffer quietTransforms;
 
 	/// <summary>The transforms' frame the last refresh ran in: a frame without one (resident off, or the system not drawn) looks again.</summary>
@@ -865,6 +866,7 @@ internal sealed partial class AggregateRenderFeature
 	{
 		// Rescan excludes restless meshes until Settle brings them back. Moving aggregates still own resident slots.
 		if ( !QuietRefresh || restlessAggregates.Count > 0 ) return;
+		quietBorrowedLayout = transforms.BorrowedLayout;
 		quietChanges = world.Changes;
 		quietTransforms = transforms;
 		quietFrame = transforms.Frame;
@@ -891,7 +893,7 @@ internal sealed partial class AggregateRenderFeature
 	bool Quiet( RenderWorld world, TransformBuffer transforms )
 	{
 		if ( quietChanges < 0 ) return false;
-		if ( !QuietRefresh || !ReferenceEquals( transforms, quietTransforms ) || transforms.Frame != quietFrame + 1 || transforms.InstanceCount != quietFirstInstance
+		if ( !QuietRefresh || transforms.BorrowedLayout != quietBorrowedLayout || !ReferenceEquals( transforms, quietTransforms ) || transforms.Frame != quietFrame + 1 || transforms.InstanceCount != quietFirstInstance
 			|| restlessAggregates.Count > 0 )
 		{
 			quietChanges = -1;
@@ -926,7 +928,8 @@ internal sealed partial class AggregateRenderFeature
 
 		quietFrame = transforms.Frame;
 
-		var touches = (count + QuietTouchFrames - 1) / QuietTouchFrames;
+		// Borrowed slots are aged by their owner.
+		var touches = transforms.Borrowing ? 0 : (count + QuietTouchFrames - 1) / QuietTouchFrames;
 		for ( int i = 0; i < touches; i++ )
 		{
 			if ( quietTouch >= count ) quietTouch = 0;
@@ -1701,6 +1704,7 @@ internal sealed partial class AggregateRenderFeature
 
 				// Cross-faded LODs in main views, for draws whose material can dither them; shadows switch at once
 				var owner = new GpuContext.ResidentMeshes( model, placement.Centers, placement.Extents, slots, placement.Scales, null, null, movedWords ) { FadesLods = !shadow && model.LodCount > 1 && DithersLodFade( model ) };
+				owner.Placement = placement;
 				owner.NoOcclusion = noOcclusion;
 				owner.Fade = obj.Fade;
 				instancedOwners[key] = kept = new InstancedOwner { Owner = owner, Placement = placement, Mesh = model, Slot = member.Slot, Moved = moved };

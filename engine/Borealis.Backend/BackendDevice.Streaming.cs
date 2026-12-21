@@ -817,6 +817,56 @@ public sealed partial class BackendDevice
 
 	readonly ConcurrentDictionary<string, Task> textureReads = new( StringComparer.OrdinalIgnoreCase );
 
+	// A map can have many long stacks of BC6H probe faces. The GPU may pad every slice to 64 KiB,
+	// even a slice holding only a few KiB of blocks. Hold the decoded blocks until a draw needs them.
+	readonly Dictionary<string, TextureFile> deferredProbes = new( StringComparer.OrdinalIgnoreCase );
+
+	internal bool ProbeDeferred( string path )
+	{
+		lock ( loadedTextures ) return deferredProbes.ContainsKey( path );
+	}
+
+	/// <summary>
+	/// Like LoadTextureAsync with a hold, but leave an unused probe on the CPU. On success the caller
+	/// owns one hold, can use HeldTexture to upload it, and must ReleaseTexture even if never uploaded.
+	/// Other formats and files already on the GPU use the ordinary path.
+	/// </summary>
+	internal bool HoldProbeAsync( string path, out bool pending )
+	{
+		pending = false;
+		lock ( loadedTextures )
+		{
+			if ( loadedTextures.ContainsKey( path ) ) return false;
+			if ( deferredProbes.ContainsKey( path ) )
+			{
+				textureLives[path].Holders++;
+				return true;
+			}
+		}
+
+		var read = textureReads.GetOrAdd( path, static ( path, device ) => device.StartTextureRead( path, makeImage: false ), this );
+		if ( !read.IsCompleted )
+		{
+			pending = true;
+			pendingFrame = loadFrame;
+			return false;
+		}
+
+		lock ( loadedTextures )
+		{
+			if ( !readTextures.TryGetValue( path, out var ahead ) || ahead.Image.IsValid
+				|| ahead.File is not { Dimension: Vulkan.TextureDimension.Texture3D, Format: Vulkan.Format.BC6HUfloat, Mips: 1, TopMip: 0 } ) return false;
+
+			textureReads.TryRemove( path, out _ );
+			readTextures.Remove( path );
+			CountAhead( ahead, -1 );
+			deferredProbes.Add( path, ahead.File );
+			if ( !textureLives.TryGetValue( path, out var life ) ) textureLives[path] = life = new ContentLife();
+			life.Holders++;
+			return true;
+		}
+	}
+
 	/// <summary>
 	/// Read a texture on a worker and create it within the frame budget. Retry while <paramref name="pending"/> is set.
 	/// Call on one thread at a time and pair <paramref name="hold"/> with <see cref="ReleaseTexture"/>.
@@ -827,7 +877,7 @@ public sealed partial class BackendDevice
 		if ( string.IsNullOrEmpty( path ) ) return null;
 		lock ( loadedTextures )
 		{
-			if ( loadedTextures.ContainsKey( path ) ) return LoadOnce( path, streamed: false, hold );
+			if ( loadedTextures.ContainsKey( path ) || deferredProbes.ContainsKey( path ) ) return LoadOnce( path, streamed: false, hold );
 		}
 
 		var read = textureReads.GetOrAdd( path, static ( path, device ) => device.StartTextureRead( path ), this );
@@ -851,7 +901,7 @@ public sealed partial class BackendDevice
 		}
 	}
 
-	Task StartTextureRead( string path )
+	Task StartTextureRead( string path, bool makeImage = true )
 	{
 		Interlocked.Increment( ref readsPending );
 		workItems.Queue();
@@ -861,7 +911,7 @@ public sealed partial class BackendDevice
 			try
 			{
 				if ( !(admitted = StartWorkItem( "read" )) ) return false;
-				ReadTextureAhead( path );
+				ReadTextureAhead( path, makeImage: makeImage );
 				return true;
 			}
 			finally
@@ -1048,13 +1098,13 @@ public sealed partial class BackendDevice
 		foreach ( var (_, texture) in file.Textures ) ReadTextureAhead( texture, tail: StreamTextures );
 	}
 
-	void ReadTextureAhead( string path, bool tail = false )
+	void ReadTextureAhead( string path, bool tail = false, bool makeImage = true )
 	{
 		// Nothing more once the device is going (Dispose waits for the read this is part of)
 		if ( workItems.IsClosed || string.IsNullOrEmpty( path ) ) return;
 		lock ( loadedTextures )
 		{
-			if ( loadedTextures.ContainsKey( path ) || readTextures.ContainsKey( path ) ) return;
+			if ( loadedTextures.ContainsKey( path ) || deferredProbes.ContainsKey( path ) || readTextures.ContainsKey( path ) ) return;
 		}
 
 		WaitForReadAheadRoom();
@@ -1073,7 +1123,7 @@ public sealed partial class BackendDevice
 
 			if ( ahead.File is not { } texture ) return;
 			var bytes = TextureStreamer.Bytes( texture, 0 );
-			if ( ImageAheadBytes > 0 && texture.TopMip == 0 && texture.Format != Borealis.Vulkan.Format.Unknown && bytes >= ImageAheadBytes )
+			if ( makeImage && ImageAheadBytes > 0 && texture.TopMip == 0 && texture.Format != Borealis.Vulkan.Format.Unknown && bytes >= ImageAheadBytes )
 			{
 				// Each made only with room for it among what workers hold (UploadBudget.TryHold); without, made by the frame
 				if ( Uploads.TryHold( 0, bytes ) )
@@ -1104,7 +1154,7 @@ public sealed partial class BackendDevice
 			lock ( loadedTextures )
 			{
 				ahead.ReadAt = Stopwatch.GetTimestamp();
-				if ( !loadedTextures.ContainsKey( path ) && readTextures.TryAdd( path, ahead ) )
+				if ( !loadedTextures.ContainsKey( path ) && !deferredProbes.ContainsKey( path ) && readTextures.TryAdd( path, ahead ) )
 				{
 					CountAhead( ahead, 1 );
 					ahead = default;
