@@ -185,8 +185,11 @@ internal sealed class ViewEnvironment : IDisposable
 		lightingConfig.AmbientLightColor = new( ambient.r, ambient.g, ambient.b, Math.Clamp( ambient.a, 0, 1 ) );
 		context.SetConstants( LightingConfig, lightingConfig );
 
-		// The sun and its cascades, from the shadow system
-		context.SetConstants( DirectionalLight, sun );
+		// The sun and its cascades, from the shadow system, with the terms that depend on this view's camera offset. The
+		// cascades may be shared by views, so the prepared copy is what's bound.
+		var boundSun = sun;
+		boundSun.PrepareForView( lightingOffset );
+		context.SetConstants( DirectionalLight, boundSun );
 
 		if ( emptyBuffer is null )
 		{

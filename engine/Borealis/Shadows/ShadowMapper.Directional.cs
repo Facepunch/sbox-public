@@ -44,6 +44,34 @@ internal unsafe struct GPUDirectionalLight
 	/// </summary>
 	public void SetCascadeFlags( uint emptyCascades, int tiles ) => Flags = (Flags & 1) | ((emptyCascades & 0xF) << 1) | ((uint)Math.Max( tiles, 0 ) << 5);
 
+	/// <summary>
+	/// Fill each cascade matrix's unused last shader row (m[3], which an affine matrix leaves at 0, 0, 0, 1) with what a pixel
+	/// would otherwise recompute for this view: m[3].xyz the translation to shadow space of a camera-relative position (the
+	/// matrix's own translation plus its rotation applied to <paramref name="lightingOffset"/>, summed in double), and
+	/// m[3].w the world-space size of a shadow texel. Everything else, the translation in w included, is untouched.
+	/// </summary>
+	public void PrepareForView( Vector3 lightingOffset )
+	{
+		var matrices = WorldToShadowMatrices;
+		var count = (int)Math.Min( CascadeCount, (uint)matrices.Length );
+		for ( int i = 0; i < count; i++ )
+		{
+			ref var m = ref matrices[i]._numerics;
+			double x = lightingOffset.x, y = lightingOffset.y, z = lightingOffset.z;
+
+			// HLSL m[r] is the numerics column r: its w is M4r, its xyz are M1r, M2r, M3r
+			var texel = InverseShadowMapSize / Math.Sqrt( (double)m.M11 * m.M11 + (double)m.M21 * m.M21 + (double)m.M31 * m.M31 );
+			var tx = m.M41 + m.M11 * x + m.M21 * y + m.M31 * z;
+			var ty = m.M42 + m.M12 * x + m.M22 * y + m.M32 * z;
+			var tz = m.M43 + m.M13 * x + m.M23 * y + m.M33 * z;
+
+			m.M14 = (float)tx;
+			m.M24 = (float)ty;
+			m.M34 = (float)tz;
+			m.M44 = (float)texel;
+		}
+	}
+
 	public Span<Matrix> WorldToShadowMatrices => MemoryMarshal.CreateSpan( ref WorldToShadowMatrices0, 4 );
 	public Span<Vector4> CascadeSpheres => MemoryMarshal.CreateSpan( ref CascadeSphere0, 4 );
 };
