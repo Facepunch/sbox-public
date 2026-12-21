@@ -340,6 +340,37 @@ public static class PlatformMenu
 	}
 
 	/// <summary>
+	/// Onto a game that was started without the platform (the <c>game</c> console command, a launch into one, a join),
+	/// so it doesn't keep showing the front of the game it was on over that game's own menu scene.
+	/// </summary>
+	public static void FollowPlaying()
+	{
+		if ( IsSwitching || !Game.InGame || MenuUtility.IsJoining || LoadingScreen.IsVisible ) return;
+		if ( MenuUtility.GamePackage is not { } playing || ReferenceEquals( playing, _followChecked ) ) return;
+
+		// Once a game: the platform's own switches set what it's on before they load it
+		_followChecked = playing;
+		if ( !IsCurrent( playing ) ) _ = FollowAsync( playing );
+	}
+
+	static Package _followChecked;
+
+	static async Task FollowAsync( Package playing )
+	{
+		// A Workshop game the platform switched to can load before its package says which item it is
+		if ( CurrentId != 0 && await MenuUtility.GetWorkshopIdAsync( playing ) == CurrentId ) return;
+		if ( IsSwitching || MenuUtility.GamePackage != playing || IsCurrent( playing ) ) return;
+
+		SelectionSource = null;
+		CurrentId = 0;
+		Details = null;
+		PackageFailed = false;
+		Current = playing;
+		_ = AdoptAsync( playing );
+		RefreshShelves();
+	}
+
+	/// <summary>
 	/// The game being played when the platform came on - its Workshop item, to show it by
 	/// </summary>
 	static async Task AdoptAsync( Package playing )
