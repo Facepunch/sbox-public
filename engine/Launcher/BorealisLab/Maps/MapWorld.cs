@@ -115,6 +115,7 @@ internal sealed partial class MapWorld : IDisposable
 		World.Lighting.SunShadowCascades = 3;
 
 		var level = LoadLevel( World, content, map, castShadows, aggregatesAsMeshes, bakedLighting, entities );
+		AddField( content, castShadows );
 		var reference = entities ? level.Entities.FirstOrDefault( e => e.ClassName == "skybox_reference" ) : null;
 		var skyName = reference?.String( "targetMapName" ) is { Length: > 0 } target ? Path.ChangeExtension( target.Replace( '\\', '/' ), null ) : null;
 		if ( skyName is not null && skyName.StartsWith( "maps/", StringComparison.OrdinalIgnoreCase ) ) skyName = skyName["maps/".Length..];
@@ -178,6 +179,7 @@ internal sealed partial class MapWorld : IDisposable
 			}
 		} );
 		Phase( $"Models read ({files.Count})" );
+		if ( target == World ) levelModels = new Dictionary<string, ModelFile>( files, StringComparer.OrdinalIgnoreCase );
 
 		// Every material's textures read and uploaded once, before the models ask for them
 		var materials = files.Values.SelectMany( f => f.Meshes.SelectMany( m => m.DrawCalls.Select( d => d.Material ) ).Concat( f.MaterialGroups.SelectMany( g => g.Materials ) ) )
@@ -194,7 +196,9 @@ internal sealed partial class MapWorld : IDisposable
 		}
 
 		var probed = new List<(MeshObject Object, int Volume, NumericsVector3 Mins, NumericsVector3 Maxs)>();
-		foreach ( var node in world.Nodes )
+		// -field-only: the main level's objects left out, for a field of copies alone (MapWorld.Field.cs)
+		var placed = !(FieldOnly && target == World);
+		foreach ( var node in placed ? world.Nodes : [] )
 		{
 			foreach ( var o in node.SceneObjects )
 			{
