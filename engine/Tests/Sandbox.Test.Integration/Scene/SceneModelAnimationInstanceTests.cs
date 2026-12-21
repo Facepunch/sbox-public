@@ -49,6 +49,78 @@ public class SceneModelAnimationInstanceTests
 	}
 
 	/// <summary>
+	/// A backward step holds a looping animgraph clip where it is, keeping the playback rate, so its float channels are
+	/// decoded from the clip's frames. Running the clip's time back past its start would select a frame before the first.
+	/// </summary>
+	[TestMethod]
+	public void NegativePlaybackRateHoldsLoopingClipWithFloatChannels()
+	{
+		using var skeleton = Sandbox.Animation.Skeleton.Builder.AddBone( "root", Transform.Zero ).AddFloatChannelSet( "curve", "frame" ).Create();
+		var clipBuilder = Sandbox.Animation.Clip.Builder;
+		clipBuilder.Skeleton = skeleton;
+
+		// Eleven still frames whose channel holds the frame number: sampling decodes only the channel, as in the reported crash.
+		// A clip time of -0.1 or below selects frame -1 or earlier.
+		var frames = new float[11];
+		for ( int i = 0; i < frames.Length; i++ )
+		{
+			frames[i] = i;
+			clipBuilder.AddFrame( [Transform.Zero] );
+		}
+		using var clip = clipBuilder.AddFloatChannelTrack( "curve", "frame", frames ).Create();
+		var builder = Sandbox.Animation.Graph.Builder.WithSkeleton( skeleton );
+		var node = builder.Clip( clip, new Sandbox.Animation.GraphBuilder.ClipSettings { Looping = true } );
+		using var graph = builder.Create( node );
+
+		var world = new SceneWorld();
+		try
+		{
+			var rig = Model.Builder.AddBone( "root", Vector3.Zero, Rotation.Identity ).Create();
+			var model = new SceneModel( world, rig, Transform.Zero ) { UseAnimGraph = true };
+			model.Animation.Graph = graph;
+
+			// The graph's output channel against the clip's own sample, which only takes a time within 0-1
+			void AssertSampledAt( float time )
+			{
+				Assert.IsTrue( model.Animation.Debug.TryGetFloatChannel( "curve", "frame", out var sampled ), "the graph outputs the channel" );
+				Assert.IsTrue( clip.TryGetFloatChannel( time, "curve", "frame", out var expected ) );
+				Assert.AreEqual( expected, sampled, 0.001f, $"channel at clip time {time}" );
+			}
+
+			model.Update( 0.1f );
+			Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var started ) );
+			Assert.IsTrue( started.IsValid, "the clip plays" );
+			var held = started.NormalizedTime;
+			Assert.IsTrue( held > 0.0f && held < 1.0f, $"the clip is partway through: {held}" );
+			AssertSampledAt( held );
+			Assert.IsTrue( model.Animation.Debug.TryGetFloatChannel( "curve", "frame", out var channel ) && channel > 0.0f, $"the channel is animated: {channel}" );
+
+			// Three steps back take the clip's time from 0.3 past zero
+			model.PlaybackRate = -1.0f;
+			for ( int step = 0; step < 3; step++ )
+			{
+				model.Update( 0.05f );
+				Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var back ) );
+				Assert.AreEqual( held, back.NormalizedTime, $"held after step back {step}" );
+				Assert.AreEqual( -1.0f, model.PlaybackRate, "keeps the playback rate" );
+				AssertSampledAt( back.NormalizedTime );
+			}
+
+			model.PlaybackRate = 1.0f;
+			model.Update( 0.05f );
+			Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var forward ) );
+			Assert.IsTrue( forward.NormalizedTime > held && forward.NormalizedTime <= 1.0f, $"a positive rate still plays the clip: {held} to {forward.NormalizedTime}" );
+			AssertSampledAt( forward.NormalizedTime );
+
+			model.Delete();
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	/// <summary>
 	/// A scene model managed code makes has no native object: the instance animates through updates and a model change, and
 	/// the bounds are the pose's, kept in managed code.
 	/// </summary>
