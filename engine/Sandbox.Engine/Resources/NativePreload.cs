@@ -122,8 +122,10 @@ sealed class NativePreload : IDisposable
 			if ( kind == typeof( Model ) && Game.Resources.Get<Model>( path ) is not null ) continue;
 			if ( kind == typeof( Material ) && Game.Resources.Get<Material>( path ) is not null ) continue;
 
+#pragma warning disable CA2000 // Kept in loaders, which Dispose lets go of.
 			if ( AsyncResourceLoader.Load( path ) is { } loader )
 				loaders.Add( loader );
+#pragma warning restore CA2000
 		}
 	}
 
