@@ -161,10 +161,12 @@ uint TakeSlot( uint nRun )
 			float3 vBoxExtents = 0;
 			uint nTransform;
 			uint nDrawRecord;
+			uint nBaseDraw;		// the draw record before its level, whose cluster LOD level it may draw
 			if ( bInstances )
 			{
 				nTransform = g_Frame.Load( vBatch.z + i * 4 );
 				nDrawRecord = vBatch.x;
+				nBaseDraw = nDrawRecord;
 			}
 			else if ( bMeshes )
 			{
@@ -189,6 +191,7 @@ uint TakeSlot( uint nRun )
 					nTransform |= nFade << 24;
 				}
 				nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? fragments.Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;
+				nBaseDraw = nDrawRecord;
 
 				// A model without LODs of its own: its draw's generated level, as a fragment's
 				if ( bVisible && ( vHeader0.x & 0xff ) <= 1 )
@@ -208,6 +211,7 @@ uint TakeSlot( uint nRun )
 
 				nTransform = vBatch.z + ( nInstance & 0x7fffffffu );
 				nDrawRecord = fragments.Load( nFragmentAt + FragmentRecord_Draw );
+				nBaseDraw = nDrawRecord;
 
 				// Its generated level in this view (LodMode and LodUnits): that level's draw record from here on
 				if ( bVisible )
@@ -254,8 +258,24 @@ uint TakeSlot( uint nRun )
 				CountMaskCulled( nMaskCulled );
 			uint nVertexBase = vVisibility.w != None ? vVisibility.w + i * nStride : None;
 
+			// Its cluster LOD level where this view's meshlet cull cuts it and forward draws the same cut (DrawsClusters)
+			bool bCluster = false;
+			uint nCluster = bVisible && g_nCullRuns != 0 ? ClusterLevelDraw( g_nCullLodTable, g_nCullLodCount, nBaseDraw ) : None;
+			if ( nCluster != None )
+			{
+				bool bIds = nFragment != None && nVertexBase != None;
+				bool bListedHere = bIds && ( vVisibility.z & 2 ) != 0 && g_Stamps.Load( nFragment * 4 ) == g_nCullFrame;
+				bCluster = DrawsClusters( nCluster, g_nCullMeshletRuns, vVisibility.z, true, bShadow, bIds, bListedHere );
+				if ( bCluster )
+				{
+					nDrawRecord = nCluster;
+					nDrawAt = nDrawRecord * DrawRecord_Size;
+					vDraw = uint4( draws.Load( nDrawAt + DrawRecord_FirstIndex ), draws.Load( nDrawAt + DrawRecord_IndexCount ), draws.Load( nDrawAt + DrawRecord_BaseVertex ), draws.Load( nDrawAt + DrawRecord_IndexPage ) );
+				}
+			}
+
 			// A fragment the view's tests and filter keep, not one left for the Hi-Z's second phase
-			bool bDeferred = g_nCullRuns != 0 && bVisible && HiZDeferred( vViewFlags, vVisibility, vBoxCenter, vBoxExtents, nTransform, nDrawRecord, vDraw.xyz, nVertexBase, nFragment, vBatch.w, true, g_nCullMeshletRuns, bInstanceBox );
+			bool bDeferred = g_nCullRuns != 0 && bVisible && HiZDeferred( vViewFlags, vVisibility, vBoxCenter, vBoxExtents, nTransform, nDrawRecord, vDraw.xyz, nVertexBase, nFragment, vBatch.w, true, g_nCullMeshletRuns, bInstanceBox, bCluster );
 			if ( bCount && bVisible && !bDeferred )
 			{
 				nSurvivors++;
@@ -287,7 +307,7 @@ uint TakeSlot( uint nRun )
 
 				// The meshlet pass consumes the compute list. Buckets with the task-run bit set instead reserve one
 				// task group per fragment in borealis_meshlet_ids.
-				bool bMeshlets = !bListed && ( vVisibility.z & 1 ) != 0 && ( vVisibility.z & BatchWhole ) == 0 && ( bShadow || ( vVisibility.z & 12 ) == 0 ) && g_nCullMeshletRuns != None && g_bindless_VertexBuffers[ g_nCullMeshletRuns ].Load( nDrawRecord * MeshletRun_Size + MeshletRun_Count ) - 1 < 4096u;
+				bool bMeshlets = !bListed && ( vVisibility.z & 1 ) != 0 && ( vVisibility.z & BatchWhole ) == 0 && ( bShadow || ( vVisibility.z & 12 ) == 0 || bCluster ) && g_nCullMeshletRuns != None && g_bindless_VertexBuffers[ g_nCullMeshletRuns ].Load( nDrawRecord * MeshletRun_Size + MeshletRun_Count ) - 1 < 4096u;
 				if ( bMeshlets && ( vVisibility.y & TaskRun ) != 0 )
 				{
 					uint nSlot = TakeSlot( vVisibility.y & ~TaskRun );

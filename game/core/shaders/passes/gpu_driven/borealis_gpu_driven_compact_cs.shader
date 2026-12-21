@@ -137,6 +137,9 @@ struct Fragment
 	bool bPrepass;
 	uint nListed;
 	bool bNone;
+	// A cluster LOD level's cut (draw record flag 4) the prepass stamped: its whole is the cut, never the draw record, which
+	// is the full-detail mesh; and drawn in place on the page (stamp kind 3) or copied (kinds 0 and 1)
+	bool bCut, bInPlace;
 };
 
 Fragment LoadFragment( uint nEntry )
@@ -151,7 +154,10 @@ Fragment LoadFragment( uint nEntry )
 	uint nDrawAt = f.nDrawRecord * DrawRecord_Size;
 	f.vDraw = uint4( draws.Load( nDrawAt + DrawRecord_FirstIndex ), draws.Load( nDrawAt + DrawRecord_IndexCount ), draws.Load( nDrawAt + DrawRecord_BaseVertex ), draws.Load( nDrawAt + DrawRecord_IndexPage ) );
 	f.nTriangles = f.vDraw.y / 3;
-	f.b32 = ( draws.Load( nDrawAt + DrawRecord_Flags ) & 2 ) != 0;
+	uint nFlags = draws.Load( nDrawAt + DrawRecord_Flags );
+	f.b32 = ( nFlags & 2 ) != 0;
+	f.bCut = false;
+	f.bInPlace = false;
 
 	// A matching stamp with zero count skips the fragment. With a nonzero count, None scans the original draw.
 	f.nScan = f.nTriangles;
@@ -167,18 +173,27 @@ Fragment LoadFragment( uint nEntry )
 		{
 			if ( vStamp.z == 0 )
 				f.bNone = true;
+			else if ( vStamp.y != None && vStamp.w == 3 )
+			{
+				// A cluster level's cut drawn in place: that run of the page's indices
+				f.nFirst = vStamp.y;
+				f.nScan = vStamp.z;
+				f.bCut = ( nFlags & 4 ) != 0;
+				f.bInPlace = true;
+			}
 			else if ( vStamp.y != None && vStamp.w == 2 )
 			{
 				// Kept triangles' numbers, which the task shaders' mesh groups wrote
 				f.nListed = vStamp.y;
 				f.nScan = vStamp.z;
 			}
-			else if ( vStamp.y != None && vStamp.w != 2 )
+			else if ( vStamp.y != None && vStamp.w < 2 )
 			{
 				f.bPrepass = true;
 				f.nFirst = vStamp.y;
 				f.nScan = vStamp.z;
 				f.b32 = vStamp.w == 0;
+				f.bCut = ( nFlags & 4 ) != 0;
 			}
 		}
 	}
@@ -279,18 +294,22 @@ bool AnyMarked( Fragment f, uint nThread )
 	return gs_Marked != 0;
 }
 
-// Copied where few own a sample and there's room; else the whole draw. Where its copy starts, or None
+// Copied where few own a sample and there's room; else the whole draw. Where its copy starts, or None. A cluster level's
+// cut is the triangles the prepass drew, not its draw record's (the full-detail mesh, which depth EQUAL would find at other
+// depths): whole, the run of the page it was drawn from in place; else always copied where there's room
 uint DrawFragment( Fragment f, uint nOwned )
 {
 	uint nStart = None;
-	if ( nOwned * 2 < f.nTriangles )
+	if ( f.bCut ? !f.bInPlace || nOwned * 2 < f.nScan : nOwned * 2 < f.nTriangles )
 	{
 		g_Compacted.InterlockedAdd( 0, nOwned * 3, nStart );
 		if ( nStart < 4 || nStart >= g_nCullCapacity || nOwned * 3 > g_nCullCapacity - nStart )
 			nStart = None;
 	}
 
-	if ( nStart == None )
+	if ( nStart == None && f.bInPlace )
+		WriteDraw( TakeSlot( f.nRun ), f.nTransform, f.nDrawRecord, f.nScan * 3, f.nFirst, f.vDraw.z );
+	else if ( nStart == None )
 		WriteDraw( TakeSlot( f.nRun ), f.nTransform, f.nDrawRecord, f.vDraw.y, f.vDraw.x, f.vDraw.z );
 	else
 		WriteDraw( TakeSlot( f.nCompactRun ), f.nTransform, f.nDrawRecord, nOwned * 3, nStart, f.vDraw.z );
