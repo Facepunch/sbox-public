@@ -21,11 +21,7 @@ public partial class Panel
 	internal void SortRenderChildren()
 	{
 		if ( !_renderChildrenDirty || _renderChildren is null ) return;
-		_renderChildren.Sort( ( x, y ) =>
-		{
-			var order = x.GetRenderOrderIndex().CompareTo( y.GetRenderOrderIndex() );
-			return order != 0 ? order : x.SiblingIndex.CompareTo( y.SiblingIndex );
-		} );
+		_renderChildren.Sort( static ( x, y ) => CompareRenderOrder( x, y ) );
 		_shadowChildren?.Clear();
 		foreach ( var child in _renderChildren )
 		{
