@@ -692,6 +692,7 @@ Texture3D g_bindless_Texture3D[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet
 TextureCube g_bindless_TextureCube[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
 Texture2DArray g_bindless_Texture2DArray[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
 TextureCubeArray g_bindless_TextureCubeArray[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+Texture2D<uint>g_bindless_Texture2DUint[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
 SamplerState g_bindless_Sampler[2048]EXTERNAL_DESC_SET(s,g_globalLateBoundBindlessSet,15);
 SamplerComparisonState g_bindless_SamplerComparison[2048]EXTERNAL_DESC_SET(s,g_globalLateBoundBindlessSet,15);
 #if !defined( PROGRAM ) || PROGRAM == VFX_PROGRAM_CS
@@ -724,6 +725,7 @@ struct Bindless{
   static inline TextureCube GetTextureCube(int nIndex){...}
   static inline Texture2DArray GetTexture2DArray(int nIndex){...}
   static inline TextureCubeArray GetTextureCubeArray(int nIndex){...}
+  static inline Texture2D<uint>GetTexture2DUint(int nIndex){...}
   static inline Texture2D GetTexture2D(dynamic_uniform UniformIndex nIndex){...}
   static inline Texture2DMS<float4>GetTexture2DMS(dynamic_uniform UniformIndex nIndex){...}
   static inline Texture3D GetTexture3D(dynamic_uniform UniformIndex nIndex){...}
@@ -2744,6 +2746,13 @@ float3 CascadeShadowPosition(int cascadeIndex,float3 positionWithOffsetWs){...}
 int FindCascadeWithOffset(float3 positionWithOffsetWs,out float3 posLs){...}
 int FindCascade(float3 worldPosition,out float3 posLs){...}
 float CascadeBlendWeight(int cascadeIndex,float3 positionWithOffsetWs){...}
+SamplerComparisonState DistantShadowSampler<Filter(COMPARISON_MIN_MAG_MIP_LINEAR);
+AddressU(WRAP);
+AddressV(WRAP);
+ComparisonFunc(GREATER_EQUAL);
+>;
+float SampleDistantLevel(float3 world,float3 normal,float4 right,float4 down,float4 depth){...}
+float DistantShadowVisibility(float3 positionWithOffsetWs,float3 normal){...}
 struct DirectionalLightShadow{
   static float SampleCascadeWithOffset(int cascadeIndex,float3 positionWithOffsetWs,float3 normalWs,float2 screenPos){...}
   static float SampleCascade(int cascadeIndex,float3 worldPosition,float3 normalWs,float2 screenPos){...}
@@ -3489,6 +3498,9 @@ struct Terrain{
   static TerrainStruct Get(){...}
   static Texture2D GetHeightMap(){...}
   static Texture2D GetControlMap(){...}
+  static Texture2D<uint>GetControlBits(){...}
+  static int2 ControlMapSize(){...}
+  static uint LoadControl(float2 uv){...}
   static Texture2D GetNormalMap(){...}
   static float3 SampleNormal(float2 uv){...}
   static float3 NormalBasis(float2 uv,out float3 tangentU,out float3 tangentV){...}
@@ -4557,6 +4569,12 @@ cbuffer ViewEnvironment EXTERNAL_DESC_SET(b,g_viewSet,0){
   float4x4 FogSkyTransform;
   float4x4 FogHeightSkyTransform;
   uint4 g_vViewLookupIndices;
+  float4 g_DistantRight0;
+  float4 g_DistantDown0;
+  float4 g_DistantDepth0;
+  float4 g_DistantRight1;
+  float4 g_DistantDown1;
+  float4 g_DistantDepth1;
 };
 #define g_DirectionalLightEnabled ( ( g_DirectionalLightFlags & 1 ) != 0 )
 #endif

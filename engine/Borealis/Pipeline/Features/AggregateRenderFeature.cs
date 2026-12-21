@@ -583,7 +583,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 	/// <summary>Which of its resident list's casters a view keeps by when each last moved.</summary>
 	static GpuContext.ResidentFilter ResidentFilterFor( StaticFilter filter ) => filter switch
 	{
-		StaticFilter.Settled => GpuContext.ResidentFilter.Settled,
+		StaticFilter.Settled or StaticFilter.Distant => GpuContext.ResidentFilter.Settled,
 		StaticFilter.SettledNoStatic => GpuContext.ResidentFilter.SettledNoStatic,
 		StaticFilter.Unsettled => GpuContext.ResidentFilter.Unsettled,
 		_ => GpuContext.ResidentFilter.None,

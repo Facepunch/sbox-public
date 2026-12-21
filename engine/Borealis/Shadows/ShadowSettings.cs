@@ -29,6 +29,12 @@ public class ShadowSettings
 	/// <summary>How far from the camera the sun casts shadows.</summary>
 	public virtual float CascadeDistance { get; set; } = 15000;
 
+	/// <summary>Outer radius of the sun's static clipmaps. At or below CascadeDistance disables them.</summary>
+	public virtual float DistantShadowDistance { get; set; }
+
+	/// <summary>Resolution of each distant clipmap, independent of the dynamic cascades.</summary>
+	public virtual int DistantShadowResolution { get; set; } = 1024;
+
 	/// <summary>Whether the sun casts shadows.</summary>
 	public virtual bool CascadesEnabled { get; set; } = true;
 

@@ -280,6 +280,7 @@ internal sealed class LabView
 
 		Preset = preset;
 		lab = LabWorld.Build( preset, content );
+		PresetRun.SetShadowRange( lab );
 		renderer = new RenderSystem();
 		Resize( size );
 		lookingAway = false;

@@ -62,6 +62,9 @@ internal record LabPreset
 	/// </summary>
 	public bool Floor { get; init; }
 
+	/// <summary>Place the grid across the sun's two distant shadow levels.</summary>
+	public bool DistantShadows { get; init; }
+
 	/// <summary>
 	/// Drawn with this material rather than the models' own.
 	/// </summary>
@@ -165,6 +168,7 @@ internal static class LabPresets
 
 		// Shadows from each kind of light: sun cascades, a spot's projection, point light cubes
 		new() { Name = "Sun Shadows", Group = "Shadows", Grid = 6, Floor = true, SunDirection = SideSun },
+		new() { Name = "Distant Shadows", Group = "Shadows", Grid = 10, Floor = true, Static = true, SunDirection = SideSun, DistantShadows = true },
 
 		// A warm sun with its cascades and a cool one from the other side with its one map: two shadows each way, both colours
 		new() { Name = "Two Suns", Group = "Shadows", Grid = 6, Floor = true, SunDirection = SideSun, SunColor = new Color( 0.9f, 0.6f, 0.3f ),

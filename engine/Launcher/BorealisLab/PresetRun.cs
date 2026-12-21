@@ -169,6 +169,7 @@ internal static class PresetRun
 	static void Capture( Source2Backend backend, BackendDevice device, BackendLabContent content, LabPreset preset, int width, int height, int samples, int captureFrame, string path )
 	{
 		var lab = LabWorld.Build( preset, content );
+		SetShadowRange( lab );
 		var view = NewView( lab, width, height );
 		var renderer = new RenderSystem { ParallelRecording = false };
 
@@ -198,6 +199,14 @@ internal static class PresetRun
 			target.Dispose();
 			renderer.Dispose();
 		}
+	}
+
+	// The near cascades end in front of this grid. Its centre is on the seam between the two static levels.
+	internal static void SetShadowRange( LabWorld lab )
+	{
+		var settings = RenderHost.Current.Shadows;
+		settings.CascadeDistance = lab.Preset.DistantShadows ? lab.DefaultDistance * 0.5f : new Borealis.Shadows.ShadowSettings().CascadeDistance;
+		settings.DistantShadowDistance = lab.Preset.DistantShadows ? lab.DefaultDistance * 2 : 0;
 	}
 
 	internal static RenderView NewView( LabWorld lab, int width, int height )

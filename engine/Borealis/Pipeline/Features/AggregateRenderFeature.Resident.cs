@@ -413,10 +413,13 @@ internal sealed partial class AggregateRenderFeature
 
 		/// <summary><see cref="Static"/> for the far cascade's cache, as <see cref="SettledLods"/>.</summary>
 		StaticLods,
+
+		/// <summary>Settled transforms including animated foliage, shared by both distant levels.</summary>
+		Distant,
 	}
 
 	/// <summary>Whether a list's casters are taken by when each last moved, on the GPU.</summary>
-	static bool Settles( ResidentCasters casters ) => casters is ResidentCasters.Settled or ResidentCasters.SettledNotStatic or ResidentCasters.SettledLods;
+	static bool Settles( ResidentCasters casters ) => casters is ResidentCasters.Settled or ResidentCasters.SettledNotStatic or ResidentCasters.SettledLods or ResidentCasters.Distant;
 
 	/// <summary>Whether a list holds the LODs of a static caster that don't animate vertices, of one that animates others.</summary>
 	static bool SplitsLods( ResidentCasters casters ) => casters is ResidentCasters.SettledLods or ResidentCasters.StaticLods;
@@ -424,7 +427,7 @@ internal sealed partial class AggregateRenderFeature
 	/// <summary>
 	/// Shadow caches exclude animating casters. Split lists can retain their non-animating LODs.
 	/// </summary>
-	static bool LeavesOutAnimating( ResidentCasters casters, RenderObject obj ) => obj.AnimatesVertices && (SplitsLods( casters ) ? obj.AnimatesAllLods : Settles( casters ));
+	static bool LeavesOutAnimating( ResidentCasters casters, RenderObject obj ) => casters != ResidentCasters.Distant && obj.AnimatesVertices && (SplitsLods( casters ) ? obj.AnimatesAllLods : Settles( casters ));
 
 	/// <summary>Number of resident lists built.</summary>
 	internal int ResidentListsMade { get; private set; }
@@ -1393,6 +1396,7 @@ internal sealed partial class AggregateRenderFeature
 		var casters = !shadow ? ResidentCasters.Main : pass.StaticFilter switch
 		{
 			StaticFilter.Any => ResidentCasters.All,
+			StaticFilter.Distant when settled => ResidentCasters.Distant,
 			StaticFilter.NoStatic => ResidentCasters.NotStatic,
 			// GPU settling filters by movement stamp. Without it, only static casters come from the list.
 			StaticFilter.Settled when pass.SplitsLods => settled ? ResidentCasters.SettledLods : ResidentCasters.StaticLods,
