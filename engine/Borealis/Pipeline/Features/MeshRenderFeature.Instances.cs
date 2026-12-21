@@ -73,6 +73,7 @@ internal sealed partial class MeshRenderFeature
 		var splits = pass.SplitsLods;
 		if ( instanceStates.Length < objects.Length ) Array.Resize( ref instanceStates, Math.Max( objects.Length, instanceStates.Length * 2 ) );
 
+		bool canJoin = false;
 		foreach ( var index in CollectionsMarshal.AsSpan( indices ) )
 		{
 			var obj = (InstancedMeshObject)objects[index];
@@ -211,7 +212,22 @@ internal sealed partial class MeshRenderFeature
 					start = transforms.AddInstances( ids );
 				}
 
-				runs.Add( new Run( bin, start, length, -1, lodScale[lod], lodFallback[lod] ) );
+				// Only join split tiles: ordinary runs each get their own cull workgroup. Tints need an ID block per draw.
+				bool grouped = obj.InstanceGroup.HasValue && !bin.Tinted;
+				if ( grouped && canJoin && runs[^1] is var last && last.Bin == bin && last.FirstInstance + last.Count == start )
+				{
+					runs[^1] = last with
+					{
+						Count = last.Count + length,
+						TextureScale = MathF.Max( last.TextureScale, lodScale[lod] ),
+						TextureFallback = MathF.Max( last.TextureFallback, lodFallback[lod] )
+					};
+				}
+				else
+				{
+					runs.Add( new Run( bin, start, length, -1, lodScale[lod], lodFallback[lod] ) );
+				}
+				canJoin = grouped;
 				at += length;
 			}
 		}

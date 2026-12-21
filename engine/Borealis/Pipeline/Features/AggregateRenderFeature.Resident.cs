@@ -270,7 +270,7 @@ internal sealed partial class AggregateRenderFeature
 	}
 
 	// A slot page keeps a streaming update local: inserting a tile doesn't shift every following group.
-	readonly record struct InstancedKey( RenderMesh Mesh, ResidentCasters Casters, uint Mask, int Page, DistanceFade Fade, bool NoOcclusion, ulong LiveLods );
+	readonly record struct InstancedKey( RenderMesh Mesh, ResidentCasters Casters, uint Mask, int Page, Vector2Int? Group, DistanceFade Fade, bool NoOcclusion, ulong LiveLods );
 	readonly record struct InstancedRun( InstancedMeshObject Object, InstancedMeshObject.Placement Placement, int Slot, uint Moved );
 
 	sealed class InstancedOwner( InstancedKey key )
@@ -1764,9 +1764,9 @@ internal sealed partial class AggregateRenderFeature
 			// Once a run fills a cull workgroup, keep its bounds rather than recopying the page when a neighbour streams in.
 			const int CullGroupSize = 64;
 			const int PageSize = 4096;
-			var page = obj.Count >= CullGroupSize ? ~member.Slot : member.Slot / PageSize;
+			var page = obj.InstanceGroup.HasValue ? 0 : obj.Count >= CullGroupSize ? ~member.Slot : member.Slot / PageSize;
 			var live = SplitsLods( casters ) ? obj.Animation.Animating : 0;
-			var key = new InstancedKey( obj.Mesh, casters, mask, page, obj.Fade, !shadow && !obj.OcclusionCulling, live );
+			var key = new InstancedKey( obj.Mesh, casters, mask, page, obj.InstanceGroup, obj.Fade, !shadow && !obj.OcclusionCulling, live );
 			ref var kept = ref CollectionsMarshal.GetValueRefOrAddDefault( instancedOwners, key, out _ );
 			kept ??= new InstancedOwner( key );
 			if ( kept.Used == 0 ) instancedGroups.Add( kept );
