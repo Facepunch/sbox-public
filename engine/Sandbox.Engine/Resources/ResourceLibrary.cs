@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using System.Threading;
 using static Sandbox.ResourceLibrary;
 
@@ -788,7 +789,56 @@ public partial class ResourceSystem
 	/// What's read from a compiled resource before it's loaded: its bytes, its GUID (null when the path has none) and, in
 	/// the editor, its source file's hash, which spots changes made outside.
 	/// </summary>
-	internal readonly record struct CompiledFile( byte[] Data, Guid? Guid, int? SourceHash );
+	internal readonly record struct CompiledFile( byte[] Data, Guid? Guid, int? SourceHash, PreparedJson Json = null );
+
+	/// <summary>
+	/// A compiled game resource's JSON, read and parsed off the main thread (<see cref="PrepareJson"/>), so loading it there
+	/// only sets its properties.
+	/// </summary>
+	internal sealed record PreparedJson( string Json, int Hash, JsonObject Node, byte[] Blobs );
+
+	/// <summary>
+	/// Reads and parses the JSON of a compiled game resource's DATA block, with its blob block. Safe on any thread. Null
+	/// when the block isn't JSON text or doesn't parse: the main thread reads it the usual way then.
+	/// </summary>
+	internal static unsafe PreparedJson PrepareJson( byte[] data )
+	{
+		if ( data is not { Length: > 3 } ) return null;
+
+		try
+		{
+			string json;
+			fixed ( byte* bytes = data )
+			{
+				var block = ResourceServices.ReadBlock( "DATA", (IntPtr)bytes, data.Length, out var size );
+				if ( block == IntPtr.Zero || size <= 0 ) return null;
+
+				var text = new ReadOnlySpan<byte>( (void*)block, size );
+				text = text.TrimEnd( (byte)0 );
+				if ( text is [0xEF, 0xBB, 0xBF, ..] ) text = text[3..];
+				if ( text.TrimStart( " \t\r\n"u8 ) is not [(byte)'{', ..] ) return null;
+
+				json = System.Text.Encoding.UTF8.GetString( text );
+			}
+
+			byte[] blobs = null;
+			fixed ( byte* bytes = data )
+			{
+				var block = ResourceServices.ReadBlock( BlobDataSerializer.CompiledBlobName, (IntPtr)bytes, data.Length, out var size );
+				if ( block != IntPtr.Zero && size > 0 )
+					blobs = new ReadOnlySpan<byte>( (void*)block, size ).ToArray();
+			}
+
+			// As TryLoadFromData: without a blob block or a reference to one, there's nothing to look for
+			blobs ??= json.Contains( "$blob", StringComparison.Ordinal ) ? null : [];
+
+			return GameResource.ParseJson( json ) is { } node ? new PreparedJson( json, json.FastHash(), node, blobs ) : null;
+		}
+		catch ( Exception )
+		{
+			return null;
+		}
+	}
 
 	/// <summary>
 	/// Reads a compiled resource and its GUID. Safe on any thread. The editor asks the resource database, which follows
@@ -867,7 +917,7 @@ public partial class ResourceSystem
 
 			using ( CpuDeserializeGameResource.Start() )
 			{
-				se.TryLoadFromData( compiled.Data );
+				se.TryLoadFromData( compiled.Data, compiled.Json );
 			}
 
 			if ( compiled.SourceHash is { } hash )

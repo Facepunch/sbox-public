@@ -366,20 +366,22 @@ public static class PlatformMenu
 		Details = null;
 		PackageFailed = false;
 		Current = playing;
-		_ = AdoptAsync( playing );
+
+		// Not remembered as picked: the menu opens on what was picked in it last time
+		_ = AdoptAsync( playing, remember: false );
 		RefreshShelves();
 	}
 
 	/// <summary>
 	/// The game being played when the platform came on - its Workshop item, to show it by
 	/// </summary>
-	static async Task AdoptAsync( Package playing )
+	static async Task AdoptAsync( Package playing, bool remember = true )
 	{
 		var id = await MenuUtility.GetWorkshopIdAsync( playing );
 		if ( id == 0 || Current != playing ) return;
 
 		CurrentId = id;
-		Remember( id );
+		if ( remember ) Remember( id );
 
 		var page = await new Storage.Query { FileIds = [id] }.Run();
 		var details = page.Items.FirstOrDefault();
