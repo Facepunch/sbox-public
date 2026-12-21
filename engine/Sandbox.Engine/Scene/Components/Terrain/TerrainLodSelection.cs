@@ -30,8 +30,14 @@ internal sealed class TerrainLodSelection
 		public Vector3 Mins, Maxs;
 	}
 
-	private readonly HashSet<long> _leaves = new();
-	private readonly HashSet<long> _split = new();
+	private const byte Leaf = 1, Split = 2;
+
+	// What each node is, per level, row-major. Neighbours are looked up for every leaf, too often for a hash set.
+	private byte[][] _state = [];
+	private int _resolution;
+
+	// Every node that was a leaf at some point: those split since aren't Leaf in _state
+	private readonly List<long> _leaves = new();
 	private readonly Stack<long> _work = new();
 
 	/// <summary>The last selection's leaves.</summary>
@@ -42,10 +48,26 @@ internal sealed class TerrainLodSelection
 
 	private static readonly (int X, int Y, uint Edge)[] Directions = [(-1, 0, EdgeMinX), (1, 0, EdgeMaxX), (0, -1, EdgeMinY), (0, 1, EdgeMaxY)];
 
+	private void Reset( TerrainHeightBounds bounds )
+	{
+		if ( _resolution == bounds.Resolution )
+		{
+			foreach ( var level in _state ) Array.Clear( level );
+			return;
+		}
+
+		_resolution = bounds.Resolution;
+		_state = new byte[bounds.Levels][];
+		for ( int level = 0; level < _state.Length; level++ )
+			_state[level] = new byte[bounds.Tiles( level ) * bounds.Tiles( level )];
+	}
+
+	private static ref byte State( byte[][] state, TerrainHeightBounds bounds, int level, int x, int y ) => ref state[level][y * bounds.Tiles( level ) + x];
+
 	public void Select( TerrainHeightBounds bounds, TerrainLodTree tree, in View view )
 	{
+		Reset( bounds );
 		_leaves.Clear();
-		_split.Clear();
 		_work.Clear();
 		Nodes.Clear();
 
@@ -58,11 +80,12 @@ internal sealed class TerrainLodSelection
 			var (level, x, y) = Unpack( key );
 			if ( level > 0 && Visible( bounds, tree, view, level, x, y ) )
 			{
-				_split.Add( key );
+				State( _state, bounds, level, x, y ) = Split;
 				PushChildren( bounds, level, x, y, toLeaves: false );
 			}
 			else
 			{
+				State( _state, bounds, level, x, y ) = Leaf;
 				_leaves.Add( key );
 			}
 		}
@@ -72,20 +95,20 @@ internal sealed class TerrainLodSelection
 		foreach ( var key in _leaves )
 		{
 			var (level, x, y) = Unpack( key );
+			if ( State( _state, bounds, level, x, y ) != Leaf ) continue;
+
 			uint edges = 0;
 			foreach ( var d in Directions )
 			{
 				int nx = x + d.X, ny = y + d.Y;
 				if ( nx < 0 || ny < 0 || nx >= bounds.Tiles( level ) || ny >= bounds.Tiles( level ) ) continue;
-				var neighbour = Key( level, nx, ny );
-				if ( !_leaves.Contains( neighbour ) && !_split.Contains( neighbour ) ) edges |= d.Edge;
+				if ( State( _state, bounds, level, nx, ny ) == 0 ) edges |= d.Edge;
 			}
 
-			int size = Cells << level;
 			var (mins, maxs) = Box( bounds, view, level, x, y );
 			Nodes.Add( new Node
 			{
-				Meshlet = new Meshlet { BlockOffset = new Vector2( x * size, y * size ), Level = level, Pad = edges | ((uint)Cells << 4) },
+				Meshlet = new Meshlet { BlockOffset = new Vector2( x * Cells, y * Cells ), Level = level, Pad = edges | ((uint)Cells << 4) },
 				Mins = mins,
 				Maxs = maxs,
 			} );
@@ -150,11 +173,20 @@ internal sealed class TerrainLodSelection
 			for ( int cx = x * 2; cx < Math.Min( x * 2 + 2, below ); cx++ )
 			{
 				var child = Key( level - 1, cx, cy );
-				if ( toLeaves ) _leaves.Add( child );
+				if ( toLeaves )
+				{
+					State( _state, bounds, level - 1, cx, cy ) = Leaf;
+					_leaves.Add( child );
+				}
+
 				_work.Push( child );
 			}
 		}
 	}
+
+	// A split node's children can hang off the map's far edge, where there's no node
+	private bool IsSplit( TerrainHeightBounds bounds, int level, int x, int y ) =>
+		x < bounds.Tiles( level ) && y < bounds.Tiles( level ) && State( _state, bounds, level, x, y ) == Split;
 
 	// Split leaves until no leaf borders one more than a level finer
 	private void Balance( TerrainHeightBounds bounds )
@@ -163,22 +195,21 @@ internal sealed class TerrainLodSelection
 
 		while ( _work.TryPop( out var key ) )
 		{
-			if ( !_leaves.Contains( key ) ) continue;
 			var (level, x, y) = Unpack( key );
-			if ( level < 2 ) continue;
+			if ( level < 2 || State( _state, bounds, level, x, y ) != Leaf ) continue;
 
 			bool split = false;
 			foreach ( var d in Directions )
 			{
 				int nx = x + d.X, ny = y + d.Y;
 				if ( nx < 0 || ny < 0 || nx >= bounds.Tiles( level ) || ny >= bounds.Tiles( level ) ) continue;
-				if ( !_split.Contains( Key( level, nx, ny ) ) ) continue;
+				if ( State( _state, bounds, level, nx, ny ) != Split ) continue;
 
 				// The neighbour's children along the shared edge: split means leaves two levels finer than this one
 				int ax = d.X == 0 ? nx * 2 : nx * 2 + (d.X < 0 ? 1 : 0);
 				int ay = d.Y == 0 ? ny * 2 : ny * 2 + (d.Y < 0 ? 1 : 0);
 				int bx = d.X == 0 ? ax + 1 : ax, by = d.X == 0 ? ay : ay + 1;
-				if ( _split.Contains( Key( level - 1, ax, ay ) ) || _split.Contains( Key( level - 1, bx, by ) ) )
+				if ( IsSplit( bounds, level - 1, ax, ay ) || IsSplit( bounds, level - 1, bx, by ) )
 				{
 					split = true;
 					break;
@@ -187,8 +218,7 @@ internal sealed class TerrainLodSelection
 
 			if ( !split ) continue;
 
-			_leaves.Remove( key );
-			_split.Add( key );
+			State( _state, bounds, level, x, y ) = Split;
 			PushChildren( bounds, level, x, y, toLeaves: true );
 
 			// A coarser neighbour now borders this node's children, two levels finer
@@ -198,8 +228,7 @@ internal sealed class TerrainLodSelection
 				{
 					int nx = x + d.X, ny = y + d.Y;
 					if ( nx < 0 || ny < 0 || nx >= bounds.Tiles( level ) || ny >= bounds.Tiles( level ) ) continue;
-					var coarser = Key( level + 1, nx >> 1, ny >> 1 );
-					if ( _leaves.Contains( coarser ) ) _work.Push( coarser );
+					if ( State( _state, bounds, level + 1, nx >> 1, ny >> 1 ) == Leaf ) _work.Push( Key( level + 1, nx >> 1, ny >> 1 ) );
 				}
 			}
 		}

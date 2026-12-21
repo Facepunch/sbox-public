@@ -14,7 +14,7 @@ float2 roundToIncrement( float2 value, float increment )
 // Per-instance data. Must match TerrainClipmap.Meshlet (C#).
 struct TerrainMeshlet
 {
-    float2 BlockOffset; // the node's lower corner, in texels
+    float2 BlockOffset; // the node's lower corner, in its own cells
     int    Level;       // 2^Level texels a cell
     uint   Pad;         // bits 0-3: edges facing a coarser neighbour (-x, +x, -y, +y); 4-11: cells a side;
                        // 12-15: that coarser neighbour's mesh subdivision
@@ -22,12 +22,13 @@ struct TerrainMeshlet
 
 StructuredBuffer<TerrainMeshlet> g_TerrainMeshlets < Attribute( "TerrainMeshlets" ); >;
 
-// The old clipmap's LOD morph band, no longer set; declared for shaders written against it.
+// The old clipmap's LOD morph band, set so far out that nothing morphs; for shaders written or compiled against it.
 float g_flClipMorphStartCells < Attribute( "ClipMorphStartCells" ); >;
 float g_flClipMorphEndCells   < Attribute( "ClipMorphEndCells" ); >;
 
-// The camera in terrain-local space (xy), which vertex displacement fades around.
-float2 g_vClipCameraLocal < Attribute( "ClipCameraLocal" ); >;
+// The camera in terrain-local space (xy), which vertex displacement fades around. Not the attribute "ClipCameraLocal":
+// shaders compiled against the old clipmap centre its rings on that, so it stays zero and their blocks land on the nodes.
+float2 g_vClipCameraLocal < Attribute( "TerrainCameraLocal" ); >;
 
 // Bilinear height on a lattice of latticeStep units, from the full-res heightmap at the lattice points.
 float Terrain_SampleHeightLattice( Texture2D tHeightMap, float2 localXY, float latticeStep, float texSizeUnits )
@@ -67,7 +68,7 @@ float3 Terrain_ClipmapMeshlet(
     int2 local = int2( round( blockLocal * Twelfths ) );
     bool minX = local.x == 0, maxX = local.x == cells * Twelfths;
     bool minY = local.y == 0, maxY = local.y == cells * Twelfths;
-    int2 q = int2( meshlet.BlockOffset ) * Twelfths + local * cell;
+    int2 q = ( int2( meshlet.BlockOffset ) * Twelfths + local ) * cell;
 
     // On an edge facing a coarser neighbour, every vertex collapses onto the neighbour's own edge vertices (its cells, split
     // by its subdivision), so the two blocks share them bit for bit. Merely placing the in-between vertices on the

@@ -784,6 +784,61 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// Editing heights refreshes what culling and detail go by, however the edit gets to the GPU. Left stale, raised ground is
+	/// culled while it's on screen, and a sculpted region stays at full detail for good.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void HeightEditsRefreshBoundsAndErrors( bool syncWholeTexture )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var storage = CreateSmallStorage();
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = storage;
+		terrain.Enabled = true;
+
+		// Creating the texture maps does this, on a machine with a GPU
+		terrain.UpdateHeightData( wait: true );
+
+		ushort High()
+		{
+			Assert.IsTrue( terrain._heightBounds.Query( 0, 0, 64, 64, out _, out var high ) );
+			return high;
+		}
+
+		Assert.IsTrue( High() < ushort.MaxValue );
+		var before = terrain._lodTree.Error( 1, 1, 1 );
+
+		// Sculpted on the GPU, then read back
+		var region = new RectInt( 40, 40, 8, 8 );
+		terrain.HeightsChangedOnGpu( region );
+		Assert.AreEqual( region, terrain._gpuDirty );
+
+		storage.HeightMap[44 * 64 + 45] = ushort.MaxValue;
+		if ( syncWholeTexture ) terrain.SyncGPUTexture();
+		else terrain.ApplyStorageChanges( Terrain.SyncFlags.Height, region );
+
+		Assert.AreEqual( ushort.MaxValue, High(), "Culling knows the new height at once" );
+		Assert.IsNotNull( terrain._gpuDirty, "Full detail until the errors are in" );
+
+		terrain._lodTreeBuild.Wait();
+		terrain.ApplyLodTree();
+		Assert.IsNull( terrain._gpuDirty, "The errors cover the edit" );
+		Assert.IsTrue( terrain._lodTree.Error( 1, 1, 1 ) > before, "The spike is an error to draw coarse" );
+
+		var bounds = terrain._heightBounds;
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, region );
+		Assert.AreSame( bounds, terrain._heightBounds, "Painting doesn't change heights" );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// RayIntersects casts against the CPU heightmap without needing the component enabled.
 	/// The heightfield occupies half a cell to (resolution - 0.5) cells on the local X and Y
 	/// axes with height along local Z: a downward ray over the raised plateau hits at the

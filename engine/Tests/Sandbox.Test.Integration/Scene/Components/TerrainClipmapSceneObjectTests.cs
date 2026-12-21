@@ -27,8 +27,7 @@ public class TerrainClipmapSceneObjectTests
 			{
 				UnitsPerTexel = 48.828125f,
 				HeightScale = 20000.0f,
-				HeightBounds = TerrainHeightBounds.Build( heights, resolution ),
-				LodTree = TerrainLodTree.Build( heights, resolution ),
+				Lod = new( TerrainHeightBounds.Build( heights, resolution ), TerrainLodTree.Build( heights, resolution ) ),
 			};
 			terrain.Build( 2, 2, null );
 
@@ -56,6 +55,17 @@ public class TerrainClipmapSceneObjectTests
 			terrain.UpdateView( view, camera, counts );
 			CollectionAssert.AreEqual( fine, terrain.CameraMeshlets( 0 ).ToArray(), "The fine tier's list is the view's" );
 			CollectionAssert.AreEqual( coarse, terrain.CameraMeshlets( 1 ).ToArray(), "The coarse tier's list is the view's" );
+
+			// Other views drawn in between, more than are kept: each gets its own nodes, and this one's come out the same
+			for ( int i = 1; i <= 6; i++ )
+			{
+				var other = new Vector3( 11000, 1500 * i, 21000 );
+				terrain.UpdateView( Frustum( other, Rotation.From( 80, 180, 0 ), 0.2f ), other, counts );
+				Assert.IsTrue( counts[0] + counts[1] is var seen && seen > 0 && seen < fine.Length + coarse.Length, $"View {i} is culled for itself" );
+				terrain.UpdateView( view, camera, counts );
+				CollectionAssert.AreEqual( fine, terrain.CameraMeshlets( 0 ).ToArray(), $"The fine tier after view {i}" );
+				CollectionAssert.AreEqual( coarse, terrain.CameraMeshlets( 1 ).ToArray(), $"The coarse tier after view {i}" );
+			}
 		}
 		finally
 		{

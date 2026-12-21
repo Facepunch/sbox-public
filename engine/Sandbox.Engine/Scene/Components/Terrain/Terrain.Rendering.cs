@@ -24,8 +24,9 @@ public partial class Terrain
 	const float DefaultTanHalfVerticalFov = 0.3248f;
 	const float DefaultScreenHeight = 1080.0f;
 
-	// The camera's screen height in pixels over 2 tan(fov/2): the pixels a unit spans at unit distance
-	float ProjectionScale()
+	// The camera's screen height in pixels over 2 tan(fov/2): the pixels a unit spans at unit distance, or at any distance
+	// when it's orthographic
+	(float Scale, bool Orthographic) ProjectionScale()
 	{
 		var cam = ClipCamera;
 		float tanHalf = DefaultTanHalfVerticalFov, height = DefaultScreenHeight;
@@ -33,15 +34,29 @@ public partial class Terrain
 		{
 			var size = cam.ScreenRect.Size;
 			if ( size.y > 0 ) height = size.y;
-			if ( !cam.Orthographic )
-			{
-				tanHalf = MathF.Tan( cam.FieldOfView.DegreeToRadian() * 0.5f );
-				if ( cam.FovAxis == CameraComponent.Axis.Horizontal && size.x > 0 )
-					tanHalf *= size.y / size.x;
-			}
+			if ( cam.Orthographic )
+				return (height / MathF.Max( cam.OrthographicHeight, 1e-3f ), true);
+
+			tanHalf = MathF.Tan( cam.FieldOfView.DegreeToRadian() * 0.5f );
+			if ( cam.FovAxis == CameraComponent.Axis.Horizontal && size.x > 0 )
+				tanHalf *= size.y / size.x;
 		}
 
-		return height / (2.0f * tanHalf);
+		return (height / (2.0f * tanHalf), false);
+	}
+
+	// What the scene object picks nodes by this frame
+	TerrainClipmapSceneObject.LodInputs GetLodInputs()
+	{
+		float displacement = 0.0f;
+		if ( UseVertexDisplacement )
+		{
+			foreach ( var material in Storage.Materials )
+				displacement = MathF.Max( displacement, MathF.Abs( material?.DisplacementScale ?? 0.0f ) );
+		}
+
+		var (scale, orthographic) = ProjectionScale();
+		return new( _heightBounds, _lodTree, _gpuDirty, displacement, scale, orthographic, LodPixelError );
 	}
 
 	// World units between heightmap texels
@@ -143,12 +158,15 @@ public partial class Terrain
 		_so.Attributes.SetCombo( "D_GRID", Storage?.Materials.Count == 0 );
 
 		_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
-		_so.HeightBounds = _heightBounds;
-		_so.LodTree = _lodTree;
-		_so.Dirty = _gpuDirty;
+		_so.Lod = GetLodInputs();
 
 		_so.Attributes.Set( "Terrain", TerrainBuffer );
 		_so.Attributes.Set( "TerrainMaterials", MaterialsBuffer );
+
+		// Shaders compiled against the camera's rings place a node right around a centre of zero, without the rings' morph
+		_so.Attributes.Set( "ClipCameraLocal", Vector2.Zero );
+		_so.Attributes.Set( "ClipMorphStartCells", 1e9f );
+		_so.Attributes.Set( "ClipMorphEndCells", 2e9f );
 
 		// Displacement fades to zero at this distance; nodes nearer count it as error, so they're fine enough to show it
 		float fadeDist = DisplacementFadeTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
@@ -242,18 +260,21 @@ public partial class Terrain
 
 	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap. The errors are rebuilt off the main
 	// thread after an edit; until they're in, the region edited on the GPU (not read back) draws in full detail.
-	TerrainHeightBounds _heightBounds;
-	TerrainLodTree _lodTree;
-	System.Threading.Tasks.Task<TerrainLodTree> _lodTreeBuild;
+	internal TerrainHeightBounds _heightBounds;
+	internal TerrainLodTree _lodTree;
+	internal RectInt? _gpuDirty;
+	internal System.Threading.Tasks.Task<TerrainLodTree> _lodTreeBuild;
 	bool _lodTreeStale;
-	RectInt? _gpuDirty;
 	int _gpuEdits, _lodTreeBuildEdits;
 
 	/// <summary>Rebuild the height data from the CPU heightmap. The node errors are built now when <paramref name="wait"/>, else off the main thread.</summary>
-	void UpdateHeightData( bool wait )
+	internal void UpdateHeightData( bool wait )
 	{
+		// Nothing drawn yet: creating the texture maps builds it
+		if ( !wait && _heightBounds is null )
+			return;
+
 		_heightBounds = TerrainHeightBounds.Build( Storage.HeightMap, Storage.Resolution );
-		if ( _so.IsValid() ) _so.HeightBounds = _heightBounds;
 
 		if ( !wait )
 		{
@@ -261,6 +282,9 @@ public partial class Terrain
 			return;
 		}
 
+		// A build still running read older heights
+		_lodTreeBuild = null;
+		_lodTreeStale = false;
 		_lodTree = TerrainLodTree.Build( Storage.HeightMap, Storage.Resolution );
 		_gpuDirty = null;
 	}
@@ -280,7 +304,7 @@ public partial class Terrain
 	}
 
 	// Take a finished error build: it covers the GPU edits read back before it started
-	void ApplyLodTree()
+	internal void ApplyLodTree()
 	{
 		if ( _lodTreeBuild is not { IsCompleted: true } build )
 			return;

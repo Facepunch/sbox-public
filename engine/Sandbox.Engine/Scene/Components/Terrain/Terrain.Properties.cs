@@ -147,6 +147,18 @@ public partial class Terrain
 	}
 
 	/// <summary>
+	/// Has no effect. Detail follows <see cref="LodPixelError"/>.
+	/// </summary>
+	[Obsolete( "Terrain picks its detail by LodPixelError. This property has no effect." )]
+	public int ClipMapLodLevels { get; set; } = 6;
+
+	/// <summary>
+	/// Has no effect. Detail follows <see cref="LodPixelError"/>.
+	/// </summary>
+	[Obsolete( "Terrain picks its detail by LodPixelError. This property has no effect." )]
+	public int ClipMapLodExtentTexels { get; set; } = 256;
+
+	/// <summary>
 	/// How far the terrain may drift from its full-detail shape, in pixels on screen, before a finer mesh replaces it.
 	/// 1 looks the same as full detail. 2-4 draws fewer vertices, with small pops as you move. Below 1 adds detail you
 	/// will rarely see. Flat ground stays coarse and cliffs keep their detail at any distance.

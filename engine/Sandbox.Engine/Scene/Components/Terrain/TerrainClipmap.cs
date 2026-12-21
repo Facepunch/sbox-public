@@ -21,7 +21,7 @@ internal static class TerrainClipmap
 	[StructLayout( LayoutKind.Sequential )]
 	public struct Meshlet
 	{
-		// The node's lower corner, in texels
+		// The node's lower corner, in its own cells. Shaders already compiled read this, so its meaning can't change
 		public Vector2 BlockOffset;
 
 		// 2^Level texels a cell

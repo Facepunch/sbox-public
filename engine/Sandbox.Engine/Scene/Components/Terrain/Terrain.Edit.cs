@@ -84,7 +84,11 @@ public partial class Terrain
 
 		// Download anything from the GPU we need
 		if ( flags.HasFlag( SyncFlags.Height ) )
+		{
 			HeightMap.GetPixels( regionTuple, 0, 0, Storage.HeightMap.AsSpan(), ImageFormat.R16, regionTuple, HeightMap.Width );
+			UpdateHeightData( wait: false );
+		}
+
 		if ( flags.HasFlag( SyncFlags.Control ) )
 			ControlMap.GetPixels( regionTuple, 0, 0, Storage.ControlMap.AsSpan(), ImageFormat.R32_UINT, regionTuple, ControlMap.Width );
 
@@ -95,6 +99,12 @@ public partial class Terrain
 	/// Updates the GPU texture maps with the CPU data
 	/// </summary>
 	public void SyncGPUTexture()
+	{
+		UploadMaps();
+		UpdateHeightData( wait: false );
+	}
+
+	void UploadMaps()
 	{
 		if ( !Graphics.IsAvailable ) return;
 
@@ -111,7 +121,10 @@ public partial class Terrain
 
 		region = ClampToResolution( region );
 
-		SyncGPUTexture();
+		UploadMaps();
+		if ( flags.HasFlag( SyncFlags.Height ) )
+			UpdateHeightData( wait: false );
+
 		ApplyCollisionChanges( flags, region );
 	}
 

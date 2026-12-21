@@ -74,6 +74,12 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		NormalMap = null;
 		_normalBakeCs = null;
 		_normalBakeDirty = false;
+
+		_heightBounds = null;
+		_lodTree = null;
+		_lodTreeBuild = null;
+		_lodTreeStale = false;
+		_gpuDirty = null;
 	}
 
 	void OnTerrainChanged()
@@ -90,10 +96,6 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 		_so.ReleaseRetired();
 		ApplyLodTree();
-		_so.LodTree = _lodTree;
-		_so.Dirty = _gpuDirty;
-		_so.ProjectionScale = ProjectionScale();
-		_so.PixelError = LodPixelError;
 
 		if ( _normalBakeDirty && _normalBakeCs is not null )
 		{
@@ -110,7 +112,8 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		if ( Storage is null )
 			return;
 
-		float displacement = 0.0f;
+		_so.Lod = GetLodInputs();
+
 		foreach ( var material in Storage.Materials )
 		{
 			// Tell texture streaming we want at least 4k textures if they have them
@@ -119,11 +122,7 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 			material.BCRTexture?.MarkUsed( 4096 );
 			material.NHOTexture?.MarkUsed( 4096 );
-
-			displacement = MathF.Max( displacement, MathF.Abs( material.DisplacementScale ) );
 		}
-
-		_so.HeightMargin = UseVertexDisplacement ? displacement : 0.0f;
 	}
 
 	protected override void OnTagsChanged()

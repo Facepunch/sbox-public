@@ -3434,7 +3434,7 @@ float g_flClipMorphStartCells<Attribute("ClipMorphStartCells");
 >;
 float g_flClipMorphEndCells<Attribute("ClipMorphEndCells");
 >;
-float2 g_vClipCameraLocal<Attribute("ClipCameraLocal");
+float2 g_vClipCameraLocal<Attribute("TerrainCameraLocal");
 >;
 float Terrain_SampleHeightLattice(Texture2D tHeightMap,float2 localXY,float latticeStep,float texSizeUnits){...}
 float3 Terrain_ClipmapMeshlet(float2 blockLocal,TerrainMeshlet meshlet,Texture2D tHeightMap,float unitsPerTexel,out float outLod){...}

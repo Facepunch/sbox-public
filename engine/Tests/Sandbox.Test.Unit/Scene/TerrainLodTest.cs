@@ -88,7 +88,7 @@ public class TerrainLodTest
 		foreach ( var node in selection.Nodes )
 		{
 			int level = node.Meshlet.Level, span = 1 << level;
-			int x0 = (int)node.Meshlet.BlockOffset.x / Cells, y0 = (int)node.Meshlet.BlockOffset.y / Cells;
+			int x0 = (int)node.Meshlet.BlockOffset.x / Cells << level, y0 = (int)node.Meshlet.BlockOffset.y / Cells << level;
 			for ( int y = y0; y < Math.Min( y0 + span, n ); y++ )
 			{
 				for ( int x = x0; x < Math.Min( x0 + span, n ); x++ )
@@ -139,7 +139,7 @@ public class TerrainLodTest
 			{
 				var m = node.Meshlet;
 				int level = m.Level, span = 1 << level;
-				int x0 = (int)m.BlockOffset.x / Cells, y0 = (int)m.BlockOffset.y / Cells;
+				int x0 = (int)m.BlockOffset.x / Cells << level, y0 = (int)m.BlockOffset.y / Cells << level;
 				int x1 = Math.Min( x0 + span, n ), y1 = Math.Min( y0 + span, n );
 				maxLevel = Math.Max( maxLevel, level );
 				minLevel = Math.Min( minLevel, level );
@@ -172,6 +172,40 @@ public class TerrainLodTest
 	}
 
 	/// <summary>
+	/// A game's own terrain shader, compiled when the terrain was rings of blocks around the camera, still draws: its vertex
+	/// math puts each node's vertices on the node's texels, given the zero centre the terrain sets for it.
+	/// </summary>
+	[TestMethod]
+	public void ShadersCompiledForTheRingsPlaceNodes()
+	{
+		const int resolution = 520;
+		const float unitsPerTexel = 50;
+		var heights = Heights( resolution );
+		var selection = new TerrainLodSelection();
+		selection.Select( TerrainHeightBounds.Build( heights, resolution ), TerrainLodTree.Build( heights, resolution ), View( new Vector3( 3000, 9000, 20000 ) ) );
+		Assert.IsTrue( selection.Nodes.Count > 1 );
+
+		// As Terrain_ClipmapMeshlet was
+		static Vector2 Rings( TerrainClipmap.Meshlet m, Vector2 blockLocal, Vector2 camera )
+		{
+			float vertexStep = unitsPerTexel * (1 << m.Level);
+			return camera.SnapToGrid( vertexStep * 2 ) + (m.BlockOffset + blockLocal) * vertexStep;
+		}
+
+		foreach ( var node in selection.Nodes )
+		{
+			var mins = Rings( node.Meshlet, Vector2.Zero, Vector2.Zero );
+			var maxs = Rings( node.Meshlet, new Vector2( Cells, Cells ), Vector2.Zero );
+			Assert.AreEqual( node.Mins.x, mins.x );
+			Assert.AreEqual( node.Mins.y, mins.y );
+
+			// A node's box stops at the map's edge, which its mesh can hang over
+			Assert.AreEqual( node.Maxs.x, MathF.Min( maxs.x, resolution * unitsPerTexel ) );
+			Assert.AreEqual( node.Maxs.y, MathF.Min( maxs.y, resolution * unitsPerTexel ) );
+		}
+	}
+
+	/// <summary>
 	/// Detail follows error, not distance: flat ground is one node even with the camera on it, a cliff is drawn at full detail
 	/// from far away, and a region edited on the GPU (heights unknown) is drawn at full detail.
 	/// </summary>
@@ -193,7 +227,8 @@ public class TerrainLodTest
 		{
 			var m = node.Meshlet;
 			int size = Cells << m.Level;
-			bool overlaps = m.BlockOffset.x <= dirty.Right && m.BlockOffset.x + size >= dirty.Left && m.BlockOffset.y <= dirty.Bottom && m.BlockOffset.y + size >= dirty.Top;
+			var corner = m.BlockOffset * (1 << m.Level);
+			bool overlaps = corner.x <= dirty.Right && corner.x + size >= dirty.Left && corner.y <= dirty.Bottom && corner.y + size >= dirty.Top;
 			if ( overlaps ) Assert.AreEqual( 0, m.Level, "An edited region is drawn at full detail" );
 		}
 
