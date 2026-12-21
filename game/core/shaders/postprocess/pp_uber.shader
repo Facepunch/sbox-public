@@ -621,6 +621,37 @@ float4 Tonemap( float4 color )
     return float4( rgb, color.a );
 }
 
+// An HDR window's output: how far past SDR white the display goes, its peak over paper white (1 for SDR)
+float UberHdrHeadroom < Attribute( "UberHdrHeadroom" ); Default( 1.0f ); >;
+
+// Each tonemapper's grey curve at the knee: the exposed scene luminance it reaches the knee (0.5) at, and its slope there
+float2 TonemapKnee( int mode )
+{
+    if ( mode == TONEMAPPING_REINHARDJODIE ) return float2( 1.0, 0.25 );
+    if ( mode == TONEMAPPING_HABLE_FILMIC ) return float2( 2.046872, 0.149734 );
+    if ( mode == TONEMAPPING_ACES ) return float2( 0.708538, 0.508491 );
+    return float2( 1.058065, 0.245070 ); // AgX
+}
+
+// Tonemapped and graded SDR colour into the HDR display's range, from the exposed scene luminance before the tonemap
+// (which keeps rising where the tonemapped colour has flattened or clipped at 1): unchanged below the knee, above it a
+// shoulder that leaves the tonemapper's curve with its slope and rolls off toward the headroom, never under the SDR
+// colour. The graded colour is scaled, so grading and hue hold.
+float3 ExpandHdrHighlights( float3 rgb, float flScene )
+{
+    const float flKnee = 0.5;
+    float2 knee = TonemapKnee( UberTonemap & 7 );
+    if ( flScene <= knee.x ) return rgb;
+
+    float flRange = UberHdrHeadroom - flKnee;
+    float u = knee.y * ( flScene - knee.x ) / flRange;
+    float flHdr = flKnee + flRange * u / ( 1.0 + u );
+
+    // What the SDR tonemap made of that luminance, which the graded colour carries
+    float flSdr = max( TonemapLuminance( Tonemap( float4( flScene.xxx / max( g_flToneMapScalarLinear, 1e-6 ), 1 ) ).rgb ), flKnee );
+    return rgb * max( flHdr / flSdr, 1.0 );
+}
+
 // Drawn by the output copy: copytexture's mirroring
 bool FlipX < Attribute( "FlipX" ); >;
 bool FlipY < Attribute( "FlipY" ); >;
@@ -647,12 +678,19 @@ bool FlipY < Attribute( "FlipY" ); >;
     }
     else color = Fetch( uv );
 
+    // Into an HDR display, a tonemapped frame's highlights (not mode 0's, which passes the scene's own HDR through) are made
+    // from the exposed scene luminance: the centre tap's, when the taps were tonemapped
+    bool bExpandHdr = Has( UBER_TONEMAP ) && ( UberTonemap & 7 ) != 0 && UberHdrHeadroom > 1.0;
+    float flScene = bExpandHdr ? TonemapLuminance( max( 0.0.xxx, ( tapsTonemapped ? Fetch( uv ) : color ).rgb ) ) * g_flToneMapScalarLinear : 0;
+
     if ( Has( UBER_TONEMAP ) && !tapsTonemapped ) color = Tonemap( color );
 
     // Clamp between effects to match separate 8-bit passes.
     if ( Has( UBER_FILMGRAIN ) ) color = saturate( float4( ApplyFilmGrain( saturate( color.rgb ), uv ), color.a ) );
     if ( Has( UBER_COLOR ) ) color = saturate( ColorAdjust( saturate( color ) ) );
     if ( Has( UBER_GRADING ) ) color = ColorGrade( saturate( color ) );
+
+    if ( bExpandHdr ) color.rgb = ExpandHdrHighlights( color.rgb, flScene );
 
     // HDR, before the tonemap
     if ( Has( UBER_VIGNETTE ) ) color = Vignette( color, i.vPositionSs.xy / g_vRenderTargetSize );

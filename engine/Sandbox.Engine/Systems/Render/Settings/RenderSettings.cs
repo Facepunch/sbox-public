@@ -115,6 +115,47 @@ public partial class RenderSettings
 		}
 	}
 
+	/// <summary>
+	/// Present the game window in HDR while its display is in HDR mode (Windows' "Use HDR"). Applies on the next frame.
+	/// </summary>
+	public bool Hdr
+	{
+		get => BorealisVulkanWindow.Hdr;
+		set => ConVarSystem.SetValue( "r_hdr", value ? "1" : "0", true );
+	}
+
+	/// <summary>
+	/// Whether the game window's display is in HDR mode now, so <see cref="Hdr"/> has an effect. False without a game window.
+	/// </summary>
+	public static bool HdrAvailable => GameWindow.Current?.Borealis?.DisplayHdr == true;
+
+	/// <summary>
+	/// In HDR, how bright SDR white (the UI, a tonemapped 1.0) is, in nits. 0 follows the system's SDR content brightness.
+	/// </summary>
+	public float HdrPaperWhite
+	{
+		get => BorealisVulkanWindow.HdrPaperWhite;
+		set => ConVarSystem.SetValue( "r_hdr_paperwhite", Nits( value ), true );
+	}
+
+	/// <summary>
+	/// In HDR, how bright the tonemapped highlights go, in nits. 0 is the display's peak as the system reports it.
+	/// </summary>
+	public float HdrPeakBrightness
+	{
+		get => BorealisVulkanWindow.HdrPeak;
+		set => ConVarSystem.SetValue( "r_hdr_peak", Nits( value ), true );
+	}
+
+	/// <summary>The paper white HDR uses now, in nits: <see cref="HdrPaperWhite"/>, or the system's when that's 0.</summary>
+	public static float HdrPaperWhiteInUse => GameWindow.Current?.Borealis?.PaperWhite ?? 200f;
+
+	/// <summary>The peak brightness HDR uses now, in nits: <see cref="HdrPeakBrightness"/>, or the display's when that's 0.</summary>
+	public static float HdrPeakBrightnessInUse => GameWindow.Current?.Borealis?.PeakBrightness ?? 1000f;
+
+	// 0 (automatic), or whole nits in range, written without the culture's decimal separator
+	static string Nits( float value ) => value <= 0 ? "0" : ((int)Math.Clamp( value, BorealisVulkanWindow.MinNits, BorealisVulkanWindow.MaxNits )).ToString( System.Globalization.CultureInfo.InvariantCulture );
+
 	const string Fsr1SharpnessKey = "upscaler.fsr1_sharpness";
 	const string Fsr3QualityKey = "upscaler.quality";
 	const string Fsr3SharpnessKey = "upscaler.fsr3_sharpness";
@@ -258,7 +299,7 @@ public partial class RenderSettings
 		ResetGraphicsConfig();
 	}
 
-	/// <summary>Window, resolution, vsync, frame rate caps and field of view.</summary>
+	/// <summary>Window, resolution, vsync, HDR, frame rate caps and field of view.</summary>
 	public void ResetDisplayConfig()
 	{
 		var size = SdlDisplay.GetDesktopSize( SdlDisplay.Current );
@@ -268,6 +309,9 @@ public partial class RenderSettings
 		Fullscreen = false;
 		Borderless = true;
 		VSync = false;
+		Hdr = false;
+		HdrPaperWhite = 0;
+		HdrPeakBrightness = 0;
 		MaxFrameRate = 0;
 		MaxFrameRateInactive = 90;
 		MaxFrameRateMenu = 400;

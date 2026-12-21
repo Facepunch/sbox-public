@@ -28,7 +28,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	// Capture the output on the main thread before handover.
 	void ArmKeepPresenting( BorealisVulkanWindow window )
 	{
-		keepOutput = KeepPresenting && window?.Target is { } target && textures.TryGetValue( target, out var backing ) ? backing.Handle : default;
+		keepOutput = KeepPresenting && window?.Presented is { } presented && textures.TryGetValue( presented, out var backing ) ? backing.Handle : default;
 	}
 
 	// Allow idle presentation only after the frame thread finishes its handover work.

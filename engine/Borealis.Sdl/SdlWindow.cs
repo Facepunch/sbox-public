@@ -37,6 +37,13 @@ public sealed class SdlWindowOptions
 }
 
 /// <summary>
+/// Whether a window's display shows HDR (<see cref="Enabled"/>), and how: <see cref="SdrWhiteLevel"/> is SDR white over 80 nits
+/// (Windows' SDR content brightness: 2.5 is 200 nits), <see cref="Headroom"/> the brightest it shows over SDR white. 1 when
+/// the display doesn't say.
+/// </summary>
+public readonly record struct SdlHdrState( bool Enabled, float SdrWhiteLevel, float Headroom );
+
+/// <summary>
 /// The window system's own handles for a window, for code that makes surfaces itself instead of through
 /// <see cref="SdlWindow.CreateVulkanSurface"/>.
 /// </summary>
@@ -419,6 +426,30 @@ public sealed unsafe class SdlWindow : IDisposable
 	{
 		Require();
 		Check( SDL_StopTextInput( handle ), "SDL_StopTextInput" );
+	}
+
+	/// <summary>
+	/// What the display the window is on shows now (SDL's <c>SDL.window.HDR_*</c> properties, kept current as the window moves
+	/// and the system's HDR switch changes): whether it's in HDR, how bright SDR white is, and how far past it it goes.
+	/// </summary>
+	public SdlHdrState HdrState
+	{
+		get
+		{
+			Require();
+			var properties = SDL_GetWindowProperties( handle );
+			if ( properties == 0 ) return default;
+
+			fixed ( byte* enabled = "SDL.window.HDR_enabled\0"u8 )
+			fixed ( byte* white = "SDL.window.SDR_white_level\0"u8 )
+			fixed ( byte* headroom = "SDL.window.HDR_headroom\0"u8 )
+			{
+				return new SdlHdrState(
+					SdlApi.Calls.GetBooleanProperty( properties, enabled, 0 ) != 0,
+					SdlApi.Calls.GetFloatProperty( properties, white, 1f ),
+					SdlApi.Calls.GetFloatProperty( properties, headroom, 1f ) );
+			}
+		}
 	}
 
 	/// <summary>The window system's own handles for it.</summary>

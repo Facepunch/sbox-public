@@ -29,8 +29,14 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// <summary>The size frames are drawn at, in pixels.</summary>
 	public Vector2 Size { get; private set; }
 
-	/// <summary>The texture the last frame was drawn into: what was presented.</summary>
+	/// <summary>The texture the last frame was drawn into.</summary>
 	public Texture Target => target;
+
+	/// <summary>
+	/// What the last frame's image was copied from, which presenting it again copies too: <see cref="Target"/>, or in HDR the
+	/// target converted to scRGB.
+	/// </summary>
+	public Texture Presented => IsHdr && hdrPresent is not null ? hdrPresent : target;
 
 	public BorealisVulkanWindow( BorealisVulkanRenderBackend backend, IntPtr window, bool vsync ) : this( backend, WindowSurface.Of( window ), vsync )
 	{
@@ -57,6 +63,137 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 
 	string unpresentable;
 
+	[ConVar( "r_hdr", ConVarFlags.Saved | ConVarFlags.Protected, Help = "Present the game window in HDR (scRGB) while its display is in HDR mode." )]
+	internal static bool Hdr { get; set; }
+
+	[ConVar( "r_hdr_paperwhite", ConVarFlags.Saved | ConVarFlags.Protected, Help = "In HDR, how bright SDR white (the UI, a tonemapped 1.0) is, in nits. 0 follows the system's SDR content brightness." )]
+	internal static float HdrPaperWhite { get; set; }
+
+	[ConVar( "r_hdr_peak", ConVarFlags.Saved | ConVarFlags.Protected, Help = "In HDR, how bright the tonemapped highlights go, in nits. 0 is the display's peak as the system reports it." )]
+	internal static float HdrPeak { get; set; }
+
+	/// <summary>The lowest and highest paper white and peak brightness, in nits, the settings take.</summary>
+	internal const float MinNits = 80, MaxNits = 10000;
+
+	// The display's HDR state as SDL last said, polled in Update (the system's switch changes, or the window moves to
+	// another display) and read by the frame's drawing
+	Borealis.Sdl.SdlHdrState display;
+	long displayPolledAt;
+
+	/// <summary>Whether the display the window is on is in HDR mode now, so <see cref="Hdr"/> would present in HDR.</summary>
+	public bool DisplayHdr => display.Enabled;
+
+	// The system's SDR content brightness, in nits (SDL gives it over scRGB's 80)
+	float SystemWhite => 80f * Math.Max( display.SdrWhiteLevel, 1f );
+
+	/// <summary>How bright SDR white is in HDR, in nits: <see cref="HdrPaperWhite"/>, or the system's SDR content brightness.</summary>
+	public float PaperWhite => Math.Clamp( HdrPaperWhite > 0 ? HdrPaperWhite : SystemWhite, MinNits, 1000f );
+
+	/// <summary>How bright the highlights go in HDR, in nits: <see cref="HdrPeak"/>, or the display's peak.</summary>
+	public float PeakBrightness => Math.Clamp( HdrPeak > 0 ? HdrPeak : SystemWhite * Math.Max( display.Headroom, 1f ), MinNits, MaxNits );
+
+	/// <summary>How far past paper white an HDR window's highlights go: its peak over paper white, never under 1.</summary>
+	public float HdrHeadroom => IsHdr ? Math.Max( 1f, PeakBrightness / PaperWhite ) : 1f;
+
+	// Whether the swap chain should be HDR: asked for, and the display shows it (scRGB on an SDR display is only clipped)
+	bool HdrWanted => Hdr && display.Enabled;
+
+	void PollDisplay()
+	{
+		if ( sdl is null ) return;
+		displayPolledAt = Environment.TickCount64;
+		try
+		{
+			display = sdl.HdrState;
+		}
+		catch ( Exception e )
+		{
+			// Without the properties (an SDL that predates them) the window stays SDR, and isn't asked again
+			display = default;
+			displayPolledAt = long.MaxValue / 2;
+			Log.Warning( $"Borealis.Vulkan: can't tell whether the display is in HDR: {e.Message}" );
+		}
+	}
+
+	// What the game window's swap chain was last made asking for, applied in Update when no image is acquired
+	bool hdrAskedFor;
+
+	void LogHdr()
+	{
+		if ( swapChain.IsHdr ) Log.Info( $"Borealis.Vulkan: the game window presents in HDR (scRGB), SDR white at {PaperWhite:0} nits, highlights to {PeakBrightness:0}" );
+		else Log.Info( $"Borealis.Vulkan: the game window presents in SDR{(hdrAskedFor ? ", the driver offers no scRGB for it" : "")}" );
+	}
+
+	// An HDR window's present: the target decoded and scaled to paper white, then copied into the scRGB image
+	Texture hdrPresent;
+	RenderTarget hdrPresentTarget;
+	Material presentMaterial;
+	RenderAttributes presentAttributes;
+	static readonly StringToken PresentSource = new( "CustomTexture1" );
+	static readonly StringToken PresentTint = new( "ColorTint" );
+	static readonly StringToken PresentTransfer = new( "D_SRGB_TRANSFER" );
+
+	/// <summary>Whether the swap chain presents in HDR (scRGB).</summary>
+	public bool IsHdr => swapChain?.IsHdr == true;
+
+	ImageFormat TargetFormat => IsHdr ? ImageFormat.RGBA16161616F : ImageFormat.RGBA8888;
+
+	/// <summary>
+	/// Whether a frame grab of <paramref name="target"/> holds the UI's gamma-encoded colour as it is: a float target has no
+	/// sRGB view to decode it through as an 8-bit one has (ui_backdropfilter's UIFrameGrabEncoded).
+	/// </summary>
+	internal static bool GrabsEncoded( Texture target ) => target?.ImageFormat == ImageFormat.RGBA16161616F;
+
+	/// <summary>
+	/// Take the screenshots asked for from the frame just drawn: the scRGB image an HDR window presented (the gain-map JPEG and
+	/// its SDR rendition are made from it), or the 8-bit target. A frame between the two (HDR just turned on or off, its
+	/// images not made yet) leaves them for the next.
+	/// </summary>
+	void TakeScreenshots()
+	{
+		if ( IsHdr && hdrPresent is not null && presentMaterial is not null ) ScreenshotService.ProcessFrame( backend, hdrPresent, PaperWhite );
+		else if ( !IsHdr && target.ImageFormat == ImageFormat.RGBA8888 ) ScreenshotService.ProcessFrame( backend, target );
+	}
+
+	/// <summary>
+	/// Copy the target into the acquired image, last thing in the block being recorded. An HDR image gets the target's
+	/// gamma-encoded colour decoded and put at <see cref="HdrPaperWhite"/> first.
+	/// </summary>
+	void CopyToImage()
+	{
+		if ( !swapChain.IsHdr )
+		{
+			backend.CopyToSwapChain( target, swapChain );
+			return;
+		}
+
+		if ( hdrPresent is null || hdrPresent.Width != target.Width || hdrPresent.Height != target.Height )
+		{
+			hdrPresent?.Dispose();
+			hdrPresent = Texture.CreateRenderTarget().WithSize( target.Width, target.Height ).WithFormat( ImageFormat.RGBA16161616F ).Create( "Borealis.Vulkan window HDR present" );
+			hdrPresentTarget = RenderTarget.From( hdrPresent );
+		}
+
+		if ( presentMaterial is null )
+		{
+			// Not made yet (HDR came on during this frame): this one goes out unconverted rather than making it mid-block
+			backend.CopyToSwapChain( target, swapChain );
+			return;
+		}
+
+		presentAttributes ??= RenderAttributes.CreateManaged();
+		var scale = PaperWhite / 80f;
+		presentAttributes.Set( PresentSource, target );
+		presentAttributes.Set( PresentTint, new Vector4( scale, scale, scale, 1 ) );
+		presentAttributes.SetCombo( PresentTransfer, 3 );
+
+		var timed = backend.BeginTimed( "HDR present" );
+		Graphics.RenderTarget = hdrPresentTarget;
+		Graphics.Blit( presentMaterial, presentAttributes );
+		backend.EndTimed( timed );
+		backend.CopyToSwapChain( hdrPresent, swapChain );
+	}
+
 	/// <summary>
 	/// Make the game window's swap chain, or leave none when its surface can't be presented to: with no display attached the
 	/// driver can't say what the surface takes, and the game goes on drawing rather than exiting. A lost device still throws.
@@ -65,7 +202,10 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		try
 		{
-			swapChain = backend.CreateSwapChain( surface, Math.Max( width, 1 ), Math.Max( height, 1 ), vsyncWanted );
+			PollDisplay();
+			hdrAskedFor = HdrWanted;
+			swapChain = backend.CreateSwapChain( surface, Math.Max( width, 1 ), Math.Max( height, 1 ), vsyncWanted, hdrAskedFor );
+			if ( hdrAskedFor ) LogHdr();
 
 			// Queue presentation separately so the main thread can start the next frame.
 			swapChain.PresentOnThread = true;
@@ -249,7 +389,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			{
 				acquiredAhead = false;
 				resizeWanted = true;
-				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
+				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, this );
 				return DrawHidden();
 			}
 
@@ -282,13 +422,26 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			if ( swapChain is not null ) Log.Info( "Borealis.Vulkan: the game window can be presented to again" );
 		}
 
-		if ( pixelSize == Size && target is not null ) return true;
+		// r_hdr changed, or the display went in or out of HDR: the swap chain is made again for it, now that no image is acquired
+		if ( Environment.TickCount64 - displayPolledAt >= 500 ) PollDisplay();
+		if ( hdrAskedFor != HdrWanted && sdl is not null && swapChain is not null && !swapChain.Current.IsValid )
+		{
+			hdrAskedFor = HdrWanted;
+			backend.StopKeepPresenting();
+			swapChain.SetHdr( hdrAskedFor );
+			LogHdr();
+		}
+
+		// Made outside any block: materials can't be made while drawing (CopyToImage draws with it)
+		if ( IsHdr ) presentMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
+
+		if ( pixelSize == Size && target is not null && target.ImageFormat == TargetFormat ) return true;
 
 		if ( pixelSize != Size ) swapChain?.Resize( (int)pixelSize.x, (int)pixelSize.y );
 		metalLayer?.Fit( sdl?.PixelDensity );
 		Size = pixelSize;
 		target?.Dispose();
-		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
+		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( TargetFormat ).Create( "Borealis.Vulkan window" );
 		targetAsRenderTarget = RenderTarget.From( target );
 		return true;
 	}
@@ -312,7 +465,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 
 		try
 		{
-			Draw( backend, targetAsRenderTarget, background, clear, draw, swapChain );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, this );
 		}
 		finally
 		{
@@ -477,7 +630,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		if ( !acquiredAhead ) return;
 		acquiredAhead = false;
-		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
+		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, this );
 		if ( swapChain is { Current.IsValid: true } ) swapChain.Present();
 	}
 
@@ -511,10 +664,10 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			if ( present )
 			{
 				// With nothing acquired (no swap chain yet: nothing can be shown) the frame is drawn all the same
-				if ( swapChain is { Current.IsValid: true } chain )
+				if ( swapChain is { Current.IsValid: true } )
 				{
 					var timed = backend.BeginTimed( "Copy to swap chain" );
-					backend.CopyToSwapChain( target, chain );
+					CopyToImage();
 					backend.EndTimed( timed );
 				}
 				else drawnUnshown = true;
@@ -539,6 +692,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	void DrawOverlay()
 	{
 		Graphics.Attributes.Set( "UIGammaOutput", true );
+		Graphics.Attributes.Set( "UIFrameGrabEncoded", GrabsEncoded( target ) );
 		var timed = backend.BeginTimed( "Window overlay" );
 		try
 		{
@@ -573,7 +727,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			}
 
 			// The frame as it's presented, for screenshots asked for during it
-			if ( screenshots ) ScreenshotService.ProcessFrame( backend, target );
+			if ( screenshots && ScreenshotService.HasPending ) TakeScreenshots();
 		}
 		finally
 		{
@@ -626,13 +780,14 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// </summary>
 	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, RenderTarget.From( target ), background, clear, draw, null );
 
-	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, SwapChain present )
+	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, BorealisVulkanWindow present )
 	{
 		var target = renderTarget.ColorTarget;
 		using var scope = Graphics.Scope.CreateOn( device );
 		Graphics.RenderTarget = renderTarget;
 		if ( clear ) Graphics.Clear( background, true, false, false );
 		scope.Attributes.Set( "UIGammaOutput", true );
+		scope.Attributes.Set( "UIFrameGrabEncoded", GrabsEncoded( target ) );
 		try
 		{
 			draw();
@@ -640,7 +795,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		finally
 		{
 			// The acquired image has to be presented whatever the drawing did, or the next frame can't acquire
-			if ( present is not null ) ((BorealisVulkanRenderBackend)device).CopyToSwapChain( target, present );
+			if ( present is not null ) present.CopyToImage();
 		}
 	}
 
@@ -652,6 +807,9 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		target?.Dispose();
 		target = null;
 		targetAsRenderTarget = null;
+		hdrPresent?.Dispose();
+		hdrPresent = null;
+		hdrPresentTarget = null;
 	}
 
 	public void Dispose()

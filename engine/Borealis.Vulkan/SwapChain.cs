@@ -24,6 +24,12 @@ public struct SwapChainInfo
 	/// linear output is encoded on write.
 	/// </summary>
 	public bool Linear;
+
+	/// <summary>
+	/// Prefer half-float images in extended linear sRGB (scRGB: 1.0 is 80 nits, values past it are brighter), for an HDR
+	/// display. Falls back to what <see cref="Linear"/> picks when the surface or device can't; <see cref="SwapChain.IsHdr"/> says which.
+	/// </summary>
+	public bool Hdr;
 }
 
 /// <summary>
@@ -72,6 +78,9 @@ public sealed unsafe class SwapChain : IDisposable
 
 	/// <summary>The images' format.</summary>
 	public Format Format { get; private set; }
+
+	/// <summary>Whether the images are scRGB (<see cref="SwapChainInfo.Hdr"/>): linear, 1.0 at 80 nits.</summary>
+	public bool IsHdr { get; private set; }
 
 	/// <summary>The images' size.</summary>
 	public int Width { get; private set; }
@@ -236,6 +245,19 @@ public sealed unsafe class SwapChain : IDisposable
 		var chosen = formats[0];
 		ReadOnlySpan<VkFormat> preferred = info.Linear ? [VkFormat.B8G8R8A8Unorm, VkFormat.R8G8B8A8Unorm] : [VkFormat.B8G8R8A8Srgb, VkFormat.R8G8B8A8Srgb];
 		var found = false;
+		IsHdr = false;
+		if ( info.Hdr && device.HdrColorSpaces )
+		{
+			for ( int i = 0; i < formatCount && !found; i++ )
+			{
+				if ( formats[i].format == VkFormat.R16G16B16A16Sfloat && formats[i].colorSpace == Bindings.Vk.ColorSpaceExtendedSrgbLinear )
+				{
+					chosen = formats[i];
+					found = IsHdr = true;
+				}
+			}
+		}
+
 		foreach ( var want in preferred )
 		{
 			for ( int i = 0; i < formatCount && !found; i++ )
@@ -423,6 +445,18 @@ public sealed unsafe class SwapChain : IDisposable
 		if ( Current.IsValid ) throw new InvalidOperationException( "An image is acquired" );
 		if ( info.PresentMode == mode ) return;
 		info.PresentMode = mode;
+		Resize( Width, Height );
+	}
+
+	/// <summary>
+	/// Ask for HDR images or not from now on (<see cref="SwapChainInfo.Hdr"/>): makes the images again. Waits for the GPU. Not
+	/// while an image is acquired.
+	/// </summary>
+	public void SetHdr( bool hdr )
+	{
+		if ( Current.IsValid ) throw new InvalidOperationException( "An image is acquired" );
+		if ( info.Hdr == hdr ) return;
+		info.Hdr = hdr;
 		Resize( Width, Height );
 	}
 

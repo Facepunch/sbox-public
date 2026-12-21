@@ -36,18 +36,23 @@ internal static class ScreenshotService
 		return filePath;
 	}
 
+	/// <summary>Whether a screenshot was asked for and not taken yet.</summary>
+	internal static bool HasPending => !_pendingRequests.IsEmpty;
+
 	/// <summary>
-	/// Take the screenshots asked for from a Borealis.Vulkan window's finished frame, <paramref name="frame"/> (RGBA8, as the window
-	/// presents it), read back once its last block has been submitted.
+	/// Take the screenshots asked for from a Borealis.Vulkan window's finished frame, read back once its last block has been
+	/// submitted: <paramref name="frame"/> as the window presents it, RGBA8, or with <paramref name="hdrPaperWhite"/> the scRGB
+	/// image an HDR window presents with SDR white at that many nits, saved as a gain-map JPEG beside the PNG
+	/// (<see cref="GainMapJpeg"/>).
 	/// </summary>
-	internal static void ProcessFrame( BorealisVulkanRenderBackend backend, Texture frame )
+	internal static void ProcessFrame( BorealisVulkanRenderBackend backend, Texture frame, float hdrPaperWhite = 0 )
 	{
 		if ( _pendingRequests.IsEmpty ) return;
 
 		byte[] pixels;
 		try
 		{
-			pixels = System.Runtime.InteropServices.MemoryMarshal.AsBytes( backend.ReadPixels( frame ).AsSpan() ).ToArray();
+			pixels = hdrPaperWhite > 0 ? backend.ReadBytes( frame ) : System.Runtime.InteropServices.MemoryMarshal.AsBytes( backend.ReadPixels( frame ).AsSpan() ).ToArray();
 		}
 		catch ( Exception ex )
 		{
@@ -58,8 +63,41 @@ internal static class ScreenshotService
 
 		while ( _pendingRequests.TryDequeue( out var request ) )
 		{
-			SaveInBackground( pixels, ImageFormat.RGBA8888, frame.Width, frame.Height, request.FilePath );
+			if ( hdrPaperWhite > 0 ) SaveHdrInBackground( pixels, frame.Width, frame.Height, hdrPaperWhite, request.FilePath );
+			else SaveInBackground( pixels, ImageFormat.RGBA8888, frame.Width, frame.Height, request.FilePath );
 		}
+	}
+
+	/// <summary>Where the HDR screenshot beside <paramref name="filePath"/> goes: its name with <c>_hdr</c>, a JPEG.</summary>
+	internal static string HdrPathOf( string filePath ) => Path.Combine( Path.GetDirectoryName( filePath ) ?? "", Path.GetFileNameWithoutExtension( filePath ) + "_hdr.jpg" );
+
+	/// <summary>
+	/// <see cref="SaveInBackground"/> for an HDR frame, scRGB half floats with SDR white at <paramref name="paperWhite"/> nits:
+	/// the gain-map JPEG beside <paramref name="filePath"/> (<see cref="HdrPathOf"/>), and the PNG and Steam's copy from its SDR
+	/// rendition, the highlights rolled off rather than clipped.
+	/// </summary>
+	internal static Task SaveHdrInBackground( byte[] rgbaHalf, int width, int height, float paperWhite, string filePath )
+	{
+		return Task.Run( () =>
+		{
+			byte[] sdr;
+			try
+			{
+				(sdr, var jpeg) = GainMapJpeg.FromScRgb( rgbaHalf, width, height, paperWhite );
+				var hdrPath = HdrPathOf( filePath );
+				if ( Path.GetDirectoryName( hdrPath ) is { Length: > 0 } dir ) Directory.CreateDirectory( dir );
+				File.WriteAllBytes( hdrPath, jpeg );
+				Log.Info( $"HDR screenshot saved to: {hdrPath}" );
+			}
+			catch ( Exception ex )
+			{
+				Log.Error( $"Error saving HDR screenshot: {ex.Message}" );
+				return;
+			}
+
+			if ( Save( sdr, ImageFormat.RGBA8888, width, height, filePath ) is { } rgbData )
+				MainThread.Queue( () => Services.Screenshots.AddScreenshotToLibrary( rgbData, width, height ) );
+		} );
 	}
 
 	/// <summary>

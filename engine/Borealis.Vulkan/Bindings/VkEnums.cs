@@ -452,6 +452,9 @@ internal static class Vk
 	public const uint CompositeAlphaOpaque = 0x1;
 	public const int ColorSpaceSrgbNonlinear = 0;
 
+	// VK_EXT_swapchain_colorspace: linear sRGB primaries with 1.0 at 80 nits and values past it (scRGB)
+	public const int ColorSpaceExtendedSrgbLinear = 1000104002;
+
 	// VkColorComponentFlagBits
 	public const uint ColorComponentAll = 0xF;
 
