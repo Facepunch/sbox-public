@@ -784,7 +784,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		// Release device records when their group owner goes away.
 		foreach ( var owner in meshOwners.Values ) ReleaseOwner( owner.Owner );
 		meshOwners.Clear();
-		foreach ( var owner in instancedOwners.Values ) ReleaseOwner( owner.Owner );
+		foreach ( var owner in instancedOwners.Values ) ReleaseOwner( owner.Group.Owner );
 		instancedOwners.Clear();
 		if ( statsSlot != 0 ) RenderHost.Current?.Device?.ReleaseCullStats( statsSlot );
 		statsSlot = 0;

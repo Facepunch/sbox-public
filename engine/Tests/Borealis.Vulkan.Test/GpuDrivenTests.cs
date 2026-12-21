@@ -607,9 +607,7 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
-	/// Resident instances whose placements change every frame, as clutter's do while it streams in, beside resident
-	/// aggregates: the first change plans the aggregates once without the instances, the changes after it plan nothing, and
-	/// the instances are drawn as the views' own batches meanwhile, as the whole list's plan draws them once they stay put.
+	/// Consecutive placement changes reuse the aggregates' plan. The first quiet frame plans the instances again.
 	/// </summary>
 	[TestMethod]
 	public void InstancesChangedEveryFrameKeepTheAggregatesPlans()
@@ -619,11 +617,9 @@ public class GpuDrivenTests : RenderGpuTest
 		RequireCountedDraws( backend );
 
 		var previousHost = RenderHost.Current;
-		var settleFrames = Borealis.Features.AggregateRenderFeature.SettleFrames;
 		RenderHost.Current = new BackendRenderHost( backend );
 		try
 		{
-			Borealis.Features.AggregateRenderFeature.SettleFrames = 4;
 			using var system = new RenderSystem { ParallelRecording = false };
 			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "GPU-driven patched instances test" );
 
@@ -647,6 +643,9 @@ public class GpuDrivenTests : RenderGpuTest
 			Transform[] Placements( float shift ) => new[] { -160, -80, 0, 80, 160 }.Select( y => new Transform( new Vector3( 60, y + shift, 40 ) ) ).ToArray();
 			instances.SetInstances( Placements( 0 ), default );
 			world.Add( instances );
+			var neighbor = new InstancedMeshObject { Mesh = instances.Mesh, IsStatic = true };
+			neighbor.SetInstances( [new Transform( new Vector3( 60, 120, 110 ) )], default );
+			world.Add( neighbor );
 
 			var view = new RenderView { Name = "GPU-driven patched instances test", FieldOfView = 70, ZNear = 4, ZFar = 4000, ClearColor = new Color( 0.3f, 0.4f, 0.5f ), Viewport = new Rect( 0, 0, Width, Height ) };
 			view.Position = new Vector3( -500, -300, 300 );
@@ -665,9 +664,19 @@ public class GpuDrivenTests : RenderGpuTest
 				return pixels;
 			}
 
-			// What the views' own batches draw, then resident until the whole list draws from a plan
+			// Use the same placement changes in both paths so the shadow history matches.
+			byte[] Move( float shift, bool resident )
+			{
+				instances.SetInstances( Placements( shift ), default );
+				return Frame( resident );
+			}
+
 			Frame( false );
-			var own = Frame( false );
+			Frame( false );
+			Move( 15, false );
+			var hidden = Move( 10000, false );
+			var own = Move( 0, false );
+			Assert.IsTrue( Different( own, hidden ) > 0, "the instances are visible at their original positions" );
 			var feature = system.GetFeature<Borealis.Features.AggregateRenderFeature>();
 			var hits = backend.GpuDrivenPlanHits;
 			byte[] resident = null;
@@ -676,40 +685,39 @@ public class GpuDrivenTests : RenderGpuTest
 			Assert.IsTrue( feature.ResidentFor( system.MainPass ) is { MeshGroups.Count: > 0 }, "the instances draw resident" );
 			Assert.AreEqual( 0, Different( own, resident ), "resident draws what the views' own batches do" );
 
-			// Placements changed every frame, back where they were on the last
 			var patches = feature.InstancedPatches;
-			long builds = 0;
-			for ( int i = 0; i < 6; i++ )
+			Move( 15, true );
+			var list = feature.ResidentFor( system.MainPass );
+			Assert.AreEqual( list.DeviceCount, feature.PlanOf( list ).Batches, "one change keeps the instances in the plan" );
+
+			// Stream out of view, then back in while the aggregates keep their plan.
+			Assert.AreEqual( 0, Different( hidden, Move( 10000, true ) ), "the instances left the view" );
+			var builds = backend.GpuDrivenPlanBuilds;
+			for ( int i = 0; i < 5; i++ )
 			{
-				instances.SetInstances( Placements( i % 2 == 0 ? 15 : 0 ), default );
+				var visible = i % 2 == 0;
 				hits = backend.GpuDrivenPlanHits;
-				Frame( true );
-				if ( i == 1 ) builds = backend.GpuDrivenPlanBuilds;
-				if ( i >= 2 ) Assert.IsTrue( backend.GpuDrivenPlanHits > hits, $"change {i}: the aggregates drawn from their plan" );
+				var churning = Move( visible ? 0 : 10000, true );
+				Assert.IsTrue( backend.GpuDrivenPlanHits > hits, $"change {i}: the aggregates drawn from their plan" );
+				Assert.AreEqual( 0, Different( visible ? own : hidden, churning ), $"change {i}: visibility follows the placements" );
 			}
-
 			Assert.IsTrue( feature.InstancedPatches > patches, "the changes patched the lists" );
-			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "the changes after the first planned nothing again" );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "no rebuild during consecutive changes" );
 
-			// Before they settle: the instances drawn as the views' own batches
-			var churning = Frame( true );
-			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "still unsettled, nothing planned" );
-
-			// Put for longer than they take to settle: the whole list planned again, once
-			for ( int i = 0; i < Borealis.Features.AggregateRenderFeature.SettleFrames + 2; i++ ) Frame( true );
-			Assert.IsTrue( backend.GpuDrivenPlanBuilds > builds, "settled, the whole list planned again" );
+			var quiet = Frame( true );
+			Assert.IsTrue( backend.GpuDrivenPlanBuilds > builds, "the first quiet frame plans the whole list" );
 			builds = backend.GpuDrivenPlanBuilds;
 			hits = backend.GpuDrivenPlanHits;
 			var settled = Frame( true );
-			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "settled, a frame like the last makes no plan" );
-			Assert.IsTrue( backend.GpuDrivenPlanHits > hits, "settled, drawn from a plan" );
-			Assert.AreEqual( 0, Different( churning, settled ), "unsettled, the instances drew what the whole list's plan draws" );
+			Assert.AreEqual( builds, backend.GpuDrivenPlanBuilds, "the next frame makes no plan" );
+			Assert.IsTrue( backend.GpuDrivenPlanHits > hits, "drawn from a plan" );
+			Assert.AreEqual( 0, Different( own, quiet ), "the rebuild draws the same instances" );
+			Assert.AreEqual( 0, Different( own, settled ), "the full plan draws the same instances" );
 			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
 		}
 		finally
 		{
 			Device.WaitIdle();
-			Borealis.Features.AggregateRenderFeature.SettleFrames = settleFrames;
 			RenderHost.Current = previousHost;
 		}
 	}

@@ -112,7 +112,7 @@ public class ResidentChurnTests
 
 			var list = aggregates.ResidentFor( system.MainPass );
 			var made = aggregates.ResidentListsMade;
-			RenderObject[] Instanced() => list.MeshGroups.Skip( list.InstancedGroupsFrom ).Select( g => g.Members.Single() ).ToArray();
+			RenderObject[] Instanced() => list.MeshGroups.Skip( list.InstancedGroupsFrom ).SelectMany( g => g.Members ).ToArray();
 			CollectionAssert.AreEqual( new RenderObject[] { first }, Instanced(), "the first chunk is resident" );
 
 			void Frames( string step )
@@ -127,11 +127,21 @@ public class ResidentChurnTests
 			var second = Clutter( 2 );
 			var patches = aggregates.InstancedPatches;
 			Frames( "added" );
-			CollectionAssert.AreEqual( new RenderObject[] { first, second }, Instanced(), "added: its group after the first's" );
+			CollectionAssert.AreEqual( new RenderObject[] { first, second }, Instanced(), "added: both chunks resident" );
+			var shared = list.MeshGroups.Skip( list.InstancedGroupsFrom ).Single().Owner;
+			CollectionAssert.AreEqual( new float[] { -2, -2, 2, 2 }, shared.Centers.Select( c => c.y ).ToArray(), "each chunk keeps its bounds" );
+			Assert.AreEqual( 4, shared.Slots.Distinct().Count(), "each placement keeps its transform" );
 			Assert.IsTrue( aggregates.InstancedPatches > patches, "added: the lists patched" );
 			Assert.IsTrue( list.Holds[second.Index], "added: the views leave it out" );
 
-			// The first streamed out: the second moves into its place, and the first's owner is let go
+			second.Fade = new DistanceFade( 30, 50 );
+			Frames( "different fade" );
+			Assert.AreEqual( 2, list.MeshGroups.Count - list.InstancedGroupsFrom, "different fade ranges need separate draws" );
+			second.Fade = default;
+			Frames( "same fade" );
+			Assert.AreEqual( 1, list.MeshGroups.Count - list.InstancedGroupsFrom, "matching chunks share the draw again" );
+
+			// The first streamed out: the second moves into its place, and the shared owner is let go
 			var secondIndex = second.Index;
 			var released = aggregates.ResidentOwnersReleased;
 			world.Remove( first );

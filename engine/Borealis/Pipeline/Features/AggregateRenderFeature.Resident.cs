@@ -269,22 +269,32 @@ internal sealed partial class AggregateRenderFeature
 		public int Slot;
 	}
 
-	/// <summary>An instanced object's owner is found by the object and the list kind it's drawn in.</summary>
-	readonly record struct InstancedKey( RenderObject Object, ResidentCasters Casters, uint Mask );
+	// A slot page keeps a streaming update local: inserting a tile doesn't shift every following group.
+	readonly record struct InstancedKey( RenderMesh Mesh, ResidentCasters Casters, uint Mask, int Page, DistanceFade Fade, bool NoOcclusion, ulong LiveLods );
+	readonly record struct InstancedRun( InstancedMeshObject Object, InstancedMeshObject.Placement Placement, int Slot, uint Moved );
 
-	/// <summary>
-	/// Reuse requires matching placement and mesh references, slot, movement stamp and occlusion setting.
-	/// Eviction uses the last list version that used this owner.
-	/// </summary>
-	sealed class InstancedOwner
+	sealed class InstancedOwner( InstancedKey key )
 	{
-		public GpuContext.ResidentMeshes Owner;
-		public int Version;
-		public InstancedMeshObject.Placement Placement;
-		public RenderMesh Mesh;
-		public int Slot;
-		public uint Moved;
+		public readonly InstancedKey Key = key;
+		public readonly List<InstancedRun> Runs = new();
+		public int Version, Used;
+		public bool Changed;
 		public MeshGroup Group;
+
+		public void Add( in InstancedRun run )
+		{
+			if ( Used == Runs.Count )
+			{
+				Runs.Add( run );
+				Changed = true;
+			}
+			else if ( Runs[Used] != run )
+			{
+				Runs[Used] = run;
+				Changed = true;
+			}
+			Used++;
+		}
 	}
 
 	/// <summary>
@@ -344,6 +354,7 @@ internal sealed partial class AggregateRenderFeature
 	int instancedMemberCount;
 	(InstancedMeshObject Object, int DrawVersion)[] instancedKnown = [];
 	readonly Dictionary<InstancedKey, InstancedOwner> instancedOwners = new();
+	readonly List<InstancedOwner> instancedGroups = new();
 
 	bool residentMeshes;
 	long residentVolumesKey;
@@ -438,19 +449,20 @@ internal sealed partial class AggregateRenderFeature
 	/// <summary>Resident list selected during preparation, or null.</summary>
 	internal ResidentList ResidentFor( ViewPass pass ) => pass.State<Batches>( this ).Resident;
 
-	// The frame instanced placements last changed (PatchInstanced), and whether that's within SettleFrames of this one.
-	// Not int.MinValue, so the frame minus it can't overflow
-	int instancedPatchFrame = int.MinValue / 2;
+	int instancedPatchFrame = -2;
 	bool instancedChurning;
 
 	/// <summary>
-	/// The version and leading batches of a list its device plans cover. Each patch of the instanced groups (clutter adding
-	/// a tile's placements while it streams in) replaces them, and a plan of the whole list is made again from scratch. A lone
-	/// patch is planned at once: the views drawing every instanced group as their own batches costs far more per frame than one
-	/// plan. Only while patches keep following each other within <see cref="SettleFrames"/> do the plans leave them out; once
-	/// they have stayed put that long, the whole list is planned again.
+	/// Only consecutive patches leave the instanced groups out of the plan. On the first unchanged frame, plan the
+	/// whole list again: drawing every tile separately for each view costs more than rebuilding the plan once.
 	/// </summary>
-	internal (int Version, int Batches) PlanOf( ResidentList list ) => instancedChurning ? (list.PlanVersion, list.InstancedDeviceFrom) : (list.Version, list.DeviceCount);
+	internal (int Version, int Batches) PlanOf( ResidentList list )
+	{
+		if ( !instancedChurning ) return (list.Version, list.DeviceCount);
+
+		// Don't split off a lone surface into its own indirect call. Bucket it with the streaming instances.
+		return list.InstancedFragmentsFrom <= 1 ? default : (list.PlanVersion, list.InstancedDeviceFrom);
+	}
 
 	/// <summary>
 	/// Resolve residency once per view and frame. Either feature can prepare first.
@@ -583,7 +595,7 @@ internal sealed partial class AggregateRenderFeature
 		}
 
 		var animatedCasters = RenderHost.Current?.Shadows.AnimatedCasters ?? true;
-		instancedChurning = instancedChurning && transforms.Generation - instancedPatchFrame < SettleFrames;
+		instancedChurning = false;
 
 		var sameWorld = ReferenceEquals( world, residentWorld ) && meshesWanted == residentMeshes && overlaysWanted == residentOverlays && volumesKey == residentVolumesKey
 			&& !meshesLeftChanged && !overlaysStale && !settled && programs == residentPrograms && animatedCasters == residentAnimatedCasters;
@@ -750,9 +762,9 @@ internal sealed partial class AggregateRenderFeature
 	/// </summary>
 	void PatchInstanced( int frame )
 	{
-		// A lone patch plans the whole list again. The second of a run makes the plans once without the instanced groups; the patches after it keep them
-		instancedChurning = frame - instancedPatchFrame < SettleFrames;
+		instancedChurning = frame == instancedPatchFrame + 1;
 		instancedPatchFrame = frame;
+		foreach ( var kept in instancedOwners.Values ) kept.Version = -1;
 		foreach ( var ((casters, mask), list) in residentLists )
 		{
 			lock ( list )
@@ -771,6 +783,7 @@ internal sealed partial class AggregateRenderFeature
 
 			InstancedPatches++;
 		}
+		DropInstancedOwners( residentVersion );
 	}
 
 	/// <summary>
@@ -1267,8 +1280,6 @@ internal sealed partial class AggregateRenderFeature
 	/// <summary>Set when a rescan kept the lists while instanced members came, went or moved: the refresh patches their instanced groups.</summary>
 	bool instancedMembersChanged;
 
-	readonly HashSet<RenderObject> instancedSeen = new( ReferenceEqualityComparer.Instance );
-
 	/// <summary>
 	/// Keep the lists when only instanced objects came, went or moved to another index (clutter streaming chunks in and out):
 	/// their aggregates and meshes stay, what they held of the old instanced members is let go, and the refresh patches their
@@ -1288,22 +1299,6 @@ internal sealed partial class AggregateRenderFeature
 			}
 		}
 
-		// No patch makes a group of an object that's no longer a member again
-		instancedSeen.Clear();
-		for ( int m = 0; m < instancedMemberCount; m++ ) instancedSeen.Add( instancedMembers[m].Object );
-		staleInstancedKeys.Clear();
-		foreach ( var (key, _) in instancedOwners )
-		{
-			if ( !instancedSeen.Contains( key.Object ) ) staleInstancedKeys.Add( key );
-		}
-
-		foreach ( var key in staleInstancedKeys )
-		{
-			ReleaseOwner( instancedOwners[key].Owner );
-			instancedOwners.Remove( key );
-		}
-
-		instancedSeen.Clear();
 		instancedMembersChanged = true;
 		ResidentListsKept++;
 	}
@@ -1442,6 +1437,12 @@ internal sealed partial class AggregateRenderFeature
 			meshOwners.Remove( key );
 		}
 
+		DropInstancedOwners( before );
+		residentVersion++;
+	}
+
+	void DropInstancedOwners( int before )
+	{
 		staleInstancedKeys.Clear();
 		foreach ( var (key, owner) in instancedOwners )
 		{
@@ -1450,11 +1451,10 @@ internal sealed partial class AggregateRenderFeature
 
 		foreach ( var key in staleInstancedKeys )
 		{
-			ReleaseOwner( instancedOwners[key].Owner );
+			ReleaseOwner( instancedOwners[key].Group.Owner );
 			instancedOwners.Remove( key );
 		}
-
-		residentVersion++;
+		staleInstancedKeys.Clear();
 	}
 
 	void ReleaseOwner( GpuContext.ResidentMeshes owner )
@@ -1745,8 +1745,7 @@ internal sealed partial class AggregateRenderFeature
 	}
 
 	/// <summary>
-	/// Build one group per instanced object. Immutable placement data and slot identity determine whether its device
-	/// owner can be reused.
+	/// Share a batch per model draw across nearby transform runs. Keep each placement's own slot, bounds and LOD.
 	/// </summary>
 	void AddInstancedGroups( ResidentList list, ResidentCasters casters, uint mask, bool shadow )
 	{
@@ -1762,45 +1761,78 @@ internal sealed partial class AggregateRenderFeature
 			// As for meshes and aggregates: the far cascade's cache leaves out what animates, and what moved until it keeps still
 			if ( LeavesOutAnimating( casters, obj ) || (settles && !obj.IsStatic && restlessAggregates.ContainsKey( obj )) ) continue;
 
-			var model = obj.Mesh;
-			var placement = obj.Placed;
-			var moved = settles ? GpuContext.MovedWord( member.Moved, obj.IsStatic ) : 0;
-			var key = new InstancedKey( obj, casters, mask );
-			instancedOwners.TryGetValue( key, out var kept );
-			var noOcclusion = !shadow && !obj.OcclusionCulling;
-			if ( kept is null || !ReferenceEquals( kept.Placement, placement ) || !ReferenceEquals( kept.Mesh, model ) || kept.Slot != member.Slot || kept.Moved != moved || kept.Owner.NoOcclusion != noOcclusion || kept.Owner.Fade != obj.Fade )
+			// Once a run fills a cull workgroup, keep its bounds rather than recopying the page when a neighbour streams in.
+			const int CullGroupSize = 64;
+			const int PageSize = 4096;
+			var page = obj.Count >= CullGroupSize ? ~member.Slot : member.Slot / PageSize;
+			var live = SplitsLods( casters ) ? obj.Animation.Animating : 0;
+			var key = new InstancedKey( obj.Mesh, casters, mask, page, obj.Fade, !shadow && !obj.OcclusionCulling, live );
+			ref var kept = ref CollectionsMarshal.GetValueRefOrAddDefault( instancedOwners, key, out _ );
+			kept ??= new InstancedOwner( key );
+			if ( kept.Used == 0 ) instancedGroups.Add( kept );
+			kept.Add( new InstancedRun( obj, obj.Placed, member.Slot, settles ? GpuContext.MovedWord( member.Moved, obj.IsStatic ) : 0 ) );
+			list.Holds[member.Index] = true;
+		}
+
+		foreach ( var kept in instancedGroups )
+		{
+			if ( kept.Changed || kept.Used != kept.Runs.Count )
 			{
-				if ( kept is not null ) ReleaseOwner( kept.Owner );
-
-				// The placements' arrays are never changed once made, so the owner shares them
-				var count = placement.Centers.Length;
-				var per = obj.EntriesPerInstance;
-				var slots = new int[count];
-				for ( int i = 0; i < count; i++ ) slots[i] = member.Slot + i * per;
-				uint[] movedWords = null;
-				if ( settles )
-				{
-					movedWords = new uint[count];
-					Array.Fill( movedWords, moved );
-				}
-
-				// Cross-faded LODs in main views, for draws whose material can dither them; shadows switch at once
-				var owner = new GpuContext.ResidentMeshes( model, placement.Centers, placement.Extents, slots, placement.Scales, null, null, movedWords ) { FadesLods = !shadow && model.LodCount > 1 && DithersLodFade( model ) };
-				owner.NoOcclusion = noOcclusion;
-				owner.Fade = obj.Fade;
-				instancedOwners[key] = kept = new InstancedOwner { Owner = owner, Placement = placement, Mesh = model, Slot = member.Slot, Moved = moved };
+				if ( kept.Group is not null ) ReleaseOwner( kept.Group.Owner );
+				kept.Runs.RemoveRange( kept.Used, kept.Runs.Count - kept.Used );
+				kept.Group = MakeInstancedGroup( kept.Key, CollectionsMarshal.AsSpan( kept.Runs ), settles, shadow );
+				kept.Changed = false;
 			}
 
 			kept.Version = residentVersion;
-			var live = SplitsLods( casters ) ? obj.Animation.Animating : 0;
-			if ( kept.Group is null || kept.Group.LiveLods != live ) kept.Group = new MeshGroup { Members = [obj], Mesh = model, Owner = kept.Owner, LiveLods = live };
+			kept.Used = 0;
 			list.MeshGroups.Add( kept.Group );
-			list.Holds[member.Index] = true;
-
+			var model = kept.Key.Mesh;
 			for ( int lod = 0; lod < model.LodCount; lod++ ) list.DeviceCount += model.DrawsForLod( lod ).Length;
-			list.Triangles += (long)model.TrianglesForLod( 0 ) * placement.Centers.Length;
-			list.Fragments += placement.Centers.Length;
+			list.Triangles += (long)model.TrianglesForLod( 0 ) * kept.Group.Owner.Count;
+			list.Fragments += kept.Group.Owner.Count;
 		}
+		instancedGroups.Clear();
+	}
+
+	static MeshGroup MakeInstancedGroup( in InstancedKey key, ReadOnlySpan<InstancedRun> runs, bool settles, bool shadow )
+	{
+		var count = 0;
+		foreach ( ref readonly var run in runs ) count += run.Placement.Centers.Length;
+
+		var first = runs[0].Placement;
+		var centers = runs.Length == 1 ? first.Centers : new Vector3[count];
+		var extents = runs.Length == 1 ? first.Extents : new Vector3[count];
+		var scales = runs.Length == 1 ? first.Scales : new float[count];
+		var slots = new int[count];
+		var moved = settles ? new uint[count] : null;
+		var objects = new RenderObject[runs.Length];
+		var stride = runs[0].Object.EntriesPerInstance;
+		var at = 0;
+		for ( int r = 0; r < runs.Length; r++ )
+		{
+			ref readonly var run = ref runs[r];
+			objects[r] = run.Object;
+			var placement = run.Placement;
+			var length = placement.Centers.Length;
+			if ( runs.Length > 1 )
+			{
+				placement.Centers.CopyTo( centers, at );
+				placement.Extents.CopyTo( extents, at );
+				placement.Scales.CopyTo( scales, at );
+			}
+			for ( int i = 0; i < length; i++ ) slots[at + i] = run.Slot + i * stride;
+			if ( settles ) moved.AsSpan( at, length ).Fill( run.Moved );
+			at += length;
+		}
+
+		var owner = new GpuContext.ResidentMeshes( key.Mesh, centers, extents, slots, scales, moved: moved )
+		{
+			FadesLods = !shadow && key.Mesh.LodCount > 1 && DithersLodFade( key.Mesh ),
+			NoOcclusion = key.NoOcclusion,
+			Fade = key.Fade,
+		};
+		return new MeshGroup { Members = objects, Mesh = key.Mesh, Owner = owner, LiveLods = key.LiveLods };
 	}
 
 	/// <summary>Whether a draw of <paramref name="model"/> has a material that dithers a LOD cross-fade.</summary>
