@@ -193,7 +193,7 @@ public partial class Terrain
 		_so.Attributes.Set( "ClipMorphEndCells", 2e9f );
 
 		// Displacement fades to zero at this distance; nodes nearer count it as error, so they're fine enough to show it
-		_displacementFadeDist = DisplacementFadeTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
+		_displacementFadeDist = TerrainLodSelection.DisplacementTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
 		_so.Attributes.Set( "DisplacementFadeDist", _displacementFadeDist );
 		_so.Lod = GetLodInputs();
 
@@ -275,9 +275,6 @@ public partial class Terrain
 		if ( _so.IsValid() )
 			_so.Lod = GetLodInputs();
 	}
-
-	// Texels from the camera that vertex displacement fades out over, at the finest subdivided level
-	const int DisplacementFadeTexels = 128;
 
 	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap
 	internal TerrainHeightBounds _heightBounds;

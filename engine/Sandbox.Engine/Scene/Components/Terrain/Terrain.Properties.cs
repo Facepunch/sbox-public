@@ -149,13 +149,13 @@ public partial class Terrain
 	/// <summary>
 	/// Has no effect. Detail follows <see cref="LodPixelError"/>.
 	/// </summary>
-	[Obsolete( "Terrain picks its detail by LodPixelError. This property has no effect." )]
+	[Obsolete( "Terrain picks its detail by LodPixelError. This property has no effect." ), Hide]
 	public int ClipMapLodLevels { get; set; } = 6;
 
 	/// <summary>
 	/// Has no effect. Detail follows <see cref="LodPixelError"/>.
 	/// </summary>
-	[Obsolete( "Terrain picks its detail by LodPixelError. This property has no effect." )]
+	[Obsolete( "Terrain picks its detail by LodPixelError. This property has no effect." ), Hide]
 	public int ClipMapLodExtentTexels { get; set; } = 256;
 
 	/// <summary>

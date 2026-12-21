@@ -13,6 +13,12 @@ internal sealed class TerrainLodSelection
 {
 	public const int Cells = TerrainHeightBounds.TileTexels;
 
+	/// <summary>
+	/// How far from the camera displacement gets a vertex per texel (or subdivided texel). Each doubling of the distance halves
+	/// that, which bounds the vertices it can ask for however strong it is.
+	/// </summary>
+	public const int DisplacementTexels = 128;
+
 	/// <summary>Edge flags in <see cref="Meshlet.Pad"/>: the neighbour across that edge is a level coarser.</summary>
 	public const uint EdgeMinX = 1, EdgeMaxX = 2, EdgeMinY = 4, EdgeMaxY = 8;
 
@@ -141,8 +147,10 @@ internal sealed class TerrainLodSelection
 		var offset = new Vector3( Math.Clamp( c.x, mins.x, maxs.x ), Math.Clamp( c.y, mins.y, maxs.y ), Math.Clamp( c.z, mins.z, maxs.z ) ) - c;
 
 		// Vertex displacement is relief the heightmap doesn't have. It fades over a square around the camera, however high that
-		// is, snapped to two texels
-		if ( MathF.Max( MathF.Abs( offset.x ), MathF.Abs( offset.y ) ) < view.DisplacementDistance + 2.0f * view.UnitsPerTexel ) error += view.HeightMargin;
+		// is, snapped to two texels. Its error is unknown, so a node that's fine enough for its distance doesn't count it
+		float square = MathF.Max( MathF.Abs( offset.x ), MathF.Abs( offset.y ) );
+		float fineEnough = DisplacementTexels * 0.5f * (1 << level) * view.UnitsPerTexel;
+		if ( square < MathF.Min( view.DisplacementDistance + 2.0f * view.UnitsPerTexel, fineEnough ) ) error += view.HeightMargin;
 
 		// Vertices cut holes, so a hole's edge can be off by a cell
 		float worldError = error * MathF.Abs( view.Scale.z );

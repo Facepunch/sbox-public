@@ -1,10 +1,14 @@
+using System;
+
 namespace Sandbox;
 
 public static partial class SandboxToolExtensions
 {
 	/// <summary>
-	/// Schedule a normal map update after editing terrain heights on the GPU.
+	/// Schedule a normal map update after editing terrain heights on the GPU. The terrain is still culled and drawn by its old
+	/// heights until the edit is read back.
 	/// </summary>
+	[Obsolete( "Pass the edited region, so raised ground isn't culled or drawn coarse before it's read back." )]
 	public static void InvalidateHeightMap( this Terrain terrain )
 	{
 		terrain.HeightsChangedOnGpu( null );

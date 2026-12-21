@@ -342,6 +342,33 @@ public class TerrainLodTest
 	}
 
 	/// <summary>
+	/// Strong displacement asks for full detail around the camera, and half as much with each doubling of the distance: not full
+	/// detail everywhere it's visible, which is tens of millions of vertices once subdivided.
+	/// </summary>
+	[TestMethod]
+	public void DisplacementDetailFallsOffWithDistance()
+	{
+		const int resolution = 2048;
+		var flat = new ushort[resolution * resolution];
+		var selection = new TerrainLodSelection();
+		var camera = new Vector3( 51200, 51200, 100 );
+		selection.Select( TerrainHeightBounds.Build( flat, resolution ), TerrainLodTree.Build( flat, resolution ),
+			View( camera ) with { HeightMargin = 1000, DisplacementDistance = 1024 * 50 } );
+
+		foreach ( var x in new[] { 1024, 1100 } )
+			Assert.AreEqual( 0, LevelAt( selection, x, 1024 ) );
+		Assert.AreEqual( 3, LevelAt( selection, 1024 + 900, 1024 ), "Displaced out to the fade" );
+
+		foreach ( var node in selection.Nodes )
+		{
+			float dx = MathF.Max( MathF.Max( node.Mins.x - camera.x, camera.x - node.Maxs.x ), 0 );
+			float dy = MathF.Max( MathF.Max( node.Mins.y - camera.y, camera.y - node.Maxs.y ), 0 );
+			int texels = TerrainLodSelection.DisplacementTexels + Cells;
+			Assert.IsTrue( MathF.Max( dx, dy ) / 50 <= texels << node.Meshlet.Level, $"Level {node.Meshlet.Level} at {dx / 50},{dy / 50} texels" );
+		}
+	}
+
+	/// <summary>
 	/// While errors aren't known, a node goes by its height range: never coarser than its error would make it, and still coarse
 	/// where the ground is flat. A shader that may move vertices anywhere isn't culled by the ground's own heights.
 	/// </summary>
