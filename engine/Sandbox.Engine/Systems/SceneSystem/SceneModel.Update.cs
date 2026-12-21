@@ -61,12 +61,14 @@ public sealed partial class SceneModel
 	/// <summary>
 	/// Update our bones to match the target's bones. This is a manual bone merge.
 	/// </summary>
-	public void MergeBones( SceneModel parent )
+	public void MergeBones( SceneModel parent ) => MergeBones( parent, advance: true );
+
+	internal void MergeBones( SceneModel parent, bool advance )
 	{
 		Assert.IsValid( parent );
 		Assert.False( parent == this );
 
-		animNative.MergeFrom( parent );
+		animNative.MergeFrom( parent, advance );
 		PoseChanged();
 		BonesChanged();
 	}

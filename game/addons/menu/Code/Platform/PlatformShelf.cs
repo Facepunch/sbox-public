@@ -25,11 +25,6 @@ public static class PlatformShelf
 	/// </summary>
 	public const string Avatar = "/shelf/avatar";
 
-	/// <summary>
-	/// Opening your reward drop - its crate and cards in a scene on the shelf (<see cref="UnboxShelf"/>)
-	/// </summary>
-	public const string Unbox = "/shelf/unbox";
-
 	const string DetailPrefix = "/shelf/details/";
 
 	/// <summary>

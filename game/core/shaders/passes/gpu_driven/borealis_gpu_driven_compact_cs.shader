@@ -287,8 +287,9 @@ bool AnyMarked( Fragment f, uint nThread )
 			nWord &= 0xffffffffu >> ( 31 - ( nHi & 31 ) );
 		nAny |= nWord;
 	}
+	// Each wave's first lane may set it at once: atomically, as plain stores from several waves race
 	if ( WaveActiveAnyTrue( nAny != 0 ) && WaveIsFirstLane() )
-		gs_Marked = 1;
+		InterlockedOr( gs_Marked, 1u );
 	GroupMemoryBarrierWithGroupSync();
 	return gs_Marked != 0;
 }

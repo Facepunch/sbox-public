@@ -4,6 +4,13 @@ namespace MathTests;
 public class SplineTest
 {
 	[TestMethod]
+	public void RepeatedSamplePreservesNormal()
+	{
+		var normal = Spline.GetRotationMinimizingNormal( Vector3.Zero, Vector3.Forward, Vector3.Up, Vector3.Zero, Vector3.Forward );
+		Assert.AreEqual( Vector3.Up, normal );
+	}
+
+	[TestMethod]
 	public void AddAndRetrievePoints()
 	{
 		{

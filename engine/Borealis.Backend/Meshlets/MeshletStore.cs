@@ -140,8 +140,36 @@ internal sealed class MeshletStore : IDisposable
 	// Draw records over ranges not asked for yet: a range's prepass and forward records can come before its request
 	readonly Dictionary<Range, List<uint>> waitingDraws = new();
 
-	// Requested ranges by page and first index, to refuse a range that overlaps another without being it
-	readonly Dictionary<int, SortedList<uint, uint>> pageRanges = new();
+	// A draw covers part of a claim exactly when one of its boundaries lies strictly inside the claim.
+	// Claims never overlap, so each boundary can affect at most one claim.
+	sealed class PageRanges
+	{
+		public readonly HashSet<Range> Draws = new();
+		public readonly SortedSet<uint> DrawBoundaries = new();
+		public readonly SortedList<uint, Entry> Claims = new();
+
+		public int AtOrBefore( uint index )
+		{
+			var keys = Claims.Keys;
+			int lo = 0, hi = keys.Count;
+			while ( lo < hi )
+			{
+				var mid = (lo + hi) / 2;
+				if ( keys[mid] <= index ) lo = mid + 1;
+				else hi = mid;
+			}
+
+			return lo - 1;
+		}
+	}
+
+	readonly Dictionary<int, PageRanges> pageRanges = new();
+
+	PageRanges RangesFor( int slot )
+	{
+		if ( !pageRanges.TryGetValue( slot, out var page ) ) pageRanges[slot] = page = new();
+		return page;
+	}
 
 	readonly ConcurrentQueue<Entry> built = new();
 	readonly List<Entry> uploaded = new();
@@ -196,11 +224,6 @@ internal sealed class MeshletStore : IDisposable
 	/// over part of a range already rewritten (they draw another subset of its triangles: counted, not mended).
 	/// </summary>
 	public long OverlapsKept, OverlapsLate;
-
-	// Every draw's range on each index page, as the draw records registered them (GpuDrivenTables.Draw), and each claimed
-	// range's entry by its page and first index: what a rewrite in place must not change under a draw over part of it
-	readonly Dictionary<int, HashSet<Range>> drawRanges = new();
-	readonly Dictionary<int, List<Entry>> claimed = new();
 
 	/// <summary>
 	/// Whether a draw over <paramref name="draw"/> sees a different subset of <paramref name="range"/>'s triangles once the
@@ -307,8 +330,9 @@ internal sealed class MeshletStore : IDisposable
 			var entry = new Entry { Range = range, Source = source, State = State.Building };
 			entries[range] = entry;
 			if ( waitingDraws.Remove( range, out var draws ) ) entry.Draws.AddRange( draws );
-			var asked = range;
-			if ( drawRanges.TryGetValue( range.PageSlot, out var onPage ) && onPage.Any( d => Overlaps( d, asked ) ) )
+			var page = RangesFor( range.PageSlot );
+			var end = range.FirstIndex + range.IndexCount;
+			if ( page.DrawBoundaries.Count != 0 && page.DrawBoundaries.GetViewBetween( 0, end - 1 ).Max > range.FirstIndex )
 			{
 				// A draw over part of it reads these indices: rewritten, it would draw another subset of the triangles
 				entry.State = State.None;
@@ -317,15 +341,13 @@ internal sealed class MeshletStore : IDisposable
 				return;
 			}
 
-			if ( !Claim( range ) )
+			if ( !Claim( page, entry ) )
 			{
 				entry.State = State.None;
 				Refused++;
 				return;
 			}
 
-			if ( !claimed.TryGetValue( range.PageSlot, out var claimedOnPage ) ) claimed[range.PageSlot] = claimedOnPage = new();
-			claimedOnPage.Add( entry );
 			Requested++;
 			Task.Factory.StartNew( build, entry, lifetime.Cancellation, TaskCreationOptions.DenyChildAttach, workers );
 		}
@@ -394,25 +416,21 @@ internal sealed class MeshletStore : IDisposable
 		}
 	}
 
-	bool Claim( in Range range )
+	static bool Claim( PageRanges page, Entry entry )
 	{
-		if ( !pageRanges.TryGetValue( range.PageSlot, out var list ) ) pageRanges[range.PageSlot] = list = new();
-		var start = range.FirstIndex;
-		var end = range.FirstIndex + range.IndexCount;
+		var start = entry.Range.FirstIndex;
+		var end = start + entry.Range.IndexCount;
 
 		// The nearest at or before the start, and the next after it
-		var keys = list.Keys;
-		int lo = 0, hi = keys.Count - 1, before = -1;
-		while ( lo <= hi )
+		var list = page.Claims;
+		var before = page.AtOrBefore( start );
+		if ( before >= 0 )
 		{
-			var mid = (lo + hi) / 2;
-			if ( keys[mid] <= start ) { before = mid; lo = mid + 1; }
-			else hi = mid - 1;
+			var previous = list.Values[before].Range;
+			if ( previous.FirstIndex + previous.IndexCount > start ) return false;
 		}
-
-		if ( before >= 0 && list.Values[before] > start ) return false;
-		if ( before + 1 < keys.Count && keys[before + 1] < end ) return false;
-		list.Add( start, end );
+		if ( before + 1 < list.Count && list.Keys[before + 1] < end ) return false;
+		list.Add( start, entry );
 		return true;
 	}
 
@@ -649,11 +667,20 @@ internal sealed class MeshletStore : IDisposable
 	// A draw's range, once a range: a claimed range it covers part of keeps its indices as they are, if not yet rewritten
 	void NoteDrawRange( in Range range )
 	{
-		if ( !drawRanges.TryGetValue( range.PageSlot, out var onPage ) ) drawRanges[range.PageSlot] = onPage = new();
-		if ( !onPage.Add( range ) || !claimed.TryGetValue( range.PageSlot, out var claimedOnPage ) ) return;
-		foreach ( var entry in claimedOnPage )
+		var page = RangesFor( range.PageSlot );
+		if ( !page.Draws.Add( range ) ) return;
+		var end = range.FirstIndex + range.IndexCount;
+		page.DrawBoundaries.Add( range.FirstIndex );
+		page.DrawBoundaries.Add( end );
+
+		var first = page.AtOrBefore( range.FirstIndex );
+		var last = page.AtOrBefore( end );
+		if ( first >= 0 ) Check( page.Claims.Values[first], range );
+		if ( last >= 0 && last != first ) Check( page.Claims.Values[last], range );
+
+		void Check( Entry entry, in Range draw )
 		{
-			if ( !Overlaps( range, entry.Range ) || entry.Overlapped ) continue;
+			if ( entry.Overlapped || !Overlaps( draw, entry.Range ) ) return;
 			if ( entry.State is State.Building or State.Built )
 			{
 				entry.Overlapped = true;
@@ -705,8 +732,6 @@ internal sealed class MeshletStore : IDisposable
 			}
 
 			foreach ( var range in waitingDraws.Keys.Where( r => r.PageSlot == slot ).ToList() ) waitingDraws.Remove( range );
-			drawRanges.Remove( slot );
-			claimed.Remove( slot );
 			pageRanges.Remove( slot );
 			return true;
 		}

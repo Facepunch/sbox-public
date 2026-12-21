@@ -77,16 +77,27 @@ public static class LoadingView
 			if ( LoadingScreen.Downloads.Count == 0 && LoadingScreen.Progress is not { Fraction: > 0 and < 1 } )
 				return [];
 
-			var downloads = LoadingScreen.Downloads
-				.Where( x => x.TotalSize > 0 )
-				.Select( x => new Download( x.Ident, x.Title, x.TotalSize, x.Fraction, x.Mbps, x.IsComplete ) )
-				.ToList();
-
-			if ( downloads.Count == 0 && LoadingScreen.Progress is { Fraction: > 0 and < 1 } p )
-				downloads.Add( new Download( null, NameIn( p.Title ), p.TotalSize, p.Fraction, p.Mbps, false ) );
-
+			var downloads = new List<Download>();
+			CopyDownloads( downloads );
 			return downloads;
 		}
+	}
+
+	/// <summary>Refresh the overlay's own list without allocating a new snapshot on every tick.</summary>
+	internal static void CopyDownloads( List<Download> downloads )
+	{
+		downloads.Clear();
+		var source = LoadingScreen.Downloads;
+		downloads.EnsureCapacity( source.Count );
+		for ( int i = 0; i < source.Count; ++i )
+		{
+			var x = source[i];
+			if ( x.TotalSize > 0 )
+				downloads.Add( new Download( x.Ident, x.Title, x.TotalSize, x.Fraction, x.Mbps, x.IsComplete ) );
+		}
+
+		if ( downloads.Count == 0 && LoadingScreen.Progress is { Fraction: > 0 and < 1 } p )
+			downloads.Add( new Download( null, NameIn( p.Title ), p.TotalSize, p.Fraction, p.Mbps, false ) );
 	}
 
 	/// <summary>

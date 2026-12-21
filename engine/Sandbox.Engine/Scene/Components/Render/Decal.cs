@@ -54,7 +54,19 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 	/// GameObject to make sure it all gets fully deleted.
 	/// </summary>
 	[Property]
-	public bool Transient { get; set; }
+	public bool Transient
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+
+			if ( _sceneObject is null ) return;
+			if ( value ) RegisterTransient();
+			else UnregisterTransient();
+		}
+	}
 
 	/// <summary>
 	/// A 2D size of the decal in world units.
@@ -168,6 +180,9 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 		}
 	}
 
+	void RegisterTransient() => Scene.Get<DecalGameSystem>()?.AddTransient( this );
+	void UnregisterTransient() => Scene.Get<DecalGameSystem>()?.RemoveTransient( this );
+
 	protected override void OnEnabled()
 	{
 		Assert.IsNull( _sceneObject );
@@ -184,10 +199,7 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 		UpdateSceneObject();
 		UpdateToDelta( 0 );
 
-		if ( Transient )
-		{
-			Scene.Get<DecalGameSystem>()?.AddTransient( this );
-		}
+		if ( Transient ) RegisterTransient();
 	}
 
 	protected override void OnDisabled()
@@ -196,10 +208,7 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 		_sceneObject?.Delete();
 		_sceneObject = null;
 
-		if ( Transient )
-		{
-			Scene.Get<DecalGameSystem>()?.RemoveTransient( this );
-		}
+		if ( Transient ) UnregisterTransient();
 	}
 
 	bool ITemporaryEffect.IsActive => _isActive;

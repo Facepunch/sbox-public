@@ -20,6 +20,8 @@ internal sealed class CocoaMetalLayer : IDisposable
 	[DllImport( ObjC )] static extern nint sel_registerName( string name );
 	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern nint Send( nint target, nint selector );
 	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern nint Send( nint target, nint selector, nint arg );
+	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern void Send( nint target, nint selector, nint first, nint second );
+	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern nint Send( nint target, nint selector, [MarshalAs( UnmanagedType.LPUTF8Str )] string arg );
 	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern void Send( nint target, nint selector, byte arg );
 	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern void Send( nint target, nint selector, double arg );
 	[DllImport( ObjC, EntryPoint = "objc_msgSend" )] static extern void Send( nint target, nint selector, CGRect arg );
@@ -57,6 +59,8 @@ internal sealed class CocoaMetalLayer : IDisposable
 		var layer = Send( Send( metalClass, sel_registerName( "alloc" ) ), sel_registerName( "init" ) );
 		if ( layer == 0 ) throw new PlatformNotSupportedException( "Couldn't make a CAMetalLayer" );
 
+		DisableImplicitAnimations( layer );
+
 		Send( view, sel_registerName( "setWantsLayer:" ), (byte)1 );
 		var hosting = Send( view, sel_registerName( "layer" ) );
 		Send( hosting, sel_registerName( "addSublayer:" ), layer );
@@ -64,6 +68,22 @@ internal sealed class CocoaMetalLayer : IDisposable
 		var made = new CocoaMetalLayer( view, layer );
 		made.Fit();
 		return made;
+	}
+
+	static void DisableImplicitAnimations( nint layer )
+	{
+		var none = Send( objc_getClass( "NSNull" ), sel_registerName( "null" ) );
+		var actions = Send( Send( objc_getClass( "NSMutableDictionary" ), sel_registerName( "alloc" ) ), sel_registerName( "init" ) );
+
+		var stringClass = objc_getClass( "NSString" );
+		var stringWithUtf8 = sel_registerName( "stringWithUTF8String:" );
+		var set = sel_registerName( "setObject:forKey:" );
+
+		foreach ( var key in (string[])["bounds", "position", "frame", "anchorPoint", "transform", "sublayerTransform", "contents", "contentsScale", "contentsRect", "hidden", "opacity", "sublayers", "onOrderIn", "onOrderOut"] )
+			Send( actions, set, none, Send( stringClass, stringWithUtf8, key ) );
+
+		Send( layer, sel_registerName( "setActions:" ), actions );
+		Send( actions, sel_registerName( "release" ) );
 	}
 
 	/// <summary>Cover the view, at the screen's pixel density.</summary>

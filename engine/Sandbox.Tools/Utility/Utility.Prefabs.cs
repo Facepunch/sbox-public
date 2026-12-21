@@ -378,7 +378,8 @@ public static partial class EditorUtility
 				// When overwriting an existing prefab, keep its root id so existing instances stay linked to it
 				var previousRootGuid = prefabFile.RootObject?.GetPropertyValue<Guid?>( "__guid", null );
 
-				prefabFile.RootObject = go.SerializeStandard( new GameObject.SerializeOptions() );
+				using ( BlobDataSerializer.Suppress() )
+					prefabFile.RootObject = go.SerializeStandard( new GameObject.SerializeOptions() );
 				instanceToPrefabGuid = SceneUtility.MakeIdGuidsUnique( prefabFile.RootObject, previousRootGuid );
 
 				// Reset transform

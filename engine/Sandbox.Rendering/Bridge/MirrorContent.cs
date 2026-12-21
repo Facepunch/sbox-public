@@ -215,6 +215,7 @@ internal static class MirrorContent
 	static MirrorContent()
 	{
 		Sandbox.Material.Reloaded += Reloaded;
+		Sandbox.Material.SetInCodeChanged += Follow;
 	}
 
 	static void Reloaded( Sandbox.Material material )
@@ -262,7 +263,6 @@ internal static class MirrorContent
 		{
 			if ( made.Material is null || made.ShaderVersion != material.ShaderVersion )
 			{
-				Sandbox.Material.SetInCodeChanged ??= Follow;
 				var (values, textures) = Lower( material.SetInCode );
 				var shader = material.ShaderSetInCode;
 

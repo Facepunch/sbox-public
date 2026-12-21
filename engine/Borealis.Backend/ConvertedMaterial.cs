@@ -381,6 +381,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		this.rules = rules;
 		textureLoader = ( _, texture ) => loadTexture( texture );
 		Volatile.Write( ref moduleAttributes, null );
+		InvalidateVertexAnimation();
 		Apply( file, ( _, texture ) => loadTexture( texture ), reload: true );
 		if ( featuresSet is { } features ) SetFeatures( features );
 	}

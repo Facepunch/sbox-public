@@ -146,7 +146,7 @@
     // What's coming down - all of the load's downloads as one batch, one bar
     //
 
-    IReadOnlyList<LoadingView.Download> Batch = [];
+    readonly List<LoadingView.Download> Batch = [];
 
     /// <summary>
     /// Something in the batch is still coming down.
@@ -276,42 +276,60 @@
     /// one for all those under <see cref="MinShare"/>. Laid out by flex-grow, so the gaps between them
     /// come out of the bar's width rather than spilling over it.
     /// </summary>
-    IEnumerable<Segment> Segments()
+    void TickSegments()
     {
+        if ( !ShowBar )
+        {
+            _segments.Clear();
+            return;
+        }
+
+        int index = 0;
+        void Show( LoadingView.Download download, float share )
+        {
+            var shown = Ease( index < _segments.Count ? _segments[index].Shown : null, download.Fraction ).Value;
+            var segment = new Segment( download, share, shown );
+            if ( index < _segments.Count ) _segments[index] = segment;
+            else _segments.Add( segment );
+            index++;
+        }
+
         var size = Progress.Size;
-        float Share( LoadingView.Download download ) => size > 0 ? (float)(download.Size / size * 100) : 100f / Batch.Count;
+        double weight = 0, progress = 0, speed = 0, combinedShare = 0;
+        bool complete = true;
 
         foreach ( var download in Batch )
         {
-            if ( Share( download ) >= MinShare )
-                yield return new Segment( download, Share( download ) );
+            var share = size > 0 ? (float)(download.Size / size * 100) : 100f / Batch.Count;
+            if ( share >= MinShare )
+            {
+                Show( download, share );
+                continue;
+            }
+
+            // Group small downloads by bytes when sizes are known, otherwise weight them equally.
+            var amount = size > 0 ? download.Size : 1;
+            weight += amount;
+            progress += amount * Math.Clamp( download.Fraction, 0, 1 );
+            speed += download.Mbps;
+            combinedShare += share;
+            complete &= download.Complete;
         }
 
-        var small = Batch.Where( x => Share( x ) < MinShare ).ToList();
-        if ( small.Count == 0 ) yield break;
+        if ( weight > 0 )
+        {
+            var rest = new LoadingView.Download( null, null, size > 0 ? weight : 0, progress / weight, speed, complete );
+            Show( rest, Math.Max( MinShare, (float)combinedShare ) );
+        }
 
-        // By bytes when they're known, by downloads when they aren't - as the batch's own fraction is
-        var bytes = size > 0 ? small.Sum( x => x.Size ) : 0;
-        var fraction = bytes > 0
-            ? small.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / bytes
-            : small.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
-
-        var rest = new LoadingView.Download( null, null, bytes, fraction, small.Sum( x => x.Mbps ), small.All( x => x.Complete ) );
-        yield return new Segment( rest, Math.Max( MinShare, small.Sum( Share ) ) );
+        if ( index < _segments.Count )
+            _segments.RemoveRange( index, _segments.Count - index );
     }
 
     /// <summary>
     /// The segments as drawn, each eased on from where it was last frame (<see cref="Ease"/>).
     /// </summary>
-    List<Segment> _segments = [];
-
-    void TickSegments()
-    {
-        var was = _segments;
-        _segments = ShowBar
-            ? Segments().Select( ( x, i ) => x with { Shown = Ease( i < was.Count ? was[i].Shown : null, x.Download.Fraction ).Value } ).ToList()
-            : [];
-    }
+    readonly List<Segment> _segments = [];
 
     /// <summary>
     /// Small print under the title. While a batch is coming down, what's coming down right now; the
@@ -364,7 +382,22 @@
     /// bar keeps what's already down (a join's second batch adds to it, the first batch's segments full),
     /// but the title's about what's left.
     /// </summary>
-    List<LoadingView.Download> PackagesToCome => Batch.Where( x => !x.Complete && !IsGameOrMap( x ) ).ToList();
+    (int Count, string Title) PackagesToCome
+    {
+        get
+        {
+            int count = 0;
+            string title = null;
+            foreach ( var download in Batch )
+            {
+                if ( download.Complete || IsGameOrMap( download ) ) continue;
+                count++;
+                title = download.Title;
+            }
+
+            return (count, title);
+        }
+    }
 
     /// <summary>
     /// The game or its map, while it's still coming down - it gets the title to itself until it's down.
@@ -415,7 +448,7 @@
 
     void TickCompletion()
     {
-        Batch = LoadingView.Downloads;
+        LoadingView.CopyDownloads( Batch );
         Progress = LoadingView.GetProgress( Batch );
         if ( !LoadingView.IsVisible )
         {
@@ -500,7 +533,7 @@
                     return $"Downloading {main}";
 
                 var packages = PackagesToCome;
-                return packages.Count == 1 ? $"Downloading {packages[0].Title}" : $"Downloading {packages.Count} packages";
+                return packages.Count == 1 ? $"Downloading {packages.Title}" : $"Downloading {packages.Count} packages";
             }
 
             // A download's own title left behind ("Download 'Sandbox' Complete") says nothing now

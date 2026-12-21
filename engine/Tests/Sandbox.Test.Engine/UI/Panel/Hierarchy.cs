@@ -180,6 +180,30 @@ public class PanelHierarchyTest
 		CollectionAssert.AreEqual( new[] { m2, m1 }, parent.ChildrenOfType<HierarchyMarkerPanel>().ToArray() );
 	}
 
+	[TestMethod]
+	public void ChildrenStayLiveAndSkipHotloadHoles()
+	{
+		var root = new Panel();
+		var a = root.AddChild<Panel>();
+		var children = root.Children;
+		var b = root.AddChild<Panel>();
+		root._children.Insert( 1, null );
+
+		using var walk = children.GetEnumerator();
+		Assert.IsTrue( walk.MoveNext() );
+		Assert.AreSame( a, walk.Current );
+		CollectionAssert.AreEqual( new[] { a, b }, children.ToArray() );
+		Assert.IsTrue( walk.MoveNext() );
+		Assert.AreSame( b, walk.Current );
+
+		root._children.RemoveAt( 1 );
+		Assert.ThrowsException<InvalidOperationException>( () => walk.MoveNext() );
+		a.Parent = null;
+		Assert.AreSame( b, children.Single() );
+		root.Delete( true );
+		Assert.IsFalse( root.Children.Any() );
+	}
+
 	/// <summary>
 	/// AncestorsAndSelf starts at the panel itself and walks up to the root,
 	/// Ancestors skips the panel itself, and Descendants enumerates the whole

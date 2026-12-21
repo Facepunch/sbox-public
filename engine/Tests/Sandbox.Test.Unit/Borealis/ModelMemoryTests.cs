@@ -11,6 +11,24 @@ namespace BorealisTests;
 [TestClass]
 public class ModelMemoryTests
 {
+	[TestMethod]
+	public void MeshReadersKeepDecodedDataThroughRelease()
+	{
+		var bytes = new byte[24];
+		BinaryPrimitives.WriteSingleLittleEndian( bytes.AsSpan( 12 ), 42f );
+		var vertices = Vertices with { Count = 2, Data = bytes, Again = () => throw new InvalidOperationException() };
+		var indices = new MeshIndexBuffer( 2, 2, [0, 0, 1, 0] ) { Again = () => throw new InvalidOperationException() };
+		var vertexReader = vertices.GetReader();
+		var indexReader = indices.GetReader();
+		vertices.Release();
+		indices.Release();
+
+		Assert.AreEqual( 1u, indexReader[1] );
+		Assert.AreEqual( 42f, vertexReader.Read( vertices.Fields[0], (int)indexReader[1] ).X );
+		Assert.AreEqual( 65537u, MeshIndexBuffer.Wide( [65537] ).GetReader()[0] );
+		Assert.AreEqual( 65537u, new MeshIndexBuffer( 1, 4, [1, 0, 1, 0] ).GetReader()[0] );
+	}
+
 	static readonly MeshVertexBuffer Vertices = new( 8, 12, [new VertexField( "POSITION", 0, ColorFormat.R32G32B32_FLOAT, 0, 0, false, 0 )], new byte[96] );
 
 	static byte[] CookedBlock()

@@ -50,7 +50,7 @@ public partial class GameTransform
 	{
 		get
 		{
-			if ( !GameObject.IsProxy )
+			if ( !IsNetworkedProxy )
 				return _targetLocal;
 
 			var flags = GameObject.Network?.Flags ?? NetworkFlags.None;
@@ -228,9 +228,15 @@ public partial class GameTransform
 	}
 
 
+	/// <summary>
+	/// True if this transform is driven by network snapshots. Only a network root receives them, so a
+	/// descendant of a proxy is still moved locally and must keep its own fixed update interpolation.
+	/// </summary>
+	bool IsNetworkedProxy => GameObject._net?.IsProxy ?? false;
+
 	internal void Update( double now, double cullBefore )
 	{
-		if ( GameObject.IsProxy )
+		if ( IsNetworkedProxy )
 		{
 			InterpolateProxy( now, cullBefore );
 			return;

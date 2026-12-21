@@ -28,12 +28,6 @@ namespace Sandbox.Upgraders
 
 		protected override void OnClearCache()
 		{
-			// Clean up unmanaged allocations
-			foreach ( var pair in ConverterCache )
-			{
-				pair.Value.Dispose();
-			}
-
 			ConverterCache.Clear();
 			BlittableStructsCache.Clear();
 			SkippableElementTypes.Clear();
@@ -335,7 +329,7 @@ namespace Sandbox.Upgraders
 
 			if ( !ConverterCache.TryGetValue( (oldElemType, newElemType), out var converter ) )
 			{
-				converter = StructArrayConverter.Create( oldElemType, newElemType );
+				converter = new StructArrayConverter( oldElemType, newElemType );
 				ConverterCache.Add( (oldElemType, newElemType), converter );
 			}
 

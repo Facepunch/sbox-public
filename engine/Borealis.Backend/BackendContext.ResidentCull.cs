@@ -296,7 +296,7 @@ internal sealed partial class BackendContext
 					visibility = device.ExistingVisibility( cull.View );
 					if ( visibility is null ) continue;
 					BeginGpuDrivenView( cull.View );
-					if ( visibility.ClearedFrame != frame ) continue;
+					if ( visibility.ClearedFrame != frame || !visibility.IdsReady ) continue;
 				}
 
 				residentFound.Add( (v, plan, key.Lists, visibility) );

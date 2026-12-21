@@ -93,6 +93,16 @@ struct Terrain
 
     static Texture2D GetHeightMap() { return Bindless::GetTexture2D( Get().HeightMapTexture ); }
     static Texture2D GetControlMap() { return Bindless::GetTexture2D( Get().ControlMapTexture ); }
+    // The control map is R32_UINT, so it is read as integers: a float view of it isn't valid and can flush its bits
+    static Texture2D<uint> GetControlBits() { return Bindless::GetTexture2DUint( Get().ControlMapTexture ); }
+    static int2 ControlMapSize() { uint w, h; GetControlBits().GetDimensions( w, h ); return int2( w, h ); }
+
+    // The control texel a uv falls in, clamped to the map, as a point-clamped sample takes it
+    static uint LoadControl( float2 uv )
+    {
+        int2 size = ControlMapSize();
+        return GetControlBits().Load( int3( clamp( int2( floor( uv * size ) ), 0, size - 1 ), 0 ) );
+    }
     static Texture2D GetNormalMap() { return Bindless::GetTexture2D( Get().NormalMapTexture ); }
 
     // Baked terrain-local geometric normal. Falls back to a flat up-normal if not built.
@@ -255,11 +265,10 @@ struct Terrain
     }
 
     // Gather at the corner computed from the same floor as the weights so fixed-point rounding selects the same quad.
-    // Compare packed texels as uints because their float bit patterns can flush to zero.
     static uint4 GatherControlQuad( float2 uv, out float4 weights )
     {
-        Texture2D tControlMap = GetControlMap();
-        float2 texSize = TextureDimensions2D( tControlMap, 0 );
+        Texture2D<uint> tControlMap = GetControlBits();
+        float2 texSize = ControlMapSize();
 
         float2 pixelUV = uv * texSize - 0.5;
         float2 fracUV = frac( pixelUV );
@@ -273,7 +282,7 @@ struct Terrain
 
         // Gather returns w=(0,0) z=(1,0) x=(0,1) y=(1,1); reorder to match the weights
         float2 gatherUV = ( floor( pixelUV ) + 1.0 ) / texSize;
-        return asuint( tControlMap.GatherRed( g_sPointClamp, gatherUV ).wzxy );
+        return tControlMap.GatherRed( g_sPointClamp, gatherUV ).wzxy;
     }
 
     static bool FetchTerrainMaterials( float3 worldPos, out float2 texUV,
@@ -291,8 +300,7 @@ struct Terrain
             return false;
 
         float3 localPos = WorldToLocal( worldPos );
-        Texture2D tControlMap = GetControlMap();
-        float2 texSize = TextureDimensions2D( tControlMap, 0 );
+        float2 texSize = ControlMapSize();
         float2 uv = localPos.xy / ( texSize * Get().UnitsPerTexel );
 
         if ( any( uv < 0.0 ) || any( uv > 1.0 ) )

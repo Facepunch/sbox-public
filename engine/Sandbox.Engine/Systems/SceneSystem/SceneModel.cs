@@ -275,6 +275,16 @@ public sealed partial class SceneModel : SceneObject
 		return null;
 	}
 
+	internal unsafe bool GetLocalAttachments( ReadOnlySpan<StringToken> names, Span<Transform> transforms )
+	{
+		if ( names.Length > transforms.Length || animNative.IsNull )
+			return false;
+
+		fixed ( StringToken* keys = names )
+		fixed ( Transform* dest = transforms )
+			return animNative.GetLocalAttachments( names.Length, (IntPtr)keys, (IntPtr)dest );
+	}
+
 	/// <summary>
 	/// Allows the scene model to not use the anim graph so it can play sequences directly
 	/// </summary>

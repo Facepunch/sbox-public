@@ -22,6 +22,17 @@ public sealed partial class NavMesh
 		public readonly Dictionary<NavMeshLink, (int Id, NavLink Link)> Links = new();
 		public NavMeshLink[] LinkComponents = [];
 		public readonly List<TileBuild> Builds = new();
+		public readonly List<List<(int X, int Y)>> Waiters = new();
+
+		// A later request can mark an out-of-order finish dirty again before the earlier
+		// caller reaches it. Retire those finishes while they're still visible.
+		public void RetireCompletedTiles()
+		{
+			foreach ( var waiting in Waiters )
+				waiting.RemoveAll( Completed );
+		}
+
+		bool Completed( (int X, int Y) tile ) => !Mesh.IsPending( tile.X, tile.Y );
 
 		// The world an awaited call named for a tile, until that tile is given its geometry
 		public readonly Dictionary<(int X, int Y), PhysicsWorld> Worlds = new();
@@ -273,9 +284,12 @@ public sealed partial class NavMesh
 	private void MarkDirty( RectInt tiles, List<(int X, int Y)> waiting = null, RectInt? baked = null, PhysicsWorld world = null )
 	{
 		var work = Target;
-		for ( int x = tiles.Left; x <= tiles.Right; x++ )
+		work.RetireCompletedTiles();
+
+		// Match the row order used by TakeJobs for generated links so progress follows the build.
+		for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
 		{
-			for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
+			for ( int x = tiles.Left; x <= tiles.Right; x++ )
 			{
 				if ( baked is RectInt done && x >= done.Left && x <= done.Right && y >= done.Top && y <= done.Bottom ) continue;
 				work.Mesh.MarkDirty( x, y );
@@ -395,19 +409,29 @@ public sealed partial class NavMesh
 	{
 		var work = Target;
 		int total = waiting.Count;
-		while ( work == live || work == next )
+		waiting.Reverse();
+		work.Waiters.Add( waiting );
+		try
 		{
-			UpdateCache( world );
-
-			for ( int i = waiting.Count - 1; i >= 0; i-- )
+			while ( work == live || work == next )
 			{
-				if ( !work.Mesh.IsPending( waiting[i].X, waiting[i].Y ) ) waiting.RemoveAt( i );
-			}
-			if ( total > 0 && LoadingScreen.IsVisible ) LoadProgress.Report( (double)(total - waiting.Count) / total );
-			if ( (waiting.Count == 0 && work == live) || work.Builds.Count == 0 ) return;
+				UpdateCache( world );
 
-			await Task.WhenAny( work.Builds.Select( build => build.Task ) );
-			await GameTask.MainThread();
+				// One pending tile is enough to keep waiting. Pop in build order without
+				// scanning and shifting the whole map every time a handful of jobs complete.
+				while ( waiting.Count > 0 && !work.Mesh.IsPending( waiting[^1].X, waiting[^1].Y ) )
+					waiting.RemoveAt( waiting.Count - 1 );
+
+				if ( total > 0 && LoadingScreen.IsVisible ) LoadProgress.Report( (double)(total - waiting.Count) / total );
+				if ( (waiting.Count == 0 && work == live) || work.Builds.Count == 0 ) return;
+
+				await Task.WhenAny( work.Builds.Select( build => build.Task ) );
+				await GameTask.MainThread();
+			}
+		}
+		finally
+		{
+			work.Waiters.Remove( waiting );
 		}
 	}
 

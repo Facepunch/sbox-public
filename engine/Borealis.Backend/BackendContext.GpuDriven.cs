@@ -930,6 +930,8 @@ internal sealed partial class BackendContext
 		// A plan's buckets have its records; the rest have their batches
 		var batchCount = plan is not null ? plan.BatchRecords.Length / (CullBatchBytes / 4) : 0;
 		var instanceFragments = 0;
+		var prefixRecords = 0;
+		var canKeep = plan is null && prefixBuckets > 0 && cull.Plan is not null && UsesPlans;
 
 		// Store mesh bounds ahead of the instance slots for receiver-mask and Hi-Z tests. The cull shader transforms
 		// the bounds per instance.
@@ -938,6 +940,12 @@ internal sealed partial class BackendContext
 		for ( int b = plan is not null ? prefixBuckets : 0; b < gpuDrivenBucketCount; b++ )
 		{
 			batchCount += gpuDrivenBuckets[b].Batches.Count;
+			if ( canKeep && b < prefixBuckets )
+			{
+				// Each kept bucket needs a first batch for its material and attribute checks.
+				canKeep = gpuDrivenBuckets[b].Batches.Count > 0;
+				prefixRecords = batchCount;
+			}
 			foreach ( var (_, index) in gpuDrivenBuckets[b].Batches )
 			{
 				if ( batches[index].Instances ) instanceFragments += batches[index].Count + (boxes ? InstanceBoxWords : 0);
@@ -971,11 +979,11 @@ internal sealed partial class BackendContext
 		// compacted triangles and their 16-bit meshlets, or its task run and tail
 		var runCapacity = batchCount + 2 * gpuDrivenBucketCount;
 		var runsOffset = CullViewBytes + batchCount * CullBatchBytes;
-		var listedOffset = (runsOffset + (compact ? runCapacity * MultiDraw.Size : 0) + 15) & ~15;
-		var transformSlotsOffset = listedOffset + (listing ? ListedArguments.Size + totalFragments * ListedFragment.Size : 0);
+		var transformSlotsOffset = (runsOffset + (compact ? runCapacity * MultiDraw.Size : 0) + 15) & ~15;
 		var filter = cull.Filter != ResidentFilter.None && !listing;
 		var movedOffset = transformSlotsOffset + ((instanceFragments * 4 + 15) & ~15);
-		var instanceOffset = movedOffset + (filter ? (totalFragments * 4 + 15) & ~15 : 0);
+		var listedOffset = movedOffset + (filter ? (totalFragments * 4 + 15) & ~15 : 0);
+		var instanceOffset = listedOffset + (listing ? ListedArguments.Size + totalFragments * ListedFragment.Size : 0);
 		var fragmentOffset = instanceOffset + slotCount * GpuDrivenTables.InstanceStride;
 		var commandOffset = (fragmentOffset + (ids ? slotCount * 4 : 0) + 15) & ~15;
 		var frameBytes = commandOffset + slotCount * GpuDrivenTables.CommandStride;
@@ -987,12 +995,10 @@ internal sealed partial class BackendContext
 		if ( !deviceRegion ) System.Threading.Interlocked.Increment( ref device.HostCullRegions );
 		var (frameBuffer, frameSlot, frameOffset) = deviceRegion ? tables.AllocateDeviceCull( frameBytes ) : tables.Allocate( frameBytes );
 		var headBytes = listedOffset + (listing ? ListedArguments.Size : 0);
-		var tailBytes = instanceOffset - transformSlotsOffset;
-		// Staged for a device region: the head, the transform slots and moved words, and the Hi-Z tail's counts and arguments
+		// Keep all CPU inputs before the GPU-written list entries so one copy stages them together.
 		var hizHeadBytes = hiz ? HiZTailBytes( runCapacity * MultiDraw.Size, 0 ) : 0;
-		var upload = deviceRegion ? r.List.AllocateUpload( headBytes + tailBytes + hizHeadBytes, 16 ) : default;
+		var upload = deviceRegion ? r.List.AllocateUpload( headBytes + hizHeadBytes, 16 ) : default;
 		var data = deviceRegion ? upload.Data : Gpu.Map( frameBuffer ).Slice( (int)frameOffset, frameBytes );
-		var stagedTransforms = deviceRegion ? headBytes : transformSlotsOffset;
 		var firstInstance = (uint)((frameOffset + instanceOffset) / GpuDrivenTables.InstanceStride);
 		var (compacted, compacted16) = lists ? (visibility.Compacted, default) : meshlets ? MeshletCompacted( visibility ) : default;
 
@@ -1003,10 +1009,9 @@ internal sealed partial class BackendContext
 			MemoryMarshal.Write( data.Slice( listedOffset, ListedArguments.Size ), new ListedArguments { GroupsX = 0, GroupsY = 1, GroupsZ = 1, Entries = 0 } );
 		}
 		var batchRecords = MemoryMarshal.Cast<byte, uint>( data.Slice( CullViewBytes, batchCount * CullBatchBytes ) );
-		var cullBatches = MemoryMarshal.Cast<uint, BatchRecord>( batchRecords );
-		var transformSlots = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms, instanceFragments * 4 ) );
+		var transformSlots = MemoryMarshal.Cast<byte, uint>( data.Slice( transformSlotsOffset, instanceFragments * 4 ) );
 		var slotsWritten = 0;
-		var movedTarget = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms + (movedOffset - transformSlotsOffset), filter ? totalFragments * 4 : 0 ) );
+		var movedTarget = MemoryMarshal.Cast<byte, uint>( data.Slice( movedOffset, filter ? totalFragments * 4 : 0 ) );
 		var movedBase = (uint)(frameOffset + movedOffset);
 		var movedWritten = 0;
 
@@ -1022,13 +1027,15 @@ internal sealed partial class BackendContext
 
 		// Keep the resident prefix first so its records and multi-draws form contiguous ranges. Ordered calls use
 		// stable per-fragment slots.
-		var checks = plan is null && prefixBuckets > 0 && cull.Plan is not null && UsesPlans && (compact || cull.KeepsOrder) ? new (GpuMaterial, ShaderParameters, ShaderVariant, int, int)[prefixBuckets] : null;
+		var checks = canKeep && (compact || cull.KeepsOrder) ? new (GpuMaterial, ShaderParameters, ShaderVariant, int, int)[prefixBuckets] : null;
 
-		// A plan made here keeps a copy of its moved words, so they're written to pooled memory first and copied over after:
-		// reading them back from mapped memory, which is uncached, takes milliseconds for a list of many fragments
+		// Write the resident prefix into the plan's own array, then upload it once. Reading records
+		// or moved words back from uncached mapped memory can take milliseconds on large maps.
+		var keptRecords = checks is not null ? new uint[prefixRecords * (CullBatchBytes / 4)] : null;
+		var cullBatches = MemoryMarshal.Cast<uint, BatchRecord>( keptRecords is not null ? keptRecords.AsSpan() : batchRecords );
 		var movedScratch = checks is not null && filter ? ArrayPool<uint>.Shared.Rent( totalFragments ) : null;
 		var movedWords = movedScratch is not null ? movedScratch.AsSpan( 0, totalFragments ) : movedTarget;
-		var (prefixRecords, prefixWritten, prefixCompact, prefixRuns) = (0, 0, 0, 0);
+		var (prefixWritten, prefixCompact, prefixRuns) = (0, 0, 0);
 		try
 		{
 			if ( memo is not null ) System.Threading.Monitor.TryEnter( memo, ref memoTaken );
@@ -1131,8 +1138,7 @@ internal sealed partial class BackendContext
 				// What a plan of this call checks of the bucket before it's used again
 				if ( checks is not null && b < prefixBuckets )
 				{
-					if ( bucket.Batches.Count == 0 ) checks = null;
-					else checks[b] = (batches[bucket.Batches[0].Batch].Material, batches[bucket.Batches[0].Batch].ObjectAttributes, bucket.Variant, vertexAttributes, pixelAttributes);
+					checks[b] = (batches[bucket.Batches[0].Batch].Material, batches[bucket.Batches[0].Batch].ObjectAttributes, bucket.Variant, vertexAttributes, pixelAttributes);
 				}
 
 				foreach ( var (_, index) in bucket.Batches )
@@ -1331,7 +1337,12 @@ internal sealed partial class BackendContext
 					for ( int i = record - bucket.Batches.Count; i < record; i++ ) cullBatches[i].Moved = (uint)compactRun;
 				}
 
-				if ( checks is not null && b == prefixBuckets - 1 ) (prefixRecords, prefixWritten, prefixCompact, prefixRuns) = (record, written, compactWritten - totalFragments, cullRuns.Count);
+				if ( checks is not null && b == prefixBuckets - 1 )
+				{
+					(prefixWritten, prefixCompact, prefixRuns) = (written, compactWritten - totalFragments, cullRuns.Count);
+					// The suffix writes directly to the frame, continuing at the same record index.
+					cullBatches = MemoryMarshal.Cast<uint, BatchRecord>( batchRecords );
+				}
 			}
 		}
 		finally
@@ -1341,7 +1352,12 @@ internal sealed partial class BackendContext
 
 		if ( memoHits > 0 ) System.Threading.Interlocked.Add( ref device.GpuDrivenRecordMemoHits, memoHits );
 		if ( movedScratch is not null ) movedWords[..movedWritten].CopyTo( movedTarget );
-		if ( checks is not null ) KeepPlan( shaderMode, batches[..prefix], cull, color, depth, samples, totalFragments, checks, batchRecords[..(prefixRecords * (CullBatchBytes / 4))], drawn[..prefix], compacted, prefixWritten, prefixCompact, prefixRuns, filter ? movedWords : default, movedBase );
+		if ( checks is not null )
+		{
+			// Upload before KeepPlan makes the moved offsets relative.
+			keptRecords.CopyTo( batchRecords );
+			KeepPlan( shaderMode, batches[..prefix], cull, color, depth, samples, totalFragments, checks, keptRecords, drawn[..prefix], compacted, prefixWritten, prefixCompact, prefixRuns, filter ? movedWords : default, movedBase );
+		}
 		if ( movedScratch is not null ) ArrayPool<uint>.Shared.Return( movedScratch );
 		if ( device.GpuDrivenRecordLog is { } log )
 		{
@@ -1355,16 +1371,15 @@ internal sealed partial class BackendContext
 		for ( int i = 0; i < runs.Length; i++ ) runs[i] = new MultiDraw { FirstSlot = (uint)cullRuns[i].First, Count = cullRuns[i].Count == TaskTail ? 1u : 0u };
 
 		// The view record, with the Hi-Z tail's candidates where the prepass is culled in two phases
-		var hizOffsets = !hiz ? default : deviceRegion ? WriteHiZTail( data.Slice( headBytes + tailBytes, hizHeadBytes ), 0, runs, hizFirstSlot, hizTail ) : WriteHiZTail( data, hizTail, runs, hizFirstSlot );
+		var hizOffsets = !hiz ? default : deviceRegion ? WriteHiZTail( data.Slice( headBytes, hizHeadBytes ), 0, runs, hizFirstSlot, hizTail ) : WriteHiZTail( data, hizTail, runs, hizFirstSlot );
 		WriteCullView( cull, data, r.Color is null, hiz ? HiZBitsSlot( visibility ) : uint.MaxValue, hiz ? (uint)(frameOffset + hizOffsets.Candidates) : 0, receivers: true );
 
 		if ( deviceRegion )
 		{
 			CloseScope( flushClears: false );
 			// The listed entries and output slots are GPU-written. Copy just the header and CPU inputs.
-			r.List.CopyBuffer( upload.Buffer, upload.Offset, frameBuffer, frameOffset, listing ? headBytes : headBytes + tailBytes );
-			if ( listing && tailBytes != 0 ) r.List.CopyBuffer( upload.Buffer, upload.Offset + headBytes, frameBuffer, frameOffset + transformSlotsOffset, tailBytes );
-			if ( hiz ) r.List.CopyBuffer( upload.Buffer, upload.Offset + headBytes + tailBytes, frameBuffer, frameOffset + hizTail, hizHeadBytes );
+			r.List.CopyBuffer( upload.Buffer, upload.Offset, frameBuffer, frameOffset, headBytes );
+			if ( hiz ) r.List.CopyBuffer( upload.Buffer, upload.Offset + headBytes, frameBuffer, frameOffset + hizTail, hizHeadBytes );
 			BarrierCullInputs( r.List );
 		}
 
@@ -1995,7 +2010,7 @@ internal sealed partial class BackendContext
 
 		// A prepass draws ids once the view's ids targets are there, which only prepasses that draw ids ask for
 		var ids = visibility is not null && cull.Ids && r.Color is null && device.IdsTargetsFor( visibility ) && ready;
-		var lists = ready && cull.Visibility && !unlisted;
+		var lists = ready && cull.Visibility && !unlisted && visibility.IdsReady;
 		if ( lists ) visibility.ListsFrame = visibility.ClearedFrame;
 		return (compact, shaders, visibility, ids, lists);
 	}
@@ -2353,10 +2368,9 @@ internal sealed partial class BackendContext
 	/// retain their moved words.
 	/// </summary>
 	void KeepPlan( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, in GpuDrivenCull cull, Format color, Format depth, int samples, int totalFragments,
-		(GpuMaterial, ShaderParameters, ShaderVariant, int, int)[] checks, ReadOnlySpan<uint> batchRecords, ReadOnlySpan<bool> drawn, BufferHandle compactedBuffer, int written, int compactUsed, int runs,
+		(GpuMaterial, ShaderParameters, ShaderVariant, int, int)[] checks, uint[] records, ReadOnlySpan<bool> drawn, BufferHandle compactedBuffer, int written, int compactUsed, int runs,
 		ReadOnlySpan<uint> moved, uint movedBase )
 	{
-		var records = batchRecords.ToArray();
 		var (movedWords, movedAt) = KeptMoved( records, moved, movedBase );
 
 		var buckets = new List<GpuDrivenBucket>( checks.Length );
