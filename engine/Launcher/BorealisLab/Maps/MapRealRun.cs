@@ -296,6 +296,21 @@ internal static class MapRealRun
 			return 0;
 		}
 
+		// -fly: the timed frames fly one lap of the map's lights (FlyPath) at -fly-speed units a frame, after a lap of warm-up;
+		// -fly-captures N saves N frames spread round the lap for each variant, with -capture
+		var flyPath = Args.Has( "-fly" ) ? FlyPath.FromGrid( map.Solids, map.Entities, Console.WriteLine ) ?? FlyPath.FromLights( map.Entities ) : null;
+		if ( Args.Has( "-fly" ) && flyPath is null )
+		{
+			Console.Error.WriteLine( "-fly: the map has fewer than three groups of lights to fly through" );
+			return 2;
+		}
+
+		var flySpeed = Args.Float( "-fly-speed", 10 );
+		var timedFrames = flyPath is null ? options.Frames : Math.Max( (int)MathF.Ceiling( flyPath.Length / flySpeed ), 10 );
+		var views = flyPath is null ? options.Views : [options.Views[0] with { Name = "fly" }];
+		if ( flyPath is not null ) Console.WriteLine( FormattableString.Invariant( $"Flying {flyPath.Length:0} units through {flyPath.Stops} stops, {timedFrames} frames a lap" ) );
+		MapView Pose( MapView view, int i ) => flyPath is not null ? flyPath.View( view, i * flySpeed ) : orbit ? Orbit( view, i / (float)timedFrames ) : view;
+
 		var lines = new List<string>();
 		var csv = new StringBuilder( "view,variant,parallel,material_objects,shadows,frames,wait_ms,render_ms,collect_ms,prepare_ms,setup_ms,record_ms,worker_record_ms,stages_ms,submit_ms,copy_ms,cpu_ms,frame_ms,frame_p95_ms,gpu_ms,draws,depth_draws,shadow_draws,translucent_draws,instances,objects_visible,triangles,model_draws,binds,fragment_draws,ns_per_bind,ns_per_repeat,sets_written_per_frame,gcs,object_changes,ns_per_object_change,failed_draws,cpu_mean_ms,frame_mean_ms,gpu_mean_ms,prepass_record_ms,gpudriven,gpudriven_batches,gpudriven_buckets,gpudriven_multidraws,lists,scopes,resumed_scopes,barriers,full_barriers,layout_fixup_lists,scope_pairings\n" );
 		var bindingReport = "";
@@ -304,7 +319,7 @@ internal static class MapRealRun
 
 		// -no-hiz-occlusion turns it off in every variant, -hiz-always two-phase in every frame; the -nohiz and -hiz variants in theirs
 		var (hizSwitch, hizAlways) = (map.Backend.HiZOcclusion, map.Backend.HiZAlways);
-		foreach ( var view in options.Views )
+		foreach ( var view in views )
 		{
 			foreach ( var variant in variants )
 			{
@@ -331,10 +346,10 @@ internal static class MapRealRun
 				var farDraws = global::Borealis.Shadows.ShadowMapper.FarCaches.Sum( f => f.Draws );
 
 				var warm = Stopwatch.StartNew();
-				for ( int i = 0; (i < options.Warmup || warm.Elapsed.TotalSeconds < 2) && !window.CloseRequested; i++ )
+				for ( int i = 0; (i < (flyPath is null ? options.Warmup : timedFrames) || warm.Elapsed.TotalSeconds < 2) && !window.CloseRequested; i++ )
 				{
 					MapRun.Pump( window );
-					RenderFrame( view );
+					RenderFrame( flyPath is null ? view : Pose( view, i ) );
 				}
 
 				var frames = new List<Frame>( options.Frames );
@@ -345,10 +360,10 @@ internal static class MapRealRun
 				var recordedBefore = gpu.Recorded;
 				var (fixUpsBefore, pairingsBefore) = (BackendContext.LayoutFixUps, gpu.ScopePairings);
 				var last = Stopwatch.GetTimestamp();
-				for ( int i = 0; i < options.Frames && !window.CloseRequested; i++ )
+				for ( int i = 0; i < timedFrames && !window.CloseRequested; i++ )
 				{
 					MapRun.Pump( window );
-					frames.Add( RenderFrame( orbit ? Orbit( view, i / (float)options.Frames ) : view ) );
+					frames.Add( RenderFrame( Pose( view, i ) ) );
 					var now = Stopwatch.GetTimestamp();
 					frameTimes.Add( Stopwatch.GetElapsedTime( last, now ).TotalMilliseconds );
 					last = now;
@@ -447,6 +462,35 @@ internal static class MapRealRun
 				Console.WriteLine( map.Backend.MeshletReport );
 				Console.WriteLine( map.Backend.LodReport );
 				lines.Add( line );
+
+				if ( flyPath is not null )
+				{
+					// Over a lap the spread matters as much as the middle: the slowest frames are where it hitches
+					var gpuTimes = frames.Select( f => f.Gpu ).Where( x => !double.IsNaN( x ) ).ToList();
+					string Spread( List<double> v ) => FormattableString.Invariant( $"mean {v.DefaultIfEmpty( double.NaN ).Average():0.000} p50 {Percentile( v, 0.5 ):0.000} p95 {Percentile( v, 0.95 ):0.000} p99 {Percentile( v, 0.99 ):0.000} max {v.DefaultIfEmpty( double.NaN ).Max():0.000}" );
+					var flyLine = $"{view.Name,-9} {variant.Name,-22} flying {frames.Count} frames: gpu {Spread( gpuTimes )}; frame {Spread( frameTimes )}";
+					Console.WriteLine( flyLine );
+					lines.Add( flyLine );
+					Directory.CreateDirectory( options.Output );
+					var perFrame = new StringBuilder( "frame,gpu_ms,frame_ms,cpu_ms\n" );
+					for ( int i = 0; i < frames.Count; i++ ) perFrame.AppendLine( FormattableString.Invariant( $"{i},{frames[i].Gpu:0.0000},{frameTimes[i]:0.0000},{frames[i].Render + frames[i].Copy:0.0000}" ) );
+					File.WriteAllText( Path.Combine( options.Output, $"fly-{variant.Name}.csv" ), perFrame.ToString() );
+
+					if ( options.Captures is not null )
+					{
+						var shots = Math.Max( Args.Int( "-fly-captures", 0 ), 0 );
+						for ( int k = 0; k < shots; k++ )
+						{
+							var pose = Pose( view, k * timedFrames / shots );
+							for ( int r = 0; r < 4; r++ ) RenderFrame( pose );
+							gpu.WaitIdle();
+							var (texture, layout) = map.Output;
+							Directory.CreateDirectory( Path.GetFullPath( options.Captures ) );
+							Capture.Save( gpu, texture, layout, Path.Combine( Path.GetFullPath( options.Captures ), $"{options.Ident.Split( '.' ).Last()}-fly{k:00}-{variant.Name}.png" ) );
+							BackendDevice.SetLayout( map.Target.Samples > 1 ? map.Target.Resolved : map.Target.Color, ImageLayout.CopySource );
+						}
+					}
+				}
 
 				// -lod-shimmer: generated levels' changes with the camera still, moving slowly and swaying (LodShimmer): the culls'
 				// in a GPU-driven variant, the views' own in a CPU-driven one
