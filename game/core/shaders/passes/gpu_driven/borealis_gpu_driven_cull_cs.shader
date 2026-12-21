@@ -129,7 +129,10 @@ uint TakeSlot( uint nRun )
 	uint nBatchLod = ( vVisibility.z >> 4 ) & ( bBatchDithers ? 7u : 15u );
 	uint nStride = ( vVisibility.z >> 8 ) & BatchStrideMask;
 
-	ByteAddressBuffer fragments = g_bindless_VertexBuffers[ g_nCullFragments ];
+	uint nPage = g_nCullFragments;
+	if ( bMeshes )
+		nPage = FragmentPage( nPage, vBatch.x );
+	ByteAddressBuffer fragments = g_bindless_VertexBuffers[ NonUniformResourceIndex( nPage ) ];
 	ByteAddressBuffer draws = g_bindless_VertexBuffers[ g_nCullDraws ];
 
 	uint4 vHeader0 = 0;
@@ -188,7 +191,7 @@ uint TakeSlot( uint nRun )
 					bVisible = bVisible && MeshFadeKept( MeshFadeShare( vHeader0, vHeader1, vCenter, vLodCamera ), bBatchDithers, nFade );
 					nTransform |= nFade << 24;
 				}
-				nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? fragments.Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;
+				nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? g_bindless_VertexBuffers[ g_nCullFragments ].Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;
 
 				// A model without LODs of its own: its draw's generated level, as a fragment's
 				if ( bVisible && ( vHeader0.x & 0xff ) <= 1 )

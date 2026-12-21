@@ -21,6 +21,17 @@ RWByteAddressBuffer g_Stats < Attribute( "BorealisCullStats" ); >;
 
 static const uint None = 0xffffffffu;
 
+// GpuDrivenTables.MeshPage: dense resident groups keep a stable page and record offset as other groups stream in.
+uint FragmentPage( uint nTable, inout uint nFirst )
+{
+	if ( ( nFirst & 0x80000000u ) == 0 )
+		return nTable;
+
+	uint nPage = ( nFirst >> 17 ) & 0x3fffu;
+	nFirst &= 0x1ffffu;
+	return nPage;
+}
+
 // A batch record's sixth word with this bit: its bucket's meshlets are drawn with task and mesh shaders, from the task run
 // the rest names (its first slot and count, then a run of 1 and 1, which make the count a task draw's arguments)
 static const uint TaskRun = 0x80000000u;

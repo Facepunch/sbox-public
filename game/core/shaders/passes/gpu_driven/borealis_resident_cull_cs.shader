@@ -146,7 +146,8 @@ void ExpandEntry( uint n, out float3 vBoundsMin, out float3 vBoundsMax )
 	uint4 vBatch;
 	uint4 vVisibility;
 	LoadBatch( g_Frame, nBatch * BatchRecord_Size, vBatch, vVisibility );
-	ByteAddressBuffer fragments = g_bindless_VertexBuffers[ g_nResidentFragments ];
+	uint nPage = FragmentPage( g_nResidentFragments, vBatch.x );
+	ByteAddressBuffer fragments = g_bindless_VertexBuffers[ NonUniformResourceIndex( nPage ) ];
 	ByteAddressBuffer draws = g_bindless_VertexBuffers[ g_nResidentDraws ];
 
 	uint3 vCenter;
@@ -161,7 +162,7 @@ void ExpandEntry( uint n, out float3 vBoundsMin, out float3 vBoundsMax )
 		vCenter = fragments.Load3( nMeshAt + ResidentMeshRecord_Center );
 		vExtents = fragments.Load3( nMeshAt + ResidentMeshRecord_Extents );
 		nTransform = fragments.Load( nMeshAt + ResidentMeshRecord_Transform );
-		nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? fragments.Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;
+		nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? g_bindless_VertexBuffers[ g_nResidentFragments ].Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;
 		nLast = fragments.Load( nMeshAt + ResidentMeshRecord_LodScale );
 		if ( i == 0 )
 		{
