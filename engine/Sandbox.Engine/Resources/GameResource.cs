@@ -362,17 +362,31 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	{
 		Assert.NotNull( json, "json should not be null" );
 
-		_jsonHash = json.FastHash();
+		LoadFromJson( json, json.FastHash(), null );
+	}
 
+	/// <summary>
+	/// Parses a resource's JSON as <see cref="LoadFromJson(string)"/> does. Safe on any thread.
+	/// </summary>
+	internal static JsonObject ParseJson( string json )
+	{
 		var docOptions = new JsonDocumentOptions();
 		docOptions.MaxDepth = 512;
 
 		var nodeOptions = new JsonNodeOptions();
 		nodeOptions.PropertyNameCaseInsensitive = true;
 
-		var node = JsonNode.Parse( json, nodeOptions, docOptions );
+		return JsonNode.Parse( json, nodeOptions, docOptions ) as JsonObject;
+	}
 
-		if ( node is not JsonObject jso )
+	/// <param name="json">The resource's JSON.</param>
+	/// <param name="hash">Its <see cref="StringExtensions.FastHash"/>.</param>
+	/// <param name="parsed">It parsed by <see cref="ParseJson"/> already, used once, or null to parse it here.</param>
+	void LoadFromJson( string json, int hash, JsonObject parsed )
+	{
+		_jsonHash = hash;
+
+		if ( (parsed ?? ParseJson( json )) is not JsonObject jso )
 		{
 			throw new ArgumentException( "Couldn't load json" );
 		}
@@ -443,25 +457,27 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	{
 	}
 
-	internal bool TryLoadFromData( Span<byte> data )
+	/// <param name="data">The compiled resource.</param>
+	/// <param name="prepared">Its JSON read and parsed off the main thread, if it was (<see cref="ResourceSystem.PrepareJson"/>).</param>
+	internal bool TryLoadFromData( Span<byte> data, ResourceSystem.PreparedJson prepared = null )
 	{
-		var json = Game.Resources.ReadCompiledResourceJson( data );
+		var json = prepared?.Json ?? Game.Resources.ReadCompiledResourceJson( data );
 		if ( json is null )
 			return false;
 
 		// Prevent loading the same data twice
 		// todo - this should be a CRC on data
-		var newHash = json.FastHash();
+		var newHash = prepared?.Hash ?? json.FastHash();
 		if ( newHash == _jsonHash )
 			return false;
 
 		// Load binary data from compiled resource binary blobs if present. Without a compiled block, LoadFromJson
 		// searches every filesystem for a "_d" sidecar or the compiled file. Blob data is only ever read through
 		// a "$blob" reference, so without one there's nothing to look for: an empty table skips that search.
-		BinaryData = Game.Resources.ReadCompiledResourceBlock( BlobDataSerializer.CompiledBlobName, data )
+		BinaryData = prepared is not null ? prepared.Blobs : Game.Resources.ReadCompiledResourceBlock( BlobDataSerializer.CompiledBlobName, data )
 			?? (json.Contains( "$blob", StringComparison.Ordinal ) ? null : []);
 
-		LoadFromJson( json );
+		LoadFromJson( json, newHash, prepared?.Node );
 		LoadFromResource( data );
 		return true;
 	}
