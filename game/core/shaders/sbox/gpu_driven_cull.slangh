@@ -98,6 +98,33 @@ bool TakesMoved( uint nFilter, uint nMoved, uint nSettled, uint nRestless )
 	return !bStatic && !bSettled;
 }
 
+// A resident mesh group's header flag (its LOD word, bit 18): its meshes' records hold their bounds in model space, placed by
+// each one's transform as the culls read them. A group with meshes that move, which then stay resident while they do
+static const uint ResidentLocalBounds = 0x40000u;
+
+// A resident mesh's bounds where its group's are in model space (ResidentLocalBounds): its transform's (the transform buffer
+// at bindless slot nTransforms, 64 bytes an entry) as RenderWorld.TransformBounds gives them. Without the buffer, bounds that
+// keep it in every view
+void PlaceResidentBounds( uint nLods, uint nTransforms, uint nTransform, inout float3 vCenter, inout float3 vExtents )
+{
+	if ( ( nLods & ResidentLocalBounds ) == 0 )
+		return;
+	if ( nTransforms == None )
+	{
+		vExtents = 1e18;
+		return;
+	}
+
+	ByteAddressBuffer transforms = g_bindless_VertexBuffers[ nTransforms ];
+	uint nEntry = ( nTransform & 0xffffffu ) * 64;
+	float4 vRow0 = asfloat( transforms.Load4( nEntry ) );
+	float4 vRow1 = asfloat( transforms.Load4( nEntry + 16 ) );
+	float4 vRow2 = asfloat( transforms.Load4( nEntry + 32 ) );
+	float3x3 mRotation = float3x3( vRow0.xyz, vRow1.xyz, vRow2.xyz );
+	vCenter = mul( mRotation, vCenter ) + float3( vRow0.w, vRow1.w, vRow2.w );
+	vExtents = mul( abs( mRotation ), vExtents );
+}
+
 // A resident mesh group's header (ResidentMeshHeader) as MeshLod reads it: its LOD word and switch distances 1 to 3, then 4 to 7
 void LoadMeshHeader( ByteAddressBuffer records, uint nAt, out uint4 vHeader0, out uint4 vHeader1 )
 {

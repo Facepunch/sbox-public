@@ -36,4 +36,10 @@ internal struct ResidentCullConstants
 	/// enables instancing of identical commands and RowGroups sets the dispatch row width.
 	/// </summary>
 	public uint Squeeze, SqueezeRuns, Merge, RowGroups;
+
+	/// <summary>
+	/// Bindless slot of the frame's transforms, which an expansion places model-space bounds by
+	/// (<see cref="Borealis.Gpu.GpuContext.ResidentMeshes.LocalBounds"/>), or <see cref="uint.MaxValue"/>.
+	/// </summary>
+	public uint Transforms, Pad0, Pad1, Pad2;
 }
