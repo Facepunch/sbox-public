@@ -632,6 +632,14 @@ public sealed class RenderWorld
 	/// </summary>
 	internal void SettleTrees()
 	{
+		// Many moves (everything moving): each tree's settle works side by side itself, one tree after the other
+		if ( (Tree.SettlesSideBySide || DynamicTree.SettlesSideBySide) && JobDispatcher.MaxDegreeOfParallelism > 1 )
+		{
+			Tree.SettleSideBySide();
+			DynamicTree.SettleSideBySide();
+			return;
+		}
+
 		if ( Tree.PendingMoves >= SpatialTree.MinBatch && DynamicTree.PendingMoves >= SpatialTree.MinBatch && JobDispatcher.MaxDegreeOfParallelism > 1 )
 		{
 			JobDispatcher.For( 2, this, static ( world, i ) => (i == 0 ? world.Tree : world.DynamicTree).Settle(), itemsPerBatch: 1 );

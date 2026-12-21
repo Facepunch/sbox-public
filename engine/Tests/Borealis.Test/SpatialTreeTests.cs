@@ -442,6 +442,87 @@ public class SpatialTreeTests
 		}
 	}
 
+	/// <summary>
+	/// The frame's settle with everything moving (<see cref="SpatialTree.SettleSideBySide"/>): the moves checked and the branches
+	/// refitted on the job threads leave a tree like one settled on one thread, whether most leaves leave their padding (a
+	/// whole refit), few do among many moves (re-inserted after the check padded them), or the moves are too few to split.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void SideBySideSettlesLeaveWhatOneThreadDoes()
+	{
+		var (minBatch, factor) = (SpatialTree.MinBatch, SpatialTree.RebuildFactor);
+		try
+		{
+			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (256, 1.5f);
+			var random = new Random( 9 );
+			var (one, sideBySide) = (new SpatialTree(), new SpatialTree());
+			var boxes = new List<(Vector3 Min, Vector3 Max)>();
+			var leaves = new List<(int One, int SideBySide)>();
+			const int Count = 20000;
+			for ( int i = 0; i < Count; i++ )
+			{
+				var at = new Vector3( random.NextSingle() * 4000, random.NextSingle() * 4000, random.NextSingle() * 100 );
+				boxes.Add( (at, at + new Vector3( 3 )) );
+				leaves.Add( (one.Add( at, at + new Vector3( 3 ), i ), sideBySide.Add( at, at + new Vector3( 3 ), i )) );
+			}
+
+			one.Settle();
+			sideBySide.Settle();
+			void Move( int i, Vector3 at )
+			{
+				boxes[i] = (at, at + new Vector3( 3 ));
+				one.MoveLater( leaves[i].One, at, at + new Vector3( 3 ) );
+				sideBySide.MoveLater( leaves[i].SideBySide, at, at + new Vector3( 3 ) );
+			}
+
+			for ( int frame = 0; frame < 30; frame++ )
+			{
+				switch ( frame % 3 )
+				{
+					// Everything moves well out of its padding
+					case 0:
+						for ( int i = 0; i < Count; i++ ) Move( i, boxes[i].Min + new Vector3( random.NextSingle() * 80 - 40, random.NextSingle() * 80 - 40, 0 ) );
+						break;
+
+					// Everything moves a hair, and a hundred jump: they're re-inserted after the side by side check
+					case 1:
+						for ( int i = 0; i < Count; i++ ) Move( i, boxes[i].Min + (i < 100 ? new Vector3( 900, 0, 0 ) : new Vector3( 0.01f, 0, 0 )) );
+						break;
+
+					// Too few to split
+					default:
+						for ( int i = 0; i < 500; i++ ) Move( i, boxes[i].Min + new Vector3( 0, 50, 0 ) );
+						break;
+				}
+
+				one.Settle();
+				sideBySide.SettleSideBySide();
+				sideBySide.Validate();
+
+				// The running cost after a batch's refit (re-inserts leave it to the next whole refit, on either tree)
+				if ( frame % 3 != 1 ) Assert.AreEqual( sideBySide.Cost(), sideBySide.RunningCost, sideBySide.Cost() * 1e-4f, $"the running cost matches the tree's (frame {frame})" );
+				Assert.AreEqual( one.Cost(), sideBySide.Cost(), one.Cost() * 1e-4f, $"the same cost as one thread's (frame {frame})" );
+			}
+
+			for ( int q = 0; q < 50; q++ )
+			{
+				var center = new Vector3( random.NextSingle() * 4000, random.NextSingle() * 4000, random.NextSingle() * 100 );
+				var query = new SpatialTree.SphereQuery { Center = center, Radius = 150 };
+				var (byOne, bySideBySide) = (new List<int>(), new List<int>());
+				one.Query( ref query, byOne );
+				sideBySide.Query( ref query, bySideBySide );
+				CollectionAssert.AreEquivalent( byOne, bySideBySide, $"query {q} finds what one thread's tree finds" );
+				var expected = Enumerable.Range( 0, boxes.Count ).Where( i => SphereTouches( center, 150, boxes[i].Min, boxes[i].Max ) ).ToHashSet();
+				Assert.IsTrue( expected.IsSubsetOf( bySideBySide ), $"query {q} found every leaf it touches" );
+			}
+		}
+		finally
+		{
+			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (minBatch, factor);
+		}
+	}
+
 	static bool SphereTouches( Vector3 center, float radius, Vector3 min, Vector3 max )
 	{
 		var closest = Vector3.Min( Vector3.Max( center, min ), max );

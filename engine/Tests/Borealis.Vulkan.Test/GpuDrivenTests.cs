@@ -1412,7 +1412,8 @@ public class GpuDrivenTests : RenderGpuTest
 	/// <summary>
 	/// The sun's far cascade cache takes resident casters that aren't static by when each last moved,
 	/// on the GPU (<see cref="GpuContext.ResidentFilter"/>): its lists hold the boxes and the aggregate that aren't static,
-	/// settled or not (what's drawn over it takes its own), and each call culling its own and the resident cull draw what every
+	/// settled or not (what's drawn over it takes the meshes among them from a list of its own, aggregates its own way), and each
+	/// call culling its own and the resident cull draw what every
 	/// view preparing its own does. A
 	/// cache drawn so holds no caster that hadn't settled: once those move away, without the cache drawn again, the picture is
 	/// that of a cache every view drew its own way.
@@ -1504,7 +1505,8 @@ public class GpuDrivenTests : RenderGpuTest
 			var over = passes.Single( p => p.StaticFilter == Borealis.StaticFilter.Unsettled );
 			bool Holds( ViewPass pass, RenderObject obj ) => aggregates.ResidentFor( pass ) is { } list && obj.Index < list.Holds.Length && list.Holds[obj.Index];
 			Assert.IsTrue( Holds( cache, settled[0] ) && Holds( cache, unsettled[0] ) && Holds( cache, aggregate ), "the cache's list holds casters that aren't static, settled or not" );
-			Assert.IsFalse( Holds( over, unsettled[0] ) || Holds( over, aggregate ), "what's drawn over it takes its own, which the collect keeps" );
+			Assert.IsTrue( Holds( over, unsettled[0] ) && Holds( over, settled[0] ), "what's drawn over it takes the meshes that aren't static from a list too, the GPU keeping those the cache doesn't hold" );
+			Assert.IsFalse( Holds( over, aggregate ), "and leaves aggregates to its own batches" );
 
 			var calls = backend.ResidentCullCalls;
 			byte[] culled = null;
