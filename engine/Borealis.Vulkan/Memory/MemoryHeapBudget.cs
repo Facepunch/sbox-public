@@ -43,4 +43,10 @@ public readonly record struct MemoryHeapBudget
 
 	/// <summary>Bytes reserved but not handed out: free room in part-used blocks, and empty blocks kept as spares.</summary>
 	public long Stranded => Reserved - Used;
+
+	/// <summary>Bytes in entirely empty blocks cached for reuse, including dedicated image allocations.</summary>
+	public long CachedEmpty { get; init; }
+
+	/// <summary>Unused bytes in blocks that still have a live allocation.</summary>
+	public long LiveSlack => Stranded - CachedEmpty;
 }

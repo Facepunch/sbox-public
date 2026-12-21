@@ -106,9 +106,9 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// </summary>
 	public const ulong RelaxedSpareBytes = 256ul << 20;
 
-	// Per heap: under pressure (PressureAbove), and bytes of spares kept
+	// Dedicated image spares have their own limit and don't count towards RelaxedSpareBytes.
 	readonly bool[] heapPressured;
-	readonly long[] heapSpareBytes;
+	readonly long[] heapSpareBytes, heapImageSpareBytes;
 
 	/// <summary>
 	/// Whether <paramref name="heap"/> keeps spares longer and more of them (<see cref="RelaxedSpareSeconds"/>): not under
@@ -159,6 +159,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 		var heapCount = (int)properties.memoryHeapCount;
 		heapReserved = new long[heapCount];
+		categoryBytes = new long[heapCount][];
+		for ( int i = 0; i < heapCount; i++ ) categoryBytes[i] = new long[(int)MemoryCategory.Count];
 		heapUsed = new long[heapCount];
 		driverUsage = new long[heapCount];
 		driverBudget = new long[heapCount];
@@ -170,6 +172,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		heapMapped = new long[heapCount];
 		heapPressured = new bool[heapCount];
 		heapSpareBytes = new long[heapCount];
+		heapImageSpareBytes = new long[heapCount];
 		for ( int i = 0; i < heapCount; i++ ) driverBudget[i] = (long)(properties.Heap( i ).size / 10 * 8);
 
 		// Small blocks: a part-used block holds back at most this much, and one emptied by a level or play mode goes back
@@ -243,6 +246,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 	// Per heap: bytes of blocks and bytes handed out; the driver's usage and budget when last read, and our reserved then
 	readonly long[] heapReserved, heapUsed, driverUsage, driverBudget, reservedAtFetch, heapPeak, heapFreeing, freeingAtFetch;
+	readonly long[][] categoryBytes;
 
 	// Per heap: bytes of blocks in host-visible memory types, and of blocks mapped on the CPU
 	readonly long[] heapHostVisible, heapMapped;
@@ -317,12 +321,36 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 					Usage = HeapUsage( i ),
 					Reserved = heapReserved[i],
 					Used = heapUsed[i],
+					CachedEmpty = heapSpareBytes[i] + heapImageSpareBytes[i],
 					HostVisible = heapHostVisible[i],
 					Mapped = heapMapped[i],
 				};
 			}
 
 			return heapReserved.Length;
+		}
+	}
+
+	/// <summary>Take all the counters under the same lock, including allocations still waiting for an owner.</summary>
+	public MemoryHeapBudget DeviceLocalUsage( Span<long> categories, out long fallbackBytes )
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan( categories.Length, (int)MemoryCategory.Count );
+		Span<MemoryHeapBudget> heaps = stackalloc MemoryHeapBudget[16];
+		lock ( allocationLock )
+		{
+			var count = GetHeaps( heaps );
+			MemoryHeapBudget largest = default;
+			foreach ( var heap in heaps[..count] )
+				if ( heap.DeviceLocal && heap.Size > largest.Size ) largest = heap;
+
+			fallbackBytes = SystemFallbackBytes;
+			categories.Clear();
+			if ( !largest.DeviceLocal ) return default;
+			categoryBytes[largest.Index].CopyTo( categories );
+			var remaining = largest.Used;
+			foreach ( var bytes in categories ) remaining -= bytes;
+			categories[(int)MemoryCategory.Unclassified] = remaining;
+			return largest;
 		}
 	}
 
@@ -1106,7 +1134,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		{
 			var block = allocation.Block;
 			var start = System.Diagnostics.Stopwatch.GetTimestamp();
-			block.Release( allocation.Node );
+			var category = block.Release( allocation.Node );
+			if ( category != MemoryCategory.Unclassified ) categoryBytes[HeapOf( block )][(int)category] -= (long)allocation.Size;
 			ReleaseTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
 			Releases++;
 			CountUsed( block.TypeIndex, -(long)allocation.Size );
@@ -1520,10 +1549,17 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	}
 
 	/// <summary>Note what <paramref name="allocation"/> holds, so moving out of a block being drained can find it.</summary>
-	public void SetOwner( in Allocation allocation, ulong owner )
+	public void SetOwner( in Allocation allocation, ulong owner, MemoryCategory category = MemoryCategory.Unclassified )
 	{
 		if ( allocation.Block is null ) return;
-		lock ( allocationLock ) allocation.Block.SetOwner( allocation.Node, owner );
+		lock ( allocationLock )
+		{
+			var block = allocation.Block;
+			block.SetOwner( allocation.Node, owner );
+			// Swapping handles during relocation or streaming leaves the classification on the allocation.
+			if ( category != MemoryCategory.Unclassified && block.Classify( allocation.Node, category ) )
+				categoryBytes[HeapOf( block )][(int)category] += (long)allocation.Size;
+		}
 	}
 
 	/// <summary>Stop draining <paramref name="block"/>: something in it can't move. Not tried again for <see cref="DrainRetryFrames"/>.</summary>
@@ -1749,6 +1785,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		return kind;
 	}
 
+	ref long SpareBytes( MemoryBlock block ) => ref (block.Dedicated && block.Images ? heapImageSpareBytes : heapSpareBytes)[HeapOf( block )];
+
 	/// <summary>An empty block kept as a spare from now, until <see cref="Trim"/> frees it or something takes it; under the lock.</summary>
 	void KeepSpare( MemoryBlock block )
 	{
@@ -1758,7 +1796,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( block.Spare ) return;
 		block.Spare = true;
 		spares.Add( block );
-		if ( !(block.Dedicated && block.Images) ) heapSpareBytes[HeapOf( block )] += (long)block.Size;
+		SpareBytes( block ) += (long)block.Size;
 		if ( !block.Dedicated ) KindOf( block ).Spares++;
 		else if ( block.Images ) imageSpareBytes += block.Size;
 	}
@@ -1768,7 +1806,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( !block.Spare ) return;
 		block.Spare = false;
 		spares.Remove( block );
-		if ( !(block.Dedicated && block.Images) ) heapSpareBytes[HeapOf( block )] -= (long)block.Size;
+		SpareBytes( block ) -= (long)block.Size;
 		if ( !block.Dedicated ) KindOf( block ).Spares--;
 		else if ( block.Images ) imageSpareBytes -= block.Size;
 	}

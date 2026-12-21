@@ -310,7 +310,7 @@ public sealed unsafe partial class Device
 			SetName( VkObjectType.Buffer, buffer, info.Name );
 			var (index, generation) = Buffers.Add( new BufferRecord { Buffer = buffer, Memory = memory, Size = info.Size, Usage = info.Usage, Location = info.Memory, Name = info.Name, Stride = info.Stride } );
 			var handle = new BufferHandle( index, generation );
-			Allocator.SetOwner( memory, OwnerOf( handle ) );
+			Allocator.SetOwner( memory, OwnerOf( handle ), CategoryOf( info ) );
 			return handle;
 		}
 	}
@@ -470,7 +470,7 @@ public sealed unsafe partial class Device
 
 		var (index, generation) = Textures.Add( record );
 		var handle = new TextureHandle( index, generation );
-		Allocator.SetOwner( memory, OwnerOf( handle ) );
+		Allocator.SetOwner( memory, OwnerOf( handle ), CategoryOf( desc ) );
 		return handle;
 	}
 
