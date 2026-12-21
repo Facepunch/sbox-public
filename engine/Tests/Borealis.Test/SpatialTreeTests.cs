@@ -264,4 +264,113 @@ public class SpatialTreeTests
 		// Objects aren't exposed publicly by index
 		return world.Objects[index];
 	}
+	/// <summary>
+	/// Moves held for a batch (<see cref="SpatialTree.MoveLater"/>) leave a tree whose queries find what moving each leaf at
+	/// once finds: through batches re-inserted one by one, refitted in place and built again, with leaves moved twice
+	/// between reads and leaves removed while a move of theirs was held.
+	/// </summary>
+	[TestMethod]
+	public void BatchedMovesFindWhatImmediateMovesFind()
+	{
+		var (minBatch, factor) = (SpatialTree.MinBatch, SpatialTree.RebuildFactor);
+		try
+		{
+			SpatialTree.MinBatch = 64;
+			var random = new Random( 11 );
+			var now = new SpatialTree();
+			var later = new SpatialTree();
+			var count = 2000;
+			var nowLeaves = new int[count];
+			var laterLeaves = new int[count];
+			var centers = new Vector3[count];
+			var alive = new bool[count];
+			for ( int i = 0; i < count; i++ )
+			{
+				centers[i] = new Vector3( random.NextSingle() * 4000 - 2000, random.NextSingle() * 4000 - 2000, random.NextSingle() * 200 );
+				nowLeaves[i] = now.Add( centers[i] - 5, centers[i] + 5, i );
+				laterLeaves[i] = later.Add( centers[i] - 5, centers[i] + 5, i );
+				alive[i] = true;
+			}
+
+			for ( int round = 0; round < 12; round++ )
+			{
+				// Few moves (one by one), most of them (refit), and every third round a rebuild forced
+				SpatialTree.RebuildFactor = round % 3 == 2 ? 0.01f : 1000;
+				var moving = round % 4 == 0 ? 20 : count;
+				for ( int m = 0; m < moving; m++ )
+				{
+					var i = round % 4 == 0 ? random.Next( count ) : m;
+					if ( !alive[i] ) continue;
+					for ( int twice = 0; twice < (i % 5 == 0 ? 2 : 1); twice++ )
+					{
+						centers[i] += new Vector3( random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f ) * 120;
+						now.Move( nowLeaves[i], centers[i] - 5, centers[i] + 5 );
+						later.MoveLater( laterLeaves[i], centers[i] - 5, centers[i] + 5 );
+					}
+				}
+
+				// Removed while held, and the handle maybe taken again by a new leaf the stale move mustn't touch
+				var removed = random.Next( count );
+				if ( alive[removed] )
+				{
+					now.Remove( nowLeaves[removed] );
+					later.Remove( laterLeaves[removed] );
+					alive[removed] = false;
+				}
+
+				later.Validate();
+				now.Validate();
+
+				for ( int q = 0; q < 8; q++ )
+				{
+					var query = new SpatialTree.SphereQuery { Center = new Vector3( random.NextSingle() * 4000 - 2000, random.NextSingle() * 4000 - 2000, 100 ), Radius = 50 + random.NextSingle() * 800 };
+					var expected = new List<int>();
+					var found = new List<int>();
+					now.Query( ref query, expected );
+					later.Query( ref query, found );
+					CollectionAssert.AreEquivalent( expected, found, $"round {round}, query {q}" );
+				}
+			}
+
+			Assert.IsTrue( later.Refits > 0, "most moving at once refits" );
+			Assert.IsTrue( later.Rebuilds > 1, "a refit far worse than the build builds again" );
+		}
+		finally
+		{
+			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (minBatch, factor);
+		}
+	}
+
+	/// <summary>A rebuilt tree keeps its leaves' handles and moves its version, so marks made of its old shape are made again.</summary>
+	[TestMethod]
+	public void RebuildKeepsHandlesAndMovesTheVersion()
+	{
+		var (minBatch, factor) = (SpatialTree.MinBatch, SpatialTree.RebuildFactor);
+		try
+		{
+			SpatialTree.MinBatch = 1;
+			SpatialTree.RebuildFactor = 1000;
+			var tree = new SpatialTree();
+			var leaves = Enumerable.Range( 0, 300 ).Select( i => tree.Add( new Vector3( i * 10 ), new Vector3( i * 10 + 2 ), i ) ).ToArray();
+			var version = tree.Version;
+
+			// The first batch builds the tree it refits against
+			for ( int i = 0; i < leaves.Length; i++ ) tree.MoveLater( leaves[i], new Vector3( -i * 10 ), new Vector3( -i * 10 + 2 ) );
+			tree.Settle();
+			Assert.AreEqual( 1, tree.Rebuilds );
+			Assert.AreNotEqual( version, tree.Version );
+			tree.Validate();
+
+			// The handles still move their leaves
+			tree.Move( leaves[7], new Vector3( 5000 ), new Vector3( 5002 ) );
+			var results = new List<int>();
+			var query = new SpatialTree.SphereQuery { Center = new Vector3( 5001 ), Radius = 5 };
+			tree.Query( ref query, results );
+			CollectionAssert.AreEqual( new[] { 7 }, results );
+		}
+		finally
+		{
+			(SpatialTree.MinBatch, SpatialTree.RebuildFactor) = (minBatch, factor);
+		}
+	}
 }
