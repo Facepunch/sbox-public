@@ -105,6 +105,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// </summary>
 	public bool ReloadMaterial( string path )
 	{
+		// A file read ahead, which copies of it are made from (LoadCopy), is the old one
+		readMaterials.TryRemove( path, out _ );
+
 		// Asked of every reloaded material path: read only those loaded here
 		lock ( sharedMaterials )
 		{
@@ -2894,7 +2897,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	GpuMaterial LoadCopy( string path, IReadOnlyDictionary<string, float[]> values, string name, string shader )
 	{
 		var own = values is null ? null : new Dictionary<string, float[]>( values, StringComparer.OrdinalIgnoreCase );
-		var (file, found) = ReadMaterialFile( path );
+		var (file, found) = ReadMaterialFile( path, keep: true );
 		if ( file is not null && !string.IsNullOrEmpty( shader ) ) file = WithShaderName( file, shader );
 #pragma warning disable CA2000 // Returned: the caller owns it
 		if ( file is not null && Surfaces.HasConversions && Converted( name ?? path, WithValues( file, own ), cpuDrivenFallback: true ) is { } converted ) return converted;
@@ -3101,9 +3104,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 	}
 
-	(MaterialFile File, bool Found) ReadMaterialFile( string path )
+	// Kept, a file read ahead stays for the next copy of it (a game's picture frames, each its own copy of one material), until
+	// it's old (FreeIdleReadAhead) or reloaded; nothing changes a read file
+	(MaterialFile File, bool Found) ReadMaterialFile( string path, bool keep = false )
 	{
-		if ( readMaterials.TryRemove( path, out var read ) && !replacedMaterials.ContainsKey( path ) ) return (read.File, true);
+		if ( (keep ? readMaterials.TryGetValue( path, out var read ) : readMaterials.TryRemove( path, out read )) && !replacedMaterials.ContainsKey( path ) ) return (read.File, true);
 		if ( replacedMaterials.TryGetValue( path, out var replaced ) ) return (replaced, true);
 		return Content.TryRead( path ) is { } data ? (ReadMaterial( data ), true) : default;
 	}
