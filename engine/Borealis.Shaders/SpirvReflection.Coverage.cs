@@ -19,7 +19,7 @@ public sealed partial class SpirvReflection
 	/// <c>OpDemoteToHelperInvocation</c> only notes it, and the entry writes the coverage as it returns. What it writes is the
 	/// same, and it has no kill or demote, which AMD's drivers draw wrongly in a fast-linked pipeline. Null when it has
 	/// nothing to rewrite, or what follows a kill could tell (it writes buffers or images, or asks whether it's a helper),
-	/// or a kill isn't the end of a branch of a selection whose merge takes it plainly (no phi), which this doesn't rewrite.
+	/// or a kill's selection doesn't branch directly to a merge without phis on the other path.
 	/// </summary>
 	public static byte[] CoverageForKills( ReadOnlySpan<byte> spirv )
 	{
@@ -156,7 +156,13 @@ public sealed partial class SpirvReflection
 				{
 					// The selection's merge is where this one goes on, not a branch of it: the kill is in the construct around it
 					var candidate = words[header.Merge + 1];
-					if ( candidate != current ) merge = candidate;
+					if ( candidate != current )
+					{
+						// Without a direct edge to the merge, the surviving branch can define values
+						// used at or after the merge. Redirecting the kill would skip those definitions.
+						if ( words[header.Terminator + 2] != candidate && words[header.Terminator + 3] != candidate ) return null;
+						merge = candidate;
+					}
 					current = from;
 				}
 				else if ( terminator == OpBranch && header.Merge < 0 ) current = from;
