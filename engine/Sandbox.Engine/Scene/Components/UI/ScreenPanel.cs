@@ -12,6 +12,12 @@ namespace Sandbox;
 [Alias( "PanelRoot" )]
 public sealed class ScreenPanel : Component, IRootPanelComponent
 {
+	/// <summary>
+	/// When false, cameras skip drawing screen panels (the game HUD), e.g. for screenshots and videos.
+	/// </summary>
+	[ConVar( "r_ui", Help = "Draw screen space game UI. Set to 0 to hide the HUD for screenshots and videos." )]
+	internal static bool DrawScreenUI { get; set; } = true;
+
 	[Property, Range( 0, 1 )] public float Opacity { get; set; } = 1.0f;
 	[Property, Range( 0, 5 )] public float Scale { get; set; } = 1.0f;
 	[Property] public bool AutoScreenScale { get; set; } = true;

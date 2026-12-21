@@ -587,6 +587,12 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	}
 
 	SceneCamera _renderUICamera;
+
+	/// <summary>
+	/// <see cref="ScreenPanel.DrawScreenUI"/> (<c>r_ui</c>) as of the last <see cref="InitializeRendering"/>, so the frame's
+	/// EarlyUI plan and both render-thread UI stages agree even if the convar changes mid-frame.
+	/// </summary>
+	volatile bool _drawScreenUI = true;
 	Action _renderUI;
 	Action _renderUIBeforePostProcess;
 
@@ -615,6 +621,9 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 		if ( sceneCamera.HasCommandLists( Stage.EarlyUI ) )
 			return true;
 
+		if ( !_drawScreenUI )
+			return false;
+
 		foreach ( var c in Scene.renderScreenPanels )
 		{
 			if ( c.Active && c.Timing == ScreenPanel.RenderTiming.BeforePostProcess && (c.TargetCamera ?? (IsMainCamera ? this : null)) == this )
@@ -626,7 +635,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 	private void OnCameraRenderUI( SceneCamera camera, ScreenPanel.RenderTiming timing )
 	{
-		if ( Scene is null )
+		if ( Scene is null || !_drawScreenUI )
 			return;
 
 		if ( !DrawsWithFallbacks( camera ) )
@@ -670,6 +679,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 			UpdateSceneCameraUI( sceneCamera );
 			sceneCamera.RenderUI = true;
+			_drawScreenUI = ScreenPanel.DrawScreenUI;
 			sceneCamera.Attributes.Set( "enableEarlyUI", HasEarlyUI() );
 			UpdateSceneCameraStereo( sceneCamera );
 		}
