@@ -123,8 +123,13 @@ public class PrecompiledUiShaderTests
 				Feature( F_STYLE, 0..1, "Style" );
 				Feature( F_UNUSED, 0..1, "Unused" );
 				Feature( F_UI, 0..1, "UI" );
+				Feature( F_ATTRIBUTE, 0..1, "Attribute" );
+				Feature( F_ATTRIBUTE_LINES, 0..1, "Attribute over lines" );
 				StaticCombo( S_STYLE, F_STYLE, Sys( ALL ) );
 				#include "state.slangh"
+				BoolAttribute( DoNotCastShadows, ( F_ATTRIBUTE ) ? true : false );
+				BoolAttribute( alphatest,
+					F_ATTRIBUTE_LINES ? true : false );
 				Texture2D g_Texture;
 				float g_fOpacity < Default( 1 ); ActiveIf( (F_UI != 0) ); >;
 				SamplerState g_Filter < Filter( F_FILTER ? POINT : TRILINEAR ); >;
@@ -147,6 +152,8 @@ public class PrecompiledUiShaderTests
 			var baseline = Pixel();
 			CollectionAssert.AreEqual( baseline, Pixel( "F_UNUSED" ) );
 			CollectionAssert.AreEqual( baseline, Pixel( "F_UI" ) );
+			CollectionAssert.AreEqual( baseline, Pixel( "F_ATTRIBUTE" ) );
+			CollectionAssert.AreEqual( baseline, Pixel( "F_ATTRIBUTE_LINES" ) );
 			foreach ( var feature in new[] { "F_FILTER", "F_BACK", "F_STYLE" } )
 				CollectionAssert.AreNotEqual( baseline, Pixel( feature ), $"{feature} must select a different executable pixel variant." );
 		}
