@@ -1439,4 +1439,48 @@ public class DeviceTests : GpuTest
 			presenter.Join();
 		}
 	}
+
+	/// <summary>
+	/// A wait for the whole device (<see cref="Device.WaitIdle"/>, a swap chain's resize, an upscaler's change) while another
+	/// thread presents on the graphics queue: <c>vkDeviceWaitIdle</c> uses every queue, which Vulkan wants externally
+	/// synchronised, so it runs once the present lets the queue go, not beside it.
+	/// </summary>
+	[TestMethod]
+	public void WaitIdleWaitsForAPresentHoldingTheQueue()
+	{
+		var queue = Device.QueueFor( QueueType.Graphics );
+		using var holding = new System.Threading.ManualResetEventSlim();
+		using var release = new System.Threading.ManualResetEventSlim();
+		var presenter = new System.Threading.Thread( () =>
+		{
+			lock ( queue.HandleLock )
+			{
+				holding.Set();
+				release.Wait( 10_000 );
+			}
+		} );
+		presenter.Start();
+		Assert.IsTrue( holding.Wait( 10_000 ), "the presenting thread holds the queue" );
+
+		try
+		{
+			using var calling = new System.Threading.ManualResetEventSlim();
+			var idle = System.Threading.Tasks.Task.Factory.StartNew( () =>
+			{
+				calling.Set();
+				Device.WaitIdle();
+			}, System.Threading.Tasks.TaskCreationOptions.LongRunning );
+			Assert.IsTrue( calling.Wait( 10_000 ), "the wait began" );
+			Assert.IsFalse( idle.Wait( 1_000 ), "vkDeviceWaitIdle ran while the present held the queue" );
+			release.Set();
+			Assert.IsTrue( idle.Wait( 10_000 ), "and runs once the present let it go" );
+		}
+		finally
+		{
+			release.Set();
+			presenter.Join();
+		}
+
+		Assert.IsFalse( Device.IsLost );
+	}
 }

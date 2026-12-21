@@ -1273,7 +1273,18 @@ public sealed unsafe partial class Device : IDisposable
 		if ( IsLost ) return;
 		Waited( QueueWaitReason.Drain, graphicsQueue.Wait( Volatile.Read( ref graphicsQueue.Flushed ) ) );
 		if ( computeQueue != graphicsQueue ) Waited( QueueWaitReason.Drain, computeQueue.Wait( Volatile.Read( ref computeQueue.Flushed ) ) );
-		if ( !IsLost ) Check( Vk.vkDeviceWaitIdle( Vk.Device ), "vkDeviceWaitIdle" );
+		if ( IsLost ) return;
+
+		// vkDeviceWaitIdle uses every queue, which Vulkan wants externally synchronised: a present or submission on another
+		// thread goes before or after it. Taken in AskDriverIfLost's order; the loss, if any, is handled once they're let go
+		VkResult result;
+		lock ( graphicsQueue.HandleLock )
+		{
+			if ( computeQueue == graphicsQueue ) result = Vk.vkDeviceWaitIdle( Vk.Device );
+			else lock ( computeQueue.HandleLock ) result = Vk.vkDeviceWaitIdle( Vk.Device );
+		}
+
+		Check( result, "vkDeviceWaitIdle" );
 	}
 
 	/// <summary>
