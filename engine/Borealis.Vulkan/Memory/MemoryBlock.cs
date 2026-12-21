@@ -16,6 +16,9 @@ internal sealed class MemoryBlock
 	public bool Dedicated;
 	public bool Images;
 
+	/// <summary>The residency priority for this entire allocation. Shared blocks group resources of equal priority.</summary>
+	public float Priority = 0.5f;
+
 	/// <summary>Whether it's a large block (<see cref="MemoryAllocator.LargeBlockSize"/>), for allocations too big for the small ones.</summary>
 	public bool Large;
 

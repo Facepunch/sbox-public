@@ -13,6 +13,77 @@ namespace BorealisVulkanTests;
 public class MemoryAllocatorTests : GpuTest
 {
 	[TestMethod]
+	public void ResidencyPriorityFollowsImageUse()
+	{
+		Assert.IsFalse( Device.PageableMemory && !Device.MemoryPriority );
+		Assert.AreEqual( 0.5f, MemoryAllocator.PriorityFor( image: false, target: false, content: true ) );
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false )
+		{
+			Owner = Device,
+			MakeBlocksAhead = false,
+			ShareLargeBlocks = false,
+			ReuseImageAllocations = true
+		};
+
+		var small = new VkMemoryRequirements { size = 65536, alignment = 256, memoryTypeBits = ~0u };
+		var plain = allocator.Allocate( small, MemoryLocation.Device, image: true );
+		var target = allocator.Allocate( small, MemoryLocation.Device, image: true, target: true );
+		var hints = Device.MemoryPriority && target.Block.DeviceLocal;
+		Assert.AreEqual( 0.5f, plain.Block.Priority );
+		Assert.AreEqual( hints ? 1f : 0.5f, target.Block.Priority );
+		if ( hints ) Assert.AreNotSame( plain.Block, target.Block );
+		allocator.Free( plain );
+		allocator.Free( target );
+
+		var big = new VkMemoryRequirements { size = 8 << 20, alignment = 256, memoryTypeBits = ~0u };
+		var texture = allocator.Allocate( big, MemoryLocation.Device, image: true, content: true );
+		Assert.AreEqual( hints ? 0f : 0.5f, texture.Block.Priority );
+		allocator.Free( texture );
+		var reused = allocator.Allocate( big, MemoryLocation.Device, image: true, target: true );
+		Assert.AreEqual( hints ? 1f : 0.5f, reused.Block.Priority );
+		if ( hints && !Device.PageableMemory ) Assert.AreNotSame( texture.Block, reused.Block );
+		else Assert.AreSame( texture.Block, reused.Block );
+		allocator.Free( reused );
+	}
+
+	[TestMethod]
+	public void DriverBudgetIsAdvisoryUntilDeviceAllocationFails()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { MakeBlocksAhead = false };
+		var heaps = (int)properties.memoryHeapCount;
+		allocator.UpdateBudget( new ulong[heaps], Enumerable.Repeat( 1ul, heaps ).ToArray() );
+		var req = new VkMemoryRequirements { size = 65536, alignment = 256, memoryTypeBits = ~0u };
+		var content = allocator.Allocate( req, MemoryLocation.Device, image: true, content: true );
+		Assert.IsTrue( content.Block.DeviceLocal );
+		allocator.Free( content );
+
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) ) return;
+		allocator.RefuseDeviceLocal = true;
+		var fallback = allocator.Allocate( req, MemoryLocation.Device, image: true, target: true );
+		Assert.IsTrue( fallback.Block.Fallback );
+		Assert.IsFalse( fallback.Block.DeviceLocal );
+		Assert.AreEqual( (long)req.size, allocator.SystemFallbackBytes );
+		allocator.Free( fallback );
+		Assert.AreEqual( 0L, allocator.SystemFallbackBytes );
+	}
+
+	[TestMethod]
+	public void ConcurrentDedicatedImagesShareOneBudget()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) )
+			Assert.Inconclusive( "No system memory type" );
+
+		using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { BudgetLimit = 8 << 20, MakeBlocksAhead = false };
+		var req = new VkMemoryRequirements { size = 8 << 20, alignment = 256, memoryTypeBits = ~0u };
+		var images = new Allocation[8];
+		System.Threading.Tasks.Parallel.For( 0, images.Length, i => images[i] = allocator.Allocate( req, MemoryLocation.Device, image: true, target: true ) );
+		Assert.AreEqual( 1, images.Count( a => a.Block.DeviceLocal ) );
+		foreach ( var image in images ) allocator.Free( image );
+	}
+
+	[TestMethod]
 	public void AllocationsFillTheFullestBlockAndEmptyBlocksGoBack()
 	{
 		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false };
@@ -456,6 +527,45 @@ public class MemoryAllocatorTests : GpuTest
 
 		foreach ( var allocation in placed ) allocator.Free( allocation );
 		Assert.AreEqual( 0, allocator.SystemFallbackBytes, "and none once they're freed" );
+	}
+
+	/// <summary>
+	/// Holding to the budget (<see cref="MemoryAllocator.HoldToBudget"/>), the driver's budget less
+	/// <see cref="MemoryAllocator.MinBudgetReserve"/> and up holds render targets as well as content: past it they go to
+	/// system memory rather than make the driver page video memory out. Otherwise they still go past it.
+	/// </summary>
+	[TestMethod]
+	public void HoldingToTheBudgetPutsTargetsInSystemMemory()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) )
+			Assert.Inconclusive( "Every memory type is device-local (Lavapipe): there's no system memory to fall back to" );
+
+		foreach ( var hold in (bool[])[true, false] )
+		{
+			using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, HoldToBudget = hold };
+			var heaps = (int)properties.memoryHeapCount;
+			var nothing = new ulong[heaps];
+			var budget = new ulong[heaps];
+			for ( int i = 0; i < heaps; i++ )
+			{
+				var reserve = Math.Clamp( (long)(properties.Heap( i ).size / 100), MemoryAllocator.MinBudgetReserve, MemoryAllocator.MaxBudgetReserve );
+				budget[i] = (ulong)reserve + allocator.BlockSize * 3 / 2;
+			}
+
+			allocator.UpdateBudget( nothing, budget );
+
+			var eighth = new VkMemoryRequirements { size = allocator.BlockSize / 8, alignment = 256, memoryTypeBits = ~0u };
+			var placed = new List<Allocation>();
+			for ( int i = 0; i < 12; i++ ) placed.Add( allocator.Allocate( eighth, MemoryLocation.Device, image: true, target: true ) );
+
+			bool DeviceLocal( Allocation a ) => (properties.Type( a.Block.TypeIndex ).propertyFlags & Vk.MemoryDeviceLocal) != 0;
+			Assert.IsTrue( placed.Take( 8 ).All( DeviceLocal ), $"holding {hold}: the first block fits the budget" );
+			if ( hold ) Assert.IsFalse( placed.Skip( 8 ).Any( DeviceLocal ), "holding to the budget puts them in system memory past it" );
+			else Assert.IsTrue( placed.Skip( 8 ).All( DeviceLocal ), "otherwise targets go past the driver's budget" );
+
+			foreach ( var allocation in placed ) allocator.Free( allocation );
+		}
 	}
 
 	/// <summary>

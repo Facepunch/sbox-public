@@ -486,7 +486,7 @@ internal sealed class TextureStreamer
 		if ( capping || now % IdleCheckFrames == 0 ) WithdrawCapped( capping );
 		Upload();
 		RecheckUnreadable( now );
-		Measure();
+		Measure( updateTime );
 		GiveBack();
 		GiveBackIdle( now, updateTime );
 		GiveBackCapped();
@@ -1245,7 +1245,7 @@ internal sealed class TextureStreamer
 
 	// Both images occupy video memory until the swap retires. Charge the entire replacement against video headroom and
 	// only the net growth against the residency budget.
-	void Measure()
+	void Measure( long now )
 	{
 		// Which builds have no image yet, before the heap is sampled: one a worker makes in between is in the sample and
 		// charged in full as unmade too, rather than in neither
@@ -1265,12 +1265,53 @@ internal sealed class TextureStreamer
 
 		// Sample after uploads so their allocations count toward this frame's admission decisions.
 		var (used, budget) = device.Gpu.DeviceLocalMemory();
-		var videoRoom = budget - used - Math.Max( uploads.HeadroomBytes, budget / 10 );
+		var headroom = Math.Max( uploads.HeadroomBytes, budget / 10 );
+		var videoRoom = budget - used - headroom;
 
 		var textureBudget = BudgetBytes;
 		var budgetLeft = textureBudget > 0 ? textureBudget - ResidentBytes : long.MaxValue / 4;
 		var budgetMargin = textureBudget > 0 ? textureBudget / 10 : 0;
-		(available, videoGrow, budgetGrow) = Admit( videoRoom, budget / 10, unmade, replaced + uploads.RetiringBytes, budgetLeft, budgetMargin, growing, shrinking );
+		var returning = replaced + uploads.RetiringBytes;
+		var room = videoRoom - unmade + returning;
+		var projected = ResidentBytes + growing - shrinking;
+		var limit = pool.Update( now, projected, room, headroom, budget / 10 );
+		(available, videoGrow, budgetGrow) = Admit( videoRoom, budget / 10, unmade, returning, budgetLeft, budgetMargin, growing, shrinking, limit - ResidentBytes );
+	}
+
+	AdaptivePool pool;
+
+	// CTextureStreamingHelper::UpdateTextureMemoryBudget. Leave initial loading unrestricted. Once under
+	// pressure, contract from actual residency and recover more slowly, with a gap between the thresholds.
+	internal struct AdaptivePool
+	{
+		long lastUpdate;
+		long? limit;
+
+		internal long? Update( long now, long resident, long room, long headroom, long margin )
+		{
+			var elapsed = lastUpdate == 0 ? 0.5 : System.Diagnostics.Stopwatch.GetElapsedTime( lastUpdate, now ).TotalSeconds;
+			if ( elapsed >= 0.5 )
+			{
+				lastUpdate = now;
+				elapsed = Math.Min( elapsed, 1 );
+				if ( room < 0 )
+				{
+					var cut = Math.Min( -room, (long)(elapsed * (256L << 20)) );
+					limit = Math.Max( 0, resident - cut );
+				}
+				else if ( limit is { } previous && room > margin )
+				{
+					var next = Math.Max( resident, previous ) + (long)(elapsed * (64L << 20));
+					limit = next >= resident + room ? null : next;
+				}
+			}
+
+			// Respond to an actual overshoot immediately, even between samples.
+			if ( room < -headroom ) limit = Math.Min( limit ?? long.MaxValue, Math.Max( 0, resident + room + headroom ) );
+			// Don't keep evicting to meet a stale limit when another resource has already freed the space.
+			if ( room >= 0 && limit < resident ) limit = resident;
+			return limit ?? (room < 0 ? resident : null);
+		}
 	}
 
 	/// <summary>Bytes of builds the last <see cref="Measure"/> charged as having no image yet, for tests.</summary>
@@ -1289,11 +1330,13 @@ internal sealed class TextureStreamer
 	/// Negative available bytes trigger eviction. Growth requires video room for the whole new image and texture-budget
 	/// room for the increase in resident bytes.
 	/// </summary>
-	internal static (long Available, long VideoGrow, long BudgetGrow) Admit( long videoRoom, long growMargin, long unmade, long returning, long budgetLeft, long budgetMargin, long growing, long shrinking )
+	internal static (long Available, long VideoGrow, long BudgetGrow) Admit( long videoRoom, long growMargin, long unmade, long returning, long budgetLeft, long budgetMargin, long growing, long shrinking, long? poolLeft = null )
 	{
 		var left = videoRoom - unmade;
-		var available = Math.Min( left + returning, budgetLeft - growing + shrinking );
-		return (available, left - growMargin, budgetLeft - budgetMargin - growing);
+		// The adaptive pool paces video pressure. An explicit texture budget always applies immediately.
+		var available = poolLeft is { } pool ? pool - growing + shrinking : left + returning;
+		var grow = Math.Min( budgetLeft - budgetMargin, poolLeft ?? long.MaxValue );
+		return (Math.Min( available, budgetLeft - growing + shrinking ), left - growMargin, grow - growing);
 	}
 
 	long available, videoGrow, budgetGrow;
