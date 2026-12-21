@@ -267,11 +267,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				return;
 
 			typeLibraryEngineOnly = false;
-			Game.TypeLibrary.AddAssembly( a.Assembly, true );
-			GlobalContext.Current.AddNodeAssemblyLater( a.Assembly, logErrors: false );
-			ConVarSystem.AddAssembly( a.Assembly, "game" );
-			Cloud.UpdateTypes( a.Assembly );
-			JsonUpgrader.UpdateUpgraders( TypeLibrary );
+			using ( GameAddAssemblyScope.Start( "TypeLibrary" ) ) Game.TypeLibrary.AddAssembly( a.Assembly, true );
+			using ( GameAddAssemblyScope.Start( "Nodes" ) ) GlobalContext.Current.AddNodeAssemblyLater( a.Assembly, logErrors: false );
+			using ( GameAddAssemblyScope.Start( "ConVars" ) ) ConVarSystem.AddAssembly( a.Assembly, "game" );
+			using ( GameAddAssemblyScope.Start( "Cloud" ) ) Cloud.UpdateTypes( a.Assembly );
+			using ( GameAddAssemblyScope.Start( "Upgraders" ) ) JsonUpgrader.UpdateUpgraders( TypeLibrary );
 
 			if ( !a.IsEditorAssembly && a.CodeArchiveBytes is not null )
 			{
@@ -1090,6 +1090,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	/// How long after the shell shows <see cref="WarmOnMenuAsync"/> starts, so the menu's own first seconds go first.
 	/// </summary>
 	const int MenuWarmDelayMs = 3000;
+
+	static readonly ProfileScope GameAddAssemblyScope = new( "Game.AddAssembly" );
 
 	bool preJitStarted;
 

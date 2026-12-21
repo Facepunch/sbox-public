@@ -529,6 +529,7 @@ internal sealed partial class PackageLoader : IDisposable
 
 			try
 			{
+				using var statics = ProfileScope.Open( "Package.StaticConstructors" );
 				ReflectionUtility.RunAllStaticConstructors( incoming.Assembly );
 			}
 			catch ( Exception ex )
@@ -544,7 +545,8 @@ internal sealed partial class PackageLoader : IDisposable
 		// hotloads, or stop checking fields in the old one.
 		//
 
-		HotloadManager.Replace( outgoing?.Assembly, incoming.Assembly );
+		using ( ProfileScope.Open( "Package.HotloadReplace" ) )
+			HotloadManager.Replace( outgoing?.Assembly, incoming.Assembly );
 
 		//
 		// The switch event is only called when switching an assembly.
