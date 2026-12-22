@@ -1,7 +1,7 @@
 {
   "guid": "2fcdaedb-2061-42e3-8f94-411defebdf33",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Radiator",
       "Type": "model",
@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/home/radiator/radiator.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

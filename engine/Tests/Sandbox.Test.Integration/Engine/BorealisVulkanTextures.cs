@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace EngineTests;
 
@@ -603,7 +604,7 @@ public class BorealisVulkanTexturesTest
 			BitConverter.TryWriteBytes( mip1.AsSpan( 8 ), (ushort)0x07E0 );
 			var mip0 = new byte[64];
 			for ( int i = 0; i < 4; i++ ) BitConverter.TryWriteBytes( mip0.AsSpan( i * 16 + 8 ), (ushort)(0xF800 | i) );
-			using var texture = Texture.Create( 8, 8, ImageFormat.DXT3 ).WithMips( 2 ).WithData( [.. mip1, .. mip0] ).Finish();
+			using var texture = Texture.Create( 8, 8, ImageFormat.DXT3 ).WithStaticUsage().WithMips( 2 ).WithData( [.. mip1, .. mip0] ).Finish();
 			var handle = borealis.TextureOf( texture );
 			Assert.AreEqual( 2, borealis.Device.InfoOf( handle ).Mips, "made with its mips" );
 
@@ -845,13 +846,87 @@ public class BorealisVulkanTexturesTest
 		Assert.AreEqual( 0, borealis.ValidationErrors );
 	}
 
+	[UnsafeAccessor( UnsafeAccessorKind.Field, Name = "frameSwitch" )]
+	static extern ref object FrameSwitch( global::Borealis.Vulkan.Device device );
+
+	[TestMethod]
+	public void WaitingToRegisterUploadsDoesNotLoseQueuedTextureUpdates()
+	{
+		RequireVulkan();
+		using var backend = BorealisVulkanRenderBackend.Create( validation: true );
+		using var screen = Texture.Create( 256, 192, ImageFormat.RGBA8888 ).WithDynamicUsage().Finish();
+		using var outer = Texture.Create( 8, 8, ImageFormat.RGBA8888 ).WithDynamicUsage().Finish();
+		var picture = Pixels( 256, 192, ( _, _ ) => new Color32( 10, 20, 30, 255 ) );
+		var pixels = Pixels( 8, 8, ( _, _ ) => new Color32( 40, 50, 60, 255 ) );
+		backend.Update( screen, picture, 0, 0, 0, 256, 192, 1 );
+		backend.Update( outer, pixels, 0, 0, 0, 8, 8, 1 );
+		backend.NextFrame();
+		picture[0] = 100;
+		pixels[0] = 200;
+
+		// Hold the lock BeginList takes to register its recording. The game's context pumps
+		// continuations during contended waits, including uploads of worker-rendered pictures.
+		var gate = FrameSwitch( backend.Device );
+		using var held = new ManualResetEventSlim();
+		using var release = new ManualResetEventSlim();
+		var holder = new Thread( () =>
+		{
+			lock ( gate )
+			{
+				held.Set();
+				release.Wait( 150 );
+			}
+		} );
+		var previous = SynchronizationContext.Current;
+		var context = new Sandbox.Tasks.ExpirableSynchronizationContext( false );
+		bool updated = false;
+		holder.Start();
+		try
+		{
+			held.Wait();
+			SynchronizationContext.SetSynchronizationContext( context );
+			context.Post( _ =>
+			{
+				release.Set();
+				updated = backend.Update( screen, picture, 0, 0, 0, 256, 192, 1 );
+			}, null );
+			Assert.IsTrue( backend.Update( outer, pixels, 0, 0, 0, 8, 8, 1 ) );
+			Assert.AreSame( context, SynchronizationContext.Current );
+			Assert.IsFalse( updated, "The queued update ran inside the device wait" );
+			context.ProcessQueue();
+			Assert.IsTrue( updated );
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext( previous );
+			release.Set();
+			holder.Join();
+		}
+
+		// Even unrelated textures destroyed in later frames wait for an orphaned recording.
+		const int side = 1024;
+		const int bytes = side * side * 4;
+		for ( int i = 0; i < 4; i++ )
+		{
+			using var temporary = Texture.Create( side, side, ImageFormat.RGBA8888 ).WithData( new byte[bytes] ).Finish();
+			backend.TextureOf( temporary );
+			backend.Release( temporary );
+			backend.NextFrame();
+		}
+
+		backend.Device.WaitIdle();
+		for ( int i = 0; i < 8; i++ ) backend.NextFrame();
+		Assert.IsTrue( backend.Device.RetiringBytes < bytes, $"{backend.Device.RetiringBytes} bytes still retiring" );
+		Assert.AreEqual( new Color32( 100, 20, 30, 255 ), backend.ReadPixels( screen )[0] );
+		Assert.AreEqual( new Color32( 200, 50, 60, 255 ), backend.ReadPixels( outer )[0] );
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
 	/// <summary>
-	/// A list of uploads the device recycled unsubmitted (its frame's slot came round again while it was still recording)
-	/// is given up: the next write begins a new list and reaches the buffer, rather than every write and every frame after
-	/// it throwing that the list isn't recording (the game, in its menu after a failed load, 2026-11-24).
+	/// An unsubmitted list follows the recording across frame slots. Writes on both sides of the slot reuse must arrive.
 	/// </summary>
 	[TestMethod]
-	public void UploadsTheDeviceRecycledAreGivenUp()
+	public void UploadsSurviveFrameSlotReuse()
 	{
 		RequireVulkan();
 		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
@@ -866,13 +941,13 @@ public class BorealisVulkanTexturesTest
 			// The device's frames move on past every frame in flight without the backend submitting its list
 			for ( int i = 0; i < 4; i++ ) borealis.Device.BeginFrame();
 
-			buffer.SetData( new uint[] { 5, 6, 7, 8 } );
+			buffer.SetData( new uint[] { 7, 8 }, 2 );
 			borealis.NextFrame();
 
 			var read = new uint[4];
 			buffer.GetData( read, 0, 4 );
-			CollectionAssert.AreEqual( new uint[] { 5, 6, 7, 8 }, read, "the write after it reached the buffer" );
-			Assert.AreEqual( 1, borealis.StaleUploadLists );
+			CollectionAssert.AreEqual( new uint[] { 1, 2, 7, 8 }, read, "both writes reached the buffer" );
+			Assert.AreEqual( 0, borealis.StaleUploadLists );
 		}
 		finally
 		{
@@ -1015,6 +1090,31 @@ public class BorealisVulkanTexturesTest
 			texture.MarkUsed( size );
 			borealis.Services.Streamer.Update();
 			Assert.AreEqual( stream.TopFor( size ), stream.Asked, "the size reached the streamer" );
+
+			// Binding that texture to another material goes through a leased view of the same streamed image.
+			using var view = (Borealis.Backend.BackendTexture)borealis.BorealisViewOf( texture );
+			Assert.AreSame( stream, view.Stream );
+			Assert.AreEqual( stream.Texture.Width, view.Width );
+			Assert.AreEqual( stream.Texture.Height, view.Height );
+			Assert.AreEqual( stream.Mips, view.Mips );
+			borealis.Services.AskTexture( view, stream.MaxSide );
+			borealis.Services.Streamer.Update();
+			Assert.AreEqual( 0, stream.Asked, "drawing the view can ask its source for full detail" );
+
+			// A separately loaded copy must also stream, even without an originating material.
+			using var scoped = TextureStreamSource.Load( stream.Content, stream.Path );
+			Assert.IsNull( scoped.InitialPixels );
+			Assert.IsTrue( scoped.MadeAtRunTime, "world rendering must bind the image instead of resolving the resource path again" );
+			using var copy = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+			copy.CopyFrom( scoped );
+			using var bound = (Borealis.Backend.BackendTexture)borealis.BorealisViewOf( copy );
+			Assert.AreSame( stream.Content, bound.Stream.Content );
+			Assert.IsTrue( bound.Stream.ResidentTop > 0 );
+			using var full = EngineTextureServices.FromVtex( stream.Content.Read( stream.Path ) );
+			Assert.AreEqual( full.GetPixel( 7, 3 ), copy.GetPixel( 7, 3 ), "readback includes nonresident detail" );
+			copy.Clear( Color.Red );
+			Assert.IsNull( TextureStreamSource.SourceOf( copy ) );
+			Assert.IsNotNull( TextureStreamSource.SourceOf( scoped ) );
 		}
 		finally
 		{
@@ -1365,6 +1465,8 @@ public class BorealisVulkanTexturesTest
 		RequireVulkan();
 		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
+		var previous = RenderBackend.Default;
+		RenderBackend.SetDefault( borealis );
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		try
 		{
@@ -1380,6 +1482,7 @@ public class BorealisVulkanTexturesTest
 		}
 		finally
 		{
+			RenderBackend.SetDefault( previous );
 			Borealis.RenderHost.Current = host;
 		}
 
@@ -1432,7 +1535,7 @@ public class BorealisVulkanTexturesTest
 	static Color32 ReadImage( BorealisVulkanRenderBackend borealis, Borealis.Vulkan.TextureHandle image, int size )
 	{
 		using var probe = Texture.Create( size, size, ImageFormat.RGBA8888 ).Finish();
-		borealis.Borrow( probe, image, Borealis.Vulkan.ImageLayout.ShaderRead );
+		borealis.Borrow( probe, image, borealis.LayoutOfImage( image ) );
 		return borealis.ReadPixels( probe )[0];
 	}
 
@@ -1558,5 +1661,39 @@ public class BorealisVulkanTexturesTest
 		Assert.IsTrue( center.a > 0.9f && (center.r + center.g + center.b) > 0.1f, $"expected lit box at center, got {center}" );
 		Assert.IsTrue( corner.a < 0.05f, $"expected transparent background at corner, got {corner}" );
 		Assert.AreEqual( errorsBefore, borealis.ValidationErrors, "no Vulkan validation errors" );
+	}
+
+	/// <summary>
+	/// Mipmapped runtime textures (<see cref="Bitmap.ToTexture"/>) set <c>TSPEC_RENDER_TARGET</c> for mip
+	/// generation without <c>TSPEC_UAV</c>. They must not allocate bindless storage texture slots (which only have 4096
+	/// entries), while real color render targets that request <c>TSPEC_UAV</c> keep theirs.
+	/// </summary>
+	[TestMethod]
+	public void MipmappedRuntimeTextureDoesNotUseStorageSlot()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+
+		using var bitmap = new Bitmap( 32, 32 );
+		bitmap.Clear( Color.Red );
+		using var mipmapped = bitmap.ToTexture( true );
+		Assert.IsTrue( mipmapped.Mips > 1 && mipmapped.IsRenderTarget && !mipmapped.UAVAccess );
+
+		var mipHandle = borealis.TextureOf( mipmapped );
+		Assert.IsFalse( borealis.Device.InfoOf( mipHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "mipmapped bitmap texture must not allocate a storage slot" );
+		Assert.IsTrue( borealis.Device.StorageIndex( mipHandle ) < 0 );
+
+		using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		placeholder.CopyFrom( mipmapped );
+		var copiedHandle = borealis.TextureOf( placeholder );
+		Assert.IsFalse( borealis.Device.InfoOf( copiedHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "CopyFrom of a mipmapped bitmap texture must not allocate a storage slot" );
+		Assert.IsTrue( borealis.Device.StorageIndex( copiedHandle ) < 0 );
+
+		using var target = Texture.CreateRenderTarget().WithSize( 16, 16 ).WithFormat( ImageFormat.RGBA8888 ).Create();
+		var targetHandle = borealis.TextureOf( target );
+		Assert.IsTrue( borealis.Device.InfoOf( targetHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "color render targets with TSPEC_UAV keep storage access" );
+		Assert.IsTrue( borealis.Device.StorageIndex( targetHandle ) >= 0 );
+		Assert.AreEqual( 0, borealis.ValidationErrors );
 	}
 }

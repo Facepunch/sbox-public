@@ -35,6 +35,7 @@
           "SpreadGrowth": "1.5,1.5",
           "SpreadRecovery": 0.2
         },
+        "CanBeDropped": false,
         "CanCancelReload": true,
         "ClipMaxSize": 30,
         "Damage": 12,

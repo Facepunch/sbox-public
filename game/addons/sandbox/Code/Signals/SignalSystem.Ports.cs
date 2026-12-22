@@ -31,30 +31,6 @@ internal sealed partial class SignalSystem
 			yield return new SignalInputDescription( component, port );
 	}
 
-	/// <summary>
-	/// Lists an object's ports in display order.
-	/// </summary>
-	public static IEnumerable<SignalPortDescription> GetPorts( GameObject gameObject )
-	{
-		if ( !gameObject.IsValid() ) return [];
-
-		return gameObject.Root.GetComponentsInChildren<Component>( true )
-			.Where( component => component.Enabled && HasPorts( component ) )
-			.SelectMany( component => GetOutputs( component ).Cast<SignalPortDescription>().Concat( GetInputs( component ) ) )
-			.OrderBy( port => port.Order )
-			.ThenByDescending( port => port.IsDefault )
-			.ThenBy( port => LocalizedText.Resolve( port.ComponentTitle ), StringComparer.CurrentCultureIgnoreCase )
-			.ThenBy( port => LocalizedText.Resolve( port.Title ), StringComparer.CurrentCultureIgnoreCase );
-	}
-
-	/// <summary>
-	/// Lists the object's ports that can connect to the selected port.
-	/// </summary>
-	public static IEnumerable<SignalPortDescription> GetCompatiblePorts( GameObject gameObject, SignalPortDescription source )
-	{
-		return GetPorts( gameObject ).Where( port => AreCompatible( source, port ) );
-	}
-
 	internal static string GetComponentTitle( Component component )
 	{
 		if ( component is ISignalDisplayName named && !string.IsNullOrWhiteSpace( named.SignalDisplayName ) )

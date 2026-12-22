@@ -34,6 +34,8 @@ public static partial class Storage
 			return pending.Task;
 		}
 
+		Log.Info( $"Downloading workshop item {NameOf( id )}" );
+
 		// Find out what it's called while Steam gets going, so it has a name by the time it's coming down
 		if ( ItemsById.Find( id ) is null )
 			_ = FetchDownloadDetailsAsync( id );
@@ -51,15 +53,18 @@ public static partial class Storage
 		if ( result == Result.OK )
 			End( id, null );
 		else
-			FailDownload( id, Explain( result ) );
+			FailDownload( id, Explain( result ), result );
 	}
 
 	/// <summary>
 	/// A download didn't work out - say so, and why
 	/// </summary>
-	static void FailDownload( ulong id, Failure failure )
+	static void FailDownload( ulong id, Failure failure, Result? result = null )
 	{
-		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}" );
+		var code = result is { } r ? $" (Steam result {r} / {(int)r})" : "";
+		var item = GetInstallInfo( id );
+		var state = item is null ? "state unavailable" : $"{item.State}, {item.BytesDownloaded}/{item.BytesTotal} bytes";
+		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}{code} ({state})" );
 		End( id, failure );
 	}
 
@@ -138,18 +143,20 @@ public static partial class Storage
 	/// <summary>
 	/// A failed download - what went wrong, short, and what that means and what to do about it
 	/// </summary>
-	readonly record struct Failure( string Message, string Help );
+	internal readonly record struct Failure( string Message, string Help, bool ServiceFailure = false );
 
-	static readonly Failure CouldntStart = new( "Steam wouldn't start it", "Try again in a moment" );
-	static readonly Failure Stalled = new( "Download stalled", "Check your connection" );
+	static readonly Failure CouldntStart = new( "Steam wouldn't start it", "Try again in a moment", true );
+	static readonly Failure Stalled = new( "Download stalled", "Check your connection", true );
 
 	/// <summary>
 	/// What one of Steam's results means for a workshop download
 	/// </summary>
-	static Failure Explain( Result result ) => result switch
+	internal static Failure Explain( Result result ) => result switch
 	{
 		Result.NoConnection or Result.Timeout or Result.ConnectFailed or Result.ServiceUnavailable or Result.RemoteCallFailed
-			=> new( "Couldn't reach Steam", "Check your connection" ),
+			=> new( "Couldn't reach Steam", "Check your connection", true ),
+
+		Result.Fail => new( "Steam Workshop couldn't download it", "Steam gave no reason. Restart Steam and try again", true ),
 
 		Result.NotLoggedOn => new( "Steam is offline", "Log in to Steam to download" ),
 		Result.FileNotFound => new( "Removed from the Workshop", "Its creator deleted it" ),
@@ -162,10 +169,10 @@ public static partial class Storage
 			=> new( "Couldn't save it", "Restart the game and try again" ),
 
 		Result.Busy or Result.LimitExceeded or Result.RateLimitExceeded or Result.Pending
-			=> new( "Steam is busy", "Try again in a bit" ),
+			=> new( "Steam is busy", "Try again in a bit", true ),
 
 		Result.Cancelled => new( "Download cancelled", "Steam cancelled it" ),
 
-		_ => new( "Download failed", $"Steam said {result}" ),
+		_ => new( "Steam Workshop couldn't download it", $"Steam Workshop error: {result}" ),
 	};
 }

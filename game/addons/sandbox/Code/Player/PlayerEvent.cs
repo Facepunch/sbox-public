@@ -1,6 +1,8 @@
 public struct PlayerDiedParams
 {
 	public GameObject Instigator { get; set; }
+	public GameObject Weapon { get; set; }
+	public TagSet Tags { get; set; }
 }
 
 public struct PlayerDamageParams
@@ -80,8 +82,9 @@ public class PlayerMoveSlotEvent
 }
 
 /// <summary>
-/// Fired on the host when a player sits in a seat, before their weapon is put away. 
-/// Set <see cref="Cancelled"/> to true to let them keep weapons out in it.
+/// Fired on the host when a player sits in a seat, before their weapon is put away.
+/// <see cref="Cancelled"/> starts true when the seat lets them keep weapons out. Set it to true to keep weapons out,
+/// or false to put them away. See <see cref="Sandbox.Movement.ISitTarget.AllowWeapons"/>.
 /// </summary>
 public class PlayerSeatHolsterEvent
 {
@@ -151,6 +154,28 @@ public class PlayerLoadoutEvent
 	public bool Cancelled { get; set; }
 }
 
+public enum PhysgunAction
+{
+	/// <summary>Picked something up with the beam.</summary>
+	Grab,
+
+	/// <summary>Froze what they were holding in place.</summary>
+	Freeze,
+
+	/// <summary>Launched a gravity-held object.</summary>
+	Launch,
+}
+
+/// <summary>
+/// Fired on the player's own machine after they grab, freeze or launch something with the physgun.
+/// </summary>
+public class PlayerPhysgunEvent
+{
+	public Player Player { get; init; }
+	public GameObject Target { get; init; }
+	public PhysgunAction Action { get; init; }
+}
+
 /// <summary>
 /// Fired when a player kills another player or NPC.
 /// </summary>
@@ -185,6 +210,7 @@ public static partial class Local
 		void OnCarry( PlayerCarryEvent e ) { }
 		void OnDamaging( PlayerDamageEvent e ) { }
 		void OnKill( PlayerKillEvent e ) { }
+		void OnPhysgun( PlayerPhysgunEvent e ) { }
 		/// <summary>
 		/// Called on the local player's machine as they look around, sent to the whole scene.
 		/// </summary>
@@ -235,5 +261,6 @@ public static partial class Global
 		void OnPlayerRespawning( PlayerRespawnEvent e ) { }
 		void OnPlayerLoadout( PlayerLoadoutEvent e ) { }
 		void OnPlayerKill( PlayerKillEvent e ) { }
+		void OnPlayerPhysgun( PlayerPhysgunEvent e ) { }
 	}
 }

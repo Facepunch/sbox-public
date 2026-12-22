@@ -1,5 +1,5 @@
 /// <summary>
-/// Colours a physgun effect (the beam end, the grab ball and the punt flash) in exactly the holder's colour. The prefab's own colours only
+/// Colours a physgun effect (the beam end, the grab ball, the punt flash and the freeze burst) in exactly the holder's colour. The prefab's own colours only
 /// say how bright each part is: particle gradients are turned grey and glowing materials neutral, so nothing else tints them.
 /// Remembers what the prefab set up, so it can be applied again when the colour changes.
 /// </summary>

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Cow Onesie",
+  "Subtitle": "Moo",
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/cow_onesie/cow_onesie_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/cow_onesie/cow_onesie_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Ears, Waist",
+  "SlotsOver": "HeadTop, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Ears, Waist",
+  "HideBody": "Chest, Legs",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 826615,
+  "Icon": {
+    "Path": "models/clothing/community/cow_onesie/cow_onesie.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "-10.4099922,0,2.84000039"
+  },
+  "__references": [],
+  "__version": 0
+}

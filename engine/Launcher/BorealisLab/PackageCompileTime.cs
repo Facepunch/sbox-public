@@ -2,8 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Sandbox.BorealisLab;
@@ -41,7 +41,7 @@ internal static class PackageCompileTime
 		var total = Stopwatch.StartNew();
 		foreach ( var file in Args.String( "-package-time" ).Split( ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) )
 		{
-			var shader = ShaderFile.LoadOutdated( file );
+			var shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file );
 			if ( shader.EmbeddedSource is not { } source )
 			{
 				Console.WriteLine( $"{file}: no embedded source" );

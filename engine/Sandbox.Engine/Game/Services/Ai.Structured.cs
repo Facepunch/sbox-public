@@ -9,13 +9,19 @@ namespace Sandbox.Services;
 
 public static partial class Ai
 {
-	internal static readonly JsonSerializerOptions StructuredJson = new()
+	internal static JsonSerializerOptions StructuredJson => StructuredJsonOptions.Value;
+
+	// Reading the account's credit balance does not need the structured response serializer.
+	static class StructuredJsonOptions
 	{
-		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-		PropertyNameCaseInsensitive = true,
-		TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
-		Converters = { new JsonStringEnumConverter() }
-	};
+		internal static readonly JsonSerializerOptions Value = new()
+		{
+			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+			PropertyNameCaseInsensitive = true,
+			TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+			Converters = { new JsonStringEnumConverter() }
+		};
+	}
 
 	/// <summary>
 	/// A structured response with the same completion state and accounting as a text response.

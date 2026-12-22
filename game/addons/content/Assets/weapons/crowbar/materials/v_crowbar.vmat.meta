@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/crowbar/materials/v_crowbar.vmat"
       }
     }
   }

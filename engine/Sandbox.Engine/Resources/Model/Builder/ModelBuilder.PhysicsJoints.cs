@@ -4,6 +4,23 @@ public sealed partial class ModelBuilder
 {
 	private readonly List<PhysicsJointBuilder> _joints = [];
 
+	private sealed class FilterJointBuilder : PhysicsJointBuilder
+	{
+		internal FilterJointBuilder( int body1, int body2 )
+		{
+			Desc.Type = PhysicsJointType.FILTER_JOINT;
+			Body1 = body1;
+			Body2 = body2;
+			Frame1 = Frame2 = Transform.Zero;
+		}
+	}
+
+	/// <summary>Prevents two model bodies from colliding without constraining their motion.</summary>
+	public void AddCollisionExclusion( int body1, int body2 )
+	{
+		_joints.Add( new FilterJointBuilder( body1, body2 ) );
+	}
+
 	private static void InitJoint( PhysicsJointBuilder builder, int body1, int body2, Transform? frame1, Transform? frame2, bool collision )
 	{
 		builder.Body1 = body1;

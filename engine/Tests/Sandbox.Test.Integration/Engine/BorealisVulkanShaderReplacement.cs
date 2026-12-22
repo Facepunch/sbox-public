@@ -19,7 +19,7 @@ public class BorealisVulkanShaderReplacementTest
 		public override Borealis.GpuDevice Device => device;
 	}
 
-	static byte[] CoreUnlit() => Borealis.Source2.ContentFiles.FindGame().Read( "shaders/unlit.shader" );
+	static byte[] CoreUnlit() => Borealis.Content.ContentFiles.FindGame().Read( "shaders/unlit.shader" );
 
 	static float[] Value( BorealisVulkanRenderBackend borealis, Material material, string name ) => (borealis.MaterialFile( material ) as BackendMaterial)?.Value( name );
 

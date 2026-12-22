@@ -37,6 +37,12 @@ internal sealed class BorealisVulkanFrameThread : IDisposable
 	/// <summary>Handed over and not joined yet (the main thread's view).</summary>
 	public bool Pending { get; private set; }
 
+	/// <summary>The thread's waits for swap-chain images (its acquires), which a join counts as presentation waiting where they overlap it.</summary>
+	public SwapChainWaitClock SwapChainWait { get; } = new();
+
+	/// <summary>How long the last join spent waiting while the thread waited for a swap-chain image, in <see cref="System.Diagnostics.Stopwatch"/> ticks.</summary>
+	public long LastJoinSwapChainWait { get; private set; }
+
 	/// <summary>Hand-overs so far, and those whose join had to wait for the thread, for the tests.</summary>
 	public long HandOvers { get; private set; }
 
@@ -77,11 +83,22 @@ internal sealed class BorealisVulkanFrameThread : IDisposable
 	{
 		if ( !Pending ) return;
 		Pending = false;
+		LastJoinSwapChainWait = 0;
 		if ( !done.IsSet )
 		{
 			JoinsWaited++;
-			using ( timed ? JoinTiming.Scope() : default )
-				WaitWithoutSyncContext( done, LongJoin, thread.Name, ref warnedLongJoin );
+
+			// Only the part of the wait the thread spent acquiring counts as presentation waiting, not its drawing or frame start
+			var joining = FramePacingWait.Join( SwapChainWait );
+			try
+			{
+				using ( timed ? JoinTiming.Scope() : default )
+					WaitWithoutSyncContext( done, LongJoin, thread.Name, ref warnedLongJoin );
+			}
+			finally
+			{
+				LastJoinSwapChainWait = joining.End();
+			}
 		}
 
 		if ( error is { } e )
@@ -126,6 +143,7 @@ internal sealed class BorealisVulkanFrameThread : IDisposable
 	void Loop()
 	{
 		if ( markRenderThread ) ThreadSafe.MarkRenderThread();
+		FramePacingWait.UseClockOnThisThread( SwapChainWait );
 
 		while ( true )
 		{

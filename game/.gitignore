@@ -12,6 +12,7 @@
 # Generated project files
 **/.sbox/*
 **/.bin/**/*.cll
+**/.bin/**/*.sha256
 *.sln
 *.slnx
 *.csproj

@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -196,6 +197,28 @@ public class MeshComponentBuildTests
 		}
 	}
 
+	/// <summary>
+	/// A prefab's root components live on the scene itself, which has no Root.
+	/// </summary>
+	[TestMethod]
+	public void MeshOnSceneObjectBuildsInEditor()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+
+			var mesh = scene.AddComponent<MeshComponent>();
+			mesh.Mesh = CreateBox();
+
+			Assert.IsNotNull( mesh.Model );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	[DataRow( true, true )]
 	[DataRow( true, false )]
@@ -262,6 +285,35 @@ public class MeshComponentBuildTests
 			component.Collision = MeshComponent.CollisionType.Hull;
 			AssertCollision( component, MeshComponent.CollisionType.Hull );
 			Assert.IsFalse( scene.SceneWorld.SceneObjects.Any( x => x.Component == component && x.IsValid() ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void HideInGameRestoresPaintedModel()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>( false );
+			component.Mesh = CreateBox();
+			component.Enabled = true;
+
+			component.Enabled = false;
+			var mesh = component.Mesh;
+			mesh.SetVertexColor( mesh.GetFaceEdges( mesh.TriangleToFace( 0 ) )[0], Color.Red );
+			component.Enabled = true;
+
+			Model VisibleModel() => scene.SceneWorld.SceneObjects.Single( x => x.IsValid() && x.Component == component ).Model;
+			var painted = VisibleModel();
+			Assert.AreNotSame( component.Model, painted );
+			component.HideInGame = true;
+			component.HideInGame = false;
+			Assert.AreSame( painted, VisibleModel() );
 		}
 		finally
 		{
@@ -477,6 +529,41 @@ public class MeshComponentBuildTests
 	}
 
 	[TestMethod]
+	public void PaintedMeshRemainsPickableAndSkipsUnchangedStrokes()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Mesh = CreateBox();
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			var corner = component.Mesh.GetFaceEdges( component.Mesh.TriangleToFace( 0 ) )[0];
+
+			component.Mesh.SetVertexBlend( corner, Color.Red );
+			component.RebuildMesh();
+			var painted = obj.Model;
+			Assert.AreNotSame( component.Model, painted );
+			Assert.AreSame( component.Model, painted.TraceSource );
+			Assert.IsTrue( painted.Trace.Ray( new Vector3( 6, 8, 32 ), new Vector3( 6, 8, -16 ) ).Run().Hit );
+
+			component.Mesh.SetVertexBlend( corner, Color.Red );
+			component.RebuildMesh();
+			Assert.AreSame( painted, obj.Model );
+
+			// An explicit rebuild must publish the latest stroke even within the same frame.
+			component.Mesh.SetVertexBlend( corner, Color.Blue );
+			component.RebuildMesh();
+			Assert.AreNotSame( painted, obj.Model );
+			Assert.IsFalse( component.Mesh.IsVertexDataDirty );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
 	public void FirstPaintRestoresVertexDataInPlace()
 	{
 		var scene = Scene.CreateEditorScene();
@@ -486,6 +573,8 @@ public class MeshComponentBuildTests
 			var component = scene.CreateObject().AddComponent<MeshComponent>();
 			component.Mesh = CreateBox();
 			var model = component.Model;
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			Assert.AreSame( model, obj.Model );
 			var meshes = RenderMeshes( component.Mesh );
 
 			Assert.IsTrue( component.Mesh.GetFaceVerticesConnectedToFace( component.Mesh.TriangleToFace( 0 ), out var vertices ) );
@@ -495,6 +584,11 @@ public class MeshComponentBuildTests
 			Assert.IsFalse( component.Mesh.IsVertexDataDirty );
 			Assert.IsFalse( component.Mesh.IsDirty );
 			Assert.AreSame( model, component.Model );
+			Assert.AreNotSame( model, obj.Model );
+			var snapshot = obj.Model.ReadRenderModel( null );
+			var data = snapshot.Meshes.Single().VertexBuffers.Single().Data;
+			var painted = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
+			Assert.IsTrue( painted.ToArray().Any( v => v.Color == (Color32)Color.Red ) );
 			CollectionAssert.AreEqual( meshes, RenderMeshes( component.Mesh ) );
 			Assert.AreEqual( 24, PaintedVertexRefCount( component.Mesh ) );
 			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Red ) );
@@ -504,6 +598,7 @@ public class MeshComponentBuildTests
 			component.Mesh.IsDirty = true;
 			component.RebuildMesh();
 			Assert.AreNotSame( model, component.Model );
+			Assert.AreSame( component.Model, obj.Model );
 			Assert.AreEqual( 24, PaintedVertexRefCount( component.Mesh ) );
 			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Blue ) );
 		}
@@ -583,5 +678,106 @@ public class MeshComponentBuildTests
 		Assert.AreEqual( 0, parts.Sum( p => p.Meshes.Count ) );
 		Assert.AreEqual( 0, parts.Sum( p => p.Hulls.Count ) );
 		Assert.IsTrue( model.Trace.Ray( new Vector3( 8, 8, 32 ), new Vector3( 8, 8, -16 ) ).Run().Hit );
+	}
+
+	/// <summary>
+	/// Moves its GameObject once, in fixed update, so the transform interpolates toward the new position.
+	/// </summary>
+	class FixedStepMover : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public Vector3 Target;
+
+		protected override void OnFixedUpdate()
+		{
+			WorldPosition = Target;
+		}
+	}
+
+	/// <summary>
+	/// A mesh moved in fixed update draws at the interpolated transform, not the fixed-step one.
+	/// </summary>
+	[TestMethod]
+	public void SceneObjectFollowsInterpolatedTransform()
+	{
+		var headless = typeof( Application ).GetProperty( nameof( Application.IsHeadless ) );
+		var wasHeadless = Application.IsHeadless;
+		headless.SetValue( null, false );
+
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var go = scene.CreateObject();
+
+			// A transform's first set places it without interpolating
+			go.WorldPosition = new Vector3( 1, 0, 0 );
+
+			var component = go.AddComponent<MeshComponent>( false );
+			component.Collision = MeshComponent.CollisionType.None;
+			component.Mesh = CreateBox();
+			component.Enabled = true;
+			var target = new Vector3( 1000, 0, 0 );
+			go.AddComponent<FixedStepMover>().Target = target;
+
+			// Long enough for one fixed step, short enough to land before the step's end
+			scene.GameTick( 0.03 );
+
+			var so = (SceneObject)typeof( MeshComponent ).GetField( "_sceneObject", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( component );
+			Assert.IsTrue( so.IsValid() );
+			var interpolated = go.Transform.InterpolatedWorld.Position;
+			Assert.IsTrue( interpolated.x > 1 && interpolated.x < target.x, $"Transform isn't interpolating: {interpolated}" );
+			Assert.IsTrue( so.Transform.Position.AlmostEqual( interpolated ), $"{so.Transform.Position} vs {interpolated}" );
+		}
+		finally
+		{
+			scene.Destroy();
+			headless.SetValue( null, wasHeadless );
+		}
+	}
+
+	/// <summary>
+	/// A file gets a mesh without the slots its deleted faces left; the live mesh and its other copies keep them, so its
+	/// indices stay those a selection holds. The mesh read back is the same, in the same order.
+	/// </summary>
+	[TestMethod]
+	public void FileWritesLeaveOutDeadSlots()
+	{
+		var mesh = CreateBox();
+		// Delete the three faces meeting at vertex zero, so vertices, half edges and faces all move.
+		var faces = mesh.FaceHandles.ToArray();
+		mesh.RemoveFaces( [faces[0], faces[2], faces[5]] );
+		var corner = mesh.GetFaceEdges( faces[1] )[0];
+		mesh.SetVertexColor( corner, Color.Red );
+		mesh.SetVertexBlend( corner, Color.Blue );
+		mesh.SetSecondaryVertexBlend( corner, Color.Green );
+		mesh.SetTextureCoord( corner, new Vector2( 5, 6 ) );
+		mesh.SetCornerNormal( corner, Vector3.Up );
+		var whole = Json.Serialize( mesh );
+
+		string file;
+		using ( BlobDataSerializer.Suppress() )
+			file = Json.Serialize( mesh );
+
+		Assert.AreEqual( 6, mesh.Topology.FaceCount );
+		Assert.AreEqual( whole, Json.Serialize( mesh ) );
+		Assert.IsTrue( file.Length < whole.Length, $"{file.Length} >= {whole.Length}" );
+
+		var loaded = Json.Deserialize<PolygonMesh>( file );
+		Assert.AreEqual( 3, loaded.Topology.FaceCount );
+		Assert.AreEqual( 7, loaded.Topology.VertexCount );
+		Assert.AreEqual( 18, loaded.Topology.HalfEdgeCount );
+		var painted = loaded.GetFaceEdges( loaded.FaceHandles.First() )[0];
+		Assert.AreEqual( (Color32)Color.Red, loaded.GetVertexColor( painted ) );
+		Assert.AreEqual( (Color32)Color.Blue, loaded.GetVertexBlend( painted ) );
+		Assert.AreEqual( (Color32)Color.Green, loaded.GetSecondaryVertexBlend( painted ) );
+		Assert.AreEqual( new Vector2( 5, 6 ), loaded.GetTextureCoord( painted ) );
+		CollectionAssert.AreEqual( mesh.FaceHandles.Select( mesh.GetFaceCenter ).ToArray(), loaded.FaceHandles.Select( loaded.GetFaceCenter ).ToArray() );
+		CollectionAssert.AreEqual( mesh.Rebuild().GetVertices(), loaded.Rebuild().GetVertices() );
+		using ( BlobDataSerializer.Suppress() )
+		{
+			Assert.AreEqual( file, Json.Serialize( loaded ) );
+			mesh.RemoveFaces( mesh.FaceHandles.ToArray() );
+			Assert.AreEqual( Json.Serialize( new PolygonMesh() ), Json.Serialize( mesh ) );
+		}
 	}
 }

@@ -40,8 +40,8 @@ public class AchievementUnlockTest
 		var api = RestService.For<ServiceApi.IAchievementApi>( client );
 		var entry = new Achievement( new AchievementDto { Name = "winner" } );
 
-		var first = entry.Unlock( "test.game", api );
-		var duplicate = entry.Unlock( "test.game", api );
+		var first = entry.Unlock( 1234UL, api );
+		var duplicate = entry.Unlock( 1234UL, api );
 		Assert.AreEqual( 1, transport.Requests );
 		Assert.IsFalse( entry.IsUnlocked );
 
@@ -59,8 +59,8 @@ public class AchievementUnlockTest
 
 		transport.Reply = new();
 		transport.Reply.SetResult( """{"Valid":true,"Result":{"Actioned":true}}""" );
-		await entry.Unlock( "test.game", api );
-		await entry.Unlock( "test.game", api );
+		await entry.Unlock( 1234UL, api );
+		await entry.Unlock( 1234UL, api );
 
 		Assert.IsTrue( entry.IsUnlocked );
 		Assert.AreEqual( 2, transport.Requests );

@@ -25,7 +25,6 @@ internal sealed partial class GameWindow
 				game.presented = game.borealis.PresentFrame();
 				if ( game.presented ) game.OnPresented();
 			}
-			game.UpdateBorealisVulkanTitle();
 		}
 
 		if ( !game.handedOver ) game.FinishStartupFrame();
@@ -102,11 +101,16 @@ internal sealed partial class GameWindow
 	/// <summary>
 	/// A frame on Borealis.Vulkan: the game's and the menu's cameras draw into the window's target (<see cref="BorealisVulkanWindow.Drawing"/>),
 	/// then the overlay, in the block that copies it into the acquired image. Scene panels render into their textures first,
-	/// in blocks of their own. A minimised window draws nothing.
+	/// in blocks of their own. A minimised window draws nothing, unless a headset is fed from its frame.
 	/// </summary>
 	void RenderOnBorealisVulkan()
 	{
 		using var _ = WindowFrameTiming.Scope();
+
+		// The startup splash in place of the frame, until the menu's shell is usable: the first frame drawn is the shell
+		if ( DrawCover() ) return;
+
+		borealis.DrawsWhileHidden = VR.VRSystem.IsActive;
 		if ( !borealis.Update( window.PixelSize ) ) return;
 
 		Sandbox.UI.ScenePanel.RenderPending();
@@ -217,6 +221,8 @@ internal sealed partial class GameWindow
 		if ( !BorealisVulkanFrameThread.Enabled ) return "serial";
 		if ( !BorealisVulkanFrameThread.Draws ) return "off";
 		if ( ScreenRecorder.IsRecording() ) return "recording";
+		// The headset's frame and swap chain are driven where the frame is drawn, the main thread
+		if ( VR.VRSystem.IsActive ) return "vr";
 		return null;
 	}
 
@@ -262,6 +268,10 @@ internal sealed partial class GameWindow
 			if ( !borealis.BeginFrame( Color.Black ) ) return;
 		}
 
+		// The headset's frame wraps the window's: cameras targeting an eye render into it, and it ends once the window's frame
+		// has been submitted
+		VR.VRSystem.BeginRenderFrame();
+
 		try
 		{
 			BorealisVulkanFrameThread.Doing = "the game's cameras";
@@ -278,25 +288,21 @@ internal sealed partial class GameWindow
 		finally
 		{
 			BorealisVulkanFrameThread.Doing = "the overlay";
-			using ( WindowOverlayTiming.Scope() )
-				borealis.EndFrame( Graphics.RenderOverlay );
+			try
+			{
+				using ( WindowOverlayTiming.Scope() )
+					borealis.EndFrame( Graphics.RenderOverlay );
+			}
+			finally
+			{
+				VR.VRSystem.EndRenderFrame();
+			}
+
 			BorealisVulkanFrameThread.Doing = "the present";
 		}
 
 		if ( startup is not null && borealis.HasPresentableImage ) onStartupFramePresented = startup;
 	}
-
-	BorealisVulkanTitle borealisTitle;
-
-	// Live stats in the title on Borealis.Vulkan: the game's name, else the map's, else the window's own
-	void UpdateBorealisVulkanTitle()
-	{
-		if ( RenderBackend.Default is not BorealisVulkanRenderBackend backend ) return;
-		borealisTitle ??= new BorealisVulkanTitle();
-		borealisTitle.Frame( borealis, backend, Application.GamePackage?.Title ?? backend.LastMap ?? title, setTitle ??= window.SetTitle );
-	}
-
-	Action<System.Text.StringBuilder> setTitle;
 
 	// Where a Borealis.Vulkan window's frame goes, in the dev tools' timings
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowFrameTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window" );

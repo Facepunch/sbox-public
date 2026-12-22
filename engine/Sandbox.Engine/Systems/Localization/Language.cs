@@ -5,6 +5,7 @@ namespace Sandbox;
 /// <summary>
 /// A container for the current language, allowing access to translated phrases and language information.
 /// </summary>
+[Expose]
 public class LanguageContainer
 {
 	/// <summary>
@@ -148,6 +149,7 @@ public class LanguageContainer
 /// Allows access to translated phrases, allowing the translation of gamemodes etc
 /// </summary>
 [SkipHotload]
+[Expose]
 public static class Language
 {
 	[ConVar( "lang.showkeys", Help = "Show keys/phrases instead of translated text. Useful for debugging localization." )]

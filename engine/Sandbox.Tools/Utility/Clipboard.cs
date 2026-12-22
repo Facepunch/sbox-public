@@ -1,4 +1,5 @@
-﻿using Native;
+﻿using Sdl = Borealis.Sdl.SdlApi;
+using Native;
 using NativeEngine;
 using System.Runtime.InteropServices;
 

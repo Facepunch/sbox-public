@@ -31,6 +31,80 @@ public class RevealWhenDrawnTests
 		scene.Destroy();
 	}
 
+	[TestMethod]
+	public void ClosingRejectsQueuedShadersAndWaitsForRunningOnes()
+	{
+		var cleanups = 0;
+		var screen = LoadingScreen.Changes;
+		Assert.IsNull( LoadingScreen.ShaderStatus );
+		using var first = LoadingScreen.BeginShaderUpdate( screen );
+		using var package = LoadingScreen.BeginShaderUpdate( screen );
+		Assert.AreEqual( "Updating outdated shaders", LoadingScreen.ShaderStatus );
+
+		LoadingScreen.SceneLoaded( behindLoadingScreen =>
+		{
+			Assert.IsTrue( behindLoadingScreen );
+			cleanups++;
+		} );
+		LoadingScreen.IsVisible = false;
+		Assert.IsTrue( LoadingScreen.IsVisible );
+		Assert.IsNull( LoadingScreen.BeginShaderUpdate( screen ) );
+		first.Dispose();
+		Assert.IsTrue( LoadingScreen.IsVisible );
+		Assert.AreEqual( 0, cleanups );
+		Assert.AreEqual( "Updating outdated shaders", LoadingScreen.ShaderStatus );
+
+		Task.Run( package.Dispose ).GetAwaiter().GetResult();
+		MainThread.RunQueues();
+		Assert.IsFalse( LoadingScreen.IsVisible );
+		Assert.IsNull( LoadingScreen.ShaderStatus );
+		Assert.IsNull( LoadingScreen.BeginShaderUpdate( LoadingScreen.Changes ) );
+		Assert.AreEqual( 1, cleanups );
+		LoadingScreen.IsVisible = true;
+		LoadingScreen.IsVisible = false;
+		Assert.AreEqual( 1, cleanups, "Toggling the screen must not trigger another collection." );
+	}
+
+	[TestMethod]
+	public void OneLoadingScreenCompactsOnlyOnceForTheLastCompletedScene()
+	{
+		var compactions = 0;
+		LoadingScreen.SceneLoaded( _ => Assert.Fail( "A newer scene finished under the same screen." ) );
+		LoadingScreen.SceneLoaded( behindLoadingScreen =>
+		{
+			if ( behindLoadingScreen ) compactions++;
+		} );
+		Assert.AreEqual( 0, compactions );
+
+		LoadingScreen.IsVisible = false;
+		Assert.AreEqual( 1, compactions );
+	}
+
+	[TestMethod]
+	public void ScreenlessSceneRequestsNonblockingCleanupImmediately()
+	{
+		LoadingScreen.IsVisible = false;
+		bool? compact = null;
+		LoadingScreen.SceneLoaded( behindLoadingScreen => compact = behindLoadingScreen );
+		Assert.AreEqual( false, compact );
+	}
+
+	[TestMethod]
+	public void FinishingAShaderCannotCloseTheNextLoad()
+	{
+		var screen = LoadingScreen.Changes;
+		using var job = LoadingScreen.BeginShaderUpdate( screen );
+		LoadingScreen.SceneLoaded( _ => Assert.Fail( "A superseded load must not collect during its replacement." ) );
+		LoadingScreen.IsVisible = false;
+		Task.Run( job.Dispose ).GetAwaiter().GetResult();
+		LoadingScreen.IsVisible = true;
+		MainThread.RunQueues();
+		Assert.IsTrue( LoadingScreen.IsVisible );
+		Assert.IsNull( LoadingScreen.ShaderStatus );
+		Assert.IsNull( LoadingScreen.BeginShaderUpdate( screen ) );
+		Assert.IsTrue( LoadingScreen.CanCompileShaders( LoadingScreen.Changes ) );
+	}
+
 	void NextFrame( bool draw = true )
 	{
 		if ( draw ) BorealisVulkanRenderBackend.MarkRevealRendered( scene );
@@ -50,6 +124,12 @@ public class RevealWhenDrawnTests
 	public void StaysUntilTheFramesAfterTheLoadDrawWithNothingToMake()
 	{
 		var making = true;
+		var cleanups = 0;
+		LoadingScreen.SceneLoaded( behindLoadingScreen =>
+		{
+			Assert.IsTrue( behindLoadingScreen );
+			cleanups++;
+		} );
 		var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => making );
 		for ( int i = 0; i < 6; i++ ) NextFrame();
 		Assert.IsTrue( LoadingScreen.IsVisible, "up while its frames make what they draw" );
@@ -57,10 +137,12 @@ public class RevealWhenDrawnTests
 		making = false;
 		NextFrame();
 		Assert.IsTrue( LoadingScreen.IsVisible, "up for a frame drawn with everything made" );
+		Assert.AreEqual( 0, cleanups );
 
 		NextFrame();
 		Assert.IsFalse( LoadingScreen.IsVisible, "gone at the next frame's start" );
 		Assert.IsTrue( reveal.IsCompletedSuccessfully );
+		Assert.AreEqual( 1, cleanups );
 	}
 
 	/// <summary>

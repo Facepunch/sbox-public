@@ -21,7 +21,6 @@ public sealed class GameRow( string title, string icon, Func<Task<Storage.QueryI
 		if ( games is null ) return;
 
 		Games = games;
-		LoadArt( games );
 	}
 
 	public void MoveToFront( ulong id )
@@ -36,19 +35,5 @@ public sealed class GameRow( string title, string icon, Func<Task<Storage.QueryI
 		if ( Games is null ) return;
 
 		Games = Games.Where( x => x.Id != id ).ToArray();
-	}
-
-	/// <summary>
-	/// The rows' art, by url - held, or textures only being held weakly, it'd be gone again before a shelf's opened
-	/// </summary>
-	static readonly Dictionary<string, Texture> Art = new();
-
-	static void LoadArt( IEnumerable<Storage.QueryItem> games )
-	{
-		foreach ( var url in games.Select( x => x.Thumbnail ).Where( x => x is not null ) )
-		{
-			if ( !Art.ContainsKey( url ) )
-				Art[url] = Texture.Load( url, false );
-		}
 	}
 }

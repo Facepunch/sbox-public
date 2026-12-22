@@ -28,6 +28,8 @@ public class LanguageResourceTests
 		};
 		using var scope = new GlobalContext.GlobalContextScope( context );
 		var previousLanguage = Application.LanguageCode;
+		var previousSuppression = FileWatch.SuppressWatchers;
+		FileWatch.SuppressWatchers = 0;
 		var legacy = new MemoryFileSystem();
 		context.Language = new LanguageContainer();
 		context.Language.FileSystem.Mount( legacy );
@@ -86,6 +88,7 @@ public class LanguageResourceTests
 			files.Dispose();
 			legacy.Dispose();
 			Application.LanguageCode = previousLanguage;
+			FileWatch.SuppressWatchers = previousSuppression;
 		}
 
 		void WriteCompiled( string json )
@@ -97,9 +100,9 @@ public class LanguageResourceTests
 
 		void RefreshFile()
 		{
+			// This tests resource reloads, independently of other watchers resetting the shared debounce timer.
 			files.AddChangedFile( path );
-			FileWatch.TimeSinceLastChange = 1;
-			FileWatch.Tick();
+			FileWatch.DispatchChanges();
 			context.Language.Tick();
 		}
 	}

@@ -26,7 +26,7 @@ public readonly record struct BuilderPlane( Vector3 Origin, Vector3 Right, Vecto
 
 	float SnapAxis( float value, float grid, float min, float max )
 	{
-		var snapped = BuilderPlacement.Snap( value, grid );
+		var snapped = value.SnapToGrid( grid );
 		if ( !HasFace ) return snapped;
 
 		var middle = (min + max) * 0.5f;
@@ -64,7 +64,28 @@ public static class BuilderPlacement
 
 	public static int ClampGrid( int grid ) => Math.Clamp( grid / GridStep * GridStep, MinGrid, MaxGrid );
 
-	public static float Snap( float value, float grid ) => grid * MathF.Round( value / grid );
+	internal static float MinStep( float grid ) => grid > 0 ? grid : MinGrid;
+
+	internal static Vector2 KeepOpen( in BuilderPlane plane, Vector2 start, Vector2 corner, Vector2 aim, float grid )
+	{
+		var face = plane.FaceMax - plane.FaceMin;
+		return new( KeepOpen( start.x, corner.x, aim.x, grid, face.x ), KeepOpen( start.y, corner.y, aim.y, grid, face.y ) );
+	}
+
+	static float KeepOpen( float start, float corner, float aim, float grid, float face )
+	{
+		const float tolerance = 0.01f;
+		var cell = MinStep( grid );
+		var step = face > 0 ? Math.Clamp( face * 0.5f, BuilderShapeKey.MinSize, cell ) : cell;
+		if ( MathF.Abs( corner - start ) >= step - tolerance ) return corner;
+
+		var side = aim < start ? -step : step;
+		var open = start + side;
+		if ( grid <= 0 || step < cell ) return open;
+
+		open = open.SnapToGrid( grid );
+		return MathF.Abs( open - start ) >= step - tolerance ? open : open + side;
+	}
 
 	/// <summary>
 	/// The corner of a footprint from <paramref name="start"/> towards <paramref name="aim"/> whose sides keep the
@@ -78,7 +99,7 @@ public static class BuilderPlacement
 		var delta = aim - start;
 		var scale = MathF.Max( MathF.Abs( delta.x ) / ratio.x, MathF.Abs( delta.y ) / ratio.y );
 		var shortest = MathF.Min( ratio.x, ratio.y );
-		if ( grid > 0 ) scale = MathF.Max( grid, Snap( scale * shortest, grid ) ) / shortest;
+		scale = MathF.Max( MinStep( grid ), grid > 0 ? (scale * shortest).SnapToGrid( grid ) : scale * shortest ) / shortest;
 
 		var side = ratio * scale;
 		return start + new Vector2( delta.x < 0 ? -side.x : side.x, delta.y < 0 ? -side.y : side.y );
@@ -317,26 +338,66 @@ public static class BuilderPlacement
 	}
 
 	/// <summary>
-	/// How far along <paramref name="normal"/> from <paramref name="origin"/> the aim ray passes closest, which is the
-	/// height the player is pointing at. False when looking straight along the normal, or the point is behind or out of reach.
+	/// The height off the footprint from <paramref name="a"/> to <paramref name="b"/> that the aim ray points at. False when
+	/// looking straight away from it, or it's behind or out of reach.
 	/// </summary>
-	public static bool TryGetHeight( Vector3 origin, Vector3 normal, Ray ray, out float height )
+	public static bool TryGetHeight( in BuilderPlane plane, Vector2 a, Vector2 b, Ray ray, out float height )
 	{
+		const float flat = 0.01f;
 		height = 0;
 
-		var along = Vector3.Dot( normal, ray.Forward );
-		var denominator = 1f - along * along;
-		if ( denominator < 0.001f ) return false;
+		var eye = plane.ToPlane( ray.Position ) - (a + b) * 0.5f;
+		var direction = new Vector2( Vector3.Dot( ray.Forward, plane.Right ), Vector3.Dot( ray.Forward, plane.Forward ) );
+		var width = MathF.Abs( a.x - b.x ) * 0.5f;
+		var depth = MathF.Abs( a.y - b.y ) * 0.5f;
 
-		var toOrigin = origin - ray.Position;
-		var d = Vector3.Dot( normal, toOrigin );
-		var e = Vector3.Dot( ray.Forward, toOrigin );
+		var heading = direction.Normal;
+		var miss = MathF.Abs( eye.x * heading.y - eye.y * heading.x ) - MathF.Abs( heading.y ) * width - MathF.Abs( heading.x ) * depth;
+		var margin = MathF.Max( miss, 0 ) * 2 + flat;
 
-		var distance = (e - along * d) / denominator;
-		if ( distance < 0 || distance > Reach ) return false;
+		var enter = -Reach;
+		var exit = Reach;
+		if ( !ClipAxis( eye.x, direction.x, width + margin, ref enter, ref exit ) ) return false;
+		if ( !ClipAxis( eye.y, direction.y, depth + margin, ref enter, ref exit ) ) return false;
+		if ( exit < 0 ) return false;
 
-		height = (along * e - d) / denominator;
+		var eyeHeight = Vector3.Dot( ray.Position - plane.Origin, plane.Normal );
+		var climb = Vector3.Dot( ray.Forward, plane.Normal );
+		var side = eyeHeight < 0 ? -1f : 1f;
+		eyeHeight *= side;
+		climb *= side;
+
+		if ( climb >= 0 )
+		{
+			var inside = MathF.Abs( eye.x ) <= width && MathF.Abs( eye.y ) <= depth;
+			var middle = (inside ? exit : enter + exit) * 0.5f;
+			if ( middle < 0 || direction.LengthSquared < 0.001f ) return false;
+
+			height = eyeHeight + climb * middle;
+		}
+		else
+		{
+			var near = eyeHeight + climb * MathF.Max( enter, 0 );
+			var far = eyeHeight + climb * exit;
+
+			if ( far > 0 ) height = far;
+			else if ( near < 0 ) height = near;
+			else height = enter > 0 && near + far < 0 ? -flat : flat;
+		}
+
+		height *= side;
 		return float.IsFinite( height );
+	}
+
+	static bool ClipAxis( float start, float direction, float extent, ref float enter, ref float exit )
+	{
+		if ( MathF.Abs( direction ) < 0.0001f ) return MathF.Abs( start ) <= extent;
+
+		var middle = -start / direction;
+		var reach = extent / MathF.Abs( direction );
+		enter = MathF.Max( enter, middle - reach );
+		exit = MathF.Min( exit, middle + reach );
+		return enter <= exit;
 	}
 
 	/// <summary>

@@ -43,7 +43,7 @@ sealed partial class ScenePhysics2dSystem : GameObjectSystem<ScenePhysics2dSyste
 
 		using var _ = PerformanceStats.Timings.Physics.Scope();
 
-		IScenePhysicsEvents.Post( x => x.PrePhysicsStep() );
+		Scene.RunEvent<IScenePhysicsEvents>( static x => x.PrePhysicsStep() );
 
 		if ( !world.IsValid() )
 			return;
@@ -68,7 +68,7 @@ sealed partial class ScenePhysics2dSystem : GameObjectSystem<ScenePhysics2dSyste
 			rb.UpdateTransformFromBody();
 		}
 
-		IScenePhysicsEvents.Post( x => x.PostPhysicsStep() );
+		IScenePhysicsEvents.PostStep( Scene );
 	}
 
 	void UpdateKeyframeTransforms()

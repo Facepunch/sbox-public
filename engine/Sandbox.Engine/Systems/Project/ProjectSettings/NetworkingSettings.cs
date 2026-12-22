@@ -42,9 +42,9 @@ public class NetworkingSettings : ConfigData
 	public bool ClientsCanDestroyObjects { get; set; } = true;
 
 	/// <summary>
-	/// The frequency at which the network system will send updates to clients. Higher is better but
-	/// you probably want to stay in the 10-60 range.
+	/// No longer does anything. The server sets the rate with the <c>net_update_rate</c> convar.
 	/// </summary>
-	public float UpdateRate { get; set; } = 60;
+	[Hide, Obsolete( "The server sets the rate with the net_update_rate convar" )]
+	public float UpdateRate { get; set; } = 30;
 
 }

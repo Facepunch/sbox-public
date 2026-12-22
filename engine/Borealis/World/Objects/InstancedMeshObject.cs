@@ -81,6 +81,21 @@ public sealed class InstancedMeshObject : RenderObject
 	} = true;
 
 	/// <summary>
+	/// Fades its placements out with horizontal distance from the camera and culls them past its end (<see cref="DistanceFade"/>):
+	/// none by default. A change is a draw change.
+	/// </summary>
+	public DistanceFade Fade
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			DrawChanged();
+		}
+	}
+
+	/// <summary>
 	/// Replace every placement, copying them. <paramref name="tints"/> is a colour per placement (alpha ignored), or empty for none.
 	/// </summary>
 	public void SetInstances( ReadOnlySpan<Transform> transforms, ReadOnlySpan<Color> tints )

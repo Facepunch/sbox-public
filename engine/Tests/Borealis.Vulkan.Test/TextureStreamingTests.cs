@@ -2,7 +2,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using System.IO;
 using System.Threading;
@@ -152,6 +152,37 @@ public class TextureStreamingTests : GpuTest
 		SettleImage( backend, texture, Math.Max( texture.Width >> stream.TailTop, 1 ) );
 		Assert.AreEqual( Math.Max( texture.Width >> stream.TailTop, 1 ), Device.InfoOf( texture.Handle ).Width );
 		Device.WaitIdle();
+	}
+
+	[TestMethod]
+	public void PackageTexturePromotesFromItsOwnArchive()
+	{
+		var paths = StreamingTextures( 2 );
+		if ( paths.Count < 2 ) Missing.Content( "Need two streaming textures" );
+		var game = ContentFiles.FindGame();
+		var bytes = game.TryRead( paths[1] );
+		var archive = VpkFileTests.Write( [(paths[0] + "_c", bytes, 32)] );
+		using var package = Borealis.Source2.Resources.VpkFile.Open( "test.vpk", _ => new MemoryStream( archive, writable: false ) );
+		using var backend = new BackendDevice( Device, game ) { StreamTextures = true };
+		var content = new ContentFiles();
+		content.AddPackage( package );
+		using var texture = backend.ReadTexture( content, paths[0] );
+		var full = TextureStreamer.ReadMips( game, paths[1], 0 );
+		try
+		{
+			Assert.IsTrue( texture.Stream.ResidentTop > 0 );
+			for ( int frame = 0; frame < 200 && texture.Stream.ResidentTop > 0; frame++ )
+			{
+				backend.AskTexture( texture, int.MaxValue );
+				backend.BeginFrame();
+				Thread.Sleep( 5 );
+			}
+
+			Assert.AreEqual( 0, texture.Stream.ResidentTop );
+			Assert.AreEqual( full.ContentHash( 0 ), texture.Stream.ResidentHash );
+			SettleImage( backend, texture, full.Width );
+		}
+		finally { full.Release(); }
 	}
 
 	/// <summary>Frames until a swapped-in image is the texture's (a swap waits for others to join it, <see cref="Device.ReplaceAfterFrames"/>).</summary>
@@ -916,6 +947,7 @@ public class TextureStreamingTests : GpuTest
 
 			Assert.IsTrue( backend.Streamer.ReadFailures > failures, "the build failed" );
 			for ( int frame = 0; frame < 4; frame++ ) backend.BeginFrame();
+			Assert.AreEqual( failures + 1, backend.Streamer.ReadFailures, "no retries of the same damaged mips" );
 			Assert.AreEqual( top, stream.ResidentTop, "it keeps the mips it holds" );
 			Assert.AreEqual( width, Device.InfoOf( texture.Handle ).Width, "and the image it has" );
 			Assert.IsNull( stream.Building );
@@ -1592,8 +1624,12 @@ public class TextureStreamingTests : GpuTest
 
 			// A copy of the live image waiting, then the cap back
 			Device.ReplaceAfterFrames = 100000;
-			var copy = Device.Relocate( texture.Handle, texture.Layout );
+			// Relocate can decline a move when no existing block has space. Make the copy
+			// explicitly so the pending swap is tested with dedicated images too.
+			var info = Device.InfoOf( texture.Handle );
+			var copy = Device.CreateTexture( info );
 			Assert.IsTrue( copy.IsValid );
+			Device.CopyMips( texture.Handle, texture.Layout, 0, copy, 0, info.Mips );
 			texture.Swap( copy );
 			Assert.IsTrue( Device.IsReplacing( texture.Handle ) );
 			backend.TextureMaxSide = capped;

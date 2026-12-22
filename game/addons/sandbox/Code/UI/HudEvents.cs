@@ -1,6 +1,6 @@
 /// <summary>
 /// The pieces of the HUD that can be hidden independently. Flags, so a listener can hide several at
-/// once; <see cref="All"/> hides everything, which is what the camera weapon and freecam do.
+/// once; <see cref="All"/> hides everything, which is what the camera weapon and Photo Mode do.
 /// </summary>
 [Flags]
 public enum HudElement
@@ -58,8 +58,9 @@ public enum HudElement
 	Notices = 1 << 9,
 
 	/// <summary>
-	/// Who is talking.
+	/// Former Sandbox list of who is talking. The platform now shows it.
 	/// </summary>
+	[Obsolete( "The platform shows who is talking." )]
 	Voices = 1 << 10,
 
 	/// <summary>
@@ -94,7 +95,7 @@ public enum HudElement
 /// whenever a HUD panel wants to know if it may draw. Implement this on an addon component and add
 /// the elements you want off screen: <c>hidden |= HudElement.Inventory | HudElement.Ammo</c> during a
 /// build phase, or <c>hidden = HudElement.All</c> for a cutscene. Anything nobody hides stays visible.
-/// <see cref="Player.WantsHideHud"/> (the camera weapon, freecam) hides everything through this same event.
+/// <see cref="Player.WantsHideHud"/> (the camera weapon, Photo Mode) hides everything through this same event.
 /// </summary>
 public interface IHudEvents : ISceneEvent<IHudEvents>
 {

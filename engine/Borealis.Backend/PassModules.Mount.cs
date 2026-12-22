@@ -2,17 +2,20 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
+using Borealis.ShaderRuntime;
 
 namespace Borealis.Backend;
 
 public sealed partial class PassModules
 {
+	int mounting;
+
 	/// <summary>What <see cref="CompileMounted(string, IEnumerable{string})"/> did with a package's shaders.</summary>
 	public sealed record MountedShaders( int Files, int Modules, int Stages, int Failed, int NoModule, TimeSpan Elapsed );
 
-	/// <summary>The most stages a mount starts: past it, the rest compile when they first draw.</summary>
+	/// <summary>Upper bound on legacy conversions per mount. Unprepared variants report a content error on draw.</summary>
 	public static int MaxMountStages { get; set; } = 512;
 
 	/// <summary>The most feature combinations of one shader a mount starts, the ones most of the package's materials use first.</summary>
@@ -22,15 +25,16 @@ public sealed partial class PassModules
 	const int MaxMountMaterials = 4096;
 
 	/// <summary>
-	/// Queues stages for outdated package shaders using feature combinations from the package's materials. Map packages
-	/// also request static world geometry variants. Draws take priority and can promote queued work. The task completes
-	/// when the selected stages finish or fail.
+	/// Prepares package stages for authoring tests. The game uses the overload with a loading-screen
+	/// predicate. Only pre-Borealis Source 2 shaders without cached SPIR-V can require compilation.
 	/// </summary>
-	public Task<MountedShaders> CompileMounted( string package, IEnumerable<string> files )
+	public Task<MountedShaders> CompileMounted( string package, IEnumerable<string> files ) => CompileMounted( package, files, loading: null );
+
+	internal Task<MountedShaders> CompileMounted( string package, IEnumerable<string> files, Func<bool> loading, Func<IDisposable> beginCompile = null )
 	{
 		var all = files.ToList();
 		var materials = all.Where( IsMaterial ).Take( MaxMountMaterials ).ToList();
-		return CompileMounted( package, all.Where( f => !IsMaterial( f ) && !IsMap( f ) ).ToList(), () => ReadMaterials( materials ), world: all.Any( IsMap ) );
+		return CompileMounted( package, all.Where( f => !IsMaterial( f ) && !IsMap( f ) ).ToList(), () => ReadMaterials( materials ), world: all.Any( IsMap ), loading: loading, beginCompile: beginCompile );
 	}
 
 	static bool IsMaterial( string file ) => file.EndsWith( ".vmat_c", StringComparison.OrdinalIgnoreCase );
@@ -59,18 +63,33 @@ public sealed partial class PassModules
 	/// <see cref="CompileMounted(string, IEnumerable{string})"/> with the package's materials given (read on the worker, by
 	/// <paramref name="materials"/>); <paramref name="world"/> when it's a map's package.
 	/// </summary>
-	internal Task<MountedShaders> CompileMounted( string package, IReadOnlyList<string> compiledFiles, Func<IEnumerable<MaterialFile>> materials, bool world = false )
+	internal async Task<MountedShaders> CompileMounted( string package, IReadOnlyList<string> compiledFiles, Func<IEnumerable<MaterialFile>> materials, bool world = false, Func<bool> loading = null, Func<IDisposable> beginCompile = null )
 	{
-		var start = System.Diagnostics.Stopwatch.GetTimestamp();
-		var generation = FilesGeneration;
-		return Task.Run( async () =>
+		if ( UseOffline && loading?.Invoke() != true ) return new MountedShaders( compiledFiles.Count, 0, 0, 0, 0, TimeSpan.Zero );
+		System.Threading.Interlocked.Increment( ref mounting );
+		try
 		{
+			return await Task.Run( Prepare ).ConfigureAwait( false );
+		}
+		finally
+		{
+			System.Threading.Interlocked.Decrement( ref mounting );
+		}
+
+		async Task<MountedShaders> Prepare()
+		{
+			Slang.Native.SlangWorkers.Client.Value = new( BeginLoad: beginCompile );
+			var start = System.Diagnostics.Stopwatch.GetTimestamp();
+			var generation = FilesGeneration;
 			var used = new Dictionary<string, List<MaterialFile>>( StringComparer.OrdinalIgnoreCase );
-			foreach ( var material in materials?.Invoke() ?? [] )
+			void ReadFeatures()
 			{
-				var stem = Stem( material.Shader );
-				if ( !used.TryGetValue( stem, out var list ) ) used[stem] = list = [];
-				list.Add( material );
+				foreach ( var material in materials?.Invoke() ?? [] )
+				{
+					var stem = Stem( material.Shader );
+					if ( !used.TryGetValue( stem, out var list ) ) used[stem] = list = [];
+					list.Add( material );
+				}
 			}
 
 			var planned = new List<(int Rank, int Set, PassModule Module, string Shader, StageKind Kind, Dictionary<string, int> Values)>();
@@ -81,21 +100,33 @@ public sealed partial class PassModules
 				ShaderFile shader;
 				try
 				{
-					shader = ShaderFile.LoadOutdated( file );
+					if ( UseOffline && loading?.Invoke() != true ) break;
+					if ( UseOffline && PrecompiledShaderArchive.IsCompiled( file ) )
+					{
+						GameShaderArchives.Load( file, PrecompiledShaderArchive.Load, () => Path.GetDirectoryName( Core ) );
+						continue;
+					}
+					shader = global::Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file );
 				}
-				catch ( Exception e ) when ( e is InvalidDataException or IOException or EndOfStreamException )
+				catch ( Exception e ) when ( e is InvalidDataException or IOException or ShaderVersionException or ShaderCompileException or UnauthorizedAccessException )
 				{
+					Error?.Invoke( $"{package}: cannot prepare {file}: {e.Message}" );
 					continue;
 				}
 
 				if ( shader.Outdated is null ) continue;
+				if ( UseOffline && GameShaderArchives.IsShippedMount( Path.GetDirectoryName( Core ), file ) )
+				{
+					Error?.Invoke( $"{file}: {shader.Outdated}. Rebuild the shipped mount with build-mount." );
+					continue;
+				}
 				if ( EmbeddedModule( shader ) is not { } module )
 				{
 					noModule++;
 					continue;
 				}
 
-				modules++;
+				if ( modules++ == 0 ) ReadFeatures();
 				// A shader no material names is compiled at its features' first values, after every combination a material uses
 				var materialsOf = used.GetValueOrDefault( Stem( file ) );
 				var sets = FeatureSets( shader, materialsOf );
@@ -121,7 +152,8 @@ public sealed partial class PassModules
 			foreach ( var (_, _, module, shader, kind, values) in planned.OrderBy( Order ).Take( MaxMountStages ) )
 			{
 				var key = StageKey( module, kind, values );
-				if ( StartForMount( module, kind, values, leads: world ) is { } task ) started.Add( (module, shader, key, task) );
+				if ( UseOffline && loading?.Invoke() != true ) break;
+				if ( StartForMount( module, kind, values, leads: world, loading: loading ) is { } task ) started.Add( (module, shader, key, task) );
 			}
 
 			var failedStages = 0;
@@ -148,7 +180,7 @@ public sealed partial class PassModules
 			}
 
 			return new MountedShaders( compiledFiles.Count, modules, started.Count, failedStages, noModule, System.Diagnostics.Stopwatch.GetElapsedTime( start ) );
-		} );
+		}
 	}
 
 	/// <summary>Prioritizes stages used by package materials, then sorts by mode and feature-set popularity.</summary>

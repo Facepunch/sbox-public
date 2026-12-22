@@ -39,7 +39,7 @@ public partial class TerrainEditorTool : EditorTool
 		if ( !selectedTerrain.IsValid() )
 		{
 			Selection.Clear();
-			var first = Scene.GetAllComponents<Terrain>().FirstOrDefault();
+			var first = Scene.Get<Terrain>();
 			if ( first.IsValid() ) Selection.Add( first.GameObject );
 		}
 
@@ -262,7 +262,7 @@ public partial class TerrainEditorTool : EditorTool
 		var sections = (int)(MathF.Sqrt( size ) * 5.0f).Clamp( 16, 64 );
 		var length = MathX.LerpTo( 25f * 0.75f, 25f * 2f, BrushSettings.Opacity );
 
-		var rotRad = -BrushSettings.Rotation * MathF.PI / 180f;
+		var rotRad = -BrushSettings.Rotation.DegreeToRadian();
 		var tickDir = new Vector3( 0, MathF.Cos( rotRad ), MathF.Sin( rotRad ) );
 
 		using ( Gizmo.Scope( "TerrainSimpleBrush", worldPos, Rotation.LookAt( tx.Rotation.Up ) ) )

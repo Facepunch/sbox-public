@@ -153,8 +153,7 @@ public class EnvmapSchedulerTests
 
 	/// <summary>
 	/// What counts as seen is what the window shows (<see cref="BorealisVulkanRenderBackend.ShownCamera"/>): with the main camera
-	/// disabled, the active camera with the highest priority, not <see cref="Scene.Camera"/>, which still names the disabled
-	/// one. Before, probes were picked for a camera nobody saw through.
+	/// disabled, the other active camera.
 	/// </summary>
 	[TestMethod]
 	public void ProbesAreSeenThroughTheShownCamera()
@@ -168,7 +167,6 @@ public class EnvmapSchedulerTests
 		var other = scene.CreateObject().Components.Create<CameraComponent>();
 		other.FieldOfView = 90;
 		other.CustomSize = new Vector2( 800, 600 );
-		other.Priority = 1000;
 		other.WorldRotation = Rotation.FromYaw( 180 );
 
 		var behindMain = Probe( scene, new Vector3( -2000, 0, 0 ) );

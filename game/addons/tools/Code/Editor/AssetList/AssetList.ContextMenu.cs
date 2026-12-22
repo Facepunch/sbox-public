@@ -311,7 +311,7 @@ public partial class AssetList
 		}
 
 		var absolutePath = entry.AbsolutePath;
-		var relativePath = asset?.RelativePath ?? System.IO.Path.GetRelativePath( Project.Current.GetAssetsPath(), absolutePath ).Replace( '\\', '/' ).ToLower();
+		var relativePath = asset?.RelativePath ?? System.IO.Path.GetRelativePath( Project.Current.GetAssetsPath(), absolutePath ).NormalizeFilename( false );
 
 		if ( asset is null || !asset.IsProcedural )
 		{
@@ -361,7 +361,7 @@ public partial class AssetList
 			var session = SceneEditorSession.Active;
 			if ( session?.Scene is not null && !Game.IsPlaying )
 			{
-				e.Menu.AddOption( "Create Scene Mesh", "polyline", () => CreateSceneMesh( session, meshes[0] ) );
+				e.Menu.AddOption( "Create Scene Mesh", "polyline", () => ShowSceneMeshImport( session, meshes[0] ) );
 			}
 
 			e.Menu.AddOption( "Create Model", "open_in_new", () => _ = new CreateModelFromMeshDialog( meshes ) );
@@ -374,13 +374,50 @@ public partial class AssetList
 		}
 	}
 
-	private static void CreateSceneMesh( SceneEditorSession session, Asset asset )
+	private static void ShowSceneMeshImport( SceneEditorSession session, Asset asset )
+	{
+		var options = new CreateModelFromMeshDialog.ImportOptions();
+		var dialog = new Dialog();
+		dialog.Window.Title = "Create Scene Mesh";
+		dialog.Window.Size = new( 400, 150 );
+		dialog.Layout = Layout.Column();
+		dialog.Layout.Margin = 16;
+
+		var sheet = new ControlSheet();
+		sheet.AddProperty( options, x => x.Units );
+		sheet.AddProperty( options, x => x.ImportScale );
+		dialog.Layout.Add( sheet );
+		dialog.Layout.AddStretchCell();
+
+		var row = dialog.Layout.AddRow();
+		row.Spacing = 8;
+		row.AddStretchCell();
+		row.Add( new Button( "Cancel", "close" ) { Clicked = dialog.Close } );
+		row.Add( new Button.Primary( "Create", "add" )
+		{
+			Clicked = () =>
+			{
+				dialog.Close();
+				if ( session == SceneEditorSession.Active && session.Scene.IsValid() && !Game.IsPlaying )
+					CreateSceneMesh( session, asset, options.ImportScale );
+			}
+		} );
+		dialog.Show();
+	}
+
+	private static void CreateSceneMesh( SceneEditorSession session, Asset asset, float scale )
 	{
 		var mesh = EditorUtility.CreatePolygonMeshFromMeshFile( asset.AbsolutePath );
 		if ( mesh is null )
 		{
 			Log.Warning( $"Could not import polygons from {asset.RelativePath}" );
 			return;
+		}
+
+		if ( scale > 0 && !scale.AlmostEqual( 1.0f ) )
+		{
+			mesh.Scale( scale );
+			mesh.ComputeFaceTextureParametersFromCoordinates();
 		}
 
 		using var sceneScope = session.Scene.Push();
@@ -709,8 +746,7 @@ public partial class AssetList
 		var location = new DiskLocation( e.Target );
 		if ( location.Type is LocalAssetBrowser.LocationType.Assets or LocalAssetBrowser.LocationType.Code or LocalAssetBrowser.LocationType.Localization )
 		{
-			var menu = e.Menu.AddMenu( "New", "note_add" );
-			CreateAsset.AddOptions( menu, location );
+			CreateAsset.AddMenu( e.Menu, location, e.Menu.Close );
 			e.Menu.AddSeparator();
 		}
 	}

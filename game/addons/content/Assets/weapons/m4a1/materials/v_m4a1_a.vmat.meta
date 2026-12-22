@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/m4a1/materials/v_m4a1_a.vmat"
       }
     }
   }

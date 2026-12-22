@@ -19,7 +19,6 @@
                 <label class="stat">#ui.scoreboard.kills</label>
                 <label class="stat">#ui.scoreboard.deaths</label>
                 <label class="stat">#ui.scoreboard.ping</label>
-                <div class="mute-column"></div>
             </div>
 
             <div class="rows">
@@ -61,11 +60,22 @@
 		    Input.Clear( "Score" );
 	    }
 
-	    SetClass( "visible", Input.Down( "Score" ) && Hud.IsVisible( HudElement.Scoreboard ) );
+	    var visible = Input.Down( "Score" ) && Hud.IsVisible( HudElement.Scoreboard );
+
+	    // A player card opened from a row goes away with the scoreboard
+	    if ( _visible && !visible )
+	    {
+		    Game.Overlay.ClosePlayerCard();
+	    }
+
+	    _visible = visible;
+	    SetClass( "visible", visible );
     }
 
+    bool _visible;
+
     /// <summary>
-    /// update every second
+    /// Update every second while it's open. Hidden it stays the same, so opening it always rebuilds it.
     /// </summary>
-    protected override int BuildHash() => System.HashCode.Combine( RealTime.Now.CeilToInt(), HostName, _mapTitle );
+    protected override int BuildHash() => _visible ? System.HashCode.Combine( RealTime.Now.CeilToInt(), HostName, _mapTitle ) : 0;
 }

@@ -142,10 +142,7 @@ public class SpeechLayer : BaseNpcLayer
 			_remainingSounds[sound] = remaining;
 		}
 
-		if ( remaining.Count == 0 )
-			return null;
-
-		return remaining[Game.Random.Int( 0, remaining.Count - 1 )];
+		return Game.Random.FromList( remaining );
 	}
 
 	private static float GetSoundDuration( SoundFile soundFile, float fallback )

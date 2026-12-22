@@ -15,24 +15,12 @@
 
 @code
 {
-    /// <summary>
-    /// How tall the feed is on screen in screen pixels, zero when it's empty. The voice list and notices stack above it.
-    /// </summary>
-    public static float Height { get; private set; }
-
     public override void Tick()
     {
         base.Tick();
 
         Style.Right = Hud.MarginLength;
         Style.Bottom = Length.Pixels( Hud.VitalsTop * ScaleFromScreen );
-        Height = Hud.IsVisible( HudElement.Pickups ) && VisibleNotices().Any() ? Box.Rect.Height : 0;
-    }
-
-    public override void OnDeleted()
-    {
-        base.OnDeleted();
-        Height = 0;
     }
 
     IEnumerable<PlayerInventory.PickupNotice> VisibleNotices()

@@ -168,7 +168,13 @@ public sealed class NavMeshAgent : Component
 	public Vector3? TargetPosition => agentInternal?.RawState is { Status: not (Nav.AgentStatus.Free or Nav.AgentStatus.Idle or Nav.AgentStatus.Arrived) } state ? (Vector3)state.Target : null;
 	/// <summary>True while the agent follows a route. False once it has arrived, also at the end of a route that stops short of the target.</summary>
 	public bool IsNavigating => agentInternal is { Removed: false } agent && agent.RawState.Status is Nav.AgentStatus.Moving or Nav.AgentStatus.OnLink;
-	public Vector3 WishVelocity => agentInternal is { } agent ? agent.RawState.DesiredVelocity : default;
+	// Asked to move, with the route still to be planned by the next navigation step
+	internal bool IsPathPending => agentInternal is { Removed: false } agent && agent.RawState.Status is Nav.AgentStatus.Pending;
+	public Vector3 WishVelocity => IsProxy ? NetworkedWishVelocity : agentInternal is { } agent ? agent.RawState.DesiredVelocity : default;
+
+	// Only the owner moves the agent, so proxies read its velocities from here
+	[Sync, QuantizedSync] private Vector3 NetworkedVelocity { get; set; }
+	[Sync, QuantizedSync] private Vector3 NetworkedWishVelocity { get; set; }
 
 	// For an agent its owner moves: the wish steered round neighbours and walls, at the agent's own acceleration and turn rate
 	internal Vector3 SteeredVelocity => agentInternal is { } agent ? agent.RawState.SteeredVelocity : default;
@@ -178,7 +184,7 @@ public sealed class NavMeshAgent : Component
 
 	public Vector3 Velocity
 	{
-		get => agentInternal is { } agent ? agent.RawState.Velocity : default;
+		get => IsProxy ? NetworkedVelocity : agentInternal is { } agent ? agent.RawState.Velocity : default;
 		set => agentInternal?.SetVelocity( value );
 	}
 
@@ -212,6 +218,13 @@ public sealed class NavMeshAgent : Component
 		agentInternal?.Owner.Remove( agentInternal );
 		agentInternal = null;
 		CurrentLinkTraversal = null;
+
+		// The owner's agent no longer moves, so neither should its proxies
+		if ( !IsProxy )
+		{
+			NetworkedVelocity = default;
+			NetworkedWishVelocity = default;
+		}
 	}
 
 	// The engine takes any size, speed and separation, the library refuses what it cannot work with:
@@ -370,6 +383,12 @@ public sealed class NavMeshAgent : Component
 	protected override void OnFixedUpdate()
 	{
 		if ( agentInternal is null ) return;
+		if ( !IsProxy )
+		{
+			var state = agentInternal.RawState;
+			NetworkedVelocity = state.Velocity;
+			NetworkedWishVelocity = state.DesiredVelocity;
+		}
 		// Game code edits the area and link type collections in place, and costs of areas and link types change without notice
 		if ( !Scene.NavMesh.FilterMatches( capturedFilter, this ) ) UpdateAgentParameters();
 	}

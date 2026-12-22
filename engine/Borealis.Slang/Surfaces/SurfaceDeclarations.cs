@@ -116,7 +116,7 @@ public static partial class SurfaceDeclarations
 		return null;
 	}
 
-	static string ReadInclude( string name, IReadOnlyList<string> searchPaths )
+	internal static string ReadInclude( string name, IReadOnlyList<string> searchPaths )
 	{
 		foreach ( var folder in searchPaths )
 		{

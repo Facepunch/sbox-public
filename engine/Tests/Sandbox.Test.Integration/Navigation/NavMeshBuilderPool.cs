@@ -3,12 +3,20 @@ using Sandbox.Navigation;
 namespace NavigationTests;
 
 /// <summary>
-/// Tile builders own tens of MiB each and a load runs one per core: they must not outlive the navmesh that used them.
+/// Tile builders own tens of MiB each. Limit their concurrency on load and release them with the navmesh.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
 public class NavMeshBuilderPool
 {
+	[TestMethod]
+	public void LoadingDoesNotIncreaseTheTileBudgetOrLimitGameplay()
+	{
+		Assert.AreEqual( 3, NavMesh.TileBudget( 3, loadingGame: true ) );
+		Assert.AreEqual( 8, NavMesh.TileBudget( 31, loadingGame: true ) );
+		Assert.AreEqual( 31, NavMesh.TileBudget( 31, loadingGame: false ) );
+	}
+
 	[TestMethod]
 	public async Task BuildersGoWhenTheNavmeshIsDisposed()
 	{
@@ -23,7 +31,7 @@ public class NavMeshBuilderPool
 	}
 
 	/// <summary>
-	/// A load's builders, one a core, would otherwise stay live through the collection after its loading screen.
+	/// A load's builders would otherwise stay live through the collection after its loading screen.
 	/// </summary>
 	[TestMethod]
 	public async Task ALoadsBuildersGoWhenItsScreenGoes()

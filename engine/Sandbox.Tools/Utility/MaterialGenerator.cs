@@ -35,7 +35,7 @@ internal static class MaterialGenerator
 		if ( AssetSystem.CoreModuleOf( shaderPath ) is { } module ) return ModuleSuffixMap( module );
 
 		var shader = Shader.Load( shaderPath );
-		if ( shader is null || !shader.IsValid )
+		if ( !shader.IsValid() )
 		{
 			Log.Warning( $"Material Generator: couldn't load shader {shaderPath}" );
 			return null;
@@ -154,6 +154,43 @@ internal static class MaterialGenerator
 					BySuffix = new Dictionary<string, Asset>( StringComparer.OrdinalIgnoreCase ),
 				};
 
+				byKey[key] = set;
+				result.Add( set );
+			}
+
+			set.BySuffix.TryAdd( suffix, asset );
+		}
+
+		return result;
+	}
+
+	/// <summary>
+	/// The texture sets among <paramref name="images"/> (picked files rather than a folder's): grouped by directory and base
+	/// name, as <see cref="DiscoverTextureSets"/> groups them. Images without a known suffix are left out.
+	/// </summary>
+	internal static List<TextureSet> SetsOf( IEnumerable<Asset> images, IEnumerable<string> suffixes )
+	{
+		var ordered = suffixes
+			.Where( x => !string.IsNullOrWhiteSpace( x ) )
+			.Distinct( StringComparer.OrdinalIgnoreCase )
+			.OrderByDescending( x => x.Length )
+			.ToArray();
+
+		var result = new List<TextureSet>();
+		var byKey = new Dictionary<(string Directory, string BaseName), TextureSet>();
+		foreach ( var asset in images.Where( x => x is not null && IsImage( x ) ) )
+		{
+			if ( !TrySplitSuffix( Path.GetFileNameWithoutExtension( asset.AbsolutePath ), ordered, out var baseName, out var suffix ) ) continue;
+
+			var key = (Path.GetDirectoryName( asset.AbsolutePath.NormalizeFilename( false ) ), baseName.ToLowerInvariant());
+			if ( !byKey.TryGetValue( key, out var set ) )
+			{
+				set = new TextureSet
+				{
+					Directory = Path.GetDirectoryName( asset.AbsolutePath ).NormalizeFilename( false, false ),
+					BaseName = baseName,
+					BySuffix = new Dictionary<string, Asset>( StringComparer.OrdinalIgnoreCase ),
+				};
 				byKey[key] = set;
 				result.Add( set );
 			}

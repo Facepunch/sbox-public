@@ -64,6 +64,17 @@
 				]
 			},
 			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = ""
+						mass_override = 55.0
+					},
+				]
+			},
+			{
 				_class = "RenderMeshList"
 				children = 
 				[

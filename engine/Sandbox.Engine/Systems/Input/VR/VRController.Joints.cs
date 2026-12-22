@@ -1,20 +1,14 @@
-﻿using Facepunch.XR;
-
-namespace Sandbox.VR;
+﻿namespace Sandbox.VR;
 
 partial record VRController
 {
 	class JointDataContainer
 	{
-		public InputPoseHandState Pose;
+		public readonly Transform[] Joints = Enumerable.Repeat( Transform.Zero, Enum.GetValues<VRHandJoint>().Length ).ToArray();
 
 		private readonly VRHandJointData[] _jointData = new VRHandJointData[Enum.GetValues<VRHandJoint>().Length];
 
-		internal Transform GetBoneTransform( VRHandJoint joint )
-		{
-			var index = (int)joint;
-			return Pose[index].pose.GetTransform();
-		}
+		internal Transform GetBoneTransform( VRHandJoint joint ) => Joints[(int)joint];
 
 		public VRHandJointData[] GetJoints()
 		{
@@ -71,7 +65,7 @@ partial record VRController
 
 		if ( isCurl )
 		{
-			return VRSystem.GetFingerCurl( _trackedDevice.InputSource, value );
+			return VRSystem.GetFingerCurl( _handJoints.Joints, value );
 		}
 
 		return 0;

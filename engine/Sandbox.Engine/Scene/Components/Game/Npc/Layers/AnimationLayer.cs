@@ -45,7 +45,6 @@ public partial class AnimationLayer : BaseNpcLayer
 	[Property]
 	public float FootstepVolume { get; set; } = 1f;
 
-	private TimeSince _timeSinceStep;
 
 	// The persistent look target, host only. The position tracks the object's eyes while there is one.
 	private Vector3? LookTarget { get; set; }
@@ -130,12 +129,10 @@ public partial class AnimationLayer : BaseNpcLayer
 	private void OnFootstepEvent( SceneModel.FootstepEvent e )
 	{
 		if ( !EnableFootstepSounds ) return;
-		if ( _timeSinceStep < 0.2f ) return;
 
 		var volume = e.Volume * MoveVelocity.Length.Remap( 0, 400, 0, 1 );
 		if ( volume <= 0.1f ) return;
 
-		_timeSinceStep = 0;
 		PlayFootstepSound( e.Transform.Position, volume, e.FootId );
 	}
 
@@ -253,7 +250,7 @@ public partial class AnimationLayer : BaseNpcLayer
 
 	private void TurnBodyToward( Vector3 targetPosition )
 	{
-		if ( !TurnsBody || _renderer is null ) return;
+		if ( !TurnsBody || _renderer is null || Npc.IsSeated ) return;
 
 		var flatDirection = (targetPosition - Npc.WorldPosition).WithZ( 0 ).Normal;
 

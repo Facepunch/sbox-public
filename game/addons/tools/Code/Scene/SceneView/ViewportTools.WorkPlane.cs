@@ -19,6 +19,8 @@ partial class ViewportTools
 		menu.AddOption( "Set Workplane", "colorize", PickWorkPlane, "scene.workplane" );
 		menu.AddOption( "Move Workplane", "open_with", MoveWorkPlane, "scene.workplane-move" );
 		menu.AddOption( "Rotate Workplane", "rotate_right", RotateWorkPlane, "scene.workplane-rotate" );
+		menu.AddOption( "Align Selection to Workplane", "rotate_90_degrees_ccw", SceneEditorMenus.AlignToWorkPlane, "gameObject.align-to-workplane" )
+			.Enabled = sceneViewWidget.Session.Selection.OfType<GameObject>().Any();
 		menu.AddSeparator();
 		menu.AddOption( "Reset Workplane", "restart_alt", ResetWorkPlane, "scene.workplane-reset" );
 		menu.AddOption( "Done", "done", () => sceneViewWidget.Tools.WorkPlane.Finish() )

@@ -1,22 +1,34 @@
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// Tracks which connection spawned this object
+/// Tracks the current owner of this object.
 /// </summary>
 public sealed class Ownable : Component
 {
 	[Sync( SyncFlags.FromHost )]
 	private Guid _ownerId { get; set; }
 
-	/// <summary>
-	/// I would fucking love to be able to Sync these..
-	/// And it would just do this exact behaviour. Why not?
-	/// </summary>
+	// Host only. Other components may already be gone when OnDestroy runs.
+	internal int SpawnMask;
+
+	internal bool OwnedBy( Guid id ) => _ownerId == id;
+
 	[Property, ReadOnly, JsonIgnore]
 	public Connection Owner
 	{
 		get => Connection.Find( _ownerId );
-		internal set => _ownerId = value?.Id ?? Guid.Empty;
+		internal set
+		{
+			var id = value?.Id ?? Guid.Empty;
+			if ( id == _ownerId ) return;
+
+			var previous = Owner;
+			_ownerId = id;
+			if ( !Networking.IsHost || SpawnMask == 0 ) return;
+
+			PlayerData.For( previous )?.AdjustSpawnCounts( SpawnMask, -1 );
+			PlayerData.For( value )?.AdjustSpawnCounts( SpawnMask, 1 );
+		}
 	}
 
 	/// <summary>
@@ -30,6 +42,15 @@ public sealed class Ownable : Component
 		var ownable = go.GetOrAddComponent<Ownable>();
 		ownable.Owner = owner;
 		return ownable;
+	}
+
+	internal static Dictionary<Guid, int> CountByOwner()
+		=> Game.ActiveScene.GetAll<Ownable>().Where( x => x.GameObject.IsRoot ).CountBy( x => x._ownerId ).ToDictionary();
+
+	protected override void OnDestroy()
+	{
+		if ( Networking.IsHost && SpawnMask != 0 && !Scene.IsDestroyed )
+			PlayerData.For( Owner )?.AdjustSpawnCounts( SpawnMask, -1 );
 	}
 
 	/// <summary>
@@ -63,7 +84,6 @@ public static class OwnableExtensions
 		if ( go.FindPlayer() is { } player )
 			return player.Network.Owner == caller || Permissions.Has( caller, Permissions.Admin );
 
-		// Ownable sits on the spawned root, callers often pass one of its parts
 		var ownable = go.Components.Get<Ownable>( FindMode.Enabled | FindMode.Disabled | FindMode.InSelf | FindMode.InAncestors );
 		return !ownable.IsValid() || ownable.CallerHasAccess( caller );
 	}

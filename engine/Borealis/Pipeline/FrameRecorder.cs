@@ -1233,9 +1233,22 @@ internal sealed partial class FrameRecorder : IDisposable
 		submittedSegments = segmentCount;
 	}
 
+	/// <summary>
+	/// A nested camera borrowing this frame's transforms must see the setup uploads even when no shadow
+	/// maps needed an early submission. Never submit a list still in use for drawing.
+	/// </summary>
+	public bool EnsureSetupForChild()
+	{
+		if ( setupSubmitted ) return true;
+		if ( mainSlot < 0 || !SeparateContexts || segmentFailed ) return false;
+		SubmitSetup();
+		return true;
+	}
+
 	/// <summary>Each setup context, then the work its features left for workers (skinning), before anything draws.</summary>
 	void SubmitSetup()
 	{
+		if ( setupSubmitted ) return;
 		foreach ( var f in frames )
 		{
 			f.System.FrameContext.Submit();

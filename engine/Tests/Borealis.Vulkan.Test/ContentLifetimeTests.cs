@@ -2,7 +2,7 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Models;
 using Sandbox;
 using System.IO;
@@ -527,7 +527,7 @@ public class ContentLifetimeTests : RenderGpuTest
 			}
 
 			Assert.IsFalse( weak.IsAlive, "the released material is collected once its mesh is gone" );
-			Assert.IsTrue( backend.MaterialCache.Materials.Contains( kept ), "the live one's objects stay" );
+			Assert.IsTrue( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, kept ) ), "the live one's objects stay" );
 		}
 		finally
 		{
@@ -580,15 +580,15 @@ public class ContentLifetimeTests : RenderGpuTest
 		backend.BeginFrame();
 		var before = Draw( both );
 		Assert.IsTrue( before.Any( b => b != 0 ), "the boxes drew" );
-		Assert.IsTrue( backend.MaterialCache.Materials.Contains( kept ), $"the live one draws through material objects ({string.Join( ", ", backend.MaterialCache.Materials.Select( m => m.Name ) )} there; kept is {kept.GetType().Name} {kept.Name})" );
-		Assert.IsTrue( backend.MaterialCache.Materials.Contains( released ), "the released one draws through material objects" );
+		Assert.IsTrue( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, kept ) ), $"the live one draws through material objects ({string.Join( ", ", backend.MaterialCache.Materials.Select( m => m.Name ) )} there; kept is {kept.GetType().Name} {kept.Name})" );
+		Assert.IsTrue( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, released ) ), "the released one draws through material objects" );
 
 		backend.ReleaseMaterial( released );
 		backend.BeginFrame();
-		Assert.IsFalse( backend.MaterialCache.Materials.Contains( released ), "the released one's objects were dropped" );
-		Assert.IsTrue( backend.MaterialCache.Materials.Contains( kept ), "the live one's weren't" );
+		Assert.IsFalse( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, released ) ), "the released one's objects were dropped" );
+		Assert.IsTrue( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, kept ) ), "the live one's weren't" );
 		CollectionAssert.AreEqual( before, Draw( both ), "the frame after draws both as before" );
-		Assert.IsTrue( backend.MaterialCache.Materials.Contains( released ), "made again for the kept mesh" );
+		Assert.IsTrue( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, released ) ), "made again for the kept mesh" );
 
 		for ( int i = 0; i < 4; i++ )
 		{
@@ -596,7 +596,7 @@ public class ContentLifetimeTests : RenderGpuTest
 			Draw( both );
 		}
 
-		Assert.IsTrue( backend.MaterialCache.Materials.Contains( released ), "kept while drawn" );
+		Assert.IsTrue( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, released ) ), "kept while drawn" );
 		var keptOnly = World( false );
 		for ( int i = 0; i <= BackendDevice.LingerFrames + 1; i++ )
 		{
@@ -604,7 +604,7 @@ public class ContentLifetimeTests : RenderGpuTest
 			Draw( keptOnly );
 		}
 
-		Assert.IsFalse( backend.MaterialCache.Materials.Contains( released ), "retired once its mesh was gone" );
+		Assert.IsFalse( backend.MaterialCache.Materials.Any( material => ReferenceEquals( material, released ) ), "retired once its mesh was gone" );
 		Assert.AreEqual( 0, backend.Lingering );
 		return new WeakReference( released );
 	}

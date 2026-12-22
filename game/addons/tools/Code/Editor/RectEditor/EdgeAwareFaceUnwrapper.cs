@@ -172,7 +172,7 @@ internal class EdgeAwareFaceUnwrapper
 		var uvVec = edge.uv2 - edge.uv1;
 		var uvLen = uvVec.Length;
 		var uvNormal = uvLen > 0.000001f ? uvVec / uvLen : new Vector2( 1, 0 );
-		var uvPerp = new Vector2( -uvNormal.y, uvNormal.x ); // 90 degrees Left
+		var uvPerp = uvNormal.Perpendicular; // 90 degrees Left
 
 		int ptr1 = faceIndices.IndexOf( edge.idx1 );
 		int ptr2 = faceIndices.IndexOf( edge.idx2 );
@@ -225,7 +225,7 @@ internal class EdgeAwareFaceUnwrapper
 		var localV = faceNormal.Cross( localU );
 
 		var edge2DDir = edge2D.Normal;
-		var edge2DPerp = new Vector2( -edge2DDir.y, edge2DDir.x );
+		var edge2DPerp = edge2DDir.Perpendicular;
 		var scale = edge3D.Length > 0 ? edge2D.Length / edge3D.Length : 1.0f;
 
 		foreach ( var idx in faceIndices )

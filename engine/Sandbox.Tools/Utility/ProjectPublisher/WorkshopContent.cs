@@ -42,8 +42,12 @@ public sealed class WorkshopContent
 		Size += size;
 	}
 
-	internal async Task StageAsync( string folder, CancellationToken cancel, Action<long> copied = null )
+	/// <summary>
+	/// Copy the files into <paramref name="folder"/> on the thread pool. <paramref name="copied"/> is called from there.
+	/// </summary>
+	internal Task StageAsync( string folder, CancellationToken cancel, Action<long> copied = null ) => Task.Run( async () =>
 	{
+		// Off the main thread, or every await waits for the next editor frame - a big map took ~30s to copy
 		var buffer = new byte[1024 * 1024];
 		foreach ( var file in Files )
 		{
@@ -74,5 +78,5 @@ public sealed class WorkshopContent
 					throw new IOException( $"'{file.Name}' changed size. Review the files again." );
 			}
 		}
-	}
+	}, cancel );
 }

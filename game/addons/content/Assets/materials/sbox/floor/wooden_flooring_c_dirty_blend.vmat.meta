@@ -1,7 +1,7 @@
 {
   "guid": "10eeed18-00fc-0000-f800-000000000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Wooden Flooring c Dirty Blend",
       "Type": "material",
@@ -18,7 +18,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/wood/floor/wooden_flooring_c_dirty_blend.vmat",
         "AssetLicense": "CC0"
       }
     }

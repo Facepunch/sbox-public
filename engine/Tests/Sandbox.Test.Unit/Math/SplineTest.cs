@@ -4,6 +4,13 @@ namespace MathTests;
 public class SplineTest
 {
 	[TestMethod]
+	public void RepeatedSamplePreservesNormal()
+	{
+		var normal = Spline.GetRotationMinimizingNormal( Vector3.Zero, Vector3.Forward, Vector3.Up, Vector3.Zero, Vector3.Forward );
+		Assert.AreEqual( Vector3.Up, normal );
+	}
+
+	[TestMethod]
 	public void AddAndRetrievePoints()
 	{
 		{
@@ -111,20 +118,16 @@ public class SplineTest
 	/// <summary>
 	/// Sampling a spline every frame (roads, rails, paths) shouldn't allocate.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void SamplingDoesNotAllocate()
 	{
 		var spline = new Spline();
 		spline.InsertPoint( 0, new Spline.Point { Position = new Vector3( 0, 0, 0 ) } );
 		spline.InsertPoint( 1, new Spline.Point { Position = new Vector3( 10, 0, 0 ) } );
 		spline.InsertPoint( 2, new Spline.Point { Position = new Vector3( 10, 10, 0 ) } );
-		// The first pass compiles every path the samples take
-		Sample( spline );
 
-		var before = System.GC.GetAllocatedBytesForCurrentThread();
-		var total = Sample( spline );
-
-		Assert.AreEqual( 0L, System.GC.GetAllocatedBytesForCurrentThread() - before );
+		var total = 0f;
+		Allocations.AssertSettles( "Sampling a spline", () => total = Sample( spline ) );
 		Assert.IsTrue( total > 0 );
 	}
 

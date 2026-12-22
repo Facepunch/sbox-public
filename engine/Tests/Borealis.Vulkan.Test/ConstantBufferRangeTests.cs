@@ -57,7 +57,7 @@ public class ConstantBufferRangeTests : GpuTest
 				// What's bound for it: the compiled 48 bytes (three float4s), not the 16 given. The A10 reads zeros past a
 				// range's end anyway, so the size is checked as well as what's read
 				var stage = drawer.Variant( shader, new ShaderAttributes() ).Compute;
-				var settings = drawer.Variant( shader, new ShaderAttributes() ).ResourceSpan.ToArray().Single( r => r.Kind == Borealis.Source2.Shaders.ShaderResourceKind.ConstantBuffer );
+				var settings = drawer.Variant( shader, new ShaderAttributes() ).ResourceSpan.ToArray().Single( r => r.Kind == Borealis.Shaders.ShaderResourceKind.ConstantBuffer );
 				Assert.AreEqual( 48, ShaderDrawer.ReflectedSize( stage, settings.Binding, settings.Name ) );
 				Assert.AreEqual( 48, ShaderDrawer.ConstantBufferSize( stage, settings.Binding, settings.Name, 16 ), "16 given: the compiled 48 bound" );
 				Assert.AreEqual( 48, ShaderDrawer.ConstantBufferSize( stage, settings.Binding, settings.Name, 4096 ), "4 KiB given: the 48 the shader reads bound, the rest not" );

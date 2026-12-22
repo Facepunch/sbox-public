@@ -22,9 +22,9 @@ internal interface IInterpolatedSyncVar
 	}
 
 	/// <summary>
-	/// Query the interpolated value at the provided time.
+	/// True when no values have been buffered, so there's nothing to query.
 	/// </summary>
-	public object Query( double time );
+	public bool IsEmpty { get; }
 }
 
 /// <summary>
@@ -33,14 +33,14 @@ internal interface IInterpolatedSyncVar
 /// </summary>
 internal class InterpolatedSyncVar<T>( IInterpolator<T> interpolator ) : IInterpolatedSyncVar
 {
-	object IInterpolatedSyncVar.Query( double time ) => Query( time );
-
 	private readonly InterpolationBuffer<T> _buffer = new( interpolator );
+
+	bool IInterpolatedSyncVar.IsEmpty => _buffer.IsEmpty;
 
 	/// <summary>
 	/// Query the value at the specified time.
 	/// </summary>
-	private T Query( double time )
+	internal T Query( double time )
 	{
 		return _buffer.Query( time - Networking.InterpolationTime );
 	}
@@ -55,7 +55,7 @@ internal class InterpolatedSyncVar<T>( IInterpolator<T> interpolator ) : IInterp
 		// When the sender took it if this came in a snapshot
 		var timed = !double.IsNaN( Network.NetworkTable.ReadTime );
 		var time = timed ? Network.NetworkTable.ReadTime : Time.NowDouble;
-		var interval = 1.0 / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+		var interval = 1.0 / Networking.UpdateRate;
 
 		// Values from creation or a refresh sit on our receive time, which can be ahead of the sender's timeline
 		if ( timed && _lastUntimed && !_buffer.IsEmpty && time < _buffer.Last.Time )

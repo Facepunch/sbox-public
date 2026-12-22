@@ -54,6 +54,14 @@ public static partial class Gizmo
 	{
 		get
 		{
+			// GameObjects are selected by object rather than by path, and their object scope paths
+			// are not hierarchical, so check the selected objects' ancestry instead.
+			if ( Object is GameObject go && Active.Selection.Count > 0 )
+			{
+				foreach ( var obj in Active.Selection )
+					if ( obj is GameObject selectedGo && selectedGo != go && selectedGo.IsAncestor( go ) ) return true;
+			}
+
 			if ( Active.current.SelectedPath is not { Count: > 0 } selected ) return false;
 			foreach ( var path in selected )
 				if ( path.StartsWith( Path, StringComparison.Ordinal ) ) return true;
@@ -409,7 +417,7 @@ public static partial class Gizmo
 		var w = quat.W.Clamp( -1.0f, 1.0f );
 
 		// Calculate angle from w component (in degrees)
-		var angle = 2.0f * MathF.Acos( w ) * 180.0f / MathF.PI;
+		var angle = (2.0f * MathF.Acos( w )).RadianToDegree();
 
 		var snappedAngle = angle.SnapToGrid( Settings.AngleSpacing );
 

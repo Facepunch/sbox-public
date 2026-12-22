@@ -2,6 +2,7 @@
   "Title": "Default Content",
   "Type": "content",
   "Org": "local",
+  "OrgTitle": null,
   "Ident": "content",
   "Schema": 1,
   "IncludeSourceFiles": false,

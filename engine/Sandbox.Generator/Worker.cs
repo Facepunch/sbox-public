@@ -48,11 +48,6 @@ namespace Sandbox.Generator
 		public bool IsFullGeneration { get; private set; }
 
 		/// <summary>
-		/// True when corelib polyfills should run. Requires a full generation pass and the processor flag.
-		/// </summary>
-		public bool CorelibPolyfillsEnabled => IsFullGeneration && Processor?.EnableCorelibPolyfills == true;
-
-		/// <summary>
 		/// Any syntax trees we added
 		/// </summary>
 		public List<SyntaxTree> AddedTrees { get; private set; } = new List<SyntaxTree>();
@@ -230,77 +225,6 @@ namespace Sandbox.Generator
 			if ( symbolInfo.Symbol is not null ) return symbolInfo.Symbol as IMethodSymbol;
 
 			return symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
-		}
-
-		public override SyntaxNode VisitIdentifierName( IdentifierNameSyntax node )
-		{
-			var rewritten = StringBuilderRedirect.VisitIdentifierName( node, this );
-			if ( rewritten is not null )
-				return rewritten;
-
-			rewritten = ArrayPoolSharedRedirect.VisitIdentifierName( node, this );
-			if ( rewritten is not null )
-				return rewritten;
-
-			rewritten = LinqRedirect.VisitName( node, node, this )
-				?? ReaderRedirect.VisitName( node, node, this )
-				?? ReaderRedirect.VisitIdentifier( node, this );
-			if ( rewritten is not null )
-				return rewritten;
-
-			return base.VisitIdentifierName( node );
-		}
-
-		public override SyntaxNode VisitGenericName( GenericNameSyntax node )
-		{
-			var visited = base.VisitGenericName( node );
-			if ( visited is not GenericNameSyntax generic )
-				return visited;
-
-			return LinqRedirect.VisitName( node, generic, this ) ?? visited;
-		}
-
-		public override SyntaxNode VisitQualifiedName( QualifiedNameSyntax node )
-		{
-			// Check before visiting children so the original node is used for semantic-model queries
-			// and we avoid descending into a qualified name we're about to replace entirely.
-			var rewritten = StringBuilderRedirect.VisitQualifiedName( node, this );
-			if ( rewritten is not null )
-				return rewritten;
-
-			return base.VisitQualifiedName( node );
-		}
-
-		public override SyntaxNode VisitMemberAccessExpression( MemberAccessExpressionSyntax node )
-		{
-			var visited = base.VisitMemberAccessExpression( node ) as ExpressionSyntax;
-			if ( visited is null )
-			{
-				return visited;
-			}
-
-			var rewritten = ArrayPoolSharedRedirect.VisitMemberAccess( node, visited, this )
-				?? LinqRedirect.VisitMemberAccess( node, visited, this )
-				?? ReaderRedirect.VisitMemberAccess( node, visited, this );
-			return rewritten ?? visited;
-		}
-
-		public override SyntaxNode VisitMemberBindingExpression( MemberBindingExpressionSyntax node )
-		{
-			var visited = base.VisitMemberBindingExpression( node ) as ExpressionSyntax;
-			return ReaderRedirect.VisitMemberBinding( node, visited, this ) ?? visited;
-		}
-
-		public override SyntaxNode VisitObjectCreationExpression( ObjectCreationExpressionSyntax node )
-		{
-			var visited = base.VisitObjectCreationExpression( node );
-			return ReaderRedirect.VisitObjectCreation( node, visited as ObjectCreationExpressionSyntax, this ) ?? visited;
-		}
-
-		public override SyntaxNode VisitImplicitObjectCreationExpression( ImplicitObjectCreationExpressionSyntax node )
-		{
-			var visited = base.VisitImplicitObjectCreationExpression( node );
-			return ReaderRedirect.VisitImplicitObjectCreation( node, visited as ImplicitObjectCreationExpressionSyntax, this ) ?? visited;
 		}
 
 		public override SyntaxNode VisitBlock( BlockSyntax node )

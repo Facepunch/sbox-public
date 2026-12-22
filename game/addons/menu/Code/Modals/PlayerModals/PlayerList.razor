@@ -60,6 +60,14 @@
 							{
 								<i class="friend" tooltip="Your friend">favorite</i>
 							}
+							@if ( IsVoiceMuted( player ) )
+							{
+								<i class="muted" tooltip="Voice muted">volume_off</i>
+							}
+							@if ( IsChatMuted( player ) )
+							{
+								<i class="muted" tooltip="Chat muted">speaker_notes_off</i>
+							}
 						</td>
 						@* The host's ping is always nothing - a server's glyph says whose it is instead *@
 						<td class="ping @PingClass( player )">
@@ -109,7 +117,7 @@
 	}
 
 	string Search;
-	string sortBy = "ping";
+	string sortBy = "name";
 	bool sortDescending;
 
 	/// <summary>
@@ -201,6 +209,16 @@
 		if ( !player.IsFriend )
 			menu.AddOption( "#menu.friends.send_friend_request", () => friend.OpenAddFriendOverlay() );
 
+		// Blocked on Steam is muted for good - nothing to toggle
+		if ( !friend.IsBlocked )
+		{
+			var voiceMuted = IsVoiceMuted( player );
+			menu.AddOption( voiceMuted ? "Unmute voice" : "Mute voice", voiceMuted ? "volume_up" : "volume_off", () => MenuUtility.SetVoiceMuted( player.SteamId, !voiceMuted ) );
+
+			var chatMuted = IsChatMuted( player );
+			menu.AddOption( chatMuted ? "Unmute chat" : "Mute chat", chatMuted ? "speaker_notes" : "speaker_notes_off", () => MenuUtility.SetChatMuted( player.SteamId, !chatMuted ) );
+		}
+
 		// Only the host can kick - and only someone who's really here
 		if ( !Networking.IsHost || player.Connection is not { } connection )
 			return;
@@ -208,8 +226,17 @@
 		menu.AddOption( "#menu.friends.kick", "", () => connection.Kick( Language.GetPhrase( "menu.friends.kicked" ) ) );
 	}
 
+	static bool IsVoiceMuted( Player player ) => !player.IsMe && MenuUtility.IsVoiceMuted( player.SteamId );
+
+	static bool IsChatMuted( Player player ) => !player.IsMe && MenuUtility.IsChatMuted( player.SteamId );
+
+	/// <summary>
+	/// Who's muted, so muting someone from their card shows straight away
+	/// </summary>
+	static int MutedHash => Everyone.Aggregate( 0, ( hash, player ) => HashCode.Combine( hash, player.SteamId, IsVoiceMuted( player ), IsChatMuted( player ) ) );
+
 	// Once a second, for who's come and gone and their pings
-	protected override int BuildHash() => HashCode.Combine( RealTime.Now.CeilToInt(), Search, sortBy, sortDescending, _mock, FriendsOpen );
+	protected override int BuildHash() => HashCode.Combine( RealTime.Now.CeilToInt(), Search, sortBy, sortDescending, _mock, FriendsOpen, MutedHash );
 
 	//
 	// The mock - a load of your friends, some of them passed off as strangers

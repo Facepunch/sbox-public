@@ -150,7 +150,7 @@ public class CaseInsensitivePathCacheTests
 	}
 
 	/// <summary>A path asked again, found or not, costs no allocation: a load asks every mount for every file.</summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void AskingAgainAllocatesNothing()
 	{
 		Directory.CreateDirectory( Real( "Models" ) );
@@ -160,21 +160,18 @@ public class CaseInsensitivePathCacheTests
 		var missing = Real( "models/barrel.vmdl" );
 		var deep = Real( "models/props/barrel.vmdl" );
 		var cased = Real( "Models/props/barrel.vmdl" );
-		fs.ResolvePathCasing( found );
-		fs.ResolvePathCasing( missing );
-		fs.ResolvePathCasing( deep );
 		Assert.AreSame( cased, fs.ResolvePathCasing( cased ) );
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 100; i++ )
+		Allocations.AssertSettles( "Asking for the same paths again", () =>
 		{
-			fs.ResolvePathCasing( found );
-			fs.ResolvePathCasing( missing );
-			fs.ResolvePathCasing( deep );
-			fs.ResolvePathCasing( cased );
-		}
-
-		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before );
+			for ( int i = 0; i < 100; i++ )
+			{
+				fs.ResolvePathCasing( found );
+				fs.ResolvePathCasing( missing );
+				fs.ResolvePathCasing( deep );
+				fs.ResolvePathCasing( cased );
+			}
+		} );
 	}
 
 	[TestMethod]

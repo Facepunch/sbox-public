@@ -6,6 +6,7 @@
       "Title": "Gas Cylinder",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "gascylinder",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/gas_cylinder/materials/gas_cylinder.vmat"
       }
     },
     "HammerAutoPackageReferences": null

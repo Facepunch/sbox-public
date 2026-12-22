@@ -72,6 +72,38 @@ public abstract partial class ToolMode
 		public bool IsPlayer => GameObject.Tags.Has( "player" );
 	}
 
+	private protected (GameObject, GameObject) CreateWeld( SelectionPoint point1, SelectionPoint point2, bool rigid )
+	{
+		var go1 = new GameObject( false, "weld" );
+		go1.Parent = point1.GameObject;
+		go1.LocalTransform = point1.LocalTransform;
+		go1.LocalRotation = Rotation.Identity;
+		go1.Tags.Add( "constraint" );
+
+		var go2 = new GameObject( false, "weld" );
+		go2.Parent = point2.GameObject;
+		go2.LocalTransform = point2.LocalTransform;
+		go2.LocalRotation = Rotation.Identity;
+		go2.Tags.Add( "constraint" );
+
+		var cleanup = go1.AddComponent<ConstraintCleanup>();
+		cleanup.Attachment = go2;
+
+		var joint = go1.AddComponent<FixedJoint>();
+		joint.Attachment = Joint.AttachmentMode.Auto;
+		joint.Body = go2;
+		joint.EnableCollision = true;
+		joint.AngularFrequency = rigid ? 0 : 10;
+		joint.LinearFrequency = rigid ? 0 : 10;
+
+		SetOwner( go2, go1 );
+		go2.NetworkSpawn();
+		go1.NetworkSpawn();
+
+		Track( go1, go2 );
+		return (go1, go2);
+	}
+
 	/// <summary>
 	/// Get a SelectionPoint along a ray.
 	/// </summary>
@@ -142,7 +174,8 @@ public abstract partial class ToolMode
 	/// <param name="go"></param>
 	protected void ApplyPhysicsProperties( GameObject go )
 	{
-        var model = go.GetComponentInChildren<ModelRenderer>();
+        // Tools clone their prefab disabled and apply this before enabling it.
+        var model = go.GetComponentInChildren<ModelRenderer>( true );
 
         if ( !model.IsValid() ) return;
         if ( model.Model.Physics is null ) return;
@@ -150,9 +183,11 @@ public abstract partial class ToolMode
         if ( model.Model.Physics.Parts.Count == 1 )
         {
             var part = model.Model.Physics.Parts[0];
-            var rb = go.GetComponent<Rigidbody>();
+            var rb = go.GetComponent<Rigidbody>( true );
+            if ( !rb.IsValid() ) return;
 
-            rb.MassOverride = part.Mass;
+            // A model without a mass keeps the prefab's
+            if ( part.Mass > 0f ) rb.MassOverride = part.Mass;
             rb.LinearDamping = part.LinearDamping;
             rb.AngularDamping = part.AngularDamping;
             rb.OverrideMassCenter = part.OverrideMassCenter;
@@ -160,7 +195,7 @@ public abstract partial class ToolMode
             rb.GravityScale = part.GravityScale;
 
             var props = go.GetOrAddComponent<PhysicalProperties>();
-            props.Mass = part.Mass;
+            props.Mass = rb.MassOverride;
             props.GravityScale = part.GravityScale;
         }
     }

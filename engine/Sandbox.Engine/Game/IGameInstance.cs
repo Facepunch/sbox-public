@@ -22,10 +22,9 @@ public interface IGameInstance
 	internal bool ReturnToMenu();
 
 	/// <summary>
-	/// The active scene is being replaced by <paramref name="scene"/>. True if that's the game leaving its menu scene -
-	/// it's starting. Its menu scene takes it out of any session.
+	/// The active scene is being replaced by <paramref name="scene"/>. Its menu scene takes it out of any session.
 	/// </summary>
-	internal bool OnSceneChange( SceneFile scene );
+	internal void OnSceneChange( SceneFile scene );
 
 	internal InputSettings InputSettings { get; }
 

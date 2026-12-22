@@ -22,6 +22,17 @@ public sealed partial class NavMesh
 		public readonly Dictionary<NavMeshLink, (int Id, NavLink Link)> Links = new();
 		public NavMeshLink[] LinkComponents = [];
 		public readonly List<TileBuild> Builds = new();
+		public readonly List<List<(int X, int Y)>> Waiters = new();
+
+		// A later request can mark an out-of-order finish dirty again before the earlier
+		// caller reaches it. Retire those finishes while they're still visible.
+		public void RetireCompletedTiles()
+		{
+			foreach ( var waiting in Waiters )
+				waiting.RemoveAll( Completed );
+		}
+
+		bool Completed( (int X, int Y) tile ) => !Mesh.IsPending( tile.X, tile.Y );
 
 		// The world an awaited call named for a tile, until that tile is given its geometry
 		public readonly Dictionary<(int X, int Y), PhysicsWorld> Worlds = new();
@@ -47,7 +58,7 @@ public sealed partial class NavMesh
 	private readonly TileJob[] jobs = new TileJob[MaxBuilds];
 	private int failedBuilds;
 
-	// Builders own tens of MiB of working arrays each, and a load runs one per core. They go when a navmesh is cleared (a
+	// Builders own tens of MiB of working arrays each. They go when a navmesh is cleared (a
 	// build under way then doesn't put its back), and all but IdleBuilders go once no build has started for IdleSeconds, or
 	// once a load's screen has gone (LoadEnded).
 	private static readonly ConcurrentQueue<NavBuilder> builders = new();
@@ -59,6 +70,9 @@ public sealed partial class NavMesh
 	internal static int PooledBuilders => builders.Count;
 
 	private static int MaxBuilds => Math.Max( 2, Environment.ProcessorCount - 1 );
+
+	// Loading a map overlaps tile geometry and builder scratch space with texture and model uploads.
+	internal static int TileBudget( int available, bool loadingGame ) => loadingGame ? Math.Min( available, 8 ) : available;
 
 	private static void RunBuild( TileJob job )
 	{
@@ -94,8 +108,7 @@ public sealed partial class NavMesh
 	private static bool loadEnded;
 
 	/// <summary>
-	/// A loading screen has gone. A load builds its navmesh one tile per core, and what that leaves pooled (Construct: about
-	/// 0.8 GB of builders' fields and tiles' geometry) would stay live through the collection that follows a load, only to
+	/// A loading screen has gone. Pooled builders and tile geometry would stay live through the collection that follows a load, only to
 	/// become garbage IdleSeconds later. All but <see cref="IdleBuilders"/> go now, or once the builds under way are done.
 	/// Main thread.
 	/// </summary>
@@ -271,9 +284,12 @@ public sealed partial class NavMesh
 	private void MarkDirty( RectInt tiles, List<(int X, int Y)> waiting = null, RectInt? baked = null, PhysicsWorld world = null )
 	{
 		var work = Target;
-		for ( int x = tiles.Left; x <= tiles.Right; x++ )
+		work.RetireCompletedTiles();
+
+		// Match the row order used by TakeJobs for generated links so progress follows the build.
+		for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
 		{
-			for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
+			for ( int x = tiles.Left; x <= tiles.Right; x++ )
 			{
 				if ( baked is RectInt done && x >= done.Left && x <= done.Right && y >= done.Top && y <= done.Bottom ) continue;
 				work.Mesh.MarkDirty( x, y );
@@ -356,7 +372,8 @@ public sealed partial class NavMesh
 		}
 		UpdateGeneratedLinks( work );
 
-		int taken = work.Abandoned ? 0 : work.Mesh.TakeJobs( jobs.AsSpan( 0, Math.Max( 0, MaxBuilds - work.Builds.Count ) ) );
+		var budget = TileBudget( jobs.Length, LoadingScreen.IsVisible && !Application.IsEditor && !Application.IsDedicatedServer && !Application.IsHeadless );
+		int taken = work.Abandoned ? 0 : work.Mesh.TakeJobs( jobs.AsSpan( 0, Math.Max( 0, budget - work.Builds.Count ) ) );
 
 		// Bodies are judged once per batch; a tag changed meanwhile counts from the next
 		relevantBodies.Clear();
@@ -392,19 +409,29 @@ public sealed partial class NavMesh
 	{
 		var work = Target;
 		int total = waiting.Count;
-		while ( work == live || work == next )
+		waiting.Reverse();
+		work.Waiters.Add( waiting );
+		try
 		{
-			UpdateCache( world );
-
-			for ( int i = waiting.Count - 1; i >= 0; i-- )
+			while ( work == live || work == next )
 			{
-				if ( !work.Mesh.IsPending( waiting[i].X, waiting[i].Y ) ) waiting.RemoveAt( i );
-			}
-			if ( total > 0 && LoadingScreen.IsVisible ) LoadProgress.Report( (double)(total - waiting.Count) / total );
-			if ( (waiting.Count == 0 && work == live) || work.Builds.Count == 0 ) return;
+				UpdateCache( world );
 
-			await Task.WhenAny( work.Builds.Select( build => build.Task ) );
-			await GameTask.MainThread();
+				// One pending tile is enough to keep waiting. Pop in build order without
+				// scanning and shifting the whole map every time a handful of jobs complete.
+				while ( waiting.Count > 0 && !work.Mesh.IsPending( waiting[^1].X, waiting[^1].Y ) )
+					waiting.RemoveAt( waiting.Count - 1 );
+
+				if ( total > 0 && LoadingScreen.IsVisible ) LoadProgress.Report( (double)(total - waiting.Count) / total );
+				if ( (waiting.Count == 0 && work == live) || work.Builds.Count == 0 ) return;
+
+				await Task.WhenAny( work.Builds.Select( build => build.Task ) );
+				await GameTask.MainThread();
+			}
+		}
+		finally
+		{
+			work.Waiters.Remove( waiting );
 		}
 	}
 

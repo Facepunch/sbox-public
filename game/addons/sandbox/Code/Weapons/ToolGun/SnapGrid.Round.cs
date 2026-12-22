@@ -37,7 +37,7 @@ public sealed partial class SnapGrid
 			var offset = vertex.Position - center;
 			var u = Vector3.Dot( offset, right ); var v = Vector3.Dot( offset, up );
 			var angle = MathF.Atan2( v, u ) + MathF.PI;
-			var sector = ((int)MathF.Round( angle * 16 / MathF.Tau ) % 16 + 16) % 16;
+			var sector = ((int)MathF.Round( angle * 16 / MathF.Tau )).UnsignedMod( 16 );
 			radii[sector] = MathF.Max( radii[sector], MathF.Sqrt( u * u + v * v ) );
 		}
 		var radius = radii.Max();

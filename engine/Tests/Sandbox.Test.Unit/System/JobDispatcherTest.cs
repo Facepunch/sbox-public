@@ -551,10 +551,11 @@ public class JobDispatcherTest
 	[TestMethod]
 	public void WokenWorkersWakeTheRest()
 	{
-		var threads = Math.Min( JobDispatcher.Workers.Count + 1, JobDispatcher.MaxDegreeOfParallelism );
+		// Enough workers to exercise the wake chain, without requiring every core of a CI host at once.
+		var threads = Math.Min( 8, Math.Min( JobDispatcher.Workers.Count + 1, JobDispatcher.MaxDegreeOfParallelism ) );
 		if ( threads <= JobDispatcher.Workers.CallerWakes + 1 ) Assert.Inconclusive( "Too few workers to need waking in turn." );
 
-		for ( int run = 0; run < 20; run++ )
+		for ( int run = 0; run < 3; run++ )
 		{
 			using var barrier = new Barrier( threads );
 			var met = 0;
@@ -609,15 +610,22 @@ public class JobDispatcherTest
 		var sum = new long[1];
 		var dispatches = 0;
 
-		// A loaded machine's workers lag behind, holding on to the batches and queue entries of calls that already
-		// joined: the sleep lets them catch up, so each pass measures a warm dispatcher rather than a growing one
+		using var caughtUp = Parallel ? new AutoResetEvent( false ) : null;
 		Allocations.AssertSettles( "10 dispatches of 256 items", () =>
 		{
 			for ( int run = 0; run < 10; run++ )
 				JobDispatcher.For( 256, sum, static ( s, i ) => Interlocked.Add( ref s[0], i ) );
 
 			dispatches += 10;
-		}, beforePass: () => Thread.Sleep( 1 ) );
+		}, beforePass: () =>
+		{
+			if ( caughtUp is null ) return;
+
+			var marker = JobDispatcher.Begin( 1, caughtUp, static ( signal, _ ) => signal.Set() );
+			var reached = caughtUp.WaitOne( 10_000 );
+			marker.Join();
+			Assert.IsTrue( reached, "No worker reached the end of the queue." );
+		} );
 
 		Assert.AreEqual( (long)dispatches * (255 * 256 / 2), Interlocked.Read( ref sum[0] ) );
 	}

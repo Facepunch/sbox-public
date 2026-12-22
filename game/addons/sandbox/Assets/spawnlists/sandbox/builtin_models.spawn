@@ -284,6 +284,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/industrial/parts_drawers/parts_drawers.vmdl",
+      "Title": "Parts Drawers",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/corrugated_metal_panel_01/corrugated_metal_panel_01.vmdl",
       "Title": "Corrugated Metal Panel 01",
       "Icon": null
@@ -302,6 +308,66 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_01.vmdl",
+      "Title": "Shipping Container 01",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_02.vmdl",
+      "Title": "Shipping Container 02",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_03.vmdl",
+      "Title": "Shipping Container 03",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_04.vmdl",
+      "Title": "Shipping Container 04",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_05.vmdl",
+      "Title": "Shipping Container 05",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_06.vmdl",
+      "Title": "Shipping Container 06",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_open.vmdl",
+      "Title": "Shipping Container (Open)",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_opening.vmdl",
+      "Title": "Shipping Container (Opening Doors)",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_door_left.vmdl",
+      "Title": "Shipping Container Door Left",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_right.vmdl",
+      "Title": "Shipping Container Door Right",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/aircon_unit_wall/aircon_unit_large_wall.vmdl",
       "Title": "aircon_unit_large_wall",
       "Icon": null
@@ -316,6 +382,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/aircon_unit_wall/aircon_unit_small_wall.vmdl",
       "Title": "aircon_unit_small_wall",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall_02.vmdl",
+      "Title": "Tall Gas Cylinder (Non-Explosive)",
       "Icon": null
     },
     {
@@ -394,6 +466,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/shop/shopping_basket/shopping_basket.vmdl",
       "Title": "Shopping Basket",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/home/cafeteria_bench/cafeteria_bench.vmdl",
+      "Title": "Cafeteria Bench",
       "Icon": null
     },
     {
@@ -512,6 +590,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/kitchen/kitchen_shelving/kitchen_shelving_01.vmdl",
+      "Title": "Kitchen Shelving 01",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/kitchen/kitchen_work_counter_03/kitchen_work_counter_03.vmdl",
       "Title": "Kitchen Work Counter 03",
       "Icon": null
@@ -614,6 +698,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/home/single_mattress/single_mattress.vmdl",
+      "Title": "Single Mattress",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/bathroom/bathroomprops/bathroom_scales/bathroom_scales.vmdl",
       "Title": "Bathroom Scales",
       "Icon": null
@@ -640,6 +730,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/kitchen/beer_keg/beer_cask.vmdl",
       "Title": "Beer Cask",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/office/desk_lamp/desk_lamp.vmdl",
+      "Title": "Desk Lamp",
       "Icon": null
     },
     {
@@ -694,6 +790,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/kitchen/cola_can/cola_can.vmdl",
       "Title": "Soda Can",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/kitchen/kitchen_shelving/kitchen_shelving_02.vmdl",
+      "Title": "Kitchen Shelving 02",
       "Icon": null
     },
     {
@@ -812,6 +914,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/street/skip/skip.vmdl",
+      "Title": "Skip",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/street/street_signs/sign_no_parking_square_large.vmdl",
       "Title": "No Parking (Large Square) Sign",
       "Icon": null
@@ -850,6 +958,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/street/street_signs/sign_speed_70.vmdl",
       "Title": "Speed Limit 70 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/playground/spring_rider/spring_rider.vmdl",
+      "Title": "Spring Rider",
       "Icon": null
     },
     {
@@ -1018,6 +1132,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/street/trash_pile_c/trash_pile_c_05.vmdl",
       "Title": "Trash Pile c 5",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/playground/roundabout/roundabout.vmdl",
+      "Title": "Roundabout",
       "Icon": null
     },
     {

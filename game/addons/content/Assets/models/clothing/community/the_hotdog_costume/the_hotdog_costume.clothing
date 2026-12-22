@@ -1,0 +1,45 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "The Hotdog Costume",
+  "Subtitle": "Costume",
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/the_hotdog_costume/the_hotdog_costume_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/the_hotdog_costume/the_hotdog_costume_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, Chest, LeftArm, RightArm, Groin, LeftThigh, RightThigh",
+  "SlotsOver": "HeadTop, Chest, LeftArm, RightArm, Groin, LeftThigh, RightThigh",
+  "HideBody": "Chest",
+  "DeformationMode": "None",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 729969,
+  "Icon": {
+    "Path": "models/clothing/community/the_hotdog_costume/the_hotdog_costume.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "255.39003,0,14.7100124"
+  },
+  "__references": [],
+  "__version": 0
+}

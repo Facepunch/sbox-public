@@ -5,6 +5,7 @@
 @using Sandbox.UI;
 @using MenuProject;
 @using MenuProject.MenuUI.Front;
+@using MenuProject.MenuUI.Components.Multiplayer;
 @inherits Popup
 @namespace MenuProject.MenuUI.Popups
 
@@ -39,6 +40,18 @@
 		@if ( IsMe && MenuProject.Platform.PlatformRoot.CanDressUp )
 		{
 			<div class="edit-avatar" tooltip="#menu.home.edit_your_avatar" onclick=@EditAvatar><i>edit</i></div>
+		}
+
+		@* Ways to stop hearing them if you could - in your party or your game - and reading what they say, in the top corner *@
+		@if ( !IsMe )
+		{
+			<div class="mutes">
+				@if ( CanMuteVoice )
+				{
+					<MuteButton Friend=@Friend Voice=@true />
+				}
+				<MuteButton Friend=@Friend />
+			</div>
 		}
 
 		<div class="who">
@@ -193,21 +206,24 @@
 	public Friend Friend { get; set; }
 
 	/// <summary>
-	/// Open the user menu from a clicked name or avatar, replacing any existing popup.
+	/// Open the user menu from a clicked name or avatar, replacing any existing popup. It stays where it opened, as
+	/// what was clicked can go away under it, like a message leaving the chat. Clicks in it count as clicks in
+	/// <paramref name="owner"/> for focus, or in what was clicked when that's not given.
 	/// </summary>
-	public static void ShowFromClick( PanelEvent e, Friend friend )
+	public static FriendCard ShowFromClick( PanelEvent e, Friend friend, Panel owner = null )
 	{
 		e.StopPropagation();
 		Popup.CloseAll();
-		Show( e.This, friend, PositionMode.AboveCenter, 8 );
+		return Show( owner ?? e.This, friend, PositionMode.AboveCenter, 8, anchor: e.This.Box.Rect );
 	}
 
 	/// <summary>
-	/// Open a card for this person beside <paramref name="source"/>.
+	/// Open a card for this person beside <paramref name="source"/> - or beside <paramref name="anchor"/>, a rect in
+	/// screen pixels, when that's given.
 	/// </summary>
-	public static FriendCard Show( Panel source, Friend friend, PositionMode mode = PositionMode.Left, float offset = 18, Panel within = null )
+	public static FriendCard Show( Panel source, Friend friend, PositionMode mode = PositionMode.Left, float offset = 18, Panel within = null, Rect? anchor = null )
 	{
-		var card = new FriendCard { Friend = friend, Within = within };
+		var card = new FriendCard { Friend = friend, Within = within, AnchorRect = anchor };
 		card.SetPositioning( source, mode, offset );
 
 		return card;
@@ -219,7 +235,7 @@
 	/// </summary>
 	public override void OnLayout( ref Rect layoutRect )
 	{
-		if ( Position != PositionMode.AboveCenter || !PopupSource.IsValid() )
+		if ( Position != PositionMode.AboveCenter || (AnchorRect is null && !PopupSource.IsValid()) )
 		{
 			base.OnLayout( ref layoutRect );
 			KeepLevelWith( ref layoutRect );
@@ -227,9 +243,9 @@
 		}
 
 		var bounds = FindRootPanel().Box.Rect;
-		var anchor = PopupSource.Box.Rect;
+		var anchor = AnchorRect ?? PopupSource.Box.Rect;
 		var margin = 12 * ScaleToScreen;
-		var gap = PopupSourceOffset * PopupSource.ScaleToScreen;
+		var gap = PopupSourceOffset * ScaleToScreen;
 		var above = anchor.Top - bounds.Top - margin - gap;
 		var below = bounds.Bottom - margin - anchor.Bottom - gap;
 		var top = above < layoutRect.Height && below > above
@@ -694,6 +710,15 @@
 		Delete();
 	}
 
+	//
+	// Muting them
+	//
+
+	/// <summary>
+	/// Someone whose voice could reach us - in our party, or in the game with us (or the player list's mock).
+	/// </summary>
+	bool CanMuteVoice => !IsMe && (InMyParty || MenuProject.Modals.PlayerList.Everyone.Any( x => x.SteamId == Friend.Id ));
+
 	void LeaveParty()
 	{
 		PartyView.Leave();
@@ -712,7 +737,7 @@
 		Delete();
 	}
 
-	protected override int BuildHash() => HashCode.Combine( Friend, AvatarJson, GameThumb, HashCode.Combine( GameTitle, GameArt, _recent, _profileLoaded ), Invited, InMyParty, HashCode.Combine( StateText, CanManage, CanInviteToGame, _gameInvited ) );
+	protected override int BuildHash() => HashCode.Combine( Friend, AvatarJson, GameThumb, HashCode.Combine( GameTitle, GameArt, _recent, _profileLoaded ), Invited, InMyParty, HashCode.Combine( StateText, CanManage, CanInviteToGame, _gameInvited, CanMuteVoice ) );
 
 	/// <summary>
 	/// Rebuild composed text when translations change.

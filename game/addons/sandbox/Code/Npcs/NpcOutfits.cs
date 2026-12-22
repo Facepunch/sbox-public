@@ -101,10 +101,10 @@ public sealed class NpcOutfits : Component
 
 		var clothing = Dresser.Clothing.Select( x => x.Clothing ).Where( x => x is not null ).ToList();
 
-		if ( Outfits is { Count: > 0 } && Pick( Outfits )?.Clothing is { Count: > 0 } outfit )
+		if ( Game.Random.FromList( Outfits )?.Clothing is { Count: > 0 } outfit )
 			clothing = outfit.Where( x => x is not null ).ToList();
 
-		var look = FacialAppearances is { Count: > 0 } ? Pick( FacialAppearances ) : null;
+		var look = Game.Random.FromList( FacialAppearances );
 		if ( look is not null )
 		{
 			// The look replaces any head, hair and facial hair already there
@@ -202,6 +202,4 @@ public sealed class NpcOutfits : Component
 
 		return best;
 	}
-
-	private static T Pick<T>( List<T> list ) => list[Game.Random.Int( 0, list.Count - 1 )];
 }

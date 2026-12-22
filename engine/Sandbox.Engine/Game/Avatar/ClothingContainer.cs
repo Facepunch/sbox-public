@@ -66,7 +66,7 @@ public partial class ClothingContainer
 	/// <summary>
 	/// The avatar's height. Default is 0.5f.
 	/// </summary>
-	public float Height { get; set; } = 0.5f;
+	public float Height { get; set; } = AvatarDefaults.Height;
 
 	/// <summary>
 	/// The avatar's age. Default is 0.0f. We'll pick a skin based on this.
@@ -142,12 +142,7 @@ public partial class ClothingContainer
 			return;
 		}
 
-		// maybe it's a locally stored inventory item, and already loaded?
-		entry.Clothing = ResourceLibrary.GetAll<Clothing>().FirstOrDefault( x => x.SteamItemDefinitionId == entry.ItemDefinitionId );
-		if ( entry.Clothing != null ) return;
-
-		// maybe it's remote, but we've downloaded it
-		entry.Clothing = ResourceLibrary.GetAll<Clothing>().FirstOrDefault( x => x.ResourcePath == definition.Asset );
+		entry.Clothing = WorkshopClothing.FindLocal( definition, Game.Resources );
 		if ( entry.Clothing != null ) return;
 
 		Log.Trace( $"Couldn't fix clothing item def {entry.ItemDefinitionId}" );
@@ -287,6 +282,7 @@ public partial class ClothingContainer
 	public void Deserialize( string json )
 	{
 		Clothing.Clear();
+		Height = AvatarDefaults.Height;
 		NeckSize = AvatarDefaults.NeckSize;
 		WaistSize = AvatarDefaults.WaistSize;
 		ChestSize = AvatarDefaults.ChestSize;
@@ -311,7 +307,7 @@ public partial class ClothingContainer
 			else if ( js is JsonObject jso )
 			{
 				ParseEntries( jso["Items"] as JsonArray );
-				Height = (float)(jso["Height"] ?? 1.0f);
+				Height = (float)(jso["Height"] ?? AvatarDefaults.Height);
 				DisplayName = (string)(jso["DisplayName"]);
 				Age = (float)(jso["Age"] ?? 0.0f);
 				Tint = (float)(jso["Tint"] ?? 0.0f);
@@ -503,27 +499,5 @@ public partial class ClothingContainer
 
 			return !connection.HasInventoryItem( defId );
 		} );
-	}
-
-	internal async Task Store( bool active, int slot )
-	{
-		RemoveUnownedItems();
-
-		var json = Serialize();
-
-		try
-		{
-			if ( active )
-			{
-				Avatar.AvatarJson = json;
-				await Backend.Storage.Set( (long)Utility.Steam.SteamId, "facepunch.avatar", "avatar.active", "0", json );
-			}
-
-			await Backend.Storage.Set( (long)Utility.Steam.SteamId, "facepunch.avatar", "avatars", $"{slot}", json );
-		}
-		catch ( System.Exception e )
-		{
-			Log.Warning( e, $"Error saving avatar - {e.Message}" );
-		}
 	}
 }

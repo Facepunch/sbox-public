@@ -178,7 +178,7 @@ public class CommentUI : NodeUI
 				rect.Left = 0f;
 				rect.Top += TitleHeight + 8f;
 
-				var trimmedDesc = comment.Description.Substring( 0, Math.Min( comment.Description.Length, 300 ) );
+				var trimmedDesc = comment.Description.Truncate( 300 );
 				Paint.SetDefaultFont( 11f, 400 );
 				Paint.SetPen( PrimaryColor.WithAlpha( 0.7f ) );
 				Paint.DrawText( rect.Shrink( 16f, 0f ), trimmedDesc, TextFlag.WordWrap | TextFlag.DontClip | TextFlag.LeftTop );

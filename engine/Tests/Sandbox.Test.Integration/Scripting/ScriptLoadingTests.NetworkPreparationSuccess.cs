@@ -7,7 +7,7 @@ namespace ScriptingTests;
 public partial class ScriptLoadingTests
 {
 	[TestMethod]
-	public void UnchangedPreparedNetworkScriptsPublishGeneratedTypesAndRunStartupOnce()
+	public void UnchangedPreparedNetworkScriptsPublishTypesAndRunStartupOnce()
 	{
 		var host = new StringTable( "Scripts", true );
 		host.SetString( "z-last.csx", "AppendPreparedDigit( 2 ); class PreparedNetworkComponent : Component { [Sync] public int Value { get; set; } }" );

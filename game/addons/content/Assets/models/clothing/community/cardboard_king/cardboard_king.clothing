@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Cardboard King",
+  "Subtitle": null,
+  "Category": "HatCostume",
+  "ConditionalModels": null,
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/cardboard_king/cardboard_king_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/cardboard_king/cardboard_king_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "HeadTop",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 171425,
+  "Icon": {
+    "Path": "models/clothing/community/cardboard_king/cardboard_king.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "-2.550019,0.999999,3.579994"
+  },
+  "__references": [],
+  "__version": 0
+}

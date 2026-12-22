@@ -43,7 +43,7 @@ public sealed class Skeleton : Resource, IDisposable
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid && Game.Resources.TryGet<Skeleton>( guid, out var resource ) )
+		if ( Game.Resources.TryGetNative<Skeleton>( ref id, out var resource ) )
 			return resource;
 
 		var path = FixPath( id.ResolvePath() );

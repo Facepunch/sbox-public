@@ -1,3 +1,4 @@
+using Borealis.Slang;
 using Editor;
 using System;
 using System.Collections.Generic;
@@ -114,12 +115,49 @@ public class MaterialShaderDependencyTests
 			List<string> roots = [Path.Combine( folder, "odd|root%7C" ), folder];
 
 			var (name, fingerprint) = SlangMaterialCompiler.ShaderDependency( module, roots, new Dictionary<string, int>(), out var sources );
-			Assert.AreEqual( 5, name.Split( '|' ).Length, $"each root one part ({name})" );
+			Assert.AreEqual( 6, name.Split( '|' ).Length, $"each root one part ({name})" );
 			Assert.AreEqual( fingerprint, SlangMaterialCompiler.ShaderFingerprint( sources, name ), "the same roots read back" );
+			// Written before the version led the name: unknown, so the material compiles again
+			Assert.IsNull( SlangMaterialCompiler.ShaderFingerprint( sources, name[(name.IndexOf( '|' ) + 1)..] ), "an unversioned name" );
 			Assert.AreEqual( "odd|root%7C", Uri.UnescapeDataString( SlangMaterialCompiler.EscapeName( "odd|root%7C" ) ) );
 		}
 		finally
 		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
+	/// A shader reading a legacy include native embeds, whose folder a Steam install ships empty: the include's embedded text
+	/// is what its sources are checked by, so the material reads, and another embedded text moves it.
+	/// </summary>
+	[TestMethod]
+	public void AnEmbeddedLegacyIncludeReadsWithoutItsFile()
+	{
+		var folder = Path.Combine( Path.GetTempPath(), $"material-dependency-{Guid.NewGuid():N}" );
+		var shaders = Path.Combine( folder, "shaders" );
+		Directory.CreateDirectory( Path.Combine( shaders, "sbox" ) );
+		Directory.CreateDirectory( Path.Combine( shaders, LegacyShaders.Folder ) );
+		// The file that marks the engine's shaders folder, whose legacy folder is the embedded set
+		File.WriteAllText( Path.Combine( shaders, "sbox", "pass.slangh" ), "" );
+		var module = Path.Combine( shaders, "dependency_test.shader" );
+		File.WriteAllText( module, Module.Replace( "lib/inputs.slangh", "legacy/common/features.hlsl" ) );
+		var embedded = LegacyShaders.Embedded;
+		var check = SlangMaterialCompiler.SourcesCheckMs;
+		SlangMaterialCompiler.SourcesCheckMs = 0;
+		try
+		{
+			LegacyShaders.Embedded = n => n == "common/features.hlsl" ? Header( "LowPrecisionUv" ) : null;
+			var (name, fingerprint) = SlangMaterialCompiler.ShaderDependency( module, [folder], new Dictionary<string, int>(), out var sources );
+			Assert.AreEqual( fingerprint, SlangMaterialCompiler.ShaderFingerprint( sources, name ), "unchanged" );
+
+			LegacyShaders.Embedded = n => n == "common/features.hlsl" ? Header( "LowPrecisionUv1" ) : null;
+			Assert.AreNotEqual( fingerprint, SlangMaterialCompiler.ShaderFingerprint( sources, name ), "another embedded text moves it" );
+		}
+		finally
+		{
+			LegacyShaders.Embedded = embedded;
+			SlangMaterialCompiler.SourcesCheckMs = check;
 			Directory.Delete( folder, true );
 		}
 	}

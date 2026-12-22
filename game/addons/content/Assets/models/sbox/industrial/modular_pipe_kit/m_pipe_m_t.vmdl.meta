@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "M Pipe M T",
       "Type": "model",
@@ -13,7 +13,6 @@
       "EditorReferences": null,
       "IsWhitelistDisabled": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/modular_pipe_kit/m_pipe_m_t.vmdl"
       }
     }
   },

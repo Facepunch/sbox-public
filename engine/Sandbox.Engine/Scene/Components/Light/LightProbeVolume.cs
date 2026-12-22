@@ -137,6 +137,19 @@ public sealed class LightProbeVolume : Component, Component.ExecuteInEditor, Com
 		}
 	}
 
+	/// <summary>Region in probe cells within each of the six face layers of a shared 3D atlas.</summary>
+	[Property, Hide]
+	public BBox AtlasRegion
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			if ( Active ) Rebuild();
+		}
+	}
+
 	SceneLightProbe sceneObject;
 
 	protected override void OnEnabled()
@@ -170,7 +183,7 @@ public sealed class LightProbeVolume : Component, Component.ExecuteInEditor, Com
 		}
 
 		sceneObject = new SceneLightProbe( Scene.SceneWorld, Texture, IndicesTexture, ScalarsTexture,
-			Bounds, WorldTransform.WithScale( 1 ), Handshake, Priority, AtlasZScale, AtlasZOffset );
+			Bounds, WorldTransform.WithScale( 1 ), Handshake, Priority, AtlasZScale, AtlasZOffset, atlasRegion: AtlasRegion );
 		sceneObject.Component = this;
 		sceneObject.Tags.SetFrom( Tags );
 	}

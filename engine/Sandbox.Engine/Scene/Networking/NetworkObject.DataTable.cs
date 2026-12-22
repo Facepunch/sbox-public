@@ -39,14 +39,15 @@ internal sealed partial class NetworkObject
 		{
 			foreach ( var component in go.Components.GetAll() )
 			{
-				if ( component is null ) continue;
+				// Not networked: each peer keeps its own, as it isn't sent either
+				if ( component is null || component.Flags.Contains( ComponentFlags.NotNetworked ) ) continue;
 				RegisterProperties( component, component.Id );
 			}
 		}
 
 		foreach ( var child in go.Children )
 		{
-			if ( child.NetworkMode != NetworkMode.Snapshot ) continue;
+			if ( child.NetworkMode != NetworkMode.Snapshot || child.Flags.Contains( GameObjectFlags.NotNetworked ) ) continue;
 			// Conna: pass false here so that we don't add properties from child GameObjects. We only
 			// want to add properties from components on child GameObjects. This is because we don't
 			// want to add potentially hundreds of entries for OwnerTransfer, etc.
@@ -68,6 +69,7 @@ internal sealed partial class NetworkObject
 	internal void RegisterProperties( object instance, Guid guid )
 	{
 		var type = instance.GetType();
+		var component = instance as Component;
 
 		// Register all our Sync properties with the data table.
 		foreach ( var propertyAndAttribute in ReflectionQueryCache.SyncProperties( type ) )
@@ -78,6 +80,9 @@ internal sealed partial class NetworkObject
 
 				// Refreshes revisit existing slots. Keep their state without allocating unused accessors.
 				if ( dataTable.IsRegistered( identity ) ) continue;
+
+				// One the component keeps to each peer
+				if ( component is not null && !component.IsSynced( propertyAndAttribute.Property.Name ) ) continue;
 				RegisterProperty( instance, propertyAndAttribute, identity );
 			}
 			catch ( Exception e )

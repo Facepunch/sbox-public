@@ -21,16 +21,18 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 		return hit;
 	}
 
-	static T FindEntity( GameObject hit ) => hit.IsValid() ? hit.GetComponentInParent<T>( true ) : null;
+	protected virtual T FindEntity( GameObject hit ) => hit.IsValid() ? hit.GetComponentInParent<T>( true ) : null;
 
 	protected override bool ShouldDisplaySnapGrid( GameObject go ) =>
 		(Input.Down( "run" ) || !FindEntity( go ).IsValid()) && base.ShouldDisplaySnapGrid( go );
 
-	protected void RegisterPlacementAction( ToolInput input, string hint, Action place )
+	protected void RegisterPlacementAction( ToolInput input, string hint, Action place ) => RegisterPlacementAction( input, () => hint, place );
+
+	protected void RegisterPlacementAction( ToolInput input, Func<string> hint, Action place )
 	{
 		var primary = input == ToolInput.Primary;
 		var updateHint = primary ? "#tool.hint.update_settings" : "#tool.hint.copy_settings";
-		RegisterAction( input, () => _hovered.IsValid() ? updateHint : hint, () =>
+		RegisterAction( input, () => _hovered.IsValid() ? updateHint : hint(), () =>
 		{
 			if ( !primary && _hovered.IsValid() )
 			{
@@ -42,6 +44,7 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 				return;
 			}
 
+			if ( !LimitsSystem.CanPlace( this, _hovered.IsValid() ) ) return;
 			place();
 		} );
 	}
@@ -68,7 +71,8 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 		}
 
 		base.OnControl();
-		if ( point.IsValid() && !target.IsValid() ) DrawPlacementPreview( point );
+		if ( target.IsValid() ) DrawHoveredPreview( target );
+		else if ( point.IsValid() ) DrawPlacementPreview( point );
 	}
 
 	protected abstract void CopyPlacementSettings( T entity );
@@ -91,6 +95,11 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 	}
 
 	protected abstract void DrawPlacementPreview( SelectionPoint point );
+
+	/// <summary>
+	/// Draws extra feedback on an existing entity while it's hovered.
+	/// </summary>
+	protected virtual void DrawHoveredPreview( T entity ) { }
 
 	protected override void OnDisabled()
 	{

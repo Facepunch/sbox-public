@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Crear en el mundo",
     "spawner.duplication": "Duplicación",
     "save.loading": "Cargando partida guardada...",
-    "signal.link": "Enlazar",
-    "signal.cancel_link": "Cancelar enlace",
     "signal.linked": "{source}: {output} enlazado a {target}: {input}",
     "signal.unlinked": "{source}: {output} desenlazado de {target}: {input}",
     "server.limit.props": "Máximo de objetos por jugador",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Lente y movimiento",
     "effects.group.detail_texture": "Detalle y textura",
     "effects.group.art_styles": "Estilos artísticos",
-    "effects.group.effects": "Efectos",
-    "freecam.title": "Cámara libre",
-    "freecam.timescale": "Escala de tiempo",
-    "freecam.smoothing": "Suavizado de cámara",
-    "freecam.depth_of_field": "Profundidad de campo",
-    "freecam.blur": "Intensidad del desenfoque",
-    "freecam.focal_distance": "Distancia de enfoque",
-    "freecam.focal_range": "Rango de enfoque"
+    "effects.group.effects": "Efectos"
 }

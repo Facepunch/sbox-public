@@ -1,4 +1,4 @@
-﻿namespace Sandbox;
+namespace Sandbox;
 
 partial class Compiler
 {
@@ -9,6 +9,9 @@ partial class Compiler
 	{
 		"Sandbox.System",
 		"Sandbox.Engine",
+		"Sandbox.Graphics",
+		"Sandbox.UI",
+		"Sandbox.Projects",
 		"Sandbox.Filesystem",
 		"Sandbox.Reflection",
 		"Sandbox.Mounting",

@@ -150,6 +150,14 @@ public static partial class GameData
 
 		var ident = name[8..];
 
+		// Editor assemblies are named {org}.{ident}.editor
+		if ( ident.EndsWith( ".editor" ) && !Package.TryParseIdentParts( ident, out _ ) )
+			ident = ident[..^".editor".Length];
+
+		// Not a package, e.g. toolbase
+		if ( !Package.TryParseIdentParts( ident, out _ ) )
+			return null;
+
 		return await Package.Fetch( ident, true );
 	}
 }

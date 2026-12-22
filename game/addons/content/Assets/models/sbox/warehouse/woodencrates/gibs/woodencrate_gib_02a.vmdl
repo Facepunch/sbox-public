@@ -93,7 +93,7 @@
 					{
 						_class = "PhysicsBodyMarkup"
 						target_body = ""
-						mass_override = 30.0
+						mass_override = 2.5
 						inertia_scale = 1.0
 						linear_damping = 0.08
 						angular_damping = 0.3

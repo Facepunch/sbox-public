@@ -25,7 +25,10 @@ public static class LoadingView
 	/// <summary>
 	/// The title of the current loading step.
 	/// </summary>
-	public static string Title => LoadingScreen.Title;
+	public static string Title => ShaderStatus ?? LoadingScreen.Title;
+
+	/// <summary>Shader work running concurrently with the current loading step or download.</summary>
+	public static string ShaderStatus => LoadingScreen.ShaderStatus;
 
 	/// <summary>
 	/// Additional detail about the current step.
@@ -74,16 +77,41 @@ public static class LoadingView
 			if ( LoadingScreen.Downloads.Count == 0 && LoadingScreen.Progress is not { Fraction: > 0 and < 1 } )
 				return [];
 
-			var downloads = LoadingScreen.Downloads
-				.Where( x => x.TotalSize > 0 )
-				.Select( x => new Download( x.Ident, x.Title, x.TotalSize, x.Fraction, x.Mbps, x.IsComplete ) )
-				.ToList();
-
-			if ( downloads.Count == 0 && LoadingScreen.Progress is { Fraction: > 0 and < 1 } p )
-				downloads.Add( new Download( null, NameIn( p.Title ), p.TotalSize, p.Fraction, p.Mbps, false ) );
-
+			var downloads = new List<Download>();
+			CopyDownloads( downloads );
 			return downloads;
 		}
+	}
+
+	/// <summary>Refresh the overlay's own list without allocating a new snapshot on every tick.</summary>
+	internal static void CopyDownloads( List<Download> downloads )
+	{
+		downloads.Clear();
+		var source = LoadingScreen.Downloads;
+		downloads.EnsureCapacity( source.Count );
+		for ( int i = 0; i < source.Count; ++i )
+		{
+			var x = source[i];
+			if ( x.TotalSize > 0 )
+				downloads.Add( new Download( x.Ident, x.Title, x.TotalSize, x.Fraction, x.Mbps, x.IsComplete ) );
+		}
+
+		if ( downloads.Count == 0 && LoadingScreen.Progress is { Fraction: > 0 and < 1 } p )
+			downloads.Add( new Download( null, NameIn( p.Title ), p.TotalSize, p.Fraction, p.Mbps, false ) );
+	}
+
+	/// <summary>
+	/// Weight progress by bytes when every size is known, otherwise count each download equally.
+	/// </summary>
+	internal static (double Size, double Fraction, double Mbps) GetProgress( IReadOnlyList<Download> downloads )
+	{
+		if ( downloads.Count == 0 ) return default;
+
+		var size = downloads.All( x => x.Size > 0 ) ? downloads.Sum( x => x.Size ) : 0;
+		var fraction = size > 0
+			? downloads.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / size
+			: downloads.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
+		return (size, fraction, downloads.Where( x => !x.Complete ).Sum( x => x.Mbps ));
 	}
 
 	/// <summary>

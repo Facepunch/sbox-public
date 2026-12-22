@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -20,14 +21,11 @@ public enum CompilePhase
 	/// <summary>A surface's material struct, reflected.</summary>
 	Reflect,
 
-	/// <summary>One stage's request: Slang, the optimizer and reflection.</summary>
+	/// <summary>One stage's request: Slang and reflection.</summary>
 	Stage,
 
-	/// <summary>Slang compiling a request.</summary>
+	/// <summary>Slang compiling and optimizing a request.</summary>
 	Slang,
-
-	/// <summary>The SPIR-V optimizer.</summary>
-	Optimize,
 
 	/// <summary>Reading a stage's bindings and inputs.</summary>
 	Describe,
@@ -60,13 +58,16 @@ public sealed partial class SlangCompiler
 	/// <summary>The engine's folders (the core shaders first): what an include is looked for in after its own folder, and what counts as engine content.</summary>
 	readonly List<string> engineFolders;
 
+	/// <summary>The include search folders used by compilation and offline metadata export.</summary>
+	public IReadOnlyList<string> IncludeFolders => searchPaths.AsReadOnly();
+
 	List<string> searchPathsCache;
 	IReadOnlyList<string> searchPathsFor;
 
 	/// <summary>
 	/// Everything an include is looked for in after its own folder: <see cref="engineFolders"/>, then each of <see cref="ContentRoots"/>
 	/// (<c>shaders</c> inside it, then it). A file in any of them can be named by a cache entry (<see cref="DependencyPaths"/>), so a
-	/// shader reading a header that sits outside its own folder (a library's, another folder's) still compiles offline.
+	/// shader reading a header that sits outside its own folder (another content root's, another folder's) still compiles offline.
 	/// </summary>
 	List<string> searchPaths
 	{
@@ -87,7 +88,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>
-	/// The content folders of the game and its libraries (their assets): searched for includes after the engine's, as the
+	/// The content folders of the game and anything else mounted (their assets): searched for includes after the engine's, as the
 	/// <c>shaders</c> folder in each (<c>postprocess/common.hlsl</c>) and the folder itself (<c>shaders/shadingmodels/x.hlsl</c>).
 	/// Set by whatever knows them (the editor: the active projects; a device: its mounted content). Replace the list to change it.
 	/// </summary>
@@ -151,7 +152,7 @@ public sealed partial class SlangCompiler
 	/// </summary>
 	internal bool ReadsCache { get; init; } = true;
 
-	/// <summary>Offline compiles (<see cref="CompileOfflineAsync"/>) compile everything again: no output is up to date and no stage cache is read.</summary>
+	/// <summary>Offline compiles (<see cref="CompileCacheAsync"/>) compile everything again: no output is up to date and no stage cache is read.</summary>
 	public bool Rebuild { get; init; }
 
 	/// <summary>Told each offline compile job and what compile threads spent on it.</summary>
@@ -174,10 +175,10 @@ public sealed partial class SlangCompiler
 	/// defines and passes, the generated instance and GPU-driven files, the source rewrites, reflection. A change to the
 	/// generated text alone fails <c>GeneratedCodeNeedsAVersion</c> until <see cref="GeneratedFingerprint"/> is updated here too.
 	/// </summary>
-	public const int Version = 39;
+	public const int Version = 44;
 
 	/// <summary>The <see cref="Fingerprint"/> of the generated code <see cref="Version"/> was raised for.</summary>
-	internal const string GeneratedFingerprint = "D11A49FF997A8D48";
+	internal const string GeneratedFingerprint = "F836C6AC4164B624";
 
 	/// <summary>
 	/// A hash of what the compiler generates for fixed inputs (the Slang command lines, instance and GPU-driven files and
@@ -194,7 +195,7 @@ public sealed partial class SlangCompiler
 				var defines = Defines( stage );
 				foreach ( var (name, value) in set ?? [] ) defines[name] = value;
 				// Validation does not affect the generated code, so both modes share a fingerprint.
-				text.AppendJoin( ' ', SlangRequest.Arguments( ["include"], defines, stage == StageKind.Vertex, true, validateUniformity: true ) ).Append( '\n' );
+				text.AppendJoin( ' ', SlangRequest.Arguments( ["include"], defines, stage == StageKind.Vertex, validateUniformity: true ) ).Append( '\n' );
 			}
 		}
 
@@ -210,6 +211,7 @@ public sealed partial class SlangCompiler
 				var shape = new SurfaceShape( "module", "Material" )
 				{
 					Hooks = hooks,
+					UsesLightingRecord = all,
 					OpacityField = all ? "Opacity" : null,
 					Features = all ? features : null,
 					Defines = all ? [("A", "1")] : [],
@@ -232,7 +234,7 @@ public sealed partial class SlangCompiler
 		const string flat = "#define K 2\nfloat g_flA;\nfloat g_flB < Attribute( \"B\" ); >;\nfloat A() { return g_flA * K; }\nstruct S { float4 P : SV_Position; };\n"
 			+ "[shader( \"vertex\" )] S MainVs() { DynamicCombo( D_V, 0..1, Sys( ALL ) ); S s; s.P = A(); return s; }\n[shader( \"pixel\" )] float4 MainPs( S s ) : SV_Target0 { return g_flB; }\n";
 		foreach ( var stage in Enum.GetValues<StageKind>() ) text.Append( EntryStages.For( flat, stage ) );
-		return Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( Encoding.UTF8.GetBytes( text.ToString() ) ) )[..16];
+		return CompileCache.Hash( text.ToString() )[..16];
 	}
 
 	/// <summary>
@@ -278,6 +280,21 @@ public sealed partial class SlangCompiler
 		set => SlangApi.MaxSessions = Math.Max( value, 1 );
 	}
 
+	/// <summary>Bound compiler memory during game loads and retire every session once the burst of work ends.</summary>
+	public static void ConfigureGameClient()
+	{
+		CompileThreads = Math.Min( CompileThreads, 2 );
+		KeepCompilerWarm = false;
+		SlangWorkers.IdleTimeout = TimeSpan.FromMilliseconds( 750 );
+	}
+
+	/// <summary>Keep one compiler session after its idle timeout. Disable for apps that rarely need new shaders.</summary>
+	public static bool KeepCompilerWarm
+	{
+		get => SlangWorkers.KeepWarm;
+		set => SlangWorkers.KeepWarm = value;
+	}
+
 	/// <summary>Compiles in this process so far, by kind, from the compiler or from its cache, for reports and tests.</summary>
 	public static (int Surfaces, int Stages, int CachedSurfaces, int CachedStages) Counts => (surfaces, stages, cachedSurfaces, cachedStages);
 
@@ -297,14 +314,16 @@ public sealed partial class SlangCompiler
 		return task.GetAwaiter().GetResult();
 	}
 
-	/// <summary>A task that completes when all of <paramref name="tasks"/> have, without throwing their exceptions.</summary>
-	static Task Settled( Task[] tasks ) => Task.WhenAll( tasks ).ContinueWith( static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default );
+	// Observe the aggregate failure here. Callers read individual results in stage order
+	// so the reported error doesn't depend on which worker finished first.
+	static ConfiguredTaskAwaitable Settled( Task[] tasks ) =>
+		Task.WhenAll( tasks ).ConfigureAwait( ConfigureAwaitOptions.SuppressThrowing );
 
 	/// <summary>
 	/// A file read set safe to add to from several compile threads at once; with <paramref name="keepTexts"/>, the texts read
 	/// too (what a pass's annotation macros are defined in).
 	/// </summary>
-	sealed class ReadFiles( string first, bool keepTexts = false )
+	sealed class ReadFiles( string first, bool keepTexts = false, string varyingType = null )
 	{
 		readonly HashSet<string> files = new( StringComparer.OrdinalIgnoreCase ) { first };
 		readonly StringBuilder texts = keepTexts ? new() : null;
@@ -314,7 +333,8 @@ public sealed partial class SlangCompiler
 			lock ( files )
 			{
 				files.Add( path );
-				texts?.Append( text ).Append( '\n' );
+				if ( texts is not null && (varyingType is null || text.Contains( varyingType, StringComparison.Ordinal )) )
+					texts.Append( text ).Append( '\n' );
 			}
 		}
 
@@ -442,7 +462,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>Where a compile of the module at <paramref name="path"/> found what it read, for naming it in cache entries.</summary>
-	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
+	internal DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
 
 	/// <summary>
 	/// Insert the package's folders after engine includes and before mounted content roots.
@@ -458,7 +478,7 @@ public sealed partial class SlangCompiler
 
 	internal static IReadOnlyList<string> PackageFolders( string path ) => SlangOutput.ExtractedRootOf( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
 
-	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileOfflineAsync"/>).</summary>
+	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileCacheAsync"/>).</summary>
 	Action<string, byte[], List<(string Name, string Hash)>> saved;
 
 	async Task<CompiledShader> Cached( string path, ShaderTier tier, Func<string, Task<CompiledShader>> compile )
@@ -607,7 +627,7 @@ public sealed partial class SlangCompiler
 		// Package includes take precedence over other mounted content. Legacy includes are searched last.
 		List<string> paths = [.. extraSearchPaths, .. WithPackage( searchPaths, packageFolders )];
 		if ( legacy && legacyFolder is not null ) paths.Add( legacyFolder );
-		var request = new SlangRequest( slangDirectory, paths, defines, stage == StageKind.Vertex, SpirvOptimizer.Available( slangDirectory ), path =>
+		var request = new SlangRequest( slangDirectory, paths, defines, stage == StageKind.Vertex, path =>
 		{
 			var file = Source( path );
 			read?.Add( path, file.Text );
@@ -656,7 +676,9 @@ public sealed partial class SlangCompiler
 		var directory = Path.GetDirectoryName( path );
 		var module = Path.GetFileNameWithoutExtension( path );
 
-		var read = new ReadFiles( path );
+		// A surface can declare its mesh semantics in a shared include. Only keep headers naming its varyings.
+		var type = material.VaryingsType;
+		var read = new ReadFiles( path, keepTexts: type is not null && type != "NoVaryings", varyingType: type );
 		var (layout, hooks, varyingFields) = await SlangWorkers.Run( () => Reflected( path, declaration, ShaderTier.Surface, read ), priority ).ConfigureAwait( false );
 		CheckHooks( path, material, hooks );
 
@@ -668,11 +690,12 @@ public sealed partial class SlangCompiler
 		var shape = new SurfaceShape( module, material.Name )
 		{
 			Hooks = hooks,
+			UsesLightingRecord = read.Sorted().Any( file => Path.GetFileName( file ) is "baked_lighting.slangh" or "light_probe_volume.slangh" ),
 			OpacityField = layout.Fields.FirstOrDefault( f => f.Opacity )?.Access,
 			Defines = defines,
 			Features = layout.Features,
 			VaryingFields = varyingFields,
-			MeshVaryings = stage ? [] : MaterialSource.MeshVaryings( declaration.Text, material.VaryingsType ),
+			MeshVaryings = stage ? [] : MaterialSource.MeshVaryings( declaration.Text + "\n" + read.Texts(), type ),
 			ClipDistances = material.ClipDistances,
 		};
 		var instance = InstanceFile( shape );
@@ -708,7 +731,7 @@ public sealed partial class SlangCompiler
 		var gpuVertexSkinnedJob = stage ? null : GpuVertex( vertexSkinnedJob, With( GpuDriven, VertexAnimation ) );
 		Task<CompiledStage>[] jobs = [vertexJob, vertexLightmappedJob, forwardJob, forwardAlphaTestJob, depthAlphaTestJob, depthTranslucentJob, forwardTranslucentJob, depthVertexJob, depthVertexPlainJob, vertexSkinnedJob, depthVertexSkinnedJob,
 			gpuForwardJob, gpuForwardAlphaTestJob, gpuDepthAlphaTestJob, gpuForwardTranslucentJob, gpuVertexJob, gpuVertexLightmappedJob, gpuVertexSkinnedJob];
-		await Settled( [.. jobs.Where( j => j is not null ).Distinct()] ).ConfigureAwait( false );
+		await Settled( [.. jobs.Where( j => j is not null ).Distinct()] );
 
 		var vertex = vertexJob.GetAwaiter().GetResult();
 		var vertexLightmapped = vertexLightmappedJob.GetAwaiter().GetResult();
@@ -872,7 +895,7 @@ public sealed partial class SlangCompiler
 			var vertexJob = SlangWorkers.Run( () => CompileEntry( path, source, "MainVs", StageKind.Vertex, directory, read ), priority );
 			var forwardJob = SlangWorkers.Run( () => CompileEntry( path, source, "MainPs", StageKind.Pixel, directory, read ), priority );
 			var depthJob = Has( "DepthPs", "pixel" ) ? SlangWorkers.Run( () => CompileEntry( path, source, "DepthPs", StageKind.Pixel, directory, read ), priority ) : null;
-			await Settled( depthJob is null ? [layoutJob, vertexJob, forwardJob] : [layoutJob, vertexJob, forwardJob, depthJob] ).ConfigureAwait( false );
+			await Settled( depthJob is null ? [layoutJob, vertexJob, forwardJob] : [layoutJob, vertexJob, forwardJob, depthJob] );
 
 			var layout = layoutJob.GetAwaiter().GetResult();
 			var vertex = vertexJob.GetAwaiter().GetResult();
@@ -1028,12 +1051,11 @@ public sealed partial class SlangCompiler
 		request.Compile( path );
 
 		var spirv = request.Code() ?? throw new ShaderCompileException( path, $"{entry}: Slang returned no code. {request.Diagnostics}" );
-		using ( Zone( CompilePhase.Optimize ) ) spirv = SpirvOptimizer.Optimize( slangDirectory, spirv, out _ );
 
 		// The pixel stage's own resources go in set 1, as vfx puts them, so the two stages' bindings never collide
 		if ( stage == StageKind.Pixel ) spirv = Spirv.MoveSet( spirv, 0, 1 );
 
-		using ( Zone( CompilePhase.Describe ) ) return StageReflection.Describe( stage, entry, spirv, request.ReflectionJson(), request.Annotations );
+		using ( Zone( CompilePhase.Describe ) ) return StageReflection.Describe( path, stage, entry, spirv, request.ReflectionJson(), request.Annotations );
 	}
 
 	/// <summary>
@@ -1115,13 +1137,14 @@ public sealed partial class SlangCompiler
 		// GPU-driven: the draw's lighting record first; the alpha-tested depth pass also writes the visibility id (the vertex
 		// bit + 1, and the instance record) at target 1, which the visibility pass's prepass reads and other passes have no
 		// target for. A draw has one material record, so the draw is the value the wave goes through. Alpha-tested entries
-		// then clip a LOD cross-fade's dither (BorealisLodFadeClip), after the wave's quad operations
+		// then apply the instance's fade (SurfaceGpuDrivenFade), after the wave's quad operations: its alpha, dropping a pixel
+		// it doesn't keep
 		string GpuDrivenShade( string entry, string result ) =>
 			ForEachInWave( "v.Draw", $"SurfaceFetchLighting( first ); {output} i = v.o; i.MaterialOffset = WaveReadLaneFirst( i.MaterialOffset ); {result} = Shaded{entry}( i );" );
-		string FadeClip( bool alphaTest ) => alphaTest ? " BorealisLodFadeClip( v.Fade, v.o.Pixel.vPositionSs.xy );" : "";
+		static string FadeClip( bool alphaTest, string result ) => alphaTest ? $" if ( !SurfaceGpuDrivenFade( v.Fade, v.o.Pixel.vPositionSs, {result}.a ) ) discard;" : "";
 		string GpuDrivenPixel( string entry, bool alphaTest, bool ids, bool normals = false ) => Shaded( entry, alphaTest ) + (ids
-			? $"[shader( \"pixel\" )] SurfaceIdsOutput {entry}( SurfaceGpuDrivenVertexOutput v, bool front : SV_IsFrontFace ) {{ s_SurfaceFrontFace = front; SurfaceIdsOutput o; o.Color = 0; {GpuDrivenShade( entry, "o.Color" )}{FadeClip( alphaTest )} o.Id = uint2( v.Ids.x + 1, v.Ids.y ); return o; }}\n"
-			: $"[shader( \"pixel\" )] {Returns( normals )} {entry}( SurfaceGpuDrivenVertexOutput v, bool front : SV_IsFrontFace ){Target( normals )} {{ s_SurfaceFrontFace = front; float4 color = 0; {GpuDrivenShade( entry, "color" )}{FadeClip( alphaTest )} return {Result( normals )}; }}\n");
+			? $"[shader( \"pixel\" )] SurfaceIdsOutput {entry}( SurfaceGpuDrivenVertexOutput v, bool front : SV_IsFrontFace ) {{ s_SurfaceFrontFace = front; SurfaceIdsOutput o; o.Color = 0; {GpuDrivenShade( entry, "o.Color" )}{FadeClip( alphaTest, "o.Color" )} o.Id = uint2( v.Ids.x + 1, v.Ids.y ); return o; }}\n"
+			: $"[shader( \"pixel\" )] {Returns( normals )} {entry}( SurfaceGpuDrivenVertexOutput v, bool front : SV_IsFrontFace ){Target( normals )} {{ s_SurfaceFrontFace = front; float4 color = 0; {GpuDrivenShade( entry, "color" )}{FadeClip( alphaTest, "color" )} return {Result( normals )}; }}\n");
 
 		var text = new StringBuilder();
 		text.Append( "// Generated by Borealis.Slang for the surface struct " ).Append( type ).Append( " in " ).Append( shape.Module ).Append( ".slang.\n" );
@@ -1135,7 +1158,11 @@ public sealed partial class SlangCompiler
 		foreach ( var (name, value) in shape.Defines ?? [] ) text.Append( "#define " ).Append( name ).Append( ' ' ).Append( value ).Append( '\n' );
 		text.Append( "#include \"sbox/surface_passes.slangh\"\n" );
 		// A file named like an identifier is imported by name; any other (a graph named "My Graph-2") by its file name
+		// A material using baked or probe lighting reads state set by the GPU entry for this draw. An imported
+		// module has its own scope, so compile that material in the GPU pass alongside its record accessors.
+		if ( shape.UsesLightingRecord ) text.Append( "#ifdef SURFACE_GPU_DRIVEN\n#include \"" ).Append( shape.Module ).Append( ".slang\"\n#else\n" );
 		text.Append( ModuleName().IsMatch( shape.Module ) ? $"import {shape.Module};\n\n" : $"import \"{shape.Module}.slang\";\n\n" );
+		if ( shape.UsesLightingRecord ) text.Append( "#endif\n" );
 		text.Append( "typealias SurfaceType = " ).Append( type ).Append( ";\n" );
 		text.Append( "// The hooks the surface declares, checked against their signatures\n" );
 		foreach ( var (hook, _, conformance) in HookDefines )
@@ -1293,12 +1320,24 @@ public sealed partial class SlangCompiler
 				continue;
 			}
 
-			var usage = Array.IndexOf( Usages, input.Semantic );
+			var presence = input.PresenceSemantic;
+			var usage = Array.IndexOf( Usages, presence ?? input.Semantic );
 			if ( usage < 0 || input.SemanticIndex >= 16 ) throw new ShaderCompileException( path, $"vertex input {input.Field} : {input.Semantic}{input.SemanticIndex} has no stream semantic" );
+			int semantic = usage * 16 + input.SemanticIndex;
+			if ( presence is not null )
+			{
+				if ( input.Components != 1 || input.Kind != ScalarKind.Float )
+					throw new ShaderCompileException( path, $"{input.Semantic}{input.SemanticIndex} must be a float" );
+
+				// A missing stream and an authored (0, 0, 0, 1) fetch the same value. Query the layout directly.
+				text.Append( $"\t{field} = (g_bindless_VertexBuffers[g_nBorealisGeometry].Load( draw.x + GeometryRecord_Semantics + {semantic / 32} * GeometryRecord_SemanticsStride ) & {1u << (semantic % 32)}u) != 0 ? 1.0 : 0.0;\n" );
+				continue;
+			}
+
 			var isFloat = input.Kind == ScalarKind.Float;
 			var convert = isFloat ? "asfloat" : input.Kind == ScalarKind.Int ? "asint" : "";
 			var swizzle = "xyzw"[..input.Components];
-			text.Append( $"\t{field} = {convert}( BorealisGpuDrivenFetch( draw.x, {usage * 16 + input.SemanticIndex}, vertex, {(isFloat ? "true" : "false")} ) ).{swizzle};\n" );
+			text.Append( $"\t{field} = {convert}( BorealisGpuDrivenFetch( draw.x, {semantic}, vertex, {(isFloat ? "true" : "false")} ) ).{swizzle};\n" );
 		}
 
 		text.Append( "\tSurfaceGpuDrivenVertexOutput o;\n" );
@@ -1325,6 +1364,8 @@ public sealed partial class SlangCompiler
 /// <summary>What a surface's instance file is generated for: its struct, the hooks it declares and what its passes need.</summary>
 internal sealed record SurfaceShape( string Module, string Type )
 {
+	public bool UsesLightingRecord { get; init; }
+
 	/// <summary>The hooks it declares.</summary>
 	public SurfaceHooks Hooks { get; init; }
 

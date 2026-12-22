@@ -67,13 +67,11 @@ namespace Sandbox.Audio
 
 			for ( int i = 0; i < frames.Length; i++ )
 			{
-				if ( !Same( frames[i].Time, classic[i].Time ) || !Same( frames[i].Value, classic[i].Value )
-					|| !Same( frames[i].In, classic[i].In ) || !Same( frames[i].Out, classic[i].Out ) ) return false;
+				if ( !frames[i].Time.AlmostEqual( classic[i].Time ) || !frames[i].Value.AlmostEqual( classic[i].Value )
+					|| !frames[i].In.AlmostEqual( classic[i].In ) || !frames[i].Out.AlmostEqual( classic[i].Out ) ) return false;
 			}
 
 			return true;
 		}
-
-		static bool Same( float a, float b ) => MathF.Abs( a - b ) < 1e-4f;
 	}
 }

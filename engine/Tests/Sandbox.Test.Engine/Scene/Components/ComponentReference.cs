@@ -288,6 +288,88 @@ public class ComponentReferenceTest : SceneTest
 		Assert.AreSame( comp, scene.Directory.FindComponentByGuid( newId ) );
 		Assert.IsNull( scene.Directory.FindComponentByGuid( oldId ) );
 	}
+
+	/// <summary>
+	/// A [Property] dictionary keyed by a component type (issue #2586) survives
+	/// a component serialize/deserialize round trip, resolving each key back to
+	/// the same component instance.
+	/// </summary>
+	[TestMethod]
+	public void ComponentKeyedDictionaryPropertyRoundTrips()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var targetA = scene.CreateObject().Components.Create<RefTargetComponent>();
+		var targetB = scene.CreateObject().Components.Create<RefTargetComponent>();
+
+		var holder = scene.CreateObject().Components.Create<RefKeyedDictionaryComponent>();
+		holder.Weights = new() { [targetA] = 1.5f, [targetB] = 2.5f };
+
+		var json = (JsonObject)holder.Serialize();
+		Assert.IsTrue( json.ContainsKey( nameof( RefKeyedDictionaryComponent.Weights ) ) );
+
+		// free the id so the deserialized copy can claim it
+		holder.Destroy();
+
+		var copy = scene.CreateObject().Components.Create<RefKeyedDictionaryComponent>( false );
+		copy.DeserializeImmediately( json );
+
+		Assert.IsNotNull( copy.Weights );
+		Assert.AreEqual( 2, copy.Weights.Count );
+		Assert.AreEqual( 1.5f, copy.Weights[targetA] );
+		Assert.AreEqual( 2.5f, copy.Weights[targetB] );
+	}
+
+	/// <summary>
+	/// A component dictionary key carrying extra JSON after the reference is rejected,
+	/// so the property is not deserialized from it.
+	/// </summary>
+	[TestMethod]
+	public void ComponentKeyedDictionaryRejectsTrailingKeyData()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var target = scene.CreateObject().Components.Create<RefTargetComponent>();
+
+		var holder = scene.CreateObject().Components.Create<RefKeyedDictionaryComponent>();
+		holder.Weights = new() { [target] = 1.5f };
+
+		var json = (JsonObject)holder.Serialize();
+		var weights = (JsonObject)json[nameof( RefKeyedDictionaryComponent.Weights )];
+		var key = weights.Single().Key;
+
+		json[nameof( RefKeyedDictionaryComponent.Weights )] = new JsonObject { [key + "{}"] = 1.5f };
+
+		holder.Destroy();
+
+		var copy = scene.CreateObject().Components.Create<RefKeyedDictionaryComponent>( false );
+		copy.DeserializeImmediately( json );
+
+		Assert.IsNull( copy.Weights );
+	}
+
+	/// <summary>
+	/// Dictionary key support is limited to component types: other IJsonConvert
+	/// types still can't be used as dictionary keys.
+	/// </summary>
+	[TestMethod]
+	public void NonComponentJsonConvertDictionaryKeyStaysUnsupported()
+	{
+		var dictionary = new Dictionary<ParticleFloat, float> { [default( ParticleFloat )] = 1.0f };
+
+		Assert.ThrowsException<NotSupportedException>( () => Json.Serialize( dictionary ) );
+		Assert.ThrowsException<NotSupportedException>( () => Json.Deserialize<Dictionary<ParticleFloat, float>>( "{\"1\":1}" ) );
+	}
+}
+
+/// <summary>
+/// Component with a dictionary property keyed by another component type.
+/// </summary>
+public class RefKeyedDictionaryComponent : Component
+{
+	[Property] public Dictionary<RefTargetComponent, float> Weights { get; set; }
 }
 
 /// <summary>

@@ -7,7 +7,7 @@ namespace Sandbox.TextureLoader;
 /// <summary>
 /// Loads runtime resource previews for <c>thumb:</c> texture requests.
 /// </summary>
-internal static class ThumbLoader
+internal static partial class ThumbLoader
 {
 	internal static bool IsAppropriate( string url )
 	{
@@ -43,7 +43,7 @@ internal static class ThumbLoader
 			var filename = Resource.FixPath( url["thumb:".Length..] );
 
 			var cache = new ThumbnailCache( filename );
-			using var local = await Task.Run( cache.LoadLooseBitmap, ct );
+			using var local = await Task.Run( () => filename.StartsWith( "mount:" ) ? cache.LoadBitmap() : cache.LoadLooseBitmap(), ct );
 			if ( ct.IsCancellationRequested ) return;
 
 			if ( local is not null )
@@ -58,14 +58,13 @@ internal static class ThumbLoader
 			//
 			if ( filename.StartsWith( "mount:" ) )
 			{
-				var loader = MountUtility.FindLoader( filename );
-				if ( loader is null ) return;
-
-				// check to see if there's a pre-generated thumb in the mount, compiled when the mount was built and named by a hash of its path
-				var thumbHash = loader.RelativePath.Replace( '\\', '/' ).ToLowerInvariant().Md5()[..16];
-				if ( loader.Mount.ThumbsFileSystem is { } fs && fs.FileExists( $"{thumbHash}.vtex_c" ) )
+				// Shipped thumbnails are named by path. Reading one must not index the game first.
+				if ( !MountUtility.TryParse( filename, out var ident ) ) return;
+				var mount = await Mounting.Directory.GetAsync( ident );
+				if ( mount?.IsMounted != true || ct.IsCancellationRequested ) return;
+				if ( GetShippedThumbnailPath( mount, filename ) is { } thumbnailFile )
 				{
-					using var compiled = await LoadCompiledThumbAsync( fs, $"{thumbHash}.vtex_c", ct );
+					using var compiled = await LoadCompiledThumbAsync( mount.ThumbsFileSystem, thumbnailFile, ct );
 					if ( ct.IsCancellationRequested ) return;
 
 					if ( compiled.IsValid() )
@@ -75,24 +74,7 @@ internal static class ThumbLoader
 					}
 				}
 
-				if ( loader.Type == ResourceType.PrefabFile )
-				{
-					if ( await Mounting.Directory.TryLoadAsync( filename ) is not PrefabFile prefab || ct.IsCancellationRequested ) return;
-					using var icon = await prefab.LoadThumbnailAsync( prefab.GetMetadata( "PreviewModel" ) );
-					if ( icon is not null && !ct.IsCancellationRequested ) placeholder.CopyFrom( icon );
-					return;
-				}
-
-				// Map previews are baked by mount_generatethumb.
-				if ( loader.Type != ResourceType.Model ) return;
-
-				var t = MountUtility.GetPreviewTexture( loader );
-				if ( !t.IsValid() ) return;
-
-				while ( !t.IsLoaded )
-					await Task.Delay( 10, ct );
-
-				placeholder.CopyFrom( t );
+				await LoadMountedResourceAsync( mount, filename, placeholder, cache, ct );
 				return;
 			}
 
@@ -151,9 +133,7 @@ internal static class ThumbLoader
 				}
 			}
 
-			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
-			if ( !ct.IsCancellationRequested )
-				await RenderAsync( resource, placeholder, cache, ct );
+			await LoadResourceAsync( filename, placeholder, cache, ct );
 		}
 		catch ( Exception error )
 		{
@@ -166,112 +146,32 @@ internal static class ThumbLoader
 		}
 	}
 
-	static ulong lastRetryFrame;
-
-	internal static async Task<bool> RenderAsync( Resource resource, Texture target, ThumbnailCache cache, CancellationToken ct = default, bool rebuild = false )
+	/// <summary>
+	/// The shipped thumbnail file name inside <see cref="BaseGameMount.ThumbsFileSystem"/>, found from the resource path
+	/// without constructing a mount index.
+	/// </summary>
+	internal static string GetShippedThumbnailPath( BaseGameMount mount, string resourcePath )
 	{
-		if ( !resource.IsValid() ) return false;
-
-		const int MaxAttempts = 16;
-		for ( int attempt = 0; ; attempt++ )
-		{
-			if ( ct.IsCancellationRequested ) return false;
-
-			if ( attempt > 0 )
-			{
-				while ( lastRetryFrame == Application.FrameCount )
-					await GameTask.DelayRealtime( 1, ct );
-				lastRetryFrame = Application.FrameCount;
-			}
-
-			var (thumbnail, incomplete) = await RenderAttemptAsync( resource, rebuild, ct );
-			if ( thumbnail is null ) return false;
-
-			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
-			using ( thumbnail )
-			{
-				if ( target.IsValid() )
-				{
-					using var generated = thumbnail.ToTexture();
-					target.CopyFrom( generated );
-				}
-
-				if ( !incomplete )
-				{
-					cache.Save( thumbnail );
-					return true;
-				}
-
-				if ( attempt >= MaxAttempts - 1 || (!hasPending && attempt > 0) ) return true;
-			}
-
-			if ( hasPending )
-			{
-				await Rendering.SceneRenderer.WaitForPendingShadersAsync( ct );
-				if ( Rendering.SceneRenderer.HasPendingShaderWork )
-					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ), ct );
-			}
-		}
+		var path = Resource.FixPath( resourcePath );
+		if ( !MountUtility.TryParse( path, out var ident ) || !string.Equals( ident, mount.Ident, StringComparison.OrdinalIgnoreCase ) ) return null;
+		var relativePath = path[(9 + ident.Length)..];
+		var hash = relativePath.ToLowerInvariant().Md5()[..16];
+		var file = $"{hash}.vtex_c";
+		return mount.ThumbsFileSystem?.FileExists( file ) == true ? file : null;
 	}
 
-	static async Task<(Bitmap Thumbnail, bool Incomplete)> RenderAttemptAsync( Resource resource, bool rebuild, CancellationToken ct )
+	// Keep the feature check outside the async state machines: each continuation is a separate
+	// entry point to NativeAOT's reachability analysis.
+	static Task LoadMountedResourceAsync( BaseGameMount mount, string filename, Texture placeholder, ThumbnailCache cache, CancellationToken ct )
 	{
-		if ( resource is Model model )
-		{
-			var thumbnail = new Bitmap( 256, 256 );
-			bool incomplete;
-			Task<bool> readback;
-			try
-			{
-				using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
-				{
-					readback = SceneUtility.StartRenderModelBitmapAsync( model, thumbnail, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: false, ct );
-					incomplete = probe.Incomplete;
-				}
-
-				if ( !await readback )
-				{
-					thumbnail.Dispose();
-					return (null, incomplete);
-				}
-
-				return (thumbnail, incomplete);
-			}
-			catch
-			{
-				thumbnail.Dispose();
-				throw;
-			}
-		}
-
-		bool otherIncomplete;
-		Bitmap rendered;
-		using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
-		{
-			rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
-			otherIncomplete = probe.Incomplete;
-		}
-
-		using ( rendered )
-			return (rendered?.Resize( 256, 256 ), otherIncomplete);
+		if ( Application.IsStandalonePanelBuild || Application.IsManagedOnly ) return Task.CompletedTask;
+		return LoadMountedResourceCoreAsync( mount, filename, placeholder, cache, ct );
 	}
 
-	internal static bool Render( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false )
+	static Task LoadResourceAsync( string filename, Texture placeholder, ThumbnailCache cache, CancellationToken ct )
 	{
-		if ( !resource.IsValid() ) return false;
-
-		using var rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
-		if ( rendered is null ) return false;
-
-		using var thumbnail = rendered.Resize( 256, 256 );
-		if ( target.IsValid() )
-		{
-			using var generated = thumbnail.ToTexture();
-			target.CopyFrom( generated );
-		}
-
-		cache.Save( thumbnail );
-		return true;
+		if ( Application.IsStandalonePanelBuild || Application.IsManagedOnly ) return Task.CompletedTask;
+		return LoadResourceCoreAsync( filename, placeholder, cache, ct );
 	}
 
 	internal static bool IsPackage( string path )
@@ -282,6 +182,7 @@ internal static class ThumbLoader
 
 	internal static async Task<Texture> LoadCompiledThumbAsync( BaseFileSystem fs, string path, CancellationToken ct = default )
 	{
+		if ( fs is null ) return null;
 		var decoded = await Task.Run( () => ReadCompiledThumb( fs, path ), ct );
 		if ( decoded is null || ct.IsCancellationRequested ) return null;
 

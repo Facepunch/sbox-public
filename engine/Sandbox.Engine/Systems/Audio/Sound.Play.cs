@@ -138,6 +138,9 @@ public static unsafe partial class Sound
 	[ActionGraphNode( "sound.playfile" ), Title( "Play Sound File" ), Group( "Audio" ), Icon( "volume_up" )]
 	public static SoundHandle PlayFile( SoundFile soundFile, float volume = 1.0f, float pitch = 1.0f, float delay = 0.0f, float fadeInTime = 0.0f )
 	{
+		if ( Application.IsHeadless )
+			return SoundHandle.Empty;
+
 		var handle = PlayFile( soundFile.native.self, volume, pitch, delay, fadeInTime, soundFile.ResourceName );
 		if ( handle.IsValid() )
 		{
@@ -149,6 +152,9 @@ public static unsafe partial class Sound
 
 	internal static SoundHandle PlayFile( CSfxTable soundFile, float volume = 1.0f, float pitch = 1.0f, float delay = 0.0f, float fadeInTime = 0.0f, string debugName = "" )
 	{
+		if ( Application.IsHeadless )
+			return SoundHandle.Empty;
+
 		ThreadSafe.AssertIsMainThread();
 
 		if ( soundFile.IsNull )

@@ -54,7 +54,7 @@ public class MaterialSetInCodeTests : RenderGpuTest
 	/// material's version on, but not its state version, so its render state and feature values aren't worked out again,
 	/// and neither the set nor reading them back allocates. A feature set in code still moves the state on.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void AValueSetEveryFrameAllocatesNothing()
 	{
 		using var backend = new BackendDevice( Device );
@@ -68,21 +68,56 @@ public class MaterialSetInCodeTests : RenderGpuTest
 
 		var state = set.StateVersion;
 		var version = set.Version;
-		var before = GC.GetAllocatedBytesForCurrentThread();
-		for ( int frame = 0; frame < 100; frame++ )
+		Allocations.AssertSettles( "Setting a value and reading the render state back", () =>
 		{
-			backend.SetValueOnMaterial( set, "g_vColorTint", [frame / 100f, 1, 0, 1] );
-			_ = set.RenderState;
-		}
+			for ( int frame = 0; frame < 100; frame++ )
+			{
+				backend.SetValueOnMaterial( set, "g_vColorTint", [frame / 100f, 1, 0, 1] );
+				_ = set.RenderState;
+			}
+		} );
 
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-		Assert.AreEqual( 0, allocated, "setting a value and reading the render state back allocated" );
 		Assert.AreNotEqual( version, set.Version, "each set moves the version on" );
 		Assert.AreEqual( state, set.StateVersion, "a value no state reads leaves the state version" );
 
 		backend.SetFeaturesOnMaterial( set, new Dictionary<string, int> { ["F_ALPHA_TEST"] = 1 } );
 		Assert.AreNotEqual( state, set.StateVersion, "a feature set in code moves the state on" );
 		Assert.IsTrue( set.RenderState.AlphaTest, "and the render state follows it" );
+	}
+
+	/// <summary>
+	/// The material editor's live edit: a value set on a loaded file lands on the file's own material, which every draw of
+	/// the file holds, and on its two-sided copy, moving each one's version on; a file not loaded is left alone. Setting it
+	/// every frame (a slider dragged) allocates nothing.
+	/// </summary>
+	[TestMethod, TestCategory( Allocations.Category )]
+	public void AValueSetOnALoadedFileReachesItsDrawsWithoutAllocating()
+	{
+		using var backend = new BackendDevice( Device );
+		const string path = "materials/default/white.vmat";
+		if ( backend.Content.Find( path ) is null ) Missing.Content( $"{path} isn't built" );
+		Assert.IsFalse( backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [1, 0, 0, 0] ), "a file not loaded is left alone" );
+
+		if ( backend.LoadMaterial( path ) is not ConvertedMaterial shared || backend.LoadTwoSidedMaterial( path ) is not ConvertedMaterial twoSided ) { Assert.Inconclusive( "white.vmat isn't drawn as a surface here" ); return; }
+		Assert.AreSame( shared, backend.LoadMaterial( path ), "every draw of the file holds one material" );
+
+		var (version, twoSidedVersion) = (shared.Version, twoSided.Version);
+		Assert.IsTrue( backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [0.25f, 0, 0, 0] ) );
+		Assert.AreEqual( 0.25f, shared.FloatValue( "g_flMetalness" ) );
+		Assert.AreEqual( 0.25f, twoSided.FloatValue( "g_flMetalness" ), "the two-sided copy takes it too" );
+		Assert.AreNotEqual( version, shared.Version, "the material's version moves on" );
+		Assert.AreNotEqual( twoSidedVersion, twoSided.Version, "and the copy's" );
+
+		Allocations.AssertSettles( "Setting a value on a loaded file", () =>
+		{
+			for ( int frame = 0; frame < 100; frame++ )
+			{
+				backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [frame / 100f, 0, 0, 0] );
+				_ = shared.RenderState;
+			}
+		} );
+
+		Assert.AreEqual( 0.99f, shared.FloatValue( "g_flMetalness" ) );
 	}
 
 	/// <summary>

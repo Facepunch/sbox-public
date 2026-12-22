@@ -18,7 +18,10 @@
         "Output": null
       },
       "DefaultVariationData": {
-        "GraphPath": "models/citizen_human/animgraphs/human.ag",
+        "GraphPath": {
+          "Id": "4cf3cf30-e076-4ceb-9295-f9c177c6bbcf",
+          "Path": "models/citizen_human/animgraphs/human.ag"
+        },
         "GraphVariation": ""
       },
       "Overrides": [],
@@ -113,6 +116,7 @@
       "TrueValue": 1,
       "FalseValue": 0,
       "EaseTime": 0,
+      "Easing": "Linear",
       "Identifier": "97b5566e-7737-4473-92aa-4997d3d8739b",
       "Position": "60,312",
       "HandleOffsets": {}
@@ -222,8 +226,14 @@
       "HandleOffsets": {}
     }
   ],
-  "Model": "models/citizen_human/human.vmdl",
-  "Skeleton": "models/citizen_human/animgraphs/human.skel",
+  "Model": {
+    "Id": "318496b2-dea3-4b17-af27-b0657ee2ab94",
+    "Path": "models/citizen_human/human.vmdl"
+  },
+  "Skeleton": {
+    "Id": "b3ea68e8-0e1a-4ce1-aba2-06e8b815e49c",
+    "Path": "models/citizen_human/animgraphs/human.skel"
+  },
   "parameters": [
     {
       "Identifier": "60ebe735-ace6-4e66-b973-b60144987f76",
@@ -447,7 +457,8 @@
         "melee_punch",
         "melee_weapons",
         "rpg",
-        "physgun"
+        "physgun",
+        "camera"
       ],
       "ResolvedOptions": [
         "none",
@@ -458,7 +469,8 @@
         "melee_punch",
         "melee_weapons",
         "rpg",
-        "physgun"
+        "physgun",
+        "camera"
       ],
       "DefaultVector": "0,0,0",
       "PreviewStartTargetIsSet": false,
@@ -1650,6 +1662,28 @@
       "Type": "Bool",
       "Name": "b_firstperson",
       "Group": "Body",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "065382fc-1ec6-4253-87da-687c241138c9",
+      "Type": "Bool",
+      "Name": "b_charge",
+      "Group": "Weapon",
       "RuntimeDefaultFloat": 0,
       "RuntimeDefaultBool": false,
       "RuntimeDefaultID": "",

@@ -1,48 +1,71 @@
-public sealed partial class GameManager : IContextMenuEvent
+public sealed partial class GameManager
 {
 	/// <summary>
-	/// The built-in Inspector right-click options: Ignite/Extinguish, Delete and Break.
-	/// Addons add their own by implementing <see cref="IContextMenuEvent"/> the same way.
+	/// Adds the drive action for objects the local player can control.
 	/// </summary>
-	void IContextMenuEvent.PopulateContextMenu( IContextMenuEvent.Event e )
+	[ContextMenu( Order = 50 )]
+	static void BuildDriveMenu( ContextMenuBuilder menu )
 	{
-		var target = e.Target;
-		if ( !target.IsValid() ) return;
+		var target = menu.Target;
+		var player = Player.FindLocalPlayer();
+		if ( !player.IsValid() || player.IsSeated || !Player.CanDrive( target, Connection.Local ) ) return;
 
-		var isPlayer = target.Tags.Has( "player" );
-		var prop = target.GetComponent<Prop>();
-		var physicsProp = prop.IsValid() || target.GetComponent<BuilderProp>().IsValid();
+		menu.AddOption( "#spawnmenu.inspect.drive", () => player.Drive( target ), "gamepad", !Player.IsHeld( target ) );
+	}
 
-		var localPlayer = Player.FindLocalPlayer();
-		if ( localPlayer.IsValid() && !localPlayer.IsSeated && Player.CanDrive( target, Connection.Local ) )
-		{
-			e.AddOption( "gamepad", Game.Language.GetPhrase( "spawnmenu.inspect.drive" ), () => localPlayer.Drive( target ), 50, !Player.IsHeld( target ) );
-		}
-
+	/// <summary>
+	/// Adds the fire action appropriate to the object's current state.
+	/// </summary>
+	[ContextMenu( Order = 100 )]
+	static void BuildFireMenu( ContextMenuBuilder menu )
+	{
+		var target = menu.Target;
 		if ( IsOnFire( target ) )
 		{
-			e.AddOption( "fire_extinguisher", Game.Language.GetPhrase( "spawnmenu.inspect.extinguish" ), () => ExtinguishInspectedObject( target ), 100 );
+			menu.AddOption( "#spawnmenu.inspect.extinguish", () => ExtinguishInspectedObject( target ), "fire_extinguisher" );
 		}
-		else if ( !isPlayer )
+		else if ( !target.Tags.Has( "player" ) )
 		{
-			e.AddOption( "local_fire_department", Game.Language.GetPhrase( "spawnmenu.inspect.ignite" ), () => IgniteInspectedObject( target ), 100 );
+			menu.AddOption( "#spawnmenu.inspect.ignite", () => IgniteInspectedObject( target ), "local_fire_department" );
 		}
+	}
 
-		if ( physicsProp )
-		{
-			e.AddSubmenu( "lock", Game.Language.GetPhrase( "spawnmenu.inspect.axis_lock" ), menu => BuildAxisLockMenu( menu, target ), 150 );
-			e.AddSubmenu( "layers", Game.Language.GetPhrase( "spawnmenu.inspect.collisions" ), menu => BuildCollisionsMenu( menu, target ), 160 );
-		}
+	/// <summary>
+	/// Adds an unbreakable checkbox for props with current or model-defined health.
+	/// </summary>
+	[ContextMenu( Order = 170 )]
+	static void BuildBreakabilityMenu( ContextMenuBuilder menu )
+	{
+		var prop = menu.Target.GetComponent<Prop>();
+		if ( !prop.IsValid() || (prop.Health <= 0 && prop.Model?.Data.Health is not > 0) ) return;
 
-		if ( !isPlayer )
-		{
-			e.AddOption( "delete", Game.Language.GetPhrase( "spawnmenu.inspect.delete" ), () => DeleteInspectedObject( target ), 200 );
-		}
+		// Closing lets the next menu reflect the host's updated Break action and health.
+		menu.AddToggle( "#spawnmenu.inspect.unbreakable", prop.Health <= 0,
+			unbreakable => SetPropBreakable( prop, !unbreakable ), "shield" ).StaysOpen = false;
+	}
 
-		if ( prop.IsValid() && prop.Health > 0 )
-		{
-			e.AddOption( "flare", Game.Language.GetPhrase( "spawnmenu.inspect.break" ), () => BreakInspectedProp( prop ), 300 );
-		}
+	/// <summary>
+	/// Adds deletion for non-player objects.
+	/// </summary>
+	[ContextMenu( Order = 200 )]
+	static void BuildDeleteMenu( ContextMenuBuilder menu )
+	{
+		var target = menu.Target;
+		if ( target.Tags.Has( "player" ) ) return;
+
+		menu.AddOption( "#spawnmenu.inspect.delete", () => DeleteInspectedObject( target ), "delete" );
+	}
+
+	/// <summary>
+	/// Adds the break action for damageable props.
+	/// </summary>
+	[ContextMenu( Order = 300 )]
+	static void BuildBreakMenu( ContextMenuBuilder menu )
+	{
+		var prop = menu.Target.GetComponent<Prop>();
+		if ( !prop.IsValid() || prop.Health <= 0 ) return;
+
+		menu.AddOption( "#spawnmenu.inspect.break", () => BreakInspectedProp( prop ), "flare" );
 	}
 
 	/// <summary>
@@ -61,8 +84,13 @@ public sealed partial class GameManager : IContextMenuEvent
 	/// <summary>
 	/// Axis lock menu
 	/// </summary>
-	private static void BuildAxisLockMenu( Sandbox.UI.Menu menu, GameObject target )
+	[ContextMenu( Order = 150 )]
+	private static void BuildAxisLockMenu( ContextMenuBuilder builder )
 	{
+		var target = builder.Target;
+		if ( !target.GetComponent<Prop>().IsValid() && !target.GetComponent<BuilderProp>().IsValid() ) return;
+
+		var menu = builder.AddSubmenu( "#spawnmenu.inspect.axis_lock", "lock" );
 		Sandbox.UI.Menu pitch = null, yaw = null, roll = null, unlock = null;
 
 		pitch = AddAxisLockOption( menu, target, "Pitch", Apply );
@@ -94,17 +122,15 @@ public sealed partial class GameManager : IContextMenuEvent
 		void UpdateUnlock() => unlock.Enabled = pitch.Checked || yaw.Checked || roll.Checked;
 	}
 
-	private static Sandbox.UI.Menu AddAxisLockOption( Sandbox.UI.Menu menu, GameObject target, string axis, Action changed )
+	private static Sandbox.UI.Menu AddAxisLockOption( ContextMenuBuilder menu, GameObject target, string axis, Action changed )
 	{
-		var text = Game.Language.GetPhrase( $"spawnmenu.inspect.lock_{axis.ToLowerInvariant()}" );
-		var option = menu.AddOption( text, _ => changed() );
-		option.Checked = IsAxisLocked( target, axis );
-		return option;
+		var text = $"#spawnmenu.inspect.lock_{axis.ToLowerInvariant()}";
+		return menu.AddToggle( text, IsAxisLocked( target, axis ), _ => changed() );
 	}
 
-	private static Sandbox.UI.Menu AddAxisLockPreset( Sandbox.UI.Menu menu, string phrase, string icon, Action action )
+	private static Sandbox.UI.Menu AddAxisLockPreset( ContextMenuBuilder menu, string phrase, string icon, Action action )
 	{
-		var option = menu.AddOption( Game.Language.GetPhrase( phrase ), icon, action );
+		var option = menu.AddOption( $"#{phrase}", action, icon );
 		option.StaysOpen = true;
 		return option;
 	}
@@ -173,8 +199,13 @@ public sealed partial class GameManager : IContextMenuEvent
 	/// <summary>
 	/// Collisions menu
 	/// </summary>
-	private static void BuildCollisionsMenu( Sandbox.UI.Menu menu, GameObject target )
+	[ContextMenu( Order = 160 )]
+	private static void BuildCollisionsMenu( ContextMenuBuilder builder )
 	{
+		var target = builder.Target;
+		if ( !target.GetComponent<Prop>().IsValid() && !target.GetComponent<BuilderProp>().IsValid() ) return;
+
+		var menu = builder.AddSubmenu( "#spawnmenu.inspect.collisions", "layers" );
 		Sandbox.UI.Menu props = null, world = null;
 
 		props = AddCollisionOption( menu, target, "spawnmenu.inspect.prop_collisions", NoPropCollisionsTag, Apply );
@@ -183,11 +214,9 @@ public sealed partial class GameManager : IContextMenuEvent
 		void Apply() => SetCollisions( target, props.Checked, world.Checked );
 	}
 
-	private static Sandbox.UI.Menu AddCollisionOption( Sandbox.UI.Menu menu, GameObject target, string phrase, string tag, Action changed )
+	private static Sandbox.UI.Menu AddCollisionOption( ContextMenuBuilder menu, GameObject target, string phrase, string tag, Action changed )
 	{
-		var option = menu.AddOption( Game.Language.GetPhrase( phrase ), _ => changed() );
-		option.Checked = !target.Tags.Has( tag );
-		return option;
+		return menu.AddToggle( $"#{phrase}", !target.Tags.Has( tag ), _ => changed() );
 	}
 
 	/// <summary>
@@ -205,6 +234,27 @@ public sealed partial class GameManager : IContextMenuEvent
 		if ( go.Network.Active )
 		{
 			go.Network.Refresh();
+		}
+	}
+
+	/// <summary>
+	/// Set whether a prop can take damage. Re-enabling damage restores the model's default health.
+	/// </summary>
+	[Rpc.Host]
+	internal static void SetPropBreakable( Prop prop, bool breakable )
+	{
+		if ( !prop.IsValid() || prop.IsProxy ) return;
+		if ( !prop.GameObject.HasAccess( Rpc.Caller ) ) return;
+
+		if ( breakable )
+		{
+			if ( prop.Health > 0 || prop.Model?.Data.Health is not > 0 ) return;
+
+			prop.Health = prop.Model.Data.Health;
+		}
+		else
+		{
+			prop.Health = 0;
 		}
 	}
 

@@ -26,6 +26,30 @@ public class SurfaceWarmTests : GpuTest
 		while ( !ConvertedMaterial.HasModule( skin ) && clock.Elapsed.TotalSeconds < 120 ) System.Threading.Thread.Sleep( 50 );
 		Assert.IsTrue( ConvertedMaterial.HasModule( skin ), "skin.shader's module wasn't read ahead" );
 		backend.Surfaces.WarmingModules?.Wait( TimeSpan.FromSeconds( 120 ) );
-		backend.Surfaces.WaitForCompiles( TimeSpan.FromSeconds( 120 ) );
+		Assert.IsTrue( backend.Surfaces.WaitForCompiles( TimeSpan.FromSeconds( 120 ) ) );
+
+		using var preview = (SurfaceMaterial)backend.Surfaces.CreateMaterial( skin, null, null );
+		using var game = (SurfaceMaterial)backend.Surfaces.CreateMaterial( Path.Combine( core, "shaders", "glass.shader" ), null, null );
+		var visible = backend.Surfaces.For( preview );
+		var original = backend.Surfaces.For( game );
+		Assert.IsNotNull( visible );
+		Assert.IsNotNull( original );
+		backend.Surfaces.MarkWarmedPrograms();
+		Assert.AreSame( visible, backend.Surfaces.For( preview ) );
+		backend.Surfaces.ReleaseUnusedPrograms();
+		Assert.IsTrue( backend.Surfaces.Retired > 0 );
+		for ( int i = 0; i <= SurfaceShaders.RetireFrames; i++ ) backend.Surfaces.BeginFrame();
+		backend.Surfaces.WaitForReleased();
+		Assert.AreEqual( 0, backend.Surfaces.Retired );
+		Assert.IsTrue( original.Released );
+		Assert.IsFalse( visible.Released );
+		Assert.AreSame( visible, backend.Surfaces.For( preview ) );
+
+		backend.Surfaces.Warm();
+		Assert.IsTrue( backend.Surfaces.WaitForCompiles( TimeSpan.FromSeconds( 120 ) ) );
+		var rejoined = backend.Surfaces.For( game );
+		Assert.IsNotNull( rejoined );
+		Assert.AreNotSame( original, rejoined );
+		backend.Surfaces.WarmingModules.Wait( TimeSpan.FromSeconds( 120 ) );
 	}
 }

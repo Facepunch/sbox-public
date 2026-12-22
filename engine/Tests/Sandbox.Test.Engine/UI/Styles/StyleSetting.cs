@@ -1124,6 +1124,41 @@ public class StyleSettingTest
 	}
 
 	[TestMethod]
+	[DataRow( "text-shadow" )]
+	[DataRow( "box-shadow" )]
+	[DataRow( "filter-drop-shadow" )]
+	public void ShadowCanBeRestoredAfterNone( string property )
+	{
+		var styles = new Styles();
+		ShadowList Shadows( Styles value ) => property switch
+		{
+			"text-shadow" => value.TextShadow,
+			"box-shadow" => value.BoxShadow,
+			_ => value.FilterDropShadow
+		};
+
+		for ( int cycle = 0; cycle < 2; ++cycle )
+		{
+			Assert.IsTrue( styles.Set( property, "1px 2px 3px red" ) );
+			Assert.IsTrue( styles.Set( property, "none" ) );
+			Assert.IsTrue( Shadows( styles ).IsNone );
+			Assert.AreEqual( 0, Shadows( styles ).Count );
+
+			Assert.IsTrue( styles.Set( property, "4px 5px 8px rgba( 0, 0, 0, 1 )" ) );
+			Assert.IsFalse( Shadows( styles ).IsNone );
+
+			// Computed styles must receive the replacement, not suppress it as an explicit "none".
+			var computed = new Styles();
+			computed.Add( styles );
+			Assert.AreEqual( 1, Shadows( computed ).Count );
+			Assert.AreEqual( 4, Shadows( computed )[0].OffsetX );
+			Assert.AreEqual( 5, Shadows( computed )[0].OffsetY );
+			Assert.AreEqual( 8, Shadows( computed )[0].Blur );
+			Assert.AreEqual( Color.Black, Shadows( computed )[0].Color );
+		}
+	}
+
+	[TestMethod]
 	public void SetBoxShadowMultiple()
 	{
 		Styles styles = new Styles();

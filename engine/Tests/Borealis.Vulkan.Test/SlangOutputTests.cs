@@ -55,6 +55,16 @@ public class SlangOutputTests
 	}
 
 	[TestMethod]
+	public void ArchiveAndCacheShareOneFileAcrossPathSpellings()
+	{
+		var path = Compiled( "shared.slang_c" );
+		var archive = SlangOutput.OpenArchive( path );
+		Assert.IsNotNull( archive );
+		Assert.AreSame( archive, SlangOutput.At( Path.Combine( folder, ".", Path.GetFileName( path ) ) ) );
+		Assert.AreEqual( new FileInfo( path ).Length, SlangOutput.HeldBytes );
+	}
+
+	[TestMethod]
 	public void HeldFilesStayWithinTheBudget()
 	{
 		const int size = 1 << 20;
@@ -189,7 +199,7 @@ public class SlangOutputTests
 
 	const string FixtureText = "import sbox.surface;\n#include \"rock_common.slangh\"\n\n[Material]\nstruct Rock : ISurface\n{\n\tfloat Glow;\n}\n";
 
-	static bool Payload( ReadOnlyMemory<byte> bytes, out int value ) => ShaderCacheFile.TryRead( bytes.Span, "", _ => null, ( r, _ ) => r.ReadInt32(), out value );
+	static bool Payload( ReadOnlyMemory<byte> bytes, out int value ) => ShaderCacheFile.TryRead( bytes, "", _ => null, ( r, _ ) => r.ReadInt32(), out value );
 
 	/// <summary>The format 6 file still reads whole: its compiles, its source and its level.</summary>
 	[TestMethod]

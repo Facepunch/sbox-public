@@ -94,6 +94,8 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			if ( field == value ) return;
 
 			field = value;
+			if ( value != EnvmapProbeMode.Realtime )
+				Dirty = false;
 			UpdateSceneObject();
 		}
 	}
@@ -114,6 +116,23 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			UpdateSceneObject();
 		}
 	} = ProjectionMode.Box;
+
+	/// <summary>
+	/// Sharpen reflections of surfaces close to what reflects them, as a real reflection's blur grows with distance,
+	/// instead of the same blur everywhere.
+	/// </summary>
+	[Property]
+	public bool ContactHardening
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+
+			UpdateSceneObject();
+		}
+	} = true;
 
 	[Property]
 	public Color TintColor
@@ -377,6 +396,7 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 		_sceneObject.Transform = tx;
 		_sceneObject.Projection = Projection;
+		_sceneObject.ContactHardening = ContactHardening;
 		_sceneObject.TintColor = TintColor;
 		_sceneObject.ProjectionBounds = bounds;
 		_sceneObject.LocalBounds = _sceneObject.ProjectionBounds;
@@ -503,10 +523,17 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 							.WithMips( numMips )
 							.WithFormat( ImageFormat.RGBA16161616F )
 							.Finish();
+		_dynamicTexture.Clear( Color.Transparent );
 	}
 
 	internal void RenderCubemap()
 	{
+		if ( Mode != EnvmapProbeMode.Realtime || _dynamicTexture is null )
+		{
+			Dirty = false;
+			return;
+		}
+
 		RenderCubemap( _dynamicTexture, CubemapRendering.GGXFilterType.Fast, RenderExcludeTags );
 	}
 
@@ -514,8 +541,6 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 	{
 		if ( target is null )
 			return;
-
-		target.Clear( Color.Red );
 
 		if ( target.UAVAccess )
 		{

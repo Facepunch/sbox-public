@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Wooden Flooring b Blend",
       "Type": "material",
@@ -13,7 +13,6 @@
       "EditorReferences": null,
       "IsWhitelistDisabled": false,
       "Metadata": {
-        "SingleAssetSource": "materials/wood/floor/wooden_flooring_b_blend.vmat"
       }
     }
   },

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 
 namespace Borealis.Vulkan;
@@ -45,6 +46,8 @@ internal sealed unsafe class Aftermath
 	readonly object shaderLock = new();
 	readonly object dumpLock = new();
 	readonly List<string> crashShaderNames = new();
+	ulong? faultedShaderHash;
+	string faultedShaderName;
 	readonly List<string> written = new();
 	readonly string dumpFolder;
 	readonly string applicationName;
@@ -172,10 +175,17 @@ internal sealed unsafe class Aftermath
 	}
 
 	/// <summary>The shaders the decoded dump named, the faulted warp's first; none while a dump is still being decoded.</summary>
-	public List<string> CrashShaderNames()
+	public List<string> CrashShaderNames( out ulong? hash, out string name )
 	{
+		hash = null;
+		name = null;
 		if ( !Monitor.TryEnter( dumpLock ) ) return [];
-		try { return [.. crashShaderNames]; }
+		try
+		{
+			hash = faultedShaderHash;
+			name = faultedShaderName;
+			return [.. crashShaderNames];
+		}
 		finally { Monitor.Exit( dumpLock ); }
 	}
 
@@ -257,6 +267,9 @@ internal sealed unsafe class Aftermath
 	{
 		lock ( dumpLock )
 		{
+			crashShaderNames.Clear();
+			faultedShaderHash = null;
+			faultedShaderName = null;
 			nint decoder;
 			fixed ( byte* p = dump )
 			{
@@ -301,51 +314,61 @@ internal sealed unsafe class Aftermath
 	/// </summary>
 	string NameShaders( string json )
 	{
-		string faulted = null;
-		var warps = json.IndexOf( "\"Faulted Warps\"", StringComparison.Ordinal );
-		if ( warps >= 0 )
-		{
-			const string pc = "\"Shader GPU PC Address\": \"";
-			var at = json.IndexOf( pc, warps, StringComparison.Ordinal );
-			if ( at >= 0 )
-			{
-				var start = at + pc.Length;
-				var end = json.IndexOfAny( [' ', '"'], start );
-				if ( end > start ) faulted = json[start..end];
-			}
-		}
-
 		var named = new StringBuilder( json );
-		const string hashKey = "\"Shader hash\": ", nameKey = "\"Shader name\": \"";
-		for ( var scan = json.IndexOf( hashKey, StringComparison.Ordinal ); scan >= 0; scan = json.IndexOf( hashKey, scan + 1, StringComparison.Ordinal ) )
-		{
-			var digits = scan + hashKey.Length;
-			var digitsEnd = digits;
-			while ( digitsEnd < json.Length && char.IsAsciiDigit( json[digitsEnd] ) ) digitsEnd++;
-			if ( !ulong.TryParse( json.AsSpan( digits, digitsEnd - digits ), out var hash ) ) continue;
-			var nameAt = json.IndexOf( nameKey, scan, StringComparison.Ordinal );
-			if ( nameAt < 0 ) break;
-			var nameStart = nameAt + nameKey.Length;
-			var nameEnd = json.IndexOf( '"', nameStart );
-			if ( nameEnd < 0 ) break;
-			var driverName = json[nameStart..nameEnd];
+		var names = new Dictionary<string, ulong>();
+		string faulted;
+		try { faulted = ReadShaderInfo( json, names ); }
+		catch ( JsonException ) { return json; }
 
+		foreach ( var (driverName, hash) in names )
+		{
+			if ( driverName == faulted ) faultedShaderHash = hash;
 			string ours;
 			lock ( shaderLock ) ours = shaders.TryGetValue( hash, out var shader ) ? shader.Name : null;
 			if ( string.IsNullOrEmpty( ours ) ) continue;
 			named.Replace( $"\"{driverName}\"", $"\"{driverName} [{SafeName( ours )}]\"" );
 
-			// The decoder only asks for a shader's binary when it wants it, so the names are listed here too
-			var existing = crashShaderNames.IndexOf( ours );
-			if ( driverName == faulted && existing != 0 )
+			if ( driverName == faulted )
 			{
-				if ( existing > 0 ) crashShaderNames.RemoveAt( existing );
+				faultedShaderName = ours;
+				crashShaderNames.Remove( ours );
 				crashShaderNames.Insert( 0, ours );
 			}
-			else if ( existing < 0 ) crashShaderNames.Add( ours );
+			else if ( !crashShaderNames.Contains( ours ) ) crashShaderNames.Add( ours );
 		}
 
 		return named.ToString();
+	}
+
+	// Other warp sections also carry PCs. Only the faulted warp can identify the shader that was executing.
+	internal static string ReadShaderInfo( string json, Dictionary<string, ulong> names )
+	{
+		using var document = JsonDocument.Parse( json );
+		string faulted = null;
+		Visit( document.RootElement, false );
+		return faulted;
+
+		void Visit( JsonElement element, bool inFaultedWarps )
+		{
+			if ( element.ValueKind == JsonValueKind.Array )
+			{
+				foreach ( var child in element.EnumerateArray() ) Visit( child, inFaultedWarps );
+				return;
+			}
+			if ( element.ValueKind != JsonValueKind.Object ) return;
+
+			if ( element.TryGetProperty( "Shader hash", out var hash ) && hash.ValueKind == JsonValueKind.Number
+				&& hash.TryGetUInt64( out var value ) && element.TryGetProperty( "Shader name", out var name )
+				&& name.ValueKind == JsonValueKind.String )
+				names[name.GetString()] = value;
+
+			if ( inFaultedWarps && faulted is null && element.TryGetProperty( "Shader GPU PC Address", out var pc )
+				&& pc.ValueKind == JsonValueKind.String )
+				faulted = pc.GetString().Split( ' ', 2 )[0];
+
+			foreach ( var property in element.EnumerateObject() )
+				Visit( property.Value, inFaultedWarps || property.NameEquals( "Faulted Warps" ) );
+		}
 	}
 
 	static string SafeName( string name )

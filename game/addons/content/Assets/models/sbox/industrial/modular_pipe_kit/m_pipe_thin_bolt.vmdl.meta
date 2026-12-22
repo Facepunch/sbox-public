@@ -1,7 +1,7 @@
 {
   "guid": "95b04c3d-816d-41ba-85ff-b725404284f5",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "M Pipe Thin Bolt",
       "Type": "model",
@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/modular_pipe_kit/m_pipe_thin_bolt.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

@@ -3,6 +3,7 @@
 /// <summary>
 /// Allows events before and after the the physics step
 /// </summary>
+[Expose]
 public interface IScenePhysicsEvents : ISceneEvent<IScenePhysicsEvents>
 {
 	/// <summary>
@@ -15,6 +16,11 @@ public interface IScenePhysicsEvents : ISceneEvent<IScenePhysicsEvents>
 	/// Called after the physics step is run
 	/// </summary>
 	void PostPhysicsStep() { }
+
+	internal static void PostStep( Scene scene )
+	{
+		if ( scene.IsValid() ) scene.RunBodyEvent( null, static ( listener, _ ) => listener.PostPhysicsStep() );
+	}
 
 	/// <summary>
 	/// Called when a rigidbody goes out of bounds.

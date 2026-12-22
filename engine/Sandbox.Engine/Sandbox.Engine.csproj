@@ -4,7 +4,7 @@
 	
 	<PropertyGroup>
 		<VersionPrefix>1.0.1</VersionPrefix>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net11.0</TargetFramework>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -13,7 +13,7 @@
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;CA1416</NoWarn>
 		<OutputPath>../../game/bin/managed</OutputPath>
-		<LangVersion>14</LangVersion>
+		<LangVersion>15</LangVersion>
 		<AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
 	</PropertyGroup>
 
@@ -27,17 +27,20 @@
 
 
 	<ItemGroup>
+		<ProjectReference Include="../Sandbox.Desktop/Sandbox.Desktop.csproj" />
+		<ProjectReference Include="../Sandbox.Projects/Sandbox.Projects.csproj" />
 		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.28" />
-		<PackageReference Include="Facepunch.Breen" Version="1.0.5" />
+		<PackageReference Include="Facepunch.Breen" Version="1.0.18" />
 		<PackageReference Include="Fleck" Version="1.2.0" />
 		<PackageReference Include="LiteDB" Version="5.0.21" />
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-		<PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.12.0-beta1.25218.8" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+		<PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="$(MicrosoftExtensionsVersion)" />
 		<PackageReference Include="Svg.Skia" Version="2.0.0.4" />
 		<PackageReference Include="Azure.Messaging.WebPubSub.Client" Version="1.0.0" />
-		<PackageReference Include="System.Numerics.Tensors" Version="10.0.0" />
+		<PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
 		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
+		<PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -50,6 +53,8 @@
 		<ProjectReference Include="../Sandbox.CodeUpgrader/Sandbox.CodeUpgrader.csproj" />
 		<ProjectReference Include="../Sandbox.Compiling/Sandbox.Compiling.csproj" />
 		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
+		<ProjectReference Include="../Sandbox.Graphics/Sandbox.Graphics.csproj" />
+		<ProjectReference Include="../Sandbox.UI/Sandbox.UI.csproj" />
 		<ProjectReference Include="../Sandbox.Hotload/Sandbox.Hotload.csproj" />
 		<ProjectReference Include="../Sandbox.Layout/Sandbox.Layout.csproj" />
 		<ProjectReference Include="../Sandbox.Navigation/Sandbox.Navigation.csproj" />
@@ -78,20 +83,6 @@
 		</ItemGroup>
 	</Target>
 
-	<ItemGroup>
-		<Compile Update="Systems\UI\Styles\BaseStyles.Generated.cs">
-			<DependentUpon>BaseStyles.Generated.tt</DependentUpon>
-			<DesignTime>True</DesignTime>
-			<AutoGen>True</AutoGen>
-		</Compile>
-	</ItemGroup>
-
-	<ItemGroup>
-		<None Update="Systems\UI\Styles\BaseStyles.Generated.tt">
-			<LastGenOutput>BaseStyles.Generated.cs</LastGenOutput>
-			<Generator>TextTemplatingFileGenerator</Generator>
-		</None>
-	</ItemGroup>
 
 	<ItemGroup>
 		<Service Include="{508349b6-6b84-4df5-91f0-309beebad82d}" />

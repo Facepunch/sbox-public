@@ -78,6 +78,10 @@ public class NetworkTest
 		var previousInstance = IGameInstance.Current;
 		var previousSceneName = GameNetworkSystem.CurrentSceneName;
 		var wasPlaying = Game.IsPlaying;
+
+		// Up, the snapshot would wait for a frame to draw it
+		LoadingScreen.IsVisible = false;
+
 		string[] stages = ["OnDestroy", "receive", "AfterLoad", "OnStart", "reapply", "SceneLoaded", "OnClientInitialize"];
 		var observed = new List<string>();
 		Scene replacement = null;
@@ -292,6 +296,7 @@ public class NetworkTest
 	[DataRow( NetworkFlags.NoPositionSync )]
 	[DataRow( NetworkFlags.NoRotationSync )]
 	[DataRow( NetworkFlags.NoScaleSync )]
+	[DataRow( NetworkFlags.NoTransformSync )]
 	public void ProxyKeepsUnsyncedComponentLocal( NetworkFlags flags )
 	{
 		Assert.IsNotNull( TypeLibrary.GetType<ModelRenderer>(), "TypeLibrary hasn't been given the game assembly" );
@@ -330,6 +335,255 @@ public class NetworkTest
 		Assert.IsTrue( local.Scale.AlmostEqual( expected.Scale ), $"Scale was {local.Scale}" );
 	}
 
+	private sealed class FixedStepTurret : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public Rotation Target;
+		public bool Armed;
+		public int Turns;
+
+		protected override void OnFixedUpdate()
+		{
+			if ( !Armed )
+				return;
+
+			Armed = false;
+			Turns++;
+			LocalRotation = Target;
+		}
+	}
+
+	/// <summary>
+	/// A non-networked child of a proxy is still moved locally, so a rotation set in fixed update
+	/// must be interpolated between steps like anywhere else instead of stepping at the fixed rate.
+	/// </summary>
+	[TestMethod]
+	public void ProxyLocalChildInterpolatesFixedUpdateRotation()
+	{
+		Assert.IsNotNull( TypeLibrary.GetType<ModelRenderer>(), "TypeLibrary hasn't been given the game assembly" );
+
+		var useFixedUpdate = ProjectSettings.Physics.UseFixedUpdate;
+		ProjectSettings.Physics.UseFixedUpdate = true;
+
+		try
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			using var clientAndHost = new ClientAndHost( TypeLibrary );
+			clientAndHost.BecomeClient();
+
+			var tank = new GameObject();
+			tank.NetworkSpawn( clientAndHost.Host );
+			Assert.IsTrue( tank.IsProxy );
+
+			var turret = new GameObject( tank );
+			turret.LocalPosition = Vector3.Up * 32f;
+			Assert.IsTrue( turret.IsProxy );
+			Assert.IsFalse( turret.IsNetworkRoot );
+
+			var turn = turret.Components.Create<FixedStepTurret>();
+			turn.Target = Rotation.FromYaw( 90f );
+
+			// Settle the fixed step clock first
+			scene.GameTick( scene.FixedDelta );
+			Assert.AreEqual( 0, turn.Turns );
+
+			// Half step frames run at most one fixed step each, so the step that turns
+			// the turret is less than half a step behind the frame that renders it
+			turn.Armed = true;
+			for ( var i = 0; i < 8 && turn.Turns == 0; i++ )
+				scene.GameTick( scene.FixedDelta * 0.5 );
+
+			Assert.AreEqual( 1, turn.Turns );
+			Assert.IsTrue( turret.Transform.TargetLocal.Rotation.Distance( turn.Target ) < 0.01f, "The target should be the fixed update rotation" );
+
+			var rendered = turret.Transform.InterpolatedLocal.Rotation;
+			Assert.IsTrue( rendered.Distance( turn.Target ) > 1f, $"Turret snapped to its fixed step target instead of interpolating: {rendered}" );
+
+			for ( var i = 0; i < 8; i++ )
+				scene.GameTick( scene.FixedDelta * 0.5 );
+
+			Assert.IsTrue( turret.Transform.InterpolatedLocal.Rotation.Distance( turn.Target ) < 0.01f, $"Turret never reached its target: {turret.Transform.InterpolatedLocal.Rotation}" );
+		}
+		finally
+		{
+			ProjectSettings.Physics.UseFixedUpdate = useFixedUpdate;
+		}
+	}
+
+	/// <summary>
+	/// The turret from the issue: aims a non-networked child at a world point by converting the
+	/// aim into the tank's local space and smoothing towards it.
+	/// </summary>
+	private sealed class AimingTankTurret : Component, Sandbox.Internal.IUpdateSubscriber, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public GameObject Turret;
+		public Vector3 AimPoint;
+		public bool AimInFixedUpdate;
+
+		protected override void OnUpdate()
+		{
+			if ( !AimInFixedUpdate )
+				Aim();
+		}
+
+		protected override void OnFixedUpdate()
+		{
+			if ( AimInFixedUpdate )
+				Aim();
+		}
+
+		void Aim()
+		{
+			var targetRot = Rotation.LookAt( (AimPoint - Turret.WorldPosition).Normal );
+			var localRot = WorldTransform.RotationToLocal( targetRot );
+			Turret.LocalRotation = Rotation.Slerp( Turret.LocalRotation, localRot, Time.Delta * 20.0f, true );
+		}
+	}
+
+	/// <summary>
+	/// Issue #2172. A host-owned tank turns while its snapshots are interpolated on the client, and a
+	/// non-networked turret child keeps aiming at a fixed world point. The report does not say which
+	/// callback aims the turret, so both are covered here and by the two single context tests below.
+	/// </summary>
+	[TestMethod]
+	public void ProxyTankTurretAimsSmoothlyAcrossRenderFrames()
+	{
+		WithFixedSteps( () =>
+		{
+			AssertTurretAimsSmoothly( aimInFixedUpdate: false );
+			AssertTurretAimsSmoothly( aimInFixedUpdate: true );
+		} );
+	}
+
+	/// <summary>
+	/// Issue #2172, aiming from OnUpdate. Outside fixed update the local rotation is written straight to
+	/// the rendered transform and never enters the interpolation buffers, so the proxy routing does not
+	/// apply. This is a control. It is expected to pass with and without the fix, which means
+	/// this context does not reproduce the reported jitter.
+	/// </summary>
+	[TestMethod]
+	public void ProxyTankTurretAimedFromOnUpdateIsSmooth()
+	{
+		WithFixedSteps( () => AssertTurretAimsSmoothly( aimInFixedUpdate: false ) );
+	}
+
+	/// <summary>
+	/// Issue #2172, aiming from OnFixedUpdate. The write is buffered for fixed update interpolation, but a
+	/// proxy descendant was routed through the network snapshot path, which cleared the buffer and snapped
+	/// the rendered rotation to the fixed step target. The turret then stepped at the fixed rate against
+	/// the smoothly interpolated tank. That only happens on clients where the tank is a proxy, which matches
+	/// the report: smooth on the host, jittery on the client, fine when the client owns the tank.
+	/// </summary>
+	[TestMethod]
+	public void ProxyTankTurretAimedFromOnFixedUpdateIsSmooth()
+	{
+		WithFixedSteps( () => AssertTurretAimsSmoothly( aimInFixedUpdate: true ) );
+	}
+
+	void WithFixedSteps( Action run )
+	{
+		Assert.IsNotNull( TypeLibrary.GetType<ModelRenderer>(), "TypeLibrary hasn't been given the game assembly" );
+
+		var useFixedUpdate = ProjectSettings.Physics.UseFixedUpdate;
+		var frequency = ProjectSettings.Physics.FixedUpdateFrequency;
+
+		// Binary exact steps, four render frames per fixed step
+		ProjectSettings.Physics.UseFixedUpdate = true;
+		ProjectSettings.Physics.FixedUpdateFrequency = 64f;
+
+		try
+		{
+			run();
+		}
+		finally
+		{
+			ProjectSettings.Physics.UseFixedUpdate = useFixedUpdate;
+			ProjectSettings.Physics.FixedUpdateFrequency = frequency;
+		}
+	}
+
+	void AssertTurretAimsSmoothly( bool aimInFixedUpdate )
+	{
+		var context = aimInFixedUpdate ? "OnFixedUpdate" : "OnUpdate";
+
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeClient();
+
+		var tank = new GameObject();
+		tank.NetworkSpawn( clientAndHost.Host );
+		Assert.IsTrue( tank.IsProxy );
+
+		var turret = new GameObject( tank );
+		Assert.IsTrue( turret.IsProxy );
+		Assert.IsFalse( turret.IsNetworkRoot );
+
+		var aiming = tank.Components.Create<AimingTankTurret>();
+		aiming.Turret = turret;
+		aiming.AimPoint = new Vector3( 1000f, 0f, 0f );
+		aiming.AimInFixedUpdate = aimInFixedUpdate;
+
+		const double frameDelta = 1.0 / 256.0;
+		const float yawPerSecond = 90f;
+
+		float previousWorldYaw = 0f;
+		float previousLocalYaw = 0f;
+		float previousTankYaw = 0f;
+
+		for ( var frame = 0; frame < 256; frame++ )
+		{
+			// Host snapshots of the tank turning at a constant rate, every other fixed step
+			if ( frame % 8 == 0 )
+			{
+				var time = scene.TimeNow;
+				tank.Transform.FromNetwork( new Transform( Vector3.Zero, Rotation.FromYaw( yawPerSecond * (float)time ) ), false, time );
+			}
+
+			scene.GameTick( frameDelta );
+
+			var worldYaw = turret.Transform.InterpolatedWorld.Rotation.Yaw();
+			var localYaw = turret.Transform.InterpolatedLocal.Rotation.Yaw();
+			var targetYaw = turret.Transform.TargetLocal.Rotation.Yaw();
+			var tankYaw = tank.Transform.InterpolatedLocal.Rotation.Yaw();
+
+			// Let the snapshot buffer fill and the smoothing settle before measuring
+			if ( frame > 128 )
+			{
+				Assert.IsTrue( tankYaw - previousTankYaw > 0.1f, $"{context}: the tank should be interpolating every frame, yaw {tankYaw} on frame {frame}" );
+				Assert.IsTrue( MathF.Abs( localYaw - previousLocalYaw ) > 0.1f, $"{context}: turret did not move on frame {frame}, local yaw {localYaw}" );
+
+				var worldStep = worldYaw - previousWorldYaw;
+				Assert.IsTrue( MathF.Abs( worldStep ) < 0.15f, $"{context}: turret jittered {worldStep} degrees in world space on frame {frame}" );
+
+				if ( aimInFixedUpdate )
+				{
+					// Each render frame must sit strictly between the last rendered rotation and the fixed step target
+					var fromPrevious = localYaw - previousLocalYaw;
+					var toTarget = targetYaw - localYaw;
+					Assert.IsTrue( MathF.Abs( toTarget ) > 0.1f && MathF.Sign( fromPrevious ) == MathF.Sign( toTarget ),
+						$"{context}: rendered local yaw {localYaw} on frame {frame} is not between {previousLocalYaw} and the target {targetYaw}" );
+				}
+			}
+
+			previousWorldYaw = worldYaw;
+			previousLocalYaw = localYaw;
+			previousTankYaw = tankYaw;
+		}
+
+		Assert.IsTrue( tank.Transform.InterpolatedLocal.Rotation.Yaw() > 45f, $"{context}: the tank should be turning through interpolated snapshots" );
+	}
+
+	private sealed class ClientTickCamera : Component, ICameraModifier
+	{
+		void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
+		{
+			camera.WorldRotation = view.Rotation = Rotation.FromYaw( 90 );
+			camera.WorldPosition = view.Position = Vector3.Up * 64;
+			Input.Clear( "Forward" );
+		}
+	}
+
 	/// <summary>
 	/// Action and physical key taps, aim, and mouse deltas reach the host through client ticks.
 	/// </summary>
@@ -350,10 +604,11 @@ public class NetworkTest
 
 		Input.InputSettings = inputSettings;
 		Input.SetAction( "Jump", true );
+		Input.SetAction( "Forward", true );
 		Input.OnButton( NativeEngine.ButtonCode.KEY_K, "k", true );
 		Input.OnButton( NativeEngine.ButtonCode.KEY_K, "k", false );
 		var camera = Game.ActiveScene.CreateObject().Components.Create<CameraComponent>();
-		camera.WorldRotation = Rotation.FromYaw( 90 );
+		camera.GameObject.Components.Create<ClientTickCamera>();
 		var movement = new Vector2( 2, 3 );
 		var wheel = new Vector2( 0.75f, -0.75f );
 		Input.AddMouseMovement( new Vector2( 3, -2 ) );
@@ -361,8 +616,13 @@ public class NetworkTest
 		Input.AddMouseMovement( new Vector2( -1, 5 ) );
 		Input.AddMouseWheel( new Vector2( 0.5f, 0.25f ) );
 
-		// Send a client tick - this will build a user command as well
-		Game.ActiveScene.SendClientTick( SceneNetworkSystem.Instance );
+		// Camera setup moves the camera and consumes Forward before the command is sampled.
+		Game.ActiveScene._nextNetworkUpdate = double.NegativeInfinity;
+		Game.ActiveScene.GameTick();
+
+		Game.ActiveScene._nextNetworkUpdate = double.PositiveInfinity;
+		Game.ActiveScene.GameTick();
+		Assert.AreEqual( 1, clientAndHost.Host.Messages.Count( x => x.Type == InternalMessageType.ClientTick ) );
 
 		// Become the host
 		clientAndHost.BecomeHost();
@@ -380,18 +640,24 @@ public class NetworkTest
 		Assert.AreEqual( true, clientAndHost.Client.Down( "Jump" ) );
 		Assert.IsTrue( clientAndHost.Client.KeyPressed( "k" ) );
 		Assert.IsTrue( clientAndHost.Client.KeyDown( "k" ) );
-		Assert.AreEqual( camera.WorldRotation.Angles(), clientAndHost.Client.AimAngles );
+		Assert.IsFalse( clientAndHost.Client.Down( "Forward" ) );
+		Assert.AreEqual( Rotation.FromYaw( 90 ).Angles(), clientAndHost.Client.AimAngles );
+		Assert.AreEqual( Vector3.Up * 64, clientAndHost.Client.VisibilityOrigins[0] );
 		Assert.AreEqual( movement, clientAndHost.Client.MouseDelta );
 		Assert.AreEqual( wheel, clientAndHost.Client.MouseWheel );
 
 		// Become the client
 		clientAndHost.BecomeClient();
 
+		// The local connection reads live aim, not its last sent command
+		camera.WorldRotation = Rotation.FromYaw( 45 );
+		Assert.AreEqual( Rotation.FromYaw( 45 ).Angles(), Connection.Local.AimAngles );
+
 		Input.ClearActions();
 		camera.Enabled = false;
 		Input.AddMouseMovement( -movement );
 		Input.AddMouseWheel( -wheel );
-		Assert.AreEqual( camera.WorldRotation.Angles(), Connection.Local.AimAngles );
+		Assert.IsNull( Connection.Local.AimAngles );
 
 		// Send a client tick - this will build a user command as well
 		Game.ActiveScene.SendClientTick( SceneNetworkSystem.Instance );
@@ -1184,6 +1450,53 @@ public class NetworkTest
 		}
 	}
 
+	[TestMethod]
+	public void SceneChangeWaitsForWorkshopMapBeforeApplyingSnapshot()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeClient();
+		using var mainThread = Sandbox.Tasks.SyncContext.Scope( Sandbox.Tasks.SyncContext.MainThread );
+		var previousTasks = LoadingScreen.Tasks.ToList();
+		using var restoreTasks = new Sandbox.Utility.DisposeAction( () => LoadingScreen.UpdateLoadingTasks( previousTasks ) );
+
+		var previous = WorkshopItems.Current;
+		var download = new TaskCompletionSource<WorkshopFileSystem>( TaskCreationOptions.RunContinuationsAsynchronously );
+		var items = WorkshopItems.Current = new WorkshopItems( ( id, token ) => download.Task );
+		try
+		{
+			var loadId = Guid.NewGuid();
+			var sceneId = Game.ActiveScene.Id;
+			peers.Client.Messages.Clear();
+			LoadingScreen.SkipIntro();
+			peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
+			peers.ProcessMessages();
+
+			// Up, the snapshot would wait for a frame to draw it
+			LoadingScreen.IsVisible = false;
+
+			var entry = items.StringTable.Set( "7003", new WorkshopItems.ItemInfo { Id = 7003, TypeName = "map", ResourcesReady = true } );
+			var install = items.InstallAsync( entry );
+			var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Map = "7003", Snapshot = SnapshotMsg.Create() };
+			var handling = SceneNetworkSystem.Instance.OnLoadSceneSnapshotMsg( msg, peers.Host, default );
+			Assert.IsFalse( handling.IsCompleted );
+			Assert.IsNull( Game.ActiveScene );
+
+			download.SetException( new System.IO.IOException( "Map unavailable" ) );
+			var failure = Assert.ThrowsException<AggregateException>( () =>
+				Sandbox.Tasks.SyncContext.RunBlocking( handling.WaitAsync( TimeSpan.FromSeconds( 5 ) ) ) );
+			Assert.IsInstanceOfType<DisconnectException>( failure.GetBaseException() );
+			Assert.IsFalse( Sandbox.Tasks.SyncContext.RunBlocking( install ) );
+			Assert.IsNull( Game.ActiveScene );
+			Assert.IsFalse( peers.Host.Messages.Any( x => x.Payload is SceneLoadedMsg ) );
+		}
+		finally
+		{
+			WorkshopItems.Current = previous;
+			items.Clear();
+		}
+	}
+
 	/// <summary>
 	/// A cancelled scene change is a load failure while its network session is live.
 	/// During or after disconnect it should finish quietly, even if another session is current.
@@ -1202,7 +1515,18 @@ public class NetworkTest
 		var previousTasks = LoadingScreen.Tasks.ToList();
 		using var restoreTasks = new Sandbox.Utility.DisposeAction( () => LoadingScreen.UpdateLoadingTasks( previousTasks ) );
 
-		var msg = new LoadSceneSnapshotMsg { Snapshot = SnapshotMsg.Create() };
+		var loadId = Guid.NewGuid();
+		var sceneId = Game.ActiveScene.Id;
+		peers.Client.Messages.Clear();
+		LoadingScreen.SkipIntro();
+		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
+		peers.ProcessMessages();
+		Assert.IsNull( Game.ActiveScene, "The matching scene-load begin must be processed before its snapshot" );
+
+		// Up, the snapshot would wait for a frame to draw it
+		LoadingScreen.IsVisible = false;
+
+		var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Snapshot = SnapshotMsg.Create() };
 		var handling = SceneNetworkSystem.Instance.OnLoadSceneSnapshotMsg( msg, peers.Host, default );
 
 		// Keep WaitForLoading inside WhenAny until we cancel the scene's task source.
@@ -1264,7 +1588,7 @@ public class NetworkTest
 		clientAndHost.BecomeClient();
 		await SceneNetworkSystem.Instance.SetSnapshotAsync( snapshot );
 
-		var clientMesh = Game.ActiveScene.GetAllComponents<MeshComponent>().FirstOrDefault();
+		var clientMesh = Game.ActiveScene.Get<MeshComponent>();
 		Assert.IsNotNull( clientMesh, "MeshComponent missing on client" );
 		Assert.IsNotNull( clientMesh.Mesh, "Mesh data missing on client" );
 		Assert.AreEqual( expectedFaces, clientMesh.Mesh.FaceHandles.Count(), "Mesh geometry did not survive the snapshot" );
@@ -1702,6 +2026,63 @@ public class NetworkTest
 		peers.Client.Messages.Clear();
 		go.Network.Refresh( component );
 		Assert.IsTrue( peers.Client.Messages.Any( x => x.Payload is ObjectRefreshComponentMsg ) );
+	}
+
+	/// <summary>
+	/// A component RPC argument goes out as a reference. A custom class holding something without a
+	/// parameterless constructor can't be sent, and the error names the RPC, the argument's class and
+	/// member, and the offending type rather than the serializer's internal packer constraint.
+	/// </summary>
+	[TestMethod]
+	public void RpcWithUnserializableArgumentNamesMethodClassAndMember()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeClient();
+
+		var go = new GameObject();
+		var component = go.Components.Create<NetworkTestComponent>();
+		var attributes = new Attribute[] { new Rpc.BroadcastAttribute() };
+
+		// What the codegen wrapper of [Rpc.Broadcast] void OnHit( object argument ) calls
+		void OnHit( object argument )
+		{
+			var method = new WrappedMethod
+			{
+				Object = component,
+				TypeName = "MyGame.Player",
+				MethodName = "OnHit",
+				Attributes = attributes,
+				Resume = () => { }
+			};
+
+			Rpc.OnCallInstanceRpc( go, component, method, new object[] { argument } );
+		}
+
+		peers.Host.Messages.Clear();
+		OnHit( component );
+		Assert.AreEqual( 1, peers.Host.Messages.Count, "A component argument is sent as a reference" );
+
+		var payload = new RpcHitInfo { Attacker = new RpcUnconstructible( 1 ) };
+		var e = Assert.ThrowsException<NotSupportedException>( () => OnHit( payload ) );
+
+		StringAssert.Contains( e.Message, "MyGame.Player.OnHit" );
+		StringAssert.Contains( e.Message, $"{nameof( RpcHitInfo )}.{nameof( RpcHitInfo.Attacker )}" );
+		StringAssert.Contains( e.Message, typeof( RpcUnconstructible ).FullName );
+		Assert.IsFalse( e.Message.Contains( "TypePacker" ), e.Message );
+	}
+
+	// Exposed so the test assembly's type library knows them, as a game's own types always are
+	[Expose]
+	public sealed class RpcUnconstructible
+	{
+		public RpcUnconstructible( int value ) { }
+	}
+
+	[Expose]
+	public sealed class RpcHitInfo
+	{
+		public RpcUnconstructible Attacker { get; set; }
 	}
 
 	private sealed class RestartOnLoadingFinished() : GameInstance( "test.game", default ), IGameInstance

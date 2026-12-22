@@ -19,16 +19,24 @@ public class DedicatedServerAppSystem : AppSystem
 	Sandbox.Diagnostics.Logger Log = new Diagnostics.Logger( "Console" );
 
 	DedicatedServerConsole console;
+	StdinConsole stdinConsole;
 
 	public override void Init()
 	{
-		// Redirecting console output (docker/wine/etc..) won't support this overlay, so don't bother with it
-		if ( !Console.IsOutputRedirected )
+		// Redirected input or output (docker/wine/systemd/pipes) can't support the overlay, so read plain
+		// lines from stdin instead. -nooverlay forces that in a terminal too.
+		bool overlay = !Console.IsOutputRedirected && !Console.IsInputRedirected && !Utility.CommandLine.HasSwitch( "-nooverlay" );
+
+		if ( overlay )
 		{
 			Console.Clear();
 
 			console = new DedicatedServerConsole();
 			console?.Update();
+		}
+		else
+		{
+			stdinConsole = new StdinConsole();
 		}
 
 		Log.Info( $"Welcome to the s&box Dedicated server ({Application.Version})" );
@@ -63,6 +71,7 @@ public class DedicatedServerAppSystem : AppSystem
 	protected override bool RunFrame()
 	{
 		console?.Update();
+		stdinConsole?.Update();
 
 		return base.RunFrame();
 	}

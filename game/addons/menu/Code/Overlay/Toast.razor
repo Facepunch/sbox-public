@@ -1,4 +1,5 @@
 ﻿@using System;
+@using System.Linq;
 @using MenuProject.Overlay
 @using Sandbox;
 @using Sandbox.UI;
@@ -10,14 +11,27 @@
     <i class="@Icon">@Icon</i>
     <div class="content">
         <div class="title">@Title</div>
-        <div class="subtitle">@Message</div>
+        @if ( string.IsNullOrEmpty( Key ) )
+        {
+            <div class="subtitle">@Message</div>
+        }
+        else
+        {
+            @* A key to press, as its input glyph in the middle of what it says - held-together ones joined by a + *@
+            <div class="subtitle keyed">
+                <label>@Message</label>
+                @foreach ( var (key, index) in Key.Split( '+' ).Select( ( x, i ) => (x, i) ) )
+                {
+                    @if ( index > 0 )
+                    {
+                        <label class="plus">+</label>
+                    }
+                    <Image class="glyph" Texture=@Input.Keyboard.GetGlyph( key.Trim(), InputGlyphSize.Small, false ) />
+                }
+                <label>@MessageAfter</label>
+            </div>
+        }
     </div>
-
-    @* Something to do about it - "Undo". Its own click, not the toast's dismiss-on-click *@
-    @if ( !string.IsNullOrEmpty( ActionText ) )
-    {
-        <div class="action" onmousedown=@RunAction>@ActionText</div>
-    }
 </root>
 
 @code
@@ -33,6 +47,16 @@
     [Parameter] public string Message { get; set; }
 
     /// <summary>
+    /// A key to press, drawn as its input glyph after <see cref="Message"/> - "F1", or "Shift+Escape".
+    /// </summary>
+    [Parameter] public string Key { get; set; }
+
+    /// <summary>
+    /// What follows the keycap.
+    /// </summary>
+    [Parameter] public string MessageAfter { get; set; }
+
+    /// <summary>
     /// Material icon identifying the notification.
     /// </summary>
     [Parameter] public string Icon { get; set; }
@@ -42,20 +66,6 @@
     /// </summary>
     [Parameter] public string ExtraClasses { get; set; }
 
-    /// <summary>
-    /// A button on the end of it - "Undo". Pressing it runs <see cref="OnAction"/> and puts the toast away.
-    /// </summary>
-    [Parameter] public string ActionText { get; set; }
-
-    [Parameter] public Action OnAction { get; set; }
-
-    void RunAction( PanelEvent e )
-    {
-        e.StopPropagation();
-        OnAction?.Invoke();
-        Dismiss();
-    }
-
     internal ToastArea Area;
 
     /// <summary>
@@ -63,5 +73,5 @@
     /// </summary>
     public void Dismiss() => Area?.Dismiss( this );
 
-    protected override int BuildHash() => HashCode.Combine( Title, Message, Icon, ExtraClasses, ActionText );
+    protected override int BuildHash() => HashCode.Combine( Title, Message, Icon, ExtraClasses, Key, MessageAfter );
 }

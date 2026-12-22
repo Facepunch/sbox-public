@@ -1,4 +1,5 @@
 ﻿using Sandbox.Helpers;
+using Sandbox.Utility;
 using System;
 using System.Text.Json.Nodes;
 
@@ -29,30 +30,14 @@ public partial class SceneEditorSession
 		};
 	}
 
-	sealed class SuppressUndoSoundScope : IDisposable
-	{
-		readonly SceneEditorSession _session;
-		readonly bool _previous;
-
-		public SuppressUndoSoundScope( SceneEditorSession session )
-		{
-			_session = session;
-			_previous = session._suppressUndoSounds;
-			session._suppressUndoSounds = true;
-		}
-
-		public void Dispose()
-		{
-			_session._suppressUndoSounds = _previous;
-		}
-	}
-
 	/// <summary>
 	/// Temporarily disables undo/redo sounds.
 	/// </summary>
 	public IDisposable SuppressUndoSounds()
 	{
-		return new SuppressUndoSoundScope( this );
+		var previous = _suppressUndoSounds;
+		_suppressUndoSounds = true;
+		return DisposeAction.Create( () => _suppressUndoSounds = previous );
 	}
 
 	/// <summary>

@@ -83,14 +83,14 @@ public partial class BaseNpc : IScenePhysicsEvents
 	private TimeSince _sinceGettingUp;
 	private KnockdownStates _shownKnockdown;
 
-	private bool CanKnockdown => Networking.IsHost && CanBeHurt && KnockdownState != KnockdownStates.Down && UsesGround
+	private bool CanKnockdown => Networking.IsHost && CanBeHurt && KnockdownState != KnockdownStates.Down && !IsSeated && UsesGround
 		&& _rigidbody.IsValid() && Renderer.IsValid() && Renderer.Model?.Physics is { Parts.Count: > 1 };
 
 	void IScenePhysicsEvents.PostPhysicsStep()
 	{
 		if ( !Networking.IsHost || _dead ) return;
 
-		if ( KnockdownState == KnockdownStates.Down )
+		if ( KnockdownState == KnockdownStates.Down || IsSeated )
 			return;
 
 		var moving = _rigidbody.IsValid() && _rigidbody.MotionEnabled;
@@ -191,11 +191,21 @@ public partial class BaseNpc : IScenePhysicsEvents
 		if ( _shovers.Count > 0 && IsOnGround )
 		{
 			var intended = Movement.IsValid() ? Movement.IntendedVelocity : default;
-			if ( (velocity - intended).WithZ( 0f ).Length >= KnockdownShoveSpeed )
+			var displacement = (velocity - intended).WithZ( 0f );
+			if ( displacement.Length >= KnockdownShoveSpeed )
 			{
 				var ground = GroundObject?.Root;
 				foreach ( var body in _shovers.Keys )
-					pushed |= body.IsValid && body.GameObject?.Root != ground;
+				{
+					// Being stopped by a parked prop is not being shoved by it.
+					// Require the touching body itself to move in the push direction.
+					if ( body.IsValid && body.GameObject?.Root != ground
+						&& Vector3.Dot( body.GetVelocityAtPoint( WorldPosition ), displacement.Normal ) >= KnockdownShoveSpeed )
+					{
+						pushed = true;
+						break;
+					}
+				}
 			}
 		}
 
@@ -235,16 +245,16 @@ public partial class BaseNpc : IScenePhysicsEvents
 		// Out of the ragdoll's way before it's made where we stand
 		KnockHull( true );
 
-		var physics = Renderer.AddComponent<ModelPhysics>( false );
-		physics.Flags |= ComponentFlags.NotSaved | ComponentFlags.NotCloned;
-		physics.Model = Renderer.Model;
-		physics.Renderer = Renderer;
-		physics.IgnoreRoot = true;
-		physics.Enabled = true;
+		var physics = CarryRagdoll();
+		using ( Scene.BatchGroup() )
+		{
+			physics.Model = Renderer.Model;
+			physics.Enabled = true;
+		}
 
 		if ( physics.Bodies.Count == 0 )
 		{
-			physics.Destroy();
+			physics.ResetLocalParts();
 			KnockHull( false );
 			return;
 		}
@@ -271,20 +281,12 @@ public partial class BaseNpc : IScenePhysicsEvents
 			// Limbs knocking about don't hurt us, or a ragdoll swung around dies of its own flailing. What hits them still does.
 			part.EnableImpactDamage = false;
 
-			foreach ( var component in part.GameObject.Components.GetAll() )
-			{
-				if ( component is Rigidbody or Collider or Joint ) component.Flags |= ComponentFlags.NotSaved | ComponentFlags.NotCloned;
-			}
-
 			if ( bodies[i].Bone < pelvisBone )
 			{
 				pelvisBone = bodies[i].Bone;
 				_pelvis = part;
 			}
 		}
-
-		// Bodies on bone objects a client may not have: send the renderer's whole tree
-		Network.Refresh( Renderer.GameObject );
 
 		_ragdollImpacts = Renderer.AddComponent<NpcRagdollImpacts>( false );
 		_ragdollImpacts.Flags |= ComponentFlags.Hidden | ComponentFlags.NotSaved | ComponentFlags.NotNetworked | ComponentFlags.NotCloned;
@@ -327,6 +329,21 @@ public partial class BaseNpc : IScenePhysicsEvents
 		KnockdownState = KnockdownStates.Down;
 		UpdateBodyOwner();
 		_shovers.Clear();
+	}
+
+	// Lets go of the ragdoll it lies in: what holds our body to it and hears its impacts goes. Returns the ragdoll,
+	// still there, or null when there's none.
+	private ModelPhysics ReleaseKnockdownRagdoll()
+	{
+		if ( _rootJoint.IsValid() ) _rootJoint.Destroy();
+		if ( _ragdollImpacts.IsValid() ) _ragdollImpacts.Destroy();
+
+		var ragdoll = _knockdownPhysics;
+		_rootJoint = null;
+		_ragdollImpacts = null;
+		_knockdownPhysics = null;
+		_pelvis = null;
+		return ragdoll.IsValid() ? ragdoll : null;
 	}
 
 	// Disabled down or getting up: let go of the ragdoll and stand where we are
@@ -423,10 +440,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 	private void GetUp( Vector3 at )
 	{
 		var facing = GetUpFacing();
-		if ( _rootJoint.IsValid() ) _rootJoint.Destroy();
-		_rootJoint = null;
-		if ( _ragdollImpacts.IsValid() ) _ragdollImpacts.Destroy();
-		_ragdollImpacts = null;
+		var ragdoll = ReleaseKnockdownRagdoll();
 
 		// The body's own mass, mass centre and locks back, then stood up where we get up
 		if ( _rigidbody.IsValid() ) _rigidbody.UpdateBody();
@@ -435,16 +449,8 @@ public partial class BaseNpc : IScenePhysicsEvents
 		if ( _rigidbody.PhysicsBody is { IsValid: true } body )
 			body.Transform = WorldTransform.WithScale( 1f );
 
-		if ( _knockdownPhysics.IsValid() )
-		{
-			// Let go of the bones now, so they're ours to ease this frame
-			_knockdownPhysics.Renderer = null;
-			_knockdownPhysics.Destroy();
-			if ( Renderer.IsValid() ) Network.Refresh( Renderer.GameObject );
-		}
+		ragdoll?.ResetLocalParts();
 
-		_knockdownPhysics = null;
-		_pelvis = null;
 		KnockdownState = KnockdownStates.GettingUp;
 		_shownKnockdown = KnockdownStates.GettingUp;
 		StartGetUp();
@@ -514,7 +520,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 		var root = -1;
 		foreach ( var part in physics.Parts )
 		{
-			if ( model.Bones.GetBone( part.BoneName ) is { } bone && (root < 0 || bone.Index < root) )
+			if ( model.Bones.GetBone( (StringToken)part.BoneName ) is { } bone && (root < 0 || bone.Index < root) )
 				root = bone.Index;
 		}
 
@@ -547,11 +553,18 @@ public partial class BaseNpc : IScenePhysicsEvents
 		if ( state == KnockdownStates.Down )
 		{
 			EndGetUp();
+			if ( !Networking.IsHost && !_knockdownPhysics.IsValid() && FindRagdoll() is { } physics )
+			{
+				_knockdownPhysics = physics;
+				physics.Enabled = true;
+			}
+
 			CaptureRagdollPose();
 		}
-		else if ( state == KnockdownStates.GettingUp && _shownKnockdown == KnockdownStates.Down )
+		else if ( !Networking.IsHost && _shownKnockdown == KnockdownStates.Down )
 		{
-			StartGetUp();
+			ReleaseKnockdownRagdoll()?.ResetLocalParts();
+			if ( state == KnockdownStates.GettingUp ) StartGetUp();
 		}
 
 		_shownKnockdown = state;
@@ -563,7 +576,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 			KnockdownState = KnockdownStates.None;
 	}
 
-	// Only while the ragdoll drives the bones: on a client it can go before the state says we're getting up
+	// Capture the last pose before the local bodies are removed.
 	private void CaptureRagdollPose()
 	{
 		if ( !Renderer.IsValid() || Renderer.Model is not { } model || !Renderer.SceneModel.IsValid() ) return;
@@ -637,7 +650,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 
 		// Rising before the gather quite ends, so the crouch is only passed through
 		var rise = gather * 0.7f;
-		var risen = Smooth( Math.Clamp( (_sinceGettingUp - rise) / (_getUpTime - rise), 0f, 1f ) );
+		var risen = Smooth( MathX.LerpInverse( _sinceGettingUp, rise, _getUpTime ) );
 		var pitch = Rotation.FromAxis( model.Rotation.Left, _onFront ? GetUpCrawlPitch * (1f - risen) : 0f );
 
 		// Grounded: no bone sinks below both where it lay and where it's animated, and the lowest of them touches

@@ -30,6 +30,12 @@
                 {
                     <label class="item" onclick=@( () => FrontPages.Of( this )?.Navigate( FrontPages.Addons ) )>Addons</label>
                 }
+
+                @if ( PlatformMenu.ShowsAvatar )
+                {
+                    <label class="item" onclick=@MenuHelpers.OpenAvatarEditor>Customize Avatar</label>
+                }
+
                 <label class="item" onclick=@( () => ModalSystem.Instance?.Settings() )>Settings</label>
             </div>
         </div>
@@ -78,7 +84,10 @@
         MenuHelpers.PlayGame( game, openSetup: _ => FrontPages.Of( this )?.Navigate( FrontPages.Create ) );
     }
 
-    void FindMultiplayer() => FrontPages.Of( this )?.Navigate( FrontPages.Servers );
+    /// <summary>
+    /// The Servers shelf
+    /// </summary>
+    void FindMultiplayer() => PlatformRoot.Instance?.OpenShelf( PlatformShelf.Multiplayer );
 
     protected override int BuildHash() => HashCode.Combine( Current, PlatformMenu.Details, PlatformMenu.HasGame, PlatformMenu.PackageFailed, WhyNot );
 }

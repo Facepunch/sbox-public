@@ -109,7 +109,7 @@ float ShadowNoise( float2 vScreenPos )
 //--------------------------------------------------------------------------------------------------
 float SampleShadowTent( ShadowPCFInput i, uint nAxisTaps )
 {
-    const float flSpread = max( rcp( i.Hardness ), 1.0 );
+    const float flSpread = i.Hardness > 0.0 ? max( rcp( i.Hardness ), 1.0 ) : 1.0;
     const float flSharpen = max( i.Hardness, 1.0 );
     const float flGrid = i.InvShadowMapRes * flSpread;
     const float flCompareDepth = saturate( i.ShadowPos.z + i.Bias );
@@ -117,68 +117,33 @@ float SampleShadowTent( ShadowPCFInput i, uint nAxisTaps )
 
     float2 vGridPosition = i.ShadowPos.xy / flGrid - 0.5;
     float2 vPhase = frac( vGridPosition );
-
-    // Fetching taps in pairs limits live coordinates and weights. Integer texel offsets preserve UV rounding.
     float2 vFloor = floor( vGridPosition );
+
     float flVisibility = 0.0;
     [loop]
     for ( uint y = 0; y < nAxisTaps; y++ )
     {
-        [loop]
-        for ( uint x0 = 0; x0 < nAxisTaps; x0 += 2 )
-        {
-            [unroll]
-            for ( uint dx = 0; dx < 2; dx++ )
-            {
-                uint x = x0 + dx;
-                if ( x >= nAxisTaps )
-                    break;
+        int cy = 2 * int( y ) + 1 - int( nAxisTaps );
+        float wy0 = flTaps - abs( float( cy ) - vPhase.y );
+        float wy1 = flTaps - abs( float( cy + 1 ) - vPhase.y );
+        float flV = ( vFloor.y + float( 2 * cy + 1 ) * 0.5 + wy1 / ( wy0 + wy1 ) ) * flGrid;
 
-                int2 c0 = 2 * int2( x, y ) + 1 - int( nAxisTaps );
-                float2 w0 = flTaps - abs( float2( c0 ) - vPhase );
-                float2 w1 = flTaps - abs( float2( c0 + 1 ) - vPhase );
-                float2 vUV = ( ( vFloor + float2( 2 * c0 + 1 ) * 0.5 ) + w1 / ( w0 + w1 ) ) * flGrid;
-                flVisibility += ( w0.x + w1.x ) * ( w0.y + w1.y ) * i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, vUV, flCompareDepth );
-            }
+        float flRow = 0.0;
+        [loop]
+        for ( uint x = 0; x < nAxisTaps; x++ )
+        {
+            int cx = 2 * int( x ) + 1 - int( nAxisTaps );
+            float wx0 = flTaps - abs( float( cx ) - vPhase.x );
+            float wx1 = flTaps - abs( float( cx + 1 ) - vPhase.x );
+            float flU = ( vFloor.x + float( 2 * cx + 1 ) * 0.5 + wx1 / ( wx0 + wx1 ) ) * flGrid;
+            flRow += ( wx0 + wx1 ) * i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, float2( flU, flV ), flCompareDepth );
         }
+        flVisibility += ( wy0 + wy1 ) * flRow;
     }
 
     // The weights sum to nAxisTaps^4
     flVisibility /= flTaps * flTaps * flTaps * flTaps;
     return saturate( ( flVisibility - 0.5 ) * flSharpen + 0.5 );
-}
-
-//--------------------------------------------------------------------------------------------------
-// The central four taps carry over half the tent's weight. Return their common visibility when all are fully lit or
-// shadowed, or -1 to request the full tent.
-//--------------------------------------------------------------------------------------------------
-float SampleShadowTentCentre( ShadowPCFInput i )
-{
-    const float flGrid = i.InvShadowMapRes * max( rcp( i.Hardness ), 1.0 );
-    const float flCompareDepth = saturate( i.ShadowPos.z + i.Bias );
-
-    float2 vGridPosition = i.ShadowPos.xy / flGrid - 0.5;
-    float2 vPhase = frac( vGridPosition );
-    float2 vFloor = floor( vGridPosition );
-    float flMin = 1.0;
-    float flMax = 0.0;
-    [unroll]
-    for ( uint y = 1; y <= 2; y++ )
-    {
-        [unroll]
-        for ( uint x = 1; x <= 2; x++ )
-        {
-            int2 c0 = 2 * int2( x, y ) - 3;
-            float2 w0 = 4.0 - abs( float2( c0 ) - vPhase );
-            float2 w1 = 4.0 - abs( float2( c0 + 1 ) - vPhase );
-            float2 vUV = ( ( vFloor + float2( 2 * c0 + 1 ) * 0.5 ) + w1 / ( w0 + w1 ) ) * flGrid;
-            float flTap = i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, vUV, flCompareDepth );
-            flMin = min( flMin, flTap );
-            flMax = max( flMax, flTap );
-        }
-    }
-
-    return flMin >= 1.0 ? 1.0 : flMax <= 0.0 ? 0.0 : -1.0;
 }
 
 //--------------------------------------------------------------------------------------------------

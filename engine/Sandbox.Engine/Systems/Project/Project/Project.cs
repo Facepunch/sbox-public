@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -99,6 +99,12 @@ public sealed partial class Project
 	public bool IsReadOnly { get; private set; }
 
 	/// <summary>
+	/// True if this is running on a dedicated server, provided as an .sbproj
+	/// </summary>
+	[JsonIgnore]
+	internal bool IsServerProject { get; set; }
+
+	/// <summary>
 	/// The config JSON a read-only project was created from, in place of reading <see cref="ConfigFilePath"/>.
 	/// </summary>
 	private string _embeddedConfigJson;
@@ -177,15 +183,7 @@ public sealed partial class Project
 	/// <summary>
 	/// A project is named by its .sbproj, but callers hand us the folder it's in just as often.
 	/// </summary>
-	internal static string NormalizeConfigFilePath( string path )
-	{
-		if ( string.IsNullOrWhiteSpace( path ) ) return null;
-
-		if ( !path.EndsWith( ".sbproj" ) )
-			path = System.IO.Path.Combine( path, ".sbproj" );
-
-		return System.IO.Path.GetFullPath( path );
-	}
+	internal static string NormalizeConfigFilePath( string path ) => ProjectDocument.NormalizeConfigFilePath( path );
 
 	internal void Dispose()
 	{
@@ -222,8 +220,7 @@ public sealed partial class Project
 			Assert.True( RootDirectory?.Exists ?? false, $"{RootDirectory} does not exist" );
 
 			var text = _embeddedConfigJson ?? File.ReadAllText( ConfigFilePath );
-			var config = JsonSerializer.Deserialize<DataModel.ProjectConfig>( text );
-			config.Init( ConfigFilePath );
+			var config = ProjectDocument.ReadConfig( ConfigFilePath, text );
 
 			if ( (registering || All.Contains( this )) && !CanRegisterIdent( config ) )
 			{
@@ -501,15 +498,13 @@ public sealed partial class Project
 	}
 
 	/// <summary>
-	/// Return true if this project type uploads all the source files when it's published
-	/// </summary>
-	public bool IsSourcePublish()
-	{
-		return Config.Type == "library";
-	}
-
-	/// <summary>
 	/// Whether this project can publish compiled gameplay code alongside its assets.
 	/// </summary>
-	public bool CanPublishCode() => Config.Type is "game" or "library";
+	public bool CanPublishCode() => Config.Type == "game";
+
+	/// <summary>
+	/// Legacy check for library projects, which uploaded their source when published. Always false now.
+	/// </summary>
+	[Obsolete( "Library projects are no longer supported." )]
+	public bool IsSourcePublish() => false;
 }

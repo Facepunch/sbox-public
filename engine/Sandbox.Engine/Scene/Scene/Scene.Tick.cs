@@ -10,6 +10,8 @@ public partial class Scene : GameObject
 
 	public float FixedDelta => (float)fixedUpdate.Delta;
 
+	internal double FixedTime => fixedUpdate.StepTime;
+
 	[Obsolete( "Moved to Sandbox.ProjectSettings.PhysicsSettings" )] public float FixedUpdateFrequency { get; set; } = 50.0f;
 	[Obsolete( "Moved to Sandbox.ProjectSettings.PhysicsSettings" )] public int MaxFixedUpdates { get; set; } = 5;
 	[Obsolete( "Moved to Sandbox.ProjectSettings.PhysicsSettings" )] public int PhysicsSubSteps { get; set; }
@@ -139,43 +141,32 @@ public partial class Scene : GameObject
 		_cameraModifierScratch.Clear();
 	}
 
-	List<IRenderThread> renderThreadEventTargets = new(), nextRenderThreadEventTargets = new();
+	List<IRenderThread> renderThreadEventTargets = new();
 
 	/// <summary>
-	/// Screen panels in draw order, captured in PreRender(). Sorted here so the render
+	/// Screen panels in draw order, captured when rendering is prepared. Sorted here so the render
 	/// thread neither walks the object index nor sorts every frame.
 	/// </summary>
 	internal List<ScreenPanel> renderScreenPanels = new();
-	List<ScreenPanel> nextScreenPanels = new();
-	bool snapshotsTaken;
 
 	internal void PreRender()
 	{
-		// Snapshot IRenderThread components on the main thread so the render thread
-		// can iterate without racing against concurrent Add/Remove in objectIndex. Into the next frame's lists: the render
-		// thread may be drawing the last frame from the others, which the extract swaps for these (TakeRenderSnapshots)
-		nextRenderThreadEventTargets.Clear();
-		GetAll( nextRenderThreadEventTargets );
-
-		nextScreenPanels.Clear();
-		GetAll( nextScreenPanels );
-		SortScreenPanels( nextScreenPanels );
-		snapshotsTaken = true;
-
 		if ( Profiler.ScopesActive ) TickComponentsProfiled( preRenderComponents, TickPhase.PreRender );
 		else foreach ( var c in preRenderComponents.EnumerateLocked() ) c.OnPreRenderInternal();
 	}
 
 	/// <summary>
-	/// At the frame's render preparation (<see cref="PreCameraRender"/>, on the main thread with nothing drawing): what
-	/// <see cref="PreRender"/> captured becomes what the frame's drawing reads.
+	/// Snapshot the <see cref="IRenderThread"/> components and screen panels the frame's drawing reads, so the render
+	/// thread never walks the object index. Only called on the main thread after the render thread has finished.
 	/// </summary>
-	void TakeRenderSnapshots()
+	void CaptureRenderSnapshots()
 	{
-		if ( !snapshotsTaken ) return;
-		snapshotsTaken = false;
-		(renderThreadEventTargets, nextRenderThreadEventTargets) = (nextRenderThreadEventTargets, renderThreadEventTargets);
-		(renderScreenPanels, nextScreenPanels) = (nextScreenPanels, renderScreenPanels);
+		renderThreadEventTargets.Clear();
+		GetAll( renderThreadEventTargets );
+
+		renderScreenPanels.Clear();
+		GetAll( renderScreenPanels );
+		SortScreenPanels( renderScreenPanels );
 	}
 
 	/// <summary>
@@ -243,11 +234,16 @@ public partial class Scene : GameObject
 		DispatchLogEvents();
 		using ( CpuStageStart.Start() ) Scene.RunEvent<ISceneStage>( x => x.Start() );
 
+		SceneNetworkSystem networkUpdate = null;
+
+		// Gameplay or PreRender can close the scene or replace the session between sends.
+		bool CanSend() => networkUpdate is not null && networkUpdate == SceneNetworkSystem.Instance && IsValid;
+
 		if ( !IsEditor )
 		{
 			using ( PerformanceStats.Timings.Network.Scope() )
 			{
-				SceneNetworkUpdate();
+				networkUpdate = SceneNetworkUpdate();
 			}
 		}
 
@@ -281,6 +277,15 @@ public partial class Scene : GameObject
 			// The cameras' views become final here - PreRender and rendering read a settled camera.
 			UpdateCameraViews();
 
+			// Sample input and aim together while the camera reflects this frame's look input.
+			if ( CanSend() )
+			{
+				using ( PerformanceStats.Timings.Network.Scope() )
+				{
+					SendClientTick( networkUpdate );
+				}
+			}
+
 			if ( !Application.IsHeadless )
 			{
 				using ( PerformanceStats.Timings.Render.Scope() )
@@ -297,11 +302,11 @@ public partial class Scene : GameObject
 			}
 		}
 
-		if ( !IsEditor )
+		if ( CanSend() )
 		{
 			using ( PerformanceStats.Timings.Network.Scope() )
 			{
-				SceneNetworkSnapshots();
+				SceneNetworkSnapshots( networkUpdate );
 			}
 		}
 
@@ -330,7 +335,14 @@ public partial class Scene : GameObject
 		// If the time difference is large, snap to it
 		if ( timeDifference > 0.25f )
 		{
+			var previousFrame = TimeNow - TimeDelta;
 			TimeNow = estimatedServerTime;
+
+			// Buffers reject out-of-order samples. After a rewind even fresh snapshots
+			// would be ignored until the clock caught up to the old timeline.
+			if ( TimeNow < previousFrame )
+				GetSystem<InterpolationSystem>()?.OnClockRewind();
+
 			return;
 		}
 
@@ -380,10 +392,10 @@ public partial class Scene : GameObject
 
 		// If we started loading, then try to run a full tick again - because we might
 		// be able to immediately finish the load and be ready to render propertly on
-		// the next render!
+		// the next render! This frame's time has already been advanced, so don't advance it again.
 		if ( IsLoading )
 		{
-			GameTick();
+			GameTick( 0 );
 		}
 
 	}

@@ -7,12 +7,12 @@ namespace Sandbox.VR;
 /// </summary>
 public struct AnalogInput2D
 {
-	internal readonly InputVector2ActionState _data;
+	internal readonly (Vector2 Value, bool Active) _data;
 
 	/// <summary>
 	/// The current value of this input, with both axes ranging from 0 to 1.
 	/// </summary>
-	public readonly Vector2 Value => new Vector2( _data.x, _data.y );
+	public readonly Vector2 Value => _data.Value;
 
 	/// <summary>
 	/// How much <see cref="Value"/> has changed since the last update, with both axes ranging from 0 to 1.
@@ -22,11 +22,11 @@ public struct AnalogInput2D
 	/// <summary>
 	/// Whether or not this action is currently accessible (if false, then <see cref="Value"/> will always be 0 and will never change).
 	/// </summary>
-	public readonly bool Active => _data.isActive;
+	public readonly bool Active => _data.Active;
 
-	internal AnalogInput2D( AnalogInput2D? previous, VRSystem.Vector2Action action, InputSource inputSource )
+	internal AnalogInput2D( AnalogInput2D? previous, InputSource hand, string action )
 	{
-		_data = VRSystem.GetVector2ActionState( action, inputSource );
+		_data = VRSystem.GetVector2( hand, action );
 
 		if ( previous != null )
 			Delta = Value - previous.Value.Value;

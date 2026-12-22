@@ -1,6 +1,6 @@
 using System;
+using Borealis.Backend.Upscalers;
 using NativeEngine;
-
 
 namespace Sandbox.Engine.Settings;
 
@@ -23,11 +23,21 @@ public partial class RenderSettings
 	/// </summary>
 	internal void ApplyQualityProfiles()
 	{
-		MigrateStretchUpscaling();
 		MigratePostProcessSettings();
-		RenderScale = RenderScale;
-
+		MigrateMenuFrameRate();
 		Config.ApplyAll( this );
+	}
+
+	/// <summary>Apply saved video settings over archived convars, before the player's autoexec overrides them.</summary>
+	internal void ApplyUpscaling()
+	{
+		MigrateStretchUpscaling();
+		if ( VideoSettings.TryGet( UpscalerModeKey, out UpscalerMode mode ) ) UpscalerMode = mode;
+		if ( VideoSettings.TryGet( RenderScaleKey, out float scale ) ) RenderScale = scale;
+		if ( VideoSettings.TryGet( Fsr1SharpnessKey, out float fsr1 ) ) Fsr1Sharpness = fsr1;
+		if ( VideoSettings.TryGet( Fsr3QualityKey, out Fsr3UpscalerQuality quality ) ) Fsr3UpscalerQuality = quality;
+		if ( VideoSettings.TryGet( Fsr3SharpnessKey, out float fsr3 ) ) Fsr3Sharpness = fsr3;
+		if ( VideoSettings.TryGet( DlssQualityKey, out DlssQuality dlss ) ) DlssQuality = dlss;
 	}
 
 	public int MaxFrameRate
@@ -44,7 +54,7 @@ public partial class RenderSettings
 
 	public int MaxFrameRateMenu
 	{
-		get => ConVarSystem.GetNativeInt( "fps_max_menu", 0 );
+		get => ConVarSystem.GetNativeInt( "fps_max_menu", 400 );
 		set => ConVarSystem.SetInt( "fps_max_menu", value, true );
 	}
 
@@ -105,6 +115,10 @@ public partial class RenderSettings
 		}
 	}
 
+	const string Fsr1SharpnessKey = "upscaler.fsr1_sharpness";
+	const string Fsr3QualityKey = "upscaler.quality";
+	const string Fsr3SharpnessKey = "upscaler.fsr3_sharpness";
+	const string DlssQualityKey = "upscaler.dlss_quality";
 	const string UpscalerModeKey = "upscaler.mode";
 
 	public UpscalerMode UpscalerMode
@@ -129,6 +143,18 @@ public partial class RenderSettings
 
 		UpscalerMode = UpscalerMode.Off;
 		VideoSettings.Save();
+	}
+
+	// fps_max_menu used to default to 0 (uncapped) and every install saved it, so move them to the new default once
+	void MigrateMenuFrameRate()
+	{
+		if ( VideoSettings.Get<bool>( "fps.menu.capped", false ) )
+			return;
+
+		VideoSettings.Set<bool>( "fps.menu.capped", true );
+		if ( MaxFrameRateMenu <= 0 ) MaxFrameRateMenu = 400;
+		VideoSettings.Save();
+		ConsoleConfig.Save();
 	}
 
 	const string RenderScaleKey = "render.scale";
@@ -158,11 +184,11 @@ public partial class RenderSettings
 	/// <summary>FSR1 RCAS sharpness in [0..1]. Only used when <see cref="UpscalerMode"/> is FSR1.</summary>
 	public float Fsr1Sharpness
 	{
-		get => VideoSettings.Get<float>( "upscaler.fsr1_sharpness", 0.25f );
+		get => VideoSettings.Get<float>( Fsr1SharpnessKey, 0.25f );
 		set
 		{
 			float v = Math.Clamp( value, 0.0f, 1.0f );
-			VideoSettings.Set<float>( "upscaler.fsr1_sharpness", v );
+			VideoSettings.Set<float>( Fsr1SharpnessKey, v );
 			ConVarSystem.SetFloat( "r_fsr_rcas_sharpness", v, true );
 		}
 	}
@@ -174,10 +200,10 @@ public partial class RenderSettings
 	/// </summary>
 	public Fsr3UpscalerQuality Fsr3UpscalerQuality
 	{
-		get => VideoSettings.Get<Fsr3UpscalerQuality>( "upscaler.quality", Fsr3UpscalerQuality.Performance );
+		get => VideoSettings.Get<Fsr3UpscalerQuality>( Fsr3QualityKey, Fsr3UpscalerQuality.Performance );
 		set
 		{
-			VideoSettings.Set<Fsr3UpscalerQuality>( "upscaler.quality", value );
+			VideoSettings.Set<Fsr3UpscalerQuality>( Fsr3QualityKey, value );
 			if ( value != Fsr3UpscalerQuality.Off )
 				ConVarSystem.SetInt( "r_fsr3_quality", (int)value, true );
 		}
@@ -186,11 +212,11 @@ public partial class RenderSettings
 	/// <summary>FSR3 RCAS sharpness in [0..1]. Only used when <see cref="UpscalerMode"/> is FSR3.</summary>
 	public float Fsr3Sharpness
 	{
-		get => VideoSettings.Get<float>( "upscaler.fsr3_sharpness", 0.5f );
+		get => VideoSettings.Get<float>( Fsr3SharpnessKey, 0.5f );
 		set
 		{
 			float v = Math.Clamp( value, 0.0f, 1.0f );
-			VideoSettings.Set<float>( "upscaler.fsr3_sharpness", v );
+			VideoSettings.Set<float>( Fsr3SharpnessKey, v );
 			ConVarSystem.SetFloat( "r_fsr3_sharpness", v, true );
 		}
 	}
@@ -202,10 +228,10 @@ public partial class RenderSettings
 	/// </summary>
 	public DlssQuality DlssQuality
 	{
-		get => VideoSettings.Get<DlssQuality>( "upscaler.dlss_quality", DlssQuality.Performance );
+		get => VideoSettings.Get<DlssQuality>( DlssQualityKey, DlssQuality.Performance );
 		set
 		{
-			VideoSettings.Set<DlssQuality>( "upscaler.dlss_quality", value );
+			VideoSettings.Set<DlssQuality>( DlssQualityKey, value );
 			if ( value != DlssQuality.Off )
 				ConVarSystem.SetInt( "r_dlss_quality", (int)value, true );
 		}
@@ -213,14 +239,14 @@ public partial class RenderSettings
 
 	/// <summary>
 	/// Returns whether the given <see cref="UpscalerMode"/> is usable on the current graphics
-	/// device. Off / FSR1 / FSR3 are always available; Stretch is legacy and not selectable.
-	/// DLSS requires an NVIDIA GPU, as Borealis.Vulkan's device and its upscaler library answer.
+	/// device. Temporal modes require the native library and a compatible adapter.
 	/// </summary>
 	public static bool IsUpscalerModeSupported( UpscalerMode mode )
 	{
 		return mode switch
 		{
-			UpscalerMode.DLSS => RenderBackend.Default is BorealisVulkanRenderBackend borealis && Borealis.Backend.Upscalers.TemporalUpscaler.Supports( borealis.Device, Borealis.Backend.Upscalers.TemporalUpscalerKind.Dlss ),
+			UpscalerMode.FSR3 or UpscalerMode.DLSS => RenderBackend.Default is BorealisVulkanRenderBackend borealis &&
+				TemporalUpscaler.Supports( borealis.Device, mode == UpscalerMode.DLSS ? TemporalUpscalerKind.Dlss : TemporalUpscalerKind.Fsr3 ),
 			UpscalerMode.Stretch => false,
 			_ => true,
 		};
@@ -241,10 +267,10 @@ public partial class RenderSettings
 
 		Fullscreen = false;
 		Borderless = true;
-		VSync = true;
+		VSync = false;
 		MaxFrameRate = 0;
 		MaxFrameRateInactive = 90;
-		MaxFrameRateMenu = 0;
+		MaxFrameRateMenu = 400;
 		DefaultFOV = 90;
 
 		VideoSettings.Save();

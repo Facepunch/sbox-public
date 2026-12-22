@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -145,7 +145,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	{
 		public BufferHandle Buffer;
 		public int Size;
-		public AsyncGPUReadback.BufferReadDelegate Callback;
+		public BufferReadCallback Callback;
 		public Action OnDrop;
 
 		// The submission it's in, once known; a lent block's isn't until its lender submits, after the device frame it was in
@@ -191,7 +191,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// <summary>
 	/// Calls back on a worker after the GPU copy completes. The bytes are valid only for the duration of the callback.
 	/// </summary>
-	public override void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size )
+	public override void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size )
 	{
 		if ( size <= 0 ) return;
 		FromMain();

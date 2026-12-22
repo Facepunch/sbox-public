@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 
 namespace SceneTests.Components;
 
@@ -141,6 +142,90 @@ public class PolygonMeshSerializationTest
 
 		Assert.AreEqual( mesh.VertexHandles.Count(), restored.VertexHandles.Count() );
 		Assert.AreEqual( mesh.FaceHandles.Count(), restored.FaceHandles.Count() );
+	}
+
+	[TestMethod]
+	[DoNotParallelize]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void MountedMeshPreservesEditsAndLegacyOverrides( bool deletedFace )
+	{
+		const string path = "tests/mesh.scene";
+		var context = Sandbox.Engine.GlobalContext.Current;
+		var previous = context.FileMount;
+		var files = FileSystem.CreateMemoryFileSystem();
+		var source = Json.Deserialize<PolygonMesh>( LegacyMeshJson );
+		if ( deletedFace ) source.RemoveFaces( [source.FaceHandles.First()] );
+		var material = Material.Load( "materials/dev/primary_red.vmat" );
+		JsonObject node;
+		using ( var saved = BlobDataSerializer.Capture() )
+		{
+			node = Json.ToNode( source ).AsObject();
+			// A stored id distinct from today's content hash distinguishes reuse from reserializing the mesh.
+			var blob = saved.Detach().Single() with { Id = System.Guid.NewGuid() };
+			node["Data"]["$blob"] = blob.Id.ToString();
+			files.WriteAllBytes( path + "_d", BlobDataSerializer.PackBlobs( [blob] ) );
+		}
+
+		PolygonMesh Load( JsonObject json )
+		{
+			using var read = BlobDataSerializer.LoadFrom( path );
+			return Json.Deserialize<PolygonMesh>( json.ToJsonString() );
+		}
+
+		try
+		{
+			context.FileMount = files;
+			var mesh = Load( node );
+			using ( var capture = BlobDataSerializer.Capture( referenceMounted: true ) )
+			{
+				Json.ToNode( mesh );
+				Assert.AreEqual( 0, capture.Detach().Length );
+				CollectionAssert.AreEqual( new[] { path }, capture.Sources );
+			}
+
+			using ( BlobDataSerializer.Capture( forFile: true ) )
+			{
+				var resaved = Json.Deserialize<PolygonMesh>( Json.Serialize( mesh ) );
+				Assert.AreEqual( source.FaceHandles.Count(), resaved.Topology.FaceCount );
+			}
+
+			// Each edit on its own must invalidate the mounted reference, even after a rebuild.
+			void CheckEdit( System.Action<PolygonMesh> edit )
+			{
+				var edited = Load( node );
+				edit( edited );
+				edited.IsDirty = false;
+				using var capture = BlobDataSerializer.Capture( referenceMounted: true );
+				var snapshot = Json.Serialize( edited );
+				Assert.AreEqual( 1, capture.Detach().Length );
+				var expected = edited.GetVertexPositions().First();
+				edited.SetVertexPosition( edited.VertexHandles.First(), expected + Vector3.Up );
+				var restored = Json.Deserialize<PolygonMesh>( snapshot );
+				Assert.AreEqual( expected, restored.GetVertexPositions().First() );
+			}
+
+			CheckEdit( m => m.SetVertexColor( m.HalfEdgeHandles.First(), new Color32( 10, 20, 30, 255 ) ) );
+			CheckEdit( m => m.SetTextureCoord( m.HalfEdgeHandles.First(), new Vector2( 5, 6 ) ) );
+			CheckEdit( m => m.SetFaceMaterial( m.FaceHandles.First(), material ) );
+			CheckEdit( m => m.AddVertex( new Vector3( 1, 2, 3 ) ) );
+
+			foreach ( bool first in new[] { true, false } )
+			{
+				var legacy = node.DeepClone().AsObject();
+				legacy.Insert( first ? 0 : legacy.Count, "HammerCollisionError", 3.5f );
+				legacy.Insert( first ? 0 : legacy.Count, "HammerTriangulationTransform", Json.ToNode( Transform.Zero ) );
+				var imported = Load( legacy );
+				using var capture = BlobDataSerializer.Capture( referenceMounted: true );
+				var restored = Json.Deserialize<PolygonMesh>( Json.Serialize( imported ) );
+				Assert.AreEqual( 3.5f, restored.CollisionTolerance );
+				Assert.AreEqual( Transform.Zero, restored.TriangulationTransform.Value );
+			}
+		}
+		finally
+		{
+			context.FileMount = previous;
+		}
 	}
 
 	[TestMethod]

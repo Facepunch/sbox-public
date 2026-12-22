@@ -2,7 +2,7 @@
 //==============================================================================================================================
 //
 //
-//                    AMD FidelityFX SUPER RESOLUTION [FSR 1] ::: SPATIAL SCALING & EXTRAS - v1.20210426
+//                    AMD FidelityFX SUPER RESOLUTION [FSR 1] ::: SPATIAL SCALING & EXTRAS - v1.20210629
 //
 //
 //------------------------------------------------------------------------------------------------------------------------------
@@ -10,29 +10,41 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //------------------------------------------------------------------------------------------------------------------------------
 // FidelityFX Super Resolution Sample
-// 
+//
 // Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
-// 
-// This file is part of the FidelityFX Super Resolution beta which is
-// released under the BETA SOFTWARE EVALUATION LICENSE AGREEMENT.
-// 
-// See file LICENSE.txt for full license details.
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files(the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and / or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions :
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
 //------------------------------------------------------------------------------------------------------------------------------
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //------------------------------------------------------------------------------------------------------------------------------
 // ABOUT
 // =====
-// This is part of the FidelityFX Super Resolution [FSR] umbrella.
 // FSR is a collection of algorithms relating to generating a higher resolution image.
 // This specific header focuses on single-image non-temporal image scaling, and related tools.
-// Core,
+// 
+// The core functions are EASU and RCAS:
 //  [EASU] Edge Adaptive Spatial Upsampling ....... 1x to 4x area range spatial scaling, clamped adaptive elliptical filter.
-// Extras,
 //  [RCAS] Robust Contrast Adaptive Sharpening .... A non-scaling variation on CAS.
+// RCAS needs to be applied after EASU as a separate pass.
+// 
+// Optional utility functions are:
 //  [LFGA] Linear Film Grain Applicator ........... Tool to apply film grain after scaling.
-//  [SRTM] Simple Reversible Tone-Mapper .......... HDR to {0 to 1} and back.
-//  [TEPD] Temporal Energy Preserving Dither ...... Linear {0 to 1} to gamma 2.0 conversion.
+//  [SRTM] Simple Reversible Tone-Mapper .......... Linear HDR {0 to FP16_MAX} to {0 to 1} and back.
+//  [TEPD] Temporal Energy Preserving Dither ...... Temporally energy preserving dithered {0 to 1} linear to gamma 2.0 conversion.
 // See each individual sub-section for inline documentation.
 //------------------------------------------------------------------------------------------------------------------------------
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -59,72 +71,80 @@
 // Meaning EASU is appropiate for laptops and other low-end GPUs.
 // Quality from 1x to 4x area scaling is good.
 //------------------------------------------------------------------------------------------------------------------------------
-// The scalar uses a modified fast approximation to the standard lanczos(2) kernel.
-// EASU runs in a single pass, so it applies an directionally and anisotropically adaptive radial lanczos.
+// The scalar uses a modified fast approximation to the standard lanczos(size=2) kernel.
+// EASU runs in a single pass, so it applies a directionally and anisotropically adaptive radial lanczos.
 // This is also kept as simple as possible to have minimum runtime.
 //------------------------------------------------------------------------------------------------------------------------------
 // The lanzcos filter has negative lobes, so by itself it will introduce ringing.
 // To remove all ringing, the algorithm uses the nearest 2x2 input texels as a neighborhood,
 // and limits output to the minimum and maximum of that neighborhood.
 //------------------------------------------------------------------------------------------------------------------------------
-// Best to apply EASU in non-linear (aka perceptual, after conversion to sRGB).
-// Directional adaption based on typical gaming anti-aliasing runs better in non-linear.
-// Use 32-bit/pixel formats like 8:8:8:8 or 10:10:10:2.
+// Input image requirements:
+// 
+// Color needs to be encoded as 3 channel[red, green, blue](e.g.XYZ not supported)
+// Each channel needs to be in the range[0, 1]
+// Any color primaries are supported
+// Display / tonemapping curve needs to be as if presenting to sRGB display or similar(e.g.Gamma 2.0)
+// There should be no banding in the input
+// There should be no high amplitude noise in the input
+// There should be no noise in the input that is not at input pixel granularity
+// For performance purposes, use 32bpp formats
 //------------------------------------------------------------------------------------------------------------------------------
 // Best to apply EASU at the end of the frame after tonemapping 
-// but before {adding film grain, or composite of the UI}.
+// but before film grain or composite of the UI.
 //------------------------------------------------------------------------------------------------------------------------------
-// EASU scaling usage,
-//  ...
-//  // Include the portability header, example for Vulkan, with FP16 support.
-//  // DX12 would be using A_HLSL_6_2 define instead of A_GLSL.
-//  // To use FsrEasuCon() on the CPU, define A_CPU instead of A_GPU.
-//  #define A_GLSL 1
+// Example of including this header for D3D HLSL :
+// 
 //  #define A_GPU 1
+//  #define A_HLSL 1
 //  #define A_HALF 1
-//  // Include the 32-bit path.
-//  #define FSR_EASU_F 1
-//  // Include the 16-bit path.
+//  #include "ffx_a.h"
 //  #define FSR_EASU_H 1
+//  #define FSR_RCAS_H 1
+//  //declare input callbacks
 //  #include "ffx_fsr1.h"
+// 
+// Example of including this header for Vulkan GLSL :
+// 
+//  #define A_GPU 1
+//  #define A_GLSL 1
+//  #define A_HALF 1
+//  #include "ffx_a.h"
+//  #define FSR_EASU_H 1
+//  #define FSR_RCAS_H 1
+//  //declare input callbacks
+//  #include "ffx_fsr1.h"
+// 
+// Example of including this header for Vulkan HLSL :
+// 
+//  #define A_GPU 1
+//  #define A_HLSL 1
+//  #define A_HLSL_6_2 1
+//  #define A_NO_16_BIT_CAST 1
+//  #define A_HALF 1
+//  #include "ffx_a.h"
+//  #define FSR_EASU_H 1
+//  #define FSR_RCAS_H 1
+//  //declare input callbacks
+//  #include "ffx_fsr1.h"
+// 
+//  Example of declaring the required input callbacks for GLSL :
+//  The callbacks need to gather4 for each color channel using the specified texture coordinate 'p'.
+//  EASU uses gather4 to reduce position computation logic and for free Arrays of Structures to Structures of Arrays conversion.
+// 
+//  AH4 FsrEasuRH(AF2 p){return AH4(textureGather(sampler2D(tex,sam),p,0));}
+//  AH4 FsrEasuGH(AF2 p){return AH4(textureGather(sampler2D(tex,sam),p,1));}
+//  AH4 FsrEasuBH(AF2 p){return AH4(textureGather(sampler2D(tex,sam),p,2));}
 //  ...
-//  // Vulkan example for the required callbacks.
-//  // These are simple, just gather4 with the associated channel given normalized input.
-//  // EASU uses gather4 to reduce position computation logic, and for free AoS-SoA conversion for FP16 path.
-//  // The FP16 paths include output conversion back to packed 16-bit which the compiler should translate into D16 opcodes.
-//  AF4 FsrEasuRF(AF2 p){return textureGather(sampler2D(tex,sam),p,0);}
-//  AF4 FsrEasuGF(AF2 p){return textureGather(sampler2D(tex,sam),p,1);}
-//  AF4 FsrEasuBF(AF2 p){return textureGather(sampler2D(tex,sam),p,2);}
-//  AH4 FsrEasuRH(AF2 p){return AH4(textureGather(sampler2D(tex,sam),AF2(p),0));}
-//  AH4 FsrEasuGH(AF2 p){return AH4(textureGather(sampler2D(tex,sam),AF2(p),1));}
-//  AH4 FsrEasuBH(AF2 p){return AH4(textureGather(sampler2D(tex,sam),AF2(p),2));}
-//  ...
-//  // Setup function can be called from the CPU or GPU.
-//  // This sets up constants for both FP32 and FP16 paths (they share the same constants).
-//  // The difference in viewport and input image size is there to support Dynamic Resolution Scaling.
-//  // Including a GPU example here, the 'con0' through 'con3' values would be stored out to a constant buffer.
+//  The FsrEasuCon function needs to be called from the CPU or GPU to set up constants.
+//  The difference in viewport and input image size is there to support Dynamic Resolution Scaling.
+//  To use FsrEasuCon() on the CPU, define A_CPU before including ffx_a and ffx_fsr1.
+//  Including a GPU example here, the 'con0' through 'con3' values would be stored out to a constant buffer.
 //  AU4 con0,con1,con2,con3;
 //  FsrEasuCon(con0,con1,con2,con3,
 //    1920.0,1080.0,  // Viewport size (top left aligned) in the input image which is to be scaled.
 //    3840.0,2160.0,  // The size of the input image.
 //    2560.0,1440.0); // The output resolution.
-//  ...
-//  // Calling EASU scaling, a Vulkan example.
-//  // Use a {64,1,1} workgroup, then use the workgroup reconfigure to get 8x8 tiles.
-//  layout(local_size_x=64)in;
-//  void main(){
-//    // Remapped local xy in workgroup.
-//    AU2 gxy=ARmp8x8(gl_LocalInvocationID.x)+AU2(gl_WorkGroupID.x<<3u,gl_WorkGroupID.y<<3u);
-//    // Fetch the constants from some constant buffer.
-//    AU4 con0,con1,con2,con3;
-//    con0=cb.con0;
-//    con1=cb.con1;
-//    con2=cb.con2;
-//    con3=cb.con3;
-//    // Run the scalar, result goes in 'c'.
-//    // The FP16 path is the same with 'AH4' as output and 'FsrEasuH()' as the function.
-//    AF4 c;FsrEasuF(c.rgb,gxy,con0,con1,con2);
-//    // Do any output processing after scaling, and store out color.
 //==============================================================================================================================
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -138,12 +158,13 @@ outAU4 con0,
 outAU4 con1,
 outAU4 con2,
 outAU4 con3,
-// This the rendered part of the input image.
+// This the rendered image resolution being upscaled
 AF1 inputViewportInPixelsX,
 AF1 inputViewportInPixelsY,
-// This is the size of the input image.
+// This is the resolution of the resource containing the input image (useful for dynamic resolution)
 AF1 inputSizeInPixelsX,
 AF1 inputSizeInPixelsY,
+// This is the display resolution which the input image gets upscaled to
 AF1 outputSizeInPixelsX,
 AF1 outputSizeInPixelsY){
  // Output integer position to a pixel position in viewport.
@@ -179,6 +200,29 @@ AF1 outputSizeInPixelsY){
  con3[0]=AU1_AF1(AF1_( 0.0)*ARcpF1(inputSizeInPixelsX));
  con3[1]=AU1_AF1(AF1_( 4.0)*ARcpF1(inputSizeInPixelsY));
  con3[2]=con3[3]=0;}
+
+//If the an offset into the input image resource
+A_STATIC void FsrEasuConOffset(
+    outAU4 con0,
+    outAU4 con1,
+    outAU4 con2,
+    outAU4 con3,
+    // This the rendered image resolution being upscaled
+    AF1 inputViewportInPixelsX,
+    AF1 inputViewportInPixelsY,
+    // This is the resolution of the resource containing the input image (useful for dynamic resolution)
+    AF1 inputSizeInPixelsX,
+    AF1 inputSizeInPixelsY,
+    // This is the display resolution which the input image gets upscaled to
+    AF1 outputSizeInPixelsX,
+    AF1 outputSizeInPixelsY,
+    // This is the input image offset into the resource containing it (useful for dynamic resolution)
+    AF1 inputOffsetInPixelsX,
+    AF1 inputOffsetInPixelsY) {
+    FsrEasuCon(con0, con1, con2, con3, inputViewportInPixelsX, inputViewportInPixelsY, inputSizeInPixelsX, inputSizeInPixelsY, outputSizeInPixelsX, outputSizeInPixelsY);
+    con0[2] = AU1_AF1(AF1_(0.5) * inputViewportInPixelsX * ARcpF1(outputSizeInPixelsX) - AF1_(0.5) + inputOffsetInPixelsX);
+    con0[3] = AU1_AF1(AF1_(0.5) * inputViewportInPixelsY * ARcpF1(outputSizeInPixelsY) - AF1_(0.5) + inputOffsetInPixelsY);
+}
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //_____________________________________________________________/\_______________________________________________________________
@@ -186,7 +230,7 @@ AF1 outputSizeInPixelsY){
 //                                                   NON-PACKED 32-BIT VERSION
 //==============================================================================================================================
 #if defined(A_GPU)&&defined(FSR_EASU_F)
- // Prototypes.
+ // Input callback prototypes, need to be implemented by calling shader
  AF4 FsrEasuRF(AF2 p);
  AF4 FsrEasuGF(AF2 p);
  AF4 FsrEasuBF(AF2 p);
@@ -237,7 +281,7 @@ AF1 outputSizeInPixelsY){
   // Compute bilinear weight, branches factor out as predicates are compiler time immediates.
   //  s t
   //  u v
-  AF1 w;
+  AF1 w = AF1_(0.0);
   if(biS)w=(AF1_(1.0)-pp.x)*(AF1_(1.0)-pp.y);
   if(biT)w=           pp.x *(AF1_(1.0)-pp.y);
   if(biU)w=(AF1_(1.0)-pp.x)*           pp.y ;
@@ -399,8 +443,7 @@ AF1 outputSizeInPixelsY){
 //                                                    PACKED 16-BIT VERSION
 //==============================================================================================================================
 #if defined(A_GPU)&&defined(A_HALF)&&defined(FSR_EASU_H)
- // Prototypes, FP16's precision for coordinates is marginal, thus FP32 is used.
- //  +/- 2048 can be exactly represented, so there are ways to make FP16 work, but not in the general case.
+// Input callback prototypes, need to be implemented by calling shader
  AH4 FsrEasuRH(AF2 p);
  AH4 FsrEasuGH(AF2 p);
  AH4 FsrEasuBH(AF2 p);
@@ -436,7 +479,7 @@ AF1 outputSizeInPixelsY){
  AH2 pp,
  AP1 biST,AP1 biUV,
  AH2 lA,AH2 lB,AH2 lC,AH2 lD,AH2 lE){
-  AH2 w;
+  AH2 w = AH2_(0.0);
   if(biST)w=(AH2(1.0,0.0)+AH2(-pp.x,pp.x))*AH2_(AH1_(1.0)-pp.y);
   if(biUV)w=(AH2(1.0,0.0)+AH2(-pp.x,pp.x))*AH2_(          pp.y);
   // ABS is not free in the packed FP16 path.
@@ -562,7 +605,8 @@ AF1 outputSizeInPixelsY){
 // CAS uses a simplified mechanism to convert local contrast into a variable amount of sharpness.
 // RCAS uses a more exact mechanism, solving for the maximum local sharpness possible before clipping.
 // RCAS also has a built in process to limit sharpening of what it detects as possible noise.
-// RCAS sharper does not support scaling, there is instead a much better scalar provided as a separate pass.
+// RCAS sharper does not support scaling, as it should be applied after EASU scaling.
+// Pass EASU output straight into RCAS, no color conversions necessary.
 //------------------------------------------------------------------------------------------------------------------------------
 // RCAS is based on the following logic.
 // RCAS uses a 5 tap filter in a cross pattern (same as CAS),
@@ -584,53 +628,21 @@ AF1 outputSizeInPixelsY){
 //  0.25  -1  0.25
 //       0.25
 // This is used as a noise detection filter, to reduce the effect of RCAS on grain, and focus on real edges.
-//------------------------------------------------------------------------------------------------------------------------------
-// See the prior 'ffx_cas.h' header for more documentation on color-space and integration details.
-// Only providing a very simple example below so it is easy to see the API changes from CAS.
-// RCAS is very similar to CAS.
-//------------------------------------------------------------------------------------------------------------------------------
-// Usage example,
-//  ...
-//  // Include the portability header, example for Vulkan, with FP16 support.
-//  // DX12 would be using A_HLSL_6_2 define instead of A_GLSL.
-//  // To use FsrRcasCon() on the CPU, define A_CPU instead of A_GPU.
-//  #define A_GLSL 1
-//  #define A_GPU 1
-//  #define A_HALF 1
-//  // Include the 32-bit path.
-//  #define FSR_RCAS_F 1
-//  // Include the 16-bit paths.
-//  #define FSR_RCAS_H 1
-//  #define FSR_RCAS_HX2 1
-//  #include "ffx_fsr1.h"
-//  ...
-//  // Vulkan example for the required callbacks.
-//  AF4 FsrRcasLoadF(ASU2 p){return imageLoad(imgSrc,p);}
+//
+//  GLSL example for the required callbacks :
+// 
 //  AH4 FsrRcasLoadH(ASW2 p){return AH4(imageLoad(imgSrc,ASU2(p)));}
-//  AH4 FsrRcasLoadHx2(ASW2 p){return AH4(imageLoad(imgSrc,ASU2(p)));}
-//  // Example for gamma 2.0 input (does gamma 2.0 to linear transform).
-//  void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b){r*=r;g*=g;b*=b;}
-//  void FsrRcasInputH(inout AH1 r,inout AH1 g,inout AH1 b){r*=r;g*=g;b*=b;}
-//  void FsrRcasInputHx2(inout AH2 r,inout AH2 g,inout AH2 b){r*=r;g*=g;b*=b;}
-//  ...
-//  // Setup function can be called from the CPU or GPU.
-//  // This sets up constants for both FP32 and FP16 paths (they share the same constants).
-//  // Including a GPU example here, the 'con' value would be stored out to a constant buffer.
+//  void FsrRcasInputH(inout AH1 r,inout AH1 g,inout AH1 b)
+//  {
+//    //do any simple input color conversions here or leave empty if none needed
+//  }
+//  
+//  FsrRcasCon need to be called from the CPU or GPU to set up constants.
+//  Including a GPU example here, the 'con' value would be stored out to a constant buffer.
+// 
 //  AU4 con;
 //  FsrRcasCon(con,
-//   0.0); // The scale is {0.0 := maximum, to N>0, where N is the number of stops (halving) of the reduction of sharpness}.
-//  ...
-//  // Calling RCAS, a Vulkan example.
-//  // Use a {64,1,1} workgroup, then use the workgroup reconfigure to get 8x8 tiles.
-//  layout(local_size_x=64)in;
-//  void main(){
-//    // Remapped local xy in workgroup.
-//    AU2 gxy=ARmp8x8(gl_LocalInvocationID.x)+AU2(gl_WorkGroupID.x<<3u,gl_WorkGroupID.y<<3u);
-//    // Fetch the constant from some constant buffer.
-//    AU4 con;
-//    con=cb.con;
-//    // Run the filter.
-//    AF4 c;FsrRcasF(c.r,c.g,c.b,gxy,con);
+//   0.0); // The scale is {0.0 := maximum sharpness, to N>0, where N is the number of stops (halving) of the reduction of sharpness}.
 // ---------------
 // RCAS sharpening supports a CAS-like pass-through alpha via,
 //  #define FSR_RCAS_PASSTHROUGH_ALPHA 1
@@ -665,7 +677,7 @@ AF1 sharpness){
 //                                                   NON-PACKED 32-BIT VERSION
 //==============================================================================================================================
 #if defined(A_GPU)&&defined(FSR_RCAS_F)
- // Prototypes.
+ // Input callback prototypes that need to be implemented by calling shader
  AF4 FsrRcasLoadF(ASU2 p);
  void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b);
 //------------------------------------------------------------------------------------------------------------------------------
@@ -678,13 +690,6 @@ AF1 sharpness){
  #endif
  AU2 ip, // Integer pixel position in output.
  AU4 con){ // Constant generated by RcasSetup().
-//------------------------------------------------------------------------------------------------------------------------------
-  // Debug a checker pattern of on/off tiles for visual inspection.
-  #ifdef FSR_RCAS_DEBUG_CHECKER
-   if((((ip.x^ip.y)>>8u)&1u)==0u){AF3 pix0=FsrRcasLoadF(ASU2(ip));
-    pixR=pix0.r;pixG=pix0.g;pixB=pix0.b;FsrRcasInputF(pixR,pixG,pixB);return;}
-  #endif 
-//------------------------------------------------------------------------------------------------------------------------------
   // Algorithm uses minimal 3x3 pixel neighborhood.
   //    b 
   //  d e f
@@ -742,12 +747,12 @@ AF1 sharpness){
   // Immediate constants for peak range.
   AF2 peakC=AF2(1.0,-1.0*4.0);
   // Limiters, these need to be high precision RCPs.
-  AF1 hitMinR=mn4R*ARcpF1(AF1_(4.0)*mx4R);
-  AF1 hitMinG=mn4G*ARcpF1(AF1_(4.0)*mx4G);
-  AF1 hitMinB=mn4B*ARcpF1(AF1_(4.0)*mx4B);
-  AF1 hitMaxR=(peakC.x-mx4R)*ARcpF1(AF1_(4.0)*mn4R+peakC.y);
-  AF1 hitMaxG=(peakC.x-mx4G)*ARcpF1(AF1_(4.0)*mn4G+peakC.y);
-  AF1 hitMaxB=(peakC.x-mx4B)*ARcpF1(AF1_(4.0)*mn4B+peakC.y);
+  AF1 hitMinR=min(mn4R,eR)*ARcpF1(AF1_(4.0)*mx4R);
+  AF1 hitMinG=min(mn4G,eG)*ARcpF1(AF1_(4.0)*mx4G);
+  AF1 hitMinB=min(mn4B,eB)*ARcpF1(AF1_(4.0)*mx4B);
+  AF1 hitMaxR=(peakC.x-max(mx4R,eR))*ARcpF1(AF1_(4.0)*mn4R+peakC.y);
+  AF1 hitMaxG=(peakC.x-max(mx4G,eG))*ARcpF1(AF1_(4.0)*mn4G+peakC.y);
+  AF1 hitMaxB=(peakC.x-max(mx4B,eB))*ARcpF1(AF1_(4.0)*mn4B+peakC.y);
   AF1 lobeR=max(-hitMinR,hitMaxR);
   AF1 lobeG=max(-hitMinG,hitMaxG);
   AF1 lobeB=max(-hitMinB,hitMaxB);
@@ -770,7 +775,7 @@ AF1 sharpness){
 //                                                  NON-PACKED 16-BIT VERSION
 //==============================================================================================================================
 #if defined(A_GPU)&&defined(A_HALF)&&defined(FSR_RCAS_H)
- // Prototypes.
+ // Input callback prototypes that need to be implemented by calling shader
  AH4 FsrRcasLoadH(ASW2 p);
  void FsrRcasInputH(inout AH1 r,inout AH1 g,inout AH1 b);
 //------------------------------------------------------------------------------------------------------------------------------
@@ -783,13 +788,6 @@ AF1 sharpness){
  #endif
  AU2 ip, // Integer pixel position in output.
  AU4 con){ // Constant generated by RcasSetup().
-//------------------------------------------------------------------------------------------------------------------------------
-  // Debug a checker pattern of on/off tiles for visual inspection.
-  #ifdef FSR_RCAS_DEBUG_CHECKER
-   if((((ip.x^ip.y)>>8u)&1u)==0u){AH3 pix0=FsrRcasLoadH(ASU2(ip));
-    pixR=pix0.r;pixG=pix0.g;pixB=pix0.b;FsrRcasInputH(pixR,pixG,pixB);return;}
-  #endif 
-//------------------------------------------------------------------------------------------------------------------------------
   // Sharpening algorithm uses minimal 3x3 pixel neighborhood.
   //    b 
   //  d e f
@@ -847,12 +845,12 @@ AF1 sharpness){
   // Immediate constants for peak range.
   AH2 peakC=AH2(1.0,-1.0*4.0);
   // Limiters, these need to be high precision RCPs.
-  AH1 hitMinR=mn4R*ARcpH1(AH1_(4.0)*mx4R);
-  AH1 hitMinG=mn4G*ARcpH1(AH1_(4.0)*mx4G);
-  AH1 hitMinB=mn4B*ARcpH1(AH1_(4.0)*mx4B);
-  AH1 hitMaxR=(peakC.x-mx4R)*ARcpH1(AH1_(4.0)*mn4R+peakC.y);
-  AH1 hitMaxG=(peakC.x-mx4G)*ARcpH1(AH1_(4.0)*mn4G+peakC.y);
-  AH1 hitMaxB=(peakC.x-mx4B)*ARcpH1(AH1_(4.0)*mn4B+peakC.y);
+  AH1 hitMinR=min(mn4R,eR)*ARcpH1(AH1_(4.0)*mx4R);
+  AH1 hitMinG=min(mn4G,eG)*ARcpH1(AH1_(4.0)*mx4G);
+  AH1 hitMinB=min(mn4B,eB)*ARcpH1(AH1_(4.0)*mx4B);
+  AH1 hitMaxR=(peakC.x-max(mx4R,eR))*ARcpH1(AH1_(4.0)*mn4R+peakC.y);
+  AH1 hitMaxG=(peakC.x-max(mx4G,eG))*ARcpH1(AH1_(4.0)*mn4G+peakC.y);
+  AH1 hitMaxB=(peakC.x-max(mx4B,eB))*ARcpH1(AH1_(4.0)*mn4B+peakC.y);
   AH1 lobeR=max(-hitMinR,hitMaxR);
   AH1 lobeG=max(-hitMinG,hitMaxG);
   AH1 lobeB=max(-hitMinB,hitMaxB);
@@ -874,11 +872,11 @@ AF1 sharpness){
 //                                                     PACKED 16-BIT VERSION
 //==============================================================================================================================
 #if defined(A_GPU)&&defined(A_HALF)&&defined(FSR_RCAS_HX2)
- // Prototypes.
+ // Input callback prototypes that need to be implemented by the calling shader
  AH4 FsrRcasLoadHx2(ASW2 p);
  void FsrRcasInputHx2(inout AH2 r,inout AH2 g,inout AH2 b);
 //------------------------------------------------------------------------------------------------------------------------------
- // Can be used to convert from packed SOA to AOS for store.
+ // Can be used to convert from packed Structures of Arrays to Arrays of Structures for store.
  void FsrRcasDepackHx2(out AH4 pix0,out AH4 pix1,AH2 pixR,AH2 pixG,AH2 pixB){
   #ifdef A_HLSL
    // Invoke a slower path for DX only, since it won't allow uninitialized values.
@@ -889,8 +887,8 @@ AF1 sharpness){
 //------------------------------------------------------------------------------------------------------------------------------
  void FsrRcasHx2(
  // Output values are for 2 8x8 tiles in a 16x8 region.
- //  pix<R,G,B>.x = right 8x8 tile
- //  pix<R,G,B>.y =  left 8x8 tile
+ //  pix<R,G,B>.x =  left 8x8 tile
+ //  pix<R,G,B>.y = right 8x8 tile
  // This enables later processing to easily be packed as well.
  out AH2 pixR,
  out AH2 pixG,
@@ -900,13 +898,6 @@ AF1 sharpness){
  #endif
  AU2 ip, // Integer pixel position in output.
  AU4 con){ // Constant generated by RcasSetup().
-//------------------------------------------------------------------------------------------------------------------------------
-  // Debug a checker pattern of on/off tiles for visual inspection.
-  #ifdef FSR_RCAS_DEBUG_CHECKER
-   if((((ip.x^ip.y)>>8u)&1u)==0u){AH3 pix0=FsrRcasLoadHx2(ASW2(ip));AH3 pix1=FsrRcasLoadHx2(ASW2(ip)+ASW2(8,0));
-    pixR=AH2(pix0.r,pix1.r);pixG=AH2(pix0.g,pix1.g);pixB=AH2(pix0.b,pix1.b);FsrRcasInputHx2(pixR,pixG,pixB);return;}
-  #endif 
-//------------------------------------------------------------------------------------------------------------------------------
   // No scaling algorithm uses minimal 3x3 pixel neighborhood.
   ASW2 sp0=ASW2(ip);
   AH3 b0=FsrRcasLoadHx2(sp0+ASW2( 0,-1)).rgb;
@@ -930,7 +921,7 @@ AF1 sharpness){
   #endif
   AH3 f1=FsrRcasLoadHx2(sp1+ASW2( 1, 0)).rgb;
   AH3 h1=FsrRcasLoadHx2(sp1+ASW2( 0, 1)).rgb;
-  // AOS to SOA conversion.
+  // Arrays of Structures to Structures of Arrays conversion.
   AH2 bR=AH2(b0.r,b1.r);
   AH2 bG=AH2(b0.g,b1.g);
   AH2 bB=AH2(b0.b,b1.b);
@@ -972,12 +963,12 @@ AF1 sharpness){
   // Immediate constants for peak range.
   AH2 peakC=AH2(1.0,-1.0*4.0);
   // Limiters, these need to be high precision RCPs.
-  AH2 hitMinR=mn4R*ARcpH2(AH2_(4.0)*mx4R);
-  AH2 hitMinG=mn4G*ARcpH2(AH2_(4.0)*mx4G);
-  AH2 hitMinB=mn4B*ARcpH2(AH2_(4.0)*mx4B);
-  AH2 hitMaxR=(peakC.x-mx4R)*ARcpH2(AH2_(4.0)*mn4R+peakC.y);
-  AH2 hitMaxG=(peakC.x-mx4G)*ARcpH2(AH2_(4.0)*mn4G+peakC.y);
-  AH2 hitMaxB=(peakC.x-mx4B)*ARcpH2(AH2_(4.0)*mn4B+peakC.y);
+  AH2 hitMinR=min(mn4R,eR)*ARcpH2(AH2_(4.0)*mx4R);
+  AH2 hitMinG=min(mn4G,eG)*ARcpH2(AH2_(4.0)*mx4G);
+  AH2 hitMinB=min(mn4B,eB)*ARcpH2(AH2_(4.0)*mx4B);
+  AH2 hitMaxR=(peakC.x-max(mx4R,eR))*ARcpH2(AH2_(4.0)*mn4R+peakC.y);
+  AH2 hitMaxG=(peakC.x-max(mx4G,eG))*ARcpH2(AH2_(4.0)*mn4G+peakC.y);
+  AH2 hitMaxB=(peakC.x-max(mx4B,eB))*ARcpH2(AH2_(4.0)*mn4B+peakC.y);
   AH2 lobeR=max(-hitMinR,hitMaxR);
   AH2 lobeG=max(-hitMinG,hitMaxG);
   AH2 lobeB=max(-hitMinB,hitMaxB);
@@ -1041,7 +1032,7 @@ AF1 sharpness){
 //                                          FSR - [SRTM] SIMPLE REVERSIBLE TONE-MAPPER
 //
 //------------------------------------------------------------------------------------------------------------------------------
-// This provides a way to take linear HDR color and convert it into a temporary {0 to 1} ranged post-tonemapped linear.
+// This provides a way to take linear HDR color {0 to FP16_MAX} and convert it into a temporary {0 to 1} ranged post-tonemapped linear.
 // The tonemapper preserves RGB ratio, which helps maintain HDR color bleed during filtering.
 //------------------------------------------------------------------------------------------------------------------------------
 // Reversible tonemapper usage,

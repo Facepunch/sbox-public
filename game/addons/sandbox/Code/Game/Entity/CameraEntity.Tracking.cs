@@ -44,6 +44,7 @@ public sealed partial class CameraEntity
 	RealTimeSince _sinceTargetSearch = 999f;
 	CameraTrackingTarget _lastTrackingTarget;
 	float _lastTrackingRange = -1;
+	readonly HashSet<GameObject> _searchedRoots = new();
 
 	Transform PhysicalView => Feed.IsValid() ? Feed.PhysicalViewTransform : WorldTransform;
 
@@ -83,7 +84,7 @@ public sealed partial class CameraEntity
 		float blend = 1f - MathF.Exp( -speed * MathF.Max( Time.Delta, 0f ) );
 
 		bool hasTarget = TryTrackingPoint( _trackingTarget, ZoomToFit, out var targetPoint, out var targetRadius )
-			&& (targetPoint - mount.Position).LengthSquared <= range * range;
+			&& (RangePoint( _trackingTarget, targetPoint ) - mount.Position).LengthSquared <= range * range;
 		// Keep following the selected actor every frame, but avoid a full scene scan
 		// every frame for every camera. Lost/out-of-range targets are replaced immediately.
 		if ( _sinceTargetSearch >= 0.15f || _lastTrackingTarget != TrackingTarget || _lastTrackingRange != range
@@ -169,13 +170,21 @@ public sealed partial class CameraEntity
 		// anything else physical: props, vehicles, contraptions, other cameras. One body per object, not this camera
 		if ( entities )
 		{
-			var seen = new HashSet<GameObject>();
-			foreach ( var body in Scene.GetAllComponents<Rigidbody>() )
+			var seen = _searchedRoots;
+			try
 			{
-				var root = body.GameObject.Root;
-				if ( root == GameObject.Root || !seen.Add( root ) ) continue;
-				if ( root.GetComponent<Player>() is not null || root.GetComponent<BaseNpc>() is not null ) continue;
-				Consider( body );
+				foreach ( var body in Scene.GetAllComponents<Rigidbody>() )
+				{
+					var root = body.GameObject.Root;
+					if ( root == GameObject.Root || !seen.Add( root ) ) continue;
+					if ( root.GetComponent<Player>() is not null || root.GetComponent<BaseNpc>() is not null ) continue;
+					Consider( body );
+				}
+			}
+			finally
+			{
+				// keeps its capacity for the next search, not the objects
+				seen.Clear();
 			}
 		}
 
@@ -196,6 +205,12 @@ public sealed partial class CameraEntity
 
 		return TryTrackingPoint( candidate, false, out point, out _ );
 	}
+
+	/// <summary>
+	/// Where a kept target is measured from for range: where <see cref="TrySearchPoint"/> measures it, so a target the search
+	/// keeps picking can't leave range every frame and force a scene rescan every frame.
+	/// </summary>
+	static Vector3 RangePoint( Component target, Vector3 trackingPoint ) => target is Rigidbody body ? body.GameObject.Root.WorldPosition : trackingPoint;
 
 	/// <summary>
 	/// The point to aim at on a target, and how big it is (the radius of its bounds) for <see cref="ZoomToFit"/>.

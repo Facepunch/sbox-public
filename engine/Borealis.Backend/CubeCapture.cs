@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace Borealis.Backend;
 
@@ -258,23 +258,26 @@ public sealed class CubeCapture : IDisposable
 		if ( filter is null ) return;
 
 		var list = gpu.BeginCommandList( QueueType.Graphics, "Cube capture filter" );
-		var mip0 = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.TextureCube, BaseMip = 0, MipCount = 1, LayerCount = 6 } );
+		Span<TextureViewHandle> cubeViews = stackalloc TextureViewHandle[Mips - 1];
+		for ( int m = 0; m < Mips - 1; m++ ) cubeViews[m] = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.TextureCube, BaseMip = m, MipCount = 1, LayerCount = 6 } );
 		Span<TextureViewHandle> mips = stackalloc TextureViewHandle[Mips];
 		for ( int i = 1; i < Mips; i++ ) mips[i] = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.Texture2DArray, BaseMip = i, MipCount = 1, LayerCount = 6 } );
 
-		// Each mip from mip 0, four bilinear taps a texel
+		// Cascaded downsample: each mip from mip i - 1, four bilinear taps a texel
 		list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.ShaderRead, ImageLayout.General, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite ) );
 		attributes.Clear();
-		attributes.Set( "DownsampleInput", mip0 );
 		attributes.SetCombo( "D_PASS", 0 );
 		attributes.SetCombo( "D_QUALITY", 0 );
 		for ( int i = 1; i < Mips; i++ )
 		{
+			if ( i > 1 )
+				list.Barrier( Mip( cube.Handle, i - 1, 1, ImageLayout.General, ImageLayout.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
+
 			var mipSize = size >> i;
+			attributes.Set( "DownsampleInput", cubeViews[i - 1] );
 			attributes.Set( "DownsampleOutput", mips[i] );
 			attributes.Set( "Size", mipSize );
 			drawer.Dispatch( list, filter, attributes, mipSize, mipSize, 6 );
-			list.Barrier( PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead | MemoryAccess.ShaderWrite );
 		}
 
 		// GGX, twice, each pass reading what the last left
@@ -286,8 +289,16 @@ public sealed class CubeCapture : IDisposable
 		attributes.Set( "BaseResolution", size );
 		for ( int pass = 0; pass < 2; pass++ )
 		{
-			list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
-			list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.General, ImageLayout.CopySource, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+			if ( pass == 0 )
+			{
+				list.Barrier( Mip( cube.Handle, 0, Mips - 1, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+				list.Barrier( Mip( cube.Handle, Mips - 1, 1, ImageLayout.General, ImageLayout.CopySource, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+			}
+			else
+			{
+				list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.ShaderRead, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+				list.Barrier( Mip( cube.Handle, 1, Mips - 1, ImageLayout.General, ImageLayout.CopySource, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+			}
 			list.Barrier( TextureBarrier.Transition( filterSource.Handle, filterSource.Layout, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
 			for ( int m = 0; m < Mips; m++ ) list.CopyTexture( cube.Handle, filterSource.Handle, m, 6 );
 			list.Barrier( TextureBarrier.Transition( filterSource.Handle, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
@@ -302,7 +313,7 @@ public sealed class CubeCapture : IDisposable
 		gpu.Submit( list );
 		cube.Layout = ImageLayout.ShaderRead;
 
-		gpu.Destroy( mip0 );
+		for ( int m = 0; m < Mips - 1; m++ ) gpu.Destroy( cubeViews[m] );
 		for ( int i = 1; i < Mips; i++ ) gpu.Destroy( mips[i] );
 	}
 

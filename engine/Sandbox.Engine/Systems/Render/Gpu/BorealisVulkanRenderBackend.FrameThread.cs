@@ -67,6 +67,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		LimitTextureSize();
 		BiasMips( next );
 		BorealisVulkanFrame.LoadViewTextures();
+		services.LoadShadowFilterQuality = Rendering.ShadowMapper.ShadowFilter;
 		services.Loading = GameLoading( Sandbox.Engine.GlobalContext.Game?.ActiveScene );
 	}
 
@@ -258,9 +259,21 @@ internal sealed partial class BorealisVulkanRenderBackend
 	void WaitForDrawing()
 	{
 		MainWaits++;
-		using ( Sandbox.Rendering.RenderSync.RenderWait() )
-		using ( MainWaitTiming.Scope() )
-			BorealisVulkanFrameThread.WaitWithoutSyncContext( drawn, LongWait, "render", ref warnedLongWait );
+		var waitStart = ThreadSafe.IsMainThread ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+		// The render thread's draw may acquire the window's image itself (not ahead): that part is presentation waiting
+		var joining = FramePacingWait.Join( frameThread?.SwapChainWait );
+		try
+		{
+			using ( Sandbox.Rendering.RenderSync.RenderWait() )
+			using ( MainWaitTiming.Scope() )
+				BorealisVulkanFrameThread.WaitWithoutSyncContext( drawn, LongWait, "render", ref warnedLongWait );
+		}
+		finally
+		{
+			joining.End();
+		}
+		if ( waitStart != 0 )
+			BorealisVulkanFrameLatency.Joined( Application.FrameCount, System.Diagnostics.Stopwatch.GetElapsedTime( waitStart ).TotalMilliseconds );
 	}
 
 	static readonly TimeSpan LongWait = TimeSpan.FromSeconds( 5 );
@@ -377,6 +390,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( !started || gpu.IsLost ) return;
 
 		services.BeginFrameServices();
+		PublishCopies();
 		TimeFrame();
 		if ( frame % PipelineCacheSaveFrames == 0 ) FlushPipelineCache();
 	}

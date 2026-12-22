@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace BorealisVulkanTests;
 
@@ -19,7 +19,7 @@ public class ShaderAttributesTests
 	[TestMethod]
 	public void ComboBitsTellCombosApart()
 	{
-		var shader = ShaderFile.Read( ShaderFileTests.Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( ShaderFileTests.Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
 		var names = new[] { ShaderProgramType.Vertex, ShaderProgramType.Pixel }.SelectMany( t => shader[t]?.DynamicCombos ?? [] ).Select( c => c.Name ).Distinct().ToArray();
 		if ( names.Length == 0 ) Assert.Inconclusive( "surface_test_rock.shader has no dynamic combos" );
 
@@ -291,7 +291,7 @@ public class DrawConstantsTests : GpuTest
 	[TestMethod]
 	public void DrawConstantsMatchTheFullFill()
 	{
-		using var library = new ShaderLibrary( Device, ShaderFileTests.Files );
+		using var library = new Borealis.Shaders.ShaderLibrary( Device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		using var defaults = new ShaderDefaults( Device );
 		using var drawer = new ShaderDrawer( Device, library, defaults );
 		var compared = 0;
@@ -355,11 +355,79 @@ public class DrawConstantsTests : GpuTest
 		a.Set( "TestNumbers", [1.0f, 2.0f] );
 		b.Set( "TestNumbers", [1.0f, 2.0f] );
 		Assert.IsTrue( a.SameValues( b ) );
-		Assert.IsTrue( a.SameStructure( b ) );
-		Assert.AreEqual( a.StructureHash(), b.StructureHash() );
 
 		b.Set( "TestNumbers", [1.0f, 5.0f] );
 		Assert.IsFalse( a.SameValues( b ) );
-		Assert.IsTrue( a.SameStructure( b ), "numbers need only the same names" );
+	}
+
+	static ShaderAttributes.Structure StructureOf( ShaderAttributes attributes )
+	{
+		var structure = new ShaderAttributes.Structure();
+		attributes.CopyStructureTo( structure );
+		return structure;
+	}
+
+	[TestMethod]
+	public void StructureKeysCompareHandlesAndShapes()
+	{
+		var block = new ShaderAttributes();
+		block.Set( "TestKeyBuffer", new BufferHandle( 3, 1 ) );
+		block.Set( "TestKeyShared", new TextureHandle( 9, 1 ) );
+
+		var kept = new ShaderAttributes();
+		kept.Set( "TestKeyShared", new TextureHandle( 4, 1 ) );
+		kept.SetData( "TestKeyBytes", [1, 2, 3] );
+		kept.Set( "TestKeyNumbers", [1.0f, 2.0f] );
+		kept.Under = block;
+		var key = StructureOf( kept );
+
+		var drawn = new ShaderAttributes();
+		drawn.Set( "TestKeyNumbers", 7.0f );
+		drawn.Set( "TestKeyBuffer", new BufferHandle( 3, 1 ) );
+		drawn.SetData( "TestKeyBytes", [4, 5, 6] );
+		drawn.Set( "TestKeyShared", new TextureHandle( 4, 1 ) );
+		drawn.SetCombo( "D_TEST", 1 );
+		Assert.IsTrue( drawn.SameStructure( key ) );
+		Assert.AreEqual( kept.StructureHash(), drawn.StructureHash() );
+
+		drawn.Set( "TestKeyBuffer", new BufferHandle( 3, 2 ) );
+		Assert.IsFalse( drawn.SameStructure( key ), "a buffer at the same index with a newer generation" );
+		drawn.Set( "TestKeyBuffer", new BufferHandle( 3, 1 ) );
+
+		drawn.SetData( "TestKeyBytes", [4, 5] );
+		Assert.IsFalse( drawn.SameStructure( key ), "bytes of another length" );
+		drawn.SetData( "TestKeyBytes", [4, 5, 6] );
+
+		drawn.Set( "TestKeyShared", new TextureHandle( 9, 1 ) );
+		Assert.IsFalse( drawn.SameStructure( key ), "the local texture overrides the underlying one" );
+		drawn.Set( "TestKeyShared", new TextureHandle( 4, 1 ) );
+
+		drawn.Set( "TestKeyExtra", 1.0f );
+		Assert.IsFalse( drawn.SameStructure( key ), "an extra id" );
+
+		var shorter = new ShaderAttributes();
+		shorter.Set( "TestKeyBuffer", new BufferHandle( 3, 1 ) );
+		shorter.CopyStructureTo( key );
+		Assert.IsTrue( shorter.SameStructure( key ), "a reused key holds only its latest copy" );
+		Assert.IsFalse( kept.SameStructure( key ) );
+	}
+
+	[TestMethod]
+	public void StructureKeysDistinguishNullFromMissing()
+	{
+		var kept = new ShaderAttributes();
+		kept.SetById( AttributeIds.Of( "TestKeyNull" ), (object)null );
+		kept.Set( "TestKeyOther", new BufferHandle( 1, 1 ) );
+		var key = StructureOf( kept );
+
+		var held = new ShaderAttributes();
+		held.Set( "TestKeyOther", new BufferHandle( 1, 1 ) );
+		held.SetById( AttributeIds.Of( "TestKeyNull" ), (object)null );
+		Assert.IsTrue( held.SameStructure( key ) );
+
+		var missing = new ShaderAttributes();
+		missing.Set( "TestKeyOther", new BufferHandle( 1, 1 ) );
+		missing.Set( "TestKeyElse", new BufferHandle( 2, 1 ) );
+		Assert.IsFalse( missing.SameStructure( key ), "same count, but the null id isn't set" );
 	}
 }

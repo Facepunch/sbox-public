@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "월드에 생성",
     "spawner.duplication": "복제",
     "save.loading": "저장 파일 불러오는 중...",
-    "signal.link": "연결",
-    "signal.cancel_link": "연결 취소",
     "signal.linked": "{source}: {output}을(를) {target}: {input}에 연결했습니다",
     "signal.unlinked": "{source}: {output}과(와) {target}: {input}의 연결을 해제했습니다",
     "server.limit.props": "플레이어당 최대 소품",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "렌즈와 움직임",
     "effects.group.detail_texture": "디테일과 질감",
     "effects.group.art_styles": "아트 스타일",
-    "effects.group.effects": "효과",
-    "freecam.title": "자유 카메라",
-    "freecam.timescale": "시간 배율",
-    "freecam.smoothing": "카메라 부드럽게",
-    "freecam.depth_of_field": "피사계 심도",
-    "freecam.blur": "흐림 강도",
-    "freecam.focal_distance": "초점 거리",
-    "freecam.focal_range": "초점 범위"
+    "effects.group.effects": "효과"
 }

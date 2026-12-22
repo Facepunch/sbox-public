@@ -123,6 +123,40 @@ public class NpcSensesSnapshotTests
 	}
 
 	[TestMethod]
+	[DataRow( Disposition.Hostile )]
+	[DataRow( Disposition.Neutral )]
+	public void PlayerSightIgnoresEquipmentBoundsButRespectsCover( Disposition disposition )
+	{
+		var scene = new Scene();
+		using var destroy = new DisposeAction( scene.Destroy );
+		using var scope = scene.Push();
+		using var playerTargets = EnablePlayerTargets();
+		var observer = SpawnNpc<BaseNpc>( scene, Vector3.Zero );
+		observer.Senses.Targets = SensesLayer.SenseTargets.Players;
+		var player = SpawnPlayer( scene, Vector3.Forward * 200, out _ );
+		player.Tags.Add( "sight-target" );
+		observer.SetRelationship( player, disposition );
+
+		// Equipment can extend the render bounds well outside the player's collision hull.
+		AddBox( player, player.WorldPosition + Vector3.Up * 400, new Vector3( 10 ) ).Tags.Add( "trigger" );
+		AddBox( scene, new Vector3( 100, 0, 150 ), new Vector3( 20, 80, 120 ) );
+		scene.GameTick();
+
+		bool Visible()
+		{
+			scene.GetSystem<NpcSystem>().ScanSenses( force: true );
+			return disposition == Disposition.Hostile
+				? observer.Senses.VisibleHostiles.Contains( player )
+				: observer.Senses.FindNearestVisible( "sight-target" ) == player;
+		}
+
+		Assert.IsTrue( Visible() );
+		AddBox( scene, new Vector3( 100, 0, 45 ), new Vector3( 20, 80, 90 ) );
+		scene.GameTick();
+		Assert.IsFalse( Visible() );
+	}
+
+	[TestMethod]
 	public void SightTracesHonorBlockersTriggersAndHierarchies()
 	{
 		var scene = new Scene();

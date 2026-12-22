@@ -104,7 +104,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			}
 			else if ( !_sceneObject.IsValid() && Model is not null )
 			{
-				_sceneObject = new SceneObject( Scene.SceneWorld, Model, WorldTransform );
+				_sceneObject = new SceneObject( Scene.SceneWorld, RenderModel, WorldTransform );
 				UpdateSceneObject();
 			}
 		}
@@ -158,6 +158,10 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 
 	[JsonIgnore, Hide]
 	public Model Model { get; private set; }
+
+	Model RenderModel => _paintedModel ?? Model;
+	Model _paintedModel;
+	RealTimeUntil _nextPaintPreview;
 
 	public override bool IsConcave => Collision == CollisionType.Mesh;
 
@@ -227,26 +231,45 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	{
 		if ( Scene?.IsEditor != true ) return;
 
-		UpdateMesh();
+		UpdateMesh( immediate: true );
 	}
 
-	void UpdateMesh()
+	void UpdateMesh( bool immediate = false )
 	{
 		// In game only a collision type change does anything, and this runs every frame for every mesh
-		if ( Scene?.IsEditor != true && (_builtMesh is null || _builtCollision == Collision) ) return;
+		var editor = Scene?.IsEditor == true;
+		if ( !editor && (_builtMesh is null || _builtCollision == Collision) ) return;
+
+		var mesh = Mesh;
+		var rebuild = (editor && (_builtMesh != mesh || mesh?.IsDirty == true)) || mesh?.IsLightmapDirty == true;
+		var collision = !rebuild && _builtMesh is not null && _builtCollision != Collision;
+		var vertexData = !rebuild && !collision && editor && mesh?.IsVertexDataDirty == true;
+
+		// Nearly every frame there is nothing to do, and the body check below is a cache miss per mesh
+		if ( !rebuild && !collision && !vertexData ) return;
 		if ( !Active || !PhysicsBody.IsValid() ) return;
 
-		if ( (Scene.IsEditor && (_builtMesh != Mesh || Mesh?.IsDirty == true)) || Mesh?.IsLightmapDirty == true )
+		if ( rebuild )
 		{
 			RebuildRenderMesh();
 		}
-		else if ( _builtMesh is not null && _builtCollision != Collision )
+		else if ( collision )
 		{
 			SetModel( _builtMesh.CreateModel( Collision ) );
 		}
-		else if ( Scene.IsEditor && Mesh?.IsVertexDataDirty == true )
+		else
 		{
-			Mesh.UpdateVertexData();
+			// Publishing a paint preview creates a render model. Coalesce fast brush
+			// updates without dropping dirty vertices or delaying an explicit rebuild.
+			if ( !immediate && !_nextPaintPreview ) return;
+
+			if ( mesh.UpdateVertexData( Model ) is { } painted )
+			{
+				_nextPaintPreview = 1f / 60f;
+				_paintedModel = painted;
+				if ( _sceneObject.IsValid() )
+					_sceneObject.Model = painted;
+			}
 		}
 	}
 
@@ -261,7 +284,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	{
 		if ( _sceneObject.IsValid() )
 		{
-			_sceneObject.Transform = WorldTransform;
+			_sceneObject.Transform = Transform.InterpolatedWorld;
 		}
 		if ( Scene.IsEditor )
 		{
@@ -385,7 +408,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		else
 		{
 			if ( Mesh?.IsVertexDataDirty == true )
-				Mesh.UpdateVertexData();
+				_paintedModel = Mesh.UpdateVertexData( Model ) ?? _paintedModel;
 			if ( _builtCollision != Collision )
 				model = Mesh?.CreateModel( Collision );
 		}
@@ -404,6 +427,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		if ( Model != model )
 		{
 			Model = model;
+			_paintedModel = null;
 			RebuildImmediately();
 		}
 
@@ -417,11 +441,11 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 
 		if ( !_sceneObject.IsValid() )
 		{
-			_sceneObject = new SceneObject( Scene.SceneWorld, Model, WorldTransform );
+			_sceneObject = new SceneObject( Scene.SceneWorld, RenderModel, WorldTransform );
 		}
 		else
 		{
-			_sceneObject.Model = Model;
+			_sceneObject.Model = RenderModel;
 			_sceneObject.Transform = WorldTransform;
 
 			// We manually set the model, sceneobject needs to update based on any new materials in it

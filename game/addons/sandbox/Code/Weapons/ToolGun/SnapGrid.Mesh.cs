@@ -65,7 +65,7 @@ public sealed partial class SnapGrid
 		return _surfaceTriangles.Count > 0;
 	}
 
-	private Vector3 SnapToSurface( Vector3 gridPoint, Vector3 aim, Vector3 normal, Vector3 origin, float cellSize, Vector2 spacing, bool round )
+	private Vector3 SnapToSurface( Vector3 gridPoint, Vector3 aim, Vector3 normal, Vector3 origin, float cellSize, Vector2 halfExtents, bool round )
 	{
 		var result = gridPoint;
 		var best = float.MaxValue;
@@ -105,11 +105,36 @@ public sealed partial class SnapGrid
 		}
 		else
 		{
-			// Search the nearby lattice when the closest intersection falls outside the mesh or in a hole.
-			for ( var x = -4; x <= 4; x++ )
-				for ( var y = -4; y <= 4; y++ )
-					TryPoint( gridPoint + _cachedRight * (x * spacing.x) + _cachedUp * (y * spacing.y) );
+			// Search the nearby lines and face edges when the closest point falls outside the mesh or in a hole.
+			Span<float> xs = stackalloc float[11];
+			Span<float> ys = stackalloc float[11];
+			xs = xs[..AxisCandidates( Vector3.Dot( aim - origin, _cachedRight ), cellSize, halfExtents.x, xs )];
+			ys = ys[..AxisCandidates( Vector3.Dot( aim - origin, _cachedUp ), cellSize, halfExtents.y, ys )];
+			var plane = origin + normal * Vector3.Dot( gridPoint - origin, normal );
+			foreach ( var x in xs )
+				foreach ( var y in ys )
+					TryPoint( plane + _cachedRight * x + _cachedUp * y );
 		}
 		return result;
+	}
+
+	/// <summary>
+	/// Grid lines within four cells of <paramref name="distance"/> along one face axis, and the face edges
+	/// nudged onto the face so they still land on its triangles.
+	/// </summary>
+	static int AxisCandidates( float distance, float cellSize, float halfExtent, Span<float> values )
+	{
+		var count = 0;
+		var nearest = MathF.Round( distance / cellSize );
+		for ( var k = -4; k <= 4; k++ )
+		{
+			var line = (nearest + k) * cellSize;
+			if ( MathF.Abs( line ) <= halfExtent ) values[count++] = line;
+		}
+
+		var inset = MathF.Max( halfExtent - 0.01f, 0f );
+		values[count++] = inset;
+		values[count++] = -inset;
+		return count;
 	}
 }

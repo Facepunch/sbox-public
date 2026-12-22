@@ -27,6 +27,14 @@ internal partial class BytePack
 		internal virtual int TypeIdentifier { get; }
 		internal bool UsesCollectionFormat { get; private set; }
 
+		internal virtual bool OnlyWhereDeclared => false;
+
+		internal void AssertDeclared( Type declared )
+		{
+			if ( OnlyWhereDeclared && TargetType != declared )
+				throw new System.IO.InvalidDataException( $"{TargetType} is only read where it's the declared type" );
+		}
+
 		public virtual void Write( ref ByteStream bs, object obj )
 		{
 			throw new NotImplementedException();
@@ -36,6 +44,14 @@ internal partial class BytePack
 		public virtual object Read( ref ByteStream data, int depth )
 		{
 			throw new NotImplementedException();
+		}
+
+		// Collections pass their declared element types on to their elements
+		internal virtual object Read( ref ByteStream data, int depth, Type declared ) => Read( ref data, depth );
+
+		protected static Type[] DeclaredArguments( Type declared, Type definition )
+		{
+			return declared is { IsGenericType: true } && declared.GetGenericTypeDefinition() == definition ? declared.GenericTypeArguments : null;
 		}
 
 		/// <summary>
@@ -107,7 +123,7 @@ internal partial class BytePack
 			return parent.GetOrCreatePacker( type );
 		}
 
-		internal object Deserialize( ref ByteStream bs, int depth ) => parent.Deserialize( ref bs, depth );
+		internal object Deserialize( ref ByteStream bs, int depth, Type declared = null ) => parent.Deserialize( ref bs, depth, declared );
 		internal void Serialize( ref ByteStream bs, object obj ) => parent.Serialize( ref bs, obj );
 
 		/// <summary>

@@ -290,10 +290,9 @@ public class CompilerWorkerTests
 	}
 
 	[TestMethod, TestCategory( "Slow" )]
-	public void WorkerWithoutARenderDeviceCompilesWithTheEmptyRenderSystem()
+	public void WorkerCompilesWithoutARenderSystem()
 	{
-		// As on a build machine with no GPU: not a device that failed to start, the empty render system, which the
-		// worker was asked for. Native compiles need nothing more.
+		// As on a build machine with no GPU: no process loads a render system, and native compiles need none.
 		using var fx = new ContentFixture();
 		var root = Root( fx );
 		Sources.WriteTga( fx, "textures/t.tga", 8, 8 );
@@ -307,10 +306,9 @@ public class CompilerWorkerTests
 			Assert.IsTrue( Run( compiler, root, [root], "sounds/a.wav" ).Success );
 
 			using var worker = Process.GetProcessById( compiler.IdleProcessIds.Single() );
-			// rendersystemempty.dll, librendersystemempty.so
+			// rendersystem*.dll, librendersystem*.so
 			var modules = worker.Modules.Cast<ProcessModule>().Select( x => x.ModuleName.ToLowerInvariant() ).Select( x => !OperatingSystem.IsWindows() && x.StartsWith( "lib" ) ? x[3..] : x ).ToList();
-			Assert.IsTrue( modules.Any( x => x.StartsWith( "rendersystemempty" ) ), string.Join( ", ", modules ) );
-			Assert.IsFalse( modules.Any( x => x.StartsWith( "rendersystemvulkan" ) ), string.Join( ", ", modules ) );
+			Assert.IsFalse( modules.Any( x => x.StartsWith( "rendersystem" ) ), string.Join( ", ", modules ) );
 		}
 		finally { compiler.Finished(); }
 	}

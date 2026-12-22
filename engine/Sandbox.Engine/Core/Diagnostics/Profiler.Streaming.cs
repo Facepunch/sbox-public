@@ -9,7 +9,7 @@ namespace Sandbox.Diagnostics;
 internal static partial class Profiler
 {
 	const ulong ContainerMagic = 0x3143454352544253;
-	const uint SnapshotSection = 1, MetadataSection = 2, IndexSection = 3, EventsSection = 4, MemorySection = 5, CountersSection = 6, MarkersSection = 7, GpuSection = 8, DirectorySection = 0xffff;
+	const uint SnapshotSection = 1, MetadataSection = 2, IndexSection = 3, EventsSection = 4, MemorySection = 5, CountersSection = 6, MarkersSection = 7, GpuSection = 8, NetworkSection = 9, DirectorySection = 0xffff;
 	const int ContainerHeaderBytes = 48;
 	readonly record struct FileSection( uint Kind, uint Version, long Offset, long Length );
 	readonly record struct EventBlock( FileSection Section, ulong Thread, ulong First, ulong Last );
@@ -337,12 +337,14 @@ internal static partial class Profiler
 	}
 
 	/// <summary>
-	/// Sections beside the scopes, in saved and streamed files alike: frame counters and log markers, and a stream's GPU passes.
+	/// Sections beside the scopes, in saved and streamed files alike: frame counters, log markers and network messages, and a
+	/// stream's GPU passes.
 	/// </summary>
 	static void WriteTracks( BinaryWriter writer, Capture capture, List<FileSection> sections )
 	{
 		if ( capture.CounterSamples.Length > 0 ) sections.Add( WriteSection( writer, CountersSection, () => WriteCounters( writer, capture.CounterSamples ) ) );
 		if ( capture.Markers.Length > 0 || capture.MarkersLost > 0 ) sections.Add( WriteSection( writer, MarkersSection, () => WriteMarkers( writer, capture ) ) );
+		if ( capture.Network.Length > 0 || capture.NetworkLost > 0 ) sections.Add( WriteSection( writer, NetworkSection, () => WriteNetwork( writer, capture ) ) );
 		if ( capture.Gpu is { } gpu ) sections.Add( WriteSection( writer, GpuSection, () => WriteGpuTrack( writer, gpu ) ) );
 	}
 
@@ -354,6 +356,11 @@ internal static partial class Profiler
 		{
 			var (read, lost) = ReadMarkers( new SectionStream( stream, markers ) );
 			capture = capture with { Markers = read, MarkersLost = lost };
+		}
+		if ( sections.TryGetValue( NetworkSection, out var network ) && network.Version == 1 )
+		{
+			var (read, lost) = ReadNetwork( new SectionStream( stream, network ) );
+			capture = capture with { Network = read, NetworkLost = lost };
 		}
 		return capture;
 	}
@@ -404,6 +411,8 @@ internal static partial class Profiler
 			var capture = Finish( builder, captureEnd, metadata.DroppedEvents, 1000.0 / frequency, laneSites, laneThreads );
 			var (markers, markersLost) = sections.TryGetValue( MarkersSection, out var markerSection ) && markerSection.Version == 1
 				? ReadSection( stream, markerSection, s => ReadMarkers( s, startMs, endMs - startMs ) ) : (Array.Empty<LogMarker>(), 0);
+			var (network, networkLost) = sections.TryGetValue( NetworkSection, out var networkSection ) && networkSection.Version == 1
+				? ReadSection( stream, networkSection, s => ReadNetwork( s, startMs, endMs - startMs ) ) : (Array.Empty<NetworkSample>(), 0);
 			return capture with
 			{
 				GpuPassesLost = gpuLost,
@@ -414,6 +423,8 @@ internal static partial class Profiler
 				// Written before the scopes were read back, so threads whose OS id was reused are told apart only now
 				Markers = RelocateMarkers( capture, markers ),
 				MarkersLost = markersLost,
+				Network = network,
+				NetworkLost = networkLost,
 				EventLimitReached = capture.EventLimitReached || metadata.EventLimitReached,
 				LimitReason = capture.LimitReason ?? metadata.LimitReason
 			};

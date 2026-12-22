@@ -95,15 +95,10 @@ internal static class Capture
 		data.CopyTo( typed, 4 );
 		stream.Write( typed );
 
-		var crc = 0xFFFFFFFFu;
-		foreach ( var b in typed )
-		{
-			crc ^= b;
-			for ( int k = 0; k < 8; k++ ) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
-		}
+		var crc = Sandbox.Utility.Crc32.FromBytes( typed );
 
 		var sum = new byte[4];
-		BigEndian( sum, 0, ~crc );
+		BigEndian( sum, 0, crc );
 		stream.Write( sum );
 	}
 

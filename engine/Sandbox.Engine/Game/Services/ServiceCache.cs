@@ -82,7 +82,7 @@ internal static class ServiceCache
 			var json = fs.ReadAllText( path );
 			if ( string.IsNullOrEmpty( json ) ) return false;
 
-			value = System.Text.Json.JsonSerializer.Deserialize<T>( json );
+			value = System.Text.Json.JsonSerializer.Deserialize<T>( json, ServiceJsonContext.WithFallback );
 			return value is not null;
 		}
 		catch ( Exception e )
@@ -116,7 +116,7 @@ internal static class ServiceCache
 			if ( fs is null ) return;
 
 			fs.CreateDirectory( CacheFolder );
-			var json = System.Text.Json.JsonSerializer.Serialize( value );
+			var json = System.Text.Json.JsonSerializer.Serialize( value, ServiceJsonContext.WithFallback );
 			var path = GetPath( cacheKey );
 			if ( atomic )
 				fs.WriteAllTextAtomic( path, json );

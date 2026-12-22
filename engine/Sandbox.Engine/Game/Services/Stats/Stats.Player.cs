@@ -7,57 +7,45 @@ public static partial class Stats
 	/// <summary>
 	/// Static cache of all the global stats
 	/// </summary>
-	static Dictionary<PlayerKey, PlayerStats> _playerStats = new();
-
-	/// <summary>A package (any case) and a player: looked up without making a string, as achievements do every second.</summary>
-	readonly struct PlayerKey( string package, long steamId ) : IEquatable<PlayerKey>
-	{
-		readonly string package = package ?? "";
-		readonly long steamId = steamId;
-
-		public bool Equals( PlayerKey other ) => steamId == other.steamId && string.Equals( package, other.package, StringComparison.OrdinalIgnoreCase );
-		public override bool Equals( object obj ) => obj is PlayerKey other && Equals( other );
-		public override int GetHashCode() => HashCode.Combine( StringComparer.OrdinalIgnoreCase.GetHashCode( package ), steamId );
-	}
+	static Dictionary<(ulong GameId, long SteamId), PlayerStats> _playerStats = new();
 
 	/// <summary>
-	/// Get the global stats for the calling package
+	/// The local player's stats for the running game
 	/// </summary>
-	public static PlayerStats LocalPlayer
-	{
-		get
-		{
-			var package = Application.GameIdent;
-			if ( package is null ) return default;
-
-			return GetLocalPlayerStats( package );
-		}
-	}
+	public static PlayerStats LocalPlayer => GetLocalPlayerStats( Application.GameId );
 
 	/// <summary>
-	/// Get the global stats for this package
+	/// The local player's stats for this package
 	/// </summary>
-	public static PlayerStats GetLocalPlayerStats( string packageIdent ) => GetPlayerStats( packageIdent, (long)Sandbox.SteamApi.SteamClient.SteamId.Value );
+	public static PlayerStats GetLocalPlayerStats( string packageIdent ) => GetLocalPlayerStats( Package.GetWorkshopId( packageIdent ) );
 
 	/// <summary>
-	/// Get the stats for this package
+	/// A player's stats for this package
 	/// </summary>
-	public static PlayerStats GetPlayerStats( string packageIdent, long steamid )
-	{
-		var key = new PlayerKey( packageIdent, steamid );
+	public static PlayerStats GetPlayerStats( string packageIdent, long steamid ) => GetPlayerStats( Package.GetWorkshopId( packageIdent ), steamid );
 
-		if ( _playerStats.TryGetValue( key, out var s ) )
+	/// <summary>
+	/// The local player's stats for the game with this Workshop ID
+	/// </summary>
+	internal static PlayerStats GetLocalPlayerStats( ulong gameId ) => GetPlayerStats( gameId, (long)Sandbox.SteamApi.SteamClient.SteamId.Value );
+
+	/// <summary>
+	/// A player's stats for the game with this Workshop ID
+	/// </summary>
+	internal static PlayerStats GetPlayerStats( ulong gameId, long steamid )
+	{
+		if ( _playerStats.TryGetValue( (gameId, steamid), out var s ) )
 			return s;
 
-		s = new PlayerStats( packageIdent, steamid );
+		s = new PlayerStats( gameId, steamid );
 		_ = s.Refresh();
-		_playerStats[key] = s;
+		_playerStats[(gameId, steamid)] = s;
 		return s;
 	}
 
 	public sealed class PlayerStats : IEnumerable<PlayerStat>
 	{
-		private string _packageIdent;
+		private ulong _gameId;
 		private long _steamId;
 		private Dictionary<string, PlayerStat> stats = new Dictionary<string, PlayerStat>( StringComparer.OrdinalIgnoreCase );
 
@@ -72,9 +60,9 @@ public static partial class Stats
 		public DateTime LastRefresh { get; private set; }
 
 
-		internal PlayerStats( string packageIdent, long steamId )
+		internal PlayerStats( ulong gameId, long steamId )
 		{
-			_packageIdent = packageIdent;
+			_gameId = gameId;
 			_steamId = steamId;
 		}
 
@@ -83,7 +71,7 @@ public static partial class Stats
 		/// </summary>
 		public PlayerStats Copy()
 		{
-			var pc = new PlayerStats( _packageIdent, _steamId );
+			var pc = new PlayerStats( _gameId, _steamId );
 			pc.LastRefresh = LastRefresh;
 
 			foreach ( var (k, v) in stats )
@@ -134,14 +122,14 @@ public static partial class Stats
 			if ( LastRefresh > DateTime.UtcNow.AddSeconds( -10 ) )
 				return;
 
-			if ( _packageIdent.StartsWith( "local." ) )
+			if ( _gameId == 0 )
 				return;
 
 			try
 			{
 				IsRefreshing = true;
 
-				var stats = await Backend.Stats.GetPlayerPackageStats( _packageIdent, _steamId );
+				var stats = await Backend.Stats.GetPlayerPackageStats( _gameId.ToString(), _steamId );
 				if ( stats is null ) return;
 
 				this.stats.Clear();

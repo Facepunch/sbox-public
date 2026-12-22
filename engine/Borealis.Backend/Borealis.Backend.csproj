@@ -8,7 +8,7 @@
 
   <PropertyGroup>
     <VersionPrefix>1.0.1</VersionPrefix>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -17,7 +17,7 @@
     <OutputPath>..\..\game\bin\managed</OutputPath>
     <!-- Keep CS1591 enabled for public API documentation. -->
     <NoWarn>1701;1702</NoWarn>
-    <LangVersion>14</LangVersion>
+    <LangVersion>15</LangVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -29,6 +29,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Borealis.Drawing\Borealis.Drawing.csproj" Private="false" />
+    <ProjectReference Include="..\Borealis.ShaderRuntime\Borealis.ShaderRuntime.csproj" Private="false" />
     <ProjectReference Include="..\Borealis\Borealis.csproj" Private="false" />
     <ProjectReference Include="..\Borealis.Vulkan\Borealis.Vulkan.csproj" Private="false" />
     <ProjectReference Include="..\Borealis.Source2\Borealis.Source2.csproj" Private="false" />

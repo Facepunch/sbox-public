@@ -1,0 +1,58 @@
+<Project>
+	<!-- An executable that lands in game/ or game/bin/managed looks for .NET in game/bin/dotnet alone, where the build
+	     restores the engine's runtime, on every platform: without it, it doesn't start and names the folder, rather than
+	     run on an installed .NET, where game code isn't sandboxed (a broken install, a quarantined file). The path is
+	     relative to the app's assembly rather than the apphost, so a copy of the apphost pointed back at the assembly (the
+	     macOS app bundles, an exported game's executable) looks in the same place. -->
+	<PropertyGroup>
+		<AppHostRelativeDotNet Condition="'$(AppHostRelativeDotNet)' == ''">$([MSBuild]::MakeRelative($([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(OutputPath)')))), $([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../game/bin/dotnet'))).Replace('\', '/'))</AppHostRelativeDotNet>
+		<AppHostDotNetSearch Condition="'$(AppHostDotNetSearch)' == ''">AppRelative</AppHostDotNetSearch>
+	</PropertyGroup>
+
+	<!-- The SDK writes those into the apphost it publishes, not into the one it builds. So a build makes one with them as
+	     well, the way publish does but in a file of its own, and copies that to the output in place of the plain one. -->
+	<Target Name="CopyGameDotNetAppHost" AfterTargets="_ComputeNETCoreBuildOutputFiles" Condition="'$(AppHostIntermediatePath)' != ''">
+		<PropertyGroup>
+			<GameDotNetAppHostPath>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)apphost_gamedotnet$(_NativeExecutableExtension)'))</GameDotNetAppHostPath>
+		</PropertyGroup>
+		<ItemGroup>
+			<None Remove="$(AppHostIntermediatePath)" />
+			<None Include="$(GameDotNetAppHostPath)" Link="$(AssemblyName)$(_NativeExecutableExtension)"
+				CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+		</ItemGroup>
+	</Target>
+
+	<!-- Both apphosts are made again only when the assembly or the SDK's apphost changes, so one made with another search
+	     would outlive a change to it: drop them when the search they were made with isn't this one. -->
+	<Target Name="ForgetGameDotNetAppHostOfAnotherSearch" BeforeTargets="CreateGameDotNetAppHost" Condition="'$(GameDotNetAppHostPath)' != ''">
+		<ReadLinesFromFile File="$(GameDotNetAppHostPath).search" Condition="Exists('$(GameDotNetAppHostPath).search')">
+			<Output TaskParameter="Lines" PropertyName="_GameDotNetSearchBefore" />
+		</ReadLinesFromFile>
+		<Delete Files="$(GameDotNetAppHostPath)" Condition="'$(_GameDotNetSearchBefore)' != '$(AppHostDotNetSearch)|$(AppHostRelativeDotNet)'" />
+		<WriteLinesToFile File="$(GameDotNetAppHostPath).search" Lines="$(AppHostDotNetSearch)|$(AppHostRelativeDotNet)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+	</Target>
+
+	<Target Name="ForgetPublishAppHostOfAnotherSearch" BeforeTargets="_CreateAppHostForPublish" Condition="'$(AppHostForPublishIntermediatePath)' != ''">
+		<ReadLinesFromFile File="$(AppHostForPublishIntermediatePath).search" Condition="Exists('$(AppHostForPublishIntermediatePath).search')">
+			<Output TaskParameter="Lines" PropertyName="_PublishSearchBefore" />
+		</ReadLinesFromFile>
+		<Delete Files="$(AppHostForPublishIntermediatePath)" Condition="'$(_PublishSearchBefore)' != '$(AppHostDotNetSearch)|$(AppHostRelativeDotNet)'" />
+		<WriteLinesToFile File="$(AppHostForPublishIntermediatePath).search" Lines="$(AppHostDotNetSearch)|$(AppHostRelativeDotNet)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+	</Target>
+
+	<Target Name="CreateGameDotNetAppHost" AfterTargets="_CreateAppHost"
+		Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(GameDotNetAppHostPath)"
+		Condition="'$(GameDotNetAppHostPath)' != '' and Exists('@(IntermediateAssembly)') and Exists('$(AppHostSourcePath)')">
+		<CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+			AppHostDestinationPath="$(GameDotNetAppHostPath)"
+			AppBinaryName="$(AssemblyName)$(TargetExt)"
+			IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+			WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)"
+			Retries="$(CopyRetryCount)"
+			RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
+			EnableMacOSCodeSign="$(_EnableMacOSCodeSign)"
+			DisableCetCompat="$(_DisableCetCompat)"
+			DotNetSearchLocations="$(AppHostDotNetSearch)"
+			AppRelativeDotNet="$(AppHostRelativeDotNet)" />
+	</Target>
+</Project>

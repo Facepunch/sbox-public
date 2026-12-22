@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Spawn i verden",
     "spawner.duplication": "Duplisering",
     "save.loading": "Laster lagring...",
-    "signal.link": "Koble",
-    "signal.cancel_link": "Avbryt kobling",
     "signal.linked": "Koblet {source}: {output} til {target}: {input}",
     "signal.unlinked": "Koblet {source}: {output} fra {target}: {input}",
     "server.limit.props": "Maks. rekvisitter per spiller",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Objektiv og bevegelse",
     "effects.group.detail_texture": "Detaljer og tekstur",
     "effects.group.art_styles": "Kunststiler",
-    "effects.group.effects": "Effekter",
-    "freecam.title": "Fritt kamera",
-    "freecam.timescale": "Tidsskala",
-    "freecam.smoothing": "Kamerautjevning",
-    "freecam.depth_of_field": "Dybdeskarphet",
-    "freecam.blur": "Uskarphetsstyrke",
-    "freecam.focal_distance": "Fokusavstand",
-    "freecam.focal_range": "Fokusområde"
+    "effects.group.effects": "Effekter"
 }

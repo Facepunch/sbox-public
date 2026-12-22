@@ -67,6 +67,39 @@ float CascadeBlendWeight( int cascadeIndex, float3 positionWithOffsetWs )
 	return 1.0 - smoothstep( 0.81 * sphere.w, sphere.w, dot( toCenter, toCenter ) );
 }
 
+// A wrapped clipmap has its world origin at UV zero. Comparison filtering must wrap too.
+SamplerComparisonState DistantShadowSampler < Filter( COMPARISON_MIN_MAG_MIP_LINEAR ); AddressU( WRAP ); AddressV( WRAP ); ComparisonFunc( GREATER_EQUAL ); >;
+
+float SampleDistantLevel( float3 world, float3 normal, float4 right, float4 down, float4 depth )
+{
+	float3 p = world + normal * right.w;
+	float2 uv = float2( dot( p, right.xyz ), dot( p, down.xyz ) );
+	float z = 0.5 + dot( p, depth.xyz );
+	return Bindless::GetTexture2D( (uint)depth.w ).SampleCmpLevelZero( DistantShadowSampler, uv, saturate( z ) );
+}
+
+float DistantShadowVisibility( float3 positionWithOffsetWs, float3 normal )
+{
+	if ( g_DistantDepth0.w == 0 )
+		return 1.0;
+
+	float3 world = positionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz;
+	float3 delta = world - g_DirectionalLightCascadeSpheres[g_DirectionalLightCascadeCount - 1].xyz;
+	float d2 = dot( delta, delta );
+	if ( d2 >= g_DistantDown1.w )
+		return 1.0;
+
+	float blend = smoothstep( 0.81 * g_DistantDown0.w, g_DistantDown0.w, d2 );
+	float inner = 1.0, outer = 1.0;
+	if ( blend < 1.0 )
+		inner = SampleDistantLevel( world, normal, g_DistantRight0, g_DistantDown0, g_DistantDepth0 );
+	if ( blend > 0.0 )
+		outer = SampleDistantLevel( world, normal, g_DistantRight1, g_DistantDown1, g_DistantDepth1 );
+
+	float fade = smoothstep( 0.81 * g_DistantDown1.w, g_DistantDown1.w, d2 );
+	return lerp( lerp( inner, outer, blend ), 1.0, fade );
+}
+
 struct DirectionalLightShadow
 {
 	// Camera-relative position (vPositionWithOffsetWs).
@@ -102,16 +135,6 @@ struct DirectionalLightShadow
 			if ( flCompareDepth < vMinMax.x )
 				return 0.0;
 		}
-
-		// Agreement among the central four taps lets most receivers skip the full tent.
-	#ifndef FORCE_BILINEAR_PCF_SHADOWS_ONLY
-		if ( UserShadowFilterQuality >= 3 )
-		{
-			float flCentre = SampleShadowTentCentre( pcfInput );
-			if ( flCentre >= 0.0 )
-				return flCentre;
-		}
-	#endif
 
         return SampleShadowPCF( pcfInput );
     }
@@ -178,7 +201,11 @@ struct DirectionalLightShadow
 		float3 posLs;
 		int want = FindCascadeWithOffset( positionWithOffsetWs, posLs );
 		if ( want < 0 )
-			return ssShadow;
+		{
+			if ( g_DistantDepth0.w == 0 )
+				return ssShadow;
+			want = (int)g_DirectionalLightCascadeCount;
+		}
 
 		// Walk cascades in wave-uniform order so lanes share the shadow map and matrix when filtering or blending.
 		// Bounding the loop by cascade index avoids a WaveReadLaneFirst loop that can hang on AMD GCN.
@@ -195,6 +222,8 @@ struct DirectionalLightShadow
 			float sampled = 1.0;
 			if ( cascade < (int)g_DirectionalLightCascadeCount )
 				sampled = SampleCascadeWithOffset( cascade, positionWithOffsetWs, normalWs, vPositionSs.xy );
+			else
+				sampled = DistantShadowVisibility( positionWithOffsetWs, normalWs );
 
 			if ( next != want )
 			{
@@ -204,6 +233,8 @@ struct DirectionalLightShadow
 			}
 
 			visibility = sampled;
+			if ( cascade == (int)g_DirectionalLightCascadeCount )
+				break;
 			weight = CascadeBlendWeight( cascade, positionWithOffsetWs );
 			next = weight < 1.0 ? cascade + 1 : -1;
 		}

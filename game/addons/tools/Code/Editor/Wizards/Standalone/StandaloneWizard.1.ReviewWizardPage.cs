@@ -49,8 +49,19 @@ partial class StandaloneWizard
 				return;
 
 			var presets = GetPresets();
+			presets.RemoveAll( x => x.Name == preset.Name );
 			presets.Add( preset );
 
+			ProjectCookie.Set<List<Preset>>( PresetsCookie, presets );
+		}
+
+		private void RemovePreset( Preset preset )
+		{
+			if ( string.IsNullOrEmpty( PresetsCookie ) )
+				return;
+
+			var presets = GetPresets();
+			presets.RemoveAll( x => x.Name == preset.Name );
 			ProjectCookie.Set<List<Preset>>( PresetsCookie, presets );
 		}
 
@@ -74,11 +85,18 @@ partial class StandaloneWizard
 					{
 						var menu = new Menu();
 
-						foreach ( var preset in GetPresets() )
+						var presets = GetPresets();
+
+						foreach ( var preset in presets )
 						{
 							menu.AddOption( preset.Name, action: () =>
 							{
-								PublishConfig = preset.Config;
+								// Every wizard page shares the one config, so copy the preset into it
+								PublishConfig.ExecutableName = preset.Config.ExecutableName;
+								PublishConfig.TargetDir = preset.Config.TargetDir;
+								PublishConfig.TargetIcon = preset.Config.TargetIcon;
+								PublishConfig.StartupImage = preset.Config.StartupImage;
+								PublishConfig.AppId = preset.Config.AppId;
 								CreateLayout();
 							} );
 						}
@@ -118,6 +136,14 @@ partial class StandaloneWizard
 
 							popup.OpenAt( menu.ScreenPosition );
 						} );
+
+						if ( presets.Count > 0 )
+						{
+							var remove = menu.AddMenu( "Remove Preset", "delete" );
+
+							foreach ( var preset in presets )
+								remove.AddOption( preset.Name, action: () => RemovePreset( preset ) );
+						}
 
 						menu.OpenAt( button.ScreenRect.BottomLeft );
 					};

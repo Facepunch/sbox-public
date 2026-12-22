@@ -713,6 +713,20 @@ public partial class LightComponentTest
 		Assert.AreEqual( baseline, scene.SceneWorld.SceneObjects.OfType<SceneCubemap>().Count(), "Destroying the GameObject should remove the SceneCubemap" );
 	}
 
+	[TestMethod]
+	[DataRow( EnvmapProbe.EnvmapProbeMode.Baked )]
+	[DataRow( EnvmapProbe.EnvmapProbeMode.CustomTexture )]
+	public void RuntimeCaptureClearsDirtyPrebuiltProbe( EnvmapProbe.EnvmapProbeMode mode )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var probe = scene.CreateObject().Components.Create<EnvmapProbe>();
+		probe.Mode = mode;
+		probe.Dirty = true;
+		probe.RenderCubemap();
+		Assert.IsFalse( probe.Dirty );
+	}
+
 	/// <summary>
 	/// Property setters on a live EnvmapProbe (tint, feathering, priority, projection mode and
 	/// bounds) write through to the SceneCubemap. In the default Baked mode the projection
@@ -731,7 +745,9 @@ public partial class LightComponentTest
 		probe.TintColor = new Color( 0.5f, 0.25f, 0.125f );
 		probe.Feathering = 4.0f;
 		probe.Priority = 7;
+		Assert.IsTrue( so.ContactHardening, "hardened by default" );
 		probe.Projection = SceneCubemap.ProjectionMode.Box;
+		probe.ContactHardening = false;
 
 		var bounds = new BBox( new Vector3( -64, -32, -16 ), new Vector3( 64, 32, 16 ) );
 		probe.Bounds = bounds;
@@ -742,6 +758,7 @@ public partial class LightComponentTest
 		Assert.AreEqual( 4.0f, so.Feathering, 0.001f );
 		Assert.AreEqual( 7, so.Priority );
 		Assert.AreEqual( SceneCubemap.ProjectionMode.Box, so.Projection );
+		Assert.IsFalse( so.ContactHardening );
 		Assert.AreEqual( bounds.Mins, so.ProjectionBounds.Mins );
 		Assert.AreEqual( bounds.Maxs, so.ProjectionBounds.Maxs );
 

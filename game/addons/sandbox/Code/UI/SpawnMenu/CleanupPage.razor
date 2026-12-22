@@ -12,20 +12,54 @@
 
     @if ( Permissions.Has( Connection.Local, Permissions.Admin ) )
     {
-        <UIButton Icon="delete_sweep" Text="#spawnmenu.utility.cleanup_all" @onclick=@CleanUpAll></UIButton>
+        <UIButton class="danger" Icon="delete_sweep" Text="#spawnmenu.utility.cleanup_all" @onclick=@CleanUpAll></UIButton>
 
         <div class="section-header">#spawnmenu.utility.cleanup_player</div>
 
+        PropCounts ??= Ownable.CountByOwner();
         @foreach ( var connection in Connection.All )
         {
             var c = connection;
-            <UIButton Icon="person_remove" Text=@c.DisplayName @onclick=@(() => CleanUpPlayer( c ))></UIButton>
+            var count = PropCounts.GetValueOrDefault( c.Id );
+            <div class="list-entry">
+                <img class="list-entry-avatar" src="avatar:@c.SteamId" />
+                <div class="list-entry-info">
+                    <Label class="list-entry-name" Tokenize=@false Text=@c.DisplayName />
+                    <Label class="list-entry-detail" Tokenize=@false Text=@PropCountText( count ) />
+                </div>
+                <div class="list-entry-action danger @(count == 0 ? "disabled" : "")" Tooltip="#spawnmenu.utility.cleanup_player" @onclick=@(() => CleanUpPlayer( c ))>
+                    <i>delete</i>
+                </div>
+            </div>
         }
     }
 </root>
 
 @code
 {
+    Dictionary<Guid, int> PropCounts;
+
+    protected override int BuildHash()
+    {
+        var hash = new HashCode();
+        hash.Add( Game.Language.SelectedCode );
+        if ( !Permissions.Has( Connection.Local, Permissions.Admin ) ) return hash.ToHashCode();
+
+        PropCounts = Ownable.CountByOwner();
+        foreach ( var connection in Connection.All )
+        {
+            hash.Add( connection );
+            hash.Add( connection.DisplayName );
+            hash.Add( PropCounts.GetValueOrDefault( connection.Id ) );
+        }
+        return hash.ToHashCode();
+    }
+
+    static string PropCountText( int count )
+        => count == 1
+            ? Game.Language.GetPhrase( "spawnmenu.utility.cleanup_one_prop" )
+            : Game.Language.GetPhrase( "spawnmenu.utility.cleanup_many_props", new() { { "count", count } } );
+
     void CleanUpMine() => CleanupSystem.RpcCleanUpMine();
     void CleanUpAll() => CleanupSystem.RpcCleanUpAll();
     void CleanUpPlayer( Connection c ) => CleanupSystem.RpcCleanUpTarget( c );

@@ -1,9 +1,9 @@
-﻿using Borealis.Backend;
+using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Sandbox.Rendering;
 using System.Buffers;
 using System.Runtime.CompilerServices;
@@ -12,10 +12,16 @@ using GpuCommandList = Borealis.Vulkan.CommandList;
 using GpuDevice = Borealis.Vulkan.Device;
 using GpuFormat = Borealis.Vulkan.Format;
 using Num = System.Numerics;
-using ProgramType = Borealis.Source2.Shaders.ShaderProgramType;
+using ProgramType = Borealis.Shaders.ShaderProgramType;
 using RenderViewport = NativeEngine.RenderViewport;
 
 namespace Sandbox;
+
+/// <summary>
+/// What an external runtime, such as OpenXR, needs of the device: instance and device extensions, and the GPU to use, given
+/// the new <c>VkInstance</c>.
+/// </summary>
+internal sealed record VulkanDeviceRequirements( IReadOnlyList<string> InstanceExtensions, IReadOnlyList<string> DeviceExtensions, Func<nint, nint> PhysicalDevice );
 
 /// <summary>
 /// Records engine graphics calls into Borealis command lists. Engine textures and buffers acquire a backing on first use,
@@ -132,14 +138,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	/// <summary>
 	/// Creates a device for engine drawing. Source 2 application and engine names select the matching driver profile,
-	/// which affects trilinear filtering on some drivers.
+	/// which affects trilinear filtering on some drivers. <paramref name="required"/> is what an external runtime needs of
+	/// the device.
 	/// </summary>
-	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null )
+	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null, VulkanDeviceRequirements required = null )
 	{
 		using var timing = ProfileScope.Open( "BorealisVulkanRenderBackend.Create" );
 
 		var gpu = GpuDevice.Create( new DeviceOptions
 		{
+			Profiler = new TraceZones(),
 			ApplicationName = source2Names ? "Sbox" : "Borealis",
 			EngineName = source2Names ? "Source2" : "Borealis",
 			Validation = validation || gpuAssisted || syncValidation || gpuAssistedDescriptors,
@@ -153,7 +161,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			PassProgressMarkers = passMarkers,
 			HangWatch = frames && Environment.GetEnvironmentVariable( "BOREALIS_HANGWATCH" ) != "0",
 			PipelineCacheFolder = pipelineCacheFolder,
+			PipelineCacheGeneration = Borealis.Slang.SlangCompiler.Version,
+			DeferRecordedShaders = frames && Graphics.DeferGameShaders,
 			Message = message,
+
+			InstanceExtensions = required?.InstanceExtensions,
+			DeviceExtensions = required?.DeviceExtensions,
+			RequiredPhysicalDevice = required?.PhysicalDevice,
 
 			CrashReporter = frames ? BorealisVulkanCrashReports.Instance : null,
 			GpuDiagnostics = gpuDiagnostics,
@@ -163,7 +177,6 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			OptionalDeviceExtensions = frames ? Borealis.Backend.Upscalers.TemporalUpscaler.DlssDeviceExtensions : null,
 		} );
 
-		gpu.Profiler = new TraceZones();
 		Borealis.Source2.Compression.Meshopt.Profiler = gpu.Profiler;
 
 		// Streamed textures' new images swapped in at most once a second, as each swap waits for the GPU
@@ -243,7 +256,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		public int Revealed;
 	}
 
-	static readonly ConditionalWeakTable<Scene, LoadingDraws> loadingDraws = new();
+	// A UI device must not initialize scene loading state. In NativeAOT even an empty generic
+	// table retains its key type's runtime metadata and the scene's virtual methods.
+	static ConditionalWeakTable<Scene, LoadingDraws> loadingDraws => SceneLoadingState.Draws;
+	static class SceneLoadingState
+	{
+		internal static readonly ConditionalWeakTable<Scene, LoadingDraws> Draws = new();
+	}
 
 	/// <summary>The loading screen's warm-up render for this scene was submitted.</summary>
 	internal static void MarkUnseenRendered( Scene scene )
@@ -269,6 +288,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	internal static int UnseenRenderWaitFrames { get; set; } = 8;
 
 	const int ContentWaitLimitSeconds = 60;
+	const int PipelineWarmupSeconds = 3;
 
 	/// <summary>
 	/// Waits behind the loading screen for models, textures and pipelines requested by the scene.
@@ -281,11 +301,17 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var deadline = TimeSpan.FromSeconds( ContentWaitLimitSeconds );
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var made = false;
+		var reported = false;
 		var rendersAt = 0;
 		ulong madeFrame = 0;
 		while ( scene.IsValid )
 		{
-			if ( services.LoadingModels || services.CompilingShaders )
+			var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime( start );
+			// A previous run's shaders and common dispatches may never be used by this scene.
+			// Keep waiting for requested stages, fallbacks and draws even after the warmup budget expires.
+			var compiling = elapsed.TotalSeconds < PipelineWarmupSeconds ? services.CompilingShaders
+				: services.CompilingSceneStages || services.Gpu.DeferredPipelines.Pending > 0;
+			if ( services.LoadingModels || compiling )
 			{
 				made = false;
 			}
@@ -303,10 +329,15 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				if ( rendered && !services.StreamingTextures ) break;
 			}
 
-			if ( System.Diagnostics.Stopwatch.GetElapsedTime( start ) >= deadline )
+			if ( elapsed >= deadline )
 			{
-				Log.Warning( $"Borealis content wait exceeded {ContentWaitLimitSeconds} seconds (LoadingModels: {services.LoadingModels}, CompilingShaders: {services.CompilingShaders}, StreamingTextures: {services.StreamingTextures})." );
+				Log.Warning( $"Borealis content wait exceeded {ContentWaitLimitSeconds} seconds (models={services.LoadingModels}, textures={services.StreamingTextures}, {services.DescribeShaderWork()})." );
 				break;
+			}
+			if ( !reported && elapsed.TotalSeconds >= 5 )
+			{
+				reported = true;
+				Log.Info( $"Borealis content still loading (models={services.LoadingModels}, textures={services.StreamingTextures}, {services.DescribeShaderWork()})." );
 			}
 
 			await FrameStartWaiters.Next();
@@ -336,7 +367,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	internal static Task RevealWhenDrawn( Scene scene ) => RevealWhenDrawn( scene, ShownFramesStillMaking(), () => EnvmapsUncaptured( scene ) );
 
-	/// <summary>Finds the active game-window camera during loading, before the scene selects its main camera.</summary>
+	/// <summary>
+	/// Finds the active game-window camera during loading, before the scene selects its main camera. Picks as
+	/// <see cref="Scene.Camera"/> does.
+	/// </summary>
 	internal static CameraComponent ShownCamera( Scene scene )
 	{
 		if ( scene.Camera is { IsValid: true, Active: true, RenderTarget: null, IsSceneEditorCamera: false } main ) return main;
@@ -345,7 +379,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		foreach ( var camera in scene.Query<CameraComponent>() )
 		{
 			if ( !camera.Active || camera.RenderTarget is not null || camera.IsSceneEditorCamera ) continue;
-			if ( best is null || (camera.IsMainCamera && !best.IsMainCamera) || (camera.IsMainCamera == best.IsMainCamera && camera.Priority > best.Priority) ) best = camera;
+			if ( camera.IsBetterMainCameraThan( best ) ) best = camera;
 		}
 
 		return best;
@@ -372,7 +406,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		long seen = -1;
 		return () => (RenderBackend.Default as BorealisVulkanRenderBackend)?.services is { } services
-			&& StillMaking( services.LoadingModels, services.CompilingStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
+			&& StillMaking( services.LoadingModels, services.CompilingSceneStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
 	}
 
 	/// <summary>
@@ -460,8 +494,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		BiasMips( Application.FrameCount );
 
 		// Behind a loading screen nobody watches the frames: what a map loads is made and streamed with bigger budgets
+		services.LoadShadowFilterQuality = Rendering.ShadowMapper.ShadowFilter;
 		services.Loading = GameLoading( Sandbox.Engine.GlobalContext.Game?.ActiveScene );
 		services.BeginFrame();
+		PublishCopies();
 		TimeFrame();
 		if ( frame % PipelineCacheSaveFrames == 0 ) FlushPipelineCache();
 	}
@@ -509,20 +545,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		gpu.SetAnisotropyLimit( ConVarSystem.GetFloat( "r_max_anisotropy", 4, true ) );
 	}
 
-	int textureSizeChanges = -1;
+	[ConVar( "r_texture_stream_max_resolution", Help = "Largest side of the finest mip streamed textures may hold. -1 for any." )]
+	internal static int TextureMaxResolution { get; set; } = -1;
 
-	/// <summary>
-	/// The largest side streamed textures' mips may have: native's <c>r_texture_stream_max_resolution</c> (-1 for any), which the
-	/// texture quality profiles set; read again when a convar changed, before anything records in the frame.
-	/// </summary>
-	void LimitTextureSize()
-	{
-		var changes = ConVarSystem.Changes;
-		if ( changes == textureSizeChanges ) return;
-		textureSizeChanges = changes;
-		var side = ConVarSystem.GetFloat( "r_texture_stream_max_resolution", -1, true );
-		services.TextureMaxSide = side >= 1 ? (int)side : 0;
-	}
+	void LimitTextureSize() => services.TextureMaxSide = TextureMaxResolution;
 
 	float mipBias;
 	ulong mipBiasFrame;
@@ -861,6 +887,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		System.IO.Directory.CreateDirectory( Sandbox.Engine.Shaders.GameShaders.SlangFolder );
 		files.AddFallback( Sandbox.Engine.Shaders.GameShaders.SlangFolder );
 		services = new BackendDevice( gpu, files );
+		// The source-authoring switch must never enable on-demand compilation in a shipped game.
+		if ( Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest )
+			services.Passes.UseOffline = services.Surfaces.UseOffline = true;
 		services.Shaders.Unloaded = message => Log.Warning( $"Borealis.Vulkan: {message}" );
 
 		// Invalidate cached shader lookups when watched sources or compiled shaders change.
@@ -883,6 +912,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		// What command lists record their blits and dispatches reading (StageInputs.SunShadows), from the shader files this reads
 		MaterialSunShadows.Resolve = ReadsSunShadowsOffSurfaces;
+		MaterialStencil.Resolve = NeedsStencil;
 
 		// The frame's pipeline textures (ambient occlusion's and reflections' results) by bindless index, 0 for none: what
 		// Source 2's scene system keeps per frame (PipelineTextureSlot)
@@ -1155,6 +1185,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				var finished = list;
 				list = null;
 
+				// A wait on the submit lock can run queued continuations. Graphics is still active here,
+				// but a compute dispatch from a continuation would have no list to record into.
+				using var noContext = NoSyncContext.Enter();
+
 				// Batch the list with the next queue submission, unless it recorded an async readback that should start on the GPU now.
 				var submitted = lent ? default : presentTo is null && services.BatchSubmits && blockReadbacks.Count == 0 ? gpu.SubmitLater( finished ) : gpu.Submit( finished, default, presentTo );
 				SubmittedReadbacks( blockReadbacks, submitted );
@@ -1226,6 +1260,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		{
 			SubmitUploads();
 			services.BeginFrame();
+			PublishCopies();
 		}
 
 		acquiredIn[swapChain] = gpu.FrameNumber;
@@ -1250,13 +1285,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// <summary>
 	/// A swap chain on a window, presenting with vsync or as soon as it can.
 	/// </summary>
-	public SwapChain CreateSwapChain( SurfaceSource surface, int width, int height, bool vsync ) => gpu.CreateSwapChain( new SwapChainInfo
+	public SwapChain CreateSwapChain( SurfaceSource surface, int width, int height, bool vsync, bool allowFullScreenExclusive = false ) => gpu.CreateSwapChain( new SwapChainInfo
 	{
 		Surface = surface,
 		Width = width,
 		Height = height,
 		PresentMode = vsync ? PresentMode.Fifo : NoVSyncMode,
 		Linear = true,
+		AllowFullScreenExclusive = allowFullScreenExclusive,
 	} );
 
 	/// <summary>
@@ -1270,14 +1306,26 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		presentTo = swapChain;
 	}
 
-	/// <summary>The last map whose content was added, excluding its 3D skybox.</summary>
-	internal string LastMap { get; private set; }
+	/// <summary>
+	/// Copy two eye textures side by side over an image owned outside the device (an OpenXR swap chain's, just acquired), in
+	/// the block being recorded, leaving it a colour target. The eyes have to be copy compatible with the image.
+	/// </summary>
+	internal void CopyEyesToExternal( Texture left, Texture right, TextureHandle image )
+	{
+		_ = Recording;
+		ReadOnlySpan<(TextureHandle, int, int)> eyes = [(TextureOf( left ), 0, 0), (TextureOf( right ), left.Width, 0)];
+		context.CopyToExternal( image, ImageLayout.ColorTarget, eyes );
+	}
+
+	/// <summary>Blit <paramref name="from"/> of <paramref name="source"/> into <paramref name="to"/> of <paramref name="destination"/>, in the block being recorded.</summary>
+	internal void BlitTexture( Texture source, (int X, int Y, int Width, int Height) from, Texture destination, (int X, int Y, int Width, int Height) to )
+	{
+		_ = Recording;
+		context.Blit( TextureOf( source ), from, TextureOf( destination ), to );
+	}
 
 	internal void AddMapContent( string vpk )
 	{
-		// A map's 3D skybox is a map of its own (<map>_sky), loaded after it: it isn't the map being played
-		var mapName = System.IO.Path.GetFileNameWithoutExtension( vpk );
-		if ( LastMap is null || !mapName.EndsWith( "_sky", StringComparison.OrdinalIgnoreCase ) ) LastMap = mapName;
 		vpk = System.IO.Path.GetFullPath( vpk );
 		var sky = System.IO.Path.Combine( System.IO.Path.GetDirectoryName( vpk ), System.IO.Path.GetFileNameWithoutExtension( vpk ) + "_sky.vpk" );
 		var added = mapPackages.Add( vpk );
@@ -1353,12 +1401,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		_ => AddressMode.Wrap,
 	};
 
-	/// <summary>Requests streamed mips for a material texture at the given draw size. Engine file textures load in full.</summary>
+	/// <summary>Requests streamed mips at the given draw size.</summary>
 	public override void MarkUsed( Texture texture, int requiredMipSize )
 	{
-		if ( texture is null || !Texture.MaterialOrigins.TryGetValue( texture, out _ ) ) return;
+		if ( texture is null ) return;
 		if ( MaterialTextureOf( texture ) is { } backing ) services.AskTexture( backing, requiredMipSize );
 	}
+
+	public override void ForgetFile( string path ) => Release( path );
 
 	public override void Release( object resource )
 	{
@@ -1432,6 +1482,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		AdoptNow( from, to, System.Threading.Interlocked.Increment( ref backingGeneration ) );
 	}
 
+	void InstallCopy( Texture texture, TextureHandle image, long generation )
+	{
+		lock ( textureOwners )
+		{
+			textures.Add( texture, new Backing<TextureHandle>( image ) { Collected = collectedTextures, Owned = true, Generation = generation } );
+			textureOwners.Add( image );
+		}
+		backingsVersion++;
+	}
+
 	void AdoptNow( Texture from, Texture to, long generation )
 	{
 		TextureHandle source;
@@ -1448,13 +1508,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var info = gpu.InfoOf( source );
 		var copy = gpu.CreateTexture( info );
 		Track( copy, ImageLayout.Undefined );
-		lock ( textureOwners )
-		{
-			textures.Add( to, new Backing<TextureHandle>( copy ) { Collected = collectedTextures, Owned = true, Generation = generation } );
-			textureOwners.Add( copy );
-		}
-
-		backingsVersion++;
+		InstallCopy( to, copy, generation );
 		var layers = ArrayLayersOf( info );
 		void CopyAll()
 		{
@@ -1485,6 +1539,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 			case Texture texture:
 				ReleaseTextureNow( texture, long.MaxValue );
+				break;
+
+			case string path:
+				services.ForgetTexture( path );
 				break;
 
 			case GpuBuffer buffer when buffers.TryGetValue( buffer, out var backing ):
@@ -1632,11 +1690,24 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		return TextureOf( texture );
 	}
 
+	/// <summary>
+	/// The texture a readback copies for <paramref name="texture"/>: what a view drew into last, as draws read it, with the layout
+	/// that view left it in; else the engine's own backing, with no layout.
+	/// </summary>
+	(TextureHandle Handle, ImageLayout? ViewLayout) ReadSourceOf( Texture texture )
+	{
+		if ( (texture.DrawnByView || texture.Depth == 6) && RenderedInto?.Invoke( this, texture ) is BackendTexture rendered )
+			return (rendered.Handle, rendered.Layout);
+
+		return (TextureOf( texture ), null);
+	}
+
 	/// <summary>A texture attribute's binding: what a draw samples, or for a dispatch the engine's own copy.</summary>
 	TextureHandle BoundTextureOf( Texture texture )
 	{
 		if ( !loweringDispatch ) return SampledTextureOf( texture );
-		EngineWrites( texture );
+		if ( texture.UAVAccess ) EngineWrites( texture );
+		else TakeViewPixels( texture );
 		return TextureOf( texture );
 	}
 
@@ -1646,7 +1717,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	void EngineWrites( Texture texture, bool whole = false )
 	{
-		if ( texture is null || !texture.DrawnByView ) return;
+		if ( texture is null ) return;
+		if ( pendingCopies.Count > 0 ) CancelCopy( texture, partialWrite: !whole );
+		TakeViewPixels( texture, whole );
+	}
+
+	void TakeViewPixels( Texture texture, bool whole = false )
+	{
+		if ( !texture.DrawnByView ) return;
 
 		// What the view drew is found by the flag, so before it's cleared (with the queue drawn first, LeaveView)
 		var drawn = whole ? null : RenderedInto?.Invoke( this, texture ) as BackendTexture;
@@ -1754,7 +1832,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		// A file the device has loaded for good (the view's lookup tables, which Borealis's view environment reads too):
 		// borrowed, as a frame's target is, rather than read into a second copy
-		if ( !texture.IsRenderTarget && SharedFile( texture ) is { } shared )
+		var source = TextureStreamSource.SourceOf( texture );
+		if ( !texture.IsRenderTarget && source is null && SharedFile( texture ) is { } shared )
 		{
 			textures.Add( texture, new Backing<TextureHandle>( shared.Handle ) { Generation = generation } );
 			Track( shared.Handle, ImageLayout.ShaderRead );
@@ -1778,7 +1857,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				info.Dimension = TextureDimension.Texture2DArray;
 			}
 			var depth = info.Format.IsDepth();
-			if ( !depth && samples == 1 ) info.Usage |= TextureUsage.Storage;
+			// Mipmapped runtime images (Bitmap.ToTexture) carry TSPEC_RENDER_TARGET for mip generation
+			// without TSPEC_UAV; only allocate a bindless storage slot when compute UAV access was requested.
+			if ( !depth && samples == 1 && texture.Desc.m_nFlags.Contains( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_UAV ) ) info.Usage |= TextureUsage.Storage;
 			handle = gpu.CreateTexture( info );
 
 			// A target made with pixels - an image whose mips Source 2 generates, or one made for compute - starts with them
@@ -1796,6 +1877,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				if ( !depth && texture.InitialColor is { } clear ) ClearNew( handle, clear );
 				else Track( handle, ImageLayout.Undefined );
 			}
+		}
+		else if ( source is not null )
+		{
+			var image = source.Create( services, UploadList() );
+			if ( image is null ) return ErrorTexture();
+			handle = image.Handle;
+			streamedImages[handle] = image;
+			int size = texture.MarkedMipSize;
+			if ( size >= 0 ) services.AskTexture( image, size );
+			Track( handle, ImageLayout.ShaderRead );
 		}
 		else if ( FromFile( texture ) is { } file )
 		{
@@ -1915,10 +2006,12 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	/// <summary>
-	/// Borrows a material texture from the device that loaded it. The worlds holding the material own the image.
+	/// The image that receives mip requests, owned by this texture or by the material that loaded it.
 	/// </summary>
 	BackendTexture MaterialTextureOf( Texture texture )
 	{
+		if ( textures.TryGetValue( texture, out var own )
+			&& streamedImages.TryGetValue( own.Handle, out var image ) ) return image;
 		if ( !Texture.MaterialOrigins.TryGetValue( texture, out var origin ) || origin is not Texture.MaterialOrigin o ) return null;
 		return services.LoadedMaterialTexture( o.Material, o.Parameter ) as BackendTexture;
 	}
@@ -2163,21 +2256,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// <paramref name="rest"/>, and the selected layers finish readable.
 	/// </summary>
 	void FillMips( GpuCommandList mips, TextureHandle handle, in TextureInfo info, ImageLayout rest, int onlyLayer = -1 )
-	{
-		var filter = info.Format is GpuFormat.R32Float or GpuFormat.RG32Float or GpuFormat.RGBA32Float or GpuFormat.R32Uint or GpuFormat.RG32Uint or GpuFormat.RGBA32Uint ? Filter.Nearest : Filter.Linear;
-		var first = onlyLayer >= 0 ? onlyLayer : 0;
-		var layers = onlyLayer >= 0 ? onlyLayer + 1 : ArrayLayersOf( info );
-		for ( int i = 1; i < info.Mips; i++ )
-		{
-			int sw = Math.Max( info.Width >> (i - 1), 1 ), sh = Math.Max( info.Height >> (i - 1), 1 );
-			int dw = Math.Max( info.Width >> i, 1 ), dh = Math.Max( info.Height >> i, 1 );
-			mips.Barrier( MipBarrier( handle, i - 1, ImageLayout.ShaderRead, ImageLayout.CopySource ) );
-			mips.Barrier( MipBarrier( handle, i, rest, ImageLayout.CopyDestination ) );
-			for ( int layer = first; layer < layers; layer++ ) mips.Blit( handle, (0, 0, sw, sh), handle, (0, 0, dw, dh), filter, i - 1, i, layer, layer );
-			mips.Barrier( MipBarrier( handle, i - 1, ImageLayout.CopySource, ImageLayout.ShaderRead ) );
-			mips.Barrier( MipBarrier( handle, i, ImageLayout.CopyDestination, ImageLayout.ShaderRead ) );
-		}
-	}
+		=> ImageMipmaps.Generate( mips, handle, info, rest, onlyLayer );
 
 	/// <summary>
 	/// Updates mip zero and regenerates lower mips for uncompressed textures only. Array and cube updates use
@@ -2605,17 +2684,18 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	/// <summary>
-	/// A package's outdated shaders draw from modules made from their embedded source (<see cref="PassModules.FromEmbeddedSource"/>):
-	/// the stages its materials draw first start compiling now, on the compile threads (<see cref="PassModules.CompileMounted(string, IEnumerable{string})"/>).
+	/// Prepare incompatible package shaders while this loading screen is visible. Queued jobs expire
+	/// when it closes, even if another load starts before they run.
 	/// </summary>
 	public override bool CompilePackageShaders( string package, IReadOnlyList<string> files )
 	{
-		if ( !services.Passes.FromEmbeddedSource ) return false;
-
-		_ = services.Passes.CompileMounted( package, files ).ContinueWith( t =>
+		var screen = LoadingScreen.Changes;
+		if ( !services.Passes.FromEmbeddedSource || !LoadingScreen.CanCompileShaders( screen ) ) return false;
+		_ = services.Passes.CompileMounted( package, files, () => LoadingScreen.CanCompileShaders( screen ),
+			() => LoadingScreen.BeginShaderUpdate( screen ) ).ContinueWith( t =>
 		{
 			if ( t.IsFaulted ) Log.Warning( t.Exception, $"Borealis.Vulkan: {package}: compiling its shaders on mount failed: {t.Exception?.InnerException?.Message}" );
-			else if ( t.Result is { Modules: > 0 } r ) Log.Info( $"Borealis.Vulkan: {package}: compiled {r.Stages - r.Failed} of {r.Stages} stages of {r.Modules} package shaders on mount in {r.Elapsed.TotalSeconds:F1} s{(r.Failed > 0 ? $", {r.Failed} failed" : "")}{(r.NoModule > 0 ? $", {r.NoModule} without a module" : "")}" );
+			else if ( t.Result is { Modules: > 0 } r ) Log.Info( $"Borealis.Vulkan: {package}: prepared {r.Stages - r.Failed} of {r.Stages} stages of {r.Modules} package shaders on mount in {r.Elapsed.TotalSeconds:F1} s{(r.Failed > 0 ? $", {r.Failed} failed" : "")}{(r.NoModule > 0 ? $", {r.NoModule} without a module" : "")}" );
 		}, System.Threading.Tasks.TaskScheduler.Default );
 		return true;
 	}
@@ -2749,8 +2829,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var (texture, mip) = value;
 		if ( texture is null ) return;
 		loweredTextures++;
-		if ( mip < 0 ) lowered.SetById( binding.Id, BoundTextureOf( texture ) );
-		else lowered.SetById( binding.Id, context.View( BoundTextureOf( texture ), mip ) );
+		var bound = BoundTextureOf( texture );
+		if ( mip < 0 ) lowered.SetById( binding.Id, bound );
+		else lowered.SetById( binding.Id, context.View( bound, Math.Min( mip, Math.Max( gpu.InfoOf( bound ).Mips, 1 ) - 1 ) ) );
 	}
 
 	ShaderFile Require( Material material ) => ShaderOf( material ) ?? throw new NotSupportedException( $"{material} has no compiled shader Borealis.Vulkan can load" );
@@ -2759,7 +2840,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	internal (ShaderFile Shader, SurfaceMaterial Surface) PrepareDraw( Material material )
 	{
 		var shader = ShaderOf( material );
-		if ( shader is null || shader[global::Borealis.Source2.Shaders.ShaderProgramType.Vertex] is null )
+		if ( shader is null || shader[global::Borealis.Shaders.ShaderProgramType.Vertex] is null )
 		{
 			if ( SurfaceOf( material ) is { } surface )
 			{
@@ -2771,7 +2852,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		shader ??= Require( material );
 		var values = MaterialValues ? MaterialFile( material ) : null;
 		drawer.Material = values is not null && ReferenceEquals( values.Shader, shader ) ? values : null;
-		AskWhole( drawer.Material );
+		AskWhole( drawer.Material as global::Borealis.GpuMaterial );
 		return (shader, null);
 	}
 
@@ -3331,18 +3412,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 
 		_ = Recording;
-		var from = SampledTextureOf( source );
-		EngineWrites( destination );
-		var to = TextureOf( destination );
-		if ( sourceMip == destinationMip && sourceSlice == 0 && destinationSlice == 0 )
-		{
-			context.CopyTexture( from, to, sourceMip );
-			return;
-		}
-
-		if ( sourceSlice >= ArrayLayersOf( gpu.InfoOf( from ) ) || destinationSlice >= ArrayLayersOf( gpu.InfoOf( to ) ) )
-			throw new ArgumentOutOfRangeException( nameof( sourceSlice ), "Copies between array slices the textures don't have" );
-		context.CopyTexture( from, sourceMip, sourceSlice, to, destinationMip, destinationSlice );
+		if ( source == destination && sourceMip == destinationMip && sourceSlice == destinationSlice ) return;
+		CopyLevel( source, sourceMip, sourceSlice, destination, destinationMip, destinationSlice );
 	}
 
 	public override void ResolveColor( Texture destination, Rect viewport )
@@ -3353,6 +3424,17 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		SetViewport( viewport );
 		context.CopyTarget( TextureOf( destination ) );
 		context.Viewport = saved;
+	}
+
+	/// <summary>
+	/// Resolve multisampled HDR colour the next draws resolve (<see cref="ResolveColor"/>, a draw sampling its own target) weighted
+	/// by each sample's tonemapped brightness at <paramref name="viewConstants"/>' exposure, as Borealis resolves the frame
+	/// (<see cref="GraphicsContext.WeightedResolve"/>): a block's view constants inside it, null outside, where they average.
+	/// </summary>
+	internal void WeightResolves( byte[] viewConstants )
+	{
+		context.WeightedResolve = viewConstants is null ? null : Shader( "shaders/passes/frame/msaa_resolve_cs.shader" );
+		context.ResolveViewConstants = viewConstants;
 	}
 
 	[ThreadStatic] static Texture outputDepth;
@@ -3698,6 +3780,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		DropStaleUploads();
 		if ( uploads is not null ) return;
 
+		// Waiting for the frame switch or a relocation can pump game continuations. A texture update
+		// there would start a second list, which this assignment would orphan when the wait ends.
+		using var noContext = NoSyncContext.Enter();
 		uploads = gpu.BeginCommandList( QueueType.Graphics, "Engine uploads" );
 		uploadsFrame = uploads.BeganInFrame;
 		written.Clear();
@@ -3801,13 +3886,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	public byte[] ReadBytes( Texture texture, int mip = 0 )
 	{
 		FromMain();
-		var handle = TextureOf( texture );
+		var (handle, viewLayout) = ReadSourceOf( texture );
 		var info = gpu.InfoOf( handle );
 		if ( ReadbackBytes( info, mip ) is not { } size ) throw new NotSupportedException( $"Reading back {info.Width}x{info.Height}x{info.Depth} {info.Format}: past what one readback holds" );
 		var readback = AcquirePixelReadback( size, out var kept );
 		try
 		{
-			return ReadTextureToBuffer( handle, readback, mip )[..size].ToArray();
+			return ReadTextureToBuffer( handle, readback, mip, 0, viewLayout )[..size].ToArray();
 		}
 		finally
 		{
@@ -3881,6 +3966,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		SubmitUploads();
 		services.BeginFrame();
+		PublishCopies();
 		PollReadbacks();
 		FreeCollectedBackings();
 		TakeReplacedShaders();
@@ -3895,8 +3981,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		System.Threading.Interlocked.Exchange( ref pipelineCacheSave, null )?.Wait();
 		if ( MaterialSunShadows.Resolve?.Target == this ) MaterialSunShadows.Resolve = null;
+		if ( MaterialStencil.Resolve?.Target == this ) MaterialStencil.Resolve = null;
 		BaseFileSystem.FileWritten -= shaderFileWritten;
 		StopFrameThread();
+		foreach ( var texture in pendingCopies.Keys ) CancelCopy( texture );
 		BorealisVulkanFrameLatency.Forget( gpu );
 		Unregister( this );
 		while ( workerUpdates.TryDequeue( out var update ) ) ArrayPool<byte>.Shared.Return( update.Data );

@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Floor Drain a",
       "Type": "material",
@@ -17,7 +17,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/floor/floor_drain_a.vmat",
         "Summary": "",
         "Description": "",
         "Public": true

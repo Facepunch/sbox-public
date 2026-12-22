@@ -22,7 +22,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/usp/materials/9mm_bullet/9mm_bullet.vmat"
       }
     }
   }

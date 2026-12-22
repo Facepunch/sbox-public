@@ -1253,6 +1253,7 @@ public class ParticleEffectTest
 	[DataRow( true, false, false, false, false )]
 	[DataRow( true, true, false, true, false )]
 	[DataRow( true, false, true, true, false )]
+	[DataRow( true, true, true, true, false )]
 	[DataRow( true, false, false, true, true )]
 	public void SpriteRenderer_RefractionUpload( bool enabled, bool opaque, bool additive, bool hasNormal, bool expected )
 	{
@@ -1281,7 +1282,7 @@ public class ParticleEffectTest
 		Assert.AreEqual( expected ? Texture.White.Index : 0, upload[0].NormalTextureHandle );
 		Assert.AreEqual( 13, upload[0].RefractionStrength );
 		Assert.AreEqual( 63u, upload[0].TintColor >> 24 );
-		Assert.AreEqual( 7, upload[0].DepthFeather );
+		Assert.AreEqual( opaque && !additive ? 0f : 7f, upload[0].DepthFeather );
 		Assert.AreEqual( SpriteBatchSceneObject.SpriteData.PackFadeRange( 10, 20 ), upload[0].CameraFade );
 		Assert.AreEqual( opaque ? 0u : SpriteBatchSceneObject.SpriteData.PackFadeRange( 0.4f, 0.7f ), upload[0].SizeFade );
 

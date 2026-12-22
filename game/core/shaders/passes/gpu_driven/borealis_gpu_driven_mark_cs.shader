@@ -5,6 +5,7 @@
 #include "sbox/pass.slangh"
 
 Mode( Default );
+BoolAttribute( SupportsPagedVisibility, true );
 
 #include "sbox/system.slangh"
 
@@ -36,7 +37,7 @@ cbuffer BorealisGpuDrivenMark_t
 	uint g_nMarkWidth;
 	uint g_nMarkHeight;
 	uint g_nMarkSamples;
-	uint g_nMarkBits;	// vertex bits in use
+	uint g_nMarkBits;	// vertex bits in use; high bit for paged marks (clears always address physical words)
 	uint g_nMarkCallSlot;		// with normals from the ids, whose target keeps earlier calls' ids: the call's frame chunk
 	uint g_nMarkCallFirst;		// its first instance record
 	uint g_nMarkCallInstances;	// and how many; only its own ids are marked (earlier calls marked theirs). 0: every id
@@ -65,6 +66,30 @@ cbuffer BorealisGpuDrivenMark_t
 
 #else
 
+// Only blocks of first vertices that won samples need storage. Reserve after merging the wave's
+// marks. Competing waves can reserve extra pages, but all atomic ORs use the winning directory
+// entry. Page zero stays blank. If the pool fills, the last data page conservatively combines
+// further marks: extra triangles can pass compaction, but a visible triangle can never be lost.
+uint PhysicalWord( uint w )
+{
+	if ( ( g_nMarkBits & 0x80000000u ) == 0 )
+		return w;
+	const uint directory = 8u << 20;
+	uint entry = directory + ( w >> 5 ) * 4;
+	uint base;
+	g_Mask.InterlockedOr( entry, 0u, base );
+	if ( base == 0 )
+	{
+		uint ticket;
+		g_Mask.InterlockedAdd( directory - 128, 1u, ticket );
+		uint page = ( min( ticket, 65533u ) + 1 ) * 32;
+		g_Mask.InterlockedCompareExchange( entry, 0u, page, base );
+		if ( base == 0 )
+			base = page;
+	}
+	return base + ( w & 31 );
+}
+
 // A word a lane's atomics set from 0 goes in the dirty list
 void Dirtied( uint nWord, uint nOld, inout uint dirty[14], inout uint nDirty )
 {
@@ -90,8 +115,9 @@ void MarkWords( uint nWords, uint words[8], uint bits[8] )
 		if ( WaveIsFirstLane() )
 		{
 			uint nOld;
-			g_Mask.InterlockedOr( nLowest * 4, nBits, nOld );
-			Dirtied( nLowest, nOld, dirty, nDirty );
+			uint w = PhysicalWord( nLowest );
+			g_Mask.InterlockedOr( w * 4, nBits, nOld );
+			Dirtied( w, nOld, dirty, nDirty );
 		}
 		if ( bLowest )
 			k++;
@@ -99,8 +125,9 @@ void MarkWords( uint nWords, uint words[8], uint bits[8] )
 	for ( ; k < nWords; k++ )
 	{
 		uint nOld;
-		g_Mask.InterlockedOr( words[k] * 4, bits[k], nOld );
-		Dirtied( words[k], nOld, dirty, nDirty );
+		uint w = PhysicalWord( words[k] );
+		g_Mask.InterlockedOr( w * 4, bits[k], nOld );
+		Dirtied( w, nOld, dirty, nDirty );
 	}
 
 	if ( g_nMarkDirtyCapacity == 0 )
@@ -150,7 +177,7 @@ void MarkWords( uint nWords, uint words[8], uint bits[8] )
 		if ( g_nMarkCallInstances != 0 && bRecord && ( ( vId.y >> 22 ) != g_nMarkCallSlot || ( vId.y & 0x3fffff ) - g_nMarkCallFirst >= g_nMarkCallInstances ) )
 			v = 0;
 		uint nBit = v - 1;
-		if ( !bInside || v == 0 || nBit >= g_nMarkBits )
+		if ( !bInside || v == 0 || nBit >= ( g_nMarkBits & 0x7fffffffu ) )
 			continue;
 
 		// Into the lane's word for it: a sample's id is mostly its pixel's first sample's

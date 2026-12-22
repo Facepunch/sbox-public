@@ -1,0 +1,70 @@
+{
+  "ShadingModel": "Unlit",
+  "nodes": [
+    {
+      "_class": "UV0",
+      "Identifier": "uv",
+      "Position": "0,0"
+    },
+    {
+      "_class": "Float",
+      "Identifier": "scale",
+      "Title": "Tiles per UV",
+      "Value": 8,
+      "Position": "0,132"
+    },
+    {
+      "_class": "Checker2D",
+      "Identifier": "checker",
+      "Position": "240,24",
+      "UV": {
+        "Identifier": "uv",
+        "Output": "Result"
+      },
+      "Scale": {
+        "Identifier": "scale",
+        "Output": "Result"
+      }
+    },
+    {
+      "_class": "Float3",
+      "Identifier": "orange",
+      "Title": "Orange",
+      "Value": "1,0.15,0.02",
+      "Position": "240,192"
+    },
+    {
+      "_class": "Float3",
+      "Identifier": "blue",
+      "Title": "Blue",
+      "Value": "0.02,0.25,1",
+      "Position": "240,324"
+    },
+    {
+      "_class": "MixColor",
+      "Identifier": "mix",
+      "Position": "480,72",
+      "A": {
+        "Identifier": "orange",
+        "Output": "Result"
+      },
+      "B": {
+        "Identifier": "blue",
+        "Output": "Result"
+      },
+      "Factor": {
+        "Identifier": "checker",
+        "Output": "Result"
+      }
+    },
+    {
+      "_class": "Result",
+      "Identifier": "surface",
+      "Position": "720,72",
+      "Albedo": {
+        "Identifier": "mix",
+        "Output": "Result"
+      }
+    }
+  ]
+}

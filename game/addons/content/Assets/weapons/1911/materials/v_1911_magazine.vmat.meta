@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/1911/materials/v_1911_magazine.vmat"
       }
     }
   }

@@ -49,12 +49,12 @@ internal sealed class SceneObjectMorphCollection( SceneModel sceneObject ) : Mor
 
 	public override void Set( int i, float weight, float fadeTime )
 	{
-		sceneObject.animNative.SBox_SetFlexOverride( i, MathF.Max( 0.0f, weight ), fadeTime );
+		sceneObject.animNative.SBox_SetFlexOverride( i, weight < 0 ? sceneObject.Model?.Morphs.ClampOverride( GetName( i ), weight ) ?? 0 : weight, fadeTime );
 	}
 
 	public override void Set( string name, float weight, float fadeTime )
 	{
-		sceneObject.animNative.SBox_SetFlexOverride( name, MathF.Max( 0.0f, weight ), fadeTime );
+		sceneObject.animNative.SBox_SetFlexOverride( name, weight < 0 ? sceneObject.Model?.Morphs.ClampOverride( name, weight ) ?? 0 : weight, fadeTime );
 	}
 
 	public override float Get( int i )

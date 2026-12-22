@@ -1,4 +1,4 @@
-﻿using Borealis.Source2.Shaders;
+﻿using Borealis.Shaders;
 using Borealis.Slang;
 using System;
 using System.IO;

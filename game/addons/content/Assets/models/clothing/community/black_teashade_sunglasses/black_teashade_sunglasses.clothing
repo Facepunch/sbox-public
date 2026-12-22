@@ -1,0 +1,77 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Black Teashade Sunglasses",
+  "Subtitle": null,
+  "Category": "GlassesSun",
+  "ConditionalModels": {},
+  "Tags": "eyewear glasses sunglasses",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/black_teashade_sunglasses/black_teashade_sunglasses_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/black_teashade_sunglasses/black_teashade_sunglasses_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Glasses",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "1,0,0,1"
+      },
+      {
+        "t": 0.17,
+        "c": "1,0.49804,0,1"
+      },
+      {
+        "t": 0.33,
+        "c": "1,1,0,1"
+      },
+      {
+        "t": 0.5,
+        "c": "0,1,0,1"
+      },
+      {
+        "t": 0.67,
+        "c": "0,0,1,1"
+      },
+      {
+        "t": 0.83,
+        "c": "0.29412,0,0.5098,1"
+      },
+      {
+        "t": 1,
+        "c": "0.5451,0,1,1"
+      }
+    ],
+    "alpha": [
+      {
+        "t": 0,
+        "a": 1
+      },
+      {
+        "t": 1,
+        "a": 1
+      }
+    ]
+  },
+  "TintDefault": 0,
+  "SteamItemDefinitionId": 933231,
+  "Icon": {
+    "Path": "models/clothing/community/black_teashade_sunglasses/black_teashade_sunglasses.clothing.vtex",
+    "Mode": "Eyes",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

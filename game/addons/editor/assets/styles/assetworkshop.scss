@@ -48,6 +48,7 @@
 
 	.pack-card
 	{
+		// A card rather than a button: outlined, not filled
 		.open-pack
 		{
 			width: 100%;
@@ -56,8 +57,11 @@
 			gap: 3px;
 			flex-direction: column;
 			align-items: stretch;
-			text-transform: none;
-			letter-spacing: 0;
+			background-color: transparent;
+			border: 1px solid $line;
+			font-size: 11px;
+			font-weight: 600;
+			&:hover { background-color: $raised; }
 		}
 
 		.pack-image
@@ -163,6 +167,7 @@
 	.pack-title
 	{
 		max-width: 72%;
+		font-family: Poppins;
 		font-size: 28px;
 		font-weight: 600;
 	}
@@ -209,6 +214,7 @@
 
 	.header .title, .install-summary .title
 	{
+		font-family: Poppins;
 		font-size: 16px;
 		font-weight: 600;
 		white-space: normal;

@@ -33,6 +33,8 @@ public sealed partial class PassModules
 	/// </summary>
 	public Task Prewarm()
 	{
+		// Cooked variants are already complete; no source cache or compile workers are needed.
+		if ( UseOffline ) return Task.CompletedTask;
 		List<(string Path, StageKind Kind, Dictionary<string, int> Values)> ahead;
 		lock ( remembered )
 		{
@@ -41,7 +43,9 @@ public sealed partial class PassModules
 		}
 
 		// Embedded module paths depend on generated text. A compiler update can invalidate those paths.
-		var embeddedFolder = Path.GetFullPath( EmbeddedFolder ?? Path.Combine( Path.GetDirectoryName( Core ), ".source2", "borealisembedded" ) );
+		var game = Path.GetDirectoryName( Core );
+		var embeddedFolder = Path.GetFullPath( EmbeddedFolder ?? Path.Combine( game, ".source2", "borealisembedded" ) );
+		var extractedFolder = Path.GetFullPath( Path.Combine( game, ".source2", "borealisslangsource" ) );
 		if ( keptVersion != SlangCompiler.Version ) ahead.RemoveAll( a => a.Path.StartsWith( embeddedFolder, StringComparison.OrdinalIgnoreCase ) );
 		if ( ahead.Count == 0 ) return prewarming = Task.CompletedTask;
 
@@ -52,8 +56,13 @@ public sealed partial class PassModules
 			{
 				try
 				{
-					if ( !File.Exists( a.Path ) || ModuleBeside( Path.ChangeExtension( a.Path, ".shader_c" ) ) is not { } module || !module.Has( a.Kind, a.Values ) ) return;
-					var task = Start( module, a.Kind, a.Values, asked: false, priority: CompilePriority.Background() );
+					// Extracted package sources have no offline archive mapping until their .shader_c is loaded and extracted;
+					// prewarming them before SourceOf runs reads stale pre-update headers and misses the archive.
+					if ( a.Path.StartsWith( extractedFolder, StringComparison.OrdinalIgnoreCase ) && SlangOutput.Of( a.Path ) is null ) return;
+					if ( !File.Exists( a.Path ) || ModuleBeside( Path.ChangeExtension( a.Path, ".shader_c" ) ) is not { } module ) return;
+					var stage = PrewarmModule( module, a.Kind, a.Values );
+					if ( stage is null || !stage.Has( a.Kind, a.Values ) ) return;
+					var task = Start( stage, a.Kind, a.Values, asked: false, priority: CompilePriority.Background() );
 					if ( task is null ) return;
 					System.Threading.Interlocked.Increment( ref readAhead );
 					task.ContinueWith( t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted );
@@ -64,6 +73,67 @@ public sealed partial class PassModules
 				}
 			} );
 		} );
+	}
+
+	/// <summary>
+	/// The module that a draw used with these defines, or null for stale combinations left by a shader edit.
+	/// </summary>
+	PassModule PrewarmModule( PassModule module, StageKind kind, Dictionary<string, int> values )
+	{
+		var declared = module.Combos( kind );
+		HashSet<string> modeSettings = null;
+		foreach ( var (name, value) in values )
+		{
+			if ( name == NoVertexWaves )
+			{
+				if ( kind != StageKind.Vertex || VertexWaves || value != 1 ) return null;
+				continue;
+			}
+
+			PassCombo match = null;
+			foreach ( var combo in declared )
+			{
+				if ( combo.Name == name )
+				{
+					match = combo;
+					break;
+				}
+			}
+
+			if ( match is not null )
+			{
+				if ( value < match.Min || value > match.Max ) return null;
+				continue;
+			}
+
+			modeSettings ??= ModeSettingNames( module );
+			if ( !modeSettings.Contains( name ) ) return null;
+		}
+
+		// A stand-in omits all the combos it reads at runtime. Using those defines on the original
+		// source misses the offline archive and starts a Slang compile no draw can reuse.
+		(PassModule Module, IReadOnlyList<string> Runtime)? generic = null;
+		foreach ( var combo in declared )
+		{
+			if ( values.ContainsKey( combo.Name ) ) continue;
+			if ( combo.Name == PassModule.GpuDrivenCombo ) continue;
+			generic ??= module.Generic( kind );
+			if ( generic is not { } form || !form.Runtime.Contains( combo.Name ) ) return null;
+		}
+
+		if ( generic is not { } standIn ) return module;
+		return standIn.Runtime.Any( values.ContainsKey ) ? null : standIn.Module;
+	}
+
+	static HashSet<string> ModeSettingNames( PassModule module )
+	{
+		var names = new HashSet<string>( StringComparer.Ordinal );
+		foreach ( var mode in ResolvedModes( module ) )
+		{
+			foreach ( var (combo, _) in mode.Settings ) names.Add( combo );
+		}
+
+		return names;
 	}
 
 	/// <summary>Keep a stage a draw asked for, for the next run's <see cref="Prewarm"/>.</summary>

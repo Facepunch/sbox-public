@@ -10,7 +10,7 @@ namespace BorealisTests;
 /// a top-level view, not the render thread's frame's child. Taken for a child, Hammer's 3D view skipped joining the render
 /// thread and drew none of its worlds new to the bridge, only the grid on black.
 /// </summary>
-[TestClass]
+[TestClass, DoNotParallelize]
 public class DrawerFramesTests
 {
 	static void OnThread( Action marked, Action body )
@@ -20,9 +20,10 @@ public class DrawerFramesTests
 		{
 			try { marked?.Invoke(); body(); }
 			catch ( Exception e ) { failure = e; }
-		} );
+		} )
+		{ IsBackground = true };
 		thread.Start();
-		Assert.IsTrue( thread.Join( 10_000 ), "thread didn't finish" );
+		Assert.IsTrue( thread.Join( TimeSpan.FromSeconds( 30 ) ), "thread didn't finish" );
 		if ( failure is not null ) throw new AssertFailedException( failure.Message, failure );
 	}
 
@@ -33,36 +34,25 @@ public class DrawerFramesTests
 	public void TheMainThreadsViewIsntAChildOfTheRenderThreadsFrame()
 	{
 		var frames = new DrawerFrames<string>();
-		using var renderDrawing = new ManualResetEventSlim();
-		using var renderDone = new ManualResetEventSlim();
-
-		var render = new Thread( () =>
+		DrawerFrames<string>.Scope renderFrame = default;
+		OnThread( RenderThread, () => renderFrame = frames.Enter( "scene view" ) );
+		// The scope captures its slot. Keep it alive explicitly instead of a worker closing it after a timed wait.
+		try
 		{
-			ThreadSafe.MarkRenderThread();
-			using ( frames.Enter( "scene view" ) )
+			OnThread( MainThread, () =>
 			{
-				renderDrawing.Set();
-				renderDone.Wait( 10_000 );
-			}
-		} );
-		render.Start();
-		Assert.IsTrue( renderDrawing.Wait( 10_000 ) );
+				Assert.IsNull( frames.Current, "the main thread isn't in the render thread's frame" );
+				using ( frames.Enter( "hammer" ) )
+				{
+					Assert.AreEqual( "hammer", frames.Current );
+				}
 
-		OnThread( MainThread, () =>
-		{
-			Assert.IsNull( frames.Current, "the main thread isn't in the render thread's frame" );
-			using ( frames.Enter( "hammer" ) )
-			{
-				Assert.AreEqual( "hammer", frames.Current );
-			}
+				Assert.IsNull( frames.Current );
+			} );
 
-			Assert.IsNull( frames.Current );
-		} );
-
-		OnThread( RenderThread, () => Assert.AreEqual( "scene view", frames.Current ) );
-
-		renderDone.Set();
-		Assert.IsTrue( render.Join( 10_000 ) );
+			OnThread( RenderThread, () => Assert.AreEqual( "scene view", frames.Current ) );
+		}
+		finally { renderFrame.Dispose(); }
 		OnThread( RenderThread, () => Assert.IsNull( frames.Current ) );
 	}
 
@@ -87,33 +77,23 @@ public class DrawerFramesTests
 	public void AWorkerWorksInTheRenderThreadsFrameWhileItDrawsElseTheMainThreads()
 	{
 		var frames = new DrawerFrames<string>();
-		using var mainDrawing = new ManualResetEventSlim();
-		using var mainDone = new ManualResetEventSlim();
-		var main = new Thread( () =>
+		DrawerFrames<string>.Scope mainFrame = default;
+		OnThread( MainThread, () => mainFrame = frames.Enter( "tool view" ) );
+		try
 		{
-			ThreadSafe.MarkMainThread();
-			using ( frames.Enter( "tool view" ) )
+			OnThread( null, () => Assert.AreEqual( "tool view", frames.Current ) );
+
+			OnThread( RenderThread, () =>
 			{
-				mainDrawing.Set();
-				mainDone.Wait( 10_000 );
-			}
-		} );
-		main.Start();
-		Assert.IsTrue( mainDrawing.Wait( 10_000 ) );
+				using ( frames.Enter( "scene view" ) )
+				{
+					OnThread( null, () => Assert.AreEqual( "scene view", frames.Current ) );
+				}
+			} );
 
-		OnThread( null, () => Assert.AreEqual( "tool view", frames.Current ) );
-
-		OnThread( RenderThread, () =>
-		{
-			using ( frames.Enter( "scene view" ) )
-			{
-				OnThread( null, () => Assert.AreEqual( "scene view", frames.Current ) );
-			}
-		} );
-
-		OnThread( null, () => Assert.AreEqual( "tool view", frames.Current ) );
-		mainDone.Set();
-		Assert.IsTrue( main.Join( 10_000 ) );
+			OnThread( null, () => Assert.AreEqual( "tool view", frames.Current ) );
+		}
+		finally { mainFrame.Dispose(); }
 		OnThread( null, () => Assert.IsNull( frames.Current ) );
 	}
 }

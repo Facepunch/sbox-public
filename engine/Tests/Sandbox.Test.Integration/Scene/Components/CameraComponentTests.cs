@@ -263,3 +263,70 @@ public class CameraComponentExtrasTest
 		scene.ProcessDeletes();
 	}
 }
+
+/// <summary>
+/// Which camera is the scene's main camera, and the order cameras draw to the screen in.
+/// </summary>
+[TestClass]
+public class MainCameraTests
+{
+	/// <summary>
+	/// Of the main cameras, the lowest priority one is <see cref="Scene.Camera"/>.
+	/// </summary>
+	[TestMethod]
+	public void MainCameraIsTheLowestPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var high = scene.CreateObject().Components.Create<CameraComponent>();
+		high.Priority = 5;
+		var low = scene.CreateObject().Components.Create<CameraComponent>();
+		low.Priority = 2;
+		var notMain = scene.CreateObject().Components.Create<CameraComponent>();
+		notMain.Priority = 1;
+		notMain.IsMainCamera = false;
+
+		Assert.AreSame( low, scene.Camera );
+	}
+
+	/// <summary>
+	/// While loading, before <see cref="Scene.Camera"/> names an active camera, the shown camera is picked the same way:
+	/// the lowest priority main camera.
+	/// </summary>
+	[TestMethod]
+	public void ShownCameraIsTheLowestPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var high = scene.CreateObject().Components.Create<CameraComponent>();
+		high.Priority = 5;
+		var low = scene.CreateObject().Components.Create<CameraComponent>();
+		low.Priority = 3;
+
+		// As while loading: no main camera picked yet
+		typeof( Scene ).GetProperty( nameof( Scene.Camera ) ).SetValue( scene, null );
+
+		Assert.AreSame( low, BorealisVulkanRenderBackend.ShownCamera( scene ) );
+	}
+
+	/// <summary>
+	/// At equal priority the main camera draws last, wherever it is in the hierarchy.
+	/// </summary>
+	[TestMethod]
+	public void MainCameraDrawsOverEqualPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var main = scene.CreateObject().Components.Create<CameraComponent>();
+		var other = scene.CreateObject().Components.Create<CameraComponent>();
+		other.IsMainCamera = false;
+
+		var drawn = new System.Collections.Generic.List<CameraComponent>();
+		scene.ExtractRender( drawn );
+
+		CollectionAssert.AreEqual( new[] { other, main }, drawn );
+	}
+}

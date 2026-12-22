@@ -304,6 +304,13 @@ GameCard
 		white-space: nowrap;
 	}
 
+	.by.link:hover
+	{
+		color: $platform-text;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
 	@include platform-verified( 13px );
 }
 

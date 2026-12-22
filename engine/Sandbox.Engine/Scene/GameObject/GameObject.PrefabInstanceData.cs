@@ -249,6 +249,38 @@ internal class PrefabInstanceData
 
 	private void RefreshPatch( Json.DiffSource source )
 	{
+		_patch = CalculatePatch( source );
+		_partialPatchSource = null;
+	}
+
+	/// <summary>
+	/// Serializes this instance as a full (outermost) prefab instance without converting it, so a copy can be
+	/// loaded outside of its outer prefab instance, e.g. when pasted from the editor clipboard.
+	/// A nested instance has no stored patch or mappings of its own, so they are calculated here.
+	/// Falls back to plain GameObjects if the prefab is missing.
+	/// </summary>
+	internal JsonObject SerializeAsFullInstance()
+	{
+		var prefabFile = ResourceLibrary.Get<PrefabFile>( PrefabSource );
+		if ( prefabFile is null || prefabFile.IsPromise || prefabFile.RootObject is null )
+			return _instanceRoot.SerializeStandard( new SerializeOptions { BreakPrefabInstances = true } );
+
+		var prefabScene = (PrefabCacheScene)GetPrefab( PrefabSource );
+		Assert.IsValid( prefabScene );
+
+		var patch = CalculatePatch( prefabScene.DiffSource, detached: true );
+
+		var json = new JsonObject();
+		json[GameObject.JsonKeys.Id] = _instanceRoot.Id;
+		json[GameObject.JsonKeys.Version] = GameObject.GameObjectVersion;
+		json[GameObject.JsonKeys.PrefabInstanceSource] = Json.ToNode( PrefabSource );
+		json[GameObject.JsonKeys.PrefabInstancePatch] = Json.ToNode( patch );
+		json[GameObject.JsonKeys.PrefabIdToInstanceId] = Json.ToNode( PrefabToInstanceLookup );
+		return json;
+	}
+
+	private Json.Patch CalculatePatch( Json.DiffSource source, bool detached = false )
+	{
 		// Suppress any ambient blob-capture context (e.g. from an in-progress resource save higher
 		// up the call stack). The resulting patch is cached and reapplied long after that context's
 		// lifetime ends, so any embedded data (like mesh blobs) must be self-contained, not a
@@ -257,10 +289,13 @@ internal class PrefabInstanceData
 
 		var instanceData = _instanceRoot.SerializeStandard( _serializeOptions );
 
+		// A nested root marks itself with its nested source, which isn't part of the prefab's data
+		if ( detached )
+			instanceData.Remove( GameObject.JsonKeys.EditorPrefabInstanceNestedSource );
+
 		RemapInstanceIdsToPrefabIds( ref instanceData );
 
-		_patch = source.CalculateDifferences( instanceData );
-		_partialPatchSource = null;
+		return source.CalculateDifferences( instanceData );
 	}
 
 	/// <summary>

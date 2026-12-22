@@ -87,6 +87,12 @@ public sealed unsafe partial class Device
 	/// </summary>
 	internal static bool UsesBufferMarkers( uint vendorId ) => vendorId == 0x1002;
 
+	/// <summary>
+	/// Whether a device of this vendor writes progress markers with VK_NV_device_diagnostic_checkpoints. Only NVIDIA's own drivers are trusted with it:
+	/// Intel Arc drivers advertise it and fault inside vkCmdSetCheckpointNV.
+	/// </summary>
+	internal static bool UsesCheckpoints( uint vendorId ) => vendorId == 0x10DE;
+
 	void CreateMarkers( bool requested )
 	{
 		var words = bufferMarkers && Vk.vkCmdWriteBufferMarkerAMD != null;

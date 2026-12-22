@@ -41,6 +41,23 @@
 		.bind-label
 		{
 			flex-grow: 1;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.source
+		{
+			flex-shrink: 0;
+			font-size: 18px;
+			padding-left: 8px;
+			border-left: 1px solid $ui-control-border;
+			color: $ui-text-muted;
+			pointer-events: all;
+
+			&:hover { color: $ui-text-strong; }
+			&.hidden { display: none; }
 		}
 	}
 }

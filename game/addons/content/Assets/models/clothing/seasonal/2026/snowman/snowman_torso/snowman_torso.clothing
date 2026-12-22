@@ -1,0 +1,47 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterialGroup": "default",
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": "",
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Snowman Torso 2026",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2026/snowman/snowman_torso/snowman_torso_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest, LeftArm, RightArm, LeftWrist, RightWrist, LeftHand, RightHand",
+  "SlotsOver": "Chest, LeftArm, RightArm, LeftWrist, RightWrist, LeftHand, RightHand",
+  "HideBody": "Chest, Hands",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 446092,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2026/snowman/snowman_torso/snowman_torso.clothing.vtex",
+    "Mode": "Chest",
+    "UsePositionOffset": true,
+    "PositionOffset": "39.5300598,0.389999986,0.229999557"
+  },
+  "__references": [],
+  "__version": 0
+}

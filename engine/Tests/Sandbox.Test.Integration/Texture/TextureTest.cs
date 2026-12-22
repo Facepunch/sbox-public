@@ -389,6 +389,29 @@ public class TextureTest
 	}
 
 	[TestMethod]
+	public void GetPixels3DRefusesToOverrunDestination()
+	{
+		using var texture = Texture.CreateVolume( 8, 8, 4 ).Finish();
+
+		// A destination smaller than the box: nothing scales, so it can't be read
+		Assert.ThrowsException<Exception>( () =>
+		{
+			texture.GetPixels3D( (0, 0, 0, 8, 8, 4), 0, new Color32[8 * 4].AsSpan(), ImageFormat.RGBA8888, (8, 1, 0) );
+		} );
+
+		// An element wider than a slice: four 4-byte slices don't fit in one long
+		Assert.ThrowsException<ArgumentException>( () =>
+		{
+			texture.GetPixels3D( (0, 0, 0, 1, 1, 4), 0, new long[1].AsSpan(), ImageFormat.RGBA8888 );
+		} );
+
+		Assert.ThrowsException<Exception>( () =>
+		{
+			texture.GetPixels3D( (0, 0, 0, 1, 1, 1), -1, new Color32[1].AsSpan(), ImageFormat.RGBA8888 );
+		} );
+	}
+
+	[TestMethod]
 	public void GetPixelsAsyncNegativeDimensions()
 	{
 		var texture = Texture.Create( 128, 128 ).Finish();

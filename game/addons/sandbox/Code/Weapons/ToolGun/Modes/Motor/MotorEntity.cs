@@ -6,6 +6,8 @@
 [Title( "#tool.entity.motorentity" )]
 public sealed class MotorEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Forward.UsesCreator || Reverse.UsesCreator || Toggle.UsesCreator;
+
 	[Property, Range( 0, 1 ), ClientEditable, Title( "#tool.setting.speed" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
 	public float Speed { get; set; } = 0.5f;
 

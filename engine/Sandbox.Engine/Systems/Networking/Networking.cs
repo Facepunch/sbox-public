@@ -143,11 +143,6 @@ public static partial class Networking
 			if ( !IsHost || System is null )
 				return;
 
-			foreach ( var s in System.Sockets )
-			{
-				s.SetMapName( value );
-			}
-
 			var msg = new MapNameMsg { Name = value };
 			System.Broadcast( msg, Connection.ChannelState.Welcome );
 		}
@@ -208,16 +203,38 @@ public static partial class Networking
 	internal static float InterpolationTimeOverride { get; set; }
 
 	/// <summary>
-	/// Interpolation reads this far back. Snapshot times are shifted so each sender's updates show after its own delay,
-	/// see <see cref="Sandbox.Network.DeltaSnapshotSystem.ConnectionData.ToLocalTime"/>.
+	/// Interpolation reads this far back. <see cref="SnapshotClock"/> shifts sample times
+	/// to apply each sender's frame and fixed-step delays.
 	/// </summary>
-	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / UpdateRate;
+
+	/// <summary>
+	/// How many times a second the host sends snapshots and clients send their ticks. Set on the server, clients use the host's.
+	/// </summary>
+	[ConVar( "net_update_rate", ConVarFlags.Replicated | ConVarFlags.Protected, Min = 1, Max = 500, Help = "Network updates per second, set by the host and used by every client" )]
+	internal static float UpdateRateVar { get; set; } = DefaultUpdateRate;
+
+	internal const float DefaultUpdateRate = 30;
+
+	/// <summary>
+	/// <see cref="UpdateRateVar"/> as of this frame. A client's read goes through the replicated table, too slow for every
+	/// object, so it's read once a frame by <see cref="RefreshUpdateRate"/>.
+	/// </summary>
+	internal static float UpdateRate { get; private set; } = DefaultUpdateRate;
+
+	internal static void RefreshUpdateRate() => UpdateRate = UpdateRateVar.Clamp( 1, 500 );
 
 	[ConVar( "net_fakepacketloss", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate packet loss in %" )]
 	internal static int FakePacketLoss { get; set; } = 0;
 
 	[ConVar( "net_fakelag", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate latency in ms" )]
 	internal static int FakeLag { get; set; } = 0;
+
+	[ConVar( "net_send_rate", ConVarFlags.Protected, Help = "Default Steam send rate per connection in KiB/s." )]
+	internal static int SendRate { get; set; } = 5120;
+
+	[ConVar( "net_send_rate_sdr", ConVarFlags.Protected, Help = "Maximum send rate in KiB/s for Steam sockets using Steam Datagram Relay." )]
+	internal static int SendRateSdr { get; set; } = 1024;
 
 	[ConVar( "net_query_port", ConVarFlags.Protected )]
 	internal static int QueryPort { get; set; } = 27016;
@@ -231,6 +248,9 @@ public static partial class Networking
 	[ConVar( "port", ConVarFlags.Protected )]
 	internal static int Port { get; set; } = 27015;
 
+	[ConVar( "maxplayers", ConVarFlags.Protected, Min = 0, Help = "Player limit when starting a dedicated server. 0 uses the game's setting." )]
+	internal static int MaxPlayersOverride { get; set; }
+
 	[ConCmd( "kick", ConVarFlags.Protected | ConVarFlags.Admin )]
 	private static void Kick( string id, string reason = "" )
 	{
@@ -240,15 +260,45 @@ public static partial class Networking
 			return;
 		}
 
-		var connection = Connection.All.FirstOrDefault( c => c.SteamId.ToString() == id || c.DisplayName.Contains( id ) );
+		if ( string.IsNullOrWhiteSpace( id ) )
+		{
+			Log.Warning( "Usage: kick <steam id or name> [reason]" );
+			return;
+		}
 
-		if ( connection is null )
+		var players = Connection.All.Where( c => c != Connection.Local );
+		var matches = FindKickTargets( players, id, c => c.SteamId.ToString(), c => c.DisplayName );
+
+		if ( matches.Count == 0 )
 		{
 			Log.Warning( "Unable to find a matching connection with that Steam Id or Display Name!" );
 			return;
 		}
 
-		connection.Kick( reason );
+		if ( matches.Count > 1 )
+		{
+			Log.Warning( $"\"{id}\" matches {matches.Count} players, kick one by Steam Id: {string.Join( ", ", matches.Select( c => $"{c.DisplayName} ({c.SteamId})" ) )}" );
+			return;
+		}
+
+		matches[0].Kick( reason );
+	}
+
+	/// <summary>
+	/// Who <c>kick</c> means by <paramref name="id"/>: a Steam Id, else a whole name, else part of a name
+	/// (names ignore case). More than one result means it's ambiguous.
+	/// </summary>
+	internal static List<T> FindKickTargets<T>( IEnumerable<T> candidates, string id, Func<T, string> steamId, Func<T, string> name )
+	{
+		var list = candidates.ToList();
+
+		var bySteamId = list.Where( c => steamId( c ) == id ).ToList();
+		if ( bySteamId.Count > 0 ) return bySteamId;
+
+		var byName = list.Where( c => string.Equals( name( c ), id, StringComparison.OrdinalIgnoreCase ) ).ToList();
+		if ( byName.Count > 0 ) return byName;
+
+		return list.Where( c => name( c )?.Contains( id, StringComparison.OrdinalIgnoreCase ) == true ).ToList();
 	}
 
 	/// <summary>
@@ -323,6 +373,7 @@ public static partial class Networking
 		{
 			Log.Info( "Bootstrap Networking..." );
 			_appliedNetworkConditions = null;
+			_appliedSendRate = null;
 		}
 	}
 
@@ -362,6 +413,18 @@ public static partial class Networking
 		var conditions = (FakeLag, FakePacketLoss);
 		if ( _appliedNetworkConditions != conditions && SteamNative.NetworkingUtils.SetSimulatedNetworkConditions( FakeLag, FakePacketLoss ) )
 			_appliedNetworkConditions = conditions;
+	}
+
+	private static int? _appliedSendRate;
+
+	internal static int SendRateBytes => Math.Clamp( SendRate, 64, 1024 * 1024 ) * 1024;
+	internal static int SendRateSdrBytes => Math.Min( SendRateBytes, Math.Clamp( SendRateSdr, 64, 1024 * 1024 ) * 1024 );
+
+	private static void UpdateSendRate()
+	{
+		var rate = SendRateBytes;
+		if ( _appliedSendRate != rate && SteamNative.NetworkingUtils.SetSendRate( rate ) )
+			_appliedSendRate = rate;
 	}
 
 	/// <summary>
@@ -409,6 +472,7 @@ public static partial class Networking
 	internal static void PreFrameTick()
 	{
 		UpdateFakeLag();
+		UpdateSendRate();
 
 		try
 		{
@@ -450,8 +514,7 @@ public static partial class Networking
 	/// </summary>
 	public static async Task<bool> JoinBestLobby( string ident )
 	{
-		// get all lobbies
-		var lobbies = await QueryLobbies( ident );
+		var lobbies = await QueryPublicLobbies( ident );
 
 		//
 		// try to join most populated with the fewest historic hosts
@@ -554,6 +617,9 @@ public static partial class Networking
 
 	static async Task<bool> CreateDedicatedServer( LobbyConfig config, CancellationToken token = default )
 	{
+		if ( MaxPlayersOverride > 0 )
+			config.MaxPlayers = MaxPlayersOverride;
+
 		lock ( NetworkThreadLock )
 		{
 			var net = new NetworkSystem( "server", Engine.IGameInstanceDll.Current.TypeLibrary )
@@ -645,7 +711,10 @@ public static partial class Networking
 		}
 
 		if ( token.IsCancellationRequested )
+		{
+			socket.Dispose();
 			return false;
+		}
 
 		net.AddSocket( socket );
 		AddLocalListenSocket( net );

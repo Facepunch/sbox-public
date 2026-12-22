@@ -266,7 +266,7 @@ public class CompiledModelAnimationBoundsTests
 			actor.CurrentSequence.TimeNormalized = 1;
 			actor.Update( 0 );
 
-			Assert.AreEqual( 8f, actor.GetBoneWorldTransform( "arm" ).Position.y, 0.01f );
+			Assert.AreEqual( 8f, actor.GetBoneWorldTransform( (StringToken)"arm" ).Position.y, 0.01f );
 		}
 		finally
 		{
@@ -450,7 +450,7 @@ public class CompiledModelAnimationBoundsTests
 			actor.CurrentSequence.TimeNormalized = 1;
 			actor.Update( 0 );
 
-			Assert.AreEqual( 8f, actor.GetBoneWorldTransform( "arm" ).Position.y, 0.01f );
+			Assert.AreEqual( 8f, actor.GetBoneWorldTransform( (StringToken)"arm" ).Position.y, 0.01f );
 		}
 		finally
 		{

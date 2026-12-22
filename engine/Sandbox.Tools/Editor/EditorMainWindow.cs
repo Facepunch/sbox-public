@@ -36,7 +36,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			return true;
 
 		// Check the editor scenes for one with unsaved changes
-		if ( GetUnsavedScenes().Any() || GetUnsavedResources().Any() )
+		if ( GetUnsavedScenes().Any() || GetUnsavedResources().Any() || MaterialSession.Unsaved.Count > 0 )
 		{
 			ShowCloseDialog();
 			return false;
@@ -91,6 +91,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		};
 		var saveableScenes = GetUnsavedScenes();
 		var saveableResources = GetUnsavedResources();
+		var saveableMaterials = MaterialSession.Unsaved;
 		popup.FixedWidth = 512;
 		popup.WindowTitle = "Unsaved Changes";
 		popup.MessageLabel.Text = $"Do you want to save the changes you made?";
@@ -102,6 +103,10 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		{
 			popup.MessageLabel.Text += $"\n\nResources:\n\n{string.Join( "\n", saveableResources.Select( x => x.ResourceName ) )}";
 		}
+		if ( saveableMaterials.Count > 0 )
+		{
+			popup.MessageLabel.Text += $"\n\nMaterials:\n\n{string.Join( "\n", saveableMaterials.Select( x => x.Asset.RelativePath ) )}";
+		}
 
 		popup.ButtonLayout.Spacing = 4;
 		popup.ButtonLayout.AddStretchCell();
@@ -109,7 +114,12 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		{
 			Clicked = () =>
 			{
-				popup.Decided = true;
+				if ( !MaterialSession.SaveAll() )
+				{
+					popup.MessageLabel.Text = "Some materials could not be saved. Cancel to resolve these errors in the inspector:\n\n"
+						+ string.Join( "\n\n", MaterialSession.Unsaved.Select( x => $"{x.Asset.RelativePath}: {x.Error}" ) );
+					return;
+				}
 
 				// Save all the scenes
 				saveableScenes.ForEach( x => x.Save( false ) );
@@ -120,6 +130,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 					asset.Compile( false );
 				} );
 
+				popup.Decided = true;
 				popup.Destroy();
 				Destroy();
 
@@ -572,7 +583,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 	{
 		save.Enabled = SceneEditorSession.Active?.HasUnsavedChanges ?? false;
 		saveAs.Enabled = SceneEditorSession.Active is { IsMounted: false };
-		saveAll.Enabled = SceneEditorSession.All.Any();
+		saveAll.Enabled = SceneEditorSession.All.Any() || MaterialSession.Unsaved.Count > 0;
 		discard.Enabled = SceneEditorSession.Active?.HasUnsavedChanges ?? false;
 	}
 

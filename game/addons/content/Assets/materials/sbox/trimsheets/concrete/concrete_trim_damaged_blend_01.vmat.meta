@@ -1,11 +1,12 @@
 {
   "guid": "02080108-0000-0000-70ea-ae0efc000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Concrete Trim Damaged Blend 01",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "concrete_trim_damaged_blend_01",
       "Schema": 0,
       "IncludeSourceFiles": true,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/trimsheets/concrete/concrete_trim_damaged_blend_01.vmat"
       }
     },
     "HammerAutoPackageReferences": null

@@ -44,6 +44,10 @@ public class LinkedGameObjectBuilder
 	{
 		if ( !source.IsValid() ) return;
 
+		// A joint to the map lands on a map mesh or terrain, which usually sits under an untagged
+		// root - taking that root would pull in the whole map.
+		if ( ToolMode.IsWorldObject( source ) ) return;
+
 		//
 		// we're only interested in root objects
 		//

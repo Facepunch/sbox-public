@@ -5,6 +5,8 @@
 		<RuntimeHostConfigurationOption Include="System.Globalization.AppLocalIcu" Value="72.1.0.3" />
 	</ItemGroup>
 
+	<Import Project="GameDotNet.targets" />
+
 	<PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
 		<NoWarn>$(NoWarn);IL3000</NoWarn>
 		<_SuppressSingleFileAnalysisWarnings>true</_SuppressSingleFileAnalysisWarnings>
@@ -13,8 +15,8 @@
 	<!-- The engine remains in game/bin/managed. A framework-dependent launcher bundle carries
 	     only itself and its runtime config, avoiding loose files without embedding .NET or engine code.
 
-	     AppHostForPublishIntermediatePath is the host when AppHostRelativeDotNet is set, which the
-	     Linux build does so the launchers find game/bin/dotnet. It has to survive the filter or the
+	     AppHostForPublishIntermediatePath is the host when AppHostRelativeDotNet is set, which GameDotNet.targets
+	     does so the launchers find game/bin/dotnet. It has to survive the filter or the
 	     bundler is handed no host and fails with "Must specify the host binary". -->
 	<Target Name="FilterLauncherSingleFilePublish"
 		AfterTargets="ComputeResolvedFilesToPublishList;_ComputeFilesToBundle"
@@ -25,6 +27,19 @@
 				Exclude="@(LauncherRuntimeAsset);@(IntermediateAssembly);$(ProjectRuntimeConfigFilePath);$(AppHostIntermediatePath);$(SingleFileHostIntermediatePath);$(AppHostForPublishIntermediatePath)" />
 			<ResolvedFileToPublish Remove="@(LauncherExternalAsset)" />
 			<FilesToBundle Remove="@(LauncherExternalAsset)" />
+		</ItemGroup>
+	</Target>
+
+	<!-- .NET 11 leaves extensionless files out of the bundle unless they're key outputs. The SDK marks the
+	     build apphost as one but not AppHostForPublishIntermediatePath, so on Linux the bundler gets no host
+	     and fails with "Must specify exactly one entry for the host binary". -->
+	<Target Name="MarkLauncherPublishAppHost"
+		AfterTargets="ComputeResolvedFilesToPublishList"
+		Condition="'$(PublishSingleFile)' == 'true' and '$(AppHostForPublishIntermediatePath)' != ''">
+		<ItemGroup>
+			<ResolvedFileToPublish Condition="'%(Identity)' == '$(AppHostForPublishIntermediatePath)'">
+				<IsKeyOutput>true</IsKeyOutput>
+			</ResolvedFileToPublish>
 		</ItemGroup>
 	</Target>
 </Project>

@@ -9,6 +9,10 @@ public sealed class MultiChannelBuffer : IDisposable
 	internal CAudioMixDeviceBuffers _native;
 	internal PerChannel<MixBuffer> _buffers;
 
+	// Freed by the finalizer: each channel's MixBuffer keeps this alive while a span over it may be in use
+	readonly CAudioMixDeviceBuffers _owned;
+	const int nativeBytes = 8 * 512 * sizeof( float );
+
 	/// <summary>
 	/// How many channels do we have
 	/// </summary>
@@ -19,21 +23,25 @@ public sealed class MultiChannelBuffer : IDisposable
 		Assert.True( channelCount > 0 );
 		Assert.True( channelCount <= 8 );
 
-		_native = CAudioMixDeviceBuffers.Create( channelCount );
+		_native = _owned = CAudioMixDeviceBuffers.Create( channelCount );
 		ChannelCount = channelCount;
+		GC.AddMemoryPressure( nativeBytes );
 
 		for ( int i = 0; i < ChannelCount; i++ )
 		{
 #pragma warning disable CA2000 // Dispose objects before losing scope
 			// Dispose is handled in Dispose()
-			_buffers.Set( new AudioChannel( i ), new MixBuffer( _native.GetBuffer( i ) ) );
+			_buffers.Set( new AudioChannel( i ), new MixBuffer( _native.GetBuffer( i ), this ) );
 #pragma warning restore CA2000 // Dispose objects before losing scope
 		}
 	}
 
 	~MultiChannelBuffer()
 	{
-		Dispose();
+		if ( _owned.IsNull ) return;
+
+		_owned.Destroy();
+		GC.RemoveMemoryPressure( nativeBytes );
 	}
 
 	/// <summary>
@@ -44,14 +52,11 @@ public sealed class MultiChannelBuffer : IDisposable
 		if ( _native.IsNull )
 			return;
 
-		GC.SuppressFinalize( this );
-
 		for ( int i = 0; i < ChannelCount; i++ )
 		{
 			_buffers.Get( new AudioChannel( i ) ).ClearPointer();
 		}
 
-		_native.Destroy();
 		_native = default;
 	}
 
@@ -131,6 +136,19 @@ public sealed class MultiChannelBuffer : IDisposable
 		for ( int i = 0; i < ChannelCount; i++ )
 		{
 			_buffers.Get( new AudioChannel( i ) ).Scale( volume );
+		}
+	}
+
+	/// <summary>
+	/// Scale by a gain going in a straight line from <paramref name="from"/> to <paramref name="to"/> over the buffer.
+	/// </summary>
+	internal void Ramp( float from, float to )
+	{
+		for ( int i = 0; i < ChannelCount; i++ )
+		{
+			var span = _buffers.Get( new AudioChannel( i ) ).Buffer;
+			var step = (to - from) / span.Length;
+			for ( int s = 0; s < span.Length; s++ ) span[s] *= from + step * (s + 1);
 		}
 	}
 

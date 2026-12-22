@@ -1,5 +1,5 @@
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using Borealis.Slang;
 using System.Globalization;
 using System.IO;
@@ -136,7 +136,7 @@ public partial class SurfaceDeclarationsTests
 		for ( int shader = 0; shader < 3; shader++ )
 		{
 			text.Append( "== rules " ).Append( shader ).Append( '\n' );
-			foreach ( var rule in FeatureRules.Read( module, shader ).Rules ) text.Append( "  " ).Append( Canonical( rule.Text ) ).Append( '\n' );
+			foreach ( var rule in FeatureRuleCompiler.Read( module, shader ).Rules ) text.Append( "  " ).Append( Canonical( rule.Text ) ).Append( '\n' );
 		}
 
 		var features = new List<(string Name, int Min, int Max)>();

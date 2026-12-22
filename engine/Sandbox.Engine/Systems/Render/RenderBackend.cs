@@ -10,7 +10,7 @@ namespace Sandbox;
 /// uploads and readbacks go to <see cref="Default"/>: Borealis.Vulkan's (<c>BorealisVulkanRenderBackend</c>), or none
 /// (<see cref="HeadlessRenderBackend"/>). Callers validate their arguments before they get here, so a backend only lowers the call.
 /// </summary>
-internal abstract class RenderBackend
+internal abstract class RenderBackend : IBufferDevice
 {
 	/// <summary>
 	/// The process's device: a Borealis.Vulkan device's (<see cref="Graphics.Initialize"/>), or none in a process that doesn't draw
@@ -76,6 +76,9 @@ internal abstract class RenderBackend
 	/// <summary>Forget what this device holds for an engine texture or buffer that's being disposed.</summary>
 	public virtual void Release( object resource ) { }
 
+	/// <summary>A compiled texture file was written over: forget what this device loaded from it, so the next load reads the new one.</summary>
+	public virtual void ForgetFile( string path ) { }
+
 	/// <summary>
 	/// A texture is drawn this frame at <paramref name="requiredMipSize"/> texels (<see cref="Texture.MarkUsed"/>): a device
 	/// that streams textures keeps the mips that cover it. Any thread.
@@ -89,11 +92,34 @@ internal abstract class RenderBackend
 	/// </summary>
 	public abstract bool ReadPixels( Texture texture, NativeRect source, int slice, int mip, NativeRect destination, IntPtr data, ImageFormat format, int stride );
 
+	/// <summary>
+	/// Read a box of one mip of a volume texture, as this device holds it, into <paramref name="data"/> as
+	/// <paramref name="format"/>: a slice after another, each <paramref name="destination"/> texels. Waits for the GPU.
+	/// False when it can't. A device that copies a whole volume to read a slice should read the box in one copy.
+	/// </summary>
+	public virtual bool ReadPixels3D( Texture texture, (int X, int Y, int Z, int Width, int Height, int Depth) source, int mip, (int Width, int Height) destination, IntPtr data, ImageFormat format )
+	{
+		var sliceBytes = (long)TextureDataSize.GetBytes( destination.Width, destination.Height, 1, 1, format );
+		if ( sliceBytes <= 0 ) return false;
+
+		for ( int z = 0; z < source.Depth; z++ )
+		{
+			var from = new NativeRect { x = source.X, y = source.Y, w = source.Width, h = source.Height };
+			var to = new NativeRect { x = 0, y = 0, w = destination.Width, h = destination.Height };
+			if ( !ReadPixels( texture, from, source.Z + z, mip, to, data + (nint)(sliceBytes * z), format, 0 ) ) return false;
+		}
+
+		return true;
+	}
+
 	/// <summary>Copy a rectangle from one mip's bytes, converting a block-rounded mip only when necessary.</summary>
 	protected static unsafe bool CopyPixels( ReadOnlySpan<byte> bytes, ImageFormat stored, bool compressed, int width, int height,
 		NativeRect source, NativeRect destination, IntPtr data, ImageFormat format, int pixel, int stride )
 	{
 		if ( source.x < 0 || source.y < 0 || source.x + source.w > width || source.y + source.h > height ) return false;
+
+		// A block-compressed destination has no size per texel, the row copy below would run past the caller's buffer
+		if ( TextureDataSize.GetBytes( 4, 4, 1, 1, format ) != 16 * pixel ) return false;
 
 		int decodedWidth = compressed ? (width + 3) & ~3 : width;
 		byte[] converted = null, decoded = null;
@@ -107,6 +133,28 @@ internal abstract class RenderBackend
 				{
 					decoded = ArrayPool<byte>.Shared.Rent( decodedWidth * decodedHeight * 4 );
 					DecodeRedGreenBlocks( bytes, stored == ImageFormat.ATI2N, decodedWidth, decodedHeight, decoded );
+					bytes = decoded;
+					stored = ImageFormat.RGBA8888;
+				}
+
+				// BC2 and BC3 store identical colour blocks. The image loader handles BC3, so
+				// decode the colour that way and replace its alpha with BC2's explicit nibbles.
+				if ( stored == ImageFormat.DXT3 )
+				{
+					decoded = ArrayPool<byte>.Shared.Rent( decodedWidth * decodedHeight * 4 );
+					fixed ( byte* src = bytes )
+					fixed ( byte* dst = decoded )
+					{
+						if ( !ImageLoader.ConvertImageFormat( (IntPtr)src, ImageFormat.DXT5, (IntPtr)dst, ImageFormat.RGBA8888, decodedWidth, decodedHeight, 0, decodedWidth * 4 ) ) return false;
+					}
+
+					for ( int y = 0; y < decodedHeight; y++ )
+						for ( int x = 0; x < decodedWidth; x++ )
+						{
+							int block = ((y / 4) * (decodedWidth / 4) + x / 4) * 16;
+							int alpha = bytes[block + (y % 4) * 2 + (x % 4) / 2] >> ((x % 2) * 4);
+							decoded[(y * decodedWidth + x) * 4 + 3] = (byte)((alpha & 15) * 17);
+						}
 					bytes = decoded;
 					stored = ImageFormat.RGBA8888;
 				}
@@ -200,6 +248,9 @@ internal abstract class RenderBackend
 
 	/// <summary>Where this device's sheet cache places sprite sheets (<see cref="SheetData"/>).</summary>
 	protected readonly SheetCache Sheets = new();
+
+	/// <summary>The generation of the placements returned by <see cref="SheetData"/>.</summary>
+	public int SheetGeneration => Sheets.Generation;
 
 	/// <summary>
 	/// <paramref name="texture"/>'s sheet data (<see cref="Texture.SequenceData"/>): where its sheet is in this device's sheet
@@ -424,7 +475,7 @@ internal abstract class RenderBackend
 	public abstract void SetBufferData( GpuBuffer buffer, IntPtr data, int size, int offset );
 
 	/// <summary>Read bytes from a buffer once the GPU has written them.</summary>
-	public abstract void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size );
+	public abstract void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size );
 
 	/// <summary>Copy bytes from one buffer to another.</summary>
 	public abstract void CopyBuffer( GpuBuffer source, GpuBuffer destination, uint sourceOffset, uint destinationOffset, uint size );

@@ -19,6 +19,24 @@ public static unsafe class Meshopt
 	static readonly delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int > decodeIndexBuffer =
 		(delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int >)MeshoptLibrary.Export( "meshopt_decodeIndexBuffer" );
 
+	static readonly delegate* unmanaged< nuint, nuint, nuint > vertexBufferBound =
+		(delegate* unmanaged< nuint, nuint, nuint >)MeshoptLibrary.Export( "meshopt_encodeVertexBufferBound" );
+	static readonly delegate* unmanaged< nuint, nuint, nuint > indexBufferBound =
+		(delegate* unmanaged< nuint, nuint, nuint >)MeshoptLibrary.Export( "meshopt_encodeIndexBufferBound" );
+
+	internal static long EncodedBound( int count, int stride, bool index )
+	{
+		if ( count < 0 ) throw new InvalidDataException( "Negative meshopt element count" );
+		if ( index )
+		{
+			if ( stride is not (2 or 4) || count % 3 != 0 ) throw new InvalidDataException( "Invalid meshopt index layout" );
+			// The descriptor has no vertex count. Allow the full index range of the declared width.
+			return (long)indexBufferBound( (nuint)count, stride == 2 ? 65536u : uint.MaxValue );
+		}
+		if ( stride <= 0 || stride > 256 || stride % 4 != 0 ) throw new InvalidDataException( "Invalid meshopt vertex layout" );
+		return (long)vertexBufferBound( (nuint)count, (nuint)stride );
+	}
+
 	static readonly nint ZoneVertices = Marshal.StringToCoTaskMemUTF8( "Meshopt Decode Vertices" );
 	static readonly nint ZoneIndices = Marshal.StringToCoTaskMemUTF8( "Meshopt Decode Indices" );
 

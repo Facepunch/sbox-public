@@ -103,8 +103,7 @@ public sealed partial class PlayerController : Component, IScenePhysicsEvents, C
 
 	internal Vector3 WithoutVertical( Vector3 value )
 	{
-		var up = UpDirection;
-		return value - up * value.Dot( up );
+		return Vector3.VectorPlaneProject( value, UpDirection );
 	}
 
 	internal Vector3 WithVertical( Vector3 value, float vertical )

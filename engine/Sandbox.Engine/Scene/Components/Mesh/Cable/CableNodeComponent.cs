@@ -16,7 +16,7 @@ public sealed class CableNodeComponent : Component, Component.ExecuteInEditor
 		set
 		{
 			var clamped = Math.Clamp( value, 0.1f, 128.0f );
-			if ( MathF.Abs( _radiusScale - clamped ) < 0.0001f )
+			if ( _radiusScale.AlmostEqual( clamped ) )
 				return;
 
 			_radiusScale = clamped;
@@ -31,7 +31,7 @@ public sealed class CableNodeComponent : Component, Component.ExecuteInEditor
 		set
 		{
 			var clamped = Math.Clamp( value, -180.0f, 180.0f );
-			if ( MathF.Abs( _roll - clamped ) < 0.0001f )
+			if ( _roll.AlmostEqual( clamped ) )
 				return;
 
 			_roll = clamped;
@@ -57,8 +57,8 @@ public sealed class CableNodeComponent : Component, Component.ExecuteInEditor
 			return;
 
 		if ( _lastLocalPosition.AlmostEqual( GameObject.LocalPosition ) &&
-			MathF.Abs( _lastRadiusScale - _radiusScale ) < 0.0001f &&
-			MathF.Abs( _lastRoll - _roll ) < 0.0001f )
+			_lastRadiusScale.AlmostEqual( _radiusScale ) &&
+			_lastRoll.AlmostEqual( _roll ) )
 			return;
 
 		_lastLocalPosition = GameObject.LocalPosition;

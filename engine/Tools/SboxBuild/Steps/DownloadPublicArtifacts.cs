@@ -14,7 +14,7 @@ namespace Facepunch.Steps;
 /// <summary>
 /// Downloads public artifacts that match the current repository commit.
 /// </summary>
-/// <param name="nativeBinariesOnly">Restore only native binaries under game/bin.</param>
+/// <param name="nativeBinariesOnly">Restore native binaries, including the NativeAOT desktop launcher.</param>
 /// <param name="shadersOnly">Restore only compiled shaders. Seeds BuildShaders, which recompiles any that don't
 /// match their source, so a manifest from an older commit is fine.</param>
 internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool shadersOnly = false )
@@ -23,6 +23,13 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 	private const int MaxParallelDownloads = 32;
 	private const int MaxDownloadAttempts = 3;
 	private const int MaxManifestLookbackCommits = 128;
+
+	/// <summary>
+	/// How long a download may go without receiving a byte before it's abandoned and retried.
+	/// <see cref="HttpClient.Timeout"/> stops applying once the response headers arrive, so without this
+	/// a connection that stalls mid-body holds its download slot forever.
+	/// </summary>
+	private static readonly TimeSpan ReadStallTimeout = TimeSpan.FromSeconds( 30 );
 
 	/// <summary>
 	/// Size and modification time of every file verified against its manifest hash on the last run.
@@ -129,15 +136,21 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		}
 	}
 
-	/// <summary>
-	/// Whether this run restores the artifact at <paramref name="artifactPath"/> (forward slashes).
-	/// </summary>
+	private static bool IsLauncher( string path ) => path is "game/sbox-launcher" or "game/sbox-launcher.exe";
+
+	private static void SetLauncherExecutable( string artifactPath, string destination )
+	{
+		if ( OperatingSystem.IsLinux() && artifactPath == "game/sbox-launcher" && File.Exists( destination ) )
+			File.SetUnixFileMode( destination, File.GetUnixFileMode( destination ) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute );
+	}
+
+	/// <summary>Whether this run restores the artifact at <paramref name="artifactPath"/> (forward slashes).</summary>
 	private bool IsWanted( string artifactPath )
 	{
 		if ( !nativeBinariesOnly && !shadersOnly )
 			return true;
 
-		return (nativeBinariesOnly && artifactPath.StartsWith( "game/bin/", StringComparison.OrdinalIgnoreCase ))
+		return (nativeBinariesOnly && (artifactPath.StartsWith( "game/bin/", StringComparison.OrdinalIgnoreCase ) || IsLauncher( artifactPath )))
 			|| (shadersOnly && artifactPath.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) && HasSource( artifactPath ));
 	}
 
@@ -187,6 +200,8 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			{
 				var artifactPath = entry.Path.Replace( '\\', '/' );
 				if ( otherPlatformPrefixes.Any( prefix => artifactPath.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) )
+					|| (artifactPath == "game/sbox-launcher.exe" && !OperatingSystem.IsWindows())
+					|| (artifactPath == "game/sbox-launcher" && !OperatingSystem.IsLinux())
 					|| !isWanted( artifactPath ) )
 				{
 					// Not this run's concern; keep whatever an earlier full run verified.
@@ -200,6 +215,8 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 				var destination = Path.GetFullPath( Path.Combine( repoRoot, relative ) );
 				if ( Path.IsPathRooted( relative ) || relative.Contains( ':' ) || !destination.StartsWith( rootPrefix, pathComparison ) )
 					throw new InvalidOperationException( $"Artifact path is outside the repository: '{entry.Path}'." );
+
+				SetLauncherExecutable( artifactPath, destination );
 
 				if ( knownState.TryGetValue( entry.Path, out var known ) && IsUnchanged( destination, known, entry ) )
 				{
@@ -283,6 +300,7 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		{
 			if ( DownloadArtifact( httpClient, BaseUrl, item.Entry, item.Destination, progress ) )
 			{
+				SetLauncherExecutable( item.Entry.Path, item.Destination );
 				newState[item.Entry.Path] = Snapshot( item.Entry, item.Destination );
 				Interlocked.Increment( ref progress.Verified );
 			}
@@ -507,8 +525,9 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			using ( var fileStream = File.Open( temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None ) )
 			{
 				var buffer = new byte[81920];
+				using var stall = new CancellationTokenSource();
 				int read;
-				while ( (read = downloadStream.Read( buffer, 0, buffer.Length )) > 0 )
+				while ( (read = ReadWithStallTimeout( downloadStream, buffer, stall, hash )) > 0 )
 				{
 					onBytes( read );
 					fileStream.Write( buffer, 0, read );
@@ -530,6 +549,23 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		finally
 		{
 			DeleteIfExists( temporary, message => progress.Messages.Enqueue( (true, message) ) );
+		}
+	}
+
+	/// <summary>
+	/// Reads the next chunk, failing with a <see cref="TimeoutException"/> if nothing arrives within <see cref="ReadStallTimeout"/>.
+	/// The same <paramref name="stall"/> source is rearmed for every read of a download, so the window restarts with each chunk.
+	/// </summary>
+	private static int ReadWithStallTimeout( Stream stream, byte[] buffer, CancellationTokenSource stall, string hash )
+	{
+		stall.CancelAfter( ReadStallTimeout );
+		try
+		{
+			return stream.ReadAsync( buffer, stall.Token ).AsTask().GetAwaiter().GetResult();
+		}
+		catch ( OperationCanceledException ) when ( stall.IsCancellationRequested )
+		{
+			throw new TimeoutException( $"No data received for {ReadStallTimeout.TotalSeconds:0}s while downloading artifact {hash}." );
 		}
 	}
 

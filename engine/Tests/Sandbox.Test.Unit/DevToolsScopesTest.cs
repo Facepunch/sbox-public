@@ -32,6 +32,92 @@ public class DevToolsScopesTest
 	}
 
 	/// <summary>
+	/// A scope opened inside another of the same timing, directly or through another category, adds nothing of its own:
+	/// the outer one already covers that time. A network spawn that spawns its children nests like this.
+	/// </summary>
+	[TestMethod]
+	public void NestedScopesOfOneTimingCountOnce()
+	{
+		var timing = PerformanceStats.Timings.Get( $"DevToolsScopesTest nested {Guid.NewGuid()}" );
+		var other = PerformanceStats.Timings.Get( $"DevToolsScopesTest between {Guid.NewGuid()}" );
+
+		static void Spin( double ms )
+		{
+			var sw = System.Diagnostics.Stopwatch.StartNew();
+			while ( sw.Elapsed.TotalMilliseconds < ms ) { }
+		}
+
+		// Warm the scope path so the wall clock below is the spins, not the first call
+		using ( other.Scope() ) { }
+
+		var wall = System.Diagnostics.Stopwatch.StartNew();
+		using ( timing.Scope() )
+		{
+			Spin( 3 );
+			using ( timing.Scope() ) Spin( 3 );
+			using ( other.Scope() )
+			using ( timing.Scope() )
+				Spin( 3 );
+		}
+		var wallMs = wall.Elapsed.TotalMilliseconds;
+
+		Assert.AreEqual( 3, timing.CurrentCalls );
+		// GC pauses are taken off the counted time but not the spins, so allow for one
+		Assert.IsTrue( timing.CurrentMs >= 6, $"{timing.CurrentMs} ms" );
+		Assert.IsTrue( timing.CurrentMs <= wallMs + 0.01, $"{timing.CurrentMs} ms counted in {wallMs} ms" );
+
+		// Closed again: the next top-level scope counts
+		var before = timing.CurrentMs;
+		using ( timing.Scope() ) Spin( 1 );
+		Assert.IsTrue( timing.CurrentMs - before > 0 );
+	}
+
+	/// <summary>
+	/// A scope never closed inside another of the same timing stops counting as open once the outer one closes, so the
+	/// timing's later scopes still count.
+	/// </summary>
+	[TestMethod]
+	public void LeakedNestedScopeDoesNotHideLaterTime()
+	{
+		var timing = PerformanceStats.Timings.Get( $"DevToolsScopesTest leaked {Guid.NewGuid()}" );
+
+		using ( timing.Scope() )
+		{
+			_ = timing.Scope(); // never disposed
+		}
+
+		var before = timing.CurrentMs;
+		using ( timing.Scope() )
+		{
+			var sw = System.Diagnostics.Stopwatch.StartNew();
+			while ( sw.Elapsed.TotalMilliseconds < 1 ) { }
+		}
+
+		Assert.IsTrue( timing.CurrentMs - before > 0, "a top-level scope after the leak counts" );
+	}
+
+	/// <summary>
+	/// A top-level scope never closed counts as open only until the frame flips; after that the timing counts again.
+	/// </summary>
+	[TestMethod]
+	public void LeakedScopeIsForgottenAtTheFlip()
+	{
+		var timing = PerformanceStats.Timings.Get( $"DevToolsScopesTest leaked outer {Guid.NewGuid()}" );
+
+		_ = timing.Scope(); // never disposed
+		PerformanceStats.Timings.ForgetOpenScopes(); // what the frame flip does on the main thread
+
+		var before = timing.CurrentMs;
+		using ( timing.Scope() )
+		{
+			var sw = System.Diagnostics.Stopwatch.StartNew();
+			while ( sw.Elapsed.TotalMilliseconds < 1 ) { }
+		}
+
+		Assert.IsTrue( timing.CurrentMs - before > 0, "a scope after the flip counts" );
+	}
+
+	/// <summary>
 	/// The frame ring keeps every scope's time and calls for each frame, including scopes that appear after it started.
 	/// </summary>
 	[TestMethod]

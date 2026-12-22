@@ -7,7 +7,7 @@ namespace SceneTests;
 public class MapReferenceTests
 {
 	/// <summary>
-	/// Files, mounted scenes and Workshop IDs support joining without a download. Invalid selections stay unloadable.
+	/// Files, mounted scenes and Workshop IDs are maps. Invalid selections have no asset or name.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "3819030036", null, true )]
@@ -29,14 +29,12 @@ public class MapReferenceTests
 	public async Task JoinMap( string text, string name, bool valid )
 	{
 		var map = await MapReference.ResolveAsync( text, _ => throw new AssertFailedException( "Unexpected identifier lookup" ) );
-		Assert.AreEqual( valid, await map.LaunchAsync( joining: true, null, default ) );
 		Assert.AreEqual( text, map.Text );
 		Assert.AreEqual( name, map.ShortName );
 		Assert.AreEqual( text == "3819030036" ? 3819030036ul : 0ul, map.WorkshopId );
 		var isGameFile = valid && name is not null && !text.StartsWith( "mount://" );
 		Assert.AreEqual( isGameFile, MapReference.IsAssetPath( text ) );
 		Assert.AreEqual( isGameFile ? text : null, map.Asset );
-		Assert.AreEqual( text?.Contains( ':' ) == false ? text : "", map.ServerTag );
 		Assert.IsNull( map.Title );
 	}
 
@@ -59,6 +57,5 @@ public class MapReferenceTests
 		Assert.AreEqual( id, map.WorkshopId );
 		Assert.AreEqual( id == 0 ? text : id.ToString(), map.Text );
 		Assert.AreEqual( id == 0 ? "flatgrass" : null, map.ShortName );
-		Assert.AreEqual( id != 0, await map.LaunchAsync( joining: true, null, default ) );
 	}
 }

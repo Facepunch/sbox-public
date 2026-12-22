@@ -1,13 +1,19 @@
+using Facepunch.Steps;
+using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
 using System.IO.Compression;
 using System.IO.Hashing;
+using System.Linq;
 using System.Text;
 using System.Threading.Channels;
+using System.Threading.Tasks;
 
 namespace Facepunch;
 
 /// <summary>
-/// Writes a zip with every core compressing files at once. ZipArchive deflates one entry at a
+/// Writes a zip with parallel compression. ZipArchive deflates one entry at a
 /// time, which made zipping the build the slowest part of uploading it. Entries are written
 /// in the order they finish, which zip doesn't care about.
 /// </summary>
@@ -29,6 +35,7 @@ internal static class ParallelZip
 
 	const int ReadBufferSize = 1024 * 1024;
 	const long StoreAbove = 1024L * 1024 * 1024;
+	static readonly ZLibCompressionOptions Compression = new() { CompressionLevel = 3 };
 
 	/// <summary>
 	/// A file that's been compressed and is waiting to be written. <see cref="Compressed"/> is
@@ -38,14 +45,44 @@ internal static class ParallelZip
 
 	record CentralEntry( byte[] Name, ushort Method, uint Crc, long CompressedLength, long Length, long Offset, uint DosTime, uint ExternalAttributes );
 
+	/// <summary>Report complete parts of the append-only archive as soon as another handle can read them.</summary>
+	internal static void CreateInParts( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files,
+		IReadOnlyDictionary<string, string> content, int partSize, Action<int, int> ready, int? maxWorkers = null )
+	{
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero( partSize );
+		var number = 0;
+		long offset = 0;
+		void QueueThrough( long end )
+		{
+			while ( offset < end )
+			{
+				var length = (int)Math.Min( partSize, end - offset );
+				ready( ++number, length );
+				offset += length;
+			}
+		}
+
+		Create( zipPath, files, content: content, maxWorkers: maxWorkers, onEntryWritten: output =>
+		{
+			if ( output.Position - offset < partSize ) return;
+			output.Flush();
+			QueueThrough( output.Position / partSize * partSize );
+		} );
+		// Include the central directory and any final short part only after the archive closes.
+		QueueThrough( new FileInfo( zipPath ).Length );
+	}
+
 	/// <param name="files">Zip entry path and the file on disk for each entry.</param>
 	/// <param name="emptyFolders">Folder entries to add, each ending in a slash.</param>
-	internal static void Create( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, IEnumerable<string> emptyFolders = null )
+	/// <param name="content">Expected hashes of generated files, keyed by absolute path.</param>
+	/// <param name="onEntryWritten">The archive is append-only. A reader can flush and consume completed ranges while compression continues.</param>
+	/// <param name="maxWorkers">Limit compression when sharing the runner with tests.</param>
+	internal static void Create( string zipPath, IReadOnlyCollection<(string EntryPath, string AbsolutePath)> files, IEnumerable<string> emptyFolders = null, IReadOnlyDictionary<string, string> content = null, Action<FileStream> onEntryWritten = null, int? maxWorkers = null )
 	{
-		var workers = Environment.ProcessorCount;
+		var workers = Math.Min( maxWorkers ?? Environment.ProcessorCount, Environment.ProcessorCount );
 		var central = new List<CentralEntry>( files.Count );
 
-		using var output = new FileStream( zipPath, FileMode.Create, FileAccess.Write, FileShare.None, ReadBufferSize );
+		using var output = new FileStream( zipPath, FileMode.Create, FileAccess.Write, onEntryWritten is null ? FileShare.None : FileShare.Read, ReadBufferSize );
 
 		// Bounded, so finished files can't pile up in memory faster than they're written
 		var compressed = Channel.CreateBounded<CompressedFile>( workers );
@@ -59,24 +96,31 @@ internal static class ParallelZip
 			{
 				await Parallel.ForEachAsync( ordered, new ParallelOptions { MaxDegreeOfParallelism = workers }, async ( file, token ) =>
 				{
-					await compressed.Writer.WriteAsync( Compress( file.EntryPath, file.AbsolutePath ), token );
+					await compressed.Writer.WriteAsync( Compress( file.EntryPath, file.AbsolutePath, content?.GetValueOrDefault( file.AbsolutePath ) ), token );
 				} );
 
 				compressed.Writer.Complete();
 			}
 			catch ( Exception e )
 			{
-				compressed.Writer.Complete( e );
+				compressed.Writer.TryComplete( e );
 			}
 		} );
 
-		foreach ( var file in compressed.Reader.ReadAllAsync().ToBlockingEnumerable() )
+		try
 		{
-			central.Add( WriteFile( output, file ) );
+			foreach ( var file in compressed.Reader.ReadAllAsync().ToBlockingEnumerable() )
+			{
+				central.Add( WriteFile( output, file, content?.GetValueOrDefault( file.AbsolutePath ) ) );
+				onEntryWritten?.Invoke( output );
+			}
 		}
-
-		// Surface a compression failure rather than writing a zip that's missing files
-		producer.GetAwaiter().GetResult();
+		finally
+		{
+			// A failed stored-file read must also release producers waiting on the bounded channel.
+			compressed.Writer.TryComplete();
+			producer.GetAwaiter().GetResult();
+		}
 
 		foreach ( var folder in emptyFolders ?? [] )
 		{
@@ -86,28 +130,18 @@ internal static class ParallelZip
 		WriteCentralDirectory( output, central );
 	}
 
-	static CompressedFile Compress( string entryPath, string absolutePath )
+	static CompressedFile Compress( string entryPath, string absolutePath, string expected )
 	{
 		var info = new FileInfo( absolutePath );
 		var crc = new Crc32();
-		var buffer = new byte[ReadBufferSize];
 		long length = 0;
 
 		// Compressed files are held in memory until they're written, which can't go past 2GB.
 		// Nothing in the build is near this, but store anything that big rather than fail.
 		var compressed = info.Length < StoreAbove ? new MemoryStream() : null;
 
-		using ( var input = new FileStream( absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan ) )
-		using ( var deflate = compressed is null ? null : new DeflateStream( compressed, CompressionLevel.Optimal, leaveOpen: true ) )
-		{
-			int read;
-			while ( (read = input.Read( buffer, 0, buffer.Length )) > 0 )
-			{
-				crc.Append( buffer.AsSpan( 0, read ) );
-				deflate?.Write( buffer, 0, read );
-				length += read;
-			}
-		}
+		using ( var deflate = compressed is null ? null : new DeflateStream( compressed, Compression, leaveOpen: true ) )
+			length = ContentManifest.Copy( absolutePath, deflate ?? Stream.Null, expected, crc );
 
 		// Already compressed data gets bigger when deflated, store those
 		if ( compressed is not null && compressed.Length >= length )
@@ -119,7 +153,7 @@ internal static class ParallelZip
 		return new CompressedFile( entryPath, absolutePath, crc.GetCurrentHashAsUInt32(), length, compressed, info.LastWriteTime );
 	}
 
-	static CentralEntry WriteFile( Stream output, CompressedFile file )
+	static CentralEntry WriteFile( Stream output, CompressedFile file, string expected )
 	{
 		var method = file.Compressed is null ? MethodStore : MethodDeflate;
 		var compressedLength = file.Compressed?.Length ?? file.Length;
@@ -137,8 +171,12 @@ internal static class ParallelZip
 		}
 		else
 		{
-			using var input = new FileStream( file.AbsolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, ReadBufferSize, FileOptions.SequentialScan );
-			input.CopyTo( output );
+			// Stored entries read the source twice. Tests may be running between
+			// reads, so verify the bytes we wrote match the ZIP header too.
+			var crc = new Crc32();
+			var written = ContentManifest.Copy( file.AbsolutePath, output, expected, crc );
+			if ( written != file.Length || crc.GetCurrentHashAsUInt32() != file.Crc )
+				throw new InvalidDataException( $"File changed while packaging: {file.EntryPath}" );
 		}
 
 		return entry;

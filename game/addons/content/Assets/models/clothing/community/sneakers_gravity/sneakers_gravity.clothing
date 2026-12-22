@@ -1,0 +1,57 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Sneakers Gravity",
+  "Subtitle": "black and white, ahh classic..",
+  "Category": "Trainers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/sneakers_gravity/sneakers_gravity_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": 0,
+  "HideBody": "Feet",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 1,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": [
+      {
+        "t": 0,
+        "a": 0
+      },
+      {
+        "t": 1,
+        "a": 1
+      }
+    ]
+  },
+  "TintDefault": 1,
+  "SteamItemDefinitionId": 761186,
+  "Icon": {
+    "Path": "models/clothing/community/sneakers_gravity/sneakers_gravity.clothing.vtex",
+    "Mode": "Foot",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

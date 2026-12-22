@@ -7,7 +7,7 @@
 
 @*
     Along the bottom, under every game: game navigation on the left, party and friends in the middle,
-    and weekly drop, avatar, mounts, settings and quit on the right.
+    and avatar, mounts, settings and quit on the right.
 *@
 <root>
 	<div class="inner">
@@ -102,22 +102,12 @@
 		</div>
 
 		<div class="right">
-			@* Your weekly drop - not in a started game: opening one loads its own scene, which would pull you out of it.
-			   A ring for this week's progress once there is some, a pip when there's one waiting. Not while it's being
-			   opened. *@
-			@if ( PlatformRoot.CanDressUp )
+			@* Only there when something's gone wrong - every failure's in its list, rather than a card each *@
+			@if ( PlatformErrors.Count > 0 )
 			{
-				<div class="square rewards @(Root?.RewardsOpen == true ? "open" : "") @(Shelf == PlatformShelf.Unbox ? "disabled" : "")" onclick=@( () => Root?.ToggleSide( PlatformRoot.SidePanel.Rewards ) ) tooltip="@DropTooltip" @ref="DropSquare">
-					@if ( Drop is { Kind: "ready" } or { Kind: "progress", Met: > 0 } )
-					{
-						<div class="ring" style="@RingStyle"></div>
-						<div class="hole"></div>
-					}
-					<i>redeem</i>
-					@if ( Drop.Kind == "ready" )
-					{
-						<div class="pip"></div>
-					}
+				<div class="pill errors @(Root?.ErrorsOpen == true ? "open" : "")" onclick=@( () => Root?.ToggleSide( PlatformRoot.SidePanel.Errors ) ) tooltip="@(PlatformErrors.Count == 1 ? "1 error" : $"{PlatformErrors.Count} errors")" @ref="ErrorsPill">
+					<i>error</i>
+					<label>@PlatformErrors.Count</label>
 				</div>
 			}
 
@@ -125,7 +115,7 @@
 			@if ( PlatformRoot.CanDressUp )
 			{
 				<div class="square @(Shelf == PlatformShelf.Avatar ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Avatar ) ) tooltip="Avatar">
-					<i>checkroom</i>
+					<i>emoji_people</i>
 				</div>
 			}
 
@@ -136,7 +126,7 @@
 			}
 
 			<div class="square system @(Shelf == PlatformShelf.Mounts ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Mounts ) ) tooltip="Mounted games">
-				<i>videogame_asset</i>
+				<i>hive</i>
 			</div>
 
 			<div class="square system @(Root?.SettingsPage is not null ? "open" : "")" onclick=@( () => ModalSystem.Instance?.Settings() ) tooltip="Settings">
@@ -148,6 +138,26 @@
 			</div>
 		</div>
 	</div>
+	@if ( PlatformRoot.CanDressUp && BackendState is { } state )
+	{
+		<div class="backend-status @state @(Shelf == PlatformShelf.Avatar ? "above-avatar" : "")" @ref="BackendStatus">
+			@if ( state == "connected" )
+			{
+				<label>#menu.home.backend_connected</label>
+				<i>check_circle</i>
+			}
+			else if ( state == "connecting" )
+			{
+				<label>#menu.home.connecting_backend</label>
+				<Spinner />
+			}
+			else
+			{
+				<label>#menu.home.you_are_offline</label>
+				<Button Icon="cached" Text="#menu.home.reconnect" onclick=@Reconnect />
+			}
+		</div>
+	}
 </root>
 
 @code
@@ -187,17 +197,41 @@
     /// Your friends - the list comes up out of it
     /// </summary>
     Panel OnlineButton;
-    Panel DropSquare;
+    Panel ErrorsPill;
 
-    /// <summary>
-    /// The weekly drop button, for its panel to rise out of
-    /// </summary>
-    internal static Panel DropButton { get; private set; }
+    bool wasConnected = Global.IsApiConnected;
+    RealTimeUntil connectedUntil = 0;
+
+    string BackendState
+    {
+        get
+        {
+            if ( Global.IsApiConnecting ) return "connecting";
+            if ( !Global.IsApiConnected ) return "offline";
+
+            // The first render after login can run before Tick starts the confirmation timer.
+            return !wasConnected || connectedUntil > 0 ? "connected" : null;
+        }
+    }
+
+    Panel BackendStatus;
+    public bool ContainsPointer => Box.Rect.IsInside( Mouse.Position ) || (BackendState == "offline" && BackendStatus.IsValid() && BackendStatus.Box.Rect.IsInside( Mouse.Position ));
+
+    void Reconnect()
+    {
+        if ( !Global.IsApiConnecting && !Global.IsApiConnected )
+            _ = MenuUtility.RefreshAccountInfo();
+    }
 
     /// <summary>
     /// The Friends button, for the friends list to rise out of
     /// </summary>
     internal static Panel FriendsAnchor { get; private set; }
+
+    /// <summary>
+    /// The errors button, for its list to rise out of
+    /// </summary>
+    internal static Panel ErrorsButton { get; private set; }
 
     const int MaxShownSeats = 6;
 
@@ -262,89 +296,18 @@
         onlineCount = MenuUtility.Friends.Count( x => !x.IsMe && x.IsOnline && x.IsPlayingThisGame );
     }
 
-    /// <summary>
-    /// Your weekly drop's state, for its pip - off the backend, so polled, as the old menu's rail does
-    /// </summary>
-    RewardState rewards;
-    RealTimeUntil untilRewardsPoll = 0;
-    bool dropBusy;
-
-    async Task PollRewards()
-    {
-        rewards = await MenuUtility.Rewards.GetRewards();
-        StateHasChanged();
-    }
-
-    /// <summary>
-    /// Where your weekly drop is at
-    /// </summary>
-    record struct DropStatus( string Kind, int Met = 0, int Total = 0, string Next = null );
-
-    DropStatus Drop
-    {
-        get
-        {
-            if ( MenuHelpers.RewardReady( rewards ) ) return new( "ready" );
-            if ( rewards?.Windows.FirstOrDefault() is not { } week ) return new( "" );
-
-            if ( week.IsClaimed ) return new( "opened", Next: TimeUntil( week.EndsAt ) );
-            if ( week.Facets.Length > 0 ) return new( "progress", week.MetCount, week.Facets.Length );
-
-            return new( "" );
-        }
-    }
-
-    string DropTooltip => Drop switch
-    {
-        { Kind: "ready" } => "Weekly rewards - ready to open",
-        { Kind: "progress" } d => $"Weekly rewards - {d.Met} of {d.Total} done",
-        { Next: { } next } => $"Weekly rewards - next in {next}",
-        _ => "Weekly rewards"
-    };
-
-    /// <summary>
-    /// Progress ring around the drop's icon - full once it's ready
-    /// </summary>
-    string RingStyle
-    {
-        get
-        {
-            // Not the player's culture - a comma for the decimal point isn't a percentage the stylesheet can read
-            var fill = (Drop.Kind == "ready" || Drop.Total == 0 ? 100f : 100f * Drop.Met / Drop.Total).ToString( "0.#", System.Globalization.CultureInfo.InvariantCulture );
-            return $"background-image: conic-gradient( #e8b44a 0%, #e8b44a {fill}%, rgba( 232, 180, 74, 0.25 ) {fill}%, rgba( 232, 180, 74, 0.25 ) 100% );";
-        }
-    }
-
-    /// <summary>
-    /// "3d", "5h", "40m" - null once it's passed
-    /// </summary>
-    static string TimeUntil( DateTimeOffset when )
-    {
-        if ( when == default || when <= DateTimeOffset.UtcNow ) return null;
-
-        var left = when - DateTimeOffset.UtcNow;
-        if ( left.TotalDays >= 1 ) return $"{(int)left.TotalDays}d";
-        if ( left.TotalHours >= 1 ) return $"{(int)left.TotalHours}h";
-        return $"{Math.Max( 1, (int)left.TotalMinutes )}m";
-    }
-
     public override void Tick()
     {
         base.Tick();
 
-        var busy = Root?.RewardsOpen == true || Shelf == PlatformShelf.Unbox;
-        if ( dropBusy && !busy ) untilRewardsPoll = 0;
-        dropBusy = busy;
+        if ( !wasConnected && Global.IsApiConnected )
+            connectedUntil = 1.2f;
 
-        if ( untilRewardsPoll <= 0 )
-        {
-            untilRewardsPoll = 60 * 5;
-            _ = PollRewards();
-        }
+        wasConnected = Global.IsApiConnected;
 
         PartyDeck.PlatformAnchor = PartyButton;
-        DropButton = DropSquare;
         FriendsAnchor = OnlineButton;
+        ErrorsButton = ErrorsPill;
 
         // Set up and then cancelled - put away, not up again the next time you're in a party
         if ( !PartyView.Exists && !PartyDeck.Drafting ) PartyDeck.ShownOnPlatform = false;
@@ -471,6 +434,22 @@
     internal const float PopupOffset = 25;
 
     /// <summary>
+    /// Centres a flyout over the dock button it came up from, kept on screen, with its arrow pointing at the button
+    /// </summary>
+    internal static void PlaceOver( Panel flyout, Panel arrow, Panel button )
+    {
+        if ( !button.IsValid() || flyout.Parent is not { } area ) return;
+
+        var scale = flyout.ScaleFromScreen;
+        var width = flyout.Box.Rect.Width * scale;
+        var room = area.Box.Rect.Width * scale;
+        var centre = (button.Box.Rect.Center.x - area.Box.Rect.Left) * scale;
+
+        flyout.Style.Left = Length.Pixels( Math.Clamp( centre - width / 2, 16, Math.Max( 16, room - width - 16 ) ) );
+        PointAt( arrow, button );
+    }
+
+    /// <summary>
     /// Puts a flyout's arrow (platform-flyout-arrow) under the middle of the button it came up from
     /// </summary>
     internal static void PointAt( Panel arrow, Panel button )
@@ -498,7 +477,7 @@
         } );
     }
 
-    protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true ), PartyDeck.ShownOnPlatform,
-        MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
-        Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryPage?.Search ) );
+    protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true, BackendState, PlatformErrors.Count, Root?.ErrorsOpen == true ), PartyDeck.ShownOnPlatform,
+        InParty ? MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ) : 0, HashCode.Combine( PartyInvites.Hash,
+        Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), LibraryPage?.Search ) );
 }

@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "aircon_unit_small_wall",
       "Type": "model",
@@ -14,7 +14,6 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/aircon_unit_wall/aircon_unit_small_wall.vmdl"
       }
     }
   },

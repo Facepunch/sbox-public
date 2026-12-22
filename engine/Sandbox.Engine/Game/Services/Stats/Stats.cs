@@ -1,6 +1,4 @@
-﻿using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading;
+﻿using System.Threading;
 
 namespace Sandbox.Services;
 
@@ -14,67 +12,30 @@ public static partial class Stats
 	/// <summary>
 	/// Send any pending stats to the backend. Don't wait for confirmation of ingestiom, fire and forget.
 	/// </summary>
-	[MethodImpl( MethodImplOptions.NoInlining )]
-	public static Task FlushAsync( CancellationToken token = default )
-	{
-		var package = Application.GameIdent;
-		if ( package is null )
-			return Task.CompletedTask;
-
-		return Api.Stats.FlushAsync( package, token );
-	}
+	public static Task FlushAsync( CancellationToken token = default ) => Api.Stats.FlushAsync( token );
 
 	/// <summary>
 	/// Send any pending stats to the backend. Don't wait for confirmation of ingestiom, fire and forget.
 	/// </summary>
-	[MethodImpl( MethodImplOptions.NoInlining )]
-	public static void Flush()
-	{
-		var package = Application.GameIdent;
-		if ( package is null )
-			return;
-
-		_ = Api.Stats.FlushAsync( package, default );
-	}
+	public static void Flush() => _ = Api.Stats.FlushAsync( default );
 
 	/// <summary>
 	/// Send any pending stats to the backend, will wait until they're available for query before finishing.
 	/// </summary>
-	[MethodImpl( MethodImplOptions.NoInlining )]
-	public static Task FlushAndWaitAsync( CancellationToken token = default )
-	{
-		var package = Application.GameIdent;
-		if ( package is null )
-			return Task.CompletedTask;
+	public static Task FlushAndWaitAsync( CancellationToken token = default ) => Api.Stats.FlushAsync( token );
 
-		return Api.Stats.FlushAsync( package, token );
-	}
+	public static void Increment( string name, double amount ) => Increment( name, amount, data: null );
 
-	[MethodImpl( MethodImplOptions.NoInlining )]
-	public static void Increment( string name, double amount )
-	{
-		var package = AssemblyMetadata.GetPackageIdent( Assembly.GetCallingAssembly() ) ?? Application.GameIdent;
-		if ( package is null ) return;
-
-		Api.Stats.AddIncrement( package, name, amount, null );
-
-		var localStats = Stats.GetLocalPlayerStats( package );
-		localStats?.Predict( name, amount );
-	}
-
-	[MethodImpl( MethodImplOptions.NoInlining ), Obsolete]
+	[Obsolete]
 	public static void Increment( string name, double amount, string context, object data = default ) => Increment( name, amount );
 
-	[MethodImpl( MethodImplOptions.NoInlining )]
 	public static void Increment( string name, double amount, Dictionary<string, object> data )
 	{
-		var package = AssemblyMetadata.GetPackageIdent( Assembly.GetCallingAssembly() ) ?? Application.GameIdent;
-		if ( package is null ) return;
+		var gameId = Application.GameId;
+		if ( gameId == 0 ) return;
 
-		Api.Stats.AddIncrement( package, name, amount, GetObjectDictionary( data ) );
-
-		var localStats = Stats.GetLocalPlayerStats( package );
-		localStats?.Predict( name, amount );
+		Api.Stats.AddIncrement( gameId, name, amount, GetObjectDictionary( data ) );
+		GetLocalPlayerStats( gameId ).Predict( name, amount );
 	}
 
 	internal static Dictionary<string, object> GetObjectDictionary( object data )
@@ -95,52 +56,22 @@ public static partial class Stats
 		}
 	}
 
-	[MethodImpl( MethodImplOptions.NoInlining )]
 	public static void SetValue( string name, double amount, string context = null, object data = null )
 	{
-		var package = AssemblyMetadata.GetPackageIdent( Assembly.GetCallingAssembly() ) ?? Application.GameIdent;
-		if ( package is null ) return;
+		var gameId = Application.GameId;
+		if ( gameId == 0 ) return;
 
-		Api.Stats.SetValue( package, name, amount, GetObjectDictionary( data ) );
-
-		var localStats = Stats.GetLocalPlayerStats( package );
-		localStats?.Predict( name, amount );
+		Api.Stats.SetValue( gameId, name, amount, GetObjectDictionary( data ) );
+		GetLocalPlayerStats( gameId ).Predict( name, amount );
 	}
 
-	[MethodImpl( MethodImplOptions.NoInlining )]
 	public static void SetValue( string name, double amount, Dictionary<string, object> data )
 	{
-		var package = AssemblyMetadata.GetPackageIdent( Assembly.GetCallingAssembly() ) ?? Application.GameIdent;
-		if ( package is null ) return;
+		var gameId = Application.GameId;
+		if ( gameId == 0 ) return;
 
-		Api.Stats.SetValue( package, name, amount, GetObjectDictionary( data ) );
-
-		var localStats = Stats.GetLocalPlayerStats( package );
-		localStats?.Predict( name, amount );
-	}
-
-	internal static void RPC_StatsIncrement( string package, string name, double amount, string data )
-	{
-		Dictionary<string, object> oData = null;
-
-		if ( !string.IsNullOrWhiteSpace( data ) )
-		{
-			oData = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>( data );
-		}
-
-		Api.Stats.AddIncrement( package, name, amount, oData );
-	}
-
-	internal static void RPC_StatsSetValue( string package, string name, double amount, string data )
-	{
-		Dictionary<string, object> oData = null;
-
-		if ( !string.IsNullOrWhiteSpace( data ) )
-		{
-			oData = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>( data );
-		}
-
-		Api.Stats.SetValue( package, name, amount, oData );
+		Api.Stats.SetValue( gameId, name, amount, GetObjectDictionary( data ) );
+		GetLocalPlayerStats( gameId ).Predict( name, amount );
 	}
 }
 

@@ -19,38 +19,25 @@ public class EntityPage : BaseSpawnMenu
 		_ => "category"
 	};
 
-	/// <summary>
-	/// Translate known category labels without changing their resource or search identifiers.
-	/// </summary>
-	static string CategoryTitle( string category ) => category?.ToLowerInvariant() switch
-	{
-		"chair" => "#ui.entity.chair",
-		"pickup" => "#ui.entity.pickup",
-		"world" => "#ui.entity.world",
-		"vehicle" => "#spawnmenu.entity.vehicle",
-		"other" => "#spawnmenu.entity.other",
-		_ => category
-	};
-
 	protected override void Rebuild()
 	{
-		AddOption( "apps", "#spawnmenu.entity.all", () => new EntityListLocal { Where = e => !IsWeaponOrNpc( SpawnMenuCategory.Root( e.Category ) ) } );
+		AddOption( "apps", "#spawnmenu.entity.all", () => new EntityListLocal { GroupByCategory = true, Where = IsEntity } );
 
 		var categories = ResourceLibrary.GetAll<ScriptedEntity>()
 			.Where( e => !e.IsRemote && e.IsMountAvailable && (!e.Developer || ServerSettings.ShowDeveloperEntities) )
 			.Select( e => SpawnMenuCategory.Root( e.Category ) )
 			.Where( category => !IsWeaponOrNpc( category ) )
-			.Distinct()
-			.OrderBy( c => string.Equals( c, "Other", StringComparison.OrdinalIgnoreCase ) )
-			.ThenBy( c => LocalizedText.Resolve( CategoryTitle( c ) ), StringComparer.CurrentCultureIgnoreCase );
+			.Distinct( StringComparer.OrdinalIgnoreCase );
 
-		foreach ( var category in categories )
+		foreach ( var category in SpawnMenuCategory.OrderByCategory( categories, c => c ) )
 		{
-			AddOption( CategoryIcon( category ), CategoryTitle( category ), () => new EntityListLocal { Category = category } );
+			AddOption( CategoryIcon( category ), SpawnMenuCategory.Title( category ), () => new EntityListLocal { Where = IsEntity, Category = category } );
 		}
 
-		AddMountedSections( MountedPrefabs.ItemTag, entity => !IsWeaponOrNpc( SpawnMenuCategory.Root( entity.Category ) ) );
+		AddMountedSections( MountedPrefabs.ItemTag, IsEntity );
 	}
 
 	static bool IsWeaponOrNpc( string category ) => string.Equals( category, "Weapon", StringComparison.OrdinalIgnoreCase ) || string.Equals( category, "Npc", StringComparison.OrdinalIgnoreCase );
+
+	static bool IsEntity( ScriptedEntity entity ) => !IsWeaponOrNpc( SpawnMenuCategory.Root( entity.Category ) );
 }

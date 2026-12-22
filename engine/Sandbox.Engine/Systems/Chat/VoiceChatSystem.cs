@@ -50,8 +50,9 @@ internal sealed class VoiceChatSystem : GameObjectSystem<VoiceChatSystem>
 	private bool IsActive => !Scene.IsEditor && Preferences.VoiceEnabled;
 
 	/// <summary>
-	/// Once the scene has a <see cref="Voice"/>, enabled or not, nobody talks to everyone
-	/// and the game shows its own list of who's talking.
+	/// Once the scene has a <see cref="Voice"/>, enabled or not, we switch to only transmitting voice
+	/// between those components. See <see cref="PlatformSettings.LegacySpeakerList"/> for how this
+	/// can affect whether the built-in speaker list is shown.
 	/// </summary>
 	internal bool UsesVoiceComponents => _voices.Count > 0;
 
@@ -189,7 +190,7 @@ internal sealed class VoiceChatSystem : GameObjectSystem<VoiceChatSystem>
 	{
 		if ( !IsActive ) return;
 		if ( Application.IsHeadless ) return;
-		if ( source != Connection.Local && new Friend( source.SteamId ).IsBlocked ) return;
+		if ( VoiceChat.IsMuted( source ) ) return;
 
 		var speaker = voice is null ? PlayToEveryone( source, packet ) : voice.Play( packet );
 

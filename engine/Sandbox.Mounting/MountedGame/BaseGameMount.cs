@@ -1,8 +1,9 @@
-﻿using Sandbox.Diagnostics;
+using Sandbox.Diagnostics;
 using System.Collections.Generic;
 using Sandbox.Tasks;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,6 +34,11 @@ public abstract class BaseGameMount
 		get => _state is MountState.Pending or MountState.Loading or MountState.Ready;
 		protected set => _mountSucceeded = value;
 	}
+
+	/// <summary>
+	/// True once this mount's resources are indexed, so reading them won't block.
+	/// </summary>
+	public bool IsIndexed => _state == MountState.Ready;
 
 	/// <summary>
 	/// True if this game is in your Steam library, whether or not it's installed. An installed
@@ -152,15 +158,18 @@ public abstract class BaseGameMount
 
 	internal void InitializeInternal( MountHost system )
 	{
+		Interlocked.Increment( ref _generation );
 		_state = MountState.Disabled;
 		_host = system;
 		Initialize( new InitializeContext( system, this ) );
 	}
 
 	/// <summary>
-	/// Called on startup, in parallel with other sources. Use this to check for the presence of the game on disk and
+	/// Called on startup, on a worker thread in parallel with other sources, before the mount is registered and before
+	/// its assembly's other static constructors run. Use this to check for the presence of the game on disk and
 	/// set the IsInstalled property if it is. Acquire resource indexes and persistent archive handles in <see cref="Mount"/>,
 	/// since <see cref="Shutdown"/> is only called after mounting has begun.
+	/// Do not wait for engine frames or dispatch work to the main thread from a constructor or Initialize.
 	/// </summary>
 	protected abstract void Initialize( InitializeContext context );
 
@@ -170,6 +179,7 @@ public abstract class BaseGameMount
 		lock ( _resourcesLock )
 		{
 			if ( !IsInstalled || IsMounted ) return Task.CompletedTask;
+			Interlocked.Increment( ref _generation );
 			_state = MountState.Pending;
 		}
 
@@ -178,7 +188,8 @@ public abstract class BaseGameMount
 	}
 
 	/// <summary>
-	/// Index resources on first use, on the requesting thread. Set IsMounted to true on success.
+	/// Index resources on first use. Set IsMounted to true on success.
+	/// This can run on a worker thread, concurrently with other mounts.
 	/// Await all child work; do not wait for engine frames or dispatch to a blocked engine queue.
 	/// </summary>
 	protected abstract Task Mount( MountContext context );
@@ -187,11 +198,59 @@ public abstract class BaseGameMount
 	volatile MountState _state;
 	bool _mountSucceeded;
 	readonly Lock _resourcesLock = new();
+	// Sources created by a loader must not reopen an archive from a later mount generation.
+	internal MountLifetime Lifetime { get; private set; }
 	readonly AsyncLocal<bool> _insideMount = new();
 	ResourceFolder _rootFolder;
 	internal bool HasFailed => _state == MountState.Failed;
+	int _generation;
+	readonly Lock _preparationLock = new();
+	Task<bool> _preparation;
+	int _preparationGeneration;
+	static readonly SemaphoreSlim PreparationSlots = new( 2 );
+	static readonly AsyncLocal<bool> InsidePreparation = new();
 
-	internal void EnsureResources()
+	/// <summary>
+	/// Prepare this enabled mount's resource index on a worker. Concurrent callers share the work.
+	/// Returns false if the mount is disabled, refreshed, or fails to index. Does not enable the mount.
+	/// Await this before reading resources from UI; synchronous queries can still wait for indexing.
+	/// </summary>
+	public Task<bool> PrepareAsync()
+	{
+		if ( _state == MountState.Loading && _insideMount.Value ) return Task.FromResult( true );
+		// Nested dependencies run on this worker, even if a separate request for them is queued.
+		if ( InsidePreparation.Value )
+		{
+			EnsureResources();
+			return Task.FromResult( _state == MountState.Ready );
+		}
+		lock ( _preparationLock )
+		{
+			if ( _state is MountState.Ready or MountState.Disabled or MountState.Failed )
+				return Task.FromResult( _state == MountState.Ready );
+
+			var generation = Volatile.Read( ref _generation );
+			if ( _preparation is not null && _preparationGeneration == generation ) return _preparation;
+			_preparationGeneration = generation;
+			return _preparation = Task.Run( () => PrepareResourcesAsync( generation ) );
+		}
+	}
+
+	async Task<bool> PrepareResourcesAsync( int generation )
+	{
+		await PreparationSlots.WaitAsync().ConfigureAwait( false );
+		try
+		{
+			EnsureResources( generation );
+			return generation == Volatile.Read( ref _generation ) && _state == MountState.Ready;
+		}
+		finally
+		{
+			PreparationSlots.Release();
+		}
+	}
+
+	internal void EnsureResources( int? generation = null )
 	{
 		if ( _state is MountState.Ready or MountState.Disabled or MountState.Failed ) return;
 		if ( _state == MountState.Loading && _insideMount.Value ) return;
@@ -199,8 +258,9 @@ public abstract class BaseGameMount
 		ResourceLoader[] failedEntries = null;
 		lock ( _resourcesLock )
 		{
-			if ( _state != MountState.Pending ) return;
+			if ( _state != MountState.Pending || (generation.HasValue && generation != _generation) ) return;
 
+			Lifetime = new();
 			_state = MountState.Loading;
 			_mountSucceeded = false;
 			_rootFolder = ResourceFolder.CreateRoot();
@@ -208,6 +268,10 @@ public abstract class BaseGameMount
 
 			// The mount and its awaited child work can look up entries already registered.
 			// Other callers, including shutdown, wait until the entire index is published.
+			// A synchronous first lookup can index a mount too. Its dependencies must
+			// run inline even when all the asynchronous preparation slots are busy.
+			var nested = InsidePreparation.Value;
+			InsidePreparation.Value = true;
 			_insideMount.Value = true;
 			try
 			{
@@ -235,6 +299,7 @@ public abstract class BaseGameMount
 			{
 				if ( failedEntries is not null ) _state = MountState.Failed;
 				_insideMount.Value = false;
+				InsidePreparation.Value = nested;
 			}
 		}
 
@@ -263,6 +328,7 @@ public abstract class BaseGameMount
 
 	ResourceLoader[] ShutdownResources()
 	{
+		Interlocked.Increment( ref _generation );
 		var wasIndexed = _state is MountState.Loading or MountState.Ready;
 		// Under the lock, so a child resolved on another thread can't be published after this
 		lock ( _entriesLock )
@@ -271,6 +337,8 @@ public abstract class BaseGameMount
 			_acceptingEntries = false;
 		}
 
+		Lifetime?.Close();
+		Lifetime = null;
 		if ( wasIndexed )
 		{
 			try { Shutdown(); }
@@ -520,5 +588,32 @@ public abstract class BaseGameMount
 
 		InitializeInternal( _host );
 		await MountInternal();
+	}
+}
+
+/// <summary>One mount generation. Dead sources leave no registrations behind.</summary>
+internal sealed class MountLifetime
+{
+	readonly ConditionalWeakTable<object, Action> callbacks = new();
+	bool closed;
+
+	internal void Register( object owner, Action close )
+	{
+		lock ( callbacks )
+		{
+			if ( !closed )
+			{
+				callbacks.Add( owner, close );
+				return;
+			}
+		}
+		close();
+	}
+
+	internal void Close()
+	{
+		lock ( callbacks ) closed = true;
+		foreach ( var entry in callbacks ) entry.Value();
+		callbacks.Clear();
 	}
 }

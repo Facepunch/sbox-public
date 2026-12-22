@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "在世界中生成",
     "spawner.duplication": "複製",
     "save.loading": "正在載入存檔…",
-    "signal.link": "連接",
-    "signal.cancel_link": "取消連接",
     "signal.linked": "已將 {source}：{output} 連接至 {target}：{input}",
     "signal.unlinked": "已中斷 {source}：{output} 與 {target}：{input} 的連接",
     "server.limit.props": "每位玩家的道具上限",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "鏡頭與動態",
     "effects.group.detail_texture": "細節與質感",
     "effects.group.art_styles": "藝術風格",
-    "effects.group.effects": "效果",
-    "freecam.title": "自由鏡頭",
-    "freecam.timescale": "時間倍率",
-    "freecam.smoothing": "鏡頭平滑",
-    "freecam.depth_of_field": "景深",
-    "freecam.blur": "模糊強度",
-    "freecam.focal_distance": "對焦距離",
-    "freecam.focal_range": "對焦範圍"
+    "effects.group.effects": "效果"
 }

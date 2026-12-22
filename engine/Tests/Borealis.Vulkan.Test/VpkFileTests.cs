@@ -1,4 +1,4 @@
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Resources;
 using System.IO;
 using System.Text;
@@ -35,6 +35,11 @@ public class VpkFileTests
 			Assert.IsNull( vpk.Read( "maps/test/missing.vmdl_c" ) );
 			Assert.IsTrue( vpk.Contains( "MAPS\\test\\world.vwrld_c" ) );
 
+			using var filtered = VpkFile.Open( path, File.OpenRead, ( extension, directory ) => extension == "txt" && directory == "" );
+			CollectionAssert.AreEqual( new[] { "readme.txt" }, filtered.Files.ToArray() );
+			CollectionAssert.AreEqual( files[2].Data, filtered.Read( files[2].Path ) );
+			Assert.IsNull( filtered.Read( files[1].Path ) );
+
 			var content = new ContentFiles();
 			content.AddPackage( vpk );
 			CollectionAssert.AreEqual( files[1].Data, content.TryRead( "maps/test/worldnodes/node000.vwnod" ) );
@@ -48,17 +53,20 @@ public class VpkFileTests
 
 	/// <summary>
 	/// Reads from many threads at once (a map's models, materials and textures read on workers) each get their own file's
-	/// bytes, without a lock between them; once the VPK is disposed, reads find nothing rather than opening it again.
+	/// bytes from a disk or memory stream. Disposing the VPK prevents reopening its archive.
 	/// </summary>
-	[TestMethod]
-	public void ManyThreadsReadAtOnceAndNothingAfterDispose()
+	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ManyThreadsReadAtOnceAndNothingAfterDispose( bool memoryStream )
 	{
 		var files = Enumerable.Range( 0, 64 ).Select( i => ($"models/m{i}.vmdl_c", Enumerable.Range( 0, 1000 + i * 37 ).Select( b => (byte)(b * 7 + i) ).ToArray(), i % 3) ).ToArray();
 		var path = Path.Combine( Path.GetTempPath(), $"borealis-vpk-test-{Guid.NewGuid():N}.vpk" );
 		try
 		{
-			File.WriteAllBytes( path, Write( files ) );
-			var vpk = VpkFile.Open( path );
+			var bytes = Write( files );
+			if ( !memoryStream ) File.WriteAllBytes( path, bytes );
+			var vpk = memoryStream ? VpkFile.Open( path, _ => new MemoryStream( bytes, writable: false ) ) : VpkFile.Open( path );
 			var wrong = 0;
 			System.Threading.Tasks.Parallel.For( 0, files.Length * 40, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 16 }, i =>
 			{
@@ -78,7 +86,7 @@ public class VpkFileTests
 	}
 
 	/// <summary>A version 2 VPK with every file's data after the tree (archive <c>0x7FFF</c>), less any preloaded bytes.</summary>
-	static byte[] Write( (string Path, byte[] Data, int Preload)[] files )
+	internal static byte[] Write( (string Path, byte[] Data, int Preload)[] files )
 	{
 		var tree = new MemoryStream();
 		var data = new MemoryStream();

@@ -122,7 +122,7 @@ public abstract class BaseBrushTool : EditorTool
 			}
 			else if ( Gizmo.IsCtrlPressed && !_parent.BrushSettings.RandomRotation )
 			{
-				_parent.BrushSettings.Rotation = ((_parent.BrushSettings.Rotation + d.x * 0.5f) % 360f + 360f) % 360f;
+				_parent.BrushSettings.Rotation = (_parent.BrushSettings.Rotation + d.x * 0.5f).NormalizeDegrees();
 			}
 
 			Application.UnscaledCursorPosition = _cursorLockPosition.Value;
@@ -259,7 +259,7 @@ public abstract class BaseBrushTool : EditorTool
 			UV = paint.HitUV,
 			Strength = opacity,
 			Size = size,
-			Rotation = paint.BrushSettings.Rotation * MathF.PI / 180f,
+			Rotation = paint.BrushSettings.Rotation.DegreeToRadian(),
 			FlattenHeight = paint.FlattenHeight,
 			PlaneGradient = planeGradient,
 		} } );
@@ -274,9 +274,11 @@ public abstract class BaseBrushTool : EditorTool
 		// Grow the dirty region (+1 to be conservative of the floor) 
 		_dirtyRegion.Add( new RectInt( x, y, size + 1, size + 1 ) );
 
-		// Heights changed on the GPU - schedule a normal rebake for live feedback
+		// Changed on the GPU - schedule a normal rebake for live feedback, and draw it in full detail
 		if ( Mode != SculptMode.Hole )
-			terrain.InvalidateHeightMap();
+			terrain.InvalidateHeightMap( new RectInt( x, y, size + 1, size + 1 ) );
+		else
+			terrain.InvalidateControlMap( new RectInt( x, y, size + 1, size + 1 ) );
 	}
 
 	T[] CopyRegion<T>( T[] data, int stride, RectInt rect ) where T : unmanaged
@@ -313,9 +315,9 @@ public abstract class BaseBrushTool : EditorTool
 	{
 		// Clamp our dirty region within the bounds of the terrain
 		_dirtyRegion.Left = Math.Clamp( _dirtyRegion.Left, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution - 1 );
+		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution );
 		_dirtyRegion.Top = Math.Clamp( _dirtyRegion.Top, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution - 1 );
+		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution );
 
 		if ( Mode != SculptMode.Hole )
 		{

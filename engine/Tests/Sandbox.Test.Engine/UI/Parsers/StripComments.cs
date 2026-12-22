@@ -6,6 +6,14 @@ namespace UITests.Parsers;
 public class StripCommentsTest
 {
 	[TestMethod]
+	public void CommentFreeTextIsReused()
+	{
+		const string source = "background: url(https://example.org/image.png);";
+		Assert.AreSame( source, StyleParser.StripComments( source ) );
+		Assert.AreEqual( source, StyleParser.StripComments( $"/* header */{source}// footer" ) );
+	}
+
+	[TestMethod]
 	public void SingleLine()
 	{
 		var str = StyleParser.StripComments( "One\nTwo// hello\nThree" );

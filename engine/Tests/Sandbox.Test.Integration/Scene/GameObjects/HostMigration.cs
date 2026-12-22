@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -452,6 +453,39 @@ public class HostMigrationTest
 		Assert.AreEqual( 12, restored.Components.Get<LocalStateComponent>().Level );
 	}
 
+	/// <summary>
+	/// What a client was holding, for a package it's still installing say, came from the old host before it
+	/// handed over. The handoff has all of it, so the new host doesn't handle it again once the wait is over.
+	/// </summary>
+	[TestMethod]
+	public async Task HeldMessagesAreDroppedOnBecomingHost()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		var snapshot = SnapshotMsg.Create();
+		SceneNetworkSystem.Instance.GetHandoffSnapshot( ref snapshot );
+		peers.BecomeClient();
+
+		var system = Networking.System;
+		var waiting = new TaskCompletionSource();
+		var hold = system.HoldMessagesUntil( waiting.Task );
+
+		var rpc = ByteStream.Create( 8 );
+		rpc.Write( InternalMessageType.Rpc );
+		using ( var data = ByteStream.CreateReader( rpc.ToArray() ) )
+			system.HandleIncomingMessage( new NetworkSystem.NetworkMessage { Source = peers.Host, Data = data } );
+		rpc.Dispose();
+		Assert.AreEqual( 1, system.HeldMessageCount, "A scene message from the host wasn't held" );
+
+		await system.BecomeHostAsync( peers.Host, snapshot );
+		Assert.AreEqual( 0, system.HeldMessageCount, "The new host kept messages the old host sent before handing over" );
+
+		waiting.SetResult();
+		await hold;
+		Assert.IsFalse( system.IsHoldingMessages );
+	}
+
 	[TestMethod]
 	public async Task MapsLoadedAfterMigrationCanSpawnNetworkContent()
 	{
@@ -528,6 +562,94 @@ public class HostMigrationTest
 		Assert.AreSame( snapshots[0].GameObjectSystems, snapshots[1].GameObjectSystems );
 		Assert.IsTrue( snapshots[0].NetworkObjects.OfType<ObjectCreateMsg>().Any( m => m.Guid == go.Id ) );
 		Assert.IsFalse( snapshots[1].NetworkObjects.OfType<ObjectCreateMsg>().Any( m => m.Guid == go.Id ), "Visibility must still be evaluated for each recipient" );
+	}
+
+	/// <summary>
+	/// Joiners waiting on the same peer are all let in when it leaves. That pass serializes the scene and its
+	/// systems once. Each joiner still gets only the objects visible to them, compressed against the scene
+	/// baseline they asked for.
+	/// </summary>
+	[TestMethod]
+	public void JoinersLetInTogetherShareOneSceneCapture()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		var host = Networking.System;
+		var system = Game.ActiveScene.GetSystem<SnapshotCounterSystem>();
+
+		// The scene's compiled file: the first joiner has loaded it, the second hasn't
+		var source = new SceneFile { GameObjects = [] };
+		source.RegisterWeakResourceId( $"join_baseline_{Guid.NewGuid():N}.scene" );
+		var compiled = new byte[32 * 1024];
+		new Random( 1 ).NextBytes( compiled );
+		var baseline = new SnapshotBaseline( compiled );
+		var files = FileSystem.CreateMemoryFileSystem();
+		files.WriteAllBytes( source.ResourcePath + "_c", compiled );
+		FileSystem.Mounted.Mount( files );
+
+		try
+		{
+			Game.ActiveScene.Source = source;
+
+			// Enough scene for its snapshot to go compressed with Zstandard, which is what uses a baseline
+			for ( int i = 0; i < 1024; i++ )
+				new GameObject( $"Scenery {i}" );
+
+			var first = new TestConnection { JoinBaseline = baseline };
+			var second = new TestConnection();
+			foreach ( var joiner in new[] { first, second } )
+			{
+				host.OnConnected( joiner );
+				host.AddConnection( joiner, UserInfo.Local );
+				joiner.State = Connection.ChannelState.Welcome;
+			}
+
+			var go = new GameObject();
+			go.Components.Create<PeerVisibility>().VisibleTo = first.Id;
+			go.NetworkSpawn();
+			go.Network.AlwaysTransmit = false;
+
+			// Both wait for the connected peer to see them join, and the second for the first too
+			Receive( first, new RequestInitialSnapshot { HandshakeId = first.HandshakeId, SceneBaseline = baseline.Hash } );
+			Receive( second, new RequestInitialSnapshot { HandshakeId = second.HandshakeId, SceneBaseline = 0 } );
+			Receive( first, new JoinSeenMsg { ConnectionId = second.Id, Attempt = second.Info.JoinAttempt } );
+			Assert.AreEqual( 0, system.Writes, "Nobody's snapshot is due while the connected peer hasn't seen them" );
+
+			// The peer they're both waiting for leaves, which lets both in at once
+			host.OnDisconnected( peers.Client );
+			Assert.AreEqual( 1, system.Writes, "Joiners let in by the same pass should share one capture of the scene" );
+
+			DrainSnapshot( first );
+			DrainSnapshot( second );
+
+			// Zstandard header: flag, decoded length, then the baseline's hash, zero for none
+			static ulong WireBaseline( TestConnection c ) => BinaryPrimitives.ReadUInt64LittleEndian( c.Wire.Single( p => p[0] == Connection.FlagZstd ).AsSpan( 1 + sizeof( int ) ) );
+			Assert.AreEqual( baseline.Hash, WireBaseline( first ), "The joiner with the scene should get it compressed against their baseline" );
+			Assert.AreEqual( 0ul, WireBaseline( second ), "The joiner without the scene can't be sent one compressed against it" );
+
+			var firstSnapshot = first.Messages.Select( m => m.Payload ).OfType<InitialSnapshotResponse>().Single();
+			var secondSnapshot = second.Messages.Select( m => m.Payload ).OfType<InitialSnapshotResponse>().Single();
+			Assert.AreEqual( first.HandshakeId, firstSnapshot.HandshakeId );
+			Assert.AreEqual( second.HandshakeId, secondSnapshot.HandshakeId );
+			Assert.IsFalse( string.IsNullOrEmpty( firstSnapshot.Snapshot.SceneData ) );
+			Assert.AreEqual( firstSnapshot.Snapshot.SceneData, secondSnapshot.Snapshot.SceneData );
+
+			foreach ( var response in new[] { firstSnapshot, secondSnapshot } )
+			{
+				var counter = response.Snapshot.GameObjectSystems.Single( s => s.Id == system.Id );
+				using var reader = ByteStream.CreateReader( counter.SnapshotData );
+				Assert.AreEqual( 1, reader.Read<int>(), "Each joiner should get the system state from the one capture" );
+			}
+
+			Assert.IsTrue( firstSnapshot.Snapshot.NetworkObjects.OfType<ObjectCreateMsg>().Any( m => m.Guid == go.Id ) );
+			Assert.IsFalse( secondSnapshot.Snapshot.NetworkObjects.OfType<ObjectCreateMsg>().Any( m => m.Guid == go.Id ), "Visibility must still be evaluated for each joiner" );
+		}
+		finally
+		{
+			FileSystem.Mounted.UnMount( files );
+			files.Dispose();
+		}
 	}
 
 	private class PeerVisibility : Component, Component.INetworkVisible

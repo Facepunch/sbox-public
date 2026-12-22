@@ -17,7 +17,7 @@ public partial class Scene
 
 		// Capture the originating scene before background messages are forwarded to the main thread.
 		var scene = Game.ActiveScene;
-		if ( scene is null || !scene.IsValid || scene.IsEditor )
+		if ( !scene.IsValid() || scene.IsEditor )
 		{
 			return;
 		}

@@ -6,6 +6,19 @@ namespace WebTests;
 public class WebSurfaceTest
 {
 	[TestMethod]
+	public void CreateBrowserPassesOnlyProductNameToSteam()
+	{
+		string userAgent = null;
+		WebSurface.CreateBrowser( value =>
+		{
+			userAgent = value;
+			return 1;
+		} );
+
+		Assert.AreEqual( "Facepunch Sandbox", userAgent );
+	}
+
+	[TestMethod]
 	[DataRow( "http://google.com", true )]
 	[DataRow( "https://google.com", true )]
 	[DataRow( "https://api.google.com", true )]
@@ -29,6 +42,9 @@ public class WebSurfaceTest
 	[DataRow( "https://192-168-1-1.mattstevens.co.uk/", false )]
 	[DataRow( "file://blah", false )]
 	[DataRow( "https://store.steampowered.com/", false )]
+	[DataRow( "https://sbox.game/settings", false )]
+	[DataRow( "https://SBOX.GAME/", false )]
+	[DataRow( "https://api.sbox.game/", false )]
 	public void IsUriAllowed( string uri, bool shouldPass )
 	{
 		if ( shouldPass )

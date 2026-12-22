@@ -73,12 +73,12 @@ native static accessor g_pResourceCompilerSystem as IResourceCompilerSystem
 		return bCalculated ? (int64)nFingerprint : -1;
 	}
 
-	inline bool GenerateResourceFileForced( string path, string text )
+	inline bool GenerateResourceFileForced( string path, string text, bool forceChildren )
 	{
 		CUtlBuffer inputData( 0, 0, CUtlBuffer::TEXT_BUFFER );
 		inputData.PutString( text );
 		ResourceCompileSettings_t compileSettings;
-		compileSettings.m_nCompileMode = COMPILE_PARENTS_BUT_CHILDREN_AND_ASSOCIATES_AS_NEEDED;
+		compileSettings.m_nCompileMode = forceChildren ? COMPILE_PARENTS_AND_CHILDREN_BUT_ASSOCIATES_AS_NEEDED : COMPILE_PARENTS_BUT_CHILDREN_AND_ASSOCIATES_AS_NEEDED;
 		compileSettings.m_pOverrideInputData = &inputData;
 		return g_pResourceCompilerSystem->GenerateResourceFile( path, compileSettings );
 	}

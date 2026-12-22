@@ -71,9 +71,13 @@ An NPC's `Faction` is its identity (`Factions.Player/Ally/Enemy/Citizen/Monster`
 The Animation layer is added automatically. Add the Senses, Navigation and Speech layers the NPC uses (each is optional; tasks that need a missing one fail), and the components they drive. Configure `SightRange`, `HearingRange`, `FieldOfView`, `QuietSpeed` and `Targets` on `SensesLayer`; disable its `Enabled` property to stop sensing:
 
 - **CitizenNpcAnimator**, if the model uses the citizen animgraph; it drives the graph from the Animation layer.
-- **NavMeshAgent** — required to move (an NPC without one warns and can't path; a purely physics-driven NPC like the rollermine skips it).
+- **NavMeshAgent** — required to move (an NPC without one warns and can't path).
 - **SkinnedModelRenderer** — the model, wired to the `Renderer` field.
 - **Collider** — a solid body collider so it can be shot and (if pressable) used. Don't tag it `playercontroller`.
 - **Rigidbody** — for physics interactions (physgun, ragdoll).
 
 Copy an existing prefab under `Assets/entities/sents/npc/` rather than building from scratch.
+
+## Sitting
+
+`EnterSeat( chair )` seats an NPC in a `BaseChair` like a player, and `SeatedThink()` runs in place of `Think()` until `ExitSeat()`. [`Driver/DriverNpc.cs`](Driver/DriverNpc.cs) uses this to drive any vehicle that implements `INpcDrivable`.

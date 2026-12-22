@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Dünyada Oluştur",
     "spawner.duplication": "Kopya",
     "save.loading": "Kayıt Yükleniyor...",
-    "signal.link": "Bağla",
-    "signal.cancel_link": "Bağlamayı İptal Et",
     "signal.linked": "{source}: {output}, {target}: {input} ile bağlandı",
     "signal.unlinked": "{source}: {output}, {target}: {input} bağlantısı kesildi",
     "server.limit.props": "Oyuncu Başına Azami Nesne",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Lens ve Hareket",
     "effects.group.detail_texture": "Ayrıntı ve Doku",
     "effects.group.art_styles": "Sanat Stilleri",
-    "effects.group.effects": "Efektler",
-    "freecam.title": "Serbest Kamera",
-    "freecam.timescale": "Zaman Ölçeği",
-    "freecam.smoothing": "Kamera Yumuşatma",
-    "freecam.depth_of_field": "Alan Derinliği",
-    "freecam.blur": "Bulanıklık Miktarı",
-    "freecam.focal_distance": "Odak Mesafesi",
-    "freecam.focal_range": "Odak Aralığı"
+    "effects.group.effects": "Efektler"
 }

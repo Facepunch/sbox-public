@@ -1,77 +1,312 @@
 @import '../styles/_theme.scss';
 @import "/Platform/_platform.scss";
 
+// Two columns down the whole window: what's in the second starts this far in, whichever row it's in
+$server-column: 300px;
+
+// The same less the 20px the window is padded by. Its own value: the stylesheet does no arithmetic on variables
+$server-column-inner: 280px;
+
+// A server, opened from its row: its map's art with its name and what's worth knowing over it, how full and far it
+// is and who hosts it in a strip under that, then its game, map, friends and addons, and the way in at its foot.
 ServerModal
 {
 	.window
 	{
 		@include platform-surface;
-		width: 520px;
+		width: 600px;
+		max-height: 86%;
+		flex-direction: column;
 		overflow: hidden;
 		pointer-events: all;
 	}
 
 	.banner
 	{
-		width: 100%;
-		height: 220px;
-		background-size: cover;
-		background-position: center center;
-		flex-shrink: 0;
 		position: relative;
-	}
-
-	.banner-gradient
-	{
-		position: absolute;
 		width: 100%;
-		height: 100%;
-		background: linear-gradient( to bottom, transparent 30%, rgba( #000, 0.85 ) 100% );
+		height: 200px;
+		flex-shrink: 0;
 		flex-direction: column;
 		justify-content: flex-end;
 	}
 
-	.banner-info
+	// The art, and its shade under the words - one over the other, behind the rest
+	.art, .shade
 	{
-		padding: 16px 20px 12px 20px;
-		align-items: flex-end;
-		justify-content: space-between;
-		gap: 8px;
+		position: absolute;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
 	}
 
-	.server-name
+	.art
 	{
-		font-size: 22px;
-		font-weight: 700;
-		color: white;
-		text-shadow: 0 1px 6px rgba( black, 0.8 );
-		flex-grow: 1;
+		background-color: $platform-panel;
+		background-size: cover;
+		background-position: center;
 	}
 
-	.player-badge
+	.shade
 	{
-		@include platform-chip;
+		background-image: linear-gradient( 180deg, rgba( 17, 20, 29, 0.05 ) 20%, rgba( 17, 20, 29, 0.92 ) 100% );
+	}
 
-		span
+	// Up in the corner, over the art
+	.dismiss
+	{
+		position: absolute;
+		top: 10px;
+		right: 10px;
+		width: 28px;
+		height: 28px;
+		align-items: center;
+		justify-content: center;
+		border-radius: 14px;
+		background-color: rgba( 8, 9, 12, 0.55 );
+		cursor: pointer;
+		@include platform-sounds;
+
+		i
 		{
-			font-size: 11.5px;
-			font-weight: 600;
+			font-size: 16px;
+			color: $platform-muted;
+			transition: color 0.12s ease;
+		}
+
+		&:hover i
+		{
 			color: $platform-text;
 		}
 	}
 
+	.banner-info
+	{
+		position: relative;
+		flex-direction: column;
+		gap: 8px;
+		padding: 16px 20px;
+	}
+
+	.server-name
+	{
+		flex-shrink: 0;
+		font-size: 24px;
+		font-weight: 700;
+		color: $platform-text;
+		text-shadow: 0 2px 8px rgba( 0, 0, 0, 0.6 );
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	// What's worth knowing before joining, in a row under its name
+	.chips
+	{
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.chip
+	{
+		height: 24px;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 5px;
+		padding: 0 9px 0 7px;
+		border-radius: $platform-radius;
+		background-color: rgba( 8, 9, 12, 0.65 );
+		font-size: 12px;
+		font-weight: 600;
+		color: $platform-text;
+
+		i
+		{
+			font-size: 14px;
+			color: $platform-muted;
+		}
+
+		&.warn, &.warn i
+		{
+			color: $platform-warning;
+		}
+	}
+
+	// How full in the first column; how far and whose sharing the second
+	.stats
+	{
+		flex-shrink: 0;
+		padding: 14px 20px;
+		border-bottom: 1px solid $platform-hairline;
+	}
+
+	.stat.players
+	{
+		flex-grow: 0;
+		flex-basis: auto;
+		width: $server-column-inner;
+		padding-right: 20px;
+	}
+
+	.stat
+	{
+		flex-grow: 1;
+		flex-basis: 0;
+		min-width: 0;
+		flex-direction: column;
+		gap: 6px;
+
+		.caption
+		{
+			@include platform-caps;
+			font-size: 10px;
+			color: $platform-faint;
+		}
+	}
+
+	.count
+	{
+		align-items: flex-end;
+		gap: 5px;
+		font-family: Inter;
+		font-variant-numeric: tabular-nums;
+		font-size: 18px;
+		font-weight: 700;
+		color: $platform-text;
+
+		// The numbers whole on the one line - it's the bar that gives
+		label
+		{
+			flex-shrink: 0;
+			white-space: nowrap;
+		}
+
+		.of
+		{
+			margin-bottom: 2px;
+			font-size: 13px;
+			font-weight: 600;
+			color: $platform-muted;
+		}
+	}
+
+	// How full, after the count on its line - along its foot
+	.fill-track
+	{
+		flex-grow: 1;
+		flex-shrink: 1;
+		flex-basis: 0;
+		min-width: 0;
+		margin: 0 0 5px 5px;
+		height: 4px;
+		border-radius: 2px;
+		background-color: rgba( 255, 255, 255, 0.1 );
+		overflow: hidden;
+
+		.fill
+		{
+			height: 100%;
+			border-radius: 2px;
+			background-color: $platform-primary;
+
+			&.full
+			{
+				background-color: #ff8a94;
+			}
+		}
+	}
+
+	.ping
+	{
+		@include platform-ping;
+		@include platform-ping-lit;
+		align-items: center;
+		gap: 8px;
+		font-size: 18px;
+		font-weight: 700;
+
+		.ping-bars
+		{
+			@include platform-ping-bars;
+		}
+	}
+
+	.host .who
+	{
+		min-width: 0;
+		align-items: center;
+		gap: 8px;
+
+		.avatar
+		{
+			width: 26px;
+			height: 26px;
+			flex-shrink: 0;
+			align-items: center;
+			justify-content: center;
+			border-radius: 13px;
+			background-color: $platform-button;
+			background-size: cover;
+			background-position: center;
+
+			> i
+			{
+				font-size: 15px;
+				color: $platform-icon;
+			}
+		}
+
+		.name
+		{
+			flex-shrink: 1;
+			font-size: 14px;
+			font-weight: 700;
+			color: $platform-text;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+	}
+
+	.host.friend .name
+	{
+		color: $platform-good;
+	}
+
+	// Its game, its map, then who and what's on it - scrolling when there's a lot of it
 	.details
 	{
+		flex-shrink: 1;
+		min-height: 0;
 		flex-direction: column;
-		padding: 12px 16px;
-		gap: 4px;
+		padding: 10px 12px;
+		gap: 2px;
+		overflow-y: scroll;
+	}
+
+	.places
+	{
+		flex-shrink: 0;
+
+		// Its 8px padding inside the column's edge, so its words start on it
+		.detail-row:first-child
+		{
+			flex-grow: 0;
+			flex-basis: auto;
+			width: $server-column-inner;
+		}
 	}
 
 	.detail-row
 	{
+		flex-grow: 1;
+		flex-basis: 0;
+		min-width: 0;
+		flex-shrink: 0;
 		align-items: center;
 		gap: 12px;
-		padding: 8px 10px;
+		padding: 8px;
 		border-radius: $platform-radius;
 		cursor: pointer;
 		transition: background-color 0.15s ease;
@@ -84,7 +319,9 @@ ServerModal
 
 	.thumb
 	{
-		@include platform-tile( 22px, 48px );
+		@include platform-tile( 22px, 44px );
+		// Square with its corners rounded, as a game's art is
+		border-radius: $platform-radius;
 		overflow: hidden;
 	}
 
@@ -101,18 +338,22 @@ ServerModal
 		flex-direction: column;
 		gap: 2px;
 		flex-grow: 1;
+		min-width: 0;
 
-		.eyebrow
+		.title
 		{
-			@include platform-section-label;
+			font-size: 14px;
+			font-weight: 600;
+			color: $platform-text;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
 		}
 	}
 
-	.info .title
+	.eyebrow
 	{
-		font-size: 14px;
-		font-weight: 600;
-		color: $platform-text;
+		@include platform-eyebrow;
 	}
 
 	.detail-row.unavailable
@@ -126,8 +367,149 @@ ServerModal
 		}
 	}
 
+	.section
+	{
+		flex-shrink: 0;
+		flex-direction: column;
+		gap: 6px;
+		padding: 10px 8px 4px 8px;
+	}
+
+	// Your friends on it - their faces ringed green, each with their name
+	.friends
+	{
+		flex-wrap: wrap;
+		gap: 6px 14px;
+	}
+
+	.friend
+	{
+		align-items: center;
+		gap: 7px;
+
+		.face
+		{
+			width: 24px;
+			height: 24px;
+			flex-shrink: 0;
+			border-radius: 12px;
+			border: 2px solid $platform-good;
+			background-color: $platform-button;
+			background-size: cover;
+			background-position: center;
+		}
+
+		label
+		{
+			font-size: 13px;
+			font-weight: 600;
+			color: $platform-good;
+		}
+	}
+
+	// What a section is, and at its right that there's more of it than shows
+	.section-head
+	{
+		align-items: center;
+		justify-content: space-between;
+
+		.more
+		{
+			align-items: center;
+			gap: 3px;
+			font-size: 11px;
+			font-weight: 600;
+			color: $platform-muted;
+
+			i
+			{
+				font-size: 14px;
+			}
+		}
+	}
+
+	// The addons it runs, two across - each opens its Workshop page. Three rows of them, the rest scrolled to and
+	// faded off at the end there's more past (ScrollFade).
+	.addon-list
+	{
+		flex-shrink: 0;
+		flex-wrap: wrap;
+		align-content: flex-start;
+		max-height: 120px;
+		margin: 0 -6px;
+		overflow-y: scroll;
+	}
+
+	.addon
+	{
+		width: 50%;
+		height: 40px;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 10px;
+		padding: 5px 6px;
+		border-radius: $platform-radius;
+		cursor: pointer;
+		@include platform-sounds;
+
+		label
+		{
+			flex-grow: 1;
+			flex-shrink: 1;
+			font-size: 13px;
+			font-weight: 500;
+			color: $platform-text;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		// The first column's, as wide as the column once its 6px padding is inside the edge
+		&.left
+		{
+			width: $server-column-inner;
+		}
+
+		// The second's, the rest of the 572px list
+		&:not( .left )
+		{
+			width: 292px;
+		}
+
+		// Only there on the one under the pointer - what clicking it does
+		> i
+		{
+			flex-shrink: 0;
+			font-size: 14px;
+			color: $platform-muted;
+			opacity: 0;
+		}
+
+		&:hover
+		{
+			background-color: $platform-hover-wash;
+
+			> i
+			{
+				opacity: 1;
+			}
+		}
+	}
+
+	.addon-thumb
+	{
+		width: 30px;
+		height: 30px;
+		flex-shrink: 0;
+		border-radius: 4px;
+		background-color: $platform-button;
+		background-size: cover;
+		background-position: center;
+	}
+
 	.footer
 	{
+		flex-shrink: 0;
 		padding: 12px 16px;
 		justify-content: flex-end;
 		gap: 8px;

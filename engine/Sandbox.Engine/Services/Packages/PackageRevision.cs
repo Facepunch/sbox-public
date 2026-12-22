@@ -37,7 +37,8 @@ internal sealed class PackageRevision : Package.IRevision
 		if ( _manifest != null )
 			return Task.CompletedTask;
 
-		return _manifestDownload ??= DownloadManifestInternalAsync();
+		if ( token.IsCancellationRequested ) return Task.FromCanceled( token );
+		return (_manifestDownload ??= DownloadManifestInternalAsync()).WaitAsync( token );
 	}
 
 	async Task DownloadManifestInternalAsync()
@@ -65,7 +66,7 @@ internal sealed class PackageRevision : Package.IRevision
 				return;
 			}
 
-			Log.Warning( e, $"Manifest: Couldn't deserialize schema ({e.Message})" );
+			Log.Warning( e, $"Manifest: Couldn't load manifest ({e.Message})" );
 		}
 		finally
 		{

@@ -132,26 +132,6 @@ public partial struct MeshTraceRequest
 		foreach ( var hit in hits ) into.Add( FromMap( r, hit ) );
 	}
 
-	// Map materials loaded on the main thread, for map hits traced on others
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Material> mapMaterials = new( StringComparer.OrdinalIgnoreCase );
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> mapMaterialsQueued = new( StringComparer.OrdinalIgnoreCase );
-
-	/// <summary>
-	/// A map hit's material. Loading needs the main thread, and traces run on others too (a DDGI bake relocates its probes
-	/// in parallel while the main thread waits): there a material the main thread hasn't loaded yet is null, and its load is
-	/// queued for later hits.
-	/// </summary>
-	static Material MapMaterial( string path )
-	{
-		if ( string.IsNullOrEmpty( path ) ) return null;
-		if ( mapMaterials.TryGetValue( path, out var material ) ) return material;
-
-		if ( ThreadSafe.IsMainThread ) return mapMaterials[path] = Material.Load( path );
-
-		if ( mapMaterialsQueued.TryAdd( path, true ) ) MainThread.Queue( () => mapMaterials.TryAdd( path, Material.Load( path ) ) );
-		return null;
-	}
-
 	/// <summary>The segment's nearest triangle, in the triangles' own space.</summary>
 	static bool Nearest( MapTrace.ModelTriangles triangles, in MeshTraceInput local, out int triangle, out float t, out float u, out float v )
 	{
@@ -193,7 +173,7 @@ public partial struct MeshTraceRequest
 			EndPosition = position,
 			HitPosition = position,
 			Normal = (transform.PointToWorld( localHit + new Vector3( n.X, n.Y, n.Z ) * 1000.0f ) - worldHit).Normal,
-			Material = MapMaterial( triangles.MaterialOf( triangle ) ),
+			Material = triangles.MaterialOf( triangle ).Get(),
 			Transform = transform,
 			HitTriangle = triangle,
 			SceneObject = sceneObject,
@@ -225,7 +205,7 @@ public partial struct MeshTraceRequest
 			EndPosition = hit.Position,
 			HitPosition = hit.Position,
 			Normal = hit.Normal,
-			Material = MapMaterial( hit.Material ),
+			Material = hit.Material.Get(),
 			Transform = hit.Transform,
 			HitTriangle = hit.Triangle,
 			HitTriangleUv = hit.Uv,
@@ -361,7 +341,11 @@ public partial struct MeshTraceRequest
 		return t;
 	}
 
-	internal static unsafe MeshTraceRequest From( PhysicsTrace.Request request, SceneWorld targetWorld, int cullMode )
+	/// <param name="request">The physics trace to mirror.</param>
+	/// <param name="targetWorld">The scene world to trace against.</param>
+	/// <param name="cullMode">Triangle culling mode.</param>
+	/// <param name="tagBits">The bits of the request's rule masks. Mesh traces only filter by tag list, so masked tags are added to the lists.</param>
+	internal static unsafe MeshTraceRequest From( PhysicsTrace.Request request, SceneWorld targetWorld, int cullMode, CollisionTagBits tagBits )
 	{
 		MeshTraceInput meshTraceRequest = new();
 		meshTraceRequest.start = request.StartPos;
@@ -375,7 +359,29 @@ public partial struct MeshTraceRequest
 			meshTraceRequest.tagExclude[i] = request.TagExclude[i];
 		}
 
+		if ( tagBits is not null )
+		{
+			AppendMaskTags( meshTraceRequest.tagAny, request.RuleAnyMask, tagBits );
+			AppendMaskTags( meshTraceRequest.tagExclude, request.RuleExcludeMask, tagBits );
+		}
+
 		return new MeshTraceRequest { request = meshTraceRequest, targetWorld = targetWorld };
+	}
+
+	/// <summary>
+	/// Fill the free slots of an 8-entry tag list with the tags of a rule mask, dropping any that don't fit.
+	/// </summary>
+	static unsafe void AppendMaskTags( uint* list, ulong mask, CollisionTagBits tagBits )
+	{
+		int slot = 0;
+		while ( slot < 8 && list[slot] != 0 ) slot++;
+
+		while ( mask != 0 && slot < 8 )
+		{
+			int bit = System.Numerics.BitOperations.TrailingZeroCount( mask );
+			mask &= mask - 1;
+			list[slot++] = tagBits.GetToken( bit );
+		}
 	}
 
 	public struct Result

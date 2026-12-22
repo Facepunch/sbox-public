@@ -37,7 +37,8 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	int _priority = 1;
 
 	/// <summary>
-	/// Returns true if this is the main game camera.
+	/// Whether this camera can be <see cref="Scene.Camera"/>. Of the cameras that can, the one with the lowest
+	/// <see cref="Priority"/> is.
 	/// </summary>
 	[Property]
 	public bool IsMainCamera
@@ -51,6 +52,17 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 			_isMainCamera = value;
 			Scene.UpdateMainCamera();
 		}
+	}
+
+	/// <summary>
+	/// Whether this should be <see cref="Scene.Camera"/> rather than <paramref name="other"/>: a main camera first, then the
+	/// lowest priority.
+	/// </summary>
+	internal bool IsBetterMainCameraThan( CameraComponent other )
+	{
+		if ( other is null ) return true;
+		if ( IsMainCamera != other.IsMainCamera ) return IsMainCamera;
+		return Priority < other.Priority;
 	}
 
 	/// <summary>
@@ -83,7 +95,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	public float ZFar { get; set; } = 10000;
 
 	/// <summary>
-	/// The priority of this camera. Dictates which camera gets rendered on top of another. Higher means it'll be rendered on top.
+	/// The draw order: a higher priority draws on top, and at equal priority the main camera does.
 	/// </summary>
 	[Property, Range( 1, 16 )]
 	public int Priority
@@ -575,6 +587,12 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	}
 
 	SceneCamera _renderUICamera;
+
+	/// <summary>
+	/// <see cref="ScreenPanel.DrawScreenUI"/> (<c>r_ui</c>) as of the last <see cref="InitializeRendering"/>, so the frame's
+	/// EarlyUI plan and both render-thread UI stages agree even if the convar changes mid-frame.
+	/// </summary>
+	volatile bool _drawScreenUI = true;
 	Action _renderUI;
 	Action _renderUIBeforePostProcess;
 
@@ -603,6 +621,9 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 		if ( sceneCamera.HasCommandLists( Stage.EarlyUI ) )
 			return true;
 
+		if ( !_drawScreenUI )
+			return false;
+
 		foreach ( var c in Scene.renderScreenPanels )
 		{
 			if ( c.Active && c.Timing == ScreenPanel.RenderTiming.BeforePostProcess && (c.TargetCamera ?? (IsMainCamera ? this : null)) == this )
@@ -614,21 +635,23 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 	private void OnCameraRenderUI( SceneCamera camera, ScreenPanel.RenderTiming timing )
 	{
-		if ( Scene is null )
+		if ( Scene is null || !_drawScreenUI )
 			return;
 
 		if ( !DrawsWithFallbacks( camera ) )
 		{
-			RenderScreenPanels( timing );
+			RenderScreenPanels( camera, timing );
 			return;
 		}
 
 		using ( Borealis.RedrawnEveryFrame.Begin() )
-			RenderScreenPanels( timing );
+			RenderScreenPanels( camera, timing );
 	}
 
-	void RenderScreenPanels( ScreenPanel.RenderTiming timing )
+	void RenderScreenPanels( SceneCamera camera, ScreenPanel.RenderTiming timing )
 	{
+		// The game thread can already be changing RenderExcludeTags for the next frame.
+		var excluded = camera.ExcludeTags.GetTokens();
 
 		// Runs on the render thread, so iterate the snapshot PreRender() took rather than
 		// the live object index - walking that while the main thread edits it blows up.
@@ -638,7 +661,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 			if ( c.Timing != timing ) continue;
 			var target = c.TargetCamera ?? (IsMainCamera ? this : null);
 			if ( target != this ) continue;
-			if ( RenderExcludeTags.HasAny( c.GameObject.Tags ) ) continue;
+			if ( excluded.Count > 0 && excluded.Overlaps( c.GameObject.Tags.GetTokens() ) ) continue;
 
 			c.Render();
 		}
@@ -656,6 +679,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 			UpdateSceneCameraUI( sceneCamera );
 			sceneCamera.RenderUI = true;
+			_drawScreenUI = ScreenPanel.DrawScreenUI;
 			sceneCamera.Attributes.Set( "enableEarlyUI", HasEarlyUI() );
 			UpdateSceneCameraStereo( sceneCamera );
 		}
@@ -907,7 +931,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	{
 		viewData = default;
 
-		if ( target is null || !target.IsValid )
+		if ( !target.IsValid() )
 			return false;
 
 		if ( depthTarget is not null )

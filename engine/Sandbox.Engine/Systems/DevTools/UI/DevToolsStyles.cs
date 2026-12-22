@@ -1912,6 +1912,14 @@ internal static class DevToolsStyles
 		.devtools .profiler-memory .data-row.selected { background-color: #38414c; }
 		.devtools .profiler-memory .data-row.group { color: $dim; cursor: pointer; }
 		.devtools .profiler-memory .data-row.group:hover { color: $bright; }
+		.devtools .profiler-network { flex-direction: column; flex-shrink: 0; }
+		.devtools .profiler-network .hidden { display: none; }
+		.devtools .profiler-network > .hint { padding: 6px 10px; }
+		.devtools .profiler-network-tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex-shrink: 0; }
+		.devtools .profiler-network-sent { border-left: 1px solid $line; }
+		.devtools.narrow .profiler-network-tables { grid-template-columns: minmax(0, 1fr); }
+		.devtools .profiler-network .data-row.group { color: $dim; cursor: pointer; }
+		.devtools .profiler-network .data-row.group:hover { color: $bright; }
 		.devtools .profiler-histogram { width: 100%; min-width: 0px; flex-shrink: 1; background-color: $plot; }
 		.devtools .profiler-inspector .data-row.selected { background-color: #38414c; }
 

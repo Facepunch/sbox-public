@@ -9,6 +9,7 @@ namespace Sandbox.Upgraders
 	internal class ArrayUpgrader : Hotload.InstanceUpgrader
 	{
 		private readonly Dictionary<Type, bool> BlittableStructsCache = new Dictionary<Type, bool>();
+		private readonly Dictionary<Type, bool> SkippableElementTypes = new();
 		private readonly Dictionary<(Type Old, Type New), bool> ChangedStructsCache = new Dictionary<(Type Old, Type New), bool>();
 
 		private SkipUpgrader SkipUpgrader;
@@ -27,14 +28,9 @@ namespace Sandbox.Upgraders
 
 		protected override void OnClearCache()
 		{
-			// Clean up unmanaged allocations
-			foreach ( var pair in ConverterCache )
-			{
-				pair.Value.Dispose();
-			}
-
 			ConverterCache.Clear();
 			BlittableStructsCache.Clear();
+			SkippableElementTypes.Clear();
 			ChangedStructsCache.Clear();
 		}
 
@@ -123,11 +119,8 @@ namespace Sandbox.Upgraders
 					return 1;
 				}
 
-				if ( oldInst.Rank == 1 || StructArrayConverter.CanCopyHigherRankArrays )
-				{
-					BlockCopyStructArray( oldInst, newInst, oldElemType, newElemType ?? oldElemType, oldInst.Length );
-					return 1;
-				}
+				BlockCopyStructArray( oldInst, newInst, oldElemType, newElemType ?? oldElemType, oldInst.Length );
+				return 1;
 			}
 
 			var oldPath = CurrentPath;
@@ -336,7 +329,7 @@ namespace Sandbox.Upgraders
 
 			if ( !ConverterCache.TryGetValue( (oldElemType, newElemType), out var converter ) )
 			{
-				converter = StructArrayConverter.Create( oldElemType, newElemType );
+				converter = new StructArrayConverter( oldElemType, newElemType );
 				ConverterCache.Add( (oldElemType, newElemType), converter );
 			}
 
@@ -350,15 +343,11 @@ namespace Sandbox.Upgraders
 		/// </summary>
 		public bool CanSkipType( Type t )
 		{
-			var ti = t.GetTypeInfo();
+			if ( t.IsPrimitive || t.IsPointer || t == typeof( string ) ) return true;
+			if ( SkippableElementTypes.TryGetValue( t, out var skip ) ) return skip;
 
-			if ( ti.IsPrimitive ) return true;
-			if ( ti.IsPointer ) return true;
-			if ( t == typeof( string ) ) return true;
-			if ( SkipUpgrader.ShouldProcessType( t ) ) return true;
-			if ( t.IsSealed && (AutoSkipUpgrader?.ShouldProcessType( t ) ?? false) ) return true;
-
-			return false;
+			return SkippableElementTypes[t] = SkipUpgrader.ShouldProcessType( t )
+				|| (t.IsSealed && (AutoSkipUpgrader?.ShouldProcessType( t ) ?? false));
 		}
 	}
 }

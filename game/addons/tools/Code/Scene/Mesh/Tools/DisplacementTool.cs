@@ -452,7 +452,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 			}
 
 			var t = MathF.Sqrt( distSq ) / worldRadius;
-			var falloff = Hardness >= 1f ? 1f : (1f - ((t - Hardness) / (1f - Hardness)).Clamp( 0f, 1f ));
+			var falloff = Hardness >= 1f ? 1f : 1f - t.LerpInverse( Hardness, 1f );
 
 			var prevLocal = _prevPositions[vertex.Index];
 			var currentLocal = prevLocal + _deltaPositions[vertex.Index];

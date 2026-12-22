@@ -9,21 +9,18 @@
 @if (collection is null || collection.All.Count() == 0)
     return;
 
-<root class="@(Header ? "with-header" : "")">
+<root>
 
-    @* With a header: the section's name, and how many you've got at the right end of it - the
-       icons then have the whole row *@
-    @if (Header)
-    {
-        <div class="ach-head">
-            <label class="section-label">#menu.games.achievements</label>
-            <div class="grow"></div>
-            <div class="ach-count">
-                <i>emoji_events</i>
-                <label>@Unlocked / @Total</label>
-            </div>
+    @* The section's name, and how many you've got at the right end of it - the icons then have
+       the whole row *@
+    <div class="ach-head">
+        <label class="section-label">#menu.games.achievements</label>
+        <div class="grow"></div>
+        <div class="ach-count">
+            <i>emoji_events</i>
+            <label>@Unlocked / @Total</label>
         </div>
-    }
+    </div>
 
     @* As many as fit across, unlocked first - and if they don't all fit, the last spot says how
        many more there are *@
@@ -45,26 +42,11 @@
         }
     </div>
 
-    @if (!Header)
-    {
-	    <badge>
-            <label class="unlocked">@Unlocked</label>
-            <label class="splitter">of</label>
-            <label class="total">@Total</label>
-	    </badge>
-    }
-
 </root>
 
 @code
 {
     [Parameter, EditorRequired] public Package Package { get; set; }
-
-    /// <summary>
-    /// Draw its own "Achievements" heading with the count on the end of it, instead of the count
-    /// in a badge beside the icons.
-    /// </summary>
-    [Parameter] public bool Header { get; set; }
 
     int Unlocked => collection?.All.Count( x => x.IsUnlocked ) ?? 0;
 
@@ -72,9 +54,9 @@
     Panel Row;
 
     /// <summary>
-    /// An icon's width plus the gap after it - see .achievement-icon and .achievement-buttons.
+    /// The gap after an icon - see .achievement-buttons. The icon's own width is measured, as a page can size them.
     /// </summary>
-    const float Slot = 36 + 4;
+    const float Gap = 4;
 
     /// <summary>
     /// How many icons fit across the row, worked out from its width once it's laid out.
@@ -100,16 +82,17 @@
 
         // The row's width in UI units - its box is in screen pixels
         var width = Row.Box.Rect.Width * Row.ScaleFromScreen;
-        if ( width <= 0 ) return;
+        var icon = Row.Children.FirstOrDefault()?.Box.Rect.Width * Row.ScaleFromScreen ?? 0;
+        if ( width <= 0 || icon <= 0 ) return;
 
-        var fits = Math.Max( (int)((width + 4) / Slot), 1 );
+        var fits = Math.Max( (int)((width + Gap) / (icon + Gap)), 1 );
         if ( fits == _fits ) return;
 
         _fits = fits;
         StateHasChanged();
     }
 
-    protected override int BuildHash() => System.HashCode.Combine(Package, collection, _fits, Unlocked, Header);
+    protected override int BuildHash() => System.HashCode.Combine(Package, collection, _fits, Unlocked);
 
     protected override async Task OnParametersSetAsync()
     {

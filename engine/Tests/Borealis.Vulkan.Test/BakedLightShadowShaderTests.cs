@@ -1,5 +1,5 @@
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 
 namespace BorealisVulkanTests;
 
@@ -16,7 +16,7 @@ public class BakedLightShadowShaderTests
 	public void LitShadersSpecializeOnBakedLightShadows()
 	{
 		var files = ShaderFileTests.Files;
-		var shader = ShaderFile.Read( files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
 		var pixel = shader[ShaderProgramType.Pixel];
 		foreach ( var name in new[] { "NoBakedLightShadows", "NoClusteredLightShadows" } )
 		{

@@ -111,7 +111,7 @@ internal sealed class DevToolsConsole : Panel
 	void CopyAll()
 	{
 		var text = string.Join( "\n", _lines.Where( Matches ).Select( Format ) );
-		NativeEngine.Sdl.SetClipboardText( text );
+		Borealis.Sdl.SdlApi.SetClipboardText( text );
 	}
 
 	static string Format( LogEvent line ) => string.IsNullOrEmpty( line.Logger )

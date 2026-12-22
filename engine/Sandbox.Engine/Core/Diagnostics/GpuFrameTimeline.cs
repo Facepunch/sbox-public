@@ -93,7 +93,7 @@ internal sealed record GpuFrameTimeline( string FrameId, int DroppedEvents, GpuF
 		for ( int i = 0; i < events.Length; i++ )
 		{
 			var scope = scopes[i];
-			var name = scope.Name.Length > 128 ? scope.Name[..128] : scope.Name;
+			var name = scope.Name.Truncate( 128 );
 			var parent = rows[i].Parent;
 			if ( parent < 0 || parent >= events.Length || parent == i )
 			{

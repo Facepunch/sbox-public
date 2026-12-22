@@ -397,11 +397,7 @@ public partial class ILHotload : IDisposable
 
 		var sourceAssembly = source.Module.Assembly;
 
-		if ( !ActiveDetours.TryGetValue( sourceAssembly, out var asmDetours ) )
-		{
-			asmDetours = new Dictionary<MethodBase, ICoreDetour>();
-			ActiveDetours[sourceAssembly] = asmDetours;
-		}
+		var asmDetours = ActiveDetours.GetOrCreate( sourceAssembly );
 
 		//
 		// If we already detoured this method before, undo it so we can compare the method body properly

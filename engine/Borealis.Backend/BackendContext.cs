@@ -1,7 +1,7 @@
 using Borealis.Culling;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Runtime.InteropServices;
 
 namespace Borealis.Backend;
@@ -472,7 +472,8 @@ internal sealed partial class BackendContext : GpuContext
 		var local = recording?.Layouts;
 		if ( local is not null && local.TryGetValue( texture, out var known ) ) return known.Current;
 
-		var layout = PlannedLayout( texture, out var planned ) ? planned : texture.Layout;
+		var layout = texture.PendingShaderRead ? ImageLayout.ShaderRead
+			: PlannedLayout( texture, out var planned ) ? planned : texture.Layout;
 		if ( layout == ImageLayout.ShaderRead && local is not null ) local.Add( texture, (layout, layout) );
 		return layout;
 	}
@@ -543,6 +544,7 @@ internal sealed partial class BackendContext : GpuContext
 		cullDrawer?.Dispose();
 		readyDrawer?.Dispose();
 		cullDrawer = null;
+		readyDrawer = null;
 		skinningDrawer?.Dispose();
 		skinningDrawer = null;
 		dispatchDrawer?.Dispose();
@@ -551,6 +553,10 @@ internal sealed partial class BackendContext : GpuContext
 		residentShader = null;
 		plannedLayouts.Clear();
 		session = null;
+
+		// Its slot in every material object goes back to the cache; recording again takes a new one
+		if ( passResolver is not null ) device.MaterialCache.ReleaseSlot( passResolver.Slot );
+		passResolver = null;
 	}
 
 	//
@@ -687,6 +693,7 @@ internal sealed partial class BackendContext : GpuContext
 
 	internal override void Invalidate()
 	{
+		FlushClears();
 		boundValid = false;
 		ForceRebind();
 	}
@@ -1561,7 +1568,8 @@ internal sealed partial class BackendContext : GpuContext
 	public override void Resolve( in RenderOutput output )
 	{
 		if ( recording is null || output.Target is not { Samples: > 1 } target ) return;
-		ResolveInto( target.Color as BackendTexture, target.Resolved as BackendTexture );
+		var (source, destination) = (target.Color as BackendTexture, target.Resolved as BackendTexture);
+		if ( !ResolveWeighted( source, destination, 0, 0 ) ) ResolveInto( source, destination );
 	}
 
 	public override void ResolveScratch( in RenderOutput output, RectInt viewport )
@@ -1614,15 +1622,18 @@ internal sealed partial class BackendContext : GpuContext
 		if ( !frameBufferMadeBefore && !(masked && CopyFrameBufferMasked( source, copy, viewport )) )
 		{
 			int x = (int)viewport.Left, y = (int)viewport.Top;
-			CloseScope();
-			Transition( source, ImageLayout.CopySource, always: true );
-			Transition( copy, ImageLayout.CopyDestination, always: true );
-			if ( source.Samples > 1 )
-				List.ResolveTexture( source.Handle, copy.Handle, (x, y, copy.Width, copy.Height) );
-			else if ( source.Format == copy.Format )
-				List.CopyTextureRegion( source.Handle, copy.Handle, x, y, 0, 0, copy.Width, copy.Height );
-			else
-				List.Blit( source.Handle, (x, y, copy.Width, copy.Height), copy.Handle, (0, 0, copy.Width, copy.Height), Filter.Nearest );
+			if ( !ResolveWeighted( source, copy, x, y ) )
+			{
+				CloseScope();
+				Transition( source, ImageLayout.CopySource, always: true );
+				Transition( copy, ImageLayout.CopyDestination, always: true );
+				if ( source.Samples > 1 )
+					List.ResolveTexture( source.Handle, copy.Handle, (x, y, copy.Width, copy.Height) );
+				else if ( source.Format == copy.Format )
+					List.CopyTextureRegion( source.Handle, copy.Handle, x, y, 0, 0, copy.Width, copy.Height );
+				else
+					List.Blit( source.Handle, (x, y, copy.Width, copy.Height), copy.Handle, (0, 0, copy.Width, copy.Height), Filter.Nearest );
+			}
 			if ( masked ) MaskFrameBufferCopy( copy, viewport, null );
 		}
 

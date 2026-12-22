@@ -56,7 +56,7 @@ public partial class MountingTest
 
 		system.RegisterTypes( GetType().Assembly );
 
-		Assert.AreEqual( 1, system.All.Count );
+		Assert.AreEqual( 1, system.All.Count( mount => mount is TestGameMount ) );
 
 		var quake = system.GetSource( "testgame" );
 		Assert.IsNotNull( quake );

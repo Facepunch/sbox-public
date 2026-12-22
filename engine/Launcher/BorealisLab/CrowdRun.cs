@@ -326,8 +326,8 @@ internal static class CrowdRun
 			var yaw = random.NextSingle() * 360;
 
 			// An outfit: hair, a shirt, trousers, shoes, often a jacket
-			var outfit = new List<string> { Pick( random, Hair ), Pick( random, Shirts ), Pick( random, Trousers ), Pick( random, Shoes ) };
-			if ( random.Next( 3 ) != 0 ) outfit.Add( Pick( random, Jackets ) );
+			var outfit = new List<string> { random.FromArray( Hair ), random.FromArray( Shirts ), random.FromArray( Trousers ), random.FromArray( Shoes ) };
+			if ( random.Next( 3 ) != 0 ) outfit.Add( random.FromArray( Jackets ) );
 
 			var transform = new Transform( home, Rotation.FromYaw( yaw ) );
 			var animator = new SceneModel( animationWorld, engineHuman, transform ) { UseAnimGraph = false, PlaybackRate = 0 };
@@ -367,8 +367,6 @@ internal static class CrowdRun
 
 		return (world, citizens);
 	}
-
-	static string Pick( Random random, string[] list ) => list[random.Next( list.Length )];
 
 	/// <summary>
 	/// A frame of the crowd, as SceneLab's <c>CrowdScene.Animate</c> moves it: walkers on their circles, everyone's

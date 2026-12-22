@@ -11,25 +11,25 @@ public abstract partial class Connection
 	{
 		Sandbox.Input.CaptureNetworkInput( ref cmd );
 		cmd.AimAngles = Game.ActiveScene?.Camera?.WorldRotation.Angles();
-		Input.Command.AimAngles = cmd.AimAngles;
-		Input.Command.MouseDelta = cmd.MouseDelta;
-		Input.Command.MouseWheel = cmd.MouseWheel;
 	}
 
 	/// <summary>
 	/// World-space view angles from this player's latest user command, or null when unavailable.
+	/// For the local connection, the live camera angles.
 	/// </summary>
-	public Angles? AimAngles => Input.Command.AimAngles;
+	public Angles? AimAngles => this == Local ? Game.ActiveScene?.Camera?.WorldRotation.Angles() : Input.Command.AimAngles;
 
 	/// <summary>
 	/// Horizontal and vertical mouse movement accumulated for the latest user command.
+	/// For the local connection, the live mouse movement.
 	/// </summary>
-	public Vector2 MouseDelta => Input.Command.MouseDelta;
+	public Vector2 MouseDelta => this == Local ? Sandbox.Input.MouseDelta : Input.Command.MouseDelta;
 
 	/// <summary>
 	/// Horizontal and vertical mouse wheel movement accumulated for the latest user command.
+	/// For the local connection, the live mouse wheel movement.
 	/// </summary>
-	public Vector2 MouseWheel => Input.Command.MouseWheel;
+	public Vector2 MouseWheel => this == Local ? Sandbox.Input.MouseWheel : Input.Command.MouseWheel;
 
 	/// <summary>
 	/// Clear pending pressed and released actions for all connections in the Update context.

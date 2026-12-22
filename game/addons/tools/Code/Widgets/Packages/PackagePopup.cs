@@ -238,7 +238,6 @@ public partial class PackagePopup : PopupWidget
 				"map" => "Map",
 				"game" => "Game",
 				"addon" => "Addon",
-				"library" => "Library",
 				"collection" => "Collection",
 				_ => _typeName.ToTitleCase()
 			};

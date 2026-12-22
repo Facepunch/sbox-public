@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
 namespace Borealis.Shadows;
 
@@ -72,6 +72,7 @@ internal partial class ShadowMapper
 		public uint[] RenderTags, ExcludeTags;
 		public ulong SubWorlds;
 		public GPUDirectionalLight Data;
+		public DistantMaps Distant;
 
 		/// <summary>
 		/// Drawn by a view before the lead it was fit to (<see cref="Lead"/>): another view takes them only when it's that view
@@ -106,9 +107,14 @@ internal partial class ShadowMapper
 	/// </summary>
 	static bool SameView( in ShadowViewInfo fit, in ShadowViewInfo view )
 		=> fit.ProjectionToView == view.ProjectionToView && fit.ViewToWorldRotation == view.ViewToWorldRotation
-			&& fit.CameraPosition == view.CameraPosition && fit.ViewportSize == view.ViewportSize && fit.SubWorlds == view.SubWorlds
-			&& SameTags( fit.RenderTags ?? [], view.RenderTags ?? [] ) && SameTags( fit.ExcludeTags ?? [], view.ExcludeTags ?? [] )
+			&& fit.CameraPosition == view.CameraPosition && fit.ViewportSize == view.ViewportSize && SameCasters( fit, view )
 			&& fit.RootState.Equals( view.RootState );
+
+	/// <summary>
+	/// Whether two views draw the same shadow casters: the same sub-worlds, render tags and exclude tags.
+	/// </summary>
+	static bool SameCasters( in ShadowViewInfo a, in ShadowViewInfo b )
+		=> a.SubWorlds == b.SubWorlds && SameTags( a.RenderTags ?? [], b.RenderTags ?? [] ) && SameTags( a.ExcludeTags ?? [], b.ExcludeTags ?? [] );
 
 	/// <summary>
 	/// Whether a view clipped by a plane (a refraction, <see cref="ShadowViewInfo.SharesCascades"/>) sees within
@@ -117,8 +123,18 @@ internal partial class ShadowMapper
 	/// </summary>
 	static bool SameFrustum( in ShadowViewInfo fit, in ShadowViewInfo view )
 		=> view.SharesCascades && fit.CameraPosition == view.CameraPosition && fit.ViewToWorldRotation == view.ViewToWorldRotation
-			&& fit.RootState.FieldOfView == view.RootState.FieldOfView
-			&& fit.ViewportSize.x * view.ViewportSize.y == view.ViewportSize.x * fit.ViewportSize.y;
+			&& fit.RootState.FieldOfView == view.RootState.FieldOfView && SameAspect( fit.ViewportSize, view.ViewportSize );
+
+	/// <summary>
+	/// Whether two viewports have the same aspect, as a downsampled capture keeps its view's: truncating each side to whole
+	/// pixels moves it by less than a pixel, so the aspect's cross term is off by less than the larger dimension.
+	/// </summary>
+	static bool SameAspect( Vector2 a, Vector2 b )
+	{
+		var cross = MathF.Abs( a.x * b.y - b.x * a.y );
+		var largest = MathF.Max( MathF.Max( a.x, a.y ), MathF.Max( b.x, b.y ) );
+		return cross <= largest;
+	}
 
 	/// <summary>
 	/// Sun cascades cull casters, and the last picks LODs, by the cascade's own texel size instead of the main view's
@@ -142,8 +158,8 @@ internal partial class ShadowMapper
 	/// <summary>
 	/// Lit shaders read each cascade's min/max depth tiles before the sun's shadow filter, and skip it where the receiver is
 	/// nearer the sun than every caster the filter reaches or behind all of them: the filter's own answer there. Off by
-	/// default: the read costs every receiver more than the few it lets through save, as the filter's own central taps
-	/// decide most receivers first (<c>SampleShadowTentCentre</c>). Cascades that drew nothing are flagged either way.
+	/// default: a lit slope's own depth varies across a tile by more than the bias, so few receivers pass. Cascades that
+	/// drew nothing are flagged either way.
 	/// </summary>
 	internal static bool CascadeTiles { get; set; }
 
@@ -283,7 +299,7 @@ internal partial class ShadowMapper
 	/// <summary>
 	/// Fit each cascade in view space to keep its radius and texel spacing stable. Texel snapping uses the shadow camera's world position.
 	/// </summary>
-	static int GetCascades( Span<Cascade> result, in ShadowViewInfo view, Rotation rotation, int numCascades, float NearClip, float FarClip, float lambda, int shadowmapSize )
+	static int GetCascades( Span<Cascade> result, in ShadowViewInfo view, Rotation rotation, int numCascades, float NearClip, float FarClip, float lambda, int shadowmapSize, out float fittedDistance )
 	{
 		Span<Vector3> viewFrustumCorners = stackalloc Vector3[8];
 		for ( int i = 0; i < 8; i++ )
@@ -314,8 +330,8 @@ internal partial class ShadowMapper
 
 		float diagonalRatio = viewFrustumCorners[4].Length / cameraFarDepth;
 		float fov = 2.0f * MathF.Atan2( (viewFrustumCorners[0] - viewFrustumCorners[1]).Length * 0.5f, cameraNearDepth ) * (180.0f / MathF.PI);
-		float farPlaneScale = CalculateFarPlaneScale( fov, diagonalRatio );
-		FarClip *= farPlaneScale;
+		FarClip *= CalculateFarPlaneScale( fov, diagonalRatio );
+		fittedDistance = FarClip;
 
 		Span<float> splitDistances = stackalloc float[numCascades];
 		CalculateSplitDistances( splitDistances, numCascades, NearClip, FarClip, lambda );
@@ -441,11 +457,13 @@ internal partial class ShadowMapper
 		Span<Cascade> cascades = stackalloc Cascade[numCascades];
 
 		// Fit to the lead view drawn after this one when there is one, as a later view takes another's: when this one is no
-		// bigger and within the lead's outer cascade. Else to this view
+		// bigger and within the lead's outer cascade. The lead must keep the same casters: a UI-only tag filter would
+		// otherwise remove the world camera's shadows. Else fit to this view.
 		var leading = false;
-		if ( HasLead && !View.IsReflection && View.ViewportSize.x * View.ViewportSize.y <= Lead.ViewportSize.x * Lead.ViewportSize.y )
+		if ( HasLead && !View.IsReflection && View.ViewportSize.x * View.ViewportSize.y <= Lead.ViewportSize.x * Lead.ViewportSize.y
+			&& SameCasters( View, Lead ) && View.RootState.Capture == Lead.RootState.Capture )
 		{
-			var leadCount = GetCascades( cascades, Lead, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize );
+			var leadCount = GetCascades( cascades, Lead, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize, out _ );
 			var outer = leadCount > 0 ? cascades[leadCount - 1].SphereRadius : 0f;
 			leading = View.CameraPosition.DistanceSquared( Lead.CameraPosition ) <= outer * outer;
 		}
@@ -474,6 +492,7 @@ internal partial class ShadowMapper
 			if ( !leading ) cache.LastCascades.ForLead = false;
 
 			gpuShadowData = cache.LastCascades.Data;
+			distant = cache.LastCascades.Distant;
 
 			CascadeShadowMapCount = (int)gpuShadowData.CascadeCount;
 			for ( int i = 0; i < CascadeShadowMapCount; i++ )
@@ -483,18 +502,19 @@ internal partial class ShadowMapper
 			return;
 		}
 
-		int cascadeCount = GetCascades( cascades, fit, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize );
+		int cascadeCount = GetCascades( cascades, fit, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize, out var fittedDistance );
 		cascades = cascades[..cascadeCount];
 		float baseHardness = 1.0f + light.Hardness * 4.0f;
 
 		// The last of several from the camera's cache, unless this view's camera is a mirror's
 		FarCascade far = null;
 		var farFit = default( FarFit );
+		var extend = !light.Baked && Limits.DistantShadowDistance > farClip;
 		if ( FarCascadeCache && !FreezeFarCascade && cascadeCount > 1 && !fit.IsReflection && fit.Camera is not null )
 		{
 			far = FarCascadeFor( fit.Camera, shadowmapSize );
 			FarCacheMap = far.Cache;
-			cascades[^1] = FitFarCascade( far, fit, light, staticFilter, new RenderWorldChanges( light.StaticChanges, light.SettledChanges ), out farFit );
+			cascades[^1] = FitFarCascade( far, fit, light, staticFilter, new RenderWorldChanges( light.StaticChanges, light.SettledChanges ), extend ? farClip : fittedDistance, extend, out farFit );
 		}
 
 		var culled = CullsByReceivers && !leading && !fit.IsReflection && !FreezeFarCascade;
@@ -565,6 +585,10 @@ internal partial class ShadowMapper
 			gpuShadowData.ShadowBias[i] = light.Bias * biasScale;
 		}
 
+		// Fit after drawing the far cascade. Each fit reuses the scratch list of dirty regions.
+		if ( far is not null && extend )
+			distant = PrepareDistantMaps( fit, light, leading, shadowmapSize );
+
 		CascadeShadowMapCount = cascadeCount;
 
 		gpuShadowData.CascadeCount = (uint)cascadeCount;
@@ -584,6 +608,7 @@ internal partial class ShadowMapper
 			ExcludeTags = fit.ExcludeTags ?? [],
 			SubWorlds = fit.SubWorlds,
 			Data = gpuShadowData,
+			Distant = distant,
 			ForLead = leading,
 			Fit = fit,
 			Culled = culled,

@@ -1,0 +1,68 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Curly Moustache",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "FacialHairMustache",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/hair/curly_moustache/curly_moustache_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Face",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 0.15170941,
+        "c": "0.98824,0.78327,0.54902,1"
+      },
+      {
+        "t": 0.33974358,
+        "c": "0.64706,0.49281,0.41569,1"
+      },
+      {
+        "t": 0.55128205,
+        "c": "0.63922,0.22373,0,1"
+      },
+      {
+        "t": 0.8055556,
+        "c": "0.22745,0.15353,0.11373,1"
+      },
+      {
+        "t": 1,
+        "c": "0.12093,0.12093,0.12093,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 935148,
+  "Icon": {
+    "Path": "models/clothing/hair/curly_moustache/curly_moustache.clothing.vtex",
+    "Mode": "Mouth",
+    "UsePositionOffset": false,
+    "PositionOffset": "68.5699997,-0.450000525,0"
+  },
+  "__references": [],
+  "__version": 0
+}

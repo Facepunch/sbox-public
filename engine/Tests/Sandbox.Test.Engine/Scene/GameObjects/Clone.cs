@@ -187,6 +187,138 @@ public class CloneTest : SceneTest
 	}
 
 	/// <summary>
+	/// A disabled component in a prefab should get exactly one OnAwake when the prefab is cloned,
+	/// the same as a disabled component in a loaded scene. It shouldn't start while disabled,
+	/// and enabling it later shouldn't awake it again. See https://github.com/Facepunch/sbox-public/issues/1662
+	/// </summary>
+	[TestMethod]
+	public void ClonePrefabWithDisabledComponent_AwakesOnce()
+	{
+		var pfile = new PrefabFile();
+		pfile.RegisterWeakResourceId( "prefabwithdisabledcomponent.prefab" );
+		pfile.LoadFromJson( PrefabWithDisabledComponent );
+		Game.Resources.Register( pfile );
+
+		try
+		{
+			var prefab = SceneUtility.GetPrefabScene( pfile );
+
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var instance = prefab.Clone();
+			var comp = instance.GetComponent<PrefabAwakeCounter>( true );
+			Assert.IsNotNull( comp );
+			Assert.IsFalse( comp.Enabled );
+
+			scene.GameTick();
+
+			Assert.AreEqual( 1, comp.AwakeCount, "disabled prefab component should be awoken once on clone" );
+			Assert.AreEqual( 0, comp.EnabledCount );
+			Assert.AreEqual( 0, comp.StartCount );
+
+			comp.Enabled = true;
+			scene.GameTick();
+
+			Assert.AreEqual( 1, comp.AwakeCount, "enabling must not awake again" );
+			Assert.AreEqual( 1, comp.EnabledCount );
+			Assert.AreEqual( 1, comp.StartCount );
+		}
+		finally
+		{
+			Game.Resources.Unregister( pfile );
+		}
+	}
+
+	/// <summary>
+	/// A disabled component on a prefab cloned as disabled stays asleep until its GameObject becomes active,
+	/// then is awoken exactly once without starting.
+	/// </summary>
+	[TestMethod]
+	public void ClonePrefabAsDisabledWithDisabledComponent_AwakesWhenGameObjectEnabled()
+	{
+		var pfile = new PrefabFile();
+		pfile.RegisterWeakResourceId( "prefabwithdisabledcomponent.prefab" );
+		pfile.LoadFromJson( PrefabWithDisabledComponent );
+		Game.Resources.Register( pfile );
+
+		try
+		{
+			var prefab = SceneUtility.GetPrefabScene( pfile );
+
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var instance = prefab.Clone( new CloneConfig() { StartEnabled = false } );
+			var comp = instance.GetComponent<PrefabAwakeCounter>( true );
+			Assert.IsNotNull( comp );
+
+			scene.GameTick();
+			Assert.AreEqual( 0, comp.AwakeCount );
+
+			instance.Enabled = true;
+			scene.GameTick();
+
+			Assert.AreEqual( 1, comp.AwakeCount );
+			Assert.AreEqual( 0, comp.EnabledCount );
+			Assert.AreEqual( 0, comp.StartCount );
+		}
+		finally
+		{
+			Game.Resources.Unregister( pfile );
+		}
+	}
+
+	static readonly string PrefabWithDisabledComponent = """
+	{
+	  "RootObject": {
+	    "__guid": "5b0f6a52-8d1e-4c43-9a6e-2f1d7c3b9e01",
+	    "Flags": 0,
+	    "Name": "prefabwithdisabledcomponent",
+	    "Enabled": true,
+	    "Components": [
+	      {
+	        "__type": "PrefabAwakeCounter",
+	        "__guid": "c7e2d1a4-3b5f-4e6a-8d9c-0a1b2c3d4e5f",
+	        "__enabled": false
+	      }
+	    ],
+	    "Children": [],
+	    "__variables": [],
+	    "__properties": {
+	      "FixedUpdateFrequency": 50,
+	      "MaxFixedUpdates": 5,
+	      "NetworkFrequency": 30,
+	      "NetworkInterpolation": true,
+	      "PhysicsSubSteps": 1,
+	      "ThreadedAnimation": true,
+	      "TimeScale": 1,
+	      "UseFixedUpdate": true,
+	      "Metadata": {},
+	      "NavMesh": {
+	        "Enabled": false,
+	        "IncludeStaticBodies": true,
+	        "IncludeKeyframedBodies": true,
+	        "EditorAutoUpdate": true,
+	        "AgentHeight": 64,
+	        "AgentRadius": 16,
+	        "AgentStepSize": 18,
+	        "AgentMaxSlope": 40,
+	        "ExcludedBodies": "",
+	        "IncludedBodies": ""
+	      }
+	    }
+	  },
+	  "ShowInMenu": false,
+	  "MenuPath": null,
+	  "MenuIcon": null,
+	  "DontBreakAsTemplate": false,
+	  "ResourceVersion": 1,
+	  "__version": 1
+	}
+	""";
+
+	/// <summary>
 	/// When cloning a prefab, that has a PrefabScene property that references the prefab itself, we should be able to clone it.
 	/// The cloned PrefabScene property  should still point to the PrefabScene.
 	/// </summary>
@@ -444,6 +576,20 @@ public class CloneOptionsRenderer : Renderer
 	public int OptionChanges { get; private set; }
 
 	protected override void OnRenderOptionsChanged() => OptionChanges++;
+}
+
+/// <summary>
+/// Counts lifecycle callbacks so tests can check each one runs the exact number of times.
+/// </summary>
+public class PrefabAwakeCounter : Component
+{
+	public int AwakeCount;
+	public int EnabledCount;
+	public int StartCount;
+
+	protected override void OnAwake() => AwakeCount++;
+	protected override void OnEnabled() => EnabledCount++;
+	protected override void OnStart() => StartCount++;
 }
 
 public class ComponentWithOnStartOnAwake : Component

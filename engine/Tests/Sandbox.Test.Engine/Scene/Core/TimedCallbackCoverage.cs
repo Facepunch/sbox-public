@@ -40,6 +40,25 @@ public class TimedCallbackCoverageTest : SceneTest
 	}
 
 	/// <summary>
+	/// Callbacks sharing the same order value all run, but their relative sequence is
+	/// unspecified (binary-search insertion) - only the set is guaranteed.
+	/// </summary>
+	[TestMethod]
+	public void SameOrderAllRun()
+	{
+		var list = new TimedCallbackList();
+		var log = new List<int>();
+
+		list.Add( 5, () => log.Add( 1 ), "test", "first" );
+		list.Add( 5, () => log.Add( 2 ), "test", "second" );
+		list.Add( 5, () => log.Add( 3 ), "test", "third" );
+
+		list.Run();
+
+		CollectionAssert.AreEquivalent( new[] { 1, 2, 3 }, log );
+	}
+
+	/// <summary>
 	/// Disposing the returned handle removes the callback from future runs without
 	/// touching the other registrations.
 	/// </summary>

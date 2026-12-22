@@ -10,7 +10,6 @@
             "r.refraction.blur": "0",
             "r.envmaps.simple": "1",
             "r_texture_stream_max_resolution": "1024.0",
-            "r_texture_stream_resolution_bias_min": "0.5",
             "r_max_anisotropy": "4"
         },
         "Medium":
@@ -22,7 +21,6 @@
             "r.refraction.blur": "1",
             "r.envmaps.simple": "0",
             "r_texture_stream_max_resolution": "2048.0",
-            "r_texture_stream_resolution_bias_min": "0.8",
             "r_max_anisotropy": "8"
         },
         "High":
@@ -34,7 +32,6 @@
             "r.refraction.blur": "1",
             "r.envmaps.simple": "0",
             "r_texture_stream_max_resolution": "4096.0",
-            "r_texture_stream_resolution_bias_min": "0.9",
             "r_max_anisotropy": "16"
         },
         "Ultra":
@@ -46,7 +43,6 @@
             "r.refraction.blur": "1",
             "r.envmaps.simple": "0",
             "r_texture_stream_max_resolution": "-1",
-            "r_texture_stream_resolution_bias_min": "1.0",
             "r_max_anisotropy": "16"
         }
     },
@@ -187,6 +183,8 @@
             "r.shadows.csm.maxresolution": "512",
             "r.shadows.csm.maxcascades": "1",
             "r.shadows.csm.distance": "4000",
+            "r.shadows.csm.distant_distance": "0",
+            "r.shadows.csm.distant_resolution": "512",
             "r.shadows.quality": "0",
             "r.shadows.contact.enabled": "0",
             "r.shadows.foliage": "0",
@@ -199,6 +197,8 @@
             "r.shadows.csm.maxresolution": "1024",
             "r.shadows.csm.maxcascades": "2",
             "r.shadows.csm.distance": "8000",
+            "r.shadows.csm.distant_distance": "0",
+            "r.shadows.csm.distant_resolution": "512",
             "r.shadows.quality": "2",
             "r.shadows.contact.enabled": "1",
             "r.shadows.foliage": "1",
@@ -211,6 +211,8 @@
             "r.shadows.csm.maxresolution": "2048",
             "r.shadows.csm.maxcascades": "3",
             "r.shadows.csm.distance": "15000",
+            "r.shadows.csm.distant_distance": "70000",
+            "r.shadows.csm.distant_resolution": "1024",
             "r.shadows.quality": "3",
             "r.shadows.contact.enabled": "1",
             "r.shadows.foliage": "1",
@@ -223,6 +225,8 @@
             "r.shadows.csm.maxresolution": "2048",
             "r.shadows.csm.maxcascades": "4",
             "r.shadows.csm.distance": "20000",
+            "r.shadows.csm.distant_distance": "100000",
+            "r.shadows.csm.distant_resolution": "1536",
             "r.shadows.quality": "3",
             "r.shadows.contact.enabled": "1",
             "r.shadows.foliage": "1",

@@ -187,6 +187,11 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 		if ( !IsHullShape )
 			throw new Exception( "PhysicsShape is not type hull" );
 
+		// A non-finite box gives the shape NaN bounds, which corrupt the broadphase tree when the proxy is reinserted.
+		// Keep the current box instead.
+		if ( !center.IsFinite || !rotation.IsFinite || !extents.IsFinite )
+			return;
+
 		native.UpdateBoxShape( center, rotation, extents );
 
 		Dirty();

@@ -20,8 +20,7 @@ public sealed partial class Dresser
 		if ( !body.IsValid() )
 			return;
 
-		bool isMenu = GlobalContext.Current == GlobalContext.Menu;
-
+		var context = GlobalContext.Current;
 		var scene = body.Scene;
 
 		// apply any changes that we can, immediately
@@ -43,84 +42,31 @@ public sealed partial class Dresser
 				continue;
 			}
 
-			Sandbox.Clothing clothing = default;
-
-
-			//
-			// If we're in the menu we can't just use Cloud.Load because the package and resource will be loaded
-			// in the GAME resource system instead of the menu resource system.
-			//
-			if ( isMenu )
+			Clothing clothing;
+			try
 			{
-				clothing = GlobalContext.Menu.ResourceSystem.Get<Clothing>( def.Asset );
-
-				if ( clothing != null )
-				{
-					item.Clothing = clothing;
-					hasChanges = true;
-					continue;
-				}
-
-				var o = new PackageLoadOptions
-				{
-					PackageIdent = def.PackageIdent,
-					ContextTag = "menu",
-					CancellationToken = token
-				};
-
-				var activePackage = await PackageManager.InstallAsync( o );
+				clothing = await WorkshopClothing.LoadAsync( def, context, token );
+			}
+			catch ( Exception e )
+			{
 				token.ThrowIfCancellationRequested();
-
-				if ( activePackage == null )
-				{
-					Log.Warning( $"Error installing clothing package {def.PackageIdent}" );
-					continue;
-				}
-
-				var primaryasset = activePackage.Package.PrimaryAsset;
-
-				GlobalContext.Menu.FileMount.Mount( activePackage.FileSystem );
-
-				clothing = GlobalContext.Menu.ResourceSystem.LoadGameResource<Clothing>( primaryasset, activePackage.FileSystem );
-
-				// these should match - else we wno't be able to find them later
-				if ( primaryasset != def.Asset )
-				{
-					Log.Warning( $"Clothing primary assets don't match for {def.PackageIdent} ({primaryasset} vs {def.Asset})" );
-				}
-			}
-			else
-			{
-				// Cloud.Load is always going to load them in the global context, so we need to switch to that context here
-				clothing = GlobalContext.Game.ResourceSystem.Get<Clothing>( def.Asset );
-
-				if ( clothing != null )
-				{
-					item.Clothing = clothing;
-					hasChanges = true;
-					continue;
-				}
-
-				clothing = await Cloud.Load<Clothing>( def.PackageIdent );
-			}
-
-			if ( clothing is null )
-			{
-				Log.Warning( $"Clothing from package was null: {def.PackageIdent}" );
+				Log.Warning( e, $"Couldn't load clothing for item definition {def.Id}" );
 				continue;
 			}
-
 
 			token.ThrowIfCancellationRequested();
 
 			if ( !body.IsValid() )
 				return;
 
-			if ( clothing != null )
+			if ( clothing is null )
 			{
-				item.Clothing = clothing;
-				hasChanges = true;
+				Log.Warning( $"Couldn't load clothing for item definition {def.Id}" );
+				continue;
 			}
+
+			item.Clothing = clothing;
+			hasChanges = true;
 		}
 
 		token.ThrowIfCancellationRequested();
@@ -137,10 +83,10 @@ public sealed partial class Dresser
 			//
 			if ( hasChanges )
 			{
-				foreach ( var entry in outfit.Clothing.ToArray() )
-				{
-					outfit.Add( entry );
-				}
+				// Add only replaces resolved clothing, so start empty to avoid duplicating missing items.
+				var entries = outfit.Clothing.ToArray();
+				outfit.Clothing.Clear();
+				outfit.AddRange( entries );
 
 				ApplyClothing( outfit, body );
 			}
@@ -215,11 +161,6 @@ public sealed partial class Dresser
 				if ( material.Flags.GetInt( "eyes" ) != 0 )
 					eyesMaterial ??= material;
 			}
-		}
-
-		if ( acceptsClothing )
-		{
-			EnsureHumanUnderwear( set, tags );
 		}
 
 		//
@@ -317,19 +258,13 @@ public sealed partial class Dresser
 	}
 
 	/// <summary>
-	/// Removes clothing and restores the body's height, material group and bodygroups.
+	/// Removes clothing and restores the body's material group and bodygroups.
 	/// </summary>
 	private static void ResetClothing( SkinnedModelRenderer body )
 	{
 		//
 		// Start with defaults
 		//
-#pragma warning disable CS0618
-		if ( body.Animation.Graph is not null )
-			body.Animation.Parameters.Set( "scale_height", 1.0f, persist: true );
-		else
-			body.Set( "scale_height", 1.0f );
-#pragma warning restore CS0618
 		body.MaterialGroup = "default";
 		body.ClearMaterialOverrides();
 		body.BodyGroups = body.Model?.Parts.DefaultMask ?? 0;
@@ -351,12 +286,6 @@ public sealed partial class Dresser
 		}
 	}
 
-	// Default underwear paths, cached to avoid repeated allocations. Nothing references these as assets, so exports add them.
-	internal const string DefaultUnderwearPath = "models/citizen_clothes/underwear/y_front_pants/y_front_pants_white.clothing";
-	internal const string DefaultBraPath = "models/citizen_clothes/underwear/bra/bra_white.clothing";
-	static readonly Lazy<Sandbox.Clothing> DefaultUnderwear = new( () => ResourceLibrary.Get<Sandbox.Clothing>( DefaultUnderwearPath ) );
-	static readonly Lazy<Sandbox.Clothing> DefaultBra = new( () => ResourceLibrary.Get<Sandbox.Clothing>( DefaultBraPath ) );
-
 	static bool IsValidModel( string modelName )
 	{
 		if ( string.IsNullOrWhiteSpace( modelName ) )
@@ -368,35 +297,6 @@ public sealed partial class Dresser
 		if ( model.IsError ) return false;
 
 		return true;
-	}
-
-	void EnsureHumanUnderwear( List<ClothingEntry> set, TagSet tags )
-	{
-		var hiddenParts = set.Select( x => x.Clothing.HideBody ).DefaultIfEmpty().Aggregate( ( a, b ) => a | b );
-
-		// Don't add underwear if legs are hidden
-		if ( !hiddenParts.HasFlag( Sandbox.Clothing.BodyGroups.Legs ) )
-		{
-			bool hasUnderwear = set.Any( x => x.Clothing.Category is Sandbox.Clothing.ClothingCategory.Underwear or Sandbox.Clothing.ClothingCategory.Underpants );
-			if ( !hasUnderwear )
-				TryAddDefault( set, DefaultUnderwear.Value, tags );
-		}
-
-		// Don't add bra if chest is hidden
-		if ( tags.Has( "female" ) && !hiddenParts.HasFlag( Sandbox.Clothing.BodyGroups.Chest ) && !set.Any( x => x.Clothing.Category == Sandbox.Clothing.ClothingCategory.Bra ) )
-			TryAddDefault( set, DefaultBra.Value, tags );
-	}
-
-	void TryAddDefault( List<ClothingEntry> set, Sandbox.Clothing clothing, TagSet tags )
-	{
-		if ( clothing is null ) return;
-
-		var entry = new ClothingEntry( clothing );
-
-		if ( !IsValidClothing( entry, tags ) ) return;
-		if ( set.Any( x => !(x.Clothing?.CanBeWornWith( clothing ) ?? true) ) ) return;
-
-		set.Add( entry );
 	}
 
 	bool IsValidClothing( ClothingEntry entry, TagSet tags )

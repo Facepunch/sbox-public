@@ -86,6 +86,12 @@ internal class LocalSnapshotState
 	internal int NetIndex { get; set; } = -1;
 
 	public uint SnapshotId { get; set; }
+
+	/// <summary>
+	/// The transform belongs to the packet's fixed step. Timing alone never dirties a slot.
+	/// </summary>
+	internal bool FixedTransform { get; set; }
+
 	public ushort Version { get; set; }
 	public Guid ObjectId { get; set; }
 	public int Size { get; private set; }
@@ -161,6 +167,7 @@ internal class LocalSnapshotState
 	/// </summary>
 	public void Begin()
 	{
+		FixedTransform = false;
 		_isHashInvalid = false;
 	}
 

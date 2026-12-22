@@ -161,7 +161,7 @@ partial class Compiler
 		public CSharpParseOptions GetParseOptions()
 		{
 			return CSharpParseOptions.Default
-				.WithLanguageVersion( LanguageVersion.CSharp14 )
+				.WithLanguageVersion( LanguageVersion.CSharp15 )
 				.WithPreprocessorSymbols( GetPreprocessorSymbols() );
 		}
 	}

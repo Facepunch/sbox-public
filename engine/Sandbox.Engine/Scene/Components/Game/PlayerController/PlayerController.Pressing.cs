@@ -82,7 +82,7 @@ public sealed partial class PlayerController : Component
 			return;
 		}
 
-		if ( GetDistanceFromGameObject( pressedTarget.GameObject, EyePosition ) > ReachLength )
+		if ( GetDistanceFromGameObject( pressedTarget.GameObject, EyePosition ) > ScaledReachLength )
 		{
 			keepPressing = false;
 		}
@@ -92,6 +92,11 @@ public sealed partial class PlayerController : Component
 			StopPressing();
 		}
 	}
+
+	/// <summary>
+	/// <see cref="ReachLength"/> scaled with the player.
+	/// </summary>
+	float ScaledReachLength => ReachLength * MathF.Abs( WorldTransform.UniformScale );
 
 	float GetDistanceFromGameObject( GameObject obj, Vector3 point )
 	{
@@ -227,11 +232,24 @@ public sealed partial class PlayerController : Component
 		// when looking through holes we'll be able to use stuff, but also
 		// when trying to use smaller things it won't be so fiddly. This is
 		// what we did in Rust and it worked great.
+		var forward = Mode is null ? EyeAngles.Forward : EyeTransform.Forward;
+
+		// How far the ray pass got before a solid stopped it. The sphere passes mustn't sweep past that.
+		var reach = ScaledReachLength;
+
 		for ( float f = 0.0f; f <= 4.0f; f += 2.0f )
 		{
+			// A sphere's surface leads its center by its radius, so stop the center that far short of the reach.
+			// Otherwise a sphere pass sweeps its surface past a solid the ray stopped at, and finds pressables behind it.
+			var length = MathF.Min( ScaledReachLength, reach ) - f;
+
+			// No room for this sphere in front of the solid (or no reach at all). Bigger spheres would have even less.
+			if ( length <= 0.0f )
+				break;
+
 			var hits = _lookHits;
 			Scene.RunTraceAll( Scene.Trace
-							.Ray( EyePosition, EyePosition + EyeAngles.Forward * (ReachLength - f) )
+							.Ray( EyePosition, EyePosition + forward * length )
 							.IgnoreGameObjectHierarchy( GameObject )
 							.Radius( f )
 							.HitTriggers(), hits );
@@ -283,6 +301,9 @@ public sealed partial class PlayerController : Component
 				// If we hit a non-trigger and found nothing pressable, we should stop
 				// This prevents looking through solid objects
 				// WorldPhysics is not a standard Collider
+				if ( f == 0.0f && (hit.Collider is null || !hit.Collider.IsTrigger) )
+					reach = hit.Distance; // The ray stopped at this solid, so the sphere passes can't reach past it
+
 				if ( hit.Collider is null || !hit.Collider.IsTrigger )
 					break;
 			}

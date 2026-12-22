@@ -3,9 +3,8 @@ using Sandbox.Internal;
 namespace Sandbox;
 
 /// <summary>
-/// A mounting package's shaders an older engine compiled start compiling for the render device as it mounts, behind the
-/// loading screen, instead of when they first draw (<see cref="RenderBackend.CompilePackageShaders"/>). The mount doesn't
-/// wait for them.
+/// Prepares a package's shaders behind the loading screen. Only missing conversions for incompatible
+/// GPU layouts may invoke Slang. Draws require a prepared executable.
 /// </summary>
 internal static class PackageShaderWarmup
 {
@@ -45,7 +44,7 @@ internal static class PackageShaderWarmup
 		}
 		catch ( Exception e )
 		{
-			// Never a reason for the mount to fail: the shaders compile when they first draw instead
+			// Never a reason for the mount to fail: a missing executable reports an error on draw
 			Log.Warning( e, $"{package}: couldn't start compiling its shaders on mount: {e.Message}" );
 			return false;
 		}

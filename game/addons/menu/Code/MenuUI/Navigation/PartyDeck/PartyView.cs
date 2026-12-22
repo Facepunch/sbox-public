@@ -139,11 +139,6 @@ public static class PartyView
 	internal static bool IsGameSelected( Package package ) => IsMocking ? package is not null && package.FullIdent == mockGame?.FullIdent : Party?.IsGameSelected( package ) ?? false;
 
 	/// <summary>
-	/// The selected game's display title.
-	/// </summary>
-	internal static string SelectedGameTitle => IsMocking ? mockGame?.Title : Party?.SelectedGameTitle;
-
-	/// <summary>
 	/// Choose the game to play next, or clear the choice with null.
 	/// </summary>
 	internal static void SelectGame( Package package )
@@ -179,6 +174,9 @@ public static class PartyView
 
 	internal static bool IsMemberTalking( Friend member )
 	{
+		// We don't hear muted members - mocked ones included
+		if ( !member.IsMe && MenuUtility.IsVoiceMuted( member.Id ) ) return false;
+
 		return IsMocking
 			? member.IsMe ? mockSendVoice < 0.1f : MockIsMemberTalking( member )
 			: Party?.IsMemberTalking( member ) ?? false;

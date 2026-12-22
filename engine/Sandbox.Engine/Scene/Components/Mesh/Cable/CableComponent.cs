@@ -221,11 +221,11 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 		if ( !Scene.IsEditor )
 			return;
 
-		var nodeData = GetNodeData();
-		if ( nodeData.Count == 0 )
+		if ( !IsCableOrNodeSelected() )
 			return;
 
-		if ( !IsCableOrNodeSelected( nodeData ) )
+		var nodeData = GetNodeData();
+		if ( nodeData.Count == 0 )
 			return;
 
 		Gizmo.Draw.IgnoreDepth = true;
@@ -271,25 +271,22 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 		}
 	}
 
-	bool IsCableOrNodeSelected( IReadOnlyList<CablePathSample> nodeData )
+	/// <summary>
+	/// Is the cable or one of its nodes selected? Asks the selection directly, it's checked for every cable every frame.
+	/// </summary>
+	bool IsCableOrNodeSelected()
 	{
-		using ( Gizmo.PushObjectScope( GameObject, new Transform( 0 ) ) )
+		var selection = Gizmo.Active.Selection;
+		if ( selection.Count == 0 )
+			return false;
+
+		if ( selection.Contains( GameObject ) )
+			return true;
+
+		foreach ( var child in GameObject.Children )
 		{
-			if ( Gizmo.IsSelected )
+			if ( child.IsValid() && selection.Contains( child ) && child.GetComponent<CableNodeComponent>() is not null )
 				return true;
-		}
-
-		for ( int i = 0; i < nodeData.Count; i++ )
-		{
-			var nodeObject = nodeData[i].NodeObject;
-			if ( !nodeObject.IsValid() )
-				continue;
-
-			using ( Gizmo.PushObjectScope( nodeObject, new Transform( 0 ) ) )
-			{
-				if ( Gizmo.IsSelected )
-					return true;
-			}
 		}
 
 		return false;
@@ -491,7 +488,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 	static float GetPathTextureSizeTexels( Material material, CableTextureOrientation textureOrientation )
 	{
 		var texture = material?.FirstTexture;
-		var size = texture is not null && texture.IsValid
+		var size = texture.IsValid()
 			? (textureOrientation == CableTextureOrientation.Vertical ? texture.Height : texture.Width)
 			: 0;
 		return Math.Max( 1.0f, size );

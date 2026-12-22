@@ -9,6 +9,7 @@
       "Title": "V Usp",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "v_usp",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -22,7 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/usp/materials/v_usp.vmat"
       }
     },
     "HammerAutoPackageReferences": null

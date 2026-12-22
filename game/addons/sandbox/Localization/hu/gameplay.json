@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Létrehozás a világban",
     "spawner.duplication": "Másolat",
     "save.loading": "Mentés betöltése...",
-    "signal.link": "Összekapcsolás",
-    "signal.cancel_link": "Összekapcsolás megszakítása",
     "signal.linked": "Összekapcsolva: {source}: {output} → {target}: {input}",
     "signal.unlinked": "Szétkapcsolva: {source}: {output} → {target}: {input}",
     "server.limit.props": "Tárgyak korlátja játékosonként",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Objektív és mozgás",
     "effects.group.detail_texture": "Részletek és textúra",
     "effects.group.art_styles": "Művészi stílusok",
-    "effects.group.effects": "Effektek",
-    "freecam.title": "Szabad kamera",
-    "freecam.timescale": "Időskála",
-    "freecam.smoothing": "Kamerasimítás",
-    "freecam.depth_of_field": "Mélységélesség",
-    "freecam.blur": "Elmosódás mértéke",
-    "freecam.focal_distance": "Fókusztávolság",
-    "freecam.focal_range": "Fókusztartomány"
+    "effects.group.effects": "Effektek"
 }

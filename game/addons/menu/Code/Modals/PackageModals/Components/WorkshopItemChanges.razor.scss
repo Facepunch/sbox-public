@@ -5,8 +5,6 @@
 WorkshopItemChanges
 {
     flex-direction: column;
-    // The same insets as the other tabs
-    padding: 24px 24px 64px 24px;
     gap: 20px;
     overflow: hidden;
     max-width: 100%;
@@ -74,8 +72,8 @@ WorkshopItemChanges
             height: 10px;
             margin-top: 28px;
             border-radius: 50%;
-            background-color: $front-tertiary;
-            border: 2px solid $front-card-deep;
+            background-color: $front-card-deep;
+            border: 2px solid $front-tertiary;
         }
 
         // Runs from this dot on down to the next one - on past its own row into the next, as that one's
@@ -86,7 +84,7 @@ WorkshopItemChanges
             width: 2px;
             margin-top: 4px;
             margin-bottom: -24px;
-            background-color: $front-hairline;
+            background-color: $front-border;
         }
     }
 
@@ -94,6 +92,7 @@ WorkshopItemChanges
     .update.latest .rail .dot
     {
         background-color: $front-primary;
+        border-color: $front-primary;
         box-shadow: 0 0 0 3px rgba( $front-primary, 0.25 );
     }
 
@@ -109,7 +108,7 @@ WorkshopItemChanges
         display: none;
     }
 
-    // Solid, as a game card is (GameCard's fill) - its head over a hairline, then what's in it
+    // A neutral card a step up from the page, a faint edge round it - its head, then what's in it under the title
     .card
     {
         flex-direction: column;
@@ -118,15 +117,24 @@ WorkshopItemChanges
         flex-basis: 0;
         min-width: 0;
         margin-bottom: 16px;
-        border-radius: $platform-radius;
-        background-color: rgba( 22, 28, 40, 0.95 );
+        border-radius: $front-radius;
+        background: linear-gradient( 180deg, $front-card-top, $front-card-bottom );
+        border: $front-border-width solid $front-border;
         font-family: $platform-font;
         color: $platform-text;
 
+        // In line with the title - past the glyph and the gap after it (.card-head)
         > .sections
         {
-            padding: 16px 20px 20px 20px;
+            padding: 12px 20px 18px 70px;
         }
+    }
+
+    // The newest - a touch of the menu blue through it
+    .update.latest .card
+    {
+        background: linear-gradient( 180deg, rgba( 34, 44, 66, 0.97 ), $front-card-bottom );
+        border-color: rgba( $front-primary, 0.35 );
     }
 
     //
@@ -139,18 +147,23 @@ WorkshopItemChanges
         flex-shrink: 0;
         align-items: center;
         gap: 12px;
-        padding: 14px 20px;
-        border-bottom: 1px solid $platform-hairline;
+        padding: 16px 20px 0 20px;
     }
 
     .tile
     {
         @include platform-tile( 20px, 38px );
+        background-color: rgba( 255, 255, 255, 0.05 );
+
+        i
+        {
+            color: $front-tertiary;
+        }
     }
 
     .update.latest .tile
     {
-        background-color: rgba( $platform-primary, 0.18 );
+        background-color: rgba( $platform-primary, 0.2 );
 
         i
         {
@@ -219,6 +232,10 @@ WorkshopItemChanges
         @include platform-chip;
         height: 20px;
         padding: 0 6px;
+        background-color: rgba( 255, 255, 255, 0.05 );
+
+        i { color: $front-tertiary; }
+        label { color: $front-secondary; font-weight: 500; }
     }
 
     //
@@ -299,7 +316,7 @@ WorkshopItemChanges
 
     .note-heading
     {
-        @include platform-section-label;
+        @include platform-group-title;
         margin-top: 8px;
 
         &:first-child
@@ -334,14 +351,14 @@ WorkshopItemChanges
             flex-basis: 0;
             min-width: 0;
             font-size: 13.5px;
-            color: $platform-text;
+            color: $front-body;
         }
     }
 
     .note-text
     {
         font-size: 13.5px;
-        color: $platform-muted;
+        color: $front-body;
 
         &.empty
         {

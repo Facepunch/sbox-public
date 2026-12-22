@@ -1,88 +1,82 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Borealis.Slang;
 
 /// <summary>
-/// The material editor's view of a shader only a module describes (no compiled <c>.shader_c</c>), read from the module's
-/// <c>MATERIAL_INPUTS</c> block as the editor reads a <c>.shader</c>'s compiled features: its FEATURES lines, and for a
-/// feature state the UI variables that state uses (the input textures of the textures it makes, and its parameters) and
-/// its literal attributes. Written in the lines <c>CVfx::DescribeUi</c> writes (src/vfx/vfx_ui_description.cpp), which
+/// The native material editor's view of a shader only a module describes (no compiled <c>.shader_c</c>): a
+/// <see cref="MaterialSchema"/> written in the lines <c>CVfx::DescribeUi</c> wrote (src/vfx/vfx_ui_description.cpp), which
 /// the editor reads back into its variable descriptions. See docs/reference/borealis-standalone-modules.md ("Material editor").
 /// </summary>
-public static partial class MaterialEditorDescription
+public static class MaterialEditorDescription
 {
 	/// <summary>
 	/// The description of <paramref name="module"/> for these feature values: a <c>featurelines</c> line holding its FEATURES
 	/// lines (tab-free, newlines as <c>\n</c>), the <c>feature</c> and <c>rule</c> records the editor lists them by
 	/// (<see cref="DescribeFeatures"/>), then a line per UI variable the state uses and per literal attribute.
 	/// </summary>
-	public static string Describe( PassModule module, IReadOnlyDictionary<string, int> features )
+	public static string Describe( PassModule module, IReadOnlyDictionary<string, int> features ) => Write( MaterialSchema.Read( module, features ) );
+
+	/// <summary><paramref name="schema"/> as <see cref="Describe"/> writes it.</summary>
+	public static string Write( MaterialSchema schema )
 	{
-		var inputs = MaterialInputs.Read( module, features );
 		var text = new StringBuilder();
-		text.Append( "featurelines\t" ).Append( inputs.FeatureLines.Replace( "\r", "" ).Replace( "\n", "\\n" ).Replace( "\t", " " ) ).Append( '\n' );
-		text.Append( DescribeFeatures( inputs.FeatureLines ) );
+		text.Append( "featurelines\t" ).Append( schema.FeatureLines.Replace( "\r", "" ).Replace( "\n", "\\n" ).Replace( "\t", " " ) ).Append( '\n' );
+		WriteFeatures( text, schema.Features, schema.Rules );
 
-		// The inputs of each texture the editor shows in this state, once each, then the parameters; written in name order,
-		// as vfx lists them (the first of a group the editor meets names the group's sort key)
-		var listed = new HashSet<string>( StringComparer.Ordinal );
-		var variables = new SortedDictionary<string, StringBuilder>( StringComparer.Ordinal );
-		StringBuilder Line( string name ) => variables[name] = new StringBuilder();
-		foreach ( var texture in inputs.ShownTextures )
+		// In name order, as vfx lists them (the first of a group the editor meets names the group's sort key)
+		foreach ( var p in schema.Properties )
 		{
-			foreach ( var name in texture.Channels.SelectMany( c => c.Inputs ) )
+			if ( p.Texture is { } texture )
 			{
-				if ( !inputs.Inputs.TryGetValue( name, out var input ) || !listed.Add( name ) ) continue;
-				Variable( Line( input.Name ), input.Name, input.Type == "CUBE" ? "samplerCUBE" : input.Type == "3D" ? "sampler3D" : "sampler2D", InputTextureRegister, "Texture", input.Group, 0,
-					Pad( input.Default ), null, null, input.FileEnding, input.DefaultFile ?? "", input.Srgb ? SrgbColorSpace : LinearColorSpace, input.MinBits, input.Processor );
-			}
-		}
-
-		foreach ( var parameter in inputs.Parameters )
-		{
-			if ( !listed.Add( parameter.Name ) ) continue;
-			var a = parameter.Annotations;
-			var count = parameter.Type.Length > 0 && char.IsDigit( parameter.Type[^1] ) ? parameter.Type[^1] - '0' : 1;
-			var isFloat = parameter.Type.StartsWith( "float", StringComparison.Ordinal );
-			var isBool = parameter.Type.StartsWith( "bool", StringComparison.Ordinal );
-			var defaults = Pad( Numbers( a, "Default", count ) );
-
-			// A range sets its components over 0 and 1; without one a parameter is unbounded
-			float[] min = null, max = null;
-			if ( Numbers( a, "Range", count * 2 ) is { } range )
-			{
-				min = [0, 0, 0, 0];
-				max = [1, 1, 1, 1];
-				for ( int i = 0; i < count && i < 4; i++ )
-				{
-					min[i] = range[i];
-					max[i] = range[count + i];
-				}
+				Variable( text, p.Name, p.Type, InputTextureRegister, p.Ui, p.Group.Text, p.Step, p.Default, null, null,
+					texture.FileEnding, texture.DefaultFile, texture.Srgb ? SrgbColorSpace : LinearColorSpace, texture.MinBits, texture.Processor );
+				continue;
 			}
 
-			var ui = UiType().Match( a ) is { Success: true } u ? UiTypeName( u.Groups["type"].Value ) : DefaultUi( parameter.Type );
-			var step = UiStep().Match( a ) is { Success: true } s && float.TryParse( s.Groups["step"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var stepValue ) ? stepValue : 0;
-			var group = UiGroup().Match( a ) is { Success: true } g ? g.Groups["group"].Value : "";
-			var register = isFloat ? Float4Register : isBool ? BoolRegister : Int4Register;
-			Variable( Line( parameter.Name ), parameter.Name, parameter.Type, register, ui, group, step, defaults, min, max, "", "", 0, -1, "" );
+			var register = p.Kind switch { MaterialSchema.PropertyKind.Float => Float4Register, MaterialSchema.PropertyKind.Bool => BoolRegister, _ => Int4Register };
+			Variable( text, p.Name, p.Type, register, p.Ui, p.Group.Text, p.Step, p.Default, p.Min, p.Max, "", "", 0, -1, "" );
 		}
-
-		foreach ( var line in variables.Values ) text.Append( line );
 
 		// What the editor maps a face's uvs by: the representative texture's first input
-		if ( inputs.RepresentativeTexture is { } representative && inputs.Declared.FirstOrDefault( t => t.Name == representative ) is { Channels: [{ Inputs: [var first, ..] }, ..] } )
-			text.Append( "representative\t" ).Append( first ).Append( '\n' );
+		if ( schema.RepresentativeInput is { } representative ) text.Append( "representative\t" ).Append( representative ).Append( '\n' );
 
-		foreach ( var (name, kind, value) in inputs.Attributes )
+		foreach ( var a in schema.Attributes )
 		{
-			var type = kind switch { "Bool" => "bool", "Float3" => "float3", "Texture" => "sampler2D", _ => "float" };
+			var type = a.Kind switch { "Bool" => "bool", "Float3" => "float3", "Texture" => "sampler2D", _ => "float" };
 			// One the features decide is evaluated for this state (vfx keeps it as an expression)
-			text.Append( inputs.ExpressionAttributes.Contains( name ) ? "attributeexpression\t" : "attribute\t" ).Append( name ).Append( "\ttype=" ).Append( type ).Append( "\tvalue=" ).Append( Floats( Pad( value ) ) ).Append( '\n' );
+			text.Append( a.IsExpression ? "attributeexpression\t" : "attribute\t" ).Append( a.Name ).Append( "\ttype=" ).Append( type ).Append( "\tvalue=" ).Append( Floats( Pad( a.Value ) ) ).Append( '\n' );
 		}
 
 		return text.ToString();
+	}
+
+	/// <summary>
+	/// The <c>feature</c> and <c>rule</c> records of a text of FEATURES lines, as the material editor lists a shader's
+	/// features and their rules: one <c>feature</c> record per feature (its range, group, value names, and whether
+	/// <c>FeatureUpgrade</c> hides it and seeds new materials with a value), then one <c>rule</c> record per rule naming its
+	/// declared features (<c>F_A=-1</c> for any value but 0, <c>F_A=2</c> for one value) and its message.
+	/// </summary>
+	public static string DescribeFeatures( string featureLines )
+	{
+		var (features, rules) = MaterialSchema.ReadFeatures( featureLines );
+		var text = new StringBuilder();
+		WriteFeatures( text, features, rules );
+		return text.ToString();
+	}
+
+	static void WriteFeatures( StringBuilder text, IReadOnlyList<MaterialSchema.Feature> features, IReadOnlyList<MaterialSchema.Rule> rules )
+	{
+		foreach ( var f in features )
+			text.Append( CultureInfo.InvariantCulture, $"feature\t{f.Name}\tmin={f.Min}\tmax={f.Max}\tgroup={f.Group}\tstrings={string.Join( "|", f.ValueNames )}\thidden={(f.Hidden ? 1 : 0)}\tnewdefault={f.NewDefault}\n" );
+
+		foreach ( var rule in rules )
+		{
+			text.Append( "rule\t" ).Append( rule.Kind.ToString() ).Append( rule.Count.ToString( CultureInfo.InvariantCulture ) );
+			foreach ( var (feature, value) in rule.Features )
+				text.Append( ' ' ).Append( feature ).Append( '=' ).Append( value.ToString( CultureInfo.InvariantCulture ) );
+			text.Append( "\tmessage=" ).Append( rule.Message ).Append( '\n' );
+		}
 	}
 
 	/// <summary>Feature values from <c>"F_A=1 F_B=2"</c>.</summary>
@@ -137,40 +131,4 @@ public static partial class MaterialEditorDescription
 	}
 
 	static int[] Truncated( float[] values ) => [.. values.Select( v => (int)v )];
-
-	/// <summary>An annotation's numbers: <c>Default( 1 )</c>, <c>Default3( 1, 1, 1 )</c>, <c>Range2( 0, 0, 1, 1 )</c>.</summary>
-	static float[] Numbers( string annotations, string name, int count )
-	{
-		var m = Regex.Match( annotations, $@"\b{name}(?<n>[1-4])?\s*\((?<args>[^()]*)\)" );
-		if ( !m.Success ) return null;
-		var values = m.Groups["args"].Value.Split( ',' ).Select( v => float.TryParse( v.Trim().TrimEnd( 'f' ), NumberStyles.Float, CultureInfo.InvariantCulture, out var f ) ? f : 0 ).ToArray();
-		return values.Length >= count ? values[..count] : [.. values, .. new float[count - values.Length]];
-	}
-
-	static string UiTypeName( string annotation ) => annotation switch
-	{
-		"Color" => "Color",
-		"Slider" => "Slider",
-		"VectorText" => "VectorText",
-		"CheckBox" => "CheckBox",
-		"Texture" => "Texture",
-		_ => annotation,
-	};
-
-	/// <summary>A type's default UI, as vfx's variable type table gives it.</summary>
-	static string DefaultUi( string type ) => type switch
-	{
-		"float" or "int" or "uint" => "Slider",
-		"bool" => "CheckBox",
-		_ => "VectorText",
-	};
-
-	[GeneratedRegex( @"\bUiType\s*\(\s*(?<type>\w+)\s*\)" )]
-	private static partial Regex UiType();
-
-	[GeneratedRegex( @"\bUiStep\s*\(\s*(?<step>[^)]*)\)" )]
-	private static partial Regex UiStep();
-
-	[GeneratedRegex( @"\bUiGroup\s*\(\s*""(?<group>[^""]*)""\s*\)" )]
-	private static partial Regex UiGroup();
 }

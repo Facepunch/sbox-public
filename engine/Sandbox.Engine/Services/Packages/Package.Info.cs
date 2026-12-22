@@ -1,5 +1,3 @@
-using Sandbox.DataModel;
-
 namespace Sandbox;
 
 public partial class Package
@@ -37,6 +35,11 @@ public readonly struct PackageInfo
 	/// Can players load Workshop addons made for this game? Defaults to true.
 	/// </summary>
 	public bool AllowsAddons => _package?.GetMeta( "AllowAddons", true ) ?? true;
+
+	/// <summary>
+	/// Whether the default main menu offers the avatar editor. Defaults to false.
+	/// </summary>
+	public bool ShowsAvatar => _package?.GetMeta( "ShowAvatar", false ) ?? false;
 
 	/// <summary>
 	/// The kinds of addon this game has, like "Weapons" or "Tools". Addons pick theirs as Workshop tags and the menu
@@ -111,16 +114,6 @@ public readonly struct PackageInfo
 	/// Can this game only be played in VR?
 	/// </summary>
 	public bool IsVrOnly => _package?.GetMeta<ControlModeSettings>( "ControlModes" )?.IsVROnly ?? false;
-
-	/// <summary>
-	/// The configurable game settings shown in the create-game modal, or null if none are defined.
-	/// </summary>
-	public List<GameSetting> GameSettings => _package?.GetMeta<List<GameSetting>>( "GameSettings", null );
-
-	/// <summary>
-	/// Does this game define any configurable <see cref="GameSetting"/>s?
-	/// </summary>
-	public bool HasGameSettings => GameSettings is { Count: > 0 };
 
 	/// <summary>
 	/// The ident of this package's parent package, or null if it has none.

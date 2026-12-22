@@ -11,6 +11,37 @@ namespace EditorTests;
 public class CloudAssetTest
 {
 	[TestMethod]
+	public async Task CloudReferencesReuseUnchangedSourcesAndTrackEdits()
+	{
+		using var fixture = new ContentFixture();
+		var state = Path.Combine( fixture.Parent, "state" );
+		var root = new ContentRoot( fixture.Mod, fixture.Root, state ) { CloudAssetsDirectory = Path.Combine( state, "cloud" ) };
+		var source = Path.Combine( root.Path, "asset.custom" );
+		var index = Path.Combine( state, "cloud-references.json" );
+		File.WriteAllText( source, "{}" );
+		await ContentCloudAssets.Fetch( [root] );
+
+		// A negative lookup is cached too. Reopening the unchanged source would fail.
+		using ( File.Open( source, FileMode.Open, FileAccess.Read, FileShare.None ) )
+			await ContentCloudAssets.Fetch( [root] );
+
+		File.WriteAllText( source, """{"__references":["local.one"]}""" );
+		await ContentCloudAssets.Fetch( [root] );
+		StringAssert.Contains( File.ReadAllText( index ), "local.one" );
+
+		var time = File.GetLastWriteTimeUtc( source );
+		File.WriteAllText( source, """{"__references":["local.two"]}""" );
+		File.SetLastWriteTimeUtc( source, time.AddSeconds( 5 ) );
+		await ContentCloudAssets.Fetch( [root] );
+		StringAssert.Contains( File.ReadAllText( index ), "local.two" );
+
+		File.Delete( source );
+		await ContentCloudAssets.Fetch( [root] );
+		using var document = JsonDocument.Parse( File.ReadAllText( index ) );
+		Assert.IsFalse( document.RootElement.TryGetProperty( "asset.custom", out _ ) );
+	}
+
+	[TestMethod]
 	public async Task PreparedCloudCacheRechecksCrcWhenWriteTimeChanges()
 	{
 		using var fixture = new ContentFixture();

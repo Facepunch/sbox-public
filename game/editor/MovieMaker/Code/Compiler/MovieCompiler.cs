@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Sandbox.MovieMaker;
@@ -18,7 +18,11 @@ public sealed class MovieCompiler : ResourceCompiler
 		source = Context.ScanJson( source );
 
 		var model = JsonSerializer.Deserialize<EmbeddedMovieResource>( source, EditorJsonOptions )!;
-		var compiled = model.EditorData?.Deserialize<MovieProject>( EditorJsonOptions )?.Compile() ?? model.Compiled;
+		var project = model.EditorData?.Deserialize<MovieProject>( EditorJsonOptions );
+
+		project?.CompileReferencesFromSource();
+
+		var compiled = project?.Compile() ?? model.Compiled;
 
 		model = new EmbeddedMovieResource { Compiled = compiled };
 

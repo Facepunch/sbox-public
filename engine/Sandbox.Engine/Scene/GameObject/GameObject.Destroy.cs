@@ -19,6 +19,9 @@ public partial class GameObject : IValid
 	bool _destroying;
 	bool _destroyed;
 
+	// Term has run: its final callback can still be waiting in a batch while the object is in its parent's children
+	bool _terminated;
+
 	/// <summary>
 	/// True if the GameObject is not destroyed
 	/// </summary>
@@ -31,6 +34,7 @@ public partial class GameObject : IValid
 	{
 		using var batch = CallbackBatch.Batch();
 		_destroying = true;
+		_terminated = true;
 
 		// Tell our children we're gonna die, give them a chance to become orphaned
 		ForEachChild( "Children", true, c => c.OnParentBeingDestroyed() );
@@ -166,6 +170,14 @@ public partial class GameObject : IValid
 		ForEachChild( "Children", true, c =>
 		{
 			if ( includeSaved || !c.ShouldSurviveSceneTransition )
+				c.Term();
+		} );
+
+		// Terminating a child can hand us objects behind the loop (an effect orphaned from its dying parent, an object spawned in an
+		// OnDestroy): terminate those too. What this pass hands over in turn is only terminated silently below
+		ForEachChild( "Children", true, c =>
+		{
+			if ( !c._terminated && (includeSaved || !c.ShouldSurviveSceneTransition) )
 				c.Term();
 		} );
 

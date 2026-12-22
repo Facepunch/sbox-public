@@ -65,25 +65,34 @@ Toast
 		color: $platform-muted;
 	}
 
-	// Something to do about it, on the end - "Undo"
-	.action
+	// With a key to press in it - its input glyph, in line with the words
+	.subtitle.keyed
 	{
-		@include platform-text-button( 30px, 12.5px, 15px );
-		@include platform-plain-label( 12.5px );
-		padding: 0 12px;
-		flex-shrink: 0;
-		margin-left: 8px;
-		color: $platform-text;
+		flex-direction: row;
+		align-items: center;
+		gap: 5px;
 
-		&:hover
+		.glyph
 		{
-			sound-in: "ui.button.over";
+			flex-shrink: 0;
+			height: 22px;
+			aspect-ratio: 1;
+			background-size: contain;
+			background-repeat: no-repeat;
+			background-position: center;
 		}
 
-		&:active
+		.plus
 		{
-			sound-in: "ui.button.press";
+			font-weight: 700;
+			color: $platform-faint;
 		}
+	}
+
+	// Something's wrong - its icon in red
+	&.script-errors i
+	{
+		color: $platform-danger;
 	}
 
 	&.loading

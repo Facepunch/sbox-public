@@ -148,21 +148,6 @@ public partial class MirrorTool( string tool ) : EditorTool
 		return mesh;
 	}
 
-	static Transform MirrorTransform( Transform world, Plane plane )
-	{
-		var n = plane.Normal.Normal;
-
-		Vector3 Reflect( Vector3 v ) => v - 2.0f * Vector3.Dot( n, v ) * n;
-
-		var d = plane.GetDistance( world.Position );
-		var pos = world.Position - 2.0f * d * n;
-
-		var forward = Reflect( world.Rotation.Forward );
-		var up = Reflect( world.Rotation.Up );
-
-		return new Transform( pos, Rotation.LookAt( forward, up ), world.Scale );
-	}
-
 	static Vector3 SnapToPlaneGrid( Vector3 point, Vector3 planeNormal )
 	{
 		var frame = WorkPlane.Current;
@@ -203,7 +188,7 @@ public partial class MirrorTool( string tool ) : EditorTool
 			{
 				if ( !copy.IsValid() ) continue;
 
-				copy.WorldTransform = MirrorTransform( tx, _plane.Value );
+				copy.WorldTransform = tx.Mirror( _plane.Value );
 			}
 		}
 

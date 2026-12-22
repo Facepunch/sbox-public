@@ -1,5 +1,7 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Emit;
+using Sandbox.Utility;
+using System.Runtime.CompilerServices;
 
 namespace Sandbox;
 
@@ -9,6 +11,10 @@ namespace Sandbox;
 [SkipHotload]
 public sealed partial class Compiler : IDisposable
 {
+	// The engine supplies CPU scopes. Standalone compiler tools leave this unset.
+	internal delegate DisposeAction OpenScope( string name, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0 );
+	internal static OpenScope Profile { get; set; }
+
 	private Logger log { get; set; }
 
 	/// <summary>
@@ -210,7 +216,24 @@ public sealed partial class Compiler : IDisposable
 		var output = new List<PortableExecutableReference>( FrameworkReferences.All.Values );
 		var foundHash = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 
-		foreach ( var name in archive.References )
+		// Published archives predate assembly splits. Their engine reference also needs the
+		// assemblies implementing its forwarded APIs, without rewriting the archived sources.
+		var references = archive.References.AsEnumerable();
+		if ( archive.References.Contains( "Sandbox.Engine", StringComparer.OrdinalIgnoreCase )
+			&& !archive.References.Contains( "Sandbox.Graphics", StringComparer.OrdinalIgnoreCase ) )
+			references = references.Append( "Sandbox.Graphics" );
+		if ( archive.References.Contains( "Sandbox.Engine", StringComparer.OrdinalIgnoreCase )
+			&& !archive.References.Contains( "Sandbox.UI", StringComparer.OrdinalIgnoreCase ) )
+			references = references.Append( "Sandbox.UI" );
+		if ( archive.References.Contains( "Sandbox.Engine", StringComparer.OrdinalIgnoreCase )
+			&& !archive.References.Contains( "Sandbox.Projects", StringComparer.OrdinalIgnoreCase ) )
+			references = references.Append( "Sandbox.Projects" );
+
+		if ( archive.References.Contains( "Sandbox.Tools", StringComparer.OrdinalIgnoreCase )
+			&& !archive.References.Contains( "Sandbox.Desktop", StringComparer.OrdinalIgnoreCase ) )
+			references = references.Append( "Sandbox.Desktop" );
+
+		foreach ( var name in references )
 		{
 			// We already got it from a package reference
 			if ( foundHash.Contains( name ) )
@@ -273,6 +296,8 @@ public sealed partial class Compiler : IDisposable
 
 	public void Dispose()
 	{
+		if ( Group is null ) return;
+
 		Dispose( true );
 		GC.SuppressFinalize( this );
 	}

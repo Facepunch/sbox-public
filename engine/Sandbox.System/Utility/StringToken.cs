@@ -8,7 +8,8 @@ namespace Sandbox;
 /// </summary>
 public struct StringToken : IEquatable<StringToken>
 {
-	static ConcurrentDictionary<string, uint> Cache = new( StringComparer.OrdinalIgnoreCase );
+	// Unicode case variants can have different native hashes. Cache each input spelling.
+	static ConcurrentDictionary<string, uint> Cache = new( StringComparer.Ordinal );
 	static ConcurrentDictionary<uint, string> CacheReverse = new();
 
 	public uint Value;

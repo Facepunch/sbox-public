@@ -110,7 +110,7 @@ static partial class MapSceneImporter
 				else
 				{
 					float dot = Math.Clamp( forward.Dot( direction ), -1f, 1f );
-					if ( MathF.Abs( dot ) <= 0.999f ) up = Rotation.FromAxis( forward.Cross( direction ).Normal, MathF.Acos( dot ).RadianToDegree() ) * up;
+					if ( MathF.Abs( dot ) <= 0.999f ) up = Rotation.FromToRotation( forward, direction ) * up;
 					up = direction.Cross( up.Cross( direction ).Normal ).Normal;
 				}
 				forward = direction;

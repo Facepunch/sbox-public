@@ -83,7 +83,7 @@
             "__guid": "0d315a8a-856e-49cb-b5d6-a16482eaf1be",
             "__enabled": true,
             "Flags": 0,
-            "BodyGroups": 11,
+            "BodyGroups": 27,
             "BoneMergeTarget": null,
             "CreateAttachments": true,
             "CreateBoneObjects": true,

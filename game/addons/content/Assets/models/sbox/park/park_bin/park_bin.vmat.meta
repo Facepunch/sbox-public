@@ -23,8 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/park/park_bin/park_bin.vmat",
-        "ParentPackage": "facepunch.sandbox"
       }
     },
     "HammerAutoPackageReferences": null

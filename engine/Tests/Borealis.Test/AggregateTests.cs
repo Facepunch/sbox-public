@@ -306,6 +306,7 @@ public class AggregateTests
 	[TestMethod]
 	public void ResidentAggregatesKeepOneListBetweenFrames()
 	{
+		using var clock = FreezeTime();
 		var device = HeadlessRenderHost.Headless;
 		device.ResidentAggregates = true;
 		try

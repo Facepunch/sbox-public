@@ -177,7 +177,7 @@ internal static partial class MaterialSource
 		return found;
 	}
 
-	[GeneratedRegex( @"(?:^|[;{}])\s*(?:(?:public|nointerpolation|linear|centroid|noperspective)\s+)*(?<type>[A-Za-z_]\w*)\s+(?<name>[A-Za-z_]\w*)\s*:\s*(?<semantic>[A-Za-z_]\w*)\s*;", RegexOptions.Multiline )]
+	[GeneratedRegex( @"(?:^|(?<=[;{}]))\s*(?:(?:public|nointerpolation|linear|centroid|noperspective)\s+)*(?<type>[A-Za-z_]\w*)\s+(?<name>[A-Za-z_]\w*)\s*:\s*(?<semantic>[A-Za-z_]\w*)\s*;", RegexOptions.Multiline )]
 	private static partial Regex MeshField();
 
 	static int MatchingBrace( string text, int open )

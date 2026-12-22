@@ -10,7 +10,6 @@
         "__guid": "74142285-c3e0-4efe-b89f-0b9091544956",
         "HorizontalAlign": "Center",
         "InteractionRange": 1000,
-        "LookAtCamera": false,
         "PanelSize": "512,512",
         "RenderOptions": {
           "GameLayer": true,

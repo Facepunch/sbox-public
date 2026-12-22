@@ -1,0 +1,46 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Snowman Mittens",
+  "Subtitle": "Knitted convertible mittens shaped like snowmen for Christmas",
+  "Category": "Gloves",
+  "ConditionalModels": {},
+  "Tags": "snowmen gloves christmas cosmetic",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/snowman_mittens/snowman_mittens_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/snowman_mittens/snowman_mittens_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftHand, RightHand",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 506322,
+  "Icon": {
+    "Path": "models/clothing/community/snowman_mittens/snowman_mittens.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "UsePositionOffset": true,
+    "PositionOffset": "84.1867218,14.2200012,-4.20666838"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -25,4 +25,23 @@ public class ResidentCullStateTests
 		Assert.IsNull( assignment.Visibility, "and its visibility" );
 		Assert.IsNull( culls.Take( view, null, 2 ), "nor is it found in the new frame" );
 	}
+
+	/// <summary>
+	/// A resident list dropped as the camera moves retires its plans at once, so the next frame frees their buffers: kept until
+	/// the list was collected, they took 2+ GB of video memory (Facepunch/sbox-public#12547).
+	/// </summary>
+	[TestMethod]
+	public void ADroppedListsPlansAreRetired()
+	{
+		var plans = new GpuDrivenPlans();
+		var first = new GpuDrivenPlan { Key = new GpuDrivenPlan.CallKey( 1, default, default, 1, false, false, false, false, false, default ) };
+		var second = new GpuDrivenPlan { Key = first.Key with { Mode = 2 } };
+		plans.Keep( first );
+		plans.Keep( second );
+
+		plans.RetireAll();
+		Assert.IsTrue( first.Retired && second.Retired );
+		Assert.AreEqual( 0, plans.Count );
+	}
 }
+

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -24,9 +25,14 @@ public sealed unsafe partial class Device
 	// A spare builder can compile a deferred pipeline's fragment part in parallel.
 	readonly Queue<(GraphicsPipelineInfo Info, PipelineParts Parts, string Line)> urgentQueue = new();
 
-	// Fallbacks' parts (QueueFallbackParts): after what draws wait for, before anything made ahead, on any builder
+	// Explicit dispatches can run on a recording thread if no builder has started them. Manifest replay stays in prepareQueue.
+	readonly Queue<(GraphicsPipelineInfo Info, PipelineParts Parts, string Line)> computeWarmupQueue = new();
+
+	// Fallbacks can also use the builders reserved from ahead work.
 	readonly Queue<(GraphicsPipelineInfo Info, PipelineParts Parts, string Line)> fallbackQueue = new();
 	int buildingFallback;
+	bool fallbackTurn;
+	int requestedPartsInFlight;
 
 	/// <summary>Whether a deferred pipeline's fragment part is made on a builder of its own (<c>BOREALIS_SPLIT_PARTS=0</c> turns it off, to compare).</summary>
 	static readonly bool splitParts = Environment.GetEnvironmentVariable( "BOREALIS_SPLIT_PARTS" ) != "0";
@@ -210,28 +216,35 @@ public sealed unsafe partial class Device
 
 	/// <summary>
 	/// Queue the shader parts of a fallback pipeline (a generic one, whose stages read their specialization values from
-	/// constants), so it links at once (<see cref="LinksAtOnce"/>) when a draw first asks for it. Made before anything else
-	/// made ahead, on any builder, and counted by <see cref="FallbackPartsPending"/>, which a load waits for. Nothing for a
+	/// constants), so it links at once (<see cref="LinksAtOnce"/>) when a draw first asks for it. Predictions run ahead
+	/// of replay. Only a draw's request uses reserved builders and counts towards <see cref="FallbackPartsPending"/>. Nothing for a
 	/// pipeline that can't fast-link: a mesh pipeline, or one an optimised link makes whole (<see cref="LinksOptimisedAtOnce"/>).
 	/// </summary>
-	public void QueueFallbackParts( in GraphicsPipelineInfo info )
+	public void QueueFallbackParts( in GraphicsPipelineInfo info, bool predicted = false )
 	{
 		if ( !FastLinks( info ) ) return;
+		const PipelineParts parts = PipelineParts.PreRasterization | PipelineParts.FragmentShader;
+		if ( predicted )
+		{
+			QueuePipelineParts( info, parts, order: int.MinValue );
+			return;
+		}
+
 		lock ( buildQueue )
 		{
 			if ( stopBuilding ) return;
-			fallbackQueue.Enqueue( (info, PipelineParts.PreRasterization | PipelineParts.FragmentShader, null) );
+			fallbackQueue.Enqueue( (info, parts, null) );
 			StartBuilders();
 			Monitor.Pulse( buildQueue );
 		}
 	}
 
-	/// <summary>Fallback parts (<see cref="QueueFallbackParts"/>) queued or being made.</summary>
+	/// <summary>Requested fallback parts queued or being made, excluding predictions.</summary>
 	public int FallbackPartsPending
 	{
 		get
 		{
-			lock ( buildQueue ) return fallbackQueue.Count + buildingFallback;
+			lock ( buildQueue ) return fallbackQueue.Count + buildingFallback + Volatile.Read( ref requestedPartsInFlight );
 		}
 	}
 
@@ -330,6 +343,16 @@ public sealed unsafe partial class Device
 		// Vertex input and fragment output parts can be built before any shader modules exist.
 		foreach ( var entry in partManifest.TakeUnshaded() ) QueueRecorded( entry, default );
 
+		if ( !options.DeferRecordedShaders ) PrewarmRecordedShaders();
+	}
+
+	/// <summary>Start reading recorded shaders that programs haven't already provided. Runs once per device.</summary>
+	public void PrewarmRecordedShaders()
+	{
+		if ( disposed || Interlocked.Exchange( ref replayStarted, 1 ) != 0 ) return;
+		LoadGamePipelineCache();
+		if ( partManifest is null ) return;
+
 		// Shader parts from the SPIR-V kept beside the manifest, in the order the last run first needed them, so a first
 		// frame's parts don't wait for its program to compile or its variant to be made: the program's own module finds them
 		// by SPIR-V. On a worker, so making the device doesn't wait for the files
@@ -339,6 +362,7 @@ public sealed unsafe partial class Device
 
 	// SPIR-V of shaders the manifest has parts of, by hash (spirv/<hash>.spv beside it), and the modules made from it
 	string spirvFolder;
+	int replayStarted;
 	Task spirvLoad;
 	Action<UInt128> queueingRecordedParts;
 	readonly HashSet<UInt128> spirvKept = new();
@@ -382,7 +406,7 @@ public sealed unsafe partial class Device
 	}
 
 	/// <summary>Persist each module's SPIR-V once for manifest replay.</summary>
-	void KeepSpirv( UInt128 hash, ReadOnlySpan<byte> spirv )
+	void KeepSpirv( UInt128 hash, ReadOnlySpan<byte> spirv, byte[] immutable )
 	{
 		if ( partManifest is null ) return;
 		lock ( spirvKept )
@@ -392,7 +416,7 @@ public sealed unsafe partial class Device
 
 		var path = SpirvPath( hash );
 		if ( System.IO.File.Exists( path ) ) return;
-		var bytes = spirv.ToArray();
+		var bytes = immutable ?? spirv.ToArray();
 		lock ( moduleDestroys )
 		{
 			moduleDestroys.Add( Task.Run( () =>
@@ -506,7 +530,7 @@ public sealed unsafe partial class Device
 		{
 			if ( stopBuilding ) return false;
 			computeQueuedPending.Add( line );
-			prepareQueue.Enqueue( (recorded, PipelinePartManifest.Compute, line), int.MinValue );
+			computeWarmupQueue.Enqueue( (recorded, PipelinePartManifest.Compute, line) );
 			StartBuilders();
 			Monitor.Pulse( buildQueue );
 		}
@@ -701,7 +725,7 @@ public sealed unsafe partial class Device
 
 		lock ( buildQueue )
 		{
-			while ( urgentQueue.Count + buildQueue.Count + fallbackQueue.Count + prepareQueue.Count + speculativeQueue.Count + building > 0 )
+			while ( urgentQueue.Count + buildQueue.Count + computeWarmupQueue.Count + fallbackQueue.Count + prepareQueue.Count + speculativeQueue.Count + building > 0 )
 			{
 				var left = deadline - Environment.TickCount64;
 				if ( left <= 0 ) return false;
@@ -732,7 +756,12 @@ public sealed unsafe partial class Device
 	internal Action<PipelineHandle> DeferredTaken { get; set; }
 
 	/// <summary>Called as a builder takes work, under the queues' lock: true for a pipeline a draw asked for, false for a part. For tests.</summary>
-	internal Action<bool> BuilderTook { get; set; }
+	internal Action<bool, string> BuilderTook { get; set; }
+	internal Action<PipelineParts> BeforePartBuild { get; set; }
+	internal bool FallbackQueueIdle
+	{
+		get { lock ( buildQueue ) return fallbackQueue.Count + buildingFallback == 0; }
+	}
 
 	// Builders making parts ahead (the manifest's, guesses), and how many are kept for what draws wait for
 	int buildingAhead;
@@ -808,8 +837,28 @@ public sealed unsafe partial class Device
 		}
 	}
 
+	readonly Dictionary<int, (string Name, long Started)> activeBuilds = new();
+	long buildsFinished;
+
+	/// <summary>Queue depths and the longest running builder job for slow load reports.</summary>
+	public string DescribePipelineWork()
+	{
+		lock ( buildQueue )
+		{
+			var oldest = activeBuilds.Count == 0 ? default : activeBuilds.Values.MinBy( job => job.Started );
+			var age = activeBuilds.Count == 0 ? "none" : $"{oldest.Name ?? "unnamed"} ({Environment.TickCount64 - oldest.Started} ms)";
+			return $"draws={buildQueue.Count + buildingDeferred}, split={urgentQueue.Count}, compute={computeQueuedPending.Count}, " +
+				$"fallback={FallbackPartsPending}, queued ahead={prepareQueue.Count}, speculative={speculativeQueue.Count}, " +
+				$"active={building}, finished={buildsFinished}, oldest={age}";
+		}
+	}
+
+	bool CanBuild() => !holdBuilders && (buildQueue.Count != 0 || urgentQueue.Count != 0 || fallbackQueue.Count != 0 ||
+		buildingAhead < AheadLimit && (computeWarmupQueue.Count != 0 || prepareQueue.Count != 0 || speculativeQueue.Count != 0));
+
 	void Build()
 	{
+		var worker = Environment.CurrentManagedThreadId;
 		while ( true )
 		{
 			(PipelineHandle Handle, GraphicsPipelineInfo Info, ulong Layout, long Requested) job = default;
@@ -818,22 +867,27 @@ public sealed unsafe partial class Device
 			lock ( buildQueue )
 			{
 				// Parts made ahead never take the last builders: a draw's pipeline asked for meanwhile starts at once
-				while ( (holdBuilders || urgentQueue.Count == 0 && buildQueue.Count == 0 && fallbackQueue.Count == 0 && (prepareQueue.Count == 0 && speculativeQueue.Count == 0 || buildingAhead >= AheadLimit)) && !stopBuilding ) Monitor.Wait( buildQueue );
+				while ( !stopBuilding && !CanBuild() ) Monitor.Wait( buildQueue );
 				if ( stopBuilding ) return;
 
-				// Start a pipeline needed by a draw before assigning spare builders to its fragment part, then fallbacks' parts
+				// Draws and their split parts first. Keep the reserved builders available to draws and fallbacks.
 				isJob = TakeDeferred( out job );
 				if ( isJob ) DeferredTaken?.Invoke( job.Handle );
 				var urgent = !isJob && urgentQueue.TryDequeue( out prepare );
-				fallback = !isJob && !urgent && fallbackQueue.TryDequeue( out prepare );
-				BuilderTook?.Invoke( isJob );
+				// Start the first dispatch promptly, then alternate while both queues have work.
+				var compute = !isJob && !urgent && !fallbackTurn && buildingAhead < AheadLimit && computeWarmupQueue.TryDequeue( out prepare );
+				fallback = !isJob && !urgent && !compute && fallbackQueue.TryDequeue( out prepare );
+				if ( compute || fallback ) fallbackTurn = compute && fallbackQueue.Count > 0;
 				ahead = !urgent && !isJob && !fallback;
-				if ( ahead && !prepareQueue.TryDequeue( out prepare, out _ ) )
+				if ( ahead && !compute && !prepareQueue.TryDequeue( out prepare, out _ ) )
 				{
 					prepare = speculativeQueue.Dequeue();
 					guess = true;
 				}
 
+				var name = isJob ? job.Info.Name : prepare.Info.Name;
+				activeBuilds[worker] = (name, Environment.TickCount64);
+				BuilderTook?.Invoke( isJob, name );
 				building++;
 				if ( isJob ) buildingDeferred++;
 				if ( ahead ) buildingAhead++;
@@ -846,7 +900,7 @@ public sealed unsafe partial class Device
 				if ( isJob ) madeDeferred = MakeDeferred( job.Handle, job.Info, job.Layout, job.Requested );
 				else if ( prepare.Parts == PipelinePartManifest.Compute ) MakeComputeAhead( prepare.Info, prepare.Line );
 				else if ( prepare.Parts == WholeAhead ) MakeWholeAhead( prepare.Info );
-				else PrepareParts( prepare.Info, prepare.Parts, guess );
+				else PrepareParts( prepare.Info, prepare.Parts, guess, fallback );
 			}
 			catch ( Exception e ) when ( e is GpuException or InvalidOperationException or ArgumentException )
 			{
@@ -860,6 +914,8 @@ public sealed unsafe partial class Device
 			{
 				lock ( buildQueue )
 				{
+					activeBuilds.Remove( worker );
+					buildsFinished++;
 					building--;
 					if ( !isJob && prepare.Parts == PipelinePartManifest.Compute && prepare.Line is { } made ) computeQueuedPending.Remove( made );
 					if ( isJob )
@@ -951,8 +1007,10 @@ public sealed unsafe partial class Device
 		lock ( buildQueue )
 		{
 			urgentQueue.Clear();
+			computeWarmupQueue.Clear();
 			buildQueue.Clear();
 			fallbackQueue.Clear();
+			fallbackTurn = false;
 			prepareQueue.Clear();
 			speculativeQueue.Clear();
 			computeQueuedPending.Clear();

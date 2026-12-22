@@ -1,4 +1,4 @@
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Models;
 using N3 = System.Numerics.Vector3;
 
@@ -13,6 +13,11 @@ public partial class Model
 	MapTrace.ModelTriangles traceTriangles;
 	volatile bool traceTrianglesRead;
 	readonly System.Threading.Lock traceLock = new();
+
+	/// <summary>
+	/// The model this one is a drawn copy of. Traces use its triangles, so every copy shares one set.
+	/// </summary>
+	internal Model TraceSource { get; set; }
 
 	/// <summary>
 	/// Compiled files for traces on Source 2's device: the game folder's content, then the process's mounted files.
@@ -62,6 +67,7 @@ public partial class Model
 	/// </summary>
 	internal MapTrace.ModelTriangles TraceTriangles()
 	{
+		if ( TraceSource is { } source ) return source.TraceTriangles();
 		if ( traceTrianglesRead ) return traceTriangles;
 		lock ( traceLock )
 		{

@@ -36,7 +36,7 @@
 
 	.section-label
 	{
-		@include platform-section-label;
+		@include platform-group-title;
 	}
 
 	//
@@ -59,7 +59,7 @@
 
 		.eyebrow
 		{
-			@include platform-section-label;
+			@include platform-eyebrow;
 		}
 
 		.title

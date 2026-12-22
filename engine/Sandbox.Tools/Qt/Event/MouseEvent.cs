@@ -204,6 +204,11 @@ public ref struct KeyEvent
 			}
 		}
 
+		// A Windows virtual key for a letter or digit is that character on any layout: W on Russian, 1 on AZERTY
+		var virtualKey = (char)NativeKeyCode;
+		if ( OperatingSystem.IsWindows() && (char.IsAsciiLetterUpper( virtualKey ) || char.IsAsciiDigit( virtualKey )) )
+			return virtualKey.ToString();
+
 		// If it's a Keycode, then remap a few keys to their more common names
 		switch ( Key )
 		{

@@ -49,6 +49,12 @@ internal interface IRenderStages
 	bool ReadsSunShadowsOffSurfaces => false;
 
 	/// <summary>
+	/// Whether something the camera draws this frame tests or writes stencil, asked as the frame is planned: the view's depth
+	/// then has a stencil.
+	/// </summary>
+	bool NeedsStencil => false;
+
+	/// <summary>
 	/// Trace them in <paramref name="target"/>'s context with no frame targets bound, or keep the lit scene as their
 	/// <paramref name="history"/> with colour bound.
 	/// </summary>

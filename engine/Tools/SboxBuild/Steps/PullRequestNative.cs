@@ -11,6 +11,11 @@ internal static class PullRequestNative
 {
 	internal static ExitCode Run( BuildConfiguration config, bool clean )
 	{
+		return TryDownload() ? DownloadThirdParty.RestoreRuntime() : Build.Run( config, clean, skipManaged: true );
+	}
+
+	internal static bool TryDownload()
+	{
 		if ( Utility.PrTouchesNativeCode() )
 		{
 			GitHubActions.Note( "built, the PR touches native code" );
@@ -18,7 +23,7 @@ internal static class PullRequestNative
 		else if ( new DownloadPublicArtifacts( nativeBinariesOnly: true ).Run() == ExitCode.Success )
 		{
 			GitHubActions.Note( "downloaded, the PR doesn't touch native code" );
-			return ExitCode.Success;
+			return true;
 		}
 		else
 		{
@@ -26,6 +31,6 @@ internal static class PullRequestNative
 			GitHubActions.Note( "built, the public binaries didn't download" );
 		}
 
-		return Build.Run( config, clean, skipNative: false, skipManaged: true );
+		return false;
 	}
 }

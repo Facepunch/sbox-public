@@ -24,6 +24,9 @@ internal sealed class PlayerObserver : Component
 
 	protected override void OnUpdate()
 	{
+		// Only the dead player asks. Anyone else would be asking for themselves.
+		if ( IsProxy ) return;
+
 		// Don't allow immediate respawn
 		if ( timeSinceStarted < 1 )
 			return;

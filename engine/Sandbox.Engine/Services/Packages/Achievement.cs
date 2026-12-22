@@ -35,14 +35,14 @@ public sealed class Achievement
 	/// <summary>
 	/// Records the award locally once the backend confirms it.
 	/// </summary>
-	internal async Task Unlock( string packageIdent, ServiceApi.IAchievementApi api )
+	internal async Task Unlock( ulong gameId, ServiceApi.IAchievementApi api )
 	{
-		if ( !CanUnlock || api is null ) return;
+		if ( !CanUnlock || api is null || gameId == 0 ) return;
 
 		unlockPending = true;
 		try
 		{
-			var response = await api.UnlockWithResult( packageIdent, Name );
+			var response = await api.UnlockWithResult( gameId.ToString(), Name );
 			if ( response.Valid && response.Result.Actioned )
 			{
 				UnlockTimestamp = DateTimeOffset.UtcNow;
@@ -50,7 +50,7 @@ public sealed class Achievement
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( e, $"Could not unlock achievement {packageIdent}/{Name}" );
+			Log.Warning( e, $"Could not unlock achievement {gameId}/{Name}" );
 		}
 		finally
 		{

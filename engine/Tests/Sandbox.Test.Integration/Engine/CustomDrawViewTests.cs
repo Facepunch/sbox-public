@@ -287,6 +287,10 @@ public class CustomDrawViewTests
 				Assert.AreEqual( fallbacks, GameDrawExtract.Fallbacks, "none replayed another view's" );
 				Assert.IsTrue( GameDrawExtract.Replays >= replays + 8, $"each view replayed its own ({GameDrawExtract.Replays - replays})" );
 			}
+
+			// A slot predicted from the flags for the camera's own view would be recorded every extract and never replayed: the
+			// captures' slots are that view
+			Assert.IsFalse( custom.DrawSlots.List.Exists( s => !s.ViewKnown ), "nothing predicted beside the slots the captures learned" );
 		}
 		finally
 		{

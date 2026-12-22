@@ -307,16 +307,11 @@ public class PanelEventDispatchTest
 	/// <summary>
 	/// Setting up events looks at every method of the panel type, but only [PanelEvent] methods allocate listeners.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void InitializeEventsWithoutEventMethodsDoesNotAllocate()
 	{
 		var p = new ReinitEventsPanel();
-		p.Reinit();
-
-		var before = System.GC.GetAllocatedBytesForCurrentThread();
-		p.Reinit();
-
-		Assert.AreEqual( 0L, System.GC.GetAllocatedBytesForCurrentThread() - before );
+		Allocations.AssertSettles( "Setting up events without event methods", p.Reinit );
 	}
 }
 

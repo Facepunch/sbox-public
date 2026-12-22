@@ -10,8 +10,6 @@ public sealed partial record VRController : TrackedObject
 	internal Vector3 Position => Transform.Position;
 	internal Rotation Rotation => Transform.Rotation;
 
-	internal VRSystem.TrackedControllerType _type;
-
 	internal VRController( TrackedDevice trackedDevice ) : base( trackedDevice ) { }
 
 	private Transform _transform;
@@ -38,16 +36,17 @@ public sealed partial record VRController : TrackedObject
 
 		UpdateHaptics();
 
-		Trigger = new AnalogInput( Trigger, VRSystem.FloatAction.Trigger, _trackedDevice.InputSource );
-		Grip = new AnalogInput( Grip, VRSystem.FloatAction.Grip, _trackedDevice.InputSource );
-		Joystick = new AnalogInput2D( Joystick, VRSystem.Vector2Action.Joystick, _trackedDevice.InputSource );
-		JoystickPress = new DigitalInput( JoystickPress, VRSystem.BooleanAction.JoystickPress, _trackedDevice.InputSource );
-		ButtonA = new DigitalInput( ButtonA, VRSystem.BooleanAction.ButtonA, _trackedDevice.InputSource );
-		ButtonB = new DigitalInput( ButtonB, VRSystem.BooleanAction.ButtonB, _trackedDevice.InputSource );
+		var hand = _trackedDevice.Hand;
+		Trigger = new AnalogInput( Trigger, hand, VRActions.Trigger );
+		Grip = new AnalogInput( Grip, hand, VRActions.Grip );
+		Joystick = new AnalogInput2D( Joystick, hand, VRActions.Joystick );
+		JoystickPress = new DigitalInput( JoystickPress, hand, VRActions.JoystickPress );
+		ButtonA = new DigitalInput( ButtonA, hand, VRActions.ButtonA );
+		ButtonB = new DigitalInput( ButtonB, hand, VRActions.ButtonB );
 
-		_handJoints.Pose = VRSystem.GetHandPoseState( _trackedDevice.InputSource, MotionRange.Hand );
-		_conformingJoints.Pose = VRSystem.GetHandPoseState( _trackedDevice.InputSource, MotionRange.Controller );
-		IsHandTracked = _handJoints.Pose.handPoseLevel == HandPoseLevel.FullyTracked;
+		VRSystem.LocateHandJoints( hand, MotionRange.Hand, _handJoints.Joints, out var tracked );
+		VRSystem.LocateHandJoints( hand, MotionRange.Controller, _conformingJoints.Joints, out _ );
+		IsHandTracked = tracked;
 
 		_transform = _trackedDevice.Transform;
 		_aimTransform = _trackedDevice.AimTransform;

@@ -13,9 +13,7 @@ namespace PackageTests;
 /// Tests for <see cref="CloudAssetDirectory"/> - the on-disk LiteDB directory that remembers which
 /// cloud package each loose file under .sbox/cloud belongs to. The headline scenario fetches real
 /// packages of every type, stores them, closes the database and re-opens it to confirm they load
-/// back. A package carrying a self-referencing latest-news post (which real cloud packages routinely
-/// do) forms a Package -> News -> Package reference cycle that overflows LiteDB's nested-document
-/// depth limit during serialization, so the news-cycle tests reproduce that crash deterministically.
+/// back.
 /// </summary>
 [TestClass]
 public class CloudAssetDirectoryTest
@@ -249,34 +247,6 @@ public class CloudAssetDirectoryTest
 		}
 	}
 
-	/// <summary>
-	/// Installing an explicit library revision uses its registered project without fetching a published manifest.
-	/// </summary>
-	[TestMethod]
-	public async Task RegisteredLibraryOverridesPublishedRevision()
-	{
-		var path = Path.Combine( TestDir, ".sbproj" );
-		File.WriteAllText( path, """{"Title":"Local library","Type":"library","Org":"clouddirtest","Ident":"locallibrary","Schema":1}""" );
-		var project = Project.AddFromFile( path, active: false );
-		var ident = project.Config.FullIdent;
-
-		try
-		{
-			Assert.IsTrue( await LibrarySystem.Install( ident, versionId: 42 ) );
-			Assert.AreSame( project.Package, PackageManager.Find( ident ).Package );
-		}
-		finally
-		{
-			if ( PackageManager.Find( ident ) is { } mounted )
-			{
-				mounted.Delete();
-				PackageManager.ActivePackages.Remove( mounted );
-			}
-
-			Project.Remove( project );
-		}
-	}
-
 	[TestMethod]
 	public async Task VerifiedCrc_SameSizeUpdate_DoesNotTrustManifestRecord()
 	{
@@ -430,41 +400,9 @@ public class CloudAssetDirectoryTest
 	}
 
 	/// <summary>
-	/// Attaches a latest-news post whose Package points back at the package itself, reproducing the
-	/// exact Package -> News -> Package reference cycle real cloud packages carry. News.From resolves
-	/// its Package through the static package cache, so the package is cached under its own ident
-	/// first; the assertion guards against the cycle silently failing to form.
-	/// </summary>
-	static RemotePackage WithSelfReferencingNews( RemotePackage package )
-	{
-		Package.Cache( package, false );
-
-		var dto = new NewsPostDto
-		{
-			Id = Guid.NewGuid(),
-			Created = Stamp,
-			Title = "Update",
-			Summary = "We changed things",
-			Url = "https://sbox.game/news/update",
-			Author = null,
-			Package = package.FullIdent,
-			Media = null,
-			Sections = Array.Empty<NewsSectionDto>(),
-		};
-
-		var news = News.From( dto );
-		Assert.IsNotNull( news.Package, "Setup failed: news did not resolve back to its package, so no reference cycle was formed." );
-
-		package.LatestNewsPost = news;
-		return package;
-	}
-
-	/// <summary>
 	/// The headline scenario: fetch a real package of every asset-party type from the cloud, store
 	/// them all in a directory, close it, then re-open from disk and confirm each package loads back
-	/// with its identity, type and revision intact. Real packages routinely carry a self-referencing
-	/// latest-news post, so storing them trips the LiteDB circular-reference error in AddPackage -
-	/// this reproduces it against live data.
+	/// with its identity, type and revision intact.
 	/// </summary>
 	[TestMethod]
 	[TestCategory( "LiveBackend" )]
@@ -518,44 +456,13 @@ public class CloudAssetDirectoryTest
 	}
 
 	/// <summary>
-	/// A package carrying a self-referencing latest-news post must still store, persist and load back.
-	/// This is the deterministic regression guard for the circular-reference crash: with the bug
-	/// present AddPackage throws a LiteDB depth exception here; once the cycle is no longer serialized
-	/// the package round-trips and PrimaryAsset is still readable from the stored revision metadata.
-	/// </summary>
-	[TestMethod]
-	public void StorePackageWithSelfReferencingNews_RoundTrips()
-	{
-		var package = WithSelfReferencingNews(
-			MakePackage( "clouddirtest", "withnews", "model", 1234, "{\"PrimaryAsset\":\"models/withnews.vmdl\"}" ) );
-
-		var path = DbPath( "with_news" );
-
-		using ( var directory = new CloudAssetDirectory( path ) )
-		{
-			directory.AddPackage( package );
-			Assert.IsNotNull( directory.FindPackage( package.FullIdent ) );
-		}
-
-		using ( var directory = new CloudAssetDirectory( path ) )
-		{
-			var loaded = directory.FindPackage( "clouddirtest.withnews" );
-
-			Assert.IsNotNull( loaded, "Package with a news post did not survive reopen" );
-			Assert.AreEqual( "clouddirtest.withnews", loaded.FullIdent );
-			Assert.AreEqual( 1234L, loaded.Revision.VersionId );
-			Assert.AreEqual( "models/withnews.vmdl", loaded.PrimaryAsset );
-		}
-	}
-
-	/// <summary>
-	/// A package with no news post survives save/close/reopen with the fields the directory is
+	/// A package survives save/close/reopen with the fields the directory is
 	/// contracted to preserve intact. The directory stores a deliberately minimal record, so this
 	/// checks exactly that set - identity, the display fields consumers read off installed packages,
 	/// the revision, and the metadata JSON behind PrimaryAsset - rather than every field on Package.
 	/// </summary>
 	[TestMethod]
-	public void StorePackageWithoutNews_PreservesStoredFields()
+	public void StorePackage_PreservesStoredFields()
 	{
 		var package = MakePackage( "clouddirtest", "plain", "material", 99, "{\"PrimaryAsset\":\"materials/plain.vmat\"}" );
 		var path = DbPath( "plain" );

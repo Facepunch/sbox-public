@@ -21,8 +21,7 @@ public partial class Terrain
 
 
 	bool _hasHoles;
-	int[] _rowHoleCounts;
-	int _holeCount;
+	internal TerrainHoles _holes;
 
 	RectInt ClampToResolution( RectInt region )
 	{
@@ -37,31 +36,8 @@ public partial class Terrain
 
 	void UpdateHoleState( RectInt region )
 	{
-		int res = Storage.Resolution;
-
-		if ( _rowHoleCounts?.Length != res )
-		{
-			_rowHoleCounts = new int[res];
-			_holeCount = 0;
-			region = new RectInt( 0, 0, res, res );
-		}
-
-		region = ClampToResolution( region );
-
-		for ( int y = region.Top; y < region.Bottom; y++ )
-		{
-			int count = 0;
-			foreach ( var packed in Storage.ControlMap.AsSpan( y * res, res ) )
-			{
-				if ( new CompactTerrainMaterial( packed ).IsHole )
-					count++;
-			}
-
-			_holeCount += count - _rowHoleCounts[y];
-			_rowHoleCounts[y] = count;
-		}
-
-		_hasHoles = _holeCount > 0;
+		_holes = TerrainHoles.Build( Storage.ControlMap, Storage.Resolution, _holes, ClampToResolution( region ) );
+		_hasHoles = _holes.Count > 0;
 
 		if ( _so.IsValid() )
 			_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
@@ -88,23 +64,8 @@ public partial class Terrain
 		if ( flags.HasFlag( SyncFlags.Control ) )
 			ControlMap.GetPixels( regionTuple, 0, 0, Storage.ControlMap.AsSpan(), ImageFormat.R32_UINT, regionTuple, ControlMap.Width );
 
-		// Update collider regions with the dirty data
-		if ( flags.HasFlag( SyncFlags.Height ) )
-		{
-			UpdateColliderHeights( region.Left, region.Top, region.Width, region.Height );
-			RebakeNormalMap();
-		}
-		if ( flags.HasFlag( SyncFlags.Control ) )
-		{
-			UpdateColliderMaterials( region.Left, region.Top, region.Width, region.Height );
-			UpdateHoleState( region );
-		}
-
-		// The maps were written in place, so the setters didn't see it
-		Storage.MapsChanged();
-
-		// Notify listeners that terrain was modified
-		OnTerrainModified?.Invoke( flags, region );
+		ReadBackFromGpu( flags, region );
+		ApplyCollisionChanges( flags, region );
 	}
 
 	/// <summary>
@@ -112,6 +73,15 @@ public partial class Terrain
 	/// </summary>
 	public void SyncGPUTexture()
 	{
+		UploadMaps();
+		HeightsChanged( new RectInt( 0, 0, Storage.Resolution, Storage.Resolution ) );
+	}
+
+	void UploadMaps()
+	{
+		// Edits not read back are overwritten
+		_unread.Clear();
+
 		if ( !Graphics.IsAvailable ) return;
 
 		HeightMap.Update( new ReadOnlySpan<ushort>( Storage.HeightMap ) );
@@ -127,10 +97,23 @@ public partial class Terrain
 
 		region = ClampToResolution( region );
 
-		Storage.MapsChanged();
+		UploadMaps();
+		if ( flags.HasFlag( SyncFlags.Height ) )
+			HeightsChanged( region );
 
-		SyncGPUTexture();
+		ApplyCollisionChanges( flags, region );
+	}
+
+	void ApplyCollisionChanges( SyncFlags flags, RectInt region )
+	{
+		var revision = Storage.MapsRevision;
+		Storage.MapsChanged();
 		UpdateCollision( flags, region );
+
+		// A regional patch keeps a current shape current, but cannot catch up on another terrain's edits.
+		if ( _shapeSource.Revision == revision )
+			_shapeSource.Revision = Storage.MapsRevision;
+
 		OnTerrainModified?.Invoke( flags, region );
 	}
 
@@ -140,6 +123,8 @@ public partial class Terrain
 	public void UpdateCollision( SyncFlags flags, RectInt region )
 	{
 		Assert.NotNull( Storage );
+		if ( (flags & (SyncFlags.Height | SyncFlags.Control)) != 0 )
+			SetBakedPhysics( null );
 
 		region = ClampToResolution( region );
 

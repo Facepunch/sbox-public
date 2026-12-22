@@ -143,7 +143,13 @@ public class AssetPreview : IDisposable
 	public virtual float PreferredHeight => 400;
 
 	/// <summary>
-	/// Create a toolbar docked above the preview's content
+	/// Float the toolbar over the preview's top right corner instead of docking it above: for a toolbar that is a button
+	/// or two.
+	/// </summary>
+	public virtual bool ToolbarOverlays => false;
+
+	/// <summary>
+	/// Create a toolbar docked above the preview's content (or over it, see <see cref="ToolbarOverlays"/>)
 	/// </summary>
 	public virtual Widget CreateToolbar()
 	{

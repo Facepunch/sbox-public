@@ -35,30 +35,21 @@ internal class UploadSteam( string branch )
 				return ExitCode.Failure;
 			}
 
-			// Determine which VDF files to use based on branch
-			string clientVdf = Branch == "staging"
-				? "app.game.staging.vdf"
-				: "app.game.release.vdf";
-
-			string serverVdf = Branch == "staging"
-				? "app.server.staging.vdf"
-				: "app.server.release.vdf";
-
-			// Upload client build
-			Log.Info( $"Uploading client build using {clientVdf}..." );
-			if ( !RunAppBuild( steamCmd, steamworksDir, clientVdf, out var clientBuildId ) )
+			// Each app goes live separately. Check both configs before starting the first one.
+			var clientVdf = $"app.game.{Branch}.vdf";
+			var serverVdf = $"app.server.{Branch}.vdf";
+			foreach ( var vdf in new[] { clientVdf, serverVdf } )
 			{
-				Log.Error( "Client upload to Steam failed!" );
-				return ExitCode.Failure;
+				if ( !File.Exists( Path.Combine( steamworksDir, vdf ) ) )
+				{
+					Log.Error( $"Steam build configuration missing: {vdf}" );
+					return ExitCode.Failure;
+				}
 			}
 
-			// Upload server build
-			Log.Info( $"Uploading server build using {serverVdf}..." );
-			if ( !RunAppBuild( steamCmd, steamworksDir, serverVdf, out var serverBuildId ) )
-			{
-				Log.Error( "Server upload to Steam failed!" );
+			if ( !RunAppBuild( steamCmd, steamworksDir, clientVdf, out var clientBuildId ) ||
+				!RunAppBuild( steamCmd, steamworksDir, serverVdf, out var serverBuildId ) )
 				return ExitCode.Failure;
-			}
 
 			// Hand the build ids to the later report-build step so it can record what this commit was pushed as.
 			if ( clientBuildId is not null )

@@ -100,26 +100,7 @@ public static class MaterialClassWriter
 	}
 
 	/// <summary>A fingerprint of a layout (field names, kinds, sizes, offsets), which the class and the compiled shader must share.</summary>
-	public static uint Hash( MaterialLayout layout )
-	{
-		var hash = 2166136261u;
-		void Add( string text )
-		{
-			foreach ( var c in text )
-			{
-				hash ^= c;
-				hash *= 16777619u;
-			}
-		}
-
-		Add( layout.Type );
-		foreach ( var f in layout.Fields ) Add( $";{f.Name}:{f.Kind}:{f.Components}@{f.Offset}" );
-
-		// The render state too: a class generated before its struct's attributes changed would resolve the old state
-		var states = layout.States();
-		if ( states.Fields.Count > 0 || states.Defaults != SurfaceRenderDefaults.None ) Add( $";state:{states}" );
-		return hash;
-	}
+	public static uint Hash( MaterialLayout layout ) => layout.Hash();
 
 	static bool IsBlend( MaterialField field ) => field.RenderStates is [{ State: SurfaceStateKind.Blend, Values: null }] && field.Kind is MaterialFieldKind.Int or MaterialFieldKind.UInt;
 

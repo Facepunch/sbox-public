@@ -107,6 +107,24 @@ public class TextEntryInputTests
 	}
 
 	[TestMethod]
+	public void PasteFiltersMixedBmpAndSurrogatePairText()
+	{
+		var entry = Create();
+		entry.CharacterRegex = "[^x]";
+		entry.InsertText( "a\u00e9x\U0001F600b\U0001D11Ex\U0001F468\u200D\U0001F469 \uD83D!" );
+		Assert.AreEqual( "a\u00e9\U0001F600b\U0001D11E\U0001F468\u200D\U0001F469 \uFFFD!", entry.Text );
+	}
+
+	[TestMethod]
+	public void NumericPasteDropsSurrogatePairs()
+	{
+		var entry = Create();
+		entry.Numeric = true;
+		entry.InsertText( "1\U0001F6002.\U0001D11E5" );
+		Assert.AreEqual( "12.5", entry.Text );
+	}
+
+	[TestMethod]
 	public void EmojiCharacterRegexDoesNotRejectAcceptedTypedCharacterDuringValidation()
 	{
 		var entry = Create();

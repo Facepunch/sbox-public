@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace Borealis.Source2.Models;
@@ -77,10 +78,27 @@ public sealed class CookedMeshlets
 	}
 
 	/// <summary>
-	/// Each index buffer's cooked ranges from a mesh's block, or null for all when there's no block or one this can't read
-	/// (another version, a range outside its buffers): those meshes' meshlets and levels are made at load.
+	/// Let go of its levels' indices, when the block can be read again (<see cref="Read"/>'s <c>again</c>): the next read of
+	/// one decodes it again (<see cref="MeshIndexBuffer.Release"/>). The records stay.
 	/// </summary>
-	internal static CookedMeshlets[] Read( ReadOnlySpan<byte> block, MeshVertexBuffer[] vertexBuffers, MeshIndexBuffer[] indexBuffers )
+	internal void Release()
+	{
+		foreach ( var range in ranges.Values )
+		{
+			if ( range.Levels is null ) continue;
+			foreach ( var buffer in range.Levels.Buffers ) buffer.Release();
+		}
+	}
+
+	/// <summary>A level smaller than this keeps its indices: letting go of them would save less than reading them again holds.</summary>
+	internal const int ReleasableLevelBytes = 256;
+
+	/// <summary>
+	/// Each index buffer's cooked ranges from a mesh's block, or null for all when there's no block or one this can't read
+	/// (another version, a range outside its buffers): those meshes' meshlets and levels are made at load. With
+	/// <paramref name="again"/>, which gives the block again, its levels' indices can be let go (<see cref="Release"/>).
+	/// </summary>
+	internal static CookedMeshlets[] Read( ReadOnlySpan<byte> block, MeshVertexBuffer[] vertexBuffers, MeshIndexBuffer[] indexBuffers, Func<ReadOnlyMemory<byte>> again = null )
 	{
 		if ( block.Length < HeaderBytes1 ) return null;
 		var magic = BinaryPrimitives.ReadUInt32LittleEndian( block );
@@ -115,6 +133,7 @@ public sealed class CookedMeshlets
 		var records = block.Slice( (int)recordsAt, (int)recordCount * RecordBytes ).ToArray();
 		var levelIndices = MemoryMarshal.Cast<byte, uint>( block.Slice( (int)levelIndicesAt, (int)levelIndexCount * 4 ) );
 		var perBuffer = new Dictionary<(int, int, int), Range>[indexBuffers.Length];
+		var reread = again is not null && lods is not null ? new LevelReread( again, block.Length, (int)levelIndicesAt ) : null;
 		for ( int i = 0; i < rangeCount; i++ )
 		{
 			var range = block.Slice( (int)rangesAt + i * rangeBytes, rangeBytes );
@@ -134,7 +153,7 @@ public sealed class CookedMeshlets
 				var firstLevel = BinaryPrimitives.ReadInt32LittleEndian( range[32..] );
 				var levelsInRange = BinaryPrimitives.ReadInt32LittleEndian( range[36..] );
 				if ( firstLevel < 0 || levelsInRange < 0 || (long)firstLevel + levelsInRange > levelCount ) return null;
-				levels = ReadLevels( block[(int)levelsAt..], firstLevel, levelsInRange, levelIndices, records, maxVertices, maxTriangles, vertexBuffers[vertexBuffer], baseVertex );
+				levels = ReadLevels( block[(int)levelsAt..], firstLevel, levelsInRange, levelIndices, records, maxVertices, maxTriangles, vertexBuffers[vertexBuffer], baseVertex, reread );
 				if ( levels is null ) return null;
 			}
 
@@ -151,7 +170,8 @@ public sealed class CookedMeshlets
 	}
 
 	/// <summary>A range's levels: each one's indices (a buffer of its own, with its meshlets when it has records) and error.</summary>
-	static CookedLevels ReadLevels( ReadOnlySpan<byte> levels, int first, int count, ReadOnlySpan<uint> indices, byte[] records, int maxVertices, int maxTriangles, MeshVertexBuffer vertices, int baseVertex )
+	static CookedLevels ReadLevels( ReadOnlySpan<byte> levels, int first, int count, ReadOnlySpan<uint> indices, byte[] records, int maxVertices, int maxTriangles, MeshVertexBuffer vertices, int baseVertex,
+		LevelReread reread )
 	{
 		var buffers = new MeshIndexBuffer[count];
 		var errors = new float[count];
@@ -173,10 +193,28 @@ public sealed class CookedMeshlets
 				meshlets = new CookedMeshlets( maxVertices, maxTriangles, null, records, own );
 			}
 
-			buffers[k] = new MeshIndexBuffer( length, 4, data ) { Generated = true, Meshlets = meshlets };
+			buffers[k] = new MeshIndexBuffer( length, 4, data )
+			{
+				Generated = true,
+				Meshlets = meshlets,
+				Again = reread is not null && data.Length >= ReleasableLevelBytes ? reread.Indices( at, length ) : null,
+			};
 		}
 
 		return new CookedLevels { Buffers = buffers, Errors = errors };
+	}
+
+	/// <summary>A level's indices from the block read again, from where they were in the block as it was read.</summary>
+	sealed class LevelReread( Func<ReadOnlyMemory<byte>> block, int blockLength, int indicesAt )
+	{
+		public Func<byte[]> Indices( int at, int count ) => () =>
+		{
+			var bytes = block();
+
+			// A file rebuilt since it was read (an asset recompiled under a running game) isn't the one its levels were cut from
+			if ( bytes.Length != blockLength ) throw new InvalidDataException( "A mesh's cooked meshlets changed since they were read" );
+			return bytes.Span.Slice( indicesAt + at * 4, count * 4 ).ToArray();
+		};
 	}
 }
 

@@ -9,7 +9,7 @@ namespace Editor.MeshEditor;
 internal class SpherePrimitive : PrimitiveBuilder
 {
 	[Title( "Number of sides" ), WideMode, Description( "Controls how smooth the sphere is." )]
-	public int NumberOfSides { get; set; } = 8;
+	public int NumberOfSides { get; set => field = Math.Max( value, 3 ); } = 8;
 
 	[Hide] public Vector3 Center { get; set; }
 	[Hide] public Vector3 Size { get; set; }

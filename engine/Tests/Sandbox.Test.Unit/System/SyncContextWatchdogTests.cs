@@ -1,7 +1,6 @@
 using Sandbox.Tasks;
 using System;
 using System.Runtime.CompilerServices;
-using System.Threading;
 
 namespace SystemTests;
 
@@ -29,17 +28,19 @@ public class SyncContextWatchdogTests
 	public void WorkThatRanIsNotKeptForTheWatchdog()
 	{
 		var context = new ExpirableSynchronizationContext( true );
-		var held = PostAndRun( context );
-
-		// The watchdog wakes each second: let it look at the finished job and take it off its queue
-		Thread.Sleep( 2500 );
-
-		for ( int i = 0; i < 5 && held.IsAlive; i++ )
+		try
 		{
-			GC.Collect();
-			GC.WaitForPendingFinalizers();
-		}
+			var held = PostAndRun( context );
+			// ProcessQueue releases completed jobs' state immediately, even before the watchdog drains them.
+			for ( int i = 0; i < 5 && held.IsAlive; i++ )
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
 
-		Assert.IsFalse( held.IsAlive, "the finished job's state is still held" );
+			Assert.IsFalse( held.IsAlive, "the finished job's state is still held" );
+			GC.KeepAlive( context );
+		}
+		finally { context.Close(); }
 	}
 }

@@ -16,8 +16,15 @@
 		// only an icon, a square
 		&.icon-only
 		{
-			width: 24px;
+			@include ui-control-surface;
+			width: $ui-menu-control-height;
 			padding: 0;
+			color: $ui-text;
+		}
+
+		&.danger
+		{
+			background-color: $ui-danger;
 		}
 
 		// switched on, like the edit button of a spawnlist

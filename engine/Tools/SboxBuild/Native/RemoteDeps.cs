@@ -13,6 +13,15 @@ public static class RemoteDeps
 	{
 		public string Tag => $"{Name}-{Version}";
 
+		/// <summary>For a release with more than one asset per platform: this one is "name-version-platform-suffix".</summary>
+		public string AssetSuffix { get; init; }
+
+		/// <summary>What this restores, for its marker and the log: the name, and the asset's suffix when it has one.</summary>
+		public string Key => AssetSuffix is null ? Name : $"{Name}-{AssetSuffix}";
+
+		/// <summary>The release and, for a suffixed asset, which of its assets.</summary>
+		public string Label => AssetSuffix is null ? Tag : $"{Tag} {AssetSuffix}";
+
 		/// <summary>Platforms this publishes, or null for all of them.</summary>
 		public string[] Platforms { get; init; }
 
@@ -34,6 +43,11 @@ public static class RemoteDeps
 		/// for a release that ships more than we hand to the engine.</summary>
 		public string RuntimeTree { get; init; }
 
+		/// <summary>The archive's one top level directory, which becomes Dir exactly: Dir is emptied
+		/// first and nothing is split off into lib, bin or a platform folder. The marker goes beside
+		/// Dir rather than in it, so Dir holds only what the release does.</summary>
+		public string ExactTree { get; init; }
+
 		public bool SupportsPlatform( string platform ) =>
 			Platforms is null || Platforms.Contains( platform, StringComparer.OrdinalIgnoreCase );
 	}
@@ -41,6 +55,23 @@ public static class RemoteDeps
 	/// <summary>The platforms that build everything. The others are console or arm only.</summary>
 	private static readonly string[] DESKTOP = ["win64", "linuxsteamrt64", "osxarm64"];
 	private static readonly string[] WIN = ["win64"];
+
+	/// <summary>
+	/// The engine's own build of the .NET runtime, which the launchers, the tools in game/bin/managed
+	/// and the tests run on. Every build restores it, managed only builds and public distributions
+	/// included, which fetch none of the other dependencies. Its framework folder is
+	/// shared/Microsoft.NETCore.App/11.0.1: a release of another .NET version also changes the
+	/// createdump paths in steamworks/depot.*.linuxsteamrt64.vdf.
+	/// </summary>
+	public static readonly Dep DotnetRuntime = new( "dotnet-runtime", "v11.0.1-p33-55685a3f", "../game/bin/dotnet" )
+	{ Platforms = DESKTOP, ExactTree = "dotnet", Rebuild = 1 };
+
+	/// <summary>
+	/// The crossgen2 that runtime's build made, with its JIT. The Windows Retail build compiles its ReadyToRun images with it
+	/// (ScriptRuntimeImages), so their code has the JIT's fixes. A build tool: it stays out of game/ and ships nowhere.
+	/// </summary>
+	public static readonly Dep DotnetCrossgen2 = DotnetRuntime with
+	{ Dir = "../engine/Tools/thirdparty/crossgen2", Platforms = WIN, ExactTree = "crossgen2", AssetSuffix = "crossgen2" };
 
 	public static readonly Dep[] All =
 	[
@@ -55,8 +86,7 @@ public static class RemoteDeps
 		new( "libwebm", "1.0.0.32", "thirdparty/libwebm" ) { Rebuild = 2 },
 		new( "libyuv", "4afb965", "thirdparty/libyuv" ) { Rebuild = 2 },
 		new( "svtav1", "v4.1.0", "thirdparty/svtav1" ) { Rebuild = 2 },
-		new( "slang", "v2026.14", "thirdparty/slang" ) { Rebuild = 2 },
-		new( "spirv-tools", "v2026.3", "thirdparty/spirv-tools" ) { Rebuild = 2 },
+		new( "slang", "v2026.24.1", "thirdparty/slang" ),
 		new( "dxc", "v1.9.2607", "thirdparty/dxc" ) { Rebuild = 2 },
 		new( "openexr", "v2.5.8", "thirdparty/openexr" ) { Rebuild = 2 },
 		new( "alembic", "1.7.16", "thirdparty/alembic" ) { Rebuild = 2 },
@@ -65,11 +95,14 @@ public static class RemoteDeps
 		new( "embree", "v3.13.5", "thirdparty/embree" ) { Rebuild = 2, Platforms = DESKTOP },
 		new( "bc7enc", "b9438627eef73a1157e84201b6fa6eb2ffd6d9f0", "thirdparty/bc7enc" ) { Platforms = DESKTOP },
 		new( "ispc-texcomp", "master", "thirdparty/ispc-texcomp" ) { Rebuild = 2, Platforms = DESKTOP },
+		new( "openxr-loader", "release-1.1.43", "thirdparty/openxr" ) { Rebuild = 2, Platforms = DESKTOP },
 		// Qt builds far more than the editor loads. Its release names the shipped set in a
 		// runtime tree, already laid out the way it lands beside the engine.
 		new( "qt5", "master", "thirdparty/qt5" ) { Rebuild = 2, Platforms = DESKTOP, RuntimeTree = "runtime" },
 		// The crash handler is an executable, and only Windows builds minidump.cpp.
 		new( "sentry-native", "0.11.3", "thirdparty/sentry" )
 			{ Platforms = WIN, RuntimeExecutables = true },
+		DotnetRuntime,
+		DotnetCrossgen2,
 	];
 }

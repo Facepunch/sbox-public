@@ -84,7 +84,7 @@
         "DryFireSound": null,
         "FirstShellReloadTime": 0,
         "Handedness": "Both",
-        "HoldBone": "head",
+        "HoldBone": "hold_r",
         "HoldFallback": "item",
         "HoldType": "camera",
         "IncrementalReloading": false,
@@ -138,10 +138,7 @@
           "go": "3c948bf4-5353-443a-bb65-8f28584fed1b",
           "component_type": "CameraFeed"
         },
-        "HoldGraph": {
-          "Id": "f9b0a6d4-d6fe-4421-9e80-5785bd82a1c4",
-          "Path": "animations/camera/camera_hold.ag"
-        }
+        "HoldGraph": null
       },
       {
         "__type": "Sandbox.ModelCollider",

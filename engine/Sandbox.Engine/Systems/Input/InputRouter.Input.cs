@@ -154,6 +154,10 @@ internal static partial class InputRouter
 			var escapeTarget = Contexts.FirstOrDefault( x => x.KeyboardState != InputContext.InputState.Ignore && x.KeyboardFocusPanel is not null );
 			if ( escapeTarget is not null && escapeTarget.In_Escape() )
 			{
+				// A text box or other UI took it. Focus that passes keys on to the game leaves it to the game, then the pause menu.
+				if ( escapeTarget.KeyboardState == InputContext.InputState.UI )
+					EscapeWasPressed = false;
+
 				return;
 			}
 

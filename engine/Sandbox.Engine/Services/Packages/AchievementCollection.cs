@@ -7,15 +7,23 @@ namespace Sandbox;
 /// </summary>
 public sealed class AchievementCollection
 {
-	private string packageIdent;
+	private ulong gameId;
 	readonly OrderedDictionary<string, Achievement> _entries = new( StringComparer.OrdinalIgnoreCase );
 	int _nextUnlockIndex;
 
 	public IReadOnlyCollection<Achievement> All => _entries.Values;
 
-	public AchievementCollection( string packageIdent )
+	/// <summary>
+	/// Use <see cref="Package.GetAchievements"/> instead.
+	/// </summary>
+	[Obsolete( "Use Package.GetAchievements()" )]
+	public AchievementCollection( string packageIdent ) : this( Package.GetWorkshopId( packageIdent ) )
 	{
-		this.packageIdent = packageIdent;
+	}
+
+	internal AchievementCollection( ulong gameId )
+	{
+		this.gameId = gameId;
 	}
 
 	/// <summary>
@@ -32,12 +40,15 @@ public sealed class AchievementCollection
 
 	internal async Task FetchFromBackend()
 	{
-		var list = await Backend.Achievements.GetList( packageIdent );
-
-		foreach ( var ach in list )
+		if ( gameId != 0 )
 		{
-			var entry = new Achievement( ach );
-			_entries[entry.Name] = entry;
+			var list = await Backend.Achievements.GetList( gameId.ToString() );
+
+			foreach ( var ach in list )
+			{
+				var entry = new Achievement( ach );
+				_entries[entry.Name] = entry;
+			}
 		}
 
 		_fetched = true;
@@ -61,7 +72,7 @@ public sealed class AchievementCollection
 	/// </summary>
 	public async Task RecountProgression()
 	{
-		var stats = Stats.GetLocalPlayerStats( packageIdent );
+		var stats = Stats.GetLocalPlayerStats( gameId );
 
 		await stats.Refresh();
 
@@ -97,7 +108,7 @@ public sealed class AchievementCollection
 		if ( !_entries.TryGetValue( name, out Achievement entry ) ) return;
 		if ( !entry.IsUnlockedManually ) return;
 
-		_ = entry.Unlock( packageIdent, Backend.Achievements );
+		_ = entry.Unlock( gameId, Backend.Achievements );
 	}
 
 	/// <summary>
@@ -107,7 +118,7 @@ public sealed class AchievementCollection
 	{
 		if ( Backend.Achievements is null || AccountInformation.SteamId == 0 ) return;
 
-		var stats = Stats.GetLocalPlayerStats( packageIdent );
+		var stats = Stats.GetLocalPlayerStats( gameId );
 
 		var index = _nextUnlockIndex;
 		for ( int remaining = _entries.Count; remaining > 0; remaining-- )
@@ -122,7 +133,7 @@ public sealed class AchievementCollection
 
 			// Give the next eligible achievement a turn even if this request fails.
 			_nextUnlockIndex = index;
-			_ = entry.Unlock( packageIdent, Backend.Achievements );
+			_ = entry.Unlock( gameId, Backend.Achievements );
 			Services.Achievements.DelayAchievementUnlocks( 5 );
 			return;
 		}

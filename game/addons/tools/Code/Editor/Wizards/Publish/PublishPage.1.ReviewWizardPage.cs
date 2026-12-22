@@ -39,7 +39,7 @@ partial class PublishWizard
 
 			protected override void OnMouseClick( MouseEvent e )
 			{
-				System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( MigrationUrl ) { UseShellExecute = true } );
+				EditorUtility.OpenFolder( MigrationUrl );
 			}
 
 			protected override void OnPaint()
@@ -191,7 +191,7 @@ partial class PublishWizard
 
 				cs.AddRow( so.GetProperty( nameof( Project.Config.Org ) ) );
 
-				if ( !Project.IsSourcePublish() && CanUploadSourceFiles )
+				if ( CanUploadSourceFiles )
 				{
 					// tony: Disabled this until we implement it in a better way
 					// cs.AddRow( so.GetProperty( nameof( Project.Config.IncludeSourceFiles ) ) );

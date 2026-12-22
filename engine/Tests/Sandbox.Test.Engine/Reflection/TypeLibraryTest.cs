@@ -134,6 +134,23 @@ public class TypeLibraryTest
 	}
 
 
+	// Game code can hold a LocalPackage as a Package, so its own public members must not be reachable
+	[TestMethod]
+	public void InternalSubtypeOfExposedTypeKeepsItsMembers()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+		tl.AddAssembly( typeof( Package ).Assembly, false );
+
+		var local = tl.GetType( typeof( Package ).Assembly.GetType( "Sandbox.LocalPackage", true ) );
+		Assert.IsNotNull( local );
+		Assert.IsNull( local.GetProperty( "AssemblyFileSystem" ) );
+		Assert.IsNull( local.GetProperty( "Project" ) );
+		Assert.IsNotNull( local.GetProperty( nameof( Package.Title ) ) );
+
+		var exposedInternal = tl.GetType( typeof( Package ).Assembly.GetType( "Sandbox.Platform.ChatBroadcastMsg", true ) );
+		Assert.IsNotNull( exposedInternal.GetProperty( "Message" ) );
+	}
+
 	[TestMethod]
 	public void ReusesRemovedType()
 	{
@@ -295,6 +312,20 @@ public class TypeLibraryTest
 		Assert.IsNull( badboy );
 	}
 
+	/// <summary>
+	/// A constraint on the type's own parameter (where T : ISelfConstrained&lt;T&gt;) accepts arguments that meet it.
+	/// </summary>
+	[TestMethod]
+	public void ObeySelfReferencingGenericConstraints()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+		tl.AddAssembly( ThisAssembly, true );
+
+		var type = tl.GetType( typeof( SelfConstrained<> ) );
+		Assert.IsNotNull( type.MakeGenericType( [typeof( SelfConstrainedArg )] ) );
+		Assert.IsNull( type.MakeGenericType( [typeof( TypeWrapper )] ) );
+	}
+
 	const int MarkedTypes = 32;
 
 	/// <summary>
@@ -385,3 +416,11 @@ public class ConstraintBreaker<T> : IConstraintBreaker<T> where T : unmanaged
 
 	}
 }
+
+public interface ISelfConstrained<T> where T : ISelfConstrained<T>;
+
+[Expose]
+public class SelfConstrainedArg : ISelfConstrained<SelfConstrainedArg>;
+
+[Expose]
+public class SelfConstrained<T> where T : ISelfConstrained<T>;

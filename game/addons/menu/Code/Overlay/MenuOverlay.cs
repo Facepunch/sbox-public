@@ -33,6 +33,8 @@ public partial class MenuOverlay : RootPanel
 	{
 		Shutdown();
 
+		MenuProject.Platform.PlatformErrors.Init();
+
 		DownloadsRoot = new RootPanel();
 		DownloadsRoot.Style.PointerEvents = PointerEvents.None;
 		DownloadsRoot.AddChild<WorkshopDownloadOverlay>();
@@ -45,6 +47,8 @@ public partial class MenuOverlay : RootPanel
 
 	public static void Shutdown()
 	{
+		MenuProject.Platform.PlatformErrors.Shutdown();
+
 		Instance?.Delete();
 		Instance = null;
 
@@ -68,6 +72,7 @@ public partial class MenuOverlay : RootPanel
 		AddChild<SubtitleOverlay>();
 		AddChild<ChatOverlay>();
 		AddChild<VoiceChatOverlay>();
+		NotificationCorner.AddChild<ErrorsNotice>();
 
 		// The party view owns its window and moves between here and the menu page.
 		AddChild<MenuProject.PartyDeck>();

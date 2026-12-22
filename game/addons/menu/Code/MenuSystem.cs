@@ -22,8 +22,6 @@ public partial class MenuSystem : IMenuSystem
 
 	DevLayer Dev;
 
-	public Action<Package> OnPackageSelected { get; set; }
-
 	/// <summary>
 	/// Create the platform menu and its overlays on startup or menu reload.
 	/// </summary>
@@ -54,14 +52,6 @@ public partial class MenuSystem : IMenuSystem
 		PlatformMenu.Start();
 
 		_ = ShowStreamerModePromptIfNeeded();
-		_ = FetchResolutionsWhenIdle();
-	}
-
-	static async Task FetchResolutionsWhenIdle()
-	{
-		// Fetch resolutions early so opening the settings doesn't stutter later, but not while the menu is first appearing.
-		await GameTask.DelayRealtime( 3000 );
-		MenuProject.Settings.SettingsCatalog.FetchResolutions();
 	}
 
 	static async Task ShowStreamerModePromptIfNeeded()
@@ -86,7 +76,6 @@ public partial class MenuSystem : IMenuSystem
 		MenuUtility.SetModalSystem( null );
 		ModalSystem.Instance = null;
 
-		MenuProject.Multiplayer.GlobalChatService.Close();
 		gameClosingPanel?.Delete();
 		gameClosingPanel = null;
 
@@ -106,7 +95,9 @@ public partial class MenuSystem : IMenuSystem
 
 	public void Tick()
 	{
-		MenuProject.Multiplayer.GlobalChatService.Tick();
+		// Whether or not the party window's open - it's only for the menu, games have their own voice chat
+		PartyView.SetBroadcastVoice();
+
 		if ( Application.IsEditor ) return;
 
 		TickEscapeToClose();
@@ -191,6 +182,8 @@ public partial class MenuSystem : IMenuSystem
 
 	SoundFile menuTrack;
 	SoundFile loadingTrack;
+	RealTimeUntil retryMenuTrack;
+	RealTimeUntil retryLoadingTrack;
 
 	/// <summary>
 	/// Volume multiplier for menu and loading screen music.
@@ -204,12 +197,13 @@ public partial class MenuSystem : IMenuSystem
 	/// </summary>
 	void UpdateMusic()
 	{
-		menuTrack ??= SoundFile.Load( "music/menu.mp3" );
-		loadingTrack ??= SoundFile.Load( "music/menu-loading.wav" );
-
 		var current = Game.Music.Track;
 		bool isOurs = current is null || current == menuTrack || current == loadingTrack;
 		if ( !isOurs )
+			return;
+
+		// Switching games on the platform menu loads under its own veil, carry on with whatever's playing
+		if ( PlatformMenu.IsSwitching )
 			return;
 
 		bool isLoading = LoadingScreen.IsVisible && (IGameInstance.Current is null || IGameInstance.Current.IsLoading);
@@ -217,7 +211,7 @@ public partial class MenuSystem : IMenuSystem
 
 		if ( isLoading )
 		{
-			Game.Music.Play( loadingTrack, fade: 0.5f, volume: 0.5f * MenuMusicVolume );
+			PlayTrack( ref loadingTrack, ref retryLoadingTrack, "music/menu-loading.wav", 0.5f );
 		}
 		else if ( isInGame )
 		{
@@ -225,8 +219,26 @@ public partial class MenuSystem : IMenuSystem
 		}
 		else
 		{
-			Game.Music.Play( menuTrack, fade: 0.5f, volume: 0.1f * MenuMusicVolume );
+			PlayTrack( ref menuTrack, ref retryMenuTrack, "music/menu.mp3", 0.1f );
 		}
+	}
+
+	// Audio can be unavailable, for example when there is no output device. Retry
+	// without loading both tracks and logging a failed play on every menu frame.
+	static void PlayTrack( ref SoundFile track, ref RealTimeUntil retry, string path, float volume )
+	{
+		if ( !track.IsValid() )
+		{
+			if ( !retry ) return;
+			track = SoundFile.Load( path );
+			if ( !track.IsValid() )
+			{
+				retry = 5;
+				return;
+			}
+		}
+
+		Game.Music.Play( track, fade: 0.5f, volume: volume * MenuMusicVolume );
 	}
 
 	void IMenuSystem.OnPackageClosed( Package package )

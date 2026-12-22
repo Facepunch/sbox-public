@@ -51,7 +51,7 @@
     }
   ],
   "InputColorSpace": "Linear",
-  "OutputFormat": "DXT5",
+  "OutputFormat": "BC7",
   "OutputColorSpace": "Linear",
   "OutputMipAlgorithm": "Box",
   "OutputTypeString": "2D"

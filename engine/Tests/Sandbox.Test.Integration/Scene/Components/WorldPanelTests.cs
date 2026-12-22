@@ -131,28 +131,27 @@ public class WorldPanelComponentTest
 	}
 
 	/// <summary>
-	/// With LookAtCamera set the panel rotates to face the scene's main camera
-	/// during pre-render instead of using the GameObject rotation.
+	/// With Billboard set the panel aligns to the main camera's view plane.
 	/// </summary>
 	[TestMethod]
-	public void LookAtCameraFacesMainCamera()
+	public void BillboardFacesCameraPlane()
 	{
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
 
 		var camGo = scene.CreateObject();
 		camGo.WorldPosition = new Vector3( 500, 200, 100 );
+		camGo.WorldRotation = Rotation.From( 30, 160, 0 );
 		camGo.Components.Create<CameraComponent>();
 
 		var go = scene.CreateObject();
 		var wp = go.Components.Create<WorldPanel>();
 		var panel = (Sandbox.UI.WorldPanel)wp.GetPanel();
 
-		wp.LookAtCamera = true;
+		wp.Billboard = TextRenderer.BillboardMode.Always;
 		scene.GameTick();
 
-		var expected = (camGo.WorldPosition - go.WorldPosition).Normal;
-		Assert.IsTrue( Vector3.Dot( panel.Rotation.Forward, expected ) > 0.99f, "Panel should face the camera" );
+		Assert.IsTrue( Vector3.Dot( panel.Rotation.Forward, camGo.WorldRotation.Backward ) > 0.99f, "Panel should face back along the camera's view" );
 
 		go.Destroy();
 		camGo.Destroy();
@@ -255,7 +254,7 @@ public class WorldPanelComponentTest
 		var wp = go.Components.Create<WorldPanel>();
 		wp.PanelSize = new Vector2( 256, 128 );
 		wp.RenderScale = 0.5f;
-		wp.LookAtCamera = true;
+		wp.Billboard = TextRenderer.BillboardMode.YOnly;
 		wp.HorizontalAlign = WorldPanel.HAlignment.Left;
 		wp.VerticalAlign = WorldPanel.VAlignment.Bottom;
 		wp.InteractionRange = 123.0f;
@@ -273,13 +272,88 @@ public class WorldPanelComponentTest
 		Assert.IsNotNull( wp2 );
 		Assert.AreEqual( new Vector2( 256, 128 ), wp2.PanelSize );
 		Assert.AreEqual( 0.5f, wp2.RenderScale );
-		Assert.IsTrue( wp2.LookAtCamera );
+		Assert.AreEqual( TextRenderer.BillboardMode.YOnly, wp2.Billboard );
 		Assert.AreEqual( WorldPanel.HAlignment.Left, wp2.HorizontalAlign );
 		Assert.AreEqual( WorldPanel.VAlignment.Bottom, wp2.VerticalAlign );
 		Assert.AreEqual( 123.0f, wp2.InteractionRange );
 
 		go.Destroy();
 		copy.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// With Left/Top alignment the cull bounds must contain all four exact corners of
+	/// the panel as the renderer places them. Corners come from the panel's own
+	/// WorldMat (the matrix handed to the UI shader). Panel pixels are y-down and the
+	/// world panel shader draws them into the y-up object frame, so pixel (x, y) is drawn
+	/// at WorldMat * (x, -y, 0). TextRenderer.CalculateBounds relies on the same flip.
+	/// The panel's own hit test is checked against the same points, so drawing, input
+	/// and culling all agree. On master the bounds are mirrored onto the Right side of
+	/// the anchor, so the far corners fall outside them and the panel is culled.
+	/// </summary>
+	[TestMethod]
+	public void LeftTopAlignedCullBoundsCoverDrawnArea()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		go.WorldPosition = new Vector3( 100, 200, 300 );
+		go.WorldRotation = Rotation.From( 20, 30, 0 );
+		go.WorldScale = 2;
+
+		var wp = go.Components.Create<WorldPanel>();
+		var panel = (Sandbox.UI.WorldPanel)wp.GetPanel();
+
+		wp.HorizontalAlign = WorldPanel.HAlignment.Left;
+		wp.VerticalAlign = WorldPanel.VAlignment.Top;
+		scene.GameTick();
+		panel.PreLayout( default );
+		panel.Layout();
+
+		var rect = panel.PanelBounds;
+		Assert.AreEqual( Vector2.Zero, rect.TopLeft, "Left/Top alignment should anchor the panel at its top-left corner" );
+		Assert.IsTrue( rect.Width > 0 && rect.Height > 0, $"Panel should have an area, got {rect}" );
+
+		var worldMat = panel.WorldMatrix;
+		Assert.IsTrue( worldMat.HasValue, "World panel should supply a render matrix" );
+
+		// Where the renderer draws a panel pixel
+		Vector3 Drawn( Vector2 px ) => worldMat.Value.Transform( new Vector3( px.x, -px.y, 0 ) );
+
+		var rotation = panel.Rotation;
+		bool HitTest( Vector3 world, out Vector2 local )
+		{
+			var ray = new Ray( world + rotation.Forward * 50, rotation.Backward );
+			return panel.RayToLocalPosition( ray, out local, out _ );
+		}
+
+		var corners = new[] { rect.TopLeft, rect.TopRight, rect.BottomLeft, rect.BottomRight };
+		var bounds = panel.SceneObject.Bounds;
+
+		foreach ( var px in corners )
+		{
+			var world = Drawn( px );
+			Assert.IsTrue( bounds.Contains( world, 0.01f ), $"Cull bounds {bounds} should contain drawn panel corner {world} (pixel {px})" );
+
+			// Input agrees with the renderer: a point just inside this corner hits that pixel
+			var inside = px + (rect.Center - px).Normal * 2;
+			Assert.IsTrue( HitTest( Drawn( inside ), out var local ), $"Panel should be hit at drawn pixel {inside}" );
+			Assert.IsTrue( local.Distance( inside ) < 0.1f, $"Drawn pixel {inside} hit tested as {local}" );
+		}
+
+		// Bounds should be tight around the drawn panel, not padded out to cover both sides of the anchor.
+		// Scene objects keep their bounds snapped outward to whole units, so allow at most one unit of slack.
+		var drawnBox = BBox.FromPoints( corners.Select( Drawn ) );
+		for ( int axis = 0; axis < 3; axis++ )
+		{
+			Assert.IsTrue( bounds.Mins[axis] <= drawnBox.Mins[axis] + 0.01f && bounds.Mins[axis] > drawnBox.Mins[axis] - 1.01f
+				&& bounds.Maxs[axis] >= drawnBox.Maxs[axis] - 0.01f && bounds.Maxs[axis] < drawnBox.Maxs[axis] + 1.01f,
+				$"Cull bounds {bounds} should match the drawn panel extents {drawnBox} on axis {axis}" );
+		}
+
+		go.Destroy();
 		scene.ProcessDeletes();
 	}
 }

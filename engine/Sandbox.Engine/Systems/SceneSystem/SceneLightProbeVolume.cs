@@ -18,7 +18,7 @@ internal class SceneLightProbe : SceneObject
 		int renderPriority,
 		float atlasZScale = 1.0f,
 		float atlasZOffset = 0.0f,
-		uint[] lightGroups = null ) : base()
+		uint[] lightGroups = null, BBox atlasRegion = default ) : base()
 	{
 		Assert.IsValid( sceneWorld );
 
@@ -35,6 +35,7 @@ internal class SceneLightProbe : SceneObject
 		RenderPriority = renderPriority;
 		AtlasZScale = Math.Max( atlasZScale, float.Epsilon );
 		AtlasZOffset = atlasZOffset;
+		AtlasRegion = atlasRegion;
 		LightGroups = lightGroups ?? [0];
 
 		LocalBounds = bounds;
@@ -63,6 +64,7 @@ internal class SceneLightProbe : SceneObject
 
 	/// <summary>Where this volume's part of its textures' depth starts, when volumes share an atlas (0: at the start).</summary>
 	internal float AtlasZOffset { get; }
+	internal BBox AtlasRegion { get; }
 
 	/// <summary>Of two volumes holding an object, the higher priority lights it.</summary>
 	internal int RenderPriority { get; }

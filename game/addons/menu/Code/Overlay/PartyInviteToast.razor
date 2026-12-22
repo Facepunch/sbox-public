@@ -123,7 +123,7 @@
         ? "#menu.party.wants_to_join_your_party"
         : (Party is { } party && party.Owner != From.Id ? $"invited you to {party.Title}" : "#menu.party.invited_you_to_their_party");
 
-    bool ShowMenuHint => Game.InGame && !LoadingScreen.IsVisible
+    bool ShowMenuHint => Game.InGame && !Game.IsOnMenu && !LoadingScreen.IsVisible
         && ModalSystem.Instance?.HasModalsOpen() == false
         && MenuSystem.Instance?.ForceCursorVisible != true;
 

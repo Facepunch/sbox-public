@@ -61,6 +61,35 @@ public class CodeAccessLegalCodeTest
 		Assert.AreEqual( 0, result.Denied.Count, $"legal addon code must not be denied: {result}" );
 	}
 
+	/// <summary>
+	/// The rules name a type's implementation assembly, which moves between runtimes: .NET 11 moved
+	/// ConcurrentDictionary into System.Private.CoreLib.
+	/// </summary>
+	[TestMethod]
+	public void ConcurrentCollections_AreAllowed()
+	{
+		var result = CodeAccessGate.Verify( """
+			using System.Collections.Concurrent;
+
+			public static class Probe
+			{
+				public static int Run()
+				{
+					var dictionary = new ConcurrentDictionary<string, int>();
+					dictionary.TryAdd( "a", 1 );
+					dictionary.AddOrUpdate( "a", 2, ( key, value ) => value + 1 );
+					foreach ( var pair in dictionary ) { }
+
+					var bag = new ConcurrentBag<int> { 1 };
+					return dictionary["a"] + bag.Count;
+				}
+			}
+			""" );
+
+		Assert.IsFalse( result.EmitFailed, $"fixture should compile: {result}" );
+		Assert.AreEqual( 0, result.Denied.Count, $"concurrent collections must not be denied: {result}" );
+	}
+
 	[TestMethod]
 	public void StackAllocAndSpanIndexing_AreAllowed()
 	{

@@ -12,12 +12,6 @@ $form-control-height: 28px !default;
 	overflow: scroll;
 }
 
-.field-group
-{
-	flex-direction: column;
-	flex-shrink: 0;
-}
-
 .field-header
 {
 	flex-shrink: 0;
@@ -45,16 +39,5 @@ $form-control-height: 28px !default;
 		flex-shrink: 0;
 		flex-grow: 1;
 		flex-direction: column;
-	}
-}
-
-.is-vertical > .field, .field.is-vertical
-{
-	flex-direction: column;
-
-	> .label
-	{
-		width: auto;
-		height: auto;
 	}
 }

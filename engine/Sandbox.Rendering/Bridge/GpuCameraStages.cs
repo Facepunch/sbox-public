@@ -85,6 +85,9 @@ internal sealed class GpuCameraStages : IRenderStages, IDisposable
 	/// <summary>Whether the camera's command lists or post processing this frame read the sun's shadows off surfaces (<see cref="SceneCamera.ReadsSunShadowsOffSurfaces"/>).</summary>
 	public bool ReadsSunShadowsOffSurfaces => Camera is not null && Camera.ReadsSunShadowsOffSurfaces;
 
+	/// <summary>Whether the camera's command lists or post processing this frame need a stencil (<see cref="SceneCamera.NeedsStencil"/>).</summary>
+	public bool NeedsStencil => Camera is not null && Camera.NeedsStencil;
+
 	/// <summary>
 	/// The camera has command lists at <paramref name="stage"/> (<see cref="CameraComponent.AddCommandList"/>).
 	/// </summary>

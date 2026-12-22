@@ -41,7 +41,7 @@ public class SkinnedPoseFrameTests
 			standIn.SetSkinning( [new Borealis.RenderMesh.MeshSkin { BlendWeightCount = 1, VertexCount = 1, InverseBindPoses = new Matrix3x4[bones], MasterBones = new int[bones] }], new Matrix3x4[bones] );
 			mesh.Mesh = standIn;
 
-			var head = human.Model.Bones.GetBone( "head" ).Index;
+			var head = human.Model.Bones.GetBone( (StringToken)"head" ).Index;
 			var drawnBefore = default( Matrix3x4 );
 			for ( int frame = 0; frame < 6; frame++ )
 			{

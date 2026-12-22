@@ -1,4 +1,6 @@
 using Sandbox.Engine;
+using System;
+using System.Threading;
 
 namespace MountingTests;
 
@@ -76,7 +78,15 @@ public class MountedGameResourceTest
 			""" );
 
 		Assert.IsTrue( result.Success, string.Join( "\n", result.Diagnostics ) );
-		Assert.AreEqual( Path, await script.Run<Task<string>>( "return ReadMountedPath();" ) );
+		// Worker-based mounting yields; headless tests must pump both engine and script continuations.
+		var reading = script.Run<Task<string>>( "return ReadMountedPath();" );
+		Assert.IsTrue( SpinWait.SpinUntil( () =>
+		{
+			EngineLoop.RunAsyncTasks();
+			script.Tick();
+			return reading.IsCompleted;
+		}, TimeSpan.FromSeconds( 10 ) ), "The mount script did not complete while pumping continuations." );
+		Assert.AreEqual( Path, await reading );
 	}
 
 	[TestMethod]

@@ -184,7 +184,7 @@ PlatformSettings
 			padding: 0 12px 0 0;
 		}
 
-		.scroll.custom .page-footer, .scroll.custom SettingsFooter
+		.scroll.custom SettingsFooter
 		{
 			padding: 18px 12px 0 0;
 			border-top: 0px solid transparent;
@@ -206,15 +206,6 @@ PlatformSettings
 				width: $settings-control;
 				align-items: center;
 				gap: 6px;
-			}
-
-			> .is-label
-			{
-				position: relative;
-				right: auto;
-				width: auto;
-				flex-grow: 1;
-				flex-shrink: 1;
 			}
 		}
 	}

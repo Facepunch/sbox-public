@@ -297,4 +297,21 @@ public class DestroyTest : SceneTest
 		Assert.IsTrue( children[3].IsValid );
 	}
 
+	/// <summary>
+	/// A GameObject queued for destruction finds none of its components, so [RequireComponent] doesn't
+	/// create any on it.
+	/// </summary>
+	[TestMethod]
+	public void Destroyed_Object_Skips_Required_Components()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		go.Destroy();
+
+		var component = go.Components.Create<ComponentWithRequiredComponent>();
+
+		Assert.IsNull( component.RequiredComponent );
+	}
 }

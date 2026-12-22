@@ -145,6 +145,9 @@ public partial class GameObject
 		/// </summary>
 		internal bool IsNetworkRefresh { get; set; }
 
+		// The host may move any object; other senders only reach what is already inside the refreshed network object
+		internal bool FromHost { get; set; }
+
 		/// <summary>
 		/// When true, component properties absent from the JSON (e.g. omitted by
 		/// <see cref="SerializeOptions.SkipNulls"/>) are explicitly cleared to null/default
@@ -156,6 +159,9 @@ public partial class GameObject
 		/// Allows overriding the transform when deserializing. Will apply only to the root object.
 		/// </summary>
 		public Transform? TransformOverride { get; set; }
+
+		// For data from other players: ActionGraphs and Doo scripts in it are refused for the whole call, even when it runs after an await
+		public bool DisableScripts { get; set; }
 	}
 
 	private static readonly DeserializeOptions _defaultDeserializeOptions = new();
@@ -339,6 +345,7 @@ public partial class GameObject
 		using var cpu = CpuDeserialize.Start();
 		ArgumentNullException.ThrowIfNull( node, nameof( node ) );
 
+		using var scripts = options.DisableScripts ? Json.DisableScriptDeserialization() : default;
 		using var sceneScope = Scene.Push();
 
 		var serializedVersion = (int)(node[JsonKeys.Version] ?? 0);
@@ -546,7 +553,7 @@ public partial class GameObject
 				//
 				if ( componentType is null || componentType.TargetType.IsAbstract )
 				{
-					Log.Warning( $"Missing Component: couldn't find Component type {componentTypeName} on {this}" );
+					Log.Warning( $"Missing Component: couldn't find Component type {componentTypeName} on {this}{DescribeDeserializeSource()}" );
 
 					var missing = new MissingComponent( componentJson );
 					Components.AddMissing( missing );
@@ -559,6 +566,20 @@ public partial class GameObject
 				{
 					var guid = componentJson[Component.JsonKeys.Id].ReadAs<Guid>();
 					c = Scene.Directory.FindComponentByGuid( guid );
+
+					// A network refresh only reaches the components of the object it names
+					if ( options.IsNetworkRefresh && !options.FromHost && c is not null && c.GameObject != this )
+						continue;
+
+					// The component with this id was replaced by one of another type (e.g. "Replace Component"),
+					// so the existing one can't be reused. Destroy it now to free its id for the new component.
+					// Only for local (prefab/editor) refreshes of our own components - network refreshes must not
+					// destroy or create components through this path.
+					if ( !options.IsNetworkRefresh && c is not null && c.GameObject == this && c.GetType() != componentType.TargetType )
+					{
+						c.Destroy();
+						c = null;
+					}
 				}
 
 				// Components should be created disabled, and then enabled in deserialize
@@ -650,6 +671,10 @@ public partial class GameObject
 					var guid = jso[JsonKeys.Id].ReadAs<Guid>();
 					go = Scene.Directory.FindByGuid( guid );
 
+					// A network refresh can only move objects around inside the networked object it was sent for
+					if ( options.IsNetworkRefresh && !options.FromHost && go is not null && !IsInRefreshedObject( go ) )
+						continue;
+
 					if ( go is not null )
 					{
 						// Existing object may have been moved here from another go make sure we update the parent
@@ -690,6 +715,9 @@ public partial class GameObject
 		// Trigger OnEnabled after the GameObject has been deserialized fully, _enabled was set before, so OnAwake calls properly
 		UpdateEnabledStatus();
 	}
+
+	// Inside the refreshed object and not part of another networked object nested in it
+	bool IsInRefreshedObject( GameObject go ) => Network.RootGameObject is { } root && go != root && go.IsAncestor( root ) && go.FindNetworkRoot() is var r && (r is null || r == root);
 
 	private static bool WasProcessed( Component[] processed, int count, Component component )
 	{
@@ -955,6 +983,33 @@ public partial class GameObject
 	}
 
 	/// <summary>
+	/// Describes which file is being deserialized, and which prefab this object is an instance of,
+	/// so warnings can point at something. Empty if we don't know.
+	/// </summary>
+	private string DescribeDeserializeSource()
+	{
+		var source = ActionGraph.SerializationOptions?.SourceLocation switch
+		{
+			GameResourceSourceLocation g => g.Resource?.ResourcePath,
+			MapSourceLocation m => m.MapPathName,
+			null => null,
+			var x => x.ToString()
+		};
+
+		if ( string.IsNullOrEmpty( source ) )
+			source = Scene?.Source?.ResourcePath;
+
+		var prefab = PrefabInstanceRoot?.PrefabInstanceSource;
+
+		var result = string.IsNullOrEmpty( source ) ? "" : $" in '{source}'";
+
+		if ( !string.IsNullOrEmpty( prefab ) && !string.Equals( prefab, source, StringComparison.OrdinalIgnoreCase ) )
+			result += $" (prefab instance of '{prefab}')";
+
+		return result;
+	}
+
+	/// <summary>
 	/// Push ActionGraph source location and cache if we're a prefab instance or map object.
 	/// </summary>
 	private ActionGraph.SerializationOptionsScope? PushDeserializeContext()
@@ -968,7 +1023,10 @@ public partial class GameObject
 				return null;
 			}
 
-			return ActionGraph.PushSerializationOptions( prefabFile.SerializationOptions with
+			// Untrusted reads take the prefab's own graphs from its cache
+			if ( Json.IsScriptDeserializationDisabled ) prefabFile.GetScene();
+
+			return PushInstanceOptions( prefabFile.SerializationOptions with
 			{
 				ForceUpdateCached = false,
 				GuidMap = PrefabInstance.InstanceToPrefabLookup
@@ -979,7 +1037,7 @@ public partial class GameObject
 		{
 			var mapSourceLoc = MapSourceLocation.Get( MapSource );
 
-			return ActionGraph.PushSerializationOptions( mapSourceLoc.SerializationOptions with
+			return PushInstanceOptions( mapSourceLoc.SerializationOptions with
 			{
 				ForceUpdateCached = false,
 				GuidMap = PrefabInstance?.InstanceToPrefabLookup
@@ -987,6 +1045,12 @@ public partial class GameObject
 		}
 
 		return null;
+	}
+
+	// A push replaces the ambient options outright, so an untrusted read keeps scripts disabled and can only name cached graphs
+	static ActionGraph.SerializationOptionsScope PushInstanceOptions( SerializationOptions options )
+	{
+		return ActionGraph.PushSerializationOptions( Json.IsScriptDeserializationDisabled ? options with { DeserializeMode = DeserializeMode.DisabledThrow } : options );
 	}
 
 	internal void PostDeserialize( DeserializeOptions options )
@@ -999,6 +1063,7 @@ public partial class GameObject
 			PrefabInstance.InitMappingsForNestedInstance( pendingNestedMappingId );
 		}
 
+		using var scripts = options.DisableScripts ? Json.DisableScriptDeserialization() : default;
 		using var prefabContext = PushDeserializeContext();
 
 		Components.ForEach( "PostDeserialize", true, c => c.PostDeserialize() );

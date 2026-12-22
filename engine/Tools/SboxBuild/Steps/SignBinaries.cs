@@ -47,20 +47,25 @@ internal class SignBinaries
 			return ExitCode.Failure;
 		}
 
-		Log.Info( $"Signing {filesToSign.Count} files..." );
+		// One command line can't name them all (SignBatches), so the tool runs once per batch that fits
+		var options = $"code artifact-signing -ase \"{endpointUrl}\" -asa \"{accountName}\" -ascp \"{certificateProfile}\" -v warning -m 16";
+		var batches = SignBatches.Split( filesToSign, SignBatches.ArgumentRoom( signPath, options ) );
+		Log.Info( $"Signing {filesToSign.Count} files in {batches.Count} batches..." );
 
-		var fileArgs = string.Join( " ", filesToSign.Select( f => $"\"{f}\"" ) );
-
-		bool success = Utility.RunProcess(
-			signPath,
-			$"code artifact-signing -ase \"{endpointUrl}\" -asa \"{accountName}\" -ascp \"{certificateProfile}\" -v warning -m 16 {fileArgs}",
-			rootDir,
-			timeoutMs: 600000
-		);
-
-		if ( !success )
+		var failed = 0;
+		for ( var i = 0; i < batches.Count; i++ )
 		{
-			Log.Error( "Failed to sign files." );
+			var batch = batches[i];
+			if ( Utility.RunProcess( signPath, $"{options} {SignBatches.Arguments( batch )}", rootDir, timeoutMs: 600000 ) )
+				continue;
+
+			failed++;
+			Log.Error( $"Failed to sign batch {i + 1} of {batches.Count}: {batch.Count} files, {Path.GetRelativePath( rootDir, batch[0] )} to {Path.GetRelativePath( rootDir, batch[^1] )}." );
+		}
+
+		if ( failed > 0 )
+		{
+			Log.Error( $"Failed to sign {failed} of {batches.Count} batches." );
 			return ExitCode.Failure;
 		}
 
@@ -72,6 +77,12 @@ internal class SignBinaries
 	{
 		var gamePath = Path.Combine( rootDir, "game" );
 		var files = new List<string>();
+
+		// bin/dotnet included: the .NET runtime there is our own build, so unlike Microsoft's it comes
+		// unsigned, and Windows' reputation checks (Smart App Control, SmartScreen) treat it as unknown code.
+		// It's signed as ours because it is: built from the runtime's source with our patches, which the
+		// engine depends on. The two files in it Microsoft signed (msquic, DiaSymReader) are passed to the
+		// tool like every other vendor's binary in game/.
 
 		files.AddRange( Directory.EnumerateFiles( gamePath, "*.exe", SearchOption.AllDirectories ) );
 		files.AddRange( Directory.EnumerateFiles( gamePath, "*.dll", SearchOption.AllDirectories ) );

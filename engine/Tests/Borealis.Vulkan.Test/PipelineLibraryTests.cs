@@ -321,7 +321,7 @@ public class PipelineLibraryTests : GpuTest
 		var taken = new List<bool>();
 		Device.PipelinesOnBuilders = true;
 		Device.HoldBuilders = true;
-		Device.BuilderTook = taken.Add;
+		Device.BuilderTook = ( pipeline, _ ) => taken.Add( pipeline );
 		try
 		{
 			var vs = Shader( "triangle.vs.spv" );
@@ -766,6 +766,12 @@ public class PipelineLibraryTests : GpuTest
 		var second = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
 		second.Sets = [Device.CreateBindingLayout( slots )];
 
+		ulong Module( ShaderHandle shader ) => Device.Shaders.Get( shader.Index, shader.Generation ).Module;
+		Assert.AreNotEqual( first.VertexShader, second.VertexShader );
+		Assert.AreEqual( Module( first.VertexShader ), Module( second.VertexShader ) );
+		Assert.AreEqual( Module( first.FragmentShader ), Module( second.FragmentShader ) );
+		Assert.AreNotEqual( Module( first.VertexShader ), Module( first.FragmentShader ) );
+
 		var a = Device.CreateGraphicsPipeline( first );
 		Assert.AreEqual( 4, Device.PipelineLibraryCreation.Parts );
 		var b = Device.CreateGraphicsPipeline( second );
@@ -795,11 +801,12 @@ public class PipelineLibraryTests : GpuTest
 		RequireLibraries();
 		var folder = Path.Combine( Path.GetTempPath(), $"borealis-part-manifest-{Environment.ProcessId}-{Guid.NewGuid():n}" );
 		var errors = new List<string>();
-		Device Open() => Device.Create( new DeviceOptions
+		Device Open( bool defer = false ) => Device.Create( new DeviceOptions
 		{
 			Presentation = false,
 			Validation = true,
 			PipelineCacheFolder = folder,
+			DeferRecordedShaders = defer,
 			PipelinePartManifest = true,
 			Message = m => { if ( m.Severity == MessageSeverity.Error ) lock ( errors ) errors.Add( $"{m.Id}: {m.Text}" ); },
 		} );
@@ -828,6 +835,16 @@ public class PipelineLibraryTests : GpuTest
 			var file = Path.Combine( folder, "pipeline-parts.txt" );
 			Assert.IsTrue( File.Exists( file ) );
 			Assert.AreEqual( 2, Directory.GetFiles( Path.Combine( folder, "spirv" ), "*.spv" ).Length, "the vertex and pixel shaders' SPIR-V" );
+			using ( var device = Open( defer: true ) )
+			{
+				Assert.AreEqual( 2, device.PartManifest.Queued, "only vertex input and output at the menu" );
+				device.CreateShader( Load( "triangle.vs.spv" ), "requested at the menu" );
+				Assert.AreEqual( 3, device.PartManifest.Queued );
+				device.PrewarmRecordedShaders();
+				device.PrewarmRecordedShaders();
+				Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 30 ) ) );
+				Assert.AreEqual( 4, device.PartManifest.Queued, "game load picks up the remaining shader once" );
+			}
 			File.AppendAllLines( file, ["1\tP\tnot a hash", "garbage", "1\tO\t999.1\t1\t1\t0"] );
 
 			using ( var device = Open() )
@@ -876,7 +893,7 @@ public class PipelineLibraryTests : GpuTest
 		try
 		{
 			using ( var device = Open() )
-			using ( var library = new Borealis.Source2.Shaders.ShaderLibrary( device, ShaderFileTests.Files ) )
+			using ( var library = new Borealis.Shaders.ShaderLibrary( device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance ) )
 			{
 				var shader = library.Load( "shaders/unlit.shader" );
 				Assert.IsNotNull( library.Variant( shader, "Default", new int[shader.Features.StaticCombos.Length] ).Vertex.Module );
@@ -885,7 +902,7 @@ public class PipelineLibraryTests : GpuTest
 			}
 
 			using ( var device = Open() )
-			using ( var library = new Borealis.Source2.Shaders.ShaderLibrary( device, ShaderFileTests.Files ) )
+			using ( var library = new Borealis.Shaders.ShaderLibrary( device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance ) )
 			{
 				var recorded = library.ModuleManifest.Loaded;
 				Assert.IsTrue( recorded >= 2 );
@@ -1021,6 +1038,99 @@ public class PipelineLibraryTests : GpuTest
 		}
 
 		Assert.AreEqual( 0, errors.Count, string.Join( "\n", errors.Take( 5 ) ) );
+	}
+
+	[TestMethod]
+	public void LoadComputeStartsFirstThenYieldsToRequestedFallback()
+	{
+		RequireLibraries();
+		var fallback = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
+		fallback.Name = "fallback";
+		var compute = new ComputePipelineInfo { Shader = Shader( "pattern.cs.spv" ), Entry = "MainCs", Name = "dispatch" };
+		var taken = new List<string>();
+		Device.HoldBuilders = true;
+		Device.BuilderTook = ( _, name ) => taken.Add( name );
+		try
+		{
+			Device.QueueFallbackParts( fallback );
+			Assert.AreEqual( 1, Device.FallbackPartsPending );
+			Assert.IsTrue( Device.QueueComputePipeline( compute ) );
+			compute.Constants = [new SpecializationConstant( 4242, 7 )];
+			compute.Name = "second";
+			Assert.IsTrue( Device.QueueComputePipeline( compute ) );
+			StringAssert.Contains( Device.DescribePipelineWork(), "compute=2" );
+			Device.HoldBuilders = false;
+			Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+			CollectionAssert.AreEqual( new[] { "dispatch", "fallback", "second" }, taken );
+			Assert.AreEqual( 0, Device.ComputePipelinesQueued );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+			Device.BuilderTook = null;
+		}
+	}
+
+	[TestMethod]
+	public void RequestedFallbackTracksPredictionAlreadyBuilding()
+	{
+		RequireLibraries();
+		if ( Environment.GetEnvironmentVariable( "BOREALIS_BUILDERS" ) == "1" )
+			Assert.Inconclusive( "Concurrent fallback requests need two builders." );
+		var info = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
+		using var started = new System.Threading.ManualResetEventSlim();
+		using var release = new System.Threading.ManualResetEventSlim();
+		var timeout = TimeSpan.FromSeconds( 30 );
+		Device.BeforePartBuild = kind =>
+		{
+			if ( kind != PipelineParts.FragmentShader ) return;
+			started.Set();
+			if ( !release.Wait( TimeSpan.FromSeconds( 90 ) ) ) throw new TimeoutException();
+		};
+		try
+		{
+			Device.QueueFallbackParts( info, predicted: true );
+			Assert.IsTrue( started.Wait( timeout ) );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+			Device.QueueFallbackParts( info );
+			Device.QueueFallbackParts( info );
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => Device.FallbackQueueIdle, timeout ) );
+			Assert.AreEqual( 1, Device.FallbackPartsPending );
+		}
+		finally
+		{
+			release.Set();
+			Device.BeforePartBuild = null;
+			Assert.IsTrue( Device.WaitForPendingPipelines( timeout ) );
+		}
+
+		Assert.IsTrue( Device.LinksAtOnce( info ) );
+		Assert.AreEqual( 0, Device.FallbackPartsPending );
+	}
+
+	[TestMethod]
+	public void PredictedFallbackOnlyHoldsLoadOnceRequested()
+	{
+		RequireLibraries();
+		var info = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
+		Device.HoldBuilders = true;
+		try
+		{
+			Device.QueueFallbackParts( info, predicted: true );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+			StringAssert.Contains( Device.DescribePipelineWork(), "queued ahead=1" );
+			Device.QueueFallbackParts( info );
+			Assert.AreEqual( 1, Device.FallbackPartsPending );
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+		}
+
+		Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+		Assert.IsTrue( Device.LinksAtOnce( info ) );
+		Assert.AreEqual( 0, Device.FallbackPartsPending );
 	}
 
 	/// <summary>

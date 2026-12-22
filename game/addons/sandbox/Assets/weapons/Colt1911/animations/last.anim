@@ -11,8 +11,7 @@
 	m_nStartFrame = -1
 	m_nEndFrame = -1
 	m_flImportScale = 1
-	m_additiveType = "RelativeToClip"
+	m_additiveType = "RelativeToFrame"
 	m_flImportFrameRate = 50
 	m_nAdditiveBaseFrameIdx = 0
-	m_additiveBaseFilename = "weapons/usp/animations/v_usp@2H_IdlePose.fbx"
 }

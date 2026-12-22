@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.UI;
 using System.Diagnostics;
@@ -13,6 +14,16 @@ internal static class SdlEvents
 {
 	static bool polling;
 	static bool ignoreNextRelativeMouseMove;
+	static long lastInput;
+
+	internal static double SecondsSinceInput => Stopwatch.GetElapsedTime( lastInput ).TotalSeconds;
+
+	// Ignore small stick movements on an idle controller.
+	internal static bool IsUserInput( in Sdl.Event e ) =>
+		e.Type is Sdl.EventType.KeyDown or Sdl.EventType.KeyUp or Sdl.EventType.TextInput or Sdl.EventType.TextEditing
+			or Sdl.EventType.MouseMotion or Sdl.EventType.MouseButtonDown or Sdl.EventType.MouseButtonUp or Sdl.EventType.MouseWheel
+			or Sdl.EventType.GamepadButtonDown or Sdl.EventType.GamepadButtonUp
+		|| (e.Type == Sdl.EventType.GamepadAxisMotion && Math.Abs( (int)e.GamepadAxis.Value ) > 8192);
 
 	/// <summary>
 	/// Pump events on the main thread, stopping after a 5 ms processing budget. Nested polls return immediately.
@@ -43,6 +54,8 @@ internal static class SdlEvents
 
 	internal static unsafe void Dispatch( Sdl.Event e )
 	{
+		if ( IsUserInput( e ) ) lastInput = Stopwatch.GetTimestamp();
+
 		if ( e.Type is Sdl.EventType.WindowFocusGained or Sdl.EventType.WindowFocusLost )
 			WindowInput.UpdateApplicationState();
 

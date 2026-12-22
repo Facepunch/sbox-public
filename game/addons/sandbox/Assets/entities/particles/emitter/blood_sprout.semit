@@ -1,0 +1,7 @@
+{
+  "Prefab": "entities/particles/emitter/fx_blood_sprout.prefab",
+  "Title": "#asset.fx.blood_sprout.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

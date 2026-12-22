@@ -51,7 +51,7 @@ public sealed class Graph : Resource, IDisposable
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid && Game.Resources.TryGet<Graph>( guid, out var resource ) )
+		if ( Game.Resources.TryGetNative<Graph>( ref id, out var resource ) )
 			return resource;
 
 		var path = FixPath( id.ResolvePath() );

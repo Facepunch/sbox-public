@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Barbarian Helmet",
+  "Subtitle": "Helmet ",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/barbarian_helmet/barbarian_helmet_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/barbarian_helmet/barbarian_helmet_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, Ears",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 351875,
+  "Icon": {
+    "Path": "models/clothing/community/barbarian_helmet/barbarian_helmet.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-3.813332,1.486666,4.426664"
+  },
+  "__references": [],
+  "__version": 0
+}

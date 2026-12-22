@@ -89,9 +89,9 @@
           "Path": "sounds/dry_fire.sound"
         },
         "FirstShellReloadTime": 0,
-        "Handedness": "Right",
+        "Handedness": "Both",
         "HoldBone": "hold_r",
-        "HoldType": "pistol",
+        "HoldType": "pistol_two_handed",
         "IncrementalReloading": false,
         "IronSightsFireScale": 0.2,
         "Npc": {

@@ -8,6 +8,9 @@ public static partial class Program
 	[STAThread]
 	public static int Main( string[] args )
 	{
+		if ( args.Contains( "-verify-drawing" ) )
+			return Borealis.Backend.OfflineShaders.VerifyDrawingShaders( System.IO.Directory.GetCurrentDirectory(), Console.WriteLine ) == 0 ? 0 : 1;
+
 		// Every surface, raw module and pass module (each .shader; a VFX one as the module it converts to) under the shaders
 		// folders compiled offline into name.shader_c beside it (Borealis.Backend.OfflineShaders), only those whose inputs
 		// changed. Needs no engine
@@ -31,7 +34,11 @@ public static partial class Program
 					return 1;
 				}
 
-				return Borealis.Backend.OfflineShaders.CompileGameShadersAsync( System.IO.Directory.GetCurrentDirectory(), folder, Console.WriteLine ).GetAwaiter().GetResult() == 0 ? 0 : 1;
+				// Mount builds run in their own process. Allow both independent files and variants to fill the machine.
+				var workers = Environment.ProcessorCount;
+				Borealis.Slang.SlangCompiler.CompileThreads = workers;
+				var failed = Borealis.Backend.OfflineShaders.CompileGameShadersAsync( System.IO.Directory.GetCurrentDirectory(), folder, Console.WriteLine, workers ).GetAwaiter().GetResult();
+				return failed == 0 ? 0 : 1;
 			}
 
 			var dump = Array.IndexOf( args, "--dump-spirv" );

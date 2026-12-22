@@ -20,7 +20,7 @@ public class ResidentSqueezeTests : GpuTest
 	/// Multi-draws with holes across 64-command blocks squeeze to what a CPU compaction gives: kept commands in order at
 	/// the front, the count lowered to them, every other word of the buffer as it was. Runs of 150 commands with scattered
 	/// holes and an empty middle block, exactly 64 with an empty first half, 65 with only the last kept (moved across the
-	/// block boundary), none, and 130 all kept.
+	/// block boundary), none, 130 all kept, and a long run keeping only the ends of each mask word.
 	/// </summary>
 	[TestMethod]
 	public void SqueezeMatchesACpuCompaction()
@@ -36,9 +36,10 @@ public class ResidentSqueezeTests : GpuTest
 			(240, 65, i => i == 64),
 			(320, 0, i => true),
 			(330, 130, i => true),
+			(480, 4097, i => (i & 31) is 0 or 31),
 		];
 
-		var words = new uint[(CommandsAt + 480 * CommandWords * 4) / 4];
+		var words = new uint[(CommandsAt + (runs[^1].First + runs[^1].Count) * CommandWords * 4) / 4];
 		for ( int r = 0; r < runs.Length; r++ )
 		{
 			words[TableAt / 4 + r * 2] = (uint)(RunsAt + r * MultiDraw.Size);

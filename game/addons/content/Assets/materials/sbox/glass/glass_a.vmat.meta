@@ -1,11 +1,12 @@
 {
   "guid": "b99ee45e-35d9-47cd-aa68-27339ecc7378",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Glass A",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "glass_a",
       "Schema": 0,
       "IncludeSourceFiles": true,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/glass/glass_a.vmat",
         "Summary": "",
         "Description": "",
         "Public": true,

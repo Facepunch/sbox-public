@@ -85,6 +85,9 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 	bool _enabled = false;
 	bool _onEnabled = false;
 
+	/// <summary>Whether <see cref="OnEnabled"/> has run since the component last became enabled.</summary>
+	internal bool IsEnabledDispatched => _onEnabled;
+
 	/// <summary>
 	/// <para>
 	/// The enable state of this <see cref="Component"/>.
@@ -309,6 +312,11 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 	{
 		using var batch = CallbackBatch.Batch();
 
+		// Awake once the GameObject is active, even if this component itself is disabled.
+		// Scene loading already does this while deserializing; clones and GameObjects that
+		// become active later rely on this. InitializeComponent only ever runs once.
+		InitializeComponent();
+
 		var state = _enabled && Scene is not null && GameObject is not null && GameObject.Active;
 		if ( state == _enabledState ) return;
 
@@ -316,8 +324,6 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 
 		if ( _enabledState )
 		{
-			InitializeComponent();
-
 			if ( ShouldExecute )
 			{
 				CallbackBatch.Add( CommonCallback.Enable, this, "OnEnabled" );

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Navy Check Raincoat with Cap",
+  "Subtitle": null,
+  "Category": "Coat",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/navy_check_raincoat_with_cap/navy_check_raincoat_with_cap_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom, Face, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Ears",
+  "SlotsOver": "HeadTop, HeadBottom, Face, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Ears, Waist",
+  "HideBody": "Chest",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 806088,
+  "Icon": {
+    "Path": "models/clothing/community/navy_check_raincoat_with_cap/navy_check_raincoat_with_cap.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "-78.92799,-0.28,0.7679998"
+  },
+  "__references": [],
+  "__version": 0
+}

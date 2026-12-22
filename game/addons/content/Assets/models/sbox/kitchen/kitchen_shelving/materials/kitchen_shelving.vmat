@@ -1,0 +1,13 @@
+
+Layer0
+{
+	shader "shaders/complex.shader_c"
+
+	TextureColor "models/sbox/kitchen/kitchen_shelving/materials/kitchen_shelving_color.png"
+	TextureAmbientOcclusion "models/sbox/kitchen/kitchen_shelving/materials/kitchen_shelving_ao.png"
+	TextureNormal "models/sbox/kitchen/kitchen_shelving/materials/kitchen_shelving_normal.png"
+	TextureRoughness "models/sbox/kitchen/kitchen_shelving/materials/kitchen_shelving_rough.png"
+	F_METALNESS_TEXTURE 1
+	TextureMetalness "models/sbox/kitchen/kitchen_shelving/materials/kitchen_shelving_metal.png"
+
+}

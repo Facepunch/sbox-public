@@ -1,11 +1,12 @@
 {
   "guid": "664e7367-9df2-46ee-b081-1ef6edb86085",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Concrete Rough a",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "concreterough",
       "Schema": 0,
       "IncludeSourceFiles": true,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/wall/concrete_rough_a.vmat",
         "AssetLicense": "CC0"
       }
     },

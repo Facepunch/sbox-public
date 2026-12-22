@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using NativeEngine;
 using Sandbox.Rendering;
@@ -48,7 +48,7 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 
 	/// <summary>
 	/// A rectangle of a mip and slice, decoded on the CPU: from the texture's compiled file when it was loaded from one,
-	/// else from the pixels it was made with (mip 0). False for anything else (a render target's drawing).
+	/// else from the pixels it was made with, including a supplied mip chain. False for anything else (a render target's drawing).
 	/// </summary>
 	public override unsafe bool ReadPixels( Texture texture, NativeRect source, int slice, int mip, NativeRect destination, IntPtr data, ImageFormat format, int stride )
 	{
@@ -58,7 +58,7 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 		if ( pixel <= 0 ) return false;
 		stride = stride > 0 ? stride : destination.w * pixel;
 
-		if ( CompiledFile( texture ) is { } file )
+		if ( !texture.MadeAtRunTime && CompiledFile( texture ) is { } file )
 		{
 			if ( mip < 0 || mip >= file.Mips || mip < file.TopMip || slice < 0 ) return false;
 			if ( BorealisVulkanRenderBackend.ImageFormatOf( file.Format ) is not { } stored ) return false;
@@ -71,14 +71,25 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 			return CopyPixels( file.Mip( mip ).Slice( sliceBytes * slice, sliceBytes ), stored, file.Format.IsCompressed(), width, height, source, destination, data, format, pixel, stride );
 		}
 
-		if ( texture.InitialPixels is { } pixels && mip == 0 && slice == 0 && texture.Depth <= 1 )
+		if ( texture.InitialPixels is { } pixels && mip >= 0 && mip < texture.Mips && slice == 0 && texture.Depth <= 1 )
 		{
-			var made = ImageLoader.GetMemRequired( texture.Width, texture.Height, 1, 1, texture.ImageFormat );
-			if ( made <= 0 || pixels.Length < made ) return false;
+			int width = Math.Max( 1, texture.Width >> mip ), height = Math.Max( 1, texture.Height >> mip );
+			int made = TextureDataSize.GetBytes( width, height, 1, 1, texture.ImageFormat );
+			int offset = 0;
+			if ( !texture.Desc.IsArray && !texture.Desc.IsCube )
+			{
+				// Packed levels run from smallest to largest. A base-only upload has no lower levels.
+				int total = TextureDataSize.GetBytes( texture.Width, texture.Height, 1, texture.Mips, texture.ImageFormat );
+				if ( pixels.Length == total )
+					offset = TextureDataSize.GetBytes( width, height, 1, texture.Mips - mip, texture.ImageFormat ) - made;
+				else if ( mip != 0 ) return false;
+			}
+			else if ( mip != 0 ) return false;
+			if ( made <= 0 || pixels.Length - offset < made ) return false;
 
 			var compressed = texture.ImageFormat is ImageFormat.DXT1 or ImageFormat.DXT1_ONEBITALPHA or ImageFormat.DXT3 or ImageFormat.DXT5
 				or ImageFormat.ATI1N or ImageFormat.ATI2N or ImageFormat.BC6H or ImageFormat.BC7;
-			return CopyPixels( pixels.AsSpan( 0, made ), texture.ImageFormat, compressed, texture.Width, texture.Height, source, destination, data, format, pixel, stride );
+			return CopyPixels( pixels.AsSpan( offset, made ), texture.ImageFormat, compressed, width, height, source, destination, data, format, pixel, stride );
 		}
 
 		return false;
@@ -213,7 +224,7 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 		bytes.AsSpan( (int)offset, (int)Math.Min( data.Length, bytes.Length - offset ) ).CopyTo( data );
 	}
 
-	public override void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size )
+	public override void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size )
 	{
 		var bytes = new byte[Math.Max( size, 0 )];
 		ReadBuffer( buffer, bytes, offset );

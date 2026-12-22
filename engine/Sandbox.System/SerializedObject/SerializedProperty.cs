@@ -586,8 +586,29 @@ internal class ActionBasedSerializedProperty<T> : SerializedProperty
 
 	public override ref AsAccessor As => ref base.As;
 
-	public override U GetValue<U>( U defaultValue = default ) => ValueToType<U>( _get() );
-	public override void SetValue<U>( U value ) => _set( ValueToType<T>( value ) );
+	public override U GetValue<U>( U defaultValue = default )
+	{
+		// Asked for its own type: handed over without the box ValueToType takes (controls read their value every frame)
+		if ( typeof( U ) == typeof( T ) )
+		{
+			var value = _get();
+			return System.Runtime.CompilerServices.Unsafe.As<T, U>( ref value );
+		}
+
+		return ValueToType<U>( _get() );
+	}
+
+	public override void SetValue<U>( U value )
+	{
+		if ( typeof( U ) == typeof( T ) )
+		{
+			_set( System.Runtime.CompilerServices.Unsafe.As<U, T>( ref value ) );
+			return;
+		}
+
+		_set( ValueToType<T>( value ) );
+	}
+
 	public override IEnumerable<Attribute> GetAttributes() => _attributes;
 
 	public override bool TryGetAsObject( out SerializedObject obj )

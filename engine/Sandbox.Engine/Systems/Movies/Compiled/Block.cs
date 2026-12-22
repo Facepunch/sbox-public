@@ -90,8 +90,15 @@ public interface ICompiledConstantBlock : ICompiledPropertyBlock
 /// <param name="Serialized">Json-serialized constant value.</param>
 [Expose]
 [method: JsonConstructor]
-public sealed record CompiledConstantBlock<T>( MovieTimeRange TimeRange, JsonNode? Serialized ) : ICompiledPropertyBlock<T>, ICompiledConstantBlock
+public sealed record CompiledConstantBlock<T>( MovieTimeRange TimeRange, JsonNode? Serialized ) : ICompiledPropertyBlock<T>, ICompiledConstantBlock, IJsonOnDeserialized
 {
+	void IJsonOnDeserialized.OnDeserialized()
+	{
+		// Validate peer-supplied values before leaving the network's script restriction.
+		// A flag on this block would be lost when its JSON is compiled, copied or relayed.
+		if ( Json.IsScriptDeserializationDisabled ) GetValue( default );
+	}
+
 	private JsonNode? _serialized = Serialized;
 
 	private T? _value;
@@ -167,7 +174,7 @@ public interface ICompiledSampleBlock : ICompiledPropertyBlock
 [Expose]
 public sealed partial record CompiledSampleBlock<T>( MovieTimeRange TimeRange, MovieTime Offset, int SampleRate, ImmutableArray<T> Samples ) : ICompiledPropertyBlock<T>, ICompiledSampleBlock
 {
-	private readonly ImmutableArray<T> _samples = Validate( Samples );
+	private readonly ImmutableArray<T> _samples = Validate( TimeRange, Offset, SampleRate, Samples );
 	private IReadOnlyList<object?>? _wrappedSamples;
 
 	public ImmutableArray<T> Samples
@@ -200,7 +207,7 @@ public sealed partial record CompiledSampleBlock<T>( MovieTimeRange TimeRange, M
 		var clamped = this with
 		{
 			TimeRange = range,
-			Offset = Offset + range.Start - TimeRange.Start
+			Offset = Offset + (range.Start - TimeRange.Start)
 		};
 
 		return clamped.Reduce();
@@ -243,6 +250,25 @@ public sealed partial record CompiledSampleBlock<T>( MovieTimeRange TimeRange, M
 			Samples = _samples.Slice( firstSampleIndex, sampleCount ),
 			Offset = newOffset
 		};
+	}
+
+	private static ImmutableArray<T> Validate( MovieTimeRange timeRange, MovieTime offset, int sampleRate, ImmutableArray<T> samples )
+	{
+		// Faster than one sample per tick can't be represented.
+		if ( sampleRate <= 0 || sampleRate > MovieTime.TickRate )
+		{
+			throw new ArgumentException( $"Sample rate must be between 1 and {MovieTime.TickRate}.", nameof( SampleRate ) );
+		}
+
+		// GetValue reads sample times up to Offset + TimeRange.Duration.
+		var duration = Math.Max( 0L, (long)timeRange.End.Ticks - timeRange.Start.Ticks );
+
+		if ( Math.Max( 0L, offset.Ticks ) + duration > int.MaxValue )
+		{
+			throw new ArgumentException( "Sample times are outside the movie time range.", nameof( Offset ) );
+		}
+
+		return Validate( samples );
 	}
 
 	private static ImmutableArray<T> Validate( ImmutableArray<T> samples )

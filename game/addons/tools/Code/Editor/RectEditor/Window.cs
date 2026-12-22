@@ -49,8 +49,16 @@ public partial class Window : DockWindow, IAssetEditor
 	public int GridPower { get; set; } = 4;
 	public bool GridEnabled { get; set; } = true;
 
-	public Window()
+	public Window() : this( false )
 	{
+	}
+
+	protected Window( bool isFastTextureTool )
+	{
+		Settings.IsFastTextureTool = isFastTextureTool;
+		if ( isFastTextureTool )
+			Settings.FastTextureSettings.Load();
+
 		Name = "RectEditor";
 		DeleteOnClose = true;
 		Size = new Vector2( 1000, 700 );
@@ -268,12 +276,7 @@ public partial class Window : DockWindow, IAssetEditor
 		Settings.GridSize = (int)MathF.Round( imageSize / (1 << GridPower) );
 	}
 
-	internal Vector2 GetImageSize()
-	{
-		if ( RectView?.SourceImage is null )
-			return new Vector2( 512, 512 );
-		return new Vector2( RectView.SourceImage.Width, RectView.SourceImage.Height );
-	}
+	internal Vector2 GetImageSize() => RectView?.ImageSize ?? new Vector2( 512 );
 
 	private void CreateUI()
 	{
@@ -282,8 +285,7 @@ public partial class Window : DockWindow, IAssetEditor
 		UpdateTitle();
 		BuildDock();
 
-		var previousMat = AssetSystem.FindByPath( Settings.ReferenceMaterial );
-		if ( previousMat is not null )
+		if ( MaterialReference.IsValid() && AssetSystem.FindByPath( Settings.ReferenceMaterial ) is { } previousMat )
 		{
 			MaterialReference.Select( previousMat );
 		}

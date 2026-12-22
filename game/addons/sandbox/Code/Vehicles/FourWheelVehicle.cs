@@ -2,7 +2,7 @@
 /// A drivable four wheel vehicle. It goes on the vehicle body, a normal rigidbody that still collides, tumbles and
 /// can be picked up.
 /// <list type="bullet">
-/// <item>This file - the seat, the engine starting and stopping, what's synced to everyone</item>
+/// <item>This file - the seats, the engine starting and stopping, what's synced to everyone</item>
 /// <item>FourWheelVehicle.Driver.cs - the driver's keys into throttle, brake, steering, boost and handbrake</item>
 /// <item>FourWheelVehicle.Drivetrain.cs - engine, gearbox, brakes, steering, power slides and boost</item>
 /// <item>FourWheelVehicle.Wheels.cs - the wheels: suspension, anti-roll bars, drive and grip</item>
@@ -12,8 +12,10 @@
 /// what they look like comes from the model's bones.
 /// </summary>
 [Title( "Four Wheel Vehicle" ), Category( "Vehicles" ), Icon( "directions_car" )]
-public sealed partial class FourWheelVehicle : Component, IPlayerControllable, IResizeConstraint
+public sealed partial class FourWheelVehicle : Component, IPlayerControllable, IResizeConstraint, INpcDrivable, Component.IPressable, Component.IDamageable
 {
+	bool IPlayerControllable.HasCreatorInput => Forward.UsesCreator || Back.UsesCreator || Left.UsesCreator || Right.UsesCreator || Boost.UsesCreator || Handbrake.UsesCreator;
+
 	public const int WheelCount = 4;
 	public float MinimumResizeScale => 0.25f;
 
@@ -21,6 +23,11 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	/// The driver's seat. Whoever sits here drives.
 	/// </summary>
 	[Property] public BaseChair Seat { get; set; }
+
+	/// <summary>
+	/// Seats for passengers. Getting in takes the driver's seat if it's free, then the first free one of these.
+	/// </summary>
+	[Property] public List<BaseChair> PassengerSeats { get; set; } = new();
 
 	/// <summary>
 	/// Local axis of the steering column, pointing at the driver.
@@ -124,6 +131,9 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 		* MathF.Max( MathF.Abs( WorldScale.y ), 0.25f ) * MathF.Max( MathF.Abs( WorldScale.z ), 0.25f );
 	private float VehicleScale => MathF.Max( MathF.Abs( WorldScale.z ), 0.001f );
 	private bool _hasDriver;
+	private bool _npcDriving;
+	private DriverInput _npcInput;
+	private TimeSince _sinceNpcInput;
 	private bool _warnedInvalid;
 
 	private float _steerPose;
@@ -192,12 +202,49 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	}
 
 	/// <summary>
+	/// The seat someone getting in would take: the driver's, or the first free passenger seat. None for someone
+	/// already sitting, so use only gets them out rather than swapping seats.
+	/// </summary>
+	private BaseChair FreeSeat( IPressable.Event e )
+	{
+		if ( e.Source is not PlayerController player ) return null;
+		if ( player.GetComponentInParent<BaseChair>() is not null ) return null;
+		if ( Seat.IsValid() && Seat.CanEnter( player ) ) return Seat;
+
+		return PassengerSeats?.FirstOrDefault( x => x.IsValid() && x.CanEnter( player ) );
+	}
+
+	bool IPressable.CanPress( IPressable.Event e ) => FreeSeat( e ) is not null;
+	bool IPressable.Press( IPressable.Event e ) => FreeSeat( e )?.Press( e ) ?? false;
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => FreeSeat( e )?.GetTooltip( e );
+
+	/// <summary>
+	/// The seats have no colliders of their own, so explosions reach whoever's sitting in them through the vehicle.
+	/// </summary>
+	void IDamageable.OnDamage( in DamageInfo damage )
+	{
+		// Shooting the car doesn't hurt anyone in it, only a blast does
+		if ( !damage.Tags.Has( "explosion" ) ) return;
+
+		foreach ( var seat in (PassengerSeats ?? []).Prepend( Seat ) )
+		{
+			if ( seat.IsValid() && seat.GameObject != GameObject )
+				seat.OnDamage( damage );
+		}
+	}
+
+	/// <summary>
+	/// Only the driver drives. Passengers just ride.
+	/// </summary>
+	bool IPlayerControllable.CanControl( Player player ) => Seat.IsValid() && Seat.GetOccupant() == player.Controller;
+
+	/// <summary>
 	/// Driven from the seat by <see cref="ControlSystem"/>, before our fixed update, with the driver's input active.
 	/// </summary>
 	void IPlayerControllable.OnControl()
 	{
-		// no driving with the engine off
-		if ( !_carSystemReady || !IsEngineOn ) return;
+		// no driving with the engine off, or while an NPC drives
+		if ( !_carSystemReady || !IsEngineOn || _npcDriving ) return;
 
 		// An overturned car on the ground can't drive. In flight the wheels can still spin.
 		var overturned = IsOverturned() && _wheels.Any( w => w.InContact );
@@ -211,6 +258,56 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 			Boost = Boost.Down() && !overturned,
 			Handbrake = Handbrake.Down(),
 		}, Time.Delta );
+	}
+
+	/// <inheritdoc cref="INpcDrivable.SetDriverInput"/>
+	public void SetDriverInput( float forward, float back, float steering, bool handbrake = false, bool boost = false )
+	{
+		_npcInput = new DriverInput
+		{
+			Forward = forward.Clamp( 0f, 1f ),
+			Back = back.Clamp( 0f, 1f ),
+			Steering = steering.Clamp( -1f, 1f ),
+			Handbrake = handbrake,
+			Boost = boost,
+		};
+
+		_sinceNpcInput = 0;
+	}
+
+	/// <inheritdoc cref="INpcDrivable.GetSteeringInput"/>
+	public float GetSteeringInput( float turnRadius )
+	{
+		var wheelAngle = MathF.Atan( Wheelbase / turnRadius ).RadianToDegree();
+		var cone = SteeringCone( MathF.Abs( InsToMph( _state.Speed ) ) / HandlingSpeedScale );
+		if ( cone <= 0f ) return 0f;
+
+		var amount = MathF.Pow( (MathF.Abs( wheelAngle ) / cone).Clamp( 0f, 1f ), 1f / MathF.Max( Steering.SteeringExponent, 0.01f ) );
+		return wheelAngle < 0f ? -amount : amount;
+	}
+
+	// Distance between the front and rear axles. Zero until the wheels are set up.
+	private float Wheelbase => _carSystemReady ? MathF.Abs( _wheelsRig.HardPoint( 0 ).x - _wheelsRig.HardPoint( 2 ).x ) * VehicleScale : 0f;
+
+	BaseChair INpcDrivable.DriverSeat => Seat;
+	float INpcDrivable.ForwardSpeed => Speed;
+
+	private void UpdateNpcDriver()
+	{
+		if ( !IsEngineOn ) return;
+
+		// The driver stopped working the controls (its AI is off, or it's disabled): let go of them
+		var input = _sinceNpcInput < 0.5f ? _npcInput : new DriverInput { Handbrake = true };
+
+		// An overturned car on the ground can't drive
+		if ( IsOverturned() && _wheels.Any( w => w.InContact ) )
+		{
+			input.Forward = 0f;
+			input.Back = 0f;
+			input.Boost = false;
+		}
+
+		UpdateDriverControls( input, Time.Delta );
 	}
 
 	protected override void OnFixedUpdate()
@@ -228,6 +325,9 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 		}
 
 		UpdateDriver();
+
+		if ( _npcDriving )
+			UpdateNpcDriver();
 
 		if ( !ParkedAsleep() )
 		{
@@ -306,7 +406,16 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	/// </summary>
 	private void UpdateDriver()
 	{
-		var occupied = Seat.IsValid() && Seat.IsOccupied;
+		var playerDriving = Seat.IsValid() && Seat.GetOccupant().IsValid();
+		var npcDriving = !playerDriving && Seat.IsValid() && Seat.GetOccupant<Sandbox.Npcs.BaseNpc>().IsValid();
+
+		if ( npcDriving != _npcDriving )
+		{
+			_npcDriving = npcDriving;
+			_npcInput = new DriverInput { Handbrake = true };
+		}
+
+		var occupied = playerDriving || npcDriving;
 		if ( occupied == _hasDriver ) return;
 
 		_hasDriver = occupied;

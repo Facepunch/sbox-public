@@ -152,6 +152,35 @@ bool MeshLodKept( uint4 vHeader0, uint4 vHeader1, float3 vCenter, float flLodSca
 	return LodFadeKeep( nTransform, nLod, nNear, nFar, nBatchLod, bDithers, nNow, nTicks, nFade );
 }
 
+// A resident mesh's distance fade (Borealis.DistanceFade.KeptAt): with its header's bit 17, the share of its pixels it keeps,
+// of 128, by its centre's horizontal distance from the LOD camera, between the start and end in switch distances 6 and 7;
+// 128 nearer than the start or without a fade, 0 from the end on
+uint MeshFadeShare( uint4 vHeader0, uint4 vHeader1, float3 vCenter, float4 vLodCamera )
+{
+	if ( ( vHeader0.x & 0x20000u ) == 0 )
+		return 128;
+
+	float2 vFade = asfloat( vHeader1.zw );
+	float flDistance = length( vCenter.xy - vLodCamera.xy );
+	return uint( 128.0 * saturate( ( vFade.y - flDistance ) / max( vFade.y - vFade.x, 1.0 ) ) );
+}
+
+// Whether a mesh of share nShare draws, and its instance's fade (sbox/gpu_driven.slangh BorealisGpuDrivenFade). A dithering
+// batch passes the share as a distance fade (bit 6) in place of a LOD cross-fade's: its old LOD's batch drops it, its new one
+// keeps the share. Other batches draw it while it keeps half its pixels, as the CPU's instances do
+bool MeshFadeKept( uint nShare, bool bDithers, inout uint nFade )
+{
+	if ( nShare >= 128 )
+		return true;
+	if ( !bDithers )
+		return nShare >= 64;
+	if ( nShare < 2 || ( nFade & 128 ) != 0 )
+		return false;
+
+	nFade = 64 | ( nShare >> 1 );
+	return true;
+}
+
 // Generated LODs (Borealis.Backend/Lods/LodStore.cs, docs/reference/borealis-gpu-driven.md "Generated LODs"). A draw record's LOD
 // record, 128 bytes in the LOD table: its level count, a word unused and each level's error (a fraction of the fragment's
 // bounds' half diagonal); then 16 bytes per level: first index, index count, draw record and a word unused

@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/rpg/materials/84mm_missile.vmat"
       }
     }
   }

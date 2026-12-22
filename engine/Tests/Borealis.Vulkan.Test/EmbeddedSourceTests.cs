@@ -1,11 +1,12 @@
 using Borealis.Backend;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace BorealisVulkanTests;
 
@@ -21,22 +22,48 @@ public class EmbeddedSourceTests : GpuTest
 	// A pass shader kept as a .shader by the tests (unlit, a UI pass: Content/vfx, compiled in Content/shaders), so there is a current .shader_c to compare with
 	const string Shader = "shaders/unlit.shader";
 
+	[TestMethod]
+	public async Task ShippedMountNeverCompilesEmbeddedSource()
+	{
+		var folder = Folder();
+		try
+		{
+			var core = Directory.CreateDirectory( Path.Combine( folder, "core" ) ).FullName;
+			var errors = new List<string>();
+			var passes = new PassModules( null, new Borealis.Content.ContentFiles( core ), null ) { UseOffline = true, Error = errors.Add };
+			var file = Path.Combine( folder, "mounts", "Test", "Mounts", "example.shader_c" );
+			Directory.CreateDirectory( Path.GetDirectoryName( file ) );
+			File.WriteAllBytes( file, Outdated( ShaderFileTests.Files.Read( Shader ), Embedded( File.ReadAllText( Source() ) ) ) );
+			var result = await passes.CompileMounted( "Test", [file], () => true, () => throw new AssertFailedException( "Mount started Slang" ) );
+			Assert.AreEqual( 0, result.Stages );
+			StringAssert.Contains( errors.Single(), "build-mount" );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
 	/// <summary>
 	/// unlit as a package would ship it from an older engine: the ABI epoch it was compiled for isn't this one, and
 	/// each program's source is embedded as the compiler embeds it. It loads and draws from that source, the variant the
 	/// same as the current file's, and nothing recompiles it.
 	/// </summary>
 	[TestMethod]
-	public void OutdatedShaderDrawsFromItsEmbeddedSource()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void OutdatedShaderDrawsFromItsEmbeddedSource( bool cooked )
 	{
 		var folder = Folder();
 		try
 		{
 			using var backend = Backend( folder, out var current );
+			backend.Passes.UseOffline = cooked;
 			var errors = new List<string>();
 			backend.Passes.Error = errors.Add;
 
 			Write( folder, Outdated( current, Embedded( File.ReadAllText( Source() ) ) ) );
+			if ( cooked ) backend.Passes.CompileMounted( "package", Directory.GetFiles( Path.Combine( folder, "shaders" ) ), () => true ).GetAwaiter().GetResult();
 			var shader = backend.Shaders.Load( "shaders/package_vignette.shader" );
 			Assert.IsNotNull( shader );
 			Assert.IsNotNull( shader.Outdated, "read as it is, outdated" );
@@ -96,6 +123,81 @@ public class EmbeddedSourceTests : GpuTest
 			Assert.AreSame( off, Make( "Default" ), "kept under its key" );
 			Assert.IsFalse( off.Pixel.Constants.SequenceEqual( on.Pixel.Constants ), "each made with its value" );
 			Assert.AreEqual( 0, errors.Count, string.Join( "\n", errors ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 2 )]
+	[DataRow( 3 )]
+	public void OnlyPreBorealisProgramsCanBeConverted( int abi )
+	{
+		var bytes = OutdatedBlock( ShaderFileTests.Files.Read( Shader ), null, abi );
+		Assert.IsNotNull( Borealis.Source2.Shaders.Source2ShaderReader.ReadOutdated( bytes ).Outdated );
+		Assert.ThrowsException<ShaderOutdatedException>( () => Borealis.Source2.Shaders.Source2ShaderReader.Read( bytes ) );
+	}
+
+	[TestMethod]
+	[DataRow( -1 )]
+	[DataRow( 0 )]
+	[DataRow( 5 )]
+	public void UnknownLayoutsAreRejectedEvenDuringLoading( int abi )
+	{
+		var bytes = OutdatedBlock( ShaderFileTests.Files.Read( Shader ), null, abi );
+		var error = Assert.ThrowsException<InvalidDataException>( () => Borealis.Source2.Shaders.Source2ShaderReader.ReadOutdated( bytes ) );
+		StringAssert.Contains( error.Message, $"unsupported GPU layout ABI {abi}" );
+	}
+
+	[TestMethod]
+	public void OldContainerWithCurrentLayoutDoesNotRequireConversion()
+	{
+		var bytes = ShaderFileTests.Files.Read( Shader ).ToArray();
+		BinaryPrimitives.WriteUInt16LittleEndian( bytes.AsSpan( 6 ), ShaderFile.ResourceVersion - 1 );
+		Assert.IsNull( Borealis.Source2.Shaders.Source2ShaderReader.Read( bytes ).Outdated );
+	}
+
+	[TestMethod]
+	public void CookedPackageNeverCompilesOnDrawAndReusesPreparedStages()
+	{
+		var folder = Folder();
+		try
+		{
+			using ( var cold = Backend( folder, out var current ) )
+			{
+				cold.Passes.UseOffline = true;
+				Write( folder, Outdated( current, Embedded( File.ReadAllText( Source() ) ) ) );
+				var files = Directory.GetFiles( Path.Combine( folder, "shaders" ), "*.shader_c" );
+				var errors = new List<string>();
+				cold.Passes.Error = errors.Add;
+				var counts = Borealis.Slang.SlangCompiler.Counts;
+				Assert.AreEqual( 0, cold.Passes.CompileMounted( "package", files, () => false ).GetAwaiter().GetResult().Stages );
+				var shader = cold.Shaders.Load( "shaders/package_vignette.shader" );
+				Assert.IsTrue( shader.Outdated.Contains( "GPU layout ABI" ) );
+				Assert.IsNull( cold.Passes.Compile( shader, shader.Mode( "Default" ), [], null, null ) );
+				Assert.IsTrue( errors.Any( e => e.Contains( "loading screen" ) ), string.Join( "\n", errors ) );
+				Assert.AreEqual( counts, Borealis.Slang.SlangCompiler.Counts );
+				int updates = 0;
+				var prepared = cold.Passes.CompileMounted( "package", files, () => true, () =>
+				{
+					Interlocked.Increment( ref updates );
+					return new MemoryStream();
+				} ).GetAwaiter().GetResult();
+				Assert.IsTrue( prepared.Stages > 0 && prepared.Failed == 0, prepared.ToString() );
+				Assert.IsTrue( updates > 0, "A real conversion must acquire the loading screen." );
+			}
+			using var warm = Backend( folder, out _ );
+			warm.Passes.UseOffline = true;
+			var before = Borealis.Slang.SlangCompiler.Counts;
+			var cached = Directory.GetFiles( Path.Combine( folder, "shaders" ), "*.shader_c" );
+			warm.Passes.CompileMounted( "package", cached, () => true, () =>
+				throw new AssertFailedException( "Cached SPIR-V must never show the shader update label." ) ).GetAwaiter().GetResult();
+			var ready = warm.Shaders.Load( "shaders/package_vignette.shader" );
+			Assert.IsTrue( warm.Shaders.Variant( ready, "Default", [] ) is { FromModule: true } );
+			Assert.AreEqual( before, Borealis.Slang.SlangCompiler.Counts );
 		}
 		finally
 		{
@@ -185,9 +287,9 @@ public class EmbeddedSourceTests : GpuTest
 				ShaderVersion = 1,
 			};
 
-			var sets = PassModules.FeatureSets( ShaderFile.LoadOutdated( file ), [Material( "a", 1 ), Material( "b", 0 ), Material( "c", 1 )] );
+			var sets = PassModules.FeatureSets( Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file ), [Material( "a", 1 ), Material( "b", 0 ), Material( "c", 1 )] );
 			Assert.AreEqual( 2, sets.Count, "each combination once" );
-			var translucent = ShaderFile.LoadOutdated( file ).FeatureIndex( "F_TRANSLUCENT" );
+			var translucent = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file ).FeatureIndex( "F_TRANSLUCENT" );
 			Assert.AreEqual( 1, sets[0][translucent], "the most used first" );
 
 			var mounted = backend.Passes.CompileMounted( "Test Package", [file], () => [Material( "glass", 1 )] ).GetAwaiter().GetResult();
@@ -222,7 +324,7 @@ public class EmbeddedSourceTests : GpuTest
 			backend.Passes.StandIns = false;
 			Write( folder, Outdated( current, Embedded( File.ReadAllText( Source() ) ) ) );
 
-			var mountedShader = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
+			var mountedShader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
 			var module = backend.Passes.ModuleOf( mountedShader );
 			var drawn = backend.Shaders.Load( "shaders/package_vignette.shader" );
 			Assert.AreSame( module, backend.Passes.ModuleOf( drawn ), "one module for both reads of the file" );
@@ -243,7 +345,7 @@ public class EmbeddedSourceTests : GpuTest
 	}
 
 	/// <summary>
-	/// A module made from a package's embedded source reads its includes from the content as the compiler does (a library's
+	/// A module made from a package's embedded source reads its includes from the content as the compiler does (a
 	/// header in a content root's <c>shaders</c> folder), not only the core shaders: a combo the package's header declares is
 	/// the module's, and a header the package ships stands for itself rather than a stand-in.
 	/// </summary>
@@ -299,10 +401,10 @@ public class EmbeddedSourceTests : GpuTest
 			Write( folder, Outdated( current, null ), "package_nosource" );
 			Write( folder, OutdatedBlock( current, Encoding.UTF8.GetBytes( "{ \"Programs\": { \"VFX_PROGRAM_PS\": " ) ), "package_damaged" );
 
-			var missing = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_nosource.shader_c" ) );
+			var missing = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_nosource.shader_c" ) );
 			Assert.IsNull( missing.EmbeddedSource );
 			Assert.IsNull( missing.EmbeddedSourceProblem, "no block: nothing wrong with the file" );
-			var damaged = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_damaged.shader_c" ) );
+			var damaged = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_damaged.shader_c" ) );
 			Assert.IsNull( damaged.EmbeddedSource );
 			StringAssert.Contains( damaged.EmbeddedSourceProblem, "damaged" );
 
@@ -467,7 +569,7 @@ public class EmbeddedSourceTests : GpuTest
 				ShaderVersion = 1,
 			};
 
-			var shader = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
+			var shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
 			var features = new int[shader.Features.StaticCombos.Length];
 			features[shader.FeatureIndex( "F_TRANSLUCENT" )] = 1;
 			PassModules.MaxMountStages = PassModules.MountStages( backend.Passes.ModuleOf( shader ), shader, true, features ).Count( s => s.Rank == 0 );
@@ -527,7 +629,7 @@ public class EmbeddedSourceTests : GpuTest
 	public void EmbeddedSourceConvertsAsItsShaderDoes()
 	{
 		var text = File.ReadAllText( Source( Rock ) );
-		var compiled = ShaderFile.Read( ShaderFileTests.Files.Read( Rock ), Rock );
+		var compiled = Borealis.Source2.Shaders.Source2ShaderReader.Read( ShaderFileTests.Files.Read( Rock ), Rock );
 		var features = (compiled.Features?.StaticCombos ?? []).Select( c => (c.Name, c.Min, c.Max) );
 
 		var direct = Borealis.Slang.ShaderConverter.Convert( text, "surface_test_rock" );
@@ -609,8 +711,8 @@ public class EmbeddedSourceTests : GpuTest
 
 	/// <summary>
 	/// A package shader compiled offline from its <c>.shader_c</c> (<see cref="PassModules.CompileEmbeddedOfflineAsync"/>, as
-	/// publishing or a backend job could for every package): the module made from its embedded source and its offline compile
-	/// beside it, in the device's embedded folder, are read like any <c>_c</c>: the package mounts and draws with no compile at
+	/// publishing or an import job does for a package): the resulting runtime archive is copied to a mount with no source
+	/// or compiler cache. The package mounts and draws with no compile at
 	/// run time, whether the offline compile checked uniformity (<c>-package-precompile</c>) or not (every other compile),
 	/// on a device with wave operations in vertex shaders or without (whose vertex stages are asked for with NoVertexWaves).
 	/// </summary>
@@ -633,15 +735,21 @@ public class EmbeddedSourceTests : GpuTest
 			var result = PassModules.CompileEmbeddedOfflineAsync( Path.Combine( folder, "shaders", "package_vignette.shader_c" ), Path.Combine( folder, "embedded" ), offline, log.Add ).GetAwaiter().GetResult();
 			Assert.AreEqual( Borealis.Slang.OfflineResult.Compiled, result, string.Join( "\n", log ) );
 
-			using var backend = Backend( folder, out _ );
+			var cookedRoot = Path.Combine( folder, "cooked" );
+			var cooked = Path.Combine( cookedRoot, "shaders", "package_vignette.shader_c" );
+			Directory.CreateDirectory( Path.GetDirectoryName( cooked ) );
+			File.Copy( Path.Combine( folder, "embedded", "package_vignette.shader_c" ), cooked );
+			using var backend = new BackendDevice( Device, new Borealis.Content.ContentFiles( [cookedRoot, .. ShaderFileTests.Files.Roots] ) );
 			backend.Passes.CacheFolder = Path.Combine( folder, "passes2" );
 			backend.Passes.VertexWaves = vertexWaves;
 			var compiles = new List<string>();
 			backend.Passes.Info = compiles.Add;
-			var mounted = backend.Passes.CompileMounted( "Test Package", [Path.Combine( folder, "shaders", "package_vignette.shader_c" )] ).GetAwaiter().GetResult();
-			Assert.IsTrue( mounted.Stages > 0 && mounted.Failed == 0, $"{mounted}" );
+			var mounted = backend.Passes.CompileMounted( "Test Package", [cooked] ).GetAwaiter().GetResult();
+			Assert.IsTrue( mounted.Stages == 0 && mounted.Failed == 0, $"A cooked package has no compiler jobs: {mounted}" );
 			var shader = backend.Shaders.Load( "shaders/package_vignette.shader" );
-			Assert.IsTrue( backend.Shaders.Variant( shader, "Default", [] ) is { FromModule: true }, "drawn from its embedded source" );
+			Assert.IsTrue( backend.Shaders.Variant( shader, "Default", [] ) is { FromModule: true }, "drawn from the cooked archive without source" );
+			Assert.AreEqual( 0, backend.Passes.StagesCompiled );
+			Assert.IsFalse( Directory.Exists( Path.Combine( folder, "passes2" ) ) );
 			Assert.AreEqual( 0, compiles.Count( c => c.Contains( "run-time shader compile", StringComparison.Ordinal ) ), string.Join( "\n", compiles ) );
 		}
 		finally
@@ -816,7 +924,7 @@ public class EmbeddedSourceTests : GpuTest
 			ShaderFile shader;
 			try
 			{
-				shader = ShaderFile.LoadOutdated( path );
+				shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( path );
 			}
 			catch ( Exception e ) when ( e is InvalidDataException or IOException )
 			{
@@ -832,7 +940,7 @@ public class EmbeddedSourceTests : GpuTest
 			}
 
 			var copy = Path.Combine( upgraded, name );
-			var classicFile = File.Exists( copy ) ? ShaderFile.Load( copy ) : null;
+			var classicFile = File.Exists( copy ) ? Borealis.Source2.Shaders.Source2ShaderReader.Load( copy ) : null;
 			var differences = new List<string>();
 			var failed = false;
 			var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -924,7 +1032,7 @@ public class EmbeddedSourceTests : GpuTest
 				ShaderVariant classic;
 				try
 				{
-					classic = backend.Shaders.Variant( ShaderFile.Read( current, "current" ), shader.Modes[0].Name, features );
+					classic = backend.Shaders.Variant( Borealis.Source2.Shaders.Source2ShaderReader.Read( current, "current" ), shader.Modes[0].Name, features );
 				}
 				finally
 				{
@@ -970,6 +1078,8 @@ public class EmbeddedSourceTests : GpuTest
 		current = ShaderFileTests.Files.Read( Shader );
 		var backend = new BackendDevice( Device );
 		backend.Content.Add( folder );
+		// These fixtures exercise legacy source import in explicit authoring mode.
+		backend.Passes.UseOffline = false;
 		backend.Passes.EmbeddedFolder = Path.Combine( folder, "embedded" );
 		backend.Passes.CacheFolder = Path.Combine( folder, "passes" );
 		return backend;
@@ -980,7 +1090,7 @@ public class EmbeddedSourceTests : GpuTest
 		backend.SlangPasses = false;
 		try
 		{
-			return backend.Shaders.Variant( ShaderFile.Read( current, "current" ), "Default", [] );
+			return backend.Shaders.Variant( Borealis.Source2.Shaders.Source2ShaderReader.Read( current, "current" ), "Default", [] );
 		}
 		finally
 		{
@@ -1048,7 +1158,7 @@ public class EmbeddedSourceTests : GpuTest
 		OutdatedBlock( current, source is null ? null : JsonSerializer.SerializeToUtf8Bytes( new { Programs = source } ) );
 
 	/// <summary>As <see cref="Outdated"/>, with <paramref name="hlsl"/> as the <c>HLSL</c> block's bytes (null for no block).</summary>
-	static byte[] OutdatedBlock( byte[] current, byte[] hlsl )
+	static byte[] OutdatedBlock( byte[] current, byte[] hlsl, int abi = 2 )
 	{
 		var file = (byte[])current.Clone();
 		var resource = Borealis.Source2.Resources.ResourceFile.Read( file );
@@ -1057,7 +1167,7 @@ public class EmbeddedSourceTests : GpuTest
 		{
 			var offset = BinaryPrimitives.ReadInt32LittleEndian( file.AsSpan( block + type * 8 ) );
 			if ( offset == 0 ) continue;
-			BinaryPrimitives.WriteInt32LittleEndian( file.AsSpan( block + offset + 8 ), ShaderFile.AbiVersion - 2 );
+			BinaryPrimitives.WriteInt32LittleEndian( file.AsSpan( block + offset + 8 ), abi );
 		}
 
 		// The blocks as they are, then the HLSL block, then a table of them all. The compiler embeds the file's own source

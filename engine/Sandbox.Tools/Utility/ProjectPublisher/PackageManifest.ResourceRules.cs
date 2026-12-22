@@ -18,11 +18,10 @@ public partial class ProjectPublisher
 		// Group by extension and folder. A subtree can collapse only when all its other files are already included.
 		internal static string[] CompactRecommendedRules( IEnumerable<string> recommended, IEnumerable<string> available, IEnumerable<string> included )
 		{
-			static string Normalize( string path ) => NormalizePublishPath( path ).TrimStart( '/' );
-			var targets = recommended.Select( Normalize ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-			var allowed = included.Select( Normalize ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			var targets = recommended.Select( ReviewPath ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			var allowed = included.Select( ReviewPath ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 			var types = new Dictionary<string, RecommendationFolder>( StringComparer.OrdinalIgnoreCase );
-			foreach ( var path in available.Select( Normalize ).Concat( targets ).Distinct( StringComparer.OrdinalIgnoreCase ) )
+			foreach ( var path in available.Select( ReviewPath ).Concat( targets ).Distinct( StringComparer.OrdinalIgnoreCase ) )
 			{
 				var extension = System.IO.Path.GetExtension( path );
 				if ( extension.Length < 2 || extension.IndexOfAny( ['*', '?'] ) >= 0 ) continue;

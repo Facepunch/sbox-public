@@ -28,8 +28,7 @@ ChatOverlay
 			max-width: 100%;
 			// On its own strip, as far in from its sides as from its top and bottom
 			padding: 4px 8px;
-			background-color: rgba( black, 0.3 );
-			backdrop-filter: blur( 10px );
+			@include platform-overlay-strip;
 		}
 	}
 
@@ -45,8 +44,7 @@ ChatOverlay
 		}
 	}
 
-	// In the platform's look, as its panels are (the weekly rewards') - Poppins at their sizes, names in Steam's blue
-	// with no shadow behind them, the channel a quiet tag as tall as the field beside it
+	// Match the platform panels' typography and use Steam's blue for names.
 	ChatPanel
 	{
 		flex-grow: 1;

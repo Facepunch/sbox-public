@@ -183,6 +183,72 @@ public class TransformCoverageTest : SceneTest
 	}
 
 	/// <summary>
+	/// A fixed-update move interpolates the parent over the next frames. Once the
+	/// interpolation reaches its target, its buffer entries stay until culled; those
+	/// frames must not keep notifying the whole subtree when the pose hasn't changed.
+	/// Every notification a deep descendant receives must correspond to a change.
+	/// </summary>
+	[TestMethod]
+	public void FixedUpdateInterpolationOnlyNotifiesDescendantsOnChange()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var parent = scene.CreateObject();
+
+		// Fixed-step writes only interpolate once the object has a set position to move from
+		parent.WorldPosition = new Vector3( 1, 0, 0 );
+
+		var mover = parent.Components.Create<FixedStepMover>();
+		mover.Target = new Vector3( 100, 0, 0 );
+
+		var middle = new GameObject( parent );
+		middle.LocalPosition = new Vector3( 0, 10, 0 );
+		var leaf = new GameObject( middle );
+		leaf.LocalPosition = new Vector3( 0, 0, 5 );
+
+		var notifications = 0;
+		var redundant = 0;
+		var sawInterpolation = false;
+		Transform? lastInterp = null;
+		Transform? lastTarget = null;
+
+		static bool Same( Transform a, Transform b ) =>
+			a.Position.Equals( b.Position ) && a.Rotation.Equals( b.Rotation ) && a.Scale.Equals( b.Scale );
+
+		leaf.Transform.OnTransformChanged += () =>
+		{
+			var interp = parent.Transform.InterpolatedLocal;
+			var target = parent.Transform.TargetLocal;
+
+			notifications++;
+			if ( !interp.Position.Equals( target.Position ) ) sawInterpolation = true;
+
+			if ( lastInterp is Transform li && lastTarget is Transform lt && Same( li, interp ) && Same( lt, target ) )
+				redundant++;
+
+			lastInterp = interp;
+			lastTarget = target;
+		};
+
+		for ( int i = 0; i < 80; i++ )
+			scene.GameTick( 0.005 );
+
+		Assert.AreEqual( 1, mover.Moves );
+		Assert.IsTrue( sawInterpolation, "The fixed-update move should have been interpolated" );
+		Assert.IsTrue( notifications > 1 );
+		Assert.AreEqual( 0, redundant, $"{redundant} of {notifications} descendant notifications had no transform change" );
+
+		// Interpolation still settles on the exact target
+		Assert.IsFalse( parent.Transform.Interpolate );
+		Assert.IsTrue( parent.Transform.InterpolatedLocal.Position.AlmostEqual( mover.Target ) );
+		Assert.IsTrue( leaf.WorldPosition.AlmostEqual( new Vector3( 100, 10, 5 ) ), $"{leaf.WorldPosition}" );
+		Assert.IsTrue( leaf.Transform.InterpolatedWorld.Position.AlmostEqual( new Vector3( 100, 10, 5 ) ) );
+
+		scene.Destroy();
+	}
+
+	/// <summary>
 	/// DisableProxy with no proxy installed returns nothing to dispose - there's no
 	/// proxy to restore.
 	/// </summary>

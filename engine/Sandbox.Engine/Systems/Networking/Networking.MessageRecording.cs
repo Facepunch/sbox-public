@@ -1,6 +1,7 @@
 using Sandbox.Engine;
 using Sandbox.Network;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Threading;
 
@@ -47,25 +48,38 @@ public static partial class Networking
 		}
 	}
 
-	private static string GetMessageCategory( ReadOnlySpan<byte> data )
+	// GetTypeByIdent scans every type
+	static readonly ConcurrentDictionary<int, string> PackedNames = new();
+
+	// A packed value that isn't a runtime type, a string say, has no type id to name it by
+	static readonly string[] PackedValueNames = Enum.GetNames<BytePack.Identifier>().Select( x => $"Packed {x}" ).ToArray();
+
+	internal static string GetMessageCategory( ReadOnlySpan<byte> data )
 	{
 		var offset = 0;
 		var msgType = (InternalMessageType)data[offset++];
 
-		if ( msgType == InternalMessageType.Response )
+		if ( msgType is InternalMessageType.Request or InternalMessageType.Response )
 		{
-			if ( data.Length < offset + 17 ) return "Response";
+			if ( data.Length < offset + 17 ) return NetworkSystem.MessageName( msgType );
 			offset += 16;
 			msgType = (InternalMessageType)data[offset++];
 		}
 
 		if ( msgType != InternalMessageType.Packed )
-			return msgType.ToString();
+			return NetworkSystem.MessageName( msgType );
 
 		if ( data.Length < offset + 5 ) return "Packed";
 
+		// A plain value, a file's bytes say, is named by what it answers at best
+		var header = data[offset];
+		if ( header != (byte)BytePack.Identifier.Runtime )
+			return data[0] == (byte)InternalMessageType.Response ? "Response" : header < PackedValueNames.Length ? PackedValueNames[header] : "Packed";
+
 		var typeId = BinaryPrimitives.ReadInt32LittleEndian( data.Slice( offset + 1 ) );
-		return GlobalContext.Current.TypeLibrary?.GetTypeByIdent( typeId )?.Name ?? $"Packed_{typeId:X8}";
+		if ( PackedNames.TryGetValue( typeId, out var name ) ) return name;
+		name = GlobalContext.Current.TypeLibrary?.GetTypeByIdent( typeId )?.Name;
+		return name is null ? $"Packed_{typeId:X8}" : PackedNames.GetOrAdd( typeId, name );
 	}
 
 	internal static void FlushRecordedMessages( int writeCount = int.MaxValue )

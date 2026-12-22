@@ -37,7 +37,8 @@ public partial class BaseNpc
 	/// </summary>
 	public void StartCarry( GameObject carrier )
 	{
-		if ( carrier.IsValid() )
+		// Seated, we're carried with the chair
+		if ( carrier.IsValid() && !IsSeated )
 			SetCarrier( carrier );
 	}
 

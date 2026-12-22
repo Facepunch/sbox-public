@@ -26,6 +26,7 @@
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null,
+        "LiftReferenceMass": 45.21067,
         "PopEffect": "entities/balloon/sounds/balloon_pop.prefab",
         "PopSound": null
       },

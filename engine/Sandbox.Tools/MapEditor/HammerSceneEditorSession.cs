@@ -17,6 +17,9 @@ public partial class HammerSceneEditorSession : Scene.ISceneEditorSession
 
 	public ISourceLocation SourceLocation { get; }
 
+	// A world can load before Hammer knows its project-relative path.
+	internal SerializationOptions UnnamedMapOptions => field ??= MapSourceLocation.CreateSerializationOptions( SourceLocation );
+
 	private bool _destroyed;
 
 	public bool HasUnsavedChanges
@@ -133,8 +136,11 @@ public record HammerSourceLocation( HammerSceneEditorSession EditorSession ) : I
 		return $"Map:{EditorSession.MapWorld.MapPathName}";
 	}
 
+	/// <summary>
+	/// Use the session's own graph cache until the map has a path.
+	/// </summary>
 	public SerializationOptions SerializationOptions =>
-		MapSourceLocation.Get( EditorSession.MapWorld.MapPathName )
-			.SerializationOptions with
-		{ SourceLocation = this };
+		EditorSession.MapWorld.MapPathName is { Length: > 0 } path
+			? MapSourceLocation.Get( path ).SerializationOptions with { SourceLocation = this }
+			: EditorSession.UnnamedMapOptions;
 }

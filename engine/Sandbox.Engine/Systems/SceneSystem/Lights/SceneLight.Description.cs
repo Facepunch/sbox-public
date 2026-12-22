@@ -68,8 +68,8 @@ public partial class SceneLight
 
 		if ( d.Type == TypeSpot )
 		{
-			d.ThetaDot = MathF.Cos( d.Theta * (MathF.PI / 180.0f) );
-			d.PhiDot = MathF.Cos( d.Phi * (MathF.PI / 180.0f) );
+			d.ThetaDot = MathF.Cos( d.Theta.DegreeToRadian() );
+			d.PhiDot = MathF.Cos( d.Phi.DegreeToRadian() );
 		}
 		else
 		{
@@ -239,7 +239,7 @@ public partial class SceneLight
 			case TypeSpot:
 				{
 					VectorVectorsFLU( d.Direction, out var left, out var up );
-					var (sinPhi, cosPhi) = MathF.SinCos( d.Phi * (MathF.PI / 180.0f) );
+					var (sinPhi, cosPhi) = MathF.SinCos( d.Phi.DegreeToRadian() );
 					var extents = d.Range * sinPhi;
 					var mid = d.Position + d.Direction * d.Range * cosPhi;
 					var far = d.Position + d.Direction * d.Range;

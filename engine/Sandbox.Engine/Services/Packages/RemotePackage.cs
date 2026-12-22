@@ -117,11 +117,6 @@ internal sealed class RemotePackage : Package
 		AssetLicense = LicenseName( p.AssetLicense );
 		Metadata = AssetMetaData.FromDto( p.Version?.Extra );
 
-		if ( p.LatestNews is { } newsPost )
-		{
-			LatestNewsPost = Sandbox.Services.News.From( newsPost );
-		}
-
 		_data = p.Data;
 
 		Interaction = new PackageInteraction
