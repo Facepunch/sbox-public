@@ -155,6 +155,44 @@ public static class SceneEditorMenus
 		selectedObjects.First().Scene.Editor.FrameTo( bbox );
 	}
 
+	internal static void AddCenterProbeOriginsOption( SceneEditorSession session, Menu menu )
+	{
+		var probes = session.Selection.OfType<GameObject>()
+			.Select( go => go.GetComponent<EnvmapProbe>( true ) )
+			.Where( probe => probe.IsValid() )
+			.ToArray();
+
+		if ( probes.Length == 0 ) return;
+
+		const string title = "Center Probe Origins in Bounds";
+		var option = menu.AddOption( title, "center_focus_strong", () =>
+		{
+			using var undo = session.UndoScope( title )
+				.WithGameObjectChanges( probes.Select( p => p.GameObject ), GameObjectUndoFlags.Components )
+				.WithGameObjectChanges( probes.SelectMany( p => p.GameObject.Children ), GameObjectUndoFlags.Properties )
+				.Push();
+
+			foreach ( var probe in probes )
+			{
+				var center = probe.Bounds.Center;
+				if ( center == Vector3.Zero ) continue;
+
+				probe.WorldPosition = probe.WorldTransform.PointToWorld( center );
+				probe.Bounds = BBox.FromPositionAndSize( Vector3.Zero, probe.Bounds.Size );
+
+				foreach ( var child in probe.GameObject.Children )
+					child.LocalPosition -= center;
+
+				// Combined probes share an origin, but light volume bounds ignore object scale.
+				if ( probe.GetComponent<LightProbeVolume>( true ) is { } volume )
+					volume.Bounds += -center * probe.WorldScale;
+			}
+		} );
+
+		if ( probes.Any( p => p.Mode == EnvmapProbe.EnvmapProbeMode.Baked ) )
+			option.ToolTip = "Rebake the probes after centering to capture reflections from their new origins.";
+	}
+
 	[Menu( "Editor", "Scene/Align To View" )]
 	[Shortcut( "gameObject.align-to-view", "CTRL+SHIFT+F" )]
 	public static void AlignToView()
