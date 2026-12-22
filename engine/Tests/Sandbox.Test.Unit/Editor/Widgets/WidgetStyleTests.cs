@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 
@@ -158,4 +157,3 @@ public class WidgetStyleTests : WidgetTest
 		Assert.AreEqual( 30, child.Height );
 	}
 }
-#endif

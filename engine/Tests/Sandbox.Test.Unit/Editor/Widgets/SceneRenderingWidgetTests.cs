@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 
 namespace EditorTests.Widgets;
@@ -59,4 +58,3 @@ public class SceneRenderingWidgetTests : WidgetTest
 		SceneRenderingWidget.ShutdownRendering();
 	}
 }
-#endif

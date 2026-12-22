@@ -7,11 +7,6 @@
 		[DoNotParallelize]; everything else runs method-level parallel (see Assembly.cs).
 	-->
 
-	<!-- The editor's widgets on panels are tested when Sandbox.Tools is built with them: -p:PANEL_WIDGETS=true -->
-	<PropertyGroup Condition="'$(PANEL_WIDGETS)' == 'true'">
-		<DefineConstants>$(DefineConstants);PANEL_WIDGETS</DefineConstants>
-	</PropertyGroup>
-
 	<ItemGroup>
 		<Compile Include="..\..\Tools\SboxBuild\Steps\ReadyToRunImages.cs" Link="Build\ReadyToRunImages.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\Steps\SignBatches.cs" Link="Build\SignBatches.cs" />

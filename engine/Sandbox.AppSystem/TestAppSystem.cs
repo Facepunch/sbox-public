@@ -112,8 +112,8 @@ public class TestAppSystem : AppSystem
 		}
 
 		// SBOX_TEST_TOOLS_MODE=1 gives resources the editor's identity: a reference's GUID finds its file and follows renames.
-		// The host boots as the game does and switches after, because booting with IsEditor loads the tool framework, which
-		// creates Qt and calls into Sandbox.Tools before anything here could bind it. Native reads tools mode per lookup and
+		// The host boots as the game does and switches after, because booting with IsEditor starts the
+		// editor, splash screen and all. Native reads tools mode per lookup and
 		// builds its GUID index on first use. Tests of the editor's behaviour ([TestCategory( "ToolsMode" )]) run in a host of
 		// their own; the default host keeps the game's path-authoritative behaviour.
 		if ( ToolsMode )

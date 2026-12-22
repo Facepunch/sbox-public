@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Linq;
 
@@ -137,4 +136,3 @@ public class MenuBarTests : MenuTest
 		Assert.IsTrue( _bar.FindOrCreateMenu( "&File" ).IsValid );
 	}
 }
-#endif

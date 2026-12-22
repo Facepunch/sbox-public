@@ -14,7 +14,7 @@ public unsafe class WindowInputTests
 {
 	static bool relative, failCapture, failShow;
 	static int screensaverDisables, screensaverEnables;
-	static int creates, destroys, shows, hides, overrideCalls, stops, starts;
+	static int creates, destroys, shows, hides, stops, starts;
 	static IntPtr relativeWindow, textWindow, selected;
 	static bool appActive;
 	static IntPtr keyboardFocus;
@@ -25,28 +25,26 @@ public unsafe class WindowInputTests
 	static (int, float, float) warp;
 
 	[TestMethod]
-	public void PlayFocusDoesNotControlApplicationActivation() => WithInput( () =>
+	public void PlayFocusDoesNotControlApplicationActivation() => WithHost( host =>
 	{
 		SetActivation( false );
 		appActive = true; // Focus notifications can arrive before the next activation poll.
-		WindowInput.OnEditorGameFocusChange( 20, true );
+		WindowInput.OnHostFocusChange( true );
 		WindowInput.SetRelativeMouseMode( true );
 		Assert.IsTrue( WindowInput.GetRelativeMouseMode() );
-		Assert.AreEqual( (IntPtr)10, relativeWindow );
-		Assert.AreEqual( 1, overrideCalls );
-		WindowInput.OnEditorGameFocusChange( 20, false );
+		Assert.IsTrue( host.Captured );
+		WindowInput.OnHostFocusChange( false );
 		Assert.IsTrue( WindowInput.IsAppActive() );
 		Assert.IsFalse( WindowInput.HasMouseFocus() );
 		Assert.IsFalse( WindowInput.GetRelativeMouseMode() );
-		Assert.AreEqual( 2, overrideCalls );
 		SetActivation( false );
-		WindowInput.OnEditorGameFocusChange( 20, true );
+		WindowInput.OnHostFocusChange( true );
 		WindowInput.SetRelativeMouseMode( true );
 		Assert.IsFalse( WindowInput.GetRelativeMouseMode(), "Capture requires application activation as well as play focus." );
 		SetActivation( true );
 		Assert.IsTrue( WindowInput.HasMouseFocus() );
 		Assert.IsTrue( Application.IsFocused );
-		var panel = new FakePanelWindow { Handle = 30 };
+		var panel = new FakePanelWindow { Handle = 40 };
 		PanelWindows.Register( panel );
 		try
 		{
@@ -63,7 +61,6 @@ public unsafe class WindowInputTests
 	public void FocusLossAndRegainInOnePollReleaseHeldButtons() => WithInput( () =>
 	{
 		IToolsDll.Current = null;
-		WindowInput.SetEditorMainWindow( 0 );
 		var current = typeof( GameWindow ).GetProperty( "Current", BindingFlags.Static | BindingFlags.NonPublic );
 		var previous = GameWindow.Current;
 		var getWindow = Sdl.Calls.GetWindowFromEvent;
@@ -119,20 +116,19 @@ public unsafe class WindowInputTests
 		Assert.IsFalse( WindowInput.GetRelativeMouseMode() );
 		WindowInput.SetRelativeMouseMode( false );
 		Assert.IsFalse( WindowInput.GetRelativeMouseMode() );
-		Assert.AreEqual( 0, overrideCalls );
 	} );
 
 	[TestMethod]
-	public void SdlFocusDoesNotOverrideEditorActivation() => WithInput( () =>
+	public void SdlFocusDoesNotOverrideEditorActivation() => WithHost( host =>
 	{
-		WindowInput.OnEditorGameFocusChange( 20, true );
+		WindowInput.OnHostFocusChange( true );
 		keyboardFocus = IntPtr.Zero;
 		WindowInput.UpdateApplicationState();
 		Assert.IsTrue( WindowInput.IsAppActive() );
 		Assert.IsTrue( WindowInput.HasMouseFocus() );
 		SetActivation( false );
-		keyboardFocus = 20;
-		WindowInput.OnEditorGameFocusChange( 20, true );
+		keyboardFocus = host.Window;
+		WindowInput.OnHostFocusChange( true );
 		WindowInput.UpdateApplicationState();
 		Assert.IsFalse( WindowInput.IsAppActive() );
 		Assert.IsFalse( WindowInput.HasMouseFocus() );
@@ -150,7 +146,7 @@ public unsafe class WindowInputTests
 		Assert.IsFalse( WindowInput.HasMouseFocus() );
 		Assert.AreEqual( 0, stops, "The editor types in it while the game hasn't focus." );
 
-		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		WindowInput.OnHostFocusChange( true );
 		Assert.IsTrue( WindowInput.HasMouseFocus() );
 		WindowInput.SetIMEAllowed( false );
 		Assert.AreEqual( (1, 0, (IntPtr)30), (stops, starts, textWindow) );
@@ -160,7 +156,7 @@ public unsafe class WindowInputTests
 		Assert.AreEqual( (105, 206), (textArea.X, textArea.Y) );
 
 		WindowInput.SetIMEAllowed( false );
-		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+		WindowInput.OnHostFocusChange( false );
 		Assert.AreEqual( (2, 2, (IntPtr)30), (stops, starts, textWindow), "The editor can type again." );
 		Assert.IsFalse( WindowInput.HasMouseFocus() );
 		Assert.IsTrue( WindowInput.IsAppActive() );
@@ -170,7 +166,7 @@ public unsafe class WindowInputTests
 	public void TypingComesBackToTheWindowTheGameLeft() => WithHost( host =>
 	{
 		keyboardFocus = host.Window;
-		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		WindowInput.OnHostFocusChange( true );
 		WindowInput.SetIMEAllowed( false );
 
 		var other = new FakePanelWindow { Handle = 40 };
@@ -178,7 +174,7 @@ public unsafe class WindowInputTests
 		try
 		{
 			host.Window = other.Handle;
-			WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+			WindowInput.OnHostFocusChange( false );
 			Assert.AreEqual( (1, (IntPtr)30), (starts, textWindow) );
 		}
 		finally { PanelWindows.Unregister( other ); }
@@ -191,7 +187,7 @@ public unsafe class WindowInputTests
 		WindowInput.SetRelativeMouseMode( true );
 		Assert.IsFalse( host.Captured, "The game doesn't have focus." );
 
-		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		WindowInput.OnHostFocusChange( true );
 		WindowInput.SetRelativeMouseMode( true );
 		Assert.IsTrue( host.Captured );
 		Assert.IsTrue( WindowInput.GetRelativeMouseMode() );
@@ -207,7 +203,7 @@ public unsafe class WindowInputTests
 	{
 		host.HasCursor = true;
 		Assert.IsFalse( WindowInput.HostHasCursor );
-		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		WindowInput.OnHostFocusChange( true );
 		Assert.IsTrue( WindowInput.HostHasCursor );
 		host.HasCursor = false;
 		Assert.IsFalse( WindowInput.HostHasCursor );
@@ -216,10 +212,11 @@ public unsafe class WindowInputTests
 	sealed class FakeHost : IHostInputSurface
 	{
 		public bool Captured;
+		public int Warps;
 		public IntPtr Window { get; set; }
 		public bool HasCursor { get; set; }
-		public bool SetMouseCapture( bool capture ) => Captured = capture;
-		public void WarpCursor( Vector2 position ) { }
+		public bool SetMouseCapture( bool capture ) => failCapture ? Captured : Captured = capture;
+		public void WarpCursor( Vector2 position ) => Warps++;
 		public Vector2 ToWindow( Vector2 position ) => position + new Vector2( 100, 200 );
 	}
 
@@ -232,35 +229,34 @@ public unsafe class WindowInputTests
 		try { test( host ); }
 		finally
 		{
-			WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+			WindowInput.OnHostFocusChange( false );
 			WindowInput.SetHostSurface( null );
 			PanelWindows.Unregister( window );
 		}
 	} );
 
 	[TestMethod]
-	public void FailedCaptureDoesNotClaimTheMouse() => WithInput( () =>
+	public void FailedCaptureDoesNotClaimTheMouse() => WithHost( host =>
 	{
 		SetActivation( true );
-		WindowInput.OnEditorGameFocusChange( 20, true );
+		WindowInput.OnHostFocusChange( true );
 		failCapture = true;
 		InputRouter.UpdateMouseCapture( true );
 		Assert.IsFalse( WindowInput.GetRelativeMouseMode() );
 		Assert.IsTrue( InputRouter.MouseCursorVisible );
-		Assert.AreEqual( 0, overrideCalls );
 
 		failCapture = false;
 		InputRouter.UpdateMouseCapture( true );
 		Assert.IsFalse( InputRouter.MouseCursorVisible );
-		warp = default;
+		host.Warps = 0;
 		failCapture = true;
 		InputRouter.UpdateMouseCapture( false );
 		Assert.IsFalse( InputRouter.MouseCursorVisible );
-		Assert.AreEqual( 0, warp.Item1 );
+		Assert.AreEqual( 0, host.Warps );
 		failCapture = false;
 		InputRouter.UpdateMouseCapture( false );
 		Assert.IsTrue( InputRouter.MouseCursorVisible );
-		Assert.AreEqual( 20, warp.Item1 );
+		Assert.AreEqual( 1, host.Warps );
 	} );
 
 	[TestMethod]
@@ -333,35 +329,14 @@ public unsafe class WindowInputTests
 	} );
 
 	[TestMethod]
-	public void TextInputAndCaretUseTheEditorWindow() => WithInput( () =>
-	{
-		WindowInput.OnEditorGameFocusChange( 20, true );
-		WindowInput.SetIMEAllowed( false );
-		WindowInput.SetIMEAllowed( true );
-		WindowInput.SetIMETextLocation( 5, 6, 7, 8 );
-		Assert.AreEqual( 1, stops );
-		Assert.AreEqual( 1, starts );
-		Assert.AreEqual( (IntPtr)10, textWindow );
-		Assert.AreEqual( 35, textArea.X );
-		Assert.AreEqual( 46, textArea.Y );
-		Assert.AreEqual( 7, textArea.Width );
-		Assert.AreEqual( 8, textArea.Height );
-		WindowInput.OnWindowDestroyed( 20 );
-		Assert.IsFalse( WindowInput.HasMouseFocus() );
-		WindowInput.OnWindowDestroyed( 10 );
-		WindowInput.SetIMEAllowed( false );
-		Assert.AreEqual( 1, stops, "A destroyed window must not receive SDL calls." );
-	} );
-
-	[TestMethod]
-	public void CursorCacheDisposesOnceAndFocusRestoresSelection() => WithInput( () =>
+	public void CursorCacheDisposesOnceAndFocusRestoresSelection() => WithHost( host =>
 	{
 		SdlCursors.SetCursor( "ibeam" );
 		SdlCursors.SetCursor( "ibeam" );
 		Assert.AreEqual( 2, creates, "Arrow and I-beam should each be created once." );
-		WindowInput.OnEditorGameFocusChange( 20, false );
+		WindowInput.OnHostFocusChange( false );
 		Assert.AreEqual( (IntPtr)100, selected );
-		WindowInput.OnEditorGameFocusChange( 20, true );
+		WindowInput.OnHostFocusChange( true );
 		Assert.AreEqual( (IntPtr)101, selected );
 		SdlCursors.SetCursor( "none" );
 		Assert.IsTrue( hides > 0 );
@@ -417,7 +392,6 @@ public unsafe class WindowInputTests
 	sealed class FakeTools : ToolsDll, IToolsDll
 	{
 		bool IToolsDll.IsApplicationActive => appActive;
-		void IToolsDll.SetRelativeMouseOverride( bool relative ) => overrideCalls++;
 	}
 
 	static void WithInput( Action test )
@@ -437,7 +411,6 @@ public unsafe class WindowInputTests
 		var saved11 = Sdl.Calls.StartTextInput;
 		var saved12 = Sdl.Calls.StopTextInput;
 		var saved13 = Sdl.Calls.SetTextInputArea;
-		var saved14 = Sdl.Calls.GetWindowPosition;
 		var createSurface = Sdl.Calls.CreateSurfaceFrom;
 		var destroySurface = Sdl.Calls.DestroySurface;
 		var createColor = Sdl.Calls.CreateColorCursor;
@@ -467,7 +440,6 @@ public unsafe class WindowInputTests
 			Sdl.Calls.StartTextInput = &StartText;
 			Sdl.Calls.StopTextInput = &StopText;
 			Sdl.Calls.SetTextInputArea = &SetArea;
-			Sdl.Calls.GetWindowPosition = &Position;
 			Sdl.Calls.CreateSurfaceFrom = &CreateSurface;
 			Sdl.Calls.DestroySurface = &DestroySurface;
 			Sdl.Calls.CreateColorCursor = &CreateColor;
@@ -478,9 +450,8 @@ public unsafe class WindowInputTests
 			surfacesDestroyed = 0;
 			failColor = false;
 			relative = failCapture = failShow = false;
-			creates = destroys = shows = hides = overrideCalls = stops = starts = 0;
+			creates = destroys = shows = hides = stops = starts = 0;
 			WindowInput.Initialize();
-			WindowInput.SetEditorMainWindow( 10 );
 			WindowInput.UpdateApplicationState();
 			test();
 		}
@@ -499,7 +470,6 @@ public unsafe class WindowInputTests
 			Sdl.Calls.StartTextInput = saved11;
 			Sdl.Calls.StopTextInput = saved12;
 			Sdl.Calls.SetTextInputArea = saved13;
-			Sdl.Calls.GetWindowPosition = saved14;
 			Sdl.Calls.CreateSurfaceFrom = createSurface;
 			Sdl.Calls.DestroySurface = destroySurface;
 			Sdl.Calls.CreateColorCursor = createColor;
@@ -542,5 +512,4 @@ public unsafe class WindowInputTests
 	[UnmanagedCallersOnly] static byte StartText( nint window ) { starts++; textWindow = window; return 1; }
 	[UnmanagedCallersOnly] static byte StopText( nint window ) { stops++; textWindow = window; return 1; }
 	[UnmanagedCallersOnly] static byte SetArea( nint window, Sdl.Rect* area, int cursor ) { textWindow = window; textArea = *area; return 1; }
-	[UnmanagedCallersOnly] static byte Position( nint window, int* x, int* y ) { *x = window == (IntPtr)20 ? 40 : 10; *y = window == (IntPtr)20 ? 60 : 20; return 1; }
 }

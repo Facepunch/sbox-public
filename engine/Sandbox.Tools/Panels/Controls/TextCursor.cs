@@ -6,7 +6,7 @@ namespace Editor;
 /// A place in a <see cref="TextEdit"/>'s text, and maybe a selection from it. It isn't the caret, so it can be used to
 /// change text elsewhere.
 /// </summary>
-public partial class TextCursor
+public partial class TextCursor : IDisposable
 {
 	readonly TextEdit _edit;
 
@@ -21,10 +21,12 @@ public partial class TextCursor
 		_edit = edit;
 		Position = position;
 		Anchor = anchor;
-
-		// There's nothing of Qt's to let go of
-		GC.SuppressFinalize( this );
 	}
+
+	/// <summary>
+	/// Does nothing: a cursor holds nothing that needs letting go of.
+	/// </summary>
+	public void Dispose() { }
 
 	TextDocument Document => _edit.Document;
 

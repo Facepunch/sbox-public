@@ -11,7 +11,6 @@ namespace Sandbox;
 
 internal class ToolsDll : IToolsDll
 {
-	static readonly ProfileScope CpuNativeFrame = new( "Editor.NativeFrame" );
 	static readonly ProfileScope CpuAssetSystem = new( "Editor.AssetSystem" );
 
 	static Logger log = new Logger( "ToolsDll" );
@@ -29,19 +28,7 @@ internal class ToolsDll : IToolsDll
 	}
 
 	/// <inheritdoc />
-#if PANEL_WIDGETS
-	// SDL hides the cursor itself
-	public void SetRelativeMouseOverride( bool relative ) { }
-#else
-	public void SetRelativeMouseOverride( bool relative ) => g_pToolFramework2.SetOverrideCursor( relative );
-#endif
-
-	/// <inheritdoc />
-#if PANEL_WIDGETS
 	public bool IsApplicationActive => Borealis.Sdl.SdlApi.GetKeyboardFocus() != 0;
-#else
-	public bool IsApplicationActive => Native.QApp.IsApplicationActive();
-#endif
 
 	async Task<Bitmap> IToolsDll.LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token )
 	{
@@ -338,7 +325,7 @@ internal class ToolsDll : IToolsDll
 
 		EditorShortcuts.Invoke( keys, true );
 
-		// This is really just here for F5, if we stop the game session and defocus the game window, Qt is going to then run it's event
+		// This is really just here for F5, if we stop the game session and defocus the game window, the editor gets the key too
 		// The other option is, do we need to run EditorShortcuts from game mode? What is there other than F5?
 		EditorShortcuts._timeSinceGlobalShortcut = 0;
 	}
@@ -412,21 +399,11 @@ internal class ToolsDll : IToolsDll
 		{
 			var playWidget = GameMode.PlayWidget;
 
-#if PANEL_WIDGETS
 			// The game is part of its window
 			var host = (playWidget ?? (Widget)EditorMainWindow.Current)?.GetWindow().Host?.Native as WidgetWindow;
 			var handle = host?.Handle ?? IntPtr.Zero;
 			if ( playWidget is null ) return new( handle, RenderSettings.Instance.VSync );
 			return new( handle, RenderSettings.Instance.VSync, playWidget.PixelSize, playWidget.DpiScale );
-#else
-			var window = playWidget is not null ? GameMode.PlayWindow : WindowInput.GetEditorMainWindow();
-
-			// No SDL window wraps the play widget here (Linux, macOS): its size and scale are Qt's to give
-			if ( playWidget is not null && window == IntPtr.Zero )
-				return new( window, RenderSettings.Instance.VSync, playWidget.Size * playWidget.DpiScale, playWidget.DpiScale );
-
-			return new( window, RenderSettings.Instance.VSync );
-#endif
 		}
 	}
 
@@ -443,7 +420,6 @@ internal class ToolsDll : IToolsDll
 			try
 			{
 				ManagedTools.RunFrame();
-				using ( CpuNativeFrame.Start() ) g_pToolFramework2.Tools_RunFrame();
 				using ( CpuAssetSystem.Start() ) IAssetSystem.RunFrame();
 			}
 			finally

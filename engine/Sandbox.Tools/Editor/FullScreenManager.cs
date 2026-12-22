@@ -61,24 +61,12 @@ internal partial class FullScreenManager
 	private Vector2 GetTargetPosition()
 	{
 		var position = new Vector2( 0, EditorWindow.MenuWidget.Size.y );
-#if !PANEL_WIDGETS
-		// Qt's maximized window goes past the edges of the screen
-		if ( EditorWindow.IsMaximized )
-			position += 8;
-#endif
 		return position;
 	}
 
 	private Vector2 GetTargetSize()
 	{
-#if PANEL_WIDGETS
 		return EditorWindow.Size - GetTargetPosition() - new Vector2( 0, EditorWindow.StatusBar.Size.y );
-#else
-		var size = EditorWindow.Size - Widget.Position - new Vector2( 0, EditorWindow.StatusBar.Size.y + 4 );
-		if ( EditorWindow.IsMaximized )
-			size -= 8;
-		return size;
-#endif
 	}
 
 	private void SetWidgetLayout()

@@ -130,7 +130,6 @@ internal static class SdlEvents
 				break;
 			case Sdl.EventType.MouseButtonDown:
 			case Sdl.EventType.MouseButtonUp:
-				if ( window != IntPtr.Zero && window == WindowInput.GetEditorMainWindow() && !WindowInput.GetRelativeMouseMode() ) break;
 				// Motion is dropped while unfocused and SDL won't resend an unchanged position on refocus,
 				// so the click that activates the window would land wherever the cursor last was.
 				var clickPosition = new Vector2( e.Button.X, e.Button.Y );

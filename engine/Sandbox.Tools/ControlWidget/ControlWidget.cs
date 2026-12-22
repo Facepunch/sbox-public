@@ -230,7 +230,7 @@ public abstract class ControlWidget : Widget
 	[EditorEvent.Frame]
 	public virtual void Think()
 	{
-		// The debounce first: asking Qt whether it's visible is a native call, and an inspector has dozens of these
+		// The debounce first: whether it's visible asks every parent, and an inspector has dozens of these
 		if ( !ContentHashDue( 0.1f ) || !Visible )
 			return;
 

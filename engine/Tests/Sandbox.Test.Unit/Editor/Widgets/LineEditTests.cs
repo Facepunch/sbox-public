@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Collections.Generic;
 
@@ -353,4 +352,3 @@ public class LineEditTests : ControlTest
 		}
 	}
 }
-#endif

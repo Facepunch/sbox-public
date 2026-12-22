@@ -11,13 +11,12 @@ namespace Sandbox.Engine;
 internal static class WindowInput
 {
 	static bool initialized, active, focused, relative, imeAllowed, noIme;
-	static IntPtr editorWindow, focusWindow;
 	static IHostInputSurface hostSurface;
 	static bool hostFocused;
 
 	// The host's panel window that the game stopped text input in
 	static IntPtr typingStoppedIn;
-	static IntPtr InputWindow => HostWindow != IntPtr.Zero ? HostWindow : editorWindow != IntPtr.Zero ? editorWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
+	static IntPtr InputWindow => HostWindow != IntPtr.Zero ? HostWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
 
 	/// <summary>
 	/// The panel window the play surface is part of, or zero.
@@ -34,7 +33,6 @@ internal static class WindowInput
 		if ( Application.IsHeadless ) return;
 		initialized = true;
 		active = focused = relative = false;
-		editorWindow = focusWindow = IntPtr.Zero;
 		noIme = CommandLine.HasSwitch( "-noime" );
 		imeAllowed = !noIme;
 		Sdl.SetHint( "SDL_TOUCH_MOUSE_EVENTS", "0" );
@@ -51,15 +49,10 @@ internal static class WindowInput
 	internal static bool HasMouseFocus() => focused;
 	internal static bool IsAppActive() => active;
 	internal static bool GetRelativeMouseMode() => relative;
-	internal static IntPtr GetEditorMainWindow() => editorWindow;
-
-	/// <summary>The editor's main window, as the <c>SDL_Window*</c> <see cref="QtSdlBridge.Register"/> returned.</summary>
-	internal static void SetEditorMainWindow( IntPtr window ) => editorWindow = window;
 
 	/// <summary>
-	/// The play surface when the host owns its window and input (<see cref="IHostInputSurface"/>), or null while SDL
-	/// wraps it. Set it before its focus changes, which come through <see cref="OnEditorGameFocusChange"/> with a zero
-	/// window, and clear it after the surface lost focus.
+	/// The surface the game plays on in the editor, or null. Set it before its focus changes
+	/// (<see cref="OnHostFocusChange"/>) and clear it after it lost focus.
 	/// </summary>
 	internal static void SetHostSurface( IHostInputSurface surface )
 	{
@@ -75,12 +68,11 @@ internal static class WindowInput
 		if ( HostWindow != IntPtr.Zero || typingStoppedIn != IntPtr.Zero ) SetIMEAllowed( true );
 	}
 
-	/// <summary>The play widget's <c>SDL_Window*</c> gained or lost focus.</summary>
-	internal static void OnEditorGameFocusChange( IntPtr window, bool value )
+	/// <summary>The host surface gained or lost focus.</summary>
+	internal static void OnHostFocusChange( bool value )
 	{
 		if ( !initialized || Application.IsUnitTest ) return;
-		focusWindow = value ? window : IntPtr.Zero;
-		hostFocused = value && window == IntPtr.Zero && hostSurface is not null;
+		hostFocused = value && hostSurface is not null;
 		UpdateApplicationState( forceFocusUpdate: true );
 	}
 
@@ -96,7 +88,7 @@ internal static class WindowInput
 		var hostActive = tools?.IsApplicationActive ?? (window != IntPtr.Zero);
 		var isActive = hostActive || panelFocused;
 		var gameWindow = GameWindow.Current?.Handle ?? IntPtr.Zero;
-		var hasFocus = hostActive && !panelFocused && (tools is not null ? focusWindow != IntPtr.Zero || hostFocused : gameWindow != IntPtr.Zero && window == gameWindow);
+		var hasFocus = hostActive && !panelFocused && (tools is not null ? hostFocused : gameWindow != IntPtr.Zero && window == gameWindow);
 		// SDL can already report the game focused again by the time we read its loss event.
 		// Release held input and restart the activation guard without toggling OS capture.
 		if ( focused && hasFocus && tools is null && lostFocusWindow == gameWindow )
@@ -137,10 +129,6 @@ internal static class WindowInput
 		var actual = hostSurface is not null ? hostSurface.SetMouseCapture( value ) : SdlWindow.SetRelativeMouseMode( window, value );
 		if ( relative == actual ) return;
 		relative = actual;
-
-		// A host surface hides the cursor itself. The override would also have the editor drop all of Qt's input,
-		// which is what the host surface gets its input from: it's there for SDL's windows, which take it from SDL.
-		if ( hostSurface is null ) IToolsDll.Current?.SetRelativeMouseOverride( relative );
 	}
 
 	internal static void SetIMEAllowed( bool value )
@@ -180,7 +168,7 @@ internal static class WindowInput
 	}
 
 	/// <summary>
-	/// Set the caret rectangle in SDL window coordinates relative to the game/play window, translating to the editor top-level window when needed.
+	/// Set the caret rectangle, in coordinates relative to what the game plays on.
 	/// </summary>
 	internal static void SetIMETextLocation( int x, int y, int width, int height )
 	{
@@ -192,15 +180,6 @@ internal static class WindowInput
 			(x, y) = ((int)position.x, (int)position.y);
 		}
 
-		// The editor text-input window is the top level, while the caret is relative to the play widget.
-		var surfaceWindow = focusWindow != IntPtr.Zero ? focusWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
-		if ( surfaceWindow != IntPtr.Zero && surfaceWindow != InputWindow )
-		{
-			if ( !Sdl.GetWindowPosition( surfaceWindow, out var sx, out var sy ) ||
-				!Sdl.GetWindowPosition( InputWindow, out var wx, out var wy ) ) return;
-			x += sx - wx;
-			y += sy - wy;
-		}
 		var area = new Sdl.Rect { X = x, Y = y, Width = width, Height = height };
 		Sdl.SetTextInputArea( InputWindow, ref area, 0 );
 	}
@@ -212,17 +191,8 @@ internal static class WindowInput
 		UpdateApplicationState();
 		if ( !active || !focused ) return;
 
-		if ( window == IntPtr.Zero ) window = focusWindow;
 		if ( window != IntPtr.Zero ) Sdl.WarpMouseInWindow( window, x, y );
 		else if ( hostFocused ) hostSurface.WarpCursor( new Vector2( x, y ) );
-	}
-
-	internal static void OnWindowDestroyed( IntPtr window )
-	{
-		if ( !initialized || (window != editorWindow && window != focusWindow) ) return;
-		SetFocus( false );
-		if ( editorWindow == window ) editorWindow = IntPtr.Zero;
-		if ( focusWindow == window ) focusWindow = IntPtr.Zero;
 	}
 
 	internal static void Shutdown()
@@ -230,7 +200,6 @@ internal static class WindowInput
 		if ( !initialized ) return;
 		SetRelativeMouseMode( false );
 		initialized = active = focused = relative = false;
-		editorWindow = focusWindow = IntPtr.Zero;
 		hostSurface = null;
 		hostFocused = false;
 		SdlCursors.Shutdown();

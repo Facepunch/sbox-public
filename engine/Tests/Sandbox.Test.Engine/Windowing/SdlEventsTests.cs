@@ -51,7 +51,7 @@ public unsafe class SdlEventsTests
 		}
 		Assert.IsFalse( PanelWindowInput.IsPanelWindow( window.Handle ) );
 		SdlEvents.Dispatch( new Sdl.Event { Type = Sdl.EventType.WindowCloseRequested } );
-		Assert.IsFalse( Application.WantsExit, "Closing a Qt window must not quit the game." );
+		Assert.IsFalse( Application.WantsExit, "Closing another window must not quit the game." );
 	} );
 
 	[TestMethod]

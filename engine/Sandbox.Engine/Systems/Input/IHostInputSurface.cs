@@ -5,8 +5,7 @@ namespace Sandbox.Engine;
 
 /// <summary>
 /// A game surface with no window of its own to read input from or capture the mouse with: the editor's play widget, inside
-/// a panel window, or in a native window of Qt's on Linux and macOS, where SDL doesn't adopt those. The host passes the
-/// surface's input to <see cref="HostSurfaceInput"/>, and <see cref="WindowInput"/> has it capture the mouse.
+/// a panel window. The host passes the surface's input to <see cref="HostSurfaceInput"/>, and <see cref="WindowInput"/> has it capture the mouse.
 /// </summary>
 internal interface IHostInputSurface
 {

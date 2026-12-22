@@ -27,7 +27,6 @@ internal static class AssemblyInitialize
 
 	public static void Initialize()
 	{
-		Managed.SourceTools.NativeInterop.Initialize();
 		Managed.SourceAssetSytem.NativeInterop.Initialize();
 
 		// ModelDoc and Animgraph each live in their own native library, and those

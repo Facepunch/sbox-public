@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 
 namespace EditorTests.Widgets;
@@ -33,4 +32,3 @@ public class ColorSamplerTests : WidgetTest
 		}
 	}
 }
-#endif

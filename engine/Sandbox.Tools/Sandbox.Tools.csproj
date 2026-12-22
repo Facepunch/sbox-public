@@ -31,35 +31,6 @@
     <ProjectReference Include="../Sandbox.Reflection/Sandbox.Reflection.csproj" />
   </ItemGroup>
 
-  <!--
-    The widget toolkit on panels instead of Qt, off until all of it is ported: build with -p:PANEL_WIDGETS=true.
-    Panels/ holds the new types, under the names of the Qt files they take over from.
-  -->
-  <PropertyGroup Condition="'$(PANEL_WIDGETS)' == 'true'">
-    <DefineConstants>$(DefineConstants);PANEL_WIDGETS</DefineConstants>
-  </PropertyGroup>
-
-  <ItemGroup Condition="'$(PANEL_WIDGETS)' != 'true'">
-    <Compile Remove="Panels/**/*.cs" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(PANEL_WIDGETS)' == 'true'">
-    <Compile Remove="Qt/QObject.cs;Qt/Application.cs;Qt/PanelSurfaceWidget.cs" />
-    <Compile Remove="Qt/Widget.cs;Qt/Widget.Events.cs;Qt/Widget.Layout.cs" />
-    <Compile Remove="Qt/Layout/*.cs" />
-    <Compile Remove="Qt/Event/MouseEvent.cs;Qt/Event/WheelEvent.cs" />
-    <Compile Remove="Qt/Frame.cs;Qt/ScrollBar.cs;Qt/BaseScrollWidget.cs;Qt/ScrollArea.cs" />
-    <Compile Remove="Qt/Splitter.cs;Qt/LinkableSplitter.cs" />
-    <Compile Remove="Qt/Window.cs;Qt/Window.Cookies.cs;Qt/Window/TitleBar.cs" />
-    <Compile Remove="Qt/Graphic/Paint.cs;Qt/Graphic/Pixmap.cs" />
-    <Compile Remove="Qt/Menu.cs;Qt/Menu.Searchable.cs;Qt/MenuBar.cs;Qt/Option.cs;Qt/ToolBar.cs" />
-    <Compile Remove="Qt/Drag.cs;Qt/FileDialog.cs;Qt/TrayIcon.cs" />
-    <Compile Remove="Qt/GraphicsView.cs;Qt/GraphicsView.Render.cs;Qt/GraphicsScene.cs;Qt/Event/GraphicsMouseEvent.cs;Qt/Graphic/GraphicsItem.cs;Qt/Graphic/GraphicsLine.cs;Qt/Graphic/ProxyWidget.cs;Qt/Graphic/SimpleText.cs" />
-    <Compile Remove="Qt/DockManager/DockManager.cs;Qt/DockManager/DockManager.State.cs;Qt/DockManager/DockWidget.cs;Qt/DockManager/DockWindow.cs" />
-    <Compile Remove="Qt/SceneRenderingWidget.cs;Qt/X11RelativePointer.cs;Qt/CocoaRelativePointer.cs;PlayWidgetInput*.cs" />
-    <Compile Remove="Qt/Button.cs;Qt/CheckBox.cs;Qt/Label.cs;Qt/LineEdit.cs;Qt/TextEdit.cs;Qt/TextCursor.cs;Qt/ComboBox.cs;Qt/ComboBox.Cookie.cs;Qt/TabBar.cs;Qt/StatusBar.cs" />
-  </ItemGroup>
-
   <ItemGroup>
     <Service Include="{508349b6-6b84-4df5-91f0-309beebad82d}" />
   </ItemGroup>

@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Collections.Generic;
@@ -156,4 +155,3 @@ public class FileDialogTests : WidgetTest
 		Assert.IsNull( asked.Title );
 	}
 }
-#endif

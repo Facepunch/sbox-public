@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Linq;
 
@@ -136,4 +135,3 @@ public class TitleBarTests : WidgetTest
 		Assert.AreEqual( false, set );
 	}
 }
-#endif

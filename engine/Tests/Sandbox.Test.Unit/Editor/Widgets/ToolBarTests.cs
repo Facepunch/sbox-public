@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Linq;
 
@@ -111,4 +110,3 @@ public class ToolBarTests : WidgetTest
 		Assert.AreEqual( 0, bar.Children.Count() );
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Linq;
@@ -405,4 +404,3 @@ public class WindowTests : WidgetTest
 		Assert.IsFalse( window.IsValid );
 	}
 }
-#endif

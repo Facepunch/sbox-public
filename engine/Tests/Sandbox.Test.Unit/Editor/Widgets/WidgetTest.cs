@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Collections.Generic;
@@ -191,4 +190,3 @@ internal class TestWidget : Widget
 	protected override void OnVisibilityChanged( bool visible ) => Note( visible ? "shown" : "hidden" );
 	public override void OnDestroyed() => Note( "destroyed" );
 }
-#endif

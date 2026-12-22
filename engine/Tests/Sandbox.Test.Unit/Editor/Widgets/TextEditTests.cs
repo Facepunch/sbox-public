@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Linq;
 
@@ -214,4 +213,3 @@ public class TextEditTests : ControlTest
 		Assert.AreEqual( 0, edit.VerticalScrollbar.Value );
 	}
 }
-#endif

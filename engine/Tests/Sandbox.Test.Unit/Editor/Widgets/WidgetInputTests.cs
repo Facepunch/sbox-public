@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Collections.Generic;
 using System.Linq;
@@ -289,4 +288,3 @@ public class WidgetInputTests : WidgetTest
 		Assert.IsNull( WidgetInput.Grabbed );
 	}
 }
-#endif

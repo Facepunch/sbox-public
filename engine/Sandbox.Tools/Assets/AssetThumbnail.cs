@@ -1,5 +1,4 @@
-﻿using Native;
-using System;
+﻿using System;
 using System.IO;
 
 namespace Editor;
@@ -19,12 +18,6 @@ static class AssetThumbnail
 			FileSystem.ProjectTemporary.CreateDirectory( cacheFolder );
 
 		return fullPath;
-	}
-
-	internal static QPixmap GetAssetThumb( uint assetId )
-	{
-		var asset = AssetSystem.Get( assetId );
-		return GetAssetThumb( asset )?.ptr ?? default;
 	}
 
 	internal static Pixmap GetAssetThumb( Asset asset, bool generateIfNotInCache = true )
@@ -55,14 +48,6 @@ static class AssetThumbnail
 		}
 
 		return asset.CachedThumbnail;
-	}
-
-	internal static void RefreshThumbnail( uint assetId )
-	{
-		var asset = AssetSystem.Get( assetId );
-		if ( asset is null ) return;
-		RenderQueue.RemoveAll( x => x == asset );
-		RenderQueue.Insert( 0, asset );
 	}
 
 	static List<Asset> RenderQueue = new();
@@ -119,12 +104,7 @@ static class AssetThumbnail
 
 	static async Task RenderThumbnailAsync( Asset asset )
 	{
-		//
-		// We always yield when calling this, so it'll be called
-		// in the next frame, instead of RIGHT NOW. This prevents
-		// issues with Qt, where we'd end up with recursive paint
-		// errors and crashes.
-		//
+		// Not right now: this can be called while something's painting
 		await Task.Yield();
 
 		string savedPath = null;

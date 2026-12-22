@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 
 namespace EditorTests.Widgets;
@@ -36,4 +35,3 @@ public abstract class MenuTest : WidgetTest
 		PostedEvents.Flush();
 	}
 }
-#endif

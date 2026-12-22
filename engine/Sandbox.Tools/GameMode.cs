@@ -4,16 +4,11 @@ using System;
 namespace Editor;
 
 /// <summary>
-/// Registers a widget with the input system to use SDL and manages
-/// inputs and focus as it relates to the editor's game widget.
+/// The editor's game widget: which one the game plays in, and its input and focus.
 /// </summary>
 public static class GameMode
 {
 	static SceneRenderingWidget _inPlay;
-#if !PANEL_WIDGETS
-	static IntPtr _playWindow;
-#endif
-	internal static IntPtr PlayWindow { get; private set; }
 	internal static SceneRenderingWidget PlayWidget => _inPlay.IsValid() ? _inPlay : null;
 
 	/// <summary>
@@ -22,7 +17,7 @@ public static class GameMode
 	internal static bool IsPlayWidget( SceneRenderingWidget widget ) => widget == _inPlay;
 
 	/// <summary>
-	/// Given a widget, register it for SDL input, and tell the engine this is the swapchain we have
+	/// Play the game in a widget
 	/// </summary>
 	/// <param name="widget"></param>
 	public static void SetPlayWidget( SceneRenderingWidget widget )
@@ -31,8 +26,6 @@ public static class GameMode
 
 		ClearPlayMode();
 
-		// Blur before registering so SDL's fresh wrapper can't snapshot this widget as its
-		// keyboard focus window - relative mouse mode is driven from the main editor window
 		widget.Blur();
 
 		widget.Focused += WidgetFocused;
@@ -40,19 +33,8 @@ public static class GameMode
 		widget.MouseTracking = true;
 		widget.MouseMove += OnPlayWidgetMouseMove;
 
-#if PANEL_WIDGETS
 		// It's part of a panel window, which passes its input on
 		PlayWidgetInput.Attach( widget );
-#else
-		_playWindow = widget._widget.winId();
-		PlayWindow = Sandbox.Engine.QtSdlBridge.Register( _playWindow );
-#endif
-		NativeEngine.GameWindowNative.SetRenderTarget( PlayWindow, default );
-
-#if !PANEL_WIDGETS
-		// No SDL window wraps Qt's here: Qt owns the widget's input, and passes it on
-		if ( PlayWindow == IntPtr.Zero ) PlayWidgetInput.Attach( widget );
-#endif
 
 		_inPlay = widget;
 
@@ -83,15 +65,8 @@ public static class GameMode
 			widget.MouseTracking = false;
 		}
 
-		// Teardown also runs after Qt destroys the widget, when winId() is no longer safe.
-		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, false );
+		Sandbox.Engine.WindowInput.OnHostFocusChange( false );
 		PlayWidgetInput.Detach();
-		NativeEngine.GameWindowNative.SetRenderTarget( IntPtr.Zero, default );
-#if !PANEL_WIDGETS
-		Sandbox.Engine.QtSdlBridge.Unregister( _playWindow );
-		_playWindow = default;
-#endif
-		PlayWindow = default;
 	}
 
 	/// <summary>
@@ -102,7 +77,7 @@ public static class GameMode
 		if ( _inPlay is null )
 			return;
 
-		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, true );
+		Sandbox.Engine.WindowInput.OnHostFocusChange( true );
 	}
 
 	/// <summary>
@@ -113,7 +88,7 @@ public static class GameMode
 		if ( _inPlay is null )
 			return;
 
-		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, false );
+		Sandbox.Engine.WindowInput.OnHostFocusChange( false );
 	}
 
 	private static void OnPlayWidgetMouseMove( Vector2 local )

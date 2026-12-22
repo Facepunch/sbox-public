@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using Sandbox.UI;
 
@@ -39,4 +38,3 @@ public class WidgetPaintTests : WidgetTest
 		Assert.IsTrue( Redraws( inside, () => inside.UpdatesEnabled = true ) );
 	}
 }
-#endif

@@ -11,7 +11,7 @@ namespace Sandbox.LauncherUI;
 
 /// <summary>
 /// New project screen - pick a template, name it, create it. The creation itself is the same as
-/// the Qt creator's: copy the template with $ident/$title substitution, write the .sbproj.
+/// the editor's: copy the template with $ident/$title substitution, write the .sbproj.
 /// </summary>
 class ProjectCreatorPanel : Panel
 {
@@ -107,7 +107,7 @@ class ProjectCreatorPanel : Panel
 	}
 
 	/// <summary>
-	/// The same template scan the Qt creator did - every folder in /templates with an
+	/// The same template scan the editor's does - every folder in /templates with an
 	/// $ident.sbproj in it. The ProjectTemplate meta block is what marks one as shown here,
 	/// and carries its icon, description and sort order.
 	/// </summary>
@@ -219,7 +219,7 @@ class ProjectCreatorPanel : Panel
 	}
 
 	/// <summary>
-	/// Make the project - the same steps as the Qt creator.
+	/// Make the project - the same steps as the editor's.
 	/// </summary>
 	void Create()
 	{

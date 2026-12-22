@@ -1,7 +1,4 @@
 ﻿using Sdl = Borealis.Sdl.SdlApi;
-#if !PANEL_WIDGETS
-using Native;
-#endif
 using NativeEngine;
 using System.Runtime.InteropServices;
 
@@ -60,26 +57,16 @@ public partial class EditorUtility
 
 		public static void Copy( string text )
 		{
-#if PANEL_WIDGETS
 			SetText( text ?? "" );
-#else
-			QApp.SetClipboardText( text );
-#endif
 		}
 
 		public static string Paste()
 		{
-#if PANEL_WIDGETS
 			return GetText();
-#else
-			return QApp.GetClipboardText();
-#endif
 		}
 
-#if PANEL_WIDGETS
 		// Tests have a clipboard of their own
 		internal static System.Action<string> SetText = text => Sdl.SetClipboardText( text );
 		internal static System.Func<string> GetText = Sdl.GetClipboardText;
-#endif
 	}
 }

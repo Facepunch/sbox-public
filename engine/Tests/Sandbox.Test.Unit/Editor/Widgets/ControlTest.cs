@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using Sandbox.UI;
 using System;
@@ -79,4 +78,3 @@ public abstract class ControlTest : WidgetTest
 
 	private protected static void Key( Widget widget, KeyCode key, KeyboardModifiers modifiers = 0 ) => Key( widget.GetWindow(), key, null, modifiers );
 }
-#endif

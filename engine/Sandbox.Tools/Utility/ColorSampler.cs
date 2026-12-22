@@ -1,7 +1,4 @@
-﻿#if !PANEL_WIDGETS
-using Native;
-#endif
-using System;
+﻿using System;
 
 namespace Editor;
 
@@ -28,7 +25,6 @@ public class ColorSampler
 	{
 		if ( _overlays.Count > 0 ) return;
 
-#if PANEL_WIDGETS
 		// All of them before any is covered
 		var captures = ScreenUnits.Screens.Select( x => (Screen: x, Pixels: OperatingSystem.IsWindows() ? WindowsDesktop.Capture( x.Desktop ) : null) ).ToArray();
 
@@ -42,12 +38,6 @@ public class ColorSampler
 			Log.Warning( "Can't pick a color: the screen can't be read" );
 			OnCancelled?.Invoke();
 		}
-#else
-		for ( int i = 0; i < QApp.ScreenCount(); i++ )
-		{
-			Add( new ColorSamplerOverlay( i ) );
-		}
-#endif
 	}
 
 	private void Add( ColorSamplerOverlay overlay )
@@ -85,7 +75,6 @@ internal class ColorSamplerOverlay : Widget
 
 	readonly Pixmap _pixmap;
 
-#if PANEL_WIDGETS
 	private readonly ScreenInfo _screen;
 
 	public ColorSamplerOverlay( ScreenInfo screen, Pixmap pixels ) : base()
@@ -112,33 +101,6 @@ internal class ColorSamplerOverlay : Widget
 	private Vector3 CapturePosition => (Application.UnscaledCursorPosition - _screen.Desktop.Position) * _pixmap.Size / _screen.Desktop.Size;
 
 	private Vector3 LocalCursorPosition => FromScreen( Application.CursorPosition );
-#else
-	// The capture is in native pixels, so sample it at the native cursor position like the zoomed grid does
-	private Vector3 CapturePosition => _widget.mapFromGlobal( Native.QApp.NativeCursorPosition() );
-
-	private Vector3 LocalCursorPosition => _widget.mapFromGlobal( Native.QApp.CursorPosition() );
-
-	public ColorSamplerOverlay( int screenNumber ) : base()
-	{
-		Cursor = CursorShape.Blank;
-
-		IsFramelessWindow = true;
-		DeleteOnClose = true;
-
-		QScreen screen = QApp.GetScreen( screenNumber );
-
-		_pixmap = new Pixmap( screen.getCapture() );
-
-		Show();
-		Raise();
-
-		Rect rect = screen.geometry().Rect;
-		Position = rect.Position;
-		Size = rect.Size;
-
-		MouseTracking = true;
-	}
-#endif
 
 	public Color CurrentColor()
 	{

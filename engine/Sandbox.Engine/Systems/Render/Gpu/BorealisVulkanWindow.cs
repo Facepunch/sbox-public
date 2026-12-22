@@ -79,29 +79,6 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		}
 	}
 
-	BorealisVulkanWindow( BorealisVulkanRenderBackend backend, SurfaceSource surface, CocoaMetalLayer metalLayer, IntPtr nativeWindow, Vector2 pixelSize, bool vsync )
-	{
-		this.backend = backend;
-		this.metalLayer = metalLayer;
-		NativeWindow = nativeWindow;
-		try
-		{
-			swapChain = backend.CreateSwapChain( surface, Math.Max( (int)pixelSize.x, 1 ), Math.Max( (int)pixelSize.y, 1 ), vsync );
-		}
-		catch ( GpuException e ) when ( !e.IsDeviceLost )
-		{
-			// Reported as the game window's is; the editor's widget is left without one, as before
-			BorealisVulkanStartup.SwapChainFailed( backend.Device, e );
-			throw;
-		}
-
-		// Queue widget presents separately so they do not block the editor render thread.
-		swapChain.PresentOnThread = true;
-		Size = pixelSize;
-		timestamps = CreateTimestamps( backend, out timestampMs );
-		lock ( Live ) Live.Add( this );
-	}
-
 	/// <summary>
 	/// Draws frames into <see cref="Target"/> alone, for something else to draw: a view inside a panel window.
 	/// </summary>
@@ -139,74 +116,6 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		}
 	}
 
-	/// <summary>
-	/// Wraps an externally owned window handle. Accepts a Win32 HWND, an X11 window ID (including Qt via XWayland), or a
-	/// macOS NSView.
-	/// </summary>
-	public static BorealisVulkanWindow FromNativeWindow( BorealisVulkanRenderBackend backend, IntPtr window, Vector2 pixelSize, bool vsync )
-	{
-		if ( window == IntPtr.Zero ) return null;
-		var (surface, metalLayer) = NativeSurfaceOf( window );
-		return new BorealisVulkanWindow( backend, surface, metalLayer, window, pixelSize, vsync );
-	}
-
-	static (SurfaceSource Surface, CocoaMetalLayer MetalLayer) NativeSurfaceOf( IntPtr window )
-	{
-		if ( OperatingSystem.IsWindows() ) return (SurfaceSource.Win32( GetWindowLongPtrW( window, GWLP_HINSTANCE ), window ), null);
-		if ( OperatingSystem.IsLinux() ) return (SurfaceSource.Xlib( X11Display, window ), null);
-		if ( OperatingSystem.IsMacOS() )
-		{
-			var layer = CocoaMetalLayer.ForView( window );
-			return (SurfaceSource.Metal( layer.Layer ), layer);
-		}
-		throw new PlatformNotSupportedException( "Borealis.Vulkan can't present to native windows on this platform" );
-	}
-
-	/// <summary>
-	/// <see cref="FromNativeWindow"/> for a widget whose native window changed, its old one disposed first: null, with a
-	/// warning, when the window can't be presented to, rather than failing the frame that moves it.
-	/// </summary>
-	public static BorealisVulkanWindow MoveToNativeWindow( BorealisVulkanRenderBackend backend, IntPtr window, Vector2 pixelSize )
-	{
-		try
-		{
-			return FromNativeWindow( backend, window, pixelSize, vsync: false );
-		}
-		catch ( GpuException e ) when ( !e.IsDeviceLost )
-		{
-			Log.Warning( $"Borealis.Vulkan: no swap chain on a widget's new native window: {e.Message}" );
-			return null;
-		}
-	}
-
-	/// <summary>The window system handle it presents to, made by <see cref="FromNativeWindow"/>; zero on an SDL window.</summary>
-	public IntPtr NativeWindow { get; }
-
-	const int GWLP_HINSTANCE = -6;
-
-	[System.Runtime.InteropServices.DllImport( "user32.dll" )]
-	static extern IntPtr GetWindowLongPtrW( IntPtr window, int index );
-
-	static IntPtr x11Display;
-
-	/// <summary>
-	/// A connection of our own to the X server Qt's windows are on (<c>DISPLAY</c>, as Qt opens it): window ids belong to
-	/// the server, so a surface made through it presents to Qt's window. Opened once and kept for the process.
-	/// </summary>
-	static IntPtr X11Display
-	{
-		get
-		{
-			if ( x11Display != IntPtr.Zero ) return x11Display;
-			x11Display = XOpenDisplay( IntPtr.Zero );
-			if ( x11Display == IntPtr.Zero ) throw new GpuException( $"Couldn't open the X display '{Environment.GetEnvironmentVariable( "DISPLAY" )}'" );
-			return x11Display;
-		}
-	}
-
-	[System.Runtime.InteropServices.DllImport( "libX11.so.6" )]
-	static extern IntPtr XOpenDisplay( IntPtr name );
-
 	static TimestampQueries CreateTimestamps( BorealisVulkanRenderBackend backend, out double timestampMs )
 	{
 		timestampMs = 0;
@@ -234,14 +143,6 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	int TimestampSlot => (int)(timedFrame % TimedFrames) * 2;
 
 	readonly Borealis.Sdl.SdlWindow sdl;
-
-	static SurfaceSource SurfaceOf( Borealis.Sdl.SdlNativeWindow native ) => native.Kind switch
-	{
-		Borealis.Sdl.SdlNativeWindow.Kinds.Win32 => SurfaceSource.Win32( native.Display, native.Window ),
-		Borealis.Sdl.SdlNativeWindow.Kinds.X11 => SurfaceSource.Xlib( native.Display, native.Window ),
-		Borealis.Sdl.SdlNativeWindow.Kinds.Wayland => SurfaceSource.Wayland( native.Display, native.Window ),
-		_ => throw new PlatformNotSupportedException( $"Borealis.Vulkan windows can't present on {native.Kind} windows" ),
-	};
 
 	/// <summary>
 	/// Match the window's size in pixels. False while it's zero-sized, with nothing to draw, unless it

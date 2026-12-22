@@ -389,17 +389,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		SetVisible( true );
 
-#if !PANEL_WIDGETS
-		if ( OperatingSystem.IsWindows() ) UseExeIconForWindowClass( _widget.winId() );
-
-		// Register the main editor window as an SDL window and tell the input system it's the main window,
-		// needed for relative mouse capture mode. SDL adopts it as its keyboard focus window only if it
-		// holds OS focus when wrapped, so register right after showing - before the layout restore below
-		// hands focus to a native dock child (e.g. a viewport).
-		var sdlWindow = Sandbox.Engine.QtSdlBridge.Register( _widget.winId(), isEditorMainWindow: true );
-		Sandbox.Engine.WindowInput.SetEditorMainWindow( sdlWindow );
-#endif
-
 		// This will attempt to restore the last used layout (or default layout if first time)
 		// Which means it will create dock widgets and move them around
 		StateCookie = "SboxSceneEditor";
@@ -408,23 +397,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		RebuildApps();
 	}
-
-	/// <summary>
-	/// Qt's window class looks for an "IDI_ICON1" resource and otherwise falls back to Windows' generic application icon.
-	/// The taskbar shows that class icon whenever the main thread is too busy to answer its WM_GETICON in time.
-	/// </summary>
-	static void UseExeIconForWindowClass( IntPtr hwnd )
-	{
-		const int GCLP_HICON = -14;
-		const int IDI_APPLICATION = 32512; // where .NET puts the launcher's ApplicationIcon
-
-		var icon = LoadIconW( GetModuleHandleW( IntPtr.Zero ), IDI_APPLICATION );
-		if ( icon != IntPtr.Zero ) SetClassLongPtrW( hwnd, GCLP_HICON, icon );
-	}
-
-	[DllImport( "kernel32.dll" )] static extern IntPtr GetModuleHandleW( IntPtr name );
-	[DllImport( "user32.dll" )] static extern IntPtr LoadIconW( IntPtr instance, nint name );
-	[DllImport( "user32.dll" )] static extern IntPtr SetClassLongPtrW( IntPtr hwnd, int index, IntPtr value );
 
 	public override void SaveToStateCookie()
 	{
@@ -507,9 +479,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 	{
 		Size = new Vector2( 1920, 1080 );
 
-#if !PANEL_WIDGETS
-		g_pToolFramework2.SetStallMonitorMainThreadWindow( _widget );
-#endif
 
 		OnStartupLoadingFinished();
 	}

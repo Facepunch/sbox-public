@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 
@@ -122,4 +121,3 @@ public class WidgetLifetimeTests : WidgetTest
 		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before );
 	}
 }
-#endif

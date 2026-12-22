@@ -398,7 +398,7 @@ public class AppSystem
 		Audio.AudioOutput.Shutdown();
 
 		NativeEngine.EngineGlobal.SourceEngineShutdown( _appSystem, false );
-		// Qt window destruction during PreShutdown can enqueue more frame-end cleanup.
+		// Shutting down can enqueue more frame-end cleanup.
 		EngineLoop.DrainFrameEndDisposables();
 		gameWindow?.Dispose();
 		gameWindow = null;
@@ -426,7 +426,6 @@ public class AppSystem
 		Managed.SandboxEngine.NativeInterop.Free();
 
 		// No-ops if editor isn't loaded
-		Managed.SourceTools.NativeInterop.Free();
 		Managed.SourceAssetSytem.NativeInterop.Free();
 		Managed.SourceModelDoc.NativeInterop.Free();
 

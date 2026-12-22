@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Collections.Generic;
@@ -530,4 +529,3 @@ public class MenuTests : MenuTest
 		Assert.IsFalse( menu.IsValid );
 	}
 }
-#endif

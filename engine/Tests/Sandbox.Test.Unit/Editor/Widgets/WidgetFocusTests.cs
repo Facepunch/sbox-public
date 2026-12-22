@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 
 namespace EditorTests.Widgets;
@@ -204,4 +203,3 @@ public class WidgetFocusTests : WidgetTest
 		Assert.AreEqual( "key:Q:q", widget.Taken() );
 	}
 }
-#endif

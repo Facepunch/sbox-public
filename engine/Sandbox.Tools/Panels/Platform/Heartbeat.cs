@@ -41,7 +41,7 @@ internal static class Heartbeat
 
 		try
 		{
-			ManagedTools.OnQtHeartbeat();
+			ManagedTools.OnHeartbeat();
 		}
 		catch ( Exception e )
 		{

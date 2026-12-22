@@ -482,7 +482,7 @@ public partial class LineEdit : Widget
 			if ( !e.LeftMouseButton || !LocalRect.IsInside( e.LocalPosition ) || !CanPress ) return;
 
 			if ( _option is null ) _edit.Clear();
-			else _option.InternalTriggered();
+			else _option.Trigger();
 		}
 
 		protected override void OnPaint()

@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Collections.Generic;
 using System.Linq;
@@ -202,4 +201,3 @@ public class ComboBoxTests : ControlTest
 		Assert.AreEqual( hint, box.QuerySizeHint(), "It doesn't grow once it's shown." );
 	}
 }
-#endif

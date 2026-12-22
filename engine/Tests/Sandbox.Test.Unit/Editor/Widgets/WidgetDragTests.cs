@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using Sandbox.Internal;
 using System;
@@ -560,4 +559,3 @@ public class WidgetDragTests : WidgetTest
 		Assert.IsNull( new DragData( null, "see https://sbox.game" ).Url );
 	}
 }
-#endif

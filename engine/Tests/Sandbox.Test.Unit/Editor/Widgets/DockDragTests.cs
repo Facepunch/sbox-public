@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Linq;
 
@@ -302,4 +301,3 @@ public class DockDragTests : DockTest
 		Assert.IsFalse( a.IsFloating );
 	}
 }
-#endif

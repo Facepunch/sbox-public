@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Linq;
@@ -560,4 +559,3 @@ public class DockManagerTests : DockTest
 		Assert.IsTrue( content.Beside.IsValid );
 	}
 }
-#endif

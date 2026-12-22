@@ -175,7 +175,7 @@ internal sealed class EditorSplashScreen : PanelWindow
 
 	/// <summary>
 	/// Startup blocks before the engine's first frame. Pump SDL and present the splash ourselves,
-	/// at most once every 16ms, including while Qt is running a nested event loop.
+	/// at most once every 16ms, including while something runs a loop of its own.
 	/// </summary>
 	internal static void Pump()
 	{

@@ -41,11 +41,6 @@ internal unsafe interface IToolsDll
 	public void OnRenderAhead();
 
 	/// <summary>
-	/// Hides the editor cursor while the game captures relative mouse input.
-	/// </summary>
-	public void SetRelativeMouseOverride( bool relative );
-
-	/// <summary>
 	/// Whether the editor application is in the foreground, regardless of play-widget focus.
 	/// </summary>
 	public bool IsApplicationActive { get; }

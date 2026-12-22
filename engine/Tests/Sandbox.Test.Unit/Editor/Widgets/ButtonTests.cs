@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System.Collections.Generic;
 using System.Linq;
@@ -197,4 +196,3 @@ public class ButtonTests : ControlTest
 		Assert.IsTrue( left.Visible );
 	}
 }
-#endif

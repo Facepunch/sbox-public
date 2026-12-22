@@ -1,90 +1,7 @@
-﻿using System.Runtime.InteropServices;
-
-namespace Editor;
+﻿namespace Editor;
 
 public static partial class Theme
 {
-	public static Color32[] QtColors = new Color32[(int)QPalette.ColorRole.NumColorRoles];
-
-	internal static void CollectQtColors()
-	{
-		QtColors[(int)QPalette.ColorRole.WindowText] = Text;
-		QtColors[(int)QPalette.ColorRole.Mid] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.Text] = Text;
-		QtColors[(int)QPalette.ColorRole.BrightText] = TextLight;
-		QtColors[(int)QPalette.ColorRole.ButtonText] = TextButton;
-		QtColors[(int)QPalette.ColorRole.Base] = Base;
-		QtColors[(int)QPalette.ColorRole.AlternateBase] = BaseAlt;
-		QtColors[(int)QPalette.ColorRole.Window] = WindowBackground;
-		QtColors[(int)QPalette.ColorRole.Shadow] = Shadow;
-		QtColors[(int)QPalette.ColorRole.Highlight] = Highlight;
-		QtColors[(int)QPalette.ColorRole.HighlightedText] = TextHighlight;
-		QtColors[(int)QPalette.ColorRole.Link] = TextLink;
-		QtColors[(int)QPalette.ColorRole.LinkVisited] = TextLink;
-		QtColors[(int)QPalette.ColorRole.NoRole] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.ToolTipBase] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.ToolTipText] = Text;
-		QtColors[(int)QPalette.ColorRole.PlaceholderText] = TextLight;
-		QtColors[(int)QPalette.ColorRole.Grid] = Base;
-		QtColors[(int)QPalette.ColorRole.DarkSplitterHandle] = Border;
-		QtColors[(int)QPalette.ColorRole.HeaderSectionBackground] = WindowBackground;
-		QtColors[(int)QPalette.ColorRole.Black] = Color.Black;
-		QtColors[(int)QPalette.ColorRole.Red] = Color.Red;
-		QtColors[(int)QPalette.ColorRole.Green] = Color.Green;
-		QtColors[(int)QPalette.ColorRole.Blue] = Color.Blue;
-		QtColors[(int)QPalette.ColorRole.CheckmarkPossible] = Primary;
-		QtColors[(int)QPalette.ColorRole.FlatSelection] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.DarkSplitter] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.MenuBackground] = WindowBackground;
-		QtColors[(int)QPalette.ColorRole.MenuBarBackground] = WindowBackground;
-		QtColors[(int)QPalette.ColorRole.ToolBarBackground] = WindowBackground;
-		QtColors[(int)QPalette.ColorRole.ViewportBackground] = WindowBackground;
-		QtColors[(int)QPalette.ColorRole.ViewportText] = TextLight;
-		QtColors[(int)QPalette.ColorRole.DockWidgetTitleBackground] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.TabBarBackgroundNotSelected] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.TabTextInactive] = TextLight;
-		QtColors[(int)QPalette.ColorRole.TabBarBackground] = TabBarBackground;
-		QtColors[(int)QPalette.ColorRole.Button] = ButtonBackground;
-		QtColors[(int)QPalette.ColorRole.DefaultButtonBackground] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.ButtonBackground] = ButtonBackground;
-		QtColors[(int)QPalette.ColorRole.ButtonHighlight] = ButtonBackground;
-		QtColors[(int)QPalette.ColorRole.ButtonPressed] = ButtonBackground;
-		QtColors[(int)QPalette.ColorRole.DefaultButtonOuterBorder] = Border;
-		QtColors[(int)QPalette.ColorRole.DefaultButtonInnerBorder] = Border;
-		QtColors[(int)QPalette.ColorRole.ToolButtonBackground] = ButtonBackground;
-		QtColors[(int)QPalette.ColorRole.ToolButtonActiveBackground] = ButtonBackground;
-		QtColors[(int)QPalette.ColorRole.LightSplitterHandle] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.ScrollbarBackground] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.HeaderSectionLine] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.InnerHighlight] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.LighterLine] = BorderLight;
-		QtColors[(int)QPalette.ColorRole.UpperLine] = BorderLight;
-		QtColors[(int)QPalette.ColorRole.LowerLine] = BorderLight;
-		QtColors[(int)QPalette.ColorRole.ToolButtonBorder] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.ToolBarBorderLight] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.ToolBarBorderDark] = Color.Transparent;
-		QtColors[(int)QPalette.ColorRole.ButtonBorder] = BorderButton;
-		QtColors[(int)QPalette.ColorRole.ToolButtonActiveBorder] = Border;
-		QtColors[(int)QPalette.ColorRole.ViewportToolBarBorderLight] = BorderLight;
-		QtColors[(int)QPalette.ColorRole.ViewportToolBarBorderDark] = SurfaceBackground;
-		QtColors[(int)QPalette.ColorRole.Light] = BorderLight;
-		QtColors[(int)QPalette.ColorRole.Midlight] = BorderLight;
-		QtColors[(int)QPalette.ColorRole.Dark] = BorderLight;
-	}
-
-	private static GCHandle PaletteHandle;
-	private static unsafe Color32* PalettePtr;
-
-	internal static unsafe Color32* GetPaletteColors()
-	{
-		return PalettePtr;
-	}
-
-	internal static string GetDefaultFont()
-	{
-		return DefaultFont;
-	}
-
 	public static Color Blue;
 	public static Color Green;
 	public static Color Red;
@@ -159,14 +76,9 @@ public static partial class Theme
 	public static string DefaultFont;
 	public static string MonospaceFont;
 
-	static unsafe Theme()
+	static Theme()
 	{
 		LoadFromFile();
-
-		CollectQtColors();
-
-		PaletteHandle = GCHandle.Alloc( QtColors, GCHandleType.Pinned );
-		PalettePtr = (Color32*)PaletteHandle.AddrOfPinnedObject();
 	}
 
 	private static void LoadFromFile()

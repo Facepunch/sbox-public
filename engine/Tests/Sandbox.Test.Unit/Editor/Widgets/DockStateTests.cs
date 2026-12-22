@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Buffers.Binary;
@@ -285,4 +284,3 @@ public class DockStateTests : DockTest
 		Assert.AreEqual( "[a* | made*]", Layout_ );
 	}
 }
-#endif

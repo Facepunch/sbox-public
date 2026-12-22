@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Collections.Generic;
@@ -274,4 +273,3 @@ public class WidgetLayoutTests : WidgetTest
 		Assert.AreEqual( 1, widget.Resizes );
 	}
 }
-#endif

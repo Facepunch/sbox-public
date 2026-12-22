@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 
 namespace EditorTests.Widgets;
@@ -255,4 +254,3 @@ public class WidgetContainerTests : WidgetTest
 		Assert.AreEqual( bar.Maximum - bar.PageStep, bar.Value );
 	}
 }
-#endif

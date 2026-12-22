@@ -97,33 +97,13 @@ internal static class ManagedTools
 		FileSystem.Temporary = new LocalFileSystem( FileSystem.Root.GetFullPath( "/.source2" ) );
 	}
 
-	public static void InitQt()
-	{
-#if PANEL_WIDGETS
-		// Fonts were loaded for every panel by FontManager
-		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/core/tools/images" ) );
-		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/addons/tools/assets" ) );
-#else
-		// Qt needs real paths on disk, but which case those are spelled in is the filesystem's
-		// business, not ours - so ask it rather than gluing strings onto the working directory.
-		QDir.addSearchPath( "toolimages", FileSystem.Root.GetFullPath( "/core/tools/images" ) );
-		QDir.addSearchPath( "toolimages", FileSystem.Root.GetFullPath( "/addons/tools/assets" ) );
-
-		// Same for the fonts, which is what bit: this folder is really called Assets, so
-		// enumerating a spelled-out path found nothing and Qt never got a font.
-		const string fontFolder = "/core/fonts";
-
-		foreach ( var file in FileSystem.Root.FindFile( fontFolder, "*.ttf" ) )
-		{
-			QFontDatabase.addApplicationFont( FileSystem.Root.GetFullPath( $"{fontFolder}/{file}" ) );
-		}
-#endif
-	}
-
 	private static FileWatch stylesWatcher;
 
 	static void InitFinish()
 	{
+		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/core/tools/images" ) );
+		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/addons/tools/assets" ) );
+
 		stylesWatcher = FileSystem.Root.Watch( "/addons/tools/assets/styles/*" );
 		stylesWatcher.OnChangedFile += ( x ) => Application.ReloadStyles();
 
@@ -212,11 +192,6 @@ internal static class ManagedTools
 		}
 	}
 
-	internal static void GlobalMouseWheel( int x, int y, int modifiers )
-	{
-		HandleWheel( new Vector2( x, y ), QtHelpers.Translate( (QtKeyboardModifiers)modifiers ) );
-	}
-
 	/// <summary>
 	/// The wheel turned over any of the editor's windows: 120 a notch.
 	/// </summary>
@@ -227,13 +202,6 @@ internal static class ManagedTools
 
 		Application.accumulatedCursorDelta += new Vector2( (int)delta.x / 120, (int)delta.y / 120 );
 	}
-
-#if PANEL_WIDGETS
-	// Only Qt's own windows get here, and shortcuts come from the widgets' windows
-	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent ) => false;
-#else
-	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent ) => HandleKey( press, new KeyEvent( keyEvent ) );
-#endif
 
 	/// <summary>
 	/// A key went down or up in any of the editor's windows. Returns whether it was a shortcut.
@@ -288,20 +256,6 @@ internal static class ManagedTools
 		return false;
 	}
 
-	internal static bool GlobalShortcutPressed()
-	{
-		return !EditorShortcuts.AllowShortcuts || PlayWidgetInput.HasGameFocus;
-	}
-
-	internal static void OnToolCommand( string v )
-	{
-		var parts = v.SplitQuotesStrings();
-		if ( parts.Length == 0 )
-			return;
-
-		EditorEvent.Run( $"command {parts[0]}" );
-	}
-
 	internal static void StartSplashScreen()
 	{
 		// Panel UI is drawn before Bootstrap.Init gets to its normal material preload.
@@ -311,33 +265,26 @@ internal static class ManagedTools
 		HoldHeartbeat( true );
 		EditorSplashScreen.Pump();
 
-#if PANEL_WIDGETS
 		NestedLoop.Spin();
-#else
-		g_pToolFramework2.Spin();
-#endif
 	}
+
 	static int heartbeatHolds;
 
 	/// <summary>
-	/// The heartbeat timer (<see cref="OnQtHeartbeat"/>) runs only while something needs pumping from it: the splash
+	/// The heartbeat timer (<see cref="OnHeartbeat"/>) runs only while something needs pumping from it: the splash
 	/// screen, or a blocking call such as a drag (<see cref="BlockingLoopPumper"/>). Otherwise it would do nothing,
 	/// and each of its ticks costs the main thread a timer dispatch.
 	/// </summary>
 	internal static void HoldHeartbeat( bool hold )
 	{
 		heartbeatHolds = Math.Max( 0, heartbeatHolds + (hold ? 1 : -1) );
-#if PANEL_WIDGETS
 		Heartbeat.Set( heartbeatHolds > 0 );
-#else
-		Native.QApp.SetHeartbeat( heartbeatHolds > 0 );
-#endif
 	}
 
 	/// <summary>
-	/// Attempted to be called every 16ms, even when Qt or the system is blocking
+	/// Called while the system has the main thread in a loop of its own
 	/// </summary>
-	public static void OnQtHeartbeat()
+	public static void OnHeartbeat()
 	{
 		EditorSplashScreen.Pump();
 		BlockingLoopPumper.Pump();

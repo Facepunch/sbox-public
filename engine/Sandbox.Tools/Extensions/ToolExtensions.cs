@@ -22,7 +22,7 @@ public static partial class SandboxToolExtensions
 
 	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
-	/// won't be able to paint on it anymore with Qt's Paint stuff. 
+	/// won't be able to paint on it anymore with <see cref="Paint"/>.
 	/// </summary>
 	public static bool RenderToPixmap( this SceneCamera camera, Pixmap targetPixmap, bool async = false )
 		=> RenderToPixmap( camera, targetPixmap, default( ViewSetup ) );
@@ -57,7 +57,7 @@ public static partial class SandboxToolExtensions
 
 	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
-	/// won't be able to paint on it anymore with Qt's Paint stuff. 
+	/// won't be able to paint on it anymore with <see cref="Paint"/>.
 	/// </summary>
 	public static bool RenderToPixmap( this CameraComponent camera, Pixmap targetPixmap, bool async = false )
 	{
@@ -82,7 +82,7 @@ public static partial class SandboxToolExtensions
 
 	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
-	/// won't be able to paint on it anymore with Qt's Paint stuff. 
+	/// won't be able to paint on it anymore with <see cref="Paint"/>.
 	/// </summary>
 	public static bool RenderToPixmap( this Scene scene, Pixmap targetPixmap, bool async = false )
 	{
@@ -92,7 +92,7 @@ public static partial class SandboxToolExtensions
 
 	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
-	/// won't be able to paint on it anymore with Qt's Paint stuff. 
+	/// won't be able to paint on it anymore with <see cref="Paint"/>.
 	/// </summary>
 	public static unsafe bool RenderToVideo( this SceneCamera camera, VideoWriter videoWriter, TimeSpan? time = default )
 	{
@@ -113,7 +113,7 @@ public static partial class SandboxToolExtensions
 
 	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
-	/// won't be able to paint on it anymore with Qt's Paint stuff. 
+	/// won't be able to paint on it anymore with <see cref="Paint"/>.
 	/// </summary>
 	public static async Task<bool> RenderToVideoAsync( this SceneCamera camera, VideoWriter videoWriter, TimeSpan? time = default )
 	{

@@ -2,11 +2,6 @@
 
 	<!-- Engine-attached tests: loads the native engine DLLs (interop) but never boots the engine loop (see Assembly.cs). Needs FACEPUNCH_ENGINE. -->
 
-	<!-- As Sandbox.Tools is built, with its widgets on panels or Qt's: -p:PANEL_WIDGETS=true -->
-	<PropertyGroup Condition="'$(PANEL_WIDGETS)' == 'true'">
-		<DefineConstants>$(DefineConstants);PANEL_WIDGETS</DefineConstants>
-	</PropertyGroup>
-
 	<ItemGroup>
 		<Using Include="Microsoft.AspNetCore.Components" />
 		<Using Include="Microsoft.AspNetCore.Components.Rendering" />

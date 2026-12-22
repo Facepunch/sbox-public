@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Collections.Generic;
@@ -811,4 +810,3 @@ public class GraphicsViewTests : WidgetTest
 		}
 	}
 }
-#endif

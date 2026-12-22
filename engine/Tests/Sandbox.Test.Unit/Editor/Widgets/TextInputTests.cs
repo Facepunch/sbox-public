@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Linq;
@@ -243,4 +242,3 @@ public class TextInputTests : ControlTest
 	[DataRow( "<a href='x'>y</a>", true )]
 	public void MarkupIsRecognized( string text, bool markup ) => Assert.AreEqual( markup, TextMarkup.IsMarkup( text ) );
 }
-#endif

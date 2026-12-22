@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.IO;
@@ -76,4 +75,3 @@ public class WidgetPlatformTests : WidgetTest
 		Assert.IsNull( WindowsDesktop.GetFileIcon( Path.Combine( Path.GetTempPath(), "nothing here.txt" ), 48, 48 ) );
 	}
 }
-#endif

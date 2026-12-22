@@ -1,4 +1,3 @@
-#if PANEL_WIDGETS
 using Editor;
 using System;
 using System.Linq;
@@ -76,4 +75,3 @@ public abstract class DockTest : WidgetTest
 		if ( release ) Release( window, toScreen - window.Position );
 	}
 }
-#endif
