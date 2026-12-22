@@ -144,7 +144,12 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 		var lead = skybox ? null : view.CascadesFor;
 		mapper.HasLead = LeadCascades && lead is not null && lead != view && !lead.Reflection && !lead.Orthographic;
 		mapper.Lead = mapper.HasLead ? InfoOf( lead, false ) : default;
-		if ( mapper.HasLead ) mapper.Lead.Root = lead;
+		if ( mapper.HasLead )
+		{
+			mapper.Lead.Root = lead;
+			mapper.Lead.Camera = lead.CopyOf ?? lead;
+		}
+
 		mapper.InitForView( system.HostFrame );
 
 		PrepareSun( world.Lighting, enabled || skybox );

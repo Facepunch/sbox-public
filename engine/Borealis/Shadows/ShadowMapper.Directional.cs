@@ -117,6 +117,16 @@ internal partial class ShadowMapper
 		=> a.SubWorlds == b.SubWorlds && SameTags( a.RenderTags ?? [], b.RenderTags ?? [] ) && SameTags( a.ExcludeTags ?? [], b.ExcludeTags ?? [] );
 
 	/// <summary>
+	/// Whether <paramref name="view"/> can shade with the cascades of the lead drawn after it, which must have its casters: a
+	/// UI-only tag filter would otherwise remove the world camera's shadows. A reflection leaves out the surface it mirrors in
+	/// and the debug sub-worlds, whose shadows it can still take.
+	/// </summary>
+	static bool TakesLeadCasters( in ShadowViewInfo view, in ShadowViewInfo lead )
+		=> view.RootState.Capture == lead.RootState.Capture && (view.IsReflection
+			? (view.SubWorlds & ~lead.SubWorlds) == 0 && SameTags( view.RenderTags ?? [], lead.RenderTags ?? [] )
+			: SameCasters( view, lead ));
+
+	/// <summary>
 	/// Whether a view clipped by a plane (a refraction, <see cref="ShadowViewInfo.SharesCascades"/>) sees within
 	/// <paramref name="fit"/>'s frustum: the same camera, field of view and aspect, so the same sides, its clip plane only
 	/// cutting in. Cascades that left out casters whose shadows miss <paramref name="fit"/>'s pixels shade its pixels too.
@@ -148,6 +158,18 @@ internal partial class ShadowMapper
 	/// only to the view they were fit to (<c>-all-cascade-casters</c> turns it off).
 	/// </summary>
 	internal static bool CullsByReceivers { get; set; } = !Array.Exists( Environment.GetCommandLineArgs(), a => a.Equals( "-all-cascade-casters", StringComparison.OrdinalIgnoreCase ) );
+
+	/// <summary>
+	/// How far towards the sun from its receivers a caster still counts, in world units: a cliff or tower far over the camera.
+	/// The maps are reverse-Z float depth, so receivers, far from the sun's side, keep their precision.
+	/// </summary>
+	const float CasterDistance = 131072f;
+
+	/// <summary>
+	/// The depth range <c>Light.ShadowBias</c> is a fraction of, past the map's width: a map's bias stays the same distance in
+	/// the world whatever range it's drawn with.
+	/// </summary>
+	const float BiasDepthRange = 4096f;
 
 	/// <summary>
 	/// How far past the frustum and spheres, in the cascade's texels, a caster's shadow still counts: the filter's reach and
@@ -374,12 +396,10 @@ internal partial class ShadowMapper
 
 			Vector3 sphereCenter = ViewToWorld( splitFrustumCenter, view );
 
-			// Include off-screen casters between the light and the bounding sphere.
-			const float casterExtension = 4096f;
-
 			Vector3 lightForward = rotation.Forward;
 
-			Vector3 cascadeOrigin = sphereCenter - lightForward * (frustumRadius + casterExtension);
+			// Include off-screen casters between the light and the bounding sphere.
+			Vector3 cascadeOrigin = sphereCenter - lightForward * (frustumRadius + CasterDistance);
 
 			cascadeOrigin = SnapToTexel( cascadeOrigin, rotation.Right, rotation.Up, lightForward, frustumRadius, shadowmapSize );
 
@@ -388,7 +408,7 @@ internal partial class ShadowMapper
 				Origin = cascadeOrigin,
 				Angles = rotation.Angles(),
 				Near = 0f,
-				Far = frustumRadius * 2f + casterExtension,
+				Far = frustumRadius * 2f + CasterDistance,
 				Width = frustumRadius * 2f,
 				Height = frustumRadius * 2f,
 				SphereCenter = sphereCenter,
@@ -398,6 +418,12 @@ internal partial class ShadowMapper
 
 		return count;
 	}
+
+	/// <summary>
+	/// <paramref name="bias"/>, a fraction of <see cref="BiasDepthRange"/> past the <paramref name="first"/> map's width, in the
+	/// depth range of <paramref name="map"/>.
+	/// </summary>
+	static float DepthBias( float bias, in Cascade first, in Cascade map ) => bias * (first.Width + BiasDepthRange) / map.Far;
 
 	static Vector3 ViewToWorld( Vector3 position, in ShadowViewInfo view )
 		=> (Vector3)System.Numerics.Vector3.TransformNormal( position, view.ViewToWorldRotation ) + view.CameraPosition;
@@ -448,8 +474,8 @@ internal partial class ShadowMapper
 		var staticFilter = light.Baked ? StaticFilter.NoStatic : StaticFilter.Any;
 
 		GPUDirectionalLight gpuShadowData = new();
-		// Skyboxes and reflections without shadows still receive the directional lighting set by DoDirectionalLight.
-		if ( View.IsSkybox || View.NoShadows )
+		// Skyboxes still receive the directional lighting set by DoDirectionalLight.
+		if ( View.IsSkybox )
 			return;
 
 		// The cascades face the way the light travels
@@ -457,16 +483,18 @@ internal partial class ShadowMapper
 		Span<Cascade> cascades = stackalloc Cascade[numCascades];
 
 		// Fit to the lead view drawn after this one when there is one, as a later view takes another's: when this one is no
-		// bigger and within the lead's outer cascade. The lead must keep the same casters: a UI-only tag filter would
-		// otherwise remove the world camera's shadows. Else fit to this view.
+		// bigger and within the lead's outer cascade. Else fit to this view.
 		var leading = false;
-		if ( HasLead && !View.IsReflection && View.ViewportSize.x * View.ViewportSize.y <= Lead.ViewportSize.x * Lead.ViewportSize.y
-			&& SameCasters( View, Lead ) && View.RootState.Capture == Lead.RootState.Capture )
+		if ( HasLead && View.ViewportSize.x * View.ViewportSize.y <= Lead.ViewportSize.x * Lead.ViewportSize.y && TakesLeadCasters( View, Lead ) )
 		{
 			var leadCount = GetCascades( cascades, Lead, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize, out _ );
 			var outer = leadCount > 0 ? cascades[leadCount - 1].SphereRadius : 0f;
 			leading = View.CameraPosition.DistanceSquared( Lead.CameraPosition ) <= outer * outer;
 		}
+
+		// A mirrored camera's own cascades are no use to any other view, so it draws them only when asked to
+		if ( View.NoShadows && !leading )
+			return;
 
 		ref readonly var fit = ref leading ? ref Lead : ref View;
 
@@ -476,8 +504,7 @@ internal partial class ShadowMapper
 		float viewportArea = fit.ViewportSize.x * fit.ViewportSize.y;
 		var cameraPosition = fit.CameraPosition;
 
-		// A reflection's mirrored camera neither reuses another view's cascades nor shares its own. Cascades drawn for a lead
-		// go only to that view
+		// Cascades fit to a mirrored camera are neither another view's nor shared. Cascades drawn for a lead go only to that view
 		if ( !fit.IsReflection && cache.LastCascades.Frame == FrameCount && cache.LastCascades.Light == light.Key && viewportArea <= cache.LastCascades.ViewportArea
 			&& !(cache.LastCascades.Mapper is { InFlight: true } drawing && drawing != this)
 			&& cache.LastCascades.StaticFilter == staticFilter
@@ -566,7 +593,7 @@ internal partial class ShadowMapper
 			gpuShadowData.WorldToShadowMatrices[i] = viewProjection * texScaleBiasMat.Transpose();
 			gpuShadowData.ShadowMapIndex[i] = 0; // filled in by ResolveTextureIndices
 			CascadeShadowMaps[i] = rt;
-			if ( !View.IsReflection ) cache.LastCascadeMaps[i] = rt;
+			if ( !fit.IsReflection ) cache.LastCascadeMaps[i] = rt;
 
 			// Bound the world-space kernel scaling without clamping away the hardness control.
 			gpuShadowData.CascadeHardness[i] = i == 0 ? baseHardness
@@ -581,8 +608,8 @@ internal partial class ShadowMapper
 			gpuShadowData.CascadeSpheres[i] = new Vector4( cascade.SphereCenter, selectionRadius * selectionRadius );
 
 			// Keep world-space depth bias proportional to texel size across cascades.
-			float biasScale = (cascade.Width * cascades[0].Far) / (cascades[0].Width * cascade.Far);
-			gpuShadowData.ShadowBias[i] = light.Bias * biasScale;
+			float biasScale = cascade.Width / cascades[0].Width;
+			gpuShadowData.ShadowBias[i] = DepthBias( light.Bias * biasScale, cascades[0], cascade );
 		}
 
 		// Fit after drawing the far cascade. Each fit reuses the scratch list of dirty regions.
