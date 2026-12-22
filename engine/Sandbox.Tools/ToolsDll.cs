@@ -343,6 +343,13 @@ internal class ToolsDll : IToolsDll
 		// close progress windows if compile has finished
 		CompileStatus.CloseProgress();
 
+		// Only a game scene's tick starts a frame for Task.Frame(), and none ticks while the editor isn't playing,
+		// so start it here or anything awaiting the next frame in the editor waits until play mode.
+		if ( !Game.IsPlaying )
+		{
+			Sandbox.Tasks.SyncContext.FrameStage.Update.Trigger();
+		}
+
 		// Make sure we agree about Time.Now during editor events while in play mode
 		if ( Game.IsPlaying && Game.ActiveScene is { } scene )
 		{
