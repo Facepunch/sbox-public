@@ -52,7 +52,7 @@ Times are wall time including waits; take a second capture if the first ran cold
 
 ## Editor toolsets
 
-These ship with the editor (the built-in `tools` addon and Hammer) and are present in any editor
+These ship with the editor (the built-in `tools` addon) and are present in any editor
 session. Games only have the entry points above, the `perf` tools, and whatever their own code
 registers.
 
@@ -113,18 +113,6 @@ Use `shadergraph_create_material` for saved surface and sky graphs.
 
 **`log`** — `log_info`, `log_warning`, `log_error` (write to the editor console).
 
-**`hammer`** — the map editor. Maps (`.vmap`) are not scenes; these tools work on the map open in
-Hammer and identify nodes by integer id. `hammer_status`, `hammer_open_map`, `hammer_save`,
-`hammer_find_nodes`, `hammer_get_node`, `hammer_set_node`, `hammer_select`, `hammer_get_selection`,
-`hammer_create_entity`, `hammer_create_entities`, `hammer_entity_classes`,
-`hammer_create_game_object`, `hammer_set_components`, `hammer_create_primitive`,
-`hammer_list_primitives`, `hammer_create_mesh`, `hammer_mesh_faces`, `hammer_mesh_stats`,
-`hammer_set_face_material`, `hammer_assign_asset`, `hammer_replace_material`, `hammer_move_nodes`,
-`hammer_duplicate_nodes`, `hammer_delete_nodes`, `hammer_trace`, `hammer_focus_nodes`,
-`hammer_set_camera`, `hammer_views`, `hammer_screenshot`, `hammer_run_command`,
-`hammer_list_commands`, `hammer_build_map`, `hammer_build_status`, `hammer_compiled_map_stats`,
-`hammer_undo`, `hammer_redo`, and optimisation helpers.
-
 ## Publishing
 
 `publishing_preview` builds the same asset preview as Project Settings > Publishing, optionally
@@ -149,7 +137,7 @@ For the full review workflow read `sbox-cli --skill sbox-publishing`.
 `set_component` validates everything before applying anything, and both are undoable.
 
 **Look at it.** `editor_camera_screenshot` (after `set_editor_camera`), `camera_screenshot` in play
-mode, `ui_screenshot`, `hammer_screenshot` and `asset_thumbnail` return images. `sbox-cli --call`
+mode, `ui_screenshot` and `asset_thumbnail` return images. `sbox-cli --call`
 saves them to files and prints the paths so you can view them.
 
 **Batch cheap reads.** `call_tools` runs several calls in one round trip:

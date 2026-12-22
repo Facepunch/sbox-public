@@ -321,7 +321,6 @@ file static class ProjectExtensions
 			project.PackageReferences.Add( "actiongraph" );
 			project.PackageReferences.Add( "shadergraph" );
 			project.PackageReferences.Add( "moviemaker" );
-			project.PackageReferences.Add( "hammer" );
 		}
 
 		/// <summary>

@@ -30,6 +30,8 @@ internal static class MapMenu
 		e.Menu.AddOption( "Convert to Scene...", "account_tree", action: () => ConvertToScene( entry.Asset ) );
 	}
 
+	/// <summary>Maps have no editor of their own: opening one converts it to a scene.</summary>
+	[Event( "open.map" )]
 	static async void ConvertToScene( Asset source )
 	{
 		var assets = Project.Current.GetAssetsPath();

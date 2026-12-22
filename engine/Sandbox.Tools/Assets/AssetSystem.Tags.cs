@@ -18,9 +18,9 @@ public static class AssetTagSystem
 		RegisterAssetTag( "@nosource", "No Source", "Compiled assets that are missing sources.", "toolimages:assetbrowser/asset_badges/asset_with_no_content.png", x => { return x.HasCompiledFile && !x.HasSourceFile; } );
 		RegisterAssetTag( "@published", "Published", $"Assets that have been enabled for publishing to {Global.BackendTitle}.", "toolimages:assetbrowser/copy_list_to_clipboard.png", x => { return x.GetPublishSettings( false )?.Enabled ?? false; } );
 
-		RegisterAssetTag( "@vmat_decal", "Decal Material", "Decal materials, useful in Hammer.", "toolimages:assetbrowser/asset_badges/vmat_decal.png", x => x.FindIntEditInfo( "decal" ) == 1 );
-		RegisterAssetTag( "@vmat_overlay", "Overlay Material", "Overlay materials, useful in Hammer.", "toolimages:common/image_sm_bw.png", x => x.FindIntEditInfo( "overlay" ) == 1 );
-		RegisterAssetTag( "@vmat_blend", "Blend Material", "Materials that use multi-layer blending, useful in Hammer.", "toolimages:assetbrowser/asset_badges/vmat_blend.png", x => x.FindIntEditInfo( "blendable" ) == 1 );
+		RegisterAssetTag( "@vmat_decal", "Decal Material", "Decal materials for maps.", "toolimages:assetbrowser/asset_badges/vmat_decal.png", x => x.FindIntEditInfo( "decal" ) == 1 );
+		RegisterAssetTag( "@vmat_overlay", "Overlay Material", "Overlay materials for maps.", "toolimages:common/image_sm_bw.png", x => x.FindIntEditInfo( "overlay" ) == 1 );
+		RegisterAssetTag( "@vmat_blend", "Blend Material", "Materials that use multi-layer blending.", "toolimages:assetbrowser/asset_badges/vmat_blend.png", x => x.FindIntEditInfo( "blendable" ) == 1 );
 		RegisterAssetTag( "@vmat_translucent", "Translucent Material", "Translucent materials (alpha-blended).", "toolimages:assetbrowser/asset_badges/vmat_translucent.png", x => x.FindIntEditInfo( "translucent" ) == 1 );
 		RegisterAssetTag( "@vmat_alphatest", "Alpha-Tested", "Partially transparent materials (alpha-tested, 1 bit alpha).", "toolimages:assetbrowser/asset_badges/vmat_alphatest.png", x => x.FindIntEditInfo( "alphatest" ) == 1 );
 		RegisterAssetTag( "@vmat_tools_nodraw", "Tool Material", "Tools-only materials that will not appear in-game.", "toolimages:assetbrowser/asset_badges/vmat_tools_nodraw.png", x => x.FindIntEditInfo( "mapbuilder.nodraw" ) == 1 );

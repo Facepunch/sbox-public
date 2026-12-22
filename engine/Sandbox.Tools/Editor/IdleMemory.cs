@@ -1,5 +1,4 @@
 using System;
-using Editor.MapEditor;
 using Borealis.Slang.Native;
 
 namespace Editor;
@@ -35,8 +34,7 @@ internal static class IdleMemory
 		{
 			if ( Game.IsPlaying || LoadingScreen.IsVisible ) return true;
 			if ( Project.CompileGroup is { } group && (group.IsBuilding || group.NeedsBuild) ) return true;
-			if ( EditorContentBuild.IsBuilding || GameSlangShaders.IsCompiling || SlangWorkers.Busy ) return true;
-			return Hammer.Open && Hammer.IsBuildingMap;
+			return EditorContentBuild.IsBuilding || GameSlangShaders.IsCompiling || SlangWorkers.Busy;
 		}
 	}
 

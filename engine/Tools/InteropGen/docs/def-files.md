@@ -57,8 +57,8 @@ include "common/*"      // same folders engine.def includes
 types - but they are **not re-emitted**: their wrappers already exist in the inherited def's
 assembly, and they're excluded from this def's export tables and struct size checks.
 
-`skipall` is the stronger form used when a def chain gets deep (e.g. `tools.hammer.def` inherits
-`engine.def`, `tools.def` and `tools.assetsystem.def`):
+`skipall` is the stronger form used when a def chain gets deep (e.g. `tools.modeldoc.def` inherits
+`engine.def` and `tools.def`):
 
 ```
 inherit "tools.def"

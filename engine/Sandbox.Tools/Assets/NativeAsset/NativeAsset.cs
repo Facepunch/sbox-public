@@ -123,7 +123,7 @@ internal class NativeAsset : Asset
 	/// Try to open this asset in a supported editor.
 	/// You can specify nativeEditor to open in a specific editor.
 	/// </summary>
-	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_editor, hammer, pet..)</param>
+	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_service)</param>
 	public override void OpenInEditor( string nativeEditor = null )
 	{
 		if ( AssetType == AssetType.Material )
@@ -135,6 +135,12 @@ internal class NativeAsset : Asset
 		if ( AssetType == AssetType.Shader )
 		{
 			EditorEvent.Run( "open.shader", AbsolutePath );
+			return;
+		}
+
+		if ( AssetType == AssetType.MapFile )
+		{
+			EditorEvent.Run( "open.map", this );
 			return;
 		}
 

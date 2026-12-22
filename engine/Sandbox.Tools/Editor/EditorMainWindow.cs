@@ -506,16 +506,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 	{
 		AppsMenu?.Clear();
 
-		foreach ( var tool in EngineTools.All )
-		{
-			var option = AppsMenu.AddOption( tool.Name, tool.Icon, () => EngineTools.ShowTool( tool ) );
-			option.Enabled = EngineTools.IsAvailable( tool.Library );
-			option.StatusTip = tool.Description;
-			option.ToolTip = $"{tool.Name} - {tool.Description}";
-		}
-
-		AppsMenu.AddSeparator();
-
 		foreach ( var tool in EditorTypeLibrary.GetAttributes<EditorAppAttribute>().OrderBy( x => x.Title ) )
 		{
 			var option = AppsMenu.AddOption( tool.Title, tool.Icon, () => tool.Open() );

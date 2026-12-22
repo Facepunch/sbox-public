@@ -1,4 +1,3 @@
-using Editor.MapDoc;
 using Sandbox.Internal;
 using System;
 using System.IO;
@@ -11,7 +10,7 @@ internal static partial class MapSceneImporter
 {
 	public sealed record ImportResult( SceneFile Scene, IReadOnlyList<string> Prefabs, IReadOnlyList<string> Warnings );
 
-	/// <summary>Converts the open document if present, otherwise reads the VMAP source from its project or mounted content.</summary>
+	/// <summary>Reads the VMAP source from its project or mounted content and converts it.</summary>
 	public static async Task<ImportResult> ImportAsync( Asset source, string scenePath )
 	{
 		ArgumentNullException.ThrowIfNull( source );
@@ -19,7 +18,7 @@ internal static partial class MapSceneImporter
 		ThreadSafe.AssertIsMainThread();
 		var path = SourcePath( source );
 		if ( string.IsNullOrEmpty( path ) || !Path.IsPathFullyQualified( path ) || !path.EndsWith( ".vmap", StringComparison.OrdinalIgnoreCase ) ||
-			(!File.Exists( path ) && !FindOpenDocument( path ).IsValid()) )
+			!File.Exists( path ) )
 		{
 			path = Path.ChangeExtension( source.RelativePath, ".vmap" );
 			if ( string.IsNullOrEmpty( path ) || !FileSystem.Content.FileExists( path ) )
@@ -28,27 +27,13 @@ internal static partial class MapSceneImporter
 
 		scenePath = ValidateScenePath( scenePath );
 		var reader = await PrepareReader( path, source );
-		return Import( path, FindOpenDocument( path ), scenePath, reader );
+		return Import( path, scenePath, reader );
 	}
-
-	static MapDocument FindOpenDocument( string path ) =>
-		Hammer.Open && Path.IsPathFullyQualified( path ) ? Hammer.App.FindMapDoc( path ) : null;
 
 	static string SourcePath( Asset asset )
 	{
 		if ( !string.IsNullOrEmpty( asset.AbsoluteSourcePath ) ) return asset.AbsoluteSourcePath;
 		return string.IsNullOrEmpty( asset.AbsolutePath ) ? asset.Path : asset.AbsolutePath;
-	}
-
-	/// <summary>Loads the map's declared dependencies before converting the open document.</summary>
-	public static async Task<ImportResult> ImportAsync( MapDocument document, string scenePath )
-	{
-		ThreadSafe.AssertIsMainThread();
-		if ( !document.IsValid() ) throw new ArgumentException( "The map document is not loaded.", nameof( document ) );
-		scenePath = ValidateScenePath( scenePath );
-		var reader = await PrepareReader( document.PathName, AssetSystem.FindByPath( document.PathName ) );
-		if ( !document.IsValid() ) throw new ArgumentException( "The map document is not loaded.", nameof( document ) );
-		return Import( Path.GetFullPath( document.PathName ), document, scenePath, reader );
 	}
 
 	static async Task<VmapReader> PrepareReader( string path, Asset source )
@@ -83,9 +68,9 @@ internal static partial class MapSceneImporter
 		return scenePath;
 	}
 
-	static ImportResult Import( string filename, MapDocument document, string scenePath, VmapReader reader )
+	static ImportResult Import( string filename, string scenePath, VmapReader reader )
 	{
-		var world = reader.ReadWorld( filename, document );
+		var world = reader.ReadWorld( filename );
 		using var conversion = new Conversion( Path.GetFullPath( Project.Current.GetAssetsPath() ), scenePath );
 		var scene = conversion.CreateScene();
 		using ( scene.Push() )

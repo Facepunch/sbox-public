@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using Editor.MapDoc;
 using System.Text.Json.Nodes;
 
 namespace Editor.MapEditor;
@@ -136,10 +135,9 @@ static partial class MapSceneImporter
 
 				// The asset index can point to a built-in VMAP with the same name as a project prefab.
 				// Follow the file the geometry reader uses, including its own nested references.
-				var document = FindOpenDocument( path );
-				var children = indexed && !document.IsValid() && asset is NativeAsset native && native.native.IsSourceUnchangedSinceCompile()
+				var children = indexed && asset is NativeAsset native && native.native.IsSourceUnchangedSinceCompile()
 					? asset.GetReferences( false ).Where( child => child?.AssetType?.FileExtension == "vmap" ).Select( child => child.Path )
-					: SourceMapReferences( ReadMapFile( path, document, retainForConversion: true ) ).Distinct( StringComparer.OrdinalIgnoreCase );
+					: SourceMapReferences( ReadMapFile( path, retainForConversion: true ) ).Distinct( StringComparer.OrdinalIgnoreCase );
 				foreach ( var child in children )
 					if ( ReferencePath( path, child ) is { } resolved )
 						pending.Push( (resolved, AssetSystem.FindByPath( child )) );
@@ -172,15 +170,8 @@ static partial class MapSceneImporter
 			}
 		}
 
-		unsafe Element[] ReadMapFile( string path, MapDocument document, bool retainForConversion = false )
+		Element[] ReadMapFile( string path, bool retainForConversion = false )
 		{
-			if ( document.IsValid() )
-			{
-				using var buffer = CUtlBuffer.Create();
-				if ( !document.native.SerializeVmap( buffer ) ) throw new InvalidDataException( $"Could not snapshot open VMAP '{path}'." );
-				using var snapshot = new UnmanagedMemoryStream( (byte*)buffer.Base(), buffer.TellMaxPut() );
-				return BinaryVmap.Read( snapshot, path );
-			}
 			bool physical = Path.IsPathFullyQualified( path );
 			if ( physical ) path = Path.GetFullPath( path );
 			if ( dependencyFiles.Remove( path, out var cached ) ) return cached;
@@ -215,20 +206,20 @@ static partial class MapSceneImporter
 		{
 			var path = ReferencePath( filename, asset );
 			if ( path is null ) return null;
-			return ReadWorld( path, FindOpenDocument( path ), asPrefab );
+			return ReadWorld( path, asPrefab );
 		}
 
 		Func<string, SourceNode> SkyboxResolver( string filename ) =>
 			asset => ReadReferencedMap( filename, asset, false );
 
-		public SourceNode ReadWorld( string filename, MapDocument document = null, bool insidePrefab = false )
+		public SourceNode ReadWorld( string filename, bool insidePrefab = false )
 		{
 			if ( Path.IsPathFullyQualified( filename ) ) filename = Path.GetFullPath( filename );
 			var cache = insidePrefab ? prefabWorlds : worlds;
 			if ( cache.TryGetValue( filename, out var existing ) )
 				return existing ?? throw new InvalidDataException( $"Recursive VMAP reference to '{filename}'." );
 			cache.Add( filename, null );
-			var file = ReadMapFile( filename, document );
+			var file = ReadMapFile( filename );
 			if ( file.Length == 0 ) throw new InvalidDataException( $"Empty VMAP '{filename}'." );
 			SourceNode ReadReference( string asset ) => ReadReferencedMap( filename, asset, true );
 

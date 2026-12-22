@@ -1,18 +1,11 @@
 ﻿namespace Editor
 {
 
+	/// <summary>
+	/// Which native tool libraries loaded. A missing one only disables what needs it.
+	/// </summary>
 	internal static class EngineTools
 	{
-		public record ToolDescription( string Name, string Description, string Library, string Icon );
-
-		/// <summary>
-		/// All native tools registered on this machine, including unavailable tools.
-		/// </summary>
-		internal static IReadOnlyList<ToolDescription> All { get; } = new List<ToolDescription>
-		{
-			new ToolDescription( "Hammer",                  "For editing maps",                 "hammer",               "handyman" ),
-		}.AsReadOnly();
-
 		static readonly HashSet<string> UnavailableTools = new( System.StringComparer.OrdinalIgnoreCase );
 
 		internal static void SetAvailable( string library )
@@ -37,10 +30,7 @@
 				return true;
 			}
 
-			var tool = All.FirstOrDefault( x => x.Library.Equals( library, System.StringComparison.OrdinalIgnoreCase ) );
-			EditorUtility.DisplayDialog(
-				$"{tool?.Name ?? "Editor"} Unavailable",
-				GetUnavailableMessage() );
+			EditorUtility.DisplayDialog( "Editor Unavailable", GetUnavailableMessage() );
 			return false;
 		}
 
@@ -52,16 +42,6 @@
 			}
 
 			return "The native editor library couldn't be loaded.";
-		}
-
-		internal static void ShowTool( ToolDescription tool )
-		{
-			if ( !EnsureAvailable( tool.Library ) )
-			{
-				return;
-			}
-
-			Native.ToolGlue.ShowTool( $"tools/{tool.Library}.dll" );
 		}
 	}
 }

@@ -426,7 +426,6 @@ public class AppSystem
 		// No-ops if editor isn't loaded
 		Managed.SourceTools.NativeInterop.Free();
 		Managed.SourceAssetSytem.NativeInterop.Free();
-		Managed.SourceHammer.NativeInterop.Free();
 		Managed.SourceModelDoc.NativeInterop.Free();
 		Managed.SourceAnimgraph.NativeInterop.Free();
 

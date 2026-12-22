@@ -304,7 +304,7 @@ internal class ToolsDll : IToolsDll
 		if ( context == "game" && package.Package is not LocalPackage { TypeName: "addon" or "mount" } ) return;
 
 		// only load if a tools context
-		if ( context != "tools" && context != "hammer" && package.Package is not LocalPackage ) return;
+		if ( context != "tools" && package.Package is not LocalPackage ) return;
 
 		// The menu addon should never leak into other projects, its loading is handled in MenuDll.
 		if ( package.Package is LocalPackage { Project.Config.Ident: "menu" } && Project.Current?.Config?.Ident != "menu" ) return;
@@ -380,7 +380,7 @@ internal class ToolsDll : IToolsDll
 	/// <summary>
 	/// Registers exclusive Sandbox.Tools <see cref="Sandbox.IHandle"/> types
 	/// </summary>
-	public int RegisterHandle( IntPtr ptr, uint type ) => HandleTypes.RegisterHandle( ptr, type );
+	public int RegisterHandle( IntPtr ptr, uint type ) => -1;
 
 	public object InspectedObject
 	{

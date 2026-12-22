@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace Facepunch.InteropGen;
 
@@ -24,6 +26,33 @@ internal static class FileWriter
 		Log.WriteLine( $"Writing File {file}" );
 
 		WriteIfChanged( fullname, mainContent );
+	}
+
+	/// <summary>
+	/// Delete managed bindings beside <paramref name="outputs"/> that no definition writes any more. Projects
+	/// compile every .cs file in their folder, so bindings left by a removed definition would break the build.
+	/// </summary>
+	public static void CleanRemovedDefinitions( IReadOnlyCollection<string> outputs )
+	{
+		foreach ( string folder in outputs.Select( Path.GetDirectoryName ).Distinct( StringComparer.OrdinalIgnoreCase ) )
+		{
+			foreach ( string file in Directory.EnumerateFiles( folder, "Interop.*.cs" ) )
+			{
+				if ( outputs.Any( output => IsOutputOrSubFile( file, output ) ) )
+				{
+					continue;
+				}
+
+				Log.WriteLine( $"Removing {file}" );
+				File.Delete( file );
+			}
+		}
+	}
+
+	private static bool IsOutputOrSubFile( string file, string output )
+	{
+		return string.Equals( file, output, StringComparison.OrdinalIgnoreCase )
+			|| file.StartsWith( Path.ChangeExtension( output, null ) + ".", StringComparison.OrdinalIgnoreCase );
 	}
 
 	private static void WriteIfChanged( string filename, string text )

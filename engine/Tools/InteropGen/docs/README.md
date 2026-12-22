@@ -25,6 +25,7 @@ build regenerates it, and files whose content didn't change are left untouched.
 The build (`Tools/SboxBuild`) calls `Facepunch.InteropGen.Program.ProcessManifest( "engine" )` from
 the repo root. That reads `engine/manifest.def` - a plain list of `.def` files - and processes each
 listed def in parallel. Files whose content didn't change are not rewritten.
+Managed bindings left by a def that's no longer listed are deleted.
 
 ## Project layout
 

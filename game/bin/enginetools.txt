@@ -3,16 +3,6 @@
 	m_EngineTools = 
 	[
 		{
-			m_Name = "hammer"
-			m_FriendlyName = "Hammer (Map Editor)"
-			m_Library = "tools/hammer.dll"
-			m_ToolIcon = "toolimages:hammer/appicon.ico"
-			m_SecondaryAssetTypes = 
-			[
-				"map_asset",
-			]
-		},
-		{
 			m_Name = "met"
 			m_FriendlyName = "Material Editor"
 			m_Library = "tools/met.dll"
