@@ -152,7 +152,7 @@ public partial class Scene : GameObject
 	internal double _nextNetworkUpdate;
 
 	/// <summary>
-	/// Return the session due to send a client tick and snapshots this frame, or null between updates.
+	/// Return the session due to send a client tick and snapshots this frame, or null between updates and in a nested tick.
 	/// Retire destroyed pending objects even when no network system is active.
 	/// </summary>
 	internal SceneNetworkSystem SceneNetworkUpdate()
@@ -164,7 +164,8 @@ public partial class Scene : GameObject
 		_networkMapInstanceCache.Clear();
 		GetAll( _networkMapInstanceCache );
 
-		if ( SceneNetworkSystem.Instance is not { } system )
+		// In a nested tick our camera isn't the player's view, and nobody has our objects
+		if ( SceneNetworkSystem.Instance is not { } system || _isNestedTick )
 		{
 			_dirtyNetworkObjects.RemoveAll( static obj => !obj.IsValid );
 			_awakeNetworkObjects.RemoveAll( static obj => !obj.IsValid );

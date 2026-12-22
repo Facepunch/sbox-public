@@ -164,7 +164,7 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 		CancelTaskSource();
 
 		enabledTokenSource = TaskSource.CreateLinkedTokenSource();
-		Task = TaskSource.Create( enabledTokenSource.Token );
+		Task = new TaskSource( enabledTokenSource.Token, Scene );
 	}
 
 	/// <summary>
@@ -175,7 +175,9 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 		enabledTokenSource?.Cancel();
 		enabledTokenSource?.Dispose();
 		enabledTokenSource = null;
-		Task.Expire();
+
+		// Not just expired: it refers to the scene, which a destroyed object mustn't keep alive
+		Task = TaskSource.Cancelled;
 	}
 
 	GameObject _parent;

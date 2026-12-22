@@ -117,12 +117,21 @@ public class Skybox3D : Component, Component.ExecuteInEditor
 	protected override void OnUpdate()
 	{
 		if ( !skyboxScene.IsValid() ) return;
-		using ( skyboxScene.PushScope() )
+
+		// Read before pushing the skybox's scope, where these are its own from last time
+		var now = Time.Now;
+		var delta = Time.Delta;
+
+		if ( skyboxScene.IsEditor )
 		{
-			if ( skyboxScene.IsEditor )
-				skyboxScene.EditorTick( Time.Now, Time.Delta );
-			else
-				skyboxScene.GameTick( Time.Delta );
+			using ( skyboxScene.PushScope() )
+			{
+				skyboxScene.EditorTick( now, delta );
+			}
+		}
+		else
+		{
+			skyboxScene.NestedTick( delta );
 		}
 	}
 

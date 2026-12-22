@@ -14,6 +14,7 @@ internal static class EngineCommonServices
 		TaskServices.Current = static () => GlobalContext.Current;
 		TaskServices.SetCurrent = static context => GlobalContext.Current = (GlobalContext)context;
 		TaskServices.Source = static () => GlobalContext.Current.TaskSource;
+		TaskServices.Frames = static () => Game.ActiveScene;
 		TaskServices.CancellationSource = static () => GlobalContext.Current.CancellationTokenSource;
 		TaskServices.Pump = static () => { SteamNative.Runtime.RunCallbacks(); EngineLoop.RunAsyncTasks(); };
 		TaskServices.Spin = static () => IToolsDll.Current?.Spin();

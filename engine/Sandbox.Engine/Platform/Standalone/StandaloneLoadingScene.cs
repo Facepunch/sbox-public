@@ -47,10 +47,7 @@ internal static class StandaloneLoadingScene
 		if ( scene is null && !Open() )
 			return;
 
-		using ( scene.PushScope() )
-		{
-			scene.GameTick( RealTime.Delta );
-		}
+		scene.NestedTick( RealTime.Delta );
 	}
 
 	/// <summary>
