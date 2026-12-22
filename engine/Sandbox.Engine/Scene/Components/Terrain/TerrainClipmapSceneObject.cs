@@ -10,6 +10,8 @@ namespace Sandbox;
 /// </summary>
 internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 {
+	public bool InProbeVolume;
+
 	// A queued normal bake, run on the render thread before we draw so every pass this frame samples fresh data
 	public void QueueBake( CommandList bake )
 	{
@@ -368,6 +370,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		}
 
 		Attributes.MergeTo( Graphics.Attributes );
+		if ( !shadow && InProbeVolume ) Graphics.SetupLighting( this );
 		Graphics.Attributes.Set( "TerrainCameraLocal", clipCamera );
 		Graphics.Attributes.Set( "TerrainShadowPass", shadow );
 

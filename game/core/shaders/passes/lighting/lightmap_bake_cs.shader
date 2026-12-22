@@ -266,8 +266,9 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 	const float2 vUv = tri.Uv0 + ( tri.Uv1 - tri.Uv0 ) * vBarycentrics.x + ( tri.Uv2 - tri.Uv0 ) * vBarycentrics.y;
 	const int2 vPixel = clamp( int2( vUv ), int2( 0, 0 ), int2( g_nLightmapWidth - 1, g_nLightmapHeight - 1 ) );
 	nSlot = tri.Uv0.x >= 0.0 && !bBack && g_nPass > 0 ? Slots[vPixel.y * g_nLightmapWidth + vPixel.x] : -1;
+	// The back of a surface is lit by nothing
 	if ( nSlot < 0 )
-		return DirectLight( 0, vPosition, vNormal, nState );
+		return bBack ? float3( 0.0, 0.0, 0.0 ) : DirectLight( 0, vPosition, vNormal, nState );
 
 	const float4 vStrengths = OutStrengths[nSlot] / float( g_nPass );
 	const uint nIndices = OutIndices[nSlot];
@@ -530,8 +531,10 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 		uint nSurfaces, nStride;
 		Froms.GetDimensions( nSurfaces, nStride );
 		#if D_STAGE == 1
-			if ( vThreadId.x < nSurfaces )
-				Resolve( vThreadId.x );
+			// Dispatched in rows of 65536
+			const uint nResolve = vThreadId.y * 65536u + vThreadId.x;
+			if ( nResolve < nSurfaces )
+				Resolve( nResolve );
 		#elif D_STAGE == 2
 			if ( nLuxel < (uint)g_nLuxelCount )
 				Prepare( nLuxel, nLuxel < nSurfaces );

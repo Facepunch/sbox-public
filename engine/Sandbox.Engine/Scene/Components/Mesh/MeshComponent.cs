@@ -301,6 +301,9 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 				Mesh.IsDirty = false;
 		}
 
+		if ( LightmapOffset is not null )
+			UpdateLightmap();
+
 		base.TransformChanged( root );
 	}
 
