@@ -928,7 +928,7 @@
     "menu.settings.gfx.aa.description": "Multisampling on geometry edges. Without it foliage and hair fall back to a hard cutout, so 2x is worth having.",
     "menu.settings.gfx.ao.description": "Contact shading in creases and where objects meet. Levels raise trace quality and go from quarter, to half, to full resolution. The dearest effect here.",
     "menu.settings.gfx.bloom.description": "Light bleeding out of bright pixels. Costs very little.",
-    "menu.settings.gfx.aa_modes.description": "CMAA2 smooths the finished image and costs very little. MSAA smooths geometry edges and costs more as samples go up. CMAA2 can add samples on top.",
+    "menu.settings.gfx.aa_modes.description": "CMAA2 smooths the finished image and costs very little. MSAA smooths geometry edges and costs more as samples go up. Choose CMAA2 + MSAA to run both.",
     "menu.settings.gfx.dlss_quality.description": "Which render resolution DLSS works from. DLAA runs at native resolution and spends the whole budget on image quality instead.",
     "menu.settings.gfx.dof.description": "Blurs whatever a game marks as out of focus. Levels add blur samples. Costs nothing unless a game asks for it.",
     "menu.settings.gfx.fog.description": "Light scattering through fog and smoke. Levels raise the fog volume from 60x40x32 up to 320x200x128, which is the bulk of the cost.",

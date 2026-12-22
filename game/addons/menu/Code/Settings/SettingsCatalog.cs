@@ -496,16 +496,13 @@ public class SettingsCatalog
 			Title = "#menu.settings.samples",
 			Description = "#menu.settings.gfx.aa.description",
 			Kind = SettingKind.Dropdown,
-			OptionsBuilder = () => StagedAntiAliasing == AntiAliasChoice.Cmaa2
-				? msaaSampleOptionsWithOff ??= BuildMsaaSampleOptions( true )
-				: msaaSampleOptions ??= BuildMsaaSampleOptions( false ),
-			IsVisible = () => StagedAntiAliasing != AntiAliasChoice.Off,
-			DisabledReason = () => StagedUpscaler != UpscalerMode.Off ? "#menu.settings.every_upscaler_renders_to_a_target_that_can_t" : null,
+			Options = BuildMsaaSampleOptions(),
+			IsVisible = () => UsesMsaa( StagedAntiAliasing ),
 			AppliesRenderSettings = true,
 			Read = () => RenderSettings.GetSupportedAntiAliasQuality( Render.AntiAliasQuality ).ToString(),
 			Write = value =>
 			{
-				if ( StagedAntiAliasing != AntiAliasChoice.Off && StagedUpscaler == UpscalerMode.Off )
+				if ( UsesMsaa( StagedAntiAliasing ) && StagedUpscaler == UpscalerMode.Off )
 					Render.AntiAliasQuality = ToEnum<MultisampleAmount>( value );
 			}
 		} );
@@ -711,10 +708,6 @@ public class SettingsCatalog
 
 	}
 
-	// Built once each, and shown in a dropdown: ButtonGroup corrupts its selection when its options change.
-	List<Option> msaaSampleOptions;
-	List<Option> msaaSampleOptionsWithOff;
-
 	/// <summary>The staged motion blur level, which the strength row follows.</summary>
 	EffectQuality StagedMotionBlur => Find( "gfx.motionblur_quality" )?.As<EffectQuality>() ?? EffectQuality.High;
 
@@ -724,13 +717,19 @@ public class SettingsCatalog
 	/// <summary>FSR3 and DLSS do their own anti-aliasing.</summary>
 	bool StagedTemporalUpscaler => StagedUpscaler is UpscalerMode.FSR3 or UpscalerMode.DLSS;
 
-	enum AntiAliasChoice { Off, Cmaa2, Msaa }
+	enum AntiAliasChoice { Off, Cmaa2, Msaa, Cmaa2Msaa }
+
+	static bool UsesMsaa( AntiAliasChoice choice ) => choice is AntiAliasChoice.Msaa or AntiAliasChoice.Cmaa2Msaa;
 
 	AntiAliasChoice StagedAntiAliasing => Find( "gfx.aa" )?.As<AntiAliasChoice>() ?? AntiAliasChoice.Off;
 
-	static AntiAliasChoice ChoiceFor( AntiAliasMode mode, MultisampleAmount samples ) => mode == AntiAliasMode.Cmaa2
-		? AntiAliasChoice.Cmaa2
-		: samples == MultisampleAmount.MultisampleNone ? AntiAliasChoice.Off : AntiAliasChoice.Msaa;
+	static AntiAliasChoice ChoiceFor( AntiAliasMode mode, MultisampleAmount samples ) => (mode, samples) switch
+	{
+		(AntiAliasMode.Cmaa2, MultisampleAmount.MultisampleNone ) => AntiAliasChoice.Cmaa2,
+		(AntiAliasMode.Cmaa2, _ ) => AntiAliasChoice.Cmaa2Msaa,
+		(_, MultisampleAmount.MultisampleNone ) => AntiAliasChoice.Off,
+		_ => AntiAliasChoice.Msaa
+	};
 
 	/// <summary>The staged window mode, which the resolution row follows.</summary>
 	string StagedWindowMode => Find( "display.mode" )?.Value?.ToString() ?? "borderless";
@@ -746,12 +745,12 @@ public class SettingsCatalog
 			return;
 
 		var choice = Enum.Parse<AntiAliasChoice>( value.ToString() );
-		var samples = choice == AntiAliasChoice.Off || StagedUpscaler != UpscalerMode.Off
+		var samples = !UsesMsaa( choice ) || StagedUpscaler != UpscalerMode.Off
 			? MultisampleAmount.MultisampleNone
 			: Find( "gfx.msaa_samples" ).As<MultisampleAmount>();
 
 		Render.AntiAliasQuality = samples;
-		Render.AntiAliasMode = choice == AntiAliasChoice.Cmaa2 ? AntiAliasMode.Cmaa2 : AntiAliasMode.None;
+		Render.AntiAliasMode = choice is AntiAliasChoice.Cmaa2 or AntiAliasChoice.Cmaa2Msaa ? AntiAliasMode.Cmaa2 : AntiAliasMode.None;
 	}
 
 	/// <summary>Keep the samples row sensible for the staged method.</summary>
@@ -763,9 +762,9 @@ public class SettingsCatalog
 
 		var choice = StagedAntiAliasing;
 
-		if ( choice == AntiAliasChoice.Off )
+		if ( !UsesMsaa( choice ) )
 			samples.Value = nameof( MultisampleAmount.MultisampleNone );
-		else if ( choice == AntiAliasChoice.Msaa && samples.As<MultisampleAmount>() == MultisampleAmount.MultisampleNone )
+		else if ( samples.As<MultisampleAmount>() == MultisampleAmount.MultisampleNone )
 			samples.Value = RenderSettings.GetSupportedAntiAliasQuality( MultisampleAmount.Multisample4x ).ToString();
 	}
 
@@ -779,6 +778,8 @@ public class SettingsCatalog
 
 		if ( StagedTemporalUpscaler || StagedAntiAliasing == AntiAliasChoice.Msaa )
 			Find( "gfx.aa" ).Value = nameof( AntiAliasChoice.Off );
+		else if ( StagedAntiAliasing == AntiAliasChoice.Cmaa2Msaa )
+			Find( "gfx.aa" ).Value = nameof( AntiAliasChoice.Cmaa2 );
 	}
 
 	void SetUpscaler( object value )
@@ -794,11 +795,10 @@ public class SettingsCatalog
 		Render.UpscalerMode = upscaler;
 	}
 
-	static List<Option> BuildMsaaSampleOptions( bool includeOff )
+	static List<Option> BuildMsaaSampleOptions()
 	{
 		var samples = new (string Label, MultisampleAmount Amount)[]
 		{
-			( "#menu.settings.off", MultisampleAmount.MultisampleNone ),
 			( "#menu.settings.2x", MultisampleAmount.Multisample2x ),
 			( "#menu.settings.4x", MultisampleAmount.Multisample4x ),
 			( "#menu.settings.8x", MultisampleAmount.Multisample8x )
@@ -806,7 +806,6 @@ public class SettingsCatalog
 
 		return samples
 			.Where( x => RenderSettings.GetSupportedAntiAliasQuality( x.Amount ) == x.Amount )
-			.Where( x => includeOff || x.Amount != MultisampleAmount.MultisampleNone )
 			.Select( x => new Option( x.Label, x.Amount.ToString() ) )
 			.ToList();
 	}
@@ -823,7 +822,10 @@ public class SettingsCatalog
 			&& RenderSettings.GetSupportedAntiAliasQuality( MultisampleAmount.Multisample2x ) == MultisampleAmount.Multisample2x;
 
 		if ( msaaAvailable )
+		{
 			options.Add( new Option( "MSAA", AntiAliasChoice.Msaa ) );
+			options.Add( new Option( "CMAA2 + MSAA", AntiAliasChoice.Cmaa2Msaa ) );
+		}
 
 		return options;
 	}
