@@ -34,7 +34,6 @@ internal static class AssemblyInitialize
 		// aren't built on every platform yet. The editor itself doesn't need them - it's the
 		// individual tool that won't open - so don't take the whole thing down over one.
 		InitializeTool( "ModelDoc", "modeldoc_service", Managed.SourceModelDoc.NativeInterop.Initialize );
-		InitializeTool( "Animgraph", "animgraph_editor", Managed.SourceAnimgraph.NativeInterop.Initialize );
 
 		IToolsDll.Current = new ToolsDll();
 	}

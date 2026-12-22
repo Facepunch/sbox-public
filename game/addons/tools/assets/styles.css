@@ -60,21 +60,6 @@ QToolBar#WidgetSubHeaderToolbar {
 
 }
 
-QToolBar#animgraph_editor_toolbar {
-	background: #1E1E1E;  
-	margin-top : 0px;
-	margin-bottom : 0px;
-	margin-left: 0px;
-	margin-right: 0px;
-	border: none; 
-	min-height: 32px;
-}
-
-QToolBar#animgraph_editor_toolbar QToolButton, QToolBar#animgraph_editor_toolbar QPushButton, QToolBar#animgraph_editor_toolbar QComboBox {
-	height: 14px;
-	padding: 4px;
-}
-
 QScrollBar:horizontal { 
 	background: #484848; 
 	height: 14px; 

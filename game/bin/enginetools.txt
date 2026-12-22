@@ -16,16 +16,6 @@
 			m_Name = "modeldoc_service"
 			m_FriendlyName = "ModelDoc Service"
 			m_Library = "tools/modeldoc_service.dll"
-		},
-		{
-			m_Name = "animgraph_editor"
-			m_FriendlyName = "AnimGraph Editor"
-			m_Library = "tools/animgraph_editor.dll"
-			m_ToolIcon = "toolimages:animgraph_editor/appicon.ico"
-			m_PrimaryAssetTypes = 
-			[
-				"anim_graph"
-			]
 		}
 	]
 	//////////////////////////////////////////////////////////////////

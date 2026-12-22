@@ -80,7 +80,6 @@ public class QtAppSystem
 		Managed.SourceTools.NativeInterop.Free();
 		Managed.SourceAssetSytem.NativeInterop.Free();
 		Managed.SourceModelDoc.NativeInterop.Free();
-		Managed.SourceAnimgraph.NativeInterop.Free();
 	}
 
 	protected virtual void OnShutdown()

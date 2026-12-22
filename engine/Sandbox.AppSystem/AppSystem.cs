@@ -427,7 +427,6 @@ public class AppSystem
 		Managed.SourceTools.NativeInterop.Free();
 		Managed.SourceAssetSytem.NativeInterop.Free();
 		Managed.SourceModelDoc.NativeInterop.Free();
-		Managed.SourceAnimgraph.NativeInterop.Free();
 
 		EngineFileSystem.Shutdown();
 		Application.Shutdown();
