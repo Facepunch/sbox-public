@@ -94,7 +94,7 @@ public class FeatureTabWidget : Widget
 
 		TabLayout.Add( tab );
 
-		if ( Tabs.Count == 1 )
+		if ( !tab.Hidden && !Tabs.Any( x => x.IsSelected ) )
 		{
 			Select( tab );
 		}
