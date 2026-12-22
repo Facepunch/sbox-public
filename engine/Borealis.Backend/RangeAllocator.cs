@@ -19,6 +19,16 @@ internal sealed class RangeAllocator( long capacity )
 	/// <summary>Number of allocations served from gaps.</summary>
 	public int Reused { get; private set; }
 
+	/// <summary>Snapshot another allocator of the same size to project a batch of requests without reserving them.</summary>
+	public void CopyFreeRanges( RangeAllocator source )
+	{
+		System.Diagnostics.Debug.Assert( source.Capacity == Capacity );
+		Top = source.Top;
+		Used = source.Used;
+		gaps.Clear();
+		gaps.AddRange( source.gaps );
+	}
+
 	/// <summary>Allocate a positive-length range. Returns false if it will not fit.</summary>
 	public bool TryAllocate( long length, out long start )
 	{

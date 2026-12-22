@@ -18,6 +18,7 @@ internal static class ContentCloudAssets
 	static readonly JsonDocumentOptions JsonOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip, MaxDepth = 512 };
 
 	readonly record struct Reference( string Ident, bool Runtime );
+	sealed record SourceReferences( long Size, long WriteTime, Reference[] References );
 	sealed record CachedFile( string Path, long Size, ulong Crc, long? LastWriteTimeUtcTicks = null );
 	sealed record CachedMount( string[] References, bool Pinned, CachedFile[] Files, string[] RuntimeFiles );
 
@@ -48,7 +49,7 @@ internal static class ContentCloudAssets
 
 		async Task PrepareRoot( ContentRoot root )
 		{
-			var declared = await Task.Run( () => References( root.Path, token ).Where( reference => IsRemote( reference.Ident ) ).ToArray(), token );
+			var declared = await Task.Run( () => References( root, token ), token );
 			var keys = declared.Select( x => $"{x.Runtime}:{x.Ident.ToLowerInvariant()}" ).Distinct().Order( StringComparer.Ordinal ).ToArray();
 			var cachePath = Path.Combine( root.StateDirectory, "cloud-cache.json" );
 			var cached = ReadCache( cachePath, keys );
@@ -193,34 +194,69 @@ internal static class ContentCloudAssets
 		}
 	}
 
-	static IEnumerable<Reference> References( string assets, CancellationToken token )
+	// The directory listing already gives us size and write time. Remember negative results too:
+	// most sources have no cloud references, but any extension can contain a game resource.
+	static async Task<Reference[]> References( ContentRoot root, CancellationToken token )
 	{
-		if ( !Directory.Exists( assets ) ) yield break;
+		if ( !Directory.Exists( root.Path ) ) return [];
 
-		var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-		foreach ( var path in Directory.EnumerateFiles( assets, "*", options ) )
+		var cachePath = Path.Combine( root.StateDirectory, "cloud-references.json" );
+		Dictionary<string, SourceReferences> previous = null;
+		if ( File.Exists( cachePath ) )
 		{
-			token.ThrowIfCancellationRequested();
-			if ( ContentRoots.IsRuntimeFile( path ) ) continue;
-			using var doc = ReadJson( path );
-			if ( doc is null ) continue;
-
-			var json = doc.RootElement;
-			foreach ( var ident in StringArray( json, "__references" ) ) yield return new Reference( ident, Runtime: true );
-
-			if ( path.EndsWith( ".meta", StringComparison.OrdinalIgnoreCase )
-				&& json.TryGetProperty( "publish", out var publish ) && publish.ValueKind == JsonValueKind.Object
-				&& publish.TryGetProperty( "ProjectConfig", out var config ) && config.ValueKind == JsonValueKind.Object )
+			try
 			{
-				foreach ( var ident in ConfigReferences( config ) ) yield return ident;
+				previous = JsonSerializer.Deserialize<Dictionary<string, SourceReferences>>( File.ReadAllText( cachePath ) );
 			}
+			catch ( JsonException ) { } // Rebuild a damaged index from the sources.
 		}
 
-		foreach ( var project in Directory.EnumerateFiles( Path.GetDirectoryName( assets ), "*.sbproj" ) )
+		var sources = new Dictionary<string, SourceReferences>();
+		var references = new List<Reference>();
+		var changed = false;
+		var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+		foreach ( var file in new DirectoryInfo( root.Path ).EnumerateFiles( "*", options ) )
+		{
+			token.ThrowIfCancellationRequested();
+			if ( ContentRoots.IsRuntimeFile( file.Name ) ) continue;
+			var relative = Path.GetRelativePath( root.Path, file.FullName );
+			var source = previous?.GetValueOrDefault( relative );
+			if ( source?.References is null || source.Size != file.Length || source.WriteTime != file.LastWriteTimeUtc.Ticks )
+			{
+				source = new( file.Length, file.LastWriteTimeUtc.Ticks, SourceDependencies( file.FullName ).ToArray() );
+				changed = true;
+			}
+			sources.Add( relative, source );
+			references.AddRange( source.References );
+		}
+
+		if ( changed || sources.Count != previous?.Count )
+		{
+			Directory.CreateDirectory( root.StateDirectory );
+			await WriteManifest( cachePath, sources, token );
+		}
+
+		foreach ( var project in Directory.EnumerateFiles( Path.GetDirectoryName( root.Path ), "*.sbproj" ) )
 		{
 			using var doc = ReadJson( project );
-			if ( doc is null ) continue;
-			foreach ( var ident in ConfigReferences( doc.RootElement ) ) yield return ident;
+			if ( doc is not null ) references.AddRange( ConfigReferences( doc.RootElement ) );
+		}
+		return references.Where( reference => IsRemote( reference.Ident ) ).ToArray();
+	}
+
+	static IEnumerable<Reference> SourceDependencies( string path )
+	{
+		using var doc = ReadJson( path );
+		if ( doc is null ) yield break;
+
+		var json = doc.RootElement;
+		foreach ( var ident in StringArray( json, "__references" ) ) yield return new Reference( ident, Runtime: true );
+
+		if ( path.EndsWith( ".meta", StringComparison.OrdinalIgnoreCase )
+			&& json.TryGetProperty( "publish", out var publish ) && publish.ValueKind == JsonValueKind.Object
+			&& publish.TryGetProperty( "ProjectConfig", out var config ) && config.ValueKind == JsonValueKind.Object )
+		{
+			foreach ( var ident in ConfigReferences( config ) ) yield return ident;
 		}
 	}
 
@@ -259,7 +295,7 @@ internal static class ContentCloudAssets
 	static string CloudPath( string path )
 	{
 		if ( string.IsNullOrEmpty( path ) ) return null;
-		var normalized = path.Replace( '\\', '/' ).TrimStart( '/' ).ToLowerInvariant();
+		var normalized = path.NormalizeFilename( false ).TrimStart( '/' );
 		if ( !AssetDownloadCache.IsLegalDownload( normalized ) ) return null;
 		if ( normalized.Split( '/' ).Any( part => part.Length == 0 || part[0] == '.' || part.EndsWith( '.' ) || part.EndsWith( ' ' )
 			|| part.IndexOfAny( Path.GetInvalidFileNameChars() ) >= 0 ) )

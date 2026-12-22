@@ -10,7 +10,7 @@ namespace Borealis.Backend;
 /// <summary>The record definitions these structs were generated from: the hash of sbox/records.slangh.</summary>
 internal static class RecordDefinitionsHash
 {
-	public const string Value = "284E4E29508E8380";
+	public const string Value = "D48AF9DF6AC9DD4F";
 }
 
 /// <summary>A GPU-driven draw: what a fragment draws with, made once (GpuDrivenTables.Draw).</summary>
@@ -289,7 +289,7 @@ internal partial struct CullViewRecord
 
 	/// <summary>Byte offset of <see cref="LodCamera"/> in the record.</summary>
 	public const int LodCameraOffset = 128;
-	/// <summary>The LOD camera's position, and the tangent of half its field of view.</summary>
+	/// <summary>The LOD camera's position, and the tangent of half its field of view: 0 in a texel view, which keeps the position for distance fades.</summary>
 	public System.Numerics.Vector4 LodCamera;
 
 	/// <summary>Byte offset of <see cref="LodWidth"/> in the record.</summary>
@@ -412,7 +412,7 @@ internal partial struct ResidentMeshHeader
 
 	/// <summary>Byte offset of <see cref="Lods"/> in the record.</summary>
 	public const int LodsOffset = 0;
-	/// <summary>The model's LOD count; bits 8-15: how many switch distances it has.</summary>
+	/// <summary>The model's LOD count; bits 8-15: how many switch distances it has; bit 16: its LODs cross-fade; bit 17: a distance fade (Borealis.DistanceFade), whose start and end take switch distances 6 and 7, which a model with it doesn't use.</summary>
 	public uint Lods;
 
 	/// <summary>Byte offset of <see cref="SwitchDistances"/> in the record.</summary>

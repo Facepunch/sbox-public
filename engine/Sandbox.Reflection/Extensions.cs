@@ -119,5 +119,20 @@ internal static class ReflectionExtensions
 		return null;
 	}
 
+	extension( Type type )
+	{
+		/// <summary>
+		/// <paramref name="member"/> as it is on the constructed type this type inherits, when it's declared on a generic type.
+		/// Null when this type doesn't inherit that generic type.
+		/// </summary>
+		public TMember? GetInheritedConstructedMember<TMember>( TMember member ) where TMember : MemberInfo
+		{
+			if ( member.DeclaringType is not { ContainsGenericParameters: true } declaringType )
+				return member;
+
+			return type.GetInheritedConstructedGenericType( declaringType.GetGenericTypeDefinition() )?.GetMemberWithSameMetadataDefinitionAs( member ) as TMember;
+		}
+	}
+
 #nullable disable
 }

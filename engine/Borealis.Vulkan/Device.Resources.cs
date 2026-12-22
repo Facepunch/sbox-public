@@ -295,7 +295,18 @@ public sealed unsafe partial class Device
 			Allocation memory = default;
 			try
 			{
-				using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				try
+				{
+					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				}
+				catch ( GpuException e ) when ( info.Memory == MemoryLocation.Upload && e.Result is (int)VkResult.ErrorOutOfDeviceMemory or (int)VkResult.ErrorOutOfHostMemory )
+				{
+					// Out of upload memory while upload pages no list holds keep theirs: once those are freed, again, before it's reported
+					if ( !ReleaseFreePages() ) throw;
+					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+					MemoryAllocator.LastFailure = null;
+				}
+
 				using ( BindingMemory( VkObjectType.Buffer, info.Name, memory ) ) Vk.vkBindBufferMemory( Vk.Device, buffer, memory.Memory, memory.Offset ).Check( "vkBindBufferMemory" );
 				if ( bufferAddresses ) NoteBufferAddress( buffer, info.Name, info.Size, memory );
 			}
@@ -310,7 +321,7 @@ public sealed unsafe partial class Device
 			SetName( VkObjectType.Buffer, buffer, info.Name );
 			var (index, generation) = Buffers.Add( new BufferRecord { Buffer = buffer, Memory = memory, Size = info.Size, Usage = info.Usage, Location = info.Memory, Name = info.Name, Stride = info.Stride } );
 			var handle = new BufferHandle( index, generation );
-			Allocator.SetOwner( memory, OwnerOf( handle ) );
+			Allocator.SetOwner( memory, OwnerOf( handle ), CategoryOf( info ) );
 			return handle;
 		}
 	}
@@ -352,7 +363,8 @@ public sealed unsafe partial class Device
 		var desc = info;
 		desc.Depth = Math.Max( desc.Depth, 1 );
 		desc.Layers = Math.Max( desc.Layers, 1 );
-		desc.Mips = Math.Max( desc.Mips, 1 );
+		var extent = Math.Max( Math.Max( desc.Width, desc.Height ), desc.Dimension == TextureDimension.Texture3D ? desc.Depth : 1 );
+		desc.Mips = Math.Clamp( desc.Mips, 1, System.Numerics.BitOperations.Log2( (uint)extent ) + 1 );
 		desc.Samples = Math.Max( desc.Samples, 1 );
 
 		var format = ResolveFormat( desc.Format );
@@ -469,7 +481,7 @@ public sealed unsafe partial class Device
 
 		var (index, generation) = Textures.Add( record );
 		var handle = new TextureHandle( index, generation );
-		Allocator.SetOwner( memory, OwnerOf( handle ) );
+		Allocator.SetOwner( memory, OwnerOf( handle ), CategoryOf( desc ) );
 		return handle;
 	}
 
@@ -615,6 +627,7 @@ public sealed unsafe partial class Device
 	internal ulong AttachmentView( TextureHandle texture, int mip, int layer, bool srgb )
 	{
 		ref var record = ref Get( texture );
+		CheckRange( in record, mip, 1, layer, 1 );
 		var key = mip | (layer << 8) | (srgb ? 1 << 24 : 0);
 		// Made with the first: most textures are only sampled
 		var attachments = record.Attachments ?? Interlocked.CompareExchange( ref record.Attachments, new AttachmentViews(), null ) ?? record.Attachments;
@@ -675,8 +688,9 @@ public sealed unsafe partial class Device
 		var format = info.Format == Format.Unknown ? record.Info.Format.Linear().ToVk() : info.Format.ToVk();
 		if ( record.Info.Format.IsDepth() ) format = record.Format;
 
-		var mips = info.MipCount > 0 ? (uint)info.MipCount : (uint)(record.Info.Mips - info.BaseMip);
-		var layers = info.LayerCount > 0 ? (uint)info.LayerCount : (uint)(record.ArrayLayers - info.BaseLayer);
+		var mips = info.MipCount > 0 ? info.MipCount : record.Info.Mips - info.BaseMip;
+		var layers = info.LayerCount > 0 ? info.LayerCount : record.ArrayLayers - info.BaseLayer;
+		CheckRange( in record, info.BaseMip, mips, info.BaseLayer, layers );
 		var aspect = record.Info.Format.IsDepth() ? Bindings.Vk.AspectDepth : Bindings.Vk.AspectColor;
 
 		// An sRGB view of a storage texture mustn't claim storage use
@@ -687,7 +701,27 @@ public sealed unsafe partial class Device
 		}
 
 		storage = (record.Info.Usage & TextureUsage.Storage) != 0 && mips == 1 && usage == 0 && info.Dimension != TextureDimension.TextureCube;
-		return MakeView( record.Image, ViewType( info.Dimension ), format, aspect, (uint)info.BaseMip, mips, (uint)info.BaseLayer, layers, usage );
+		return MakeView( record.Image, ViewType( info.Dimension ), format, aspect, (uint)info.BaseMip, (uint)mips, (uint)info.BaseLayer, (uint)layers, usage );
+	}
+
+	/// <summary>Throw unless a copy of a mip's layers from one texture fits in the other.</summary>
+	public void CheckCopy( TextureHandle source, int sourceMip, int sourceLayer, TextureHandle destination, int destinationMip, int destinationLayer, int layers = 1 )
+	{
+		ref var src = ref Get( source );
+		ref var dst = ref Get( destination );
+		CheckRange( in src, sourceMip, 1, sourceLayer, layers );
+		CheckRange( in dst, destinationMip, 1, destinationLayer, layers );
+		if ( Math.Max( src.Info.Width >> sourceMip, 1 ) > Math.Max( dst.Info.Width >> destinationMip, 1 ) || Math.Max( src.Info.Height >> sourceMip, 1 ) > Math.Max( dst.Info.Height >> destinationMip, 1 ) )
+			throw new ArgumentOutOfRangeException( nameof( destination ), "The source mip is larger than the destination's" );
+	}
+
+	// Vulkan doesn't check a subresource range without validation layers
+	static void CheckRange( in TextureRecord record, int baseMip, int mips, int baseLayer, int layers )
+	{
+		if ( baseMip < 0 || mips < 1 || mips > Math.Max( record.Info.Mips, 1 ) - baseMip )
+			throw new ArgumentOutOfRangeException( nameof( baseMip ), $"Mips {baseMip} to {(long)baseMip + mips - 1} of a texture with {record.Info.Mips}" );
+		if ( baseLayer < 0 || layers < 1 || layers > Math.Max( record.ArrayLayers, 1 ) - baseLayer )
+			throw new ArgumentOutOfRangeException( nameof( baseLayer ), $"Layers {baseLayer} to {(long)baseLayer + layers - 1} of a texture with {record.ArrayLayers}" );
 	}
 
 	/// <summary>The texture's creation parameters.</summary>
@@ -1023,29 +1057,89 @@ public sealed unsafe partial class Device
 	/// <summary>
 	/// Make a shader module from SPIR-V.
 	/// </summary>
-	public ShaderHandle CreateShader( ReadOnlySpan<byte> spirv, string name = null )
+	public ShaderHandle CreateShader( ReadOnlySpan<byte> spirv, string name = null ) => CreateShaderCore( spirv, name, null );
+
+	/// <summary>
+	/// Create a module from immutable bytecode. The replay cache can write the same array on a worker
+	/// after this returns. Callers that reuse or modify the buffer must use <see cref="CreateShader(ReadOnlySpan{byte}, string)"/>.
+	/// </summary>
+	public ShaderHandle CreateImmutableShader( byte[] spirv, string name = null ) => CreateShaderCore( spirv, name, spirv );
+
+	ShaderHandle CreateShaderCore( ReadOnlySpan<byte> spirv, string name, byte[] immutable )
 	{
 		if ( spirv.Length < 20 || spirv.Length % 4 != 0 || MemoryMarshal.Read<uint>( spirv ) != 0x07230203 )
 			throw new ArgumentException( $"Shader {name} isn't SPIR-V" );
 
+		var hash = pipelineLibraries ? SpirvHash( spirv ) : 0;
+		var module = AcquireShaderModule( hash, spirv, name );
+		aftermath?.AddShader( spirv, name );
+
+		var (index, generation) = Shaders.Add( new ShaderRecord { Module = module, Hash = hash, Discards = LinksDiscardsOptimised && Discards( spirv ) } );
+		var handle = new ShaderHandle( index, generation );
+		if ( pipelineLibraries )
+		{
+			KeepSpirv( hash, spirv, immutable );
+			ShaderMade( handle, hash );
+		}
+		return handle;
+	}
+
+	// The manifest, the program and several of its passes can all supply the same SPIR-V.
+	// Count native modules through deferred destruction, independently of the parts' logical lifetime.
+	readonly Dictionary<UInt128, (ulong Module, int Users)> shaderModules = new();
+
+	ulong AcquireShaderModule( UInt128 hash, ReadOnlySpan<byte> spirv, string name )
+	{
+		if ( pipelineLibraries )
+		{
+			lock ( shaderModules )
+			{
+				if ( shaderModules.TryGetValue( hash, out var shared ) )
+				{
+					shaderModules[hash] = (shared.Module, shared.Users + 1);
+					return shared.Module;
+				}
+			}
+		}
+
+		// Never hold a lock over a driver call: different modules are made in parallel.
+		ulong module;
 		fixed ( byte* code = spirv )
 		{
 			var info = new VkShaderModuleCreateInfo { sType = VkStructureType.ShaderModuleCreateInfo, codeSize = (nuint)spirv.Length, pCode = (uint*)code };
-			ulong module;
 			using ( Zone( ZoneShaderModule, name ) ) Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( $"vkCreateShaderModule ({name})" );
 			SetName( VkObjectType.ShaderModule, module, name );
-			aftermath?.AddShader( spirv, name );
-
-			var hash = pipelineLibraries ? SpirvHash( spirv ) : 0;
-			var (index, generation) = Shaders.Add( new ShaderRecord { Module = module, Hash = hash, Discards = LinksDiscardsOptimised && Discards( spirv ) } );
-			var handle = new ShaderHandle( index, generation );
-			if ( pipelineLibraries )
-			{
-				KeepSpirv( hash, spirv );
-				ShaderMade( handle, hash );
-			}
-			return handle;
 		}
+		if ( !pipelineLibraries ) return module;
+
+		ulong winner;
+		lock ( shaderModules )
+		{
+			if ( shaderModules.TryAdd( hash, (module, 1) ) ) return module;
+			var shared = shaderModules[hash];
+			shaderModules[hash] = (shared.Module, shared.Users + 1);
+			winner = shared.Module;
+		}
+		Vk.vkDestroyShaderModule( Vk.Device, module, null );
+		return winner;
+	}
+
+	void ReleaseShaderModule( ShaderRecord record )
+	{
+		if ( pipelineLibraries )
+		{
+			lock ( shaderModules )
+			{
+				var shared = shaderModules[record.Hash];
+				if ( shared.Users > 1 )
+				{
+					shaderModules[record.Hash] = (shared.Module, shared.Users - 1);
+					return;
+				}
+				shaderModules.Remove( record.Hash );
+			}
+		}
+		Vk.vkDestroyShaderModule( Vk.Device, record.Module, null );
 	}
 
 	static VkDescriptorType DescriptorType( BindingType type ) => type switch
@@ -1207,7 +1301,7 @@ public sealed unsafe partial class Device
 		};
 
 		ulong pipeline;
-		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, pipelineCache, 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name})" );
+		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name},{DescribeStage( "compute", info.Shader, info.Entry, info.Constants )})" );
 		return pipeline;
 	}
 
@@ -1231,7 +1325,7 @@ public sealed unsafe partial class Device
 		return info;
 	}
 
-	void CreatePipelineCache( byte[] data, bool fromFile = false )
+	void CreatePipelineLayouts()
 	{
 		var empty = new VkDescriptorSetLayoutCreateInfo { sType = VkStructureType.DescriptorSetLayoutCreateInfo };
 		ulong layout;
@@ -1247,14 +1341,30 @@ public sealed unsafe partial class Device
 		}
 
 		ViewSetLayout = CreateBindingLayout( viewSlots );
+	}
 
+	void LoadPipelineCache( string path, byte[] fallback )
+	{
+		if ( path is not null )
+		{
+			using var load = Enter( "Load Pipeline Cache" );
+			if ( PipelineCacheFile.Load( path, data => CreatePipelineCache( data, fromFile: true ), out var problem, pipelineCacheGeneration ) ) return;
+			if ( problem is not null ) CacheUnusable( "pipeline_cache", "PipelineCacheFile.Load", problem );
+		}
+
+		CreatePipelineCache( fallback );
+	}
+
+	void CreatePipelineCache( ReadOnlySpan<byte> data, bool fromFile = false )
+	{
+		using var scope = Enter( "Create Pipeline Cache" );
 		fixed ( byte* initial = data )
 		{
-			var info = new VkPipelineCacheCreateInfo { sType = VkStructureType.PipelineCacheCreateInfo, initialDataSize = (nuint)(data?.Length ?? 0), pInitialData = initial };
+			var info = new VkPipelineCacheCreateInfo { sType = VkStructureType.PipelineCacheCreateInfo, initialDataSize = (nuint)data.Length, pInitialData = initial };
 			ulong cache;
 
 			// Data from another driver or GPU is rejected; start empty then
-			PipelineCacheLoaded = data is { Length: > 0 };
+			PipelineCacheLoaded = !data.IsEmpty;
 			var made = Vk.vkCreatePipelineCache( Vk.Device, &info, null, &cache );
 			if ( made != VkResult.Success )
 			{
@@ -1266,7 +1376,7 @@ public sealed unsafe partial class Device
 				Vk.vkCreatePipelineCache( Vk.Device, &info, null, &cache ).Check( "vkCreatePipelineCache" );
 			}
 
-			pipelineCache = cache;
+			Volatile.Write( ref pipelineCache, cache );
 		}
 
 		savedSize = CacheSize();
@@ -1281,7 +1391,29 @@ public sealed unsafe partial class Device
 		return Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, null ) == VkResult.Success ? size : 0;
 	}
 
+	readonly object pipelineCacheGate = new();
 	string pipelineCachePath;
+	string gameCachePath;
+	ulong menuPipelineCache;
+
+	// The driver keeps a copy of the cache in host memory. Keep the menu's small cache
+	// separate from maps, and switch before replaying game pipelines. Workers already
+	// building pipelines can finish with the old handle, which lives until device shutdown.
+	void LoadGamePipelineCache()
+	{
+		lock ( pipelineCacheGate )
+		{
+			if ( gameCachePath is null ) return;
+			SaveCurrentPipelineCache();
+			var menu = pipelineCache;
+			LoadPipelineCache( gameCachePath, null );
+			menuPipelineCache = menu;
+			pipelineCachePath = gameCachePath;
+			gameCachePath = null;
+		}
+	}
+
+	int pipelineCacheGeneration;
 	int pipelinesMade, pipelinesSaved, computeMade;
 	long pipelineTicks, computeTicks;
 
@@ -1310,6 +1442,11 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public bool SavePipelineCache()
 	{
+		lock ( pipelineCacheGate ) return SaveCurrentPipelineCache();
+	}
+
+	bool SaveCurrentPipelineCache()
+	{
 		if ( pipelineCachePath is null || pipelineCache == 0 ) return false;
 		partManifest?.Save();
 
@@ -1332,7 +1469,7 @@ public sealed unsafe partial class Device
 		{
 			// Grown since it was sized: the next save takes it whole
 			if ( Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, data ) != VkResult.Success ) return false;
-			if ( !PipelineCacheFile.Save( pipelineCachePath, new ReadOnlySpan<byte>( data, (int)size ) ) ) return false;
+			if ( !PipelineCacheFile.Save( pipelineCachePath, new ReadOnlySpan<byte>( data, (int)size ), pipelineCacheGeneration ) ) return false;
 		}
 		finally
 		{
@@ -1349,10 +1486,11 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public byte[] GetPipelineCacheData()
 	{
+		var cache = Volatile.Read( ref pipelineCache );
 		nuint size;
-		Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, null ).Check( "vkGetPipelineCacheData" );
+		Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, null ).Check( "vkGetPipelineCacheData" );
 		var data = new byte[(int)size];
-		fixed ( byte* p = data ) Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, p ).Check( "vkGetPipelineCacheData" );
+		fixed ( byte* p = data ) Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, p ).Check( "vkGetPipelineCacheData" );
 		return data;
 	}
 
@@ -1364,6 +1502,7 @@ public sealed unsafe partial class Device
 		retiredPipelineLayouts.Clear();
 		Vk.vkDestroyDescriptorSetLayout( Vk.Device, emptySetLayout, null );
 		Vk.vkDestroyPipelineCache( Vk.Device, pipelineCache, null );
+		if ( menuPipelineCache != 0 ) Vk.vkDestroyPipelineCache( Vk.Device, menuPipelineCache, null );
 	}
 
 	//
@@ -1680,7 +1819,7 @@ public sealed unsafe partial class Device
 							shadersGoing.Remove( shader );
 						}
 
-						Vk.vkDestroyShaderModule( Vk.Device, record.Module, null );
+						ReleaseShaderModule( record );
 					}
 					finally
 					{
@@ -1752,7 +1891,7 @@ public sealed unsafe partial class Device
 		}
 
 		DestroyParts( pipelines );
-		foreach ( var record in Shaders.All() ) Vk.vkDestroyShaderModule( Vk.Device, record.Module, null );
+		foreach ( var record in Shaders.All() ) ReleaseShaderModule( record );
 		foreach ( var record in Layouts.All() ) Vk.vkDestroyDescriptorSetLayout( Vk.Device, record.SetLayout, null );
 		foreach ( var record in Samplers.All() ) Vk.vkDestroySampler( Vk.Device, record.Sampler, null );
 		foreach ( var record in Views.All() ) Vk.vkDestroyImageView( Vk.Device, record.View, null );

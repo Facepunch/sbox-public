@@ -24,10 +24,10 @@ class ClutterLayer
 	private readonly record struct ClutterBatchKey( Vector2Int Chunk, Model Model, bool CastShadows );
 
 	/// <summary>
-	/// Tiles along each side of a chunk. A tile change gathers its batches again, and every resident GPU-driven plan that
-	/// draws them is remade: a chunk keeps both small.
+	/// Tiles along each side of a render chunk. Small chunks limit how much we gather again on a streaming update.
+	/// Layers rebuilt as a whole can group sparse placements across more tiles without changing collision granularity.
 	/// </summary>
-	private const int ChunkTiles = 4;
+	private readonly int _chunkTiles;
 
 	/// <summary>
 	/// One <see cref="SceneModelInstances"/> per chunk and model. The engine multi-draws every object of a pipeline
@@ -87,8 +87,17 @@ class ClutterLayer
 	private const float TileHeight = 50000f;
 	private bool _dirty = false;
 
-	public ClutterLayer( ClutterSettings settings, GameObject parentObject, ClutterGridSystem gridSystem )
+	/// <summary>
+	/// A streamed layer's distance fade (<see cref="UpdateTiles"/>). Its tiles always cover
+	/// <see cref="ClutterDefinition.TileRadius"/> tiles' width around the camera, so its instances fade out over the last tile
+	/// inside that (at most its outer half, so a small radius doesn't fade from the camera) and are culled past it: tiles
+	/// streaming in and out at the edge of the square never pop. Volume and painted layers don't stream, so don't fade.
+	/// </summary>
+	private Borealis.DistanceFade _fade;
+
+	public ClutterLayer( ClutterSettings settings, GameObject parentObject, ClutterGridSystem gridSystem, int chunkTiles = 4 )
 	{
+		_chunkTiles = chunkTiles;
 		Settings = settings;
 		ParentObject = parentObject;
 		GridSystem = gridSystem;
@@ -116,6 +125,9 @@ class ClutterLayer
 		_pendingJobs.Clear();
 		if ( !Settings.IsValid )
 			return _pendingJobs;
+
+		var reach = Settings.Clutter.TileRadius * Settings.Clutter.TileSize;
+		_fade = new Borealis.DistanceFade( reach - MathF.Min( Settings.Clutter.TileSize, reach * 0.5f ), reach );
 
 		var centerTile = WorldToTile( center );
 		_activeCoords.Clear();
@@ -400,7 +412,7 @@ class ClutterLayer
 			if ( !ModelInstancesByTile.TryGetValue( tileCoord, out var instances ) || instances.Count == 0 )
 				continue;
 
-			var chunk = new Vector2Int( (int)MathF.Floor( tileCoord.x / (float)ChunkTiles ), (int)MathF.Floor( tileCoord.y / (float)ChunkTiles ) );
+			var chunk = new Vector2Int( (int)MathF.Floor( tileCoord.x / (float)_chunkTiles ), (int)MathF.Floor( tileCoord.y / (float)_chunkTiles ) );
 
 			var countsByModel = new Dictionary<ClutterBatchKey, int>();
 			foreach ( var instance in instances )
@@ -476,6 +488,7 @@ class ClutterLayer
 			}
 
 			batch.SetInstances( _gathered.AsSpan( 0, total ) );
+			batch.Fade = _fade;
 		}
 
 		// The batches copied the transforms, so the buffers can be reused.

@@ -42,7 +42,7 @@ internal static class ShaderCacheFile
 
 	/// <summary>
 	/// The payload of an entry whose key is <paramref name="key"/> and whose every dependency, resolved by
-	/// <paramref name="resolve"/> (null: not here), still hashes the same; with the resolved paths. False otherwise. An offline
+	/// <paramref name="resolve"/> (omit to read an ABI-checked runtime entry without consulting source), still hashes the same; with the resolved paths. False otherwise. An offline
 	/// (shipped) entry, read with an empty key, is used too where a dependency is missing rather than changed: a player's
 	/// install has no private headers its compile read (the build leaves them out), and compiling again couldn't find them.
 	/// </summary>
@@ -61,8 +61,12 @@ internal static class ShaderCacheFile
 			var dependencies = new List<string>( count );
 			for ( int i = 0; i < count; i++ )
 			{
-				var path = resolve( r.ReadString() );
+				var name = r.ReadString();
 				var hash = r.ReadString();
+				// Cooked package reads have already checked the GPU ABI and the exact stage key.
+				// Only the authoring cache resolves and compares source dependencies.
+				if ( resolve is null ) continue;
+				var path = resolve( name );
 				var current = path is null ? null : PassCache.FileHash( path );
 				if ( current == hash )
 				{

@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Backend.Upscalers;
 using Borealis.Vulkan;
 using System.IO;
 using System.IO.Compression;
@@ -22,6 +23,8 @@ public abstract class GpuTest
 	/// <summary>With <see cref="GpuAssistedValidation"/>, whether it also checks descriptors in the shader itself (<see cref="DeviceOptions.GpuAssistedDescriptorChecks"/>).</summary>
 	protected virtual bool GpuAssistedDescriptorChecks => true;
 
+	protected virtual bool DlssExtensions => false;
+
 	public TestContext TestContext { get; set; }
 
 	[TestInitialize]
@@ -39,6 +42,8 @@ public abstract class GpuTest
 				GpuAssistedValidation = GpuAssistedValidation,
 				GpuAssistedDescriptorChecks = GpuAssistedDescriptorChecks,
 				Presentation = false,
+				OptionalInstanceExtensions = DlssExtensions ? TemporalUpscaler.DlssInstanceExtensions() : null,
+				OptionalDeviceExtensions = DlssExtensions ? TemporalUpscaler.DlssDeviceExtensions : null,
 				Message = m =>
 				{
 					lock ( messages ) messages.Add( m );
@@ -174,7 +179,7 @@ public abstract class GpuTest
 		stream.Write( typed );
 
 		var crc = new byte[4];
-		WriteBigEndian( crc, 0, Crc32( typed ) );
+		WriteBigEndian( crc, 0, Sandbox.Utility.Crc32.FromBytes( typed ) );
 		stream.Write( crc );
 	}
 
@@ -184,18 +189,6 @@ public abstract class GpuTest
 		buffer[offset + 1] = (byte)(value >> 16);
 		buffer[offset + 2] = (byte)(value >> 8);
 		buffer[offset + 3] = (byte)value;
-	}
-
-	static uint Crc32( byte[] data )
-	{
-		var crc = 0xFFFFFFFFu;
-		foreach ( var b in data )
-		{
-			crc ^= b;
-			for ( int k = 0; k < 8; k++ ) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
-		}
-
-		return ~crc;
 	}
 }
 

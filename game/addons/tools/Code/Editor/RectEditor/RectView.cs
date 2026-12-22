@@ -5,7 +5,6 @@ public enum DragState
 	None,
 	WaitingForMovement,
 	Dragging,
-	Panning,
 }
 
 enum GridSnapMode
@@ -25,7 +24,10 @@ public class RectView : Widget
 	private Pixmap SourceImage;
 	private Pixmap ScaledImage;
 	private DragState DragState;
-	private Vector2 DragStartPos;
+	// UV, not pixels, so zooming or panning mid-drag doesn't move it
+	private Vector2 DragStartUV;
+	private bool IsPanning;
+	private Vector2 PanStartPos;
 	private Vector2 HoveredCorner;
 	private Rect NewRect;
 	private Rect ViewRect;
@@ -130,24 +132,23 @@ public class RectView : Widget
 		return new Vector2( x / gridCount.x, y / gridCount.y );
 	}
 
-	private Vector2 PixelToUV_OnGrid( Vector2 vPixel )
+	private Vector2 UVOnGrid( Vector2 uv )
 	{
-		if ( !Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Ctrl ) ) return SnapUVToGrid( PixelToUV( vPixel ) );
-		return PixelToUV( vPixel );
+		if ( !Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Ctrl ) ) return SnapUVToGrid( uv );
+		return uv;
 	}
+
+	private Vector2 PixelToUV_OnGrid( Vector2 vPixel ) => UVOnGrid( PixelToUV( vPixel ) );
 
 	private void DragCreateRect( Vector2 mousePos )
 	{
 		if ( Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
 			return;
 
-		var minStart = PixelToUV_OnGrid( DragStartPos );
-		var maxStart = PixelToUV_OnGrid( DragStartPos );
+		var start = UVOnGrid( DragStartUV );
 		var current = PixelToUV_OnGrid( mousePos );
-		var min = Vector2.Min( current, minStart );
-		var max = Vector2.Max( current, maxStart );
 
-		NewRect = new Rect( min, max - min );
+		NewRect = Rect.FromPoints( start, current );
 
 		if ( Session.Settings.IsFastTextureTool )
 		{
@@ -171,7 +172,7 @@ public class RectView : Widget
 
 	private void DragMoveRect( Vector2 mousePos )
 	{
-		var start = PixelToUV_OnGrid( DragStartPos );
+		var start = UVOnGrid( DragStartUV );
 		var end = PixelToUV_OnGrid( mousePos );
 		var diff = end - start;
 		if ( diff.x == 0 && diff.y == 0 )
@@ -182,7 +183,7 @@ public class RectView : Widget
 			rectangle.Min += diff;
 			rectangle.Max += diff;
 		}
-		DragStartPos = mousePos;
+		DragStartUV = PixelToUV( mousePos );
 
 		Document.Modified = true;
 		Document.OnModified?.Invoke();
@@ -298,7 +299,7 @@ public class RectView : Widget
 
 	void FindHoveredVertex( Vector2 mousePos )
 	{
-		if ( DraggingVertexIndex >= 0 || DragState != DragState.None )
+		if ( IsPanning || DraggingVertexIndex >= 0 || DragState != DragState.None )
 			return;
 
 		HoveredVertexIndex = -1;
@@ -336,14 +337,12 @@ public class RectView : Widget
 
 		var uvStart = PixelToUV( BoxSelectStart );
 		var uvEnd = PixelToUV( BoxSelectEnd );
-		var minUV = Vector2.Min( uvStart, uvEnd );
-		var maxUV = Vector2.Max( uvStart, uvEnd );
+		var box = Rect.FromPoints( uvStart, uvEnd );
 
 		var boxedVertices = new HashSet<int>();
 		for ( int i = 0; i < transformedPositions.Count; i++ )
 		{
-			var pos = transformedPositions[i];
-			if ( pos.x >= minUV.x && pos.x <= maxUV.x && pos.y >= minUV.y && pos.y <= maxUV.y )
+			if ( box.IsInside( transformedPositions[i] ) )
 			{
 				boxedVertices.Add( i );
 			}
@@ -374,9 +373,9 @@ public class RectView : Widget
 			return;
 		}
 
-		if ( DragState == DragState.Panning )
+		if ( IsPanning )
 		{
-			var delta = e.LocalPosition - DragStartPos;
+			var delta = e.LocalPosition - PanStartPos;
 			var uvDelta = new Vector2( delta.x / DrawRect.Width, delta.y / DrawRect.Height ) * ViewRect.Size;
 			PanOffset = PanStartOffset - uvDelta;
 			UpdateViewRect();
@@ -420,7 +419,7 @@ public class RectView : Widget
 			DragState = DragState.Dragging;
 		}
 
-		if ( DragState != DragState.None && DragState != DragState.Panning )
+		if ( DragState != DragState.None )
 		{
 			if ( DraggingRectangles.Count > 0 )
 			{
@@ -446,8 +445,8 @@ public class RectView : Widget
 
 		if ( e.Button == MouseButtons.Middle )
 		{
-			DragState = DragState.Panning;
-			DragStartPos = e.LocalPosition;
+			IsPanning = true;
+			PanStartPos = e.LocalPosition;
 			PanStartOffset = PanOffset;
 			Cursor = CursorShape.ClosedHand;
 			return;
@@ -472,7 +471,6 @@ public class RectView : Widget
 
 				DraggingVertexIndex = HoveredVertexIndex;
 				DragState = DragState.Dragging;
-				DragStartPos = e.LocalPosition;
 				VertexDragStartUV = PixelToUV_OnGrid( e.LocalPosition );
 
 				if ( !SelectedVertices.Contains( HoveredVertexIndex ) )
@@ -511,7 +509,7 @@ public class RectView : Widget
 			}
 
 			DragState = DragState.WaitingForMovement;
-			DragStartPos = e.LocalPosition;
+			DragStartUV = PixelToUV( e.LocalPosition );
 			DraggingRectangles.Clear();
 
 			if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
@@ -563,7 +561,7 @@ public class RectView : Widget
 
 		if ( e.Button == MouseButtons.Middle )
 		{
-			DragState = DragState.None;
+			IsPanning = false;
 			return;
 		}
 
@@ -881,7 +879,7 @@ public class RectView : Widget
 
 	void FindHoveredCorner( Vector2 mousePos )
 	{
-		if ( DragState != DragState.None )
+		if ( IsPanning || DragState != DragState.None )
 			return;
 
 		HoveredCorner = 0;
@@ -912,7 +910,7 @@ public class RectView : Widget
 			return;
 		}
 
-		if ( DragState == DragState.Panning )
+		if ( IsPanning )
 		{
 			Cursor = CursorShape.ClosedHand;
 			return;
@@ -1322,8 +1320,7 @@ public class RectView : Widget
 		{
 			var r = UvAssetRects[i];
 
-			if ( uv.x >= r.Left && uv.x <= r.Right &&
-				 uv.y >= r.Top && uv.y <= r.Bottom )
+			if ( r.IsInside( uv ) )
 			{
 				return i;
 			}

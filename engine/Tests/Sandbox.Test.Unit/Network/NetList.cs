@@ -165,6 +165,36 @@ public class NetListTest
 		Assert.AreEqual( 1, callCount );
 	}
 
+	/// <summary>
+	/// Each kind of change reports its type, where it happened, and the values it took and gave.
+	/// </summary>
+	[TestMethod]
+	public void OnChangedDescribesEachChange()
+	{
+		using var list = new NetList<int>();
+		var events = new List<(NotifyCollectionChangedAction Type, int Index, int MovedIndex, int OldValue, int NewValue)>();
+		list.OnChanged = e => events.Add( (e.Type, e.Index, e.MovedIndex, e.OldValue, e.NewValue) );
+
+		list.Add( 10 );
+		list.Add( 20 );
+		list.Insert( 0, 5 );
+		list[1] = 11;
+		list.RemoveAt( 2 );
+		list.Remove( 5 );
+		list.Clear();
+
+		CollectionAssert.AreEqual( new[]
+		{
+			(NotifyCollectionChangedAction.Add, 0, 0, 0, 10),
+			(NotifyCollectionChangedAction.Add, 1, 1, 0, 20),
+			(NotifyCollectionChangedAction.Add, 0, 0, 0, 5),
+			(NotifyCollectionChangedAction.Replace, 1, 1, 10, 11),
+			(NotifyCollectionChangedAction.Remove, 2, -1, 20, 0),
+			(NotifyCollectionChangedAction.Remove, 0, -1, 5, 0),
+			(NotifyCollectionChangedAction.Reset, -1, -1, 0, 0),
+		}, events );
+	}
+
 	[TestMethod]
 	public void ValidAccess()
 	{
@@ -174,5 +204,44 @@ public class NetListTest
 		{
 			list[0] = 1;
 		} );
+	}
+
+	/// <summary>
+	/// Slice returns an independent shallow copy of a range, like List&lt;T&gt;.Slice, without changing or notifying the list.
+	/// </summary>
+	[TestMethod]
+	public void SliceReturnsShallowCopyOfRange()
+	{
+		var items = new[] { new object(), new object(), new object(), new object(), new object() };
+		using var list = new NetList<object>( items );
+		var changes = 0;
+		list.OnChanged = _ => changes++;
+
+		var middle = list.Slice( 1, 2 );
+		Assert.AreEqual( 0, changes, "slicing must not notify" );
+		Assert.AreEqual( 2, middle.Count );
+		Assert.AreSame( items[1], middle[0] );
+		Assert.AreSame( items[2], middle[1] );
+
+		var all = list.Slice( 0, 5 );
+		Assert.AreEqual( 5, all.Count );
+		for ( var i = 0; i < items.Length; i++ )
+			Assert.AreSame( items[i], all[i] );
+		Assert.AreEqual( 0, list.Slice( 5, 0 ).Count );
+		Assert.AreEqual( 0, changes );
+
+		middle[0] = new object();
+		Assert.AreSame( items[1], list[1], "editing the slice leaves the source unchanged" );
+		Assert.AreEqual( 5, list.Count );
+		Assert.AreEqual( 0, changes );
+
+		list[2] = new object();
+		Assert.AreSame( items[2], middle[1], "editing the source leaves the slice unchanged" );
+		Assert.AreEqual( 1, changes );
+
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.Slice( -1, 1 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.Slice( 1, -1 ) );
+		Assert.ThrowsException<ArgumentException>( () => list.Slice( 1, 10 ) );
+		Assert.ThrowsException<ArgumentException>( () => list.Slice( 5, 1 ) );
 	}
 }

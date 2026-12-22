@@ -19,6 +19,14 @@ public sealed partial class RenderTarget
 	ulong lastCaptureFrame;
 	long lastCaptureTicks;
 
+	// The capture owner (its camera) that last took this target, without keeping the owner alive, and the owner's
+	// viewport size then; whether it was taken since the last EndOfFrame; and whether that owner's viewport has since
+	// changed, so the target is obsolete
+	WeakReference captureOwner;
+	Vector2 captureViewport;
+	bool capturedThisFrame;
+	bool superseded;
+
 	/// <summary>
 	/// Get a temporary render target. You should dispose the returned handle when you're done to return the textures to the pool.
 	/// </summary>
@@ -36,7 +44,7 @@ public sealed partial class RenderTarget
 	internal static RenderTarget GetTemporary( int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, MultisampleAmount msaa, int numMips, string targetName, bool engineOwned )
 		=> GetTemporary( width, height, colorFormat, depthFormat, msaa, numMips, targetName, engineOwned ? Pool.Engine : Pool.Game );
 
-	static RenderTarget GetTemporary( int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, MultisampleAmount msaa, int numMips, string targetName, Pool pool )
+	static RenderTarget GetTemporary( int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, MultisampleAmount msaa, int numMips, string targetName, Pool pool, object owner = null, Vector2 ownerViewport = default )
 	{
 		const int maxSize = 1024 * 16;
 
@@ -104,15 +112,46 @@ public sealed partial class RenderTarget
 			{
 				rt.lastCaptureFrame = Application.FrameCount;
 				rt.lastCaptureTicks = Stopwatch.GetTimestamp();
+				rt.capturedThisFrame = true;
+				rt.superseded = false;
+
+				if ( owner is not null )
+				{
+					// A capture only matches its exact size, so when its owner's viewport resizes, the targets it took at
+					// the old viewport would sit out the whole idle lifetime. Release them at frame end unless something
+					// takes them again first. The size also depends on settings like a downsample factor, so targets the
+					// owner took at its unchanged viewport stay reusable, as do targets other owners last took.
+					foreach ( var other in All )
+					{
+						if ( other == rt || other.capturedThisFrame || other.captureOwner?.Target != owner ) continue;
+						if ( other.captureViewport == ownerViewport ) continue;
+						var d = other._descriptor;
+						if ( d.Pool != Pool.Capture || d.Name != targetName || d.Color != colorFormat || d.Depth != depthFormat || d.Mips != numMips || d.Msaa != msaa ) continue;
+						if ( d.Width == width && d.Height == height ) continue;
+						other.superseded = true;
+					}
+
+					if ( rt.captureOwner?.Target != owner ) rt.captureOwner = new WeakReference( owner );
+					rt.captureViewport = ownerViewport;
+				}
+				else
+				{
+					rt.captureOwner = null;
+					rt.captureViewport = default;
+				}
 			}
 		}
 
 		return rt;
 	}
 
-	/// <summary>Borrow a scene capture target for the frame, retaining the backing for the cached view's idle lifetime.</summary>
-	internal static RenderTarget GetCaptureTemporary( int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, string targetName )
-		=> GetTemporary( width, height, colorFormat, depthFormat, MultisampleAmount.MultisampleNone, 1, targetName, Pool.Capture );
+	/// <summary>
+	/// Borrow a scene capture target for the frame, retaining the backing for the cached view's idle lifetime. When
+	/// <paramref name="owner"/> (the capturing camera) takes a target at a new <paramref name="ownerViewport"/>, the
+	/// targets it took at its previous viewport are released at the end of the frame instead.
+	/// </summary>
+	internal static RenderTarget GetCaptureTemporary( int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, string targetName, object owner = null, Vector2 ownerViewport = default )
+		=> GetTemporary( width, height, colorFormat, depthFormat, MultisampleAmount.MultisampleNone, 1, targetName, Pool.Capture, owner, ownerViewport );
 
 	/// <summary>
 	/// A temporary target from the engine's own pool, for anything holding the menu UI or the whole screen.
@@ -199,7 +238,8 @@ public sealed partial class RenderTarget
 				target.Loaned = false;
 				if ( target._descriptor.Pool == Pool.Capture )
 				{
-					if ( !CaptureIdlePolicy.Expired( Application.FrameCount, target.lastCaptureFrame, target.lastCaptureTicks ) ) continue;
+					target.capturedThisFrame = false;
+					if ( !target.superseded && !CaptureIdlePolicy.Expired( Application.FrameCount, target.lastCaptureFrame, target.lastCaptureTicks ) ) continue;
 				}
 				else if ( ++target.FramesSinceUsed < 8 ) continue;
 

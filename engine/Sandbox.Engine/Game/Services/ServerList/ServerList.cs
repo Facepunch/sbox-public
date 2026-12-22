@@ -9,16 +9,24 @@ namespace Sandbox.Services;
 public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandle
 {
 	SteamNative.ServerList serverlist;
+	readonly bool anyProtocol;
 
 	/// <summary>
-	/// Creates a server list filtered to the current network protocol.
+	/// Creates a server list filtered to protocols this client can join.
 	/// </summary>
-	public ServerList()
+	public ServerList() : this( false )
+	{
+	}
+
+	/// <summary>
+	/// Include unsupported protocols when the browser wants to show outdated servers.
+	/// </summary>
+	internal ServerList( bool anyProtocol )
 	{
 		Sandbox.InteropSystem.AllocWeak( this );
 
+		this.anyProtocol = anyProtocol;
 		serverlist = SteamNative.ServerList.Create( this );
-		serverlist.AddFilter( "gametagsand", $"protocol:{Protocol.Network}" );
 	}
 
 	~ServerList()
@@ -51,6 +59,12 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	}
 
 	/// <summary>
+	/// Internet queries share what Steam last told us, and only ask it for new servers once a minute. Call this when
+	/// someone asks to refresh, and the next query looks for new servers too - unless the last one only just did.
+	/// </summary>
+	public static void Invalidate() => SteamNative.ServerList.Invalidate();
+
+	/// <summary>
 	/// Adds a Steam matchmaking filter to this list.
 	/// </summary>
 	public void AddFilter( string key, string value )
@@ -62,6 +76,7 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	{
 		var entry = JsonSerializer.Deserialize<Entry>( json );
 		var tags = entry.Tags;
+		var protocol = 0;
 		int count = 0;
 		foreach ( var tag in tags )
 		{
@@ -71,6 +86,9 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 				var value = tag.AsSpan( separator + 1 );
 				switch ( tag.AsSpan( 0, separator ) )
 				{
+					case "protocol":
+						int.TryParse( value, out protocol );
+						break;
 					case "game":
 						entry.Game = value.ToString().ToLower();
 						continue;
@@ -88,6 +106,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 			tags[count++] = tag;
 		}
 
+		// Steam's tag filters are conjunctive. Match either supported protocol here.
+		if ( !anyProtocol && !Protocol.CanJoin( protocol ) )
+			return;
+
 		Array.Resize( ref tags, count );
 		entry.Tags = tags;
 		Add( entry );
@@ -96,6 +118,28 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	internal void OnFinished()
 	{
 		IsQuerying = false;
+	}
+
+	static readonly Dictionary<ulong, TaskCompletionSource<Dictionary<string, string>>> rulesRequests = new();
+	static ulong lastRulesRequest;
+
+	/// <summary>
+	/// Ask one server for its rules, the key values it set. Null if it doesn't answer.
+	/// </summary>
+	internal static Task<Dictionary<string, string>> QueryRules( uint address, int queryPort )
+	{
+		var request = new TaskCompletionSource<Dictionary<string, string>>();
+		var id = ++lastRulesRequest;
+		rulesRequests[id] = request;
+		SteamNative.ServerList.RequestRules( address, queryPort, id );
+		return request.Task;
+	}
+
+	internal static void OnRulesReceived( ulong requestId, string json )
+	{
+		if ( !rulesRequests.Remove( requestId, out var request ) ) return;
+
+		request.SetResult( string.IsNullOrEmpty( json ) ? null : JsonSerializer.Deserialize<Dictionary<string, string>>( json ) );
 	}
 
 	/// <summary>
@@ -121,6 +165,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	public struct Entry
 	{
 		public string IPAddressAndPort { get; set; }
+
+		// Where it answers queries, for QueryRules
+		[System.Text.Json.Serialization.JsonInclude] internal uint QueryAddress { get; set; }
+		[System.Text.Json.Serialization.JsonInclude] internal int QueryPort { get; set; }
 		public ulong SteamId { get; set; }
 		public string Map { get; set; }
 		public string Game { get; set; }

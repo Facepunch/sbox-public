@@ -179,6 +179,25 @@ public class FileSystemTest
 	}
 
 	/// <summary>
+	/// A folder given with "./" or a trailing slash still lists whole names relative to it, the same as the plain folder.
+	/// </summary>
+	[TestMethod]
+	public void FindFileWithUnnormalizedFolderReturnsCompleteNames()
+	{
+		var fs = new MemoryFileSystem();
+		fs.CreateDirectory( "code/sub" );
+		fs.WriteAllText( "code/MyGame.cs", "" );
+		fs.WriteAllText( "code/sub/Player.cs", "" );
+
+		foreach ( var folder in new[] { "./code", "code/", "/./code/", "code/sub/.." } )
+		{
+			CollectionAssert.AreEquivalent( new[] { "MyGame.cs" }, fs.FindFile( folder ).ToArray(), folder );
+			CollectionAssert.AreEquivalent( new[] { "MyGame.cs", "sub/Player.cs" }, fs.FindFile( folder, recursive: true ).ToArray(), folder );
+			CollectionAssert.AreEquivalent( new[] { "sub" }, fs.FindDirectory( folder ).ToArray(), folder );
+		}
+	}
+
+	/// <summary>
 	/// A sub-system should scope all paths beneath its root.
 	/// </summary>
 	[TestMethod]
@@ -251,6 +270,87 @@ public class FileSystemTest
 
 		fs.WriteAllText( "crc.txt", "version two" );
 		Assert.AreNotEqual( first, fs.GetCrc( "crc.txt" ) );
+	}
+
+	/// <summary>
+	/// Paths lowercase the same on every machine. Turkish lowercases I to a dotless ı.
+	/// </summary>
+	[TestMethod]
+	public void NormalizeFilenameIgnoresTheUsersCulture()
+	{
+		var previous = System.Globalization.CultureInfo.CurrentCulture;
+		System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo( "tr-TR" );
+
+		try
+		{
+			Assert.AreEqual( "ui/icons/item.png", BaseFileSystem.NormalizeFilename( "UI\\Icons/Item.png" ) );
+		}
+		finally
+		{
+			System.Globalization.CultureInfo.CurrentCulture = previous;
+		}
+	}
+
+	/// <summary>
+	/// An aggregate finds the disk path through whichever mounted filesystem has the file, and returns null
+	/// when none does. Zio's aggregate is a read-only filesystem with no fallback, so treating it as a plain
+	/// read-only wrapper throws, which broke every stylesheet @import.
+	/// </summary>
+	[TestMethod]
+	public void GetFullPathOnAggregate()
+	{
+		var dir = Directory.CreateTempSubdirectory( "sbox-fs-fullpath" );
+		var aggregate = new AggregateFileSystem();
+		var local = new LocalFileSystem( dir.FullName );
+		try
+		{
+			Assert.IsNull( aggregate.GetFullPath( "styles/_theme.scss" ) );
+
+			local.CreateDirectory( "styles" );
+			local.WriteAllText( "styles/_theme.scss", ".a {}" );
+			aggregate.Mount( local );
+
+			AssertSamePath( Path.Combine( dir.FullName, "styles", "_theme.scss" ), aggregate.GetFullPath( "styles/_theme.scss" ) );
+			Assert.IsNull( aggregate.GetFullPath( "styles/missing.scss" ) );
+		}
+		finally
+		{
+			aggregate.Dispose();
+			local.Dispose();
+			dir.Delete( true );
+		}
+	}
+
+	/// <summary>
+	/// A read-only local filesystem, like a game install folder, and a sub filesystem both return the disk path.
+	/// </summary>
+	[TestMethod]
+	public void GetFullPathOnReadOnlyAndSubFileSystems()
+	{
+		var dir = Directory.CreateTempSubdirectory( "sbox-fs-fullpath" );
+		var readOnly = new LocalFileSystem( dir.FullName, makereadonly: true );
+		var local = new LocalFileSystem( dir.FullName );
+		try
+		{
+			var expected = Path.Combine( dir.FullName, "maps", "a.bsp" );
+			local.CreateDirectory( "maps" );
+
+			Assert.IsTrue( readOnly.IsReadOnly );
+			AssertSamePath( expected, readOnly.GetFullPath( "maps/a.bsp" ) );
+			AssertSamePath( expected, local.CreateSubSystem( "maps" ).GetFullPath( "a.bsp" ) );
+		}
+		finally
+		{
+			readOnly.Dispose();
+			local.Dispose();
+			dir.Delete( true );
+		}
+	}
+
+	static void AssertSamePath( string expected, string actual )
+	{
+		Assert.IsNotNull( actual );
+		Assert.AreEqual( Path.GetFullPath( expected ), Path.GetFullPath( actual ), ignoreCase: true );
 	}
 
 	class TestPayload

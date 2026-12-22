@@ -62,11 +62,11 @@ public class Window : DockWindow
 	}
 
 	[Event( "modeldoc.menu.tools" )]
-	public static void OnModelDocToolsMenu( Menu menu )
+	public static void OnModelDocToolsMenu( Sandbox.UI.Menu menu )
 	{
 		menu.AddOption( "Viseme Editor", "abc", () =>
 		{
-			var asset = ModelDoc.ModelAsset;
+			var asset = Editor.ModelEditor.ModelDoc.ModelAsset;
 			if ( asset == null )
 				return;
 
@@ -142,11 +142,7 @@ public class Window : DockWindow
 		if ( string.IsNullOrWhiteSpace( VisemeSelected ) )
 			return;
 
-		if ( !VisemeData.TryGetValue( VisemeSelected, out var morphs ) )
-		{
-			morphs = new Dictionary<string, float>();
-			VisemeData.Add( VisemeSelected, morphs );
-		}
+		var morphs = VisemeData.GetOrCreate( VisemeSelected );
 
 		if ( value == 0 )
 		{

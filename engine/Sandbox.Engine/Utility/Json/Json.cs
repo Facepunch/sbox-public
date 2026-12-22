@@ -38,7 +38,7 @@ public static partial class Json
 		var context = GlobalContext.Current;
 		var typeLibrary = context.TypeLibrary;
 
-		var options = new JsonSerializerOptions( JsonSerializerOptions.Default );
+		var options = new JsonSerializerOptions( PanelAppJsonContext.WithFallback );
 		options.WriteIndented = true;
 		options.PropertyNameCaseInsensitive = true;
 		options.NumberHandling = JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.AllowNamedFloatingPointLiterals;
@@ -46,6 +46,13 @@ public static partial class Json
 		options.ReadCommentHandling = JsonCommentHandling.Skip;
 		options.MaxDepth = 512;
 		options.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+
+		if ( Application.IsStandalonePanelBuild )
+		{
+			context.JsonSerializerOptions = options;
+			BaseFileSystem.JsonSerializerOptions = options;
+			return;
+		}
 
 		options.Converters.Add( new JsonStringEnumConverter( null, true ) );
 		options.Converters.Add( new BinaryConvert() );
@@ -63,13 +70,27 @@ public static partial class Json
 			Game.NodeLibrary ?? throw new InvalidOperationException(
 				$"{nameof( Game.NodeLibrary )} not set when deserializing." ) );
 
+		for ( int i = 0; i < options.Converters.Count; i++ )
+		{
+			if ( options.Converters[i] is JsonConverterFactory graphs && graphs.CanConvert( typeof( ActionGraphDelegate<Action> ) ) )
+				options.Converters[i] = new TrustedGraphConverterFactory( graphs );
+		}
+
 		context.JsonSerializerOptions = options;
 		BaseFileSystem.JsonSerializerOptions = options;
 
-		if ( typeLibrary is not null )
+		if ( typeLibrary is null ) return;
+
+		// The menu needs metadata for only a fraction of the engine. Let it populate on use.
+		// The game warms its options after loading the package and adding its types.
+		if ( !Application.IsEditor && !Application.IsStandalone && !Application.IsHeadless && !Application.IsUnitTest )
 		{
-			PopulateReflectionCache( typeLibrary );
+			StopWarmUp();
+			options.MakeReadOnly();
+			return;
 		}
+
+		PopulateReflectionCache( typeLibrary );
 	}
 
 	/// <summary>
@@ -412,6 +433,17 @@ public static partial class Json
 	}
 
 	static readonly SerializationOptions _scriptsDisabled = new( DeserializeMode: DeserializeMode.DisabledThrow );
+
+	// For trusted local files, such as a prefab first loaded during an untrusted read
+	internal static ScriptDeserializationScope AllowScriptDeserialization()
+	{
+		var agScope = ActionGraph.PushSerializationOptions( ActionGraph.SerializationOptions with { DeserializeMode = DeserializeMode.Enabled } );
+		var prev = scriptDeserializationDisabled;
+
+		scriptDeserializationDisabled = false;
+
+		return new ScriptDeserializationScope( agScope, prev );
+	}
 
 	/// <summary>
 	/// Returned by <see cref="DisableScriptDeserialization"/>. A struct, it wraps every message from an untrusted sender.

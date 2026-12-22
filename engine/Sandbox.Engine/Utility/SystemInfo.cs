@@ -5,7 +5,7 @@ namespace Sandbox.Engine;
 public static class SystemInfo
 {
 	static DriveInfo _driveInfo;
-	static readonly Lazy<string> GameDriveType = new( () => NativeEngine.Sdl.GetPathDriveType( EngineFileSystem.Root.GetFullPath( "/" ) ) );
+	static readonly Lazy<string> GameDriveType = new( () => Borealis.Sdl.SdlApi.GetPathDriveType( EngineFileSystem.Root.GetFullPath( "/" ) ) );
 
 	static SystemInfo()
 	{
@@ -68,34 +68,18 @@ public static class SystemInfo
 		TotalMemory = memory;
 	}
 
-	// Set when the process draws on a Borealis.Vulkan device: Source 2's render system is then the empty one, so
-	// its adapter ("Empty Driver") isn't the GPU that draws, and games that pick settings by GPU must see the real one
-	static bool _borealisVulkan;
-
-	internal static void SetGpu( string driver, string version, ulong memory, bool integrated )
-	{
-		if ( !_borealisVulkan )
-		{
-			Gpu = driver;
-			GpuVersion = version;
-			GpuMemory = memory;
-			GpuIntegrated = integrated;
-		}
-
-		// Main thread with the window up, so the SDL display queries run here rather than on whichever thread first reports
-		_ = GraphicsEnv.Value;
-	}
-
 	/// <summary>
-	/// The GPU the process draws with is a Borealis.Vulkan device: report it, whether Source 2's adapter is set before or after.
+	/// The GPU the process draws with, its Borealis.Vulkan device's adapter.
 	/// </summary>
-	internal static void SetBorealisVulkan( string name, string version, ulong memory, bool integrated )
+	internal static void SetGpu( string name, string version, ulong memory, bool integrated )
 	{
-		_borealisVulkan = true;
 		Gpu = name;
 		GpuVersion = version;
 		GpuMemory = memory;
 		GpuIntegrated = integrated;
+
+		// Main thread with the window up, so the SDL display queries run here rather than on whichever thread first reports
+		_ = GraphicsEnv.Value;
 	}
 
 	/// <summary>

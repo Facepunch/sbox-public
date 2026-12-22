@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/jacket/puffer_gilet/puffer_gilet_blue.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

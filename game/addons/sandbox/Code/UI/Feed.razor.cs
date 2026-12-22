@@ -11,10 +11,20 @@ partial class Feed : PanelComponent
 	[Property] public Texture FallIcon { get; set; }
 	[Property] public Texture NpcIcon { get; set; }
 
+	/// <summary>
+	/// Space between the notices and the kill feed below them
+	/// </summary>
+	const float NoticesGap = 8;
+
 	protected override void OnUpdate()
 	{
 		SetClass( "hide", !Hud.IsVisible( HudElement.KillFeed ) );
-		Panel.Style.Top = Hud.MarginLength;
+
+		// notices are rarer than kills, so they go on top and push the feed down while they're up
+		var notices = Notices.Height;
+		var top = notices > 0 ? Hud.Margin + notices + NoticesGap * Hud.Scale : Hud.Margin;
+
+		Panel.Style.Top = Length.Pixels( top * Panel.ScaleFromScreen );
 		Panel.Style.Right = Hud.MarginLength;
 	}
 

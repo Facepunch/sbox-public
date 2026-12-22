@@ -94,6 +94,7 @@ public sealed class ButtonTool : EntityPlacementTool<ButtonEntity>
 		}
 
 		ApplyPhysicsProperties( button );
+		SetOwner( button );
 		button.NetworkSpawn( true, null );
 		Track( button );
 

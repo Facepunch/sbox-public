@@ -36,7 +36,7 @@ public sealed class ClutterScene : Component, IBenchmarkComponent
 
 	protected override void OnEnabled()
 	{
-		if ( !Scene.GetAllComponents<BenchmarkRunner>().Any() )
+		if ( Scene.Get<BenchmarkRunner>() is null )
 			((IBenchmarkComponent)this).Start();
 	}
 

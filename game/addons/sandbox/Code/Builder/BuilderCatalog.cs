@@ -27,7 +27,18 @@ public static class BuilderCatalog
 		[Title( "#builder.shape.parallelogram" )] Parallelogram,
 		[Title( "#builder.shape.pentagon" )] Pentagon
 	}
-	public sealed record Piece( string Id, string Category, Shape Kind, Vector3 Size, float Angle = 0 );
+	static Dictionary<Shape, string> _titles;
+
+	internal static string TitleOf( Shape shape )
+	{
+		_titles ??= Enum.GetValues<Shape>().ToDictionary( x => x, x => Game.TypeLibrary.GetEnumDescription( typeof( Shape ) ).GetEntry( x ).Title );
+		return LocalizedText.Resolve( _titles.GetValueOrDefault( shape ) ?? shape.ToString() );
+	}
+
+	public sealed record Piece( string Id, string Category, Shape Kind, Vector3 Size, float Angle = 0 )
+	{
+		internal string DisplayName => BuilderShapeKey.For( this ).DisplayName;
+	}
 	public static IReadOnlyList<Piece> All { get; } = Generate();
 	static readonly Dictionary<string, Piece> ById = All.ToDictionary( x => x.Id );
 	public static Piece Find( string id ) => id is not null && ById.TryGetValue( id, out var piece ) ? piece : null;

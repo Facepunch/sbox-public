@@ -381,7 +381,7 @@ internal sealed class OrientationGizmoSceneObject : SceneCustomObject
 				continue;
 
 			var dir = delta / length;
-			var across = new Vector2( -dir.y, dir.x ) * (p.Size * 0.5f);
+			var across = dir.Perpendicular * (p.Size * 0.5f);
 			var color = p.Color.ToColor32();
 			var topLeft = new Vertex( p.A - across, new Vector2( 0, 0 ), color );
 			var topRight = new Vertex( p.B - across, new Vector2( 1, 0 ), color );

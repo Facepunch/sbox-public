@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using System.Collections.Concurrent;
@@ -43,6 +43,25 @@ public partial class ResourceSystem
 		PathIndex[path.FastHash64()] = path;
 	}
 
+	// A mounted resource belongs to its path. Keep unbound promises in the GUID
+	// index until the file supplying their path arrives.
+	static bool ShouldIndexGuid( Resource resource )
+	{
+		if ( resource.Guid == Guid.Empty ) return false;
+		if ( string.IsNullOrEmpty( resource.ResourcePath ) ) return true;
+		// A runtime material has no package file to resolve, including engine-free UI materials.
+		if ( resource is Material { IsRuntime: true } ) return true;
+
+		// Package GUID maps only exist in the editor; elsewhere every GUID-carrying resource is indexed by what it carries.
+		if ( !ResourceServices.ResolvesByGuid() ) return true;
+
+		var path = g_pResourceSystem.ResolvePackagePath( resource.Guid, resource.ResourcePath );
+		if ( string.Equals( path, resource.ResourcePath, StringComparison.OrdinalIgnoreCase ) )
+			resource.IsPackageResource = true;
+
+		return !resource.IsPackageResource;
+	}
+
 	internal void Register( Resource resource )
 	{
 		ThreadSafe.AssertIsMainThread();
@@ -56,18 +75,34 @@ public partial class ResourceSystem
 			_indexVersion++;
 		}
 
-		if ( resource.Guid != Guid.Empty )
+		if ( ShouldIndexGuid( resource ) )
 		{
 			if ( GuidIndex.TryGetValue( resource.Guid, out var existing )
 			&& !ReferenceEquals( existing, resource )
 			&& resource.ResourceIdLong != existing.ResourceIdLong // Asset.SaveToDisk recreates?
 			&& !existing.IsError )
 			{
-				Log.Warning( $"GUID not unique! Assigning temp new GUID to: {resource.ResourcePath}" );
-				resource.Guid = Guid.NewGuid();
+				if ( ResourceServices.ResolvesByGuid() )
+				{
+					Log.Warning( $"GUID not unique! Assigning temp new GUID to: {resource.ResourcePath}" );
+					resource.Guid = Guid.NewGuid();
+					GuidIndex[resource.Guid] = resource;
+				}
+				else if ( ReplacesGuidEntry( existing, resource ) )
+				{
+					// Outside the editor paths own identity: keep the GUID the content carries
+					GuidIndex[resource.Guid] = resource;
+				}
 			}
-
-			GuidIndex[resource.Guid] = resource;
+			else
+			{
+				GuidIndex[resource.Guid] = resource;
+			}
+		}
+		else if ( resource.IsPackageResource )
+		{
+			// A promise created before mount can already be indexed under this exact path and GUID.
+			RemoveIndexed( GuidIndex, resource.Guid, resource );
 		}
 
 		if ( resource is GameResource gameResource && !gameResource.IsPromise )
@@ -89,10 +124,14 @@ public partial class ResourceSystem
 			WeakIndexLong[resource.ResourceIdLong] = new WeakReference<Resource>( resource );
 		}
 
-		if ( resource.Guid != Guid.Empty )
+		if ( ShouldIndexGuid( resource ) )
 		{
-			WeakGuidIndex[resource.Guid] = new WeakReference<Resource>( resource );
+			// Outside the editor a second file carrying the same GUID doesn't take over the first one's entry
+			if ( ResourceServices.ResolvesByGuid() || GetIndexedGuid( resource.Guid ) is not { } existing || ReplacesGuidEntry( existing, resource ) )
+				WeakGuidIndex[resource.Guid] = new WeakReference<Resource>( resource );
 		}
+		else if ( resource.IsPackageResource )
+			RemoveIndexedWeak( WeakGuidIndex, resource.Guid, resource );
 	}
 
 	internal void Unregister( Resource resource )
@@ -160,7 +199,18 @@ public partial class ResourceSystem
 		newPath = Resource.FixPath( newPath );
 
 		if ( string.Equals( resource.ResourcePath, newPath ) )
-			return; // already known at this path, nothing to do
+		{
+			// A package can replace the file under a live native wrapper without moving it.
+			if ( resource is not GameResource && !string.IsNullOrEmpty( FullFileSystem.GetSymLink( newPath.Replace( '/', Path.DirectorySeparatorChar ) + "_c", "GAME" ) ) )
+			{
+				RemoveIndexedWeak( WeakGuidIndex, resource.Guid, resource );
+				resource.IsPackageResource = false;
+				// Outside the editor this reads the replacement's compiled header, the GUID it carries
+				resource.Guid = g_pResourceSystem.ResolvePathToGuid( newPath, out var guid ) ? guid : Guid.Empty;
+				RegisterWeak( resource );
+			}
+			return;
+		}
 
 		ThreadSafe.AssertIsMainThread();
 
@@ -206,16 +256,27 @@ public partial class ResourceSystem
 		}
 
 		resource.Guid = newGuid;
+		resource.IsPackageResource = false;
 
-		if ( resource.Guid == Guid.Empty )
+		if ( !ShouldIndexGuid( resource ) )
 			return;
 
 		Resource existing;
 		if ( (GuidIndex.TryGetValue( newGuid, out existing ) || WeakGuidIndex.TryGetValue( newGuid, out var existingRef ) && existingRef.TryGetTarget( out existing ))
 			&& !ReferenceEquals( existing, resource ) )
 		{
-			// this should not happen - it would mean we're not updating an existing instance from whatever path, and instead creating a new one with the same ID.
-			Log.Error( $"GUID collision! ({newGuid}) incoming: {resource.ResourcePath}, existing: {existing.ResourcePath}" );
+			if ( !ResourceServices.ResolvesByGuid() )
+			{
+				// Outside the editor two files may carry one GUID (copies, stale metadata). Their paths tell them apart;
+				// GUID-only lookups keep the resource that claimed it first, unless that is an unbound promise.
+				if ( !ReplacesGuidEntry( existing, resource ) )
+					return;
+			}
+			else
+			{
+				// this should not happen - it would mean we're not updating an existing instance from whatever path, and instead creating a new one with the same ID.
+				Log.Error( $"GUID collision! ({newGuid}) incoming: {resource.ResourcePath}, existing: {existing.ResourcePath}" );
+			}
 		}
 
 		if ( isStrong )
@@ -315,52 +376,71 @@ public partial class ResourceSystem
 		}
 	}
 
-	internal Resource Get( System.Type t, ResourceId id )
+	Resource GetIndexedGuid( Guid guid )
 	{
-		// try to load by GUID first
+		if ( GuidIndex.TryGetValue( guid, out var resource ) )
+			return resource;
+
+		return WeakGuidIndex.TryGetValue( guid, out var weak ) && weak.TryGetTarget( out resource ) ? resource : null;
+	}
+
+	/// <summary>
+	/// Outside the editor, whether <paramref name="incoming"/> takes a GUID's index entry from <paramref name="existing"/>,
+	/// another resource carrying the same GUID: only from a promise whose path has nothing loaded, or an error resource.
+	/// </summary>
+	static bool ReplacesGuidEntry( Resource existing, Resource incoming )
+	{
+		if ( existing.IsError ) return true;
+		return existing is GameResource { IsPromise: true } && incoming is not GameResource { IsPromise: true };
+	}
+
+	// A replacement can be mounted before the old wrapper has been released.
+	Resource GetPackageResource( string path, Guid guid )
+	{
+		var cached = Get<Resource>( path );
+		if ( cached is GameResource { IsPromise: true } && cached.Guid == Guid.Empty )
+			return cached;
+
+		return cached?.Guid == guid ? cached : null;
+	}
+
+	internal Resource Get( System.Type t, ResourceId id ) => Get( t, ref id );
+
+	// Return the mounted path on a miss too, so a new promise uses the same identity as the lookup.
+	internal Resource Get( System.Type t, ref ResourceId id )
+	{
+		if ( id.IsPathAuthoritative )
+		{
+			var resource = Get<Resource>( id.Path );
+
+			// A GUID-only promise has no path of its own yet: the file carrying its GUID fulfils it
+			if ( resource is null && id.Guid is Guid promised && promised != default
+				&& GuidIndex.GetValueOrDefault( promised ) is GameResource { IsPromise: true } promise && string.IsNullOrEmpty( promise.ResourcePath ) )
+				resource = promise;
+
+			return t.IsInstanceOfType( resource ) ? resource : null;
+		}
+
 		if ( id.Guid is Guid guid && guid != default )
 		{
-			Resource resource;
-
-			if ( GuidIndex.TryGetValue( guid, out resource ) )
+			if ( id.ResolvePackagePath() is { } packagePath )
 			{
-				if ( resource.GetType().IsAssignableTo( t ) )
-					return resource;
+				id.Path = packagePath;
+				var cached = GetPackageResource( packagePath, guid );
+				// A promise created before mount can only bind to the path its own reference selects.
+				if ( cached is null && GuidIndex.GetValueOrDefault( guid ) is GameResource { IsPromise: true } promise
+					&& g_pResourceSystem.ResolvePackagePath( guid, promise.ResourcePath ) == packagePath )
+					cached = promise;
 
-				return null;
+				return t.IsInstanceOfType( cached ) ? cached : null;
 			}
 
-			if ( WeakGuidIndex.TryGetValue( guid, out var weakRef ) && weakRef.TryGetTarget( out resource ) )
-			{
-				if ( resource.GetType().IsAssignableTo( t ) )
-					return resource;
-
-				return null;
-			}
+			if ( GetIndexedGuid( guid ) is { } indexed )
+				return t.IsInstanceOfType( indexed ) ? indexed : null;
 		}
 
-		// no GUID match, try to load by path
-		if ( !string.IsNullOrEmpty( id.Path ) )
-		{
-			string filepath = Resource.FixPath( id.Path );
-			ulong identifier = filepath.FastHash64();
-
-			if ( ResourceIndexLong.TryGetValue( identifier, out var resource ) )
-			{
-				if ( resource.GetType().IsAssignableTo( t ) )
-					return resource;
-
-				return null;
-			}
-
-			if ( WeakIndexLong.TryGetValue( identifier, out var weakRef ) && weakRef.TryGetTarget( out var weakResource ) )
-			{
-				if ( weakResource.GetType().IsAssignableTo( t ) )
-					return weakResource;
-			}
-		}
-
-		return null;
+		var byPath = string.IsNullOrEmpty( id.Path ) ? null : Get<Resource>( id.Path );
+		return t.IsInstanceOfType( byPath ) ? byPath : null;
 	}
 
 	/// <summary>
@@ -393,20 +473,34 @@ public partial class ResourceSystem
 	}
 
 	/// <summary>
+	/// Check the GUID cache before a native load. Package references use the mounted path
+	/// instead, so the loader also gets the correct path on a cache miss.
+	/// </summary>
+	internal bool TryGetNative<T>( ref ResourceId id, out T resource ) where T : Resource
+	{
+		if ( id.IsPathAuthoritative )
+		{
+			resource = Get<T>( id.Path );
+			return resource is not null;
+		}
+
+		if ( id.Guid is Guid packageGuid && id.ResolvePackagePath() is { } packagePath )
+		{
+			resource = GetPackageResource( packagePath, packageGuid ) as T;
+			id = new ResourceId { Path = packagePath };
+			return resource is not null;
+		}
+
+		resource = id.Guid is Guid guid ? GetIndexedGuid( guid ) as T : null;
+		return resource is not null;
+	}
+
+	/// <summary>
 	/// Get a cached resource by GUID.
 	/// </summary>
 	/// <typeparam name="T">Resource type to get.</typeparam>
 	/// <param name="id">GUID of the resource.</param>
-	public T Get<T>( Guid id ) where T : Resource
-	{
-		if ( GuidIndex.TryGetValue( id, out var resource ) )
-			return resource as T;
-
-		if ( WeakGuidIndex.TryGetValue( id, out var weakRef ) && weakRef.TryGetTarget( out var weakResource ) )
-			return weakResource as T;
-
-		return default;
-	}
+	public T Get<T>( Guid id ) where T : Resource => Get<T>( (ResourceId)id );
 
 	internal string LookupPath( ulong idLong )
 	{
@@ -656,7 +750,12 @@ public partial class ResourceSystem
 		return LoadGameResource( attr, file, fs, deferPostload, sourcePackage ) as T;
 	}
 
+	static readonly ProfileScope CpuLoadGameResource = new( "GameResource.Load" );
 	static readonly ProfileScope CpuReadCompiledResourceBytes = new( "GameResource.ReadCompiledBytes" );
+	static readonly ProfileScope CpuResolveGameResourceGuid = new( "GameResource.ResolveGuid" );
+	static readonly ProfileScope CpuDeserializeGameResource = new( "GameResource.Deserialize" );
+	static readonly ProfileScope CpuReadGameResourceSource = new( "GameResource.ReadSource" );
+	static readonly ProfileScope CpuRegisterGameResource = new( "GameResource.Register" );
 
 	/// <summary>
 	/// Loads a Gameresource from disk. Doesn't look at cache. Registers the resource if successful.
@@ -669,27 +768,93 @@ public partial class ResourceSystem
 
 		if ( !file.EndsWith( "_c" ) ) file += "_c";
 
-		Span<byte> data = null;
+		CompiledFile compiled = default;
 
 		try
 		{
 			if ( knownToExist || fs.FileExists( file ) )
-			{
-				using var read = CpuReadCompiledResourceBytes.Start();
-				data = fs.ReadAllBytes( file );
-			}
+				compiled = ReadCompiled( fs, file );
+		}
+		catch ( System.Exception ex )
+		{
+			Log.Warning( ex, $"		Error when reading {file} ({ex.Message})" );
+			return null;
+		}
 
-			if ( data.Length <= 3 )
+		return LoadGameResourceFromData( type, file, compiled, deferPostload, sourcePackage );
+	}
+
+	/// <summary>
+	/// What's read from a compiled resource before it's loaded: its bytes, its GUID (null when the path has none) and, in
+	/// the editor, its source file's hash, which spots changes made outside.
+	/// </summary>
+	internal readonly record struct CompiledFile( byte[] Data, Guid? Guid, int? SourceHash );
+
+	/// <summary>
+	/// Reads a compiled resource and its GUID. Safe on any thread. The editor asks the resource database, which follows
+	/// .meta files; elsewhere the GUID is the one the compiled file carries, read from the bytes already loaded.
+	/// </summary>
+	internal static CompiledFile ReadCompiled( BaseFileSystem fs, string file )
+	{
+		byte[] data;
+		using ( CpuReadCompiledResourceBytes.Start() )
+		{
+			data = fs.ReadAllBytesArray( file );
+		}
+
+		Guid? guid = null;
+		using ( CpuResolveGameResourceGuid.Start() )
+		{
+			if ( !Application.IsEditor )
+				guid = ReadEmbeddedGuid( data );
+			else if ( g_pResourceSystem.ResolvePathToGuid( file, out var resolvedGuid ) )
+				guid = resolvedGuid;
+		}
+
+		if ( !Application.IsEditor )
+			return new CompiledFile( data, guid, null );
+
+		using var scope = CpuReadGameResourceSource.Start();
+		var sourceFile = file[..^2];
+		return new CompiledFile( data, guid, fs.FileExists( sourceFile ) ? fs.ReadAllText( sourceFile ).FastHash() : null );
+	}
+
+	/// <summary>
+	/// The GUID block of a compiled resource's bytes, or null when it has none.
+	/// </summary>
+	internal static unsafe Guid? ReadEmbeddedGuid( byte[] data )
+	{
+		if ( data is not { Length: > 0 } ) return null;
+
+		fixed ( byte* bytes = data )
+		{
+			var block = ResourceServices.ReadBlock( "GUID", (IntPtr)bytes, data.Length, out var size );
+			if ( block == IntPtr.Zero || size < sizeof( Guid ) ) return null;
+
+			var guid = *(Guid*)block;
+			return guid == Guid.Empty ? null : guid;
+		}
+	}
+
+	/// <summary>
+	/// Loads a GameResource from what <see cref="ReadCompiled"/> read from <paramref name="file"/>. Registers the
+	/// resource if successful.
+	/// </summary>
+	internal GameResource LoadGameResourceFromData( AssetTypeAttribute type, string file, CompiledFile compiled, bool deferPostload = false, Package sourcePackage = null )
+	{
+		using var load = CpuLoadGameResource.Start( type.Extension );
+
+		try
+		{
+			if ( compiled.Data is not { Length: > 3 } )
 			{
 				Log.Warning( $"		Skipping {file} (is null)" );
 				return null;
 			}
 
-			ResourceId resourceId = file;
-			if ( g_pResourceSystem.ResolvePathToGuid( file, out Guid resolvedGuid ) )
-			{
-				resourceId.Guid = resolvedGuid;
-			}
+			// Compare the registered name against the source path, even when loading a compiled file.
+			file = Resource.FixPath( file );
+			var resourceId = new ResourceId { Path = file, Guid = compiled.Guid };
 
 			var se = GameResource.GetPromise( type.TargetType, resourceId );
 			if ( se is null ) return null;
@@ -700,17 +865,13 @@ public partial class ResourceSystem
 			if ( sourcePackage is not null )
 				se.Package = sourcePackage;
 
-			se.TryLoadFromData( data );
-
-			if ( Application.IsEditor )
+			using ( CpuDeserializeGameResource.Start() )
 			{
-				var sourceFilePath = file.Substring( 0, file.Length - 2 );
-				if ( fs.FileExists( sourceFilePath ) )
-				{
-					var jsonBlob = fs.ReadAllText( sourceFilePath );
-					se.LastSavedSourceHash = jsonBlob.FastHash();
-				}
+				se.TryLoadFromData( compiled.Data );
 			}
+
+			if ( compiled.SourceHash is { } hash )
+				se.LastSavedSourceHash = hash;
 
 			if ( Application.GamePackage is LocalPackage { Project.IsServerProject: true } )
 			{
@@ -719,19 +880,22 @@ public partial class ResourceSystem
 				InstallReferences( se );
 			}
 
-			if ( resourceId.Guid is Guid guid && guid != default )
+			using ( CpuRegisterGameResource.Start() )
 			{
-				AssignGuid( se, guid );
-			}
+				if ( resourceId.Guid is Guid guid && guid != default )
+				{
+					AssignGuid( se, guid );
+				}
 
-			if ( se.ResourcePath != file )
-			{
-				// if the resource was loaded from a different path than it's now on, move it to the new path
-				MoveResource( se, file );
-			}
-			else
-			{
-				Register( se );
+				if ( se.ResourcePath != file )
+				{
+					// if the resource was loaded from a different path than it's now on, move it to the new path
+					MoveResource( se, file );
+				}
+				else
+				{
+					Register( se );
+				}
 			}
 
 			if ( !deferPostload )

@@ -14,6 +14,9 @@ namespace Borealis.Source2.Materials;
 /// </summary>
 public sealed class TextureHeader
 {
+	/// <summary>Linear RGB average stored in the texture header.</summary>
+	public Vector3 AverageColor { get; private init; }
+
 	/// <summary>Size as stored.</summary>
 	public int Width { get; private init; }
 
@@ -64,7 +67,8 @@ public sealed class TextureHeader
 		var version = header.UShort();
 		if ( version != 1 ) throw new InvalidDataException( $"Texture header version {version}, expected 1" );
 		var flags = header.UShort();
-		header.Skip( 16 );
+		var average = new Vector3( header.Float(), header.Float(), header.Float() );
+		header.Skip( 4 );
 		var width = header.UShort();
 		var height = header.UShort();
 		var depth = header.UShort();
@@ -102,6 +106,7 @@ public sealed class TextureHeader
 
 		return new TextureHeader
 		{
+			AverageColor = average,
 			Width = width,
 			Height = height,
 			Depth = depth,

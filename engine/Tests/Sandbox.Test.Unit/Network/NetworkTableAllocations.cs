@@ -16,45 +16,56 @@ public class NetworkTableAllocationsTest
 		return entry;
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void UpdateSlotHashValueTypeDoesNotAllocate()
 	{
 		using var table = new NetworkTable();
 		var entry = RegisterVector( table, 3 );
 
-		table.UpdateSlotHash( 3, new Vector3( 1, 2, 3 ) );
-
-		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 1000; i++ )
+		Allocations.AssertSettles( "Hashing a changed vector", () =>
 		{
-			table.UpdateSlotHash( 3, new Vector3( i, 0, 0 ) );
-		}
+			for ( var i = 0; i < 1000; i++ )
+			{
+				table.UpdateSlotHash( 3, new Vector3( i, 0, 0 ) );
+			}
+		} );
 
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		Assert.AreEqual( 0, allocated );
 		Assert.IsTrue( entry.IsDirty );
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void NetworkTransformsSetDoesNotAllocate()
 	{
 		var table = new NetworkTransforms();
-		table.Set( 0, Transform.Zero );
-		table.Set( 0, new Transform( Vector3.One ) );
+
+		Allocations.AssertSettles( "Setting a transform", () =>
+		{
+			for ( var i = 0; i < 1000; i++ )
+			{
+				table.Set( 0, new Transform( new Vector3( i, 0, 0 ) ) );
+			}
+		} );
+
+		Assert.AreEqual( new Vector3( 999, 0, 0 ), table.Get( 0 ).Position );
+	}
+
+	/// <summary>
+	/// Filling a table with new keys, as a ragdoll does with its bodies, costs the table's own storage, not a copy of
+	/// every key so far for each one added.
+	/// </summary>
+	[TestMethod]
+	public void NetworkTransformsAddingKeysDoesNotRewriteThemAll()
+	{
+		const int keys = 64;
+		var table = new NetworkTransforms();
 
 		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 1000; i++ )
-		{
-			table.Set( 0, new Transform( new Vector3( i, 0, 0 ) ) );
-		}
-
+		for ( var i = 0; i < keys; i++ )
+			table.Set( i, new Transform( new Vector3( i, 0, 0 ) ) );
 		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-		Assert.AreEqual( 0, allocated );
-		Assert.AreEqual( new Vector3( 999, 0, 0 ), table.Get( 0 ).Position );
+		Assert.IsTrue( allocated < keys * 512, $"{allocated} bytes for {keys} keys" );
+		Assert.AreEqual( keys, table.Entries.Count );
 	}
 
 	[TestMethod]
@@ -75,7 +86,7 @@ public class NetworkTableAllocationsTest
 		Assert.AreEqual( Vector3.One * 3, position );
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void ValueTypeListHashDoesNotBoxElements()
 	{
 		var list = Enumerable.Range( 0, 32 ).Select( i => new Vector3( i, 0, 0 ) ).ToList();
@@ -89,16 +100,13 @@ public class NetworkTableAllocationsTest
 		table.UpdateSlotHash( 3, boxed );
 		Assert.IsFalse( entry.IsDirty );
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 100; i++ )
+		Allocations.AssertSettles( "Hashing a list of vectors", () =>
 		{
-			table.UpdateSlotHash( 3, boxed );
-		}
-
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		Assert.AreEqual( 0, allocated );
+			for ( var i = 0; i < 100; i++ )
+			{
+				table.UpdateSlotHash( 3, boxed );
+			}
+		} );
 
 		list[5] = Vector3.One;
 		table.UpdateSlotHash( 3, boxed );

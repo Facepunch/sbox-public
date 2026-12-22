@@ -1,4 +1,5 @@
 using Sandbox.Movement;
+using static SceneTests.Components.GameComponentTestUtils;
 
 namespace SceneTests.Components;
 
@@ -65,18 +66,6 @@ public partial class LadderMoveModeTest
 		box.Static = true;
 
 		return go;
-	}
-
-	/// <summary>
-	/// Ticks the scene until the condition holds, bounded so a regression fails
-	/// fast instead of hanging. The caller asserts the condition afterwards.
-	/// </summary>
-	static void TickUntil( Scene scene, System.Func<bool> condition, int maxTicks )
-	{
-		for ( int i = 0; i < maxTicks && !condition(); i++ )
-		{
-			scene.GameTick();
-		}
 	}
 
 	/// <summary>

@@ -401,6 +401,8 @@ public sealed partial class PlayerInventory : BaseInventoryComponent, Local.IPla
 
 	void Local.IPlayerEvents.OnCameraMove( ref Angles angles )
 	{
+		// Camera events reach every player's inventory in the scene. Only the local player's weapon gets a say.
+		if ( IsProxy ) return;
 		if ( ActiveWeapon is not BaseSandboxWeapon weapon || !weapon.IsValid() ) return;
 
 		weapon.OnCameraMove( Player, ref angles );
@@ -408,6 +410,7 @@ public sealed partial class PlayerInventory : BaseInventoryComponent, Local.IPla
 
 	void Local.IPlayerEvents.OnCameraPostSetup( Sandbox.CameraComponent camera )
 	{
+		if ( IsProxy ) return;
 		if ( ActiveWeapon is not BaseSandboxWeapon weapon || !weapon.IsValid() ) return;
 
 		weapon.OnCameraSetup( Player, camera );

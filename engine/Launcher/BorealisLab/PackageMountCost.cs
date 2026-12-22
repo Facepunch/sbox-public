@@ -1,6 +1,6 @@
 using Borealis.Backend;
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using Borealis.Slang;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -40,7 +40,7 @@ internal static class PackageMountCost
 				ShaderFile shader;
 				try
 				{
-					shader = ShaderFile.LoadOutdated( file );
+					shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file );
 				}
 				catch ( Exception e ) when ( e is InvalidDataException or IOException or EndOfStreamException )
 				{

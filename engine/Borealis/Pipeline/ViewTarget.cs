@@ -89,8 +89,9 @@ public sealed class ViewTarget : IDisposable
 		try
 		{
 			depthTexture = device.CreateTexture( TextureDesc.Target( size.x, size.y, depth, samples ), $"{name} depth" );
+			// Written by compute where it's HDR: the weighted resolve (GpuContext.Resolve)
 			if ( colorTexture.Samples > 1 )
-				resolved = device.CreateTexture( TextureDesc.Target( size.x, size.y, color ), $"{name} resolved" );
+				resolved = device.CreateTexture( TextureDesc.Target( size.x, size.y, color ) with { Storage = color.IsHdrColor() }, $"{name} resolved" );
 
 			return new ViewTarget( colorTexture, depthTexture, resolved, true, name );
 		}

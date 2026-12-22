@@ -45,7 +45,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 		public Image Color, Depth, MotionVectors, Output;
 		public float JitterX, JitterY;
 		public uint RenderWidth, RenderHeight;
-		public float Sharpness, FrameTimeDeltaMs, CameraNear, CameraFovVertical;
+		public float Sharpness, FrameTimeDeltaMs, CameraNear, CameraFar, CameraFovVertical;
 		public int Reset;
 	}
 
@@ -58,6 +58,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 	static delegate* unmanaged< nint, void > fsr3Destroy;
 	static delegate* unmanaged< byte*, int, int > dlssInstanceExtensions;
 	static delegate* unmanaged< ulong, ulong, ulong, byte*, int, int > dlssDeviceExtensions;
+	static delegate* unmanaged< ulong, ulong, int > dlssSupported;
 	static delegate* unmanaged< int, int, nint > dlssCreate;
 	static delegate* unmanaged< nint, DispatchInfo*, int > dlssDispatch;
 	static delegate* unmanaged< nint, void > dlssDestroy;
@@ -96,6 +97,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 					fsr3Destroy = (delegate* unmanaged< nint, void >)Export( "BorealisFsr3Destroy" );
 					dlssInstanceExtensions = (delegate* unmanaged< byte*, int, int >)Export( "BorealisDlssInstanceExtensions" );
 					dlssDeviceExtensions = (delegate* unmanaged< ulong, ulong, ulong, byte*, int, int >)Export( "BorealisDlssDeviceExtensions" );
+					dlssSupported = (delegate* unmanaged< ulong, ulong, int >)Export( "BorealisDlssSupported" );
 					dlssCreate = (delegate* unmanaged< int, int, nint >)Export( "BorealisDlssCreate" );
 					dlssDispatch = (delegate* unmanaged< nint, DispatchInfo*, int >)Export( "BorealisDlssDispatch" );
 					dlssDestroy = (delegate* unmanaged< nint, void >)Export( "BorealisDlssDestroy" );
@@ -119,7 +121,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 		if ( !string.IsNullOrEmpty( Directory ) ) yield return Directory;
 		for ( var dir = new DirectoryInfo( AppContext.BaseDirectory ); dir is not null; dir = dir.Parent )
 		{
-			yield return Path.Combine( dir.FullName, EngineFolders.Native );
+			yield return EngineFolders.NativeIn( dir.FullName );
 			yield return EngineFolders.NativeIn( Path.Combine( dir.FullName, "game" ) );
 		}
 	}
@@ -188,7 +190,14 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 	/// Checks library availability and adapter requirements. DLSS requires an NVIDIA GPU and FidelityFX requires device-local memory the host cannot map.
 	/// The native library can still reject context creation.
 	/// </summary>
-	public static bool Supports( Device gpu, TemporalUpscalerKind kind ) => Load() && (kind == TemporalUpscalerKind.Dlss ? gpu.Adapter.VendorId == 0x10DE : gpu.Adapter.HostHiddenMemory);
+	public static bool Supports( Device gpu, TemporalUpscalerKind kind ) => Load() && (kind == TemporalUpscalerKind.Dlss ? SupportsDlss( gpu ) : gpu.Adapter.HostHiddenMemory);
+
+	// Settings can query this every frame. Ask NGX once per device, including on non-RTX NVIDIA adapters.
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Device, DlssCapability> dlssCapabilities = new();
+	sealed record DlssCapability( bool Supported );
+
+	static bool SupportsDlss( Device gpu ) => gpu.Adapter.VendorId == 0x10DE && dlssCapabilities.GetValue( gpu,
+		static device => new DlssCapability( dlssSupported( (ulong)device.Native.Instance, (ulong)device.Native.PhysicalDevice ) != 0 ) ).Supported;
 
 	/// <summary>
 	/// Creates a context for the given render and display sizes. Returns null if unsupported, if native creation fails (see
@@ -273,8 +282,8 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 		/// <summary>Time since the last upscaled frame, in milliseconds.</summary>
 		public float FrameTimeDeltaMs;
 
-		/// <summary>The camera's near plane, in world units, and vertical field of view in radians.</summary>
-		public float CameraNear, CameraFovVertical;
+		/// <summary>The camera's near and far planes, in world units, and vertical field of view in radians.</summary>
+		public float CameraNear, CameraFar, CameraFovVertical;
 
 		/// <summary>Drop the history: a camera cut.</summary>
 		public bool Reset;
@@ -307,6 +316,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 			Sharpness = Kind == TemporalUpscalerKind.Fsr3 ? frame.Sharpness : 0,
 			FrameTimeDeltaMs = frame.FrameTimeDeltaMs,
 			CameraNear = frame.CameraNear,
+			CameraFar = frame.CameraFar,
 			CameraFovVertical = frame.CameraFovVertical,
 			Reset = frame.Reset ? 1 : 0,
 		};

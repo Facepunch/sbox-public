@@ -30,7 +30,7 @@ public class PaintTextureTool : BaseBrushTool
 			UV = paint.HitUV,
 			Strength = paint.BrushSettings.Opacity * (Gizmo.IsCtrlPressed ? -1.0f : 1.0f),
 			Size = size,
-			Rotation = paint.BrushSettings.Rotation * MathF.PI / 180f,
+			Rotation = paint.BrushSettings.Rotation.DegreeToRadian(),
 			SplatChannel = SplatChannel,
 		} } );
 		cs.Attributes.Set( "BrushSettings", _brushBuffer );
@@ -49,9 +49,9 @@ public class PaintTextureTool : BaseBrushTool
 	{
 		// Clamp our dirty region within the bounds of the terrain
 		_dirtyRegion.Left = Math.Clamp( _dirtyRegion.Left, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution - 1 );
+		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution );
 		_dirtyRegion.Top = Math.Clamp( _dirtyRegion.Top, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution - 1 );
+		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution );
 
 		var dirtyRegion = _dirtyRegion;
 

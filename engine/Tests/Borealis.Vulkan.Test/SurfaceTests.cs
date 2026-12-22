@@ -2,9 +2,9 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Sandbox;
 using Sandbox.BorealisLab.Surfaces;
 using Borealis.Slang;
@@ -20,6 +20,48 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class SurfaceTests : GpuTest
 {
+	[TestMethod]
+	[TestCategory( "Slow" )]
+	public void SharedVaryingsReadMeshSemantics()
+	{
+		Compiler();
+		var folder = Directory.CreateTempSubdirectory( "shared-varyings-" ).FullName;
+		try
+		{
+			var module = Path.Combine( folder, "shared.shader" );
+			File.WriteAllText( Path.Combine( folder, "mesh.slangh" ), """
+				public struct SharedVaryings
+				{
+					public float4 Color : COLOR0; public float4 Blend : TEXCOORD4;
+					public float3 PropLighting : TEXCOORD5;
+				}
+				""" );
+			File.WriteAllText( module, """
+				import sbox.surface.v1;
+				#include "mesh.slangh"
+				public struct SharedSurface : ISurface
+				{
+					typealias Varyings = SharedVaryings;
+					float Scale = 1;
+					public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
+					{
+						o.Albedo = i.Varyings.PropLighting * i.Varyings.Color.rgb * i.Varyings.Blend.r * Scale;
+					}
+				}
+				""" );
+			var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
+			var compiler = new SlangCompiler( bin, [folder, Path.Combine( Core, "shaders" )] );
+			var generated = compiler.CompileSurface( module ).Generated;
+			StringAssert.Contains( generated, "v.Color = mesh.Color;" );
+			StringAssert.Contains( generated, "v.Blend = mesh.Blend;" );
+			StringAssert.Contains( generated, "v.PropLighting = mesh.PropLighting;" );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
 	const int Width = 256, Height = 160;
 
 	static string Core => ContentFiles.FindGame().Roots.FirstOrDefault();
@@ -50,6 +92,33 @@ public class SurfaceTests : GpuTest
 	}
 
 	static readonly string FreshCache = Path.Combine( Path.GetTempPath(), "borealis-surface-tests-" + Guid.NewGuid().ToString( "N" ) );
+
+	[TestMethod]
+	public void SurfaceReadingPerLightDataHasGpuDrivenPasses()
+	{
+		var compiler = FreshCompiler();
+		Directory.CreateDirectory( FreshCache );
+		var path = Path.Combine( FreshCache, "per_light.shader" );
+		File.WriteAllText( path, """
+			import sbox.surface.v1;
+			#include "sbox/classes/light.slangh"
+			[VertexLayout( VertexLayout.Standard )]
+			public struct PerLight : ISurface
+			{
+				public void Evaluate( SurfaceInput i, inout SurfaceOutput o ) {}
+				public float4 Shade<L : ISurfaceLighting>( SurfaceInput i, L lighting, inout SurfaceOutput o )
+				{
+					float3 color = 0;
+					for ( uint k = 0; k < Light::CountAll( i.ScreenPosition ); k++ )
+						color += Light::From( i.Position, i.ScreenPosition, k, i.Uv2, i.FaceNormal ).Color;
+					return float4( color, 1 );
+				}
+			}
+			""" );
+		var shader = compiler.CompileSurface( path );
+		Assert.IsNull( shader.GpuDrivenError, shader.GpuDrivenError );
+		Assert.IsNotNull( shader.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven + ShaderPasses.Skinned ) );
+	}
 
 	[ClassCleanup]
 	public static void RemoveFreshCache()
@@ -441,6 +510,35 @@ public class SurfaceTests : GpuTest
 		}
 	}
 
+	[TestMethod]
+	public void SurfaceInputPresenceFollowsTheMeshLayout()
+	{
+		VertexInputSlot[] inputs = [
+			new( 0, "COLOR", 0, ScalarKind.Float, 4 ),
+			new( 1, "HAS_COLOR", 0, ScalarKind.Float, 1 ),
+			new( 2, "HAS_COLOR", 1, ScalarKind.Float, 1 )
+		];
+		var missing = SurfaceProgram.VertexAttributes( new VertexLayout( 12, [new( VertexSemantic.Position, 0, VertexFormat.Float3, 0 )] ), inputs );
+		Assert.AreEqual( new VertexAttribute( 0, 2, VertexFormat.Float4, 0 ), missing[0] );
+		Assert.AreEqual( new VertexAttribute( 1, 2, VertexFormat.Float, 0 ), missing[1] );
+
+		var painted = SurfaceProgram.VertexAttributes( new VertexLayout( 4, [new( VertexSemantic.Color, 0, VertexFormat.UByte4Norm, 0 )], vertexCache: true ), inputs );
+		Assert.AreEqual( new VertexAttribute( 0, 0, VertexFormat.UByte4Norm, 0 ), painted[0] );
+		Assert.AreEqual( new VertexAttribute( 1, 4, VertexFormat.Float, 12 ), painted[1] );
+		Assert.AreEqual( new VertexAttribute( 2, 4, VertexFormat.Float, 0 ), painted[2] );
+	}
+
+	[TestMethod]
+	public void GpuDrivenSurfacePresenceReadsTheSemanticMask()
+	{
+		var shape = new SurfaceShape( "module", "Material" );
+		var input = new VertexInputSlot( 0, "HAS_COLOR", 1, ScalarKind.Float, 1 ) { Field = "mesh.HasColor" };
+		var vertex = SlangCompiler.GpuDrivenVertex( shape, [input] );
+		StringAssert.Contains( vertex, "GeometryRecord_Semantics + 4 * GeometryRecord_SemanticsStride" );
+		StringAssert.Contains( vertex, "& 131072u" ); // COLOR1 is bit 145.
+		Assert.ThrowsException<ShaderCompileException>( () => SlangCompiler.GpuDrivenVertex( shape, [input with { Components = 2 }] ) );
+	}
+
 	/// <summary>
 	/// An interpolated surface (blendable.shader) reads its Varyings from the mesh by semantic and passes them to the pixel
 	/// stage; its fields say which .vmat value they take.
@@ -594,14 +692,111 @@ public class SurfaceTests : GpuTest
 		using var backend = new BackendDevice( Device );
 		using var program = new SurfaceProgram( backend, compiled );
 		var pass = program.Pass( ShaderPasses.Forward );
-		Assert.IsTrue( pass.PixelOutputs?.Any( o => o.Location >= 1 ) == true, "rock's forward pass writes the normals at target 1" );
-		Assert.AreEqual( 1, pass.PixelWithoutOutputs.Count, "made with the program" );
-		var ahead = pass.PixelWithoutOutputs.Values.Single();
+		Assert.IsTrue( pass.Forms.Outputs?.Any( o => o.Location >= 1 ) == true, "rock's forward pass writes the normals at target 1" );
+		Assert.AreEqual( 1, pass.Forms.Modules.Count, "made with the program" );
+		var ahead = pass.Forms.Modules.Values.Single();
 		Assert.IsTrue( ahead.IsValid );
 
 		var info = program.Info( pass, backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1, null, null, SurfaceRenderState.Opaque, false, false, false, false );
 		Assert.AreEqual( ahead, info.FragmentShader, "a view without a normals target draws with the module made ahead" );
-		Assert.AreEqual( 1, pass.PixelWithoutOutputs.Count, "none made for the pipeline" );
+		Assert.AreEqual( 1, pass.Forms.Modules.Count, "none made for the pipeline" );
+	}
+
+	/// <summary>
+	/// A pass and its <c>Lightmapped</c> and <c>Skinned</c> forms have the same pixel stage, so they share its outputs and its
+	/// modules without some of them: the one made with the program is made once, a form a draw makes for one pass is found
+	/// made by the others, and the program destroys each once (a second destroy throws).
+	/// </summary>
+	[TestMethod]
+	public void PassesWithOnePixelStageShareItsModules()
+	{
+		var compiled = Compiler().CompileSurface( Path.Combine( Surfaces, "rock.shader" ) );
+		using var backend = new BackendDevice( Device );
+		var program = new SurfaceProgram( backend, compiled );
+		try
+		{
+			foreach ( var name in new[] { ShaderPasses.Forward, ShaderPasses.Forward + "AlphaTest" } )
+			{
+				var forms = new[] { "", ShaderPasses.Lightmapped, ShaderPasses.Skinned }.Select( s => program.Pass( name + s ) ).ToArray();
+				Assert.IsTrue( forms.All( p => p is not null ), $"{name} has its lightmapped and skinned forms" );
+				var plain = forms[0];
+				foreach ( var form in forms.Skip( 1 ) )
+				{
+					Assert.AreSame( plain.Pass.Pixel, form.Pass.Pixel, $"{form.Pass.Name}: the compiler shares the pixel stage" );
+					Assert.AreEqual( plain.Pixel, form.Pixel, $"{form.Pass.Name}: one pixel module" );
+					Assert.AreSame( plain.Forms.Modules, form.Forms.Modules, $"{form.Pass.Name}: its forms are the stage's" );
+					Assert.AreSame( plain.Forms.Outputs, form.Forms.Outputs, $"{form.Pass.Name}: outputs read once" );
+				}
+
+				Assert.AreEqual( 1, plain.Forms.Modules.Count, $"{name}: one made with the program, not one per pass" );
+				var ahead = plain.Forms.Modules.Values.Single();
+
+				// Into a view without a normals target, every form draws with the module made ahead (or, when none could be
+				// made, the stage's own)
+				foreach ( var form in forms )
+				{
+					var info = program.Info( form, backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1, null, null, SurfaceRenderState.Opaque, false, false, false, false );
+					Assert.AreEqual( ahead.IsValid ? ahead : plain.Pixel, info.FragmentShader, form.Pass.Name );
+				}
+
+				// One a draw makes for a pass (generic, so writing its coverage where it kills) is the others' too
+				var made = program.Info( forms[0], backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1, null, null, SurfaceRenderState.Opaque, false, false, false, false, generic: true ).FragmentShader;
+				var count = plain.Forms.Modules.Count;
+				foreach ( var form in forms.Skip( 1 ) )
+				{
+					var info = program.Info( form, backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1, null, null, SurfaceRenderState.Opaque, false, false, false, false, generic: true );
+					Assert.AreEqual( made, info.FragmentShader, form.Pass.Name );
+				}
+
+				Assert.AreEqual( count, plain.Forms.Modules.Count, $"{name}: none made again for the other passes" );
+			}
+
+			// Its GPU-driven passes have their own pixel stage, and their own forms
+			if ( program.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven ) is { } gpu && !ReferenceEquals( gpu.Pass.Pixel, program.Pass( ShaderPasses.Forward ).Pass.Pixel ) )
+				Assert.AreNotSame( program.Pass( ShaderPasses.Forward ).Forms.Modules, gpu.Forms.Modules );
+		}
+		finally
+		{
+			program.Dispose(); // Throws if a shared module is destroyed twice
+		}
+	}
+
+	[TestMethod]
+	public void ReplayFallbackOnlyBlocksOnceDrawn()
+	{
+		if ( !Device.Capabilities.PipelineLibraries ) Assert.Inconclusive( "Requires pipeline libraries" );
+		var rock = Compiler().CompileSurface( Path.Combine( Surfaces, "rock.shader" ) );
+		using var backend = new BackendDevice( Device );
+		backend.Surfaces.GenericDraws = true;
+		using var program = new SurfaceProgram( backend, rock );
+		var pass = program.Pass( ShaderPasses.Forward );
+		var vertex = BackendContext.GenericConstants( pass.Pass.Vertex, false, false, false );
+		var pixel = BackendContext.GenericConstants( pass.Pass.Pixel, false, false, false );
+		var request = new SurfacePipelineManifest.Request( pass, backend.PulledLayout, Format.RGBA16Float, Format.D32Float, 1,
+			null, null, 42, SurfaceRenderState.Opaque, false, false, false, false );
+		var info = program.Info( pass, request.Layout, request.Color, request.Depth, 1, vertex, pixel, request.State, false, false, false, false, generic: true );
+		if ( !Device.FastLinks( info ) ) Assert.Inconclusive( "Requires fast linking" );
+
+		var timeout = TimeSpan.FromSeconds( 60 );
+		Device.HoldBuilders = true;
+		try
+		{
+			program.Prewarm( [request] );
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => System.Threading.Volatile.Read( ref program.Prewarmed ) == 1, timeout ) );
+			Assert.AreEqual( 0, Device.FallbackPartsPending );
+			for ( int i = 0; i < 2; i++ )
+			{
+				var draw = program.Pipeline( pass, request.Layout, request.Color, request.Depth, 1, vertex, pixel,
+					BackendContext.GenericKey( false, false, false ), request.State, generic: true );
+				Assert.IsFalse( draw.IsValid );
+				Assert.AreEqual( 1, Device.FallbackPartsPending );
+			}
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+			Assert.IsTrue( Device.WaitForPendingPipelines( timeout ) );
+		}
 	}
 
 	/// <summary>
@@ -663,6 +858,9 @@ public class SurfaceTests : GpuTest
 
 			Assert.IsTrue( read.Save(), "the dropped lines are written out" );
 			Assert.AreEqual( 2, File.ReadAllLines( file ).Length, "the header and the one good line" );
+			Assert.IsNull( read.Take( "rock.shader", program ) );
+			read.Rearm( "rock.shader" );
+			Assert.AreEqual( 1, read.Take( "rock.shader", program ).Count, "the next load replays the remaining request" );
 
 			File.WriteAllBytes( file, [0xff, 0xfe, 0x00, 0x01] );
 			Assert.AreEqual( 0, new SurfacePipelineManifest( file ).Loaded, "an unreadable file is an empty one" );
@@ -879,7 +1077,7 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
-	/// The compiler's identity names Slang's and the optimizer's releases, not their libraries' contents: the build compiles
+	/// The compiler's identity uses Slang's release across platforms: the build compiles
 	/// the engine's shaders offline on Windows, and Linux and macOS, which ship those files, read them as current rather than
 	/// compiling every engine shader at run time.
 	/// </summary>
@@ -888,9 +1086,9 @@ public class SurfaceTests : GpuTest
 	{
 		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
 		var identity = CompileCache.Identity( bin );
-		StringAssert.Contains( identity, $":slang {Borealis.Slang.Native.SlangApi.BuildTag( bin )}:" );
+		Assert.AreEqual( $"{SlangCompiler.Version}:slang {Borealis.Slang.Native.SlangApi.BuildTag( bin )}", identity );
 		StringAssert.Matches( identity, new System.Text.RegularExpressions.Regex( @":slang \d+\.\d+" ) );
-		foreach ( var library in Directory.EnumerateFiles( bin ).Where( f => Path.GetFileName( f ).Contains( "slang", StringComparison.OrdinalIgnoreCase ) || Path.GetFileName( f ).Contains( "spirv_optimizer", StringComparison.OrdinalIgnoreCase ) ) )
+		foreach ( var library in Directory.EnumerateFiles( bin ).Where( f => Path.GetFileName( f ).Contains( "slang", StringComparison.OrdinalIgnoreCase ) ) )
 		{
 			var hash = Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( File.ReadAllBytes( library ) ) );
 			Assert.IsFalse( identity.Contains( hash[..16], StringComparison.OrdinalIgnoreCase ), $"the identity holds {Path.GetFileName( library )}'s contents" );
@@ -973,16 +1171,29 @@ public class SurfaceTests : GpuTest
 		Assert.IsFalse( unlit.Any( n => System.Text.RegularExpressions.Regex.IsMatch( n, "Shadow|Probe|DDGI|BRDF|BakedLighting|LightModulator" ) ), $"the unlit template binds: {string.Join( ", ", unlit )}" );
 	}
 
-	/// <summary>
-	/// vfx's spirv-opt recipe runs over what Slang emits (SpirvOptimizer): code after a constant return is gone, and so is
-	/// the binding only it read, as a .shader's compile drops it.
-	/// </summary>
+	/// <summary>Slang's size passes strip unused lighting resources from alpha-tested depth shaders.</summary>
+	[TestMethod]
+	public void AlphaTestedDepthStripsLightingBindings()
+	{
+		var standard = FreshCompiler().CompileSurface( Path.Combine( Core, "shaders", "standard.shader" ) );
+		foreach ( var suffix in new[] { "", ShaderPasses.GpuDriven } )
+		{
+			var forward = standard.Pass( ShaderPasses.Forward + suffix ).Pixel;
+			var depth = standard.Pass( ShaderPasses.DepthAlphaTest + suffix ).Pixel;
+			foreach ( var variable in new[] { "BRDFLookup", "BinnedLightBufferV2" } )
+			{
+				Assert.IsTrue( forward.Bindings.Any( b => b.Variable == variable ), $"{forward.Entry} uses {variable}" );
+				Assert.IsFalse( depth.Bindings.Any( b => b.Variable == variable ), $"{depth.Entry} should omit {variable}" );
+			}
+		}
+	}
+
+	/// <summary>Slang strips code after a constant return and the binding read only by that code.</summary>
 	[TestMethod]
 	public void OptimizerStripsDeadCodeAndItsBindings()
 	{
 		Compiler();
 		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
-		if ( !SpirvOptimizer.Available( bin ) ) Missing.Content( "spirv_optimizer isn't built" );
 
 		var folder = Path.Combine( Path.GetTempPath(), "borealis-optimizer-test-" + Guid.NewGuid().ToString( "N" ) );
 		Directory.CreateDirectory( folder );
@@ -1150,7 +1361,7 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [shaders, Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache2" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var description = OfflineShaders.DescribeGameSurfaces( game, folder ).Where( d => d.Path == "shaders/noted.shader" ).Select( d => d.Description ).SingleOrDefault();
 			Assert.IsNotNull( description, "the editor describes it" );
@@ -1215,7 +1426,7 @@ public class SurfaceTests : GpuTest
 				var path = Path.Combine( shaders, name + ".shader" );
 				File.WriteAllText( path, text );
 				SlangOutput.Write( SlangOutput.PathOf( path ), identity, text, true, [], [], null, [(name + ".shader", text)] );
-				return compiler.CompileOfflineAsync( path ).GetAwaiter().GetResult();
+				return compiler.CompileLegacyCacheAsync( path ).GetAwaiter().GetResult();
 			}
 
 			Assert.AreEqual( OfflineResult.Compiled, Recompiled( "unlevelled", Plain( "Unlevelled" ), before ) );
@@ -1253,7 +1464,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsTrue( cached.FromCache );
 			Assert.AreEqual( SurfaceHooks.None, cached.Hooks, "from the cache" );
 
-			Assert.AreEqual( OfflineResult.Compiled, New( "cache2", false ).CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, New( "cache2", false ).CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 			var offline = New( "cache3", true ).CompileSurface( path );
 			Assert.IsTrue( offline.Offline );
 			Assert.AreEqual( SurfaceHooks.None, offline.Hooks, "from the offline compile" );
@@ -1306,7 +1517,7 @@ public class SurfaceTests : GpuTest
 			Assert.AreEqual( 1, entries.Count );
 			WithoutHooks( entries[0] );
 
-			Assert.AreEqual( OfflineResult.Compiled, New( "older", false ).CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, New( "older", false ).CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 			var alone = New( "empty", true ).CompileSurface( path );
 			Assert.IsTrue( alone.Offline );
 			Assert.AreEqual( SurfaceHooks.Light, alone.Hooks, "from the compiled file alone" );
@@ -1554,6 +1765,7 @@ public class SurfaceTests : GpuTest
 			var nested = Surface( Path.Combine( "sub", "package_nested.shader" ), "PackageNested" );
 
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
 			var errors = new List<string>();
 			backend.Surfaces.Error = errors.Add;
 			backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
@@ -1615,11 +1827,25 @@ public class SurfaceTests : GpuTest
 		{
 			const string name = "shaders/mygame/compiled_only.shader";
 			var source = Path.GetFullPath( Path.Combine( loose, name ) );
-			File.WriteAllText( source, Plain( "CompiledOnly" ) );
+			File.WriteAllText( source, Plain( "CompiledOnly" ) + """
+
+				#if MATERIAL_INPUTS
+				Feature( F_RUNTIME_ATTRIBUTE, 0..1, "Runtime attribute" );
+				#if F_RUNTIME_ATTRIBUTE
+				BoolAttribute
+				(
+					RuntimeAttribute,
+					true
+				);
+				#else
+				BoolAttribute ( RuntimeAttribute, false );
+				#endif
+				#endif
+				""" );
 			var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [Path.Combine( loose, "shaders" ), Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache0" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( source, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, OfflineShaders.CompileArchive( offline, source, null, Path.Combine( Core, "shaders" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var shipped = Path.GetFullPath( Path.Combine( package, name ) );
 			File.Copy( SlangOutput.PathOf( source ), SlangOutput.PathOf( shipped ) );
 
@@ -1627,6 +1853,7 @@ public class SurfaceTests : GpuTest
 			CompiledShader fromSource;
 			using ( var backend = new BackendDevice( Device ) )
 			{
+				backend.Surfaces.UseOffline = false;
 				backend.Surfaces.CacheFolder = Path.Combine( folder, "cache1" );
 				backend.Content.Add( loose );
 				Assert.AreEqual( source, backend.Surfaces.ConversionFor( name ) );
@@ -1634,6 +1861,7 @@ public class SurfaceTests : GpuTest
 				Assert.AreEqual( "CompiledOnly", fromSource?.Name );
 			}
 
+			File.Delete( source );
 			// Only its compile, mounted: found by the key the mount compiled it under, as that program
 			using ( var backend = new BackendDevice( Device ) )
 			{
@@ -1653,6 +1881,18 @@ public class SurfaceTests : GpuTest
 				Assert.AreEqual( fromSource.Name, compiled.Name );
 				Assert.AreEqual( fromSource.Material.Size, compiled.Material.Size, "the loose source's material layout" );
 				CollectionAssert.AreEquivalent( fromSource.Passes.Keys.ToArray(), compiled.Passes.Keys.ToArray(), "and passes" );
+				foreach ( var (passName, expected) in fromSource.Passes )
+				{
+					var actual = compiled.Pass( passName );
+					if ( expected.Vertex is not null ) CollectionAssert.AreEqual( expected.Vertex.Spirv, actual.Vertex.Spirv, passName + " vertex" );
+					if ( expected.Pixel is not null ) CollectionAssert.AreEqual( expected.Pixel.Spirv, actual.Pixel.Spirv, passName + " pixel" );
+				}
+				Assert.IsTrue( compiled.Offline );
+				Assert.IsNotNull( compiled.Metadata );
+				Assert.IsFalse( compiled.Metadata.ResolveAttributes( new Dictionary<string, int> { ["F_RUNTIME_ATTRIBUTE"] = 0 } )["RuntimeAttribute"] );
+				Assert.IsTrue( compiled.Metadata.ResolveAttributes( new Dictionary<string, int> { ["F_RUNTIME_ATTRIBUTE"] = 1 } )["RuntimeAttribute"] );
+				Assert.IsNull( compiled.Generated, "Generated source is not runtime shader data." );
+				Assert.IsFalse( Directory.Exists( Path.Combine( folder, "cache2" ) ), "Loading the cooked surface must not create a compiler cache." );
 			}
 		}
 		finally
@@ -1677,6 +1917,7 @@ public class SurfaceTests : GpuTest
 			var module = Path.GetFullPath( Path.Combine( folder, "reload_rock.shader" ) );
 			File.WriteAllText( module, File.ReadAllText( Path.Combine( Surfaces, "rock.shader" ) ).Replace( "public struct Rock", "public struct ReloadRock", StringComparison.Ordinal ) );
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
 			backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
 			backend.Surfaces.AddFolder( folder );
 
@@ -1730,6 +1971,7 @@ public class SurfaceTests : GpuTest
 			var module = Path.Combine( folder, "hot_rock.shader" );
 			File.WriteAllText( module, File.ReadAllText( Path.Combine( Surfaces, "rock.shader" ) ).Replace( "public struct Rock", "public struct HotRock", StringComparison.Ordinal ) );
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
 			backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
 			backend.Surfaces.AddFolder( folder );
 
@@ -2167,6 +2409,7 @@ public class SurfaceTests : GpuTest
 				Assert.AreEqual( 0, first.Passes.ReadAhead, "nothing kept yet" );
 				using var drawer = new ShaderDrawer( first );
 				Assert.IsTrue( drawer.Variant( first.Shaders.Load( "shaders/passes/frame/clutter_cull_cs.shader" ), new ShaderAttributes() ) is { FromModule: true } );
+				Assert.IsNotNull( first.Shaders.MakeStandIn( first.Shaders.Load( "shaders/postprocess/pp_uber.shader" ), "Default" ) );
 				first.Passes.SaveStages();
 			}
 
@@ -2188,6 +2431,11 @@ public class SurfaceTests : GpuTest
 			}
 
 			Assert.AreEqual( 0, second.Passes.PendingAsks );
+			// The stand-in reads D_OVER at runtime. Prewarming the original source without D_OVER
+			// would compile an unused stage and leave the stand-in's pixel stage to the first draw.
+			var started = second.Passes.CompilesStarted;
+			Assert.IsNotNull( second.Shaders.MakeStandIn( second.Shaders.Load( "shaders/postprocess/pp_uber.shader" ), "Default" ) );
+			Assert.AreEqual( started, second.Passes.CompilesStarted );
 		}
 		finally
 		{
@@ -2252,9 +2500,9 @@ public class SurfaceTests : GpuTest
 			var pass = PassModule.Read( Path.Combine( shaders, "passes", "frame", "depthresolve.shader" ), [shaders] );
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 			Assert.IsTrue( File.Exists( SlangOutput.PathOf( module ) ) );
 
 			var compiled = offline.CompileSurface( module );
@@ -2280,7 +2528,7 @@ public class SurfaceTests : GpuTest
 			var changed = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache4" ), Compiling = compiling.Add };
 			Assert.IsFalse( changed.CompileSurface( module ).Offline, "a changed module compiles again" );
 			Assert.AreEqual( 1, compiling.Count, "and says so" );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -2355,8 +2603,8 @@ public class SurfaceTests : GpuTest
 			var log = new List<string>();
 			// The project's compiler: the engine's shaders its engine folders, the module's own folder found beside it
 			var offline = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 			var compiled = SlangOutput.PathOf( path );
 			var written = PassModule.DeclaredStages( SlangOutput.Read( File.ReadAllBytes( compiled ) ).DeclarationsOf( ShaderFormat.ModuleText( path, File.ReadAllText( path ) ) ) );
 			Assert.IsTrue( written.Contains( StageKind.Pixel ), "the archive says the stage is there" );
@@ -2415,7 +2663,7 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var compiling = new List<string>();
 			var game = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache2" ), Compiling = compiling.Add };
@@ -2427,8 +2675,8 @@ public class SurfaceTests : GpuTest
 			var plain = Path.Combine( folder, "plain.shader" );
 			File.WriteAllText( plain, File.ReadAllText( path ).Replace( "#if ( D_A && !D_B )", "#if ( 1 )", StringComparison.Ordinal ) );
 			Assert.IsFalse( PassModule.Read( plain, [folder, shaders] ).HasConditionalStage );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( plain ).GetAwaiter().GetResult() );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( plain ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( plain ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( plain ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -2501,7 +2749,7 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var compiling = new List<string>();
 			var game = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache2" ), Compiling = compiling.Add };
@@ -2553,11 +2801,11 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 
 			File.WriteAllText( header, $"#if ( D_A && !D_B )\n{entry}\n#endif\n" );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), "the edited header makes it out of date. " + string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), "the edited header makes it out of date. " + string.Join( "\n", log ) );
 
 			var compiling = new List<string>();
 			var game = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache2" ), Compiling = compiling.Add };
@@ -2612,7 +2860,7 @@ public class SurfaceTests : GpuTest
 	/// (<c>fx/tint.slangh</c>), one beside it it names plainly, one above it (<c>../tint.slangh</c>, the same file name as the
 	/// first, other symbols) and one elsewhere in the project (<c>shared/common.slangh</c>), and none of the engine's. With its
 	/// loose sources gone and another compiler's identity, the written-out tree compiles, every include finding its own file
-	/// before a mounted library's of the same path; a second run reads that compile from the cache. Its written-out source
+	/// before another content root's of the same path; a second run reads that compile from the cache. Its written-out source
 	/// compiled offline again embeds the same files, and that archive alone compiles after another update.
 	/// </summary>
 	[TestMethod]
@@ -2647,23 +2895,23 @@ public class SurfaceTests : GpuTest
 			lock ( identities ) identities[bin] = "an older engine";
 			var log = new List<string>();
 			var editor = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var compiled = SlangOutput.PathOf( module );
 			var embedded = SlangOutput.Read( File.ReadAllBytes( compiled ) ).Sources;
 			Assert.AreEqual( "shaders/fx/pkg_update_rock.shader", embedded[0].Name, "the module first, by its path from the project's assets" );
 			CollectionAssert.AreEquivalent( new[] { "shaders/fx/pkg_update_rock.shader", "shaders/fx/tint.slangh", "shaders/fx/glow.slangh", "shaders/tint.slangh", "shared/common.slangh" },
 				embedded.Select( s => s.Name ).ToArray(), "the package's files, each once by its own path, and none of the engine's" );
 
-			// Published compiled alone; a player's engine is newer and mounts the package's content after a library that has a
+			// Published compiled alone; a player's engine is newer and mounts the package's content after another content root with a
 			// header of the same path with something else in it, which mustn't be the one the package's shader gets
 			var alone = Path.Combine( folder, "package", "shaders", "fx" );
 			Directory.CreateDirectory( alone );
 			File.Copy( compiled, Path.Combine( alone, Path.GetFileName( compiled ) ) );
-			var library = Path.Combine( folder, "library" );
-			Directory.CreateDirectory( Path.Combine( library, "shaders", "fx" ) );
-			File.WriteAllText( Path.Combine( library, "shaders", "fx", "tint.slangh" ), "static const float PkgLibrary = 1;\n" );
+			var other = Path.Combine( folder, "other" );
+			Directory.CreateDirectory( Path.Combine( other, "shaders", "fx" ) );
+			File.WriteAllText( Path.Combine( other, "shaders", "fx", "tint.slangh" ), "static const float PkgOther = 1;\n" );
 			lock ( identities ) identities.Remove( bin );
-			SlangCompiler.ContentRoots = [library, Path.Combine( folder, "package" )];
+			SlangCompiler.ContentRoots = [other, Path.Combine( folder, "package" )];
 			var source = SlangOutput.SourceOf( Path.Combine( alone, Path.GetFileName( compiled ) ), Path.Combine( folder, "extracted" ), out var problem );
 			Assert.IsNotNull( source, problem );
 
@@ -2684,14 +2932,14 @@ public class SurfaceTests : GpuTest
 			// archive alone, its first written-out copy gone, compiles after another update
 			lock ( identities ) identities[bin] = "a later engine";
 			var second = Path.Combine( folder, "second.shader_c" );
-			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache3" ), UseOffline = false }.CompileOfflineAsync( source, second, log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache3" ), UseOffline = false }.CompileLegacyCacheAsync( source, second, log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			CollectionAssert.AreEqual( embedded.Select( e => e.Name ).ToArray(), SlangOutput.Read( File.ReadAllBytes( second ) ).Sources.Select( e => e.Name ).ToArray(), "the same files, the same names" );
 			Directory.Delete( Path.Combine( folder, "extracted" ), true );
 			lock ( identities ) identities.Remove( bin );
 			var elsewhere = Path.Combine( folder, "package2", "shaders", "fx" );
 			Directory.CreateDirectory( elsewhere );
 			File.Copy( second, Path.Combine( elsewhere, "pkg_update_rock.shader_c" ) );
-			SlangCompiler.ContentRoots = [library, Path.Combine( folder, "package2" )];
+			SlangCompiler.ContentRoots = [other, Path.Combine( folder, "package2" )];
 			var third = SlangOutput.SourceOf( Path.Combine( elsewhere, "pkg_update_rock.shader_c" ), Path.Combine( folder, "extracted2" ), out problem );
 			Assert.IsNotNull( third, problem );
 			Assert.AreEqual( "PkgUpdateRock", new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache4" ) }.CompileSurface( third ).Name );
@@ -2731,7 +2979,7 @@ public class SurfaceTests : GpuTest
 			SlangCompiler.ContentRoots = [assets];
 			var editor = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache" ), UseOffline = false };
 			var log = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			// As a compile from before wrote it: the same compiles, the module alone in its envelope
 			var compiled = SlangOutput.PathOf( module );
@@ -2748,13 +2996,13 @@ public class SurfaceTests : GpuTest
 			// Republished from unchanged sources: made whole, nothing compiled, the compiles the same
 			var cache = Path.Combine( folder, "cache" );
 			Directory.Delete( cache, true );
-			Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			Assert.IsFalse( Directory.Exists( cache ) && Directory.EnumerateFiles( cache, "*", SearchOption.AllDirectories ).Any(), "nothing was compiled" );
 			var made = SlangOutput.At( compiled );
 			CollectionAssert.AreEqual( new[] { "shaders/pkg_reseal_rock.shader", "shaders/pkg_reseal_glow.slangh" }, made.Sources.Select( s => s.Name ).ToArray() );
 			CollectionAssert.AreEquivalent( entries.Keys.ToArray(), made.Keys.ToArray() );
 			foreach ( var (key, bytes) in entries ) CollectionAssert.AreEqual( bytes, made.TryGet( key, out var kept ) ? kept.ToArray() : null, key );
-			Assert.AreEqual( OfflineResult.UpToDate, editor.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.UpToDate, editor.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -2792,7 +3040,7 @@ public class SurfaceTests : GpuTest
 			CompileCache.Save( cache, new DependencyPaths( [shaders], folder ), bin, module, File.ReadAllText( module ), old );
 
 			var log = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [shaders] ) { CacheFolder = cache, UseOffline = false }.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [shaders] ) { CacheFolder = cache, UseOffline = false }.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var read = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "game" ) }.CompileSurface( module );
 			Assert.IsTrue( read.Offline, "the game reads the archive" );
 			Assert.IsNull( read.Pass( ShaderPasses.Forward + "Translucent" ), "no translucent pass from the older entry" );
@@ -2832,10 +3080,10 @@ public class SurfaceTests : GpuTest
 			} ).ToArray();
 			SlangCompiler.ContentRoots = [assets];
 			var editor = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache" ), UseOffline = false };
-			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 
 			var reads = SlangCompiler.EmbeddedReads;
-			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.UpToDate, editor.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.UpToDate, editor.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 			Assert.AreEqual( reads, SlangCompiler.EmbeddedReads, "no package file read to check the archives are whole" );
 		}
 		finally
@@ -2874,8 +3122,8 @@ public class SurfaceTests : GpuTest
 
 			var offline = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "offline" ), UseOffline = false };
 			var pass = PassModule.Read( Path.Combine( shaders, "passes", "frame", "depthresolve.shader" ), [shaders] );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ) ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ) ).GetAwaiter().GetResult() );
 
 			told.Clear();
 			var game = Game( "cache2" );
@@ -2951,7 +3199,7 @@ public class SurfaceTests : GpuTest
 		var scope = Core is { } core ? Path.GetFullPath( Path.Combine( core, "..", "addons", "content", "Assets", "weapons", "usp", "materials", "glass_scope.shader_c" ) ) : null;
 		if ( scope is null || !File.Exists( scope ) ) Missing.Content( "glass_scope isn't compiled" );
 		if ( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
-		var file = Borealis.Source2.Shaders.ShaderFile.Load( scope );
+		var file = Borealis.Source2.Shaders.Source2ShaderReader.Load( scope );
 		List<SamplerInfo> Samplers( int filtering )
 		{
 			using var glass = new BackendMaterial( $"Glass scope {filtering}", file, null, null );
@@ -2959,7 +3207,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsTrue( feature >= 0, "glass_scope.shader has no F_TEXTURE_FILTERING" );
 			glass.Features[feature] = filtering;
 			var variant = glass.Variant( backend.Shaders, "Forward", "Forward", _ => null, _ => null );
-			return variant.Resources.Where( r => r.Kind == Borealis.Source2.Shaders.ShaderResourceKind.Sampler && r.Set == ShaderAbi.FragmentSet ).Select( r => r.Sampler ).ToList();
+			return variant.Resources.Where( r => r.Kind == Borealis.Shaders.ShaderResourceKind.Sampler && r.Set == ShaderAbi.FragmentSet ).Select( r => r.Sampler ).ToList();
 		}
 
 		// 0, anisotropic: MaxAniso( 8 ) beside the expression. Unevaluated, it read as point filtering with anisotropy 8
@@ -3009,14 +3257,14 @@ public class SurfaceTests : GpuTest
 	public void ShaderExpressionsEvaluateAsNativeDoes()
 	{
 		static byte[] Literal( float value ) => [7, .. BitConverter.GetBytes( value )];
-		var context = new Borealis.Source2.Shaders.ShaderExpressionContext { Features = [0, 3] };
-		static float Evaluate( byte[] code, Borealis.Source2.Shaders.ShaderExpressionContext context ) =>
-			Borealis.Source2.Shaders.ShaderExpression.TryEvaluate( code, context, out var value ) ? value.X : float.NaN;
+		var context = new Borealis.Shaders.ShaderExpressionContext { Features = [0, 3] };
+		static float Evaluate( byte[] code, Borealis.Shaders.ShaderExpressionContext context ) =>
+			Borealis.Shaders.ShaderExpression.TryEvaluate( code, context, out var value ) ? value.X : float.NaN;
 
 		// F_1 == 3 ? 85 : 20, laid out as the builder lays out a ternary: test, conditional jump, else, jump, then
 		byte[] ternary = [26, 1, .. Literal( 3 ), 13, 4, 13, 0, 21, 0, .. Literal( 85 ), 2, 26, 0, .. Literal( 20 ), 0];
 		Assert.AreEqual( 85f, Evaluate( ternary, context ) );
-		Assert.AreEqual( 20f, Evaluate( ternary, new Borealis.Source2.Shaders.ShaderExpressionContext { Features = [0, 1] } ) );
+		Assert.AreEqual( 20f, Evaluate( ternary, new Borealis.Shaders.ShaderExpressionContext { Features = [0, 1] } ) );
 
 		// clamp( 2 * 3, 0, 5 ) + max( 1, -1 ): builtins by table index (clamp 7, max 29)
 		byte[] math = [.. Literal( 2 ), .. Literal( 3 ), 21, .. Literal( 0 ), .. Literal( 5 ), 6, 7, 0, .. Literal( 1 ), .. Literal( -1 ), 6, 29, 0, 19, 0];
@@ -3040,6 +3288,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device, Fixtures.WithCompiledShaders() ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -3219,7 +3468,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsTrue( WritesClipDistance( gpuDriven.Vertex.Spirv ), $"GPU-driven {name} doesn't clip holes" );
 			Assert.IsTrue( gpuDriven.Vertex.Bindings.Any( b => b.Name == "TerrainMeshlets" ), $"GPU-driven {name} doesn't read the meshlets" );
 			Assert.IsFalse( gpuDriven.Vertex.Inputs.Any(), "GPU-driven vertices are pulled, not bound" );
-			Assert.IsTrue( Borealis.Source2.Shaders.SpirvReflection.Read( gpuDriven.Vertex.Spirv ).ReadsDrawIds, $"GPU-driven {name} reads the draw's instance id, less the command's first" );
+			Assert.IsTrue( Borealis.Shaders.SpirvReflection.Read( gpuDriven.Vertex.Spirv ).ReadsDrawIds, $"GPU-driven {name} reads the draw's instance id, less the command's first" );
 		}
 
 		Assert.IsNull( terrain.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven + ShaderPasses.Skinned ), "no skinned pass: its vertices are what it places" );
@@ -3242,7 +3491,7 @@ public class SurfaceTests : GpuTest
 		StringAssert.Contains( water.Generated, "#define SURFACE_BUILD_VERTEX 1" );
 		StringAssert.Contains( water.Generated, "dx.Rest = ddx( v.Rest );" );
 		// Its GPU-driven stage reads neither id, so it draws GPU-driven in every call
-		Assert.IsFalse( Borealis.Source2.Shaders.SpirvReflection.Read( water.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven ).Vertex.Spirv ).ReadsDrawIds, "the water's GPU-driven stage reads no draw ids" );
+		Assert.IsFalse( Borealis.Shaders.SpirvReflection.Read( water.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven ).Vertex.Spirv ).ReadsDrawIds, "the water's GPU-driven stage reads no draw ids" );
 		var inputs = water.Pass( ShaderPasses.Forward ).Vertex.Inputs.Select( i => i.Semantic + i.SemanticIndex ).ToArray();
 		foreach ( var semantic in new[] { "TEXCOORD0", "TEXCOORD1" } ) CollectionAssert.Contains( inputs, semantic, string.Join( ", ", inputs ) );
 		Assert.AreEqual( "g_fRoughness", water.Material.Field( "Roughness" ).Source );
@@ -3270,6 +3519,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -3660,6 +3910,7 @@ public class SurfaceTests : GpuTest
 
 			// A material resolves its state from its record, and a blended one is translucent
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false; // This fixture writes source only.
 			var material = (SurfaceMaterial)backend.Surfaces.CreateMaterial( path, null, new Dictionary<string, float[]> { ["F_TRANSLUCENT"] = [1], ["Mode"] = [9] } );
 			Assert.IsTrue( material.RenderState is { Blend: SurfaceBlend.Alpha, DepthWrite: false } );
 			Assert.IsTrue( material.IsTranslucent );
@@ -3972,6 +4223,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device ) { GpuDriven = false };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var previousHost = RenderHost.Current;
 		RenderHost.Current = new BackendRenderHost( backend );
@@ -4334,6 +4586,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device ) { GpuDriven = false };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -4403,6 +4656,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device, Fixtures.WithCompiledShaders() ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -4625,7 +4879,7 @@ public class SurfaceTests : GpuTest
 			// Offline compile v1 (header declares S_OLD) and copy to published package folder.
 			var log = new List<string>();
 			var compiler = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "offline1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, compiler.CompileOfflineAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, compiler.CompileLegacyCacheAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var published = Path.Combine( pkg, "inc_update.shader_c" );
 			File.Copy( SlangOutput.PathOf( shaderPath ), published, overwrite: true );
 
@@ -4643,8 +4897,9 @@ public class SurfaceTests : GpuTest
 
 			// Update only the included header (remove S_OLD), recompile v2 offline, overwrite published .shader_c.
 			File.WriteAllText( headerPath, "// S_OLD removed\n" );
+			SlangCompiler.SourceChanged(); // No file watcher in this fixture. Invalidate the cached include timestamp.
 			var compiler2 = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "offline2" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, compiler2.CompileOfflineAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, compiler2.CompileLegacyCacheAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			File.Copy( SlangOutput.PathOf( shaderPath ), published, overwrite: true );
 
 			// Re-extract via SlangOutput.SourceOf (simulating mounting/loading updated .shader_c); cached PassModule must invalidate.

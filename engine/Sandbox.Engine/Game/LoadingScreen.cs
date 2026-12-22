@@ -1,26 +1,38 @@
 ﻿namespace Sandbox;
 
 /// <summary>
-/// Holds metadata and raw data relating to a Saved Game.
+/// Tracks the visible loading screen and its current work.
 /// </summary>
 public static class LoadingScreen
 {
-	private static bool _loading;
+	private static volatile bool _loading;
+	static Action<bool> _afterSceneLoad;
 
 	public static bool IsVisible
 	{
 		get => _loading;
 		set
 		{
-			if ( _loading == value )
-				return;
+			Action<bool> afterSceneLoad;
+			lock ( ShaderLock )
+			{
+				if ( _loading == value && !_closing ) return;
+				if ( !value && _shaderJobs > 0 )
+				{
+					// Stop admitting jobs immediately. Native compiles cannot be interrupted.
+					// Leave the screen up and keep pumping frames until the last one returns.
+					_closing = true;
+					return;
+				}
 
-			//Log.Info( $"Loading: {value}\n{new StackTrace( true ).ToString()}" );
-
-			_loading = value;
+				_changes++;
+				_loading = value;
+				_closing = false;
+				afterSceneLoad = _afterSceneLoad;
+				_afterSceneLoad = null;
+			}
 			_shown = 0;
 			TextureWebStreaming.UpdateDownloadState();
-			Audio.AudioEngine.SetLoading( value );
 
 			// Each load's downloads are its own
 			_downloads.Clear();
@@ -34,21 +46,80 @@ public static class LoadingScreen
 				Progress = null;
 				StepFraction = null;
 				Package = null;
+				LoadProgress.Stop();
+				Navigation.NavMesh.LoadEnded();
+
+				// The last loading frame is still on screen. Finish compaction before audio and gameplay resume.
+				afterSceneLoad?.Invoke( true );
+				_hidden = 0;
 			}
 
-			_changes++;
-			if ( !value )
+			Audio.AudioEngine.SetLoading( value );
+		}
+	}
+
+	// The scene is ready, but its first frames and shader updates can still own loading resources.
+	// Tell cleanup whether a loading screen covers its pause. Screenless loads must not block.
+	internal static void SceneLoaded( Action<bool> cleanup )
+	{
+		lock ( ShaderLock )
+		{
+			if ( IsVisible )
 			{
-				_hidden = 0;
-				Navigation.NavMesh.LoadEnded();
+				LoadProgress.Complete();
+				_afterSceneLoad = cleanup;
+				return;
 			}
+		}
+
+		cleanup( false );
+	}
+
+	static readonly object ShaderLock = new();
+	static volatile bool _closing;
+	static int _shaderJobs;
+
+	/// <summary>Only active package conversions appear on the loading screen.</summary>
+	public static string ShaderStatus => System.Threading.Volatile.Read( ref _shaderJobs ) > 0 ? "Updating outdated shaders" : null;
+
+	internal static bool CanCompileShaders( int screen ) => _loading && !_closing && Changes == screen;
+
+	// Admission and closing share a lock so the screen cannot disappear between the check and native work.
+	internal static IDisposable BeginShaderUpdate( int screen )
+	{
+		lock ( ShaderLock )
+		{
+			if ( !CanCompileShaders( screen ) ) return null;
+			_shaderJobs++;
+			return new ShaderJob();
+		}
+	}
+
+	sealed class ShaderJob : IDisposable
+	{
+		bool disposed;
+
+		public void Dispose()
+		{
+			lock ( ShaderLock )
+			{
+				if ( disposed ) return;
+				disposed = true;
+				if ( --_shaderJobs != 0 || !_closing ) return;
+			}
+
+			MainThread.Queue( () =>
+			{
+				// A new load might already own the screen.
+				if ( _closing ) IsVisible = false;
+			} );
 		}
 	}
 
 	/// <summary>
 	/// Counts the screen being shown and hidden, so a collection queued as it went away is dropped if it came back.
 	/// </summary>
-	static int _changes;
+	static volatile int _changes;
 
 	/// <summary>How many times the screen has been shown or hidden, so what waits to hide it knows whether something else has.</summary>
 	internal static int Changes => _changes;
@@ -76,6 +147,18 @@ public static class LoadingScreen
 
 	static Package _package;
 	static RealTimeSince _shown;
+
+	/// <summary>
+	/// Show the running game's art and name - the screen loses them each time it hides, so a load within the game
+	/// (changing scene) puts them back.
+	/// </summary>
+	internal static void ShowGame()
+	{
+		if ( Application.GamePackage is not { } game ) return;
+
+		Media = game.LoadingScreen.MediaUrl;
+		Package = game;
+	}
 
 	/// <summary>
 	/// How long the loading screen and the game's art take to come in, matching the menu's loading overlay.
@@ -134,11 +217,9 @@ public static class LoadingScreen
 	static double _stepFraction = double.NaN;
 
 	/// <summary>
-	/// How far the whole game load is, 0 to 1, across all its stages - for a bar that keeps moving once the
-	/// downloads are done. 1 once it's made it into the game, so the screen can finish its bar on the way out; null
-	/// when no game is loading and the last one didn't make it, or a new screen's up before its load has begun.
+	/// How far the whole load is, 0 to 1, across all its stages - for a bar that keeps moving once the downloads are done.
 	/// </summary>
-	public static double? LoadFraction => Api.Activity.CurrentLoad is { Ended: false } ? LoadProgress.Fraction : LoadProgress.Completed ? 1 : null;
+	public static double? LoadFraction => LoadProgress.Completed ? 1 : LoadProgress.Running ? LoadProgress.Fraction : null;
 
 	/// <summary>
 	/// The downloads are all done: anything still waiting in <see cref="Downloads"/> was sized up in advance but turned
@@ -195,10 +276,10 @@ public static class LoadingScreen
 
 	/// <summary>
 	/// Make room for packages about to be downloaded - each looked up and checked against the download
-	/// cache, all at once, so <see cref="Downloads"/> knows the whole of it before the first byte comes
+	/// cache, in parallel, so <see cref="Downloads"/> knows the whole of it before the first byte comes
 	/// down. Ones that aren't packages, or are local, are skipped. With <paramref name="withReferences"/>,
 	/// everything they reference too, and everything that references - what installing them pulls in
-	/// (a game's libraries and the cloud assets it uses), less anything already installed. Package info
+	/// (the cloud assets a game uses), less anything already installed. Package info
 	/// and manifests only; nothing's downloaded. Waits at most <see cref="ReserveWait"/>.
 	/// </summary>
 	internal static async Task ReserveDownloads( IEnumerable<string> idents, System.Threading.CancellationToken token = default, bool withReferences = false )
@@ -215,7 +296,7 @@ public static class LoadingScreen
 			try
 			{
 				var package = await Package.Fetch( ident, false );
-				if ( package is null ) return;
+				if ( package is null || token.IsCancellationRequested ) return;
 
 				// What it pulls in, sized alongside it rather than after
 				var references = withReferences
@@ -228,6 +309,7 @@ public static class LoadingScreen
 				if ( package.IsRemote )
 				{
 					var size = await package.GetDownloadSizeAsync( token: token );
+					if ( token.IsCancellationRequested ) return;
 
 					var download = size < 0 ? null : TrackDownload( package.FullIdent, package.Title );
 					if ( download is not null && !download.IsComplete && !download.IsDownloading )
@@ -246,7 +328,10 @@ public static class LoadingScreen
 			}
 		}
 
-		var sizing = Task.WhenAll( idents.Where( x => IsPackage( x ) && Unseen( x ) ).Select( Reserve ) );
+		// A server can list thousands of packages. Leave room for the installs that share these requests.
+		var sizing = idents.TakeWhile( _ => !token.IsCancellationRequested )
+			.Where( x => IsPackage( x ) && Unseen( x ) )
+			.ForEachTaskAsync( Reserve, maxRunning: 16 );
 		try
 		{
 			await sizing.WaitAsync( ReserveWait, token );

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Reindeer Trousers 2025",
+  "Subtitle": null,
+  "Category": "Trousers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, LeftFoot, RightFoot",
+  "SlotsOver": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, LeftFoot, RightFoot",
+  "HideBody": "Legs, Feet",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 991651,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "-88.91005,0,-29.31"
+  },
+  "__references": [],
+  "__version": 0
+}

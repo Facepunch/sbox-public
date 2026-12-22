@@ -10,3 +10,5 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
 [assembly: InternalsVisibleTo( "Benchmark" )]
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.UI" )]

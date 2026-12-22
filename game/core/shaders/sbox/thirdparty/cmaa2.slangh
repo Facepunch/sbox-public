@@ -993,7 +993,9 @@ bool CollectBlendZs( uint2 screenPos, bool horizontal, bool invertedZShape, lpfl
 
     uint itemIndex;
     const uint blendItemCount = (uint)( loopTo - loopFrom + 1 );
-    uint currentCount = g_groupSharedBlendItemCount;
+    // Read atomically: other threads of the group are swapping it in the loop below, and a plain load racing them is a data race
+    uint currentCount;
+    InterlockedAdd( g_groupSharedBlendItemCount, 0, currentCount );
     [allow_uav_condition]
     while( true )
     {

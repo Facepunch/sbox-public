@@ -161,6 +161,10 @@ public sealed class DeviceOptions
 	public bool PipelinePartManifest { get; init; } = !Environment.GetCommandLineArgs().Contains( "-no-part-manifest", StringComparer.OrdinalIgnoreCase )
 		&& Environment.GetEnvironmentVariable( "BOREALIS_PART_MANIFEST" ) != "0";
 
+	/// <summary>Replay a shader's parts when it appears. Use a separate menu cache until
+	/// <see cref="Device.PrewarmRecordedShaders"/> loads the game cache and the remaining recorded shaders.</summary>
+	public bool DeferRecordedShaders { get; init; }
+
 	/// <summary>Part of the adapter's name to prefer, or null for the first discrete GPU.</summary>
 	public string PreferredAdapter { get; init; }
 
@@ -207,6 +211,9 @@ public sealed class DeviceOptions
 	/// the device is disposed, if pipelines were made since.
 	/// </summary>
 	public string PipelineCacheFolder { get; init; }
+
+	/// <summary>Change when shader code generation changes to retire the driver's old compiled pipelines.</summary>
+	public int PipelineCacheGeneration { get; init; }
 
 	/// <summary>Validation and driver messages. Called on any thread. Errors are also counted in <see cref="Device.ValidationErrors"/>.</summary>
 	public Action<DeviceMessage> Message { get; init; }

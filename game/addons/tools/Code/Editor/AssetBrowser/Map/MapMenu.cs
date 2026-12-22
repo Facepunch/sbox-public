@@ -41,15 +41,12 @@ internal static class MapMenu
 				folder = Path.GetDirectoryName( source.AbsolutePath );
 		}
 
-		var dialog = new FileDialog( null ) { Title = "Convert VMAP to Scene", Directory = folder };
-		dialog.SetFindFile();
-		dialog.SetModeSave();
-		dialog.SetNameFilter( "Scene (*.scene)" );
-		dialog.SelectFile( Path.Combine( folder, Path.ChangeExtension( Path.GetFileName( source.AbsolutePath ?? source.RelativePath ), ".scene" ) ) );
-		if ( !dialog.Execute() ) return;
+		var defaultPath = Path.Combine( folder, Path.ChangeExtension( Path.GetFileName( source.AbsolutePath ?? source.RelativePath ), ".scene" ) );
+		var path = EditorUtility.SaveFileDialog( "Convert VMAP to Scene", "scene", defaultPath );
+		if ( path is null ) return;
 		try
 		{
-			var scene = await EditorUtility.ImportVmapAsync( source, dialog.SelectedFile );
+			var scene = await EditorUtility.ImportVmapAsync( source, path );
 			EditorScene.OpenScene( scene );
 		}
 		catch ( System.Exception exception )

@@ -73,6 +73,11 @@ public sealed class DecalObject : RenderObject
 	public float EmissionEnergy { get; set; } = 1.0f;
 
 	/// <summary>
+	/// The colour texture's placement in the view's sheet cache, or zero for an ordinary texture.
+	/// </summary>
+	public Vector4 SheetData { get; set; }
+
+	/// <summary>
 	/// The sequence of a sheeted colour texture to play.
 	/// </summary>
 	public uint SequenceIndex { get; set; }

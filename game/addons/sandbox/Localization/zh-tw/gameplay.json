@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "鏡頭與動態",
     "effects.group.detail_texture": "細節與質感",
     "effects.group.art_styles": "藝術風格",
-    "effects.group.effects": "效果",
-    "freecam.title": "自由鏡頭",
-    "freecam.timescale": "時間倍率",
-    "freecam.smoothing": "鏡頭平滑",
-    "freecam.depth_of_field": "景深",
-    "freecam.blur": "模糊強度",
-    "freecam.focal_distance": "對焦距離",
-    "freecam.focal_range": "對焦範圍"
+    "effects.group.effects": "效果"
 }

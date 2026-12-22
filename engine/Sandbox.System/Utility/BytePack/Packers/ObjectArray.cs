@@ -42,8 +42,11 @@ internal partial class BytePack
 			}
 		}
 
-		public override object Read( ref ByteStream bs, int depth )
+		public override object Read( ref ByteStream bs, int depth ) => Read( ref bs, depth, null );
+
+		internal override object Read( ref ByteStream bs, int depth, Type declared )
 		{
+			var element = declared is { IsSZArray: true } ? declared.GetElementType() : null;
 			var len = ReadCount( ref bs );
 			var type = bs.Read<byte>();
 
@@ -54,7 +57,7 @@ internal partial class BytePack
 				for ( int i = 0; i < len; i++ )
 				{
 					var position = bs.Position;
-					array.SetValue( Deserialize( ref bs, depth + 1 ), i );
+					array.SetValue( Deserialize( ref bs, depth + 1, element ), i );
 					AssertAdvanced( ref bs, position );
 				}
 
@@ -70,7 +73,7 @@ internal partial class BytePack
 				for ( int i = 0; i < len; i++ )
 				{
 					var position = bs.Position;
-					array.SetValue( handler.Deserialize( ref bs, depth + 1 ), i );
+					array.SetValue( handler.Deserialize( ref bs, depth + 1, element ), i );
 					AssertAdvanced( ref bs, position );
 				}
 

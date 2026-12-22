@@ -19,8 +19,8 @@ Exactly one of:
 
 ## What's in scope
 
-- `using System; System.Linq; System.Threading; System.Threading.Tasks; Sandbox;` and the game's
-  global namespace.
+- `using System; System.Collections.Generic; System.Linq; System.Threading; System.Threading.Tasks;
+  Sandbox;` and the game's global namespace.
 - `await` and `return` (the method returns `Task<object>`). The return value is shaped like any
   tool result: strings as text, objects as JSON, `GameObject`/`Component` as compact references,
   `Bitmap` as an image.

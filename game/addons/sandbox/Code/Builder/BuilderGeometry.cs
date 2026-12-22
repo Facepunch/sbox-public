@@ -7,7 +7,7 @@ namespace Sandbox;
 public sealed partial class BuilderGeometry
 {
 	// Bump when recipes change so hotload cannot reuse old meshes/collision.
-	public const int GeometryVersion = 15;
+	public const int GeometryVersion = 16;
 
 	const float TextureUnit = BuilderCatalog.Unit;
 
@@ -66,6 +66,18 @@ public sealed partial class BuilderGeometry
 		return model;
 	}
 
+	static readonly Dictionary<BuilderShapeKey, Vector3> CatalogSizes = new();
+
+	internal static Vector3 GetSize( BuilderShapeKey key )
+	{
+		if ( key.Fit ) return key.Size;
+		if ( CatalogSizes.TryGetValue( key, out var size ) ) return size;
+
+		Scratch.Clear();
+		Scratch.Build( key.Shape, key.Size, key.Parameter( 0 ) );
+		return CatalogSizes[key] = BBox.FromPoints( Scratch.triangles ).Size;
+	}
+
 	/// <summary>The catalog model for a spawn menu piece, shared and cached for the session.</summary>
 	public static Model GetModel( BuilderCatalog.Piece piece ) => BuilderModelCache.Get( BuilderShapeKey.For( piece ) );
 
@@ -92,7 +104,7 @@ public sealed partial class BuilderGeometry
 
 	Model Finish( BuilderShapeKey key, bool collision )
 	{
-		var raw = Bounds( triangles );
+		var raw = BBox.FromPoints( triangles );
 		var scale = Vector3.One;
 		var offset = Vector3.Zero;
 
@@ -176,8 +188,8 @@ public sealed partial class BuilderGeometry
 			if ( hasSphere ) AddSphereCollision( builder, scale, offset );
 		}
 
-		return builder.WithHullBounds( bounds ).WithViewBounds( bounds )
-			.WithName( $"builder/{key.Shape}_{key.X}x{key.Y}x{key.Z}_{key.P0}_{key.P1}_{key.P2}_{key.P3}_{key.P4}_{key.P5}_{key.P6}_{key.P7}{(key.Fit ? "f" : "")}_v{GeometryVersion}" )
+		return builder.WithMass( 0 ).WithHullBounds( bounds ).WithViewBounds( bounds )
+			.WithName( "" )
 			.WithSurface( "plastic" ).Create();
 	}
 
@@ -321,21 +333,6 @@ public sealed partial class BuilderGeometry
 		}
 
 		builder.AddCollisionHull( points );
-	}
-
-	static BBox Bounds( List<Vector3> points )
-	{
-		if ( points.Count == 0 ) return default;
-
-		var mins = points[0];
-		var maxs = points[0];
-		for ( int i = 1; i < points.Count; i++ )
-		{
-			mins = mins.ComponentMin( points[i] );
-			maxs = maxs.ComponentMax( points[i] );
-		}
-
-		return new BBox( mins, maxs );
 	}
 
 	const int FrameStripJoins = (1 << 1) | (1 << 3);
@@ -688,8 +685,8 @@ public sealed partial class BuilderGeometry
 	{
 		var a = (corner - previous).Normal;
 		var b = (next - corner).Normal;
-		var normalA = new Vector2( -a.y, a.x );
-		var normalB = new Vector2( -b.y, b.x );
+		var normalA = a.Perpendicular;
+		var normalB = b.Perpendicular;
 		return corner + (normalA + normalB) * (distance / (1 + Vector2.Dot( normalA, normalB )));
 	}
 

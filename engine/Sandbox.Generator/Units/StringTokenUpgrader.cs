@@ -30,7 +30,10 @@ static class StringTokenUpgrader
 			if ( arguments[i].Expression is not LiteralExpressionSyntax literal || !literal.IsKind( SyntaxKind.StringLiteralExpression ) )
 				continue;
 
-			if ( !IsValidTarget( method.Parameters[i] ) ) continue;
+			var parameter = arguments[i].NameColon is { } named
+				? method.Parameters.FirstOrDefault( p => p.Name == named.Name.Identifier.ValueText )
+				: method.Parameters[i];
+			if ( parameter is null || !IsValidTarget( parameter ) ) continue;
 
 			var text = literal.Token.ValueText;
 			var hash = text.MurmurHash2( true );
@@ -47,7 +50,7 @@ static class StringTokenUpgrader
 				SyntaxFactory.ParseExpression( "global::Sandbox.StringToken.Literal" ), SyntaxFactory.ArgumentList( tokenArguments ) );
 
 			replacements ??= arguments.ToArray();
-			replacements[i] = preserveSourceTrivia ? arguments[i].WithExpression( call.WithTriviaFrom( literal ) ) : SyntaxFactory.Argument( call );
+			replacements[i] = arguments[i].WithExpression( preserveSourceTrivia ? call.WithTriviaFrom( literal ) : call );
 		}
 
 		if ( replacements is null ) return node;

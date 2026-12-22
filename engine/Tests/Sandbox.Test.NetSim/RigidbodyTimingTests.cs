@@ -16,6 +16,7 @@ public class RigidbodyTimingTests
 	readonly record struct Result( double Lag, double Error, double ColliderGap, double JointError, double Repeats, double Bytes );
 
 	float _previousDelay;
+	UpdateRateScope _rate;
 
 	/// <summary>
 	/// Use native physics and start each test with adaptive playback.
@@ -29,13 +30,21 @@ public class RigidbodyTimingTests
 
 		ThreadSafe.MarkMainThread();
 		Networking.InterpolationTimeOverride = 0;
+
+		// Its numbers are for 60 updates a second
+		_rate = new UpdateRateScope( 60 );
 	}
 
 	/// <summary>
 	/// Restore the process-wide buffer after each comparison.
 	/// </summary>
 	[TestCleanup]
-	public void Cleanup() => Networking.InterpolationTimeOverride = _previousDelay;
+	public void Cleanup()
+	{
+		Networking.InterpolationTimeOverride = _previousDelay;
+		_rate?.Dispose();
+		_rate = null;
+	}
 
 	/// <summary>
 	/// A reversal can suppress a quantized position while the velocity still arrives.

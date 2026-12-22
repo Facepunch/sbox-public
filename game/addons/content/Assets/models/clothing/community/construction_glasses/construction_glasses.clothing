@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Construction Glasses",
+  "Subtitle": "Safety Glasses",
+  "Category": "GlassesEye",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/construction_glasses/construction_glasses_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/construction_glasses/construction_glasses_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Glasses",
+  "SlotsOver": "Glasses",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 965873,
+  "Icon": {
+    "Path": "models/clothing/community/construction_glasses/construction_glasses.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "9.80000019,0.360000014,0.899999976"
+  },
+  "__references": [],
+  "__version": 0
+}

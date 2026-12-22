@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Kimono",
+  "Subtitle": "Dont try me",
+  "Category": "Jacket",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/kimono/kimono_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/kimono/kimono_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest, LeftArm, RightArm",
+  "SlotsOver": 0,
+  "HideBody": "Chest",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 436127,
+  "Icon": {
+    "Path": "models/clothing/community/kimono/kimono.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-61.5400085,0,-17.5699844"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -1,0 +1,17 @@
+
+Layer0
+{
+	shader "shaders/complex.shader_c"
+
+	TextureColor "models/citizen_clothes/trousers/jeans/textures/jeans_blue_02_color.png"
+	TextureAmbientOcclusion "models/citizen_clothes/trousers/jeans/textures/jeans_blue_02_ao.png"
+	TextureNormal "models/citizen_clothes/trousers/jeans/textures/jeans_blue_02_normal.png"
+	TextureRoughness "models/citizen_clothes/trousers/jeans/textures/jeans_blue_02_rough.png"
+	g_flAmbientOcclusionDirectDiffuse "0.487"
+	g_flAmbientOcclusionDirectSpecular "0.544"
+	g_flModelTintAmount "1.000"
+	g_vColorTint "[1.000000 1.000000 1.000000 0.000000]"
+	F_METALNESS_TEXTURE 1
+	TextureMetalness "models/citizen_clothes/trousers/jeans/textures/jeans_blue_02_metal.png"
+
+}

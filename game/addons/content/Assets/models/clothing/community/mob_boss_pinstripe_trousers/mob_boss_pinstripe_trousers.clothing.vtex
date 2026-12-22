@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/mob_boss_pinstripe_trousers/mob_boss_pinstripe_trousers.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

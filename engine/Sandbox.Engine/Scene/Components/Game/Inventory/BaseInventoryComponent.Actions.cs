@@ -135,7 +135,8 @@ public partial class BaseInventoryComponent
 	/// <summary>
 	/// Drops an item out of the inventory and into the world. Holsters it first if it's active, asks
 	/// the item to place itself (see <see cref="BaseInventoryItem.Drop"/>), then switches to the best
-	/// remaining item. Routed through the host.
+	/// remaining item. Does nothing if the item can't be dropped (see
+	/// <see cref="BaseInventoryItem.CanBeDropped"/>). Routed through the host.
 	/// </summary>
 	public void Drop( BaseInventoryItem item )
 	{
@@ -146,6 +147,9 @@ public partial class BaseInventoryComponent
 		}
 
 		if ( !item.IsValid() || item.Inventory != this )
+			return;
+
+		if ( !item.CanBeDropped )
 			return;
 
 		if ( !OnDropping( item ) )

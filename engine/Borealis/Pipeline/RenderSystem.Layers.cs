@@ -52,6 +52,9 @@ public sealed partial class RenderSystem
 			new ShadowLayer(),
 			new ShadowsReadyLayer(),
 
+			// Resolve this frame's volumetric fog from depth, lights and shadows before forward shading.
+			new VolumetricFogLayer(),
+
 			// Quarter-resolution bloom with scene-depth occlusion.
 			new QuarterDepthDownsampleLayer( bloom ),
 			bloom,
@@ -114,9 +117,6 @@ public sealed partial class RenderSystem
 			// Resolve final MSAA output, then mirror it into a flipped view's texture.
 			new OutputResolveLayer(),
 			new OutputFlipLayer(),
-
-			// Prepare fog for the next frame.
-			new VolumetricFogLayer(),
 
 			new OcclusionHistoryLayer(),
 		];

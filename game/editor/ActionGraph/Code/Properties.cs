@@ -458,12 +458,18 @@ internal abstract class SerializedNodeParameter<T> : SerializedProperty, ISerial
 			{
 				var curVal = GetValue<object>();
 
+				// Required inputs have no default, give them an instance to edit
+				if ( curVal == null && IsRequired && !PropertyType.IsAbstract && PropertyType.GetConstructor( Type.EmptyTypes ) is not null )
+				{
+					curVal = description.Create<object>();
+				}
+
 				if ( curVal == null )
 				{
 					return false;
 				}
 
-				obj = EditorTypeLibrary.GetSerializedObject( curVal );
+				obj = EditorTypeLibrary.GetSerializedObject( () => curVal, EditorTypeLibrary.GetType( curVal.GetType() ) ?? description, this );
 				return true;
 			}
 

@@ -156,14 +156,30 @@ public partial class UncompiledResourceTests
 	/// A known GUID remains authoritative when the serialized path is stale or has a different extension.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GuidReferenceTakesPrecedenceOverStalePath()
 	{
+		ResourceHostMode.RequireToolsMode();
 		files.WriteAllText( "current.rawtest", "source" );
 		var resource = Resource.Load( typeof( TestSource ), "current.rawtest" );
 		var guid = Guid.NewGuid();
 		Game.Resources.AssignGuid( resource, guid );
 		var reference = Json.Serialize( new { Id = guid, Path = "old.vmdl" } );
 		Assert.AreSame( resource, Json.Deserialize<TestSource>( reference ) );
+	}
+
+	[TestMethod]
+	public void RuntimePathTakesPrecedenceOverKnownGuid()
+	{
+		ResourceHostMode.RequireRuntime();
+		files.WriteAllText( "first.rawtest", "first" );
+		files.WriteAllText( "second.rawtest", "second" );
+		var first = Resource.Load( typeof( TestSource ), "first.rawtest" );
+		var second = Resource.Load( typeof( TestSource ), "second.rawtest" );
+		var guid = Guid.NewGuid();
+		Game.Resources.AssignGuid( first, guid );
+		Assert.AreSame( second, Json.Deserialize<TestSource>( Json.Serialize( new { Id = guid, Path = "second.rawtest" } ) ) );
+		Assert.AreNotSame( first, Json.Deserialize<TestSource>( Json.Serialize( new { Id = guid, Path = "missing.rawtest" } ) ) );
 	}
 
 	/// <summary>

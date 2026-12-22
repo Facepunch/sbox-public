@@ -3,7 +3,7 @@ using Borealis.Backend.Lods;
 using Borealis.Backend.Meshlets;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Models;
 using System.IO;
 using System.Threading;

@@ -763,7 +763,10 @@ public class AiChatTest
 
 		api.OnChat = ( _, _ ) => Task.FromResult( FinalReply() );
 		await chat.Retry();
-		Assert.AreEqual( JsonSerializer.Serialize( failed.Messages ), JsonSerializer.Serialize( api.ChatRequests.Last().Messages ) );
+		var retried = api.ChatRequests.Last().Messages;
+		Assert.AreEqual( failed.Messages.Count, retried.Count );
+		for ( var i = 0; i < retried.Count; i++ )
+			Assert.IsTrue( JsonElement.DeepEquals( failed.Messages[i], retried[i] ), $"Retry changed message {i}" );
 		Assert.AreEqual( 4, serverTool ? api.ToolRequests.Count : state.Calls );
 
 		await chat.Send( "Another image.", [image] );
@@ -814,7 +817,14 @@ public class AiChatTest
 		}
 		public async Task<AiChatResponse> QueryChat( AiChat input, CancellationToken cancellationToken = default )
 		{
-			input = JsonSerializer.Deserialize<AiChat>( JsonSerializer.Serialize( input ) );
+			// JsonElement is immutable. Snapshot the list and lifetime without re-encoding every image.
+			input = new AiChat
+			{
+				Id = input.Id,
+				Options = JsonSerializer.Deserialize<AiChatOptions>( JsonSerializer.Serialize( input.Options ) ),
+				Messages = input.Messages.Select( message => message.Clone() ).ToList(),
+				TotalCreditsSpent = input.TotalCreditsSpent
+			};
 			ChatRequests.Add( input );
 			var reply = OnChat is null ? Replies.Dequeue() : await OnChat( input, cancellationToken );
 			reply.RequestId = Guid.NewGuid();

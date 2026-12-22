@@ -16,14 +16,14 @@ public partial class ProjectPublisher
 			if ( !publishingOptions.PublishUsedAssetsOnly ) return assets;
 
 			progress?.SetProgressMessage( "Finding publish roots.." );
-			var configuredPaths = GetConfiguredScenePaths( project.Config ).Where( IsReferencePath ).ToList();
+			var configuredPaths = ScenePaths( project ).Where( IsReferencePath ).ToList();
 			foreach ( var file in Assets.Where( x => x.Name.StartsWith( "ProjectSettings/", StringComparison.OrdinalIgnoreCase )
 				&& (x.Name.EndsWith( ".config", StringComparison.OrdinalIgnoreCase ) || x.Name.EndsWith( ".json", StringComparison.OrdinalIgnoreCase )) ) )
 			{
 				configuredPaths.AddRange( GetSettingsPaths( file ) );
 			}
 
-			configuredPublishPaths.UnionWith( configuredPaths.Select( NormalizePublishPath ) );
+			configuredPublishPaths.UnionWith( configuredPaths.Select( ResourceRule.NormalizePath ) );
 			var roots = FindPublishRoots( assets, AssetPaths, configuredPaths, publishingOptions.Resources );
 			// A configured scene can also belong to an installed package outside the project's asset directories.
 			foreach ( var path in configuredPaths )
@@ -35,7 +35,8 @@ public partial class ProjectPublisher
 			{
 				await YieldPreview( cancel );
 				// Compile before reading references so edited or newly created assets have an up-to-date graph.
-				await asset.CompileIfNeededAsync();
+				if ( !IsShippedContent( shippedContentRoot, asset.AbsolutePath ) )
+					await asset.CompileIfNeededAsync();
 				return asset.GetReferences( false );
 			}, cancel );
 
@@ -70,6 +71,11 @@ public partial class ProjectPublisher
 		}
 
 		static IEnumerable<string> AssetPaths( Asset asset ) => [asset.Path, asset.RelativePath, asset.GetSourceFile(), asset.GetCompiledFile()];
+
+		/// <summary>
+		/// Only a game starts from scenes. An addon's scene settings could name a scene of the game it targets.
+		/// </summary>
+		static IEnumerable<string> ScenePaths( Project project ) => project.Config.Type == "game" ? GetConfiguredScenePaths( project.Config ) : [];
 
 		internal static IEnumerable<string> GetConfiguredScenePaths( ProjectConfig config )
 		{
@@ -123,11 +129,11 @@ public partial class ProjectPublisher
 		internal static HashSet<T> FindPublishRoots<T>( IEnumerable<T> assets, Func<T, IEnumerable<string>> pathsOf,
 			IEnumerable<string> configuredPaths, string resourcePatterns )
 		{
-			var configured = configuredPaths.Where( IsReferencePath ).Select( NormalizePublishPath ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			var configured = configuredPaths.Where( IsReferencePath ).Select( ResourceRule.NormalizePath ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 			var patterns = new ResourceRuleMatcher( resourcePatterns );
 			return assets.Where( asset =>
 			{
-				var paths = pathsOf( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( NormalizePublishPath ).ToArray();
+				var paths = pathsOf( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( ResourceRule.NormalizePath ).ToArray();
 				// Rules apply to the asset as a whole, across source and compiled aliases.
 				return paths.Any( path => IsResourcesPath( path ) || configured.Contains( path ) ) || patterns.Matches( paths );
 			} ).ToHashSet();
@@ -146,9 +152,7 @@ public partial class ProjectPublisher
 			return used;
 		}
 
-		internal static bool IsResourcesPath( string path ) => NormalizePublishPath( path ).StartsWith( "/resources/", StringComparison.OrdinalIgnoreCase );
-
-		static string NormalizePublishPath( string path ) => ResourceRule.NormalizePath( path );
+		internal static bool IsResourcesPath( string path ) => ResourceRule.NormalizePath( path ).StartsWith( "/resources/", StringComparison.OrdinalIgnoreCase );
 
 		static bool IsReferencePath( string path ) => !string.IsNullOrWhiteSpace( path ) && Path.HasExtension( path )
 			&& path.IndexOfAny( [':', '*', '?', '"', '\r', '\n'] ) < 0 && !path.Replace( '\\', '/' ).Split( '/' ).Contains( ".." );

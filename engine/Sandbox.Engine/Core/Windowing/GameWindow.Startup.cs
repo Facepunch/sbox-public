@@ -9,7 +9,7 @@ internal sealed partial class GameWindow
 	bool startupFinished;
 
 	/// <summary>
-	/// Repaint the startup splash with the current operation at the existing progress value.
+	/// Show on the startup splash the current operation at the existing progress value.
 	/// </summary>
 	internal void UpdateStartupStatus( string status )
 	{

@@ -6,8 +6,18 @@ internal static partial class DebugOverlay
 {
 	public partial class Audio
 	{
+		const string Font = "Roboto Mono";
+		const float Gap = 12;
+		const float Indent = 14;
+		const float MeterWidth = 80;
+		const int MaxSounds = 24;
+		const int MaxNameLength = 32;
+
 		static readonly TextRendering.Outline _outline = new() { Color = Color.Black, Size = 2, Enabled = true };
 		static readonly List<SoundHandle> _handles = new();
+		static readonly List<(Mixer Mixer, int Depth)> _mixers = new();
+
+		readonly record struct SoundColumns( float Index, float Name, float Mixer, float SubLabel );
 
 		internal static void Draw( Painter painter, ref Vector2 pos )
 		{
@@ -18,15 +28,14 @@ internal static partial class DebugOverlay
 			_handles.Clear();
 			SoundHandle.GetActive( _handles );
 			FilterToScene( _handles, scene );
-			_handles.Sort( static ( a, b ) => a._CreatedTime.CompareTo( b._CreatedTime ) );
+			_handles.Sort( static ( a, b ) => a._createdIndex.CompareTo( b._createdIndex ) );
 
 			var listener = GetPrimaryListener( scene );
 
 			Header( painter, ref drawPos, "Audio" );
 
 			Header( painter, ref drawPos, "Mixers" );
-			if ( Mixer.Master is { } master )
-				MixerRow( painter, ref drawPos, master, 0 );
+			MixerTable( painter, ref drawPos );
 			drawPos.y += 6;
 
 			Header( painter, ref drawPos, "Performance" );
@@ -72,57 +81,101 @@ internal static partial class DebugOverlay
 			return null;
 		}
 
-		static void MixerRow( Painter painter, ref Vector2 pos, Mixer mixer, int depth )
+		static void AddMixer( Mixer mixer, int depth )
 		{
-			var frame = mixer.Meter.Current;
-			var indent = depth * 14;
-			var rect = new Rect( pos, new Vector2( 900, 16 ) );
-			var scope = new TextRendering.Scope( mixer.Name ?? "?", Color.White.WithAlpha( 0.85f ), 13, "Roboto Mono", 600 ) { Outline = _outline };
+			_mixers.Add( (mixer, depth) );
 
-			DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + indent, Width = 140 - indent }, TextFlag.LeftCenter );
+			foreach ( var child in mixer.GetChildren() )
+				AddMixer( child, depth + 1 );
+		}
+
+		static void MixerTable( Painter painter, ref Vector2 pos )
+		{
+			_mixers.Clear();
+			if ( Mixer.Master is { } master )
+				AddMixer( master, 0 );
+
+			var scope = new TextRendering.Scope( "", Color.White, 13, Font, 600 ) { Outline = _outline };
+			float nameWidth = 0, voicesWidth = 0;
+
+			foreach ( var (mixer, depth) in _mixers )
+			{
+				nameWidth = MathF.Max( nameWidth, depth * Indent + Measure( painter, scope, mixer.Name ?? "?" ) );
+				voicesWidth = MathF.Max( voicesWidth, Measure( painter, scope, $"{mixer.Meter.Current.VoiceCount} voices" ) );
+			}
+
+			var propWidth = Measure( painter, scope, "Vol 0.00" );
+
+			foreach ( var (mixer, depth) in _mixers )
+				MixerRow( painter, ref pos, mixer, depth, nameWidth, voicesWidth, propWidth );
+		}
+
+		static void MixerRow( Painter painter, ref Vector2 pos, Mixer mixer, int depth, float nameWidth, float voicesWidth, float propWidth )
+		{
+			const float height = 16;
+
+			var frame = mixer.Meter.Current;
+			var x = pos.x;
+			var y = pos.y;
+			var scope = new TextRendering.Scope( mixer.Name ?? "?", Color.White.WithAlpha( 0.85f ), 13, Font, 600 ) { Outline = _outline };
+
+			Cell( painter, scope, ref x, y, nameWidth, height, depth * Indent );
 
 			scope.Text = $"{frame.VoiceCount} voices";
 			scope.TextColor = frame.VoiceCount > 0 ? Color.White : Color.White.WithAlpha( 0.4f );
-			DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + 148, Width = 80 }, TextFlag.LeftCenter );
+			Cell( painter, scope, ref x, y, voicesWidth, height );
 
-			scope.Text = LevelBar( frame.MaxLevel, 10 );
-			scope.TextColor = LevelColor( frame.MaxLevel );
-			DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + 236, Width = 120 }, TextFlag.LeftCenter );
+			LevelMeter( painter, new Rect( x, y + (height - 8) / 2, MeterWidth, 8 ), frame.MaxLevel );
+			x += MeterWidth + Gap;
 
-			void Prop( Painter painter, float x, string label, float value, bool colorCode = false )
+			void Prop( Painter painter, string label, float value, bool colorCode = false )
 			{
 				scope.Text = $"{label} {value:F2}";
 				scope.TextColor = colorCode
 					? OcclusionColor( value ).WithAlpha( 0.85f )
 					: Color.White.WithAlpha( value < 1f ? 0.9f : 0.5f );
-				DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + x, Width = 96 }, TextFlag.LeftCenter );
+				Cell( painter, scope, ref x, y, propWidth, height );
 			}
 
-			Prop( painter, 368, "Vol", mixer.Volume );
-			Prop( painter, 472, "Spa", mixer.Spatializing );
-			Prop( painter, 576, "Dst", mixer.DistanceAttenuation );
-			Prop( painter, 680, "Occ", mixer.Occlusion, colorCode: true );
-			Prop( painter, 784, "Air", mixer.AirAbsorption );
+			Prop( painter, "Vol", mixer.Volume );
+			Prop( painter, "Spa", mixer.Spatializing );
+			Prop( painter, "Dst", mixer.DistanceAttenuation );
+			Prop( painter, "Occ", mixer.Occlusion, colorCode: true );
+			Prop( painter, "Air", mixer.AirAbsorption );
 
-			pos.y += rect.Height;
+			pos.y += height;
+		}
 
-			foreach ( var child in mixer.GetChildren() )
-				MixerRow( painter, ref pos, child, depth + 1 );
+		static void LevelMeter( Painter painter, Rect rect, float level )
+		{
+			painter.Stroke = Stroke.None;
+			painter.Fill = Color.White.WithAlpha( 0.1f );
+			painter.Rect( rect );
+
+			// dB scale: -60 dB (very quiet) to 0 dB (full)
+			float db = level > 1e-6f ? 20f * MathF.Log10( level ) : -80f;
+			float t = MathX.Remap( db, -60f, 0f, 0f, 1f ).Clamp( 0f, 1f );
+			if ( t <= 0f ) return;
+
+			painter.Fill = LevelColor( level );
+			painter.Rect( rect with { Width = rect.Width * t } );
 		}
 
 		static void CountRows( Painter painter, ref Vector2 pos )
 		{
-			int total = 0, local = 0, occluded = 0, airAbs = 0;
+			int total = 0, voiceless = 0, local = 0, occluded = 0, airAbs = 0;
 
 			foreach ( var h in _handles )
 			{
 				total++;
+				if ( !h.HasVoice ) voiceless++;
 				if ( h.ListenLocal ) local++;
 				if ( h.OcclusionEnabled ) occluded++;
 				if ( h.AirAbsorption ) airAbs++;
 			}
 
 			Row( painter, ref pos, "Total", total );
+			Row( painter, ref pos, "Over Voice Limit", voiceless );
 			Row( painter, ref pos, "Listen Local", local );
 			Row( painter, ref pos, "Occlusion", occluded );
 			Row( painter, ref pos, "Air Absorption", airAbs );
@@ -135,7 +188,6 @@ internal static partial class DebugOverlay
 			var snap = sys.ListenerRoom;
 			if ( snap.MfpMeters <= 0f ) return;
 
-			pos.y += 6;
 			Header( painter, ref pos, "Listener Room" );
 
 			var mt = snap.MaterialTone;
@@ -151,7 +203,7 @@ internal static partial class DebugOverlay
 		static void RowStr( Painter painter, ref Vector2 pos, string label, string value )
 		{
 			var rect = new Rect( pos, new Vector2( 560, 15 ) );
-			var scope = new TextRendering.Scope( label, Color.White.WithAlpha( 0.8f ), 13, "Roboto Mono", 600 ) { Outline = _outline };
+			var scope = new TextRendering.Scope( label, Color.White.WithAlpha( 0.8f ), 13, Font, 600 ) { Outline = _outline };
 			DebugOverlay.DrawText( painter, scope, rect with { Width = 160 }, TextFlag.RightCenter );
 			scope.TextColor = Color.White;
 			scope.Text = value;
@@ -163,34 +215,73 @@ internal static partial class DebugOverlay
 		{
 			Header( painter, ref pos, "Active Sounds" );
 
-			int count = Math.Min( _handles.Count, 24 );
+			int count = Math.Min( _handles.Count, MaxSounds );
+			var scope = new TextRendering.Scope( "", Color.White, 12, Font, 400 ) { Outline = _outline };
+			float nameWidth = 0, mixerWidth = 0;
+
 			for ( int i = 0; i < count; i++ )
-				SoundRow( painter, ref pos, i + 1, _handles[i], listener );
+			{
+				nameWidth = MathF.Max( nameWidth, Measure( painter, scope, SoundName( _handles[i] ) ) );
+				mixerWidth = MathF.Max( mixerWidth, Measure( painter, scope, MixerLabel( _handles[i] ) ) );
+			}
+
+			var columns = new SoundColumns(
+				Measure( painter, scope, count.ToString() ),
+				nameWidth,
+				mixerWidth,
+				Measure( painter, scope with { FontWeight = 600 }, "Diffraction" ) );
+
+			for ( int i = 0; i < count; i++ )
+				SoundRow( painter, ref pos, i + 1, _handles[i], listener, columns );
+
+			if ( _handles.Count > count )
+			{
+				scope.Text = $"+{_handles.Count - count} more";
+				scope.TextColor = Color.White.WithAlpha( 0.5f );
+				var x = pos.x + columns.Index + Gap;
+				Cell( painter, scope, ref x, pos.y, 0, 15 );
+				pos.y += 15;
+			}
 		}
 
-		static void SoundRow( Painter painter, ref Vector2 pos, int index, SoundHandle handle, Listener listener )
+		static string SoundName( SoundHandle handle )
 		{
-			var mixerName = handle.GetEffectiveMixer()?.Name ?? "—";
-			var name = string.IsNullOrEmpty( handle.Name ) ? "—" : handle.Name;
-			if ( name.Length > 20 ) name = name[..20];
+			var name = string.IsNullOrEmpty( handle.Name ) ? "-" : handle.Name;
+			return name.Length > MaxNameLength ? name[..(MaxNameLength - 1)] + "…" : name;
+		}
 
+		static string MixerLabel( SoundHandle handle ) => $"[{handle.GetEffectiveMixer()?.Name ?? "-"}]";
+
+		static void SoundRow( Painter painter, ref Vector2 pos, int index, SoundHandle handle, Listener listener, in SoundColumns columns )
+		{
 			var model = listener is not null ? handle.GetDirectSoundModel( listener ) : null;
 			var tx = handle.OcclusionEnabled && model is not null ? model.SmoothedTransmission : null;
 			var diff = handle.OcclusionEnabled && model is not null ? model.SmoothedDiffraction : null;
 
-			TableRow( painter, ref pos, index.ToString(), name, $"[{mixerName}]", Flags( handle, model ), 12, 400 );
+			var x = pos.x;
+			var scope = new TextRendering.Scope( index.ToString(), Color.White.WithAlpha( 0.8f ), 12, Font, 400 ) { Outline = _outline };
+			Cell( painter, scope, ref x, pos.y, columns.Index, 15 );
+			scope.Text = SoundName( handle );
+			Cell( painter, scope, ref x, pos.y, columns.Name, 15 );
+			scope.TextColor = Color.White.WithAlpha( 0.5f );
+			scope.Text = MixerLabel( handle );
+			Cell( painter, scope, ref x, pos.y, columns.Mixer, 15 );
+			scope.TextColor = Color.White.WithAlpha( 0.6f );
+			scope.Text = Flags( handle, model );
+			Cell( painter, scope, ref x, pos.y, 0, 15 );
+			pos.y += 15;
 
 			if ( tx.HasValue )
 			{
-				SubRow( painter, ref pos, "Occlusion",
-						$"Low {tx.Value.Low:F2}  Mid {tx.Value.Mid:F2}  High {tx.Value.High:F2}  Walls {model.AvgWalls:F1}",
+				SubRow( painter, ref pos, columns, "Occlusion",
+					$"Low {tx.Value.Low:F2}  Mid {tx.Value.Mid:F2}  High {tx.Value.High:F2}  Walls {model.AvgWalls:F1}",
 					OcclusionColor( tx.Value.Mid ) );
 			}
 
 			if ( diff.HasValue )
 			{
-				SubRow( painter, ref pos, "Diffraction",
-						$"Low {diff.Value.Low:F2}  Mid {diff.Value.Mid:F2}  High {diff.Value.High:F2}  Probes {model.LastDiffractionProbes}/{model.LastDiffractionRays}",
+				SubRow( painter, ref pos, columns, "Diffraction",
+					$"Low {diff.Value.Low:F2}  Mid {diff.Value.Mid:F2}  High {diff.Value.High:F2}  Probes {model.LastDiffractionProbes}/{model.LastDiffractionRays}",
 					OcclusionColor( diff.Value.Mid ) );
 			}
 
@@ -201,37 +292,33 @@ internal static partial class DebugOverlay
 				var reverbColor = Color.Lerp( new Color( 0.4f, 1f, 1f ), new Color( 1f, 0.45f, 1f ), decayT );
 				float dc = sourceRoom.MfpMeters * MathF.Sqrt( sourceRoom.MfpMeters / MathF.Max( 90f * sourceRoom.DecayTime, 0.001f ) );
 				float distMeters = listener is not null ? handle.Position.Distance( listener.Position ) / 39.37f : 0f;
-				SubRow( painter, ref pos, "Reverb",
+				SubRow( painter, ref pos, columns, "Reverb",
 					$"T60 {sourceRoom.DecayTimeLow:F2}/{sourceRoom.DecayTime:F2}/{sourceRoom.DecayTimeHigh:F2}s    Dc {dc:F2}m  dist {distMeters:F2}m    Mix {sourceRoom.Mix:F2}",
 					reverbColor );
 			}
 		}
 
-		static void SubRow( Painter painter, ref Vector2 pos, string label, string value, Color color )
+		static void SubRow( Painter painter, ref Vector2 pos, in SoundColumns columns, string label, string value, Color color )
 		{
-			var subRect = new Rect( pos, new Vector2( 660, 14 ) );
-			var sub = new TextRendering.Scope( label, color, 12, "Roboto Mono", 600 ) { Outline = _outline };
-			DebugOverlay.DrawText( painter, sub, subRect with { Left = subRect.Left + 24, Width = 100 }, TextFlag.LeftCenter );
+			var x = pos.x + columns.Index + Gap;
+			var sub = new TextRendering.Scope( label, color, 12, Font, 600 ) { Outline = _outline };
+			Cell( painter, sub, ref x, pos.y, columns.SubLabel, 14 );
 			sub.FontWeight = 400;
 			sub.Text = value;
-			DebugOverlay.DrawText( painter, sub, subRect with { Left = subRect.Left + 132, Width = 512 }, TextFlag.LeftCenter );
+			Cell( painter, sub, ref x, pos.y, 0, 14 );
 			pos.y += 14;
 		}
 
-		static void TableRow( Painter painter, ref Vector2 pos, string col0, string col1, string col2, string col3,
-			int fontSize, int fontWeight )
+		static void Cell( Painter painter, in TextRendering.Scope scope, ref float x, float y, float width, float height, float indent = 0 )
 		{
-			var rect = new Rect( pos, new Vector2( 660, 15 ) );
-			var scope = new TextRendering.Scope( "", Color.White.WithAlpha( 0.8f ), fontSize, "Roboto Mono", fontWeight ) { Outline = _outline };
+			DebugOverlay.DrawText( painter, scope, new Rect( x + indent, y, MathF.Max( 0, width - indent ), height ), TextFlag.LeftCenter );
+			x += width + Gap;
+		}
 
-			scope.Text = col0; DebugOverlay.DrawText( painter, scope, rect with { Width = 20 }, TextFlag.LeftCenter );
-			scope.Text = col1; DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + 24, Width = 160 }, TextFlag.LeftCenter );
-			scope.TextColor = Color.White.WithAlpha( 0.5f );
-			scope.Text = col2; DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + 192, Width = 80 }, TextFlag.LeftCenter );
-			scope.TextColor = Color.White.WithAlpha( 0.6f );
-			scope.Text = col3; DebugOverlay.DrawText( painter, scope, rect with { Left = rect.Left + 280, Width = 380 }, TextFlag.LeftCenter );
-
-			pos.y += rect.Height;
+		static float Measure( Painter painter, TextRendering.Scope scope, string text )
+		{
+			scope.Text = text;
+			return DebugOverlay.MeasureText( painter, scope ).x;
 		}
 
 		static string Flags( SoundHandle h, DirectSoundModel model )
@@ -242,16 +329,8 @@ internal static partial class DebugOverlay
 			if ( h.AirAbsorption ) Add( "Air Absorption" );
 			if ( h.ListenLocal ) Add( "Listen Local" );
 			if ( h.Paused ) Add( "Paused" );
-			return sb.Length > 0 ? sb.ToString() : "—";
-		}
-
-		static string LevelBar( float level, int segments )
-		{
-			// dB scale: -60 dB (very quiet) → 0 dB (full).
-			float db = level > 1e-6f ? 20f * MathF.Log10( level ) : -80f;
-			float t = MathX.Remap( db, -60f, 0f, 0f, 1f ).Clamp( 0f, 1f );
-			int filled = (int)(t * segments);
-			return new string( '█', filled ) + new string( '░', segments - filled );
+			else if ( !h.HasVoice ) Add( "No Voice" );
+			return sb.Length > 0 ? sb.ToString() : "-";
 		}
 
 		static Color LevelColor( float level ) => level switch
@@ -272,7 +351,7 @@ internal static partial class DebugOverlay
 		static void Header( Painter painter, ref Vector2 pos, string label )
 		{
 			var rect = new Rect( pos, new Vector2( 560, 18 ) );
-			var scope = new TextRendering.Scope( label, Color.White.WithAlpha( 0.9f ), 13, "Roboto Mono", 700 ) { Outline = _outline };
+			var scope = new TextRendering.Scope( label, Color.White.WithAlpha( 0.9f ), 13, Font, 700 ) { Outline = _outline };
 			DebugOverlay.DrawText( painter, scope, rect, TextFlag.LeftCenter );
 			pos.y += 18;
 		}
@@ -280,7 +359,7 @@ internal static partial class DebugOverlay
 		static void Row( Painter painter, ref Vector2 pos, string label, int value )
 		{
 			var rect = new Rect( pos, new Vector2( 560, 15 ) );
-			var scope = new TextRendering.Scope( label, Color.White.WithAlpha( 0.8f ), 13, "Roboto Mono", 600 ) { Outline = _outline };
+			var scope = new TextRendering.Scope( label, Color.White.WithAlpha( 0.8f ), 13, Font, 600 ) { Outline = _outline };
 			DebugOverlay.DrawText( painter, scope, rect with { Width = 160 }, TextFlag.RightCenter );
 			scope.TextColor = value > 0 ? Color.White : Color.White.WithAlpha( 0.5f );
 			scope.Text = value.ToString( "N0" );
@@ -302,12 +381,12 @@ internal static partial class DebugOverlay
 				.WithoutTags( "player", "trigger" )
 				.Run();
 
-			pos.y += 6;
 			Header( painter, ref pos, "Looking At" );
 
 			if ( !tr.Hit )
 			{
 				RowStr( painter, ref pos, "Surface", "(nothing)" );
+				pos.y += 6;
 				return;
 			}
 
@@ -326,6 +405,7 @@ internal static partial class DebugOverlay
 			RowStr( painter, ref pos, "Tags", tags );
 			RowStr( painter, ref pos, "Transmission", $"Low:{tx.Low:F2}  Mid:{tx.Mid:F2}  High:{tx.High:F2}" );
 			RowStr( painter, ref pos, "Reflectivity", $"Low:{refl.Low:F2}  Mid:{refl.Mid:F2}  High:{refl.High:F2}" );
+			pos.y += 6;
 		}
 	}
 }

@@ -21,8 +21,8 @@ internal static partial class VRSystem
 	const long FormatRgba8Srgb = 43;
 	const long FormatBgra8Srgb = 50;
 
-	internal static ViewInfo LeftEye = ViewInfo.Zero;
-	internal static ViewInfo RightEye = ViewInfo.Zero;
+	internal static XrView LeftEye = XrView.Untracked;
+	internal static XrView RightEye = XrView.Untracked;
 
 	/// <summary>
 	/// Whether the headset has tracked the eyes this session, so <see cref="LeftEye"/> and <see cref="RightEye"/> are real.
@@ -36,8 +36,6 @@ internal static partial class VRSystem
 	static Transform? cameraHead;
 
 	static GpuTexture[] swapchainImages = [];
-	static bool frameOpen;
-	static bool imageAcquired;
 
 	/// <summary>
 	/// Where the GPU finishes the last headset frame. The next frame waits for it before it locates the eyes: otherwise the
@@ -69,33 +67,26 @@ internal static partial class VRSystem
 		if ( !ShouldRenderEyes )
 			return false;
 
-		// Only these two make it past RegisterSwapchainImages
-		var format = compositor.GetImageFormat() == FormatBgra8Srgb ? ImageFormat.BGRA8888 : ImageFormat.RGBA8888;
-		var size = new Vector2( compositor.GetEyeWidth(), compositor.GetEyeHeight() );
+		var format = session.Format == FormatBgra8Srgb ? ImageFormat.BGRA8888 : ImageFormat.RGBA8888;
+		var size = new Vector2( session.EyeWidth, session.EyeHeight );
 		var aspect = size.x / size.y;
 		eyes = new StereoEyes( size, format, GetEyeView( head, LeftEye, aspect ), GetEyeView( head, RightEye, aspect ) );
 		return true;
 	}
 
-	static bool ShouldRenderEyes => frameOpen && compositor.ShouldRender();
+	static bool ShouldRenderEyes => session is { ShouldRender: true };
 
 	/// <summary>
-	/// Make the swap chain's images known to the device, so the eyes can be copied into them. False when there are none the
-	/// eyes can be copied into.
+	/// Make the swap chain's images known to the device, so the eyes can be copied into them.
 	/// </summary>
-	static bool RegisterSwapchainImages( GpuDevice device )
+	static void RegisterSwapchainImages( GpuDevice device )
 	{
-		var format = compositor.GetImageFormat();
-		if ( format != FormatRgba8Srgb && format != FormatBgra8Srgb )
-		{
-			Log.Warning( $"Unsupported headset swap chain format {format}" );
-			return false;
-		}
+		var format = session.Format;
 
 		var info = new Borealis.Vulkan.TextureInfo
 		{
-			Width = (int)compositor.GetRenderTargetWidth(),
-			Height = (int)compositor.GetRenderTargetHeight(),
+			Width = (int)session.EyeWidth * 2,
+			Height = (int)session.EyeHeight,
 			Depth = 1,
 			Layers = 1,
 			Mips = 1,
@@ -106,12 +97,7 @@ internal static partial class VRSystem
 			Name = "OpenXR swap chain",
 		};
 
-		swapchainImages = new GpuTexture[compositor.GetImageCount()];
-
-		for ( uint i = 0; i < swapchainImages.Length; i++ )
-			swapchainImages[i] = device.AddExternalImage( compositor.GetImage( i ), info, (int)format );
-
-		return swapchainImages.Length > 0;
+		swapchainImages = session.Images.Select( image => device.AddExternalImage( image, info, (int)format ) ).ToArray();
 	}
 
 	static void ForgetSwapchainImages( GpuDevice device )
@@ -127,36 +113,26 @@ internal static partial class VRSystem
 	/// </summary>
 	internal static void BeginRenderFrame()
 	{
-		if ( frameOpen || compositor.IsNull || Device is not { } device )
+		if ( session is not { FrameOpen: false } || Device is not { } device )
 			return;
 
 		device.Wait( lastFrameDrawn );
 
 		// Waits for the headset. Fails while the session isn't running
-		if ( compositor.WaitFrame() != XRResult.Success )
+		if ( !session.BeginFrame() )
 			return;
 
-		var result = XRResult.Error;
-		device.WithGraphicsQueue( () => result = compositor.BeginFrame() );
-
-		if ( result != XRResult.Success )
-		{
-			Check( result );
-			return;
-		}
-
-		frameOpen = true;
-		Check( compositor.GetViewInfo( 0, out LeftEye ) );
-		Check( compositor.GetViewInfo( 1, out RightEye ) );
+		LeftEye = session.Views[0];
+		RightEye = session.Views[1];
 
 		// A frame is only drawn with tracked eyes
-		eyesTracked |= compositor.ShouldRender();
+		eyesTracked |= session.ShouldRender;
 	}
 
 	static void ForgetEyes()
 	{
-		LeftEye = ViewInfo.Zero;
-		RightEye = ViewInfo.Zero;
+		LeftEye = XrView.Untracked;
+		RightEye = XrView.Untracked;
 		eyesTracked = false;
 		cameraHead = null;
 	}
@@ -167,24 +143,13 @@ internal static partial class VRSystem
 	/// </summary>
 	internal static void EndRenderFrame()
 	{
-		if ( !frameOpen || Device is not { } device )
+		if ( session is not { FrameOpen: true } || Device is not { } device )
 			return;
-
-		frameOpen = false;
-
-		var release = imageAcquired;
-		imageAcquired = false;
 
 		// The copy into the swap chain image has to be on the queue before the image is released
 		device.Flush();
 		lastFrameDrawn = device.LastFlushed( Borealis.Vulkan.QueueType.Graphics );
-		device.WithGraphicsQueue( () =>
-		{
-			if ( release )
-				Check( compositor.ReleaseImage() );
-
-			Check( compositor.EndFrame() );
-		} );
+		session.EndFrame();
 	}
 
 	/// <summary>
@@ -192,31 +157,14 @@ internal static partial class VRSystem
 	/// </summary>
 	internal static bool Submit( BorealisVulkanRenderBackend backend, Texture left, Texture right )
 	{
-		if ( !ShouldRenderEyes || imageAcquired )
+		if ( !ShouldRenderEyes || !session.TryAcquireImage( out var index ) )
 			return false;
-
-		var result = XRResult.Error;
-		uint index = 0;
-		backend.Device.WithGraphicsQueue( () => result = compositor.AcquireImage( out index ) );
-
-		// Released at the frame's end even if waiting for it fails. Waiting can block on the runtime and doesn't use the
-		// queue, so it's out of the queue's lock
-		imageAcquired = result == XRResult.Success;
-		if ( imageAcquired )
-			result = compositor.WaitImage();
-
-		if ( result != XRResult.Success )
-		{
-			Check( result );
-			return false;
-		}
 
 		using ( Graphics.Scope.CreateOn( backend ) )
 		{
 			backend.CopyEyesToExternal( left, right, swapchainImages[index] );
 		}
 
-		Check( compositor.SetViewPoses( LeftEye.pose, RightEye.pose ) );
 		return true;
 	}
 
@@ -225,7 +173,7 @@ internal static partial class VRSystem
 	/// the eyes have been located again since: the eye's offset is taken from that sample, so the eye renders from where the
 	/// headset is told it is, the head's movement since included. Scaled with the player.
 	/// </summary>
-	static EyeView GetEyeView( Transform camera, ViewInfo view, float aspect )
+	static EyeView GetEyeView( Transform camera, XrView view, float aspect )
 	{
 		var head = cameraHead ?? GetHeadTransform();
 		var local = head.ToLocal( view.pose.GetTransform() );
@@ -235,10 +183,10 @@ internal static partial class VRSystem
 			camera.Rotation * local.Rotation );
 
 		var (fieldOfView, bounds) = AsymmetricProjection(
-			MathF.Tan( view.fovLeft ),
-			MathF.Tan( view.fovRight ),
-			MathF.Tan( view.fovDown ),
-			MathF.Tan( view.fovUp ),
+			MathF.Tan( view.fov.angleLeft ),
+			MathF.Tan( view.fov.angleRight ),
+			MathF.Tan( view.fov.angleDown ),
+			MathF.Tan( view.fov.angleUp ),
 			aspect );
 
 		return new EyeView( transform, fieldOfView, bounds );

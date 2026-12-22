@@ -79,29 +79,12 @@ public class ClothingScene
 		dresser.UpdateAppearance( container );
 		dresser.Apply( container );
 
-		// Remove any extra clothes (underwear) that were added by the Dresser.
-		foreach ( var child in Body.GameObject.Children.ToArray() )
-		{
-			if ( !child.Tags.Has( "clothing" ) ) continue;
-			if ( child.Name == $"Clothing - {clothing.ResourceName}" ) continue;
-
-			child.Destroy();
-		}
-
 		itemRenderers = Body.GameObject.Children
 			.Where( child => !child.IsDestroyed && child.Tags.Has( "clothing" ) )
 			.SelectMany( child => child.GetComponents<SkinnedModelRenderer>() ).ToArray();
 
-		// Removing the Dresser's default underwear must also restore the limbs it hid.
-		// Skin portraits still preserve their selected skin's bodygroup choices.
-		Body.BodyGroups = (clothing.ReplacesBody ? clothing.BodyGroupMask : null) ?? Body.Model.Parts.DefaultMask;
 		if ( wantsGreySkin )
 		{
-			foreach ( var (name, value) in container.GetBodyGroups( new[] { clothing }, Body.Model ) )
-			{
-				Body.SetBodyGroup( name, value );
-			}
-
 			var greySkin = Material.Load( "models/citizen/skin/citizen_skin_grey.vmat" );
 
 			// The base mannequin also contains untagged materials, such as the mouth.
@@ -259,7 +242,7 @@ public class ClothingScene
 
 		// Account for depth as well as width and height, so nearer geometry cannot clip.
 		var padding = fullOutfit ? 0.96f : GetBodyRegion() is not null ? 0.94f : 0.88f;
-		var slope = MathF.Tan( Scene.Camera.FieldOfView * 0.5f * MathF.PI / 180 ) * padding;
+		var slope = MathF.Tan( Scene.Camera.FieldOfView.DegreeToRadian() * 0.5f ) * padding;
 		var distance = 1.0f;
 		foreach ( var corner in points )
 		{
@@ -430,16 +413,15 @@ public class ClothingScene
 		if ( fullOutfit )
 			return points.Select( p => renderer.WorldTransform.PointToWorld( p ) );
 
-		var boneName = mode switch
+		StringToken boneName = mode switch
 		{
 			Clothing.IconSetup.IconModes.Hand or Clothing.IconSetup.IconModes.Wrist => FrameLeftHand( renderer ) ? "hand_L" : "hand_R",
 			Clothing.IconSetup.IconModes.Foot => "foot_L",
 			Clothing.IconSetup.IconModes.Head or Clothing.IconSetup.IconModes.Eyes or Clothing.IconSetup.IconModes.Mouth or Clothing.IconSetup.IconModes.Ear => "head",
 			_ => renderer.Model.Bounds.Center.y > 0 ? "hand_L" : "hand_R"
 		};
-		if ( renderer.Model.Bones.HasBone( boneName ) && renderer.TryGetBoneTransform( boneName, out var posed ) )
+		if ( renderer.Model.TryGetBoneTransform( boneName, out var bind ) && renderer.TryGetBoneTransform( boneName, out var posed ) )
 		{
-			var bind = renderer.Model.GetBoneTransform( boneName );
 			return points.Select( p => posed.PointToWorld( bind.PointToLocal( p ) ) );
 		}
 

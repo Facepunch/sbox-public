@@ -1,4 +1,4 @@
-﻿using Sandbox.UI;
+using Sandbox.UI;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -195,7 +195,7 @@ public class ImageFileGenerator : TextureGenerator
 			var bitmap = extension switch
 			{
 				".svg" => Bitmap.CreateFromSvgString( System.Text.Encoding.UTF8.GetString( bytes ).TrimStart( '\uFEFF' ), null, null ),
-				".exr" or ".pfm" => Bitmap.CreateFromHdrBytes( bytes, extension ),
+				".exr" or ".pfm" => EngineBitmapExtensions.CreateFromHdrBytes( bytes, extension ),
 				_ => Bitmap.CreateFromBytes( bytes ),
 			};
 

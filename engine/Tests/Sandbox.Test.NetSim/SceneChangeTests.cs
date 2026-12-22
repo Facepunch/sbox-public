@@ -109,6 +109,36 @@ public class SceneChangeTests
 		GC.KeepAlive( file );
 	}
 
+	[TestMethod]
+	public void SceneSnapshotHeldForAPackageStillHoldsLaterCreates()
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+		var file = sim.As( sim.Host, () =>
+		{
+			var sceneFile = MakeSceneFile( scene => scene.CreateObject().Name = "In snapshot" );
+			sceneFile.RegisterWeakResourceId( "scene_change_held.scene" );
+			return sceneFile;
+		} );
+
+		Assert.IsTrue( sim.As( sim.Host, () => Game.ChangeScene( Options( file ) ) ) );
+		Assert.IsTrue( RunUntil( sim, () => !client.Scene.IsValid() ), "Client didn't unload the previous scene" );
+
+		// A package holds the snapshot and a create sent after the host took it.
+		var package = new TaskCompletionSource();
+		sim.As( client, () => client.System.HoldMessagesUntil( package.Task ) );
+		Assert.IsTrue( RunUntil( sim, () => sim.Host.System.Connections.Any( c => c.State == Connection.ChannelState.Snapshot ) ) );
+		sim.As( sim.Host, () => new GameObject( true, "After snapshot" ).NetworkSpawn() );
+		Assert.IsTrue( RunUntil( sim, () => client.System.HeldMessageCount >= 2 ) );
+
+		// Replaying the snapshot takes its own hold until the new scene can accept the create.
+		package.SetResult();
+		Assert.IsTrue( RunUntil( sim, () => HasObject( sim, client, "In snapshot" ) && !client.System.IsHoldingMessages ) );
+		sim.Step();
+		Assert.IsTrue( HasObject( sim, client, "After snapshot" ), "The create was lost during the scene change" );
+		GC.KeepAlive( file );
+	}
+
 	/// <summary>
 	/// A joining client names its scene like the host's - it doesn't load the scene itself, so it gets the name in the
 	/// snapshot.

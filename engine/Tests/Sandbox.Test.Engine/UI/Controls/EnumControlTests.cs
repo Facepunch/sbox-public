@@ -7,7 +7,7 @@ namespace UITests.Controls;
 /// <summary>
 /// Exercises enum selection through the controls created for a bound property.
 /// </summary>
-[TestClass]
+[TestClass, DoNotParallelize]
 public class EnumControlTests
 {
 	/// <summary>

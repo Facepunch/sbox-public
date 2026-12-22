@@ -26,10 +26,10 @@ public class AssemblyOrdererTest
 	}
 
 	/// <summary>
-	/// A game's dll sorts ahead of the libraries it bundles alphabetically, but has to load after them.
+	/// A dll can sort ahead of the ones it references alphabetically, but has to load after them.
 	/// </summary>
 	[TestMethod]
-	public void LibrariesComeBeforeTheGameThatReferencesThem()
+	public void ReferencedAssembliesComeBeforeTheirDependants()
 	{
 		var water = Compile( "package.redsnail.watertool2", "public class WaterVolume { }" );
 		var grass = Compile( "package.redsnail.grasstool", "public class GrassPainter : WaterVolume { }", water );

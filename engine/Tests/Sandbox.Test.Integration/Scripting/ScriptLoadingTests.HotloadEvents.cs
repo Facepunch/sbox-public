@@ -30,7 +30,7 @@ public partial class ScriptLoadingTests
 	{
 		var isEvent = path != "system";
 		Game.TypeLibrary.AddTypes( [typeof( IHotloadStep )], true );
-		var original = EmitNativeScriptBase( 1, genericParent: path == "generic event", postProcess: path == "post process event" );
+		var original = EmitNativeScriptBase( 1, portable: true, genericParent: path == "generic event", postProcess: path == "post process event" );
 		using var enroller = EnrollNativeScriptBase( original );
 		Assert.IsTrue( Game.Scripting.LoadFile( "anchor.csx", "class Dependency : NativeScriptBase { }" ).Success );
 		var loaded = Game.Scripting.LoadFile( "events.csx", """
@@ -88,7 +88,7 @@ public partial class ScriptLoadingTests
 		if ( !isEvent )
 			Assert.AreEqual( 42, Read( "Captured" ) );
 
-		var replacement = EmitNativeScriptBase( 2, genericParent: path == "generic event", postProcess: path == "post process event" );
+		var replacement = EmitNativeScriptBase( 2, portable: true, genericParent: path == "generic event", postProcess: path == "post process event" );
 		var previousFastHotload = HotloadManager.hotload_fast;
 		try
 		{

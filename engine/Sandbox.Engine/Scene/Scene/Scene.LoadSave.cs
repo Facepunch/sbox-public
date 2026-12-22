@@ -138,9 +138,12 @@ public partial class Scene : GameObject
 
 		var withLoadingScreen = !IsEditor && options.ShowLoadingScreen;
 
+		var ownBar = false;
 		if ( withLoadingScreen )
 		{
 			LoadingScreen.IsVisible = true;
+			LoadingScreen.ShowGame();
+			ownBar = LoadProgress.BeginSceneChange();
 			_ = MapReference.ShowLoadingTitleAsync( options.Target, IsNewest );
 			Sound.StopAll( 0.2f );
 		}
@@ -159,7 +162,10 @@ public partial class Scene : GameObject
 					await LoadingScreen.WaitForIntro( token );
 
 				if ( IsValid && IsNewest() )
+				{
+					if ( ownBar ) LoadProgress.Stage( "mount" );
 					target = await options.ResolveAsync( token );
+				}
 			}
 			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
 			{
@@ -197,12 +203,17 @@ public partial class Scene : GameObject
 				_load = CancellationTokenSource.CreateLinkedTokenSource( token );
 				cancel = _load.Token;
 				_loadingMainTask = default;
+
+				// what the older load was waiting for belongs to the scene we're replacing - this load mustn't wait on it, or fail with it
+				_loadingTasks.Clear();
 			}
 
 			BuildScene( target, options );
 
 			if ( !withLoadingScreen )
 				return true;
+
+			if ( ownBar ) LoadProgress.Stage( "scene" );
 
 			if ( !replaceExisting )
 			{
@@ -665,16 +676,7 @@ public partial class Scene : GameObject
 		if ( !isSystemScene )
 		{
 			NavMesh.Deserialize( data["NavMesh"] as JsonObject );
-
-			// A scene loaded on top of a baked one keeps that bake unless it brings its own
-			if ( data["Lightmap"] is JsonObject lightmap && (Lightmap?.Textures is null || lightmap["Textures"] is not null) )
-			{
-				// Older scenes could store fractional probe spacing.
-				if ( lightmap[nameof( BakedLightmap.ProbeSpacing )] is JsonValue spacing && !spacing.TryGetValue<int>( out _ ) )
-					lightmap[nameof( BakedLightmap.ProbeSpacing )] = Convert.ToInt32( Json.FromNode<float>( spacing ) );
-
-				Json.DeserializeToObject( Lightmap = new BakedLightmap( this ), lightmap );
-			}
+			BakedLightmap.Deserialize( this, data["Lightmap"] as JsonObject );
 		}
 	}
 
@@ -699,7 +701,7 @@ public partial class Scene : GameObject
 
 		using var sceneScope = Push();
 		using var optionsScope = target.PushSerializationScope();
-		using var blobs = BlobDataSerializer.Capture();
+		using var blobs = BlobDataSerializer.Capture( forFile: true );
 
 		target.Id = Id;
 		// SceneFile consumers, including MapInstance, can deserialize these objects directly.

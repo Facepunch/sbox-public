@@ -90,6 +90,37 @@ public class MountIndexTests
 		Assert.AreEqual( 0, new Loader().Tags.Count );
 	}
 
+	sealed class DependencyLoader : ResourceLoader
+	{
+		public DependencyLoader Dependency;
+		public int Loads;
+		public object Resolved;
+
+		protected override object Load()
+		{
+			if ( ++Loads == 1 )
+				Resolved = Dependency.GetOrCreate().GetAwaiter().GetResult();
+
+			return new object();
+		}
+	}
+
+	[TestMethod]
+	public async Task CircularDependencyStopsAtTheActiveLoader()
+	{
+		var a = new DependencyLoader();
+		var b = new DependencyLoader { Dependency = a };
+		a.Dependency = b;
+
+		var result = await a.GetOrCreate();
+		Assert.IsNotNull( result );
+		Assert.IsNull( b.Resolved );
+		Assert.AreSame( await b.GetOrCreate(), a.Resolved );
+		Assert.AreSame( result, await a.GetOrCreate() );
+		Assert.AreEqual( 1, a.Loads );
+		Assert.AreEqual( 1, b.Loads );
+	}
+
 	[TestMethod]
 	public async Task ConcurrentFirstLoadsShareTheCacheAndCanBeInvalidated()
 	{

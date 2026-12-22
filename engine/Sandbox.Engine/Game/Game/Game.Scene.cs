@@ -144,7 +144,8 @@ public static partial class Game
 			return false;
 
 		var options = new SceneLoadOptions();
-		options.SetScene( target );
+		if ( !options.SetScene( target ) )
+			return false;
 
 		return await ChangeSceneAsync( options, token );
 	}

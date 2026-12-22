@@ -167,7 +167,7 @@ public sealed partial class TrackView : IComparable<TrackView>
 
 	public BoneCollection.Bone? Bone =>
 		Parent?.Parent?.Target is ITrackReference<SkinnedModelRenderer> { Value.Model: { } model }
-			? model.Bones.GetBone( Track.Name )
+			? model.Bones.FindTrackBone( Track.Name )
 			: null;
 
 	public bool IsEnabledTrack => Track is IPropertyTrack<bool> { Name: nameof(GameObject.Enabled) } && Track.Parent is IReferenceTrack;
@@ -745,7 +745,7 @@ file sealed class BoneTransformTrack : IPropertyTrack<Transform>
 			return false;
 		}
 
-		if ( model.Bones.GetBone( Name ) is not { } bone )
+		if ( model.Bones.FindTrackBone( Name ) is not { } bone )
 		{
 			return false;
 		}

@@ -8,6 +8,7 @@ native struct AudioDeviceDesc as NativeEngine.AudioDeviceDesc;
 
 native accessor g_pSoundSystemInternal as g_pSoundSystem
 {
+	void Update( bool bAllowAsync );
 	int GetNumAudioDevices();
 	AudioDeviceDesc GetAudioDeviceDesc( int index );
 	string GetAudioDeviceId( int index );

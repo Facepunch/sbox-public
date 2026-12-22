@@ -20,7 +20,8 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/warehouse/shipping_container/materials/shipping_container_1.vmat"
+        "SingleAssetSource": "models/sbox/warehouse/shipping_container/materials/shipping_container_1.vmat",
+        "ParentPackage": "facepunch.benchmark"
       }
     },
     "HammerAutoPackageReferences": null

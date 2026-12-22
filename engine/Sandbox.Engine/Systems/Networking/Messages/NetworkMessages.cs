@@ -65,7 +65,7 @@ struct ServerInfo
 
 	/// <summary>
 	/// Which version of the game's workshop item the host has (<see cref="Storage.GetInstalledVersion"/>), or 0 if
-	/// it isn't installed from the workshop. Clients with a different one can't join.
+	/// it isn't installed from the workshop. Clients with a different revision compare asset manifests during join.
 	/// </summary>
 	public long GameWorkshopVersion { get; set; }
 
@@ -240,9 +240,24 @@ struct LogMsg
 }
 
 [Expose]
-struct Welcome
+sealed class Welcome : BytePack.ISerializer
 {
 	public Guid HandshakeId { get; set; }
+	public ulong SceneResource { get; set; }
+
+	// Welcome was a raw Guid in 1132. 1134 appends the scene resource id.
+	static object BytePack.ISerializer.BytePackRead( ref ByteStream bs, Type targetType )
+	{
+		var id = bs.Read<Guid>();
+		return new Welcome { HandshakeId = id, SceneResource = bs.ReadRemaining == 0 ? 0 : bs.Read<ulong>() };
+	}
+
+	static void BytePack.ISerializer.BytePackWrite( object value, ref ByteStream bs )
+	{
+		var msg = (Welcome)value;
+		bs.Write( msg.HandshakeId );
+		bs.Write( msg.SceneResource );
+	}
 }
 
 [Expose]
@@ -266,6 +281,16 @@ struct RequestInitialSnapshot
 {
 	public Dictionary<string, string> UserData { get; set; }
 	public Guid HandshakeId { get; set; }
+	public ulong SceneBaseline { get; set; }
+
+	// 1132 uses the same message identity, with just these two fields in BytePack order.
+	internal readonly void WriteLegacy( ref ByteStream stream, Internal.TypeLibrary library )
+	{
+		stream.Write( BytePack.Identifier.Runtime );
+		stream.Write( library.GetType<RequestInitialSnapshot>().Identity );
+		library.ToBytes( UserData, ref stream );
+		library.ToBytes( HandshakeId, ref stream );
+	}
 }
 
 [Expose]

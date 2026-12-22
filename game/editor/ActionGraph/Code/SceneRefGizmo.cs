@@ -204,7 +204,7 @@ public sealed class SceneRefGizmo
 			var pulse = 1f + MathF.Pow( Math.Max( 1f - minTimeSince, 0f ), 8f ) * 3f;
 			var dist = (refPos - camPos).Dot( camForward );
 
-			Gizmo.Draw.Color = GetSceneReferenceGizmoColor( showAll, SceneRefDebugLineColor.Desaturate( anyHovered ? 0.75f : 0f ), minTimeSince, alpha );
+			Gizmo.Draw.Color = GetSceneReferenceGizmoColor( showAll, Theme.Yellow.Desaturate( anyHovered ? 0.75f : 0f ), minTimeSince, alpha );
 			Gizmo.Draw.LineThickness = pulse;
 
 			using ( Gizmo.Hitbox.LineScope() )
@@ -217,7 +217,6 @@ public sealed class SceneRefGizmo
 	}
 
 	private const float MaxActionGraphLinkDebugRange = 2048f;
-	private static Color SceneRefDebugLineColor { get; } = Color.Parse( "#E6DB74" )!.Value;
 
 	private bool IsActionGraphLinkInRange( GameObject referenced, out float distSqr )
 	{

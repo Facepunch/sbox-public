@@ -1,6 +1,7 @@
 ﻿using Sentry;
 using System.Buffers;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -25,14 +26,24 @@ internal static class Web
 	static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds( 15 );
 
 	// h2 so downloads share connections, ALPN falls back to 1.1
-	static HttpClient client = new HttpClient( new SocketsHttpHandler
+	static readonly HttpClient client = CreateClient( DecompressionMethods.Brotli | DecompressionMethods.GZip );
+
+	// File downloads count the response body before decoding it for the asset cache.
+	static readonly HttpClient fileClient = CreateClient( DecompressionMethods.None );
+
+	static Web()
+	{
+		fileClient.DefaultRequestHeaders.AcceptEncoding.ParseAdd( "gzip, br" );
+	}
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "The returned HttpClient owns and disposes the handler." )]
+	static HttpClient CreateClient( DecompressionMethods decompression ) => new( new BackgroundHttpHandler( new SocketsHttpHandler
 	{
 		// Opens another connection if the server's stream limit is below MaxParallelDownloads
 		EnableMultipleHttp2Connections = true,
 
-		// The cdn compresses text-like assets when asked. Files land on disk decompressed, so sizes still match the manifest.
-		AutomaticDecompression = DecompressionMethods.Brotli | DecompressionMethods.GZip,
-	} )
+		AutomaticDecompression = decompression,
+	} ) )
 	{
 		Timeout = TimeSpan.FromMinutes( 120 ),
 		DefaultRequestVersion = HttpVersion.Version20,
@@ -42,7 +53,7 @@ internal static class Web
 	/// <summary>
 	/// Download a file to a target filename
 	/// </summary>
-	public static async Task<bool> DownloadFile( string url, string targetFileName, CancellationToken cancelToken, Sandbox.Utility.DataProgress.Callback progress = null )
+	public static async Task<bool> DownloadFile( string url, string targetFileName, CancellationToken cancelToken, Sandbox.Utility.DataProgress.Callback progress = null, Action<int> received = null )
 	{
 		Assert.NotNull( targetFileName );
 
@@ -66,7 +77,7 @@ internal static class Web
 			stall.CancelAfter( StallTimeout );
 
 			// Headers only, so the body streams to disk instead of buffering in memory
-			using var response = await client.GetAsync( url, HttpCompletionOption.ResponseHeadersRead, stall.Token );
+			using var response = await fileClient.GetAsync( url, HttpCompletionOption.ResponseHeadersRead, stall.Token );
 
 			if ( !response.IsSuccessStatusCode )
 			{
@@ -83,7 +94,7 @@ internal static class Web
 			}
 
 			DataProgress p = new DataProgress();
-			p.TotalBytes = response.Content.Headers.ContentLength ?? 0;
+			p.TotalBytes = response.Content.Headers.ContentEncoding.Count == 0 ? response.Content.Headers.ContentLength ?? 0 : 0;
 			progress?.Invoke( p );
 
 			IOException transferError = null;
@@ -96,7 +107,7 @@ internal static class Web
 				IOException writeError = null;
 				try
 				{
-					using var bodyStream = await response.Content.ReadAsStreamAsync( stall.Token );
+					using var bodyStream = await OpenDownloadStreamAsync( response.Content, received, stall.Token );
 
 					// Not HttpContentStream: it's for request bodies, wants a seekable stream, and drops the token
 					using var buffer = MemoryPool<byte>.Shared.Rent( 64 * 1024 );
@@ -117,9 +128,6 @@ internal static class Web
 						stall.CancelAfter( StallTimeout );
 						read = await bodyStream.ReadAsync( buffer.Memory, stall.Token );
 						if ( read <= 0 ) break;
-
-						// Automatic decompression clears Content-Length; don't mistake expanded bytes for bandwidth.
-						if ( response.Content.Headers.ContentLength.HasValue ) TextureWebStreaming.RecordNetworkBytes( read );
 
 						// Only the network counts towards a stall, not a slow disk
 						stall.CancelAfter( Timeout.InfiniteTimeSpan );
@@ -234,6 +242,22 @@ internal static class Web
 	}
 
 	/// <summary>
+	/// Count encoded bytes as they arrive, including partial reads before a retry. Disk writes
+	/// and progress still use the decoded file size, as they do with automatic decompression.
+	/// </summary>
+	internal static async Task<Stream> OpenDownloadStreamAsync( HttpContent content, Action<int> received, CancellationToken token )
+	{
+		var body = new DownloadStream( await content.ReadAsStreamAsync( token ), received );
+
+		return content.Headers.ContentEncoding.LastOrDefault()?.ToLowerInvariant() switch
+		{
+			"br" => new BrotliStream( body, CompressionMode.Decompress ),
+			"gzip" => new GZipStream( body, CompressionMode.Decompress ),
+			_ => body
+		};
+	}
+
+	/// <summary>
 	/// Download a file to a byte array
 	/// </summary>
 	public static async Task<byte[]> GrabFile( string url, CancellationToken cancelToken, Action<int> loader = null )
@@ -308,25 +332,44 @@ internal static class Web
 		return null;
 	}
 
-	/// <summary>
-	/// Download a url to a string
-	/// </summary>
+	// Limit time without data. Large manifests can take longer than this to transfer.
+	internal static async Task<string> DownloadManifestText( HttpClient http, string url, TimeSpan timeout, CancellationToken token )
+	{
+		using var stall = CancellationTokenSource.CreateLinkedTokenSource( token );
+		stall.CancelAfter( timeout );
+		using var stream = await http.GetStreamAsync( url, stall.Token ).ConfigureAwait( false );
+		return await ReadManifestText( stream, () => stall.CancelAfter( timeout ), stall.Token ).ConfigureAwait( false );
+	}
+
+	internal static async Task<string> ReadManifestText( Stream stream, Action resetTimeout, CancellationToken token )
+	{
+		using var reader = new StreamReader( stream );
+		using var buffer = MemoryPool<char>.Shared.Rent( 8192 );
+		var text = new System.Text.StringBuilder();
+		while ( true )
+		{
+			resetTimeout();
+			var count = await reader.ReadAsync( buffer.Memory, token ).ConfigureAwait( false );
+			if ( count == 0 ) return text.ToString();
+			text.Append( buffer.Memory.Span[..count] );
+		}
+	}
+
 	public static async Task<T> DownloadJson<T>( string url, CancellationToken cancelToken = default )
 	{
-		var json = await DownloadString( url, cancelToken );
-
-		try
+		for ( int attempt = 1; ; attempt++ )
 		{
-			return JsonSerializer.Deserialize<T>( json, new JsonSerializerOptions( JsonSerializerOptions.Default ) { PropertyNameCaseInsensitive = true } );
-		}
-		catch ( OperationCanceledException )
-		{
-			throw;
-		}
-		catch ( Exception ex )
-		{
-			Log.Warning( ex, $"Error downloading json {url}" );
-			return default;
+			try
+			{
+				var json = await DownloadManifestText( client, url, TimeSpan.FromSeconds( 8 ), cancelToken );
+				return JsonSerializer.Deserialize<T>( json, new JsonSerializerOptions( JsonSerializerOptions.Default ) { PropertyNameCaseInsensitive = true } );
+			}
+			catch ( Exception e ) when ( attempt < 3 && !cancelToken.IsCancellationRequested &&
+				e is IOException or OperationCanceledException or HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } )
+			{
+				Log.Warning( $"Retrying manifest '{url}' after attempt {attempt}: {e.Message}" );
+				await Task.Delay( Random.Shared.Next( 500, 1000 ) * attempt, cancelToken );
+			}
 		}
 	}
 

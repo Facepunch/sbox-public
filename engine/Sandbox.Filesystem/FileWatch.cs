@@ -48,8 +48,8 @@ public sealed class FileWatch : IDisposable
 		this.system = system;
 		Enabled = true;
 
-		var pattern = Regex.Escape( path.ToLower() ).Replace( @"\*", ".*" ).Replace( @"\?", "." );
-		regexTest = new Regex( $"^{pattern}$", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled );
+		var pattern = Regex.Escape( path.ToLowerInvariant() ).Replace( @"\*", ".*" ).Replace( @"\?", "." );
+		regexTest = new Regex( $"^{pattern}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.Compiled );
 	}
 
 	internal FileWatch( BaseFileSystem system )
@@ -160,9 +160,14 @@ public sealed class FileWatch : IDisposable
 	// TODO - move this into BaseFileSystem
 	public static void Tick()
 	{
-		Dictionary<BaseFileSystem, List<string>> changes = null;
-
 		if ( TimeSinceLastChange < 0.1f ) return;
+		DispatchChanges();
+	}
+
+	/// <summary>Dispatch pending changes without waiting for the debounce interval. Callbacks run outside the queue lock.</summary>
+	internal static void DispatchChanges()
+	{
+		Dictionary<BaseFileSystem, List<string>> changes = null;
 
 		// Don't lock and loop WithChanges 
 		// incase a callback triggers a changed file

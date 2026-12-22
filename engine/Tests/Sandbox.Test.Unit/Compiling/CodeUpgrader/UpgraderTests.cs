@@ -52,4 +52,23 @@ public partial class UpgraderTest
 	[TestMethod] public Task SyncWrittenAfterAwaitAnalyzer() => TestAnalyzer<SyncWrittenAfterAwaitAnalyzer>();
 	[TestMethod] public Task SyncCollectionAnalyzer() => TestAnalyzer<SyncCollectionAnalyzer>();
 	[TestMethod] public Task HostSyncAttributeFix() => TestFixer<HostSyncAttributeFix>();
+
+	[TestMethod]
+	public Task PanelDrawFixPreservesLocalBody() => new FixerTest<PanelApiAnalyzer, PanelApiFix>().Test(
+		"""
+		using Sandbox.UI;
+		using Sandbox.Rendering;
+		class Hud : {|CS0535:IPanelDraw|}
+		{
+			[|public void Draw( CommandList cl ) => cl.Reset();|]
+		}
+		""",
+		"""
+		using Sandbox.UI;
+		using Sandbox.Rendering;
+		class Hud : IPanelDraw
+		{
+			public void Draw( global::Sandbox.Rendering.PaintCommandList cl ) => cl.Reset();
+		}
+		""" );
 }

@@ -1,0 +1,31 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/fur.shader"
+
+	AO "models/clothing/jacket/fleece_jacket/textures/fleece_jacket_ao.png"
+	BaseColor "models/clothing/jacket/fleece_jacket/textures/fleece_jacket_brown_color.png"
+	FurNoise "models/clothing/shared/textures/fur_noise.png"
+	g_flAOAmount "1.000"
+	g_flMinClipFudge "0.191"
+	g_flNoiseAlbedoMultiply "0.340"
+	g_flNoiseAOAmount "0.271"
+	g_flNoiseTiling "2.323"
+	g_flRimFudge "0.248"
+	g_flRimPower "5.281"
+	g_flWind "0.000"
+	g_flWindFreq "4.950"
+	g_flWindNoise "1.419"
+	g_vRimColour "[0.090196 0.078431 0.058824 1.000000]"
+	Metalness "[0.349020 0.349020 0.349020 1.000000]"
+	Normal "models/clothing/jacket/fleece_jacket/textures/fleece_jacket_normal.png"
+	Roughness "models/clothing/jacket/fleece_jacket/textures/fleece_jacket_rough.png"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.702"
+	g_flAntiAliasedEdgeStrength "0.376"
+}

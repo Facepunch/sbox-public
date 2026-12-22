@@ -5,6 +5,49 @@ namespace SceneTests;
 
 public partial class SceneInstanceTest
 {
+	/// <summary>
+	/// Inspector actions can outlive the component and GameObject they were opened for.
+	/// </summary>
+	[TestMethod]
+	public void ComponentClipboardActionsIgnoreDestroyedTargets()
+	{
+		var target = new GameObject( _scene, true, "Deleted" );
+		var component = target.AddComponent<InstanceComponent>();
+		target.Destroy();
+		_scene.ProcessDeletes();
+
+		Assert.IsNull( SceneEditorSession.Resolve( component ) );
+		component.CopyToClipboard();
+		component.PasteValues();
+		target.PasteComponent();
+	}
+
+	/// <summary>
+	/// A deleted selection entry must not turn ordinary paste into paste as child.
+	/// </summary>
+	[TestMethod]
+	public void PasteSkipsDestroyedObjectsWhenChoosingASibling()
+	{
+		var deleted = new GameObject( _scene, true, "Deleted" );
+		var sibling = new GameObject( _scene, true, "Sibling" );
+		var selection = new SelectionSystem { deleted, sibling };
+		deleted.Destroy();
+		_scene.ProcessDeletes();
+
+		Assert.IsNull( SceneEditorSession.Resolve( deleted ) );
+		Assert.AreSame( sibling, EditorScene.PasteSibling( selection ) );
+
+		selection.Remove( sibling );
+		Assert.IsNull( EditorScene.PasteSibling( selection ) );
+
+		selection.Add( new object() );
+		selection.Add( sibling );
+		Assert.IsNull( EditorScene.PasteSibling( selection ) );
+
+		selection.Set( _scene );
+		Assert.IsNull( EditorScene.PasteSibling( selection ) );
+	}
+
 	/// <summary>Hammer reads both clipboard formats as expanded objects without importing scene links.</summary>
 	[TestMethod]
 	[DataRow( false, false )]

@@ -32,16 +32,15 @@ public sealed partial class SkinnedModelRenderer
 	/// <summary>
 	/// Find a bone's GameObject by bone name. 
 	/// </summary>
-	public GameObject GetBoneObject( string boneName )
-	{
-		if ( Model is null ) return null;
-		return GetBoneObject( Model.Bones.GetBone( boneName ) );
-	}
+	public GameObject GetBoneObject( [StringToken.Convert] string boneName ) => GetBoneObject( (StringToken)boneName );
+
+	/// <summary>Find the named bone's GameObject in the current model.</summary>
+	public GameObject GetBoneObject( StringToken boneName ) => GetBoneObject( Model?.Bones.GetBone( boneName ) );
 
 	/// <inheritdoc cref="GetBoneObject(int)"/>
 	public override GameObject GetBoneObject( BoneCollection.Bone bone )
 	{
-		if ( bone is null )
+		if ( Model?.ContainsBone( bone ) != true )
 			return null;
 
 		if ( boneToGameObject.TryGetValue( bone, out var gameObject ) )
@@ -100,16 +99,26 @@ public sealed partial class SkinnedModelRenderer
 		boneToGameObject.Clear();
 	}
 
+	// During model changes an index can still be in range but refer to another bone.
+	bool HasCurrentSceneModel => Model is not null && SceneModel.IsValid() && SceneModel.Model == Model;
+
+	bool HasPoseBone( int index ) => index >= 0 && HasCurrentSceneModel && SceneModel.animNative.HasPoseBone( index );
+
+	bool HasPoseBone( BoneCollection.Bone bone ) => Model?.ContainsBone( bone ) == true && HasPoseBone( bone.Index );
+
 	/// <summary>
 	/// Try to get the final worldspace bone transform.
 	/// </summary>
-	public bool TryGetBoneTransform( string boneName, out Transform tx )
+	public bool TryGetBoneTransform( [StringToken.Convert] string boneName, out Transform tx ) => TryGetBoneTransform( (StringToken)boneName, out tx );
+
+	/// <summary>
+	/// Reads the named bone's final world transform from the current model. Missing bones return false
+	/// and identity; a bone whose transform is identity returns true. Tokens survive model changes.
+	/// </summary>
+	public bool TryGetBoneTransform( StringToken boneName, out Transform tx )
 	{
 		tx = global::Transform.Zero;
-		if ( !SceneModel.IsValid() ) return false;
-		if ( Model is null ) return false;
-
-		return TryGetBoneTransform( Model.Bones.GetBone( boneName ), out tx );
+		return HasCurrentSceneModel && SceneModel.TryGetBoneWorldTransform( boneName, out tx );
 	}
 
 	/// <summary>
@@ -119,37 +128,29 @@ public sealed partial class SkinnedModelRenderer
 	{
 		tx = global::Transform.Zero;
 
-		if ( bone is null ) return false;
-		if ( !SceneModel.IsValid() ) return false;
+		if ( !HasPoseBone( bone ) ) return false;
 
 		tx = SceneModel.GetBoneWorldTransform( bone.Index );
-
-		// would be great to have it return something more indicitive
-		if ( tx == global::Transform.Zero ) return false;
 
 		return true;
 	}
 
-	public bool TryGetBoneTransformLocal( string boneName, out Transform tx )
+	public bool TryGetBoneTransformLocal( [StringToken.Convert] string boneName, out Transform tx ) => TryGetBoneTransformLocal( (StringToken)boneName, out tx );
+
+	/// <summary>Reads the named bone relative to its parent, or to the model for a root bone.</summary>
+	public bool TryGetBoneTransformLocal( StringToken boneName, out Transform tx )
 	{
 		tx = global::Transform.Zero;
-		if ( !SceneModel.IsValid() ) return false;
-		if ( Model is null ) return false;
-
-		return TryGetBoneTransformLocal( Model.Bones.GetBone( boneName ), out tx );
+		return HasCurrentSceneModel && SceneModel.TryGetBoneLocalTransform( boneName, out tx );
 	}
 
 	public bool TryGetBoneTransformLocal( in BoneCollection.Bone bone, out Transform tx )
 	{
 		tx = global::Transform.Zero;
 
-		if ( bone is null ) return false;
-		if ( !SceneModel.IsValid() ) return false;
+		if ( !HasPoseBone( bone ) ) return false;
 
 		tx = SceneModel.GetBoneLocalTransform( bone.Index );
-
-		// would be great to have it return something more indicitive
-		if ( tx == global::Transform.Zero ) return false;
 
 		return true;
 	}
@@ -161,20 +162,45 @@ public sealed partial class SkinnedModelRenderer
 	{
 		tx = global::Transform.Zero;
 
-		if ( bone is null ) return false;
-		if ( !SceneModel.IsValid() ) return false;
+		if ( !HasPoseBone( bone ) ) return false;
 
 		tx = SceneModel.GetWorldSpaceAnimationTransform( bone.Index );
 
 		return true;
 	}
 
+	/// <summary>Reads the named bone in world space after animation and before physics and procedural bones.</summary>
+	public bool TryGetBoneTransformAnimation( StringToken boneName, out Transform tx )
+	{
+		tx = global::Transform.Zero;
+		return HasCurrentSceneModel && SceneModel.TryGetWorldSpaceAnimationTransform( boneName, out tx );
+	}
+
+	/// <summary>Sets a world-space override for a bone belonging to the current model skeleton.</summary>
+	/// <remarks>Ignores bones from another skeleton or from before a model reload.</remarks>
 	public void SetBoneTransform( in BoneCollection.Bone bone, Transform transform )
 	{
 		if ( !SceneModel.IsValid() ) return;
 		ArgumentNullException.ThrowIfNull( bone, nameof( bone ) );
+		if ( HasPoseBone( bone ) )
+			SceneModel.SetBoneOverride( bone.Index, transform );
+	}
 
-		SceneModel.SetBoneOverride( bone.Index, transform );
+	/// <summary>Sets the named bone's world-space override. Returns false when the bone is unavailable.</summary>
+	public bool TrySetBoneTransform( StringToken boneName, Transform transform )
+	{
+		var index = Model?.FindBoneIndex( boneName ) ?? -1;
+		if ( !HasPoseBone( index ) ) return false;
+		SceneModel.SetBoneOverride( index, transform );
+		return true;
+	}
+
+	/// <summary>Sets the named bone's world-space override.</summary>
+	/// <exception cref="ArgumentException">The bone is unavailable in the current model.</exception>
+	public void SetBoneTransform( StringToken boneName, Transform transform )
+	{
+		if ( !TrySetBoneTransform( boneName, transform ) )
+			throw new ArgumentException( "The bone is unavailable in the current model.", nameof( boneName ) );
 	}
 
 	public void ClearPhysicsBones()
@@ -216,11 +242,14 @@ public sealed partial class SkinnedModelRenderer
 			return transforms;
 		}
 
+		// Without a scene model, as on a headless peer, the bind pose where we stand
+		var model = WorldTransform;
+
 		for ( int i = 0; i < Model.BoneCount; i++ )
 		{
 			if ( world )
 			{
-				transforms[i] = SceneModel?.GetBoneWorldTransform( i ) ?? Model.GetBoneTransform( i );
+				transforms[i] = SceneModel?.GetBoneWorldTransform( i ) ?? model.ToWorld( Model.GetBoneTransform( i ) );
 			}
 			else
 			{
@@ -242,7 +271,7 @@ public sealed partial class SkinnedModelRenderer
 
 		BoneVelocity[] transforms = new BoneVelocity[Model.BoneCount];
 
-		if ( !SceneModel.IsValid() )
+		if ( !HasPoseBone( transforms.Length - 1 ) )
 			return transforms;
 
 		for ( int i = 0; i < Model.BoneCount; i++ )
@@ -261,11 +290,24 @@ public sealed partial class SkinnedModelRenderer
 	{
 		Assert.NotNull( Model, "Model should not be null when calling GetBoneVelocity" );
 
-		if ( !SceneModel.IsValid() || boneIndex < 0 || boneIndex >= Model.BoneCount )
+		if ( boneIndex >= Model.BoneCount || !HasPoseBone( boneIndex ) )
 			return default;
 
 		SceneModel.GetBoneVelocity( boneIndex, out var linear, out var angular );
 		return new BoneVelocity( linear, angular );
+	}
+
+	/// <summary>Reads the named bone's velocity, or zero when the bone is unavailable.</summary>
+	public BoneVelocity GetBoneVelocity( StringToken boneName )
+	{
+		var index = Model?.FindBoneIndex( boneName ) ?? -1;
+		return index < 0 ? default : GetBoneVelocity( index );
+	}
+
+	/// <summary>Reads a current skeleton bone's velocity, or zero for a stale or foreign bone.</summary>
+	public BoneVelocity GetBoneVelocity( in BoneCollection.Bone bone )
+	{
+		return Model?.ContainsBone( bone ) == true ? GetBoneVelocity( bone.Index ) : default;
 	}
 
 	Transform[] _boneSnapshot;

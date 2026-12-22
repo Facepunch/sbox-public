@@ -203,6 +203,8 @@ public class InterpolationTests
 	[DataRow( 3 )]
 	public void HiccupLinkBuffersMostGaps( int seed )
 	{
+		// Its numbers are for 60 updates a second
+		using var rate = new UpdateRateScope( 60 );
 		using var sim = new NetSimulation( new NetSimSettings { Seed = seed, Link = HiccupLink( 3 ) } );
 		var a = sim.Join();
 
@@ -293,6 +295,8 @@ public class InterpolationTests
 	[DataRow( 144f, 60f )]
 	public void FixedInterpolationTime( float hostRate, float clientRate )
 	{
+		// Its numbers are for 60 updates a second
+		using var rate = new UpdateRateScope( 60 );
 		Networking.InterpolationTimeOverride = 0.1f;
 
 		try
@@ -329,6 +333,39 @@ public class InterpolationTests
 	[DataRow( 144f )]
 	public void SendsAtTheUpdateRate( float fps )
 	{
+		// At most one a frame
+		Assert.AreEqual( MathF.Min( Networking.UpdateRate, fps ), ClustersPerSecond( fps ), 0.5, $"{fps} fps" );
+	}
+
+	/// <summary>
+	/// The server's <c>net_update_rate</c> sets how often updates go out, 30 a second by default. The project setting
+	/// that used to does nothing.
+	/// </summary>
+	[TestMethod]
+	public void ServerConVarSetsTheUpdateRate()
+	{
+		Assert.AreEqual( 30f, Networking.DefaultUpdateRate );
+
+#pragma warning disable CS0618 // the obsolete setting is what's being checked
+		var setting = ProjectSettings.Networking.UpdateRate;
+		ProjectSettings.Networking.UpdateRate = 60;
+		try
+		{
+			using var rate = new UpdateRateScope( 20 );
+			Assert.AreEqual( 20, ClustersPerSecond( 120 ), 0.5 );
+		}
+		finally
+		{
+			ProjectSettings.Networking.UpdateRate = setting;
+		}
+#pragma warning restore CS0618
+	}
+
+	/// <summary>
+	/// Snapshot clusters a second the host sends for one object moved every frame.
+	/// </summary>
+	static double ClustersPerSecond( float fps )
+	{
 		using var sim = new NetSimulation( new NetSimSettings { FrameRate = fps } );
 		sim.Join();
 
@@ -346,8 +383,6 @@ public class InterpolationTests
 		sim.ResetCounters();
 		sim.Run( (int)(fps * 10), _ => Move() );
 
-		var perSecond = sim.Host.Sent.ByType[Sandbox.Network.InternalMessageType.DeltaSnapshotCluster].Messages / 10.0;
-		// At most one a frame
-		Assert.AreEqual( MathF.Min( ProjectSettings.Networking.UpdateRate, fps ), perSecond, 0.5, $"{fps} fps" );
+		return sim.Host.Sent.ByType[Sandbox.Network.InternalMessageType.DeltaSnapshotCluster].Messages / 10.0;
 	}
 }

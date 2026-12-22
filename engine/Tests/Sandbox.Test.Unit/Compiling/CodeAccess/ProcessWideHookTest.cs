@@ -38,7 +38,6 @@ public class ProcessWideHookTest
 	[DataTestMethod]
 	[DataRow( "public static class P { public static string M( string url ) => System.Uri.TryCreate( url, System.UriKind.Absolute, out var uri ) ? uri.Host : null; }" )]
 	[DataRow( "public static class P { public static bool M() => System.UriParser.IsKnownScheme( \"http\" ); }" )]
-	[DataRow( "public sealed class P : System.UriParser { }" )]
 	[DataRow( "public static class P { public static System.Uri M( string url ) => new System.UriBuilder( url ) { Scheme = System.Uri.UriSchemeHttps }.Uri; }" )]
 	[DataRow( "public static class P { public static string M( string text ) { try { return System.Uri.EscapeDataString( text ); } catch ( System.UriFormatException ) { return null; } } }" )]
 	public void Uri_Is_Allowed( string source )

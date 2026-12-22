@@ -75,4 +75,27 @@ public class PassPreprocessorTests
 		var lines = PassPreprocessor.ActiveLines( "/m.shader", "#define C 7\n#define B C\n#define A B\n#if A == 7 && B == 7\nkept\n#endif\n", new Dictionary<string, int>() );
 		CollectionAssert.Contains( lines, "kept" );
 	}
+
+	/// <summary>
+	/// A line that starts inside a block comment is text, never a directive: an <c>#endif*/</c> closing a commented-out
+	/// <c>/*#if</c> ends no <c>#if</c>, and stays among the lines with the comment's close, so a material input after it is
+	/// still read when a later comment follows.
+	/// </summary>
+	[TestMethod]
+	public void DirectivesInBlockCommentsAreText()
+	{
+		var module = PassModule.FromText( "/m.shader", """
+			/*#if S_X
+			#endif*/
+			CreateInputTexture2D( TextureColor, Srgb, 8, "", "_color", "Color", Default3( 1, 1, 1 ) );
+			Texture2D g_tColor < Channel( RGB, Box( TextureColor ), Srgb ); OutputFormat( DXT1 ); SrgbRead( true ); >;
+			[shader( "pixel" )] float4 MainPs() : SV_Target0 { return g_tColor.Sample( g_sSampler, 0 ); }
+			/* a later comment */
+			""" );
+		Assert.IsTrue( MaterialInputs.Read( module, new Dictionary<string, int>() ).Inputs.ContainsKey( "TextureColor" ), "the input between the comments" );
+
+		var lines = PassPreprocessor.ActiveLines( "/m.shader", "#if 0\n/*#if 1\n#endif*/\nhidden\n#endif\nkept\n", new Dictionary<string, int>() );
+		CollectionAssert.DoesNotContain( lines, "hidden", "the #endif in the comment ends no #if" );
+		CollectionAssert.Contains( lines, "kept" );
+	}
 }

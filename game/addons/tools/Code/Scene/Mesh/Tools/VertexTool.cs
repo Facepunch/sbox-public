@@ -190,6 +190,8 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 			Selection.Add( vertex );
 
 		CalculateSelectionVertices();
+		if ( delta != Vector3.Zero )
+			NudgeVertices( delta );
 
 		return connectingFaces;
 	}

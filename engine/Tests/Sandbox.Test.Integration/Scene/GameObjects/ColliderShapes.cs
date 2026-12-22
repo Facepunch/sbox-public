@@ -108,6 +108,34 @@ public class ColliderShapeTest
 	}
 
 	/// <summary>
+	/// An infinite size makes the live box's center and extents NaN, which can't give it valid
+	/// broadphase bounds, so the box keeps its last valid geometry, and later valid sizes still apply.
+	/// </summary>
+	[TestMethod]
+	public void BoxKeepsGeometryForNonFiniteSize()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		go.WorldPosition = new Vector3( 100, 0, 0 );
+		var box = go.Components.Create<BoxCollider>();
+		box.Scale = new Vector3( 50 );
+
+		box.Scale = new Vector3( float.PositiveInfinity );
+
+		Assert.IsTrue( box.LocalBounds.Mins.IsFinite && box.LocalBounds.Maxs.IsFinite, $"{box.LocalBounds}" );
+		Assert.IsTrue( box.LocalBounds.Mins.AlmostEqual( new Vector3( -25 ), 0.5f ), $"{box.LocalBounds}" );
+		Assert.IsTrue( box.LocalBounds.Maxs.AlmostEqual( new Vector3( 25 ), 0.5f ), $"{box.LocalBounds}" );
+		var hit = TraceX( scene );
+		Assert.IsTrue( hit.Hit );
+		Assert.AreEqual( 75f, hit.EndPosition.x, 0.5f );
+
+		box.Scale = new Vector3( 100 );
+		Assert.AreEqual( 50f, TraceX( scene ).EndPosition.x, 0.5f );
+	}
+
+	/// <summary>
 	/// The object's world scale applies to the collider geometry.
 	/// </summary>
 	[TestMethod]

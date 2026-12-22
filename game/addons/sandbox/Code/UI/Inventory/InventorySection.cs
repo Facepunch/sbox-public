@@ -98,15 +98,15 @@ public sealed class InventorySection : HudSection
 		if ( opening ) _nameLabels.Clear();
 
 		var dt = RealTime.Delta;
-		_slide = Approach( _slide, Open ? 1 : 0, dt / SlideDuration );
+		_slide = _slide.Approach( Open ? 1 : 0, dt / SlideDuration );
 
 		for ( int i = 0; i < columns; i++ )
 		{
 			var expanded = i == _expandedBucket;
-			_expand[i] = Approach( _expand[i], expanded ? 1 : 0, dt / ExpandDuration );
+			_expand[i] = _expand[i].Approach( expanded ? 1 : 0, dt / ExpandDuration );
 			_expandEased[i] = Easing.QuadraticInOut( _expand[i] );
 
-			_contentFade[i] = expanded && _expand[i] >= 1 ? Approach( _contentFade[i], 1, dt / ContentFadeDuration ) : 0;
+			_contentFade[i] = expanded && _expand[i] >= 1 ? _contentFade[i].Approach( 1, dt / ContentFadeDuration ) : 0;
 		}
 
 		// nothing is drawn while the menu is shut, so skip walking the inventory for it
@@ -148,8 +148,6 @@ public sealed class InventorySection : HudSection
 			if ( MathF.Abs( _scroll[c] - target ) < 0.001f ) _scroll[c] = target;
 		}
 	}
-
-	static float Approach( float value, float target, float step ) => value < target ? MathF.Min( value + step, target ) : MathF.Max( value - step, target );
 
 	void RefreshColumns()
 	{

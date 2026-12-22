@@ -15,6 +15,7 @@ internal class PageSceneView : Widget
 		sheet.AddProperty( () => EditorPreferences.CameraBackgroundColor );
 
 		sheet.AddProperty( () => EditorPreferences.CameraZNear );
+		sheet.AddProperty( () => EditorPreferences.CameraInfiniteZFar );
 		sheet.AddProperty( () => EditorPreferences.CameraZFar );
 
 		sheet.AddProperty( () => EditorPreferences.CameraSpeed );

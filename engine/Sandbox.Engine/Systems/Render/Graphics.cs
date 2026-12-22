@@ -35,7 +35,7 @@ public static partial class Graphics
 	/// without, none (<see cref="HeadlessRenderBackend"/>: buffers keep their bytes and textures read back from their files).
 	/// Source 2's render device is always the empty one, which only describes resources.
 	/// </summary>
-	internal static void Initialize( bool draw )
+	internal static void Initialize( bool draw, bool scenes = true )
 	{
 		using var timing = ProfileScope.Open( "Graphics.Initialize" );
 
@@ -43,40 +43,19 @@ public static partial class Graphics
 
 		if ( IsAvailable && RenderBackend.Default is HeadlessRenderBackend )
 		{
-			var validation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-validation" );
-			// With GPU-assisted validation as well (buffer bounds checked in the shaders; slow), for out-of-range reads that hang the GPU
-			var gpuAssisted = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav" );
-			// With the layer's descriptor checks too (each descriptor a shader reads: in range, written, the image in the layout
-			// it's read in), the only check of what bindless arrays read. They reset RDNA4, and lost the A10 with layer 1.4.309
-			// (1.4.363 runs)
-			var gpuAssistedDescriptors = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav-descriptors" );
-			// With synchronization validation as well (hazards between passes the barriers miss; slow)
-			var syncValidation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-syncvalidation" );
-			// Progress markers for the device-loss report at each list's ends, unless -borealisvulkan-nomarkers; at each pass's too
-			// with -borealisvulkan-passmarkers. Not with synchronization validation: markers write their words unordered on purpose
-			// (only read after a loss), and the layer reports every one
-			var markers = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nomarkers" ) && !syncValidation;
-			// Native's -gpu_diagnostics: markers at each pass too, and Aftermath's instrumentation on NVIDIA
-			var gpuDiagnostics = Sandbox.Utility.CommandLine.HasSwitch( "-gpu_diagnostics" );
-			var passMarkers = markers && (gpuDiagnostics || Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-passmarkers" ));
-			// The device's pipeline cache in game/.source2/borealispipelines, unless -borealisvulkan-nopipelinecache.
-			// A project's editor keeps its own: the driver holds the whole loaded cache in memory, and one shared by every project
-			// opened grew to a GiB, the prewarmed draws of the others' with it
-			var pipelineCache = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nopipelinecache" ) ? null : System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "borealispipelines" );
-			if ( pipelineCache is not null && Sandbox.Utility.CommandLine.GetSwitch( "-project", "" ).TrimQuoted() is { Length: > 0 } project )
-				pipelineCache = System.IO.Path.Combine( pipelineCache, $"{System.IO.Path.GetFileNameWithoutExtension( project )}-{System.IO.Path.GetFullPath( project ).ToLowerInvariant().FastHash():x8}" );
+			var options = DeviceOptionsFromCommandLine( scenes );
 
 			// Slang surfaces compile on workers while their materials draw as their .shader, and the engine's start warming at
 			// once, unless -wait-for-shaders (draws wait for each, as tests and captures do)
 			Borealis.Backend.SurfaceShaders.CompileInBackgroundByDefault = !Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 
-			// With VR on, the headset's runtime picks the GPU and adds extensions
-			_borealisVulkan = BorealisVulkanStartup.Create( () => VR.VRSystem.CreateDevice( required => BorealisVulkanRenderBackend.Create(
-				validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache,
-				gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors,
-				passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ),
-				required: required ) ), b =>
+			BorealisVulkanStartup.DisableSwitchableGraphicsLayer();
+
+			// The device the startup splash began making after Steam initialized (BeginEarlyDevice), else one now. With VR on,
+			// the headset's runtime picks the GPU and adds extensions
+			var early = TakeEarlyDevice();
+			_borealisVulkan = BorealisVulkanStartup.Create( () => early ?? VR.VRSystem.CreateDevice( required => CreateDevice( options, required ) ), b =>
 			{
 				// With -wait-for-shaders a draw also makes its pipeline where it's asked for instead of on the builders, and a draw
 				// redrawn every frame for its shader variant rather than having it made on a worker, so the first frame a test or
@@ -96,30 +75,186 @@ public static partial class Graphics
 				// Frames are watched from the first, the menu's: what's made ahead from here on yields to them until a load says
 				// otherwise (the host sets it each frame)
 				b.Device.BuildersYield = true;
-				b.Services.Surfaces.Warm();
-				b.Services.Passes.Warm();
+				if ( !Application.IsStandalonePanelBuild && scenes )
+				{
+					gameShadersPending = DeferGameShaders;
+					if ( !gameShadersPending ) b.Services.Surfaces.Warm();
+					// In cooked builds this walks every core archive, including unused game and tool shaders.
+					// The player reads the passes requested by startup pipelines and draws instead.
+					if ( !gameShadersPending || !b.Services.Passes.UseOffline ) b.Services.Passes.Warm();
 
-				// The pass module stages the last runs' draws asked for, read ahead (or compiled, after an update) on workers
-				b.Services.Passes.Prewarm();
+					// Scene history includes shaders a panel app never draws. Keep that work out of its startup.
+					b.Services.Passes.Prewarm();
+				}
 
 				// The pipelines the menu's first frame draws with, made ahead on the builders
-				b.Services.QueueStartupPipelines();
+				b.Services.QueueStartupPipelines( uiOnly: !scenes, shadowFilterQuality: Rendering.ShadowMapper.ShadowFilter );
 			} );
+			// Keep the task owning an early device until setup succeeded. Failure cleanup first stops the splash,
+			// then AbandonEarlyDevice can release the device even when setup never published it here.
+			System.Threading.Volatile.Write( ref earlyDevice, null );
 			RenderBackend.SetDefault( _borealisVulkan );
 			var adapter = _borealisVulkan.Device.Adapter;
-			SystemInfo.SetBorealisVulkan( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
+			SystemInfo.SetGpu( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
 
 			// The GPU in every native crash report, as native's renderer put it there once its device was made
 			BorealisVulkanCrashReports.Instance.UpdateGpu( adapter );
-			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){(gpuAssisted ? ", GPU-assisted validation on" : validation ? ", validation on" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
+			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){DescribeValidation( options, _borealisVulkan.Device.ValidationEnabled )}{(early is not null ? ", prepared on a worker" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
+			if ( options.ValidationAsked && !_borealisVulkan.Device.ValidationEnabled )
+				Log.Warning( "Vulkan validation was asked for, but the Khronos validation layer (VK_LAYER_KHRONOS_validation) isn't installed: nothing is validated" );
 		}
 
-		if ( IsAvailable )
+		if ( !Application.IsStandalonePanelBuild && IsAvailable && scenes )
 			Cmaa2Renderer.Initialize();
 	}
 
+	/// <summary>
+	/// The validation the device has, as the startup line says it: what was asked for once the layer loaded, or that it
+	/// couldn't load, so a run without errors isn't taken for a validated one.
+	/// </summary>
+	internal static string DescribeValidation( DeviceSettings options, bool enabled )
+	{
+		if ( !options.ValidationAsked ) return "";
+		if ( !enabled ) return ", validation unavailable";
+
+		var checks = new List<string>();
+		if ( options.GpuAssisted || options.GpuAssistedDescriptors ) checks.Add( options.GpuAssistedDescriptors ? "GPU-assisted with descriptors" : "GPU-assisted" );
+		if ( options.SyncValidation ) checks.Add( "synchronization" );
+		return checks.Count == 0 ? ", validation on" : $", validation on ({string.Join( ", ", checks )})";
+	}
+
+	/// <summary>How the process's Borealis.Vulkan device is made, from the command line.</summary>
+	internal readonly record struct DeviceSettings( bool Validation, bool GpuAssisted, bool GpuAssistedDescriptors, bool SyncValidation, bool Markers, bool PassMarkers, bool GpuDiagnostics, string PipelineCache, string CrashDumpFolder )
+	{
+		/// <summary>Whether any validation was asked for, which needs the layer.</summary>
+		public bool ValidationAsked => Validation || GpuAssisted || GpuAssistedDescriptors || SyncValidation;
+	}
+
+	static DeviceSettings DeviceOptionsFromCommandLine( bool scenes )
+	{
+		var validation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-validation" );
+		// With GPU-assisted validation as well (buffer bounds checked in the shaders; slow), for out-of-range reads that hang the GPU
+		var gpuAssisted = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav" );
+		// With the layer's descriptor checks too (each descriptor a shader reads: in range, written, the image in the layout
+		// it's read in), the only check of what bindless arrays read. They reset RDNA4, and lost the A10 with layer 1.4.309
+		// (1.4.363 runs)
+		var gpuAssistedDescriptors = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav-descriptors" );
+		// With synchronization validation as well (hazards between passes the barriers miss; slow)
+		var syncValidation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-syncvalidation" );
+		// Progress markers for the device-loss report at each list's ends, unless -borealisvulkan-nomarkers; at each pass's too
+		// with -borealisvulkan-passmarkers. Not with synchronization validation: markers write their words unordered on purpose
+		// (only read after a loss), and the layer reports every one
+		var markers = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nomarkers" ) && !syncValidation;
+		// Native's -gpu_diagnostics: markers at each pass too, and Aftermath's instrumentation on NVIDIA
+		var gpuDiagnostics = Sandbox.Utility.CommandLine.HasSwitch( "-gpu_diagnostics" );
+		var passMarkers = markers && (gpuDiagnostics || Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-passmarkers" ));
+		// The device's pipeline cache in game/.source2/borealispipelines, unless -borealisvulkan-nopipelinecache.
+		// A project's editor keeps its own: the driver holds the whole loaded cache in memory, and one shared by every project
+		// opened grew to a GiB, the prewarmed draws of the others' with it
+		var pipelineCache = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nopipelinecache" ) ? null : System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "borealispipelines" );
+		if ( pipelineCache is not null && Sandbox.Utility.CommandLine.GetSwitch( "-project", "" ).TrimQuoted() is { Length: > 0 } project )
+			pipelineCache = System.IO.Path.Combine( pipelineCache, $"{System.IO.Path.GetFileNameWithoutExtension( project )}-{System.IO.Path.GetFullPath( project ).ToLowerInvariant().FastHash():x8}" );
+		else if ( pipelineCache is not null && !scenes )
+			pipelineCache = System.IO.Path.Combine( pipelineCache, "panels" );
+
+		// The driver can crash before login sets the launch tag, or in an offline session.
+		BorealisVulkanCrashReports.Instance.SetTag( "launch_guid", Api.LaunchGuid );
+		var dumpFolder = System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "gpu-dumps", Api.LaunchGuid );
+		return new DeviceSettings( validation, gpuAssisted, gpuAssistedDescriptors, syncValidation, markers, passMarkers, gpuDiagnostics, pipelineCache, dumpFolder );
+	}
+
+	static BorealisVulkanRenderBackend CreateDevice( DeviceSettings o, VulkanDeviceRequirements required ) => BorealisVulkanRenderBackend.Create(
+		o.Validation, LogDeviceMessage, presentation: true, frames: true, markers: o.Markers, pipelineCacheFolder: o.PipelineCache,
+		gpuAssisted: o.GpuAssisted, syncValidation: o.SyncValidation, gpuAssistedDescriptors: o.GpuAssistedDescriptors,
+		passMarkers: o.PassMarkers, gpuDiagnostics: o.GpuDiagnostics, crashDumpFolder: o.CrashDumpFolder, required: required );
+
+	static Task<BorealisVulkanRenderBackend> earlyDevice;
+
+	/// <summary>
+	/// Start making the game's Borealis.Vulkan device on a worker after Steam initializes its Vulkan layers, so the startup
+	/// splash can draw on it and preparation overlaps the remaining setup. The same device <see cref="Initialize"/> would make: not with VR asked
+	/// for, whose runtime picks the GPU, nor in a process that doesn't draw. A failure is logged and left for
+	/// <see cref="Initialize"/> to meet again and report. Once, on the main thread, after the managed file system is up.
+	/// </summary>
+	internal static Task<BorealisVulkanRenderBackend> BeginEarlyDevice()
+	{
+		if ( earlyDevice is not null || _borealisVulkan is not null ) return earlyDevice;
+		if ( !ProcessDraws || Application.IsEditor || RenderBackend.Default is not HeadlessRenderBackend ) return null;
+		if ( Sandbox.Utility.CommandLine.HasSwitch( "-vr" ) && !Sandbox.Utility.CommandLine.HasSwitch( "-novr" ) ) return null;
+
+		var options = DeviceOptionsFromCommandLine( scenes: true );
+		BorealisVulkanStartup.DisableSwitchableGraphicsLayer();
+		return earlyDevice = Task.Run( () =>
+		{
+			using var timing = ProfileScope.Open( "Graphics.EarlyDevice" );
+			var device = CreateDevice( options, null );
+			Engine.StartupMilestones.Mark( "DeviceReady" );
+			return device;
+		} );
+	}
+
+	/// <summary>The device <see cref="BeginEarlyDevice"/> made, waiting for it; null if there's none or it failed.</summary>
+	static BorealisVulkanRenderBackend TakeEarlyDevice()
+	{
+		var task = earlyDevice;
+		if ( task is null ) return null;
+
+		try
+		{
+			using var wait = ProfileScope.Open( "Graphics.WaitForEarlyDevice" );
+			return task.GetAwaiter().GetResult();
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( $"Borealis.Vulkan couldn't start ahead of the engine, trying again: {e.Message}" );
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// At shutdown or a failed start: wait for an early device nothing took and let it go, so no worker is still making one as
+	/// native and SDL go away.
+	/// </summary>
+	internal static void AbandonEarlyDevice()
+	{
+		var task = earlyDevice;
+		earlyDevice = null;
+		if ( task is null ) return;
+
+		try { task.GetAwaiter().GetResult()?.Dispose(); }
+		catch { }
+	}
+
+	/// <summary>The early device once it's made, for the startup splash: null while it's still being made, or with none.</summary>
+	internal static BorealisVulkanRenderBackend EarlyDeviceIfReady => System.Threading.Volatile.Read( ref earlyDevice ) is { IsCompletedSuccessfully: true } task ? task.Result : System.Threading.Volatile.Read( ref _borealisVulkan );
+
 	// The process's Borealis.Vulkan device; null in a process that doesn't draw
 	static BorealisVulkanRenderBackend _borealisVulkan;
+
+	// A menu draws its own UI and may request individual surfaces. Leave the full set of
+	// map shaders and the previous game's recorded pipelines until a game is loading.
+	internal static bool DeferGameShaders => !Application.IsEditor && !Application.IsStandalone && !Application.IsUnitTest && !Application.IsBenchmark;
+	static bool gameShadersPending;
+
+	internal static void WarmGameShaders()
+	{
+		if ( !gameShadersPending || _borealisVulkan is null ) return;
+		gameShadersPending = false;
+		_borealisVulkan.Device.PrewarmRecordedShaders();
+		_borealisVulkan.Services.Surfaces.Warm();
+	}
+
+	internal static void MarkGameShaders()
+	{
+		if ( DeferGameShaders ) _borealisVulkan?.Services.Surfaces.MarkWarmedPrograms();
+	}
+
+	internal static void ReleaseGameShaders()
+	{
+		if ( !DeferGameShaders || _borealisVulkan is null ) return;
+		_borealisVulkan.Services.Surfaces.ReleaseUnusedPrograms();
+		gameShadersPending = true;
+	}
 
 	// A device message at its own severity
 	static void LogDeviceMessage( Borealis.Vulkan.DeviceMessage m )
@@ -134,7 +269,7 @@ public static partial class Graphics
 	}
 
 	/// <summary>The compiled content the process's Borealis.Vulkan device reads, or null without one.</summary>
-	internal static Borealis.Source2.ContentFiles BorealisVulkanContent => _borealisVulkan?.Services.Content;
+	internal static Borealis.Content.ContentFiles BorealisVulkanContent => _borealisVulkan?.Services.Content;
 
 	internal static Borealis.Vulkan.Device BorealisVulkanDevice => _borealisVulkan?.Device;
 
@@ -618,6 +753,8 @@ public static partial class Graphics
 		get => _state.renderTarget;
 		set
 		{
+			ThreadSafe.AssertIsMainThread();
+
 			if ( _state.renderTarget == value )
 				return;
 
@@ -667,6 +804,7 @@ public static partial class Graphics
 	/// <param name="clearStencil">Whether to clear the stencil buffer.</param>
 	public static void Clear( Color color, bool clearColor = true, bool clearDepth = true, bool clearStencil = true )
 	{
+		ThreadSafe.AssertIsMainThread();
 		Backend.Clear( color, clearColor, clearDepth, clearStencil );
 	}
 
@@ -688,7 +826,7 @@ public static partial class Graphics
 	[Obsolete( "Use CameraComponent.RenderToTexture" )]
 	public static bool RenderToTexture( SceneCamera camera, Texture target )
 	{
-		if ( camera is null || target is null || !target.IsValid ) return false;
+		if ( camera is null || !target.IsValid() ) return false;
 
 		if ( Game.ActiveScene is { } scene )
 		{
@@ -704,10 +842,15 @@ public static partial class Graphics
 
 	/// <summary>
 	/// Copies pixel data from one texture to another on the GPU.
-	/// This does not automatically resize or scale the texture, format and size should be equal.
+	/// The selected levels must match in size and format. Copies requiring streamed data become
+	/// visible at a later frame boundary. Until then, draws see the previous contents. A subsequent
+	/// copy of the pending level shares the read. A failed read leaves the destination unchanged.
+	/// Writing to the destination, including binding it as a render target or generating mips,
+	/// cancels a pending copy. Partial writes operate on the previously visible pixels.
 	/// </summary>
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( srcTexture == null ) throw new ArgumentNullException( nameof( srcTexture ) );
 		if ( dstTexture == null ) throw new ArgumentNullException( nameof( dstTexture ) );
 		if ( srcTexture.ImageFormat != dstTexture.ImageFormat ) throw new ArgumentException( "Source and destination texture format must match!" );
@@ -737,11 +880,16 @@ public static partial class Graphics
 
 	/// <summary>
 	/// Copies pixel data from one texture to another on the GPU.
-	/// This does not automatically resize or scale the texture, format and size should be equal.
-	/// This one lets you copy to/from arrays / specific mips.
+	/// The selected levels must match in size and format. Copies requiring streamed data become
+	/// visible at a later frame boundary. Until then, draws see the previous contents. A subsequent
+	/// copy of the pending level shares the read. A failed read leaves the destination unchanged.
+	/// Writing to the destination, including binding it as a render target or generating mips,
+	/// cancels a pending copy. Partial writes operate on the previously visible pixels.
+	/// Select a mip and array slice independently on each texture.
 	/// </summary>
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture, int srcMipSlice = 0, int srcArraySlice = 0, int dstMipSlice = 0, int dstArraySlice = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( srcTexture == null ) throw new ArgumentNullException( nameof( srcTexture ) );
 		if ( dstTexture == null ) throw new ArgumentNullException( nameof( dstTexture ) );
 

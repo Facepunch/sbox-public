@@ -54,6 +54,9 @@ internal struct ShadowLight
 	/// </summary>
 	public StaticCasterChanges SettledChanges;
 
+	/// <summary>The sun's world, to find casters that entered the distant levels after the last fill.</summary>
+	public RenderWorld World;
+
 	/// <summary>
 	/// A light that doesn't move keeps its static and settled casters in a cache, and only re-renders the others.
 	/// </summary>

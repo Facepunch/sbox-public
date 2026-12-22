@@ -1,0 +1,66 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Santa Beard",
+  "Subtitle": "No Santa Were Harmed During the gathering of this Beard",
+  "Category": "FacialHairBeard",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/santa_beard/santa_beard_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/santa_beard/santa_beard_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Face",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 0.069327734,
+        "c": "0.95294,0.95294,0.95294,1"
+      },
+      {
+        "t": 0.44117647,
+        "c": "0.96471,0.94902,0.8549,1"
+      },
+      {
+        "t": 0.72689074,
+        "c": "0.81569,0.80784,0.74902,1"
+      },
+      {
+        "t": 0.9285714,
+        "c": "0.66275,0.66275,0.66275,1"
+      },
+      {
+        "t": 1,
+        "c": "0.59535,0.58981,0.58981,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 116541,
+  "Icon": {
+    "Path": "models/clothing/community/santa_beard/santa_beard.clothing.vtex",
+    "Mode": "Mouth",
+    "UsePositionOffset": false,
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

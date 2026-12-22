@@ -15,9 +15,9 @@ public abstract partial class ToolMode
 		return json.ToJsonString();
 	}
 
-	protected void CopyConfiguration<T>( T entity ) where T : Component
+	protected void CopyConfiguration( Component entity )
 	{
-		foreach ( var (setting, property) in MatchingSettings( typeof( T ) ) )
+		foreach ( var (setting, property) in MatchingSettings( entity.GetType() ) )
 		{
 			if ( setting.CanWrite )
 				setting.SetValue( this, property.GetValue( entity ) );

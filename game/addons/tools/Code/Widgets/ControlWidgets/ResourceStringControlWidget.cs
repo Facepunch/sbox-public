@@ -269,12 +269,7 @@ public class ResourceStringControlWidget : ControlWidget
 		var resource = SerializedProperty.GetValue<string>( null );
 		var asset = resource != null ? AssetSystem.FindByPath( resource ) : null;
 
-		if ( asset == null )
-			return;
-
-		var drag = new Drag( this );
-		drag.Data.Url = new Uri( $"file://{asset.AbsolutePath}" );
-		drag.Execute();
+		ResourceControlWidget.StartAssetDrag( this, asset );
 	}
 
 	void Copy()

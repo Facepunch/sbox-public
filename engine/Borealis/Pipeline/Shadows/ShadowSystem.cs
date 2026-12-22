@@ -10,6 +10,7 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 {
 	public const int MaxCascades = 4;
 
+	static readonly StringToken DistantShadowName = new( "DistantShadowCB" );
 	static readonly StringToken ProjectedShadowsName = new( "ProjectedShadows" );
 	static readonly StringToken ProjectedCubeShadowsName = new( "ProjectedCubeShadows" );
 	static readonly StringToken ShadowFilterQualityName = new( "ShadowFilterQuality" );
@@ -367,6 +368,7 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 		var sun = new ShadowLight
 		{
 			Key = lighting,
+			World = world,
 			Type = ShadowLightType.Directional,
 			Direction = lighting.SunDirection,
 			Color = new Vector3( color.r, color.g, color.b ),
@@ -842,6 +844,7 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 	{
 		FreeIdleTargets();
 		mapper.ResolveTextureIndices();
+		context.SetConstants( DistantShadowName, mapper.DistantConstants() );
 
 		// Assign the contact mask after CPU-only Prepare fills sun constants.
 		if ( contactShadowMask is not null && mapper.DirectionalLightData.Enabled )

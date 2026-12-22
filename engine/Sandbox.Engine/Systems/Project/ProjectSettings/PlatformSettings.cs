@@ -8,6 +8,12 @@ namespace Sandbox;
 public class PlatformSettings : ConfigData
 {
 	/// <summary>
+	/// Version 2 is when <see cref="VoiceChatShowSpeakers"/> started showing the speaker list for games with <see cref="Voice"/> components.
+	/// </summary>
+	[Hide]
+	public override int Version => 2;
+
+	/// <summary>
 	/// Whether the built-in text chat system is enabled for this game.
 	/// </summary>
 	[Group( "Chat Settings" ), Title( "Enabled" )]
@@ -53,12 +59,23 @@ public class PlatformSettings : ConfigData
 	public bool VoiceChatEnabled { get; set; } = true;
 
 	/// <summary>
-	/// Show the built-in list of who's talking. Turn this off if your game shows its own.
-	/// Never shown once the scene has <see cref="Voice"/> components, those games show their own.
-	/// The microphone indicator is always shown.
+	/// Show the built-in list of who's talking, whether or not the game uses <see cref="Voice"/> components.
+	/// Turn this off if your game shows its own. The microphone indicator is always shown.
 	/// </summary>
 	[Group( "Voice Chat Settings" ), Title( "Show Speaker List" )]
 	public bool VoiceChatShowSpeakers { get; set; } = true;
+
+	/// <summary>
+	/// Published games from before <see cref="Version"/> 2, or without a Platform.config, that didn't turn
+	/// <see cref="VoiceChatShowSpeakers"/> off. They don't show the speaker list once the scene has
+	/// <see cref="Voice"/> components, enabled or not.
+	/// </summary>
+	/// <remarks>
+	/// Historically voice chat was only possible with <see cref="Voice"/> components, so we assume
+	/// old games with those components have their own speaker list UI. Never in the editor, which
+	/// saves the project at the current version.
+	/// </remarks>
+	internal bool LegacySpeakerList => VoiceChatShowSpeakers && !Application.IsEditor && (!LoadedFromDisk || LoadedVersion < 2);
 
 	/// <summary>
 	/// Show the default subtitle UI overlay for sounds with subtitle tracks. When

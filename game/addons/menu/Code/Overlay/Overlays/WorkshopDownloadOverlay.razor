@@ -7,8 +7,8 @@
 @*
     What's coming down from the Steam Workshop, bottom right of the platform menu over the dock - a card each, as the
     platform's panels are: its art, what it is, how far it's got and a bar filling. One card for everything coming
-    down, "+2" on its art when there's a queue; it shows done for a moment when the last is down, then goes. Failures
-    get a card each, edged red, so you can read why.
+    down, "+2" on its art when there's a queue; it shows done for a moment when the last is down, then goes. Ones that
+    fail share one card above it, edged red, however many there are - each is in the dock's errors list (PlatformErrors).
 *@
 <root>
 
@@ -19,7 +19,7 @@
             <div class="download @row.State">
 
                 <div class="thumb" style="@ImageStyle( row.Thumb )">
-                    @if ( row.State == "failed" )
+                    @if ( row.State == "failed" && string.IsNullOrEmpty( row.Thumb ) )
                     {
                         <icon>priority_high</icon>
                     }
@@ -41,12 +41,7 @@
                 <div class="text">
                     <label class="title">@row.Title</label>
                     <label class="detail">@row.Detail</label>
-
-                    @if ( row.Help is not null )
-                    {
-                        <label class="help">@row.Help</label>
-                    }
-                    else if ( row.State != "failed" )
+                    @if ( row.State != "failed" )
                     {
                         <div class="bar"><div class="fill" style="width: @Num( (row.State == "complete" ? 1 : Math.Clamp( ring, 0, 1 )) * 100 )%;"></div></div>
                     }
@@ -71,12 +66,12 @@
     const float DoneTime = 2.5f;
 
     /// <summary>
-    /// How long a failed one stays up - long enough to read why
+    /// How long the failed card stays up after the last failure - long enough to read why
     /// </summary>
     const float FailedTime = 12f;
 
     /// <param name="Queued">How many more are coming down after this one</param>
-    record struct Row( string Key, string State, string Title, string Detail, string Help, string Thumb, int Queued );
+    record struct Row( string Key, string State, string Title, string Detail, string Thumb, int Queued );
 
     List<Row> Rows = new();
     RealTimeSince sincePoll;
@@ -94,8 +89,6 @@
 
     (string Title, string Thumb)? lastDone;
     RealTimeSince sinceDone;
-
-    readonly List<(ulong Id, Row Row, RealTimeSince Age)> failures = new();
 
     /// <summary>
     /// How fast it's all coming down - from how much more of it there is each time we ask, eased so the time
@@ -126,15 +119,21 @@
     }
 
     /// <summary>
-    /// A download's ended - a failure gets its own row; the last one we saw coming down shows done
+    /// What's failed lately, newest last - one card for the lot
+    /// </summary>
+    readonly List<(ulong Id, string Title, string Thumb, string Error, string Help)> failures = new();
+    RealTimeSince sinceFailed;
+
+    /// <summary>
+    /// A download's ended - a failure joins the failed card; the last one we saw coming down shows done
     /// </summary>
     void OnEnded( (ulong Id, string Title, string Thumb, string Error, string ErrorHelp) ended )
     {
         if ( ended.Error is not null )
         {
             failures.RemoveAll( x => x.Id == ended.Id );
-            var row = new Row( ended.Id.ToString(), "failed", ended.Title, ended.Error, ended.ErrorHelp, ended.Thumb, 0 );
-            failures.Add( (ended.Id, row, 0) );
+            failures.Add( (ended.Id, ended.Title, ended.Thumb, ended.Error, ended.ErrorHelp) );
+            sinceFailed = 0;
             seen.Remove( ended.Id );
             return;
         }
@@ -160,8 +159,6 @@
 
         // Just on the menu, a game's own menu scene too - in a game it'd be in the way, and the loading screen shows its
         // own downloads.
-        // Hidden, we don't poll what's coming down - but failures still come in as they happen, so a recent one's
-        // shown when we're back.
         var hidden = (Game.InGame && !Game.IsOnMenu) || LoadingScreen.IsVisible;
         SetClass( "hidden", hidden );
         if ( hidden ) return;
@@ -176,8 +173,6 @@
 
         var active = MenuUtility.GetWorkshopDownloads();
         seen.UnionWith( active.Select( x => x.Id ) );
-
-        failures.RemoveAll( x => x.Age > FailedTime || active.Any( a => a.Id == x.Id ) );
 
         // Gone quiet - the next lot counts from scratch
         if ( active.Length == 0 && sinceDone > DoneTime )
@@ -198,7 +193,14 @@
         mbps = speed > 0 ? (mbps <= 0 ? speed : MathX.Lerp( mbps, speed, 0.2 )) : sinceProgress > StallTime ? 0 : mbps * 0.8;
         if ( active.Length == 0 ) mbps = 0;
 
-        Rows = failures.Select( x => x.Row ).ToList();
+        // Trying again isn't failed any more
+        failures.RemoveAll( x => active.Any( a => a.Id == x.Id ) );
+        if ( sinceFailed > FailedTime ) failures.Clear();
+
+        Rows = new();
+
+        if ( FailedRow() is { } failed )
+            Rows.Add( failed );
 
         if ( MainRow( active ) is { } main )
             Rows.Add( main );
@@ -206,10 +208,25 @@
         var hash = new HashCode();
         foreach ( var row in Rows )
         {
-            hash.Add( HashCode.Combine( row.Key, row.State, row.Title, row.Detail, row.Help, row.Thumb, row.Queued ) );
+            hash.Add( HashCode.Combine( row.Key, row.State, row.Title, row.Detail, row.Thumb, row.Queued ) );
         }
 
         rowsHash = hash.ToHashCode();
+    }
+
+    /// <summary>
+    /// The one row for everything that's failed - the one that did and why, or how many and which
+    /// </summary>
+    Row? FailedRow()
+    {
+        if ( failures.Count == 0 ) return null;
+
+        var last = failures[^1];
+        if ( failures.Count == 1 )
+            return new Row( "failed", "failed", last.Title, string.IsNullOrEmpty( last.Help ) ? last.Error : $"{last.Error} · {last.Help}", last.Thumb, 0 );
+
+        var others = failures.Count - 1;
+        return new Row( "failed", "failed", $"{failures.Count} downloads failed", $"{last.Title} and {others} {(others == 1 ? "other" : "others")}", last.Thumb, others );
     }
 
     /// <summary>
@@ -222,7 +239,7 @@
             ringTarget = 1;
 
             if ( lastDone is not { } done || sinceDone > DoneTime ) return null;
-            return new Row( MainKey, "complete", done.Title, Language.GetPhrase( "menu.workshop.downloaded" ), null, done.Thumb, 0 );
+            return new Row( MainKey, "complete", done.Title, Language.GetPhrase( "menu.workshop.downloaded" ), done.Thumb, 0 );
         }
 
         // Steam takes them one at a time - this is the one coming down
@@ -244,7 +261,7 @@
             : Language.GetPhrase( "menu.workshop.download_progress", new() { ["percent"] = $"{ringTarget * 100:0}", ["size"] = LoadingOverlay.Size( current.Total ) } );
         var detail = Eta( left ) is { } eta ? $"{queue}{amount} · {Language.GetPhrase( "menu.workshop.time_left", new() { ["time"] = eta } )}" : $"{queue}{amount}";
 
-        return new Row( MainKey, "downloading", current.Title, detail, null, current.Thumb, active.Length - 1 );
+        return new Row( MainKey, "downloading", current.Title, detail, current.Thumb, active.Length - 1 );
     }
 
     static string ImageStyle( string image ) => string.IsNullOrEmpty( image ) ? "" : $"background-image: url( {image} )";

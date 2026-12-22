@@ -84,6 +84,37 @@ public class ModelPhysicsTest
 	}
 
 	[TestMethod]
+	public void SeparatePhysicsModelUsesMatchingRendererBoneByName()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var go = scene.CreateObject();
+			var renderer = go.AddComponent<SkinnedModelRenderer>( false );
+			renderer.Model = HumanModel;
+			renderer.Enabled = true;
+			var target = renderer.Model.Bones.AllBones[1];
+			var expected = Vector3.Up * 32;
+			renderer.SceneModel.SetBoneWorldTransform( target.Index, new Transform( expected ) );
+
+			// The physics skeleton has the same named bone at a different index.
+			var builder = Model.Builder.AddBone( target.Name, Vector3.Zero, Rotation.Identity );
+			builder.AddBody( 1, boneName: target.Name ).SetBindPose( Transform.Zero ).AddSphere( new Sphere( Vector3.Zero, 2 ) );
+			var physics = scene.CreateObject().AddComponent<ModelPhysics>();
+			physics.Renderer = renderer;
+			physics.Model = builder.Create();
+
+			Assert.AreEqual( 1, physics.Bodies.Count );
+			Assert.AreEqual( expected, physics.Bodies[0].Component.WorldPosition );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
 	public void RendererIntegration_AutoAssignsModel()
 	{
 		var scene = new Scene();
@@ -874,7 +905,7 @@ public class ModelPhysicsTest
 			var expectedBones = new HashSet<string>();
 			foreach ( var part in HumanModel.Physics.Parts )
 			{
-				for ( var bone = HumanModel.Bones.GetBone( part.BoneName ); bone is not null; bone = bone.Parent )
+				for ( var bone = HumanModel.Bones.GetBone( (StringToken)part.BoneName ); bone is not null; bone = bone.Parent )
 				{
 					expectedBones.Add( bone.Name );
 				}
@@ -958,7 +989,7 @@ public class ModelPhysicsTest
 
 			renderer.CreateBoneObjects = true;
 
-			var headAfter = renderer.GetBoneObject( "head" );
+			var headAfter = renderer.GetBoneObject( (StringToken)"head" );
 			Assert.AreSame( headBefore, headAfter, "Enabling CreateBoneObjects should reuse existing physics bone GameObjects" );
 
 			var fullCount = go.GetAllObjects( true ).Count( x => x != go && x.Flags.Contains( GameObjectFlags.Bone ) );

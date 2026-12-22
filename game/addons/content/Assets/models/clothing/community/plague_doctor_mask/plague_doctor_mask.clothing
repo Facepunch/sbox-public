@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Plague Doctor Mask",
+  "Subtitle": "Plague doctor | Mask",
+  "Type": "Clothing",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/plague_doctor_mask/plague_doctor_mask_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/plague_doctor_mask/plague_doctor_mask_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadBottom",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 705168,
+  "Icon": {
+    "Path": "models/clothing/community/plague_doctor_mask/plague_doctor_mask.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "UsePositionOffset": false,
+    "PositionOffset": "1,-2,-1.89999998"
+  },
+  "__references": [],
+  "__version": 0
+}

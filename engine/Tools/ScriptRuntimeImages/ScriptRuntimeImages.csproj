@@ -4,6 +4,9 @@
     <ManagedDir Condition="'$(ManagedDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/managed</ManagedDir>
     <!-- bin/managed ships to every platform, so its IL stays. The launchers load these images in its place (LauncherEnvironment). -->
     <ReadyToRunDir Condition="'$(ReadyToRunDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/win64/managed</ReadyToRunDir>
+    <!-- The runtime the images run on, and its build's crossgen2 (RemoteDeps.DotnetCrossgen2), whose JIT has its fixes -->
+    <EngineDotnetDir Condition="'$(EngineDotnetDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/dotnet</EngineDotnetDir>
+    <EngineCrossgen2Dir Condition="'$(EngineCrossgen2Dir)' == ''">$(MSBuildThisFileDirectory)../thirdparty/crossgen2</EngineCrossgen2Dir>
     <PublishReadyToRun>true</PublishReadyToRun>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -12,12 +15,56 @@
     <!-- Compile the exact DLLs selected by the engine build, including its Roslyn version. -->
     <ReadyToRunFile Include="Breen.dll;Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll" />
     <ReadyToRunFile Include="Sandbox.Engine.dll;Sandbox.System.dll;Sandbox.Razor.dll" />
+    <ReadyToRunFile Include="Sandbox.Graphics.dll" />
+    <ReadyToRunFile Include="Sandbox.UI.dll" />
+    <ReadyToRunFile Include="Sandbox.Desktop.dll" />
+    <ReadyToRunFile Include="Sandbox.Projects.dll;Sandbox.Services.Public.dll" />
     <ReadyToRunFile Include="Borealis.Slang.dll;Borealis.Vulkan.dll;Borealis.Backend.dll" />
+		<ReadyToRunFile Include="Borealis.Content.dll;Borealis.Shaders.dll;Borealis.Drawing.dll;Borealis.ShaderRuntime.dll" />
+    <!-- Panel startup otherwise JITs reflection, layout, text and windowing before it can present. -->
+    <ReadyToRunFile Include="Sandbox.AppSystem.dll;Sandbox.Reflection.dll;Sandbox.Layout.dll;Sandbox.Filesystem.dll;Sandbox.Tools.dll" />
+    <ReadyToRunFile Include="Borealis.dll;Borealis.Sdl.dll;Borealis.Source2.dll;Topten.RichTextKit.dll;SkiaSharp.dll" />
     <Reference Include="@(ReadyToRunFile->'$(ManagedDir)/%(Identity)')" Private="true" />
     <!-- Crossgen uses the engine's other dependencies as references. Leave those DLLs unchanged. -->
     <ManagedDependency Include="$(ManagedDir)/*.dll" Exclude="@(ReadyToRunFile->'$(ManagedDir)/%(Identity)')" />
     <PublishReadyToRunExclude Include="@(ManagedDependency->'%(Filename)%(Extension)');$(AssemblyName).dll" />
   </ItemGroup>
+
+  <!-- The SDK's crossgen2 embeds the stock JIT. Point the pack it resolved at the runtime build's, and fail rather than use the stock one. -->
+  <Target Name="UseEngineCrossgen2" BeforeTargets="ResolveReadyToRunCompilers">
+    <PropertyGroup>
+      <_EngineCrossgen2Dir>$([System.IO.Path]::GetFullPath('$(EngineCrossgen2Dir)'))</_EngineCrossgen2Dir>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_EngineCrossgen2Dir)/tools/crossgen2.exe')" Text="No crossgen2 in $(_EngineCrossgen2Dir). A Retail build restores the runtime release's (RemoteDeps.DotnetCrossgen2): build with --config Retail, or run download-thirdparty." />
+    <Error Condition="'@(ResolvedCrossgen2Pack)' == ''" Text="The SDK resolved no crossgen2 pack to point at $(_EngineCrossgen2Dir)." />
+    <ItemGroup>
+      <ResolvedCrossgen2Pack Update="@(ResolvedCrossgen2Pack)" PackageDirectory="$(_EngineCrossgen2Dir)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CheckEngineCrossgen2" AfterTargets="ResolveReadyToRunCompilers">
+    <Error Condition="'@(Crossgen2Tool)' == ''" Text="The SDK resolved no crossgen2." />
+    <Error Condition="!$([System.String]::Copy('%(Crossgen2Tool.Identity)').StartsWith('$(_EngineCrossgen2Dir)', StringComparison.OrdinalIgnoreCase))" Text="The SDK chose the crossgen2 at %(Crossgen2Tool.Identity), not the one in $(_EngineCrossgen2Dir)." />
+  </Target>
+
+  <!-- Reference the framework the images run on, game/bin/dotnet's, in place of the SDK's runtime pack of the stock framework -->
+  <Target Name="ReferenceEngineFramework" AfterTargets="_PrepareForReadyToRunCompilation">
+    <ItemGroup>
+      <_EngineCoreLib Include="$(EngineDotnetDir)/shared/Microsoft.NETCore.App/*/System.Private.CoreLib.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_EngineCoreLib->Count())' != '1'" Text="Expected one Microsoft.NETCore.App in $(EngineDotnetDir)/shared, found @(_EngineCoreLib->Count())." />
+    <PropertyGroup>
+      <_EngineFrameworkDir>@(_EngineCoreLib->'%(RootDir)%(Directory)')</_EngineFrameworkDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_StockFrameworkReference Include="@(_ReadyToRunAssembliesToReference)" Condition="Exists('$(_EngineFrameworkDir)%(Filename)%(Extension)')" />
+      <_ReadyToRunAssembliesToReference Remove="@(_StockFrameworkReference)" />
+      <_ReadyToRunAssembliesToReference Include="@(_StockFrameworkReference->'$(_EngineFrameworkDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Error Condition="'@(_StockFrameworkReference)' == ''" Text="No framework reference of the ReadyToRun compilation is in $(_EngineFrameworkDir)." />
+    <Message Importance="high" Text="ReadyToRun references: @(_StockFrameworkReference->Count()) framework assemblies from $(_EngineFrameworkDir), @(_ReadyToRunAssembliesToReference->Count()) in all" />
+  </Target>
+
   <Target Name="StageReadyToRunFiles" AfterTargets="Publish">
     <Copy SourceFiles="@(ReadyToRunFile->'$(PublishDir)/%(Identity)')" DestinationFolder="$(ReadyToRunDir)" />
   </Target>

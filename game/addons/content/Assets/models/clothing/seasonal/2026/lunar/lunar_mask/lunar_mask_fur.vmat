@@ -1,0 +1,31 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/fur.shader"
+
+	AO "models/clothing/seasonal/2026/lunar/lunar_mask/textures/lunar_mask_fur_ao.png"
+	BaseColor "models/clothing/seasonal/2026/lunar/lunar_mask/textures/lunar_mask_fur_color.png"
+	FurNoise "models/clothing/shared/textures/fur_noise.png"
+	g_flAOAmount "0.653"
+	g_flMinClipFudge "0.832"
+	g_flNoiseAlbedoMultiply "0.574"
+	g_flNoiseAOAmount "1.000"
+	g_flNoiseTiling "1.000"
+	g_flRimFudge "0.584"
+	g_flRimPower "1.188"
+	g_flWind "0.030"
+	g_flWindFreq "57.096"
+	g_flWindNoise "0.396"
+	g_vRimColour "[0.670588 0.345098 0.109804 1.000000]"
+	Metalness "[0.784314 0.784314 0.784314 1.000000]"
+	Normal "models/clothing/seasonal/2026/lunar/lunar_mask/textures/lunar_mask_fur_normal.png"
+	Roughness "models/clothing/seasonal/2026/lunar/lunar_mask/textures/lunar_mask_fur_rough.png"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.401"
+	g_flAntiAliasedEdgeStrength "0.426"
+}

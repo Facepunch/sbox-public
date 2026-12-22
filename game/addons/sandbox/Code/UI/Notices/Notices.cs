@@ -11,9 +11,9 @@ public partial class Notices : PanelComponent
 	public static Notices Current => Game.ActiveScene?.Get<Notices>();
 
 	/// <summary>
-	/// Space between the list of who is talking and the notices above it
+	/// How tall the notices are on screen in screen pixels, zero when there are none. The kill feed starts below them.
 	/// </summary>
-	const float VoicesGap = 8;
+	public static float Height { get; private set; }
 
 	/// <summary>
 	/// Displays already formatted text without interpreting leading hashes as phrase references.
@@ -72,12 +72,19 @@ public partial class Notices : PanelComponent
 	{
 		base.OnUpdate();
 
-		// notices stack themselves, the layout lives in Notices.cs.scss
-		Panel.Style.Display = Hud.IsVisible( HudElement.Notices ) ? DisplayMode.Flex : DisplayMode.None;
+		// notices stack themselves in the top right, the layout lives in Notices.cs.scss
+		var visible = Hud.IsVisible( HudElement.Notices );
+
+		Panel.Style.Display = visible ? DisplayMode.Flex : DisplayMode.None;
+		Panel.Style.Top = Hud.MarginLength;
 		Panel.Style.Right = Hud.MarginLength;
 
-		var voices = Facepunch.UI.Voices.ListHeight;
-		var bottom = Hud.StackBottom + (voices > 0 ? voices : 0);
-		Panel.Style.Bottom = Length.Pixels( bottom * Panel.ScaleFromScreen + (voices > 0 ? VoicesGap : 0) );
+		Height = visible && Panel.HasChildren ? Panel.Box.Rect.Height : 0;
+	}
+
+	protected override void OnDisabled()
+	{
+		base.OnDisabled();
+		Height = 0;
 	}
 }

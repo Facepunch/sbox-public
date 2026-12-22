@@ -77,9 +77,15 @@ public partial struct Friend : IEquatable<Friend>
 	public readonly bool IsFriend => Relationship == Relationship.Friend;
 
 	/// <summary>
-	/// Returns true if you have blocked/ignored this user
+	/// Returns true if you have blocked this user from contacting you. Ignoring their friend request doesn't count.
 	/// </summary>
-	public readonly bool IsBlocked => Relationship == Relationship.Blocked;
+	public readonly bool IsBlocked => IsBlockedRelationship( Relationship );
+
+	/// <summary>
+	/// Steam calls blocking someone "ignoring" them. Its <see cref="Relationship.Blocked"/> only means
+	/// you ignored their friend request.
+	/// </summary>
+	internal static bool IsBlockedRelationship( Relationship relationship ) => relationship is Relationship.Ignored or Relationship.IgnoredFriend;
 
 	/// <summary>
 	/// Returns true if your friend is away

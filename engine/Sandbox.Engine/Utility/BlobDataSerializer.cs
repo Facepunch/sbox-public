@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Text.Json.Nodes;
 using Sandbox.Hashing;
+using Sandbox.Utility;
 
 namespace Sandbox;
 
@@ -19,6 +20,10 @@ internal static class BlobDataSerializer
 	internal readonly record struct RegisteredBlob( BlobData Blob, byte[] Data );
 
 	private static BlobContext _current;
+	[ThreadStatic] private static bool _inline;
+
+	/// <summary>File data or self-contained JSON (including both sides of a prefab diff), not a transient copy.</summary>
+	internal static bool IsPersistent => _current?.ForFile ?? _inline;
 
 	/// <summary>
 	/// Indicates whether a blob context is currently active.
@@ -38,11 +43,25 @@ internal static class BlobDataSerializer
 
 		// The id is derived from the serialized content, so unchanged data always produces
 		// the same id - repeated saves stay byte-identical and identical blobs deduplicate.
-		var data = SerializeBlob( blob );
-		var guid = DeriveContentGuid( data );
+		// An unchanged blob that kept its bytes is taken as those, a terrain's maps aren't compressed again each time.
+		Guid guid;
+		byte[] data;
 
-		if ( _current.TryReference( guid ) )
-			return guid;
+		var kept = !blob.ReferenceOnly || _current.Sources is not null ? blob.Unchanged : null;
+		if ( kept is not null && _current.TryReference( kept.Id ) )
+			return kept.Id;
+
+		if ( kept?.Data is not null )
+		{
+			(guid, data) = (kept.Id, kept.Data);
+		}
+		else
+		{
+			data = SerializeBlob( blob );
+			guid = DeriveContentGuid( data );
+			if ( !blob.ReferenceOnly ) blob.Keep( guid, data );
+			if ( _current.TryReference( guid ) ) return guid;
+		}
 
 		_current.Blobs[guid] = new RegisteredBlob( blob, data );
 		return guid;
@@ -93,12 +112,14 @@ internal static class BlobDataSerializer
 		if ( _current == null )
 			return null;
 
+		byte[] blobData;
 		if ( _current.Blobs.TryGetValue( guid, out var registeredBlob ) )
-			return registeredBlob.Blob;
-
-		// Fall back to pre-existing binary data loaded from file
-		var binaryData = _current.BinaryData;
-		if ( binaryData == null || !binaryData.TryGetValue( guid, out var blobData ) )
+		{
+			if ( !registeredBlob.Blob.ReferenceOnly ) return registeredBlob.Blob;
+			// A live writer may have changed since capture.
+			blobData = registeredBlob.Data;
+		}
+		else if ( !_current.BinaryData.TryGetValue( guid, out blobData ) )
 		{
 			_current.WarnMissing( guid );
 			return null;
@@ -109,6 +130,13 @@ internal static class BlobDataSerializer
 
 		if ( !instance.TryDeferLoad( blobData ) )
 			LoadInto( instance, blobData );
+
+		// Its bytes as stored, under the id the file has them by, unless they were of an older version
+		if ( blobData.Length >= sizeof( int ) && BinaryPrimitives.ReadInt32LittleEndian( blobData ) == instance.Version )
+		{
+			if ( !instance.ReferenceOnly ) instance.Keep( guid, blobData );
+			else if ( _current.FromFile && registeredBlob.Blob is null ) instance.Keep( guid, null );
+		}
 
 		return instance;
 	}
@@ -236,9 +264,11 @@ internal static class BlobDataSerializer
 	/// With <paramref name="referenceMounted"/>, blobs that are in a mounted file are left out and
 	/// the file is listed in <see cref="BlobContext.Sources"/> for the reader to load them from.
 	/// </summary>
-	public static BlobContext Capture( bool referenceMounted = false )
+	/// <param name="referenceMounted">Reference blobs already present in mounted files.</param>
+	/// <param name="forFile">Write persistent data rather than a temporary snapshot.</param>
+	public static BlobContext Capture( bool referenceMounted = false, bool forFile = false )
 	{
-		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null };
+		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null, ForFile = forFile };
 		_current = context;
 		return context;
 	}
@@ -251,20 +281,10 @@ internal static class BlobDataSerializer
 	/// </summary>
 	internal static IDisposable Suppress()
 	{
-		return new SuppressScope( _current );
-	}
-
-	private sealed class SuppressScope : IDisposable
-	{
-		private readonly BlobContext _previous;
-
-		public SuppressScope( BlobContext previous )
-		{
-			_previous = previous;
-			_current = null;
-		}
-
-		public void Dispose() => _current = _previous;
+		var previous = (_current, _inline);
+		_current = null;
+		_inline = true;
+		return DisposeAction.Create( () => (_current, _inline) = previous );
 	}
 
 	/// <summary>
@@ -406,6 +426,8 @@ internal static class BlobDataSerializer
 		private Func<Dictionary<Guid, byte[]>> _resolveBinaryData;
 		private readonly BlobContext _previous;
 
+		internal bool ForFile { get; init; }
+		internal bool FromFile => _resolveBinaryData is not null;
 		internal Dictionary<Guid, byte[]> BinaryData => _binaryData ??= _resolveBinaryData?.Invoke() ?? new();
 
 		/// <summary>

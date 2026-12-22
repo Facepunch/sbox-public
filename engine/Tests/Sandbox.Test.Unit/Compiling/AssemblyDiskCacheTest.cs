@@ -10,7 +10,8 @@ namespace CompilingTests;
 public class AssemblyDiskCacheTest
 {
 	DirectoryInfo root;
-	string Shipped => Path.Combine( root.FullName, "shipped" );
+	string Dll => Path.Combine( root.FullName, "package.test.dll" );
+	string Archive => Path.ChangeExtension( Dll, ".cll" );
 	string Local => Path.Combine( root.FullName, "local" );
 
 	/// <summary>
@@ -29,14 +30,158 @@ public class AssemblyDiskCacheTest
 	[TestCleanup]
 	public void Cleanup() => root.Delete( true );
 
-	async Task<CompilerOutput> Build( AssemblyDiskCache cache, bool valid = true, bool absolutePaths = false )
+	/// <summary>
+	/// Extra source alone must not replace the shipped DLL, even if an earlier client cached it.
+	/// </summary>
+	[TestMethod]
+	public async Task SandboxIgnoresLeftoverSources()
+	{
+		var original = await Build( null );
+		original.WritePrecompiled( root.FullName, includeArchive: true );
+		var cache = new AssemblyDiskCache( Local );
+		File.WriteAllText( Path.Combine( root.FullName, "Old.cs" ), "public class Old {}" );
+		var local = await Build( cache );
+		Assert.AreNotEqual( original.CacheKey, local.CacheKey );
+		var shipped = await Build( cache, bundled: true );
+		CollectionAssert.AreEqual( original.AssemblyData, shipped.AssemblyData );
+		CollectionAssert.AreEqual( original.GetArchiveBytes(), shipped.GetArchiveBytes() );
+
+		var razor = Path.Combine( root.FullName, "Old.razor" );
+		File.WriteAllText( razor, "<div />" );
+		Assert.AreEqual( original.Version, (await Build( cache, bundled: true )).Version );
+		File.Delete( razor );
+
+		File.WriteAllText( Path.Combine( root.FullName, "Game.cs" ), "public class Edited {}" );
+		var edited = await Build( cache, bundled: true );
+		Assert.AreNotEqual( original.Version, edited.Version );
+		Assert.IsTrue( edited.Archive.SyntaxTrees.Any( t => t.FilePath == "Old.cs" ) );
+
+		// A repeat launch only needs the shipped checksum, even if the archive is unavailable.
+		File.Delete( Archive );
+		Assert.AreEqual( edited.Version, (await Build( cache, bundled: true )).Version );
+
+		// Steam now ships the edited class, so Old.cs becomes a leftover again.
+		File.Delete( Path.Combine( root.FullName, "Old.cs" ) );
+		var updated = await Build( null );
+		updated.WritePrecompiled( root.FullName, includeArchive: true );
+		File.WriteAllText( Path.Combine( root.FullName, "Old.cs" ), "public class Old {}" );
+		Assert.AreEqual( updated.Version, (await Build( cache, bundled: true )).Version );
+	}
+
+	/// <summary>
+	/// A failed initial Sandbox compile gets the shipped DLL and its own archive, without caching the failure.
+	/// </summary>
+	[TestMethod]
+	public async Task SandboxFallback()
+	{
+		var original = await Build( null );
+		original.WritePrecompiled( root.FullName, includeArchive: true );
+		var cache = new AssemblyDiskCache( Local );
+		File.WriteAllText( Path.Combine( root.FullName, "Game.cs" ), "invalid source" );
+		await Build( cache, valid: false );
+		var recovered = await Build( cache, bundled: true );
+		CollectionAssert.AreEqual( original.AssemblyData, recovered.AssemblyData );
+		CollectionAssert.AreEqual( original.GetArchiveBytes(), recovered.GetArchiveBytes() );
+		Assert.AreEqual( original.CacheKey, recovered.CacheKey );
+		Assert.IsFalse( Directory.Exists( Local ) );
+
+		using var group = new CompileGroup( "Edited game" );
+		var compiler = group.CreateCompiler( "test", root.FullName, new() );
+		compiler.DiskCache = cache;
+		compiler.UseAbsoluteSourcePaths = false;
+		compiler.PrecompiledAssemblyPath = Dll;
+		compiler.AllowPrecompiledFallback = true;
+		File.WriteAllText( Path.Combine( root.FullName, "Game.cs" ), "public class Edited {}" );
+		Assert.IsTrue( await group.BuildAsync() );
+		Assert.AreNotEqual( original.Version, compiler.Output.Version );
+		var editedArchive = compiler.Output.GetArchiveBytes();
+
+		File.WriteAllText( Path.Combine( root.FullName, "Game.cs" ), "invalid source" );
+		compiler.MarkForRecompile();
+		Assert.IsFalse( await group.BuildAsync(), "Hotload must report errors instead of reverting edits." );
+
+		using var received = new CompileGroup( "Received game" );
+		var remote = received.CreateCompiler( "test", null, new() );
+		remote.DiskCache = cache;
+		remote.PrecompiledAssemblyPath = Dll;
+		remote.AllowPrecompiledFallback = true;
+		remote.UpdateFromArchive( compiler.Output.Archive, compiler.Output.GetArchiveBytes() );
+		Assert.IsFalse( await received.BuildAsync(), "A server archive cannot select the installed fallback." );
+
+		File.Delete( Archive );
+		await Build( cache, valid: false, bundled: true );
+		File.WriteAllBytes( Archive, editedArchive );
+		await Build( cache, valid: false, bundled: true );
+		File.WriteAllBytes( Archive, original.GetArchiveBytes() );
+		File.AppendAllText( Dll, "corrupt" );
+		await Build( cache, valid: false, bundled: true );
+	}
+
+	async Task<CompilerOutput> Build( AssemblyDiskCache cache, bool valid = true, bool absolutePaths = false, bool bundled = false )
 	{
 		using var group = new CompileGroup( "Disk cache" );
 		var compiler = group.CreateCompiler( "test", root.FullName, new() );
 		compiler.UseAbsoluteSourcePaths = absolutePaths;
 		compiler.DiskCache = cache;
+		compiler.PrepareCacheKey = cache is null && !bundled;
+		if ( bundled )
+		{
+			compiler.PrecompiledAssemblyPath = Dll;
+			compiler.AllowPrecompiledFallback = true;
+		}
 		Assert.AreEqual( valid, await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
 		return compiler.Output;
+	}
+
+	/// <summary>
+	/// Runtime builds can serve the same source to a client and rebuild after an edit without retaining Roslyn.
+	/// </summary>
+	[TestMethod]
+	public async Task RuntimeRebuildAndReceive()
+	{
+		var path = Path.Combine( root.FullName, "Game.cs" );
+		File.WriteAllText( path, "#warning example {0}\npublic class Game {}" );
+		using var group = new CompileGroup( "Runtime" ) { IsRuntime = true };
+		var compiler = group.CreateCompiler( "test", root.FullName, new() );
+		compiler.UseAbsoluteSourcePaths = false;
+		compiler.DiskCache = new AssemblyDiskCache( Local );
+		Assert.IsTrue( await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
+		AssertRuntimeOutput( compiler );
+
+		var bytes = compiler.Output.GetArchiveBytes();
+		using var client = new CompileGroup( "Client" ) { IsRuntime = true };
+		var receiver = client.CreateCompiler( "test", null, new() );
+		receiver.UpdateFromArchive( new CodeArchive( bytes ), bytes );
+		Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
+		AssertRuntimeOutput( receiver );
+		CollectionAssert.AreEqual( bytes, receiver.Output.Archive.Serialize() );
+
+		File.WriteAllText( path, "public class Game : Missing {}" );
+		compiler.MarkForRecompile();
+		Assert.IsFalse( await group.BuildAsync() );
+		var error = group.BuildResult.Diagnostics.First( d => d.GetMessage().Contains( "Missing" ) );
+		Assert.IsNull( error.Location.SourceTree );
+		Assert.AreEqual( "Game.cs", error.Location.GetLineSpan().Path );
+		Assert.IsNull( compiler.BuildResult );
+
+		File.WriteAllText( path, "public class Edited {}" );
+		compiler.MarkForRecompile();
+		Assert.IsTrue( await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
+		Assert.IsFalse( compiler.incrementalState.HasState );
+		Assert.IsTrue( compiler.Output.Archive.Sources.Any( f => f.Text.Contains( "class Edited" ) ) );
+
+		static void AssertRuntimeOutput( Compiler compiler )
+		{
+			Assert.IsFalse( compiler.incrementalState.HasState );
+			Assert.IsNull( compiler.BuildResult );
+			Assert.IsNotNull( compiler.MetadataReference );
+			Assert.IsTrue( compiler.Output.Archive.Sources.All( f => f.Tree is null ) );
+			var warning = compiler.Output.Diagnostics.First( d => d.Id == "CS1030" );
+			Assert.IsTrue( warning.GetMessage().Contains( "example {0}" ) );
+			Assert.IsNull( warning.Location.SourceTree );
+			Assert.AreEqual( "Game.cs", warning.Location.GetLineSpan().Path );
+			Assert.AreEqual( 0, warning.Location.GetLineSpan().StartLinePosition.Line );
+		}
 	}
 
 	/// <summary>
@@ -45,29 +190,29 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task LocalHitEditCorruptionAndRevert()
 	{
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		var original = await Build( cache );
 		Assert.AreEqual( original.Version, (await Build( cache )).Version );
-		Assert.IsFalse( Directory.Exists( Shipped ) );
+		Assert.IsFalse( File.Exists( Dll ) );
 
-		var bad = Directory.GetFiles( Local, "*.dll" ).Single();
+		var bad = Directory.GetFiles( Local, "*.cache" ).Single();
 		File.WriteAllBytes( bad, [0] );
 		var repaired = await Build( cache );
 		Assert.AreNotEqual( original.Version, repaired.Version );
-		CollectionAssert.AreEqual( repaired.AssemblyData, File.ReadAllBytes( bad ) );
+		CollectionAssert.AreEqual( repaired.AssemblyData, cache.Load( repaired.CacheKey ) );
 		Assert.AreEqual( repaired.Version, (await Build( cache )).Version );
 
-		AssemblyDiskCache.Write( Shipped, original.CacheKey, original.AssemblyData );
-		Assert.AreEqual( original.Version, (await Build( cache )).Version, "Shipped entry should win" );
-		Assert.AreEqual( original.Version, (await Build( new AssemblyDiskCache( Shipped, null ) )).Version );
-		Assert.AreEqual( repaired.Version, (await Build( new AssemblyDiskCache( null, Local ) )).Version );
+		original.WritePrecompiled( root.FullName, includeArchive: true );
+		Assert.AreEqual( original.Version, (await Build( cache, bundled: true )).Version, "Shipped entry should win" );
+		Assert.AreEqual( original.Version, (await Build( null, bundled: true )).Version );
+		Assert.AreEqual( repaired.Version, (await Build( new AssemblyDiskCache( Local ) )).Version );
 		var path = Path.Combine( root.FullName, "Game.cs" );
 		File.AppendAllText( path, "\n// changed" );
 		var changed = await Build( cache );
 		Assert.AreNotEqual( original.CacheKey, changed.CacheKey );
 		Assert.AreEqual( changed.Version, (await Build( cache )).Version );
 		File.WriteAllText( path, "public class Game {}" );
-		Assert.AreEqual( original.Version, (await Build( cache )).Version );
+		Assert.AreEqual( original.Version, (await Build( cache, bundled: true )).Version );
 	}
 
 	/// <summary>
@@ -76,16 +221,16 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task AbsolutePathBuildsKeyedBySourcePaths()
 	{
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		var portable = await Build( cache );
-		AssemblyDiskCache.Write( Shipped, portable.CacheKey, portable.AssemblyData );
+		portable.WritePrecompiled( root.FullName );
 
-		var absolute = await Build( cache, absolutePaths: true );
+		var absolute = await Build( cache, absolutePaths: true, bundled: true );
 		Assert.IsNotNull( absolute.CacheKey );
 		Assert.AreNotEqual( portable.CacheKey, absolute.CacheKey );
 		Assert.AreNotEqual( portable.Version, absolute.Version );
-		Assert.AreEqual( absolute.Version, (await Build( cache, absolutePaths: true )).Version );
-		Assert.AreEqual( 2, Directory.GetFiles( Local, "*.dll" ).Length );
+		Assert.AreEqual( absolute.Version, (await Build( cache, absolutePaths: true, bundled: true )).Version );
+		Assert.AreEqual( 2, Directory.GetFiles( Local, "*.cache" ).Length );
 	}
 
 	/// <summary>
@@ -94,21 +239,16 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task ChecksumMatchesBothInputsAndDll()
 	{
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		var first = await Build( cache );
-		var checksum = Path.Combine( Local, $"{first.CacheKey}.sha256" );
-		File.Delete( checksum );
-		Assert.IsNull( cache.LoadLocal( first ) );
-		File.WriteAllBytes( checksum, [0] );
-		Assert.IsNull( cache.LoadLocal( first ) );
+		var file = Path.Combine( Local, $"{first.CacheKey}.cache" );
+		File.WriteAllBytes( file, [0] );
+		Assert.IsNull( cache.Load( first.CacheKey ) );
 		cache.Store( first );
 		File.AppendAllText( Path.Combine( root.FullName, "Game.cs" ), "\n// change" );
 		var second = await Build( cache );
-		foreach ( var extension in new[] { "dll", "sha256" } )
-		{
-			File.Copy( Path.Combine( Local, $"{first.CacheKey}.{extension}" ), Path.Combine( Local, $"{second.CacheKey}.{extension}" ), true );
-		}
-		Assert.IsNull( cache.LoadLocal( second ) );
+		File.Copy( file, Path.Combine( Local, $"{second.CacheKey}.cache" ), true );
+		Assert.IsNull( cache.Load( second.CacheKey ) );
 	}
 
 	/// <summary>
@@ -118,7 +258,7 @@ public class AssemblyDiskCacheTest
 	public async Task WriteFailuresAndCompilerErrors()
 	{
 		File.WriteAllText( Local, "not a directory" );
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		Assert.IsTrue( (await Build( cache )).Successful );
 		File.Delete( Local );
 		File.AppendAllText( Path.Combine( root.FullName, "Game.cs" ), "invalid source!" );
@@ -132,11 +272,11 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task ConcurrentWritersPublishCompleteFiles()
 	{
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		var output = await Build( cache );
 		await Task.WhenAll( Enumerable.Range( 0, 6 ).Select( _ => Task.Run( () => cache.Store( output ) ) ) );
-		CollectionAssert.AreEqual( output.AssemblyData, cache.LoadLocal( output ) );
-		Assert.AreEqual( 2, Directory.GetFiles( Local ).Length );
+		CollectionAssert.AreEqual( output.AssemblyData, cache.Load( output.CacheKey ) );
+		Assert.AreEqual( 1, Directory.GetFiles( Local ).Length );
 	}
 
 	/// <summary>
@@ -145,7 +285,7 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task ReceivedArchiveUsesItsOwnInputs()
 	{
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		var project = await Build( cache );
 		var original = project.GetArchiveBytes();
 
@@ -176,20 +316,20 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task RecentlyReadEntrySurvivesCleanup()
 	{
-		var cache = new AssemblyDiskCache( Shipped, Local );
+		var cache = new AssemblyDiskCache( Local );
 		var first = await Build( cache );
 		var path = Path.Combine( root.FullName, "Game.cs" );
 		File.AppendAllText( path, "\n// second" );
 		var second = await Build( cache );
-		var firstFile = Path.Combine( Local, $"{first.CacheKey}.dll" );
-		var secondFile = Path.Combine( Local, $"{second.CacheKey}.dll" );
+		var firstFile = Path.Combine( Local, $"{first.CacheKey}.cache" );
+		var secondFile = Path.Combine( Local, $"{second.CacheKey}.cache" );
 		File.SetLastWriteTimeUtc( firstFile, DateTime.UtcNow.AddDays( -3 ) );
 		File.SetLastWriteTimeUtc( secondFile, DateTime.UtcNow.AddDays( -2 ) );
-		CollectionAssert.AreEqual( first.AssemblyData, cache.LoadLocal( first ) );
+		CollectionAssert.AreEqual( first.AssemblyData, cache.Load( first.CacheKey ) );
 
 		File.AppendAllText( path, "\n// third" );
 		var third = await Build( cache );
-		new AssemblyDiskCache( Shipped, Local, first.AssemblyData.Length + third.AssemblyData.Length + 64 ).Store( third );
+		new AssemblyDiskCache( Local, first.AssemblyData.Length + third.AssemblyData.Length + 64 ).Store( third );
 		Assert.IsTrue( File.Exists( firstFile ) );
 		Assert.IsFalse( File.Exists( secondFile ) );
 	}
@@ -200,16 +340,23 @@ public class AssemblyDiskCacheTest
 	[TestMethod]
 	public async Task PrunesOldOwnedEntries()
 	{
-		var first = await Build( new AssemblyDiskCache( Shipped, Local ) );
-		var old = Directory.GetFiles( Local, "*.dll" ).Single();
+		var first = await Build( new AssemblyDiskCache( Local ) );
+		var old = Directory.GetFiles( Local, "*.cache" ).Single();
 		File.SetLastWriteTimeUtc( old, DateTime.UtcNow.AddDays( -2 ) );
-		var unrelated = Path.Combine( Local, "other.dll" );
+		var unrelated = Path.Combine( Local, "other.cache" );
 		File.WriteAllBytes( unrelated, [1] );
+		var legacy = Path.Combine( Local, $"sandbox.{Guid.NewGuid():N}" );
+		File.WriteAllBytes( legacy + ".dll", [1] );
+		File.WriteAllBytes( legacy + ".sha256", [1] );
+		File.WriteAllBytes( legacy + ".pdb", [1] );
 		File.AppendAllText( Path.Combine( root.FullName, "Game.cs" ), "\n// edit" );
-		var cache = new AssemblyDiskCache( Shipped, Local, first.AssemblyData.LongLength + 512 );
+		var cache = new AssemblyDiskCache( Local, first.AssemblyData.LongLength + 512 );
 		var second = await Build( cache );
 		Assert.IsFalse( File.Exists( old ) );
 		Assert.IsTrue( File.Exists( unrelated ) );
-		CollectionAssert.AreEqual( second.AssemblyData, cache.LoadLocal( second ) );
+		Assert.IsFalse( File.Exists( legacy + ".dll" ) );
+		Assert.IsFalse( File.Exists( legacy + ".sha256" ) );
+		Assert.IsTrue( File.Exists( legacy + ".pdb" ) );
+		CollectionAssert.AreEqual( second.AssemblyData, cache.Load( second.CacheKey ) );
 	}
 }

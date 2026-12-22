@@ -6,7 +6,7 @@ namespace Sandbox.Platform;
 /// Platform-level text chat system. Provides an API for sending and receiving chat messages to users.
 /// </summary>
 [Expose]
-public static class Chat
+public static partial class Chat
 {
 	/// <summary>
 	/// The rate limit between chat messages per user.
@@ -76,11 +76,7 @@ public static class Chat
 	{
 		if ( sender is not null )
 		{
-			//
-			// Check if the sender is blocked
-			//
-			var friend = new Friend( sender.SteamId );
-			if ( friend.IsBlocked )
+			if ( IsMuted( sender ) )
 				return;
 
 			message = Utility.Steam.FilterChat( message, sender.SteamId );
@@ -108,17 +104,27 @@ public static class Chat
 	public static void AddText( string message )
 	{
 		if ( !Enabled ) return;
+
+		AddNotice( null, message );
+	}
+
+	/// <summary>
+	/// Add a notice to the chat and the console, drawn apart from what players say, with an icon of
+	/// its own - a material icon's name. Local only, and still in the console for a game without chat.
+	/// </summary>
+	public static void AddNotice( string icon, string message )
+	{
 		if ( string.IsNullOrWhiteSpace( message ) ) return;
 
-		var e = new ChatMessageEvent { Message = message };
-		DispatchSceneEvent( e );
+		var e = new ChatMessageEvent { Message = message, Icon = icon };
+		if ( Enabled ) DispatchSceneEvent( e );
 
 		if ( e.Suppress )
 			return;
 
 		Log.Info( $"{e.Message}" );
 
-		OnMessage?.Invoke( e );
+		if ( Enabled ) OnMessage?.Invoke( e );
 	}
 
 	/// <summary>
@@ -173,6 +179,8 @@ public static class Chat
 
 	static void OnClientReceivePlayerNotification( ChatPlayerNotificationMsg msg, Connection source, Guid guid )
 	{
+		if ( source is null || !source.IsHost ) return;
+
 		var name = Connection.Find( msg.SenderId )?.Name ?? "Unknown Player";
 
 		AddText( msg.Joined
@@ -263,6 +271,10 @@ public static class Chat
 		}
 		else if ( source is not null )
 		{
+			// Everyone else still gets it, only the host has muted them
+			if ( IsMuted( source ) )
+				return;
+
 			// Filter the host's local copy after sending, so clients use their own preferences.
 			e.Message = Utility.Steam.FilterChat( e.Message, source.SteamId );
 		}
@@ -275,6 +287,8 @@ public static class Chat
 	/// </summary>
 	static void OnClientReceive( ChatBroadcastMsg msg, Connection source, Guid guid )
 	{
+		if ( source is null || !source.IsHost ) return;
+
 		var sender = Connection.Find( msg.SenderId );
 		Message( sender, msg.Message );
 	}

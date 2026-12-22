@@ -23,34 +23,34 @@ public sealed class DepthOfFieldFocusRangeControlWidget : ControlWidget
 
 	private void PickFocus()
 	{
-		var viewport = SceneViewWidget.Current?.LastSelectedViewportWidget;
 		var focalDistance = SerializedProperty.Parent?.GetProperty( nameof( DepthOfField.FocalDistance ) );
-		var session = SceneEditorSession.Resolve( SerializedProperty.GetContainingGameObject() );
+		var session = SceneEditorSession.Resolve( SerializedProperty.GetContainingGameObject() ) as SceneEditorSession;
 		var target = focalDistance?.Parent?.Targets.OfType<DepthOfField>().FirstOrDefault();
 
-		if ( !viewport.IsValid() || !target.IsValid() || viewport.SceneView.Session != session )
+		if ( session is null || !target.IsValid() )
 			return;
 
+		// Restores a running pick's preview first, so it isn't taken as the original
+		ScenePositionPicker.Cancel();
 		var originalDistance = focalDistance.As.Float;
-		ScenePositionPicker picker = null;
 
-		float GetDistance( Vector3 position )
+		static float GetDistance( ScenePoint point )
 		{
-			return picker.GetViewDepth( position ).Clamp( 1.0f, 16000.0f );
+			return point.ViewDepth.Clamp( 1.0f, 16000.0f );
 		}
 
-		void SetDistance( Vector3 position )
+		void SetDistance( ScenePoint point )
 		{
 			if ( target.IsValid() )
-				focalDistance.As.Float = GetDistance( position );
+				focalDistance.As.Float = GetDistance( point );
 		}
 
-		void Finish( Vector3 position )
+		void Finish( ScenePoint point )
 		{
 			if ( !target.IsValid() )
 				return;
 
-			var pickedDistance = GetDistance( position );
+			var pickedDistance = GetDistance( point );
 			focalDistance.As.Float = originalDistance;
 
 			using ( session.UndoScope( "Pick Depth Of Field Focus" ).WithComponentChanges( target ).Push() )
@@ -65,9 +65,9 @@ public sealed class DepthOfFieldFocusRangeControlWidget : ControlWidget
 				focalDistance.As.Float = originalDistance;
 		}
 
-		picker = new ScenePositionPicker(
-			viewport,
-			position => $"{GetDistance( position ):0.##} units",
+		ScenePositionPicker.Start(
+			session,
+			point => $"{GetDistance( point ):0.##} units",
 			SetDistance,
 			Finish,
 			Cancel

@@ -66,13 +66,6 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		//
 		GlobalContext.Current.FileMount = new AggregateFileSystem();
 		{
-			if ( Application.IsEditor )
-			{
-				// If we're in the editor, also mount the cloud folder, which is where we 
-				// download resources and assets from sbox.game to.
-				FileSystem.Mounted.Mount( EngineFileSystem.LibraryContent );
-			}
-
 			FileSystem.Mounted.CreateAndMount( EngineFileSystem.Root, "/core/" );
 
 			if ( !Application.IsStandalone )
@@ -155,7 +148,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			|| AssemblyEnroller?.GetLoadedAssemblies().Length > 0;
 		gameLoadStarted = false;
 
-		// The menu's resources after the last close's rescan, before anything is unmounted or mounted again
+		// The menu's resources after the last close, before anything is unmounted or mounted again
 		IMenuDll.Current?.FinishReset();
 
 		// The menu loaded its resources moments ago during startup, so there is nothing to reset yet. Nor when no package
@@ -201,6 +194,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		AssemblyEnroller?.Dispose();
 		AssemblyEnroller = null;
 
+		ReleaseNetworkCompilers();
 		CodeArchiveTable.Reset();
 		ScriptTable.Reset();
 		_initialNetworkScriptsPublished = false;
@@ -318,12 +312,13 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		if ( hadPreviousEnvironment )
 		{
 			// Its type library's strings needn't be kept around for the next game
+			DisplayInfo.ClearTitleCache();
 			StringPool.Clear();
 
 			// Start collecting what the last game left, in the background: a blocking collection of the whole heap freezes
 			// every managed thread, the audio mixer included, for a third of a second. It returns at once, so the last
 			// game's finalizers run during the next load and the native releases they queue run between its frames.
-			GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+			_ = ManagedHeap.CollectFullAsync();
 		}
 	}
 
@@ -376,10 +371,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			Configuration = newConfig
 		};
 
-		foreach ( var tree in compiler.Output.Archive.SyntaxTrees )
+		foreach ( var file in compiler.Output.Archive.Sources )
 		{
-			var text = tree.GetText().ToString();
-			var newTree = CSharpSyntaxTree.ParseText( text, path: tree.FilePath, encoding: System.Text.Encoding.UTF8, options: newConfig.GetParseOptions() );
+			var newTree = CSharpSyntaxTree.ParseText( file.Text, path: file.FilePath, encoding: System.Text.Encoding.UTF8, options: newConfig.GetParseOptions() );
 
 			//
 			// Make sure we strip any disabled text trivia from the tree
@@ -667,6 +661,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false )
 	{
 		ThreadSafe.AssertIsMainThread();
+		ClosedGameMemory.GameLoading();
 
 		var previous = _loadGameTask;
 
@@ -701,10 +696,12 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// The previous load hid the loading screen on its way out, it's ours now
 		LoadingScreen.IsVisible = true;
 
-		var launch = Api.Activity.LoadBegin( ident, flags.Contains( GameLoadingFlags.Remote ) );
+		var launch = Api.Activity.LoadBegin( ident, flags.Contains( GameLoadingFlags.Remote ), flags.Contains( GameLoadingFlags.Menu ) );
 
 		try
 		{
+			PreJitEngine();
+			Graphics.WarmGameShaders();
 			await DoLoadGamePackageAsync( ident, flags, solo, token );
 			token.ThrowIfCancellationRequested();
 
@@ -834,6 +831,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				await Task.Yield();
 			}
 
+			await Mounting.Directory.PrepareGameTypesAsync( ct );
+			ct.ThrowIfCancellationRequested();
+
 			if ( !await newInstance.LoadAsync( AssemblyEnroller, ct ) )
 			{
 				if ( ct.IsCancellationRequested )
@@ -887,12 +887,6 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			//
 			if ( flags.Contains( GameLoadingFlags.Host ) )
 			{
-				if ( GlobalContext.Current.ExistingScripting is { } scripting )
-				{
-					Api.Activity.LoadStage( "scripts" );
-					await scripting.PrepareStartupMethodsAsync( ct );
-					ct.ThrowIfCancellationRequested();
-				}
 				Api.Activity.LoadStage( "scene" );
 
 				if ( !Application.IsEditor ) Game.IsPlaying = true;
@@ -1042,71 +1036,22 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		return Game.ActiveScene.GetListenerMetrics();
 	}
 
-	[ConCmd( "map", ConVarFlags.Protected | ConVarFlags.Admin, Help = "Load a map or scene, by path or Workshop ID" )]
-	public static async Task LoadMap( string target )
+	public static void Create( bool deferPreJit = false )
 	{
-		if ( !Game.IsPlaying || IGameInstance.Current is null )
-		{
-			Log.Info( "Cannot change map while the game is not playing!" );
-			return;
-		}
-
-		var options = new SceneLoadOptions();
-		var valid = ulong.TryParse( target, out var id ) ? options.SetScene( id ) : options.SetScene( target );
-		if ( !valid ) return;
-
-		using var scope = GlobalContext.GameScope();
-		await Game.ChangeSceneAsync( options );
+		var game = new GameInstanceDll();
+		IGameInstanceDll.Current = game;
+		if ( !deferPreJit ) game.PreJitEngine();
 	}
 
-	[ConCmd( "game", ConVarFlags.Protected, Help = "Play a game" )]
-	public static async Task StartGame( string gameIdent, string mapIdent = null )
+	bool preJitStarted;
+
+	// The player opens on a menu. Prepare the rest of the engine in parallel with
+	// the first game load, without compiling every gameplay method at menu startup.
+	void PreJitEngine()
 	{
-		// We don't want to open games in the editor
-		if ( Application.IsEditor )
-			return;
+		if ( preJitStarted ) return;
+		preJitStarted = true;
 
-		Api.Activity.GameRequested( new( "console", gameIdent ), replace: false );
-
-		// Local automation can launch a project directly, just like a dedicated server.
-		if ( (Application.IsDedicatedServer || Sandbox.Utility.CommandLine.HasSwitch( "-mcp" ))
-			&& gameIdent.EndsWith( ".sbproj", StringComparison.OrdinalIgnoreCase ) )
-		{
-			await Project.InitializeBuiltIn( false );
-
-			var project = await Project.AddGameFromFile( gameIdent );
-
-			if ( project is null )
-			{
-				Log.Error( $"Unable to load {gameIdent}" );
-				return;
-			}
-
-			project.IsServerProject = Application.IsDedicatedServer;
-			gameIdent = project.Package.FullIdent;
-		}
-
-		Log.Info( $"Loading game '{gameIdent}'" );
-
-		LaunchArguments.Map = mapIdent;
-
-		if ( LaunchArguments.Map is not null )
-		{
-			Log.Info( $" with map: '{LaunchArguments.Map}'" );
-		}
-
-		LoadingScreen.IsVisible = true;
-		LoadingScreen.Media = null;
-		LoadingScreen.Title = null;
-
-		await Current.LoadGamePackageAsync( gameIdent, GameLoadingFlags.Host, default );
-	}
-
-	public static void Create()
-	{
-		IGameInstanceDll.Current = new GameInstanceDll();
-
-		// PreJIT the methods in these dlls on background threads to avoid stalls during gameplay
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( GameInstanceDll ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Vector3 ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Bootstrap ).Assembly );

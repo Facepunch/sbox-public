@@ -4,6 +4,18 @@ namespace SystemTests;
 public class ParseTest
 {
 	[TestMethod]
+	public void ReadUntilOrEndLeavesFirstDelimiterAtCursor()
+	{
+		var p = new Parse( "x;body}tail" ) { Pointer = 2 };
+		Assert.AreEqual( "body", p.ReadUntilOrEnd( ";{}" ) );
+		Assert.AreEqual( '}', p.Current );
+		Assert.AreEqual( string.Empty, p.ReadUntilOrEnd( "}" ) );
+		Assert.AreEqual( "}tail", p.ReadUntilOrEnd( null ) );
+		Assert.IsTrue( p.IsEnd );
+		Assert.AreEqual( string.Empty, p.ReadUntilOrEnd( ";", acceptNone: true ) );
+	}
+
+	[TestMethod]
 	public void ReadUntilOrEndRespectParens()
 	{
 		var p = new Parse( "cubic-bezier(0.1, 0.2, 0.3, 0.4), opacity" );
@@ -42,5 +54,17 @@ public class ParseTest
 
 		p = new Parse( "ease-out next" );
 		Assert.AreEqual( "ease-out", p.ReadWord() );
+	}
+
+	[TestMethod]
+	public void IsAndTrySkipUseOffset()
+	{
+		var p = new Parse( "a,b" );
+		Assert.IsTrue( p.Is( ",b", 1 ) );
+		Assert.IsFalse( p.Is( "a,", 1 ) );
+
+		Assert.IsFalse( p.TrySkip( "a,", 1 ) );
+		Assert.IsTrue( p.TrySkip( ",b", 1 ) );
+		Assert.IsTrue( p.IsEnd );
 	}
 }

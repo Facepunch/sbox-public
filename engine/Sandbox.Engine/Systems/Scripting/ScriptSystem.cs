@@ -87,6 +87,7 @@ public sealed partial class ScriptSystem
 			DefaultNamespaces = ["Sandbox"],
 			CacheCapacity = CacheCapacity,
 			GlobalStaticTypes = [typeof( Internal.GlobalGameNamespace )],
+			PrimitiveMemberFilter = member => !TypeLibraryScriptResolver.IsDenied( member ),
 			ExtensionTypes =
 			[
 				typeof( SandboxSystemExtensions ),
@@ -109,9 +110,9 @@ public sealed partial class ScriptSystem
 		var module = new Breen.ScriptModule( _runtime, CheckAccess, assemblyOptions: new()
 		{
 			Name = "Sandbox.Game.Scripts",
+			Wrappers = ScriptNetworkWrappers.Instance,
 			ReuseUnchangedAssembly = true,
 			AllowAdditionalAssemblies = true,
-			CanReuseAssembly = CanReuseAssembly,
 			SourceLocationAttribute = SourceLocationConstructor,
 			XmlSummaryAttribute = DescriptionConstructor,
 			FieldInitializerAttribute = typeof( Upgraders.InitializedByAttribute ).GetConstructor( [typeof( string )] ),
@@ -126,11 +127,10 @@ public sealed partial class ScriptSystem
 	{
 		if ( !Module.IsFaulted ) return;
 
-		Module.StopWarmup();
 		Module.Dispose();
 		Module = CreateModule();
 		// Keep the authored sources and global store. The fresh module needs every named file compiled again.
-		_compiledFiles = null;
+		_restoreNamedFiles = true;
 		_fileStartupErrors.Clear();
 	}
 
@@ -153,7 +153,6 @@ public sealed partial class ScriptSystem
 		}
 		_fileLoadError = null;
 		RecoverFaultedModule();
-		Module.StopWarmup();
 		Module.SetStartupStore( "local", new() );
 		var result = Module.Execute( source, filePath );
 		_restoreOnTick = Module.IsFaulted;
@@ -324,11 +323,9 @@ public sealed partial class ScriptSystem
 			return;
 		}
 		DetachNetworkFiles();
-		Module.StopWarmup();
 		Module.Dispose();
 		UnregisterAssembly();
 		_libraries.Clear();
-		_parsedFiles.Clear();
 		_commandDocuments.Clear();
 		_recentDocuments.Clear();
 		_disposed = true;

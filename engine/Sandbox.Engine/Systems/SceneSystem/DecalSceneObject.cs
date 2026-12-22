@@ -189,6 +189,7 @@ internal sealed class DecalSceneObject : SceneObject
 		if ( (change & Rendering.SceneObjectChange.Settings) != 0 )
 		{
 			decal.Color = render.Texture( colorTexture );
+			decal.SheetData = colorTexture?.SequenceData ?? default;
 			decal.Normal = render.Texture( normalTexture );
 			decal.RoughnessMetalnessOcclusion = render.Texture( rmoTexture );
 			decal.Height = render.Texture( heightTexture );

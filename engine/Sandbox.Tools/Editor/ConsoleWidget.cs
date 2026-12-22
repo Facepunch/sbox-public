@@ -30,8 +30,6 @@ internal class ConsoleWidget : Widget
 
 	// Copied from addons Theme.cs
 	static readonly Color MessageButtonColor = Color.Parse( "#cccdcd" ) ?? default;
-	static readonly Color WarningButtonColor = Color.Parse( "#E6DB74" ) ?? default;
-	static readonly Color ErrorButtonColor = Color.Parse( "#FB5A5A" ) ?? default;
 	static readonly Color FilterButtonColor = Color.Parse( "#cccdcd" ) ?? default;
 
 	Widget Inspector;
@@ -203,13 +201,13 @@ internal class ConsoleWidget : Widget
 		Warning.Button = new Button( "0", "warning", this )
 		{
 			Clicked = () => { Warning.Toggle(); OnFilter(); RaiseConsole(); },
-			OnPaintOverride = () => DrawToggleButton( Warning.Button, WarningButtonColor, "warning", Warning.Disabled, TextFlag.Center ),
+			OnPaintOverride = () => DrawToggleButton( Warning.Button, Theme.Yellow, "warning", Warning.Disabled, TextFlag.Center ),
 		};
 
 		Error.Button = new Button( "0", "error", this )
 		{
 			Clicked = () => { Error.Toggle(); OnFilter(); RaiseConsole(); },
-			OnPaintOverride = () => DrawToggleButton( Error.Button, ErrorButtonColor, "error", Error.Disabled, TextFlag.Center ),
+			OnPaintOverride = () => DrawToggleButton( Error.Button, Theme.Red, "error", Error.Disabled, TextFlag.Center ),
 		};
 
 		EditorWindow.StatusBar.AddWidgetRight( Message.Button, 0 );
@@ -432,7 +430,7 @@ internal class ConsoleWidget : Widget
 
 		var textcolor = "#3f3";
 		var message = $"> {command}";
-		var html = $"<div><span style=\"color: rgb(75, 122, 75); background-color: rgb(34, 41, 34);\">&nbsp;{DateTime.Now.ToString( "hh:mm:ss" )}&nbsp;</span> <span style=\"color: {textcolor}\">&nbsp;{message}</span></div>";
+		var html = $"<div><span style=\"color: rgb(75, 122, 75); background-color: rgb(34, 41, 34);\">&nbsp;{DateTime.Now.ToString( "HH:mm:ss" )}&nbsp;</span> <span style=\"color: {textcolor}\">&nbsp;{message}</span></div>";
 		Output.AddEvent( html, new LogEvent() );
 
 		ConsoleSystem.Run( command );
@@ -612,7 +610,7 @@ internal class ConsoleWidget : Widget
 			}
 
 			var html = $"<div>" +
-				$"<span style=\"color: rgb(75, 122, 75); background-color: rgb(34, 41, 34);\">&nbsp;{e.Time.ToString( "hh:mm:ss" )}&nbsp;</span>" +
+				$"<span style=\"color: rgb(75, 122, 75); background-color: rgb(34, 41, 34);\">&nbsp;{e.Time.ToString( "HH:mm:ss" )}&nbsp;</span>" +
 				$"{loggerName}" +
 				$"{repeatText}" +
 				$"<span style=\"color: {textcolor}\">&nbsp;{message}</span>" +

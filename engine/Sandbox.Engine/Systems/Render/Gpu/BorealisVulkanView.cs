@@ -169,7 +169,11 @@ internal sealed class BorealisVulkanView : Graphics.IFrameView, IDisposable
 		var bounds = obj.Bounds;
 		var center = bounds.Center;
 		var chosen = Borealis.LightProbeVolume.Choose( volumes, center, center, bounds.Extents, (uint)obj.LightGroup, 0, subWorlds );
-		return chosen >= 0 && volumes[chosen].Attributes is Borealis.Backend.BackendParameters parameters ? parameters.Get( ProbeConstantsName ) as byte[] : null;
+		if ( chosen < 0 ) return null;
+		var volume = volumes[chosen];
+		var attributes = volume.RequestAttributes();
+		volume.UploadRequested();
+		return attributes is Borealis.Backend.BackendParameters parameters ? parameters.Get( ProbeConstantsName ) as byte[] : null;
 	}
 
 	/// <summary>

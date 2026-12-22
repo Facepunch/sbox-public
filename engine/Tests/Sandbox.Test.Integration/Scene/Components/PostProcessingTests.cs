@@ -1559,6 +1559,21 @@ public class PostProcessingComponentTest
 			Assert.AreEqual( UberPostEffect.Tonemap, Output( plan, layers, false, into ) );
 			Assert.AreEqual( (int)Tonemapping.TonemappingMode.ACES, into.GetInt( "UberTonemap" ) );
 
+			// A volume can replace the camera curve. The output copy must not tonemap it again.
+			var volume = scene.CreateObject().Components.Create<PostProcessVolume>();
+			volume.SceneVolume = new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite };
+			var custom = volume.GameObject.Components.Create<Tonemapping>();
+			custom.CurveMaterial = Material.FromShader( "shaders/passes/frame/copytexture.shader" );
+			custom.MaximumExposure = 2;
+			scene.GameTick();
+			Assert.AreEqual( 2f, cam.AutoExposure.MaximumExposure );
+			Assert.IsNotNull( FindLayer( cam, Stage.Tonemapping, "Tonemapping" ).CommandList );
+			Assert.IsNull( cam.PostProcess.DeferTonemap( true ) );
+			volume.GameObject.Destroy();
+			scene.GameTick();
+			layers = cam.PostProcess;
+			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
+
 			// With the first run after it: chromatic aberration and the colour adjustments
 			into.Clear();
 			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );

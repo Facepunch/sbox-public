@@ -52,11 +52,18 @@ internal static partial class AudioEngine
 	}
 
 	/// <summary>
+	/// The loading screen is up.
+	/// </summary>
+	internal static bool Loading { get; private set; }
+
+	/// <summary>
 	/// Loading stalls the managed mixer for whole garbage collections, so keep enough mixed ahead to play through them.
 	/// Back to the device's usual lead when loading ends.
 	/// </summary>
 	internal static void SetLoading( bool loading )
 	{
+		Loading = loading;
+
 		if ( Application.IsUnitTest && !Application.IsInitialized ) return;
 		if ( !IsValid ) return;
 

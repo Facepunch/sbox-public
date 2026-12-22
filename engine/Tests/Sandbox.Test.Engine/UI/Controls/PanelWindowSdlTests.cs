@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.UI;
 using System;
@@ -18,12 +19,12 @@ public unsafe class PanelWindowSdlTests
 	[TestMethod]
 	public void OverlappingDialogsDoNotShareASelection()
 	{
-		var saved = Sdl.__N.globalSdl_ShowOpenFolderDialogAt;
+		var saved = Sdl.Extensions.ShowOpenFolderDialogAt;
 		var wasMainThread = ThreadSafe.IsMainThread;
 		ThreadSafe.MarkMainThread();
 		try
 		{
-			Sdl.__N.globalSdl_ShowOpenFolderDialogAt = &OpenFolder;
+			Sdl.Extensions.ShowOpenFolderDialogAt = &OpenFolder;
 			var first = PanelWindowDialogs.PickFolder( IntPtr.Zero, null );
 			var second = PanelWindowDialogs.PickSaveFile( IntPtr.Zero, null, null );
 			Assert.IsTrue( second.IsCompletedSuccessfully );
@@ -38,13 +39,13 @@ public unsafe class PanelWindowSdlTests
 				MainThread.RunQueues();
 				dialogCallback = IntPtr.Zero;
 			}
-			Sdl.__N.globalSdl_ShowOpenFolderDialogAt = saved;
+			Sdl.Extensions.ShowOpenFolderDialogAt = saved;
 			typeof( ThreadSafe ).GetField( "isMainThread", BindingFlags.NonPublic | BindingFlags.Static ).SetValue( null, wasMainThread );
 		}
 	}
 
 	[UnmanagedCallersOnly]
-	static void OpenFolder( IntPtr callback, IntPtr context, IntPtr window, IntPtr path )
+	static void OpenFolder( nint callback, nint context, nint window, nint path )
 	{
 		dialogCallback = callback;
 		dialogContext = context;
@@ -53,8 +54,8 @@ public unsafe class PanelWindowSdlTests
 	[TestInitialize]
 	public void Setup()
 	{
-		savedWarp = Sdl.__N.globalSdl_WarpMouseInWindow;
-		Sdl.__N.globalSdl_WarpMouseInWindow = &WarpMouse;
+		savedWarp = Sdl.Calls.WarpMouseInWindow;
+		Sdl.Calls.WarpMouseInWindow = &WarpMouse;
 		window = new FakePanelWindow { Handle = 1234 };
 		PanelWindows.Register( window );
 	}
@@ -62,7 +63,7 @@ public unsafe class PanelWindowSdlTests
 	[TestCleanup]
 	public void Cleanup()
 	{
-		Sdl.__N.globalSdl_WarpMouseInWindow = savedWarp;
+		Sdl.Calls.WarpMouseInWindow = savedWarp;
 		PanelWindows.CaptureWindow = null;
 		PanelWindows.CaptureDelta = default;
 		PanelWindows.SkipNextCaptureDelta = false;
@@ -70,7 +71,7 @@ public unsafe class PanelWindowSdlTests
 	}
 
 	[UnmanagedCallersOnly]
-	static void WarpMouse( IntPtr window, float x, float y ) { }
+	static void WarpMouse( nint window, float x, float y ) { }
 
 	// Write SDL's wire layout independently of the managed structs, including their padding.
 	[TestMethod]

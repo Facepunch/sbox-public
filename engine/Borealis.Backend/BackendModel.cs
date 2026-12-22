@@ -1,9 +1,10 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Models;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Borealis.Backend;
 
@@ -52,7 +53,7 @@ internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int Ve
 					break;
 				case "NORMAL":
 					normal = field.Offset;
-					compressed = field.Format is ColorFormat.R8G8B8A8_UNORM or ColorFormat.R10G10B10A2_UNORM;
+					compressed = field.PacksTangentFrame;
 					break;
 				case "TANGENT":
 					tangent = field.Offset;
@@ -168,6 +169,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	}
 
 	Dictionary<MorphSet, BackendTexture> runtimeMorphTextures;
+	Dictionary<Borealis.Source2.Materials.TextureFile, BackendTexture> importedMorphTextures;
 
 	/// <summary>
 	/// A mesh's morph atlas texture, held by this model from the first draw that needs it: a compiled one's from the content,
@@ -175,6 +177,14 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	/// </summary>
 	internal BackendTexture MorphTexture( MorphSet set, string meshTexture )
 	{
+		if ( set.AtlasFile is { } file )
+		{
+			var imported = importedMorphTextures ??= new();
+			if ( !imported.TryGetValue( file, out var importedTexture ) )
+				imported[file] = importedTexture = device.CreateTexture( file, set.TextureAtlas );
+			return importedTexture;
+		}
+
 		if ( set.RuntimeAtlas is not { } atlas ) return MorphTexture( set.TextureAtlas ?? meshTexture );
 
 		var textures = runtimeMorphTextures ??= new();
@@ -283,10 +293,9 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	/// Bytes of a mesh's index buffer <paramref name="buffer"/> its draws may get generated levels of (<see cref="Lods.LodStore"/>):
 	/// draws of enough triangles in a model without LODs of its own. Its index page keeps room for their levels.
 	/// </summary>
-	static int LevelCandidateBytes( ModelFile file, ModelMesh mesh, int buffer )
+	static int LevelCandidateBytes( ModelFile file, ModelMesh mesh, int buffer, int size )
 	{
 		if ( file.LodCount > 1 ) return 0;
-		var size = mesh.IndexBuffers[buffer].Size;
 		long bytes = 0;
 		foreach ( var call in mesh.DrawCalls )
 		{
@@ -294,6 +303,46 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 		}
 
 		return (int)Math.Min( bytes, (long)mesh.IndexBuffers[buffer].Count * size );
+	}
+
+	/// <summary>
+	/// A draw adds BaseVertex after fetching each index. Only the stored values need to fit, even on a mesh with more
+	/// than 65,536 vertices. Leave the CPU source in its original format for the meshlet and LOD workers.
+	/// </summary>
+	(BufferHandle Buffer, int PageSlot, uint First, IndexFormat Format) UploadIndices( ModelMesh mesh, int index, GpuDrivenTables tables, bool skinned )
+	{
+		var source = mesh.IndexBuffers[index];
+		var data = source.Data;
+		if ( source.Size != 4 ) return Upload( data, IndexFormat.UInt16 );
+		var wide = MemoryMarshal.Cast<byte, uint>( data );
+		if ( wide.IsEmpty || wide.ContainsAnyExceptInRange( 0u, (uint)ushort.MaxValue ) ) return Upload( data, IndexFormat.UInt32 );
+
+		var narrow = device.Scratch.Rent<ushort>( wide.Length );
+		try
+		{
+			for ( int i = 0; i < wide.Length; i++ ) narrow[i] = (ushort)wide[i];
+			return Upload( MemoryMarshal.AsBytes( narrow.AsSpan( 0, wide.Length ) ), IndexFormat.UInt16 );
+		}
+		finally
+		{
+			device.Scratch.Return( narrow );
+		}
+
+		(BufferHandle, int, uint, IndexFormat) Upload( ReadOnlySpan<byte> bytes, IndexFormat format )
+		{
+			if ( tables is not null )
+			{
+				var room = skinned || !GeneratesLevels ? 0 : LevelCandidateBytes( File, mesh, index, format == IndexFormat.UInt32 ? 4 : 2 );
+				var (page, slot, first) = tables.AddIndices( bytes, format, room );
+				pageRanges.Add( (slot, bytes.Length) );
+				return (page, slot, first, format);
+			}
+
+			var buffer = device.Gpu.CreateBuffer( new BufferInfo { Size = Math.Max( bytes.Length, 4 ), Usage = BufferUsage.Index, Name = $"{File.Name} {mesh.Name} indices {index}" } );
+			if ( bytes.Length > 0 ) device.Gpu.WriteBuffer( buffer, bytes );
+			buffers.Add( buffer );
+			return (buffer, -1, 0, format);
+		}
 	}
 
 	/// <summary>
@@ -393,25 +442,8 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 
 			if ( !skinned ) rigidVertexSlots[m] = vertexBuffers.Select( x => x.PageSlot ).ToArray();
 
-			var indexBuffers = new (BufferHandle Buffer, long Offset, IndexFormat Format, BufferHandle Page, int PageSlot, uint PageFirst)[mesh.IndexBuffers.Count];
-			for ( int i = 0; i < indexBuffers.Length; i++ )
-			{
-				var source = mesh.IndexBuffers[i];
-				var data = source.Data;
-				var format = source.Size == 4 ? IndexFormat.UInt32 : IndexFormat.UInt16;
-				if ( indexTables is not null )
-				{
-					var (page, slot, first) = indexTables.AddIndices( data, format, skinned || !GeneratesLevels ? 0 : LevelCandidateBytes( file, mesh, i ) );
-					pageRanges.Add( (slot, data.Length) );
-					indexBuffers[i] = (page, first * (long)source.Size, format, page, slot, first);
-					continue;
-				}
-
-				var buffer = gpu.CreateBuffer( new BufferInfo { Size = Math.Max( data.Length, 4 ), Usage = BufferUsage.Index, Name = $"{file.Name} {mesh.Name} indices {i}" } );
-				if ( data.Length > 0 ) gpu.WriteBuffer( buffer, data );
-				buffers.Add( buffer );
-				indexBuffers[i] = (buffer, 0, format, default, -1, 0);
-			}
+			var indexBuffers = new (BufferHandle Buffer, int PageSlot, uint First, IndexFormat Format)[mesh.IndexBuffers.Count];
+			for ( int i = 0; i < indexBuffers.Length; i++ ) indexBuffers[i] = UploadIndices( mesh, i, indexTables, skinned );
 
 			draws[m] = new DrawGeometry[mesh.DrawCalls.Count];
 			meshletRequested[m] = new int[mesh.DrawCalls.Count];
@@ -434,20 +466,22 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 				var vertices = vertexBuffers[vertexIndex];
 				var (indexIndex, indexOffset) = call.IndexBuffer;
 				var indices = indexBuffers[indexIndex];
+				// Bind offsets are in source bytes. First and StartIndex count elements regardless of the upload format.
+				var first = indices.First + (uint)(indexOffset / mesh.IndexBuffers[indexIndex].Size);
+				var indexSize = indices.Format == IndexFormat.UInt32 ? 4L : 2L;
 
 				// Skinned draws read blend indices from this record and use a separate record for the vertex cache.
 				PooledGeometry? pooled = null;
 				var vertexSource = mesh.VertexBuffers[vertexIndex];
 				var vertexCount = (int)(((long)vertexSource.Count * vertexSource.Stride - vertexOffset) / Math.Max( vertices.Layout.Stride, 1 ));
-				if ( indexTables is not null && indices.Page.IsValid && vertices.PageSlot >= 0 )
+				if ( indexTables is not null && indices.Buffer.IsValid && vertices.PageSlot >= 0 )
 				{
 					var record = indexTables.Geometry( vertices.PageSlot, vertices.Offset + vertexOffset, vertices.Layout, vertexCount );
-					var indexSize = indices.Format == IndexFormat.UInt32 ? 4 : 2;
 					var (positionPage, positionOffset) = indexTables.PositionStream( record );
-					pooled = new PooledGeometry( record, indices.Page, indices.PageSlot, indices.PageFirst + (uint)(indexOffset / indexSize), indices.Format, VertexCount: vertexCount, PositionPage: positionPage, PositionOffset: positionOffset );
+					pooled = new PooledGeometry( record, indices.Buffer, indices.PageSlot, first, indices.Format, VertexCount: vertexCount, PositionPage: positionPage, PositionOffset: positionOffset );
 				}
 
-				draws[m][d] = new DrawGeometry( vertices.Buffer, vertices.Offset + vertexOffset, indices.Buffer, indices.Offset + indexOffset, indices.Format, call.BaseVertex, vertices.Layout, !vertices.Compressed, pooled );
+				draws[m][d] = new DrawGeometry( vertices.Buffer, vertices.Offset + vertexOffset, indices.Buffer, first * indexSize, indices.Format, call.BaseVertex, vertices.Layout, !vertices.Compressed, pooled );
 
 				if ( skinned && cacheIds is not null )
 					vertexCacheDraws[m][d] = VertexCacheDrawOf( mesh, m, d, firstVertexId, skinnedBuffers[m][vertexIndex].CacheOffset, cacheIds[d].IdReach, vertices.PageSlot, vertexCount, indexTables );
@@ -549,10 +583,10 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 		foreach ( var field in source.Fields )
 		{
 			var format = field.Format;
-			if ( string.Equals( field.Semantic, "NORMAL", StringComparison.OrdinalIgnoreCase ) && format == ColorFormat.R8G8B8A8_UNORM )
+			if ( field.NeedsTangentRepack )
 			{
 				data = (byte[])data.Clone();
-				format = TangentFrame.RepackLegacy( data, source.Count, source.Stride, field.Offset );
+				format = TangentFrame.Repack( data, source.Count, source.Stride, field.Offset, format );
 			}
 
 			if ( field.Usage is not { } semantic || (field with { Format = format }).VertexFormat is not { } vertexFormat || field.PerInstance ) continue;
@@ -796,6 +830,11 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 		}
 
 		runtimeMorphTextures = null;
+		if ( importedMorphTextures is not null )
+		{
+			foreach ( var texture in importedMorphTextures.Values ) texture.Dispose();
+			importedMorphTextures = null;
+		}
 		delayedMorphs = null;
 	}
 }

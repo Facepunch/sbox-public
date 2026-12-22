@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Source 2 content for Borealis: reads s&box's compiled shaders (.shader_c), materials (.vmat_c) and textures (.vtex_c)
-    and makes Borealis.Vulkan shader modules, binding layouts, pipelines and textures from them. Borealis.Vulkan stays a narrow
-    RHI that knows nothing of Source 2. See docs/reference/borealis-vulkan.md.
+    Source 2 content adapters: parse legacy compiled shaders, materials, textures, models, worlds and sounds.
+    Shared shader execution lives in Borealis.Shaders, and content lookup/data in Borealis.Content.
+    These lower tiers do not depend on the format readers. See docs/reference/borealis-vulkan.md.
   -->
 
   <PropertyGroup>
@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Borealis.Vulkan\Borealis.Vulkan.csproj" Private="false" />
+    <ProjectReference Include="..\Borealis.Shaders\Borealis.Shaders.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

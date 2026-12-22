@@ -8,7 +8,7 @@ public abstract class AnimationEvent
 	/// <summary>
 	/// The renderer that fired this event. Null when reading authored events from a clip.
 	/// </summary>
-	[JsonIgnore]
+	[Hide, JsonIgnore]
 	public SkinnedModelRenderer Renderer { get; internal set; }
 
 	internal void DispatchTo( Component.IAnimationEvent handler )

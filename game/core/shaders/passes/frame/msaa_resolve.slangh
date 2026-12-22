@@ -1,0 +1,27 @@
+// The tonemap-weighted MSAA colour resolve (Karis): each sample weighted by 1 / (1 + its brightest channel * exposure), so a
+// pixel resolves to about the average the tonemapper would show of its samples rather than of their linear radiance. Half a
+// pixel of dark leaf over a bright sky resolves near the middle of the two as the eye sees them, not to sky.
+// The brightest channel rather than luminance: the tonemappers curve each channel, and a saturated highlight has little
+// luminance but a channel bright enough to swamp the average.
+#ifndef PASSES_FRAME_MSAA_RESOLVE_SLANGH
+#define PASSES_FRAME_MSAA_RESOLVE_SLANGH
+
+#include "sbox/view.slangh"
+
+/// The weighted resolve of a pixel's first nSamples samples, at the exposure the tonemapper applies.
+float4 MsaaResolve( Texture2DMS<float4> tSource, int2 vPixel, int nSamples )
+{
+	float4 vSum = 0;
+	float flWeights = 0;
+	for ( int i = 0; i < nSamples; i++ )
+	{
+		const float4 vSample = min( tSource.Load( vPixel, i ), 65504.0 );
+		const float flWeight = rcp( 1.0 + max( max( vSample.r, max( vSample.g, vSample.b ) ), 0.0 ) * g_flToneMapScalarLinear );
+		vSum += vSample * flWeight;
+		flWeights += flWeight;
+	}
+
+	return vSum / flWeights;
+}
+
+#endif

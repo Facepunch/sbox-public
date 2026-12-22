@@ -8,6 +8,15 @@ namespace BorealisTests;
 /// </summary>
 internal static class TestScenes
 {
+	// Only for non-parallel tests. A slow frame mustn't age out the shadow cache
+	// or settle casters while we're checking which lists the next frame reuses.
+	internal static IDisposable FreezeTime()
+	{
+		var previous = RealTime.SimulatedNow;
+		RealTime.SimulatedNow = RealTime.NowDouble;
+		return new Sandbox.Utility.DisposeAction( () => RealTime.SimulatedNow = previous );
+	}
+
 	internal sealed class TestObject : RenderObject
 	{
 		public TestObject( BBox bounds, Transform transform )

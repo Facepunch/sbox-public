@@ -51,6 +51,9 @@ public static partial class Networking
 	// GetTypeByIdent scans every type
 	static readonly ConcurrentDictionary<int, string> PackedNames = new();
 
+	// A packed value that isn't a runtime type, a string say, has no type id to name it by
+	static readonly string[] PackedValueNames = Enum.GetNames<BytePack.Identifier>().Select( x => $"Packed {x}" ).ToArray();
+
 	internal static string GetMessageCategory( ReadOnlySpan<byte> data )
 	{
 		var offset = 0;
@@ -67,6 +70,11 @@ public static partial class Networking
 			return NetworkSystem.MessageName( msgType );
 
 		if ( data.Length < offset + 5 ) return "Packed";
+
+		// A plain value, a file's bytes say, is named by what it answers at best
+		var header = data[offset];
+		if ( header != (byte)BytePack.Identifier.Runtime )
+			return data[0] == (byte)InternalMessageType.Response ? "Response" : header < PackedValueNames.Length ? PackedValueNames[header] : "Packed";
 
 		var typeId = BinaryPrimitives.ReadInt32LittleEndian( data.Slice( offset + 1 ) );
 		if ( PackedNames.TryGetValue( typeId, out var name ) ) return name;

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Crossbody Bag Shirt",
+  "Subtitle": null,
+  "Category": "TShirt",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/crossbody_bag_shirt/crossbody_bag_shirt_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/crossbody_bag_shirt/crossbody_bag_shirt_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest",
+  "SlotsOver": "Chest",
+  "HideBody": "Chest",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 913814,
+  "Icon": {
+    "Path": "models/clothing/community/crossbody_bag_shirt/crossbody_bag_shirt.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "63.328,0.1920008,-1.952"
+  },
+  "__references": [],
+  "__version": 0
+}

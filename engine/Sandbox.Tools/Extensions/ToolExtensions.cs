@@ -10,6 +10,17 @@ namespace Sandbox;
 public static partial class SandboxToolExtensions
 {
 	/// <summary>
+	/// Set the scene viewport's far clip distance. An infinite perspective view keeps a finite
+	/// working range for tools, light clusters and the ocean clipmap.
+	/// </summary>
+	public static void SetEditorFarPlane( this CameraComponent camera, float distance )
+	{
+		var infinite = float.IsPositiveInfinity( distance );
+		camera.SceneCamera.InfiniteFarPlane = infinite;
+		camera.ZFar = infinite ? 1_000_000f : distance;
+	}
+
+	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
 	/// won't be able to paint on it anymore with Qt's Paint stuff. 
 	/// </summary>

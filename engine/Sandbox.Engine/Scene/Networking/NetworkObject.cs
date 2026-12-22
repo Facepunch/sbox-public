@@ -379,6 +379,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		var system = SceneNetworkSystem.Instance;
 		if ( system is null ) return;
 		if ( go is null ) return;
+		if ( _isNetworkSpawning ) return;
 		if ( !system.HasBroadcastRecipients() )
 		{
 			MarkDirty();
@@ -438,6 +439,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		if ( system is null ) return;
 
 		if ( component is null ) return;
+		if ( _isNetworkSpawning ) return;
 		if ( !system.HasBroadcastRecipients() )
 		{
 			MarkDirty();
@@ -480,10 +482,12 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		}
 	}
 
+	// Nothing is sent while the object spawns: its create follows, with what a refresh would carry
 	internal void SendNetworkRefresh()
 	{
 		var system = SceneNetworkSystem.Instance;
 		if ( system is null ) return;
+		if ( _isNetworkSpawning ) return;
 		if ( !system.HasBroadcastRecipients() )
 		{
 			// Registration still happens in Network.Refresh. A later join captures the current hierarchy and table.
@@ -837,21 +841,21 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			throw new( $"GameObject {GameObject.Id} ({GameObject.Name} has invalid parent" );
 		}
 
-		using var blobs = BlobDataSerializer.Capture();
-		var jsonData = NetworkJson.Serialize( GameObject, includeLocalObjects ? _handoffSerializeOptions : _createSerializeOptions );
+		// Snapshot objects share their snapshot's blob context. Standalone creates carry their own.
+		using var blobs = capture is null ? BlobDataSerializer.Capture() : null;
+		var jsonData = NetworkJson.Serialize( GameObject, includeLocalObjects ? _handoffSerializeOptions : _createSerializeOptions, capture );
 		if ( jsonData is null )
 		{
 			throw new( $"Unable to serialize {GameObject.Id} ({GameObject.Name})" );
 		}
 
-		capture?.AddObject( jsonData, blobs );
 		var create = new ObjectCreateMsg
 		{
 			Guid = GameObject.Id,
 			SnapshotVersion = GameObject._net.LocalSnapshotState.Version,
 			Transform = includeLocalObjects ? GameObject.Transform.TargetLocal : SampleLocal( Time.NowDouble ),
-			JsonData = capture is null ? jsonData : null,
-			BlobData = capture is null ? blobs.ToByteArray() : null,
+			JsonData = jsonData,
+			BlobData = blobs?.ToByteArray(),
 			Creator = Creator,
 			Parent = GameObject.Parent.Id,
 			Owner = Owner,
@@ -958,7 +962,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			}
 
 			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ) );
-			GameObject.NetworkRefresh( jsonObj );
+			GameObject.NetworkRefresh( jsonObj, source.IsHost );
 		}
 
 		UpdateFromRefresh( source, message.TableData, message.Snapshot );

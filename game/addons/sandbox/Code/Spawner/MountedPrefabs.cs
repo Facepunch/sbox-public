@@ -24,43 +24,6 @@ public static class MountedPrefabs
 			? mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).Where( x => x.Tags.Contains( tag ) )
 			: [];
 
-	static string WithoutCookie => $"spawnmenu.mounts.without.{Application.Version}";
-	static HashSet<string> _without;
-
-	/// <summary>
-	/// "ident/tag" for each game seen mounted without prefabs of that tag. What an unmounted game offers can't be known
-	/// until it's mounted, so this is what keeps the mount shortcut off tabs a game has nothing for.
-	/// </summary>
-	static HashSet<string> Without => _without ??= new( Game.Cookies.Get( WithoutCookie, new List<string>() ), StringComparer.OrdinalIgnoreCase );
-
-	/// <summary>
-	/// Note which tags a game offers after browsing it.
-	/// </summary>
-	public static void Learn( string ident )
-	{
-		if ( Directory.Get( ident ) is not { IsMounted: true } mount ) return;
-		var changed = false;
-		var tags = mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).SelectMany( x => x.Tags ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-		if ( !mount.IsMounted ) return;
-		foreach ( var tag in new[] { NpcTag, WeaponTag, ItemTag } )
-			changed |= tags.Contains( tag ) ? Without.Remove( $"{mount.Ident}/{tag}" ) : Without.Add( $"{mount.Ident}/{tag}" );
-
-		if ( changed ) Game.Cookies.Set( WithoutCookie, Without.ToList() );
-	}
-
-	/// <summary>
-	/// Installed games that may offer prefabs with this tag, without indexing their resources.
-	/// </summary>
-	public static IEnumerable<MountInfo> Available( string tag ) => Directory.GetAll()
-		.Where( x => x.Available && !Without.Contains( $"{x.Ident}/{tag}" ) );
-
-	/// <summary>
-	/// Installed, unmounted games that may offer prefabs with this tag.
-	/// </summary>
-	[Obsolete( "Use Available(tag) and filter on !Mounted." )]
-	public static IEnumerable<MountInfo> Unmounted( string tag ) =>
-		Available( tag ).Where( x => !x.Mounted );
-
 	/// <summary>
 	/// The game a mount:// path is from, such as "Half-Life 2".
 	/// </summary>

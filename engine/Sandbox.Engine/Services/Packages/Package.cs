@@ -349,14 +349,16 @@ public partial class Package
 	public ReviewStats Reviews { get; set; } = new();
 
 	/// <summary>
+	/// Legacy latest news post. Packages no longer have news, so this is always null.
+	/// </summary>
+	[Obsolete( "Package news is no longer supported." )]
+	[JsonIgnore]
+	public Sandbox.Services.News LatestNewsPost { get => null; set { } }
+
+	/// <summary>
 	/// What fraction of users got errors from this package in the last day
 	/// </summary>
 	public float ErrorRate { get; set; }
-
-	/// <summary>
-	/// The latest news post created by this package
-	/// </summary>
-	public Sandbox.Services.News LatestNewsPost { get; set; }
 
 	/// <summary>
 	/// Represents an organization on Asset Party. Organization owns packages.
@@ -434,7 +436,10 @@ public partial class Package
 		[Obsolete( "Use Asset" )]
 
 		Texture = 12,
+
+		[Obsolete( "Library packages are no longer supported." )]
 		Library = 20,
+
 		Asset = 100,
 		Collection = 1000
 	}

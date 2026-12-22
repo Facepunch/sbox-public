@@ -126,13 +126,14 @@ public class Voice : Component
 		{
 			if ( IsProxy ) return false;
 			if ( !Preferences.VoiceEnabled ) return false;
+			if ( Mode == ActivateMode.Manual && !field ) return false;
 
 			// The player's Voice Mode wins: open microphone doesn't need a key, push to talk always does
 
 			return Preferences.VoiceMode switch
 			{
 				VoiceMode.Disabled => false,
-				VoiceMode.OpenMicrophone => Mode != ActivateMode.Manual || field,
+				VoiceMode.OpenMicrophone => true,
 				_ => Input.Down( PushToTalkInput )
 			};
 		}
@@ -251,18 +252,15 @@ public class Voice : Component
 
 	internal void UpdateSound()
 	{
-		// Lipsync analysis is expensive, only run it when something consumes the result.
-		// Applied every frame so toggling LipSync or late binding a Renderer affects the live voice.
-		if ( LipSync && (Renderer.IsValid() || lipSyncRequested < 1.0f) )
-		{
-			_lipSync ??= new LipSyncContext();
-		}
-		else
-		{
+		var needsLipSync = LipSync && (Renderer.IsValid() || lipSyncRequested < 1.0f);
+		if ( !needsLipSync )
 			ReleaseLipSync();
-		}
 
 		if ( SoundHandle is not { IsValid: true } sound ) return;
+
+		// Creating a context is expensive. Wait for playback and reuse it between speech bursts.
+		if ( needsLipSync )
+			_lipSync ??= new LipSyncContext();
 
 		sound.TargetMixer = TargetMixer;
 		sound.Distance = Distance;

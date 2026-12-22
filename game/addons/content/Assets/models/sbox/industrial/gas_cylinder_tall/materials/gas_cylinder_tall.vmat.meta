@@ -23,7 +23,8 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/gas_cylinder_tall/materials/gas_cylinder_tall.vmat"
+        "SingleAssetSource": "models/sbox/industrial/gas_cylinder_tall/materials/gas_cylinder_tall.vmat",
+        "ParentPackage": "facepunch.benchmark"
       }
     },
     "HammerAutoPackageReferences": null

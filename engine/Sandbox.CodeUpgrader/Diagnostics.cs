@@ -13,6 +13,8 @@ static class Diagnostics
 	public static DiagnosticDescriptor ConVarAttribute = Warning( "SBOX007", "Make ConVar Property Static", "[ConVar] properties need to be static to function." );
 	public static DiagnosticDescriptor GenericStaticMembersUnsupported = Warning( "SB3000", "Add [SkipHotload] to Static Member in Generic Type", "Static members in generic types won't be processed during hotloads, so should be explicitly marked with [SkipHotload]" );
 
+	public static DiagnosticDescriptor PanelApi = Warning( "SBOX008", "Update scene and painting panel APIs", "Panel scene properties require an explicit receiver. IPanelDraw and HudPainter.list use PaintCommandList." );
+
 	const string MigrationHelp = "https://sbox.game/dev/doc/networking/host-migration/";
 
 	public static DiagnosticDescriptor ConnectionStored = Warning( "SB3002", "Connection stored in a field", "'{0}' holds a Connection that is not synced, so it is lost on host migration. Mark it [Sync], or store Connection.Id and look the connection up when you need it.", "Networking", MigrationHelp );

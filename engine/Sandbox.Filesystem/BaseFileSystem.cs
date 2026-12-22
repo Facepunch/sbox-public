@@ -109,7 +109,8 @@ public class BaseFileSystem
 	/// </summary>
 	public IEnumerable<string> FindDirectory( string folder, string pattern = "*", bool recursive = false )
 	{
-		folder = FixPath( folder );
+		// Zio hands back normalized paths ("./code" becomes "/code"), so strip the normalized folder off them
+		folder = ((Zio.UPath)FixPath( folder )).FullName;
 
 		List<string> foundDirs = new();
 
@@ -133,9 +134,12 @@ public class BaseFileSystem
 	/// <summary>
 	/// Get a list of files
 	/// </summary>
-	public IEnumerable<string> FindFile( string folder, string pattern = "*", bool recursive = false )
+	public IEnumerable<string> FindFile( string folder, string pattern = "*", bool recursive = false ) => FindFiles( folder, pattern, recursive );
+
+	internal List<string> FindFiles( string folder, string pattern, bool recursive )
 	{
-		folder = FixPath( folder );
+		// Zio hands back normalized paths ("./code" becomes "/code"), so strip the normalized folder off them
+		folder = ((Zio.UPath)FixPath( folder )).FullName;
 
 		List<string> foundFiles = new();
 
@@ -146,10 +150,10 @@ public class BaseFileSystem
 			foreach ( var path in system.EnumeratePaths( folder, "*", recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly, Zio.SearchTarget.File ) )
 			{
 				// zio's pattern matching is case sensitive, which we don't want
-				if ( hasPattern && !FileSystemName.MatchesSimpleExpression( pattern, Path.GetFileName( path.FullName ), ignoreCase: true ) )
+				if ( hasPattern && !FileSystemName.MatchesSimpleExpression( pattern, Path.GetFileName( path.FullName.AsSpan() ), ignoreCase: true ) )
 					continue;
 
-				var found = path.FullName.Substring( folder.Length ).Trim( '/' );
+				var found = path.FullName.AsSpan( folder.Length ).Trim( '/' ).ToString();
 				foundFiles.Add( found );
 			}
 		}
@@ -215,11 +219,7 @@ public class BaseFileSystem
 		if ( path.Contains( ":" ) )
 			return path;
 
-		if ( system is Zio.FileSystems.SubFileSystem sfs )
-		{
-			return sfs.ConvertPathToInternal( FixPath( path ) );
-		}
-
+		// AggregateFileSystem derives from ReadOnlyFileSystem, so it has to be checked first
 		if ( system is Zio.FileSystems.AggregateFileSystem afs )
 		{
 			// This probably isn't optimal
@@ -227,6 +227,11 @@ public class BaseFileSystem
 			if ( entry == null ) return null;
 
 			return entry?.FileSystem.ConvertPathToInternal( entry.Path );
+		}
+
+		if ( system is Zio.FileSystems.SubFileSystem or Zio.FileSystems.ReadOnlyFileSystem )
+		{
+			return system.ConvertPathToInternal( FixPath( path ) );
 		}
 
 		return null;
@@ -388,7 +393,12 @@ public class BaseFileSystem
 	/// <summary>
 	/// Read the contents of path and return it as a string
 	/// </summary>
-	public Span<byte> ReadAllBytes( string path )
+	public Span<byte> ReadAllBytes( string path ) => ReadAllBytesArray( path );
+
+	/// <summary>
+	/// Read the contents of path and return it as a byte array
+	/// </summary>
+	internal byte[] ReadAllBytesArray( string path )
 	{
 		using ( var f = OpenRead( path ) )
 		{
@@ -614,7 +624,7 @@ public class BaseFileSystem
 		if ( !WatchEnabled )
 			return;
 
-		path = path.ToLower();
+		path = path.ToLowerInvariant();
 
 		// Ignore common visual studio spam
 		if ( path.EndsWith( ".tmp" ) || path.EndsWith( "~" ) )
@@ -868,8 +878,5 @@ public class BaseFileSystem
 	/// <summary>
 	/// Lowercase the filename and replace \ with /
 	/// </summary>
-	internal static string NormalizeFilename( string filepath )
-	{
-		return filepath.ToLower().Replace( "\\", "/" ); // we can probably do more here
-	}
+	internal static string NormalizeFilename( string filepath ) => filepath.NormalizeFilename( false );
 }

@@ -15,7 +15,22 @@ internal static partial class Profiler
 {
 	internal static volatile bool IsRecording;
 	// Recording or another native consumer; refreshed every frame and when a capture starts or stops
-	internal static volatile bool ScopesActive;
+	internal static bool ScopesActive
+	{
+		get => ProfileServices.ScopesActive;
+		private set => ProfileServices.ScopesActive = value;
+	}
+
+	/// <summary>Bind native scope operations only after native interop is initialized.</summary>
+	internal static void Initialize()
+	{
+		ProfileServices.IsRecording = static () => IsRecording;
+		ProfileServices.RegisterScope = static ( name, file, line ) => Native.RegisterScope( name, file, line );
+		ProfileServices.Label = Label;
+		ProfileServices.Begin = Native.Begin;
+		ProfileServices.End = Native.End;
+		ProfileServices.AttachThread = Native.AttachThread;
+	}
 
 	// The scope whose instances are frames
 	internal const string FrameScopeName = "Engine.Frame";

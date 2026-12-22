@@ -81,25 +81,30 @@ $gap: 8px;
 	}
 }
 
-// Laid out by the ShelfPanel it's on, at the panel's full height - your slots down the left, you standing big in the
-// middle with saving under your feet, and what there is to wear at the right. You're not in a box: you stand on the
-// page, fading out at the bottom of it.
+// The shelf covers the backdrop. Keep the usual margins inside it so Back fits above the slots.
 AvatarShelf
 {
 	@include platform-16x9;
 	position: relative;
-	flex-shrink: 0;
-	height: 100%;
+	width: calc( 100vw - 2 * $platform-edge );
+	flex-grow: 1;
+	margin-bottom: calc( $platform-above-dock - $platform-dock-height );
 	pointer-events: all;
 
-	// Between the slots and the panel, the shelf's full height, under saving - faded a little at its sides, so where
-	// the camera cuts you off at them isn't a hard line
+	> .exit
+	{
+		position: absolute;
+		top: 14px;
+		left: 0;
+	}
+
+	// Fade the sides of the preview so the camera doesn't cut the avatar off at a hard edge.
 	> .stage
 	{
 		position: absolute;
 		left: $slots-width;
 		right: $panel-width;
-		top: 0;
+		top: $platform-edge;
 		bottom: 0;
 		mask-image: linear-gradient( to right, black 0%, white 2.5%, white 97.5%, black 100% );
 
@@ -116,7 +121,7 @@ AvatarShelf
 	{
 		position: absolute;
 		left: 0;
-		top: 0;
+		top: $platform-edge;
 		bottom: 0;
 		width: $slots-width;
 		flex-direction: column;
@@ -258,7 +263,7 @@ AvatarShelf
 		@include platform-panel;
 		position: absolute;
 		right: 0;
-		top: 0;
+		top: $platform-edge;
 		bottom: 0;
 		width: $panel-width;
 
@@ -456,8 +461,6 @@ AvatarShelf
 		border-radius: $platform-radius;
 		border: 2px solid transparent;
 		@include slate;
-		cursor: pointer;
-		@include platform-sounds;
 		transition: transform 0.12s ease-out;
 
 		// Not hovered itself - the tile stays hovered over it, rather than losing it to its picture
@@ -467,11 +470,24 @@ AvatarShelf
 			pointer-events: none;
 		}
 
-		&:hover
+		&.incompatible .icon
 		{
-			transform: translateY( -2px );
-			border-color: rgba( 255, 255, 255, 0.25 );
-			background-image: $platform-card-fill-hover;
+			filter: saturate( 0 );
+			opacity: 0.35;
+		}
+
+		// Keep the tooltip on unavailable items. Shop and market listings can still be opened.
+		&:not(.unavailable)
+		{
+			cursor: pointer;
+			@include platform-sounds;
+
+			&:hover
+			{
+				transform: translateY( -2px );
+				border-color: rgba( 255, 255, 255, 0.25 );
+				background-image: $platform-card-fill-hover;
+			}
 		}
 
 		&.worn
@@ -968,12 +984,6 @@ AvatarShelf
 		}
 	}
 
-	// Room under the last row for a picked shop item's card
-	.items.picked
-	{
-		padding-bottom: 180px;
-	}
-
 	.item.picked
 	{
 		border-color: rgba( 255, 255, 255, 0.7 );
@@ -984,16 +994,10 @@ AvatarShelf
 		position: relative;
 	}
 
-	// A picked shop item's card, over the list's bottom - as a picked server's is on the server list (ServerTable): a
-	// flat shade brighter than the panel, with a rounded top. What it is, and buying it. Rises in when one's first
-	// picked; picking another fades its card across.
+	// The card takes the height its contents need. The list scrolls in the space left above it.
 	.band
 	{
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		z-index: 20;
+		flex-shrink: 0;
 		border-top-left-radius: 8px;
 		border-top-right-radius: 8px;
 		border-bottom-left-radius: 6px;
@@ -1060,11 +1064,23 @@ AvatarShelf
 				@include ellipsis;
 			}
 
+			.clothing-warning
+			{
+				@include text( 13px, 600, #ffb43c );
+				align-items: center;
+				gap: 4px;
+
+				i
+				{
+					font-size: 15px;
+				}
+			}
+
 			.description
 			{
 				font-size: 13px;
 				color: $platform-muted;
-				@include ellipsis;
+				white-space: pre-line;
 			}
 
 			.what

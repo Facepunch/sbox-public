@@ -23,8 +23,6 @@ public sealed partial class ScriptSystem
 		try
 		{
 			CheckContextAccess();
-			// Finish background compilation before migration walks its closures and CLR metadata.
-			Module.StopWarmup();
 			if ( !incoming.Any( assembly => _registeredAssemblies.Any( image => image.GetReferencedAssemblies()
 				.Any( reference => reference.Name == assembly.GetName().Name ) ) ) )
 			{

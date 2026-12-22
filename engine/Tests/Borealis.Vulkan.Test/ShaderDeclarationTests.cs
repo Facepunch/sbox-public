@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Slang;
 using System.IO;
 
@@ -331,6 +331,20 @@ public class ShaderDeclarationTests
 		StringAssert.Contains( Instance( SurfaceHooks.Light ), "extension T : SurfaceHookLight {}", "the hook is checked against its signature" );
 	}
 
+	[TestMethod]
+	public void ImportedSpecializationsShareOnePipelineEntryPerId()
+	{
+		var stage = new CompiledStage
+		{
+			Specializations = [new( 107, "Fog", null ), new( 103, "Shadows", null ), new( 107, "Fog", null )]
+		};
+
+		var constants = BackendContext.LikelySurfaceConstants( stage, false, new Dictionary<string, int> { ["Fog"] = 1 } );
+		Assert.AreEqual( constants.Length, constants.DistinctBy( c => c.Id ).Count() );
+		Assert.AreEqual( 1u, constants.Single( c => c.Id == 107 ).Value );
+		CollectionAssert.AreEqual( new[] { 107, 103 }, stage.Specializations.Select( s => s.Id ).ToArray() );
+	}
+
 	/// <summary>A compiled shader's hooks are kept with it (<see cref="ShaderBinary"/>), every one.</summary>
 	[TestMethod]
 	public void HooksAreKeptWithTheCompiledShader()
@@ -347,14 +361,14 @@ public class ShaderDeclarationTests
 			return hooks ? bytes : bytes[..^8];
 		}
 
-		CompiledShader Read( byte[] bytes )
+		CompiledShader Read( byte[] bytes, Func<string, SurfaceHooks> declared = null )
 		{
 			using var r = new BinaryReader( new MemoryStream( bytes ) );
-			return ShaderBinary.ReadShader( r, "m.shader", [], false );
+			return ShaderBinary.ReadShader( r, "m.shader", [], false, declared );
 		}
 
 		Assert.AreEqual( SurfaceHooks.Light | SurfaceHooks.ShadowOpacity, Read( Written( true ) ).Hooks );
-		Assert.AreEqual( SurfaceHooks.Light | SurfaceHooks.ShadowOpacity, Read( Written( false ) ).Hooks, "an older entry: read from its instance file" );
+		Assert.AreEqual( SurfaceHooks.Light | SurfaceHooks.ShadowOpacity, Read( Written( false ), SlangCompiler.InstanceHooks ).Hooks, "an older entry: read from its instance file" );
 	}
 
 	/// <summary>

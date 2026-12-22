@@ -36,4 +36,7 @@ internal struct ResidentCullConstants
 	/// enables instancing of identical commands and RowGroups sets the dispatch row width.
 	/// </summary>
 	public uint Squeeze, SqueezeRuns, Merge, RowGroups;
+
+	/// <summary>Optional table of dispatched groups and the views that reserved space for each one.</summary>
+	public uint Groups, GroupCount, Packed, Pad0;
 }

@@ -53,8 +53,10 @@ partial class MoveMode
 			// skid is the difference between our old velocity and our current velocity
 			var skid = (smoothed - vel) * skidAmount;
 
-			// if we're standing still, use our actual velity as the skid
-			skid = Vector3.Lerp( skid, vel * pushSkidAmount, wishVel.Length.Remap( 100, 0, 0, 1 ) );
+			// if we're standing still, use our actual velocity as the skid (sliding without input).
+			// With GroundedSlideSkid this only counts on the ground (see PlayerController.GroundedSlideSkid).
+			var pushSkid = (Controller.IsOnGround || !Controller.GroundedSlideSkid) ? wishVel.Length.Remap( 100, 0, 0, 1 ) : 0f;
+			skid = Vector3.Lerp( skid, vel * pushSkidAmount, pushSkid );
 
 			// smooth our skidders
 			smoothedSkid.Target = skid;

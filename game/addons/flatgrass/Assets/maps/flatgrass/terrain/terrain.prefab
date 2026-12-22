@@ -38,8 +38,6 @@
             "__enabled": true,
             "Flags": 0,
             "__version": 1,
-            "ClipMapLodExtentTexels": 256,
-            "ClipMapLodLevels": 6,
             "ColliderFlags": 0,
             "Elasticity": null,
             "EnableCollision": true,

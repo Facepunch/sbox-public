@@ -1,0 +1,46 @@
+@using System;
+@using Sandbox;
+@using Sandbox.UI;
+@using MenuProject.Platform;
+@namespace MenuProject.Overlay.Overlays
+@inherits Panel
+
+@*
+    Script errors nobody's looked at yet (PlatformErrors.Unseen), said in one toast however many addons - in a game the
+    dock's out of sight. Up for a few seconds once the game's loaded, or until the errors list is opened.
+    Pressing it is as good as pressing the key: the pause menu, which opens on the errors.
+*@
+<root>
+    @if ( Showing )
+    {
+        <div class="press" onmousedown=@OpenErrors>
+            <Toast Title="@Title" Message="Press" Key="@(MenuCommands.GetPauseMenuShortcut() ?? "Escape")" MessageAfter="to see why" Icon="error" ExtraClasses="script-errors" />
+        </div>
+    }
+</root>
+
+@code
+{
+    const float ShowTime = 8f;
+
+    RealTimeSince sinceShown;
+
+    bool Showing => PlatformErrors.Unseen > 0 && !LoadingScreen.IsVisible;
+
+    static string Title => PlatformErrors.Unseen == 1 ? "Addon disabled - script errors" : $"{PlatformErrors.Unseen} addons disabled - script errors";
+
+    void OpenErrors()
+    {
+        if ( PlatformRoot.Instance is { Paused: false } ) MenuCommands.OpenPauseMenu();
+    }
+
+    public override void Tick()
+    {
+        base.Tick();
+
+        if ( !Showing ) sinceShown = 0;
+        else if ( sinceShown > ShowTime ) PlatformErrors.MarkSeen();
+    }
+
+    protected override int BuildHash() => HashCode.Combine( Showing, PlatformErrors.Unseen );
+}

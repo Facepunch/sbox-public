@@ -14,22 +14,39 @@ partial class Compiler
 	/// <summary>
 	/// Collect the C# and Razor files for this assembly.
 	/// </summary>
-	private List<CodeArchive.SourceFile> CollectSourceFiles( CodeArchive archive, CSharpParseOptions options )
+	private List<CodeArchive.SourceFile> CollectSourceFiles( CodeArchive archive, CSharpParseOptions options, CompilerOutput output )
 	{
 		var sources = new List<CodeArchive.SourceFile>();
 		try
 		{
 			foreach ( var location in SourceLocations )
 			{
-				CollectFromFilesystem( location, archive, sources, options );
+				CollectFromFilesystem( location, archive, sources, options, output );
 			}
 		}
 		catch ( System.Exception e )
 		{
 			Log.Warning( e, e.Message );
+			AddSourceError( output, $"Error collecting source files: {e.Message}" );
 		}
 
 		return sources;
+	}
+
+	/// <summary>
+	/// Fail the build when source is missing. Building without it would hotload an assembly missing its types.
+	/// </summary>
+	private static void AddSourceError( CompilerOutput output, string message )
+	{
+		if ( output is null )
+			return;
+
+		var desc = new DiagnosticDescriptor( "SB1001", "Source Error", message, "compiler", DiagnosticSeverity.Error, true );
+
+		lock ( output.Diagnostics )
+		{
+			output.Diagnostics.Add( Diagnostic.Create( desc, null ) );
+		}
 	}
 
 	private CodeArchive.SourceFile GetGeneratedSource()
@@ -97,7 +114,7 @@ partial class Compiler
 		return null;
 	}
 
-	void CollectFromFilesystem( BaseFileSystem filesystem, CodeArchive targetArchive, List<CodeArchive.SourceFile> sources, CSharpParseOptions options )
+	void CollectFromFilesystem( BaseFileSystem filesystem, CodeArchive targetArchive, List<CodeArchive.SourceFile> sources, CSharpParseOptions options, CompilerOutput output )
 	{
 		var files = filesystem.FindFile( "/", "*.*", true );
 
@@ -130,7 +147,11 @@ partial class Compiler
 			var physicalPath = filesystem.GetFullPath( localPath ) ?? localPath;
 			var contents = filesystem is MemoryFileSystem ? filesystem.ReadAllText( localPath ) : ReadTextForgiving( physicalPath );
 
-			if ( contents is null ) return;
+			if ( contents is null )
+			{
+				AddSourceError( output, $"Couldn't read {localPath}" );
+				return;
+			}
 
 			var hash = contents.FastHash64();
 

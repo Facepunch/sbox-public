@@ -546,7 +546,7 @@ internal static partial class HammerTools
 			if ( target is MapWorld world )
 			{
 				// A prefab world's own MapPathName resolves through the root document - the map placing it
-				var path = instance.TargetMapPath?.Replace( '\\', '/' ).ToLowerInvariant() ?? $"world {world.NodeId}";
+				var path = instance.TargetMapPath?.NormalizeFilename( false ) ?? $"world {world.NodeId}";
 				prefabCounts[path] = prefabCounts.GetValueOrDefault( path ) + 1;
 
 				foreach ( var child in OwnNodes( world, targets ) )

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Rooster Mask",
+  "Subtitle": "Halloween Mask",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/rooster_mask/rooster_mask_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/rooster_mask/rooster_mask_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom, Face, Glasses, Ears, Chin",
+  "SlotsOver": "HeadTop, HeadBottom, Face, Glasses, Ears, Chin",
+  "HideBody": "Head",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 383350,
+  "Icon": {
+    "Path": "models/clothing/community/rooster_mask/rooster_mask.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "-41.5699768,0,-1.46000075"
+  },
+  "__references": [],
+  "__version": 0
+}

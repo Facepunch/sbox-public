@@ -193,6 +193,8 @@ partial class ManagedCommand : Command
 			var info = DisplayInfo.ForMember( member );
 			Help = info.Description;
 		}
+
+		_autoComplete = member.GetCustomAttribute<ConCmdAttribute.AutoCompleteProviderAttribute>();
 	}
 
 	GlobalContext.GlobalContextScope OwnerScope() => _isMenu ? GlobalContext.MenuScope() : GlobalContext.GameScope();
@@ -349,14 +351,26 @@ partial class ManagedCommand : Command
 
 	internal bool IsGameSetting => !_isMenu && attribute.Flags.Contains( ConVarFlags.GameSetting );
 
+	ConCmdAttribute.AutoCompleteProviderAttribute _autoComplete;
+
 	/// <summary>
-	/// Todo: Add support for managed commands to return shit here
-	/// Todo: We could maybe do this in a cool way, using parameters?
-	///       So that for example, we could list players if it's a player etc
+	/// Up to <paramref name="count"/> suggested values for the first argument, from its
+	/// <see cref="ConCmdAttribute.AutoCompleteProviderAttribute{T}"/>. Null if it has none.
 	/// </summary>
-	public virtual string[] GetAutoComplete( string v )
+	public virtual ConCmdAttribute.AutoCompleteResult[] GetAutoComplete( string partial, int count )
 	{
-		return null;
+		if ( _autoComplete is null ) return null;
+
+		try
+		{
+			using ( OwnerScope() )
+				return _autoComplete.GetAutoComplete( partial )?.Take( count ).ToArray();
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, $"Couldn't complete {Name}: {e.Message}" );
+			return null;
+		}
 	}
 
 	public override bool TryLoad( out string loaded )

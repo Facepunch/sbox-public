@@ -104,7 +104,7 @@ static class StartupLoadProject
 		Assert.IsNull( Project.Current );
 
 		CurrentStep = 0;
-		TotalSteps = 16;
+		TotalSteps = 15;
 
 		// Content is built once, below; loading a resource before then must not compile it
 		IAssetSystem.SuspendOnDemandCompiles( true );
@@ -147,10 +147,6 @@ static class StartupLoadProject
 
 		Step( "Initializing asset system" );
 		AssetSystem.InitializeFromProject( project );
-
-		// Scan the project for libraries
-		Step( "Scanning libraries" );
-		LibrarySystem.InitializeFromProject( project );
 
 		//
 		// We want to load all the built in projects before anything else. This gives us a baseline.
@@ -452,6 +448,12 @@ static class StartupLoadProject
 		if ( !FileSystem.ProjectSettings.FileExists( "/Platform.config" ) )
 		{
 			EditorUtility.SaveProjectSettings( new PlatformSettings(), "Platform.config" );
+		}
+		else if ( EditorUtility.LoadProjectSettings<PlatformSettings>( "Platform.config" ) is { } platform && platform.LoadedVersion < platform.Version )
+		{
+			// Save at the current version, so what the editor shows is what gets published.
+			// Older ones are treated as legacy outside the editor, see PlatformSettings.LegacySpeakerList
+			EditorUtility.SaveProjectSettings( platform, "Platform.config" );
 		}
 	}
 

@@ -488,7 +488,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 	static float GetPathTextureSizeTexels( Material material, CableTextureOrientation textureOrientation )
 	{
 		var texture = material?.FirstTexture;
-		var size = texture is not null && texture.IsValid
+		var size = texture.IsValid()
 			? (textureOrientation == CableTextureOrientation.Vertical ? texture.Height : texture.Width)
 			: 0;
 		return Math.Max( 1.0f, size );

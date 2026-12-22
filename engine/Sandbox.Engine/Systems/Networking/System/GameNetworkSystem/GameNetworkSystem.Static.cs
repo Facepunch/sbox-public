@@ -80,7 +80,13 @@ public abstract partial class GameNetworkSystem
 		if ( Networking.IsConnecting )
 			return;
 
-		DedicatedServer.MapName = sceneName;
+		DedicatedServer.MapName = Application.Map?.Title ?? sceneName;
+
+		// The server list reads the map from this tag
+		var mapIdent = Application.Map?.Text ?? string.Empty;
+		if ( Application.IsDedicatedServer && DedicatedServer.GetData( "mapident" ) != mapIdent )
+			DedicatedServer.SetData( "mapident", mapIdent );
+
 		Networking.System.OnSceneLoaded();
 		CurrentSceneName = sceneName;
 	}
@@ -97,6 +103,10 @@ public struct LobbyInformation
 	public string Name;
 	public string Map;
 	public string Game;
+
+	// Where a dedicated server answers queries - its addons are asked for there (Networking.QueryServerAddons)
+	internal uint QueryAddress;
+	internal int QueryPort;
 
 	/// <summary>
 	/// Round-trip latency in milliseconds, or -1 if unknown. Steam lobbies use a relay-route estimate.
@@ -126,7 +136,7 @@ public struct LobbyInformation
 	public bool IsPasswordProtected => Data.TryGetValue( "pw", out var value ) && value == "1";
 
 	/// <summary>
-	/// The engine API version it's running - 0 if it doesn't say (a dedicated server's tags can be cut short).
+	/// The host's engine API version, or 0 if unknown. This is informational and does not determine network compatibility.
 	/// </summary>
 	public int ApiVersion => Data is not null && Data.TryGetValue( "api", out var value ) && int.TryParse( value, out var api ) ? api : 0;
 
@@ -136,16 +146,21 @@ public struct LobbyInformation
 	public int NetworkProtocol => Data is not null && Data.TryGetValue( "protocol", out var value ) && int.TryParse( value, out var protocol ) ? protocol : 0;
 
 	/// <summary>
-	/// True if it can't be joined from this version of the game - it runs a different API version or network protocol.
-	/// Lobbies like this are only listed when asked for (Networking.QueryLobbies with includeOutdated). What it doesn't say
-	/// isn't held against it.
+	/// True if the host advertises an unsupported protocol. If unknown, the handshake checks compatibility.
 	/// </summary>
-	public bool IsOutdated => (ApiVersion != 0 && ApiVersion != Protocol.Api) || (NetworkProtocol != 0 && NetworkProtocol != Protocol.Network);
+	public bool IsOutdated
+	{
+		get
+		{
+			var protocol = NetworkProtocol;
+			return protocol != 0 && !Protocol.CanJoin( protocol );
+		}
+	}
 
 	/// <summary>
-	/// True if it's <see cref="IsOutdated"/> the other way - on a newer version than this one, which is what needs updating.
+	/// True if the host uses a newer network protocol than this client.
 	/// </summary>
-	public bool IsNewerVersion => ApiVersion > Protocol.Api || ((ApiVersion == 0 || ApiVersion == Protocol.Api) && NetworkProtocol > Protocol.Network);
+	public bool IsNewerVersion => NetworkProtocol > Protocol.Network;
 
 	/// <summary>
 	/// Return true if this lobby contains a friend.
@@ -160,11 +175,44 @@ public struct LobbyInformation
 
 internal static class DedicatedServer
 {
+	// A rule's value is short, so the ids go out a few to a rule: addons0, addons1 and so on, ended by an empty one
+	const int AddonsPerRule = 10;
+
+	/// <summary>
+	/// The Workshop ids of the addons it runs, comma separated - what a rules query on it answers with.
+	/// </summary>
+	internal static void SetAddons( string ids )
+	{
+		var rules = ids.Split( ',', StringSplitOptions.RemoveEmptyEntries ).Chunk( AddonsPerRule ).Select( chunk => string.Join( ',', chunk ) ).Append( "" );
+
+		foreach ( var (rule, index) in rules.Select( ( rule, index ) => (rule, index) ) )
+			SteamNative.GameServer.SetKeyValue( $"addons{index}", rule );
+	}
+
+	/// <summary>
+	/// The ids <see cref="SetAddons"/> put in a server's rules, comma separated again.
+	/// </summary>
+	internal static string ReadAddons( Dictionary<string, string> rules )
+	{
+		var found = new List<string>();
+
+		while ( rules?.GetValueOrDefault( $"addons{found.Count}" ) is { Length: > 0 } rule )
+			found.Add( rule );
+
+		return string.Join( ',', found );
+	}
+
 	internal static SteamNetwork.IpListenSocket IpSocket { get; private set; }
 	internal static SteamNetwork.IdListenSocket IdSocket { get; private set; }
 
 	private static bool IsGameServerActive { get; set; }
 	private static TaskCompletionSource<bool> _steamLogOn;
+
+	/// <summary>
+	/// How long to wait for the game server to log on. A first logon with nothing cached can take over a minute,
+	/// and the server's Workshop items can't be queried or downloaded before it's done.
+	/// </summary>
+	private static readonly TimeSpan LogOnTimeout = TimeSpan.FromSeconds( 120 );
 
 	private static Dictionary<string, string> _data = new();
 	private static string _mapName;
@@ -403,7 +451,6 @@ internal static class DedicatedServer
 				{ "revision", Application.GamePackage?.Revision?.VersionId.ToString() ?? string.Empty },
 				{ "protocol", Protocol.Network.ToString() },
 				{ "gameident", Application.GameIdent },
-				{ "mapident", Application.Map?.ServerTag ?? string.Empty },
 				{ "buildid", Application.Version },
 				{ "hdn", config.Hidden ? "1" : "0" },
 				{ "api", Protocol.Api.ToString() }
@@ -415,10 +462,14 @@ internal static class DedicatedServer
 				_data[kvp.Key] = kvp.Value;
 			}
 
+			// Last - it can be a long path, and Steam cuts the tags short
+			_data["mapident"] = Application.Map?.Text ?? string.Empty;
+
 			var passwordProtected = Networking.System?.Access.HasPassword ?? false;
 			_droppedTagKeys.Clear();
 			_sentTags = GameTags;
 			SteamNative.GameServer.SetAdvertisement( gameTitle, hostname, mapName, config.MaxPlayers, passwordProtected, _sentTags );
+			SetAddons( WorkshopItems.Current?.AddonIds ?? "" );
 
 			Networking.UpdateServerName( hostname );
 			Networking.MaxPlayers = config.MaxPlayers;
@@ -488,7 +539,7 @@ internal static class DedicatedServer
 		try
 		{
 			SteamNative.GameServer.LogOn( Networking.GameServerToken );
-			return await completion.Task.WaitAsync( TimeSpan.FromSeconds( 10 ) );
+			return await completion.Task.WaitAsync( LogOnTimeout );
 		}
 		catch ( TimeoutException )
 		{

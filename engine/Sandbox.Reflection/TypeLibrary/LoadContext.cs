@@ -12,8 +12,25 @@ class IsolatedAssemblyContext : AssemblyLoadContext
 	public LoadContext Parent;
 	public Assembly Assembly;
 
-	public IsolatedAssemblyContext() : base( "IsolatedAssemblyContext", true )
+	/// <param name="sandboxed">Whether the assembly is package code that went through the access check, rather than tools,
+	/// editor or other code that's trusted. The runtime treats code from a sandboxed context as untrusted; one without the hook
+	/// leaves it unmarked (<see cref="SandboxedLoadContext.Mark"/>).</param>
+	public IsolatedAssemblyContext( bool sandboxed ) : base( "IsolatedAssemblyContext", true )
 	{
+		// Before anything loads into it, or the runtime refuses
+		if ( sandboxed )
+		{
+			try
+			{
+				SandboxedLoadContext.Mark( this );
+			}
+			catch
+			{
+				Unload();
+				throw;
+			}
+		}
+
 		Unloading += Sandbox.Diagnostics.LoggedStack.FormatCollectibleStacks;
 	}
 
@@ -91,14 +108,15 @@ class LoadContext : AssemblyLoadContext
 	/// The assembly might have a pdb embedded inside. So load it with PEReader and have a look inside to see if it
 	/// is in there. Then if it is, load the assembly with the pdb.
 	/// I don't know why this isn't done by default.. but apparently it's not. So we have to do it manually.
+	/// The assembly is sandboxed package code unless <c>sandboxed</c> says otherwise, see <see cref="IsolatedAssemblyContext(bool)"/>.
 	/// </summary>
-	public Assembly LoadWithEmbeds( byte[] assemblyData, bool unloadOldVersions = true )
+	public Assembly LoadWithEmbeds( byte[] assemblyData, bool unloadOldVersions = true, bool sandboxed = true )
 	{
 		using var stream = new MemoryStream( assemblyData );
 
 		byte[] pdbData = null;
 
-		var lc = new IsolatedAssemblyContext();
+		var lc = new IsolatedAssemblyContext( sandboxed );
 		lc.Parent = this;
 
 		//

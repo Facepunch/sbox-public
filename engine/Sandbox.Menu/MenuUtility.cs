@@ -96,6 +96,17 @@ public static partial class MenuUtility
 	public static void SetVoiceMuted( SteamId id, bool muted ) => Platform.VoiceChat.SetMuted( id, muted );
 
 	/// <summary>
+	/// Have we muted this player's chat messages? Players blocked on Steam are always muted, and you never are.
+	/// </summary>
+	public static bool IsChatMuted( SteamId id ) => Platform.Chat.IsMuted( id );
+
+	/// <summary>
+	/// Mute or unmute this player's chat messages, in every game and in party chat. Remembered between
+	/// sessions. Blocking someone on Steam mutes them regardless.
+	/// </summary>
+	public static void SetChatMuted( SteamId id, bool muted ) => Platform.Chat.SetMuted( id, muted );
+
+	/// <summary>
 	/// Collect the subtitle lines being spoken right now, from the running game's
 	/// scene (or the menu's own scene when not in a game). Used by the menu's
 	/// subtitle overlay.
@@ -167,9 +178,9 @@ public static partial class MenuUtility
 	/// </summary>
 	public static string GetClipboardText()
 	{
-		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
+		if ( !Borealis.Sdl.SdlApi.HasClipboardText() ) return null;
 
-		return NativeEngine.Sdl.GetClipboardText();
+		return Borealis.Sdl.SdlApi.GetClipboardText();
 	}
 
 	/// <summary>
@@ -370,6 +381,21 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Dedicated servers, the internet's or the local network's. <paramref name="found"/> is called with all of them so
+	/// far each time more have responded. Gives up waiting on Steam after 30 seconds.
+	/// </summary>
+	public static async Task<List<Network.LobbyInformation>> QueryServers( string game, string map, bool lan, Action<IReadOnlyList<Network.LobbyInformation>> found )
+	{
+		using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) );
+		return await Networking.QueryServers( game, lan ? null : map, new Dictionary<string, string>(), timeout.Token, lan, includeOutdated: !lan, found );
+	}
+
+	/// <summary>
+	/// The Workshop ids of the addons a server runs, comma separated. A dedicated server is asked for them.
+	/// </summary>
+	public static Task<string> QueryServerAddons( Network.LobbyInformation server ) => Networking.QueryServerAddons( server );
+
+	/// <summary>
 	/// Connect to a lobby and close all open modals.
 	/// </summary>
 	public static void Connect( ulong lobbyId )
@@ -425,9 +451,13 @@ public static partial class MenuUtility
 	public static Task<AchievementOverview[]> GetAchievementOverviews( int count ) => AchievementOverview.GetFeed( count );
 
 	/// <summary>
-	/// Get a list of recent achievement progress
+	/// Wear the outfit immediately and sync it when connected.
 	/// </summary>
-	public static Task SaveAvatar( ClothingContainer container, bool isActive, int slot ) => container.Store( isActive, slot );
+	public static void SaveAvatar( ClothingContainer container )
+	{
+		container.RemoveUnownedItems();
+		Avatar.Save( container.Serialize() );
+	}
 
 	/// <summary>
 	/// Delete avatar in slot x
@@ -511,14 +541,6 @@ public static partial class MenuUtility
 		=> Task.CompletedTask;
 
 	/// <summary>
-	/// Post a report for a package
-	/// </summary>
-	public static Task PostReport( string packageIdent, Sandbox.Services.Reports.Reason reason, string content )
-	{
-		return Sandbox.Services.Reports.Post( packageIdent, reason, content );
-	}
-
-	/// <summary>
 	/// Begin linking a third-party service to the player's account (eg "Twitch"). Returns a URL
 	/// to open in a browser, where the player authorizes the service. Completion is delivered
 	/// asynchronously to <see cref="IBackendListener.OnServiceLinked"/>, so there's no need to
@@ -561,20 +583,30 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Keep the startup screen up, showing this status, while something is about to appear, so it doesn't pop in
-	/// once the startup screen has faded. Dispose the returned hold once it's there.
+	/// Kept for menus built against it: the startup splash no longer waits for anything but the shell
+	/// (<see cref="MarkStartupMenuFrame"/>), so this holds nothing up.
 	/// </summary>
-	public static IDisposable HoldStartupScreen( string status ) => StartupScreen.HoldFor( status );
+	public static IDisposable HoldStartupScreen( string status ) => NoHold.Instance;
+
+	sealed class NoHold : IDisposable
+	{
+		public static readonly NoHold Instance = new();
+		public void Dispose() { }
+	}
 
 	/// <summary>
-	/// The engine is waiting for the first usable platform menu frame.
+	/// The engine is waiting for the first usable platform menu frame: the startup splash covers the window until then.
 	/// </summary>
-	public static bool WaitingForStartupMenu => Bootstrap.StartupMenu is not null;
+	public static bool WaitingForStartupMenu => StartupReadiness.IsCovering || Bootstrap.StartupMenu is not null;
 
 	/// <summary>
-	/// The platform dock is visible and accepts input on this frame, subject to the startup splash.
+	/// The platform dock is visible and accepts input on this frame: the startup splash goes, and this frame is the first shown.
 	/// </summary>
-	public static void MarkStartupMenuFrame() => Bootstrap.StartupMenu?.ShellReady( Application.FrameCount );
+	public static void MarkStartupMenuFrame()
+	{
+		StartupReadiness.MarkShellReady( Application.FrameCount );
+		Bootstrap.StartupMenu?.ShellReady( Application.FrameCount );
+	}
 }
 
 /// <summary>

@@ -17,7 +17,6 @@ public interface IModalSystem
 	/// </summary>
 	[Obsolete( "Written package reviews are no longer supported." )]
 	public void Review( Package package ) { }
-	public void Report( string packageIdent );
 	public void PackageSelect( string query, Action<Package> onPackageSelected, Action<string> onFilterChanged = null );
 	public void MapSelect( Action<string> onMapSelected, string selected = null );
 	public void FriendsList( in FriendsListModalOptions options );

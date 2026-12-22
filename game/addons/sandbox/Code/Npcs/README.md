@@ -77,3 +77,7 @@ The Animation layer is added automatically. Add the Senses, Navigation and Speec
 - **Rigidbody** — for physics interactions (physgun, ragdoll).
 
 Copy an existing prefab under `Assets/entities/sents/npc/` rather than building from scratch.
+
+## Sitting
+
+`EnterSeat( chair )` seats an NPC in a `BaseChair` like a player, and `SeatedThink()` runs in place of `Think()` until `ExitSeat()`. [`Driver/DriverNpc.cs`](Driver/DriverNpc.cs) uses this to drive any vehicle that implements `INpcDrivable`.

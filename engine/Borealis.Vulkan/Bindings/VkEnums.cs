@@ -97,6 +97,9 @@ internal enum VkStructureType
 	PhysicalDeviceSubgroupSizeControlProperties = 1000225000,
 	PipelineShaderStageRequiredSubgroupSizeCreateInfo = 1000225001,
 	PhysicalDeviceMemoryBudgetPropertiesExt = 1000237000,
+	PhysicalDeviceMemoryPriorityFeaturesExt = 1000238000,
+	MemoryPriorityAllocateInfoExt = 1000238001,
+	PhysicalDevicePageableDeviceLocalMemoryFeaturesExt = 1000412000,
 	ValidationFeaturesExt = 1000247000,
 	MemoryBarrier2 = 1000314000,
 	BufferMemoryBarrier2 = 1000314001,
@@ -125,6 +128,7 @@ internal enum VkStructureType
 	DeviceAddressBindingCallbackDataExt = 1000354001,
 	MutableDescriptorTypeCreateInfoExt = 1000351002,
 	PhysicalDevicePresentModeFifoLatestReadyFeaturesExt = 1000361000,
+	SurfaceFullScreenExclusiveInfoExt = 1000255000,
 	CalibratedTimestampInfoKhr = 1000184000,
 	LayerSettingsCreateInfoExt = 1000496000,
 	MemoryAllocateFlagsInfo = 1000060000,
@@ -151,6 +155,7 @@ internal enum VkFormat
 	R16Uint = 74,
 	R16Sfloat = 76,
 	R16G16Unorm = 77,
+	R16G16Snorm = 78,
 	R16G16Sfloat = 83,
 	R16G16B16A16Unorm = 91,
 	R16G16B16A16Uint = 95,
@@ -248,6 +253,8 @@ internal enum VkPresentMode
 /// <summary>Flag values, grouped by the flags type they belong to.</summary>
 internal static class Vk
 {
+	public const uint ApiVersion10 = 1u << 22;
+	public const uint ApiVersion12 = (1u << 22) | (2u << 12);
 	public const uint ApiVersion13 = (1u << 22) | (3u << 12);
 	public const ulong WholeSize = ulong.MaxValue;
 	public const uint QueueFamilyIgnored = ~0u;
@@ -448,6 +455,9 @@ internal static class Vk
 	public const uint TransformIdentity = 0x1;
 	public const uint CompositeAlphaOpaque = 0x1;
 	public const int ColorSpaceSrgbNonlinear = 0;
+
+	// VkFullScreenExclusiveEXT
+	public const int FullScreenExclusiveDisallowed = 2;
 
 	// VkColorComponentFlagBits
 	public const uint ColorComponentAll = 0xF;

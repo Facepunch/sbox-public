@@ -13,6 +13,18 @@ public class SurfaceStateRuleTests
 	static SurfaceStateLayout With( string rules ) => new( SurfaceRenderDefaults.None, SurfaceStateRule.Parse( rules ).Select( r => new SurfaceStateField( r, 0, false ) ).ToArray() );
 
 	[TestMethod]
+	public void MaterialCanOptIntoTheDeclaredDepthBias()
+	{
+		var defaults = SurfaceRenderDefaults.None with { DepthBias = 250, SlopeDepthBias = 0.5f };
+		var layout = With( "DepthBias" ) with { Defaults = defaults };
+		var enabled = layout.Resolve( [1, 0, 0, 0] );
+		Assert.AreEqual( 250f, enabled.DepthBias );
+		Assert.AreEqual( 0.5f, enabled.SlopeDepthBias );
+		Assert.IsFalse( layout.Resolve( [0, 0, 0, 0] ).HasDepthBias );
+		Assert.AreEqual( enabled, new SurfaceStateLayout( defaults, [] ).Resolve( [] ) );
+	}
+
+	[TestMethod]
 	public void OnlyRulesThatCanMakeItTranslucentCount()
 	{
 		Assert.IsFalse( SurfaceStateLayout.Opaque.CanDrawTranslucent );

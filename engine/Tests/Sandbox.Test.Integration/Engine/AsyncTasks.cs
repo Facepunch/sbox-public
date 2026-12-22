@@ -2,6 +2,7 @@
 using Sandbox.Tasks;
 using Sandbox.Resources;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace EngineTests;
@@ -98,6 +99,62 @@ public class AsyncTaskTest
 		} );
 
 		Assert.AreSame( previous, SynchronizationContext.Current );
+	}
+
+	/// <summary>
+	/// Scene loading runs inside a main thread continuation, where a blocking wait can't pump
+	/// the queue, so <see cref="GameTask.RunInThreadAsync{T}(Func{T})"/> must complete without
+	/// hopping back to the main thread or <c>.Result</c> deadlocks the editor on open.
+	/// </summary>
+	[TestMethod]
+	public void RunInThreadCanBeBlockedOnFromMainThreadQueue()
+	{
+		var failures = new List<string>();
+		var finished = false;
+
+		// Each worker is held until RunInThreadAsync has returned, so its internal await has
+		// already captured the main thread context before the work can complete.
+		void Expect( string name, Func<ManualResetEventSlim, Task> start )
+		{
+			var gate = new ManualResetEventSlim();
+			var task = start( gate );
+
+			if ( task.IsCompleted )
+			{
+				gate.Set();
+				failures.Add( $"{name} completed before its worker was released" );
+				return;
+			}
+
+			gate.Set();
+
+			if ( !task.Wait( 2000 ) )
+			{
+				failures.Add( $"{name} deadlocked when blocked on from the main thread queue" );
+				return;
+			}
+
+			if ( task is Task<int> typed && typed.Result != 42 )
+				failures.Add( $"{name} returned {typed.Result}" );
+		}
+
+		SyncContext.MainThread.Post( _ =>
+		{
+			if ( SynchronizationContext.Current != SyncContext.MainThread )
+				failures.Add( "callback did not run with the main thread synchronization context" );
+
+			Expect( "RunInThreadAsync(Action)", gate => GameTask.RunInThreadAsync( () => { gate.Wait( 5000 ); } ) );
+			Expect( "RunInThreadAsync(Func<T>)", gate => GameTask.RunInThreadAsync( () => { gate.Wait( 5000 ); return 42; } ) );
+			Expect( "RunInThreadAsync(Func<Task>)", gate => GameTask.RunInThreadAsync( () => Task.Run( () => { gate.Wait( 5000 ); } ) ) );
+			Expect( "RunInThreadAsync(Func<Task<T>>)", gate => GameTask.RunInThreadAsync( () => Task.Run( () => { gate.Wait( 5000 ); return 42; } ) ) );
+
+			finished = true;
+		}, null );
+
+		SyncContext.MainThread.ProcessQueue();
+
+		Assert.IsTrue( finished, "main thread callback did not finish" );
+		Assert.AreEqual( 0, failures.Count, string.Join( "\n", failures ) );
 	}
 
 	/// <summary>

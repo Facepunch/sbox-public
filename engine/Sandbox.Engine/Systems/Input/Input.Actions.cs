@@ -197,6 +197,7 @@ public static partial class Input
 			e.ActionsCurrent &= ~mask;
 			e.ActionsPrevious &= ~mask;
 			e.AccumActionsPressed &= ~mask;
+			e.AccumActionsRepressed &= ~mask;
 			e.PendingNetworkActions &= ~mask;
 		}
 	}

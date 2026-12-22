@@ -13,6 +13,16 @@ public sealed class ModelMorphs
 	Dictionary<string, int> _nameToIndex = new( StringComparer.OrdinalIgnoreCase );
 	Dictionary<int, string> _indexToName = new();
 
+	// A few authored controllers use negative weights, for example moving the jaw left and right.
+	Dictionary<string, float> negativeLimits;
+	internal void AddControllerRange( string name, float min )
+	{
+		if ( min < 0 ) (negativeLimits ??= new( StringComparer.OrdinalIgnoreCase )).TryAdd( name, min );
+	}
+
+	internal float ClampOverride( string name, float weight ) =>
+		MathF.Max( name is not null ? negativeLimits?.GetValueOrDefault( name ) ?? 0 : 0, weight );
+
 	// The model's native viseme table index for each viseme in Visemes.MorphNames
 	// order, -1 where the model doesn't have it. Resolved once so viseme weight
 	// lookups never pass strings across interop.

@@ -194,6 +194,7 @@ internal class GameInstance : IGameInstance
 			}
 		}
 
+		var joining = flags.Contains( GameLoadingFlags.Remote );
 		Application.GameIdent = Package?.FullIdent ?? Ident;
 		Application.GamePackage = _package;
 		Application.ExceptionCount = default;
@@ -207,7 +208,7 @@ internal class GameInstance : IGameInstance
 		//
 		if ( Package is null && IsDeveloperHost )
 		{
-			LoadProjectSettings();
+			if ( !joining ) LoadProjectSettings();
 			SetupFileWatch();
 			return true;
 		}
@@ -248,6 +249,9 @@ internal class GameInstance : IGameInstance
 		{
 			PackageIdent = identWithVersion,
 			Package = _package,
+			SkipCode = joining,
+			RequiredWorkshopVersion = joining ? Networking.System?.WorkshopGameVersion ?? 0 : null,
+			ReloadResources = !joining,
 			ContextTag = "gamemenu",
 			CancellationToken = token,
 			Loading = loadingScreen
@@ -273,8 +277,8 @@ internal class GameInstance : IGameInstance
 
 		try
 		{
-			// Developer sessions enroll assemblies received from the host.
-			enroller.LoadPackage( Package.FullIdent, !IsDeveloperHost );
+			// Joining clients load the host's code in LoadNetworkTables.
+			if ( !joining ) enroller.LoadPackage( Package.FullIdent );
 		}
 		catch ( Exception e )
 		{
@@ -309,13 +313,16 @@ internal class GameInstance : IGameInstance
 
 		EngineFileSystem.ProjectSettings.Mount( activePackage.ProjectSettings );
 		Game.Language.FileSystem.Mount( activePackage.Localization );
-		Game.Language.Refresh();
-
-		LoadProjectSettings();
+		// A joining client waits for the session mounts and host settings.
+		if ( !joining )
+		{
+			Game.Language.Refresh();
+			LoadProjectSettings();
+		}
 
 		// Clients wait for the host's scripts before deserializing resources that may use their types.
 		// Developer sessions also receive their resources through the network tables.
-		if ( !IsDeveloperHost && !Networking.IsClient )
+		if ( !IsDeveloperHost && !joining )
 		{
 			Log.Trace( $"Loading GameResources" );
 
@@ -337,7 +344,7 @@ internal class GameInstance : IGameInstance
 				Log.Warning( e, $"Couldn't query Workshop addons: {e.Message}" );
 			}
 
-			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
+			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token, startup: true );
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait
@@ -348,26 +355,28 @@ internal class GameInstance : IGameInstance
 			await Game.Resources.WaitForReferencedPackagesAsync( token );
 		}
 
-		LoadingScreen.Title = $"Loading Fonts";
-		Api.Activity.LoadStage( "fonts" );
-		await Task.Yield(); // make frame
-		token.ThrowIfCancellationRequested();
+		if ( !joining )
+		{
+			LoadingScreen.Title = $"Loading Fonts";
+			Api.Activity.LoadStage( "fonts" );
+			await Task.Yield(); // make frame
+			token.ThrowIfCancellationRequested();
 
-		Log.Trace( $"Loading Fonts" );
-		FontManager.Instance.LoadAll( FileSystem.Mounted );
+			Log.Trace( $"Loading Fonts" );
+			FontManager.Instance.LoadAll( FileSystem.Mounted );
+
+			try
+			{
+				GameInstanceDll.Current.UpdateProjectConfig( Package );
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Exception when loading {Package.FullIdent}: {e.Message}" );
+				return false;
+			}
+		}
 
 		SetupFileWatch();
-
-		try
-		{
-			GameInstanceDll.Current.UpdateProjectConfig( Package );
-		}
-		catch ( Exception e )
-		{
-			Log.Warning( e, $"Exception when loading {Package.FullIdent}: {e.Message}" );
-			return false;
-		}
-
 		_packageAssembly = null;
 
 		if ( Package.TryParseIdentParts( Package.FullIdent, out var ident ) )
@@ -385,7 +394,7 @@ internal class GameInstance : IGameInstance
 		return true;
 	}
 
-	protected void LoadProjectSettings()
+	internal void LoadProjectSettings()
 	{
 		ProjectSettings.ClearCache();
 
@@ -424,8 +433,8 @@ internal class GameInstance : IGameInstance
 			}
 		};
 
-		// The editor's asset system compiles shaders
-		if ( !Application.IsEditor && !Application.IsHeadless )
+		// Only development clients hotload shader source. Retail clients consume cooked packages.
+		if ( !Application.IsRetail && !Application.IsEditor && !Application.IsHeadless )
 		{
 			Sandbox.Engine.Shaders.ShaderHotload.Watch( FileSystem.Mounted );
 		}
@@ -506,7 +515,24 @@ internal class GameInstance : IGameInstance
 	/// <summary>
 	/// The scene it's on is its menu scene. The game's own scene, whoever's asking - the s&amp;box menu has one of its own.
 	/// </summary>
-	public bool IsOnMenu => !Application.IsDedicatedServer && IsMenuScene( GlobalContext.Game.ActiveScene?.Source );
+	public bool IsOnMenu
+	{
+		get
+		{
+			if ( Application.IsDedicatedServer ) return false;
+
+			// The frame limiter asks every frame, so only resolve the menu scene again when the scene changes
+			var scene = GlobalContext.Game.ActiveScene?.Source;
+			var check = _menuCheck;
+			if ( check is null || !ReferenceEquals( check.Scene, scene ) )
+				_menuCheck = check = new MenuCheck( scene, IsMenuScene( scene ) );
+
+			return check.OnMenu;
+		}
+	}
+
+	sealed record MenuCheck( GameResource Scene, bool OnMenu );
+	MenuCheck _menuCheck;
 
 	public bool ReturnToMenu()
 	{
@@ -544,52 +570,110 @@ internal class GameInstance : IGameInstance
 		return Application.IsDedicatedServer && !string.IsNullOrWhiteSpace( dedicatedScene ) ? dedicatedScene : gameScene;
 	}
 
-	/// <inheritdoc cref="LoadSceneAsync"/>
-	public bool LoadScene() => SyncContext.RunBlocking( LoadSceneAsync() );
+	/// <summary>
+	/// <see cref="LoadSceneAsync"/>, blocking only until the scene is built. Its loading finishes in the background.
+	/// </summary>
+	public bool LoadScene()
+	{
+		if ( !PrepareSceneToLoad() ) return true;
+		if ( GetSceneLoadOptions( out var map ) is not { } options ) return false;
+
+		var scene = Game.ActiveScene;
+		var load = scene.LoadBlocking( options );
+
+		// A newer load taking over owns the scene now. Destroyed means play stopped, not that the map failed.
+		if ( load.IsCanceled ) return scene.IsValid();
+		if ( load.Result ) return true;
+
+		OnMapFailed( map );
+		return false;
+	}
 
 	/// <summary>
 	/// Open the game's menu, selected map or configured startup scene and run its initialization events.
 	/// </summary>
 	public async Task<bool> LoadSceneAsync( CancellationToken token = default )
 	{
+		if ( !PrepareSceneToLoad() ) return true;
+		if ( GetSceneLoadOptions( out var map ) is not { } options ) return false;
+
+		if ( await LoadActiveSceneAsync( options, token ) ) return true;
+
+		OnMapFailed( map );
+		return false;
+	}
+
+	/// <summary>
+	/// Swap the active scene for an empty one. False if nothing should load into it, as a developer host or in the editor outside play.
+	/// </summary>
+	bool PrepareSceneToLoad()
+	{
 		Game.ActiveScene?.Destroy();
 		Game.ActiveScene = null;
 		Game.ActiveScene = new Scene();
 
-		// Nothing loads here, so no scene load will put the loading screen away
-		if ( IsDeveloperHost || (Application.IsEditor && !Game.IsPlaying) )
-		{
-			LoadingScreen.IsVisible = false;
+		if ( !IsDeveloperHost && !(Application.IsEditor && !Game.IsPlaying) )
 			return true;
-		}
 
+		// Nothing loads here, so no scene load will put the loading screen away
+		LoadingScreen.IsVisible = false;
+		return false;
+	}
+
+	/// <summary>
+	/// What to load: the game's menu, selected map or configured startup scene. Null if there's nothing valid to load.
+	/// </summary>
+	/// <param name="map">The selected map, if that's what loads.</param>
+	SceneLoadOptions GetSceneLoadOptions( out MapReference map )
+	{
 		var options = new SceneLoadOptions();
 		var menu = flags.Contains( GameLoadingFlags.Menu ) && !Application.IsDedicatedServer ? MenuScene : null;
 
-		if ( menu is null && Application.Map is { } map )
+		map = menu is null ? Application.Map : null;
+		if ( map is not null )
 		{
 			options.SetMap( map );
-
-			if ( await Game.ActiveScene.LoadAsync( options, token ) )
-				return true;
-
-			// The menu stops offering a map that can't be loaded.
-			using ( IMenuDll.Current?.PushScope() )
-			{
-				IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map.Text );
-			}
-
-			return false;
+			return options;
 		}
 
 		var startupScene = menu ?? GetStartupScene();
 		if ( string.IsNullOrWhiteSpace( startupScene ) )
 		{
 			Log.Warning( "Startup Scene was not defined - can't start!" );
-			return false;
+			return null;
 		}
 
-		return options.SetScene( startupScene ) && await Game.ActiveScene.LoadAsync( options, token );
+		return options.SetScene( startupScene ) ? options : null;
+	}
+
+	/// <summary>
+	/// The menu stops offering a map that can't be loaded.
+	/// </summary>
+	void OnMapFailed( MapReference map )
+	{
+		if ( map is null ) return;
+
+		using ( IMenuDll.Current?.PushScope() )
+		{
+			IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map.Text );
+		}
+	}
+
+	/// <summary>
+	/// Load into the active scene. A newer load taking over counts as loaded, it owns the scene now.
+	/// </summary>
+	static async Task<bool> LoadActiveSceneAsync( SceneLoadOptions options, CancellationToken token )
+	{
+		var scene = Game.ActiveScene;
+
+		try
+		{
+			return await scene.LoadAsync( options, token );
+		}
+		catch ( OperationCanceledException ) when ( !token.IsCancellationRequested && scene.IsValid() )
+		{
+			return true;
+		}
 	}
 }
 

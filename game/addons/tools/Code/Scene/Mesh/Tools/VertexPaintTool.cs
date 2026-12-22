@@ -518,7 +518,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 				continue;
 
 			var t = MathF.Sqrt( distSq ) / worldRadius;
-			var falloff = Hardness >= 1f ? 1f : (1f - ((t - Hardness) / (1f - Hardness)).Clamp( 0f, 1f ));
+			var falloff = Hardness >= 1f ? 1f : 1f - t.LerpInverse( Hardness, 1f );
 
 			var prev = _prevColors[edge];
 			var delta = _deltaColors[edge];

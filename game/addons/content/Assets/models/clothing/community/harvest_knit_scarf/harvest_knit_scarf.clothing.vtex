@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/harvest_knit_scarf/harvest_knit_scarf.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

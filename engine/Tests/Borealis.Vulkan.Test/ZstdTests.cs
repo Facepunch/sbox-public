@@ -96,24 +96,27 @@ public class ZstdTests
 	}
 
 	/// <summary>Textures stream from the thread pool: a decode allocates nothing, on a new thread too.</summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void ANewThreadsDecodeAllocatesNothing()
 	{
 		var frame = RawFrame( [1, 2, 3, 4, 5, 6, 7, 8] );
 		var output = new byte[8];
-		Zstd.Decompress( frame, output );
 
-		long allocated = -1;
-		var thread = new Thread( () =>
+		Allocations.AssertBytesSettle( "A new thread's decode", () =>
 		{
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			Zstd.Decompress( frame, output );
-			allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			long allocated = -1;
+			var thread = new Thread( () =>
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				Zstd.Decompress( frame, output );
+				allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			} );
+
+			thread.Start();
+			thread.Join();
+			return allocated;
 		} );
 
-		thread.Start();
-		thread.Join();
-		Assert.AreEqual( 0, allocated );
 		CollectionAssert.AreEqual( new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, output );
 	}
 }

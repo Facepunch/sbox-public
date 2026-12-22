@@ -94,6 +94,39 @@ public class TextureWebStreamingTests
 		CollectionAssert.AreEqual( Prefix, await TextureWebStreaming.DownloadPrefixAsync( client, File(), default ) );
 	}
 
+	/// <summary>
+	/// A second mount still needs the prefix, but doesn't transfer it again.
+	/// </summary>
+	[TestMethod]
+	public async Task CachedPrefixDoesNotCountAsAnotherDownload()
+	{
+		using var handler = new Handler( _ => Response( Prefix ) );
+		using var client = new HttpClient( handler );
+		var file = File();
+		var mip = TextureWebStreaming.GetInitialMip( file );
+		var directory = Directory.CreateTempSubdirectory();
+		var path = Path.Combine( directory.FullName, file.Path );
+
+		try
+		{
+			var received = 0;
+			await TextureWebStreaming.EnsurePrefixAsync( client, file, mip, path, default, read => received += read );
+			Assert.AreEqual( Prefix.Length, received );
+
+			received = 0;
+			await TextureWebStreaming.EnsurePrefixAsync( client, file, mip, path, default, read => received += read );
+			Assert.AreEqual( 0, received );
+
+			await System.IO.File.WriteAllBytesAsync( path, new byte[Prefix.Length] );
+			await TextureWebStreaming.EnsurePrefixAsync( client, file, mip, path, default, read => received += read );
+			Assert.AreEqual( Prefix.Length, received );
+		}
+		finally
+		{
+			directory.Delete( true );
+		}
+	}
+
 	[TestMethod]
 	public async Task RejectsIgnoredOrWrongRangesAndCorruption()
 	{
@@ -111,7 +144,9 @@ public class TextureWebStreamingTests
 	{
 		using var handler = new Handler( _ => Response( new byte[64] ) );
 		using var client = new HttpClient( handler );
-		await Assert.ThrowsExceptionAsync<EndOfStreamException>( () => TextureWebStreaming.DownloadPrefixAsync( client, File(), default ) );
+		var received = 0;
+		await Assert.ThrowsExceptionAsync<EndOfStreamException>( () => TextureWebStreaming.DownloadPrefixAsync( client, File(), default, bytes => received += bytes ) );
+		Assert.AreEqual( 64, received );
 		using var cancel = new CancellationTokenSource();
 		cancel.Cancel();
 		try { await TextureWebStreaming.DownloadPrefixAsync( client, File(), cancel.Token ); Assert.Fail( "Canceled request succeeded" ); }

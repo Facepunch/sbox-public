@@ -37,7 +37,7 @@ public class GridScene : Component, IBenchmarkComponent
 
 	protected override void OnEnabled()
 	{
-		_standalonePreview = !Scene.GetAllComponents<BenchmarkRunner>().Any();
+		_standalonePreview = Scene.Get<BenchmarkRunner>() is null;
 		if ( _standalonePreview )
 		{
 			((IBenchmarkComponent)this).Start();

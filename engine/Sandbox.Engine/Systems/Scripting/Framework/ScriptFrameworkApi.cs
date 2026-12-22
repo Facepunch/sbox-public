@@ -296,9 +296,7 @@ internal static class ScriptFrameworkApi
 			.Method( "Read", typeof( byte[] ), typeof( int ), typeof( int ) )
 			.Method( "Read", typeof( char[] ), typeof( int ), typeof( int ) )
 			.Method( "Close" )
-			.Method( "Dispose" );
-
-		catalog.For( typeof( SafeBinaryReader ), exposeName: false )
+			.Method( "Dispose" )
 			.Constructor( typeof( Stream ) )
 			.Constructor( typeof( Stream ), typeof( Encoding ) )
 			.Constructor( typeof( Stream ), typeof( Encoding ), typeof( bool ) );
@@ -630,9 +628,7 @@ internal static class ScriptFrameworkApi
 
 		catalog.For( typeof( StreamReader ) )
 			.Property( "BaseStream" )
-			.Property( "CurrentEncoding" );
-
-		catalog.For( typeof( SafeStreamReader ), exposeName: false )
+			.Property( "CurrentEncoding" )
 			.Constructor( typeof( Stream ) )
 			.Constructor( typeof( Stream ), typeof( bool ) )
 			.Constructor( typeof( Stream ), typeof( Encoding ) )

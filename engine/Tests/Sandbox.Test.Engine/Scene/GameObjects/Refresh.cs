@@ -518,6 +518,51 @@ public class RefreshTest : SceneTest
 
 		return null;
 	}
+
+	// A network refresh is checked against the object it names, so ids from the rest of the scene must not be pulled into it
+	[TestMethod]
+	public void NetworkRefreshLeavesForeignChildrenAlone()
+	{
+		using var scope = new Scene().Push();
+
+		var owned = new GameObject( true, "Owned" );
+		owned.NetworkMode = NetworkMode.Object;
+
+		var elsewhere = new GameObject( true, "Elsewhere" );
+		var victim = new GameObject( elsewhere, true, "Victim" );
+		victim.Components.Create<RefreshTestComponent>();
+
+		var json = owned.Serialize( new GameObject.SerializeOptions { SingleNetworkObject = true } );
+		var victimJson = victim.Serialize();
+		victimJson["Components"] = new JsonArray();
+		json["Children"] = new JsonArray( victimJson );
+
+		owned.Deserialize( json, new GameObject.DeserializeOptions { IsRefreshing = true, IsNetworkRefresh = true } );
+
+		Assert.AreEqual( elsewhere, victim.Parent );
+		Assert.IsNotNull( victim.Components.Get<RefreshTestComponent>() );
+	}
+
+	[TestMethod]
+	public void NetworkRefreshLeavesForeignComponentsAlone()
+	{
+		using var scope = new Scene().Push();
+
+		var owned = new GameObject( true, "Owned" );
+		owned.NetworkMode = NetworkMode.Object;
+
+		var victim = new GameObject( true, "Victim" );
+		var foreign = victim.Components.Create<RefreshTestComponent>();
+
+		var json = owned.Serialize( new GameObject.SerializeOptions { SingleNetworkObject = true } );
+		json["Components"] = new JsonArray( foreign.Serialize() );
+
+		owned.Deserialize( json, new GameObject.DeserializeOptions { IsRefreshing = true, IsNetworkRefresh = true } );
+
+		Assert.AreEqual( victim, foreign.GameObject );
+		Assert.IsTrue( foreign.IsValid() );
+		Assert.IsNull( owned.Components.Get<RefreshTestComponent>() );
+	}
 }
 
 /// <summary>

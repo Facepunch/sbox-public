@@ -3,7 +3,7 @@ using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Models;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using BackendVertexField = Borealis.Backend.VertexField;
@@ -22,12 +22,18 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var recording = Recording;
 		if ( obj.Mesh is not { Geometry: BackendModel model } mesh || mesh.LodCount == 0 ) return;
 
+		// A skinned object posed this frame reads its slots in the frame's transforms; anything else an entry of its own
+		var skinned = obj.IsSkinned && obj.SkinGeneration == frameTransforms.Generation && frameTransforms.Current?.Resource is BackendBuffer;
+
+		// Views skin only the LOD they draw: a shadow view may have posed another than the camera last drew. With no LOD fully
+		// posed (no vertex-cache room) it's left out, as the frame's own draws leave it, not drawn with another object's slots
 		var lod = Math.Clamp( obj.LodOverride >= 0 ? obj.LodOverride : obj.DrawnLod, 0, mesh.LodCount - 1 );
+		if ( skinned ) lod = obj.PosedLod( lod );
+		if ( lod < 0 ) return;
+
 		var draws = mesh.DrawsForLod( lod );
 		if ( draws.Length == 0 ) return;
 
-		// A skinned object posed this frame reads its slots in the frame's transforms; anything else an entry of its own
-		var skinned = obj.IsSkinned && obj.SkinGeneration == frameTransforms.Generation && frameTransforms.Current?.Resource is BackendBuffer;
 		BufferHandle transforms;
 		uint rigidSlot = 0;
 		if ( skinned )
@@ -47,7 +53,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var ids = recording.AllocateUpload( draws.Length * sizeof( uint ), 16 );
 		var idValues = MemoryMarshal.Cast<byte, uint>( ids.Data );
 		for ( int d = 0; d < draws.Length; d++ )
-			idValues[d] = skinned ? (uint)Math.Max( obj.SkinSlots.Length > draws[d].Mesh ? obj.SkinSlots[draws[d].Mesh] : 0, 0 ) : rigidSlot;
+			idValues[d] = skinned ? (uint)obj.SkinSlots[draws[d].Mesh] : rigidSlot;
 
 		var unrolled = UnrolledOf( model );
 		var (overrideShader, overrideSurface) = material is null ? default : PrepareDraw( material );
@@ -224,8 +230,9 @@ internal sealed partial class BorealisVulkanRenderBackend
 			}
 		}
 
-		// Match the model buffer's packing for legacy 8:8:8:8 normals.
-		if ( source.LegacyTangentFrame && source.Find( "NORMAL" ) is { } normal ) TangentFrame.RepackLegacy( data, count, outStride, normal.Offset );
+		// Use the same tangent encoding as the indexed draw.
+		if ( source.Find( "NORMAL" ) is { NeedsTangentRepack: true } normal )
+			TangentFrame.Repack( data, count, outStride, normal.Offset, normal.Format );
 
 		var buffer = gpu.CreateBuffer( new BufferInfo { Size = data.Length, Usage = BufferUsage.Vertex | BufferUsage.CopyDestination, Name = $"{file.Name} {mesh.Name} unrolled {draw.DrawCall}" } );
 		gpu.WriteBuffer( buffer, data );

@@ -1,5 +1,8 @@
 ﻿using Sandbox.Utility;
 using System;
+using System.Buffers;
+using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -11,10 +14,15 @@ namespace Sandbox;
 /// <summary>
 /// Lets your game make async HTTP requests.
 /// </summary>
+/// <remarks>
+/// Brotli and gzip responses are decoded automatically. Use <see cref="RequestStreamAsync"/>
+/// for compressed responses that expand beyond 128 MiB or for continuous downloads.
+/// </remarks>
 public static partial class Http
 {
 	internal const string UserAgent = "facepunch-sbox"; // todo: add version?
 	internal const string Referrer = "https://sbox.facepunch.com/"; // todo: link to current gamemode?
+	internal const int MaxBufferedDecodedBytes = 128 * 1024 * 1024;
 
 	private static readonly HttpClient Client;
 
@@ -27,22 +35,12 @@ public static partial class Http
 		var socketHttpHandler = new SocketsHttpHandler
 		{
 			PooledConnectionLifetime = TimeSpan.FromMinutes( 2 ),
-			// Must be false — SocketsHttpHandler bypasses DelegatingHandler on redirects, allowing SSRF.
-			AllowAutoRedirect = false,
 			// Opens another connection if the server's stream limit is below what we're asking for.
 			EnableMultipleHttp2Connections = true,
 			ConnectCallback = ConnectAllowedAsync,
 		};
 
-		// Gives us 1 http client per game, so cookies don't persist etc.
-		Client = new HttpClient( new SboxHttpHandler( socketHttpHandler ) );
-		Client.Timeout = TimeSpan.FromMinutes( 120 );
-
-		// h2 so parallel requests share connections, ALPN falls back to 1.1. Without this
-		// HttpRequestMessage defaults to 1.1, which never offers h2 in ALPN, so something
-		// fetching many resources at once opens a TCP+TLS connection per request.
-		Client.DefaultRequestVersion = HttpVersion.Version20;
-		Client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+		Client = CreateClient( socketHttpHandler );
 
 		WebSocketInvoker = new HttpMessageInvoker( new SocketsHttpHandler
 		{
@@ -51,6 +49,20 @@ public static partial class Http
 			UseCookies = false,
 			ConnectCallback = ConnectAllowedAsync,
 		} );
+	}
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "The returned HttpClient owns and disposes the handler." )]
+	internal static HttpClient CreateClient( SocketsHttpHandler transport, int maxBufferedDecodedBytes = MaxBufferedDecodedBytes )
+	{
+		// Must be false — SocketsHttpHandler bypasses DelegatingHandler on redirects, allowing SSRF.
+		transport.AllowAutoRedirect = false;
+		return new HttpClient( new SboxHttpHandler( transport, maxBufferedDecodedBytes ) )
+		{
+			Timeout = TimeSpan.FromMinutes( 120 ),
+			// The default HTTP/1.1 request never offers h2 in ALPN to share parallel requests.
+			DefaultRequestVersion = HttpVersion.Version20,
+			DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+		};
 	}
 
 	// Connects to the addresses we checked, a second DNS lookup could hand back a private one
@@ -235,12 +247,11 @@ public static partial class Http
 	}
 }
 
-internal sealed class SboxHttpHandler : DelegatingHandler
+internal sealed class SboxHttpHandler( HttpMessageHandler innerHandler, int maxBufferedDecodedBytes = Http.MaxBufferedDecodedBytes )
+	: DelegatingHandler( innerHandler )
 {
 	// Match .NET's default redirect limit
 	private const int MaxRedirects = 50;
-
-	public SboxHttpHandler( HttpMessageHandler innerHandler ) : base( innerHandler ) { }
 
 	private static async Task HandleRequestAsync( HttpRequestMessage request )
 	{
@@ -252,7 +263,14 @@ internal sealed class SboxHttpHandler : DelegatingHandler
 
 		request.Headers.Remove( "Referer" );
 		request.Headers.TryAddWithoutValidation( "Referer", Http.Referrer );
+
+		// HEAD sizes must match range offsets, so negotiate encoding per request.
+		request.Headers.Remove( "Accept-Encoding" );
+		request.Headers.Add( "Accept-Encoding", WantsIdentity( request ) ? "identity" : "br, gzip" );
 	}
+
+	private static bool WantsIdentity( HttpRequestMessage request ) =>
+		request.Method == HttpMethod.Head || request.Headers.Contains( "Range" );
 
 	private static bool IsRedirectStatus( HttpStatusCode status ) => status is
 		HttpStatusCode.MovedPermanently or
@@ -296,7 +314,98 @@ internal sealed class SboxHttpHandler : DelegatingHandler
 			response = await base.SendAsync( request, cancellationToken );
 		}
 
-		return response;
+		try
+		{
+			if ( !WantsIdentity( request ) &&
+				response.StatusCode is not (HttpStatusCode.PartialContent or HttpStatusCode.NoContent or HttpStatusCode.NotModified) )
+			{
+				Decode( response );
+			}
+
+			return response;
+		}
+		catch
+		{
+			response.Dispose();
+			throw;
+		}
+	}
+
+	private void Decode( HttpResponseMessage response )
+	{
+		var content = response.Content;
+		var encodings = content.Headers.ContentEncoding;
+		if ( encodings.Count != 1 ) return;
+
+		var encoding = encodings.First();
+		bool brotli = encoding.Equals( "br", StringComparison.OrdinalIgnoreCase );
+		if ( !brotli && !encoding.Equals( "gzip", StringComparison.OrdinalIgnoreCase ) ) return;
+
+		var decoded = new DecodedContent( content, brotli, maxBufferedDecodedBytes );
+		response.Content = decoded;
+
+		foreach ( var header in content.Headers.NonValidated )
+		{
+			if ( header.Key.Equals( "Content-Length", StringComparison.OrdinalIgnoreCase ) ||
+				header.Key.Equals( "Content-MD5", StringComparison.OrdinalIgnoreCase ) ||
+				header.Key.Equals( "Content-Encoding", StringComparison.OrdinalIgnoreCase ) ) continue;
+
+			decoded.Headers.TryAddWithoutValidation( header.Key, header.Value );
+		}
+	}
+
+	internal sealed class DecodedContent( HttpContent encoded, bool brotli, int maxBufferedBytes ) : HttpContent
+	{
+		protected override bool TryComputeLength( out long length )
+		{
+			length = 0;
+			return false;
+		}
+
+		protected override async Task<Stream> CreateContentReadStreamAsync( CancellationToken cancellationToken )
+		{
+			var stream = await encoded.ReadAsStreamAsync( cancellationToken ).ConfigureAwait( false );
+			return brotli ? new BrotliStream( stream, CompressionMode.Decompress ) : new GZipStream( stream, CompressionMode.Decompress );
+		}
+
+		protected override Task SerializeToStreamAsync( Stream stream, TransportContext context )
+			=> SerializeToStreamAsync( stream, context, default );
+
+		protected override async Task SerializeToStreamAsync( Stream stream, TransportContext context, CancellationToken cancellationToken )
+		{
+			using var decoder = await CreateContentReadStreamAsync( cancellationToken ).ConfigureAwait( false );
+			try
+			{
+				// Limit expansion here so plain downloads and incremental reads keep their existing limits.
+				using var buffer = MemoryPool<byte>.Shared.Rent( 64 * 1024 );
+				int remaining = maxBufferedBytes;
+				while ( true )
+				{
+					int read = await decoder.ReadAsync( buffer.Memory, cancellationToken ).ConfigureAwait( false );
+					if ( read == 0 ) break;
+					if ( read > remaining )
+						throw new HttpRequestException( $"Decoded HTTP response exceeds {maxBufferedBytes} bytes. Use Http.RequestStreamAsync for larger downloads." );
+
+					remaining -= read;
+					await stream.WriteAsync( buffer.Memory[..read], cancellationToken ).ConfigureAwait( false );
+				}
+			}
+			catch ( Exception e ) when ( IsDecoderError( e ) )
+			{
+				throw new HttpRequestException( "Invalid compressed HTTP response.", e );
+			}
+		}
+
+		// Brotli reports corrupt data as InvalidOperationException, gzip as InvalidDataException.
+		internal static bool IsDecoderError( Exception e ) => e is InvalidDataException or (InvalidOperationException and not ObjectDisposedException);
+
+		internal void Abort() => encoded.Dispose();
+
+		protected override void Dispose( bool disposing )
+		{
+			if ( disposing ) encoded.Dispose();
+			base.Dispose( disposing );
+		}
 	}
 
 	/// <summary>

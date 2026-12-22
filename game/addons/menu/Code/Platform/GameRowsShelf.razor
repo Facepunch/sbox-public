@@ -124,9 +124,17 @@
         return opens + Math.Min( grown, growRoom );
     }
 
-    void PressedItem( Storage.QueryItem item ) => PlatformRoot.Instance?.Picked( item );
+    void PressedItem( Storage.QueryItem item )
+    {
+        Discovery.Clicked( new DiscoveryContext { Surface = "library" }, item.KeyValues.GetValueOrDefault( "package" ) );
+        PlatformRoot.Instance?.Picked( item );
+    }
 
-    void Pressed( Package local ) => PlatformRoot.Instance?.Picked( local );
+    void Pressed( Package local )
+    {
+        Discovery.Clicked( new DiscoveryContext { Surface = "library" }, local );
+        PlatformRoot.Instance?.Picked( local );
+    }
 
     /// <summary>
     /// Your games grow with the wheel before they scroll - up to their full height first, then scrolling on past the top

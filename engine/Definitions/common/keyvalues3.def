@@ -28,6 +28,10 @@ native class KeyValues3
 	void SetValueResourceString( string o );
 	void SetValueInt( int o );
 	void SetValueFloat( float o );
+	void SetValueInt64( long o );
+	void SetValueUint64( ulong o );
+	void SetValueDouble( double o );
+	void SetToBinaryBlob( CastTo[const byte*] void* data, int size );
 
 	void SetMemberString( CastTo[CKV3MemberName] string key, string value );
 	void SetMemberInt( CastTo[CKV3MemberName] string key, int value );

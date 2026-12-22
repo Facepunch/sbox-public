@@ -1,0 +1,61 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/complex.shader"
+
+	//---- Normal ----
+	F_USE_BENT_NORMALS 1
+
+	//---- PBR ----
+	F_DIFFUSE_WRAP 1
+	F_SELF_ILLUM 1
+	F_SPECULAR 1
+
+	//---- Ambient Occlusion ----
+	g_flAmbientOcclusionDirectDiffuse "0.749"
+	g_flAmbientOcclusionDirectSpecular "0.756"
+	TextureAmbientOcclusion "models/clothing/seasonal/2025/halloween/pumpkin_head/textures/pumpkin_head_ao.png"
+
+	//---- Color ----
+	g_flModelTintAmount "1.000"
+	g_vColorTint "[1.000000 1.000000 1.000000 0.000000]"
+	TextureColor "models/clothing/seasonal/2025/halloween/pumpkin_head/textures/pumpkin_head_color.png"
+
+	//---- Fade ----
+	g_flFadeExponent "1.000"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Metalness ----
+	g_flMetalness "0.000"
+
+	//---- Normal ----
+	TextureBentNormal "models/clothing/seasonal/2025/halloween/pumpkin_head/textures/pumpkin_head_bentnormal.png"
+	TextureNormal "models/clothing/seasonal/2025/halloween/pumpkin_head/textures/pumpkin_head_normal.png"
+
+	//---- Roughness ----
+	g_flRoughnessScaleFactor "1.000"
+	TextureRoughness "models/clothing/seasonal/2025/halloween/pumpkin_head/textures/pumpkin_head_rough.png"
+
+	//---- Self Illum ----
+	g_flSelfIllumAlbedoFactor "1.000"
+	g_flSelfIllumBrightness "7.492"
+	g_flSelfIllumScale "1.000"
+	g_vSelfIllumScrollSpeed "[0.000 0.000]"
+	g_vSelfIllumTint "[1.000000 1.000000 1.000000 0.000000]"
+	TextureSelfIllumMask "models/clothing/seasonal/2025/halloween/pumpkin_head/textures/pumpkin_head_emission.png"
+
+	//---- Texture Coordinates ----
+	g_nScaleTexCoordUByModelScaleAxis "0"
+	g_nScaleTexCoordVByModelScaleAxis "0"
+	g_vTexCoordOffset "[0.000 0.000]"
+	g_vTexCoordScale "[1.000 1.000]"
+	g_vTexCoordScrollSpeed "[0.000 0.000]"
+
+	//---- Transmission ----
+	g_flDiffuseExponent "1.000"
+	g_flDiffuseWrap "1.000"
+	g_vDiffuseWrapColor "[0.521569 0.349020 0.278431 0.000000]"
+}

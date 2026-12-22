@@ -11,6 +11,24 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class SurfaceAttributeTests : GpuTest
 {
+	sealed class TestSurface() : SurfaceMaterial( "test", 16, 0 );
+
+	[TestMethod]
+	public void VertexAnimationFollowsReplacedFileAttributes()
+	{
+		using var surface = new TestSurface();
+		Assert.IsFalse( surface.AnimatesVertices.Value );
+		foreach ( var value in new[] { 1, 0, 1 } )
+		{
+			surface.SetAttributes( "test", null, new Borealis.Source2.Materials.MaterialFile
+			{
+				IntAttributes = new Dictionary<string, int> { ["AnimatesVertices"] = value }
+			} );
+			Assert.AreEqual( value != 0, surface.AnimatesVertices );
+			Assert.AreEqual( value != 0, surface.AnimatesVertices );
+		}
+	}
+
 	/// <summary>
 	/// A static_overlay material is an overlay, so a map's decals draw in the static overlay layer and not the translucent
 	/// one; default (refractive) glass wants the frame buffer copy; standard's materials are neither.

@@ -18,6 +18,29 @@ public static class SpawnMenuCategory
 		return parts.Length > 1 ? parts[1] : null;
 	}
 
+	/// <summary>
+	/// The display title for a root category, translated where we have a phrase for it.
+	/// </summary>
+	public static string Title( string category ) => category?.ToLowerInvariant() switch
+	{
+		"chair" => "#ui.entity.chair",
+		"pickup" => "#ui.entity.pickup",
+		"world" => "#ui.entity.world",
+		"vehicle" => "#spawnmenu.entity.vehicle",
+		"other" => "#spawnmenu.entity.other",
+		_ => category
+	};
+
+	/// <summary>
+	/// Sorts by root category title, with "Other" last.
+	/// </summary>
+	public static IOrderedEnumerable<T> OrderByCategory<T>( IEnumerable<T> items, Func<T, string> category )
+	{
+		return items
+			.OrderBy( x => string.Equals( category( x ), "Other", StringComparison.OrdinalIgnoreCase ) )
+			.ThenBy( x => LocalizedText.Resolve( Title( category( x ) ) ), StringComparer.CurrentCultureIgnoreCase );
+	}
+
 	public static bool Matches( string category, string parentCategory, bool includeSubcategories = true )
 	{
 		var path = Normalize( category );

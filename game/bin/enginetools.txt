@@ -23,16 +23,9 @@
 			]
 		},
 		{
-			m_Name = "modeldoc_editor"
-			m_FriendlyName = "ModelDoc Editor"
-			m_Library = "tools/modeldoc_editor.dll"
-			m_ToolIcon = "toolimages:modeldoc_editor/appicon.ico"
-			m_PrimaryAssetTypes = 
-			[
-				"modeldoc_template_asset",
-				"modeldoc_prefab_asset",
-				"model_asset",
-			]
+			m_Name = "modeldoc_service"
+			m_FriendlyName = "ModelDoc Service"
+			m_Library = "tools/modeldoc_service.dll"
 		},
 		{
 			m_Name = "animgraph_editor"

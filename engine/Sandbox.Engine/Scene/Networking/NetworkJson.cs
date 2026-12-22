@@ -19,6 +19,8 @@ internal static class NetworkJson
 		public readonly Utf8JsonWriter Writer;
 		public readonly Utf8JsonWriter ValueWriter;
 		public readonly HashSet<string> Keys = new();
+		bool deferStrings;
+		List<(int Offset, string Text)> strings;
 		public bool InUse;
 
 		public Writers()
@@ -28,16 +30,38 @@ internal static class NetworkJson
 			ValueWriter = new Utf8JsonWriter( _value );
 		}
 
-		public void Begin()
+		public void Begin( bool deferStrings = false )
 		{
+			this.deferStrings = deferStrings;
+			strings = null;
 			_output.ResetWrittenCount();
 			Writer.Reset( _output );
 		}
 
-		public byte[] End()
+		public byte[] End( SnapshotCapture capture = null )
 		{
 			Writer.Flush();
-			return _output.WrittenSpan.ToArray();
+			var data = _output.WrittenSpan.ToArray();
+			if ( strings is not null )
+			{
+				capture.DeferStrings( data, strings );
+				strings = null;
+			}
+			return data;
+		}
+
+		public void WriteString( string key, string text )
+		{
+			if ( !deferStrings || text.Length < 4096 )
+			{
+				Writer.WriteString( key, text );
+				return;
+			}
+
+			// Strings are immutable. Leave an empty string and capture its exact offset
+			// so escaping and encoding a large property can wait for the worker.
+			Writer.WriteString( key, "" );
+			(strings ??= []).Add( (checked((int)Writer.BytesCommitted + Writer.BytesPending - 2), text) );
 		}
 
 		/// <summary>
@@ -69,19 +93,19 @@ internal static class NetworkJson
 
 	[ThreadStatic] static Writers _cached;
 
-	static Writers Rent()
+	static Writers Rent( bool deferStrings = false )
 	{
 		var writers = _cached is { InUse: false } cached ? cached : new Writers();
 		_cached ??= writers;
 		writers.InUse = true;
-		writers.Begin();
+		writers.Begin( deferStrings );
 		return writers;
 	}
 
 	/// <summary>
 	/// Null when the object isn't saved with these options, like <see cref="GameObject.Serialize"/>.
 	/// </summary>
-	public static byte[] Serialize( GameObject go, GameObject.SerializeOptions options )
+	public static byte[] Serialize( GameObject go, GameObject.SerializeOptions options, SnapshotCapture capture = null )
 	{
 		if ( !options.ShouldSave( go ) ) return null;
 
@@ -89,12 +113,12 @@ internal static class NetworkJson
 		if ( go.GetType() != typeof( GameObject ) )
 			return go.Serialize( options ) is { } node ? JsonSerializer.SerializeToUtf8Bytes( node ) : null;
 
-		var writers = Rent();
+		var writers = Rent( capture is not null );
 
 		try
 		{
 			go.WriteNetworkJson( writers, options );
-			return writers.End();
+			return writers.End( capture );
 		}
 		catch ( Exception e )
 		{
@@ -108,7 +132,32 @@ internal static class NetworkJson
 		}
 	}
 
-	/// <inheritdoc cref="Serialize(GameObject, GameObject.SerializeOptions)"/>
+	/// <summary>
+	/// What <see cref="Scene.Serialize"/> followed by ToJsonString gives, for a join snapshot.
+	/// </summary>
+	public static byte[] Serialize( Scene scene, GameObject.SerializeOptions options, SnapshotCapture capture = null )
+	{
+		// A prefab scene serializes as its root object, and a subclass may override Serialize: only the node path runs those
+		if ( scene.GetType() != typeof( Scene ) )
+			return JsonSerializer.SerializeToUtf8Bytes( scene.Serialize( options ) );
+
+		// Not the cached writers: they'd keep a whole scene's worth of buffer for the rest of the session
+		var writers = new Writers();
+		writers.Begin( deferStrings: capture is not null );
+
+		try
+		{
+			scene.WriteNetworkJsonScene( writers, options );
+			return writers.End( capture );
+		}
+		catch ( Exception )
+		{
+			// Something threw where the nodes would have skipped just that part, they know how
+			return JsonSerializer.SerializeToUtf8Bytes( scene.Serialize( options ) );
+		}
+	}
+
+	/// <inheritdoc cref="Serialize(GameObject, GameObject.SerializeOptions, SnapshotCapture)"/>
 	public static byte[] Serialize( Component component, GameObject.SerializeOptions options )
 	{
 		var writers = Rent();
@@ -129,8 +178,62 @@ internal static class NetworkJson
 	}
 }
 
+public partial class Scene
+{
+	/// <summary>
+	/// <see cref="Serialize"/> for network options, written instead of built.
+	/// </summary>
+	internal void WriteNetworkJsonScene( NetworkJson.Writers writers, SerializeOptions options )
+	{
+		var w = writers.Writer;
+		w.WriteStartObject();
+		w.WriteString( "Type", "Scene" );
+		w.WritePropertyName( "Properties" );
+		SerializeProperties().WriteTo( w );
+
+		if ( options.SceneForNetwork )
+			w.WriteString( "Name", Name );
+
+		w.WriteStartArray( "GameObjects" );
+
+		using ( Push() )
+		using ( ActionGraph.PushTarget( NetworkJson.Target ) )
+		{
+			foreach ( var child in Children )
+			{
+				if ( child is not null && options.ShouldSave( child ) )
+					child.WriteNetworkJsonObject( writers, options );
+			}
+		}
+
+		w.WriteEndArray();
+		w.WriteEndObject();
+	}
+}
+
 public partial class GameObject
 {
+	static class NetworkKeys
+	{
+		internal static readonly JsonEncodedText Id = JsonEncodedText.Encode( JsonKeys.Id );
+		internal static readonly JsonEncodedText Version = JsonEncodedText.Encode( JsonKeys.Version );
+		internal static readonly JsonEncodedText Flags = JsonEncodedText.Encode( JsonKeys.Flags );
+		internal static readonly JsonEncodedText Name = JsonEncodedText.Encode( JsonKeys.Name );
+		internal static readonly JsonEncodedText Tags = JsonEncodedText.Encode( JsonKeys.Tags );
+		internal static readonly JsonEncodedText Enabled = JsonEncodedText.Encode( JsonKeys.Enabled );
+		internal static readonly JsonEncodedText NetworkMode = JsonEncodedText.Encode( JsonKeys.NetworkMode );
+		internal static readonly JsonEncodedText NetworkFlags = JsonEncodedText.Encode( JsonKeys.NetworkFlags );
+		internal static readonly JsonEncodedText NetworkOrphaned = JsonEncodedText.Encode( JsonKeys.NetworkOrphaned );
+		internal static readonly JsonEncodedText AlwaysTransmit = JsonEncodedText.Encode( JsonKeys.AlwaysTransmit );
+		internal static readonly JsonEncodedText OwnerTransfer = JsonEncodedText.Encode( JsonKeys.OwnerTransfer );
+		internal static readonly JsonEncodedText NetworkedPrefabInstance = JsonEncodedText.Encode( JsonKeys.NetworkedPrefabInstance );
+		internal static readonly JsonEncodedText Components = JsonEncodedText.Encode( JsonKeys.Components );
+		internal static readonly JsonEncodedText Children = JsonEncodedText.Encode( JsonKeys.Children );
+		internal static readonly JsonEncodedText Position = JsonEncodedText.Encode( JsonKeys.Position );
+		internal static readonly JsonEncodedText Rotation = JsonEncodedText.Encode( JsonKeys.Rotation );
+		internal static readonly JsonEncodedText Scale = JsonEncodedText.Encode( JsonKeys.Scale );
+	}
+
 	/// <summary>
 	/// <see cref="SerializeStandard"/> for network options, written instead of built.
 	/// </summary>
@@ -143,35 +246,43 @@ public partial class GameObject
 		WriteNetworkJsonObject( writers, options );
 	}
 
-	void WriteNetworkJsonObject( NetworkJson.Writers writers, SerializeOptions options )
+	/// <summary>
+	/// This object, already found to be saved. A subclass may override Serialize, which only the node path runs.
+	/// </summary>
+	internal void WriteNetworkJsonObject( NetworkJson.Writers writers, SerializeOptions options )
 	{
+		if ( GetType() != typeof( GameObject ) )
+		{
+			Serialize( options )?.WriteTo( writers.Writer );
+			return;
+		}
 
 		var w = writers.Writer;
 		w.WriteStartObject();
 
-		w.WriteString( JsonKeys.Id, Id );
-		if ( GameObjectVersion != 0 ) w.WriteNumber( JsonKeys.Version, GameObjectVersion );
-		w.WriteNumber( JsonKeys.Flags, (long)Flags );
-		w.WriteString( JsonKeys.Name, Name );
+		w.WriteString( NetworkKeys.Id, Id );
+		if ( GameObjectVersion != 0 ) w.WriteNumber( NetworkKeys.Version, GameObjectVersion );
+		w.WriteNumber( NetworkKeys.Flags, (long)Flags );
+		w.WriteString( NetworkKeys.Name, Name );
 
 		WriteTransform( w );
 
-		w.WriteString( JsonKeys.Tags, string.Join( ",", Tags.TryGetAll( false ) ) );
-		w.WriteBoolean( JsonKeys.Enabled, Enabled );
-		w.WriteNumber( JsonKeys.NetworkMode, (int)NetworkMode );
-		w.WriteNumber( JsonKeys.NetworkFlags, (int)NetworkFlags );
-		w.WriteNumber( JsonKeys.NetworkOrphaned, (int)NetworkOrphaned );
-		w.WriteBoolean( JsonKeys.AlwaysTransmit, AlwaysTransmit );
-		w.WriteNumber( JsonKeys.OwnerTransfer, (int)OwnerTransfer );
+		w.WriteString( NetworkKeys.Tags, string.Join( ",", Tags.TryGetAll( false ) ) );
+		w.WriteBoolean( NetworkKeys.Enabled, Enabled );
+		w.WriteNumber( NetworkKeys.NetworkMode, (int)NetworkMode );
+		w.WriteNumber( NetworkKeys.NetworkFlags, (int)NetworkFlags );
+		w.WriteNumber( NetworkKeys.NetworkOrphaned, (int)NetworkOrphaned );
+		w.WriteBoolean( NetworkKeys.AlwaysTransmit, AlwaysTransmit );
+		w.WriteNumber( NetworkKeys.OwnerTransfer, (int)OwnerTransfer );
 
 		if ( options.SingleNetworkObject && IsPrefabInstanceRoot )
 		{
-			w.WriteString( JsonKeys.NetworkedPrefabInstance, PrefabInstanceSource );
+			w.WriteString( NetworkKeys.NetworkedPrefabInstance, PrefabInstanceSource );
 		}
 
 		if ( !options.IgnoreComponents )
 		{
-			w.WriteStartArray( JsonKeys.Components );
+			w.WriteStartArray( NetworkKeys.Components );
 
 			foreach ( var component in Components.GetAll() )
 			{
@@ -191,7 +302,7 @@ public partial class GameObject
 
 		if ( !options.IgnoreChildren )
 		{
-			w.WriteStartArray( JsonKeys.Children );
+			w.WriteStartArray( NetworkKeys.Children );
 
 			for ( int i = 0; i < Children.Count; i++ )
 			{
@@ -204,13 +315,6 @@ public partial class GameObject
 				if ( options.SingleNetworkObject && childIsNetworked ) continue;
 
 				if ( !options.ShouldSave( child ) ) continue;
-
-				// A subclass may override Serialize, which only the node path runs
-				if ( child.GetType() != typeof( GameObject ) )
-				{
-					child.Serialize( options )?.WriteTo( w );
-					continue;
-				}
 
 				child.WriteNetworkJsonObject( writers, options );
 			}
@@ -238,17 +342,45 @@ public partial class GameObject
 			tx = LocalTransform;
 		}
 
-		w.WritePropertyName( JsonKeys.Position );
-		JsonSerializer.Serialize( w, tx.Position, Json.options );
-		w.WritePropertyName( JsonKeys.Rotation );
-		JsonSerializer.Serialize( w, tx.Rotation, Json.options );
-		w.WritePropertyName( JsonKeys.Scale );
-		JsonSerializer.Serialize( w, tx.Scale, Json.options );
+		// The vector and rotation == operators use a tolerance. Keep small overrides.
+		if ( tx.Position.Equals( Vector3.Zero ) )
+			w.WriteString( NetworkKeys.Position, "0,0,0" );
+		else
+		{
+			w.WritePropertyName( NetworkKeys.Position );
+			JsonSerializer.Serialize( w, tx.Position, Json.options );
+		}
+
+		if ( tx.Rotation.Equals( Rotation.Identity ) )
+			w.WriteString( NetworkKeys.Rotation, "0,0,0,1" );
+		else
+		{
+			w.WritePropertyName( NetworkKeys.Rotation );
+			JsonSerializer.Serialize( w, tx.Rotation, Json.options );
+		}
+
+		if ( tx.Scale.Equals( Vector3.One ) )
+			w.WriteString( NetworkKeys.Scale, "1,1,1" );
+		else
+		{
+			w.WritePropertyName( NetworkKeys.Scale );
+			JsonSerializer.Serialize( w, tx.Scale, Json.options );
+		}
 	}
 }
 
 public abstract partial class Component
 {
+	static class NetworkKeys
+	{
+		internal static readonly JsonEncodedText Type = JsonEncodedText.Encode( JsonKeys.Type );
+		internal static readonly JsonEncodedText Id = JsonEncodedText.Encode( JsonKeys.Id );
+		internal static readonly JsonEncodedText Enabled = JsonEncodedText.Encode( JsonKeys.Enabled );
+		internal static readonly JsonEncodedText Flags = JsonEncodedText.Encode( JsonKeys.Flags );
+		internal static readonly JsonEncodedText Snapshot = JsonEncodedText.Encode( JsonKeys.Snapshot );
+		internal static readonly JsonEncodedText Version = JsonEncodedText.Encode( JsonKeys.Version );
+	}
+
 	/// <summary>
 	/// <see cref="Serialize"/> for network options, written instead of built. False when it isn't sent.
 	/// </summary>
@@ -296,10 +428,10 @@ public abstract partial class Component
 		keys.Clear();
 
 		w.WriteStartObject();
-		w.WriteString( JsonKeys.Type, t.SerializedName );
-		w.WriteString( JsonKeys.Id, Id );
-		w.WriteBoolean( JsonKeys.Enabled, Enabled );
-		w.WriteNumber( JsonKeys.Flags, (long)Flags );
+		w.WriteString( NetworkKeys.Type, t.SerializedName );
+		w.WriteString( NetworkKeys.Id, Id );
+		w.WriteBoolean( NetworkKeys.Enabled, Enabled );
+		w.WriteNumber( NetworkKeys.Flags, (long)Flags );
 		keys.Add( JsonKeys.Type );
 		keys.Add( JsonKeys.Id );
 		keys.Add( JsonKeys.Enabled );
@@ -307,14 +439,14 @@ public abstract partial class Component
 
 		if ( snapshot is not null )
 		{
-			w.WritePropertyName( JsonKeys.Snapshot );
+			w.WritePropertyName( NetworkKeys.Snapshot );
 			JsonSerializer.Serialize( w, snapshot, Json.options );
 			keys.Add( JsonKeys.Snapshot );
 		}
 
 		if ( ComponentVersion != 0 )
 		{
-			w.WriteNumber( JsonKeys.Version, ComponentVersion );
+			w.WriteNumber( NetworkKeys.Version, ComponentVersion );
 			keys.Add( JsonKeys.Version );
 		}
 
@@ -341,6 +473,29 @@ public abstract partial class Component
 			}
 
 			if ( skipNulls && value is null ) continue;
+
+			// Avoid a separate serializer, scratch buffer and copy for plain scalars.
+			// Leave converters and values that can fail on the isolated writer.
+			if ( type == typeof( string ) && value is string text && keys.Add( member.Name ) )
+			{
+				writers.WriteString( member.Name, text );
+				continue;
+			}
+			if ( type == typeof( int ) && keys.Add( member.Name ) )
+			{
+				w.WriteNumber( member.Name, (int)value );
+				continue;
+			}
+			if ( type == typeof( float ) && value is float f && float.IsFinite( f ) && keys.Add( member.Name ) )
+			{
+				w.WriteNumber( member.Name, f );
+				continue;
+			}
+			if ( type == typeof( bool ) && keys.Add( member.Name ) )
+			{
+				w.WriteBoolean( member.Name, (bool)value );
+				continue;
+			}
 
 			ReadOnlySpan<byte> json;
 

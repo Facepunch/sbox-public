@@ -47,6 +47,8 @@ internal readonly struct ShadowLimits
 	public int MaxCascades { get; init; }
 	public int MaxCascadeResolution { get; init; }
 	public float CascadeDistance { get; init; }
+	public float DistantShadowDistance { get; init; }
+	public int DistantShadowResolution { get; init; }
 	public bool CascadesEnabled { get; init; }
 	public bool LocalEnabled { get; init; }
 	public int MaxUpdatesPerFrame { get; init; }
@@ -64,6 +66,8 @@ internal readonly struct ShadowLimits
 		// Whole tiles whatever a host's override of the setting gives (the cascades' tiles are 32 texels a side)
 		MaxCascadeResolution = ShadowSettings.SnapCascadeResolution( settings.MaxCascadeResolution ),
 		CascadeDistance = settings.CascadeDistance,
+		DistantShadowDistance = settings.DistantShadowDistance,
+		DistantShadowResolution = ShadowSettings.SnapCascadeResolution( Math.Clamp( settings.DistantShadowResolution, 256, 4096 ) ),
 		CascadesEnabled = settings.CascadesEnabled,
 		LocalEnabled = settings.LocalEnabled,
 		MaxUpdatesPerFrame = settings.MaxUpdatesPerFrame,

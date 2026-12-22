@@ -99,7 +99,17 @@ public static class EditorPreferences
 	}
 
 	/// <summary>
-	/// The furthest thing to render
+	/// Render the perspective scene view without a far clipping plane.
+	/// </summary>
+	[Title( "Infinite ZFar" )]
+	public static bool CameraInfiniteZFar
+	{
+		get => EditorCookie.Get( "SceneView.InfiniteZFar", true );
+		set => EditorCookie.Set( "SceneView.InfiniteZFar", value );
+	}
+
+	/// <summary>
+	/// The far clipping distance when Infinite ZFar is off.
 	/// </summary>
 	[Title( "ZFar" )]
 	[Range( 1.0f, 100000.0f )]

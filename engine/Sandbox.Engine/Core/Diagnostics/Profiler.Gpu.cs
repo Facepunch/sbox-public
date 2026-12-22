@@ -159,7 +159,7 @@ internal static partial class Profiler
 		if ( GpuScopes.Count >= MaxGpuScopes ) return GpuOverflowScope();
 		id = GpuScopeBase + 1 + (uint)GpuScopes.Count;
 		GpuScopes[name] = id;
-		GpuSites[id] = new Site( id, GpuScopePrefix + (name.Length > MaxGpuNameLength ? name[..MaxGpuNameLength] : name), "", 0 );
+		GpuSites[id] = new Site( id, GpuScopePrefix + name.Truncate( MaxGpuNameLength ), "", 0 );
 		return id;
 	}
 

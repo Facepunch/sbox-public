@@ -10,18 +10,26 @@ public class ExampleResource : GameResource
 	public Func<Task> DoSomething { get; set; }
 }
 
+[Expose]
+public static class SerializationTestFixtures
+{
+	public static int? CapturedValue;
+
+	[ActionGraphNode( "test.serialization.capture" )]
+	public static void Capture( int value ) => CapturedValue = value;
+}
+
 [TestClass]
 public class SerializationTest : ActionGraphTestBase
 {
-	private Func<Task> CreateHelloWorldGraph()
+	private Func<Task> CreateCaptureGraph()
 	{
 		var graph = ActionGraph.CreateDelegate<Func<Task>>( Nodes );
 		var start = graph.Graph.InputNode!;
-		var log = graph.Graph.AddNode( LogNodes.Info );
+		var capture = graph.Graph.AddNode( Nodes.Get( "test.serialization.capture" ) );
 
-		log.Inputs.Signal.SetLink( start.Outputs.Signal );
-		log.Inputs["format"].Value = "Hello, {0}!";
-		log.Inputs["args"].Value = new object[] { "World" };
+		capture.Inputs.Signal.SetLink( start.Outputs.Signal );
+		capture.Inputs["value"].Value = 42;
 
 		return graph;
 	}
@@ -29,16 +37,18 @@ public class SerializationTest : ActionGraphTestBase
 	[TestMethod]
 	public async Task SerializeSimple()
 	{
-		var resource = new ExampleResource { DoSomething = CreateHelloWorldGraph() };
+		SerializationTestFixtures.CapturedValue = null;
+		var resource = new ExampleResource { DoSomething = CreateCaptureGraph() };
 		var json = Json.SerializeAsObject( resource ).ToJsonString( Json.options );
-
-		Console.WriteLine( json );
 
 		resource.DoSomething = null;
 
 		Json.DeserializeToObject( resource, json );
 
+		Assert.IsNotNull( resource.DoSomething );
+		Assert.IsNull( SerializationTestFixtures.CapturedValue );
 		await resource.DoSomething!();
+		Assert.AreEqual( 42, SerializationTestFixtures.CapturedValue );
 	}
 
 	/// <summary>

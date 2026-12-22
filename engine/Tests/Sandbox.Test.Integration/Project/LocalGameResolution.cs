@@ -107,8 +107,6 @@ public class LocalGameResolutionTest
 		try
 		{
 			WriteProject( root, "game", "game", ".sbproj", org: "installed" );
-			WriteProject( root, "unused", "library", ".sbproj", org: "installed" );
-			WriteProject( root, "game/Libraries/dependency", "library", ".sbproj", org: "installed" );
 			var codePath = Path.Combine( root, "game", "Code", "Game.cs" );
 			var code = """
 				/// <summary>
@@ -118,7 +116,6 @@ public class LocalGameResolutionTest
 				""";
 			File.WriteAllText( codePath, failFirst ? "invalid C# source" : code );
 			Project.AddAddonPath( root );
-			Project.AddAddonPath( Path.Combine( root, "game", "Libraries" ) );
 			var project = Project.All.Single( x => x.Config.Type == "game" );
 			var options = new PackageLoadOptions
 			{
@@ -131,13 +128,10 @@ public class LocalGameResolutionTest
 			{
 				var first = PackageManager.InstallAsync( options );
 				var second = PackageManager.InstallAsync( options with { PackageIdent = "installed.game#124" } );
-				var dependency = PackageManager.InstallAsync( options with { PackageIdent = "installed.dependency#125", Package = null } );
 				await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => first );
 				await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => second );
-				await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => dependency );
 				Assert.IsFalse( project.Active );
 				Assert.IsNull( PackageManager.Find( options.PackageIdent ) );
-				Assert.IsNull( PackageManager.Find( "installed.dependency" ) );
 				File.WriteAllText( codePath, code );
 			}
 
@@ -147,8 +141,6 @@ public class LocalGameResolutionTest
 			Assert.AreSame( installed, installs[1] );
 			Assert.AreSame( project.Package, installed.Package );
 			Assert.IsTrue( project.Active );
-			Assert.IsFalse( Project.All.Single( x => x.Config.Ident == "unused" ).HasCompiler );
-			Assert.IsTrue( Project.All.Single( x => x.Config.Ident == "dependency" ).HasCompiler );
 			Assert.IsTrue( installed.AssemblyFileSystem.FileExists( ".bin/package.installed.game.dll" ) );
 			Assert.AreSame( installed, PackageManager.Find( "installed.game#123" ) );
 			Assert.AreSame( installed, await PackageManager.InstallAsync( options ) );
@@ -188,7 +180,7 @@ public class LocalGameResolutionTest
 	}
 
 	/// <summary>
-	/// A listen host advertises its archive. Matching peers keep their assembly and older peers request the host's code.
+	/// Joining clients only compile the host's game, even when a local copy is installed.
 	/// </summary>
 	[TestMethod]
 	[DataRow( 20, false, false )]
@@ -232,9 +224,9 @@ public class LocalGameResolutionTest
 			var connection = new TestConnection( Guid.NewGuid(), isHost: true );
 			Networking.System.Connect( connection );
 
-			LoadCopy( "client", clientDamage );
-			Assert.AreEqual( clientDamage, ReadDamage() );
-			var installedType = dll.TypeLibrary.GetType( "ArchiveProbeWeapon" ).TargetType;
+			var client = LoadCopy( "client", clientDamage );
+			Assert.IsFalse( client.HasCompiler );
+			Assert.IsNull( dll.TypeLibrary.GetType( "ArchiveProbeWeapon" ) );
 			Assert.AreEqual( 0, dll.CodeArchiveTable.Entries.Count );
 
 			dll.InstallNetworkTables( Networking.System );
@@ -250,30 +242,25 @@ public class LocalGameResolutionTest
 			} );
 
 			var loading = dll.LoadNetworkTables( Networking.System );
-			var requests = connection.Messages.Where( m => m.Type == InternalMessageType.Request ).ToArray();
-			Assert.AreEqual( clientDamage == 20 ? 0 : 1, requests.Length );
-			if ( requests.Length > 0 )
-			{
-				var server = new NetworkSystem( "listen host", dll.TypeLibrary );
-				typeof( NetworkSystem ).GetProperty( nameof( NetworkSystem.IsHost ) ).SetValue( server, true );
-				server.AddHandler<RequestCodeArchive>( hostArchives.OnRequest );
-				peer.System = server;
-				peer.State = Connection.ChannelState.Welcome;
-				Deliver( requests.Single(), peer );
+			var request = connection.Messages.Single( m => m.Type == InternalMessageType.Request );
+			var server = new NetworkSystem( "listen host", dll.TypeLibrary );
+			typeof( NetworkSystem ).GetProperty( nameof( NetworkSystem.IsHost ) ).SetValue( server, true );
+			server.AddHandler<RequestCodeArchive>( hostArchives.OnRequest );
+			peer.System = server;
+			peer.State = Connection.ChannelState.Welcome;
+			Deliver( request, peer );
 
-				if ( updateDuringJoin ) SendHotload();
+			if ( updateDuringJoin ) SendHotload();
 
-				var response = peer.Messages.Single( m => m.Type == InternalMessageType.Response );
-				if ( corruptDownload ) response.Raw[^1] ^= 1;
-				Deliver( response, connection );
-			}
+			var response = peer.Messages.Single( m => m.Type == InternalMessageType.Response );
+			if ( corruptDownload ) response.Raw[^1] ^= 1;
+			Deliver( response, connection );
 
 			Assert.AreEqual( !corruptDownload, SyncContext.RunBlocking( loading.WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
 			if ( corruptDownload ) return;
 
 			Assert.AreEqual( updateDuringJoin ? 35 : 20, ReadDamage() );
-			Assert.AreEqual( clientDamage == 20 ? 0 : 1, dll.NetworkCompileGroup.BuildResult.Output?.Count ?? 0 );
-			Assert.AreEqual( clientDamage == 20, installedType == dll.TypeLibrary.GetType( "ArchiveProbeWeapon" ).TargetType );
+			Assert.AreEqual( 1, dll.NetworkCompileGroup.BuildResult.Output.Count );
 			Assert.AreEqual( 1, dll.CodeArchiveTable.Entries.Count );
 
 			if ( clientDamage == 20 )
@@ -307,6 +294,8 @@ public class LocalGameResolutionTest
 			Directory.Delete( root, true );
 		}
 
+		Assert.IsNull( dll.NetworkCompileGroup );
+
 		Project LoadCopy( string peer, int damage )
 		{
 			var path = Path.Combine( root, peer );
@@ -324,7 +313,9 @@ public class LocalGameResolutionTest
 				}
 				""" );
 			Project.AddAddonPath( path );
-			Assert.IsTrue( SyncContext.RunBlocking( dll.LoadGamePackageAsync( "local.archiveprobe", GameLoadingFlags.Remote | GameLoadingFlags.Reload, default ) ) );
+			var flags = GameLoadingFlags.Reload;
+			if ( peer == "client" ) flags |= GameLoadingFlags.Remote;
+			Assert.IsTrue( SyncContext.RunBlocking( dll.LoadGamePackageAsync( "local.archiveprobe", flags, default ) ) );
 			return Project.FindByIdent( "local.archiveprobe" );
 		}
 

@@ -1,6 +1,4 @@
-﻿using Sandbox.UI;
-
-namespace Editor;
+﻿namespace Editor;
 
 /// <summary>
 /// Offers a popup menu with a number of "tags" when you can then select
@@ -8,11 +6,6 @@ namespace Editor;
 public partial class TagPicker : Widget
 {
 	public Layout TagsLayout { get; set; }
-
-	/// <summary>
-	/// Show a button to select all?
-	/// </summary>
-	public bool ShowSelectAll { get; set; } = false;
 
 	/// <summary>
 	/// Can we select multiple tags?
@@ -23,8 +16,6 @@ public partial class TagPicker : Widget
 
 	public HashSet<string> ActiveTags { get; set; } = new HashSet<string>();
 	public HashSet<string> ExcludedTags { get; set; } = new HashSet<string>();
-
-	private List<TagOption> TagOptions = new();
 
 	public string Icon
 	{
@@ -62,154 +53,110 @@ public partial class TagPicker : Widget
 		base.OnPaint();
 	}
 
-	PopupWidget popup;
+	HashSet<string> pinned;
+
+	/// <summary>
+	/// When set, pinned options are remembered between sessions under this <see cref="EditorCookie"/> key.
+	/// </summary>
+	public string PinCookieKey { get; set; }
+
+	HashSet<string> Pinned => pinned ??= new HashSet<string>( PinCookieKey is null ? Array.Empty<string>() : EditorCookie.Get( PinCookieKey, Array.Empty<string>() ) );
+
+	void TogglePinned( string tag )
+	{
+		if ( !Pinned.Remove( tag ) ) Pinned.Add( tag );
+		if ( PinCookieKey is not null ) EditorCookie.Set( PinCookieKey, Pinned.ToArray() );
+	}
 
 	void OpenPopup()
 	{
-		popup = new PopupWidget( this );
-		popup.Layout = Layout.Column();
-		popup.Layout.Margin = 16;
-		popup.MinimumSize = new Vector2( 650, 480 );
+		var popup = new PickerPopup( this, "Filter types and tags" );
+		var panel = popup.Panel;
+		var rows = new List<(PickerPanel.Row Row, Option Option)>();
 
-		var topColumns = popup.Layout.AddRow( 1 );
-
-		TagOptions.Clear();
-
-		foreach ( var groups in Options.GroupBy( x => x.Column ) )
+		void UpdateState( PickerPanel.Row row, Option option )
 		{
-			var scroller = new ScrollArea( popup );
-			scroller.MinimumWidth = 300;
+			row.State = ActiveTags.Contains( option.Tag ) ? PickerPanel.RowState.Included
+					: ExcludedTags.Contains( option.Tag ) ? PickerPanel.RowState.Excluded
+					: PickerPanel.RowState.None;
+			row.Update();
+		}
 
-			var container = new Widget( scroller );
-			scroller.Canvas = container;
-			topColumns.Add( scroller );
+		void Refresh()
+		{
+			foreach ( var (row, option) in rows )
+				UpdateState( row, option );
 
-			scroller.Canvas.Layout = Layout.Column();
-			var layout = scroller.Canvas.Layout;
-			scroller.Canvas.ContentMargins = new Margin( 0, 0, 16, 0 );
+			OnValueChanged?.Invoke();
+		}
 
-			layout.Spacing = 2;
-
-			TagGroup currentGroup = null;
-
-			foreach ( var entry in groups.OrderBy( x => x.Group ) )
+		void AddOptions( IEnumerable<Option> items )
+		{
+			foreach ( var option in items.OrderBy( x => x.Title ) )
 			{
-				if ( currentGroup == null || currentGroup.Title != entry.Group )
+				var row = panel.AddRow( option.Title, null );
+				row.ShowCheckbox = true;
+				row.Keywords = option.Tag;
+				row.ToolTip = string.IsNullOrEmpty( option.Subtitle ) ? "Shift-click to pin" : $"{option.Subtitle}\n\nShift-click to pin";
+				row.Count = option.Count?.Invoke() ?? 0;
+				row.Color = option.Color;
+				row.Pixmap = option.PixmapIcon;
+				row.Icon = option.Icon;
+
+				row.Clicked = () =>
 				{
-					currentGroup = new TagGroup( entry.Group, MultiSelect );
-					layout.Add( currentGroup );
+					var select = !ActiveTags.Contains( option.Tag );
+
+					if ( !MultiSelect && select )
+						ActiveTags.Clear();
+
+					Set( option.Tag, select );
+					Refresh();
+				};
+
+				row.RightClicked = () =>
+				{
+					SetExcluded( option.Tag, !ExcludedTags.Contains( option.Tag ) );
+					Refresh();
+				};
+
+				row.ShiftClicked = () =>
+				{
+					TogglePinned( option.Tag );
+					Populate();
+				};
+
+				UpdateState( row, option );
+				rows.Add( (row, option) );
+			}
+		}
+
+		void Populate()
+		{
+			panel.Clear();
+			rows.Clear();
+
+			var pins = Options.Where( x => Pinned.Contains( x.Tag ) ).ToList();
+
+			if ( pins.Count > 0 )
+			{
+				panel.AddHeader( "Pinned" );
+				AddOptions( pins );
+			}
+
+			foreach ( var column in Options.Where( x => !Pinned.Contains( x.Tag ) ).GroupBy( x => x.Column ).OrderBy( x => x.Key ) )
+				foreach ( var (name, items) in PickerPanel.Group( column, x => x.Group ) )
+				{
+					panel.AddHeader( name );
+					AddOptions( items );
 				}
 
-				var option = currentGroup.Add( new TagOption( container, entry ) );
-				option.ToolTip = entry.Subtitle;
-
-				option.MouseLeftPress = () =>
-				{
-					option.IsSelected = !option.IsSelected;
-					option.IsExcluded = false;
-
-					if ( !MultiSelect )
-					{
-						foreach ( var otherOption in TagOptions )
-						{
-							if ( otherOption == option )
-								continue;
-
-							otherOption.IsSelected = false;
-							Set( otherOption.Option.Tag, false );
-							otherOption.Update();
-						}
-					}
-
-					Set( entry.Tag, option.IsSelected );
-					option.Update();
-					OnValueChanged?.Invoke();
-				};
-
-				option.MouseRightPress = () =>
-				{
-					option.IsExcluded = !option.IsExcluded;
-					option.IsSelected = false;
-					SetExcluded( entry.Tag, option.IsExcluded );
-					option.Update();
-					OnValueChanged?.Invoke();
-				};
-
-				option.MouseMiddlePress = () =>
-				{
-					ClearSelected();
-					option.IsSelected = true;
-					Set( entry.Tag, option.IsSelected );
-					option.Update();
-					OnValueChanged?.Invoke();
-				};
-
-				option.IsSelected = ActiveTags.Contains( entry.Tag );
-				option.IsExcluded = ExcludedTags.Contains( entry.Tag );
-
-				TagOptions.Add( option );
-			}
-
-			layout.AddStretchCell();
-
+			panel.Finish();
+			panel.Refilter();
 		}
 
-		var footer = popup.Layout.AddRow();
-		footer.Margin = new Margin( 0, 8, 0, 0 );
-		footer.Spacing = 4;
-		footer.AddStretchCell( 1 );
-
-		if ( ShowSelectAll )
-			footer.Add( new Button( "Select All" ) { Clicked = SelectAll } );
-
-		if ( MultiSelect )
-			footer.Add( new Button.Danger( "Clear" ) { Clicked = ClearSelected } );
-
-		footer.Add( new Button( "Close" ) { Clicked = () => popup.Close() } );
-
-		popup.Visible = true;
-		popup.Position = ScreenRect.BottomRight;
-		popup.Position -= new Vector2( popup.MinimumWidth * 0.5f, popup.Height + Height );
-		popup.ConstrainToScreen();
-	}
-
-	void SelectAll()
-	{
-		foreach ( var option in Options )
-		{
-			Set( option.Tag, true );
-		}
-
-		if ( popup.IsValid() )
-		{
-			foreach ( var c in popup.Children.OfType<TagOption>() )
-			{
-				c.IsSelected = true;
-			}
-
-			popup.Update();
-		}
-
-		OnValueChanged?.Invoke();
-	}
-
-	void ClearSelected()
-	{
-		ActiveTags.Clear();
-		ExcludedTags.Clear();
-		Rebuild();
-
-		if ( popup.IsValid() )
-		{
-			foreach ( var c in popup.Children.OfType<TagOption>() )
-			{
-				c.IsSelected = false;
-			}
-
-			popup.Update();
-		}
-
-		OnValueChanged?.Invoke();
+		Populate();
+		popup.Open( this );
 	}
 
 	public struct Option

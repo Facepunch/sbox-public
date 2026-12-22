@@ -11,12 +11,6 @@ partial class PublishWizard
 	{
 		var publisher = await ProjectPublisher.FromProject( project );
 
-		if ( project.Config.Type == "game" )
-		{
-			var settings = publisher.GetGameSettings( config.CompilerOutput );
-			publisher.SetMeta( "GameSettings", settings );
-		}
-
 		if ( config.AssemblyFiles is not null )
 		{
 			foreach ( var f in config.AssemblyFiles )

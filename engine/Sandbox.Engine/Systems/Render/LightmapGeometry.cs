@@ -187,8 +187,12 @@ internal static class LightmapGeometry
 			}
 
 			mesh.CreateIndexBuffer( draw.Indices.Length, draw.Indices.AsSpan() );
-			mesh.Bounds = BBox.FromPoints( draw.Vertices.Select( x => x.Position ) );
+			var positions = draw.Vertices.Select( x => x.Position ).ToArray();
+			mesh.Bounds = BBox.FromPoints( positions );
 			builder.AddMesh( mesh );
+
+			// Procedural models need explicit trace geometry for render-mesh picking.
+			builder.AddTraceMesh( positions.AsSpan(), draw.Indices.AsSpan() );
 		}
 
 		return builder.Create();

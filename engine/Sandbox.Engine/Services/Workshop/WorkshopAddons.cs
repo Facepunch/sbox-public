@@ -16,16 +16,48 @@ internal static class WorkshopAddons
 	/// </summary>
 	internal static async Task<Storage.QueryItem[]> GetEnabledAddonsAsync( string gameIdent, CancellationToken token = default )
 	{
-		var result = await new Storage.Query
-		{
-			SubscribedOnly = true,
-			TagsRequired = { "addon", $"target_ident:{gameIdent}" }
-		}.Run( token );
+		// Filter tags after the query so IDs from failed pages keep their subscription order.
+		var result = await new Storage.Query { SubscribedOnly = true }.Run( token );
+		var addons = await SelectAddonsAsync( result, gameIdent, id => Storage.IsSubscribed( id ) && IsAddonEnabled( gameIdent, id ),
+			Storage.ReadInstallBatchAsync, token );
+		await Storage.PrefetchInstallDetailsAsync( addons, token );
+		return addons;
+	}
 
+	internal static async Task<Storage.QueryItem[]> SelectAddonsAsync( Storage.QueryResult result, string gameIdent,
+		Func<ulong, bool> enabled, Func<ulong[], CancellationToken, Task<Storage.InstallInfo[]>> readBatch, CancellationToken token )
+	{
+		Dictionary<ulong, Storage.QueryItem> recovered = null;
+		if ( result.Failed )
+		{
+			Log.Warning( "Steam couldn't return all Workshop subscriptions. Checking installed addon metadata for missing details." );
+			var missing = result.Items.Where( item => !item.Banned && string.IsNullOrEmpty( item.Title )
+				&& result.FailedIds?.Contains( item.Id ) == true && enabled( item.Id ) ).Select( item => item.Id );
+			recovered = new();
+			// Limit time under the Steam shutdown lock. File reads run outside it, off the game thread.
+			foreach ( var ids in missing.Chunk( 32 ) )
+			{
+				var installs = await readBatch( ids, token );
+				if ( installs is null ) break;
+				var local = await Task.Run( () => ReadInstalledAddons( installs, gameIdent, token ), token );
+				foreach ( var addon in local ) recovered[addon.Id] = addon;
+			}
+		}
+
+		var target = $"target_ident:{gameIdent}";
 		var addons = new List<Storage.QueryItem>();
 		foreach ( var item in result.Items )
 		{
-			if ( !IsAddonEnabled( gameIdent, item.Id ) ) continue;
+			token.ThrowIfCancellationRequested();
+			if ( item.Banned ) continue;
+			if ( recovered is not null && recovered.TryGetValue( item.Id, out var addon ) )
+			{
+				if ( enabled( item.Id ) ) addons.Add( addon );
+				continue;
+			}
+
+			if ( !item.Tags.Contains( target, StringComparer.OrdinalIgnoreCase ) ||
+				!item.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase ) || !enabled( item.Id ) ) continue;
 
 			// Validate the item itself; addons have no backend package to look up.
 			if ( !IsAddonForGame( item, gameIdent ) )
@@ -37,8 +69,22 @@ internal static class WorkshopAddons
 			addons.Add( item );
 		}
 
-		await Storage.PrefetchInstallDetailsAsync( addons, token );
 		return addons.ToArray();
+	}
+
+	static List<Storage.QueryItem> ReadInstalledAddons( Storage.InstallInfo[] installs, string gameIdent, CancellationToken token )
+	{
+		var addons = new List<Storage.QueryItem>();
+		foreach ( var item in installs )
+		{
+			token.ThrowIfCancellationRequested();
+			var folder = Storage.AddonDownloads.LocalFolder( item );
+			if ( folder is null || WorkshopItemMetaData.Read( folder ) is not { } local ) continue;
+			if ( local.WorkshopId != 0 && local.WorkshopId != item.PublishedFileId ) continue;
+			if ( !IsAddonMetadataForGame( local, gameIdent ) ) continue;
+			addons.Add( new Storage.QueryItem { Id = item.PublishedFileId, Title = local.Title ?? $"Workshop item {item.PublishedFileId}", InstalledAddonFolder = folder } );
+		}
+		return addons;
 	}
 
 	/// <summary>
@@ -97,6 +143,20 @@ internal static class WorkshopAddons
 	internal static void SetAddonEnabled( string gameIdent, ulong id, bool enabled )
 	{
 		AddonSettings.Set( $"{gameIdent.ToLowerInvariant()}.{id}", enabled );
+		AddonSettings.Save();
+	}
+
+	/// <summary>
+	/// Set the enabled state of many addons and save once.
+	/// </summary>
+	internal static void SetAddonsEnabled( string gameIdent, IEnumerable<ulong> ids, bool enabled )
+	{
+		var game = gameIdent.ToLowerInvariant();
+		foreach ( var id in ids )
+		{
+			AddonSettings.Set( $"{game}.{id}", enabled );
+		}
+
 		AddonSettings.Save();
 	}
 }

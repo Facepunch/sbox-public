@@ -49,7 +49,7 @@ internal static partial class SteamNetwork
 		}
 	}
 
-	internal static void OnSocketDisconnection( HSteamListenSocket socketHandle, HSteamNetConnection connection )
+	internal static void OnSocketDisconnection( HSteamListenSocket socketHandle, HSteamNetConnection connection, string why )
 	{
 		if ( !sockets.TryGetValue( socketHandle, out var socket ) )
 		{
@@ -57,7 +57,7 @@ internal static partial class SteamNetwork
 			return;
 		}
 
-		socket.OnDisconnected( connection );
+		socket.OnDisconnected( connection, why );
 	}
 
 	internal static void OnDisconnection( HSteamNetConnection connection, int reasonCode, string reasonString )

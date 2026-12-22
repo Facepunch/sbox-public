@@ -140,6 +140,53 @@ public class SerializationTests
 		} );
 	}
 
+	/// <summary>
+	/// A join snapshot's scene, written, is exactly the text the scene's node tree gives.
+	/// </summary>
+	[TestMethod]
+	public void SceneJsonMatchesNodes()
+	{
+		using var sim = new NetSimulation();
+
+		sim.As( sim.Host, () =>
+		{
+			var scene = sim.Host.Scene;
+			SerializationScene.SpawnPlayer( new Vector3( 1, 2, 3 ) );
+
+			var prop = new GameObject( true, "prop" );
+			prop.Components.Create<SimProp>();
+			prop.NetworkSpawn( null );
+
+			for ( var i = 0; i < 3; i++ )
+			{
+				var entity = new GameObject( true, $"map entity {i} \"quoted\"" );
+				entity.WorldPosition = new Vector3( i * 100.25f, -i, 0.5f );
+				entity.Tags.Add( "map" );
+				// No renderers: NetSim runs headless on Linux, where loading a model crashes
+				var stats = entity.Components.Create<SimStats>();
+				stats.DisplayName = $"entity {i}";
+				stats.Armor = i * 0.5f;
+				new GameObject( entity, true, "child" ).Components.Create<SimProp>().Tint = new Color( 0.25f, 0.5f, i );
+			}
+
+			new GameObject( true, "local" ) { NetworkMode = NetworkMode.Never };
+			new GameObject( true, "not networked" ).Flags |= GameObjectFlags.NotNetworked;
+
+			foreach ( var options in new[]
+			{
+				new GameObject.SerializeOptions { SceneForNetwork = true, SkipNulls = true },
+				new GameObject.SerializeOptions { SceneForNetwork = true, SkipNulls = true, IncludeLocalObjects = true },
+			} )
+			{
+				var writers = new NetworkJson.Writers();
+				writers.Begin();
+				scene.WriteNetworkJsonScene( writers, options );
+
+				Assert.AreEqual( scene.Serialize( options ).ToJsonString(), System.Text.Encoding.UTF8.GetString( writers.End() ) );
+			}
+		} );
+	}
+
 	[TestMethod]
 	public void PlayerPrefabCreate()
 	{
@@ -362,5 +409,82 @@ public class SerializationTests
 
 		foreach ( var peer in new[] { sim.Host, b } )
 			Assert.AreEqual( 5, Grabber( sim, peer, id ).Plain.Count, $"{peer}" );
+	}
+
+	public sealed class ListHolder : Component
+	{
+		[Sync] public NetList<int> Items { get; set; } = new();
+	}
+
+	/// <summary>
+	/// A component flagged not networked stays the peer's own when the host refreshes the object: a client can still
+	/// change what it holds, as nothing about it is sent or taken from the host.
+	/// </summary>
+	[TestMethod]
+	public void NotNetworkedComponentsStayLocalThroughARefresh()
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+
+		var id = sim.As( sim.Host, () =>
+		{
+			var go = new GameObject( true, "networked" );
+			go.Components.Create<SimProp>();
+			go.NetworkSpawn( null );
+			return go.Id;
+		} );
+		sim.RunSeconds( 0.5f );
+
+		var list = sim.As( client, () =>
+		{
+			var local = client.Scene.Directory.FindByGuid( id ).Components.Create<ListHolder>( false );
+			local.Flags |= ComponentFlags.NotNetworked;
+			local.Enabled = true;
+			local.Items.Add( 1 );
+			return local;
+		} );
+
+		sim.As( sim.Host, () => sim.Host.Scene.Directory.FindByGuid( id ).Network.Refresh() );
+		sim.RunSeconds( 0.5f );
+
+		sim.As( client, () => list.Items.Add( 2 ) );
+		Assert.AreEqual( 2, sim.As( client, () => list.Items.Count ), "the client still writes its own list" );
+	}
+
+	/// <summary>
+	/// A list keeps no history of its changes before it's networked, yet clients get it exactly, and the changes
+	/// after it's networked too.
+	/// </summary>
+	[TestMethod]
+	public void ListsEditedBeforeTheyAreNetworkedArriveExactly()
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+
+		var (id, holder) = sim.As( sim.Host, () =>
+		{
+			var go = new GameObject( true, "lists" );
+			var holder = go.Components.Create<ListHolder>();
+			holder.Items.Add( 1 );
+			holder.Items.Add( 2 );
+			holder.Items.Remove( 1 );
+			holder.Items.Add( 3 );
+			holder.Items.Insert( 0, 9 );
+			holder.Items[1] = 7;
+			go.NetworkSpawn( null );
+			return (go.Id, holder);
+		} );
+		sim.RunSeconds( 0.5f );
+
+		int[] Theirs() => sim.As( client, () => client.Scene.Directory.FindByGuid( id ).Components.Get<ListHolder>().Items.ToArray() );
+		CollectionAssert.AreEqual( new[] { 9, 7, 3 }, Theirs(), "as it was when it was networked" );
+
+		sim.As( sim.Host, () =>
+		{
+			holder.Items.Add( 4 );
+			holder.Items.RemoveAt( 0 );
+		} );
+		sim.RunSeconds( 0.5f );
+		CollectionAssert.AreEqual( new[] { 7, 3, 4 }, Theirs(), "and the changes after" );
 	}
 }

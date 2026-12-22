@@ -36,6 +36,7 @@ public partial class PrefabScene : Scene, IJsonConvert
 		// Conna: Don't network spawn any GameObjects we create here...
 		using var suppressSpawnScope = SceneNetworkSystem.SuppressSpawnMessages();
 
+		using var trusted = Json.AllowScriptDeserialization();
 		using var sourceScope = ActionGraph.PushSerializationOptions( file.SerializationOptions with { ForceUpdateCached = IsEditor } );
 		using var sceneScope = Push();
 		using var blobs = BlobDataSerializer.Load( file.BinaryData, file.ResourcePath );

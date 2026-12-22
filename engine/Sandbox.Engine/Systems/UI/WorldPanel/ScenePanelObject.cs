@@ -11,7 +11,7 @@ internal sealed class ScenePanelObject : SceneCustomObject
 	/// <summary>
 	/// Global scale for panel rendering within a scene world.
 	/// </summary>
-	public const float ScreenToWorldScale = 0.05f;
+	public const float ScreenToWorldScale = PanelSpace.ScreenToWorldScale;
 
 	/// <summary>
 	/// The panel that will be rendered.
@@ -27,12 +27,7 @@ internal sealed class ScenePanelObject : SceneCustomObject
 		this.Panel = Panel;
 	}
 
-	internal static Matrix BuildPanelToObjectMatrix()
-	{
-		Matrix mat = Matrix.CreateRotation( Rotation.From( 0, 90, 90 ) );
-		mat *= Matrix.CreateScale( ScreenToWorldScale );
-		return mat;
-	}
+	internal static Matrix BuildPanelToObjectMatrix() => PanelSpace.ToObject();
 
 	internal static Matrix BuildPanelToWorldMatrix( Transform transform )
 	{

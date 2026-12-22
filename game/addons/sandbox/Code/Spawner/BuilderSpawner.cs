@@ -4,7 +4,7 @@ using Sandbox;
 public sealed class BuilderSpawner : ISpawner
 {
 	public string Data { get; }
-	public string DisplayName => Piece?.Id ?? "Builder";
+	public string DisplayName => Piece?.DisplayName ?? "Builder";
 	public string Icon => null;
 	public BBox Bounds => Model?.Bounds ?? default;
 	public bool IsReady => Model is not null && Material is not null && !Material.IsError;

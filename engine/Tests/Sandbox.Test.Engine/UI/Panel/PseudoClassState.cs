@@ -7,6 +7,49 @@ namespace UITests.Panels;
 [DoNotParallelize] // Modifies UI System Global
 public class PseudoClassStateTest
 {
+	[TestMethod]
+	public void DeletingHoveredSubtreeClearsAncestorHover()
+	{
+		var input = new PanelInput();
+		var root = new RootPanel();
+		var overlay = new Panel { Parent = root };
+		var notice = new Panel { Parent = overlay };
+		var button = new Panel { Parent = notice };
+
+		input.SetHovered( button );
+		Assert.IsTrue( overlay.HasHovered );
+
+		notice.Delete();
+		GlobalContext.Current.UISystem.RunDeferredDeletion();
+		input.SetHovered( null );
+
+		Assert.IsFalse( overlay.HasHovered );
+		Assert.IsFalse( root.HasHovered );
+	}
+
+	[TestMethod]
+	public void ReparentingHoveredSubtreeTransfersHover()
+	{
+		var input = new PanelInput();
+		var root = new RootPanel();
+		var overlay = new Panel { Parent = root };
+		var dock = new Panel { Parent = root };
+		var popup = new Panel { Parent = overlay };
+		var button = new Panel { Parent = popup };
+
+		input.SetHovered( button );
+		popup.Parent = dock;
+		Assert.IsFalse( overlay.HasHovered );
+		Assert.IsTrue( dock.HasHovered );
+		Assert.IsTrue( root.HasHovered );
+
+		overlay.Delete( true );
+		Assert.IsTrue( root.HasHovered );
+		input.SetHovered( null );
+		Assert.IsFalse( dock.HasHovered );
+		Assert.IsFalse( root.HasHovered );
+	}
+
 	[TestCleanup]
 	public void Cleanup()
 	{

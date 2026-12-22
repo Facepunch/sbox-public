@@ -13,14 +13,20 @@ public sealed class SearchPicker : PickerDialog
 	readonly Action<PanelOption> onSelect;
 	readonly VirtualList list;
 	readonly Sandbox.UI.Label empty;
+	readonly Func<PanelOption, Texture> groupedIcon;
+	int[] optionRows;
 	PanelOption[] matches;
 	int selected;
 
 	/// <summary>
 	/// Opens a picker over its parent and returns the chosen option through the callback.
 	/// </summary>
-	public SearchPicker( Panel parent, string title, IEnumerable<PanelOption> options, Action<PanelOption> onSelect ) : base( parent, title )
+	public SearchPicker( Panel parent, string title, IEnumerable<PanelOption> options, Action<PanelOption> onSelect ) : this( parent, title, options, onSelect, null ) { }
+
+	internal SearchPicker( Panel parent, string title, IEnumerable<PanelOption> options, Action<PanelOption> onSelect,
+		Func<PanelOption, Texture> groupedIcon ) : base( parent, title )
 	{
+		this.groupedIcon = groupedIcon;
 		this.options = options.ToArray();
 		this.onSelect = onSelect;
 		list = Dialog.AddChild<VirtualList>();
@@ -33,9 +39,17 @@ public sealed class SearchPicker : PickerDialog
 
 	void BuildRow( Panel cell, object data )
 	{
+		if ( data is string heading )
+		{
+			cell.Add.Label( heading, "picker-section" );
+			return;
+		}
+
 		var option = (PanelOption)data;
 		var row = cell.AddChild( new PanelButton( option.Title, option.Icon, "picker-row", () => Choose( option ) ) );
-		row.Help = option.Subtitle;
+		row.IconTexture = groupedIcon?.Invoke( option );
+		if ( optionRows is null )
+			row.Help = option.Subtitle;
 		row.Tooltip = option.Tooltip;
 		row.UserData = option;
 		row.SetClass( "selected", option == matches[selected] );
@@ -53,7 +67,25 @@ public sealed class SearchPicker : PickerDialog
 			.ToArray();
 		selected = 0;
 		list.ScrollOffset = Vector2.Zero;
-		list.SetItems( matches );
+		// Search results stay ranked and show the category on each row.
+		optionRows = null;
+		if ( groupedIcon is not null && query.Length == 0 )
+		{
+			var rows = new List<object>();
+			optionRows = new int[matches.Length];
+			for ( int i = 0; i < matches.Length; i++ )
+			{
+				if ( i == 0 || matches[i].Subtitle != matches[i - 1].Subtitle )
+					rows.Add( matches[i].Subtitle );
+				optionRows[i] = rows.Count;
+				rows.Add( matches[i] );
+			}
+			list.SetItems( rows );
+		}
+		else
+		{
+			list.SetItems( matches );
+		}
 		HighlightSelection();
 		empty.Style.Display = matches.Length == 0 ? DisplayMode.Flex : DisplayMode.None;
 		list.Style.Display = matches.Length == 0 ? DisplayMode.None : DisplayMode.Flex;
@@ -82,7 +114,7 @@ public sealed class SearchPicker : PickerDialog
 	{
 		if ( matches.Length == 0 ) return;
 		selected = Math.Clamp( selected + step, 0, matches.Length - 1 );
-		var top = selected * list.ItemHeight * list.ScaleToScreen;
+		var top = (optionRows?[selected] ?? selected) * list.ItemHeight * list.ScaleToScreen;
 		var bottom = top + list.ItemHeight * list.ScaleToScreen;
 		if ( top < list.ScrollOffset.y )
 		{

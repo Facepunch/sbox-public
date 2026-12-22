@@ -98,18 +98,15 @@ struct ProjectedShadowCube
 		sideVector *= shadow.InvShadowMapRes * filterScale;
 		upVector *= shadow.InvShadowMapRes * filterScale;
 
-		// Each matrix maps absolute world positions to clip space for one light face. The wave selects one face at a time.
+		// Each matrix maps absolute world positions to clip space for one light face. Bounding the walk by face index avoids a WaveReadLaneFirst loop that can hang.
 		int laneFace = GetCubemapFace( lightDirectionN );
 		float4 shadowPosition = 0.0f;
+		const int lastFace = min( WaveActiveMax( laneFace ), 5 );
 		[loop]
-		for ( ;; )
+		for ( int cubeFaceIndex = max( WaveActiveMin( laneFace ), 0 ); cubeFaceIndex <= lastFace; cubeFaceIndex++ )
 		{
-			int cubeFaceIndex = WaveReadLaneFirst( laneFace );
-			if ( cubeFaceIndex != laneFace )
-				continue;
-
-			shadowPosition = mul( float4( worldPosition, 1 ), shadow.ShadowViewProjectionMatrices[cubeFaceIndex] );
-			break;
+			if ( cubeFaceIndex == laneFace )
+				shadowPosition = mul( float4( worldPosition, 1 ), shadow.ShadowViewProjectionMatrices[cubeFaceIndex] );
 		}
 
 		float compareDistance = shadowPosition.z / shadowPosition.w;

@@ -239,7 +239,7 @@ public class BaseCombatNpc : BaseNpc, Component.INetworkSpawn
 		if ( WeaponChoices is not { Count: > 0 } )
 			return;
 
-		ArmWith( WeaponChoices[Game.Random.Int( 0, WeaponChoices.Count - 1 )] );
+		ArmWith( Game.Random.FromList( WeaponChoices ) );
 	}
 
 	/// <summary>
@@ -676,7 +676,7 @@ public class BaseCombatNpc : BaseNpc, Component.INetworkSpawn
 	{
 		var weapon = Weapon;
 		var inventory = Inventory;
-		if ( !weapon.IsValid() || !inventory.IsValid() )
+		if ( !weapon.IsValid() || !inventory.IsValid() || !weapon.CanBeDropped )
 			return;
 
 		var position = weapon.WorldModel.IsValid()

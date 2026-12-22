@@ -1,5 +1,6 @@
 using Editor;
 using System.IO;
+using System.IO.Compression;
 using System.Threading;
 
 namespace FilesystemTests;
@@ -10,6 +11,63 @@ namespace FilesystemTests;
 [TestClass]
 public class BakeCacheTests
 {
+	[TestMethod]
+	public void StoredThumbnailLookupHandlesZip64Counts()
+	{
+		var path = Path.GetTempFileName();
+		try
+		{
+			const int count = ushort.MaxValue + 1;
+			using ( var zip = new ZipArchive( File.Create( path ), ZipArchiveMode.Create ) )
+			{
+				for ( int i = 0; i < count; i++ )
+				{
+					using var stream = zip.CreateEntry( $"icon/{i}", CompressionLevel.NoCompression ).Open();
+					stream.WriteByte( (byte)i );
+				}
+			}
+
+			using var file = File.OpenRead( path );
+			var allocated = System.GC.GetAllocatedBytesForCurrentThread();
+			var index = BakeCacheIndex.TryOpen( file );
+			var bytes = System.GC.GetAllocatedBytesForCurrentThread() - allocated;
+			Assert.IsNotNull( index );
+			Assert.IsTrue( bytes < count * 100L, $"Allocated {bytes} bytes for {count} entries" );
+			foreach ( int i in new[] { 0, 109, count - 1 } )
+			{
+				Assert.IsTrue( index.TryGet( $"icon/{i}", out var data ) );
+				CollectionAssert.AreEqual( new[] { (byte)i }, data );
+			}
+			Assert.IsFalse( index.TryGet( "ICON/0", out _ ) );
+			Assert.IsFalse( index.TryGet( "icon/65536", out _ ) );
+		}
+		finally
+		{
+			File.Delete( path );
+		}
+	}
+
+	[TestMethod]
+	public void CompressedThumbnailsUseTheZipReader()
+	{
+		var path = Path.GetTempFileName();
+		try
+		{
+			using ( var zip = new ZipArchive( File.Create( path ), ZipArchiveMode.Create ) )
+			{
+				using var entry = zip.CreateEntry( "icon", CompressionLevel.Optimal ).Open();
+				entry.Write( new byte[1024] );
+			}
+
+			using var file = File.OpenRead( path );
+			Assert.IsNull( BakeCacheIndex.TryOpen( file ) );
+		}
+		finally
+		{
+			File.Delete( path );
+		}
+	}
+
 	/// <summary>
 	/// A reader can stay open during a rebake. Only a successful save publishes staged changes.
 	/// </summary>
@@ -37,6 +95,10 @@ public class BakeCacheTests
 			}
 
 			Assert.IsTrue( BakeCache.TryGet( "icon", out var bytes ) );
+			CollectionAssert.AreEqual( new byte[] { 1 }, bytes );
+
+			Assert.IsTrue( BakeCache.TryCloseIdle() );
+			Assert.IsTrue( BakeCache.TryGet( "icon", out bytes ) );
 			CollectionAssert.AreEqual( new byte[] { 1 }, bytes );
 
 			using ( var writer = new BakeCacheWriter() )

@@ -131,16 +131,15 @@ static partial class MapSceneImporter
 			float u = r - (int)r, v = g - (int)g, w = b - (int)b;
 			for ( int c = 0; c < 3; c++, index++ )
 			{
-				float Row( int start ) => Lerp( lut[start], lut[start + dx], u );
-				float Plane( int start ) => Lerp( Row( start ), Row( start + dy ), v );
-				float graded = Lerp( Plane( index ), Plane( index + dz ), w );
-				samples[i + c] = 255f * Lerp( (float)(samples[i + c] / 255), graded, (float)opacity );
+				float Row( int start ) => MathX.Lerp( lut[start], lut[start + dx], u, false );
+				float Plane( int start ) => MathX.Lerp( Row( start ), Row( start + dy ), v, false );
+				float graded = MathX.Lerp( Plane( index ), Plane( index + dz ), w, false );
+				// Hammer blends normalized floats before truncating to bytes, including at full opacity.
+				samples[i + c] = 255f * MathX.Lerp( (float)(samples[i + c] / 255), graded, (float)opacity, false );
 			}
 		}
 
 		float Coordinate( double value ) => (float)Math.Clamp( value / 255, 0, 1 ) * (size - 1);
-		// Hammer blends normalized floats before truncating to bytes, including at full opacity.
-		static float Lerp( float a, float b, float t ) => a + (b - a) * t;
 	}
 
 	static Func<double, double> Levels( JsonObject layer, string channel )

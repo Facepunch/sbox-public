@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
 namespace Borealis.Shadows;
 
@@ -72,6 +72,7 @@ internal partial class ShadowMapper
 		public uint[] RenderTags, ExcludeTags;
 		public ulong SubWorlds;
 		public GPUDirectionalLight Data;
+		public DistantMaps Distant;
 
 		/// <summary>
 		/// Drawn by a view before the lead it was fit to (<see cref="Lead"/>): another view takes them only when it's that view
@@ -297,9 +298,8 @@ internal partial class ShadowMapper
 
 	/// <summary>
 	/// Fit each cascade in view space to keep its radius and texel spacing stable. Texel snapping uses the shadow camera's world position.
-	/// <paramref name="reach"/> is how far the last one goes, as a fraction of <paramref name="FarClip"/>.
 	/// </summary>
-	static int GetCascades( Span<Cascade> result, in ShadowViewInfo view, Rotation rotation, int numCascades, float NearClip, float FarClip, float lambda, int shadowmapSize, out float reach )
+	static int GetCascades( Span<Cascade> result, in ShadowViewInfo view, Rotation rotation, int numCascades, float NearClip, float FarClip, float lambda, int shadowmapSize, out float fittedDistance )
 	{
 		Span<Vector3> viewFrustumCorners = stackalloc Vector3[8];
 		for ( int i = 0; i < 8; i++ )
@@ -330,8 +330,8 @@ internal partial class ShadowMapper
 
 		float diagonalRatio = viewFrustumCorners[4].Length / cameraFarDepth;
 		float fov = 2.0f * MathF.Atan2( (viewFrustumCorners[0] - viewFrustumCorners[1]).Length * 0.5f, cameraNearDepth ) * (180.0f / MathF.PI);
-		reach = CalculateFarPlaneScale( fov, diagonalRatio );
-		FarClip *= reach;
+		FarClip *= CalculateFarPlaneScale( fov, diagonalRatio );
+		fittedDistance = FarClip;
 
 		Span<float> splitDistances = stackalloc float[numCascades];
 		CalculateSplitDistances( splitDistances, numCascades, NearClip, FarClip, lambda );
@@ -492,6 +492,7 @@ internal partial class ShadowMapper
 			if ( !leading ) cache.LastCascades.ForLead = false;
 
 			gpuShadowData = cache.LastCascades.Data;
+			distant = cache.LastCascades.Distant;
 
 			CascadeShadowMapCount = (int)gpuShadowData.CascadeCount;
 			for ( int i = 0; i < CascadeShadowMapCount; i++ )
@@ -501,18 +502,19 @@ internal partial class ShadowMapper
 			return;
 		}
 
-		int cascadeCount = GetCascades( cascades, fit, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize, out var reach );
+		int cascadeCount = GetCascades( cascades, fit, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize, out var fittedDistance );
 		cascades = cascades[..cascadeCount];
 		float baseHardness = 1.0f + light.Hardness * 4.0f;
 
 		// The last of several from the camera's cache, unless this view's camera is a mirror's
 		FarCascade far = null;
 		var farFit = default( FarFit );
+		var extend = !light.Baked && Limits.DistantShadowDistance > farClip;
 		if ( FarCascadeCache && !FreezeFarCascade && cascadeCount > 1 && !fit.IsReflection && fit.Camera is not null )
 		{
 			far = FarCascadeFor( fit.Camera, shadowmapSize );
 			FarCacheMap = far.Cache;
-			cascades[^1] = FitFarCascade( far, fit, light, staticFilter, new RenderWorldChanges( light.StaticChanges, light.SettledChanges ), reach, out farFit );
+			cascades[^1] = FitFarCascade( far, fit, light, staticFilter, new RenderWorldChanges( light.StaticChanges, light.SettledChanges ), extend ? farClip : fittedDistance, extend, out farFit );
 		}
 
 		var culled = CullsByReceivers && !leading && !fit.IsReflection && !FreezeFarCascade;
@@ -583,6 +585,10 @@ internal partial class ShadowMapper
 			gpuShadowData.ShadowBias[i] = light.Bias * biasScale;
 		}
 
+		// Fit after drawing the far cascade. Each fit reuses the scratch list of dirty regions.
+		if ( far is not null && extend )
+			distant = PrepareDistantMaps( fit, light, leading, shadowmapSize );
+
 		CascadeShadowMapCount = cascadeCount;
 
 		gpuShadowData.CascadeCount = (uint)cascadeCount;
@@ -602,6 +608,7 @@ internal partial class ShadowMapper
 			ExcludeTags = fit.ExcludeTags ?? [],
 			SubWorlds = fit.SubWorlds,
 			Data = gpuShadowData,
+			Distant = distant,
 			ForLead = leading,
 			Fit = fit,
 			Culled = culled,

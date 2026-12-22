@@ -68,8 +68,9 @@ public partial class SceneViewportWidget
 
 		SetDefaultSize();
 
+		// A broken game camera would leave the editor camera stuck with its NaN transform
 		var gameCamera = Renderer.Scene.Camera;
-		if ( gameCamera.IsValid() )
+		if ( gameCamera.IsValid() && gameCamera.WorldPosition.IsFinite && gameCamera.WorldRotation.IsFinite )
 		{
 			// put the scene camera at the game cam's transform
 			State.CameraPosition = gameCamera.WorldPosition;

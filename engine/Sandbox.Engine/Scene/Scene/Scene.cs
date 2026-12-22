@@ -268,7 +268,9 @@ public partial class Scene : GameObject
 	/// <summary>
 	/// A destroyed scene should go with the next collections. One still reachable long after is held by something that
 	/// outlives it - most often a static field or a static dictionary keyed by <see cref="Scene"/>, <see cref="GameObject"/>
-	/// or a component - and keeps every object, model and texture it had alive.
+	/// or a component - and keeps every object, model and texture it had alive. On Satori, reported only once two full
+	/// collections have finished since, as it can let a request come to nothing; the stock collector's second collection gets
+	/// 5 seconds.
 	/// </summary>
 	static async System.Threading.Tasks.Task WarnIfStillReferenced( WeakReference scene, string name )
 	{
@@ -276,10 +278,10 @@ public partial class Scene : GameObject
 		{
 			await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( LeakCheckSeconds / 2 ) );
 			if ( !scene.IsAlive ) return;
-			GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+			if ( !await ManagedHeap.CollectFullAsync() ) return;
 		}
 
-		await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( 5 ) );
+		if ( !ManagedHeap.IsSatori ) await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( 5 ) );
 		if ( !scene.IsAlive ) return;
 
 		Log.Warning( $"Scene '{name}' is still referenced {LeakCheckSeconds:0} s after it was destroyed, so everything in it stays in memory. "
@@ -480,8 +482,8 @@ public partial class Scene : GameObject
 	List<CameraComponent> _sortedCameraScratch;
 
 	/// <summary>
-	/// <see cref="Cameras"/> by priority, equal priorities in set order like OrderBy. A snapshot, since
-	/// rendering a camera can add or remove cameras. A nested call gets its own list.
+	/// <see cref="Cameras"/> in draw order: by priority, then set order, with the main camera last of its priority. A snapshot,
+	/// since rendering a camera can add or remove cameras. A nested call gets its own list.
 	/// </summary>
 	List<CameraComponent> RentSortedCameras()
 	{
@@ -490,14 +492,15 @@ public partial class Scene : GameObject
 
 		foreach ( var camera in Cameras )
 		{
-			var priority = camera.Priority;
 			int i = cameras.Count;
-			while ( i > 0 && cameras[i - 1].Priority > priority ) i--;
+			while ( i > 0 && DrawsAfter( cameras[i - 1], camera ) ) i--;
 			cameras.Insert( i, camera );
 		}
 
 		return cameras;
 	}
+
+	bool DrawsAfter( CameraComponent a, CameraComponent b ) => a.Priority != b.Priority ? a.Priority > b.Priority : a == Camera;
 
 	void ReturnSortedCameras( List<CameraComponent> cameras )
 	{
@@ -625,8 +628,8 @@ public partial class Scene : GameObject
 			IsAdditive = true,
 			ShowLoadingScreen = false,
 		};
-		slo.SetScene( systemScene );
-		Load( slo );
+		if ( slo.SetScene( systemScene ) )
+			Load( slo );
 	}
 
 	/// <summary>

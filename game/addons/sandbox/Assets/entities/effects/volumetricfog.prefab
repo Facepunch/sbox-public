@@ -1,7 +1,7 @@
 {
   "RootObject": {
     "__guid": "94e4927a-3ecd-40fa-b4ca-1c4d6f47ad47",
-    "__version": 1,
+    "__version": 2,
     "Flags": 0,
     "Name": "volumetricfog",
     "Position": "0,0,0",
@@ -10,7 +10,7 @@
     "Tags": "",
     "Enabled": true,
     "NetworkMode": 2,
-    "NetworkInterpolation": true,
+    "NetworkFlags": 0,
     "NetworkOrphaned": 0,
     "NetworkTransmit": true,
     "OwnerTransfer": 1,
@@ -24,7 +24,23 @@
           "Mins": "-15000,-15000,-15000",
           "Maxs": "15000,15000,15000"
         },
+        "Color": "1,1,1,1",
         "FalloffExponent": 1,
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null,
+        "Strength": 1
+      },
+      {
+        "__type": "VolumetricFogEntity",
+        "__guid": "03f25e80-704f-4ebb-863e-506aadf619f0",
+        "__enabled": true,
+        "Flags": 0,
+        "Bounds": "30000,30000,30000",
+        "Color": "1,1,1,1",
         "OnComponentDestroy": null,
         "OnComponentDisabled": null,
         "OnComponentEnabled": null,
@@ -44,6 +60,7 @@
         "Gravity": true,
         "GravityScale": 1,
         "ImpactDamage": 0,
+        "InertiaScale": 1,
         "LinearDamping": 0,
         "Locking": {
           "X": false,
@@ -65,6 +82,7 @@
         "OnComponentUpdate": null,
         "OverrideMassCenter": false,
         "RigidbodyFlags": 0,
+        "SleepThreshold": 2,
         "StartAsleep": false
       },
       {
@@ -97,7 +115,7 @@
     "Children": [
       {
         "__guid": "a53ad78f-5311-4ff7-bad6-49bb23dbbd7d",
-        "__version": 1,
+        "__version": 2,
         "Flags": 0,
         "Name": "Sprite",
         "Position": "0,0,0",
@@ -106,7 +124,7 @@
         "Tags": "",
         "Enabled": true,
         "NetworkMode": 2,
-        "NetworkInterpolation": true,
+        "NetworkFlags": 0,
         "NetworkOrphaned": 0,
         "NetworkTransmit": true,
         "OwnerTransfer": 1,
@@ -118,14 +136,18 @@
             "Flags": 0,
             "__version": 2,
             "Additive": false,
-            "Billboard": "YOnly",
+            "AlphaCutoff": 0,
+            "Billboard": "Always",
+            "CameraFadeFar": 0,
+            "CameraFadeNear": 0,
             "Color": "1,1,1,1",
-            "DepthFeather": 1,
+            "DepthFeather": 0,
             "FlipHorizontal": false,
             "FlipVertical": false,
             "FogStrength": 1,
             "IsSorted": false,
             "Lighting": false,
+            "NormalTexture": null,
             "OnAnimationEnd": null,
             "OnAnimationStart": null,
             "OnBroadcastMessage": null,
@@ -135,9 +157,11 @@
             "OnComponentFixedUpdate": null,
             "OnComponentStart": null,
             "OnComponentUpdate": null,
-            "Opaque": true,
+            "Opaque": false,
             "OverlayColor": "1,1,1,0",
             "PlaybackSpeed": 1,
+            "Refraction": false,
+            "RefractionStrength": 8,
             "RenderOptions": {
               "GameLayer": true,
               "OverlayLayer": false,
@@ -145,7 +169,7 @@
               "AfterUILayer": false
             },
             "Shadows": true,
-            "Size": "10,10",
+            "Size": "14,14",
             "Sprite": {
               "$compiler": "embed",
               "$source": null,
@@ -156,6 +180,8 @@
                     "FrameRate": 15,
                     "Origin": "0.5,0.5",
                     "LoopMode": "Loop",
+                    "LoopStart": -1,
+                    "LoopEnd": -1,
                     "Frames": [
                       {
                         "Texture": {
@@ -172,7 +198,7 @@
                             "FlipVertical": false,
                             "FlipHorizontal": false
                           },
-                          "compiled": null
+                          "compiled": "textures/generated/svgsource/4b9dc445fd5f0d70.vtex"
                         },
                         "BroadcastMessages": []
                       }
@@ -192,6 +218,7 @@
     ],
     "__properties": {
       "NetworkInterpolation": true,
+      "PhysicsMode": "Physics3D",
       "TimeScale": 1,
       "WantsSystemScene": true,
       "Metadata": {},
@@ -199,13 +226,19 @@
         "Enabled": false,
         "IncludeStaticBodies": true,
         "IncludeKeyframedBodies": true,
-        "EditorAutoUpdate": true,
+        "EditorAutoUpdate": false,
         "AgentHeight": 64,
         "AgentRadius": 16,
         "AgentStepSize": 18,
         "AgentMaxSlope": 40,
-        "ExcludedBodies": "",
-        "IncludedBodies": ""
+        "GenerateLinks": false,
+        "AgentMaxDrop": 192,
+        "AgentMaxJumpDistance": 250,
+        "AgentMaxJumpHeight": 80,
+        "ExcludedBodies": "nonav",
+        "IncludedBodies": "",
+        "DeferGeneration": false,
+        "CustomBounds": false
       }
     },
     "__variables": []

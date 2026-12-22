@@ -5,7 +5,7 @@
 @implements PartyRoom.IEventListener
 @namespace MenuProject
 
-<root class="@(IsTalking ? "talking" : "") @(IsMuted ? "muted" : "") @StatusClass" tooltip=@StatusTooltip>
+<root class="@(IsTalking ? "talking" : "") @StatusClass" tooltip=@StatusTooltip>
 
 	@* No status ring - everyone here's in s&box *@
 	<Avatar UserId="@((long)Friend.Id)" ShowStatus="@false" />
@@ -15,10 +15,10 @@
 		<div class="crown">👑</div>
 	}
 
-	@* Muted - on the corner opposite their status *@
-	@if ( IsMuted )
+	@* Muted - on the corner opposite their status. There's only room for one, the tooltip says if it's both *@
+	@if ( VoiceMuted || ChatMuted )
 	{
-		<div class="muted-badge"><icon>volume_off</icon></div>
+		<div class="muted-badge"><icon>@(VoiceMuted ? "volume_off" : "speaker_notes_off")</icon></div>
 	}
 
 	@* What they're up to, at a glance - download progress, in the game, stuck *@
@@ -74,7 +74,13 @@
 		PartyRoom.JoinStage.Connecting => $"{Name} - joining",
 		PartyRoom.JoinStage.Connected => $"{Name} - in game",
 		PartyRoom.JoinStage.Failed => $"{Name} - couldn't join",
-		_ => IsMuted ? $"{Name} - muted" : Name
+		_ => (VoiceMuted, ChatMuted) switch
+		{
+			(true, true) => $"{Name} - voice and chat muted",
+			(true, false) => $"{Name} - voice muted",
+			(false, true) => $"{Name} - chat muted",
+			_ => Name
+		}
 	};
 
 	public bool IsOwner => PartyView.Owner.Id == Friend.Id;
@@ -82,11 +88,16 @@
 	public bool IsTalking => PartyView.IsMemberTalking( Friend );
 
 	/// <summary>
-	/// We've muted them, so we won't hear them talk.
+	/// We've muted their voice, so we won't hear them talk.
 	/// </summary>
-	public bool IsMuted => !Friend.IsMe && MenuUtility.IsVoiceMuted( Friend.Id );
+	bool VoiceMuted => MenuUtility.IsVoiceMuted( Friend.Id );
 
-	protected override int BuildHash() => System.HashCode.Combine( IsOwner, IsTalking, IsMuted, Status );
+	/// <summary>
+	/// We've muted their chat, so we won't see their messages.
+	/// </summary>
+	bool ChatMuted => MenuUtility.IsChatMuted( Friend.Id );
+
+	protected override int BuildHash() => System.HashCode.Combine( IsOwner, IsTalking, VoiceMuted, ChatMuted, Status );
 
 	//
 	// A bounce when their status changes - finished downloading, joined, fell over - so your eye

@@ -514,7 +514,7 @@ internal sealed class SessionInverseKinematics
 
 		var indices = physics.Parts.Select( ( x, i ) =>
 			{
-				var sourceBone = bones.GetBone( x.BoneName );
+				var sourceBone = bones.GetBone( (StringToken)x.BoneName );
 
 				return _activeBones.Contains( sourceBone )
 					? (Bone: sourceBone.Index, Part: i)

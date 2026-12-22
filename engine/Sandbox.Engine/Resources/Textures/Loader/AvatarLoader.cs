@@ -229,7 +229,7 @@ internal static class Avatar
 		bitmap.DrawRect( bitmap.Rect );
 
 		// Light, low-saturation icon colour (so it's still visible against the background)
-		var icon = AvatarIcons[rng.Next( AvatarIcons.Length )];
+		var icon = rng.FromArray( AvatarIcons );
 		var iconColor = (Color)new ColorHsv( rng.Float( 0f, 360f ), rng.Float( 0f, 0.25f ), rng.Float( 0.9f, 1f ) );
 
 		bitmap.DrawText( new TextRendering.Scope( icon, iconColor, size * 0.5f, "Material Symbols Outlined" ), bitmap.Rect, TextFlag.Center | TextFlag.DontClip );

@@ -17,43 +17,6 @@ public sealed partial class ScriptSystem
 	private static readonly ConstructorInfo SourceLocationConstructor = typeof( SourceLocationAttribute ).GetConstructor( [typeof( string ), typeof( int )] );
 	private static readonly ConstructorInfo DescriptionConstructor = typeof( DescriptionAttribute ).GetConstructor( [typeof( string )] );
 
-	/// <summary>
-	/// Generated delegate caches belong to one publication. Require ordinary hotload to reset them,
-	/// including when an edit only changes another file in the module.
-	/// </summary>
-	private static bool CanReuseAssembly( Assembly assembly )
-	{
-		if ( !MayContainSkipHotloadAttribute( assembly ) ) return true;
-		return !assembly.GetTypes()
-			.SelectMany( type => type.GetFields( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly ) )
-			.Any( field => typeof( Delegate ).IsAssignableFrom( field.FieldType ) && field.IsDefined( typeof( SkipHotloadAttribute ), false ) );
-	}
-
-	private static unsafe bool MayContainSkipHotloadAttribute( Assembly assembly )
-	{
-		if ( assembly is null || assembly.IsDynamic || !assembly.TryGetRawMetadata( out var blob, out int length ) )
-		{
-			return true;
-		}
-		try
-		{
-			var reader = new MetadataReader( blob, length );
-			foreach ( var handle in reader.TypeReferences )
-			{
-				var typeRef = reader.GetTypeReference( handle );
-				if ( reader.StringComparer.Equals( typeRef.Name, nameof( SkipHotloadAttribute ) ) )
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-		finally
-		{
-			GC.KeepAlive( assembly );
-		}
-	}
-
 	// Results belong to the original Type. Migrating keys can collide with an already cached
 	// incoming type and preserve stale attribute metadata across assembly generations.
 	[SkipHotload]
@@ -65,10 +28,10 @@ public sealed partial class ScriptSystem
 		ReferenceEquals( CodeGeneratorAttributeCache.GetValue( type, static t => t.IsDefined( typeof( CodeGeneratorAttribute ), true ) ? BoxedTrue : BoxedFalse ), BoxedTrue );
 
 	/// <summary>
-	/// Scans distinct custom attribute constructors in the assembly metadata so large script assemblies
-	/// with no code-generator attributes avoid per-member reflection allocation.
+	/// Scans distinct custom attribute constructors in the assembly metadata and only visits members
+	/// when a contract may need rejecting. Networking wrappers require named files.
 	/// </summary>
-	private static unsafe bool HasNoCodeGeneratorAttributes( Assembly assembly )
+	private static unsafe bool CanSkipAttributeScan( Assembly assembly, bool namedFiles )
 	{
 		if ( assembly is null || assembly.IsDynamic || !assembly.TryGetRawMetadata( out var blob, out int length ) )
 		{
@@ -77,19 +40,38 @@ public sealed partial class ScriptSystem
 		try
 		{
 			var reader = new MetadataReader( blob, length );
-			var checkedCtors = new HashSet<EntityHandle>();
+			var syncConstructors = new Dictionary<EntityHandle, bool>();
 			var module = assembly.ManifestModule;
 			foreach ( var handle in reader.CustomAttributes )
 			{
-				var ctor = reader.GetCustomAttribute( handle ).Constructor;
-				if ( !checkedCtors.Add( ctor ) ) continue;
-				if ( module.ResolveMember( MetadataTokens.GetToken( ctor ) ) is not { DeclaringType: { } attrType } )
+				var attribute = reader.GetCustomAttribute( handle );
+				var ctor = attribute.Constructor;
+				if ( !syncConstructors.TryGetValue( ctor, out bool isSync ) )
 				{
-					return false;
+					if ( module.ResolveMember( MetadataTokens.GetToken( ctor ) ) is not { DeclaringType: { } attrType } )
+					{
+						return false;
+					}
+
+					if ( IsCodeGeneratorAttribute( attrType ) && !(namedFiles && TypeLibraryScriptResolver.IsNetworkingAttribute( attrType )) )
+					{
+						return false;
+					}
+
+					isSync = attrType == typeof( SyncAttribute );
+					syncConstructors.Add( ctor, isSync );
 				}
-				if ( IsCodeGeneratorAttribute( attrType ) )
+
+				// Only a Sync on the indexer itself needs the source-aware validation below.
+				if ( isSync && attribute.Parent.Kind == HandleKind.PropertyDefinition )
 				{
-					return false;
+					var property = reader.GetPropertyDefinition( (PropertyDefinitionHandle)attribute.Parent );
+					var signature = reader.GetBlobReader( property.Signature );
+					signature.ReadSignatureHeader();
+					if ( signature.ReadCompressedInteger() != 0 )
+					{
+						return false;
+					}
 				}
 			}
 			return true;
@@ -117,7 +99,8 @@ public sealed partial class ScriptSystem
 
 		bool hasIncoming = _resolver.IncomingAssemblies.Count > 0;
 		// Appended types still need validation when publication reuses the previous assembly.
-		bool skipAttributeScan = !_registeredAssemblies.Contains( update.Assembly ) && HasNoCodeGeneratorAttributes( update.Assembly );
+		bool namedFiles = _publishingNamedFiles || _namedFiles.Count > 0;
+		bool skipAttributeScan = !_registeredAssemblies.Contains( update.Assembly ) && CanSkipAttributeScan( update.Assembly, namedFiles );
 
 		HashSet<string> existingNames = null;
 		if ( update.Types.Count > 4 )
@@ -162,10 +145,25 @@ public sealed partial class ScriptSystem
 			{
 				foreach ( var attribute in member.GetCustomAttributesData() )
 				{
-					if ( IsCodeGeneratorAttribute( attribute.AttributeType ) )
+					var attributeType = attribute.AttributeType;
+					if ( !IsCodeGeneratorAttribute( attributeType ) )
 					{
-						if ( (_publishingGeneratedFiles || _namedFiles.Count > 0) && TypeLibraryScriptResolver.IsNetworkingAttribute( attribute.AttributeType ) ) continue;
-						throw new NotSupportedException( $"[{attribute.AttributeType.Name}] requires C# code generation and is not supported on script declarations. Use a native component base for this contract." );
+						continue;
+					}
+
+					if ( !TypeLibraryScriptResolver.IsNetworkingAttribute( attributeType ) )
+					{
+						throw new NotSupportedException( $"[{attributeType.Name}] requires C# code generation and is not supported on script declarations. Use a native component base for this contract." );
+					}
+
+					if ( !namedFiles )
+					{
+						throw new NotSupportedException( $"[{attributeType.Name}] requires a named script file. Use LoadFile or LoadFiles." );
+					}
+
+					if ( member is PropertyInfo indexer && indexer.GetIndexParameters().Length != 0 )
+					{
+						throw new ScriptNetworkWrappers.SyncIndexerException( indexer, update.Metadata );
 					}
 				}
 			}

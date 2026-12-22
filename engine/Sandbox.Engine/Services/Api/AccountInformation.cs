@@ -42,11 +42,6 @@ internal class AccountInformation
 	public static DateTimeOffset FirstSeen { get; set; }
 
 	/// <summary>
-	/// The current logged in user's avatar, from the backend
-	/// </summary>
-	public static string AvatarJson { get; set; }
-
-	/// <summary>
 	/// If true then this user will send us analytic data, like errors and performance metrics.
 	/// </summary>
 	public static bool UseAnalytics { get; set; } = true;
@@ -54,6 +49,9 @@ internal class AccountInformation
 
 	static readonly object updateLock = new();
 	static Task updateTask;
+
+	// Refreshing a working session doesn't interrupt the menu.
+	internal static bool IsConnecting => string.IsNullOrEmpty( Session ) && updateTask is { IsCompleted: false };
 
 	static AccountInformation()
 	{
@@ -78,6 +76,7 @@ internal class AccountInformation
 	private static async Task UpdateCore()
 	{
 		await MainThread.Wait();
+
 		// Keep the existing session while login is pending so other requests can join recovery.
 		var login = await Api.GetAccountInformation();
 
@@ -101,6 +100,7 @@ internal class AccountInformation
 
 		var aiCredits = Ai.CreditBalance.FromDto( login.AiCredits );
 		Ai.Credits = SteamId == login.Id ? aiCredits ?? Ai.Credits : aiCredits;
+		var firstLogin = SteamId != login.Id || string.IsNullOrEmpty( Session );
 		SteamId = login.Id;
 		Session = login.Session;
 
@@ -110,12 +110,9 @@ internal class AccountInformation
 		Score = login.Player?.Score ?? 0;
 		FirstSeen = login.FirstSeen;
 		UseAnalytics = login.UseAnalytics;
+		Api.Activity.ReportRunStart();
 
-		if ( !string.IsNullOrWhiteSpace( login.AvatarJson ) )
-		{
-			AvatarJson = login.AvatarJson;
-			Avatar.AvatarJson = AvatarJson;
-		}
+		Avatar.OnLogin( login.AvatarJson, firstLogin );
 
 		foreach ( var favourite in Favourites )
 		{

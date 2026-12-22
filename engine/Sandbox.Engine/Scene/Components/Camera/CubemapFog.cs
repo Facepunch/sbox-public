@@ -9,10 +9,19 @@
 [Title( "Cubemap Fog" )]
 [Category( "Post Processing" )]
 [Icon( "foggy" )]
-public class CubemapFog : Component
+public class CubemapFog : Component, Component.ExecuteInEditor
 {
 	[Property]
-	public Material Sky { get; set; } = null;
+	public Material Sky
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			UpdateSkyTexture();
+		}
+	}
 
 	[Property, Range( 0, 1 )]
 	public float Blur { get; set; } = 0.5f;
@@ -38,21 +47,46 @@ public class CubemapFog : Component
 	[Property]
 	public Color Tint { get; set; } = Color.White;
 
+	/// <summary>
+	/// <see cref="Sky"/>'s texture, updated when the sky is set, reloaded or changed in code.
+	/// </summary>
+	Texture _skyTexture;
+
+	void UpdateSkyTexture() => _skyTexture = Sky?.GetTexture( "g_tSkyTexture" );
+
+	void OnMaterialChanged( Material material )
+	{
+		if ( material == Sky ) UpdateSkyTexture();
+	}
+
+	protected override void OnEnabled()
+	{
+		Material.Reloaded += OnMaterialChanged;
+		Material.SetInCodeChanged += OnMaterialChanged;
+		UpdateSkyTexture();
+	}
+
+	protected override void OnDisabled()
+	{
+		Material.Reloaded -= OnMaterialChanged;
+		Material.SetInCodeChanged -= OnMaterialChanged;
+	}
+
 	internal void SetupCamera( CameraComponent camera, SceneCamera sceneCamera )
 	{
 		// garry: I don't like making them select a texture, so I try to get the texture
 		// from a skybox material.
-		var tex = Sky?.GetTexture( "g_tSkyTexture" );
+		var tex = _skyTexture;
 		var tint = Tint;
 
 		// Take it straight from the skybox if it's null
 		if ( tex is null )
 		{
-			var skybox = Scene.GetAllComponents<SkyBox2D>().FirstOrDefault();
+			var skybox = Scene.Get<SkyBox2D>();
 
 			if ( skybox.IsValid() && !skybox.Tags.HasAny( camera.RenderExcludeTags ) )
 			{
-				tex = skybox.SkyMaterial?.GetTexture( "g_tSkyTexture" );
+				tex = skybox.SkyTexture;
 				tint *= skybox.Tint;
 			}
 		}

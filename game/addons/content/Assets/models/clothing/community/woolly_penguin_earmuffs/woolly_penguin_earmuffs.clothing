@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Woolly Penguin Earmuffs",
+  "Subtitle": "Handmade by someone who has never met a penguin.",
+  "Category": "HeadBand",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Parent": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/woolly_penguin_earmuffs/woolly_penguin_earmuffs_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/woolly_penguin_earmuffs/woolly_penguin_earmuffs_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": "",
+  "SlotsUnder": 0,
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 424632,
+  "Icon": {
+    "Path": "models/clothing/community/woolly_penguin_earmuffs/woolly_penguin_earmuffs.clothing.vtex",
+    "Mode": "Eyes",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -89,7 +89,25 @@ public class GameSourcesLayoutTests
 		lock ( files.Files ) files.Files[HashedFiles.Root / name] = full;
 	}
 
-	string LayOut( string path ) => BorealisVulkanRenderBackend.LayOut( mount, path, mount.GetFullPath( path ) );
+	string LayOut( string path ) => BorealisVulkanRenderBackend.LayOut( mount, path, mount.GetFullPath( path ), out _ );
+
+	[TestMethod]
+	public void LegacyCompileDoesNotLayOutTheShaderFolder()
+	{
+		const string path = "shaders/rock.shader_c";
+		var full = mount.GetFullPath( path );
+		Assert.IsNull( BorealisVulkanRenderBackend.LayOut( mount, path, full, out var failed ) );
+		Assert.IsFalse( failed );
+		Assert.AreEqual( 0, files.Listings );
+
+		File.WriteAllBytes( full, Array.Empty<byte>() );
+		Assert.IsNull( BorealisVulkanRenderBackend.LayOut( mount, path, full, out failed ) );
+		Assert.IsTrue( failed, "An incomplete header must be retried." );
+
+		File.WriteAllBytes( full, SlangCompile );
+		CollectionAssert.AreEqual( SlangCompile, File.ReadAllBytes( LayOut( path ) ) );
+		Assert.AreEqual( 1, files.Listings );
+	}
 
 	/// <summary>
 	/// Files on disk with no extension (named by their hash) are classed by the names the mount gives them: the vfx compile
@@ -174,7 +192,7 @@ public class GameSourcesLayoutTests
 		Assert.IsNotNull( seen, "the library was told" );
 		Assert.AreNotEqual( before, seen, "laid out again before the library's generation moved" );
 		Assert.AreEqual( "// fog, rewritten", File.ReadAllText( Path.Combine( Path.GetDirectoryName( seen ), "common", "fog.hlsl" ) ) );
-		Assert.IsTrue( Borealis.Source2.Shaders.ShaderLibrary.IsShaderSource( "/shaders/common/fog.hlsl" ) && Borealis.Source2.Shaders.ShaderLibrary.IsShaderSource( "a.FXC" ), "the library takes HLSL includes as shader sources too" );
+		Assert.IsTrue( Borealis.Shaders.ShaderLibrary.IsShaderSource( "/shaders/common/fog.hlsl" ) && Borealis.Shaders.ShaderLibrary.IsShaderSource( "a.FXC" ), "the library takes HLSL includes as shader sources too" );
 	}
 
 	/// <summary>

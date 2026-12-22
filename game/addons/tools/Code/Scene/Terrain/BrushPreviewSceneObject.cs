@@ -34,7 +34,7 @@ public class BrushPreviewSceneObject : SceneCustomObject
 		attributes.Set( "TerrainOrigin", TerrainOrigin );
 		attributes.Set( "TerrainRight", TerrainRight );
 		attributes.Set( "TerrainForward", TerrainForward );
-		attributes.Set( "BrushRotation", BrushRotation * MathF.PI / 180f );
+		attributes.Set( "BrushRotation", BrushRotation.DegreeToRadian() );
 
 		Graphics.GrabDepthTexture( "DepthBuffer", attributes );
 

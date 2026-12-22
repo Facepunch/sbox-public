@@ -61,10 +61,36 @@ internal static partial class ModelDocParser
 		return mapClass;
 	}
 
+	private static string SerializedPropertyName( Type type, string propertyName )
+	{
+		if ( string.IsNullOrEmpty( propertyName ) )
+			return null;
+
+		var property = type.GetProperty( propertyName,
+			BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.FlattenHierarchy );
+
+		if ( property is null )
+			return null;
+
+		return property.GetCustomAttribute<JsonPropertyNameAttribute>( true )?.Name ?? property.Name.ToLower();
+	}
+
 	// I hate duplicating code
 	internal static void ParseProperties( Type type, MapClass mapClass )
 	{
 		var properties = type.GetProperties( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.FlattenHierarchy );
+
+		// Defaults are mostly initializers, not [DefaultValue], so read them off a fresh instance.
+		object defaults = null;
+
+		try
+		{
+			defaults = Activator.CreateInstance( type );
+		}
+		catch ( Exception )
+		{
+			// No parameterless constructor - the attribute is all we have.
+		}
 
 		foreach ( var prop in properties )
 		{
@@ -113,6 +139,17 @@ internal static partial class ModelDocParser
 			if ( dv != null && dv.Value != null )
 			{
 				defaultValue = dv.Value;
+			}
+			else if ( defaults is not null && prop.CanRead )
+			{
+				try
+				{
+					defaultValue = prop.GetValue( defaults );
+				}
+				catch ( Exception )
+				{
+					// A property that throws on read has no usable default.
+				}
 			}
 
 			var variable = new MapClassVariable();
@@ -164,6 +201,19 @@ internal static partial class ModelDocParser
 			{
 				variable.Metadata["min"] = meta.MinValue.ToString();
 				variable.Metadata["max"] = meta.MaxValue.ToString();
+			}
+
+			// ShowIf/HideIf name a sibling C# property, but tools only ever see serialized names.
+			foreach ( var conditional in prop.GetCustomAttributes<HideIfAttribute>() )
+			{
+				var key = conditional is ShowIfAttribute ? "show_if" : "hide_if";
+				var sibling = SerializedPropertyName( type, conditional.PropertyName );
+
+				if ( sibling is null )
+					continue;
+
+				variable.Metadata[key] = sibling;
+				variable.Metadata[$"{key}_value"] = $"{conditional.Value}";
 			}
 
 			//

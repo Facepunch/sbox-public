@@ -432,10 +432,10 @@ public class DeviceLostTests : GpuTest
 	[Timeout( 30_000 )]
 	public void AWatchingWaitTakesALossAsDone()
 	{
-		Assert.IsFalse( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Timeout ) );
+		Assert.IsFalse( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Timeout, QueueType.Compute ) );
 		Assert.IsFalse( Device.IsLost );
 
-		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.ErrorDeviceLost ) );
+		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.ErrorDeviceLost, QueueType.Compute ) );
 		Assert.IsTrue( Device.IsLost );
 		StringAssert.Contains( Device.LostReport, "vkWaitSemaphores returned VK_ERROR_DEVICE_LOST" );
 

@@ -1,4 +1,3 @@
-using Sandbox.DataModel;
 using Sandbox.Services;
 using System;
 using System.Text.Json;
@@ -66,7 +65,7 @@ public partial class ProjectPublisher
 		var thumb = System.IO.File.Exists( thumbFile ) ? await System.IO.File.ReadAllBytesAsync( thumbFile ) : (await asset.RenderThumb())?.GetPng();
 		if ( thumb is not null )
 		{
-			await p.AddFile( thumb, $"/{p.TargetPackageIdent}/thumb.png" );
+			await p.AddFile( thumb, p.ThumbnailPath );
 		}
 
 		if ( IsWorkshopAsset( asset ) )
@@ -88,14 +87,6 @@ public partial class ProjectPublisher
 		if ( !CanPublish( project ) )
 			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
 
-		// library
-		if ( project.IsSourcePublish() )
-		{
-			var p = new ProjectPublisher( project );
-			await p.GenerateSourceManifest();
-			return p;
-		}
-
 		if ( project.ProjectSourceObject is Asset asset )
 		{
 			return await FromAsset( asset );
@@ -108,73 +99,6 @@ public partial class ProjectPublisher
 			p.WorkshopType = WorkshopTypeFor( project );
 			return p;
 		}
-	}
-
-	/// <summary>
-	/// Fetch a list of game settings to be added to the project's metadata
-	/// </summary>
-	/// <param name="assemblies"></param>
-	/// <returns></returns>
-	public List<GameSetting> GetGameSettings( CompilerOutput[] assemblies )
-	{
-		var library = EditorUtility.CreateTypeLibrary( assemblies );
-		var vars = library.GetMembersWithAttribute<ConVarAttribute>()
-			.Where( x => x.Attribute is not ConCmdAttribute && x.Attribute.Flags.HasFlag( ConVarFlags.GameSetting ) );
-
-		var list = new List<GameSetting>();
-
-		foreach ( var cvar in vars )
-		{
-			var e = new GameSetting( cvar.Attribute.Name, cvar.Member.Title, cvar.Member.Group );
-
-			if ( e.Min != 0f )
-			{
-				e.Min = cvar.Attribute.Min;
-			}
-
-			if ( e.Max != 0f )
-			{
-				e.Max = cvar.Attribute.Max;
-			}
-
-			// Ranged values (min, max, step size)
-			var clampAttribute = cvar.Member.Attributes.OfType<RangeAttribute>().FirstOrDefault();
-			if ( clampAttribute is not null )
-			{
-				e.Min = clampAttribute.Min;
-				e.Max = clampAttribute.Max;
-			}
-
-			var stepAttribute = cvar.Member.Attributes.OfType<StepAttribute>().FirstOrDefault();
-			if ( stepAttribute is not null )
-			{
-				e.Step = stepAttribute.Step;
-			}
-
-			// Default values
-			if ( cvar.Member.GetCustomAttribute<DefaultValueAttribute>() is { } defaultAttribute )
-			{
-				e.Default = defaultAttribute.Value.ToString();
-			}
-			else
-			{
-				e.Default = "0";
-			}
-
-			// Enum values (for dropdown properties)
-			if ( cvar.Member is PropertyDescription prop && prop.PropertyType.IsEnum )
-			{
-				e.Options = new();
-				foreach ( var entry in library.GetEnumDescription( prop.PropertyType ) )
-				{
-					e.Options.Add( new GameSetting.Option( entry.Name, entry.Icon ) );
-				}
-			}
-
-			list.Add( e );
-		}
-
-		return list;
 	}
 
 	ProjectPublisher( Project project )
@@ -200,14 +124,6 @@ public partial class ProjectPublisher
 	async Task GenerateAssetManifest( IProgress progress = null, CancellationToken cancel = default, bool previewOnly = false )
 	{
 		await Manifest.BuildFromAssets( Project, progress, cancel, previewOnly: previewOnly );
-	}
-
-	/// <summary>
-	/// Build a list of files to upload for this version. Return false if errors that would prevent the upload.
-	/// </summary>
-	async Task GenerateSourceManifest( IProgress progress = null, CancellationToken cancel = default )
-	{
-		await Manifest.BuildFromSource( Project, progress, cancel );
 	}
 
 	void FinishAddingFiles()
@@ -237,8 +153,6 @@ public partial class ProjectPublisher
 	{
 		Manifest.RequireUploadManifest();
 		ThrowIfWhitelistDisabled();
-
-		await TryWorkshopUpload();
 
 		if ( HasWorkshopUpload )
 		{
@@ -273,14 +187,11 @@ public partial class ProjectPublisher
 		}
 
 		//
-		// lowercase all relative paths if we're not a source project
+		// lowercase all relative paths
 		//
-		if ( !Project.IsSourcePublish() )
+		foreach ( var file in Manifest.Assets )
 		{
-			foreach ( var file in Manifest.Assets )
-			{
-				file.Name = file.Name.ToLowerInvariant();
-			}
+			file.Name = file.Name.ToLowerInvariant();
 		}
 
 		// Before the backend gets anything, so a problem with the workshop item shows up first
@@ -662,34 +573,6 @@ public partial class ProjectPublisher
 		if ( a.AbsolutePath.Contains( "/core/shaders/", StringComparison.OrdinalIgnoreCase ) ) return false;
 
 		return true;
-	}
-
-	/// <summary>
-	/// Try to upload this asset as a workshop file. We need to do this with some assets because we want
-	/// to publish them as paid steam inventory items - so they need to have a connection.
-	/// </summary>
-	async Task TryWorkshopUpload()
-	{
-		var asset = EditorUtility.GetAssetFromProject( Project );
-		if ( asset is null ) return;
-
-		// only clothing uploads to workshop for now
-		if ( !asset.TryLoadResource<Clothing>( out var clothing ) )
-			return;
-
-		await WorkshopUtils.UploadAsset( asset );
-
-		// look up the workshop id
-		if ( asset.MetaData.Get( "WorkshopId", 0UL ) is var id && id != 0 )
-		{
-			// Publish this info with the asset
-			SetMeta( "WorkshopId", id );
-
-			if ( WorkshopUtils.NeedsLegalAgreement() )
-			{
-				PromptLegalAgreement( id );
-			}
-		}
 	}
 
 	internal static void PromptLegalAgreement( ulong id )

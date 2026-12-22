@@ -30,6 +30,17 @@ internal static partial class ConVarSystem
 	internal static readonly Dictionary<string, Command> Members = new( StringComparer.OrdinalIgnoreCase );
 	internal static readonly Dictionary<string, CookieContainer> CookieContainers = new( StringComparer.OrdinalIgnoreCase );
 
+	/// <summary>
+	/// A saved convar's value before its assembly is added (<see cref="AddAssembly"/>): from the command line, else its
+	/// cookie in <paramref name="cookies"/>. Null if neither has one. Main thread.
+	/// </summary>
+	internal static string GetValueBeforeLoad( string name, string cookies )
+	{
+		var value = Utility.CommandLine.GetSwitch( "+" + name, null );
+		if ( value is not null ) return value.TrimQuoted();
+		return GetCookies( cookies ).TryGetString( $"convar.{name}", out var saved ) ? saved : null;
+	}
+
 	static CookieContainer GetCookies( string name )
 	{
 		if ( CookieContainers.TryGetValue( name, out var cookies ) ) return cookies;

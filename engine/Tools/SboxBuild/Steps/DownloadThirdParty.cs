@@ -13,34 +13,82 @@ namespace Facepunch.Steps;
 /// Downloads the <see cref="RemoteDeps"/> releases for the platform being built. Each one
 /// records the tag it came from, so only a changed version is fetched again.
 /// </summary>
-internal class DownloadThirdParty( bool force = false )
+/// <param name="dependencies">What to restore; every dependency when null.</param>
+internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependencies = null )
 {
 	private const string Repo = "Facepunch/sbox-thirdparty";
 	private const int MaxDownloadAttempts = 5;
 
-	internal ExitCode Run() => BuildDisplay.Run( "Restore third-party dependencies", Restore );
+	/// <summary>
+	/// Restores only <see cref="RemoteDeps.DotnetRuntime"/>: what a build that compiles or runs managed
+	/// code needs, where the rest is for the native build alone. <paramref name="withCompiler"/> adds its
+	/// <see cref="RemoteDeps.DotnetCrossgen2"/> where it has one, for a build that makes ReadyToRun images.
+	/// </summary>
+	internal static ExitCode RestoreRuntime( bool withCompiler = false ) => new DownloadThirdParty( dependencies: withCompiler
+		? [RemoteDeps.DotnetRuntime, RemoteDeps.DotnetCrossgen2]
+		: [RemoteDeps.DotnetRuntime] ).Run();
+
+	/// <summary>
+	/// Where <paramref name="dep"/> is installed.
+	/// </summary>
+	internal static string InstalledDir( RemoteDeps.Dep dep ) => Absolute( dep.Dir );
+
+	internal ExitCode Run() => BuildDisplay.Run( dependencies is null ? "Restore third-party dependencies" : $"Restore {string.Join( ", ", dependencies.Select( d => d.Key ) )}", Restore );
+
+	/// <summary>
+	/// src/, which dependency paths are relative to. Not <see cref="Paths.SrcDir"/>: a public
+	/// distribution has no src/, and restores the runtime all the same. SboxBuild runs from the
+	/// repository root.
+	/// </summary>
+	private static string SrcDir => Path.Combine( Directory.GetCurrentDirectory(), "src" );
+
+	private static string Absolute( string srcRelative ) => Path.GetFullPath( Path.Combine( SrcDir, srcRelative ) );
+
+	/// <summary>
+	/// Held while a restore checks and installs, so two in one checkout (a git hook and a build, an IDE and the command line)
+	/// take turns: the second finds what the first installed current. In game/bin, which every checkout has and git ignores.
+	/// </summary>
+	private static string LockPath => Path.Combine( Directory.GetCurrentDirectory(), "game", "bin", ".sbox-thirdparty.lock" );
 
 	private ExitCode Restore()
+	{
+		try
+		{
+			using var held = TreeInstall.Lock( LockPath, TimeSpan.FromMinutes( 15 ),
+				() => Log.Info( "Another restore of the third-party dependencies is running in this checkout; waiting for it to finish..." ) );
+			return RestoreLocked();
+		}
+		catch ( TimeoutException e )
+		{
+			Log.Error( $"{e.Message}: another restore of the third-party dependencies never finished. Stop it, or the process holding {LockPath}, and build again." );
+			return ExitCode.Failure;
+		}
+	}
+
+	private ExitCode RestoreLocked()
 	{
 		var platform = NativePlatform.Current.DirectoryName;
 		var skipped = 0;
 		var pending = new List<(RemoteDeps.Dep Dep, string TargetDir, string Marker, string Stamp)>();
 
-		var dependencies = RemoteDeps.All.Where( dep => dep.SupportsPlatform( platform ) ).ToArray();
-		BuildDisplay.Status( $"Checking {dependencies.Length} dependencies ({platform})" );
+		var selected = (dependencies ?? RemoteDeps.All).Where( dep => dep.SupportsPlatform( platform ) ).ToArray();
+		BuildDisplay.Status( $"Checking {selected.Length} dependencies ({platform})" );
 
-		foreach ( var dep in dependencies )
+		foreach ( var dep in selected )
 		{
-			var targetDir = Paths.Absolute( dep.Dir );
+			var targetDir = Absolute( dep.Dir );
 
 			// Per dependency, not per directory: several share game/bin. The platform is
-			// in the stamp because a dependency's headers can differ between platforms.
-			var marker = Path.Combine( targetDir, $".sbox-thirdparty-{dep.Name}" );
+			// in the stamp because a dependency's headers can differ between platforms. An
+			// exact tree's marker sits beside it, since the tree is all the release's.
+			var marker = dep.ExactTree is null
+				? Path.Combine( targetDir, $".sbox-thirdparty-{dep.Key}" )
+				: Path.Combine( Path.GetDirectoryName( targetDir ), $".sbox-thirdparty-{dep.Key}" );
 			var stamp = $"{dep.Tag} {platform} r{dep.Rebuild}";
 
 			if ( !force && IsCurrent( marker, stamp ) )
 			{
-				Log.Detail( $"{dep.Tag} ({platform}) is already current." );
+				Log.Detail( $"{dep.Label} ({platform}) is already current." );
 				skipped++;
 				continue;
 			}
@@ -61,7 +109,7 @@ internal class DownloadThirdParty( bool force = false )
 			BuildDisplay.Status( $"Downloading {pending.Count} dependencies ({platform})" );
 			Parallel.For( 0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
 			{
-				Log.Detail( $"Downloading {pending[i].Dep.Tag} ({platform})..." );
+				Log.Detail( $"Downloading {pending[i].Dep.Label} ({platform})..." );
 				fetched[i] = Prepare( httpClient, pending[i].Dep, platform );
 
 				var count = Interlocked.Increment( ref done );
@@ -74,9 +122,11 @@ internal class DownloadThirdParty( bool force = false )
 			for ( var i = 0; i < pending.Count; i++ )
 			{
 				var (dep, targetDir, marker, stamp) = pending[i];
-				BuildDisplay.Status( $"Installing {dep.Tag} ({platform})" );
+				BuildDisplay.Status( $"Installing {dep.Label} ({platform})" );
 				BuildDisplay.Progress( i, pending.Count, $"{i}/{pending.Count} installed" );
 
+				// An install that stops halfway must not leave the old marker vouching for it.
+				if ( File.Exists( marker ) ) File.Delete( marker );
 				var written = Install( dep, platform, targetDir, fetched[i].Extracted );
 				WriteMarker( marker, stamp, written );
 			}
@@ -125,17 +175,28 @@ internal class DownloadThirdParty( bool force = false )
 
 		return lines.Skip( 1 )
 			.Where( line => !string.IsNullOrWhiteSpace( line ) )
-			.All( line => File.Exists( Paths.Absolute( line.Trim() ) ) );
+			.All( line => File.Exists( Absolute( line.Trim() ) ) );
 	}
 
 	private static void WriteMarker( string marker, string stamp, List<string> written )
 	{
 		var manifest = written
-			.Select( Paths.ToSrcRelative )
+			.Select( f => Path.GetRelativePath( SrcDir, f ).Replace( '\\', '/' ) )
 			.Distinct( StringComparer.OrdinalIgnoreCase )
 			.Order( StringComparer.OrdinalIgnoreCase );
 
-		File.WriteAllLines( marker, manifest.Prepend( stamp ) );
+		// Beside it, then renamed over it once closed: a process killed while writing can't leave a marker whose stamp vouches
+		// for the part of the file list it got to
+		var temporary = $"{marker}.{Guid.NewGuid():N}.tmp";
+		try
+		{
+			File.WriteAllLines( temporary, manifest.Prepend( stamp ) );
+			File.Move( temporary, marker, overwrite: true );
+		}
+		finally
+		{
+			if ( File.Exists( temporary ) ) File.Delete( temporary );
+		}
 	}
 
 	/// <summary>A dependency downloaded and extracted into a temporary folder, ready to install.</summary>
@@ -146,7 +207,7 @@ internal class DownloadThirdParty( bool force = false )
 	{
 		// The packaging action archives Windows as .zip and everything else as .tar.gz.
 		var isZip = NativePlatform.Current.IsWindows;
-		var asset = $"{dep.Name}-{dep.Version}-{platform}.{(isZip ? "zip" : "tar.gz")}";
+		var asset = $"{dep.Name}-{dep.Version}-{platform}{(dep.AssetSuffix is null ? "" : $"-{dep.AssetSuffix}")}.{(isZip ? "zip" : "tar.gz")}";
 
 		// releases/download is served by the CDN: no API call, so nothing counts against the
 		// rate limit, and the URL needs no lookup. The API asset id is the fallback, for a
@@ -154,7 +215,7 @@ internal class DownloadThirdParty( bool force = false )
 		var cdnUrl = $"https://github.com/{Repo}/releases/download/{dep.Tag}/{asset}";
 
 		// If OSX, then use this
-		var temp = NativePlatform.Current.IsOsx ? Paths.Absolute( "obj" ) : Path.GetTempPath();
+		var temp = NativePlatform.Current.IsOsx ? Absolute( "obj" ) : Path.GetTempPath();
 		var tempRoot = Path.Combine( temp, $"sbox-thirdparty-{Guid.NewGuid():N}" );
 		var archive = Path.Combine( tempRoot, asset );
 		var extracted = Path.Combine( tempRoot, "extracted" );
@@ -205,6 +266,22 @@ internal class DownloadThirdParty( bool force = false )
 	{
 		var written = new List<string>();
 
+		if ( dep.ExactTree is not null )
+		{
+			var tree = Path.Combine( extracted, dep.ExactTree );
+			if ( !Directory.Exists( tree ) )
+				throw new InvalidDataException( $"{dep.Tag} ({platform}) has no {dep.ExactTree}/ at its top level." );
+
+			// All of it, root files and file modes included, and nothing of the release before. What the Linux launchers need
+			// from it besides the release goes in with it, so a restore alone leaves a runtime they start on.
+			Action<string, List<string>> complete = dep == RemoteDeps.DotnetRuntime && OperatingSystem.IsLinux() ? AddLinuxIcu : null;
+			written.AddRange( TreeInstall.Install( tree, targetDir, complete,
+				error => new IOException( $"{dep.Tag} can't replace {targetDir}, which is in use: close the editor, the game and anything else " +
+					$"running from game/, then build again. The release there before is unchanged. ({error.Message})", error ),
+				Log.Warning ) );
+			return written;
+		}
+
 		// Clear the previous release first, or files it had and this one does not will
 		// survive.
 		foreach ( var stale in new[]
@@ -228,7 +305,7 @@ internal class DownloadThirdParty( bool force = false )
 			if ( name.Equals( dep.RuntimeTree, StringComparison.OrdinalIgnoreCase ) )
 			{
 				foreach ( var runtimeDir in dep.RuntimeDir )
-					CopyDirectory( directory, Path.Combine( Paths.Absolute( runtimeDir ), platform ), written );
+					TreeInstall.CopyDirectory( directory, Path.Combine( Absolute( runtimeDir ), platform ), written );
 
 				continue;
 			}
@@ -246,18 +323,62 @@ internal class DownloadThirdParty( bool force = false )
 			if ( isPlatformSpecific && dep.RuntimeTree is null )
 			{
 				var runtimeDirs = dep.RuntimeDir
-					.Select( d => Path.Combine( Paths.Absolute( d ), platform ) )
+					.Select( d => Path.Combine( Absolute( d ), platform ) )
 					.ToArray();
 
-				CopyDirectory( directory, destination, written,
+				TreeInstall.CopyDirectory( directory, destination, written,
 					f => IsRuntimeBinary( f, dep.RuntimeExecutables ), runtimeDirs );
 				continue;
 			}
 
-			CopyDirectory( directory, destination, written );
+			TreeInstall.CopyDirectory( directory, destination, written );
 		}
 
 		return written;
+	}
+
+	/// <summary>
+	/// Adds app-local ICU, which SboxBuild carries (SboxBuild.csproj), to every shared framework of the Linux .NET runtime in
+	/// <paramref name="dotnetRoot"/>, and the files it placed to <paramref name="written"/>. The runtime release has no ICU and
+	/// the Steam runtime needn't either; CoreLib finds it among its native search directories, the shared framework's included.
+	/// Every framework version gets it, since a runtime copied over by hand can leave more than one. A library already there at
+	/// its length is left alone; one missing or of another length is copied in under a temporary name and renamed over it, so a
+	/// process that has the old one mapped keeps it and an interrupted copy leaves no short library behind.
+	/// </summary>
+	internal static void AddLinuxIcu( string dotnetRoot, List<string> written )
+	{
+		var framework = Path.Combine( dotnetRoot, "shared", "Microsoft.NETCore.App" );
+		var versions = Directory.Exists( framework ) ? Directory.GetDirectories( framework ) : [];
+		if ( versions.Length == 0 )
+			throw new InvalidDataException( $"No Microsoft.NETCore.App under {framework}: restore the runtime with download-thirdparty." );
+
+		foreach ( var version in versions ) CopyLinuxIcu( version, written );
+	}
+
+	/// <summary>Stages the same ICU for CoreCLR and the NativeAOT launcher.</summary>
+	internal static void CopyLinuxIcu( string destination, List<string> written )
+	{
+		Directory.CreateDirectory( destination );
+		var icuSource = Path.Combine( AppContext.BaseDirectory, "icu", "linux-x64" );
+		foreach ( var library in new[] { "libicudata", "libicuuc", "libicui18n" } )
+		{
+			if ( !Directory.Exists( icuSource ) || Directory.GetFiles( icuSource, $"{library}.so.*" ).Length == 0 )
+				throw new InvalidDataException( $"Missing bundled ICU library {library} in {icuSource}. Restore and rebuild SboxBuild." );
+		}
+
+		foreach ( var file in Directory.GetFiles( icuSource ) )
+		{
+			var target = Path.Combine( destination, Path.GetFileName( file ) );
+			written.Add( target );
+
+			var existing = new FileInfo( target );
+			if ( existing.Exists && existing.Length == new FileInfo( file ).Length )
+				continue;
+
+			var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
+			File.Copy( file, temporary );
+			File.Move( temporary, target, overwrite: true );
+		}
 	}
 
 	private static string ResolveAssetUrl( HttpClient httpClient, string tag, string asset )
@@ -414,44 +535,6 @@ internal class DownloadThirdParty( bool force = false )
 
 		// Shared objects carry their version after the suffix, as in libfoo.so.1.4.3.
 		return name.Contains( ".so", StringComparison.OrdinalIgnoreCase );
-	}
-
-	/// <summary>
-	/// Copies <paramref name="source"/> to <paramref name="destination"/>, diverting the
-	/// files matching <paramref name="divert"/> to <paramref name="divertTo"/> instead.
-	/// </summary>
-	private static void CopyDirectory( string source, string destination, List<string> written,
-		Func<string, bool> divert = null, string[] divertTo = null )
-	{
-		if ( !Directory.Exists( source ) )
-			return;
-
-		Directory.CreateDirectory( destination );
-
-		var now = DateTime.UtcNow;
-
-		foreach ( var file in Directory.EnumerateFiles( source, "*", SearchOption.AllDirectories ) )
-		{
-			var relative = Path.GetRelativePath( source, file );
-			List<string> targets = [Path.Combine( destination, relative )];
-
-			// Runtime binaries are placed where a loader will look, beside the executable and
-			// so flattened, while still staying here: on posix the shared object is also the
-			// link input, and Windows only avoids that because it links an import library.
-			if ( divert is not null && divert( file ) )
-				targets.AddRange( divertTo.Select( d => Path.Combine( d, Path.GetFileName( file ) ) ) );
-
-			foreach ( var target in targets )
-			{
-				Directory.CreateDirectory( Path.GetDirectoryName( target ) );
-				File.Copy( file, target, overwrite: true );
-
-				// Archives carry the timestamps from when CI built them, older than what is
-				// already in game/bin, so MSBuild would skip relinking after a version bump.
-				File.SetLastWriteTimeUtc( target, now );
-				written.Add( target );
-			}
-		}
 	}
 
 	private static HttpClient CreateHttpClient()

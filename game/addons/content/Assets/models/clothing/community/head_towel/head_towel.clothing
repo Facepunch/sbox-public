@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Head Towel",
+  "Subtitle": "Towel",
+  "Category": "Hat",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/head_towel/head_towel_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/head_towel/head_towel_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "HeadTop",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 212166,
+  "Icon": {
+    "Path": "models/clothing/community/head_towel/head_towel.clothing.vtex",
+    "Mode": "Eyes",
+    "PositionOffset": "-11.560009,0.330000013,4.62000179"
+  },
+  "__references": [],
+  "__version": 0
+}

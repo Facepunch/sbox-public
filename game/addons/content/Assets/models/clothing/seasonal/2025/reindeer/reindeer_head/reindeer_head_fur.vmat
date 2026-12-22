@@ -1,0 +1,43 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/fur.shader"
+
+	AO "models/clothing/seasonal/2025/reindeer/reindeer_head/textures/reindeer_head_ao.png"
+	BaseColor "models/clothing/seasonal/2025/reindeer/reindeer_head/textures/reindeer_head_color.png"
+	FurNoise "models/clothing/shared/textures/fur_noise.png"
+	Metalness "[0.000000 0.000000 0.000000 1.000000]"
+	Normal "models/clothing/seasonal/2025/reindeer/reindeer_head/textures/reindeer_head_normal.png"
+	Roughness "models/clothing/seasonal/2025/reindeer/reindeer_head/textures/reindeer_head_rough.png"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Fur ----
+	g_flMinClipFudge "0.211"
+	g_flNoiseAlbedoMultiply "0.330"
+	g_flNoiseTiling "1.901"
+
+	//---- Material ----
+	g_flAOAmount "1.000"
+	g_flNoiseAOAmount "1.000"
+
+	//---- Rim Lighting ----
+	g_bUseGeometryNormals "1"
+	g_flRimFudge "0.337"
+	g_flRimPower "3.960"
+	g_vRimColour "[0.094118 0.019608 0.007843 1.000000]"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.084"
+	g_flAntiAliasedEdgeStrength "0.591"
+
+	//---- Vertex Colors ----
+	g_bSrgbToLinearColorSpace "0"
+
+	//---- Wind Displacement ----
+	g_flWind "0.020"
+	g_flWindFreq "100.000"
+	g_flWindNoise "0.660"
+}

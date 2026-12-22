@@ -26,22 +26,22 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( list is not null ) return false;
 		if ( source.w != destination.w || source.h != destination.h || source.w <= 0 || source.h <= 0 ) return false;
 
-		var handle = TextureOf( texture );
+		var (handle, viewLayout) = ReadSourceOf( texture );
 		var info = gpu.InfoOf( handle );
 		if ( mip < 0 ) return false;
 
-		var pixel = NativeEngine.ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+		var pixel = TextureDataSize.GetBytes( 1, 1, 1, 1, format );
 		if ( pixel <= 0 ) return false;
 		stride = stride > 0 ? stride : destination.w * pixel;
 
 		// Streamed images can start at a coarser mip. Read missing detail from the file or, if unavailable, upscale the
 		// finest resident mip.
-		var missing = MipsShort( texture.Width, info.Width );
+		var missing = MipsShort( Math.Max( texture.Width, texture.Height ), Math.Max( info.Width, info.Height ) );
 		if ( mip < missing )
 		{
 			if ( info.Dimension != TextureDimension.Texture2D || info.Samples > 1 || slice < 0 || slice >= ArrayLayersOf( info ) ) return false;
 			return ReadStreamedFromFile( texture, source, slice, mip, destination, data, format, pixel, stride )
-				|| ReadScaledUp( handle, info, source, slice, mip - missing, destination, data, format, pixel, stride );
+				|| ReadScaledUp( handle, info, source, slice, Math.Max( texture.Width >> mip, 1 ), Math.Max( texture.Height >> mip, 1 ), destination, data, format, pixel, stride );
 		}
 
 		mip -= missing;
@@ -60,7 +60,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var readback = AcquirePixelReadback( size, out var kept );
 		try
 		{
-			var bytes = ReadTextureToBuffer( handle, readback, mip, volume ? 0 : slice )
+			var bytes = ReadTextureToBuffer( handle, readback, mip, volume ? 0 : slice, viewLayout )
 				.Slice( (int)(volume ? sliceBytes * slice : 0), (int)sliceBytes );
 			return CopyPixels( bytes, read.Format, info.Format.IsCompressed(), width, height, source, destination, data, format, pixel, stride );
 		}
@@ -87,7 +87,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( list is not null ) return false;
 		if ( source.Width != destination.Width || source.Height != destination.Height ) return false;
 
-		var pixel = NativeEngine.ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+		var pixel = TextureDataSize.GetBytes( 1, 1, 1, 1, format );
 		var slices = Math.Max( info.Depth >> mip, 1 );
 		int width = Math.Max( info.Width >> mip, 1 ), height = Math.Max( info.Height >> mip, 1 );
 		if ( pixel <= 0 || mip < 0 || mip >= info.Mips || ReadFormatOf( info.Format ) is not { } read ) return false;
@@ -124,19 +124,19 @@ internal sealed partial class BorealisVulkanRenderBackend
 	internal static int MipsShort( int textureWidth, int imageWidth )
 	{
 		var shift = 0;
-		while ( shift < 16 && Math.Max( imageWidth << shift, 1 ) < textureWidth ) shift++;
+		while ( shift < 16 && Math.Max( textureWidth >> shift, 1 ) > imageWidth ) shift++;
 		return shift;
 	}
 
 	/// <summary>Reads a missing mip from the compiled texture if the file contains it.</summary>
 	unsafe bool ReadStreamedFromFile( Texture texture, NativeRect source, int slice, int mip, NativeRect destination, IntPtr data, ImageFormat format, int pixel, int stride )
 	{
-		if ( MaterialTextureOf( texture )?.Stream is not { Path: { } path } ) return false;
+		if ( MaterialTextureOf( texture )?.Stream is not { } stream ) return false;
 
 		Borealis.Source2.Materials.TextureFile file = null;
 		try
 		{
-			file = Borealis.Backend.TextureStreamer.ReadMips( files, path, mip );
+			file = stream.ReadMip( mip );
 			if ( file is null || mip >= file.Mips || mip < file.TopMip || slice >= file.Slices ) return false;
 			if ( ImageFormatOf( file.Format ) is not { } stored ) return false;
 
@@ -144,7 +144,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 			var sliceBytes = file.Format.RowPitch( width ) * file.Format.Rows( height );
 			return CopyPixels( file.Mip( mip ).Slice( sliceBytes * slice, sliceBytes ), stored, file.Format.IsCompressed(), width, height, source, destination, data, format, pixel, stride );
 		}
-		catch ( Exception e ) when ( e is System.IO.IOException or System.IO.InvalidDataException )
+		catch ( Exception e ) when ( e is System.IO.IOException or System.IO.InvalidDataException or ObjectDisposedException )
 		{
 			return false;
 		}
@@ -155,13 +155,13 @@ internal sealed partial class BorealisVulkanRenderBackend
 	}
 
 	/// <summary>
-	/// Samples the finest resident mip with nearest filtering when the requested mip is finer by <c>-below</c> levels.
+	/// Samples the finest resident mip at the requested level's logical dimensions, including odd edges.
 	/// </summary>
-	unsafe bool ReadScaledUp( TextureHandle handle, in TextureInfo info, NativeRect source, int slice, int below, NativeRect destination, IntPtr data, ImageFormat format, int pixel, int stride )
+	unsafe bool ReadScaledUp( TextureHandle handle, in TextureInfo info, NativeRect source, int slice, int width, int height, NativeRect destination, IntPtr data, ImageFormat format, int pixel, int stride )
 	{
 		if ( ReadFormatOf( info.Format ) is not { } read || ReadbackBytes( info ) is not { } size ) return false;
 
-		var shift = -below;
+		if ( source.x < 0 || source.y < 0 || source.x + source.w > width || source.y + source.h > height ) return false;
 		var finest = new NativeRect { x = 0, y = 0, w = info.Width, h = info.Height };
 		var bytes = info.Width * info.Height * pixel;
 		var whole = System.Buffers.ArrayPool<byte>.Shared.Rent( bytes );
@@ -173,15 +173,12 @@ internal sealed partial class BorealisVulkanRenderBackend
 				if ( !CopyPixels( ReadTextureToBuffer( handle, readback, 0, slice ).Slice( 0, size ), read.Format, info.Format.IsCompressed(), info.Width, info.Height, finest, finest, (IntPtr)into, format, pixel, info.Width * pixel ) ) return false;
 			}
 
-			int width = info.Width << shift, height = info.Height << shift;
-			if ( source.x < 0 || source.y < 0 || source.x + source.w > width || source.y + source.h > height ) return false;
-
 			for ( int y = 0; y < source.h; y++ )
 			{
 				var row = new Span<byte>( (byte*)data + (long)(destination.y + y) * stride + (long)destination.x * pixel, source.w * pixel );
-				var from = ((source.y + y) >> shift) * info.Width;
+				var from = ((source.y + y) * info.Height / height) * info.Width;
 				for ( int x = 0; x < source.w; x++ )
-					whole.AsSpan( (from + ((source.x + x) >> shift)) * pixel, pixel ).CopyTo( row.Slice( x * pixel, pixel ) );
+					whole.AsSpan( (from + (source.x + x) * info.Width / width) * pixel, pixel ).CopyTo( row.Slice( x * pixel, pixel ) );
 			}
 
 			return true;
@@ -210,12 +207,23 @@ internal sealed partial class BorealisVulkanRenderBackend
 		return pixelReadback;
 	}
 
-	Span<byte> ReadTextureToBuffer( TextureHandle handle, BufferHandle readback, int mip = 0, int layer = 0 )
+	/// <summary>
+	/// Copies a mip and layer of <paramref name="handle"/> into <paramref name="readback"/> and waits for it. A texture a view
+	/// drew (<paramref name="viewLayout"/>) is left in that view's layout, where Borealis's frames expect it.
+	/// </summary>
+	Span<byte> ReadTextureToBuffer( TextureHandle handle, BufferHandle readback, int mip = 0, int layer = 0, ImageLayout? viewLayout = null )
 	{
+		// The streamer copies resident levels independently of this graphics context.
+		// Leave the image in the layout it expects, even after a CPU readback.
+		if ( streamedImages.TryGetValue( handle, out var streamed ) ) viewLayout ??= streamed.Layout;
 		SubmitUploads();
 		var copy = gpu.BeginCommandList( QueueType.Graphics, "Readback" );
 		context.Begin( copy );
+		if ( viewLayout is { } layout ) context.Track( handle, layout );
+		// The window can present its last frame again immediately after a screenshot.
+		var restore = context.LayoutOf( handle );
 		context.CopyToBuffer( handle, readback, mip, layer );
+		if ( restore != ImageLayout.Undefined ) context.PrepareNative( handle, restore, false );
 		context.Finish();
 		using ( Sandbox.Rendering.RenderSync.Readback( "Texture.GetPixels" ) ) gpu.Wait( gpu.Submit( copy ) );
 		return gpu.Map( readback );
@@ -273,7 +281,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// Returns false if the texture exceeds what a single readback buffer can hold. Optional <paramref name="onDrop"/> runs
 	/// if the backend is disposed before the readback completes.
 	/// </summary>
-	internal bool ReadTextureAsync( Texture texture, AsyncGPUReadback.BufferReadDelegate callback, Action onDrop = null )
+	internal bool ReadTextureAsync( Texture texture, BufferReadCallback callback, Action onDrop = null )
 	{
 		_ = Recording;
 		var handle = TextureOf( texture );

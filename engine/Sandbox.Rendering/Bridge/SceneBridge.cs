@@ -1,5 +1,6 @@
 using NativeEngine;
 using Sandbox.Rendering;
+using System.Runtime.CompilerServices;
 
 namespace Sandbox.Rendering.Bridge;
 
@@ -16,6 +17,9 @@ internal sealed partial class SceneBridge : ISceneRenderer
 	/// </summary>
 	readonly Dictionary<SceneWorld, WorldRender> renders = new();
 	readonly Dictionary<ViewKey, ViewStates> views = new();
+
+	// A low-rate feed may render again after its first view expired. Remember the destination without keeping it alive.
+	readonly ConditionalWeakTable<object, object> copiedDestinations = new();
 
 	/// <summary>
 	/// A camera's view: the camera, and the <see cref="ViewSetup.ViewHash"/> it was rendered with, as native keys a view's history
@@ -79,6 +83,9 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		WeakReference<object> destination;
 		WeakReference<Texture> captureDepth;
 
+		// A copied image lives independently of this view. A second render to it keeps the view's history warm.
+		public bool SingleUseCopy;
+
 		public object Destination => destination is not null && destination.TryGetTarget( out var owner ) ? owner : null;
 		public Texture CaptureDepth => captureDepth is not null && captureDepth.TryGetTarget( out var depth ) ? depth : null;
 
@@ -91,7 +98,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		}
 
 		public bool Available( ulong frame ) => LastFrame != frame && !Rendering && !System.IsUnfinished;
-		public bool CanFree( ulong frame ) => Freeable( Rendering || System.IsUnfinished, IsOrphaned, DestinationGone, frame, LastFrame, LastTicks );
+		public bool CanFree( ulong frame ) => Freeable( Rendering || System.IsUnfinished, IsOrphaned, DestinationGone, frame, LastFrame, LastTicks, SingleUseCopy );
 
 		/// <summary>
 		/// Whether it rendered into a destination that has since been collected or disposed (a resized panel's old texture, a
@@ -566,13 +573,22 @@ internal sealed partial class SceneBridge : ISceneRenderer
 
 	CameraState StateFor( SceneCamera camera, int hash ) => StatesFor( camera, hash ).Main ??= new( camera );
 
+	// Give alternating views a chance to render again without keeping a renderer per thumbnail for the full idle period.
+	const ulong SingleUseCopyFrames = 4;
+
 	/// <summary>
-	/// Whether a view's targets can be released: none while it records or a child of it is unfinished; one whose camera went,
-	/// one idle past <see cref="CaptureIdlePolicy"/>, or one whose destination went (<see cref="Gone"/>) and that didn't render
-	/// in this frame or the last, whose drawing may still read it. A last frame after this one (another thread's) isn't past.
+	/// Release idle views early for a first copy or a destination that's gone. Never release a view while recording or
+	/// with a child unfinished. The previous frame may still read its targets, and another thread's frame may be ahead.
 	/// </summary>
-	internal static bool Freeable( bool busy, bool orphaned, bool destinationGone, ulong frame, ulong lastFrame, long lastTicks )
-		=> !busy && (orphaned || destinationGone && frame > lastFrame && frame - lastFrame > 1 || CaptureIdlePolicy.Expired( frame, lastFrame, lastTicks ));
+	internal static bool Freeable( bool busy, bool orphaned, bool destinationGone, ulong frame, ulong lastFrame, long lastTicks, bool singleUseCopy = false )
+	{
+		if ( busy ) return false;
+		if ( orphaned ) return true;
+		if ( frame <= lastFrame ) return false;
+		if ( destinationGone && frame - lastFrame > 1 ) return true;
+		if ( singleUseCopy && frame - lastFrame > SingleUseCopyFrames ) return true;
+		return CaptureIdlePolicy.Expired( frame, lastFrame, lastTicks );
+	}
 
 	/// <summary>
 	/// Whether what a view rendered into is gone, collected or disposed: its colour destination, and the depth target it
@@ -596,7 +612,12 @@ internal sealed partial class SceneBridge : ISceneRenderer
 			if ( !state.Available( frame ) ) continue;
 			var old = state.Destination;
 			var oldDepth = state.CaptureDepth;
-			if ( ReferenceEquals( old, destination ) && ReferenceEquals( oldDepth, depth ) ) return state;
+			if ( ReferenceEquals( old, destination ) && ReferenceEquals( oldDepth, depth ) )
+			{
+				state.SingleUseCopy = false;
+				return state;
+			}
+
 			if ( directCapture && reusable is null && CanReplace( old, destination ) && CanReplace( oldDepth, depth ) )
 				reusable = state;
 			else if ( !directCapture && reusable is null && state.DestinationGone )
@@ -615,6 +636,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		}
 
 		reusable.SetDestinations( destination, depth );
+		reusable.SingleUseCopy = !directCapture && destination is Texture or Bitmap && copiedDestinations.TryAdd( destination, null );
 		return reusable;
 
 		static bool CanReplace( object old, object next )
@@ -937,6 +959,10 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		view.ClipPlane = setup.ProjectionMatrix is null ? null : setup.ClipPlane;
 		view.ClipSpaceBounds = setup.ClipSpaceBounds ?? RenderView.FullClipSpace;
 
+		// Build this at the target's aspect ratio, including off-centre captures. Explicit view overrides win.
+		if ( camera.InfiniteFarPlane && !view.Orthographic && view.Projection is null && setup.ZFar is null )
+			view.Projection = Matrix.CreateProjection( view.ZNear, float.PositiveInfinity, view.FieldOfView, aspect, view.ClipSpaceBounds );
+
 		// The view's own ambient light, from the world's and the camera's, as CameraRenderer.Configure works it out: the world's
 		// lighting is shared by every view of it
 		var ambient = camera.AmbientLightColor;
@@ -1042,11 +1068,11 @@ internal sealed partial class SceneBridge : ISceneRenderer
 	bool RenderTexture( SceneCamera camera, Texture target, Texture depthTarget, Vector2? size, in ViewSetup setup, out ViewData viewData )
 	{
 		viewData = default;
-		if ( target is null || !target.IsValid || !camera.World.IsValid() || Gpu is not { } gpu ) return false;
+		if ( !target.IsValid() || !camera.World.IsValid() || Gpu is not { } gpu ) return false;
 		if ( depthTarget is not null && !depthTarget.IsValid ) return false;
 
 		if ( !Graphics.IsActive && depthTarget is null )
-			return RenderIntoTexture( gpu, camera, target, size ?? target.Size, setup, out viewData );
+			return RenderIntoTexture( gpu, camera, target, size ?? target.Size, setup, out viewData, setup.CaptureOwner );
 
 		if ( !Graphics.IsActive || rendering is not null )
 			return RenderAliasedCapture( camera, setup, target, depthTarget, out viewData );

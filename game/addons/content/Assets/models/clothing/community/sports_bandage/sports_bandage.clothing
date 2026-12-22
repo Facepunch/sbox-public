@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Sports Bandage",
+  "Subtitle": null,
+  "Category": "Gloves",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/sports_bandage/sports_bandage_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/sports_bandage/sports_bandage_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftHand, RightHand",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 949994,
+  "Icon": {
+    "Path": "models/clothing/community/sports_bandage/sports_bandage.clothing.vtex",
+    "Mode": "Hand",
+    "PositionOffset": "67.20998,0,0.6200004"
+  },
+  "__references": [],
+  "__version": 0
+}

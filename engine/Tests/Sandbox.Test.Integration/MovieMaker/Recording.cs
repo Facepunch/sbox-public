@@ -1050,8 +1050,8 @@ public sealed class RecorderTest : SceneTestBase
 		renderer.Model = Model.Load( "models/citizen_human/human.vmdl" );
 		renderer.CreateBoneObjects = true;
 
-		var procedural = renderer.GetBoneObject( "hand_R" );
-		var animated = renderer.GetBoneObject( "hand_L" );
+		var procedural = renderer.GetBoneObject( (StringToken)"hand_R" );
+		var animated = renderer.GetBoneObject( (StringToken)"hand_L" );
 
 		Assert.IsNotNull( procedural );
 		Assert.IsNotNull( animated );

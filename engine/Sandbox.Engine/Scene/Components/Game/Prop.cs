@@ -443,17 +443,13 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 			return;
 		}
 
-		if ( IsFlammable && !IsOnFire && ShouldDamageIgnite( damage ) )
+		var ignite = IsFlammable && !IsOnFire && ShouldDamageIgnite( damage );
+		if ( ignite )
 		{
 			// when first ignited, randomize the health a bit, so eventual breaks and explosions
 			// don't happen in complete unison
-			if ( Model?.Data is not null )
-			{
-				Health = Model.Data.Health * Random.Shared.Float( 0.8f, 1.2f );
-			}
-
-			Ignite();
-			return;
+			Health *= Random.Shared.Float( 0.8f, 1.2f );
+			IsOnFire = true;
 		}
 
 		OnPropTakeDamage?.Invoke( damage );
@@ -465,6 +461,15 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		{
 			Kill( damage );
 			Health = 0;
+		}
+		else if ( ignite )
+		{
+			// Other damage in this batch can still break the prop. Only attach and replicate fire
+			// for survivors, while making the burning state available immediately to break callbacks.
+			using ( CallbackBatch.Batch() )
+			{
+				CallbackBatch.Add( CommonCallback.Dirty, CreateFire, this, nameof( CreateFire ) );
+			}
 		}
 	}
 
@@ -485,17 +490,39 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		if ( IsOnFire ) return;
 
 		IsOnFire = true;
+		CreateFire();
+	}
 
-		var firePrefab = Game.Resources.Get<PrefabFile>( "/prefabs/engine/ignite.prefab" );
+	private void CreateFire()
+	{
+		if ( !IsValid || GameObject.IsDestroyed || !IsOnFire || IsProxy ) return;
+
+		const string fullFire = "/prefabs/engine/ignite.prefab";
+		var firePrefab = Game.Resources.Get<PrefabFile>( fullFire );
 		if ( firePrefab == null )
 		{
-			Log.Warning( "Can't find /prefabs/engine/ignite.prefab" );
+			Log.Warning( $"Can't find {fullFire}" );
 			return;
 		}
 
-		// Spawn it, and send it to children on the network
-		var fire = GameObject.Clone( firePrefab, new CloneConfig { Parent = GameObject, Transform = global::Transform.Zero, StartEnabled = true } );
+		var localGib = this is Gib && GameObject.HasFlagOrParent( GameObjectFlags.NotNetworked );
+		var fire = GameObject.Clone( firePrefab, new CloneConfig { Parent = GameObject, Transform = global::Transform.Zero, StartEnabled = !localGib } );
 		if ( !fire.IsValid() ) return;
+
+		// Local fragments keep flames and smoke. Skip the extra effects before they start.
+		if ( localGib )
+		{
+			foreach ( var child in fire.Children )
+			{
+				if ( child.Tags.Has( "prop_only" ) )
+					child.Enabled = false;
+			}
+
+			if ( fire.GetComponentInChildren<ParticleLightRenderer>( includeDisabled: true ) is { } light )
+				light.Enabled = false;
+
+			fire.Enabled = true;
+		}
 
 		fire.RunEvent<ParticleModelEmitter>( x => x.Target = GameObject );
 
@@ -546,6 +573,25 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 		CreateScorchDecal();
 
+		// The built-in effect has its own lifetime. A late joiner must not replay an old blast.
+		var transform = WorldTransform.WithScale( 1 );
+		var broadcast = Networking.IsHost && Network.Active;
+		if ( broadcast )
+			BroadcastExplosion( transform, radius, damage, force, LastAttacker, GameObject );
+
+		// A recipient filter must never suppress the authoritative blast.
+		SpawnExplosion( transform, radius, damage, force, LastAttacker, GameObject, !broadcast );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Reliable )]
+	private static void BroadcastExplosion( Transform transform, float radius, float damage, float force, GameObject attacker, GameObject source )
+	{
+		if ( Networking.IsHost ) return;
+		SpawnExplosion( transform, radius, damage, force, attacker, source, false );
+	}
+
+	private static void SpawnExplosion( Transform transform, float radius, float damage, float force, GameObject attacker, GameObject source, bool networkSpawn )
+	{
 		var explosionPrefab = Game.Resources.Get<PrefabFile>( "/prefabs/engine/explosion_med.prefab" );
 		if ( explosionPrefab == null )
 		{
@@ -553,8 +599,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 			return;
 		}
 
-		// Spawn it, and send it to children on the network
-		var go = GameObject.Clone( explosionPrefab, new CloneConfig { Transform = WorldTransform.WithScale( 1 ), StartEnabled = false } );
+		var go = GameObject.Clone( explosionPrefab, new CloneConfig { Transform = transform, StartEnabled = false } );
 		if ( !go.IsValid() ) return;
 
 		// set up the damage appropriately
@@ -563,14 +608,15 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 			x.Radius = radius;
 			x.PhysicsForceScale = force;
 			x.DamageAmount = damage;
-			x.Attacker = LastAttacker;
-			x.Weapon = GameObject;
+			x.Attacker = attacker;
+			x.Weapon = source;
 			x.DamageTags?.Add( "explosion" );
 
 		}, FindMode.EverythingInSelfAndDescendants );
 
+		if ( !networkSpawn ) go.Flags |= GameObjectFlags.NotNetworked;
 		go.Enabled = true;
-		go.NetworkSpawn( true, null );
+		if ( networkSpawn ) go.NetworkSpawn( true, null );
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
@@ -638,6 +684,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		if ( Model is null )
 			return gibs;
 
+		// A client-only fragment can break again. Each peer owns its copy, including the pieces it makes.
+		var localSource = this is Gib && GameObject.HasFlagOrParent( GameObjectFlags.NotNetworked );
 		var spawnServerGibs = Networking.IsHost;
 		var spawnClientGibs = !Application.IsDedicatedServer;
 
@@ -663,8 +711,9 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 					continue;
 
 				// Skip gibs we shouldn't spawn
-				if ( !spawnServerGibs && !breakModel.IsClientOnly ) continue;
-				if ( !spawnClientGibs && breakModel.IsClientOnly ) continue;
+				var clientOnly = localSource || breakModel.IsClientOnly;
+				if ( !spawnServerGibs && !clientOnly ) continue;
+				if ( !spawnClientGibs && clientOnly ) continue;
 
 				var gib = new GameObject( false, $"{GameObject.Name} (gib)" );
 
@@ -682,6 +731,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 					gib.Tags.Add( tag );
 				}
 
+				gib.Tags.Add( "debris" );
+
 				var c = gib.Components.Create<Gib>( false );
 				c.InheritedMaterialOverride = materialOverride;
 				c.InheritedSurface = surface;
@@ -693,9 +744,9 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 				gibs.Add( c );
 
-				if ( breakModel.IsClientOnly )
+				if ( clientOnly )
 				{
-					gib.Tags.Add( "debris", "clientside" ); // no physics interactions
+					gib.Tags.Add( "clientside" );
 					gib.Flags |= GameObjectFlags.NotNetworked; // every peer makes its own, keep them out of snapshots
 				}
 				else if ( Networking.IsHost )

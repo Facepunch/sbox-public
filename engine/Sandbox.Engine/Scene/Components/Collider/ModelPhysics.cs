@@ -186,7 +186,7 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	{
 		if ( !_onEnabled ) return;
 		if ( !Active ) return;
-		if ( IsProxy ) return;
+		if ( IsProxy && !LocalParts ) return;
 		if ( GameObject.IsDeserializing ) return;
 
 		DestroyPhysics();
@@ -196,20 +196,15 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	/// <summary>
 	/// Apply body transforms to renderer bones.
 	/// </summary>
-	private void PositionRendererBonesFromPhysics()
+	internal void PositionRendererBonesFromPhysics()
 	{
-		var rootBody = GetComponentInChildren<Rigidbody>( true, true );
-
-		if ( Scene.IsEditor )
+		if ( Scene.IsEditor || !IgnoreRoot )
 		{
-			if ( rootBody.IsValid() && rootBody.PhysicsBody.MotionEnabled )
+			var rootBody = GetComponentInChildren<Rigidbody>( true, true );
+			if ( rootBody.IsValid() && (Scene.IsEditor ? rootBody.PhysicsBody.MotionEnabled : rootBody.MotionEnabled) )
 			{
 				WorldTransform = rootBody.WorldTransform;
 			}
-		}
-		else if ( !IgnoreRoot && rootBody.IsValid() && rootBody.MotionEnabled )
-		{
-			WorldTransform = rootBody.WorldTransform;
 		}
 
 		if ( !Renderer.IsValid() )
@@ -434,6 +429,14 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	protected override void OnEnabled()
 	{
 		_onEnabled = true;
+
+		// Loaded or copied as created, listing the parts of the one it came from: every peer makes its own, here
+		if ( LocalParts && PhysicsWereCreated && !_madeParts )
+		{
+			PhysicsWereCreated = false;
+			Bodies = [];
+			Joints = [];
+		}
 
 		if ( PhysicsWereCreated )
 		{

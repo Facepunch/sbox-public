@@ -64,7 +64,7 @@
 		&.selected
 		{
 			background-color: $ui-selected-bg;
-			background-tint: rgba( white, 0.75 );
+			background-tint: rgba( white, 0.5 );
 			outline: 1px solid $ui-blue;
 		}
 
@@ -72,6 +72,11 @@
 		{
 			outline: 2px solid $ui-blue;
 			sound-in: ui.hover;
+		}
+
+		&:hover:not(.selected)
+		{
+			background-color: $ui-resource-preview-hover-bg;
 		}
 	}
 

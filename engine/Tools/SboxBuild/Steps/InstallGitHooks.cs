@@ -100,8 +100,8 @@ internal class InstallGitHooks
 	}
 
 	/// <summary>
-	/// In a public checkout this is Artifacts + Bindings: exactly what a new commit can invalidate
-	/// and nothing that the developer's IDE builds anyway.
+	/// In a public checkout this is Artifacts, the .NET runtime and Bindings: exactly what a new commit
+	/// can invalidate and nothing that the developer's IDE builds anyway.
 	/// </summary>
 	private const string RestoreCommand = "build --skip-native --skip-managed";
 

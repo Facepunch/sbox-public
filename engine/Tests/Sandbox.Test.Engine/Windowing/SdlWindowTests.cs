@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.Engine;
 using System;
@@ -11,7 +12,7 @@ namespace EngineTests;
 public unsafe class SdlWindowTests
 {
 	static Vector2 pixelSize;
-	static bool modeAvailable, fullscreen;
+	static bool modeAvailable, fullscreen, syncedAfterRequest;
 	static int fullscreenExits;
 	static IntPtr fullscreenMode;
 	static readonly List<string> destroyed = new();
@@ -32,6 +33,8 @@ public unsafe class SdlWindowTests
 		Assert.IsTrue( window.SetFullscreen( true ) );
 		Assert.IsTrue( fullscreen );
 		Assert.AreEqual( IntPtr.Zero, fullscreenMode );
+		Assert.AreEqual( !OperatingSystem.IsLinux(), syncedAfterRequest,
+			"Linux must not wait for a desktop fullscreen acknowledgement that Gamescope may never send." );
 	} );
 
 	[TestMethod]
@@ -41,6 +44,7 @@ public unsafe class SdlWindowTests
 		modeAvailable = true;
 		Assert.IsTrue( window.SetFullscreen( true, 1920, 1080 ) );
 		Assert.AreNotEqual( IntPtr.Zero, fullscreenMode );
+		Assert.IsTrue( syncedAfterRequest );
 
 		modeAvailable = false;
 		Assert.IsTrue( window.SetFullscreen( true, 3840, 2160 ) );
@@ -50,29 +54,29 @@ public unsafe class SdlWindowTests
 
 	static void WithWindow( Action<SdlWindow> test )
 	{
-		var getSize = Sdl.__N.globalSdl_GetWindowSizeInPixels;
-		var flags = Sdl.__N.globalSdl_GetWindowFlags;
-		var destroyWindow = Sdl.__N.globalSdl_DestroyWindow;
-		var sync = Sdl.__N.globalSdl_SyncWindow;
-		var getDisplay = Sdl.__N.globalSdl_GetDisplayForWindow;
-		var closest = Sdl.__N.globalSdl_GetClosestFullscreenDisplayMode;
-		var setMode = Sdl.__N.globalSdl_SetWindowFullscreenMode;
-		var setFullscreen = Sdl.__N.globalSdl_SetWindowFullscreen;
+		var getSize = Sdl.Calls.GetWindowSizeInPixels;
+		var flags = Sdl.Calls.GetWindowFlags;
+		var destroyWindow = Sdl.Calls.DestroyWindow;
+		var sync = Sdl.Calls.SyncWindow;
+		var getDisplay = Sdl.Calls.GetDisplayForWindow;
+		var closest = Sdl.Calls.GetClosestFullscreenDisplayMode;
+		var setMode = Sdl.Calls.SetWindowFullscreenMode;
+		var setFullscreen = Sdl.Calls.SetWindowFullscreen;
 		var wasMainThread = ThreadSafe.IsMainThread;
 		ThreadSafe.MarkMainThread();
 		try
 		{
-			Sdl.__N.globalSdl_GetWindowSizeInPixels = (delegate* unmanaged< IntPtr, out int, out int, int >)(delegate* unmanaged< IntPtr, int*, int*, int >)&GetSize;
-			Sdl.__N.globalSdl_GetWindowFlags = &GetFlags;
-			Sdl.__N.globalSdl_DestroyWindow = &DestroyWindow;
-			Sdl.__N.globalSdl_SyncWindow = &Sync;
-			Sdl.__N.globalSdl_GetDisplayForWindow = &GetDisplay;
-			Sdl.__N.globalSdl_GetClosestFullscreenDisplayMode = (delegate* unmanaged< uint, int, int, float, int, out Sdl.DisplayMode, int >)(delegate* unmanaged< uint, int, int, float, int, Sdl.DisplayMode*, int >)&GetClosest;
-			Sdl.__N.globalSdl_SetWindowFullscreenMode = &SetMode;
-			Sdl.__N.globalSdl_SetWindowFullscreen = &SetFullscreen;
+			Sdl.Calls.GetWindowSizeInPixels = &GetSize;
+			Sdl.Calls.GetWindowFlags = &GetFlags;
+			Sdl.Calls.DestroyWindow = &DestroyWindow;
+			Sdl.Calls.SyncWindow = &Sync;
+			Sdl.Calls.GetDisplayForWindow = &GetDisplay;
+			Sdl.Calls.GetClosestFullscreenDisplayMode = &GetClosest;
+			Sdl.Calls.SetWindowFullscreenMode = &SetMode;
+			Sdl.Calls.SetWindowFullscreen = &SetFullscreen;
 
 			pixelSize = new Vector2( 800, 600 );
-			fullscreen = modeAvailable = false;
+			fullscreen = modeAvailable = syncedAfterRequest = false;
 			fullscreenExits = 0;
 			fullscreenMode = IntPtr.Zero;
 			destroyed.Clear();
@@ -81,36 +85,46 @@ public unsafe class SdlWindowTests
 		}
 		finally
 		{
-			Sdl.__N.globalSdl_GetWindowSizeInPixels = getSize;
-			Sdl.__N.globalSdl_GetWindowFlags = flags;
-			Sdl.__N.globalSdl_DestroyWindow = destroyWindow;
-			Sdl.__N.globalSdl_SyncWindow = sync;
-			Sdl.__N.globalSdl_GetDisplayForWindow = getDisplay;
-			Sdl.__N.globalSdl_GetClosestFullscreenDisplayMode = closest;
-			Sdl.__N.globalSdl_SetWindowFullscreenMode = setMode;
-			Sdl.__N.globalSdl_SetWindowFullscreen = setFullscreen;
+			Sdl.Calls.GetWindowSizeInPixels = getSize;
+			Sdl.Calls.GetWindowFlags = flags;
+			Sdl.Calls.DestroyWindow = destroyWindow;
+			Sdl.Calls.SyncWindow = sync;
+			Sdl.Calls.GetDisplayForWindow = getDisplay;
+			Sdl.Calls.GetClosestFullscreenDisplayMode = closest;
+			Sdl.Calls.SetWindowFullscreenMode = setMode;
+			Sdl.Calls.SetWindowFullscreen = setFullscreen;
 			typeof( ThreadSafe ).GetField( "isMainThread", BindingFlags.NonPublic | BindingFlags.Static ).SetValue( null, wasMainThread );
 		}
 	}
 
 	[UnmanagedCallersOnly]
-	static int GetSize( IntPtr window, int* width, int* height ) { *width = (int)pixelSize.x; *height = (int)pixelSize.y; return 1; }
+	static byte GetSize( nint window, int* width, int* height ) { *width = (int)pixelSize.x; *height = (int)pixelSize.y; return 1; }
 	[UnmanagedCallersOnly]
-	static long GetFlags( IntPtr window ) => fullscreen ? (long)Sdl.WindowFlags.Fullscreen : 0;
+	static ulong GetFlags( nint window ) => fullscreen ? (ulong)Sdl.WindowFlags.Fullscreen : 0;
 	[UnmanagedCallersOnly]
-	static void DestroyWindow( IntPtr window ) => destroyed.Add( "window" );
+	static void DestroyWindow( nint window ) => destroyed.Add( "window" );
 	[UnmanagedCallersOnly]
-	static int Sync( IntPtr window ) => 1;
-	[UnmanagedCallersOnly]
-	static uint GetDisplay( IntPtr window ) => 1;
-	[UnmanagedCallersOnly]
-	static int GetClosest( uint display, int width, int height, float refresh, int highDensity, Sdl.DisplayMode* mode )
+	static byte Sync( nint window )
 	{
-		*mode = new Sdl.DisplayMode { Width = width, Height = height, RefreshRate = refresh };
-		return modeAvailable ? 1 : 0;
+		syncedAfterRequest = true;
+		return 1;
 	}
 	[UnmanagedCallersOnly]
-	static int SetMode( IntPtr window, IntPtr mode ) { fullscreenMode = mode; return 1; }
+	static uint GetDisplay( nint window ) => 1;
 	[UnmanagedCallersOnly]
-	static int SetFullscreen( IntPtr window, int value ) { fullscreen = value != 0; if ( !fullscreen ) fullscreenExits++; return 1; }
+	static byte GetClosest( uint display, int width, int height, float refresh, byte highDensity, Sdl.DisplayMode* mode )
+	{
+		*mode = new Sdl.DisplayMode { Width = width, Height = height, RefreshRate = refresh };
+		return modeAvailable ? (byte)1 : (byte)0;
+	}
+	[UnmanagedCallersOnly]
+	static byte SetMode( nint window, nint mode ) { fullscreenMode = mode; return 1; }
+	[UnmanagedCallersOnly]
+	static byte SetFullscreen( nint window, byte value )
+	{
+		syncedAfterRequest = false;
+		fullscreen = value != 0;
+		if ( !fullscreen ) fullscreenExits++;
+		return 1;
+	}
 }

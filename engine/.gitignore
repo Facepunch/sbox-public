@@ -12,3 +12,6 @@ Interop.*.cs
 # Build and test output
 /TestResults/
 /Tools/SboxBuild/nupkg
+
+# Build tools SboxBuild downloads (Native/RemoteDeps.cs), which ship nowhere
+/Tools/thirdparty/

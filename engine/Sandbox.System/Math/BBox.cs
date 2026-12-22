@@ -169,7 +169,7 @@ public struct BBox : System.IEquatable<BBox>
 	{
 		get
 		{
-			return Random.Shared.VectorInCube( this );
+			return SandboxSystem.Random.VectorInCube( this );
 		}
 	}
 
@@ -188,7 +188,7 @@ public struct BBox : System.IEquatable<BBox>
 			size.y *= SandboxSystem.Random.Float( 0.0f, 1.0f );
 			size.z *= SandboxSystem.Random.Float( 0.0f, 1.0f );
 
-			var face = Random.Shared.Int( 0, 5 );
+			var face = SandboxSystem.Random.Int( 0, 5 );
 			if ( face == 0 ) size.x = 0;
 			else if ( face == 1 ) size.y = 0;
 			else if ( face == 2 ) size.z = 0;

@@ -1,0 +1,46 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Dark Derby Shoes",
+  "Subtitle": "Professional shoes for professional people.",
+  "Category": "Shoes",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/dark_derby_shoes/dark_derby_shoes_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": 0,
+  "HideBody": "Feet",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 883847,
+  "Icon": {
+    "Path": "models/clothing/community/dark_derby_shoes/dark_derby_shoes.clothing.vtex",
+    "Mode": "Foot",
+    "UsePositionOffset": true,
+    "PositionOffset": "2.66999912,-0.0900000334,-0.539999843"
+  },
+  "__references": [],
+  "__version": 0
+}

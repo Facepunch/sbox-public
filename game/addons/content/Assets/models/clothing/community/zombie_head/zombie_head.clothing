@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Zombie Head",
+  "Subtitle": "ZombieHeadv2",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/zombie_head/zombie_head_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/zombie_head/zombie_head_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Skin, HeadTop, HeadBottom, Face, Glasses, EyeBrows, Eyes, Ears, Lips, Chin, Philtrum, Teeth",
+  "SlotsOver": 0,
+  "HideBody": "Head",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 759511,
+  "Icon": {
+    "Path": "models/clothing/community/zombie_head/zombie_head.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}
