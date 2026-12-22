@@ -821,6 +821,9 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 
 #if ( !S_TRANSLUCENT )
 	lightingTerms.flDynamicAmbientOcclusion = ScreenSpaceAmbientOcclusion::Sample( vPositionSs );
+	// Cap screen-space occlusion at 70% on thin surfaces before combining with baked and material AO.
+	if ( f.bThinSurface )
+		lightingTerms.flDynamicAmbientOcclusion = max( lightingTerms.flDynamicAmbientOcclusion, 0.30 );
 #endif
 
 	float flTargetLuminance = 0.0;
