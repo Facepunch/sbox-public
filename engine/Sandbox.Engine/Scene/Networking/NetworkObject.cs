@@ -515,6 +515,23 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	private BBox _cachedLocalBounds;
 
 	/// <summary>
+	/// <see cref="GameObject.GetLocalBounds"/>, refreshed at most every half a second because it's slow
+	/// </summary>
+	internal BBox CachedLocalBounds
+	{
+		get
+		{
+			if ( _nextUpdateCachedBounds )
+			{
+				_nextUpdateCachedBounds = 0.5f;
+				_cachedLocalBounds = GameObject.GetLocalBounds();
+			}
+
+			return _cachedLocalBounds;
+		}
+	}
+
+	/// <summary>
 	/// Only cull this object if we've been invisible for this long.
 	/// </summary>
 	private const float CullDelay = 2f;
@@ -601,15 +618,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			return false;
 		}
 
-		if ( _nextUpdateCachedBounds )
-		{
-			// Let's update the cached local bounds every half a second.
-			_nextUpdateCachedBounds = 0.5f;
-			_cachedLocalBounds = GameObject.GetLocalBounds();
-		}
-
 		var shouldTransmitToAny = false;
-		var worldBounds = _cachedLocalBounds + GameObject.WorldPosition;
+		var worldBounds = CachedLocalBounds + GameObject.WorldPosition;
 		var timeNow = Time.Now;
 
 		var rootNetworkObject = RootNetworkObject;
@@ -1062,6 +1072,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	void OnOwnerChanged( Guid newOwner, Guid prevOwner )
 	{
+		GameObject.Scene?.UpdateNetworkObjectOwner( this, prevOwner );
+
 		var wasOwner = (prevOwner == Connection.Local.Id) || (prevOwner == Guid.Empty && Networking.IsHost);
 		var isOwner = (newOwner == Connection.Local.Id) || (newOwner == Guid.Empty && Networking.IsHost);
 
