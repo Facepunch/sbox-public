@@ -10,28 +10,6 @@ namespace Sandbox.Test.Interop;
 public unsafe class InteropRuntimeTests
 {
 	/// <summary>
-	/// Checks UTF-16 decoding against the supplied byte length.
-	/// </summary>
-	[TestMethod]
-	public void GetWStringUsesByteLengthNotCharCount()
-	{
-		const string expected = "Hello";
-		IntPtr ptr = Marshal.StringToHGlobalUni( expected + "TRAILING" );
-		try
-		{
-			string decoded = Sandbox.Interop.GetWString( ptr, expected.Length * sizeof( char ) );
-			Assert.AreEqual( expected, decoded );
-			Assert.AreEqual( string.Empty, Sandbox.Interop.GetWString( ptr, 0 ) );
-			Assert.IsNull( Sandbox.Interop.GetWString( ptr, -2 ) );
-			Assert.IsNull( Sandbox.Interop.GetWString( IntPtr.Zero, 10 ) );
-		}
-		finally
-		{
-			Marshal.FreeHGlobal( ptr );
-		}
-	}
-
-	/// <summary>
 	/// Checks UTF-8 decoding for strings larger than the cache limit.
 	/// </summary>
 	[TestMethod]

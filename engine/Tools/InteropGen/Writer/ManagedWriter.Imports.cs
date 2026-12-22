@@ -50,30 +50,17 @@ internal partial class ManagedWriter
 
 	/// <summary>
 	/// The whole wrapper type for one native class. Instance classes become a readonly struct around
-	/// the native pointer; static/accessor classes become a static class; [SharedDataPointer] classes
-	/// become a public class that disposes its native side from the finalizer.
+	/// the native pointer; static/accessor classes become a static class.
 	/// </summary>
 	private void WriteWrapperType( Class c )
 	{
 		string st = (c.Accessor || c.Static) ? "static " : "";
 		string t = (c.Accessor || c.Static) ? "class" : "struct";
 		string read_only = "readonly ";
-		string access = "internal";
-		bool allowFromToPointer = true;
-		bool destruct = false;
 
 		if ( t == "class" )
 		{
 			read_only = "";
-		}
-
-		if ( c.HasAttribute( "SharedDataPointer" ) )
-		{
-			t = "class";
-			access = "public";
-			read_only = "";
-			allowFromToPointer = false;
-			destruct = true;
 		}
 
 		List<string> interfaces = [];
@@ -91,18 +78,18 @@ internal partial class ManagedWriter
 
 		string interfaceCode = interfaces.Count > 0 ? " : " + string.Join( ", ", interfaces ) : "";
 
-		StartBlock( $"{access} unsafe {read_only}{st}partial {t} {c.ManagedName}{interfaceCode}" );
+		StartBlock( $"internal unsafe {read_only}{st}partial {t} {c.ManagedName}{interfaceCode}" );
 		{
 			if ( !c.Accessor && !c.Static )
 			{
-				WritePointerMembers( c, t, read_only, allowFromToPointer, destruct );
+				WritePointerMembers( c, read_only );
 			}
 
 			WriteBaseClassConversions( c );
 
 			foreach ( Function f in c.Functions )
 			{
-				WriteFunction( c, f, read_only, destruct );
+				WriteFunction( c, f, read_only );
 			}
 
 			foreach ( Variable v in c.Variables )
@@ -119,35 +106,24 @@ internal partial class ManagedWriter
 	/// The members every instance wrapper gets: the native pointer itself, IntPtr conversions,
 	/// equality, construction and validity helpers.
 	/// </summary>
-	private void WritePointerMembers( Class c, string t, string read_only, bool allowFromToPointer, bool destruct )
+	private void WritePointerMembers( Class c, string read_only )
 	{
 		WriteLine( $"internal {read_only}IntPtr self;" );
 		WriteLine();
 
-		if ( allowFromToPointer )
-		{
-			WriteLine( "// Allow blindly converting from an IntPtr" );
-			WriteLine( $"static public implicit operator IntPtr( {c.ManagedName} value ) => value.self;" );
-			WriteLine( $"static public implicit operator {c.ManagedName}( IntPtr value ) => new {c.ManagedName}( value );" );
-			WriteLine( "" );
-		}
+		WriteLine( "// Allow blindly converting from an IntPtr" );
+		WriteLine( $"static public implicit operator IntPtr( {c.ManagedName} value ) => value.self;" );
+		WriteLine( $"static public implicit operator {c.ManagedName}( IntPtr value ) => new {c.ManagedName}( value );" );
+		WriteLine( "" );
 
-		if ( t == "struct" )
-		{
-			WriteLine( "// Allow us to compare these pointers" );
-			WriteLine( $"public static bool operator ==( {c.ManagedName} c1, {c.ManagedName} c2 ) => c1.self == c2.self;" );
-			WriteLine( $"public static bool operator !=( {c.ManagedName} c1, {c.ManagedName} c2 ) => c1.self != c2.self;" );
-			WriteLine( $"public readonly bool Equals( {c.ManagedName} other ) => self == other.self;" );
-			WriteLine( $"public readonly override bool Equals( object obj ) => obj is {c.ManagedName} c && c == this;" );
-			WriteLine( "" );
-		}
+		WriteLine( "// Allow us to compare these pointers" );
+		WriteLine( $"public static bool operator ==( {c.ManagedName} c1, {c.ManagedName} c2 ) => c1.self == c2.self;" );
+		WriteLine( $"public static bool operator !=( {c.ManagedName} c1, {c.ManagedName} c2 ) => c1.self != c2.self;" );
+		WriteLine( $"public readonly bool Equals( {c.ManagedName} other ) => self == other.self;" );
+		WriteLine( $"public readonly override bool Equals( object obj ) => obj is {c.ManagedName} c && c == this;" );
+		WriteLine( "" );
 
 		WriteLine( $"internal {c.ManagedName}( IntPtr ptr ) {{ self = ptr; }}" );
-
-		if ( destruct )
-		{
-			WriteLine( $"~{c.ManagedName}() {{ if ( !IsNull ) Sandbox.MainThread.QueueDispose( (System.IDisposable)this ); }}" );
-		}
 
 		WriteLine( $"public override string ToString() => $\"{c.ManagedName} {{self:x}}\";" );
 
@@ -195,7 +171,7 @@ internal partial class ManagedWriter
 	/// One method wrapper: null-check, marshal the arguments, call through the function pointer and
 	/// unmarshal the return value.
 	/// </summary>
-	private void WriteFunction( Class c, Function f, string read_only, bool destruct )
+	private void WriteFunction( Class c, Function f, string read_only )
 	{
 		string st = (c.Accessor || c.Static || f.Static) ? "static " : read_only;
 
@@ -249,17 +225,6 @@ internal partial class ManagedWriter
 			foreach ( Arg param in f.Parameters )
 			{
 				call = param.WrapFunctionCall( call, Side.Managed );
-			}
-
-			// If we're a class and deleting our target, lets also nullify the pointer
-			if ( f.Special.Contains( "delete" ) && read_only == "" )
-			{
-				string suppress = (destruct && f.Name == "Dispose") ? " GC.SuppressFinalize( this );" : "";
-				call = $"try {{ {call} }} finally {{ self = default;{suppress} }} ";
-			}
-			else if ( destruct && f.Name == "Dispose" )
-			{
-				call = $"try {{ {call} }} finally {{ GC.SuppressFinalize( this ); }} ";
 			}
 
 			Write( call );

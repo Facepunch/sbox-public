@@ -93,20 +93,6 @@
 			]
 		},
 		{
-			"Name": "Qt5",
-			"Comment": "Application framework / GUI toolkit (dynamically linked). Source code and modifications: https://github.com/Facepunch/qt",
-			"UsedBy": [
-				"sbox-dev"
-			],
-			"License": "LGPL-3.0-only",
-			"ProjectUrl": "https://doc.qt.io/archives/qt-5.15/licenses-used-in-qt.html",
-			"Version": "5",
-			"Linkage": "dynamic",
-			"Copyright": [
-				"2018 The Qt Company Ltd. and other contributors"
-			]
-		},
-		{
 			"Name": "zlib",
 			"Comment": "General-purpose compression library.",
 			"UsedBy": [
@@ -294,8 +280,7 @@
 			"Comment": "Single source file FBX import library.",
 			"UsedBy": [
 				"resourcecompiler",
-				"modeldoc",
-				"hammer"
+				"modeldoc"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/ufbx/ufbx",
@@ -308,7 +293,7 @@
 			"Name": "ufbx-write",
 			"Comment": "FBX export library.",
 			"UsedBy": [
-				"toolframework2"
+				"assetsystem"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/ufbx/ufbx-write",
@@ -902,19 +887,6 @@
 			"Linkage": "dynamic",
 			"Copyright": [
 				"Microsoft Corporation"
-			]
-		},
-		{
-			"Name": "Qt Advanced Docking System",
-			"Comment": "Qt Advanced Docking System lets you create customizable layouts using a full featured window docking system similar to what is found in many popular integrated development environments (IDEs) such as Visual Studio.",
-			"UsedBy": [
-				"toolframework2"
-			],
-			"License": "LGPL-2.1",
-			"ProjectUrl": "https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System",
-			"Linkage": "dynamic",
-			"Copyright": [
-				"2017 Uwe Kindler"
 			]
 		},
 		{

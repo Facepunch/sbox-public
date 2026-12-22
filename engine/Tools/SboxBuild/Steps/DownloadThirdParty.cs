@@ -300,16 +300,6 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 		{
 			var name = Path.GetFileName( directory );
 
-			// A release that builds more than we ship names the shipped set itself, already
-			// laid out the way it lands beside the engine, so take it as it comes.
-			if ( name.Equals( dep.RuntimeTree, StringComparison.OrdinalIgnoreCase ) )
-			{
-				foreach ( var runtimeDir in dep.RuntimeDir )
-					TreeInstall.CopyDirectory( directory, Path.Combine( Absolute( runtimeDir ), platform ), written );
-
-				continue;
-			}
-
 			var isPlatformSpecific = name.Equals( "lib", StringComparison.OrdinalIgnoreCase )
 				|| name.Equals( "bin", StringComparison.OrdinalIgnoreCase );
 
@@ -318,9 +308,8 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 				: Path.Combine( targetDir, name );
 
 			// Split by file, not directory: oidn ships its runtime binary and its import
-			// library in the same lib/. A dependency with its own runtime tree has already
-			// said what ships, so nothing here is diverted.
-			if ( isPlatformSpecific && dep.RuntimeTree is null )
+			// library in the same lib/.
+			if ( isPlatformSpecific )
 			{
 				var runtimeDirs = dep.RuntimeDir
 					.Select( d => Path.Combine( Absolute( d ), platform ) )

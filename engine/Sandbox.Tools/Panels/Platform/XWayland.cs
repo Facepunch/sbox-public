@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Editor;
 
 /// <summary>
-/// Whether Qt's X server is XWayland: it has to be asked, since Qt only ever runs on xcb here.
+/// Whether the editor's X server is XWayland. It has to be asked, since windows always use X11 on Linux.
 /// </summary>
 internal static class XWayland
 {

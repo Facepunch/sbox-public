@@ -60,17 +60,12 @@ public class CodegenRegressionTests
 	}
 
 	/// <summary>
-	/// Checks Qt, string token, and explicit cast conversions in generated calls.
+	/// Checks string token and explicit cast conversions in generated calls.
 	/// </summary>
 	[TestMethod]
-	public void QtAndStringTokenConversionsAreConsistent()
+	public void StringTokenAndCastConversionsAreConsistent()
 	{
-		var colorReturn = new ArgQColor().ReturnWrapCall( "self->GetColor()", Side.Native );
-		StringAssert.Contains( colorReturn, "Color( __r.red(), __r.green(), __r.blue(), __r.alpha() )" );
-
-		Assert.AreEqual( "Sandbox.Interop.GetString( value )", new ArgQIcon().FromInterop( Side.Managed, "value" ) );
 		Assert.AreEqual( "value", new ArgStringToken().FromInterop( Side.Managed, "value" ) );
-		Assert.AreEqual( "(IntPtr)_str_custom", new ArgQString { Name = "original" }.ToInterop( Side.Managed, "custom" ) );
 
 		var castReturn = Arg.Parse( "CastTo[int] int", ArgRole.Return );
 		Assert.AreEqual( "return /*CastTo*/ (int) (self->Get());", castReturn.ReturnWrapCall( "self->Get()", Side.Native ) );
@@ -196,33 +191,6 @@ public class CodegenRegressionTests
 			int start = cpp.IndexOf( "CALL_FROM_MANAGED_END", cpp.IndexOf( function, StringComparison.Ordinal ), StringComparison.Ordinal );
 			return cpp[start..(cpp.IndexOf( ';', start ) + 1)];
 		}
-	}
-
-	/// <summary>
-	/// Checks the disposal contract for wrappers around shared native pointers.
-	/// </summary>
-	[TestMethod]
-	public void SharedDataPointerRequiresDisposeAndSuppressesFinalize()
-	{
-		Assert.ThrowsException<FormatException>( () => Parse( """
-			[SharedDataPointer]
-			native class BadPtr as Native.BadPtr
-			{
-				int Size();
-			}
-			""" ) );
-
-		var def = Parse( """
-			[SharedDataPointer]
-			native class GoodPtr as Native.GoodPtr
-			{
-				void Dispose(); [delete]
-			}
-			""" );
-
-		var writer = new ManagedWriter( def, def.SaveFileCs );
-		writer.Generate();
-		StringAssert.Contains( writer.ToString(), "GC.SuppressFinalize( this );" );
 	}
 
 	/// <summary>
