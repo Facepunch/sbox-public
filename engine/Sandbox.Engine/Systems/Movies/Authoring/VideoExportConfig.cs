@@ -125,6 +125,13 @@ public sealed class VideoExportConfig
 	public VideoWriter.EncodingPreset Preset { get; set; } = VideoWriter.EncodingPreset.Quality;
 
 	/// <summary>
+	/// Record the game's sound into the video. While exporting, the game runs on the export's clock and the speakers
+	/// go quiet.
+	/// </summary>
+	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
+	public bool IncludeAudio { get; set; }
+
+	/// <summary>
 	/// The audio codec. AAC plays almost everywhere, but only goes in MP4, so a WebM export
 	/// uses Opus instead.
 	/// </summary>
@@ -168,7 +175,9 @@ public sealed class VideoExportConfig
 			Codec = webm && Codec == VideoWriter.Codec.H264 ? VideoWriter.Codec.AV1 : Codec,
 			Container = container,
 			Preset = Preset,
-			AudioCodec = webm ? VideoWriter.AudioCodec.Opus : AudioCodec
+			AudioCodec = webm ? VideoWriter.AudioCodec.Opus : AudioCodec,
+			GameAudio = IncludeAudio,
+			TicksPerFrame = SubFramesPerFrame
 		};
 	}
 
