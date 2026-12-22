@@ -235,12 +235,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		{
 			MenuBar.AddMenu( "Settings" );
-			var debug = MenuBar.AddMenu( "Debug" );
-
-			debug.AddOption( "Widget Debugger", null, () => g_pBindSystemGlobalHotkeys.Cmd_ShowWidgetDebugger() );
-			debug.AddOption( "Input Debugger", null, () => g_pBindSystemGlobalHotkeys.Cmd_ShowInputDebugger() );
-
-			debug.AddSeparator();
+			MenuBar.AddMenu( "Debug" );
 
 			var help = MenuBar.AddMenu( "Help" );
 

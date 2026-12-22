@@ -28,9 +28,9 @@ partial class ClipTool
 				var row = group.AddRow();
 				row.Spacing = 4;
 
-				_keepFront = CreateButton( "Keep Front", "hammer/clipper_keep_front.png", null, () => Keep( ClipKeepMode.Front ), true, row );
-				_keepBack = CreateButton( "Keep Back", "hammer/clipper_keep_back.png", null, () => Keep( ClipKeepMode.Back ), true, row );
-				_keepBoth = CreateButton( "Keep Both", "hammer/clipper_keep_both.png", null, () => Keep( ClipKeepMode.Both ), true, row );
+				_keepFront = CreateButton( "Keep Front", "meshtools/clip_tool/keep_front.png", null, () => Keep( ClipKeepMode.Front ), true, row );
+				_keepBack = CreateButton( "Keep Back", "meshtools/clip_tool/keep_back.png", null, () => Keep( ClipKeepMode.Back ), true, row );
+				_keepBoth = CreateButton( "Keep Both", "meshtools/clip_tool/keep_both.png", null, () => Keep( ClipKeepMode.Both ), true, row );
 
 				row.AddSpacingCell( 8 );
 				_rotateLeft = CreateButton( "Rotate 90° counterclockwise around the clip line", "rotate_left", "mesh.clip-rotate-left", RotateLeft, false, row );

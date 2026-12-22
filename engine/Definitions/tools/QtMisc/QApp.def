@@ -1,4 +1,4 @@
-﻿#include "qcontrols/qt_includes.h"
+﻿#include "qcontrols/qcontrols.h"
 #include "qcontrols/qutils.h"
 #include "sbox_widgets.h"
 #include "qtinputbridge.h"

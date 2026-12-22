@@ -322,7 +322,7 @@ internal class NativeAsset : Asset
 	/// </summary>
 	public override Model GetPreviewModel()
 	{
-		return Model.FromNative( IAssetPreviewSystem.GetModelForAsset( native ), true );
+		return Model.FromNative( Native.PreviewModel.Load( GetSourceFile( true ) ), true );
 	}
 
 	/// <summary>

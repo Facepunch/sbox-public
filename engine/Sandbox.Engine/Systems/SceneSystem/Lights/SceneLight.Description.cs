@@ -5,8 +5,7 @@ namespace Sandbox;
 public partial class SceneLight
 {
 	/// <summary>
-	/// A light's description, as native's <c>LightDesc_t</c> holds it, with the light's modulator range. Field for field
-	/// <c>ToolSceneLight_t</c> in <c>itoolscenehost.h</c>, as native tools describe their lights; Borealis packs it
+	/// A light's description, as native's <c>LightDesc_t</c> holds it, with the light's modulator range. Borealis packs it
 	/// (<c>LightPacking</c>).
 	/// </summary>
 	[StructLayout( LayoutKind.Sequential )]
@@ -38,8 +37,7 @@ public partial class SceneLight
 	bool described;
 
 	/// <summary>
-	/// The light's description: native's defaults for its type (<see cref="NewDescription"/>) or a native tool's
-	/// (<see cref="ForTool"/>), changed from there.
+	/// The light's description: native's defaults for its type (<see cref="NewDescription"/>), changed from there.
 	/// </summary>
 	internal ref readonly LightDescription Description => ref desc;
 

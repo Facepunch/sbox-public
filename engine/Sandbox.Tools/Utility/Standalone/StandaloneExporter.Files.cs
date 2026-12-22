@@ -15,9 +15,7 @@ partial class StandaloneExporter
 		"steamdatagram_gamecoordinator.dll",
 		"toolframework2.dll",
 		"qtadvanceddocking.dll",
-		"toolscenenodes.dll",
 		"steamclient64.dll",
-		"propertyeditor.dll",
 		"OpenImageDenoise.dll"
 	];
 

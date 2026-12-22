@@ -3,16 +3,6 @@
 	m_EngineTools = 
 	[
 		{
-			m_Name = "met"
-			m_FriendlyName = "Material Editor"
-			m_Library = "tools/met.dll"
-			m_ToolIcon = "toolimages:met/appicon.ico"
-			m_PrimaryAssetTypes = 
-			[
-				"material_asset",
-			]
-		},
-		{
 			m_Name = "modeldoc_service"
 			m_FriendlyName = "ModelDoc Service"
 			m_Library = "tools/modeldoc_service.dll"

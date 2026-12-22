@@ -183,41 +183,6 @@ public class WorldLightingSyncTests
 	}
 
 	/// <summary>
-	/// A tool's world (<see cref="SceneWorld.WrittenByItsViews"/>) isn't written at the sync point, its lighting neither: the
-	/// view drawing it lights it, on whichever thread it draws.
-	/// </summary>
-	[TestMethod]
-	public void AViewOwnedWorldIsLitWhereItsDrawn()
-	{
-		var world = new SceneWorld { WrittenByItsViews = true, AmbientLightColor = Color.Red };
-		var render = new WorldRender( world );
-		try
-		{
-			render.Prepare();
-			Assert.AreEqual( Color.Red, render.World.Lighting.AmbientColor, "its view lit it" );
-
-			RenderSync.DeferWrites = true;
-			RenderSync.Overlapping = true;
-			world.AmbientLightColor = Color.Blue;
-			RenderSync.Run();
-			Assert.AreEqual( Color.Red, render.World.Lighting.AmbientColor, "not at the sync point" );
-
-			render.Prepare();
-			Assert.AreEqual( Color.Blue, render.World.Lighting.AmbientColor, "its view on the main thread lights it" );
-
-			world.AmbientLightColor = Color.Green;
-			RenderSync.Run();
-			OnRenderThread( render.Prepare );
-			Assert.AreEqual( Color.Green, render.World.Lighting.AmbientColor, "one the sync point didn't light is lit where it's drawn" );
-		}
-		finally
-		{
-			render.Dispose();
-			world.Delete();
-		}
-	}
-
-	/// <summary>
 	/// Serially (no frame drawing on another thread) the sync point leaves lighting to the views, and a prepare outside any
 	/// sync point (a view drawn before it, a tool's render) writes what changed.
 	/// </summary>

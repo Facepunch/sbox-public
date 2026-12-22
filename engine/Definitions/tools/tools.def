@@ -55,21 +55,6 @@ native accessor g_pToolFramework2
 	}
 }
 
-#include "qcontrols/inputglobalhotkeys.h"
-
-native accessor g_pBindSystemGlobalHotkeys
-{
-	void Cmd_ShowAllCommandsPopup();
-	void Cmd_DebugWidgetUnderMouse();
-	void Cmd_DebugWidgetWithFocus();
-	void Cmd_DebugWidgetActiveWindow();
-	void Cmd_ShowInputDebugger();
-	void Cmd_ShowWidgetDebugger();
-	void Cmd_ShowFullHelpForBindableCommandUnderMouse();
-	void Cmd_FocusChainDebug_Tweak( int nShift, int nResize );
-	void Cmd_FocusChainDebug_Toggle();
-}
-
 managed static class Editor.CompileStatus
 {
 	void CompileProgress( string statusText );

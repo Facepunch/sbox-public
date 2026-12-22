@@ -119,22 +119,6 @@ namespace Sandbox
 			return default;
 		}
 
-		/// <summary>
-		/// An index for a managed object no native object stands behind (a native tool's world, <c>IToolSceneHost::CreateWorld</c>),
-		/// which native code keeps. <see cref="Unregister"/> forgets it.
-		/// </summary>
-		internal static int Register( IHandle obj )
-		{
-			ArgumentNullException.ThrowIfNull( obj );
-
-			var i = Interlocked.Increment( ref lastIndex );
-			Index[i] = obj;
-			return i;
-		}
-
-		/// <summary>Forget an index <see cref="Register"/> gave, leaving its object as it is.</summary>
-		internal static void Unregister( int index ) => Index.TryRemove( index, out _ );
-
 		internal static int RegisterHandle( IntPtr ptr, uint type )
 		{
 			// No auto create, should already be waiting in NextObject

@@ -36,4 +36,4 @@ native class CQLinkableSplitter as Native.CQLinkableSplitter : QSplitter
 	static CQLinkableSplitter CreateSplitter( Orientation orientation, QWidget parent ); [new]
 
 	void LinkWith(CQLinkableSplitter splitter);
-}
+}

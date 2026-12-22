@@ -1,0 +1,6 @@
+#include "sbox/previewmodel.h"
+
+native static class PreviewModel as Native.PreviewModel
+{
+	static IModel Load( string path );
+}

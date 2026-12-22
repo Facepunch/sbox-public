@@ -140,11 +140,6 @@ static class AssetThumbnail
 			{
 				asset.CachedThumbnail = pix;
 
-				if ( asset is NativeAsset nativeAsset )
-				{
-					IAssetPreviewSystem.OnThumbnailGenerated( nativeAsset.native, asset.CachedThumbnail.ptr );
-				}
-
 				var fullPath = GetThumbnailFile( asset, true );
 
 				// Publish and preview readers should only see a complete PNG.
@@ -224,19 +219,6 @@ static class AssetThumbnail
 			if ( bitmap != null )
 			{
 				return Pixmap.FromBitmap( bitmap );
-			}
-		}
-
-		if ( asset.AssetType.IsGameResource )
-			return null;
-
-		var pix = new Pixmap( 256, 256 );
-
-		if ( asset is NativeAsset nativeAsset )
-		{
-			if ( IAssetPreviewSystem.RenderAssetThumbnail( nativeAsset.native, pix.ptr ) )
-			{
-				return pix;
 			}
 		}
 
