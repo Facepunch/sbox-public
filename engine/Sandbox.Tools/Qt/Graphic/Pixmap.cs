@@ -245,9 +245,15 @@ namespace Editor
 		/// <param name="height">Height of the image in the raw data.</param>
 		/// <param name="format">The format the <paramref name="data"/> is in.</param>
 		/// <returns>Whether the process was successful or not.</returns>
+		/// <exception cref="System.ArgumentException">Thrown when BGRA8888 or RGBA8888 <paramref name="data"/> is too small for the given size.</exception>
 		/// <exception cref="System.Exception">Thrown when given an unsupported <paramref name="format"/>.</exception>
 		public unsafe bool UpdateFromPixels( ReadOnlySpan<byte> data, int width, int height, ImageFormat format = ImageFormat.BGRA8888 )
 		{
+			// Qt only gets a pointer and a size, so it would read past the end of a buffer that's too small.
+			// Counted in pixels, as the size in bytes of two huge dimensions doesn't fit a long.
+			if ( format is ImageFormat.BGRA8888 or ImageFormat.RGBA8888 && (long)width * height > data.Length / 4 )
+				throw new ArgumentException( $"{data.Length} bytes is too small for a {width}x{height} {format} image.", nameof( data ) );
+
 			fixed ( byte* d = data )
 			{
 				if ( format == ImageFormat.BGRA8888 )
@@ -290,6 +296,7 @@ namespace Editor
 		/// <param name="size">Size of the image in the raw data.</param>
 		/// <param name="format">The format the <paramref name="data"/> is in.</param>
 		/// <returns>Whether the process was successful or not.</returns>
+		/// <exception cref="System.ArgumentException">Thrown when BGRA8888 or RGBA8888 <paramref name="data"/> is too small for the given size.</exception>
 		/// <exception cref="System.Exception">Thrown when given an unsupported <paramref name="format"/>.</exception>
 		public unsafe bool UpdateFromPixels( ReadOnlySpan<byte> data, Vector2 size, ImageFormat format = ImageFormat.BGRA8888 ) => UpdateFromPixels( data, (int)size.x, (int)size.y, format );
 
