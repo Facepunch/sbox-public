@@ -196,7 +196,6 @@ public sealed class LightProbeVolume : Component, Component.ExecuteInEditor, Com
 
 	protected override void DrawGizmos()
 	{
-		Gizmo.Hitbox.BBox( Bounds );
 		if ( !Gizmo.IsSelected && !Gizmo.IsHovered ) return;
 		Gizmo.Draw.Color = Color.Yellow;
 		Gizmo.Draw.LineBBox( Bounds );
