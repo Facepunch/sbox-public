@@ -387,9 +387,73 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		MaterialOverride = material;
 	}
 
+	/// <summary>
+	/// The material drawn on a triangle, numbered as a render mesh trace numbers them (<see cref="SceneTraceResult.Triangle"/>):
+	/// LOD 0's triangle draw calls, in order. That's the material the draw call the triangle is in is drawn with, after the
+	/// material group, <see cref="MaterialOverride"/>, <see cref="Materials"/> and tagged overrides. Without a triangle,
+	/// <see cref="MaterialOverride"/>.
+	/// </summary>
 	public Material GetMaterial( int triangle = -1 )
 	{
-		return MaterialOverride;
+		if ( triangle < 0 ) return MaterialOverride;
+
+		// Without a model it draws the box, as in UpdateObject
+		var model = Model ?? Model.Load( "models/dev/box.vmdl" );
+		if ( !model.IsValid() || model.MeshInfo?.Meshes is not { } meshes ) return null;
+
+		for ( int m = 0; m < meshes.Length; m++ )
+		{
+			if ( (meshes[m].LodMask & 1) == 0 ) continue;
+
+			var calls = meshes[m].DrawCalls;
+			for ( int d = 0; d < calls.Length; d++ )
+			{
+				if ( calls[d].PrimitiveType != (int)NativeEngine.RenderPrimitiveType.RENDER_PRIM_TRIANGLES ) continue;
+
+				var triangles = calls[d].Indices / 3;
+				if ( triangle >= triangles )
+				{
+					triangle -= triangles;
+					continue;
+				}
+
+				return DrawnMaterial( model, m, d ) ?? MaterialOverride ?? calls[d].Material;
+			}
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// The material the scene object draws one of the model's draw calls with. Null when it's disabled, or lightmapped without
+	/// any draw of that draw call's material (its body group is off, or another LOD is drawn).
+	/// </summary>
+	Material DrawnMaterial( Model model, int mesh, int drawCall )
+	{
+		if ( !_sceneObject.IsValid() ) return null;
+
+		if ( _lightmapModel is not null && _sceneObject.Model == _lightmapModel )
+		{
+			// The copy has a mesh of one draw call for each draw it was made from, of its own body groups and LOD. The material
+			// group and overrides go by material, so any draw of the same one is drawn with the same material
+			var source = model.MeshInfo.Meshes[mesh].DrawCalls[drawCall].Material;
+			// Item1 is the list of draws the copy was built from
+			mesh = Array.FindIndex( _lightmapKey.Item1, x => x.Material == source );
+			drawCall = 0;
+		}
+		else if ( _sceneObject.Model != model )
+		{
+			return null;
+		}
+
+		var draws = new List<SceneObjectDraw>();
+		_sceneObject.GetDraws( draws );
+		foreach ( var draw in draws )
+		{
+			if ( draw.Mesh == mesh && draw.DrawCall == drawCall ) return draw.Material;
+		}
+
+		return null;
 	}
 
 	/// <summary>
