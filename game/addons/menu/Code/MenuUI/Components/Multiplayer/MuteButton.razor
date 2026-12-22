@@ -1,0 +1,42 @@
+@using Sandbox;
+@using Sandbox.UI;
+@namespace MenuProject.MenuUI.Components.Multiplayer
+@inherits Panel
+
+@*
+    Mutes someone's chat messages, or their voice - red while they're muted. Nothing to toggle for someone you've
+    blocked on Steam, they're muted for good.
+*@
+<root class="@(Muted ? "muted" : "") @(Friend.IsBlocked ? "locked" : "")" tooltip=@MuteTooltip onclick=@Toggle>
+	<i>@Icon</i>
+</root>
+
+@code
+{
+	[Parameter] public Friend Friend { get; set; }
+
+	/// <summary>
+	/// Their voice, rather than their chat messages
+	/// </summary>
+	[Parameter] public bool Voice { get; set; }
+
+	bool Muted => Voice ? MenuUtility.IsVoiceMuted( Friend.Id ) : MenuUtility.IsChatMuted( Friend.Id );
+
+	string Icon => Voice
+		? (Muted ? "volume_off" : "volume_up")
+		: (Muted ? "speaker_notes_off" : "speaker_notes");
+
+	string MuteTooltip => Friend.IsBlocked
+		? "Muted - you've blocked them on Steam"
+		: $"{(Muted ? "Unmute" : "Mute")} {(Voice ? "voice" : "chat")}";
+
+	void Toggle()
+	{
+		if ( Friend.IsBlocked ) return;
+
+		if ( Voice ) MenuUtility.SetVoiceMuted( Friend.Id, !Muted );
+		else MenuUtility.SetChatMuted( Friend.Id, !Muted );
+	}
+
+	protected override int BuildHash() => HashCode.Combine( Friend, Voice, Muted, Friend.IsBlocked );
+}

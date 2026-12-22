@@ -1,7 +1,7 @@
 {
   "guid": "68636802-d2c5-41de-8ab8-a53a1a0d2a66",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Security Shutter Painted",
       "Type": "material",
@@ -18,7 +18,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/shop/security_shutter/security_shutter_painted.vmat",
         "AssetLicense": "CC0"
       }
     }

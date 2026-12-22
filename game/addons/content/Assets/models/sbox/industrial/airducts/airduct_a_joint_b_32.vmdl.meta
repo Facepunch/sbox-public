@@ -1,7 +1,7 @@
 {
   "publish": {
     "Allowed": true,
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Airduct a joint b 32",
       "Type": "model",
@@ -18,7 +18,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/airducts/airduct_a_joint_b_32.vmdl"
       }
     }
   },

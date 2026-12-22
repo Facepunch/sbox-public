@@ -13,7 +13,7 @@ partial class MoveMode
 		var standingEyes = Controller.BodyHeight - Controller.EyeDistanceFromTop;
 		var duckedEyeDistance = Controller.DuckedEyeDistanceFromTop ?? (Controller.EyeDistanceFromTop - (Controller.HideBodyInFirstPerson ? 0f : 8f));
 		var crouchedEyes = Controller.DuckedHeight - duckedEyeDistance;
-		transform.Position = Controller.WorldPosition + Controller.UpDirection * MathX.Lerp( standingEyes, crouchedEyes, duck );
+		transform.Position = Controller.WorldPosition + Controller.UpDirection * MathX.Lerp( standingEyes, crouchedEyes, duck ) * MathF.Abs( Controller.WorldTransform.UniformScale );
 		transform.Rotation = Controller.EyeAngles.ToRotation();
 		return transform;
 	}
@@ -22,6 +22,7 @@ partial class MoveMode
 	/// Reshape the player's view while this mode is active - swimming tilt, ladder lean, sitting
 	/// offsets. Runs inside the PlayerController's camera stage, right after it writes the base view,
 	/// so modes don't need to join the camera's modifier chain themselves. Base does nothing.
+	/// Also runs when the controller's built-in camera controls are off, reshaping the game's own view of the main camera.
 	/// </summary>
 	public virtual void ModifyCamera( ref CameraView view ) { }
 

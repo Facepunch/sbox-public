@@ -47,8 +47,9 @@ internal sealed class SceneObjectDrawer
 		if ( Graphics.Backend is not BorealisVulkanRenderBackend backend ) return;
 		if ( Find( sceneObject ) is not MeshObject obj || obj.Mesh is null ) return;
 
-		// It may not be in any view this frame
+		// It may not be in any view this frame. Its attributes only if it has some: making an empty set here would take it off
+		// the resident path for good
 		obj.RefreshAttributes( system.RenderNumber );
-		backend.DrawObject( obj, system.Transforms, transform, color, material, attributes, sceneObject.Attributes );
+		backend.DrawObject( obj, system.Transforms, transform, color, material, attributes, sceneObject.CreatedAttributes );
 	}
 }

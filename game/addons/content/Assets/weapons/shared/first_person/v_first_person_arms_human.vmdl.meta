@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "ViewModel human arms",
       "Type": "model",
@@ -14,7 +14,6 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "weapons/shared/first_person/v_first_person_arms_human.vmdl"
       }
     }
   },

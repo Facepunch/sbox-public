@@ -38,8 +38,6 @@ object/line made	flags=2; visible=True; tint=1,1,1,1; layer=0; lod=-1; groups=FF
 object/line changed	flags=2; visible=True; tint=0.49803925,0.24705884,1,0.75; layer=2086841225; lod=2; groups=FFFFFFFFFFFFFFFF; batchable=False; model=null; bounds=-3.4028235E+38,-3.4028235E+38,-3.4028235E+38 3.4028235E+38,3.4028235E+38,3.4028235E+38; transform=100,-50,25 0.23929833,0.12767944,0.14487813,0.9515485 2,2,2; tags=1343476964; draws=
 state/tint 0	1,1,1,1
 state/tint 1	0.49803925,0.24705884,0.098039225,0.5
-state/tint 2	0.9960785,0.49411768,0,1
-state/tint 3	0.9058824,0.9960785,0.003921569,0
 state/layer new	0
 state/layer Default	0
 state/layer ViewModel	3397803181

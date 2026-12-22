@@ -2,6 +2,7 @@ using Sandbox.Engine;
 using Sandbox.Network;
 using Sandbox.Tasks;
 using System;
+using System.IO;
 
 namespace NetworkTests;
 
@@ -11,6 +12,69 @@ namespace NetworkTests;
 [TestClass, DoNotParallelize]
 public class LargeNetworkFilesTests
 {
+	[TestMethod]
+	public void RuntimeFingerprintIgnoresCodeAndOrderingButTracksPathsAndConfiguration()
+	{
+		static ulong Scan( bool assetFirst, string script, string settings, string asset )
+		{
+			var files = new MemoryFileSystem();
+			try
+			{
+				files.CreateDirectory( ".bin" );
+				files.WriteAllText( ".bin/game.cll", script );
+				files.WriteAllText( "test.csx", script );
+				if ( assetFirst ) files.WriteAllText( asset, "same" );
+				files.WriteAllText( "input.config", settings );
+				if ( !assetFirst ) files.WriteAllText( asset, "same" );
+				var manifest = NetworkAssetManifest.Build( files, default );
+				Assert.AreEqual( 2, manifest.Files.Count );
+				return manifest.Fingerprint;
+			}
+			finally
+			{
+				files.Dispose();
+			}
+		}
+
+		var original = Scan( true, "first", "abc", "texture.bin" );
+		Assert.AreEqual( original, Scan( false, "changed", "abc", "texture.bin" ) );
+		Assert.AreNotEqual( original, Scan( false, "first", "def", "texture.bin" ) );
+		Assert.AreNotEqual( original, Scan( false, "first", "abc", "renamed.bin" ) );
+	}
+
+	[TestMethod]
+	public void BinaryManifestUsesCanonicalOrderAndPreservesFileIdentity()
+	{
+		var info = new LargeNetworkFiles.LargeFileInfo( 1L << 34, ulong.MaxValue );
+		var bytes = NetworkAssetManifest.Encode( new() { ["é.bin"] = info, ["a.bin"] = default } );
+		CollectionAssert.AreEqual( bytes, NetworkAssetManifest.Encode( new() { ["a.bin"] = default, ["é.bin"] = info } ) );
+		var manifest = NetworkAssetManifest.Decode( bytes, default );
+		Assert.AreEqual( info, manifest.Files["é.bin"] );
+		Assert.AreEqual( 2, manifest.Files.Count );
+		Assert.AreEqual( 0, NetworkAssetManifest.Decode( NetworkAssetManifest.Encode( new() ), default ).Files.Count );
+	}
+
+	[TestMethod]
+	public void BinaryManifestRejectsMalformedEntries()
+	{
+		static void Reject( byte[] bytes ) =>
+			Assert.ThrowsException<InvalidDataException>( () => NetworkAssetManifest.Decode( bytes, default ) );
+
+		var valid = NetworkAssetManifest.Encode( new() { ["a.bin"] = default, ["b.bin"] = default } );
+		for ( int i = 0; i < valid.Length; i++ ) Reject( valid[..i] );
+		Reject( [.. valid, 0] );
+		Reject( NetworkAssetManifest.Encode( new() { ["../a.bin"] = default } ) );
+		Reject( NetworkAssetManifest.Encode( new() { [WorkshopItemMetaData.FileName] = default } ) );
+		Reject( NetworkAssetManifest.Encode( new() { ["a.bin"] = new( -1, 0 ) } ) );
+		var first = Array.IndexOf( valid, (byte)'a' );
+		valid[first] = (byte)'b';
+		Reject( valid );
+		valid[first] = 0xff;
+		Reject( valid );
+		Array.Fill( valid, (byte)0xff, 5, 4 );
+		Reject( valid );
+	}
+
 	GlobalContext previous;
 	MemoryFileSystem files;
 	LargeNetworkFiles downloads;
@@ -102,7 +166,22 @@ public class LargeNetworkFilesTests
 		Assert.ThrowsException<TimeoutException>( () => Request( "assets/public.bin", state: Connection.ChannelState.LoadingServerInformation ) );
 	}
 
-	byte[] Request( string path, bool isHost = true, Connection.ChannelState state = Connection.ChannelState.Connected )
+	[TestMethod]
+	public void WithdrawnFileIsNotReadAfterWaitingForBandwidth()
+	{
+		var previousRate = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 128;
+			Assert.AreEqual( 0, Request( "assets/public.bin", withdraw: true ).Length );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previousRate;
+		}
+	}
+
+	byte[] Request( string path, bool isHost = true, Connection.ChannelState state = Connection.ChannelState.Connected, bool withdraw = false )
 	{
 		return AsyncPump.RunSynchronously( async () =>
 		{
@@ -122,7 +201,10 @@ public class LargeNetworkFilesTests
 				request.Write( InternalMessageType.Packed );
 				system.Serialize( new LargeNetworkFiles.RequestFile( path ), ref request );
 				using var message = ByteStream.CreateReader( request.ToArray() );
+				if ( withdraw )
+					system.FileUploadDelay( (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency, 32 * 1024 );
 				system.HandleIncomingMessage( new NetworkSystem.NetworkMessage { Source = connection, Data = message } );
+				if ( withdraw ) downloads.RemoveFile( path );
 			}
 			finally
 			{

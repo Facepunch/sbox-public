@@ -135,7 +135,7 @@ public partial class MoveModeSwim
 	public override bool IsStandableSurface( in SceneTraceResult result )
 	{
 		var walk = GetComponent<MoveModeWalk>();
-		return result.Normal.Dot( Controller.UpDirection ) >= MathF.Cos( (walk?.GroundAngle ?? 45) * MathF.PI / 180 );
+		return result.Normal.Dot( Controller.UpDirection ) >= MathF.Cos( (walk?.GroundAngle ?? 45).DegreeToRadian() );
 	}
 
 	/// <summary>
@@ -199,9 +199,10 @@ public partial class MoveModeSwim
 		if ( acrossTrace.Hit || acrossTrace.StartedSolid )
 			return;
 
-		var down = Trace( across, Controller.WithVertical( across, waterHeight - 8 ) );
+		var lowest = waterHeight - SwimLevel * height;
+		var down = Trace( across, Controller.WithVertical( across, lowest ) );
 		if ( !down.Hit || down.StartedSolid || !IsStandableSurface( down )
-			|| down.EndPosition.Dot( Controller.UpDirection ) > waterHeight + ExitMaxHeight || down.EndPosition.Dot( Controller.UpDirection ) < waterHeight - 4 )
+			|| down.EndPosition.Dot( Controller.UpDirection ) > waterHeight + ExitMaxHeight )
 			return;
 
 		// The arc rises above the landing. Validate that extra headroom as well.

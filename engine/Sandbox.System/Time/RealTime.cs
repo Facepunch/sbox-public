@@ -53,11 +53,16 @@ public static class RealTime
 
 	static double LastTick;
 
+	/// <summary>
+	/// Limit the time a single frame can advance after a stall, including in NetSim.
+	/// </summary>
+	internal static float FrameDelta( double elapsed ) => (float)elapsed.Clamp( 0.0, 2.0 );
+
 	internal static void Update( double now )
 	{
 		if ( LastTick > 0 )
 		{
-			Delta = (float)(now - LastTick).Clamp( 0.0, 2.0 );
+			Delta = FrameDelta( now - LastTick );
 
 			SmoothDelta = MathX.Lerp( SmoothDelta, Delta, 0.1f );
 		}

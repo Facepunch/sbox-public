@@ -56,6 +56,16 @@ internal static partial class ConVarSystem
 			_ => null,
 		};
 
+		// The command's own suggestions for its first argument
+		if ( paramIndex == paramOffset && managed.GetAutoComplete( partialArg, count ) is { Length: > 0 } values )
+		{
+			return values.Select( x =>
+			{
+				var text = x.Command.Contains( ' ' ) ? $"\"{x.Command}\"" : x.Command;
+				return x with { Command = string.IsNullOrEmpty( remainingHint ) ? $"{commandPrefix} {text}" : $"{commandPrefix} {text} {remainingHint}" };
+			} ).ToArray();
+		}
+
 		List<ConCmdAttribute.AutoCompleteResult> results = new();
 
 		if ( suggestions is not null )
@@ -98,8 +108,11 @@ internal static partial class ConVarSystem
 
 		foreach ( var option in Members.Values
 										.Where( x => !x.IsHidden )
-										.Where( x => x.Name.StartsWith( partial, StringComparison.OrdinalIgnoreCase ) )
-										.OrderBy( x => x.Name ) )
+										.Select( x => (Command: x, Rank: MatchRank( x.Name, partial )) )
+										.Where( x => x.Rank >= 0 )
+										.OrderBy( x => x.Rank )
+										.ThenBy( x => x.Command.Name )
+										.Select( x => x.Command ) )
 		{
 			if ( string.Equals( option.Name, partial, StringComparison.OrdinalIgnoreCase )
 				&& option is ManagedCommand exactManaged )
@@ -125,5 +138,21 @@ internal static partial class ConVarSystem
 		}
 
 		return results.Take( count ).ToArray();
+	}
+
+	// 0 = prefix, 1 = starts a word (after _ . -), 2 = anywhere in the name, -1 = no match.
+	static int MatchRank( string name, string partial )
+	{
+		var index = name.IndexOf( partial, StringComparison.OrdinalIgnoreCase );
+		if ( index < 0 ) return -1;
+		if ( index == 0 ) return 0;
+
+		while ( index > 0 )
+		{
+			if ( name[index - 1] is '_' or '.' or '-' ) return 1;
+			index = name.IndexOf( partial, index + 1, StringComparison.OrdinalIgnoreCase );
+		}
+
+		return 2;
 	}
 }

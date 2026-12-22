@@ -14,6 +14,7 @@ public sealed class SceneCubemap : SceneLight
 
 	int priority;
 	ProjectionMode projection;
+	bool contactHardening = true;
 	Color tint;
 	float feathering;
 	BBox projectionBounds;
@@ -39,7 +40,7 @@ public sealed class SceneCubemap : SceneLight
 		this.tint = tint;
 		this.feathering = feathering;
 		projectionBounds = bounds;
-		if ( texture != null && texture.IsValid ) this.texture = texture;
+		if ( texture.IsValid() ) this.texture = texture;
 
 		Transform = transform;
 		Calculate();
@@ -69,6 +70,23 @@ public sealed class SceneCubemap : SceneLight
 				return;
 
 			projection = value;
+			RenderDirty();
+		}
+	}
+
+	/// <summary>
+	/// Sharpen reflections of surfaces close to what reflects them: the closer the reflected surface, the less roughness
+	/// blurs it. On by default.
+	/// </summary>
+	public bool ContactHardening
+	{
+		get => contactHardening;
+		set
+		{
+			if ( ContactHardening == value )
+				return;
+
+			contactHardening = value;
 			RenderDirty();
 		}
 	}
@@ -197,6 +215,7 @@ public sealed class SceneCubemap : SceneLight
 			envMap.Feathering = Feathering;
 			envMap.Priority = Priority;
 			envMap.Projection = Projection == ProjectionMode.Box ? Borealis.EnvMapProjection.Box : Borealis.EnvMapProjection.Sphere;
+			envMap.ContactHardening = ContactHardening;
 		}
 	}
 }

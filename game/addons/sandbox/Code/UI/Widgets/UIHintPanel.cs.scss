@@ -4,7 +4,7 @@
 {
 	UIHintPanel
 	{
-		@include ui-hint;
+		@include ui-tooltip;
 		position: absolute;
 		z-index: 10000;
 		pointer-events: none;

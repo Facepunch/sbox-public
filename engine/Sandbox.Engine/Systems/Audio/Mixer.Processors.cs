@@ -41,6 +41,11 @@ public partial class Mixer
 	// Instance field: each Mixer has its own processor scratch buffer.
 	// Previously static, which was a data race when multiple mixers ran on the mix thread.
 	MultiChannelBuffer _processorBuffer;
+	readonly Dictionary<Listener, int> _processorSilentSamples = new( ReferenceEqualityComparer.Instance );
+
+	// A quiet buffer can fall between echoes. Require two seconds below -140 dB before
+	// retiring a tail, rather than imposing a duration limit on audible reverb.
+	const float ProcessorSilenceThreshold = 1e-7f;
 
 	/// <summary>
 	/// Apply the processors in place to each per-listener buffer. These include everything our
@@ -56,9 +61,25 @@ public partial class Mixer
 		{
 			foreach ( var processor in processors )
 				processor.RemoveListeners( _snapshot.RemovedListeners );
+			foreach ( var listener in _snapshot.RemovedListeners )
+				_processorSilentSamples.Remove( listener );
 		}
 
-		if ( processors.Count == 0 ) return;
+		if ( processors.Count == 0 )
+		{
+			_processorSilentSamples.Clear();
+			return;
+		}
+
+		// Voices and child mixers wake their listeners. Only unfinished tails receive silence.
+		foreach ( var listener in _usedListeners )
+			_processorSilentSamples[listener] = 0;
+
+		if ( ShouldMixVoices() )
+		{
+			foreach ( var listener in _processorSilentSamples.Keys )
+				GetListenerBuffer( listener );
+		}
 
 		foreach ( var listener in _usedListeners )
 		{
@@ -79,12 +100,35 @@ public partial class Mixer
 				}
 			}
 
-			ApplyProcessors( processors, targetBuffer, listener, mixTransform );
+			var active = ApplyProcessors( processors, targetBuffer, listener, mixTransform );
+			var silentSamples = active ? 0 : _processorSilentSamples[listener] + AudioEngine.MixBufferSize;
+			if ( silentSamples < AudioEngine.SamplingRate * 2 )
+			{
+				_processorSilentSamples[listener] = silentSamples;
+				continue;
+			}
+
+			_processorSilentSamples.Remove( listener );
+			// Discard inaudible state so the next sound starts fresh.
+			Listener[] retired = [listener];
+			foreach ( var processor in processors )
+				processor.RemoveListeners( retired );
 		}
 	}
 
-	void ApplyProcessors( List<AudioProcessor> processors, MultiChannelBuffer targetBuffer, Listener listener, Transform mixTransform )
+	static bool HasProcessorSignal( MultiChannelBuffer buffer )
 	{
+		for ( int channel = 0; channel < buffer.ChannelCount; channel++ )
+		{
+			foreach ( var sample in buffer.Get( channel ).Buffer )
+				if ( MathF.Abs( sample ) > ProcessorSilenceThreshold ) return true;
+		}
+		return false;
+	}
+
+	bool ApplyProcessors( List<AudioProcessor> processors, MultiChannelBuffer targetBuffer, Listener listener, Transform mixTransform )
+	{
+		var active = HasProcessorSignal( targetBuffer );
 		foreach ( var processor in processors )
 		{
 			if ( !processor.Enabled ) continue;
@@ -105,6 +149,8 @@ public partial class Mixer
 				processor._listener = mixTransform;
 				processor.SetListener( listener );
 				processor.ProcessInPlace( _processorBuffer );
+				// Check intermediate output too: a later processor can delay or cancel it.
+				active |= HasProcessorSignal( _processorBuffer );
 
 				targetBuffer.Scale( (1.0f - processor.Mix).Clamp( 0f, 1f ) );
 				targetBuffer.MixFrom( _processorBuffer, processor.Mix.Clamp( 0, 1 ) );
@@ -114,5 +160,6 @@ public partial class Mixer
 				Log.Warning( e, $"Exception running processor: {processor} - {e.Message}" );
 			}
 		}
+		return active;
 	}
 }

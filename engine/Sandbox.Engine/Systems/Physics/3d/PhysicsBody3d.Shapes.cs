@@ -211,6 +211,18 @@ partial class PhysicsBody3d
 		return AddMeshShape( vertices, PlaneIndices, rebuildMass );
 	}
 
+	internal unsafe PhysicsShape AddHeightFieldShape( PhysicsGroupDescription physics, int resolution, float sizeScale, float heightScale, ReadOnlySpan<int> surfaces )
+	{
+		fixed ( int* indices = surfaces )
+		{
+			var settings = GetNativeShapeSettings();
+			settings.SurfaceIndices = (IntPtr)indices;
+			settings.SurfaceCount = surfaces.Length;
+			var shape = native.AddCookedHeightFieldShape( physics.Native, resolution, sizeScale, heightScale, settings );
+			return shape is null ? null : CompleteShapeCreation( shape );
+		}
+	}
+
 	/// <inheritdoc />
 	internal override unsafe PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default )
 	{

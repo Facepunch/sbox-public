@@ -53,6 +53,7 @@ internal class PanelSurfaceWidget : Frame
 
 		FocusMode = FocusMode.Click;
 		MouseTracking = true;
+		AcceptDrops = true;
 
 		Surface = new UISurface();
 		Surface.OnCursorChanged = name => Cursor = CursorFor( name );
@@ -218,6 +219,55 @@ internal class PanelSurfaceWidget : Frame
 		Surface.SetMouseButton( e.Button, true, e.KeyboardModifiers );
 		Surface.SetDoubleClick( e.Button );
 		e.Accepted = true;
+	}
+
+	bool _dragging;
+
+	/// <summary>
+	/// A drag from another widget (the asset browser) or the desktop, handed to the surface: the panel under it hears
+	/// "ondrop" and says whether it takes the files.
+	/// </summary>
+	public override void OnDragHover( DragEvent ev )
+	{
+		if ( !_dragging )
+		{
+			_dragging = true;
+			Surface.DragEnter( DraggedFiles( ev.Data ), ev.Data?.Text );
+		}
+
+		var action = Surface.DragOver( ev.LocalPosition * DpiScale );
+		ev.Action = action == Sandbox.UI.DropAction.None ? DropAction.Ignore : action == Sandbox.UI.DropAction.Move ? DropAction.Move : DropAction.Copy;
+	}
+
+	public override void OnDragLeave()
+	{
+		if ( !_dragging ) return;
+		_dragging = false;
+		Surface.DragLeave();
+	}
+
+	public override void OnDragDrop( DragEvent ev )
+	{
+		if ( !_dragging ) Surface.DragEnter( DraggedFiles( ev.Data ), ev.Data?.Text );
+		_dragging = false;
+
+		var action = Surface.Drop( ev.LocalPosition * DpiScale );
+		ev.Action = action == Sandbox.UI.DropAction.None ? DropAction.Ignore : action == Sandbox.UI.DropAction.Move ? DropAction.Move : DropAction.Copy;
+	}
+
+	/// <summary>The files a drag carries: the assets' paths, or the files from the desktop.</summary>
+	static List<string> DraggedFiles( DragData data )
+	{
+		var files = new List<string>();
+		if ( data is null ) return files;
+
+		foreach ( var asset in data.Assets ?? [] )
+		{
+			if ( !string.IsNullOrWhiteSpace( asset.AssetPath ) ) files.Add( asset.AssetPath );
+		}
+
+		if ( files.Count == 0 && data.HasFileOrFolder && data.FileOrFolder is { } file ) files.Add( file );
+		return files;
 	}
 
 	protected override void OnMouseWheel( WheelEvent e )

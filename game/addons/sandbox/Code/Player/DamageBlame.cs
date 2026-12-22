@@ -44,9 +44,7 @@ public sealed class DamageBlame : GameObjectSystem<DamageBlame>
 		if ( !go.IsValid() || !player.IsValid() ) return;
 		if ( Current is not { } system ) return;
 
-		if ( !system._handled.TryGetValue( go.Root, out var handle ) )
-			system._handled[go.Root] = handle = new Handle();
-
+		var handle = system._handled.GetOrCreate( go.Root );
 		handle.Player = player;
 		handle.Since = 0;
 	}
@@ -57,8 +55,15 @@ public sealed class DamageBlame : GameObjectSystem<DamageBlame>
 		return system._handled.TryGetValue( go.Root, out var handle ) && handle.Since < ThrowMemory ? handle.Velocity : null;
 	}
 
-	public static Player Find( in DamageInfo damage )
+	public static Player Find( in DamageInfo damage, GameObject victim )
 	{
+		// falls and crashes are on the victim, unless someone threw them: a crash names the vehicle as the weapon
+		if ( damage.Tags.Contains( DamageTags.Fall ) || damage.Tags.Contains( DamageTags.Crush ) )
+		{
+			var flung = damage.Weapon.IsValid() ? damage.Weapon : victim;
+			if ( flung.IsValid() && Current?.FindHandled( flung ) is { } lobber ) return lobber;
+		}
+
 		var attacker = damage.Attacker;
 
 		// exploding props pass themselves as the weapon, so a thrown barrel still counts as the thrower's
@@ -91,7 +96,7 @@ public sealed class DamageBlame : GameObjectSystem<DamageBlame>
 		if ( FindHandledRoot( go.Root ) is { } player ) return player;
 
 		// the player may be holding another part of the same welded contraption
-		if ( !go.Root.Components.GetAll<Rigidbody>().Any() ) return null;
+		if ( go.Root.Components.Get<Rigidbody>( FindMode.EnabledInSelfAndDescendants ) is null ) return null;
 
 		var bodies = new HashSet<Rigidbody>();
 		PhysicsHold.GetConnectedBodies( go, bodies );

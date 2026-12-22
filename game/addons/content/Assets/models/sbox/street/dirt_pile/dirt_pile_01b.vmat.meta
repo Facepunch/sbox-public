@@ -6,6 +6,7 @@
       "Title": "Dirt Pile 01B",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "dirtpile01b",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/dirt_pile/dirt_pile_01b.vmat"
       }
     },
     "HammerAutoPackageReferences": null

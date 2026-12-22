@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Barbed Wire Bandages",
+  "Subtitle": null,
+  "Category": "Gloves",
+  "ConditionalModels": null,
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/barbed_wire_bandages/barbed_wire_bandages_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/barbed_wire_bandages/barbed_wire_bandages_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": 0,
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 777340,
+  "Icon": {
+    "Path": "models/clothing/community/barbed_wire_bandages/barbed_wire_bandages.clothing.vtex",
+    "Mode": "Wrist",
+    "PositionOffset": "-51.6599922,-2.86999965,-1.76000023"
+  },
+  "__references": [],
+  "__version": 0
+}

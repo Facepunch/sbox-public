@@ -584,6 +584,26 @@ public class InlineParagraphTests
 	}
 
 	[TestMethod]
+	public void SurrogatePairsSurviveWhitespaceCollapseAcrossLabels()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		var first = Text( p, "  \U0001F600 a\U0001D11E  " );
+		var span = p.AddChild<Panel>();
+		span.Style.Display = DisplayMode.Inline;
+		Text( span, "\n\U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F1EF\U0001F1F5" );
+		Text( p, "\t\uD83Dz " );
+		root.Layout();
+		Assert.AreEqual( "\U0001F600 a\U0001D11E \U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F1EF\U0001F1F5 \uFFFDz",
+			p.LayoutTree.InlineContext.Text.Text );
+		var fragments = first.LayoutTree.Node.InlineFragments;
+		Assert.AreEqual( 2, fragments.Min( f => f.TextStart ) );
+		p.SelectAllInChildren();
+		Assert.AreEqual( "\U0001F600 a\U0001D11E \U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F1EF\U0001F1F5 \uFFFDz",
+			p.GetClipboardValue( false ) );
+	}
+
+	[TestMethod]
 	[DataRow( "office tail", "Calibri" )]
 	[DataRow( "\u0644\u0627 tail", "Arial" )]
 	[DataRow( "A\U0001F600e\u0301 tail", "Arial" )]

@@ -113,6 +113,17 @@ FriendCard.popup-panel
 			}
 		}
 
+		// Muting them, in the top right corner over their citizen - one above the other, to keep clear of its face
+		.mutes
+		{
+			position: absolute;
+			right: 10px;
+			top: 10px;
+			z-index: 10;
+			flex-direction: column;
+			gap: 6px;
+		}
+
 		// The whole card wide, so long names can run on over their citizen before they get cut off - a
 		// fixed width, since the name needs a real one to ellipsize against or it collapses to nothing
 		.who

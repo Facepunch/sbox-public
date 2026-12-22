@@ -437,18 +437,8 @@
               "CreateAttachments": false,
               "LodOverride": null,
               "MaterialGroup": null,
-              "MaterialOverride": {
-                "Id": "646d12a7-fa82-4b0c-9269-ba0788ea4788",
-                "Path": "materials/default/shit.vmat"
-              },
-              "Materials": {
-                "indexed": {
-                  "0": {
-                    "Id": "646d12a7-fa82-4b0c-9269-ba0788ea4788",
-                    "Path": "materials/default/shit.vmat"
-                  }
-                }
-              },
+              "MaterialOverride": null,
+              "Materials": null,
               "Model": {
                 "Id": "00000000-0000-0000-306d-2b8df8010000",
                 "Path": "models/dev/plane.vmdl"

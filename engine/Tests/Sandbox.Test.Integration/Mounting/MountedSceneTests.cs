@@ -100,6 +100,15 @@ public class MountedSceneTest
 	}
 
 	[TestMethod]
+	public async Task DisposingMountShutsDownUnbuiltSceneLoader()
+	{
+		var (host, loader) = await MountSceneSource();
+		host.Dispose();
+
+		Assert.AreEqual( 1, ((TestGameSceneResource)loader).ShutdownCount );
+	}
+
+	[TestMethod]
 	public async Task DisposingMountUnregistersTheSceneFile()
 	{
 		var (host, loader) = await MountSceneSource();
@@ -112,6 +121,7 @@ public class MountedSceneTest
 
 		host.Dispose();
 
+		Assert.AreEqual( 1, ((TestGameSceneResource)loader).ShutdownCount );
 		Assert.IsNull( SceneFile.Load( path ), "Scene should be unregistered after the mount is disposed" );
 	}
 }

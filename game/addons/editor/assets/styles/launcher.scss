@@ -92,7 +92,7 @@ LauncherWindow.dropping .projects { background-color: rgba( $accent, 0.06 ); bor
 	padding: 2px 24px 16px 24px;
 }
 
-.header .pagetitle { font-size: 20px; font-weight: 700; }
+.header .pagetitle { font-family: Poppins; font-size: 20px; font-weight: 700; }
 
 .header .count
 {
@@ -112,7 +112,7 @@ LauncherWindow.dropping .projects { background-color: rgba( $accent, 0.06 ); bor
 
 .header .grow { flex-grow: 1; }
 .header .searchbox { width: 240px; margin-right: 8px; }
-.header .flatbutton { margin-left: 8px; text-transform: none; letter-spacing: 0; }
+.header .flatbutton { margin-left: 8px; }
 .header .primarybutton { margin-left: 8px; }
 
 //
@@ -435,6 +435,7 @@ LauncherWindow.dropping .projects { background-color: rgba( $accent, 0.06 ); bor
 	flex-shrink: 0;
 	margin-bottom: 12px;
 	color: $text-muted;
+	font-family: Poppins;
 	font-size: 11px;
 	font-weight: 600;
 	letter-spacing: 0.6px;

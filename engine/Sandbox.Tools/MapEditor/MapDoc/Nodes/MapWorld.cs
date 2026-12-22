@@ -4,7 +4,6 @@ using NativeMapDoc;
 using Sandbox.ActionGraphs;
 using System;
 using System.ComponentModel.DataAnnotations;
-using System.Text.Json.Nodes;
 
 namespace Editor.MapDoc;
 
@@ -97,7 +96,7 @@ public sealed class MapWorld : MapNode
 		if ( string.IsNullOrEmpty( json ) )
 			return;
 
-		var jso = JsonNode.Parse( json ) as JsonObject;
+		var jso = Json.ParseToJsonObject( json );
 		if ( jso is null ) return;
 
 		var optionProvider = Scene.OverrideSourceLocation as ISerializationOptionProvider ?? throw new Exception( "Scene must have an OverrideSourceLocation" );

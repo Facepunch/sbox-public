@@ -3717,7 +3717,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void SetVertexBlend( HalfEdgeHandle hFaceVertex, Color32 blend )
 	{
-		if ( !hFaceVertex.IsValid )
+		if ( !hFaceVertex.IsValid || Blends[hFaceVertex] == blend )
 			return;
 
 		Blends[hFaceVertex] = blend;
@@ -3742,7 +3742,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void SetVertexColor( HalfEdgeHandle hFaceVertex, Color32 color )
 	{
-		if ( !hFaceVertex.IsValid )
+		if ( !hFaceVertex.IsValid || Colors[hFaceVertex] == color )
 			return;
 
 		Colors[hFaceVertex] = color;
@@ -4580,15 +4580,15 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	bool _keepVertexData;
 
-	internal void UpdateVertexData()
+	internal Model UpdateVertexData( Model source )
 	{
-		if ( _dirtyHalfEdges.Count == 0 ) return;
+		if ( _dirtyHalfEdges.Count == 0 ) return null;
 
 		// The built buffers no longer match the mesh, fall back to a full rebuild
 		if ( !_keepVertexData && !RestoreVertexData() )
 		{
 			_isDirty = true;
-			return;
+			return null;
 		}
 
 		var dirtySubmeshes = new HashSet<int>();
@@ -4622,6 +4622,14 @@ public sealed partial class PolygonMesh : IJsonConvert
 		}
 
 		_dirtyHalfEdges.Clear();
+
+		// Renderers snapshot a model's buffers on first use. Publish the edited meshes
+		// under a new model without rebuilding topology, traces or collision.
+		if ( dirtySubmeshes.Count == 0 ) return null;
+
+		var model = CreateRenderModelBuilder().Create();
+		model.TraceSource = source;
+		return model;
 	}
 
 	/// <summary>
@@ -4784,7 +4792,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 		_faceNormalCache.Clear();
 	}
 
-	internal Model CreateModel( MeshComponent.CollisionType collision )
+	ModelBuilder CreateRenderModelBuilder()
 	{
 		var builder = Model.Builder;
 		foreach ( var submesh in _submeshes )
@@ -4793,6 +4801,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 			builder.AddMesh( submesh.Mesh );
 		}
 
+		return builder;
+	}
+
+	internal Model CreateModel( MeshComponent.CollisionType collision )
+	{
+		var builder = CreateRenderModelBuilder();
 		if ( _meshVertices.Count >= 3 && _meshIndices.Count >= 3 )
 		{
 			AddCollision( builder, collision, _meshVertices, _meshIndices, _meshTriangleMaterials );

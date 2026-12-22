@@ -275,7 +275,7 @@ public class Preview : PreviewSceneWidget
 
 		// Saved focus bone that exists on this model, or nothing
 		var focus = _window.Graph?.PreviewFocusBone;
-		FocusBone = focus is not null && Model?.Bones.GetBone( focus ) is not null ? focus : null;
+		FocusBone = focus is not null && Model?.Bones.HasBone( (StringToken)focus ) == true ? focus : null;
 		_options.RefreshFocusBone();
 
 		// Same model - keep the live object, recreating it would pop the preview

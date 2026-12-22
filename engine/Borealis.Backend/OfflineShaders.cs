@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Borealis.ShaderRuntime;
 using System.Threading;
 using System.Threading.Tasks;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Slang;
 using Borealis.Slang.Native;
 
@@ -11,10 +14,14 @@ namespace Borealis.Backend;
 
 /// <summary>
 /// Builds <c>.shader_c</c> files for engine Slang shaders, addon assets and surfaces converted from core VFX
-/// shaders. The runtime reads current offline outputs before compiling.
+/// shaders. The runtime consumes the cooked data without loading the compiler.
 /// </summary>
 public static class OfflineShaders
 {
+	// Raise when cooking metadata changes without changing the binary format.
+	internal const int CookVersion = 3;
+	static readonly string[] VertexDefines = [PassModules.NoVertexWaves];
+
 	/// <summary>
 	/// Compiles missing or stale shaders under <paramref name="game"/> in parallel. Reports progress and errors to
 	/// <paramref name="log"/> and returns the number of failed sources.
@@ -42,7 +49,7 @@ public static class OfflineShaders
 			Warning = log,
 			ValidateUniformity = ValidateUniformity,
 			Rebuild = rebuild,
-			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0}, optimize {Ms( t.Phases[(int)CompilePhase.Optimize] ):F0})" ) : null
+			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0})" ) : null
 		};
 		// Each source's compile-thread time, by phase
 		SlangCompiler.Profile = phase => SlangWorkers.Current is { } tally ? new PhaseTimer( tally, phase ) : null;
@@ -51,12 +58,12 @@ public static class OfflineShaders
 		{
 			var spent = new SlangWorkers.Tally();
 			SlangWorkers.Spent.Value = spent;
-			var result = await compiler.CompileOfflineAsync( s.Source, s.Output, log ).ConfigureAwait( false );
+			var result = await CompileArchive( compiler, s.Source, s.Output, shaders, log ).ConfigureAwait( false );
 			if ( result is OfflineResult.Compiled or OfflineResult.Failed )
 			{
 				var p = spent.Phases;
 				log?.Invoke( $"{Path.GetRelativePath( game, s.Source ).Replace( '\\', '/' )}: {result}, {spent.Jobs} compiles, {Ms( spent.Ticks ):F0} ms compiling"
-					+ $" (slang {Ms( p[(int)CompilePhase.Slang] ):F0}, optimize {Ms( p[(int)CompilePhase.Optimize] ):F0}, describe {Ms( p[(int)CompilePhase.Describe] ):F0},"
+					+ $" (slang {Ms( p[(int)CompilePhase.Slang] ):F0}, describe {Ms( p[(int)CompilePhase.Describe] ):F0},"
 					+ $" preprocess {Ms( p[(int)CompilePhase.Preprocess] ):F0}, session {Ms( p[(int)CompilePhase.Session] ):F0}, cache save {Ms( p[(int)CompilePhase.CacheSave] ):F0})" );
 			}
 			return result;
@@ -118,7 +125,175 @@ public static class OfflineShaders
 			return Task.FromResult( OfflineResult.Failed );
 		}
 
-		return compiler.CompileOfflineAsync( source, null, log );
+		return CompileArchive( compiler, source, null, Path.Combine( game, "core", "shaders" ), log );
+	}
+
+	internal static bool RestrictClientCompiles
+	{
+		get => SlangWorkers.RestrictClientCompiles;
+		set => SlangWorkers.RestrictClientCompiles = value;
+	}
+
+	// Shader.CompileAsync and Shader.CompileFileAsync share this scope. It ends before
+	// the caller loads the result, so rendering cannot inherit permission to compile.
+	internal static async Task<OfflineResult> CompileForGameCodeAsync( string game, string source, Action<string> log )
+	{
+		SlangWorkers.Client.Value = new( FromGameCode: true );
+		return await CompileGameShaderAsync( game, source, log ).ConfigureAwait( false );
+	}
+
+	/// <summary>The complete shader set used by the desktop drawing tier.</summary>
+	public static IReadOnlyList<string> DrawingShaders { get; } = Array.AsReadOnly( new[]
+	{
+		"ui/ui_basic.shader", "ui/ui_cssbox.shader", "ui/ui_cssbox_batched.shader", "ui/ui_text.shader",
+		"ui/ui_backdropfilter.shader", "ui/ui_filter.shader", "ui/ui_borderwrap.shader", "ui/ui_dropshadow.shader",
+		"passes/frame/downsample_cs.shader", "passes/frame/text_gpufont_cs.shader"
+	} );
+
+	static string ArchiveCache( SlangCompiler compiler, string published )
+	{
+		var cacheFolder = compiler.CacheFolder ?? throw new InvalidOperationException( "Offline shader builds require a cache folder." );
+		var cacheKey = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( Path.GetFullPath( published ).Replace( '\\', '/' ) ) ) );
+		return Path.Combine( cacheFolder, "archives", cacheKey + ".slangcache" );
+	}
+
+	/// <summary>Update generated headers once before inventory. Converted shaders retain the original source's output path.</summary>
+	public static IEnumerable<(string Source, string Module)> ContentSources( string game )
+	{
+		if ( UpdateRecords( game, Console.WriteLine ) != 0 ) throw new InvalidDataException( "Shader record generation failed." );
+		var sources = Sources( game, Console.WriteLine );
+		RemoveStaleCompiles( sources.Select( s => Path.GetDirectoryName( s.Output ?? s.Source ) ), Console.WriteLine );
+		return sources.Select( s => (s.Output is null ? s.Source : s.Output[..^2], s.Source) );
+	}
+
+	/// <summary>Shared by shader jobs running in one content worker.</summary>
+	public sealed class ContentCompiler
+	{
+		readonly SlangCompiler compiler;
+		readonly string shaders;
+
+		/// <summary>Identity of the compiler, optimizer and cooked runtime format.</summary>
+		public uint Fingerprint { get; }
+
+		/// <summary>Use the same stage and archive caches as the standalone cooker.</summary>
+		public ContentCompiler( string game, bool rebuild )
+		{
+			// A headless content worker can use the same parallelism as CompileAll.
+			SlangCompiler.CompileThreads = Environment.ProcessorCount;
+			var native = EngineFolders.NativeIn( game );
+			shaders = Path.Combine( game, "core", "shaders" );
+			compiler = new SlangCompiler( native, [shaders] ) { CacheFolder = Path.Combine( game, ".source2", "borealisoffline" ), UseOffline = false, Rebuild = rebuild, ValidateUniformity = ValidateUniformity };
+			var identity = $"{SlangCompiler.OfflineIdentity( native, VertexDefines )}:{PrecompiledShaderArchive.Version}:{Borealis.Shaders.ShaderFile.AbiVersion}:{CookVersion}";
+			Fingerprint = BitConverter.ToUInt32( SHA256.HashData( Encoding.UTF8.GetBytes( identity ) ) );
+		}
+
+		/// <summary>Cook into the job's staging tree and report the transitive inputs of the cached stages.</summary>
+		public async Task<string[]> Compile( string source, string module, string output, Action<string> log )
+		{
+			Directory.CreateDirectory( Path.GetDirectoryName( output ) );
+			var published = SlangOutput.PathOf( source );
+			var result = await CompileArchive( compiler, module, output, shaders, log, published ).ConfigureAwait( false );
+			if ( result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return null;
+			var cache = SlangOutput.At( ArchiveCache( compiler, published ) );
+			var paths = compiler.Paths( module );
+			return cache.DependencyNames.Select( paths.Resolve ).Append( module ).Append( source ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
+		}
+	}
+
+	/// <summary>Cook one runtime artifact; compiler records and freshness information stay in the build cache.</summary>
+	internal static async Task<OfflineResult> CompileArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log, string published = null )
+	{
+		// The asset system and project scan can spell the same file differently. Both the cache key
+		// and the name stored in the runtime archive depend on the output path.
+		if ( output is null )
+		{
+			source = SlangCompiler.OnDiskCasing( Path.GetFullPath( source ) );
+			output = SlangOutput.PathOf( source );
+		}
+		published ??= output;
+		var cache = ArchiveCache( compiler, published );
+		Directory.CreateDirectory( Path.GetDirectoryName( cache ) );
+		var result = await compiler.CompileCacheAsync( source, cache, log, VertexDefines ).ConfigureAwait( false );
+		if ( result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return result;
+		var stamp = cache + ".runtime";
+		var input = $"{PrecompiledShaderArchive.Version}:{Borealis.Shaders.ShaderFile.AbiVersion}:{CookVersion}:{Digest( cache )}";
+		if ( result == OfflineResult.UpToDate && File.Exists( published ) && File.Exists( stamp )
+			&& File.ReadAllText( stamp ) == $"{input}:{Digest( published )}" )
+		{
+			if ( published != output ) File.Copy( published, output );
+			return result;
+		}
+		try
+		{
+			var cached = SlangOutput.At( cache ) ?? throw new InvalidDataException( "Shader build cache is missing." );
+			var sources = new ShaderSourceBundle { ApiLevel = cached.ApiLevel, Files = cached.Sources };
+			var declaration = ShaderDeclaration.Parse( ShaderFormat.ModuleText( source, File.ReadAllText( source ) ) );
+			if ( declaration.Kind == ShaderModuleKind.Pass )
+			{
+				var module = PassModule.Read( Path.GetFullPath( source ), compiler.IncludeFolders );
+				await PassModules.ExportPrecompiled( source, output, sources, module,
+					( stage, kind, values ) => compiler.CompilePassAsync( stage, kind, values ) ).ConfigureAwait( false );
+			}
+			else
+			{
+				var compiled = declaration.Kind == ShaderModuleKind.Raw
+					? await compiler.CompileRawAsync( source ).ConfigureAwait( false )
+					: await compiler.CompileSurfaceAsync( source ).ConfigureAwait( false );
+				var surface = SurfaceShaders.ExportPrecompiled( compiled, source, compiler.IncludeFolders );
+				WriteAtomic( output, PrecompiledShaderArchive.Write( new RuntimeShader { Name = Path.GetFileName( output ), Surface = surface }, sources ) );
+			}
+			WriteAtomic( stamp, Encoding.UTF8.GetBytes( $"{input}:{Digest( output )}" ) );
+			log?.Invoke( $"{Path.GetFileName( source )}: cooked runtime shader" );
+			return OfflineResult.Compiled;
+		}
+		catch ( Exception e )
+		{
+			log?.Invoke( $"{source}: runtime shader export failed: {e}" );
+			return OfflineResult.Failed;
+		}
+	}
+
+	static string Digest( string path )
+	{
+		using var stream = File.OpenRead( path );
+		return Convert.ToHexString( SHA256.HashData( stream ) );
+	}
+
+	internal static void WriteAtomic( string path, byte[] data )
+	{
+		Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) ) );
+		var temporary = path + "." + Guid.NewGuid().ToString( "N" ) + ".tmp";
+		try
+		{
+			File.WriteAllBytes( temporary, data );
+			File.Move( temporary, path, overwrite: true );
+		}
+		finally
+		{
+			if ( File.Exists( temporary ) ) File.Delete( temporary );
+		}
+	}
+
+	/// <summary>Checks that every desktop drawing shader is a readable cooked runtime shader.</summary>
+	public static int VerifyDrawingShaders( string game, Action<string> log )
+	{
+		var failed = 0;
+		foreach ( var shader in DrawingShaders )
+		{
+			try
+			{
+				var path = Path.Combine( game, "core", "shaders", shader + "_c" );
+				var archive = ShaderRuntime.PrecompiledShaderArchive.Load( path );
+				if ( archive.Programs.Length == 0 || archive.Programs.Any( p => p.Variants.Length == 0 ) )
+					throw new InvalidDataException( "No executable variants" );
+			}
+			catch ( Exception e )
+			{
+				failed++;
+				log?.Invoke( $"{shader}: {e.Message}. Run SboxBuild build-shaders before publishing the launcher." );
+			}
+		}
+		return failed;
 	}
 
 	/// <summary>Removes stale <c>.slang_c</c> outputs beside shaders that compile to <c>.shader_c</c>.</summary>
@@ -147,23 +322,32 @@ public static class OfflineShaders
 
 	/// <summary>
 	/// <see cref="CompileGameShaderAsync"/> for every <c>.shader</c> (Slang or VFX) under a game project's folder <paramref name="folder"/>
-	/// (its assets), a few at a time. Returns how many didn't fully compile.
+	/// (its assets), up to <paramref name="maxConcurrentSources"/> at a time. Returns how many didn't fully compile. <paramref name="finished"/> is told each shader
+	/// that compiled or failed, with what its compile logged: <paramref name="log"/> has every shader's lines interleaved.
 	/// </summary>
-	public static async Task<int> CompileGameShadersAsync( string game, string folder, Action<string> log, CancellationToken cancel = default )
+	public static async Task<int> CompileGameShadersAsync( string game, string folder, Action<string> log, int maxConcurrentSources,
+		Action<string, OfflineResult, IReadOnlyList<string>> finished = null, CancellationToken cancel = default )
 	{
 		if ( !Directory.Exists( folder ) ) return 0;
 		var sources = ModuleSources( folder ).Where( f => !IsHidden( folder, f ) ).ToList();
 		RemoveStaleCompiles( sources.Select( Path.GetDirectoryName ), log );
 		var failed = 0;
-		using var gate = new SemaphoreSlim( Math.Max( 1, Environment.ProcessorCount / 4 ) );
+		using var gate = new SemaphoreSlim( maxConcurrentSources, maxConcurrentSources );
 		await Task.WhenAll( sources.Select( async s =>
 		{
 			await gate.WaitAsync( cancel ).ConfigureAwait( false );
 			try
 			{
-				var result = await CompileGameShaderAsync( game, s, log ).ConfigureAwait( false );
+				var lines = new List<string>();
+				var result = await CompileGameShaderAsync( game, s, line =>
+				{
+					lock ( lines ) lines.Add( line );
+					log?.Invoke( line );
+				} ).ConfigureAwait( false );
 				if ( result == OfflineResult.Failed ) Interlocked.Increment( ref failed );
-				if ( result is OfflineResult.Compiled or OfflineResult.Failed ) log?.Invoke( $"{Path.GetRelativePath( folder, s ).Replace( '\\', '/' )}: {result}" );
+				if ( result is not (OfflineResult.Compiled or OfflineResult.Failed) ) return;
+				log?.Invoke( $"{Path.GetRelativePath( folder, s ).Replace( '\\', '/' )}: {result}" );
+				finished?.Invoke( s, result, lines );
 			}
 			finally
 			{
@@ -208,7 +392,7 @@ public static class OfflineShaders
 				continue;
 			}
 
-			var key = $"{SlangCompiler.Version}|{Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text ) ) )}";
+			var key = $"{SlangCompiler.Version}|{CompileCache.Hash( text )}";
 			Described known;
 			lock ( descriptions ) known = descriptions.GetValueOrDefault( source );
 			if ( known is { None: true } && known.Key == key ) continue;
@@ -258,7 +442,7 @@ public static class OfflineShaders
 			text.Append( file ).Append( '|' ).Append( info.LastWriteTimeUtc.Ticks ).Append( '|' ).Append( info.Length ).Append( '\n' );
 		}
 
-		return Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text.ToString() ) ) );
+		return CompileCache.Hash( text.ToString() );
 	}
 
 	static readonly HashSet<string> ShaderFileExtensions = new( StringComparer.OrdinalIgnoreCase ) { ".slang", ".slangh", ".hlsl", ".shader", ".fxc" };

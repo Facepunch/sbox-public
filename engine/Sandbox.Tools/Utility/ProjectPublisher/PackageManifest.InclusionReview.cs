@@ -42,7 +42,7 @@ public partial class ProjectPublisher
 				var paths = pathsByAsset.GetValueOrDefault( path, [path] );
 				if ( configured.Contains( path ) ) Add( path, "Referenced by a configured scene or project setting." );
 				if ( referencedOnly && paths.Any( IsResourcesPath ) ) Add( path, "Included by the Resources/ folder." );
-				if ( matcher.LastMatch( paths.Select( NormalizePublishPath ) ) is { Exclude: false } rule ) Add( path, $"Included by rule: {rule.Text}" );
+				if ( matcher.LastMatch( paths.Select( ResourceRule.NormalizePath ) ) is { Exclude: false } rule ) Add( path, $"Included by rule: {rule.Text}" );
 				if ( !referencedOnly && aliases.ContainsKey( path ) ) Add( path, "Included because all project assets are published." );
 				if ( path.StartsWith( "fonts/", StringComparison.OrdinalIgnoreCase ) ) Add( path, "Fonts are included automatically." );
 				if ( path.StartsWith( "localization/", StringComparison.OrdinalIgnoreCase ) ) Add( path, "Localization files are included automatically." );

@@ -4,7 +4,7 @@ using Borealis.Vulkan;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace Sandbox;
 

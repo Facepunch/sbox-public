@@ -1,0 +1,550 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
+{
+	rootNode =
+	{
+		_class = "RootNode"
+		children =
+		[
+			{
+				_class = "MaterialGroupList"
+				children =
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps =
+						[
+							{
+								from = "roundabout.vmat"
+								to = "models/sbox/playground/roundabout/materials/roundabout.vmat"
+							},
+							{
+								from = "models/sbox/playground/roundabout/roundabout.vmat"
+								to = "models/sbox/playground/roundabout/materials/roundabout.vmat"
+							},
+						]
+						use_global_default = true
+						global_default_material = "models/sbox/playground/roundabout/materials/roundabout.vmat"
+					},
+				]
+			},
+			{
+				_class = "Skeleton"
+				children =
+				[
+					{
+						_class = "Bone"
+						name = "mount"
+						origin = [ 0.0, 0.0, 0.0 ]
+						angles = [ 0.0, 0.0, 0.0 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "platform"
+						origin = [ 0.0, 0.0, 0.0 ]
+						angles = [ 0.0, 0.0, 0.0 ]
+						do_not_discard = true
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children =
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "mount"
+						filename = "models/sbox/playground/roundabout/roundabout.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = "mount"
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"middlepole_lod0",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "platform"
+						filename = "models/sbox/playground/roundabout/roundabout.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = "platform"
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"platform_lod0",
+								"post_lod0",
+							]
+						}
+					},
+				]
+			},
+			{
+				_class = "LODGroupList"
+				children =
+				[
+					{
+						_class = "LODGroup"
+						switch_threshold = 0.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes =
+						[
+							"mount",
+							"platform",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 25.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 70.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = false
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 150.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.45
+						auto_max_error = 0.0
+						auto_lock_border_vertices = false
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = false
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 200.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.45
+						auto_max_error = 0.0
+						auto_lock_border_vertices = false
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = false
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+				]
+			},
+			{
+				_class = "PhysicsShapeList"
+				children =
+				[
+					{
+						_class = "PhysicsShapeCylinder"
+						name = "mount"
+						parent_bone = "mount"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 10.7
+						point0 = [ 0.0, 0.0, 0.0 ]
+						point1 = [ 0.0, 0.0, 4.2 ]
+					},
+					{
+						_class = "PhysicsShapeCylinder"
+						name = "platform_deck"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 70.0
+						point0 = [ 0.0, 0.0, 4.2 ]
+						point1 = [ 0.0, 0.0, 9.39 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_1_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, -18.389999, 19.445 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 22.35, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_1_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, -35.645, 38.299999 ]
+						angles = [ -22.6493, -90.0, 0.0 ]
+						dimensions = [ 39.6339, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_1_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, -55.474998, 44.529999 ]
+						angles = [ 12.0568, -90.0, 0.0 ]
+						dimensions = [ 7.5062, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_1_4"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, -59.860001, 42.099998 ]
+						angles = [ 46.0868, -90.0, 0.0 ]
+						dimensions = [ 7.4594, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_1_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 18.17, -61.66, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_1_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -18.17, -61.66, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_1_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, -61.66, 40.220001 ]
+						angles = [ 0.0, 0.0, 0.0 ]
+						dimensions = [ 38.580002, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_2_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 18.389999, 0.0, 19.445 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 22.35, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_2_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 35.645, 0.0, 38.299999 ]
+						angles = [ -22.6493, 0.0, 0.0 ]
+						dimensions = [ 39.6339, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_2_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 55.474998, 0.0, 44.529999 ]
+						angles = [ 12.0568, 0.0, 0.0 ]
+						dimensions = [ 7.5062, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_2_4"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 59.860001, 0.0, 42.099998 ]
+						angles = [ 46.0868, 0.0, 0.0 ]
+						dimensions = [ 7.4594, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_2_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 61.66, 18.17, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_2_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 61.66, -18.17, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_2_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 61.66, 0.0, 40.220001 ]
+						angles = [ 0.0, 90.0, 0.0 ]
+						dimensions = [ 38.580002, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_3_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, 18.389999, 19.445 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 22.35, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_3_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, 35.645, 38.299999 ]
+						angles = [ -22.6493, 90.0, 0.0 ]
+						dimensions = [ 39.6339, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_3_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, 55.474998, 44.529999 ]
+						angles = [ 12.0568, 90.0, 0.0 ]
+						dimensions = [ 7.5062, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_3_4"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, 59.860001, 42.099998 ]
+						angles = [ 46.0868, 90.0, 0.0 ]
+						dimensions = [ 7.4594, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_3_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -18.17, 61.66, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_3_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 18.17, 61.66, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_3_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ 0.0, 61.66, 40.220001 ]
+						angles = [ 0.0, 180.0, 0.0 ]
+						dimensions = [ 38.580002, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_4_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -18.389999, 0.0, 19.445 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 22.35, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_4_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -35.645, 0.0, 38.299999 ]
+						angles = [ -22.6493, 180.0, 0.0 ]
+						dimensions = [ 39.6339, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_4_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -55.474998, 0.0, 44.529999 ]
+						angles = [ 12.0568, 180.0, 0.0 ]
+						dimensions = [ 7.5062, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "rail_4_4"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -59.860001, 0.0, 42.099998 ]
+						angles = [ 46.0868, 180.0, 0.0 ]
+						dimensions = [ 7.4594, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_4_1"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -61.66, -18.17, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_4_2"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -61.66, 18.17, 24.805 ]
+						angles = [ -90.0, 0.0, 0.0 ]
+						dimensions = [ 33.07, 2.24, 2.24 ]
+					},
+					{
+						_class = "PhysicsShapeBox"
+						name = "handle_4_3"
+						parent_bone = "platform"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						origin = [ -61.66, 0.0, 40.220001 ]
+						angles = [ 0.0, -90.0, 0.0 ]
+						dimensions = [ 38.580002, 2.24, 2.24 ]
+					},
+				]
+			},
+			{
+				_class = "PhysicsJointList"
+				children =
+				[
+					{
+						_class = "PhysicsJointRevolute"
+						name = "mount_platform_spin"
+						parent_body = "mount"
+						child_body = "platform"
+						anchor_origin = [ 0.0, 0.0, 4.2 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						friction = 0.0
+						enable_limit = false
+						min_angle = 0.0
+						max_angle = 0.0
+					},
+				]
+			},
+			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "mount"
+						mass_override = 150.0
+						inertia_scale = 1.0
+						linear_damping = 0.04
+						angular_damping = 0.15
+						use_mass_center_override = false
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 1.0
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "platform"
+						mass_override = 60.0
+						inertia_scale = 4.0
+						linear_damping = 0.04
+						angular_damping = 0.02
+						use_mass_center_override = false
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 1.0
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		anim_graph_name = ""
+		animation_graph_name = resource:""
+		skeleton_name = resource:""
+		base_model_name = ""
+	}
+}

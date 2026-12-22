@@ -16,6 +16,9 @@ internal sealed class MemoryBlock
 	public bool Dedicated;
 	public bool Images;
 
+	/// <summary>The residency priority for this entire allocation. Shared blocks group resources of equal priority.</summary>
+	public float Priority = 0.5f;
+
 	/// <summary>Whether it's a large block (<see cref="MemoryAllocator.LargeBlockSize"/>), for allocations too big for the small ones.</summary>
 	public bool Large;
 
@@ -77,6 +80,7 @@ internal sealed class MemoryBlock
 		// Free: the neighbours in its class's list. Recycled: NextFree links the spare nodes
 		public int PreviousFree, NextFree;
 		public bool Free;
+		public MemoryCategory Category;
 
 		// Allocated: what it holds (MemoryAllocator.SetOwner), or 0
 		public ulong Owner;
@@ -232,11 +236,13 @@ internal sealed class MemoryBlock
 	}
 
 	/// <summary>Give back what <see cref="TryAllocate"/> handed out as <paramref name="node"/>, merging it with free neighbours.</summary>
-	public void Release( int node )
+	public MemoryCategory Release( int node )
 	{
 		if ( (uint)node >= (uint)nodeCount || nodes[node].Free ) throw new ArgumentException( $"Node {node} isn't allocated", nameof( node ) );
 		Used -= nodes[node].Size;
 		nodes[node].Owner = 0;
+		var category = nodes[node].Category;
+		nodes[node].Category = default;
 
 		var next = nodes[node].NextPhysical;
 		if ( next >= 0 && nodes[next].Free )
@@ -256,6 +262,14 @@ internal sealed class MemoryBlock
 		}
 
 		AddFree( node );
+		return category;
+	}
+
+	public bool Classify( int node, MemoryCategory category )
+	{
+		if ( nodes[node].Category != MemoryCategory.Unclassified ) return false;
+		nodes[node].Category = category;
+		return true;
 	}
 
 	/// <summary>Note what the range <paramref name="node"/> names holds: a handle, so a block being emptied can find what's in it.</summary>

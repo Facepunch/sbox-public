@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Rabbit Facemask",
+  "Subtitle": "\"It's Rabbit Season\"",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/rabbit_facemask/rabbit_facemask_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Face",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 278844,
+  "Icon": {
+    "Path": "models/clothing/community/rabbit_facemask/rabbit_facemask.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "-8.70000267,-0.390000194,-0.190000534"
+  },
+  "__references": [],
+  "__version": 0
+}

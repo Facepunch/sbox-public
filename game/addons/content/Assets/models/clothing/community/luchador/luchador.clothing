@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Luchador",
+  "Subtitle": "The Great and Terrible El Terry",
+  "Category": "HatSpecial",
+  "ConditionalModels": {},
+  "Tags": "luchador hat mask wrestling",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/luchador/luchador_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/luchador/luchador_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom, Face, Glasses",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 63305,
+  "Icon": {
+    "Path": "models/clothing/community/luchador/luchador.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "4.11999893,0,0.319999993"
+  },
+  "__references": [],
+  "__version": 0
+}

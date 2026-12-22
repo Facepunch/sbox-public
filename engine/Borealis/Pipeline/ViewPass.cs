@@ -33,6 +33,9 @@ internal enum StaticFilter
 	/// Rendering on top of a cache: casters that aren't static and weren't settled by <see cref="ViewPass.SettledStamp"/>.
 	/// </summary>
 	Unsettled,
+
+	/// <summary>Static and settled casters including the wind pose of stationary vegetation, with no live overlay.</summary>
+	Distant,
 }
 
 /// <summary>

@@ -22,6 +22,12 @@ public sealed partial class FourWheelVehicle
 			// Sweeps starting overlapped cannot supply a useful entry contact. Probe
 			// the tyre's lateral cross-section to recover wall penetration, including
 			// overlaps introduced by steering while the vehicle is stationary.
+			// The probes all lie inside this slab; when nothing overlaps it, none of them can hit.
+			var margin = 0.1f * wheel.Scale;
+			var slab = new BBox( new Vector3( -(wheel.Radius + margin), -0.5f, -(wheel.Width * 0.5f + margin) ), new Vector3( wheel.Radius + margin, 0.5f, wheel.Width * 0.5f + margin ) );
+			var overlap = Ground( Scene.Trace.Box( slab, center, center ).Rotated( rotation ) );
+			if ( !overlap.Hit && !overlap.StartedSolid ) continue;
+
 			for ( var i = 0; i < 16; i++ )
 			{
 				var angle = i * MathF.Tau / 16;

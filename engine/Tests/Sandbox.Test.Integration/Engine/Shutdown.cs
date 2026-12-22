@@ -43,6 +43,9 @@ public class ShutdownTest
 		using var manifest = AsyncResourceLoader.Load( "textures/particles/spark_white.vtex" );
 		Assert.IsNotNull( manifest );
 
+		// Native tier0 depends on sentry.dll. Loading the managed assembly of the same name must not break a restart.
+		System.Reflection.Assembly.Load( "Sentry" );
+
 		TestInit.TestAppSystem.Shutdown();
 		Reinit();
 

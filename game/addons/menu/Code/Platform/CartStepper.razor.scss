@@ -1,7 +1,6 @@
 @import "/Platform/_platform.scss";
 
-// One less, how many, one more - round-ended as the buttons it replaces are; its size and slate are its place's (a
-// cart row's, an item card's)
+// One less, how many, one more - round-ended; its size and slate are the cart row's
 CartStepper
 {
 	flex-shrink: 0;
@@ -42,33 +41,30 @@ CartStepper
 		}
 	}
 
+	// The count, typed over to set it
 	.n
 	{
-		min-width: 26px;
+		width: 46px;
+		align-self: stretch;
+		align-items: center;
+		justify-content: center;
 		text-align: center;
 		font-size: 14px;
 		font-weight: 700;
 		color: $platform-text;
-	}
+		border-radius: $platform-radius;
+		border: 1px solid transparent;
+		cursor: text;
+		transition: border-color 0.1s ease;
 
-	.in
-	{
-		flex-grow: 1;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-
-		i
+		&:hover
 		{
-			font-size: 16px;
-			color: $platform-primary;
+			border-color: rgba( 128, 175, 255, 0.25 );
 		}
 
-		label
+		&:focus
 		{
-			font-size: 13px;
-			font-weight: 600;
-			color: $platform-text;
+			border-color: $platform-selected;
 		}
 	}
 }

@@ -41,8 +41,7 @@ internal static partial class GameShaders
 	static async Task<Shader> CompileSlang( string relativePath, string source, IReadOnlyList<(string Name, byte[] Data)> siblings, CancellationToken token )
 	{
 		ThreadSafe.AssertIsMainThread();
-		var stem = relativePath[..^Path.GetExtension( relativePath ).Length];
-		var resourceName = (ResourcePrefix + stem + ".shader").ToLowerInvariant();
+		var resourceName = (ResourcePrefix + relativePath.WithExtension( "shader" )).ToLowerInvariant();
 		var slangPath = Path.Combine( CacheFolder, resourceName );
 
 		var compiled = await Gated( token, async cancel =>
@@ -58,7 +57,8 @@ internal static partial class GameShaders
 			OfflineResult result;
 			try
 			{
-				result = await Task.Run( () => OfflineShaders.CompileGameShaderAsync( game, slangPath, message => { lock ( errors ) errors.Add( message.Replace( slangPath, relativePath ) ); } ), cancel );
+				void Report( string message ) { lock ( errors ) errors.Add( message.Replace( slangPath, relativePath ) ); }
+				result = await Task.Run( () => OfflineShaders.CompileForGameCodeAsync( game, slangPath, Report ), cancel );
 			}
 			catch ( Exception e ) when ( e is not OperationCanceledException )
 			{

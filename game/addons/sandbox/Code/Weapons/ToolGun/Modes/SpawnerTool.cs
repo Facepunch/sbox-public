@@ -208,6 +208,7 @@ public sealed class SpawnerTool : ToolMode
 		if ( IsValidState && Input.Pressed( "attack1" ) )
 		{
 			var transform = SnappedPreview ?? GetSpawnTransform( surface.Value );
+			if ( !LimitsSystem.CanSpawn( Spawner ) ) return;
 			DoSpawn( transform, surface.Value );
 			_rotationOffset = Rotation.Identity;
 			_spinRotation = Rotation.Identity;
@@ -295,7 +296,7 @@ public sealed class SpawnerTool : ToolMode
 		if ( player is null ) return;
 
 		var spawner = Spawner;
-		if ( spawner is PropSpawner && (!await spawner.Loading || !player.IsValid() || !this.IsValid() || spawner != Spawner) )
+		if ( spawner is PropSpawner or DuplicatorSpawner && (!await spawner.Loading || !player.IsValid() || !this.IsValid() || spawner != Spawner) )
 			return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData

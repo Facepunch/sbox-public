@@ -229,6 +229,10 @@ struct ToolsVis
                 nNumLights++;
         }
 
+        // The suns aren't in the clusters, but each takes one of a luxel's four baked light slots
+        if ( ToolsVisMode == ToolsVisModes::IndexedLightingCount )
+            nNumLights += ( g_DirectionalLightEnabled ? 1 : 0 ) + ExtraSunCount();
+
         HandleLightingComplexity(vColor, nNumLights);
 
         if ( ToolsVisMode == ToolsVisModes::LightingComplexity )

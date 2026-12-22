@@ -1,4 +1,4 @@
-﻿using Sandbox.Internal;
+using Sandbox.Internal;
 using System;
 using Sandbox.Diagnostics;
 
@@ -98,9 +98,6 @@ internal static class ManagedTools
 			Sandbox.Engine.IToolsDll.Current?.Spin();
 			System.Threading.Thread.Sleep( 16 );
 		}
-
-		if ( !string.IsNullOrWhiteSpace( AccountInformation.AvatarJson ) )
-			Avatar.AvatarJson = AccountInformation.AvatarJson;
 	}
 
 	static bool _wasActiveWindow;
@@ -291,7 +288,7 @@ internal static class ManagedTools
 	internal static void StartSplashScreen()
 	{
 		// Panel UI is drawn before Bootstrap.Init gets to its normal material preload.
-		Material.Preload();
+		EngineMaterialServices.Preload();
 		FontManager.Instance.LoadAll( EngineFileSystem.CoreContent );
 		EditorSplashScreen.Singleton = new EditorSplashScreen();
 		HoldHeartbeat( true );

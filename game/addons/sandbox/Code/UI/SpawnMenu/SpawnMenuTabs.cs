@@ -4,12 +4,11 @@ namespace Sandbox;
 
 internal static class SpawnMenuTabs
 {
-	internal static void PopulateTabs<T>( this TabPanel tabs, string cookieKey )
+	internal static void PopulateTabs<T>( this TabPanel tabs )
 	{
 		if ( !tabs.IsValid() || tabs.Body.ChildrenCount > 0 ) return;
 
-		var bar = tabs.TabBar;
-		bar.AutoHideText = false;
+		tabs.TabBar.AutoHideText = false;
 
 		var pageTypes = Game.TypeLibrary.GetTypes<T>()
 			.Where( type => !type.IsAbstract && type.TargetType != typeof( BaseSpawnMenu ) )
@@ -36,15 +35,5 @@ internal static class SpawnMenuTabs
 			if ( page is BaseSpawnMenu spawnPage )
 				spawnPage.MenuTab = tab;
 		}
-
-		var savedPage = Game.Cookies.Get<string>( cookieKey, null );
-		var selected = bar.Tabs.FirstOrDefault( tab => tab.UserData.GetType().Name == savedPage ) ?? bar.SelectedTab;
-		if ( selected is null ) return;
-
-		void SaveSelection( Tab tab ) => Game.Cookies.Set( cookieKey, tab?.UserData?.GetType().Name );
-
-		bar.SelectTab( selected );
-		SaveSelection( selected );
-		bar.SelectionChanged += SaveSelection;
 	}
 }

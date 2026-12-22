@@ -1,7 +1,7 @@
 {
   "guid": "506290f5-7826-45ba-8b07-d3de20ef0901",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "M Pipe Thin Valve",
       "Type": "model",
@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/modular_pipe_kit/m_pipe_thin_valve.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

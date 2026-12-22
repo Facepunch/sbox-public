@@ -68,7 +68,8 @@ Mode( Default );
 #define g_flAnisotropy		g_flAniosotrophy_Scattering_XYJitterScale.x
 #define g_flScattering		g_flAniosotrophy_Scattering_XYJitterScale.y
 
-	int		g_nJitterOffset	< Attribute( "g_nJitterOffset" ); >;
+	// .xyz = per-frame R3 low-discrepancy jitter offset in [0, 1), .w = 1 when previous accumulation is valid.
+	float4	g_vJitterOffset	< Attribute( "g_vJitterOffset" ); >;
 
 	float GetPhaseFunction( float cosPhi, float gFactor )
 	{
@@ -99,8 +100,6 @@ Mode( Default );
 		Last
 	};
 
-    Texture2D<float4> BlueNoise < Attribute("BlueNoise"); >;
-	
 	Texture3D<lpfloat4> InFogIndirectVolume 			< Attribute("InBakedFogTexture"); > ;
 	Texture3D<lpfloat4> InLightingTexture 				< Attribute( "InLightingTexture" ); > ;
     Texture3D<lpfloat4> InAccumulationTexture 			< Attribute("InAccumulationTexture" ); > ;
@@ -190,7 +189,7 @@ Mode( Default );
 		return float4( vTint, saturate( flContribution ) );
 	}
 
-	float3 IndirectLightingFromIBL( float3 vWorldPos )
+	float3 IndirectLightingFromIBL( float3 vWorldPos, uint nClusterIndex )
     {
 		#if (!D_INDIRECT_LIGHTING_FROM_IBL)
 				return 0.0f;
@@ -198,51 +197,34 @@ Mode( Default );
 		if ( NumEnvironmentMaps == 0 )
 			return 0.0f;
 
+		ClusterRange envRange = Cluster::Query( ClusterItemType_EnvMap, nClusterIndex );
+		if ( envRange.Count == 0 )
+			return 0.0f;
+
 		float3 vIndirectLighting = 0.0f;
 		float flDistAccumulated = 0.0f;
-		
-		for( uint i=0; i<1; i++ )
+
+		ClusterForEach( envRange )
 		{
-			uint index = i;
-			float3 vCubePos = mul( float4( vWorldPos.xyz, 1.0 ), EnvMapWorldToLocal( index ) ).xyz;
+			const uint index = envRange.Item;
+			const float3 vCubePos = mul( float4( vWorldPos.xyz, 1.0f ), EnvMapWorldToLocal( index ) ).xyz;
+			const EnvMapBlend blend = EnvMapBlend::At( index, vCubePos );
 
-			const float3 vEnvMapMin = EnvMapBoxMins(index);
-			const float3 vEnvMapMax = EnvMapBoxMaxs(index);
-
-			const float flEdgeFeathering = EnvMapFeathering( index );
-
-			float3 vIntersectA = min( ( vCubePos - vEnvMapMin ), ( vEnvMapMax - vCubePos ) ) ;
-			float3 vIntersectB = min( ( vCubePos - vEnvMapMax ), ( vEnvMapMin - vCubePos ) ) ;
-
-			float flDistance = min(
-				min( vIntersectA.x, min( vIntersectA.y, vIntersectA.z ) ),
-				min( -vIntersectB.x, -min( vIntersectB.y, vIntersectB.z ) )
-			);
-
-			if( flDistance < 0.0 )
+			if ( !blend.Reaches() )
 				continue;
 
-			float3 vPositionCubemapLocal = mul(float4(vWorldPos.xyz, 1.0), EnvMapWorldToLocal(index)).xyz;
-			float flLod = flDistance / length( vEnvMapMax - vEnvMapMin ); // More scattered the further from edges
+			const float3 vCubeSample = ClusterEnvMapTexture( index ).SampleLevel( g_sTrilinearWrap, vCubePos, 99.0f ).rgb * EnvMapColor( index );
 
-			float3 vParallaxCubemapLocal = CubeMapBoxProjection( normalize(vPositionCubemapLocal), vPositionCubemapLocal.xyz, EnvMapBoxMins(index).xyz, EnvMapBoxMaxs(index).xyz);
+			vIndirectLighting = lerp( vIndirectLighting, vCubeSample, 1.0f - flDistAccumulated );
 
-            float3 vCubeMapTexelDiffuse = SampleEnvironmentMapLevel( vParallaxCubemapLocal, max( flLod * 4, 0.25f ), index );
-
-			vIndirectLighting = lerp( vIndirectLighting, vCubeMapTexelDiffuse, 1.0 - flDistAccumulated );
-
-			flDistAccumulated += RemapValClamped(flDistance, min(-flEdgeFeathering, 0.0f), max(-flEdgeFeathering, 0.0f), 0.0, 1.0);
-
-			if (flDistAccumulated >= 1.0)
+			if ( blend.Cover( flDistAccumulated ) )
 				break;
-
 		}
 		return vIndirectLighting;
 	}
 	
-	void GetViewRay( uint2 nThreadId, out float3 origin, out float3 direction )
+	void GetViewRay( float2 uv, out float3 origin, out float3 direction )
 	{
-		float2 uv = float2( nThreadId ) + 0.5f;
 		float4 homogeneousOrigin = g_vViewOriginCorner + uv.x * g_vViewOriginDX + uv.y * g_vViewOriginDY;
 		origin = homogeneousOrigin.xyz;
 		direction = g_vViewCorner.xyz + uv.x * g_vViewDX.xyz + uv.y * g_vViewDY.xyz;
@@ -285,27 +267,29 @@ Mode( Default );
 			return;
 		}
 
-		// Lit up to the first slice that starts past the depth
-		if ( z > 0 && SliceStartDepth( z - 1 ) > flDepthMax )
+		// Lit through the slice IntegratePass's upper corner bounds read
+		if ( z > 1 && SliceStartDepth( z - 2 ) > flDepthMax )
 			return;
 
-		float3 vViewOrigin, vViewVector;
-		GetViewRay( nThreadId.xy, vViewOrigin, vViewVector );
-		float3 vViewDir = normalize( vViewVector );
-		float vJitterValue = 0.0f;
+		float3 vJitterValue = 0.5f;
 
 		#if (D_JITTER)
 		{
-			int2 vBlueNoiseCoord = ( int2( nThreadId.xy ) + int2( g_nJitterOffset, g_nJitterOffset ) ) & 63;
-			vJitterValue = BlueNoise[uint2( vBlueNoiseCoord )].x * 2.0f;
+			uint2 vNoiseSize = TextureDimensions2D( g_tBlueNoise, 0 );
+			uint2 vBlueNoiseCoord = ( nThreadId.xy + nThreadId.z * uint2( 37, 17 ) ) % vNoiseSize;
+			vJitterValue = frac( g_tBlueNoise.Load( int3( vBlueNoiseCoord, 0 ) ).rgb + g_vJitterOffset.xyz );
 		}
 		#endif
+
+		float3 vViewOrigin, vViewVector;
+		GetViewRay( float2( nThreadId.xy ) + vJitterValue.xy, vViewOrigin, vViewVector );
+		float3 vViewDir = normalize( vViewVector );
 
 		float flCurrentDeltaDepth = flCurrentSliceDepth - SliceStartDepth( z );
 
 		float4 vIncomingLightAndDensity = float4(0, 0, 0, 0);
 		// The view vector is unit depth, so this is view depth
-		float flJitteredDepth = flCurrentSliceDepth - vJitterValue * flCurrentDeltaDepth;
+		float flJitteredDepth = flCurrentSliceDepth - vJitterValue.z * flCurrentDeltaDepth;
 		float3 vJitteredWorldPos = g_vViewPos.xyz + vViewOrigin + vViewVector * flJitteredDepth;
 
 		float4 vVolumeContribution = GetContributionInBoundingVolumes(vJitteredWorldPos);
@@ -338,8 +322,9 @@ Mode( Default );
 		}
 		#endif
 
-		// Lights from the froxel's cluster, one per wave
-		ClusterRange lightRange = Cluster::Query( ClusterItemType_Light, vClusterUv, flJitteredDepth );
+		// Lights and envmaps from the froxel's cluster, one per wave
+		const uint nClusterIndex = Cluster::Index( vClusterUv, flJitteredDepth );
+		ClusterRange lightRange = Cluster::Query( ClusterItemType_Light, nClusterIndex );
 		ClusterForEach( lightRange )
 		{
 			BinnedLight light = DynamicLightConstantByIndex( lightRange.Item );
@@ -360,7 +345,7 @@ Mode( Default );
 			}
 			#else
 			{
-				vIncomingLightAndDensity.rgb += (1.0f - ddgi.a) * IndirectLightingFromIBL(vJitteredWorldPos).rgb;
+				vIncomingLightAndDensity.rgb += (1.0f - ddgi.a) * IndirectLightingFromIBL( vJitteredWorldPos, nClusterIndex ).rgb;
 			}
 			#endif
 		}
@@ -397,7 +382,7 @@ Mode( Default );
 		uint nView = nThreadId.z;
 
 		float3 vViewOrigin, vViewVector;
-		GetViewRay( nThreadId.xy, vViewOrigin, vViewVector );
+		GetViewRay( float2( nThreadId.xy ) + 0.5f, vViewOrigin, vViewVector );
 
 		float flSliceSize			= 1.0f * g_vOoVogFogWidthHeightDepth.z;
 		float flCurrentSlice		= 0.5 * g_vOoVogFogWidthHeightDepth.z;
@@ -430,18 +415,19 @@ Mode( Default );
 				// precision far from the origin.
 				float4 vVoxelPos = float4( vViewOrigin + vViewVector * flCurrentSliceDepth, 1.0f );
                 vVoxelPos = mul(g_matLastViewFrustum, vVoxelPos);
-                vVoxelPos.xy /= vVoxelPos.w;
+				float flPrevW = vVoxelPos.w;
+                vVoxelPos.xy /= flPrevW;
                 vVoxelPos.xyz = vVoxelPos.xyz * g_vPostWorldToFrustumScale.xyz + g_vPostWorldToFrustumBias.xyz;
+				bool bValidHistory = g_vJitterOffset.w > 0.0f
+					&& flPrevW > 0.0f
+					&& all( vVoxelPos.xyz >= 0.0f )
+					&& all( vVoxelPos.xyz <= 1.0f );
                 vVoxelPos.z = FogFrustumDepthToVoxelSliceZ(vVoxelPos.z);
-
-				float4 vPreviousColor = InAccumulationTexture.SampleLevel( VolumeSampler, vVoxelPos.xyz, 0 );
 
                 //
 				// Clamp to TAA bounds using color bounding box
 				// https://de45xmedrsdbp.cloudfront.net/Resources/files/TemporalAA_small-59732822.pdf#page=30
 				// 
-                float4 minColor = 65504.0f, maxColor = 0.0f;
-                
 				// 8 trilinear samples at texel corners to cover 3x3x3 neighborhood
 				float3 vCenterUV = (float3(vCoord) + 0.5f) * g_vOoVogFogWidthHeightDepth.xyz;
 				float3 vHalfTexel = 0.5f * g_vOoVogFogWidthHeightDepth.xyz;
@@ -453,15 +439,17 @@ Mode( Default );
 				// The four corners above this froxel are the four below the next one: sample only those, and keep them
 				float4 vAboveMin, vAboveMax;
 				CornerBounds( vCenterUV.xy, vHalfTexel.xy, float( zSlice + 1 ) * g_vOoVogFogWidthHeightDepth.z, vLitMin, vLitMax, vAboveMin, vAboveMax );
-				minColor = min( vBelowMin, vAboveMin );
-				maxColor = max( vBelowMax, vAboveMax );
+				float4 minColor = min( min( vBelowMin, vAboveMin ), vCurrentColor );
+				float4 maxColor = max( max( vBelowMax, vAboveMax ), vCurrentColor );
 				vBelowMin = vAboveMin;
 				vBelowMax = vAboveMax;
 
-                vTemporalColor = clamp(vPreviousColor, minColor, maxColor);
-
-				// Blend in current samples to limit temporal softening.
-                vTemporalColor = lerp(vCurrentColor, vTemporalColor, 0.999f);
+				vTemporalColor = vCurrentColor;
+				if ( bValidHistory )
+				{
+					float4 vPreviousColor = InAccumulationTexture.SampleLevel( VolumeSampler, vVoxelPos.xyz, 0 );
+					vTemporalColor = lerp( vCurrentColor, clamp( vPreviousColor, minColor, maxColor ), 0.95f );
+				}
 
 				OutAccumulationTexture[vCoord] = lpfloat4(vTemporalColor);
 

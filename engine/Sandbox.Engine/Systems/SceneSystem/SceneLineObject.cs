@@ -1,5 +1,6 @@
 ﻿using Sandbox.Rendering;
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Sandbox;
 
@@ -51,11 +52,7 @@ public class SceneLineObject : SceneCustomObject
 		set => Attributes.Set( "EndCap", (int)value );
 	}
 
-	public FaceMode Face
-	{
-		get => (FaceMode)_csAttributes.GetInt( "FaceMode" );
-		set => _csAttributes.Set( "FaceMode", (int)value );
-	}
+	public FaceMode Face { get; set; }
 
 	public bool Wireframe
 	{
@@ -151,7 +148,6 @@ public class SceneLineObject : SceneCustomObject
 	}
 
 	private static ComputeShader _cs = new( "shaders/passes/frame/line_cs.shader" );
-	private RenderAttributes _csAttributes = new();
 	private GpuBuffer<LinePoint> _pointBuffer;
 	private GpuBuffer<LineVertex> _vertexBuffer;
 	private GpuBuffer<uint> _indexBuffer;
@@ -159,12 +155,31 @@ public class SceneLineObject : SceneCustomObject
 	private static readonly SamplerState ClampSampler = new() { Filter = FilterMode.Anisotropic, MaxAnisotropy = 8, AddressModeU = TextureAddressMode.Clamp, AddressModeV = TextureAddressMode.Clamp };
 	private LinePoint[] _points = [];
 	private readonly CommandList _commandList = new( "SceneLine" );
+	private Material _drawMaterial;
+	private bool _drawLighting;
 
 	// The points' upload and the dispatch making the vertices from them, recorded before the draw (or for a whole run of
 	// objects before their draws, PrepareRunDraw), and whether that's been done for the next draw
 	private readonly CommandList _generateList = new( "SceneLine vertices" );
 	private bool _prepared;
 	private BBox _bounds;
+
+	/// <summary>
+	/// What the compute shader makes the vertices from, beside the points: the buffers it writes, and its settings.
+	/// </summary>
+	private readonly record struct VertexSource( GpuBuffer<LinePoint> Points, GpuBuffer<LineVertex> Vertices, GpuBuffer<uint> Indices, int PointCount, FaceMode Face, CapStyle StartCap, CapStyle EndCap, int TessellationLevel, int RoundedCapSegments );
+
+	/// <summary>What the vertices were last asked to be made from (<see cref="_sourcePoints"/> holds its points).</summary>
+	private VertexSource _source;
+
+	/// <summary>The points the vertices were last asked to be made from.</summary>
+	private LinePoint[] _sourcePoints = [];
+
+	// An older frame can still be generating its vertices while we record a new source.
+	// Only the version recorded in the dispatch's own list can become current.
+	private int _sourceVersion;
+	private volatile int _builtVersion;
+	private readonly Action<int> _markBuilt;
 
 	private int _pointCount;
 	private int _pointCapacity;
@@ -174,6 +189,7 @@ public class SceneLineObject : SceneCustomObject
 
 	public SceneLineObject( SceneWorld sceneWorld ) : base( sceneWorld )
 	{
+		_markBuilt = version => _builtVersion = version;
 #pragma warning disable CS0618
 		LineTexture = Texture.White;
 #pragma warning restore CS0618
@@ -246,11 +262,17 @@ public class SceneLineObject : SceneCustomObject
 	{
 		Bounds = _bounds;
 
-		if ( _pointCount == 0 )
+		if ( _pointCount < 2 )
+		{
+			ResetCommands();
 			return;
+		}
 
-		var startCap = StartCap;
-		var endCap = EndCap;
+		// Cylinders generate no cap geometry. Size the buffers and draw for the same caps the shader sees.
+		var startCap = Face == FaceMode.Cylinder ? CapStyle.None : StartCap;
+		var endCap = Face == FaceMode.Cylinder ? CapStyle.None : EndCap;
+		var indexCount = (_pointCount - 1) * _tessellationLevel * 6 + GetCapIndexCount( startCap ) + GetCapIndexCount( endCap );
+		var vertexCount = _pointCount * (_tessellationLevel + 1) + GetCapVertexCount( startCap ) + GetCapVertexCount( endCap );
 
 		if ( _pointCount > _pointCapacity )
 		{
@@ -260,38 +282,24 @@ public class SceneLineObject : SceneCustomObject
 			_pointBuffer = new GpuBuffer<LinePoint>( _pointCapacity, GpuBuffer.UsageFlags.Structured );
 		}
 
-		if ( CalculateIndexCount() > _indexCapacity )
+		if ( indexCount > _indexCapacity )
 		{
 			MainThread.QueueDispose( _indexBuffer );
 
-			_indexCapacity = (int)(CalculateIndexCount() * 1.5);
+			_indexCapacity = (int)(indexCount * 1.5);
 			_indexBuffer = new GpuBuffer<uint>( _indexCapacity, GpuBuffer.UsageFlags.Index | GpuBuffer.UsageFlags.Structured );
 		}
 
-		if ( CalculateVertexCount() > _vertexCapacity )
+		if ( vertexCount > _vertexCapacity )
 		{
 			MainThread.QueueDispose( _vertexBuffer );
 
-			_vertexCapacity = (int)(CalculateVertexCount() * 1.5);
+			_vertexCapacity = (int)(vertexCount * 1.5);
 			_vertexBuffer = new GpuBuffer<LineVertex>( _vertexCapacity, GpuBuffer.UsageFlags.Vertex | GpuBuffer.UsageFlags.Structured );
 		}
 
-		if ( Face == FaceMode.Cylinder )
-		{
-			// Unsupported on Cylinder
-			_csAttributes.Set( "StartCap", 0 );
-			_csAttributes.Set( "EndCap", 0 );
-		}
-		else
-		{
-			_csAttributes.Set( "StartCap", (int)startCap );
-			_csAttributes.Set( "EndCap", (int)endCap );
-		}
-
-		_csAttributes.Set( "TessellationLevel", _tessellationLevel );
-		_csAttributes.Set( "RoundedCapSegments", _roundedCapSegments );
-
-		BuildCommandList();
+		var source = new VertexSource( _pointBuffer, _vertexBuffer, _indexBuffer, _pointCount, Face, startCap, endCap, _tessellationLevel, _roundedCapSegments );
+		BuildCommandList( source, indexCount );
 	}
 
 	public void Clear()
@@ -309,69 +317,78 @@ public class SceneLineObject : SceneCustomObject
 		_pointBuffer = default;
 		_vertexBuffer = default;
 		_indexBuffer = default;
+		_source = default;
+		ResetCommands();
+	}
 
+	private void ResetCommands()
+	{
+		_drawMaterial = null;
 		_commandList.Reset();
 		_generateList.Reset();
-		_prepared = false;
 	}
 
-	private int CalculateIndexCount()
+	private void BuildCommandList( in VertexSource source, int indexCount )
 	{
-		// With tessellation, each segment creates tessellationLevel * 2 triangles
-		// (tessellationLevel quads, each quad = 2 triangles, each triangle = 3 indices)
-		int indicesPerSegment = _tessellationLevel * 2 * 3;
-		int lineIndices = (_pointCount - 1) * indicesPerSegment;
-
-		// Add indices for caps
-		int capIndices = GetCapIndexCount( StartCap ) + GetCapIndexCount( EndCap );
-
-		return lineIndices + capIndices;
-	}
-
-	private int CalculateVertexCount()
-	{
-		// Basic line vertices (tessellationLevel + 1 vertices per point to create tessellationLevel segments across width)
-		int lineVertices = _pointCount * (_tessellationLevel + 1);
-
-		// Add vertices for caps
-		int capVertices = GetCapVertexCount( StartCap ) + GetCapVertexCount( EndCap );
-
-		return lineVertices + capVertices;
-	}
-
-	private void BuildCommandList()
-	{
-		_commandList.Reset();
-		_generateList.Reset();
-		_prepared = false;
-
-		var indexCount = CalculateIndexCount();
-
-		if ( indexCount < 6 )
-			return;
-
 		if ( !_pointBuffer.IsValid() || !_vertexBuffer.IsValid() || !_indexBuffer.IsValid() )
+		{
+			ResetCommands();
+			return;
+		}
+
+		var sameLayout = source == _source;
+		UpdateVertexSource( source, sameLayout );
+		_generateList.Reset();
+
+		// Camera-facing vertices depend on the view, even when the points are unchanged.
+		if ( Face == FaceMode.Camera || _builtVersion != _sourceVersion )
+		{
+			// Upload point data to GPU (deferred to render thread)
+			_generateList.SetBufferData( _pointBuffer, _points, 0, _pointCount );
+
+			// Compute shader attributes, set for the draw after it too
+			SetComputeAttributes( _generateList );
+			_generateList.DispatchCompute( _cs, _pointCount, 1, 1 );
+
+			_generateList.ResourceBarrierTransition( (GpuBuffer)_vertexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
+			_generateList.ResourceBarrierTransition( (GpuBuffer)_indexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
+			_generateList.AddAction( _markBuilt, _sourceVersion );
+		}
+
+		// Moving points only change the upload. The draw references the same buffers and live attributes.
+		var lighting = Lighting;
+		if ( sameLayout && ReferenceEquals( _drawMaterial, Material ) && _drawLighting == lighting && _commandList.HasCommands )
 			return;
 
-		// Upload point data to GPU (deferred to render thread)
-		_generateList.SetBufferData( _pointBuffer, _points, 0, _pointCount );
-
-		// Compute shader attributes, set for the draw after it too
-		SetComputeAttributes( _generateList );
-		_generateList.DispatchCompute( _cs, _pointCount, 1, 1 );
-
-		_generateList.ResourceBarrierTransition( (GpuBuffer)_vertexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
-		_generateList.ResourceBarrierTransition( (GpuBuffer)_indexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
-
+		_commandList.Reset();
+		_drawLighting = lighting;
+		_drawMaterial = Material;
 		SetComputeAttributes( _commandList );
-
-		// Setup and draw using sceneobjects attributes... this needs a good refactor.
-		if ( Lighting )
+		if ( lighting )
 		{
 			_commandList.SetupLighting( this, Attributes );
 		}
 
 		_commandList.DrawIndexed( _vertexBuffer, (GpuBuffer)_indexBuffer, Material, 0, indexCount, Attributes );
+	}
+
+	/// <summary>
+	/// Takes this frame's points and settings as the vertices' source. When they differ from the last ones, the vertices
+	/// aren't current until their dispatch runs again.
+	/// </summary>
+	private void UpdateVertexSource( in VertexSource source, bool sameLayout )
+	{
+		var points = _points.AsSpan( 0, _pointCount );
+
+		if ( sameLayout && MemoryMarshal.AsBytes( points ).SequenceEqual( MemoryMarshal.AsBytes( _sourcePoints.AsSpan( 0, _pointCount ) ) ) )
+			return;
+
+		if ( _sourcePoints.Length < _pointCount )
+			_sourcePoints = new LinePoint[_points.Length];
+
+		points.CopyTo( _sourcePoints );
+		_source = source;
+		_sourceVersion++;
 	}
 
 	void SetComputeAttributes( CommandList list )
@@ -380,14 +397,14 @@ public class SceneLineObject : SceneCustomObject
 		list.Attributes.Set( "VertexBuffer", (GpuBuffer)_vertexBuffer );
 		list.Attributes.Set( "IndexBuffer", (GpuBuffer)_indexBuffer );
 		list.Attributes.Set( "PointCount", _pointCount );
-		list.Attributes.Set( "FaceMode", _csAttributes.GetInt( "FaceMode" ) );
-		list.Attributes.Set( "StartCap", _csAttributes.GetInt( "StartCap" ) );
-		list.Attributes.Set( "EndCap", _csAttributes.GetInt( "EndCap" ) );
-		list.Attributes.Set( "TessellationLevel", _csAttributes.GetInt( "TessellationLevel" ) );
-		list.Attributes.Set( "RoundedCapSegments", _csAttributes.GetInt( "RoundedCapSegments" ) );
+		list.Attributes.Set( "FaceMode", (int)_source.Face );
+		list.Attributes.Set( "StartCap", (int)_source.StartCap );
+		list.Attributes.Set( "EndCap", (int)_source.EndCap );
+		list.Attributes.Set( "TessellationLevel", _source.TessellationLevel );
+		list.Attributes.Set( "RoundedCapSegments", _source.RoundedCapSegments );
 	}
 
-	internal override bool PreparesRunDraw => !IsGameDrawn;
+	internal override bool PreparesRunDraw => !IsGameDrawn && _generateList.HasCommands;
 
 	internal override void PrepareRunDraw()
 	{
@@ -398,7 +415,7 @@ public class SceneLineObject : SceneCustomObject
 	public override void RenderSceneObject()
 	{
 		base.RenderSceneObject();
-		if ( !_prepared ) _generateList.ExecuteOnRenderThread();
+		if ( _generateList.HasCommands && !_prepared ) _generateList.ExecuteOnRenderThread();
 		_prepared = false;
 		_commandList.ExecuteOnRenderThread();
 	}

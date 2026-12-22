@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -60,6 +59,8 @@ namespace CompilingTests
 			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) ); // Sandbox.System
 
 			return CSharpCompilation.Create( $"{assemblyName}.dll", SyntaxTree, refs, optn );
@@ -132,6 +133,8 @@ namespace CompilingTests
 			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) ); // Sandbox.System
 			if ( additionalReferences is not null )
 			{
@@ -196,6 +199,8 @@ namespace CompilingTests
 			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) );
 
 			CSharpCompilation compiler = CSharpCompilation.Create( $"poopy.dll", SyntaxTree, refs, optn );
@@ -275,13 +280,13 @@ namespace CompilingTests
 
 			System.Console.WriteLine( tree.GetText().ToString() );
 
-			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = null !, MethodIdentity = -1168963981, MethodName = \"TestWrappedStaticCall\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap static method call" );
+			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = null!, MethodIdentity = -1168963981, MethodName = \"TestWrappedStaticCall\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap static method call" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = this, MethodIdentity = -446800946, MethodName = \"TestWrappedInstanceCall\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap instance method call" );
-			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = null !, MethodIdentity = 1638661065, MethodName = \"TestWrappedStaticCallNoArg\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap static method call with no arg" );
+			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = null!, MethodIdentity = 1638661065, MethodName = \"TestWrappedStaticCallNoArg\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap static method call with no arg" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = this, MethodIdentity = -1769572979, MethodName = \"TestWrappedInstanceCallNoArg\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap instance method call with no arg" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = this, MethodIdentity = 1201362747, MethodName = \"ExpressionBodiedBroadcast\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap expression bodied method" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = this, MethodIdentity = -1316352073, MethodName = \"TestWrappedInstanceCallReturnType\", TypeName = \"TestWrapCall\"" ), "Generated code should wrap instance method call with return type" );
-			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = null !, MethodIdentity = 1168636003, MethodName = \"TestAsyncTaskCall\", TypeName = \"TestWrapCall\", IsStatic = true" ), "Generated code should wrap async Task method call" );
+			Assert.IsTrue( tree.GetText().ToString().Contains( "Object = null!, MethodIdentity = 1168636003, MethodName = \"TestAsyncTaskCall\", TypeName = \"TestWrapCall\", IsStatic = true" ), "Generated code should wrap async Task method call" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "MethodName = \"MyGenericCall\", TypeName = \"TestWrapCall\", IsStatic = false, Attributes = __898531504__Attrs, GenericArguments = new[] { typeof(T) } }" ), "Generated code should include closed generic types" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "MethodName = \"MyGenericCallAsync\", TypeName = \"TestWrapCall\", IsStatic = false, Attributes = __1383690312__Attrs, GenericArguments = new[] { typeof(T) } }" ), "Generated code should include closed generic types when returning a Task" );
 		}
@@ -326,7 +331,7 @@ namespace CompilingTests
 			var tree = compiler.SyntaxTrees.First();
 			System.Console.WriteLine( tree.GetText().ToString() );
 
-			Assert.IsTrue( tree.GetText().ToString().Contains( "WrapSet.OnWrapSetStatic(new global::Sandbox.WrappedPropertySet<bool> { Value = value!, Object = null !, Setter = __StaticProperty_WrapSet__CachedSetter" ), "Generated code should wrap static property set accessor" );
+			Assert.IsTrue( tree.GetText().ToString().Contains( "WrapSet.OnWrapSetStatic(new global::Sandbox.WrappedPropertySet<bool> { Value = value!, Object = null!, Setter = __StaticProperty_WrapSet__CachedSetter" ), "Generated code should wrap static property set accessor" );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "OnWrapSet(new global::Sandbox.WrappedPropertySet<bool> { Value = value!, Object = this, Setter = __InstanceProperty_WrapSet__CachedSetter" ), "Generated code should wrap instance property set accessor" );
 		}
 
@@ -404,157 +409,10 @@ namespace CompilingTests
 			Assert.IsTrue( tree.GetText().ToString().Contains( "[return:DescriptionAttribute( \"Here's a description of the return value!\" )]" ) );
 		}
 
-		[TestMethod]
-		public void ArrayPoolSharedIsRedirectedForAddons()
-		{
-			var rewritten = RunArrayPoolRewrite( asSourceGenerator: false );
-
-			Assert.IsTrue( rewritten.Contains( "global::Sandbox.Internal.PublicArrayPool<int>.Shared" ), "Expected ArrayPool.Shared to be redirected to PublicArrayPool.Shared" );
-			Assert.IsFalse( rewritten.Contains( "return ArrayPool<int>.Shared" ), "Redirected code should not retain direct ArrayPool.Shared access" );
-		}
-
-		[TestMethod]
-		public void ArrayPoolSharedUnaffectedForEngineGenerators()
-		{
-			var rewritten = RunArrayPoolRewrite( asSourceGenerator: true );
-
-			Assert.IsTrue( rewritten.Contains( "return ArrayPool<int>.Shared" ), "Engine compilation should keep ArrayPool.Shared untouched" );
-			Assert.IsFalse( rewritten.Contains( "global::Sandbox.Internal.PublicArrayPool<int>.Shared" ), "Engine compilation should not inject PublicArrayPool helper" );
-		}
-
-		[DataTestMethod]
-		[DataRow( "using AP = System.Buffers.ArrayPool<int>; public static class C { public static int[] M() => AP.Shared.Rent( 1 ); }" )]
-		[DataRow( "using static System.Buffers.ArrayPool<int>; public static class C { public static int[] M() => Shared.Rent( 1 ); }" )]
-		[DataRow( "using B = System.Buffers; public static class C { public static int[] M() => B.ArrayPool<int>.Shared.Rent( 1 ); }" )]
-		[DataRow( "using System.Buffers; public class D : ArrayPool<int> { public override int[] Rent( int n ) => null; public override void Return( int[] a, bool c = false ) { } } public static class C { public static int[] M() => D.Shared.Rent( 1 ); }" )]
-		public void ArrayPoolSharedIsRedirectedWhateverTheSpelling( string source )
-		{
-			var rewritten = RunArrayPoolRewrite( asSourceGenerator: false, source );
-
-			Assert.IsTrue( rewritten.Contains( "global::Sandbox.Internal.PublicArrayPool<int>.Shared" ),
-				$"Expected the redirect to fire, got:\n{rewritten}" );
-		}
-
-		private string RunArrayPoolRewrite( bool asSourceGenerator, string source = null )
-		{
-			const string DefaultSource = """
-	using System.Buffers;
-
-	public static class ArrayPoolConsumer
-	{
-		public static int[] Acquire()
-		{
-			return ArrayPool<int>.Shared.Rent(1);
-		}
-	}
-	""";
-
-			var additionalReferences = new[]
-			{
-				MetadataReference.CreateFromFile( typeof( ArrayPool<int> ).Assembly.Location )
-			};
-
-			var compiler = BuildString(
-				source ?? DefaultSource,
-				assemblyName: "array_pool_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator,
-				additionalReferences: additionalReferences );
-
-			// BuildString hardcodes this path via CSharpSyntaxTree.ParseText(..., path: InputSyntaxTreePath)
-			var processedTree = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath );
-			return processedTree.GetText().ToString();
-		}
-
-		[TestMethod]
-		public void StringBuilderIsRedirectedForAddons()
-		{
-			var rewritten = RunStringBuilderRewrite( asSourceGenerator: false );
-			var stripped = rewritten.Replace( "global::Sandbox.Internal.SafeStringBuilder", "" );
-
-			Assert.IsTrue( rewritten.Contains( "global::Sandbox.Internal.SafeStringBuilder" ) );
-			Assert.IsFalse( stripped.Contains( "StringBuilder" ), "All StringBuilder references should be rewritten in addon mode" );
-		}
-
-		[TestMethod]
-		public void StringBuilderFullyQualifiedIsRedirectedForAddons()
-		{
-			var rewritten = RunStringBuilderQualifiedRewrite( asSourceGenerator: false );
-
-			Assert.IsTrue( rewritten.Contains( "global::Sandbox.Internal.SafeStringBuilder" ) );
-			Assert.IsFalse( rewritten.Contains( "System.Text.StringBuilder" ) );
-		}
-
-		[TestMethod]
-		public void StringBuilderFullyQualifiedUnaffectedForEngineGenerators()
-		{
-			var rewritten = RunStringBuilderQualifiedRewrite( asSourceGenerator: true );
-
-			Assert.IsTrue( rewritten.Contains( "System.Text.StringBuilder" ) );
-			Assert.IsFalse( rewritten.Contains( "global::Sandbox.Internal.SafeStringBuilder" ) );
-		}
-
-		private string RunStringBuilderQualifiedRewrite( bool asSourceGenerator )
-		{
-			const string Source = """
-	public static class StringBuilderQualifiedConsumer
-	{
-		public static string Build()
-		{
-			System.Text.StringBuilder sb = new System.Text.StringBuilder(100);
-			sb.Append("Hello");
-			return sb.ToString();
-		}
-	}
-	""";
-
-			var compiler = BuildString(
-				Source,
-				assemblyName: "stringbuilder_qualified_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
-
-			var processedTree = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath );
-			return processedTree.GetText().ToString();
-		}
-
 		[DataTestMethod]
 		[DataRow( false )]
 		[DataRow( true )]
-		public void StringWriterIsRedirectedForAddons( bool asSourceGenerator )
-		{
-			const string Source = """
-	using System.IO;
-
-	public static class StringWriterConsumer
-	{
-		public static string Build()
-		{
-			StringWriter writer = new StringWriter();
-			System.IO.StringWriter other = new System.IO.StringWriter( writer.GetStringBuilder() );
-			other.Write( "Hello" );
-			return writer.ToString();
-		}
-	}
-	""";
-
-			var compiler = BuildString(
-				Source,
-				assemblyName: "stringwriter_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
-
-			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
-			var stripped = rewritten.Replace( "global::Sandbox.Internal.SafeStringWriter", "" );
-
-			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "global::Sandbox.Internal.SafeStringWriter" ) );
-			Assert.AreEqual( asSourceGenerator, stripped.Contains( "StringWriter(" ), "Every StringWriter reference should be rewritten in addon mode only" );
-		}
-
-		[DataTestMethod]
-		[DataRow( false )]
-		[DataRow( true )]
-		public void StreamBaseIsRedirectedForAddons( bool asSourceGenerator )
+		public void StreamBaseIsNotRewritten( bool asSourceGenerator )
 		{
 			const string Source = """
 	using System.IO;
@@ -573,54 +431,48 @@ namespace CompilingTests
 			var compiler = BuildString(
 				Source,
 				assemblyName: "stream_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+				asSourceGenerator: asSourceGenerator );
 
 			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
 
-			Assert.AreEqual( asSourceGenerator, rewritten.Contains( "Direct : Stream" ) );
-			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "Direct : global::Sandbox.Internal.SafeStream" ) );
-			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "Qualified : global::Sandbox.Internal.SafeStream, System.IDisposable" ) );
-			Assert.AreEqual( asSourceGenerator ? 0 : 2, rewritten.Split( "SafeStream" ).Length - 1, "Only a Stream base class should be rewritten" );
+			// The runtime gives a package class deriving from Stream a base of its own, so the source stays as written
+			Assert.IsTrue( rewritten.Contains( "Direct : Stream" ), rewritten );
+			Assert.IsTrue( rewritten.Contains( "Qualified : System.IO.Stream, System.IDisposable" ), rewritten );
+			Assert.IsTrue( rewritten.Contains( "Derived : MemoryStream" ), rewritten );
+			Assert.IsFalse( rewritten.Contains( "SafeStream" ), rewritten );
 		}
 
 		[DataTestMethod]
 		[DataRow( false )]
 		[DataRow( true )]
-		public void ReadersAndDecodersAreRedirectedForAddons( bool asSourceGenerator )
+		public void ReadersAndCodecsAreNotRedirectedForAddons( bool asSourceGenerator )
 		{
 			const string Source = """
 	using System;
 	using System.IO;
 	using System.Text;
-	using Reader = System.IO.StreamReader;
 
 	public class OwnReader : StreamReader
 	{
 		public OwnReader( Stream s ) : base( s ) { }
 		public bool AtEnd => EndOfStream;
-		public bool BaseAtEnd => base.EndOfStream;
 	}
 
-	public class Holder { public StreamReader Reader; public Encoding Encoding; }
+	public class OwnBinaryReader : BinaryReader
+	{
+		public OwnBinaryReader( Stream s ) : base( s ) { }
+	}
 
 	public static class ReaderConsumer
 	{
-		public static string Run( Stream stream, Encoding maybe, Holder holder )
+		public static string Run( Stream stream, Encoding maybe )
 		{
 			StreamReader reader = new StreamReader( stream );
-			StreamReader implicitReader = new( stream, Encoding.Unicode );
-			var aliased = new Reader( stream );
-			var binary = new System.IO.BinaryReader( stream, Encoding.UTF8 );
+			var binary = new BinaryReader( stream, Encoding.UTF8 );
 			Decoder decoder = Encoding.Unicode.GetDecoder();
 			Encoder encoder = new UTF32Encoding().GetEncoder();
-			Decoder maybeDecoder = maybe?.GetDecoder();
-			Decoder chainedDecoder = holder?.Encoding.GetDecoder();
 			Func<Decoder> factory = maybe.GetDecoder;
-			bool? maybeEnd = holder.Reader?.EndOfStream;
-			bool? chainedEnd = holder?.Reader.EndOfStream;
-			var name = nameof( reader.EndOfStream );
-			return reader.EndOfStream ? name : reader.ReadLine();
+			return reader.EndOfStream ? null : reader.ReadLine();
 		}
 	}
 	""";
@@ -628,83 +480,30 @@ namespace CompilingTests
 			var compiler = BuildString(
 				Source,
 				assemblyName: "reader_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+				asSourceGenerator: asSourceGenerator );
 
 			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
-			var addon = !asSourceGenerator;
 
-			Assert.AreEqual( addon, rewritten.Contains( "OwnReader : global::Sandbox.Internal.SafeStreamReader" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeStreamReader( stream )" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeStreamReader( stream, Encoding.Unicode )" ), "A target-typed new must create the safe reader too" );
-			Assert.AreEqual( addon, !rewritten.Contains( "new Reader( stream )" ), "An aliased creation must be rewritten" );
-			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeBinaryReader( stream, Encoding.UTF8 )" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "Encoding.Unicode.SafeGetDecoder()" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "new UTF32Encoding().SafeGetEncoder()" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "maybe?.SafeGetDecoder()" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "holder?.Encoding.SafeGetDecoder()" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "factory = maybe.SafeGetDecoder;" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "holder.Reader?.SafeIsAtEnd()" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "holder?.Reader.SafeIsAtEnd()" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "AtEnd => global::Sandbox.Internal.SafeStreamReader.IsAtEnd(this)" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "BaseAtEnd => global::Sandbox.Internal.SafeStreamReader.IsAtEnd(this)" ) );
-			Assert.AreEqual( addon, rewritten.Contains( "return reader.SafeIsAtEnd() ?" ) );
-			Assert.IsTrue( rewritten.Contains( "nameof( reader.EndOfStream )" ), "nameof keeps its operand" );
-			Assert.IsTrue( rewritten.Contains( "StreamReader reader =" ), "Declared types keep the real reader" );
+			// The runtime keeps calls racing on one reader or codec in bounds, so all of it stays as written
+			Assert.IsTrue( rewritten.Contains( "OwnReader : StreamReader" ) );
+			Assert.IsTrue( rewritten.Contains( "OwnBinaryReader : BinaryReader" ) );
+			Assert.IsTrue( rewritten.Contains( "new StreamReader( stream )" ) );
+			Assert.IsTrue( rewritten.Contains( "new BinaryReader( stream, Encoding.UTF8 )" ) );
+			Assert.IsTrue( rewritten.Contains( "Encoding.Unicode.GetDecoder()" ) );
+			Assert.IsTrue( rewritten.Contains( "new UTF32Encoding().GetEncoder()" ) );
+			Assert.IsTrue( rewritten.Contains( "factory = maybe.GetDecoder;" ) );
+			Assert.IsTrue( rewritten.Contains( "AtEnd => EndOfStream;" ) );
+			Assert.IsTrue( rewritten.Contains( "return reader.EndOfStream ?" ) );
 		}
 
+		// The runtime keeps them memory-safe when calls race, so addons get the real types
 		[DataTestMethod]
 		[DataRow( false )]
 		[DataRow( true )]
-		public void LinqPooledCopiesAreRedirectedForAddons( bool asSourceGenerator )
+		public void StringBuilderAndStringWriterAreNotRewritten( bool asSourceGenerator )
 		{
 			const string Source = """
-	using System.Collections.Generic;
-	using System.Linq;
-
-	public static class LinqConsumer
-	{
-		public static byte[] Build( IEnumerable<byte[]> chunks, List<byte> tail )
-		{
-			var flat = chunks.SelectMany( x => x ).Concat( tail );
-			var indexed = chunks.SelectMany( ( x, i ) => x );
-			return Enumerable.Concat( flat, indexed )?.Concat<byte>( tail ).ToArray();
-		}
-	}
-	""";
-
-			var compiler = BuildString(
-				Source,
-				assemblyName: "linq_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator,
-				additionalReferences: [MetadataReference.CreateFromFile( typeof( Enumerable ).Assembly.Location )] );
-
-			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
-
-			if ( asSourceGenerator )
-			{
-				Assert.IsFalse( rewritten.Contains( "Safe" ), "Engine generators leave LINQ alone" );
-				return;
-			}
-
-			Assert.IsTrue( rewritten.Contains( "chunks.SafeSelectMany( x => x ).SafeConcat( tail )" ), rewritten );
-			Assert.IsTrue( rewritten.Contains( "chunks.SelectMany( ( x, i ) => x )" ), "Only the single selector overload is redirected" );
-			Assert.IsTrue( rewritten.Contains( "global::SafeLinqExtensions.SafeConcat( flat, indexed )?.SafeConcat<byte>( tail )" ), rewritten );
-		}
-
-		[TestMethod]
-		public void StringBuilderUnaffectedForEngineGenerators()
-		{
-			var rewritten = RunStringBuilderRewrite( asSourceGenerator: true );
-
-			Assert.IsTrue( rewritten.Contains( "new StringBuilder(" ) );
-			Assert.IsFalse( rewritten.Contains( "global::Sandbox.Internal.SafeStringBuilder" ) );
-		}
-
-		private string RunStringBuilderRewrite( bool asSourceGenerator )
-		{
-			const string Source = """
+	using System.IO;
 	using System.Text;
 
 	public static class TestConsumer
@@ -712,8 +511,11 @@ namespace CompilingTests
 		public static string Build()
 		{
 			StringBuilder sb = new StringBuilder(100);
-			sb.Append("Hello");
-			return sb.ToString();
+			System.Text.StringBuilder other = new System.Text.StringBuilder();
+			StringWriter writer = new StringWriter( sb );
+			System.IO.StringWriter second = new System.IO.StringWriter( other );
+			writer.Write( "Hello" );
+			return writer.ToString() + second;
 		}
 	}
 	""";
@@ -721,11 +523,13 @@ namespace CompilingTests
 			var compiler = BuildString(
 				Source,
 				assemblyName: "stringbuilder_test",
-				asSourceGenerator: asSourceGenerator,
-				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+				asSourceGenerator: asSourceGenerator );
 
-			var processedTree = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath );
-			return processedTree.GetText().ToString();
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+
+			Assert.IsFalse( rewritten.Contains( "SafeString" ), rewritten );
+			Assert.IsTrue( rewritten.Contains( "StringBuilder sb = new StringBuilder(100);" ), rewritten );
+			Assert.IsTrue( rewritten.Contains( "System.IO.StringWriter second = new System.IO.StringWriter( other );" ), rewritten );
 		}
 	}
 }

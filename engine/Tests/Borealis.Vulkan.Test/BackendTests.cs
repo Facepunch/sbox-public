@@ -487,7 +487,7 @@ public class BackendTests : RenderGpuTest
 	[TestMethod]
 	public void RenderBackfacesNeedsNoDeclaration()
 	{
-		var undeclared = Borealis.Source2.Shaders.ShaderFile.FromModule( "shaders/undeclared_for_test.shader", [], [], [] );
+		var undeclared = Borealis.Shaders.ShaderFile.FromModule( "shaders/undeclared_for_test.shader", [], [], [] );
 		static Borealis.Source2.Materials.MaterialFile File( int? backfaces ) => new()
 		{
 			Name = "materials/test/backfaces_for_test.vmat",
@@ -507,8 +507,8 @@ public class BackendTests : RenderGpuTest
 		Assert.IsTrue( TwoSided( null, 1 ), "set in code, undeclared" );
 		Assert.IsFalse( TwoSided( 1, 0 ), "code's over the file's" );
 
-		var declared = Borealis.Source2.Shaders.ShaderFile.FromModule( "shaders/declared_for_test.shader", [],
-			[new Borealis.Source2.Shaders.ShaderCombo { Name = "F_RENDER_BACKFACES", Min = 0, Max = 1 }], [] );
+		var declared = Borealis.Shaders.ShaderFile.FromModule( "shaders/declared_for_test.shader", [],
+			[new Borealis.Shaders.ShaderCombo { Name = "F_RENDER_BACKFACES", Min = 0, Max = 1 }], [] );
 		Assert.IsTrue( Borealis.Backend.BackendMaterial.TwoSidedValue( declared, File( 0 ), null, [1] ), "a declared feature's value is the one" );
 	}
 
@@ -520,8 +520,8 @@ public class BackendTests : RenderGpuTest
 	[TestMethod]
 	public void ForwardFallsBackToDefaultMode()
 	{
-		static Borealis.Source2.Shaders.ShaderFile With( params string[] modes ) => Borealis.Source2.Shaders.ShaderFile.FromModule( "shaders/modes_for_test.shader",
-			[.. modes.Select( m => new Borealis.Source2.Shaders.ShaderMode { Name = m, Fallback = "", Settings = [] } )], [], [] );
+		static Borealis.Shaders.ShaderFile With( params string[] modes ) => Borealis.Shaders.ShaderFile.FromModule( "shaders/modes_for_test.shader",
+			[.. modes.Select( m => new Borealis.Shaders.ShaderMode { Name = m, Fallback = "", Settings = [] } )], [], [] );
 
 		var forward = new StringToken( "Forward" );
 		Assert.AreEqual( "Default", Borealis.Backend.BackendContext.ModeName( With( "Default" ), forward ), "only Default: forward draws with it" );

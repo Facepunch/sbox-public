@@ -18,8 +18,18 @@ internal partial class NetworkSystem
 		&& ReferenceEquals( HostConnection, host ) && ReferenceEquals( Connection.Local, local )
 		&& local?.HandshakeId == handshakeId;
 
+	// Outstanding requests to the previous host may never get a reply.
+	internal event Action ClientHandshakeEnded;
+
+	internal long WorkshopGameVersion { get; private set; }
+	internal int ServerProtocol { get; private set; }
+
+	// NetSim schedules these reads on the peer's frame queue so worker timing can't change the join frame.
+	internal TaskFactory SnapshotReaders { get; init; } = new( TaskScheduler.Default );
+
 	void InstallHandshakeMessages()
 	{
+		ServerProtocol = Protocol.Network;
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
 		AddHandler<UserInfo>( On_Handshake_ClientInfo );
 		AddHandler<Welcome>( On_Handshake_Welcome );
@@ -60,29 +70,55 @@ internal partial class NetworkSystem
 			_migrationPhase = MigrationPhase.None;
 		}
 
-		Connection.Local = new LocalConnection( msg.Assigned.Id )
+		var local = new LocalConnection( msg.Assigned.Id )
 		{
 			HandshakeId = msg.HandshakeId,
-			ServerLaunchMap = msg.Map,
 			State = Connection.ChannelState.LoadingServerInformation
 		};
+		Connection.Local = local;
+		ClientHandshakeEnded?.Invoke();
+		WorkshopGameVersion = 0;
+
+		bool IsLoadingServerInfo() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			&& local.State == Connection.ChannelState.LoadingServerInformation;
+
+		// Friend joins, invites and parties connect without the server list's version filter.
+		// Release 26.12.15b sent a placeholder in ServerInfo, even on direct joins.
+		var protocol = msg.EngineVersion == 234 ? Protocol.LegacyNetwork : msg.EngineVersion;
+		if ( !Protocol.CanJoin( protocol ) )
+		{
+			log.Info( $"Host is on network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
+			IGameInstanceDll.Current?.Disconnect( msg.EngineVersion > Protocol.Network
+				? "The server is on a newer version of s&box than yours. Restart Steam to update, then join again."
+				: "The server is on an older version of s&box. It can be joined once it's updated." );
+			Networking.Disconnect();
+			return;
+		}
 
 		//
 		// Tell the server all about ourselves
 		//
+		ServerProtocol = protocol;
 		var output = UserInfo.Local;
+		output.EngineVersion = ServerProtocol;
 
 		if ( !source.OnReceiveServerInfo( ref output, msg ) )
 		{
 			return;
 		}
 
+		if ( !IsLoadingServerInfo() ) return;
+
+		// This handshake owns the loading UI, including developer joins with no package load.
+		LoadingScreen.IsVisible = true;
+
 		//
 		// sv_password - before we load anything for it
 		//
 		if ( msg.PasswordRequired )
 		{
-			var password = await GetServerPassword( msg.ServerName );
+			var password = await GetServerPassword( msg.ServerName, source, local, msg.HandshakeId );
+			if ( !IsLoadingServerInfo() ) return;
 			if ( password is null )
 				return;
 
@@ -110,7 +146,10 @@ internal partial class NetworkSystem
 			{
 				LaunchArguments.Map = msg.Map;
 
+				// The package installer needs the host revision before it asks Steam for an update.
+				WorkshopGameVersion = msg.GameWorkshopId != 0 ? msg.GameWorkshopVersion : 0;
 				bool success = await IGameInstanceDll.Current.LoadGamePackageAsync( msg.GamePackage, flags, default );
+				if ( !IsLoadingServerInfo() ) return;
 				if ( !success )
 				{
 					// Failed to load the game package, we can't continue
@@ -119,20 +158,13 @@ internal partial class NetworkSystem
 				}
 
 				// The game is loaded during the handshake, independently of the session's map and addon requirements.
-				if ( msg.GameWorkshopId != 0 && Application.GamePackage is not LocalPackage )
+				if ( Application.GamePackage is LocalPackage )
+					WorkshopGameVersion = 0;
+				else if ( msg.GameWorkshopId != 0 )
 				{
 					if ( Application.GamePackage?.WorkshopId != msg.GameWorkshopId )
 					{
 						IGameInstanceDll.Current.Disconnect( "The server is using a different Workshop item for this game." );
-						Networking.Disconnect();
-						return;
-					}
-
-					var ours = Storage.GetInstalledVersion( msg.GameWorkshopId );
-
-					if ( msg.GameWorkshopVersion != 0 && ours != 0 && msg.GameWorkshopVersion != ours )
-					{
-						IGameInstanceDll.Current.Disconnect( WorkshopItems.GetVersionMismatchMessage( [Application.GamePackage.Title] ) );
 						Networking.Disconnect();
 						return;
 					}
@@ -160,6 +192,9 @@ internal partial class NetworkSystem
 		Networking.MapName = msg.MapName;
 		Networking.IsDedicatedServer = msg.IsDedicatedServer;
 
+		// start resolving the map's info/title, but don't block the handshake on it
+		Application.Map?.ResolveInfoAsync().ContinueWith( t => Log.Warning( t.Exception, "Couldn't get the map's title" ), TaskContinuationOptions.OnlyOnFaulted );
+
 		//
 		// Tell me what I need
 		//
@@ -176,9 +211,9 @@ internal partial class NetworkSystem
 
 	/// <summary>
 	/// The password for a server that wants one: the password convar, or else we ask the player. Null if
-	/// there isn't one, and we've disconnected.
+	/// there isn't one or its handshake is no longer current.
 	/// </summary>
-	async Task<string> GetServerPassword( string serverName )
+	async Task<string> GetServerPassword( string serverName, Connection host, Connection local, Guid? handshakeId )
 	{
 		if ( !string.IsNullOrEmpty( Networking.Password ) )
 			return Networking.Password;
@@ -201,7 +236,8 @@ internal partial class NetworkSystem
 		var password = await prompt;
 
 		// Gave up on it, or went somewhere else while it was up
-		if ( !ReferenceEquals( Networking.System, this ) || IsDisconnected )
+		if ( !IsCurrentClientHandshake( host, local, handshakeId )
+			|| local.State != Connection.ChannelState.LoadingServerInformation )
 			return null;
 
 		if ( string.IsNullOrEmpty( password ) )
@@ -214,6 +250,7 @@ internal partial class NetworkSystem
 		// Kept like Source's, so a reconnect doesn't ask again
 		Networking.Password = password;
 		LoadingScreen.IsVisible = true;
+		LoadProgress.Resume();
 
 		return password;
 	}
@@ -246,8 +283,25 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		// Clients from before the client-side check get here with whatever build they're on
+		if ( msg.EngineVersion != Protocol.Network )
+		{
+			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
+			source.Kick( msg.EngineVersion > Protocol.Network
+				? "The server is on an older version of s&box. It can be joined once it's updated."
+				: "Your s&box is out of date. Restart Steam to update, then join again." );
+			return;
+		}
+
+		bool IsCurrentPeerHandshake( Connection.ChannelState stage = Connection.ChannelState.LoadingServerInformation ) =>
+			Networking.System == this && IsHost && !IsDisconnecting && !IsDisconnected
+			&& _connections.Contains( source ) && source.HandshakeId == msg.HandshakeId
+			&& source.State == stage;
+
 		if ( !await source.OnReceiveUserInfo( msg ) )
 			return;
+
+		if ( !IsCurrentPeerHandshake() ) return;
 
 		//
 		// Lobbies and steam network connections are trusted, so we can take the Steam Id from them,
@@ -258,13 +312,13 @@ internal partial class NetworkSystem
 			msg.SteamId = slob.Friend.Id;
 		}
 
-		source.PreInfo = new ConnectionInfo( null )
+		var pendingInfo = new ConnectionInfo( null )
 		{
 			ConnectionId = source.Id,
 			State = source.State
 		};
-
-		source.PreInfo.Update( msg );
+		source.PreInfo = pendingInfo;
+		pendingInfo.Update( msg );
 
 		Log.Info( $"{msg.Name} [{msg.SteamId}] is connecting" );
 
@@ -295,7 +349,16 @@ internal partial class NetworkSystem
 
 		var denialReason = "";
 
-		if ( GameSystem is not null && !GameSystem.AcceptConnection( source, ref denialReason ) )
+		var accepted = GameSystem?.AcceptConnection( source, ref denialReason ) ?? true;
+		if ( !IsCurrentPeerHandshake() )
+		{
+			// A game callback can remove the peer or start another handshake.
+			if ( ReferenceEquals( source.PreInfo, pendingInfo ) )
+				source.PreInfo = null;
+			return;
+		}
+
+		if ( !accepted )
 		{
 			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - {denialReason}" );
 			source.Kick( denialReason );
@@ -318,6 +381,8 @@ internal partial class NetworkSystem
 
 		var output = new Welcome();
 		output.HandshakeId = msg.HandshakeId;
+		if ( Game.ActiveScene?.Source is SceneFile scene )
+			output.SceneResource = scene.ResourceIdLong;
 
 		foreach ( var table in tables )
 		{
@@ -342,6 +407,7 @@ internal partial class NetworkSystem
 		// everyone can look up their name etc.
 		//
 		GameSystem?.OnConnected( source );
+		if ( !IsCurrentPeerHandshake( Connection.ChannelState.Welcome ) ) return;
 
 		source.SendMessage( output );
 
@@ -371,22 +437,6 @@ internal partial class NetworkSystem
 		bool IsWaitingForTables() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
 			&& local.State == Connection.ChannelState.Welcome;
 
-		var map = Mounting.MountUtility.IsMountPath( Networking.MapName ) ? Networking.MapName : local.ServerLaunchMap;
-		if ( Mounting.MountUtility.TryParse( map, out string ident ) )
-		{
-			// make sure the mount exists and is mounted
-			var mount = Mounting.Directory.Get( ident );
-			if ( mount is null || !mount.IsInstalled )
-			{
-				IGameInstanceDll.Current.Disconnect( $"Mount is not available: {ident}" );
-				Networking.Disconnect();
-				return;
-			}
-
-			LoadingScreen.Title = $"Mounting {mount.Title}";
-			await Mounting.Directory.Mount( ident );
-		}
-
 		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
 		LoadingScreen.Title = "Loading Network Tables";
 		var tablesLoaded = await instance.LoadNetworkTables( this );
@@ -398,17 +448,16 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		// Only read a scene already registered locally. The peer never supplies a path.
+		var file = msg.SceneResource == 0 ? null : Game.Resources.GetByIdLong<SceneFile>( msg.SceneResource );
+		var read = SnapshotBaseline.Reader( file );
+		var baseline = read is null ? null : SnapshotReaders.StartNew( read );
+
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
 		if ( !IsWaitingForTables() ) return;
-
-		// Mounted scenes can build physics from game resources and create assets referenced by the snapshot.
-		if ( ident is not null && SceneFile.Load( map ) is null )
-		{
-			IGameInstanceDll.Current.Disconnect( $"Map not found: {map}" );
-			Networking.Disconnect();
-			return;
-		}
+		var prepared = baseline is null ? null : await baseline;
+		if ( !IsWaitingForTables() ) return;
 
 		log.Trace( $"Game Network System: {GameSystem}" );
 
@@ -422,8 +471,26 @@ internal partial class NetworkSystem
 
 		var output = new RequestInitialSnapshot();
 
+		source.JoinBaseline = prepared;
+		output.SceneBaseline = source.JoinBaseline?.Hash ?? 0;
 		output.HandshakeId = msg.HandshakeId;
 		output.UserData = UserInfo.Local.UserData;
+
+		if ( ServerProtocol == Protocol.LegacyNetwork )
+		{
+			var stream = ByteStream.Create( 256 );
+			try
+			{
+				stream.Write( InternalMessageType.Packed );
+				output.WriteLegacy( ref stream, TypeLibrary );
+				source.SendStream( stream );
+			}
+			finally
+			{
+				stream.Dispose();
+			}
+			return;
+		}
 
 		source.SendMessage( output );
 	}
@@ -452,7 +519,7 @@ internal partial class NetworkSystem
 
 		log.Trace( $"[{this}] Requesting a snapshot" );
 
-		SendSnapshotWhenSeen( source );
+		SendSnapshotWhenSeen( source, msg.SceneBaseline );
 		return Task.CompletedTask;
 	}
 
@@ -466,7 +533,9 @@ internal partial class NetworkSystem
 		if ( !source.IsHost || IsHost || GameSystem is null )
 			return Task.CompletedTask;
 
-		if ( msg.HandshakeId != Connection.Local?.HandshakeId || _joinStage != JoinStage.AwaitingSnapshot )
+		var local = Connection.Local;
+		if ( local is null || !IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			|| _joinStage != JoinStage.AwaitingSnapshot )
 			return Task.CompletedTask;
 
 		_mountingVPKs = GameSystem.MountVPKs( source, msg );
@@ -502,8 +571,13 @@ internal partial class NetworkSystem
 		bool IsCurrentSnapshot() => IsCurrentClientHandshake( source, local, handshakeId )
 			&& local.State == Connection.ChannelState.Snapshot;
 
-		LoadingScreen.Title = "Loading Snapshot";
 		Log.Trace( $"[{this}] Got a snapshot" );
+
+		if ( LoadingScreen.IsVisible )
+		{
+			LoadingScreen.Title = "Loading Snapshot";
+			await FrameStartWaiters.Next();
+		}
 
 		if ( !IsCurrentSnapshot() )
 			return;
@@ -520,11 +594,20 @@ internal partial class NetworkSystem
 				await _mountingVPKs;
 				if ( !IsCurrentSnapshot() ) return;
 
+				// A package the host started using while we were joining can be in the snapshot already
+				await WaitForHeldMessages();
+				if ( !IsCurrentSnapshot() ) return;
+
 				await gameSystem.LoadInitialSnapshotAsync( msg.Snapshot, IsCurrentSnapshot );
 			}
 			catch ( OperationCanceledException ) when ( !IsCurrentSnapshot() )
 			{
 				return;
+			}
+			catch ( DisconnectException ) when ( IsCurrentSnapshot() )
+			{
+				// disconnects with its reason - see ExceptionWrapAsync
+				throw;
 			}
 			catch ( Exception e )
 			{
@@ -568,6 +651,10 @@ internal partial class NetworkSystem
 			Log.Info( $"Kicking {source.Name} [{source.SteamId}] Invalid Handshake State {source.State}" );
 			return Task.CompletedTask;
 		}
+
+		// The full account is for net_debug, a join that fails always gets it
+		var took = Networking.Debug ? DescribeJoin( source ) : $"{System.Diagnostics.Stopwatch.GetElapsedTime( source.JoinStarted ).TotalSeconds:0.0}s";
+		Log.Info( $"{source.Name} [{source.SteamId}] joined in {took}" );
 
 		source.State = Connection.ChannelState.Connected;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Peer joined", source );
@@ -637,6 +724,7 @@ internal partial class NetworkSystem
 		Api.Activity.LoadFinished();
 
 		Connection.Local.State = Connection.ChannelState.Connected;
+		source.JoinBaseline = null;
 		_joinStage = JoinStage.None;
 		_activated = true;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Joined", source, starts: true );

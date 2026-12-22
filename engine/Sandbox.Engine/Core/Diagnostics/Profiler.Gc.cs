@@ -236,16 +236,75 @@ internal static partial class Profiler
 		return span.Index;
 	}
 
+	/// <summary>
+	/// Turns the runtime's suspensions into pauses of a kind (0 to 4, as <see cref="GcPauseKind"/>). A suspension is a
+	/// collection's when a GC starts in it (its generation), or when it's for a GC (reason SuspendForGC or SuspendForGCPrep)
+	/// while one is under way without a pause of its own yet: the stock collector's background GC, and Satori's concurrent
+	/// collections, whose first pause (marking the stacks) comes after the GC is triggered and before it starts. Those are
+	/// GC.Pause.Background. Anything else is Runtime.Suspend: Satori, for one, suspends to sum up the allocated bytes.
+	/// </summary>
+	internal sealed class GcPauseTracker
+	{
+		ulong _suspendStart;
+		int _kind = -1;
+		bool _backgroundGc, _suspendForGc, _triggered;
+
+		/// <summary>The pauses that have ended, in the order they did.</summary>
+		internal List<(ulong Start, ulong End, int Kind)> Pauses { get; } = new();
+
+		/// <summary>When the suspension under way began, 0 when there's none.</summary>
+		internal ulong SuspendStart => _suspendStart;
+
+		/// <summary>GCSuspendEEBegin, with its reason.</summary>
+		internal void SuspendBegin( ulong ticks, int reason )
+		{
+			_suspendStart = ticks;
+			_kind = -1;
+			// SuspendForGC or SuspendForGCPrep; anything else isn't a collection
+			_suspendForGc = reason is 1 or 6;
+		}
+
+		/// <summary>GCTriggered: a collection begins. The stock collector raises it in the collection's first pause.</summary>
+		internal void Triggered() => _triggered = true;
+
+		/// <summary>GCStart, with the generation and the type (1 is a background GC).</summary>
+		internal void Start( int depth, int type )
+		{
+			_triggered = false;
+			if ( type == 1 ) { _backgroundGc = true; _kind = 3; }
+			else _kind = Math.Clamp( depth, 0, 2 );
+		}
+
+		/// <summary>GCEnd, with the generation.</summary>
+		internal void End( int depth )
+		{
+			_triggered = false;
+			if ( depth == 2 ) _backgroundGc = false;
+		}
+
+		/// <summary>GCRestartEEEnd: the suspension under way ends here.</summary>
+		internal void RestartEnd( ulong ticks )
+		{
+			if ( _suspendStart == 0 ) return;
+			Pauses.Add( (_suspendStart, Math.Max( ticks, _suspendStart ), PendingKind) );
+			_suspendStart = 0;
+			_kind = -1;
+		}
+
+		/// <summary>The kind of the suspension under way.</summary>
+		internal int PendingKind => _kind >= 0 ? _kind : (_backgroundGc || _triggered) && _suspendForGc ? 3 : 4;
+	}
+
 	sealed class GcPauseListener : EventListener
 	{
 		const string RuntimeSource = "Microsoft-Windows-DotNETRuntime";
-		const int GCStart = 1, GCEnd = 2, RestartEEEnd = 3, SuspendEEBegin = 9, AllocationTick = 10;
+		const int GCStart = 1, GCEnd = 2, RestartEEEnd = 3, SuspendEEBegin = 9, AllocationTick = 10, GCTriggered = 35;
 		const EventKeywords GcKeyword = (EventKeywords)0x1;
 
 		ulong _syncTicks;
 		DateTime _syncTime;
 		double _ticksPerDateTimeTick;
-		readonly List<(ulong Start, ulong End, int Kind)> _pauses = new();
+		readonly GcPauseTracker _pauses = new();
 		readonly object _lock = new();
 		readonly List<RawAllocation> _allocations = new();
 		const int MaxAllocations = 200_000;
@@ -258,9 +317,6 @@ internal static partial class Profiler
 		bool _probing, _calibrated, _waking;
 		ulong _probeTicks, _probeEventTicks;
 
-		ulong _suspendStart;
-		int _kind = -1;
-		bool _backgroundGc, _suspendForGc;
 		ulong _lastSeen;
 
 		public GcPauseListener( ulong frequency )
@@ -334,34 +390,27 @@ internal static partial class Profiler
 						break;
 
 					case SuspendEEBegin:
-						_suspendStart = ticks;
-						_kind = -1;
-						// SuspendForGC or SuspendForGCPrep; anything else isn't a collection
-						_suspendForGc = Convert.ToInt32( Payload( e, "Reason" ) ?? 0 ) is 1 or 6;
+						_pauses.SuspendBegin( ticks, Convert.ToInt32( Payload( e, "Reason" ) ?? 0 ) );
+						break;
+
+					case GCTriggered:
+						_pauses.Triggered();
 						break;
 
 					case GCStart:
-						var depth = Convert.ToInt32( Payload( e, "Depth" ) ?? 0 );
-						var type = Convert.ToInt32( Payload( e, "Type" ) ?? 0 );
-						if ( type == 1 ) { _backgroundGc = true; _kind = 3; }
-						else _kind = Math.Clamp( depth, 0, 2 );
+						_pauses.Start( Convert.ToInt32( Payload( e, "Depth" ) ?? 0 ), Convert.ToInt32( Payload( e, "Type" ) ?? 0 ) );
 						break;
 
 					case GCEnd:
-						if ( Convert.ToInt32( Payload( e, "Depth" ) ?? 0 ) == 2 ) _backgroundGc = false;
+						_pauses.End( Convert.ToInt32( Payload( e, "Depth" ) ?? 0 ) );
 						break;
 
 					case RestartEEEnd:
-						if ( _suspendStart == 0 ) break;
-						_pauses.Add( (_suspendStart, Math.Max( ticks, _suspendStart ), PendingKind) );
-						_suspendStart = 0;
-						_kind = -1;
+						_pauses.RestartEnd( ticks );
 						break;
 				}
 			}
 		}
-
-		int PendingKind => _kind >= 0 ? _kind : _backgroundGc && _suspendForGc ? 3 : 4;
 
 		static object Payload( EventWrittenEventArgs e, string name )
 		{
@@ -381,7 +430,7 @@ internal static partial class Profiler
 			var wait = System.Diagnostics.Stopwatch.StartNew();
 			while ( wait.ElapsedMilliseconds < 300 )
 			{
-				lock ( _lock ) { if ( _calibrated && Shift( _lastSeen ) >= end && _suspendStart == 0 ) break; }
+				lock ( _lock ) { if ( _calibrated && Shift( _lastSeen ) >= end && _pauses.SuspendStart == 0 ) break; }
 				Thread.Sleep( 10 );
 			}
 
@@ -389,9 +438,9 @@ internal static partial class Profiler
 			lock ( _lock )
 			{
 				if ( !_calibrated ) Log.Warning( "Profiler capture: GC event clock wasn't calibrated, GC pauses may be offset by a few milliseconds." );
-				var pauses = _pauses.Select( x => (Shift( x.Start ), Shift( x.End ), x.Kind) ).ToList();
+				var pauses = _pauses.Pauses.Select( x => (Shift( x.Start ), Shift( x.End ), x.Kind) ).ToList();
 				// A pause still open at the end is kept, cut off there
-				if ( _suspendStart != 0 && Shift( _suspendStart ) < end ) pauses.Add( (Shift( _suspendStart ), end + 1, PendingKind) );
+				if ( _pauses.SuspendStart != 0 && Shift( _pauses.SuspendStart ) < end ) pauses.Add( (Shift( _pauses.SuspendStart ), end + 1, _pauses.PendingKind) );
 				return (pauses, _allocations.Select( x => x with { Ticks = Shift( x.Ticks ) } ).ToList(), _allocationCutoff == 0 ? 0 : Shift( _allocationCutoff ));
 			}
 		}

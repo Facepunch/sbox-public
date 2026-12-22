@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/seasonal/2025/reindeer/reindeer_top/reindeer_top.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

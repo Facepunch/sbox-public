@@ -81,6 +81,15 @@ console .logeventpanel
 		font-size: 13px;
 		font-weight: 600;
 		white-space: pre-wrap;
+
+		// What threw it, from its stack - under what it said, lighter
+		&.cause
+		{
+			margin-top: -6px;
+			font-size: 12px;
+			font-weight: 400;
+			opacity: 0.8;
+		}
 	}
 
 	// The frames on a line down their left, a dot each

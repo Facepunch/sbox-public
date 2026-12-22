@@ -186,6 +186,16 @@ public class StyleSheetParseTest
 	public void WithTestData()
 	{
 		var sheet = StyleParser.ParseSheet( System.IO.File.ReadAllText( "unittest/styles/valid.simple.scss" ) );
+		Assert.IsNotNull( sheet );
+		Assert.AreEqual( 8, sheet.Nodes.Count );
+		var normal = sheet.Nodes.Single( x => x.Selectors.Any( s => s.AsString == ".two" ) ).Styles;
+		Assert.AreEqual( 200f, normal.Width.Value.Value );
+		Assert.AreEqual( LengthUnit.Pixels, normal.Width.Value.Unit );
+		var hovered = sheet.Nodes.Single( x => x.Selectors.Any( s => s.AsString == ".two:hover" ) ).Styles;
+		Assert.AreEqual( 250f, hovered.Width.Value.Value );
+		Assert.AreEqual( LengthUnit.Pixels, hovered.Width.Value.Unit );
+		var four = sheet.Nodes.Single( x => x.Selectors.Any( s => s.AsString == ".four" ) ).Styles;
+		Assert.IsNull( four.PaddingLeft, "Commented declarations must not be parsed" );
 	}
 
 	[TestMethod]

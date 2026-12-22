@@ -310,7 +310,8 @@ partial class TerrainComponentWidget : ComponentEditorWidget
 			terrain.Storage.ControlMap[i] = compactMaterial.Packed;
 		}
 
-		terrain.SyncGPUTexture();
+		// Written in place: the storage has to hear of it, or saving and collision don't see the import
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, new RectInt( 0, 0, resolution, resolution ) );
 	}
 
 	public static (byte r, byte g, byte b, byte a) NormalizeRGBA( byte r, byte g, byte b, byte a )

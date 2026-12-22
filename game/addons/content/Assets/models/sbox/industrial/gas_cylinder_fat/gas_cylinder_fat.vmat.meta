@@ -9,6 +9,7 @@
       "Title": "Gas Cylinder Fat Red",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "gas_cylinder_fat_red",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -22,7 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/gas_cylinder_fat/gas_cylinder_fat.vmat"
       }
     },
     "HammerAutoPackageReferences": null

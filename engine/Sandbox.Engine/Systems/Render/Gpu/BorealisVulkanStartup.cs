@@ -31,11 +31,20 @@ internal static class BorealisVulkanStartup
 			// Logged as text: the crash report above is its report, not one of the managed exception reporter's as well
 			Log.Error( e is GpuException ? $"Borealis.Vulkan couldn't start: {failure.Message}" : $"Borealis.Vulkan couldn't start: {e}" );
 
+			if ( Application.IsManagedOnly ) throw;
+
 			EngineGlobal.Plat_MessageBox( "Unable to Start Game", PlayerMessage( failure ) );
 			EngineGlobal.Plat_ExitProcess( 1 );
 			throw;
 		}
 	}
+
+	/// <summary>
+	/// Keep AMD's switchable graphics layer out of every Vulkan instance the process makes. On laptops with an AMD integrated
+	/// GPU and another vendor's discrete one it can leave enumeration with no GPU or fail it, so the game finds none; the device
+	/// picks its own GPU. Native's Vulkan renderer set the same variable before making its instance.
+	/// </summary>
+	public static void DisableSwitchableGraphicsLayer() => Environment.SetEnvironmentVariable( "DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1" );
 
 	/// <summary>
 	/// A failure starting Borealis.Vulkan as the device's own startup failure: a <see cref="GpuException"/> with its stage as it
@@ -56,8 +65,9 @@ internal static class BorealisVulkanStartup
 	{
 		var first = e.Adapters.Count > 0 ? e.Adapters[0] : null;
 		var text = new System.Text.StringBuilder();
-		if ( e.Stage == "loader" ) text.Append( "Your Vulkan runtime is too old to start the game: it needs Vulkan 1.3.\n\n" );
-		else if ( first is null ) text.Append( "No graphics device that can run the game was found.\n\n" );
+		if ( e.Stage == "loader" ) text.Append( $"The game couldn't start Vulkan. It requires a Vulkan 1.2 or newer loader and a Vulkan 1.3 capable GPU and driver.\n\n{e.Message}\n\n" );
+		else if ( first is null && e.Stage == "setup" ) text.Append( $"The graphics device couldn't be started: {e.Message}\n\n" );
+		else if ( first is null ) text.Append( $"No graphics device that can run the game was found: {e.Message}\n\n" );
 		else if ( e.Stage == "device" || e.Stage == "setup" ) text.Append( $"Your graphics device \"{first.Name}\" couldn't be started ({first.Missing}).\n\n" );
 		else text.Append( $"Your graphics device \"{first.Name}\" does not meet the minimum requirements to start the game.\n\n" );
 

@@ -86,13 +86,29 @@ internal static partial class SteamNetwork
 			SteamNative.NetworkingSockets.SetConnectionPollGroup( connection, pollGroup );
 		}
 
-		internal void OnDisconnected( HSteamNetConnection connection )
+		internal void OnDisconnected( HSteamNetConnection connection, string why )
 		{
 			if ( !Connections.Remove( connection.Id, out var c ) )
+			{
+				SteamNative.NetworkingSockets.CloseConnection( connection, 0, "Disconnect" );
 				return;
+			}
+
+			c.EndReason ??= why;
 
 			OnClientDisconnect?.Invoke( c );
 			c.Close( 0, "Disconnect" );
+		}
+
+		internal void OnConnectionClosed( HSteamNetConnection connection, SocketConnection c )
+		{
+			if ( !Connections.Remove( connection.Id, out _ ) )
+				return;
+
+			if ( !IsValid )
+				return;
+
+			OnClientDisconnect?.Invoke( c );
 		}
 
 		private Channel<OutgoingSteamMessage> OutgoingMessages { get; } = Channel.CreateUnbounded<OutgoingSteamMessage>();
@@ -108,12 +124,35 @@ internal static partial class SteamNetwork
 			if ( !SteamNative.NetworkingSockets.IsAvailable() )
 				return;
 
-			OutgoingSteamMessage.SendQueued( OutgoingMessages.Reader );
+			OutgoingSteamMessage.SendQueued( OutgoingMessages.Reader, refusedSends );
 			IncomingSteamMessage.Receive( IncomingMessages.Writer, pollGroup, SteamNative.NetworkingSockets.ReceiveMessagesOnPollGroup );
 		}
 
+		readonly System.Collections.Concurrent.ConcurrentQueue<OutgoingSteamMessage.Refused> refusedSends = new();
+
 		internal override void GetIncomingMessages( NetworkSystem.MessageHandler handler )
 		{
+			while ( refusedSends.TryDequeue( out var refused ) )
+			{
+				// Gone already, by this or by leaving
+				if ( !Connections.TryGetValue( refused.Connection.Id, out var c ) )
+					continue;
+
+				// An unreliable message can be lost anyway
+				if ( !refused.Reliable )
+				{
+					refused.Report( $"{c.Name} [{c.SteamId}]" );
+					continue;
+				}
+
+				// They've missed a message they were owed, so nothing sent to them after it can be trusted
+				refused.Report( $"{c.Name} [{c.SteamId}], closing their connection" );
+				c.DropUnsent = true;
+				c.Close( (int)SteamApi.NetConnectionEnd.App_Generic, refused.Result == SteamApi.Result.LimitExceeded
+					? "Send buffer overflow"
+					: $"Reliable send refused ({refused.Result})" );
+			}
+
 			while ( IncomingMessages.Reader.TryRead( out var msg ) )
 			{
 				Connections.TryGetValue( msg.Connection.Id, out var connection );
@@ -129,11 +168,6 @@ internal static partial class SteamNetwork
 		internal override void SetServerName( string name )
 		{
 			DedicatedServer.Name = name;
-		}
-
-		internal override void SetMapName( string name )
-		{
-			DedicatedServer.MapName = name;
 		}
 	}
 }

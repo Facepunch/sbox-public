@@ -253,22 +253,10 @@ namespace Sandbox
 
 		public string ReadUntilOrEnd( string c1, bool acceptNone = false )
 		{
-			var p = this;
+			if ( IsEnd ) return ReadRemaining( acceptNone );
 
-			while ( !p.IsEnd )
-			{
-				if ( p.IsOneOf( c1 ) )
-				{
-					if ( p.Pointer == Pointer )
-						return string.Empty;
-
-					return this.Read( p.Pointer - Pointer );
-				}
-
-				p.Pointer++;
-			}
-
-			return this.ReadRemaining( acceptNone );
+			var length = Text.AsSpan( Pointer ).IndexOfAny( c1.AsSpan() );
+			return length < 0 ? ReadRemaining( acceptNone ) : Read( length );
 		}
 
 		public string ReadUntilOrEnd( string c1, bool respectParens, bool acceptNone = false )
@@ -644,7 +632,7 @@ namespace Sandbox
 
 			for ( int i = 0; i < len; i++ )
 			{
-				if ( !Is( v[i], i, ignorecase ) )
+				if ( !Is( v[i], offset + i, ignorecase ) )
 					return false;
 			}
 
@@ -656,15 +644,10 @@ namespace Sandbox
 		/// </summary>
 		public bool TrySkip( string v, int offset = 0, bool ignorecase = false )
 		{
-			var len = v.Length;
+			if ( !Is( v, offset, ignorecase ) )
+				return false;
 
-			for ( int i = 0; i < len; i++ )
-			{
-				if ( !Is( v[i], i, ignorecase ) )
-					return false;
-			}
-
-			Pointer += len;
+			Pointer += offset + v.Length;
 			return true;
 		}
 

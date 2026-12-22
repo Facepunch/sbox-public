@@ -2,6 +2,7 @@
 using Microsoft.CodeAnalysis.CSharp;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Sandbox;
 
@@ -17,10 +18,55 @@ public class CodeArchive
 	/// </summary>
 	public Compiler.Configuration Configuration { get; set; }
 
+	internal readonly record struct SourceFile( string FilePath, string Text, SyntaxTree Tree = null )
+	{
+		internal static SourceFile FromTree( SyntaxTree tree ) => new( tree.FilePath, tree.GetText().ToString(), tree );
+
+		internal SyntaxTree GetTree( CSharpParseOptions options ) => Tree ?? CSharpSyntaxTree.ParseText( Text, options, FilePath, Encoding.UTF8 );
+	}
+
+	volatile List<SourceFile> _sourceFiles;
+	CSharpParseOptions _parseOptions;
+	Lazy<List<SyntaxTree>> _syntaxTrees = new( () => [] );
+
+	internal void SetSourceFiles( List<SourceFile> files, CSharpParseOptions options )
+	{
+		files.Sort( CompareSourceOrder );
+		InitializeSources( files, options );
+	}
+
+	void InitializeSources( List<SourceFile> files, CSharpParseOptions options )
+	{
+		_sourceFiles = files;
+		_parseOptions = options ?? Configuration.GetParseOptions();
+
+		// Reuse trees parsed during collection. A cache lookup only needs the captured text.
+		_syntaxTrees = new( () =>
+		{
+			var trees = ParseTrees( files );
+			_sourceFiles = null;
+			return trees;
+		} );
+	}
+
+	List<SyntaxTree> ParseTrees( List<SourceFile> files )
+	{
+		var trees = new SyntaxTree[files.Count];
+		Parallel.For( 0, files.Count, i => trees[i] = files[i].GetTree( _parseOptions ) );
+		return [.. trees];
+	}
+
+	// Runtime builds borrow trees for one compilation. Keep just the source for rebuilds and joining clients.
+	internal List<SyntaxTree> GetBuildTrees( bool cache ) =>
+		!cache && _sourceFiles is { } files ? ParseTrees( files ) : SyntaxTrees;
+
+	// Once the public tree list has been accessed it can be edited by the caller.
+	internal IEnumerable<SourceFile> Sources => _sourceFiles ?? SyntaxTrees.Select( SourceFile.FromTree );
+
 	/// <summary>
 	/// The syntax trees that should be compiled
 	/// </summary>
-	public List<SyntaxTree> SyntaxTrees { get; } = new();
+	public List<SyntaxTree> SyntaxTrees => _syntaxTrees.Value;
 
 	/// <summary>
 	/// Hashes of source files, used for incremental compiles. Not serialized right now.
@@ -76,27 +122,42 @@ public class CodeArchive
 	/// <summary>
 	/// Serialize to a byte array
 	/// </summary>
-	public byte[] Serialize()
+	public byte[] Serialize() => Serialize( null );
+
+	// Steam updates can leave old source files in the install. Compare the complete build
+	// with only those extra paths excluded, without changing what a local edit compiles.
+	internal bool MatchesShippedSources( CompilerOutput shipped )
 	{
+		var paths = shipped.Archive.Sources.Select( file => shipped.Archive.SourcePath( file.FilePath ) )
+			.Concat( shipped.Archive.AdditionalFiles.Select( file => file.LocalPath ) )
+			.ToHashSet( StringComparer.Ordinal );
+		return Serialize( paths ).AsSpan().SequenceEqual( shipped.GetArchiveBytes() );
+	}
+
+	byte[] Serialize( HashSet<string> shippedPaths )
+	{
+		using var scope = Compiler.Profile?.Invoke( "Compiler.SerializeArchive" );
 		using var bs = ByteStream.Create( 128 );
 
 		bs.Write( "GMCA" ); // gmod code archive
 		bs.Write( Version ); // version
 
 		bs.Write( CompilerName );
-		bs.Write( JsonSerializer.Serialize( Configuration ) );
-		bs.Write( JsonSerializer.Serialize( References.Order( StringComparer.Ordinal ) ) );
+		var json = CodeArchiveJson.Default;
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( Configuration, json.Configuration ) );
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( References.Order( StringComparer.Ordinal ).ToArray(), json.StringArray ) );
 
-		var trees = SyntaxTrees.ToList();
-		trees.Sort( CompareSourceOrder );
+		var files = Sources.ToList();
+		files.Sort( CompareSourceOrder );
 
 		var fileMap = new Dictionary<string, string>();
-		var sources = new List<AdditionalFile>( trees.Count );
+		var sources = new List<AdditionalFile>( files.Count );
 		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var tree in trees )
+		foreach ( var file in files )
 		{
-			var localPath = SourcePath( tree );
-			var path = tree.FilePath == Generator.Processor.CompilerExtraPath ? tree.FilePath : localPath;
+			var localPath = SourcePath( file.FilePath );
+			if ( shippedPaths is not null && !shippedPaths.Contains( localPath ) ) continue;
+			var path = file.FilePath == Generator.Processor.CompilerExtraPath ? file.FilePath : localPath;
 			if ( !seen.Add( path ) )
 			{
 				// Two source roots can contain the same filename. Keep a distinct tree path for Roslyn.
@@ -106,13 +167,18 @@ public class CodeArchive
 			if ( path != localPath )
 				fileMap.Add( path, localPath );
 
-			sources.Add( new( tree.GetText().ToString(), path ) );
+			sources.Add( new( file.Text, path ) );
 		}
 
-		var razor = AdditionalFiles.Select( file => file with { LocalPath = PortablePath( file.LocalPath ) } );
-		bs.Write( JsonSerializer.Serialize( sources ) );
-		bs.Write( JsonSerializer.Serialize( razor.OrderBy( file => file.LocalPath, StringComparer.Ordinal ).ThenBy( file => file.Text, StringComparer.Ordinal ) ) );
-		bs.Write( JsonSerializer.Serialize( fileMap ) );
+		var additional = AdditionalFiles.Select( file => file with { LocalPath = PortablePath( file.LocalPath ) } )
+			.Where( file => shippedPaths is null || !file.LocalPath.EndsWith( ".razor", StringComparison.OrdinalIgnoreCase ) || shippedPaths.Contains( file.LocalPath ) )
+			.OrderBy( file => file.LocalPath, StringComparer.Ordinal )
+			.ThenBy( file => file.Text, StringComparer.Ordinal )
+			.ToList();
+
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( sources, json.ListAdditionalFile ) );
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( additional, json.ListAdditionalFile ) );
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( fileMap, json.DictionaryStringString ) );
 
 		using var compressedBs = bs.Compress();
 		var bytes = compressedBs.ToArray();
@@ -121,13 +187,13 @@ public class CodeArchive
 	}
 
 	// Partial type initializers depend on tree order. Use the same order for local builds and archives.
-	internal int CompareSourceOrder( SyntaxTree a, SyntaxTree b )
+	int CompareSourceOrder( SourceFile a, SourceFile b )
 	{
-		var order = string.CompareOrdinal( SourcePath( a ), SourcePath( b ) );
-		return order != 0 ? order : string.CompareOrdinal( a.GetText().ToString(), b.GetText().ToString() );
+		var order = string.CompareOrdinal( SourcePath( a.FilePath ), SourcePath( b.FilePath ) );
+		return order != 0 ? order : string.CompareOrdinal( a.Text, b.Text );
 	}
 
-	string SourcePath( SyntaxTree tree ) => PortablePath( FileMap.GetValueOrDefault( tree.FilePath, tree.FilePath ) );
+	string SourcePath( string path ) => PortablePath( FileMap.GetValueOrDefault( path, path ) );
 
 	static string PortablePath( string path )
 	{
@@ -175,13 +241,8 @@ public class CodeArchive
 			References.Add( "Microsoft.AspNetCore.Components" );
 		}
 
-		SyntaxTrees.Clear();
-		var syntaxTrees = JsonSerializer.Deserialize<List<AdditionalFile>>( bs.Read<string>() );
-		foreach ( var file in syntaxTrees )
-		{
-			var snytaxTree = CSharpSyntaxTree.ParseText( file.Text, path: file.LocalPath, encoding: System.Text.Encoding.UTF8, options: parseOptions );
-			SyntaxTrees.Add( snytaxTree );
-		}
+		var sources = JsonSerializer.Deserialize<List<AdditionalFile>>( bs.Read<string>() )
+			.Select( file => new SourceFile( file.LocalPath, file.Text ) ).ToList();
 
 		AdditionalFiles.Clear();
 		var additionalFiles = JsonSerializer.Deserialize<List<AdditionalFile>>( bs.Read<string>() );
@@ -201,8 +262,17 @@ public class CodeArchive
 		{
 			// In archives previous to 1006 we didn't define a global using for global using Microsoft.AspNetCore.Components
 			// and after that we moved the razor stuff into that namespace to be compatible with visual studio.
-			var tree = CSharpSyntaxTree.ParseText( "global using Microsoft.AspNetCore.Components; \nglobal using Microsoft.AspNetCore.Components.Rendering;\n", path: "__gen_RazorNamespace.cs", encoding: System.Text.Encoding.UTF8, options: parseOptions );
-			SyntaxTrees.Add( tree );
+			sources.Add( new( "__gen_RazorNamespace.cs", "global using Microsoft.AspNetCore.Components; \nglobal using Microsoft.AspNetCore.Components.Rendering;\n" ) );
 		}
+
+		// Preserve the sender's tree order and parse options, including for a subsequent rebuild.
+		InitializeSources( sources, parseOptions );
 	}
 }
+
+[JsonSourceGenerationOptions( GenerationMode = JsonSourceGenerationMode.Serialization )]
+[JsonSerializable( typeof( Compiler.Configuration ) )]
+[JsonSerializable( typeof( string[] ) )]
+[JsonSerializable( typeof( List<CodeArchive.AdditionalFile> ) )]
+[JsonSerializable( typeof( Dictionary<string, string> ) )]
+internal partial class CodeArchiveJson : JsonSerializerContext { }

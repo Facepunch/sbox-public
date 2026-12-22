@@ -303,7 +303,7 @@ internal static partial class SceneCompiler
 				collider.Static = true;
 			}
 
-			if ( compiled.Components.GetAll<MeshComponent>( FindMode.EverythingInSelfAndDescendants ).FirstOrDefault() is { } remainingMesh )
+			if ( compiled.Components.Get<MeshComponent>( FindMode.EverythingInSelfAndDescendants ) is { } remainingMesh )
 				throw new InvalidOperationException( $"Cannot compile the scene: mesh '{remainingMesh.GameObject.Name}' was not converted. Compiled scenes cannot contain MeshComponents." );
 
 			file = new SceneFile();

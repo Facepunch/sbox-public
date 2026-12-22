@@ -35,6 +35,7 @@ public class CitizenNpcAnimator : Component, IEvents
 	private float _lastYaw = float.NaN;
 	private NavMeshLinkType _shownTraversal;
 	private float _shownCrouch;
+	private bool _shownSeated;
 
 	// The aim we're actually feeding the animgraph. Look targets appear out of
 	// nowhere (senses noticing someone) and jump around; the neck eases toward
@@ -91,7 +92,24 @@ public class CitizenNpcAnimator : Component, IEvents
 		else
 			ClearAim();
 
-		ApplyMoveToRenderer( layer.IsCarried ? Struggle( layer.MoveVelocity ) : layer.MoveVelocity, Npc.WorldRotation );
+		var seat = Npc.Seat;
+		if ( seat.IsValid() )
+		{
+			_lastYaw = float.NaN;
+			ApplyMoveToRenderer( Vector3.Zero, Npc.WorldRotation );
+			BaseChair.SetSitPose( _renderer, seat.SitPose, seat.SitHeight );
+			_shownSeated = true;
+		}
+		else
+		{
+			if ( _shownSeated )
+			{
+				_shownSeated = false;
+				BaseChair.SetSitPose( _renderer, BaseChair.AnimatorSitPose.Standing, 0f );
+			}
+
+			ApplyMoveToRenderer( layer.IsCarried ? Struggle( layer.MoveVelocity ) : layer.MoveVelocity, Npc.WorldRotation );
+		}
 
 		var weapon = Weapon;
 		var hold = HoldTypeOption( weapon );

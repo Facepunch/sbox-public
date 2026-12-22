@@ -52,7 +52,7 @@ public sealed partial class SceneSpriteSystem : GameObjectSystem<SceneSpriteSyst
 	{
 		if ( _sharedSprites != null )
 		{
-			ArrayPool<SpriteBatchSceneObject.SpriteData>.Shared.Return( _sharedSprites );
+			if ( _sharedSprites.Length <= ShrinkSprites ) ArrayPool<SpriteBatchSceneObject.SpriteData>.Shared.Return( _sharedSprites );
 			_sharedSprites = null;
 		}
 		foreach ( var group in RenderGroups.Values ) group.Destroy();
@@ -64,6 +64,29 @@ public sealed partial class SceneSpriteSystem : GameObjectSystem<SceneSpriteSyst
 	private ParticleResult[] _particleProcessingResults = [];
 	private HashSet<Guid> _registeredSpriteRenderers = new();
 	private SpriteBatchSceneObject.SpriteData[] _sharedSprites;
+
+	// A burst (an explosion's gibs and particles) can grow the shared block to millions of sprites: given back once it has
+	// been mostly unused for a while, to twice what that while needed. Not returned to the pool, which would keep it
+	const int ShrinkSprites = 1 << 16;
+	const int ShrinkSpritesAfterFrames = 300;
+	int _spritesUnderused, _spritesRecentPeak;
+
+	void ShrinkSharedSprites( int needed )
+	{
+		if ( _sharedSprites is null || _sharedSprites.Length <= ShrinkSprites || (long)needed * 4 > _sharedSprites.Length )
+		{
+			_spritesUnderused = 0;
+			_spritesRecentPeak = 0;
+			return;
+		}
+
+		_spritesRecentPeak = Math.Max( _spritesRecentPeak, needed );
+		if ( ++_spritesUnderused < ShrinkSpritesAfterFrames ) return;
+
+		_sharedSprites = _spritesRecentPeak == 0 ? null : ArrayPool<SpriteBatchSceneObject.SpriteData>.Shared.Rent( Math.Max( _spritesRecentPeak * 2, 4096 ) );
+		_spritesUnderused = 0;
+		_spritesRecentPeak = 0;
+	}
 	private readonly List<SystemOffset> _systemOffsets = [];
 	private readonly List<SpriteRenderer> _allSprites = new();
 	private readonly HashSet<Guid> _activeParticleIds = new();
@@ -99,15 +122,19 @@ public sealed partial class SceneSpriteSystem : GameObjectSystem<SceneSpriteSyst
 					rg.Value.UnregisterSpriteGroup( key );
 				}
 			}
+			ShrinkSharedSprites( 0 );
 			return;
 		}
 
 		// Here we allocate one big chunk of memory for all particle systems, each writting at a separate offset
 		if ( _sharedSprites == null || _sharedSprites.Length < totalParticles )
 		{
-			if ( _sharedSprites != null ) ArrayPool<SpriteBatchSceneObject.SpriteData>.Shared.Return( _sharedSprites );
+			if ( _sharedSprites != null && _sharedSprites.Length <= ShrinkSprites ) ArrayPool<SpriteBatchSceneObject.SpriteData>.Shared.Return( _sharedSprites );
 			_sharedSprites = ArrayPool<SpriteBatchSceneObject.SpriteData>.Shared.Rent( Math.Max( totalParticles, 4096 ) );
+			_spritesUnderused = 0;
+			_spritesRecentPeak = 0;
 		}
+		else ShrinkSharedSprites( totalParticles );
 
 		// Calculate write offsets for each particle system	
 		_systemOffsets.Clear();

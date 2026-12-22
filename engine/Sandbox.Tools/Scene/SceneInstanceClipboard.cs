@@ -47,6 +47,18 @@ internal static class SceneInstanceClipboard
 		return objects.Select( x => x as JsonObject ?? throw new JsonException( "The clipboard contains an invalid scene object." ) ).ToArray();
 	}
 
+	/// <summary>
+	/// Serializes an object for the clipboard. A nested prefab instance is pasted outside of its outer
+	/// instance, so it is written as a full prefab instance with its own patch and mappings.
+	/// </summary>
+	internal static JsonObject Serialize( GameObject go )
+	{
+		if ( go.IsNestedPrefabInstanceRoot && !go.IsOutermostPrefabInstanceRoot )
+			return go.PrefabInstance.SerializeAsFullInstance();
+
+		return go.Serialize();
+	}
+
 	/// <summary>Pastes fresh object identities while keeping copies of the same definition linked.</summary>
 	internal static GameObject Paste( Scene scene, JsonObject template, SceneInstanceState instances )
 	{
@@ -54,9 +66,24 @@ internal static class SceneInstanceClipboard
 		var ids = SceneUtility.MakeIdGuidsUnique( json );
 		using var blobs = BlobDataSerializer.LoadFrom( json );
 		var go = scene.CreateObject();
-		go.Deserialize( json );
+		go.Deserialize( json, new GameObject.DeserializeOptions { TransformOverride = CopiedTransform( json ) } );
 		if ( !instances.Instances.IsEmpty )
 			scene.ImportInstanceLinks( instances, ids );
 		return go;
+	}
+
+	/// <summary>
+	/// Copy writes the world transform onto the object. A prefab instance is rebuilt from its patch
+	/// on load, which would drop that, so it is applied as an override instead.
+	/// </summary>
+	private static Transform? CopiedTransform( JsonObject json )
+	{
+		if ( json["Position"] is not { } position )
+			return null;
+
+		return new Transform(
+			Json.FromNode<Vector3>( position ),
+			json["Rotation"] is { } rotation ? Json.FromNode<Rotation>( rotation ) : Rotation.Identity,
+			json["Scale"] is { } scale ? Json.FromNode<Vector3>( scale ) : Vector3.One );
 	}
 }

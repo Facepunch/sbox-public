@@ -48,7 +48,7 @@ internal static class GpuCounterRun
 			foreach ( var s in results.Scopes.Take( 25 ) )
 			{
 				var gpa = results.Counters[time].Unit == GpuCounterUnit.Nanoseconds ? s.Values[time] / 1e6 : s.Values[time];
-				text.AppendLine( FormattableString.Invariant( $"{(s.Name.Length > 40 ? s.Name[..39] + "~" : s.Name),-40}  {gpa,10:0.000}  {Ms( timed, s.Name ),19}  {Ms( during, s.Name ),21}" ) );
+				text.AppendLine( FormattableString.Invariant( $"{s.Name.Truncate( 40, "~" ),-40}  {gpa,10:0.000}  {Ms( timed, s.Name ),19}  {Ms( during, s.Name ),21}" ) );
 			}
 
 			text.AppendLine();

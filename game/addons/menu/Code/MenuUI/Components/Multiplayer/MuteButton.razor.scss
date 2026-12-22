@@ -1,0 +1,33 @@
+@import "/Platform/_platform.scss";
+
+MuteButton
+{
+	@include platform-tool( 26px, 14px );
+	width: 26px;
+
+	i
+	{
+		font-family: "Material Symbols Outlined";
+	}
+
+	&:hover
+	{
+		sound-in: "ui.button.over";
+	}
+
+	&.muted
+	{
+		background-color: $platform-danger;
+
+		i
+		{
+			color: #ffffff;
+		}
+	}
+
+	&.locked
+	{
+		cursor: default;
+		opacity: 0.6;
+	}
+}

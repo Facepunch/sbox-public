@@ -38,6 +38,23 @@ public class ContactShadowTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// A baked sun still runs contact shadows so fine static detail and grass clumps keep contact shading.
+	/// </summary>
+	[TestMethod]
+	public void DarkenTheFloorBesideABoxWithBakedSun()
+	{
+		var with = Render( true, bakedSun: true );
+		var without = Render( false, bakedSun: true );
+		long darker = 0;
+		for ( int i = 0; i < with.Length; i += 4 )
+		{
+			if ( with[i] + with[i + 1] + with[i + 2] + 24 < without[i] + without[i + 1] + without[i + 2] ) darker++;
+		}
+
+		Assert.IsTrue( darker > Width * Height / 200, $"{darker} pixels darker with contact shadows on a baked sun" );
+	}
+
+	/// <summary>
 	/// The same frame recorded in parallel with the depth chain and contact shadows on the async compute queue, beside the
 	/// sun's shadow maps on graphics, draws the same pixels as with every layer on graphics, and validation (synchronisation
 	/// included) finds nothing wrong with the handoffs between the queues.
@@ -71,9 +88,11 @@ public class ContactShadowTests : RenderGpuTest
 		return count;
 	}
 
-	byte[] Render( bool contactShadows ) => Render( contactShadows, parallel: false, asyncCompute: false, out _ );
+	byte[] Render( bool contactShadows, bool bakedSun = false ) => Render( contactShadows, parallel: false, asyncCompute: false, bakedSun: bakedSun, out _ );
 
-	byte[] Render( bool contactShadows, bool parallel, bool asyncCompute, out bool overlapped )
+	byte[] Render( bool contactShadows, bool parallel, bool asyncCompute, out bool overlapped ) => Render( contactShadows, parallel, asyncCompute, bakedSun: false, out overlapped );
+
+	byte[] Render( bool contactShadows, bool parallel, bool asyncCompute, bool bakedSun, out bool overlapped )
 	{
 		using var backend = new BackendDevice( Device ) { AsyncCompute = asyncCompute };
 		var previousHost = RenderHost.Current;
@@ -88,6 +107,7 @@ public class ContactShadowTests : RenderGpuTest
 			world.Lighting.SunColor = new Color( 4, 4, 4 );
 			world.Lighting.AmbientColor = new Color( 0.05f, 0.05f, 0.05f, 1 );
 			world.Lighting.SunContactShadows = contactShadows;
+			world.Lighting.SunShadowsBaked = bakedSun;
 			var material = backend.CreateMaterial( "Contact shadow grey", Color.Gray );
 			world.Add( new MeshObject( ObjectAttributeTests.BoxMesh( backend, material ), Transform.Zero ) { CastShadows = false } );
 

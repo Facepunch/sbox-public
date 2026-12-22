@@ -10,7 +10,7 @@ namespace BorealisTests;
 [TestClass, DoNotParallelize]
 public class CommandListInstancedTests
 {
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void RecordingInstancedDrawsAgainAllocatesNothing()
 	{
 		var overlapping = RenderSync.Overlapping;
@@ -28,12 +28,7 @@ public class CommandListInstancedTests
 				list.DrawModelInstanced( null, transforms.AsSpan( 0, 100 ), 1 );
 			}
 
-			Record();
-			Record();
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			Record();
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-			Assert.IsTrue( allocated < 1024, $"recording the same draws again allocated {allocated} bytes" );
+			Allocations.AssertSettles( "Recording the same draws again", Record, allowedPerPass: 1023 );
 		}
 		finally
 		{

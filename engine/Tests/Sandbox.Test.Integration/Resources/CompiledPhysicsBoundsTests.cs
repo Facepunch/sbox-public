@@ -167,6 +167,192 @@ public class CompiledPhysicsBoundsTests
 		return PhysicsGroupDescription.Load( $"{_folder}/{name}.vphys" );
 	}
 
+	[TestMethod]
+	public void ReloadingSavedMapsOverUnsavedEditsInvalidatesTheColliderRevision()
+	{
+		var storage = new TerrainStorage();
+		storage.SetResolution( 32 );
+		var saved = storage.Serialize();
+		storage.HeightMap[0] = ushort.MaxValue;
+		storage.MapsChanged();
+		var editedRevision = storage.MapsRevision;
+
+		using var blobs = BlobDataSerializer.LoadFromMemory( storage.BinaryData );
+		storage.Deserialize( saved );
+		Assert.AreEqual( (ushort)0, storage.HeightMap[0] );
+		Assert.AreNotEqual( editedRevision, storage.MapsRevision );
+	}
+
+	[TestMethod]
+	public void SceneSaveMakesEmbeddedTerrainBakeable()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var terrain = scene.CreateObject().Components.Create<Terrain>( false );
+			var storage = new TerrainStorage { EmbeddedResource = new EmbeddedResource { ResourceCompiler = "embed" } };
+			storage.SetResolution( 32 );
+			terrain.Storage = storage;
+			terrain.Enabled = true;
+
+			Guid savedId;
+			using ( BlobDataSerializer.Capture() )
+			{
+				var json = terrain.Serialize();
+				savedId = Guid.Parse( (string)json["Storage"]["data"]["Maps"]["$blob"] );
+			}
+
+			// Editor inspection also serializes components, without capturing scene blobs.
+			terrain.Serialize();
+			Assert.AreNotEqual( Guid.Empty, savedId );
+			Assert.AreEqual( savedId, storage.MapsContentId );
+			Assert.IsTrue( terrain.SerializeCollisionForBake().Length > 0 );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[DataTestMethod]
+	[DataRow( false, false )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	[DataRow( true, true )]
+	public void BakedTerrainSurvivesSceneSerializationAndRejectsEditedMaps( bool resize, bool collisionOnly )
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var storage = new TerrainStorage();
+			storage.SetResolution( 64 );
+			storage.TerrainSize = 640;
+			storage.TerrainHeight = resize ? 50 : 100;
+			void SetSamples()
+			{
+				Array.Fill( storage.HeightMap, ushort.MaxValue );
+				storage.ControlMap[5 * 64 + 7] = new CompactTerrainMaterial( 0, 0, 0, true ).Packed;
+			}
+
+			if ( resize ) SetSamples();
+			storage.Serialize();
+
+			var terrain = scene.CreateObject().Components.Create<Terrain>( false );
+			terrain.Storage = storage;
+			terrain.Enabled = true;
+
+			var other = scene.CreateObject().Components.Create<Terrain>( false );
+			other.Storage = storage;
+			other.Enabled = true;
+			if ( resize )
+			{
+				storage.TerrainHeight = 100;
+				other.Create();
+			}
+			else
+			{
+				SetSamples();
+				other.ApplyStorageChanges( Terrain.SyncFlags.Height | Terrain.SyncFlags.Control, new RectInt( 0, 0, 64, 64 ) );
+			}
+			storage.Serialize();
+			var editedShape = other.Shapes.Single();
+			other.SerializeCollisionForBake();
+			Assert.AreSame( editedShape, other.Shapes.Single(), "Baking should reuse the collider that received the edit." );
+			other.Enabled = false;
+			Assert.IsNull( ((Editor.ISceneCompile)other).GetWork().Run );
+			var filename = $"terrain_{Guid.NewGuid():N}.vphys";
+			var path = $"{_folder}/{filename}";
+			File.WriteAllBytes( Path.Combine( _directory, filename + "_c" ), terrain.SerializeCollisionForBake() );
+			terrain.Enabled = false;
+
+			var bake = new JsonObject
+			{
+				["Physics"] = Json.ToNode( PhysicsGroupDescription.Load( path ), typeof( PhysicsGroupDescription ) ),
+				["MapsId"] = storage.MapsContentId
+			};
+			terrain.DeserializeImmediately( new JsonObject { ["__enabled"] = false, ["BakedCollision"] = bake } );
+			Assert.IsTrue( JsonNode.DeepEquals( bake, terrain.Serialize()["BakedCollision"] ) );
+			Assert.IsNotNull( ((IHasPhysicsDescription)terrain).Physics );
+
+			// Different live samples make an accidental recook observable on the first restore.
+			Array.Clear( storage.HeightMap );
+			Array.Clear( storage.ControlMap );
+			terrain.Enabled = true;
+
+			SceneTraceResult Drop( int x, int y ) => scene.Trace.Ray(
+				new Vector3( (x + 0.75f) * 10, (y + 0.75f) * 10, 200 ),
+				new Vector3( (x + 0.75f) * 10, (y + 0.75f) * 10, -100 ) ).Run();
+
+			Assert.AreEqual( 100f, Drop( 3, 2 ).HitPosition.z, 0.1f );
+			Assert.IsFalse( Drop( 7, 5 ).Hit );
+
+			if ( collisionOnly )
+			{
+				var revision = storage.MapsRevision;
+				terrain.UpdateCollision( Terrain.SyncFlags.Height | Terrain.SyncFlags.Control, new RectInt( 0, 0, 64, 64 ) );
+				Assert.AreEqual( revision, storage.MapsRevision );
+			}
+			else
+			{
+				storage.MapsChanged();
+				storage.Serialize();
+			}
+
+			Assert.IsNull( ((IHasPhysicsDescription)terrain).Physics );
+			terrain.EnableCollision = false;
+			terrain.EnableCollision = true;
+			var filled = Drop( 7, 5 );
+			Assert.IsTrue( filled.Hit );
+			Assert.AreEqual( 0f, filled.HitPosition.z, 0.1f );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void TerrainBuildsLiveCollisionWithoutABakedResource( bool missingFile )
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var storage = new TerrainStorage();
+			storage.SetResolution( 32 );
+			storage.TerrainSize = 320;
+			storage.TerrainHeight = 75;
+			Array.Fill( storage.HeightMap, ushort.MaxValue );
+			storage.Serialize();
+
+			var terrain = scene.CreateObject().Components.Create<Terrain>( false );
+			terrain.Storage = storage;
+			var json = new JsonObject { ["__enabled"] = false };
+			if ( missingFile )
+			{
+				json["BakedCollision"] = new JsonObject
+				{
+					["Physics"] = new JsonObject { ["Path"] = $"{_folder}/missing.vphys" },
+					["MapsId"] = storage.MapsContentId
+				};
+			}
+
+			terrain.DeserializeImmediately( json );
+			terrain.Enabled = true;
+			var hit = scene.Trace.Ray( new Vector3( 35, 25, 150 ), new Vector3( 35, 25, -100 ) ).Run();
+			Assert.IsTrue( hit.Hit );
+			Assert.AreEqual( 75f, hit.HitPosition.z, 0.1f );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	static void AssertRejected( PhysicsGroupDescription physics )
 	{
 		Assert.IsTrue( physics is null || !physics.IsValid || physics.Parts.Count == 0 );

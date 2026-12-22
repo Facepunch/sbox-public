@@ -5,37 +5,31 @@ namespace BytePackTests;
 [TestClass]
 public class ValueAllocationsTest
 {
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void PodValuesSerializeWithoutBoxing()
 	{
 		var packer = new BytePack();
-		var stream = ByteStream.Create( 64 * 1024 );
 
-		try
+		// The stream's buffer is pooled, so making one each pass allocates nothing either
+		Allocations.AssertSettles( "Serializing vectors and rotations", () =>
 		{
-			packer.SerializeTo( ref stream, Vector3.One );
-			packer.SerializeTo( ref stream, Rotation.Identity );
-			stream.Position = 0;
-
-			var before = GC.GetAllocatedBytesForCurrentThread();
-
-			for ( var i = 0; i < 1000; i++ )
+			var stream = ByteStream.Create( 64 * 1024 );
+			try
 			{
-				packer.SerializeTo( ref stream, new Vector3( i, 0, 0 ) );
-				packer.SerializeTo( ref stream, Rotation.FromYaw( i ) );
+				for ( var i = 0; i < 1000; i++ )
+				{
+					packer.SerializeTo( ref stream, new Vector3( i, 0, 0 ) );
+					packer.SerializeTo( ref stream, Rotation.FromYaw( i ) );
+				}
 			}
-
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.AreEqual( 0, allocated );
-		}
-		finally
-		{
-			stream.Dispose();
-		}
+			finally
+			{
+				stream.Dispose();
+			}
+		} );
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void PodValuesDeserializeWithoutBoxing()
 	{
 		var packer = new BytePack();
@@ -45,15 +39,14 @@ public class ValueAllocationsTest
 		Assert.AreEqual( new Vector3( 1, 2, 3 ), packer.Deserialize<Vector3>( position ) );
 		Assert.AreEqual( Rotation.FromYaw( 45 ), packer.Deserialize<Rotation>( rotation ) );
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 1000; i++ )
+		Allocations.AssertSettles( "Deserializing vectors and rotations", () =>
 		{
-			packer.Deserialize<Vector3>( position );
-			packer.Deserialize<Rotation>( rotation );
-		}
-
-		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before );
+			for ( var i = 0; i < 1000; i++ )
+			{
+				packer.Deserialize<Vector3>( position );
+				packer.Deserialize<Rotation>( rotation );
+			}
+		} );
 	}
 
 	[TestMethod]

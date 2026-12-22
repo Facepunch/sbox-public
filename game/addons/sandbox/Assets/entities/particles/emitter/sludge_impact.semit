@@ -1,0 +1,8 @@
+{
+  "Prefab": "entities/particles/emitter/fx_sludge_impact.prefab",
+  "Direction": "Up",
+  "Title": "#asset.fx.sludge_impact.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

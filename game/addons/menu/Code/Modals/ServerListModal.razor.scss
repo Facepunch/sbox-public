@@ -1,24 +1,15 @@
 @import "/Platform/_platform.scss";
 
-// A panel of the platform's in the middle of the screen - its servers' table (ServerTable) filling it, as on the
-// Multiplayer shelf
+// The server browser (ServerBrowser) in the middle of the screen, as wide as it is on the Multiplayer shelf
 ServerListModal
 {
 	@include platform-modal( rgba( 10, 11, 15, 0.35 ) );
 
 	> .panel
 	{
-		width: 1080px;
+		width: 1180px;
 		max-width: 90%;
 		height: 680px;
 		max-height: 85%;
-	}
-
-	// Couldn't look - why, in the middle
-	.status
-	{
-		@include platform-empty;
-		flex-grow: 1;
-		justify-content: center;
 	}
 }

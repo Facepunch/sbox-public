@@ -69,27 +69,33 @@ uint2 GetDispatchThreadId( uint2 groupId, uint2 groupThreadId )
     return ( tileCoord * groupsPerAxis + subGroupCoord ) * 8u + groupThreadId;
 }
 
-// Zero depth marks texels the upscale skips
-float4 SurfaceGuide( int2 vPixel )
+// Roughness::Sample and Normals::Sample each reproject and load the same texel; do it once.
+float RoughnessOf( float4 texel )
 {
-    float flDepth = Depth::GetNormalized( vPixel );
-    float flRoughness = Roughness::Sample( vPixel );
-    if ( flDepth <= 0 || flRoughness >= RoughnessCutoff )
-        return 0;
-
-    return float4( Depth::Linearize( flDepth, vPixel + 0.5 ), flRoughness, EncodeNormal2D( normalize( Normals::Sample( vPixel ) ) ) );
+    return texel.a < 0.5 ? 1.0 : texel.z;
 }
 
-float4 Pass_Intersect( int2 vPixel )
+float3 NormalOf( float4 texel, int2 vPixel )
 {
-    if ( any( vPixel < 0 ) || any( vPixel >= int2( Dimensions ) ) || Depth::GetNormalized( vPixel ) <= 0 )
+    return texel.a < 0.5 ? Normals::SampleFromDepth( vPixel ) : Normals::Decode( texel.xy );
+}
+
+// Writes the upscale's guide (zero depth marks texels it skips), returns the radiance
+float4 Pass_Intersect( int2 vPixel, out float4 vGuide )
+{
+    vGuide = 0;
+    float flDepth = Depth::GetNormalized( vPixel );
+    if ( flDepth <= 0 )
         return 0;
 
-    float flRoughness = Roughness::Sample( vPixel );
+    float4 texel = Normals::Load( vPixel );
+    float flRoughness = RoughnessOf( texel );
     if ( flRoughness >= RoughnessCutoff )
         return 0;
 
-    float3 vNormal = normalize( Normals::Sample( vPixel ) );
+    float3 vNormal = normalize( NormalOf( texel, vPixel ) );
+    vGuide = float4( Depth::Linearize( flDepth, vPixel + 0.5 ), flRoughness, EncodeNormal2D( vNormal ) );
+
     float3 vPositionWs = Depth::GetWorldPosition( vPixel + 0.5 );
     float3 vRayWs = normalize( vPositionWs - g_vCameraPositionWs );
 
@@ -115,7 +121,7 @@ float4 Pass_Intersect( int2 vPixel )
 
     // Lobe ~ roughness * hit distance, stretched by 1/NdotV along the plane of incidence; one isotropic mip tap at the axes' geometric mean
     float flDistPx = length( trace.HitUv * Dimensions - ( vPixel + 0.5 ) );
-    float flMip = log2( max( flRoughness * flRoughness * flDistPx * rsqrt( dot( vNormal, -vRayWs ) ), 1 ) );
+    float flMip = log2( max( flRoughness  * flDistPx * rsqrt( dot( vNormal, -vRayWs ) ), 1 ) );
 
     // Overbright history is Inf in half float and turns NaN in the upscale and mips; keep it finite
     float3 vColor = tColor.SampleLevel( g_sTrilinearClamp, vHitLastFrameUv, flMip ).rgb;
@@ -137,12 +143,15 @@ float4 Pass_BilateralUpscale( uint2 pixel_coordinate )
     float2 fractional = lowCoord - float2(baseCoord);
 
     float centerDepth = Depth::GetNormalized(pixel_coordinate);
-    float centerRoughness = Roughness::Sample(pixel_coordinate);
-    if ( centerDepth <= 0 || centerRoughness >= RoughnessCutoff )
+    if ( centerDepth <= 0 )
+        return 0;
+    float4 centerTexel = Normals::Load( int2(pixel_coordinate) );
+    float centerRoughness = RoughnessOf( centerTexel );
+    if ( centerRoughness >= RoughnessCutoff )
         return 0;
     centerDepth = Depth::Linearize( centerDepth, pixel_coordinate + 0.5 );
 
-    float3 centerNormal = normalize( Normals::Sample(pixel_coordinate) );
+    float3 centerNormal = normalize( NormalOf( centerTexel, int2(pixel_coordinate) ) );
 
     float4 accum = 0.0f;
     float accumWeight = 0.0f;
@@ -164,10 +173,11 @@ float4 Pass_BilateralUpscale( uint2 pixel_coordinate )
             float2 bilinear = lerp( 1 - fractional, fractional, float2(dx, dy) );
             float spatialWeight = bilinear.x * bilinear.y;
 
-            float4 lowRadiance = Radiance.Load( int3( sampleX, sampleY, 0 ) );
             float4 guide = Guide.Load( int3( sampleX, sampleY, 0 ) );
             if ( guide.x <= 0 )
                 continue;
+
+            float4 lowRadiance = Radiance.Load( int3( sampleX, sampleY, 0 ) );
 
             float depthWeight = exp(-abs(centerDepth - guide.x) / max(centerDepth, 1e-4f) * kDepthSharpness);
             float roughWeight = exp(-abs(centerRoughness - guide.y) * kRoughnessSharpness);
@@ -193,8 +203,9 @@ float4 Pass_BilateralUpscale( uint2 pixel_coordinate )
         return;
 
     #if ( D_PASS == PASS_INTERSECT )
-        OutGuide[vDispatch] = SurfaceGuide( SurfacePixel( int2( vDispatch ) ) );
-        OutRadiance[vDispatch] = Pass_Intersect( SurfacePixel( int2( vDispatch ) ) );
+        float4 vGuide;
+        OutRadiance[vDispatch] = Pass_Intersect( SurfacePixel( int2( vDispatch ) ), vGuide );
+        OutGuide[vDispatch] = vGuide;
     #else
         if ( any( vDispatch >= uint2( Dimensions ) ) )
             return;

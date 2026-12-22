@@ -138,10 +138,14 @@ internal sealed partial class BorealisVulkanRenderBackend
 
 				// Look up and hold the material texture together so a concurrent change cannot substitute a different image.
 				Borealis.GpuTexture held = null;
+				StreamedTexture stream = null;
+				if ( streamedImages.TryGetValue( handle, out var image ) )
+					stream = image.Stream;
 				if ( !textures.TryGetValue( texture, out _ ) && Texture.MaterialOrigins.TryGetValue( texture, out var origin ) && origin is Texture.MaterialOrigin o )
 				{
 					if ( services.HoldMaterialTexture( o.Material, o.Parameter, out var isHeld ) is not BackendTexture material ) continue;
 					handle = material.Handle;
+					stream = material.Stream;
 					if ( isHeld ) held = material;
 				}
 
@@ -175,23 +179,32 @@ internal sealed partial class BorealisVulkanRenderBackend
 				var info = gpu.InfoOf( handle );
 				var desc = new Borealis.TextureDesc
 				{
-					Width = info.Width,
-					Height = info.Height,
+					Width = stream?.Texture.Width ?? info.Width,
+					Height = stream?.Texture.Height ?? info.Height,
 					Depth = info.Dimension == TextureDimension.Texture3D ? info.Depth : 1,
 					Cube = info.Dimension is TextureDimension.TextureCube or TextureDimension.TextureCubeArray,
 					Format = Borealis.Gpu.Source2.Source2Formats.From( texture.ImageFormat ),
 					Samples = Math.Max( info.Samples, 1 ),
-					Mips = Math.Max( info.Mips, 1 ),
+					Mips = stream?.Mips ?? Math.Max( info.Mips, 1 ),
 					RenderTarget = texture.IsRenderTarget,
 				};
 
 				view.Handle = handle;
-				view.Texture = new BackendTexture( services, handle, desc, $"Engine texture {info.Width}x{info.Height}" ) { Layout = ImageLayout.ShaderRead, Dimension = info.Dimension, Lease = lease };
+				view.Texture = new BackendTexture( services, handle, desc, $"Engine texture {info.Width}x{info.Height}" ) { Layout = ImageLayout.ShaderRead, Dimension = info.Dimension, Stream = stream, Lease = lease };
 				return view.Texture;
 			}
 
 			return null;
 		}
+	}
+
+	readonly System.Collections.Concurrent.ConcurrentDictionary<TextureHandle, BackendTexture> streamedImages = new();
+
+	void DestroyOwnedImage( TextureHandle handle )
+	{
+		context.Forget( handle );
+		if ( streamedImages.TryRemove( handle, out var texture ) ) texture.Dispose();
+		else gpu.Destroy( handle );
 	}
 
 	/// <summary>
@@ -201,12 +214,12 @@ internal sealed partial class BorealisVulkanRenderBackend
 	{
 		if ( heldImages.ContainsKey( image ) )
 		{
+			if ( streamedImages.TryGetValue( image, out var owned ) && owned.Stream is { } stream ) stream.Detached = true;
 			imagesOnlyViewsHold.Add( image );
 			return false;
 		}
 
-		context.Forget( image );
-		gpu.Destroy( image );
+		DestroyOwnedImage( image );
 		return true;
 	}
 
@@ -235,8 +248,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 
 			heldImages.Remove( image );
 			if ( !imagesOnlyViewsHold.Remove( image ) ) continue;
-			context.Forget( image );
-			gpu.Destroy( image );
+			DestroyOwnedImage( image );
 		}
 	}
 
@@ -252,14 +264,12 @@ internal sealed partial class BorealisVulkanRenderBackend
 				leases.Close();
 				foreach ( var handle in textureOwners )
 				{
-					context.Forget( handle );
-					gpu.Destroy( handle );
+					DestroyOwnedImage( handle );
 				}
 
 				foreach ( var handle in imagesOnlyViewsHold )
 				{
-					context.Forget( handle );
-					gpu.Destroy( handle );
+					DestroyOwnedImage( handle );
 				}
 
 				while ( leases.Ended.TryDequeue( out var ended ) )

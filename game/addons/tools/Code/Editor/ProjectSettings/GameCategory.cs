@@ -36,6 +36,11 @@ internal sealed class GameCategory : ProjectSettingsWindow.Category
 	public string MenuScene { get; set; }
 
 	/// <summary>
+	/// Add a Customize Avatar button to the default main menu so players can view and edit their s&amp;box avatar.
+	/// </summary>
+	public bool ShowAvatar { get; set; }
+
+	/// <summary>
 	/// This game uses the Streamer Api. This will enable the Streamer Mode features in the menu, and allow you to use the Streamer API in your game.
 	/// </summary>
 	public bool UsesStreamerFeatures { get; set; }
@@ -52,6 +57,7 @@ internal sealed class GameCategory : ProjectSettingsWindow.Category
 		ServerStartupScene = Project.Config.GetMetaOrDefault( "DedicatedServerStartupScene", "" );
 		SystemScene = Project.Config.GetMetaOrDefault( "SystemScene", "" );
 		MenuScene = Project.Config.GetMetaOrDefault( "MenuScene", "" );
+		ShowAvatar = Project.Config.GetMetaOrDefault( "ShowAvatar", false );
 		UsesStreamerFeatures = Project.Config.GetMetaOrDefault( "UsesStreamerFeatures", false );
 
 		{
@@ -64,7 +70,7 @@ internal sealed class GameCategory : ProjectSettingsWindow.Category
 			sheet.AddRow( so.GetProperty( nameof( SystemScene ) ) );
 			sheet.AddRow( so.GetProperty( nameof( LaunchMode ) ) );
 
-			sheet.AddGroup( "Menu", [so.GetProperty( nameof( MenuScene ) )] );
+			sheet.AddGroup( "Menu", [so.GetProperty( nameof( MenuScene ) ), so.GetProperty( nameof( ShowAvatar ) )] );
 			sheet.AddGroup( "Features", [so.GetProperty( nameof( UsesStreamerFeatures ) )] );
 
 			BodyLayout.Add( sheet );
@@ -93,6 +99,7 @@ internal sealed class GameCategory : ProjectSettingsWindow.Category
 		Project.Config.SetMeta( "DedicatedServerStartupScene", string.IsNullOrEmpty( ServerStartupScene ) ? null : ServerStartupScene );
 		Project.Config.SetMeta( "SystemScene", string.IsNullOrEmpty( SystemScene ) ? null : SystemScene );
 		Project.Config.SetMeta( "MenuScene", string.IsNullOrEmpty( MenuScene ) ? null : MenuScene );
+		Project.Config.SetMeta( "ShowAvatar", ShowAvatar ? true : null );
 		Project.Config.SetMeta( "UsesStreamerFeatures", UsesStreamerFeatures ? UsesStreamerFeatures : null );
 		Project.Config.SetMeta( "MapSettings", maps );
 

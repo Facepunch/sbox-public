@@ -1,4 +1,3 @@
-using Sandbox.Engine;
 using System;
 
 namespace SceneTests.Core;
@@ -33,21 +32,12 @@ public class ScenePhysicsReloadTest
 	[DataTestMethod]
 	[DataRow( ScenePhysicsMode.Physics3D )]
 	[DataRow( ScenePhysicsMode.Physics2D )]
-	public void ChangeSceneRecreatesWorldAndKeepsSimulating( ScenePhysicsMode mode )
+	public void ReloadRecreatesWorldAndKeepsSimulating( ScenePhysicsMode mode )
 	{
-		var previousStandalone = Application.IsStandalone;
-		var previousInstance = IGameInstance.Current;
-		var previousSystem = Networking.System;
-		var previousScene = Game.ActiveScene;
 		var scene = new Scene { PhysicsMode = mode, WantsSystemScene = false };
 		using var scope = scene.Push();
 		try
 		{
-			Application.IsStandalone = true;
-			IGameInstance.Current = new GameInstance( "test.game", GameLoadingFlags.Host );
-			Networking.System = null;
-			Game.ActiveScene = scene;
-
 			var survivor = scene.CreateObject();
 			survivor.Flags |= GameObjectFlags.DontDestroyOnLoad;
 			var oldBody = CreateBody( scene );
@@ -56,8 +46,7 @@ public class ScenePhysicsReloadTest
 			Assert.IsTrue( oldBody.WorldPosition.x > 0 );
 			var oldWorld = scene.PhysicsWorld;
 
-			Assert.IsTrue( Game.ChangeScene( MakeOptions() ) );
-			Assert.AreSame( scene, Game.ActiveScene );
+			Assert.IsTrue( scene.Load( MakeOptions() ) );
 			Assert.IsTrue( survivor.IsValid() );
 			Assert.IsFalse( oldBody.IsValid() );
 			Assert.IsFalse( oldWorld.IsValid(), "A full reload must destroy the cleared physics world" );
@@ -72,10 +61,6 @@ public class ScenePhysicsReloadTest
 		finally
 		{
 			scene.Destroy();
-			Game.ActiveScene = previousScene;
-			Application.IsStandalone = previousStandalone;
-			IGameInstance.Current = previousInstance;
-			Networking.System = previousSystem;
 		}
 	}
 

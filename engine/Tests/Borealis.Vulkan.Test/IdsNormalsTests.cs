@@ -2,7 +2,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Sandbox;
 using System.IO;
 using System.Threading;
@@ -259,6 +259,8 @@ public class IdsNormalsTests : RenderGpuTest
 		MeshObject slider = null;
 		WithMotion( backend =>
 		{
+			// SampleReadback writes its compute shader into the test directory at runtime.
+			backend.Passes.UseOffline = false;
 			var model = backend.LoadModel( "models/dev/box.vmdl" );
 			if ( model is null ) Missing.Content( "models/dev/box.vmdl isn't built" );
 			var draw = model.DrawsForLod( 0 ).ToArray().MaxBy( d => d.IndexCount );

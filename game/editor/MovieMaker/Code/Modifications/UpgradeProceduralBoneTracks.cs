@@ -91,6 +91,9 @@ public class UpgradeProceduralBoneTracks : BlendModification
 
 		foreach ( var source in GetProceduralBoneTracks( trackList, timeRange ) )
 		{
+			if ( source.Model.Bones.FindTrackBone( source.BoneObjectTrack.Name ) is not { } bone )
+				continue;
+
 			// Get / create BoneAccessor track that would be the parent of this bone track
 
 			if ( !boneAccessorTracks.TryGetValue( source.RendererObjectTrack, out var compiledAccessorTrack ) )
@@ -115,7 +118,6 @@ public class UpgradeProceduralBoneTracks : BlendModification
 				.Select( x => x.Clamp( timeRange ) )
 				.Where( x => x.Duration.IsPositive );
 
-			var bone = source.Model.Bones.GetBone( source.BoneObjectTrack.Name );
 			var parentBindPose = bone.Parent?.LocalTransform ?? Transform.Zero;
 			var bindPose = parentBindPose.ToLocal( bone.LocalTransform );
 

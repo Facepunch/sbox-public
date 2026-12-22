@@ -5,6 +5,7 @@ public partial class ModelRenderer
 	bool _createAttachments = false;
 
 	internal readonly Dictionary<ModelAttachments.Attachment, GameObject> attachmentToGameObject = new();
+	internal StringToken[] attachmentNames;
 
 	/// <summary>
 	/// Get the GameObject of a specific attachment.
@@ -62,6 +63,7 @@ public partial class ModelRenderer
 		}
 
 		attachmentToGameObject.Clear();
+		attachmentNames = null;
 	}
 
 	GameObject CreateAttachment( ModelAttachments.Attachment a )

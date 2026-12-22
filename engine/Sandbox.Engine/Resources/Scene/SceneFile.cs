@@ -26,6 +26,24 @@ public partial class SceneFile : GameResource
 		return null;
 	}
 
+	/// <summary>
+	/// Load a scene by file path. Also handles mount:// paths.
+	/// </summary>
+	public static async Task<SceneFile> LoadAsync( string path )
+	{
+		if ( string.IsNullOrWhiteSpace( path ) )
+			return null;
+
+		var existing = ResourceLibrary.Get<SceneFile>( path );
+		if ( existing is not null )
+			return existing;
+
+		if ( await Mounting.Directory.TryLoadAsync( path ) is SceneFile sceneFile )
+			return sceneFile;
+
+		return null;
+	}
+
 	[JsonPropertyName( "__guid" )]
 	public Guid Id { get; set; }
 

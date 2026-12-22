@@ -6,6 +6,12 @@ namespace ServicesTests;
 [TestCategory( "LiveBackend" )]
 public class LeaderboardTest
 {
+	/// <summary>
+	/// Stats are looked up by the game's Workshop ID, which comes from its fetched package.
+	/// </summary>
+	[TestInitialize]
+	public async Task FetchGame() => await Sandbox.Package.Fetch( "facepunch.ss1", false );
+
 	[TestMethod]
 	public async Task Basic()
 	{

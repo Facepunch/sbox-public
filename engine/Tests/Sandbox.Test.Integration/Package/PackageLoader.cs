@@ -37,6 +37,37 @@ public partial class PackageLoaderTest
 	}
 
 	[TestMethod]
+	public async Task PendingBuildRequiresEveryCachedAssemblyToMatch()
+	{
+		var folder = Guid.NewGuid().ToString( "N" );
+		byte[] bytes = [1, 2, 3, 4];
+		var crc = Sandbox.Utility.Crc64.FromBytes( bytes );
+		var first = new ManifestSchema.File { Path = $"{folder}/first.dll", Crc = crc.ToString( "x" ) };
+		var second = new ManifestSchema.File { Path = $"{folder}/second.dll", Crc = crc.ToString( "x" ) };
+		var path = AssetDownloadCache.StoreFile( first.Path, crc, bytes );
+		try
+		{
+			var partial = await PackageManager.ActivePackage.LoadCompiledDllsAsync( "test", [first, second], cacheOnly: true, default );
+			Assert.IsNull( partial.Dlls );
+
+			AssetDownloadCache.StoreFile( second.Path, crc, [5, 6, 7, 8] );
+			var corrupt = await PackageManager.ActivePackage.LoadCompiledDllsAsync( "test", [first, second], cacheOnly: true, default );
+			Assert.IsNull( corrupt.Dlls );
+
+			AssetDownloadCache.StoreFile( second.Path, crc, bytes );
+			var complete = await PackageManager.ActivePackage.LoadCompiledDllsAsync( "test", [first, second], cacheOnly: true, default );
+			var dlls = complete.Dlls;
+			Assert.IsNotNull( dlls, complete.Error );
+			CollectionAssert.AreEqual( bytes, dlls.ReadAllBytes( "first.dll" ).ToArray() );
+			CollectionAssert.AreEqual( bytes, dlls.ReadAllBytes( "second.dll" ).ToArray() );
+		}
+		finally
+		{
+			System.IO.Directory.Delete( System.IO.Path.GetDirectoryName( path ), true );
+		}
+	}
+
+	[TestMethod]
 	[TestCategory( "LiveBackend" )]
 	[DataRow( "facepunch.testbed" )]
 	[DataRow( "facepunch.walker" )]
@@ -418,5 +449,72 @@ public partial class PackageLoaderTest
 		Assert.AreEqual( 0, Array.IndexOf( sorted, basePackage ) );
 		Assert.AreEqual( 1, Array.IndexOf( sorted, package1 ) );
 		Assert.AreEqual( 2, Array.IndexOf( sorted, package2 ) );
+	}
+
+	/// <summary>
+	/// Enrolls assemblies compiled after <see cref="Sandbox.PackageLoader.Enroller.LoadPackage"/>.
+	/// </summary>
+	[TestMethod]
+	public async Task LoadPackageEnrollsAssembliesCompiledAfterLoad()
+	{
+		var binDir = "unittest/addons/spacewars/.bin";
+		if ( System.IO.Directory.Exists( binDir ) )
+			System.IO.Directory.Delete( binDir, true );
+
+		var (library, packageLoader, enroller) = Preamble();
+
+		var project = Project.AddFromFile( "unittest/addons/spacewars" );
+		await Project.SyncWithPackageManager();
+
+		enroller.LoadPackage( project.Package.FullIdent );
+		Assert.AreEqual( 0, library.Types.Count, "Library has no classes before compilation" );
+
+		var compileSuccess = await Project.CompileAsync();
+		Assert.IsTrue( compileSuccess, "Project should compile" );
+
+		packageLoader.QueueCompiledAssemblies( Project.CompileGroup.BuildResult.Output );
+		packageLoader.Tick();
+
+		Assert.AreNotEqual( 0, library.Types.Count, "Library has classes after compilation and Tick" );
+		Assert.IsNotNull( library.GetType( "SpaceWarsGameManager" ), "Found game class" );
+
+		enroller.Dispose();
+		packageLoader.Dispose();
+
+		PackageManager.UnmountAll();
+		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
+	}
+
+	/// <summary>
+	/// Skips late-compiled assemblies when <c>enrollAssemblies</c> is false.
+	/// </summary>
+	[TestMethod]
+	public async Task LoadPackageWithoutEnrollSkipsAssembliesCompiledAfterLoad()
+	{
+		var binDir = "unittest/addons/spacewars/.bin";
+		if ( System.IO.Directory.Exists( binDir ) )
+			System.IO.Directory.Delete( binDir, true );
+
+		var (library, packageLoader, enroller) = Preamble();
+
+		var project = Project.AddFromFile( "unittest/addons/spacewars" );
+		await Project.SyncWithPackageManager();
+
+		enroller.LoadPackage( project.Package.FullIdent, enrollAssemblies: false );
+		Assert.AreEqual( 0, library.Types.Count );
+
+		var compileSuccess = await Project.CompileAsync();
+		Assert.IsTrue( compileSuccess, "Project should compile" );
+
+		packageLoader.QueueCompiledAssemblies( Project.CompileGroup.BuildResult.Output );
+		packageLoader.Tick();
+
+		Assert.AreEqual( 0, library.Types.Count, "Enroller with enrollAssemblies: false should not enroll compiled assemblies" );
+
+		enroller.Dispose();
+		packageLoader.Dispose();
+
+		PackageManager.UnmountAll();
+		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
 	}
 }

@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Luo maailmaan",
     "spawner.duplication": "Kopiointi",
     "save.loading": "Ladataan tallennusta...",
-    "signal.link": "Yhdistä",
-    "signal.cancel_link": "Peruuta yhdistäminen",
     "signal.linked": "Yhdistetty {source}: {output} kohteeseen {target}: {input}",
     "signal.unlinked": "Irrotettu {source}: {output} kohteesta {target}: {input}",
     "server.limit.props": "Enintään esineitä pelaajaa kohti",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Objektiivi ja liike",
     "effects.group.detail_texture": "Yksityiskohdat ja tekstuuri",
     "effects.group.art_styles": "Taidesuuntaukset",
-    "effects.group.effects": "Tehosteet",
-    "freecam.title": "Vapaa kamera",
-    "freecam.timescale": "Aikaskaala",
-    "freecam.smoothing": "Kameran pehmennys",
-    "freecam.depth_of_field": "Syväterävyys",
-    "freecam.blur": "Sumennuksen määrä",
-    "freecam.focal_distance": "Tarkennusetäisyys",
-    "freecam.focal_range": "Tarkennusalue"
+    "effects.group.effects": "Tehosteet"
 }

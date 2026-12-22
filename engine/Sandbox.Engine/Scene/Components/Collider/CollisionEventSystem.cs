@@ -100,7 +100,7 @@ class CollisionEventSystem : IDisposable
 			return;
 
 		// An object enter listener can disable us, still send the enter but don't track a pair we'll never exit
-		if ( !_disposed )
+		if ( !_disposed && self.Active )
 		{
 			if ( !TouchingPairs.Add( new TouchingPair( self, other, go ) ) )
 				return;
@@ -113,6 +113,11 @@ class CollisionEventSystem : IDisposable
 
 			if ( go is not null )
 				TouchingObjects[go]++;
+		}
+		else if ( go is not null && _touchingObjects is not null && _touchingObjects.TryGetValue( go, out var objectPairs ) && objectPairs == 0 )
+		{
+			// Nothing will ever end this object entry, don't let it block the next enter
+			_touchingObjects.Remove( go );
 		}
 
 		if ( !self.IsValid() )
@@ -269,6 +274,52 @@ class CollisionEventSystem : IDisposable
 			catch ( Exception e )
 			{
 				Log.Warning( e, e.Message );
+			}
+		}
+	}
+
+	/// <summary>
+	/// One of our colliders left our body, its shapes went away without sending trigger exits. Forget its pairs
+	/// without firing exits so it enters again when it comes back, while our other colliders keep their contacts.
+	/// </summary>
+	internal void RemoveSelf( Collider self )
+	{
+		if ( self is null || _touchingPairs is null || _touchingPairs.Count == 0 )
+			return;
+
+		List<TouchingPair> removed = null;
+		foreach ( var pair in _touchingPairs )
+		{
+			if ( pair.Self == self )
+				(removed ??= new()).Add( pair );
+		}
+
+		if ( removed is null )
+			return;
+
+		foreach ( var pair in removed )
+		{
+			_touchingPairs.Remove( pair );
+
+			if ( _touchingColliders is not null && _touchingColliders.TryGetValue( pair.Other, out var colliderPairs ) )
+			{
+				if ( colliderPairs <= 1 )
+				{
+					_touchingColliders.Remove( pair.Other );
+					pair.Other.RemoveTouchWatcher( this );
+				}
+				else
+				{
+					_touchingColliders[pair.Other] = colliderPairs - 1;
+				}
+			}
+
+			if ( pair.GameObject is not null && _touchingObjects is not null && _touchingObjects.TryGetValue( pair.GameObject, out var objectPairs ) )
+			{
+				if ( objectPairs <= 1 )
+					_touchingObjects.Remove( pair.GameObject );
+				else
+					_touchingObjects[pair.GameObject] = objectPairs - 1;
 			}
 		}
 	}

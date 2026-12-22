@@ -10,17 +10,7 @@ internal static partial class DebugOverlay
 
 	internal static Rect DrawText( Painter painter, in TextRendering.Scope scope, Rect rect, TextFlag flags = TextFlag.LeftTop )
 	{
-		painter.TextStyle = new TextStyle( scope.FontName, scope.FontSize, scope.TextColor )
-		{
-			FontWeight = scope.FontWeight,
-			Italic = scope.FontItalic,
-			LineHeight = scope.LineHeight,
-			LetterSpacing = scope.LetterSpacing,
-			WordSpacing = scope.WordSpacing,
-			Outline = scope.Outline,
-			Shadow = scope.Shadow,
-			Alignment = flags
-		};
+		painter.TextStyle = Style( scope, flags );
 
 		// Overlay columns align text without wrapping it to the column width.
 		if ( string.IsNullOrEmpty( scope.Text ) ) return rect;
@@ -28,4 +18,23 @@ internal static partial class DebugOverlay
 		painter.Text( scope.Text, rect );
 		return rect;
 	}
+
+	internal static Vector2 MeasureText( Painter painter, in TextRendering.Scope scope )
+	{
+		if ( string.IsNullOrEmpty( scope.Text ) ) return default;
+		painter.TextStyle = Style( scope, TextFlag.LeftTop );
+		return painter.MeasureText( scope.Text );
+	}
+
+	static TextStyle Style( in TextRendering.Scope scope, TextFlag flags ) => new( scope.FontName, scope.FontSize, scope.TextColor )
+	{
+		FontWeight = scope.FontWeight,
+		Italic = scope.FontItalic,
+		LineHeight = scope.LineHeight,
+		LetterSpacing = scope.LetterSpacing,
+		WordSpacing = scope.WordSpacing,
+		Outline = scope.Outline,
+		Shadow = scope.Shadow,
+		Alignment = flags
+	};
 }

@@ -4,16 +4,15 @@ using Sandbox.UI;
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Sandbox;
 
 /// <summary>
-/// An app whose entire UI is panel windows - the launcher. Boots the least engine that can draw
-/// panels: the render device and the systems the UI render path needs, with no engine main window,
-/// no sound, no physics, no game loop - and no Steam, which is what makes it start fast. The app
-/// is its windows: when the last one closes, it exits.
+/// An app whose UI is panel windows. Pure panel apps use Borealis and SDL without loading Source 2;
+/// apps that draw scenes opt into the native engine. Closing the last window exits the app.
 /// </summary>
 public class PanelAppSystem : AppSystem
 {
@@ -25,49 +24,60 @@ public class PanelAppSystem : AppSystem
 		var now = bootTimer.ElapsedMilliseconds;
 		log.Info( $"{name} took {now - lastPhaseMs}ms (at {now}ms)" );
 		lastPhaseMs = now;
+		StartupProfile.Memory( name );
 	}
 
 	public override void Init()
 	{
 		bootTimer = Stopwatch.StartNew();
+		if ( MaxJobParallelism > 0 )
+		{
+			JobDispatcher.MaxDegreeOfParallelism = Math.Min( JobDispatcher.MaxDegreeOfParallelism, MaxJobParallelism );
+			JobDispatcher.Workers.LimitCount( JobDispatcher.MaxDegreeOfParallelism - 1 );
+		}
 
-		base.Init();
+		Application.SetManagedOnly( !UsesNativeEngine );
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine ) base.Init();
+		else Borealis.Sdl.Sdl.Init();
 		Phase( "Interop" );
 
 		InitManagedMinimal();
 		Phase( "Managed init" );
 
-		var createInfo = new AppSystemCreateInfo
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine )
 		{
-			WindowTitle = "s&box",
-			Flags = AppSystemFlags.IsEditor,
-		};
+			var createInfo = new AppSystemCreateInfo
+			{
+				WindowTitle = "s&box",
+				Flags = AppSystemFlags.IsEditor,
+			};
 
-		_appSystem = CMaterialSystem2AppSystemDict.Create( createInfo.ToMaterialSystem2AppSystemDictCreateInfo() );
-		_appSystem.SetModGameSubdir( "core" );
-		_appSystem.SetInToolsMode();
-		_appSystem.SetSteamAppId( (uint)Application.AppId );
+			_appSystem = CMaterialSystem2AppSystemDict.Create( createInfo.ToMaterialSystem2AppSystemDictCreateInfo() );
+			_appSystem.SetModGameSubdir( "core" );
+			_appSystem.SetInToolsMode();
+			_appSystem.SetSteamAppId( (uint)Application.AppId );
 
-		// No Steam - it costs startup time and injects the Fossilize pipeline layer into the
-		// device. No VR - nothing here renders in stereo. -panelapp tells the engine nobody here
-		// is drawing a scene, so the fixed buffers and atlases that exist for one are sized down
-		// to what a scene panel might want instead of what a map needs.
-		var commandLine = (Utility.CommandLine.CommandLineString ?? Environment.CommandLine).Replace( ".dll", ".exe" ) + " -nosteam -novr" + (DrawsScenes ? "" : " -panelapp");
+			// No Steam - it costs startup time and injects the Fossilize pipeline layer into the
+			// device. No VR - nothing here renders in stereo. -panelapp tells the engine nobody here
+			// is drawing a scene, so the fixed buffers and atlases that exist for one are sized down
+			// to what a scene panel might want instead of what a map needs.
+			var commandLine = (Utility.CommandLine.CommandLineString ?? Environment.CommandLine).Replace( ".dll", ".exe" ) + " -nosteam -novr" + (DrawsScenes ? "" : " -panelapp");
 
-		// Tools mode creates the render device but no window - our windows are our own
-		if ( !NativeEngine.EngineGlobal.SourceEnginePreInit( commandLine, _appSystem ) )
-		{
-			throw new Exception( "SourceEnginePreInit failed" );
+			// Tools mode creates the render device but no window - our windows are our own
+			if ( !NativeEngine.EngineGlobal.SourceEnginePreInit( commandLine, _appSystem ) )
+			{
+				throw new Exception( "SourceEnginePreInit failed" );
+			}
+			Phase( "SourceEnginePreInit" );
 		}
-		Phase( "SourceEnginePreInit" );
 
 		WindowInput.Initialize();
 		Phase( "Window input" );
 
-		Graphics.Initialize( draw: true );
+		Graphics.Initialize( draw: true, scenes: DrawsScenes );
 		Phase( "Graphics init" );
 
-		if ( !NativeEngine.EngineGlobal.SourceEnginePanelAppInit( _appSystem, DrawsScenes ) )
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine && !NativeEngine.EngineGlobal.SourceEnginePanelAppInit( _appSystem, DrawsScenes ) )
 		{
 			throw new Exception( "SourceEnginePanelAppInit failed" );
 		}
@@ -78,12 +88,42 @@ public class PanelAppSystem : AppSystem
 		FontManager.Instance.LoadAll( EngineFileSystem.CoreContent );
 		Phase( "Fonts" );
 
-		Material.Preload();
-		WarmRenderLayers();
+		EngineMaterialServices.Preload();
+		if ( !Application.IsStandalonePanelBuild && DrawsScenes ) WarmRenderLayers();
 		Phase( "Warm render layers" );
 
 		OnInitialized();
 		Phase( "App init" );
+	}
+
+	public override void Shutdown()
+	{
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine )
+		{
+			base.Shutdown();
+			return;
+		}
+
+		Application.IsShuttingDown = true;
+		SurfaceWindow.DisposeAll();
+		Api.Shutdown();
+		UI.StyleSheet.ReleaseAll();
+		Material.Shutdown();
+		TextRendering.Shutdown();
+		RenderTarget.Shutdown();
+		RenderAttributes.Pool.Clear();
+		GlobalContext.Menu.Shutdown();
+		GlobalContext.Game.Shutdown();
+		FontManager.Instance.Clear( true );
+		EngineLoop.DrainFrameEndDisposables();
+		MainThread.RunQueues();
+		Graphics.ReleaseFrameState();
+		Graphics.Shutdown();
+		WindowInput.Shutdown();
+		Borealis.Sdl.Sdl.Quit();
+		Tasks.SyncContext.Shutdown();
+		EngineFileSystem.Shutdown();
+		Application.Shutdown();
 	}
 
 	/// <summary>
@@ -92,7 +132,13 @@ public class PanelAppSystem : AppSystem
 	/// </summary>
 	void InitManagedMinimal()
 	{
-		Application.Initialize( dedicated: false, headless: false, toolsMode: true, testMode: false, isRetail: NativeEngine.EngineGlobal.IsRetail() );
+		Application.Initialize( dedicated: false, headless: false, toolsMode: true, testMode: false, isRetail: !Application.IsStandalonePanelBuild && UsesNativeEngine && NativeEngine.EngineGlobal.IsRetail() );
+		// A panel app has only a handful of UI shaders. Each concurrent Slang session retains its own core module.
+		if ( !DrawsScenes )
+		{
+			Borealis.Slang.SlangCompiler.CompileThreads = 1;
+			Borealis.Slang.SlangCompiler.KeepCompilerWarm = false;
+		}
 
 		DLLImportResolver.SetupResolvers();
 		Sandbox.Tasks.SyncContext.Init();
@@ -112,13 +158,13 @@ public class PanelAppSystem : AppSystem
 			Thread.CurrentThread.CurrentUICulture = culture;
 		}
 
-		ThreadPool.SetMinThreads( Environment.ProcessorCount, Environment.ProcessorCount );
+		if ( DrawsScenes ) ThreadPool.SetMinThreads( Environment.ProcessorCount, Environment.ProcessorCount );
 
 		TaskScheduler.UnobservedTaskException += ( _, args ) => log.Error( args.Exception, "Unobserved task exception" );
 		AppDomain.CurrentDomain.UnhandledException += ( _, args ) => log.Error( args.ExceptionObject as Exception, "AppDomain unhandled exception" );
 
 		Diagnostics.Logging.Enabled = true;
-		Diagnostics.Logging.OnException = ErrorReporter.ReportException;
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine ) Diagnostics.Logging.OnException = ErrorReporter.ReportException;
 		EngineFileSystem.Initialize( Environment.CurrentDirectory );
 		EngineFileSystem.InitializeConfigFolder();
 		EngineFileSystem.InitializeDataFolder();
@@ -131,16 +177,21 @@ public class PanelAppSystem : AppSystem
 		FileSystem.Mounted.CreateAndMount( EngineFileSystem.Root, "/addons/editor/assets/" );
 
 		// Engine controls find their [StyleSheet] attributes through the type library
-		Game.TypeLibrary = new Sandbox.Internal.TypeLibrary();
-		Game.TypeLibrary.AddIntrinsicTypes();
-		Game.TypeLibrary.AddAssembly( typeof( Vector3 ).Assembly, false );
-		Game.TypeLibrary.AddAssembly( typeof( Sandbox.Internal.TypeLibrary ).Assembly, false );
-		Game.TypeLibrary.AddAssembly( typeof( Sandbox.UI.Panel ).Assembly, false );
+		Game.TypeLibrary = new Sandbox.Internal.TypeLibrary( !Application.IsStandalonePanelBuild && FullTypeLibrary ? null : typeof( Panel ) );
+		if ( Application.IsStandalonePanelBuild || !FullTypeLibrary ) BaseFileSystem.JsonSerializerOptions = PanelAppJsonContext.WithFallback;
+		if ( !Application.IsStandalonePanelBuild && FullTypeLibrary )
+		{
+			Game.TypeLibrary.AddIntrinsicTypes();
+			Game.TypeLibrary.AddAssembly( typeof( Vector3 ).Assembly, false );
+			Game.TypeLibrary.AddAssembly( typeof( Sandbox.Internal.TypeLibrary ).Assembly, false );
+			Game.TypeLibrary.AddAssembly( typeof( Panel ).Assembly, false );
+			Game.TypeLibrary.AddAssembly( typeof( GameObject ).Assembly, false );
+		}
 		Phase( "Managed types" );
 
 		Application.TryLoadVersionInfo( Environment.CurrentDirectory );
 
-		ErrorReporter.Initialize();
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine ) ErrorReporter.Initialize();
 		Phase( "Managed diagnostics" );
 	}
 
@@ -150,6 +201,17 @@ public class PanelAppSystem : AppSystem
 	/// loads the native modules a game does (world renderer, physics, animation, sound), so maps load.
 	/// </summary>
 	protected virtual bool DrawsScenes => false;
+
+	protected override bool UsesNativeEngine => DrawsScenes;
+
+	/// <summary>Whether controls inspect arbitrary engine types, rather than just the app's panels.</summary>
+	protected virtual bool FullTypeLibrary => true;
+
+	/// <summary>Minimum time between active frames, in milliseconds. Zero follows the display.</summary>
+	protected virtual int ActiveFrameMs => 0;
+
+	/// <summary>Maximum job threads including the caller, also limiting the worker pool. Zero keeps the engine default.</summary>
+	protected virtual int MaxJobParallelism => 0;
 
 	/// <summary>
 	/// The app is up - make your windows. Runs before the first frame.
@@ -186,6 +248,7 @@ public class PanelAppSystem : AppSystem
 	static readonly TaskCompletionSource apiReady = new();
 
 	bool loggedFirstFrame;
+	int memorySample;
 
 	/// <summary>
 	/// How long an idle frame takes, in milliseconds. A window nobody is looking at doesn't
@@ -211,6 +274,11 @@ public class PanelAppSystem : AppSystem
 
 	protected override bool RunFrame()
 	{
+		if ( StartupProfile.Enabled && memorySample < 2 && bootTimer.Elapsed.TotalSeconds >= (memorySample == 0 ? 15 : 50) )
+		{
+			StartupProfile.Memory( $"at {bootTimer.Elapsed.TotalSeconds:0}s" );
+			memorySample++;
+		}
 		var frameStart = Stopwatch.GetTimestamp();
 		Application.FrameCount++;
 
@@ -221,13 +289,13 @@ public class PanelAppSystem : AppSystem
 		Sandbox.UI.PanelRealTime.Update();
 
 		SdlEvents.Poll();
-		NativeEngine.EngineGlobal.SourceEnginePanelAppFrame();
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine ) NativeEngine.EngineGlobal.SourceEnginePanelAppFrame();
 
 		// Await continuations queue for the main thread - without this pump they'd wait forever
 		Sandbox.Tasks.SyncContext.MainThread?.ProcessQueue();
 
 		// Expire caches and release resources finalized off-thread.
-		NativeResourceCache.Tick();
+		if ( !Application.IsStandalonePanelBuild && UsesNativeEngine ) NativeResourceCache.Tick();
 		TextRendering.Tick();
 		MainThread.RunQueues();
 
@@ -244,8 +312,7 @@ public class PanelAppSystem : AppSystem
 		{
 			loggedFirstFrame = true;
 			Phase( "First frame" );
-			_appSystem.StartBackgroundSystems();
-			SdlGamepads.Initialize();
+			if ( DrawsScenes ) SdlGamepads.Initialize();
 
 			// The backend comes up after the window is on screen, so it never costs startup
 			// time. It's an http client - no Steam, no auth needed for public reads
@@ -268,13 +335,14 @@ public class PanelAppSystem : AppSystem
 		{
 			Thread.Sleep( 30 );
 		}
-		else if ( !IsBeingUsed() )
+		else
 		{
 			// Sitting in the background. Presenting at the display's rate the whole time costs
 			// real CPU for frames nobody asked for, so idle frames are paced out to something
 			// that still feels awake when the cursor comes back.
 			var elapsed = (int)Stopwatch.GetElapsedTime( frameStart ).TotalMilliseconds;
-			if ( elapsed < IdleFrameMs ) Thread.Sleep( IdleFrameMs - elapsed );
+			var target = IsBeingUsed() ? ActiveFrameMs : IdleFrameMs;
+			if ( elapsed < target ) Thread.Sleep( target - elapsed );
 		}
 
 		return !Application.WantsExit && PanelWindows.All.Count > 0;

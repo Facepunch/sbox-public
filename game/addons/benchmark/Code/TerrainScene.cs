@@ -30,7 +30,7 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 
 	protected override void OnEnabled()
 	{
-		if ( !Scene.GetAllComponents<BenchmarkRunner>().Any() )
+		if ( Scene.Get<BenchmarkRunner>() is null )
 			((IBenchmarkComponent)this).Start();
 	}
 
@@ -62,7 +62,7 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 
 	void IBenchmarkComponent.Start()
 	{
-		terrain = Scene.GetAllComponents<Terrain>().FirstOrDefault();
+		terrain = Scene.Get<Terrain>();
 		if ( terrain?.Storage is null )
 			return;
 
@@ -73,7 +73,8 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 		if ( materialCount > 0 )
 			FillPerlinControlMap( storage.ControlMap, storage.Resolution, NoiseScale, Seed, materialCount );
 
-		// Rebuild the GPU textures and collider from the freshly filled heightmap.
+		// Filled in place, so the storage has to hear of it. Then rebuild the GPU textures and collider.
+		storage.MapsChanged();
 		terrain.Create();
 	}
 

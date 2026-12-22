@@ -7,12 +7,12 @@ namespace Sandbox.VR;
 /// </summary>
 public struct AnalogInput
 {
-	internal InputFloatActionState _data;
+	internal (float Value, bool Active) _data;
 
 	/// <summary>
 	/// The current value of this input, from 0 to 1.
 	/// </summary>
-	public readonly float Value => _data.value;
+	public readonly float Value => _data.Value;
 
 	/// <summary>
 	/// How much <see cref="Value"/> has changed since the last update, from 0 to 1.
@@ -22,11 +22,11 @@ public struct AnalogInput
 	/// <summary>
 	/// Whether or not this action is currently accessible (if false, then <see cref="Value"/> will always be 0 and will never change).
 	/// </summary>
-	public readonly bool Active => _data.isActive;
+	public readonly bool Active => _data.Active;
 
-	internal AnalogInput( AnalogInput? previous, VRSystem.FloatAction action, InputSource inputSource )
+	internal AnalogInput( AnalogInput? previous, InputSource hand, string action )
 	{
-		_data = VRSystem.GetFloatActionState( action, inputSource );
+		_data = VRSystem.GetFloat( hand, action );
 
 		if ( previous != null )
 			Delta = Value - previous.Value.Value;

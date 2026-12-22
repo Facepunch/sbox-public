@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Створити у світі",
     "spawner.duplication": "Дублікат",
     "save.loading": "Завантаження збереження...",
-    "signal.link": "З'єднати",
-    "signal.cancel_link": "Скасувати з'єднання",
     "signal.linked": "З'єднано {source}: {output} із {target}: {input}",
     "signal.unlinked": "Від'єднано {source}: {output} від {target}: {input}",
     "server.limit.props": "Максимум пропів на гравця",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Об’єктив і рух",
     "effects.group.detail_texture": "Деталі й текстура",
     "effects.group.art_styles": "Художні стилі",
-    "effects.group.effects": "Ефекти",
-    "freecam.title": "Вільна камера",
-    "freecam.timescale": "Масштаб часу",
-    "freecam.smoothing": "Згладжування камери",
-    "freecam.depth_of_field": "Глибина різкості",
-    "freecam.blur": "Сила розмиття",
-    "freecam.focal_distance": "Відстань фокусування",
-    "freecam.focal_range": "Діапазон фокусування"
+    "effects.group.effects": "Ефекти"
 }

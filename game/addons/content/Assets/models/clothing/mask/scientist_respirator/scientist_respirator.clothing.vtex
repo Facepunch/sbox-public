@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/mask/scientist_respirator/scientist_respirator.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

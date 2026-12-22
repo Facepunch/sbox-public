@@ -100,6 +100,18 @@ public sealed class GameObjectDirectory
 		Add( component );
 	}
 
+	/// <summary>
+	/// Give the scene its file's id - found by that, not by the old one, which would still be taken by it
+	/// </summary>
+	internal void ChangeSceneId( Guid id )
+	{
+		if ( objectsById.GetValueOrDefault( scene.Id ) == scene )
+			objectsById.Remove( scene.Id );
+
+		scene.ForceChangeId( id );
+		Add( scene );
+	}
+
 	internal void Add( GameObject go, Guid previouslyKnownAs )
 	{
 		if ( go is Scene && go is not PrefabScene ) return;

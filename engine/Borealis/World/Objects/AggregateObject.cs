@@ -176,6 +176,19 @@ internal sealed class AggregateObject : RenderObject
 		}
 	}
 
+	internal ShaderParameters BakedLighting => Lightmapped ? LightmapAttributes : ProbeAttributes;
+
+	internal ShaderParameters ProbeAttributes
+	{
+		get;
+		set
+		{
+			if ( ReferenceEquals( field, value ) ) return;
+			field = value;
+			Changed( WorldNote.Object );
+		}
+	}
+
 	/// <summary>
 	/// Lightmap textures and constants (<c>CAggregateSceneObjectDesc::SetBakedLightingAttributes</c>).
 	/// </summary>

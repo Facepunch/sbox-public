@@ -258,7 +258,7 @@ internal static unsafe class ToolSceneHost
 		public int TexCoordSize;
 		public int Color;
 
-		/// <summary>A new <c>HMaterialStrongCopyable</c>, which is ours to take (<see cref="Material.FromNative"/>).</summary>
+		/// <summary>A new <c>HMaterialStrongCopyable</c>, which is ours to take (<see cref="EngineMaterialLoader.FromNative"/>).</summary>
 		public IntPtr Material;
 
 		/// <summary>The object's own <c>CRenderAttributes</c>, alive as long as it is.</summary>
@@ -387,7 +387,7 @@ internal static unsafe class ToolSceneHost
 			lock ( Gate )
 			{
 				// Take the material whatever happens: native made a strong handle for us
-				var material = mesh is null || mesh->Material == IntPtr.Zero ? null : Material.FromNative( mesh->Material );
+				var material = mesh is null || mesh->Material == IntPtr.Zero ? null : EngineMaterialLoader.FromNative( mesh->Material );
 				MeshCalls++;
 				if ( mesh is null ) MeshesCleared++;
 				if ( !ToolMeshes.Set( handle, mesh is null ? null : ToolMeshes.Read( mesh, material ) ) ) MeshesMissed++;
@@ -461,10 +461,10 @@ internal static unsafe class ToolSceneHost
 			lock ( Gate )
 			{
 				// Take every material native made a strong handle for, whatever happens
-				var wholeMaterial = whole == IntPtr.Zero ? null : Material.FromNative( whole );
+				var wholeMaterial = whole == IntPtr.Zero ? null : EngineMaterialLoader.FromNative( whole );
 				var byIndex = new Material[Math.Max( count, 0 )];
 				for ( int i = 0; i < byIndex.Length; i++ )
-					byIndex[i] = overrides[i] == IntPtr.Zero ? null : Material.FromNative( overrides[i] );
+					byIndex[i] = overrides[i] == IntPtr.Zero ? null : EngineMaterialLoader.FromNative( overrides[i] );
 
 				ToolModels.SetMaterials( handle, wholeMaterial, byIndex );
 			}
@@ -639,7 +639,7 @@ internal static unsafe class ToolSceneHost
 			lock ( Gate )
 			{
 				// Take the material whatever happens: native made a strong handle for us
-				var material = sky is null || sky->Material == IntPtr.Zero ? null : Material.FromNative( sky->Material );
+				var material = sky is null || sky->Material == IntPtr.Zero ? null : EngineMaterialLoader.FromNative( sky->Material );
 				var sceneWorld = Sandbox.HandleIndex.Get<SceneWorld>( world );
 				if ( sceneWorld is null || sky is null ) return 0;
 
@@ -660,7 +660,7 @@ internal static unsafe class ToolSceneHost
 		{
 			lock ( Gate )
 			{
-				var material = sky is null || sky->Material == IntPtr.Zero ? null : Material.FromNative( sky->Material );
+				var material = sky is null || sky->Material == IntPtr.Zero ? null : EngineMaterialLoader.FromNative( sky->Material );
 				if ( sky is not null ) ToolLighting.SetSky( handle, *sky, material );
 			}
 		}
@@ -838,13 +838,7 @@ internal sealed unsafe class OverlayRegistry
 				Text = (delegate* unmanaged< IntPtr, ToolSceneViews.Text*, int >)text,
 			};
 
-			if ( !worlds.TryGetValue( world, out var list ) )
-			{
-				list = new WorldOverlays();
-				worlds[world] = list;
-			}
-
-			list.Items.Add( overlay );
+			worlds.GetOrCreate( world ).Items.Add( overlay );
 			handles[overlay.Handle] = (world, overlay);
 			return overlay.Handle;
 		}

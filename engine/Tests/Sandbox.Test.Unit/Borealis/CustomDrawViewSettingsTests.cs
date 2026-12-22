@@ -12,7 +12,7 @@ public class CustomDrawViewSettingsTests
 	public void CustomDrawsTakeTheFramesViewSettings()
 	{
 		// The frame's attributes, as Borealis's render system and shadow system set them
-		var type = typeof( Borealis.Backend.ShaderDrawer ).Assembly.GetType( "Borealis.Backend.BackendParameters" );
+		var type = typeof( Borealis.Backend.BackendDevice ).Assembly.GetType( "Borealis.Backend.BackendParameters" );
 		var frame = (Borealis.ShaderParameters)System.Activator.CreateInstance( type, nonPublic: true );
 		frame.Set( "ShadowFilterQuality", 2 );
 		frame.Set( "ToolsVisMode", 10 );

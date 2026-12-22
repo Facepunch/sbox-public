@@ -5,17 +5,10 @@
 @namespace MenuProject.Settings
 
 @* A bind as keys on a keyboard - each key a keycap with its name, held-together ones joined by a +. Waiting for a press
-   when it's being changed, and a quiet dash when there's nothing on it. *@
-<root class="@(Rebinding ? "rebinding" : "") @(!string.IsNullOrEmpty(TargetKey) ? "with-highlight" : "")" tooltip="Click to change · Right-click to clear">
+   when it's being changed, and a quiet dash when there's nothing on it. The second slot's locked until the first has something. *@
+<root class="@(Rebinding ? "rebinding" : "") @(!string.IsNullOrEmpty(TargetKey) ? "with-highlight" : "") @(Locked ? "locked" : "")" tooltip="@TooltipText">
     @{
-        var str = MenuUtility.Input.GetBind( BindGroup, Action.Name, Slot, out var isDefault );
-
-        // First slot should always be assigned
-        if ( str == null && Slot == 0 )
-        {
-            str = Action.KeyboardCode;
-            isDefault = true;
-        }
+        var str = GetBind( Slot );
     }
 
     @if ( Rebinding )
@@ -52,6 +45,24 @@
 
     private bool Rebinding { get; set; }
     private string TargetKey { get; set; }
+
+    string GetBind( int slot ) => MenuUtility.Input.GetBind( BindGroup, Action.Name, slot, out _ );
+
+    bool Locked => Slot > 0 && GetBind( 0 ) is null;
+
+    /// <summary>
+    /// An empty first slot can go back to its default
+    /// </summary>
+    bool CanReset => Slot == 0 && GetBind( 0 ) is null && !string.IsNullOrWhiteSpace( Action.KeyboardCode );
+
+    string TooltipText
+    {
+        get
+        {
+            if ( GetBind( Slot ) is not null ) return "Click to change · Right-click to clear";
+            return CanReset ? "Click to bind · Right-click to reset" : "Click to bind";
+        }
+    }
 
     /// Utility method to split the A + X + F string into a container
     public IEnumerable<string> GetGlyphKeys( string input )
@@ -99,11 +110,13 @@
 
     protected override int BuildHash()
     {
-        return HashCode.Combine( TargetKey, Rebinding );
+        return HashCode.Combine( TargetKey, Rebinding, GetBind( 0 ), GetBind( 1 ) );
     }
 
     protected override void OnMouseUp( MousePanelEvent e )
     {
+        if ( Locked ) return;
+
         if ( e.MouseButton == MouseButtons.Left )
         {
             Rebinding = true;
@@ -125,7 +138,11 @@
 
         if ( e.MouseButton == MouseButtons.Right )
         {
-            MenuUtility.Input.SetBind( BindGroup, Action.Name, null, Slot );
+            if ( CanReset )
+                MenuUtility.Input.SetBind( BindGroup, Action.Name, Action.KeyboardCode, Slot );
+            else
+                MenuUtility.Input.ClearBind( BindGroup, Action.Name, Slot );
+
             TargetKey = null;
             CreateEvent( "onchange" );
             StateHasChanged();

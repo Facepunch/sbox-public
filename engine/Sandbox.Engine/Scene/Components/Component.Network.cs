@@ -11,21 +11,39 @@ public abstract partial class Component
 
 	private Dictionary<string, IInterpolatedSyncVar> InterpolatedVars;
 
+	internal void ClearInterpolatedVars() => InterpolatedVars?.Clear();
+
 	/// <summary>
 	/// True if this is a networked object and is owned by another client. This means that we're
 	/// not controlling this object, so shouldn't try to move it or anything.
 	/// </summary>
 	public bool IsProxy => GameObject.IsProxy;
 
+	/// <summary>
+	/// Whether one of this component's <see cref="SyncAttribute">[Sync]</see> properties is networked. Asked when the
+	/// property would go into its object's network table: one that doesn't stays each peer's own, to read and to
+	/// write. The answer has to be the same on every peer and never change once the object is networked, so what it
+	/// depends on is read in <see cref="OnDeserializing"/>.
+	/// </summary>
+	internal virtual bool IsSynced( string property ) => true;
+
+	/// <summary>
+	/// Called with the component's JSON as it starts to deserialize. Its properties are read later, at the end of the
+	/// batch when there is one, which is after a network table made in that batch: this is for what's needed before.
+	/// </summary>
+	internal virtual void OnDeserializing( System.Text.Json.Nodes.JsonObject node ) { }
+
 	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p )
+	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p ) => WriteNetworkProperty( p );
+
+	internal void WriteNetworkProperty<T>( in WrappedPropertySet<T> p, in ScriptPropertyWrite<T> write = default )
 	{
 		try
 		{
 			// If we aren't valid, then just set the property value anyway.
 			if ( !IsValid )
 			{
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
@@ -35,11 +53,11 @@ public abstract partial class Component
 			// should just allow all the logic to go through.
 			if ( !NetworkTable.IsReadingChanges && !NetworkTable.HasReflectionEquality<T>() )
 			{
-				var currentValue = p.Getter();
+				var currentValue = write.Read( p );
 
 				if ( EqualityComparer<T>.Default.Equals( currentValue, p.Value ) )
 				{
-					p.Setter?.Invoke( p.Value );
+					write.Apply( p );
 					return;
 				}
 			}
@@ -49,7 +67,7 @@ public abstract partial class Component
 
 			if ( root is null )
 			{
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
@@ -57,7 +75,7 @@ public abstract partial class Component
 
 			if ( !net.dataTable.IsRegistered( slot ) )
 			{
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
@@ -75,14 +93,14 @@ public abstract partial class Component
 					interpolated?.Update( p.Value );
 				}
 
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
 			if ( net.dataTable.UpdateSlotHash( slot, p.Value ) )
 				net.MarkDirty();
 
-			p.Setter?.Invoke( p.Value );
+			write.Apply( p );
 		}
 		catch ( Exception e )
 		{
@@ -90,38 +108,38 @@ public abstract partial class Component
 		}
 	}
 
-	/// <summary>
-	/// Reads the original network getter from a script frame containing ordinary values.
-	/// </summary>
-	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
-		string propertyName, int memberIdent, Attribute[] attributes )
-	{
-		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
-	}
-
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	protected T __sync_GetValue<T>( WrappedPropertyGet<T> p )
 	{
-		if ( !IsValid ) return p.Value;
-
 		var attribute = p.GetAttribute<SyncAttribute>();
-		var interpolate = attribute is not null && (attribute.Flags & SyncFlags.Interpolate) != 0;
-		if ( !interpolate ) return p.Value;
-
-		var root = GameObject.FindNetworkRoot();
-		if ( root is null ) return p.Value;
-
-		var slot = NetworkObject.GetPropertySlot( p.MemberIdent, Id );
-		var net = root._net;
-
-		if ( !net.dataTable.IsRegistered( slot ) || net.dataTable.HasControl( slot ) )
+		if ( attribute is null || (attribute.Flags & SyncFlags.Interpolate) == 0 )
+		{
 			return p.Value;
+		}
 
-		if ( InterpolatedVars is not null && InterpolatedVars.TryGetValue( p.PropertyName, out var i ) )
-			return (T)i.Query( Time.NowDouble );
+		var buffer = GetNetworkInterpolation<T>( p.MemberIdent, p.PropertyName );
+		return buffer is null ? p.Value : buffer.Query( Time.NowDouble );
+	}
 
-		return p.Value;
+	/// <summary>
+	/// Native and script getters use the same typed buffer, and only on a proxy with snapshots.
+	/// </summary>
+	internal InterpolatedSyncVar<T> GetNetworkInterpolation<T>( int identity, string name )
+	{
+		if ( !IsValid || GameObject.FindNetworkRoot() is not { } root || InterpolatedVars is null )
+		{
+			return null;
+		}
+
+		var dataTable = root._net.dataTable;
+		var slot = NetworkObject.GetPropertySlot( identity, Id );
+		if ( !dataTable.IsRegistered( slot ) || dataTable.HasControl( slot ) )
+		{
+			return null;
+		}
+
+		return InterpolatedVars.TryGetValue( name, out var buffer ) && !buffer.IsEmpty
+			? (InterpolatedSyncVar<T>)buffer : null;
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]

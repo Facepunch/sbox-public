@@ -280,8 +280,17 @@ namespace Sandbox.Upgraders
 			return true;
 		}
 
+		/// <summary>
+		/// Lets an embedded runtime rebuild a generated callback before ordinary IL matching.
+		/// Return null for delegates the runtime does not own.
+		/// </summary>
+		public Func<Delegate, Delegate> RebindCallback { get; set; }
+
 		private Delegate UpgradeCallback( Delegate oldDelegate )
 		{
+			if ( RebindCallback?.Invoke( oldDelegate ) is { } rebound )
+				return rebound;
+
 			var oldMethod = oldDelegate.Method;
 			var oldTarget = oldDelegate.Target;
 

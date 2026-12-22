@@ -73,6 +73,15 @@
             else
             {
                 Console?.Input?.Blur();
+
+                // Its popups are children of this, not the window (see FindPopupPanel), so they don't fade out with
+                // it - the command line's suggestions, the right-click menu
+                Console?.Input?.DestroyAutoComplete();
+
+                foreach ( var popup in Children.OfType<BasePopup>().ToArray() )
+                {
+                    popup.Delete( true );
+                }
             }
 
             FindRootPanel()?.SetClass( "developermode", Open );

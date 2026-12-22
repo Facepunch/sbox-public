@@ -1,7 +1,7 @@
 {
   "publish": {
     "Allowed": true,
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "security_shutter_box_end_right",
       "Type": "model",
@@ -18,7 +18,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/shop/security_shutter/security_shutter_box_end_right.vmdl"
       }
     }
   },

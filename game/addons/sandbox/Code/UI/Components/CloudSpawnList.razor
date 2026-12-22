@@ -12,7 +12,7 @@
             </Left>
 
             <Right>
-                <UIDropdown class="big sort" Items=@SortItems Value=@SortOrder ValueChanged=@OnSortChanged Tooltip="#ui.sort_order" />
+                <DropDown class="menu-control big sort" PopupClass="big" Options=@SortItems Value=@SortOrder ValueChanged=@OnSortChanged Tooltip="#ui.sort_order" />
             </Right>
         </SpawnMenuToolbar>
     </Header>
@@ -89,11 +89,11 @@
         StateHasChanged();
     }
 
-    List<UIDropdown.Item> SortItems => UIDropdown.ForEnum<PackageSortMode>();
+    List<Option> SortItems => DisplayInfo.ForEnumValues<PackageSortMode>().Select( x => new Option( x.info.Name, x.value ) ).ToList();
 
-    void OnSortChanged( object value )
+    void OnSortChanged( string value )
     {
-        if ( value is PackageSortMode mode )
+        if ( Enum.TryParse<PackageSortMode>( value, out var mode ) )
             SortOrder = mode;
     }
 

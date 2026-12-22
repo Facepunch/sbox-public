@@ -45,7 +45,7 @@ public sealed class MaterialTool : ToolMode
 		if ( !IsValidState ) return;
 
 		// overrides are replicated, so the owner can read them without asking the host
-		var renderer = select.GameObject.GetComponent<ModelRenderer>() ?? select.GameObject.GetComponentInParent<ModelRenderer>();
+		var renderer = select.GameObject.GetComponentInParent<ModelRenderer>();
 		var material = GetMaterial( renderer );
 		if ( material is null ) return;
 
@@ -96,6 +96,8 @@ public sealed class MaterialTool : ToolMode
 
 		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>() )
 		{
+			if ( renderer.GameObject.FindPlayer().IsValid() ) continue;
+
 			renderer.MaterialOverride = material;
 			renderer.GameObject.Network?.Refresh();
 		}

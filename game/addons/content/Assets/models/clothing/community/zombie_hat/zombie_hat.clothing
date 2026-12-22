@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Zombie Hat",
+  "Subtitle": "This hand wants to steal your brain, be careful! ",
+  "Type": "Clothing",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/zombie_hat/zombie_hat_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 329382,
+  "Icon": {
+    "Path": "models/clothing/community/zombie_hat/zombie_hat.clothing.vtex",
+    "Mode": "Head",
+    "UsePositionOffset": false,
+    "PositionOffset": "53.6000786,-0.0800000206,3.44000006"
+  },
+  "__references": [],
+  "__version": 0
+}

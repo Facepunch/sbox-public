@@ -15,6 +15,12 @@
 		<div class="crown">👑</div>
 	}
 
+	@* Muted - on the corner opposite their status. There's only room for one, the tooltip says if it's both *@
+	@if ( VoiceMuted || ChatMuted )
+	{
+		<div class="muted-badge"><icon>@(VoiceMuted ? "volume_off" : "speaker_notes_off")</icon></div>
+	}
+
 	@* What they're up to, at a glance - download progress, in the game, stuck *@
 	@if ( Badge is { } badge )
 	{
@@ -68,14 +74,30 @@
 		PartyRoom.JoinStage.Connecting => $"{Name} - joining",
 		PartyRoom.JoinStage.Connected => $"{Name} - in game",
 		PartyRoom.JoinStage.Failed => $"{Name} - couldn't join",
-		_ => Name
+		_ => (VoiceMuted, ChatMuted) switch
+		{
+			(true, true) => $"{Name} - voice and chat muted",
+			(true, false) => $"{Name} - voice muted",
+			(false, true) => $"{Name} - chat muted",
+			_ => Name
+		}
 	};
 
 	public bool IsOwner => PartyView.Owner.Id == Friend.Id;
 
 	public bool IsTalking => PartyView.IsMemberTalking( Friend );
 
-	protected override int BuildHash() => System.HashCode.Combine( IsOwner, IsTalking, Status );
+	/// <summary>
+	/// We've muted their voice, so we won't hear them talk.
+	/// </summary>
+	bool VoiceMuted => MenuUtility.IsVoiceMuted( Friend.Id );
+
+	/// <summary>
+	/// We've muted their chat, so we won't see their messages.
+	/// </summary>
+	bool ChatMuted => MenuUtility.IsChatMuted( Friend.Id );
+
+	protected override int BuildHash() => System.HashCode.Combine( IsOwner, IsTalking, VoiceMuted, ChatMuted, Status );
 
 	//
 	// A bounce when their status changes - finished downloading, joined, fell over - so your eye

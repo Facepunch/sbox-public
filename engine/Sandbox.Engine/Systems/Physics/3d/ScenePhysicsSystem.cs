@@ -103,7 +103,7 @@ sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 		// Called before UpdateKeyframeTransform on purpose, because I assume people are going to use this to move
 		// their keyframes, and I want to catch those changes before the physics step.
 		//
-		IScenePhysicsEvents.Post( x => x.PrePhysicsStep() );
+		Scene.RunEvent<IScenePhysicsEvents>( static x => x.PrePhysicsStep() );
 
 		if ( !world.IsValid() )
 			return;
@@ -146,7 +146,7 @@ sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 		// Called after the positions of everything are updated, because I assume that people are going to want
 		// to access those positions and do shit with them.
 		//
-		IScenePhysicsEvents.Post( x => x.PostPhysicsStep() );
+		IScenePhysicsEvents.PostStep( Scene );
 	}
 
 	void OnIntersectionStart( Collision c )
@@ -181,18 +181,16 @@ sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 		}
 	}
 
-	void OnBodyOutOfBounds( PhysicsBody body )
-	{
-		var rb = body.Component as Rigidbody;
-		if ( rb.IsValid() == false ) return;
-		IScenePhysicsEvents.Post( x => x.OnOutOfBounds( rb ) );
-	}
+	void OnBodyOutOfBounds( PhysicsBody body ) => PostBodyEvent( body, static ( listener, rb ) => listener.OnOutOfBounds( rb ) );
 
-	void OnBodyFellAsleep( PhysicsBody body )
+	void OnBodyFellAsleep( PhysicsBody body ) => PostBodyEvent( body, static ( listener, rb ) => listener.OnFellAsleep( rb ) );
+
+	void PostBodyEvent( PhysicsBody body, Action<IScenePhysicsEvents, Rigidbody> action )
 	{
 		var rb = body.Component as Rigidbody;
-		if ( rb.IsValid() == false ) return;
-		IScenePhysicsEvents.Post( x => x.OnFellAsleep( rb ) );
+		if ( !rb.IsValid() || !Scene.IsValid() ) return;
+
+		Scene.RunBodyEvent( rb, action );
 	}
 
 	void DebugDrawPhysics()

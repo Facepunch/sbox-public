@@ -3,8 +3,10 @@
 /// </summary>
 [Title( "#entity.name.pointlightentity" )]
 [Pip( PipCategory.Device ), Icon( "lightbulb" )]
-public sealed class PointLightEntity : Component, IPlayerControllable, Global.IControlEvents
+public sealed class PointLightEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => TurnOn.UsesCreator || TurnOff.UsesCreator || Toggle.UsesCreator;
+
 	/// <summary>
 	/// Whether the light is switched on.
 	/// </summary>
@@ -32,7 +34,7 @@ public sealed class PointLightEntity : Component, IPlayerControllable, Global.IC
 	/// <summary>
 	/// The radius affected by the light.
 	/// </summary>
-	[Property, Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Range( 0, 1000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Range( 0, 10000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
 	public float Radius { get; set { field = value; UpdateLight(); } }
 
 	/// <summary>
@@ -169,16 +171,6 @@ public sealed class PointLightEntity : Component, IPlayerControllable, Global.IC
 	}
 
 	void UpdateHeldState() => On = _keyDown || _wireDown;
-
-	void Global.IControlEvents.OnControlStopped( ControlEvent e )
-	{
-		if ( !Networking.IsHost || !e.Target.IsValid() ) return;
-		var linked = new LinkedGameObjectBuilder();
-		linked.AddConnected( GameObject );
-		if ( !linked.Objects.Contains( e.Target.Root ) ) return;
-		_keyDown = false;
-		if ( !ToggleMode ) UpdateHeldState();
-	}
 
 	protected override void OnEnabled()
 	{

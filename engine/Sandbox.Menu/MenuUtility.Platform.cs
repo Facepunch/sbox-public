@@ -71,9 +71,14 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// The Workshop item ID the map chooser passes to <see cref="LaunchArguments.Map"/>. Null for a missing item.
+	/// What the map chooser picks for a Workshop map: <c>workshop://{id}</c>. Null for a missing item.
 	/// </summary>
-	public static string LaunchMapOf( Sandbox.Storage.QueryItem map ) => map is { Id: > 0 } ? map.Id.ToString() : null;
+	public static string LaunchMapOf( Sandbox.Storage.QueryItem map ) => map is { Id: > 0 } ? MapTarget( map.Id ) : null;
+
+	/// <summary>
+	/// A Workshop map as the map chooser has it: <c>workshop://{id}</c>.
+	/// </summary>
+	public static string MapTarget( ulong workshopId ) => Sandbox.Storage.GetWorkshopUri( workshopId );
 
 	/// <summary>
 	/// Swaps a map's package ident for the Workshop item ID it's published as. Anything else comes back as it is.
@@ -86,8 +91,22 @@ public static partial class MenuUtility
 	/// </summary>
 	public static async Task<(string Title, string Thumb, Texture Thumbnail)> FetchMapDetailsAsync( string map )
 	{
-		var details = await LookupMapAsync( map );
-		return (details.Title, details.Thumb, details.Thumbnail);
+		// Server listings only need display metadata. Never use an unverified match to install content.
+		var reference = await MapReference.ResolveAsync( map, async ident => (await FindServerItem( ident, "map" )).Item?.Id ?? 0 );
+		return await reference.GetInfoAsync();
+	}
+
+	/// <summary>
+	/// Display details for a game advertised by a Steam server.
+	/// </summary>
+	public static Task<(Sandbox.Storage.QueryItem Item, bool Failed)> FindServerGameAsync( string ident ) => FindServerItem( ident, "game" );
+
+	static async Task<(Sandbox.Storage.QueryItem Item, bool Failed)> FindServerItem( string ident, string tag )
+	{
+		if ( !Package.TryParseIdentParts( ident, out var parts ) ) return default;
+		var key = Package.FormatIdent( parts.org, parts.package );
+		var result = await new Sandbox.Storage.Query { TagsRequired = { tag }, KeyValues = { { "package", key } } }.Run();
+		return (result.Items.FirstOrDefault( x => x.PackageIdent == key ), result.Failed);
 	}
 
 	/// <summary>
@@ -97,7 +116,7 @@ public static partial class MenuUtility
 	{
 		var reference = await MapReference.ResolveAsync( map );
 		var info = await reference.GetInfoAsync();
-		return (reference.Text, info.Title, info.Thumb, info.Thumbnail);
+		return (reference.Target, info.Title, info.Thumb, info.Thumbnail);
 	}
 
 	/// <summary>

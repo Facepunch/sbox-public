@@ -24,6 +24,14 @@ public class SimpleScatterer : Scatterer
 	[Property, Group( "Placement" ), ShowIf( nameof( PlaceOnGround ), true )]
 	public bool AlignToNormal { get; set; }
 
+	public override int GetHashCode()
+	{
+		// Derived scatterers may add properties that the base hash must still pick up.
+		if ( GetType() != typeof( SimpleScatterer ) ) return base.GetHashCode();
+
+		return HashCode.Combine( Scale.Range, Scale.Min, Scale.Max, Density, PlaceOnGround, HeightOffset, AlignToNormal );
+	}
+
 	protected override List<ClutterInstance> Generate( BBox bounds, ClutterDefinition clutter, Scene scene = null )
 	{
 		scene ??= Game.ActiveScene;

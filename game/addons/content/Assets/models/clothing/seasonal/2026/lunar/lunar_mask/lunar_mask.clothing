@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Lunar Mask 2026",
+  "Subtitle": null,
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2026/lunar/lunar_mask/lunar_mask_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/seasonal/2026/lunar/lunar_mask/lunar_mask_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom",
+  "SlotsOver": "HeadTop, HeadBottom",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 502790,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2026/lunar/lunar_mask/lunar_mask.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "0,0,-2.14"
+  },
+  "__references": [],
+  "__version": 0
+}

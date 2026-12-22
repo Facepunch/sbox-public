@@ -9,7 +9,7 @@ namespace Sandbox;
 internal sealed class ThumbnailCache
 {
 	readonly string key;
-	readonly string bakedModelPath;
+	readonly string bakedPath;
 
 	/// <summary>
 	/// Identifies a preview by resource path and optional variant. Local resources are scoped
@@ -20,7 +20,7 @@ internal sealed class ThumbnailCache
 		ArgumentException.ThrowIfNullOrWhiteSpace( resourcePath );
 
 		var path = Resource.FixPath( resourcePath );
-		if ( variant is null ) bakedModelPath = path;
+		if ( variant is null ) bakedPath = path;
 
 		var identity = resourcePath;
 		if ( !Mounting.MountUtility.IsMountPath( resourcePath ) )
@@ -38,17 +38,25 @@ internal sealed class ThumbnailCache
 	}
 
 	/// <summary>
-	/// Stable across games and rebuilds. Hash the entire path, including the mount ident.
+	/// The shipped pack key for a model, prefab or Sandbox entity icon, or null for other resources. Stable across games
+	/// and rebuilds. Hash the entire path, including the mount ident.
 	/// </summary>
-	internal static string GetBakedModelKey( string resourcePath )
+	internal static string GetBakedKey( string resourcePath )
 		=> GetBakedKeyForPath( Resource.FixPath( resourcePath ) );
 
 	static string GetBakedKeyForPath( string path )
 	{
-		if ( path?.EndsWith( ".vmdl", StringComparison.Ordinal ) != true ) return null;
+		var type = Path.GetExtension( path ) switch
+		{
+			".vmdl" => "model",
+			".prefab" => "prefab",
+			".sent" => "entity",
+			_ => null
+		};
+		if ( type is null ) return null;
 
 		var source = Mounting.MountUtility.IsMountPath( path ) ? "mount" : "local";
-		return $"spawnicon/model/{source}/{path.Md5()}";
+		return $"spawnicon/{type}/{source}/{path.Md5()}";
 	}
 
 	/// <summary>
@@ -61,7 +69,7 @@ internal sealed class ThumbnailCache
 	}
 
 	/// <summary>
-	/// Read the loose thumbnail first, then the shipped fallback for a model.
+	/// Read the loose thumbnail first, then the shipped fallback for a model, prefab or Sandbox entity.
 	/// </summary>
 	internal Bitmap LoadBitmap() => LoadLooseBitmap() ?? LoadBakedBitmap();
 
@@ -82,7 +90,7 @@ internal sealed class ThumbnailCache
 
 	internal Bitmap LoadBakedBitmap()
 	{
-		var bakedKey = GetBakedKeyForPath( bakedModelPath );
+		var bakedKey = GetBakedKeyForPath( bakedPath );
 		if ( bakedKey is null || !BakeCache.TryGet( bakedKey, out var baked ) ) return null;
 
 		try
@@ -123,4 +131,7 @@ internal sealed class ThumbnailCache
 			Log.Warning( $"Couldn't save thumbnail {key}: {e.Message}" );
 		}
 	}
+
+	/// <summary>Encode and write on a worker. The caller must keep the bitmap alive until this completes.</summary>
+	public Task SaveAsync( Bitmap bitmap ) => Task.Run( () => Save( bitmap ) );
 }

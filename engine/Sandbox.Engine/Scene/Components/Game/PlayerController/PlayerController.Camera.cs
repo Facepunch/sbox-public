@@ -44,6 +44,7 @@ public sealed partial class PlayerController : ICameraModifier
 	[Property, Feature( "Camera" ), Title( "Collision Ignore" )] public TagSet CameraCollisionIgnore { get; set; } = [];
 
 	float _cameraDistance = 100;
+	float _viewerCameraDistance = 100;
 	float _eyez;
 	float _lastCameraDuckFraction;
 
@@ -61,6 +62,15 @@ public sealed partial class PlayerController : ICameraModifier
 
 	int ICameraModifier.CameraOrder => 0;
 
+	void ICameraModifier.PostCameraSetup( CameraComponent camera, in CameraView view )
+	{
+		if ( !UseCameraControls || IsProxy || Scene.Camera != camera ) return;
+
+		// Vehicles and other modifiers can replace the controller's boom position. Body
+		// visibility must follow that final view, not the collision result for the old boom.
+		_viewerCameraDistance = Vector3.DistanceBetween( view.Position, EyeTransform.Position );
+	}
+
 	/// <summary>
 	/// Stage one of the camera pipeline - writes the player's eye view (and the third person boom)
 	/// into the base view. The obsolete <see cref="IEvents.PostCameraSetup"/> hook still runs against
@@ -68,10 +78,17 @@ public sealed partial class PlayerController : ICameraModifier
 	/// </summary>
 	void ICameraModifier.ModifyCamera( CameraComponent cam, ref CameraView view )
 	{
-		if ( !UseCameraControls || IsProxy ) return;
+		if ( IsProxy ) return;
 		if ( Scene.Camera != cam ) return;
 
 		UpdateEyeTransform();
+
+		// Without the built-in camera the game owns the base view, but the active move mode still reshapes it.
+		if ( !UseCameraControls )
+		{
+			Mode?.ModifyCamera( ref view );
+			return;
+		}
 
 		var rot = EyeTransform.Rotation;
 		var eyePosition = EyeTransform.Position;
@@ -91,12 +108,13 @@ public sealed partial class PlayerController : ICameraModifier
 
 		if ( ThirdPerson )
 		{
-			var cameraDelta = rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y;
+			var scale = MathF.Abs( WorldTransform.UniformScale );
+			var cameraDelta = (rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y) * scale;
 
 			// clip the camera
 			var tr = Scene.Trace.FromTo( eyePosition, eyePosition + cameraDelta )
 							.IgnoreGameObjectHierarchy( GameObject.Root )
-							.Radius( 8 )
+							.Radius( 8 * scale )
 							.WithoutTags( CameraCollisionIgnore )
 							.Run();
 
@@ -120,8 +138,13 @@ public sealed partial class PlayerController : ICameraModifier
 		view.Position = eyePosition;
 		view.Rotation = rot;
 
+		// The preference is the horizontal angle at 16:9. The camera keeps its vertical angle and widens to its own aspect,
+		// so an ultrawide sees more at the sides rather than less above and below
 		if ( UseFovFromPreferences )
-			view.FieldOfView = Preferences.FieldOfView;
+		{
+			cam.FovAxis = CameraComponent.Axis.Vertical;
+			view.FieldOfView = Screen.CreateVerticalFieldOfView( Preferences.FieldOfView, 9.0f / 16.0f );
+		}
 
 		// The active move mode reshapes the view - it doesn't join the modifier chain itself.
 		Mode?.ModifyCamera( ref view );

@@ -32,6 +32,9 @@ public sealed class EmitterTool : EntityPlacementTool<EmitterEntity>
 	[Property, Title( "#entity.property.holdinput" ), Description( "#entity.description.holdinput" ), Group( "#entity.group.input" )]
 	public ClientInput HoldInput { get; set; }
 
+	[Property, Title( "#entity.property.repeat" ), Description( "#entity.description.repeat" ), Range( 0, 10 ), Step( 0.05f )]
+	public float RepeatInterval { get; set; }
+
 	[Property, Title( "#entity.property.manualon" ), Description( "#entity.description.manualon" )]
 	public bool ManualOn { get; set; }
 
@@ -133,6 +136,7 @@ public sealed class EmitterTool : EntityPlacementTool<EmitterEntity>
 
 		ApplyPhysicsProperties( go );
 
+		SetOwner( go );
 		go.NetworkSpawn( true, null );
 
 		if ( !noWeld )

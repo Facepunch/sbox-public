@@ -1,0 +1,124 @@
+using Sandbox.Internal;
+using Sandbox.Network;
+using System.IO;
+using System.Threading;
+
+namespace Sandbox;
+
+internal partial class LargeNetworkFiles
+{
+	internal sealed class JoinFailure( string message ) : Exception( message );
+
+	// The session supplies the sources clients may request. The default source is the live string table.
+	internal Func<IEnumerable<(NetworkAssetMount Mount, long Version)>> Sources { get; set; } = () => [];
+
+	record Patch( NetworkAssetMount Mount, long Version, NetworkAssetManifest Host, Dictionary<string, string> Changes );
+	readonly HashSet<NetworkAssetMount> patched = new();
+
+	void RestoreMounts()
+	{
+		if ( patched.Count == 0 ) return;
+		foreach ( var mount in patched ) mount.Restore();
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		patched.Clear();
+	}
+
+	// Different paths and packages can use the same bytes.
+	sealed class Download( LargeFileInfo info )
+	{
+		internal readonly LargeFileInfo Info = info;
+		internal readonly List<(string Name, Patch Patch)> Targets = new();
+	}
+
+	sealed class DownloadPlan( HostAssetCache cache )
+	{
+		internal readonly Dictionary<LargeFileInfo, Download> Pending = new();
+		internal readonly Dictionary<NetworkAssetMount, Patch> Patches = new();
+
+		internal void Add( AdvertisedFile file, Patch target = null )
+		{
+			if ( !Pending.TryGetValue( file.Info, out var download ) )
+			{
+				if ( file.Info.Size < 0 )
+					throw new InvalidDataException( "Invalid network asset size." );
+
+				Pending.Add( file.Info, download = new( file.Info ) );
+			}
+
+			download.Targets.Add( (file.Name, target) );
+		}
+
+		internal Patch Compare( NetworkAssetMount mount, long version, NetworkAssetManifest installed, byte[] bytes, CancellationToken token )
+		{
+			var host = NetworkAssetManifest.Decode( bytes, token );
+			var patch = new Patch( mount, version, host, new() );
+			foreach ( var (name, info) in host.Files )
+			{
+				token.ThrowIfCancellationRequested();
+				if ( installed.Files.TryGetValue( name, out var ours ) && info == ours ) continue;
+
+				var cached = cache.Resolve( info, token ) ?? AssetDownloadCache.ResolveCached( name, info.CRC, info.Size );
+				if ( ReferenceEquals( cached, AssetDownloadCache.CoreContent ) ) cached = EngineFileSystem.CoreContent.GetFullPath( name );
+				if ( cached is not null )
+				{
+					patch.Changes[name] = cached;
+					continue;
+				}
+				Add( new( name, info ), patch );
+			}
+
+			foreach ( var name in installed.Files.Keys )
+				if ( !host.Files.ContainsKey( name ) ) patch.Changes[name] = null;
+			return patch;
+		}
+	}
+
+	async Task<bool> CompareSources( DownloadPlan plan, Join owner )
+	{
+		var token = owner.Token;
+		var changed = false;
+		foreach ( var (mount, version) in Sources().ToArray() )
+		{
+			if ( version == 0 || mount.Version == version ) continue;
+			if ( plan.Patches.TryGetValue( mount, out var existing ) )
+			{
+				if ( existing.Version != version ) throw new InvalidDataException( "Asset requirements changed during join." );
+				continue;
+			}
+
+			LoadingScreen.Title = "Checking network files";
+			var installed = await mount.GetIndex().WaitAsync( token );
+			owner.Check();
+			var request = new RequestFile( null, mount.Key, version, Fingerprint: installed.Fingerprint );
+			if ( await owner.Host.SendRequest( request, token ) is not byte[] { Length: > 0 } bytes )
+				throw new InvalidDataException( $"Missing asset manifest for {mount.Key}." );
+
+			// A code-only change still adopts the advertised revision if this client becomes host.
+			plan.Patches.Add( mount, bytes is [1] ? new( mount, version, installed, new() )
+				: await Task.Run( () => plan.Compare( mount, version, installed, bytes, token ), token ) );
+			owner.Check();
+			changed = true;
+		}
+		return changed;
+	}
+
+	void ApplyPatches( DownloadPlan plan )
+	{
+		if ( plan.Patches.Count == 0 ) return;
+		var current = Sources().ToHashSet();
+		if ( plan.Patches.Values.Any( p => !current.Contains( (p.Mount, p.Version) ) ) )
+			throw new InvalidDataException( "Asset requirements changed during join." );
+
+		foreach ( var patch in plan.Patches.Values )
+		{
+			patched.Add( patch.Mount );
+			patch.Mount.Apply( patch.Version, patch.Host, patch.Changes );
+		}
+
+		foreach ( var package in PackageManager.ActivePackages )
+		{
+			if ( package.NetworkAssets is { } mount && plan.Patches.ContainsKey( mount ) )
+				package.MountDataFolders();
+		}
+	}
+}

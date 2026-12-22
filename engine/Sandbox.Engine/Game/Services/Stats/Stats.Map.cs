@@ -12,7 +12,7 @@ public static partial class Stats
 		/// Returns an empty collection of local player stats.
 		/// </summary>
 		[Obsolete]
-		public static PlayerStats Local { get; } = new( "local.map", 0 );
+		public static PlayerStats Local { get; } = new( 0, 0 );
 
 		/// <summary>
 		/// Returns an empty collection of global stats.
@@ -22,7 +22,7 @@ public static partial class Stats
 		[Category( "Services/Stats" )]
 		[Icon( "emoji_events" )]
 		[ActionGraphNode( "services.stats.map.getglobal" )]
-		public static GlobalStats Global { get; } = new( "local.map" );
+		public static GlobalStats Global { get; } = new( 0 );
 
 		/// <summary>
 		/// Retained for compatibility. Stat writes are ignored.

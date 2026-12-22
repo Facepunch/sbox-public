@@ -42,16 +42,16 @@ internal static class ShaderCacheFile
 
 	/// <summary>
 	/// The payload of an entry whose key is <paramref name="key"/> and whose every dependency, resolved by
-	/// <paramref name="resolve"/> (null: not here), still hashes the same; with the resolved paths. False otherwise. An offline
+	/// <paramref name="resolve"/> (omit to read an ABI-checked runtime entry without consulting source), still hashes the same; with the resolved paths. False otherwise. An offline
 	/// (shipped) entry, read with an empty key, is used too where a dependency is missing rather than changed: a player's
 	/// install has no private headers its compile read (the build leaves them out), and compiling again couldn't find them.
 	/// </summary>
-	public static bool TryRead<T>( ReadOnlySpan<byte> bytes, string key, Func<string, string> resolve, Func<BinaryReader, List<string>, T> payload, out T value )
+	public static bool TryRead<T>( ReadOnlyMemory<byte> bytes, string key, Func<string, string> resolve, Func<BinaryReader, List<string>, T> payload, out T value )
 	{
 		value = default;
 		try
 		{
-			using var stream = new MemoryStream( bytes.ToArray(), writable: false );
+			using var stream = new ReadOnlyMemoryStream( bytes );
 			using var r = new BinaryReader( stream );
 			if ( r.ReadInt32() != Magic || r.ReadInt32() != ShaderBinary.Format || r.ReadString() != key ) return false;
 
@@ -61,8 +61,12 @@ internal static class ShaderCacheFile
 			var dependencies = new List<string>( count );
 			for ( int i = 0; i < count; i++ )
 			{
-				var path = resolve( r.ReadString() );
+				var name = r.ReadString();
 				var hash = r.ReadString();
+				// Cooked package reads have already checked the GPU ABI and the exact stage key.
+				// Only the authoring cache resolves and compares source dependencies.
+				if ( resolve is null ) continue;
+				var path = resolve( name );
 				var current = path is null ? null : PassCache.FileHash( path );
 				if ( current == hash )
 				{
@@ -75,7 +79,7 @@ internal static class ShaderCacheFile
 
 			var length = r.ReadInt32();
 			if ( length < 0 || length > stream.Length - stream.Position ) return false;
-			using var zip = new ZLibStream( new MemoryStream( r.ReadBytes( length ), writable: false ), CompressionMode.Decompress );
+			using var zip = new ZLibStream( new ReadOnlyMemoryStream( bytes.Slice( (int)stream.Position, length ) ), CompressionMode.Decompress );
 			using var body = new BinaryReader( zip );
 			value = payload( body, dependencies );
 			return true;

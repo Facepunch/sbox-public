@@ -50,7 +50,7 @@ public partial class GameTransform
 	{
 		get
 		{
-			if ( !GameObject.IsProxy )
+			if ( !IsNetworkedProxy )
 				return _targetLocal;
 
 			var flags = GameObject.Network?.Flags ?? NetworkFlags.None;
@@ -228,9 +228,15 @@ public partial class GameTransform
 	}
 
 
+	/// <summary>
+	/// True if this transform is driven by network snapshots. Only a network root receives them, so a
+	/// descendant of a proxy is still moved locally and must keep its own fixed update interpolation.
+	/// </summary>
+	bool IsNetworkedProxy => GameObject._net?.IsProxy ?? false;
+
 	internal void Update( double now, double cullBefore )
 	{
-		if ( GameObject.IsProxy )
+		if ( IsNetworkedProxy )
 		{
 			InterpolateProxy( now, cullBefore );
 			return;
@@ -255,8 +261,16 @@ public partial class GameTransform
 		tx.Rotation = _rotationBuffer?.IsEmpty == false ? _rotationBuffer.QueryAndCull( now, cullBefore ).Rotation : _targetLocal.Rotation;
 		tx.Scale = _scaleBuffer?.IsEmpty == false ? _scaleBuffer.QueryAndCull( now, cullBefore ).Value : _targetLocal.Scale;
 
+		// Entries outlive the end of the move until they're culled, so most frames near the end
+		// produce the same pose. Exact comparison so tiny per-frame steps still propagate.
+		var changed = !tx.Position.Equals( _interpolatedLocal.Position )
+			|| !tx.Rotation.Equals( _interpolatedLocal.Rotation )
+			|| !tx.Scale.Equals( _interpolatedLocal.Scale );
+
 		_interpolatedLocal = tx;
-		TransformChanged( true );
+
+		if ( changed )
+			TransformChanged( true );
 
 		if ( (_positionBuffer?.IsEmpty ?? true) && (_rotationBuffer?.IsEmpty ?? true) && (_scaleBuffer?.IsEmpty ?? true) )
 		{

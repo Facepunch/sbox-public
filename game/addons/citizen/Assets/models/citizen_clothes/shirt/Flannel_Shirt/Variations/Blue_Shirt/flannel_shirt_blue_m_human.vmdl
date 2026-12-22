@@ -1,25 +1,21 @@
-<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
 {
-	rootNode = 
-	{
+	rootNode = {
 		_class = "RootNode"
-		children = 
-		[
+		children = [
 			{
 				_class = "MaterialGroupList"
-				children = 
-				[
+				children = [
 					{
 						_class = "DefaultMaterialGroup"
-						remaps = 
-						[
+						remaps = [
 							{
-								from = "m_playermodelbody.vmat"
-								to = "models/citizen_human/bodies/male/body_mode_dark.vmat"
+								from = "male_body.vmat"
+								to = "models/citizen_human/bodies/male/body_mode_dark_02.vmat"
 							},
 							{
-								from = "flannel_shirt_m.vmat"
-								to = "models/citizen_clothes/shirt/flannel_shirt/variations/blue_shirt/blue_shirt.vmat"
+								from = "models/citizen_clothes/shirt/flannel_shirt/textures/flannel_shirt_02_green.vmat"
+								to = "models/citizen_clothes/shirt/flannel_shirt/variations/blue_shirt/flannel_shirt_02_blue.vmat"
 							},
 						]
 						use_global_default = false
@@ -29,93 +25,32 @@
 			},
 			{
 				_class = "RenderMeshList"
-				children = 
-				[
+				children = [
 					{
 						_class = "RenderMeshFile"
 						name = "LOD0"
-						filename = "models/citizen_clothes/shirt/flannel_shirt/models/flannel_shirt_m_human.fbx"
-						import_translation = [ 0.0, 0.0, 0.0 ]
-						import_rotation = [ 0.0, 0.0, 0.0 ]
+						filename = "models/citizen_clothes/shirt/flannel_shirt/models/flannel_shirt_02_m_human.fbx"
+						import_translation = [
+							0.0,
+							0.0,
+							0.0,
+						]
+						import_rotation = [
+							0.0,
+							0.0,
+							0.0,
+						]
 						import_scale = 1.0
 						align_origin_x_type = "None"
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = ""
-						import_filter = 
-						{
+						import_filter = {
 							exclude_by_default = false
-							exception_list = 
-							[
+							exception_list = [
 								"flannel_shirt_LOD1",
 								"flannel_shirt_LOD2",
 								"flannel_shirt_LOD3",
-							]
-						}
-					},
-					{
-						_class = "RenderMeshFile"
-						name = "LOD1"
-						filename = "models/citizen_clothes/shirt/flannel_shirt/models/flannel_shirt_m_human.fbx"
-						import_translation = [ 0.0, 0.0, 0.0 ]
-						import_rotation = [ 0.0, 0.0, 0.0 ]
-						import_scale = 1.0
-						align_origin_x_type = "None"
-						align_origin_y_type = "None"
-						align_origin_z_type = "None"
-						parent_bone = ""
-						import_filter = 
-						{
-							exclude_by_default = false
-							exception_list = 
-							[
-								"flannel_shirt_LOD2",
-								"flannel_shirt_LOD3",
-								"flannel_shirt_LOD0",
-							]
-						}
-					},
-					{
-						_class = "RenderMeshFile"
-						name = "LOD2"
-						filename = "models/citizen_clothes/shirt/flannel_shirt/models/flannel_shirt_m_human.fbx"
-						import_translation = [ 0.0, 0.0, 0.0 ]
-						import_rotation = [ 0.0, 0.0, 0.0 ]
-						import_scale = 1.0
-						align_origin_x_type = "None"
-						align_origin_y_type = "None"
-						align_origin_z_type = "None"
-						parent_bone = ""
-						import_filter = 
-						{
-							exclude_by_default = false
-							exception_list = 
-							[
-								"flannel_shirt_LOD1",
-								"flannel_shirt_LOD3",
-								"flannel_shirt_LOD0",
-							]
-						}
-					},
-					{
-						_class = "RenderMeshFile"
-						name = "LOD3"
-						filename = "models/citizen_clothes/shirt/flannel_shirt/models/flannel_shirt_m_human.fbx"
-						import_translation = [ 0.0, 0.0, 0.0 ]
-						import_rotation = [ 0.0, 0.0, 0.0 ]
-						import_scale = 1.0
-						align_origin_x_type = "None"
-						align_origin_y_type = "None"
-						align_origin_z_type = "None"
-						parent_bone = ""
-						import_filter = 
-						{
-							exclude_by_default = false
-							exception_list = 
-							[
-								"flannel_shirt_LOD1",
-								"flannel_shirt_LOD2",
-								"flannel_shirt_LOD0",
 							]
 						}
 					},
@@ -123,8 +58,7 @@
 			},
 			{
 				_class = "ModelModifierList"
-				children = 
-				[
+				children = [
 					{
 						_class = "ModelModifier_ScaleAndMirror"
 						scale = 0.3937
@@ -138,39 +72,73 @@
 			},
 			{
 				_class = "LODGroupList"
-				children = 
-				[
+				children = [
 					{
 						_class = "LODGroup"
 						switch_threshold = 0.0
-						meshes = 
-						[
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [
 							"LOD0",
 						]
 					},
 					{
 						_class = "LODGroup"
-						switch_threshold = 10.0
-						meshes = 
-						[
-							"LOD1",
+						switch_threshold = 0.0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [
+							"LOD0",
 						]
+						auto_simplify_mode = 1
 					},
 					{
 						_class = "LODGroup"
-						switch_threshold = 20.0
-						meshes = 
-						[
-							"LOD2",
+						switch_threshold = 0.0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [
+							"LOD0",
 						]
+						auto_simplify_mode = 1
 					},
 					{
 						_class = "LODGroup"
-						switch_threshold = 40.0
-						meshes = 
-						[
-							"LOD3",
+						switch_threshold = 0.0
+						auto_reduction = 0.4150000214576721
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [
+							"LOD0",
 						]
+						auto_simplify_mode = 1
 					},
 				]
 			},
@@ -178,6 +146,8 @@
 		model_archetype = ""
 		primary_associated_entity = ""
 		anim_graph_name = ""
+		animation_graph_name = resource:""
+		skeleton_name = resource:""
 		base_model_name = ""
 	}
 }

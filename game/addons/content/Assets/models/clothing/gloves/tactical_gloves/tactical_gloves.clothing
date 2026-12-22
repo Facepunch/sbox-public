@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Tactical Gloves",
+  "Subtitle": null,
+  "Category": "Gloves",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/gloves/tactical_gloves/tactical_gloves_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftHand, RightHand",
+  "SlotsOver": "LeftHand, RightHand",
+  "HideBody": "Hands",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 977535,
+  "Icon": {
+    "Path": "models/clothing/gloves/tactical_gloves/tactical_gloves.clothing.vtex",
+    "Mode": "Wrist",
+    "PositionOffset": "-64.8399506,-2.1899991,-1.79999936"
+  },
+  "__references": [],
+  "__version": 0
+}

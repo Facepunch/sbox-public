@@ -264,20 +264,10 @@ internal class CloudAssetDirectory : IDisposable
 
 	void AddLinkToCache( PackageFile link )
 	{
-		if ( !linksByPath.TryGetValue( link.Path, out var byPath ) )
-		{
-			byPath = new List<PackageFile>();
-			linksByPath[link.Path] = byPath;
-		}
-		byPath.Add( link );
+		linksByPath.GetOrCreate( link.Path ).Add( link );
 
 		var key = (link.Package, link.Revision);
-		if ( !linksByPackage.TryGetValue( key, out var byPackage ) )
-		{
-			byPackage = new List<PackageFile>();
-			linksByPackage[key] = byPackage;
-		}
-		byPackage.Add( link );
+		linksByPackage.GetOrCreate( key ).Add( link );
 	}
 
 	void RemoveLinksFromCache( string package, long revision )

@@ -25,6 +25,8 @@ public sealed partial class SceneModel
 		_legacyAnimationGraph = AnimationGraph.FromNative( animNative.GetAnimGraph() );
 	}
 
+	internal bool HasLegacyAnimationGraph => _legacyAnimationGraph is { IsError: false };
+
 	/// <summary>Overrides the legacy animation graph this scene model uses.</summary>
 	[Obsolete( "AnimGraph1 is obsolete. Use Animation.Graph instead." )]
 	public void SetAnimGraph( string name ) => animNative.SetAnimGraph( name );

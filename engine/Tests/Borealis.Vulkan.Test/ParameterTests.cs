@@ -123,11 +123,10 @@ public class ParameterTests
 		Frame( 0, false );
 		Assert.AreEqual( version, parameters.Version, "the same values again change nothing" );
 
-		for ( int frame = 1; frame < 8; frame++ ) Frame( frame, frame % 2 == 0 );
-
-		var before = GC.GetAllocatedBytesForCurrentThread();
-		for ( int frame = 8; frame < 64; frame++ ) Frame( frame, frame % 2 == 0 );
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+		Allocations.AssertSettles( "Setting changed values every frame", () =>
+		{
+			for ( int frame = 1; frame < 64; frame++ ) Frame( frame, frame % 2 == 0 );
+		} );
 
 		Assert.AreEqual( 63 * 0.5f, parameters.Get( time ) );
 		Assert.AreEqual( new Vector4( 63, 1, 2, 3 ), parameters.Get( color ) );
@@ -135,7 +134,6 @@ public class ParameterTests
 		Assert.AreEqual( Matrix.CreateTranslation( new Vector3( 63, 0, 0 ) ), parameters.Get( view ) );
 		Assert.AreEqual( false, parameters.Get( flag ) );
 		Assert.AreEqual( 0, parameters.GetCombo( count ) );
-		Assert.AreEqual( 0, allocated, $"setting changed values every frame allocated {allocated} B" );
 	}
 
 	/// <summary>

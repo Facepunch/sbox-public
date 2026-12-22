@@ -1,13 +1,13 @@
 <!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
 {
-	rootNode =
+	rootNode = 
 	{
 		_class = "RootNode"
-		children =
+		children = 
 		[
 			{
 				_class = "BreakPieceList"
-				children =
+				children = 
 				[
 					{
 						_class = "BreakPieceExternal"
@@ -78,12 +78,12 @@
 			},
 			{
 				_class = "GameDataList"
-				children =
+				children = 
 				[
 					{
 						_class = "GenericGameData"
 						game_class = "prop_data"
-						game_keys =
+						game_keys = 
 						{
 							bakelighting = true
 							health = 100.0
@@ -100,7 +100,7 @@
 			},
 			{
 				_class = "LODGroupList"
-				children =
+				children = 
 				[
 					{
 						_class = "LODGroup"
@@ -113,10 +113,13 @@
 						auto_protect_uv_seams = true
 						auto_regularize = 1
 						auto_prune_isolated_components = false
-						meshes =
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
 						[
 							"lod0",
 						]
+						material_culls = [  ]
 					},
 					{
 						_class = "LODGroup"
@@ -129,10 +132,13 @@
 						auto_protect_uv_seams = true
 						auto_regularize = 1
 						auto_prune_isolated_components = false
-						meshes =
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
 						[
 							"lod1",
 						]
+						material_culls = [  ]
 					},
 					{
 						_class = "LODGroup"
@@ -145,10 +151,32 @@
 						auto_protect_uv_seams = true
 						auto_regularize = 1
 						auto_prune_isolated_components = false
-						meshes =
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
 						[
 							"lod2",
 						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 100.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"lod3",
+						]
+						material_culls = [  ]
 					},
 					{
 						_class = "LODGroup"
@@ -161,28 +189,41 @@
 						auto_protect_uv_seams = true
 						auto_regularize = 1
 						auto_prune_isolated_components = false
-						meshes =
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
 						[
-							"lod3",
+							"lod4",
 						]
+						material_culls = [  ]
 					},
 				]
 			},
 			{
 				_class = "MaterialGroupList"
-				children =
+				children = 
 				[
 					{
 						_class = "DefaultMaterialGroup"
-						remaps = [  ]
+						remaps = 
+						[
+							{
+								from = "gas_cylinder_tall.vmat"
+								to = "models/sbox/industrial/gas_cylinder_tall/materials/gas_cylinder_tall.vmat"
+							},
+							{
+								from = "models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall.vmat"
+								to = "models/sbox/industrial/gas_cylinder_tall/materials/gas_cylinder_tall.vmat"
+							},
+						]
 						use_global_default = true
-						global_default_material = "models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall.vmat"
+						global_default_material = "models/sbox/industrial/gas_cylinder_tall/materials/gas_cylinder_tall_explosive.vmat"
 					},
 				]
 			},
 			{
 				_class = "PhysicsShapeList"
-				children =
+				children = 
 				[
 					{
 						_class = "PhysicsHullFile"
@@ -196,23 +237,27 @@
 						align_origin_x_type = "None"
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
-						filename = "models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall_phys.fbx"
+						filename = "models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall.fbx"
 						import_scale = 0.9
 						faceMergeAngle = 10.0
 						maxHullVertices = 0
 						import_mode = "HullPerMesh"
 						optimization_algorithm = "QEM"
-						import_filter =
+						import_filter = 
 						{
-							exclude_by_default = false
-							exception_list = [  ]
+							exclude_by_default = true
+							exception_list = 
+							[
+								"phys_1",
+								"phys_2",
+							]
 						}
 					},
 				]
 			},
 			{
 				_class = "RenderMeshList"
-				children =
+				children = 
 				[
 					{
 						_class = "RenderMeshFile"
@@ -225,18 +270,12 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = ""
-						import_filter =
+						import_filter = 
 						{
-							exclude_by_default = false
-							exception_list =
+							exclude_by_default = true
+							exception_list = 
 							[
-								"lod1",
-								"lod2_001",
-								"lod3_001",
-								"lod1_001",
-								"lod2_002",
-								"lod2",
-								"lod3",
+								"lod0",
 							]
 						}
 					},
@@ -251,17 +290,12 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = ""
-						import_filter =
+						import_filter = 
 						{
-							exclude_by_default = false
-							exception_list =
+							exclude_by_default = true
+							exception_list = 
 							[
-								"lod2_001",
-								"lod0",
-								"lod3_001",
-								"lod2_002",
-								"lod2",
-								"lod3",
+								"lod1",
 							]
 						}
 					},
@@ -276,16 +310,12 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = ""
-						import_filter =
+						import_filter = 
 						{
-							exclude_by_default = false
-							exception_list =
+							exclude_by_default = true
+							exception_list = 
 							[
-								"lod3_001",
-								"lod1",
-								"lod0",
-								"lod1_001",
-								"lod3",
+								"lod2",
 							]
 						}
 					},
@@ -300,17 +330,32 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = ""
-						import_filter =
+						import_filter = 
 						{
-							exclude_by_default = false
-							exception_list =
+							exclude_by_default = true
+							exception_list = 
 							[
-								"lod2_001",
-								"lod1",
-								"lod0",
-								"lod1_001",
-								"lod2_002",
-								"lod2",
+								"lod3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "lod4"
+						filename = "models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.9
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"lod4",
 							]
 						}
 					},
@@ -318,15 +363,15 @@
 			},
 			{
 				_class = "PhysicsBodyMarkupList"
-				children =
+				children = 
 				[
 					{
 						_class = "PhysicsBodyMarkup"
 						target_body = ""
 						mass_override = 78.0
 						inertia_scale = 1.0
-						linear_damping = 0.0
-						angular_damping = 0.0
+						linear_damping = 0.04
+						angular_damping = 0.15
 						use_mass_center_override = false
 						mass_center_override = [ 0.0, 0.0, 0.0 ]
 						gravity_scale = 1.0
@@ -337,6 +382,8 @@
 		model_archetype = "physics_prop_model"
 		primary_associated_entity = "prop_physics"
 		anim_graph_name = ""
+		animation_graph_name = resource:""
+		skeleton_name = resource:""
 		base_model_name = ""
 	}
 }

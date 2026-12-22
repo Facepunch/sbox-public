@@ -1,0 +1,661 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "LODGroupList"
+				children = 
+				[
+					{
+						_class = "LODGroup"
+						switch_threshold = 0.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD0",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 10.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD1",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 20.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD2",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 20.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD3",
+						]
+						material_culls = [  ]
+					},
+				]
+			},
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = 
+						[
+							{
+								from = "reindeer.vmat"
+								to = "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head.vmat"
+							},
+							{
+								from = "fur1.vmat"
+								to = "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_fur.vmat"
+							},
+						]
+						use_global_default = false
+						global_default_material = "materials/default.vmat"
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "LOD0"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"reindeer_head_LOD2",
+								"reindeer_head_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "LOD1"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"reindeer_head_fur_LOD0",
+								"reindeer_head_LOD2",
+								"reindeer_head_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "LOD2"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"reindeer_head_fur_LOD0",
+								"reindeer_head_fur_LOD1",
+								"reindeer_head_fur2",
+								"reindeer_head_LOD0",
+								"reindeer_head_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "LOD3"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"reindeer_head_fur_LOD0",
+								"reindeer_head_fur_LOD1",
+								"reindeer_head_fur2",
+								"reindeer_head_LOD0",
+								"reindeer_head_LOD2",
+							]
+						}
+					},
+				]
+			},
+			{
+				_class = "PhysicsBodyMarkupList"
+				children = 
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "eye_01"
+						mass_override = 1.09
+						inertia_scale = 1.0
+						linear_damping = 20.0
+						angular_damping = 20.0
+						use_mass_center_override = false
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 500.0
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "eye_02"
+						mass_override = 1.09
+						inertia_scale = 1.0
+						linear_damping = 20.0
+						angular_damping = 20.0
+						use_mass_center_override = false
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 500.0
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "eye_02"
+						mass_override = 1.09
+						inertia_scale = 1.0
+						linear_damping = 20.0
+						angular_damping = 20.0
+						use_mass_center_override = false
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 500.0
+					},
+				]
+			},
+			{
+				_class = "PhysicsJointList"
+				children = 
+				[
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "head"
+						child_body = "ear_R_01"
+						anchor_origin = [ 3.985842, -0.000001, -2.779441 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "ear_R_01"
+						child_body = "ear_R_02"
+						anchor_origin = [ -0.091522, 0.0, -0.841419 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 28.5
+						linear_damping_ratio = 1.9
+						max_force = 0.0
+						angular_frequency = 50.0
+						angular_damping_ratio = 1.731
+						max_torque = 3.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "ear_R_02"
+						child_body = "ear_R_03"
+						anchor_origin = [ -0.091522, 0.0, -0.410719 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 29.25
+						linear_damping_ratio = 1.9
+						max_force = 0.0
+						angular_frequency = 50.0
+						angular_damping_ratio = 1.731
+						max_torque = 3.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "head"
+						child_body = "ear_L_01"
+						anchor_origin = [ 3.985838, -0.000002, 3.049474 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "ear_L_01"
+						child_body = "ear_L_02"
+						anchor_origin = [ 0.12738, -0.0, 0.763008 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 20.0
+						angular_strength = 20.0
+						linear_freqeuncy = 28.5
+						linear_damping_ratio = 1.9
+						max_force = 0.0
+						angular_frequency = 50.0
+						angular_damping_ratio = 1.731
+						max_torque = 3.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "ear_L_02"
+						child_body = "ear_L_03"
+						anchor_origin = [ 0.022133, -0.0, 0.308579 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 20.0
+						angular_strength = 20.0
+						linear_freqeuncy = 26.110001
+						linear_damping_ratio = 1.9
+						max_force = 0.0
+						angular_frequency = 50.0
+						angular_damping_ratio = 1.731
+						max_torque = 3.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "head"
+						child_body = "antler_L_01"
+						anchor_origin = [ 6.800615, -0.03203, 2.261762 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.8
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 1.422
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "antler_L_01"
+						child_body = "antler_L_02"
+						anchor_origin = [ 0.549658, -0.011773, 0.498267 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "antler_L_02"
+						child_body = "antler_L_03"
+						anchor_origin = [ 0.696318, 0.008331, 0.44612 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "antler_L_03"
+						child_body = "antler_L_04"
+						anchor_origin = [ 0.807656, -0.004704, 0.171828 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "head"
+						child_body = "antler_R_01"
+						anchor_origin = [ 7.0762, -0.000002, -2.6133 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.8
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 1.422
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "antler_R_01"
+						child_body = "antler_R_02"
+						anchor_origin = [ 0.659058, -0.0, -0.618 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "antler_R_02"
+						child_body = "antler_R_03"
+						anchor_origin = [ 0.81237, -0.0, -0.560077 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "antler_R_03"
+						child_body = "antler_R_04"
+						anchor_origin = [ 0.866135, -0.0, -0.400075 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "head"
+						child_body = "eye_01"
+						anchor_origin = [ 4.945892, 3.340598, 2.210936 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 29.549999
+						linear_damping_ratio = 4.0
+						max_force = 3.0
+						angular_frequency = 29.700001
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "eye_01"
+						child_body = "eye_02"
+						anchor_origin = [ 0.055091, -0.508989, -0.514583 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = true
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 2.0
+						max_force = 1.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.258
+						max_torque = 0.0
+					},
+				]
+			},
+			{
+				_class = "PhysicsShapeList"
+				children = 
+				[
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "ear_R_01"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.8
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeCapsule"
+						parent_bone = "head"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 4.0
+						point0 = [ -0.052826, 0.0, 0.0 ]
+						point1 = [ 4.537163, -0.315182, -0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "ear_R_02"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.7
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "ear_R_03"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.7
+						center = [ -0.134964, 0.0, -0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "ear_L_01"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.8
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "ear_L_02"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.7
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "ear_L_03"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.7
+						center = [ -0.040756, -0.0, 0.251372 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_L_01"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.8
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_L_02"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.8
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_L_03"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.6
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_L_04"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.4
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_R_01"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.8
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_R_02"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.8
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_R_03"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.6
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "antler_R_04"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 0.4
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "eye_01"
+						surface_prop = "wood"
+						collision_tags = "solid"
+						radius = 0.9
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "eye_02"
+						surface_prop = "glass"
+						collision_tags = "solid"
+						radius = 0.5
+						center = [ 0.217789, -0.35768, -0.260144 ]
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		anim_graph_name = ""
+		animation_graph_name = resource:""
+		skeleton_name = resource:""
+		base_model_name = ""
+	}
+}

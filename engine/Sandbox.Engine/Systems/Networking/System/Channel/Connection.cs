@@ -79,6 +79,16 @@ public abstract partial class Connection : BytePack.ISerializer
 	internal Guid HandshakeId { get; set; }
 
 	/// <summary>
+	/// When the host started their handshake, a <see cref="System.Diagnostics.Stopwatch"/> timestamp. 0 for one it hasn't.
+	/// </summary>
+	internal long JoinStarted { get; set; }
+
+	/// <summary>
+	/// Why the connection ended, as the transport knows it. Null when it doesn't say.
+	/// </summary>
+	internal string EndReason { get; set; }
+
+	/// <summary>
 	/// The <see cref="NetworkSystem"/> this connection belongs to.
 	/// </summary>
 	internal NetworkSystem System { get; set; }
@@ -338,6 +348,17 @@ public abstract partial class Connection : BytePack.ISerializer
 	public virtual ConnectionStats Stats => default;
 
 	/// <summary>
+	/// The Steam relay POP this connection goes through and the peer's data center, or null if it isn't a Steam connection.
+	/// </summary>
+	internal virtual string RelayRoute => null;
+
+	internal static string DescribeRelayRoute( string relay, string remote )
+	{
+		var route = string.IsNullOrEmpty( relay ) ? "direct" : relay;
+		return string.IsNullOrEmpty( remote ) ? route : $"{route} (peer near {remote})";
+	}
+
+	/// <summary>
 	/// Send a message to this connection.
 	/// </summary>
 	public void SendMessage<T>( T t )
@@ -371,8 +392,8 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		var packet = EncodePacket( stream );
-		Send( packet, flags );
-		packet.Release();
+		try { Send( packet, flags ); }
+		finally { packet.Release(); }
 	}
 
 	/// <summary>
@@ -380,6 +401,9 @@ public abstract partial class Connection : BytePack.ISerializer
 	/// if the payload exceeds the threshold and the message is reliable.
 	/// </summary>
 	internal const int MaxChunkSize = 128 * 1024; // ~quarter of Steam's k_cbMaxSteamNetworkingSocketsMessageSizeSend
+
+	// The most chunks a receiver puts back together, so 128 MB a message
+	internal const int MaxChunks = 1024;
 
 	internal void Send( NetPacket encoded, NetFlags flags )
 	{
@@ -400,9 +424,14 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 		if ( RelayFor( flags ) && (!HasPendingSends || (flags & NetFlags.Reliable) == 0) )
 		{
-			System?.SendMulticast( [Id], Decode( encoded.Span ), flags );
+			System?.SendMulticast( [Id], Decode( encoded.Span ), flags, counted: true );
 			return;
 		}
+
+		// Each connection's copy, by what it carries
+		if ( encoded.WireName is not null )
+			NetworkDebugSystem.TrackWire( encoded.WireName, encoded.Length, outbound: true, decoded: encoded.DecodedLength );
+
 		if ( HasPendingSends )
 		{
 			// Keep the complete message so it can be sent through either route when drained.
@@ -448,9 +477,10 @@ public abstract partial class Connection : BytePack.ISerializer
 			return;
 		}
 		sendsClosed = true;
-		snapshotCancellation?.Cancel();
-		snapshotCancellation?.Dispose();
-		snapshotCancellation = null;
+		JoinBaseline = null;
+		sendCancellation?.Cancel();
+		sendCancellation?.Dispose();
+		sendCancellation = null;
 		pendingSends.Clear();
 		_chunkBufferLength = -1;
 		InternalClose( reasonCode, reasonString );
@@ -690,19 +720,13 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		// Steam might take a sec to verify the inventory proof...
-		var deadline = global::System.DateTime.UtcNow.AddSeconds( 5 );
-		while ( result.IsPending() && global::System.DateTime.UtcNow < deadline )
-		{
-			await Task.Delay( 10 );
-		}
-
-		if ( !result.IsOk() )
+		if ( await Services.Inventory.ReadItemsAsync( result, global::System.TimeSpan.FromSeconds( 5 ) ) is not { } items )
 		{
 			Log.Warning( $"Connection {Name}: inventory result not OK after deserialization" );
 			return;
 		}
 
-		_verifiedInventoryItems = Services.Inventory.ReadItems( result ).Select( x => x.DefinitionId ).ToHashSet();
+		_verifiedInventoryItems = items.Select( x => x.DefinitionId ).ToHashSet();
 	}
 
 	/// <summary>

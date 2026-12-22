@@ -18,8 +18,20 @@ public static partial class VoiceChat
 	/// <inheritdoc cref="PlatformSettings.VoiceChatEnabled"/>
 	public static bool Enabled => ProjectSettings.Platform.VoiceChatEnabled;
 
-	/// <inheritdoc cref="PlatformSettings.VoiceChatShowSpeakers"/>
-	public static bool ShowSpeakers => ProjectSettings.Platform.VoiceChatShowSpeakers && GameVoice is not { UsesVoiceComponents: true };
+	/// <summary>
+	/// Should the built-in list of who's talking be shown? See <see cref="PlatformSettings.VoiceChatShowSpeakers"/>.
+	/// </summary>
+	public static bool ShowSpeakers
+	{
+		get
+		{
+			var settings = ProjectSettings.Platform;
+
+			if ( !settings.VoiceChatShowSpeakers ) return false;
+
+			return !settings.LegacySpeakerList || GameVoice is not { UsesVoiceComponents: true };
+		}
+	}
 
 	/// <summary>
 	/// Is this connection's voice playing right now? Works whether or not the game uses <see cref="Voice"/> components.

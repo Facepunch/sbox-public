@@ -19,6 +19,12 @@ public static partial class Inventory
 		public string Category { get { LoadProperties(); return field; } private set; }
 		public bool StoreHidden { get { LoadProperties(); return field; } private set; }
 		public string Asset { get { LoadProperties(); return field; } private set; }
+
+		/// <summary>
+		/// The Steam Workshop item with this item's files, or 0 if it has none
+		/// </summary>
+		public ulong WorkshopId { get { LoadProperties(); return field; } private set; }
+
 		public string Rarity { get { LoadProperties(); return field; } private set; }
 		public DateTime? SellStart { get { LoadProperties(); return field; } private set; }
 		public DateTime? SellEnd { get { LoadProperties(); return field; } private set; }
@@ -84,6 +90,7 @@ public static partial class Inventory
 			Category = props.GetValueOrDefault( "clothing_cat" );
 			StoreHidden = props.GetValueOrDefault( "store_hidden" ).ToBool();
 			Asset = props.GetValueOrDefault( "asset" );
+			WorkshopId = ulong.TryParse( props.GetValueOrDefault( "workshopid" ), out var workshopId ) ? workshopId : 0;
 			Rarity = props.GetValueOrDefault( "rarity" );
 			Marketable = props.GetValueOrDefault( "marketable" ).ToBool();
 			MarketHashName = props.GetValueOrDefault( "market_hash_name" ) is { Length: > 0 } hashName ? hashName : props.GetValueOrDefault( "name" );

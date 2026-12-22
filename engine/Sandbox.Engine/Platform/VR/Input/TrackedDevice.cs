@@ -3,29 +3,19 @@
 namespace Sandbox.VR;
 
 /// <summary>
-/// Describes a tracked VR device
+/// A tracked controller, held in one hand
 /// </summary>
 internal record TrackedDevice
 {
 	/// <summary>
 	/// This device's grip pose transform in absolute space (centered on palm/grip)
 	/// </summary>
-	public Transform Transform;
+	public Transform Transform = Transform.Zero;
 
 	/// <summary>
 	/// This device's aim pose transform in absolute space (pointing forward)
 	/// </summary>
-	public Transform AimTransform;
-
-	/// <summary>
-	/// Velocity in tracker space in inch/s
-	/// </summary>
-	public Vector3 Velocity;
-
-	/// <summary>
-	/// Angular velocity in degrees/s
-	/// </summary>
-	public Angles AngularVelocity;
+	public Transform AimTransform = Transform.Zero;
 
 	/// <summary>
 	/// Where is this device (left hand, right hand, left ankle, chest, etc.)?
@@ -35,64 +25,32 @@ internal record TrackedDevice
 	/// <summary>
 	/// What type of device is this (HMD, controller, tracker, etc.)?
 	/// </summary>
-	public TrackedDeviceType DeviceType;
+	public TrackedDeviceType DeviceType = TrackedDeviceType.Controller;
 
 	/// <summary>
-	/// The input source for this device
+	/// The hand holding this device
 	/// </summary>
-	internal InputSource InputSource;
+	internal InputSource Hand;
 
 	/// <summary>
-	/// Handle we should use internally for performance-sensitive calls
-	/// </summary>
-	internal ulong InputSourceHandle;
-
-	/// <summary>
-	/// Is this tracked device currently active (connected)?
+	/// Is this tracked device currently tracked? Its transforms hold still while it isn't
 	/// </summary>
 	internal bool IsActive;
 
-	/// <summary>
-	/// Index we can use when referring to poses retrieved through WaitGetPose and similar functions
-	/// </summary>
-	internal uint DeviceIndex;
-
-	public TrackedDevice( InputSource inputSource )
+	public TrackedDevice( InputSource hand )
 	{
-		InputSource = inputSource;
-
-		DeviceRole = VRSystem.GetTrackedDeviceRoleForInputSource( InputSource );
+		Hand = hand;
+		DeviceRole = hand == InputSource.LeftHand ? TrackedDeviceRole.LeftHand : TrackedDeviceRole.RightHand;
 	}
 
 	/// <summary>
-	/// Update this tracked device's position, velocity, etc.
+	/// Update this tracked device's transforms
 	/// </summary>
-	public virtual void Update()
+	public void Update()
 	{
-		var gripPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.GripPose, InputSource );
-		var aimPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.AimPose, InputSource );
-
-		Transform = gripPoseState.pose.GetTransform();
-		AimTransform = aimPoseState.pose.GetTransform();
-		IsActive = gripPoseState.isActive;
-
-		DeviceType = GetDeviceType();
-	}
-
-	private TrackedDeviceType GetDeviceType()
-	{
-		return InputSource switch
-		{
-			InputSource.Unknown => TrackedDeviceType.Invalid,
-			InputSource.Head => TrackedDeviceType.Hmd,
-			InputSource.LeftHand => TrackedDeviceType.Controller,
-			InputSource.RightHand => TrackedDeviceType.Controller,
-			_ => TrackedDeviceType.Invalid,
-		};
-	}
-
-	public TrackedObject GetTrackedObject()
-	{
-		return new TrackedObject( this );
+		var grip = VRSystem.LocatePose( Hand, VRActions.GripPose );
+		IsActive = grip.HasValue;
+		Transform = grip ?? Transform;
+		AimTransform = VRSystem.LocatePose( Hand, VRActions.AimPose ) ?? AimTransform;
 	}
 }

@@ -6,6 +6,7 @@
       "Title": "Concrete Painted C",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "concrete_painted_c",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/wall/concrete_painted_c.vmat"
       }
     },
     "HammerAutoPackageReferences": null

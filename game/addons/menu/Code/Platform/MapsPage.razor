@@ -83,8 +83,9 @@
                         @if ( item is Package local )
                         {
                             var id = local.WorkshopId.ToString();
-                            <MapTile class="@(IsSelected( id ) ? "selected" : "")" Title=@local.Title Thumb=@local.ThumbWide
-                                     OnSelect=@( () => Pick( id ) ) OnView=@( () => PlatformRoot.Instance?.ShowMap( id ) ) />
+                            var target = MenuUtility.MapTarget( local.WorkshopId );
+                            <MapTile class="@(IsSelected( target ) ? "selected" : "")" Title=@local.Title Thumb=@local.ThumbWide
+                                     OnSelect=@( () => Pick( target ) ) OnView=@( () => PlatformRoot.Instance?.ShowMap( id ) ) />
                         }
                         else if ( item is ResourceLoader scene )
                         {
@@ -116,8 +117,8 @@
     [Parameter] public string Selected { get; set; }
 
     /// <summary>
-    /// Given the map picked - one the game's loaded with (LaunchArguments.Map). Without it, it's one of the front's
-    /// pages, and goes back to the one that asked (FrontPages.PickMap).
+    /// Given the map picked - a mounted scene's path, or a Workshop item as workshop://{id}. Without it, it's one of the
+    /// front's pages, and goes back to the one that asked (FrontPages.PickMap).
     /// </summary>
     [Parameter] public Action<string> OnPicked { get; set; }
 
@@ -132,7 +133,9 @@
     /// <summary>
     /// Local map projects that are published, so they can be loaded by Workshop item ID.
     /// </summary>
-    readonly Package[] localMaps = MenuUtility.FindInstalledMaps().Where( x => x.WorkshopId != 0 ).ToArray();
+    Package[] localMaps = InstalledMaps();
+
+    static Package[] InstalledMaps() => MenuUtility.FindInstalledMaps().Where( x => x.WorkshopId != 0 ).ToArray();
 
     RenderFragment SourceTab( string key, string title, string icon ) =>
         @<div @key=@key class="tab @(source == key ? "on" : "")" tooltip=@title onclick=@( () => Show( key ) )>
@@ -247,7 +250,7 @@
     /// </summary>
     void ShowSelected()
     {
-        if ( localMaps.Any( map => IsSelected( map.WorkshopId.ToString() ) ) )
+        if ( localMaps.Any( map => IsSelected( MenuUtility.MapTarget( map.WorkshopId ) ) ) )
             Show( Subscribed );
         else if ( MountUtility.TryParse( Selected, out string ident ) && MountDirectory.Get( ident ) is { IsMounted: true } )
             Show( ident );
@@ -257,7 +260,9 @@
 
     void Show( string key )
     {
-        if ( source == key ) return;
+        // What's subscribed to changes while this is up - on the Workshop's side of it, or in Steam - so it's asked
+        // again each time it's shown or picked
+        if ( source == key && key != Subscribed ) return;
 
         source = key;
         Find();
@@ -284,6 +289,7 @@
             TagsRequired = { "map" }
         } : null;
         page = null;
+        if ( source == Subscribed ) localMaps = InstalledMaps();
         found = source == Subscribed
             ? [.. localMaps.Where( map => map.Title.Contains( search, StringComparison.OrdinalIgnoreCase ) )]
             : [];

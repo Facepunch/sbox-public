@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Concrete Floor Tile Blend 02",
       "Type": "material",
@@ -16,7 +16,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/floor/floor_tile_blend_02.vmat",
         "Summary": "",
         "Description": "",
         "Public": true,

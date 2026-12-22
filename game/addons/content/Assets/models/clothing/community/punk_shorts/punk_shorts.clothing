@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Punk Shorts",
+  "Subtitle": null,
+  "Category": "Shorts",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/punk_shorts/punk_shorts_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/punk_shorts/punk_shorts_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 299908,
+  "Icon": {
+    "Path": "models/clothing/community/punk_shorts/punk_shorts.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "669.4006,0.6599998,1.140001"
+  },
+  "__references": [],
+  "__version": 0
+}

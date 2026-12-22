@@ -125,6 +125,16 @@ public sealed class VehicleSteeringParams
 	/// Inches per second squared, pushing the nose and tail apart while power sliding.
 	/// </summary>
 	[Property] public float PowerSlideAccel { get; set; } = 250f;
+
+	/// <summary>
+	/// Inches per second squared, swinging the tail round while steering in a burnout (throttle on the handbrake).
+	/// </summary>
+	[Property] public float BurnoutSpinAccel { get; set; } = 300f;
+
+	/// <summary>
+	/// Degrees per second the car turns at in a burnout, on full lock.
+	/// </summary>
+	[Property] public float BurnoutSpinRate { get; set; } = 90f;
 }
 
 public sealed class VehicleAxleParams

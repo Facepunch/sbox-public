@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Crea nel mondo",
     "spawner.duplication": "Duplicazione",
     "save.loading": "Caricamento del salvataggio...",
-    "signal.link": "Collega",
-    "signal.cancel_link": "Annulla collegamento",
     "signal.linked": "{source}: {output} collegato a {target}: {input}",
     "signal.unlinked": "{source}: {output} scollegato da {target}: {input}",
     "server.limit.props": "Numero massimo di oggetti per giocatore",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Obiettivo e movimento",
     "effects.group.detail_texture": "Dettagli e texture",
     "effects.group.art_styles": "Stili artistici",
-    "effects.group.effects": "Effetti",
-    "freecam.title": "Telecamera libera",
-    "freecam.timescale": "Scala temporale",
-    "freecam.smoothing": "Fluidità della telecamera",
-    "freecam.depth_of_field": "Profondità di campo",
-    "freecam.blur": "Intensità della sfocatura",
-    "freecam.focal_distance": "Distanza di messa a fuoco",
-    "freecam.focal_range": "Intervallo di messa a fuoco"
+    "effects.group.effects": "Effetti"
 }

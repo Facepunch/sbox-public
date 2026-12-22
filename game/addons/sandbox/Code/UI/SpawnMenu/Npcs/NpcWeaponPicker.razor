@@ -5,26 +5,37 @@
 
 <root>
     <UIHintLabel class="label" Text="#spawnmenu.npc.weapon" Hint="#spawnmenu.npc.weapon_hint"></UIHintLabel>
-    <UIDropdown @ref=Dropdown Items=@SelectedItems Value=@GamePreferences.NpcWeapon OpenPicker=@OpenPicker></UIDropdown>
+    <DropDown class="menu-control" Options=@SelectedItems Value=@GamePreferences.NpcWeapon BuildOptions=@AllOptions ValueChanged=@PickWeapon></DropDown>
 </root>
 
 @code
 {
-    UIDropdown Dropdown;
-
     // Displaying the current selection must not enumerate every installed game's weapons.
-    List<UIDropdown.Item> SelectedItems => [new( string.IsNullOrEmpty( GamePreferences.NpcWeapon )
+    List<Option> SelectedItems => [new( string.IsNullOrEmpty( GamePreferences.NpcWeapon )
         ? "#spawnmenu.npc.weapon_default"
         : ResourceLibrary.GetAll<ScriptedEntity>().FirstOrDefault( x => x.Prefab?.ResourcePath == GamePreferences.NpcWeapon )?.Title
             ?? MountedPrefabs.Title( GamePreferences.NpcWeapon ), GamePreferences.NpcWeapon )];
 
-    void OpenPicker() => _ = new UIDropdownList( Dropdown, Items, GamePreferences.NpcWeapon, true,
-        picked => ConsoleSystem.SetValue( "sandbox.npc.weapon", picked.Value as string ?? "" ) );
+    List<Option> AllOptions()
+    {
+        var items = Items;
+        var current = GamePreferences.NpcWeapon;
 
-    List<UIDropdown.Item> Items => NpcWeapons.LoadPickableWeapons()
+        // Keep the saved weapon visible when its game is unmounted or its entity is filtered out.
+        if ( !string.IsNullOrEmpty( current ) && !items.Any( x => Equals( x.Value, current ) ) )
+        {
+            items.Insert( 0, SelectedItems[0] );
+        }
+
+        return items;
+    }
+
+    void PickWeapon( string value ) => ConsoleSystem.SetValue( "sandbox.npc.weapon", value ?? "" );
+
+    List<Option> Items => NpcWeapons.LoadPickableWeapons()
         .OrderBy( weapon => LocalizedText.Resolve( weapon.Title ), StringComparer.CurrentCultureIgnoreCase )
-        .Select( weapon => new UIDropdown.Item( weapon.Title, weapon.PrefabPath ) )
-        .Prepend( new UIDropdown.Item( "#spawnmenu.npc.weapon_default", "" ) )
+        .Select( weapon => new Option( weapon.Title, weapon.PrefabPath ) )
+        .Prepend( new Option( "#spawnmenu.npc.weapon_default", "" ) )
         .ToList();
 
     protected override int BuildHash() => HashCode.Combine( GamePreferences.NpcWeapon, ServerSettings.ShowDeveloperEntities );

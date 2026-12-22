@@ -29,6 +29,7 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 
 
 	Splitter Splitter;
+	float? _previewHeight;
 	AssetPreview AssetPreview;
 	Widget Preview;
 	Option SaveOption;
@@ -82,6 +83,16 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 				ToolBar.AddOption( new Option( "Full Recompile", "restart_alt", () => Asset.Compile( true ) ) );
 			}
 
+			if ( !so.IsMultipleTargets )
+			{
+				var references = Asset.GetReferences( false ).Count();
+				var dependants = Asset.GetDependants( false ).Count();
+				ToolBar.AddOption( new Option( $"References ({references}) and Used By ({dependants})", "link", () => AssetReferencesWindow.Open( Asset, this ) ) );
+
+				if ( !Asset.IsProcedural && AssetPublishMenu.Create( Asset ) is { } publishing )
+					ToolBar.AddOption( publishing );
+			}
+
 			{
 				SaveOption = new Option( "Save", "save", () => OnSave?.Invoke() );
 				SaveOption.ShortcutName = "editor.save";
@@ -95,11 +106,6 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 			Scroller.Canvas.Layout = Layout.Column();
 			mainWidget.Layout.Add( Scroller );
 
-			if ( !so.IsMultipleTargets && !Asset.IsProcedural )
-			{
-				CreatePublishUI( Asset, Scroller.Canvas );
-			}
-
 			RebuildUI();
 
 			Scroller.Canvas.Layout.AddStretchCell();
@@ -107,33 +113,46 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 			Splitter.AddWidget( mainWidget );
 		}
 
-		var bottomTabs = new TabWidget( Splitter );
-		bottomTabs.MinimumSize = 200;
-
-		PreviewContainer = new Widget( this );
+		// The preview fills the bottom; its settings sit over it. References and Used By are in a window from the toolbar
+		PreviewContainer = new Widget( Splitter );
+		PreviewContainer.MinimumSize = 200;
 		PreviewContainer.Layout = Layout.Column();
 		BuildPreviewWidget();
 
-		bottomTabs.AddPage( "Preview", "visibility", PreviewContainer );
-
-		Splitter.AddWidget( bottomTabs );
-
-		{
-			var count = Asset.GetReferences( false ).Count();
-			bottomTabs.AddPage( "References", "attach_file", new AssetReferencesWidget( Asset, bottomTabs ), count );
-		}
-
-		{
-			var count = Asset.GetDependants( false ).Count();
-			bottomTabs.AddPage( "Used by", "link", new AssetDependancyWidget( Asset, bottomTabs ), count );
-		}
-
-		bottomTabs.StateCookie = "AssetInspector.Tab";
+		Splitter.AddWidget( PreviewContainer );
 
 		Splitter.SetStretch( 0, 9 );
 		Splitter.SetStretch( 1, 1 );
+		if ( _previewHeight is { } height ) SetPreviewHeight( height );
 
 		Enabled = true;
+	}
+
+	/// <summary>
+	/// Add <paramref name="option"/> to the toolbar under the asset's name, for an inspector with actions of its own. It goes
+	/// when the inspector is made again.
+	/// </summary>
+	public Option AddToolbarOption( Option option )
+	{
+		_editorOptions.Add( option );
+		return ToolBar.AddOption( option );
+	}
+
+	readonly List<Option> _editorOptions = new();
+
+	/// <summary>
+	/// Start the preview under the inspector <paramref name="height"/> tall and leave it that tall as the inspector grows,
+	/// for an inspector whose editing wants the height (a material's sheet). The splitter above it moves it from there.
+	/// </summary>
+	public void SetPreviewHeight( float height )
+	{
+		_previewHeight = height;
+		if ( PreviewContainer is null ) return;
+		PreviewContainer.MinimumHeight = Math.Min( 120, height );
+
+		// Without a stretch it keeps its size as the inspector grows; the sheet above takes the rest
+		Splitter.SetStretch( 1, 0 );
+		Splitter.SetSizes( 1000, (int)height );
 	}
 
 	void RebuildUI()
@@ -222,11 +241,6 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 		}
 	}
 
-	private void CreatePublishUI( Asset target, Widget canvas )
-	{
-		canvas.Layout.Add( new AssetPublishWidget( canvas, target ) );
-	}
-
 	protected override bool OnInspectorClose( object newObj = null )
 		=> ConfirmClose( () => EditorUtility.InspectorObject = newObj );
 
@@ -253,7 +267,10 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 				{
 					OnSave?.Invoke();
 					if ( Asset.HasUnsavedChanges )
+					{
+						popup.MessageLabel.Text = MaterialSession.Find( Asset )?.Error ?? "The asset could not be saved. Cancel to resolve the error in the inspector.";
 						return;
+					}
 				}
 				else
 					SaveAsset( Asset, gameResource );
@@ -267,7 +284,14 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 			Clicked = () =>
 			{
 				if ( generic )
+				{
 					OnReset?.Invoke();
+					if ( Asset.HasUnsavedChanges )
+					{
+						popup.MessageLabel.Text = MaterialSession.Find( Asset )?.Error ?? "The asset could not be reloaded. Cancel to resolve the error in the inspector.";
+						return;
+					}
+				}
 				else
 					ResetAsset( Asset, gameResource );
 				popup.Destroy();
@@ -302,6 +326,9 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 	private void CreateContentUI( Asset target, AssetPreview preview )
 	{
 		CreateContentLayout();
+
+		foreach ( var option in _editorOptions ) option.Destroy();
+		_editorOptions.Clear();
 
 		_assetInspectors.Clear();
 		saveAction = null;
@@ -721,6 +748,37 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 		public bool RebuildOnHotload() => false;
 	}
 
+}
+
+/// <summary>An asset's references and what uses it, in a window of their own: the inspector's toolbar opens it.</summary>
+file sealed class AssetReferencesWindow : Dialog
+{
+	public static void Open( Asset asset, Widget parent )
+	{
+		var window = new AssetReferencesWindow( asset, parent );
+		window.Show();
+	}
+
+	AssetReferencesWindow( Asset asset, Widget parent ) : base( parent, false )
+	{
+		Window.Title = $"{asset.Name}: References and Used By";
+		Window.Size = new Vector2( 640, 420 );
+
+		Layout = Layout.Row();
+		Layout.Margin = 8;
+		Layout.Spacing = 8;
+
+		Column( "References", asset.GetReferences( false ).Count() + asset.GetUnrecognizedReferencePaths().Count(), new AssetReferencesWidget( asset, this ) );
+		Column( "Used By", asset.GetDependants( false ).Count(), new AssetDependancyWidget( asset, this ) );
+	}
+
+	void Column( string title, int count, Widget list )
+	{
+		var column = Layout.AddColumn( 1 );
+		column.Spacing = 4;
+		column.Add( new Label( $"{title} ({count})" ) );
+		column.Add( list, 1 );
+	}
 }
 
 file class AssetDependancyWidget : Widget

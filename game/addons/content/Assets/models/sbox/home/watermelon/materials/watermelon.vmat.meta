@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/home/watermelon/materials/watermelon.vmat"
       }
     },
     "HammerAutoPackageReferences": null

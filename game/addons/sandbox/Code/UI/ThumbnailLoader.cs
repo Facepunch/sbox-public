@@ -32,7 +32,14 @@ public static class ThumbnailLoader
 	/// </summary>
 	const int StaleFrames = 3;
 
-	static readonly Dictionary<string, Texture> Loaded = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>
+	/// Loaded thumbnails stay while a panel is actively displaying one or it's among the x KeptRecently.
+	/// </summary>
+	const int KeptRecent = 256;
+
+	static readonly Dictionary<string, WeakReference<Texture>> Loaded = new( StringComparer.OrdinalIgnoreCase );
+	static readonly LinkedList<(string Path, Texture Texture)> Recent = new();
+	static readonly Dictionary<string, LinkedListNode<(string Path, Texture Texture)>> RecentNodes = new( StringComparer.OrdinalIgnoreCase );
 	static readonly HashSet<string> Failed = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
@@ -55,7 +62,19 @@ public static class ThumbnailLoader
 		texture = null;
 		if ( string.IsNullOrWhiteSpace( path ) ) return State.Failed;
 
-		if ( Loaded.TryGetValue( path, out texture ) ) return State.Ready;
+		if ( Loaded.TryGetValue( path, out var loaded ) )
+		{
+			if ( loaded.TryGetTarget( out texture ) && texture.IsValid() )
+			{
+				Touch( path, texture );
+				return State.Ready;
+			}
+
+			// Collected once nothing showed it: loaded again (from the thumbnail cache on disk)
+			texture = null;
+			Loaded.Remove( path );
+		}
+
 		if ( Failed.Contains( path ) ) return State.Failed;
 
 		if ( want && !InFlight.Contains( path ) )
@@ -90,6 +109,8 @@ public static class ThumbnailLoader
 	public static void Clear()
 	{
 		Loaded.Clear();
+		Recent.Clear();
+		RecentNodes.Clear();
 		Failed.Clear();
 		Queue.Clear();
 		Wanted.Clear();
@@ -131,12 +152,14 @@ public static class ThumbnailLoader
 		try
 		{
 			if ( path.StartsWith( "thumb:", StringComparison.OrdinalIgnoreCase ) && path.EndsWith( ".sent", StringComparison.OrdinalIgnoreCase )
-				&& ResourceLibrary.Get<ScriptedEntity>( path[6..] )?.RequiredMount is { Length: > 0 } mount )
+				&& ResourceLibrary.Get<ScriptedEntity>( path[6..] ) is { RequiredMount.Length: > 0 } entity )
 			{
-				await Sandbox.Mounting.Directory.Mount( mount );
+				texture = await entity.LoadMountedIconAsync();
 			}
-
-			texture = await Texture.LoadAsync( path );
+			else
+			{
+				texture = await Texture.LoadAsync( path );
+			}
 		}
 		catch ( Exception e )
 		{
@@ -146,9 +169,34 @@ public static class ThumbnailLoader
 		InFlight.Remove( path );
 
 		if ( texture.IsValid() )
-			Loaded[path] = texture;
+		{
+			Loaded[path] = new WeakReference<Texture>( texture );
+			Touch( path, texture );
+		}
 		else
 			Failed.Add( path );
+	}
+
+	/// <summary>
+	/// Keep <paramref name="texture"/> among the most recently used, letting the oldest beyond <see cref="KeptRecent"/> go.
+	/// </summary>
+	static void Touch( string path, Texture texture )
+	{
+		// Held here strongly, so a path still listed has the same texture: move its node rather than allocate another
+		if ( RecentNodes.TryGetValue( path, out var node ) )
+		{
+			Recent.Remove( node );
+			Recent.AddFirst( node );
+			return;
+		}
+
+		RecentNodes[path] = Recent.AddFirst( (path, texture) );
+
+		while ( Recent.Count > KeptRecent )
+		{
+			RecentNodes.Remove( Recent.Last.Value.Path );
+			Recent.RemoveLast();
+		}
 	}
 
 }

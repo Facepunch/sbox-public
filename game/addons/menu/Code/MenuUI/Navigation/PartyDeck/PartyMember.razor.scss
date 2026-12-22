@@ -56,6 +56,28 @@ PartyMember
 		transform: rotate( 18deg );
 	}
 
+	// Muted - a red chip on the bottom-left corner, the status badge's opposite, edged the same way
+	> .muted-badge
+	{
+		pointer-events: none;
+		position: absolute;
+		bottom: -2px;
+		left: -2px;
+		width: 18px;
+		height: 18px;
+		align-items: center;
+		justify-content: center;
+		border-radius: 9px;
+		border: 2px solid #11141d;
+		background-color: $platform-danger;
+
+		icon
+		{
+			font-size: 11px;
+			color: #ffffff;
+		}
+	}
+
 	// Still downloading - a bit faded, so who's holding things up stands out
 	&.busy Avatar .avatar
 	{

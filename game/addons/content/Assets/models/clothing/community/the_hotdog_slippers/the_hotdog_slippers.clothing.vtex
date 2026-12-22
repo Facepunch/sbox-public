@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/the_hotdog_slippers/the_hotdog_slippers.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

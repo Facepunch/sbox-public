@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -57,8 +58,8 @@ public static partial class Http
 	/// <remarks>
 	/// The task completes once the response headers have been read, so the body can be consumed
 	/// incrementally. The returned stream owns the response - dispose it or the connection stays open.
-	/// <see cref="HttpClient.Timeout"/> does not bound the body read, so pass a
-	/// <paramref name="cancellationToken"/> to bound how long you are willing to read for.
+	/// The request timeout and token apply until the headers arrive. Pass a cancellation token to
+	/// each asynchronous read or copy to bound how long you are willing to read for.
 	/// </remarks>
 	/// <exception cref="HttpRequestException">The request responded with a non-2xx HTTP status code.</exception>
 	/// <exception cref="InvalidOperationException">The request was not allowed, either an unallowed URI or header.</exception>
@@ -71,20 +72,19 @@ public static partial class Http
 
 		using var request = CreateRequest( new HttpMethod( method ), requestUri, headers );
 		request.Content = content;
+		return await OpenResponseStreamAsync( Client, request, cancellationToken );
+	}
 
-		// Not RequestAsync: that sends with the default HttpCompletionOption.ResponseContentRead, so the
-		// whole body is downloaded before the task resolves and a response that never ends never resolves.
-		// Validation is unaffected - SboxHttpHandler runs Http.IsAllowedAsync before every send, redirects
-		// included, all before the headers come back.
-		var response = await Client.SendAsync( request, HttpCompletionOption.ResponseHeadersRead, cancellationToken );
+	internal static async Task<System.IO.Stream> OpenResponseStreamAsync( HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken )
+	{
+		// Continuous feeds may never reach the end of the body.
+		var response = await client.SendAsync( request, HttpCompletionOption.ResponseHeadersRead, cancellationToken );
 
 		try
 		{
 			response.EnsureSuccessStatusCode();
 			var stream = await response.Content.ReadAsStreamAsync( cancellationToken );
 
-			// The response owns the connection the stream reads from, so it has to outlive this method.
-			// (The old code disposed it here and only got away with it because the body was buffered.)
 			return new ResponseStream( stream, response );
 		}
 		catch
@@ -95,13 +95,15 @@ public static partial class Http
 	}
 
 	/// <summary>
-	/// A response body stream that disposes its <see cref="HttpResponseMessage"/> with itself, so disposing
-	/// the stream releases the connection. Everything else delegates.
+	/// Owns the response and prevents concurrent reads or disposal from racing the decoder.
 	/// </summary>
 	private sealed class ResponseStream : System.IO.Stream
 	{
 		private readonly System.IO.Stream inner;
 		private readonly HttpResponseMessage response;
+		private readonly CancellationTokenSource stop = new();
+		private const int Idle = 0, Reading = 1, ReadingAsync = 2, Disposed = 3;
+		private int state;
 
 		public ResponseStream( System.IO.Stream inner, HttpResponseMessage response )
 		{
@@ -109,27 +111,59 @@ public static partial class Http
 			this.response = response;
 		}
 
-		public override bool CanRead => inner.CanRead;
+		public override bool CanRead => Volatile.Read( ref state ) != Disposed && inner.CanRead;
 		public override bool CanSeek => false;
 		public override bool CanWrite => false;
 		public override long Length => throw new NotSupportedException();
 		public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
-		public override int Read( byte[] buffer, int offset, int count ) => inner.Read( buffer, offset, count );
-		public override int Read( Span<byte> buffer ) => inner.Read( buffer );
-		public override int ReadByte() => inner.ReadByte();
+		private void EnterRead( int operation )
+		{
+			var previous = Interlocked.CompareExchange( ref state, operation, Idle );
+			ObjectDisposedException.ThrowIf( previous == Disposed, this );
+			if ( previous != Idle ) throw new InvalidOperationException( "A response read is already in progress." );
+		}
+
+		private void ExitRead( int operation )
+		{
+			if ( Interlocked.CompareExchange( ref state, Idle, operation ) == Disposed )
+				response.Dispose();
+		}
+
+		private bool IsDecoderError( Exception e ) =>
+			response.Content is SboxHttpHandler.DecodedContent && SboxHttpHandler.DecodedContent.IsDecoderError( e );
+
+		public override int Read( byte[] buffer, int offset, int count ) => Read( buffer.AsSpan( offset, count ) );
+
+		public override int Read( Span<byte> buffer )
+		{
+			EnterRead( Reading );
+			try { return inner.Read( buffer ); }
+			catch ( Exception e ) when ( IsDecoderError( e ) ) { throw new IOException( "Invalid compressed HTTP response.", e ); }
+			finally { ExitRead( Reading ); }
+		}
 
 		public override Task<int> ReadAsync( byte[] buffer, int offset, int count, CancellationToken cancellationToken )
-			=> inner.ReadAsync( buffer, offset, count, cancellationToken );
-		public override ValueTask<int> ReadAsync( Memory<byte> buffer, CancellationToken cancellationToken = default )
-			=> inner.ReadAsync( buffer, cancellationToken );
+			=> ReadAsync( buffer.AsMemory( offset, count ), cancellationToken ).AsTask();
 
-		public override void CopyTo( System.IO.Stream destination, int bufferSize ) => inner.CopyTo( destination, bufferSize );
-		public override Task CopyToAsync( System.IO.Stream destination, int bufferSize, CancellationToken cancellationToken )
-			=> inner.CopyToAsync( destination, bufferSize, cancellationToken );
+		public override async ValueTask<int> ReadAsync( Memory<byte> buffer, CancellationToken cancellationToken = default )
+		{
+			EnterRead( ReadingAsync );
+			try
+			{
+				var token = stop.Token;
+				using var linked = cancellationToken.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource( cancellationToken, token ) : null;
+				return await inner.ReadAsync( buffer, linked?.Token ?? token ).ConfigureAwait( false );
+			}
+			catch ( OperationCanceledException ) when ( !cancellationToken.IsCancellationRequested && stop.IsCancellationRequested )
+			{
+				throw new ObjectDisposedException( nameof( ResponseStream ) );
+			}
+			catch ( Exception e ) when ( IsDecoderError( e ) ) { throw new IOException( "Invalid compressed HTTP response.", e ); }
+			finally { ExitRead( ReadingAsync ); }
+		}
 
-		public override void Flush() => inner.Flush();
-		public override Task FlushAsync( CancellationToken cancellationToken ) => inner.FlushAsync( cancellationToken );
+		public override void Flush() { }
 
 		public override long Seek( long offset, System.IO.SeekOrigin origin ) => throw new NotSupportedException();
 		public override void SetLength( long value ) => throw new NotSupportedException();
@@ -139,18 +173,17 @@ public static partial class Http
 		{
 			if ( disposing )
 			{
-				inner.Dispose();
-				response.Dispose();
+				// Don't start draining the connection underneath a pending async read. Cancel it
+				// first and let ExitRead release the response when the decoder is idle.
+				var previous = Interlocked.Exchange( ref state, Disposed );
+				if ( previous == Disposed ) return;
+				if ( previous == ReadingAsync ) stop.Cancel();
+				else if ( previous == Reading && response.Content is SboxHttpHandler.DecodedContent decoded ) decoded.Abort();
+				else response.Dispose();
+				stop.Dispose();
 			}
 
 			base.Dispose( disposing );
-		}
-
-		public override async ValueTask DisposeAsync()
-		{
-			await inner.DisposeAsync();
-			response.Dispose();
-			GC.SuppressFinalize( this );
 		}
 	}
 

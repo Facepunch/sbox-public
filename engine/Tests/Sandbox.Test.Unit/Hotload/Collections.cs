@@ -1,3 +1,10 @@
+using Sandbox.Upgraders;
+using System;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+
 namespace HotloadTests;
 
 /// <summary>
@@ -6,6 +13,42 @@ namespace HotloadTests;
 [TestClass]
 public class CollectionTest : HotloadFixtureTestBase
 {
+	[TestMethod]
+	public async Task DictionaryPreservesSharedKeysValuesAndCycles()
+	{
+		await HotloadFixtureAsync(
+			"""
+			using System.Collections.Generic;
+
+			public class Item
+			{
+				public int Value;
+			+	public string Added = "new";
+			}
+
+			public class DictionaryAliases : IHotloadTestFixture
+			{
+				public Item Shared;
+				public Dictionary<object, object> Dictionary;
+
+				void IHotloadTestFixture.Test()
+				{
+			-		Shared = new Item { Value = 42 };
+			-		Dictionary = new();
+			-		Dictionary.Add( Shared, Shared );
+			-		Dictionary.Add( "self", Dictionary );
+			-		Dictionary.Add( "null", null );
+					Assert.AreEqual( 3, Dictionary.Count );
+					Assert.AreSame( Shared, Dictionary[Shared] );
+					Assert.AreSame( Dictionary, Dictionary["self"] );
+					Assert.IsNull( Dictionary["null"] );
+					Assert.AreEqual( 42, Shared.Value );
+			+		Assert.AreEqual( "new", Shared.Added );
+				}
+			}
+			""" );
+	}
+
 	[TestMethod]
 	public async Task HashSetOfStructs()
 	{
@@ -251,6 +294,51 @@ public class CollectionTest : HotloadFixtureTestBase
 
 		Assert.AreEqual( 1, result.TypeTimings["BlockCopyableStruct[]"].Instances );
 		Assert.IsFalse( result.TypeTimings.ContainsKey( "BlockCopyableStruct" ) );
+	}
+
+	[TestMethod, DoNotParallelize]
+	public void BlockCopyArrayReleasesOldAssembly()
+	{
+		var upgrader = new ArrayUpgrader();
+		var (oldContext, upgraded) = CopyBetweenCollectibleAssemblies( upgrader );
+
+		for ( var i = 0; oldContext.IsAlive && i < 12; i++ )
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.IsFalse( oldContext.IsAlive, "The upgraded array kept the old assembly loaded." );
+		GC.KeepAlive( upgraded );
+		GC.KeepAlive( upgrader );
+	}
+
+	// Keep the old types and array off the stack during collection.
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	static (WeakReference OldContext, Array Upgraded) CopyBetweenCollectibleAssemblies( ArrayUpgrader upgrader )
+	{
+		// Loading another copy of Sandbox.System would make WatchAssembly's lookup by name ambiguous.
+		static Type CreateStruct( AssemblyLoadContext context )
+		{
+			using var scope = context.EnterContextualReflection();
+			var assembly = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "BlockCopyGame" ), AssemblyBuilderAccess.Run );
+			var type = assembly.DefineDynamicModule( "Game" ).DefineType( "Item", TypeAttributes.Sealed | TypeAttributes.SequentialLayout, typeof( ValueType ) );
+			type.DefineField( "Value", typeof( int ), FieldAttributes.Public );
+			return type.CreateType();
+		}
+
+		var oldContext = new AssemblyLoadContext( "old", isCollectible: true );
+		var newContext = new AssemblyLoadContext( "new", isCollectible: true );
+		var oldType = CreateStruct( oldContext );
+		var newType = CreateStruct( newContext );
+		var upgraded = Array.CreateInstance( newType, 1 );
+
+		upgrader.BlockCopyStructArray( Array.CreateInstance( oldType, 1 ), upgraded, oldType, newType, 1 );
+		((Hotload.IInstanceUpgrader)upgrader).ClearCache();
+
+		oldContext.Unload();
+		newContext.Unload();
+		return (new WeakReference( oldContext ), upgraded);
 	}
 
 	/// <summary>

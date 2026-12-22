@@ -7,7 +7,12 @@ namespace Sandbox;
 /// <param name="Strengths">How much of each of those lights reaches the luxel, square rooted.</param>
 /// <param name="Irradiance">Indirect light at each luxel.</param>
 /// <param name="Direction">Where that light comes from in the surface's tangent space, how much of it is ambient, and baked occlusion.</param>
-public sealed record LightmapTextures( Texture Indices, Texture Strengths, Texture Irradiance, Texture Direction );
+public sealed record LightmapTextures( Texture Indices, Texture Strengths, Texture Irradiance, Texture Direction )
+{
+	/// <summary>Scale from the mesh's coordinates to normalized UVs. Omit for coordinates in luxels.</summary>
+	[System.Text.Json.Serialization.JsonIgnore( Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull )]
+	public Vector2? UvScale { get; init; }
+}
 
 public partial class SceneObject
 {

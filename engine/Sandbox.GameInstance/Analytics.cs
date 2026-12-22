@@ -27,8 +27,11 @@ internal static class Analytics
 		// has reached gameplay; failed downloads must never open an activity session.
 		var ready = IGameInstance.Current is { IsLoading: false }
 			&& (!Networking.IsActive || Networking.IsHost || Connection.Local?.State == Connection.ChannelState.Connected);
-		var nextGame = ready ? Application.GameIdent : null;
+		var nextGame = ready && !Game.IsOnMenu ? Application.GameIdent : null;
 		var gameChanged = gameIdent != nextGame;
+		if ( gameChanged ) Api.Activity.GameplayChanged( nextGame );
+		Api.Activity.CheckPlaytime();
+
 		var nextMap = Application.Map?.Text ?? "";
 		var mapChanged = mapIdent != nextMap;
 		gameIdent = nextGame;
@@ -80,6 +83,8 @@ internal static class Analytics
 	internal static void GameClosed()
 	{
 		if ( Application.IsHeadless || Application.IsEditor || Application.IsDedicatedServer ) return;
+		Api.Activity.GameplayChanged( null );
+		Api.Activity.CheckPlaytime();
 		gameIdent = null;
 		timeUntilThink = 0;
 		Api.Activity.QueueUpdate( null, null, null, null );

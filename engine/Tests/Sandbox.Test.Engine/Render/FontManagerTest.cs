@@ -133,6 +133,27 @@ public class FontManagerTest
 		return fs;
 	}
 
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void HostControlsFontLifetime( bool isMenu )
+	{
+		var fonts = new FontManager();
+		var fs = FolderWithOnly( "Roboto-Regular.ttf" );
+		try
+		{
+			fonts.LoadAll( fs, isMenu );
+			Assert.IsTrue( fonts.FontFamilies.Any() );
+			fonts.Clear( false );
+			Assert.AreEqual( isMenu, fonts.FontFamilies.Any() );
+		}
+		finally
+		{
+			fonts.Clear( true );
+			fs.Dispose();
+		}
+	}
+
 	/// <summary>
 	/// A font that disappears before the watcher opens it must not prevent a later font in the batch from loading.
 	/// </summary>

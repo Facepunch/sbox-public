@@ -22,7 +22,7 @@ public class GameAppSystem : AppSystem
 
 		base.Init();
 
-		CreateGame();
+		CreateGame( deferPreJit: true );
 		CreateMenu();
 
 		var createInfo = new AppSystemCreateInfo()

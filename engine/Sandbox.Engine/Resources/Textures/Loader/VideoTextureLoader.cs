@@ -106,7 +106,9 @@ internal static class VideoTextureLoader
 			// Nothing has presented this for a few frames. Left running it decodes and throws away
 			// every frame forever - the clock keeps advancing past them, so they always read as
 			// late and the queue never fills to block the decoder. Pausing freezes the clock.
-			if ( player.LastPresented > 2 )
+			// The startup splash doesn't draw the menu. Let its requested videos produce their first
+			// texture before pausing, so preloading can finish without waiting for the reveal.
+			if ( player.LastPresented > 2 && (!Engine.StartupReadiness.IsCovering || texture.IsLoaded) )
 			{
 				player.Pause();
 				continue;

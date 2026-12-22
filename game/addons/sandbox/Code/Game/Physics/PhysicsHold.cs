@@ -1,61 +1,53 @@
 using Sandbox.Physics;
 
 /// <summary>
-/// Moves a rigidbody towards a target transform through a control joint, the way the physgun holds things.
-/// Only the instance that simulates the body can move it, so run this there
+/// Moves a held rigidbody with a control joint on the instance simulating it.
 /// </summary>
 public sealed class PhysicsHold
 {
 	const float MaxLinearAcceleration = 700000.0f;
 
 	Sandbox.Physics.ControlJoint _joint;
-	PhysicsBody _body;
-	Vector3 _massCenterOffset;
+	PhysicsBody _anchor;
 
 	/// <summary>
 	/// True while there's a joint holding a body.
 	/// </summary>
 	public bool IsHolding => _joint is not null;
 
-	/// <summary>
-	/// Starts holding <paramref name="body"/> by <paramref name="grabPoint"/>, in world space. Does nothing if we're already holding.
-	/// Lower <paramref name="damping"/> follows the target more tightly, 1 is critically damped.
-	/// </summary>
-	public void Hold( Rigidbody body, Vector3 grabPoint, float damping = 4.0f )
+	public void Hold( PhysicsBody body )
 	{
 		if ( IsHolding ) return;
 
-		var physicsBody = body.PhysicsBody;
-		_body ??= new PhysicsBody( physicsBody.World ) { BodyType = PhysicsBodyType.Keyframed, AutoSleep = false };
+		_anchor = new PhysicsBody( body.World )
+		{
+			BodyType = PhysicsBodyType.Keyframed,
+			AutoSleep = false,
+			Transform = body.Transform.WithPosition( body.MassCenter )
+		};
 
-		var bodyTransform = body.WorldTransform.WithScale( 1.0f );
-		_massCenterOffset = physicsBody.LocalMassCenter - bodyTransform.PointToLocal( grabPoint );
+		var mass = body.Mass;
+		var inertia = body.Inertia;
+		var maxInertia = MathF.Max( inertia.x, MathF.Max( inertia.y, inertia.z ) );
+		var maxTorque = MaxLinearAcceleration * MathF.Sqrt( mass * maxInertia );
 
-		var point1 = new PhysicsPoint( _body );
-		var point2 = new PhysicsPoint( physicsBody, physicsBody.LocalMassCenter );
-		var maxForce = physicsBody.Mass * MaxLinearAcceleration;
-
-		var inertia = physicsBody.Inertia;
-		var maxTorque = MaxLinearAcceleration * MathF.Sqrt( physicsBody.Mass * MathF.Max( inertia.x, MathF.Max( inertia.y, inertia.z ) ) );
-
-		_joint = PhysicsJoint.CreateControl( point1, point2 );
-		_joint.LinearSpring = new PhysicsSpring( 32, damping, maxForce );
-		_joint.AngularSpring = new PhysicsSpring( 64, damping, maxTorque );
+		_joint = PhysicsJoint.CreateControl( new PhysicsPoint( _anchor ), new PhysicsPoint( body, body.LocalMassCenter ) );
+		_joint.LinearSpring = new PhysicsSpring( 32, 1, mass * MaxLinearAcceleration );
+		_joint.AngularSpring = new PhysicsSpring( 64, 1, maxTorque );
 	}
 
-	public void Move( Transform target )
-	{
-		if ( _body is null ) return;
-		_body.Transform = target.WithPosition( target.PointToWorld( _massCenterOffset ) );
-	}
+	public void Move( Transform target ) => _anchor?.Move( target, Time.Delta );
 
+	/// <summary>
+	/// Remove the joint and its keyframed anchor, leaving the held body free to move.
+	/// </summary>
 	public void Release()
 	{
 		_joint?.Remove();
 		_joint = null;
 
-		_body?.Remove();
-		_body = null;
+		_anchor?.Remove();
+		_anchor = null;
 	}
 
 	public static Rotation Stabilize( Rotation rotation )
@@ -68,12 +60,10 @@ public sealed class PhysicsHold
 		return Rotation.FromYaw( MathX.RadianToDegree( MathF.Atan2( heading.y, heading.x ) ) );
 	}
 
-	public static float ClampGrabDistance( Rigidbody body, Vector3 point, Transform eye, float distance, float min = 50.0f )
+	public static float GetHoldDistance( Rigidbody body, Vector3 point, Transform eye, float clearance = 50.0f )
 	{
-		distance = MathF.Max( 0.0f, distance );
 		var closest = body.FindClosestPoint( eye.Position );
-		var along = distance + Vector3.Dot( closest - point, eye.Rotation.Forward );
-		return along < min ? distance + (min - along) : distance;
+		return MathF.Max( 0, clearance + Vector3.Dot( point - closest, eye.Forward ) );
 	}
 
 	public static void GetConnectedBodies( GameObject source, HashSet<Rigidbody> result )
@@ -96,7 +86,7 @@ public sealed class PhysicsHold
 /// </summary>
 public sealed class HoldRotation
 {
-	public static float KeyboardRotateSpeed => 240.0f;
+	const float KeyboardRotateSpeed = 240.0f;
 
 	Rotation _spin;
 	Rotation _snap;
@@ -115,11 +105,13 @@ public sealed class HoldRotation
 		_isSnapping = isSnapping;
 	}
 
-	public Rotation Rotate( Rotation frame, Vector3 move, bool pitchWithKeys )
+	public Rotation Rotate( Rotation frame, Vector3 move )
 	{
-		var look = Input.AnalogLook * -1;
-		var snapAngle = Input.Down( "walk" ) ? 15.0f : 45.0f;
+		return Rotate( frame, Input.AnalogLook * -1, move.y * KeyboardRotateSpeed, move.x * KeyboardRotateSpeed );
+	}
 
+	public Rotation Rotate( Rotation frame, Angles look, float yawSpeed, float pitchSpeed = 0 )
+	{
 		if ( _isSnapping )
 		{
 			if ( MathF.Abs( look.yaw ) > MathF.Abs( look.pitch ) ) look.pitch = 0;
@@ -127,32 +119,23 @@ public sealed class HoldRotation
 		}
 
 		_spin = Rotation.From( look ) * _spin;
-		var spinRotation = _spin;
 
-		if ( pitchWithKeys && MathF.Abs( move.x ) > 0.001f )
-			spinRotation = Rotation.From( new Angles( move.x * KeyboardRotateSpeed * Time.Delta, 0f, 0f ) ) * spinRotation;
+		if ( pitchSpeed != 0 )
+			_spin = Rotation.FromPitch( pitchSpeed * Time.Delta ) * _spin;
 
-		if ( MathF.Abs( move.y ) > 0.001f )
+		if ( yawSpeed != 0 )
 		{
-			var worldRotation = frame * spinRotation;
-			worldRotation = Rotation.FromYaw( move.y * KeyboardRotateSpeed * Time.Delta ) * worldRotation;
-			spinRotation = frame.Inverse * worldRotation;
+			var worldRotation = frame * _spin;
+			_spin = frame.Inverse * (Rotation.FromYaw( yawSpeed * Time.Delta ) * worldRotation);
 		}
 
-		_spin = spinRotation;
-
+		_snap = _spin;
 		if ( _isSnapping )
 		{
-			spinRotation = frame * spinRotation;
-
-			var angles = spinRotation.Angles();
-			spinRotation = angles.SnapToGrid( snapAngle );
-
-			spinRotation = frame.Inverse * spinRotation;
+			var snapAngle = Input.Down( "walk" ) ? 15.0f : 45.0f;
+			_snap = frame.Inverse * (frame * _spin).Angles().SnapToGrid( snapAngle );
 		}
 
-		// save snap rotation so it can be applied after snap has finished
-		_snap = spinRotation;
-		return spinRotation;
+		return _snap;
 	}
 }

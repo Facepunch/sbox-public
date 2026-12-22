@@ -185,7 +185,7 @@ internal sealed class DevToolsMemoryTab : DevToolsTab
 	{
 		public double At;
 		public long Process, Heap, Allocated, Vram, TexturePool;
-		public int Gen0, Gen1, Gen2;
+		public int Gen0, Gen1, Gen2, Local;
 		public TimeSpan Paused;
 		public Dictionary<string, int> Strong, Weak, Native;
 	}
@@ -238,9 +238,10 @@ internal sealed class DevToolsMemoryTab : DevToolsTab
 			Allocated = GC.GetTotalAllocatedBytes( false ),
 			Vram = (long)GpuProfilerStats.VideoMemoryUsed,
 			TexturePool = (long)stats.TexturePoolUsedBytes,
-			Gen0 = GC.CollectionCount( 0 ),
-			Gen1 = GC.CollectionCount( 1 ),
-			Gen2 = GC.CollectionCount( 2 ),
+			Gen0 = ManagedHeap.CollectionCount( 0 ),
+			Gen1 = ManagedHeap.CollectionCount( 1 ),
+			Gen2 = ManagedHeap.CollectionCount( 2 ),
+			Local = ManagedHeap.LocalCollectionCount,
 			Paused = GC.GetTotalPauseDuration(),
 			Strong = new( DebugOverlay.Resources.Stats.StrongIndex ?? new() ),
 			Weak = new( DebugOverlay.Resources.Stats.WeakIndexEntries ?? new() ),
@@ -250,6 +251,18 @@ internal sealed class DevToolsMemoryTab : DevToolsTab
 		DebugOverlay.Allocations.Disabled();
 		Refresh( DevTools.Current );
 	}
+
+	/// <summary>
+	/// Collection counts, as text and a tooltip: gen0 / gen1 / gen2 on the stock collector. Satori's collections that stop every
+	/// thread are all gen1 or gen2, so there it's gen1 / gen2 and its thread-local collections.
+	/// </summary>
+	static (string Text, string Tooltip) Collections( long gen0, long gen1, long gen2, long local, string period ) => ManagedHeap.IsSatori
+		? ($"{gen1} / {gen2} + {local} local", $"gen1 / gen2 collections {period}, which stop every thread, and thread-local collections, which stop only the thread that allocates (Satori)")
+		: ($"{gen0} / {gen1} / {gen2}", $"gen0 / gen1 / gen2 collections {period}");
+
+	static string PauseTooltip => ManagedHeap.IsSatori
+		? "Time every thread was stopped for GC. Thread-local collections stop only their thread and aren't in it (Satori)"
+		: "Time every thread was stopped for GC";
 
 	/// <summary>
 	/// What's changed since the baseline, as a signed size.
@@ -280,9 +293,11 @@ internal sealed class DevToolsMemoryTab : DevToolsTab
 		_since.Set( "Process", Change( process ), process > 256 * 1024 * 1024 ? DevTools.Severity.Warning : null );
 		_since.Set( "Managed heap", Change( heap ), tooltip: "Live managed heap now, against then. GCs between make this move in steps" );
 		_since.Set( "Allocated", DevToolsFormat.Bytes( allocated ), tooltip: $"{DevToolsFormat.Bytes( allocated / seconds )}/s since" );
-		_since.Set( "GCs", $"{GC.CollectionCount( 0 ) - b.Gen0} / {GC.CollectionCount( 1 ) - b.Gen1} / {GC.CollectionCount( 2 ) - b.Gen2}",
-			GC.CollectionCount( 2 ) > b.Gen2 ? DevTools.Severity.Warning : null, "gen0 / gen1 / gen2 collections since" );
-		_since.Set( "GC paused", $"{(GC.GetTotalPauseDuration() - b.Paused).TotalMilliseconds:0.0} ms" );
+		var gen2 = ManagedHeap.CollectionCount( 2 ) - b.Gen2;
+		var (gcs, gcsTooltip) = Collections( ManagedHeap.CollectionCount( 0 ) - b.Gen0, ManagedHeap.CollectionCount( 1 ) - b.Gen1, gen2,
+			ManagedHeap.LocalCollectionCount - b.Local, "since" );
+		_since.Set( "GCs", gcs, gen2 > 0 ? DevTools.Severity.Warning : null, gcsTooltip );
+		_since.Set( "GC paused", $"{(GC.GetTotalPauseDuration() - b.Paused).TotalMilliseconds:0.0} ms", tooltip: PauseTooltip );
 		_since.Set( "VRAM", Change( (long)GpuProfilerStats.VideoMemoryUsed - b.Vram ) );
 		_since.Set( "Texture pool", Change( (long)stats.TexturePoolUsedBytes - b.TexturePool ) );
 	}
@@ -298,21 +313,27 @@ internal sealed class DevToolsMemoryTab : DevToolsTab
 		_facts.Set( "Alloc", $"{DevToolsFormat.Bytes( second.ByteAlloc )}/s", second.ByteAlloc > 20 * 1024 * 1024 ? DevTools.Severity.Warning : null, "Managed allocations in the last second" );
 		_facts.Set( "Renderer alloc", $"{DevToolsFormat.Bytes( PerformanceStats.RendererBytesAllocated )}/frame", PerformanceStats.RendererBytesAllocated > 64 * 1024 ? DevTools.Severity.Warning : null,
 			"Managed allocations by the renderer in the last frame, on every thread: none once a scene is steady" );
-		_facts.Set( "GC pause", $"{gcMs:0.0} ms/s", gcMs > 2 || second.Gc2 > 0 ? DevTools.Severity.Warning : null );
-		_facts.Set( "GCs /s", $"{second.Gc0} / {second.Gc1} / {second.Gc2}", second.Gc2 > 0 ? DevTools.Severity.Warning : null, "gen0 / gen1 / gen2 collections in the last second" );
+		_facts.Set( "GC pause", $"{gcMs:0.0} ms/s", gcMs > 2 || second.Gc2 > 0 ? DevTools.Severity.Warning : null, PauseTooltip );
+		var (gcs, gcsTooltip) = Collections( second.Gc0, second.Gc1, second.Gc2, second.GcLocal, "in the last second" );
+		_facts.Set( "GCs /s", gcs, second.Gc2 > 0 ? DevTools.Severity.Warning : null, gcsTooltip );
 
 		RefreshSince( stats );
 
+		// Satori doesn't measure fragmentation or pinned objects, and keeps large objects in their generations: those read 0
 		var info = GC.GetGCMemoryInfo();
 		var gens = info.GenerationInfo;
-		_heap.Set( "Heap", DevToolsFormat.Bytes( info.HeapSizeBytes ) );
-		_heap.Set( "Fragmented", info.HeapSizeBytes > 0 ? $"{(double)info.FragmentedBytes / info.HeapSizeBytes * 100:0.0}%" : "-" );
+		var detail = ManagedHeap.ReportsHeapDetail;
+		const string notMeasured = "The collector (Satori) doesn't measure this";
+		_heap.Set( "Heap", DevToolsFormat.Bytes( info.HeapSizeBytes ), tooltip: detail ? null : "What was live after the last GC" );
+		_heap.Set( "Fragmented", detail && info.HeapSizeBytes > 0 ? $"{(double)info.FragmentedBytes / info.HeapSizeBytes * 100:0.0}%" : "-", tooltip: detail ? null : notMeasured );
 		_heap.Set( "Committed", DevToolsFormat.Bytes( info.TotalCommittedBytes ) );
 		_heap.Set( "Gen 0", gens.Length > 0 ? DevToolsFormat.Bytes( gens[0].SizeAfterBytes ) : "-" );
 		_heap.Set( "Gen 1", gens.Length > 1 ? DevToolsFormat.Bytes( gens[1].SizeAfterBytes ) : "-" );
-		_heap.Set( "Gen 2", gens.Length > 2 ? DevToolsFormat.Bytes( gens[2].SizeAfterBytes ) : "-" );
-		_heap.Set( "Large objects", gens.Length > 3 ? DevToolsFormat.Bytes( gens[3].SizeAfterBytes ) : "-" );
-		_heap.Set( "Pinned", $"{info.PinnedObjectsCount:N0}" );
+		_heap.Set( "Gen 2", gens.Length > 2 ? DevToolsFormat.Bytes( gens[2].SizeAfterBytes ) : "-",
+			tooltip: detail ? null : "Large and pinned objects included" );
+		_heap.Set( "Large objects", detail && gens.Length > 3 ? DevToolsFormat.Bytes( gens[3].SizeAfterBytes ) : "-",
+			tooltip: detail ? null : "In their generations: the collector (Satori) doesn't keep them apart" );
+		_heap.Set( "Pinned", detail ? $"{info.PinnedObjectsCount:N0}" : "-", tooltip: detail ? null : notMeasured );
 		_heap.Set( "Finalizers", $"{info.FinalizationPendingCount:N0}", tooltip: "Waiting to finalize" );
 
 		RefreshAllocations();
@@ -322,10 +343,10 @@ internal sealed class DevToolsMemoryTab : DevToolsTab
 	void RefreshAllocations()
 	{
 		var seconds = DebugOverlay.Allocations.WindowSeconds;
-		var (g0, g1, g2) = DebugOverlay.Allocations.Collections;
+		var (g0, g1, g2, local) = DebugOverlay.Allocations.Collections;
 		var allocated = DebugOverlay.Allocations.AllocatedBytes;
 		_allocSection.Aside.Text = seconds >= 1
-			? $"{(_baseline is null ? "" : "since the baseline, ")}{seconds:0} s: {DevToolsFormat.Bytes( allocated )}, GCs {g0}/{g1}/{g2}, pauses {DebugOverlay.Allocations.PauseSumMs:0.0} ms (max {DebugOverlay.Allocations.PauseMaxMs:0.0}), {DebugOverlay.Allocations.Stutters} over 2 ms"
+			? $"{(_baseline is null ? "" : "since the baseline, ")}{seconds:0} s: {DevToolsFormat.Bytes( allocated )}, GCs {Collections( g0, g1, g2, local, "" ).Text}, pauses {DebugOverlay.Allocations.PauseSumMs:0.0} ms (max {DebugOverlay.Allocations.PauseMaxMs:0.0}), {DebugOverlay.Allocations.Stutters} over 2 ms"
 			: "";
 
 		var top = DebugOverlay.Allocations.Top;

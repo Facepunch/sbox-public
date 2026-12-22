@@ -137,6 +137,11 @@ public static partial class Input
 		//
 		internal ulong AccumActionsPressed { get; set; }
 		internal ulong AccumActionsReleased { get; set; }
+
+		/// <summary>
+		/// Actions released and pressed again since the last flip. They weren't down before the next sample.
+		/// </summary>
+		internal ulong AccumActionsRepressed { get; set; }
 		internal Vector2 AccumMouseDelta { get; set; }
 		internal Vector2 AccumMouseWheel { get; set; }
 		internal HashSet<ButtonCode> AccumKeysPressed { get; set; } = new();
@@ -187,6 +192,10 @@ public static partial class Input
 		{
 			if ( down )
 			{
+				// Released then down again since the last sample (a wheel notch every frame) is a new press.
+				// Held actions and repeated downs aren't. The previous sample is only changed on Flip,
+				// so discarding pending input keeps it intact.
+				AccumActionsRepressed |= mask & (~AccumActionsPressed | AccumActionsReleased);
 				AccumActionsPressed |= mask;
 				AccumActionsReleased &= ~mask;
 			}
@@ -210,7 +219,10 @@ public static partial class Input
 			// previous actions are current. The set leaving KeysPrevious isn't referenced anywhere
 			// after this, so it becomes the next accumulation set instead of allocating one every flip.
 			var recycledKeys = KeysPrevious;
-			ActionsPrevious = SavedActions;
+			// Only a re-press that's still pending counts. If the pending press was discarded,
+			// the previous sample stays so the release isn't lost.
+			ActionsPrevious = SavedActions & ~(AccumActionsRepressed & AccumActionsPressed);
+			AccumActionsRepressed = default;
 			KeysPrevious = SavedKeys;
 
 			// Current keys are all pressed

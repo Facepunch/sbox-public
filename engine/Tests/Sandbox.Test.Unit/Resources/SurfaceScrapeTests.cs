@@ -109,12 +109,13 @@ public class SurfaceScrapeTests
 	[TestMethod]
 	public void ContactLayoutMatchesNative()
 	{
-		Assert.AreEqual( 40, Marshal.SizeOf<PhysicsBody3d.ScrapeContact>() );
+		Assert.AreEqual( 52, Marshal.SizeOf<PhysicsBody3d.ScrapeContact>() );
 		Assert.AreEqual( 4, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "Point" ).ToInt32() );
 		Assert.AreEqual( 16, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "Normal" ).ToInt32() );
 		Assert.AreEqual( 28, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "FrictionForce" ).ToInt32() );
 		Assert.AreEqual( 32, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "SelfSurfaceIndex" ).ToInt32() );
 		Assert.AreEqual( 36, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "OtherSurfaceIndex" ).ToInt32() );
+		Assert.AreEqual( 40, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "SurfaceVelocity" ).ToInt32() );
 	}
 
 	[TestMethod]

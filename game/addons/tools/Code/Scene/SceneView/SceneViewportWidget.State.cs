@@ -183,7 +183,8 @@ public partial class SceneViewportWidget
 
 		// 1. load last camera position from cookies if possible
 		if ( scene.Source is not null &&
-			ProjectCookie.Get<SceneCookie>( $"{scene.Source.ResourcePath}.Viewport{Id}", null ) is SceneCookie cookie )
+			ProjectCookie.Get<SceneCookie>( $"{scene.Source.ResourcePath}.Viewport{Id}", null ) is SceneCookie cookie &&
+			cookie.CameraPosition.IsFinite && cookie.CameraRotation.IsFinite )
 		{
 			State.CameraPosition = cookie.CameraPosition;
 			if ( cookie.CameraOrthoHeight.HasValue )
@@ -204,7 +205,7 @@ public partial class SceneViewportWidget
 		// 2. Place camera where a Camera component is
 		//
 		var cc = scene.Camera;
-		if ( cc.IsValid() )
+		if ( cc.IsValid() && cc.WorldPosition.IsFinite && cc.WorldRotation.IsFinite )
 		{
 			State.CameraPosition = cc.WorldPosition;
 			if ( !State.Is2D )

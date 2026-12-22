@@ -9,11 +9,13 @@ namespace CodeUpgraderTests;
 /// </summary>
 static class TestReferences
 {
-	public static ReferenceAssemblies None { get; } = new( "net10.0" );
+	public static ReferenceAssemblies None { get; } = new( "net11.0" );
 
 	public static void AddTo( SolutionState state )
 	{
 		state.AdditionalReferences.AddRange( Sandbox.FrameworkReferences.All.Values );
+		state.AdditionalReferences.Add( MetadataReference.CreateFromFile( typeof( GpuBuffer ).Assembly.Location ) );
+		state.AdditionalReferences.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 		state.AdditionalReferences.Add( MetadataReference.CreateFromFile( typeof( Sandbox.Internal.GlobalGameNamespace ).Assembly.Location ) );
 		state.AdditionalReferences.Add( MetadataReference.CreateFromFile( typeof( Sandbox.ConCmdAttribute ).Assembly.Location ) );
 		state.AdditionalReferences.Add( MetadataReference.CreateFromFile( typeof( NetFlags ).Assembly.Location ) );

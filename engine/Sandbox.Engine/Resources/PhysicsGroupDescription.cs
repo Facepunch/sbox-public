@@ -9,6 +9,7 @@ namespace Sandbox;
 public sealed class PhysicsGroupDescription : Resource
 {
 	CPhysicsData _native;
+	internal CPhysicsData Native => _native;
 
 	public override bool IsValid => _native.IsValid;
 
@@ -116,12 +117,10 @@ public sealed class PhysicsGroupDescription : Resource
 
 	internal static PhysicsGroupDescription Load( ResourceId id )
 	{
-		if ( id.Guid is Guid guid && guid != Guid.Empty )
-		{
-			if ( Game.Resources.TryGet<PhysicsGroupDescription>( guid, out var resource ) )
-				return resource;
-		}
-		else if ( string.IsNullOrWhiteSpace( id.Path ) )
+		if ( Game.Resources.TryGetNative<PhysicsGroupDescription>( ref id, out var resource ) )
+			return resource;
+
+		if ( id.Guid.GetValueOrDefault() == Guid.Empty && string.IsNullOrWhiteSpace( id.Path ) )
 			return null;
 
 		var path = id.Path;
@@ -230,6 +229,7 @@ public sealed class PhysicsGroupDescription : Resource
 		Hinge,
 		Slider,
 		Fixed,
+		Filter,
 	}
 
 	public sealed class Joint
@@ -245,7 +245,7 @@ public sealed class PhysicsGroupDescription : Resource
 		public Transform Frame1 => native.m_Frame1;
 		public Transform Frame2 => native.m_Frame2;
 
-		public bool EnableCollision => native.m_bEnableCollision;
+		public bool EnableCollision => Type != JointType.Filter && native.m_bEnableCollision;
 
 		public bool EnableLinearLimit => native.m_bEnableLinearLimit;
 		public bool EnableLinearMotor => native.m_bEnableLinearMotor;
@@ -298,6 +298,7 @@ public sealed class PhysicsGroupDescription : Resource
 				PhysicsJointType.SPHERICAL_JOINT or PhysicsJointType.CONICAL_JOINT or PhysicsJointType.QUAT_ORTHOTWIST_JOINT => JointType.Ball,
 				PhysicsJointType.REVOLUTE_JOINT => JointType.Hinge,
 				PhysicsJointType.PRISMATIC_JOINT => JointType.Slider,
+				PhysicsJointType.FILTER_JOINT => JointType.Filter,
 				PhysicsJointType.WELD_JOINT => JointType.Fixed,
 				_ => throw new ArgumentOutOfRangeException( nameof( type ), $"Unhandled joint type: {type}" )
 			};
@@ -326,8 +327,8 @@ public sealed class PhysicsGroupDescription : Resource
 		}
 		public float LinearDamping => native.m_flLinearDamping;
 		public float AngularDamping => native.m_flAngularDamping;
-		public bool OverrideMassCenter => native.m_bOverrideMassCenter;
-		public Vector3 MassCenterOverride => native.m_vMassCenterOverride;
+		public bool OverrideMassCenter { get; internal set; }
+		public Vector3 MassCenterOverride { get; internal set; }
 		public float GravityScale => native.m_flGravityScale;
 
 		internal BodyPart( PhysicsGroupDescription physicsGroupDescription, string boneName, VPhysXBodyPart_t vPhysXBodyPart_t, Transform transform )
@@ -335,6 +336,8 @@ public sealed class PhysicsGroupDescription : Resource
 			Transform = transform;
 			parent = physicsGroupDescription;
 			native = vPhysXBodyPart_t;
+			OverrideMassCenter = native.m_bOverrideMassCenter;
+			MassCenterOverride = native.m_vMassCenterOverride;
 			BoneName = boneName;
 
 			for ( int i = 0; i < native.GetSphereCount(); i++ )

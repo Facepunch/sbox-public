@@ -263,8 +263,8 @@ internal class HotloadManager : IDisposable
 				if ( workerThreadsStarted )
 				{
 					using var timerThreads = eventRecord?.ScopeTimer( "WorkerThreadStart" );
-					// Resume worker threads
-					WorkerThread.Start();
+					// A completion callback can already have started the workers by queueing a task.
+					TaskSource.EnsureWorkerThreadsStarted();
 				}
 
 				eventRecord?.Submit();
@@ -393,12 +393,16 @@ internal static class HotloadExtensions
 	extension( Hotload hotload )
 	{
 		/// <summary>
-		/// Add Sandbox-specific instance upgraders defined in the <c>Sandbox.Reflection</c> project.
+		/// Add engine-specific instance upgraders for action graphs and scripts.
 		/// </summary>
 		public void AddDefaultUpgraders()
 		{
-			hotload.AddUpgraders( typeof( TypeLibrary ).Assembly );
+			hotload.AddUpgrader<ActionGraphImplementedDelegateUpgrader>();
+			hotload.AddUpgrader<ActionGraphDelegateUpgrader>();
+			hotload.AddUpgrader<ActionGraphUpgrader>();
 			hotload.AddUpgrader<ScriptValueUpgrader>();
+			hotload.AddUpgrader<ScriptRuntimeUpgrader>();
+			hotload.CanReadStatics = Breen.ScriptMigration.CanReadStatics;
 		}
 
 		/// <summary>
@@ -407,6 +411,9 @@ internal static class HotloadExtensions
 		public void AddDefaultWatchAssemblies()
 		{
 			hotload.WatchAssembly( "Sandbox.Engine" );
+			hotload.WatchAssembly( "Sandbox.Graphics" );
+			hotload.WatchAssembly( "Sandbox.UI" );
+			hotload.WatchAssembly( "Sandbox.Desktop" );
 			hotload.WatchAssembly( "Sandbox.System" );
 		}
 
@@ -425,7 +432,6 @@ internal static class HotloadExtensions
 			// Ignore these assemblies because they can't hold anything
 			// that can be swappable.
 
-			hotload.IgnoreAssembly<NLog.Logger>();
 			hotload.IgnoreAssembly<Sentry.SentryStackFrame>();
 			hotload.IgnoreAssembly<System.Net.Http.HttpClient>();
 
@@ -447,13 +453,6 @@ internal static class HotloadExtensions
 			skipUpgrader.AddSkippedType<ExceptionDispatchInfo>();
 			skipUpgrader.AddSkippedType<NodeLibrary>();
 			skipUpgrader.AddSkippedType<NodeDefinition>();
-
-			// Compiler plans are rebuilt on binding invalidation. Runtime stores still migrate normally.
-
-			foreach ( var type in Breen.ScriptSystem.CompilationCacheTypes )
-			{
-				skipUpgrader.AddSkippedType( type );
-			}
 
 			// These are safe to skip for speed.
 

@@ -110,7 +110,8 @@ internal sealed class EarlyStageLayer : RenderLayer
 }
 
 /// <summary>
-/// Resolves MSAA and copies to the output before <c>AfterPostProcess</c> and UI stages.
+/// Resolves MSAA and copies to the output before <c>AfterPostProcess</c> and UI stages. An 8-bit output is written encoded,
+/// as the stages after write it (<see cref="GpuContext.OutputColor"/>).
 /// </summary>
 internal sealed class OutputLayer : RenderLayer
 {
@@ -118,7 +119,8 @@ internal sealed class OutputLayer : RenderLayer
 
 	/// <summary>
 	/// For an empty frame, clear the resolved MSAA colour here or use the single-sample colour cleared by the opaque pass.
-	/// Seed multisampled scratch with a viewport draw because transfer blits require single-sampled images.
+	/// Seed multisampled scratch with a viewport draw because transfer blits require single-sampled images. A blit doesn't
+	/// encode, so an 8-bit texture is drawn into too.
 	/// </summary>
 	public override void Record( RenderFrame frame, GpuContext rc, ref RenderStats stats )
 	{
@@ -128,12 +130,19 @@ internal sealed class OutputLayer : RenderLayer
 			if ( frame.DrawsNothing ) rc.ClearTexture( output.Target.Resolved, frame.Clear );
 			else rc.Resolve( output );
 		}
-		if ( output.Scratch is { } scratch )
+
+		var into = output.Scratch ?? output.Texture;
+		if ( into is null ) return;
+
+		var encode = !into.Format.IsFloat();
+		if ( output.Scratch is null && !encode )
 		{
-			var viewport = OutputFlipLayer.Within( frame.View.Viewport, scratch );
-			OutputFlipLayer.Copy( rc, output.Target.Resolved, viewport, scratch, viewport );
+			rc.CopyToOutput( output, frame.View.Viewport );
+			return;
 		}
-		else if ( output.Texture is not null ) rc.CopyToOutput( output, frame.View.Viewport );
+
+		var viewport = OutputFlipLayer.Within( frame.View.Viewport, into );
+		OutputFlipLayer.Copy( rc, output.Target.Resolved, viewport, into, viewport, encode: encode );
 	}
 }
 
@@ -207,18 +216,20 @@ internal sealed class OutputFlipLayer : RenderLayer
 
 	/// <summary>
 	/// Draw a source rectangle into the destination viewport, optionally mirroring either axis.
-	/// Scissor to the same rectangle to preserve surrounding pixels.
+	/// Scissor to the same rectangle to preserve surrounding pixels. <paramref name="encode"/> writes linear HDR into an 8-bit
+	/// destination through its sRGB view.
 	/// </summary>
-	internal static void Copy( GpuContext rc, GpuTexture source, RectInt from, GpuTexture into, RectInt to, bool flipX = false, bool flipY = false )
+	internal static void Copy( GpuContext rc, GpuTexture source, RectInt from, GpuTexture into, RectInt to, bool flipX = false, bool flipY = false, bool encode = false )
 	{
 		if ( to.Width <= 0 || to.Height <= 0 || from.Width <= 0 || from.Height <= 0 ) return;
 
-		// The bytes as they are: the shader reads without sRGB, so it writes without it too
+		// Without encode the bytes as they are: the shader reads without sRGB, so it writes without it too
 		rc.Bind( new StageTarget
 		{
 			Context = rc,
 			Attributes = rc.Attributes,
 			Color = into,
+			SrgbWrite = encode,
 			Size = new Vector2( into.Width, into.Height ),
 			Viewport = new Rect( to.Left, to.Top, to.Width, to.Height ),
 			MaxZ = 1,

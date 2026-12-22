@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Security Light",
       "Type": "model",
@@ -17,7 +17,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/security_light/security_light.vmdl",
         "Summary": "",
         "Description": "",
         "Public": true

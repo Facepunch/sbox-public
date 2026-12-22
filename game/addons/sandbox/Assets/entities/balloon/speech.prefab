@@ -20,6 +20,7 @@
         "__guid": "a1b2c3d4-e5f6-7890-abcd-ef1234567804",
         "__enabled": true,
         "Flags": 0,
+        "LiftReferenceMass": 132.78618,
         "PopEffect": "entities/balloon/sounds/balloon_pop.prefab",
         "PopSound": null
       },

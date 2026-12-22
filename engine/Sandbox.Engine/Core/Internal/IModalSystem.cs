@@ -17,7 +17,6 @@ public interface IModalSystem
 	/// </summary>
 	[Obsolete( "Written package reviews are no longer supported." )]
 	public void Review( Package package ) { }
-	public void Report( string packageIdent );
 	public void PackageSelect( string query, Action<Package> onPackageSelected, Action<string> onFilterChanged = null );
 	public void MapSelect( Action<string> onMapSelected, string selected = null );
 	public void FriendsList( in FriendsListModalOptions options );
@@ -26,6 +25,17 @@ public interface IModalSystem
 	public void Settings( string page = "" );
 	public void CreateGame( in CreateGameOptions options );
 	public void Player( SteamId steamid, string page = "" );
+
+	/// <summary>
+	/// Show this player's card at <paramref name="position"/> (the mouse cursor, in screen pixels), over everything,
+	/// in place of any card it showed before.
+	/// </summary>
+	public void PlayerCard( SteamId steamid, Vector2 position ) { }
+
+	/// <summary>
+	/// Put away the card <see cref="PlayerCard"/> showed, if it's still up.
+	/// </summary>
+	public void ClosePlayerCard() { }
 	public void News( Sandbox.Services.News newsitem );
 	public void PlayerList();
 	public void WorkshopPublish( in WorkshopPublishOptions options );

@@ -243,73 +243,7 @@ internal class DeltaSnapshotSystem
 			ResendTime = MathF.Max( minimum, _roundTrip + 4 * _roundTripVariation );
 		}
 
-		double _clockOffset = double.NaN;
-
-		/// <summary>
-		/// The sender's time on our clock, plus this sender's interpolation delay less <see cref="Networking.InterpolationTime"/>.
-		/// The offset is the quickest delivery seen, so jitter only ever makes a snapshot late, never early. It creeps up
-		/// for slow drift and jumps when the clocks or the route change a lot.
-		/// </summary>
-		public double ToLocalTime( double sentAt )
-		{
-			var now = Sandbox.Time.NowDouble;
-			var sample = now - sentAt;
-
-			if ( double.IsNaN( _clockOffset ) || sample < _clockOffset || sample - _clockOffset > Networking.InterpolationTime )
-				_clockOffset = sample;
-			else
-				_clockOffset += (sample - _clockOffset) * 0.01;
-
-			var time = sentAt + _clockOffset;
-			return time + UpdateDelay( time, now ) - Networking.InterpolationTime;
-		}
-
-		double _newest = double.NaN;
-		double _delay = double.NaN;
-		double _delayTarget;
-		double _holdUntil;
-		double _lastReceived;
-
-		// The longest recent wait for an update after the one before, at most 100 ms or two updates
-		double UpdateDelay( double time, double now )
-		{
-			if ( Networking.InterpolationTimeOverride > 0 )
-				return Networking.InterpolationTime;
-
-			var max = Math.Max( Networking.InterpolationTime, 0.1 );
-			var dt = now - _lastReceived;
-			_lastReceived = now;
-
-			if ( double.IsNaN( _delay ) )
-				_delay = _delayTarget = max;
-
-			if ( !double.IsNaN( _newest ) && time > _newest )
-			{
-				var wait = now - _newest + 0.002;
-
-				// A longer silence is the sender having nothing to send
-				if ( wait < max * 2 )
-				{
-					if ( wait >= _delayTarget )
-					{
-						_delayTarget = wait;
-						_holdUntil = now + 3;
-					}
-					else if ( now >= _holdUntil )
-					{
-						_delayTarget += (wait - _delayTarget) * (1 - Math.Exp( -dt / 1.5 ));
-					}
-				}
-			}
-
-			if ( double.IsNaN( _newest ) || time > _newest )
-				_newest = time;
-
-			var goal = Math.Min( _delayTarget, max );
-			_delay = goal > _delay ? Math.Min( goal, _delay + dt * 0.2 ) : Math.Max( goal, _delay - dt * 0.05 );
-
-			return _delay;
-		}
+		internal readonly SnapshotClock Clock = new();
 
 		/// <summary>
 		/// The objects their numbers stand for, see <see cref="WriteObject"/>.
@@ -764,8 +698,9 @@ internal class DeltaSnapshotSystem
 			if ( match >= 0 ) encoded = _shared[match].Encoded;
 		}
 
+		// Counted if it's sent, see FlushCluster
 		if ( encoded is null )
-			encoded = Connection.EncodePacket( message );
+			encoded = Connection.EncodePacket( message, count: false );
 		else
 			encoded.AddReference();
 
@@ -907,7 +842,7 @@ internal class DeltaSnapshotSystem
 
 		SnapshotWire.WriteVarUInt( ref writer, local.Version );
 		SnapshotWire.WriteVarUInt( ref writer, local.SnapshotId );
-		SnapshotWire.WriteVarUInt( ref writer, (uint)entries.Count );
+		SnapshotWire.WriteEntryCount( ref writer, entries.Count, local.FixedTransform );
 
 		// Each entry's index, with its slot until the receiver has it, then its length prefixed value
 		foreach ( var entry in entries )
@@ -929,9 +864,9 @@ internal class DeltaSnapshotSystem
 	}
 
 	// A count, then each entry's slot and length prefixed value, see ReadSnapshot
-	static void WriteEntryData( ref ByteStream writer, List<LocalSnapshotState.Entry> entries )
+	static void WriteEntryData( ref ByteStream writer, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
 	{
-		SnapshotWire.WriteVarUInt( ref writer, (uint)entries.Count );
+		SnapshotWire.WriteEntryCount( ref writer, entries.Count, local.FixedTransform );
 
 		foreach ( var entry in entries )
 		{
@@ -1112,9 +1047,9 @@ internal class DeltaSnapshotSystem
 	/// Read one object's slots into a pooled snapshot, leaving out values older than ones we already have. In a
 	/// cluster, entries go by index: <paramref name="remote"/> has their slots, or <paramref name="unknown"/> is set.
 	/// </summary>
-	static DeltaSnapshot ReadSnapshot( ref ByteStream reader, byte[] buffer, ConnectionData connectionData, Guid objectId, uint snapshotId, double time, bool accept, bool cluster, RemoteObject remote, ref bool unknown )
+	static DeltaSnapshot ReadSnapshot( ref ByteStream reader, byte[] buffer, ConnectionData connectionData, Guid objectId, uint snapshotId, SnapshotClock.PacketTime time, bool accept, bool cluster, RemoteObject remote, ref bool unknown )
 	{
-		var dataCount = SnapshotWire.ReadVarUInt( ref reader );
+		var (dataCount, fixedTransform) = SnapshotWire.ReadEntryCount( ref reader );
 		var snapshot = accept ? DeltaSnapshot.Pool.Rent() : null;
 		RemoteSnapshotState state = null;
 
@@ -1156,7 +1091,7 @@ internal class DeltaSnapshotSystem
 			}
 
 			var length = (int)SnapshotWire.ReadVarUInt( ref reader );
-			if ( length > 1024 * 1024 * 16 )
+			if ( length > MaxValueBytes )
 				throw new System.IO.InvalidDataException( $"Snapshot value of {length} bytes" );
 
 			reader.EnsureCanRead( length );
@@ -1166,8 +1101,7 @@ internal class DeltaSnapshotSystem
 				snapshot.AddSerialized( slot, buffer.AsMemory( reader.Position - length, length ) );
 		}
 
-		if ( snapshot is not null )
-			snapshot.Time = time;
+		snapshot?.SetTime( time, fixedTransform );
 
 		return snapshot;
 	}
@@ -1188,7 +1122,7 @@ internal class DeltaSnapshotSystem
 			var clusterId = reader.Read<ushort>();
 			var connectionData = GetConnection( source );
 			var count = (int)reader.Read<ushort>();
-			var time = connectionData.ToLocalTime( reader.Read<double>() );
+			var time = connectionData.Clock.ToLocalTime( reader.Read<long>() );
 
 			_rejected.Clear();
 
@@ -1272,7 +1206,7 @@ internal class DeltaSnapshotSystem
 			var objectId = reader.Read<Guid>();
 			var version = reader.Read<ushort>();
 			var snapshotId = reader.Read<uint>();
-			var time = connectionData.ToLocalTime( reader.Read<double>() );
+			var time = connectionData.Clock.ToLocalTime( reader.Read<long>() );
 
 			var snapshotter = FindSnapshotter( scene, objectId );
 			if ( snapshotter is null || snapshotter.SnapshotVersion != version )
@@ -1316,20 +1250,23 @@ internal class DeltaSnapshotSystem
 	}
 
 	/// <summary>
-	/// Update the cached real time value that is used internally in the Delta Snapshot System.
+	/// Capture one send time and completed step for all objects in this update.
+	/// Resends and acknowledgements use real time even when simulation is paused.
 	/// </summary>
 	internal void UpdateTime()
 	{
-		// We cache the real time here for use within the Delta Snapshot System. This is because
-		// it can be expensive when called a lot of times.
 		Time = RealTime.Now;
 		SendTime = Sandbox.Time.NowDouble;
+		FixedTime = Game.ActiveScene?.FixedTime ?? SendTime;
+		_packedTime = SnapshotWire.PackTime( SendTime, FixedTime );
 	}
 
 	/// <summary>
-	/// Game time written into what we send, see <see cref="ConnectionData.ToLocalTime"/>.
+	/// Game time written into what we send, see <see cref="SnapshotClock.ToLocalTime"/>.
 	/// </summary>
-	internal double SendTime { get; set; }
+	internal double SendTime { get; private set; }
+	internal double FixedTime { get; private set; }
+	long _packedTime;
 
 	private readonly record struct PendingEmptyAck( ConnectionData Target, ushort ClusterId, RealTimeSince TimeSince );
 	private readonly List<PendingEmptyAck> _pendingEmptyAcks = new();
@@ -1468,6 +1405,7 @@ internal class DeltaSnapshotSystem
 			_oversizeMeasurements.Clear();
 			_oversizeMeasureBytes = 0;
 			FlushShared();
+			FlushReliableShared();
 		}
 
 		_nextClusterId = (ushort)(firstClusterId + clustersUsed);
@@ -1527,6 +1465,16 @@ internal class DeltaSnapshotSystem
 				if ( _needed.Count == 0 )
 					continue;
 
+				if ( NeedsReliable( _needed ) )
+				{
+					SplitReliable( state, _needed, _reliableEntries );
+					if ( _reliableEntries.Count > 0 )
+						SendReliably( target, state, local, _reliableEntries );
+
+					if ( _needed.Count == 0 )
+						continue;
+				}
+
 				if ( _clusterObjects.Count == 0 )
 					BeginCluster( ref writer, (ushort)(firstClusterId + clusters) );
 
@@ -1567,7 +1515,7 @@ internal class DeltaSnapshotSystem
 		writer.Write( 0 );
 		writer.Write( clusterId );
 		writer.Write( (ushort)0 );
-		writer.Write( SendTime );
+		writer.Write( _packedTime );
 	}
 
 	// The length and object count, filled in once the cluster's contents are known
@@ -1588,7 +1536,7 @@ internal class DeltaSnapshotSystem
 		var message = writer.ToSpan().Slice( 0, end );
 		var connection = target.Connection;
 
-		if ( SendOverride is not null || (connection is not MockConnection && System.NetworkSystem.FindConnection( connection.Id ) != connection) )
+		if ( !SendsDirect( connection ) )
 		{
 			SendMessage( connection, InternalMessageType.DeltaSnapshotCluster, message[5..], ClusterFlags );
 		}
@@ -1600,7 +1548,12 @@ internal class DeltaSnapshotSystem
 			if ( connection.RelayFor( ClusterFlags ) )
 				(shared.RelayTargets ??= _targetLists.TryPop( out var list ) ? list : new()).Add( connection );
 			else
-				connection.Send( shared.Encoded ??= TakeFitPacket( end ) ?? Connection.EncodePacket( message ), ClusterFlags );
+			{
+				if ( shared.Encoded is null && (shared.Encoded = TakeFitPacket( end )) is not null )
+					Connection.RecordSent( message );
+
+				connection.Send( shared.Encoded ??= Connection.EncodePacket( message ), ClusterFlags );
+			}
 		}
 
 		// Cluster ids wrap, so in theory an old unacknowledged one could still be here
@@ -1669,7 +1622,7 @@ internal class DeltaSnapshotSystem
 		{
 			if ( shared.RelayTargets is not null )
 			{
-				System.NetworkSystem.SendMulticast( shared.RelayTargets, shared.Bytes.AsSpan( 0, shared.Length ), ClusterFlags );
+				System.NetworkSystem.SendMulticast( shared.RelayTargets, shared.Bytes.AsSpan( 0, shared.Length ), ClusterFlags, counted: shared.Encoded is not null );
 				shared.RelayTargets.Clear();
 				_targetLists.Push( shared.RelayTargets );
 			}
@@ -1679,6 +1632,195 @@ internal class DeltaSnapshotSystem
 		}
 
 		_shared.Clear();
+	}
+
+	/// <summary>
+	/// More than this to send of one object and its values too big for a packet go in a reliable message of their own
+	/// instead of a cluster. A cluster is unreliable and lost with any of its packets, so values this big (a dupe's
+	/// JSON, a long list) would rarely arrive, or never past Steam's largest message, and go out again on every resend.
+	/// </summary>
+	internal const int ReliableObjectBytes = 64 * 1024;
+
+	/// <summary>
+	/// The biggest value a receiver reads, see <see cref="ReadSnapshot"/>. Bigger ones aren't sent at all.
+	/// </summary>
+	internal const int MaxValueBytes = 16 * 1024 * 1024;
+
+	readonly List<LocalSnapshotState.Entry> _reliableEntries = new();
+
+	static bool NeedsReliable( List<LocalSnapshotState.Entry> entries )
+	{
+		long bytes = 0;
+		foreach ( var entry in entries )
+			bytes += entry.Value?.Length ?? 0;
+
+		return bytes > ReliableObjectBytes;
+	}
+
+	/// <summary>
+	/// Move the values too big for a packet out of <paramref name="needed"/> into <paramref name="reliable"/>, the rest
+	/// still go in clusters. All of them go reliably when a key the others are read with is one. Nothing moves when no
+	/// value is that big: an object's values aren't split across clusters, so they go in one bigger than a packet, as any
+	/// object's that doesn't fit.
+	/// </summary>
+	void SplitReliable( ObjectState state, List<LocalSnapshotState.Entry> needed, List<LocalSnapshotState.Entry> reliable )
+	{
+		reliable.Clear();
+		var big = false;
+		var keys = false;
+
+		foreach ( var entry in needed )
+		{
+			var length = entry.Value?.Length ?? 0;
+			if ( length <= ClusterLimit )
+				continue;
+
+			big = true;
+
+			if ( length > MaxValueBytes )
+			{
+				// Keys the others are read with: none of them go without it, they'd be taken as theirs and dropped
+				if ( entry.SendWithChanges )
+				{
+					reliable.Clear();
+					needed.Clear();
+					return;
+				}
+
+				// Bigger than a receiver reads, so never sent. Taken as theirs, so the object settles until it changes again.
+				state.Acked[entry.Index] = entry.Change;
+				continue;
+			}
+
+			reliable.Add( entry );
+			keys |= entry.SendWithChanges;
+		}
+
+		if ( !big )
+			return;
+
+		needed.RemoveAll( x => (x.Value?.Length ?? 0) > ClusterLimit );
+
+		if ( keys )
+		{
+			reliable.AddRange( needed );
+			needed.Clear();
+			return;
+		}
+
+		// Small keys go along too: a reliable value that arrives before its keys can't be read, and isn't sent again
+		if ( reliable.Count > 0 )
+		{
+			foreach ( var entry in needed )
+			{
+				if ( entry.SendWithChanges )
+					reliable.Add( entry );
+			}
+		}
+	}
+
+	/// <summary>
+	/// Send these entries of an object to <paramref name="target"/> reliably. Steam delivers them, so they count as
+	/// theirs from here: nothing waits on an answer or sends them again. A receiver only turns one away when it doesn't
+	/// have the object any more, or across a change of its snapshot version, which comes with an ownership change or a
+	/// refresh, and both send it everything again.
+	/// </summary>
+	void SendReliably( ConnectionData target, ObjectState state, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		var connection = target.Connection;
+
+		if ( SendsDirect( connection ) )
+		{
+			var shared = ShareReliable( local, entries );
+			connection.Send( shared.Encoded, NetFlags.Reliable, ref shared.Packets );
+		}
+		else
+		{
+			using var writer = WriteSnapshot( local, entries );
+			SendMessage( connection, InternalMessageType.DeltaSnapshot, writer.ToSpan(), NetFlags.Reliable );
+		}
+
+		foreach ( var entry in entries )
+		{
+			state.Sent[entry.Index] = entry.Change;
+			state.SentAt[entry.Index] = Time;
+			if ( entry.Change > state.Acked[entry.Index] )
+				state.Acked[entry.Index] = entry.Change;
+		}
+	}
+
+	/// <summary>
+	/// We send to it ourselves, rather than through a test's <see cref="SendOverride"/> or to a peer we don't know.
+	/// </summary>
+	bool SendsDirect( Connection connection ) =>
+		SendOverride is null && (connection is MockConnection || System.NetworkSystem.FindConnection( connection.Id ) == connection);
+
+	sealed class ReliableMessage
+	{
+		public LocalSnapshotState Local;
+		public uint SnapshotId;
+		public ushort Version;
+		public (int Slot, long Change)[] Entries;
+		public NetPacket Encoded;
+
+		// Its chunks, made once for every connection it goes to
+		public byte[][] Packets;
+	}
+
+	readonly List<ReliableMessage> _reliableShared = new();
+
+	/// <summary>
+	/// The encoded message for these entries. Its bytes follow from the object, its snapshot and which value of each
+	/// slot, so connections that need the same get one message, written, compressed and chunked once.
+	/// </summary>
+	ReliableMessage ShareReliable( LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		foreach ( var shared in _reliableShared )
+		{
+			if ( shared.Local != local || shared.SnapshotId != local.SnapshotId || shared.Version != local.Version || shared.Entries.Length != entries.Count )
+				continue;
+
+			var same = true;
+			for ( var i = 0; i < entries.Count && same; i++ )
+				same = shared.Entries[i] == (entries[i].Slot, entries[i].Change);
+
+			if ( same )
+				return shared;
+		}
+
+		using var snapshot = WriteSnapshot( local, entries );
+		var message = ByteStream.Create( snapshot.Length + 16 );
+
+		try
+		{
+			message.Write( InternalMessageType.DeltaSnapshot );
+			message.Write( snapshot.Length );
+			message.Write( snapshot.ToSpan() );
+
+			var made = new ReliableMessage
+			{
+				Local = local,
+				SnapshotId = local.SnapshotId,
+				Version = local.Version,
+				Entries = entries.Select( x => (x.Slot, x.Change) ).ToArray(),
+				Encoded = Connection.EncodePacket( message.ToSpan() ),
+			};
+
+			_reliableShared.Add( made );
+			return made;
+		}
+		finally
+		{
+			message.Dispose();
+		}
+	}
+
+	void FlushReliableShared()
+	{
+		foreach ( var shared in _reliableShared )
+			shared.Encoded.Release();
+
+		_reliableShared.Clear();
 	}
 
 	readonly List<Connection> _singleSendConnections = new();
@@ -1775,14 +1917,14 @@ internal class DeltaSnapshotSystem
 		// Object id, version, snapshot id, send time, then the entries
 		var size = 16 + 2 + 4 + 8 + 5;
 		foreach ( var entry in entries )
-			size += 5 + 5 + entry.Value.Length;
+			size += 5 + 5 + (entry.Value?.Length ?? 0);
 
 		var writer = ByteStream.Create( size );
 		writer.Write( local.ObjectId );
 		writer.Write( local.Version );
 		writer.Write( local.SnapshotId );
-		writer.Write( SendTime );
-		WriteEntryData( ref writer, entries );
+		writer.Write( _packedTime );
+		WriteEntryData( ref writer, local, entries );
 
 		return writer;
 	}

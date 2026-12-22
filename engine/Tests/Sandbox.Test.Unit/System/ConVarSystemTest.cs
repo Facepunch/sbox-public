@@ -189,6 +189,61 @@ public class ConVarSystemTest
 		Assert.IsTrue( RanProtectedCommand );
 	}
 
+	[TestMethod]
+	public void AutoCompleteFindsVersionOverlayByVersionOrOverlayWithinConsoleLimit()
+	{
+		// DevToolsConsole.Complete requests 20 results and shows them all without further filtering
+		const int consoleLimit = 20;
+
+		string[] names =
+		[
+			"show_version_overlay",
+			"version_zzq_info",
+			"versionzzq_check",
+			"net_version_zzq",
+			"convertversionzzq",
+			"overlay_zzq_debug",
+			"r_overlay_zzq",
+			"debug_overlayszzq",
+			"show_zzq_fps",
+			"zzq_unrelated",
+		];
+
+		var saved = new System.Collections.Generic.Dictionary<string, Command>();
+		foreach ( var name in names )
+		{
+			if ( ConVarSystem.Members.TryGetValue( name, out var existing ) )
+				saved[name] = existing;
+			ConVarSystem.Members[name] = new TestCommand( name, isProtected: false );
+		}
+
+		static System.Collections.Generic.List<string> Complete( string query ) => ConVarSystem.GetAutoComplete( query, consoleLimit ).Select( x => x.Command ).ToList();
+
+		try
+		{
+			var version = Complete( "version" );
+			CollectionAssert.Contains( version, "show_version_overlay", "'version' should suggest show_version_overlay" );
+			CollectionAssert.Contains( version, "version_zzq_info" );
+			CollectionAssert.Contains( version, "convertversionzzq" );
+			CollectionAssert.DoesNotContain( version, "show_zzq_fps" );
+			Assert.IsTrue( version.IndexOf( "version_zzq_info" ) < version.IndexOf( "show_version_overlay" ), "Prefix matches rank first" );
+			Assert.IsTrue( version.IndexOf( "show_version_overlay" ) < version.IndexOf( "convertversionzzq" ), "Word-start matches rank before substring matches" );
+
+			var overlay = Complete( "overlay" );
+			CollectionAssert.Contains( overlay, "show_version_overlay", "'overlay' should suggest show_version_overlay" );
+			CollectionAssert.Contains( overlay, "overlay_zzq_debug" );
+			CollectionAssert.DoesNotContain( overlay, "zzq_unrelated" );
+			Assert.IsTrue( overlay.IndexOf( "overlay_zzq_debug" ) < overlay.IndexOf( "show_version_overlay" ), "Prefix matches rank first" );
+		}
+		finally
+		{
+			foreach ( var name in names )
+				ConVarSystem.Members.Remove( name );
+			foreach ( var pair in saved )
+				ConVarSystem.Members[pair.Key] = pair.Value;
+		}
+	}
+
 	class TestCommand : Command
 	{
 		public TestCommand( string name, bool isProtected )

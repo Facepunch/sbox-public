@@ -38,6 +38,7 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 
 	protected abstract object? GetKey( TItem item );
 	protected abstract ICollectionWrapper Wrap( object collection );
+	protected virtual TItem UpgradeItem( TItem item ) => GetNewInstance( item );
 
 	#endregion
 
@@ -117,20 +118,17 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 	protected override int OnProcessInstance( object oldInstance, object newInstance )
 	{
 		var oldWrapped = Wrap( oldInstance );
-		var newWrapped = Wrap( newInstance );
+		var newWrapped = ReferenceEquals( oldInstance, newInstance ) ? oldWrapped : Wrap( newInstance );
 
-		// If we're editing in-place, make a copy of the old collection
-
-		var oldItems = ReferenceEquals( oldInstance, newInstance )
-			? oldWrapped.ToArray()
-			: oldWrapped.AsEnumerable();
+		// Keep the source intact while upgrading: replacement constructors can read it.
+		// Reuse this snapshot for the upgraded items instead of allocating a second collection.
+		var upgraded = oldWrapped.ToArray();
 
 		// No other code should be running right now, but let's
 		// double-check that nothing else is adding to the collection
 		// while this method runs.
 
 		var expectedItemCount = 0;
-		var warnedThreadInterference = false;
 		var warnedKeyCollision = false;
 
 		var oldPath = CurrentPath;
@@ -146,11 +144,9 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 			// of a replaced type, which runs that type's static constructor, and that code may read this
 			// very collection. It must find the old contents, not a half-filled table.
 
-			var upgraded = new List<TItem>();
-
-			foreach ( var oldItem in oldItems )
+			for ( var i = 0; i < upgraded.Length; i++ )
 			{
-				upgraded.Add( GetNewInstance( oldItem ) );
+				upgraded[i] = UpgradeItem( upgraded[i] );
 			}
 
 			newWrapped.Clear();
@@ -167,15 +163,6 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 					}
 
 					continue;
-				}
-
-				// Error if another thread is interfering during the hotload, we should be the only managed thread running.
-				// Some collections don't have a Count, so have to skip the check there
-
-				if ( newWrapped.Count is { } count && count != expectedItemCount && !warnedThreadInterference )
-				{
-					warnedThreadInterference = true;
-					Log( HotloadEntryType.Error, $"Another thread is modifying this collection during hotload", CurrentDstField );
 				}
 
 				// Try adding the item, keys might start colliding if instances overriding Equals have changed during the hotload,
@@ -198,6 +185,12 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 
 				warnedKeyCollision = true;
 				Log( HotloadEntryType.Error, $"Collection keys ({newKey}) have started colliding during hotload", CurrentDstField );
+			}
+
+			// ConcurrentDictionary.Count takes every stripe lock. Check the completed collection once.
+			if ( newWrapped.Count is { } count && count != expectedItemCount )
+			{
+				Log( HotloadEntryType.Error, $"Another thread is modifying this collection during hotload", CurrentDstField );
 			}
 
 			return 1;

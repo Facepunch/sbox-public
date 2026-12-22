@@ -146,15 +146,20 @@ public class UISheetGroup : Panel
 			if ( _toggle is not null )
 			{
 				_header.AddClass( "toggle-header" );
-				var toggleControl = _header.AddChild( new SwitchControl { Property = _toggle } );
-				label.AddEventListener( "onclick", () => toggleControl.Value = !toggleControl.Value );
+				var toggleControl = _header.AddChild( BaseControl.CreateFor( _toggle ) );
+				if ( toggleControl is SwitchControl toggleSwitch )
+				{
+					label.AddEventListener( "onclick", () => toggleSwitch.Value = !toggleSwitch.Value );
+				}
 			}
 
 			foreach ( var method in headerButtons )
 			{
-				var button = _header.AddChild<UIButton>( "header-button" );
-				button.Method = method;
-				button.MakeIconOnly();
+				var control = BaseControl.CreateFor( method );
+				if ( control is not null )
+				{
+					_header.AddChild( control );
+				}
 			}
 		}
 
@@ -223,9 +228,9 @@ public class UISheetRow : Panel
 			property.TryGetAttribute( out _enabledIf );
 
 		var control = CreateControl( property, out var wide );
-		var isButton = control is UIButton;
+		var isButton = property.IsMethod;
 		var isToggle = control is SwitchControl;
-		var hasName = !isButton && !property.HasAttribute<HideLabelAttribute>();
+		var hasName = control?.IncludeLabel != false && !property.HasAttribute<HideLabelAttribute>();
 
 		SetClass( "wide", wide );
 		SetClass( "toggle", isToggle );
@@ -297,44 +302,17 @@ public class UISheetRow : Panel
 	internal static bool IsHidden( InspectorVisibilityAttribute[] visibility, SerializedObject parent ) => visibility.All( x => x.TestCondition( parent ) );
 
 	/// <summary>
-	/// Pick the control for a property. Anything we don't have a Sandbox one for gets the engine's.
+	/// Creates the registered property editor and applies the sheet's presentation.
 	/// </summary>
-	static Panel CreateControl( SerializedProperty property, out bool wide )
+	static BaseControl CreateControl( SerializedProperty property, out bool wide )
 	{
-		wide = false;
-
-		if ( property.IsMethod )
-			return property.HasAttribute<ButtonAttribute>() ? new UIButton { Method = property } : null;
-
-		var type = property.PropertyType;
-		if ( type is null || Nullable.GetUnderlyingType( type ) is not null )
-			return BaseControl.CreateFor( property );
-
-		if ( type.IsEnum )
-			return new EnumControl { ButtonGroupOptionCount = 2, Property = property };
-
-		if ( UIVector.Supports( type ) )
-			return new UIVector { Property = property };
-
-		if ( type == typeof( string ) && property.TryGetAttribute<ResourceSelectAttribute>( out var resourceSelect ) )
-		{
-			if ( resourceSelect.Popup )
-				return new ResourceSelectControl { Property = property };
-
-			wide = true;
-			return new UIResourceGrid { Property = property };
-		}
-
-		if ( type == typeof( string ) && property.HasAttribute<RopeMaterialsAttribute>() )
-		{
-			wide = true;
-			return new RopeMaterialControl { Property = property };
-		}
-
-		if ( type == typeof( string ) && property.HasAttribute<FontNameAttribute>() )
-			return new UIFontControl { Property = property };
-
 		var control = BaseControl.CreateFor( property );
+		wide = control?.IsWideMode ?? false;
+
+		if ( control is EnumControl enumControl )
+		{
+			enumControl.ButtonGroupOptionCount = 2;
+		}
 
 		if ( control is ColorControl color )
 		{
@@ -353,20 +331,13 @@ public class UISheetRow : Panel
 
 		// the engine's plain text box, in our look and with the placeholder of the property.
 		// The special strings (input actions, fonts, icons) have controls of their own and keep them
-		if ( type == typeof( string ) && control is TextEntry entry && entry.GetType() == typeof( TextEntry ) )
+		if ( control is TextEntry entry && entry.GetType() == typeof( TextEntry ) )
 		{
 			entry.AddClass( "text-field" );
+			entry.SetClass( "text-area", entry.Multiline );
 
 			if ( property.TryGetAttribute<PlaceholderAttribute>( out var placeholder ) )
 				entry.Placeholder = placeholder.Value;
-
-			// [TextArea] is a tall box that takes new lines, under the name like the other wide controls
-			if ( property.HasAttribute<TextAreaAttribute>() )
-			{
-				wide = true;
-				entry.Multiline = true;
-				entry.AddClass( "text-area" );
-			}
 		}
 
 		return control;

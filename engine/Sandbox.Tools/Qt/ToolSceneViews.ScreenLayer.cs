@@ -52,7 +52,7 @@ internal static partial class ToolSceneViews
 				texture = Named( Marshal.PtrToStringUTF8( request.OverlayTexture ) );
 			}
 
-			if ( texture is null || !texture.IsValid ) return;
+			if ( !texture.IsValid() ) return;
 
 			var channel = (Channel)request.OverlayChannel;
 			drawn = channel is > Channel.All and <= Channel.Alpha ? ChannelOf( texture, channel ) : texture;

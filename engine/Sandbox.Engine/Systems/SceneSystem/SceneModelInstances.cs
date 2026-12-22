@@ -44,6 +44,20 @@ public sealed class SceneModelInstances : SceneObject
 	public int Count => instances.Length;
 
 	/// <summary>
+	/// Fades the instances out with horizontal distance from the camera, dithered, and culls them past its end: none by default.
+	/// </summary>
+	internal Borealis.DistanceFade Fade
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			NotifyChanged( Rendering.SceneObjectChange.Settings );
+		}
+	}
+
+	/// <summary>
 	/// Replace all instances, copying them. Each is in this object's space: its <see cref="SceneObject.Transform"/> applies on top.
 	/// </summary>
 	/// <param name="transforms">Where each instance is.</param>
@@ -101,6 +115,7 @@ public sealed class SceneModelInstances : SceneObject
 
 		// The arrays are replaced whole by each SetInstances and never changed, so the render object takes them as they are
 		if ( (change & Rendering.SceneObjectChange.Instances) != 0 ) drawn.Adopt( instances, tints );
+		if ( (change & Rendering.SceneObjectChange.Settings) != 0 ) drawn.Fade = Fade;
 		render.WriteInstances( this, drawn, change );
 	}
 }

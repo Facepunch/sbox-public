@@ -114,6 +114,67 @@ public class ScriptGameTests : SceneTests.SceneTest
 	}
 
 	/// <summary>
+	/// Scripts can look up phrases through both public localization APIs, as compiled code can.
+	/// </summary>
+	[TestMethod]
+	public void ScriptsCanLookUpLanguagePhrases()
+	{
+		const string token = "scripttest.greeting";
+		const string translation = "Hello from a script";
+		ThreadSafe.MarkMainThread();
+		var previousLanguage = Game.Language;
+		var previousCode = Application.LanguageCode;
+		var context = GlobalContext.Current;
+		var previousUISystem = context.UISystem;
+		MemoryFileSystem phrases = null;
+		UISystem uiSystem = null;
+		LanguageContainer language = null;
+		try
+		{
+			phrases = new MemoryFileSystem();
+			uiSystem = new UISystem();
+			context.UISystem = uiSystem;
+			language = new LanguageContainer();
+			Game.Language = language;
+
+			phrases.WriteAllText( "en/scripttest.json", $$"""{ "{{token}}": "{{translation}}" }""" );
+			language.FileSystem.Mount( phrases );
+			Application.LanguageCode = "en";
+			language.Tick();
+
+			Assert.AreEqual( translation, Game.Language.GetPhrase( token ) );
+			Assert.AreEqual( translation, Language.GetPhrase( token ) );
+
+			foreach ( var source in new[]
+			{
+				$"return Game.Language.GetPhrase( \"{token}\" );",
+				$"return Language.GetPhrase( \"{token}\" );",
+				$"return Sandbox.Language.GetPhrase( \"{token}\" );",
+			} )
+			{
+				var script = Game.Scripting.CreateScript( source );
+				Assert.AreEqual( translation, script.RunAndReturn<string>(), source );
+				Assert.IsNull( script.LastError, $"{source}: {script.LastError?.Message}" );
+			}
+		}
+		finally
+		{
+			try
+			{
+				language?.Shutdown();
+				phrases?.Dispose();
+				uiSystem?.Clear();
+			}
+			finally
+			{
+				Game.Language = previousLanguage;
+				Application.LanguageCode = previousCode;
+				context.UISystem = previousUISystem;
+			}
+		}
+	}
+
+	/// <summary>
 	/// A game script cannot accidentally read a different current context's scene.
 	/// </summary>
 	[TestMethod]

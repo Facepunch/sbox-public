@@ -1,5 +1,6 @@
 using Sandbox.Engine;
 using System.ComponentModel;
+using System.Reflection;
 
 namespace Sandbox;
 
@@ -35,15 +36,15 @@ public static class ChangeCallback
 			x.IsNamed( functionName ) &&
 			x.IsStatic == isStatic &&
 			x.Parameters.Length == 2 &&
-			x.Parameters[0].ParameterType == typeof( T ) &&
-			x.Parameters[1].ParameterType == typeof( T ) );
+			x.Parameters[0].ParameterType == property.PropertyType &&
+			x.Parameters[1].ParameterType == property.PropertyType );
 
 		var methodWithoutParams = method is not null ? null : type.Methods.FirstOrDefault( x =>
 			x.IsNamed( functionName ) &&
 			x.IsStatic == isStatic &&
 			x.Parameters.Length == 0 );
 
-		var oldValue = property.GetValue( p.Object );
+		var oldValue = BindToInstance( property.PropertyInfo, p.Object ).GetValue( p.Object );
 		var isTheSame = Equals( p.Value, oldValue );
 
 		p.Setter( p.Value );
@@ -74,9 +75,9 @@ public static class ChangeCallback
 		try
 		{
 			if ( method is not null )
-				method.Invoke( p.Object, new[] { oldValue, p.Value } );
+				BindToInstance( (MethodInfo)method.MemberInfo, p.Object ).Invoke( p.Object, [oldValue, p.Value] );
 			else if ( methodWithoutParams is not null )
-				methodWithoutParams.Invoke( p.Object );
+				BindToInstance( (MethodInfo)methodWithoutParams.MemberInfo, p.Object ).Invoke( p.Object, null );
 			else
 				Log.Warning(
 					$"{type.Name}.{property.Name} has [Change] but we can not find {functionName}( {property.PropertyType} oldValue, {property.PropertyType} newValue )" );
@@ -85,5 +86,13 @@ public static class ChangeCallback
 		{
 			Log.Error( e );
 		}
+	}
+
+	/// <summary>
+	/// Binds a member declared on a generic type to the constructed type the instance inherits.
+	/// </summary>
+	static TMember BindToInstance<TMember>( TMember member, object instance ) where TMember : MemberInfo
+	{
+		return instance?.GetType().GetInheritedConstructedMember( member ) ?? member;
 	}
 }

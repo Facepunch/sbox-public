@@ -16,10 +16,11 @@ public class Projects
 		Assert.AreEqual( "videocam", json[nameof( MovieProject.Icon )]?.GetValue<string>() );
 		Assert.IsNotNull( json[nameof( MovieProject.Color )] );
 
-		var snapshot = project.Snapshot();
+		var restored = new MovieProject();
+		restored.Deserialize( json );
 
-		Assert.AreEqual( "videocam", snapshot.Icon );
-		Assert.AreEqual( project.Color, snapshot.Color );
+		Assert.AreEqual( "videocam", restored.Icon );
+		Assert.AreEqual( project.Color, restored.Color );
 	}
 
 	/// <summary>

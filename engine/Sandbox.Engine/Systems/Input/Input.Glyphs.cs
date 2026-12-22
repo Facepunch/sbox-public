@@ -1,4 +1,6 @@
-﻿namespace Sandbox;
+﻿using System.Collections.Concurrent;
+
+namespace Sandbox;
 
 public static partial class Input
 {
@@ -7,19 +9,19 @@ public static partial class Input
 
 	static Texture LoadGlyphTexture( string vendor, string key, bool outline = false, InputGlyphSize size = InputGlyphSize.Small )
 	{
-		key = key.ToLowerInvariant();
 		var px = size.ToPixels();
 
-		if ( outline )
-		{
-			var outlinePath = $"/ui/glyphs/{vendor}/outline/{key}.svg?w={px}&h={px}";
-			var tx = Texture.Load( outlinePath, false );
-			if ( tx is not null ) return tx;
-		}
+		if ( outline && Texture.Load( GlyphPath( vendor, key, px, true ), false ) is { } tx )
+			return tx;
 
-		var path = $"/ui/glyphs/{vendor}/{key}.svg?w={px}&h={px}";
-		return Texture.Load( path, false );
+		return Texture.Load( GlyphPath( vendor, key, px, false ), false );
 	}
+
+	// UI asks for glyphs every frame, so build each path once. No leading slash: Texture.Load would cut it off again.
+	static readonly ConcurrentDictionary<(string Vendor, string Key, int Px, bool Outline), string> GlyphPaths = new();
+
+	static string GlyphPath( string vendor, string key, int px, bool outline ) => GlyphPaths.GetOrAdd( (vendor, key, px, outline), static x =>
+		$"ui/glyphs/{x.Vendor}/{(x.Outline ? "outline/" : "")}{x.Key.ToLowerInvariant()}.svg?w={x.Px}&h={x.Px}" );
 
 	/// <summary>
 	/// Tries to load a glyph texture, will seek the current vendor controller (Xbox, PlayStation, Nintendo) and fall back to Xbox if not found.
@@ -37,13 +39,13 @@ public static partial class Input
 			if ( ForceDefaultVendor ) vendor = "xbox";
 
 			// Did we find our vendor's texture?
-			if ( LoadGlyphTexture( vendor, file.ToLowerInvariant(), outline, size ) is Texture vendorTex ) return vendorTex;
+			if ( LoadGlyphTexture( vendor, file, outline, size ) is Texture vendorTex ) return vendorTex;
 
 			// Try using xbox
-			if ( LoadGlyphTexture( "xbox", file.ToLowerInvariant(), outline, size ) is Texture xboxTex ) return xboxTex;
+			if ( LoadGlyphTexture( "xbox", file, outline, size ) is Texture xboxTex ) return xboxTex;
 		}
 
-		return LoadGlyphTexture( "default", file.ToLowerInvariant(), outline, size );
+		return LoadGlyphTexture( "default", file, outline, size );
 	}
 
 	/// <summary>
@@ -51,28 +53,26 @@ public static partial class Input
 	/// </summary>
 	/// <param name="key"></param>
 	/// <returns></returns>
-	static string GetButtonName( string key )
+	static string GetButtonName( string key ) => ButtonNames.TryGetValue( key, out var name ) ? name : key;
+
+	static readonly Dictionary<string, string> ButtonNames = new( StringComparer.OrdinalIgnoreCase )
 	{
-		return key.ToLowerInvariant() switch
-		{
-			"/" => "slash",
-			"\\" => "backslash",
-			"." => "period",
-			"," => "comma",
-			"-" => "minus",
-			"=" => "equals",
-			"'" => "apostrophe",
-			"`" => "backquote",
-			"[" => "leftbracket",
-			"]" => "rightbracket",
-			"rwin" => "windows",
-			"lwin" => "windows",
-			"left shift" => "shift",
-			"left ctrl" => "ctrl",
-			"left alt" => "alt",
-			_ => key
-		};
-	}
+		["/"] = "slash",
+		["\\"] = "backslash",
+		["."] = "period",
+		[","] = "comma",
+		["-"] = "minus",
+		["="] = "equals",
+		["'"] = "apostrophe",
+		["`"] = "backquote",
+		["["] = "leftbracket",
+		["]"] = "rightbracket",
+		["rwin"] = "windows",
+		["lwin"] = "windows",
+		["left shift"] = "shift",
+		["left ctrl"] = "ctrl",
+		["left alt"] = "alt",
+	};
 
 	/// <summary>
 	/// Get a glyph texture from the controller bound to the action.
@@ -81,13 +81,13 @@ public static partial class Input
 	/// <remarks>You should update your UI with this every frame, it's very cheap to call and context can change.</remarks>
 	public static Texture GetGlyph( string name, InputGlyphSize size = InputGlyphSize.Small, bool outline = false )
 	{
-		var action = InputActions?
-			.FirstOrDefault( x => string.Equals( x.Name, name, StringComparison.OrdinalIgnoreCase ) );
-
-		if ( action is null )
+		var index = GetActionIndex( name );
+		if ( index == -1 )
 		{
 			return LoadGlyphTexture( "unknown", size, outline );
 		}
+
+		var action = InputActions[index];
 
 		var key = GetButtonOrigin( action );
 		if ( key is null )
@@ -95,13 +95,13 @@ public static partial class Input
 			return LoadGlyphTexture( "unknown", size, outline );
 		}
 
-		key = GetButtonName( key.ToLowerInvariant() );
+		key = GetButtonName( key );
 
 		if ( string.IsNullOrEmpty( key ) ) key = "UNBOUND";
 
 		if ( UsingController )
 		{
-			key = $"{action.GamepadCode.ToString().ToLowerInvariant()}";
+			key = action.GamepadCode.ToString();
 		}
 
 		// Find an existing texture

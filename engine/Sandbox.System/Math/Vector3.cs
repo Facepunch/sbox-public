@@ -512,6 +512,33 @@ public partial struct Vector3 : System.IEquatable<Vector3>, IParsable<Vector3>, 
 	}
 
 	/// <summary>
+	/// Moves a point <paramref name="current"/> towards <paramref name="target"/> by at most <paramref name="maxDistanceDelta"/> units,
+	/// without overshooting the target. A negative delta moves away from the target.
+	/// </summary>
+	/// <param name="current">The point to move from.</param>
+	/// <param name="target">The point to move towards.</param>
+	/// <param name="maxDistanceDelta">The maximum distance to move.</param>
+	[ActionGraphNode( "geom.movetowards" ), Pure, Group( "Math/Geometry" ), Icon( "near_me" )]
+	public static Vector3 MoveTowards( Vector3 current, Vector3 target, float maxDistanceDelta )
+	{
+		var delta = target - current;
+		var sqrDist = delta.LengthSquared;
+
+		if ( sqrDist == 0 || (maxDistanceDelta >= 0 && sqrDist <= maxDistanceDelta * maxDistanceDelta) )
+			return target;
+
+		return current + delta / MathF.Sqrt( sqrDist ) * maxDistanceDelta;
+	}
+
+	/// <summary>
+	/// Moves this point towards <paramref name="target"/> by at most <paramref name="maxDistanceDelta"/> units,
+	/// without overshooting the target. A negative delta moves away from the target.
+	/// </summary>
+	/// <param name="target">The point to move towards.</param>
+	/// <param name="maxDistanceDelta">The maximum distance to move.</param>
+	public readonly Vector3 MoveTowards( in Vector3 target, float maxDistanceDelta ) => MoveTowards( this, target, maxDistanceDelta );
+
+	/// <summary>
 	/// Returns a new vector with all values positive. -5 becomes 5, etc.
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]

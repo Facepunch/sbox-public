@@ -104,6 +104,106 @@ public partial class InstancesTest
 		Assert.AreEqual( new Color( 1, 0, 0, 1 ), prefabScene.Components.Get<ModelRenderer>().Tint );
 	}
 
+	/// <summary>
+	/// "Replace Component" keeps the old component's id but changes its type.
+	/// Instances must pick up the new type instead of reusing the old component.
+	/// </summary>
+	[TestMethod]
+	public void ReplacedPrefabComponentTypePropagatesToInstance()
+	{
+		var saveLocation = "___replace_component_type.prefab";
+
+		using var prefab = SceneTests.Helpers.RegisterPrefabFromJson( saveLocation, _basicPrefabSource );
+		var pfile = ResourceLibrary.Get<PrefabFile>( saveLocation );
+		var prefabScene = SceneUtility.GetPrefabScene( pfile );
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var instance = prefabScene.Clone( Vector3.Zero );
+		var oldInstanceComponent = instance.Components.Get<ModelRenderer>();
+		Assert.IsNotNull( oldInstanceComponent );
+		var instanceComponentId = oldInstanceComponent.Id;
+
+		ReplaceModelRendererWithSkinned( prefabScene );
+		prefabScene.ToPrefabFile();
+
+		instance.UpdateFromPrefab();
+
+		var renderers = instance.Components.GetAll<ModelRenderer>( FindMode.EverythingInSelf ).ToList();
+		Assert.AreEqual( 1, renderers.Count );
+		Assert.IsInstanceOfType<SkinnedModelRenderer>( renderers[0] );
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), renderers[0].Tint );
+		Assert.IsFalse( oldInstanceComponent.IsValid() );
+
+		// The replacement keeps the instance's id and is what the scene directory resolves it to
+		Assert.AreEqual( instanceComponentId, renderers[0].Id );
+		Assert.AreSame( renderers[0], scene.Directory.FindComponentByGuid( instanceComponentId ) );
+	}
+
+	/// <summary>
+	/// "Replace Component" in a prefab must also propagate to instances of it nested in another prefab.
+	/// </summary>
+	[TestMethod]
+	public void ReplacedPrefabComponentTypePropagatesToNestedPrefab()
+	{
+		var innerLocation = "___replace_component_inner.prefab";
+		var outerLocation = "___replace_component_outer.prefab";
+
+		using var innerPrefab = SceneTests.Helpers.RegisterPrefabFromJson( innerLocation, _basicPrefabSource );
+		using var outerPrefab = SceneTests.Helpers.RegisterPrefabFromJson( outerLocation, _outerPrefabWithNestedPrefabSource.Replace( "__nestedPrefab.prefab", innerLocation ) );
+
+		var innerPrefabScene = SceneUtility.GetPrefabScene( ResourceLibrary.Get<PrefabFile>( innerLocation ) );
+		var outerPrefabScene = SceneUtility.GetPrefabScene( ResourceLibrary.Get<PrefabFile>( outerLocation ) );
+
+		// A live instance of the outer prefab, whose nested prefab instance holds the component being replaced
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var outerInstance = outerPrefabScene.Clone( Vector3.Zero );
+		var outerRenderer = outerInstance.Components.Get<ModelRenderer>();
+		Assert.IsNotNull( outerRenderer );
+		var oldNestedComponent = outerInstance.Children[0].Components.Get<ModelRenderer>();
+		Assert.IsNotNull( oldNestedComponent );
+		var nestedComponentId = oldNestedComponent.Id;
+
+		ReplaceModelRendererWithSkinned( innerPrefabScene );
+		innerPrefabScene.ToPrefabFile();
+
+		// The outer prefab's cached scene picks up the replaced nested component
+		var cachedNested = outerPrefabScene.Children[0].Components.GetAll<ModelRenderer>( FindMode.EverythingInSelf ).ToList();
+		Assert.AreEqual( 1, cachedNested.Count );
+		Assert.IsInstanceOfType<SkinnedModelRenderer>( cachedNested[0] );
+
+		outerInstance.UpdateFromPrefab();
+
+		var renderers = outerInstance.Children[0].Components.GetAll<ModelRenderer>( FindMode.EverythingInSelf ).ToList();
+		Assert.AreEqual( 1, renderers.Count );
+		Assert.IsInstanceOfType<SkinnedModelRenderer>( renderers[0] );
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), renderers[0].Tint );
+		Assert.IsFalse( oldNestedComponent.IsValid() );
+		Assert.AreEqual( nestedComponentId, renderers[0].Id );
+		Assert.AreSame( renderers[0], scene.Directory.FindComponentByGuid( nestedComponentId ) );
+
+		// The outer prefab's own renderer is untouched and still reused
+		Assert.IsTrue( outerRenderer.IsValid() );
+		Assert.AreSame( outerRenderer, outerInstance.Components.Get<ModelRenderer>() );
+		Assert.IsNotInstanceOfType<SkinnedModelRenderer>( outerRenderer );
+	}
+
+	/// <summary>
+	/// Emulates the inspector's "Replace Component" action: the old component is destroyed and a
+	/// component of the new type is created and deserialized from the old one's json, keeping its id.
+	/// </summary>
+	static void ReplaceModelRendererWithSkinned( GameObject go )
+	{
+		var oldComponent = go.Components.Get<ModelRenderer>();
+		var id = oldComponent.Id;
+		var json = oldComponent.Serialize().AsObject();
+		oldComponent.Destroy();
+		var newComponent = go.Components.Create( Game.TypeLibrary.GetType( typeof( SkinnedModelRenderer ) ) );
+		newComponent.DeserializeImmediately( json );
+		Assert.AreEqual( id, newComponent.Id );
+	}
+
 	static readonly string _basicPrefabSource = """"
 	{
 		"__guid": "fab370f8-2e2c-48cf-a523-e4be49723490",

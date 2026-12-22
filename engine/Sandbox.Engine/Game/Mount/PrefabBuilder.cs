@@ -48,7 +48,8 @@ public sealed class PrefabBuilder
 	/// </summary>
 	public PrefabBuildScope Scope()
 	{
-		_scene = new Scene();
+		// Game systems can create helper objects before the mount creates its prefab root.
+		_scene = new Scene( isEditor: false, includeGameSystems: false );
 		return new PrefabBuildScope( _scene );
 	}
 

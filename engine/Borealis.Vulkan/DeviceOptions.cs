@@ -5,6 +5,11 @@ namespace Borealis.Vulkan;
 /// </summary>
 public sealed class DeviceOptions
 {
+	/// <summary>
+	/// Optional profiler for device creation and subsequent device operations.
+	/// </summary>
+	public IDeviceProfiler Profiler { get; init; }
+
 	/// <summary>The application's name, which drivers and tools see.</summary>
 	public string ApplicationName { get; init; } = "Borealis";
 
@@ -144,7 +149,6 @@ public sealed class DeviceOptions
 	/// <summary>
 	/// Use fast graphics pipeline libraries where supported. Disable with <c>-no-pipeline-library</c> or
 	/// <c>BOREALIS_PIPELINE_LIBRARY=0</c>.
-	/// NVIDIA drivers require an explicit <c>BOREALIS_PIPELINE_LIBRARY=1</c> opt-in.
 	/// </summary>
 	public bool PipelineLibraries { get; init; } = !Environment.GetCommandLineArgs().Contains( "-no-pipeline-library", StringComparer.OrdinalIgnoreCase )
 		&& Environment.GetEnvironmentVariable( "BOREALIS_PIPELINE_LIBRARY" ) != "0";
@@ -157,16 +161,26 @@ public sealed class DeviceOptions
 	public bool PipelinePartManifest { get; init; } = !Environment.GetCommandLineArgs().Contains( "-no-part-manifest", StringComparer.OrdinalIgnoreCase )
 		&& Environment.GetEnvironmentVariable( "BOREALIS_PART_MANIFEST" ) != "0";
 
+	/// <summary>Replay a shader's parts when it appears. Use a separate menu cache until
+	/// <see cref="Device.PrewarmRecordedShaders"/> loads the game cache and the remaining recorded shaders.</summary>
+	public bool DeferRecordedShaders { get; init; }
+
 	/// <summary>Part of the adapter's name to prefer, or null for the first discrete GPU.</summary>
 	public string PreferredAdapter { get; init; }
+
+	/// <summary>
+	/// Select a required <c>VkPhysicalDevice</c> for the newly created <c>VkInstance</c>, as required by an external
+	/// runtime such as OpenXR. The returned handle must belong to that instance and meet Borealis's requirements;
+	/// zero or an incompatible device fails creation. Takes precedence over <see cref="PreferredAdapter"/>.
+	/// </summary>
+	public Func<nint, nint> RequiredPhysicalDevice { get; init; }
 
 	/// <summary>Whether swap chains will be made: enables the surface extensions. Offscreen devices can leave it off.</summary>
 	public bool Presentation { get; init; } = true;
 
 	/// <summary>
-	/// More instance extensions to enable: the ones a window system asks for to make its own surfaces
-	/// (<see cref="SurfaceSource.Custom"/>, such as SDL's <c>SDL_Vulkan_GetInstanceExtensions</c>). Creating the device
-	/// fails if one isn't available.
+	/// More required instance extensions, for example those requested by a window system or external runtime.
+	/// Creating the device fails if one isn't available.
 	/// </summary>
 	public IReadOnlyList<string> InstanceExtensions { get; init; }
 
@@ -175,6 +189,12 @@ public sealed class DeviceOptions
 	/// device would like (a vendor upscaler, <see cref="Device.Native"/>).
 	/// </summary>
 	public IReadOnlyList<string> OptionalInstanceExtensions { get; init; }
+
+	/// <summary>
+	/// More required device extensions, for example those requested by an external runtime. Creating the device fails
+	/// if the chosen physical device does not support one.
+	/// </summary>
+	public IReadOnlyList<string> DeviceExtensions { get; init; }
 
 	/// <summary>
 	/// Device extensions to enable where the device has them, asked for once the adapter is chosen: given the
@@ -191,6 +211,9 @@ public sealed class DeviceOptions
 	/// the device is disposed, if pipelines were made since.
 	/// </summary>
 	public string PipelineCacheFolder { get; init; }
+
+	/// <summary>Change when shader code generation changes to retire the driver's old compiled pipelines.</summary>
+	public int PipelineCacheGeneration { get; init; }
 
 	/// <summary>Validation and driver messages. Called on any thread. Errors are also counted in <see cref="Device.ValidationErrors"/>.</summary>
 	public Action<DeviceMessage> Message { get; init; }

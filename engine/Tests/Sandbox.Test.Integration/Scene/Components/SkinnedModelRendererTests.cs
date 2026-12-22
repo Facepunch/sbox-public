@@ -53,9 +53,11 @@ public class SkinnedRendererTest
 	/// </summary>
 	static SkinnedModelRenderer CreateHumanRenderer( Scene scene, out GameObject go )
 	{
+		var model = HumanModel;
+		if ( model is not { IsValid: true } ) Missing.Content( "The compiled Citizen human model is required." );
 		go = scene.CreateObject();
 		var smr = go.Components.Create<SkinnedModelRenderer>( false );
-		smr.Model = HumanModel;
+		smr.Model = model;
 		smr.Enabled = true;
 		return smr;
 	}
@@ -100,18 +102,207 @@ public class SkinnedRendererTest
 	}
 
 	/// <summary>
-	/// Walks the parent chain of a GameObject to determine whether it descends from
-	/// the given ancestor.
+	/// Bone name lookups keep their behaviour: every bone resolves to itself (case-insensitively),
+	/// and missing or null names fail, including through the renderer's string overloads.
 	/// </summary>
-	static bool IsDescendantOf( GameObject child, GameObject ancestor )
+	[TestMethod]
+	public void BoneNameLookupResolvesEveryBoneAndRejectsMissing()
 	{
-		for ( var p = child.Parent; p is not null; p = p.Parent )
-		{
-			if ( p == ancestor )
-				return true;
-		}
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
 
-		return false;
+		try
+		{
+			var smr = CreateHumanRenderer( scene, out _ );
+			var bones = HumanModel.Bones;
+
+			foreach ( var bone in bones.AllBones )
+			{
+				var found = bones.GetBone( bone.NameToken );
+				Assert.IsNotNull( found, $"{bone.Name} should resolve" );
+				Assert.IsTrue( found.IsNamed( bone.Name ) );
+				Assert.AreSame( found, bones.GetBone( (StringToken)bone.Name.ToUpperInvariant() ), $"{bone.Name} should resolve case-insensitively" );
+			}
+
+			Assert.IsNull( bones.GetBone( "not_a_real_bone" ) );
+			Assert.IsNull( bones.GetBone( null ) );
+			Assert.IsFalse( bones.HasBone( "not_a_real_bone" ) );
+
+			Assert.IsTrue( smr.TryGetBoneTransformLocal( "HAND_R", out var local ) );
+			Assert.IsTrue( smr.TryGetBoneTransformLocal( bones.GetBone( "hand_R" ), out var direct ) );
+			Assert.IsTrue( local == direct, "String and bone overloads agree" );
+
+			Assert.IsFalse( smr.TryGetBoneTransformLocal( "not_a_real_bone", out var missingLocal ) );
+			Assert.IsTrue( missingLocal == global::Transform.Zero );
+			Assert.IsFalse( smr.TryGetBoneTransform( "not_a_real_bone", out var missingWorld ) );
+			Assert.IsTrue( missingWorld == global::Transform.Zero );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void BoneReadsRejectMissingNativePoseEntries()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var renderer = CreateHumanRenderer( scene, out _ );
+			var bone = renderer.Model.Bones.AllBones[1];
+			Assert.IsTrue( renderer.TryGetBoneTransform( bone, out _ ) );
+
+			// Model replacement can leave the managed skeleton ahead of the native pose.
+			var smaller = Model.Builder.AddBone( "root", Vector3.Zero, Rotation.Identity ).Create();
+			var instance = renderer.SceneModel.animNative.Instance;
+			instance.SetModel( smaller.native, Transform.Zero );
+			Assert.IsFalse( renderer.TryGetBoneTransform( bone, out var world ) );
+			Assert.AreEqual( Transform.Zero, world );
+			Assert.IsFalse( renderer.TryGetBoneTransformLocal( bone, out var local ) );
+			Assert.AreEqual( Transform.Zero, local );
+			Assert.IsFalse( renderer.TryGetBoneTransformAnimation( bone, out var animation ) );
+			Assert.AreEqual( Transform.Zero, animation );
+
+			Assert.IsFalse( renderer.TrySetBoneTransform( bone.NameToken, Transform.Zero ) );
+			renderer.SetBoneTransform( bone, Transform.Zero );
+			Assert.IsFalse( renderer.SceneModel.HasBoneOverrides() );
+
+			instance.SetModel( default, Transform.Zero );
+			Assert.IsFalse( renderer.TryGetBoneTransform( renderer.Model.Bones.Root, out _ ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void BoneOverridesAndVelocitiesRequireTheRenderersCurrentModel()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var renderer = CreateHumanRenderer( scene, out _ );
+			var bone = renderer.Model.Bones.Root;
+			var token = bone.NameToken;
+			var pose = renderer.SceneModel;
+			var other = Model.Load( "models/citizen_clothes/hair/hair_longbob/models/hair_longbob_m_human.vmdl" );
+			if ( other is not { IsValid: true } || other.IsError ) Missing.Content( "The compiled Citizen long bob model is required." );
+
+			// The index exists in both skeletons. Only the scene model has changed.
+			pose.Model = other;
+			Assert.AreNotSame( renderer.Model, pose.Model );
+			pose.SetBoneWorldTransform( bone.Index, new Transform( Vector3.Up * 128 ) );
+			pose.GetBoneVelocity( bone.Index, out var moving, out _ );
+			Assert.AreNotEqual( Vector3.Zero, moving );
+			Assert.IsFalse( renderer.TryGetBoneTransform( token, out _ ) );
+			Assert.IsFalse( renderer.TryGetBoneTransformLocal( token, out _ ) );
+			Assert.IsFalse( renderer.TryGetBoneTransformAnimation( token, out _ ) );
+			Assert.AreEqual( default( SkinnedModelRenderer.BoneVelocity ), renderer.GetBoneVelocities()[bone.Index] );
+			Assert.AreEqual( default( SkinnedModelRenderer.BoneVelocity ), renderer.GetBoneVelocity( token ) );
+			Assert.AreEqual( default( SkinnedModelRenderer.BoneVelocity ), renderer.GetBoneVelocity( bone ) );
+			Assert.IsFalse( renderer.TrySetBoneTransform( token, Transform.Zero ) );
+			renderer.SetBoneTransform( bone, Transform.Zero );
+			Assert.IsFalse( pose.HasBoneOverrides() );
+
+			pose.Model = renderer.Model;
+			pose.SetBoneWorldTransform( bone.Index, new Transform( Vector3.Up * 128 ) );
+			pose.GetBoneVelocity( bone.Index, out var expected, out _ );
+			Assert.AreNotEqual( Vector3.Zero, expected );
+			Assert.AreEqual( expected, renderer.GetBoneVelocity( token ).Linear );
+			Assert.AreEqual( expected, renderer.GetBoneVelocity( bone ).Linear );
+			Assert.IsTrue( renderer.TrySetBoneTransform( token, Transform.Zero ) );
+			Assert.IsTrue( pose.HasBoneOverrides() );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void BoneTokensReadIdentityAndRejectForeignAndStaleBones()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var renderer = CreateHumanRenderer( scene, out _ );
+			var model = renderer.Model;
+			var root = model.Bones.Root;
+			var token = root.NameToken;
+			renderer.SceneModel.SetBoneWorldTransform( root.Index, Transform.Zero );
+			Assert.IsTrue( renderer.TryGetBoneTransform( token, out var world ) );
+			Assert.AreEqual( Transform.Zero, world );
+			Assert.IsTrue( renderer.TryGetBoneTransformLocal( token, out var local ) );
+			Assert.AreEqual( Transform.Zero, local );
+			Assert.IsTrue( renderer.TryGetBoneTransform( root, out world ) );
+			Assert.AreEqual( Transform.Zero, world );
+			Assert.IsTrue( renderer.TryGetBoneTransformAnimation( token, out _ ) );
+			Assert.AreEqual( world, renderer.SceneModel.GetBoneWorldTransform( token ) );
+			Assert.AreEqual( local, renderer.SceneModel.GetBoneLocalTransform( token ) );
+
+			var foreign = Model.Builder.AddBone( root.Name, Vector3.Zero, Rotation.Identity ).Create().Bones.Root;
+			Assert.IsFalse( renderer.TryGetBoneTransform( foreign, out _ ) );
+			Assert.IsFalse( renderer.TryGetBoneTransformLocal( foreign, out _ ) );
+			Assert.IsFalse( renderer.TryGetBoneTransformAnimation( foreign, out _ ) );
+			renderer.SetBoneTransform( foreign, Transform.Zero );
+			Assert.IsFalse( renderer.SceneModel.HasBoneOverrides() );
+
+			model.OnReloaded();
+			Assert.IsFalse( renderer.TryGetBoneTransform( root, out _ ) );
+			renderer.SetBoneTransform( root, Transform.Zero );
+			Assert.IsFalse( renderer.SceneModel.HasBoneOverrides() );
+			Assert.IsTrue( renderer.TryGetBoneTransform( token, out _ ) );
+			var current = model.Bones.GetBone( token );
+			Assert.IsTrue( renderer.TryGetBoneTransform( current, out _ ) );
+			renderer.SetBoneTransform( current, Transform.Zero );
+			Assert.IsTrue( renderer.SceneModel.HasBoneOverrides() );
+			Assert.IsTrue( renderer.TrySetBoneTransform( token, Transform.Zero ) );
+			Assert.IsFalse( renderer.TrySetBoneTransform( "absent", Transform.Zero ) );
+
+			renderer.Model = Model.Cube;
+			Assert.IsFalse( renderer.TryGetBoneTransform( token, out world ) );
+			Assert.AreEqual( Transform.Zero, world );
+			renderer.Model = model;
+			Assert.IsTrue( renderer.TryGetBoneTransform( token, out _ ) );
+			renderer.Model = null;
+			Assert.IsFalse( renderer.TryGetBoneTransform( token, out _ ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod, TestCategory( Allocations.Category )]
+	public void RepeatedBoneTokenReadsDoNotAllocate()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var renderer = CreateHumanRenderer( scene, out _ );
+			StringToken hand = "hand_R";
+			StringToken missing = "absent";
+			Allocations.AssertSettles( "Bone token lookup and pose reads", () =>
+			{
+				for ( int i = 0; i < 100; i++ )
+				{
+					if ( !renderer.TryGetBoneTransform( hand, out _ ) || !renderer.TryGetBoneTransformLocal( hand, out _ )
+						|| !renderer.TryGetBoneTransformAnimation( hand, out _ ) || renderer.TryGetBoneTransform( missing, out _ )
+						|| renderer.Model.Bones.GetBone( hand ) is null )
+						Assert.Fail( "Bone lookup changed while reading the same pose." );
+				}
+			} );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>
@@ -465,8 +656,11 @@ public class SkinnedRendererTest
 		smr.Sequence.PlaybackRate = 1.5f;
 		Assert.AreEqual( 1.5f, smr.PlaybackRate, "Sequence.PlaybackRate aliases the renderer's PlaybackRate" );
 
+		var sequence = smr.Sequence;
 		go.Destroy();
 		scene.ProcessDeletes();
+
+		Assert.AreEqual( 0, sequence.SequenceNames.Count );
 	}
 
 	/// <summary>
@@ -528,7 +722,7 @@ public class SkinnedRendererTest
 		Assert.IsTrue( pelvis.IsValid() );
 		Assert.IsTrue( string.Equals( "pelvis", pelvis.Name, StringComparison.OrdinalIgnoreCase ), "Bone objects take their bone's name" );
 		Assert.IsTrue( pelvis.Flags.HasFlag( GameObjectFlags.Bone ), "Bone objects are flagged as bones" );
-		Assert.IsTrue( IsDescendantOf( pelvis, go ), "Bone objects live under the renderer's GameObject" );
+		Assert.IsTrue( go.IsDescendant( pelvis ), "Bone objects live under the renderer's GameObject" );
 
 		var bone = HumanModel.Bones.GetBone( "pelvis" );
 		Assert.IsNotNull( bone );
@@ -588,6 +782,36 @@ public class SkinnedRendererTest
 
 		go.Destroy();
 		scene.ProcessDeletes();
+	}
+
+	[TestMethod]
+	public void BatchedLocalAttachmentsFollowNamesAndOrder()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var renderer = CreateHumanRenderer( scene, out var go );
+			go.WorldTransform = new Transform( new Vector3( 100, 20, 10 ), Rotation.FromYaw( 30 ) );
+			renderer.CreateAttachments = true;
+			scene.GameTick();
+
+			var model = renderer.SceneModel;
+			var names = renderer.Model.Attachments.All.Select( a => a.Name ).Reverse().Append( "HAND_r" ).ToArray();
+			var tokens = names.Select( name => (StringToken)name ).ToArray();
+			var transforms = new Transform[names.Length];
+			Assert.IsTrue( model.GetLocalAttachments( tokens, transforms ) );
+			for ( int i = 0; i < names.Length; i++ )
+				Assert.AreEqual( model.GetAttachment( names[i], false ).Value, transforms[i], names[i] );
+
+			Assert.IsFalse( model.GetLocalAttachments( tokens, transforms.AsSpan( 1 ) ) );
+			tokens[0] = "not_an_attachment";
+			Assert.IsFalse( model.GetLocalAttachments( tokens, transforms ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>

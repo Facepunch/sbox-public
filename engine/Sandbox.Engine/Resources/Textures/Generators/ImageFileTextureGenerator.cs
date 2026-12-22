@@ -1,4 +1,4 @@
-﻿using Sandbox.UI;
+using Sandbox.UI;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -27,7 +27,7 @@ public class ImageFileGenerator : TextureGenerator
 	public int MaxSize { get; set; } = 4096;
 
 	/// <summary>
-	/// Store the image losslessly, without block compression or mips. For pixel art and UI that compression artifacts would spoil;
+	/// Store the image losslessly, without block compression. For pixel art and UI that compression artifacts would spoil;
 	/// otherwise the texture is compressed, which is much smaller on disk and in memory.
 	/// </summary>
 	public bool Lossless { get; set; }
@@ -195,7 +195,7 @@ public class ImageFileGenerator : TextureGenerator
 			var bitmap = extension switch
 			{
 				".svg" => Bitmap.CreateFromSvgString( System.Text.Encoding.UTF8.GetString( bytes ).TrimStart( '\uFEFF' ), null, null ),
-				".exr" or ".pfm" => Bitmap.CreateFromHdrBytes( bytes, extension ),
+				".exr" or ".pfm" => EngineBitmapExtensions.CreateFromHdrBytes( bytes, extension ),
 				_ => Bitmap.CreateFromBytes( bytes ),
 			};
 

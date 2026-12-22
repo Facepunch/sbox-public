@@ -271,19 +271,19 @@ public static partial class SceneTools
 
 		if ( !string.IsNullOrWhiteSpace( prefab ) )
 		{
-			go = GameObject.Clone( prefab, transform, parentGo, name: string.IsNullOrWhiteSpace( name ) ? null : name )
+			go = GameObject.Clone( prefab, transform, name: string.IsNullOrWhiteSpace( name ) ? null : name )
 				?? throw new Exception( $"Couldn't instantiate prefab '{prefab}' - asset_search finds prefabs" );
 		}
 		else
 		{
 			go = new GameObject( true, string.IsNullOrWhiteSpace( name ) ? "GameObject" : name );
-
-			if ( parentGo is not null )
-				go.SetParent( parentGo, true );
-
 			go.WorldPosition = transform.Position;
 			go.WorldRotation = transform.Rotation;
 		}
+
+		// Parented after placing, so position and angles stay world
+		if ( parentGo is not null )
+			go.SetParent( parentGo, true );
 
 		ApplyTransform( go, "", "", scale );
 
@@ -589,6 +589,9 @@ public static partial class SceneTools
 
 		if ( session.Scene?.Source is null )
 			throw new Exception( "This scene has never been saved so it has no path - the user needs to save it in the editor first" );
+
+		if ( session.SavesAsCopy && session.HasUnsavedChanges )
+			throw new Exception( "This scene is a cloud download or the target game's - the user needs to save a copy into the project in the editor first" );
 
 		session.Save( false );
 

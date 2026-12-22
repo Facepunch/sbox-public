@@ -121,6 +121,16 @@ public class ColorTest
 		}
 	}
 
+	/// <summary>
+	/// Out of range channels don't wrap to another colour: a colour brighter than 1 keeps its hue, a negative channel is 0.
+	/// </summary>
+	[TestMethod]
+	public void ToColor32KeepsOutOfRangeColours()
+	{
+		Assert.AreEqual( new Color32( 255, 127, 0 ), new Color( 3.5f, 1.75f, 0.0f ).ToColor32() );
+		Assert.AreEqual( new Color32( 0, 127, 0, 0 ), new Color( -0.1f, 0.5f, -2.0f, -1.0f ).ToColor32() );
+	}
+
 	[TestMethod]
 	public void ToRgbaInt()
 	{

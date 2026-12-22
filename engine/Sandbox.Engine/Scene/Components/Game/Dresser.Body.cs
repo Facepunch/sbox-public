@@ -108,17 +108,6 @@ public sealed partial class Dresser
 			attributes.DeleteValue( "skin_age", static ( a, k ) => a.DeleteFloatValue( k ) );
 			attributes.DeleteValue( "skin_tint", static ( a, k ) => a.DeleteFloatValue( k ) );
 			_hasSkinAttributes = false;
-
-#pragma warning disable CS0618
-			if ( BodyTarget.Animation.Graph is not null )
-			{
-				BodyTarget.Animation.Parameters.Set( "scale_height", 1.0f, persist: true );
-			}
-			else
-			{
-				BodyTarget.Set( "scale_height", 1.0f );
-			}
-#pragma warning restore CS0618
 		}
 
 		if ( _hasEyeAttributes )

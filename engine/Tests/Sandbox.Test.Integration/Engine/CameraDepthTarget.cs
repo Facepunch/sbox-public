@@ -76,4 +76,32 @@ public class CameraDepthTargetTest
 			scene.Destroy();
 		}
 	}
+
+	/// <summary>
+	/// Reading back an 8-bit capture gives what the view drew, encoded as a texture render without a depth target writes it.
+	/// </summary>
+	[TestMethod]
+	public void ReadsBackEncodedCapture()
+	{
+		TestGraphics.Require();
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var color = Texture.CreateRenderTarget().WithSize( 32, 32 ).WithFormat( ImageFormat.RGBA8888 ).Create();
+		using var depth = Texture.CreateRenderTarget().WithSize( 32, 32 ).WithDepthFormat().Create();
+		var camera = scene.CreateObject().Components.Create<CameraComponent>();
+		camera.BackgroundColor = new Color( 0.5f, 0.25f, 0.1f, 1.0f );
+
+		try
+		{
+			Assert.IsTrue( camera.RenderToTexture( color, depth, default ) );
+			var pixel = color.GetPixel( 16, 16 );
+			Assert.AreEqual( 128, pixel.r, 5 );
+			Assert.AreEqual( 64, pixel.g, 5 );
+			Assert.AreEqual( 26, pixel.b, 5 );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 }

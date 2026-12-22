@@ -97,6 +97,12 @@ public static partial class SandboxSystemExtensions
 		var startsWithSeparator = str[0] == targetSeparator || str[0] == '/' || str[0] == '\\';
 		var addLeadingSeparator = enforceInitialSlash && !startsWithSeparator;
 
+		// Most paths are normalized already, and resource lookups normalize on every call
+		if ( !addLeadingSeparator && IsNormalized( str, enforceLowerCase, targetSeparator ) )
+		{
+			return str;
+		}
+
 		var resultLength = str.Length + (addLeadingSeparator ? 1 : 0);
 		return string.Create( resultLength, (str, addLeadingSeparator, enforceLowerCase, targetSeparator), static ( span, state ) =>
 		{
@@ -125,6 +131,17 @@ public static partial class SandboxSystemExtensions
 				span[dest++] = c;
 			}
 		} );
+
+		static bool IsNormalized( string str, bool lowerCase, char separator )
+		{
+			foreach ( var c in str )
+			{
+				if ( (c == '/' || c == '\\') && c != separator ) return false;
+				if ( lowerCase && char.ToLowerInvariant( c ) != c ) return false;
+			}
+
+			return true;
+		}
 	}
 
 	/// <summary>
@@ -652,6 +669,7 @@ public static partial class SandboxSystemExtensions
 		if ( t == typeof( string ) ) { Value = str; return true; }
 		if ( t == typeof( ulong ) ) { Value = str.ToULong(); return true; }
 		if ( t == typeof( long ) ) { Value = str.ToLong(); return true; }
+		if ( t == typeof( Guid ) ) { Value = Guid.TryParse( str, out var guid ) ? guid : Guid.Empty; return true; }
 		if ( t == typeof( Vector2 ) ) { Value = Vector2.Parse( str ); return true; }
 		if ( t == typeof( Vector2Int ) ) { Value = Vector2Int.Parse( str ); return true; }
 		if ( t == typeof( Vector3 ) ) { Value = Vector3.Parse( str ); return true; }
@@ -753,11 +771,16 @@ public static partial class SandboxSystemExtensions
 	/// </summary>
 	internal static unsafe uint MurmurHash2( this string str, bool lowercase = false, uint seed = 0x31415926 ) // 
 	{
+		// Match tier0's MurmurHash2LowerCase on UTF-8 bytes. Only ASCII letters fold.
+		byte[] bytes = Encoding.UTF8.GetBytes( str );
 		if ( lowercase )
-			str = str.ToLowerInvariant();
-
-		// Convert the string to an ASCII byte array
-		byte[] bytes = Encoding.ASCII.GetBytes( str );
+		{
+			for ( int i = 0; i < bytes.Length; i++ )
+			{
+				if ( bytes[i] is >= (byte)'A' and <= (byte)'Z' )
+					bytes[i] |= 0x20;
+			}
+		}
 		uint len = (uint)bytes.Length;
 		const uint m = 0x5bd1e995;
 		const int r = 24;

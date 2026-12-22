@@ -299,4 +299,25 @@ public sealed class CompiledTest
 		Assert.AreEqual( (0.0, 1.0), reduced.TimeRange );
 		Assert.AreEqual( 1, reduced.GetValue( 0.0 ) );
 	}
+
+	/// <summary>
+	/// Sample blocks with timing that can't be evaluated are rejected when created.
+	/// </summary>
+	[TestMethod]
+	public void RejectInvalidSampleBlockTiming()
+	{
+		Assert.ThrowsException<ArgumentException>( () => new CompiledSampleBlock<float>( (0d, 1d), 0d, 0, [1f, 2f] ) );
+		Assert.ThrowsException<ArgumentException>( () => new CompiledSampleBlock<float>( (0d, 1d), 0d, MovieTime.TickRate + 1, [1f, 2f] ) );
+		Assert.ThrowsException<ArgumentException>( () => new CompiledSampleBlock<float>( (0d, 1d), MovieTime.MaxValue, 2, [1f, 2f] ) );
+	}
+
+	/// <summary>
+	/// Sampling before the first sample returns it, even far below zero.
+	/// </summary>
+	[TestMethod]
+	public void SampleBeforeFirstSample()
+	{
+		Assert.AreEqual( 1f, new CompiledSampleBlock<float>( (0d, 1d), -0.25d, 2, [1f, 2f] ).GetValue( 0d ) );
+		Assert.AreEqual( 1f, new CompiledSampleBlock<float>( (0d, 1d), MovieTime.MinValue, 7, [1f, 2f] ).GetValue( MovieTime.Zero ) );
+	}
 }

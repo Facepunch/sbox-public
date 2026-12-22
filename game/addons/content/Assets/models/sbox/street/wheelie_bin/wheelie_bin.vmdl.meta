@@ -1,7 +1,7 @@
 {
   "guid": "aa5e66af-9abb-4218-92fe-e52cf347c038",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "WheelieBin",
       "Type": "model",
@@ -20,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/wheelie_bin/wheelie_bin.vmdl",
         "Summary": "",
         "Description": "",
         "Public": true

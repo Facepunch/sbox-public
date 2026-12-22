@@ -49,6 +49,8 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 		}
 	}
 
+	internal override string RelayRoute => DescribeRelayRoute( SteamNative.NetworkingMessages.GetRelayPOP( Friend.Id, out var remote ), remote );
+
 	internal override void InternalSend( NetPacket packet, NetFlags flags )
 	{
 		Lobby.SendMessage( this, packet, flags );
@@ -115,10 +117,37 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 			sessionVersion++;
 		}
 		CloseDirectRoute();
+		if ( !IsHost && System is { IsHost: false } )
+			BackOffDirectProbe( RealTime.GlobalNow );
 	}
 
-	RealTimeUntil timeUntilDirectProbe;
-	const float DirectProbeInterval = 5;
+	internal bool HasHostFallback => RoutesThroughHost && System.HostConnection is { IsActive: true };
+
+	const int DirectProbeInterval = 5;
+	int probeDelay;
+	double nextProbe;
+
+	internal void BackOffDirectProbe( double now )
+	{
+		probeDelay = Math.Clamp( probeDelay * 2, DirectProbeInterval, 60 );
+		nextProbe = now + probeDelay;
+	}
+
+	internal bool TryStartDirectProbe( double now )
+	{
+		// A peer promoted to host shouldn't inherit its old retry delay.
+		if ( IsHost && probeDelay > 0 )
+		{
+			probeDelay = 0;
+			nextProbe = 0;
+		}
+
+		if ( now < nextProbe )
+			return false;
+
+		nextProbe = now + DirectProbeInterval;
+		return true;
+	}
 
 	/// <summary>
 	/// Clients only talk to each other directly once Steam has a session up. Until then Steam would queue everything
@@ -133,6 +162,8 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 
 		if ( state == Sandbox.SteamApi.ConnectionState.Connected )
 		{
+			probeDelay = 0;
+			nextProbe = 0;
 			OpenDirectRoute();
 			return;
 		}
@@ -142,10 +173,8 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 		if ( state is Sandbox.SteamApi.ConnectionState.Connecting or Sandbox.SteamApi.ConnectionState.FindingRoute )
 			return;
 
-		if ( timeUntilDirectProbe > 0 )
+		if ( !TryStartDirectProbe( RealTime.GlobalNow ) )
 			return;
-
-		timeUntilDirectProbe = DirectProbeInterval;
 
 		// Empty, so receivers drop it. It only gets Steam to set up a session.
 		var probe = NetPacket.Rent( 0 );

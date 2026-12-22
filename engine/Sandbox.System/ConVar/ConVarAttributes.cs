@@ -122,7 +122,7 @@ public enum ConVarFlags
 	Admin = 256,
 
 	/// <summary>
-	/// A game setting that is exposed to the platform for UI editing
+	/// Can be set by the game's settings when it starts, even if protected. Offered when adding game settings in the editor.
 	/// </summary>
 	GameSetting = 512,
 }

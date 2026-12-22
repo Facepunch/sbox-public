@@ -259,7 +259,7 @@ public partial class Document
 				{
 					var pos = UnwrappedVertexPositions[i];
 					var relative = pos - center;
-					var rotated = new Vector2( -relative.y, relative.x );
+					var rotated = relative.Perpendicular;
 					UnwrappedVertexPositions[i] = center + rotated;
 				}
 
@@ -270,7 +270,7 @@ public partial class Document
 					{
 						var pos = UnwrappedVertexPositionsWorldSpace[i];
 						var relative = pos - worldCenter;
-						var rotated = new Vector2( -relative.y, relative.x );
+						var rotated = relative.Perpendicular;
 						UnwrappedVertexPositionsWorldSpace[i] = worldCenter + rotated;
 					}
 				}
@@ -621,7 +621,7 @@ public partial class Document
 			var worldMappingWidth = material.Attributes.GetInt( "WorldMappingWidth", 0 );
 			var worldMappingHeight = material.Attributes.GetInt( "WorldMappingHeight", 0 );
 
-			var texture = material.FirstTexture;
+			var texture = material.FirstTexture ?? material.GetTexture( "g_tColor" );
 			if ( texture == null )
 			{
 				if ( worldMappingWidth > 0 && worldMappingHeight > 0 )
@@ -958,7 +958,7 @@ public partial class Document
 			if ( alignmentMode == AlignmentMode.UAxis )
 			{
 				axisU = (uvB - uvA).Normal;
-				axisV = new Vector2( -axisU.y, axisU.x );
+				axisV = axisU.Perpendicular;
 			}
 			else
 			{

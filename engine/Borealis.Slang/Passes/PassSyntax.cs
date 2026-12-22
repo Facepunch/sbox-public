@@ -29,15 +29,6 @@ public static partial class PassSyntax
 	/// <summary>The contract levels of the kinds' imports: <c>import sbox.post.v1;</c> names level 1.</summary>
 	public static readonly IReadOnlyList<int> Levels = [1];
 
-	/// <summary>
-	/// The header a kind's import stands for (<c>sbox.pass.v1</c> is <c>sbox/pass/v1.slangh</c>), or null for any other
-	/// module name.
-	/// </summary>
-	public static string ImportHeader( string module ) => KindModule().Match( module ) is { Success: true } m ? $"sbox/{m.Groups["kind"].Value}/v{m.Groups["level"].Value}.slangh" : null;
-
-	[GeneratedRegex( @"^sbox\.(?<kind>compute|pass|post)\.v(?<level>\d+)$" )]
-	private static partial Regex KindModule();
-
 	/// <summary>The kind <paramref name="text"/> imports, or null when it imports none (a surface, an engine module).</summary>
 	public static PassSyntaxKind? KindOf( string text )
 	{

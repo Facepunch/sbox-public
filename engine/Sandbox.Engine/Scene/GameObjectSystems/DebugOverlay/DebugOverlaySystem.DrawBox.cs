@@ -44,29 +44,33 @@ public partial class DebugOverlaySystem
 		var c6 = new Vector3( box.Maxs.x, box.Maxs.y, box.Maxs.z );
 		var c7 = new Vector3( box.Mins.x, box.Maxs.y, box.Maxs.z );
 
-		so.AddVertex( new Vertex( c0, color ) );
-		so.AddVertex( new Vertex( c1, color ) );
-		so.AddVertex( new Vertex( c1, color ) );
-		so.AddVertex( new Vertex( c2, color ) );
-		so.AddVertex( new Vertex( c2, color ) );
-		so.AddVertex( new Vertex( c3, color ) );
-		so.AddVertex( new Vertex( c3, color ) );
-		so.AddVertex( new Vertex( c0, color ) );
-		so.AddVertex( new Vertex( c0, color ) );
-		so.AddVertex( new Vertex( c4, color ) );
-		so.AddVertex( new Vertex( c1, color ) );
-		so.AddVertex( new Vertex( c5, color ) );
-		so.AddVertex( new Vertex( c2, color ) );
-		so.AddVertex( new Vertex( c6, color ) );
-		so.AddVertex( new Vertex( c3, color ) );
-		so.AddVertex( new Vertex( c7, color ) );
-		so.AddVertex( new Vertex( c4, color ) );
-		so.AddVertex( new Vertex( c5, color ) );
-		so.AddVertex( new Vertex( c5, color ) );
-		so.AddVertex( new Vertex( c6, color ) );
-		so.AddVertex( new Vertex( c6, color ) );
-		so.AddVertex( new Vertex( c7, color ) );
-		so.AddVertex( new Vertex( c7, color ) );
-		so.AddVertex( new Vertex( c4, color ) );
+		Span<Vertex> vertices = stackalloc Vertex[]
+		{
+			new Vertex( c0, color ),
+			new Vertex( c1, color ),
+			new Vertex( c1, color ),
+			new Vertex( c2, color ),
+			new Vertex( c2, color ),
+			new Vertex( c3, color ),
+			new Vertex( c3, color ),
+			new Vertex( c0, color ),
+			new Vertex( c0, color ),
+			new Vertex( c4, color ),
+			new Vertex( c1, color ),
+			new Vertex( c5, color ),
+			new Vertex( c2, color ),
+			new Vertex( c6, color ),
+			new Vertex( c3, color ),
+			new Vertex( c7, color ),
+			new Vertex( c4, color ),
+			new Vertex( c5, color ),
+			new Vertex( c5, color ),
+			new Vertex( c6, color ),
+			new Vertex( c6, color ),
+			new Vertex( c7, color ),
+			new Vertex( c7, color ),
+			new Vertex( c4, color ),
+		};
+		so.AddVertex( vertices );
 	}
 }

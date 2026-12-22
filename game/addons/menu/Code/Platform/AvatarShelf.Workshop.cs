@@ -43,7 +43,7 @@ partial class AvatarShelf
 	static async Task LoadWorkshop()
 	{
 		var key = WorkshopKey;
-		if ( workshop.ContainsKey( key ) ) return;
+		if ( !Global.IsApiConnected || workshop.ContainsKey( key ) ) return;
 
 		workshop[key] = null;
 

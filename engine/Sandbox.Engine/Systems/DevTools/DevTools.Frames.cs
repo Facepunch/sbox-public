@@ -51,10 +51,11 @@ internal static partial class DevTools
 		// the frame, so this is the previous frame's - near enough for averages.
 		var selfMs = Timing.History.Size > 0 ? Timing.History[0].TotalMs : 0f;
 
-		// The managed heap over this frame. Allocations on every thread, not just this one.
+		// The managed heap over this frame. Allocations on every thread, not just this one. Pauses and collections are those that
+		// stopped every thread (ManagedHeap): not Satori's thread-local collections.
 		var allocated = GC.GetTotalAllocatedBytes( false );
 		var pauseTicks = GC.GetTotalPauseDuration().Ticks;
-		int gen0 = GC.CollectionCount( 0 ), gen1 = GC.CollectionCount( 1 ), gen2 = GC.CollectionCount( 2 );
+		int gen0 = ManagedHeap.CollectionCount( 0 ), gen1 = ManagedHeap.CollectionCount( 1 ), gen2 = ManagedHeap.CollectionCount( 2 );
 		var first = _prevAllocated < 0;
 		var allocKb = first ? 0 : (allocated - _prevAllocated) / 1024f;
 		var gcMs = first ? 0 : (float)TimeSpan.FromTicks( pauseTicks - _prevPauseTicks ).TotalMilliseconds;
@@ -207,12 +208,13 @@ internal static partial class DevTools
 		public float AllocKb( int age ) => _allocKb[Index( age )];
 
 		/// <summary>
-		/// Time the runtime paused for garbage collection during the frame.
+		/// Time the runtime stopped every thread for garbage collection during the frame.
 		/// </summary>
 		public float GcMs( int age ) => _gcMs[Index( age )];
 
 		/// <summary>
-		/// The oldest generation collected during the frame, or -1 when there was no collection.
+		/// The oldest generation collected during the frame by a collection that stopped every thread, or -1 when there was none.
+		/// On Satori that's 1 or 2: its thread-local collections of generation 0 don't count.
 		/// </summary>
 		public int GcGen( int age ) => _gcGen[Index( age )];
 

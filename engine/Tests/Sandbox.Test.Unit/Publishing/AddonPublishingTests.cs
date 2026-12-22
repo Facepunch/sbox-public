@@ -64,6 +64,32 @@ public class AddonPublishingTests
 	}
 
 	/// <summary>
+	/// An addon that publishes referenced assets only ships its Resources folder and the files its rules include.
+	/// Maps keep publishing by their rules alone.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "addon", true )]
+	[DataRow( "map", false )]
+	public void ReferencedOnlyAddonsPublishResourcesFolders( string type, bool includesResourcesFolder )
+	{
+		// Arrange
+		Directory.CreateDirectory( Path.Combine( directory, "Assets", "Resources" ) );
+		File.WriteAllText( Path.Combine( directory, "Assets", "Resources", "data.json" ), "{}" );
+		project.Config.Type = type;
+		project.Config.PublishUsedAssetsOnly = true;
+		project.Config.Resources = "scripts/*\n!settings.json";
+		var expected = new List<string> { "scripts/toy.csx" };
+		if ( includesResourcesFolder )
+			expected.Add( "Resources/data.json" );
+
+		// Act
+		var publisher = Sandbox.Tasks.AsyncPump.RunSynchronously( () => ProjectPublisher.FromProject( project ) );
+
+		// Assert
+		CollectionAssert.AreEquivalent( expected, publisher.Manifest.Assets.Select( x => x.Name ).ToArray() );
+	}
+
+	/// <summary>
 	/// Addon gameplay sources produce no assemblies and explain why they are skipped.
 	/// </summary>
 	[TestMethod]
@@ -95,6 +121,11 @@ public class AddonPublishingTests
 		Assert.ThrowsException<Exception>( () => publisher.CompleteWorkshopUpload( 0 ) );
 		Assert.AreEqual( 123UL, publisher.WorkshopTargetItemId );
 		Assert.AreEqual( 123UL, await ProjectPublisher.GetWorkshopItemIdAsync( project ) );
+		Assert.AreEqual( 123UL, ProjectPublisher.GetSavedWorkshopItemId( project ), "the publisher window updates the item" );
+
+		// A standalone-only project has no workshop type, but its window still updates the item it saved
+		project.Config.IsStandaloneOnly = true;
+		Assert.AreEqual( 123UL, ProjectPublisher.GetSavedWorkshopItemId( project ) );
 	}
 
 	/// <summary>
@@ -171,16 +202,94 @@ public class AddonPublishingTests
 	}
 
 	/// <summary>
-	/// Only files physically inside the shipped content roots are omitted from a map.
+	/// Clothing's Workshop item gets compiled files only - no scripts or sources - as a microtransaction item.
+	/// </summary>
+	[TestMethod]
+	public async Task ClothingWorkshopItemHasOnlyCompiledFiles()
+	{
+		File.WriteAllText( Path.Combine( directory, "Assets", "hat.clothing_c" ), "compiled" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "hat.clothing" ), "{}" );
+		project.Config.Type = "clothing";
+
+		var publisher = await ProjectPublisher.FromProject( project );
+		await publisher.PrePublish();
+
+		Assert.IsTrue( ProjectPublisher.PublishesOnlyToWorkshop( project ) );
+		CollectionAssert.AreEquivalent( new[] { "hat.clothing_c", "metadata.json" }, publisher.WorkshopFiles.Files.Select( x => x.Name ).ToArray() );
+		Assert.AreEqual( 0, publisher.Manifest.Assets.Count );
+
+		var previous = Editor.FileSystem.ProjectTemporary;
+		var temp = new LocalFileSystem( Directory.CreateDirectory( Path.Combine( directory, ".sbox" ) ).FullName );
+		Editor.FileSystem.ProjectTemporary = temp;
+		try
+		{
+			bool? microtransaction = null;
+			publisher.WorkshopSubmit = ( _, _, paid, _, _ ) =>
+			{
+				microtransaction = paid;
+				return Task.FromResult( 123UL );
+			};
+
+			await publisher.Publish();
+			Assert.AreEqual( true, microtransaction );
+		}
+		finally
+		{
+			Editor.FileSystem.ProjectTemporary = previous;
+			temp.Dispose();
+		}
+	}
+
+	/// <summary>
+	/// The shipped roots match the engine's runtime content mounts.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "core/materials/stone.vmat_c", true )]
+	[DataRow( "addons/citizen/Assets/materials/stone.vmat_c", true )]
 	[DataRow( "addons/content/Assets/materials/stone.vmat_c", true )]
+	[DataRow( "addons/content/Code/example.csx", false )]
 	[DataRow( "addons/content_pack/Assets/materials/stone.vmat_c", false )]
 	[DataRow( "addons/mymap/Assets/core/materials/stone.vmat_c", false )]
-	public void MapSkipsShippedContent( string path, bool shipped )
+	public void RecognizesShippedContentRoots( string path, bool shipped )
 	{
-		Assert.AreEqual( shipped, ProjectPublisher.PackageManifest.IsShippedMapContent( directory, Path.Combine( directory, path ) ) );
+		Assert.AreEqual( shipped, ProjectPublisher.PackageManifest.IsShippedContent( directory, Path.Combine( directory, path ) ) );
 	}
 
+	[TestMethod]
+	[DataRow( "map" )]
+	[DataRow( "addon" )]
+	[DataRow( "game" )]
+	public void WorkshopOmitsCopiesAndKeepsOverrides( string type )
+	{
+		var gameRoot = Path.Combine( directory, "sbox" );
+		Directory.CreateDirectory( Path.Combine( gameRoot, "core" ) );
+		var citizen = Directory.CreateDirectory( Path.Combine( gameRoot, "addons", "citizen", "Assets" ) );
+		Directory.CreateDirectory( Path.Combine( gameRoot, "addons", "content", "Assets" ) );
+		File.WriteAllText( Path.Combine( citizen.FullName, "shared.json" ), "{}" );
+		File.WriteAllText( Path.Combine( citizen.FullName, "override.json" ), "{}" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "shared.json" ), "{}" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "override.json" ), "[]" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "renamed.json" ), "{}" );
+		project.Config.Type = type;
+		project.Config.SetMeta( "StartupScene", "" );
+
+		EngineFileSystem.Initialize( gameRoot );
+		try
+		{
+			var publisher = Sandbox.Tasks.AsyncPump.RunSynchronously( () => ProjectPublisher.FromProject( project ) );
+			var preview = new ProjectPublisher.PackageManifest();
+			Sandbox.Tasks.AsyncPump.RunSynchronously( () => preview.BuildFromAssets( project, previewOnly: true ) );
+			Assert.AreEqual( 0, publisher.Manifest.Errors.Count );
+			Assert.AreEqual( 0, preview.Errors.Count );
+			CollectionAssert.AreEquivalent( publisher.Files.Select( x => x.Name ).ToArray(), preview.Assets.Select( x => x.Name ).ToArray() );
+			Assert.IsNull( publisher.Manifest.FindAsset( "shared.json" ) );
+			Assert.IsFalse( preview.ExcludedAssets.Contains( "shared.json" ) );
+			Assert.IsNotNull( publisher.Manifest.FindAsset( "override.json" ) );
+			Assert.IsNotNull( publisher.Manifest.FindAsset( "renamed.json" ) );
+		}
+		finally
+		{
+			EngineFileSystem.Shutdown();
+		}
+	}
 }

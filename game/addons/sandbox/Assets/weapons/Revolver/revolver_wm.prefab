@@ -25,7 +25,10 @@
           "Path": "weapons/magnum/sounds/revolver_deploy.sound"
         },
         "EjectBrass": null,
-        "MuzzleEffect": null,
+        "MuzzleEffect": {
+          "_type": "gameobject",
+          "prefab": "prefabs/effects/default_muzzleflash.prefab"
+        },
         "MuzzleGameObject": {
           "_type": "gameobject",
           "go": "76d6ef23-7d01-4b7a-908d-a973b4275d23"

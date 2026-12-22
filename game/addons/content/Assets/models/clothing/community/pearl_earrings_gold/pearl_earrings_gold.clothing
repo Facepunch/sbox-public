@@ -1,0 +1,45 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Pearl Earrings (Gold)",
+  "Subtitle": null,
+  "Category": "EarringDangle",
+  "ConditionalModels": {},
+  "Tags": "earrings gold pearl",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/pearl_earrings_gold/pearl_earrings_gold_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/pearl_earrings_gold/pearl_earrings_gold_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Ears",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "None",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 317770,
+  "Icon": {
+    "Path": "models/clothing/community/pearl_earrings_gold/pearl_earrings_gold.clothing.vtex",
+    "Mode": "Mouth",
+    "PositionOffset": "108,3.70000005,0.100000001"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -8,6 +8,9 @@ namespace Sandbox;
 
 internal static partial class PackageManager
 {
+	internal static NetworkAssetMount GameAssets => Application.GamePackage is { InstallsFromWorkshop: true } game
+		? Find( game.FullIdent, exactName: true )?.NetworkAssets : null;
+
 	/// <summary>
 	/// Describes a package that is currently mounted. Mounted packages are shared between client, server and editor.
 	/// We keep track of which host is using which package using Tags.
@@ -22,17 +25,19 @@ internal static partial class PackageManager
 		/// </summary>
 		BaseFileSystem ContentFileSystem { get; set; }
 
+		internal NetworkAssetMount NetworkAssets => (ContentFileSystem as WorkshopFileSystem)?.Assets;
+
 		public BaseFileSystem AssemblyFileSystem { get; private set; }
 
 		/// <summary>
 		/// The project settings folder
 		/// </summary>
-		public BaseFileSystem ProjectSettings { get; private set; }
+		public BaseFileSystem ProjectSettings { get; private set; } = new AggregateFileSystem();
 
 		/// <summary>
 		/// The project's localization folder
 		/// </summary>
-		public BaseFileSystem Localization { get; private set; }
+		public BaseFileSystem Localization { get; private set; } = new AggregateFileSystem();
 
 		public HashSet<string> Tags { get; } = new( StringComparer.OrdinalIgnoreCase );
 
@@ -51,10 +56,8 @@ internal static partial class PackageManager
 				o.FileSystem.Mount( localPackage.Project.CodeFileSystem );
 				o.FileSystem.Mount( localPackage.Project.AssetsFileSystem );
 
-				o.ProjectSettings = new AggregateFileSystem();
 				o.ProjectSettings.Mount( localPackage.Project.ProjectSettingsFileSystem );
 
-				o.Localization = new AggregateFileSystem();
 				o.Localization.Mount( localPackage.Project.LocalizationFileSystem );
 
 				o.AssemblyFileSystem = new AggregateFileSystem();
@@ -97,7 +100,7 @@ internal static partial class PackageManager
 				options.Loading?.LoadingProgress( LoadingProgress.Create( $"Compiling {Package.Title}" ) );
 				Api.Activity.LoadStage( "compile" );
 				if ( !await CompileCodeArchive() )
-					Log.Warning( $"There were errors when compiling {Package.FullIdent}!" );
+					throw new InvalidOperationException( $"There were errors when compiling {Package.FullIdent}!" );
 			}
 			else if ( Package.TypeName == "game" )
 			{
@@ -143,13 +146,6 @@ internal static partial class PackageManager
 			return ActivePackages.Except( replaced ).FirstOrDefault( x => AssemblyNames( x.AssemblyFileSystem ).Any( names.Contains ) );
 		}
 
-		bool IsOwnedByAnotherPackage( string assemblyName ) => ActivePackages.Any( x =>
-			!string.Equals( x.Package.FullIdent, Package.FullIdent, StringComparison.OrdinalIgnoreCase )
-			&& AssemblyNames( x.AssemblyFileSystem ).Contains( $"{assemblyName}.dll", StringComparer.OrdinalIgnoreCase ) );
-
-		internal bool CarriesAnOwnedAssembly( BaseFileSystem dlls ) =>
-			AssemblyNames( dlls ).Any( x => IsOwnedByAnotherPackage( System.IO.Path.GetFileNameWithoutExtension( x ) ) );
-
 		// Projects keep their assemblies under /.bin, so look anywhere like Lookup does
 		static IEnumerable<string> AssemblyNames( BaseFileSystem assemblies ) =>
 			assemblies?.FindFile( "/", "*.dll", true ).Select( x => System.IO.Path.GetFileName( x ) ) ?? [];
@@ -165,6 +161,17 @@ internal static partial class PackageManager
 		public void RemoveContextTag( string tag )
 		{
 			Tags.Remove( tag );
+		}
+
+		BaseFileSystem localizationFolder, settingsFolder;
+
+		// A host revision can add the first file in either folder after installation.
+		internal void MountDataFolders()
+		{
+			if ( localizationFolder is null && FileSystem.DirectoryExists( "localization" ) )
+				localizationFolder = Localization.CreateAndMount( FileSystem, "localization" );
+			if ( settingsFolder is null && FileSystem.DirectoryExists( "ProjectSettings" ) )
+				settingsFolder = ProjectSettings.CreateAndMount( FileSystem, "ProjectSettings" );
 		}
 
 		/// <summary>
@@ -191,28 +198,10 @@ internal static partial class PackageManager
 			FileSystem = new AggregateFileSystem();
 			FileSystem.Mount( ContentFileSystem );
 
-			//
-			// Mount localization data from this package
-			//
-			Localization = new AggregateFileSystem();
-			if ( FileSystem.DirectoryExists( "localization" ) )
-			{
-				// Mount as a subsystem of the package's FileSystem
-				Localization.Mount( FileSystem.CreateSubSystem( "localization" ) );
-			}
-
-			//
-			// Same for ProjectSettings. Empty if the package hasn't got the folder, so callers get
-			// a filesystem with nothing in it rather than a null.
-			//
-			ProjectSettings = new AggregateFileSystem();
-			if ( FileSystem.DirectoryExists( "ProjectSettings" ) )
-			{
-				ProjectSettings.Mount( FileSystem.CreateSubSystem( "ProjectSettings" ) );
-			}
+			MountDataFolders();
 
 			AssemblyFileSystem = new AggregateFileSystem();
-			if ( Package.TypeName is not ("game" or "library" or "tool") )
+			if ( Package.TypeName is not ("game" or "tool") )
 				return;
 
 			//
@@ -236,18 +225,13 @@ internal static partial class PackageManager
 
 			if ( CompilesOnBackend() )
 			{
-				// The dlls built for exactly our engine version. With code archives, anything short of that (failed,
-				// still compiling, unreachable) leaves them unmounted and the install compiles the archives here.
+				// Prefer the backend's exact build, including a complete cached copy while the backend is busy.
 				// Without any there's nothing else to run, so wait out the compile.
 				var hasArchives = HasCodeArchives();
 				(dllFs, var error) = await DownloadCompiledDllAsync( waitForCompile: !hasArchives, token );
 
 				if ( dllFs is null && !hasArchives )
 					throw new System.Exception( $"Couldn't get the code for '{Package.FullIdent}': {error}" );
-
-				// Backend dlls under a name another package owns would bind to its copy, so compile the archives against that instead
-				if ( dllFs is not null && hasArchives && CarriesAnOwnedAssembly( dllFs ) )
-					dllFs = null;
 			}
 			else if ( !HasCodeArchives() && HasManifestDlls() )
 			{
@@ -259,11 +243,11 @@ internal static partial class PackageManager
 				AssemblyFileSystem.Mount( dllFs );
 			}
 
-			await PrepareAssemblies( options );
+			if ( !options.SkipCode ) await PrepareAssemblies( options );
 		}
 
 		/// <summary>
-		/// Only games compile on the backend. Libraries and tools compile their code archives locally.
+		/// Only games compile on the backend. Tools compile their code archives locally.
 		/// </summary>
 		private bool CompilesOnBackend()
 		{
@@ -287,10 +271,9 @@ internal static partial class PackageManager
 		static readonly TimeSpan CompiledDllRetry = TimeSpan.FromSeconds( 10 );
 
 		/// <summary>
-		/// The package's dlls compiled by the backend against our engine version - its own and any libraries it bundles -
-		/// queueing the compile if nobody has asked for it yet. With <paramref name="waitForCompile"/> it keeps asking
-		/// until the compile is done, otherwise a compile that's still going counts as no dlls. Null dlls, and why, when
-		/// the compile failed, or the backend can't be reached and we haven't fetched them before.
+		/// The package's dll compiled by the backend against our engine version, queueing the compile if nobody has
+		/// asked for it yet. With <paramref name="waitForCompile"/> it keeps asking until the compile is done.
+		/// Otherwise a pending build can use a previous download of this exact revision and engine version.
 		/// </summary>
 		private async Task<(MemoryFileSystem Dlls, string Error)> DownloadCompiledDllAsync( bool waitForCompile, CancellationToken token )
 		{
@@ -302,6 +285,7 @@ internal static partial class PackageManager
 			var cacheKey = $"dlls.{ident}.{revision}.{engineVersion}";
 
 			ManifestSchema.File[] files;
+			var cacheOnly = false;
 
 			try
 			{
@@ -322,6 +306,13 @@ internal static partial class PackageManager
 					}
 
 					var pending = response.Content?.Status == "Pending";
+					if ( pending && !waitForCompile && Services.ServiceCache.TryReadDisk( cacheKey, out files ) && files.Length > 0 )
+					{
+						// Don't wait for a download from an old URL. A missing or damaged file falls back to the archives.
+						cacheOnly = true;
+						break;
+					}
+
 					var reason = pending ? "it's still compiling" : $"{(int)response.StatusCode} {response.Content?.Error ?? response.Error?.Content}";
 
 					if ( !pending || !waitForCompile )
@@ -347,6 +338,11 @@ internal static partial class PackageManager
 				LoadingScreen.Subtitle = null;
 			}
 
+			return await LoadCompiledDllsAsync( ident, files, cacheOnly, token );
+		}
+
+		internal static async Task<(MemoryFileSystem Dlls, string Error)> LoadCompiledDllsAsync( string ident, ManifestSchema.File[] files, bool cacheOnly, CancellationToken token )
+		{
 			var memFs = new MemoryFileSystem();
 
 			foreach ( var file in files )
@@ -356,7 +352,7 @@ internal static partial class PackageManager
 				try
 				{
 					LoadingScreen.Subtitle = System.IO.Path.GetFileName( file.Path );
-					bytes = await GetCachedDllAsync( file, token );
+					bytes = await GetCachedDllAsync( file, cacheOnly, token );
 				}
 				catch ( Exception e ) when ( !token.IsCancellationRequested )
 				{
@@ -385,7 +381,7 @@ internal static partial class PackageManager
 		/// The dll's bytes from the download cache, fetched into it first when they aren't there or
 		/// don't match the backend's crc. Nothing checks them before they load, so they must come from the backend.
 		/// </summary>
-		private static async Task<byte[]> GetCachedDllAsync( ManifestSchema.File file, CancellationToken token )
+		private static async Task<byte[]> GetCachedDllAsync( ManifestSchema.File file, bool cacheOnly, CancellationToken token )
 		{
 			var crc = Convert.ToUInt64( file.Crc, 16 );
 			var cachePath = AssetDownloadCache.GetAbsolutePath( file.Path, crc );
@@ -396,6 +392,8 @@ internal static partial class PackageManager
 				if ( Crc64.FromBytes( cached ) == crc )
 					return cached;
 			}
+
+			if ( cacheOnly ) return null;
 
 			var bytes = await Sandbox.Utility.Web.GrabFile( file.Url, token );
 			if ( bytes is not null && Crc64.FromBytes( bytes ) == crc )
@@ -428,7 +426,13 @@ internal static partial class PackageManager
 		/// <see cref="AssemblyFileSystem"/>, matching how <see cref="DownloadCompiledDllAsync"/>
 		/// exposes backend dlls, so the normal load path picks them up.
 		/// </summary>
-		internal async Task<bool> CompileCodeArchive()
+		internal Task<bool> CompileCodeArchive()
+		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not compile package code." );
+			return CompileCodeArchiveCore();
+		}
+
+		async Task<bool> CompileCodeArchiveCore()
 		{
 			// get all the code archives
 			var codeArchives = FileSystem.FindFile( "/", "*.cll", true ).ToArray();
@@ -442,7 +446,7 @@ internal static partial class PackageManager
 			analytic.SetValue( "version", Package.Revision?.VersionId );
 			analytic.SetValue( "archives", codeArchives );
 
-			using var group = new CompileGroup( Package.Ident );
+			using var group = new CompileGroup( Package.Ident ) { IsRuntime = !Application.IsEditor, OptimizeArchives = Project.IsRetailGameClient };
 			group.ReferenceProvider = this;
 
 			using ( analytic.ScopeTimer( "LoadArchives" ) )
@@ -455,20 +459,14 @@ internal static partial class PackageManager
 					// Deserialize to a code archive
 					var archive = new CodeArchive( bytes );
 
-					// Another mounted package owns this assembly, so the rest compiles against that copy through Lookup
-					if ( IsOwnedByAnotherPackage( $"package.{archive.CompilerName}" ) )
-						continue;
-
 					// Create a compiler for it
 					var compiler = group.GetOrCreateCompiler( archive.CompilerName );
-					compiler.UpdateFromArchive( archive );
+					Project.ConfigureAssemblyCache( compiler );
+					compiler.UpdateFromArchive( archive, bytes );
 					LoadingScreen.Subtitle = System.IO.Path.GetFileName( file );
 					await Task.Yield();
 				}
 			}
-
-			if ( !group.Compilers.Any() )
-				return true;
 
 			// Compile that bad boy
 			using ( analytic.ScopeTimer( "Compile" ) )
@@ -495,7 +493,7 @@ internal static partial class PackageManager
 												.Select( x => new
 												{
 													x.Severity,
-													x.Location?.SourceTree?.FilePath,
+													FilePath = x.Location.GetLineSpan().Path,
 													x.Location?.GetLineSpan().StartLinePosition,
 													Message = x.GetMessage()
 												} )
@@ -570,6 +568,9 @@ internal static partial class PackageManager
 
 			// Ours as well - for a local package these are wrappers around the project's
 			// filesystems, and the project keeps those
+			settingsFolder?.Dispose();
+			localizationFolder?.Dispose();
+			settingsFolder = localizationFolder = null;
 			ProjectSettings?.Dispose();
 			ProjectSettings = null;
 
@@ -603,6 +604,8 @@ internal static partial class PackageManager
 
 		public Microsoft.CodeAnalysis.PortableExecutableReference Lookup( string reference )
 		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not resolve compiler references." );
+
 			// we can't do anything unless it's in a package
 			if ( !reference.StartsWith( "package." ) )
 				return default;

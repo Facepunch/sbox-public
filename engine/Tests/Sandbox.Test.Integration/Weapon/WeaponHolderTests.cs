@@ -209,7 +209,7 @@ public class WeaponHolderTests
 		scene.GameTick();
 		Assert.AreEqual( "rifle", Hold( body ) );
 
-		weapon.HoldType = "camera";
+		weapon.HoldType = "binoculars";
 		weapon.HoldFallback = WeaponHolds.Item;
 		scene.GameTick();
 		Assert.AreEqual( "holditem", Hold( body ) );

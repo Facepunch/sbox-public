@@ -1,4 +1,4 @@
-﻿global using Editor;
+global using Editor;
 global using Sandbox;
 global using Sandbox.Diagnostics;
 global using System.Collections;
@@ -21,6 +21,10 @@ namespace Editor;
 /// </summary>
 internal static class AssemblyInitialize
 {
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Usage", "CA2255", Justification = "Registers desktop host services before panel windows are created." )]
+	[System.Runtime.CompilerServices.ModuleInitializer]
+	internal static void InitializeDesktopCookies() => DesktopServices.WindowCookies = static () => Sandbox.Internal.GlobalToolsNamespace.EditorCookie;
+
 	public static void Initialize()
 	{
 		Managed.SourceTools.NativeInterop.Initialize();
@@ -30,7 +34,7 @@ internal static class AssemblyInitialize
 		// aren't built on every platform yet. The editor itself doesn't need them - it's the
 		// individual tool that won't open - so don't take the whole thing down over one.
 		InitializeTool( "Hammer", "hammer", Managed.SourceHammer.NativeInterop.Initialize );
-		InitializeTool( "ModelDoc", "modeldoc_editor", Managed.SourceModelDoc.NativeInterop.Initialize );
+		InitializeTool( "ModelDoc", "modeldoc_service", Managed.SourceModelDoc.NativeInterop.Initialize );
 		InitializeTool( "Animgraph", "animgraph_editor", Managed.SourceAnimgraph.NativeInterop.Initialize );
 
 		IToolsDll.Current = new ToolsDll();

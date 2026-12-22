@@ -32,7 +32,7 @@ public class MapFlythroughScene : Component, IBenchmarkComponent
 	protected override void OnEnabled()
 	{
 		// Allow previewing the fly-through in the editor / when run without a BenchmarkRunner.
-		if ( !Scene.GetAllComponents<BenchmarkRunner>().Any() )
+		if ( Scene.Get<BenchmarkRunner>() is null )
 			((IBenchmarkComponent)this).Start();
 	}
 
@@ -122,7 +122,7 @@ public class MapFlythroughScene : Component, IBenchmarkComponent
 	// Don't start measuring until the map has finished streaming in.
 	bool IBenchmarkComponent.IsReady()
 	{
-		var map = Scene.GetAllComponents<MapInstance>().FirstOrDefault();
+		var map = Scene.Get<MapInstance>();
 		return map is null || map.IsLoaded;
 	}
 }

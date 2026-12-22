@@ -28,7 +28,7 @@ public class MapTraceTests
 		var t = 1f;
 		Assert.IsTrue( model.Nearest( new N3( 25, 75, 20 ), new N3( 0, 0, -40 ), 0, ref t, out var triangle, out var u, out var v ) );
 		Assert.AreEqual( 0.25f, t, 1e-5f, "the shelf at z 10, a quarter of the way down" );
-		Assert.AreEqual( "shelf.vmat", model.MaterialOf( triangle ) );
+		Assert.AreEqual( "shelf.vmat", model.MaterialOf( triangle ).Path );
 
 		// Native's barycentrics: the hit is c + (a - c) u + (b - c) v
 		var (a, b, c) = model.Corners( triangle );

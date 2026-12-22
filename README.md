@@ -39,7 +39,7 @@ distributed as prebuilt binaries that setup downloads for your platform, so no C
 #### Prerequisites
 
 * [Git](https://git-scm.com/downloads)
-* [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download)
+* [.NET 11 SDK](https://dotnet.microsoft.com/en-us/download)
 * An IDE for the C# code is recommended: [Visual Studio 2026](https://visualstudio.microsoft.com/) or
   [Rider](https://www.jetbrains.com/rider/) on Windows, Rider or [VS Code](https://code.visualstudio.com/) on Linux and macOS.
 

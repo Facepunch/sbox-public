@@ -125,6 +125,11 @@ public static class EditorScene
 	[Shortcut( "editor.save-all", "CTRL+ALT+SHIFT+S" )]
 	public static void SaveAllSessions()
 	{
+		if ( !MaterialSession.SaveAll() && MaterialSession.Unsaved.FirstOrDefault() is { } failed )
+		{
+			EditorUtility.InspectorObject = failed.Asset;
+			Log.Warning( $"Couldn't save {failed.Asset.RelativePath}: {failed.Error}" );
+		}
 		foreach ( var session in SceneEditorSession.All )
 		{
 			session.Save( false );
@@ -267,10 +272,6 @@ public static class EditorScene
 		playableSession ??= FindPlayableSession();
 		if ( playableSession is null ) return;
 
-		var current = playMode ? null : SceneSource.LoadForPlay( playableSession );
-		if ( !playMode && current is null )
-			return;
-
 		OnPlayStore();
 		ExceptionThrottle.Clear();
 
@@ -298,7 +299,7 @@ public static class EditorScene
 		else
 		{
 			LoadingScreen.IsVisible = true;
-			LoadingScreen.Title = "Loading Scene..";
+			LoadingScreen.Title = "Loading Scene";
 
 			if ( Game.ActiveScene is not null && !Game.ActiveScene.IsEditor )
 			{
@@ -306,42 +307,32 @@ public static class EditorScene
 				Game.ActiveScene = null;
 			}
 
-			var name = playableSession.Scene.Name;
-
-			Game.ActiveScene = new Scene();
-			Game.ActiveScene.Name = name;
-			Game.ActiveScene.StartLoading();
-
-			var options = new SceneLoadOptions();
-			options.SetScene( current );
-
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostPreInitialize( options.GetSceneFile() ) );
-
-			if ( !Game.ActiveScene.Load( options ) )
+			var scene = new Scene()
 			{
-				Game.ActiveScene.Destroy();
-				Game.ActiveScene = null;
-				Game.IsPlaying = false;
-				LoadingScreen.IsVisible = false;
-				OnPlayRestore();
-				return;
-			}
+				Name = playableSession.Scene.Name,
+			};
+			Game.ActiveScene = scene;
 
+			GameObject pieSpawn = null;
 			if ( _playFromHere is { } spawn )
 			{
 				using var scope = Game.ActiveScene.Push();
 
-				var go = new GameObject();
-				go.Name = "Play From Here";
-				go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
-				go.WorldTransform = spawn.WithScale( 1 );
+				pieSpawn = new GameObject( "Play From Here" );
+				pieSpawn.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked | GameObjectFlags.DontDestroyOnLoad;
+				pieSpawn.WorldTransform = spawn.WithScale( 1 );
 
-				var spawnPoint = go.Components.Create<SpawnPoint>();
+				var spawnPoint = pieSpawn.Components.Create<SpawnPoint>();
 				spawnPoint.Priority = int.MaxValue;
 			}
 
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostInitialize() );
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+			// Play straight away - the load brings the loading screen up and runs the ISceneStartup events
+			var session = SceneEditorSession.Active;
+			session.SetPlaying( scene );
+			EditorEvent.Run( "scene.play" );
+
+			PlaySceneAsync( session, playableSession, scene, pieSpawn );
+			return;
 		}
 
 		if ( Game.ActiveScene is null )
@@ -352,6 +343,57 @@ public static class EditorScene
 
 		SceneEditorSession.Active.SetPlaying( Game.ActiveScene );
 		EditorEvent.Run( "scene.play" );
+	}
+
+	/// <summary>
+	/// Load the scene being played. Stops playing if it can't be loaded.
+	/// </summary>
+	static async void PlaySceneAsync( SceneEditorSession session, SceneEditorSession playableSession, Scene scene, GameObject pieSpawn )
+	{
+		// Let the play session and loading screen show before anything slow
+		await scene.Task.Frame();
+
+		// Stopped already
+		if ( Game.ActiveScene != scene )
+			return;
+
+		bool loaded;
+		try
+		{
+			// The editor scene as it is now, or its compiled file - this can serialize or compile the scene
+			var current = SceneSource.LoadForPlay( playableSession );
+
+			var options = new SceneLoadOptions();
+			loaded = current is not null && options.SetScene( current ) && await scene.LoadAsync( options );
+		}
+		catch ( OperationCanceledException )
+		{
+			// stopped, or another load took over
+			loaded = false;
+		}
+		catch ( Exception e )
+		{
+			Log.Error( e );
+			loaded = false;
+		}
+
+		// Stopped while it loaded
+		if ( Game.ActiveScene != scene )
+			return;
+
+		if ( !loaded )
+		{
+			LoadingScreen.IsVisible = false;
+			Stop();
+			return;
+		}
+
+		// The spawn point only had to last the load - it goes with the next scene like anything else
+		if ( pieSpawn.IsValid() )
+			pieSpawn.Flags &= ~GameObjectFlags.DontDestroyOnLoad;
+
+		// The objects are there now, so carry the selection over to them
+		session.GameSession?.DeserializeSelection( session.SerializeSelection() );
 	}
 
 	public static void Stop()
@@ -365,6 +407,8 @@ public static class EditorScene
 
 		Game.IsPlaying = false;
 		Game.IsPaused = false;
+
+		Sandbox.Application.Map = null;
 
 		// Immediately stop active recordings so we don't get any black frames
 		ScreenRecorder.StopRecording();
@@ -491,19 +535,31 @@ public static class EditorScene
 		}
 	}
 
+	/// <summary>
+	/// Copy the selected, serializable GameObjects and remove them from their scene.
+	/// </summary>
 	[Shortcut( "editor.cut", "CTRL+X" )]
 	public static void Cut()
 	{
-		var selection = EditorScene.Selection.OfType<GameObject>().ToArray();
-		if ( selection.Count() < 1 ) return;
+		var selection = CopyableSelection();
+		if ( selection.Length == 0 ) return;
 
-		var session = SceneEditorSession.Resolve( selection.FirstOrDefault() );
+		var session = SceneEditorSession.Resolve( selection[0] );
+		if ( session is null )
+			return;
+
+		CutSelection( session, selection, EditorUtility.Clipboard.Copy );
+	}
+
+	/// <summary>
+	/// Writes the selection to the clipboard, then removes it from its scene as one undo step.
+	/// If writing to the clipboard fails, nothing is removed.
+	/// </summary>
+	internal static void CutSelection( Scene.ISceneEditorSession session, GameObject[] selection, Action<string> writeClipboard )
+	{
 		using var scene = session.Scene.Push();
 
-		var options = new GameObject.SerializeOptions();
-		var serializedObjects = selection.Select( x => x.Serialize( options ) ).ToArray();
-
-		EditorUtility.Clipboard.Copy( SceneInstanceClipboard.Write( session.Scene, selection, serializedObjects ) );
+		writeClipboard( WriteClipboard( session.Scene, selection ) );
 
 		using ( session.UndoScope( "Cut" ).WithGameObjectDestructions( selection ).Push() )
 		{
@@ -532,27 +588,53 @@ public static class EditorScene
 	[Shortcut( "editor.copy", "CTRL+C" )]
 	public static void Copy()
 	{
-		var options = new GameObject.SerializeOptions();
-
-		var selection = EditorScene.Selection.OfType<GameObject>().ToArray();
+		var selection = CopyableSelection();
 		if ( !selection.Any() ) return;
 
-		var serialized = selection.Select( x =>
-		{
-			using var blobs = BlobDataSerializer.Capture();
-
-			var s = x.Serialize( options );
-			// When we copy we keep the world transform.
-			s["Position"] = JsonValue.Create( x.WorldPosition );
-			s["Rotation"] = JsonValue.Create( x.WorldRotation );
-			s["Scale"] = JsonValue.Create( x.WorldScale );
-
-			blobs.SaveTo( s );
-			return s;
-		} );
-
-		EditorUtility.Clipboard.Copy( SceneInstanceClipboard.Write( SceneEditorSession.Active.Scene, selection, serialized ) );
+		EditorUtility.Clipboard.Copy( WriteClipboard( SceneEditorSession.Active.Scene, selection ) );
 	}
+
+	/// <summary>
+	/// Builds the clipboard text for Copy and Cut, keeping each object's world transform.
+	/// </summary>
+	internal static string WriteClipboard( Scene scene, GameObject[] selection )
+	{
+		var serialized = selection.Select( SerializeForCopy ).ToArray();
+		return SceneInstanceClipboard.Write( scene, selection, serialized );
+	}
+
+	/// <summary>
+	/// Serializes a GameObject for the clipboard, keeping its world transform.
+	/// </summary>
+	internal static JsonObject SerializeForCopy( GameObject x )
+	{
+		using var blobs = BlobDataSerializer.Capture();
+
+		var s = SceneInstanceClipboard.Serialize( x );
+		// When we copy we keep the world transform.
+		s["Position"] = JsonValue.Create( x.WorldPosition );
+		s["Rotation"] = JsonValue.Create( x.WorldRotation );
+		s["Scale"] = JsonValue.Create( x.WorldScale );
+
+		blobs.SaveTo( s );
+		return s;
+	}
+
+	/// <summary>
+	/// The selected GameObjects that can go on the clipboard. NotSaved ones don't serialize.
+	/// </summary>
+	static GameObject[] CopyableSelection()
+	{
+		var selection = SelectedGameObjects();
+		var copyable = selection.Where( x => !x.Flags.Contains( GameObjectFlags.NotSaved ) ).ToArray();
+
+		if ( copyable.Length < selection.Length )
+			Log.Warning( "GameObjects marked NotSaved can't be copied" );
+
+		return copyable;
+	}
+
+	static GameObject[] SelectedGameObjects() => Selection?.OfType<GameObject>().Where( x => x.IsValid() ).ToArray() ?? [];
 
 	[Shortcut( "editor.paste", "CTRL+V" )]
 	public static void Paste()
@@ -565,17 +647,20 @@ public static class EditorScene
 		PasteInternal( tr );
 	}
 
+	/// <summary>
+	/// Ignore detached objects without changing the paste mode of the remaining selection.
+	/// A scene or a non-GameObject in first place still means paste as child.
+	/// </summary>
+	internal static GameObject PasteSibling( SelectionSystem selection )
+	{
+		var first = selection?.FirstOrDefault( x => x is not GameObject go || go.IsValid() );
+		return first is Scene ? null : first as GameObject;
+	}
+
 	static void PasteInternal( SceneTraceResult? tr = default )
 	{
-		var selected = Selection.FirstOrDefault() as GameObject;
-
-		var session = SceneEditorSession.Resolve( selected ) ?? SceneEditorSession.Active;
-		using var scene = session.Scene.Push();
-
-		// Paste to scene root if nobody is selected
-		selected ??= SceneEditorSession.Active.Scene;
-
-		if ( selected is Scene )
+		var selected = PasteSibling( Selection );
+		if ( selected is null )
 		{
 			PasteAsChildAt( tr );
 			return;
@@ -586,17 +671,12 @@ public static class EditorScene
 
 	static void PasteAsChildAt( SceneTraceResult? tr = default )
 	{
-		var selected = Selection.OfType<GameObject>().ToArray();
-		var first = selected.FirstOrDefault();
+		if ( SceneEditorSession.Active?.Scene is not { IsValid: true } root )
+			return;
 
-		var session = SceneEditorSession.Resolve( first ) ?? SceneEditorSession.Active;
-		using var scene = session.Scene.Push();
-
-		// Paste to scene root if nobody is selected
-		if ( !first.IsValid() )
-		{
-			selected = [SceneEditorSession.Active.Scene];
-		}
+		var selected = SelectedGameObjects();
+		if ( selected.Length == 0 )
+			selected = [root];
 
 		ExecutableUndoablePaste( selected, true, tr );
 	}
@@ -621,17 +701,20 @@ public static class EditorScene
 
 	private static void ExecutableUndoablePaste( IEnumerable<GameObject> targets, bool asChild, SceneTraceResult? tr )
 	{
+		var session = SceneEditorSession.Resolve( targets.FirstOrDefault() );
+		if ( session is null )
+			return;
+
+		using var scene = session.Scene.Push();
 		var text = EditorUtility.Clipboard.Paste();
 
 		// Deserialize can fail if the clipboards contents area ambigous / partally invalid
 		try
 		{
-			var session = SceneEditorSession.Resolve( targets.FirstOrDefault() );
 			var (serializedObjects, instances) = SceneInstanceClipboard.Read( session.Scene, text );
 			var objCount = serializedObjects.Length;
 			if ( objCount == 0 ) return;
 
-			using var scene = session.Scene.Push();
 			using ( session.UndoScope( $"Paste {objCount} Objects" ).WithGameObjectCreations().Push() )
 			{
 				Selection.Clear();
@@ -694,14 +777,5 @@ public static class EditorScene
 		{
 			o.WorldPosition += offset;
 		}
-	}
-
-	/// <summary>
-	/// Capture a high resolution screenshot using the active scene camera.
-	/// </summary>
-	[ConCmd( "screenshot_highres", Help = "Take a high resolution screenshot you specify the width and height" )]
-	public static void TakeHighResScreenshot( int width, int height )
-	{
-		ScreenshotService.TakeHighResScreenshot( SceneEditorSession.Active.Scene, width, height );
 	}
 }

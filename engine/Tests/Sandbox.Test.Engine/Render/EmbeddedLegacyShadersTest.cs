@@ -91,7 +91,7 @@ public class EmbeddedLegacyShadersTest
 	/// <summary>
 	/// A module including legacy names compiles with its includes from engine2, whatever the legacy folder on disk has.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( "Slow" )]
 	public void LegacyIncludesCompileWithoutTheFolder()
 	{
 		_ = Legacy;

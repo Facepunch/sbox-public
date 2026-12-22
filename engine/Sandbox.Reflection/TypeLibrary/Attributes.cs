@@ -18,13 +18,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public IReadOnlyList<(TypeDescription Type, T Attribute)> GetTypesWithAttribute<T>() where T : Attribute
 	{
-		return Cached( HashCode.Combine( "GetTypesWithAttribute", typeof( T ) ), this,
-					static lib => lib.typedata.Values
-									.SelectMany( type => type.Attributes.OfType<T>()
-															.Select( a => (Type: type, Attribute: a) )
-												)
-												.ToImmutableList()
-									);
+		return GetTypesWithAttribute<T>( true );
 	}
 
 	/// <summary>
@@ -34,12 +28,20 @@ public partial class TypeLibrary
 	public IReadOnlyList<(TypeDescription Type, T Attribute)> GetTypesWithAttribute<T>( bool inherited ) where T : Attribute
 	{
 		return Cached( HashCode.Combine( "GetTypesWithAttributeB", typeof( T ), inherited ), (Library: this, Inherited: inherited),
-			static s => s.Library.typedata.Values.SelectMany( type =>
-						(s.Inherited ? type.Attributes : type.OwnAttributes)
-							.OfType<T>()
-							.Select( a => (type, a) ) )
-							.ToImmutableList()
-							);
+			static s =>
+			{
+				// Most types have no match. Avoid creating a query and closure per type.
+				var matches = ImmutableList.CreateBuilder<(TypeDescription, T)>();
+				foreach ( var type in s.Library.typedata.Values )
+				{
+					foreach ( var attribute in s.Inherited ? type.Attributes : type.OwnAttributes )
+					{
+						if ( attribute is T match ) matches.Add( (type, match) );
+					}
+				}
+
+				return matches.ToImmutable();
+			} );
 	}
 
 	/// <summary>

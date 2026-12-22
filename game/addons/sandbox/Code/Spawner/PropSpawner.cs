@@ -174,16 +174,30 @@ public sealed class PropSpawner : ISpawner
 		if ( player.IsValid() )
 			Ownable.Set( go, player.Network.Owner );
 
-		if ( (Model.Physics?.Parts?.Count ?? 0) == 0 )
+		SpawnWithPhysics( prop, Model.Bounds );
+		return Task.FromResult( new List<GameObject> { go } );
+	}
+
+	internal static void SpawnWithPhysics( Prop prop, BBox bounds )
+	{
+		var go = prop.GameObject;
+		if ( !prop.Model.IsValid() || prop.Model.IsError || (prop.Model.Physics?.Parts?.Count ?? 0) == 0 )
 		{
 			var collider = go.AddComponent<BoxCollider>();
-			collider.Scale = Model.Bounds.Size;
-			collider.Center = Model.Bounds.Center;
-			go.AddComponent<Rigidbody>();
+			// Very thin boxes can stall physics shape creation on large, flat models.
+			var size = bounds.Size;
+			var longest = MathF.Max( size.x, MathF.Max( size.y, size.z ) );
+			collider.Scale = Vector3.Max( size, MathF.Max( 0.25f, longest / 4096f ) );
+			collider.Center = bounds.Center;
+
+			// A solid bounding box counts empty space inside the model as material.
+			const float maxBoxMass = 50_000f;
+			var body = go.AddComponent<Rigidbody>();
+			go.Enabled = true;
+			if ( body.Mass > maxBoxMass )
+				body.MassOverride = maxBoxMass;
 		}
 
 		go.NetworkSpawn( true, null );
-
-		return Task.FromResult( new List<GameObject> { go } );
 	}
 }

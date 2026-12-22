@@ -445,7 +445,7 @@ internal static class Thresholds
 		foreach ( var rule in rules )
 		{
 			var isDefault = rule.Image == "default";
-			if ( rule.Image is not null && !isDefault && !Matches( rule.Image, image ) ) continue;
+			if ( rule.Image is not null && !isDefault && !image.WildcardMatch( rule.Image ) ) continue;
 			if ( rule.Platform is not null && !rule.Platform.Equals( platform, StringComparison.OrdinalIgnoreCase ) ) continue;
 			if ( rule.Api is not null && !rule.Api.Equals( api, StringComparison.OrdinalIgnoreCase ) ) continue;
 			if ( rule.Device is not null && !rule.Device.Equals( device, StringComparison.OrdinalIgnoreCase ) ) continue;
@@ -461,12 +461,6 @@ internal static class Thresholds
 		}
 
 		return best?.Allow is { Count: > 0 } allow ? allow.Select( x => Bucket.Parse( x.Key, x.Value ) ).ToArray() : Default;
-	}
-
-	static bool Matches( string pattern, string image )
-	{
-		if ( pattern.IndexOfAny( ['*', '?'] ) < 0 ) return pattern.Equals( image, StringComparison.OrdinalIgnoreCase );
-		return Regex.IsMatch( image, "^" + Regex.Escape( pattern ).Replace( "\\*", ".*" ).Replace( "\\?", "." ) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant );
 	}
 
 	public static bool Check( int[] histogram, Bucket[] buckets ) => buckets.All( x => Count( histogram, x ) <= x.Limit );

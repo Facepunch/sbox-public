@@ -21,7 +21,7 @@
 
 		<div class="middle">
 			<div class="icon @( IconOf( Shown ) is null ? "missing" : null )" style="@IconStyle( Shown )" />
-			<Label class="name" Tokenize=@false Text=@TitleOf( Shown ) />
+			<Label class="name" Tokenize=@false Text=@BuilderCatalog.TitleOf( Shown ) />
 		</div>
 	</div>
 </root>
@@ -85,12 +85,6 @@
 	};
 
 	static string IconStyle( BuilderCatalog.Shape shape ) => IconOf( shape ) is { } icon ? $"mask-image: url( /UI/building/{icon}.svg );" : null;
-
-	static string TitleOf( BuilderCatalog.Shape shape )
-	{
-		var title = TypeLibrary.GetEnumDescription( typeof( BuilderCatalog.Shape ) ).GetEntry( shape ).Title;
-		return LocalizedText.Resolve( title ?? shape.ToString() );
-	}
 
 	/// <summary>How far the hovered icon pops out from the middle, in pixels.</summary>
 	const float HoverPop = 8f;

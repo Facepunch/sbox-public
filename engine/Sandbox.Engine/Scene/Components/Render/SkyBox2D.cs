@@ -9,7 +9,12 @@ namespace Sandbox;
 [EditorHandle( "materials/gizmo/2dskybox.png" )]
 public class SkyBox2D : Component, Component.ExecuteInEditor
 {
+	// int.MaxValue here gave NaN reflections on AMD
+	const float SkyProbeSize = 2e7f;
+
 	SceneCubemap _envProbe;
+	Texture _skyTexture;
+	bool _skyTextureStale = true;
 
 	[Property]
 	public Color Tint
@@ -52,13 +57,37 @@ public class SkyBox2D : Component, Component.ExecuteInEditor
 			if ( !value.ShaderName.Contains( "sky" ) ) return;
 
 			field = value;
+			_skyTextureStale = true;
 
 			_sceneObject?.SkyMaterial = value;
 			_envProbe?.Texture = SkyTexture;
 		}
 	} = Material.Load( "materials/skybox/skybox_day_01.vmat" );
 
-	public Texture SkyTexture => SkyMaterial.GetTexture( "g_tSkyTexture" );
+	/// <summary>
+	/// <see cref="SkyMaterial"/>'s texture, updated when the material is set, reloaded or changed in code.
+	/// </summary>
+	public Texture SkyTexture
+	{
+		get
+		{
+			if ( _skyTextureStale )
+			{
+				_skyTexture = SkyMaterial?.GetTexture( "g_tSkyTexture" );
+				_skyTextureStale = false;
+			}
+
+			return _skyTexture;
+		}
+	}
+
+	void OnMaterialChanged( Material material )
+	{
+		if ( material != SkyMaterial ) return;
+
+		_skyTextureStale = true;
+		_envProbe?.Texture = SkyTexture;
+	}
 
 	SceneSkyBox _sceneObject;
 
@@ -82,13 +111,18 @@ public class SkyBox2D : Component, Component.ExecuteInEditor
 
 		OnTransformChanged();
 		Transform.OnTransformChanged += OnTransformChanged;
+		Material.Reloaded += OnMaterialChanged;
+		Material.SetInCodeChanged += OnMaterialChanged;
 
+		_skyTextureStale = true;
 		UpdateEnvProbe();
 	}
 
 	protected override void OnDisabled()
 	{
 		Transform.OnTransformChanged -= OnTransformChanged;
+		Material.Reloaded -= OnMaterialChanged;
+		Material.SetInCodeChanged -= OnMaterialChanged;
 
 		_sceneObject?.Delete();
 		_sceneObject = null;
@@ -148,7 +182,7 @@ public class SkyBox2D : Component, Component.ExecuteInEditor
 		// -5 means it's of lowest priority in ordering
 		if ( SkyIndirectLighting )
 		{
-			_envProbe = new SceneCubemap( Scene.SceneWorld, SkyTexture, BBox.FromPositionAndSize( Vector3.Zero, int.MaxValue ), WorldTransform.WithScale( 1 ), Tint, 0.01f );
+			_envProbe = new SceneCubemap( Scene.SceneWorld, SkyTexture, BBox.FromPositionAndSize( Vector3.Zero, SkyProbeSize ), WorldTransform.WithScale( 1 ), Tint, 0.01f );
 			_envProbe.Tags.SetFrom( Tags );
 			_envProbe.Priority = -5;
 		}

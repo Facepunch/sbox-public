@@ -26,7 +26,6 @@ $platform-primary: $front-primary;
 $platform-primary-hover: #4a85f0;
 $platform-good: #3fd17a;
 $platform-danger: #ff5d6a;
-$platform-reward: #3fc76a;
 $platform-warning: #f5a623;
 
 // An open dropdown and its list, as one
@@ -248,8 +247,7 @@ $screen-w-16x9: 1920px;
 	}
 }
 
-// The one to press - blue, its words and glyph white. .reward for a claim's green; .locked when it can't be pressed yet,
-// back to grey
+// The one to press - blue, its words and glyph white. Locked buttons turn grey.
 @mixin platform-button-primary
 {
 	background-color: $platform-selected;
@@ -263,11 +261,6 @@ $screen-w-16x9: 1920px;
 	&:hover
 	{
 		background-color: $platform-selected-hover;
-	}
-
-	&.reward
-	{
-		background-color: $platform-reward;
 	}
 
 	&.locked
@@ -623,6 +616,14 @@ $screen-w-16x9: 1920px;
 		font-size: 18px;
 		color: $color;
 	}
+}
+
+// A strip over the game - a chat message or someone talking, on its own, readable over anything behind it
+@mixin platform-overlay-strip
+{
+	border-radius: $platform-radius;
+	background-color: rgba( black, 0.3 );
+	backdrop-filter: blur( 10px );
 }
 
 // A shelf with nothing on it - the platform's empty (platform-empty) across the row, at least a card's height
@@ -1452,20 +1453,20 @@ $screen-w-16x9: 1920px;
 	}
 }
 
-// A section's name - small blue capitals, an optional glyph before them. Markup: a label, or an icon and a label
-@mixin platform-section-label
+// Small muted capitals over a title, an optional glyph before them. Markup: a label, or an icon and a label
+@mixin platform-eyebrow
 {
 	flex-direction: row;
 	flex-shrink: 0;
 	align-items: center;
 	gap: 6px;
 	@include platform-caps;
-	color: linear-gradient( 180deg, #9cc6ff, $platform-primary );
+	color: $platform-muted;
 
 	label
 	{
 		@include platform-caps;
-		color: linear-gradient( 180deg, #9cc6ff, $platform-primary );
+		color: $platform-muted;
 	}
 
 	// Its capitals' case and spacing undone, or a glyph's ligature spells itself out
@@ -1475,7 +1476,7 @@ $screen-w-16x9: 1920px;
 		font-size: 14px;
 		text-transform: none;
 		letter-spacing: 0;
-		color: linear-gradient( 180deg, #7fb4ff, $platform-primary );
+		color: $platform-muted;
 	}
 }
 
@@ -1511,7 +1512,7 @@ $screen-w-16x9: 1920px;
 
 	// The pages it goes on to - faded in the first time. Each is a panel of its own (the platform-panel mixin) over the
 	// art: a bar with the way back, what it is and its tools, then what's on it.
-	& > CreateGamePage, & > ServersPage, & > MapsPage, & > AddonsPage
+	& > CreateGamePage, & > MapsPage, & > AddonsPage
 	{
 		pointer-events: all;
 

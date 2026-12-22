@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Grit Box",
       "Type": "model",
@@ -14,13 +14,11 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/grit_bin/grit_bin.vmdl",
         "Summary": "",
         "Description": "A grit sand box usually containing sand to put out fire, usually in commercial or residential area (although this one is empty)",
         "Public": true,
         "ReplaceTags": "grit sand box physic container",
-        "AssetLicense": "CC0",
-        "ParentPackage": "facepunch.sbox_content"
+        "AssetLicense": "CC0"
       }
     }
   },

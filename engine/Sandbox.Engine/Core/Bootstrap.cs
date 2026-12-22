@@ -50,7 +50,7 @@ internal static class Bootstrap
 	{
 		if ( StartupMenu is not { } menu || !loadingFinished ) return null;
 		var bypassMenu = scene is { IsSuspended: false } && Game.InGame && !Game.IsOnMenu && !LoadingScreen.IsVisible;
-		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupScreen.IsCovering, bypassMenu );
+		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupReadiness.IsCovering, bypassMenu );
 		if ( outcome is null ) return null;
 
 		return timestamp =>
@@ -70,9 +70,22 @@ internal static class Bootstrap
 		Application.Initialize( appDict.IsDedicatedServer(), appDict.IsConsoleApp(), appDict.IsInToolsMode(), appDict.IsInTestMode(), EngineGlobal.IsRetail() );
 		InitFileSystem( rootFolder ?? EngineGlobal.GetGameRootFolder() );
 		DLLImportResolver.SetupResolvers();
+		Compiler.Profile = OpenCompilerScope;
 
-		if ( startupTimestamp != 0 && Api.Events.Enabled && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
-			StartupMenu = new StartupMenuTiming();
+		if ( startupTimestamp != 0 && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
+		{
+			var exportPath = StartupMenuTiming.ExportPathFromCommandLine();
+			if ( Api.Events.Enabled || exportPath is not null )
+				StartupMenu = new StartupMenuTiming( exportPath );
+		}
+	}
+
+	static DisposeAction OpenCompilerScope( string name, string file, int line )
+	{
+		if ( !Sandbox.Diagnostics.Profiler.ScopesActive ) return default;
+		return EndOnDispose( new ProfileScope( name, file, line ).BeginToken() );
+
+		static DisposeAction EndOnDispose( ulong token ) => new( () => ProfileScope.End( token ) );
 	}
 
 	static Task preparedTypeLibraries;
@@ -87,15 +100,26 @@ internal static class Bootstrap
 		if ( !Application.IsInitialized || Application.IsEditor || Application.IsStandalone || Application.IsHeadless ) return;
 		if ( IMenuDll.Current?.GetType().Assembly is not { } menu || IGameInstanceDll.Current?.GetType().Assembly is not { } game ) return;
 
+		using var schedule = ProfileScope.Open( "Bootstrap.PrepareTypeLibraries.Schedule" );
+
 		preparedTypeLibraries = Task.Run( () =>
 		{
+			using var timing = ProfileScope.Open( "Bootstrap.PrepareTypeLibraries" );
+
 			var culture = Thread.CurrentThread.CurrentCulture;
 			Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.CreateSpecificCulture( "en-US" );
 
 			try
 			{
-				BuildTypeLibrary( GlobalContext.Menu, menu );
-				BuildTypeLibrary( GlobalContext.Game, game );
+				using ( ProfileScope.Open( "Bootstrap.BuildTypeLibrary.Menu" ) )
+				{
+					BuildTypeLibrary( GlobalContext.Menu, menu );
+				}
+
+				using ( ProfileScope.Open( "Bootstrap.BuildTypeLibrary.Game" ) )
+				{
+					BuildTypeLibrary( GlobalContext.Game, game );
+				}
 			}
 			finally
 			{
@@ -124,6 +148,7 @@ internal static class Bootstrap
 
 		try
 		{
+			using var wait = ProfileScope.Open( "Bootstrap.WaitForTypeLibraries" );
 			preparedTypeLibraries.GetAwaiter().GetResult();
 		}
 		catch ( Exception e )
@@ -134,36 +159,24 @@ internal static class Bootstrap
 		lock ( preparedContexts ) return preparedContexts.Remove( GlobalContext.Current );
 	}
 
+	/// <summary>
+	/// Block until <see cref="PrepareTypeLibraries"/>' worker is done, so nothing changes the libraries while it builds them.
+	/// Only waits on a worker. A failure is left for <see cref="ConsumePreparedTypeLibrary"/> to report.
+	/// </summary>
+	internal static void WaitForPreparedTypeLibraries()
+	{
+		if ( preparedTypeLibraries is not { IsCompleted: false } prepared ) return;
+
+		using var wait = ProfileScope.Open( "Bootstrap.WaitForTypeLibraries" );
+		try { prepared.Wait(); } catch { }
+	}
+
 	[Conditional( "DEBUG" )]
 	internal static void AssertTypeLibraryReady()
 	{
 		global::System.Diagnostics.Debug.Assert( !ThreadSafe.IsMainThread || preparedTypeLibraries is null || preparedTypeLibraries.IsCompleted,
 			"The main thread accessed shared startup state before the prepared type libraries finished building." );
 	}
-
-	static Task earlyResourceScan;
-
-	/// <summary>
-	/// Scanning the resource database walks every mounted file. Start it as soon as the native file system is
-	/// ready, so it overlaps the rest of startup instead of blocking the menu from loading its resources.
-	/// </summary>
-	internal static void BeginResourceScan()
-	{
-		if ( preparedTypeLibraries is null ) return;
-
-		earlyResourceScan = Task.Run( () => g_pResourceSystem.InvalidateDatabase() );
-	}
-
-	/// <summary>
-	/// The scan started by <see cref="BeginResourceScan"/>, once, or null if the caller needs to scan itself.
-	/// </summary>
-	internal static Task TakeResourceScan()
-	{
-		var scan = earlyResourceScan;
-		earlyResourceScan = null;
-		return scan;
-	}
-
 
 	/// <summary>
 	/// Bootstrap managed services after the startup window has been painted.
@@ -176,13 +189,13 @@ internal static class Bootstrap
 
 			// The shader names standing for another shader (complex for standard), for materialsystem2's lookup of a shader's
 			// module, before any material loads; and the engine's shaders that moved into a folder by role, under their old names
-			foreach ( var (name, standsFor) in Borealis.Source2.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
-			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
-			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
+			foreach ( var (name, standsFor) in Borealis.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
+			foreach ( var (name, now) in Borealis.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
+			Borealis.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
-			initializeWindow?.Invoke();
 			InitServices();
 			Graphics.Initialize( Graphics.ProcessDraws );
+			initializeWindow?.Invoke();
 			GameWindow.Current?.UpdateStartupProgress( 0.16f, "Loading the engine" );
 
 			// This also calls SetSynchronizationContext
@@ -250,7 +263,7 @@ internal static class Bootstrap
 			catch { }
 			Log.Error( ex );
 			EngineGlobal.Plat_MessageBox( "Bootstrap::PreInit Error", $"Failed to bootstrap engine: {ex.Message}\n\n{ex.StackTrace}" );
-			try { NLog.LogManager.Shutdown(); } catch { }
+			Logging.Shutdown();
 			EngineGlobal.Plat_ExitProcess( 1 );
 		}
 	}
@@ -262,7 +275,7 @@ internal static class Bootstrap
 	{
 		// When we exit the process from C++, make sure we flush the C# Sdk
 		try { ErrorReporter.Flush(); } catch { }
-		try { NLog.LogManager.Shutdown(); } catch { }
+		Logging.Shutdown();
 
 		// Calling Environment.Exit would be ideal but it calls C++ global destructors which fucks everything up
 		// Source 2 depends on the process just being terminated abruptly and doing no cleanup... :)
@@ -292,19 +305,28 @@ internal static class Bootstrap
 	{
 		try
 		{
-			Material.Preload();
+			using var timing = ProfileScope.Open( "Bootstrap.Init" );
+
+			EngineMaterialServices.Preload();
 			GameWindow.Current?.UpdateStartupProgress( 0.24f, "Starting the engine" );
 
-			IToolsDll.Current?.Spin();
+			if ( IToolsDll.Current is { } tools )
+			{
+				using var stage = ProfileScope.Open( "ToolsDll.Spin" );
+				tools.Spin();
+			}
 
 #pragma warning disable CS0612 // Type or member is obsolete
 
 			// Look for a command line from Steam (this is for stuff like playing from https://sbox.game/)
-			var steamCommandLine = SteamNative.Apps.GetCommandLine();
-			if ( !Application.IsHeadless && !string.IsNullOrEmpty( steamCommandLine ) )
+			using ( ProfileScope.Open( "SteamNative.Apps.GetCommandLine" ) )
 			{
-				// Any web page or a friend's rich presence can set this, so only take what opening or joining a game needs
-				CommandLine.AddSwitches( steamCommandLine, "rungame", "webreferrer", "connect", "connect_lobby" );
+				var steamCommandLine = SteamNative.Apps.GetCommandLine();
+				if ( !Application.IsHeadless && !string.IsNullOrEmpty( steamCommandLine ) )
+				{
+					// Any web page or a friend's rich presence can set this, so only take what opening or joining a game needs
+					CommandLine.AddSwitches( steamCommandLine, "rungame", "webreferrer", "connect", "connect_lobby" );
+				}
 			}
 
 #pragma warning restore CS0612 // Type or member is obsolete
@@ -312,6 +334,8 @@ internal static class Bootstrap
 			using ( ProfileScope.Open( "ReflectionUtility.RunAllStaticConstructors" ) )
 			{
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.System" );
+				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Graphics" );
+				ReflectionUtility.RunAllStaticConstructors( "Sandbox.UI" );
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Engine" );
 			}
 
@@ -333,12 +357,29 @@ internal static class Bootstrap
 
 			GameWindow.Current?.UpdateStartupProgress( 0.30f, "Connecting to Steam" );
 
-			InitEngineConVars();
-			ConsoleConfig.ExecuteAutoexec();
+			using ( ProfileScope.Open( "Bootstrap.InitEngineConVars" ) )
+			{
+				InitEngineConVars();
+			}
+
+			if ( !Application.IsDedicatedServer )
+				Settings.RenderSettings.Instance.ApplyUpscaling();
+
+			using ( ProfileScope.Open( "ConsoleConfig.ExecuteAutoexec" ) )
+			{
+				ConsoleConfig.ExecuteAutoexec();
+			}
 
 			// After registration, or the managed half of every quality profile is dropped on the
-			// floor and shadows and post-processing sit at their code defaults.
-			Settings.RenderSettings.Instance.ApplyQualityProfiles();
+			// floor and shadows and post-processing sit at their code defaults. A dedicated server
+			// draws nothing, so it skips them; some of their convars only exist where there's a renderer.
+			if ( !Application.IsDedicatedServer )
+			{
+				using ( ProfileScope.Open( "RenderSettings.ApplyQualityProfiles" ) )
+				{
+					Settings.RenderSettings.Instance.ApplyQualityProfiles();
+				}
+			}
 
 			if ( IToolsDll.Current is not null )
 			{
@@ -346,27 +387,33 @@ internal static class Bootstrap
 				SyncContext.RunBlocking( IToolsDll.Current.Initialize() );
 			}
 
-			//
-			// Init vr system
-			//
-			VRSystem.Init();
+			using ( ProfileScope.Open( "VRSystem.Init" ) )
+			{
+				VRSystem.Init();
+			}
 
-			Screen.UpdateFromEngine();
+			using ( ProfileScope.Open( "Screen.UpdateFromEngine" ) )
+			{
+				Screen.UpdateFromEngine();
+			}
 
 			// Not in RenderSettings' constructor: SystemInfo is only filled in at the tail of SourceEngineInit.
 			if ( Graphics.IsAvailable && !Application.IsEditor )
 			{
+				using var stage = ProfileScope.Open( "RenderSettings.EnsureFirstRunPreset" );
 				Settings.RenderSettings.Instance.EnsureFirstRunPreset();
 			}
 
 			// The editor's asset system compiles shaders, nobody edits core shaders on a retail build
 			if ( Graphics.IsAvailable && !Application.IsEditor && !Application.IsRetail )
 			{
+				using var stage = ProfileScope.Open( "ShaderHotload.Watch" );
 				Sandbox.Engine.Shaders.ShaderHotload.Watch( EngineFileSystem.CoreContent );
 			}
 
 			if ( !Application.IsHeadless && !Application.IsStandalone )
 			{
+				using var stage = ProfileScope.Open( "Inventory.WaitForSteamInventoryItems" );
 				using var timeout = new CancellationTokenSource( 5000 );
 				SyncContext.RunBlocking( Services.Inventory.WaitForSteamInventoryItems( timeout.Token ) );
 			}
@@ -376,10 +423,12 @@ internal static class Bootstrap
 				// Know what's subscribed before the menu or a game asks for a package
 				if ( Application.IsDedicatedServer )
 				{
+					using var stage = ProfileScope.Open( "WorkshopServerItems.InitializeAsync" );
 					SyncContext.RunBlocking( WorkshopServerItems.InitializeAsync() );
 				}
 				else
 				{
+					using var stage = ProfileScope.Open( "Storage.InitializeSubscriptions" );
 					Storage.InitializeSubscriptions();
 				}
 			}
@@ -404,6 +453,7 @@ internal static class Bootstrap
 
 			if ( SteamClient.IsValid && ErrorReporter.IsUsingSentry )
 			{
+				using var stage = ProfileScope.Open( "SentrySdk.ConfigureScope" );
 				SentrySdk.ConfigureScope( scope =>
 				{
 					scope.User = new SentryUser
@@ -422,6 +472,7 @@ internal static class Bootstrap
 
 			if ( !Application.IsHeadless )
 			{
+				using var stage = ProfileScope.Open( "Bootstrap.LoadingFinished" );
 				LoadingFinished();
 			}
 
@@ -429,13 +480,15 @@ internal static class Bootstrap
 			if ( CommandLine.HasSwitch( "+connect" ) )
 				Api.Activity.GameRequested( new( "invite" ) );
 
-			// Run any commands
-			foreach ( var sw in CommandLine.GetSwitches() )
+			using ( ProfileScope.Open( "Bootstrap.RunCommands" ) )
 			{
-				var cmd = ConVarSystem.Find( sw.Key );
-				if ( cmd is null || !cmd.IsConCommand ) continue;
+				foreach ( var sw in CommandLine.GetSwitches() )
+				{
+					var cmd = ConVarSystem.Find( sw.Key );
+					if ( cmd is null || !cmd.IsConCommand ) continue;
 
-				cmd.Run( sw.Value );
+					cmd.Run( sw.Value );
+				}
 			}
 
 			if ( Application.IsEditor )
@@ -443,10 +496,10 @@ internal static class Bootstrap
 				Log.Info( "Bootstrap Init Done" );
 			}
 
-			//
-			// Networking bootstrap
-			//
-			Networking.Bootstrap();
+			using ( ProfileScope.Open( "Networking.Bootstrap" ) )
+			{
+				Networking.Bootstrap();
+			}
 
 			// Local automation uses a separate same-user pipe for every process. Games opt in;
 			// editors follow the project's AI preferences, including when launched with -mcp.
@@ -454,11 +507,13 @@ internal static class Bootstrap
 				? Project.Current?.Config.AI?.EnableMcpCommunication != false
 				: CommandLine.HasSwitch( "-mcp" ) )
 			{
+				using var stage = ProfileScope.Open( "McpPipeServer.Start" );
 				Editor.Mcp.McpPipeServer.Start();
 			}
 
 			if ( Application.IsJoinLocal )
 			{
+				using var stage = ProfileScope.Open( "Bootstrap.JoinLocal" );
 				Api.Activity.GameRequested( new( "local" ) );
 				NetworkConsoleCommands.ConnectToServer( "local" );
 			}
@@ -478,7 +533,7 @@ internal static class Bootstrap
 				This either means that we've messed something up, or you've edited a base addon - in that case, verify your game files.
 				Take a look at your Log files if you're still having problems.
 				""" );
-			try { NLog.LogManager.Shutdown(); } catch { }
+			Logging.Shutdown();
 			EngineGlobal.Plat_ExitProcess( 1 );
 		}
 	}
@@ -529,5 +584,6 @@ internal static class Bootstrap
 	static void InitEngineConVars()
 	{
 		ConVarSystem.AddAssembly( typeof( Bootstrap ).Assembly, "engine" );
+		ConVarSystem.AddAssembly( typeof( UI.Panel ).Assembly, "engine" );
 	}
 }

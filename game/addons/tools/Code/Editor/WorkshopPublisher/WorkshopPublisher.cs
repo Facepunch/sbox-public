@@ -41,7 +41,7 @@ public sealed partial class WorkshopPublisher : Panel
 	readonly PanelProgressBar progress;
 	readonly Panel addonTypeRow;
 	readonly Panel addonTypeChoices;
-	readonly HashSet<string> addonTypes;
+	string addonType;
 	readonly List<(string Type, PanelButton Button)> addonTypeButtons = new();
 	Texture preview;
 	byte[] thumbnail;
@@ -113,8 +113,8 @@ public sealed partial class WorkshopPublisher : Panel
 		this.window = window;
 		this.project = project;
 		this.folder = folder;
-		itemId = project.Config.GetMetaOrDefault( "WorkshopId", 0UL );
-		addonTypes = new( project.Config.GetMetaOrDefault( ProjectPublisher.WorkshopTagsMetaKey, Array.Empty<string>() ) );
+		itemId = ProjectPublisher.GetSavedWorkshopItemId( project );
+		addonType = project.Config.GetMetaOrDefault<string>( ProjectPublisher.AddonTypeMetaKey, null );
 		StyleSheet.Load( "/styles/workshoppublisher.scss" );
 		AddClass( "editor-window workshop-publisher" );
 		window.OnCloseRequested = RequestClose;
@@ -202,7 +202,7 @@ public sealed partial class WorkshopPublisher : Panel
 			UpdateControls();
 		};
 
-		addonTypeRow = AddRow( body, "Addon types" );
+		addonTypeRow = AddRow( body, "Addon type" );
 		addonTypeRow.Style.Display = DisplayMode.None;
 		addonTypeChoices = addonTypeRow.Add.Panel( "buttongroup addon-type-choices" );
 
@@ -294,13 +294,16 @@ public sealed partial class WorkshopPublisher : Panel
 		if ( game is null ) throw new InvalidOperationException( $"Couldn't load addon types for '{target}'." );
 
 		var choices = game.Info.AddonTypes;
-		addonTypes.IntersectWith( choices );
+
+		// One its game no longer offers isn't picked
+		if ( !choices.Contains( addonType ) ) addonType = null;
+
 		foreach ( var type in choices )
 		{
 			var button = addonTypeChoices.AddChild( new PanelButton( type, () =>
 			{
-				if ( !addonTypes.Remove( type ) && addonTypes.Count < ProjectPublisher.MaxPickedWorkshopTags )
-					addonTypes.Add( type );
+				// One type, like a category: picking another swaps it, picking it again clears it
+				addonType = addonType == type ? null : type;
 
 				InvalidatePublisher();
 			} ) );
@@ -509,9 +512,8 @@ public sealed partial class WorkshopPublisher : Panel
 
 		foreach ( var (type, button) in addonTypeButtons )
 		{
-			var selected = addonTypes.Contains( type );
-			button.Active = selected;
-			button.Disabled = locked || (!selected && addonTypes.Count >= ProjectPublisher.MaxPickedWorkshopTags);
+			button.Active = addonType == type;
+			button.Disabled = locked;
 		}
 
 		var validation = locked ? null : ValidationError();
@@ -556,7 +558,7 @@ public sealed partial class WorkshopPublisher : Panel
 			{
 				await PrepareAsync( cancellation.Token );
 				project.Config.Title = title.Text.Trim();
-				project.Config.SetMeta( ProjectPublisher.WorkshopTagsMetaKey, addonTypes.Order().ToArray() );
+				project.Config.SetMeta( ProjectPublisher.AddonTypeMetaKey, addonType );
 				await EditorUtility.Projects.Updated( project );
 
 				publisher.SetChangeDetails( $"Changes on {DateTime.UtcNow:yyyy-MM-dd}", changes.Text );

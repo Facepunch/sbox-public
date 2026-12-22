@@ -6,8 +6,8 @@ namespace ScriptingTests;
 public partial class ScriptLoadingTests
 {
 	/// <summary>
-	/// Scanning another addon adds its types to the published assembly instead of replacing it. Earlier types
-	/// stay the same CLR types, nothing is migrated, and the new types reach the game and editor libraries.
+	/// Each addon gets its own assembly. Earlier types stay registered without migration,
+	/// and the new types reach both the game and editor libraries.
 	/// </summary>
 	[TestMethod]
 	public void AddingAnAddonKeepsThePublishedAssembly()
@@ -15,9 +15,15 @@ public partial class ScriptLoadingTests
 		// Arrange
 		var replace = context.ReplaceScriptAssembly;
 		int publications = 0;
+		int migrations = 0;
 		context.ReplaceScriptAssembly = ( previous, incoming ) =>
 		{
 			publications++;
+			if ( previous.Length > 0 )
+			{
+				migrations++;
+			}
+
 			return replace( previous, incoming );
 		};
 		var first = new MemoryFileSystem();
@@ -36,11 +42,12 @@ public partial class ScriptLoadingTests
 			// Assert
 			Assert.IsNull( Game.Scripting.LastError, Game.Scripting.LastError?.ToString() );
 			Assert.AreEqual( 0, Game.Scripting.Diagnostics.Count, string.Join( "\n", Game.Scripting.Diagnostics ) );
-			Assert.AreEqual( 1, publications, "Adding an addon replaced the published assembly." );
+			Assert.AreEqual( 2, publications );
+			Assert.AreEqual( 0, migrations, "Adding an addon replaced the published assembly." );
 			Assert.AreSame( gate, Game.TypeLibrary.GetType( "FirstGate" ).TargetType );
 			var tool = Game.TypeLibrary.GetType( "SecondTool" )?.TargetType;
 			Assert.IsNotNull( tool );
-			Assert.AreSame( gate.Assembly, tool.Assembly );
+			Assert.AreNotSame( gate.Assembly, tool.Assembly );
 			Assert.AreSame( tool, TypeLibrary.Editor.GetType( "SecondTool" )?.TargetType );
 			Assert.AreEqual( 8, Game.Scripting.Run<int>( "return new SecondTool().Read( 5 );" ) );
 		}

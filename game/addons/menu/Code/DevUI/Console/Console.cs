@@ -295,6 +295,14 @@ public class Console : Panel
 		// Not the right button - what's selected is kept for its menu to copy
 		if ( e.MouseButton != MouseButtons.Left ) return;
 
+		ClearSelection();
+	}
+
+	/// <summary>
+	/// Nothing in it selected - pressed anywhere in it, a line too (a line stops its press, so the list doesn't drag)
+	/// </summary>
+	internal void ClearSelection()
+	{
 		foreach ( var child in Children )
 		{
 			Unselect( child );

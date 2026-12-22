@@ -143,7 +143,7 @@ internal static partial class MapSceneImporter
 				if ( bindings.Count > 0 ) _bindings[world] = bindings;
 			}
 			var prefab = new PrefabFile();
-			using ( var blobs = BlobDataSerializer.Capture() )
+			using ( var blobs = BlobDataSerializer.Capture( forFile: true ) )
 			{
 				prefab.RootObject = scene.Serialize();
 				// Only the temporary scene is inactive. Placements inherit an enabled prefab root.

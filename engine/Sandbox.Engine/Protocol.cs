@@ -8,15 +8,23 @@ public static class Protocol
 	/// <summary>
 	/// We cannot play packages with an Api version higher than this.
 	/// </summary>
-	public static int Api => 36;
+	public static int Api => 40;
 
 	/// <summary>
-	/// We cannot talk to servers or clients with a network protocol different to this.
+	/// The protocol we host on and require from joining clients.
 	/// </summary>
-	public static int Network => 1128;
+	public static int Network => 1134;
+
+	internal const int LegacyNetwork = 1132;
+
+	internal static bool CanJoin( int protocol ) => protocol == Network || protocol == LegacyNetwork;
 }
 
 // Api Versions
+// 40. 14 December 2026 - UI and graphics assembly split: Panel.Scene/GameObject are extension properties, the obsolete Panel.Scene setter is removed; IPanelDraw uses PaintCommandList and PaintMipmapFilter
+// 39. 10 December 2026 - Sandboxed .NET runtime: packages are recompiled against the real framework types, the Safe* wrappers are gone
+// 38. 09 December 2026 - Security hardening: framework base class allow-list, extern members, safe OfType and compression streams
+// 37. 04 December 2026 - Scene load rework
 // 36. 03 December 2026 - SceneCameraDebugMode.ReactiveMask removed with the FSR3 reactive mask
 // 35. 30 November 2026 - Security hardening: locked readers and codecs, packages are recompiled under the new access rules
 // 34. 28 November 2026 - Security hardening: packages are recompiled under the tighter access rules
@@ -37,6 +45,12 @@ public static class Protocol
 
 
 // Network Versions
+// 1134. 16 December 2026 - Zstandard compression for large snapshots
+// 1133. 16 December 2026 - Collision sounds send the surface name hash instead of the local index
+// 1132. 14 December 2026 - Network file requests carry a source, revision, offset and manifest checksum
+// 1131. 8 December 2026 - LoadSceneBeginMsg carries the load target; scene snapshots carry the scene's name; LoadSceneSnapshotMsg carries the host's map
+// 1130. 8 December 2026 - Snapshots reference blobs from mounted files instead of sending them
+// 1129. 6 December 2026 - Snapshots carry the age of fixed-step transforms
 // 1128. 3 December 2026 - Peers tell the host when they see someone joining, the host takes the joiner's snapshot after and sends what to mount with it
 // 1127. 4 December 2026 - Snapshots name objects and synced values by number once the receiver has them, with varint headers, and send transforms quantized and rigidbody velocities as half floats
 // 1126. 29 November 2026 - Shot claims carry the hit bone and the host relays bullet damage and impulses to prop owners

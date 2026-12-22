@@ -73,6 +73,38 @@ public class SceneObjectHandOverTests
 	}
 
 	/// <summary>
+	/// What a terrain picks nodes by, changed while the render thread draws, is the next frame's: the frame drawing still has the
+	/// old height map, and its later passes have to pick the nodes its prepass did.
+	/// </summary>
+	[TestMethod]
+	public void AFrameHandedOverPicksTerrainNodesByWhatItWasHandedOverWith()
+	{
+		ThreadSafe.MarkMainThread();
+		var overlapping = RenderSync.Overlapping;
+		var world = new SceneWorld();
+		try
+		{
+			RenderSync.Overlapping = true;
+			var terrain = new TerrainClipmapSceneObject( world ) { Lod = new() { HeightScale = 1 } };
+			RenderSync.HandOver();
+			Assert.AreEqual( 1, OnRenderThread( () => terrain.Drawn.HeightScale ) );
+
+			terrain.Lod = new() { HeightScale = 2 };
+			terrain.Lod = new() { HeightScale = 3 };
+			Assert.AreEqual( 1, OnRenderThread( () => terrain.Drawn.HeightScale ), "however often it's changed" );
+			Assert.AreEqual( 3, terrain.Drawn.HeightScale, "a frame drawn on the main thread has the latest" );
+
+			RenderSync.HandOver();
+			Assert.AreEqual( 3, OnRenderThread( () => terrain.Drawn.HeightScale ), "the next frame has the last change" );
+		}
+		finally
+		{
+			RenderSync.Overlapping = overlapping;
+			world.Delete();
+		}
+	}
+
+	/// <summary>
 	/// A terrain's normal bake queued while the render thread draws is the next frame's: that frame's height map updates are
 	/// written once the frame drawing is done, so the frame drawing runs only a bake queued before it was handed over.
 	/// </summary>

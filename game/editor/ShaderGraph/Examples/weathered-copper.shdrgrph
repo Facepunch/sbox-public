@@ -1,0 +1,229 @@
+{
+  "ShaderGraphVersion": 1,
+  "nodes": [
+    {
+      "_class": "Result",
+      "Identifier": "aca52686ac144d1086c0a819a4ceb9c0",
+      "Albedo": {
+        "Identifier": "6ad7348c9f974d238d0bc14c1f007689",
+        "Output": "Result"
+      },
+      "Roughness": {
+        "Identifier": "bb318004f3174be9927af2cd4bfacf7a",
+        "Output": "Result"
+      },
+      "Metalness": {
+        "Identifier": "d624625455c14ec78fe16e8943f7afd6",
+        "Output": "Out"
+      },
+      "Position": "864,72"
+    },
+    {
+      "_class": "UV0",
+      "Identifier": "33b6bef3c7db4d77b6d38d33a5cab844",
+      "Title": "Surface UV",
+      "Position": "0,0"
+    },
+    {
+      "_class": "Float",
+      "Identifier": "7368036e22f74c019453d104c15bd8c6",
+      "Value": 0.52,
+      "Name": "Weathering",
+      "IsAttribute": false,
+      "UI": {
+        "Type": "Slider"
+      },
+      "Min": 0,
+      "Max": 1,
+      "Position": "0,192"
+    },
+    {
+      "_class": "ValueNoise",
+      "Identifier": "27b77740925647abb846c1cce8d5e2c2",
+      "Title": "Oxidation patches",
+      "DefaultScale": 6,
+      "Coords": {
+        "Identifier": "33b6bef3c7db4d77b6d38d33a5cab844",
+        "Output": "Result"
+      },
+      "Position": "544,0",
+      "GroupId": "6cf06e03d5414c51864ce5ec0cb9ca71"
+    },
+    {
+      "_class": "ValueNoise",
+      "Identifier": "2fad802c46674198b8c9d52707a68042",
+      "Title": "Fine pitting",
+      "DefaultScale": 47,
+      "Coords": {
+        "Identifier": "33b6bef3c7db4d77b6d38d33a5cab844",
+        "Output": "Result"
+      },
+      "Position": "544,120",
+      "GroupId": "6cf06e03d5414c51864ce5ec0cb9ca71"
+    },
+    {
+      "_class": "Lerp",
+      "Identifier": "b0cc0664791d41a399c74a34ca778fe2",
+      "Title": "Break up the edges",
+      "Fraction": 0.28,
+      "A": {
+        "Identifier": "27b77740925647abb846c1cce8d5e2c2",
+        "Output": "Result"
+      },
+      "B": {
+        "Identifier": "2fad802c46674198b8c9d52707a68042",
+        "Output": "Result"
+      },
+      "Position": "768,32",
+      "GroupId": "6cf06e03d5414c51864ce5ec0cb9ca71"
+    },
+    {
+      "_class": "Add",
+      "Identifier": "78dfae463f3d43ae9fc16ed8e7da85f0",
+      "Title": "Weathering bias",
+      "A": {
+        "Identifier": "b0cc0664791d41a399c74a34ca778fe2",
+        "Output": "Result"
+      },
+      "B": {
+        "Identifier": "7368036e22f74c019453d104c15bd8c6",
+        "Output": "Result"
+      },
+      "Position": "992,336",
+      "GroupId": "6cf06e03d5414c51864ce5ec0cb9ca71"
+    },
+    {
+      "_class": "SmoothStep",
+      "Identifier": "db70c02aebe44351ad338b6a29e6e5cd",
+      "Title": "Patina coverage",
+      "DefaultEdge1": 0.925,
+      "DefaultEdge2": 1.075,
+      "Input": {
+        "Identifier": "78dfae463f3d43ae9fc16ed8e7da85f0",
+        "Output": "Result"
+      },
+      "Position": "1200,208",
+      "GroupId": "6cf06e03d5414c51864ce5ec0cb9ca71"
+    },
+    {
+      "_class": "MixColor",
+      "Identifier": "6ad7348c9f974d238d0bc14c1f007689",
+      "Title": "Copper to verdigris",
+      "DefaultA": "0.88,0.37,0.17",
+      "DefaultB": "0.035,0.31,0.235",
+      "Factor": {
+        "Identifier": "db70c02aebe44351ad338b6a29e6e5cd",
+        "Output": "Result"
+      },
+      "Position": "912,-112",
+      "GroupId": "ee2914d9906e4dcbbd6b76019e2b3f10"
+    },
+    {
+      "_class": "Lerp",
+      "Identifier": "bb318004f3174be9927af2cd4bfacf7a",
+      "Title": "Surface roughness",
+      "DefaultA": 0.21,
+      "DefaultB": 0.82,
+      "C": {
+        "Identifier": "db70c02aebe44351ad338b6a29e6e5cd",
+        "Output": "Result"
+      },
+      "Position": "912,48",
+      "GroupId": "ee2914d9906e4dcbbd6b76019e2b3f10"
+    },
+    {
+      "_class": "OneMinus",
+      "Identifier": "d624625455c14ec78fe16e8943f7afd6",
+      "Title": "Bare metal",
+      "In": {
+        "Identifier": "db70c02aebe44351ad338b6a29e6e5cd",
+        "Output": "Result"
+      },
+      "Position": "912,208",
+      "GroupId": "ee2914d9906e4dcbbd6b76019e2b3f10"
+    },
+    {
+      "_class": "Group",
+      "Identifier": "6cf06e03d5414c51864ce5ec0cb9ca71",
+      "Title": "Patina Mask",
+      "ContentOrigin": "285,82",
+      "GroupPorts": [
+        {
+          "Node": "27b77740925647abb846c1cce8d5e2c2",
+          "Port": "Coords",
+          "Output": false,
+          "Name": "UV",
+          "Shared": 1
+        },
+        {
+          "Node": "2fad802c46674198b8c9d52707a68042",
+          "Port": "Coords",
+          "Output": false,
+          "Name": "UV",
+          "Shared": 1
+        },
+        {
+          "Node": "78dfae463f3d43ae9fc16ed8e7da85f0",
+          "Port": "B",
+          "Output": false,
+          "Name": "Weathering"
+        },
+        {
+          "Node": "db70c02aebe44351ad338b6a29e6e5cd",
+          "Port": "Result",
+          "Output": true,
+          "Name": "Patina"
+        }
+      ],
+      "Position": "240,56"
+    },
+    {
+      "_class": "Group",
+      "Identifier": "ee2914d9906e4dcbbd6b76019e2b3f10",
+      "Title": "Copper Finish",
+      "ContentOrigin": "604,85",
+      "GroupPorts": [
+        {
+          "Node": "6ad7348c9f974d238d0bc14c1f007689",
+          "Port": "Factor",
+          "Output": false,
+          "Name": "Patina",
+          "Shared": 1
+        },
+        {
+          "Node": "bb318004f3174be9927af2cd4bfacf7a",
+          "Port": "C",
+          "Output": false,
+          "Name": "Patina",
+          "Shared": 1
+        },
+        {
+          "Node": "d624625455c14ec78fe16e8943f7afd6",
+          "Port": "In",
+          "Output": false,
+          "Name": "Patina",
+          "Shared": 1
+        },
+        {
+          "Node": "6ad7348c9f974d238d0bc14c1f007689",
+          "Port": "Result",
+          "Output": true,
+          "Name": "Base Color"
+        },
+        {
+          "Node": "bb318004f3174be9927af2cd4bfacf7a",
+          "Port": "Result",
+          "Output": true,
+          "Name": "Roughness"
+        },
+        {
+          "Node": "d624625455c14ec78fe16e8943f7afd6",
+          "Port": "Out",
+          "Output": true,
+          "Name": "Metalness"
+        }
+      ],
+      "Position": "552,96"
+    }
+  ]
+}

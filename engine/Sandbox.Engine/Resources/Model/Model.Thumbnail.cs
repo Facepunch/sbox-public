@@ -9,17 +9,28 @@ public sealed partial class Model
 	/// Render the model at double resolution and downsample to the spawn menu's icon size.
 	/// Bulk bakes release newly loaded mount models after rendering.
 	/// </summary>
-	internal static async Task<Bitmap> RenderSpawnIconAsync( string path, bool forBake = false )
+	internal static async Task<Bitmap> RenderSpawnIconAsync( string path, bool forBake = false, System.Threading.CancellationToken cancellation = default )
 	{
-		var (icon, _) = await RenderSpawnIconProbeAsync( path, forBake );
+		var (icon, _) = await RenderSpawnIconProbeAsync( path, forBake, cancellation );
 		return icon;
+	}
+
+	/// <summary>
+	/// Load a model for a bulk bake. Mount models aren't cached, so each is released once rendered.
+	/// </summary>
+	internal static async Task<Model> LoadForBakeAsync( string path )
+	{
+		return Mounting.MountUtility.FindLoader( path ) is { } loader
+			? await loader.GetOrCreate( cacheResult: false ) as Model
+			: await LoadAsync( path );
 	}
 
 	internal static async Task<(Bitmap Icon, bool Complete)> RenderSpawnIconProbeAsync( string path, bool forBake = false, System.Threading.CancellationToken cancellation = default )
 	{
-		var model = forBake && Mounting.MountUtility.FindLoader( path ) is { } loader
-			? await loader.GetOrCreate( cacheResult: false ) as Model
-			: await LoadAsync( path );
+		if ( !cancellation.CanBeCanceled )
+			cancellation = Engine.GlobalContext.Current.CancellationTokenSource?.Token ?? default;
+
+		var model = forBake ? await LoadForBakeAsync( path ) : await LoadAsync( path );
 
 		if ( model is null ) return (null, true);
 		if ( forBake )
@@ -39,11 +50,12 @@ public sealed partial class Model
 			Task<bool> readback;
 			try
 			{
-				using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+				(readback, incomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
 				{
-					readback = SceneUtility.StartRenderModelBitmapAsync( model, image, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: !isLastAttempt, cancellation );
-					incomplete = probe.Incomplete;
-				}
+					using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+					var pending = SceneUtility.StartRenderModelBitmapAsync( model, image, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: !isLastAttempt, cancellation );
+					return (pending, probe.Incomplete);
+				}, cancellation );
 			}
 			catch
 			{

@@ -11,8 +11,8 @@ using static BorealisTests.TestScenes;
 namespace BorealisTests;
 
 /// <summary>
-/// The sun's cascades: casters sized by each cascade's texels, and the cached far cascade, kept while the camera turns and
-/// zooms, drawn again a strip at a time as it walks.
+/// The sun's cascades: casters sized by each cascade's texels, and the cached far cascade, kept while the camera turns,
+/// drawn again a strip at a time as it walks.
 /// </summary>
 // Frames go through Borealis's ShadowMapper, whose caches and frame counter are static
 [TestClass]
@@ -103,8 +103,8 @@ public class CascadeCacheTests
 	}
 
 	/// <summary>
-	/// The cached far cascade is drawn once, then kept while the camera turns, zooms and moves within a cell. Crossing a cell
-	/// draws one strip of cells; the sun turning draws all of it again.
+	/// The cached far cascade is drawn once, then kept while the camera turns and moves within a cell. Crossing a cell
+	/// draws one strip of cells; turning the sun draws all of it again. Without distant levels, zooming retains the original fitted reach.
 	/// </summary>
 	[TestMethod]
 	public void FarCascadeIsKeptAndScrolls()
@@ -130,11 +130,9 @@ public class CascadeCacheTests
 
 		Kept( "nothing", () => { } );
 		Kept( "turned", () => view.Rotation = Rotation.From( 10, 120, 0 ) );
-		Kept( "zoomed", () => view.FieldOfView = 30 );
 
-		// A cell is an eighth of the cache, about 2,570 units on the default settings
 		var rotation = world.Lighting.SunDirection.EulerAngles.ToRotation();
-		var grid = RenderHost.Current.Shadows.CascadeDistance * ShadowMapper.FarCacheDistanceScale * 2 / (1 - 1.0f / ShadowMapper.FarCacheCells) / ShadowMapper.FarCacheCells;
+		var grid = far.Side / ShadowMapper.FarCacheCells;
 		Kept( "moved within a cell", () => view.Position = rotation.Right * grid * 0.3f );
 
 		view.Position = rotation.Right * grid * 1.2f;
@@ -148,6 +146,70 @@ public class CascadeCacheTests
 		world.Lighting.SunDirection = new Angles( 61, 30, 0 ).Forward;
 		CollectAndPrepare( system, world, view );
 		Assert.AreEqual( 2, far.Draws, "the sun turned" );
+
+		var wide = far.Side;
+		view.FieldOfView = 30;
+		view.Update();
+		CollectAndPrepare( system, world, view );
+		Assert.AreEqual( 3, far.Draws, "zoomed" );
+		Assert.IsTrue( far.Side > wide, "a narrow view's shadows reach further" );
+	}
+
+	[TestMethod]
+	public void DistantLevelsScrollIndependentlyAndLeaveTheNearSplitsAlone()
+	{
+		var settings = RenderHost.Current.Shadows;
+		var original = settings.DistantShadowDistance;
+		var resolution = settings.DistantShadowResolution;
+		var world = SunWorld();
+		var view = LookingDownX();
+		using var system = new RenderSystem();
+		try
+		{
+			settings.DistantShadowDistance = 0;
+			CollectAndPrepare( system, world, view );
+			var before = system.ShadowMaps.Directional;
+			settings.DistantShadowDistance = 90000;
+			settings.DistantShadowResolution = 768;
+			CollectAndPrepare( system, world, view );
+			var after = system.ShadowMaps.Directional;
+			Assert.AreEqual( before.CascadeSphere0, after.CascadeSphere0 );
+			Assert.AreEqual( before.CascadeSphere1, after.CascadeSphere1 );
+			Assert.IsTrue( before.CascadeSphere2.w < after.CascadeSphere2.w );
+			Assert.AreEqual( settings.CascadeDistance, MathF.Sqrt( after.CascadeSphere2.w ), 0.01f );
+			view.FieldOfView = 30;
+			view.Update();
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( after.CascadeSphere2, system.ShadowMaps.Directional.CascadeSphere2, "zoom keeps the extended sphere" );
+			var inner = ShadowMapper.FarCaches.Single( c => c.Level == 1 );
+			var outer = ShadowMapper.FarCaches.Single( c => c.Level == 2 );
+			Assert.AreEqual( 768, inner.Cache.Resolution );
+			Assert.AreEqual( 768, outer.Cache.Resolution );
+			Assert.AreEqual( 90000f, outer.Side * 7 / 16, 0.01f );
+			Assert.IsTrue( inner.Side < outer.Side );
+
+			view.Position = inner.Rotation.Right * (inner.Side / ShadowMapper.FarCacheCells * 0.8f);
+			view.Update();
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( ShadowMapper.FarCacheCells, inner.CellsDrawn );
+			Assert.AreEqual( 0, outer.CellsDrawn );
+			Assert.AreEqual( 1, outer.Draws );
+			CollectAndPrepare( system, world, view );
+			Assert.IsFalse( system.ShadowMaps.Passes.ToArray().Any( p => p.View.Name == "CSM Distant Cache" ) );
+
+			world.Lighting.SunDirection = new Angles( 56, 30, 0 ).Forward;
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( 2, inner.Draws );
+			Assert.AreEqual( 2, outer.Draws );
+			world.Lighting.SunShadowsBaked = true;
+			CollectAndPrepare( system, world, view );
+			Assert.IsFalse( system.ShadowMaps.Passes.ToArray().Any( p => p.View.Name == "CSM Distant Cache" ) );
+		}
+		finally
+		{
+			settings.DistantShadowDistance = original;
+			settings.DistantShadowResolution = resolution;
+		}
 	}
 
 	/// <summary>
@@ -157,6 +219,7 @@ public class CascadeCacheTests
 	[TestMethod]
 	public void FarCascadeScrollsAlongItsYAxis()
 	{
+		using var clock = FreezeTime();
 		var world = SunWorld();
 		Box( world, new Vector3( 100, 0, 0 ), isStatic: true );
 		var view = LookingDownX();
@@ -165,7 +228,7 @@ public class CascadeCacheTests
 		var far = ShadowMapper.FarCaches.Single();
 
 		var rotation = world.Lighting.SunDirection.EulerAngles.ToRotation();
-		var grid = RenderHost.Current.Shadows.CascadeDistance * ShadowMapper.FarCacheDistanceScale * 2 / (1 - 1.0f / ShadowMapper.FarCacheCells) / ShadowMapper.FarCacheCells;
+		var grid = far.Side / ShadowMapper.FarCacheCells;
 		const int cells = ShadowMapper.FarCacheCells, half = cells / 2;
 
 		// The cells the parts drew, by their centres and sizes across the light
@@ -258,6 +321,29 @@ public class CascadeCacheTests
 	/// <summary>
 	/// A static caster changing in the cache draws only the cells it covers again.
 	/// </summary>
+	[TestMethod]
+	public void OnlyCasterMovementInvalidatesTheCache()
+	{
+		var world = SunWorld();
+		var ocean = Box( world, Vector3.Zero, isStatic: true );
+		ocean.CastShadows = false;
+		var trees = Enumerable.Range( 0, 20 ).Select( _ => Box( world, new Vector3( 300, 0, 0 ), true ) ).ToArray();
+		var view = LookingDownX();
+		using var system = new RenderSystem();
+		CollectAndPrepare( system, world, view );
+		ocean.Transform = new Transform( new Vector3( 100, 0, 0 ) );
+		CollectAndPrepare( system, world, view );
+		Assert.AreEqual( 0, CacheViews( system ).Length );
+		foreach ( var tree in trees ) tree.Transform = new Transform( new Vector3( 400, 0, 0 ) );
+		CollectAndPrepare( system, world, view );
+		var far = ShadowMapper.FarCaches.Single();
+		Assert.AreEqual( 1, far.Draws );
+		Assert.IsTrue( far.CellsDrawn is > 0 and <= 4 );
+		trees[0].CastShadows = false;
+		CollectAndPrepare( system, world, view );
+		Assert.IsTrue( CacheViews( system ).Length > 0, "clear the shadow when switching off" );
+	}
+
 	[TestMethod]
 	public void FarCascadeRedrawsOnlyChangedCells()
 	{
@@ -374,6 +460,128 @@ public class CascadeCacheTests
 		CollectAndPrepare( system, world, view );
 		CollectAndPrepare( system, world, view );
 		Assert.IsTrue( FarView( system ).Visible( mesh ).Contains( sways.Index ), "drawn over it" );
+	}
+
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 2 )]
+	public void ScatteredSettlesOnlyDrawTheirCells( int level )
+	{
+		var settings = RenderHost.Current.Shadows;
+		var original = settings.DistantShadowDistance;
+		var world = SunWorld();
+		var view = LookingDownX();
+		view.ExcludeTags = [42u];
+		using var system = new RenderSystem();
+		try
+		{
+			settings.DistantShadowDistance = 90000;
+			SettledCasters.Reset();
+			CollectAndPrepare( system, world, view );
+			var map = ShadowMapper.FarCaches.Single( c => c.Level == level );
+			var grid = map.Side / ShadowMapper.FarCacheCells;
+			Vector3 Center( int x, int y ) => grid * ((x - 3.5f) * map.Rotation.Right + (y - 3.5f) * map.Rotation.Up);
+
+			var removed = Box( world, Center( 0, 1 ), false );
+			for ( int y = 0; y < 8; ++y )
+				for ( int x = y % 2; x < 8; x += 2 )
+				{
+					Box( world, Center( x, y ), false );
+					Box( world, Center( x, y ), false );
+				}
+
+			// Exercise a slot moving across bitset words, an excluded tag and a hidden sub-world.
+			world.Remove( removed );
+			Box( world, Center( 0, 1 ), false ).Tags = [42u];
+			Box( world, Center( 1, 0 ), false ).SubWorld = 1;
+			SettledCasters.Tick( 1e6f );
+			SettledCasters.Reset( settled: true );
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( 1, map.Draws, "only the initial fill" );
+			Assert.AreEqual( 32, map.CellsDrawn, "each visible checkerboard cell once" );
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( 32, map.CellsDrawn, "a batch is consumed once" );
+		}
+		finally
+		{
+			settings.DistantShadowDistance = original;
+			SettledCasters.Reset();
+		}
+	}
+
+	[TestMethod]
+	public void DistantCamerasShareSettlesAcrossSlotCompaction()
+	{
+		var settings = RenderHost.Current.Shadows;
+		var original = settings.DistantShadowDistance;
+		var world = SunWorld();
+		var first = LookingDownX();
+		var second = LookingDownX();
+		first.ExcludeTags = [42u];
+		using var system = new RenderSystem();
+		try
+		{
+			settings.DistantShadowDistance = 90000;
+			SettledCasters.Reset();
+			var removed = new LightObject( LightObject.LightKind.Point, new Transform( Vector3.Zero ) );
+			world.Add( removed );
+			Box( world, Vector3.Zero, false ).Tags = [42u];
+			CollectAndPrepare( system, world, first );
+			CollectAndPrepare( system, world, second );
+			var maps = ShadowMapper.FarCaches.Where( c => c.Level > 0 ).ToArray();
+			Assert.AreEqual( 4, maps.Length );
+
+			SettledCasters.Tick( 1e6f );
+			SettledCasters.Reset( settled: true );
+			CollectAndPrepare( system, world, first );
+			Assert.IsTrue( maps.All( c => c.CellsDrawn == 0 ) );
+			world.Remove( removed );
+			CollectAndPrepare( system, world, second );
+			Assert.AreEqual( 2, maps.Count( c => c.CellsDrawn == 4 ), "only the second camera sees the caster" );
+		}
+		finally
+		{
+			settings.DistantShadowDistance = original;
+			SettledCasters.Reset();
+		}
+	}
+
+	[TestMethod]
+	public void DistantCacheTakesWindOnceSettledAndClearsOnMovement()
+	{
+		var settings = RenderHost.Current.Shadows;
+		var original = settings.DistantShadowDistance;
+		var world = SunWorld();
+		using var animating = new AnimatingMaterial();
+		var bounds = new BBox( new Vector3( -200 ), new Vector3( 200 ) );
+		var tree = new MeshObject( new RenderMesh( new HeadlessMesh( "tree" ), bounds, [[new RenderMesh.Draw( 0, 0, 0, 36, 24, 0, animating )]] ), new Transform( new Vector3( 300, 0, 0 ) ) );
+		world.Add( tree );
+		var view = LookingDownX();
+		using var system = new RenderSystem();
+		var mesh = system.GetFeature<MeshRenderFeature>();
+		ViewPass[] Dirty() => system.ShadowMaps.Passes.ToArray().Where( p => p.StaticFilter == StaticFilter.Distant ).ToArray();
+		try
+		{
+			settings.DistantShadowDistance = 60000;
+			SettledCasters.Reset();
+			CollectAndPrepare( system, world, view );
+			Assert.IsFalse( Dirty().Any( p => p.Visible( mesh ).Contains( tree.Index ) ) );
+			SettledCasters.Tick( 1e6f );
+			SettledCasters.Reset( settled: true );
+			CollectAndPrepare( system, world, view );
+			Assert.IsTrue( Dirty().Any( p => p.Visible( mesh ).Contains( tree.Index ) ) );
+			Assert.IsTrue( FarView( system ).Visible( mesh ).Contains( tree.Index ), "wind still moves near shadows" );
+
+			tree.Transform = new Transform( new Vector3( 600, 0, 0 ) );
+			CollectAndPrepare( system, world, view );
+			Assert.IsTrue( Dirty().Length > 0, "old coverage cleared" );
+			Assert.IsFalse( Dirty().Any( p => p.Visible( mesh ).Contains( tree.Index ) ) );
+		}
+		finally
+		{
+			settings.DistantShadowDistance = original;
+			SettledCasters.Reset();
+		}
 	}
 
 	sealed class AnimatingMaterial : GpuMaterial

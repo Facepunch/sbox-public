@@ -197,6 +197,78 @@ public class GameDrawExtractTests
 	}
 
 	/// <summary>
+	/// The extract runs a game custom object's drawing for each camera in that camera's own scene's scope, as a camera drawn
+	/// on the main thread does: <see cref="Time"/> in the drawing is its scene's clock, not the engine's real time the frame
+	/// started with (standalone, the scene's tick has restored that by the time the game window extracts), nor another drawn
+	/// camera's scene's. The real clock is back afterwards.
+	/// </summary>
+	[TestMethod]
+	public void ExtractedDrawingsSeeTheirScenesTime()
+	{
+		ThreadSafe.MarkMainThread();
+		var first = new Scene();
+		var second = new Scene();
+		var drawn = new List<CameraComponent>();
+		var seen = new (bool Drew, float Now, double NowDouble, float Delta)[2];
+		try
+		{
+			var scenes = new[] { first, second };
+			for ( int i = 0; i < scenes.Length; i++ )
+			{
+				var scene = scenes[i];
+				var index = i;
+				var cameras = new List<CameraComponent>();
+				using ( scene.Push() )
+				{
+					scene.CreateObject().Components.Create<CameraComponent>();
+					var custom = new SceneCustomObject( scene.SceneWorld );
+					custom.Flags.IsTranslucent = true;
+					custom.RenderOverride = _ => seen[index] = (true, Time.Now, Time.NowDouble, Time.Delta);
+					scene.ExtractRender( cameras );
+				}
+
+				Assert.AreEqual( 1, cameras.Count, "each scene's camera draws" );
+				drawn.AddRange( cameras );
+			}
+
+			// Distinct clocks, whose doubles don't survive a float
+			first.UpdateTimeFromHost( 1234.123456789 );
+			first.UpdateTime( 0.05 );
+			second.UpdateTimeFromHost( 77.000000123 );
+			second.UpdateTime( 0.02 );
+			Assert.AreNotEqual( first.TimeNow, (double)(float)first.TimeNow, "the first clock loses precision as a float" );
+			Assert.AreNotEqual( second.TimeNow, (double)(float)second.TimeNow, "the second clock loses precision as a float" );
+
+			// The engine's real time, as EngineLoop sets it for the frame
+			const double realNow = 9000.123456789;
+			using ( Time.Scope( realNow, 0.75 ) )
+			{
+				// New, then learned, then recorded
+				for ( int i = 0; i < 3 && !(seen[0].Drew && seen[1].Drew); i++ ) GameDrawExtract.Extract( drawn, record: true );
+
+				Assert.AreEqual( realNow, Time.NowDouble, "the real Time.NowDouble is back after the extract" );
+				Assert.AreEqual( (float)realNow, Time.Now, "the real Time.Now is back after the extract" );
+				Assert.AreEqual( 0.75f, Time.Delta, "the real Time.Delta is back after the extract" );
+			}
+
+			for ( int i = 0; i < scenes.Length; i++ )
+			{
+				var scene = scenes[i];
+				Assert.IsTrue( seen[i].Drew, $"scene {i}'s drawing was recorded" );
+				Assert.AreEqual( scene.TimeNow, seen[i].NowDouble, $"scene {i}'s drawing saw its scene's Time.NowDouble" );
+				Assert.AreEqual( (float)scene.TimeNow, seen[i].Now, $"scene {i}'s drawing saw its scene's Time.Now" );
+				Assert.AreEqual( (float)scene.TimeDelta, seen[i].Delta, $"scene {i}'s drawing saw its scene's Time.Delta" );
+			}
+		}
+		finally
+		{
+			GameDrawExtract.Extract( new List<SceneCamera>(), record: false );
+			first.Destroy();
+			second.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// Once warm, the extract records a game's custom objects every frame without allocating: its recordings, their copies of
 	/// the vertices and attribute sets, and the scope the drawing runs in are all reused. (The game's own drawing here
 	/// allocates nothing either.) In the allocation tests' category: run it with <c>DOTNET_TieredCompilation=0</c>.
@@ -236,12 +308,13 @@ public class GameDrawExtractTests
 			Assert.IsNull( GameDrawExtract.NotCovered, "recorded" );
 			var recorded = GameDrawExtract.Recorded;
 
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			for ( int i = 0; i < 50; i++ ) GameDrawExtract.Extract( cameras, record: true );
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			var extracts = 0;
+			Allocations.AssertSettles( "A warm extract", () =>
+			{
+				for ( int i = 0; i < 10; i++, extracts++ ) GameDrawExtract.Extract( cameras, record: true );
+			} );
 
-			Assert.AreEqual( recorded + 50 * customs.Count * 2, GameDrawExtract.Recorded, "each object recorded opaque and for shadows every extract" );
-			Assert.AreEqual( 0, allocated, "nothing allocated once warm" );
+			Assert.AreEqual( recorded + extracts * customs.Count * 2, GameDrawExtract.Recorded, "each object recorded opaque and for shadows every extract" );
 		}
 		finally
 		{

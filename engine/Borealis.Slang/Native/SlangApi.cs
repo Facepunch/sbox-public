@@ -160,7 +160,7 @@ internal static unsafe class SlangApi
 	}
 
 	/// <summary>
-	/// The release of the Slang in <paramref name="directory"/> (<c>spGetBuildTagString</c>, "2026.14"), the same on every
+	/// The release of the Slang in <paramref name="directory"/> (<c>spGetBuildTagString</c>), the same on every
 	/// platform; null when there's none there.
 	/// </summary>
 	public static string BuildTag( string directory )
@@ -177,7 +177,7 @@ internal static unsafe class SlangApi
 		return NativeLibrary.TryGetExport( library, "spGetBuildTagString", out var tag ) ? String( ((delegate* unmanaged< byte* >)tag)() ) : null;
 	}
 
-	/// <summary>Load <c>slang.dll</c> from <paramref name="directory"/>, once.</summary>
+	/// <summary>Load <c>slang.dll</c> (or the <c>slang-compiler.dll</c> it forwards to) from <paramref name="directory"/>, once.</summary>
 	static void Load( string directory )
 	{
 		lock ( loadLock )
@@ -188,6 +188,11 @@ internal static unsafe class SlangApi
 			var path = Path.Combine( directory, name );
 			if ( !File.Exists( path ) ) throw new FileNotFoundException( $"The engine's Slang isn't at {path}", path );
 
+			// On Windows slang.dll only forwards its exports to slang-compiler.dll, and Wine (Proton) can't resolve
+			// them through it. Load the compiler itself when it's there.
+			var compiler = Path.Combine( directory, "slang-compiler.dll" );
+			if ( OperatingSystem.IsWindows() && File.Exists( compiler ) ) path = compiler;
+
 			// Mimalloc reads this setting when Slang loads. Immediate purging lets an idle compiler return memory
 			// without waiting for another allocation.
 			const string PurgeDelay = "MIMALLOC_PURGE_DELAY";
@@ -196,6 +201,8 @@ internal static unsafe class SlangApi
 			if ( setPurge ) Environment.SetEnvironmentVariable( PurgeDelay, "0" );
 			try
 			{
+				// Slang loads its SPIR-V backend by name. An older Vulkan SDK on PATH may lack -Xspirv-opt.
+				if ( OperatingSystem.IsWindows() ) NativeLibrary.Load( Path.Combine( directory, "slang-glslang.dll" ) );
 				handle = NativeLibrary.Load( path );
 				LoadExports( handle );
 				library = handle;

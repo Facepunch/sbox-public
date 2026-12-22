@@ -1,21 +1,35 @@
 using Sandbox.UI;
 
-/// <summary>Places the existing bulb light, either rope-mounted or as a loose physics object.</summary>
+/// <summary>Places a point light on a rope, a spotlight welded to the surface, or either as a loose physics object.</summary>
 [Hide, Title( "#tool.name.light" ), Icon( "lightbulb" ), ClassName( "lighttool" ), Group( "#tool.group.building" )]
-public sealed class LightTool : EntityPlacementTool<PointLightEntity>
+public sealed class LightTool : EntityPlacementTool<Component>
 {
-	public const string LightPrefab = "entities/sents/lights/bulblight.prefab";
+	public enum LightType
+	{
+		[Title( "#entity.name.pointlightentity" )]
+		Point,
+		[Title( "#entity.name.spotlightentity" )]
+		Spot
+	}
+
+	const string PointPrefab = "entities/sents/lights/bulblight.prefab";
+	const string SpotPrefab = "entities/sents/lights/spotlight.prefab";
+	const float SpotDepth = 5.4f;
+
 	protected override bool IgnoreOtherConstraints => false;
 	public override bool UseSnapGrid => true;
+
+	[Property, Title( "#tool.setting.light_type" ), Description( "#tool.setting.light_type.description" ), Order( -1 )]
+	public LightType Type { get; set; } = LightType.Point;
+
+	[Property, Range( 0, 512 ), Step( 1 ), Title( "#tool.setting.light_rope_length" ), Order( -1 ), ShowIf( nameof( Type ), LightType.Point )]
+	public float RopeLength { get; set; } = 64f;
 
 	[Property, Title( "#tool.setting.light_input" ), Description( "#tool.setting.light_input.description" ), Group( "#tool.setting.group.inputs" ), Order( 0 )]
 	public ClientInput Toggle { get; set; }
 
-	[Property, Title( "#tool.setting.light_toggle" ), Description( "#tool.setting.light_toggle.description" ), Group( "#tool.setting.group.inputs" ), Order( 0 )]
+	[Property, Title( "#tool.setting.light_toggle" ), Description( "#tool.setting.light_toggle.description" ), Group( "#tool.setting.group.inputs" ), Order( 0 ), ShowIf( nameof( Type ), LightType.Point )]
 	public bool ToggleMode { get; set; } = true;
-
-	[Property, Range( 0, 512 ), Step( 1 ), Title( "#tool.setting.light_rope_length" ), Group( "#tool.setting.group.behavior" ), Order( 1 )]
-	public float RopeLength { get; set; } = 64f;
 
 	[Property, Title( "#tool.setting.tint" ), Description( "#entity.description.color" ), Group( "#entity.group.light" ), Order( 2 )]
 	public Color Color { get; set; } = Color.White;
@@ -23,8 +37,11 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 	[Property, Range( 0, 50 ), Step( 0.1f ), Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Brightness { get; set; } = 1f;
 
-	[Property, Range( 0, 1000 ), Step( 1 ), Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Group( "#entity.group.light" ), Order( 2 )]
+	[Property, Range( 0, 10000 ), Step( 1 ), Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Radius { get; set; } = 512f;
+
+	[Property, Range( 0, 90 ), Title( "#entity.property.angle" ), Description( "#entity.description.angle" ), Group( "#entity.group.light" ), Order( 2 ), ShowIf( nameof( Type ), LightType.Spot )]
+	public float Angle { get; set; } = 35f;
 
 	[Property, Range( 0, 16 ), Step( 0.1f ), Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Attenuation { get; set; } = 2.4f;
@@ -67,60 +84,68 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 	protected override void OnStart()
 	{
 		base.OnStart();
-		RegisterPlacementAction( ToolInput.Primary, "#tool.hint.light.place_rope", () => Place( true ) );
+		RegisterPlacementAction( ToolInput.Primary, () => Type == LightType.Spot ? "#tool.hint.light.place_weld" : "#tool.hint.light.place_rope", () => Place( true ) );
 		RegisterPlacementAction( ToolInput.Secondary, "#tool.hint.light.place_free", () => Place( false ) );
 	}
 
-	void Place( bool withRope )
+	protected override Component FindEntity( GameObject hit ) =>
+		hit.IsValid() ? hit.GetComponentInParent<PointLightEntity>( true ) ?? (Component)hit.GetComponentInParent<SpotLightEntity>( true ) : null;
+
+	static PrefabFile GetPrefab( LightType type ) => ResourceLibrary.Get<PrefabFile>( type == LightType.Spot ? SpotPrefab : PointPrefab );
+
+	void Place( bool attach )
 	{
 		var point = TraceSelect();
 		if ( !point.IsValid() ) return;
-		PlaceOrUpdate( point, withRope, RopeLength, WriteConfiguration<PointLightEntity>(), Input.Down( "run" ) );
+		var configuration = Type == LightType.Spot ? WriteConfiguration<SpotLightEntity>() : WriteConfiguration<PointLightEntity>();
+		PlaceOrUpdate( point, Type, attach, RopeLength, configuration, Input.Down( "run" ) );
 		ShootEffects( point );
 	}
 
-	static Transform PlacementTransform( SelectionPoint point, bool withRope, float length )
+	static Transform PlacementTransform( SelectionPoint point, LightType type, bool attach, float length )
 	{
 		var surface = point.WorldTransform();
+		if ( type == LightType.Spot )
+			return new Transform( surface.Position + surface.Forward * SpotDepth, surface.Rotation );
+
 		// SelectionPoint.Forward is the surface normal. The bulb extends along local Z;
 		// its fitting at the origin faces the rope/attachment surface.
 		var rotation = Rotation.LookAt( surface.Rotation.Up, surface.Forward );
-		return new Transform( surface.Position + surface.Forward * (withRope ? MathF.Max( ClampLength( length ), 2f ) : 2f), rotation );
+		return new Transform( surface.Position + surface.Forward * (attach ? MathF.Max( ClampLength( length ), 2f ) : 2f), rotation );
 	}
 
-	protected override void CopyPlacementSettings( PointLightEntity entity )
+	protected override void CopyPlacementSettings( Component entity )
 	{
+		Type = entity is SpotLightEntity ? LightType.Spot : LightType.Point;
 		if ( entity.GetComponent<LightToolRope>()?.Joint is { } joint )
 			RopeLength = joint.MaxLength;
 	}
 
 	protected override void DrawPlacementPreview( SelectionPoint point )
 	{
-		var prefab = ResourceLibrary.Get<PrefabFile>( LightPrefab );
-		if ( prefab?.GetScene() is not Scene scene ) return;
-		var tx = PlacementTransform( point, true, RopeLength );
+		if ( GetPrefab( Type )?.GetScene() is not Scene scene ) return;
+		var tx = PlacementTransform( point, Type, true, RopeLength );
 		DebugOverlay.GameObject( scene, transform: tx, castShadows: false, color: Color.White.WithAlpha( 0.75f ) );
-		DebugOverlay.Line( point.WorldPosition(), tx.Position, Color.White.WithAlpha( 0.65f ) );
+		if ( Type == LightType.Point ) DebugOverlay.Line( point.WorldPosition(), tx.Position, Color.White.WithAlpha( 0.65f ) );
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	public void PlaceOrUpdate( SelectionPoint point, bool withRope, float length, string configuration, bool forceNew = false )
+	public void PlaceOrUpdate( SelectionPoint point, LightType type, bool attach, float length, string configuration, bool forceNew = false )
 	{
-		if ( !point.IsValid() || !Player.IsValid() ) return;
-		var input = withRope ? ToolInput.Primary : ToolInput.Secondary;
+		if ( !point.IsValid() || !Player.IsValid() || !Enum.IsDefined( type ) ) return;
+		var input = attach ? ToolInput.Primary : ToolInput.Secondary;
 
 		if ( !ShouldPlace( point, forceNew, input, existing =>
 		{
 			ApplyConfiguration( existing, configuration );
-			existing.GetComponent<LightToolRope>()?.SetLength( length );
+			if ( type == LightType.Point ) existing.GetComponent<LightToolRope>()?.SetLength( length );
 		} ) ) return;
 
-		var prefab = ResourceLibrary.Get<PrefabFile>( LightPrefab );
-		if ( prefab?.GetScene() is not Scene scene ) return;
+		if ( GetPrefab( type )?.GetScene() is not Scene scene ) return;
 		var go = scene.Clone( new CloneConfig { StartEnabled = false } );
 		go.Tags.Add( "removable" );
-		go.WorldTransform = PlacementTransform( point, withRope, length );
-		var light = go.GetComponent<PointLightEntity>( true );
+		go.WorldTransform = PlacementTransform( point, type, attach, length );
+		var light = FindEntity( go );
 		if ( !light.IsValid() ) { go.Destroy(); return; }
 		ApplyConfiguration( light, configuration );
 
@@ -130,7 +155,8 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 		body.MotionEnabled = true;
 		body.Gravity = true;
 		Ownable.Set( go, Player.Network.Owner );
-		if ( withRope ) AttachRope( go, point, length );
+		if ( attach && type == LightType.Spot ) Weld( go, point );
+		else if ( attach ) AttachRope( go, point, length );
 
 		go.NetworkSpawn( true, null );
 		Track( go );
@@ -138,8 +164,20 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 		undo.Name = "#tool.name.light";
 		undo.Icon = "lightbulb";
 		undo.Add( go );
-		if ( withRope && !point.IsWorld ) CheckContraptionStats( point.GameObject );
+		if ( attach && !point.IsWorld ) CheckContraptionStats( point.GameObject );
 		FirePostToolAction( input );
+	}
+
+	static void Weld( GameObject light, SelectionPoint point )
+	{
+		var joint = light.AddComponent<FixedJoint>();
+		joint.Attachment = Joint.AttachmentMode.LocalFrames;
+		joint.LocalFrame1 = new Transform();
+		joint.LocalFrame2 = point.GetWeldFrame( light.WorldTransform );
+		joint.AngularFrequency = 0;
+		joint.LinearFrequency = 0;
+		joint.Body = point.GameObject;
+		joint.EnableCollision = false;
 	}
 
 	static void AttachRope( GameObject light, SelectionPoint point, float length )
@@ -177,6 +215,7 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 		settings.Joint = joint;
 		settings.Rope = rope;
 		settings.SetLength( length );
+		Ownable.Set( anchor, light.GetComponent<Ownable>()?.Owner );
 		anchor.NetworkSpawn( true, null );
 	}
 }

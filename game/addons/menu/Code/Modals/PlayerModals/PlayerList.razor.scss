@@ -65,6 +65,13 @@ PlayerList
 			color: $platform-good;
 		}
 
+		.muted
+		{
+			flex-shrink: 0;
+			font-size: 14px;
+			color: $platform-danger;
+		}
+
 		&.me
 		{
 			background-color: rgba( $platform-primary, 0.14 );

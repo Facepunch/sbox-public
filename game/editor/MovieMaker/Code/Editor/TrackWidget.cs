@@ -795,27 +795,14 @@ public partial class TrackWidget : Widget
 
 	private void MoveToRoot()
 	{
-		if ( View.Track is not IProjectTrackInternal track ) return;
-		if ( View.Parent?.Track is not IProjectTrackInternal parentTrack ) return;
-
-		parentTrack.RemoveChild( track );
+		View.Track.Project.SetParent( View.Track, null );
 
 		TrackList.Session.TrackList.Update();
 	}
 
 	private void MoveToParent( IProjectReferenceTrack parentTrack )
 	{
-		if ( View.Track is not IProjectTrackInternal track ) return;
-		if ( parentTrack is not IProjectTrackInternal newParentTrack ) return;
-
-		if ( View.Parent?.Track is IProjectTrackInternal currentParentTrack )
-		{
-			if ( currentParentTrack == parentTrack ) return;
-
-			currentParentTrack.RemoveChild( track );
-		}
-
-		newParentTrack.AddChild( track );
+		View.Track.Project.SetParent( View.Track, parentTrack );
 
 		TrackList.Session.TrackList.Update();
 	}

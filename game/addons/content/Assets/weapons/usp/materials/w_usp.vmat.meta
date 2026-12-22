@@ -22,7 +22,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/usp/materials/w_usp.vmat"
       }
     }
   }

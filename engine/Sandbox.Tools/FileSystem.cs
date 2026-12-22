@@ -61,11 +61,6 @@ public static class FileSystem
 	public static BaseFileSystem ProjectSettings { get; internal set; }
 
 	/// <summary>
-	/// The current project's Libraries folder
-	/// </summary>
-	public static BaseFileSystem Libraries { get; internal set; }
-
-	/// <summary>
 	/// The current project's Localization folder
 	/// </summary>
 	public static BaseFileSystem Localization { get; internal set; }
@@ -147,10 +142,6 @@ public static class FileSystem
 		var projectsFolder = Path.Combine( root, "ProjectSettings" );
 		Directory.CreateDirectory( projectsFolder );
 		ProjectSettings = new LocalFileSystem( projectsFolder );
-
-		var librariesFolder = Path.Combine( root, "Libraries" );
-		Directory.CreateDirectory( librariesFolder );
-		Libraries = new LocalFileSystem( librariesFolder );
 
 		var localizationFolder = Path.Combine( root, "Localization" );
 		Directory.CreateDirectory( localizationFolder );

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Academic Cap",
+  "Subtitle": "I'm a graduate, congratulate me",
+  "Category": "HatFormal",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/academic_cap/academic_cap_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/academic_cap/academic_cap_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 138701,
+  "Icon": {
+    "Path": "models/clothing/community/academic_cap/academic_cap.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "0,0.770000696,3.29999781"
+  },
+  "__references": [],
+  "__version": 0
+}

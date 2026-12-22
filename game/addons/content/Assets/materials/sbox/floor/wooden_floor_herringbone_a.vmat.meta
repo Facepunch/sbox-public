@@ -1,11 +1,12 @@
 {
   "guid": "d296c625-ed45-467c-9a12-09c45454e8b3",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Wooden Floor Herringbone a",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "woodfloorherringbonea",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/floor/wooden_floor_herringbone_a.vmat",
         "AssetLicense": "CC0"
       }
     },

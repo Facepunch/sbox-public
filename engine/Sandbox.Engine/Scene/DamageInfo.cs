@@ -5,7 +5,7 @@ namespace Sandbox;
 /// so it can be derived from, allowing games to create their own special types of damage, while
 /// not having to create a whole new system.
 /// </summary>
-[Expose]
+[Expose, BytePack.Constructible]
 public class DamageInfo
 {
 	/// <summary>

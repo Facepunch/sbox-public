@@ -12,6 +12,9 @@ internal static partial class DebugOverlay
 	/// </summary>
 	internal static class Warnings
 	{
+		[ConVar( "cl_showalerts", ConVarFlags.Saved, Help = "Show the Low VRAM, Packet Loss and Connection Problem alerts in the top right" )]
+		internal static bool Enabled { get; set; } = true;
+
 		// Shared with the dev tools' issue list
 		internal const float QualityWarn = 0.95f, QualityBad = 0.8f; // Fraction of packets delivered
 
@@ -39,7 +42,7 @@ internal static partial class DebugOverlay
 
 		internal static void Draw( Painter painter )
 		{
-			if ( Application.IsHeadless || !Graphics.IsAvailable )
+			if ( !Enabled || Application.IsHeadless || !Graphics.IsAvailable )
 			{
 				Array.Clear( States );
 				_nextSample = 0;
@@ -129,8 +132,11 @@ internal static partial class DebugOverlay
 		{
 			var stats = Networking.IsActive && !Networking.IsHost && Connection.Host is { } host ? host.Stats : (ConnectionStats?)null;
 
-			Update( Kind.VideoMemory, now, SampleVideoMemory() );
-			Update( Kind.Connection, now, stats is { } c ? Quality( c.ConnectionQuality ) : null );
+			// Loading spikes both, and the player can't act on either until it's done
+			var loading = LoadingScreen.IsVisible;
+
+			Update( Kind.VideoMemory, now, loading ? null : SampleVideoMemory() );
+			Update( Kind.Connection, now, !loading && stats is { } c ? Quality( c.ConnectionQuality ) : null );
 		}
 
 		static void SampleConnectionProblem()

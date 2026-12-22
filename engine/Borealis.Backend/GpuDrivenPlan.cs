@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace Borealis.Backend;
 
@@ -39,6 +39,16 @@ internal sealed class GpuDrivenPlans
 	public void Drop( in GpuDrivenPlan.CallKey key )
 	{
 		lock ( plans ) RetireLocked( key );
+	}
+
+	/// <summary>Retire every plan: their list was dropped.</summary>
+	public void RetireAll()
+	{
+		lock ( plans )
+		{
+			foreach ( var plan in plans ) plan.Retired = true;
+			plans.Clear();
+		}
 	}
 
 	/// <summary>The caller holds the plans lock while marking and removing stale plans.</summary>
@@ -108,6 +118,12 @@ internal sealed class GpuDrivenPlan
 
 	public uint[] BatchRecords;
 
+	/// <summary>Coarse bounds in entry-map order for large resident mesh plans.</summary>
+	public BackendContext.ResidentGroup[] Groups;
+
+	/// <summary>Maximum fragments per run eligible for phase two, before the view rejects groups.</summary>
+	public int[] HiZCounts;
+
 	/// <summary>
 	/// For filtered calls, <see cref="MovedAt"/> indexes each record's moved words. A value of -1 means every view
 	/// keeps the record.
@@ -132,6 +148,9 @@ internal sealed class GpuDrivenPlan
 
 	/// <summary>Whether a setup has recorded the expand dispatch that writes its entry records.</summary>
 	public bool EntryRecordsWritten;
+
+	/// <summary>One mesh record per placement across the plan's LODs, with packed batch and element indices.</summary>
+	public bool Packed;
 
 	/// <summary>
 	/// A forward plan that compacts: the prepass plan whose ids its records' entries name (<see cref="ResidentCullEntry.PrepassIds"/>).

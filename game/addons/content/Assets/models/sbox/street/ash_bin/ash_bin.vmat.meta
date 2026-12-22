@@ -6,6 +6,7 @@
       "Title": "Ash Bin",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "ashbin",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/ash_bin/ash_bin.vmat"
       }
     },
     "HammerAutoPackageReferences": null

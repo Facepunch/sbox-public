@@ -114,8 +114,8 @@ public partial class GameTransform
 				return;
 			}
 
-			if ( !(GameObject?.CanUpdateTransform( Local, ref value ) ?? false) )
-				return;
+			if ( GameObject is null ) return;
+			GameObject.ApplyTransformRestrictions( ref value, worldSpace: false );
 
 			if ( Proxy is not null )
 			{
@@ -136,7 +136,7 @@ public partial class GameTransform
 
 		var before = _targetLocal;
 
-		// Headless never interpolates, but sends what it would show
+		// Headless hosts still need to identify fixed-step writes for network snapshots.
 		var stepped = _hasPositionSet && (interpolate || (Application.IsHeadless && WouldInterpolate()));
 
 		if ( interpolate && _hasPositionSet )
@@ -248,8 +248,8 @@ public partial class GameTransform
 
 		set
 		{
-			if ( !(GameObject?.CanUpdateTransform( World, ref value ) ?? false) )
-				return;
+			if ( GameObject is null ) return;
+			GameObject.ApplyTransformRestrictions( ref value, worldSpace: true );
 
 			SetWorldInternal( value );
 		}
@@ -397,7 +397,12 @@ public partial class GameTransform
 		if ( !Application.IsHeadless && GameObject.Network.Interpolation && !clearInterpolation )
 		{
 			var buffer = _networkTransformBuffer ??= new( TransformState.CreateInterpolator() );
-			var interval = 1.0 / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+			var interval = 1.0 / Networking.UpdateRate;
+
+			// Switching between step and frame timing can put a correction before the
+			// previous pose. Slots have already passed the snapshot freshness check.
+			if ( !buffer.IsEmpty )
+				time = Math.Max( time, buffer.Last.Time );
 
 			// After a pause, rest until one update before this one instead of jumping to it
 			if ( buffer.IsEmpty || time - buffer.Last.Time > interval * 2 + 0.1 )

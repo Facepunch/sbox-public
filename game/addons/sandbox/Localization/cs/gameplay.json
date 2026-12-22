@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Vytvořit ve světě",
     "spawner.duplication": "Duplikace",
     "save.loading": "Načítání uložené hry...",
-    "signal.link": "Propojit",
-    "signal.cancel_link": "Zrušit propojení",
     "signal.linked": "Propojeno {source}: {output} s {target}: {input}",
     "signal.unlinked": "Odpojeno {source}: {output} od {target}: {input}",
     "server.limit.props": "Maximum rekvizit na hráče",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Objektiv a pohyb",
     "effects.group.detail_texture": "Detaily a textura",
     "effects.group.art_styles": "Výtvarné styly",
-    "effects.group.effects": "Efekty",
-    "freecam.title": "Volná kamera",
-    "freecam.timescale": "Měřítko času",
-    "freecam.smoothing": "Vyhlazování kamery",
-    "freecam.depth_of_field": "Hloubka ostrosti",
-    "freecam.blur": "Síla rozmazání",
-    "freecam.focal_distance": "Vzdálenost zaostření",
-    "freecam.focal_range": "Rozsah zaostření"
+    "effects.group.effects": "Efekty"
 }

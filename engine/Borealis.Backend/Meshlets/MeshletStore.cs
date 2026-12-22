@@ -134,8 +134,36 @@ internal sealed class MeshletStore : IDisposable
 	// Draw records over ranges not asked for yet: a range's prepass and forward records can come before its request
 	readonly Dictionary<Range, List<uint>> waitingDraws = new();
 
-	// Requested ranges by page and first index, to refuse a range that overlaps another without being it
-	readonly Dictionary<int, SortedList<uint, uint>> pageRanges = new();
+	// A draw covers part of a claim exactly when one of its boundaries lies strictly inside the claim.
+	// Claims never overlap, so each boundary can affect at most one claim.
+	sealed class PageRanges
+	{
+		public readonly HashSet<Range> Draws = new();
+		public readonly SortedSet<uint> DrawBoundaries = new();
+		public readonly SortedList<uint, Entry> Claims = new();
+
+		public int AtOrBefore( uint index )
+		{
+			var keys = Claims.Keys;
+			int lo = 0, hi = keys.Count;
+			while ( lo < hi )
+			{
+				var mid = (lo + hi) / 2;
+				if ( keys[mid] <= index ) lo = mid + 1;
+				else hi = mid;
+			}
+
+			return lo - 1;
+		}
+	}
+
+	readonly Dictionary<int, PageRanges> pageRanges = new();
+
+	PageRanges RangesFor( int slot )
+	{
+		if ( !pageRanges.TryGetValue( slot, out var page ) ) pageRanges[slot] = page = new();
+		return page;
+	}
 
 	readonly ConcurrentQueue<Entry> built = new();
 	readonly List<Entry> uploaded = new();
@@ -179,15 +207,8 @@ internal sealed class MeshletStore : IDisposable
 	long dataUsed = DataPageBytes;
 	long frame;
 
-	BufferHandle runs;
-	int runSlot = -1;
-	long runBytes;
-
-	BufferHandle corners;
-	int cornerSlot = -1;
-	long cornerBytes;
-	// Earlier submissions may still read a table after it grows.
-	readonly List<(BufferHandle Buffer, ulong Frame)> retiredRuns = new();
+	// Earlier submissions may still read a table after it grows. Culls read even unassigned runs, which must contain zeros.
+	readonly GrowingTable runs, corners;
 
 	/// <summary>Ranges asked for, built, published and refused; meshlets and triangles published; build time on the workers.</summary>
 	public long Requested, Built, Published, Refused, Meshlets, Triangles, Triangles16, BuildTicks;
@@ -197,11 +218,6 @@ internal sealed class MeshletStore : IDisposable
 	/// over part of a range already rewritten (they draw another subset of its triangles: counted, not mended).
 	/// </summary>
 	public long OverlapsKept, OverlapsLate;
-
-	// Every draw's range on each index page, as the draw records registered them (GpuDrivenTables.Draw), and each claimed
-	// range's entry by its page and first index: what a rewrite in place must not change under a draw over part of it
-	readonly Dictionary<int, HashSet<Range>> drawRanges = new();
-	readonly Dictionary<int, List<Entry>> claimed = new();
 
 	/// <summary>
 	/// Whether a draw over <paramref name="draw"/> sees a different subset of <paramref name="range"/>'s triangles once the
@@ -225,6 +241,8 @@ internal sealed class MeshletStore : IDisposable
 	{
 		CacheFolder = cacheFolder;
 		this.gpu = gpu;
+		runs = new GrowingTable( gpu, "Borealis meshlet runs", 1 << 16, zeroed: true );
+		corners = new GrowingTable( gpu, "Borealis meshlet corner runs", 1 << 16, zeroed: true );
 		Config = config;
 		workers = new ConcurrentExclusiveSchedulerPair( TaskScheduler.Default, Math.Max( threads, 1 ) ).ConcurrentScheduler;
 		lifetime = new WorkerLifetime( gpu, "meshlet build" );
@@ -251,7 +269,7 @@ internal sealed class MeshletStore : IDisposable
 	{
 		get
 		{
-			lock ( gate ) return runSlot;
+			lock ( gate ) return runs.Slot;
 		}
 	}
 
@@ -260,7 +278,7 @@ internal sealed class MeshletStore : IDisposable
 	{
 		get
 		{
-			lock ( gate ) return runBytes;
+			lock ( gate ) return runs.Size;
 		}
 	}
 
@@ -269,8 +287,8 @@ internal sealed class MeshletStore : IDisposable
 	{
 		lock ( gate )
 		{
-			if ( drawRecords * RunBytes > runBytes ) GrowRuns( drawRecords * RunBytes );
-			return runSlot;
+			if ( drawRecords * RunBytes > runs.Size ) GrowRuns( drawRecords * RunBytes );
+			return runs.Slot;
 		}
 	}
 
@@ -282,8 +300,8 @@ internal sealed class MeshletStore : IDisposable
 	{
 		lock ( gate )
 		{
-			if ( drawRecords * CornerRunBytes > cornerBytes || !corners.IsValid ) GrowCorners( Math.Max( drawRecords * CornerRunBytes, 1 << 16 ) );
-			return cornerSlot;
+			if ( drawRecords * CornerRunBytes > corners.Size || !corners.Buffer.IsValid ) GrowCorners( drawRecords * CornerRunBytes );
+			return corners.Slot;
 		}
 	}
 
@@ -306,8 +324,9 @@ internal sealed class MeshletStore : IDisposable
 			var entry = new Entry { Range = range, Source = source, State = State.Building };
 			entries[range] = entry;
 			if ( waitingDraws.Remove( range, out var draws ) ) entry.Draws.AddRange( draws );
-			var asked = range;
-			if ( drawRanges.TryGetValue( range.PageSlot, out var onPage ) && onPage.Any( d => Overlaps( d, asked ) ) )
+			var page = RangesFor( range.PageSlot );
+			var end = range.FirstIndex + range.IndexCount;
+			if ( page.DrawBoundaries.Count != 0 && page.DrawBoundaries.GetViewBetween( 0, end - 1 ).Max > range.FirstIndex )
 			{
 				// A draw over part of it reads these indices: rewritten, it would draw another subset of the triangles
 				entry.State = State.None;
@@ -316,15 +335,13 @@ internal sealed class MeshletStore : IDisposable
 				return;
 			}
 
-			if ( !Claim( range ) )
+			if ( !Claim( page, entry ) )
 			{
 				entry.State = State.None;
 				Refused++;
 				return;
 			}
 
-			if ( !claimed.TryGetValue( range.PageSlot, out var claimedOnPage ) ) claimed[range.PageSlot] = claimedOnPage = new();
-			claimedOnPage.Add( entry );
 			Requested++;
 			Task.Factory.StartNew( build, entry, lifetime.Cancellation, TaskCreationOptions.DenyChildAttach, workers );
 		}
@@ -392,25 +409,21 @@ internal sealed class MeshletStore : IDisposable
 		}
 	}
 
-	bool Claim( in Range range )
+	static bool Claim( PageRanges page, Entry entry )
 	{
-		if ( !pageRanges.TryGetValue( range.PageSlot, out var list ) ) pageRanges[range.PageSlot] = list = new();
-		var start = range.FirstIndex;
-		var end = range.FirstIndex + range.IndexCount;
+		var start = entry.Range.FirstIndex;
+		var end = start + entry.Range.IndexCount;
 
 		// The nearest at or before the start, and the next after it
-		var keys = list.Keys;
-		int lo = 0, hi = keys.Count - 1, before = -1;
-		while ( lo <= hi )
+		var list = page.Claims;
+		var before = page.AtOrBefore( start );
+		if ( before >= 0 )
 		{
-			var mid = (lo + hi) / 2;
-			if ( keys[mid] <= start ) { before = mid; lo = mid + 1; }
-			else hi = mid - 1;
+			var previous = list.Values[before].Range;
+			if ( previous.FirstIndex + previous.IndexCount > start ) return false;
 		}
-
-		if ( before >= 0 && list.Values[before] > start ) return false;
-		if ( before + 1 < keys.Count && keys[before + 1] < end ) return false;
-		list.Add( start, end );
+		if ( before + 1 < list.Count && list.Keys[before + 1] < end ) return false;
+		list.Add( start, entry );
 		return true;
 	}
 
@@ -615,13 +628,13 @@ internal sealed class MeshletStore : IDisposable
 		return new V3( p.X, p.Y, p.Z );
 	}
 
-	/// <summary>The meshlet run a draw record has now (tests: the run table as the GPU reads it); none past the table.</summary>
+	/// <summary>The meshlet run a draw record has now, from the CPU's copy of the run table (for tests); none past the table.</summary>
 	internal MeshletRun RunOf( uint draw )
 	{
 		lock ( gate )
 		{
 			var at = draw * (long)RunBytes;
-			return runs.IsValid && at + RunBytes <= runBytes ? MemoryMarshal.AsRef<MeshletRun>( gpu.Map( runs ).Slice( (int)at, RunBytes ) ) : default;
+			return runs.Buffer.IsValid && at + RunBytes <= runs.Size ? MemoryMarshal.AsRef<MeshletRun>( runs.Own( at, RunBytes ) ) : default;
 		}
 	}
 
@@ -647,11 +660,20 @@ internal sealed class MeshletStore : IDisposable
 	// A draw's range, once a range: a claimed range it covers part of keeps its indices as they are, if not yet rewritten
 	void NoteDrawRange( in Range range )
 	{
-		if ( !drawRanges.TryGetValue( range.PageSlot, out var onPage ) ) drawRanges[range.PageSlot] = onPage = new();
-		if ( !onPage.Add( range ) || !claimed.TryGetValue( range.PageSlot, out var claimedOnPage ) ) return;
-		foreach ( var entry in claimedOnPage )
+		var page = RangesFor( range.PageSlot );
+		if ( !page.Draws.Add( range ) ) return;
+		var end = range.FirstIndex + range.IndexCount;
+		page.DrawBoundaries.Add( range.FirstIndex );
+		page.DrawBoundaries.Add( end );
+
+		var first = page.AtOrBefore( range.FirstIndex );
+		var last = page.AtOrBefore( end );
+		if ( first >= 0 ) Check( page.Claims.Values[first], range );
+		if ( last >= 0 && last != first ) Check( page.Claims.Values[last], range );
+
+		void Check( Entry entry, in Range draw )
 		{
-			if ( !Overlaps( range, entry.Range ) || entry.Overlapped ) continue;
+			if ( entry.Overlapped || !Overlaps( draw, entry.Range ) ) return;
 			if ( entry.State is State.Building or State.Built )
 			{
 				entry.Overlapped = true;
@@ -677,12 +699,10 @@ internal sealed class MeshletStore : IDisposable
 	{
 		lock ( gate )
 		{
-			var runData = runs.IsValid ? gpu.Map( runs ) : Span<byte>.Empty;
-			var cornerData = corners.IsValid ? gpu.Map( corners ) : Span<byte>.Empty;
 			foreach ( var draw in draws )
 			{
-				if ( draw < runData.Length / RunBytes ) runData.Slice( (int)draw * RunBytes, RunBytes ).Clear();
-				if ( draw < cornerData.Length / CornerRunBytes ) cornerData.Slice( (int)draw * CornerRunBytes, CornerRunBytes ).Clear();
+				if ( draw < runs.Size / RunBytes ) runs.Clear( draw * (long)RunBytes, RunBytes );
+				if ( draw < corners.Size / CornerRunBytes ) corners.Clear( draw * (long)CornerRunBytes, CornerRunBytes );
 			}
 		}
 	}
@@ -705,8 +725,6 @@ internal sealed class MeshletStore : IDisposable
 			}
 
 			foreach ( var range in waitingDraws.Keys.Where( r => r.PageSlot == slot ).ToList() ) waitingDraws.Remove( range );
-			drawRanges.Remove( slot );
-			claimed.Remove( slot );
 			pageRanges.Remove( slot );
 			return true;
 		}
@@ -786,12 +804,8 @@ internal sealed class MeshletStore : IDisposable
 				(page, pageIndex, pageSlot, pageUsed) = (default, -1, -1, PageRecords);
 			}
 
-			for ( int i = retiredRuns.Count - 1; i >= 0; i-- )
-			{
-				if ( gpu.FrameNumber - retiredRuns[i].Frame < GpuDrivenTables.RetiredFrames ) continue;
-				gpu.Destroy( retiredRuns[i].Buffer );
-				retiredRuns.RemoveAt( i );
-			}
+			runs.FreeRetired( (long)gpu.FrameNumber, (long)GpuDrivenTables.RetiredFrames );
+			corners.FreeRetired( (long)gpu.FrameNumber, (long)GpuDrivenTables.RetiredFrames );
 
 			for ( int i = uploaded.Count - 1; i >= 0; i-- )
 			{
@@ -1016,22 +1030,30 @@ internal sealed class MeshletStore : IDisposable
 
 	void WriteRun( uint draw, Entry entry )
 	{
+		// Each table's own copy first, then the GPU's in an order a frame in flight can read between.
 		// The corner run first, its slot last: a resolve finds no table until it's whole. The lowest first corner and the
 		// span in one write: compaction, which reads them together, sees both or neither
 		if ( entry.CornerSpan != 0 )
 		{
 			var cornerAt = draw * (long)CornerRunBytes;
-			if ( cornerAt + CornerRunBytes > cornerBytes || !corners.IsValid ) GrowCorners( cornerAt + CornerRunBytes );
-			var corner = MemoryMarshal.Cast<byte, uint>( gpu.Map( corners ).Slice( (int)cornerAt, CornerRunBytes ) );
-			corner[1] = entry.CornerAt;
-			Volatile.Write( ref MemoryMarshal.Cast<uint, ulong>( corner )[1], entry.CornerLow | (ulong)entry.CornerSpan << 32 );
+			if ( cornerAt + CornerRunBytes > corners.Size || !corners.Buffer.IsValid ) GrowCorners( cornerAt + CornerRunBytes );
+			var own = MemoryMarshal.Cast<byte, uint>( corners.Own( cornerAt, CornerRunBytes ) );
+			own[0] = entry.CornerSlot;
+			own[1] = entry.CornerAt;
+			own[2] = entry.CornerLow;
+			own[3] = entry.CornerSpan;
+
+			var corner = MemoryMarshal.Cast<byte, uint>( corners.Mapped( cornerAt, CornerRunBytes ) );
+			corner[1] = own[1];
+			Volatile.Write( ref MemoryMarshal.Cast<uint, ulong>( corner )[1], MemoryMarshal.Cast<uint, ulong>( own )[1] );
 			Thread.MemoryBarrier();
-			Volatile.Write( ref corner[0], entry.CornerSlot );
+			Volatile.Write( ref corner[0], own[0] );
 		}
 
 		var at = draw * (long)RunBytes;
-		if ( at + RunBytes > runBytes ) GrowRuns( at + RunBytes );
-		ref var run = ref MemoryMarshal.AsRef<MeshletRun>( gpu.Map( runs ).Slice( (int)at, RunBytes ) );
+		if ( at + RunBytes > runs.Size ) GrowRuns( at + RunBytes );
+		MemoryMarshal.AsRef<MeshletRun>( runs.Own( at, RunBytes ) ) = new MeshletRun { Page = entry.PageSlot, First = entry.First, Global = entry.Global, Count = entry.Count };
+		ref var run = ref MemoryMarshal.AsRef<MeshletRun>( runs.Mapped( at, RunBytes ) );
 
 		// The count last: a cull reading in between sees no meshlets rather than a wrong page
 		run.Page = entry.PageSlot;
@@ -1045,20 +1067,24 @@ internal sealed class MeshletStore : IDisposable
 	void ClearRun( uint draw )
 	{
 		var at = draw * (long)RunBytes;
-		if ( runs.IsValid && at + RunBytes <= runBytes )
+		if ( runs.Buffer.IsValid && at + RunBytes <= runs.Size )
 		{
+			runs.Own( at, RunBytes ).Clear();
+
 			// The count first: a cull reading in between sees no meshlets
-			ref var run = ref MemoryMarshal.AsRef<MeshletRun>( gpu.Map( runs ).Slice( (int)at, RunBytes ) );
+			ref var run = ref MemoryMarshal.AsRef<MeshletRun>( runs.Mapped( at, RunBytes ) );
 			Volatile.Write( ref run.Count, 0 );
 			Thread.MemoryBarrier();
 			run = default;
 		}
 
 		var cornerAt = draw * (long)CornerRunBytes;
-		if ( corners.IsValid && cornerAt + CornerRunBytes <= cornerBytes )
+		if ( corners.Buffer.IsValid && cornerAt + CornerRunBytes <= corners.Size )
 		{
+			corners.Own( cornerAt, CornerRunBytes ).Clear();
+
 			// Its slot first: a resolve finds no table without one
-			var corner = MemoryMarshal.Cast<byte, uint>( gpu.Map( corners ).Slice( (int)cornerAt, CornerRunBytes ) );
+			var corner = MemoryMarshal.Cast<byte, uint>( corners.Mapped( cornerAt, CornerRunBytes ) );
 			Volatile.Write( ref corner[0], 0 );
 			Thread.MemoryBarrier();
 			corner.Clear();
@@ -1074,27 +1100,9 @@ internal sealed class MeshletStore : IDisposable
 		}
 	}
 
-	void GrowRuns( long needed ) => GrowTable( ref runs, ref runBytes, ref runSlot, needed, "Borealis meshlet runs" );
+	void GrowRuns( long needed ) => runs.Grow( needed, runs.Size, (long)gpu.FrameNumber );
 
-	void GrowCorners( long needed ) => GrowTable( ref corners, ref cornerBytes, ref cornerSlot, needed, "Borealis meshlet corner runs" );
-
-	void GrowTable( ref BufferHandle table, ref long bytes, ref int slot, long needed, string name )
-	{
-		var size = Math.Max( bytes * 2, 1 << 16 );
-		while ( size < needed ) size *= 2;
-		var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = name } );
-		var mapped = gpu.Map( buffer );
-		mapped.Clear();
-		if ( table.IsValid )
-		{
-			gpu.Map( table )[..(int)bytes].CopyTo( mapped );
-			retiredRuns.Add( (table, gpu.FrameNumber) );
-		}
-
-		table = buffer;
-		bytes = size;
-		slot = gpu.BindlessIndex( buffer );
-	}
+	void GrowCorners( long needed ) => corners.Grow( needed, corners.Size, (long)gpu.FrameNumber );
 
 	public void Dispose()
 	{
@@ -1120,9 +1128,7 @@ internal sealed class MeshletStore : IDisposable
 		pageLive.Clear();
 		foreach ( var p in dataPages ) gpu.Destroy( p );
 		dataPages.Clear();
-		if ( runs.IsValid ) gpu.Destroy( runs );
-		if ( corners.IsValid ) gpu.Destroy( corners );
-		foreach ( var (r, _) in retiredRuns ) gpu.Destroy( r );
-		retiredRuns.Clear();
+		runs.Dispose();
+		corners.Dispose();
 	}
 }

@@ -40,6 +40,8 @@ public sealed class ColourTool : ToolMode
 
 		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>() )
 		{
+			if ( renderer.GameObject.FindPlayer().IsValid() ) continue;
+
 			var prop = renderer.GetComponent<Prop>();
 			if ( prop.IsValid() )
 				prop.Tint = colour;

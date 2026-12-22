@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Sandbox.SolutionGenerator;
@@ -22,6 +22,9 @@ public class ProjectInfo
 	{
 		"Sandbox.System.dll",
 		"Sandbox.Engine.dll",
+		"Sandbox.Graphics.dll",
+		"Sandbox.UI.dll",
+		"Sandbox.Projects.dll",
 		"Sandbox.Filesystem.dll",
 		"Sandbox.Reflection.dll",
 		"Sandbox.Mounting.dll",

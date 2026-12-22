@@ -311,6 +311,16 @@ void PrepareSunShadow( const FinalCombinerInput_t f, float3 vReceiverNormalWs, b
 	if ( s_bSunShadowTaken && all( s_vSunShadowPosition == asuint( f.vPositionWithOffsetWs ) ) )
 		return;
 
+	// Skip cascade filtering on pixels facing away from the sun when diffuse and specular are both zero.
+	// Leave s_bSunShadowTaken false so multi-layer surfaces with a different normal at the same position still sample.
+#if ( !S_TRANSMISSIVE && !S_SUBSURFACE_SCATTERING && !S_DIFFUSE_TWO_SIDED && !defined( SURFACE_LIGHT_HOOK ) )
+	if ( g_DirectionalLightEnabled && S_TRANSMISSIVE_BACKFACE_NDOTL == 0 && !g_bNonDirectionalDiffuseLighting && dot( f.vNormalWs, -g_DirectionalLightDirection.xyz ) <= 0.0 )
+	{
+		s_flSunShadow = 0.0;
+		return;
+	}
+#endif
+
 	s_bSunShadowTaken = true;
 	s_vSunShadowPosition = asuint( f.vPositionWithOffsetWs );
 	s_flSunShadow = 1.0;
@@ -383,10 +393,6 @@ void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiv
 	{
 		float4 vCookie = lightData.SampleLightCookie( lightData.GetCookieUV( f.vPositionWs ) );
 		float3 vCookieColor = vCookie.rgb * vCookie.a;
-
-		// The baked strength has the cookie's brightness already: only its hue here
-		if ( bBaked && any( vCookieColor ) )
-			vCookieColor = normalize( vCookieColor );
 
 		vLightColor *= vCookieColor;
 		flSpot = 1.0f;
@@ -825,9 +831,12 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 		// Lookups are in the probe's space (realtime probes are mirrored, so not by the world normal)
 		const float3 vNormalLocal = normalize( mul( float4( vNormalWs, 0.0f ), EnvMapWorldToLocal( index ) ).xyz );
 
+		// Sharper near what it reflects, where the probe asks for contact hardening
+		const float2 vSpecLevel = EnvMapSpecularLevel( index, ClusterEnvMapTexture( index ), vReflectionLocal, vCubePos, vLevel, vRoughness );
+
 		// Specular, toward the normal by roughness against specular aliasing
-		float3 vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vLevel.x ) );
-		float3 vTexel = SampleEnvironmentMapLevel( vWarpLocal, vLevel.x, index, ClusterEnvMapTexture( index ) );
+		float3 vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vSpecLevel.x ) );
+		float3 vTexel = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.x, index, ClusterEnvMapTexture( index ) );
 
 		if ( S_CLOTH_SHADING != 0 )
 		{
@@ -845,8 +854,8 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 		}
 
 	#if ( S_TWO_LOBE_SPECULAR )
-		vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vLevel.y ) );
-		float3 vGlossy = SampleEnvironmentMapLevel( vWarpLocal, vLevel.y, index, ClusterEnvMapTexture( index ) );
+		vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vSpecLevel.y ) );
+		float3 vGlossy = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.y, index, ClusterEnvMapTexture( index ) );
 		vGlossy *= CalcBRDFReflectionFactor( flNDotV, vRoughness.y, f.vSpecularColor );
 		vTexel = lerp( vTexel, vGlossy, f.flTwoLobeSpecularRatio );
 	#endif

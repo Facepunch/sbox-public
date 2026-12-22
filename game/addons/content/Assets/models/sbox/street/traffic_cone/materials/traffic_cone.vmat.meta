@@ -9,6 +9,7 @@
       "Title": "Traffic Cone",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "traffic_cone",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -22,7 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/traffic_cone/materials/traffic_cone.vmat"
       }
     },
     "HammerAutoPackageReferences": null

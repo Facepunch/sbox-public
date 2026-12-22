@@ -8,8 +8,8 @@ struct DepthNormals
     static float4 Output( float3 normal, float roughness = 1.0f, float opacity = 1.0f )
     {
         // Borealis reconstructs normals from depth. Constant values let its depth and shadow passes skip normal-map work
-        // while preserving coverage.
-        #ifdef SBOX_PASS_SLANGH
+        // while preserving coverage. Slang surfaces include the engine without sbox/pass.slangh, so they're named too.
+        #if defined( SBOX_PASS_SLANGH ) || defined( SBOX_SURFACE_PASSES_SLANGH )
             normal = float3( 0.0f, 0.0f, 1.0f );
             roughness = 1.0f;
         #endif

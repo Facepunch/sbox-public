@@ -15,8 +15,8 @@
                 <UIButton class="size-button" Icon=@(ListView ? "view_list" : IconSize.Icon()) Tooltip="#ui.icon_size.title" @onclick=@OpenSizeMenu />
                 @if (AllowPackages)
                 {
-                    <UIDropdown class="sort-dropdown" Items=@SortItems Value=@SortMode
-                                ValueChanged=@((object value) => SetSort( (PackageSortMode)value ))></UIDropdown>
+                    <DropDown class="menu-control sort-dropdown" Options=@SortItems Value=@SortMode
+                                ValueChanged=@((string value) => SetSort( Enum.Parse<PackageSortMode>( value ) ))></DropDown>
                 }
             </div>
 
@@ -166,7 +166,7 @@
         return popup;
     }
 
-    static readonly List<UIDropdown.Item> SortItems = UIDropdown.ForEnum<PackageSortMode>();
+    static readonly List<Option> SortItems = DisplayInfo.ForEnumValues<PackageSortMode>().Select( x => new Option( x.info.Name, x.value ) ).ToList();
 
     string _title;
     string _pendingValue;

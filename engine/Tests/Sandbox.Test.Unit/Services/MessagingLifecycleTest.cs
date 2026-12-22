@@ -1,9 +1,12 @@
 using Azure.Messaging.WebPubSub.Clients;
+using Refit;
 using Sandbox.Diagnostics;
 using Sandbox.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Net.WebSockets;
 using System.Threading;
 
@@ -50,6 +53,49 @@ public class MessagingLifecycleTest
 	/// </summary>
 	[TestCleanup]
 	public Task Cleanup() => Messaging.Shutdown();
+
+	private sealed class MessagingTransport : HttpMessageHandler
+	{
+		internal int Requests;
+		internal HttpStatusCode Status = HttpStatusCode.OK;
+
+		protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken token )
+		{
+			Assert.AreEqual( HttpMethod.Post, request.Method );
+			Assert.AreEqual( "/sbox/account/messaging/refresh/1", request.RequestUri.AbsolutePath );
+			var json = $$"""{"MessagingEndpoint":"wss://example.invalid/connection/{{++Requests}}"}""";
+			return Task.FromResult( new HttpResponseMessage( Status )
+			{
+				RequestMessage = request,
+				Content = new StringContent( json, System.Text.Encoding.UTF8, "application/json" )
+			} );
+		}
+	}
+
+	/// <summary>Exercise the SDK callback through Refit and the engine's response serializer.</summary>
+	[TestMethod]
+	public async Task OnlyFirstConnectionUsesLoginUrl()
+	{
+		using var transport = new MessagingTransport();
+		using var client = new HttpClient( transport ) { BaseAddress = new Uri( "https://example.invalid/sbox" ) };
+		var settings = new RefitSettings { ContentSerializer = new CustomJsonContentSerializer() };
+		var account = RestService.For<ServiceApi.IAccountApi>( client, settings );
+		var credential = Messaging.CreateCredential( "wss://example.invalid/login", account );
+
+		Assert.AreEqual( "/login", (await credential.GetClientAccessUriAsync()).AbsolutePath );
+		Assert.AreEqual( 0, transport.Requests );
+		Assert.AreEqual( "/connection/1", (await credential.GetClientAccessUriAsync()).AbsolutePath );
+		Assert.AreEqual( "/connection/2", (await credential.GetClientAccessUriAsync()).AbsolutePath );
+
+		await Assert.ThrowsExceptionAsync<OperationCanceledException>( () =>
+			credential.GetClientAccessUriAsync( new CancellationToken( canceled: true ) ).AsTask() );
+		Assert.AreEqual( 2, transport.Requests );
+
+		transport.Status = HttpStatusCode.ServiceUnavailable;
+		await Assert.ThrowsExceptionAsync<ApiException>( () => credential.GetClientAccessUriAsync().AsTask() );
+		transport.Status = HttpStatusCode.OK;
+		Assert.AreEqual( "/connection/4", (await credential.GetClientAccessUriAsync()).AbsolutePath );
+	}
 
 	/// <summary>
 	/// The startup observer logs the cause of a delayed failure without exposing the signed endpoint.

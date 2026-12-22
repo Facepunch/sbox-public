@@ -1,8 +1,8 @@
 ﻿using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -15,7 +15,7 @@ namespace Borealis.Backend;
 /// Implements <see cref="GpuDevice"/> on <see cref="Borealis.Vulkan.Device"/> using compiled Source 2 shaders, materials
 /// and textures.
 /// </summary>
-public sealed partial class BackendDevice : GpuDevice, IDisposable
+public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawerHost
 {
 	readonly Stopwatch clock = Stopwatch.StartNew();
 	readonly Dictionary<string, GpuTexture> loadedTextures = new( StringComparer.OrdinalIgnoreCase );
@@ -96,6 +96,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// <summary>Drop a material's objects; they're made again when it next draws. Changing a material does this itself.</summary>
 	public void InvalidateMaterial( GpuMaterial material ) => materialCache?.Invalidate( material );
 
+	/// <summary>After a loaded file is refreshed, between frames. Editors can restore unsaved values on it.</summary>
+	public event Action<string> MaterialReloaded;
+
 	/// <summary>
 	/// Read a loaded material's compiled file (and its shader and textures) again, after it changed on disk; draws pick
 	/// the new one up. Values set in code stay. Call between frames. False when it isn't loaded.
@@ -108,7 +111,70 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			if ( !sharedMaterials.ContainsKey( path ) ) return false;
 		}
 
+		if ( replacedMaterials.TryGetValue( path, out var replaced ) ) return ReloadMaterialFrom( path, replaced );
 		return ReloadMaterialFrom( path, Content.TryRead( path ) is { } data ? ReadMaterial( data ) : null );
+	}
+
+	/// <summary>
+	/// Read a loaded texture's file again, after it was compiled again under the same name (a material's generated texture,
+	/// named for how it's made, when its image's settings or pixels changed), and reload every material drawing it, so they
+	/// draw the new one. The texture it replaces goes: anything else still holding it draws the missing texture until it
+	/// reloads too. Call between frames. False when it isn't loaded.
+	/// </summary>
+	public bool ReloadTexture( string path )
+	{
+		if ( string.IsNullOrEmpty( path ) ) return false;
+
+		GpuTexture old = null;
+		try
+		{
+			lock ( loadedTextures )
+			{
+#pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
+				if ( !loadedTextures.Remove( path, out old ) ) return false;
+#pragma warning restore CA2000
+				if ( !LetGoOfLoaded( old ) ) old = null;
+			}
+
+			// Each from the file it has, which reads its textures again: the new one in place of the one let go of
+			List<(string Path, MaterialFile File)> materials;
+			lock ( sharedMaterials )
+			{
+				materials = [.. materialLives.Where( m => m.Value.AllTextures().Contains( path, StringComparer.OrdinalIgnoreCase ) )
+					.Select( m => (m.Key, sharedMaterials.GetValueOrDefault( m.Key ) switch { ConvertedMaterial c => c.File, BackendMaterial b => b.File, _ => null }) )];
+			}
+
+			foreach ( var (material, file) in materials )
+			{
+				if ( file is null ) ReloadMaterial( material );
+				else ReloadMaterialFrom( material, file );
+			}
+
+			return true;
+		}
+		finally
+		{
+			old?.Dispose();
+		}
+	}
+
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, MaterialFile> replacedMaterials = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// Read <paramref name="file"/> for the material at <paramref name="path"/> in place of its compiled file, on loads and
+	/// reloads, until <see cref="ClearMaterialReplacement"/>: an editor's compile of unsaved edits, held in memory. Takes
+	/// effect at the next reload (<see cref="ReloadMaterial"/>).
+	/// </summary>
+	public void ReplaceMaterial( string path, MaterialFile file )
+	{
+		if ( string.IsNullOrEmpty( path ) || file is null ) return;
+		replacedMaterials[path] = file;
+	}
+
+	/// <summary>The material at <paramref name="path"/> reads its compiled file again from its next reload.</summary>
+	public void ClearMaterialReplacement( string path )
+	{
+		if ( !string.IsNullOrEmpty( path ) ) replacedMaterials.TryRemove( path, out _ );
 	}
 
 	/// <summary>
@@ -161,6 +227,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 
 		ReleaseTextures( [.. release ?? [], .. holds ?? [], .. twoSidedHolds ?? []] );
+		if ( reloaded != Reloaded.None ) MaterialReloaded?.Invoke( path );
 		return reloaded != Reloaded.None;
 	}
 
@@ -204,18 +271,17 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	/// <summary>
 	/// Reload the surface fields, textures and shader fallback in place, including a two-sided copy that shares the
-	/// surface. Leave the current material intact if the file is unreadable or selects a different surface.
+	/// surface. Leave the current material intact if the file is unreadable or has no surface conversion.
 	/// </summary>
 	Reloaded ReloadConverted( string path, MaterialFile file, ConvertedMaterial converted, ConvertedMaterial twoSided, List<string> holds, List<string> twoSidedHolds )
 	{
 		if ( file is null ) return Reloaded.None;
 		var tier = Surfaces;
-		if ( tier.ConversionFor( file.Shader ) is not { } surface || tier.Layout( surface ) is not { } compiled || compiled.Path != converted.Shader ) return Reloaded.None;
+		if ( tier.ConversionFor( file.Shader ) is not { } surface || tier.Layout( surface ) is not { } compiled ) return Reloaded.None;
 
 		var ruled = WithFeatureRules( file );
 		var rules = ConvertedMaterial.RulesFor( compiled, ruled.Shader );
-		var shader = converted.Fallback is not null || twoSided?.Fallback is not null ? Shaders.Load( file.Shader ) : null;
-		if ( twoSided?.Shader != compiled.Path ) twoSided = null;
+		var shader = Shaders.Load( file.Shader );
 
 		// Finish all reads before assigning textures to any material.
 		var textures = Prepare( converted, holds );
@@ -232,7 +298,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			collectingTextures = held;
 			try
 			{
-				foreach ( var texture in material.TexturesTaken( ruled ) )
+				foreach ( var texture in ConvertedMaterial.TexturesTaken( compiled.Material, ruled ) )
 				{
 					if ( !fields.ContainsKey( texture ) ) fields[texture] = MaterialTextureFile( texture );
 				}
@@ -247,8 +313,12 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		void Apply( ConvertedMaterial material, (Dictionary<string, GpuTexture> Fields, Dictionary<string, BackendTexture> Fallback) textures )
 		{
-			material.Reload( ruled, rules, textures.Fields.GetValueOrDefault );
-			if ( material.Fallback is not { } fallback ) return;
+			material.Reload( compiled, ruled, rules, textures.Fields.GetValueOrDefault );
+			if ( material.Fallback is not { } fallback )
+			{
+				material.SetAttributes( path, shader, file );
+				return;
+			}
 			fallback.Reload( shader, file, textures.Fallback );
 			lock ( tracked ) tracked.AddOrUpdate( fallback, new AskedFor( path, file ) );
 		}
@@ -746,7 +816,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	internal override long LightingFreeKey( ShaderParameters attributes ) => attributes is BackendParameters parameters ? parameters.LightingFreeKey : base.LightingFreeKey( attributes );
 
 	/// <summary>The resident cull's calls and assignments of the view.</summary>
-	internal override void ReleaseView( object view ) => ResidentCulls.ForgetView( view );
+	internal override void ReleaseView( object view )
+	{
+		ResidentCulls.ForgetView( view );
+		ReleaseVisibility( view );
+	}
 
 	/// <summary>A resident owner's fragment records and its draws' (tinted records, each mesh's draw records), for reuse.</summary>
 	internal override void ReleaseResident( object owner )
@@ -754,6 +828,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		if ( gpuDrivenTables is not { } tables ) return;
 		tables.ReleaseFragments( owner );
 		if ( owner is not GpuContext.ResidentMeshes meshes ) return;
+		tables.ReleasePlacementVisibility( meshes );
 		foreach ( var keys in meshes.VisibilityKeys )
 		{
 			foreach ( var key in keys ) tables.ReleaseFragments( key );
@@ -786,6 +861,13 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	/// <summary>The plans kept for a resident list, made the first time.</summary>
 	internal GpuDrivenPlans PlansFor( object list ) => gpuDrivenPlans.GetValue( list, static _ => new() );
+
+	/// <summary>Retire a dropped list's plans, so the next frame frees their buffers (<see cref="ResidentCullState.BeginFrame"/>).</summary>
+	internal override void ReleaseResidentList( object list )
+	{
+		if ( gpuDrivenPlans.TryGetValue( list, out var plans ) ) plans.RetireAll();
+		gpuDrivenPlans.Remove( list );
+	}
 
 	/// <summary>When set, a copy of each GPU-culled call's batch records, for tests.</summary>
 	internal List<uint[]> GpuDrivenRecordLog { get; set; }
@@ -942,7 +1024,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		SurfacePassBindings = !HasSwitch( "-no-pass-bindings" );
 		Content = content ?? ContentFiles.FindGame();
 		CheckRecords( Content );
-		Shaders = new ShaderLibrary( gpu, Content );
+		Shaders = new Borealis.Shaders.ShaderLibrary( gpu, Content, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		Passes = new PassModules( this );
 		Shaders.Modules = Passes;
 		Shaders.IsSlangCompiled = Borealis.Slang.ShaderFormat.IsSlangCompiledFile;
@@ -1118,7 +1200,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				if ( !idsViewShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_ids_view_cs.shader" );
-					idsViewShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					idsViewShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref idsViewShaderLoaded, true );
 				}
 			}
@@ -1462,12 +1544,13 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		return LoadOnce( path, streamed: StreamTextures, hold: collectingTextures is not null );
 	}
 
-	GpuTexture LoadOnce( string path, bool streamed, bool hold = false )
+	GpuTexture LoadOnce( string path, bool streamed, bool hold = false, bool held = false )
 	{
 		lock ( loadedTextures )
 		{
-			// Held by the material being made for a model's draws (ModelMaterial), else pinned for good
-			if ( !string.IsNullOrEmpty( path ) )
+			// Held by the material being made for a model's draws (ModelMaterial), else pinned for good. Not counted again when
+			// held: a held texture made again
+			if ( !string.IsNullOrEmpty( path ) && !held )
 			{
 				if ( !textureLives.TryGetValue( path, out var life ) ) textureLives[path] = life = new ContentLife();
 				if ( hold ) life.Holders++;
@@ -1520,6 +1603,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		// Read ahead on a worker for a model loading asynchronously (LoadModelAsync), else from the content's folders or
 		// packages (a map's VPK); a streamed texture's tail, unless it doesn't stream. Its mips are pooled until written.
 		if ( readTextures.Remove( path, out var ahead ) ) CountAhead( ahead, -1 );
+		else deferredProbes.Remove( path, out ahead.File );
 		try
 		{
 			if ( !streamed && ahead.File?.TopMip > 0 )
@@ -1536,7 +1620,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				ahead.File = TextureStreamer.ReadWhole( Content, path );
 			}
 
-			var made = Make( path, streamed, ahead.File, ahead.Image, ahead.Staged );
+			var made = Make( path, streamed ? Content : null, ahead.File, ahead.Image, ahead.Staged );
 			if ( made is not null && ahead.Image.IsValid )
 			{
 				Uploads.Release( 0, Gpu.MemorySizeOf( ahead.Image ) );
@@ -1550,7 +1634,29 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
-	BackendTexture Make( string path, bool streamed, TextureFile texture, TextureHandle image, BufferHandle staged )
+	internal BackendTexture CreateTexture( TextureFile file, string name ) => Make( name, null, file, default, default );
+
+	/// <summary>Read an image owned by the caller. All mip requests stay on the original search path.</summary>
+	internal BackendTexture ReadTexture( ContentFiles content, string path )
+	{
+		var stream = StreamTextures;
+		var file = TextureStreamer.ReadMips( content, path, stream ? TextureFile.Tail : 0 );
+		try
+		{
+			return Make( path, stream ? content : null, file, default, default );
+		}
+		finally
+		{
+			file?.Release();
+		}
+	}
+
+	/// <summary>Record a prepared tail with the host's other uploads. Only subsequent builds read the source.</summary>
+	internal BackendTexture CreateTexture( TextureFile tail, string path, ContentFiles files, Func<int, int, TextureFile> read, CommandList list )
+		=> Make( path, files, tail, default, default, read, list );
+
+	BackendTexture Make( string path, ContentFiles streamSource, TextureFile texture, TextureHandle image, BufferHandle staged,
+		Func<int, int, TextureFile> read = null, CommandList list = null )
 	{
 		if ( texture is null ) return null;
 		if ( texture.Format == Format.Unknown ) return null;
@@ -1567,9 +1673,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			Format = TextureFormat.RGBA8888,
 		};
 
-		var made = new BackendTexture( this, CreateTexture( texture, path, image, staged ), desc, path ) { Layout = ImageLayout.ShaderRead, Dimension = texture.Dimension };
+		var handle = list is null ? CreateTexture( texture, path, image, staged ) : texture.Create( Gpu, path, list );
+		var made = new BackendTexture( this, handle, desc, path ) { Layout = ImageLayout.ShaderRead, Dimension = texture.Dimension };
 		// Track whole textures too so their images can move out of draining blocks.
-		if ( streamed && TextureStreamer.Streams( texture ) ) made.Stream = Streamer.Add( made, path, texture );
+		if ( (streamSource is not null || read is not null) && TextureStreamer.Streams( texture ) )
+			made.Stream = Streamer.Add( made, streamSource, path, texture, read );
 		else Streamer.Keep( made );
 		return made;
 	}
@@ -1689,7 +1797,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// missing 3D index or scalar textures. Atlas scale and offset are fractions of the texture depth.
 	/// </summary>
 	public ShaderParameters LightProbeVolumeParameters( GpuTexture probe, GpuTexture indices, GpuTexture scalars, Transform transform, Vector3 mins, Vector3 maxs,
-		float atlasZScale = 1.0f, float atlasZOffset = 0.0f )
+		float atlasZScale = 1.0f, float atlasZOffset = 0.0f, BBox atlasRegion = default )
+		=> WriteProbe( null, probe, indices, scalars, transform, mins, maxs, atlasZScale, atlasZOffset, atlasRegion );
+
+	ShaderParameters WriteProbe( ShaderParameters attributes, GpuTexture probe, GpuTexture indices, GpuTexture scalars, Transform transform, Vector3 mins, Vector3 maxs,
+		float atlasZScale, float atlasZOffset, BBox atlasRegion )
 	{
 		if ( probe is not BackendTexture { Dimension: TextureDimension.Texture3D } ) return null;
 		if ( indices is not BackendTexture { Dimension: TextureDimension.Texture3D } ) indices = probe;
@@ -1710,26 +1822,68 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		const int Layers = 6;
 		var info = Gpu.InfoOf( ((BackendTexture)probe).Handle );
 		var half = new Vector3( 0.5f / info.Width, 0.5f / info.Height, 0.5f / Math.Max( info.Depth, 1 ) );
+		var lower = new Vector3( 0, 0, atlasZOffset );
+		var upper = new Vector3( 1, 1, atlasZOffset + atlasZScale / Layers );
+		var cells = atlasRegion.Size;
+		if ( cells.x > 0 && cells.y > 0 && cells.z > 0 )
+		{
+			// Each face occupies a sixth of the atlas. Apply the cell region to the
+			// world-to-texture rows so the shader keeps its full face-to-face stride.
+			var dimensions = new Vector3( info.Width, info.Height, info.Depth / (float)Layers );
+			var scale = cells / dimensions;
+			var offset = atlasRegion.Mins / dimensions;
+			for ( int i = 0; i < 3; i++ )
+			{
+				rows[i] *= scale[i];
+				rows[i].w += offset[i];
+			}
+			atlasZScale = 1;
+			atlasZOffset = 0;
+			lower = offset.WithZ( offset.z / Layers );
+			upper = (offset + scale).WithZ( (offset.z + scale.z) / Layers );
+		}
 		var constants = new LightProbeVolumeConstants
 		{
 			Row0 = rows[0],
 			Row1 = rows[1],
 			Row2 = rows[2],
-			TextureMin = new Vector4( half.x, half.y, atlasZOffset + half.z, atlasZScale ),
-			TextureMax = new Vector4( 1 - half.x, 1 - half.y, atlasZOffset + atlasZScale / Layers - half.z, atlasZOffset ),
+			TextureMin = new Vector4( lower + half, atlasZScale ),
+			TextureMax = new Vector4( upper - half, atlasZOffset ),
 			Colour = new Vector4( 1, 1, 1, 0 ),
 			Probe = probe.BindlessIndex,
 			Indices = indices.BindlessIndex,
 			Scalars = scalars.BindlessIndex,
 		};
 
-		var attributes = CreateParameters();
+		attributes ??= ProbeParameters();
 		attributes.SetData( "PerBatchLightProbeVolumeConstantBuffer_t", constants );
+		return attributes;
+	}
+
+	// The same features and grouping key during Prepare, before Setup writes the bindless indices.
+	static ShaderParameters ProbeParameters()
+	{
+		var attributes = new BackendParameters();
 		attributes.Set( "UsesBakedLightmaps", false );
 		attributes.Set( "UsesBakedLightingFromProbe", true );
 		attributes.SetCombo( "D_BAKED_LIGHTING_FROM_PROBE", 1 );
 		attributes.SetCombo( "D_BAKED_LIGHTING_FROM_LIGHTMAP", 0 );
 		return attributes;
+	}
+
+	/// <summary>Bind a held probe's full-resolution data the first time an object selects the volume.</summary>
+	internal void DeferProbe( LightProbeVolume volume, string path, GpuTexture indices, GpuTexture scalars, float scale, float offset, BBox region )
+	{
+		var attributes = ProbeParameters();
+		volume.Attributes = attributes;
+		volume.Defer( () =>
+		{
+			var before = Gpu.DeferredUploadBytes;
+			using var uploads = Gpu.DeferUploads();
+			var probe = HeldTexture( path );
+			Uploads.Charge( UploadUse.Models, Gpu.DeferredUploadBytes - before );
+			WriteProbe( attributes, probe, indices, scalars, volume.Transform, volume.BoxMins, volume.BoxMaxs, scale, offset, region );
+		} );
 	}
 
 	/// <summary><c>PerBatchLightProbeVolumeConstantBuffer_t</c>.</summary>
@@ -1893,6 +2047,33 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	/// <summary>Map lightmap sets freed once no world drew them, for soaks and tests.</summary>
 	public int MapLightmapsReleased { get; private set; }
+
+	/// <summary>
+	/// Let go of the texture loaded at <paramref name="path"/> after its file was written over, so the next load reads the new
+	/// file. A holder keeps its hold: <see cref="HeldTexture"/> makes the texture again from the file.
+	/// </summary>
+	public void ForgetTexture( string path )
+	{
+		if ( string.IsNullOrEmpty( path ) ) return;
+
+		GpuTexture forgotten;
+		lock ( loadedTextures )
+		{
+			if ( deferredProbes.Remove( path, out var probe ) ) probe.Release();
+#pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
+			if ( !loadedTextures.Remove( path, out forgotten ) ) return;
+#pragma warning restore CA2000
+			if ( textureLives.TryGetValue( path, out var life ) )
+			{
+				life.Pinned = false;
+				if ( life.Holders == 0 ) textureLives.Remove( path );
+			}
+
+			if ( !LetGoOfLoaded( forgotten ) ) forgotten = null;
+		}
+
+		forgotten?.Dispose();
+	}
 
 	/// <summary>
 	/// Release the map's lightmaps and other path-loaded textures after its last world goes away. A later world can load
@@ -2214,6 +2395,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		lock ( loadedTextures )
 		{
 			if ( loadedTextures.TryGetValue( path, out var texture ) ) return texture;
+
+			// Forgotten while held (ForgetTexture): made again from its file, still held once
+			if ( textureLives.TryGetValue( path, out var life ) && life.Holders > 0 ) return LoadOnce( path, streamed: false, held: true );
 		}
 
 		return HoldTexture( path );
@@ -2296,6 +2480,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				if ( !textureLives.TryGetValue( texture, out var life ) || life.Holders == 0 ) continue;
 				if ( --life.Holders > 0 || life.Pinned ) continue;
 				textureLives.Remove( texture );
+				if ( deferredProbes.Remove( texture, out var probe ) ) probe.Release();
 #pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
 				if ( loadedTextures.Remove( texture, out var loaded ) && LetGoOfLoaded( loaded ) ) (freed ??= new()).Add( loaded );
 #pragma warning restore CA2000
@@ -2386,7 +2571,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		if ( shader is not null && cpuDrivenFallback )
 			converted.SetFallback( Track( new BackendMaterial( path, shader, file, Textures( file ) ), new AskedFor( path, file ) ) );
 		else if ( shader is not null || file.IntAttributes is { Count: > 0 } )
-			converted.SetAttributes( new BackendMaterial( path, shader, file, null ) );
+			converted.SetAttributes( path, shader, file );
 		return converted;
 	}
 
@@ -2823,6 +3008,57 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>
+	/// Set a value on a loaded material file as every draw of it reads it: its shared material (<see cref="LoadMaterial(string)"/>)
+	/// and its two-sided copy. A material editor's live edit, before the file holds it; reloading the file reads its values again.
+	/// Copies of the file made for values set in code don't take it. False when the file isn't loaded here.
+	/// </summary>
+	public bool SetValueOnLoadedMaterial( string path, string variable, ReadOnlySpan<float> value )
+	{
+		if ( !LoadedFileMaterials( path, out var loaded, out var twoSided ) ) return false;
+		SetValueOnMaterial( loaded, variable, value );
+		if ( twoSided is not null ) SetValueOnMaterial( twoSided, variable, value );
+		return true;
+	}
+
+	/// <summary><see cref="SetValueOnLoadedMaterial"/> for an int, exactly into a surface's int field.</summary>
+	public bool SetIntOnLoadedMaterial( string path, string variable, int value )
+	{
+		if ( !LoadedFileMaterials( path, out var loaded, out var twoSided ) ) return false;
+		SetIntOnMaterial( loaded, variable, value );
+		if ( twoSided is not null ) SetIntOnMaterial( twoSided, variable, value );
+		return true;
+	}
+
+	/// <summary>
+	/// <see cref="SetValueOnLoadedMaterial"/> for features: the loaded file's material takes <paramref name="features"/> over
+	/// the file's own (<see cref="SetFeaturesOnMaterial"/>), its pipelines made as any feature set in code makes them. The
+	/// material editor's feature edit, before the file is compiled again. False when the file isn't loaded.
+	/// </summary>
+	public bool SetFeaturesOnLoadedMaterial( string path, IReadOnlyDictionary<string, int> features )
+	{
+		if ( !LoadedFileMaterials( path, out var loaded, out var twoSided ) ) return false;
+		SetFeaturesOnMaterial( loaded, features );
+		if ( twoSided is not null )
+		{
+			var twoSidedFeatures = features is null ? new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, int>( features, StringComparer.OrdinalIgnoreCase );
+			twoSidedFeatures[BackendMaterial.RenderBackfaces] = 1;
+			SetFeaturesOnMaterial( twoSided, twoSidedFeatures );
+		}
+		return true;
+	}
+
+	bool LoadedFileMaterials( string path, out GpuMaterial loaded, out GpuMaterial twoSided )
+	{
+		lock ( sharedMaterials )
+		{
+			twoSided = null;
+			if ( string.IsNullOrEmpty( path ) || !sharedMaterials.TryGetValue( path, out loaded ) ) { loaded = null; return false; }
+			twoSidedMaterials.TryGetValue( path, out twoSided );
+			return true;
+		}
+	}
+
+	/// <summary>
 	/// Set an int code set on a material (<c>Material.Set( string, int )</c>), exactly into a surface's int field; a material
 	/// made from a <c>.shader</c> takes the float of it, as its variables are floats.
 	/// </summary>
@@ -2897,7 +3133,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	(MaterialFile File, bool Found) ReadMaterialFile( string path )
 	{
-		if ( readMaterials.TryRemove( path, out var read ) ) return (read.File, true);
+		if ( readMaterials.TryRemove( path, out var read ) && !replacedMaterials.ContainsKey( path ) ) return (read.File, true);
+		if ( replacedMaterials.TryGetValue( path, out var replaced ) ) return (replaced, true);
 		return Content.TryRead( path ) is { } data ? (ReadMaterial( data ), true) : default;
 	}
 
@@ -3358,8 +3595,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 			var withNormals = Surfaces.ForwardNormals;
 			var writesNormals = variant.Pixel is not null && WritesNormals( variant );
-			QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, withNormals && writesNormals, blockingLoad: true );
-			if ( writesNormals ) QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, !withNormals, blockingLoad: false );
+			QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, withNormals && writesNormals, preferred: true );
+			if ( writesNormals ) QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, !withNormals, preferred: false );
 		}
 		catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
 		{
@@ -3367,7 +3604,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
-	void QueueVariantFallback( ShaderVariant variant, BindingLayoutHandle[] sets, SpecializationConstant[] vertexConstants, SpecializationConstant[] fragmentConstants, bool normals, bool blockingLoad )
+	void QueueVariantFallback( ShaderVariant variant, BindingLayoutHandle[] sets, SpecializationConstant[] vertexConstants, SpecializationConstant[] fragmentConstants, bool normals, bool preferred )
 	{
 		var info = new GraphicsPipelineInfo
 		{
@@ -3388,7 +3625,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		FitOutputs( ref info, variant.Pixel, coverage );
 		if ( !Gpu.FastLinks( info ) ) return;
 
-		if ( blockingLoad ) Gpu.QueueFallbackParts( info );
+		if ( preferred ) Gpu.QueueFallbackParts( info, predicted: true );
 		else Gpu.QueuePipelineParts( info, PipelineParts.FragmentShader, speculative: false, order: 500 );
 	}
 
@@ -3686,7 +3923,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				if ( !meshletShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_meshlet_cull_cs.shader" );
-					meshletShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					meshletShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref meshletShaderLoaded, true );
 				}
 
@@ -3713,7 +3950,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				if ( !hizShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_hiz_cs.shader" );
-					hizShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					hizShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref hizShaderLoaded, true );
 				}
 
@@ -3740,7 +3977,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				if ( !idsNormalsShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_ids_normals_cs.shader" );
-					idsNormalsShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					idsNormalsShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref idsNormalsShaderLoaded, true );
 				}
 
@@ -3775,7 +4012,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				if ( !meshletIdsLoaded )
 				{
 					const string path = "shaders/passes/gpu_driven/borealis_meshlet_ids.shader";
-					if ( Shaders.Load( path ) is { } shader && Passes.ModuleOf( shader ) is not null && MaterialFromShader( path ) is BackendMaterial material
+					if ( Shaders.Load( path ) is { } shader && Passes.Has( shader ) && MaterialFromShader( path ) is BackendMaterial material
 						&& Shaders.Variant( shader, "Default", [] ) is { Mesh: not null, Task: not null } )
 						meshletIds = material;
 					Volatile.Write( ref meshletIdsLoaded, true );
@@ -3889,8 +4126,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		public int Width, Height, Samples;
 		public BufferHandle Mask, Stamps;
 
-		/// <summary>The vertex bits <see cref="Mask"/> holds: the tables' <see cref="GpuDrivenTables.MaskBits"/> when it was made.</summary>
+		/// <summary>Addressable vertex bits. A paged mask covers the entire virtual range from its first use.</summary>
 		public long MaskBits;
+		public bool PagedMask;
 
 		/// <summary>
 		/// The mask words the frame's marks set from 0 (<c>borealis_gpu_driven_mark_cs</c>), which the next frame's clear
@@ -3956,6 +4194,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		/// <summary>Whether its buffers and targets are made, which <see cref="VisibilityFor"/> sets last, under its lock.</summary>
 		public volatile bool Ready;
+
+		/// <summary>Its view was released (<see cref="ReleaseView"/>): workers still making its buffers destroy them instead.</summary>
+		public bool Released;
 
 		/// <summary>
 		/// Indices each of <see cref="Compacted"/> holds, cursor included: room for a triangle per sample of the view's depth
@@ -4443,7 +4684,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		lock ( visibilityViews )
 		{
-			if ( state.PrepassCompacted.IsValid )
+			if ( state.PrepassCompacted.IsValid || state.Released )
 			{
 				foreach ( var made in (BufferHandle[])[stamps, jobs, compacted16, buffer] ) Gpu.Destroy( made );
 				return state.PrepassCompacted;
@@ -4601,6 +4842,25 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		state.EmptySince = 0;
 	}
 
+	// A released view's visibility resources, freed now rather than when the GC collects the view: short-lived views (a
+	// ScenePanel per grid cell, a thumbnail per icon) otherwise pile up tens of MB each until the next collection
+	void ReleaseVisibility( object view )
+	{
+		lock ( visibilityViews )
+		{
+			if ( !visibilityViews.TryGetValue( view, out var state ) )
+			{
+				if ( !visibilityMaking.Contains( view ) ) return;
+				state = visibilityViews.GetValue( view, newVisibilityView ??= NewVisibilityView );
+			}
+
+			state.Released = true;
+			FreeVisibility( state );
+			GC.SuppressFinalize( state );
+			VisibilityViewsFreed++;
+		}
+	}
+
 	void FreeRetiredVisibility()
 	{
 		if ( retiredVisibility.IsEmpty ) return;
@@ -4654,7 +4914,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			return made;
 		}
 
-		if ( !make && made is not { Ready: true } ) return null;
+		if ( !make && made is not { Ready: true } || made is { Released: true } ) return null;
 
 		// Let go for asking nothing: drawn plainly for a while, then made again to look once more
 		if ( made is { Ready: false, PlainSince: > 0 } plain )
@@ -4679,9 +4939,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		lock ( visibilityViews )
 		{
 			var state = visibilityViews.GetValue( view, newVisibilityView ??= NewVisibilityView );
+			if ( state.Released ) return null;
 			if ( !state.Mask.IsValid )
 			{
-				var (mask, maskBits) = VisibilityMask();
+				var (mask, maskBits, paged) = VisibilityMask();
 				BufferHandle stamps;
 				try
 				{
@@ -4693,7 +4954,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 					throw;
 				}
 
-				(state.Mask, state.MaskBits, state.Stamps) = (mask, maskBits, stamps);
+				(state.Mask, state.MaskBits, state.Stamps, state.PagedMask) = (mask, maskBits, stamps, paged);
 				visibilityBuffers.Add( state.Mask );
 				visibilityBuffers.Add( state.Stamps );
 			}
@@ -4768,9 +5029,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			var (capacity, words) = (DemandStart( compacted, 0, InitialCompactedIndices ), DemandStart( dirtyWords, 0, InitialDirtyWords ));
 			BufferHandle mask = default, stamps = default, buffer = default, dirty = default, demand = default;
 			long maskBits;
+			bool paged;
 			try
 			{
-				(mask, maskBits) = VisibilityMask();
+				(mask, maskBits, paged) = VisibilityMask();
 				stamps = VisibilityStamps();
 				buffer = VisibilityCompacted( capacity );
 				dirty = VisibilityDirty( words );
@@ -4788,9 +5050,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			lock ( visibilityViews )
 			{
 				state = visibilityViews.GetValue( view, newVisibilityView ??= NewVisibilityView );
-				if ( state.Ready || state.Mask.IsValid )
+				if ( state.Ready || state.Mask.IsValid || state.Released )
 				{
-					// Another caller installed the resources first.
+					// Another caller installed the resources first, or the view was released meanwhile.
 					foreach ( var made in (BufferHandle[])[mask, stamps, buffer, dirty, demand] ) Gpu.Destroy( made );
 					if ( idsCalls.IsValid ) Gpu.Destroy( idsCalls );
 					return;
@@ -4802,7 +5064,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 					visibilityBuffers.Add( idsCalls );
 				}
 
-				(state.Mask, state.MaskBits, state.Stamps) = (mask, maskBits, stamps);
+				(state.Mask, state.MaskBits, state.Stamps, state.PagedMask) = (mask, maskBits, stamps, paged);
 				visibilityBuffers.Add( mask );
 				// Match capacity to this frame's demand before recording. Frame start retries failed growth.
 				if ( maskBits < (gpuDrivenTables?.MaskBits ?? maskBits) && !GrowMask( state ) ) Volatile.Write( ref masksGrownTo, 0 );
@@ -4819,9 +5081,6 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 				state.UsedFrame = GpuDrivenFrame;
 				state.Ready = true;
 			}
-
-			// Its meshlet prepass's buffers too, which its first prepass call with meshlets would make
-			if ( meshletStore is not null ) PrepassCompactedFor( state );
 		}
 		catch ( GpuException )
 		{
@@ -4834,11 +5093,29 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
-	// The triangle mask, as big as the tables' room this frame (GrowVisibilityMasks): copied out only for the debug figure
-	(BufferHandle Mask, long Bits) VisibilityMask()
+	// The mark shader assigns physical pages to blocks of first corners that won a sample this frame.
+	// 8 MiB of 128-byte pages and one 32-bit address per 1024 virtual bits (4 MiB). The debug
+	// figure reads a flat mask back, so keep that layout for it and for already small views.
+	const int MaskPageBytes = 128;
+	internal const int MaskPayloadBytes = (8 << 20) - MaskPageBytes; // Last page holds the allocation cursor.
+	internal const int PagedMaskBytes = MaskPayloadBytes + MaskPageBytes + (int)(GpuDrivenTables.MaxVisibilityBits / 1024 * 4);
+
+	// Include the cursor and one directory entry per reachable page. Each growth clears the new range before use.
+	internal static long MaskDirectoryClearBytes( long bits ) => MaskPageBytes + (bits + 1023) / 1024 * 4;
+
+	internal bool PageVisibilityMasks { get; set; } = !HasSwitch( "-no-paged-visibility" );
+
+	// The constants still fit the old layout. Both cooked modules must explicitly support page translation.
+	internal static bool SupportsPagedVisibility( ShaderFile mark, ShaderFile compact ) =>
+		mark?.ModuleAttribute( "SupportsPagedVisibility" ) == true && compact?.ModuleAttribute( "SupportsPagedVisibility" ) == true;
+
+	(BufferHandle Mask, long Bits, bool Paged) VisibilityMask()
 	{
 		var bits = gpuDrivenTables?.MaskBits ?? GpuDrivenTables.MaxVisibilityBits;
-		return (VisibilityBuffer( new BufferInfo { Size = bits / 8, Usage = BufferUsage.Storage | BufferUsage.CopyDestination | (Figure is not null ? BufferUsage.CopySource : 0), Name = "Borealis visibility mask" } ), bits);
+		bool paged = PageVisibilityMasks && Figure is null && bits / 8 > PagedMaskBytes && SupportsPagedVisibility( visibilityMark, visibilityCompact );
+		var size = paged ? PagedMaskBytes : bits / 8;
+		var mask = VisibilityBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.CopyDestination | (Figure is not null ? BufferUsage.CopySource : 0), Name = "Borealis visibility mask" } );
+		return (mask, paged ? GpuDrivenTables.MaxVisibilityBits : bits, paged);
 	}
 
 	// The mask bits views' masks were last grown to (GrowVisibilityMasks)
@@ -4932,9 +5209,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	{
 		try
 		{
-			var (mask, bits) = VisibilityMask();
+			var (mask, bits, paged) = VisibilityMask();
 			if ( visibilityBuffers.Remove( state.Mask ) ) Gpu.Destroy( state.Mask );
-			(state.Mask, state.MaskBits) = (mask, bits);
+			(state.Mask, state.MaskBits, state.PagedMask) = (mask, bits, paged);
 			visibilityBuffers.Add( mask );
 			(state.DirtyFrame, state.DirtyKept) = (0, false);
 			VisibilityMasksGrown++;
@@ -5861,6 +6138,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		{
 			foreach ( var (_, ahead) in readTextures ) ReleaseAhead( ahead );
 			readTextures.Clear();
+			foreach ( var probe in deferredProbes.Values ) probe.Release();
+			deferredProbes.Clear();
 			readAheadBytes = 0;
 			readMaterials.Clear();
 		}

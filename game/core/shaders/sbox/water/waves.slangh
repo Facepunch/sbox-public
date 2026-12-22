@@ -78,6 +78,15 @@ void WaterWaves( float2 rest, float footprint, float2 fade, out float3 offset, o
 		tangentX.x * slope.y - tangentY.x * slope.x ) / max( determinant, 0.000001 );
 }
 
+// Slope variance of the bands a footprint fades out, for the shading to widen its lobe by (a band's slope k*a*cos varies by (k*a)^2/2)
+float WaterWaveSlopeVariance( float footprint, float2 fade )
+{
+	float4 k = float4( Wave0.z, Wave1.z, Wave2.z, Wave3.z );
+	float4 resolved = 1 - smoothstep( fade.xxxx, fade.yyyy, footprint * k );
+	float4 slope = WaveHeight * float4( 0.5, 0.27, 0.15, 0.08 ) * k;
+	return WaveHeight > 0 ? dot( slope * slope * 0.5, 1 - resolved * resolved ) : 0;
+}
+
 // Mesh sampling: the footprint is the spacing between vertices.
 void WaterWaves( float2 rest, float footprint, out float3 offset, out float2 slope, out float3 jacobian )
 {

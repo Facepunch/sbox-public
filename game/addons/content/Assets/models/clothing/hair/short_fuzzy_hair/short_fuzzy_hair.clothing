@@ -1,0 +1,52 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Short Fuzzy Hair",
+  "Subtitle": null,
+  "Category": "HairShort",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/hair/short_fuzzy_hair/short_fuzzy_hair_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 0.5106838,
+        "c": "0.45581,0.32349,0.22897,1"
+      },
+      {
+        "t": 1,
+        "c": "0.08837,0.08837,0.08837,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 388189,
+  "Icon": {
+    "Path": "models/clothing/hair/short_fuzzy_hair/short_fuzzy_hair.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "34.6099586,0,-1.06999981"
+  },
+  "__references": [],
+  "__version": 0
+}

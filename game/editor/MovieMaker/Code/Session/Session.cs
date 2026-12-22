@@ -1,4 +1,4 @@
-﻿using Sandbox.MovieMaker;
+using Sandbox.MovieMaker;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -227,19 +227,22 @@ public sealed partial class Session
 
 		if ( LoadEditorData( resource ) is { } node )
 		{
-			return node.Deserialize<MovieProject>( EditorJsonOptions )!;
+			var project = node.Deserialize<MovieProject>( EditorJsonOptions )!;
+			project.CompileReferencesFromSource();
+
+			return project;
 		}
 
 		// Try to create a project from compiled clip
 
 		if ( resource.Compiled is { } compiled )
 		{
-			return new MovieProject( compiled );
+			return new MovieProject( compiled ) { Color = Theme.Primary };
 		}
 
 		// Fall back to an empty project
 
-		return new MovieProject();
+		return new MovieProject { Color = Theme.Primary };
 	}
 
 	private static JsonNode? LoadEditorData( IMovieResource resource )
@@ -353,7 +356,7 @@ public sealed partial class Session
 
 	public CreateSequenceResult CreateSequence( IReadOnlyList<TrackView> trackViews, MovieTimeRange timeRange )
 	{
-		var project = new MovieProject();
+		var project = new MovieProject { Color = Theme.Primary };
 
 		var minTime = MovieTime.MaxValue;
 		var maxTime = MovieTime.MinValue;
@@ -558,7 +561,7 @@ public sealed partial class Session
 		var track = GetOrCreateTrack( resource );
 
 		var start = time;
-		var end = time + resource.GetCompiled().Duration;
+		var end = time + resource.GetCompiledFromSource().Duration;
 
 		track.AddBlock( (start, end), new MovieTransform( start ), resource );
 

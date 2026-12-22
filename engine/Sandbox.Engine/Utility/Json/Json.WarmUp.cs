@@ -7,6 +7,8 @@ namespace Sandbox;
 
 partial class Json
 {
+	static readonly ProfileScope WarmUpScope = new( "Json.PopulateReflectionCache" );
+
 	internal static CancellationTokenSource WarmUpCts;
 	private static Task warmUpTask;
 
@@ -51,6 +53,8 @@ partial class Json
 		// This can be a background task, its expensive and we dont need to be populated immediately
 		warmUpTask = Task.Run( () =>
 		{
+			using var scope = WarmUpScope.Start();
+
 			foreach ( var typeDesc in typeLibrary.GetTypes() )
 			{
 				if ( token.IsCancellationRequested ) return;

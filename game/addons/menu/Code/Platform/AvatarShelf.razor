@@ -15,6 +15,10 @@
     cart), Workshop, Search and Camera.
 *@
 <root>
+    <div class="button exit" onclick=@CloseEditor>
+        <i>arrow_back</i>
+        <label>Back to menu</label>
+    </div>
 
     <div class="stage">
         <CitizenPreview @ref="Model" class="model" Outfit=@Draft.Container Interactive=@true PlayIntro=@false
@@ -31,7 +35,7 @@
                 {
                     <div class="slot body @(BodyOpen ? "on" : "")" tooltip="Model"
                          onclick=@( () => { if ( BodyOpen ) PickCategory( null ); else OpenBody(); } )>
-                        @if ( WornSkin is { } skin )
+                        @if ( Draft.Body is { } skin )
                         {
                             <div class="worn" style="background-image: url( @AvatarCatalog.IconOf( skin ) );"></div>
                         }
@@ -142,12 +146,11 @@
                         <div class="divider"></div>
                     }
 
-                    <div class="tool kind tab cart" onclick=@ShowCart tooltip="Your cart">
+                    <div class="tool kind tab cart @(Cart.Items.Count > 0 ? "full" : "")" onclick=@ShowCart tooltip="Your cart">
                         <i>shopping_cart</i>
                         @if ( Cart.Items.Count > 0 )
                         {
                             <div class="count"><label>@Cart.Items.Count</label></div>
-                            <label>@Cart.CartValue</label>
                         }
                     </div>
                 }
@@ -156,7 +159,7 @@
 
         <div class="body">
 
-            <div class="items @(BandUp ? "picked" : "")" @ref="Items">
+            <div class="items" @ref="Items">
 
                 @* One view at a time - the cart, the body, a tab or a slot - keyed by which, so a new one's made afresh
                    and rises in, and nothing of the last is left behind *@
@@ -194,17 +197,22 @@
                         <div class="grid">
                             @foreach ( var model in PlayerModels )
                             {
-                                <div class="item skin @(Draft.IsWorn( model ) ? "worn" : "")" tooltip="@model.Title" onclick=@( () => Draft.SetSkin( model ) )>
+                                var owned = AvatarCatalog.IsOwned( model );
+                                <div class="item skin @(Draft.IsWorn( model ) ? "worn" : "") @(Viewing == model ? "picked" : "")" tooltip="@(owned ? model.Title : $"Preview {model.Title}")" onclick=@( () => PickModel( model ) )>
                                     <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( model ) );"></div>
+                                    @if ( !owned && AvatarCatalog.Definition( model ) is { } definition )
+                                    {
+                                        <div class="price"><i>lock</i><label>@definition.Price</label></div>
+                                    }
                                 </div>
                             }
                         </div>
 
-                        @if ( WornSkin is { AllowTintSelect: true } skin )
+                        @if ( Viewing is null && Draft.Body is { AllowTintSelect: true } skin )
                         {
                             var tint = new Tint( skin );
                             <div class="settings">
-                                <div class="setting">
+                                <div class="setting" @key=@skin>
                                     <label class="name">Skin colour</label>
                                     <ColorSwatchPicker Gradient=@skin.TintSelection Value:bind=@tint.Value />
                                 </div>
@@ -269,7 +277,7 @@
                             <div class="settings">
                                 @foreach ( var tint in slotTints )
                                 {
-                                    <div class="setting">
+                                    <div class="setting" @key=@tint.Clothing>
                                         <label class="name">@tint.Clothing.Title</label>
                                         <ColorSwatchPicker Gradient=@tint.Clothing.TintSelection Value:bind=@tint.Value />
                                     </div>
@@ -287,9 +295,12 @@
                             <div class="grid @(section.Wide ? "wide" : "")">
                                 @foreach ( var item in section.Items )
                                 {
+                                    var incompatible = !Draft.CanWear( item );
+                                    var reason = incompatible ? $"{item.Title} - {Draft.Body.Title} can't wear this item" : null;
+
                                     @if ( section.Market )
                                     {
-                                        <div class="item market @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@item.Title - find it on the Steam Market"
+                                        <div class="item market @(incompatible ? "incompatible" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? $"{item.Title} - find it on the Steam Market")"
                                              onclick=@( () => OpenOnMarket( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
                                         </div>
@@ -300,17 +311,34 @@
                                         var owned = AvatarCatalog.OwnedCount( item );
                                         var carted = definition is null ? 0 : Cart.Count( definition );
 
-                                        <div class="item @(owned > 0 ? "owned" : "locked") @(carted > 0 ? "carted" : "") @(Viewing == item ? "picked" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@TileTip( item )"
+                                        <div class="item @(incompatible ? "incompatible" : "") @(owned > 0 ? "owned" : "locked") @(carted > 0 ? "carted" : "") @(Viewing == item ? "picked" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? TileTip( item ))"
                                              onclick=@( () => OpenItem( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
 
-                                            @if ( TimeLeft( definition ) is { } left )
+                                            @if ( definition is not null && section.Wide )
+                                            {
+                                                <div class="foot">
+                                                    <div class="text">
+                                                        <label class="name">@item.Title</label>
+                                                        @if ( TimeLeft( definition ) is { } left )
+                                                        {
+                                                            <div class="limited @(definition.IsLeavingSoon ? "soon" : "")" tooltip="@definition.LeavingText"><i>schedule</i><label>@left left</label></div>
+                                                        }
+                                                    </div>
+                                                    <div class="quick @(carted > 0 ? "in" : "")" tooltip="@(carted > 0 ? "In your cart - click to take it out" : "Add to cart")"
+                                                         onclick=@( ( PanelEvent e ) => { e.StopPropagation(); Cart.SetCount( definition, carted > 0 ? 0 : 1 ); } )>
+                                                        <i>@(carted > 0 ? "check" : "shopping_cart")</i>
+                                                        <label>@definition.Price</label>
+                                                    </div>
+                                                </div>
+                                            }
+                                            else if ( TimeLeft( definition ) is { } left )
                                             {
                                                 <div class="limited @(definition.IsLeavingSoon ? "soon" : "")" tooltip="@definition.LeavingText"><i>schedule</i><label>@left</label></div>
                                             }
 
                                             @* Always priced - the catalog only has the shop's while they're for sale. *@
-                                            @if ( definition is not null )
+                                            @if ( definition is not null && !section.Wide )
                                             {
                                                 @if ( carted > 0 )
                                                 {
@@ -325,8 +353,8 @@
                                     }
                                     else
                                     {
-                                        <div class="item @(Draft.IsWorn( item ) ? "worn" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@TileTip( item )"
-                                             onclick=@( () => Toggle( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
+                                        <div class="item @(incompatible ? "incompatible unavailable" : "") @(Draft.IsWorn( item ) ? "worn" : "") @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@(reason ?? TileTip( item ))"
+                                             onclick=@( () => Equip( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
                                             <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
 
                                             @if ( Draft.TintColor( item ) is { } itemTint )
@@ -389,7 +417,9 @@
                         </div>
 
                         <div class="about">
-                            <label class="name">@picked.Title</label>
+                            <div class="heading">
+                                <label class="name">@picked.Title</label>
+                            </div>
 
                             <div class="chips">
                                 <div class="chip"><i>person</i><label>@(picked.Org?.Title ?? "Someone")</label></div>
@@ -425,7 +455,22 @@
                         </div>
 
                         <div class="about">
-                            <label class="name">@viewing.Title</label>
+                            <div class="heading">
+                                <label class="name">@viewing.Title</label>
+
+                                @if ( ClothingWarning( viewing ) is { } warning )
+                                {
+                                    <div class="clothing-warning">
+                                        <i>warning</i>
+                                        <label>@warning</label>
+                                    </div>
+                                }
+
+                                @if ( !string.IsNullOrWhiteSpace( definition?.Description ) )
+                                {
+                                    <label class="description">@definition.Description</label>
+                                }
+                            </div>
 
                             <div class="chips">
                                 <div class="chip"><i>sell</i><label>@(definition is { RarityGrade: not ItemRarity.None } ? $"{definition.RarityGrade} · {definition.CategoryLabel}" : definition?.CategoryLabel)</label></div>
@@ -445,24 +490,17 @@
                                     <div class="chip sale"><i>percent</i><label>@($"{definition.DiscountPercent}% off")</label></div>
                                 }
                             </div>
-
-                            @if ( !string.IsNullOrWhiteSpace( definition?.Description ) )
-                            {
-                                <label class="description">@definition.Description</label>
-                            }
                         </div>
 
                         @if ( definition is not null )
                         {
                             <div class="deal">
-                                <div class="buy @(Buying ? "disabled" : "")" onclick=@Buy>
-                                    <i>shopping_cart_checkout</i>
-                                    <label>@(Buying ? "Buying..." : $"Buy · {definition.Price}")</label>
-                                </div>
-
                                 @if ( Cart.Count( definition ) > 0 )
                                 {
-                                    <CartStepper class="qty" Cart=@Cart Item=@definition Labelled=@true />
+                                    <div class="add remove" onclick=@( () => Cart.SetCount( definition, 0 ) )>
+                                        <i>remove_shopping_cart</i>
+                                        <label>Remove from cart</label>
+                                    </div>
                                 }
                                 else
                                 {
@@ -615,7 +653,7 @@
 
     void Hover( Clothing item )
     {
-        if ( Hovered == item ) return;
+        if ( Hovered == item || !Draft.CanWear( item ) ) return;
 
         Hovered = item;
         if ( Viewing is null && Picked is null && !Draft.IsWorn( item ) )
@@ -655,8 +693,6 @@
             Items.ScrollOffset = Vector2.Zero;
     }
 
-    bool BandUp => Viewing is not null || Picked is not null || (CartOpen && Cart.Items.Count > 0);
-
     string ViewKey => CartOpen ? "cart" : BodyOpen ? "body" : $"{On}/{WorkshopSort}/{Category?.Title}/{Kind?.Title}";
 
     record BlankPage( string Icon, string Title, string Hint, Action Back, string BackLabel, string BackIcon = "storefront" );
@@ -682,6 +718,9 @@
 
             if ( On == Tab.Workshop )
             {
+                if ( !Global.IsApiConnected && WorkshopItems is null )
+                    return new( "cloud_off", "Community clothing is unavailable", "Connect to backend services to browse community clothing.", null, null );
+
                 if ( HasQuery && WorkshopItems is { Count: 0 } ) return NothingCalled;
                 if ( WorkshopItems is null ) return new( "cloud_download", "Loading the Workshop", "What the community's made, to try on and vote for", null, null );
 
@@ -698,7 +737,12 @@
         }
     }
 
-    public override bool ToDock => true;
+    /// <summary>
+    /// Cover the backdrop so clicking empty space keeps the editor open.
+    /// </summary>
+    public override bool EdgeToEdge => true;
+
+    void CloseEditor() => ShelfPanel.Of( this )?.Close();
 
     public override void OnShelfShown()
     {
@@ -734,7 +778,11 @@
         return true;
     }
 
-    void Toggle( Clothing item ) => Draft.Toggle( item );
+    void Equip( Clothing item )
+    {
+        if ( item.ReplacesBody ) PickModel( item );
+        else Draft.Toggle( item );
+    }
 
     void Undo() => Draft.Revert();
 
@@ -745,20 +793,28 @@
 
     bool JustSaved => sinceSaved < 0.9f;
 
-    string SaveClass => JustSaved ? "saved" : Draft.HasChanges && !Draft.Saving ? "" : "off";
+    string SaveClass => JustSaved ? "saved" : Draft.HasChanges ? "" : "off";
 
     void Save()
     {
-        if ( !Draft.HasChanges || Draft.Saving ) return;
+        if ( !Draft.HasChanges ) return;
 
         sinceSaved = 0;
-        _ = Draft.Save();
+        Draft.Save();
     }
 
     int worn = -1;
     bool framed;
 
     readonly ScrollFade itemsFade = new( 32 );
+
+    [Event( "menu.home.rebuild" )]
+    void OnAccountUpdated()
+    {
+        if ( !IsVisible ) return;
+        if ( !Draft.HasChanges ) Draft.Load();
+        if ( On == Tab.Workshop ) _ = LoadWorkshop();
+    }
 
     protected override void TickShown()
     {
@@ -775,21 +831,19 @@
         }
 
         TickSearch();
-        TickBought();
         itemsFade.Apply( Items );
 
-        // On down into the dock, fading off as Multiplayer's does - not under a card, which sits at its bottom
         SizeItems();
     }
 
     const float ItemMin = 104;
-    const float WideMin = 150;
-    const float WideAspect = 0.75f;
+    const int WideColumns = 3;
+    const float WideAspect = 1.05f;
     const float ItemGap = 8;
 
     /// <summary>
     /// The grids in the view (.view) - as many items across as fit at their least, stretched so a row fills the panel
-    /// edge to edge - square, or for a wide row (Limited), wider than tall
+    /// edge to edge - square, or for a wide row (Limited), always three across and a little taller than wide
     /// </summary>
     void SizeItems()
     {
@@ -813,9 +867,7 @@
         if ( width <= 0 ) return;
 
         var wide = grid.HasClass( "wide" );
-        var least = wide ? WideMin : ItemMin;
-
-        var columns = Math.Max( 1, (int)(width / (least + ItemGap)) );
+        var columns = wide ? WideColumns : Math.Max( 1, (int)(width / (ItemMin + ItemGap)) );
 
         // The grid's a gap wider than the list (its stylesheet), for the gap the layout counts after the last in a
         // row - so a row with that gap after it fills it, and the tiles reach the list's edge
@@ -832,5 +884,5 @@
         }
     }
 
-    protected override int ShownHash() => HashCode.Combine( Category, Kind, Draft.Version, Draft.HasChanges, Draft.Saving, JustSaved, HashCode.Combine( Viewing, Buying, Sandbox.Services.Inventory.Definitions.Count, Minute, Sandbox.Services.Inventory.Items.Count, Hovered ), HashCode.Combine( CartOpen, Cart.Items.Count, Cart.CheckingOut, BodyOpen, On, HashCode.Combine( Picked, Previewing, votes, WorkshopKey, WorkshopItems?.Count ?? -1, Searching, Query ) ) );
+    protected override int ShownHash() => HashCode.Combine( Category, Kind, Draft.Version, Draft.HasChanges, JustSaved, HashCode.Combine( Global.IsApiConnected, Viewing, Sandbox.Services.Inventory.Definitions.Count, Minute, Sandbox.Services.Inventory.Items.Count, Hovered ), HashCode.Combine( CartOpen, Cart.Items.Count, Cart.CheckingOut, BodyOpen, On, HashCode.Combine( Picked, Previewing, votes, WorkshopKey, WorkshopItems?.Count ?? -1, Searching, Query ) ) );
 }

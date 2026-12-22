@@ -48,7 +48,7 @@ internal static class IdleMemory
 		lastLook = now;
 
 		var window = EditorMainWindow.Current;
-		if ( window is null || !window.IsValid ) return;
+		if ( !window.IsValid() ) return;
 
 		// In use: focused, or the cursor moving over the unfocused window
 		var cursor = Application.UnscaledCursorPosition;
@@ -75,9 +75,9 @@ internal static class IdleMemory
 	static async Task CollectAsync()
 	{
 		BorealisVulkanRenderBackend.Breadcrumb( "background collection while the editor is idle, seconds:", (long)IdleSeconds );
-		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+		var collected = ManagedHeap.CollectFullAsync();
 		await Task.Delay( TimeSpan.FromSeconds( ClosedGameMemory.StepSeconds ) );
-		if ( !ranThisStretch || Busy ) return;
+		if ( !await collected || !ranThisStretch || Busy ) return;
 
 		ClosedGameMemory.Return( $"{IdleSeconds / 60:F0} idle minutes" );
 		NativeHeap.TrimLater();

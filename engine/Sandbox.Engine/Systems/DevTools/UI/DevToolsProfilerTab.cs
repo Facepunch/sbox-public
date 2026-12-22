@@ -12,7 +12,9 @@ internal sealed class DevToolsProfilerTab : DevToolsTab
 		var analysis = AddChild( new DevToolsSection( "Scope analysis" ) );
 		analysis.Head.Style.Display = Sandbox.UI.DisplayMode.None;
 		var memory = AddChild( new DevToolsSection( "Memory" ) );
-		_ = new DevToolsProfilerTimeline( capture, analysis, memory );
+		var network = AddChild( new DevToolsSection( "Network" ) );
+		var timeline = new DevToolsProfilerTimeline( capture, analysis, memory );
+		_ = new DevToolsProfilerNetwork( timeline, network );
 	}
 
 	public override void Refresh( DevTools.Summary summary ) { }

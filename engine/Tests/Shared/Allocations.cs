@@ -35,16 +35,28 @@ public static class Allocations
 	/// </summary>
 	public static void AssertSettles( string what, Action pass, long allowedPerPass = 0, Action beforePass = null, bool everyThread = false )
 	{
-		var bytes = new List<long>( MaxPasses );
-		var settled = 0;
-
-		while ( bytes.Count < MaxPasses )
+		AssertBytesSettle( what, () =>
 		{
 			beforePass?.Invoke();
 
 			var before = Allocated( everyThread );
 			pass();
-			var allocated = Allocated( everyThread ) - before;
+			return Allocated( everyThread ) - before;
+		}, allowedPerPass );
+	}
+
+	/// <summary>
+	/// <see cref="AssertSettles"/> for a pass that does its own measuring, such as one that counts another thread's
+	/// allocations. <paramref name="pass"/> returns the bytes it allocated.
+	/// </summary>
+	public static void AssertBytesSettle( string what, Func<long> pass, long allowedPerPass = 0 )
+	{
+		var bytes = new List<long>( MaxPasses );
+		var settled = 0;
+
+		while ( bytes.Count < MaxPasses )
+		{
+			var allocated = pass();
 
 			bytes.Add( allocated );
 			settled = allocated <= allowedPerPass ? settled + 1 : 0;

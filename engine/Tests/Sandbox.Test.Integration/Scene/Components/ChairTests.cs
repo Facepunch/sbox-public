@@ -10,7 +10,7 @@ namespace SceneTests.Components;
 /// occupancy, Eject placement through the exit point scoring, the eye transform
 /// priority chain with pitch/yaw clamping, the SitMoveMode handover, and
 /// serialization. The networked entry points (Press -&gt; EnterChair, AskToLeave)
-/// are ownership-gated and out of scope.
+/// are ownership-gated; only an unowned player's enter and leave are covered.
 /// <br/><br/>
 /// Sit and Eject are [Rpc.Broadcast( NetFlags.HostOnly )] methods: the codegen
 /// wrapper routes them through Rpc.OnCallInstanceRpc, which silently skips the
@@ -137,6 +137,7 @@ public class BaseChairTest
 		Assert.AreEqual( 0f, chair.SitHeight );
 		Assert.AreEqual( new Vector2( -90, 70 ), chair.PitchRange );
 		Assert.AreEqual( new Vector2( -120, 120 ), chair.YawRange );
+		Assert.IsTrue( chair.AllowWeapons );
 		Assert.AreEqual( "Sit", chair.TooltipTitle );
 		Assert.AreEqual( "airline_seat_recline_normal", chair.TooltipIcon );
 		Assert.AreEqual( "", chair.TooltipDescription );
@@ -177,6 +178,27 @@ public class BaseChairTest
 		Assert.IsFalse( chair.CanEnter( null ) );
 		Assert.IsTrue( chair.CanEnter( player ) );
 		Assert.IsTrue( chair.CanLeave( player ) );
+	}
+
+	/// <summary>
+	/// A player with no network owner, as in a game without a lobby, belongs to the host, so the
+	/// host can seat them and stand them up.
+	/// </summary>
+	[TestMethod]
+	public void UnownedPlayerSitsAndLeaves()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var chair = CreateChair( scene, Vector3.Zero );
+		var player = CreatePlayer( scene, new Vector3( 50, 0, 0 ) );
+		Assert.IsNull( player.Network.Owner );
+
+		Assert.IsTrue( chair.Press( new Component.IPressable.Event( player ) ) );
+		Assert.AreEqual( player, chair.GetOccupant() );
+
+		chair.AskToLeave( player );
+		Assert.IsFalse( chair.IsOccupied );
 	}
 
 	/// <summary>
@@ -376,10 +398,7 @@ public class BaseChairTest
 
 		player.GameObject.Components.Create<SitMoveMode>();
 
-		for ( int i = 0; i < 60 && !player.IsOnGround; i++ )
-		{
-			scene.GameTick();
-		}
+		GameComponentTestUtils.TickUntil( scene, () => player.IsOnGround, 60 );
 
 		Assert.IsTrue( player.IsOnGround );
 		Assert.IsTrue( player.Mode is MoveModeWalk );
@@ -448,6 +467,7 @@ public class BaseChairTest
 		chair.SitHeight = 0.5f;
 		chair.PitchRange = new Vector2( -10, 10 );
 		chair.YawRange = new Vector2( -20, 20 );
+		chair.AllowWeapons = false;
 		chair.TooltipTitle = "Take a seat";
 		chair.TooltipIcon = "chair";
 		chair.TooltipDescription = "comfy";
@@ -460,6 +480,7 @@ public class BaseChairTest
 		Assert.AreEqual( 0.5f, loaded.SitHeight );
 		Assert.AreEqual( new Vector2( -10, 10 ), loaded.PitchRange );
 		Assert.AreEqual( new Vector2( -20, 20 ), loaded.YawRange );
+		Assert.IsFalse( loaded.AllowWeapons );
 		Assert.AreEqual( "Take a seat", loaded.TooltipTitle );
 		Assert.AreEqual( "chair", loaded.TooltipIcon );
 		Assert.AreEqual( "comfy", loaded.TooltipDescription );

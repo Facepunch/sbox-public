@@ -217,6 +217,13 @@ AddonCard
 				min-width: 0;
 				white-space: nowrap;
 				text-overflow: ellipsis;
+
+				&.link:hover
+				{
+					color: $platform-text;
+					text-decoration: underline;
+					cursor: pointer;
+				}
 			}
 		}
 	}

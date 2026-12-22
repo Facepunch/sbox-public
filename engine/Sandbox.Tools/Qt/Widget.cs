@@ -1,6 +1,5 @@
 ﻿using Sandbox.UI;
 using System;
-using System.Buffers;
 
 namespace Editor
 {
@@ -392,6 +391,16 @@ namespace Editor
 			set => _widget.setObjectName( value );
 		}
 
+		/// <summary>
+		/// Give it a native window of its own. A widget over a native rendering (<see cref="SceneRenderingWidget"/>) needs
+		/// one to be drawn in front of it.
+		/// </summary>
+		public bool NativeWindow
+		{
+			get => HasFlag( Flag.WA_NativeWindow );
+			set => SetFlag( Flag.WA_NativeWindow, value );
+		}
+
 		public bool TranslucentBackground
 		{
 			get => HasFlag( Flag.WA_TranslucentBackground );
@@ -768,24 +777,16 @@ namespace Editor
 			if ( count <= 0 )
 				return;
 
-			var pointers = ArrayPool<Native.QObject>.Shared.Rent( count );
+			using var pointers = new PooledSpan<Native.QObject>( count );
+			GetChildren( pointers.Span );
+			list.EnsureCapacity( list.Count + count );
 
-			try
+			for ( int i = 0; i < count; i++ )
 			{
-				GetChildren( pointers.AsSpan( 0, count ) );
-				list.EnsureCapacity( list.Count + count );
-
-				for ( int i = 0; i < count; i++ )
+				if ( FindOrCreate( pointers.Span[i] ) is Widget w && w.IsValid )
 				{
-					if ( FindOrCreate( pointers[i] ) is Widget w && w.IsValid )
-					{
-						list.Add( w );
-					}
+					list.Add( w );
 				}
-			}
-			finally
-			{
-				ArrayPool<Native.QObject>.Shared.Return( pointers );
 			}
 		}
 

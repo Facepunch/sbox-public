@@ -2,8 +2,8 @@ using System.Linq;
 
 namespace CompilingTests.CodeAccess;
 
-// StringBuilder and StringWriter aren't thread safe. Raw source must be rejected if the safe
-// wrapper redirects did not run, however the type was reached.
+// The runtime keeps StringBuilder and StringWriter memory-safe when calls race, so packages use the real
+// types however they reach them, with or without the generator.
 [TestClass]
 [DoNotParallelize]
 public class StringBuilderEscapeTest
@@ -16,40 +16,32 @@ public class StringBuilderEscapeTest
 	}
 
 	[DataTestMethod]
-	[DataRow( "public static class P { public static object M() => new System.Text.StringBuilder(); }", "System.Text.StringBuilder" )]
-	[DataRow( "public static class P { public static object M() => new System.IO.StringWriter(); }", "System.IO.StringWriter" )]
-	[DataRow( "public static class P { public static void M( System.IO.StringWriter w ) { var sb = w.GetStringBuilder(); sb.Length = 0; } }", "System.Text.StringBuilder" )]
-	[DataRow( "public static class P { public static void M( System.IO.TextWriter w ) { w.Write( (System.Text.StringBuilder)null ); } }", "System.Text.StringBuilder" )]
-	public void RawBuilder_Is_Rejected( string source, string expected )
+	[DataRow( "public static class P { public static object M() => new System.Text.StringBuilder(); }" )]
+	[DataRow( "public static class P { public static object M() => new System.IO.StringWriter(); }" )]
+	[DataRow( "public static class P { public static void M( System.IO.StringWriter w ) { var sb = w.GetStringBuilder(); sb.Length = 0; } }" )]
+	[DataRow( "public static class P { public static void M( System.IO.TextWriter w ) { w.Write( (System.Text.StringBuilder)null ); } }" )]
+	[DataRow( "public static class P { public static string M( System.Text.StringBuilder sb ) { foreach ( var c in sb.GetChunks() ) { } foreach ( var r in sb.EnumerateRunes() ) { } return sb.Append( $\"{1}\" ).ToString(); } }" )]
+	public void RawBuilder_Is_Allowed( string source )
 	{
-		var result = Verify( source, runGenerator: false );
-
-		Assert.IsTrue( result.Denied.Any( x => x.Contains( expected ) ), $"Expected a {expected} access error: {result}" );
+		foreach ( bool runGenerator in new[] { false, true } )
+		{
+			var result = Verify( source, runGenerator );
+			Assert.AreEqual( 0, result.Denied.Count, $"generator {runGenerator}: {result}" );
+		}
 	}
 
-	// Never spells StringBuilder, so only the writer redirect and the rules stand in the way
+	// Its array overloads are handed framework buffers, so they stay closed to overrides like TextWriter's
 	[TestMethod]
-	public void WriterBuilder_Is_Redirected()
+	public void WriterArrayOverride_Is_Rejected()
 	{
 		const string source = """
-			public static class P
+			public class W : System.IO.StringWriter
 			{
-				public static string M()
-				{
-					var writer = new System.IO.StringWriter();
-					writer.Write( "hello" );
-					var sb = writer.GetStringBuilder();
-					sb.Length = 1;
-					sb.Append( 'i' );
-					return writer.ToString();
-				}
+				public override void Write( char[] buffer, int index, int count ) { }
 			}
 			""";
 
-		var raw = Verify( source, runGenerator: false );
-		Assert.IsTrue( raw.Denied.Any( x => x.Contains( "System.IO.StringWriter" ) ), $"Expected a StringWriter access error: {raw}" );
-
-		var redirected = Verify( source, runGenerator: true );
-		Assert.AreEqual( 0, redirected.Denied.Count, $"Redirected source must pass: {redirected}" );
+		var result = Verify( source, runGenerator: false );
+		Assert.IsTrue( result.Denied.Any( x => x.Contains( "System.IO.TextWriter.Write( System.Char[], System.Int32, System.Int32 ) as an override" ) ), $"Expected an override error: {result}" );
 	}
 }

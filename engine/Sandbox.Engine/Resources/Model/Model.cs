@@ -61,6 +61,7 @@ public sealed partial class Model : Resource
 		_physics?.Dispose();
 		_physics = default;
 		_physicsBounds = null;
+		_poseBoxes = null;
 
 		_morphs?.Dispose();
 		_morphs = null;
@@ -118,7 +119,7 @@ public sealed partial class Model : Resource
 	/// <summary>
 	/// Whether this model is an error model or invalid or not.
 	/// </summary>
-	public override bool IsError => native.IsNull || !native.IsStrongHandleValid() || native.IsError();
+	public override bool IsError => native.IsNull || !native.IsStrongHandleValid() || native.IsError() || this == Error;
 
 	/// <summary>
 	/// Name of the model, usually being its file path.

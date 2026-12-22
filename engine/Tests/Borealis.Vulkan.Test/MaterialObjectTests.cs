@@ -72,7 +72,7 @@ public class MaterialObjectTests : RenderGpuTest
 		var before = Read( texture, layout, color );
 		var objects = scene.Backend.MaterialObjectStats.Objects;
 
-		foreach ( var material in scene.Backend.MaterialCache.Materials ) scene.Backend.InvalidateMaterial( material );
+		foreach ( var material in scene.Backend.MaterialCache.Materials ) scene.Backend.MaterialCache.Invalidate( material );
 		Assert.IsTrue( scene.Backend.MaterialObjectStats.Objects < objects, "invalidating dropped objects" );
 
 		Device.BeginFrame();

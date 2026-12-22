@@ -1,0 +1,8 @@
+// Hide the human skin included in garments so the bones show through.
+Layer0
+{
+	shader "shaders/standard.shader"
+	F_ALPHA_TEST 1
+	g_flAlphaTestReference "0.5"
+	TextureTranslucency "materials/default/default_black_mask.tga"
+}

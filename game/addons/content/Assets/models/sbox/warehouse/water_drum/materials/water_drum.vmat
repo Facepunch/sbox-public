@@ -15,7 +15,7 @@ Layer0
 
 	//---- Color ----
 	g_flModelTintAmount "1.000"
-	g_vColorTint "[1.000000 1.000000 1.000000 0.000000]"
+	g_vColorTint "[0.862745 0.862745 0.862745 0.000000]"
 	TextureColor "models/sbox/warehouse/water_drum/materials/water_drum_color.png"
 
 	//---- Fade ----
@@ -28,12 +28,11 @@ Layer0
 	TextureMetalness "models/sbox/warehouse/water_drum/materials/water_drum_metal.png"
 
 	//---- Normal ----
-	g_flLightRangeForSelfShadowNormals "0.707"
 	g_flNormalMapScaleFactor "1.000"
 	TextureNormal "models/sbox/warehouse/water_drum/materials/water_drum_normal.png"
 
 	//---- Roughness ----
-	g_flRoughnessScaleFactor "1.000"
+	g_flRoughnessScaleFactor "0.706"
 	TextureRoughness "models/sbox/warehouse/water_drum/materials/water_drum_rough.png"
 
 	//---- Texture Coordinates ----
@@ -42,5 +41,5 @@ Layer0
 	g_vTexCoordScrollSpeed "[0.000 0.000]"
 
 	//---- Transmission ----
-	TextureTransmissiveColor "models/sbox/warehouse/water_drum/materials/water_drum_color.png"
+	TextureTransmissiveColor "[0.172549 0.172549 0.172549 0.000000]"
 }

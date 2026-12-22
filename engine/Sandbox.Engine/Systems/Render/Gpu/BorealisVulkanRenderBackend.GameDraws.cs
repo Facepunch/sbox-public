@@ -287,8 +287,8 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( viewport.X != rect.Left || viewport.Y != rect.Top || viewport.Z != rect.Width || viewport.W != rect.Height ) return "game draw: a viewport of its own";
 		var range = target.MaxZ > target.MinZ ? (target.MinZ, target.MaxZ) : (0f, 1f);
 		if ( DepthRange != range ) return "game draw: a depth range of its own";
-		if ( drawer.ToolsPass != Borealis.ToolsPass.None ) return "game draw: a tools view";
-		if ( drawer.OverlayStencil != Borealis.Gpu.OverlayStencil.None ) return "game draw: overlay stencil";
+		if ( drawer.ToolsPass != 0 ) return "game draw: a tools view";
+		if ( drawer.OverlayStencil != 0 ) return "game draw: overlay stencil";
 		if ( DepthBias != (sink.DepthBias, sink.SlopeScaledDepthBias) ) return "game draw: a depth bias of its own";
 		return CullInstances && CullView is not null ? "game draw: instances culled (-instance-cull)" : null;
 	}
@@ -440,6 +440,8 @@ internal sealed partial class BorealisVulkanRenderBackend
 			Array.Clear( queuedBatches, 0, count );
 			Array.Clear( queuedCpuDriven, 0, count );
 			queuedCount = 0;
+			// The sink's frame context reaches the frame's whole world: holding it past the flush keeps a destroyed scene alive
+			queuedSink = default;
 			UnmarkQueued();
 			flushingGameDraws = false;
 		}
@@ -495,6 +497,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		Array.Clear( queuedBatches, 0, queuedCount );
 		Array.Clear( queuedCpuDriven, 0, queuedCount );
 		queuedCount = 0;
+		queuedSink = default;
 		UnmarkQueued();
 	}
 

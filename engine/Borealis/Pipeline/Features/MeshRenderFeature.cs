@@ -465,6 +465,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 	internal override void Prepare( RenderWorld world, ViewPass pass, TransformBuffer transforms )
 	{
 		using var zone = Zones.MeshPrepare.Start();
+		ForgetInstanceStates( world );
 		preparedWorld = world;
 		var layers = pass.State<RunLists>( this );
 		layers.Clear();
@@ -828,7 +829,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			if ( !shadow && (keep.Flags & KeptFlags.NeedsProbe) != 0 && volumes.Count > 0 )
 			{
 				var probe = ProbeFor( (MeshObject)objects[index], volumes, volumesKey, centers[index], extents[index], pass.View.SubWorlds );
-				probeAttributes = probe >= 0 ? volumes[probe].Attributes : null;
+				probeAttributes = probe >= 0 ? volumes[probe].RequestAttributes() : null;
 			}
 			if ( probeAttributes is not null || probes[index] is not null ) probes[index] = probeAttributes;
 

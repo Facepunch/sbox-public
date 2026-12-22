@@ -51,9 +51,9 @@ public class MeleeWeapon : BaseSandboxWeapon
 	/// </summary>
 	public override void PrimaryAttack()
 	{
-		var forward = AimRay.Forward;
+		var swingRay = GetSwingRay();
 
-		var trace = Scene.Trace.Ray( AimRay with { Forward = forward }, Range )
+		var trace = Scene.Trace.Ray( swingRay, Range )
 							.IgnoreGameObjectHierarchy( AimIgnoreRoot )
 							.WithoutTags( "playercontroller" )
 							.UseHitboxes();
@@ -75,6 +75,33 @@ public class MeleeWeapon : BaseSandboxWeapon
 		ShootBullet( tr, Damage, SwingForce, hitboxTags: true );
 
 		KickView();
+	}
+
+	private Ray GetSwingRay()
+	{
+		var aim = AimRay;
+
+		if ( Holder is not PlayerController { ThirdPerson: true } player || !Scene.Camera.IsValid() )
+			return aim;
+
+		var eye = player.EyeTransform;
+
+		// Pick the aim point from the camera, but measure reach from the eyes.
+		var target = Scene.Trace.Ray( aim, 4096f )
+			.IgnoreGameObjectHierarchy( AimIgnoreRoot )
+			.WithoutTags( "playercontroller" )
+			.UseHitboxes()
+			.Run();
+
+		var direction = aim.Forward;
+		if ( target.Hit && !target.StartedSolid )
+			direction = target.HitPosition - eye.Position;
+
+		// Camera-side obstructions must not turn the swing backwards.
+		if ( Vector3.Dot( direction, eye.Forward ) <= 0f )
+			direction = eye.Forward;
+
+		return new Ray( eye.Position, direction.Normal );
 	}
 
 	/// <summary>Allows melee weapons to relay extra presentation data alongside the hit.</summary>

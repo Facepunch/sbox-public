@@ -18,62 +18,55 @@ public sealed partial class WaterBody
 	internal static bool Refraction { get; set; } = true;
 
 	/// <summary>
-	/// Immutable to the drawing thread: the scene's preparation updates this after joining the previous draw.
-	/// The command list keeps this instance, not the live component or its camera.
+	/// The scene's preparation updates its settings after joining the previous draw. The drawing thread renders the capture
+	/// just before the surface's draw callbacks open their block (<see cref="SceneObject.BeforeCallbacks"/>) and binds it in
+	/// them, one after the other on one thread, each drawing thread with its own result (the editor's tool views draw on the
+	/// main thread while the render thread draws the scene view). The command list keeps this instance, not the live
+	/// component or its camera.
 	/// </summary>
 	sealed class RefractionCapture
 	{
+		readonly record struct Result( ActiveSceneView View, ulong Frame, Texture Texture, Vector4 Viewport, bool SceneFog );
+
 		readonly TagSet exclusions;
 		readonly int viewHash;
-		readonly Action draw;
+		readonly Action render;
 		readonly Vector4[] waves = new Vector4[WaveBands];
+		readonly System.Threading.ThreadLocal<Result> result = new();
 		Vector3 origin;
 		Rotation rotation;
 		float height, steepness, waveTime;
 		bool aboveVisible, belowVisible;
-		int downsample;
 		FogSetup? aboveFog;
 
 		public RefractionCapture( string surfaceTag )
 		{
 			exclusions = new TagSet( [surfaceTag] );
 			viewHash = HashCode.Combine( surfaceTag, nameof( RefractionCapture ) );
-			draw = DrawView;
+			render = Render;
 		}
-
-		public Action Draw => draw;
 
 		public void Update( WaterBody water )
 		{
+			if ( water._renderer.SceneObject is { } surface ) surface.BeforeCallbacks = render;
 			var material = water.ActiveMaterial;
 			aboveVisible = Refraction && MaterialOpacity( material, false ) < 1;
 			belowVisible = Refraction && MaterialOpacity( material, true ) < 1;
 			if ( !aboveVisible && !belowVisible ) return;
 
-			origin = water.SurfaceOrigin;
-			rotation = water.WorldRotation;
-			height = water.CaptureDisplacement;
-			if ( height > 0 )
-			{
-				water.UpdateWaves();
-				water._waves.AsSpan().CopyTo( waves );
-				steepness = water.WaveSteepness;
-				waveTime = water.WaveTime;
-			}
-			downsample = CaptureSizeFactor( RefractionDownsampleFactor );
-			aboveFog = aboveVisible ? water.RefractionFog : null;
+			(origin, rotation, height, steepness, waveTime, aboveFog) = (water.SurfaceOrigin, water.WorldRotation, water.CaptureDisplacement,
+				water.WaveSteepness, water.WaveTime, aboveVisible ? water.RefractionFog : null);
+			water.UpdateWaves();
+			water._waves.AsSpan().CopyTo( waves );
 		}
 
-		void DrawView()
+		void Render()
 		{
-			var attributes = Graphics.Attributes;
-			attributes.Set( "HasRefractionTexture", false );
-			if ( (!aboveVisible && !belowVisible)
-				|| !SceneRenderer.Current.TryGetCurrentView( out var view ) || view.Capture ) return;
-
+			// Once per view a frame, however many stretches the surface draws in; capture views keep it and bind none
+			if ( !SceneRenderer.Current.TryGetCurrentView( out var view ) || view.Capture || Current( view ) ) return;
+			result.Value = new Result( view, Application.FrameCount, null, default, false );
 			var eye = rotation.Inverse * (view.Transform.Position - origin);
-			var surface = height > 0 ? WaterWaveMath.Sample( eye, waves, height, steepness, waveTime, out _ ) : 0;
-			bool below = surface > eye.z;
+			bool below = WaterWaveMath.Sample( eye, waves, height, steepness, waveTime, out _ ) > eye.z;
 			if ( below ? !belowVisible : !aboveVisible ) return;
 
 			FogSetup? fog = below ? default( FogSetup ) : aboveFog;
@@ -106,14 +99,24 @@ public sealed partial class WaterBody
 				setup.ClipPlane = plane;
 			}
 
-			var (width, heightPixels) = RenderTarget.ScaleDownSize( view.Size, downsample );
-			var target = RenderTarget.GetCaptureTemporary( width, heightPixels, ImageFormat.RGBA16161616F, ImageFormat.None, "Water refraction" );
-			if ( !view.Camera.RenderToTexture( target.ColorTarget, null, setup, out var capture ) ) return;
+			var (width, heightPixels) = RenderTarget.ScaleDownSize( view.Size, CaptureSizeFactor( RefractionDownsampleFactor ) );
+			var target = RenderTarget.GetCaptureTemporary( width, heightPixels, ImageFormat.RGBA16161616F, ImageFormat.Default, "Water refraction" );
+			if ( !view.Camera.RenderToTexture( target.ColorTarget, target.DepthTarget, setup, out var capture ) ) return;
+			result.Value = new Result( view, Application.FrameCount, target.ColorTarget, capture.Viewport, fog is null );
+		}
 
-			attributes.Set( "RefractionTexture", target.ColorTarget );
-			attributes.Set( "RefractionViewport", capture.Viewport );
-			attributes.Set( "RefractionHasSceneFog", fog is null );
-			attributes.Set( "HasRefractionTexture", true );
+		bool Current( in ActiveSceneView view ) => result.Value is var r && r.Frame == Application.FrameCount && r.View == view;
+
+		public void Bind()
+		{
+			var attributes = Graphics.Attributes;
+			var r = result.Value;
+			var has = r.Texture is not null && SceneRenderer.Current.TryGetCurrentView( out var view ) && Current( view );
+			attributes.Set( "HasRefractionTexture", has );
+			if ( !has ) return;
+			attributes.Set( "RefractionTexture", r.Texture );
+			attributes.Set( "RefractionViewport", r.Viewport );
+			attributes.Set( "RefractionHasSceneFog", r.SceneFog );
 		}
 	}
 }

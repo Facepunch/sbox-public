@@ -16,7 +16,7 @@ public static partial class EditorUtility
 			return null;
 
 		// In the future we could just init all tools upfront
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EnsureModelDocService() )
 			return null;
 
 		var document = CModelDoc.Create();
@@ -48,7 +48,7 @@ public static partial class EditorUtility
 		if ( string.IsNullOrWhiteSpace( targetAbsolutePath ) )
 			return null;
 
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EnsureModelDocService() )
 			return null;
 
 		var meshes = new List<CModelMesh>();
@@ -136,7 +136,7 @@ public static partial class EditorUtility
 		if ( string.IsNullOrWhiteSpace( targetAbsolutePath ) )
 			return null;
 
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EnsureModelDocService() )
 			return null;
 
 		if ( !meshComponents[0].IsValid() )

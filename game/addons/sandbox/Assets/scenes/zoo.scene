@@ -79,7 +79,7 @@
           "__enabled": true,
           "Flags": 0,
           "__version": 1,
-          "BakedTexture": "scenes/zoo_scene_data/envmap/bake_5ccbbfb4-f6fb-4999-95d1-2e3b5d8eb8a7.vtex",
+          "BakedTexture": null,
           "Bounds": {
             "Mins": "-5120,-5120,-5120",
             "Maxs": "5120,5120,5120"
@@ -4333,61 +4333,6 @@
       "OwnerTransfer": 1,
       "Components": [],
       "Children": []
-    },
-    {
-      "__guid": "f7c4bf40-58c5-40f6-bf6f-0ccab32d9ee2",
-      "__version": 2,
-      "__Prefab": "entities/sents/citizen.prefab",
-      "__PrefabInstancePatch": {
-        "AddedObjects": [],
-        "RemovedObjects": [],
-        "PropertyOverrides": [
-          {
-            "Target": {
-              "Type": "GameObject",
-              "IdValue": "9a36a5d3-e6b7-4330-a985-42b33685617d"
-            },
-            "Property": "Position",
-            "Value": "383.999908,165.558502,3.75641489"
-          },
-          {
-            "Target": {
-              "Type": "GameObject",
-              "IdValue": "9a36a5d3-e6b7-4330-a985-42b33685617d"
-            },
-            "Property": "Rotation",
-            "Value": "-0.5,-0.499999911,-0.5,0.500000119"
-          },
-          {
-            "Target": {
-              "Type": "Component",
-              "IdValue": "efcd44af-79d7-4772-8596-0c3197fb30f6"
-            },
-            "Property": "StartAsleep",
-            "Value": true
-          },
-          {
-            "Target": {
-              "Type": "Component",
-              "IdValue": "41a9cee4-5846-4062-a748-7da07a6fb56b"
-            },
-            "Property": "MaterialGroup",
-            "Value": null
-          },
-          {
-            "Target": {
-              "Type": "Component",
-              "IdValue": "12e74b1e-a0e2-4fc2-b3d2-0810ed197bfa"
-            },
-            "Property": "StartAsleep",
-            "Value": true
-          }
-        ],
-        "MovedObjects": []
-      },
-      "__PrefabIdToInstanceId": {
-        "03ec1580-a502-43d0-87c5-c21300d90167": "ea9b6458-0e5a-44d7-a09d-1327bcc88407"
-      }
     },
     {
       "__guid": "97f5af2c-0a8a-4597-b9ce-dd795318662f",

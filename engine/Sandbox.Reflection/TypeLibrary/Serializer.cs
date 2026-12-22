@@ -105,6 +105,10 @@ public partial class TypeLibrary
 		return BytePack.Deserialize<T>( ref bs );
 	}
 
+	internal object FromBytes( ref ByteStream bs, Type declared ) => BytePack.Deserialize( ref bs, 0, declared );
+
+	internal Type PeekBytesType( ref ByteStream bs ) => BytePack.PeekRuntimeType( ref bs );
+
 	private BytePack.Packer TryCreatePackerFor( Type type )
 	{
 		var t = GetType( type );
@@ -131,7 +135,19 @@ public partial class TypeLibrary
 			}
 			else
 			{
-				var packerType = typeof( TypePacker<> ).MakeGenericType( type );
+				Type packerType;
+
+				try
+				{
+					packerType = typeof( TypePacker<> ).MakeGenericType( type );
+				}
+				catch ( ArgumentException e ) when ( e.InnerException is TypeLoadException )
+				{
+					// The packer's new() constraint failed: abstract, interface or no public parameterless constructor.
+					// Name the type instead of the packer constraint.
+					throw new NotSupportedException( $"Type '{type}' can't be serialized: it needs to be a concrete type with a public parameterless constructor", e );
+				}
+
 				return (BytePack.Packer)Activator.CreateInstance( packerType, new object[] { t } );
 			}
 		}
@@ -271,6 +287,8 @@ file class TypePacker<T> : Packer where T : new()
 	internal override Identifier Header => Identifier.Runtime;
 	internal override int TypeIdentifier => ident;
 
+	internal override bool OnlyWhereDeclared { get; }
+
 	int ident;
 
 	MemberInfo[] members;
@@ -278,6 +296,9 @@ file class TypePacker<T> : Packer where T : new()
 	public TypePacker( TypeDescription ts )
 	{
 		this.ident = ts.Identity;
+
+		// Reading one runs its constructor and setters, so a sender can't pick an engine class unless it opts in
+		OnlyWhereDeclared = !ts.IsValueType && !ts.IsDynamicAssembly && !typeof( T ).IsDefined( typeof( ConstructibleAttribute ), false );
 
 		if ( ts.IsValueType )
 		{
@@ -302,8 +323,8 @@ file class TypePacker<T> : Packer where T : new()
 			members = ts.Members
 				.Where( x => x is PropertyDescription { IsPublic: true, IsStatic: false } )
 				.Where( x => !x.HasAttribute<JsonIgnoreAttribute>() ) // must not have [JsonIgnore]
+				.Where( x => x is PropertyDescription { MemberInfo: PropertyInfo { SetMethod: not null } } p && (p.IsDeclaredInDynamicAssembly || (p.IsSetMethodPublic && !p.IsSetMethodInitOnly)) ) // the setters PropertyDescription.SetValue allows
 				.Select( x => x.MemberInfo as PropertyInfo )
-				.Where( x => x.SetMethod is not null ) // we must have a setter
 				.OrderByDescending( x => x.Name )
 				.ThenBy( x => x.DeclaringType!.Name )
 				.ToArray<MemberInfo>();
@@ -333,7 +354,15 @@ file class TypePacker<T> : Packer where T : new()
 					_ => throw new NotImplementedException()
 				};
 
-				Serialize( ref bs, value );
+				try
+				{
+					Serialize( ref bs, value );
+				}
+				catch ( NotSupportedException e )
+				{
+					// Say which member led to the unsupported type, it's often nested deep inside what was sent
+					throw new NotSupportedException( $"{typeof( T ).Name}.{member.Name}: {e.Message}", e );
+				}
 			}
 		}
 		finally
@@ -348,16 +377,14 @@ file class TypePacker<T> : Packer where T : new()
 
 		foreach ( var member in members )
 		{
-			var value = Deserialize( ref bs, depth + 1 );
-
 			switch ( member )
 			{
 				case PropertyInfo pi:
-					pi.SetValue( t, value );
+					pi.SetValue( t, Deserialize( ref bs, depth + 1, pi.PropertyType ) );
 					continue;
 
 				case FieldInfo fi:
-					fi.SetValue( t, value );
+					fi.SetValue( t, Deserialize( ref bs, depth + 1, fi.FieldType ) );
 					continue;
 
 				default:

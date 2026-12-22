@@ -59,6 +59,19 @@ public class OverlayContextTests
 		AssertNeverRanInMenu();
 	}
 
+	// The menu appends the page to a signed-in sbox.game URL, so a game picks a page, not a path
+	[TestMethod]
+	public void ShowPlayerOnlyPassesAPageName()
+	{
+		Game.Overlay.ShowPlayer( default, "games" );
+		Game.Overlay.ShowPlayer( default, "../../settings" );
+		Game.Overlay.ShowPlayer( default, "games?delete=1" );
+		Game.Overlay.ShowPlayer( default, "a/b" );
+		Game.Overlay.ShowPlayer( default, "%2e%2e" );
+
+		CollectionAssert.AreEqual( new[] { "games", "", "", "", "" }, modals.PlayerPages );
+	}
+
 	/// <summary>
 	/// Existing addons can call the retired review APIs and still read package votes independently.
 	/// </summary>
@@ -292,12 +305,12 @@ sealed class RecordingModalSystem : IModalSystem
 	public void Game( string packageIdent ) { }
 	public void Map( string packageIdent ) { }
 	public void Package( string packageIdent, string page ) { }
-	public void Report( string packageIdent ) { }
 	public void FriendsList( in FriendsListModalOptions options ) { }
 	public void Server( Sandbox.Network.LobbyInformation lobby ) { }
 	public void ServerList( in ServerListConfig config ) { }
 	public void Settings( string page = "" ) { }
-	public void Player( SteamId steamid, string page = "" ) { }
+	public List<string> PlayerPages { get; } = new();
+	public void Player( SteamId steamid, string page = "" ) => PlayerPages.Add( page );
 	public void News( Sandbox.Services.News newsitem ) { }
 	public void PlayerList() { }
 	public void Notice( string title, string message, string icon ) { }

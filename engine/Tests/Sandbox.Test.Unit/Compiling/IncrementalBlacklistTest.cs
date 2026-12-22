@@ -93,33 +93,68 @@ public class IncrementalBlacklistTest
 		AssertBlacklisted( await BuildArchive( group, compiler, ("Shadow.cs", ShadowEdited), ("User.cs", User) ) );
 	}
 
-	const string BuilderShadow = "namespace Shadowed { public class StringBuilder { public StringBuilder Append( string s ) => this; } }";
-
-	const string BuilderUser = """
-		using System.Text;
-
-		namespace Shadowed
+	const string Wrapper = """
+		namespace Lib
 		{
-			public static class BuilderUser
+			[System.AttributeUsage( System.AttributeTargets.Method )]
+			[Sandbox.CodeGenerator( Sandbox.CodeGeneratorFlags.WrapMethod | Sandbox.CodeGeneratorFlags.Static, "Lib.WrapAttribute.OnCall" )]
+			public class WrapAttribute : System.Attribute
 			{
-				public static object Make() => new StringBuilder().Append( "x" );
+				public static int Calls;
+
+				public static void OnCall( Sandbox.WrappedMethod m )
+				{
+					Calls++;
+					m.Resume();
+				}
 			}
 		}
 		""";
 
-	// The unchanged file now binds to the real StringBuilder, so the generator must rewrite it again
+	const string WrapperShadow = "namespace Shadowed { public class WrapAttribute : System.Attribute { } }";
+
+	const string WrapperUser = """
+		using Lib;
+
+		namespace Shadowed
+		{
+			public static class WrapperUser
+			{
+				[Wrap]
+				public static void Run() { }
+			}
+		}
+		""";
+
+	static int WrapperCalls( CompilerOutput output )
+	{
+		var context = new Sandbox.Internal.LoadContext();
+		try
+		{
+			var assembly = context.LoadWithEmbeds( output.AssemblyData );
+			assembly.GetType( "Shadowed.WrapperUser" ).GetMethod( "Run" ).Invoke( null, null );
+			return (int)assembly.GetType( "Lib.WrapAttribute" ).GetField( "Calls" ).GetValue( null );
+		}
+		finally
+		{
+			context.UnloadChildren();
+		}
+	}
+
+	// The unchanged file now binds to the code generator attribute, so the generator must wrap its method this time
 	[TestMethod]
-	public async Task Removing_Shadow_Rewrites_Unchanged_File()
+	public async Task Removing_Shadow_Regenerates_Unchanged_File()
 	{
 		using var group = new CompileGroup( "IncrementalBlacklist" );
 		using var compiler = group.GetOrCreateCompiler( $"incremental_blacklist_{Guid.NewGuid():N}" );
 
-		var first = await BuildArchive( group, compiler, ("Shadow.cs", BuilderShadow), ("BuilderUser.cs", BuilderUser) );
+		var first = await BuildArchive( group, compiler, ("Wrapper.cs", Wrapper), ("Shadow.cs", WrapperShadow), ("WrapperUser.cs", WrapperUser) );
 		Assert.IsTrue( first.Successful, string.Join( "\n", first.Diagnostics ) );
+		Assert.AreEqual( 0, WrapperCalls( first ), "The method using the shadowing attribute was wrapped" );
 
-		var second = await BuildArchive( group, compiler, ("BuilderUser.cs", BuilderUser) );
+		var second = await BuildArchive( group, compiler, ("Wrapper.cs", Wrapper), ("WrapperUser.cs", WrapperUser) );
 		Assert.IsTrue( second.Successful, string.Join( "\n", second.Diagnostics ) );
-		Assert.IsTrue( System.Text.Encoding.UTF8.GetString( second.AssemblyData ).Contains( "SafeStringBuilder" ), "The rebound StringBuilder was not redirected" );
+		Assert.AreEqual( 1, WrapperCalls( second ), "The rebound method was not wrapped" );
 	}
 
 	[TestMethod]

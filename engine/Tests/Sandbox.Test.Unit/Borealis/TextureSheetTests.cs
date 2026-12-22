@@ -1,4 +1,5 @@
 using Borealis.Source2.Materials;
+using Borealis.Content;
 using System.Numerics;
 
 namespace BorealisTests;
@@ -62,10 +63,10 @@ public class TextureSheetTests
 			new SheetSequence { Id = 0, Clamp = false, TotalTime = 2.0f, Frames = [new SheetFrame( 1.0f, [Image( 0.0f, 0.5f )] ), new SheetFrame( 1.0f, [Image( 0.5f, 1.0f )] )] },
 		};
 
-		var from = TextureSheet.From( header );
+		var from = TextureSheetReader.From( header );
 		var direct = new TextureSheet( [new TextureSheet.Sequence( 0, false, false, 2.0f, [Frame( 0.0f, 0.5f ), Frame( 0.5f, 1.0f )] )] );
 		CollectionAssert.AreEqual( direct.CacheRows( 8, out _ ), from.CacheRows( 8, out _ ) );
-		Assert.IsNull( TextureSheet.From( [] ) );
-		Assert.IsNull( TextureSheet.From( null ) );
+		Assert.IsNull( TextureSheetReader.From( [] ) );
+		Assert.IsNull( TextureSheetReader.From( null ) );
 	}
 }

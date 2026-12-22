@@ -1,0 +1,64 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Bandana Hair",
+  "Subtitle": "Use it to cause trouble.",
+  "Category": "Hair",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/bandana_hair/bandana_hair_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/bandana_hair/bandana_hair_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 0.16880342,
+        "c": "0.98824,0.78327,0.54902,1"
+      },
+      {
+        "t": 0.36324787,
+        "c": "0.64706,0.49281,0.41569,1"
+      },
+      {
+        "t": 0.59243697,
+        "c": "0.63922,0.22373,0,1"
+      },
+      {
+        "t": 0.7920168,
+        "c": "0.08415,0.05633,0.14419,1"
+      },
+      {
+        "t": 1,
+        "c": "0,0,0,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.2,
+  "SteamItemDefinitionId": 113780,
+  "Icon": {
+    "Path": "models/clothing/community/bandana_hair/bandana_hair.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "0.15,-0.1200003,-1.880001"
+  },
+  "__references": [],
+  "__version": 0
+}

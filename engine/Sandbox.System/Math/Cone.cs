@@ -47,16 +47,16 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			var length = axis.Length;
 
 			if ( length == 0 )
-				return CenterA + Random.Shared.VectorInSphere( RadiusA );
+				return CenterA + SandboxSystem.Random.VectorInSphere( RadiusA );
 
 			var dir = axis / length;
 			BuildBasis( dir, out var right, out var forward );
 
-			var t = Random.Shared.Float( 0f, 1f );
+			var t = SandboxSystem.Random.Float( 0f, 1f );
 			var r = RadiusA.LerpTo( RadiusB, t );
 
 			var p = Vector3.Lerp( CenterA, CenterB, t );
-			var c = Random.Shared.VectorInCircle( r );
+			var c = SandboxSystem.Random.VectorInCircle( r );
 
 			return p + right * c.x + forward * c.y;
 		}
@@ -74,7 +74,7 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			var length = axis.Length;
 
 			if ( length == 0 )
-				return CenterA + Random.Shared.VectorOnSphere( RadiusA );
+				return CenterA + SandboxSystem.Random.VectorOnSphere( RadiusA );
 
 			var dir = axis / length;
 			BuildBasis( dir, out var right, out var forward );
@@ -83,14 +83,14 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			var caps = RadiusA + RadiusB;
 			var total = side + caps;
 
-			if ( Random.Shared.Float( 0, total ) < side )
+			if ( SandboxSystem.Random.Float( 0, total ) < side )
 			{
-				var t = Random.Shared.Float( 0f, 1f );
+				var t = SandboxSystem.Random.Float( 0f, 1f );
 				var r = RadiusA.LerpTo( RadiusB, t );
 
 				var p = Vector3.Lerp( CenterA, CenterB, t );
 
-				var angle = Random.Shared.Float( 0, MathF.Tau );
+				var angle = SandboxSystem.Random.Float( 0, MathF.Tau );
 				var x = MathF.Cos( angle ) * r;
 				var y = MathF.Sin( angle ) * r;
 
@@ -98,11 +98,11 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			}
 			else
 			{
-				var a = Random.Shared.Float( 0, 1 ) < 0.5f;
+				var a = SandboxSystem.Random.Float( 0, 1 ) < 0.5f;
 				var center = a ? CenterA : CenterB;
 				var r = a ? RadiusA : RadiusB;
 
-				var c = Random.Shared.VectorInCircle( r );
+				var c = SandboxSystem.Random.VectorInCircle( r );
 				return center + right * c.x + forward * c.y;
 			}
 		}

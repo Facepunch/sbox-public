@@ -1,4 +1,4 @@
-﻿global using Sandbox.Diagnostics;
+global using Sandbox.Diagnostics;
 global using System;
 global using System.Collections.Generic;
 global using System.Linq;
@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Sandbox.Test.NetSim" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.Integration" )]
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
+[assembly: InternalsVisibleTo( "Sandbox.Graphics" )]
 [assembly: InternalsVisibleTo( "Sandbox.Mounting" )]
 [assembly: InternalsVisibleTo( "Sandbox.AppSystem" )]
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
@@ -18,3 +19,8 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Benchmark" )]
 
 
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.UI" )]
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.Desktop" )]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.Desktop.Test" )]

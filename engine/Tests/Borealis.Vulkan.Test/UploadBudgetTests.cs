@@ -2,7 +2,7 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using System.IO;
 using System.Threading;
@@ -19,6 +19,32 @@ namespace BorealisVulkanTests;
 public class UploadBudgetTests : GpuTest
 {
 	const long MiB = 1 << 20;
+
+	[TestMethod]
+	public void TexturePoolShrinksQuicklyAndRecoversWithHysteresis()
+	{
+		var pool = new TextureStreamer.AdaptivePool();
+		var tick = System.Diagnostics.Stopwatch.Frequency / 2;
+		long? Update( int step, int resident, int room ) => pool.Update( step * tick, resident * MiB, room * MiB, 256 * MiB, 100 * MiB );
+
+		Assert.IsNull( Update( 2, 512, 500 ), "no throttle on initial load" );
+		Assert.AreEqual( 512 * MiB, Update( 2, 512, -200 ), "wait for the next sample under soft pressure" );
+		Assert.AreEqual( 384 * MiB, Update( 3, 512, -200 ), "shrink at 256 MiB/s" );
+		Assert.AreEqual( 384 * MiB, Update( 4, 384, 90 ), "hold inside the growth margin" );
+		Assert.AreEqual( 416 * MiB, Update( 5, 384, 200 ), "grow at 64 MiB/s" );
+		Assert.AreEqual( 140 * MiB, Update( 5, 384, -500 ), "cover the overshoot immediately between samples" );
+		Assert.AreEqual( 384 * MiB, Update( 5, 384, 30 ), "stop evicting as soon as the pressure clears" );
+	}
+
+	[TestMethod]
+	public void AdaptivePoolAccountsForPendingSwapsAndExplicitLimits()
+	{
+		var (available, video, growth) = TextureStreamer.Admit( -200, 100, 30, 50, 20, 2, 10, 30, -128 );
+		Assert.AreEqual( -108, available, "already shrinking by 20" );
+		Assert.AreEqual( -330, video, "replacements still need full video room" );
+		Assert.IsTrue( growth < 0 );
+		Assert.AreEqual( -250, TextureStreamer.Admit( 100, 10, 0, 0, -250, 0, 0, 0, 500 ).Available );
+	}
 
 	/// <summary>
 	/// A build growing a texture makes a whole new image beside the one it replaces, so video memory is charged the whole

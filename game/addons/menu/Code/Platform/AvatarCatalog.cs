@@ -42,8 +42,9 @@ public static class AvatarCatalog
 
 		foreach ( var clothing in ResourceLibrary.GetAll<Clothing>() )
 		{
-			// Built-in player models live alongside their model assets in Default Content.
+			// Citizen clothes, shop clothing in Default Content, and built-in player models.
 			if ( !clothing.ResourcePath.StartsWith( "models/citizen_clothes/" )
+				&& !clothing.ResourcePath.StartsWith( "models/clothing/" )
 				&& !(clothing.ReplacesBody && clothing.ResourcePath.StartsWith( "models/player/" )) )
 				continue;
 
@@ -98,6 +99,12 @@ public static class AvatarCatalog
 
 	public static int OwnedCount( Clothing clothing ) =>
 		clothing.SteamItemDefinitionId is { } id ? Inventory.Items.Count( x => x.DefinitionId == id ) : 0;
+
+	/// <summary>
+	/// When the newest copy you own came into your inventory. DateTime.MinValue if you own none.
+	/// </summary>
+	public static DateTime LastReceived( Clothing clothing ) =>
+		clothing.SteamItemDefinitionId is { } id ? Inventory.Items.Where( x => x.DefinitionId == id ).Select( x => x.Acquired ?? DateTime.MinValue ).DefaultIfEmpty( DateTime.MinValue ).Max() : DateTime.MinValue;
 
 	public static Inventory.ItemDefinition Definition( Clothing clothing ) =>
 		clothing.SteamItemDefinitionId is { } id ? Inventory.FindDefinition( id ) : null;

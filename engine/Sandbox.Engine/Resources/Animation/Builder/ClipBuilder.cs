@@ -12,15 +12,25 @@ public sealed class ClipBuilder
 	private readonly List<Transform> rootMotion = [];
 	private readonly List<(float Time, string Name)> syncEvents = [];
 	private readonly List<(string Set, string Channel, float[] Values)> floatTracks = [];
+	private readonly List<Clip> secondaryAnimations = [];
 	private int boneCount;
+
+	/// <summary>Add a clip for a secondary rig. Playback matches the rig supplied by the graph.</summary>
+	public ClipBuilder AddSecondaryAnimation( Clip clip )
+	{
+		if ( !Skeleton.IsValid() ) throw new InvalidOperationException( "Set the skeleton before adding secondary animations." );
+		if ( !clip.IsValid() ) throw new ArgumentException( "A valid secondary clip is required.", nameof( clip ) );
+		secondaryAnimations.Add( clip );
+		return this;
+	}
 
 	public Skeleton Skeleton
 	{
 		get;
 		set
 		{
-			if ( FrameCount > 0 && !ReferenceEquals( field, value ) )
-				throw new InvalidOperationException( "The skeleton cannot change after adding frames." );
+			if ( (FrameCount > 0 || secondaryAnimations.Count > 0) && !ReferenceEquals( field, value ) )
+				throw new InvalidOperationException( "The skeleton cannot change after adding frames or secondary animations." );
 			field = value;
 		}
 	}
@@ -188,10 +198,12 @@ public sealed class ClipBuilder
 		return this;
 	}
 
-	public unsafe Clip Create( string name = null )
+	public Clip Create( string name = null ) => Create( name, default );
+
+	internal unsafe Clip Create( string name, KeyValues3 compiledData )
 	{
 		ThreadSafe.AssertIsMainThread();
-		if ( !Skeleton.IsValid() || FrameCount == 0 || (rootMotion.Count > 0 && boneCount != Skeleton.BoneCount) )
+		if ( !Skeleton.IsValid() || (FrameCount == 0 && compiledData.IsNull) || (rootMotion.Count > 0 && boneCount != Skeleton.BoneCount) )
 			throw new InvalidOperationException( "A clip must have a valid skeleton and matching frames." );
 		if ( floatTracks.Any( track => track.Values.Length != FrameCount ) )
 			throw new InvalidOperationException( "Each float channel track must contain one sample per clip frame." );
@@ -201,9 +213,43 @@ public sealed class ClipBuilder
 			throw new InvalidOperationException( "Clip duration must be finite." );
 
 		name = string.IsNullOrWhiteSpace( name ) ? "runtime_clip.anim" : name.Trim();
+		KeyValues3 references = default;
+		if ( !compiledData.IsNull )
+		{
+			if ( FrameCount != 0 || managedEvents.Count != 0 || syncEvents.Count != 0 )
+				throw new InvalidOperationException( "Compressed clips already supply their frames and events." );
+			compiledData.SetMemberString( "m_skeleton", Skeleton.ResourcePath.Replace( ':', '_' ) );
+			references = compiledData.FindMember( "m_secondaryAnimations" );
+			if ( (references.IsNull ? 0 : references.GetArrayLength()) != secondaryAnimations.Count ) return null;
+			// Embedded clips are tables. Rebuild the references instead of changing a table into a string.
+			if ( secondaryAnimations.Count > 0 ) references.SetToEmptyArray();
+		}
+
 		var builder = NativeEngine.AnimationClipBuilder.Create( Skeleton.native );
 		try
 		{
+			foreach ( var secondary in secondaryAnimations )
+			{
+				if ( !secondary.IsValid() )
+				{
+					if ( !compiledData.IsNull ) return null;
+					throw new InvalidOperationException( "The secondary animation is no longer valid." );
+				}
+				var path = secondary.ResourcePath.Replace( ':', '_' );
+				if ( !builder.AddSecondaryAnimation( path, secondary.native ) )
+					throw new InvalidOperationException( "Each secondary animation must target a distinct rig other than the primary skeleton." );
+				if ( !references.IsNull ) references.ArrayAddToTail().SetValueString( path );
+			}
+
+			Clip Publish()
+			{
+				var clip = Clip.FromNative( builder.CreateResource( name.Replace( ':', '_' ), Skeleton.ResourcePath, FrameRate, IsAdditive, DisableInterpolation, compiledData ), name, procedural: true );
+				if ( !compiledData.IsNull ) return clip;
+				return clip ?? throw new InvalidOperationException( $"Failed to create animation clip '{name}'." );
+			}
+
+			if ( !compiledData.IsNull ) return Publish();
+
 			var boneOffset = Skeleton.BoneOffset;
 			var hasFrames = rootMotion.Count > 0;
 			var storedFrames = CollectionsMarshal.AsSpan( transforms );
@@ -247,8 +293,7 @@ public sealed class ClipBuilder
 			foreach ( var marker in syncEvents )
 				builder.AddSyncEvent( marker.Time, marker.Name );
 
-			var clip = Clip.FromNative( builder.CreateResource( name.Replace( ':', '_' ), Skeleton.ResourcePath, FrameRate, IsAdditive, DisableInterpolation ), name, procedural: true );
-			return clip ?? throw new InvalidOperationException( $"Failed to create animation clip '{name}'." );
+			return Publish();
 		}
 		finally
 		{

@@ -39,6 +39,40 @@ public class MapInstanceTests
 		return Sandbox.Tasks.SyncContext.RunBlocking( task.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
 	}
 
+	[TestMethod]
+	public void MapChangesOnlyRefreshRealtimeReflections()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var map = scene.CreateObject().Components.Create<MapInstance>();
+			var baked = scene.CreateObject().Components.Create<EnvmapProbe>();
+			var custom = scene.CreateObject().Components.Create<EnvmapProbe>();
+			custom.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			var realtime = scene.CreateObject().Components.Create<EnvmapProbe>();
+			realtime.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+
+			Assert.IsTrue( Load( map, "maps/error.vpk" ) );
+			Assert.IsFalse( baked.Dirty );
+			Assert.IsFalse( custom.Dirty );
+			Assert.IsTrue( realtime.Dirty );
+
+			realtime.Dirty = false;
+			map.UnloadMap();
+			Assert.IsFalse( baked.Dirty );
+			Assert.IsFalse( custom.Dirty );
+			Assert.IsTrue( realtime.Dirty );
+
+			realtime.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			Assert.IsFalse( realtime.Dirty );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// A map component accepts either Hammer extension, honors a launch override, and falls back to
 	/// its configured map when the override cannot load. Only a loaded world belongs in a snapshot.
@@ -81,6 +115,250 @@ public class MapInstanceTests
 			scene.Destroy();
 			LaunchArguments.Map = previousMap;
 		}
+	}
+
+	/// <summary>
+	/// A scene loaded without the loading flow (like a standalone game's loading scene) ticks while its map's OnLoad
+	/// is still loading the launch map. That tick mustn't swap the launch map for the configured one.
+	/// </summary>
+	[TestMethod]
+	public void TickDuringLoadKeepsLaunchMap()
+	{
+		const string configured = "maps/dev/preview_flat.vmap";
+		const string launch = "maps/error.vpk";
+
+		var previousMap = LaunchArguments.Map;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			LaunchArguments.Map = launch;
+
+			var instance = LoadSceneWithLaunchMap( scene, configured, "___tick_during_load_launch_map.scene" );
+			int loads = 0;
+			instance.OnMapLoaded += () => loads++;
+
+			// The launch map is still loading, and nothing gates the scene's tick
+			Assert.IsFalse( instance.IsLoaded );
+			Assert.IsFalse( scene.IsLoading );
+
+			scene.GameTick( 0.1f );
+
+			Sandbox.Tasks.SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 10 ) ) );
+			scene.GameTick( 0.1f );
+
+			Assert.AreEqual( launch, instance.MapName );
+			Assert.IsTrue( instance.IsLoaded );
+			Assert.AreEqual( "maps/error.vpk", instance.LoadedVpkPath );
+			Assert.AreEqual( 1, loads );
+
+			// Once loaded, changing MapName still reloads
+			instance.MapName = configured;
+			scene.GameTick( 0.1f );
+			WaitUntilLoaded( scene, instance );
+			scene.GameTick( 0.1f );
+
+			Assert.AreEqual( configured, instance.MapName );
+			Assert.IsTrue( instance.IsLoaded );
+			Assert.AreEqual( "maps/dev/preview_flat.vpk", instance.LoadedVpkPath );
+			Assert.AreEqual( 2, loads );
+		}
+		finally
+		{
+			scene.Destroy();
+			LaunchArguments.Map = previousMap;
+		}
+	}
+
+	/// <summary>
+	/// A MapName set while the launch map is still loading is a new request: it replaces the launch map,
+	/// and the launch map finishing (or being cancelled) doesn't overwrite it.
+	/// </summary>
+	[TestMethod]
+	public void MapNameChangedDuringLaunchLoadWins()
+	{
+		const string configured = "maps/missing.vpk";
+		const string launch = "maps/error.vpk";
+		const string replacement = "maps/dev/preview_flat.vmap";
+
+		var previousMap = LaunchArguments.Map;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			LaunchArguments.Map = launch;
+
+			var instance = LoadSceneWithLaunchMap( scene, configured, "___launch_map_replaced_during_load.scene" );
+			int loads = 0;
+			instance.OnMapLoaded += () => loads++;
+
+			Assert.IsFalse( instance.IsLoaded );
+			Assert.IsFalse( scene.IsLoading );
+
+			instance.MapName = replacement;
+			scene.GameTick( 0.1f );
+			WaitUntilLoaded( scene, instance );
+			scene.GameTick( 0.1f );
+
+			Assert.AreEqual( replacement, instance.MapName );
+			Assert.IsTrue( instance.IsLoaded );
+			Assert.AreEqual( "maps/dev/preview_flat.vpk", instance.LoadedVpkPath );
+			Assert.AreEqual( 1, loads );
+		}
+		finally
+		{
+			scene.Destroy();
+			LaunchArguments.Map = previousMap;
+		}
+	}
+
+	/// <summary>
+	/// MapName changed from the configured map to another and back again on successive ticks, before the launch
+	/// map's load settles, is a request for the configured map: only it ends up loaded.
+	/// </summary>
+	[TestMethod]
+	public void MapNameChangedAwayAndBackDuringLaunchLoadLoadsConfigured()
+	{
+		const string configured = "maps/dev/preview_flat.vmap";
+		const string launch = "maps/error.vpk";
+		const string other = "maps/missing.vpk";
+
+		var previousMap = LaunchArguments.Map;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			LaunchArguments.Map = launch;
+
+			var instance = LoadSceneWithLaunchMap( scene, configured, "___launch_map_renamed_and_back.scene" );
+			int loads = 0;
+			instance.OnMapLoaded += () => loads++;
+
+			Assert.IsFalse( instance.IsLoaded );
+			Assert.IsFalse( scene.IsLoading );
+
+			// Both changes before any continuation of the launch load runs
+			instance.MapName = other;
+			scene.GameTick( 0.1f );
+			instance.MapName = configured;
+			scene.GameTick( 0.1f );
+
+			// Settle without ticking: whatever the ticks started is all that loads
+			WaitUntilLoaded( scene, instance );
+
+			Assert.AreEqual( configured, instance.MapName );
+			Assert.IsTrue( instance.IsLoaded );
+			Assert.AreEqual( "maps/dev/preview_flat.vpk", instance.LoadedVpkPath );
+			Assert.AreEqual( 1, loads );
+
+			// Nothing left to load
+			scene.GameTick( 0.1f );
+			Sandbox.Tasks.SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 10 ) ) );
+
+			Assert.AreEqual( configured, instance.MapName );
+			Assert.AreEqual( "maps/dev/preview_flat.vpk", instance.LoadedVpkPath );
+			Assert.AreEqual( 1, loads );
+		}
+		finally
+		{
+			scene.Destroy();
+			LaunchArguments.Map = previousMap;
+		}
+	}
+
+	/// <summary>
+	/// A MapName set while the launch map is loading, with no tick before the launch map fails, is the map
+	/// the scene's load falls back to - nothing else is going to load it.
+	/// </summary>
+	[TestMethod]
+	public void FailedLaunchLoadFallsBackToMapNameSetDuringIt()
+	{
+		const string configured = "maps/error.vpk";
+		const string launch = "maps/missing.vpk";
+		const string replacement = "maps/dev/preview_flat.vmap";
+
+		var previousMap = LaunchArguments.Map;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			LaunchArguments.Map = launch;
+
+			var instance = LoadSceneWithLaunchMap( scene, configured, "___launch_map_failed_after_rename.scene" );
+			int loads = 0;
+			instance.OnMapLoaded += () => loads++;
+
+			Assert.IsFalse( instance.IsLoaded );
+
+			// No tick: only the scene's load can load it
+			instance.MapName = replacement;
+			WaitUntilLoaded( scene, instance );
+
+			Assert.AreEqual( replacement, instance.MapName );
+			Assert.IsTrue( instance.IsLoaded );
+			Assert.AreEqual( "maps/dev/preview_flat.vpk", instance.LoadedVpkPath );
+			Assert.AreEqual( 1, loads );
+		}
+		finally
+		{
+			scene.Destroy();
+			LaunchArguments.Map = previousMap;
+		}
+	}
+
+	/// <summary>
+	/// Load a scene holding a map that prefers the launch map, without the loading screen, the way a standalone
+	/// game's loading scene is. Returns while the map's OnLoad is still loading.
+	/// </summary>
+	static MapInstance LoadSceneWithLaunchMap( Scene scene, string configured, string resourceName )
+	{
+		var sceneFile = new SceneFile
+		{
+			GameObjects =
+			[
+				System.Text.Json.Nodes.JsonNode.Parse( $$"""
+				{
+					"__guid": "7d1c4e2a-5b1f-4c7e-9a51-3f6d2b8e0c41",
+					"__version": 2,
+					"Name": "Map",
+					"Enabled": true,
+					"Components": [
+						{
+							"__type": "Sandbox.MapInstance",
+							"__guid": "7d1c4e2a-5b1f-4c7e-9a51-3f6d2b8e0c42",
+							"__enabled": true,
+							"__version": 1,
+							"MapName": "{{configured}}",
+							"UseMapFromLaunch": true
+						}
+					]
+				}
+				""" ).AsObject()
+			]
+		};
+		sceneFile.RegisterWeakResourceId( resourceName );
+
+		var options = new SceneLoadOptions { ShowLoadingScreen = false };
+		Assert.IsTrue( options.SetScene( sceneFile ) );
+		Assert.IsTrue( scene.Load( options ) );
+
+		var instance = scene.GetComponentInChildren<MapInstance>();
+		Assert.IsNotNull( instance );
+		return instance;
+	}
+
+	static void WaitUntilLoaded( Scene scene, MapInstance instance )
+	{
+		for ( int i = 0; i < 500 && !instance.IsLoaded; i++ )
+		{
+			Sandbox.Tasks.SyncContext.RunBlocking( Task.Delay( 10 ) );
+		}
+
+		Sandbox.Tasks.SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 10 ) ) );
 	}
 
 	/// <summary>
@@ -137,6 +415,36 @@ public class MapInstanceTests
 		scene.Destroy();
 	}
 
+	static void OnLoad( MapInstance instance )
+	{
+		var method = typeof( MapInstance ).GetMethod( "OnLoad", BindingFlags.NonPublic | BindingFlags.Instance, [typeof( LoadingContext )] );
+		var task = (Task)method.Invoke( instance, [new LoadingContext()] );
+
+		Sandbox.Tasks.SyncContext.RunBlocking( Task.WhenAny( task, Task.Delay( TimeSpan.FromSeconds( 5 ) ) ) );
+		Assert.IsTrue( task.IsCompleted, "The map never finished loading" );
+
+		// its own exception, not wrapped
+		task.GetAwaiter().GetResult();
+	}
+
+	/// <summary>
+	/// We can't play without the map - a map that doesn't load fails the scene's load.
+	/// </summary>
+	[TestMethod]
+	public void MissingMapFailsTheLoad()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var instance = scene.CreateObject().Components.Create<MapInstance>();
+		instance.MapName = "maps/does_not_exist.scene";
+
+		var exception = Assert.ThrowsException<Component.SceneLoadException>( () => OnLoad( instance ) );
+		Assert.AreEqual( "Failed to load map: maps/does_not_exist.scene", exception.Message );
+
+		scene.Destroy();
+	}
+
 	/// <summary>
 	/// Touching PhysicsWorld on a destroyed scene (e.g. from an in-flight map load after Stop) used to
 	/// create a new native world that nothing ever deleted.
@@ -152,5 +460,33 @@ public class MapInstanceTests
 		var count = PhysicsWorldInternal.All.Count;
 		Assert.IsNull( scene.PhysicsWorld );
 		Assert.AreEqual( count, PhysicsWorldInternal.All.Count );
+	}
+
+	/// <summary>
+	/// Fit to Scene Bounds on an indirect light volume takes in a loaded map's world.
+	/// </summary>
+	[TestMethod]
+	public void IndirectLightVolumeFitsLoadedMap()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var mapObject = scene.CreateObject();
+			mapObject.WorldPosition = new Vector3( 4096, 0, 0 );
+			var map = mapObject.Components.Create<MapInstance>();
+			Assert.IsTrue( Load( map, "maps/error.vpk" ) );
+			Assert.IsTrue( map.Bounds.Mins.x > 2048, $"{map.Bounds}" );
+
+			var volume = scene.CreateObject().Components.Create<IndirectLightVolume>();
+			volume.ExtendToSceneBounds();
+
+			var fitted = volume.Bounds.Translate( volume.WorldPosition );
+			Assert.IsTrue( fitted.Contains( map.Bounds ), $"{fitted} doesn't contain {map.Bounds}" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 }

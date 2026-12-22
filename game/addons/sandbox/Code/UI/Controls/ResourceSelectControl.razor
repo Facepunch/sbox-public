@@ -7,7 +7,14 @@
 
 
 <root>
-    <ResourcePickerButton Thumb=@ThumbUrl Badge=@(Extension ?? "?") Title=@DisplayTitle Empty=@(Title == null && !UnknownType) Subtitle=@TypeName />
+    @if ( IsWideMode )
+    {
+        <UIResourceGrid Property=@Property />
+    }
+    else
+    {
+        <ResourcePickerButton Thumb=@ThumbUrl Badge=@(Extension ?? "?") Title=@DisplayTitle Empty=@(Title == null && !UnknownType) Subtitle=@TypeName />
+    }
 </root>
 
 @code
@@ -18,6 +25,11 @@
     TypeDescription ResourceType;
     AssetTypeAttribute ResourceAttribute;
     ResourceSelectAttribute SelectAttribute;
+
+    /// <summary>
+    /// Local resource grids fill the row; popup pickers stay beside the label.
+    /// </summary>
+    public override bool IsWideMode => SelectAttribute?.Popup == false;
 
     /// <summary>
     /// The extension being picked, from the asset type or straight from the attribute for types without one (materials).
@@ -113,7 +125,7 @@
         StateHasChanged();
     }
 
-    protected override int BuildHash() => HashCode.Combine( Title, ThumbUrl );
+    protected override int BuildHash() => HashCode.Combine( Property, IsWideMode, Title, ThumbUrl );
 
     public override void Tick()
     {
@@ -135,6 +147,11 @@
     protected override void OnClick(MousePanelEvent e)
     {
         base.OnClick(e);
+
+        if ( IsWideMode )
+        {
+            return;
+        }
 
         var allowPackages = false;
 

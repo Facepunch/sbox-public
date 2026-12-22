@@ -22,21 +22,29 @@ internal sealed class DevToolsOverlayView : Panel
 
 	public override void OnDraw( Painter painter )
 	{
-		var scale = ScaleToScreen;
+		var pos = Vector2.Zero;
 
-		using ( var state = painter.Scope() )
+		// The drawers lay out unscaled and the painter scale covers their text, so text mustn't take ScaleToScreen again
+		var context = painter.RecordingContext;
+		var textScale = context.ScaleToScreen;
+		context.ScaleToScreen = 1;
+
+		try
 		{
-			painter.Scale( scale );
-
-			var pos = Vector2.Zero;
+			using var state = painter.Scope();
+			painter.Scale( ScaleToScreen );
 			_draw( painter, ref pos );
+		}
+		finally
+		{
+			context.ScaleToScreen = textScale;
+		}
 
-			var height = MathF.Max( pos.y, 20f );
-			if ( MathF.Abs( height - _height ) > 0.5f )
-			{
-				_height = height;
-				Style.Height = _height;
-			}
+		var height = MathF.Max( pos.y, 20f );
+		if ( MathF.Abs( height - _height ) > 0.5f )
+		{
+			_height = height;
+			Style.Height = _height;
 		}
 	}
 }

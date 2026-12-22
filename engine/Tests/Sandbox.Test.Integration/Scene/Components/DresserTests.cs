@@ -323,7 +323,10 @@ public class DresserTests
 		Assert.AreSame( dresser, Dresser.GetOrCreate( body ) );
 		Assert.AreEqual( 1, body.GetComponents<Dresser>( true ).Count() );
 		Assert.AreEqual( 0.8f, dresser.EyeColor );
-		Assert.AreEqual( 1f, dresser.ManualHeight );
+#pragma warning disable CS0618
+		Assert.AreEqual( 0.5f, dresser.ManualHeight );
+		Assert.IsFalse( dresser.ApplyHeightScale );
+#pragma warning restore CS0618
 		Assert.AreEqual( 1f, dresser.ManualAge );
 	}
 
@@ -337,6 +340,39 @@ public class DresserTests
 		renderer.AlwaysUpdateOwnAnimation = alwaysUpdate;
 		renderer.Enabled = true;
 		return renderer;
+	}
+
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void MergedBonesRetainThePreviousPose( bool alwaysUpdate )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var body = CreateBody( scene );
+			body.UseAnimGraph = false;
+			body.WorldPosition = Vector3.Forward * 500;
+			var hair = Wear( body, "models/citizen_clothes/hair/hair_shortscruffy/models/hair_shortscruffy_m_human.vmdl", alwaysUpdate );
+			hair.GameObject.SetParent( null, false );
+			hair.WorldPosition = Vector3.Zero;
+
+			scene.GameTick( 0.02 );
+			var previous = hair.BoneWorldTransforms[0];
+			body.WorldPosition += Vector3.Forward * 12;
+			scene.GameTick( 0.02 );
+
+			Assert.AreEqual( !alwaysUpdate, hair.SkipsOwnAnimationUpdate );
+			Assert.AreEqual( previous, hair.PreviousBoneWorldTransforms[0] );
+			var velocity = (hair.BoneWorldTransforms[0].Position - previous.Position) / 0.02f;
+			Assert.IsTrue( velocity.Length > 500 );
+			Assert.IsTrue( velocity.Distance( hair.GetBoneVelocity( 0 ).Linear ) < 0.1f );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 
 	[TestMethod]

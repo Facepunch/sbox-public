@@ -22,16 +22,80 @@ public partial class CodeArchiveTest
 		Assert.AreEqual( a.SyntaxTrees.Count(), b.SyntaxTrees.Count() );
 	}
 
-	static async Task<CompilerOutput> CompileAndTest( CodeArchive a )
+	static async Task<CompilerOutput> CompileAndTest( CodeArchive a, Compiler.Configuration? hostConfiguration = null )
 	{
 		using var group = new CompileGroup( "Test" );
 		var compiler = group.GetOrCreateCompiler( "test" );
+		if ( hostConfiguration is { } configuration ) compiler.SetConfiguration( configuration );
 
 		compiler.UpdateFromArchive( a );
 
 		await group.BuildAsync();
 
 		return compiler.Output;
+	}
+
+	[TestMethod]
+	public async Task DisposingGroupReleasesCompilersAndBuildResults()
+	{
+		var group = new CompileGroup( "Test" );
+		var first = group.GetOrCreateCompiler( "first" );
+		var second = group.GetOrCreateCompiler( "second" );
+		var archive = new CodeArchive { CompilerName = "first", Configuration = new Compiler.Configuration() };
+		archive.References.Add( "Sandbox.Engine" );
+		archive.References.Add( "Sandbox.System" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "public class Example { }", path: "Example.cs" ) );
+		first.UpdateFromArchive( new CodeArchive( archive.Serialize() ) );
+		await group.BuildAsync();
+		Assert.IsTrue( group.BuildResult.Success, group.BuildResult.BuildDiagnosticsString() );
+		Assert.AreEqual( 1, group.BuildResult.Output.Count );
+
+		group.Dispose();
+
+		Assert.IsNull( first.Group );
+		Assert.IsNull( second.Group );
+		Assert.IsNull( group.BuildResult.Output );
+	}
+
+	[TestMethod]
+	public async Task LegacyEngineArchiveResolvesForwardedGraphicsTypes()
+	{
+		var archive = new CodeArchive { CompilerName = "test", Configuration = new Compiler.Configuration() };
+		archive.References.Add( "Sandbox.Engine" );
+		archive.References.Add( "Sandbox.System" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( """
+			public static class GraphicsProbe
+			{
+				public static Sandbox.ImageFormat Format => Sandbox.ImageFormat.RGBA8888;
+				public static Sandbox.BlendMode Blend => Sandbox.BlendMode.Normal;
+			}
+			""", path: "GraphicsProbe.cs" ) );
+
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ) );
+		Assert.IsTrue( output.Successful, string.Join( "\n", output.Diagnostics ) );
+		Assert.IsFalse( archive.References.Contains( "Sandbox.Graphics" ) );
+	}
+
+	[TestMethod]
+	public async Task LegacyToolsArchiveResolvesForwardedDesktopAndProjectTypes()
+	{
+		var archive = new CodeArchive { CompilerName = "test", Configuration = new Compiler.Configuration { Whitelist = false } };
+		archive.References.Add( "Sandbox.Engine" );
+		archive.References.Add( "Sandbox.Tools" );
+		archive.References.Add( "Sandbox.System" );
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( """
+			public static class WindowProbe
+			{
+				public static Sandbox.UI.RootPanel Root( Editor.PanelWindow window ) => window.Root;
+				public static Sandbox.DataModel.ProjectConfig Configuration() => new() { Title = "Example" };
+			}
+			""", path: "WindowProbe.cs" ) );
+
+		// Trust belongs to the editor host, not to the received archive's requested settings.
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ), new Compiler.Configuration { Whitelist = false } );
+		Assert.IsTrue( output.Successful, string.Join( "\n", output.Diagnostics ) );
+		Assert.IsFalse( archive.References.Contains( "Sandbox.Desktop" ) );
+		Assert.IsFalse( archive.References.Contains( "Sandbox.Projects" ) );
 	}
 
 	/// <summary>
@@ -108,16 +172,65 @@ public partial class CodeArchiveTest
 	}
 
 	/// <summary>
+	/// Archiving before parsing preserves the same sources, options and order as an immediate compile.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ArchiveBeforeParsing( bool stripDisabled )
+	{
+		var first = new MemoryFileSystem();
+		first.WriteAllText( "Shared.cs", "class Z {}" );
+		first.WriteAllText( "Private.Server.cs", "class ServerOnly {}" );
+		first.WriteAllText( "Panel.razor", "<div>café &amp; ☀</div>" );
+		var second = new MemoryFileSystem();
+		second.WriteAllText( "Shared.cs", "class A {}" );
+
+		using var group = new CompileGroup( "Archive test" );
+		var settings = new Compiler.Configuration { StripDisabledTextTrivia = stripDisabled };
+		var compiler = group.CreateCompiler( "test", null, settings );
+		compiler.UseAbsoluteSourcePaths = false;
+		compiler.AddSourceLocation( first );
+		compiler.AddSourceLocation( second );
+
+		var eager = compiler.BuildArchive( parseImmediately: true );
+		var deferred = compiler.BuildArchive( parseImmediately: false );
+		var bytes = eager.Serialize();
+		CollectionAssert.AreEqual( bytes, deferred.Serialize() );
+
+		// Lazy parsing uses the source and compiler settings captured by the build.
+		first.WriteAllText( "Shared.cs", "class Changed {}" );
+		deferred.Configuration = new Compiler.Configuration { DefineConstants = "CHANGED" };
+		var expected = eager.SyntaxTrees.Select( tree => (tree.FilePath, tree.GetText().ToString(), tree.Options) ).ToArray();
+		var actual = deferred.SyntaxTrees.Select( tree => (tree.FilePath, tree.GetText().ToString(), tree.Options) ).ToArray();
+		CollectionAssert.AreEqual( expected, actual );
+		deferred.Configuration = settings;
+		CollectionAssert.AreEqual( bytes, deferred.Serialize() );
+
+		var loaded = new CodeArchive( bytes );
+		CollectionAssert.AreEqual( bytes, loaded.Serialize() );
+		var server = loaded.SyntaxTrees.Single( tree => tree.FilePath == "Private.Server.cs" ).GetText().ToString();
+		StringAssert.Contains( server, "#if SERVER" );
+		Assert.AreEqual( !stripDisabled, server.Contains( "ServerOnly" ) );
+
+		// Once exposed, the editable tree list is the source of truth for subsequent serializations.
+		deferred.SyntaxTrees.Clear();
+		Assert.AreEqual( 0, new CodeArchive( deferred.Serialize() ).SyntaxTrees.Count );
+	}
+
+	/// <summary>
 	/// Multiple source roots can contain the same relative filename. Both survive a deterministic round trip.
 	/// </summary>
 	[TestMethod]
-	public void DuplicateSourcePathsRoundTrip()
+	[DataRow( "Shared.cs" )]
+	[DataRow( "shared.cs" )]
+	public void DuplicateSourcePathsRoundTrip( string secondPath )
 	{
 		var archive = new CodeArchive { Configuration = new Compiler.Configuration() };
 		foreach ( var name in new[] { "First", "Second" } )
 		{
 			var path = $"C:/build/{name}/Shared.cs";
-			archive.FileMap[path] = "Shared.cs";
+			archive.FileMap[path] = name == "First" ? "Shared.cs" : secondPath;
 			archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( $"class {name} {{}}", path: path ) );
 			archive.AdditionalFiles.Add( new( "<div/>", $"{name}.razor" ) );
 		}
@@ -129,6 +242,9 @@ public partial class CodeArchiveTest
 		var copy = new CodeArchive( bytes );
 		Assert.AreEqual( 2, copy.SyntaxTrees.Select( tree => tree.FilePath ).Distinct().Count() );
 		CollectionAssert.AreEqual( bytes, copy.Serialize() );
+
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "class Old {}", path: "Old.cs" ) );
+		Assert.IsTrue( archive.MatchesShippedSources( new CompilerOutput( null, bytes ) ) );
 	}
 
 	/// <summary>

@@ -238,4 +238,66 @@ public class DooTest
 			Assert.ThrowsException<Exception>( () => Json.Deserialize<Doo>( "{}" ) );
 		}
 	}
+	/// <summary>
+	/// Movie constants cannot postpone script deserialization until after an untrusted network scope ends.
+	/// </summary>
+	[TestMethod]
+	public void MovieConstantCannotDeferScriptRestriction()
+	{
+		var source = new Sandbox.MovieMaker.Compiled.CompiledConstantBlock<Doo>( (0, 1), System.Text.Json.Nodes.JsonNode.Parse( "{}" ) );
+		var json = Json.Serialize( source );
+		Assert.ThrowsException<Exception>( () =>
+		{
+			Sandbox.MovieMaker.Compiled.CompiledConstantBlock<Doo> loaded;
+			using ( Json.DisableScriptDeserialization() )
+			{
+				loaded = Json.Deserialize<Sandbox.MovieMaker.Compiled.CompiledConstantBlock<Doo>>( json );
+			}
+			loaded.GetValue( 0 );
+		} );
+	}
+
+	/// <summary>
+	/// A script inside a collection is rejected just like a direct script constant.
+	/// </summary>
+	[TestMethod]
+	public void MovieConstantCannotHideNestedScripts()
+	{
+		var source = new Sandbox.MovieMaker.Compiled.CompiledConstantBlock<List<Doo>>( (0, 1), System.Text.Json.Nodes.JsonNode.Parse( "[{}]" ) );
+		var json = Json.Serialize( source );
+		using ( Json.DisableScriptDeserialization() )
+		{
+			Assert.ThrowsException<Exception>( () => Json.Deserialize<Sandbox.MovieMaker.Compiled.CompiledConstantBlock<List<Doo>>>( json ) );
+		}
+	}
+
+	/// <summary>
+	/// Numeric peer animation remains usable after its restricted read completes.
+	/// </summary>
+	[TestMethod]
+	public void MovieConstantAllowsNumericPeerData()
+	{
+		var json = Json.Serialize( new Sandbox.MovieMaker.Compiled.CompiledConstantBlock<float>( (0, 1), 42f ) );
+		Sandbox.MovieMaker.Compiled.CompiledConstantBlock<float> loaded;
+		using ( Json.DisableScriptDeserialization() )
+		{
+			loaded = Json.Deserialize<Sandbox.MovieMaker.Compiled.CompiledConstantBlock<float>>( json );
+		}
+		Assert.AreEqual( 42f, loaded.GetValue( 0 ) );
+	}
+
+	/// <summary>
+	/// Peer movie resources retain playback but cannot relay deferred authoring payloads.
+	/// </summary>
+	[TestMethod]
+	public void PeerMovieDropsAuthoringData()
+	{
+		using ( Json.DisableScriptDeserialization() )
+		{
+			var resource = Json.Deserialize<Sandbox.MovieMaker.EmbeddedMovieResource>( "{\"EditorData\":{\"untrusted\":true}}" );
+			Assert.IsNull( resource.EditorData );
+			Assert.ThrowsException<Exception>( () => new Sandbox.MovieMaker.MovieProject().Deserialize( new System.Text.Json.Nodes.JsonObject() ) );
+		}
+	}
+
 }

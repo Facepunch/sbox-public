@@ -1,0 +1,342 @@
+using Sandbox;
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Editor.Graphs;
+
+/// <summary>
+/// Panel graph surface. The host owns the data, validation and undo. Dragging edits only the
+/// view until release, so cancelling a gesture never requires a compensating document edit.
+/// </summary>
+public partial class GraphCanvas : CanvasPanel
+{
+	private readonly List<NodeItem> nodes = new();
+	private readonly HashSet<NodeItem> selected = new();
+	private readonly HashSet<NodeItem> beforeBox = new();
+	private readonly List<(NodeItem Node, Vector2 Start)> moving = new();
+	private readonly Dictionary<GraphSocket, GraphSocket> connections = new();
+	private bool additive;
+	private bool resizing;
+	private GraphSocket origin;
+	private GraphSocket hovered;
+
+	public IReadOnlyCollection<NodeItem> Selection => selected;
+	public event Action SelectionChanged;
+	/// <summary>Right-clicking a selected node preserves the whole selection.</summary>
+	public event Action<NodeItem> ContextMenuRequested;
+	/// <summary>Right-clicked wire, identified by its destination socket and the pointer position on the canvas.</summary>
+	public event Action<GraphSocket, Vector2> WireMenuRequested;
+	public event Action<IReadOnlyCollection<NodeItem>> NodesMoved;
+	public event Action<GraphSocket, GraphSocket> ConnectRequested;
+	public event Action<GraphSocket> DisconnectRequested;
+	public event Action<GraphSocket, Vector2> CreateRequested;
+	/// <summary>Double-clicked endpoint, including unconnected sockets.</summary>
+	public event Action<GraphSocket> SocketActivated;
+	/// <summary>The drag origin (null for plain hover) and the socket under the pointer.</summary>
+	public event Action<GraphSocket, GraphSocket> HoverConnection;
+
+	/// <summary>A selection, node, connection or bend is still being dragged.</summary>
+	public bool IsEditing => IsBoxSelecting || origin != null || moving.Count > 0 || resizing || wires.IsDragging;
+
+	// Wheel zoom preserves the socket's mouse capture. Starting a separate
+	// middle-button drag would move focus away from the socket and cancel it.
+	protected override bool CanNavigate => origin != null || !IsEditing;
+	protected override bool IsPanButton( string button ) => origin == null && base.IsPanButton( button );
+
+	public GraphCanvas()
+	{
+		Style.FlexGrow = 1;
+		Style.BackgroundColor = Color.FromBytes( 26, 27, 30 );
+		Content.Style.PointerEvents = PointerEvents.None;
+		wires = Content.Parent.AddChild( new WireHandle( this ) );
+		Content.Parent.SetChildIndex( wires, 0 );
+		BoxSelectionEnabled = true;
+		BoxSelectionStarted += shift =>
+		{
+			additive = shift;
+			beforeBox.UnionWith( selected );
+		};
+		BoxSelectionChanged += box =>
+		{
+			foreach ( var node in nodes )
+				if ( node.Selectable ) SetSelected( node, (additive && beforeBox.Contains( node )) || box.Overlaps( node.SelectionBounds ) );
+		};
+		BoxSelectionFinished += cancelled =>
+		{
+			if ( cancelled )
+				foreach ( var node in nodes ) SetSelected( node, beforeBox.Contains( node ) );
+			if ( !selected.SetEquals( beforeBox ) ) SelectionChanged?.Invoke();
+			beforeBox.Clear();
+		};
+	}
+
+	/// <summary>Reserve space for a known graph before adding its nodes and wires.</summary>
+	public void EnsureCapacity( int nodeCount, int connectionCount )
+	{
+		nodes.EnsureCapacity( nodeCount );
+		connections.EnsureCapacity( connectionCount );
+	}
+
+	public T AddNode<T>( T node, Vector2 position ) where T : NodeItem
+	{
+		nodes.Add( node );
+		node.Place( position );
+		if ( !node.Selectable ) node.Mount( this );
+		needsViews = true;
+		return node;
+	}
+
+	/// <summary>Resize on the canvas. Commit once on release, or restore the starting size on Escape.</summary>
+	public Handle AddResizeHandle( NodeItem node, Rect limits, Action<Vector2> commit )
+	{
+		var grip = node.Panel.AddChild( new ResizeGrip( this, node, commit ) { Positioned = false, LockAxisWithShift = false, MovementBounds = limits } );
+		grip.AddClass( "resize-grip" );
+		grip.Add.Icon( "south_east" );
+		return grip;
+	}
+
+	private sealed class ResizeGrip( GraphCanvas graph, NodeItem node, Action<Vector2> commit ) : Handle
+	{
+		protected override bool OnDragStart( MousePanelEvent e )
+		{
+			graph.resizing = true;
+			// Layout rounds to display pixels. Start from the authored size so cancellation is exact at any DPI.
+			Position = node.Panel.Style.Width is { Unit: LengthUnit.Pixels } w && node.Panel.Style.Height is { Unit: LengthUnit.Pixels } h
+				? new Vector2( w.Value, h.Value ) : node.Bounds.Size;
+			SnapIncrement = new Vector2( graph.SnapNodes ? GridSpacing : 1 );
+			graph.Select( node );
+			return true;
+		}
+
+		protected override void OnDragMove( Vector2 delta )
+		{
+			Position = DragOrigin + delta;
+			node.Panel.ResizeTo( Position );
+		}
+
+		protected override void OnDragFinish( bool cancelled )
+		{
+			graph.resizing = false;
+			if ( cancelled ) node.Panel.ResizeTo( DragOrigin );
+			else if ( Position != DragOrigin ) commit( Position );
+		}
+	}
+
+	/// <summary>Inputs have a single source. Pass null to disconnect one without disturbing its siblings.</summary>
+	public void SetConnection( GraphSocket input, GraphSocket output )
+	{
+		wires.Clear();
+		if ( output == null ) connections.Remove( input );
+		else connections[input] = output;
+	}
+
+	/// <summary>Inputs wired to this output on the current canvas.</summary>
+	public IEnumerable<GraphSocket> ConnectedInputs( GraphSocket output ) =>
+		connections.Where( pair => pair.Value == output ).Select( pair => pair.Key );
+
+	/// <summary>Remove a selection and every wire touching it in one pass over each collection.</summary>
+	public void RemoveNodes( Predicate<NodeItem> remove )
+	{
+		wires.Clear();
+		if ( origin != null && remove( origin.Node ) ) origin.Panel?.FinishDrag( true );
+		if ( hovered != null && remove( hovered.Node ) ) hovered = null;
+		foreach ( var (input, output) in connections )
+			if ( remove( input.Node ) || remove( output.Node ) ) connections.Remove( input );
+
+		nodes.RemoveAll( node =>
+		{
+			if ( !remove( node ) ) return false;
+			node.Panel?.FinishDrag( true );
+			selected.Remove( node );
+			beforeBox.Remove( node );
+			node.Unmount();
+			return true;
+		} );
+		needsViews = true;
+	}
+
+	public void ClearGraph()
+	{
+		wires.Clear();
+		FinishBoxSelection( true );
+		origin?.Panel?.FinishDrag( true );
+		foreach ( var node in nodes ) node.Panel?.FinishDrag( true );
+		hovered = null;
+		connections.Clear();
+		nodes.Clear();
+		selected.Clear();
+		Content.DeleteChildren( true );
+	}
+
+	/// <summary>Check command availability without allocating a selection enumerator.</summary>
+	public bool AnySelected( Predicate<NodeItem> match )
+	{
+		foreach ( var node in selected )
+			if ( match( node ) ) return true;
+		return false;
+	}
+
+	/// <summary>Restore a selection after a rebuild with one inspector update.</summary>
+	public void SetSelection( IEnumerable<NodeItem> selection )
+	{
+		ClearSelection();
+		foreach ( var node in selection ) SetSelected( node, true );
+		SelectionChanged?.Invoke();
+	}
+
+	private void ClearSelection()
+	{
+		foreach ( var previous in selected ) previous.Panel?.SetClass( "selected", false );
+		selected.Clear();
+	}
+
+	public void Select( NodeItem node, bool extend = false )
+	{
+		if ( !extend )
+		{
+			if ( selected.Count == 1 && selected.Contains( node ) ) return;
+			ClearSelection();
+		}
+		if ( node != null ) SetSelected( node, !selected.Contains( node ) );
+		SelectionChanged?.Invoke();
+	}
+
+	private void SetSelected( NodeItem node, bool value )
+	{
+		if ( value ? selected.Add( node ) : selected.Remove( node ) ) node.Panel?.SetClass( "selected", value );
+	}
+
+	internal bool StartMove( NodeItem node, Handle handle, MousePanelEvent e )
+	{
+		if ( !node.Selectable ) return false;
+		if ( e.HasCtrl || e.HasShift || !selected.Contains( node ) ) Select( node, e.HasCtrl || e.HasShift );
+		if ( !selected.Contains( node ) ) return false;
+		// Snap only the grabbed handle. Its delta preserves the spacing of the whole selection.
+		handle.Position = node.Position;
+		handle.SnapIncrement = SnapNodes ? new Vector2( GridSpacing ) : Vector2.Zero;
+		foreach ( var item in selected ) moving.Add( (item, item.Position) );
+		return true;
+	}
+
+	internal void MoveSelection( Vector2 delta )
+	{
+		foreach ( var (node, start) in moving ) node.Place( start + delta );
+	}
+
+	internal void EndMove( bool cancelled )
+	{
+		if ( cancelled ) MoveSelection( Vector2.Zero );
+		var changed = moving.Count > 0 && moving[0].Start != moving[0].Node.Position;
+		moving.Clear();
+		if ( changed ) NodesMoved?.Invoke( selected );
+		needsViews = true;
+	}
+
+	internal void ActivateSocket( GraphSocket socket ) => SocketActivated?.Invoke( socket );
+	internal void BeginWire( GraphSocket socket ) => origin = socket;
+	internal void Disconnect( GraphSocket socket ) => DisconnectRequested?.Invoke( socket );
+
+	internal void Hover( GraphSocket socket, bool over )
+	{
+		if ( over ) hovered = socket;
+		else if ( hovered == socket ) hovered = null;
+		HoverConnection?.Invoke( origin, hovered );
+	}
+
+	internal void EndWire( bool cancelled )
+	{
+		var start = origin;
+		origin = null;
+		needsViews = true;
+		HoverConnection?.Invoke( null, null );
+		if ( cancelled || start == null ) return;
+		if ( hovered == null ) CreateRequested?.Invoke( start, ScreenToCanvas( MousePosition ) );
+		else if ( hovered.IsOutput != start.IsOutput )
+			ConnectRequested?.Invoke( start.IsOutput ? start : hovered, start.IsOutput ? hovered : start );
+	}
+
+	// A drag owns its selection until release. Shortcuts must not replace it mid-move.
+	public override void OnButtonTyped( ButtonEvent e )
+	{
+		if ( IsEditing && e.Button != "escape" ) e.StopPropagation = true;
+		else if ( wires.IsDragging ) wires.OnButtonTyped( e );
+		else base.OnButtonTyped( e );
+	}
+
+	protected override void OnRightClick( MousePanelEvent e )
+	{
+		if ( IsEditing ) { e.StopPropagation(); return; }
+		if ( ContextMenuRequested != null && (e.Target.AncestorsAndSelf.OfType<NodePanel>().FirstOrDefault()?.Item ?? PickOverview()) is { } node )
+		{
+			if ( !node.Selectable ) { e.StopPropagation(); return; }
+			if ( !selected.Contains( node ) ) Select( node );
+			ContextMenuRequested( node );
+		}
+		else if ( WireMenuRequested != null && PickWire() is { } input )
+			WireMenuRequested( input, ScreenToCanvas( MousePosition ) );
+		else CreateRequested?.Invoke( null, ScreenToCanvas( MousePosition ) );
+		e.StopPropagation();
+	}
+
+	private const float MaxCurveOffset = 180;
+
+	public override void OnDraw( Painter painter )
+	{
+		base.OnDraw( painter );
+		using var scope = painter.Scope();
+		painter.Clip( Viewport );
+		var zero = CanvasToScreen( Vector2.Zero );
+		var step = Math.Max( 1, CanvasToScreen( new Vector2( GridSpacing ) ).x - zero.x );
+		while ( step < 12 ) step *= 4;
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.035f ), 1 );
+		for ( float x = zero.x % step; x < Viewport.Width; x += step ) painter.Line( new( x, 0 ), new( x, Viewport.Height ) );
+		for ( float y = zero.y % step; y < Viewport.Height; y += step ) painter.Line( new( 0, y ), new( Viewport.Width, y ) );
+		if ( IsOverview ) DrawOverview( painter, backdrops: true );
+		// Painter clips after flattening curves. Reject whole wires in graph space first.
+		// Include the stroke and the furthest possible horizontal control points.
+		var clip = Viewport.Grow( 3 * ScaleToScreen );
+		if ( !GridWires ) clip = clip.Grow( MaxCurveOffset, 0 );
+		var visible = Rect.FromPoints( ScreenToCanvas( clip.TopLeft ), ScreenToCanvas( clip.BottomRight ) );
+		foreach ( var (input, output) in connections )
+		{
+			if ( input == origin ) continue;
+			var start = output.Center;
+			var end = input.Center;
+			// Returning grid wires can reach the viewport via a user-placed bend.
+			var returning = GridWires && end.x - start.x < Clearance * 2;
+			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
+			var trace = origin == null && (hovered == input || hovered == output);
+			var stroke = Stroke.Solid( trace ? output.Tint.LerpTo( Color.White, 0.65f ) : output.Tint, (trace ? 3 : 2) * ScaleToScreen );
+			if ( returning || (GridWires && start.y != end.y) )
+				DrawGridWire( painter, input, output, start, end, stroke );
+			else DrawWire( painter, CanvasToScreen( start ), CanvasToScreen( end ), stroke );
+		}
+		if ( IsOverview ) DrawOverview( painter, backdrops: false );
+		if ( origin == null ) return;
+		var anchor = CanvasToScreen( origin.Center );
+		DrawWire( painter, origin.IsOutput ? anchor : MousePosition, origin.IsOutput ? MousePosition : anchor, Stroke.Solid( origin.Tint, 2 * ScaleToScreen ) );
+	}
+
+	protected virtual void DrawWire( Painter painter, Vector2 a, Vector2 b, Stroke stroke )
+	{
+		painter.Stroke = stroke;
+		if ( a.y == b.y && a.x <= b.x )
+		{
+			painter.Line( a, b );
+			return;
+		}
+		if ( GridWires )
+		{
+			var x = (a.x + b.x) * 0.5f;
+			painter.Line( a, new( x, a.y ) );
+			painter.Line( new( x, a.y ), new( x, b.y ) );
+			painter.Line( new( x, b.y ), b );
+			return;
+		}
+		var offset = CurveOffset( a, b );
+		painter.Bezier( a, a + offset, b - offset, b );
+	}
+}

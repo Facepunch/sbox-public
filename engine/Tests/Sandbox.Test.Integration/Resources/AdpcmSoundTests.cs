@@ -120,12 +120,33 @@ public class AdpcmSoundTests
 		return sound;
 	}
 
-	// The headless host never finishes loading a compiled sound's samples, so these look at whether the mixer takes the header
+	// Header validation runs before the first sound system update.
 	static bool MixerAccepts( CSfxTable sound )
 	{
 		Assert.IsTrue( sound.IsValidForPlayback() );
 		using var sampler = new AudioSampler( sound.CreateMixer() );
 		return sampler.ShouldContinueMixing;
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void PreloadRequiresCompleteStream( bool truncated )
+	{
+		var file = Compile( 1, WaveHeader( 1, 500 ) );
+		var sound = Load( truncated ? file[..^1] : file );
+		Assert.IsTrue( sound.IsValidForPlayback() );
+		using var sampler = new AudioSampler( sound.CreateMixer() );
+		var timer = Stopwatch.StartNew();
+		while ( !sampler.IsReadyToMix && sampler.ShouldContinueMixing )
+		{
+			Assert.IsTrue( timer.Elapsed < TimeSpan.FromSeconds( 5 ), "Sound preload did not finish" );
+			g_pSoundSystem.Update( false );
+			Thread.Sleep( 1 );
+		}
+
+		Assert.AreEqual( !truncated, sampler.IsReadyToMix );
+		Assert.AreEqual( !truncated, sampler.ShouldContinueMixing );
 	}
 
 	[TestMethod]

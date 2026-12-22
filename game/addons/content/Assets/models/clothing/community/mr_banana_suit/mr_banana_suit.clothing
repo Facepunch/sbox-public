@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Mr. Banana Suit",
+  "Subtitle": null,
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": "suit costume banana",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/mr_banana_suit/mr_banana_suit_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/mr_banana_suit/mr_banana_suit_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Skin, HeadTop, HeadBottom, Chest, Ears, Waist",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 784525,
+  "Icon": {
+    "Path": "models/clothing/community/mr_banana_suit/mr_banana_suit.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-72.0800247,4.08999252,-15.0100079"
+  },
+  "__references": [],
+  "__version": 0
+}

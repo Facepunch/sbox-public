@@ -23,6 +23,17 @@ internal abstract partial class PhysicsWorldInternal : IValid
 
 	public abstract bool IsValid { get; }
 
+	// Bone physics builds and steps its own world on the animation worker that owns it
+	internal bool AnyThread { get; init; }
+
+	// Hitboxes move their bodies from worker traces, which is only safe while nothing steps the world
+	internal bool QueryOnly { get; init; }
+
+	internal void AssertThread( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		if ( !AnyThread ) ThreadSafe.AssertIsMainThread( member );
+	}
+
 	/// <summary>
 	/// Create a new physics body in this world.
 	/// </summary>
@@ -51,7 +62,24 @@ internal abstract partial class PhysicsWorldInternal : IValid
 	/// <summary>
 	/// Set or retrieve the collision rules for this <see cref="PhysicsWorld"/>.
 	/// </summary>
-	public CollisionRules CollisionRules { get; set; }
+	public CollisionRules CollisionRules
+	{
+		get => _collisionRules;
+		set
+		{
+			_collisionRules = value;
+			OnCollisionRulesChanged();
+		}
+	}
+
+	CollisionRules _collisionRules;
+
+	internal virtual void OnCollisionRulesChanged() { }
+
+	/// <summary>
+	/// Rule tag bits that this world's shapes are masked with. Rule-driven traces build their masks from these.
+	/// </summary>
+	internal virtual CollisionTagBits RuleTagBits => CollisionRules?.RuntimeTagBits;
 
 	internal bool IsTransient { get; set; }
 
@@ -174,6 +202,7 @@ internal abstract partial class PhysicsWorldInternal : IValid
 	{
 		var newTrace = Trace;
 		newTrace.request = trace.request;
+		newTrace = newTrace.RetargetRuleMasks( trace.targetWorld?.RuleTagBits );
 		newTrace.targetBody = trace.targetBody;
 		newTrace.filterCallback = trace.filterCallback;
 		return newTrace.Run();
@@ -186,6 +215,7 @@ internal abstract partial class PhysicsWorldInternal : IValid
 	{
 		var newTrace = Trace;
 		newTrace.request = trace.request;
+		newTrace = newTrace.RetargetRuleMasks( trace.targetWorld?.RuleTagBits );
 		newTrace.targetBody = trace.targetBody;
 		newTrace.filterCallback = trace.filterCallback;
 		return newTrace.RunAll();

@@ -1,0 +1,31 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/fur.shader"
+
+	AO "models/clothing/seasonal/2025/reindeer/reindeer_trousers/textures/reindeer_trousers_rough.png"
+	BaseColor "models/clothing/seasonal/2025/reindeer/reindeer_trousers/textures/reindeer_trousers_color.png"
+	FurNoise "models/clothing/shared/textures/fur_noise.png"
+	g_flAOAmount "1.000"
+	g_flMinClipFudge "0.000"
+	g_flNoiseAlbedoMultiply "0.228"
+	g_flNoiseAOAmount "1.000"
+	g_flNoiseTiling "2.169"
+	g_flRimFudge "0.634"
+	g_flRimPower "2.475"
+	g_flWind "0.020"
+	g_flWindFreq "100.000"
+	g_flWindNoise "0.660"
+	g_vRimColour "[0.129412 0.035294 0.015686 1.000000]"
+	Metalness "[0.000000 0.000000 0.000000 1.000000]"
+	Normal "models/clothing/seasonal/2025/reindeer/reindeer_trousers/textures/reindeer_trousers_normal.png"
+	Roughness "models/clothing/seasonal/2025/reindeer/reindeer_trousers/textures/reindeer_trousers_rough.png"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.059"
+	g_flAntiAliasedEdgeStrength "0.492"
+}

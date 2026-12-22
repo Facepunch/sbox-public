@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Python Eject Shells 002",
       "Type": "vsnd",
@@ -13,7 +13,6 @@
       "EditorReferences": null,
       "IsWhitelistDisabled": false,
       "Metadata": {
-        "SingleAssetSource": "weapons/magnum/sounds/python-eject-shells-002.wav"
       }
     }
   },

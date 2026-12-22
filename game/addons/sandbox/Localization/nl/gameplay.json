@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "In de wereld aanmaken",
     "spawner.duplication": "Duplicatie",
     "save.loading": "Opgeslagen spel laden...",
-    "signal.link": "Verbinden",
-    "signal.cancel_link": "Verbinding annuleren",
     "signal.linked": "{source}: {output} verbonden met {target}: {input}",
     "signal.unlinked": "{source}: {output} losgekoppeld van {target}: {input}",
     "server.limit.props": "Maximumaantal objecten per speler",
@@ -52,12 +50,5 @@
     "effects.group.lens_motion": "Lens en beweging",
     "effects.group.detail_texture": "Detail en textuur",
     "effects.group.art_styles": "Kunststijlen",
-    "effects.group.effects": "Effecten",
-    "freecam.title": "Vrije camera",
-    "freecam.timescale": "Tijdschaal",
-    "freecam.smoothing": "Vloeiende camerabeweging",
-    "freecam.depth_of_field": "Scherptediepte",
-    "freecam.blur": "Hoeveelheid vervaging",
-    "freecam.focal_distance": "Scherpstelafstand",
-    "freecam.focal_range": "Scherpstelbereik"
+    "effects.group.effects": "Effecten"
 }

@@ -16,21 +16,83 @@ namespace Facepunch.Steps;
 /// </summary>
 internal class ShaderCorpus( string[] corpus, bool update, bool pullRequest, bool requirePackages = false )
 {
+	internal static bool PackagesRequired => Environment.GetEnvironmentVariable( "SBOX_SHADER_CORPUS_REQUIRED" ) == "1";
+
 	/// <summary>What can change whether a shader compiles: the library, the compiler, Slang and the corpus's own files.</summary>
 	static readonly string[] CompilerPaths =
 	[
 		"game/core/shaders/", "engine/Borealis.Slang/", "engine/Borealis.Backend/ShaderCorpus.cs", "engine/Borealis.Backend/OfflineShaders.cs",
+		"engine/Borealis.ShaderRuntime/", "engine/Borealis.Shaders/", "engine/Borealis.Content/", "engine/Borealis.Backend/PassModules.Export.cs",
 		"engine/Launcher/BorealisLab/Surfaces/", "engine/Tests/ShaderCorpus/", "engine/Tools/SboxBuild/Steps/ShaderCorpus.cs",
 		"src/thirdparty/slang/", "game/bin/win64/slang", "game/bin/linuxsteamrt64/libslang",
 	];
 
-	internal ExitCode Run() => BuildDisplay.Run( "Shader corpus", () =>
+	// The corpus reads sources and writes to its own .source2/borealiscorpus directory.
+	// Finish the PR diff before content seeding can fetch Git history. Wait for both
+	// processes even on failure so nothing is still compiling when the step exits.
+	internal ExitCode RunWithContent( Func<ExitCode> waitForNative = null )
 	{
-		if ( pullRequest && !Changed() ) return ExitCode.Success;
+		var runCorpus = !pullRequest || Changed();
+		var stage = runCorpus ? "Content and shader corpus" : "Content";
+		GitHubActions.Title = GitHubActions.Title is { } title ? $"{title} + {stage}" : stage;
 
+		return BuildDisplay.Run( stage, () =>
+		{
+			var content = new BuildContent( null, false, seed: true );
+			// Only the content worker loads engine DLLs. The corpus uses the managed
+			// compiler and Slang, which are ready before the native linker finishes.
+			ExitCode BuildAssets()
+			{
+				if ( waitForNative is not null && waitForNative() != ExitCode.Success )
+				{
+					GitHubActions.Note( "content skipped (native build failed)" );
+					return ExitCode.Failure;
+				}
+
+				return Timed( "content", content.Run );
+			}
+
+			if ( !runCorpus ) return BuildAssets();
+
+			// Content inventory regenerates record_offsets.slangh when stale. Finish
+			// that write before the corpus can read the same shader include.
+			var game = Path.Combine( Directory.GetCurrentDirectory(), "game" );
+			if ( !Utility.RunProcess( CompilerPath( game ), "-records", game ) )
+				return ExitCode.Failure;
+
+			var build = Task.Run( BuildAssets );
+			var check = Task.Run( () => Timed( "shader corpus", Compile ) );
+			var results = Task.WhenAll( build, check ).GetAwaiter().GetResult();
+			return results.All( result => result == ExitCode.Success ) ? ExitCode.Success : ExitCode.Failure;
+		} );
+
+		static ExitCode Timed( string name, Func<ExitCode> run )
+		{
+			var timer = System.Diagnostics.Stopwatch.StartNew();
+			var result = ExitCode.Failure;
+			try
+			{
+				result = run();
+				return result;
+			}
+			finally
+			{
+				var status = result == ExitCode.Success ? "" : " failed";
+				GitHubActions.Note( $"{name}{status} {timer.Elapsed.TotalSeconds:F0}s" );
+			}
+		}
+	}
+
+	internal ExitCode Run() => BuildDisplay.Run( "Shader corpus", () =>
+		pullRequest && !Changed() ? ExitCode.Success : Compile() );
+
+	private static string CompilerPath( string game ) => Path.Combine( game, "bin", "managed", OperatingSystem.IsWindows() ? "ShaderCompiler.exe" : "ShaderCompiler" );
+
+	private ExitCode Compile()
+	{
 		var root = Directory.GetCurrentDirectory();
 		var game = Path.Combine( root, "game" );
-		var compiler = Path.Combine( game, "bin", "managed", OperatingSystem.IsWindows() ? "ShaderCompiler.exe" : "ShaderCompiler" );
+		var compiler = CompilerPath( game );
 		if ( !File.Exists( compiler ) )
 		{
 			Log.Error( $"No shader compiler at {compiler}: build managed first" );
@@ -55,7 +117,7 @@ internal class ShaderCorpus( string[] corpus, bool update, bool pullRequest, boo
 		if ( success ) return ExitCode.Success;
 		Log.Error( $"A shader that compiled no longer does, a baseline shader is gone, or the corpus's folders or packages are missing (results in {results}). Fix it, or raise the shader API level with a shim (docs/reference/shader-api.md); if the change is meant, run shader-corpus --update and commit the baseline." );
 		return ExitCode.Failure;
-	} );
+	}
 
 	/// <summary>Whether the pull request changes the shader library or compiler; true when git can't say.</summary>
 	static bool Changed()
@@ -72,12 +134,12 @@ internal class ShaderCorpus( string[] corpus, bool update, bool pullRequest, boo
 		var touched = files.Where( f => CompilerPaths.Any( p => f.StartsWith( p, StringComparison.OrdinalIgnoreCase ) ) ).ToArray();
 		if ( touched.Length == 0 )
 		{
-			Log.Summary( "Skipped: the PR doesn't change the shader library or compiler." );
-			GitHubActions.Note( "skipped (no shader library or compiler changes)" );
+			Log.Summary( "Shader corpus skipped because its inputs are unchanged." );
+			GitHubActions.Note( "shader corpus skipped (inputs unchanged)" );
 			return false;
 		}
 
-		Log.Info( $"The PR changes the shader library or compiler: {string.Join( ", ", touched.Take( 5 ) )}{(touched.Length > 5 ? ", ..." : "")}" );
+		Log.Info( $"Shader corpus inputs changed: {string.Join( ", ", touched.Take( 5 ) )}{(touched.Length > 5 ? ", ..." : "")}" );
 		return true;
 	}
 }

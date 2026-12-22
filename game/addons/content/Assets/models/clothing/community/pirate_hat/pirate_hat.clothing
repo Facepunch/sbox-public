@@ -1,0 +1,43 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Pirate Hat",
+  "Subtitle": "a Tricorn for Pirate suit",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "SubCategory": "Hats",
+  "Parent": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/pirate_hat/pirate_hat_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/pirate_hat/pirate_hat_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 669244,
+  "Icon": {
+    "Path": "models/clothing/community/pirate_hat/pirate_hat.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "13.2,1.399971,2.599995"
+  },
+  "__references": [],
+  "__version": 0
+}
