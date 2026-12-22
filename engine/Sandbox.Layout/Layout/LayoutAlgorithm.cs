@@ -145,7 +145,7 @@ internal static partial class LayoutAlgorithm
 		}
 
 		var childCount = node.LayoutChildCount;
-		if ( childCount == 0 && !(node.Style.Display == Display.Block && node.InlineContent is not null) )
+		if ( childCount == 0 && !(node.Style.IsBlockContainer && node.InlineContent is not null) )
 		{
 			MeasureNodeWithoutChildren(
 				node,
@@ -163,7 +163,7 @@ internal static partial class LayoutAlgorithm
 
 		// If we're not being asked to perform a full layout we can skip the algorithm if we already know the size
 		// Block parents also consume escaping margins and collapse-through state, even when the size is fixed.
-		if ( !performLayout && node.Style.Display != Display.Block && node.InlineContent is null && MeasureNodeWithFixedSize(
+		if ( !performLayout && !node.Style.IsBlockContainer && node.InlineContent is null && MeasureNodeWithFixedSize(
 			node,
 			direction,
 			availableWidth - marginAxisRow,
@@ -202,6 +202,7 @@ internal static partial class LayoutAlgorithm
 				);
 				return MeasureScope.Both;
 			case Display.Block:
+			case Display.InlineBlock:
 				BlockLayout.Compute(
 					node,
 					availableWidth,

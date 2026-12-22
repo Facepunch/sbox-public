@@ -1311,6 +1311,9 @@ namespace Sandbox.UI
 				case "inline":
 					Display = DisplayMode.Inline;
 					return true;
+				case "inline-block":
+					Display = DisplayMode.InlineBlock;
+					return true;
 				default:
 					Log.Warning( $"Unhandled display property: {value}" );
 					return false;

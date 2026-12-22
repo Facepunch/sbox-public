@@ -4,16 +4,16 @@ using Sandbox.Layout;
 namespace Sandbox.UI;
 
 /// <summary>
-/// Shapes and wraps text from several inline panels as one paragraph.
+/// Shapes and wraps text from several inline panels, and inline-block boxes, as one paragraph.
 /// </summary>
 internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 {
 	internal sealed record Run(
-		Label Owner,
+		Panel Owner,
 		string Text,
 		int Start,
 		List<(int Start, int End)> Sources,
-		Topten.RichTextKit.Style Style );
+		Topten.RichTextKit.Style Style ); // null for a box
 
 	private static readonly string[] BoxProperties =
 	[
@@ -25,6 +25,8 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 
 	private readonly Panel _panel;
 	private readonly List<Run> _runs = new();
+	private readonly List<LayoutNode> _boxes = new();
+	private InlineBoxSize[] _finalBoxSizes = [];
 	private List<Panel> _participants = new();
 	private List<Panel> _participantBuffer = new();
 	private int? _contentHash;
@@ -52,7 +54,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 
 	internal static bool CanFormat( Panel panel )
 	{
-		if ( panel.ComputedStyle?.Display != DisplayMode.Block ) return false;
+		if ( panel.ComputedStyle?.Display is not (DisplayMode.Block or DisplayMode.InlineBlock) ) return false;
 		if ( panel.LayoutTree.IsMeasureDefined || !panel.HasChildren ) return false;
 		if ( !SupportsTextStyle( panel.ComputedStyle ) ) return false;
 
@@ -62,7 +64,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 			if ( child?.LayoutTree is null ) continue;
 			if ( child.ComputedStyle?.Display == DisplayMode.None ) continue;
 			if ( !CanParticipate( child, panel.ComputedStyle ) ) return false;
-			hasInline |= child.ComputedStyle?.Display == DisplayMode.Inline;
+			hasInline |= child.ComputedStyle?.Display is DisplayMode.Inline or DisplayMode.InlineBlock;
 		}
 
 		// Razor text alone must keep the old block layout. It needs an explicit inline sibling.
@@ -71,7 +73,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 
 	private static bool SupportsTextStyle( Styles style )
 	{
-		if ( style.TextAlign != TextAlign.Left || style.TextOverflow != TextOverflow.None ) return false;
+		if ( style.TextAlign is TextAlign.Auto or TextAlign.Justify || style.TextOverflow != TextOverflow.None ) return false;
 		if ( style.WhiteSpace is not (WhiteSpace.Normal or WhiteSpace.NoWrap) ) return false;
 		if ( style.TextTransform != TextTransform.None ) return false;
 		if ( style.TextShadow is not null && !style.TextShadow.IsNone && style.TextShadow.Any() ) return false;
@@ -84,6 +86,8 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 	{
 		if ( child.ComputedStyle is not { } style ) return false;
 		if ( style.Display == DisplayMode.None ) return true;
+		// A box paints and lays out its own content, so only its placement matters here
+		if ( style.Display == DisplayMode.InlineBlock ) return style.Position is PositionMode.Static or PositionMode.Relative;
 		if ( !SupportsTextStyle( style ) ) return false;
 
 		// These settings apply to the whole paragraph, so its spans must agree.
@@ -159,7 +163,8 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 
 		foreach ( var panel in _participants )
 		{
-			panel.LayoutTree.JoinInlineContext( this );
+			if ( IsBox( panel ) ) panel.LayoutTree.JoinInlineBox( this );
+			else panel.LayoutTree.JoinInlineContext( this );
 		}
 	}
 
@@ -173,6 +178,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 		hash.Add( style.FontOpticalSizing );
 		hash.Add( HashCode.Combine( style.FontFamily, style.FontSize, style.FontWeight, style.FontStyle,
 			style.FontVariantNumeric, style.FontColor, style.WhiteSpace, style.WordBreak ) );
+		hash.Add( style.TextAlign );
 		hash.Add( HashCode.Combine( style.LetterSpacing, style.WordSpacing, style.LineHeight, style.FontSmooth,
 			style.TextFilter, style.TextDecorationLine, style.TextDecorationColor, style.TextDecorationStyle ) );
 		hash.Add( HashCode.Combine( style.TextDecorationThickness, style.TextDecorationSkipInk,
@@ -181,7 +187,9 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 		foreach ( var panel in _participants )
 		{
 			hash.Add( panel );
-			if ( panel is Label label )
+			var isBox = IsBox( panel );
+			hash.Add( isBox );
+			if ( !isBox && panel is Label label )
 			{
 				hash.Add( label._textBlock?.Text );
 				hash.Add( label._textBlock?.InlineStyleHash );
@@ -194,12 +202,22 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 	private void BuildRuns()
 	{
 		_runs.Clear();
+		_boxes.Clear();
 		// Keep whitespace collapse continuous across label boundaries.
 		bool previousSpace = true;
 		int codepoint = 0;
 
 		foreach ( var panel in _participants )
 		{
+			if ( IsBox( panel ) )
+			{
+				// U+FFFC, the object replacement character, stands in for the box
+				_runs.Add( new Run( panel, "\uFFFC", codepoint++, [(0, 0)], null ) );
+				_boxes.Add( panel.LayoutTree.Node );
+				previousSpace = false;
+				continue;
+			}
+
 			if ( panel is not Label label ) continue;
 
 			var source = label._textBlock.Text ?? "";
@@ -256,8 +274,25 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 			}
 
 			result.Add( child );
-			Collect( child, result, existingOnly );
+			if ( !IsBox( child ) ) Collect( child, result, existingOnly );
 		}
+	}
+
+	private static bool IsBox( Panel panel ) => panel.ComputedStyle?.Display == DisplayMode.InlineBlock;
+
+	public IReadOnlyList<LayoutNode> Boxes
+	{
+		get
+		{
+			EnsureContent();
+			return _boxes;
+		}
+	}
+
+	public void SetBoxSizes( InlineBoxSize[] sizes, bool final )
+	{
+		if ( final ) _finalBoxSizes = sizes;
+		Text.SetInlineBoxes( sizes );
 	}
 
 	private void EnsureContent()
@@ -281,7 +316,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 	internal void Select( Vector2 start, Vector2 end )
 	{
 		EnsureContent();
-		Text.MeasureInline( Text.InlineFinalWidth );
+		RestoreFinalLayout();
 
 		if ( _panel.GlobalMatrix is { } matrix )
 		{
@@ -340,6 +375,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 			- node.LayoutBorder( PhysicalEdge.Left ) - node.LayoutBorder( PhysicalEdge.Right );
 
 		width = MathF.Max( 0, width );
+		Text.SetInlineBoxes( _finalBoxSizes );
 		Text.FinalizeInlineWidth( width );
 		Layout( width );
 	}
@@ -348,11 +384,17 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 	{
 		EnsureContent();
 
-		// A measurement may have changed the text width since FinalizeLayout.
-		Text.MeasureInline( Text.InlineFinalWidth );
+		RestoreFinalLayout();
 		Text.SizeFinalized( Text.InlineFinalWidth, Text.MeasuredSize.y );
 		Text.Draw( painter, _panel.CachedOverrideBlendMode, null,
 			new Rect( Origin, Text.MeasuredSize ), _panel.CachedRenderOpacity );
+	}
+
+	// A measurement may have changed the text width or box sizes since FinalizeLayout.
+	private void RestoreFinalLayout()
+	{
+		Text.SetInlineBoxes( _finalBoxSizes );
+		Text.MeasureInline( Text.InlineFinalWidth );
 	}
 
 	public void Dispose()
@@ -365,6 +407,7 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 		_participants.Clear();
 		_participantBuffer.Clear();
 		_runs.Clear();
+		_boxes.Clear();
 		Text.Dispose();
 	}
 }

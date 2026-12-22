@@ -86,6 +86,7 @@ internal enum Display : byte
 	Block,
 	Grid,
 	Inline,
+	InlineBlock,
 }
 
 internal enum BoxSizing : byte

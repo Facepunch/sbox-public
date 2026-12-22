@@ -1,0 +1,13 @@
+@import "/styles/_gallery-palette.scss";
+CssInlineBlockTests
+{
+    .inline-block-controls { gap: 24px; align-items: center; margin-bottom: 20px; }
+    .inline-block-controls button { padding: 12px 20px; background-color: #3273eb; color: white; border-radius: 6px; cursor: pointer; }
+    .inline-block-stage { width: 100%; min-height: 330px; padding: 40px; background-color: #18212b; border-radius: 10px; align-items: center; justify-content: center; }
+    .paragraph { display: block; font-size: 26px; color: #e6eaf2;
+        span { display: inline; }
+        .glyph { display: inline-block; width: 36px; height: 36px; margin: 0 2px; }
+        .badge { display: inline-block; padding: 2px 10px; font-size: 18px; color: #18212b; background-color: $gallery-lime; border-radius: 6px; }
+        &.nudged .glyph { position: relative; top: 9px; }
+    }
+}

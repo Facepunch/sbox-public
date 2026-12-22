@@ -89,6 +89,7 @@ internal struct LayoutResults
 	public CollapsibleMargin MarginBottomSet;
 	public bool MarginsCanCollapseThrough;
 	public float InlineBaseline;
+	public float InlineLastBaseline;
 
 	// Block/grid layout: where an absolutely positioned child without insets would have been placed.
 	public float StaticPositionX;
@@ -115,6 +116,7 @@ internal struct LayoutResults
 		results.CachedLayout = CachedMeasurement.Empty;
 		results.Direction = Direction.Inherit;
 		results.InlineBaseline = float.NaN;
+		results.InlineLastBaseline = float.NaN;
 		results._width = results._height = results._measuredWidth = results._measuredHeight = Num.Undefined;
 		return results;
 	}
