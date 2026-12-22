@@ -77,8 +77,9 @@ internal sealed unsafe class SlangRequest : IDisposable
 			"-target", "spirv", "-profile", "spirv_1_5",
 			"-fvk-use-entrypoint-name", "-unscoped-enum", "-force-glsl-scalar-layout", "-matrix-layout-column-major",
 			"-enable-effect-annotations", "-validate-uniformity",
-			// Run size passes after Slang's defaults to strip unused resources, especially in depth passes.
-			"-Xspirv-opt", "-Os",
+			// Run size passes after Slang's defaults to strip unused resources, especially in depth passes. Forward single
+			// stores first: -Os otherwise expands a copy of the whole material struct for each field read.
+			"-Xspirv-opt", "--eliminate-local-single-store", "-Xspirv-opt", "-Os",
 			// As vfx: implicit global, ?: deprecation, aliased bindless bindings, implicit conversion, unreachable code; and
 			// undefined identifiers in #if, which vfx's own preprocessor accepts silently
 			"-warnings-disable", "39019,30056,39001,30081,41000,15205",
