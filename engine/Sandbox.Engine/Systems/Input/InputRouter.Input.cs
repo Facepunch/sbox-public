@@ -313,6 +313,9 @@ internal static partial class InputRouter
 		{
 			if ( !down || repeat ) return;
 
+			// Alt+` is the Windows IME on/off hotkey, not a console toggle
+			if ( modifiers.Contains( KeyboardModifiers.Alt ) ) return;
+
 			if ( Engine.IToolsDll.Current?.ConsoleFocus() ?? false )
 				return;
 

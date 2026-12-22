@@ -134,4 +134,54 @@ public class EscapeRoutingTests
 
 		Assert.IsTrue( PressEscape() );
 	}
+
+	/// <summary>
+	/// Editor stand-in that counts the console toggles it is asked to handle.
+	/// </summary>
+	public class ConsoleToolsDll : DispatchProxy
+	{
+		internal int ConsoleToggles;
+
+		protected override object Invoke( MethodInfo method, object[] args )
+		{
+			Assert.AreEqual( nameof( IToolsDll.ConsoleFocus ), method.Name );
+			ConsoleToggles++;
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Alt+` switches a Windows IME on and off. It mustn't open the console as well, while a plain ` still does.
+	/// </summary>
+	[TestMethod]
+	public void AltBackquoteDoesNotToggleConsole()
+	{
+		var previousTools = IToolsDll.Current;
+		var tools = DispatchProxy.Create<IToolsDll, ConsoleToolsDll>();
+		var counter = (ConsoleToolsDll)tools;
+
+		try
+		{
+			InputRouter.OnKey( ButtonCode.KEY_LALT, ButtonCode.KEY_LALT, true, false );
+			IToolsDll.Current = tools;
+			InputRouter.OnKey( ButtonCode.KEY_BACKQUOTE, ButtonCode.KEY_BACKQUOTE, true, false );
+			InputRouter.OnKey( ButtonCode.KEY_BACKQUOTE, ButtonCode.KEY_BACKQUOTE, false, false );
+			IToolsDll.Current = previousTools;
+			InputRouter.OnKey( ButtonCode.KEY_LALT, ButtonCode.KEY_LALT, false, false );
+
+			Assert.AreEqual( 0, counter.ConsoleToggles, "Alt+` is the IME hotkey and must not toggle the console." );
+
+			IToolsDll.Current = tools;
+			InputRouter.OnKey( ButtonCode.KEY_BACKQUOTE, ButtonCode.KEY_BACKQUOTE, true, false );
+			InputRouter.OnKey( ButtonCode.KEY_BACKQUOTE, ButtonCode.KEY_BACKQUOTE, false, false );
+
+			Assert.AreEqual( 1, counter.ConsoleToggles, "A plain ` still toggles the console." );
+		}
+		finally
+		{
+			IToolsDll.Current = previousTools;
+			InputRouter.OnKey( ButtonCode.KEY_BACKQUOTE, ButtonCode.KEY_BACKQUOTE, false, false );
+			InputRouter.OnKey( ButtonCode.KEY_LALT, ButtonCode.KEY_LALT, false, false );
+		}
+	}
 }
