@@ -537,44 +537,37 @@ public sealed class MeshObject : RenderObject
 	}
 
 	/// <summary>
-	/// Per-mesh skinning slots shared by all views this frame.
-	/// </summary>
-	internal int[] SkinSlots = [];
-
-	/// <summary>
 	/// Last main-view LOD, reused by mid-frame <c>Graphics.Render</c> calls.
 	/// </summary>
 	internal int DrawnLod;
-	internal int SkinGeneration = -1;
 
 	/// <summary>
-	/// The LOD nearest <paramref name="preferred"/>, coarser first, whose every mesh has a slot in <see cref="SkinSlots"/>, or -1
+	/// The LOD nearest <paramref name="preferred"/>, coarser first, whose every mesh has a slot in <paramref name="slots"/>, or -1
 	/// for none. Views skin only the LOD they draw (a shadow view its own), and a mesh the vertex cache had no room for has no slot.
-	/// A preferred LOD with nothing to draw (its draws all hidden) is kept, so it still draws nothing. Only meaningful while
-	/// <see cref="SkinGeneration"/> is the frame's.
+	/// A preferred LOD with nothing to draw (its draws all hidden) is kept, so it still draws nothing.
 	/// </summary>
-	internal int PosedLod( int preferred )
+	internal int PosedLod( int preferred, int[] slots )
 	{
 		if ( Mesh.MeshesForLod( preferred ).IsEmpty ) return preferred;
 
 		var count = Mesh.LodCount;
 		for ( int step = 0; step < count; step++ )
 		{
-			if ( preferred + step < count && SkinnedAt( preferred + step ) ) return preferred + step;
-			if ( step > 0 && preferred - step >= 0 && SkinnedAt( preferred - step ) ) return preferred - step;
+			if ( preferred + step < count && SkinnedAt( preferred + step, slots ) ) return preferred + step;
+			if ( step > 0 && preferred - step >= 0 && SkinnedAt( preferred - step, slots ) ) return preferred - step;
 		}
 
 		return -1;
 	}
 
-	bool SkinnedAt( int lod )
+	bool SkinnedAt( int lod, int[] slots )
 	{
 		var meshes = Mesh.MeshesForLod( lod );
 		if ( meshes.IsEmpty ) return false;
 
 		foreach ( var m in meshes )
 		{
-			if ( (uint)m >= (uint)SkinSlots.Length || SkinSlots[m] < 0 ) return false;
+			if ( (uint)m >= (uint)slots.Length || slots[m] < 0 ) return false;
 		}
 
 		return true;
