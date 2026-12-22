@@ -33,6 +33,43 @@ public class PropGibTests
 	}
 
 	[TestMethod]
+	public void BreakPiecesWithoutCollisionTagsStillSpawn()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( Game.TypeLibrary );
+		peers.BecomeHost();
+
+		var piece = Model.Builder.AddMesh( ResourceTests.CompiledModelBoundsTests.Triangle() ).Create();
+		piece.RegisterWeakResourceId( $"tests/piece-{System.Guid.NewGuid():N}.vmdl" );
+
+		var prop = Game.ActiveScene.CreateObject().Components.Create<Prop>();
+		prop.Model = Model.Builder
+			.AddMesh( ResourceTests.CompiledModelBoundsTests.Triangle() )
+			.WithData<ModelBreakPiece[]>( [new() { Model = piece.ResourcePath }] )
+			.Create();
+
+		// The break piece must reach CreateGibs with no collision tags, otherwise this proves nothing
+		var breaklist = prop.Model.GetData<ModelBreakPiece[]>();
+		Assert.IsNotNull( breaklist );
+		Assert.AreEqual( 1, breaklist.Length );
+		Assert.IsNull( breaklist[0].CollisionTags );
+
+		System.Collections.Generic.List<Gib> pieces = null;
+		try
+		{
+			pieces = prop.CreateGibs();
+		}
+		catch ( System.NullReferenceException e )
+		{
+			Assert.Fail( $"CreateGibs threw on a break piece without collision tags: {e}" );
+		}
+
+		Assert.IsNotNull( pieces );
+		Assert.AreEqual( 1, pieces.Count );
+		Assert.IsTrue( pieces[0].GameObject.Tags.Has( "debris" ) );
+	}
+
+	[TestMethod]
 	[DataRow( true, false )]
 	[DataRow( true, true )]
 	[DataRow( false, false )]

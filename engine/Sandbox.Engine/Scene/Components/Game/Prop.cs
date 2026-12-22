@@ -726,7 +726,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 				gib.WorldRotation = WorldRotation;
 				gib.WorldScale = WorldScale;
 
-				foreach ( var tag in breakModel.CollisionTags.Split( ' ', StringSplitOptions.RemoveEmptyEntries ) )
+				// Break pieces don't have to set collision tags
+				foreach ( var tag in breakModel.CollisionTags?.Split( ' ', StringSplitOptions.RemoveEmptyEntries ) ?? [] )
 				{
 					gib.Tags.Add( tag );
 				}
