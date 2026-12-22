@@ -1606,13 +1606,14 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		else deferredProbes.Remove( path, out ahead.File );
 		try
 		{
-			if ( !streamed && ahead.File?.TopMip > 0 )
+			var whole = !streamed || LoadTexturesWhole;
+			if ( whole && ahead.File?.TopMip > 0 )
 			{
 				ReleaseAhead( ahead );
 				ahead = default;
 			}
 
-			ahead.File ??= streamed ? TextureStreamer.ReadMips( Content, path, TextureFile.Tail ) : null;
+			ahead.File ??= whole ? null : TextureStreamer.ReadMips( Content, path, TextureFile.Tail );
 			if ( ahead.File is null || (ahead.File.TopMip > 0 && !TextureStreamer.Streams( ahead.File )) )
 			{
 				ahead.File?.Release();
