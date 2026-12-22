@@ -50,9 +50,8 @@ internal class SerializedArray : SerializedCollection
 			}
 		}
 
-		NotePreChange();
+		OnPropertyPreChange?.Invoke( null );
 
-		ParentProperty.SetValue( newArray );
 		array = newArray;
 
 		PropertyList.RemoveAt( idx );
@@ -60,8 +59,9 @@ internal class SerializedArray : SerializedCollection
 		for ( int i = 0; i < PropertyList.Count; i++ )
 			((SerializedArrayProperty)PropertyList[i]).Index = i;
 
+		ParentProperty.SetValue( newArray );
 		OnEntryRemoved?.Invoke();
-		NoteChanged();
+		OnPropertyChanged?.Invoke( null );
 		return true;
 	}
 
@@ -95,9 +95,8 @@ internal class SerializedArray : SerializedCollection
 		newArray.SetValue( value, index );
 
 		var prop = new SerializedArrayProperty( this, index );
-		NotePreChange( prop );
+		OnPropertyPreChange?.Invoke( prop );
 
-		ParentProperty.SetValue( newArray );
 		array = newArray;
 
 		for ( var i = index; i < PropertyList.Count; ++i )
@@ -109,8 +108,9 @@ internal class SerializedArray : SerializedCollection
 		}
 
 		PropertyList.Insert( index, prop );
+		ParentProperty.SetValue( newArray );
 		OnEntryAdded?.Invoke();
-		NoteChanged( prop );
+		OnPropertyChanged?.Invoke( prop );
 		return true;
 	}
 }
