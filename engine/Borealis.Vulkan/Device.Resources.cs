@@ -101,6 +101,7 @@ internal struct ShaderRecord
 
 	/// <summary>Whether it discards (OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation), where that's looked for (<see cref="Device.LinksDiscardsOptimised"/>).</summary>
 	public bool Discards;
+	public bool SampleRateShading;
 }
 
 internal struct LayoutRecord
@@ -1074,7 +1075,13 @@ public sealed unsafe partial class Device
 		var module = AcquireShaderModule( hash, spirv, name );
 		aftermath?.AddShader( spirv, name );
 
-		var (index, generation) = Shaders.Add( new ShaderRecord { Module = module, Hash = hash, Discards = LinksDiscardsOptimised && Discards( spirv ) } );
+		var (index, generation) = Shaders.Add( new ShaderRecord
+		{
+			Module = module,
+			Hash = hash,
+			Discards = LinksDiscardsOptimised && Discards( spirv ),
+			SampleRateShading = pipelineLibraries && UsesSampleRateShading( spirv )
+		} );
 		var handle = new ShaderHandle( index, generation );
 		if ( pipelineLibraries )
 		{

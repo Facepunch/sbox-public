@@ -790,6 +790,22 @@ public class PipelineLibraryTests : GpuTest
 		Assert.AreEqual( 2, Device.PartCount, "the shader parts went with the last modules" );
 	}
 
+	[TestMethod]
+	public void FragmentManifestKeepsMultisamplingForSampleRateShaders()
+	{
+		var info = Triangle( Shader( "triangle.vs.spv" ), Shader( "triangle.ps.spv" ) );
+		info.Samples = 4;
+		info.AlphaToCoverage = true;
+		var line = PipelinePartManifest.Write( PipelineParts.FragmentShader, info, 1, [], fragmentMultisampling: true );
+		Assert.IsTrue( PipelinePartManifest.Read( line, out var kind, out _, out var replay, out _ ) );
+		Assert.AreEqual( PipelineParts.FragmentShader, kind );
+		Assert.AreEqual( 4, replay.Samples );
+		Assert.IsTrue( replay.AlphaToCoverage );
+		Assert.IsFalse( replay.FragmentWave32 );
+		Device.Destroy( info.VertexShader );
+		Device.Destroy( info.FragmentShader );
+	}
+
 	/// <summary>
 	/// The part manifest: a run records the parts its pipelines linked beside the pipeline cache; the next run makes the
 	/// vertex input and output parts when its device is made and the shader parts as their modules are, so a pipeline asked
