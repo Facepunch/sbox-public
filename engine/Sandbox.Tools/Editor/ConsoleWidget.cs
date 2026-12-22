@@ -669,16 +669,29 @@ internal class ConsoleWidget : Widget
 
 		public void SetEvents( IEnumerable<LogEvent> allEvents )
 		{
-			using var v = SuspendUpdates.For( this );
+			var scroll = VerticalScrollbar.Value;
+			var atBottom = scroll >= VerticalScrollbar.Maximum;
 
-			Clear();
+			UpdatesEnabled = false;
 
-			// Repeats counted first, otherwise it's just laggy shit
-			var events = ConsoleLines.Coalesce( allEvents );
+			try
+			{
+				Clear();
 
-			// Only add as many as we can display
-			foreach ( var ev in events.TakeLast( MaxDisplayedLines ) )
-				AddEvent( ev );
+				// Repeats counted first, otherwise it's just laggy shit
+				var events = ConsoleLines.Coalesce( allEvents );
+
+				// Only add as many as we can display
+				foreach ( var ev in events.TakeLast( MaxDisplayedLines ) )
+					AddEvent( ev );
+
+				if ( !atBottom )
+					VerticalScrollbar.Value = scroll;
+			}
+			finally
+			{
+				UpdatesEnabled = true;
+			}
 		}
 
 		TextCursor LastCursor;
