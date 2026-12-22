@@ -24,6 +24,11 @@ internal static partial class Logging
 		var sink = fileSink;
 		if ( sink is null ) return;
 
+		// Another thread can hold the file or console through a flush or an exception report. Waiting for it with the main
+		// thread's sync context would run its queued work inside whatever logged. Native code logs in the middle of resource
+		// updates, where a queued package mount would start another update, which is fatal.
+		using var noContext = Sandbox.Tasks.SyncContext.Scope( null );
+
 		// A failing exception formatter, console or reporting callback must not prevent event delivery.
 		try { sink.Write( name, message, exception, DateTime.Now ); } catch { }
 		try { GameLog.Write( level, name, message, exception ); } catch { }
