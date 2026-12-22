@@ -1178,7 +1178,14 @@ namespace Microsoft.AspNetCore.Razor.Language
 					TagName = node.StartTag?.Name?.Content ?? node.EndTag?.Name?.Content ?? string.Empty,
 				};
 
-				if ( node.StartTag != null && node.EndTag != null && node.StartTag.IsVoidElement() )
+				if ( element.TagName.Length == 0 )
+				{
+					// A stray '<', '<>' or '</>' has no element to create
+					SyntaxNode tag = node.StartTag != null ? node.StartTag : node.EndTag;
+					element.Diagnostics.Add(
+						ComponentDiagnosticFactory.Create_InvalidHtmlContent( BuildSourceSpanFromNode( tag ), tag?.GetContent() ) );
+				}
+				else if ( node.StartTag != null && node.EndTag != null && node.StartTag.IsVoidElement() )
 				{
 					element.Diagnostics.Add(
 							ComponentDiagnosticFactory.Create_UnexpectedClosingTagForVoidElement(
