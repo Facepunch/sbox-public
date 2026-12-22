@@ -540,6 +540,24 @@ public class HostMigrationTest
 	}
 
 	[TestMethod]
+	public void ListenerDestroyedByAnotherListenerIsNotCalled()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+
+		var a = new GameObject().Components.Create<DestroyOtherListener>();
+		var b = new GameObject().Components.Create<DestroyOtherListener>();
+		a.Other = b;
+		b.Other = a;
+
+		SceneNetworkSystem.Instance.OnLeave( peers.Client );
+
+		Assert.AreEqual( 1, a.Calls + b.Calls, "The destroyed listener shouldn't be called" );
+		Assert.IsTrue( a.IsValid() != b.IsValid(), "Only the listener called first should be left" );
+	}
+
+	[TestMethod]
 	public void ResyncSharesSystemStateButKeepsPerPeerVisibility()
 	{
 		using var scope = new Scene().Push();
@@ -668,6 +686,18 @@ public class HostMigrationTest
 	private class ThrowingListener : Component, Component.INetworkListener
 	{
 		public void OnDisconnected( Connection connection ) => throw new InvalidOperationException( "Test listener failure" );
+	}
+
+	private class DestroyOtherListener : Component, Component.INetworkListener
+	{
+		public DestroyOtherListener Other;
+		public int Calls;
+
+		public void OnDisconnected( Connection connection )
+		{
+			Calls++;
+			Other.Destroy();
+		}
 	}
 
 	private class LocalStateComponent : Component
