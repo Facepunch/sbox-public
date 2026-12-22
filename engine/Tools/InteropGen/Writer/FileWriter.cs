@@ -67,7 +67,7 @@ internal static class FileWriter
 	}
 
 	/// <summary>
-	/// Delete any children of this filename. Children of interop.hammer.h look like interop.hammer.childname.h.
+	/// Delete any children of this filename. Children of interop.engine.h look like interop.engine.childname.h.
 	/// We clear them out incase they're left over from a previous run - since they're quite messy they might be
 	/// and we'll be in the situation of our code #including stuff that only exists on our local computer.
 	/// </summary>

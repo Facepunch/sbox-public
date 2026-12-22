@@ -137,7 +137,7 @@ public sealed class Win64 : NativePlatform
 	public override void Generate( Module module, Options options )
 	{
 		// More at once for big projects. Eight each starved the largest ones, which the rest of the build
-		// tends to wait on: mapdoclib's 170 files held back resourcecompiler.
+		// tends to wait on.
 		// Counted here, after unity batching, so it is the files that actually compile.
 		if ( module.Msvc.MultiProcessor )
 		{
