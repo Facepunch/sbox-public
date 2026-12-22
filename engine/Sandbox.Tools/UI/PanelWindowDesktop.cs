@@ -77,7 +77,7 @@ internal static class PanelWindowDesktop
 			var visited = new HashSet<IntPtr>();
 			for ( var handle = GetTopWindow( IntPtr.Zero ); handle != IntPtr.Zero && visited.Add( handle ); handle = GetWindow( handle, NextWindow ) )
 			{
-				if ( !IsWindowVisible( handle ) || IsIconic( handle ) ) continue;
+				if ( !IsWindowVisible( handle ) || IsIconic( handle ) || IsCloaked( handle ) ) continue;
 				if ( !GetWindowRect( handle, out var bounds ) ) return null;
 				if ( desktopPoint.x < bounds.Left || desktopPoint.x >= bounds.Right || desktopPoint.y < bounds.Top || desktopPoint.y >= bounds.Bottom ) continue;
 
@@ -138,6 +138,18 @@ internal static class PanelWindowDesktop
 
 		return success;
 	}
+
+	/// <summary>
+	/// Windows says it's visible but isn't showing it: it's a suspended app's, or on another virtual desktop.
+	/// </summary>
+	static bool IsCloaked( IntPtr window )
+	{
+		const int Cloaked = 14; // DWMWA_CLOAKED
+		return DwmGetWindowAttribute( window, Cloaked, out var cloaked, sizeof( int ) ) >= 0 && cloaked != 0;
+	}
+
+	[DllImport( "dwmapi.dll" )]
+	static extern int DwmGetWindowAttribute( IntPtr window, int attribute, out int value, int size );
 
 	[DllImport( "user32.dll" )]
 	static extern IntPtr GetTopWindow( IntPtr window );

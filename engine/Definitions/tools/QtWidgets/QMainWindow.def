@@ -43,5 +43,4 @@ native class CManagedMainWindow as Native.CManagedMainWindow : CFramelessMainWin
 
 managed class Editor.Window : Editor.Widget
 {
-	static uint InitFramelessWindow( CFramelessMainWindow window );
 }

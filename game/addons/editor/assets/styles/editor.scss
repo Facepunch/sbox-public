@@ -8,7 +8,7 @@
 $control-height: 24px;
 $control-gap: 4px;
 
-// Fields and buttons round like tabs, as the Qt editor's do (Editor.Theme.ControlRadius).
+// Fields and buttons round like tabs, as the editor's widgets do (Editor.Theme.ControlRadius).
 $control-radius: 4px;
 
 // Editor progress bars supply the fill width as the operation advances.
@@ -104,7 +104,7 @@ $control-radius: 4px;
 	pointer-events: all;
 }
 
-// Inter for text, as the Qt editor uses, and Poppins for headings. A window gives its own titles the same.
+// Inter for text, as the editor's widgets use, and Poppins for headings. A window gives its own titles the same.
 // ControlSheet asks for Poppins throughout.
 .heading, .sectionlabel, .lockup, .controlgroup > .header, .empty .title { font-family: Poppins; }
 ControlSheet { font-family: Inter; }
@@ -242,7 +242,7 @@ PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; co
 	background-color: $selection;
 }
 
-.navitem.active .icon { color: $accent; }
+.navitem.active .icon { color: $on-accent; }
 
 //
 // Micro-labels - the uppercase letterspaced section headers
@@ -859,7 +859,7 @@ EnumControl > .buttongroup
 .toolbar > .button > .icon { font-size: 18px; margin: 0; }
 .toolbar > .button:hover { background-color: $raised-hover; color: $text; }
 .toolbar > .button:active { background-color: $line; }
-.toolbar > .button.active { background-color: rgba( $accent, 0.2 ); color: $accent-hover; }
+.toolbar > .button.active { background-color: $accent; color: $on-accent; }
 .toolbar > .button:focus { border-color: $accent; }
 .toolbar > .button.disabled { opacity: 0.3; }
 .toolbar > .toolbar-separator { width: 1px; height: 20px; background-color: $line; margin: 0 4px; }
@@ -905,6 +905,7 @@ EnumControl > .buttongroup
 .style-light .navitem { color: $l-text-muted; }
 .style-light .navitem:hover { color: $l-text; background-color: $l-raised; }
 .style-light .navitem.active { color: $l-text; background-color: rgba( $accent, 0.14 ); }
+.style-light .navitem.active .icon { color: $accent; }
 .style-light .navitem .external { color: $l-text-faint; }
 
 .style-light .sectionlabel .text { color: $l-text-faint; }

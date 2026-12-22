@@ -215,7 +215,12 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 	{
 	}
 
-	public override Widget CreateShortcutsWidget() => new SelectionToolShortcutsWidget( this );
+	public override Widget CreateShortcutsWidget()
+	{
+		var widget = new SelectionToolShortcutsWidget( this );
+		if ( Tool?.UsesMoveModes ?? false ) _ = new MoveModeShortcuts( widget, Tool );
+		return widget;
+	}
 
 	// Selected elements reference their mesh components. Keep them only as long as the
 	// owning document, and never restore a selection from another scene tab.

@@ -37,21 +37,21 @@ QToolBar QComboBox::drop-down {
 QToolBar QToolButton:checked,
 QToolBar QPushButton:checked,
 QToolBar QComboBox:checked {
-	background: $WidgetBackground;
-	color: $Text;
+	background: $Active;
+	color: $TextSelected;
 }
 
 QToolBar QToolButton:hover,
 QToolBar QPushButton:hover,
 QToolBar QComboBox:hover {
-	background: $WidgetBackground;
+	background: $ButtonBackground;
 	color: $Text;
 }
 
 QToolBar QToolButton:pressed,
 QToolBar QPushButton:pressed,
 QToolBar QComboBox:pressed {
-	background: $WidgetBackground;
+	background: $ControlBackground;
 	color: $Text;
 }
 

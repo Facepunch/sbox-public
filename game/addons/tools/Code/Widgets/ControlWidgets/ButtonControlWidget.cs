@@ -11,8 +11,6 @@ public class ButtonControlWidget : ControlWidget
 	public ButtonControlWidget( SerializedProperty property ) : base( property )
 	{
 		Layout = Layout.Row();
-		Layout.AddSpacingCell( 147f );
-		Layout.Margin = 2f;
 
 		if ( property.TryGetAttribute<ButtonAttribute>( out var attr ) )
 		{

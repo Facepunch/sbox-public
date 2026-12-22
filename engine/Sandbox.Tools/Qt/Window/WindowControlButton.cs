@@ -52,9 +52,9 @@ internal class WindowControlButton : Widget
 	{
 		Paint.ClearPen();
 
-		if ( Paint.HasMouseOver && Enabled )
+		if ( Paint.HoverAmount > 0 )
 		{
-			Paint.SetBrush( HighlightColor );
+			Paint.SetBrush( HighlightColor.WithAlphaMultiplied( Paint.HoverAmount ) );
 			Paint.DrawRect( LocalRect );
 		}
 

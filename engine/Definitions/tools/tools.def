@@ -2,13 +2,6 @@
 managed static class Editor.ManagedTools
 {
 	void InitQt();
-	void StartSplashScreen();
-	void InitStart();
-	void InitFinish();
-	void RunFrame();
-	void Shutdown();
-
-	void NativeHook( string name, void* arg0, void* arg1, void* arg2 );
 
 	void GlobalMousePressed( int button );
 	void GlobalMouseReleased( int button );
@@ -17,22 +10,14 @@ managed static class Editor.ManagedTools
 	bool GlobalShortcutPressed();
 
 	void OnToolCommand( string str );
-	void RunConsoleCommand( string command );
 	void OnQtHeartbeat();
 }
 
 native accessor g_pToolFramework2
 {
 	void SetOverrideCursor( bool hideCursor );
-	void SetWantsFullFrameRate( int frames );
 	void SetStallMonitorMainThreadWindow( QWidget window );
-	inline void SetStallMonitorPanelWindow( IntPtr window )
-	{
-		ToolsStallMonitor_SetMainThreadWindow( Plat_WindowToOsSpecificHandle( (PlatWindow_t)window ) );
-	}
 	void Tools_RunFrame();
-	void Tools_OnIdle( int i );
-	void Tools_UnloadPending();
 
 	inline void Spin()
 	{
@@ -41,25 +26,6 @@ native accessor g_pToolFramework2
 
 		g_pToolFramework2->Spin();
 	}
-
-	inline bool InitEngineTool( string name )
-	{
-		EngineToolID_t nEditorTool = g_pToolFramework2->FindEngineTool( name );
-		if ( nEditorTool == ENGINE_TOOL_INVALID )
-			return false;
-
-		if ( !g_pToolFramework2->GetEngineToolByID( nEditorTool ) )
-			return false;
-
-		return true;
-	}
-}
-
-managed static class Editor.CompileStatus
-{
-	void CompileProgress( string statusText );
-	void StartCompile( int id, string text );
-	void EndCompile( int id );
 }
 
 managed static class Editor.Theme

@@ -16,7 +16,12 @@ public static partial class EditorUtility
 			(FileSystem.Content?.GetRelativePath( absolutePath ) ?? FileSystem.Mounted?.GetRelativePath( absolutePath ))?.TrimStart( '/' );
 	}
 
-	internal static bool EnsureModelDocService() => g_pToolFramework2.InitEngineTool( "modeldoc_service" );
+	static bool modelDocServiceLoaded;
+
+	/// <summary>
+	/// Load what the ModelDoc bindings need, the first time one's used.
+	/// </summary>
+	internal static bool EnsureModelDocService() => modelDocServiceLoaded = modelDocServiceLoaded || IAssetSystem.LoadModelDocService();
 
 	internal static List<string> ReadStrings( CUtlVectorString list )
 	{

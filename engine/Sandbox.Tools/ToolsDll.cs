@@ -12,8 +12,7 @@ namespace Sandbox;
 internal class ToolsDll : IToolsDll
 {
 	static readonly ProfileScope CpuNativeFrame = new( "Editor.NativeFrame" );
-	static readonly ProfileScope CpuIdle = new( "Editor.Idle" );
-	static readonly ProfileScope CpuUnload = new( "Editor.UnloadPending" );
+	static readonly ProfileScope CpuAssetSystem = new( "Editor.AssetSystem" );
 
 	static Logger log = new Logger( "ToolsDll" );
 
@@ -30,10 +29,19 @@ internal class ToolsDll : IToolsDll
 	}
 
 	/// <inheritdoc />
+#if PANEL_WIDGETS
+	// SDL hides the cursor itself
+	public void SetRelativeMouseOverride( bool relative ) { }
+#else
 	public void SetRelativeMouseOverride( bool relative ) => g_pToolFramework2.SetOverrideCursor( relative );
+#endif
 
 	/// <inheritdoc />
+#if PANEL_WIDGETS
+	public bool IsApplicationActive => Borealis.Sdl.SdlApi.GetKeyboardFocus() != 0;
+#else
 	public bool IsApplicationActive => Native.QApp.IsApplicationActive();
+#endif
 
 	async Task<Bitmap> IToolsDll.LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token )
 	{
@@ -53,6 +61,12 @@ internal class ToolsDll : IToolsDll
 			return null;
 		}
 	}
+
+	/// <inheritdoc />
+	public void Startup() => ManagedTools.Startup();
+
+	/// <inheritdoc />
+	public void Shutdown() => ManagedTools.Shutdown();
 
 	/// <summary>
 	/// Initialize editor services and register the tools assembly.
@@ -341,7 +355,6 @@ internal class ToolsDll : IToolsDll
 	public void Tick()
 	{
 		// close progress windows if compile has finished
-		CompileStatus.CloseProgress();
 
 		// Only a game scene's tick starts a frame for Task.Frame(), and none ticks while the editor isn't playing,
 		// so start it here or anything awaiting the next frame in the editor waits until play mode.
@@ -398,6 +411,14 @@ internal class ToolsDll : IToolsDll
 		get
 		{
 			var playWidget = GameMode.PlayWidget;
+
+#if PANEL_WIDGETS
+			// The game is part of its window
+			var host = (playWidget ?? (Widget)EditorMainWindow.Current)?.GetWindow().Host?.Native as WidgetWindow;
+			var handle = host?.Handle ?? IntPtr.Zero;
+			if ( playWidget is null ) return new( handle, RenderSettings.Instance.VSync );
+			return new( handle, RenderSettings.Instance.VSync, playWidget.PixelSize, playWidget.DpiScale );
+#else
 			var window = playWidget is not null ? GameMode.PlayWindow : WindowInput.GetEditorMainWindow();
 
 			// No SDL window wraps the play widget here (Linux, macOS): its size and scale are Qt's to give
@@ -405,6 +426,7 @@ internal class ToolsDll : IToolsDll
 				return new( window, RenderSettings.Instance.VSync, playWidget.Size * playWidget.DpiScale, playWidget.DpiScale );
 
 			return new( window, RenderSettings.Instance.VSync );
+#endif
 		}
 	}
 
@@ -417,9 +439,17 @@ internal class ToolsDll : IToolsDll
 	{
 		using ( Sandbox.Diagnostics.PerformanceStats.Timings.Editor.Scope() )
 		{
-			using ( CpuNativeFrame.Start() ) g_pToolFramework2.Tools_RunFrame();
-			using ( CpuIdle.Start() ) g_pToolFramework2.Tools_OnIdle( 0 );
-			using ( CpuUnload.Start() ) g_pToolFramework2.Tools_UnloadPending();
+			Editor.Application.IsInFrame = true;
+			try
+			{
+				ManagedTools.RunFrame();
+				using ( CpuNativeFrame.Start() ) g_pToolFramework2.Tools_RunFrame();
+				using ( CpuAssetSystem.Start() ) IAssetSystem.RunFrame();
+			}
+			finally
+			{
+				Editor.Application.IsInFrame = false;
+			}
 		}
 	}
 

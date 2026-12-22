@@ -158,23 +158,7 @@ public partial class CloudAssetBrowser : Widget, IBrowser
 			}
 		};
 
-		AssetList.OnPaintOverride = () =>
-		{
-			if ( IsLoading )
-			{
-				Paint.ClearBrush();
-				Paint.SetPen( Theme.TextLight );
-				Paint.DrawText( AssetList.LocalRect, "Searching...", TextFlag.Center );
-			}
-			else if ( !AssetList.Items.Any() )
-			{
-				Paint.ClearBrush();
-				Paint.SetPen( Theme.TextLight );
-				Paint.DrawText( AssetList.LocalRect, "No assets found", TextFlag.Center );
-			}
-
-			return false;
-		};
+		AssetList.GetEmptyNote = () => IsLoading ? "Searching..." : "No assets found";
 
 		CloudLocations = new CloudLocations( this );
 		CloudLocations.ActiveFilters.OnChanged = () =>

@@ -49,12 +49,6 @@ partial class MeshTool
 		foreach ( var component in meshes )
 			component.Mesh.AssignMaterialToFaces( Faces( component ), material );
 	}
-
-	public void CreateMoveModeButtons( Layout row )
-	{
-		var toolbar = new MoveModeToolBar( null, this );
-		row.Add( toolbar );
-	}
 }
 
 file class MeshToolShortcutsWidget( MeshTool tool ) : Widget

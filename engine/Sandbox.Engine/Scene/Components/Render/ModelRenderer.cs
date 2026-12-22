@@ -8,7 +8,7 @@ namespace Sandbox;
 /// </summary>
 [Title( "Model Renderer" )]
 [Category( "Rendering" )]
-[Icon( "free_breakfast" )]
+[Icon( "deployed_code" )]
 [Alias( "ModelComponentMate", "ModelComponent" )]
 public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMaterialSetter, IHasBounds, IHasModel
 {

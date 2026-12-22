@@ -40,7 +40,7 @@ internal sealed class PublishSettingsWidget : Widget
 			? "Choose what ships with your game. Include everything it needs to run while keeping download sizes small.<br>Everything in the Resources/ folder is included automatically. Configured scenes and assets referenced directly or indirectly by those scenes or project settings are included too."
 			: $"Choose what ships with your {project.Config.Type}. Include everything it needs while keeping download sizes small.<br>Everything in the Resources/ folder is included automatically, along with the files your rules include and every asset those reference." )
 		{
-			BackgroundColor = Theme.Primary,
+			BackgroundColor = Theme.TextLight,
 			VerticalSizeMode = SizeMode.CanShrink
 		} );
 		automatic.Label.Color = Theme.Text;
@@ -156,7 +156,7 @@ internal sealed class PublishSettingsWidget : Widget
 			Paint.SetPen( Theme.Primary, compact ? 2 : 4 );
 			Paint.DrawArc( compact ? new Vector2( 18, center.y ) : center - new Vector2( 0, 24 ), compact ? new Vector2( 8, 8 ) : new Vector2( 18, 18 ), (float)RealTime.Now * 270, 260 );
 			Paint.SetDefaultFont( compact ? 9 : 12, weight: 500 );
-			Paint.SetPen( compact ? Theme.Primary.Lighten( 0.25f ) : Theme.Text );
+			Paint.SetPen( compact ? Theme.TextHighlight : Theme.Text );
 			Paint.DrawText( compact ? LocalRect.Shrink( 36, 0, 8, 0 ) : new Rect( 0, center.y + 12, Width, 28 ), "Updating preview…", compact ? TextFlag.LeftCenter : TextFlag.Center );
 		}
 	}

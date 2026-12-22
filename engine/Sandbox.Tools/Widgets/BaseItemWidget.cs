@@ -292,7 +292,7 @@ public partial class BaseItemWidget : BaseScrollWidget
 		var col = Theme.Text.WithAlpha( 0.7f );
 
 		if ( Paint.HasPressed ) col = Theme.Yellow;
-		else if ( Paint.HasSelected ) col = Theme.Blue;
+		else if ( Paint.HasSelected ) col = Theme.Text;
 		else if ( Paint.HasMouseOver ) col = Theme.Green;
 
 		Paint.ClearPen();

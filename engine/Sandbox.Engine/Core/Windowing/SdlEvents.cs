@@ -13,6 +13,8 @@ namespace Sandbox.Engine;
 internal static class SdlEvents
 {
 	static bool polling;
+	static bool dispatching;
+	static bool ignoringInput;
 	static bool ignoreNextRelativeMouseMove;
 	static long lastInput;
 
@@ -39,8 +41,13 @@ internal static class SdlEvents
 			var started = Stopwatch.GetTimestamp();
 			while ( Sdl.PollEvent( out var e ) )
 			{
-				try { Dispatch( e ); }
+				try
+				{
+					dispatching = true;
+					Dispatch( e );
+				}
 				catch ( Exception exception ) { Log.Warning( exception, $"SDL event {e.Type} failed" ); }
+				finally { dispatching = false; }
 				// Leave time for the frame even if events arrive faster than we can process them.
 				if ( e.Type == Sdl.EventType.Quit || Stopwatch.GetElapsedTime( started ).TotalMilliseconds > 5 ) break;
 			}
@@ -52,17 +59,40 @@ internal static class SdlEvents
 		}
 	}
 
+	/// <summary>
+	/// <see cref="Poll"/> for something that waits inside an event handler, such as a menu opened by a click or a drag. Without
+	/// input, nothing can be clicked, typed or closed meanwhile. Does nothing if SDL itself is on the stack.
+	/// </summary>
+	internal static void PollNested( bool input = true )
+	{
+		if ( polling && !dispatching ) return;
+
+		var (wasPolling, wasDispatching, wasIgnoring) = (polling, dispatching, ignoringInput);
+		(polling, dispatching, ignoringInput) = (false, false, !input);
+		try
+		{
+			Poll();
+		}
+		finally
+		{
+			(polling, dispatching, ignoringInput) = (wasPolling, wasDispatching, wasIgnoring);
+		}
+	}
+
 	internal static unsafe void Dispatch( Sdl.Event e )
 	{
 		if ( IsUserInput( e ) ) lastInput = Stopwatch.GetTimestamp();
+
+		if ( ignoringInput && (IsUserInput( e ) || e.Type == Sdl.EventType.WindowCloseRequested) ) return;
 
 		var window = Sdl.GetWindowFromEvent( (IntPtr)(&e) );
 		if ( e.Type is Sdl.EventType.WindowFocusGained or Sdl.EventType.WindowFocusLost )
 			WindowInput.UpdateApplicationState( lostFocusWindow: e.Type == Sdl.EventType.WindowFocusLost ? window : IntPtr.Zero );
 
-		if ( window != IntPtr.Zero && PanelWindowInput.IsPanelWindow( window ) )
+		if ( window != IntPtr.Zero && PanelWindowInput.IsPanelWindow( window ) && !HostTakes( window, in e ) )
 		{
 			PanelWindowInput.OnEvent( window, in e );
+			if ( window == WindowInput.HostWindow ) AfterHostEvent( in e );
 			return;
 		}
 
@@ -89,7 +119,7 @@ internal static class SdlEvents
 			case Sdl.EventType.MouseMotion:
 				if ( WindowInput.GetRelativeMouseMode() )
 				{
-					if ( !ignoreNextRelativeMouseMove ) InputRouter.OnMouseMotion( e.Motion.XRel, e.Motion.YRel );
+					if ( !ignoreNextRelativeMouseMove ) HostSurfaceInput.OnMouseMotion( new Vector2( e.Motion.XRel, e.Motion.YRel ) );
 					ignoreNextRelativeMouseMove = false;
 				}
 				else if ( WindowInput.HasMouseFocus() )
@@ -135,6 +165,36 @@ internal static class SdlEvents
 				InputRouter.OnGameControllerAxis( (int)e.GamepadAxis.Which, (GameControllerAxis)e.GamepadAxis.Axis, e.GamepadAxis.Value );
 				break;
 		}
+	}
+
+	/// <summary>
+	/// Whether an event of a panel window is for the game played inside it (<see cref="IHostInputSurface.Window"/>): what's
+	/// typed while it has focus, and the mouse too while that's captured.
+	/// </summary>
+	static bool HostTakes( IntPtr window, in Sdl.Event e )
+	{
+		if ( window != WindowInput.HostWindow || !WindowInput.HasMouseFocus() ) return false;
+
+		return e.Type switch
+		{
+			Sdl.EventType.KeyDown or Sdl.EventType.KeyUp or Sdl.EventType.TextInput or Sdl.EventType.TextEditing => true,
+			Sdl.EventType.MouseMotion or Sdl.EventType.MouseButtonDown or Sdl.EventType.MouseButtonUp or Sdl.EventType.MouseWheel => WindowInput.GetRelativeMouseMode(),
+			_ => false
+		};
+	}
+
+	/// <summary>
+	/// What the game has to know about an event the window it's in was given.
+	/// </summary>
+	static void AfterHostEvent( in Sdl.Event e )
+	{
+		// Avoid a jump from the first captured motion after switching windows.
+		if ( e.Type == Sdl.EventType.WindowFocusGained ) ignoreNextRelativeMouseMove = true;
+
+		// Pressed while the mouse was captured and let go after: the window never knew it was down
+		if ( e.Type != Sdl.EventType.MouseButtonUp ) return;
+		var button = MouseButton( e.Button.Button );
+		if ( InputRouter.IsButtonDown( button ) ) InputRouter.OnMouseButton( button, false, e.Button.Clicks );
 	}
 
 	internal static ButtonCode MouseButton( byte button ) => button switch

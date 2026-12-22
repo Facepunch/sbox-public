@@ -38,13 +38,6 @@ partial class ObjectSelection
 				.ToArray();
 
 			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				tool.Tool.CreateMoveModeButtons( row );
-			}
-
-			{
 				var group = AddGroup( "Operations" );
 
 				{

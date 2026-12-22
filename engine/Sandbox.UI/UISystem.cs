@@ -108,6 +108,23 @@ internal partial class UISystem
 		}
 	}
 
+	/// <summary>
+	/// A hash of what <see cref="Render"/> draws, which is the same for as long as the picture is. Null when that isn't
+	/// known: something in it changes by itself, besides the textures in <paramref name="except"/>.
+	/// </summary>
+	internal int? HashPicture( List<Texture> except )
+	{
+		var hash = new HashCode();
+
+		foreach ( var root in GetActiveRoots( reverse: true ) )
+		{
+			if ( root.RenderedManually || root.IsWorldPanel ) continue;
+			if ( !root.TryHashPicture( except, ref hash ) ) return null;
+		}
+
+		return hash.ToHashCode();
+	}
+
 	internal void CombineCommandLists()
 	{
 		GlobalCommandList.Reset();

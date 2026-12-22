@@ -276,7 +276,7 @@ internal sealed class PublishResourceRulesWidget : PublishSection
 			Paint.DrawRect( item.Rect.Shrink( 0, 1 ), 3 );
 			var icon = item.Rect.Shrink( 6, 0 );
 			icon.Width = 18;
-			Paint.SetPen( rule.IsComment ? Theme.TextLight : rule.IsExclusion ? Theme.Red : rule.IsPattern ? Theme.Yellow : Theme.Primary );
+			Paint.SetPen( rule.IsComment ? Theme.TextLight : rule.IsExclusion ? Theme.Red : rule.IsPattern ? Theme.Yellow : Theme.TextHighlight );
 			Paint.DrawIcon( icon, rule.IsComment ? "notes" : rule.IsExclusion ? "remove_circle_outline" : rule.IsPattern ? "filter_alt" : "insert_drive_file", 16 );
 			var text = item.Rect.Shrink( 30, 0, 110, 0 );
 			Paint.SetPen( rule.IsComment ? Theme.TextLight : Theme.TextControl );

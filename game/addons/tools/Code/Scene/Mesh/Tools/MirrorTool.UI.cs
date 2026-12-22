@@ -23,12 +23,12 @@ partial class MirrorTool
 				var row = Layout.AddRow();
 				row.Spacing = 4;
 
-				_applyButton = new Button( "Apply", "done" );
+				_applyButton = new ToolActionButton( "Apply", "done", Theme.Green );
 				_applyButton.Clicked = Apply;
 				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.mirror-apply" );
 				row.Add( _applyButton );
 
-				var cancel = new Button( "Cancel", "close" );
+				var cancel = new ToolActionButton( "Cancel", "close" );
 				cancel.Clicked = Cancel;
 				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.mirror-cancel" );
 				row.Add( cancel );

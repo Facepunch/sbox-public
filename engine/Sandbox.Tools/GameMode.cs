@@ -10,7 +10,9 @@ namespace Editor;
 public static class GameMode
 {
 	static SceneRenderingWidget _inPlay;
+#if !PANEL_WIDGETS
 	static IntPtr _playWindow;
+#endif
 	internal static IntPtr PlayWindow { get; private set; }
 	internal static SceneRenderingWidget PlayWidget => _inPlay.IsValid() ? _inPlay : null;
 
@@ -38,12 +40,19 @@ public static class GameMode
 		widget.MouseTracking = true;
 		widget.MouseMove += OnPlayWidgetMouseMove;
 
+#if PANEL_WIDGETS
+		// It's part of a panel window, which passes its input on
+		PlayWidgetInput.Attach( widget );
+#else
 		_playWindow = widget._widget.winId();
 		PlayWindow = Sandbox.Engine.QtSdlBridge.Register( _playWindow );
+#endif
 		NativeEngine.GameWindowNative.SetRenderTarget( PlayWindow, default );
 
+#if !PANEL_WIDGETS
 		// No SDL window wraps Qt's here: Qt owns the widget's input, and passes it on
 		if ( PlayWindow == IntPtr.Zero ) PlayWidgetInput.Attach( widget );
+#endif
 
 		_inPlay = widget;
 
@@ -78,8 +87,10 @@ public static class GameMode
 		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, false );
 		PlayWidgetInput.Detach();
 		NativeEngine.GameWindowNative.SetRenderTarget( IntPtr.Zero, default );
+#if !PANEL_WIDGETS
 		Sandbox.Engine.QtSdlBridge.Unregister( _playWindow );
 		_playWindow = default;
+#endif
 		PlayWindow = default;
 	}
 

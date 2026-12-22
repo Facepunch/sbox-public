@@ -9,7 +9,7 @@ QMainWindow::separator {
 
 QMainWindow::separator:hover,
 QMainWindow::separator:pressed {
-	background: $Primary;
+	background: $Focus;
 }
 
 
@@ -28,6 +28,16 @@ QSplitter::handle:vertical {
 	background-color: transparent;
 }
 
+QSplitter::handle:horizontal:hover,
+QSplitter::handle:vertical:hover {
+	background-color: $BorderLight;
+}
+
+QSplitter::handle:horizontal:pressed,
+QSplitter::handle:vertical:pressed {
+	background-color: $Focus;
+}
+
 QSplitter#AssetInspectorSplitter::handle:vertical {
 	height: 8px;
 	background-color: $BorderLight;
@@ -35,7 +45,7 @@ QSplitter#AssetInspectorSplitter::handle:vertical {
 
 QSplitter#AssetInspectorSplitter::handle:vertical:hover,
 QSplitter#AssetInspectorSplitter::handle:vertical:pressed {
-	background-color: $Primary;
+	background-color: $Focus;
 }
 
 QToolTip {

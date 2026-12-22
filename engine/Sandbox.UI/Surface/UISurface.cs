@@ -53,6 +53,11 @@ internal sealed class UISurface : IDisposable
 	internal TooltipSystem Tooltips => System.Tooltips;
 
 	/// <summary>
+	/// Hears the window's input first, and can keep it from the panels.
+	/// </summary>
+	internal ISurfaceInputHandler InputHandler { get; set; }
+
+	/// <summary>
 	/// Create a surface and its root panel.
 	/// </summary>
 	public UISurface()
@@ -281,6 +286,16 @@ internal sealed class UISurface : IDisposable
 	/// Text from outside the app is being dropped on the surface.
 	/// </summary>
 	public void DropText( string text ) => _dragText = text;
+
+	/// <summary>
+	/// The files gathered so far, or the ones being dragged over the surface. Null if there are none.
+	/// </summary>
+	internal IReadOnlyList<string> DraggedFiles => _dragFiles;
+
+	/// <summary>
+	/// The text gathered so far, or being dragged over the surface.
+	/// </summary>
+	internal string DraggedText => _dragText;
 
 	/// <summary>
 	/// The drop finished - everything gathered lands as one "ondrop" on the deepest panel at

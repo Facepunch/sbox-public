@@ -9,7 +9,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Rigid Body" )]
 [Category( "Physics" )]
-[Icon( "panorama_fish_eye" )]
+[Icon( "fitness_center" )]
 [Alias( "PhysicsComponent" )]
 sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IGameObjectNetworkEvents, IScenePhysicsEvents
 {

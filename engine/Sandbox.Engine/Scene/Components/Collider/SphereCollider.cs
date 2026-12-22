@@ -8,7 +8,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Collider - Sphere" )]
 [Category( "Physics" )]
-[Icon( "panorama_fish_eye" )]
+[Icon( "trip_origin" )]
 [Alias( "SphereColliderComponent", "ColliderSphereComponent" )]
 public sealed class SphereCollider : Collider
 {

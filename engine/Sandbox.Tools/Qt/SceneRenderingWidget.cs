@@ -281,6 +281,25 @@ public class SceneRenderingWidget : Frame
 		}
 	}
 
+	/// <summary>
+	/// Put a widget in front of the rendering, one it shares its parent with. The mouse goes through it to the rendering,
+	/// but not through the widgets in it.
+	/// The rendering is a native window that hides widgets, so this makes it a window too, for its owner to place.
+	/// </summary>
+	public void AddOverlay( Widget overlay )
+	{
+		overlay.TranslucentBackground = true;
+		overlay.NoSystemBackground = true;
+		overlay.WindowFlags = WindowFlags.FramelessWindowHint | WindowFlags.Tool;
+
+		// Cocoa and X11 won't let clicks through to the viewport underneath without it. On Windows it
+		// would also stop the widgets in it getting any.
+		if ( !OperatingSystem.IsWindows() )
+			overlay.WindowFlags |= WindowFlags.WindowTransparentForInput;
+
+		overlay.TransparentForMouseEvents = true;
+	}
+
 	/// <inheritdoc cref="PreFrame"/>
 	public event Action OnPreFrame;
 

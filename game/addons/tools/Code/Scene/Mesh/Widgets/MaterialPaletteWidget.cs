@@ -4,6 +4,13 @@ public class MaterialPaletteWidget : Widget
 {
 	const int MaxCells = 12;
 	const int PaletteColumns = 6;
+	const int SlotSize = 34;
+	const int Gap = 4;
+
+	/// <summary>
+	/// How tall it is.
+	/// </summary>
+	internal new const int Height = MaxCells / PaletteColumns * (SlotSize + Gap) - Gap;
 
 	// A palette may be the only reference to a cloud material. Its local file can
 	// disappear between sessions, so retain the package alongside the asset path.
@@ -56,23 +63,24 @@ public class MaterialPaletteWidget : Widget
 	public MaterialPaletteWidget()
 	{
 		Layout = Layout.Column();
-		Layout.Alignment = TextFlag.Center;
+		Layout.Alignment = TextFlag.LeftTop;
+		FixedHeight = Height;
 
 		var grid = Layout.Grid();
-		grid.Spacing = 2;
+		grid.Spacing = Gap;
 		Layout.Add( grid );
 
 		_slots = new PaletteMaterialSlotWidget[MaxCells];
 
 		for ( int i = 0; i < MaxCells; i++ )
 		{
-			var col = i / PaletteColumns;
-			var row = i % PaletteColumns;
+			var col = i % PaletteColumns;
+			var row = i / PaletteColumns;
 
 			var slot = new PaletteMaterialSlotWidget( this )
 			{
 				ShowFilename = false,
-				FixedSize = 32
+				FixedSize = SlotSize
 			};
 
 			_slots[i] = slot;
@@ -506,11 +514,7 @@ public class MaterialPaletteWidget : Widget
 			var asset = Material != null ? AssetSystem.FindByPath( Material.ResourcePath ) : null;
 			var icon = AssetType.Material?.Icon64;
 
-			var controlRect = Paint.LocalRect;
-			controlRect = controlRect.Shrink( 2 );
-
 			Paint.Antialiasing = true;
-			Paint.TextAntialiasing = true;
 
 			if ( asset is not null && !asset.IsDeleted )
 			{
@@ -519,48 +523,27 @@ public class MaterialPaletteWidget : Widget
 
 			if ( icon is not null && Material.IsValid() )
 			{
-				Paint.Draw( LocalRect.Shrink( 2 ), icon );
+				Paint.Draw( LocalRect, icon );
 
 				if ( Paint.HasMouseOver )
 				{
-					Paint.SetBrushAndPen( Color.Transparent, Color.White );
-					Paint.DrawRect( controlRect, 0 );
+					Paint.SetPen( Color.White );
+					Paint.DrawRect( LocalRect.Shrink( 0.5f ), 0 );
 				}
+
+				return;
 			}
-			else
-			{
-				var baseFill = Theme.Text.WithAlpha( 0.01f );
-				var baseLine = Theme.Text.WithAlpha( 0.1f );
-				var iconColor = Theme.Text.WithAlpha( 0.1f );
 
-				if ( Paint.HasMouseOver )
-				{
-					baseFill = Theme.Text.WithAlpha( 0.04f );
-					baseLine = Theme.Text.WithAlpha( 0.2f );
-					iconColor = Theme.Text.WithAlpha( 0.2f );
-				}
-				else
-				{
-					baseFill = Theme.Text.WithAlpha( 0.01f );
-					baseLine = Theme.Text.WithAlpha( 0.1f );
-					iconColor = Theme.Text.WithAlpha( 0.1f );
-				}
+			// An empty one is only a place to put a material until the mouse is on it
+			var dropping = _isValidDropHover;
+			Paint.SetBrush( dropping ? Theme.Green.WithAlpha( 0.1f ) : Theme.ControlBackground );
+			if ( dropping ) Paint.SetPen( Theme.Green );
+			Paint.DrawRect( LocalRect, 3 );
 
-				if ( _isValidDropHover )
-				{
-					baseFill = Theme.Green.WithAlpha( 0.05f );
-					baseLine = Theme.Green.WithAlpha( 0.8f );
-					iconColor = Theme.Green;
-				}
+			if ( !dropping && !_isDownloading && !Paint.HasMouseOver ) return;
 
-				Paint.SetBrushAndPen( baseFill, baseLine, style: _isValidDropHover ? PenStyle.Solid : PenStyle.Dot );
-				Paint.DrawRect( controlRect, 2 );
-
-				var iconName = _isDownloading ? "download" : "add";
-
-				Paint.SetPen( iconColor );
-				Paint.DrawIcon( LocalRect.Shrink( 2 ), iconName, 16 );
-			}
+			Paint.SetPen( dropping ? Theme.Green : Theme.TextLight );
+			Paint.DrawIcon( LocalRect, _isDownloading ? "download" : "add", 16 );
 		}
 
 		Widget tt;

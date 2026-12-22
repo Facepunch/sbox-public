@@ -113,7 +113,7 @@ partial class PublishWizard
 			var c = Theme.TextControl;
 
 			if ( item.Hovered ) c = Color.White;
-			if ( item.Selected ) c = Theme.Primary;
+			if ( item.Selected ) c = Theme.TextHighlight;
 
 			var r = item.Rect.Shrink( 6, 0 );
 

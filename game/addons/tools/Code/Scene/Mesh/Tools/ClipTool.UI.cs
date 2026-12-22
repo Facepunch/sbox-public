@@ -35,6 +35,7 @@ partial class ClipTool
 				row.AddSpacingCell( 8 );
 				_rotateLeft = CreateButton( "Rotate 90° counterclockwise around the clip line", "rotate_left", "mesh.clip-rotate-left", RotateLeft, false, row );
 				_rotateRight = CreateButton( "Rotate 90° clockwise around the clip line", "rotate_right", "mesh.clip-rotate-right", RotateRight, false, row );
+				row.AddStretchCell();
 			}
 
 			Layout.AddSpacingCell( 8 );
@@ -51,12 +52,12 @@ partial class ClipTool
 				var row = Layout.AddRow();
 				row.Spacing = 4;
 
-				_applyButton = new Button( "Apply", "done" );
+				_applyButton = new ToolActionButton( "Apply", "done", Theme.Green );
 				_applyButton.Clicked = Apply;
 				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.clip-apply" );
 				row.Add( _applyButton );
 
-				var cancel = new Button( "Cancel", "close" );
+				var cancel = new ToolActionButton( "Cancel", "close" );
 				cancel.Clicked = Cancel;
 				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.clip-cancel" );
 				row.Add( cancel );

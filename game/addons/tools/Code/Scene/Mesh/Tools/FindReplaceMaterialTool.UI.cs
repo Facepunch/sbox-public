@@ -30,9 +30,7 @@ partial class FindReplaceMaterialTool
 				sheet.AddRow( so.GetProperty( nameof( ReplaceMaterial ) ) );
 				sheet.AddRow( so.GetProperty( nameof( Scope ) ) );
 
-				var row = group.AddRow();
-				row.Add( sheet );
-				row.AddSpacingCell( 16 );
+				group.Add( sheet );
 			}
 
 			{
@@ -40,7 +38,6 @@ partial class FindReplaceMaterialTool
 
 				var row = group.AddRow();
 				row.Spacing = 4;
-				row.Margin = 4;
 
 				_matchLabel = new Label( "" );
 				row.Add( _matchLabel );
@@ -52,14 +49,13 @@ partial class FindReplaceMaterialTool
 			{
 				var row = Layout.AddRow();
 				row.Spacing = 4;
-				row.Margin = new Sandbox.UI.Margin( 8, 0 );
 
-				_applyButton = new Button.Primary( "Replace", "done" );
+				_applyButton = new ToolActionButton( "Replace", "done", Theme.Green );
 				_applyButton.Clicked = Apply;
 				_applyButton.ToolTip = ShortcutTip( "Replace", "mesh.find-replace-material-apply" );
 				row.Add( _applyButton );
 
-				_selectButton = new Button( "Select", "select_all" );
+				_selectButton = new ToolActionButton( "Select", "select_all" );
 				_selectButton.Clicked = SelectMatches;
 				_selectButton.ToolTip = ShortcutTip( "Select all matching faces", "mesh.find-replace-material-select" );
 				row.Add( _selectButton );
@@ -70,9 +66,8 @@ partial class FindReplaceMaterialTool
 			{
 				var row = Layout.AddRow();
 				row.Spacing = 4;
-				row.Margin = new Sandbox.UI.Margin( 8, 0 );
 
-				var cancel = new Button( "Cancel", "close" );
+				var cancel = new ToolActionButton( "Cancel", "close" );
 				cancel.Clicked = CloseTool;
 				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.find-replace-material-close" );
 				row.Add( cancel );

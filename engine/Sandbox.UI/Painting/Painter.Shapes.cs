@@ -91,6 +91,7 @@ public readonly ref partial struct Painter
 		{
 			state.Fill.CreateDescriptor( rect, context, out var desc );
 			desc.Radii = radii;
+			desc.HardEdges = state.HardEdges;
 			SetBorderShape( ref desc, shape );
 			if ( combined ) desc.Stroke = border.WithAlphaMultiplied( context.InheritedOpacity );
 			Add( context, desc );

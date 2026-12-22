@@ -127,16 +127,9 @@ file class MenuOption : Widget
 
 	protected override void OnPaint()
 	{
-		if ( HasValue() )
-		{
-			Paint.SetBrushAndPen( Enabled ? Theme.Blue.WithAlpha( 0.9f ) : Theme.SurfaceLightBackground );
-		}
-		else
-		{
-			Paint.SetBrushAndPen( Paint.HasMouseOver && Enabled ? Theme.SurfaceBackground.WithAlpha( 1f ) : Theme.WidgetBackground.WithAlpha( 0.8f ) );
-		}
+		if ( HasValue() ) Theme.DrawButtonBox( LocalRect, Theme.Active, Enabled );
+		else Theme.DrawHover( LocalRect );
 
-		Paint.DrawRect( LocalRect, 3 );
 		UpdateColors();
 	}
 

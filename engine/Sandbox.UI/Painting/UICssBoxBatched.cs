@@ -49,7 +49,7 @@ internal static class UICssBoxBatched
 
 		// Packed settings, matching BoxInstanceData's accessors in ui_cssbox_batched.shader:
 		// Mode 0..1, BorderImageMode 2..3, BorderStyle 4..7, BorderImageFill 8,
-		// BackgroundRepeat 9..11, BackgroundClip 12..13. Bits 14..31 are reserved.
+		// BackgroundRepeat 9..11, BackgroundClip 12..13, text 14, HardEdges 15. Bits 16..31 are reserved.
 		public int Mode
 		{
 			readonly get => (int)((Flags >> 0) & 0x3u);
@@ -84,6 +84,12 @@ internal static class UICssBoxBatched
 		{
 			readonly get => (int)((Flags >> 12) & 0x3u);
 			set => SetFlags( value, 12, 0x3u );
+		}
+
+		public bool HardEdges
+		{
+			readonly get => (Flags & (1u << 15)) != 0;
+			set => SetFlags( value ? 1 : 0, 15, 0x1u );
 		}
 
 		void SetFlags( int value, int shift, uint mask )
@@ -190,6 +196,7 @@ internal static class UICssBoxBatched
 			gpu.BorderStyle = (int)border.Style;
 			gpu.InverseScissorIndex = -1;
 			gpu.BackgroundClip = (int)desc.BackgroundClip;
+			gpu.HardEdges = desc.HardEdges;
 			gpu.BackgroundClipRect = desc.BackgroundClip == UI.BackgroundClip.Text ? desc.TextMaskRect : desc.BackgroundClipInset;
 			gpu.TextMaskIndex = desc.HasTextMask ? desc.TextMask.Index : 0;
 			gpu.TextMaskSamplerIndex = desc.HasTextMask ? GetClampSamplerIndex( FilterMode.Bilinear ) : 0;

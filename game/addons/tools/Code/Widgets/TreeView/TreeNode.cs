@@ -199,12 +199,12 @@ public partial class TreeNode
 
 		if ( item.Hovered )
 		{
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.1f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.06f ) );
 		}
 
 		if ( item.Selected )
 		{
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.3f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 		}
 
 		if ( item.Dragging )
@@ -220,7 +220,7 @@ public partial class TreeNode
 			Paint.DrawRect( r, 1 );
 		}
 
-		Paint.SetPen( Theme.Text );
+		Paint.SetPen( item.Selected ? Theme.TextSelected : Theme.Text );
 	}
 
 	public virtual void OnSelectionChanged( bool state )

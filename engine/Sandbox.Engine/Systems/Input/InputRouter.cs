@@ -149,7 +149,7 @@ internal static partial class InputRouter
 
 		var dockHasMouse = devToolsDock && DevTools.GameDockHasMouse( MouseCursorPosition );
 
-		if ( WindowInput.HasMouseFocus() && PanelWindows.Hovering is null && PanelWindows.CaptureWindow is null )
+		if ( WindowInput.HasMouseFocus() && (PanelWindows.Hovering is null || WindowInput.HostHasCursor) && PanelWindows.CaptureWindow is null )
 		{
 			if ( dockHasMouse ) SdlCursors.SetCursor( DevTools.GameDockCursor( MouseCursorPosition ) );
 			else if ( devToolsDock && activeMouse?.MouseState != InputContext.InputState.UI ) SdlCursors.SetCursor( "arrow" );

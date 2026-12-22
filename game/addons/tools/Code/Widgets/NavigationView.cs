@@ -200,7 +200,7 @@ public class NavigationView : Widget
 		var sideMenurect = new Rect( 0, 0, Menu.Width, Height );
 
 		Paint.ClearPen();
-		Paint.SetBrush( Theme.ControlBackground );
+		Paint.SetBrush( Theme.WidgetBackground );
 		Paint.DrawRect( sideMenurect, 0 );
 
 		if ( CurrentOption.IsValid() )
@@ -220,7 +220,7 @@ public class NavigationView : Widget
 			var activeRect = new Rect( sideMenurect.Left + 12, selectY, sideMenurect.Width - 12 * 2, CurrentOption.Height );
 
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( activeRect, 4 );
 		}
 	}
@@ -291,7 +291,7 @@ public class NavigationView : Widget
 			inner.Left += iconRect.Width + 4;
 
 			Paint.SetPen( fg.WithAlphaMultiplied( 0.8f ) );
-			Paint.SetHeadingFont( 8, 440 );
+			Paint.SetDefaultFont( 8, 440 );
 
 			Paint.DrawText( inner, Title, TextFlag.LeftCenter );
 		}

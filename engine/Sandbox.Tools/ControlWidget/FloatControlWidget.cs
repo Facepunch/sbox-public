@@ -8,8 +8,64 @@ namespace Editor;
 public class FloatControlWidget : StringControlWidget
 {
 	public Color HighlightColor { get; set; }
-	public string Icon { get; set; }
-	public string Label { get; set; }
+
+	/// <summary>
+	/// Green and blue only say what type of number it is.
+	/// </summary>
+	Color SliderColor => HighlightColor == Theme.Green || HighlightColor == Theme.Blue ? Theme.TextControl : HighlightColor;
+
+	/// <summary>
+	/// Have a strip of <see cref="HighlightColor"/> down the left instead of the icon or label. It's for things like the
+	/// axes of a vector, where the colour already says which one it is.
+	/// </summary>
+	public bool HasStrip
+	{
+		get;
+		set
+		{
+			field = value;
+			OnHandleChanged();
+		}
+	}
+
+	/// <summary>
+	/// There's nothing on the left to drag, so there's a grip that shows under the mouse.
+	/// </summary>
+	bool HasGrip => !HasStrip && string.IsNullOrEmpty( Icon ) && string.IsNullOrEmpty( Label );
+
+	/// <summary>
+	/// How wide the part on the left is, that's dragged to change the value.
+	/// </summary>
+	float HandleWidth => HasStrip || HasGrip ? 12 : Theme.RowHeight;
+
+	/// <summary>
+	/// An icon to have on the left.
+	/// </summary>
+	public string Icon
+	{
+		get;
+		set
+		{
+			field = value;
+			OnHandleChanged();
+		}
+	}
+
+	/// <summary>
+	/// A letter or so to have on the left, that says which of several values this is.
+	/// </summary>
+	public string Label
+	{
+		get;
+		set
+		{
+			field = value;
+			OnHandleChanged();
+		}
+	}
+
+	void OnHandleChanged() => TextPadding = HasStrip || HasGrip ? 2 : 8;
+
 	public Action<Rect, float> SliderPaint { get; set; }
 
 	/// <summary>
@@ -40,9 +96,9 @@ public class FloatControlWidget : StringControlWidget
 	public FloatControlWidget( SerializedProperty property ) : base( property )
 	{
 		Cursor = CursorShape.SizeH;
-		Label = "f";
 		HighlightColor = Theme.Green;
 		MinimumWidth = 60;
+		OnHandleChanged();
 
 		MakeRanged( property );
 	}
@@ -154,7 +210,7 @@ public class FloatControlWidget : StringControlWidget
 		SliderWidget.Minimum = Range.x;
 		SliderWidget.Maximum = Range.y;
 		SliderWidget.Step = RangeStep;
-		SliderWidget.HighlightColor = HighlightColor;
+		SliderWidget.HighlightColor = SliderColor;
 		SliderWidget.OnValueEdited = () =>
 		{
 			if ( ReadOnly ) return;
@@ -168,11 +224,7 @@ public class FloatControlWidget : StringControlWidget
 	protected override void DoLayout()
 	{
 		var rect = LocalRect;
-
-		if ( Icon is not null || Label is not null )
-		{
-			rect.Left += Theme.RowHeight;
-		}
+		rect.Left += HandleWidth;
 
 		if ( SliderWidget is not null )
 		{
@@ -252,7 +304,7 @@ public class FloatControlWidget : StringControlWidget
 		if ( SliderWidget is null )
 			return;
 
-		SliderWidget.HighlightColor = HighlightColor;
+		SliderWidget.HighlightColor = SliderColor;
 		SliderWidget.PaintSlider( rect, pos );
 	}
 
@@ -262,15 +314,29 @@ public class FloatControlWidget : StringControlWidget
 		bool hovered = IsUnderMouse;
 		if ( !Enabled ) hovered = false;
 
-		if ( Icon == null && Label == null )
+		var alpha = IsControlDisabled ? 0.4f : 1.0f;
+
+		if ( HasStrip )
+		{
+			// It's square where it meets the rest of the box
+			Paint.ClearPen();
+			Paint.SetBrush( Color.Lerp( HighlightColor, Color.White, hovered ? 0.25f : 0 ).WithAlphaMultiplied( alpha ) );
+			Paint.DrawRect( new Rect( 0, 0, 5, h ), Theme.ControlRadius );
+			Paint.DrawRect( new Rect( 3, 0, 2, h ) );
 			return;
+		}
 
-		// icon box
-		Paint.ClearPen();
-		Paint.SetBrush( HighlightColor.Darken( hovered ? 0.7f : 0.8f ).Desaturate( 0.8f ).WithAlphaMultiplied( IsControlDisabled ? 0.5f : 1.0f ) );
-		Paint.DrawRect( new Rect( 0, 0, h, h ).Shrink( 2 ), Theme.ControlRadius - 1.0f );
+		if ( HasGrip )
+		{
+			if ( !hovered || IsControlDisabled ) return;
 
-		Paint.SetPen( HighlightColor.Darken( hovered ? 0.0f : 0.1f ).Desaturate( hovered ? 0.0f : 0.2f ).WithAlphaMultiplied( IsControlDisabled ? 0.5f : 1.0f ) );
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.TextLight );
+			for ( var i = -1; i <= 1; i++ ) Paint.DrawRect( new Rect( 5, MathF.Round( h * 0.5f + i * 4 ) - 1, 2, 2 ), 1 );
+			return;
+		}
+
+		Paint.SetPen( Color.Lerp( Theme.TextLight, HighlightColor, hovered ? 1 : 0.35f ).WithAlphaMultiplied( alpha ) );
 
 		if ( string.IsNullOrEmpty( Label ) )
 		{
@@ -278,7 +344,7 @@ public class FloatControlWidget : StringControlWidget
 		}
 		else
 		{
-			Paint.SetHeadingFont( 9, 500 );
+			Paint.SetDefaultFont( 9, 500 );
 			Paint.DrawText( new Rect( 1, h - 1 ), Label, TextFlag.Center );
 		}
 	}
@@ -297,7 +363,7 @@ public class FloatControlWidget : StringControlWidget
 			LineEdit.SelectAll();
 		}
 
-		if ( e.LeftMouseButton && !ReadOnly && e.LocalPosition.x < Height )
+		if ( e.LeftMouseButton && !ReadOnly && e.LocalPosition.x < HandleWidth )
 		{
 			LineEdit.Blur();
 
@@ -354,7 +420,7 @@ public class FloatControlWidget : StringControlWidget
 			LineEdit.Text = ValueToString();
 			SignalValuesChanged();
 
-			Application.CursorPosition = ScreenPosition + Theme.RowHeight * 0.5f;
+			Application.CursorPosition = ScreenPosition + new Vector2( HandleWidth, Height ) * 0.5f;
 			Cursor = CursorShape.Blank;
 
 			e.Accepted = true;

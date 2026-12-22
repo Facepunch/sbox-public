@@ -71,13 +71,6 @@ partial class EdgeTool
 		{
 			AddTitle( "Edge Mode", "show_chart" );
 
-			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				tool.Tool.CreateMoveModeButtons( row );
-			}
-
 			_tool = tool.Tool;
 
 			_edges = tool.Selection

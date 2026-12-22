@@ -167,12 +167,6 @@ namespace Editor
 			get => _mainWindow.windowFlags().Contains( WindowFlags.CloseButton );
 		}
 
-		internal static uint InitFramelessWindow( Native.CFramelessMainWindow ptr )
-		{
-			var win = new Window( ptr );
-			return InteropSystem.GetAddress( win, true );
-		}
-
 		public override void SetWindowIcon( string name )
 		{
 			base.SetWindowIcon( name );

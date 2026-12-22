@@ -113,6 +113,19 @@ public static class EditorShortcuts
 	}
 
 	/// <summary>
+	/// The keyboard is in something you type into.
+	/// </summary>
+	static bool IsTyping
+	{
+		get
+		{
+			var focus = Application.FocusWidget;
+			if ( focus is { IsTextInput: true } ) return true;
+			return focus is LineEdit or TextEdit;
+		}
+	}
+
+	/// <summary>
 	/// Should <paramref name="keys"/> be left to a focused text field instead of invoking a shortcut?
 	/// Plain keys (and SHIFT, used for capitals) and the clipboard / select-all binds belong to the text field.
 	/// </summary>
@@ -123,8 +136,7 @@ public static class EditorShortcuts
 
 	internal static bool Invoke( string keys, bool force = false )
 	{
-		var textInputFocused = Application.FocusWidget is LineEdit or TextEdit or PanelSurfaceWidget { Surface.Focus: Sandbox.UI.TextEntry };
-		return Dispatch( keys, textInputFocused, force );
+		return Dispatch( keys, IsTyping, force );
 	}
 
 	/// <summary>
@@ -357,6 +369,7 @@ public static class EditorShortcuts
 				if ( !MethodDesc.IsStatic && instance is null )
 					continue;
 
+				Menu.CloseOpen();
 				MethodDesc.Invoke( instance );
 
 				if ( PassShortcut )

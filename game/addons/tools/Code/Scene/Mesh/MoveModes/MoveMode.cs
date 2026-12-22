@@ -8,6 +8,11 @@ namespace Editor.MeshEditor;
 public abstract class MoveMode
 {
 	/// <summary>
+	/// All of them, in the order they're shown.
+	/// </summary>
+	internal static IEnumerable<TypeDescription> Types => EditorTypeLibrary.GetTypes<MoveMode>().Where( x => !x.IsAbstract ).OrderBy( x => x.Order );
+
+	/// <summary>
 	/// If false, the standard Gizmo.Select() (scene object selection) will be skipped
 	/// while this mode is active.
 	/// </summary>

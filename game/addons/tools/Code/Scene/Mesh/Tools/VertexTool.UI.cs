@@ -60,13 +60,6 @@ partial class VertexTool
 
 			AddTitle( "Vertex Mode", "workspaces" );
 
-			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				tool.Tool.CreateMoveModeButtons( row );
-			}
-
 			_vertices = [.. tool.Selection.OfType<MeshVertex>()];
 			_vertexGroups = _vertices.GroupBy( x => x.Component ).ToList();
 			_components = _vertexGroups.Select( x => x.Key ).ToList();

@@ -171,12 +171,12 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 		if ( editorData is not null && ReferenceEquals( editorData, _appearanceSource ) ) return _appearance;
 
 		_appearanceSource = editorData;
-		_appearance = (Theme.Primary, "movie");
+		_appearance = (Theme.Blue, "movie");
 
 		try
 		{
 			_appearance = (
-				editorData?[nameof( MovieProject.Color )]?.Deserialize<Color>( EditorJsonOptions ) ?? Theme.Primary,
+				editorData?[nameof( MovieProject.Color )]?.Deserialize<Color>( EditorJsonOptions ) ?? Theme.Blue,
 				editorData?[nameof( MovieProject.Icon )]?.GetValue<string>() is { Length: > 0 } icon ? icon : "movie");
 		}
 		catch ( Exception ex ) when ( ex is JsonException or InvalidOperationException or FormatException )

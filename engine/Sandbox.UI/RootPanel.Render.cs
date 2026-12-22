@@ -66,6 +66,16 @@ public partial class RootPanel
 	}
 
 	/// <summary>
+	/// Adds what this root draws to <paramref name="hash"/>, which is the same for as long as its picture is. False when
+	/// that isn't known. See <see cref="PanelRecording.TryHash"/>.
+	/// </summary>
+	internal bool TryHashPicture( List<Texture> except, ref HashCode hash )
+	{
+		hash.Add( System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode( this ) );
+		return _recording.TryHash( PanelCommandList.FindResource<Painter.Context>()?.Batcher, except, ref hash );
+	}
+
+	/// <summary>
 	/// Called by BuildCommandList to record the regular panel tree, followed by fixed-position overlays.
 	/// Each overlay receives a root-relative destination and draws its outset shadows before its body.
 	/// </summary>

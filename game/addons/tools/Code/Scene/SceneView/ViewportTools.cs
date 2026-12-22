@@ -45,18 +45,16 @@ public partial class ViewportTools : Widget
 		};
 
 		var toolbar = toolbarWidget.Layout = Layout.Row();
-		toolbar.Margin = new Sandbox.UI.Margin( 2, Margin, 2, Margin );
+		toolbar.Margin = new Sandbox.UI.Margin( 6, Margin, 6, Margin );
 		toolbar.Spacing = Spacing;
 
-		var left = toolbar.AddRow( 1 );
+		var left = toolbar.AddRow();
 		left.Spacing = Spacing;
 		left.Alignment = TextFlag.LeftCenter;
 
-		var center = toolbar.AddRow( 1 );
-		center.Spacing = Spacing;
-		center.Alignment = TextFlag.Center;
+		toolbar.AddStretchCell( 1 );
 
-		var right = toolbar.AddRow( 1 );
+		var right = toolbar.AddRow();
 		right.Spacing = Spacing;
 		right.Alignment = TextFlag.RightCenter;
 
@@ -65,25 +63,16 @@ public partial class ViewportTools : Widget
 		FrameRateLabel = null;
 		ResolutionComboBox = null;
 
-		if ( sceneViewWidget.CurrentView == SceneViewWidget.ViewMode.Game )
+		var inGame = sceneViewWidget.CurrentView == SceneViewWidget.ViewMode.Game;
+
+		// Otherwise everything's in the viewport
+		if ( inGame )
 		{
 			BuildToolbarGame( left );
-		}
-		else
-		{
-			BuildToolbarLeft( left );
-			AddSeparator( left );
-			BuildToolbarScene( left );
-			BuildToolExtensionToolbar( left );
+			AddButton( right, ViewportTools.WithKeys( "Fullscreen", "editor.toggle-fullscreen" ), "crop_free", ToggleFullscreen );
 		}
 
-		toolbar.AddStretchCell();
-
-		PlayToolbar = center.Add( AddGroup() );
-		PlayToolbar.Layout.Spacing = Spacing;
-		BuildPlayToolbar( PlayToolbar.Layout );
-
-		BuildToolbarRight( right );
+		toolbarWidget.Visible = inGame;
 
 		Layout.AddStretchCell();
 	}
@@ -97,12 +86,6 @@ public partial class ViewportTools : Widget
 		var view = SceneViewWidget.Current;
 		EditorWindow.SetFullscreen( view );
 		view?.LastSelectedViewportWidget?.Focus();
-	}
-
-	[EditorEvent.Frame]
-	public void OnViewportToolsFrame()
-	{
-		UpdateToolExtensionToolbar();
 	}
 
 	protected override void OnResize()
@@ -143,19 +126,13 @@ public partial class ViewportTools : Widget
 		}
 	}
 
-	private EditorToolButton AddToggleButton( Layout layout, string tooltip, Func<string> getIcon, Func<bool> getVal, Action<bool> setVal )
+	/// <summary>
+	/// A tooltip with the shortcut that does the same.
+	/// </summary>
+	internal static string WithKeys( string text, string shortcut )
 	{
-		var __getVal = () => { try { return getVal(); } catch ( System.Exception ) { return false; } };
-		var __setVal = ( bool b ) => { try { setVal( b ); } catch ( System.Exception ) { } };
-
-		var b = new EditorToolButton();
-		b.GetIcon = getIcon;
-		b.ToolTip = tooltip;
-		b.Action = () => __setVal( !__getVal() );
-		b.IsActive = () => __getVal();
-
-		layout.Add( b );
-		return b;
+		var keys = EditorShortcuts.GetDisplayKeys( shortcut );
+		return string.IsNullOrEmpty( keys ) ? text : $"{text} [{keys}]";
 	}
 
 	private EditorToolButton AddButton( Layout layout, string tooltip, string getIcon, Action onClick )
@@ -172,15 +149,6 @@ public partial class ViewportTools : Widget
 	private Widget AddGroup()
 	{
 		var w = new Widget();
-		w.OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( w.LocalRect, Theme.ControlRadius );
-
-			return true;
-		};
-
 		w.FixedHeight = Theme.RowHeight;
 		w.Layout = Layout.Row();
 		w.Layout.Spacing = 2;
@@ -201,7 +169,7 @@ file class Separator : Widget
 		Paint.Antialiasing = true;
 		Paint.ClearPen();
 
-		Paint.SetBrush( Color.White.WithAlpha( 0.25f ) );
+		Paint.SetBrush( Theme.ButtonBackground );
 		Paint.DrawRect( LocalRect );
 	}
 }

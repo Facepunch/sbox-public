@@ -9,6 +9,8 @@ namespace Editor.Inspectors;
 public class GameObjectInspector : InspectorWidget
 {
 	ComponentListWidget componentList;
+	ComponentSheet transformSheet;
+	InspectorFilterBar filterBar;
 
 	public GameObjectInspector( SerializedObject so ) : base( so )
 	{
@@ -24,10 +26,69 @@ public class GameObjectInspector : InspectorWidget
 	{
 		Layout.Clear( true );
 
-		var h = new GameObjectHeader( this, SerializedObject );
-		Layout.Add( h );
+		Layout.Add( new GameObjectHeader( this, SerializedObject ) );
+
+		filterBar = Layout.Add( new InspectorFilterBar() );
+		filterBar.AddButton.MouseLeftPress = () => AddComponentDialog( filterBar.AddButton );
 
 		BuildComponentList();
+		filterBar.OnChanged = UpdateShown;
+
+		componentList.Rebuilt = ComponentsChanged;
+		ComponentsChanged();
+	}
+
+	static Component wanted;
+	static RealTimeSince sinceWanted;
+
+	/// <summary>
+	/// Show only this component, once its object is what's being inspected.
+	/// </summary>
+	internal static void Show( Component component )
+	{
+		wanted = component;
+		sinceWanted = 0;
+	}
+
+	void ShowWanted()
+	{
+		if ( wanted is null ) return;
+
+		var sheet = componentList.Sheets.FirstOrDefault( x => x.Component == wanted ).Sheet;
+		if ( sheet is null && sinceWanted < 1 ) return;
+
+		wanted = null;
+		if ( sheet is not null ) filterBar.Pick( sheet );
+	}
+
+	void ComponentsChanged()
+	{
+		var sheets = componentList.Sheets.Select( x => x.Sheet );
+		filterBar.SetComponents( transformSheet.IsValid() ? sheets.Prepend( transformSheet ) : sheets );
+		UpdateShown();
+	}
+
+	/// <summary>
+	/// Show the components that have been picked and match what's being searched for.
+	/// </summary>
+	void UpdateShown()
+	{
+		using var _ = SuspendUpdates.For( this );
+
+		var search = filterBar.Search;
+		bool IsShown( ComponentSheet sheet ) => filterBar.Shows( sheet ) && (search.Length == 0 || sheet.Matches( search ));
+
+		if ( transformSheet.IsValid() )
+		{
+			transformSheet.Visible = IsShown( transformSheet );
+		}
+
+		foreach ( var (_, sheet) in componentList.Sheets )
+		{
+			var shown = IsShown( sheet );
+			sheet.Visible = shown;
+			if ( shown ) sheet.Search = search;
+		}
 	}
 
 	IDisposable undoScope;
@@ -77,22 +138,12 @@ public class GameObjectInspector : InspectorWidget
 			transformWidget.Header.Title = "Transform";
 			transformWidget.Header.Color = InspectorHeader.HeaderColor;
 			transformWidget.Header.IsDraggable = false;
-			scroller.Canvas.Layout.Add( transformWidget );
+			transformSheet = scroller.Canvas.Layout.Add( transformWidget );
 		}
 
 		componentList = new ComponentListWidget( SerializedObject );
 
 		scroller.Canvas.Layout.Add( componentList );
-
-		// Add component button
-		var row = scroller.Canvas.Layout.AddRow();
-		row.AddStretchCell();
-		row.Margin = 16;
-		var button = row.Add( new Button.Primary( "Add Component", "add" ) );
-		button.MinimumWidth = 300;
-		button.Clicked = () => AddComponentDialog( button );
-		row.AddStretchCell();
-
 
 		scroller.Canvas.Layout.AddStretchCell( 1 );
 	}
@@ -100,12 +151,12 @@ public class GameObjectInspector : InspectorWidget
 	/// <summary>
 	/// Pop up a window to add a component to this entity
 	/// </summary>
-	public void AddComponentDialog( Button source )
+	public void AddComponentDialog( Widget source )
 	{
 		var s = new ComponentTypeSelector( this );
 		s.OnSelect += ( t ) => AddComponent( t );
-		s.OpenAt( source.ScreenRect.BottomLeft, animateOffset: new Vector2( 0, -4 ) );
-		s.FixedWidth = source.Width;
+		s.FixedWidth = 260;
+		s.OpenAt( source.ScreenRect.BottomRight - new Vector2( 260, 0 ), animateOffset: new Vector2( 0, -4 ) );
 	}
 
 	private void AddComponent( TypeDescription componentType )
@@ -149,5 +200,6 @@ public class GameObjectInspector : InspectorWidget
 	public void Frame()
 	{
 		componentList?.Frame();
+		if ( componentList is not null ) ShowWanted();
 	}
 }

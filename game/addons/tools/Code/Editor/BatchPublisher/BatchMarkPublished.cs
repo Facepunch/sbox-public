@@ -55,7 +55,6 @@ public class BatchMarkPublishedWidget : Widget
 
 		MessageLabel = column.Add( new Label() );
 		MessageLabel.WordWrap = true;
-		MessageLabel.MinimumWidth = 600;
 		MessageLabel.TextSelectable = true;
 		MessageLabel.Text = "Please select an org to publish these assets to:";
 

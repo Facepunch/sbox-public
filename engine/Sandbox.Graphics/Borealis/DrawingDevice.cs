@@ -150,34 +150,39 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 	{
 		lock ( textures )
 		{
-			if ( textures.TryGetValue( texture, out var backing ) ) return backing.Handle;
-			if ( texture.Depth > 1 || texture.Desc.IsArray || texture.Desc.IsCube ) throw new NotSupportedException( "Desktop drawing requires two-dimensional textures." );
-			var format = FormatOf( texture.ImageFormat );
-			var info = TextureInfo.RenderTarget( texture.Width, texture.Height, format, name: texture.ResourceName );
-			info.Mips = Math.Max( texture.Mips, 1 );
-			info.Usage |= TextureUsage.Storage | TextureUsage.CopySource | TextureUsage.CopyDestination;
-			var handle = Gpu.CreateTexture( info );
-			ownedTextures.Add( handle );
-			var created = new Backing<TextureHandle>( handle, deadTextures );
-			try
-			{
-				textures.Add( texture, created );
-				created = null; // The weak table owns the backing until release or collection.
-			}
-			finally
-			{
-				created?.Dispose();
-			}
-			Context.Track( handle, ImageLayout.Undefined );
-			if ( texture.InitialPixels is { } pixels )
-			{
-				// Record uploads with the drawing that consumes them instead of waiting on the GPU per image.
-				Update( texture, pixels, 0, 0, 0, texture.Width, texture.Height, 1 );
-				texture.ForgetInitialPixels( pixels );
-			}
-			else Work( () => Context.ClearTexture( handle, ToVector( texture.InitialColor ?? Color.Transparent ) ) );
-			return handle;
+			return textures.TryGetValue( texture, out var backing ) ? backing.Handle : CreateBacking( texture );
 		}
+	}
+
+	// Apart from TextureOf, so finding a texture doesn't allocate the closure that making one needs
+	TextureHandle CreateBacking( Texture texture )
+	{
+		if ( texture.Depth > 1 || texture.Desc.IsArray || texture.Desc.IsCube ) throw new NotSupportedException( "Desktop drawing requires two-dimensional textures." );
+		var format = FormatOf( texture.ImageFormat );
+		var info = TextureInfo.RenderTarget( texture.Width, texture.Height, format, name: texture.ResourceName );
+		info.Mips = Math.Max( texture.Mips, 1 );
+		info.Usage |= TextureUsage.Storage | TextureUsage.CopySource | TextureUsage.CopyDestination;
+		var handle = Gpu.CreateTexture( info );
+		ownedTextures.Add( handle );
+		var created = new Backing<TextureHandle>( handle, deadTextures );
+		try
+		{
+			textures.Add( texture, created );
+			created = null; // The weak table owns the backing until release or collection.
+		}
+		finally
+		{
+			created?.Dispose();
+		}
+		Context.Track( handle, ImageLayout.Undefined );
+		if ( texture.InitialPixels is { } pixels )
+		{
+			// Record uploads with the drawing that consumes them instead of waiting on the GPU per image.
+			Update( texture, pixels, 0, 0, 0, texture.Width, texture.Height, 1 );
+			texture.ForgetInitialPixels( pixels );
+		}
+		else Work( () => Context.ClearTexture( handle, ToVector( texture.InitialColor ?? Color.Transparent ) ) );
+		return handle;
 	}
 
 	static Num.Vector4 ToVector( Color color ) => new( color.r, color.g, color.b, color.a );

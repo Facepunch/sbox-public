@@ -91,7 +91,7 @@ internal sealed class AnimationPickerDialog : Dialog
 		if ( Paint.HasSelected || Paint.HasMouseOver )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary.WithAlpha( Paint.HasSelected ? 0.5f : 0.25f ) );
+			Paint.SetBrush( Paint.HasSelected ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
 			Paint.DrawRect( rect, 2 );
 		}
 

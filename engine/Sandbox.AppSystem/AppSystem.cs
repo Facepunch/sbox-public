@@ -393,6 +393,8 @@ public class AppSystem
 		// wait on this thread, the runtime's own at exit included, after the native dlls are unloaded
 		Tasks.SyncContext.Shutdown();
 
+		IToolsDll.Current?.Shutdown();
+
 		Audio.AudioOutput.Shutdown();
 
 		NativeEngine.EngineGlobal.SourceEngineShutdown( _appSystem, false );
@@ -521,6 +523,8 @@ public class AppSystem
 		{
 			Audio.AudioOutput.Initialize();
 		}
+
+		IToolsDll.Current?.Startup();
 
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );
 		Bootstrap.Init();

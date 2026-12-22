@@ -33,7 +33,6 @@ QTabBar::tab:hover {
 QTabBar::tab:selected {
 	color: $Text;
 	background-color: $TabBackground;
-	border-top: 2px solid $Primary;
 }
 
 QTabBar::tab:bottom {

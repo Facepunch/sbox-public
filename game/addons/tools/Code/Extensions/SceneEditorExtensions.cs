@@ -220,7 +220,7 @@ public static class SceneEditorExtensions
 		}
 		else
 		{
-			// Setting it every frame would reset the cursor in Qt every frame
+			// Setting it every frame would reset the cursor every frame
 			if ( canvas.Cursor != CursorShape.None )
 				canvas.Cursor = CursorShape.None;
 

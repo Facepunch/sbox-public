@@ -217,7 +217,7 @@ internal class PickerPanel : Widget
 
 				if ( active )
 				{
-					Paint.SetPen( Color.White );
+					Paint.SetPen( State == RowState.Included ? Theme.TextDark : Color.White );
 					Paint.DrawIcon( box, State == RowState.Included ? "check" : "close", 12 );
 				}
 

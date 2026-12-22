@@ -44,9 +44,9 @@ internal sealed class EditorSplashScreen : PanelWindow
 			Root.AddClass( "window-drag" );
 			Root.Style.Position = PositionMode.Relative;
 			Root.Style.FlexDirection = FlexDirection.Column;
-			Root.Style.FontFamily = "Roboto";
+			Root.Style.FontFamily = "Inter";
 			Root.Style.FontColor = Color.White;
-			Root.Style.BackgroundColor = Color.Parse( "#191f2b" );
+			Root.Style.BackgroundColor = Color.Parse( "#12141b" );
 
 			var splash = Root.Add.Panel();
 			splash.Style.Position = PositionMode.Relative;
@@ -82,15 +82,15 @@ internal sealed class EditorSplashScreen : PanelWindow
 
 			TitleLabel = info.AddChild<PanelLabel>();
 			TitleLabel.Selectable = false;
-			TitleLabel.Style.Set( "position: absolute; left: 20px; right: 170px; top: 16px; font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;" );
+			TitleLabel.Style.Set( "position: absolute; left: 20px; right: 170px; top: 16px; font-family: Poppins; font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;" );
 
 			var track = info.Add.Panel();
-			track.Style.Set( "position: absolute; left: 20px; right: 20px; bottom: 16px; height: 3px;" );
+			track.Style.Set( "position: absolute; left: 20px; right: 20px; bottom: 18px; height: 2px;" );
 			track.Style.BackgroundColor = Color.White.WithAlpha( 0.08f );
 			ProgressBar = track.Add.Panel();
 			ProgressBar.Style.Width = 0;
 			ProgressBar.Style.Height = Length.Percent( 100 );
-			ProgressBar.Style.BackgroundColor = Color.Parse( "#f01820" );
+			ProgressBar.Style.BackgroundColor = Color.Parse( "#b0e24d" );
 
 			MessageLabel = info.AddChild<PanelLabel>();
 			MessageLabel.Text = "Starting editor…";
@@ -132,7 +132,7 @@ internal sealed class EditorSplashScreen : PanelWindow
 		EditorCookie.Set( "splash.position", Position );
 		if ( Singleton == this )
 		{
-			g_pToolFramework2.SetStallMonitorPanelWindow( IntPtr.Zero );
+			NativeEngine.EngineGlobal.ToolsStallMonitor_SetPlatWindow( IntPtr.Zero );
 			Singleton = null;
 			ManagedTools.HoldHeartbeat( false );
 		}
@@ -170,7 +170,7 @@ internal sealed class EditorSplashScreen : PanelWindow
 	internal static void RestoreStallMonitor()
 	{
 		if ( Singleton is { IsOpen: true } splash )
-			g_pToolFramework2.SetStallMonitorPanelWindow( splash.Handle );
+			NativeEngine.EngineGlobal.ToolsStallMonitor_SetPlatWindow( splash.Handle );
 	}
 
 	/// <summary>

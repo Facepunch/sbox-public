@@ -14,7 +14,20 @@ internal static class WindowInput
 	static IntPtr editorWindow, focusWindow;
 	static IHostInputSurface hostSurface;
 	static bool hostFocused;
-	static IntPtr InputWindow => editorWindow != IntPtr.Zero ? editorWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
+
+	// The host's panel window that the game stopped text input in
+	static IntPtr typingStoppedIn;
+	static IntPtr InputWindow => HostWindow != IntPtr.Zero ? HostWindow : editorWindow != IntPtr.Zero ? editorWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
+
+	/// <summary>
+	/// The panel window the play surface is part of, or zero.
+	/// </summary>
+	internal static IntPtr HostWindow => hostSurface?.Window ?? IntPtr.Zero;
+
+	/// <summary>
+	/// Whether the cursor over a panel window is the game's to set: it has focus and the cursor is on its surface.
+	/// </summary>
+	internal static bool HostHasCursor => focused && hostSurface is { HasCursor: true };
 
 	internal static void Initialize()
 	{
@@ -48,7 +61,19 @@ internal static class WindowInput
 	/// wraps it. Set it before its focus changes, which come through <see cref="OnEditorGameFocusChange"/> with a zero
 	/// window, and clear it after the surface lost focus.
 	/// </summary>
-	internal static void SetHostSurface( IHostInputSurface surface ) => hostSurface = surface;
+	internal static void SetHostSurface( IHostInputSurface surface )
+	{
+		LetHostWindowType();
+		hostSurface = surface;
+	}
+
+	/// <summary>
+	/// The game doesn't have the keyboard, so what's typed in the window it's part of is the editor's.
+	/// </summary>
+	static void LetHostWindowType()
+	{
+		if ( HostWindow != IntPtr.Zero || typingStoppedIn != IntPtr.Zero ) SetIMEAllowed( true );
+	}
 
 	/// <summary>The play widget's <c>SDL_Window*</c> gained or lost focus.</summary>
 	internal static void OnEditorGameFocusChange( IntPtr window, bool value )
@@ -67,7 +92,7 @@ internal static class WindowInput
 		if ( !initialized || Application.IsUnitTest ) return;
 		var tools = IToolsDll.Current;
 		var window = Sdl.GetKeyboardFocus();
-		var panelFocused = window != IntPtr.Zero && Sandbox.UI.PanelWindows.Find( window ) is not null;
+		var panelFocused = window != IntPtr.Zero && window != HostWindow && Sandbox.UI.PanelWindows.Find( window ) is not null;
 		var hostActive = tools?.IsApplicationActive ?? (window != IntPtr.Zero);
 		var isActive = hostActive || panelFocused;
 		var gameWindow = GameWindow.Current?.Handle ?? IntPtr.Zero;
@@ -94,6 +119,7 @@ internal static class WindowInput
 		else
 		{
 			SetRelativeMouseMode( false );
+			LetHostWindowType();
 			SdlCursors.ShowArrow();
 		}
 	}
@@ -119,8 +145,21 @@ internal static class WindowInput
 
 	internal static void SetIMEAllowed( bool value )
 	{
-		if ( !initialized || noIme || imeAllowed == value ) return;
+		if ( !focused && HostWindow != IntPtr.Zero ) value = true;
+
 		var window = InputWindow;
+		if ( typingStoppedIn != IntPtr.Zero )
+		{
+			// The surface can have left the window since, or the window closed
+			if ( Sandbox.UI.PanelWindows.Find( typingStoppedIn ) is null )
+			{
+				typingStoppedIn = IntPtr.Zero;
+				imeAllowed = true;
+			}
+			else if ( value ) window = typingStoppedIn;
+		}
+
+		if ( !initialized || noIme || imeAllowed == value ) return;
 		if ( window == IntPtr.Zero ) return;
 		if ( OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() )
 		{
@@ -132,6 +171,7 @@ internal static class WindowInput
 			return;
 		}
 		imeAllowed = value;
+		typingStoppedIn = !value && window == HostWindow ? window : IntPtr.Zero;
 		if ( !value )
 		{
 			var area = new Sdl.Rect();
@@ -145,6 +185,13 @@ internal static class WindowInput
 	internal static void SetIMETextLocation( int x, int y, int width, int height )
 	{
 		if ( !initialized || !imeAllowed || InputWindow == IntPtr.Zero ) return;
+		if ( HostWindow != IntPtr.Zero )
+		{
+			if ( !focused ) return;
+			var position = hostSurface.ToWindow( new Vector2( x, y ) );
+			(x, y) = ((int)position.x, (int)position.y);
+		}
+
 		// The editor text-input window is the top level, while the caret is relative to the play widget.
 		var surfaceWindow = focusWindow != IntPtr.Zero ? focusWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
 		if ( surfaceWindow != IntPtr.Zero && surfaceWindow != InputWindow )

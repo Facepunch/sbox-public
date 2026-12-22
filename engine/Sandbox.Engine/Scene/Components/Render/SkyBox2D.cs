@@ -5,7 +5,7 @@ namespace Sandbox;
 /// </summary>
 [Title( "2D Skybox" )]
 [Category( "Rendering" )]
-[Icon( "visibility" )]
+[Icon( "cloud" )]
 [EditorHandle( "materials/gizmo/2dskybox.png" )]
 public class SkyBox2D : Component, Component.ExecuteInEditor
 {

@@ -24,7 +24,46 @@ internal static class ManagedTools
 	/// </summary>
 	internal static Task AccountLoginTask;
 
-	public static void InitStart()
+	/// <summary>
+	/// Everything the editor does between the native engine coming up and the rest of the managed engine starting.
+	/// </summary>
+	internal static void Startup()
+	{
+		StartSplashScreen();
+		StartStallMonitor();
+		InitStart();
+
+		var loadDependencies = !Sandbox.Utility.CommandLine.HasSwitch( "-disableassetsystem" );
+		if ( !loadDependencies ) Log.Warning( "The asset system is disabled (-disableassetsystem). Assets won't know what they're made from." );
+
+		IAssetSystem.InitializeAssetSystem( loadDependencies, !Sandbox.Utility.CommandLine.HasSwitch( "-disable_asset_autorecompile" ) );
+
+		InitFinish();
+	}
+
+	/// <summary>
+	/// The window that says the editor's busy once the main thread hasn't answered for 5 seconds.
+	/// </summary>
+	static unsafe void StartStallMonitor()
+	{
+		NativeEngine.EngineGlobal.ToolsStallMonitor_Initialize( 5000 );
+
+		using var image = Bitmap.CreateFromBytes( FileSystem.Root.ReadAllBytes( "/core/tools/images/common/hang_detected.png" ).ToArray() );
+		var pixels = image.GetPixels32();
+		var bgra = new byte[pixels.Length * 4];
+		for ( int i = 0; i < pixels.Length; i++ )
+		{
+			bgra[i * 4] = pixels[i].b;
+			bgra[i * 4 + 1] = pixels[i].g;
+			bgra[i * 4 + 2] = pixels[i].r;
+			bgra[i * 4 + 3] = pixels[i].a;
+		}
+
+		fixed ( byte* data = bgra )
+			NativeEngine.EngineGlobal.ToolsStallMonitor_SetDisplayImageRGBA( image.Width, image.Height, (IntPtr)data );
+	}
+
+	static void InitStart()
 	{
 		Log.Info( $"Editor Startup version {Sandbox.Application.Version}" );
 		//
@@ -44,10 +83,10 @@ internal static class ManagedTools
 		BindSystem.ThrottleUpdates = true;
 		BindSystem.CatchExceptions = true;
 
-		InitQt();
-
 		// Makes sure we have a Filesystem.Content early, even if projects aren't added yet
 		FileSystem.RebuildContentPath();
+
+		GameData.Initialize( IAssetSystem.LoadGameData() );
 	}
 
 	public static void InitFilesystem()
@@ -60,6 +99,11 @@ internal static class ManagedTools
 
 	public static void InitQt()
 	{
+#if PANEL_WIDGETS
+		// Fonts were loaded for every panel by FontManager
+		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/core/tools/images" ) );
+		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/addons/tools/assets" ) );
+#else
 		// Qt needs real paths on disk, but which case those are spelled in is the filesystem's
 		// business, not ours - so ask it rather than gluing strings onto the working directory.
 		QDir.addSearchPath( "toolimages", FileSystem.Root.GetFullPath( "/core/tools/images" ) );
@@ -73,11 +117,12 @@ internal static class ManagedTools
 		{
 			QFontDatabase.addApplicationFont( FileSystem.Root.GetFullPath( $"{fontFolder}/{file}" ) );
 		}
+#endif
 	}
 
 	private static FileWatch stylesWatcher;
 
-	public static void InitFinish()
+	static void InitFinish()
 	{
 		stylesWatcher = FileSystem.Root.Watch( "/addons/tools/assets/styles/*" );
 		stylesWatcher.OnChangedFile += ( x ) => Application.ReloadStyles();
@@ -107,6 +152,10 @@ internal static class ManagedTools
 	public static void RunFrame()
 	{
 		using var cpu = CpuFrame.Start();
+
+		// Nothing else says so while a game's being played, and it'd be taken for a hang
+		NativeEngine.EngineGlobal.ToolsStallMonitor_IndicateActivity();
+
 		using ( CpuApplication.Start() ) Application.StartFrame();
 
 		// Release all shortcut key states when the editor loses focus (alt-tab)
@@ -147,30 +196,7 @@ internal static class ManagedTools
 		EngineLoop.DrainFrameEndDisposables();
 
 		AssetSystem.Shutdown();
-	}
-
-	internal static void NativeHook( string name, IntPtr arg0, IntPtr arg1, IntPtr arg2 )
-	{
-		var method = typeof( ManagedTools ).GetMethod( name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic );
-		if ( method == null )
-		{
-			Log.Warning( $"Unknown tool hook: {name}" );
-			return;
-		}
-
-		var parameters = method.GetParameters();
-
-		if ( parameters.Length == 0 )
-		{
-			method?.Invoke( null, null );
-			return;
-		}
-
-		if ( parameters.Length == 1 )
-		{
-			method?.Invoke( null, new object[] { (Native.QWidget)arg0 } );
-			return;
-		}
+		NativeEngine.EngineGlobal.ToolsStallMonitor_Shutdown();
 	}
 
 	internal static void GlobalMousePressed( int button )
@@ -188,19 +214,36 @@ internal static class ManagedTools
 
 	internal static void GlobalMouseWheel( int x, int y, int modifiers )
 	{
-		if ( EditorShortcuts.InvokeWheel( y, QtHelpers.Translate( (QtKeyboardModifiers)modifiers ) ) )
-			return;
-
-		Application.accumulatedCursorDelta += new Vector2( x / 120, y / 120 );
+		HandleWheel( new Vector2( x, y ), QtHelpers.Translate( (QtKeyboardModifiers)modifiers ) );
 	}
 
-	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent )
+	/// <summary>
+	/// The wheel turned over any of the editor's windows: 120 a notch.
+	/// </summary>
+	internal static void HandleWheel( Vector2 delta, KeyboardModifiers modifiers )
+	{
+		if ( EditorShortcuts.InvokeWheel( (int)delta.y, modifiers ) )
+			return;
+
+		Application.accumulatedCursorDelta += new Vector2( (int)delta.x / 120, (int)delta.y / 120 );
+	}
+
+#if PANEL_WIDGETS
+	// Only Qt's own windows get here, and shortcuts come from the widgets' windows
+	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent ) => false;
+#else
+	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent ) => HandleKey( press, new KeyEvent( keyEvent ) );
+#endif
+
+	/// <summary>
+	/// A key went down or up in any of the editor's windows. Returns whether it was a shortcut.
+	/// </summary>
+	internal static bool HandleKey( bool press, KeyEvent ev )
 	{
 		// The play widget passes its keys to the game while it has focus, so the editor's shortcuts must not take them
 		if ( PlayWidgetInput.HasGameFocus )
 			return false;
 
-		var ev = new KeyEvent( keyEvent );
 		KeyCode key = ev.Key;
 
 		if ( key == KeyCode.AsciiTilde || key == KeyCode.QuoteLeft )
@@ -250,8 +293,6 @@ internal static class ManagedTools
 		return !EditorShortcuts.AllowShortcuts || PlayWidgetInput.HasGameFocus;
 	}
 
-	internal static void RunConsoleCommand( string command ) => Sandbox.ConVarSystem.Run( command );
-
 	internal static void OnToolCommand( string v )
 	{
 		var parts = v.SplitQuotesStrings();
@@ -270,23 +311,31 @@ internal static class ManagedTools
 		HoldHeartbeat( true );
 		EditorSplashScreen.Pump();
 
+#if PANEL_WIDGETS
+		NestedLoop.Spin();
+#else
 		g_pToolFramework2.Spin();
+#endif
 	}
 	static int heartbeatHolds;
 
 	/// <summary>
-	/// Qt's heartbeat timer (<see cref="OnQtHeartbeat"/>) runs only while something needs pumping from it: the splash
+	/// The heartbeat timer (<see cref="OnQtHeartbeat"/>) runs only while something needs pumping from it: the splash
 	/// screen, or a blocking call such as a drag (<see cref="BlockingLoopPumper"/>). Otherwise it would do nothing,
-	/// and each of its ticks costs the main thread Qt's timer dispatch.
+	/// and each of its ticks costs the main thread a timer dispatch.
 	/// </summary>
 	internal static void HoldHeartbeat( bool hold )
 	{
 		heartbeatHolds = Math.Max( 0, heartbeatHolds + (hold ? 1 : -1) );
+#if PANEL_WIDGETS
+		Heartbeat.Set( heartbeatHolds > 0 );
+#else
 		Native.QApp.SetHeartbeat( heartbeatHolds > 0 );
+#endif
 	}
 
 	/// <summary>
-	/// Attempted to be called every 16ms, even when Qt is blocking
+	/// Attempted to be called every 16ms, even when Qt or the system is blocking
 	/// </summary>
 	public static void OnQtHeartbeat()
 	{

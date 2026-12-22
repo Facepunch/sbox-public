@@ -674,7 +674,7 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 		var r = Paint.DrawText( pos, title );
 		pos.y = r.Bottom;
 
-		Paint.SetPen( Theme.Primary.WithAlpha( 0.9f ) );
+		Paint.SetPen( Theme.TextHighlight.WithAlpha( 0.9f ) );
 		Paint.SetDefaultFont();
 		Paint.DrawText( pos, subtitle );
 

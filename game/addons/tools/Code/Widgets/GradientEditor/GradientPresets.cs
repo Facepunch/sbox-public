@@ -125,7 +125,7 @@ public class GradientPresets : ListView
 
 		if ( item.Object is GradientPreset preset )
 		{
-			Paint.SetPen( Theme.Blue.WithAlpha( Paint.HasMouseOver ? 1 : 0.7f ), 3.0f );
+			Paint.SetPen( Theme.Primary.WithAlpha( Paint.HasMouseOver ? 1 : 0.7f ), 3.0f );
 			Paint.ClearBrush();
 			preset.gradient.PaintBlock( rect );
 

@@ -84,8 +84,8 @@ public partial class SceneViewportWidget : Widget
 		FocusMode = FocusMode.TabOrClickOrWheel;
 
 		Overlay = new SceneOverlayWidget( this );
-		Overlay.Position = ScreenPosition;
-		Overlay.Size = Size;
+		Renderer.AddOverlay( Overlay );
+		Overlay.UpdateDimensions();
 		Overlay.Show();
 
 		FocusMode = FocusMode.None;
@@ -199,7 +199,7 @@ public partial class SceneViewportWidget : Widget
 
 		//
 		// tony: Check if the mouse is hovering this viewport
-		// we were previously using Application.HoveredWidget but Qt is unreliable at providing the hovered widget at fractional DPI scales, and I can't figure out why
+		// rather than Application.HoveredWidget, which is whatever's in front of it
 		//
 		hasMouseInput = IsActiveWindow && Renderer.IsUnderMouse;
 	}
@@ -366,7 +366,7 @@ public partial class SceneViewportWidget : Widget
 			if ( State.Is2D )
 			{
 				if ( !State.ShowSkyIn2D )
-					_activeCamera.BackgroundColor = Color.Black;
+					_activeCamera.BackgroundColor = Theme.StatusBarBackground;
 
 				_activeCamera.RenderExcludeTags.Set( "skybox", !State.ShowSkyIn2D );
 			}
@@ -481,7 +481,7 @@ public partial class SceneViewportWidget : Widget
 		return false;
 	}
 
-	// Cursor positions arrive as logical Qt coordinates; the active camera renders at physical pixels
+	// Cursor positions arrive in UI units; the active camera renders at physical pixels
 	// (CustomSize == Renderer.Size * DpiScale), so scale by this widget's DpiScale to match.
 	Ray ScreenPixelToRay( Vector2 localPixelPosition )
 	{

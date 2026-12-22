@@ -65,6 +65,50 @@ public class PanelRecordingReuseTest
 		AssertSameAsFresh( root );
 	}
 
+	static int? Picture( RootPanel root, params Texture[] except )
+	{
+		Frame( root );
+		var hash = new HashCode();
+		return root.TryHashPicture( except.ToList(), ref hash ) ? hash.ToHashCode() : null;
+	}
+
+	/// <summary>
+	/// A window leaves what it drew alone for as long as this stays the same.
+	/// </summary>
+	[TestMethod]
+	public void PictureChangesWithWhatsDrawn()
+	{
+		using var image = Texture.Create( 4, 4 ).WithData( new byte[64] ).Finish();
+		var root = Root();
+		var child = Child( root, "width: 100px; height: 100px; background-color: red;" );
+		child.Style.BackgroundImage = image;
+
+		var picture = Picture( root );
+		Assert.IsNotNull( picture );
+		Assert.AreEqual( picture, Picture( root ) );
+
+		child.Style.Width = 50;
+		var resized = Picture( root );
+		Assert.AreNotEqual( picture, resized );
+
+		image.Update( new byte[64] );
+		Assert.AreNotEqual( resized, Picture( root ), "a texture was written to" );
+	}
+
+	/// <summary>
+	/// Nobody says when a render target is drawn into, so a picture with one in it isn't known, unless it's expected.
+	/// </summary>
+	[TestMethod]
+	public void PictureWithARenderTargetIsUnknown()
+	{
+		using var target = Texture.CreateRenderTarget().WithSize( 16, 16 ).Create();
+		var root = Root();
+		Child( root, "width: 100px; height: 100px;" ).Style.BackgroundImage = target;
+
+		Assert.IsNull( Picture( root ) );
+		Assert.IsNotNull( Picture( root, target ) );
+	}
+
 	/// <summary>
 	/// What <paramref name="root"/> holds draws what recording it afresh does: the same instances, naming rows of the
 	/// same value. Row indices may differ, since replayed rows are added in another order.

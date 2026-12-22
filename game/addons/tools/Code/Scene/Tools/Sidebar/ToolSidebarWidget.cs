@@ -1,4 +1,4 @@
-﻿using Sandbox.UI;
+using Sandbox.UI;
 
 namespace Editor;
 
@@ -20,18 +20,23 @@ public class ToolSidebarWidget : Widget
 		Paint.DrawRect( Paint.LocalRect, 0 );
 	}
 
-	public void AddTitle( string title, string icon = "people" )
+	public void AddTitle( string title, string icon = "people" ) => AddTitleWidget( title, icon );
+
+	internal SidebarTitle AddTitleWidget( string title, string icon )
 	{
-		var titleRow = Layout.AddRow();
-		titleRow.Margin = new Margin( 0, 0, 0, 8 );
-		titleRow.Spacing = 4;
+		var widget = Layout.Add( new SidebarTitle { Title = title, Icon = icon } );
+		Layout.AddSpacingCell( 4 );
+		return widget;
+	}
 
-		var iconLabel = titleRow.Add( new IconButton( icon ), 0 );
-		iconLabel.IconSize = 18;
-		iconLabel.Background = Color.Transparent;
-		iconLabel.Foreground = Theme.Blue;
-
-		var titleLabel = titleRow.Add( new Label.Header( title ), 1 );
+	/// <summary>
+	/// Add a row with a name at the left and something to choose with beside it.
+	/// </summary>
+	internal T AddLabeled<T>( string name, T widget ) where T : Widget
+	{
+		var row = Layout.AddRow();
+		row.Add( new Label( name ) { FixedWidth = 64 } );
+		return row.Add( widget, 1 );
 	}
 
 	public Layout AddGroup( string title, SizeMode sizeMode = SizeMode.CanShrink, bool collapsible = false )
@@ -65,18 +70,17 @@ public class ToolSidebarWidget : Widget
 
 	public IconButton CreateButton( string text, string icon, string keybind, Action clicked, bool enabled, Layout addToLayout = null, bool active = false )
 	{
-		var btn = new IconButton( icon, clicked, this )
+		var btn = new SidebarButton( icon, clicked, this )
 		{
 			Enabled = enabled,
 			ToolTip = ShortcutTip( text, keybind ),
-			IconSize = 24,
-			FixedSize = 32,
+			IconSize = 20,
+			FixedSize = 28,
 		};
 
 		if ( active )
 		{
-			btn.Background = Theme.Blue.WithAlpha( 0.2f );
-			btn.Foreground = Theme.Blue;
+			btn.IsActive = true;
 		}
 
 		addToLayout?.Add( btn );
@@ -86,7 +90,7 @@ public class ToolSidebarWidget : Widget
 
 	public Widget CreateSmallButton( string text, string icon, string keybind, Action clicked, bool enabled, Layout addToLayout = null )
 	{
-		var btn = new IconButton( icon, clicked, this )
+		var btn = new SidebarButton( icon, clicked, this )
 		{
 			Enabled = enabled,
 			ToolTip = ShortcutTip( text, keybind ),
@@ -120,53 +124,139 @@ public class ToolSidebarWidget : Widget
 
 		var group = AddGroup( "Shortcuts", collapsible: true );
 		for ( var i = 0; i < shortcuts.Length; i++ )
-			group.Add( new ShortcutRow( shortcuts[i].Name, shortcuts[i].Keys, i ) );
+			group.Add( new ShortcutRow( shortcuts[i].Name, shortcuts[i].Keys ) );
 	}
 }
 
 /// <summary>
-/// A single shortcut row: name on the left, keys on the right, with alternating background.
+/// The name of what the sidebar's for, at its top.
+/// </summary>
+internal sealed class SidebarTitle : Widget
+{
+	public string Title
+	{
+		get;
+		set
+		{
+			field = value;
+			Update();
+		}
+	}
+
+	public string Icon
+	{
+		get;
+		set
+		{
+			field = value;
+			Update();
+		}
+	}
+
+	public SidebarTitle() : base( null )
+	{
+		FixedHeight = 24;
+	}
+
+	protected override void OnPaint()
+	{
+		var rect = LocalRect;
+
+		if ( !string.IsNullOrEmpty( Icon ) )
+		{
+			Paint.SetPen( Theme.TextLight );
+			Paint.DrawIcon( rect with { Width = 18 }, Icon, 18 );
+			rect.Left += 24;
+		}
+
+		Paint.SetPen( Theme.Text );
+		Paint.SetHeadingFont( 13, 500, sizeInPixels: true );
+		Paint.DrawText( rect, Title ?? "", TextFlag.LeftCenter | TextFlag.SingleLine );
+	}
+}
+
+/// <summary>
+/// One of the small square buttons in a sidebar. It has a box only while it can be used, so a row of ones that can't is quiet.
+/// </summary>
+internal sealed class SidebarButton( string icon, Action onClick = null, Widget parent = null ) : IconButton( icon, onClick, parent )
+{
+	protected override void OnPaint()
+	{
+		if ( Enabled )
+		{
+			base.OnPaint();
+			return;
+		}
+
+		Paint.Antialiasing = true;
+		Paint.SetPen( Foreground.WithAlphaMultiplied( 0.3f ) );
+		Paint.DrawIcon( LocalRect, Icon, IconSize, TextFlag.Center );
+	}
+}
+
+/// <summary>
+/// A button that finishes what a tool's doing. Only its symbol has a colour.
+/// </summary>
+internal sealed class ToolActionButton( string title, string icon, Color? color = null ) : Button( title, icon )
+{
+	protected override void OnPaint()
+	{
+		Theme.DrawButtonBox( LocalRect, Theme.ButtonBackground, Enabled );
+
+		Paint.SetDefaultFont();
+		const float iconSize = 16;
+		const float gap = 6;
+		var width = Paint.MeasureText( Text ).x + iconSize + gap;
+		var rect = LocalRect with { Left = MathF.Round( LocalRect.Center.x - width / 2 ) };
+
+		var text = Enabled ? Color.Lerp( Theme.Text, Color.White, Paint.HoverAmount ) : Theme.TextDisabled;
+		Paint.SetPen( Enabled ? color ?? Theme.TextLight : Theme.TextDisabled );
+		Paint.DrawIcon( rect with { Width = iconSize }, Icon, iconSize );
+
+		Paint.SetPen( text );
+		Paint.DrawText( rect with { Left = rect.Left + iconSize + gap }, Text, TextFlag.LeftCenter | TextFlag.SingleLine | TextFlag.DontClip );
+	}
+}
+
+/// <summary>
+/// A single shortcut row: name on the left, keys on the right.
 /// </summary>
 file class ShortcutRow : Widget
 {
 	readonly string _name;
 	readonly string _keys;
-	readonly int _index;
 
-	public ShortcutRow( string name, string keys, int index )
+	public ShortcutRow( string name, string keys )
 	{
 		_name = name;
 		_keys = keys;
-		_index = index;
-		FixedHeight = 20;
+		FixedHeight = 18;
 	}
 
 	protected override void OnPaint()
 	{
-		Paint.ClearPen();
-		Paint.SetBrush( _index % 2 == 1 ? Theme.WidgetBackground.Darken( 0.1f ) : Theme.WidgetBackground );
-		Paint.DrawRect( LocalRect, 2 );
+		Paint.SetDefaultFont();
 
-		Paint.Antialiasing = true;
-		Paint.TextAntialiasing = true;
-		Paint.SetDefaultFont( 7 );
-
-		var rect = LocalRect.Shrink( 8, 0 );
-		Paint.SetPen( Theme.Text.WithAlpha( 0.7f ) );
-		Paint.DrawText( rect, _name, TextFlag.LeftCenter );
-		Paint.SetPen( Theme.Text.WithAlpha( 0.4f ) );
-		Paint.DrawText( rect, _keys, TextFlag.RightCenter );
+		Paint.SetPen( Theme.TextLight );
+		Paint.DrawText( LocalRect, _name, TextFlag.LeftCenter );
+		Paint.SetPen( Theme.TextLight.WithAlphaMultiplied( 0.6f ) );
+		Paint.DrawText( LocalRect, _keys, TextFlag.RightCenter );
 	}
 }
 
+/// <summary>
+/// A section of a sidebar: its name with a line after it, and what's in it under that.
+/// </summary>
 internal class SidebarGroupWidget : Widget
 {
+	const float HeaderHeight = 24;
+
 	public readonly Layout ContentLayout;
 
 	public string Title { get; set; }
 	public bool Collapsible { get; set; }
 
-	Widget _contentWidget;
+	readonly Widget _contentWidget;
 	bool _collapsed;
 	bool _titleHovered;
 
@@ -176,8 +266,7 @@ internal class SidebarGroupWidget : Widget
 		set
 		{
 			_collapsed = value;
-			_contentWidget.Visible = !value;
-			Layout.Margin = value ? new Margin( 8, 16, 8, 0 ) : new Margin( 8, 16, 8, 8 );
+			UpdateContent();
 			if ( Collapsible ) EditorCookie.Set( $"SidebarGroup.{Title}", value );
 		}
 	}
@@ -185,8 +274,6 @@ internal class SidebarGroupWidget : Widget
 	public SidebarGroupWidget( Widget parent = null ) : base( parent )
 	{
 		Layout = Layout.Column();
-		Layout.Spacing = 2;
-		Layout.Margin = new Margin( 8, 16, 8, 8 );
 
 		_contentWidget = new Widget( this );
 		_contentWidget.Layout = Layout.Column();
@@ -198,14 +285,22 @@ internal class SidebarGroupWidget : Widget
 		HorizontalSizeMode = SizeMode.Expand | SizeMode.CanGrow;
 		VerticalSizeMode = SizeMode.CanShrink;
 		MouseTracking = true;
+
+		UpdateContent();
 	}
 
 	public void RestoreState()
 	{
 		if ( !Collapsible ) return;
 		_collapsed = EditorCookie.Get( $"SidebarGroup.{Title}", false );
+		UpdateContent();
+	}
+
+	void UpdateContent()
+	{
 		_contentWidget.Visible = !_collapsed;
-		Layout.Margin = _collapsed ? new Margin( 8, 16, 8, 0 ) : new Margin( 8, 16, 8, 8 );
+		Layout.Margin = new Margin( 0, HeaderHeight, 0, _collapsed ? 0 : 8 );
+		Update();
 	}
 
 	protected override Vector2 SizeHint()
@@ -213,26 +308,23 @@ internal class SidebarGroupWidget : Widget
 		return 0;
 	}
 
-	protected override void OnMouseMove( MouseEvent e )
-	{
-		var wasHovered = _titleHovered;
-		_titleHovered = Collapsible && e.LocalPosition.y < 14;
-		if ( wasHovered != _titleHovered ) Update();
-	}
+	protected override void OnMouseMove( MouseEvent e ) => SetTitleHovered( Collapsible && e.LocalPosition.y < HeaderHeight );
 
-	protected override void OnMouseLeave()
+	protected override void OnMouseLeave() => SetTitleHovered( false );
+
+	void SetTitleHovered( bool hovered )
 	{
-		if ( _titleHovered )
-		{
-			_titleHovered = false;
-			Update();
-		}
+		if ( _titleHovered == hovered ) return;
+
+		_titleHovered = hovered;
+		Cursor = hovered ? CursorShape.Finger : CursorShape.Arrow;
+		Update();
 	}
 
 	protected override void OnMouseClick( MouseEvent e )
 	{
 		if ( !Collapsible ) return;
-		if ( e.LocalPosition.y > 14 ) return;
+		if ( e.LocalPosition.y > HeaderHeight ) return;
 
 		Collapsed = !Collapsed;
 		e.Accepted = true;
@@ -240,35 +332,21 @@ internal class SidebarGroupWidget : Widget
 
 	protected override void OnPaint()
 	{
-		base.OnPaint();
+		var rect = LocalRect with { Height = HeaderHeight };
 
-		var controlRect = Paint.LocalRect;
-		controlRect.Top += 6;
-		controlRect = controlRect.Shrink( 0, 0, 1, 1 );
-
-		Paint.Antialiasing = true;
-		Paint.TextAntialiasing = true;
-
-		if ( !Collapsed )
-		{
-			Paint.SetBrushAndPen( Theme.Text.WithAlpha( 0.01f ), Theme.Text.WithAlpha( 0.1f ) );
-			Paint.DrawRect( controlRect, 4 );
-		}
-
-		var textAlpha = _titleHovered ? 1.0f : 0.6f;
-		Paint.SetPen( Theme.TextControl.WithAlpha( textAlpha ) );
-		Paint.SetDefaultFont( 7, 500 );
+		Paint.SetDefaultFont( 8, 500 );
+		Paint.SetPen( _titleHovered ? Theme.Text : Theme.TextLight );
+		var title = Paint.DrawText( rect, Title ?? "", TextFlag.LeftCenter | TextFlag.SingleLine );
 
 		if ( Collapsible )
 		{
-			var icon = Collapsed ? "chevron_right" : "expand_more";
-			Paint.DrawIcon( new Rect( 2, -2, 12, 14 ), icon, 10 );
-			Paint.DrawText( new Vector2( 16, 0 ), Title );
-			Cursor = CursorShape.Finger;
+			Paint.DrawIcon( rect with { Left = rect.Right - 16 }, _collapsed ? "chevron_left" : "expand_more", 14 );
+			rect.Right -= 20;
 		}
-		else
-		{
-			Paint.DrawText( new Vector2( 12, 0 ), Title );
-		}
+
+		Paint.Antialiasing = false;
+		Paint.ClearPen();
+		Paint.SetBrush( Color.White.WithAlpha( 0.08f ) );
+		Paint.DrawRect( new Rect( title.Right + 8, MathF.Floor( rect.Center.y ), MathF.Max( 0, rect.Right - title.Right - 8 ), 1 ) );
 	}
 }

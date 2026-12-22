@@ -201,20 +201,18 @@ public class VerticalTab : Button
 			return;
 		}
 
-		if ( Paint.HasMouseOver )
-		{
-			Paint.SetBrush( Theme.SurfaceBackground );
-			Paint.DrawRect( LocalRect );
-		}
-
 		if ( IsActive )
 		{
-			Paint.SetBrush( Theme.Primary );
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.SurfaceBackground );
 			Paint.DrawRect( LocalRect );
+			Paint.SetBrush( Theme.Active );
+			Paint.DrawRect( LocalRect with { Width = 2 } );
 		}
+		else Theme.DrawHover( LocalRect.Shrink( 2 ) );
 
 		Paint.ClearBrush();
-		Paint.SetPen( Theme.TextControl );
+		Paint.SetPen( IsActive ? Theme.TextSelected : Theme.TextControl );
 		Paint.DrawIcon( LocalRect, Icon, 16.0f );
 	}
 }

@@ -184,11 +184,6 @@ namespace Editor
 				return;
 			}
 
-			//
-			// Don't limit the framerate for the next 10 frames
-			//
-			g_pToolFramework2.SetWantsFullFrameRate( 10 );
-
 			var dest = MathX.SmoothDamp( SmoothScrollTarget, 0, ref smoothScrollVelocity, scrollTime, RealTime.Delta );
 
 			var difference = SmoothScrollTarget - dest;

@@ -9,6 +9,11 @@
     <ProjectReference Include="../../Sandbox.Services.Public/Sandbox.Services.Public.csproj" />
   </ItemGroup>
   <ItemGroup>
+	<!-- The editor's panel painting, on its own: the rest of Sandbox.Tools brings the engine -->
+	<Compile Include="../../Sandbox.Tools/Panels/Painting/**/*.cs" Exclude="../../Sandbox.Tools/Panels/Painting/Paint.Widget.cs" Link="EditorPaint/%(Filename)%(Extension)" />
+	<Compile Include="../../Sandbox.Tools/Qt/Graphic/PaintEnums.cs" Link="EditorPaint/PaintEnums.cs" />
+  </ItemGroup>
+  <ItemGroup>
 	<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" />
   </ItemGroup>
 </Project>

@@ -640,12 +640,12 @@ public sealed class SelectionSetsDock : Widget
 		}
 		else if ( isHovered )
 		{
-			Paint.SetBrush( Theme.SelectedBackground.WithAlpha( 0.25f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.05f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 		else if ( isEven )
 		{
-			Paint.SetBrush( Theme.SurfaceLightBackground.WithAlpha( 0.1f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.012f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 
@@ -667,7 +667,7 @@ public sealed class SelectionSetsDock : Widget
 			}
 
 			Paint.ClearPen();
-			Paint.SetBrush( position == DropPosition.Inside ? Theme.Blue.WithAlpha( 0.3f ) : Theme.Blue );
+			Paint.SetBrush( position == DropPosition.Inside ? Theme.Primary.WithAlpha( 0.3f ) : Theme.Primary );
 			Paint.DrawRect( dropRect, 2 );
 		}
 
@@ -830,7 +830,7 @@ public sealed class SelectionSetsDock : Widget
 			Paint.DrawRect( LocalRect, Theme.ControlRadius );
 
 			Paint.ClearBrush();
-			Paint.SetPen( Theme.Primary );
+			Paint.SetPen( Theme.TextHighlight );
 			Paint.DrawIcon( LocalRect, Icon, 14, TextFlag.Center );
 		}
 	}

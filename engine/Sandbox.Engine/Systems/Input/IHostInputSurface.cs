@@ -4,9 +4,9 @@ using NativeEngine;
 namespace Sandbox.Engine;
 
 /// <summary>
-/// A game surface in a native window the host owns, with no SDL window over it to read input from or capture the mouse
-/// with: the editor's play widget on Linux and macOS, where SDL doesn't adopt Qt's windows. The host passes the surface's input to
-/// <see cref="HostSurfaceInput"/>, and <see cref="WindowInput"/> has it capture the mouse.
+/// A game surface with no window of its own to read input from or capture the mouse with: the editor's play widget, inside
+/// a panel window, or in a native window of Qt's on Linux and macOS, where SDL doesn't adopt those. The host passes the
+/// surface's input to <see cref="HostSurfaceInput"/>, and <see cref="WindowInput"/> has it capture the mouse.
 /// </summary>
 internal interface IHostInputSurface
 {
@@ -20,6 +20,22 @@ internal interface IHostInputSurface
 	/// Move the cursor to a position on the surface.
 	/// </summary>
 	void WarpCursor( Vector2 position );
+
+	/// <summary>
+	/// The SDL window the surface is part of, or zero without one. While the surface has focus, keys and text sent to this
+	/// window are the game's, and so is the mouse while it's captured (<see cref="SdlEvents"/>).
+	/// </summary>
+	IntPtr Window => IntPtr.Zero;
+
+	/// <summary>
+	/// A position on the surface as one in <see cref="Window"/>.
+	/// </summary>
+	Vector2 ToWindow( Vector2 position ) => position;
+
+	/// <summary>
+	/// Whether the cursor is over the surface, in a window that otherwise sets its own cursor.
+	/// </summary>
+	bool HasCursor => false;
 }
 
 /// <summary>
@@ -52,12 +68,12 @@ internal static class HostSurfaceInput
 	/// <summary>
 	/// A mouse button at a position on the surface.
 	/// </summary>
-	internal static void OnMouseButton( ButtonCode button, bool down, Vector2 position )
+	internal static void OnMouseButton( ButtonCode button, bool down, Vector2 position, int clicks = 1 )
 	{
 		// As SdlEvents does a button: the click that focuses the surface lands where the cursor is, not where it was last seen
 		if ( !WindowInput.GetRelativeMouseMode() && InputRouter.MouseCursorPosition != position )
 			InputRouter.OnMousePositionChange( position.x, position.y, 0, 0 );
-		if ( button != ButtonCode.BUTTON_CODE_INVALID ) InputRouter.OnMouseButton( button, down );
+		if ( button != ButtonCode.BUTTON_CODE_INVALID ) InputRouter.OnMouseButton( button, down, clicks );
 	}
 
 	/// <summary>

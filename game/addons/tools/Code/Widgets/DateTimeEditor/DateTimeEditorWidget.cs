@@ -152,7 +152,7 @@ public partial class DateTimeEditorWidget : Widget
 			};
 			if ( currentDay.Year == _value.Year && currentDay.Month == _value.Month && currentDay.Day == _value.Day )
 			{
-				btn.Tint = Theme.Blue;
+				btn.Tint = Theme.Primary;
 			}
 
 			currentDay = currentDay.AddDays( 1 );

@@ -15,26 +15,20 @@ partial class EdgeCutTool
 
 			AddTitle( "Edge Cut Tool", "polyline" );
 
-			var group = AddGroup( "Loop Mode" );
-			var row = group.AddRow();
-			row.Spacing = 4;
-
+			var group = AddGroup( "Properties" );
 			var serialized = tool.GetSerialized();
 			var property = serialized.GetProperty( nameof( EdgeCutTool.LoopMode ) );
-			row.Add( ControlSheetRow.Create( property ) ).FixedHeight = Theme.ControlHeight;
-			row.AddStretchCell();
+			group.Add( ControlSheetRow.Create( property ) );
 
-			Layout.AddSpacingCell( 8 );
-
-			row = Layout.AddRow();
+			var row = Layout.AddRow();
 			row.Spacing = 4;
 
-			var apply = new Button( "Apply", "done" );
+			var apply = new ToolActionButton( "Apply", "done", Theme.Green );
 			apply.Clicked = Apply;
 			apply.ToolTip = ShortcutTip( "Apply", "mesh.edge-cut-apply" );
 			row.Add( apply );
 
-			var cancel = new Button( "Cancel", "close" );
+			var cancel = new ToolActionButton( "Cancel", "close" );
 			cancel.Clicked = Cancel;
 			cancel.ToolTip = ShortcutTip( "Cancel", "mesh.edge-cut-cancel" );
 			row.Add( cancel );

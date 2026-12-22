@@ -14,6 +14,7 @@ using System.Threading;
 [Title( "Indirect Light Volume (DDGI)" )]
 [Category( "Light" )]
 [Icon( "grid_view" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/lpv.png" )]
 [Alias( "DDGIVolume" )]
 public sealed partial class IndirectLightVolume : Component, Component.ExecuteInEditor, Component.DontExecuteOnServer, ISceneCompile

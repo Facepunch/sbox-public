@@ -5,7 +5,7 @@
 /// </summary>
 [Title( "Box Emitter" )]
 [Category( "Effects" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "select" )]
 public sealed class ParticleBoxEmitter : ParticleEmitter
 {
 	[Property] public Vector3 Size { get; set; } = 50.0f;

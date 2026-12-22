@@ -30,7 +30,6 @@ public class PopupDialogWidget : Widget
 
 		MessageLabel = column.Add( new Label() );
 		MessageLabel.WordWrap = true;
-		MessageLabel.MinimumWidth = 600;
 		MessageLabel.TextSelectable = true;
 
 		column.AddSpacingCell( 16 );

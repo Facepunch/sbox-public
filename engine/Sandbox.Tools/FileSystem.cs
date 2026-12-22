@@ -96,7 +96,11 @@ public static class FileSystem
 			if ( string.IsNullOrWhiteSpace( contentPath ) ) continue;
 			if ( !System.IO.Directory.Exists( contentPath ) ) continue;
 
+#if PANEL_WIDGETS
+			ToolImages.AddFolder( contentPath );
+#else
 			QDir.addSearchPath( "toolimages", contentPath );
+#endif
 		}
 	}
 

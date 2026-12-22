@@ -121,7 +121,7 @@ partial class FaceTool
 
 			void AddAction( Layout row, string icon, Action action, string tooltip, string shortcut )
 			{
-				row.Add( new IconButton( $"meshtools/texture_tool_buttons/{icon}.png", action )
+				row.Add( new SidebarButton( $"meshtools/texture_tool_buttons/{icon}.png", action )
 				{
 					Enabled = enabled,
 					IconSize = 20,
@@ -133,7 +133,7 @@ partial class FaceTool
 			void AddSettings( Layout row, string tooltip, params string[] properties )
 			{
 				row.AddStretchCell();
-				var button = row.Add( new IconButton( "meshtools/additionals/settings.png" )
+				var button = row.Add( new SidebarButton( "meshtools/additionals/settings.png" )
 				{
 					Enabled = enabled,
 					IconSize = 18,

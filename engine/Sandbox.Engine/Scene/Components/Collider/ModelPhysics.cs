@@ -6,7 +6,7 @@
 [Expose]
 [Title( "Model Physics" )]
 [Category( "Physics" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "accessibility" )]
 public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasModel
 {
 	[Obsolete( "No longer in use" )]

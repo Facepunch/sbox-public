@@ -485,22 +485,24 @@ public static class SceneEditorMenus
 	}
 
 	// Children inherit visibility. Capturing them for undo would also edit linked instance contents.
-	static bool IsSelectionRoot( GameObject go )
+	static bool IsSelectionRoot( GameObject go, HashSet<GameObject> selection )
 	{
 		if ( go is Scene ) return false;
 
 		for ( var parent = go.Parent; parent is not null and not Scene; parent = parent.Parent )
-			if ( EditorScene.Selection.Contains( parent ) ) return false;
+			if ( selection.Contains( parent ) ) return false;
 
 		return true;
 	}
 
 	static void SetHidden( string name, IEnumerable<GameObject> objects, bool hidden )
 	{
+		var selection = objects.ToHashSet();
+
 		// Hide at the highest selected level, but remove every explicitly selected hidden tag.
 		var changed = hidden
-			? objects.Where( go => !go.Tags.Has( "hidden" ) && IsSelectionRoot( go ) ).ToArray()
-			: objects.Where( go => go.Tags.Has( "hidden", false ) ).ToArray();
+			? selection.Where( go => !go.Tags.Has( "hidden" ) && IsSelectionRoot( go, selection ) ).ToArray()
+			: selection.Where( go => go.Tags.Has( "hidden", false ) ).ToArray();
 		if ( changed.Length == 0 ) return;
 
 		using var undo = SceneEditorSession.Active.UndoScope( name )
@@ -530,9 +532,17 @@ public static class SceneEditorMenus
 	[Shortcut( "editor.toggle-visibility", "Alt+H" )]
 	public static void ToggleVisibility()
 	{
+		ToggleVisibility( EditorScene.Selection.OfType<GameObject>().ToArray() );
+	}
+
+	/// <summary>
+	/// Hide these from view in the editor, or show them if they're all hidden.
+	/// </summary>
+	internal static void ToggleVisibility( GameObject[] gos )
+	{
 		using var scope = SceneEditorSession.Scope();
-		var selected = EditorScene.Selection.OfType<GameObject>().Where( go => go is not Scene );
-		SetHidden( "Toggle Visibility", selected, selected.Any( go => !go.Tags.Has( "hidden" ) ) );
+		var objects = gos.Where( go => go is not Scene ).ToArray();
+		SetHidden( "Toggle Visibility", objects, objects.Any( go => !go.Tags.Has( "hidden" ) ) );
 	}
 
 	[Menu( "Editor", "Scene/View/Isolate Selection" )]
@@ -544,10 +554,11 @@ public static class SceneEditorMenus
 		// Only siblings along the path to a selected object need to be hidden.
 		var show = new HashSet<GameObject>();
 		var parents = new HashSet<GameObject>();
-		foreach ( var go in EditorScene.Selection.OfType<GameObject>() )
+		var selection = EditorScene.Selection.OfType<GameObject>().ToHashSet();
+		foreach ( var go in selection )
 		{
 			// Reveal every selection path, but keep siblings inside selected groups visible.
-			var isolate = IsSelectionRoot( go );
+			var isolate = IsSelectionRoot( go, selection );
 			for ( var child = go; child is not null and not Scene; child = child.Parent )
 			{
 				if ( child.Tags.Has( "hidden", false ) ) show.Add( child );

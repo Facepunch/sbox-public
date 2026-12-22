@@ -16,7 +16,7 @@ public static class ToastManager
 		public RealTimeUntil TimeUntilShow = 0.1f;
 
 		public Vector2 Position => (Vector2)Springy.Current;
-		public Vector3.SpringDamped Springy = new Vector3.SpringDamped( 0, 0, 1.5f, 0.5f );
+		public Vector3.SpringDamped Springy = new Vector3.SpringDamped( 0, 0, 2.5f, 1.0f );
 
 		public void Tick( Vector3 idealPosition )
 		{

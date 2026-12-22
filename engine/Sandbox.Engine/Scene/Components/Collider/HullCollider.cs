@@ -8,7 +8,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Collider - Hull" )]
 [Category( "Physics" )]
-[Icon( "grain" )]
+[Icon( "hexagon" )]
 [Alias( "ColliderHullComponent" )]
 public sealed class HullCollider : Collider
 {

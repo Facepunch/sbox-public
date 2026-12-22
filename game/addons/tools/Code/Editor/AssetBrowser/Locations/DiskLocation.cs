@@ -98,7 +98,6 @@ public record DiskLocation : LocalAssetBrowser.Location
 
 				if ( seperatorIdx == -1 && Project is not null )
 				{
-					ContentsIcon = DirectoryEntry.GetUniqueIcon( Name ) ?? null;
 					Name = Name.ToTitleCase();
 				}
 			}

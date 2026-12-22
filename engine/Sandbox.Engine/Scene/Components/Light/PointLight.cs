@@ -8,7 +8,8 @@ namespace Sandbox;
 [Expose]
 [Title( "Point Light" )]
 [Category( "Light" )]
-[Icon( "light_mode" )]
+[Icon( "lightbulb" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/pointlight.png" )]
 [Alias( "PointLightComponent" )]
 public class PointLight : Light

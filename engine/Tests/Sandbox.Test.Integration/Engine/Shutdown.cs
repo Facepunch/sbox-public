@@ -1,4 +1,6 @@
-﻿namespace EngineTests;
+﻿using Sandbox.Engine;
+
+namespace EngineTests;
 
 [TestClass]
 public class ShutdownTest
@@ -11,6 +13,9 @@ public class ShutdownTest
 	static void Reinit()
 	{
 		TestInit.TestAppSystem.Init();
+
+		// The game's context is made ready by the init, the menu's only by the menu, which tests don't run
+		GlobalContext.Menu.Reset();
 
 		// Type libraries built before the shutdown belong to the old engine, build fresh ones
 		SharedTypeLibrary.Reset();

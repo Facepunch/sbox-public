@@ -106,6 +106,17 @@ public static partial class Theme
 	public static Color ButtonBackground;
 	public static Color SelectedBackground;
 	public static Color StatusBarBackground;
+
+	/// <summary>
+	/// Behind the heading of a section, like a component's in the inspector.
+	/// </summary>
+	public static Color HeaderBackground;
+
+	/// <summary>
+	/// Behind menus and lists that drop down.
+	/// </summary>
+	public static Color MenuBackground;
+
 	public static Color Text;
 	public static Color TextControl;
 	public static Color TextLight;
@@ -126,6 +137,16 @@ public static partial class Theme
 	public static Color TextDark;
 	public static Color Base;
 	public static Color BaseAlt;
+
+	/// <summary>
+	/// Behind something that's switched on, like a toggled button.
+	/// </summary>
+	public static Color Active;
+
+	/// <summary>
+	/// Around what has the keyboard.
+	/// </summary>
+	public static Color Focus;
 
 	public static Color ToggleEnabled;
 	public static Color ToggleDisabled;
@@ -150,7 +171,7 @@ public static partial class Theme
 
 	private static void LoadFromFile()
 	{
-		var themeJson = FileSystem.Root.ReadAllText( "/addons/tools/assets/styles/theme.json" );
+		var themeJson = FileSystem.Root?.ReadAllText( "/addons/tools/assets/styles/theme.json" );
 		var theme = themeJson is not null ? Json.Deserialize<Dictionary<string, string>>( themeJson ) : null;
 
 		TabBackground = Color.Parse( theme?["TabBackground"] ) ?? Color.Parse( "#3b3b3b" ).Value;
@@ -165,6 +186,8 @@ public static partial class Theme
 		ButtonBackground = Color.Parse( theme?["ButtonBackground"] ) ?? Color.Parse( "#181818" ).Value;
 		SelectedBackground = Color.Parse( theme?["SelectedBackground"] ) ?? Color.Parse( "#808080" ).Value;
 		StatusBarBackground = Color.Parse( theme?["StatusBarBackground"] ) ?? Color.Parse( "#242424" ).Value;
+		HeaderBackground = Color.Parse( theme?["HeaderBackground"] ) ?? Color.Parse( "#2F2F2F" ).Value;
+		MenuBackground = Color.Parse( theme?["MenuBackground"] ) ?? Color.Parse( "#383838" ).Value;
 		Text = Color.Parse( theme?["Text"] ) ?? Color.Parse( "#FFFFFF" ).Value;
 		TextControl = Color.Parse( theme?["TextControl"] ) ?? Color.Parse( "#FFFFFF" ).Value;
 		TextLight = Color.Parse( theme?["TextLight"] ) ?? Color.Parse( "#9E9E9E" ).Value;
@@ -185,6 +208,9 @@ public static partial class Theme
 		TextDark = Color.Parse( theme?["TextDark"] ) ?? Color.Parse( "#000000" ).Value;
 		Base = Color.Parse( theme?["Base"] ) ?? Color.Parse( "#202020" ).Value;
 		BaseAlt = Color.Parse( theme?["BaseAlt"] ) ?? Color.Parse( "#242424" ).Value;
+
+		Active = Color.Parse( theme?["Active"] ) ?? Color.Parse( "#4A4A4A" ).Value;
+		Focus = Color.Parse( theme?["Focus"] ) ?? Color.Parse( "#8C8C8C" ).Value;
 
 		ToggleEnabled = Color.Parse( theme?["ToggleEnabled"] ) ?? Color.Parse( "#5aeb5c" ).Value;
 		ToggleDisabled = Color.Parse( theme?["ToggleDisabled"] ) ?? Color.Parse( "#566e56" ).Value;
@@ -262,47 +288,8 @@ public static partial class Theme
 	/// </summary>
 	public static void DrawButton( Rect LocalRect, string text = null, string Icon = null, bool Enabled = true, Color? Tint = null )
 	{
-		var c = Tint?.ToHsv() ?? Color.Parse( "#48494c" )?.ToHsv() ?? default;
-		var bg = c;
-
-		if ( Enabled )
-		{
-			if ( Paint.HasPressed )
-			{
-				bg = c with { Value = (c.Value + 0.1f) };
-			}
-			else if ( Paint.HasMouseOver )
-			{
-				bg = c with { Value = (c.Value + 0.2f) };
-			}
-		}
-		else
-		{
-			bg = c = Theme.SurfaceLightBackground;
-		}
-
-		if ( !Enabled )
-		{
-			c = c.WithSaturation( 0.1f ).WithAlpha( 0.5f );
-			bg = c.WithAlpha( 0.2f );
-		}
-
-		if ( bg.Alpha > 0 )
-		{
-			float radius = 3;
-			Paint.Antialiasing = true;
-
-			Paint.ClearPen();
-			Paint.SetBrush( bg with { Value = (bg.Value + 0.04f), Saturation = (c.Saturation * 0.8f) } );
-			Paint.DrawRect( LocalRect, radius );
-
-			Paint.SetBrushLinear( LocalRect.TopLeft, LocalRect.BottomRight, bg, bg with { Value = (bg.Value - 0.03f) } );
-			Paint.DrawRect( LocalRect.Shrink( 1, 1, 1, 1 ), radius );
-		}
-		else
-		{
-			c = Color.White.WithAlpha( 0.5f );
-		}
+		var tint = Tint ?? ButtonBackground;
+		DrawButtonBox( LocalRect, tint, Enabled );
 
 		Paint.SetDefaultFont();
 
@@ -315,7 +302,7 @@ public static partial class Theme
 			float startX = 8;
 			float centerY = LocalRect.Center.y;
 
-			Paint.SetPen( c with { Value = 0.99f, Saturation = c.Saturation * 0.20f } );
+			Paint.SetPen( TextOn( tint, Enabled ) );
 
 			if ( !string.IsNullOrWhiteSpace( Icon ) )
 			{
@@ -323,8 +310,6 @@ public static partial class Theme
 				Paint.DrawIcon( iconRect, Icon, iconSize );
 				startX += iconSize + spacing;
 			}
-
-			Paint.SetPen( c with { Value = 0.99f, Saturation = c.Saturation * 0.20f, Alpha = 0.75f } );
 
 			var textRect = new Rect( startX, LocalRect.Top, textSize.x, LocalRect.Height );
 			Paint.DrawText( textRect, text, TextFlag.Center );
@@ -336,25 +321,12 @@ public static partial class Theme
 	/// </summary>
 	public static void DrawDropdown( Rect rect, string text, string icon, bool open, bool disabled = false )
 	{
-		Paint.ClearPen();
+		DrawField( rect, focused: open, enabled: !disabled );
 
-		if ( open ) Paint.SetBrush( Theme.ControlBackground.LerpTo( Theme.Green, 0.05f ) );
-		else Paint.SetBrush( Theme.ControlBackground );
+		if ( disabled ) Paint.SetPen( Text.WithAlpha( 0.25f ) );
+		else Paint.SetPen( Color.Lerp( TextLight, Text, open ? 1 : Paint.HoverAmount ) );
 
-		Paint.DrawRect( rect, Theme.ControlRadius );
-
-		// cap off the bottom
-		if ( open )
-		{
-			Paint.DrawRect( rect.Shrink( 0, 4, 0, 0 ) );
-		}
-
-		if ( disabled ) Paint.SetPen( Theme.Text.WithAlpha( 0.2f ) );
-		else if ( open ) Paint.SetPen( Theme.Green );
-		else if ( Paint.HasMouseOver ) Paint.SetPen( Theme.TextButton.WithAlpha( 0.7f ) );
-		else Paint.SetPen( Theme.TextButton.WithAlpha( 0.5f ) );
-
-		Paint.DrawIcon( rect.Shrink( 0, 0, 4, 0 ), open ? "expand_less" : "expand_more", rect.Height - 3, TextFlag.RightCenter );
+		Paint.DrawIcon( rect.Shrink( 0, 0, 4, 0 ), open ? "expand_less" : "expand_more", 16, TextFlag.RightCenter );
 		Paint.DrawIcon( rect.Shrink( 4, 0, 0, 0 ), icon, 16, TextFlag.LeftCenter );
 
 		Paint.SetDefaultFont();

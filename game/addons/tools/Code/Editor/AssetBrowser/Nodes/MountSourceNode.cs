@@ -42,7 +42,7 @@ class MountSourceNode : FolderNode
 
 		var rect = item.Rect;
 
-		Paint.SetPen( Value.IsRoot ? color : Theme.Yellow );
+		Paint.SetPen( Value.IsRoot ? color : Theme.Folder );
 		Paint.DrawIcon( rect, Icon, 16, TextFlag.LeftCenter );
 
 		rect.Left += 24;

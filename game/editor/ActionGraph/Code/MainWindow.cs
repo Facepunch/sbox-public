@@ -230,9 +230,9 @@ public partial class MainWindow : DockWindow, EditorEvent.ISceneView, IActionGra
 			_redoMenuOption = edit.AddOption( "Redo", "redo", Redo, "editor.redo" );
 
 			edit.AddSeparator();
-			edit.AddOption( "Cut", "common/cut.png", CutSelection, "editor.cut" );
-			edit.AddOption( "Copy", "common/copy.png", CopySelection, "editor.copy" );
-			edit.AddOption( "Paste", "common/paste.png", PasteSelection, "editor.paste" );
+			edit.AddOption( "Cut", "content_cut", CutSelection, "editor.cut" );
+			edit.AddOption( "Copy", "content_copy", CopySelection, "editor.copy" );
+			edit.AddOption( "Paste", "content_paste", PasteSelection, "editor.paste" );
 			edit.AddOption( "Select All", "select_all", SelectAll, "editor.select-all" );
 
 			edit.AddSeparator();

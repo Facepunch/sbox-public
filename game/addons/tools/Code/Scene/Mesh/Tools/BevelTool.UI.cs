@@ -32,12 +32,12 @@ partial class BevelTool
 			row = group.AddRow();
 			row.Spacing = 4;
 
-			var apply = new Button( "Apply", "done" );
+			var apply = new ToolActionButton( "Apply", "done", Theme.Green );
 			apply.Clicked = Apply;
 			apply.ToolTip = ShortcutTip( "Apply", "mesh.edge-bevel-apply" );
 			row.Add( apply );
 
-			var cancel = new Button( "Cancel", "close" );
+			var cancel = new ToolActionButton( "Cancel", "close" );
 			cancel.Clicked = Cancel;
 			cancel.ToolTip = ShortcutTip( "Cancel", "mesh.edge-bevel-cancel" );
 			row.Add( cancel );

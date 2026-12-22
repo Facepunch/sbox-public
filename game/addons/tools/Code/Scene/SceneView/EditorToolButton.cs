@@ -1,11 +1,35 @@
-﻿namespace Editor;
+namespace Editor;
 
+/// <summary>
+/// A button for a toolbar: an icon, some text beside it if there is any, and an arrow if it opens a menu.
+/// </summary>
 internal class EditorToolButton : Widget
 {
+	const float Spare = 6;
+	const float AfterIcon = 5;
+	const float ArrowSize = 14;
+
 	public Action Action { get; set; }
 	public Func<bool> IsActive { get; set; }
 
-	public Func<string> GetIcon { get; set; } = null!;
+	public Func<string> GetIcon { get; set; }
+
+	/// <summary>
+	/// What it says beside the icon, if anything. The button is as wide as this needs.
+	/// </summary>
+	public Func<string> GetText { get; set; }
+
+	/// <summary>
+	/// Checked every frame, for buttons that can't always be used.
+	/// </summary>
+	public Func<bool> GetEnabled { get; set; }
+
+	/// <summary>
+	/// It opens a menu, so it has an arrow.
+	/// </summary>
+	public bool HasMenu { get; init; }
+
+	public float IconSize { get; init; } = 16;
 
 	public new bool Enabled
 	{
@@ -17,7 +41,9 @@ internal class EditorToolButton : Widget
 		}
 	}
 
-	public Color Color { get; set; } = Theme.TextLight;
+	public Color Color { get; set; } = Theme.TextControl;
+
+	string _text;
 
 	public EditorToolButton()
 	{
@@ -27,7 +53,15 @@ internal class EditorToolButton : Widget
 
 	protected override Vector2 SizeHint()
 	{
-		return new Vector2( Theme.ControlHeight );
+		var icon = GetIcon is not null;
+		var text = GetText?.Invoke();
+		if ( text is null ) return new Vector2( icon && HasMenu ? Theme.ControlHeight + ArrowSize : Theme.ControlHeight, Theme.ControlHeight );
+
+		Paint.SetDefaultFont();
+		var width = MathF.Ceiling( Paint.MeasureText( text ).x ) + Spare * 2;
+		if ( icon ) width += IconSize + AfterIcon;
+		if ( HasMenu ) width += ArrowSize;
+		return new Vector2( width, Theme.ControlHeight );
 	}
 
 	protected override void OnDoubleClick( MouseEvent e )
@@ -53,37 +87,72 @@ internal class EditorToolButton : Widget
 		Paint.TextAntialiasing = true;
 
 		bool active = IsActive?.Invoke() ?? false;
+		Color pen;
 
 		if ( active )
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue );
-			Paint.DrawRect( LocalRect, Theme.ControlRadius );
-
-			Paint.Pen = Theme.Text;
+			Theme.DrawButtonBox( LocalRect, Theme.Active, Enabled );
+			pen = Theme.TextSelected;
 		}
 		else
 		{
-			Paint.ClearPen();
-			Paint.SetPen( Color );
-
-			if ( Paint.HasMouseOver )
-			{
-				Paint.SetPen( Color.Lighten( 0.8f ) );
-			}
+			Theme.DrawHover( LocalRect );
+			pen = Color.Lerp( Color, Color.White, Paint.HoverAmount * 0.6f );
 		}
 
 		if ( !Enabled )
 		{
-			Paint.SetPen( Color.Darken( 0.2f ).WithAlpha( 0.5f ) );
+			pen = Color.Darken( 0.2f ).WithAlpha( 0.35f );
 		}
 
-		Paint.DrawIcon( LocalRect, GetIcon(), HeaderBarStyle.IconSize, TextFlag.Center );
+		var icon = GetIcon?.Invoke();
+		var text = GetText?.Invoke();
+		var rect = LocalRect;
+
+		if ( HasMenu )
+		{
+			Paint.SetPen( pen.WithAlphaMultiplied( 0.7f ) );
+			Paint.DrawIcon( new Rect( rect.Right - ArrowSize - 3, 0, ArrowSize, Height ), "arrow_drop_down", ArrowSize );
+			rect.Right -= ArrowSize;
+		}
+
+		Paint.SetPen( pen );
+
+		if ( text is null )
+		{
+			Paint.DrawIcon( rect, icon, IconSize, TextFlag.Center );
+			return;
+		}
+
+		rect.Left += Spare;
+
+		if ( icon is not null )
+		{
+			Paint.DrawIcon( rect with { Width = IconSize }, icon, IconSize );
+			rect.Left += IconSize + AfterIcon;
+		}
+
+		Paint.SetPen( active ? pen : Enabled ? Color.Lerp( Theme.TextControl, Color.White, Paint.HoverAmount * 0.6f ) : pen );
+		Paint.SetDefaultFont();
+		Paint.DrawText( rect, text, TextFlag.LeftCenter | TextFlag.SingleLine | TextFlag.DontClip );
 	}
 
 	[EditorEvent.Frame]
 	public void UpdateState()
 	{
-		SetContentHash( HashCode.Combine( IsActive?.Invoke() ?? false, Color ), 0.1f );
+		if ( GetEnabled is not null )
+		{
+			var enabled = GetEnabled();
+			if ( enabled != Enabled ) Enabled = enabled;
+		}
+
+		var text = GetText?.Invoke();
+		if ( text != _text )
+		{
+			_text = text;
+			UpdateGeometry();
+		}
+
+		SetContentHash( HashCode.Combine( IsActive?.Invoke() ?? false, Color, Enabled, text ), 0.1f );
 	}
 }

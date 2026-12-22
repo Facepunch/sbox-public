@@ -90,7 +90,7 @@ public sealed class MinMaxSliderControlWidget : ControlWidget
 			var value = SerializedProperty.GetValue<Vector2>();
 			var start = HandlePosition( value.x );
 			var end = HandlePosition( value.y );
-			SliderDrawing.DrawTrack( LocalRect, start, end, Theme.Green, IsControlDisabled );
+			SliderDrawing.DrawTrack( LocalRect, start, end, Theme.TextControl, IsControlDisabled );
 			SliderDrawing.DrawHandle( this, LocalRect, start );
 			SliderDrawing.DrawHandle( this, LocalRect, end );
 		}

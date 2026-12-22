@@ -91,6 +91,11 @@ public partial class DockWidget : Frame
 
 	internal void CloseDockWidget() => _nativeDockWidget.closeDockWidget();
 
+	/// <summary>
+	/// Whether it has a place to open in.
+	/// </summary>
+	internal bool IsPlaced => !GetDockAreaWidget().IsNull;
+
 	internal CDockManager GetDockManager() => _nativeDockWidget.dockManager();
 	internal CDockAreaWidget GetDockAreaWidget() => _nativeDockWidget.dockAreaWidget();
 }

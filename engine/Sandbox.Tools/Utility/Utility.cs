@@ -427,7 +427,11 @@ public static partial class EditorUtility
 	/// </summary>
 	internal static void RedrawActiveWindow()
 	{
+#if PANEL_WIDGETS
+		WidgetInput.ActiveWindow?.UpdateTree();
+#else
 		Native.QApp.redrawActiveWindow();
+#endif
 	}
 
 	public static SceneWorld CreateSceneWorld()
@@ -881,8 +885,12 @@ public static partial class EditorUtility
 
 	public static Pixmap GetFileThumbnail( string filePath, int width, int height )
 	{
+#if PANEL_WIDGETS
+		return FileIcons.Get( filePath, width, height );
+#else
 		QFileInfo fileInfo = QFileInfo.Create( filePath );
 		return Pixmap.FromNative( fileInfo.GetIcon( width, height ) );
+#endif
 	}
 
 	/// <summary>

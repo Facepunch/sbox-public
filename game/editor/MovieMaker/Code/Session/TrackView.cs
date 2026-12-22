@@ -123,7 +123,7 @@ public sealed partial class TrackView : IComparable<TrackView>
 			var canModify = !IsLocked;
 
 			var defaultColor = Theme.SurfaceBackground.LerpTo( Theme.ControlBackground, canModify ? 0f : 0.5f );
-			var selectedColor = Color.Lerp( defaultColor, Theme.Primary, canModify ? 0.5f : 0.2f );
+			var selectedColor = Color.Lerp( defaultColor, Theme.SelectedBackground, canModify ? 1 : 0.5f );
 
 			var color = IsSelected ? selectedColor : defaultColor;
 

@@ -120,11 +120,9 @@ internal class NativeAsset : Asset
 
 
 	/// <summary>
-	/// Try to open this asset in a supported editor.
-	/// You can specify nativeEditor to open in a specific editor.
+	/// Try to open this asset in a supported editor, or else in the program the system opens its file with.
 	/// </summary>
-	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_service)</param>
-	public override void OpenInEditor( string nativeEditor = null )
+	public override void OpenInEditor()
 	{
 		if ( AssetType == AssetType.Material )
 		{
@@ -144,27 +142,16 @@ internal class NativeAsset : Asset
 			return;
 		}
 
-		if ( nativeEditor != null )
-		{
-			if ( !EngineTools.EnsureAvailable( nativeEditor ) )
-			{
-				return;
-			}
-
-			native.OpenInSecondaryTool( nativeEditor );
-			return;
-		}
-
 		if ( IAssetEditor.OpenInEditor( this, out _ ) )
 		{
 			return;
 		}
-		if ( AssetType == AssetType.Model && !EngineTools.EnsureAvailable( "modeldoc_service" ) )
-		{
-			return;
-		}
 
-		native.OpenInTool();
+		var path = GetSourceFile( true );
+		if ( string.IsNullOrEmpty( path ) ) path = AbsolutePath;
+
+		RecordOpened();
+		EditorUtility.OpenFile( path );
 	}
 
 	/// <summary>

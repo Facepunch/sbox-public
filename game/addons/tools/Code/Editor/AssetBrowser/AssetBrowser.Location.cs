@@ -19,7 +19,6 @@ public partial class AssetBrowser : Widget
 
 		public string Name { get; init; }
 		public string Icon { get; init; }
-		public string ContentsIcon { get; init; }
 
 		public Project Project { get; init; }
 

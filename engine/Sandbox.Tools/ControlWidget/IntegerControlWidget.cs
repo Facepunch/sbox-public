@@ -16,7 +16,6 @@ public class IntegerControlWidget : FloatControlWidget
 {
 	public IntegerControlWidget( SerializedProperty property ) : base( property )
 	{
-		Label = "i";
 		HighlightColor = Theme.Blue;
 	}
 

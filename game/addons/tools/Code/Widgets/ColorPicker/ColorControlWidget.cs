@@ -318,9 +318,9 @@ public class ColorVectorWidget : ControlWidget
 		FloatControlWidget control = null;
 
 		if ( IsColorHsv )
-			control = Layout.Add( new FloatControlWidget( prop ) { HighlightColor = color, Label = text } );
+			control = Layout.Add( new FloatControlWidget( prop ) { HighlightColor = color, Label = text, HasStrip = true } );
 		else
-			control = Layout.Add( new IntegerControlWidget( prop ) { HighlightColor = color, Label = text } );
+			control = Layout.Add( new IntegerControlWidget( prop ) { HighlightColor = color, Label = text, HasStrip = true } );
 
 		control.MinimumWidth = Theme.RowHeight;
 		control.HorizontalSizeMode = SizeMode.CanGrow | SizeMode.Expand;

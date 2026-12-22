@@ -67,13 +67,6 @@ partial class FaceTool
 				SaveTextureSettings();
 			};
 
-			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				_meshTool.CreateMoveModeButtons( row );
-			}
-
 			this.AddPivotGroup( tool );
 			this.AddPivotButtons( tool, _faces.Length > 0 );
 

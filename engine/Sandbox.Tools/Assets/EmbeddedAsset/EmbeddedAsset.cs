@@ -30,10 +30,8 @@ internal class EmbeddedAsset : Asset
 
 	/// <summary>
 	/// Try to open this asset in a supported editor.
-	/// You can specify nativeEditor to open in a specific editor.
 	/// </summary>
-	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_service)</param>
-	public override void OpenInEditor( string nativeEditor = null )
+	public override void OpenInEditor()
 	{
 		if ( IAssetEditor.OpenInEditor( this, out _ ) )
 		{

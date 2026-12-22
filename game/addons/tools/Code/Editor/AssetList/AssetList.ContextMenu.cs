@@ -92,17 +92,7 @@ internal class MenuCheckableOption : Button
 	{
 		Paint.ClearPen();
 
-		if ( Paint.HasMouseOver )
-		{
-			Paint.SetBrush( Theme.Primary );
-			Paint.DrawRect( LocalRect );
-		}
-		else
-		{
-			Paint.SetBrush( Color.Parse( "#444748" ) ?? default );
-			Paint.DrawRect( LocalRect );
-		}
-
+		Theme.DrawRow( LocalRect, Paint.HasMouseOver, false );
 
 		if ( IsChecked )
 		{
@@ -241,23 +231,6 @@ public partial class AssetList
 			return;
 
 		ac.Menu.OpenAt( ac.ScreenPosition, false );
-	}
-
-	[Event( "asset.nativecontextmenu" )]
-	private protected static void OnNativeAssetContextMenu( Menu menu, Asset asset )
-	{
-		if ( asset is null )
-			return;
-
-		var ac = new AssetContextMenu
-		{
-			SelectedList = new List<AssetEntry>() { new AssetEntry( asset ) },
-			ScreenPosition = Application.CursorPosition,
-			Menu = menu,
-			AssetList = null
-		};
-
-		EditorEvent.Run( "asset.contextmenu", ac );
 	}
 
 	[Event( "asset.contextmenu", Priority = 1 )]

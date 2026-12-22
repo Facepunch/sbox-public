@@ -10,6 +10,11 @@ public class ControlSheet : GridLayout, IControlSheet
 
 	public bool IncludePropertyNames = false;
 
+	/// <summary>
+	/// Show every group open, without remembering that they are. For showing what a search has found.
+	/// </summary>
+	internal bool OpenGroups;
+
 	Func<SerializedProperty, bool> _filter;
 
 	public ControlSheet() : base()
@@ -61,7 +66,7 @@ public class ControlSheet : GridLayout, IControlSheet
 	{
 		try
 		{
-			var widget = new ControlSheetGroup( groupName, props, IncludePropertyNames );
+			var widget = new ControlSheetGroup( groupName, props, IncludePropertyNames, OpenGroups );
 			AddCell( 0, rows++, widget, xSpan: 2 );
 
 			widget.UpdateVisibility();
@@ -81,7 +86,7 @@ public class ControlSheet : GridLayout, IControlSheet
 		if ( !row.IsValid() ) return null;
 
 		SetColumnStretch( 0 );
-		AddCell( 0, rows++, row );
+		AddCell( 0, rows++, row, xSpan: 2 );
 		return row.ControlWidget;
 	}
 
@@ -96,7 +101,7 @@ public class ControlSheet : GridLayout, IControlSheet
 		if ( !row.IsValid() ) return null;
 
 		SetColumnStretch( 0 );
-		AddCell( 0, rows++, row );
+		AddCell( 0, rows++, row, xSpan: 2 );
 		return (T)row.ControlWidget;
 	}
 
@@ -140,7 +145,7 @@ public class ControlSheet : GridLayout, IControlSheet
 			return null;
 
 		SetColumnStretch( 0 );
-		AddCell( 0, rows++, row );
+		AddCell( 0, rows++, row, xSpan: 2 );
 		return row.ControlWidget;
 	}
 
@@ -179,7 +184,7 @@ public class ControlSheet : GridLayout, IControlSheet
 	{
 		try
 		{
-			var widget = new ControlSheetGroup( group.Name, group.Properties.ToArray(), IncludePropertyNames );
+			var widget = new ControlSheetGroup( group.Name, group.Properties.ToArray(), IncludePropertyNames, OpenGroups );
 			AddCell( 0, rows++, widget, xSpan: 2 );
 
 			widget.UpdateVisibility();

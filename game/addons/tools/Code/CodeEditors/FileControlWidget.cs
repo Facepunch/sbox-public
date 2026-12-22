@@ -68,7 +68,7 @@ internal class FileControlWidget : ControlWidget
 
 		var textRect2 = rect.Shrink( 0, 6 );
 		Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
-		Paint.SetHeadingFont( 8, 450 );
+		Paint.SetDefaultFont( 8, 450 );
 		var t = Paint.DrawText( textRect2, System.IO.Path.GetFileNameWithoutExtension( path ), TextFlag.LeftCenter );
 
 		textRect2.Left = t.Right + 6;

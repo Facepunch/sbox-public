@@ -52,7 +52,7 @@ public unsafe class WindowInputTests
 		{
 			keyboardFocus = panel.Handle;
 			SetActivation( false );
-			Assert.IsTrue( WindowInput.IsAppActive(), "An SDL panel keeps the editor active even when Qt is inactive." );
+			Assert.IsTrue( WindowInput.IsAppActive(), "An SDL panel keeps the editor active even when the rest of it is inactive." );
 			Assert.IsFalse( WindowInput.HasMouseFocus(), "Panel focus must not retain play-widget capture." );
 			Assert.IsFalse( Application.IsFocused );
 		}
@@ -138,6 +138,104 @@ public unsafe class WindowInputTests
 		Assert.IsFalse( WindowInput.HasMouseFocus() );
 		SetActivation( true );
 		Assert.IsTrue( WindowInput.HasMouseFocus() );
+	} );
+
+	[TestMethod]
+	public void AGamePartOfAPanelWindowSharesItsFocusAndTyping() => WithHost( host =>
+	{
+		// Focus in the window is the editor's until the game's surface has it
+		keyboardFocus = host.Window;
+		WindowInput.UpdateApplicationState();
+		WindowInput.SetIMEAllowed( false );
+		Assert.IsFalse( WindowInput.HasMouseFocus() );
+		Assert.AreEqual( 0, stops, "The editor types in it while the game hasn't focus." );
+
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		Assert.IsTrue( WindowInput.HasMouseFocus() );
+		WindowInput.SetIMEAllowed( false );
+		Assert.AreEqual( (1, 0, (IntPtr)30), (stops, starts, textWindow) );
+
+		WindowInput.SetIMEAllowed( true );
+		WindowInput.SetIMETextLocation( 5, 6, 7, 8 );
+		Assert.AreEqual( (105, 206), (textArea.X, textArea.Y) );
+
+		WindowInput.SetIMEAllowed( false );
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+		Assert.AreEqual( (2, 2, (IntPtr)30), (stops, starts, textWindow), "The editor can type again." );
+		Assert.IsFalse( WindowInput.HasMouseFocus() );
+		Assert.IsTrue( WindowInput.IsAppActive() );
+	} );
+
+	[TestMethod]
+	public void TypingComesBackToTheWindowTheGameLeft() => WithHost( host =>
+	{
+		keyboardFocus = host.Window;
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		WindowInput.SetIMEAllowed( false );
+
+		var other = new FakePanelWindow { Handle = 40 };
+		PanelWindows.Register( other );
+		try
+		{
+			host.Window = other.Handle;
+			WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+			Assert.AreEqual( (1, (IntPtr)30), (starts, textWindow) );
+		}
+		finally { PanelWindows.Unregister( other ); }
+	} );
+
+	[TestMethod]
+	public void AHostCapturesTheMouseUntilItLosesFocus() => WithHost( host =>
+	{
+		keyboardFocus = host.Window;
+		WindowInput.SetRelativeMouseMode( true );
+		Assert.IsFalse( host.Captured, "The game doesn't have focus." );
+
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		WindowInput.SetRelativeMouseMode( true );
+		Assert.IsTrue( host.Captured );
+		Assert.IsTrue( WindowInput.GetRelativeMouseMode() );
+
+		keyboardFocus = IntPtr.Zero;
+		SetActivation( false );
+		Assert.IsFalse( host.Captured );
+		Assert.IsFalse( WindowInput.GetRelativeMouseMode() );
+	} );
+
+	[TestMethod]
+	public void AHostsCursorIsTheGamesWhileItHasFocus() => WithHost( host =>
+	{
+		host.HasCursor = true;
+		Assert.IsFalse( WindowInput.HostHasCursor );
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		Assert.IsTrue( WindowInput.HostHasCursor );
+		host.HasCursor = false;
+		Assert.IsFalse( WindowInput.HostHasCursor );
+	} );
+
+	sealed class FakeHost : IHostInputSurface
+	{
+		public bool Captured;
+		public IntPtr Window { get; set; }
+		public bool HasCursor { get; set; }
+		public bool SetMouseCapture( bool capture ) => Captured = capture;
+		public void WarpCursor( Vector2 position ) { }
+		public Vector2 ToWindow( Vector2 position ) => position + new Vector2( 100, 200 );
+	}
+
+	static void WithHost( Action<FakeHost> test ) => WithInput( () =>
+	{
+		var window = new FakePanelWindow { Handle = 30 };
+		var host = new FakeHost { Window = window.Handle };
+		PanelWindows.Register( window );
+		WindowInput.SetHostSurface( host );
+		try { test( host ); }
+		finally
+		{
+			WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+			WindowInput.SetHostSurface( null );
+			PanelWindows.Unregister( window );
+		}
 	} );
 
 	[TestMethod]
@@ -313,15 +411,22 @@ public unsafe class WindowInputTests
 		Assert.AreEqual( 1, screensaverEnables );
 	} );
 
+	/// <summary>
+	/// The editor, with the test saying whether it's in the foreground.
+	/// </summary>
+	sealed class FakeTools : ToolsDll, IToolsDll
+	{
+		bool IToolsDll.IsApplicationActive => appActive;
+		void IToolsDll.SetRelativeMouseOverride( bool relative ) => overrideCalls++;
+	}
+
 	static void WithInput( Action test )
 	{
 		var disableScreensaver = Sdl.Calls.DisableScreenSaver;
 		var enableScreensaver = Sdl.Calls.EnableScreenSaver;
 		var tools = IToolsDll.Current;
-		var applicationActive = Native.QApp.__N.qApp_IsApplicationActive;
 		var keyboard = Sdl.Calls.GetKeyboardFocus;
-		IToolsDll.Current = (IToolsDll)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject( typeof( ToolsDll ) );
-		var saved1 = g_pToolFramework2.__N.g_pTlFrmwrk2_SetOverrideCursor;
+		IToolsDll.Current = (IToolsDll)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject( typeof( FakeTools ) );
 		var saved4 = Sdl.Calls.CreateSystemCursor;
 		var saved5 = Sdl.Calls.DestroyCursor;
 		var saved6 = Sdl.Calls.SetCursor;
@@ -349,11 +454,9 @@ public unsafe class WindowInputTests
 			Sdl.Calls.DisableScreenSaver = &DisableScreensaver;
 			Sdl.Calls.EnableScreenSaver = &EnableScreensaver;
 			screensaverDisables = screensaverEnables = 0;
-			Native.QApp.__N.qApp_IsApplicationActive = &ApplicationActive;
 			Sdl.Calls.GetKeyboardFocus = &KeyboardFocus;
 			keyboardFocus = IntPtr.Zero;
 			appActive = true;
-			g_pToolFramework2.__N.g_pTlFrmwrk2_SetOverrideCursor = &Override;
 			Sdl.Calls.CreateSystemCursor = &CreateCursor;
 			Sdl.Calls.DestroyCursor = &DestroyCursor;
 			Sdl.Calls.SetCursor = &SetCursor;
@@ -386,7 +489,6 @@ public unsafe class WindowInputTests
 			WindowInput.Shutdown();
 			Sdl.Calls.DisableScreenSaver = disableScreensaver;
 			Sdl.Calls.EnableScreenSaver = enableScreensaver;
-			g_pToolFramework2.__N.g_pTlFrmwrk2_SetOverrideCursor = saved1;
 			Sdl.Calls.CreateSystemCursor = saved4;
 			Sdl.Calls.DestroyCursor = saved5;
 			Sdl.Calls.SetCursor = saved6;
@@ -407,7 +509,6 @@ public unsafe class WindowInputTests
 			PanelWindows.CaptureDelta = 0;
 			PanelWindows.SkipNextCaptureDelta = false;
 			IToolsDll.Current = tools;
-			Native.QApp.__N.qApp_IsApplicationActive = applicationActive;
 			Sdl.Calls.GetKeyboardFocus = keyboard;
 			Application.IsUnitTest = unitTest;
 			typeof( Application ).GetProperty( nameof( Application.IsHeadless ) ).SetValue( null, headless );
@@ -424,7 +525,6 @@ public unsafe class WindowInputTests
 	[UnmanagedCallersOnly] static void DestroySurface( nint surface ) => surfacesDestroyed++;
 	[UnmanagedCallersOnly] static nint CreateColor( nint surface, int x, int y ) { hotspot = (x, y); return failColor ? IntPtr.Zero : (IntPtr)600; }
 
-	[UnmanagedCallersOnly] static int ApplicationActive() => appActive ? 1 : 0;
 	[UnmanagedCallersOnly] static IntPtr KeyboardFocus() => keyboardFocus;
 
 	static void SetActivation( bool value )
@@ -432,7 +532,6 @@ public unsafe class WindowInputTests
 		appActive = value;
 		WindowInput.UpdateApplicationState();
 	}
-	[UnmanagedCallersOnly] static void Override( int value ) => overrideCalls++;
 	[UnmanagedCallersOnly] static nint CreateCursor( int type ) { creates++; return (IntPtr)(100 + type); }
 	[UnmanagedCallersOnly] static void DestroyCursor( nint cursor ) => destroys++;
 	[UnmanagedCallersOnly] static byte SetCursor( nint cursor ) { selected = cursor; return 1; }

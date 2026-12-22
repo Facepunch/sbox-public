@@ -275,7 +275,7 @@ sealed class SceneTab : Widget
 
 	protected override Vector2 SizeHint()
 	{
-		Paint.SetDefaultFont( 8, 500 );
+		Paint.SetHeadingFont( 11, 500, sizeInPixels: true );
 		return new Vector2( Paint.MeasureText( Title ).x + 58, 26 );
 	}
 
@@ -288,19 +288,13 @@ sealed class SceneTab : Widget
 		Paint.SetBrush( background );
 		Paint.DrawRect( new Rect( 0, 0, Width, Height + Theme.ControlRadius ), Theme.ControlRadius );
 
-		if ( IsCurrent || IsPlaying )
-		{
-			Paint.SetBrush( IsPlaying ? Theme.Green : Theme.Primary );
-			Paint.DrawRect( new Rect( 0, 0, Width, 2 ) );
-		}
-
 		var color = IsCurrent || hovered ? Theme.Text : Theme.TextLight;
 
-		Paint.SetPen( IsPlaying ? Theme.Green : color );
+		Paint.SetPen( IsPlaying ? Theme.Green : IsCurrent ? Theme.Blue : color );
 		Paint.DrawIcon( new Rect( 8, 0, 16, Height ), Icon, 13 );
 
 		Paint.SetPen( color );
-		Paint.SetDefaultFont( 8, 500 );
+		Paint.SetHeadingFont( 11, 500, sizeInPixels: true );
 		Paint.DrawText( new Rect( 29, 0, Width - 52, Height ), Title, TextFlag.LeftCenter );
 	}
 

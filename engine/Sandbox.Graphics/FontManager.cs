@@ -30,6 +30,12 @@ internal class FontManager : FontMapper, ICharacterMatcher
 	Dictionary<(string family, int weight, int width, SKFontStyleSlant slant), LoadedFont> _loadedFonts = new();
 	Dictionary<(string family, int weight, bool italic, bool script), SKTypeface> _cache = new();
 	List<FileWatch> _watchers = new();
+	int _version;
+
+	/// <summary>
+	/// Changes whenever fonts are loaded or dropped, so text laid out before then is out of date.
+	/// </summary>
+	public int Version => System.Threading.Volatile.Read( ref _version );
 
 	// Only used under the loaded-fonts lock.
 	SKFont _fallbackFont;
@@ -123,6 +129,8 @@ internal class FontManager : FontMapper, ICharacterMatcher
 				return;
 			}
 		}
+
+		System.Threading.Interlocked.Increment( ref _version );
 
 		Log.Trace( $"Loaded font {key.FamilyName} weight {key.FontWeight} width {key.FontWidth} (IsMenu: {isMenu})" );
 	}
@@ -239,6 +247,8 @@ internal class FontManager : FontMapper, ICharacterMatcher
 				font.Typeface.Dispose();
 			}
 		}
+
+		System.Threading.Interlocked.Increment( ref _version );
 
 		lock ( _cache )
 		{

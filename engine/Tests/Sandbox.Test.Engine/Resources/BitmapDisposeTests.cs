@@ -69,7 +69,6 @@ public class BitmapDisposeTests
 		Assert.IsTrue( running.Wait( 10000 ) );
 	}
 
-	// Qt is only given a pointer and a size, and reads as much as the size says
 	[TestMethod]
 	[DataRow( ImageFormat.BGRA8888 )]
 	[DataRow( ImageFormat.RGBA8888 )]
@@ -79,9 +78,8 @@ public class BitmapDisposeTests
 		var exact = new byte[16 * 16 * 4];
 		var oneShort = new byte[exact.Length - 1];
 
-		// Tests have no Qt, so pixels that are accepted get as far as the missing native pixmap
-		Assert.ThrowsException<NullReferenceException>( () => pixmap.UpdateFromPixels( exact, 16, 16, format ) );
-		Assert.ThrowsException<NullReferenceException>( () => pixmap.UpdateFromPixels( exact, new Vector2( 16, 16 ), format ) );
+		Assert.IsTrue( pixmap.UpdateFromPixels( exact, 16, 16, format ) );
+		Assert.IsTrue( pixmap.UpdateFromPixels( exact, new Vector2( 16, 16 ), format ) );
 
 		Assert.ThrowsException<ArgumentException>( () => pixmap.UpdateFromPixels( oneShort, 16, 16, format ) );
 		Assert.ThrowsException<ArgumentException>( () => pixmap.UpdateFromPixels( oneShort, new Vector2( 16, 16 ), format ) );

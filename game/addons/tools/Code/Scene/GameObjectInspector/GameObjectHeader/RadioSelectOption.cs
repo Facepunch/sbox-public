@@ -35,7 +35,7 @@ class RadioSelectOption<T> : Widget
 		Paint.Antialiasing = true;
 		Paint.TextAntialiasing = true;
 
-		var radioColor = IsSelected ? Theme.Blue : Color.White;
+		var radioColor = IsSelected ? Theme.TextHighlight : Color.White;
 		if ( !Enabled ) radioColor = Color.Lerp( radioColor, Color.Black, 0.6f );
 		var radioRect = new Rect( 2f, 2f, Height - 4f, Height - 4f );
 
@@ -50,7 +50,7 @@ class RadioSelectOption<T> : Widget
 
 		if ( IsSelected )
 		{
-			Paint.SetBrush( radioColor.WithAlpha( 0.6f ) );
+			Paint.SetBrush( radioColor.WithAlpha( 0.9f ) );
 			Paint.DrawCircle( radioRect.Center, new( 8f, 8f ) );
 		}
 		else if ( IsUnderMouse && Enabled )

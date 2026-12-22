@@ -52,7 +52,7 @@ internal static class IdleMemory
 		var cursor = Application.UnscaledCursorPosition;
 		var hovered = cursor != lastCursor && !window.IsMinimized && window.IsUnderMouse;
 		lastCursor = cursor;
-		if ( (Native.QApp.IsApplicationActive() && !window.IsMinimized) || hovered )
+		if ( (Sandbox.Engine.IToolsDll.Current.IsApplicationActive && !window.IsMinimized) || hovered )
 		{
 			lastUse = now;
 			ranThisStretch = false;

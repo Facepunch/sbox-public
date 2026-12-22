@@ -103,8 +103,7 @@ public class SegmentedControl : Widget
 
 		Paint.Antialiasing = true;
 
-		Paint.SetBrush( Theme.ControlBackground );
-		Paint.DrawRect( LocalRect, 4 );
+		Theme.DrawField( LocalRect );
 
 		var selectedOption = Children.OfType<Option>().FirstOrDefault( x => x.Index == selectedIndex );
 		if ( selectedOption is not null )
@@ -112,8 +111,7 @@ public class SegmentedControl : Widget
 			var selectedRect = selectedOption.LocalRect;
 			selectedRect.Position = selectedOption.Position;
 
-			Paint.SetBrush( Theme.Primary );
-			Paint.DrawRect( selectedRect, 4 );
+			Theme.DrawButtonBox( Glide( selectedRect.Shrink( 1 ) ), Theme.Active, radius: 3 );
 		}
 	}
 
@@ -169,10 +167,7 @@ public class SegmentedControl : Widget
 			var r = LocalRect;
 			Paint.ClearPen();
 
-			float alpha = (Paint.HasMouseOver) ? 0.1f : 0f;
-
-			Paint.SetBrush( Theme.Text.WithAlpha( alpha ) );
-			Paint.DrawRect( r, 3 );
+			Theme.DrawHover( r.Shrink( 1 ), 3 );
 
 			if ( !ShowText )
 			{

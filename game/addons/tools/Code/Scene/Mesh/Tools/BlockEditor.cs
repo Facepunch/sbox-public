@@ -432,8 +432,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			Layout.Margin = 0;
 
 			{
-				var group = AddGroup( "Shape Type" );
-				var picker = group.Add( new PrimitiveTypePicker( this, "Shape" ) );
+				var picker = AddLabeled( "Shape", new PrimitiveTypePicker( this, "Shape" ) );
 				picker.SetItems( GetBuilderTypes() );
 				picker.SelectType( _primitive?.GetType() );
 				picker.TypeSelected = type => OnPrimitiveSelected( type.TargetType );
@@ -467,12 +466,11 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 			if ( _primitive is null ) return;
 
-			var title = EditorTypeLibrary.GetType( _primitive.GetType() ).Title;
 			var w = new ToolSidebarWidget( this );
 			w.Layout.Margin = 0;
 			_controlLayout.Add( w );
 
-			var group = w.AddGroup( $"{title} Properties" );
+			var group = w.AddGroup( "Properties" );
 			var so = _primitive.GetSerialized();
 			so.OnPropertyChanged += ( e ) => _onEdited?.Invoke();
 

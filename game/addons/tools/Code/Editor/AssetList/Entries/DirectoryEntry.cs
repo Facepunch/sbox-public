@@ -12,6 +12,12 @@ public class DirectoryEntry : IAssetListEntry
 
 	internal FolderMetadata Metadata { get; }
 
+	/// <summary>
+	/// What says what's in it. Looking inside waits until it's painted.
+	/// </summary>
+	internal FolderMark Mark => _mark ??= FolderMark.For( Name, Path, Metadata );
+	FolderMark? _mark;
+
 	public DirectoryEntry( string path )
 	{
 		Path = path;
@@ -32,8 +38,6 @@ public class DirectoryEntry : IAssetListEntry
 	//
 	// List rendering
 	//
-	private string GetUniqueIcon() => GetUniqueIcon( Name.ToLowerInvariant() );
-
 	internal static string GetUniqueIcon( string name ) => name.ToLower() switch
 	{
 		"data" => "description",
@@ -46,7 +50,7 @@ public class DirectoryEntry : IAssetListEntry
 		"textures" => "texture",
 		"fonts" => "text_fields",
 		"audio" or "sounds" => "volume_up",
-		"animgraphs" => "animation",
+		"animgraphs" or "animations" => "animation",
 		"ui" => "palette",
 
 		"assets" => "category",
@@ -62,29 +66,32 @@ public class DirectoryEntry : IAssetListEntry
 
 	public void DrawText( Rect rect )
 	{
-		Paint.SetDefaultFont( 7 );
-		Paint.ClearPen();
-		Paint.SetPen( Theme.Text.WithAlpha( 0.7f ) );
-
-		rect.Position = rect.Position - new Vector2( 0, 4 );
-
-		var strText = Paint.GetElidedText( Name, rect.Width, ElideMode.Right );
-		Paint.DrawText( rect, strText, TextFlag.Center | TextFlag.WordWrap );
+		Paint.SetDefaultFont();
+		Paint.SetPen( Paint.HasSelected ? Theme.TextSelected : Theme.Text );
+		Paint.DrawText( rect with { Height = 14 }, Paint.GetElidedText( Name, rect.Width, ElideMode.Middle ), TextFlag.Center | TextFlag.SingleLine );
 	}
 
 	public void DrawIcon( Rect rect )
 	{
-		Paint.ClearBrush();
-		Paint.SetPen( Metadata.Color );
-		var folderRect = Paint.DrawIcon( rect, "folder", rect.Width );
+		var color = Metadata.Color;
+		var width = rect.Width * 0.74f;
+		var height = width * 0.74f;
+		var folder = new Rect( rect.Center.x - width / 2, rect.Bottom - height - rect.Height * 0.1f, width, height );
+		var radius = MathF.Max( 2, width * 0.04f );
 
-		var icon = string.IsNullOrEmpty( Metadata.Icon ) ? GetUniqueIcon() : Metadata.Icon;
-		if ( !string.IsNullOrEmpty( icon ) )
-		{
-			folderRect.Top += 5f;
-			Paint.SetPen( Metadata.Color.Darken( 0.25f ) );
-			Paint.DrawIcon( folderRect, icon, rect.Width / 3f, TextFlag.DontClip | TextFlag.Center );
-		}
+		Paint.Antialiasing = true;
+		Paint.ClearPen();
+
+		// The back of it with its tab, then the front, lit from the top
+		Paint.SetBrush( color.Darken( 0.32f ) );
+		Paint.DrawRect( new Rect( folder.Left, folder.Top - height * 0.13f, width * 0.42f, height * 0.4f ), radius );
+		Paint.DrawRect( new Rect( folder.Left, folder.Top, width, height * 0.5f ), radius );
+
+		var front = folder with { Top = folder.Top + height * 0.1f };
+		Paint.SetBrushLinear( front.TopLeft, front.BottomLeft, color.Lighten( 0.08f ), color.Darken( 0.14f ) );
+		Paint.DrawRect( front, radius );
+
+		FolderMark.Paint( front, Mark, MathF.Round( rect.Width * 0.26f ) );
 	}
 
 	public void Delete()

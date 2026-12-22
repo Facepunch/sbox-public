@@ -207,6 +207,24 @@ internal partial class PainterBatcher
 	}
 
 	/// <summary>
+	/// Adds up the contents of the textures the recorded draws name, into something that's different when one of them has
+	/// been written to since. False when one changes without saying so, like a render target that isn't in
+	/// <paramref name="except"/>.
+	/// </summary>
+	internal bool TryHashTextures( List<Texture> except, ref HashCode hash )
+	{
+		foreach ( var usage in _textures )
+		{
+			if ( usage.Texture is not { } texture ) return false;
+			if ( except.Contains( texture ) ) continue;
+			if ( texture.IsAnimated || texture.IsRenderTarget || texture.ParentObject is ITexturePresentation ) return false;
+			hash.Add( texture.DirtyVersion );
+		}
+
+		return true;
+	}
+
+	/// <summary>
 	/// The index a retained texture has when draws bind it as an attribute, which resolves it at playback, not by its slot.
 	/// </summary>
 	internal const int BoundByReference = int.MinValue;

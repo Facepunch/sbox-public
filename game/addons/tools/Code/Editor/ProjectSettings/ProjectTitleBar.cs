@@ -7,41 +7,32 @@ file class ProjectTitleButton : Widget
 {
 	Project Project { get; init; }
 
-	private const int HorizontalPadding = 8;
-	private const int LogoSize = 32;
-	private const int LogoShrink = 4;
+	private const int ButtonHeight = 28;
+	private const int HorizontalPadding = 6;
+	private const int LogoSize = 20;
 	private const int LogoTextSpacing = 8;
+	private const int MaxTextWidth = 200;
+	private const int ArrowSize = 14;
+	private const int ArrowSpacing = 4;
 
 	Pixmap _placeholderIcon;
 
 	public ProjectTitleButton( Project project )
 	{
 		Project = project;
-		FixedHeight = 32;
-
-		Layout = Layout.Row();
-		Layout.Margin = new( 8, 0 );
-		Layout.Spacing = 0;
-		Layout.Alignment = TextFlag.LeftCenter;
+		FixedHeight = ButtonHeight;
+		Cursor = CursorShape.Finger;
 	}
 
 	protected override void OnPaint()
 	{
-		Paint.ClearPen();
-
-		if ( Paint.HasMouseOver )
-		{
-			Paint.SetBrush( Theme.ButtonBackground.Lighten( 0.25f ) );
-			Paint.DrawRect( LocalRect );
-		}
+		Theme.DrawHover( LocalRect );
 
 		var contentRect = LocalRect.Shrink( HorizontalPadding, 0 );
 		var package = Project.Package;
 
 		// Calculate logo rect on the left side
-		var logoRect = contentRect;
-		logoRect.Width = contentRect.Height;
-		logoRect = logoRect.Shrink( LogoShrink );
+		var logoRect = new Rect( contentRect.Left, (Height - LogoSize) / 2, LogoSize, LogoSize );
 
 		// Draw project logo
 		if ( package?.Thumb != null )
@@ -62,21 +53,26 @@ file class ProjectTitleButton : Widget
 		// Adjust text area to not overlap with logo
 		var textRect = contentRect;
 		textRect.Left = logoRect.Right + LogoTextSpacing;
+		textRect.Right -= ArrowSize + ArrowSpacing;
 
 		Paint.ClearBrush();
 		Paint.SetPen( Theme.Text );
-		Paint.DrawText( textRect, Project.Config.Title, TextFlag.LeftCenter );
+		SetFont();
+		Paint.DrawText( textRect, Paint.GetElidedText( Project.Config.Title, textRect.Width + 1 ), TextFlag.LeftCenter | TextFlag.SingleLine );
+
+		Paint.SetPen( Theme.TextLight );
+		Paint.DrawIcon( contentRect, "expand_more", ArrowSize, TextFlag.RightCenter );
 	}
 
 	protected override Vector2 SizeHint() => CalculateSize();
 
+	private static void SetFont() => Paint.SetDefaultFont( weight: 500 );
+
 	private Vector2 CalculateSize()
 	{
-		Paint.SetDefaultFont();
-		var textSize = Paint.MeasureText( new Rect( 0, 0, 256, 32 ), Project.Config.Title, TextFlag.LeftCenter );
-		var width = HorizontalPadding + LogoSize + LogoTextSpacing + textSize.Width + HorizontalPadding;
-
-		return new Vector2( width, 32 );
+		SetFont();
+		var text = MathF.Min( MathF.Ceiling( Paint.MeasureText( Project.Config.Title ).x ), MaxTextWidth );
+		return new Vector2( HorizontalPadding * 2 + LogoSize + LogoTextSpacing + text + ArrowSpacing + ArrowSize, ButtonHeight );
 	}
 
 	protected override void OnMouseClick( MouseEvent e )
@@ -98,8 +94,24 @@ file class ProjectTitleButton : Widget
 	[Event( "editor.titlebar.buttons.build" )]
 	public static void OnBuildTitleBarButtons( TitleBarButtons titleBarButtons )
 	{
+		titleBarButtons.Layout.Spacing = 2;
+		titleBarButtons.Layout.Margin = new( 0, 0, 8, 0 );
+
+		titleBarButtons.Add( new SceneCompileButton() );
+
+		var network = new TitleBarTool( "group" ) { ToolTip = "Network Settings" };
+		network.Action = () => NetworkMenu.Open( network );
+		titleBarButtons.Add( network );
+
+		titleBarButtons.Add( new TitleBarTool( "settings" ) { ToolTip = "Project Settings", Action = OpenProjectSettings } );
+	}
+
+	// After everything else, beside the window's own buttons
+	[Event( "editor.titlebar.buttons.build", Priority = 1000 )]
+	static void OnBuildProjectButton( TitleBarButtons titleBarButtons )
+	{
+		titleBarButtons.Layout.AddSpacingCell( 6 );
 		titleBarButtons.Add( new ProjectTitleButton( Project.Current ) );
-		titleBarButtons.AddButton( "settings", OpenProjectSettings );
 	}
 
 	private static void OpenProjectSettings()

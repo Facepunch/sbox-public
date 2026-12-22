@@ -59,17 +59,25 @@ internal class StartupFailedPopup : BaseWindow
 		popup.CenterWindow();
 		popup.Show();
 
+#if PANEL_WIDGETS
+		(popup.Host?.Native as WidgetWindow)?.FlashTaskbar();
+#else
 		Native.QApp.alert( popup._widget, 5000 ); // flash for 5 sec
 
 		g_pToolFramework2.SetStallMonitorMainThreadWindow( popup._widget );
+#endif
 
 		try
 		{
 			while ( !popup.ContinueLoadTask.IsCompleted )
 			{
 				// we're calling this from a blocking task on the startup flow, so manually keep UI alive and responsive
+#if PANEL_WIDGETS
+				NestedLoop.Step( true );
+#else
 				Application.Spin();
 				Native.QApp.processEvents();
+#endif
 
 				// monitor for code changes, so we can recompile and reevaluate the state of things
 				FileWatch.Tick();

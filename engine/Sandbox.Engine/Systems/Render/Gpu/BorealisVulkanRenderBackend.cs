@@ -3144,6 +3144,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	public override void SetViewport( Rect rect ) => context.Viewport = new Num.Vector4( rect.Left, rect.Top, rect.Width, rect.Height );
 
+	/// <summary>Keep draws into <paramref name="target"/> inside <paramref name="rect"/> until <see cref="Unclip"/>.</summary>
+	internal void ClipTo( Texture target, Rect rect )
+	{
+		_ = Recording;
+		context.ClipTo( TextureOf( target ), new Num.Vector4( rect.Left, rect.Top, rect.Width, rect.Height ) );
+	}
+
+	/// <summary>End what <see cref="ClipTo"/> began.</summary>
+	internal void Unclip() => context?.Unclip();
+
 	public override void BindRenderTarget( RenderTarget target ) => BindRenderTarget( target, false );
 
 	/// <summary>

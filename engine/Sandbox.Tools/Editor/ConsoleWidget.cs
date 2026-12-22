@@ -100,7 +100,7 @@ internal class ConsoleWidget : Widget
 		Diagnostics.Clear();
 		Diagnostics.AddRange( compileGroup.Compilers.Where( x => x.Diagnostics != null ).SelectMany( x => x.Diagnostics ) );
 
-		ClearStatusBarButtons();
+		ClearCounts();
 		PopulateDiagnostics();
 	}
 
@@ -109,7 +109,7 @@ internal class ConsoleWidget : Widget
 	{
 		// clear any log entries that are from diagnostic logs
 		ClearDiagnosticLogs();
-		ClearStatusBarButtons();
+		ClearCounts();
 		PopulateDiagnostics();
 	}
 
@@ -132,6 +132,24 @@ internal class ConsoleWidget : Widget
 		Filter = new LineEdit( this );
 		Filter.PlaceholderText = "Filter..";
 		Filter.TextEdited += _ => OnFilter();
+
+		Message.Button = new Button( "0", "comment", this )
+		{
+			Clicked = () => { Message.Toggle(); OnFilter(); },
+			OnPaintOverride = () => DrawToggleButton( Message.Button, MessageButtonColor, "comment", Message.Disabled, TextFlag.Center ),
+		};
+
+		Warning.Button = new Button( "0", "warning", this )
+		{
+			Clicked = () => { Warning.Toggle(); OnFilter(); },
+			OnPaintOverride = () => DrawToggleButton( Warning.Button, Theme.Yellow, "warning", Warning.Disabled, TextFlag.Center ),
+		};
+
+		Error.Button = new Button( "0", "error", this )
+		{
+			Clicked = () => { Error.Toggle(); OnFilter(); },
+			OnPaintOverride = () => DrawToggleButton( Error.Button, Theme.Red, "error", Error.Disabled, TextFlag.Center ),
+		};
 
 		Output = new ConsoleOutput( this );
 		Layout = Layout.Row();
@@ -168,6 +186,10 @@ internal class ConsoleWidget : Widget
 				hLayout.AddSpacingCell( 4 );
 				hLayout.Add( Filter, 1 );
 				hLayout.AddSpacingCell( 4 );
+				hLayout.Add( Message.Button );
+				hLayout.Add( Warning.Button );
+				hLayout.Add( Error.Button );
+				hLayout.AddSpacingCell( 4 );
 				hLayout.Add( clear );
 				hLayout.Add( bottom );
 			}
@@ -192,28 +214,6 @@ internal class ConsoleWidget : Widget
 
 		EditorUtility.AddLogger( OnConsoleMessage );
 
-		Message.Button = new Button( "0", "comment", this )
-		{
-			Clicked = () => { Message.Toggle(); OnFilter(); RaiseConsole(); },
-			OnPaintOverride = () => DrawToggleButton( Message.Button, MessageButtonColor, "comment", Message.Disabled, TextFlag.Center ),
-		};
-
-		Warning.Button = new Button( "0", "warning", this )
-		{
-			Clicked = () => { Warning.Toggle(); OnFilter(); RaiseConsole(); },
-			OnPaintOverride = () => DrawToggleButton( Warning.Button, Theme.Yellow, "warning", Warning.Disabled, TextFlag.Center ),
-		};
-
-		Error.Button = new Button( "0", "error", this )
-		{
-			Clicked = () => { Error.Toggle(); OnFilter(); RaiseConsole(); },
-			OnPaintOverride = () => DrawToggleButton( Error.Button, Theme.Red, "error", Error.Disabled, TextFlag.Center ),
-		};
-
-		EditorWindow.StatusBar.AddWidgetRight( Message.Button, 0 );
-		EditorWindow.StatusBar.AddWidgetRight( Warning.Button, 0 );
-		EditorWindow.StatusBar.AddWidgetRight( Error.Button, 0 );
-
 		PopulateDiagnostics();
 	}
 
@@ -236,21 +236,6 @@ internal class ConsoleWidget : Widget
 		}
 
 		CurrentStatusBarLog = null;
-
-		foreach ( var button in new[] { Message.Button, Warning.Button, Error.Button } )
-		{
-			if ( !button.IsValid() )
-				continue;
-
-			if ( statusBar.IsValid() )
-				statusBar.RemoveWidget( button );
-
-			button.Destroy();
-		}
-
-		Message.Button = default;
-		Warning.Button = default;
-		Error.Button = default;
 	}
 
 	void UpdateStatusBar( LogEvent e )
@@ -370,7 +355,7 @@ internal class ConsoleWidget : Widget
 		Output.SetEvents( Events.Where( x => ShouldShowEvent( x ) ) );
 	}
 
-	void ClearStatusBarButtons()
+	void ClearCounts()
 	{
 		Message.Clear();
 		Warning.Clear();
@@ -379,9 +364,7 @@ internal class ConsoleWidget : Widget
 
 	void Clear()
 	{
-		Message.Clear();
-		Warning.Clear();
-		Error.Clear();
+		ClearCounts();
 		Events.Clear();
 		Output.Clear();
 
@@ -420,7 +403,14 @@ internal class ConsoleWidget : Widget
 
 		Input.Clear();
 		Input.AddHistory( command );
+		RunCommand( command );
+	}
 
+	/// <summary>
+	/// Run a console command, showing it in the output first.
+	/// </summary>
+	internal void RunCommand( string command )
+	{
 		// For them typists
 		if ( command == "clear" )
 		{
@@ -437,7 +427,7 @@ internal class ConsoleWidget : Widget
 		Output.ScrollToBottom();
 	}
 
-	void BuildAutoCompleteOptions( Menu menu, string partial )
+	internal static void BuildAutoCompleteOptions( Menu menu, string partial )
 	{
 		var options = EditorUtility.AutoComplete( partial, 20 );
 
@@ -546,7 +536,7 @@ internal class ConsoleWidget : Widget
 			var cursor = GetCursorAtBlock( block );
 			cursor.SelectBlockUnderCursor();
 			cursor.RemoveSelectedText();
-			cursor.deleteChar();
+			cursor.DeleteChar();
 			(cursor as IDisposable).Dispose();
 			AppendHtml( LineHtml( e ) );
 		}
@@ -801,6 +791,8 @@ internal class ConsoleWidget : Widget
 
 		internal StatusBarLog( Widget parent, LogEvent e ) : base( parent )
 		{
+			// A long message is cut off, rather than making the window wider
+			HorizontalSizeMode = SizeMode.Default | SizeMode.Ignore;
 			SetLog( e );
 		}
 
@@ -862,14 +854,15 @@ internal class ConsoleWidget : Widget
 			Paint.Antialiasing = true;
 
 			Paint.SetPen( color );
-			Paint.SetDefaultFont( 10, 800 );
+			Paint.SetDefaultFont();
 
-			var rect = LocalRect.Grow( -8, 0 );
+			var rect = LocalRect.Shrink( 8, 0, 0, 0 );
 
 			if ( !string.IsNullOrEmpty( Icon ) )
 			{
-				Paint.DrawIcon( rect, Icon, Size.y, TextFlag.LeftCenter );
-				rect = rect.Grow( -Size.y, 0 );
+				const float iconSize = 14;
+				Paint.DrawIcon( rect, Icon, iconSize, TextFlag.LeftCenter );
+				rect.Left += iconSize;
 			}
 
 			Paint.DrawText( rect.Grow( -8, 0 ), Text, TextFlag.LeftCenter );

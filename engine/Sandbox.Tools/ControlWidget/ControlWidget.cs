@@ -11,7 +11,7 @@ public abstract class ControlWidget : Widget
 {
 	static Logger log = new Logger( "ControlWidget" );
 
-	public static Color ControlHighlightPrimary = "#77BBFF";
+	public static Color ControlHighlightPrimary = "#FFFFFF";
 	public static Color ControlHighlightSecondary = "#B0E24D";
 
 	public SerializedProperty SerializedProperty { get; private set; }
@@ -27,7 +27,7 @@ public abstract class ControlWidget : Widget
 
 		SerializedProperty = property;
 		ToolTip = (property.Description ?? property.DisplayName).AutoLocalize();
-		MinimumWidth = 200;
+		MinimumWidth = 100;
 
 		//
 		// This actually makes no real sense. Think of these scenarios
@@ -107,45 +107,13 @@ public abstract class ControlWidget : Widget
 		if ( !PaintBackground )
 			return;
 
-		bool active = IsControlActive;
-		bool hovered = IsControlHovered;
-		bool read = IsControlDisabled;
-
-		Paint.ClearPen();
-
-		if ( IsControlButton )
+		if ( IsControlButton && !IsControlDisabled )
 		{
-			if ( hovered )
-			{
-				Paint.SetPen( Color.Lerp( Theme.ControlBackground, ControlHighlightPrimary, 0.6f ), 1 );
-				Paint.SetBrush( Color.Lerp( Theme.ControlBackground, ControlHighlightPrimary, 0.2f ) );
-				Paint.DrawRect( LocalRect.Shrink( 1 ), Theme.ControlRadius );
-				return;
-			}
-
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( LocalRect, Theme.ControlRadius );
+			Theme.DrawButtonBox( LocalRect, Theme.ButtonBackground );
 			return;
 		}
 
-		if ( read )
-		{
-			Paint.SetBrush( Theme.ControlBackground.Lighten( 0.5f ) );
-		}
-		else if ( active )
-		{
-			Paint.SetBrush( Theme.ControlBackground.Darken( 0.3f ) );
-		}
-		else if ( hovered )
-		{
-			Paint.SetBrush( Theme.ControlBackground.Darken( 0.2f ) );
-		}
-		else
-		{
-			Paint.SetBrush( Theme.ControlBackground );
-		}
-
-		Paint.DrawRect( LocalRect, Theme.ControlRadius );
+		Theme.DrawField( LocalRect, IsControlActive, !IsControlDisabled );
 	}
 
 	protected virtual void PaintControl()

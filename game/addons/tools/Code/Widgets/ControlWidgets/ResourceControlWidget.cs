@@ -35,7 +35,7 @@ public class ResourceControlWidget : ControlWidget
 		{
 			PreviewButton = new PreviewButton( property )
 			{
-				Background = Theme.Blue,
+				Background = Theme.Active,
 				Foreground = Color.White,
 				Icon = "volume_up",
 				Parent = this,
@@ -159,7 +159,7 @@ public class ResourceControlWidget : ControlWidget
 		}
 
 		Paint.SetPen( Theme.Text.WithAlpha( 0.9f * alpha ) * Tint );
-		Paint.SetHeadingFont( 8, 450 );
+		Paint.SetDefaultFont( 8, 450 );
 		var t = Paint.DrawText( textRect, title, TextFlag.LeftCenter );
 		if ( !hasPath ) return;
 

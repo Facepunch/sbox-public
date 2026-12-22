@@ -102,6 +102,16 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		lock ( Live ) Live.Add( this );
 	}
 
+	/// <summary>
+	/// Draws frames into <see cref="Target"/> alone, for something else to draw: a view inside a panel window.
+	/// </summary>
+	internal BorealisVulkanWindow( BorealisVulkanRenderBackend backend )
+	{
+		this.backend = backend;
+		timestamps = CreateTimestamps( backend, out timestampMs );
+		lock ( Live ) Live.Add( this );
+	}
+
 	// Every window not disposed yet, so the device's shutdown can let go of them first (DisposeAll)
 	static readonly List<BorealisVulkanWindow> Live = new();
 	bool disposed;
@@ -315,24 +325,34 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 
 	/// <summary>
 	/// Draw a frame with <paramref name="draw"/> (see <see cref="Draw(RenderBackend, Texture, Color, bool, Action)"/>) and
-	/// present it. False when there was no image to draw into, minimised.
+	/// present it. False when there was no image to draw into, minimised. With <paramref name="only"/> the rest of
+	/// <see cref="Target"/> stays as the last frame left it.
 	/// </summary>
-	public bool Present( Color background, bool clear, Action draw )
+	public bool Present( Color background, bool clear, Action draw, Rect? only = null )
 	{
 		if ( target is null ) return false;
 		targetAsRenderTarget ??= RenderTarget.From( target );
 		if ( swapChain is null )
 		{
-			Draw( backend, targetAsRenderTarget, background, clear, draw, null );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, null, only );
 			return true;
 		}
 
-		backend.BeforeAcquire( swapChain );
-		if ( !AcquireImage() ) return false;
+		// Acquired on the frame thread after the last frame handed to it (AcquireAhead), or now
+		if ( acquiredAhead )
+		{
+			backend.FollowFrame();
+			acquiredAhead = false;
+		}
+		else
+		{
+			backend.BeforeAcquire( swapChain );
+			if ( !AcquireImage() ) return false;
+		}
 
 		try
 		{
-			Draw( backend, targetAsRenderTarget, background, clear, draw, this );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, this, only );
 		}
 		finally
 		{
@@ -664,21 +684,32 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// </summary>
 	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, RenderTarget.From( target ), background, clear, draw, null );
 
-	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, BorealisVulkanWindow present )
+	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, BorealisVulkanWindow present, Rect? only = null )
 	{
 		using var scope = Graphics.Scope.CreateOn( device );
 		Graphics.RenderTarget = renderTarget;
-		if ( clear ) Graphics.Clear( background, true, false, false );
+		var gpu = device as BorealisVulkanRenderBackend;
+		if ( only is { } part && gpu is not null ) gpu.ClipTo( renderTarget.ColorTarget, part );
+		else if ( clear ) Graphics.Clear( background, true, false, false );
 		scope.Attributes.Set( "UIGammaOutput", true );
 		if ( present?.Hdr is not null ) scope.Attributes.Set( "UIFrameGrabEncoded", true );
+		var timed = gpu?.BeginTimed( "Window UI" ) ?? default;
 		try
 		{
 			draw();
 		}
 		finally
 		{
+			gpu?.EndTimed( timed );
+			gpu?.Unclip();
+
 			// The acquired image has to be presented whatever the drawing did, or the next frame can't acquire
-			present?.CopyToImage( present.swapChain );
+			if ( present is not null )
+			{
+				timed = gpu.BeginTimed( "Copy to swap chain" );
+				present.CopyToImage( present.swapChain );
+				gpu.EndTimed( timed );
+			}
 		}
 	}
 
@@ -687,6 +718,8 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		// The frame thread may be presenting it again while the main thread is away (PresentAgain)
 		backend.StopKeepPresenting();
+		if ( backend.FrameAhead ) backend.FollowFrame();
+		PresentAhead();
 		target?.Dispose();
 		target = null;
 		targetAsRenderTarget = null;

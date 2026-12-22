@@ -8,6 +8,16 @@ public class TagSetControlWidget : ControlWidget
 {
 	Layout TagsArea;
 	GridLayout TagsPopupGrid;
+	Button PopupButton;
+
+	/// <summary>
+	/// Whether the button that opens the tags is at the end.
+	/// </summary>
+	internal bool HasButton
+	{
+		get => !PopupButton.Hidden;
+		set => PopupButton.Visible = value;
+	}
 
 	public override bool SupportsMultiEdit => true;
 
@@ -23,7 +33,7 @@ public class TagSetControlWidget : ControlWidget
 
 		Layout.AddStretchCell();
 
-		Layout.Add( new Button( null, "local_offer" ) { MouseLeftPress = OpenPopup, FixedWidth = Theme.RowHeight, FixedHeight = Theme.RowHeight, OnPaintOverride = PaintTagAdd, ToolTip = "Tags" } );
+		PopupButton = Layout.Add( new Button( null, "local_offer" ) { MouseLeftPress = () => OpenPopup( this ), FixedWidth = Theme.RowHeight, FixedHeight = Theme.RowHeight, OnPaintOverride = PaintTagAdd, ToolTip = "Tags" } );
 	}
 
 	protected override int ValueHash
@@ -257,15 +267,15 @@ public class TagSetControlWidget : ControlWidget
 	{
 		var alpha = Paint.HasMouseOver ? 1.0f : 0.7f;
 
-		Paint.SetPen( Theme.Blue.WithAlpha( 0.5f * alpha ) );
+		Paint.SetPen( Theme.TextLight.WithAlpha( 0.8f * alpha ) );
 		Paint.DrawIcon( new Rect( 0, Theme.RowHeight ), "local_offer", 16 );
 
-		Paint.SetPen( Theme.Blue.WithAlpha( 0.8f * alpha ) );
+		Paint.SetPen( Theme.Text.WithAlpha( alpha ) );
 		Paint.DrawIcon( new Rect( 0, Theme.RowHeight ), "add", 13, TextFlag.LeftBottom );
 		return true;
 	}
 
-	void OpenPopup()
+	internal void OpenPopup( Widget from )
 	{
 		var tags = SerializedProperty.GetValue<ITagSet>();
 
@@ -283,7 +293,7 @@ public class TagSetControlWidget : ControlWidget
 			}
 		}
 
-		var popup = new PopupWidget( this );
+		var popup = new PopupWidget( from );
 		popup.FixedWidth = 200;
 		popup.Layout = Layout.Column();
 		popup.Layout.Margin = 8;
@@ -303,7 +313,7 @@ public class TagSetControlWidget : ControlWidget
 
 		RebuildTagGrid();
 
-		popup.OpenAt( ScreenRect.BottomRight + new Vector2( -200, 0 ) );
+		popup.OpenAt( from.ScreenRect.BottomRight + new Vector2( -200, 0 ) );
 
 		entry.Focus();
 	}
@@ -347,7 +357,7 @@ public class TagSetControlWidget : ControlWidget
 	private bool PaintTagButton( string tagText, int count, Rect rect, bool has )
 	{
 		var alpha = Paint.HasMouseOver ? 1.0f : 0.7f;
-		var tagColor = Theme.Blue;
+		var tagColor = Theme.Text;
 		Color bg = Theme.TextControl.WithAlpha( 0.1f );
 		Color color = Theme.TextControl.WithAlpha( 0.7f );
 
@@ -359,7 +369,7 @@ public class TagSetControlWidget : ControlWidget
 
 		if ( has )
 		{
-			bg = tagColor.Darken( Paint.HasMouseOver ? 0.5f : 0.6f );
+			bg = Color.Lerp( Theme.Active, Color.White, Paint.HasMouseOver ? 0.1f : 0 );
 			color = Paint.HasMouseOver ? Theme.TextControl : tagColor;
 		}
 
@@ -501,7 +511,7 @@ file class TagButton : Widget
 	protected override void OnPaint()
 	{
 		var alpha = Paint.HasMouseOver ? 1.0f : 0.7f;
-		var color = Theme.Blue;
+		var color = Theme.Text;
 
 		if ( IsInherited ) color = Theme.TextLight;
 		if ( IsDifferent ) color = Theme.MultipleValues;
@@ -510,7 +520,7 @@ file class TagButton : Widget
 
 		Paint.Antialiasing = true;
 		Paint.TextAntialiasing = true;
-		Paint.SetBrush( color.Darken( 0.3f ).WithAlpha( 0.6f * alpha ) );
+		Paint.SetBrush( color.WithAlpha( 0.16f * alpha ) );
 		Paint.ClearPen();
 		Paint.DrawRect( LocalRect, 3 );
 

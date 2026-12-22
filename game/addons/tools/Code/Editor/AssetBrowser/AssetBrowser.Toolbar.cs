@@ -5,16 +5,26 @@ namespace Editor;
 
 public partial class AssetBrowser : Widget
 {
-	void BuildToolbar( Layout toolbar )
+	void BuildToolbar( Layout toolbar, Layout searchRow )
 	{
-		toolbar.Spacing = 2;
-		toolbar.Margin = 2;
+		toolbar.Spacing = 4;
+		toolbar.Margin = new Sandbox.UI.Margin( 6, 6, 6, 4 );
 
-		var newButton = toolbar.Add( new AddButton( "New", "add" ) );
-		newButton.MouseLeftPress = () => OpenCreateMenu( newButton );
-		newButton.Bind( "Enabled" ).ReadOnly().From( () => CurrentLocation is DiskLocation && CurrentLocation.Type is LocationType.Assets or LocationType.Code, null );
+		var add = toolbar.Add( new ToolbarButton( "Add", "add_circle" ) { IconColor = Theme.Green, ToolTip = "Make a new asset or folder here" } );
+		add.MouseLeftPress = () => OpenCreateMenu( add );
+		add.Bind( "Enabled" ).ReadOnly().From( () => CanCreateHere, null );
 
-		toolbar.AddSpacingCell( 8.0f );
+		// A picker is for choosing something, not for managing files
+		if ( FilterAssetTypes is null && this is LocalAssetBrowser )
+		{
+			var import = toolbar.Add( new ToolbarButton( "Import", "file_download" ) { ToolTip = "Copy files into this folder" } );
+			import.MouseLeftPress = ImportFiles;
+			import.Bind( "Enabled" ).ReadOnly().From( () => CanCreateHere, null );
+
+			toolbar.Add( new ToolbarButton( "Save All", "save" ) { ToolTip = "Save everything that has changes", MouseLeftPress = EditorScene.SaveAllSessions } );
+		}
+
+		toolbar.AddSpacingCell( 4 );
 
 		var history = toolbar.Add( new Widget() );
 		history.Layout = Layout.Row();
@@ -82,18 +92,16 @@ public partial class AssetBrowser : Widget
 
 		location.Layout.Add( Path );
 
-		var splitter = new Splitter( this );
-		splitter.IsHorizontal = true;
-		splitter.AddWidget( location );
-		splitter.AddWidget( Search );
-		splitter.SetStretch( 0, 9 );
-		splitter.SetStretch( 1, 1 );
+		toolbar.Add( location, 1 );
 
-		toolbar.Add( splitter, 1 );
+		var settings = toolbar.Add( new ToolbarButton( "Settings", "settings" ) );
+		settings.MouseLeftPress = () => OpenSettingsMenu( settings.ScreenRect );
 
-		toolbar.AddSpacingCell( 8.0f );
+		searchRow.Spacing = 4;
+		searchRow.Margin = new Sandbox.UI.Margin( 6, 0, 6, 4 );
+		searchRow.Add( Search, 1 );
 
-		var filters = toolbar.Add( new Widget() );
+		var filters = searchRow.Add( new Widget() );
 		filters.Layout = Layout.Row();
 		filters.OnPaintOverride = () =>
 		{
@@ -120,9 +128,6 @@ public partial class AssetBrowser : Widget
 
 			menu.OpenAt( ViewMode.ScreenRect.BottomLeft, false );
 		};
-
-		var settings = filters.Layout.Add( new ToolButton( "More Options", "more_vert", this ) );
-		settings.MouseLeftPress = () => OpenSettingsMenu( settings.ScreenRect );
 	}
 
 	private void UpdateViewModeIcon()
@@ -136,66 +141,104 @@ public partial class AssetBrowser : Widget
 	}
 
 	void OpenCreateMenu( Widget anchor ) => CreateAsset.OpenPopup( this, CurrentLocation, anchor );
+
+	/// <summary>
+	/// Whether there's a folder open that files can be made in.
+	/// </summary>
+	bool CanCreateHere => CurrentLocation is DiskLocation && CurrentLocation.Type is LocationType.Assets or LocationType.Code;
+
+	/// <summary>
+	/// Choose files to copy into the folder that's open.
+	/// </summary>
+	void ImportFiles()
+	{
+		var folder = CurrentLocation.Path;
+
+		var dialog = new FileDialog( null ) { Title = "Import" };
+		dialog.SetFindExistingFiles();
+		dialog.SetModeOpen();
+		if ( !dialog.Execute() ) return;
+
+		foreach ( var file in dialog.SelectedFiles )
+		{
+			DropFile( file, System.IO.Path.Combine( folder, System.IO.Path.GetFileName( file ) ), DropAction.Copy );
+		}
+
+		UpdateAssetList();
+	}
 }
 
-file class AddButton : Widget
+/// <summary>
+/// A button in the asset browser's toolbar, with an icon and what it does.
+/// </summary>
+file sealed class ToolbarButton : Widget
 {
-	public string Icon;
-	public string Text;
+	const float IconSize = 16;
 
-	public AddButton( string text, string icon ) : base( null )
+	readonly string _icon;
+	readonly string _text;
+
+	public Color? IconColor { get; init; }
+
+	public ToolbarButton( string text, string icon ) : base( null )
 	{
-		Icon = icon;
-		Text = text;
-
-		Cursor = CursorShape.Finger;
+		_icon = icon;
+		_text = text;
+		FixedHeight = Theme.ControlHeight;
 	}
 
 	protected override Vector2 SizeHint()
 	{
-		var baseHeight = base.SizeHint().y;
-		return new Vector2( 56, baseHeight );
+		Paint.SetDefaultFont();
+		return new Vector2( MathF.Ceiling( Paint.MeasureText( _text ).x ) + IconSize + 22, Theme.ControlHeight );
 	}
 
 	protected override void OnPaint()
 	{
-		Paint.ClearBrush();
-		Paint.ClearPen();
+		if ( Enabled ) Theme.DrawHover( LocalRect );
 
-		var r = LocalRect;
+		var rect = LocalRect.Shrink( 8, 0 );
+		Paint.SetPen( Enabled ? IconColor ?? Theme.TextControl : Theme.TextDisabled );
+		Paint.DrawIcon( rect with { Width = IconSize }, _icon, IconSize, TextFlag.Center );
 
-		var color = Theme.ControlBackground;
+		rect.Left += IconSize + 6;
+		Paint.SetPen( Enabled ? Theme.TextControl : Theme.TextDisabled );
+		Paint.SetDefaultFont();
+		Paint.DrawText( rect, _text, TextFlag.LeftCenter | TextFlag.SingleLine );
+	}
+}
 
-		if ( Enabled && Paint.HasMouseOver )
-		{
-			color = color.Lighten( 0.1f );
-		}
+/// <summary>
+/// How many things are in the folder and how many are selected, along the bottom of the asset browser.
+/// </summary>
+sealed class AssetListFooter : Widget
+{
+	readonly AssetList _list;
+	string _text = "";
 
-		Paint.ClearPen();
-		Paint.SetBrush( color );
-		Paint.DrawRect( LocalRect, Theme.ControlRadius );
+	public AssetListFooter( AssetList list ) : base( null )
+	{
+		_list = list;
+		FixedHeight = 22;
+	}
 
-		Paint.ClearBrush();
-		Paint.ClearPen();
-		Paint.SetPen( Enabled ? Theme.Primary : Theme.TextDisabled );
+	[EditorEvent.Frame]
+	void Frame()
+	{
+		if ( !Visible || !_list.IsValid() ) return;
 
-		var textRect = r.Shrink( 4, 0 );
-		textRect.Left += 2;
+		var count = _list.Items.Count();
+		var selected = _list.Selection.Count;
+		if ( !SetContentHash( HashCode.Combine( count, selected ), 0 ) ) return;
 
-		if ( !string.IsNullOrEmpty( Icon ) )
-		{
-			// Draw icon
-			var iconRect = Paint.DrawIcon( textRect, Icon, 14, TextFlag.LeftCenter );
-			textRect.Left += iconRect.Width + 4;
-		}
+		_text = count == 1 ? "1 item" : $"{count:n0} items";
+		if ( selected > 0 ) _text += $" ({selected:n0} selected)";
+	}
 
-		if ( !string.IsNullOrEmpty( Text ) )
-		{
-			// Draw text
-			Paint.TextAntialiasing = true;
-			Paint.SetDefaultFont();
-			Paint.DrawText( textRect, Text, TextFlag.LeftCenter );
-			Paint.TextAntialiasing = false;
-		}
+	protected override void OnPaint()
+	{
+		Paint.SetPen( Theme.TextLight );
+		Paint.SetDefaultFont();
+		Paint.DrawText( LocalRect.Shrink( 10, 0 ), _text, TextFlag.LeftCenter | TextFlag.SingleLine );
 	}
 }

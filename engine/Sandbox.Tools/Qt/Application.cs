@@ -37,9 +37,14 @@ public static class Application
 	/// </summary>
 	public static void Spin()
 	{
-		g_pToolFramework2.Spin();
+		if ( !IsInFrame ) g_pToolFramework2.Spin();
 		EditorSplashScreen.Pump();
 	}
+
+	/// <summary>
+	/// The editor is in the middle of its frame, so <see cref="Spin"/> mustn't process events inside it.
+	/// </summary>
+	internal static bool IsInFrame { get; set; }
 
 	public static float DpiScale
 	{

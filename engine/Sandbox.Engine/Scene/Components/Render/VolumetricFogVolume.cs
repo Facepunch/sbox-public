@@ -5,7 +5,7 @@ namespace Sandbox;
 /// </summary>
 [Title( "VolumetricFogVolume" )]
 [Category( "Rendering" )]
-[Icon( "visibility" )]
+[Icon( "foggy" )]
 [EditorHandle( "materials/gizmo/VolumetricFogVolume.png" )]
 public class VolumetricFogVolume : Component, Component.ExecuteInEditor
 {

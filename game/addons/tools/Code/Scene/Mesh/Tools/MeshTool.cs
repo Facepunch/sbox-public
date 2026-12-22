@@ -24,6 +24,17 @@ public partial class MeshTool : EditorTool
 		MoveMode = EditorTypeLibrary.Create<MoveMode>( typeof( T ) );
 	}
 
+	internal void SetMoveMode( TypeDescription type )
+	{
+		if ( MoveMode?.GetType() == type.TargetType ) return;
+		MoveMode = type.Create<MoveMode>();
+	}
+
+	/// <summary>
+	/// What's being used has a selection that the move mode moves.
+	/// </summary>
+	internal bool UsesMoveModes => CurrentTool is ObjectSelection or VertexTool or EdgeTool or FaceTool;
+
 	public override IEnumerable<EditorTool> GetSubtools()
 	{
 		yield return new PrimitiveTool( this );

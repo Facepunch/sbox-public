@@ -372,8 +372,8 @@ public class GraphView : GraphicsView, IGridSizeView
 		{
 			Paint.ClearPen();
 			Paint.ClearBrush();
-			Paint.SetPen( Theme.Blue.WithAlpha( 1.0f ), 1.0f, PenStyle.Solid );
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.5f ) );
+			Paint.SetPen( Theme.Primary, 1.0f, PenStyle.Solid );
+			Paint.SetBrush( Theme.Primary.WithAlpha( 0.3f ) );
 			Paint.DrawRect( LocalRect, 0 );
 		}
 	}

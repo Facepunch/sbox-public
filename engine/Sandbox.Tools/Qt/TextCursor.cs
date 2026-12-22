@@ -22,6 +22,7 @@ namespace Editor
 		public bool HasSelection => hasSelection();
 
 		public void RemoveSelectedText() => removeSelectedText();
+		public void DeleteChar() => deleteChar();
 		public void ClearSelection() => clearSelection();
 
 		public int SelectionStart => selectionStart();

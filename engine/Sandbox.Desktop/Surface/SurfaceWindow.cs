@@ -90,6 +90,8 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	// The swap chain and target the window presents on Borealis.Vulkan
 	IDesktopWindowRenderer _borealis;
 
+	internal IDesktopWindowRenderer Renderer => _borealis;
+
 	/// <summary>
 	/// The OS window. Zero until it exists - a popup makes its own at the first frame boundary.
 	/// </summary>
@@ -758,7 +760,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		var height = (int)MathF.Ceiling( size.y * displayScale );
 
 		using ( StartupProfile.Measure( "SDL window" ) )
-			Window = new SdlWindow( CreateWindow( title ?? "", position, width, height, borderless ) );
+			Window = new SdlWindow( CreateWindow( title ?? "", position, width, height, borderless, CreationFlags ) );
 
 		try
 		{
@@ -783,10 +785,10 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		}
 	}
 
-	static IntPtr CreateWindow( string title, Vector2? position, int width, int height, bool borderless )
+	static IntPtr CreateWindow( string title, Vector2? position, int width, int height, bool borderless, Sdl.WindowFlags extraFlags )
 	{
 		// Hidden until the first frame is drawn. Set position at creation so SDL selects the right display.
-		var flags = Sdl.WindowFlags.Vulkan | Sdl.WindowFlags.Resizable | Sdl.WindowFlags.HighPixelDensity | Sdl.WindowFlags.Hidden;
+		var flags = Sdl.WindowFlags.Vulkan | Sdl.WindowFlags.Resizable | Sdl.WindowFlags.HighPixelDensity | Sdl.WindowFlags.Hidden | extraFlags;
 		if ( borderless ) flags |= Sdl.WindowFlags.Borderless;
 		var props = Sdl.CreateProperties();
 		try
@@ -804,6 +806,16 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 			Sdl.DestroyProperties( props );
 		}
 	}
+
+	/// <summary>
+	/// Flags to make the OS window with, on top of the usual ones. Read while the base constructor runs.
+	/// </summary>
+	internal virtual Sdl.WindowFlags CreationFlags => 0;
+
+	/// <summary>
+	/// Whether the window takes the keyboard as it appears. On by default.
+	/// </summary>
+	internal bool ActivateWhenShown { get; set; } = true;
 
 	/// <summary>
 	/// Take the UI this window will run, and join the open windows.
@@ -972,7 +984,25 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// </summary>
 	public void Show()
 	{
-		Window?.Show();
+		ShowWindow();
+	}
+
+	bool ShowWindow()
+	{
+		if ( Window is null ) return false;
+		if ( ActivateWhenShown ) return Window.Show();
+
+		const string hint = "SDL_WINDOW_ACTIVATE_WHEN_SHOWN";
+		Sdl.SetHint( hint, "0" );
+
+		try
+		{
+			return Window.Show();
+		}
+		finally
+		{
+			Sdl.SetHint( hint, "1" );
+		}
 	}
 
 	/// <summary>

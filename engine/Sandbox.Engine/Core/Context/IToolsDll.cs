@@ -8,6 +8,16 @@ internal unsafe interface IToolsDll
 	public static IToolsDll Current { get; set; }
 
 
+	/// <summary>
+	/// The native engine is up: show the splash screen, find the assets and log in, before anything else starts.
+	/// </summary>
+	public void Startup();
+
+	/// <summary>
+	/// Close the editor's windows and let go of the assets, right before the native engine shuts down.
+	/// </summary>
+	public void Shutdown();
+
 	public void Bootstrap();
 	public Task Initialize();
 	public void Tick();
