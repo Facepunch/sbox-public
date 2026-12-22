@@ -52,7 +52,7 @@ internal class SerializedArray : SerializedCollection
 
 		NotePreChange();
 
-		ParentProperty.SetValue( newArray );
+		ParentProperty.SetValue( newArray, ParentProperty );
 		array = newArray;
 
 		PropertyList.RemoveAt( idx );
@@ -97,7 +97,7 @@ internal class SerializedArray : SerializedCollection
 		var prop = new SerializedArrayProperty( this, index );
 		NotePreChange( prop );
 
-		ParentProperty.SetValue( newArray );
+		ParentProperty.SetValue( newArray, prop );
 		array = newArray;
 
 		for ( var i = index; i < PropertyList.Count; ++i )
