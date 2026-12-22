@@ -432,10 +432,11 @@ public class DeviceLostTests : GpuTest
 	[Timeout( 30_000 )]
 	public void AWatchingWaitTakesALossAsDone()
 	{
-		Assert.IsFalse( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Timeout, QueueType.Compute ) );
+		var point = new SyncPoint( QueueType.Compute, 1 );
+		Assert.IsFalse( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Timeout, point ) );
 		Assert.IsFalse( Device.IsLost );
 
-		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.ErrorDeviceLost, QueueType.Compute ) );
+		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.ErrorDeviceLost, point ) );
 		Assert.IsTrue( Device.IsLost );
 		StringAssert.Contains( Device.LostReport, "vkWaitSemaphores returned VK_ERROR_DEVICE_LOST" );
 
@@ -443,6 +444,46 @@ public class DeviceLostTests : GpuTest
 		// then breaks the rule that it follows a real loss, which a real one doesn't
 		var errors = TakeValidationErrors().Where( e => !e.StartsWith( "VUID-vkGetDeviceFaultInfoEXT-device-", StringComparison.Ordinal ) ).ToArray();
 		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, errors, string.Join( ", ", errors ) );
+	}
+
+	[TestMethod]
+	[Timeout( 30_000 )]
+	public void DroppedWorkDoesNotCompleteAFrameAfterTimeout()
+	{
+		var frame = Device.FrameNumber;
+		var before = Device.LastFlushed( QueueType.Graphics );
+		Device.SubmitLater( Device.BeginCommandList( QueueType.Graphics, "Held" ) );
+		Device.MarkLost( "Host timeout" );
+		Device.BeginFrame();
+
+		Assert.AreEqual( before, Device.LastFlushed( QueueType.Graphics ) );
+		Assert.IsFalse( Device.IsFrameComplete( frame ) );
+		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, TakeValidationErrors() );
+	}
+
+	[TestMethod]
+	[Timeout( 30_000 )]
+	public void TimelineLossWhileWaitingForTheQueueRejectsTheBatch()
+	{
+		var queue = Device.QueueFor( QueueType.Graphics );
+		var before = Device.LastFlushed( QueueType.Graphics );
+		var held = Device.SubmitLater( Device.BeginCommandList( QueueType.Graphics, "Held" ) );
+		var list = Device.BeginCommandList( QueueType.Graphics, "Direct" );
+		System.Threading.Tasks.Task<SyncPoint> submit;
+		lock ( queue.HandleLock )
+		{
+			submit = System.Threading.Tasks.Task.Run( () => Device.Submit( list ) );
+			// The submitter passed its initial loss check and reserved a signal, but can't enter Vulkan yet.
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => queue.Submitted > held.Value, 5000 ) );
+			Device.TimelinePastSubmitted( queue.Type, ulong.MaxValue, queue.Submitted );
+		}
+
+		Assert.ThrowsException<GpuException>( () => submit.GetAwaiter().GetResult() );
+		Assert.AreEqual( held, Device.LastSubmitted( queue.Type ) );
+		Device.Flush();
+		Assert.AreEqual( before, Device.LastFlushed( queue.Type ) );
+		StringAssert.Contains( Device.LostReport, "UINT64_MAX" );
+		CollectionAssert.Contains( TakeValidationErrors(), "Borealis.Vulkan.DeviceLost" );
 	}
 
 	/// <summary>
@@ -461,8 +502,10 @@ public class DeviceLostTests : GpuTest
 		var info = new Borealis.Vulkan.Bindings.VkSemaphoreSignalInfo { sType = Borealis.Vulkan.Bindings.VkStructureType.SemaphoreSignalInfo, semaphore = queue.Timeline, value = queue.Submitted + 1000 };
 		Assert.AreEqual( 0, (int)Device.Vk.vkSignalSemaphore( Device.Vk.Device, &info ) );
 
-		Assert.IsTrue( Device.IsComplete( held ) );
+		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Success, held ) );
 		Assert.IsTrue( Device.IsLost );
+		Assert.IsTrue( Device.IsComplete( held ) );
+		Assert.IsTrue( queue.CompletedSeen < held.Value );
 		StringAssert.Contains( Device.LostReport, "jumped" );
 		Assert.ThrowsException<GpuException>( () => Device.Submit( Device.BeginCommandList( QueueType.Graphics, "After" ) ) );
 
