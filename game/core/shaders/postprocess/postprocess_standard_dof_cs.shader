@@ -527,10 +527,15 @@ void GatherAperture( uint2 group, uint2 thread )
     float areaPerTap = radius * radius / ( 1.0f + 3.0f * rings * ( rings + 1 ) );
     ApertureRing aperture = { float4( 0 ), 0.0f };
     const float goldenAngle = 2.39996323f;
+    // Neighbouring half-resolution pixels take complementary halves of each outer ring.
+    // The bilinear composite blends them. Each retained tap represents twice the area.
+    uint parity = ( pixel.x ^ pixel.y ) & 1;
     for ( int ring = rings; ring > 1; --ring )
     {
-        ApertureRing band = SampleRing( uv, ring * 6, spacing * ring, radius, spacing, ring * goldenAngle );
-        MergeRing( aperture, band, areaPerTap, spacing );
+        int count = ring * 3;
+        float phase = ring * goldenAngle + parity * ( PI / count );
+        ApertureRing band = SampleRing( uv, count, spacing * ring, radius, spacing, phase );
+        MergeRing( aperture, band, 2.0f * areaPerTap, spacing );
     }
 
     // Subdivide the central disc when the ordinary rings would miss small nearby sources.
