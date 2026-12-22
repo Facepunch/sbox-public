@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Sandbox.UI;
 using SkiaSharp;
 using Topten.RichTextKit;
@@ -132,12 +133,25 @@ public class TextEffectsTests
 		return BuildText( text, aliased, 13, UnderlineStyle.None ).Where( x => x.Mode == 4 ).ToArray();
 	}
 
+	/// <summary>
+	/// Every platform lays this out with the shipped Roboto. Asking for Arial gets another font where it isn't installed,
+	/// and whether an underline touches a letter depends on the font's metrics.
+	/// </summary>
+	sealed class ShippedFont : FontMapper
+	{
+		public static readonly ShippedFont Instance = new();
+
+		readonly SKTypeface _roboto = SKTypeface.FromFile( Path.Combine( Environment.CurrentDirectory, "core", "fonts", "Roboto-Regular.ttf" ) );
+
+		public override SKTypeface TypefaceFromStyle( IStyle style, bool ignoreFontVariants ) => _roboto;
+	}
+
 	static GPUBoxInstance[] BuildText( string text, bool aliased, float fontSize, UnderlineStyle underline )
 	{
-		var block = new Topten.RichTextKit.TextBlock { FontMapper = FontManager.Instance };
+		var block = new Topten.RichTextKit.TextBlock { FontMapper = ShippedFont.Instance };
 		try
 		{
-			block.AddText( text, new Style { FontFamily = "Arial", FontSize = fontSize, TextColor = SKColors.White, Underline = underline } );
+			block.AddText( text, new Style { FontFamily = "Roboto", FontSize = fontSize, TextColor = SKColors.White, Underline = underline } );
 			var options = GpuFontText.Options.Default;
 			options.Aliased = aliased;
 			var instances = new List<GPUBoxInstance>();
