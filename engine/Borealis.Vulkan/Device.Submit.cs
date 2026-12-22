@@ -287,7 +287,7 @@ public sealed unsafe partial class Device
 		}
 	}
 
-	/// <summary>Out of upload memory: free every page no list or GPU work holds, small and big, in the driver for a retry; whether there were any.</summary>
+	/// <summary>Out of memory: free every upload page no list or GPU work holds, small and big, in the driver for a retry; whether there were any. Any thread.</summary>
 	internal bool ReleaseFreePages()
 	{
 		var any = false;
