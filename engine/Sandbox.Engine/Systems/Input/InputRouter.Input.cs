@@ -364,7 +364,12 @@ internal static partial class InputRouter
 		}
 	}
 
-	internal static void OnMouseWheel( float x, float y, int ticksX, int ticksY )
+	/// <summary>
+	/// The wheel turned by <paramref name="x"/> and <paramref name="y"/>, in the direction the system scrolls content.
+	/// Whole notches are in the direction the wheel itself turned, which <paramref name="flipped"/> says is the opposite,
+	/// as with natural scrolling: UI follows the system, while the game's wheel means the same to everyone.
+	/// </summary>
+	internal static void OnMouseWheel( float x, float y, int ticksX, int ticksY, bool flipped = false )
 	{
 		var value = new Vector2( x, y );
 		var modifiers = GetCurrentModifiers();
@@ -387,7 +392,7 @@ internal static partial class InputRouter
 		}
 
 		if ( !trapping )
-			mouse.IN_MouseWheel( value, modifiers );
+			mouse.IN_MouseWheel( value, flipped ? -value : value, modifiers );
 	}
 
 	internal static void OnImeComposition( string text )
@@ -428,7 +433,8 @@ internal static partial class InputRouter
 	}
 
 	/// <summary>
-	/// Get the current modifier key state by checking the actual button state directly.
+	/// Get the current modifier key state by checking the actual button state directly. Command is Ctrl on macOS, where
+	/// it's the key for shortcuts. The game still sees the button itself, so it presses nothing bound to Ctrl.
 	/// </summary>
 	static KeyboardModifiers GetCurrentModifiers()
 	{
@@ -438,6 +444,9 @@ internal static partial class InputRouter
 			m |= KeyboardModifiers.Shift;
 
 		if ( IsButtonDown( ButtonCode.KEY_LCONTROL ) || IsButtonDown( ButtonCode.KEY_RCONTROL ) )
+			m |= KeyboardModifiers.Ctrl;
+
+		if ( OperatingSystem.IsMacOS() && (IsButtonDown( ButtonCode.KEY_LWIN ) || IsButtonDown( ButtonCode.KEY_RWIN )) )
 			m |= KeyboardModifiers.Ctrl;
 
 		if ( IsButtonDown( ButtonCode.KEY_LALT ) || IsButtonDown( ButtonCode.KEY_RALT ) )

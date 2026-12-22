@@ -99,10 +99,29 @@ public unsafe class SdlEventsTests
 	} );
 
 	[TestMethod]
-	public void WheelDirectionAndModifierSidesAreNormalized()
+	public void TheGameGetsTheWheelAsItTurned()
 	{
-		Assert.AreEqual( new Vector2( -2, 3 ), SdlEvents.WheelDelta( new Sdl.MouseWheelEvent { X = 2, Y = -3, Direction = 1 } ) );
-		Assert.AreEqual( new Vector2( 2, -3 ), SdlEvents.WheelDelta( new Sdl.MouseWheelEvent { X = 2, Y = -3 } ) );
+		var wheel = Vector2.Zero;
+		var context = new InputContext { OnGameMouseWheel = x => wheel = x };
+
+		// Natural scrolling: UI follows the content, which moves opposite to the wheel
+		context.IN_MouseWheel( new Vector2( 2, -3 ), new Vector2( -2, 3 ), default );
+		Assert.AreEqual( new Vector2( -2, 3 ), wheel );
+	}
+
+	[TestMethod]
+	public void CommandIsCtrlOnlyOnMacOS()
+	{
+		var expected = OperatingSystem.IsMacOS() ? KeyboardModifiers.Ctrl : KeyboardModifiers.None;
+		Assert.AreEqual( expected, DesktopEvents.Modifiers( 0x0400 ) );
+		Assert.AreEqual( expected, DesktopEvents.Modifiers( 0x0800 ) );
+		Assert.AreEqual( KeyboardModifiers.Ctrl, DesktopEvents.Modifiers( 0x00c0 ) );
+		Assert.AreEqual( KeyboardModifiers.None, DesktopEvents.Modifiers( 0x3000 ) );
+	}
+
+	[TestMethod]
+	public void ModifierSidesAreNormalized()
+	{
 		Assert.AreEqual( KeyboardModifiers.Shift | KeyboardModifiers.Ctrl | KeyboardModifiers.Alt, SdlEvents.Modifiers( 0x0541 ) );
 		Assert.AreEqual( KeyboardModifiers.Shift | KeyboardModifiers.Ctrl | KeyboardModifiers.Alt, SdlEvents.Modifiers( 0x0a82 ) );
 		Assert.AreEqual( KeyboardModifiers.Shift, SdlEvents.Modifiers( 0x0003 ) );
