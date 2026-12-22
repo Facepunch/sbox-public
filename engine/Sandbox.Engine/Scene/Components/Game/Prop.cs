@@ -150,19 +150,6 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	/// </summary>
 	internal Surface InheritedSurface;
 
-	/// <summary>
-	/// Network a procedural component we added, changed or destroyed. Not while our GameObject is still being
-	/// cloned: it isn't networked yet, whoever spawns or refreshes it sends it whole, and each refresh would
-	/// snapshot the entire network root it was cloned under.
-	/// </summary>
-	void RefreshProcedural( Component p )
-	{
-		if ( GameObject.IsInitializingClone )
-			return;
-
-		Network?.Refresh( p );
-	}
-
 	void ClearProcedurals()
 	{
 		if ( ProceduralComponents is null )
@@ -171,7 +158,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		foreach ( var p in ProceduralComponents )
 		{
 			p.Destroy();
-			RefreshProcedural( p );
+			Network?.Refresh( p );
 		}
 
 		ProceduralComponents.Clear();
@@ -181,11 +168,33 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	}
 
 	/// <summary>
-	/// Create the components the model needs, reusing procedural ones that are still wanted (a cloned or
-	/// deserialized prop already has them) and destroying the rest.
+	/// Rebuild the procedural components and network what changed.
 	/// </summary>
 	void RebuildProcedurals()
 	{
+		var destroyed = BuildProcedurals();
+
+		if ( destroyed is not null )
+		{
+			foreach ( var p in destroyed )
+				Network?.Refresh( p );
+		}
+
+		if ( ProceduralComponents is not null )
+		{
+			foreach ( var p in ProceduralComponents )
+				Network?.Refresh( p );
+		}
+	}
+
+	/// <summary>
+	/// Create the components the model needs, reusing procedural ones that are still wanted (a cloned or
+	/// deserialized prop already has them) and destroying the rest. Returns the ones it destroyed, if any.
+	/// </summary>
+	List<Component> BuildProcedurals()
+	{
+		List<Component> destroyed = null;
+
 		var previous = ProceduralComponents;
 		ProceduralComponents = null;
 		ModelRenderer = null;
@@ -199,7 +208,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 			{
 				if ( previous[i] is ModelRenderer renderer && (renderer is SkinnedModelRenderer) != skinned )
 				{
-					DestroyProcedural( renderer );
+					DestroyProcedural( renderer, ref destroyed );
 					previous.RemoveAt( i );
 				}
 			}
@@ -208,21 +217,23 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		UpdateComponents();
 
 		if ( previous is null )
-			return;
+			return destroyed;
 
 		foreach ( var p in previous )
 		{
 			if ( ProceduralComponents?.Contains( p ) != true )
-				DestroyProcedural( p );
+				DestroyProcedural( p, ref destroyed );
 		}
+
+		return destroyed;
 	}
 
-	void DestroyProcedural( Component p )
+	static void DestroyProcedural( Component p, ref List<Component> destroyed )
 	{
 		if ( !p.IsValid() ) return;
 
 		p.Destroy();
-		RefreshProcedural( p );
+		(destroyed ??= new()).Add( p );
 	}
 
 	void AddProcedural( Component p )
@@ -235,18 +246,20 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		{
 			ProceduralComponents.Add( p );
 		}
-
-		RefreshProcedural( p );
 	}
 
 	internal override void OnEnabledInternal()
 	{
 		base.OnEnabledInternal();
 
-		if ( !IsProxy )
-		{
+		if ( IsProxy )
+			return;
+
+		// Just cloned under a networked object: nobody else has us yet, we go out whole when it's refreshed
+		if ( GameObject.IsRegisteredWithNetworkRoot )
 			RebuildProcedurals();
-		}
+		else
+			BuildProcedurals();
 	}
 
 	internal override void OnDisabledInternal()

@@ -32,31 +32,6 @@ public partial class GameObject
 		) );
 
 		using var context = CloneContext.Rent( this );
-
-		try
-		{
-			return CloneBatched( cloneConfig, context );
-		}
-		finally
-		{
-			// The clone's OnEnabled etc. have run when the batch above ended, it's an ordinary object from here
-			foreach ( var cloned in context.OriginalToClone.Values )
-			{
-				if ( cloned is GameObject go )
-					go.IsInitializingClone = false;
-			}
-		}
-	}
-
-	/// <summary>
-	/// True from when this object is created by <see cref="Clone(in CloneConfig)"/> until the clone's callbacks
-	/// (OnEnabled etc.) have run. Until then the network doesn't know about it, and whoever spawns or refreshes
-	/// it sends it whole.
-	/// </summary>
-	internal bool IsInitializingClone { get; private set; }
-
-	private GameObject CloneBatched( in CloneConfig cloneConfig, CloneContext context )
-	{
 		using var batchGroup = CallbackBatch.Isolated();
 
 		// Create the entire hierarchy before copying properties, so references can resolve to clones.
@@ -124,7 +99,6 @@ public partial class GameObject
 	{
 		context.OriginalToClone[original] = this;
 		_cloneOriginal = original;
-		IsInitializingClone = true;
 		Flags = original.Flags;
 		Flags |= GameObjectFlags.Deserializing;
 

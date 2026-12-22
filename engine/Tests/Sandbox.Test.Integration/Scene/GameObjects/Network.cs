@@ -2479,6 +2479,68 @@ public class NetworkTest
 		Assert.IsTrue( rendererRefreshed, "The changed prop's renderer with its new model should reach the client" );
 	}
 
+	/// <summary>
+	/// A clone that spawns itself in OnAwake is sent before its prop has built anything, so the prop's
+	/// components have to follow.
+	/// </summary>
+	[TestMethod]
+	public void PropCloneSpawnedInOnAwakeNetworksItsComponents()
+	{
+		using var scope = new Scene().Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var template = new GameObject( false );
+		template.Components.Create<SpawnOnAwake>();
+		template.Components.Create<Prop>().Model = Model.Load( "models/arrow.vmdl" );
+		clientAndHost.Client.Messages.Clear();
+
+		var clone = template.Clone( global::Transform.Zero );
+
+		Assert.IsTrue( clone.IsNetworkRoot, "The clone should have spawned itself" );
+		Assert.AreEqual( 1, CreateMsgCount( clientAndHost.Client ) );
+		AssertRendererRefreshed( clientAndHost.Client, clone );
+	}
+
+	/// <summary>
+	/// A prop added to an object that's already networked sends its components when it's first enabled.
+	/// </summary>
+	[TestMethod]
+	public void PropEnabledOnNetworkedChildNetworksItsComponents()
+	{
+		using var scope = new Scene().Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var root = new GameObject();
+		var child = new GameObject( root );
+		root.NetworkSpawn();
+
+		var prop = child.Components.Create<Prop>( false );
+		prop.Model = Model.Load( "models/arrow.vmdl" );
+		clientAndHost.Client.Messages.Clear();
+
+		prop.Enabled = true;
+
+		AssertRendererRefreshed( clientAndHost.Client, child );
+	}
+
+	private static void AssertRendererRefreshed( TestConnection connection, GameObject go )
+	{
+		var refreshed = connection.Messages
+			.Select( m => m.Payload )
+			.OfType<ObjectRefreshComponentMsg>()
+			.Where( m => m.GameObjectId == go.Id )
+			.Any( m => JsonNode.Parse( m.JsonData )?["__type"]?.ToString().EndsWith( "ModelRenderer" ) == true );
+
+		Assert.IsTrue( refreshed, "The prop's renderer should reach the client" );
+	}
+
+	private class SpawnOnAwake : Component
+	{
+		protected override void OnAwake() => GameObject.NetworkSpawn();
+	}
+
 	private static int PropRefreshMsgCount( TestConnection connection )
 		=> connection.Messages.Count( m => m.Payload is ObjectRefreshComponentMsg or ObjectDestroyComponentMsg or ObjectRefreshMsg );
 
