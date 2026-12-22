@@ -1,0 +1,30 @@
+@namespace PanelGallery.UiTests
+@inherits UiTestPage
+@using Sandbox;
+@using Sandbox.UI;
+@attribute [Group( "Text" )]
+@attribute [Title( "display: inline-block" )]
+@attribute [Icon( "keyboard" )]
+<root>
+    <h2>Boxes inside a paragraph</h2>
+    <p>Images and sized panels wrap with the words around them. Change the width or alignment, or nudge the glyphs.</p>
+    <div class="inline-block-controls">
+        <button onclick="@(() => narrow = !narrow)">@(narrow ? "Make wider" : "Make narrower")</button>
+        <button onclick="@(() => align = (align + 1) % Alignments.Length)">Align: @Alignments[align]</button>
+        <button onclick="@(() => nudged = !nudged)">@(nudged ? "Sit on the baseline" : "Nudge down")</button>
+    </div>
+    <div class="inline-block-stage">
+        <div class="paragraph @(nudged ? "nudged" : "")" style="@($"width: {(narrow ? 280 : 620)}px; text-align: {Alignments[align]};")">
+            <span>Press </span><img class="glyph" src="/ui/glyphs/default/f.svg" /><span> or </span><img class="glyph" src="/ui/glyphs/default/mouse1.svg" /><span> to turn your flashlight on and off, and hold </span><img class="glyph" src="/ui/glyphs/default/shift.svg" /><span> to run. You found a </span><div class="badge">RARE</div><span> item.</span>
+        </div>
+    </div>
+    <p>display: inline-block; - the box keeps its own size and margins, and text inside it lines up with the sentence. Without text, its bottom edge sits on the baseline. Move it with position: relative.</p>
+</root>
+@code
+{
+    bool narrow;
+    bool nudged;
+    int align;
+    static readonly string[] Alignments = ["left", "center", "right"];
+    protected override int BuildHash() => HashCode.Combine( narrow, nudged, align );
+}

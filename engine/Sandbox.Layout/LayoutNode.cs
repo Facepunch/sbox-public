@@ -543,6 +543,12 @@ internal sealed class LayoutNode
 
 	public bool HasBaselineFunc => _baselineFunc is not null;
 
+	/// <summary>
+	/// Baseline of the last line of text in this leaf, or NaN without text. Only inline-block boxes read it,
+	/// unlike <see cref="BaselineFunc"/> which also changes how flex and grid align items.
+	/// </summary>
+	public BaselineFunc TextBaselineFunc { get; set; }
+
 	internal LayoutSize Measure( float availableWidth, MeasureMode widthMode, float availableHeight, MeasureMode heightMode )
 	{
 		LayoutSize size = _measureFunc( this, availableWidth, widthMode, availableHeight, heightMode );

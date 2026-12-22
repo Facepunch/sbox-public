@@ -655,7 +655,7 @@ public class InlineParagraphTests
 	}
 
 	[TestMethod]
-	[DataRow( "text-align: center;" )]
+	[DataRow( "text-align: justify;" )]
 	[DataRow( "white-space: pre;" )]
 	[DataRow( "text-transform: uppercase;" )]
 	[DataRow( "padding-left: 10px;" )]
@@ -785,5 +785,253 @@ public class InlineParagraphTests
 		var entryLabel = entry.Children.OfType<Label>().First();
 		Assert.IsNull( entryLabel.LayoutTree.InlineContext );
 		Assert.IsTrue( entryLabel.LayoutTree.IsMeasureDefined );
+	}
+
+	private static Panel Box( Panel parent, string style = "width: 22px; height: 22px;" )
+	{
+		var box = parent.AddChild<Panel>();
+		box.Style.Set( $"display: inline-block; {style}" );
+		return box;
+	}
+
+	[TestMethod]
+	public void InlineBlockSitsInTheSentenceOnTheBaseline()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		var before = Text( p, "Press " );
+		var box = Box( p, "width: 22px; height: 30px; margin: 0 2px;" );
+		var after = Text( p, " to jump" );
+		root.Layout();
+
+		var paragraph = p.LayoutTree.InlineContext;
+		var prefix = before.LayoutTree.Node.InlineFragments.Single();
+		var suffix = after.LayoutTree.Node.InlineFragments.First();
+		Assert.AreEqual( 22f, box.Box.Rect.Width );
+		Assert.AreEqual( 30f, box.Box.Rect.Height );
+		Assert.AreEqual( paragraph.Origin.x + prefix.X + prefix.Width + 2, box.Box.Rect.Left, 1f );
+		Assert.AreEqual( paragraph.Origin.x + suffix.X, box.Box.Rect.Right + 2, 1f );
+		Assert.AreEqual( paragraph.Origin.y + paragraph.Layout( 400 ).Baseline, box.Box.Rect.Bottom, 1f );
+		Assert.IsFalse( box.LayoutTree.IsInlineParticipant, "A box paints and hit tests like any panel" );
+		p.SelectAllInChildren();
+		Assert.AreEqual( "Press  to jump", p.GetClipboardValue( false ) );
+	}
+
+	[TestMethod]
+	public void InlineBlockWrapsLikeAWord()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		Text( p, "Press " );
+		var box = Box( p, "width: 100px; height: 22px;" );
+		Text( p, " now" );
+		root.Layout();
+		var top = box.Box.Rect.Top;
+		var height = p.Box.Rect.Height;
+
+		p.Style.Width = 120;
+		root.Layout();
+		Assert.IsTrue( box.Box.Rect.Top > top );
+		Assert.AreEqual( p.Box.Rect.Left, box.Box.Rect.Left );
+		Assert.IsTrue( p.Box.Rect.Height > height );
+	}
+
+	[TestMethod]
+	public void AdjacentInlineBlocksStaySeparate()
+	{
+		var root = Root();
+		var p = Paragraph( root );
+		var first = Box( p );
+		var second = Box( p );
+		root.Layout();
+		Assert.AreEqual( first.Box.Rect.Right, second.Box.Rect.Left );
+		Assert.AreEqual( first.Box.Rect.Top, second.Box.Rect.Top );
+		Assert.AreEqual( 22f, p.Box.Rect.Height );
+	}
+
+	[TestMethod]
+	public void InlineBlockWiderThanItsParagraphOverflows()
+	{
+		var root = Root();
+		var p = Paragraph( root, 50 );
+		Text( p, "a " );
+		var box = Box( p, "width: 200px; height: 22px;" );
+		var after = Text( p, " b" );
+		root.Layout();
+		Assert.AreEqual( 200f, box.Box.Rect.Width );
+		Assert.IsTrue( after.Box.Rect.Top >= box.Box.Rect.Bottom - 1 );
+	}
+
+	[TestMethod]
+	public void InlineBlockShrinksToItsContentAndResizes()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		Text( p, "key " );
+		var box = Box( p, "padding: 2px 4px;" );
+		var content = box.AddChild<Panel>();
+		content.Style.Set( "width: 30px; height: 40px;" );
+		root.Layout();
+		Assert.AreEqual( 38f, box.Box.Rect.Width );
+		Assert.AreEqual( 44f, box.Box.Rect.Height );
+		Assert.AreEqual( box.Box.Rect.Left + 4, content.Box.Rect.Left );
+		Assert.AreEqual( box.Box.Rect.Top + 2, content.Box.Rect.Top );
+
+		content.Style.Height = 60;
+		root.Layout();
+		Assert.AreEqual( 64f, box.Box.Rect.Height );
+		Assert.IsTrue( p.Box.Rect.Height >= 64, "The line grows with the box, and keeps room for descenders" );
+	}
+
+	[TestMethod]
+	public void RelativeOffsetMovesAnInlineBlockWithoutReflow()
+	{
+		var root = Root();
+		var p = Paragraph( root );
+		Text( p, "a " );
+		var box = Box( p );
+		root.Layout();
+		var rect = box.Box.Rect;
+		var height = p.Box.Rect.Height;
+
+		box.Style.Set( "position: relative; top: 5px; left: 3px;" );
+		root.Layout();
+		Assert.AreEqual( rect.Position + new Vector2( 3, 5 ), box.Box.Rect.Position );
+		Assert.AreEqual( height, p.Box.Rect.Height );
+	}
+
+	[TestMethod]
+	public void InlineBlockInsideASpanIsPositionedAndHitThroughIt()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		Text( p, "Press " );
+		var span = p.AddChild<Panel>();
+		span.Style.Display = DisplayMode.Inline;
+		var box = Box( span );
+		Text( span, " here" );
+		root.Layout();
+		Assert.AreEqual( "Press \uFFFC here", p.LayoutTree.InlineContext.Text.Text );
+		Assert.IsTrue( box.Box.Rect.Left > p.Box.Rect.Left );
+		Assert.IsTrue( span.IsInside( box.Box.Rect.Center ) );
+	}
+
+	[TestMethod]
+	public void InlineBlockCanHoldItsOwnParagraph()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		Text( p, "see " );
+		var box = Box( p, "width: 100px;" );
+		var inner = Text( box, "inner text" );
+		root.Layout();
+		Assert.AreSame( box.LayoutTree, inner.LayoutTree.InlineContext.Root );
+		Assert.AreEqual( "see \uFFFC", p.LayoutTree.InlineContext.Text.Text );
+		Assert.IsTrue( inner.Box.Rect.Left >= box.Box.Rect.Left );
+	}
+
+	[TestMethod]
+	public void SwitchingDisplayAndDeletingAnInlineBlockUpdatesTheParagraph()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		Text( p, "a " );
+		var box = Box( p );
+		Text( p, " b" );
+		root.Layout();
+		Assert.AreEqual( "a \uFFFC b", p.LayoutTree.InlineContext.Text.Text );
+
+		// A sized box can't be an inline span, so the paragraph falls back to the block layout
+		box.Style.Display = DisplayMode.Inline;
+		root.Layout();
+		Assert.IsNull( p.LayoutTree.InlineContext );
+
+		box.Style.Display = DisplayMode.InlineBlock;
+		root.Layout();
+		Assert.AreEqual( "a \uFFFC b", p.LayoutTree.InlineContext.Text.Text );
+		Assert.IsFalse( box.LayoutTree.IsInlineParticipant );
+		Assert.AreEqual( 22f, box.Box.Rect.Width );
+
+		box.Delete( true );
+		root.Layout();
+		Assert.AreEqual( "a b", p.LayoutTree.InlineContext.Text.Text );
+	}
+
+	[TestMethod]
+	[DataRow( "padding: 0px;" )]
+	[DataRow( "padding: 6px 4px; margin: 3px 0;" )]
+	public void TextInsideAnInlineBlockSharesTheBaseline( string style )
+	{
+		var root = Root();
+		var plain = Paragraph( root, 400 );
+		Text( plain, "Ag" );
+		var p = Paragraph( root, 400 );
+		Text( p, "Press " );
+		var box = Box( p, style );
+		var inside = box.AddChild<Label>();
+		inside.Text = "Ag";
+		Text( p, " now" );
+		root.Layout();
+
+		// The same text in the same font, so its baseline is as far below its top as in a plain paragraph
+		var baseline = p.LayoutTree.InlineContext.Origin.y + p.LayoutTree.InlineContext.Layout( 400 ).Baseline;
+		Assert.AreEqual( baseline - plain.LayoutTree.InlineContext.Layout( 400 ).Baseline, inside.Box.Rect.Top, 1f );
+	}
+
+	[TestMethod]
+	public void InlineBlockUsesTheLastLineOfTextInside()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		var before = Text( p, "see " );
+		var box = Box( p, "width: 60px;" );
+		var inside = Text( box, "several words on many lines" );
+		root.Layout();
+
+		var line = before.LayoutTree.Node.InlineFragments.Single();
+		Assert.IsTrue( inside.Box.Rect.Height > 40, "The text inside wraps" );
+		Assert.AreEqual( p.LayoutTree.InlineContext.Origin.y + line.Y + line.Height, box.Box.Rect.Bottom, 1f );
+	}
+
+	[TestMethod]
+	public void ClippedInlineBlockSitsOnItsBottomEdge()
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		Text( p, "see " );
+		var box = Box( p, "overflow: hidden; padding: 6px;" );
+		box.AddChild<Label>().Text = "Ag";
+		root.Layout();
+
+		var paragraph = p.LayoutTree.InlineContext;
+		Assert.AreEqual( paragraph.Origin.y + paragraph.Layout( 400 ).Baseline, box.Box.Rect.Bottom, 1f );
+	}
+
+	[TestMethod]
+	[DataRow( "center", 0.5f )]
+	[DataRow( "right", 1f )]
+	public void AlignedParagraphMovesTextAndBoxesTogether( string align, float share )
+	{
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		var text = Text( p, "Press " );
+		var box = Box( p );
+		root.Layout();
+		var left = box.Box.Rect.Left;
+		var free = 400 - (box.Box.Rect.Right - p.Box.Rect.Left);
+
+		p.Style.Set( $"text-align: {align};" );
+		root.Layout();
+		Assert.IsNotNull( p.LayoutTree.InlineContext );
+		Assert.AreEqual( left + free * share, box.Box.Rect.Left, 1f );
+		Assert.AreEqual( free * share, text.LayoutTree.Node.InlineFragments.Single().X, 1f );
+
+		var origin = p.LayoutTree.InlineContext.Origin;
+		text.DispatchEventImmediate( new SelectionEvent( "ondragselect", text )
+		{
+			StartPoint = origin + new Vector2( free * share + 1, 1 ),
+			EndPoint = origin + new Vector2( 399, 1 )
+		} );
+		Assert.AreEqual( "Press ", p.GetClipboardValue( false ) );
 	}
 }

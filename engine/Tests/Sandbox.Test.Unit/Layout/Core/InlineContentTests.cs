@@ -69,6 +69,46 @@ public class InlineContentTests
 		Assert.AreEqual( 70f, first.LayoutWidth );
 	}
 
+	private sealed class BoxParagraph( LayoutNode box ) : IInlineContent
+	{
+		public InlineBoxSize Size;
+		public IReadOnlyList<LayoutNode> Boxes => [box];
+		public void SetBoxSizes( InlineBoxSize[] sizes, bool final ) => Size = sizes[0];
+		public LayoutSize Measure( float width, bool minContent ) => new( Size.Width, Size.Height );
+		public InlineContentLayout Layout( float width )
+			=> new( new( Size.Width, Size.Height ), Size.Height, [new( box, 0, 0, 10, 0, Size.Width, Size.Height )] );
+	}
+
+	[TestMethod]
+	public void BoxesAreSizedWithTheirMarginsAndKeepTheirSubtree()
+	{
+		var root = new LayoutNode();
+		root.Style.Display = Display.Block;
+		root.Style.Width = StyleLength.Points( 200 );
+		var box = new LayoutNode();
+		box.Style.Display = Display.InlineBlock;
+		box.Style.SetMargin( Edge.All, StyleLength.Points( 3 ) );
+		var content = new LayoutNode();
+		content.Style.Display = Display.Block;
+		content.Style.Width = StyleLength.Points( 30 );
+		content.Style.Height = StyleLength.Points( 20 );
+		content.Style.SetMargin( Edge.Top, StyleLength.Points( 5 ) );
+		box.AddChild( content );
+		root.AddChild( box );
+		var paragraph = new BoxParagraph( box );
+		root.InlineContent = paragraph;
+		root.CalculateLayout();
+
+		// The child's margin stays inside the box rather than collapsing through it
+		Assert.AreEqual( 25f, box.LayoutHeight );
+		Assert.AreEqual( 31f, paragraph.Size.Height );
+		Assert.AreEqual( 31f, root.LayoutHeight );
+		Assert.AreEqual( 13f, box.LayoutLeft );
+		Assert.AreEqual( 3f, box.LayoutTop );
+		Assert.AreEqual( 5f, content.LayoutTop );
+		Assert.AreEqual( 30f, content.LayoutWidth );
+	}
+
 	[TestMethod]
 	public void InlineCapabilityDoesNotRelaxMeasuredLeafInvariant()
 	{

@@ -18,7 +18,7 @@ internal static partial class LayoutAlgorithm
 
 	internal static float CalculateBaseline( LayoutNode node )
 	{
-		if ( node.Style.Display == Display.Block && node.InlineContent is not null )
+		if ( node.Style.IsBlockContainer && node.InlineContent is not null )
 			return node.Layout.InlineBaseline;
 
 		if ( node.HasBaselineFunc )
@@ -32,7 +32,7 @@ internal static partial class LayoutAlgorithm
 			return baseline;
 		}
 
-		if ( node.Style.Display == Display.Block && !node.HasMeasureFunc )
+		if ( node.Style.IsBlockContainer && !node.HasMeasureFunc )
 		{
 			// CSS: a block's first baseline is its first in-flow child's; boxes without any text have none, so
 			// the block synthesizes one from its bottom edge.
@@ -83,7 +83,7 @@ internal static partial class LayoutAlgorithm
 			return true;
 		}
 
-		if ( node.Style.Display != Display.Block )
+		if ( !node.Style.IsBlockContainer )
 		{
 			// Flex and grid containers synthesize a baseline from their items; an empty one has none.
 			if ( node.LayoutChildCount == 0 )
@@ -114,6 +114,33 @@ internal static partial class LayoutAlgorithm
 		}
 		ReturnList( buffer );
 		return found;
+	}
+
+	/// <summary>
+	/// The baseline of the last line of text in a laid out subtree, from the node's top. NaN without any.
+	/// An inline-block lines up with the text around it by this one.
+	/// </summary>
+	internal static float CalculateLastTextBaseline( LayoutNode node )
+	{
+		if ( node.Style.IsBlockContainer && node.InlineContent is not null )
+			return node.Layout.InlineLastBaseline;
+
+		if ( node.TextBaselineFunc is { } textBaseline )
+			return textBaseline( node, node.Layout.MeasuredDimension( Dimension.Width ), node.Layout.MeasuredDimension( Dimension.Height ) );
+
+		var buffer = RentList();
+		var children = node.GetLayoutChildren( buffer );
+		var baseline = Num.Undefined;
+		for ( int i = children.Count - 1; i >= 0 && !Num.IsDefined( baseline ); i-- )
+		{
+			var child = children[i];
+			if ( child.Style.Display == Display.None || child.Style.IsOutOfFlow )
+				continue;
+
+			baseline = CalculateLastTextBaseline( child ) + child.Layout.Position( PhysicalEdge.Top );
+		}
+		ReturnList( buffer );
+		return baseline;
 	}
 
 	internal static bool IsBaselineLayout( LayoutNode node )
