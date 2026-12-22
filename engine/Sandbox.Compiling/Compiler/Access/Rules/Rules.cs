@@ -44,37 +44,71 @@ internal static partial class Rules
 		"-System.Runtime.InteropServices.ComEventInterfaceAttribute*",
 		"-System.Runtime.InteropServices.ImportedFromTypeLibAttribute*",
 		"-System.Runtime.InteropServices.PrimaryInteropAssemblyAttribute*",
-		// These copy into arrays rented from the shared ArrayPool with ICollection<T>.CopyTo, the generator sends them to SafeLinqExtensions
-		"-System.Linq.Enumerable.Concat<TSource>(*",
-		"-System.Linq.Enumerable.SelectMany<TSource,TResult>( System.Collections.Generic.IEnumerable`1<TSource>, System.Func`2<TSource,System.Collections.Generic.IEnumerable`1<TResult>> )",
 	];
 
-	// The framework passes overrides on these the arrays it rents from the shared ArrayPool
-	internal static readonly HashSet<string> NoDerive =
+	// Framework classes a package type may have in its base chain. Anything else the framework could call back with its internals
+	internal static readonly HashSet<string> DerivableFrameworkTypes =
 	[
-		"System.Text.Encoding",
-		"System.Text.Encoder",
-		"System.Text.Decoder",
-		// Their buffers hold raw pointers into the caller's destination, which a re-entrant override can move
-		"System.Text.DecoderFallback",
-		"System.Text.DecoderFallbackBuffer",
-		"System.Text.EncoderFallback",
-		"System.Text.EncoderFallbackBuffer",
-		"System.Security.Cryptography.HashAlgorithm",
+		"System.Object",
+		"System.MarshalByRefObject",
+		"System.StringComparer",
+		"System.Random",
+		"System.Lazy`1",
+		"System.Threading.CancellationTokenSource",
+		"System.Threading.Tasks.TaskCompletionSource",
+		"System.Threading.Tasks.TaskCompletionSource`1",
+		"System.Collections.Concurrent.ConcurrentDictionary`2",
+		"System.Text.Json.JsonNamingPolicy",
+		"System.Text.Json.Serialization.JsonConverter",
+		"System.Text.Json.Serialization.JsonConverter`1",
+		"System.Text.Json.Serialization.JsonConverterFactory",
+		"System.Text.Json.Serialization.JsonStringEnumConverter",
+		"System.Text.Json.Serialization.JsonStringEnumConverter`1",
 	];
 
-	// Overloads that are handed a caller's array, unfilled buffer or stream. The single value and ReadOnlySpan overloads stay open
+	// These and every framework class derived from them. Streams, readers and writers have their buffer overloads in NoOverride, and the
+	// runtime bridges a class deriving from Stream itself
+	internal static readonly HashSet<string> DerivableFrameworkFamilies =
+	[
+		"System.Attribute",
+		"System.EventArgs",
+		"System.Exception",
+		"System.IO.Stream",
+		"System.IO.TextReader",
+		"System.IO.TextWriter",
+		"System.IO.BinaryReader",
+		"System.IO.BinaryWriter",
+	];
+
+	// Bounds-checked collections and comparers whose virtuals only ever see items, keys or the collection itself
+	internal static readonly HashSet<string> DerivableFrameworkNamespaces =
+	[
+		"System.Collections.Generic",
+		"System.Collections.ObjectModel",
+	];
+
+	// Overloads that are handed a caller's array, unfilled buffer or stream. The single value and text ReadOnlySpan overloads stay open.
+	// The stream entries are exactly the members the runtime refuses a sandboxed framework stream subclass at load, so a package
+	// hears about them when it compiles. A class deriving from Stream itself may override them: the runtime bridges it.
 	internal static readonly HashSet<string> NoOverride =
 	[
 		"System.IO.Stream.Read( System.Byte[], System.Int32, System.Int32 )",
 		"System.IO.Stream.Read( System.Span`1<System.Byte> )",
 		"System.IO.Stream.Write( System.Byte[], System.Int32, System.Int32 )",
+		"System.IO.Stream.Write( System.ReadOnlySpan`1<System.Byte> )",
 		"System.IO.Stream.ReadAsync( System.Byte[], System.Int32, System.Int32, System.Threading.CancellationToken )",
 		"System.IO.Stream.ReadAsync( System.Memory`1<System.Byte>, System.Threading.CancellationToken )",
 		"System.IO.Stream.WriteAsync( System.Byte[], System.Int32, System.Int32, System.Threading.CancellationToken )",
 		"System.IO.Stream.WriteAsync( System.ReadOnlyMemory`1<System.Byte>, System.Threading.CancellationToken )",
 		"System.IO.Stream.CopyTo( System.IO.Stream, System.Int32 )",
 		"System.IO.Stream.CopyToAsync( System.IO.Stream, System.Int32, System.Threading.CancellationToken )",
+		"System.IO.Stream.BeginRead( System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object )",
+		"System.IO.Stream.EndRead( System.IAsyncResult )",
+		"System.IO.Stream.BeginWrite( System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object )",
+		"System.IO.Stream.EndWrite( System.IAsyncResult )",
+		"System.IO.MemoryStream.WriteTo( System.IO.Stream )",
+
+		"System.Random.NextBytes( System.Span`1<System.Byte> )",
 
 		"System.IO.TextWriter.Write( System.Char[] )",
 		"System.IO.TextWriter.Write( System.Char[], System.Int32, System.Int32 )",

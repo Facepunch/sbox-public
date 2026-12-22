@@ -40,4 +40,17 @@
 		</EmbeddedResource>
     </ItemGroup>
   
+	<!-- A standalone panel host cannot compile code, but referencing this assembly alone can
+	     retain all embedded framework references in NativeAOT. Keep them in other hosts. -->
+	<Target Name="GeneratePanelResourceSubstitutions" BeforeTargets="AssignTargetPaths">
+		<ItemGroup>
+			<_PanelCompilerReference Include="EmbeddedRefs\*.dll" />
+			<_PanelResourceSubstitution Include="&lt;linker&gt;&lt;assembly fullname=&quot;Sandbox.Compiling&quot; feature=&quot;Sandbox.Application.IsStandalonePanelBuild&quot; featurevalue=&quot;true&quot;&gt;" />
+			<_PanelResourceSubstitution Include="@(_PanelCompilerReference->'&lt;resource name=&quot;%(Filename)%(Extension)&quot; action=&quot;remove&quot; /&gt;')" />
+			<_PanelResourceSubstitution Include="&lt;/assembly&gt;&lt;/linker&gt;" />
+			<EmbeddedResource Include="$(IntermediateOutputPath)ILLink.Substitutions.xml" LogicalName="ILLink.Substitutions.xml" />
+		</ItemGroup>
+		<MakeDir Directories="$(IntermediateOutputPath)" />
+		<WriteLinesToFile File="$(IntermediateOutputPath)ILLink.Substitutions.xml" Lines="@(_PanelResourceSubstitution)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+	</Target>
 </Project>

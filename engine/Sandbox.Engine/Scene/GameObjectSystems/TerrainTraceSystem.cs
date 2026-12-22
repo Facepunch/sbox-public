@@ -83,13 +83,17 @@ sealed class TerrainTraceSystem : GameObjectSystem<TerrainTraceSystem>, GameObje
 		if ( trace.IgnoreHierarchy.ContainsAncestorOf( go ) )
 			return false;
 
-		return PassesTagFilter( go, trace.PhysicsTrace.request );
+		return PassesTagFilter( go, trace.PhysicsTrace.request, trace.PhysicsTrace.targetWorld?.RuleTagBits );
 	}
 
-	private static unsafe bool PassesTagFilter( GameObject go, in PhysicsTrace.Request requestRef )
+	private static unsafe bool PassesTagFilter( GameObject go, in PhysicsTrace.Request requestRef, CollisionTagBits tagBits )
 	{
 		var request = requestRef;
 		var tokens = go.Tags.GetTokens();
+
+		var ruleMask = (request.RuleAnyMask | request.RuleExcludeMask) != 0 && tagBits is not null ? tagBits.GetMask( tokens ) : 0;
+		if ( (ruleMask & request.RuleExcludeMask) != 0 )
+			return false;
 
 		for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
 		{
@@ -105,7 +109,11 @@ sealed class TerrainTraceSystem : GameObjectSystem<TerrainTraceSystem>, GameObje
 				return false;
 		}
 
-		bool anyRequired = false;
+		// The any mask and list are one set: a match in either passes
+		if ( (ruleMask & request.RuleAnyMask) != 0 )
+			return true;
+
+		bool anyRequired = request.RuleAnyMask != 0;
 
 		for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
 		{

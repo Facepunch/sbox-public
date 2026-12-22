@@ -9,6 +9,30 @@ public sealed class SkeletonBuilder
 	private readonly HashSet<string> channelNames = new( StringComparer.OrdinalIgnoreCase );
 	private readonly List<(string Name, Dictionary<string, float> Weights, float FloatChannelWeight)> masks = [];
 
+	private readonly List<(Skeleton Rig, string Bone)> secondarySkeletons = [];
+	readonly KeyValues3 compiledData;
+
+	public SkeletonBuilder() { }
+
+	// The compiled data is borrowed for the duration of CreateSkeleton.
+	internal SkeletonBuilder( KeyValues3 data ) => compiledData = data;
+
+	/// <summary>Add a secondary rig, optionally attached to a previously added bone.</summary>
+	public SkeletonBuilder AddSecondarySkeleton( Skeleton skeleton, string attachToBone = null )
+	{
+		if ( !skeleton.IsValid() ) throw new ArgumentException( "A valid secondary skeleton is required.", nameof( skeleton ) );
+		if ( compiledData.IsNull && !string.IsNullOrEmpty( attachToBone ) )
+		{
+			if ( !boneIndices.TryGetValue( attachToBone, out var bone ) )
+				throw new ArgumentException( $"Attachment bone '{attachToBone}' must be added first.", nameof( attachToBone ) );
+			attachToBone = bones[bone].Name;
+		}
+		if ( secondarySkeletons.Any( entry => entry.Rig.IsValid() && entry.Rig.native.GetBindingPtr() == skeleton.native.GetBindingPtr() ) )
+			throw new ArgumentException( "The secondary skeleton is already attached.", nameof( skeleton ) );
+		secondarySkeletons.Add( (skeleton, attachToBone) );
+		return this;
+	}
+
 	public int BoneCount => bones.Count;
 	public int LowLodBoneCount { get; set; }
 	public bool IsProp { get; set; }
@@ -111,7 +135,7 @@ public sealed class SkeletonBuilder
 	public unsafe Skeleton Create( string name = null )
 	{
 		ThreadSafe.AssertIsMainThread();
-		if ( bones.Count == 0 )
+		if ( bones.Count == 0 && compiledData.IsNull )
 			throw new InvalidOperationException( "A skeleton must contain at least one bone." );
 		if ( LowLodBoneCount < 0 || LowLodBoneCount > bones.Count )
 			throw new InvalidOperationException( "Low LOD bone count must be between zero and the total bone count." );
@@ -122,6 +146,12 @@ public sealed class SkeletonBuilder
 		{
 			foreach ( var bone in bones )
 				builder.AddBone( bone.Name, bone.Parent, bone.Transform );
+
+			foreach ( var (rig, bone) in secondarySkeletons )
+			{
+				if ( !rig.IsValid() || !builder.AddSecondarySkeleton( rig.ResourcePath.Replace( ':', '_' ), bone, rig.native ) )
+					throw new InvalidOperationException( $"Failed to attach the secondary skeleton to '{bone}'." );
+			}
 
 			foreach ( var set in channelSets )
 			{
@@ -148,7 +178,8 @@ public sealed class SkeletonBuilder
 				}
 			}
 
-			var skeleton = Skeleton.FromNative( builder.CreateResource( name.Replace( ':', '_' ), LowLodBoneCount == 0 ? bones.Count : LowLodBoneCount, IsProp ), name, procedural: true );
+			var skeleton = Skeleton.FromNative( builder.CreateResource( name.Replace( ':', '_' ), LowLodBoneCount == 0 ? bones.Count : LowLodBoneCount, IsProp, compiledData ), name, procedural: true );
+			if ( !compiledData.IsNull ) return skeleton;
 			return skeleton ?? throw new InvalidOperationException( $"Failed to create animation skeleton '{name}'." );
 		}
 		finally

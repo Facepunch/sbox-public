@@ -15,6 +15,7 @@ public class EditorAppSystem : AppSystem
 		if ( !CheckProject() )
 			return;
 
+		Editor.GameSlangShaders.ConfigureWorkers();
 		CreateMenu();
 		CreateGame();
 		CreateEditor();

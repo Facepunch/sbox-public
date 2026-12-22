@@ -108,7 +108,7 @@ public class CallbackBatchTest : SceneTest
 	/// Scopes nested a few deep, as building a ragdoll nests them (its scope, the batch running its callbacks, the
 	/// physics' own scope inside that, and the batch running those), reuse pooled batches instead of making new ones.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void NestedIsolatedScopesReuseTheirBatches()
 	{
 		static void Nest( int depth )
@@ -117,11 +117,7 @@ public class CallbackBatchTest : SceneTest
 			using ( CallbackBatch.Isolated() ) Nest( depth - 1 );
 		}
 
-		Nest( 6 );
-
-		var before = System.GC.GetAllocatedBytesForCurrentThread();
-		Nest( 6 );
-		Assert.AreEqual( 0, System.GC.GetAllocatedBytesForCurrentThread() - before );
+		Allocations.AssertSettles( "Nesting isolated scopes", () => Nest( 6 ) );
 	}
 
 	public sealed class AddsOnEnable : Component

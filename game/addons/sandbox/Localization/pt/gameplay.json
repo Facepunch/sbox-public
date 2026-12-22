@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Objetiva e movimento",
     "effects.group.detail_texture": "Detalhe e textura",
     "effects.group.art_styles": "Estilos artísticos",
-    "effects.group.effects": "Efeitos",
-    "freecam.title": "Câmara livre",
-    "freecam.timescale": "Escala de tempo",
-    "freecam.smoothing": "Suavização da câmara",
-    "freecam.depth_of_field": "Profundidade de campo",
-    "freecam.blur": "Intensidade do desfoque",
-    "freecam.focal_distance": "Distância de focagem",
-    "freecam.focal_range": "Intervalo de focagem"
+    "effects.group.effects": "Efeitos"
 }

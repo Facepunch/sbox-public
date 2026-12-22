@@ -35,7 +35,7 @@ public sealed class DecalGameSystem : GameObjectSystem<DecalGameSystem>
 
 		_transients.AddLast( decal );
 
-		int max = MaxDecals;
+		int max = Math.Max( 0, MaxDecals );
 		while ( _transients.Count > max )
 		{
 			var first = _transients.First;

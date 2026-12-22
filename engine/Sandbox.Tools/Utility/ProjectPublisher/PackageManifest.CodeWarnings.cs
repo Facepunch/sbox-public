@@ -100,7 +100,7 @@ public partial class ProjectPublisher
 			}
 
 			ExcludedAssets.AddRange( excluded.Keys.Order( StringComparer.OrdinalIgnoreCase ) );
-			SceneWarnings.AddRange( FindSceneWarnings( GetConfiguredScenePaths( project.Config ), includedPaths, ExcludedAssets.Where( x => !ExcludedByRules.ContainsKey( x ) ),
+			SceneWarnings.AddRange( FindSceneWarnings( ScenePaths( project ), includedPaths, ExcludedAssets.Where( x => !ExcludedByRules.ContainsKey( x ) ),
 				path => AssetSystem.FindByPath( path ) is not null || FileSystem.Mounted.FileExists( path ) ) );
 			if ( IsPreview )
 			{

@@ -1,7 +1,7 @@
 namespace Sandbox;
 
 /// <summary>
-/// Renders a scene as a 3D skybox, positioned and scaled by this GameObject.
+/// Renders a scene as a 3D skybox, positioned, rotated and scaled by this GameObject.
 /// </summary>
 [Title( "3D Skybox" )]
 [Category( "Rendering" )]
@@ -132,10 +132,12 @@ public class Skybox3D : Component, Component.ExecuteInEditor
 		var scale = WorldScale.x;
 		scale = float.IsFinite( scale ) && scale > 0 ? scale : 1;
 		var position = WorldPosition.IsFinite ? WorldPosition : Vector3.Zero;
-		var transform = new Transform( position, Rotation.Identity, scale );
+		var rotation = WorldRotation.IsFinite ? WorldRotation : Rotation.Identity;
+		var transform = new Transform( position, rotation, scale );
 		if ( WorldTransform != transform )
 			WorldTransform = transform;
-		sceneSkybox.Origin = -position / scale;
+		sceneSkybox.Rotation = rotation;
+		sceneSkybox.Origin = rotation.Inverse * -position / scale;
 		sceneSkybox.Scale = scale;
 	}
 }

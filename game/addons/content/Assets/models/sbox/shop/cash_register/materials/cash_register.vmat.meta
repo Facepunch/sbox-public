@@ -19,8 +19,7 @@
       "AI": {
         "EnableMcpCommunication": true
       },
-      "Metadata": {
-      }
+      "Metadata": {}
     },
     "HammerAutoPackageReferences": null
   }

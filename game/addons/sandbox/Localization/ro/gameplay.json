@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Obiectiv și mișcare",
     "effects.group.detail_texture": "Detalii și textură",
     "effects.group.art_styles": "Stiluri artistice",
-    "effects.group.effects": "Efecte",
-    "freecam.title": "Cameră liberă",
-    "freecam.timescale": "Scara timpului",
-    "freecam.smoothing": "Netezirea mișcării camerei",
-    "freecam.depth_of_field": "Profunzime de câmp",
-    "freecam.blur": "Intensitatea estompării",
-    "freecam.focal_distance": "Distanță de focalizare",
-    "freecam.focal_range": "Interval de focalizare"
+    "effects.group.effects": "Efecte"
 }

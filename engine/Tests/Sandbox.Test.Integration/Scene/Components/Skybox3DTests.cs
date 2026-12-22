@@ -125,6 +125,22 @@ public class Skybox3DTests
 	}
 
 	[TestMethod]
+	public void RotatedSkyboxUsesLocalCameraCoordinates()
+	{
+		var skybox = LoadSkybox( SaveSource(), false, false );
+		var rotation = Rotation.FromYaw( 90 );
+		var anchor = new Vector3( 120, -32, 8 );
+		skybox.WorldTransform = new Transform( anchor, rotation, 16 );
+
+		var sky = parent.SceneWorld.ActiveSkybox;
+		Assert.AreEqual( rotation, sky.Rotation );
+		Assert.AreEqual( 16f, sky.Scale );
+		var camera = anchor + rotation * Vector3.Forward * 16;
+		var local = sky.Origin + sky.Rotation.Inverse * camera / sky.Scale;
+		Assert.IsTrue( local.Distance( Vector3.Forward ) < 0.001f );
+	}
+
+	[TestMethod]
 	[DataRow( true, false )]
 	[DataRow( true, true )]
 	[DataRow( false, false )]

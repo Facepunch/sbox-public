@@ -142,6 +142,7 @@ internal partial class ShadowMapper
 		Drawn.Clear();
 		CascadeShadowMapCount = 0;
 		FarCacheMap = null;
+		distant = default;
 		GPUDirectionalLightData.CascadeCount = 0;
 		GPUDirectionalLightData.Flags = 0;
 		GPUDirectionalLightData.ShadowMaskTextureIndex = 0;

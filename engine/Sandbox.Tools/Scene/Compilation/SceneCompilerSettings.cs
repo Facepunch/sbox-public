@@ -29,7 +29,7 @@ internal sealed record SceneCompilerSettings
 	public static SceneCompilerSettings Load( Asset asset )
 	{
 		var metadata = asset?.AssetType?.ResourceType == typeof( SceneFile ) && File.Exists( asset.GetSourceFile( true ) )
-			? asset.MetaData.GetElement( MetadataProperty )
+			? asset.MetaData?.GetElement( MetadataProperty )
 			: null;
 		var settings = metadata is null ? new SceneCompilerSettings() : metadata.Value.Deserialize<SceneCompilerSettings>()
 			?? throw new InvalidDataException( "Invalid scene compile settings." );

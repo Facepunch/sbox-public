@@ -424,6 +424,115 @@ public class CollisionEventTest
 	}
 
 	/// <summary>
+	/// A pooled bullet: a rigidbody trigger disabled from its own enter callback, teleported back to the start and
+	/// enabled again, enters the same collider again without having to exit it first (sbox-public #10235). Covers
+	/// disabling the collider from the collider and object enter callbacks, and disabling the whole GameObject.
+	/// </summary>
+	[TestMethod]
+	public void PooledTriggerEntersAgainAfterDisableInEnter()
+	{
+		foreach ( var mode in new[] { "collider", "object", "gameobject" } )
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var target = scene.CreateObject().Components.Create<BoxCollider>();
+			target.Scale = new Vector3( 100 );
+
+			var start = new Vector3( -500, 0, 0 );
+			var (bulletGo, rb, bullet) = CreateBody( scene, start );
+			rb.Gravity = false;
+			bullet.IsTrigger = true;
+
+			void Disable()
+			{
+				if ( mode == "gameobject" ) bulletGo.Enabled = false;
+				else bullet.Enabled = false;
+			}
+
+			var enters = 0;
+			var objectEnters = 0;
+			bullet.OnObjectTriggerEnter = _ => { objectEnters++; if ( mode == "object" ) Disable(); };
+			bullet.OnTriggerEnter = _ => { enters++; if ( mode != "object" ) Disable(); };
+
+			for ( int pass = 1; pass <= 2; pass++ )
+			{
+				for ( int i = 0; i < 3; i++ ) scene.GameTick();
+				Assert.AreEqual( pass - 1, enters, $"{mode}: nothing to enter at the start" );
+
+				bulletGo.WorldPosition = Vector3.Zero;
+				for ( int i = 0; i < 5 && enters < pass; i++ ) scene.GameTick();
+
+				Assert.AreEqual( pass, enters, $"{mode}: collider enter {pass}" );
+				Assert.AreEqual( pass, objectEnters, $"{mode}: object enter {pass}" );
+				Assert.IsFalse( rb.Touching.Contains( target ), $"{mode}: the disabled bullet shouldn't keep touching the target" );
+
+				// Back to the pool's start and enabled again
+				bulletGo.WorldPosition = start;
+				if ( mode == "gameobject" ) bulletGo.Enabled = true;
+				else bullet.Enabled = true;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Disabling one of a body's trigger colliders keeps the contact the other one has with the same target, re-enabling
+	/// it enters again without a new object enter, and the object enters again once its last contact went away.
+	/// </summary>
+	[TestMethod]
+	public void DisablingOneTriggerKeepsTheOthersContact()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var target = scene.CreateObject().Components.Create<BoxCollider>();
+		target.Scale = new Vector3( 100 );
+
+		var (bulletGo, rb, first) = CreateBody( scene, Vector3.Zero );
+		rb.Gravity = false;
+		first.IsTrigger = true;
+		var second = bulletGo.Components.Create<BoxCollider>();
+		second.Scale = new Vector3( 10 );
+		second.Center = new Vector3( 20, 0, 0 );
+		second.IsTrigger = true;
+		var probe = bulletGo.Components.Create<TriggerProbe>();
+
+		var firstEnters = 0;
+		var secondEnters = 0;
+		first.OnTriggerEnter = _ => firstEnters++;
+		second.OnTriggerEnter = _ => secondEnters++;
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.AreEqual( 1, firstEnters );
+		Assert.AreEqual( 1, secondEnters );
+		Assert.AreEqual( 1, probe.ObjectEnters.Count( x => x == target.GameObject ) );
+
+		first.Enabled = false;
+		Assert.IsTrue( rb.Touching.Contains( target ), "the second collider still touches the target" );
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.IsTrue( rb.Touching.Contains( target ) );
+		Assert.AreEqual( 0, probe.ObjectExits.Count, "still touching the object through the second collider" );
+
+		first.Enabled = true;
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.AreEqual( 2, firstEnters, "the re-enabled collider should enter again" );
+		Assert.AreEqual( 1, secondEnters );
+		Assert.AreEqual( 1, probe.ObjectEnters.Count( x => x == target.GameObject ), "the object never stopped being touched" );
+
+		first.Enabled = false;
+		second.Enabled = false;
+		Assert.IsFalse( rb.Touching.Any() );
+
+		first.Enabled = true;
+		second.Enabled = true;
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.AreEqual( 3, firstEnters );
+		Assert.AreEqual( 2, secondEnters );
+		Assert.AreEqual( 2, probe.ObjectEnters.Count( x => x == target.GameObject ), "the object enters again after its last contact went away" );
+	}
+
+	/// <summary>
 	/// A pickup style trigger that turns itself off from its object enter callback doesn't break event dispatch.
 	/// </summary>
 	[TestMethod]

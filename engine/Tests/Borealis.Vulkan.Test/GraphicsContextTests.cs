@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.IO;
 using System.Numerics;
 
@@ -1041,6 +1041,7 @@ public class GraphicsContextTests : GpuTest
 	/// </summary>
 	[TestMethod]
 	[TestCategory( "Slow" )]
+	[TestCategory( Allocations.Category )]
 	public void ASetFilledAgainEachFrameIsCheckedOnce()
 	{
 		var folder = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"borealis-binding-checks-{Guid.NewGuid():N}" );
@@ -1075,20 +1076,15 @@ public class GraphicsContextTests : GpuTest
 
 			Fill( 0 );
 			var variant = compute.Variant( shader, attributes );
-			for ( int frame = 0; frame < 4; frame++ )
+			Allocations.AssertSettles( "Checking a set filled again with the same names", () =>
 			{
-				Fill( frame );
-				compute.Checks.Check( variant, attributes );
-			}
+				for ( int frame = 0; frame < 100; frame++ )
+				{
+					Fill( frame );
+					compute.Checks.Check( variant, attributes );
+				}
+			} );
 
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			for ( int frame = 0; frame < 100; frame++ )
-			{
-				Fill( frame );
-				compute.Checks.Check( variant, attributes );
-			}
-
-			Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before, "checking a set filled again with the same names allocated" );
 			Assert.AreEqual( 1, said.Count( s => s.Contains( "'Output' is a storage texture and was given a buffer", StringComparison.Ordinal ) ), string.Join( "\n", said ) );
 			Assert.IsFalse( said.Any( s => s.Contains( "'Items' was given nothing", StringComparison.Ordinal ) ), "no near name yet: " + string.Join( "\n", said ) );
 

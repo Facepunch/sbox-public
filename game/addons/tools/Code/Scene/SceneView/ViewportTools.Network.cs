@@ -74,7 +74,15 @@ partial class ViewportTools
 		menu.AddSeparator();
 		menu.AddOption( new( "Join via new instance", "connected_tv", SpawnProcess ) { Enabled = EditorUtility.Network.Hosting } );
 		menu.AddOption( new( "Migrate host to new instance", "swap_horiz", MigrateHostToNewInstance ) { Enabled = EditorUtility.Network.Hosting } );
-		menu.AddOption( new( "Start dedicated server", "terminal", SpawnDedicatedServer ) );
+
+		var server = menu.AddOption( "Start dedicated server", "terminal", SpawnDedicatedServer );
+		if ( !System.IO.File.Exists( DedicatedServerPath ) )
+		{
+			server.Enabled = false;
+			server.ToolTip = $"Dedicated server executable not found at {DedicatedServerPath}";
+			menu.ToolTipsVisible = true;
+		}
+
 		menu.AddSeparator();
 		menu.AddOption( new( "Preferences", "tune", OpenPreferences ) );
 
@@ -98,10 +106,12 @@ partial class ViewportTools
 		}
 	}
 
+	static string DedicatedServerPath => System.IO.Path.Combine( Environment.CurrentDirectory, OperatingSystem.IsWindows() ? "sbox-server.exe" : "sbox-server" );
+
 	void SpawnDedicatedServer()
 	{
 		using var p = new Process();
-		p.StartInfo.FileName = System.IO.Path.Combine( Environment.CurrentDirectory, OperatingSystem.IsWindows() ? "sbox-server.exe" : "sbox-server" );
+		p.StartInfo.FileName = DedicatedServerPath;
 		p.StartInfo.WorkingDirectory = Environment.CurrentDirectory;
 
 		p.StartInfo.ArgumentList.Add( "+game" );
@@ -109,7 +119,14 @@ partial class ViewportTools
 
 		AddUserCommandLineArgs( p.StartInfo, EditorPreferences.DedicatedServerCommandLineArgs );
 
-		p.Start();
+		try
+		{
+			p.Start();
+		}
+		catch ( System.ComponentModel.Win32Exception e )
+		{
+			Log.Warning( $"Could not start dedicated server: {e.Message}" );
+		}
 	}
 
 	void SpawnProcess() => LocalInstances.Spawn();

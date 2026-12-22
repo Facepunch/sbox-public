@@ -1,5 +1,6 @@
 using Sandbox.Engine;
 using Sandbox.Network;
+using Sandbox.SteamApi;
 using Sandbox.Tasks;
 using System;
 using System.Collections.Generic;
@@ -11,6 +12,127 @@ namespace ScriptingTests;
 
 public partial class ScriptLoadingTests
 {
+	[TestMethod]
+	public void WorkshopStartupRecoversOnlyMissingDetailsFromFailedPages()
+	{
+		var folder = Directory.CreateTempSubdirectory( "sbox-workshop-recovery-" ).FullName;
+		try
+		{
+			var metadata = Json.Serialize( new WorkshopItemMetaData { Title = "Installed", TypeName = "addon", Meta = "{\"ParentPackage\":\"org.game\"}" } );
+			File.WriteAllText( Path.Combine( folder, WorkshopItemMetaData.FileName ), metadata );
+			var result = new Storage.QueryResult
+			{
+				Failed = true,
+				FailedIds = [2, 3, 4, 5],
+				Items = [
+					new() { Id = 1 }, // Omitted on a successful page
+					new() { Id = 2 },
+					new() { Id = 3, Banned = true },
+					new() { Id = 4 }, // Disabled
+					new() { Id = 5 }, // Updating
+					new() { Id = 6, Title = "Online", Tags = ["addon", "target_ident:org.game"], Metadata = metadata }
+				]
+			};
+			Task<Storage.InstallInfo[]> ReadInstall( ulong[] ids, CancellationToken token )
+			{
+				CollectionAssert.AreEqual( new ulong[] { 2, 5 }, ids );
+				return Task.FromResult<Storage.InstallInfo[]>( [
+					new() { PublishedFileId = 2, State = Storage.ItemState.Installed, InstallFolder = folder },
+					new() { PublishedFileId = 5, State = Storage.ItemState.Installed | Storage.ItemState.Downloading, InstallFolder = folder }
+				] );
+			}
+
+			AsyncPump.RunSynchronously( async () =>
+			{
+				var addons = await WorkshopAddons.SelectAddonsAsync( result, "org.game", id => id != 4, ReadInstall, default );
+				Assert.AreEqual( 2, addons.Length );
+				Assert.AreEqual( 2UL, addons[0].Id );
+				Assert.AreEqual( "Installed", addons[0].Title );
+				Assert.AreEqual( 6UL, addons[1].Id );
+				Assert.IsNull( addons[1].InstalledAddonFolder );
+				using var mount = await WorkshopFileSystem.OpenAddonAsync( addons[0], new Storage.AddonDownloads(), default );
+				Assert.IsTrue( WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, "org.game" ) );
+
+				var other = await WorkshopAddons.SelectAddonsAsync( result, "org.other", id => id != 4, ReadInstall, default );
+				Assert.AreEqual( 0, other.Length );
+			} );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	public void WorkshopStartupBatchesFailedSubscriptionPages()
+	{
+		var result = new Storage.QueryResult { Failed = true, FailedIds = [] };
+		for ( ulong id = 1; id <= 65; ++id )
+		{
+			result.FailedIds.Add( id );
+			result.Items.Add( new() { Id = id } );
+		}
+
+		var sizes = new List<int>();
+		AsyncPump.RunSynchronously( async () =>
+		{
+			await WorkshopAddons.SelectAddonsAsync( result, "org.game", _ => true, ( ids, token ) =>
+			{
+				sizes.Add( ids.Length );
+				return Task.FromResult( new Storage.InstallInfo[ids.Length] );
+			}, default );
+		} );
+		CollectionAssert.AreEqual( new[] { 32, 32, 1 }, sizes );
+	}
+
+	[TestMethod]
+	public void WorkshopClientCanUseAnInstalledHostRevisionEvenWhenSteamHasAnUpdate()
+	{
+		var item = new Storage.InstallInfo
+		{
+			State = Storage.ItemState.Installed | Storage.ItemState.NeedsUpdate,
+			InstallFolder = "installed",
+			Timestamp = 123
+		};
+		Assert.IsTrue( item.MatchesHost( 123 ) );
+		Assert.IsFalse( item.MatchesHost( 124 ) );
+		Assert.IsFalse( item.MatchesHost( null ) );
+		item.State |= Storage.ItemState.Downloading;
+		Assert.IsFalse( item.MatchesHost( 123 ) );
+		item.State = Storage.ItemState.Installed;
+		item.Timestamp = 0;
+		Assert.IsFalse( item.MatchesHost( 0 ) );
+	}
+
+	[TestMethod]
+	public void WorkshopAddonDownloadFailuresAreScopedToOneBatch()
+	{
+		var downloads = new Storage.AddonDownloads();
+		downloads.Record( Storage.Explain( Result.Fail ) );
+		Assert.IsFalse( downloads.LocalOnly );
+
+		downloads.Record( null );
+		downloads.Record( Storage.Explain( Result.NoConnection ) );
+		downloads.Record( Storage.Explain( Result.FileNotFound ) );
+		downloads.Record( Storage.Explain( Result.AccessDenied ) );
+		Assert.IsFalse( downloads.LocalOnly );
+
+		downloads.Record( Storage.Explain( Result.Timeout ) );
+		Assert.IsTrue( downloads.LocalOnly );
+		Assert.IsFalse( new Storage.AddonDownloads().LocalOnly );
+	}
+
+	[TestMethod]
+	public void WorkshopAddonFallbackUsesOnlyAvailableFiles()
+	{
+		var item = new Storage.InstallInfo { InstallFolder = "installed", State = Storage.ItemState.DownloadPending };
+		Assert.IsNull( Storage.AddonDownloads.LocalFolder( item ) );
+		item.State |= Storage.ItemState.Installed;
+		Assert.AreEqual( "installed", Storage.AddonDownloads.LocalFolder( item ) );
+		item.State |= Storage.ItemState.Downloading;
+		Assert.IsNull( Storage.AddonDownloads.LocalFolder( item ) );
+	}
+
 	[TestMethod]
 	public void PreparedAddonUsesTheMountedSourceWhenItChanges()
 	{
@@ -166,10 +288,11 @@ public partial class ScriptLoadingTests
 	/// Workshop addons own their network requirements, defer client resources, and release their files on reset.
 	/// </summary>
 	[TestMethod]
-	[DataRow( true, false )]
-	[DataRow( false, false )]
-	[DataRow( false, true )]
-	public void WorkshopAddonLoadsWithoutPackage( bool host, bool migrate )
+	[DataRow( true, false, false )]
+	[DataRow( false, false, false )]
+	[DataRow( false, true, false )]
+	[DataRow( false, true, true )]
+	public void WorkshopAddonLoadsWithoutPackage( bool host, bool migrate, bool inFlight )
 	{
 		var previousSystem = Networking.System;
 		var previousGame = Application.GameIdent;
@@ -177,9 +300,11 @@ public partial class ScriptLoadingTests
 		var folder = Directory.CreateTempSubdirectory( "sbox-workshop-addon-" ).FullName;
 		WorkshopFileSystem mount = null;
 		int downloads = 0;
+		var resume = new TaskCompletionSource();
 		var addons = new WorkshopItems( async ( id, token ) =>
 		{
 			downloads++;
+			if ( inFlight ) await resume.Task;
 			mount = await WorkshopFileSystem.OpenInstalledAsync( id, folder, token );
 			return mount;
 		} );
@@ -209,6 +334,17 @@ public partial class ScriptLoadingTests
 					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
 					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
 				}
+				else if ( inFlight )
+				{
+					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true, Version = 123 } );
+					var install = addons.InstallAllAsync();
+					var promotion = addons.OnBecameHost();
+					Assert.IsFalse( addons.StringTable.Entries["1234"].Read<WorkshopItems.ItemInfo>().ResourcesReady );
+					resume.SetResult();
+					Assert.IsTrue( await install );
+					await promotion;
+					Assert.AreEqual( mount.Version, addons.StringTable.Entries["1234"].Read<WorkshopItems.ItemInfo>().Version );
+				}
 				else
 				{
 					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon" } );
@@ -218,14 +354,10 @@ public partial class ScriptLoadingTests
 					Assert.AreEqual( 0, scripts.Entries.Count, "Mounting must not execute scripts before the host is ready." );
 
 					if ( migrate )
-					{
 						await addons.OnBecameHost();
-					}
 					else
-					{
 						addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true } );
-						await addons.LoadResourcesAsync();
-					}
+					await addons.LoadResourcesAsync();
 					Assert.IsTrue( await addons.InstallAllAsync() );
 					await addons.LoadResourcesAsync();
 				}
@@ -235,6 +367,12 @@ public partial class ScriptLoadingTests
 				Assert.IsTrue( requirement.ResourcesReady );
 				Assert.IsFalse( addons.HasPending );
 				Assert.IsFalse( addons.HasFailures );
+
+				// A live requirement can carry the previous host's revision at handoff.
+				requirement.Version = mount.Version + 1;
+				addons.StringTable.Set( "1234", requirement );
+				await addons.OnBecameHost();
+				Assert.AreEqual( mount.Version, addons.StringTable.Entries["1234"].Read<WorkshopItems.ItemInfo>().Version );
 				Assert.IsTrue( scripts.Entries.ContainsKey( "direct-addon.csx" ) );
 			} );
 
@@ -520,13 +658,18 @@ public partial class ScriptLoadingTests
 				Assert.IsTrue( addons.StringTable.Entries.ContainsKey( "2103" ) );
 
 				using var cts = new CancellationTokenSource();
+				var previousTitle = LoadingScreen.Title;
+				cts.CancelAfter( TimeSpan.FromSeconds( 10 ) );
 				var loading = cancellingAddons.LoadAddonsAsync(
-					[new Storage.QueryItem { Id = 2201 }, new Storage.QueryItem { Id = 2202 }], cts.Token );
-				while ( cancellingAddons.Get( 2201 ) is null ) await Task.Delay( 5 );
+					[new Storage.QueryItem { Id = 2201 }, new Storage.QueryItem { Id = 2202, Title = "Test addon" }], cts.Token, startup: true );
+				while ( !cancellingAddons.StringTable.Entries.ContainsKey( "2202" ) ) await Task.Delay( 5, cts.Token );
+				StringAssert.Contains( LoadingScreen.Title, "2 of 2" );
+				StringAssert.Contains( LoadingScreen.Title, "Test addon" );
 				Assert.IsFalse( cancellingAddons.StringTable.Entries["2201"].Read<WorkshopItems.ItemInfo>().ResourcesReady );
 
 				cts.Cancel();
 				await AssertWorkshopRequestCancelled( loading );
+				Assert.AreEqual( previousTitle, LoadingScreen.Title );
 				Assert.AreEqual( 0, cancellingAddons.StringTable.Entries.Count );
 			} );
 		}

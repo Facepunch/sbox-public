@@ -22,7 +22,7 @@ public static class Conventions
 			"scenesystem/scenesystem_flags.h", "modellib/model.h", "animationsystem/hsequence.h", "resourcefile/resourcetype.h", "tier0/utlstringtoken.h", "tier0/basetypes_schema.h", "tier0/interpolatedvar_wrapped.h",
 			// What scenesystem's iscenesystem.h and sceneobject.h brought in, which schema types still use
 			"tier0/utldelegate.h", "tier0/memstack.h", "appframework/iappsystem.h", "mathlib/mathlib.h", "mathlib/camera.h",
-			"rendersystem/renderdevicetypes.h", "modellib/rendermesh.h", "materialsystem2/meshbuilderbuffers.h", "materialsystem2/materialprimitivetype.h",
+			"rendersystem/renderdevicetypes.h", "modellib/rendermesh.h", "materialsystem2/materialprimitivetype.h",
 			"materialsystem2/imaterial2.h", "tier0/managedhandle.h", "mathlib/ray.h", "mathlib/lightdesc.h", "rendersystem/renderattrs.h",
 			"mathlib/transform.h", "mathlib/intvector3d.h", "materialsystem2/imaterialsystem2.h", "tier0/utlhashmap.h"] );
 	}

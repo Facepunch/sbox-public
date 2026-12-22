@@ -73,11 +73,11 @@
 
     ToolMode CurrentMode => Player.FindLocalPlayer()?.GetWeapon<Toolgun>()?.GetCurrentMode();
 
-    bool ShowInspector => CurrentMode is SelectTool || (InspectCursor.IsOpen && Scene.Get<SpawnMenuHost>()?.InspectingSelection == true);
+    bool ShowInspector => CurrentMode is SelectTool || (InspectCursor.IsOpen && this.Scene.Get<SpawnMenuHost>()?.InspectingSelection == true);
 
-    PipWireMarker SelectedMidPip => Scene.Get<SpawnMenuHost>()?.SelectedMarker is { IsValid: true, MidPip: not null } marker ? marker : null;
+    PipWireMarker SelectedMidPip => this.Scene.Get<SpawnMenuHost>()?.SelectedMarker is { IsValid: true, MidPip: not null } marker ? marker : null;
 
-    int SelectionCount => ShowInspector ? Scene.Get<SpawnMenuHost>()?.SelectedObjects.Count ?? 0 : 0;
+    int SelectionCount => ShowInspector ? this.Scene.Get<SpawnMenuHost>()?.SelectedObjects.Count ?? 0 : 0;
 
     DupesLocal LocalDupes;
 
@@ -143,7 +143,7 @@
         var inventory = localPlayer.GetComponent<PlayerInventory>();
         if ( !inventory.IsValid() ) return;
 
-        Scene.Get<SpawnMenuHost>().InspectingSelection = false;
+        this.Scene.Get<SpawnMenuHost>().InspectingSelection = false;
         inventory.SetToolMode( t.ClassName );
     }
 

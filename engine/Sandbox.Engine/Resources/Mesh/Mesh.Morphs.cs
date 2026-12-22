@@ -17,7 +17,7 @@ public partial class Mesh
 	/// <summary>
 	/// Add a morph target (blend shape) to this mesh. Each delta describes how a vertex
 	/// should be displaced when the morph is fully active.
-	/// Morph targets are applied when the mesh is created through <see cref="ModelBuilder"/>.
+	/// Morph targets are applied when the mesh is created through <see cref="ModelBuilder"/>, and can't change after that.
 	/// </summary>
 	/// <param name="name">Name of the morph target, used as the flex controller name</param>
 	/// <param name="deltas">Per-vertex position and normal deltas</param>
@@ -31,12 +31,20 @@ public partial class Mesh
 		if ( deltas.Length > MaxMorphDeltas )
 			throw new ArgumentException( $"A morph can have at most {MaxMorphDeltas} deltas", nameof( deltas ) );
 
-		_morphTargets ??= new( StringComparer.OrdinalIgnoreCase );
+		var copy = deltas.ToArray();
 
-		if ( _morphTargets.Count >= MaxMorphTargets && !_morphTargets.ContainsKey( name ) )
-			throw new InvalidOperationException( $"A mesh can have at most {MaxMorphTargets} morph targets" );
+		lock ( Buffers )
+		{
+			if ( Buffers.MorphsPublished )
+				throw new InvalidOperationException( "A model was already built with this mesh's morphs, they can't change" );
 
-		_morphTargets[name] = deltas.ToArray();
+			_morphTargets ??= new( StringComparer.OrdinalIgnoreCase );
+
+			if ( _morphTargets.Count >= MaxMorphTargets && !_morphTargets.ContainsKey( name ) )
+				throw new InvalidOperationException( $"A mesh can have at most {MaxMorphTargets} morph targets" );
+
+			_morphTargets[name] = copy;
+		}
 
 		return this;
 	}

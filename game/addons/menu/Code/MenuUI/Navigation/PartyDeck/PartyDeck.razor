@@ -320,7 +320,7 @@
 	}
 
 	/// <summary>
-	/// Update the party window and voice state while the party is visible, and its game artwork while there is one.
+	/// Update the party window while the party is visible, and its game artwork while there is one.
 	/// </summary>
 	public override void Tick()
 	{
@@ -328,9 +328,6 @@
 
 		UpdateSettings();
 		UpdateWindow();
-
-		if ( InParty && Draft is null )
-			PartyView.SetBroadcastVoice();
 
 		// The dock shows the party's game too, so it's kept current while there's a party, shown or not
 		if ( Draft is not null || PartyView.Exists )

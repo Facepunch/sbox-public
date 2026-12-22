@@ -90,6 +90,12 @@ public sealed partial class MaterialInputs
 	public string RepresentativeTexture { get; init; }
 
 	/// <summary>
+	/// Remove feature declarations, material rules, editor visibility conditions and bool attributes (read for the whole
+	/// shader, not a variant) before looking for runtime uses.
+	/// </summary>
+	internal static string WithoutFeatureMetadata( string text ) => FeatureLine().Replace( BoolAttributeCall().Replace( ActiveIf().Replace( text, "" ), "" ), "" );
+
+	/// <summary>
 	/// The material inputs of <paramref name="module"/> for a material with these feature values (<c>F_TEXTURED</c> = 1;
 	/// a feature it doesn't set is its lowest value).
 	/// </summary>
@@ -109,7 +115,7 @@ public sealed partial class MaterialInputs
 		string representative = null;
 
 		// The block's feature rules first, as vfx applies a shader's before it reads anything for a material's values
-		features = FeatureRules.Read( module ).Apply( features );
+		features = FeatureRuleCompiler.Read( module ).Apply( features );
 
 		var surface = IsSurface( module );
 		foreach ( var stage in Stages( module, surface ) )
@@ -185,9 +191,10 @@ public sealed partial class MaterialInputs
 	/// surface (<c>BoolAttribute( overlay, true )</c>) for each set of feature values a load meets, without the textures,
 	/// parameters and vertex inputs it doesn't use (those read every stage's lines again with every dynamic combo on).
 	/// </summary>
-	public static IReadOnlyList<(string Name, string Kind, float[] Value)> ReadAttributes( PassModule module, IReadOnlyDictionary<string, int> features )
+	public static IReadOnlyList<(string Name, string Kind, float[] Value)> ReadAttributes( PassModule module, IReadOnlyDictionary<string, int> features, bool applyRules = true )
 	{
-		features = FeatureRules.Read( module ).Apply( features );
+		if ( !applyRules ) return ReadAttributesOf( module, features );
+		features = FeatureRuleCompiler.Read( module ).Apply( features );
 
 		// Kept between runs (PassModule.Kept), as a module's entries and render states are: read again, it preprocessed every stage
 		return module.Kept( features, "attributes", () => ReadAttributesOf( module, features ), EncodeAttributes, DecodeAttributes );
@@ -504,7 +511,7 @@ public sealed partial class MaterialInputs
 	static string EditorLines( List<string> lines )
 	{
 		var declared = new HashSet<string>( lines.Select( l => DeclaredFeature().Match( l ) ).Where( m => m.Success ).Select( m => m.Groups[1].Value ), StringComparer.Ordinal );
-		return string.Join( "\n", lines.Where( l => !l.StartsWith( "FeatureRule", StringComparison.Ordinal ) || FeatureRules.Parse( l ).Features.All( declared.Contains ) ) );
+		return string.Join( "\n", lines.Where( l => !l.StartsWith( "FeatureRule", StringComparison.Ordinal ) || FeatureRuleCompiler.Parse( l ).Features.All( declared.Contains ) ) );
 	}
 
 	[GeneratedRegex( @"^Feature\s*\(\s*(\w+)" )]
@@ -623,6 +630,9 @@ public sealed partial class MaterialInputs
 
 	[GeneratedRegex( @"\bActiveIf\s*\((?<expression>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)" )]
 	private static partial Regex ActiveIf();
+
+	[GeneratedRegex( @"\bBoolAttribute\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)" )]
+	private static partial Regex BoolAttributeCall();
 
 	[GeneratedRegex( @"\bExpression\s*\(" )]
 	private static partial Regex ExpressionAnnotation();

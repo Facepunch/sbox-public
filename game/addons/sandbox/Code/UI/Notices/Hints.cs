@@ -8,7 +8,10 @@ public class Hints : GameObjectSystem<Hints>
 
 	record class Hint( string Name, string Icon, RealTimeUntil Delay )
 	{
-		public bool Ready => Delay < 0;
+		/// <summary>
+		/// Photo Mode has no controller binding, so its hint waits for keyboard or mouse input.
+		/// </summary>
+		public bool Ready => Delay < 0 && (Name != "togglephotomode" || !Input.UsingController);
 	}
 
 	List<Hint> _queue = new();
@@ -18,6 +21,7 @@ public class Hints : GameObjectSystem<Hints>
 		Queue( "openspawnmenu", "inventory_2", 10 );
 		Queue( "openinspectmenu", "search", 40 );
 		Queue( "openpausemenu", "pause", 70 );
+		Queue( "togglephotomode", "videocam", 100 );
 
 		Listen( Stage.StartUpdate, 0, Tick, "UpdateHints" );
 	}
@@ -51,7 +55,7 @@ public class Hints : GameObjectSystem<Hints>
 
 	// Hint phrases write the key as {input:ActionName}. The phrase system treats that as a variable called "input:ActionName", so
 	// it is filled in with the key bound to the action. Every action the hint phrases use needs to be listed here.
-	static readonly string[] InputActions = { "SpawnMenu", "InspectMenu" };
+	static readonly string[] InputActions = { "SpawnMenu", "InspectMenu", "PhotoMode" };
 
 	static Dictionary<string, object> InputTokens()
 	{

@@ -61,7 +61,7 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// A source-only edit sends the edited script verbatim even if its generated networking code is identical.
+	/// A source-only edit sends the edited script verbatim even when only trivia changed.
 	/// </summary>
 	[TestMethod]
 	public void ScriptTableSendsOnlyEditedSource()
@@ -85,7 +85,7 @@ public partial class ScriptLoadingTests
 		var edited = source.Replace( "/*one*/", "/*two*/" );
 		var result = Game.Scripting.LoadFile( path, edited );
 		Assert.IsTrue( result.Success );
-		Assert.IsFalse( result.Published, "The generated property has not changed." );
+		Assert.IsTrue( result.Published, "The authored file changed." );
 
 		ExchangeScripts( host, client );
 		CollectionAssert.AreEqual( new[] { path }, received );
@@ -257,7 +257,8 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
-	/// Edits received during join load with the snapshot. A rejected live batch can be corrected by a later delta.
+	/// Edits received during join load with the snapshot. A file the client can't compile is left out while the rest of
+	/// its batch publishes, and a later delta can correct it.
 	/// </summary>
 	[TestMethod]
 	public void ScriptTableRetainsReceivedEditsUntilAccepted()
@@ -281,8 +282,8 @@ public partial class ScriptLoadingTests
 		ExchangeScripts( host, client );
 		// The network tick can clear its outgoing dirty flags before scripts apply the received entries.
 		client.ClearChanges();
-		Assert.IsFalse( Game.Scripting.LoadNetworkFiles().Success );
-		Assert.AreEqual( 2, Game.Scripting.Run<int>( "return new NetworkCounter().Read();" ) );
+		Assert.AreEqual( "broken.csx", Game.Scripting.LoadNetworkFiles().Diagnostics.Single().FilePath );
+		Assert.AreEqual( 3, Game.Scripting.Run<int>( "return new NetworkCounter().Read();" ) );
 
 		host.Remove( "broken.csx" );
 		host.SetString( "private.server.csx", "class PrivateOnClient {}" );

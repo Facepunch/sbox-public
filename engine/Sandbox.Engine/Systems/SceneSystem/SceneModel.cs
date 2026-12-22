@@ -176,10 +176,20 @@ public sealed partial class SceneModel : SceneObject
 	/// </summary>
 	/// <param name="boneName">Name of the bone to calculate transform of.</param>
 	/// <returns>The world space transform, or an identity transform on failure.</returns>
-	public Transform GetBoneWorldTransform( string boneName )
+	public Transform GetBoneWorldTransform( [StringToken.Convert] string boneName ) => GetBoneWorldTransform( (StringToken)boneName );
+
+	/// <summary>Returns the named bone's world transform, or identity when unavailable.</summary>
+	public Transform GetBoneWorldTransform( StringToken boneName )
 	{
-		// TODO: Returns nullable to match GetAttachment()?
-		return animNative.GetWorldSpaceRenderBoneTransform( boneName );
+		TryGetBoneWorldTransform( boneName, out var tx );
+		return tx;
+	}
+
+	/// <summary>Reads a named bone in world space. An identity transform is a successful result.</summary>
+	public bool TryGetBoneWorldTransform( StringToken boneName, out Transform tx )
+	{
+		tx = Transform.Zero;
+		return animNative.HasInstance && animNative.Instance.TryGetWorldSpaceRenderBoneTransform( boneName, out tx );
 	}
 
 	/// <summary>
@@ -199,10 +209,26 @@ public sealed partial class SceneModel : SceneObject
 	/// </summary>
 	/// <param name="boneName">Name of the bone to calculate transform of.</param>
 	/// <returns>The local space transform, or an identity transform on failure.</returns>
-	public Transform GetBoneLocalTransform( string boneName )
+	public Transform GetBoneLocalTransform( [StringToken.Convert] string boneName ) => GetBoneLocalTransform( (StringToken)boneName );
+
+	/// <summary>Returns the named bone's parent-relative transform, or identity when unavailable.</summary>
+	public Transform GetBoneLocalTransform( StringToken boneName )
 	{
-		// TODO: Returns nullable to match GetAttachment()?
-		return animNative.GetLocalSpaceRenderBoneTransform( boneName );
+		TryGetBoneLocalTransform( boneName, out var tx );
+		return tx;
+	}
+
+	/// <summary>Reads a named bone relative to its parent, or to the model for a root bone.</summary>
+	public bool TryGetBoneLocalTransform( StringToken boneName, out Transform tx )
+	{
+		tx = Transform.Zero;
+		return animNative.HasInstance && animNative.Instance.TryGetLocalSpaceRenderBoneTransform( boneName, out tx );
+	}
+
+	internal bool TryGetWorldSpaceAnimationTransform( StringToken boneName, out Transform tx )
+	{
+		tx = Transform.Zero;
+		return animNative.HasInstance && animNative.Instance.TryGetWorldSpaceAnimationTransform( boneName, out tx );
 	}
 
 	internal Transform GetWorldSpaceAnimationTransform( int boneIndex )
@@ -226,7 +252,7 @@ public sealed partial class SceneModel : SceneObject
 		// CSceneObject::SetBodyGroup: the part's meshes out of the mask, the chosen one's in (the first for a choice past the
 		// last). A part the model doesn't have changes nothing
 		if ( Model is not { } model || model.native.IsNull ) return;
-		var part = model.native.GetBodyPartForName( name );
+		var part = model.Parts.IndexForName( name );
 		if ( part < 0 || part >= model.Parts.Count ) return;
 
 		var parts = model.Parts.All[part];
@@ -247,6 +273,16 @@ public sealed partial class SceneModel : SceneObject
 			return tx;
 
 		return null;
+	}
+
+	internal unsafe bool GetLocalAttachments( ReadOnlySpan<StringToken> names, Span<Transform> transforms )
+	{
+		if ( names.Length > transforms.Length || animNative.IsNull )
+			return false;
+
+		fixed ( StringToken* keys = names )
+		fixed ( Transform* dest = transforms )
+			return animNative.GetLocalAttachments( names.Length, (IntPtr)keys, (IntPtr)dest );
 	}
 
 	/// <summary>

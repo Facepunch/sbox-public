@@ -17,14 +17,51 @@ public class ActivityLoadingTest
 	}
 
 	[TestMethod]
+	public void RunExcludesMenusAndCountsDistinctGames()
+	{
+		var run = new Api.Activity.GameplayRun();
+		Assert.IsFalse( run.Change( null, 600 ) );
+		Assert.IsFalse( run.ReachedFiveMinutes( 600 ) );
+		Assert.IsTrue( run.Change( "facepunch.sandbox#42", 610 ) );
+		Assert.IsFalse( run.Change( null, 710 ) );
+		Assert.IsFalse( run.Change( "Facepunch.Sandbox#43", 900 ) );
+		Assert.AreEqual( 1, run.GameCount );
+		Assert.IsFalse( run.Change( "org.other", 1000 ) );
+		Assert.AreEqual( 2, run.GameCount );
+		Assert.AreEqual( "facepunch.sandbox", run.FirstGame );
+		Assert.AreEqual( 610d, run.FirstGameAt.Value );
+		Assert.IsFalse( run.ReachedFiveMinutes( 1099 ) );
+		Assert.IsTrue( run.ReachedFiveMinutes( 1100 ) );
+		run.Change( null, 1110 );
+		Assert.AreEqual( 310d, run.PlaySeconds );
+		Assert.IsFalse( run.ReachedFiveMinutes( 1500 ) );
+		run.Reset();
+		Assert.IsNull( run.FirstGame );
+		Assert.AreEqual( 0, run.GameCount );
+		Assert.IsFalse( run.ReachedFiveMinutes( 1500 ) );
+	}
+
+	[TestMethod]
+	public void MenuSceneDoesNotPublishAGameplayLoad()
+	{
+		Api.Activity.GameRequested( new( "menu", "org.game" ) );
+		Api.Activity.LoadBegin( "org.game", false, menu: true ).End( "success" );
+		Assert.IsNull( Api.Activity.CurrentLoad );
+		Assert.IsNull( Api.Activity.PeekCompletedLoad( "org.game" ).Load );
+
+		Api.Activity.LoadBegin( "org.game", false ).End( "success" );
+		Assert.IsNotNull( Api.Activity.PeekCompletedLoad( "org.game" ).Load );
+	}
+
+	[TestMethod]
 	public void LoadCarriesTheRequestThatStartedIt()
 	{
-		Api.Activity.GameRequested( new( "menu", "org.game", "home", "Trending", 3 ) );
+		Api.Activity.GameRequested( new( "menu", "org.game", "library", Via: "play" ) );
 
 		var load = Api.Activity.LoadBegin( "org.game#12", false );
 
-		Assert.AreEqual( "home", load.Origin.Surface );
-		Assert.AreEqual( 3, load.Origin.Position );
+		Assert.AreEqual( "library", load.Origin.Surface );
+		Assert.AreEqual( "play", load.Origin.Via );
 	}
 
 	[TestMethod]
@@ -65,6 +102,16 @@ public class ActivityLoadingTest
 		Api.Activity.GameRequested( new( "console", "org.game" ), replace: false );
 
 		Assert.AreEqual( "menu", Api.Activity.LoadBegin( "org.game", false ).Origin.Kind );
+	}
+
+	[TestMethod]
+	public void QuickplayKeepsTheSelectionSourceAndLoadRoute()
+	{
+		Api.Activity.GameRequested( new( "quickplay", "org.game", "search", Via: "quickplay" ), replace: false );
+		var origin = Api.Activity.LoadBegin( "org.game", true ).Origin;
+		Assert.AreEqual( "search", origin.Source );
+		Assert.AreEqual( "quickplay", origin.ToData()["kind"] );
+		Assert.AreEqual( "quickplay", new Api.Activity.Origin( "quickplay" ).Source );
 	}
 
 	[TestMethod]

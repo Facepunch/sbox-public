@@ -18,11 +18,12 @@ public partial class Model
 
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid )
-		{
-			if ( Game.Resources.TryGet<Model>( guid, out var resource ) )
-				return resource;
+		if ( Game.Resources.TryGetNative<Model>( ref id, out var cached ) )
+			return cached;
 
+		// Outside the editor a reference with a path loads that path; its GUID only names a resource already known by it
+		if ( id.Guid is Guid guid && !id.IsPathAuthoritative )
+		{
 			var native = NativeGlue.Resources.GetModel( id.Path, guid );
 			return FromNative( native,
 				name: native.IsError() ? id.Path : null ); // only use the (possibly stale) path if it failed to load, as feedback

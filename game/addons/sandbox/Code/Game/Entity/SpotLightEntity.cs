@@ -5,6 +5,8 @@
 [Pip( PipCategory.Device ), Icon( "flashlight_on" )]
 public sealed class SpotLightEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => TurnOn.UsesCreator || TurnOff.UsesCreator || Toggle.UsesCreator;
+
 	/// <summary>
 	/// Whether the light is switched on.
 	/// </summary>

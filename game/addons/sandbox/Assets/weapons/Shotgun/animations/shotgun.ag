@@ -311,8 +311,8 @@
                 },
                 "DefaultVariationData": {
                   "AnimationName": {
-                    "Id": "9ed25096-157d-456c-b2ea-69da59e3b76f",
-                    "Path": "weapons/shotgun/animations/reload_empty.anim"
+                    "Id": "0f354854-4571-4fb2-a0af-5dbe0532a9ee",
+                    "Path": "weapons/shotgun/animations/reload.anim"
                   },
                   "SpeedMultiplier": 1,
                   "StartSyncEventOffset": 0

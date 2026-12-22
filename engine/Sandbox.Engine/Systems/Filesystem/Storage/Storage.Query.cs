@@ -132,6 +132,17 @@ public static partial class Storage
 			return await CollectPagesAsync( await Run( token ), token );
 		}
 
+		/// <summary>
+		/// The matching items we already have details for, without asking Steam - empty if we have none yet. Only for
+		/// <see cref="SubscribedOnly"/> or <see cref="InstalledOnly"/> lists, null for anything else.
+		/// </summary>
+		internal QueryResult RunCached()
+		{
+			if ( FavouritedOnly || SelectLocalIds( subscribed, installed ) is not { } localIds ) return null;
+
+			return AccountResults( localIds.Select( id => ItemsById.Find( id )?.Copy() ).OfType<QueryItem>(), localIds );
+		}
+
 		async Task<QueryResult> RunAccountQueryAsync( CancellationToken token )
 		{
 			var localIds = SelectLocalIds( subscribed, installed );
@@ -151,6 +162,7 @@ public static partial class Storage
 			var found = details.Items.ToDictionary( item => item.Id );
 			var result = AccountResults( localIds.Select( id => found.GetValueOrDefault( id ) ?? new QueryItem { Id = id } ), localIds );
 			result.Failed = details.Failed;
+			result.FailedIds = details.FailedIds;
 			return result;
 		}
 
@@ -303,6 +315,7 @@ public static partial class Storage
 		/// True when Steam could not complete the request.
 		/// </summary>
 		public bool Failed { get; internal set; }
+		internal HashSet<ulong> FailedIds { get; set; }
 
 		internal Query SourceQuery;
 		internal Func<CancellationToken, Task<QueryResult>> NextUserPage;

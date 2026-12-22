@@ -7,6 +7,22 @@ namespace Editor.MovieMaker;
 
 public static class ModelExtensions
 {
+	// Track names use the same ordinal, case-insensitive comparison as the playback binder.
+	internal static BoneCollection.Bone? FindTrackBone( this BoneCollection bones, string name )
+	{
+		var match = bones.GetBone( (StringToken)name );
+		if ( match is not null && match.IsNamed( name ) ) return match;
+
+		// The native token can miss a Unicode case variant or identify a different name.
+		var all = bones.AllBones;
+		for ( int i = 0; i < all.Count; ++i )
+		{
+			if ( all[i].IsNamed( name ) ) return all[i];
+		}
+
+		return null;
+	}
+
 	public static IEnumerable<BoneCollection.Bone> GetAncestorsAndSelf( this BoneCollection.Bone bone )
 	{
 		while ( bone is not null )

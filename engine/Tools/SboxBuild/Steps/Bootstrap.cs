@@ -20,7 +20,6 @@ internal static class Bootstrap
 		// First, so a checkout whose later stage fails (no network, say) still refreshes itself on the next pull.
 		if ( isPublic )
 			stages.Insert( 0, (new BuildDisplay.StageRow( "Git hooks" ), new InstallGitHooks().Run) );
-		stages.Add( (new BuildDisplay.StageRow( "Shaders" ), new BuildShaders().Run) );
 		try
 		{
 			Log.StartBootstrap( verbose );

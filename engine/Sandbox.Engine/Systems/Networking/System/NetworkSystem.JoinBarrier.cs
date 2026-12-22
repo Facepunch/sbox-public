@@ -11,6 +11,7 @@ internal partial class NetworkSystem
 	{
 		public Connection Joiner;
 		public Guid HandshakeId;
+		public ulong SceneBaseline;
 		public ushort Attempt;
 		public readonly HashSet<Guid> Waiting = new();
 		public RealTimeSince Started;
@@ -44,9 +45,9 @@ internal partial class NetworkSystem
 	/// <summary>
 	/// Send the joiner their snapshot once the other peers have seen them joining.
 	/// </summary>
-	void SendSnapshotWhenSeen( Connection joiner )
+	void SendSnapshotWhenSeen( Connection joiner, ulong sceneBaseline )
 	{
-		var barrier = new JoinBarrier { Joiner = joiner, HandshakeId = joiner.HandshakeId, Attempt = joiner.NextJoinAttempt(), Started = 0 };
+		var barrier = new JoinBarrier { Joiner = joiner, HandshakeId = joiner.HandshakeId, SceneBaseline = sceneBaseline, Attempt = joiner.NextJoinAttempt(), Started = 0 };
 
 		foreach ( var c in _connections )
 		{
@@ -72,13 +73,21 @@ internal partial class NetworkSystem
 	/// </summary>
 	bool IsSceneLoading => GameSystem is not null && Game.ActiveScene is { IsLoading: true };
 
-	void TryFinishJoinBarrier( JoinBarrier barrier )
+	/// <summary>
+	/// Send the joiner their snapshot if nobody is left to see them join and the scene isn't loading.
+	/// </summary>
+	/// <param name="barrier">The joiner's barrier.</param>
+	/// <param name="shared">A capture taken for another joiner let in by the same pass, see <see cref="FinishJoinBarrier"/>.</param>
+	/// <returns>The capture to share with the next joiner let in by the same pass.</returns>
+	SnapshotCapture TryFinishJoinBarrier( JoinBarrier barrier, SnapshotCapture shared = null )
 	{
 		if ( barrier.Waiting.Count == 0 && !IsSceneLoading )
-			FinishJoinBarrier( barrier );
+			return FinishJoinBarrier( barrier, shared );
+
+		return shared;
 	}
 
-	void SendJoinSnapshot( Connection joiner, Guid handshakeId )
+	SnapshotCapture SendJoinSnapshot( Connection joiner, Guid handshakeId, ulong sceneBaseline, SnapshotCapture shared )
 	{
 		// Also taken outside message handling, which is where the scene's clock is current
 		using var sceneScope = (GameSystem as SceneNetworkSystem)?.PushScope() ?? default;
@@ -90,23 +99,28 @@ internal partial class NetworkSystem
 			GameSystem.GetMountedVPKs( joiner, ref vpks );
 			joiner.SendMessage( vpks );
 
-			GameSystem.SendSnapshot( joiner, snapshot => new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = snapshot } );
+			// A scene or its source can change while waiting for the other peers.
+			return GameSystem.SendSnapshot( joiner, snapshot => new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = snapshot },
+				shared: shared, readBaseline: SnapshotBaseline.Reader( Game.ActiveScene?.Source as SceneFile, sceneBaseline ) ) ?? shared;
 		}
-		else
-		{
-			joiner.SendMessage( new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = SnapshotMsg.Create() } );
-		}
+
+		joiner.SendMessage( new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = SnapshotMsg.Create() } );
+		return shared;
 	}
 
-	void FinishJoinBarrier( JoinBarrier barrier )
+	/// <summary>
+	/// Send the joiner their snapshot. Joiners let in together when a peer they all wait for leaves share the scene and
+	/// its systems' state, captured once with nothing in between, like a resync. Each still gets its own visible objects.
+	/// </summary>
+	SnapshotCapture FinishJoinBarrier( JoinBarrier barrier, SnapshotCapture shared = null )
 	{
 		_joinBarriers.Remove( barrier.Joiner.Id );
 
 		var joiner = barrier.Joiner;
 		if ( !_connections.Contains( joiner ) || joiner.HandshakeId != barrier.HandshakeId || joiner.State != Connection.ChannelState.Snapshot )
-			return;
+			return shared;
 
-		SendJoinSnapshot( joiner, barrier.HandshakeId );
+		return SendJoinSnapshot( joiner, barrier.HandshakeId, barrier.SceneBaseline, shared );
 	}
 
 	void On_JoinSeen( JoinSeenMsg msg, Connection source, Guid msgId )
@@ -139,10 +153,11 @@ internal partial class NetworkSystem
 
 		_joinBarriers.Remove( peer.Id );
 
+		SnapshotCapture shared = null;
 		foreach ( var barrier in _joinBarriers.Values.ToArray() )
 		{
 			if ( barrier.Waiting.Remove( peer.Id ) )
-				TryFinishJoinBarrier( barrier );
+				shared = TryFinishJoinBarrier( barrier, shared );
 		}
 	}
 

@@ -146,6 +146,7 @@ public unsafe class AudioVoiceLimitTests
 			float worst = 0, peak = 0;
 			foreach ( var x in _channels )
 			{
+				Assert.IsTrue( x.All( float.IsFinite ), "Mixed samples must be finite." );
 				var d2 = new float[x.Count];
 				for ( int i = 2; i < x.Count; i++ ) d2[i] = MathF.Abs( x[i] - 2 * x[i - 1] + x[i - 2] );
 
@@ -157,7 +158,9 @@ public unsafe class AudioVoiceLimitTests
 				{
 					peak = MathF.Max( peak, MathF.Abs( x[i] ) );
 					int lo = Math.Max( 2, i - Window ), hi = Math.Min( d2.Length, i + Window + 1 );
-					var rms = (float)Math.Sqrt( (sq[hi] - sq[lo] - d2[i] * (double)d2[i]) / (hi - lo - 1) );
+					// Clamp rounding error during silence.
+					var energy = Math.Max( 0, sq[hi] - sq[lo] - d2[i] * (double)d2[i] );
+					var rms = (float)Math.Sqrt( energy / (hi - lo - 1) );
 					var ratio = d2[i] / MathF.Max( rms, Floor );
 					worst = MathF.Max( worst, ratio );
 					if ( ratio > Spike && d2[i] > Floor ) clicks++;
@@ -257,6 +260,118 @@ public unsafe class AudioVoiceLimitTests
 		var (clicks, _, _) = meter.Result();
 		if ( cut ) Assert.IsTrue( clicks > 0, "A voice stopped dead must register as a click." );
 		else Assert.AreEqual( 0, clicks, "Steady sines must not register as clicks." );
+	}
+
+	/// <summary>
+	/// Zero and near-zero volume must resume without clicks.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0f, 0.15 )]
+	[DataRow( 0.001f, 0.15 )]
+	[DataRow( 0f, 1.5 )]
+	[DataRow( 0.001f, 1.5 )]
+	public void LoopResumesFromSilenceWithoutClicks( float offVolume, double halfPeriodSeconds )
+	{
+		var loop = Sine( $"silence_resume_{offVolume}.vsnd", 220, 1, true );
+		RequireMixing( loop );
+
+		using var rig = new Rig( 64 );
+		rig.Mixer.Reverb = 0;
+		var h = rig.Play( loop, 0 );
+		h.Volume = 0.7f;
+		Run( rig, null, null, null, 50 );
+
+		var meter = new ClickMeter();
+		var halfPeriod = (int)Math.Round( halfPeriodSeconds / BufferSeconds );
+		Run( rig, meter, null, null, halfPeriod * 20, i =>
+		{
+			h.Volume = i / halfPeriod % 2 == 0 ? offVolume : 0.7f;
+		} );
+
+		Report( $"silence_resume_{offVolume}_{halfPeriodSeconds}", meter );
+		Assert.IsTrue( meter.Result().Peak > 0.001f, "The loop must produce audible output." );
+		Assert.AreEqual( 0, meter.Result().Clicks, "Muting and resuming a loop must not click." );
+	}
+
+	/// <summary>
+	/// Silent PCM must still let the gain settle before skipping.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 220 )]
+	public void SilentVoiceWaitsForGainAndTail( int hz )
+	{
+		var loop = Sine( $"silence_settle_{hz}.vsnd", hz, 1, true );
+		RequireMixing( loop );
+		using var rig = new Rig( 64 );
+		rig.Mixer.Reverb = 0;
+		var h = rig.Play( loop, 0 );
+		h.Volume = 0.7f;
+		Run( rig, null, null, null, 50 );
+
+		var model = h.GetDirectSoundModel( rig.Listener );
+		Assert.IsNotNull( model );
+		var parameters = model.GetParams();
+		h.Volume = 0;
+		rig.Step();
+		Assert.IsFalse( model.SkipSilent( rig.Listener, 0, rig.Mixer.Occlusion, in parameters ), "One buffer cannot settle the gain, even with silent PCM." );
+
+		Run( rig, null, null, null, 200 );
+		Assert.IsTrue( model.SkipSilent( rig.Listener, 0, rig.Mixer.Occlusion, in parameters ), "A settled silent voice should skip its effects." );
+		Assert.IsFalse( model.SkipSilent( rig.Listener, 0.7f, rig.Mixer.Occlusion, in parameters ), "An audible target must wake the voice immediately." );
+	}
+
+	/// <summary>
+	/// Occluded voices must sleep and resume without clicks.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0f )]
+	[DataRow( 1e-9f )]
+	public void OccludedVoiceSleepsAndResumesWithoutClicks( float transmission )
+	{
+		var loop = Sine( $"occluded_resume_{transmission}.vsnd", 220, 1, true );
+		RequireMixing( loop );
+		using var rig = new Rig( 64 );
+		rig.Mixer.Reverb = 0;
+		rig.Mixer.Occlusion = 1;
+		var h = rig.Play( loop, 0 );
+		h.Volume = 0.7f;
+		h.OcclusionEnabled = true;
+		Run( rig, null, null, null, 50 );
+
+		var model = h.GetDirectSoundModel( rig.Listener );
+		Assert.IsNotNull( model );
+		var meter = new ClickMeter();
+		for ( int cycle = 0; cycle < 3; cycle++ )
+		{
+			model.SetInitialOcclusion( new FrequencyBands( transmission, transmission, transmission ), markTraced: true );
+			rig.Step( meter );
+			var parameters = model.GetParams();
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "Occlusion must let the previous audible gain settle." );
+
+			Run( rig, meter, null, null, 200 );
+			parameters = model.GetParams();
+			Assert.IsTrue( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "An occluded voice must sleep even with nonzero Volume." );
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, 0.5f, in parameters ), "Partial mixer occlusion must keep the voice audible." );
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, 0, in parameters ), "Bypassing mixer occlusion must wake the voice." );
+			parameters.OcclusionEnabled = false;
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "Disabling voice occlusion must wake the voice." );
+			parameters.OcclusionEnabled = true;
+
+			// Each band must wake the voice.
+			foreach ( var bands in new[] { new FrequencyBands( 1, 0, 0 ), new FrequencyBands( 0, 1, 0 ), new FrequencyBands( 0, 0, 1 ) } )
+			{
+				parameters.TransmissionBands = bands;
+				Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "A transmitting band must wake the voice." );
+			}
+
+			model.SetInitialOcclusion( FrequencyBands.One, markTraced: true );
+			Run( rig, meter, null, null, 200 );
+		}
+
+		Report( $"occluded_resume_{transmission}", meter );
+		Assert.IsTrue( meter.Result().Peak > 0.001f, "The resumed loop must be audible." );
+		Assert.AreEqual( 0, meter.Result().Clicks, "Occlusion sleep and resume must not click." );
 	}
 
 	/// <summary>
@@ -412,44 +527,75 @@ public unsafe class AudioVoiceLimitTests
 		Assert.AreEqual( 0, meter.Result().Clicks );
 	}
 
-	/// <summary>
-	/// Mix thread time per buffer with the simulation's effects (occlusion filter, reverb send, binaural) for voices in the
-	/// budget, and voices past it that are only sampled. The device has 4 buffers of lead (~43 ms) before it starves.
-	/// </summary>
-	[TestMethod, TestCategory( "Slow" )]
-	public void MixTimeAtAndPastTheLimit()
+	static SoundFile LoadOpus( string name, out HResourceManifest manifest )
 	{
-		var loop = Sine( "voicelimit_cost.vsnd", 220, 1, true );
-		RequireMixing( loop );
-
-		var budgetUs = BufferSeconds * 1e6;
-		foreach ( var (maxVoices, voices) in new[] { (64, 64), (64, 1000), (128, 128), (256, 256) } )
+		manifest = NativeEngine.g_pResourceSystem.LoadResourceInManifest( name );
+		var timer = Stopwatch.StartNew();
+		while ( !NativeEngine.g_pResourceSystem.IsManifestLoaded( manifest ) )
 		{
-			using var rig = new Rig( maxVoices );
-			for ( int i = 0; i < voices; i++ )
+			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10, name );
+			NativeEngine.g_pResourceSystem.UpdateSimple();
+			System.Threading.Thread.Sleep( 1 );
+		}
+
+		var file = SoundFile.Load( name );
+		RequireMixing( file );
+		file.Preload();
+		// Hold a reference while the native sound update delivers the async sample data.
+		using var prime = new AudioSampler( file.native.CreateMixer() );
+		while ( !prime.IsReadyToMix )
+		{
+			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10, name );
+			g_pSoundSystem.Update( false );
+			System.Threading.Thread.Sleep( 1 );
+		}
+		Assert.AreEqual( SoundFormat.Opus, file.Format );
+		return file;
+	}
+
+	[TestMethod]
+	public void UnheardOpusTracksPlayback()
+	{
+		const string name = "sounds/water/enter_small_01.vsnd";
+		if ( !File.Exists( Path.Combine( TestAppSystem.GameFolder(), "core", name + "_c" ) ) )
+			Missing.Content( $"Missing compiled sound {name}" );
+
+		HResourceManifest manifest = default;
+		try
+		{
+			var file = LoadOpus( name, out manifest );
+			using var reference = new AudioSampler( file.native.CreateMixer() );
+			using var sampled = new AudioSampler( file.native.CreateMixer() );
+			for ( int i = 0; i < 250; i++ )
 			{
-				var h = rig.Play( loop, i, 150 + i % 40 * 25 );
-				h.OcclusionEnabled = true;
+				var pitch = i % 2 == 0 ? 1.21f : 0.83f;
+				var audible = i is >= 24 and < 37 or >= 66 and < 80;
+				if ( i == 52 )
+					sampled.SamplePosition = reference.SamplePosition = 17000;
+
+				Assert.AreEqual( reference.Sample( pitch ), sampled.Sample( pitch, audible ), $"Buffer {i}" );
+				Assert.AreEqual( reference.ShouldContinueMixing, sampled.ShouldContinueMixing );
+				if ( audible )
+				{
+					// Opus seeks use a bounded preroll, so compare alignment rather than exact PCM.
+					var expected = reference.GetLastReadSamples().Get( 0 ).Buffer;
+					var actual = sampled.GetLastReadSamples().Get( 0 ).Buffer;
+					double dot = 0, energy = 0, other = 0;
+					for ( int j = 0; j < actual.Length; j++ )
+					{
+						dot += actual[j] * expected[j];
+						energy += actual[j] * actual[j];
+						other += expected[j] * expected[j];
+					}
+					Assert.IsTrue( dot > 0.95 * Math.Sqrt( energy * other ), $"Buffer {i}" );
+				}
+				if ( !reference.ShouldContinueMixing ) break;
 			}
-
-			for ( int i = 0; i < 50; i++ ) rig.Step();
-
-			double total = 0, worst = 0, build = 0;
-			const int buffers = 300;
-			for ( int i = 0; i < buffers; i++ )
-			{
-				long b = Stopwatch.GetTimestamp();
-				MixingThread.UpdateGlobals();
-				build += Stopwatch.GetElapsedTime( b ).TotalMicroseconds;
-
-				long start = Stopwatch.GetTimestamp();
-				MixingThread.MixOneBuffer();
-				var us = Stopwatch.GetElapsedTime( start ).TotalMicroseconds;
-				total += us;
-				worst = Math.Max( worst, us );
-			}
-
-			Console.WriteLine( $"limit {maxVoices,3}, {voices,4} voices: mix {total / buffers,6:F0} us avg, {worst,6:F0} us worst of {budgetUs:F0} us; snapshot {build / buffers,5:F0} us" );
+			Assert.IsFalse( sampled.ShouldContinueMixing );
+		}
+		finally
+		{
+			NativeEngine.g_pResourceSystem.DestroyResourceManifest( manifest );
 		}
 	}
 }

@@ -3,7 +3,7 @@ using Borealis.Backend;
 using Borealis.Features;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Sandbox;
 using System.IO;
 
@@ -245,7 +245,7 @@ public class LightParityTests : RenderGpuTest
 			backend.Passes.Error = errors.Add;
 			backend.Shaders.Unloaded = errors.Add;
 
-			Borealis.Source2.Shaders.ShaderFile shader;
+			Borealis.Shaders.ShaderFile shader;
 			if ( scene.Package )
 			{
 				// An older engine's compile of it: any lit .shader's compiled file stamped outdated, with this source embedded
@@ -318,7 +318,7 @@ public class LightParityTests : RenderGpuTest
 	}
 
 	/// <summary>The floor (and a box on or over it) in one material mode, as linear RGBA floats.</summary>
-	float[] Render( BackendDevice backend, Borealis.Source2.Shaders.ShaderFile shader, int mode, Scene scene )
+	float[] Render( BackendDevice backend, Borealis.Shaders.ShaderFile shader, int mode, Scene scene )
 	{
 		using var material = new BackendMaterial( $"Light parity {mode}", shader, null, null );
 		material.Set( "g_flRoughnessScale", [mode] );

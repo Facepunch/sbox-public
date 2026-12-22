@@ -201,26 +201,12 @@ public partial class ProjectPublisher
 
 			if ( project.HasCodePath() )
 				yield return project.GetCodePath();
-
-			// each library
-			foreach ( var library in LibrarySystem.All )
-			{
-				if ( library.Project.HasCodePath() )
-					yield return library.Project.GetCodePath();
-			}
 		}
 
 		IEnumerable<string> AllAssetPaths( Project project )
 		{
 			if ( project.HasAssetsPath() )
 				yield return project.GetAssetsPath();
-
-			// each library
-			foreach ( var library in LibrarySystem.All )
-			{
-				if ( library.Project.HasAssetsPath() )
-					yield return library.Project.GetAssetsPath();
-			}
 		}
 
 		internal async Task BuildFrom( Asset singleAsset, CancellationToken cancel = default )
@@ -244,25 +230,6 @@ public partial class ProjectPublisher
 				Errors.Add( "No files found" );
 		}
 
-		public async Task BuildFromSource( Project addon, IProgress progress = null, CancellationToken cancel = default )
-		{
-			IsPreview = false;
-			ClearAssets();
-
-			var rootFolder = addon.RootDirectory.FullName;
-
-			this.progress = progress;
-
-			//
-			// Collect localization files
-			//
-			await IncludeFiles( rootFolder, "*", cancel, true );
-
-			cancel.ThrowIfCancellationRequested();
-
-			this.progress = null;
-		}
-
 		public string ToJson() => JsonSerializer.Serialize( this, new JsonSerializerOptions( JsonSerializerOptions.Default ) { WriteIndented = true } );
 
 		private async Task CollectAssets( Project project, CancellationToken cancel )
@@ -281,10 +248,13 @@ public partial class ProjectPublisher
 			assets = assets.Distinct().ToList();
 			var candidates = assets;
 
-			if ( project.Config.Type == "game" )
+			// Games and addons can publish only what their roots reference. Other projects publish every asset.
+			var selectsAssets = project.Config.Type is "game" or "addon";
+
+			if ( selectsAssets )
 				assets = await FindAssetsToPublish( project, assets, cancel );
 
-			await CollectAssets( assets, cancel, referencesCollected: project.Config.Type == "game" && publishingOptions.PublishUsedAssetsOnly );
+			await CollectAssets( assets, cancel, referencesCollected: selectsAssets && publishingOptions.PublishUsedAssetsOnly );
 
 			// Compile selected assets before copying loose resources, so a clean build cannot ship their sources.
 			if ( !string.IsNullOrWhiteSpace( publishingOptions.Resources ) )
@@ -297,7 +267,7 @@ public partial class ProjectPublisher
 				}
 			}
 
-			if ( project.Config.Type == "game" )
+			if ( selectsAssets )
 			{
 				if ( publishingOptions.PublishUsedAssetsOnly ) await IncludeResourceDirectories( project, cancel );
 				if ( IsPreview || publishingOptions.PublishUsedAssetsOnly ) await BuildAssetReview( project, candidates, cancel, assets );

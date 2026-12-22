@@ -1,0 +1,7 @@
+{
+  "Prefab": "particles/flame_burst.prefab",
+  "Title": "#asset.fx.flame_burst.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

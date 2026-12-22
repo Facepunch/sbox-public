@@ -1,9 +1,9 @@
 ﻿
 /// <summary>
-/// This component has a kill icon that can be used in the killfeed, or somewhere else.
+/// Browse props from spawnlists, the Workshop and mounted games.
 /// </summary>
 [Title( "#spawnmenu.tab.spawnlists" ), Order( 0 ), Icon( "view_list" )]
-public class PropsPage : SpawnlistsPage
+public partial class PropsPage : SpawnlistsPage
 {
 	protected override void AddProceduralSpawnlists()
 	{
@@ -55,6 +55,8 @@ public class PropsPage : SpawnlistsPage
 		{
 			AddOption( category.Icon, category.Label, () => new SpawnPageCloud { Category = category.Slug } );
 		}
+
+		AddMountOptions( GetActiveMounts() );
 	}
 
 	static readonly (string Icon, string Label, string Slug)[] WorkshopCategories =

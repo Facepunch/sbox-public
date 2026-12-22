@@ -156,7 +156,7 @@ public class PainterPanelTest
 	{
 		internal int DrawCalls;
 
-		void IPanelDraw.Draw( Sandbox.Rendering.CommandList commands )
+		void IPanelDraw.Draw( Sandbox.Rendering.PaintCommandList commands )
 		{
 			DrawCalls++;
 			using var painter = Painter.Begin( commands, Box.Rect );

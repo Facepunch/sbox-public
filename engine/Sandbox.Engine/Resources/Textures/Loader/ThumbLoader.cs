@@ -7,7 +7,7 @@ namespace Sandbox.TextureLoader;
 /// <summary>
 /// Loads runtime resource previews for <c>thumb:</c> texture requests.
 /// </summary>
-internal static class ThumbLoader
+internal static partial class ThumbLoader
 {
 	internal static bool IsAppropriate( string url )
 	{
@@ -60,8 +60,8 @@ internal static class ThumbLoader
 			{
 				// Shipped thumbnails are named by path. Reading one must not index the game first.
 				if ( !MountUtility.TryParse( filename, out var ident ) ) return;
-				var mount = Mounting.Directory.Get( ident );
-				if ( mount?.IsMounted != true ) return;
+				var mount = await Mounting.Directory.GetAsync( ident );
+				if ( mount?.IsMounted != true || ct.IsCancellationRequested ) return;
 				if ( GetShippedThumbnailPath( mount, filename ) is { } thumbnailFile )
 				{
 					using var compiled = await LoadCompiledThumbAsync( mount.ThumbsFileSystem, thumbnailFile, ct );
@@ -74,32 +74,7 @@ internal static class ThumbLoader
 					}
 				}
 
-				if ( !await mount.PrepareAsync() || ct.IsCancellationRequested ) return;
-				var loader = mount.GetByPath( filename );
-				if ( loader is null ) return;
-
-				if ( loader.Type == ResourceType.PrefabFile )
-				{
-					if ( await Mounting.Directory.TryLoadAsync( filename ) is not PrefabFile prefab || ct.IsCancellationRequested ) return;
-					using var icon = await prefab.LoadThumbnailAsync( prefab.GetMetadata( "PreviewModel" ) );
-					if ( icon is not null && !ct.IsCancellationRequested ) placeholder.CopyFrom( icon );
-					return;
-				}
-
-				// Map previews are baked by mount_generatethumb.
-				if ( loader.Type != ResourceType.Model ) return;
-
-				// Use the shared render budget directly, preserving shader retries and only caching complete captures.
-				var (modelIcon, complete) = await Model.RenderSpawnIconProbeAsync( loader.Path, cancellation: ct );
-				using ( modelIcon )
-				{
-					if ( modelIcon is null || ct.IsCancellationRequested ) return;
-
-					using ( var texture = modelIcon.ToTexture() )
-						placeholder.CopyFrom( texture );
-
-					if ( complete ) await cache.SaveAsync( modelIcon );
-				}
+				await LoadMountedResourceAsync( mount, filename, placeholder, cache, ct );
 				return;
 			}
 
@@ -158,9 +133,7 @@ internal static class ThumbLoader
 				}
 			}
 
-			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
-			if ( !ct.IsCancellationRequested )
-				await RenderAsync( resource, placeholder, cache, cancellation: ct );
+			await LoadResourceAsync( filename, placeholder, cache, ct );
 		}
 		catch ( Exception error )
 		{
@@ -187,96 +160,18 @@ internal static class ThumbLoader
 		return mount.ThumbsFileSystem?.FileExists( file ) == true ? file : null;
 	}
 
-	internal static async Task<bool> RenderAsync( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false, CancellationToken cancellation = default )
+	// Keep the feature check outside the async state machines: each continuation is a separate
+	// entry point to NativeAOT's reachability analysis.
+	static Task LoadMountedResourceAsync( BaseGameMount mount, string filename, Texture placeholder, ThumbnailCache cache, CancellationToken ct )
 	{
-		if ( !resource.IsValid() ) return false;
-
-		const int MaxAttempts = 16;
-		for ( int attempt = 0; ; attempt++ )
-		{
-			if ( cancellation.IsCancellationRequested ) return false;
-
-			var (thumbnail, incomplete) = await RenderAttemptAsync( resource, rebuild, cancellation );
-			if ( thumbnail is null ) return false;
-
-			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
-			using ( thumbnail )
-			{
-				if ( target.IsValid() )
-				{
-					using var generated = thumbnail.ToTexture();
-					target.CopyFrom( generated );
-				}
-
-				if ( !incomplete )
-				{
-					await cache.SaveAsync( thumbnail );
-					return true;
-				}
-
-				if ( attempt >= MaxAttempts - 1 || (!hasPending && attempt > 0) ) return true;
-			}
-
-			if ( hasPending )
-			{
-				await Rendering.SceneRenderer.WaitForPendingShadersAsync( cancellation );
-				if ( Rendering.SceneRenderer.HasPendingShaderWork )
-					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ), cancellation );
-			}
-		}
+		if ( Application.IsStandalonePanelBuild || Application.IsManagedOnly ) return Task.CompletedTask;
+		return LoadMountedResourceCoreAsync( mount, filename, placeholder, cache, ct );
 	}
 
-	static async Task<(Bitmap Thumbnail, bool Incomplete)> RenderAttemptAsync( Resource resource, bool rebuild, CancellationToken cancellation )
+	static Task LoadResourceAsync( string filename, Texture placeholder, ThumbnailCache cache, CancellationToken ct )
 	{
-		if ( resource is Model model )
-		{
-			var thumbnail = new Bitmap( 256, 256 );
-			bool incomplete;
-			Task<bool> readback;
-			try
-			{
-				(readback, incomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
-				{
-					using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
-					var pending = SceneUtility.StartRenderModelBitmapAsync( model, thumbnail, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: false, cancellation );
-					return (pending, probe.Incomplete);
-				}, cancellation );
-
-				if ( !await readback )
-				{
-					thumbnail.Dispose();
-					return (null, incomplete);
-				}
-
-				return (thumbnail, incomplete);
-			}
-			catch
-			{
-				thumbnail.Dispose();
-				throw;
-			}
-		}
-
-		if ( resource is PrefabFile prefab )
-		{
-			using var prefabProbe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
-			var prefabBitmap = await prefab.RenderThumbnailAsync( new() { Width = 256, Height = 256, IsRuntime = true, IsRebuild = rebuild }, renderSize: new( 512, 512 ), cancellation );
-			return (prefabBitmap, prefabProbe.Incomplete);
-		}
-
-		var (rendered, otherIncomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
-		{
-			using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
-			var bitmap = resource.IsValid()
-				? resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } ) : null;
-			return (bitmap, probe.Incomplete);
-		}, cancellation );
-
-		using ( rendered )
-		{
-			if ( rendered is null ) return (null, otherIncomplete);
-			return (await Task.Run( () => rendered.Resize( 256, 256 ), cancellation ), otherIncomplete);
-		}
+		if ( Application.IsStandalonePanelBuild || Application.IsManagedOnly ) return Task.CompletedTask;
+		return LoadResourceCoreAsync( filename, placeholder, cache, ct );
 	}
 
 	internal static bool IsPackage( string path )

@@ -350,6 +350,154 @@ public class NetworkInputTests
 	}
 
 	/// <summary>
+	/// A wheel notch in every frame is a new press each frame, even though the action was down in the last sample.
+	/// A held button is only pressed once, a held button released and re-pressed between frames is pressed again,
+	/// and a repeated down without a release is not a new press.
+	/// </summary>
+	[TestMethod]
+	public void WheelNotchEveryFrameIsPressedEachFrame()
+	{
+		using var input = new ActionCaptureScope();
+		// The scope swaps in its own bind collections, and the original bind is put back explicitly as well.
+		// Common binds: an empty game collection falls back to them, so space stays bound to Jump
+		var common = Sandbox.Engine.InputBinds.FindCollection( "common" );
+		var originalBind = common.Get( "SlotNext", 0 );
+		common.Set( "SlotNext", 0, "mwheelup" );
+		try
+		{
+			AssertWheelNotchEveryFrameIsPressed( input );
+		}
+		finally
+		{
+			common.Set( "SlotNext", 0, originalBind );
+		}
+
+		Assert.AreEqual( originalBind, common.Get( "SlotNext", 0 ) );
+	}
+
+	private static void AssertWheelNotchEveryFrameIsPressed( ActionCaptureScope input )
+	{
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Pressed( "SlotNext" ) );
+
+		for ( var frame = 0; frame < 3; frame++ )
+		{
+			Input.OnButton( ButtonCode.MouseWheelUp, "mwheelup", true );
+			Input.OnButton( ButtonCode.MouseWheelUp, "mwheelup", false );
+			input.Frame.Flip();
+			Assert.IsTrue( Input.Pressed( "SlotNext" ), $"notch in frame {frame} was not pressed" );
+		}
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Pressed( "SlotNext" ) );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ) );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+
+		// Held across a flip, then released and pressed again before the next flip: a new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ), "release and re-press between frames was not pressed" );
+		Assert.IsTrue( Input.Down( "Jump" ) );
+
+		// A repeated down without a release (key repeat) is not a new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Pressed( "Jump" ), "repeated down without release was pressed" );
+		Assert.IsTrue( Input.Down( "Jump" ) );
+	}
+
+	/// <summary>
+	/// A held action released and pressed again, then released by game code before the next frame,
+	/// keeps its previous sample: the next frame reports the release rather than losing it.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void RepressDiscardedByReleaseKeepsReleaseTransition( bool releaseAll )
+	{
+		using var input = new ActionCaptureScope();
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+
+		if ( releaseAll )
+		{
+			Input.ReleaseActions();
+		}
+		else
+		{
+			Input.ReleaseAction( "Jump" );
+		}
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+		Assert.IsTrue( Input.Released( "Jump" ), "discarded re-press lost the release transition" );
+
+		// The next real press after the discard is a single new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ) );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+	}
+
+	/// <summary>
+	/// A held action released and pressed again, then with its pending press and release discarded
+	/// before the next frame (without going through ReleaseActions), still reports the release:
+	/// the stale re-press mark must not erase the previous down sample.
+	/// </summary>
+	[TestMethod]
+	public void RepressWithDiscardedAccumulationKeepsReleaseTransition()
+	{
+		using var input = new ActionCaptureScope();
+		var jump = 1UL << Input.GetActionIndex( "Jump" );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", false );
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		Assert.AreEqual( jump, input.Frame.AccumActionsPressed & jump );
+
+		// Discard the pending accumulated actions only, leaving the rest of the context alone
+		input.Frame.AccumActionsPressed = 0;
+		input.Frame.AccumActionsReleased = 0;
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+		Assert.IsTrue( Input.Released( "Jump" ), "discarded accumulation lost the release transition" );
+
+		input.Frame.Flip();
+		Assert.IsFalse( Input.Released( "Jump" ) );
+
+		// The next real press is a single new press
+		Input.OnButton( ButtonCode.KEY_SPACE, "space", true );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Pressed( "Jump" ) );
+		input.Frame.Flip();
+		Assert.IsTrue( Input.Down( "Jump" ) );
+		Assert.IsFalse( Input.Pressed( "Jump" ) );
+	}
+
+	/// <summary>
 	/// Clearing a physical action overrides it, while releasing a game-set tap preserves its pending press.
 	/// </summary>
 	[TestMethod]
@@ -414,6 +562,79 @@ public class NetworkInputTests
 		Assert.AreEqual( 0, Input.Keyboard.GetBoundActions( ["h"] ).Count );
 		Assert.AreEqual( 0, Input.Keyboard.GetBoundActions( ["p"] ).Count );
 		CollectionAssert.AreEquivalent( new[] { "Forward", "Jump" }, Input.Keyboard.GetBoundActions( ["P", "CTRL"] ).Select( x => x.Name ).ToArray() );
+	}
+
+	/// <summary>
+	/// The key we tell people to press is one that works: the default until it's bound, then every key of the first bind.
+	/// An action with no default can be bound on just the second slot, or not at all.
+	/// </summary>
+	[TestMethod]
+	public void ButtonOriginMatchesBinding()
+	{
+		using var scope = new ActionCaptureScope();
+		Input.UsingController = false;
+		var game = string.IsNullOrEmpty( Application.GameIdent ) ? "common" : Application.GameIdent;
+		var binds = Sandbox.Engine.InputBinds.FindCollection( game );
+
+		binds.Actions.Remove( "Voice" );
+		Assert.AreEqual( "V", Input.GetButtonOrigin( "Voice" ) );
+
+		binds.Set( "Voice", 0, "mouse5 + v" );
+		binds.Set( "Voice", 1, "mouse4" );
+		Assert.AreEqual( "MOUSE5 + V", Input.GetButtonOrigin( "Voice" ) );
+
+		Input.InputSettings.Actions.Add( new InputAction( "NoDefault", null ) );
+		Assert.IsNull( Input.GetButtonOrigin( "NoDefault" ) );
+
+		binds.Set( "NoDefault", 1, "mouse4" );
+		Assert.AreEqual( "MOUSE4", Input.GetButtonOrigin( "NoDefault" ) );
+
+		binds.Set( "NoDefault", 1, null );
+		Assert.IsNull( Input.GetButtonOrigin( "NoDefault" ) );
+
+		Input.InputSettings.Actions.Add( new InputAction( "Gamepad", "g", GamepadCode.A ) );
+		Input.InputSettings.Actions.Add( new InputAction( "NoGamepad", "h" ) );
+		Input.UsingController = true;
+		Assert.AreEqual( "A", Input.GetButtonOrigin( "Gamepad" ) );
+		Assert.AreEqual( "G", Input.GetButtonOrigin( "Gamepad", ignoreController: true ) );
+		Assert.IsNull( Input.GetButtonOrigin( "NoGamepad" ) );
+	}
+
+	/// <summary>
+	/// Clearing the first bind moves the second up, and an action with nothing bound stays that way once saved and loaded.
+	/// Older files saved an empty bind for one that was on its default.
+	/// </summary>
+	[TestMethod]
+	public void ClearedBindingSurvivesSave()
+	{
+		using var scope = new ActionCaptureScope();
+		var binds = new Sandbox.Engine.BindCollection( "common" );
+
+		binds.Set( "Voice", 1, "mouse4" );
+		binds.GetBind( "Voice" ).Clear( 0 );
+		Assert.AreEqual( "mouse4", binds.Get( "Voice", 0 ) );
+		Assert.AreEqual( "", binds.Get( "Voice", 1 ) );
+		Assert.AreEqual( "mouse4", Reload().Get( "Voice", 0 ) );
+
+		binds.GetBind( "Voice" ).Clear( 0 );
+		binds.GetBind( "NoDefault" );
+		Assert.AreEqual( "", Reload().Get( "Voice", 0 ) );
+		Assert.IsNull( Reload().GetBind( "NoDefault", create: false ) );
+
+		var loaded = Reload();
+		loaded.ResetToDefaults();
+		Assert.AreEqual( "v", loaded.Get( "Voice", 0 ), ignoreCase: true );
+
+		EngineFileSystem.Config.WriteAllText( binds.ConfigPath, """{ "Schema": 1, "Binds": { "voice": "", "jump": "j" } }""" );
+		loaded = new Sandbox.Engine.BindCollection( "common" );
+		Assert.AreEqual( "v", loaded.Get( "Voice", 0 ), ignoreCase: true );
+		Assert.AreEqual( "j", loaded.Get( "Jump", 0 ) );
+
+		Sandbox.Engine.BindCollection Reload()
+		{
+			binds.SaveToDisk();
+			return new Sandbox.Engine.BindCollection( "common" );
+		}
 	}
 
 	/// <summary>

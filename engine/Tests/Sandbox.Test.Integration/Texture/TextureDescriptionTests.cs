@@ -16,6 +16,33 @@ public class TextureDescriptionTests
 
 	const RuntimeTextureSpecificationFlags None = 0;
 
+	[TestMethod]
+	[DataRow( "dev/helper/reflectivity_90b_color_tga_*.generated.vtex" )]
+	[DataRow( "dev/env_cubemap_black.vtex" )]
+	[DataRow( "textures/particles/flame/explosion/explosion_01.vtex" )]
+	public void CompiledBytesCreateTextureWithAuthoredMipsAndSheet( string pattern )
+	{
+		var bytes = File.ReadAllBytes( Path.Combine( GameFolder, "core", Compiled( pattern ) + "_c" ) );
+		var header = TextureHeader.Read( bytes );
+		var source = TextureFile.Read( bytes );
+		using var texture = EngineTextureServices.FromVtex( bytes );
+
+		Assert.IsTrue( texture.IsValid );
+		Assert.AreEqual( source.Width, texture.Width );
+		Assert.AreEqual( source.Height, texture.Height );
+		Assert.AreEqual( source.Slices, texture.Depth );
+		Assert.AreEqual( source.Mips, texture.Desc.m_nNumMipLevels );
+		Assert.AreEqual( header.Sheet?.Count ?? 0, texture.SequenceCount );
+		var offset = 0;
+		for ( int mip = source.Mips - 1; mip >= 0; mip-- )
+		{
+			var level = source.Mip( mip );
+			Assert.IsTrue( level.SequenceEqual( texture.InitialPixels.AsSpan( offset, level.Length ) ) );
+			offset += level.Length;
+		}
+		Assert.AreEqual( offset, texture.InitialPixels.Length );
+	}
+
 	/// <summary>Compiled textures in core, each kind once: the header's description and sheet.</summary>
 	[TestMethod]
 	public void FileHeadersDescribeTextures()
@@ -33,7 +60,7 @@ public class TextureDescriptionTests
 		{
 			var c = item with { Path = Compiled( item.Path ) };
 			var header = TextureHeader.Read( File.ReadAllBytes( Path.Combine( GameFolder, "core", c.Path + "_c" ) ) );
-			var desc = Texture.DescriptionOf( header );
+			var desc = EngineTextureServices.DescriptionOf( header );
 			Assert.IsNotNull( desc, $"{c.Path}: no description from VTEX format {header.Format}" );
 			Assert.AreEqual( c.Width, desc.Value.m_nWidth, $"{c.Path}: width" );
 			Assert.AreEqual( c.Height, desc.Value.m_nHeight, $"{c.Path}: height" );

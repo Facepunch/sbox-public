@@ -42,6 +42,42 @@ public class ChildViewTests
 	}
 
 	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ADeferredChildCanUseTheParentsInstancedPlacementsWithoutShadows( bool resident )
+	{
+		using var mode = InstancedMeshTests.ResidentMeshes( resident );
+		var world = new RenderWorld();
+		var instances = new InstancedMeshObject { Mesh = InstancedMeshTests.ModelWithLods() };
+		instances.SetInstances( Enumerable.Repeat( new Transform( new Vector3( 50, 0, 0 ) ), 20000 ).ToArray(), default );
+		world.Add( instances );
+		// Distinct draws put the parent's setup on its own list, even without the shadow passes.
+		for ( int i = 0; i < 80; i++ )
+			world.Add( new MeshObject( TestMesh( false ), new Transform( new Vector3( 50, i % 10 - 5, i / 10 ) ) ) );
+		using var target = ViewTarget.Create( new Vector2Int( 640, 480 ) );
+		using var childTarget = ViewTarget.Create( new Vector2Int( 320, 240 ) );
+		using var parent = new RenderSystem { Shadows = false, ParallelRecording = true, DepthPrepass = !resident };
+		using var child = new RenderSystem { Shadows = false, DepthPrepass = !resident };
+		var callbacks = new ChildCallbacks( child, world, childTarget ) { Before = true };
+		((MeshObject)world.Objects[1]).Callbacks = callbacks;
+
+		for ( int frame = 0; frame < 6; frame++ )
+		{
+			using var capture = Device.Capture();
+			callbacks.Capture = capture;
+			callbacks.SubmittedBefore = -1;
+			RenderHost.Current.NextFrame();
+			parent.Render( world, LookingDownX(), target );
+			Assert.IsTrue( callbacks.LeftUnfinished );
+		}
+
+		Assert.AreSame( parent.Transforms.Current, child.Transforms.Current );
+		Assert.AreEqual( 0, child.Transforms.KeptUploaded );
+		if ( resident ) Assert.IsTrue( child.GetFeature<Borealis.Features.AggregateRenderFeature>().QuietFrames > 0 );
+		Assert.IsTrue( child.Transforms.FrameBase >= parent.Transforms.FrameBase + parent.Transforms.Count );
+	}
+
+	[TestMethod]
 	public void AChildViewInItsParentsSegmentIsSubmittedBeforeTheParent()
 	{
 		using var material = new HeadlessMaterial( "box", "complex" );

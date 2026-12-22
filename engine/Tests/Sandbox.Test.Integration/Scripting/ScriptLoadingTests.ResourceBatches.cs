@@ -138,4 +138,45 @@ public partial class ScriptLoadingTests
 			package.Dispose();
 		}
 	}
+
+	/// <summary>
+	/// A bad indexer must not take an unrelated resource out of the batch, even if the
+	/// declaration tries to supply the other file's source location.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "", "SCR_WRAP", "bad.csx", false )]
+	[DataRow( "[Sandbox.Internal.SourceLocation( \"good.csx\", 1 )]", "SCR_TYPE", "bad.csx", false )]
+	[DataRow( "#line 1 \"good.csx\"", "SCR_WRAP", "good.csx", false )]
+	[DataRow( "#line 1 \"good.csx\"", "SCR_WRAP", "good.csx", true )]
+	public void SyncIndexerOnlyRejectsItsOwnFile( string location, string expectedCode, string displayPath, bool portable )
+	{
+		var source = $$"""
+			public class BadIndexer : Component
+			{
+				[Sync] public int Regular { get; set; }
+				{{location}}
+				[Sync] public int this[int i] { get => 0; set { } }
+			}
+			""";
+		if ( portable )
+		{
+			// Exercise the metadata scan with two properties sharing the same Sync constructor.
+			source = PortableScriptBatch( source );
+		}
+
+		var result = Game.Scripting.LoadFile( "bad.csx", source );
+		Assert.IsFalse( result.Published );
+		var diagnostic = result.Diagnostics[0];
+		Assert.AreEqual( "bad.csx", diagnostic.ResourcePath );
+		Assert.AreEqual( expectedCode, diagnostic.Code, diagnostic.Message );
+		Assert.AreEqual( displayPath, diagnostic.FilePath );
+
+		files.WriteAllText( "bad.csx", source );
+		files.WriteAllText( "good.csx", "public class UnrelatedResource { }" );
+
+		ResourceLoader.LoadAllGameResource( files );
+
+		Assert.IsNotNull( Game.TypeLibrary.GetType( "UnrelatedResource" ) );
+		Assert.IsNull( Game.TypeLibrary.GetType( "BadIndexer" ) );
+	}
 }

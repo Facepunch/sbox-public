@@ -4,6 +4,7 @@ public class ModelParts
 {
 	private readonly Model _model;
 	private List<Model.BodyPart> _all;
+	private readonly bool _authored;
 
 	/// <summary>
 	/// All body parts in this model.
@@ -35,6 +36,37 @@ public class ModelParts
 
 		Count = _model.native.GetNumBodyParts();
 		DefaultMask = _model.native.GetDefaultMeshGroupMask();
+	}
+
+	internal ModelParts( Model model, List<Model.BodyPart> authored ) : this( model )
+	{
+		_authored = true;
+		_all = authored;
+		Count = _all.Count;
+	}
+
+	internal int IndexForName( string name ) => _authored ? All.FirstOrDefault( x => string.Equals( x.Name, name, StringComparison.OrdinalIgnoreCase ) )?.Index ?? -1 : _model.native.GetBodyPartForName( name );
+
+	internal ulong Select( int part, int choice, ulong current )
+	{
+		if ( !_authored )
+			return (current & ~_model.native.GetBodyPartMask( part )) | _model.native.GetBodyPartMeshMask( part, choice );
+
+		if ( (uint)part >= Count ) return current;
+		var group = All[part];
+		ulong selected = (uint)choice < group.Choices.Count ? group.Choices[choice].Mask : 0;
+		return (current & ~group.Mask) | selected;
+	}
+
+	internal int ChoiceForMask( int part, ulong mask )
+	{
+		if ( !_authored ) return _model.native.FindMeshIndexForMask( part, mask );
+
+		var group = All[part];
+		var selected = mask & group.Mask;
+		for ( int i = 0; i < group.Choices.Count; i++ )
+			if ( group.Choices[i].Mask == selected ) return i;
+		return -1;
 	}
 
 	private List<Model.BodyPart> BuildParts()
@@ -89,6 +121,8 @@ public class ModelParts
 partial class Model
 {
 	ModelParts _parts;
+
+	internal void SetBodyParts( List<BodyPart> parts ) => _parts = new ModelParts( this, parts );
 
 	/// <summary>
 	/// Access to body parts of this model.

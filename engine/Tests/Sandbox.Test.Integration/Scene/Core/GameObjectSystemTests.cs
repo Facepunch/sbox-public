@@ -1,3 +1,4 @@
+using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
 
@@ -36,6 +37,26 @@ public class GameObjectSystemCoverageTest
 			scene?.Destroy();
 			Game.TypeLibrary = oldTypeLibrary;
 		}
+	}
+
+	[TestMethod]
+	public void MountPrefabBuildsOnlyRunEngineSystems()
+	{
+		WithTestSystems( scene =>
+		{
+			Assert.IsNotNull( scene.GetSystem<StageRecorderSystem>() );
+			var builder = new PrefabBuilder().WithName( "test/isolated_build.prefab" );
+			using ( builder.Scope() )
+			{
+				var root = new GameObject();
+				Assert.IsNull( root.Scene.GetSystem<StageRecorderSystem>() );
+				Assert.IsNotNull( root.Scene.GetSystem<SceneAnimationSystem>() );
+			}
+
+			var prefab = builder.Create();
+			Assert.IsNotNull( prefab );
+			PrefabBuilder.Destroy( prefab );
+		} );
 	}
 
 	[TestMethod]

@@ -34,10 +34,11 @@ internal static partial class Profiler
 	/// completed scopes and waits lasting at least <paramref name="minimumSpanMs"/> milliseconds.
 	/// Dispose on the main thread. Set the minimum to zero to include all positive durations.
 	/// Supply an elapsed clock when the event starts before the profiler can attach, as at process startup.
+	/// Recording follows analytics unless <paramref name="capture"/> says otherwise; submission always does.
 	/// </summary>
 	internal static Analytic StartAnalytic( string name, Func<int> elapsed = null, string origin = "scope",
-		int maxSpans = DefaultMaxSpans, int minimumSpanMs = DefaultMinimumSpanMs )
-		=> new( name, Api.Events.Enabled, elapsed, origin, maxSpans, minimumSpanMs );
+		int maxSpans = DefaultMaxSpans, int minimumSpanMs = DefaultMinimumSpanMs, bool? capture = null )
+		=> new( name, capture ?? Api.Events.Enabled, elapsed, origin, maxSpans, minimumSpanMs );
 
 	internal sealed class Analytic : IDisposable
 	{

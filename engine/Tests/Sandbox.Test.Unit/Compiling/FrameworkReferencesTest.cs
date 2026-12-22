@@ -31,6 +31,32 @@ public class FrameworkReferencesTest
 	}
 
 	/// <summary>
+	/// A platform image uses the same reference as ProjectBuild only when it matches the portable IL.
+	/// </summary>
+	[TestMethod]
+	public void ReadyToRunUsesMatchingIL()
+	{
+		var root = Directory.CreateTempSubdirectory();
+		try
+		{
+			var bin = Path.Combine( root.FullName, "bin" );
+			var il = Path.Combine( Directory.CreateDirectory( Path.Combine( bin, "managed" ) ).FullName, "Test.dll" );
+			var image = Path.Combine( Directory.CreateDirectory( Path.Combine( bin, "win64", "managed" ) ).FullName, "Test.dll" );
+			var assembly = typeof( FrameworkReferencesTest ).Assembly;
+			File.Copy( assembly.Location, image );
+			var id = assembly.ManifestModule.ModuleVersionId;
+			Assert.AreSame( FrameworkReferences.FromFile( image ), FrameworkReferences.FromAssembly( image, id ) );
+			File.Copy( assembly.Location, il );
+			Assert.AreSame( FrameworkReferences.FromFile( il ), FrameworkReferences.FromAssembly( image, id ) );
+			Assert.AreSame( FrameworkReferences.FromFile( image ), FrameworkReferences.FromAssembly( image, System.Guid.NewGuid() ) );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
+	}
+
+	/// <summary>
 	/// A file that changes on disk (a rebuild) is read again.
 	/// </summary>
 	[TestMethod]

@@ -10,7 +10,7 @@ namespace BorealisTests;
 [TestClass]
 public class CameraAttributesTests
 {
-	static readonly System.Type ParametersType = typeof( Borealis.Backend.ShaderDrawer ).Assembly.GetType( "Borealis.Backend.BackendParameters" );
+	static readonly System.Type ParametersType = typeof( Borealis.Backend.BackendDevice ).Assembly.GetType( "Borealis.Backend.BackendParameters" );
 
 	static object Get( Borealis.ShaderParameters parameters, string name ) => ParametersType.GetMethod( "Get" ).Invoke( parameters, [new StringToken( name )] );
 	static int? GetCombo( Borealis.ShaderParameters parameters, string name ) => (int?)ParametersType.GetMethod( "GetCombo" ).Invoke( parameters, [new StringToken( name )] );

@@ -279,7 +279,7 @@ public class PreviewSceneWidget : Widget
 	private bool TryGetPreviewBoneTransform( string name, out Transform transform )
 	{
 		if ( Renderer.IsValid() )
-			return Renderer.TryGetBoneTransform( name, out transform );
+			return Renderer.TryGetBoneTransform( (StringToken)name, out transform );
 
 		var bone = PreviewSkeleton?.Bones.FirstOrDefault( bone => bone.Name == name );
 		transform = bone is null ? Transform.Zero : GetSkeletonBoneTransform( bone.Index );

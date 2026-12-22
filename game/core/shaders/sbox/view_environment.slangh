@@ -5,7 +5,7 @@
 
 #define MAX_CASCADE_COUNT 4
 
-// The renderer copies five register-aligned blocks into binding b0. One binding limits the descriptors the AMD compiler
+// The renderer copies six register-aligned blocks into binding b0. One binding limits the descriptors the AMD compiler
 // keeps live at shader entry.
 // Block offsets and sizes in bytes (docs/reference/borealis-static-descriptor-sets.md, scenesystem/viewdescriptorset.h)
 //
@@ -15,7 +15,8 @@
 //   ClusteredLightingConstants  the cluster grid                    5136, 80 bytes
 //   FogConstants                camera fog                          5216, 304 bytes
 //
-// then the bindless indices of the view's lookup textures (SheetTexture, BlueNoise), at 5520.
+//    Lookup indices              SheetTexture and BlueNoise          5520, 16 bytes
+//   DistantShadowCB             static shadow clipmaps              5536, 96 bytes
 cbuffer ViewEnvironment EXTERNAL_DESC_SET( b, g_viewSet, 0 )
 {
 	//
@@ -132,6 +133,15 @@ cbuffer ViewEnvironment EXTERNAL_DESC_SET( b, g_viewSet, 0 )
 	// The lookup textures' bindless indices (2D, linear): x SheetTexture, y BlueNoise
 	//
 	uint4 g_vViewLookupIndices;
+
+	// DistantShadowCB. Light-space axes of the two wrapped static shadow maps.
+	// w holds world units per texel, squared radius and bindless texture index respectively.
+	float4 g_DistantRight0;
+	float4 g_DistantDown0;
+	float4 g_DistantDepth0;
+	float4 g_DistantRight1;
+	float4 g_DistantDown1;
+	float4 g_DistantDepth1;
 };
 
 // The sun lights the view: bit 0 of its flags, which native's bool fills alone

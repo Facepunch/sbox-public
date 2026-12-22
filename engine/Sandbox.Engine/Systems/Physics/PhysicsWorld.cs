@@ -48,13 +48,19 @@ public sealed partial class PhysicsWorld : IValid
 
 	public bool IsValid => _world.IsValid();
 
+	PhysicsWorldInternal Owned( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		_world.AssertThread( member );
+		return _world;
+	}
+
 	/// <summary>
 	/// Create a new physics body in this world.
 	/// </summary>
-	public PhysicsBody CreateBody() => _world.CreateBody();
+	public PhysicsBody CreateBody() => Owned().CreateBody();
 
-	internal PhysicsBodyInternal CreateBodyInternal() => _world.CreateBodyInternal();
-	internal PhysicsBody CreateBody( in PhysicsBodySettings settings ) => _world.CreateBodyInternal( settings ).Owner;
+	internal PhysicsBodyInternal CreateBodyInternal() => Owned().CreateBodyInternal();
+	internal PhysicsBody CreateBody( in PhysicsBodySettings settings ) => Owned().CreateBodyInternal( settings ).Owner;
 
 	/// <summary>
 	/// The world's static reference body, used as a default anchor for joints.
@@ -95,22 +101,22 @@ public sealed partial class PhysicsWorld : IValid
 	/// <summary>
 	/// Delete this world and all objects inside. Will throw an exception if you try to delete a world that you didn't manually create.
 	/// </summary>
-	public void Delete() => _world.Delete();
+	public void Delete() => Owned().Delete();
 
 	/// <summary>
 	/// Step simulation of this physics world. You can only do this on physics worlds that you manually create.
 	/// </summary>
-	public void Step( float delta ) => _world.Step( delta );
+	public void Step( float delta ) => Owned().Step( delta );
 
 	/// <summary>
 	/// Step simulation of this physics world. You can only do this on physics worlds that you manually create.
 	/// </summary>
-	public void Step( float delta, int subSteps ) => _world.Step( delta, subSteps );
+	public void Step( float delta, int subSteps ) => Owned().Step( delta, subSteps );
 
 	/// <summary>
 	/// Step simulation of this physics world. You can only do this on physics worlds that you manually create.
 	/// </summary>
-	public void Step( double worldTime, float delta, int subSteps ) => _world.Step( worldTime, delta, subSteps );
+	public void Step( double worldTime, float delta, int subSteps ) => Owned().Step( worldTime, delta, subSteps );
 
 	/// <summary>
 	/// Access the world's current gravity.
@@ -224,12 +230,12 @@ public sealed partial class PhysicsWorld : IValid
 	/// <summary>
 	/// Temp function for creating model physics until entity system handles it
 	/// </summary>
-	public PhysicsGroup SetupPhysicsFromModel( Model model, PhysicsMotionType motionType ) => _world.SetupPhysicsFromModel( model, motionType );
+	public PhysicsGroup SetupPhysicsFromModel( Model model, PhysicsMotionType motionType ) => Owned().SetupPhysicsFromModel( model, motionType );
 
 	/// <summary>
 	/// Temp function for creating model physics until entity system handles it
 	/// </summary>
-	public PhysicsGroup SetupPhysicsFromModel( Model model, Transform transform, PhysicsMotionType motionType ) => _world.SetupPhysicsFromModel( model, transform, motionType );
+	public PhysicsGroup SetupPhysicsFromModel( Model model, Transform transform, PhysicsMotionType motionType ) => Owned().SetupPhysicsFromModel( model, transform, motionType );
 
 	/// <summary>
 	/// A SceneWorld where debug SceneObjects exist.
@@ -252,15 +258,15 @@ public sealed partial class PhysicsWorld : IValid
 	internal void UnregisterBody( PhysicsBody body ) => _world.UnregisterBody( body._body );
 	internal void OnBodyDestroyed( PhysicsBody body ) => _world.OnBodyDestroyed( body._body );
 
-	internal Physics.FixedJoint CreateWeldJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateWeldJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.SpringJoint CreateSpringJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateSpringJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.HingeJoint CreateRevoluteJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateRevoluteJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.SliderJoint CreatePrismaticJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreatePrismaticJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.BallSocketJoint CreateSphericalJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateSphericalJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.ControlJoint CreateMotorJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateMotorJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.WheelJoint CreateWheelJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateWheelJoint( body1, body2, localFrame1, localFrame2 );
-	internal Physics.UprightJoint CreateParallelJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => _world.CreateParallelJoint( body1, body2, localFrame1, localFrame2 );
-	internal PhysicsJoint CreateFilterJoint( PhysicsBody body1, PhysicsBody body2 ) => _world.CreateFilterJoint( body1, body2 );
+	internal Physics.FixedJoint CreateWeldJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateWeldJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.SpringJoint CreateSpringJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateSpringJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.HingeJoint CreateRevoluteJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateRevoluteJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.SliderJoint CreatePrismaticJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreatePrismaticJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.BallSocketJoint CreateSphericalJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateSphericalJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.ControlJoint CreateMotorJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateMotorJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.WheelJoint CreateWheelJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateWheelJoint( body1, body2, localFrame1, localFrame2 );
+	internal Physics.UprightJoint CreateParallelJoint( PhysicsBody body1, PhysicsBody body2, Transform localFrame1, Transform localFrame2 ) => Owned().CreateParallelJoint( body1, body2, localFrame1, localFrame2 );
+	internal PhysicsJoint CreateFilterJoint( PhysicsBody body1, PhysicsBody body2 ) => Owned().CreateFilterJoint( body1, body2 );
 }
 
 [Expose]

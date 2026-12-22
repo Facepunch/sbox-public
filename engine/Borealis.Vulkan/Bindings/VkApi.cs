@@ -242,6 +242,7 @@ internal sealed unsafe class VkDeviceApi
 	public readonly delegate* unmanaged< nint, uint, VkSubmitInfo2*, ulong, VkResult > vkQueueSubmit2;
 	public readonly delegate* unmanaged< nint, VkResult > vkQueueWaitIdle;
 
+	public readonly delegate* unmanaged< nint, ulong, float, void > vkSetDeviceMemoryPriorityEXT;
 	public readonly delegate* unmanaged< nint, VkMemoryAllocateInfo*, void*, ulong*, VkResult > vkAllocateMemory;
 	public readonly delegate* unmanaged< nint, ulong, void*, void > vkFreeMemory;
 	public readonly delegate* unmanaged< nint, ulong, ulong, ulong, uint, void**, VkResult > vkMapMemory;
@@ -405,6 +406,7 @@ internal sealed unsafe class VkDeviceApi
 		vkQueueSubmit2 = (delegate* unmanaged< nint, uint, VkSubmitInfo2*, ulong, VkResult >)Need( "vkQueueSubmit2" );
 		vkQueueWaitIdle = (delegate* unmanaged< nint, VkResult >)Need( "vkQueueWaitIdle" );
 
+		vkSetDeviceMemoryPriorityEXT = (delegate* unmanaged< nint, ulong, float, void >)Get( "vkSetDeviceMemoryPriorityEXT" );
 		vkAllocateMemory = (delegate* unmanaged< nint, VkMemoryAllocateInfo*, void*, ulong*, VkResult >)Need( "vkAllocateMemory" );
 		vkFreeMemory = (delegate* unmanaged< nint, ulong, void*, void >)Need( "vkFreeMemory" );
 		vkMapMemory = (delegate* unmanaged< nint, ulong, ulong, ulong, uint, void**, VkResult >)Need( "vkMapMemory" );

@@ -1,3 +1,4 @@
+using Sandbox.Hashing;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
@@ -8,6 +9,8 @@ namespace Sandbox;
 
 public partial class PolygonMesh
 {
+	MeshBlob _mountedBlob;
+
 	public static object JsonRead( ref Utf8JsonReader reader, Type typeToConvert )
 	{
 		if ( reader.TokenType != JsonTokenType.StartObject )
@@ -158,28 +161,27 @@ public partial class PolygonMesh
 		if ( value is not PolygonMesh mesh )
 			throw new NotImplementedException();
 
-		mesh.CleanupUnusedMaterials();
-
 		writer.WriteStartObject();
 
 		// Position, Rotation, TextureUAxis, TextureVAxis, TextureScale, TextureOffset are not
 		// serialized because they are world-space dependent and derived at runtime.
 		// MeshComponent sets Mesh.Transform = WorldTransform on enable/transform change, which
 		// triggers ComputeFaceTextureParametersFromCoordinates() to recompute them from TextureCoord.
-		var data = MeshBlob.FromMesh( mesh ).ToBytes();
 		writer.WritePropertyName( "Data" );
 
+		var blob = mesh._mountedBlob ?? MeshBlob.FromMesh( mesh );
 		if ( BlobDataSerializer.IsActive )
-			Json.Serialize( writer, MeshBlob.Deferred( data ) );
+			Json.Serialize( writer, blob );
 		else
-			writer.WriteBase64StringValue( data );
+			writer.WriteBase64StringValue( blob.ToBytes() );
 
 		if ( mesh._materialsById.Count > 0 )
 		{
 			writer.WritePropertyName( "Materials" );
-			JsonSerializer.Serialize( writer, Enumerable.Range( 0, mesh._materialsById.Count )
-				.Select( x => mesh._materialsById[x] )
-				.Select( x => x.Name ) );
+			writer.WriteStartArray();
+			for ( int i = 0; i < mesh._materialsById.Count; i++ )
+				writer.WriteStringValue( mesh._materialsById[i].Name );
+			writer.WriteEndArray();
 		}
 
 		writer.WriteEndObject();
@@ -226,25 +228,40 @@ public partial class PolygonMesh
 		// The array properties below are only filled by reading.
 		PolygonMesh _source;
 
-		public static MeshBlob FromMesh( PolygonMesh mesh ) => new()
-		{
-			_source = mesh,
-			CollisionTolerance = mesh.CollisionTolerance,
-			TriangulationTransform = mesh.TriangulationTransform,
-		};
+		public static MeshBlob FromMesh( PolygonMesh mesh ) => new() { _source = mesh };
 
-		/// <summary>
-		/// A blob holding <paramref name="data"/> (from <see cref="ToBytes"/>): saved as is, deserialized only if read.
-		/// </summary>
-		public static MeshBlob Deferred( byte[] data )
+		internal override bool ReferenceOnly => true;
+		private protected override bool HashesContent => true;
+
+		// IsDirty is cleared by rendering and some edits only touch individual streams.
+		// Cover every stream written by Serialize, including the optional sections.
+		private protected override ulong HashContent()
 		{
-			var blob = new MeshBlob();
-			blob.TryDeferLoad( data );
-			return blob;
+			static ulong Add<T>( ulong hash, ReadOnlySpan<T> data ) where T : unmanaged =>
+				XxHash3.HashToUInt64( MemoryMarshal.AsBytes( data ), (long)hash );
+
+			var mesh = _source;
+			var hash = mesh.Topology.HashTopology();
+			hash = Add<float>( hash, [mesh.CollisionTolerance] );
+			if ( mesh.TriangulationTransform is { } t )
+			{
+				hash = Add<Vector3>( hash, [t.Position, t.Scale] );
+				hash = Add<Rotation>( hash, [t.Rotation] );
+			}
+			hash = Add<Vector3>( hash, mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan() );
+			hash = Add<Color32>( hash, mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan() );
+			hash = Add( hash, mesh.Positions.AsSpan() );
+			hash = Add( hash, mesh.Blends.AsSpan() );
+			hash = Add( hash, mesh.Colors.AsSpan() );
+			hash = Add( hash, mesh.TextureCoord.AsSpan() );
+			hash = Add( hash, mesh.MaterialIndex.AsSpan() );
+			return Add( hash, mesh.EdgeFlags.AsSpan() );
 		}
 
 		public void ApplyTo( PolygonMesh mesh )
 		{
+			// Earlier VMAP imports can supply these settings outside Data, in either order.
+			bool hasOverrides = mesh.CollisionTolerance != 0 || mesh.TriangulationTransform.HasValue;
 			EnsureLoaded();
 
 			using ( var ms = new MemoryStream( Topology ) )
@@ -263,24 +280,34 @@ public partial class PolygonMesh
 			mesh.TextureCoord.CopyFrom( TextureCoord );
 			mesh.MaterialIndex.CopyFrom( MaterialIndex );
 			mesh.EdgeFlags.CopyFrom( EdgeFlags );
+
+			// Bind a fresh writer to the live mesh. The loaded arrays stay on the reader.
+			if ( !hasOverrides && StoredId is { } id )
+			{
+				mesh._mountedBlob = FromMesh( mesh );
+				mesh._mountedBlob.Keep( id, null );
+			}
 		}
 
 		public override void Serialize( ref Writer writer )
 		{
 			ref var stream = ref writer.Stream;
 			var mesh = _source ?? throw new InvalidOperationException( "Mesh blobs are only written from a mesh" );
-			var cornerNormals = mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan();
-			var secondaryBlends = mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan();
+			mesh.CleanupUnusedMaterials();
+			// Undo and tool copies must keep the original indices held by selections.
+			var (vertices, edges, faces) = mesh.Topology.GetSlots( BlobDataSerializer.IsPersistent );
+			var cornerNormals = edges.Count == 0 || mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan();
+			var secondaryBlends = edges.Count == 0 || mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan();
 
 			stream.Write( SectionCount + (secondaryBlends.Length > 0 ? 1 : 0) + (cornerNormals.Length > 0 ? 1 : 0)
-				+ (CollisionTolerance > 0 ? 1 : 0) + (TriangulationTransform.HasValue ? 1 : 0) );
-			if ( CollisionTolerance > 0 )
+				+ (mesh.CollisionTolerance > 0 ? 1 : 0) + (mesh.TriangulationTransform.HasValue ? 1 : 0) );
+			if ( mesh.CollisionTolerance > 0 )
 			{
 				stream.Write( "collisiontolerance" );
 				stream.Write( sizeof( float ) );
-				stream.Write( CollisionTolerance );
+				stream.Write( mesh.CollisionTolerance );
 			}
-			if ( TriangulationTransform is { } t )
+			if ( mesh.TriangulationTransform is { } t )
 			{
 				stream.Write( "triangulationtransform" );
 				stream.Write( 10 * sizeof( float ) );
@@ -288,19 +315,18 @@ public partial class PolygonMesh
 				stream.Write( t.Rotation );
 				stream.Write( t.Scale );
 			}
-			if ( cornerNormals.Length > 0 ) WriteSection( ref stream, "cornernormals", cornerNormals );
-			if ( secondaryBlends.Length > 0 ) WriteSection( ref stream, "secondaryblends", secondaryBlends );
+			if ( cornerNormals.Length > 0 ) WriteSection( ref stream, "cornernormals", cornerNormals, edges );
+			if ( secondaryBlends.Length > 0 ) WriteSection( ref stream, "secondaryblends", secondaryBlends, edges );
 
 			stream.Write( SectionTopology );
-			stream.Write( mesh.Topology.SerializedSize );
-			mesh.Topology.Serialize( ref stream );
+			mesh.Topology.Serialize( ref stream, vertices, edges, faces );
 
-			WriteSection( ref stream, SectionPositions, mesh.Positions.AsSpan() );
-			WriteSection( ref stream, SectionBlends, mesh.Blends.AsSpan() );
-			WriteSection( ref stream, SectionColors, mesh.Colors.AsSpan() );
-			WriteSection( ref stream, SectionTextureCoord, mesh.TextureCoord.AsSpan() );
-			WriteSection( ref stream, SectionMaterialIndex, mesh.MaterialIndex.AsSpan() );
-			WriteSection( ref stream, SectionEdgeFlags, mesh.EdgeFlags.AsSpan() );
+			WriteSection( ref stream, SectionPositions, mesh.Positions.AsSpan(), vertices );
+			WriteSection( ref stream, SectionBlends, mesh.Blends.AsSpan(), edges );
+			WriteSection( ref stream, SectionColors, mesh.Colors.AsSpan(), edges );
+			WriteSection( ref stream, SectionTextureCoord, mesh.TextureCoord.AsSpan(), edges );
+			WriteSection( ref stream, SectionMaterialIndex, mesh.MaterialIndex.AsSpan(), faces );
+			WriteSection( ref stream, SectionEdgeFlags, mesh.EdgeFlags.AsSpan(), edges );
 		}
 
 		public override void Deserialize( ref Reader reader )
@@ -336,10 +362,18 @@ public partial class PolygonMesh
 			}
 		}
 
-		static void WriteSection<T>( ref ByteStream stream, string name, ReadOnlySpan<T> data ) where T : unmanaged
+		static void WriteSection<T>( ref ByteStream stream, string name, ReadOnlySpan<T> data, HalfEdgeMesh.Mesh.Slots slots ) where T : unmanaged
 		{
 			stream.Write( name );
-			stream.WriteArray( MemoryMarshal.AsBytes( data ) );
+			stream.Write( slots.Count * Unsafe.SizeOf<T>() );
+			if ( slots.Map is null )
+			{
+				stream.Write( data );
+				return;
+			}
+
+			for ( int i = 0; i < data.Length; i++ )
+				if ( slots.Map[i] >= 0 ) stream.Write( data[i] );
 		}
 
 		static byte[] ReadBytes( ref ByteStream stream, int byteLength )

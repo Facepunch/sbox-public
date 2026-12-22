@@ -151,6 +151,10 @@ public class SceneLoadOptions
 			return false;
 		}
 
+		// A mount still loading at startup can't say what it has yet
+		if ( Mounting.MountUtility.TryParse( _target, out _ ) )
+			await Mounting.Directory.WaitForSourcesAsync();
+
 		if ( !PathExists( _target ) )
 		{
 			Log.Warning( $"Couldn't find {_target}" );
@@ -166,9 +170,16 @@ public class SceneLoadOptions
 		if ( path.EndsWith( ".vpk" ) )
 			return FileSystem.Mounted?.FileExists( path ) ?? false;
 
-		// A mount's scenes can't be looked up until it's mounted - if it's installed, loading mounts it
-		if ( Mounting.MountUtility.TryParse( path, out var mountIdent ) && Mounting.Directory.Get( mountIdent ) is { IsMounted: false } mount )
-			return mount.IsInstalled;
+		if ( Mounting.MountUtility.TryParse( path, out var mountIdent ) )
+		{
+			// Still loading at startup: ExistsAsync and loading wait for it, so don't wait or turn it down here
+			if ( Mounting.Directory.Get( mountIdent ) is null && !Mounting.Directory.SourcesReady )
+				return true;
+
+			// A mount's scenes can't be looked up until it's mounted - if it's installed, loading mounts it
+			if ( Mounting.Directory.Get( mountIdent ) is { IsMounted: false } mount )
+				return mount.IsInstalled;
+		}
 
 		return Mounting.Directory.ResourceExists( path ) || ResourceLibrary.TryGet<SceneFile>( path, out _ );
 	}

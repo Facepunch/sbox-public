@@ -281,16 +281,6 @@ public class CloudAsset
 
 			// Include current project
 			validAssetPaths.Add( projectPath );
-
-			// Include all libraries used by the current project
-			foreach ( var library in LibrarySystem.All )
-			{
-				var libraryAssetsPath = library.Project.GetAssetsPath()?.Replace( '\\', '/' );
-				if ( !string.IsNullOrEmpty( libraryAssetsPath ) )
-				{
-					validAssetPaths.Add( libraryAssetsPath );
-				}
-			}
 		}
 
 		// Most resources don't change between sessions, so this only has to stat them, see GetCachedReferences

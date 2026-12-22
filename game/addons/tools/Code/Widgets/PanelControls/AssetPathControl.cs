@@ -18,10 +18,11 @@ public class AssetPathControl : BaseControl
 			align-items: center;
 			flex-grow: 1;
 			min-width: 0px;
-			gap: 8px;
-			height: 32px;
-			flex-shrink: 0;
-			padding: 0px 8px;
+			gap: 6px;
+			height: 24px;
+			flex-shrink: 1;
+			padding: 0px 8px 0px 4px;
+			overflow: hidden;
 			border-radius: 8px;
 			background-color: #000a;
 			cursor: pointer;
@@ -32,9 +33,9 @@ public class AssetPathControl : BaseControl
 		}
 
 		AssetPathControl > .icon { flex-shrink: 0; font-size: 16px; color: #8a8f98; }
-		AssetPathControl > .thumb { flex-shrink: 0; width: 24px; height: 24px; border-radius: 3px; background-size: cover; background-position: center; background-color: #ffffff0d; }
-		AssetPathControl > .name { flex-shrink: 0; font-weight: 600; white-space: nowrap; }
-		AssetPathControl > .path { flex-shrink: 1; min-width: 0px; opacity: 0.5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		AssetPathControl > .thumb { flex-shrink: 0; width: 18px; height: 18px; border-radius: 3px; background-size: cover; background-position: center; background-color: #ffffff0d; }
+		AssetPathControl > .name { flex-shrink: 1; min-width: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		AssetPathControl > .path { flex-shrink: 100; min-width: 0px; opacity: 0.5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 		AssetPathControl > .placeholder { flex-shrink: 1; min-width: 0px; opacity: 0.3; font-style: italic; white-space: nowrap; }
 		AssetPathControl.missing > .icon { color: #ff7b7b; }
 		""";
@@ -76,7 +77,12 @@ public class AssetPathControl : BaseControl
 
 		DeleteChildren( true );
 
-		var asset = CurrentAsset;
+		BuildContent( resource, CurrentAsset );
+	}
+
+	/// <summary>Display the selected path. Specialized controls may also accept resources outside the asset database.</summary>
+	protected virtual void BuildContent( string resource, Asset asset )
+	{
 		var typeName = _assetType?.FriendlyName ?? "Asset";
 
 		var missing = asset is null && !string.IsNullOrWhiteSpace( resource );
@@ -84,7 +90,12 @@ public class AssetPathControl : BaseControl
 
 		if ( asset is not null && !asset.IsDeleted )
 		{
-			Add.Panel( "thumb" ).Style.BackgroundImage = Texture.Load( $"thumb:{asset.RelativePath}" );
+			// Source files such as an .fbx have no compiled form to render a thumbnail from
+			if ( asset.CanRecompile )
+				Add.Panel( "thumb" ).Style.BackgroundImage = Texture.Load( $"thumb:{asset.RelativePath}" );
+			else
+				Add.Icon( IconFor( asset.AssetType ), "icon" );
+
 			Add.Label( asset.Name, "name" );
 			Add.Label( asset.RelativePath, "path" );
 		}

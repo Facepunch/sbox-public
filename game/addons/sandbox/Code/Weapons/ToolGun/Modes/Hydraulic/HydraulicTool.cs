@@ -153,6 +153,7 @@ public sealed class HydraulicTool : BaseLengthConstraintTool
 		sliderB.AddComponent<ConstraintCleanup>().Attachment = sliderA;
 
 		// TODO: my lord
+		SetOwner( goB, goA, ballTarget, ballAnchor, sliderB, sliderA );
 		goB.NetworkSpawn( true, null );
 		goA.NetworkSpawn( true, null );
 		ballTarget.NetworkSpawn( true, null );

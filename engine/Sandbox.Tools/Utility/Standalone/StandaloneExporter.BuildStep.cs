@@ -14,7 +14,8 @@ public partial class StandaloneExporter
 		CopyProjectAssets,
 		CopyCode,
 		CopyMisc,
-		FinalizeExecutable
+		FinalizeExecutable,
+		CopyRuntime
 	}
 }
 
@@ -29,6 +30,7 @@ public static class BuildStepExtensions
 		BuildStep.CopyCloudAssets => "Copying project cloud assets",
 		BuildStep.CopyProjectAssets => "Copying project local assets",
 		BuildStep.FinalizeExecutable => "Finalizing standalone executable",
+		BuildStep.CopyRuntime => "Copying the .NET runtime",
 		_ => "Copying miscallaneous files",
 	};
 }

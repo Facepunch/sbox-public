@@ -518,8 +518,8 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 		}
 
 		Particles.Clear();
-
 		DelayedParticles.Clear();
+		_delayedSpaces?.Clear();
 		_boneTargets?.Clear();
 
 		if ( _spawnedGameObjects is not null )
@@ -569,7 +569,7 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 
 		var damping = Damping.Evaluate( p, 8234 );
 		var forceScale = ForceScale.Evaluate( p, 7723 );
-		var localSpace = LocalSpace.Evaluate( p, 254 ).Clamp( 0, 1 );
+		var localSpace = LocalSpace.Evaluate( p, 254, LocalSpaceRandomLine ).Clamp( 0, 1 );
 
 		var appliedBoneSpace = false;
 
@@ -898,18 +898,48 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 
 	void RunDelayedParticles()
 	{
+		if ( DelayedParticles.Count == 0 )
+		{
+			_delayedSpaces?.Clear();
+			return;
+		}
+
+		var effectTx = WorldTransform;
+
 		for ( int i = DelayedParticles.Count - 1; i >= 0; i-- )
 		{
-			if ( DelayedParticles[i].BornTime > Time.Now ) continue;
-
 			var p = DelayedParticles[i];
+
+			FollowWhileDelayed( p, effectTx );
+
+			if ( p.BornTime > Time.Now ) continue;
 
 			Particles.Add( p );
 			DelayedParticles.RemoveAt( i );
+			_delayedSpaces?.Remove( p );
 
 			SceneMetrics.ParticlesCreated++;
 			NotifyParticleCreated( p );
 		}
+
+		PruneDelayedSpaces();
+	}
+
+	void PruneDelayedSpaces()
+	{
+		if ( _delayedSpaces is not { } spaces || spaces.Count <= DelayedParticles.Count ) return;
+
+		var pending = _pendingScratch ??= new( ReferenceEqualityComparer.Instance );
+		foreach ( var p in DelayedParticles )
+			pending.Add( p );
+
+		foreach ( var p in spaces.Keys )
+		{
+			if ( !pending.Contains( p ) )
+				spaces.Remove( p );
+		}
+
+		pending.Clear();
 	}
 
 	readonly record struct ParticleCollisionPrefab( GameObject prefabSource, Vector3 position, Rotation rotation );
@@ -992,6 +1022,59 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 	}
 
 	/// <summary>
+	/// Random token for <see cref="LocalSpace"/>, shared by active and delayed particles.
+	/// </summary>
+	const int LocalSpaceRandomLine = 572;
+
+	Dictionary<Particle, DelayedSpace> _delayedSpaces;
+	HashSet<Particle> _pendingScratch;
+
+	struct DelayedSpace
+	{
+		public Transform Effect;
+		public Transform Bone;
+		public bool InBone;
+	}
+
+	/// <summary>
+	/// Move a delayed particle with its bone, or its effect if the bone can't be read.
+	/// </summary>
+	void FollowWhileDelayed( Particle p, in Transform effectTx )
+	{
+		var spaces = _delayedSpaces ??= new( ReferenceEqualityComparer.Instance );
+		ref var space = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault( spaces, p, out bool tracked );
+		if ( !tracked ) space.Effect = effectTx;
+
+		Transform boneTx = default;
+		var boneReadable = p.AttachTarget.IsValid() && p.AttachBoneIndex >= 0
+			&& p.AttachTarget.TryGetSnapshotBone( p.AttachBoneIndex, out _, out boneTx );
+
+		if ( boneReadable && space.InBone )
+		{
+			FollowDelayedSpace( p, ref space.Bone, boneTx );
+			space.Effect = effectTx;
+		}
+		else
+		{
+			FollowDelayedSpace( p, ref space.Effect, effectTx );
+			if ( boneReadable ) space.Bone = boneTx;
+		}
+
+		space.InBone = boneReadable;
+	}
+
+	void FollowDelayedSpace( Particle p, ref Transform lastTx, in Transform worldTx )
+	{
+		if ( lastTx == worldTx ) return;
+
+		var localSpace = LocalSpace.Evaluate( p, 254, LocalSpaceRandomLine ).Clamp( 0, 1 );
+		if ( !localSpace.AlmostEqual( 0.0f ) )
+			ApplyLocalSpaceMovement( ref p, localSpace, lastTx, worldTx );
+
+		lastTx = worldTx;
+	}
+
+	/// <summary>
 	/// Transport a particle from <paramref name="lastTx"/> into <paramref name="worldTx"/> (a frame's old to
 	/// new transform) and lerp toward it by <paramref name="localSpace"/>, so it follows that frame's movement.
 	/// </summary>
@@ -1042,6 +1125,7 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 		// Read the bone's transform straight off the renderer's snapshot - no per-frame target resolution.
 		// Falls back to the emitter transform when there's no bone target.
 		var spaceTx = WorldTransform;
+		var inBone = false;
 		if ( boneIndex >= 0 && attachTarget.IsValid() )
 		{
 			p.AttachTarget = attachTarget;
@@ -1050,7 +1134,10 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 			// Prime now (main thread) so the read below and this frame's update see a valid snapshot.
 			attachTarget.EnsureBoneSnapshot();
 			if ( attachTarget.TryGetSnapshotBone( boneIndex, out _, out var boneTx ) )
+			{
 				spaceTx = boneTx;
+				inBone = true;
+			}
 		}
 
 		var initialVelocity = InitialVelocity.Evaluate( delta, ParticleRandom.Shared.Float(), ParticleRandom.Shared.Float(), ParticleRandom.Shared.Float() );
@@ -1090,6 +1177,13 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 
 		if ( delay > 0 )
 		{
+			p.LifeDelta = 0;
+			(_delayedSpaces ??= new( ReferenceEqualityComparer.Instance ))[p] = new DelayedSpace
+			{
+				Effect = WorldTransform,
+				Bone = spaceTx,
+				InBone = inBone
+			};
 			DelayedParticles.Add( p );
 		}
 		else

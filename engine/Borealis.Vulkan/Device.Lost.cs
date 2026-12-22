@@ -31,11 +31,11 @@ public sealed partial class Device
 	internal bool IsHung => IsLost && !driverLost;
 
 	/// <summary>Record driver-confirmed loss and return true for VK_ERROR_DEVICE_LOST.</summary>
-	internal bool DriverSaysLost( VkResult result, string call )
+	internal bool DriverSaysLost( VkResult result, string call, QueueType? queue = null )
 	{
 		if ( result != VkResult.ErrorDeviceLost ) return false;
 		lostReturned = true;
-		MarkLost( $"{call} returned VK_ERROR_DEVICE_LOST", byDriver: true, call: call );
+		MarkLost( $"{call} returned VK_ERROR_DEVICE_LOST", byDriver: true, call: call, queue: queue );
 		return true;
 	}
 
@@ -91,7 +91,7 @@ public sealed partial class Device
 	const double SlowWaitSeconds = 5;
 
 	/// <summary>Capture the first loss, including the failing call and queue, and notify the message callback.</summary>
-	internal void MarkLost( string reason, bool byDriver = false, string call = null, string result = null, QueueType queue = QueueType.Graphics )
+	internal void MarkLost( string reason, bool byDriver = false, string call = null, string result = null, QueueType? queue = null )
 	{
 		if ( byDriver ) driverLost = true;
 		if ( Interlocked.Exchange( ref lost, 1 ) != 0 ) return;
@@ -127,9 +127,9 @@ public sealed partial class Device
 	internal void Warn( string id, string text ) => message?.Invoke( new DeviceMessage( MessageSeverity.Warning, id, text ) );
 
 	/// <summary>Throw for a failed Vulkan call, taking the device as lost first when that's why it failed.</summary>
-	internal void Check( VkResult result, string call )
+	internal void Check( VkResult result, string call, QueueType? queue = null )
 	{
-		DriverSaysLost( result, call );
+		DriverSaysLost( result, call, queue );
 		result.Check( call );
 	}
 
@@ -164,7 +164,7 @@ public sealed partial class Device
 			}
 			if ( result != VkResult.Timeout )
 			{
-				Check( result, "vkWaitSemaphores" );
+				Check( result, "vkWaitSemaphores", queue.Type );
 				return;
 			}
 
@@ -199,7 +199,7 @@ public sealed partial class Device
 			var info = new VkSemaphoreWaitInfo { sType = VkStructureType.SemaphoreWaitInfo, semaphoreCount = 1, pSemaphores = &semaphore, pValues = &value };
 			var left = Math.Max( 0, deadline - Stopwatch.GetTimestamp() ) * 1_000_000_000.0 / Stopwatch.Frequency;
 			var result = Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)left );
-			if ( DriverSaysLost( result, "vkWaitSemaphores" ) ) return true;
+			if ( DriverSaysLost( result, "vkWaitSemaphores", queue.Type ) ) return true;
 			if ( result != VkResult.Success ) return false;
 		}
 

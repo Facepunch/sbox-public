@@ -12,6 +12,7 @@ public class TextureReadTests
 	[DataRow( 2048, 256, 3 )]
 	[DataRow( 2048, 128, 4 )]
 	[DataRow( 1000, 125, 3 )]
+	[DataRow( 1003, 125, 3 )]
 	[DataRow( 64, 128, 0 )]
 	public void AStreamedImageIsMipsShort( int texture, int image, int shortBy )
 	{

@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Φακός και κίνηση",
     "effects.group.detail_texture": "Λεπτομέρεια και υφή",
     "effects.group.art_styles": "Καλλιτεχνικά στιλ",
-    "effects.group.effects": "Εφέ",
-    "freecam.title": "Ελεύθερη κάμερα",
-    "freecam.timescale": "Κλίμακα χρόνου",
-    "freecam.smoothing": "Εξομάλυνση κάμερας",
-    "freecam.depth_of_field": "Βάθος πεδίου",
-    "freecam.blur": "Ποσότητα θόλωσης",
-    "freecam.focal_distance": "Απόσταση εστίασης",
-    "freecam.focal_range": "Εύρος εστίασης"
+    "effects.group.effects": "Εφέ"
 }

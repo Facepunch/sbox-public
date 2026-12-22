@@ -56,7 +56,7 @@ public partial class ScriptLoadingTests
 		var actual = scripting.LoadNetworkFiles( prepared );
 		Assert.IsFalse( actual.Success );
 		Assert.IsFalse( actual.Published );
-		var error = actual.Diagnostics.First( diagnostic => diagnostic.Code == "SCR_CODEGEN" );
+		var error = actual.Diagnostics.First( diagnostic => diagnostic.Code == "CS1001" );
 		Assert.AreEqual( "authored-join-script.csx", error.FilePath );
 		Assert.AreEqual( 31, error.Line );
 		Assert.IsNull( Game.TypeLibrary.GetType( "StalePreparedStartup" ) );

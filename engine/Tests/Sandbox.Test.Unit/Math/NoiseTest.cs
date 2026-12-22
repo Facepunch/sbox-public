@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Sandbox.Utility;
 
 namespace MathTests;
@@ -9,26 +8,22 @@ public class NoiseTest
 {
 	static void TestNoiseFunction( Func<Vector3, float> fn )
 	{
-		List<float> values = new List<float>();
+		var random = new Random( 1234 );
+		var min = float.PositiveInfinity;
+		var max = float.NegativeInfinity;
 
-		for ( int i = 0; i < 10_000; i++ )
+		for ( int i = 0; i < 128; i++ )
 		{
-			var v = SandboxSystem.Random.VectorInCube() * 200.0f;
+			var v = new Vector3( random.NextSingle(), random.NextSingle(), random.NextSingle() ) * 400 - 200;
 			var val = fn( v );
 
-			values.Add( val );
+			Assert.IsTrue( float.IsFinite( val ) && val >= 0 && val <= 1, $"Noise at {v}: {val}" );
+			Assert.AreEqual( val, fn( v ), "Noise must be deterministic at the same point" );
+			min = Math.Min( min, val );
+			max = Math.Max( max, val );
 		}
 
-		var avg = values.Average();
-		var min = values.Min();
-		var max = values.Max();
-
-		Console.WriteLine( $"min: {min:0.00}" );
-		Console.WriteLine( $"max: {max:0.00}" );
-		Console.WriteLine( $"avg: {avg:0.00}" );
-
-		Assert.IsTrue( min >= 0.0f, $"{min} >= 0" );
-		Assert.IsTrue( max <= 1.0f, $"{max} <= 1" );
+		Assert.IsTrue( max - min > 0.1f, "A constant in-range result is not noise" );
 	}
 
 	[TestMethod]

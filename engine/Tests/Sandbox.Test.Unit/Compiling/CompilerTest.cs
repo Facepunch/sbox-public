@@ -72,8 +72,8 @@ public partial class CompilerTest
 		var root = Directory.CreateTempSubdirectory();
 		try
 		{
-			AssemblyDiskCache.Write( root.FullName, key, cachedBytes );
-			local.DiskCache = new AssemblyDiskCache( root.FullName, null );
+			local.PrecompiledAssemblyPath = Path.Combine( root.FullName, "package.test.dll" );
+			new CompilerOutput( source ) { CacheKey = key, AssemblyData = cachedBytes }.WritePrecompiled( root.FullName );
 			Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
 			CollectionAssert.AreEqual( cachedBytes, local.Output.AssemblyData );
 			Assert.AreEqual( cachedVersion, local.Output.Version );

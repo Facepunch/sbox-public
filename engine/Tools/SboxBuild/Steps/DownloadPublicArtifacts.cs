@@ -14,7 +14,7 @@ namespace Facepunch.Steps;
 /// <summary>
 /// Downloads public artifacts that match the current repository commit.
 /// </summary>
-/// <param name="nativeBinariesOnly">Restore only native binaries under game/bin.</param>
+/// <param name="nativeBinariesOnly">Restore native binaries, including the NativeAOT desktop launcher.</param>
 /// <param name="shadersOnly">Restore only compiled shaders. Seeds BuildShaders, which recompiles any that don't
 /// match their source, so a manifest from an older commit is fine.</param>
 internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool shadersOnly = false )
@@ -136,15 +136,21 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		}
 	}
 
-	/// <summary>
-	/// Whether this run restores the artifact at <paramref name="artifactPath"/> (forward slashes).
-	/// </summary>
+	private static bool IsLauncher( string path ) => path is "game/sbox-launcher" or "game/sbox-launcher.exe";
+
+	private static void SetLauncherExecutable( string artifactPath, string destination )
+	{
+		if ( OperatingSystem.IsLinux() && artifactPath == "game/sbox-launcher" && File.Exists( destination ) )
+			File.SetUnixFileMode( destination, File.GetUnixFileMode( destination ) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute );
+	}
+
+	/// <summary>Whether this run restores the artifact at <paramref name="artifactPath"/> (forward slashes).</summary>
 	private bool IsWanted( string artifactPath )
 	{
 		if ( !nativeBinariesOnly && !shadersOnly )
 			return true;
 
-		return (nativeBinariesOnly && artifactPath.StartsWith( "game/bin/", StringComparison.OrdinalIgnoreCase ))
+		return (nativeBinariesOnly && (artifactPath.StartsWith( "game/bin/", StringComparison.OrdinalIgnoreCase ) || IsLauncher( artifactPath )))
 			|| (shadersOnly && artifactPath.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) && HasSource( artifactPath ));
 	}
 
@@ -194,6 +200,8 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			{
 				var artifactPath = entry.Path.Replace( '\\', '/' );
 				if ( otherPlatformPrefixes.Any( prefix => artifactPath.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) )
+					|| (artifactPath == "game/sbox-launcher.exe" && !OperatingSystem.IsWindows())
+					|| (artifactPath == "game/sbox-launcher" && !OperatingSystem.IsLinux())
 					|| !isWanted( artifactPath ) )
 				{
 					// Not this run's concern; keep whatever an earlier full run verified.
@@ -207,6 +215,8 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 				var destination = Path.GetFullPath( Path.Combine( repoRoot, relative ) );
 				if ( Path.IsPathRooted( relative ) || relative.Contains( ':' ) || !destination.StartsWith( rootPrefix, pathComparison ) )
 					throw new InvalidOperationException( $"Artifact path is outside the repository: '{entry.Path}'." );
+
+				SetLauncherExecutable( artifactPath, destination );
 
 				if ( knownState.TryGetValue( entry.Path, out var known ) && IsUnchanged( destination, known, entry ) )
 				{
@@ -290,6 +300,7 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		{
 			if ( DownloadArtifact( httpClient, BaseUrl, item.Entry, item.Destination, progress ) )
 			{
+				SetLauncherExecutable( item.Entry.Path, item.Destination );
 				newState[item.Entry.Path] = Snapshot( item.Entry, item.Destination );
 				Interlocked.Increment( ref progress.Verified );
 			}

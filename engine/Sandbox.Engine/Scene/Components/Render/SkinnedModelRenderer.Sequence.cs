@@ -53,8 +53,10 @@ partial class SkinnedModelRenderer
 		/// <inheritdoc cref="AnimationSequence.Time"/>
 		[Hide] public float Time { get => CurrentSequence.Time; set => CurrentSequence.Time = value; }
 
-		/// <inheritdoc cref="AnimationSequence.SequenceNames"/>
-		[Hide] public IReadOnlyList<string> SequenceNames => CurrentSequence.SequenceNames;
+		/// <summary>
+		/// Available sequence names, or an empty list while the renderer has no scene model.
+		/// </summary>
+		[Hide] public IReadOnlyList<string> SequenceNames => CurrentSequence?.SequenceNames ?? [];
 
 		/// <inheritdoc cref="AnimationSequence.Name"/>
 		[Title( "Sequence" ), Editor( "Sequence" )]

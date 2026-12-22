@@ -140,6 +140,27 @@ public class StructPackingTest
 	}
 
 	[TestMethod]
+	public void Protocol1132SnapshotRequestOmitsBaseline()
+	{
+		var request = new RequestInitialSnapshot { HandshakeId = Guid.NewGuid(), UserData = new() { ["name"] = "client" }, SceneBaseline = 123 };
+		var stream = ByteStream.Create( 128 );
+		try
+		{
+			request.WriteLegacy( ref stream, tl );
+			stream.Position = 0;
+			Assert.AreEqual( BytePack.Identifier.Runtime, stream.Read<BytePack.Identifier>() );
+			Assert.AreEqual( tl.GetType<RequestInitialSnapshot>().Identity, stream.Read<int>() );
+			CollectionAssert.AreEqual( request.UserData, tl.FromBytes<Dictionary<string, string>>( ref stream ) );
+			Assert.AreEqual( request.HandshakeId, tl.FromBytes<Guid>( ref stream ) );
+			Assert.AreEqual( 0, stream.ReadRemaining );
+		}
+		finally
+		{
+			stream.Dispose();
+		}
+	}
+
+	[TestMethod]
 	public void WireMatchesFieldByField()
 	{
 		AssertWire( new PackedGrabState() );
@@ -185,50 +206,46 @@ public class StructPackingTest
 		CollectionAssert.AreEqual( objects, tl.FromBytes<List<object>>( tl.ToBytes( objects ) ) );
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void TypedPackAndUnpackDoNotAllocate()
 	{
 		var value = Grab;
 		var bytes = tl.ToBytes( value );
-		tl.FromBytes<PackedGrabState>( bytes );
 
-		var bs = ByteStream.Create( 1024 );
-		try
+		// The streams' buffers are pooled, so making one each pass allocates nothing either
+		Allocations.AssertSettles( "Packing a struct", () =>
 		{
-			tl.ToBytes( value, ref bs );
-
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			for ( var i = 0; i < 100; i++ )
+			var stream = ByteStream.Create( 1024 );
+			try
 			{
-				bs.Position = 0;
-				tl.ToBytes( value, ref bs );
+				for ( var i = 0; i < 100; i++ )
+				{
+					stream.Position = 0;
+					tl.ToBytes( value, ref stream );
+				}
 			}
-
-			Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before, "pack" );
-		}
-		finally
-		{
-			bs.Dispose();
-		}
-
-		var reader = ByteStream.CreateReader( bytes );
-		try
-		{
-			tl.FromBytes<PackedGrabState>( ref reader );
-
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			for ( var i = 0; i < 100; i++ )
+			finally
 			{
-				reader.Position = 0;
-				tl.FromBytes<PackedGrabState>( ref reader );
+				stream.Dispose();
 			}
+		} );
 
-			Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before, "unpack" );
-		}
-		finally
+		Allocations.AssertSettles( "Unpacking a struct", () =>
 		{
-			reader.Dispose();
-		}
+			var reader = ByteStream.CreateReader( bytes );
+			try
+			{
+				for ( var i = 0; i < 100; i++ )
+				{
+					reader.Position = 0;
+					tl.FromBytes<PackedGrabState>( ref reader );
+				}
+			}
+			finally
+			{
+				reader.Dispose();
+			}
+		} );
 	}
 
 	[TestMethod]

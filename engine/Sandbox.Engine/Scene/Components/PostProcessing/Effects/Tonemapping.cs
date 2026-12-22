@@ -55,9 +55,18 @@ public class Tonemapping : BasePostProcess<Tonemapping>
 	[ShowIf( nameof( Mode ), TonemappingMode.HableFilmic )]
 	[Property] public ExposureColorSpaceEnum ExposureMethod { get; set; } = ExposureColorSpaceEnum.RGB;
 
+	/// <summary>Optional material to map the HDR color buffer to display-linear color instead of the built-in curve.</summary>
+	[Property] public Material CurveMaterial { get; set; }
+
 	public override void Render()
 	{
 		UpdateExposure( Camera );
+
+		if ( GetDiscreteSettings().CurveMaterial is { IsError: false } curve )
+		{
+			Blit( BlitMode.WithBackbuffer( curve, Stage.Tonemapping ), "Tonemapping" );
+			return;
+		}
 
 		// The uber post pass's tonemap: the mode + 8 * the exposure method
 		Attributes.Set( "UberTonemap", (int)Mode + 8 * (int)ExposureMethod );

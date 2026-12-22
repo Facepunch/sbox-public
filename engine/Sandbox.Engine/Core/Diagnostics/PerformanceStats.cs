@@ -16,6 +16,9 @@ public static partial class PerformanceStats
 		public int Gc1;
 		public int Gc2;
 		public long GcPause;
+
+		/// <summary>Satori's thread-local collections (<see cref="ManagedHeap.LocalCollectionCount"/>); 0 on the stock collector.</summary>
+		internal int GcLocal;
 	}
 
 	/// <summary>
@@ -46,12 +49,14 @@ public static partial class PerformanceStats
 	internal static long RendererBytesAllocated { get; set; }
 
 	/// <summary>
-	/// Number of generation 0 (fastest) garbage collections were done in the last frame.
+	/// Number of garbage collections of generation 0 or older (the fastest) that stopped every thread in the last frame. On
+	/// the Satori collector those are all generation 1 or 2, so this is <see cref="Gen1Collections"/>; its thread-local
+	/// collections, which stop only the thread that allocates, aren't counted.
 	/// </summary>
 	public static int Gen0Collections { get; internal set; }
 
 	/// <summary>
-	/// Number of generation 1 (fast) garbage collections were done in the last frame.
+	/// Number of generation 1 or 2 (fast) garbage collections were done in the last frame.
 	/// </summary>
 	public static int Gen1Collections { get; internal set; }
 
@@ -60,8 +65,12 @@ public static partial class PerformanceStats
 	/// </summary>
 	public static int Gen2Collections { get; internal set; }
 
+	/// <summary>Satori's thread-local collections in the last frame (<see cref="ManagedHeap.LocalCollectionCount"/>); 0 on the stock collector.</summary>
+	internal static int LocalCollections { get; set; }
+
 	/// <summary>
-	/// How many ticks we paused in the last frame
+	/// How many ticks every thread was stopped for garbage collection in the last frame
+	/// (<see cref="GC.GetTotalPauseDuration"/>). Satori's thread-local collections stop only their own thread and aren't in it.
 	/// </summary>
 	public static long GcPause { get; internal set; }
 
@@ -85,7 +94,7 @@ public static partial class PerformanceStats
 	private static List<Block> _history = new List<Block>( 1024 );
 	private static long _prevAllocatedBytes;
 	private static long _prevPauseTime;
-	private static int _prevGen0, _prevGen1, _prevGen2;
+	private static int _prevGen0, _prevGen1, _prevGen2, _prevLocal;
 	private static int _exceptions;
 	private static int _lastSecond; // the actual rounded second of RealTime.Now when we last captured
 
@@ -121,15 +130,18 @@ public static partial class PerformanceStats
 
 		Timings.GcPause.AddMilliseconds( TimeSpan.FromTicks( GcPause ).TotalMilliseconds );
 
-		var gen0 = GC.CollectionCount( 0 );
-		var gen1 = GC.CollectionCount( 1 );
-		var gen2 = GC.CollectionCount( 2 );
+		var gen0 = ManagedHeap.CollectionCount( 0 );
+		var gen1 = ManagedHeap.CollectionCount( 1 );
+		var gen2 = ManagedHeap.CollectionCount( 2 );
+		var local = ManagedHeap.LocalCollectionCount;
 		PerformanceStats.Gen0Collections = gen0 - _prevGen0;
 		PerformanceStats.Gen1Collections = gen1 - _prevGen1;
 		PerformanceStats.Gen2Collections = gen2 - _prevGen2;
+		PerformanceStats.LocalCollections = Math.Max( 0, local - _prevLocal );
 		_prevGen0 = gen0;
 		_prevGen1 = gen1;
 		_prevGen2 = gen2;
+		_prevLocal = local;
 
 		PerformanceStats.ApproximateProcessMemoryUsage = NativeEngine.EngineGlue.ApproximateProcessMemoryUsage();
 
@@ -148,7 +160,8 @@ public static partial class PerformanceStats
 			Gc0 = PerformanceStats.Gen0Collections,
 			Gc1 = PerformanceStats.Gen1Collections,
 			Gc2 = PerformanceStats.Gen2Collections,
-			GcPause = GcPause
+			GcPause = GcPause,
+			GcLocal = PerformanceStats.LocalCollections
 		} );
 
 		var second = RealTime.Now.FloorToInt();
@@ -170,6 +183,7 @@ public static partial class PerformanceStats
 			ls.Gc1 += b.Gc1;
 			ls.Gc2 += b.Gc2;
 			ls.GcPause += b.GcPause;
+			ls.GcLocal += b.GcLocal;
 		}
 
 		ls.FrameAvg = frameSum / _history.Count;

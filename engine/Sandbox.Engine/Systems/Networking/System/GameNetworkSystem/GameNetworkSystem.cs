@@ -37,11 +37,12 @@ public abstract partial class GameNetworkSystem : IDisposable
 	internal virtual SnapshotCapture CaptureSnapshot( Connection source, bool handoff = false, SnapshotCapture shared = null ) => null;
 
 	internal SnapshotCapture SendSnapshot<T>( Connection target, Func<SnapshotMsg, T> envelope, bool handoff = false, SnapshotCapture shared = null,
-		NetFlags flags = NetFlags.Reliable )
+		NetFlags flags = NetFlags.Reliable, Func<SnapshotBaseline> readBaseline = null )
 	{
 		var capture = CaptureSnapshot( target, handoff, shared );
 		if ( capture is not null )
 		{
+			capture.ReadBaseline = readBaseline;
 			target.SendSnapshot( capture, envelope, flags );
 		}
 		else

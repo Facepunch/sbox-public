@@ -1,5 +1,8 @@
 @import "/UI/Theme.scss";
 
+$list-entry-item-size: 36px;
+$list-entry-item-radius: 4px;
+
 @mixin component-theme
 {
 	UISettingsPane
@@ -116,6 +119,11 @@
 				&:hover
 				{
 					background-color: $ui-blue-soft;
+
+					.list-entry-action.danger
+					{
+						opacity: 1;
+					}
 				}
 
 				&.clickable
@@ -151,8 +159,9 @@
 
 			.list-entry-avatar
 			{
-				width: 36px;
-				height: 36px;
+				width: $list-entry-item-size;
+				height: $list-entry-item-size;
+				border-radius: $list-entry-item-radius;
 				flex-shrink: 0;
 			}
 
@@ -200,6 +209,40 @@
 				{
 					background-color: rgba( 0, 0, 0, 0.08 );
 					opacity: 1;
+				}
+
+				&.danger
+				{
+					width: $list-entry-item-size;
+					height: $list-entry-item-size;
+					border-radius: $list-entry-item-radius;
+					background-color: $ui-danger;
+					color: white;
+					opacity: 0;
+					cursor: pointer;
+
+					i
+					{
+						font-size: 22px;
+					}
+
+					&.disabled
+					{
+						background-color: $ui-text-disabled;
+						pointer-events: none;
+					}
+
+					&:hover
+					{
+						sound-in: ui.hover;
+						filter: brightness( 1.1 );
+					}
+
+					&:active
+					{
+						sound-in: ui.select;
+						filter: brightness( 0.9 );
+					}
 				}
 			}
 

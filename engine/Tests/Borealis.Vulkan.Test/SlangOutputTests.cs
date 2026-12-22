@@ -55,6 +55,16 @@ public class SlangOutputTests
 	}
 
 	[TestMethod]
+	public void ArchiveAndCacheShareOneFileAcrossPathSpellings()
+	{
+		var path = Compiled( "shared.slang_c" );
+		var archive = SlangOutput.OpenArchive( path );
+		Assert.IsNotNull( archive );
+		Assert.AreSame( archive, SlangOutput.At( Path.Combine( folder, ".", Path.GetFileName( path ) ) ) );
+		Assert.AreEqual( new FileInfo( path ).Length, SlangOutput.HeldBytes );
+	}
+
+	[TestMethod]
 	public void HeldFilesStayWithinTheBudget()
 	{
 		const int size = 1 << 20;

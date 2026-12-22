@@ -261,8 +261,11 @@ static class MixingThread
 		{
 			var handle = _buildVoiceList[i];
 			var mixer = handle.GetEffectiveMixer();
-			var rank = mixer is null ? int.MaxValue : _voicesPerMixer.GetValueOrDefault( mixer );
-			if ( mixer is not null ) _voicesPerMixer[mixer] = rank + 1;
+
+			// An unheard sound gets no voice: it loses one it held like any other, faded out, and plays on unmixed
+			var ranked = mixer is not null && !handle.Unheard;
+			var rank = ranked ? _voicesPerMixer.GetValueOrDefault( mixer ) : int.MaxValue;
+			if ( ranked ) _voicesPerMixer[mixer] = rank + 1;
 
 			if ( mixer is not null && rank < mixer.MaxVoices )
 			{

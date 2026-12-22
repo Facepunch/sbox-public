@@ -308,7 +308,7 @@ public class CubeCaptureTests : RenderGpuTest
 	[TestMethod]
 	public void MultisampledFacesDrawWithTheViewsPipelines()
 	{
-		var core = Borealis.Source2.ContentFiles.FindGame().Roots.FirstOrDefault();
+		var core = Borealis.Content.ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is null ) Missing.Content( "No game content" );
 		if ( !System.IO.File.Exists( System.IO.Path.Combine( EngineFolders.NativeIn( System.IO.Path.GetDirectoryName( core ) ), EngineFolders.Library( "slang" ) ) ) ) Missing.Content( "The engine's Slang isn't built" );
 
@@ -384,6 +384,138 @@ public class CubeCaptureTests : RenderGpuTest
 			RenderHost.Current = previousHost;
 			System.IO.Directory.Delete( folder, true );
 		}
+	}
+
+	/// <summary>
+	/// Cascaded downsample (<c>j - 1 -&gt; j</c>) preserves small bright HDR lights in mip 6 consistently across texel shifts,
+	/// instead of spiking or dropping out as mip-0-only sampling did.
+	/// </summary>
+	[TestMethod]
+	public void CascadedDownsampleIsShiftInvariantForSmallHdrLights()
+	{
+		using var backend = new BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var capture = new CubeCapture( backend, Size );
+			if ( !capture.CanFilter ) Missing.Content( "envmap_filtering_cs isn't built" );
+
+			float CaptureMip6ForPatch( int patchX, int patchY )
+			{
+				var world = new RenderWorld();
+				using var system = new RenderSystem { ParallelRecording = false };
+				var view = new RenderView { Name = "Cascaded HDR patch", FieldOfView = 90, Capture = true, Viewport = new Rect( 0, 0, Size, Size ) };
+				using var cube = CubeCapture.CreateCube( backend, Size, $"Cascaded HDR ({patchX},{patchY})" );
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( cube, ( i, target ) =>
+				{
+					system.Render( world, view, target );
+					WriteFacePatch( backend, target, 0, 0, Size, Size, 0.2f, 0.2f, 0.2f, 1f );
+					if ( i == 1 ) WriteFacePatch( backend, target, patchX, patchY, 4, 4, 100f, 100f, 100f, 1f );
+				}, 1 );
+				Device.WaitIdle();
+
+				var handle = BackendDevice.Unwrap( cube ).Texture;
+				for ( int mip = 1; mip < CubeCapture.Mips; mip++ )
+					Assert.IsTrue( Read( handle, mip, 1 ).All( float.IsFinite ), $"mip {mip} is finite" );
+
+				return Read( handle, CubeCapture.Mips - 1, 1 )[0];
+			}
+
+			var mip6A = CaptureMip6ForPatch( 6, 6 );
+			var mip6B = CaptureMip6ForPatch( 10, 10 );
+
+			Assert.IsTrue( mip6A > 0.21f && mip6A < 1.0f, $"patch (6,6) reaches mip 6 cleanly ({mip6A})" );
+			Assert.IsTrue( mip6B > 0.21f && mip6B < 1.0f, $"patch (10,10) reaches mip 6 cleanly ({mip6B})" );
+			var relDiff = MathF.Abs( mip6A - mip6B ) / MathF.Max( mip6A, mip6B );
+			Assert.IsTrue( relDiff < 0.35f, $"mip 6 stays shift-invariant across 4-texel shift ({mip6A} vs {mip6B}, relDiff={relDiff})" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
+	/// Signed negative texels in an RGBA16F cubemap do not produce NaN or collapse filtered mips under <c>pow(..., 1/2.2)</c>
+	/// and negative GGX polynomial weights.
+	/// </summary>
+	[TestMethod]
+	public void NegativeTexelsDoNotProduceNaNOrCollapseFilteredMips()
+	{
+		using var backend = new BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var capture = new CubeCapture( backend, Size );
+			if ( !capture.CanFilter ) Missing.Content( "envmap_filtering_cs isn't built" );
+
+			var world = new RenderWorld();
+			using var system = new RenderSystem { ParallelRecording = false };
+			var view = new RenderView { Name = "Negative texel guard", FieldOfView = 90, Capture = true, Viewport = new Rect( 0, 0, Size, Size ) };
+			using var cube = CubeCapture.CreateCube( backend, Size, "Negative texel guard" );
+
+			backend.BeginFrame();
+			RenderHost.Current.NextFrame();
+			capture.Render( cube, ( i, target ) =>
+			{
+				system.Render( world, view, target );
+				WriteFacePatch( backend, target, 0, 0, Size, Size, 0.5f, 0.5f, 0.5f, 1f );
+				if ( i == 1 ) WriteFacePatch( backend, target, 16, 16, 4, 4, -0.05f, -0.05f, -0.05f, 1f );
+			}, 1 );
+			Device.WaitIdle();
+
+			var handle = BackendDevice.Unwrap( cube ).Texture;
+			for ( int mip = 1; mip < CubeCapture.Mips; mip++ )
+			{
+				for ( int face = 0; face < 6; face++ )
+				{
+					var texels = Read( handle, mip, face );
+					Assert.IsTrue( texels.All( float.IsFinite ), $"mip {mip} face {face} has no NaN/Inf" );
+					if ( face == 1 )
+					{
+						var redAvg = texels.Where( ( _, idx ) => idx % 4 == 0 ).Average();
+						Assert.IsTrue( redAvg > 0.25f, $"mip {mip} face 1 did not collapse to zero ({redAvg})" );
+					}
+				}
+			}
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>Writes an RGBA16F linear colour patch into <paramref name="target"/>'s colour texture, preserving its layout.</summary>
+	void WriteFacePatch( BackendDevice backend, ViewTarget target, int x, int y, int width, int height, float r, float g, float b, float a )
+	{
+		var texel = new byte[8];
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 0 ), (Half)r );
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 2 ), (Half)g );
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 4 ), (Half)b );
+		System.Buffers.Binary.BinaryPrimitives.WriteHalfLittleEndian( texel.AsSpan( 6 ), (Half)a );
+
+		var bytes = new byte[width * height * 8];
+		for ( int i = 0; i < bytes.Length; i += 8 ) texel.CopyTo( bytes, i );
+
+		var buffer = Device.CreateBuffer( new BufferInfo { Size = bytes.Length, Usage = BufferUsage.CopySource, Name = "Face patch" } );
+		Device.WriteBuffer( buffer, bytes );
+
+		var (color, layout) = BackendDevice.Unwrap( target.Color );
+		var finalLayout = layout == ImageLayout.Undefined ? ImageLayout.CopySource : layout;
+		var list = Device.BeginCommandList( QueueType.Graphics, "Write face patch" );
+		list.Barrier( TextureBarrier.Transition( color, layout, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		list.CopyBufferToTexture( buffer, 0, color, 0, 0, width, height, x, y );
+		list.Barrier( TextureBarrier.Transition( color, ImageLayout.CopyDestination, finalLayout, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.AllCommands, MemoryAccess.MemoryRead | MemoryAccess.MemoryWrite ) );
+		Device.Wait( Device.Submit( list ) );
+		Device.Destroy( buffer );
+		if ( layout == ImageLayout.Undefined ) BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
 	}
 
 	/// <summary>A cube's mip and face as floats, RGBA.</summary>

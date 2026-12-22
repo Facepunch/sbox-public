@@ -1,5 +1,6 @@
 using Sandbox.Audio;
 using System;
+using System.Threading.Tasks;
 
 namespace EngineTests;
 
@@ -137,6 +138,47 @@ public class AudioTest
 
 		return SoundFile.FromPcm( "mixergraphtest_tone.vsnd", pcm,
 			new SoundFile.PcmOptions { Channels = 1, Rate = 44100, Bits = 16, Loop = true } );
+	}
+
+	[TestMethod]
+	public async Task PreloadReturnsInterleavedPcm()
+	{
+		var sound = SoundFile.FromPcm( $"preload_{Guid.NewGuid():N}.vsnd", new byte[] { 1, 0, 2, 0, 3, 0, 4, 0 },
+			new SoundFile.PcmOptions { Channels = 2 } );
+
+		CollectionAssert.AreEqual( new short[] { 1, 2, 3, 4 }, await sound.GetSamplesInterleavedAsync() );
+	}
+
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 3 )]
+	[DataRow( 8 )]
+	public void ShortStereoLoopMatchesRepeatedPcm( int frames )
+	{
+		var data = new short[8192];
+		for ( int i = 0; i < data.Length; i++ )
+			data[i] = (short)(1000 + i % (frames * 2) * 500);
+
+		var pcm = System.Runtime.InteropServices.MemoryMarshal.AsBytes( data.AsSpan() );
+		var loop = SoundFile.FromPcm( $"loop_{Guid.NewGuid():N}.vsnd", pcm[..(frames * 4)],
+			new SoundFile.PcmOptions { Channels = 2, Loop = true } );
+		var full = SoundFile.FromPcm( $"repeated_{Guid.NewGuid():N}.vsnd", pcm,
+			new SoundFile.PcmOptions { Channels = 2 } );
+
+		using var sampled = new AudioSampler( loop.native.CreateMixer() );
+		using var reference = new AudioSampler( full.native.CreateMixer() );
+		Assert.IsTrue( sampled.IsReadyToMix && reference.IsReadyToMix );
+		for ( int i = 0; i < 4; i++ )
+		{
+			sampled.Sample( 1f );
+			reference.Sample( 1f );
+			for ( int channel = 0; channel < 2; channel++ )
+			{
+				var expected = reference.GetLastReadSamples().Get( channel ).Buffer;
+				Assert.IsTrue( expected.Length > 0 );
+				Assert.IsTrue( expected.SequenceEqual( sampled.GetLastReadSamples().Get( channel ).Buffer ) );
+			}
+		}
 	}
 
 	[TestMethod]

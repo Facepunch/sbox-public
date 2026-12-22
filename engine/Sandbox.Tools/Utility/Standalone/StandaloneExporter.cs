@@ -91,6 +91,8 @@ public partial class StandaloneExporter
 		Logger.Info( $"Copying files.." );
 		await CopyAllFiles();
 
+		ValidateExportedRuntime();
+
 		Logger.Info( $"Export complete!" );
 	}
 
@@ -198,15 +200,21 @@ public partial class StandaloneExporter
 			var coreFiles = GetCoreFiles( engineDir );
 			QueueFrom( coreFiles );
 
-			// Resources the engine loads by name for what the game uses, like surfaces' impact sounds and decals. Beside the
-			// game's assets, so ones it has already are only copied once.
-			foreach ( var reference in GetImpliedResources( engineDir, coreFiles ) )
+			// Copy surface references beside the game's assets so shared files are only copied once.
+			foreach ( var reference in GetCoreSurfaceReferences( engineDir, coreFiles ) )
 			{
 				QueueCopy( reference.AbsolutePath, Path.Combine( baseDir, Standalone.GamePath, reference.RelativePath ), BuildStep.CopyCoreAssets );
 			}
 
 			// Fetch all the DLLs we need to run the engine
 			QueueFrom( GetDllFiles( engineDir ) );
+
+			// And the .NET runtime they run on, which the executable looks for in bin/dotnet before an installed one: the
+			// engine's own build, with its licence and notices
+			foreach ( var file in GetRuntimeFiles( engineDir ) )
+			{
+				QueueCopy( file, Path.Combine( baseDir, Path.GetRelativePath( engineDir, file ) ), BuildStep.CopyRuntime );
+			}
 		}
 
 		//

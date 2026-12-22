@@ -4,7 +4,7 @@ namespace Editor;
 
 public class LocalAssetLocations : AssetLocations
 {
-	TreeNode LibrariesNode;
+	TreeNode ProjectsNode;
 	TreeNode PinsNode;
 	TreeNode PinsNodeSpacer;
 	TreeNode BaseContentNode;
@@ -75,13 +75,13 @@ public class LocalAssetLocations : AssetLocations
 		}
 
 		//
-		// Libraries
+		// Other projects
 		//
 		{
 			AddItem( new TreeNode.Spacer( 10 ) );
-			LibrariesNode = new TreeNode.SmallHeader( "class", "Libraries" );
-			AddItem( LibrariesNode );
-			Open( LibrariesNode );
+			ProjectsNode = new TreeNode.SmallHeader( "class", "Projects" );
+			AddItem( ProjectsNode );
+			Open( ProjectsNode );
 		}
 
 		//
@@ -116,14 +116,14 @@ public class LocalAssetLocations : AssetLocations
 	[Event( "localaddons.changed" )]
 	void UpdateAddonList()
 	{
-		LibrariesNode.Clear();
+		ProjectsNode.Clear();
 
 		foreach ( var project in EditorUtility.Projects.GetAll().OrderBy( x => x.Config.Title ) )
 		{
 			if ( project == Project.Current )
 				continue;
 
-			// Don't show menu addon in the libraries list
+			// Don't show menu addon in the projects list
 			if ( project.Config.Ident == "menu" )
 				continue;
 
@@ -132,10 +132,10 @@ public class LocalAssetLocations : AssetLocations
 				continue;
 
 			var loc = new DiskLocation( d );
-			LibrariesNode.AddItem( new FolderNode( loc ) );
+			ProjectsNode.AddItem( new FolderNode( loc ) );
 		}
 
-		LibrariesNode.Enabled = LibrariesNode.HasChildren;
+		ProjectsNode.Enabled = ProjectsNode.HasChildren;
 	}
 
 	internal void AddPinnedFolder( string filter )

@@ -3,8 +3,8 @@ using System.IO;
 namespace Borealis.Backend;
 
 /// <summary>
-/// Where the engine keeps its own binaries on this platform: the native folder under <c>game/bin</c> (Slang,
-/// spirv_optimizer) and the managed tools beside the application.
+/// Where the engine keeps its own binaries on this platform: the native folder under <c>game/bin</c> (Slang)
+/// and the managed tools beside the application.
 /// </summary>
 internal static class EngineFolders
 {

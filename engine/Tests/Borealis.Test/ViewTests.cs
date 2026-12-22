@@ -223,8 +223,23 @@ public class ViewTests
 		Assert.IsTrue( view.Frustum.Intersects( new Vector3( 100, 0, -30 ), Vector3.One ), "below the plane" );
 		Assert.IsFalse( view.Frustum.Intersects( new Vector3( 100, 0, 10 ), Vector3.One ), "above the plane" );
 		Assert.AreEqual( 1, Project( view, new Vector3( 100, 20, -10 ) ).z, 1e-4f, "the plane is the near plane" );
+		Assert.AreEqual( 0, Project( view, new Vector3( 1000, 0, -1000 ) ).z, 1e-4f, "the opposite far corner stays at far depth" );
 
 		AssertClose( LookingDownX().ViewToProjection, view.SquareViewToProjection, "square" );
+	}
+
+	[TestMethod]
+	public void InfiniteObliqueProjectionResolvesTheSeabedFromAltitude()
+	{
+		var view = LookingDownX();
+		var projection = Matrix.CreateProjection( 1, float.PositiveInfinity, 90, 1 );
+		var plane = new Plane( Vector3.Forward * 200_000, Vector3.Forward );
+		view.Projection = Matrix.CreateObliqueProjection( new Transform( view.Position, view.Rotation ), plane, projection );
+		view.Update();
+
+		Assert.AreEqual( 1f, Project( view, Vector3.Forward * 200_000 ).z, 1e-6f );
+		Assert.AreEqual( 200_000f / 200_100f, Project( view, Vector3.Forward * 200_100 ).z, 1e-6f );
+		Assert.IsTrue( view.Frustum.Intersects( Vector3.Forward * 10_000_000, Vector3.One ) );
 	}
 
 	/// <summary>

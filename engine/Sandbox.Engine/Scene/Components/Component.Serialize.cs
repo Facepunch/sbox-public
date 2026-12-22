@@ -258,9 +258,11 @@ public abstract partial class Component : BytePack.ISerializer
 			if ( !prop.IsSetMethodPublic )
 			{
 				// By getting the property from the declaring class, we can allow setting
-				// properties with a private setter.
+				// properties with a private setter. For a constructed generic base this lookup
+				// yields the open generic description, so keep the reflected member there.
 				var declaringType = GlobalContext.Current.TypeLibrary.GetType( prop.MemberInfo.DeclaringType );
-				prop = declaringType.GetProperty( member.Name ) ?? prop;
+				if ( declaringType?.TargetType == prop.MemberInfo.DeclaringType )
+					prop = declaringType.GetProperty( member.Name ) ?? prop;
 			}
 
 			if ( prop.PropertyType.IsAssignableTo( typeof( IJsonPopulator ) ) )
@@ -300,7 +302,8 @@ public abstract partial class Component : BytePack.ISerializer
 				// By getting the field from the declaring class, we can allow setting
 				// private fields.
 				var declaringType = GlobalContext.Current.TypeLibrary.GetType( field.MemberInfo.DeclaringType );
-				field = declaringType.GetField( member.Name ) ?? field;
+				if ( declaringType?.TargetType == field.MemberInfo.DeclaringType )
+					field = declaringType.GetField( member.Name ) ?? field;
 			}
 
 			if ( field.FieldType.IsAssignableTo( typeof( IJsonPopulator ) ) )

@@ -154,8 +154,8 @@ public class ProceduralPhysicsTests
 		}
 		finally
 		{
-			Surface.All.Remove( first.Index );
-			Surface.All.Remove( second.Index );
+			first.UnregisterSurface();
+			second.UnregisterSurface();
 			Game.Resources.Unregister( first );
 			Game.Resources.Unregister( second );
 		}

@@ -37,6 +37,21 @@ public struct ConnectionStats
 	/// </summary>
 	public float ConnectionQuality { get; set; }
 
+	/// <summary>
+	/// From 0 to 1, how much of what we send them arrives as they see it. <see cref="ConnectionQuality"/> is what they send us.
+	/// </summary>
+	internal float RemoteConnectionQuality { get; set; }
+
+	/// <summary>
+	/// Reliable bytes queued to them and not yet sent, or waiting to be sent again. Steam refuses more past its send buffer.
+	/// </summary>
+	internal int PendingReliableBytes { get; set; }
+
+	/// <summary>
+	/// Reliable bytes sent to them and not yet acknowledged.
+	/// </summary>
+	internal int UnackedReliableBytes { get; set; }
+
 	private string Name { get; set; }
 
 	internal ConnectionStats( string name )

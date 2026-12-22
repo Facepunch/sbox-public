@@ -1,12 +1,33 @@
 using Sandbox.Utility;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace SystemTests;
 
 [TestClass]
 public class Crc64Test
 {
+	[TestMethod]
+	public void StreamHashStopsBetweenBlocks()
+	{
+		using var cancel = new CancellationTokenSource();
+		using var stream = new CancelAfterRead( cancel );
+		Assert.ThrowsException<System.OperationCanceledException>( () => Crc64.FromStream( stream, cancel.Token ) );
+		Assert.AreEqual( 1, stream.Reads );
+	}
+
+	sealed class CancelAfterRead( CancellationTokenSource cancel ) : MemoryStream( new byte[1024 * 1024] )
+	{
+		internal int Reads;
+		public override int Read( byte[] buffer, int offset, int count )
+		{
+			Reads++;
+			cancel.Cancel();
+			return base.Read( buffer, offset, count );
+		}
+	}
+
 	/// <summary>
 	/// Pin the hash against externally computed reference values (bit-by-bit CRC,
 	/// reflected, poly 0x9A6C9329AC4BC9B5, init/xorout ~0). CRCs are persisted in

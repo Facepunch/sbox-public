@@ -5,7 +5,7 @@ description: Check that an s&box project's publishing rules include all required
 
 # Check publishing content
 
-Make sure everything the game needs is included. Inspect scenes, code paths and dynamic resource
+Make sure everything the game or addon needs is included. Inspect scenes, code paths and dynamic resource
 loads; don't assume an unreferenced asset is unused. Flag unusually large assets and their
 dependencies for review, even when referenced, rather than removing needed content.
 

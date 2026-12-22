@@ -1,0 +1,47 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterialGroup": "default",
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": "",
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Snowman Boots 2026",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "Boots",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2026/snowman/snowman_boots/snowman_boots_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": "None",
+  "HideBody": "Feet",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 195579,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2026/snowman/snowman_boots/snowman_boots.clothing.vtex",
+    "Mode": "Foot",
+    "UsePositionOffset": false,
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -1,4 +1,4 @@
-﻿namespace Sandbox.UI
+namespace Sandbox.UI
 {
 	/// <summary>
 	/// An interactive 2D panel rendered in the 3D world.
@@ -67,6 +67,10 @@
 			set => SceneObject.Lighting = value;
 		}
 
+		internal override Matrix? WorldMatrix => ScenePanelObject.BuildPanelToWorldMatrix( Transform );
+
+		internal override void PrepareForDraw() => SceneObject?.BuildCommandList();
+
 		public WorldPanel( SceneWorld world ) : this( world, Sandbox.Engine.GlobalContext.Current.UISystem )
 		{
 		}
@@ -108,7 +112,8 @@
 			if ( !SceneObject.IsValid() )
 				return;
 
-			var right = Rotation.Right;
+			// Panel +x runs along the object's left axis and +y along down (see RayToLocalPosition)
+			var left = Rotation.Left;
 			var down = Rotation.Down;
 
 			var panelBounds = PanelBounds * WorldScale * ScenePanelObject.ScreenToWorldScale;
@@ -116,10 +121,10 @@
 			//
 			// Work out the bounds by adding each corner to a bbox
 			//
-			var bounds = BBox.FromPositionAndSize( right * panelBounds.Left + down * panelBounds.Top );
-			bounds = bounds.AddPoint( right * panelBounds.Left + down * panelBounds.Bottom );
-			bounds = bounds.AddPoint( right * panelBounds.Right + down * panelBounds.Top );
-			bounds = bounds.AddPoint( right * panelBounds.Right + down * panelBounds.Bottom );
+			var bounds = BBox.FromPositionAndSize( left * panelBounds.Left + down * panelBounds.Top );
+			bounds = bounds.AddPoint( left * panelBounds.Left + down * panelBounds.Bottom );
+			bounds = bounds.AddPoint( left * panelBounds.Right + down * panelBounds.Top );
+			bounds = bounds.AddPoint( left * panelBounds.Right + down * panelBounds.Bottom );
 
 			SceneObject.Bounds = bounds + Position;
 		}

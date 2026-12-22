@@ -68,7 +68,8 @@ partial class ObjectSelection
 
 					CreateButton( "Flip Faces", "meshtools/face_tool/flip_all_faces.png", "mesh.flip-all-mesh-faces", FlipMesh, _meshes.Length > 0, grid );
 					CreateButton( "Remove Bad Geometry", "meshtools/face_tool/remove_bad_faces.png", "mesh.remove-bad-geometry", RemoveBadGeometry, _meshes.Length > 0, grid );
-					CreateButton( "Bake Scale", "meshtools/object_selection_buttons/bake_scale.png", null, BakeScale, _meshes.Length > 0, grid );
+					CreateButton( "Bake Scale", "meshtools/object_selection_buttons/bake_scale.png", "mesh.bake-scale", BakeScale, _meshes.Length > 0, grid );
+					CreateButton( "Bake Rotation", "rotate_right", "mesh.bake-rotation", BakeRotation, _meshes.Length > 0, grid );
 					CreateButton( "Convert To Mesh", "meshtools/object_selection_buttons/convert_to_mesh.png", "mesh.convert-model-to-mesh", ConvertModelsToMeshes, _modelRenderers.Length > 0, grid );
 					CreateButton( "Save To Model", "meshtools/object_selection_buttons/save_to_model.png", null, SaveToModel, _meshes.Length > 0, grid );
 					CreateButton( "Export Selected Meshes…", "file_upload", null, () => MeshExportDialog.Show( _meshes ), _meshes.Length > 0, grid );
@@ -271,6 +272,56 @@ partial class ObjectSelection
 					BakeScale( mesh );
 				}
 			}
+		}
+
+		static bool CanBakeRotation( MeshComponent mesh )
+		{
+			var scale = mesh.WorldScale;
+			return mesh.Mesh is not null && scale.x != 0 && scale.y != 0 && scale.z != 0;
+		}
+
+		[Shortcut( "mesh.bake-rotation", "", typeof( SceneViewWidget ) )]
+		public void BakeRotation()
+		{
+			// Baking a parent changes its children's local rotation. Process parents first.
+			var meshes = _meshes.Where( CanBakeRotation )
+				.OrderBy( m => m.GameObject.GetComponentsInParent<MeshComponent>( true ).Count() )
+				.ToArray();
+			if ( meshes.All( m => m.LocalRotation == Rotation.Identity ) ) return;
+
+			using var scope = SceneEditorSession.Scope();
+			var objects = meshes.Select( m => m.GameObject );
+			using ( SceneEditorSession.Active.UndoScope( "Bake Rotation" )
+				.WithGameObjectChanges( objects.Concat( objects.SelectMany( go => go.Children ) ).Distinct(), GameObjectUndoFlags.Properties )
+				.WithComponentChanges( meshes )
+				.Push() )
+			{
+				foreach ( var mesh in meshes )
+				{
+					if ( mesh.LocalRotation != Rotation.Identity )
+						BakeRotation( mesh );
+				}
+			}
+
+			_tool.Pivot.Reset();
+		}
+
+		static void BakeRotation( MeshComponent component )
+		{
+			var children = component.GameObject.Children.Select( child => (child, child.WorldTransform) ).ToArray();
+
+			// Transform.ToWorld combines parent and local scales before rotating a vertex.
+			// Bake in that same space so a non-uniform parent doesn't distort the mesh.
+			var scale = component.WorldScale;
+			var baked = new PolygonMesh();
+			baked.MergeMesh( component.Mesh, new Transform( Vector3.Zero, component.LocalRotation, scale ), out _, out _, out _ );
+			baked.Scale( Vector3.One / scale );
+			baked.ComputeFaceTextureParametersFromCoordinates();
+			component.LocalRotation = Rotation.Identity;
+			component.Mesh = baked;
+
+			foreach ( var (child, transform) in children )
+				child.WorldTransform = transform;
 		}
 
 		[Shortcut( "mesh.flip-all-mesh-faces", "F", typeof( SceneViewWidget ) )]
@@ -488,29 +539,107 @@ partial class ObjectSelection
 		[Shortcut( "mesh.merge-meshes", "M", typeof( SceneViewWidget ) )]
 		public void MergeMeshes()
 		{
-			if ( _meshes.Length == 0 ) return;
+			if ( _meshes.Length < 2 ) return;
 
 			using var scope = SceneEditorSession.Scope();
+			var target = MergeTarget( _meshes );
+			var sources = _meshes.Where( m => m != target ).ToArray();
 
 			using ( SceneEditorSession.Active.UndoScope( "Merge Meshes" )
-				.WithGameObjectDestructions( _meshes.Skip( 1 ).Select( x => x.GameObject ) )
-				.WithComponentChanges( _meshes[0] )
+				.WithGameObjectDestructions( sources.Select( m => m.GameObject ) )
+				.WithComponentChanges( target )
 				.Push() )
 			{
-				var sourceMesh = _meshes[0];
-
-				for ( int i = 1; i < _meshes.Length; ++i )
-				{
-					var mesh = _meshes[i];
-					var transform = sourceMesh.WorldTransform.ToLocal( mesh.WorldTransform );
-					sourceMesh.Mesh.MergeMesh( mesh.Mesh, transform, out _, out _, out _ );
-
-					mesh.GameObject.Destroy();
-				}
-
-				var selection = SceneEditorSession.Active.Selection;
-				selection.Set( sourceMesh.GameObject );
+				MergeInto( target, sources );
+				SceneEditorSession.Active.Selection.Set( target.GameObject );
 			}
+		}
+
+		// Destroying an ancestor would also destroy the result, including the root of a prefab.
+		static MeshComponent MergeTarget( IEnumerable<MeshComponent> meshes )
+		{
+			var target = meshes.First();
+			foreach ( var mesh in meshes )
+			{
+				if ( target.GameObject.IsAncestor( mesh.GameObject ) )
+					target = mesh;
+			}
+			return target;
+		}
+
+		static void MergeInto( MeshComponent target, MeshComponent[] sources )
+		{
+			var mesh = target.Mesh;
+			const float tolerance = 0.01f;
+			var boundaries = new Dictionary<Vector3Int, List<(HalfEdgeHandle edge, MeshComponent owner)>>();
+			var seams = new List<(HalfEdgeHandle a, HalfEdgeHandle b)>();
+
+			// Index open edges by their start. Search all cells touching the opposite
+			// endpoint's tolerance box, then check both endpoints before stitching.
+			static IEnumerable<Vector3Int> CellsNear( Vector3 point )
+			{
+				var min = (Vector3Int)(point - tolerance);
+				var max = (Vector3Int)(point + tolerance);
+				for ( int x = min.x; x <= max.x; x++ )
+					for ( int y = min.y; y <= max.y; y++ )
+						for ( int z = min.z; z <= max.z; z++ )
+							yield return new( x, y, z );
+			}
+
+			bool Pair( MeshComponent owner, HalfEdgeHandle edge, Line line )
+			{
+				foreach ( var cell in CellsNear( line.End ) )
+				{
+					if ( !boundaries.TryGetValue( cell, out var candidates ) ) continue;
+					for ( int i = 0; i < candidates.Count; i++ )
+					{
+						var other = candidates[i];
+						if ( other.owner == owner ) continue;
+
+						var opposite = mesh.GetEdgeLine( other.edge );
+						if ( opposite.Start.Distance( line.End ) >= tolerance || opposite.End.Distance( line.Start ) >= tolerance ) continue;
+
+						seams.Add( (other.edge, edge) );
+						candidates.RemoveAt( i );
+						return true;
+					}
+				}
+				return false;
+			}
+
+			void Collect( MeshComponent owner, IEnumerable<HalfEdgeHandle> edges )
+			{
+				foreach ( var edge in edges )
+				{
+					if ( edge.Face.IsValid ) continue;
+
+					var line = mesh.GetEdgeLine( edge );
+					if ( Pair( owner, edge, line ) ) continue;
+
+					var cell = (Vector3Int)line.Start;
+					if ( !boundaries.TryGetValue( cell, out var bucket ) )
+						boundaries[cell] = bucket = [];
+					bucket.Add( (edge, owner) );
+				}
+			}
+
+			Collect( target, mesh.HalfEdgeHandles );
+			foreach ( var source in sources )
+			{
+				mesh.MergeMesh( source.Mesh, target.WorldTransform.ToLocal( source.WorldTransform ), out _, out var edges, out _ );
+				Collect( source, edges.Values );
+			}
+
+			foreach ( var (a, b) in seams )
+			{
+				if ( a.IsValid && b.IsValid && !a.Face.IsValid && !b.Face.IsValid )
+					mesh.MergeEdges( a, b, out _ );
+			}
+
+			foreach ( var source in sources )
+				source.GameObject.Destroy();
+
+			target.RebuildMesh();
 		}
 
 		[Shortcut( "mesh.frame-selection", "SHIFT+A", typeof( SceneViewWidget ) )]
@@ -561,37 +690,36 @@ partial class ObjectSelection
 			var groups = Enumerable.Range( 0, _meshes.Length )
 				.GroupBy( Find )
 				.Where( g => g.Count() > 1 )
-				.Select( g => g.ToList() )
-				.ToList();
+				.Select( g => g.Select( i => _meshes[i] ).ToArray() )
+				.ToArray();
 
 			using var scope = SceneEditorSession.Scope();
-
-			var toDestroy = groups.SelectMany( g => g.Skip( 1 ) ).Select( i => _meshes[i].GameObject ).ToList();
+			var targets = groups.Select( MergeTarget ).ToArray();
+			var sources = groups.SelectMany( g => g ).Except( targets ).ToArray();
 
 			using ( SceneEditorSession.Active.UndoScope( "Merge Meshes By Edge" )
-				.WithGameObjectDestructions( toDestroy )
-				.WithComponentChanges( groups.Select( g => _meshes[g[0]] ) )
+				.WithGameObjectDestructions( sources.Select( m => m.GameObject ) )
+				.WithComponentChanges( targets )
 				.Push() )
 			{
-				int totalWelded = 0;
-
-				foreach ( var group in groups )
+				foreach ( var (group, target) in groups.Zip( targets ) )
 				{
-					var target = _meshes[group[0]];
-
-					foreach ( var i in group.Skip( 1 ) )
+					foreach ( var source in group )
 					{
-						var source = _meshes[i];
+						if ( source == target ) continue;
+
 						target.Mesh.MergeMesh( source.Mesh, target.WorldTransform.ToLocal( source.WorldTransform ), out _, out _, out _ );
-						source.GameObject.Destroy();
 					}
 
-					totalWelded += target.Mesh.MergeVerticesWithinDistance( target.Mesh.VertexHandles.ToList(), 0.01f, true, false, out _ );
+					target.Mesh.MergeVerticesWithinDistance( target.Mesh.VertexHandles.ToList(), 0.01f, true, false, out _ );
 					target.Mesh.ComputeFaceTextureCoordinatesFromParameters();
 					target.RebuildMesh();
 				}
 
-				SceneEditorSession.Active.Selection.Set( _meshes[groups[0][0]].GameObject );
+				foreach ( var source in sources )
+					source.GameObject.Destroy();
+
+				SceneEditorSession.Active.Selection.Set( targets[0].GameObject );
 			}
 		}
 

@@ -146,8 +146,11 @@ public class FilePathStringControlWidget : ControlWidget
 		picker.Title = $"Select {SerializedProperty.DisplayName}";
 		picker.AssetBrowser.OnHighlight += ( entries ) =>
 		{
+			if ( entries.FirstOrDefault() is not { } entry )
+				return;
+
 			PropertyStartEdit();
-			UpdateFromObject( entries.First() );
+			UpdateFromObject( entry );
 			PropertyFinishEdit();
 		};
 		picker.AssetBrowser.OnFileSelected += ( o ) =>

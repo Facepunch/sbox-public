@@ -15,38 +15,60 @@ namespace ResourceTests;
 /// Borealis.Source2's C# readers of compiled resources against native's reading of the same bytes
 /// (<c>ResourceReaderGlue</c>): the container's block table, every KV3 block's tree, materials as
 /// <c>CMaterial2::CreateMaterialFromResource</c> takes them, texture headers and mips as <c>DecompressTextureBits</c> makes
-/// them, and sounds as the sound system loads them. Every compiled file of each kind in the game folder; LFS pointers
-/// (content not fetched) are skipped.
+/// them, and sounds as the sound system loads them. PRs compare fixed fixtures; Slow tests compare every compiled file
+/// of each kind in the game folder, skipping LFS pointers (content not fetched).
 /// </summary>
 [TestClass]
 public unsafe class CompiledResourceReaderTests
 {
-	/// <summary>
-	/// Every compiled file with this extension under the game folder, but the caches and other tests' scratch folders
-	/// (named with a GUID, made and removed while these tests run).
-	/// </summary>
-	static List<(string Path, byte[] Data)> Files( string extension )
+	// Stable, bounded PR fixtures. The Slow cases below still compare the entire installed corpus.
+	static readonly Dictionary<string, string[]> Fixtures = new()
+	{
+		[".vmat_c"] = ["core/materials/default/white.vmat_c", "core/materials/error.vmat_c", "core/materials/dev/depth_only.vmat_c"],
+		[".vmdl_c"] = ["core/models/dev/box.vmdl_c", "core/models/dev/plane.vmdl_c", "core/models/editor/scripted_sequence.vmdl_c"],
+		[".vmesh_c"] = ["core/models/dev/error.vmesh_c", "core/models/editor/scripted_sequence_mesh.vmesh_c"],
+		[".vphys_c"] = ["core/models/editor/scripted_sequence.vphys_c"],
+		[".vtex_c"] = ["core/dev/env_cubemap_black.vtex_c", "core/materials/dev/color_test_image.vtex_c", "core/materials/dev/flat_normal.vtex_c", "core/materials/dev/primary_white_color.vtex_c"],
+		[".vsnd_c"] = ["core/sounds/common/null.vsnd_c", "core/sounds/kenney/ui/click_002.vsnd_c"],
+	};
+
+	static IEnumerable<(string Path, byte[] Data)> Files( string extension, bool exhaustive )
 	{
 		var root = Environment.CurrentDirectory;
-		var files = new List<(string, byte[])>();
-		var paths = new FileSystemEnumerable<string>( root, ( ref FileSystemEntry entry ) => entry.ToFullPath(), new EnumerationOptions { RecurseSubdirectories = true } )
+		IEnumerable<string> paths;
+		if ( exhaustive )
 		{
-			ShouldIncludePredicate = ( ref FileSystemEntry entry ) => !entry.IsDirectory && entry.FileName.EndsWith( extension, StringComparison.OrdinalIgnoreCase ),
-			ShouldRecursePredicate = ( ref FileSystemEntry entry ) => !IsScratchFolder( entry.FileName.ToString() ),
-		};
+			paths = new FileSystemEnumerable<string>( root, ( ref FileSystemEntry entry ) => entry.ToFullPath(), new EnumerationOptions { RecurseSubdirectories = true } )
+			{
+				ShouldIncludePredicate = ( ref FileSystemEntry entry ) => !entry.IsDirectory && entry.FileName.EndsWith( extension, StringComparison.OrdinalIgnoreCase ),
+				ShouldRecursePredicate = ( ref FileSystemEntry entry ) => !IsScratchFolder( entry.FileName.ToString() ),
+			}.OrderBy( path => path, StringComparer.Ordinal );
+		}
+		else
+		{
+			paths = Fixtures[extension].Select( path => Path.Combine( root, path ) );
+		}
+
+		var count = 0;
 		foreach ( var path in paths )
 		{
 			var relative = Path.GetRelativePath( root, path ).Replace( '\\', '/' );
 			if ( relative.StartsWith( ".source2/" ) || relative.StartsWith( "download/" ) || relative.Contains( "/.source2/" ) ) continue;
+			if ( !File.Exists( path ) ) Missing.Content( $"Missing compiled resource fixture: {relative}" );
 
+			// Hold only the file being compared, not every texture/model/sound in the game.
 			var data = File.ReadAllBytes( path );
-			if ( data.AsSpan().StartsWith( "version https://git-lfs"u8 ) ) continue;
-			files.Add( (relative, data) );
+			if ( data.AsSpan().StartsWith( "version https://git-lfs"u8 ) )
+			{
+				if ( !exhaustive ) Missing.Content( $"Compiled resource fixture is an LFS pointer: {relative}" );
+				continue;
+			}
+
+			count++;
+			yield return (relative, data);
 		}
 
-		files.Sort( ( a, b ) => string.CompareOrdinal( a.Item1, b.Item1 ) );
-		if ( files.Count == 0 ) Assert.Inconclusive( $"No {extension} files under {root}" );
-		return files;
+		if ( count == 0 ) Missing.Content( $"No {extension} files under {root}" );
 	}
 
 	/// <summary>A folder a test made for itself: its name ends in a GUID (<c>name_0123...cdef</c>, with or without dashes).</summary>
@@ -228,11 +250,11 @@ public unsafe class CompiledResourceReaderTests
 	};
 
 	/// <summary>The block table and every KV3 block of each file of a kind against native.</summary>
-	static void ContainersAndKv3( string extension )
+	static void ContainersAndKv3( string extension, bool exhaustive = false )
 	{
 		var failures = new Failures();
 		int blocks = 0;
-		foreach ( var (path, data) in Files( extension ) )
+		foreach ( var (path, data) in Files( extension, exhaustive ) )
 		{
 			var problems = new List<string>();
 			try
@@ -279,6 +301,15 @@ public unsafe class CompiledResourceReaderTests
 		failures.Assert( extension );
 	}
 
+	[TestMethod, TestCategory( "Slow" )]
+	[DataRow( ".vmat_c" )]
+	[DataRow( ".vmdl_c" )]
+	[DataRow( ".vmesh_c" )]
+	[DataRow( ".vphys_c" )]
+	[DataRow( ".vtex_c" )]
+	[DataRow( ".vsnd_c" )]
+	public void AllContainersMatchNative( string extension ) => ContainersAndKv3( extension, true );
+
 	[TestMethod]
 	public void MaterialContainersMatchNative() => ContainersAndKv3( ".vmat_c" );
 
@@ -303,10 +334,15 @@ public unsafe class CompiledResourceReaderTests
 	/// parameter as <c>FindParamByName</c> finds it (the first of its name), each attribute as the last one set.
 	/// </summary>
 	[TestMethod]
-	public void MaterialsMatchNative()
+	public void MaterialsMatchNative() => CompareMaterials( false );
+
+	[TestMethod, TestCategory( "Slow" )]
+	public void AllMaterialsMatchNative() => CompareMaterials( true );
+
+	static void CompareMaterials( bool exhaustive )
 	{
 		var failures = new Failures();
-		foreach ( var (path, data) in Files( ".vmat_c" ) )
+		foreach ( var (path, data) in Files( ".vmat_c", exhaustive ) )
 		{
 			var problems = new List<string>();
 			try
@@ -468,12 +504,17 @@ public unsafe class CompiledResourceReaderTests
 	/// Borealis.Vulkan has no form of are compared by header only.
 	/// </summary>
 	[TestMethod]
-	public void TexturesMatchNative()
+	public void TexturesMatchNative() => CompareTextures( false );
+
+	[TestMethod, TestCategory( "Slow" )]
+	public void AllTexturesMatchNative() => CompareTextures( true );
+
+	static void CompareTextures( bool exhaustive )
 	{
 		const int VolumeFlag = 0x20;
 		var failures = new Failures();
 		int decoded = 0;
-		foreach ( var (path, data) in Files( ".vtex_c" ) )
+		foreach ( var (path, data) in Files( ".vtex_c", exhaustive ) )
 		{
 			var problems = new List<string>();
 			try
@@ -561,11 +602,16 @@ public unsafe class CompiledResourceReaderTests
 
 	/// <summary>Each sound as the sound system loads it (old versions brought up to date), against the C# reader.</summary>
 	[TestMethod]
-	public void SoundsMatchNative()
+	public void SoundsMatchNative() => CompareSounds( false );
+
+	[TestMethod, TestCategory( "Slow" )]
+	public void AllSoundsMatchNative() => CompareSounds( true );
+
+	static void CompareSounds( bool exhaustive )
 	{
 		var failures = new Failures();
 		var formats = new Dictionary<string, int>();
-		foreach ( var (path, data) in Files( ".vsnd_c" ) )
+		foreach ( var (path, data) in Files( ".vsnd_c", exhaustive ) )
 		{
 			var problems = new List<string>();
 			try

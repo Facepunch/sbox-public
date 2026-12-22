@@ -145,7 +145,7 @@ public sealed class ManualHitbox : Component, Component.ExecuteInEditor
 	{
 		if ( Hitbox is null ) return;
 
-		Hitbox.Body.Transform = WorldTransform;
+		Hitbox.Body._body.Transform = WorldTransform;
 	}
 
 	/// <summary>

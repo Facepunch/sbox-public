@@ -5,7 +5,7 @@ native static class ErrorReports as NativeErrorReporter
 	void SetFingerprint( string part1, string part2, string part3 );
 	void Breadcrumb( bool action, string category, string description );
 	void UpdateGpu( string device, ulong videoMemory, string driver, string rendersystem );
-	void CaptureEvent( string category, string message );
+	void CaptureEvent( string category, string message, string diagnostics, string dump, string json, string fault );
 	void Flush( int timeoutMs );
 	void* GraphicsCrashContext();
 	void* PipelineLayoutCreates();

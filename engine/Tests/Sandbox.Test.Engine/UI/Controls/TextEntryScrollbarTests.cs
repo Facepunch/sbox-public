@@ -245,6 +245,34 @@ public class TextEntryScrollbarTests
 		root.Layout();
 	}
 
+	/// <summary>
+	/// Escape, or the UI losing the mouse, calls off the drag without a release
+	/// </summary>
+	[TestMethod]
+	public void CancellingADragLetsGoOfTheBar()
+	{
+		var (root, entry) = CreateTallEntry( "pointer-events: all;" );
+		var bar = VerticalBar( entry );
+		var input = new HandInput();
+
+		var grab = bar.Children.Single().Box.Rect.Center;
+		input.Position = grab;
+		input.UpdateMouse( root, new InputData { MousePos = grab, Mouse0 = true } );
+		root.Layout();
+
+		var to = grab + new Vector2( 0, 40 );
+		input.Position = to;
+		input.Delta = new Vector2( 0, 40 );
+		input.UpdateMouse( root, new InputData { MousePos = to, Mouse0 = true } );
+		for ( int i = 0; i < 2; i++ ) root.Layout();
+		Assert.IsTrue( bar.HasClass( "dragging" ) );
+
+		Assert.IsTrue( input.CancelDrag() );
+		for ( int i = 0; i < 2; i++ ) root.Layout();
+		Assert.IsFalse( bar.HasClass( "dragging" ) );
+		Assert.IsFalse( bar.HasClass( "visible" ) );
+	}
+
 	[TestMethod]
 	public void TheBarKeepsTheArrowCursor()
 	{

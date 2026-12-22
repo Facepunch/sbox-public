@@ -149,16 +149,13 @@ public static partial class Input
 	public static InputMotionData MotionData { get; internal set; }
 
 	/// <inheritdoc cref="GetButtonOrigin( string, bool )"/>
-	/// <remarks>
-	/// This will return <see langword="null"/> if no button was set in the action.
-	/// </remarks>
 	internal static string GetButtonOrigin( InputAction action, bool ignoreController = false )
 	{
 		if ( Application.IsHeadless ) return action.KeyboardCode;
 
-		if ( UsingController )
+		if ( UsingController && !ignoreController )
 		{
-			return action.GamepadCode.ToString();
+			return action.GamepadCode == GamepadCode.None ? null : action.GamepadCode.ToString();
 		}
 
 		string loadedGame = Application.GameIdent;
@@ -166,10 +163,22 @@ public static partial class Input
 		if ( string.IsNullOrEmpty( loadedGame ) ) loadedGame = "common";
 		var collection = InputBinds.FindCollection( loadedGame );
 
-		var bind = collection.Get( action.Name, 0 );
-		if ( string.IsNullOrEmpty( bind ) ) bind = action.KeyboardCode;
+		// The default if it's never been bound. Settings fills the first slot before the second, but a bind set in code might not.
 
-		return GetLocalKeyName( bind );
+		var bind = collection.GetBind( action.Name, create: false );
+		var buttons = bind is null ? action.KeyboardCode : bind.Get( 0 ).FullString;
+		if ( string.IsNullOrWhiteSpace( buttons ) ) buttons = bind?.Get( 1 ).FullString;
+
+		return string.IsNullOrWhiteSpace( buttons ) ? null : GetLocalBindName( buttons );
+	}
+
+	/// <summary>
+	/// <see cref="GetLocalKeyName"/> for each button in a bind, which can be several held together like <c>ctrl + v</c>.
+	/// </summary>
+	private static string GetLocalBindName( string buttons )
+	{
+		var keys = Sandbox.Engine.BindCollection.BindEntry.SplitButtons( buttons );
+		return keys.Length == 1 ? GetLocalKeyName( keys[0] ) : string.Join( " + ", keys.Select( GetLocalKeyName ) );
 	}
 
 	/// <summary>
@@ -179,6 +188,9 @@ public static partial class Input
 	/// could return <c>SPACE</c> if using keyboard or <c>A Button</c> when using a controller.
 	/// </example>
 	/// </summary>
+	/// <remarks>
+	/// This will return <see langword="null"/> if there's no such action, or nothing is bound to it.
+	/// </remarks>
 	public static string GetButtonOrigin( string name, bool ignoreController = false )
 	{
 		if ( Application.IsHeadless ) return name;

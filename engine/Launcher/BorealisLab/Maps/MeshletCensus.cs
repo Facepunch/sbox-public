@@ -109,8 +109,8 @@ internal static unsafe class MeshletCensus
 		var cull = new Dictionary<GpuMaterial, GpuCullMode>();
 		foreach ( var (material, layout, depthOnly) in map.Backend.MaterialCache.Describe() )
 		{
-			if ( material is null || depthOnly ) continue;
-			cull[material] = layout.Variant.State.Cull;
+			if ( material is not GpuMaterial sceneMaterial || depthOnly ) continue;
+			cull[sceneMaterial] = layout.Variant.State.Cull;
 		}
 
 		var main = MakeView( camera, width, height );

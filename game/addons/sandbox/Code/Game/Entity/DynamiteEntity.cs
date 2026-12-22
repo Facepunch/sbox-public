@@ -4,6 +4,8 @@
 [Alias( "dynamite" ), Title( "#entity.name.dynamite" )]
 public sealed class DynamiteEntity : Component, Component.IDamageable, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Activate.UsesCreator;
+
 	/// <summary>
 	/// The damage dealt by the explosion.
 	/// </summary>

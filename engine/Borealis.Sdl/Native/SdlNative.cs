@@ -119,6 +119,7 @@ internal static unsafe class SdlNative
 			foreach ( var name in FileNames )
 			{
 				yield return System.IO.Path.Combine( folder, name );
+				yield return System.IO.Path.Combine( folder, "bin", PlatformFolder, name );
 				yield return System.IO.Path.Combine( folder, "..", PlatformFolder, name );
 			}
 		}
@@ -160,6 +161,12 @@ internal static unsafe class SdlNative
 	public static void Load()
 	{
 		if ( !TryLoad() ) throw new SdlException( $"SDL3 wasn't found ({string.Join( ", ", FileNames )}): set SdlLibrary.Path, or put it beside the application" );
+	}
+
+	internal static nint GetExport( string name )
+	{
+		Load();
+		return NativeLibrary.GetExport( library, name );
 	}
 
 	static bool TryResolve( nint handle )

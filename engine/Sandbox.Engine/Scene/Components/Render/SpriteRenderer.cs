@@ -107,9 +107,9 @@ public sealed partial class SpriteRenderer : Renderer, Component.ExecuteInEditor
 	public bool Lighting { get; set; }
 
 	/// <summary>
-	/// Amount of feathering applied to the depth, softening its intersection with geometry.
+	/// Softens the sprite's intersection with geometry when <see cref="Opaque"/> is disabled.
 	/// </summary>
-	[Property, Category( "Visuals" ), Order( -200 )]
+	[Property, Category( "Visuals" ), Order( -200 ), ShowIf( nameof( Opaque ), false )]
 	public float DepthFeather { get; set; }
 
 	/// <summary>

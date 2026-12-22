@@ -3,7 +3,7 @@ namespace Editor;
 /// <summary>
 /// Shows only the files accepted by a texture source and the folders that lead to them.
 /// </summary>
-internal sealed class TextureFolderSource( FileSystemBrowserSource assets, Func<string, bool> includeFile ) : IFileBrowserSource
+public sealed class TextureFolderSource( FileSystemBrowserSource assets, Func<string, bool> includeFile ) : IFileBrowserSource
 {
 	sealed class Folder( string path )
 	{
@@ -37,7 +37,8 @@ internal sealed class TextureFolderSource( FileSystemBrowserSource assets, Func<
 
 	internal void Refresh() => indexed = false;
 
-	internal string NearestFolder( string folder )
+	/// <summary>Resolve a saved location to the closest folder that still contains textures.</summary>
+	public string NearestFolder( string folder )
 	{
 		if ( string.IsNullOrEmpty( folder ) ) return "";
 		EnsureIndex();
@@ -49,7 +50,8 @@ internal sealed class TextureFolderSource( FileSystemBrowserSource assets, Func<
 		return "";
 	}
 
-	void EnsureIndex()
+	/// <summary>Build the folder index once, before handing this source to a browser.</summary>
+	public void EnsureIndex()
 	{
 		if ( indexed ) return;
 		folders.Clear();

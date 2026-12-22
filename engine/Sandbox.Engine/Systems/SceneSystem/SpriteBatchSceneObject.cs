@@ -191,10 +191,6 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 	GpuBuffer<uint> GPUSortingBuffer;
 	GpuBuffer<float> GPUDistanceBuffer;
 
-	SpriteData[] SpriteDataBuffer = null!;
-	bool SpriteDataBufferRented = false;
-
-
 	bool _pendingHasText;
 	bool _pendingFacesVelocity;
 
@@ -215,6 +211,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		// Whether the compute's results depend on the view drawing them, and whether it would leave the sprites as uploaded
 		public bool PerView, Unprocessed;
 		public ulong ExecutedFrame;
+		public Borealis.Vulkan.CommandList ExecutedList;
 
 		public GpuBuffer<SpriteData> Sprites, SpritesOut;
 		public GpuBuffer<uint> Sorting;
@@ -224,6 +221,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			(SpriteCount, InstanceCount, HasText, Frame) = (other.SpriteCount, other.InstanceCount, other.HasText, other.Frame);
 			(IsSorted, Filtered, Additive, Opaque, Refraction) = (other.IsSorted, other.Filtered, other.Additive, other.Opaque, other.Refraction);
 			(PerView, Unprocessed, ExecutedFrame) = (other.PerView, other.Unprocessed, other.ExecutedFrame);
+			ExecutedList = other.ExecutedList;
 			(Sprites, SpritesOut, Sorting) = (other.Sprites, other.SpritesOut, other.Sorting);
 		}
 	}
@@ -261,22 +259,21 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		return Volatile.Read( ref _drawSplitPublished ) == RenderSync.Epoch ? Volatile.Read( ref _drawHeld ) : current;
 	}
 
-	// Buffers and staging arrays a frame handed over may still draw with, kept until the next hand-over (that frame has been
-	// joined by then), then disposed or given back (DisposeRetired)
-	static readonly List<(long Epoch, GpuBuffer Buffer, SpriteData[] Staging)> _retired = new();
+	// Buffers a frame handed over may still draw with, kept until the next hand-over (that frame has been
+	// joined by then), then disposed (DisposeRetired)
+	static readonly List<(long Epoch, GpuBuffer Buffer)> _retired = new();
 
-	/// <summary>Dispose <paramref name="buffer"/>, or give <paramref name="staging"/> back, once no frame handed over can use it.</summary>
-	static void Retire( GpuBuffer buffer, SpriteData[] staging = null )
+	/// <summary>Dispose <paramref name="buffer"/> once no frame handed over can use it.</summary>
+	static void Retire( GpuBuffer buffer )
 	{
-		if ( buffer is null && staging is null ) return;
+		if ( buffer is null ) return;
 		if ( !RenderSync.Overlapping )
 		{
 			buffer?.Dispose();
-			if ( staging is not null ) ArrayPool<SpriteData>.Shared.Return( staging, clearArray: false );
 			return;
 		}
 
-		_retired.Add( (RenderSync.Epoch, buffer, staging) );
+		_retired.Add( (RenderSync.Epoch, buffer) );
 	}
 
 	/// <summary>On the main thread, before the batches upload: dispose what <see cref="Retire"/> kept once no frame can use it.</summary>
@@ -296,13 +293,12 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			}
 
 			retired.Buffer?.Dispose();
-			if ( retired.Staging is not null ) ArrayPool<SpriteData>.Shared.Return( retired.Staging, clearArray: false );
 		}
 
 		_retired.RemoveRange( kept, _retired.Count - kept );
 	}
 
-	/// <summary>For the tests: buffers and staging arrays waiting for <see cref="DisposeRetired"/>.</summary>
+	/// <summary>For the tests: buffers waiting for <see cref="DisposeRetired"/>.</summary>
 	internal static int RetiredCount => _retired.Count;
 
 	/// <summary>For the tests: the sprite buffer a draw on this thread reads, and the sprites it draws.</summary>
@@ -348,15 +344,6 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		IndexBuffer.SetData( indices );
 	}
 
-	~SpriteBatchSceneObject()
-	{
-		if ( SpriteDataBufferRented )
-		{
-			ArrayPool<SpriteData>.Shared.Return( SpriteDataBuffer, clearArray: false );
-		}
-	}
-
-
 	internal void Destroy()
 	{
 		Delete(); // native removal waits for frame end, so also empty what RenderSceneObject replays
@@ -371,12 +358,6 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		Retire( SpriteBufferOut );
 		Retire( GPUSortingBuffer );
 		Retire( GPUDistanceBuffer );
-		if ( SpriteDataBufferRented )
-		{
-			Retire( null, SpriteDataBuffer );
-			SpriteDataBuffer = null;
-			SpriteDataBufferRented = false;
-		}
 	}
 
 	/// <summary>
@@ -422,7 +403,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 	/// <summary>
 	/// Write component sprite <paramref name="i"/> into the staging buffer, and its bounds into <see cref="_componentBounds"/>.
 	/// </summary>
-	void WriteComponentSprite( int i )
+	void WriteComponentSprite( SpriteData[] sprites, int i )
 	{
 		var c = _componentBuffer[i];
 		var transform = c.WorldTransform;
@@ -471,7 +452,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		var spritePos = transform.Position;
 		var spriteScale = new Vector2( transform.Scale.x, transform.Scale.z );
 
-		SpriteDataBuffer[i] = new SpriteData
+		sprites[i] = new SpriteData
 		{
 			Position = spritePos,
 			Rotation = new( rotation.x, rotation.y, rotation.z ),
@@ -483,7 +464,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			BillboardMode = (uint)c.Billboard,
 			FogStrengthCutout = packedFogAndAlpha,
 			Lighting = packedExponent,
-			DepthFeather = c.DepthFeather,
+			DepthFeather = c.Opaque ? 0f : c.DepthFeather,
 			CameraFade = SpriteData.PackFadeRange( c.CameraFadeNear, c.CameraFadeFar ),
 			NormalTextureHandle = c.IsRefractive ? c.NormalTexture.Index : 0,
 			RefractionStrength = MathF.Max( c.RefractionStrength, 0.0f ),
@@ -580,9 +561,6 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		int splotCount = SplotCount;
 		int componentCount = Components.Count;
 
-		bool hasRefraction = false;
-		bool hasLighting = false;
-
 		// Resize GPU buffers here on the main thread, not in OnChanged,
 		// because RenderSceneObject may be using them concurrently on a render thread.
 		int requiredSize = splotCount + spriteCount;
@@ -591,20 +569,27 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			ResizeBuffers( requiredSize );
 		}
 
-		// Staging buffer only needs to hold component sprites — particle groups
-		// are uploaded directly from SharedSprites in RenderSceneObject.
-		if ( componentCount > 0 && (SpriteDataBuffer == null || SpriteDataBuffer.Length < componentCount) )
+		// A single particle group is already contiguous. Pack mixed batches in draw order for one transfer.
+		bool singleGroup = componentCount == 0 && SpriteGroups.Count == 1;
+		var staging = singleGroup || spriteCount == 0 ? null : ArrayPool<SpriteData>.Shared.Rent( spriteCount );
+		try
 		{
-			// The last frame's command list uploads from it, and may not have yet
-			if ( SpriteDataBufferRented )
-			{
-				Retire( null, SpriteDataBuffer );
-			}
-
-			SpriteDataBuffer = ArrayPool<SpriteData>.Shared.Rent( componentCount );
-			SpriteDataBufferRented = true;
+			UploadSprites( staging, spriteCount, componentCount );
+		}
+		finally
+		{
+			if ( staging is not null ) ArrayPool<SpriteData>.Shared.Return( staging );
 		}
 
+		ForWriting().SpriteCount = spriteCount;
+		GPUUploadQueued = false;
+		BuildCommandList( spriteCount, splotCount );
+	}
+
+	void UploadSprites( SpriteData[] staging, int spriteCount, int componentCount )
+	{
+		bool hasRefraction = false;
+		bool hasLighting = false;
 		var boundsMin = new Vector3( float.MaxValue, float.MaxValue, float.MaxValue );
 		var boundsMax = new Vector3( float.MinValue, float.MinValue, float.MinValue );
 
@@ -630,7 +615,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 				_componentBounds = new (Vector3, Vector3)[componentCount * 2];
 			}
 
-			JobDispatcher.For( componentCount, this, static ( batch, i ) => batch.WriteComponentSprite( i ) );
+			JobDispatcher.For( componentCount, (Batch: this, Sprites: staging), static ( state, i ) => state.Batch.WriteComponentSprite( state.Sprites, i ) );
 
 			// Combine in a fixed order, so the bounds are the same whichever threads wrote them.
 			for ( int i = 0; i < componentCount; i++ )
@@ -644,17 +629,34 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		_pendingHasText = false;
 		_pendingFacesVelocity = false;
 
+		var sprites = staging.AsSpan();
+		int offset = componentCount;
 		foreach ( var spriteGroup in SpriteGroups.Values )
 		{
 			boundsMin = Vector3.Min( boundsMin, spriteGroup.Bounds.Mins );
 			boundsMax = Vector3.Max( boundsMax, spriteGroup.Bounds.Maxs );
 
-			// A group is one particle renderer, so its first sprite describes text and refraction for the whole group.
-			_pendingHasText |= spriteGroup.Count > 0 && (spriteGroup.SharedSprites[spriteGroup.Offset].RenderFlags & (int)SpriteFlags.Text) != 0;
-			hasRefraction |= spriteGroup.Count > 0 && spriteGroup.SharedSprites[spriteGroup.Offset].NormalTextureHandle != 0;
-			hasLighting |= spriteGroup.Count > 0 && (spriteGroup.SharedSprites[spriteGroup.Offset].Lighting & 0xFF) != 0;
-			_pendingFacesVelocity |= spriteGroup.Count > 0 && spriteGroup.SharedSprites[spriteGroup.Offset].RotationOffset > -1;
+			if ( spriteGroup.Count == 0 ) continue;
+
+			var source = spriteGroup.SharedSprites.AsSpan( spriteGroup.Offset, spriteGroup.Count );
+			if ( staging is null )
+				sprites = source;
+			else
+				source.CopyTo( sprites[offset..] );
+			offset += source.Length;
+
+			// A group is one particle renderer, so its first sprite describes the whole group.
+			ref readonly var first = ref source[0];
+			_pendingHasText |= (first.RenderFlags & (int)SpriteFlags.Text) != 0;
+			hasRefraction |= first.NormalTextureHandle != 0;
+			hasLighting |= (first.Lighting & 0xFF) != 0;
+			_pendingFacesVelocity |= first.RotationOffset > -1;
 		}
+
+		// The frame upload queue copies the bytes now and orders the transfer before all views,
+		// including children that submit before their parent.
+		if ( spriteCount > 0 )
+			SpriteBuffer.SetData( sprites[..spriteCount] );
 
 		HasLitSprites = hasLighting;
 
@@ -663,11 +665,6 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 
 		// Use a degenerate zero-size bounds for empty batches so they can be frustum-culled.
 		Bounds = spriteCount > 0 ? new BBox( boundsMin, boundsMax ) : default;
-
-		ForWriting().SpriteCount = spriteCount;
-		GPUUploadQueued = false;
-
-		BuildCommandList( spriteCount, splotCount, componentCount );
 	}
 
 	private const int GroupSize = 256;
@@ -683,25 +680,12 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 	/// <summary>
 	/// Build the command list that will be replayed on the render thread.
 	/// </summary>
-	private void BuildCommandList( int spriteCount, int splotCount, int componentCount )
+	private void BuildCommandList( int spriteCount, int splotCount )
 	{
 		_commandList.Reset();
 
 		if ( spriteCount == 0 )
 			return;
-
-		// Upload sprite data to GPU (deferred to render thread, zero-copy)
-		if ( componentCount > 0 )
-		{
-			_commandList.SetBufferData( SpriteBuffer, SpriteDataBuffer, 0, componentCount );
-		}
-
-		int currentOffset = componentCount;
-		foreach ( var group in SpriteGroups.Values )
-		{
-			_commandList.SetBufferData( SpriteBuffer, group.SharedSprites, group.Offset, group.Count, currentOffset );
-			currentOffset += group.Count;
-		}
 
 		bool sorted = Sorted;
 		bool filtered = Filtered;
@@ -728,6 +712,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		draw.PerView = didSort || _pendingFacesVelocity;
 		draw.Unprocessed = !draw.PerView && splotCount == 0;
 		draw.ExecutedFrame = 0;
+		draw.ExecutedList = null;
 
 		if ( draw.Unprocessed )
 			return;
@@ -817,12 +802,13 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 
 		Graphics.Attributes.Set( "CameraPosition", Graphics.CameraPosition );
 
-		// A batch draws in several of a view's layers (translucent, bloom, a viewmodel's overlay): one upload and compute serves
-		// them all, unless the results are the view's
-		if ( draw.PerView || draw.ExecutedFrame != Application.FrameCount )
+		// Only reuse view-independent compute results within the list that produced them.
+		var list = (Graphics.Backend as BorealisVulkanRenderBackend)?.Context.List;
+		if ( !draw.Unprocessed && (draw.PerView || list is null || draw.ExecutedList != list || draw.ExecutedFrame != Application.FrameCount) )
 		{
-			draw.ExecutedFrame = Application.FrameCount;
 			_commandList.ExecuteOnRenderThread();
+			draw.ExecutedFrame = Application.FrameCount;
+			draw.ExecutedList = list;
 		}
 
 		var attributes = RenderAttributes.Pool.Get();

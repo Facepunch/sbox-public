@@ -245,6 +245,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		// A reload writes the objects drawing what it changed again, and so does a model finishing loading
 		using ( Borealis.Zones.WorldLoaded.Start() )
 		{
+			CheckDecalSheets();
 			CheckReloads();
 			CheckLoaded();
 		}
@@ -286,9 +287,29 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 			making.Clear();
 
 			UpdateMaps();
+			UpdateAggregateProbes();
 		}
 
 		SweepCaches( frame );
+	}
+
+	int sheetGeneration = RenderBackend.Default.SheetGeneration;
+
+	// Static decals keep their sheet rows between frames. The cache can reuse those rows even when no decal changed.
+	void CheckDecalSheets()
+	{
+		var generation = RenderBackend.Default.SheetGeneration;
+		if ( generation == sheetGeneration ) return;
+		sheetGeneration = generation;
+
+		lock ( source.InternalSceneObjects )
+		{
+			foreach ( var sceneObject in source.InternalSceneObjects )
+			{
+				if ( sceneObject is DecalSceneObject && Find( sceneObject ) is DecalObject { SheetData.w: > 0 } )
+					Later( sceneObject, SceneObjectChange.Settings );
+			}
+		}
 	}
 
 	// The frame the sync point last wrote the world in (Sync)
@@ -305,7 +326,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 	{
 		get
 		{
-			if ( lingering.Count > 0 ) return true;
+			if ( lingering.Count > 0 || sheetGeneration != RenderBackend.Default.SheetGeneration ) return true;
 			lock ( gate ) return made.Count + gone.Count + later.Count > 0;
 		}
 	}
@@ -561,8 +582,8 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		var direction = TextureFor( lightmap.Direction, sceneObject, Waits );
 		if ( indices is null || strengths is null || irradiance is null || direction is null || TexturesWaiting( sceneObject ) ) return null;
 
-		// Lightmap coordinates are in luxels
-		made = gpu.BakedLightmapParameters( [indices, strengths, irradiance, direction], new System.Numerics.Vector2( 1.0f / Math.Max( 1, lightmap.Irradiance.Width ), 1.0f / Math.Max( 1, lightmap.Irradiance.Height ) ) );
+		var scale = lightmap.UvScale ?? new Vector2( 1.0f / Math.Max( 1, lightmap.Irradiance.Width ), 1.0f / Math.Max( 1, lightmap.Irradiance.Height ) );
+		made = gpu.BakedLightmapParameters( [indices, strengths, irradiance, direction], new System.Numerics.Vector2( scale.x, scale.y ) );
 		bakedLightmaps.AddOrUpdate( lightmap, made );
 		return made;
 	}
@@ -588,10 +609,38 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		if ( MirrorContent.Gpu is not { } gpu ) return;
 
 		// Its constants made here, over its textures read by path, once they've loaded
-		var texture = TextureFor( probe.ProbeTexture, probe, SceneObjectChange.Settings );
+		var deferred = DeferredProbePath( probe );
+		var texture = deferred is null ? TextureFor( probe.ProbeTexture, probe, SceneObjectChange.Settings ) : null;
 		var indices = TextureFor( probe.IndicesTexture, probe, SceneObjectChange.Settings );
 		var scalars = TextureFor( probe.ScalarsTexture, probe, SceneObjectChange.Settings );
-		if ( !TexturesWaiting( probe ) ) volume.Attributes = gpu.LightProbeVolumeParameters( texture, indices, scalars, probe.Transform, volume.BoxMins, volume.BoxMaxs, probe.AtlasZScale, probe.AtlasZOffset );
+		if ( TexturesWaiting( probe ) ) return;
+		if ( deferred is not null )
+			gpu.DeferProbe( volume, deferred, indices, scalars, probe.AtlasZScale, probe.AtlasZOffset, probe.AtlasRegion );
+		else
+			volume.Attributes = gpu.LightProbeVolumeParameters( texture, indices, scalars, probe.Transform, volume.BoxMins, volume.BoxMaxs, probe.AtlasZScale, probe.AtlasZOffset, probe.AtlasRegion );
+	}
+
+	// One hold per file per world, shared with ordinary texture users. Runtime and mounted atlases
+	// have their own lifetime and map probes already uploaded can be bound directly.
+	string DeferredProbePath( SceneLightProbe probe )
+	{
+		if ( MirrorContent.Gpu is not { AsyncModels: true } gpu
+			|| probe.ProbeTexture is not { MadeAtRunTime: false, ResourcePath: { Length: > 0 } path }
+			|| !path.StartsWith( "maps/", StringComparison.OrdinalIgnoreCase ) ) return null;
+
+		lock ( heldTextures )
+		{
+			if ( heldTextures.Contains( path ) ) return gpu.ProbeDeferred( path ) ? path : null;
+			if ( gpu.HoldProbeAsync( path, out var pending ) )
+			{
+				heldTextures.Add( path );
+				return path;
+			}
+
+			if ( !pending ) return null;
+			WaitForTexture( path, probe, SceneObjectChange.Settings );
+			return path;
+		}
 	}
 
 	/// <summary>
@@ -650,6 +699,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		{
 			Release( aggregate.Mesh );
 			aggregate.LightmapAttributes = null;
+			aggregateProbes.Remove( aggregate );
 		}
 		else if ( obj is InstancedMeshObject instanced )
 		{
@@ -807,7 +857,13 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 
 		Hold( mesh );
 
-		return new AggregateObject( mesh, FragmentDraws( source, model, mesh ) );
+		var aggregate = new AggregateObject( mesh, FragmentDraws( source, model, mesh ) );
+		if ( source.LightProbeHandshake != 0 )
+		{
+			aggregateProbes.Add( aggregate, source.LightProbeHandshake );
+			aggregate.ProbeAttributes = probesByHandshake.GetValueOrDefault( source.LightProbeHandshake )?.RequestAttributes();
+		}
+		return aggregate;
 	}
 
 	/// <summary>
@@ -899,6 +955,29 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 
 		if ( (change & SceneObjectChange.Transform) != 0 )
 			instances.Transform = sceneObject.Transform;
+	}
+
+	readonly Dictionary<AggregateObject, int> aggregateProbes = new();
+	readonly Dictionary<int, Borealis.LightProbeVolume> probesByHandshake = new();
+	long probeVersion;
+
+	// Volumes and their textures can arrive after the geometry. Keep one lookup per world
+	// and rebind the affected batches when the volume list or its contents change.
+	void UpdateAggregateProbes()
+	{
+		if ( aggregateProbes.Count == 0 && probesByHandshake.Count == 0 ) return;
+		var volumes = World.LightProbeVolumes;
+		var version = Borealis.LightProbeVolume.Key( volumes );
+		if ( version == probeVersion ) return;
+		probeVersion = version;
+
+		probesByHandshake.Clear();
+		foreach ( var volume in volumes )
+			if ( volume.Enabled && volume.Attributes is not null && volume.Handshake != 0 )
+				probesByHandshake.TryAdd( volume.Handshake, volume );
+
+		foreach ( var (aggregate, handshake) in aggregateProbes )
+			aggregate.ProbeAttributes = probesByHandshake.GetValueOrDefault( handshake )?.RequestAttributes();
 	}
 
 	/// <summary>

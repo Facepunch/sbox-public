@@ -381,6 +381,8 @@ public enum VertexFormat
 	Byte,
 	/// <summary>Three 32-bit unsigned integers.</summary>
 	UInt3,
+	/// <summary>Two signed 16-bit values read as -1..1.</summary>
+	Short2Norm,
 }
 
 /// <summary>

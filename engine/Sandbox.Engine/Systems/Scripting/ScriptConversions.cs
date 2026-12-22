@@ -12,9 +12,9 @@ internal static class ScriptConversions
 	internal static Script.Diagnostic ToEngineDiagnostic( this Breen.Diagnostic diagnostic )
 		=> new( diagnostic.Code, (Script.DiagnosticSeverity)diagnostic.Severity, diagnostic.Message, diagnostic.Span.ToEngineSpan() );
 
-	internal static Script.ScriptError ToEngineError( this Breen.Diagnostic diagnostic )
+	internal static Script.ScriptError ToEngineError( this Breen.Diagnostic diagnostic, string fallbackPath = "" )
 		=> new( diagnostic.Code, diagnostic.Message, diagnostic.Span.Start, diagnostic.Span.Length,
-			diagnostic.FilePath, diagnostic.Line, diagnostic.Column );
+			string.IsNullOrEmpty( diagnostic.FilePath ) ? fallbackPath : diagnostic.FilePath, diagnostic.Line, diagnostic.Column );
 
 	internal static Script.Input ToEngineInput( this Breen.EditorInput input )
 		=> new( input.Name, input.Type, input.Description );

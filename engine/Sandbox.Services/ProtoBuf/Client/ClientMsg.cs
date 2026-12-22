@@ -9,9 +9,7 @@ public static class ClientMsg
 {
 	/// <summary>
 	/// Show a generic toast/popup on the client. Used when the server wants to
-	/// surface a UI notice that isn't tied to a typed domain event (e.g. reward
-	/// drops). Type is a free-form discriminator the client can switch on for
-	/// styling.
+	/// surface a UI notice that isn't tied to a typed domain event. Type selects the styling.
 	/// </summary>
 	[ProtoContract( ImplicitFields = ImplicitFields.AllFields )]
 	public class Notice : IMessage

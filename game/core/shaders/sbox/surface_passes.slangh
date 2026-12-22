@@ -481,6 +481,28 @@ void SurfaceFadeDither( float opacity, float2 positionSs )
 	OpaqueFadeDepth( ( opacity + 0.5 + 1.0 / 255.0 ) * 0.5, positionSs );
 }
 
+#ifdef SURFACE_GPU_DRIVEN
+/// A GPU-driven instance's fade (BorealisGpuDrivenFade) in an alpha-tested entry, after shading: whether the pixel stays, and
+/// its alpha. A distance fade fades as a fading object does: dithered by blue noise without multisampling, alpha to coverage
+/// with it. A LOD cross-fade's two LODs keep complementary pixels by the same blue noise (BorealisLodFadeKeeps).
+bool SurfaceGpuDrivenFade( uint nFade, float4 vPositionSs, inout float alpha )
+{
+	if ( nFade == 0 )
+		return true;
+
+	if ( BorealisFadesByDistance( nFade ) )
+	{
+		float share = BorealisFadeShare( nFade );
+		if ( g_nMSAASampleCount == 1 ) SurfaceFadeDither( share, vPositionSs.xy );
+		else alpha *= OpaqueFade( share, vPositionSs );
+		return true;
+	}
+
+	uint2 size = uint2( TextureDimensions2D( g_tBlueNoise, 0 ).xy );
+	return BorealisLodFadeKeeps( nFade, g_tBlueNoise.Load( int3( uint2( vPositionSs.xy ) % size, 0 ) ).g );
+}
+#endif
+
 /// The alpha test with the output's cutoff: returns the opacity for alpha to coverage and clips the pixel below it.
 float SurfaceAlphaTest( SurfaceOutput s, float opacity, float2 uv )
 {

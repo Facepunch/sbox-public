@@ -676,7 +676,7 @@ public class BaseCombatNpc : BaseNpc, Component.INetworkSpawn
 	{
 		var weapon = Weapon;
 		var inventory = Inventory;
-		if ( !weapon.IsValid() || !inventory.IsValid() )
+		if ( !weapon.IsValid() || !inventory.IsValid() || !weapon.CanBeDropped )
 			return;
 
 		var position = weapon.WorldModel.IsValid()

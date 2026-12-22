@@ -151,7 +151,13 @@ public sealed partial class FourWheelVehicle
 
 			// less throttle while turning, ramped in from a stop so it can still pull away
 			_controls.Throttle = input.Forward;
-			if ( _controls.Steering != 0 )
+
+			// On the handbrake it's a burnout: full throttle to the rear wheels whichever way the car's sliding
+			if ( input.Handbrake )
+			{
+				_controls.Brake = 0.0f;
+			}
+			else if ( _controls.Steering != 0 )
 			{
 				var throttleReduce = carSpeed < Steering.SpeedSlow
 					? RemapValClamped( carSpeed, 0, Steering.SpeedSlow, 0, Steering.TurnThrottleReduceSlow )
@@ -160,8 +166,8 @@ public sealed partial class FourWheelVehicle
 				_controls.Throttle = input.Forward * MathF.Max( 0, 1.0f - (throttleReduce * MathF.Abs( _controls.Steering )) );
 			}
 
-			// rolling backwards: forward is the brake
-			if ( carSign < 0.0f )
+			// rolling backwards: forward is the brake (not in a burnout)
+			if ( carSign < 0.0f && !input.Handbrake )
 			{
 				_controls.Brake = _controls.Brake.Approach( input.Forward, frameTime * BrakeRate * BrakeBackForwardScalar );
 				_controls.Throttle = 0.0f;

@@ -23,6 +23,9 @@ internal class TcpChannel : Connection
 	bool _wasConnected;
 	internal override bool IsConnectionLost => _wasConnected && !IsConnected;
 
+	// Loopback only: a local instance joining the editor's session. Nothing to protect by pacing.
+	internal override bool PacesFileUploads => false;
+
 	async Task SocketLoop( CancellationToken token )
 	{
 		try

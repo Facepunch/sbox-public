@@ -45,4 +45,23 @@
 		<None Include="$(SboxLinuxNativeDir)libSkiaSharp.so;$(SboxLinuxNativeDir)libHarfBuzzSharp.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
 	</ItemGroup>
 
+	<!--
+		Test hosts run on the game's .NET runtime once a build has restored it, as under SboxBuild test: dotnet test through
+		inline run settings, Visual Studio through a run settings file written to obj/. Run settings of your own replace these.
+	-->
+	<PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+		<SboxGameDotnet>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../game/bin/dotnet/dotnet'))</SboxGameDotnet>
+		<SboxGameDotnet Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(SboxGameDotnet).exe</SboxGameDotnet>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(IsTestProject)' == 'true' And Exists('$(SboxGameDotnet)')">
+		<VSTestCLIRunSettings>RunConfiguration.DotNetHostPath=$(SboxGameDotnet)</VSTestCLIRunSettings>
+		<RunSettingsFilePath>$(MSBuildProjectDirectory)/obj/sbox.runsettings</RunSettingsFilePath>
+	</PropertyGroup>
+
+	<Target Name="WriteSboxRunSettings" BeforeTargets="Build;VSTest" Condition="'$(RunSettingsFilePath)' == '$(MSBuildProjectDirectory)/obj/sbox.runsettings'">
+		<WriteLinesToFile File="$(RunSettingsFilePath)" Overwrite="true" WriteOnlyWhenDifferent="true"
+			Lines="&lt;RunSettings&gt;&lt;RunConfiguration&gt;&lt;DotNetHostPath&gt;$(SboxGameDotnet.Replace('&amp;', '&amp;amp;'))&lt;/DotNetHostPath&gt;&lt;/RunConfiguration&gt;&lt;/RunSettings&gt;" />
+	</Target>
+
 </Project>

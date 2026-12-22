@@ -73,7 +73,7 @@ public class ModelCollider : Collider, IHasModel
 		{
 			Assert.NotNull( part, "Physics part was null" );
 
-			var boneIndex = Model.Bones.GetBone( part.BoneName )?.Index ?? -1;
+			var boneIndex = Model.Bones.GetBone( (StringToken)part.BoneName )?.Index ?? -1;
 
 			// Bone transform
 			var bx = local.ToWorld( part.Transform );

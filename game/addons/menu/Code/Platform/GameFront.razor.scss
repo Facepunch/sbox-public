@@ -144,7 +144,7 @@ GameFront
 
 	// Down past the front's bottom to where the shelves' panels stop, clear of the dock - the front's 120px off the bottom
 	// of the screen, they're 64px ($platform-above-dock)
-	.pages > CreateGamePage > .panel, .pages > ServersPage > .panel, .pages > MapsPage > .panel, .pages > AddonsPage > .panel
+	.pages > CreateGamePage > .panel, .pages > MapsPage > .panel, .pages > AddonsPage > .panel
 	{
 		margin-bottom: -56px;
 	}
@@ -209,7 +209,7 @@ GameFront
 
 	// The front comes in as a switch's veil lifts - the title first, then on down to what you can do. Its own title, not
 	// every .title in its pages (a panel's heading, a setting's name)
-	&:not(.paused)
+	&:not(.paused):not(.startup)
 	{
 		.inner > .header > .title
 		{

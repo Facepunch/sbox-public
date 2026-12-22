@@ -45,7 +45,7 @@ public static partial class Rpc
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	public static void OnCallRpc<T1, T2, T3, T4, T5, T6>( WrappedMethod m, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6 ) => OnCallRpcInternal( m, new RpcArgs<T1, T2, T3, T4, T5, T6>( a1, a2, a3, a4, a5, a6 ) );
 
-	static void OnCallRpcInternal<TArgs>( WrappedMethod m, in TArgs args ) where TArgs : struct, IRpcArguments
+	internal static void OnCallRpcInternal<TArgs>( WrappedMethod m, in TArgs args, in ScriptCall script = default ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		var attribute = m.GetAttribute<RpcAttribute>();
 		if ( attribute is null ) return;
@@ -69,7 +69,7 @@ public static partial class Rpc
 		// Can they even call this shit
 		if ( !HasStaticPermission( Caller ?? Connection.Local, attribute.Flags ) ) return;
 
-		Resume( m );
+		Resume( m, script );
 	}
 
 	/// <summary>
@@ -86,7 +86,7 @@ public static partial class Rpc
 	/// <summary>
 	/// Do the actual send of the static RPC.
 	/// </summary>
-	private static void SendStaticRpc<TArgs>( WrappedMethod m, in TArgs args, RpcAttribute attribute ) where TArgs : struct, IRpcArguments
+	private static void SendStaticRpc<TArgs>( WrappedMethod m, in TArgs args, RpcAttribute attribute ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		// To the host (statics can't have an owner)
 		if ( attribute.Mode is RpcMode.Owner or RpcMode.Host && Networking.IsHost )

@@ -276,7 +276,7 @@ public struct Matrix : System.IEquatable<Matrix>
 	}
 
 	/// <summary>
-	/// Create a projection matrix. The matrix will be in the correct format for the engine, and will also be reverse z.
+	/// Replace the near plane of an engine perspective projection with a world-space clipping plane.
 	/// </summary>
 	public static Matrix CreateObliqueProjection( in Transform cameraTransform, in Sandbox.Plane clipPlane, in Matrix projectionMatrix )
 	{
@@ -290,10 +290,14 @@ public struct Matrix : System.IEquatable<Matrix>
 		q.x = (MathF.Sign( normal.x ) - m.M13) / m.M11;
 		q.y = (MathF.Sign( normal.y ) - m.M23) / m.M22;
 		q.z = 1f;
-		q.w = (1f - m.M33) / m.M34;
+		// The opposite far corner has view Z = -1 and clip Z = 1, so -M33 + M34 * w = 1.
+		// Its reciprocal distance is zero at infinity. Using the near distance here collapses
+		// distant refraction captures into the first few depth values behind the water surface.
+		q.w = (1f + m.M33) / m.M34;
 
 		var plane = new Vector4( normal, Vector3.Dot( cameraTransform.Position - clipPlane.Position, clipPlane.Normal ) );
-		var c = plane * (1.0f / System.Numerics.Vector4.Dot( plane, q ));
+		// A plane at or beyond the last corner must not divide by zero or flip the kept side.
+		var c = plane * (1.0f / MathF.Max( System.Numerics.Vector4.Dot( plane, q ), 1e-6f ));
 
 		m.M31 = -c.x;
 		m.M32 = -c.y;

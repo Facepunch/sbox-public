@@ -228,7 +228,7 @@ internal sealed unsafe class DrawRecording
 					case Op.TextureUavBarrier: backend.UavBarrier( (Texture)e.A ); break;
 					case Op.BufferUavBarrier: backend.UavBarrier( (GpuBuffer)e.A ); break;
 					case Op.SetBufferData: backend.SetBufferData( (GpuBuffer)e.A, (IntPtr)(data + e.I0), e.I1, e.I2 ); break;
-					case Op.ReadBufferAsync: backend.ReadBufferAsync( (GpuBuffer)e.A, (AsyncGPUReadback.BufferReadDelegate)e.B, e.I0, e.I1 ); break;
+					case Op.ReadBufferAsync: backend.ReadBufferAsync( (GpuBuffer)e.A, (BufferReadCallback)e.B, e.I0, e.I1 ); break;
 					case Op.CopyBuffer: backend.CopyBuffer( (GpuBuffer)e.A, (GpuBuffer)e.B, e.U0, e.U1, e.U2 ); break;
 					case Op.FillBuffer: backend.FillBuffer( (GpuBuffer)e.A, e.U0 ); break;
 					case Op.CopyStructureCount: backend.CopyStructureCount( (GpuBuffer)e.A, (GpuBuffer)e.B, e.U0 ); break;

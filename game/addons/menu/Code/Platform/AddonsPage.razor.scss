@@ -1,6 +1,6 @@
 @import "/Platform/_platform.scss";
 
-// The sidebar and panel layout are shared with CreateGamePage and ServersPage.
+// The sidebar and panel layout are shared with CreateGamePage.
 AddonsPage
 {
 	@include platform-side;
@@ -28,6 +28,26 @@ AddonsPage
 		top: 0;
 		height: 6.5vh;
 		flex-shrink: 0;
+	}
+
+	// In a game: when its changes take hold - a strip across the panel, under its bar
+	.panel > .notice
+	{
+		flex-shrink: 0;
+		flex-direction: row;
+		align-items: center;
+		gap: 10px;
+		padding: 12px 18px;
+		background-color: rgba( $platform-warning, 0.16 );
+		border-left: 4px solid $platform-warning;
+		color: $platform-warning;
+		font-size: 15px;
+		font-weight: 600;
+
+		i
+		{
+			font-size: 22px;
+		}
 	}
 
 	// In line too, over the heading - up into the space above it, so the heading stays where it was

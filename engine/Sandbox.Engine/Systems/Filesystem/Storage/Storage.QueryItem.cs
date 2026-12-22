@@ -15,6 +15,9 @@ public static partial class Storage
 	/// </summary>
 	public class QueryItem : IJsonOnDeserialized
 	{
+		// Only set on startup addons recovered from disk. Never stored in the Steam details cache.
+		internal string InstalledAddonFolder { get; init; }
+
 		/// <summary>
 		/// The item's Workshop id - what it's known by
 		/// </summary>

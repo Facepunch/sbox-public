@@ -125,6 +125,13 @@ KeyBind
 	{
 		background-color: rgba( $platform-primary, 0.35 );
 	}
+
+	// The second bind, until there's a first
+	&.locked
+	{
+		opacity: 0.4;
+		pointer-events: none;
+	}
 }
 
 @keyframes keybind-listening

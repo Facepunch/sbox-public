@@ -1,6 +1,6 @@
 namespace Sandbox;
 
-public partial class Bitmap
+public static partial class EngineBitmapExtensions
 {
 	internal static unsafe Bitmap CreateFromHdrBytes( ReadOnlySpan<byte> data, string extension )
 	{

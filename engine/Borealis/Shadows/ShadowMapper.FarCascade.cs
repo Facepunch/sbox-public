@@ -1,3 +1,5 @@
+using BitOperations = System.Numerics.BitOperations;
+
 namespace Borealis.Shadows;
 
 internal partial class ShadowMapper
@@ -36,14 +38,9 @@ internal partial class ShadowMapper
 	internal const float FarCacheEvictionTime = 2.0f;
 
 	/// <summary>
-	/// More separate regions than this in a frame and the whole cache is drawn instead.
-	/// </summary>
-	const int FarCacheMaxRegions = 8;
-
-	/// <summary>
 	/// Half the light-space depth range about the world origin. A fixed range keeps cached texel depths comparable across camera positions.
 	/// </summary>
-	internal const float FarCacheDepthRange = 131072f;
+	internal const float FarCacheDepthRange = 262144f;
 
 	/// <summary>
 	/// One camera's cached far cascade.
@@ -51,6 +48,7 @@ internal partial class ShadowMapper
 	internal sealed class FarCascade
 	{
 		internal WeakReference<object> Camera;
+		internal int Level;
 		internal ShadowMap Cache;
 
 		/// <summary>
@@ -65,7 +63,7 @@ internal partial class ShadowMapper
 
 		// What it was drawn for
 		internal object Light;
-		internal float Side;
+		internal float Side, DepthRange;
 		internal Rotation Rotation;
 		internal Vector3 Direction;
 		internal StaticFilter Filter;
@@ -111,7 +109,6 @@ internal partial class ShadowMapper
 	readonly record struct CellRect( long X0, long Y0, long X1, long Y1 )
 	{
 		public bool Empty => X1 <= X0 || Y1 <= Y0;
-		public long Cells => Empty ? 0 : (X1 - X0) * (Y1 - Y0);
 		public CellRect Clip( CellRect o ) => new( Math.Max( X0, o.X0 ), Math.Max( Y0, o.Y0 ), Math.Min( X1, o.X1 ), Math.Min( Y1, o.Y1 ) );
 	}
 
@@ -124,6 +121,8 @@ internal partial class ShadowMapper
 		public float Grid, Near, Range;
 	}
 
+	// Each byte holds one row of the 8 by 8 window, independent of its position in the world.
+	ulong dirtyCells;
 	readonly List<CellRect> farRegions = new();
 	readonly List<(Vector3 Min, Vector3 Max)> farChanges = new();
 
@@ -135,17 +134,17 @@ internal partial class ShadowMapper
 	/// <summary>
 	/// The camera's cached far cascade, made if it has none.
 	/// </summary>
-	FarCascade FarCascadeFor( object camera, int resolution )
+	FarCascade FarCascadeFor( object camera, int resolution, int level = 0 )
 	{
 		FarCascade found = null;
 		foreach ( var far in cache.FarCascades )
 		{
-			if ( far.Camera.TryGetTarget( out var c ) && c == camera ) { found = far; break; }
+			if ( far.Level == level && far.Camera.TryGetTarget( out var c ) && c == camera ) { found = far; break; }
 		}
 
 		if ( found is null )
 		{
-			found = new FarCascade { Camera = new WeakReference<object>( camera ) };
+			found = new FarCascade { Level = level, Camera = new WeakReference<object>( camera ) };
 			cache.FarCascades.Add( found );
 		}
 
@@ -163,23 +162,22 @@ internal partial class ShadowMapper
 
 	/// <summary>
 	/// Fit the camera's cached far cascade for this frame and work out which of its cells to draw: all of them when it's new,
-	/// the sun has turned <see cref="FarCacheSunDegrees"/>, its settings or <paramref name="reach"/> changed, the camera moved a
+	/// the sun has turned <see cref="FarCacheSunDegrees"/>, its settings or <paramref name="distance"/> changed, the camera moved a
 	/// whole window or cast casters have settled; otherwise the strip the camera's move brought in, and the cells changed
-	/// casters cover. <paramref name="reach"/> is how far from the camera it shadows, as a fraction of
-	/// <see cref="ShadowLimits.CascadeDistance"/>.
+	/// casters cover. Unlike the view-frustum splits, the cached sphere is centred on the camera, so its
+	/// radius uses the full world distance with distant levels and the fitted distance otherwise.
 	/// </summary>
-	Cascade FitFarCascade( FarCascade far, in ShadowViewInfo view, in ShadowLight light, StaticFilter filter, RenderWorldChanges changes, float reach, out FarFit fit )
+	Cascade FitFarCascade( FarCascade far, in ShadowViewInfo view, in ShadowLight light, StaticFilter filter, RenderWorldChanges changes, float distance, bool extended, out FarFit fit )
 	{
-		var distance = Limits.CascadeDistance * reach;
-
 		// The camera can be half a cell from the centre on each axis, and a sphere of the distance around it must fit
 		var side = distance * 2.0f / (1.0f - 1.0f / FarCacheCells);
 		var grid = side / FarCacheCells;
+		var depthRange = extended ? FarCacheDepthRange : 131072f;
 
 		var renderTags = view.RenderTags ?? [];
 		var excludeTags = view.ExcludeTags ?? [];
 
-		var whole = !far.Valid || far.Light != light.Key || far.Side != side || far.Filter != filter || far.SubWorlds != view.SubWorlds
+		var whole = !far.Valid || far.Light != light.Key || far.Side != side || far.DepthRange != depthRange || far.Filter != filter || far.SubWorlds != view.SubWorlds
 			|| !SameTags( far.RenderTags, renderTags ) || !SameTags( far.ExcludeTags, excludeTags ) || far.Changes != changes;
 
 		// The sun as it was drawn, until it has turned enough to show
@@ -201,21 +199,25 @@ internal partial class ShadowMapper
 		const int half = FarCacheCells / 2;
 		var window = new CellRect( cellX - half, cellY - half, cellX + half, cellY + half );
 		farRegions.Clear();
+		dirtyCells = 0;
 		if ( !whole )
 		{
 			// The strip the move brought in: new columns over the whole window, then new rows (between the old and new Y edges)
 			// over the columns it kept
 			var old = new CellRect( far.CellX - half, far.CellY - half, far.CellX + half, far.CellY + half );
-			if ( cellX > far.CellX ) farRegions.Add( window with { X0 = old.X1 } );
-			if ( cellX < far.CellX ) farRegions.Add( window with { X1 = old.X0 } );
+			if ( cellX > far.CellX ) MarkCells( window, window with { X0 = old.X1 } );
+			if ( cellX < far.CellX ) MarkCells( window, window with { X1 = old.X0 } );
 			var kept = window.Clip( old );
-			if ( cellY > far.CellY ) farRegions.Add( kept with { Y0 = old.Y1, Y1 = window.Y1 } );
-			if ( cellY < far.CellY ) farRegions.Add( kept with { Y0 = window.Y0, Y1 = old.Y0 } );
+			if ( cellY > far.CellY ) MarkCells( window, kept with { Y0 = old.Y1, Y1 = window.Y1 } );
+			if ( cellY < far.CellY ) MarkCells( window, kept with { Y0 = window.Y0, Y1 = old.Y0 } );
 
 			// Cells changed casters cover, where they were and are
 			whole |= !AddChangedCells( changes.Static, far.StaticRevision, window, right, up, grid );
 			whole |= !AddChangedCells( changes.Settled, far.SettledRevision, window, right, up, grid );
-			whole |= farRegions.Count > FarCacheMaxRegions;
+			if ( far.Level != 0 && light.World is not null && view.Camera is RenderView root )
+				AddNewlySettled( light.World, root, far, window, right, up, grid );
+
+			if ( !whole ) CollectRegions( window );
 		}
 
 		if ( whole )
@@ -225,6 +227,7 @@ internal partial class ShadowMapper
 			far.Valid = true;
 			far.Light = light.Key;
 			far.Side = side;
+			far.DepthRange = depthRange;
 			far.Rotation = rotation;
 			far.Direction = light.Direction;
 			far.Filter = filter;
@@ -250,8 +253,8 @@ internal partial class ShadowMapper
 		if ( changes.Settled is { } t ) far.SettledRevision = t.Revision;
 
 		// One depth encoding for every window (FarCacheDepthRange)
-		const float near = -FarCacheDepthRange;
-		const float range = FarCacheDepthRange * 2.0f;
+		var near = -depthRange;
+		var range = depthRange * 2.0f;
 		fit = new FarFit { Whole = whole, Grid = grid, Near = near, Range = range };
 
 		return new Cascade
@@ -277,19 +280,52 @@ internal partial class ShadowMapper
 		if ( !changes.ChangesSince( since, farChanges ) ) return false;
 
 		foreach ( var (min, max) in farChanges )
-		{
-			// The box's extent across the light, in cells
-			var center = (min + max) * 0.5f;
-			var extents = (max - min) * 0.5f;
-			var x = Vector3.Dot( center, right );
-			var y = Vector3.Dot( center, up );
-			var ex = MathF.Abs( extents.x * right.x ) + MathF.Abs( extents.y * right.y ) + MathF.Abs( extents.z * right.z );
-			var ey = MathF.Abs( extents.x * up.x ) + MathF.Abs( extents.y * up.y ) + MathF.Abs( extents.z * up.z );
-			var cells = new CellRect( (long)MathF.Floor( (x - ex) / grid ), (long)MathF.Floor( (y - ey) / grid ), (long)MathF.Floor( (x + ex) / grid ) + 1, (long)MathF.Floor( (y + ey) / grid ) + 1 ).Clip( window );
-			if ( !cells.Empty ) farRegions.Add( cells );
-		}
+			AddBounds( (min + max) * 0.5f, (max - min) * 0.5f, window, right, up, grid );
 
 		return true;
+	}
+
+	// The box's extent across the light, in cells.
+	void AddBounds( Vector3 center, Vector3 extents, CellRect window, Vector3 right, Vector3 up, float grid )
+	{
+		var x = Vector3.Dot( center, right );
+		var y = Vector3.Dot( center, up );
+		var ex = MathF.Abs( extents.x * right.x ) + MathF.Abs( extents.y * right.y ) + MathF.Abs( extents.z * right.z );
+		var ey = MathF.Abs( extents.x * up.x ) + MathF.Abs( extents.y * up.y ) + MathF.Abs( extents.z * up.z );
+		var cells = new CellRect( (long)MathF.Floor( (x - ex) / grid ), (long)MathF.Floor( (y - ey) / grid ), (long)MathF.Floor( (x + ex) / grid ) + 1, (long)MathF.Floor( (y + ey) / grid ) + 1 ).Clip( window );
+		MarkCells( window, cells );
+	}
+
+	void MarkCells( CellRect window, CellRect cells )
+	{
+		if ( cells.Empty ) return;
+		var row = ((1ul << (int)(cells.X1 - cells.X0)) - 1) << (int)(cells.X0 - window.X0);
+		for ( var y = cells.Y0; y < cells.Y1; y++ )
+			dirtyCells |= row << ((int)(y - window.Y0) * FarCacheCells);
+	}
+
+	// Take the first contiguous run and extend it down through every row that contains it.
+	// Even a checkerboard has a bounded number of passes and never draws an unchanged cell.
+	void CollectRegions( CellRect window )
+	{
+		while ( dirtyCells != 0 )
+		{
+			var first = BitOperations.TrailingZeroCount( dirtyCells );
+			var x = first % FarCacheCells;
+			var y = first / FarCacheCells;
+			var width = Math.Min( FarCacheCells - x, BitOperations.TrailingZeroCount( ~(dirtyCells >> first) ) );
+			var run = ((1ul << width) - 1) << first;
+			var end = y;
+			do
+			{
+				dirtyCells &= ~run;
+				run <<= FarCacheCells;
+				end++;
+			}
+			while ( run != 0 && (dirtyCells & run) == run );
+
+			farRegions.Add( new CellRect( window.X0 + x, window.Y0 + y, window.X0 + x + width, window.Y0 + end ) );
+		}
 	}
 
 	/// <summary>
@@ -303,7 +339,7 @@ internal partial class ShadowMapper
 		view.TexelLods = true;
 
 		// A baked sun's cache holds no static caster, whose lightmaps do: a static caster that animates is drawn whole over it
-		view.SplitsLods = !baked;
+		view.SplitsLods = !baked && far.Level == 0;
 
 		var resolution = far.Cache.Resolution;
 		var cellTexels = resolution / FarCacheCells;
@@ -320,10 +356,10 @@ internal partial class ShadowMapper
 				{
 					var y1 = Math.Min( cells.Y1, FloorTo( y0, FarCacheCells ) + FarCacheCells );
 					var part = view;
-					part.Name = "CSM Far Cache";
+					part.Name = far.Level == 0 ? "CSM Far Cache" : "CSM Distant Cache";
 					part.Target = far.Cache;
 					part.Region = ++region;
-					part.StaticFilter = baked ? StaticFilter.SettledNoStatic : StaticFilter.Settled;
+					part.StaticFilter = far.Level != 0 ? StaticFilter.Distant : baked ? StaticFilter.SettledNoStatic : StaticFilter.Settled;
 					part.SettledStamp = far.SettledStamp;
 					part.RestlessStamp = far.RestlessStamp;
 					part.Position = right * ((x0 + x1) * 0.5f * fit.Grid) + up * ((y0 + y1) * 0.5f * fit.Grid) + forward * fit.Near;
@@ -339,6 +375,9 @@ internal partial class ShadowMapper
 				x0 = x1;
 			}
 		}
+
+		// Distant levels stay wrapped and are sampled directly. No dynamic overlay or copy.
+		if ( far.Level != 0 ) return;
 
 		// The window's top left cell, wrapped, is where the cascade starts in the cache
 		const int half = FarCacheCells / 2;

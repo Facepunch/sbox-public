@@ -64,6 +64,32 @@ public class AddonPublishingTests
 	}
 
 	/// <summary>
+	/// An addon that publishes referenced assets only ships its Resources folder and the files its rules include.
+	/// Maps keep publishing by their rules alone.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "addon", true )]
+	[DataRow( "map", false )]
+	public void ReferencedOnlyAddonsPublishResourcesFolders( string type, bool includesResourcesFolder )
+	{
+		// Arrange
+		Directory.CreateDirectory( Path.Combine( directory, "Assets", "Resources" ) );
+		File.WriteAllText( Path.Combine( directory, "Assets", "Resources", "data.json" ), "{}" );
+		project.Config.Type = type;
+		project.Config.PublishUsedAssetsOnly = true;
+		project.Config.Resources = "scripts/*\n!settings.json";
+		var expected = new List<string> { "scripts/toy.csx" };
+		if ( includesResourcesFolder )
+			expected.Add( "Resources/data.json" );
+
+		// Act
+		var publisher = Sandbox.Tasks.AsyncPump.RunSynchronously( () => ProjectPublisher.FromProject( project ) );
+
+		// Assert
+		CollectionAssert.AreEquivalent( expected, publisher.Manifest.Assets.Select( x => x.Name ).ToArray() );
+	}
+
+	/// <summary>
 	/// Addon gameplay sources produce no assemblies and explain why they are skipped.
 	/// </summary>
 	[TestMethod]

@@ -42,6 +42,7 @@ public class ModelPropData
 	/// <summary>
 	/// When this model is used as prop_physics, it's health will be set to this value.
 	/// </summary>
+	[JsonNumberHandling( JsonNumberHandling.AllowReadingFromString )]
 	public float Health { get; set; } = -1;
 
 	/// <summary>
@@ -57,19 +58,19 @@ public class ModelPropData
 	/// <summary>
 	/// Amount of damage to do at the center on the explosion. It will falloff over distance.
 	/// </summary>
-	[JsonPropertyName( "explosive_damage" )]
+	[JsonPropertyName( "explosive_damage" ), ShowIf( nameof( Explosive ), true )]
 	public float ExplosionDamage { get; set; } = -1;
 
 	/// <summary>
 	/// Range of explosion's damage.
 	/// </summary>
-	[JsonPropertyName( "explosive_radius" )]
+	[JsonPropertyName( "explosive_radius" ), ShowIf( nameof( Explosive ), true )]
 	public float ExplosionRadius { get; set; } = -1;
 
 	/// <summary>
 	/// Scale of the force applied to entities damaged by the explosion and the models break pieces.
 	/// </summary>
-	[JsonPropertyName( "explosive_force" ), Title( "Force Scale" )]
+	[JsonPropertyName( "explosive_force" ), Title( "Force Scale" ), ShowIf( nameof( Explosive ), true )]
 	public float ExplosionForce { get; set; } = -1;
 
 	/// <summary>

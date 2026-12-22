@@ -268,7 +268,9 @@ public partial class Scene : GameObject
 	/// <summary>
 	/// A destroyed scene should go with the next collections. One still reachable long after is held by something that
 	/// outlives it - most often a static field or a static dictionary keyed by <see cref="Scene"/>, <see cref="GameObject"/>
-	/// or a component - and keeps every object, model and texture it had alive.
+	/// or a component - and keeps every object, model and texture it had alive. On Satori, reported only once two full
+	/// collections have finished since, as it can let a request come to nothing; the stock collector's second collection gets
+	/// 5 seconds.
 	/// </summary>
 	static async System.Threading.Tasks.Task WarnIfStillReferenced( WeakReference scene, string name )
 	{
@@ -276,10 +278,10 @@ public partial class Scene : GameObject
 		{
 			await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( LeakCheckSeconds / 2 ) );
 			if ( !scene.IsAlive ) return;
-			GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+			if ( !await ManagedHeap.CollectFullAsync() ) return;
 		}
 
-		await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( 5 ) );
+		if ( !ManagedHeap.IsSatori ) await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( 5 ) );
 		if ( !scene.IsAlive ) return;
 
 		Log.Warning( $"Scene '{name}' is still referenced {LeakCheckSeconds:0} s after it was destroyed, so everything in it stays in memory. "

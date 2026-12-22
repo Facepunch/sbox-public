@@ -26,6 +26,14 @@ public sealed class InflatorTool : ToolMode
 	[Sync] int ResizeDirection { get; set; }
 	int _pendingDirection;
 
+	[Sync] GameObject ResizeTarget { get; set; }
+	[Sync] Vector3 ResizeLocalHit { get; set; }
+	GameObject _pendingTarget;
+	Vector3 _pendingLocalHit;
+
+	const string OrbPrefab = "entities/particles/emitter/fx_energy_orb.prefab";
+	GameObject _orb;
+
 	SoundHandle _resizeSound;
 	int _resizeSoundDirection;
 
@@ -43,6 +51,8 @@ public sealed class InflatorTool : ToolMode
 		_pendingDirection = 0;
 		base.OnControl();
 		ResizeDirection = _pendingDirection;
+		ResizeTarget = _pendingDirection != 0 ? _pendingTarget : null;
+		ResizeLocalHit = _pendingLocalHit;
 	}
 
 	protected override void OnUpdate()
@@ -58,8 +68,11 @@ public sealed class InflatorTool : ToolMode
 		{
 			if ( !IsProxy ) ResizeDirection = 0;
 			StopResizeSound();
+			StopOrb();
 			return;
 		}
+
+		UpdateOrb();
 
 		if ( ResizeDirection == 0 )
 		{
@@ -88,11 +101,13 @@ public sealed class InflatorTool : ToolMode
 		base.OnDisabled();
 		if ( !IsProxy ) ResizeDirection = 0;
 		StopResizeSound();
+		StopOrb();
 	}
 
 	protected override void OnDestroy()
 	{
 		StopResizeSound();
+		StopOrb();
 		base.OnDestroy();
 	}
 
@@ -103,12 +118,47 @@ public sealed class InflatorTool : ToolMode
 		_resizeSoundDirection = 0;
 	}
 
+	void UpdateOrb()
+	{
+		var target = ResizeTarget;
+		if ( ResizeDirection == 0 || !target.IsValid() )
+		{
+			StopOrb();
+			return;
+		}
+
+		var position = target.WorldTransform.PointToWorld( ResizeLocalHit );
+
+		if ( !_orb.IsValid() )
+		{
+			_orb = GameObject.Clone( OrbPrefab, new CloneConfig { Transform = new Transform( position ), StartEnabled = false } );
+			if ( !_orb.IsValid() ) return;
+
+			_orb.NetworkMode = NetworkMode.Never;
+			_orb.Flags |= GameObjectFlags.NotSaved;
+			_orb.Enabled = true;
+		}
+
+		_orb.WorldPosition = position;
+	}
+
+	void StopOrb()
+	{
+		if ( !_orb.IsValid() ) return;
+
+		Component.ITemporaryEffect.DisableLoopingEffects( _orb );
+		_orb.AddComponent<TemporaryEffect>().DestroyAfterSeconds = 0;
+		_orb = null;
+	}
+
 	void OnGrow()
 	{
 		var select = TraceSelect();
 		IsValidState = select.IsValid() && !select.IsWorld;
 		if ( !IsValidState ) return;
 		_pendingDirection = 1;
+		_pendingTarget = select.GameObject;
+		_pendingLocalHit = select.LocalTransform.Position;
 		if ( timeSinceAction < 0.03f ) return;
 
 		Resize( select.GameObject, 0.033f );
@@ -121,6 +171,8 @@ public sealed class InflatorTool : ToolMode
 		IsValidState = select.IsValid() && !select.IsWorld;
 		if ( !IsValidState ) return;
 		_pendingDirection = -1;
+		_pendingTarget = select.GameObject;
+		_pendingLocalHit = select.LocalTransform.Position;
 		if ( timeSinceAction < 0.03f ) return;
 
 		Resize( select.GameObject, -0.033f );

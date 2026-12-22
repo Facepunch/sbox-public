@@ -159,7 +159,7 @@ internal static class PlanarReflections
 		bool unclipped = eyeHeight <= MathF.Max( 0.5f, clipOffset ) + zNear * 2;
 
 		var (width, height) = RenderTarget.ScaleDownSize( viewportSize, downsample );
-		var target = RenderTarget.GetCaptureTemporary( width, height, ImageFormat.RGBA16161616F, ImageFormat.Default, "Planar reflection" );
+		var target = RenderTarget.GetCaptureTemporary( width, height, ImageFormat.RGBA16161616F, ImageFormat.Default, "Planar reflection", camera, viewportSize );
 
 		return new Reflection
 		{

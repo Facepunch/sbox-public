@@ -187,6 +187,19 @@ public class RenderThreadFailureTests
 		Assert.AreEqual( 0, backend.ValidationErrors );
 	}
 
+	[TestMethod]
+	public void ScreenshotLeavesTheLastFramePresentable()
+	{
+		using var harness = Harness.Create();
+		var backend = harness.Backend;
+		Assert.IsTrue( harness.Window.Present( Color.Black, true, static () => { } ) );
+		var output = backend.TextureOf( harness.Window.Target );
+		backend.ReadBytes( harness.Window.Target );
+		Assert.IsTrue( harness.Window.PresentAgain( backend.Device, output ) );
+		backend.Device.WaitIdle();
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
 	/// <summary>
 	/// The window presenting its last frame again while the main thread is away fails after it began its list (the copy or
 	/// the submit throws): the list is given up rather than left recording, and the image it acquired stays for the next

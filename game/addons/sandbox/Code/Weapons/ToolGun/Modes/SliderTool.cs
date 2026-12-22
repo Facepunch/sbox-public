@@ -113,6 +113,7 @@ public sealed class SliderTool : BaseConstraintToolMode
 		// a straight line, the owner's material came with the create RPC
 		RopeLook.AddLine( go1, go2, Configuration, Radius, Tint, splineInterpolation: 0 );
 
+		SetOwner( go2, go1 );
 		go2.NetworkSpawn();
 		go1.NetworkSpawn();
 

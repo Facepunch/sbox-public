@@ -11,12 +11,13 @@ public interface IAnalyzerTest
 public abstract partial class Analyzer : DiagnosticAnalyzer
 {
 	public virtual DiagnosticDescriptor Rule { get; }
+	public virtual GeneratedCodeAnalysisFlags GeneratedCodeAnalysis => GeneratedCodeAnalysisFlags.Analyze;
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create( Rule );
 
 	public sealed override void Initialize( AnalysisContext context )
 	{
-		context.ConfigureGeneratedCodeAnalysis( GeneratedCodeAnalysisFlags.Analyze );
+		context.ConfigureGeneratedCodeAnalysis( GeneratedCodeAnalysis );
 		context.EnableConcurrentExecution();
 
 		Init( context );

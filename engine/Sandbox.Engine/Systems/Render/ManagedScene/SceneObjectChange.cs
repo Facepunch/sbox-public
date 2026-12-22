@@ -31,7 +31,8 @@ internal enum SceneObjectChange
 	Bones = 1 << 8,
 
 	/// <summary>
-	/// A light's or environment probe's own settings: colour, radius, shadows, cones, cubemap and so on.
+	/// A light's or environment probe's own settings (colour, radius, shadows, cones, cubemap and so on), or a
+	/// <see cref="SceneModelInstances"/>' distance fade.
 	/// </summary>
 	Settings = 1 << 9,
 

@@ -15,7 +15,8 @@ namespace Borealis.Backend;
 /// </summary>
 internal sealed class SurfacePipelineManifest
 {
-	const string Header = "borealis surface pipelines 1";
+	// Version 1 can supply duplicate specialization IDs even when the current stage has unique slots.
+	const string Header = "borealis surface pipelines 2";
 
 	/// <summary>Maximum number of pipeline requests retained across runs.</summary>
 	public const int MaxEntries = 20000;
@@ -108,6 +109,18 @@ internal sealed class SurfacePipelineManifest
 
 		lock ( gate ) Replayed += requests.Count;
 		return requests;
+	}
+
+	/// <summary>A released program needs its pipelines again on the next game load, including draws first seen this run.</summary>
+	public void Rearm( string file )
+	{
+		if ( path is null ) return;
+		lock ( gate )
+		{
+			var prefix = file + "\t";
+			var requests = lines.FindAll( line => line.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) );
+			if ( requests.Count > 0 ) pending[file] = requests;
+		}
 	}
 
 	/// <summary>Discards a request that cannot be replayed.</summary>
@@ -220,8 +233,8 @@ internal sealed class SurfacePipelineManifest
 		{
 			var f = text.Split( ',' );
 			if ( f.Length != 4 || !Int( f[0], out var semantic ) || !Int( f[1], out var index ) || !Int( f[2], out var format ) || !Int( f[3], out var offset ) ) return false;
-			if ( !Enum.IsDefined( (Borealis.Source2.Shaders.VertexSemantic)semantic ) || !Enum.IsDefined( (VertexFormat)format ) ) return false;
-			fields.Add( new VertexLayout.Field( (Borealis.Source2.Shaders.VertexSemantic)semantic, index, (VertexFormat)format, offset ) );
+			if ( !Enum.IsDefined( (Borealis.Shaders.VertexSemantic)semantic ) || !Enum.IsDefined( (VertexFormat)format ) ) return false;
+			fields.Add( new VertexLayout.Field( (Borealis.Shaders.VertexSemantic)semantic, index, (VertexFormat)format, offset ) );
 		}
 
 		if ( !ReadConstants( p[9], pass.Pass.Vertex, out var vertexConstants ) || !ReadConstants( p[10], pass.Pass.Pixel, out var pixelConstants ) ) return false;

@@ -9,6 +9,15 @@ public class ScriptedEmitter : GameResource, IDefinitionResource
 	public PrefabFile Prefab { get; set; }
 
 	[Property]
+	public EffectDirection Direction { get; set; } = EffectDirection.Forward;
+
+	public enum EffectDirection
+	{
+		Forward,
+		Up,
+	}
+
+	[Property]
 	public string Title { get; set; }
 
 	[Property]

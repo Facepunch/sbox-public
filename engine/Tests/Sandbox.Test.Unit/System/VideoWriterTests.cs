@@ -55,6 +55,43 @@ public class VideoWriterTests
 	}
 
 	/// <summary>
+	/// H.264 and AAC only go in MP4.
+	/// </summary>
+	[TestMethod]
+	public void RejectCodecsTheContainerCannotHold()
+	{
+		var config = new VideoWriter.Config { Width = 64, Height = 64, Codec = VideoWriter.Codec.H264, AudioCodec = VideoWriter.AudioCodec.AAC };
+		VideoWriter.ValidateConfig( config );
+
+		config.Container = VideoWriter.Container.WebM;
+		Assert.ThrowsException<ArgumentException>( () => VideoWriter.ValidateConfig( config ) );
+
+		config.Codec = VideoWriter.Codec.AV1;
+		Assert.ThrowsException<ArgumentException>( () => VideoWriter.ValidateConfig( config ) );
+
+		config.AudioCodec = VideoWriter.AudioCodec.Opus;
+		VideoWriter.ValidateConfig( config );
+	}
+
+	/// <summary>
+	/// Movie Maker exports MP4 as H.264 and AAC, and WebM, which can't hold them, as AV1 and Opus.
+	/// </summary>
+	[TestMethod]
+	public void MovieExportUsesCodecsTheContainerCanHold()
+	{
+		var export = new Sandbox.MovieMaker.VideoExportConfig();
+
+		var webm = export.GetVideoWriterConfig( "movie.webm" );
+		VideoWriter.ValidateConfig( webm );
+		Assert.AreEqual( VideoWriter.Codec.AV1, webm.Codec );
+		Assert.AreEqual( VideoWriter.AudioCodec.Opus, webm.AudioCodec );
+
+		var mp4 = export.GetVideoWriterConfig( "movie.mp4" );
+		Assert.AreEqual( VideoWriter.Codec.H264, mp4.Codec );
+		Assert.AreEqual( VideoWriter.AudioCodec.AAC, mp4.AudioCodec );
+	}
+
+	/// <summary>
 	/// Movie Maker's recommended bitrate stays within what the writer accepts.
 	/// </summary>
 	[TestMethod]

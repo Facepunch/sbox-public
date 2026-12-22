@@ -1,0 +1,13 @@
+
+Layer0
+{
+	shader "shaders/complex.shader"
+
+	TextureColor "models/sbox/kitchen/cooking_pots_pans/materials/pots_pans_color.png"
+	TextureAmbientOcclusion "models/sbox/kitchen/cooking_pots_pans/materials/pots_pans_ao.png"
+	TextureNormal "models/sbox/kitchen/cooking_pots_pans/materials/pots_pans_normal.png"
+	TextureRoughness "models/sbox/kitchen/cooking_pots_pans/materials/pots_pans_rough.png"
+	F_METALNESS_TEXTURE 1
+	TextureMetalness "models/sbox/kitchen/cooking_pots_pans/materials/pots_pans_metal.png"
+
+}

@@ -3,7 +3,7 @@ using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Models;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using BackendVertexField = Borealis.Backend.VertexField;
@@ -230,8 +230,9 @@ internal sealed partial class BorealisVulkanRenderBackend
 			}
 		}
 
-		// Match the model buffer's packing for legacy 8:8:8:8 normals.
-		if ( source.LegacyTangentFrame && source.Find( "NORMAL" ) is { } normal ) TangentFrame.RepackLegacy( data, count, outStride, normal.Offset );
+		// Use the same tangent encoding as the indexed draw.
+		if ( source.Find( "NORMAL" ) is { NeedsTangentRepack: true } normal )
+			TangentFrame.Repack( data, count, outStride, normal.Offset, normal.Format );
 
 		var buffer = gpu.CreateBuffer( new BufferInfo { Size = data.Length, Usage = BufferUsage.Vertex | BufferUsage.CopyDestination, Name = $"{file.Name} {mesh.Name} unrolled {draw.DrawCall}" } );
 		gpu.WriteBuffer( buffer, data );

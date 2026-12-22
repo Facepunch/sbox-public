@@ -278,26 +278,21 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 
 		var physics = CarryRagdoll();
 
-		// It moves off as the body was moving
-		physics.CopyBonesFrom( Renderer, true );
-		var lying = DropKnockdownRagdoll();
-
-		BecomeRagdoll();
-
-		// Knocked down, each body takes over from the one that lay there
-		if ( lying is not null )
+		if ( ReleaseKnockdownRagdoll() is null )
 		{
+			physics.CopyBonesFrom( Renderer, true );
+		}
+		else
+		{
+			// Keep the pose and momentum of the bodies already lying there.
+			KnockdownState = KnockdownStates.None;
 			foreach ( var body in physics.Bodies )
 			{
-				if ( !body.Component.IsValid() || !lying.TryGetValue( body.Bone, out var was ) )
-					continue;
-
-				body.Component.WorldTransform = was.Transform;
-				body.Component.Velocity = was.Velocity;
-				body.Component.AngularVelocity = was.AngularVelocity;
+				if ( body.Component.IsValid() ) body.Component.EnableImpactDamage = true;
 			}
 		}
 
+		BecomeRagdoll();
 		IsCorpse = true;
 		return GameObject;
 	}
@@ -306,8 +301,8 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 	[Sync( SyncFlags.FromHost )] private bool IsCorpse { get; set; }
 
 	/// <summary>
-	/// The ragdoll an NPC carries on its renderer from spawn, off until it dies. Every machine has it and makes its own
-	/// bodies for it, so dying sends nothing but where the host's bodies are. Added on the host, before the NPC is
+	/// The ragdoll an NPC carries on its renderer from spawn, used for knockdown and death. Every machine has it and makes its own
+	/// bodies for it, so only the state and body transforms need syncing. Added on the host, before the NPC is
 	/// networked so that it goes out with it.
 	/// </summary>
 	private ModelPhysics CarryRagdoll()
@@ -330,7 +325,6 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 		return physics;
 	}
 
-	// The one whose parts every machine makes, which tells it from a knockdown's on any of them
 	private ModelPhysics FindRagdoll()
 	{
 		if ( !Renderer.IsValid() )
@@ -363,7 +357,7 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 		if ( FindRagdoll() is not { } physics )
 			return;
 
-		// Any other ragdoll on the bones, like the one it was knocked down in, goes first and for good. Every machine
+		// Remove any other physics driving the same bones. Every machine
 		// removes its own, so nothing is sent. Gone now, even inside a batch like a blast's, as the next is made on the same bones.
 		using ( Scene.BatchGroup() )
 		{

@@ -1,10 +1,13 @@
 ﻿using Refit;
+using System.Net;
 using System.Reflection;
 
 namespace Sandbox.Services;
 
 public partial class ServiceApi : IDisposable
 {
+	internal const DecompressionMethods ResponseCompression = DecompressionMethods.Brotli | DecompressionMethods.GZip;
+
 	public IPackageApi Package { get; }
 	public IVersionApi Version { get; }
 	public IStatsApi Stats { get; }
@@ -37,7 +40,8 @@ public partial class ServiceApi : IDisposable
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
 		// HttpClient will dispose the handlers
-		client = new HttpClient( new LoggingHandler( new HttpClientHandler() ) )
+		var handler = new HttpClientHandler { AutomaticDecompression = ResponseCompression };
+		client = new HttpClient( new LoggingHandler( handler ) )
 		{
 			BaseAddress = new Uri( url )
 		};

@@ -197,7 +197,6 @@ public class MainAssetBrowser : WrappedAssetBrowser
 		if ( package.TypeName == "game" ) return false;
 		if ( package.TypeName == "collection" ) return false;
 		if ( package.TypeName == "addon" ) return false;
-		if ( package.TypeName == "library" ) return false;
 
 		if ( package.GetMeta<string>( "PrimaryAsset" ) is not string )
 			return false;

@@ -15,6 +15,7 @@ public class BindingCheckGarbageTests : GpuTest
 	/// </summary>
 	[TestMethod]
 	[TestCategory( "Slow" )]
+	[TestCategory( Allocations.Category )]
 	public void CheckingChangedValuesMakesNoGarbage()
 	{
 		var folder = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"borealis-binding-checks-{Guid.NewGuid():N}" );
@@ -45,16 +46,19 @@ public class BindingCheckGarbageTests : GpuTest
 			compute.Checks.Check( variant, attributes );
 
 			// Only the checks are counted: setting a handle boxes it
-			long garbage = 0;
-			for ( int i = 0; i < 200; i++ )
+			Allocations.AssertBytesSettle( "200 checks of a changed value", () =>
 			{
-				attributes.Set( "Items", (i & 1) == 0 ? first : second );
-				var before = GC.GetAllocatedBytesForCurrentThread();
-				compute.Checks.Check( variant, attributes );
-				garbage += GC.GetAllocatedBytesForCurrentThread() - before;
-			}
+				long garbage = 0;
+				for ( int i = 0; i < 200; i++ )
+				{
+					attributes.Set( "Items", (i & 1) == 0 ? first : second );
+					var before = GC.GetAllocatedBytesForCurrentThread();
+					compute.Checks.Check( variant, attributes );
+					garbage += GC.GetAllocatedBytesForCurrentThread() - before;
+				}
 
-			Assert.AreEqual( 0, garbage, "bytes allocated by 200 checks of a changed value" );
+				return garbage;
+			} );
 			Assert.IsNull( said.FirstOrDefault( s => s.Contains( "'Items'", StringComparison.Ordinal ) ), string.Join( "\n", said ) );
 
 			Device.Destroy( first );

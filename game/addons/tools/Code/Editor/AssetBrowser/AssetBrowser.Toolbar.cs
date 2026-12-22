@@ -11,7 +11,7 @@ public partial class AssetBrowser : Widget
 		toolbar.Margin = 2;
 
 		var newButton = toolbar.Add( new AddButton( "New", "add" ) );
-		newButton.MouseLeftPress = OpenCreateMenu;
+		newButton.MouseLeftPress = () => OpenCreateMenu( newButton );
 		newButton.Bind( "Enabled" ).ReadOnly().From( () => CurrentLocation is DiskLocation && CurrentLocation.Type is LocationType.Assets or LocationType.Code, null );
 
 		toolbar.AddSpacingCell( 8.0f );
@@ -135,14 +135,7 @@ public partial class AssetBrowser : Widget
 		ViewMode.Update();
 	}
 
-	void OpenCreateMenu()
-	{
-		var menu = new ContextMenu();
-
-		CreateAsset.AddOptions( menu, CurrentLocation );
-
-		menu.OpenAt( Application.CursorPosition );
-	}
+	void OpenCreateMenu( Widget anchor ) => CreateAsset.OpenPopup( this, CurrentLocation, anchor );
 }
 
 file class AddButton : Widget

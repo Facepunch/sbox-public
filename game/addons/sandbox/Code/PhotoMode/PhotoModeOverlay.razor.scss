@@ -1,0 +1,246 @@
+@import "/UI/Theme.scss";
+
+@mixin component-theme
+{
+	PhotoModeOverlay
+	{
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		pointer-events: none;
+		font-family: $body-font;
+
+		.guides
+		{
+			position: absolute;
+			top: 0;
+			right: 0;
+			bottom: 0;
+			left: 0;
+			pointer-events: none;
+
+			> div
+			{
+				position: absolute;
+				background-color: #ffffff85;
+				box-shadow: 0 0 2px #0009;
+			}
+
+			.vertical
+			{
+				height: 100%;
+				width: 1px;
+
+				&.first
+				{
+					left: 33.333%;
+				}
+
+				&.second
+				{
+					left: 66.667%;
+				}
+			}
+
+			.horizontal
+			{
+				width: 100%;
+				height: 1px;
+
+				&.first
+				{
+					top: 33.333%;
+				}
+
+				&.second
+				{
+					top: 66.667%;
+				}
+			}
+		}
+
+		&.editing
+		{
+			pointer-events: all;
+		}
+
+		.flight-hint
+		{
+			position: absolute;
+			bottom: $deadzone-y;
+			width: 100%;
+			justify-content: center;
+
+			.shortcuts
+			{
+				@include ui-hint;
+				gap: 24px;
+				padding: 10px 18px;
+				border-radius: $ui-menu-radius;
+
+				> div
+				{
+					align-items: center;
+					gap: 8px;
+				}
+
+				InputHint
+				{
+					height: 28px;
+				}
+
+				label
+				{
+					font-size: 15px;
+				}
+			}
+		}
+
+		.picker
+		{
+			position: absolute;
+			top: 0;
+			right: 0;
+			bottom: 0;
+			left: 0;
+			cursor: crosshair;
+			justify-content: center;
+			align-items: flex-start;
+			padding-top: $deadzone-y;
+
+			.prompt
+			{
+				@include ui-hint;
+				align-items: center;
+				gap: 8px;
+				pointer-events: none;
+			}
+		}
+
+		.capture
+		{
+			@include ui-selected;
+		}
+
+		.window
+		{
+			@include ui-menu-window;
+			position: absolute;
+			top: $deadzone-y;
+			left: $deadzone-x;
+			width: 390px;
+			max-width: 90%;
+			bottom: $deadzone-y;
+			box-shadow: 0 8px 32px #0005;
+
+			.heading
+			{
+				@include ui-menu-window-header;
+
+				> IconPanel
+				{
+					color: $ui-hover-border;
+				}
+
+				> label
+				{
+					@include ui-ellipsis;
+					flex-grow: 1;
+				}
+			}
+
+			.tabs
+			{
+				flex-shrink: 0;
+				padding: 6px;
+				gap: 3px;
+				border-bottom: 1px solid $ui-separator;
+
+				.tab
+				{
+					@include ui-selectable;
+					flex-grow: 1;
+					flex-basis: 0;
+					flex-direction: column;
+					align-items: center;
+					justify-content: center;
+					height: 54px;
+					gap: 3px;
+					font-size: 12px;
+					font-weight: 600;
+					color: $ui-text-label;
+					border-radius: $ui-menu-radius;
+
+					IconPanel
+					{
+						font-size: 20px;
+					}
+				}
+			}
+
+			UISettingsPane
+			{
+				height: auto;
+				min-height: 0;
+				background-color: transparent;
+
+				UISheet .sheet-row > .label
+				{
+					width: 44%;
+				}
+			}
+
+			.tip
+			{
+				@include ui-subtitle;
+				margin: 12px 0;
+				flex-shrink: 0;
+			}
+
+			.actions
+			{
+				gap: 6px;
+				flex-shrink: 0;
+
+				&.focus
+				{
+					margin-top: 12px;
+				}
+
+				> UIButton
+				{
+					height: $ui-menu-control-height;
+
+					&:not(.icon-only)
+					{
+						flex-grow: 1;
+					}
+				}
+			}
+
+			.rig
+			{
+				height: $ui-menu-control-height;
+				flex-shrink: 0;
+				align-items: center;
+				justify-content: space-between;
+
+				.switchcontrol
+				{
+					@include ui-switch;
+
+					.switch-label
+					{
+						color: $ui-text-label;
+						font-size: 14px;
+						font-weight: 600;
+					}
+				}
+			}
+		}
+	}
+}
+
+@import "/UI/Theme/Apply.scss";

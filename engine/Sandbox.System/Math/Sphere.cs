@@ -122,7 +122,7 @@ public struct Sphere
 	{
 		get
 		{
-			return Center + System.Random.Shared.VectorInSphere( Radius );
+			return Center + SandboxSystem.Random.VectorInSphere( Radius );
 		}
 	}
 
@@ -134,7 +134,7 @@ public struct Sphere
 	{
 		get
 		{
-			return Center + System.Random.Shared.VectorInSphere( 1 ).Normal * Radius;
+			return Center + SandboxSystem.Random.VectorInSphere( 1 ).Normal * Radius;
 		}
 	}
 }

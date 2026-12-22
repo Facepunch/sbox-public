@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Reflection;
 using System.Reflection.Emit;
 using Sandbox.Engine;
@@ -185,49 +186,191 @@ public class ScriptSystemTests
 		return module.Assembly;
 	}
 
+	// The runtime's pool for sandboxed code, the one package code gets from ArrayPool<T>.Shared (ArrayPoolSandboxTest)
+	static object SandboxedPool( Type element ) => typeof( ArrayPool<> ).MakeGenericType( element )
+		.GetProperty( "SandboxedShared", BindingFlags.NonPublic | BindingFlags.Static ).GetValue( null );
+
+	static object TrustedPool( Type element ) => typeof( ArrayPool<> ).MakeGenericType( element ).GetProperty( "Shared" ).GetValue( null );
+
 	/// <summary>
-	/// The safe shared pool supports buffer operations through its returned runtime implementation.
+	/// A script's ArrayPool&lt;T&gt;.Shared is the runtime's pool for sandboxed code, however it's spelled and wherever the
+	/// script reads it, interpreted or compiled, and never the pool trusted code rents from.
 	/// </summary>
 	[TestMethod]
-	public void SafeArrayPoolSupportsRentAndReturn()
+	[DataRow( "return System.Buffers.ArrayPool<int>.Shared;" )]
+	[DataRow( "using System.Buffers; return ArrayPool<int>.Shared;" )]
+	[DataRow( "System.Func<object> read = () => System.Buffers.ArrayPool<int>.Shared; return read();" )]
+	[DataRow( "class PoolReader { public object Read() => System.Buffers.ArrayPool<int>.Shared; } return new PoolReader().Read();" )]
+	[DataRow( "object pool = null; for ( var i = 0; i < 1000; i++ ) { pool = System.Buffers.ArrayPool<int>.Shared; } return pool;" )]
+	public void ScriptArrayPoolIsThePackagePool( string source )
 	{
-		var script = context.Scripting.CreateScript( """
-			var pool = Sandbox.Internal.PublicArrayPool<int>.Shared;
-			var buffer = pool.Rent(4);
-			buffer[0] = 42;
-			var value = buffer[0];
-			pool.Return(buffer, true);
-			return value;
-			""" );
-		Assert.AreEqual( 42, script.RunAndReturn<int>(), script.LastError?.ToString() );
-		Assert.IsNull( script.LastError );
-		Assert.AreSame( PublicArrayPool<int>.Shared, context.Scripting.Run<object>( "return Sandbox.Internal.PublicArrayPool<int>.Shared;" ) );
+		var script = context.Scripting.CreateScript( source );
 
-		var bclPool = context.Scripting.CreateScript( "return System.Buffers.ArrayPool<int>.Shared;" );
-		Assert.IsFalse( bclPool.Run() );
-		Assert.IsNotNull( bclPool.LastError );
+		// Enough runs for the script to be compiled
+		for ( var i = 0; i < 40; i++ )
+		{
+			var pool = script.RunAndReturn<object>();
+			Assert.IsNull( script.LastError, script.LastError?.ToString() );
+			Assert.AreNotSame( ArrayPool<int>.Shared, pool, "A script got the pool trusted code rents from" );
+			Assert.AreSame( SandboxedPool( typeof( int ) ), pool );
+		}
 	}
 
 	/// <summary>
-	/// Familiar builder names construct the same safe wrapper used by compiled addon C#.
+	/// The same holds for every element type, including the script's own.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "return System.Buffers.ArrayPool<byte>.Shared;" )]
+	[DataRow( "return System.Buffers.ArrayPool<string>.Shared;" )]
+	[DataRow( "return System.Buffers.ArrayPool<Vector3>.Shared;" )]
+	[DataRow( "class PoolItem { } return System.Buffers.ArrayPool<PoolItem>.Shared;" )]
+	[DataRow( "struct PoolValue { public int X; } return System.Buffers.ArrayPool<PoolValue>.Shared;" )]
+	public void ScriptArrayPoolIsThePackagePoolForEveryElementType( string source )
+	{
+		var script = context.Scripting.CreateScript( source );
+		var pool = script.RunAndReturn<object>();
+		Assert.IsNull( script.LastError, script.LastError?.ToString() );
+
+		var element = pool.GetType().BaseType.GetGenericArguments()[0];
+		Assert.AreEqual( typeof( ArrayPool<> ).MakeGenericType( element ), pool.GetType().BaseType );
+		Assert.AreNotSame( TrustedPool( element ), pool, "A script got the pool trusted code rents from" );
+		Assert.AreSame( SandboxedPool( element ), pool );
+	}
+
+	/// <summary>
+	/// Rent and Return work. A reused array holds what game code last left in it, unless it was returned with clearArray,
+	/// which clears it before the pool takes it back.
+	/// </summary>
+	[TestMethod]
+	public void ScriptRentAndReturnWork()
+	{
+		var script = context.Scripting.CreateScript( """
+			var pool = System.Buffers.ArrayPool<int>.Shared;
+			var first = pool.Rent( 1024 );
+			if ( first.Length < 1024 ) { return -1; }
+			for ( var i = 0; i < first.Length; i++ ) { first[i] = 0x5EC12E7; }
+			pool.Return( first, true );
+			var dirty = 0;
+			for ( var i = 0; i < first.Length; i++ ) { if ( first[i] != 0 ) { dirty++; } }
+			var second = pool.Rent( 1024 );
+			pool.Return( second, false );
+			return dirty;
+			""" );
+
+		for ( var i = 0; i < 20; i++ )
+		{
+			Assert.AreEqual( 0, script.RunAndReturn<int>(), script.LastError?.ToString() );
+		}
+	}
+
+	/// <summary>
+	/// An array trusted code filled and returned never reaches a script, by reference or by its contents.
+	/// </summary>
+	[TestMethod]
+	public void ScriptNeverRentsAnArrayTrustedCodeReturned()
+	{
+		const int Sentinel = 0x7A57ED;
+		var script = context.Scripting.CreateScript( "var pool = System.Buffers.ArrayPool<int>.Shared; var rented = pool.Rent( 1024 ); pool.Return( rented, false ); return rented;" );
+
+		for ( var i = 0; i < 20; i++ )
+		{
+			var secret = ArrayPool<int>.Shared.Rent( 1024 );
+			secret.AsSpan().Fill( Sentinel );
+			ArrayPool<int>.Shared.Return( secret );
+
+			var rented = script.RunAndReturn<int[]>();
+			Assert.IsNull( script.LastError, script.LastError?.ToString() );
+			Assert.AreNotSame( secret, rented, "A script rented an array trusted code returned" );
+			Assert.IsFalse( rented.Contains( Sentinel ), "A script rented an array holding what trusted code left in it" );
+		}
+	}
+
+	/// <summary>
+	/// An array a script returned, and kept, is never rented by trusted code.
+	/// </summary>
+	[TestMethod]
+	public void TrustedCodeNeverRentsAnArrayAScriptReturned()
+	{
+		const int Sentinel = 0x5C121D7;
+		var script = context.Scripting.CreateScript( """
+			var pool = System.Buffers.ArrayPool<int>.Shared;
+			var kept = pool.Rent( 1024 );
+			for ( var i = 0; i < kept.Length; i++ ) { kept[i] = 0x5C121D7; }
+			pool.Return( kept, false );
+			return kept;
+			""" );
+
+		for ( var i = 0; i < 20; i++ )
+		{
+			var kept = script.RunAndReturn<int[]>();
+			Assert.IsNull( script.LastError, script.LastError?.ToString() );
+
+			var trusted = ArrayPool<int>.Shared.Rent( 1024 );
+			ArrayPool<int>.Shared.Return( trusted );
+			Assert.AreNotSame( kept, trusted, "Trusted code rented an array a script returned" );
+			Assert.IsFalse( trusted.All( x => x == Sentinel ), "Trusted code rented an array holding what a script left in it" );
+		}
+	}
+
+	/// <summary>
+	/// Scripts reach no other pool: not the one trusted code rents from, by any spelling, not the runtime's pool under its own
+	/// name, no pool factory and no pooled owner.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "return System.Buffers.ArrayPool<int>.Create();", "Call 'Create' is unavailable" )]
+	[DataRow( "return System.Buffers.ArrayPool<int>.Create( 1024, 8 );", "Call 'Create' is unavailable" )]
+	[DataRow( "System.Func<System.Buffers.ArrayPool<int>> create = System.Buffers.ArrayPool<int>.Create; return create();", "GetMember 'Create' is unavailable" )]
+	[DataRow( "return System.Buffers.ArrayPool<int>.get_Shared();", "Call 'get_Shared' is unavailable" )]
+	[DataRow( "System.Func<System.Buffers.ArrayPool<int>> read = System.Buffers.ArrayPool<int>.get_Shared; return read();", "GetMember 'get_Shared' is unavailable" )]
+	[DataRow( "return System.Buffers.ArrayPool<int>.SandboxedShared;", "GetMember 'SandboxedShared' is unavailable" )]
+	[DataRow( "return System.Buffers.ArrayPool<int>.get_SandboxedShared();", "Call 'get_SandboxedShared' is unavailable" )]
+	[DataRow( "System.Buffers.ArrayPool<int>.Shared = null; return 0;", "This syntax is not supported" )]
+	[DataRow( "return System.Buffers.ArrayPool<int>.Shared.Shared;", "GetMember 'Shared' is unavailable" )]
+	[DataRow( "return System.Buffers.MemoryPool<byte>.Shared;", "Construction requires a known target type" )]
+	[DataRow( "return typeof( System.Buffers.ArrayPool<int> ).GetProperty( \"Shared\" );", "Call 'GetProperty' is unavailable" )]
+	[DataRow( "return System.Buffers.ArrayPool<int>.Shared.GetType();", "Call 'GetType' is unavailable" )]
+	[DataRow( "class OwnPool : System.Buffers.ArrayPool<int> { public override int[] Rent( int length ) => null; public override void Return( int[] array, bool clear ) { } public object Read() => Shared; } return new OwnPool().Read();", "has not approved a parameterless base constructor" )]
+	public void ScriptReachesNoOtherPool( string source, string why )
+	{
+		var script = context.Scripting.CreateScript( source );
+		Assert.IsFalse( script.Run(), source );
+		Assert.IsNotNull( script.LastError, source );
+		StringAssert.Contains( script.LastError.ToString(), why, $"Refused for another reason: {source}" );
+	}
+
+	/// <summary>
+	/// Familiar builder names construct the real StringBuilder, which compiled addon C# uses too.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "var sb = new System.Text.StringBuilder();" )]
 	[DataRow( "var sb = new StringBuilder();" )]
 	[DataRow( "StringBuilder sb = new StringBuilder();" )]
 	[DataRow( "System.Text.StringBuilder sb = new();" )]
-	public void StringBuilderNamesUseSafeWrapper( string declaration )
+	public void StringBuilderNamesUseRealBuilder( string declaration )
 	{
 		var script = context.Scripting.CreateScript( declaration + " return sb.Append(\"value=\").Append(42).AppendLine(\"!\").AppendLine();" );
 		var result = script.RunAndReturn<object>();
 
 		Assert.IsNull( script.LastError, script.LastError?.Message );
-		Assert.IsInstanceOfType<SafeStringBuilder>( result );
+		Assert.IsInstanceOfType<System.Text.StringBuilder>( result );
 		Assert.AreEqual( "value=42!" + Environment.NewLine + Environment.NewLine, result.ToString() );
 	}
 
 	/// <summary>
-	/// Every wrapper constructor and both string conversion overloads remain usable from scripts.
+	/// A builder the host hands a script is the same type the script builds.
+	/// </summary>
+	[TestMethod]
+	public void StringBuilderFromHostIsUsable()
+	{
+		var script = context.Scripting.CreateScript( "raw.Insert(0, \"<\").Append(\">\").Replace(\"a\", \"b\"); return raw.ToString() + raw.Length;" );
+		script.SetArgument( "raw", new System.Text.StringBuilder( "a" ) );
+
+		Assert.AreEqual( "<b>3", script.RunAndReturn<string>(), script.LastError?.Message );
+		Assert.IsNull( script.LastError );
+	}
+
+	/// <summary>
+	/// Every constructor and both string conversion overloads remain usable from scripts.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "", "" )]
@@ -249,49 +392,68 @@ public class ScriptSystemTests
 	}
 
 	/// <summary>
-	/// Builder support does not expose its implementation or reflection.
+	/// Builder support does not expose its implementation, reflection, or members beyond building text.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "return new StringBuilder().GetType();" )]
-	[DataRow( "return new StringBuilder()._inner;" )]
-	[DataRow( "return raw.Append(\"unsafe\");" )]
-	public void StringBuilderImplementationRemainsHidden( string source )
+	[DataRow( "return new StringBuilder().GetType();", "GetType" )]
+	[DataRow( "return new StringBuilder().m_ChunkChars;", "m_ChunkChars" )]
+	[DataRow( "return new StringBuilder().GetChunks();", "GetChunks" )]
+	[DataRow( "return new StringBuilder(\"a\").GetRuneAt(0);", "GetRuneAt" )]
+	[DataRow( "return StringBuilder.MoveChunks(new StringBuilder());", "MoveChunks" )]
+	public void StringBuilderImplementationRemainsHidden( string source, string member )
 	{
 		var script = context.Scripting.CreateScript( source );
-		if ( source.Contains( "raw" ) )
-		{
-			script.SetArgument( "raw", new System.Text.StringBuilder() );
-		}
 
 		Assert.IsFalse( script.Run(), source );
 		Assert.IsNotNull( script.LastError );
+		StringAssert.Contains( script.LastError.Message, member, "The script must fail on the hidden member itself" );
+	}
+
+	static bool HasPointer( Type type )
+	{
+		while ( type.HasElementType )
+		{
+			if ( type.IsPointer ) return true;
+			type = type.GetElementType();
+		}
+		return type.IsFunctionPointer;
 	}
 
 	/// <summary>
-	/// Only the registered wrapper is available, through the ordinary catalog member filters.
+	/// The real builder is registered with a member whitelist: every member the old locked wrapper offered,
+	/// nothing that hands out its chunks, and nothing that takes a pointer, which reflection would accept as an IntPtr.
 	/// </summary>
 	[TestMethod]
 	public void StringBuilderCatalogPreservesRestrictions()
 	{
 		var resolver = new TypeLibraryScriptResolver( SharedLibrary.Value );
-		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
-		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
-		Assert.IsNull( SharedLibrary.Value.GetType( typeof( System.Text.StringBuilder ) ) );
+		Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
+		Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 		Assert.IsNull( resolver.ResolveType( "System.Text.EncodingProvider" ) );
 
+		var description = SharedLibrary.Value.GetType( typeof( System.Text.StringBuilder ) );
+		Assert.IsNotNull( description );
+		Assert.IsFalse( description.Methods.Any( method => method.Parameters.Any( parameter => HasPointer( parameter.ParameterType ) ) ),
+			"The catalog must not offer StringBuilder.Append( char*, int )" );
+		Assert.AreEqual( 2, description.Methods.Count( method => method.Name == "ToString" ) );
+
 		var members = new System.Collections.Generic.List<MemberInfo>();
-		resolver.GetMembers( typeof( SafeStringBuilder ), members );
+		resolver.GetMembers( typeof( System.Text.StringBuilder ), members );
 		Assert.AreEqual( 6, members.OfType<ConstructorInfo>().Count() );
 		Assert.AreEqual( 2, members.OfType<MethodInfo>().Count( method => method.Name == "ToString" ) );
-		Assert.IsFalse( members.OfType<MethodBase>().Any( method => method.GetParameters().Any( parameter => parameter.ParameterType.IsByRefLike ) ) );
-		Assert.IsFalse( members.Any( member => member.Name is "GetType" or "_inner" or "_syncLock" ) );
+		Assert.IsFalse( members.OfType<MethodBase>().Any( method => method.GetParameters().Any( parameter => parameter.ParameterType.IsByRefLike || HasPointer( parameter.ParameterType ) ) ) );
+		Assert.IsFalse( members.Any( member => member.Name is "GetType" or "m_ChunkChars" or "GetChunks" or "EnumerateRunes" or "GetRuneAt" or "TryGetRuneAt" or "MoveChunks" ) );
+
+		foreach ( var name in new[] { "Append", "AppendLine", "AppendFormat", "AppendJoin", "Insert", "Replace", "Remove", "Clear", "CopyTo", "EnsureCapacity", "Length", "Capacity", "MaxCapacity", "Chars" } )
+			Assert.IsTrue( members.Any( member => member.Name == name ), name );
 	}
 
 	/// <summary>
-	/// Builder aliases follow catalog registration and do not hide a user's own StringBuilder type.
+	/// The builder is an ordinary catalog type: it arrives with the intrinsic types, a user's own StringBuilder
+	/// makes the short name ambiguous like any other clash, and qualified names pick either one.
 	/// </summary>
 	[TestMethod]
-	public void StringBuilderAliasesFollowCatalogAndNamePrecedence()
+	public void StringBuilderNamesFollowCatalogPrecedence()
 	{
 		var library = new TypeLibrary();
 		try
@@ -300,21 +462,17 @@ public class ScriptSystemTests
 			Assert.IsNull( resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.IsNull( resolver.ResolveType( "System.Text.StringBuilder" ) );
 
-			library.AddAssembly( typeof( SafeStringBuilder ).Assembly, false );
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
+			library.AddIntrinsicTypes();
+			Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
+			Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
 
 			var assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
 				new AssemblyName( "ScriptBuilderPrecedence" ), System.Reflection.Emit.AssemblyBuilderAccess.RunAndCollect );
 			var userType = assembly.DefineDynamicModule( "Types" ).DefineType( "User.StringBuilder", TypeAttributes.Public ).CreateType();
 			resolver.IncomingAssemblies = [assembly];
-			Assert.AreSame( userType, resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
-
-			resolver.IncomingAssemblies = [];
-			library.RemoveAssembly( typeof( SafeStringBuilder ).Assembly );
-			Assert.IsNull( resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
-			Assert.IsNull( resolver.ResolveType( "System.Text.StringBuilder" ) );
+			Assert.ThrowsException<Breen.ScriptException>( () => resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
+			Assert.AreSame( userType, resolver.ResolveType( "User.StringBuilder" ) );
+			Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
 		}
 		finally
 		{
@@ -323,15 +481,15 @@ public class ScriptSystemTests
 	}
 
 	/// <summary>
-	/// Compatibility names must not shadow existing aliases, including aliases changed after lookup.
+	/// Like every catalog type, an editor alias can't hide the builder's own names, including aliases changed after lookup.
 	/// </summary>
 	[TestMethod]
-	public void StringBuilderCompatibilityNamesRespectLiveAliases()
+	public void StringBuilderNamesWinOverAliases()
 	{
 		var library = new TypeLibrary();
 		try
 		{
-			library.AddAssembly( typeof( SafeStringBuilder ).Assembly, false );
+			library.AddIntrinsicTypes();
 			var assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
 				new AssemblyName( "ScriptBuilderAliases" ), System.Reflection.Emit.AssemblyBuilderAccess.RunAndCollect );
 			var builder = assembly.DefineDynamicModule( "Types" ).DefineType( "User.CustomBuilder", TypeAttributes.Public );
@@ -339,16 +497,14 @@ public class ScriptSystemTests
 				typeof( AliasAttribute ).GetConstructor( [typeof( string[] )] ), [new[] { "StringBuilder", "System.Text.StringBuilder" }] ) );
 			var userType = builder.CreateType();
 			var resolver = new TypeLibraryScriptResolver( library );
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 
 			library.AddAssembly( assembly, true );
-			Assert.AreSame( userType, resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
-			Assert.AreSame( userType, resolver.ResolveType( "System.Text.StringBuilder" ) );
+			Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
+			Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
 
 			library.GetType( userType ).Aliases[0] = "RenamedBuilder";
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
+			Assert.AreSame( typeof( System.Text.StringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.AreSame( userType, resolver.ResolveTypeFallback( "RenamedBuilder", Breen.ResolveFilter.AnyType ) );
-			Assert.AreSame( userType, resolver.ResolveType( "System.Text.StringBuilder" ) );
 		}
 		finally
 		{
@@ -357,7 +513,7 @@ public class ScriptSystemTests
 	}
 
 	/// <summary>
-	/// The shared catalog also retains ActionGraph's existing ref-struct parameter restrictions.
+	/// The shared catalog also retains ActionGraph's existing ref-struct and pointer parameter restrictions.
 	/// </summary>
 	[TestMethod]
 	public void StringBuilderActionGraphMembersExcludeRefStructs()
@@ -365,10 +521,39 @@ public class ScriptSystemTests
 		var loader = new Sandbox.ActionGraphs.TypeLoader( () => SharedLibrary.Value );
 		foreach ( var name in new[] { "Append", "AppendLine", "Insert", "CopyTo" } )
 		{
-			var methods = loader.GetMethods( typeof( SafeStringBuilder ), name );
+			var methods = loader.GetMethods( typeof( System.Text.StringBuilder ), name );
 			Assert.IsTrue( methods.Count > 0, name );
-			Assert.IsFalse( methods.Any( method => method.GetParameters().Any( parameter => parameter.ParameterType.IsByRefLike ) ), name );
+			Assert.IsFalse( methods.Any( method => method.GetParameters().Any( parameter => parameter.ParameterType.IsByRefLike || HasPointer( parameter.ParameterType ) ) ), name );
 		}
+	}
+
+	/// <summary>
+	/// Sandbox addons can name VideoPlayer in scripts and build it, control playback and set its volume from action graphs.
+	/// </summary>
+	[TestMethod]
+	public void VideoPlayerIsAvailableToScriptsAndActionGraphs()
+	{
+		var script = context.Scripting.CreateScript( "return typeof(VideoPlayer);" );
+		Assert.AreSame( typeof( VideoPlayer ), script.RunAndReturn<Type>(), script.LastError?.ToString() );
+
+		var loader = new Sandbox.ActionGraphs.TypeLoader( () => SharedLibrary.Value );
+		Assert.AreSame( typeof( VideoPlayer ), loader.TypeFromIdentifier( "Sandbox.VideoPlayer" ) );
+		Assert.AreEqual( 1, loader.GetConstructors( typeof( VideoPlayer ) ).Count );
+
+		foreach ( var name in new[] { "Play", "Pause", "Resume", "Seek" } )
+		{
+			Assert.IsTrue( loader.GetMethods( typeof( VideoPlayer ), name ).Count > 0, name );
+		}
+
+		foreach ( var name in new[] { "PlaybackTime", "Duration", "Texture", "Audio" } )
+		{
+			var property = loader.GetProperty( typeof( VideoPlayer ), name );
+			Assert.IsNotNull( property, name );
+			Assert.IsTrue( loader.CanRead( property ), name );
+		}
+
+		Assert.IsTrue( loader.CanWrite( loader.GetProperty( typeof( VideoPlayer ), "OnFinished" ) ) );
+		Assert.IsTrue( loader.CanWrite( loader.GetProperty( typeof( VideoPlayer.AudioAccessor ), "Volume" ) ) );
 	}
 
 	[Expose]

@@ -118,7 +118,7 @@ public static partial class EditorUtility
 	/// <summary>
 	/// Wait for the engine's next frame. The game's frame stages don't run in the editor outside play mode.
 	/// </summary>
-	static async Task NextFrame()
+	internal static async Task NextFrame()
 	{
 		var frame = Sandbox.Application.FrameCount;
 		while ( Sandbox.Application.FrameCount == frame ) await Task.Delay( 1 );

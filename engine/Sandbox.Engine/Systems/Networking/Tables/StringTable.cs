@@ -36,6 +36,11 @@ internal class StringTable
 	/// </summary>
 	public Action PostNetworkUpdate;
 
+	/// <summary>
+	/// Called on the host after it has sent its changes to this table.
+	/// </summary>
+	public Action OnSent;
+
 	readonly HashSet<string> changed = new();
 	readonly HashSet<string> removed = new();
 

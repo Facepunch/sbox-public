@@ -33,6 +33,9 @@ public sealed partial class Script
 		/// </summary>
 		public string FilePath { get; }
 
+		// A #line directive can point diagnostics at a different file in the same mount.
+		internal string ResourcePath { get => field ?? FilePath; init; }
+
 		/// <summary>
 		/// The one-based source line, or zero when no location is available.
 		/// </summary>
@@ -42,6 +45,11 @@ public sealed partial class Script
 		/// The one-based source column, or zero when no location is available.
 		/// </summary>
 		public int Column { get; }
+
+		/// <summary>
+		/// The text of the source line, when it's known.
+		/// </summary>
+		public string SourceLine { get; internal set; }
 
 		internal ScriptError( string code, string message, int start = 0, int length = 0, string filePath = "", int line = 0, int column = 0 )
 		{

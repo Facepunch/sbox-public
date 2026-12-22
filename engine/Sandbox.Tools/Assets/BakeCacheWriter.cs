@@ -14,11 +14,16 @@ public sealed class BakeCacheWriter : IDisposable
 	readonly Dictionary<string, (long Offset, int Length)> updates = new( StringComparer.Ordinal );
 
 	/// <summary>
+	/// Whether this editor build can update the shipped bake cache.
+	/// </summary>
+	public static bool IsSupported => Sandbox.Application.IsEditor && !Sandbox.Application.IsRetail;
+
+	/// <summary>
 	/// Open the shipped cache for a manual bake in a developer editor.
 	/// </summary>
 	public static BakeCacheWriter Open()
 	{
-		if ( Sandbox.Application.IsRetail || !Sandbox.Application.IsEditor )
+		if ( !IsSupported )
 			throw new InvalidOperationException( "Run the bake in a developer build of the editor." );
 
 		return new BakeCacheWriter();

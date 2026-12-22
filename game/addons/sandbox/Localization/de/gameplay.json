@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Objektiv und Bewegung",
     "effects.group.detail_texture": "Details und Textur",
     "effects.group.art_styles": "Kunststile",
-    "effects.group.effects": "Effekte",
-    "freecam.title": "Freie Kamera",
-    "freecam.timescale": "Zeitfaktor",
-    "freecam.smoothing": "Kameraglättung",
-    "freecam.depth_of_field": "Schärfentiefe",
-    "freecam.blur": "Unschärfestärke",
-    "freecam.focal_distance": "Fokusentfernung",
-    "freecam.focal_range": "Fokusbereich"
+    "effects.group.effects": "Effekte"
 }

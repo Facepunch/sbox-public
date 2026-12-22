@@ -1,13 +1,31 @@
 {
-  "IsSubgraph": true,
-  "Model": null,
-  "Description": "",
+  "ShaderGraphVersion": 1,
   "nodes": [
     {
       "_class": "FunctionResult",
-      "FunctionOutputs": [],
       "Identifier": "0",
+      "FunctionOutputs": [
+        {
+          "Id": "5d44049f-8152-4365-a3c1-a22c28ae42a4",
+          "Name": "Result",
+          "Type": "Single",
+          "Priority": 0
+        }
+      ],
+      "Result": {
+        "Identifier": "1",
+        "Output": "Result"
+      },
       "Position": "0,0"
+    },
+    {
+      "_class": "SubgraphInput",
+      "Identifier": "1",
+      "InputName": "Input",
+      "InputType": "Float",
+      "PortOrder": 0,
+      "Position": "-320,0"
     }
-  ]
+  ],
+  "IsSubgraph": true
 }

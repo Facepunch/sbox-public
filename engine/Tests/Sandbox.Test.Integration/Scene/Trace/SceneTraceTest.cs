@@ -749,6 +749,181 @@ public class SceneTraceTest
 	}
 
 	/// <summary>
+	/// Collision rules JSON with the given pairs, and optionally the project's default tag defaults.
+	/// </summary>
+	static string RulesJson( bool withDefaults, params (string A, string B, string Result)[] pairs )
+	{
+		var defaults = withDefaults
+			? "\"solid\": \"Collide\", \"world\": \"Collide\", \"trigger\": \"Trigger\", \"ladder\": \"Ignore\", \"water\": \"Trigger\""
+			: "";
+
+		var pairsJson = string.Join( ", ", pairs.Select( p => $"{{ \"a\": \"{p.A}\", \"b\": \"{p.B}\", \"r\": \"{p.Result}\" }}" ) );
+
+		return $"{{ \"Defaults\": {{ {defaults} }}, \"Pairs\": [ {pairsJson} ] }}";
+	}
+
+	static Sandbox.Physics.CollisionRules CreateRules( bool withDefaults, params (string A, string B, string Result)[] pairs )
+	{
+		var rules = new Sandbox.Physics.CollisionRules();
+		rules.Deserialize( RulesJson( withDefaults, pairs ) );
+		return rules;
+	}
+
+	static (string, string, string)[] PlayerPairs( string prefix, int count, string result )
+	{
+		return Enumerable.Range( 0, count ).Select( i => ("player", $"{prefix}{i}", result) ).ToArray();
+	}
+
+	/// <summary>
+	/// A tag ignoring more than 8 others must ignore all of them, not whichever 8 fit in the trace's tag list.
+	/// </summary>
+	[TestMethod]
+	public void WithCollisionRulesIgnoresMoreThanEightTags()
+	{
+		const int count = 12;
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		scene.PhysicsWorld.CollisionRules = CreateRules( true, PlayerPairs( "ignore", count, "Ignore" ) );
+
+		for ( int i = 0; i < count; i++ )
+		{
+			var near = CreateBox( scene, new Vector3( 100, i * 100, 0 ), 50, $"ignore{i}" );
+			var far = CreateBox( scene, new Vector3( 300, i * 100, 0 ) );
+
+			var from = new Vector3( 0, i * 100, 0 );
+			var to = new Vector3( 1000, i * 100, 0 );
+
+			Assert.AreEqual( near, scene.Trace.Ray( from, to ).Run().GameObject, $"ignore{i} without rules" );
+			Assert.AreEqual( far, scene.Trace.Ray( from, to ).WithCollisionRules( "player" ).Run().GameObject, $"ignore{i}" );
+			Assert.AreEqual( far, scene.Trace.Ray( from, to ).WithCollisionRules( new[] { "player", "npc" } ).Run().GameObject, $"ignore{i}, multiple tags" );
+		}
+	}
+
+	/// <summary>
+	/// A tag colliding with more than 8 others must hit all of them. Shapes with no rule tag still need a
+	/// colliding tag, as they do when fewer than 8 tags collide.
+	/// </summary>
+	[TestMethod]
+	public void WithCollisionRulesCollidesWithMoreThanEightTags()
+	{
+		const int count = 12;
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		// No defaults, so "solid" isn't a rule tag and colliders without a collideN tag have no rule tags
+		scene.PhysicsWorld.CollisionRules = CreateRules( false, PlayerPairs( "collide", count, "Collide" ) );
+
+		for ( int i = 0; i < count; i++ )
+		{
+			var near = CreateBox( scene, new Vector3( 100, i * 100, 0 ), 50, $"collide{i}" );
+			CreateBox( scene, new Vector3( 300, i * 100, 0 ), 50, "collide0" );
+
+			var from = new Vector3( 0, i * 100, 0 );
+			var to = new Vector3( 1000, i * 100, 0 );
+
+			Assert.AreEqual( near, scene.Trace.Ray( from, to ).WithCollisionRules( "player" ).Run().GameObject, $"collide{i}" );
+			Assert.AreEqual( near, scene.Trace.Ray( from, to ).WithCollisionRules( new[] { "player", "npc" } ).Run().GameObject, $"collide{i}, multiple tags" );
+		}
+
+		var unruled = CreateBox( scene, new Vector3( 100, -100, 0 ), 50, "unruled" );
+		var far = CreateBox( scene, new Vector3( 300, -100, 0 ), 50, "collide0" );
+		var unruledFrom = new Vector3( 0, -100, 0 );
+		var unruledTo = new Vector3( 1000, -100, 0 );
+
+		Assert.AreEqual( unruled, scene.Trace.Ray( unruledFrom, unruledTo ).Run().GameObject );
+		Assert.AreEqual( far, scene.Trace.Ray( unruledFrom, unruledTo ).WithCollisionRules( "player" ).Run().GameObject );
+	}
+
+	/// <summary>
+	/// Rules changed while colliders already carry their tags, and tags changed after the rules, both reach traces.
+	/// </summary>
+	[TestMethod]
+	public void WithCollisionRulesSeesRuntimeChanges()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var first = CreateBox( scene, new Vector3( 100, 0, 0 ), 50, "late" );
+		var second = CreateBox( scene, new Vector3( 100, 100, 0 ), 50, "later" );
+		var third = CreateBox( scene, new Vector3( 100, 200, 0 ) );
+		var far = new[] { CreateBox( scene, new Vector3( 300, 0, 0 ) ), CreateBox( scene, new Vector3( 300, 100, 0 ) ), CreateBox( scene, new Vector3( 300, 200, 0 ) ) };
+
+		GameObject Trace( int row ) => scene.Trace.Ray( new Vector3( 0, row * 100, 0 ), new Vector3( 1000, row * 100, 0 ) ).WithCollisionRules( "player" ).Run().GameObject;
+
+		Assert.AreEqual( first, Trace( 0 ) );
+		Assert.AreEqual( second, Trace( 1 ) );
+
+		// A new rules object, with enough ignored tags that the tag list alone would drop some
+		var rules = CreateRules( true, [.. PlayerPairs( "ignore", 10, "Ignore" ), ("player", "late", "Ignore")] );
+		scene.PhysicsWorld.CollisionRules = rules;
+
+		Assert.AreEqual( far[0], Trace( 0 ) );
+		Assert.AreEqual( second, Trace( 1 ) );
+
+		// The same rules object changed in place: the world picks it up on its next step
+		rules.Deserialize( RulesJson( true, [.. PlayerPairs( "ignore", 10, "Ignore" ), ("player", "late", "Ignore"), ("player", "later", "Ignore")] ) );
+
+		Assert.AreEqual( far[0], Trace( 0 ), "before step" );
+		Assert.AreEqual( far[1], Trace( 1 ), "before step" );
+
+		scene.PhysicsWorld.Step( 1.0f / 60.0f );
+
+		Assert.AreEqual( far[0], Trace( 0 ), "after step" );
+		Assert.AreEqual( far[1], Trace( 1 ), "after step" );
+
+		// A tag added to a collider after the rules
+		Assert.AreEqual( third, Trace( 2 ) );
+		third.Tags.Add( "ignore9" );
+		Assert.AreEqual( far[2], Trace( 2 ), "after adding tag" );
+		third.Tags.Remove( "ignore9" );
+		Assert.AreEqual( third, Trace( 2 ), "after removing tag" );
+	}
+
+	/// <summary>
+	/// Simulation must apply rules to all of a shape's tags, not just its first 8.
+	/// </summary>
+	[TestMethod]
+	public void SimulationSeesTagsPastTheEighth()
+	{
+		var world = new PhysicsWorld();
+		try
+		{
+			world.Gravity = Vector3.Down * 850;
+			world.CollisionRules = CreateRules( true, ("ghost", "floor", "Ignore") );
+
+			var floor = new PhysicsBody( world ) { BodyType = PhysicsBodyType.Static };
+			floor.AddBoxShape( BBox.FromPositionAndSize( Vector3.Zero, new Vector3( 1000, 1000, 20 ) ), Rotation.Identity ).Tags.Add( "floor" );
+
+			PhysicsBody Drop( float x, bool ghost )
+			{
+				var body = new PhysicsBody( world ) { BodyType = PhysicsBodyType.Dynamic, Position = new Vector3( x, 0, 50 ) };
+				var shape = body.AddBoxShape( BBox.FromPositionAndSize( Vector3.Zero, 20 ), Rotation.Identity );
+
+				// "solid" is first, so ghost is the 10th tag
+				for ( int i = 0; i < 8; i++ ) shape.Tags.Add( $"filler{i}" );
+				if ( ghost ) shape.Tags.Add( "ghost" );
+
+				return body;
+			}
+
+			var resting = Drop( -200, false );
+			var falling = Drop( 200, true );
+
+			for ( int i = 0; i < 60; i++ )
+				world.Step( 1.0f / 60.0f );
+
+			Assert.IsTrue( resting.Position.z > 0, $"control box fell to {resting.Position.z}" );
+			Assert.IsTrue( falling.Position.z < -100, $"ghost box stopped at {falling.Position.z}" );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	/// <summary>
 	/// The ignore filters must also apply to RunAll, which uses a separate native
 	/// filter path from Run.
 	/// </summary>

@@ -3,7 +3,7 @@
   "HumanSkinModel": "models/player/sbzombie/zombie_male.vmdl",
   "HumanSkinMaterialGroup": "default",
   "HumanSkinTags": "male,zombie",
-  "AllowedSlots": "HeadTop",
+  "AllowedSlots": "HeadTop, HeadBottom, Glasses, Ears, Chin",
   "HumanSkinMaterial": null,
   "HumanEyesMaterial": null,
   "Title": "Zombie",

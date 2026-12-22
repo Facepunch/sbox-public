@@ -49,7 +49,6 @@ public class Processor
 	public List<SyntaxTree> SyntaxTrees { get; set; }
 	public Exception Exception { get; internal set; }
 	public SourceProductionContext? Context { get; set; }
-	public bool EnableCorelibPolyfills { get; set; }
 
 	/// <summary>
 	/// Runtime consuming the generated code. Compiled addons use C# by default.

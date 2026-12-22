@@ -62,6 +62,45 @@ public class SceneEventCoverageTest : SceneTest
 	}
 
 	/// <summary>
+	/// RunEvent on the scene honours the Enabled/Disabled flags of FindMode, reaching
+	/// disabled components and components on disabled objects when asked to (issue #11555).
+	/// </summary>
+	[TestMethod]
+	public void SceneRunEventEverythingIncludesDisabledObjects()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var a = scene.CreateObject().Components.Create<EventProbeComponent>();
+		var b = scene.CreateObject().Components.Create<EventProbeComponent>();
+		var c = scene.CreateObject().Components.Create<EventProbeComponent>();
+
+		b.Enabled = false;
+		c.GameObject.Enabled = false;
+
+		scene.RunEvent<ICoreTestEvent>( x => x.OnPing(), FindMode.EverythingInSelfAndDescendants );
+
+		Assert.AreEqual( 1, a.Pings );
+		Assert.AreEqual( 1, b.Pings );
+		Assert.AreEqual( 1, c.Pings );
+
+		scene.RunEvent<ICoreTestEvent>( x => x.OnPing(), FindMode.DisabledInSelfAndDescendants );
+
+		Assert.AreEqual( 1, a.Pings );
+		Assert.AreEqual( 2, b.Pings );
+		Assert.AreEqual( 2, c.Pings );
+
+		// Default stays enabled-only
+		scene.RunEvent<ICoreTestEvent>( x => x.OnPing() );
+
+		Assert.AreEqual( 2, a.Pings );
+		Assert.AreEqual( 2, b.Pings );
+		Assert.AreEqual( 2, c.Pings );
+
+		scene.Destroy();
+	}
+
+	/// <summary>
 	/// An exception thrown by one event receiver is swallowed and doesn't stop the
 	/// event reaching the other receivers - every receiver still gets the event.
 	/// </summary>

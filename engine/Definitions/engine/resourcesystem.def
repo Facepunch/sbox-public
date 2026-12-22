@@ -1,5 +1,6 @@
 
 include "resourcesystem/iresourcesystem.h"
+include "resourcesystem/resourcedatabase.h"
 
 native accessor g_pResourceSystem as NativeEngine.g_pResourceSystem
 {
@@ -41,6 +42,13 @@ native accessor g_pResourceSystem as NativeEngine.g_pResourceSystem
 	}
 
 	bool ResolvePathToGuid( string path, out Guid guid );
+	bool GetOrCreateGuid( string path, out Guid guid );
+	inline string ResolvePackagePath( Guid guid, string hint )
+	{
+		CUtlString path;
+		g_ResourceDatabase.ResolvePackagePath( guid, hint, &path );
+		return path;
+	}
 	inline string ResolveGuidToPath( Guid guid )
 	{
 		CUtlString path;

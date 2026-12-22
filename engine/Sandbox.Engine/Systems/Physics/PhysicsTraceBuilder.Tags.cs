@@ -203,6 +203,49 @@
 		}
 
 		/// <summary>
+		/// Hit (<paramref name="hit"/>) or skip shapes with a rule tag. Uses the tag's bit when it has one, else the tag lists.
+		/// </summary>
+		private PhysicsTraceBuilder WithRuleTag( CollisionTagBits tagBits, StringToken tag, bool hit )
+		{
+			if ( tagBits is not null && tagBits.TryGetBit( tag.Value, out var bit ) )
+			{
+				if ( hit ) request.RuleAnyMask |= 1ul << bit;
+				else request.RuleExcludeMask |= 1ul << bit;
+				return this;
+			}
+
+			return hit ? WithOptionalTag( tag ) : WithoutTag( tag );
+		}
+
+		/// <summary>
+		/// The request's rule masks were built with <paramref name="sourceBits"/>. Re-express them in this world's
+		/// bits, moving tags it has no bit for to the tag lists.
+		/// </summary>
+		internal PhysicsTraceBuilder RetargetRuleMasks( CollisionTagBits sourceBits )
+		{
+			var tagBits = targetWorld.RuleTagBits;
+			if ( sourceBits == tagBits || (request.RuleAnyMask | request.RuleExcludeMask) == 0 )
+				return this;
+
+			var t = this;
+			var anyMask = request.RuleAnyMask;
+			var excludeMask = request.RuleExcludeMask;
+			t.request.RuleAnyMask = 0;
+			t.request.RuleExcludeMask = 0;
+
+			if ( sourceBits is null )
+				return t;
+
+			for ( ; anyMask != 0; anyMask &= anyMask - 1 )
+				t = t.WithRuleTag( tagBits, new StringToken( sourceBits.GetToken( System.Numerics.BitOperations.TrailingZeroCount( anyMask ) ) ), true );
+
+			for ( ; excludeMask != 0; excludeMask &= excludeMask - 1 )
+				t = t.WithRuleTag( tagBits, new StringToken( sourceBits.GetToken( System.Numerics.BitOperations.TrailingZeroCount( excludeMask ) ) ), false );
+
+			return t;
+		}
+
+		/// <summary>
 		/// Use the collision rules of the given tag.
 		/// </summary>
 		/// <param name="tag">Which tag this trace will adopt the collision rules of.</param>
@@ -212,6 +255,7 @@
 			var t = this;
 			var maxHitResult = asTrigger ? CollisionRules.Result.Trigger : CollisionRules.Result.Collide;
 			var collisionRules = targetWorld.CollisionRules;
+			var tagBits = targetWorld.RuleTagBits;
 			var tagDefaults = collisionRules.RuntimeTagDefaults;
 			StringToken tagToken = tag;
 			var tagDefault = tagDefaults.GetValueOrDefault( tagToken );
@@ -219,7 +263,7 @@
 			foreach ( var (other, otherDefault) in tagDefaults )
 			{
 				var result = collisionRules.GetCollisionRule( other, tagToken, otherDefault, tagDefault );
-				t = result <= maxHitResult ? t.WithOptionalTag( other ) : t.WithoutTag( other );
+				t = t.WithRuleTag( tagBits, other, result <= maxHitResult );
 			}
 
 			if ( asTrigger )
@@ -271,6 +315,7 @@
 				}
 			}
 			tagTokens = tagTokens[..tagCount];
+			var tagBits = targetWorld.RuleTagBits;
 
 			foreach ( var other in collisionRules.RuntimeTags )
 			{
@@ -280,7 +325,7 @@
 					var r = collisionRules.GetCollisionRule( other, tag );
 					if ( r > result ) result = r;
 				}
-				t = result <= maxHitResult ? t.WithOptionalTag( other ) : t.WithoutTag( other );
+				t = t.WithRuleTag( tagBits, other, result <= maxHitResult );
 			}
 
 			if ( asTrigger )

@@ -11,7 +11,7 @@ public sealed partial class ModelBuilder
 		foreach ( var bone in bones )
 		{
 			if ( bone.Attachment )
-				modelBuilder.AddRunTimeAttachment( bone.Name, bone.ParentName, bone.Position, bone.Rotation );
+				modelBuilder.AddRunTimeAttachment( bone.Name, bone.ParentName, bone.Position, bone.Rotation, 1, false );
 			else
 				modelBuilder.AddRunTimeBone( bone.Name, bone.ParentName, bone.Position, bone.Rotation, bone.Bounds );
 		}

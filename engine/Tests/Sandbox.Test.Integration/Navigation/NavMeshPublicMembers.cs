@@ -148,6 +148,56 @@ public class NavMeshPublicMembers
 	}
 
 	[TestMethod]
+	public async Task AwaitedRegionFinishesAcrossMultipleBatchesWithLinks()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		scene.Floor( new Vector3( 11000, 11000, 0 ), 1200 );
+		var nav = scene.NavMesh;
+		nav.IsEnabled = true;
+		nav.GenerateLinks = true;
+		var bounds = new BBox( new Vector3( -12000, -12000, -100 ), new Vector3( 12000, 12000, 100 ) );
+		await nav.GenerateTiles( scene.PhysicsWorld, bounds );
+
+		Assert.AreEqual( 0, nav.mesh.PendingTiles );
+		Assert.IsTrue( nav.OnMesh( new Vector3( 11000, 11000, 0 ) ) );
+	}
+
+	[TestMethod]
+	public async Task RenewingFinishedTilesDoesNotHoldUpAnEarlierRequest()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		scene.Floor( Vector3.Zero, 10000 );
+		var nav = scene.NavMesh;
+		nav.IsEnabled = true;
+		var bounds = BBox.FromPositionAndSize( Vector3.Zero, 9000 );
+		var tiles = nav.CalculateMinMaxTileCoords( bounds );
+		var region = nav.GenerateTiles( scene.PhysicsWorld, bounds );
+
+		for ( int i = 0; i < 500 && !region.IsCompleted; i++ )
+		{
+			await Task.Delay( 1 );
+			scene.NavUpdate();
+
+			// Marking an in-flight tile dirty keeps it pending for another build.
+			// Only renew tiles whose original build has actually finished.
+			for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
+			{
+				for ( int x = tiles.Left; x <= tiles.Right; x++ )
+				{
+					if ( nav.mesh.IsPending( x, y ) ) continue;
+					nav.RequestTileGeneration( nav.TilePositionToWorldPosition( new Vector2Int( x, y ) ) );
+				}
+			}
+		}
+
+		Assert.IsTrue( region.IsCompleted, "Later requests should not restart an earlier wait" );
+		await region;
+		await scene.Settle();
+	}
+
+	[TestMethod]
 	public async Task AnAwaitedTileDoesNotWaitForTheRest()
 	{
 		var scene = new Scene();

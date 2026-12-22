@@ -1,10 +1,48 @@
 using System.Text.Json.Serialization;
 
 /// <summary>
+/// Whose input a contraption binding reads. Older bindings have no source and use the driver.
+/// </summary>
+public enum InputSource
+{
+	/// <summary>
+	/// The player driving the linked contraption.
+	/// </summary>
+	Driver,
+
+	/// <summary>
+	/// The player who spawned this object or pasted this copy.
+	/// </summary>
+	Creator
+}
+
+/// <summary>
 /// A project action or physical keyboard binding read during the contraption's control tick.
 /// </summary>
 public struct ClientInput
 {
+	private InputSource? _source;
+
+	/// <summary>
+	/// Who controls this binding. Old saves with a key or action stay driver controlled.
+	/// Empty bindings, including old tool settings, start on Creator.
+	/// </summary>
+	[Property]
+	public InputSource Source
+	{
+		readonly get => _source ?? (IsEnabled ? InputSource.Driver : InputSource.Creator);
+		set => _source = value;
+	}
+
+	/// <summary>
+	/// Whether this binding needs input from the creator even when no seat is occupied.
+	/// </summary>
+	[JsonIgnore, Hide]
+	public readonly bool UsesCreator => IsEnabled && Source == InputSource.Creator;
+
+	internal readonly ControlContext.Controller Controller => !IsEnabled ? default
+		: Source == InputSource.Creator ? ControlContext.Creator : ControlContext.Driver;
+
 	private string _key;
 	private string[] _buttons;
 	private string _keyId;
@@ -51,26 +89,38 @@ public struct ClientInput
 	public readonly bool IsEnabled => HasKey || !string.IsNullOrWhiteSpace( Action );
 
 	/// <summary>
-	/// Whether the driver is holding the bound action.
+	/// Whether the controller is holding the bound action.
 	/// </summary>
-	public readonly bool Down() => Down( ControlContext.Connection );
+	public readonly bool Down() => Down( Controller.Connection );
 
 	/// <summary>
-	/// Whether the driver pressed the bound action during this tick.
+	/// Whether the controller pressed the bound action during this tick.
 	/// </summary>
-	public readonly bool Pressed() => Pressed( ControlContext.Connection );
+	public readonly bool Pressed() => Pressed( Controller.Connection );
 
 	/// <summary>
-	/// Whether the driver released the bound action during this tick.
+	/// Whether the controller released the bound action during this tick.
 	/// </summary>
 	public readonly bool Released() => HasKey
-		? ControlContext.Connection?.KeyReleased( _buttons ) == true
-		: ControlContext.Connection?.Released( Action ) == true;
+		? Controller.Connection?.KeyReleased( _buttons ) == true
+		: Controller.Connection?.Released( Action ) == true;
+
+	// Changing the binding or losing the player can end a hold without a key-up event.
+	internal readonly bool Released( bool down, ref bool wasDown )
+	{
+		var released = Released() || (wasDown && !down);
+		wasDown = down;
+		return released;
+	}
 
 	/// <summary>
-	/// How far the driver is pressing the action, from zero to one.
+	/// How far the controller is pressing the action, from zero to one.
 	/// </summary>
-	public readonly float GetAnalog() => GetAnalog( ControlContext.Player, ControlContext.Connection );
+	public readonly float GetAnalog()
+	{
+		var controller = Controller;
+		return GetAnalog( controller.Player, controller.Connection );
+	}
 
 	internal readonly float GetAnalog( Player driver, Connection connection )
 	{

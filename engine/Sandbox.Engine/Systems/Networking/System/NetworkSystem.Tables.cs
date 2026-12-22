@@ -4,6 +4,26 @@ namespace Sandbox.Network;
 
 internal partial class NetworkSystem
 {
+	[ConVar( "net_server_download_rate", ConVarFlags.Protected, Min = 0, Help = "Combined upload rate for network assets in KiB/s. 0 = unlimited." )]
+	internal static int FileUploadKiB { get; set; } = 8192;
+
+	double nextFileUpload;
+	int uploadRate;
+
+	// Only charge a part when its read starts. A departing client leaves no queued reservations.
+	internal double FileUploadDelay( double now, int bytes )
+	{
+		if ( uploadRate != FileUploadKiB )
+		{
+			uploadRate = FileUploadKiB;
+			nextFileUpload = now;
+		}
+		if ( uploadRate <= 0 ) return 0;
+		if ( nextFileUpload > now ) return nextFileUpload - now;
+		nextFileUpload = now + bytes / (1024.0 * uploadRate);
+		return 0;
+	}
+
 	// Registration order is transmission order: package requirements must precede scripts that use them.
 	readonly List<StringTable> tables = new();
 
@@ -93,6 +113,7 @@ internal partial class NetworkSystem
 			Broadcast( bs, Connection.ChannelState.Welcome );
 
 			table.ClearChanges();
+			table.OnSent?.Invoke();
 
 			bs.Dispose();
 		}

@@ -266,17 +266,20 @@ public struct Water : ISurface
 		// Analytic fog is affine (A*C+B). Exclude captured radiance and coverage that already contain fog.
 		float3 reflectedCapture = capturedReflection * selectedFactor;
 		float3 reflectedCoverageColor = captureWeight * selectedFactor;
-		float3 remote = transmitted + reflectedCapture;
-		float3 remoteCoverage = transmittedCoverage + reflectedCoverageColor;
-		float3 foggedRemote = ( RefractionHasSceneFog ? transmitted : 0 ) + reflectedCapture;
-		float3 foggedCoverage = ( RefractionHasSceneFog ? transmittedCoverage : 0 ) + reflectedCoverageColor;
+		// The capture's oblique far plane clips what lies under the farthest water, so it holds no fog there
+		float captured = saturate( 2 - 4 * distance( i.Camera, position ) / i.FarPlane );
+		float3 remote = transmitted * captured + reflectedCapture;
+		float3 remoteCoverage = transmittedCoverage * captured + reflectedCoverageColor;
+		float3 foggedRemote = ( RefractionHasSceneFog ? transmitted * captured : 0 ) + reflectedCapture;
+		float3 foggedCoverage = ( RefractionHasSceneFog ? transmittedCoverage * captured : 0 ) + reflectedCoverageColor;
 		float3 scatter = lighting.Fog( 0 );
 		float3 fogTransmission = lighting.Fog( 1 ) - scatter;
 		float3 foggedColor = fogTransmission * ( color - foggedRemote ) + scatter * ( 1 - foggedCoverage ) + foggedRemote;
 
-		// Both captures already contain volumetric fog, whatever their analytic override
-		float3 volumeRemote = foggedRemote + fogTransmission * ( remote - foggedRemote );
-		float3 volumeCoverage = foggedCoverage + fogTransmission * ( remoteCoverage - foggedCoverage );
+		// Both captures already contain volumetric fog, whatever their analytic override, except planar reflection views
+		bool planar = !underwater && ReflectionMode == ReflectionModePlanar && WaterHasPlanarReflection();
+		float3 volumeRemote = foggedRemote + fogTransmission * ( remote - foggedRemote ) - ( planar ? reflectedCapture : 0 );
+		float3 volumeCoverage = foggedCoverage + fogTransmission * ( remoteCoverage - foggedCoverage ) - ( planar ? reflectedCoverageColor : 0 );
 		float3 volumeScatter = lighting.VolumetricFog( 0 );
 		float3 volumeLocal = lighting.VolumetricFog( foggedColor - volumeRemote );
 		return float4( volumeLocal + volumeRemote - volumeScatter * volumeCoverage, 1 );

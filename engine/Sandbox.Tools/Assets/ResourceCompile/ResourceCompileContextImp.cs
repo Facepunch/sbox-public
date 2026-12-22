@@ -92,6 +92,7 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 
 	internal override void Fail( string error )
 	{
+		if ( System.IO.Path.GetExtension( AbsolutePath ).Equals( ".vmat", StringComparison.OrdinalIgnoreCase ) ) MaterialSession.ReportCompileError( AbsolutePath, error );
 		Log.Error( $"{AbsolutePath}: {error}" );
 		_context.MarkErrorDuringCompile( error );
 	}

@@ -189,9 +189,12 @@ internal static class ErrorReporter
 			if ( name.StartsWith( "System." ) ) continue;
 
 			var assemblyMetadata = a.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>().ToArray();
-			var metadataDict = assemblyMetadata.ToDictionary( x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase );
+			var metadataDict = assemblyMetadata.DistinctBy( x => x.Key, StringComparer.OrdinalIgnoreCase ).ToDictionary( x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase );
 
-			var addonIdent = metadataDict.GetValueOrDefault( "Ident" );
+			// A package's compiler-extra tree can carry any Ident, only the one the engine named the assembly after counts
+			var addonIdent = assemblyMetadata.Where( x => string.Equals( x.Key, "Ident", StringComparison.OrdinalIgnoreCase ) )
+				.Select( x => x.Value )
+				.FirstOrDefault( x => string.Equals( name, $"package.{x}", StringComparison.OrdinalIgnoreCase ) || string.Equals( name, $"package.{x}.editor", StringComparison.OrdinalIgnoreCase ) );
 
 			if ( addonIdent is null )
 				continue;

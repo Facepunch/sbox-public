@@ -91,6 +91,11 @@ public sealed partial class SnapGrid
 	public bool HasValidSnap { get; private set; }
 
 	/// <summary>
+	/// Rings the snap point to show the tool is snapping to it.
+	/// </summary>
+	public bool Snapped { get; set; }
+
+	/// <summary>
 	/// Returns the nearest grid corner index (cx, cy) and its world-space position,
 	/// given the face plane in world space and the aim world position.
 	/// </summary>
@@ -211,31 +216,25 @@ public sealed partial class SnapGrid
 		while ( minHalf < cellSize && cellSize > 0.1f )
 			cellSize *= 0.5f;
 
-		// Anchor prop grids to the fitted face edge rather than an arbitrary model centre.
-		var gridOrigin = isWorld || roundSurface ? _cachedOrigin : _cachedOrigin - _cachedRight * halfExtents.x - _cachedUp * halfExtents.y;
-
-		// Fit complete cells between the selected rectangular face boundaries.
+		// Prop grids are square cells from the middle of the face, so the centre is always a line.
+		var gridOrigin = _cachedOrigin;
 		var spacing = new Vector2( cellSize, cellSize );
-		if ( !isWorld && !roundSurface )
-		{
-			spacing.x = halfExtents.x * 2f / Math.Max( 1, (int)MathF.Round( halfExtents.x * 2f / cellSize ) );
-			spacing.y = halfExtents.y * 2f / Math.Max( 1, (int)MathF.Round( halfExtents.y * 2f / cellSize ) );
-		}
+
 		// Compute the nearest snap line
 		var (_, _, snapPos) = ComputeSnap( gridOrigin, _cachedRight, _cachedUp, cellSize, aimWorldPos );
 		if ( !isWorld && !roundSurface )
 		{
 			var offset = aimWorldPos - gridOrigin;
 			snapPos = gridOrigin
-				+ _cachedRight * (MathF.Round( Vector3.Dot( offset, _cachedRight ) / spacing.x ) * spacing.x)
-				+ _cachedUp * (MathF.Round( Vector3.Dot( offset, _cachedUp ) / spacing.y ) * spacing.y);
+				+ _cachedRight * SnapAxis( Vector3.Dot( offset, _cachedRight ), cellSize, halfExtents.x )
+				+ _cachedUp * SnapAxis( Vector3.Dot( offset, _cachedUp ), cellSize, halfExtents.y );
 		}
 		if ( roundSurface ) snapPos = ComputeRoundSnap( aimWorldPos, cellSize );
 		HasValidSnap = true;
 		LastSnapWorldNormal = faceNormal;
 		if ( meshSurface )
 		{
-			snapPos = SnapToSurface( snapPos, aimWorldPos, faceNormal, gridOrigin, cellSize, spacing, roundSurface );
+			snapPos = SnapToSurface( snapPos, aimWorldPos, faceNormal, gridOrigin, cellSize, halfExtents, roundSurface );
 		}
 		LastSnapWorldPos = snapPos;
 		_sceneObj.RenderingEnabled = HasValidSnap;
@@ -258,8 +257,10 @@ public sealed partial class SnapGrid
 		_sceneObj.Attributes.Set( "AngleStep", _roundAngleStep );
 
 		_sceneObj.Attributes.Set( "SnapPoint", snapPos );
+		_sceneObj.Attributes.Set( "Snapped", Snapped ? 1f : 0f );
 		_sceneObj.Attributes.Set( "SnapNormal", LastSnapWorldNormal );
 		_sceneObj.Attributes.Set( "GridOrigin", gridOrigin );
+		_sceneObj.Attributes.Set( "CenterOrigin", gridOrigin );
 		_sceneObj.Attributes.Set( "BoundsOrigin", boundsOrigin );
 		_sceneObj.Attributes.Set( "GridRight", _cachedRight );
 		_sceneObj.Attributes.Set( "GridUp", _cachedUp );
@@ -312,6 +313,16 @@ public sealed partial class SnapGrid
 			var cellV = MathF.Round( Vector3.Dot( anchorOffset, _cachedUp ) / CellSize );
 			_worldPatchCenter = _cachedOrigin + _cachedRight * (cellU * CellSize) + _cachedUp * (cellV * CellSize);
 		}
+	}
+
+	/// <summary>
+	/// The nearest grid line along one face axis, or the face edge when that's closer, kept on the face.
+	/// </summary>
+	static float SnapAxis( float distance, float cellSize, float halfExtent )
+	{
+		var line = Math.Clamp( MathF.Round( distance / cellSize ) * cellSize, -halfExtent, halfExtent );
+		var edge = MathF.CopySign( halfExtent, distance );
+		return MathF.Abs( edge - distance ) < MathF.Abs( line - distance ) ? edge : line;
 	}
 
 	/// <summary>

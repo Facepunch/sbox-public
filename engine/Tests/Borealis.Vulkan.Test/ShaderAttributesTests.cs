@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace BorealisVulkanTests;
 
@@ -19,7 +19,7 @@ public class ShaderAttributesTests
 	[TestMethod]
 	public void ComboBitsTellCombosApart()
 	{
-		var shader = ShaderFile.Read( ShaderFileTests.Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.Read( ShaderFileTests.Files.Read( "shaders/surface_test_rock.shader" ), "surface_test_rock" );
 		var names = new[] { ShaderProgramType.Vertex, ShaderProgramType.Pixel }.SelectMany( t => shader[t]?.DynamicCombos ?? [] ).Select( c => c.Name ).Distinct().ToArray();
 		if ( names.Length == 0 ) Assert.Inconclusive( "surface_test_rock.shader has no dynamic combos" );
 
@@ -291,7 +291,7 @@ public class DrawConstantsTests : GpuTest
 	[TestMethod]
 	public void DrawConstantsMatchTheFullFill()
 	{
-		using var library = new ShaderLibrary( Device, ShaderFileTests.Files );
+		using var library = new Borealis.Shaders.ShaderLibrary( Device, ShaderFileTests.Files, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		using var defaults = new ShaderDefaults( Device );
 		using var drawer = new ShaderDrawer( Device, library, defaults );
 		var compared = 0;

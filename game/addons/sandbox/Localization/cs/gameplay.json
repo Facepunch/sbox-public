@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Objektiv a pohyb",
     "effects.group.detail_texture": "Detaily a textura",
     "effects.group.art_styles": "Výtvarné styly",
-    "effects.group.effects": "Efekty",
-    "freecam.title": "Volná kamera",
-    "freecam.timescale": "Měřítko času",
-    "freecam.smoothing": "Vyhlazování kamery",
-    "freecam.depth_of_field": "Hloubka ostrosti",
-    "freecam.blur": "Síla rozmazání",
-    "freecam.focal_distance": "Vzdálenost zaostření",
-    "freecam.focal_range": "Rozsah zaostření"
+    "effects.group.effects": "Efekty"
 }

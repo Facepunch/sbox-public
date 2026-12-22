@@ -20,7 +20,7 @@ internal sealed class DevToolsProfilerNetwork : Panel
 	{
 		_timeline = timeline;
 		_aside = section.Aside;
-		_aside.Tooltip = "Messages each frame handled, counted by name. Message sizes are decoded, before compression. A broadcast counts once. Sync var rows break down the snapshot messages they came in.";
+		_aside.Tooltip = "Messages each frame handled, counted by name. Message sizes are decoded, before compression. A broadcast counts once. Sync var rows break down the snapshot messages they came in. Wire rows are the same messages compressed, RPCs by method; sent ones count once per connection.";
 		section.Body.AddChild( this );
 		AddClass( "profiler-network" );
 		_hint = AddChild( new Label( "Record a capture in a network session to see its messages", "hint" ) );
@@ -62,8 +62,18 @@ internal sealed class DevToolsProfilerNetwork : Panel
 
 	static string Summary( Profiler.NetworkTotal[] rows )
 	{
-		var messages = rows.Where( x => x.Kind != Profiler.NetworkKind.SyncVar ).ToArray();
-		return $"{messages.Sum( x => x.Count ):N0} messages, {DevToolsFormat.Bytes( messages.Sum( x => x.Bytes ) )}";
+		var messages = rows.Where( x => x.Kind is Profiler.NetworkKind.Message or Profiler.NetworkKind.Rpc ).ToArray();
+		var bytes = messages.Sum( x => x.Bytes );
+		var wire = rows.Where( x => x.Kind == Profiler.NetworkKind.Wire ).Sum( x => x.Bytes );
+		if ( wire <= 0 || bytes <= 0 )
+			return $"{messages.Sum( x => x.Count ):N0} messages, {DevToolsFormat.Bytes( bytes )}";
+
+		// From what was received: sent wire counts every connection a message went to, its decoded size once.
+		// Nothing saved when it's all messages too small to compress, like the overlay
+		var receivedBytes = messages.Where( x => !x.Outbound ).Sum( x => x.Bytes );
+		var receivedWire = rows.Where( x => x.Kind == Profiler.NetworkKind.Wire && !x.Outbound ).Sum( x => x.Bytes );
+		var saved = receivedBytes > 0 && receivedWire > 0 ? (1 - receivedWire / (double)receivedBytes) * 100 : 0;
+		return $"{messages.Sum( x => x.Count ):N0} messages, {DevToolsFormat.Bytes( bytes )} ({DevToolsFormat.Bytes( wire )} on the wire{(saved >= 0.5 ? $", {saved:0}% saved" : "")})";
 	}
 
 	void Fill( DevToolsTable table, Profiler.NetworkTotal[] rows )
@@ -89,6 +99,7 @@ internal sealed class DevToolsProfilerNetwork : Panel
 	{
 		Profiler.NetworkKind.Rpc => "RPC",
 		Profiler.NetworkKind.SyncVar => "sync var",
+		Profiler.NetworkKind.Wire => "wire",
 		_ => "message",
 	};
 }

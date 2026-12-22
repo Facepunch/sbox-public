@@ -33,6 +33,9 @@ internal abstract class BaseDictionaryUpgrader( Type genericTypeDefinition )
 	}
 
 	protected override object GetKey( DictionaryEntry item ) => item.Key;
+	protected override DictionaryEntry UpgradeItem( DictionaryEntry item ) =>
+		new( GetNewInstance( item.Key )!, GetNewInstance( item.Value ) );
+
 	protected override ICollectionWrapper Wrap( object collection )
 	{
 		var typeArgs = collection.GetType().GetGenericArguments();

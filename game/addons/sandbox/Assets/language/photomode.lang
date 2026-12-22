@@ -1,0 +1,255 @@
+{
+  "@prefix": "photomode",
+  "title": {
+    "en": "Photo Mode",
+    "ar": "وضع التصوير",
+    "bg": "Фоторежим",
+    "cs": "Fotorežim",
+    "da": "Fototilstand",
+    "de": "Fotomodus",
+    "el": "Λειτουργία φωτογραφίας",
+    "en-pt": "Photo Mode",
+    "es": "Modo foto",
+    "es-419": "Modo foto",
+    "fi": "Valokuvatila",
+    "fr": "Mode photo",
+    "hu": "Fotómód",
+    "it": "Modalità foto",
+    "ja": "フォトモード",
+    "ko": "사진 모드",
+    "nl": "Fotomodus",
+    "no": "Fotomodus",
+    "pl": "Tryb fotograficzny",
+    "pt": "Modo de fotografia",
+    "pt-br": "Modo foto",
+    "ro": "Mod foto",
+    "ru": "Фоторежим",
+    "sv": "Fotoläge",
+    "th": "โหมดถ่ายภาพ",
+    "tr": "Fotoğraf Modu",
+    "uk": "Фоторежим",
+    "vn": "Chế độ chụp ảnh",
+    "zh-cn": "拍照模式",
+    "zh-tw": "拍照模式"
+  },
+  "capture": {
+    "en": "Take photo"
+  },
+  "camera": {
+    "en": "Camera"
+  },
+  "lens": {
+    "en": "Lens"
+  },
+  "image": {
+    "en": "Image"
+  },
+  "lights": {
+    "en": "Lights"
+  },
+  "toggle_controls": {
+    "en": "Toggle controls"
+  },
+  "zoom_roll": {
+    "en": "Drag to zoom and roll"
+  },
+  "flight_hint": {
+    "en": "Press {key} to toggle controls. Right-drag to zoom and roll. Click to take a photo."
+  },
+  "framing": {
+    "en": "Framing"
+  },
+  "focal_length": {
+    "en": "Focal length (mm)"
+  },
+  "roll": {
+    "en": "Roll (°)"
+  },
+  "thirds": {
+    "en": "Rule of thirds"
+  },
+  "movement": {
+    "en": "Movement"
+  },
+  "speed": {
+    "en": "Speed (m/s)"
+  },
+  "move_smoothing": {
+    "en": "Move smoothing (s)"
+  },
+  "look_smoothing": {
+    "en": "Look smoothing (s)"
+  },
+  "time": {
+    "en": "Simulation"
+  },
+  "timescale": {
+    "en": "Timescale",
+    "ar": "مقياس الزمن",
+    "bg": "Мащаб на времето",
+    "cs": "Měřítko času",
+    "da": "Tidsskala",
+    "de": "Zeitfaktor",
+    "el": "Κλίμακα χρόνου",
+    "en-pt": "Timescale",
+    "es": "Escala de tiempo",
+    "es-419": "Escala de tiempo",
+    "fi": "Aikaskaala",
+    "fr": "Échelle de temps",
+    "hu": "Időskála",
+    "it": "Scala temporale",
+    "ja": "時間スケール",
+    "ko": "시간 배율",
+    "nl": "Tijdschaal",
+    "no": "Tidsskala",
+    "pl": "Skala czasu",
+    "pt": "Escala de tempo",
+    "pt-br": "Escala de tempo",
+    "ro": "Scara timpului",
+    "ru": "Масштаб времени",
+    "sv": "Tidsskala",
+    "th": "อัตราเวลา",
+    "tr": "Zaman Ölçeği",
+    "uk": "Масштаб часу",
+    "vn": "Tỷ lệ thời gian",
+    "zh-cn": "时间倍率",
+    "zh-tw": "時間倍率"
+  },
+  "solo": {
+    "en": "Time controls are available when playing alone as host."
+  },
+  "depth_of_field": {
+    "en": "Depth Of Field",
+    "ar": "عمق المجال",
+    "bg": "Дълбочина на рязкост",
+    "cs": "Hloubka ostrosti",
+    "da": "Dybdeskarphed",
+    "de": "Schärfentiefe",
+    "el": "Βάθος πεδίου",
+    "en-pt": "Depth Of Field",
+    "es": "Profundidad de campo",
+    "es-419": "Profundidad de campo",
+    "fi": "Syväterävyys",
+    "fr": "Profondeur de champ",
+    "hu": "Mélységélesség",
+    "it": "Profondità di campo",
+    "ja": "被写界深度",
+    "ko": "피사계 심도",
+    "nl": "Scherptediepte",
+    "no": "Dybdeskarphet",
+    "pl": "Głębia ostrości",
+    "pt": "Profundidade de campo",
+    "pt-br": "Profundidade de campo",
+    "ro": "Profunzime de câmp",
+    "ru": "Глубина резкости",
+    "sv": "Skärpedjup",
+    "th": "ระยะชัดลึก",
+    "tr": "Alan Derinliği",
+    "uk": "Глибина різкості",
+    "vn": "Độ sâu trường ảnh",
+    "zh-cn": "景深",
+    "zh-tw": "景深"
+  },
+  "enabled": {
+    "en": "Enabled"
+  },
+  "blur_size": {
+    "en": "Blur size"
+  },
+  "blades": {
+    "en": "Iris blades"
+  },
+  "focus": {
+    "en": "Focus"
+  },
+  "center_focus": {
+    "en": "Follow screen centre"
+  },
+  "distance": {
+    "en": "Focus distance (m)"
+  },
+  "pick": {
+    "en": "Pick focus point"
+  },
+  "focus_prompt": {
+    "en": "Click a surface to focus"
+  },
+  "lens_hint": {
+    "en": "Pick a surface to set the focus distance once, or follow the centre as the camera moves."
+  },
+  "exposure": {
+    "en": "Exposure"
+  },
+  "auto": {
+    "en": "Auto exposure"
+  },
+  "ev": {
+    "en": "Compensation (EV)"
+  },
+  "min": {
+    "en": "Minimum"
+  },
+  "max": {
+    "en": "Maximum"
+  },
+  "color": {
+    "en": "Colour"
+  },
+  "saturation": {
+    "en": "Saturation"
+  },
+  "contrast": {
+    "en": "Contrast"
+  },
+  "brightness": {
+    "en": "Brightness"
+  },
+  "finish": {
+    "en": "Effects"
+  },
+  "motion": {
+    "en": "Motion blur"
+  },
+  "rig": {
+    "en": "Three-point rig"
+  },
+  "position": {
+    "en": "Position"
+  },
+  "orbit": {
+    "en": "Rotate (°)"
+  },
+  "radius": {
+    "en": "Distance (m)"
+  },
+  "elevation": {
+    "en": "Elevation (°)"
+  },
+  "key": {
+    "en": "Key light"
+  },
+  "fill": {
+    "en": "Side fill"
+  },
+  "rim": {
+    "en": "Rim light"
+  },
+  "power": {
+    "en": "Intensity"
+  },
+  "tint": {
+    "en": "Tint"
+  },
+  "reposition": {
+    "en": "Move rig"
+  },
+  "place_prompt": {
+    "en": "Click the subject to place the lights"
+  },
+  "light_hint": {
+    "en": "Switch on the rig and click a subject to place the lights. Switching it off keeps its position and colours."
+  },
+  "missed": {
+    "en": "No surface here. Click another point or press {key} to cancel."
+  }
+}

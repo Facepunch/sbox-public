@@ -15,6 +15,31 @@ public partial class Package
 	/// </summary>
 	internal const int MaxParallelDownloads = 64;
 
+	/// <summary>
+	/// Count a file once across retries and texture fallbacks. Workers report after their last
+	/// read, independently of loading progress, which also credits files found in the cache.
+	/// </summary>
+	internal sealed class DownloadStats
+	{
+		internal long Bytes;
+		internal int Files;
+
+		internal void AddFile( long bytes )
+		{
+			if ( bytes == 0 ) return;
+
+			Interlocked.Add( ref Bytes, bytes );
+			Interlocked.Increment( ref Files );
+		}
+
+		internal void WriteTo( Api.Events.EventRecord metric )
+		{
+			metric.SetValue( "files", Files );
+			metric.SetValue( "size_sum", Bytes );
+			metric.SetValue( "size_avg", Files > 0 ? (double)Bytes / Files : 0 );
+		}
+	}
+
 	internal bool IsRemoteMap => IsRemote && string.Equals( TypeName, "map", StringComparison.OrdinalIgnoreCase );
 
 	struct FileDownloadEntry
@@ -198,13 +223,26 @@ public partial class Package
 			tracked.IsDownloading = true;
 		}
 
-		var metric = new Api.Events.EventRecord( "package.download" );
-		metric.SetValue( "ident", FullIdent );
-		metric.SetValue( "source", "backend" );
-		metric.SetValue( "files", downloadQueue.Count );
-		metric.SetValue( "size_sum", totalSize );
-		metric.SetValue( "size_avg", downloadQueue.Average( x => x.File.Size ) );
-		metric.SetValue( "prefetch", fs is null );
+		var stats = new DownloadStats();
+
+		void ReportDownload( string outcome )
+		{
+			if ( outcome == "ok" && stats.Bytes == 0 ) return;
+
+			var metric = new Api.Events.EventRecord( "package.download" );
+			metric.SetValue( "ident", FullIdent );
+			metric.SetValue( "source", "backend" );
+			metric.SetValue( "prefetch", fs is null );
+			metric.SetValue( "outcome", outcome );
+			metric.SetValue( "time", sw.Elapsed.TotalSeconds );
+			metric.SetValue( "workers", workers );
+			metric.SetValue( "order", "random" );
+			stats.WriteTo( metric );
+
+			if ( outcome != "ok" ) metric.SetValue( "downloaded", stats.Bytes );
+
+			metric.Submit();
+		}
 
 		Utility.DataProgress.Callback progressCallback = ( p ) => { Interlocked.Add( ref downloadedSize, p.DeltaBytes ); };
 
@@ -237,9 +275,12 @@ public partial class Package
 			.OrderBy( x => Guid.NewGuid() )
 			.ForEachTaskAsync( async ( e ) =>
 			{
+				long received = 0;
+				void RecordBytes( int bytes ) => received += bytes;
+
 				try
 				{
-					var partial = await TextureWebStreaming.TryPrepareAsync( e.File, downloadCancel.Token );
+					var partial = await TextureWebStreaming.TryPrepareAsync( e.File, downloadCancel.Token, RecordBytes );
 					if ( partial is not null )
 					{
 						e.AbsolutePath = partial;
@@ -251,7 +292,7 @@ public partial class Package
 					{
 						if ( TextureWebStreaming.IsSupported( e.File ) ) Interlocked.Increment( ref streamingFallbacks );
 						Interlocked.Add( ref totalSize, e.File.Size - TextureWebStreaming.DownloadSize( e.File ) );
-						await DownloadFileAsync( e, progressCallback, downloadCancel.Token );
+						await DownloadFileAsync( e, progressCallback, downloadCancel.Token, RecordBytes );
 					}
 					if ( fs is not null ) downloaded.Enqueue( e );
 				}
@@ -262,6 +303,10 @@ public partial class Package
 					Log.Warning( ex, $"Error when downloading {FullIdent}/{e.File.Url}" );
 					hasError = true;
 					downloadCancel.Cancel();
+				}
+				finally
+				{
+					stats.AddFile( received );
 				}
 
 			}, workers ) );
@@ -317,10 +362,7 @@ public partial class Package
 
 		if ( token.IsCancellationRequested || hasError )
 		{
-			metric.SetValue( "outcome", hasError ? "failed" : "cancelled" );
-			metric.SetValue( "time", sw.Elapsed.TotalSeconds );
-			metric.SetValue( "downloaded", Interlocked.Read( ref downloadedSize ) );
-			metric.Submit();
+			ReportDownload( hasError ? "failed" : "cancelled" );
 		}
 
 		token.ThrowIfCancellationRequested();
@@ -349,13 +391,8 @@ public partial class Package
 		Log.Trace( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
 		LogTextureStreaming();
 
-		metric.SetValue( "outcome", "ok" );
-		metric.SetValue( "time", sw.Elapsed.TotalSeconds );
-		metric.SetValue( "workers", workers );
-		metric.SetValue( "order", "random" );
-		metric.Submit();
-
-		Api.Activity.CurrentLoad?.Downloaded( totalSize, downloadQueue.Count, sw.Elapsed.TotalSeconds );
+		ReportDownload( "ok" );
+		Api.Activity.CurrentLoad?.Downloaded( stats.Bytes, stats.Files, stats.Bytes > 0 ? sw.Elapsed.TotalSeconds : 0 );
 
 		//
 		// Done with this
@@ -425,7 +462,7 @@ public partial class Package
 	/// Download an individual file into the cache. Runs off the main thread, the caller mounts it.
 	/// Returns once the file is on disk, including when another download of it got there first.
 	/// </summary>
-	private async Task DownloadFileAsync( FileDownloadEntry entry, Sandbox.Utility.DataProgress.Callback progress, CancellationToken token )
+	private async Task DownloadFileAsync( FileDownloadEntry entry, Sandbox.Utility.DataProgress.Callback progress, CancellationToken token, Action<int> received )
 	{
 		var semaphore = activeDownloadLocks.GetOrAdd( entry.AbsolutePath, key => new SemaphoreSlim( 1 ) );
 
@@ -449,7 +486,7 @@ public partial class Package
 			{
 				var url = $"{entry.File.Url}";
 
-				var success = await Sandbox.Utility.Web.DownloadFile( url, entry.AbsolutePath, token, progress );
+				var success = await Sandbox.Utility.Web.DownloadFile( url, entry.AbsolutePath, token, progress, received );
 				if ( !success ) throw new System.Exception( $"Failed to download file {url} to {entry.AbsolutePath}" );
 			}
 

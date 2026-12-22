@@ -11,17 +11,21 @@
 		var data = PlayerData.For( Connection );
 
 		<img class="avatar-column" src="avatar:@steamId" />
-		<label class="name">@Connection.DisplayName</label>
-		<label class="stat">@(data?.Kills ?? 0)</label>
-		<label class="stat">@(data?.Deaths ?? 0)</label>
-		<label class="stat">@(Connection.Ping.CeilToInt())</label>
 		@* Muting's done from their player card - click the row *@
-		<div class="mute-column">
+		<div class="name">
+			<label class="player-name">@Connection.DisplayName</label>
 			@if ( VoiceChat.IsMuted( Connection ) )
 			{
 				<i class="muted">volume_off</i>
 			}
+			@if ( Chat.IsMuted( Connection ) )
+			{
+				<i class="muted">speaker_notes_off</i>
+			}
 		</div>
+		<label class="stat">@(data?.Kills ?? 0)</label>
+		<label class="stat">@(data?.Deaths ?? 0)</label>
+		<label class="stat">@(Connection.Ping.CeilToInt())</label>
 	}
 
 </root>
@@ -46,7 +50,7 @@
     {
         if ( Connection is null ) return 0;
         var data = PlayerData.For( Connection );
-        return System.HashCode.Combine( Connection.DisplayName, data?.Kills ?? 0, data?.Deaths ?? 0, Connection.Ping, VoiceChat.IsMuted( Connection ) );
+        return System.HashCode.Combine( Connection.DisplayName, data?.Kills ?? 0, data?.Deaths ?? 0, Connection.Ping, VoiceChat.IsMuted( Connection ), Chat.IsMuted( Connection ) );
     }
 
     /// <summary>

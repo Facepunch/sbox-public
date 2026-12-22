@@ -149,10 +149,83 @@ Dock
 		@include platform-tool( 30px, 16px );
 		@include dock-button;
 		width: 30px;
+	}
 
-		&.disabled
+	.backend-status
+	{
+		position: absolute;
+		bottom: 60px;
+		left: 50%;
+		margin-left: -210px;
+		width: 420px;
+		height: 48px;
+		padding: 7px;
+		padding-left: 15px;
+		border-radius: 9px;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 15px;
+		font-weight: 700;
+
+		// Leave the outfit editor's Save and Undo controls clear.
+		&.above-avatar { bottom: 108px; }
+
+		&.offline
 		{
+			background-color: #ffbf00;
+			color: #191824;
+			pointer-events: all;
+		}
+
+		&.connected
+		{
+			background-color: #245747;
+			color: #dcfff0;
 			pointer-events: none;
+			transition: opacity 0.25s ease-in, width 0.25s ease-in, margin-left 0.25s ease-in;
+
+			> i
+			{
+				font-size: 21px;
+				margin-right: 10px;
+				color: #93efc5;
+			}
+
+			&:outro
+			{
+				opacity: 0;
+				width: 220px;
+				margin-left: -110px;
+			}
+		}
+
+		&.connecting
+		{
+			background-color: #35465e;
+			color: #dce5f1;
+			pointer-events: none;
+
+			Spinner
+			{
+				width: 20px;
+				height: 20px;
+				margin-right: 10px;
+
+				.ring
+				{
+					border: 2px solid #526780;
+					border-top-color: #c0d5f0;
+				}
+			}
+		}
+
+		Button
+		{
+			@include platform-text-button( 34px );
+			@include platform-button-primary;
+			border-radius: 6px;
+			padding: 0 14px;
+			gap: 10px;
 		}
 	}
 
@@ -380,7 +453,7 @@ Dock
 
 		&.joining
 		{
-			background-image: linear-gradient( 20deg, rgba( $front-reward, 0.32 ), rgba( $front-reward-deep, 0.12 ) 55%, rgba( $front-reward, 0 ) );
+			background-image: linear-gradient( 20deg, rgba( $front-success, 0.32 ), rgba( $front-success-deep, 0.12 ) 55%, rgba( $front-success, 0 ) );
 		}
 
 		&.failed
@@ -482,60 +555,36 @@ Dock
 		}
 	}
 
-	.square.rewards
+	// Something's gone wrong - red, so it's seen, with how many
+	.pill.errors
 	{
-		position: relative;
+		padding: 0 10px 0 8px;
+		gap: 6px;
+		background-color: rgba( $platform-danger, 0.18 );
 
-		// This week's progress, round the edge of the button
-		.ring, .hole
+		> i, > label
 		{
-			position: absolute;
-			border-radius: 50%;
+			color: $platform-danger;
 		}
 
-		.ring
+		> label
 		{
-			left: 0;
-			top: 0;
-			right: 0;
-			bottom: 0;
+			font-weight: 700;
 		}
 
-		.hole
+		&:hover
 		{
-			left: 2px;
-			top: 2px;
-			right: 2px;
-			bottom: 2px;
-			background-color: $dock-button;
+			background-color: rgba( $platform-danger, 0.3 );
 		}
 
-		&:hover .hole
+		&.open
 		{
-			background-color: $dock-hover;
-		}
+			background-color: $platform-danger;
 
-		&.open .hole
-		{
-			background-color: $dock-selected;
-		}
-
-		> i
-		{
-			position: relative;
-			z-index: 1;
-		}
-
-		.pip
-		{
-			position: absolute;
-			top: 4px;
-			right: 4px;
-			width: 6px;
-			height: 6px;
-			border-radius: 3px;
-			background-color: $front-trophy;
-			box-shadow: 0 0 6px rgba( $front-trophy, 0.8 );
+			> i, > label
+			{
+				color: white;
+			}
 		}
 	}
 

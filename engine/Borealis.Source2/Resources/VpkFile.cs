@@ -1,4 +1,3 @@
-using Microsoft.Win32.SafeHandles;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -9,7 +8,7 @@ namespace Borealis.Source2.Resources;
 /// Thread-safe reader for Valve pak versions 1 and 2. An entry can hold preload bytes in the directory tree and
 /// read the remaining data from the directory file (archive <c>0x7FFF</c>) or a numbered companion archive.
 /// </summary>
-public sealed class VpkFile : IDisposable
+public sealed class VpkFile : IContentPackage, IDisposable
 {
 	const uint Signature = 0x55AA1234;
 	const ushort InDirectory = 0x7FFF;
@@ -20,14 +19,16 @@ public sealed class VpkFile : IDisposable
 	readonly byte[] tree;
 	readonly long dataStart;
 	readonly Dictionary<string, Entry> entries = new( StringComparer.OrdinalIgnoreCase );
-	readonly Dictionary<int, SafeFileHandle> archives = new();
+	readonly Dictionary<int, Stream> archives = new();
+	readonly Func<string, Stream> openRead;
 	readonly object sync = new();
 	bool disposed;
 
-	VpkFile( string path )
+	VpkFile( string path, Func<string, Stream> openRead, Func<string, string, bool> includeFolder = null )
 	{
 		this.path = path;
-		using var file = File.OpenRead( path );
+		this.openRead = openRead;
+		using var file = openRead( path ) ?? throw new FileNotFoundException( "VPK directory not found", path );
 		Span<byte> header = stackalloc byte[28];
 		file.ReadExactly( header[..12] );
 		if ( BinaryPrimitives.ReadUInt32LittleEndian( header ) != Signature ) throw new InvalidDataException( $"{path} isn't a VPK" );
@@ -42,43 +43,67 @@ public sealed class VpkFile : IDisposable
 		};
 
 		if ( version == 2 ) file.ReadExactly( header[12..28] );
-		tree = new byte[treeSize];
+		if ( treeSize < 0 || (file.CanSeek && treeSize > file.Length - headerSize) )
+			throw new InvalidDataException( $"{path}: invalid VPK tree size" );
+		tree = GC.AllocateUninitializedArray<byte>( treeSize );
 		file.ReadExactly( tree );
 		dataStart = headerSize + treeSize;
 
 		var position = 0;
-		string Next()
+		ReadOnlySpan<byte> Next()
 		{
 			var end = Array.IndexOf( tree, (byte)0, position );
 			if ( end < 0 ) throw new InvalidDataException( $"{path}: directory tree runs off the end" );
-			var text = Encoding.UTF8.GetString( tree, position, end - position );
+			var text = tree.AsSpan( position, end - position );
 			position = end + 1;
 			return text;
 		}
 
-		while ( Next() is { Length: > 0 } extension )
+		bool hasPreload = false;
+		Span<char> nameBuffer = stackalloc char[256];
+		while ( Next() is { Length: > 0 } extensionBytes )
 		{
-			while ( Next() is { Length: > 0 } folder )
+			var extension = Encoding.UTF8.GetString( extensionBytes );
+			var suffix = "." + extension;
+			while ( Next() is { Length: > 0 } folderBytes )
 			{
-				while ( Next() is { Length: > 0 } name )
+				var folder = Encoding.UTF8.GetString( folderBytes );
+				if ( folder == " " ) folder = "";
+				var include = includeFolder?.Invoke( extension, folder ) ?? true;
+				while ( Next() is { Length: > 0 } nameBytes )
 				{
 					var at = tree.AsSpan( position );
+					if ( at.Length < 18 ) throw new InvalidDataException( $"{path}: truncated VPK entry" );
 					var preload = BinaryPrimitives.ReadUInt16LittleEndian( at[4..] );
+					if ( preload > at.Length - 18 ) throw new InvalidDataException( $"{path}: truncated VPK preload" );
+					var preloadOffset = position + 18;
+					position = preloadOffset + preload;
+					if ( !include ) continue;
+
+					hasPreload |= preload != 0;
+					if ( nameBytes.Length > nameBuffer.Length ) nameBuffer = new char[nameBytes.Length];
+					var name = nameBuffer[..Encoding.UTF8.GetChars( nameBytes, nameBuffer )];
 					var archive = BinaryPrimitives.ReadUInt16LittleEndian( at[6..] );
 					var offset = BinaryPrimitives.ReadUInt32LittleEndian( at[8..] );
 					var length = BinaryPrimitives.ReadUInt32LittleEndian( at[12..] );
-					position += 18;
 
-					var full = folder == " " ? $"{name}.{extension}" : $"{folder}/{name}.{extension}";
-					entries[full] = new Entry( archive, offset, length, position, preload );
-					position += preload;
+					var full = string.Concat( folder, folder.Length == 0 ? "" : "/", name, suffix );
+					entries[full] = new Entry( archive, offset, length, preloadOffset, preload );
 				}
 			}
 		}
+
+		// Split packages usually keep all payloads in the companion files.
+		if ( !hasPreload ) tree = [];
 	}
 
 	/// <summary>Open a VPK's directory (the <c>_dir.vpk</c> of a split one).</summary>
-	public static VpkFile Open( string path ) => new( Path.GetFullPath( path ) );
+	public static VpkFile Open( string path ) => new( Path.GetFullPath( path ),
+		static file => new FileStream( file, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess ) );
+
+	/// <summary>Read the directory and companion archives through a caller-provided filesystem.</summary>
+	internal static VpkFile Open( string path, Func<string, Stream> openRead, Func<string, string, bool> includeFolder = null )
+		=> new( path, openRead, includeFolder );
 
 	/// <summary>Every file's path.</summary>
 	public IEnumerable<string> Files => entries.Keys;
@@ -94,8 +119,8 @@ public sealed class VpkFile : IDisposable
 	{
 		if ( !entries.TryGetValue( Normalise( file ), out var entry ) ) return null;
 
-		var data = new byte[entry.PreloadLength + entry.Length];
-		tree.AsSpan( entry.PreloadOffset, entry.PreloadLength ).CopyTo( data );
+		var data = GC.AllocateUninitializedArray<byte>( checked(entry.PreloadLength + (int)entry.Length) );
+		if ( entry.PreloadLength > 0 ) tree.AsSpan( entry.PreloadOffset, entry.PreloadLength ).CopyTo( data );
 		if ( entry.Length == 0 ) return data;
 
 		return ReadAt( entry, data.AsSpan( entry.PreloadLength ) ) ? data : null;
@@ -139,18 +164,29 @@ public sealed class VpkFile : IDisposable
 	bool ReadPrefixInto( Entry entry, Span<byte> into )
 	{
 		var preload = Math.Min( (int)entry.PreloadLength, into.Length );
-		tree.AsSpan( entry.PreloadOffset, preload ).CopyTo( into );
+		if ( preload > 0 ) tree.AsSpan( entry.PreloadOffset, preload ).CopyTo( into );
 		return preload == into.Length || ReadAt( entry, into[preload..] );
 	}
 
 	// Positional reads let concurrent readers share an archive handle. Disposal can interrupt a read.
 	bool ReadAt( Entry entry, Span<byte> into )
 	{
-		var handle = Archive( entry.Archive );
-		if ( handle is null ) return false;
+		var stream = Archive( entry.Archive );
+		if ( stream is null ) return false;
 		var offset = (entry.Archive == InDirectory ? dataStart : 0) + entry.Offset;
 		try
 		{
+			if ( stream is not FileStream file )
+			{
+				lock ( stream )
+				{
+					stream.Position = offset;
+					stream.ReadExactly( into );
+				}
+				return true;
+			}
+
+			var handle = file.SafeFileHandle;
 			while ( into.Length > 0 )
 			{
 				var read = RandomAccess.Read( handle, into, offset );
@@ -167,7 +203,7 @@ public sealed class VpkFile : IDisposable
 		return true;
 	}
 
-	SafeFileHandle Archive( int index )
+	Stream Archive( int index )
 	{
 		lock ( sync )
 		{
@@ -180,9 +216,9 @@ public sealed class VpkFile : IDisposable
 					? $"{path[..^"_dir.vpk".Length]}_{index:000}.vpk"
 					: throw new InvalidDataException( $"{path} refers to archive {index} but isn't a split VPK's directory" );
 
-			var handle = File.OpenHandle( file, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess );
-			archives[index] = handle;
-			return handle;
+			var stream = openRead( file );
+			if ( stream is not null ) archives[index] = stream;
+			return stream;
 		}
 	}
 

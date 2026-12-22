@@ -241,7 +241,7 @@ public class NpcExplosionTests
 		var go = new GameObject( false, name );
 		go.WorldPosition = position;
 
-		var renderer = go.Components.Create<SkinnedModelRenderer>();
+		var renderer = (walks ? new GameObject( go, true, "body" ) : go).Components.Create<SkinnedModelRenderer>();
 		renderer.Model = model;
 
 		var hull = go.Components.Create<CapsuleCollider>();
@@ -267,6 +267,62 @@ public class NpcExplosionTests
 	}
 
 	static ModelPhysics[] RagdollsOf( Guid id ) => Game.ActiveScene.Directory.FindByGuid( id ).Components.GetAll<ModelPhysics>( FindMode.EverythingInSelfAndDescendants ).ToArray();
+
+	[TestMethod]
+	public void CarriedNpcRagdollsOnClientsUntilReleased()
+	{
+		var s = Build( 1, 1, walks: true );
+		using var sim = s.Sim;
+		var id = s.Npcs.Single();
+		BaseNpc Npc() => Game.ActiveScene.Directory.FindByGuid( id ).GetComponent<BaseNpc>();
+		var carried = sim.As( sim.Host, () => RagdollsOf( id ).Single().Id );
+		void Flick( float speed )
+		{
+			sim.As( sim.Host, () => Npc().StartCarry( Game.ActiveScene.Directory.FindByGuid( s.Detonator ) ) );
+			sim.RunSeconds( 0.15f );
+			sim.As( sim.Host, () => Npc().GetComponent<Rigidbody>().Velocity = new Vector3( speed, 0, 200 ) );
+			sim.RunSeconds( 0.5f );
+		}
+
+		var sent = Packed( sim.Host );
+		Flick( 1200 );
+		Assert.AreEqual( sent, Packed( sim.Host ), "Knockdown needs no component or hierarchy refresh" );
+		var moving = sim.As( sim.Clients.Single(), Pose );
+		Assert.IsTrue( moving.Length > 1 );
+		sim.Join();
+		// Let the body settle so network latency doesn't affect the comparison.
+		sim.RunSeconds( 5 );
+
+		Vector3[] Pose() => RagdollsOf( id ).Single( p => p.Enabled && p.Id == carried ).Bodies.Select( b =>
+		{
+			Assert.IsTrue( b.Component.GameObject.Flags.Contains( GameObjectFlags.PhysicsBone ) );
+			return b.Component.WorldPosition;
+		} ).ToArray();
+
+		Assert.AreEqual( BaseNpc.KnockdownStates.Down, sim.As( sim.Host, () => Npc().KnockdownState ) );
+		var host = sim.As( sim.Host, Pose );
+		Assert.AreEqual( host.Length, moving.Length );
+		Assert.IsTrue( moving[0].Distance( host[0] ) > 10, "The client saw the ragdoll before it settled" );
+		foreach ( var client in sim.Clients )
+		{
+			var pose = sim.As( client, Pose );
+			Assert.AreEqual( host.Length, pose.Length );
+			var worst = host.Zip( pose, ( a, b ) => a.Distance( b ) ).Max();
+			Assert.IsTrue( worst < 4, $"Furthest body on {client} was {worst:F1} units away, pelvis {host[0]} vs {pose[0]}" );
+		}
+
+		sim.As( sim.Host, () => Npc().StopCarry( Npc().PhysicsCarrier ) );
+		sim.RunSeconds( 5 );
+		foreach ( var peer in sim.Clients.Prepend( sim.Host ) )
+		{
+			Assert.AreEqual( BaseNpc.KnockdownStates.None, sim.As( peer, () => Npc().KnockdownState ) );
+			Assert.IsTrue( sim.As( peer, () => RagdollsOf( id ).Single() is { Enabled: false, Bodies.Count: 0, Joints.Count: 0 } ) );
+		}
+
+		Flick( -1200 );
+		foreach ( var peer in sim.Clients.Prepend( sim.Host ) )
+			Assert.AreEqual( host.Length, sim.As( peer, Pose ).Length, "The same component rebuilds its bodies on the next knockdown" );
+	}
 
 	static long Packed( SimPeer peer ) => peer.Sent.ByType.GetValueOrDefault( Sandbox.Network.InternalMessageType.Packed ).Messages;
 
@@ -522,9 +578,7 @@ public class NpcExplosionTests
 	}
 
 	/// <summary>
-	/// An NPC killed while it's knocked down leaves the same plain ragdoll on every machine: the ragdoll it lay in
-	/// goes on each of them, nothing but snapshots is sent for the death, and a refresh afterwards takes nothing
-	/// from the corpse.
+	/// An NPC killed while knocked down keeps its ragdoll on every machine, even after a refresh.
 	/// </summary>
 	[TestMethod]
 	public void DyingKnockedDownLeavesAPlainRagdollOnEveryMachine()
@@ -547,7 +601,7 @@ public class NpcExplosionTests
 
 		Assert.AreEqual( BaseNpc.KnockdownStates.Down, sim.As( sim.Host, () => Npc().KnockdownState ), "knocked down" );
 		sim.RunSeconds( 0.3f );
-		Assert.AreEqual( 2, sim.As( sim.Host, () => RagdollsOf( id ).Length ), "it lies in a second ragdoll on the host" );
+		Assert.AreEqual( 1, sim.As( sim.Host, () => RagdollsOf( id ).Length ), "knockdown uses the ragdoll from spawn" );
 
 		var lay = sim.As( sim.Host, () => RagdollsOf( id ).First( p => p.Enabled ).Bodies.MinBy( b => b.Bone ).Component.WorldPosition );
 

@@ -52,16 +52,21 @@ public static class CodeUpgrade
 			{
 				var compilation = await project.GetCompilationAsync( cancellationToken ).ConfigureAwait( false );
 				var diagnostics = await GetDiagnosticsAsync( compilation, fixer, cancellationToken ).ConfigureAwait( false );
-				var diagnostic = diagnostics.Where( d => fixer.FixableDiagnosticIds.Contains( d.Id ) )
-					.OrderBy( d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal ).ThenBy( d => d.Location.SourceSpan.Start ).FirstOrDefault();
-				if ( diagnostic is null ) continue;
-				var document = project.GetDocument( diagnostic.Location.SourceTree );
-				if ( document is null ) throw new InvalidOperationException( $"{diagnostic.Id} requires a source document." );
-
-				var actions = new List<CodeAction>();
-				await fixer.RegisterCodeFixesAsync( new CodeFixContext( document, diagnostic, ( action, _ ) => actions.Add( action ), cancellationToken ) ).ConfigureAwait( false );
-				if ( actions.Count != 1 ) throw new InvalidOperationException( $"{diagnostic.Id} must offer exactly one automatic fix." );
-				var operations = await actions[0].GetOperationsAsync( cancellationToken ).ConfigureAwait( false );
+				var fixable = diagnostics.Where( d => fixer.FixableDiagnosticIds.Contains( d.Id ) )
+					.OrderBy( d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal ).ThenBy( d => d.Location.SourceSpan.Start ).ToImmutableArray();
+				if ( fixable.IsEmpty ) continue;
+				var diagnostic = fixable[0];
+				var action = fixer.CreateArchiveFix( project, fixable );
+				if ( action is null )
+				{
+					var document = project.GetDocument( diagnostic.Location.SourceTree );
+					if ( document is null ) throw new InvalidOperationException( $"{diagnostic.Id} requires a source document." );
+					var actions = new List<CodeAction>();
+					await fixer.RegisterCodeFixesAsync( new CodeFixContext( document, diagnostic, ( a, _ ) => actions.Add( a ), cancellationToken ) ).ConfigureAwait( false );
+					if ( actions.Count != 1 ) throw new InvalidOperationException( $"{diagnostic.Id} must offer exactly one automatic fix." );
+					action = actions[0];
+				}
+				var operations = await action.GetOperationsAsync( cancellationToken ).ConfigureAwait( false );
 				if ( operations.Length != 1 || operations[0] is not ApplyChangesOperation apply )
 					throw new InvalidOperationException( $"{diagnostic.Id} must only change source documents." );
 

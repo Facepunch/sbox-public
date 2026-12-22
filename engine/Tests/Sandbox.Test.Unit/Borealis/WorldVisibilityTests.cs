@@ -1,4 +1,4 @@
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Resources;
 using System;
 using System.Collections.Generic;
@@ -86,7 +86,7 @@ public class WorldVisibilityTests
 	}
 
 	/// <summary>The server asks for every networked object and connection each tick: the queries allocate nothing.</summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void QueriesDontAllocate()
 	{
 		var (map, _, visibility, _) = CoreMaps().Where( x => x.Visibility is { IsEmpty: false } ).OrderByDescending( x => x.Visibility.ClusterCount ).FirstOrDefault();
@@ -110,12 +110,12 @@ public class WorldVisibilityTests
 			}
 		}
 
-		Run( 2000 );
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		Allocations.AssertSettles( "Visibility queries", () => Run( 2000 ) );
+
+		seen = 0;
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		Run( 100000 );
 		var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime( start );
-		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before, "bytes allocated" );
 		Console.WriteLine( $"{map}: {elapsed.TotalMilliseconds * 1000 / 200000:F3} us a query ({seen} of 200000 seen)" );
 	}
 
@@ -152,32 +152,6 @@ public class WorldVisibilityTests
 		var vxvz = new List<byte>();
 		vxvz.AddRange( BitConverter.GetBytes( (uint)payload.Length ) );
 		vxvz.AddRange( frame );
-		return Resource( 8, ("DATA", v7.Block( "DATA" ).ToArray()), ("VXVZ", vxvz.ToArray()) );
-	}
-
-	/// <summary>A resource file (header version 12) holding these blocks.</summary>
-	static byte[] Resource( int version, params (string Name, byte[] Data)[] blocks )
-	{
-		var table = 16;
-		var start = table + 12 * blocks.Length;
-		var output = new byte[start + blocks.Sum( x => x.Data.Length )];
-		BitConverter.TryWriteBytes( output.AsSpan( 0 ), start );
-		BitConverter.TryWriteBytes( output.AsSpan( 4 ), (ushort)12 );
-		BitConverter.TryWriteBytes( output.AsSpan( 6 ), (ushort)version );
-		BitConverter.TryWriteBytes( output.AsSpan( 8 ), table - 8 );
-		BitConverter.TryWriteBytes( output.AsSpan( 12 ), blocks.Length );
-
-		var at = start;
-		for ( var i = 0; i < blocks.Length; i++ )
-		{
-			var entry = table + 12 * i;
-			System.Text.Encoding.ASCII.GetBytes( blocks[i].Name ).CopyTo( output, entry );
-			BitConverter.TryWriteBytes( output.AsSpan( entry + 4 ), at - (entry + 4) );
-			BitConverter.TryWriteBytes( output.AsSpan( entry + 8 ), blocks[i].Data.Length );
-			blocks[i].Data.CopyTo( output, at );
-			at += blocks[i].Data.Length;
-		}
-
-		return output;
+		return ResourceFixture.Build( 8, ("DATA", v7.Block( "DATA" ).ToArray()), ("VXVZ", vxvz.ToArray()) );
 	}
 }

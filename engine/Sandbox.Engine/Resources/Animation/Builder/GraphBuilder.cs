@@ -289,8 +289,11 @@ public sealed partial class GraphBuilder
 		if ( animation.Guid is null && string.IsNullOrWhiteSpace( animation.Path ) )
 			throw new ArgumentException( "Animation name must not be null or blank.", nameof( animation ) );
 
+		// Local renames keep one slot in the editor. Mounted copies of the same GUID can be different clips, and outside the
+		// editor a path always names its own clip.
 		var slot = animationSlots.FindIndex( existing => existing.Resource is null && (animation.Guid is Guid guid
-			? existing.Reference.Guid == guid
+			? existing.Reference.Guid == guid && (existing.Reference.Path == animation.Path
+				|| !animation.IsPathAuthoritative && !existing.Reference.IsPathAuthoritative && existing.Reference.ResolvePackagePath() == animation.ResolvePackagePath())
 			: existing.Reference.Guid is null && existing.Reference.Path == animation.Path) );
 		if ( slot >= 0 )
 			return slot;

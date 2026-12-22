@@ -292,6 +292,15 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 	}
 
 	/// <summary>
+	/// <inheritdoc cref="List{T}.Slice"/>
+	/// </summary>
+	public List<T> Slice( int start, int length )
+	{
+		// Read-only shallow copy; never recorded as a network change.
+		return _list.GetRange( start, length );
+	}
+
+	/// <summary>
 	/// <inheritdoc cref="List{T}.Count"/>
 	/// </summary>
 	public int Count => _list.Count;
@@ -670,8 +679,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 
 	private static T ReadValue( ref ByteStream data )
 	{
-		var value = GlobalContext.Current.TypeLibrary.FromBytes<object>( ref data );
-		return (T)value;
+		return GlobalContext.Current.TypeLibrary.FromBytes<T>( ref data );
 	}
 
 	private static void WriteValue( T value, ref ByteStream data )

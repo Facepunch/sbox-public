@@ -53,9 +53,14 @@
     [Parameter] public string GameIdent { get; set; }
 
     /// <summary>
-    /// Notify the containing page after its subscription or whether it's enabled changes.
+    /// Offer any missing dependencies after enabling or subscribing.
     /// </summary>
-    [Parameter] public Action OnChanged { get; set; }
+    [Parameter] public Action<Storage.QueryItem> OnAddonEnabled { get; set; }
+
+    /// <summary>
+    /// Check for other addons that depend on this one before disabling it. True to unsubscribe as well.
+    /// </summary>
+    [Parameter] public Action<Storage.QueryItem, bool> OnDisableAddon { get; set; }
 
     /// <summary>
     /// Its creator's name was clicked - to show what else they've made
@@ -89,23 +94,21 @@
 
     void ToggleEnabled()
     {
-        MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled );
-        OnChanged?.Invoke();
+        if ( Enabled ) OnDisableAddon?.Invoke( Item, false );
+        else Enable();
     }
 
     void ToggleSubscribed()
     {
-        if ( Subscribed )
-        {
-            MenuUtility.Unsubscribe( Item.Id );
-        }
-        else
-        {
-            MenuUtility.SetAddonEnabled( GameIdent, Item.Id, true );
-            MenuUtility.Subscribe( Item.Id );
-        }
+        if ( Subscribed ) OnDisableAddon?.Invoke( Item, true );
+        else Enable();
+    }
 
-        OnChanged?.Invoke();
+    void Enable()
+    {
+        MenuUtility.SetAddonEnabled( GameIdent, Item.Id, true );
+        if ( !Subscribed ) MenuUtility.Subscribe( Item.Id );
+        OnAddonEnabled?.Invoke( Item );
     }
 
     [Event( "friend.change" )]

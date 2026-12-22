@@ -42,7 +42,6 @@ internal sealed class HeadlessTexture : GpuTexture
 	public override bool IsArray => false;
 	public override bool IsValid => !Disposed;
 	public override int BindlessIndex { get; }
-	public override Vector4 SheetData => default;
 
 	public override int ViewIndex( bool srgb, TextureViewDimension dimension ) => BindlessIndex;
 	public override void KeepResident() { }

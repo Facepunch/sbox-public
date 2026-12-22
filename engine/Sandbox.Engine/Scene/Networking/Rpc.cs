@@ -1,4 +1,5 @@
 ﻿using Sandbox.Utility;
+using System.Reflection;
 
 namespace Sandbox;
 
@@ -138,18 +139,28 @@ public static partial class Rpc
 	}
 
 	/// <summary>
+	/// Borrow the script frame together with the bound method so profiling needs no TypeLibrary lookup.
+	/// </summary>
+	internal readonly ref struct ScriptCall( Breen.ScriptMethodCall frame, MethodInfo method )
+	{
+		internal readonly Breen.ScriptMethodCall Frame = frame;
+		internal readonly MethodInfo Method = method;
+	}
+
+	/// <summary>
 	/// Resume a method from an RPC. If the RPC caller is our local connection then we'll
 	/// first disable any active filter and restore it afterwards.
 	/// </summary>
 	/// <param name="m"></param>
-	internal static void Resume( WrappedMethod m )
+	/// <param name="script">The borrowed script body when the RPC comes from a named file.</param>
+	internal static void Resume( WrappedMethod m, in ScriptCall script = default )
 	{
 		try
 		{
-			using var cpu = Profiler.ScopesActive && m.Resume is not null ? ProfileCallbackScopes.ForRpc( m ).Start() : default;
+			using var cpu = Profiler.ScopesActive && ProfileCallbackScopes.ForRpc( m, script.Method ) is { } scope ? scope.Start() : default;
 			if ( Caller != Connection.Local )
 			{
-				m.Resume?.Invoke();
+				InvokeBody( m, script );
 				return;
 			}
 
@@ -158,7 +169,7 @@ public static partial class Rpc
 
 			try
 			{
-				m.Resume?.Invoke();
+				InvokeBody( m, script );
 			}
 			finally
 			{
@@ -168,6 +179,18 @@ public static partial class Rpc
 		catch ( Exception e )
 		{
 			Log.Error( e );
+		}
+	}
+
+	private static void InvokeBody( WrappedMethod method, in ScriptCall script )
+	{
+		if ( script.Frame.IsValid )
+		{
+			script.Frame.InvokeOriginal();
+		}
+		else
+		{
+			method.Resume?.Invoke();
 		}
 	}
 

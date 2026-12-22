@@ -82,8 +82,9 @@ public class PlayerMoveSlotEvent
 }
 
 /// <summary>
-/// Fired on the host when a player sits in a seat, before their weapon is put away. 
-/// Set <see cref="Cancelled"/> to true to let them keep weapons out in it.
+/// Fired on the host when a player sits in a seat, before their weapon is put away.
+/// <see cref="Cancelled"/> starts true when the seat lets them keep weapons out. Set it to true to keep weapons out,
+/// or false to put them away. See <see cref="Sandbox.Movement.ISitTarget.AllowWeapons"/>.
 /// </summary>
 public class PlayerSeatHolsterEvent
 {

@@ -16,6 +16,7 @@ public sealed class FistsWeapon : MeleeWeapon
 		PrimaryAutomatic = false;
 		SecondaryAutomatic = false;
 		DeployTime = 0.3f;
+		CanBeDropped = false;
 	}
 
 	public override bool CanSecondaryAttack() => NextSecondaryFire <= 0 && CanPrimaryAttack();

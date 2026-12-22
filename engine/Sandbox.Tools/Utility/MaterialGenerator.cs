@@ -164,6 +164,43 @@ internal static class MaterialGenerator
 		return result;
 	}
 
+	/// <summary>
+	/// The texture sets among <paramref name="images"/> (picked files rather than a folder's): grouped by directory and base
+	/// name, as <see cref="DiscoverTextureSets"/> groups them. Images without a known suffix are left out.
+	/// </summary>
+	internal static List<TextureSet> SetsOf( IEnumerable<Asset> images, IEnumerable<string> suffixes )
+	{
+		var ordered = suffixes
+			.Where( x => !string.IsNullOrWhiteSpace( x ) )
+			.Distinct( StringComparer.OrdinalIgnoreCase )
+			.OrderByDescending( x => x.Length )
+			.ToArray();
+
+		var result = new List<TextureSet>();
+		var byKey = new Dictionary<(string Directory, string BaseName), TextureSet>();
+		foreach ( var asset in images.Where( x => x is not null && IsImage( x ) ) )
+		{
+			if ( !TrySplitSuffix( Path.GetFileNameWithoutExtension( asset.AbsolutePath ), ordered, out var baseName, out var suffix ) ) continue;
+
+			var key = (Path.GetDirectoryName( asset.AbsolutePath.NormalizeFilename( false ) ), baseName.ToLowerInvariant());
+			if ( !byKey.TryGetValue( key, out var set ) )
+			{
+				set = new TextureSet
+				{
+					Directory = Path.GetDirectoryName( asset.AbsolutePath ).NormalizeFilename( false, false ),
+					BaseName = baseName,
+					BySuffix = new Dictionary<string, Asset>( StringComparer.OrdinalIgnoreCase ),
+				};
+				byKey[key] = set;
+				result.Add( set );
+			}
+
+			set.BySuffix.TryAdd( suffix, asset );
+		}
+
+		return result;
+	}
+
 	internal static TextureSet FindSetForSlot( List<TextureSet> sets, string slotName )
 	{
 		if ( sets is null || string.IsNullOrWhiteSpace( slotName ) )

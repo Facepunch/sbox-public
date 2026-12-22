@@ -50,7 +50,7 @@ public static partial class Rpc
 		OnCallInstanceRpc( system, m, new ObjectRpcArgs( argumentList ) );
 	}
 
-	internal static void OnCallInstanceRpc<TArgs>( GameObjectSystem system, in WrappedMethod m, in TArgs args ) where TArgs : struct, IRpcArguments
+	internal static void OnCallInstanceRpc<TArgs>( GameObjectSystem system, in WrappedMethod m, in TArgs args, in ScriptCall script = default ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		var attribute = m.GetAttribute<RpcAttribute>();
 		if ( attribute is null ) return;
@@ -77,7 +77,7 @@ public static partial class Rpc
 
 		if ( !HasHostInstancePermission( Caller ?? Connection.Local, attribute.Flags ) ) return;
 
-		Resume( m );
+		Resume( m, script );
 	}
 
 	/// <summary>
@@ -89,7 +89,7 @@ public static partial class Rpc
 		OnCallInstanceRpc( go, component, m, new ObjectRpcArgs( argumentList ) );
 	}
 
-	internal static void OnCallInstanceRpc<TArgs>( GameObject go, Component component, in WrappedMethod m, in TArgs args ) where TArgs : struct, IRpcArguments
+	internal static void OnCallInstanceRpc<TArgs>( GameObject go, Component component, in WrappedMethod m, in TArgs args, in ScriptCall script = default ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		var attribute = m.GetAttribute<RpcAttribute>();
 		if ( attribute is null ) return;
@@ -117,13 +117,13 @@ public static partial class Rpc
 		// Can they even call this shit
 		if ( !HasInstancePermission( Caller ?? Connection.Local, go, attribute.Flags ) ) return;
 
-		Resume( m );
+		Resume( m, script );
 	}
 
 	/// <summary>
 	/// Do the actual send of the instance RPC.
 	/// </summary>
-	private static void SendInstanceRpc<TArgs>( GameObjectSystem system, in WrappedMethod m, in TArgs args, RpcAttribute attribute ) where TArgs : struct, IRpcArguments
+	private static void SendInstanceRpc<TArgs>( GameObjectSystem system, in WrappedMethod m, in TArgs args, RpcAttribute attribute ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		if ( !system.Scene.IsValid() ) return;
 
@@ -146,7 +146,7 @@ public static partial class Rpc
 	/// <summary>
 	/// Do the actual send of the instance RPC.
 	/// </summary>
-	private static void SendInstanceRpc<TArgs>( GameObject go, Component component, in WrappedMethod m, in TArgs args, RpcAttribute attribute ) where TArgs : struct, IRpcArguments
+	private static void SendInstanceRpc<TArgs>( GameObject go, Component component, in WrappedMethod m, in TArgs args, RpcAttribute attribute ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
 		if ( !go.IsValid() ) return;
 
