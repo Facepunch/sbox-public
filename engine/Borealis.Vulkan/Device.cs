@@ -354,7 +354,7 @@ public sealed unsafe partial class Device : IDisposable
 				HostQueryReset = features.hostQueryReset,
 				TimestampPeriod = Limits.timestampPeriod,
 				MaxTextureSize = (int)Limits.maxImageDimension2D,
-				ColorSampleCounts = (int)Limits.framebufferColorSampleCounts,
+				ColorSampleCounts = DisablesMsaa( driver.driverID ) ? 1 : (int)Limits.framebufferColorSampleCounts,
 				UniformAlignment = (int)Limits.minUniformBufferOffsetAlignment,
 				MaxDynamicUniformBuffers = (int)Limits.maxDescriptorSetUniformBuffersDynamic,
 				MaxComputeGroups = (maxGroups.X, maxGroups.Y),
