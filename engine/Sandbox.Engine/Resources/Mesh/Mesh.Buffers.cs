@@ -17,6 +17,12 @@ internal sealed class MeshBuffers
 	public Dictionary<string, MorphDelta[]> Morphs;
 	public MorphSet CompiledMorphs;
 
+	/// <summary>
+	/// Each draw's material, in the native mesh's order. The native mesh only refers to a material's native side, and values set
+	/// in code are on the managed one, so it's kept as long as a model draws the mesh.
+	/// </summary>
+	public readonly List<Material> Materials = [];
+
 	// Set under lock ( this ) once a model gave the mesh its native morph set, which is never replaced: Morphs stop changing
 	public bool MorphsPublished;
 

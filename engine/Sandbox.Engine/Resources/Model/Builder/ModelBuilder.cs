@@ -110,6 +110,7 @@ public sealed partial class ModelBuilder
 			if ( model is not null )
 			{
 				model.BuilderMeshes = appliedMeshes;
+				model.BuilderGroupMaterials = [.. _materialGroups.SelectMany( g => g.Materials )];
 				model.SetTraceMesh( traceVertices, traceIndices );
 				foreach ( var mesh in meshes.Where( m => m.IsValid() ).Distinct() )
 					mesh.BuiltModel( model );
