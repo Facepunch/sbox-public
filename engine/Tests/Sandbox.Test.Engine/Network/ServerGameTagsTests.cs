@@ -37,48 +37,6 @@ public class ServerGameTagsTests
 	}
 
 	[TestMethod]
-	public void ServerListEntriesGoFirst()
-	{
-		// The engine's own entries for a game with a 31-character ident and a 27-character scene path come to 138 bytes.
-		// In the order they're set, the last two (hdn and api) wouldn't fit, and the server list, which asks Steam for
-		// hdn:0, would never show the server.
-		var data = new Dictionary<string, string>
-		{
-			{ "revision", "462339" },
-			{ "protocol", "1134" },
-			{ "gameident", "studio.a_long_game_name_example" },
-			{ "mapident", "scenes/a_long_level01.scene" },
-			{ "buildid", "26.12.18" },
-			{ "hdn", "0" },
-			{ "api", "40" },
-		};
-
-		var dropped = new List<string>();
-		var tags = DedicatedServer.FitGameTags( DedicatedServer.InTagOrder( data ), dropped );
-
-		Assert.AreEqual( "protocol:1134,hdn:0,gameident:studio.a_long_game_name_example,mapident:scenes/a_long_level01.scene,revision:462339", tags );
-		CollectionAssert.AreEqual( new[] { "buildid", "api" }, dropped );
-	}
-
-	[TestMethod]
-	public void GameDataKeepsItsOrderAfterTheServerListEntries()
-	{
-		var data = new Dictionary<string, string>
-		{
-			{ "zeta", "1" },
-			{ "gameident", "org.game" },
-			{ "alpha", "2" },
-			{ "hdn", "0" },
-		};
-
-		var keys = new List<string>();
-		foreach ( var kv in DedicatedServer.InTagOrder( data ) )
-			keys.Add( kv.Key );
-
-		CollectionAssert.AreEqual( new[] { "hdn", "gameident", "zeta", "alpha" }, keys );
-	}
-
-	[TestMethod]
 	public void ExactlyTheLimitFits()
 	{
 		// "k:" plus 125 characters is 127 bytes

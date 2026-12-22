@@ -308,32 +308,6 @@ internal static class DedicatedServer
 	static string _sentTags;
 
 	/// <summary>
-	/// Entries the server list filters or checks on: it asks Steam for <c>hdn:0</c> and the game's ident (and map),
-	/// and skips servers without a <c>protocol</c> it can join. They go first, so a long game ident, map path or
-	/// game data can't push them out of the tags.
-	/// </summary>
-	static readonly string[] ServerListTagKeys = { "protocol", "hdn", "gameident", "mapident" };
-
-	/// <summary>
-	/// The data in the order it goes into the game tags: <see cref="ServerListTagKeys"/> first, then the rest in
-	/// the order it was set.
-	/// </summary>
-	internal static IEnumerable<KeyValuePair<string, string>> InTagOrder( IReadOnlyDictionary<string, string> data )
-	{
-		foreach ( var key in ServerListTagKeys )
-		{
-			if ( data.TryGetValue( key, out var value ) )
-				yield return new KeyValuePair<string, string>( key, value );
-		}
-
-		foreach ( var kv in data )
-		{
-			if ( Array.IndexOf( ServerListTagKeys, kv.Key ) < 0 )
-				yield return kv;
-		}
-	}
-
-	/// <summary>
 	/// The data as Steam game tags: whole <c>key:value</c> entries in order, up to the first one that would go over
 	/// <see cref="MaxGameTagBytes"/>. That entry and the ones after it are left out and their keys added to
 	/// <paramref name="dropped"/>.
@@ -369,7 +343,7 @@ internal static class DedicatedServer
 		get
 		{
 			var dropped = new List<string>();
-			var tags = FitGameTags( InTagOrder( _data ), dropped );
+			var tags = FitGameTags( _data, dropped );
 
 			foreach ( var key in dropped )
 			{
