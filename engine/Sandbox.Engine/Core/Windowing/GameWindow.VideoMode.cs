@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.Engine.Settings;
 using Sandbox.Utility;
@@ -6,6 +7,23 @@ namespace Sandbox.Engine;
 
 internal sealed partial class GameWindow
 {
+	/// <summary>
+	/// Whether borderless and exclusive both use desktop fullscreen, which covers desktop panels (the Linux shell's, the
+	/// macOS menu bar and Dock) without switching display modes.
+	/// </summary>
+	internal static bool UsesDesktopFullscreen => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+
+	/// <summary>
+	/// macOS windows are half resolution on a Retina display unless they ask for its pixels.
+	/// </summary>
+	internal static Sdl.WindowFlags PixelDensityFlag => OperatingSystem.IsMacOS() ? Sdl.WindowFlags.HighPixelDensity : 0;
+
+	/// <summary>
+	/// Pixels per SDL window coordinate, which mouse and caret positions are in, for the game's window. The UI works in pixels.
+	/// </summary>
+	internal static float PixelsPerCoordinate( IntPtr window ) =>
+		OperatingSystem.IsMacOS() && window != IntPtr.Zero && Current?.Handle == window ? SdlDisplay.GetPixelDensity( window ) : 1;
+
 	/// <summary>
 	/// Requested window geometry. Nonpositive dimensions select the desktop size; fullscreen dimensions request a display mode.
 	/// </summary>

@@ -132,7 +132,7 @@ internal static class WindowInput
 	}
 
 	/// <summary>
-	/// Set the caret rectangle in SDL window coordinates relative to the game/play window, translating to the editor top-level window when needed.
+	/// Set the caret rectangle in pixels relative to the game/play window, translating to the editor top-level window when needed.
 	/// </summary>
 	internal static void SetIMETextLocation( int x, int y, int width, int height )
 	{
@@ -146,7 +146,8 @@ internal static class WindowInput
 			x += sx - wx;
 			y += sy - wy;
 		}
-		var area = new Sdl.Rect { X = x, Y = y, Width = width, Height = height };
+		var density = GameWindow.PixelsPerCoordinate( InputWindow );
+		var area = new Sdl.Rect { X = (int)(x / density), Y = (int)(y / density), Width = (int)(width / density), Height = (int)(height / density) };
 		Sdl.SetTextInputArea( InputWindow, ref area, 0 );
 	}
 
@@ -158,7 +159,8 @@ internal static class WindowInput
 		if ( !active || !focused ) return;
 
 		if ( window == IntPtr.Zero ) window = focusWindow;
-		if ( window != IntPtr.Zero ) Sdl.WarpMouseInWindow( window, x, y );
+		var density = GameWindow.PixelsPerCoordinate( window );
+		if ( window != IntPtr.Zero ) Sdl.WarpMouseInWindow( window, x / density, y / density );
 		else if ( hostFocused ) hostSurface.WarpCursor( new Vector2( x, y ) );
 	}
 

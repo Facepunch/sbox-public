@@ -66,6 +66,9 @@ internal static class SdlEvents
 			return;
 		}
 
+		// Relative motion isn't scaled: it's how far the mouse moved, not a position
+		var toPixels = GameWindow.PixelsPerCoordinate( window );
+
 		switch ( e.Type )
 		{
 			case Sdl.EventType.WindowResized:
@@ -85,7 +88,7 @@ internal static class SdlEvents
 			case Sdl.EventType.TextEditing: InputRouter.OnImeComposition( Marshal.PtrToStringUTF8( e.Edit.Text ) ); break;
 			case Sdl.EventType.DropFile: InputRouter.OnDropFile( Marshal.PtrToStringUTF8( e.Drop.Data ) ); break;
 			case Sdl.EventType.DropText: InputRouter.OnDropText( Marshal.PtrToStringUTF8( e.Drop.Data ) ); break;
-			case Sdl.EventType.DropComplete: InputRouter.OnDropComplete( e.Drop.X, e.Drop.Y ); break;
+			case Sdl.EventType.DropComplete: InputRouter.OnDropComplete( e.Drop.X * toPixels, e.Drop.Y * toPixels ); break;
 			case Sdl.EventType.MouseMotion:
 				if ( WindowInput.GetRelativeMouseMode() )
 				{
@@ -95,7 +98,7 @@ internal static class SdlEvents
 				else if ( WindowInput.HasMouseFocus() )
 				{
 					ignoreNextRelativeMouseMove = false;
-					InputRouter.OnMousePositionChange( e.Motion.X, e.Motion.Y, e.Motion.XRel, e.Motion.YRel );
+					InputRouter.OnMousePositionChange( e.Motion.X * toPixels, e.Motion.Y * toPixels, e.Motion.XRel * toPixels, e.Motion.YRel * toPixels );
 				}
 				break;
 			case Sdl.EventType.MouseButtonDown:
@@ -103,7 +106,7 @@ internal static class SdlEvents
 				if ( window != IntPtr.Zero && window == WindowInput.GetEditorMainWindow() && !WindowInput.GetRelativeMouseMode() ) break;
 				// Motion is dropped while unfocused and SDL won't resend an unchanged position on refocus,
 				// so the click that activates the window would land wherever the cursor last was.
-				var clickPosition = new Vector2( e.Button.X, e.Button.Y );
+				var clickPosition = new Vector2( e.Button.X, e.Button.Y ) * toPixels;
 				if ( !WindowInput.GetRelativeMouseMode() && InputRouter.MouseCursorPosition != clickPosition )
 					InputRouter.OnMousePositionChange( clickPosition.x, clickPosition.y, 0, 0 );
 				var button = MouseButton( e.Button.Button );

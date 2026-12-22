@@ -461,6 +461,9 @@ public class AppSystem
 		_appSystem.SetSteamAppId( (uint)Application.AppId );
 		if ( createInfo.WantsGameWindow && !Utility.CommandLine.HasSwitch( "-nowindow" ) )
 		{
+			// SDL reads this once, when its video starts. A fullscreen space would keep the game below the camera housing.
+			if ( OperatingSystem.IsMacOS() ) Borealis.Sdl.SdlApi.SetHint( "SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0" );
+
 			if ( !NativeEngine.EngineGlobal.SourceEngineInitStartupWindow( _appSystem ) )
 				throw new System.Exception( $"Couldn't initialize startup window: {Borealis.Sdl.SdlApi.GetError()}" );
 

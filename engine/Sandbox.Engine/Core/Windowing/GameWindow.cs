@@ -54,11 +54,8 @@ internal sealed partial class GameWindow : IDisposable
 		var fullscreen = mode.Window.Fullscreen;
 
 		Sdl.SetHint( "SDL_MOUSE_FOCUS_CLICKTHROUGH", "1" );
-		if ( OperatingSystem.IsLinux() )
-		{
-			if ( mode.Window.Borderless ) fullscreen = true;
-			Sdl.SetHint( "SDL_VIDEO_X11_NET_WM_PING", "0" );
-		}
+		if ( UsesDesktopFullscreen && mode.Window.Borderless ) fullscreen = true;
+		if ( OperatingSystem.IsLinux() ) Sdl.SetHint( "SDL_VIDEO_X11_NET_WM_PING", "0" );
 		var initialStartupProgress = startupWindow?.Progress ?? 0.02f;
 		var initialStartupStatus = startupWindow?.Status ?? "Initializing Vulkan";
 
@@ -202,12 +199,12 @@ internal sealed partial class GameWindow : IDisposable
 	{
 		var width = Math.Max( mode.Window.Width, 1 );
 		var height = Math.Max( mode.Window.Height, 1 );
-		return new SdlWindow( Sdl.CreateWindow( title, width, height, Sdl.WindowFlags.Hidden | Sdl.WindowFlags.Resizable | Sdl.WindowFlags.Vulkan ) );
+		return new SdlWindow( Sdl.CreateWindow( title, width, height, Sdl.WindowFlags.Hidden | Sdl.WindowFlags.Resizable | Sdl.WindowFlags.Vulkan | PixelDensityFlag ) );
 	}
 
 	void InitializeVulkanWindow( VideoMode mode )
 	{
-		var fullscreen = mode.Window.Fullscreen || (OperatingSystem.IsLinux() && mode.Window.Borderless);
+		var fullscreen = mode.Window.Fullscreen || (UsesDesktopFullscreen && mode.Window.Borderless);
 
 		if ( !ApplyWindowMode( mode.Window ) )
 		{
@@ -274,8 +271,8 @@ internal sealed partial class GameWindow : IDisposable
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		// Linux needs desktop fullscreen to hide desktop panels without switching display modes.
-		if ( OperatingSystem.IsLinux() && (requested.Fullscreen || requested.Borderless) )
+		// Desktop fullscreen hides desktop panels without switching display modes.
+		if ( UsesDesktopFullscreen && (requested.Fullscreen || requested.Borderless) )
 		{
 			requested = requested with
 			{
