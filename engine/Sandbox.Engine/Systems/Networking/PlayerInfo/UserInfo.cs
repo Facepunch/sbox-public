@@ -1,6 +1,7 @@
 ﻿namespace Sandbox;
 
 [Expose]
+[BytePack.AppendOnly]
 internal struct UserInfo
 {
 	public SteamId SteamId { get; set; }
@@ -20,6 +21,11 @@ internal struct UserInfo
 	public string Password { get; set; }
 
 	/// <summary>
+	/// The client's engine API version (<see cref="Engine.Protocol.Api"/>). Enforced by developer hosts.
+	/// </summary>
+	public int ApiVersion { get; internal set; }
+
+	/// <summary>
 	/// Build info for the local user, which will then get sent to the server and possibly shared between all clients
 	/// </summary>
 	internal static UserInfo Local
@@ -32,6 +38,7 @@ internal struct UserInfo
 				SteamId = Utility.Steam.SteamId,
 				Name = Utility.Steam.PersonaName,
 				EngineVersion = Engine.Protocol.Network,
+				ApiVersion = Engine.Protocol.Api,
 				UserData = new(),
 				PartyId = PartyRoom.Current?.Id ?? new( 0 ),
 				IsVr = VR.VRSystem.IsActive,

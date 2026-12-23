@@ -136,7 +136,7 @@ public struct LobbyInformation
 	public bool IsPasswordProtected => Data.TryGetValue( "pw", out var value ) && value == "1";
 
 	/// <summary>
-	/// The host's engine API version, or 0 if unknown. This is informational and does not determine network compatibility.
+	/// The host's engine API version, or 0 if unknown. Informational for retail games; developer hosts require an exact match.
 	/// </summary>
 	public int ApiVersion => Data is not null && Data.TryGetValue( "api", out var value ) && int.TryParse( value, out var api ) ? api : 0;
 
@@ -145,22 +145,42 @@ public struct LobbyInformation
 	/// </summary>
 	public int NetworkProtocol => Data is not null && Data.TryGetValue( "protocol", out var value ) && int.TryParse( value, out var protocol ) ? protocol : 0;
 
+	bool IsDeveloperLobby => Data is not null && Data.TryGetValue( "dev", out var value ) && value == "1";
+
 	/// <summary>
-	/// True if the host advertises an unsupported protocol. If unknown, the handshake checks compatibility.
+	/// True if the host advertises an incompatible network protocol, or a different engine API version on a developer host.
+	/// If unknown, the handshake checks compatibility.
 	/// </summary>
 	public bool IsOutdated
 	{
 		get
 		{
 			var protocol = NetworkProtocol;
-			return protocol != 0 && !Protocol.CanJoin( protocol );
+			if ( protocol != 0 && protocol != Protocol.Network )
+				return true;
+
+			if ( !IsDeveloperLobby )
+				return false;
+
+			var api = ApiVersion;
+			return api != 0 && api != Protocol.Api;
 		}
 	}
 
 	/// <summary>
-	/// True if the host uses a newer network protocol than this client.
+	/// True if it's <see cref="IsOutdated"/> because the host is on a newer version than this client.
 	/// </summary>
-	public bool IsNewerVersion => NetworkProtocol > Protocol.Network;
+	public bool IsNewerVersion
+	{
+		get
+		{
+			var protocol = NetworkProtocol;
+			if ( protocol != 0 && protocol != Protocol.Network )
+				return protocol > Protocol.Network;
+
+			return IsDeveloperLobby && ApiVersion > Protocol.Api;
+		}
+	}
 
 	/// <summary>
 	/// True for a dedicated server that isn't using a Steam game server token. Nothing ties it to an owner and its

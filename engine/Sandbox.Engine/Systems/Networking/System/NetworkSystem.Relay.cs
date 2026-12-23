@@ -154,9 +154,9 @@ internal partial class NetworkSystem
 
 	/// <summary>
 	/// Whether a message can wait for the others that came in with it. Not a reliable one, it has to stay in order with
-	/// what we send. And if we took over hosting from an older version, our peers can still be on it.
+	/// what we send.
 	/// </summary>
-	bool CanBundle( NetFlags flags ) => (flags & NetFlags.Reliable) == 0 && ServerProtocol >= Protocol.RelayLimits && _incomingDepth > 0;
+	bool CanBundle( NetFlags flags ) => (flags & NetFlags.Reliable) == 0 && _incomingDepth > 0;
 
 	/// <summary>
 	/// Add a message to what's going to this peer. A full packet of it goes first: losing any packet of a message loses

@@ -15,7 +15,7 @@ public class ServerBrowserTests
 	public void SteamCountsExcludeDeclaredBots( int players, int slots, int bots, int humans, int availableSlots )
 	{
 		var json = $$"""{"Players":{{players}},"MaxPlayers":{{slots}},"BotPlayers":{{bots}},"Tags":[]}""";
-		var entry = Sandbox.Services.ServerList.ParseResponse( json, out _ );
+		var entry = Sandbox.Services.ServerList.ParseResponse( json );
 		Assert.AreEqual( humans, entry.Players );
 		Assert.AreEqual( availableSlots, entry.MaxPlayers );
 	}

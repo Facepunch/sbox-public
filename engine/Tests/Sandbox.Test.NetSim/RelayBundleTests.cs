@@ -25,9 +25,6 @@ public class RelayBundleTests
 
 	static long Messages( SimPeer peer, InternalMessageType type ) => peer.Sent.ByType.TryGetValue( type, out var t ) ? t.Messages : 0;
 
-	static void SetProtocol( SimPeer peer, int protocol ) =>
-		typeof( NetworkSystem ).GetProperty( nameof( NetworkSystem.ServerProtocol ), global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic ).SetValue( peer.System, protocol );
-
 	static byte[] Cull( Guid objectId )
 	{
 		var bs = ByteStream.Create( 32 );
@@ -59,63 +56,24 @@ public class RelayBundleTests
 		return string.Create( length, random, ( chars, r ) => { for ( var i = 0; i < chars.Length; i++ ) chars[i] = (char)('!' + r.Next( 90 )); } );
 	}
 
-	/// <summary>
-	/// If we took over from a host on an older version, our peers can be on it too and don't know what a bundle is.
-	/// </summary>
 	[TestMethod]
-	public void OnlyPeersThatKnowBundlesGetThem()
-	{
-		var together = HostMessages( 1135 );
-		var oneAtATime = HostMessages( 1134 );
-
-		Assert.IsTrue( together * 2 < oneAtATime, $"{together} messages from the host, {oneAtATime} one at a time" );
-	}
-
-	static long HostMessages( int protocol )
+	public void BundlesFitWithinOnePacket()
 	{
 		using var sim = new NetSimulation();
 		using var workload = new Workload( sim, new WorkloadSettings { Props = 60 } );
 		for ( var i = 0; i < 12; i++ ) workload.AddPlayer( sim.Join() );
-		SetProtocol( sim.Host, protocol );
 
 		GameplayTests.RunGame( sim, workload, 1 );
 		sim.ResetCounters();
 		GameplayTests.RunGame( sim, workload, 2 );
 
-		var messages = sim.Host.Sent.Messages;
-		Assert.AreEqual( protocol == 1135, Messages( sim.Host, InternalMessageType.MulticastParts ) > 0 );
+		Assert.IsTrue( Messages( sim.Host, InternalMessageType.MulticastParts ) > 0 );
 
-		// No more than a packet each, or losing one of several would lose it all
-		if ( protocol == 1135 )
-		{
-			foreach ( var peer in sim.Peers )
-				Assert.IsTrue( peer.Sent.Largest[InternalMessageType.MulticastParts] <= SimLinkSettings.PacketBytes, $"{peer} sent {peer.Sent.Largest[InternalMessageType.MulticastParts]} bytes" );
-		}
+		foreach ( var peer in sim.Peers )
+			Assert.IsTrue( peer.Sent.Largest[InternalMessageType.MulticastParts] <= SimLinkSettings.PacketBytes, $"{peer} sent {peer.Sent.Largest[InternalMessageType.MulticastParts]} bytes" );
 
 		var problems = GameplayTests.SettleAndCheck( sim, workload );
 		Assert.AreEqual( 0, problems.Count, string.Join( "\n", problems ) );
-		return messages;
-	}
-
-	/// <summary>
-	/// Whoever joins a session that started on an older version keeps to it, the next host can be on it again.
-	/// </summary>
-	[TestMethod]
-	public void JoinersKeepToWhatTheSessionStartedOn()
-	{
-		using var sim = new NetSimulation();
-		SetProtocol( sim.Host, 1134 );
-		var a = sim.Join();
-		var b = sim.Join();
-
-		Assert.AreEqual( 1134, a.System.ServerProtocol );
-
-		sim.ResetCounters();
-		sim.As( a, () => { for ( var i = 0; i < 5; i++ ) BundleProbe.Unreliable( i, "" ); } );
-		sim.RunSeconds( 0.5f );
-
-		Assert.AreEqual( 5, BundleProbe.Calls.Count( x => x.StartsWith( $"{b}: " ) ) );
-		Assert.IsTrue( sim.Peers.All( x => Messages( x, InternalMessageType.MulticastParts ) == 0 ) );
 	}
 
 	/// <summary>

@@ -121,8 +121,6 @@ public abstract partial class Connection
 	/// </summary>
 	internal bool TakeRelayed( int bytes, NetFlags flags )
 	{
-		if ( System is { LimitsRelays: false } ) return true;
-
 		var max = MaxRelayedBytes;
 		if ( bytes > max )
 		{
@@ -158,7 +156,7 @@ public abstract partial class Connection
 	/// </summary>
 	internal bool PaceRelayed( int bytes, NetFlags flags )
 	{
-		if ( System is not { LimitsRelays: true } ) return true;
+		if ( System is null ) return true;
 
 		// Nothing goes ahead of what's waiting, or a big one might never get its room
 		var reliable = (flags & NetFlags.Reliable) != 0;

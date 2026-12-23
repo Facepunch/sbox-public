@@ -42,9 +42,6 @@ public class RelayLimitTests
 		encoded.Release();
 	} );
 
-	static void SetProtocol( SimPeer peer, int protocol ) =>
-		typeof( NetworkSystem ).GetProperty( nameof( NetworkSystem.ServerProtocol ), global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic ).SetValue( peer.System, protocol );
-
 	static Guid Spawn( NetSimulation sim, SimPeer owner )
 	{
 		var id = sim.As( owner, () =>
@@ -134,9 +131,7 @@ public class RelayLimitTests
 	/// arrive still does.
 	/// </summary>
 	[TestMethod]
-	[DataRow( true )]
-	[DataRow( false )]
-	public void OwningALotThatMovesDisconnectsNobody( bool sendsLess )
+	public void OwningALotThatMovesDisconnectsNobody()
 	{
 		var (size, rate) = (Connection.RelayMessageKiB, Connection.RelayDataKiB);
 		try
@@ -147,9 +142,6 @@ public class RelayLimitTests
 			var owner = sim.Join();
 			var other = sim.Join();
 			RpcProbe.Calls.Clear();
-
-			// On a version that doesn't know the limits it doesn't keep to them
-			if ( !sendsLess ) SetProtocol( owner, 1134 );
 
 			var moving = new List<GameObject>();
 			for ( var frame = 0; frame < 600; frame++ )
@@ -175,7 +167,7 @@ public class RelayLimitTests
 
 			Assert.IsTrue( IsOn( sim, owner ) );
 			var sent = owner.Sent.ByType[InternalMessageType.Multicast].Uncompressed / 1024;
-			Assert.AreEqual( sendsLess, sent < 16 * 20, $"{sent} KB" );
+			Assert.IsTrue( sent < 16 * 20, $"{sent} KB" );
 			Assert.IsTrue( sent > 16 * 5, $"{sent} KB" );
 			Assert.AreEqual( 20, RpcProbe.Calls.Count( x => x.StartsWith( $"{other}: Static " ) ) );
 
@@ -214,14 +206,11 @@ public class RelayLimitTests
 	/// They're what stops a value being sent again.
 	/// </summary>
 	[TestMethod]
-	[DataRow( 1135, true )]
-	[DataRow( 1134, false )]
-	public void AcknowledgementsReachTheirPeersOnEveryProtocolWeJoin( int protocol, bool together )
+	public void AcknowledgementsReachTheirPeers()
 	{
 		using var sim = new NetSimulation();
 		var owner = sim.Join();
 		sim.Join(); sim.Join();
-		foreach ( var client in sim.Clients ) SetProtocol( client, protocol );
 
 		var id = Spawn( sim, owner );
 		sim.As( owner, () => Value( owner, id ).First = "changed" );
@@ -230,7 +219,7 @@ public class RelayLimitTests
 		foreach ( var client in sim.Clients )
 			Assert.AreEqual( "changed", sim.As( client, () => Value( client, id ).First ) );
 
-		Assert.AreEqual( together, sim.Clients.Any( x => Messages( x, InternalMessageType.MulticastParts ) > 0 ) );
+		Assert.IsTrue( sim.Clients.Any( x => Messages( x, InternalMessageType.MulticastParts ) > 0 ) );
 
 		sim.ResetCounters();
 		sim.RunSeconds( 2 );
@@ -365,25 +354,6 @@ public class RelayLimitTests
 		{
 			(Connection.RelayMessageKiB, Connection.RelayDataKiB) = (size, rate);
 		}
-	}
-
-	/// <summary>
-	/// Whoever takes over a session from an older version hosts players who don't know the limits.
-	/// </summary>
-	[TestMethod]
-	public void OlderSessionHasNoLimits()
-	{
-		using var sim = new NetSimulation();
-		var sender = sim.Join();
-		var other = sim.Join();
-		foreach ( var peer in sim.Clients.Append( sim.Host ) ) SetProtocol( peer, 1134 );
-		RpcProbe.Calls.Clear();
-
-		sim.As( sender, () => { for ( var i = 0; i < 4; i++ ) RpcProbe.Static( i, Text( i, 5 * MB ) ); } );
-		sim.RunSeconds( 2 );
-
-		Assert.IsTrue( IsOn( sim, sender ) );
-		CollectionAssert.AreEqual( Enumerable.Range( 0, 4 ).ToArray(), Received( other ) );
 	}
 
 	/// <summary>

@@ -155,7 +155,7 @@ internal partial class NetworkSystem
 		}
 
 		// The host would disconnect us for it
-		if ( LimitsRelays && message.Length > Connection.MaxRelayedBytes )
+		if ( message.Length > Connection.MaxRelayedBytes )
 		{
 			Log.Error( $"Not sending {Connection.SendingName ?? Networking.GetMessageCategory( message )} to other players: it's {message.Length.FormatBytes()} and this server's limit is {Connection.MaxRelayedBytes.FormatBytes()}" );
 			return;

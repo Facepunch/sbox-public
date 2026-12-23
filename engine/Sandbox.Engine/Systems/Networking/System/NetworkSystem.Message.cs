@@ -631,24 +631,30 @@ internal partial class NetworkSystem
 			if ( unadmitted && !IsHandshakePayload( ref msg, responseTo ) )
 				return;
 
-			object obj = default;
-
-			//
-			// This can error if we're getting a message containing types that are
-			// defined in an assemblly we didn't recieve yet (because we're connecting)
-			// so just ignore these exceptions, but output an error for now so we know it's happening.
-			//
+			Type named = null;
+			object obj;
 			try
 			{
 				using var read = CpuReadMessage.Start();
 
 				// The sender names the type, so it's only a declared type when we handle exactly that one
-				var named = TypeLibrary.PeekBytesType( ref msg.Data );
+				named = TypeLibrary.PeekBytesType( ref msg.Data );
 				obj = TypeLibrary.FromBytes( ref msg.Data, named is not null && typeMessageHandlers.ContainsKey( named ) ? named : null );
 			}
 			catch ( Exception e )
 			{
 				Log.Warning( e, $"Skipping message from {msg.Source}, deserialize error ({e.Message})!" );
+
+				// A host using the old layout can fail to decode before we can read its protocol.
+				// Other messages can reference assemblies we haven't received yet.
+				if ( named == typeof( ServerInfo ) && Networking.System == this && msg.Source == HostConnection
+					&& msg.Source.State == Connection.ChannelState.Unconnected && !IsDisconnecting && !IsDisconnected )
+				{
+					IGameInstanceDll.Current?.Disconnect( "Could not read the server handshake. The server may be running an incompatible version of s&box." );
+					Networking.Disconnect();
+				}
+
+				return;
 			}
 
 			if ( obj is null )

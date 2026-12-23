@@ -1989,6 +1989,7 @@ struct ObjectRefreshMsg
 }
 
 [Expose]
+[BytePack.AppendOnly]
 struct LoadSceneBeginMsg
 {
 	public string Target { get; set; }
@@ -2004,6 +2005,7 @@ struct LoadSceneRequestSnapshotMsg
 }
 
 [Expose]
+[BytePack.AppendOnly]
 struct LoadSceneSnapshotMsg
 {
 	public SnapshotMsg Snapshot { get; set; }

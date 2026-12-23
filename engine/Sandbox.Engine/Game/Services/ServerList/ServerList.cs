@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.Text.Json;
 using System.Threading;
 
@@ -10,10 +10,9 @@ namespace Sandbox.Services;
 public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandle
 {
 	SteamNative.ServerList serverlist;
-	readonly bool anyProtocol;
 
 	/// <summary>
-	/// Creates a server list filtered to protocols this client can join.
+	/// Creates a server list filtered to the current network protocol.
 	/// </summary>
 	public ServerList() : this( false )
 	{
@@ -26,8 +25,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	{
 		Sandbox.InteropSystem.AllocWeak( this );
 
-		this.anyProtocol = anyProtocol;
 		serverlist = SteamNative.ServerList.Create( this );
+
+		if ( !anyProtocol )
+			serverlist.AddFilter( "gametagsand", $"protocol:{Protocol.Network}" );
 	}
 
 	~ServerList()
@@ -75,14 +76,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 
 	internal void OnServerResponded( string json )
 	{
-		var entry = ParseResponse( json, out var protocol );
-
-		// Steam's tag filters are conjunctive. Match either supported protocol here.
-		if ( anyProtocol || Protocol.CanJoin( protocol ) )
-			Add( entry );
+		Add( ParseResponse( json ) );
 	}
 
-	internal static Entry ParseResponse( string json, out int protocol )
+	internal static Entry ParseResponse( string json )
 	{
 		var entry = JsonSerializer.Deserialize<Entry>( json );
 
@@ -92,7 +89,6 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 		entry.MaxPlayers = Math.Max( 0, entry.MaxPlayers - bots );
 
 		var tags = entry.Tags;
-		protocol = 0;
 		int count = 0;
 		foreach ( var tag in tags )
 		{
@@ -102,9 +98,6 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 				var value = tag.AsSpan( separator + 1 );
 				switch ( tag.AsSpan( 0, separator ) )
 				{
-					case "protocol":
-						int.TryParse( value, out protocol );
-						break;
 					case "game":
 						entry.Game = value.ToString().ToLower();
 						continue;

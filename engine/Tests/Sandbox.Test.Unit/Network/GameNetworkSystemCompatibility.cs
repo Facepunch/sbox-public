@@ -12,10 +12,10 @@ public class GameNetworkSystemCompatibilityTest
 	[DataTestMethod]
 	[DataRow( -1, 0 )]
 	[DataRow( 1, 0 )]
-	[DataRow( 1, -2 )]
+	[DataRow( 1, -1 )]
 	[DataRow( -1, 1 )]
 	[DataRow( 0, 1 )]
-	public void LobbyCompatibilityUsesOnlyNetworkProtocol( int apiOffset, int protocolOffset )
+	public void RetailLobbyCompatibilityUsesOnlyNetworkProtocol( int apiOffset, int protocolOffset )
 	{
 		var lobby = new LobbyInformation
 		{
@@ -31,26 +31,42 @@ public class GameNetworkSystemCompatibilityTest
 		Assert.AreEqual( protocolOffset > 0, lobby.IsNewerVersion );
 	}
 
-	[TestMethod]
-	[DataRow( "1132" )]
-	[DataRow( "1134" )]
-	public void ReleasedServerIsJoinableAcrossApiVersions( string protocol )
+	[DataTestMethod]
+	[DataRow( 0, 0, false, false )]
+	[DataRow( -1, 0, true, false )]
+	[DataRow( 1, 0, true, true )]
+	[DataRow( 0, -1, true, false )]
+	[DataRow( 0, 1, true, true )]
+	public void DeveloperLobbyCompatibilityChecksApiAndNetworkProtocol( int apiOffset, int protocolOffset, bool expectedOutdated, bool expectedNewer )
 	{
-		var lobby = new LobbyInformation { Data = new() { ["api"] = "39", ["protocol"] = protocol } };
-		Assert.IsFalse( lobby.IsOutdated );
-		Assert.IsFalse( lobby.IsNewerVersion );
+		var lobby = new LobbyInformation
+		{
+			Data = new()
+			{
+				["dev"] = "1",
+				["api"] = (Protocol.Api + apiOffset).ToString(),
+				["protocol"] = (Protocol.Network + protocolOffset).ToString()
+			}
+		};
+
+		Assert.AreEqual( expectedOutdated, lobby.IsOutdated );
+		Assert.AreEqual( expectedNewer, lobby.IsNewerVersion );
 	}
 
 	[TestMethod]
-	public void UnknownProtocolDefersToHandshakeEvenWithNewerApi()
+	public void UnknownProtocolDefersToHandshakeForRetailButChecksDevApi()
 	{
-		var lobby = new LobbyInformation { Data = new() { ["api"] = (Protocol.Api + 1).ToString() } };
-		Assert.IsFalse( lobby.IsOutdated );
-		Assert.IsFalse( lobby.IsNewerVersion );
+		var retail = new LobbyInformation { Data = new() { ["api"] = (Protocol.Api + 1).ToString() } };
+		Assert.IsFalse( retail.IsOutdated );
+		Assert.IsFalse( retail.IsNewerVersion );
 
-		lobby.Data["protocol"] = "unknown";
-		Assert.IsFalse( lobby.IsOutdated );
-		Assert.IsFalse( lobby.IsNewerVersion );
+		retail.Data["protocol"] = "unknown";
+		Assert.IsFalse( retail.IsOutdated );
+		Assert.IsFalse( retail.IsNewerVersion );
+
+		var dev = new LobbyInformation { Data = new() { ["dev"] = "1", ["api"] = (Protocol.Api + 1).ToString() } };
+		Assert.IsTrue( dev.IsOutdated );
+		Assert.IsTrue( dev.IsNewerVersion );
 	}
 
 	[TestMethod]

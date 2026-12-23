@@ -1016,7 +1016,7 @@ internal class DeltaSnapshotSystem
 	/// </summary>
 	public void FlushAcks()
 	{
-		var together = SendOverride is null && System?.NetworkSystem is { IsHost: false, ServerProtocol: >= Protocol.RelayLimits };
+		var together = SendOverride is null && System?.NetworkSystem is { IsHost: false };
 		var parts = ByteStream.Create( ClusterLimit );
 
 		foreach ( var data in Connections.Values )

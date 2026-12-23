@@ -22,20 +22,12 @@ internal partial class NetworkSystem
 	internal event Action ClientHandshakeEnded;
 
 	internal long WorkshopGameVersion { get; private set; }
-	internal int ServerProtocol { get; private set; }
-
-	/// <summary>
-	/// Whether what clients send each other through the host is limited. If we took over hosting from an older version,
-	/// our peers can still be on it and don't keep to the limits.
-	/// </summary>
-	internal bool LimitsRelays => ServerProtocol >= Protocol.RelayLimits;
 
 	// NetSim schedules these reads on the peer's frame queue so worker timing can't change the join frame.
 	internal TaskFactory SnapshotReaders { get; init; } = new( TaskScheduler.Default );
 
 	void InstallHandshakeMessages()
 	{
-		ServerProtocol = Protocol.Network;
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
 		AddHandler<UserInfo>( On_Handshake_ClientInfo );
 		AddHandler<Welcome>( On_Handshake_Welcome );
@@ -89,9 +81,7 @@ internal partial class NetworkSystem
 			&& local.State == Connection.ChannelState.LoadingServerInformation;
 
 		// Friend joins, invites and parties connect without the server list's version filter.
-		// Release 26.12.15b sent a placeholder in ServerInfo, even on direct joins.
-		var protocol = msg.EngineVersion == 234 ? Protocol.LegacyNetwork : msg.EngineVersion;
-		if ( !Protocol.CanJoin( protocol ) )
+		if ( msg.EngineVersion != Protocol.Network )
 		{
 			log.Info( $"Host is on network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
 			IGameInstanceDll.Current?.Disconnect( msg.EngineVersion > Protocol.Network
@@ -101,12 +91,21 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		// Developer hosts send compiled CodeArchive assemblies directly instead of per-API backend builds.
+		if ( msg.IsDeveloperHost && msg.ApiVersion != Protocol.Api )
+		{
+			log.Info( $"Developer host is on engine API {msg.ApiVersion}, ours is {Protocol.Api}" );
+			IGameInstanceDll.Current?.Disconnect( msg.ApiVersion > Protocol.Api
+				? "The server is on a newer version of s&box than yours. Restart Steam to update, then join again."
+				: "The server is on an older version of s&box. It can be joined once it's updated." );
+			Networking.Disconnect();
+			return;
+		}
+
 		//
 		// Tell the server all about ourselves
 		//
-		ServerProtocol = protocol;
 		var output = UserInfo.Local;
-		output.EngineVersion = ServerProtocol;
 
 		if ( !source.OnReceiveServerInfo( ref output, msg ) )
 		{
@@ -289,11 +288,19 @@ internal partial class NetworkSystem
 			return;
 		}
 
-		// Clients from before the client-side check get here with whatever build they're on
-		if ( msg.EngineVersion != ServerProtocol )
+		if ( msg.EngineVersion != Protocol.Network )
 		{
-			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - network protocol {msg.EngineVersion}, ours is {ServerProtocol}" );
-			source.Kick( msg.EngineVersion > ServerProtocol
+			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
+			source.Kick( msg.EngineVersion > Protocol.Network
+				? "The server is on an older version of s&box. It can be joined once it's updated."
+				: "Your s&box is out of date. Restart Steam to update, then join again." );
+			return;
+		}
+
+		if ( IsDeveloperHost && msg.ApiVersion != Protocol.Api )
+		{
+			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - engine API {msg.ApiVersion}, ours is {Protocol.Api}" );
+			source.Kick( msg.ApiVersion > Protocol.Api
 				? "The server is on an older version of s&box. It can be joined once it's updated."
 				: "Your s&box is out of date. Restart Steam to update, then join again." );
 			return;
@@ -481,22 +488,6 @@ internal partial class NetworkSystem
 		output.SceneBaseline = source.JoinBaseline?.Hash ?? 0;
 		output.HandshakeId = msg.HandshakeId;
 		output.UserData = UserInfo.Local.UserData;
-
-		if ( ServerProtocol == Protocol.LegacyNetwork )
-		{
-			var stream = ByteStream.Create( 256 );
-			try
-			{
-				stream.Write( InternalMessageType.Packed );
-				output.WriteLegacy( ref stream, TypeLibrary );
-				source.SendStream( stream );
-			}
-			finally
-			{
-				stream.Dispose();
-			}
-			return;
-		}
 
 		source.SendMessage( output );
 	}
