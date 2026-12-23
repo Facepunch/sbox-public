@@ -41,19 +41,6 @@ public class StateMachineLayerNode : Node
 		ExpandSize = new Vector2( 0, DebugHeight + 8 );
 	}
 
-	public override void OnPaint( Rect rect )
-	{
-		var area = new Rect( rect.Left + 8, rect.Bottom - DebugHeight - 8, rect.Width - 16, DebugHeight );
-
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WidgetBackground );
-		Paint.DrawRect( area, 4 );
-
-		Paint.SetDefaultFont( 7 );
-		Paint.SetPen( Theme.Text );
-		Paint.DrawText( area, HasLiveLayerWeight ? LiveLayerWeight.ToString( "0.00" ) : "-", TextFlag.Center );
-	}
-
 	public bool SetLiveLayerWeight( bool hasWeight, float weight = 0.0f )
 	{
 		if ( HasLiveLayerWeight == hasWeight && LiveLayerWeight == weight )

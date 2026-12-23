@@ -1,687 +1,296 @@
+using Editor.Graphs;
+using Sandbox.UI;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
-/// <summary>
-/// Graph view for the AnimGraph editor.
-/// </summary>
-public class View : GraphView, Nodes.IInternalGraphEditorActions
+/// <summary>The document graph drawn by the shared panel canvas.</summary>
+public sealed partial class View : GraphCanvas
 {
-	protected override string ClipboardIdent => "animgraph";
-
-	protected override INodeType CommentNodeType { get; } = new NodeType( EditorTypeLibrary.GetType<Nodes.CommentNode>() );
-
-	protected override INodeType RerouteNodeType { get; } = new NodeType( EditorTypeLibrary.GetType<RerouteNode>() );
-
-	private static bool? _cachedConnectionStyle;
+	private readonly Window _window;
+	private readonly Dictionary<Node, Card> _cards = new();
+	private Data _graph;
+	private bool _rebuild;
+	private bool _suppressSelection;
+	private enum FrameRequest { None, All, Selection }
+	private FrameRequest _frame;
+	private (Vector2 Center, float Zoom)? _restore;
+	private static bool? _gridWires;
 
 	public static bool EnableGridAlignedWires
 	{
-		get => _cachedConnectionStyle ??= EditorCookie.Get( "animgraph.gridwires", false );
-		set => EditorCookie.Set( "animgraph.gridwires", _cachedConnectionStyle = value );
+		get => _gridWires ??= EditorCookie.Get( "animgraph.gridwires", false );
+		set => EditorCookie.Set( "animgraph.gridwires", _gridWires = value );
 	}
 
-	private ConnectionStyle _oldConnectionStyle;
+	private bool _liveDebugCleared;
+	internal Vector2 ViewCenter => (ViewMin + ViewMax) * 0.5f;
+	internal float ViewZoom => (CanvasToScreen( Vector2.Right ) - CanvasToScreen( Vector2.Zero )).Length * ScaleFromScreen;
+	private IEnumerable<Node> Selected => Selection.Cast<Card>().Select( card => card.Node );
 
-	public override ConnectionStyle ConnectionStyle => EnableGridAlignedWires
-		? GridConnectionStyle.Instance
-		: ConnectionStyle.Default;
-
-	protected override bool CanDisconnectByDroppingConnection => false;
-	protected override bool UseSmoothZoom => true;
-
-	protected override bool AreConnectionTypesCompatible( Type a, Type b ) => a == b;
-
-	protected override NodeEditor.Connection CreateConnection( PlugOut nodeOutput, PlugIn dropTarget, bool uiOnly = false )
+	public Data Graph
 	{
-		var connection = base.CreateConnection( nodeOutput, dropTarget, uiOnly );
-		if ( !uiOnly && connection.IsValid() )
-			UpdateConnections( Graph.Nodes );
-		return connection;
-	}
-
-	protected override void OnContextMenu( ContextMenuEvent e )
-	{
-		var item = GetItemAt( ToScene( e.LocalPosition ) );
-		var connection = item as NodeEditor.Connection ?? item?.Parent as NodeEditor.Connection;
-
-		if ( connection is null )
+		get => _graph;
+		set
 		{
-			base.OnContextMenu( e );
-			return;
+			if ( ReferenceEquals( _graph, value ) ) return;
+			_graph = value;
+			_restore = null;
+			_frame = FrameRequest.None;
+			Rebuild( [] );
 		}
-
-		e.Accepted = true;
-		PushUndo( "Disconnect" );
-		connection.Disconnect();
-		connection.Destroy();
-		PushRedo();
 	}
 
-	/// <summary>
-	/// True once live debug state has been wiped while no preview model is
-	/// running, letting the per-frame debug walk skip this view entirely.
-	/// </summary>
-	internal bool LiveDebugCleared { get; set; }
-
-	[EditorEvent.Frame]
-	private void Frame()
-	{
-		if ( _oldConnectionStyle == ConnectionStyle )
-			return;
-
-		_oldConnectionStyle = ConnectionStyle;
-
-		foreach ( var connection in Items.OfType<NodeEditor.Connection>() )
-			connection.Layout();
-	}
-
-	private readonly Dictionary<string, INodeType> _availableNodes = new( StringComparer.OrdinalIgnoreCase );
-	private readonly Window _window;
-
-	void Nodes.IInternalGraphEditorActions.ReflectChildParametersToParent( Nodes.InternalReferencedGraphNode node )
-	{
-		_window.ReflectChildParametersToParent( node );
-	}
-
-	public new Data Graph
-	{
-		get => (Data)base.Graph;
-		set => base.Graph = value;
-	}
-
-	public View( Window window, Widget parent ) : base( parent )
+	public View( Window window )
 	{
 		_window = window;
-
-		// Discover all Node types and register them
-		var types = EditorTypeLibrary.GetTypes<Node>()
-			.Where( x => !x.IsAbstract && !x.HasAttribute<HideAttribute>() )
-			.OrderBy( x => x.Name );
-
-		foreach ( var type in types )
+		AcceptsFocus = true;
+		SnapNodes = true;
+		GridWires = EnableGridAlignedWires;
+		SelectionChanged += NotifySelection;
+		ConnectRequested += Connect;
+		DisconnectRequested += Disconnect;
+		SocketActivated += Disconnect;
+		CreateRequested += OpenPalette;
+		ContextMenuRequested += ShowNodeMenu;
+		WireMenuRequested += ShowWireMenu;
+		BendMoved += (socket, bend, offset) =>
 		{
-			var nodeType = new NodeType( type );
-			_availableNodes.TryAdd( nodeType.Identifier, nodeType );
-		}
+			if ( socket is not Port { Plug: AnimPlugIn input } ) return;
+			input.SetHandleOffset( Port.BendKey( bend ), offset );
+			window.CommitChange( "Move Wire", GraphChangeScope.EditorOnly );
+		};
+		NodesMoved += items =>
+		{
+			foreach ( Card card in items ) card.Node.Position = card.Position;
+			window.CommitChange( "Move Nodes", GraphChangeScope.EditorOnly );
+		};
 
-		OnSelectionChanged += SelectionChanged;
+		GraphClipboard.Bind( this, CopySelection, CutSelection, PasteSelection );
 	}
 
-	private bool _suppressUndo;
-	private bool _suppressSelection;
+	internal void PrepareForRebuild() => _rebuild = true;
+	internal void RebuildFromGraph() => Rebuild( Selected.ToArray() );
 
-	private IDisposable SuppressUndo()
+	private void Rebuild( IEnumerable<Node> selection )
 	{
-		_suppressUndo = true;
-		return new Sandbox.Utility.DisposeAction( () => _suppressUndo = false );
+		_rebuild = false;
+		foreach ( var node in _cards.Keys ) node.Changed -= PrepareForRebuild;
+		_cards.Clear();
+		ClearGraph();
+		_liveDebugCleared = false;
+		if ( _graph == null ) return;
+
+		var count = _graph.Nodes.Count();
+		EnsureCapacity( count, count );
+		_cards.EnsureCapacity( count );
+		foreach ( var node in _graph.Nodes )
+		{
+			node.Changed += PrepareForRebuild;
+			_cards.Add( node, AddNode( new Card( this, node ), node.Position ) );
+		}
+		foreach ( var card in _cards.Values )
+		{
+			foreach ( var port in card.Inputs )
+			{
+				var connected = ((AnimPlugIn)port.Plug).ConnectedOutput;
+				if ( connected == null || !_cards.TryGetValue( connected.Node, out var from ) ) continue;
+				var output = from.Outputs.FirstOrDefault( x => x.Plug.Identifier == connected.Identifier );
+				if ( output != null ) SetConnection( port, output );
+			}
+		}
+		using ( SuppressSelectionForwarding() )
+			SetSelection( selection.Where( _cards.ContainsKey ).Select( node => _cards[node] ) );
+	}
+
+	public override void OnDeleted()
+	{
+		foreach ( var node in _cards.Keys ) node.Changed -= PrepareForRebuild;
+		_cards.Clear();
+		base.OnDeleted();
+	}
+
+	internal void UpdateLiveNodes( SceneModel model )
+	{
+		if ( !IsVisible || (model is null && _liveDebugCleared) ) return;
+		_liveDebugCleared = model is null;
+		foreach ( var card in _cards.Values )
+		{
+			if ( card.Panel is { IsVisible: true } && _window.UpdateLiveNode( card.Node, model ) )
+				card.RefreshDebug();
+		}
 	}
 
 	internal IDisposable SuppressSelectionForwarding()
 	{
+		var old = _suppressSelection;
 		_suppressSelection = true;
-		return new Sandbox.Utility.DisposeAction( () => _suppressSelection = false );
+		return new Sandbox.Utility.DisposeAction( () => _suppressSelection = old );
 	}
 
-	public override void PushUndo( string name )
+	internal void NotifySelection()
 	{
-		if ( !_suppressUndo )
-			_window.PushGraphUndo( name );
+		if ( _suppressSelection || _graph == null ) return;
+		_window.OnNodeSelected( this, Selected.FirstOrDefault( node => node is CommentNode ) ?? Selected.FirstOrDefault() );
 	}
 
-	public override void PushLayoutUndo( string name )
+	internal void SelectNode( Node node )
 	{
-		if ( !_suppressUndo )
-			_window.PushGraphUndo( name, GraphChangeScope.EditorOnly );
+		if ( _cards.TryGetValue( node, out var card ) ) Select( card );
 	}
 
-	public override void PushRedo()
+	internal void SelectAll() => SetSelection( _cards.Values );
+	internal void ClearSelection() => SetSelection( [] );
+	internal void CenterOnSelection()
 	{
-		if ( !_suppressUndo )
-			_window.PushGraphRedo();
-	}
-
-	protected override void OnMousePress( MouseEvent e )
-	{
-		if ( e.IsDoubleClick && e.LeftMouseButton && GetNodeAt( ToScene( e.LocalPosition ) )?.Node is Node graphNode && _window.NavigateInto( graphNode ) )
-		{
-			e.Accepted = true;
-			return;
-		}
-
-		base.OnMousePress( e );
-	}
-
-	protected override void OnKeyPress( KeyEvent e )
-	{
-		if ( e.Key == KeyCode.F2 )
-		{
-			var selection = SelectedItems.OfType<NodeUI>().ToArray();
-
-			if ( selection.Length == 1 && selection[0].Node is Node node && _window.StartNodeRename( node ) )
-			{
-				e.Accepted = true;
-				return;
-			}
-		}
-
-		base.OnKeyPress( e );
-	}
-
-	private void SelectionChanged()
-	{
-		if ( _suppressSelection )
-			return;
-
-		var item = SelectedItems
-			.OfType<NodeUI>()
-			.OrderByDescending( n => n is CommentUI )
-			.FirstOrDefault();
-
-		if ( !item.IsValid() )
-		{
-			_window.OnNodeSelected( this, null );
-			return;
-		}
-
-		_window.OnNodeSelected( this, (Node)item.Node );
-	}
-
-	internal void NotifySelection() => SelectionChanged();
-
-	protected override INodeType NodeTypeFromDragEvent( DragEvent ev )
-	{
-		if ( ev.Data.Object is ClipDragData clipData )
-		{
-			return new AnimClipDropNodeType( clipData.AnimationNames[0] );
-		}
-
-		if ( ev.Data.Object is ParameterDragData paramData )
-		{
-			return new ParameterDropNodeType( paramData.Parameter );
-		}
-
-		return base.NodeTypeFromDragEvent( ev );
-	}
-
-	private readonly List<NodeUI> _clipPreviews = new();
-
-	public override void OnDragHover( DragEvent ev )
-	{
-		base.OnDragHover( ev );
-
-		if ( ev.Data.Object is not ClipDragData { AnimationNames.Count: > 1 } clipData )
-			return;
-
-		if ( _clipPreviews.Count == 0 )
-		{
-			foreach ( var name in clipData.AnimationNames.Skip( 1 ) )
-			{
-				var node = new AnimClipDropNodeType( name ).CreateNode( Graph );
-				_clipPreviews.Add( CreateNodeUI( node ) );
-			}
-		}
-
-		var position = ToScene( ev.LocalPosition ).SnapToGrid( GridSize );
-		for ( var i = 0; i < _clipPreviews.Count; i++ )
-			_clipPreviews[i].Position = position + new Vector2( 0, ClipStackStep * (i + 1) );
-	}
-
-	public override void OnDragLeave()
-	{
-		base.OnDragLeave();
-		ClearClipPreviews();
-	}
-
-	// Grid-aligned so per-node position snapping doesn't make the gaps uneven
-	private float ClipStackStep => _clipPreviews.FirstOrDefault().IsValid()
-		? MathF.Ceiling( (_clipPreviews[0].Size.y + 8f) / GridSize ) * GridSize
-		: 128f;
-
-	private void ClearClipPreviews()
-	{
-		foreach ( var ui in _clipPreviews.Where( ui => ui.IsValid() ) )
-		{
-			Graph.RemoveNode( ui.Node );
-			ui.Destroy();
-		}
-
-		_clipPreviews.Clear();
-	}
-
-	internal void PrepareForRebuild()
-	{
-		_suppressSelection = true;
-		OnDragLeave();
-		DeleteAllItems();
-	}
-
-	public override void OnDestroyed()
-	{
-		DeleteAllItems();
-		base.OnDestroyed();
-	}
-
-	public override void OnDragDrop( DragEvent ev )
-	{
-		var extra = ev.Data.Object is ClipDragData { AnimationNames.Count: > 1 } clipData
-			? clipData.AnimationNames.Skip( 1 ).ToArray()
-			: null;
-
-		var step = ClipStackStep;
-		ClearClipPreviews();
-
-		if ( extra is null )
-		{
-			base.OnDragDrop( ev );
-			return;
-		}
-
-		// One undo entry for the whole stack
-		using ( SuppressUndo() )
-		{
-			base.OnDragDrop( ev );
-
-			var position = ToScene( ev.LocalPosition ).SnapToGrid( GridSize );
-			for ( var i = 0; i < extra.Length; i++ )
-				CreateNewNode( new AnimClipDropNodeType( extra[i] ), position + new Vector2( 0, step * (i + 1) ), null );
-		}
-
-		_window.CommitChange( "Add Nodes" );
-	}
-
-	protected override IEnumerable<INodeType> GetRelevantNodes( NodeQuery query )
-	{
-		return _availableNodes.Values
-			.Where( t => t is not NodeType nodeType || nodeType.IsAvailableIn( Graph ) )
-			.Concat( _window.Graph.AllParameters.Select( parameter => new ParameterDropNodeType( parameter ) ) )
-			.Filter( query );
-	}
-
-	private sealed record ExtractionPlan(
-		Node[] NodesToRemove,
-		Node[] NodesToCopy,
-		IPlugOut Output,
-		IPlugIn[] Consumers,
-		Vector2 ReplacementPosition );
-
-	protected override void OnOpenContextMenu( Menu menu, Plug targetPlug )
-	{
-		base.OnOpenContextMenu( menu, targetPlug );
-
-		if ( targetPlug.IsValid() )
-			return;
-
-		var selectedNodes = SelectedItems.OfType<NodeUI>().ToArray();
-		if ( selectedNodes.Length == 1 && selectedNodes[0].Node is IParameterReference reference
-			&& reference.ResolveParameter() is { } parameter )
-			menu.AddOption( "Find Usages", "manage_search", () => _window.FindParameterUsages( parameter ) );
-
-		if ( SelectedItems.OfType<NodeUI>().Any() )
-		{
-			var canExtract = TryCreateExtractionPlan( out var plan, out var reason );
-			var extract = menu.AddOption( "Extract to AnimGraph...", "account_tree", () => ExtractSelection( plan ) );
-			extract.Enabled = canExtract;
-			extract.ToolTip = reason;
-		}
-
-		menu.AddOption( "Fit View", "fit_screen", FitView );
+		// A search jump takes precedence over the destination page's saved view.
+		_restore = null;
+		_frame = FrameRequest.Selection;
 	}
 
 	internal void FitView()
 	{
-		var nodes = Items.OfType<NodeUI>().ToArray();
-		if ( nodes.Length == 0 )
-			return;
-
-		var bounds = nodes[0].SceneRect;
-		foreach ( var node in nodes.Skip( 1 ) )
-			bounds.Add( node.SceneRect );
-
-		var viewport = new Vector2( Math.Max( Width - 96, 1 ), Math.Max( Height - 96, 1 ) );
-		var span = Vector2.Max( bounds.Size, new Vector2( 1 ) );
-		var scale = Math.Min( MathF.Min( viewport.x / span.x, viewport.y / span.y ), 1 );
-		SetView( bounds.Center, scale );
+		_restore = null;
+		_frame = FrameRequest.All;
 	}
 
-	private void ExtractSelection( ExtractionPlan plan )
+	internal void RestoreView( Vector2 center, float zoom )
 	{
-		if ( plan is null )
-			return;
-
-		var dialog = new FileDialog( null )
-		{
-			Title = "Extract AnimGraph",
-			Directory = Project.Current.GetAssetsPath(),
-			DefaultSuffix = ".ag"
-		};
-
-		dialog.SelectFile( "subgraph.ag" );
-		dialog.SetFindFile();
-		dialog.SetModeSave();
-		dialog.SetNameFilter( "AnimGraph (*.ag)" );
-
-		if ( !dialog.Execute() || string.IsNullOrWhiteSpace( dialog.SelectedFile ) )
-			return;
-
-		var childGraph = CreateExtractedGraph( plan );
-		var session = Session.Create( childGraph );
-		var result = session.Save( dialog.SelectedFile );
-
-		foreach ( var warning in result.Warnings )
-		{
-			if ( warning.IsError )
-				Log.Error( $"AnimGraph: {warning}" );
-			else
-				Log.Warning( $"AnimGraph: {warning}" );
-		}
-
-		var asset = session.Asset;
-		MainAssetBrowser.Instance?.Local.UpdateAssetList();
-
-		var referenceNode = new InternalReferencedGraphNode
-		{
-			GraphPath = asset.Path,
-			Position = plan.ReplacementPosition.SnapToGrid( GridSize )
-		};
-
-		ReplaceSelection( plan, referenceNode );
-		_window.CommitChange( "Extract AnimGraph" );
+		if ( zoom <= 0 ) { FitView(); return; }
+		_frame = FrameRequest.None;
+		_restore = (center, zoom);
 	}
 
-	private void ReplaceSelection( ExtractionPlan plan, Node replacement )
+	public override void Tick()
 	{
-		foreach ( var node in plan.NodesToRemove )
-			Graph.RemoveNode( node );
-
-		Graph.AddNode( replacement );
-		var replacementOutput = replacement.Outputs.Single();
-
-		foreach ( var consumer in plan.Consumers )
-			consumer.ConnectedOutput = replacementOutput;
-
-		BuildFromNodes( Graph.Nodes, false );
-		SelectNode( replacement );
-	}
-
-	private Data CreateExtractedGraph( ExtractionPlan plan )
-	{
-		var childGraph = new Data();
-		childGraph.Deserialize( Graph.SerializeNodes( plan.NodesToCopy ) );
-		childGraph.TargetModel = Graph.Root.TargetModel;
-		childGraph.TargetSkeleton = Graph.Root.TargetSkeleton;
-		childGraph.PreviewFocusBone = Graph.Root.PreviewFocusBone;
-
-		var parameterNames = plan.NodesToCopy
-			.OfType<ParameterNode>()
-			.Select( x => x.ParameterName )
-			.ToHashSet( StringComparer.OrdinalIgnoreCase );
-
-		childGraph.Parameters.Clear();
-		foreach ( var parameter in Graph.Root.Parameters.Where( x => parameterNames.Contains( x.Name ) ) )
-			childGraph.Parameters.Add( new Parameter().CopyFrom( parameter ) );
-
-		var outputNode = childGraph.FindNode( ((Node)plan.Output.Node).Identifier );
-		var result = new PoseResultNode
+		if ( GridWires != EnableGridAlignedWires ) GridWires = EnableGridAlignedWires;
+		if ( _rebuild && !IsEditing ) RebuildFromGraph();
+		if ( Viewport.Width > 0 && Viewport.Height > 0 )
 		{
-			Position = outputNode.Position + new Vector2( 320, 0 ),
-			Pose = new NodeInput
+			if ( _restore is {} restore )
 			{
-				Identifier = outputNode.Identifier,
-				Output = plan.Output.Identifier
+				var half = Viewport.Size * (ScaleFromScreen * 0.5f / restore.Zoom);
+				SetView( restore.Center - half, restore.Center + half );
+				_restore = null;
 			}
-		};
-
-		childGraph.AddNode( result );
-		return childGraph;
-	}
-
-	private bool TryCreateExtractionPlan( out ExtractionPlan plan, out string reason )
-	{
-		plan = null;
-		reason = null;
-
-		if ( Graph is not { Kind: GraphKind.BlendTree } )
-		{
-			reason = "Only pose graphs can be extracted as reusable AnimGraphs.";
-			return false;
-		}
-
-		var selectedUis = SelectedItems.OfType<NodeUI>().ToArray();
-		var selected = selectedUis.Select( x => (Node)x.Node ).ToHashSet();
-		var nodesToRemove = selected.Where( x => x is not PoseResultNode ).ToArray();
-		if ( nodesToRemove.Length == 0 || nodesToRemove.Any( x => !x.CanRemove ) )
-		{
-			reason = "Select one or more removable pose nodes.";
-			return false;
-		}
-
-		var removeSet = nodesToRemove.ToHashSet();
-		var nodesToCopy = removeSet.ToHashSet();
-
-		foreach ( var node in nodesToRemove )
-		{
-			foreach ( var input in node.Inputs )
+			else if ( _frame != FrameRequest.None )
 			{
-				if ( input.ConnectedOutput?.Node is not Node source || removeSet.Contains( source ) )
-					continue;
-
-				if ( source is not ParameterNode )
-				{
-					reason = $"'{node.DisplayInfo.Name}' depends on an unselected node. Select it before extracting.";
-					return false;
-				}
-
-				nodesToCopy.Add( source );
+				Frame( selectionOnly: _frame == FrameRequest.Selection );
+				_frame = FrameRequest.None;
 			}
 		}
+		base.Tick();
+	}
 
-		foreach ( var parameter in nodesToCopy.OfType<ParameterNode>() )
+	public override void OnButtonTyped( ButtonEvent e )
+	{
+		if ( IsEditing ) { base.OnButtonTyped( e ); return; }
+		if ( e.Button == "delete" ) DeleteSelection();
+		else if ( e.Button == "f2" && Selection.Count == 1 ) _window.StartNodeRename( Selected.First() );
+		else if ( e.Button == "a" && e.HasShift ) OpenPalette( null, InsertionPoint );
+		else if ( e.Button == "c" && e.HasShift ) AddComment( InsertionPoint );
+		else { base.OnButtonTyped( e ); return; }
+		e.StopPropagation = true;
+	}
+
+	private Vector2 InsertionPoint => Viewport.IsInside( MousePosition ) ? ScreenToCanvas( MousePosition ) : ViewCenter;
+
+	private void Connect( GraphSocket source, GraphSocket target )
+	{
+		if ( source is not Port { Plug: AnimPlugOut output } || target is not Port { Plug: AnimPlugIn input } ) return;
+		if ( !input.CanConnect( output ) || input.ConnectedOutput == output ) return;
+		input.ConnectedOutput = output;
+		Commit( "Connect" );
+	}
+
+	private void Disconnect( GraphSocket socket )
+	{
+		if ( socket is Port { Plug: AnimPlugIn input } ) input.ConnectedOutput = null;
+		else
 		{
-			if ( Graph.Root.VirtualParameters.Any( x => string.Equals( x.Name, parameter.ParameterName, StringComparison.OrdinalIgnoreCase ) ) )
-			{
-				reason = "Virtual parameters cannot be extracted into a reusable graph.";
-				return false;
-			}
-
-			if ( !Graph.Root.Parameters.Any( x => string.Equals( x.Name, parameter.ParameterName, StringComparison.OrdinalIgnoreCase ) ) )
-			{
-				reason = $"Parameter '{parameter.ParameterName}' is not defined on the graph.";
-				return false;
-			}
+			foreach ( Port port in ConnectedInputs( socket ) )
+				((AnimPlugIn)port.Plug).ConnectedOutput = null;
 		}
+		Commit( "Disconnect" );
+	}
 
-		var outgoing = Graph.Nodes
-			.OfType<Node>()
-			.Where( x => !removeSet.Contains( x ) )
-			.SelectMany( x => x.Inputs )
-			.Where( x => x.ConnectedOutput?.Node is Node source && removeSet.Contains( source ) )
-			.ToArray();
+	private void Commit( string name )
+	{
+		_window.CommitChange( name );
+		_rebuild = true;
+	}
 
-		var outputs = outgoing
-			.Select( x => x.ConnectedOutput )
-			.Distinct()
-			.ToArray();
-
-		if ( outputs.Length == 0 )
+	private void AddNodes( Node[] nodes, string name )
+	{
+		if ( nodes.Length == 0 ) return;
+		foreach ( var node in nodes )
 		{
-			var internalInputs = removeSet.SelectMany( x => x.Inputs ).Select( x => x.ConnectedOutput ).ToHashSet();
-			outputs = removeSet
-				.SelectMany( x => x.Outputs )
-				.Where( x => x.Type == typeof( PoseLink ) && !internalInputs.Contains( x ) )
-				.ToArray();
+			_graph.AddNode( node );
+			OnNodeCreated( node );
 		}
+		_window.CommitChange( name );
+		Rebuild( nodes );
+		NotifySelection();
+		Focus();
+	}
 
-		if ( outputs.Length != 1 )
+	private void DeleteSelection()
+	{
+		if ( IsEditing ) return;
+		var remove = Selected.Where( node => node.CanRemove ).ToArray();
+		if ( remove.Length == 0 ) return;
+		foreach ( var node in remove ) Graph.RemoveNode( node );
+		_window.CommitChange( "Delete Nodes" );
+		Rebuild( [] );
+		NotifySelection();
+	}
+
+	private const string ClipboardKind = "animgraph";
+	internal bool CanPasteSelection() => GraphClipboard.CanPaste( ClipboardKind );
+
+	internal void CopySelection()
+	{
+		if ( IsEditing ) return;
+		var nodes = Selected.Where( node => node.CanClone ).ToArray();
+		if ( nodes.Length == 0 ) return;
+		GraphClipboard.Copy( ClipboardKind, Graph.SerializeNodes( nodes ) );
+	}
+
+	internal void CutSelection()
+	{
+		if ( IsEditing || Selected.Any( node => !node.CanClone || !node.CanRemove ) ) return;
+		CopySelection();
+		DeleteSelection();
+	}
+
+	internal void PasteSelection()
+	{
+		if ( IsEditing || !GraphClipboard.TryPaste( ClipboardKind, out var json ) ) return;
+		try
 		{
-			reason = "The selection must have exactly one pose output.";
-			return false;
+			Paste( json, InsertionPoint );
 		}
-
-		var output = outputs[0];
-		if ( output.Type != typeof( PoseLink ) || outgoing.Any( x => x.ConnectedOutput != output ) )
+		catch ( System.Text.Json.JsonException exception )
 		{
-			reason = "Only one pose output may leave the extracted selection.";
-			return false;
+			Log.Warning( $"Invalid graph clipboard data: {exception.Message}" );
 		}
-
-		var removableUis = selectedUis.Where( x => x.Node is Node node && removeSet.Contains( node ) ).ToArray();
-		var min = removableUis.Select( x => x.SceneRect.TopLeft ).Aggregate( (a, b) => a.ComponentMin( b ) );
-		var max = removableUis.Select( x => x.SceneRect.BottomRight ).Aggregate( (a, b) => a.ComponentMax( b ) );
-
-		plan = new ExtractionPlan( nodesToRemove, [.. nodesToCopy], output, outgoing, (min + max) * 0.5f );
-		return true;
 	}
 
-	/// <summary>
-	/// A parameter node fresh from the palette references nothing - bind it to
-	/// the first parameter of its type, or define a new one, so the node and
-	/// the parameters dock always agree.
-	/// </summary>
-	protected override void OnNodeCreated( INode node )
+	internal void DuplicateSelection()
 	{
-		if ( node is not Nodes.ParameterNode parameterNode || !string.IsNullOrWhiteSpace( parameterNode.ParameterName ) )
-			return;
-
-		var root = _window.Graph;
-		var parameter = root.Parameters.FirstOrDefault( p => p.Type == parameterNode.ParameterType );
-
-		if ( parameter is null )
-		{
-			parameter = new Parameter
-			{
-				Name = root.UniqueParameterName( parameterNode.ParameterType.ToString() ),
-				Type = parameterNode.ParameterType
-			};
-			root.Parameters.Add( parameter );
-		}
-
-		parameterNode.ParameterName = parameter.Name;
+		if ( IsEditing || Selection.Count == 0 ) return;
+		Paste( Graph.SerializeNodes( Selected.Where( x => x.CanClone ) ), SelectionBounds.TopLeft + new Vector2( 32 ) );
 	}
 
-	protected override HandleConfig OnGetHandleConfig( Type type )
+	private void Paste( string json, Vector2 position )
 	{
-		if ( HandleConfigs.TryGetValue( type, out var config ) )
-			return config;
-
-		return base.OnGetHandleConfig( type );
-	}
-
-	private static readonly Dictionary<Type, HandleConfig> HandleConfigs = new()
-	{
-		{ typeof( PoseLink ), new HandleConfig( "Pose", Color.Parse( "#4fc3f7" ).Value ) },
-		{ typeof( FloatLink ), new HandleConfig( "Float", Color.Parse( "#8ec07c" ).Value ) },
-		{ typeof( BoolLink ), new HandleConfig( "Bool", Color.Parse( "#e06c75" ).Value ) },
-		{ typeof( IDLink ), new HandleConfig( "ID", Color.Parse( "#c678dd" ).Value ) },
-		{ typeof( VectorLink ), new HandleConfig( "Vector", Color.Parse( "#e0d867" ).Value ) },
-		{ typeof( BoneMaskLink ), new HandleConfig( "Bone Mask", Color.Parse( "#d19a66" ).Value ) },
-		{ typeof( LayerLink ), new HandleConfig( "Layer", Color.Parse( "#ff6347" ).Value ) },
-	};
-}
-
-/// <summary>
-/// Temporary INodeType used when dropping an animation clip from the clip list.
-/// Creates an AnimationClipNode with the animation name pre-filled.
-/// </summary>
-file class AnimClipDropNodeType : INodeType
-{
-	private readonly string _animationName;
-
-	public AnimClipDropNodeType( string animationName )
-	{
-		_animationName = animationName;
-	}
-
-	public bool IsCommon => false;
-
-	public Menu.PathElement[] Path => [new() { Name = "Animation", Icon = "movie" }, new() { Name = _animationName }];
-
-	public bool TryGetInput( Type valueType, [System.Diagnostics.CodeAnalysis.NotNullWhen( true )] out string name )
-	{
-		name = null;
-		return false;
-	}
-
-	public bool TryGetOutput( Type valueType, [System.Diagnostics.CodeAnalysis.NotNullWhen( true )] out string name )
-	{
-		if ( valueType.IsAssignableFrom( typeof( PoseLink ) ) )
-		{
-			name = "Result";
-			return true;
-		}
-		name = null;
-		return false;
-	}
-
-	public INode CreateNode( IGraph graph )
-	{
-		var node = new Nodes.AnimationClipNode { AnimationName = _animationName };
-		return node;
-	}
-}
-
-/// <summary>
-/// Temporary INodeType used when dropping a parameter from the parameter list.
-/// Creates the matching parameter node with the name pre-filled.
-/// </summary>
-file class ParameterDropNodeType : INodeType
-{
-	private readonly IParameter _parameter;
-
-	public ParameterDropNodeType( IParameter parameter )
-	{
-		_parameter = parameter;
-	}
-
-	public bool IsCommon => true;
-
-	public Menu.PathElement[] Path =>
-	[
-		new() { Name = "Parameters", Icon = "tune" },
-		new() { Name = "Existing Parameters", Icon = "list", Order = -100 },
-		new() { Name = $"{_parameter.Name} ({_parameter.Type})" }
-	];
-
-	public bool TryGetInput( Type valueType, [System.Diagnostics.CodeAnalysis.NotNullWhen( true )] out string name )
-	{
-		name = null;
-		return false;
-	}
-
-	public bool TryGetOutput( Type valueType, [System.Diagnostics.CodeAnalysis.NotNullWhen( true )] out string name )
-	{
-		var linkType = _parameter.Type switch
-		{
-			AnimParameterType.Float => typeof( FloatLink ),
-			AnimParameterType.Bool => typeof( BoolLink ),
-			AnimParameterType.ID => typeof( IDLink ),
-			AnimParameterType.Target => typeof( TargetLink ),
-			AnimParameterType.BoneMask => typeof( BoneMaskLink ),
-			_ => typeof( VectorLink ),
-		};
-
-		if ( valueType.IsAssignableFrom( linkType ) )
-		{
-			name = "Value";
-			return true;
-		}
-
-		name = null;
-		return false;
-	}
-
-	public INode CreateNode( IGraph graph )
-	{
-		Nodes.ParameterNode node = _parameter.Type switch
-		{
-			AnimParameterType.Float => new Nodes.FloatParameterReferenceNode(),
-			AnimParameterType.Bool => new Nodes.BoolParameterReferenceNode(),
-			AnimParameterType.ID => new Nodes.IDParameterReferenceNode(),
-			AnimParameterType.Target => new Nodes.TargetParameterReferenceNode(),
-			AnimParameterType.BoneMask => new Nodes.BoneMaskParameterReferenceNode(),
-			_ => new Nodes.VectorParameterReferenceNode(),
-		};
-
-		node.ParameterIdentifier = _parameter.Identifier;
-		node.ParameterName = _parameter.Name;
-		return node;
+		var nodes = Graph.DeserializeNodes( json ).ToArray();
+		if ( nodes.Length == 0 ) return;
+		var origin = nodes.Select( x => x.Position ).Aggregate( Vector2.Min );
+		var delta = SnapPosition( position - origin );
+		foreach ( var node in nodes ) node.Position += delta;
+		_window.CommitChange( "Paste Nodes" );
+		Rebuild( nodes );
+		NotifySelection();
 	}
 }

@@ -309,7 +309,7 @@ public partial class GraphCanvas : CanvasPanel
 			var returning = GridWires && end.x - start.x < Clearance * 2;
 			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
 			var trace = origin == null && (hovered == input || hovered == output);
-			var stroke = Stroke.Solid( trace ? output.Tint.LerpTo( Color.White, 0.65f ) : output.Tint, (trace ? 3 : 2) * ScaleToScreen );
+			var stroke = WireStroke( input, output, trace );
 			if ( returning || (GridWires && start.y != end.y) )
 				DrawGridWire( painter, input, output, start, end, stroke );
 			else DrawWire( painter, CanvasToScreen( start ), CanvasToScreen( end ), stroke );
@@ -319,6 +319,10 @@ public partial class GraphCanvas : CanvasPanel
 		var anchor = CanvasToScreen( origin.Center );
 		DrawWire( painter, origin.IsOutput ? anchor : MousePosition, origin.IsOutput ? MousePosition : anchor, Stroke.Solid( origin.Tint, 2 * ScaleToScreen ) );
 	}
+
+	/// <summary>Style a connection for both curved and grid routing.</summary>
+	protected virtual Stroke WireStroke( GraphSocket input, GraphSocket output, bool hovered )
+		=> Stroke.Solid( hovered ? output.Tint.LerpTo( Color.White, 0.65f ) : output.Tint, (hovered ? 3 : 2) * ScaleToScreen );
 
 	protected virtual void DrawWire( Painter painter, Vector2 a, Vector2 b, Stroke stroke )
 	{

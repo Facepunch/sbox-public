@@ -1,19 +1,25 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 /// <summary>
 /// Dock panel listing the animation clips compiled against the graph's target skeleton.
 /// Items can be dragged onto the graph to create AnimationClip nodes.
 /// </summary>
-public class ClipList : Widget, AssetSystem.IEventListener
+public class ClipList : Panel, AssetSystem.IEventListener
 {
 	private Data _graph;
-	private readonly ListView _listView;
-	private readonly LineEdit _filter;
-	private readonly Label _empty;
-	private readonly IconButton _import;
-	private readonly IconButton _sort;
-	private readonly IconButton _used;
-	private readonly ComboBox _typeFilter;
+	private readonly UI.TreeView<string> _listView;
+	private readonly UI.TextEntry _filter;
+	private readonly UI.Label _empty;
+	private readonly UI.Button _import;
+	private readonly UI.Button _type;
+	private readonly UI.Button _used;
+	private ClipFilter _typeFilter;
+	private bool _usedOnly;
+	internal Action<IReadOnlyList<string>, Vector2> ClipsDropped { get; set; }
 	private readonly bool _editing;
 	private readonly Dictionary<string, ClipMetadata> _metadata = new( StringComparer.OrdinalIgnoreCase );
 	private string _lastSkeleton;
@@ -23,90 +29,71 @@ public class ClipList : Widget, AssetSystem.IEventListener
 
 	public Action<string> OnClipSelected { get; set; }
 
-	public ClipList( Data graph, bool editing = true ) : base( null )
+	public ClipList( Data graph, bool editing = true )
 	{
 		_graph = graph;
 		_editing = editing;
-
-		Name = "AnimationClips";
-		WindowTitle = "Animation Clips";
-		SetWindowIcon( "movie" );
-
-		Layout = Layout.Column();
-		Layout.Spacing = 2;
-
-		var bar = new Widget( this );
-		bar.OnPaintOverride = () =>
+		_typeFilter = editing ? ClipFilter.All : ClipFilter.Animations;
+		Style.FlexDirection = FlexDirection.Column;
+		_filter = AddChild( new UI.TextEntry { Icon = "search", Placeholder = "Search clips...", OnTextEdited = _ => Rebuild() } );
+		var bar = AddChild<UI.Toolbar>();
+		var menu = new UI.Menu();
+		foreach ( var option in Enum.GetValues<ClipFilter>() )
+			menu.AddOption( option.ToString(), () => { _typeFilter = option; Rebuild(); } );
+		_type = bar.AddMenu( _typeFilter.ToString(), "filter_list", menu );
+		bar.AddSpacer();
+		bar.AddToggle( "", "swap_vert", false, reverse => { _sortAscending = !reverse; Rebuild(); } ).Tooltip = "Reverse order";
+		_used = bar.AddToggle( "", "link", false, value => { _usedOnly = value; Rebuild(); } );
+		_used.Tooltip = "Only show clips used in this graph";
+		if ( !editing ) _used.Style.Display = DisplayMode.None;
+		_import = bar.AddButton( "", "file_download", ImportAnimation );
+		_listView = AddChild( new UI.TreeView<string>
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceBackground );
-			Paint.DrawRect( bar.LocalRect );
-			return true;
-		};
-
-		var header = bar.Layout = Layout.Row();
-		header.Spacing = 2;
-		header.Alignment = TextFlag.LeftCenter;
-		Layout.Add( bar );
-
-		_filter = header.Add( new LineEdit() { PlaceholderText = "Search clips...", ClearButtonEnabled = true, MinimumHeight = Theme.RowHeight }, 1 );
-		_filter.TextEdited += _ => Rebuild();
-
-		_typeFilter = header.Add( new ComboBox( this ) { ToolTip = "Filter clips by type" } );
-		_typeFilter.SetStyles( "QComboBox { padding-top: 0px; padding-bottom: 0px; }" );
-		_typeFilter.AddItem( "All types", selected: editing );
-		_typeFilter.AddItem( "Animations", description: "Non-additive clips with more than one frame", selected: !editing );
-		_typeFilter.AddItem( "Poses", description: "Single-frame poses, including additive poses" );
-		_typeFilter.AddItem( "Additive", description: "Motion or poses that must be layered over a base pose" );
-		_typeFilter.ItemChanged += Rebuild;
-
-		_sort = header.Add( new IconButton( "swap_vert" ) );
-		_sort.ToolTip = "Sort Z to A";
-		_sort.IconSize = 14;
-		_sort.Background = Theme.ControlBackground;
-		_sort.Foreground = Theme.Primary;
-		_sort.OnClick = () =>
-		{
-			_sortAscending = !_sortAscending;
-			_sort.ToolTip = _sortAscending ? "Sort Z to A" : "Sort A to Z";
-			Rebuild();
-		};
-
-		_used = header.Add( new IconButton( "link" ) );
-		_used.Visible = editing;
-		_used.ToolTip = "Only show animations used by this graph";
-		_used.IconSize = 14;
-		_used.Background = Theme.ControlBackground;
-		_used.Foreground = Theme.Primary;
-		_used.IsToggle = true;
-		_used.OnToggled = _ => Rebuild();
-
-		_import = header.Add( new IconButton( "file_download" )
-		{
-			IconSize = 14,
-			Background = Theme.ControlBackground,
-			Foreground = Theme.Primary,
-			OnClick = ImportAnimation
+			OnRow = BindRow,
+			OnSelect = path => OnClipSelected?.Invoke( path ),
+			CanDrag = _ => editing,
+			Comparer = StringComparer.OrdinalIgnoreCase
 		} );
+		_listView.Style.FlexGrow = 1;
+		_empty = Add.Label( "" );
+		_empty.Style.Margin = 12;
+		EditorEvent.Register( this );
+	}
 
-		_listView = new AnimClipListView( this );
-		_listView.MultiSelect = editing;
-		_listView.ItemSize = new Vector2( 0, Theme.RowHeight );
-		_listView.ItemSpacing = 0;
-		if ( editing )
-			_listView.ItemDrag = OnItemDragged;
-		_listView.ItemClicked = OnItemClicked;
-		_listView.ItemSelected = OnItemClicked;
-		Layout.Add( _listView, 1 );
-		_empty = Layout.Add( new Label( this ) { WordWrap = true, Alignment = TextFlag.Center }, 1 );
-		_empty.ContentMargins = 12;
-		_empty.Color = Theme.TextLight;
+	public override void OnDeleted()
+	{
+		EditorEvent.Unregister( this );
+		base.OnDeleted();
+	}
+
+	private void BindRow( TreeRow row, string path )
+	{
+		var clip = GetMetadata( path );
+		var warning = GetClipWarning( clip );
+		row.Text = System.IO.Path.GetFileNameWithoutExtension( path );
+		row.IconName = clip.Icon;
+		row.Icon.Style.FontColor = warning.Length > 0 ? Color.Yellow : IsReferenced( path ) ? Color.Cyan : Color.White;
+		row.Tooltip = $"{path}\n{clip.Type} {clip.Timing} ({clip.FrameCount} frames)\n{warning}".TrimEnd();
+		if ( row.UserData is not UI.Label details )
+		{
+			details = row.Content.Add.Label( "" );
+			details.Style.Opacity = 0.65f;
+			details.Style.MarginRight = 8;
+			row.UserData = details;
+			row.AddEventListener( "ondragend", e =>
+			{
+				if ( e is not UI.DragEvent drag || row.RowIndex < 0 ) return;
+				var clipPath = _listView.GetRowItem( row.RowIndex );
+				ClipsDropped?.Invoke( _listView.IsSelected( clipPath ) ? _listView.Selection.ToArray() : [clipPath], drag.ScreenPosition );
+			} );
+		}
+		details.Text = clip.Timing;
 	}
 
 	internal void SetGraph( Data graph )
 	{
 		_pendingSelection = null;
-		_listView.UnselectAll( skipEvents: true );
+		_listView.ClearSelection();
 		_graph = graph;
 		Rebuild();
 	}
@@ -114,7 +101,7 @@ public class ClipList : Widget, AssetSystem.IEventListener
 	internal void ClearSelection()
 	{
 		_pendingSelection = null;
-		_listView.UnselectAll();
+		_listView.ClearSelection();
 		OnClipSelected?.Invoke( "" );
 	}
 
@@ -123,37 +110,36 @@ public class ClipList : Widget, AssetSystem.IEventListener
 		if ( !string.Equals( _lastSkeleton, _graph?.TargetSkeleton, StringComparison.OrdinalIgnoreCase ) )
 		{
 			_pendingSelection = null;
-			_listView.UnselectAll( skipEvents: true );
+			_listView.ClearSelection();
 			_metadata.Clear();
 		}
 		_lastSkeleton = _graph?.TargetSkeleton;
-		_import.Enabled = !string.IsNullOrWhiteSpace( _lastSkeleton )
-			&& Skeleton.Load( _lastSkeleton ) is { IsValid: true, IsError: false, BoneCount: > 0 };
-		_import.ToolTip = _import.Enabled ? "Import animations for this skeleton" : "Choose a valid target skeleton before importing animations";
+		_import.Disabled = string.IsNullOrWhiteSpace( _lastSkeleton )
+			|| Skeleton.Load( _lastSkeleton ) is not { IsValid: true, IsError: false, BoneCount: > 0 };
+		_import.Tooltip = !_import.Disabled ? "Import animations for this skeleton" : "Choose a valid target skeleton before importing animations";
 
 		_referenced = GetReferencedAnimations();
 
 		var filter = _filter?.Text?.Trim() ?? "";
 		var keywords = new KeywordFilter( filter );
-		var typeFilter = (ClipFilter)_typeFilter.CurrentIndex;
+		var typeFilter = _typeFilter;
+		_type.Text = typeFilter.ToString();
 		var filtered = (_graph?.SelectedVariation.CompatibleClips ?? [])
 			.Where( n => keywords.Matches( System.IO.Path.GetFileName( n ), n ) )
-			.Where( n => !_used.IsActive || _referenced.Contains( n ) )
+			.Where( n => !_usedOnly || _referenced.Contains( n ) )
 			.Where( n => typeFilter == ClipFilter.All || MatchesType( GetMetadata( n ), typeFilter ) );
 
 		var sorted = (_sortAscending
 			? filtered.OrderBy( System.IO.Path.GetFileNameWithoutExtension ).ThenBy( n => n )
 			: filtered.OrderByDescending( System.IO.Path.GetFileNameWithoutExtension ).ThenByDescending( n => n )).ToArray();
 
-		_listView.SetItems( sorted.Cast<object>() );
-		foreach ( var selected in _listView.SelectedItems.OfType<string>().Except( sorted, StringComparer.OrdinalIgnoreCase ).ToArray() )
-			_listView.UnselectItem( selected, skipEvents: true );
-		_listView.Visible = sorted.Length > 0;
-		_empty.Visible = sorted.Length == 0;
+		_listView.Roots = sorted;
+		_listView.Style.Display = sorted.Length > 0 ? DisplayMode.Flex : DisplayMode.None;
+		_empty.Style.Display = sorted.Length == 0 ? DisplayMode.Flex : DisplayMode.None;
 		_empty.Text = string.IsNullOrWhiteSpace( _lastSkeleton )
 			? "Choose a target skeleton to see its animation clips."
 			: !string.IsNullOrEmpty( filter ) || typeFilter != ClipFilter.All ? "No clips match these filters."
-			: _used.IsActive ? "No clips are used by this graph."
+			: _usedOnly ? "No clips are used by this graph."
 			: "No animation clips use this skeleton. Use Import Animation to add one.";
 
 		if ( _pendingSelection is { } pending )
@@ -164,24 +150,25 @@ public class ClipList : Widget, AssetSystem.IEventListener
 
 			_pendingSelection = null;
 			foreach ( var selection in available )
-				_listView.SelectItem( selection, add: true, skipEvents: true );
+				_listView.Select( selection, add: true );
 			_listView.ScrollTo( available[0] );
-			OnItemClicked( available[0] );
+			OnClipSelected?.Invoke( available[0] );
 		}
 	}
 
 	private void ImportAnimation()
 	{
-		var dialog = new ImportAnimationDialog( Project.Current.GetAssetsPath(), _graph.TargetSkeleton, this );
+		var dialog = new ImportAnimationDialog( Project.Current.GetAssetsPath(), _graph.TargetSkeleton );
 		dialog.Imported = assets =>
 		{
 			if ( !this.IsValid() )
 				return;
 
 			_filter.Text = "";
-			_typeFilter.CurrentIndex = (int)ClipFilter.All;
-			_used.IsActive = false;
-			_listView.UnselectAll( skipEvents: true );
+			_typeFilter = ClipFilter.All;
+			_usedOnly = false;
+			_used.SetClass( "active", false );
+			_listView.ClearSelection();
 			_pendingSelection = assets.Select( asset => asset.Path ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 			Rebuild();
 		};
@@ -271,28 +258,6 @@ public class ClipList : Widget, AssetSystem.IEventListener
 
 	public bool IsReferenced( string animName ) => _referenced.Contains( animName );
 
-	private bool OnItemDragged( object item )
-	{
-		if ( item is not string animName ) return false;
-
-		// Dragging an item that's part of the selection carries the whole selection
-		var names = _listView.SelectedItems.OfType<string>().ToList();
-		if ( !names.Contains( animName ) )
-			names = [animName];
-
-		var drag = new Drag( this );
-		drag.Data.Text = string.Join( "\n", names );
-		drag.Data.Object = new ClipDragData( names );
-		drag.Execute();
-		return true;
-	}
-
-	private void OnItemClicked( object item )
-	{
-		if ( item is string animName )
-			OnClipSelected?.Invoke( animName );
-	}
-
 	internal void OnGraphEdited()
 	{
 		if ( _graph?.TargetSkeleton != _lastSkeleton )
@@ -307,106 +272,6 @@ public class ClipList : Widget, AssetSystem.IEventListener
 			Rebuild();
 	}
 }
-
-file class AnimClipListView : ListView
-{
-	private readonly ClipList _owner;
-
-	public AnimClipListView( ClipList parent ) : base( parent )
-	{
-		_owner = parent;
-		Margin = new Sandbox.UI.Margin( 8, 0, 16, 8 );
-
-		OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( LocalRect, Theme.ControlRadius );
-			return false;
-		};
-	}
-
-	protected override string GetTooltip( object obj )
-	{
-		if ( obj is not string path )
-			return base.GetTooltip( obj );
-
-		var clip = _owner.GetMetadata( path );
-		var warning = _owner.GetClipWarning( clip );
-		var details = clip.FrameCount > 1 ? $"{clip.Type} - {clip.Timing}, {clip.FrameCount} frames"
-			: clip.FrameCount == 1 ? $"{clip.Type} - 1 frame" : clip.Type;
-		return $"{path}\n{details}"
-			+ (string.IsNullOrEmpty( warning ) ? "" : $"\n{warning}");
-	}
-
-	protected override void PaintItem( VirtualWidget item )
-	{
-		if ( item.Object is not string animName )
-			return;
-
-		var fullSpanRect = item.Rect;
-		fullSpanRect.Left = 0;
-		fullSpanRect.Right = Width;
-
-		var isEven = item.Row % 2 == 0;
-		var selected = item.Selected || item.Pressed;
-
-		Paint.ClearPen();
-
-		if ( selected )
-		{
-			Paint.SetBrush( Theme.SelectedBackground );
-			Paint.DrawRect( fullSpanRect );
-		}
-		else if ( item.Hovered )
-		{
-			Paint.SetBrush( Theme.SelectedBackground.WithAlpha( 0.25f ) );
-			Paint.DrawRect( fullSpanRect );
-		}
-		else if ( isEven )
-		{
-			Paint.SetBrush( Theme.SurfaceLightBackground.WithAlpha( 0.1f ) );
-			Paint.DrawRect( fullSpanRect );
-		}
-
-		var r = item.Rect;
-		r.Left += 4;
-
-		var referenced = _owner.IsReferenced( animName );
-		var clip = _owner.GetMetadata( animName );
-		var hasWarning = !string.IsNullOrEmpty( _owner.GetClipWarning( clip ) );
-		var warningColor = clip.FrameCount == 0 ? Theme.Red : Theme.Yellow;
-
-		Paint.SetPen( hasWarning ? warningColor : referenced ? Theme.Green.WithAlpha( 0.9f ) : Theme.Primary );
-		Paint.DrawIcon( r, hasWarning && clip.FrameCount > 0 ? "warning_amber" : clip.Icon, 16, TextFlag.LeftCenter );
-		r.Left += 22;
-
-		var timing = r;
-		timing.Left = Math.Max( r.Left, r.Right - 52 );
-		var type = r;
-		type.Right = Math.Max( r.Left, timing.Left - 8 );
-		type.Left = Math.Max( r.Left, type.Right - 80 );
-		var nameRect = r;
-		nameRect.Right = Math.Max( r.Left, type.Left - 8 );
-		float opacity = item.Hovered || selected ? 0.9f : 0.8f;
-		Paint.SetPen( Theme.TextControl.WithAlpha( opacity ) );
-		Paint.SetDefaultFont();
-
-		var name = System.IO.Path.GetFileNameWithoutExtension( animName );
-		Paint.DrawText( nameRect, Paint.GetElidedText( name, Math.Max( 0, nameRect.Width ) ), TextFlag.LeftCenter | TextFlag.SingleLine );
-
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.7f * opacity ) );
-		Paint.DrawText( timing, clip.Timing, TextFlag.RightCenter | TextFlag.SingleLine );
-		if ( hasWarning )
-			Paint.SetPen( warningColor );
-		Paint.DrawText( type, Paint.GetElidedText( clip.Type, Math.Max( 0, type.Width ) ), TextFlag.LeftCenter | TextFlag.SingleLine );
-	}
-}
-
-/// <summary>
-/// Marker object carried in drag data to identify animation clip drags.
-/// </summary>
-public record ClipDragData( IReadOnlyList<string> AnimationNames );
 
 /// <summary>
 /// Readonly info about an animation clip, displayed in the properties panel

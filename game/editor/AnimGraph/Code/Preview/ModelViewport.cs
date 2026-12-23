@@ -1,10 +1,13 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 /// <summary>
-/// Base for 3D model preview widgets - a lit scene with a treadmill ground and
+/// Base for 3D model previews - a lit scene with a treadmill ground and
 /// camera controls (LMB orbit, RMB drag zoom, MMB pan, wheel zoom).
 /// </summary>
-public class PreviewSceneWidget : Widget
+public class ModelViewport : Panel
 {
 	protected Scene Scene { get; private set; }
 	protected CameraComponent Camera { get; private set; }
@@ -13,7 +16,9 @@ public class PreviewSceneWidget : Widget
 	protected SkinnedModelRenderer Renderer { get; private set; }
 	protected Model Model { get; private set; }
 	public Skeleton PreviewSkeleton { get; private set; }
-	private readonly PreviewThrobber _throbber;
+	private readonly Gizmo.Instance _gizmo = new();
+	private readonly SceneCamera _gizmoCamera = new( "Animation Preview" );
+	internal bool ActiveDocument { get; set; } = true;
 
 	/// <summary>Scroll the ground against root motion. Turn off when the model shouldn't treadmill, e.g. ragdolled.</summary>
 	protected bool TreadmillEnabled { get; set; } = true;
@@ -66,6 +71,7 @@ public class PreviewSceneWidget : Widget
 	public float FieldOfView { get; set; } = 60f;
 
 	private readonly List<string> _hoveredBones = [];
+	private readonly List<(string Name, float Score)> _hits = [];
 	private Vector3 _rootVelocity;
 	private int _stepFrames;
 
@@ -74,11 +80,12 @@ public class PreviewSceneWidget : Widget
 
 	private readonly RenderView _renderView;
 
-	private Vector2 _lastCursorPos;
+	private Vector2 _mouseDelta;
 	private Vector2 _angles = new( 135f, 20f );
 	private Vector3 _origin;
 	private Vector3 _center;
 	private float _distance = 200f;
+	private Vector2? _framedSize;
 	private bool _orbit;
 	private bool _zoom;
 	private bool _pan;
@@ -88,18 +95,21 @@ public class PreviewSceneWidget : Widget
 	protected bool CameraDragging => _orbit || _zoom || _pan;
 
 	/// <summary>True while the cursor is over the viewport.</summary>
-	protected bool ViewIsHovered => _renderView.IsUnderMouse;
+	protected bool ViewIsHovered => _renderView.HasHovered;
 
 	private PhysicsBody _mouseBody;
 	private Sandbox.Physics.ControlJoint _mouseJoint;
 	private float _grabDistance;
 
 	/// <summary>Toolbar area above the viewport for preview controls.</summary>
-	protected Layout Toolbar { get; }
+	internal UI.Toolbar Toolbar { get; }
 
-	public PreviewSceneWidget( Widget parent, string sceneName ) : base( parent )
+	protected ModelViewport( string sceneName )
 	{
-		Layout = Layout.Column();
+		Style.FlexDirection = FlexDirection.Column;
+		Style.FlexGrow = 1;
+		Style.MinHeight = Style.MinWidth = 0;
+		Toolbar = AddChild<UI.Toolbar>();
 
 		Scene = EditorUtility.CreatePreviewScene();
 		Scene.Name = sceneName;
@@ -108,7 +118,7 @@ public class PreviewSceneWidget : Widget
 		{
 			var camGo = new GameObject( true, "camera" );
 			Camera = camGo.AddComponent<CameraComponent>();
-			Camera.BackgroundColor = Theme.ControlBackground;
+			Camera.BackgroundColor = GraphColors.Background;
 			Camera.FieldOfView = 60f;
 			Camera.ZFar = 15000f;
 			Camera.ZNear = 0.1f;
@@ -135,48 +145,39 @@ public class PreviewSceneWidget : Widget
 			Ground = new TreadmillGround();
 		}
 
-		var renderWidget = _renderView = new RenderView( this ) { Scene = Scene };
-		renderWidget.OnPreFrame += PreFrame;
-		_throbber = new PreviewThrobber( Scene.SceneWorld, renderWidget );
-		Toolbar = Layout.AddRow();
-
-		var frame = new Widget( this );
-		frame.OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( frame.LocalRect );
-			return true;
-		};
-		frame.Layout = Layout.Column();
-		frame.Layout.Margin = 2;
-		frame.Layout.Add( renderWidget, 1 );
-
-		Layout.Add( frame, 1 );
+		_renderView = AddChild( new RenderView( this ) { RenderScene = Scene } );
+		EditorUtility.ConfigureScenePreview( _renderView, _gizmo );
 	}
 
-	/// <summary>
-	/// Put something under the viewport, full width - where the graph editor keeps its model picker.
-	/// </summary>
-	public void AddFooterWidget( Widget widget ) => Layout.Add( widget );
-
-	protected void SetCompiling( bool compiling ) => _throbber.Enabled = compiling;
-
-	/// <summary>
-	/// The viewport owns camera input so clicks on surrounding UI never start an orbit.
-	/// </summary>
-	private sealed class RenderView : SceneRenderingWidget
+	private sealed class RenderView : ScenePanel
 	{
-		private readonly PreviewSceneWidget _owner;
+		private readonly ModelViewport _owner;
 
-		public RenderView( PreviewSceneWidget owner ) : base( owner )
+		public RenderView( ModelViewport owner )
 		{
 			_owner = owner;
+			AcceptsFocus = true;
+			CanDragScroll = false;
+			Style.FlexGrow = 1;
+			Style.MinHeight = 0;
+			Style.PointerEvents = PointerEvents.All;
 		}
 
-		protected override void OnMousePress( MouseEvent e ) => _owner.ViewMousePress( e );
-		protected override void OnMouseReleased( MouseEvent e ) => _owner.ViewMouseReleased( e );
-		protected override void OnMouseWheel( WheelEvent e ) => _owner.ViewMouseWheel( e );
+		protected override void OnMouseDown( MousePanelEvent e )
+		{
+			Focus();
+			_owner.ViewMousePress( e );
+		}
+
+		protected override void OnMouseUp( MousePanelEvent e ) => _owner.ViewMouseReleased( e );
+		protected override void OnMouseMove( MousePanelEvent e )
+		{
+			if ( _owner.CameraDragging )
+				_owner._mouseDelta += e.MouseDelta;
+		}
+
+		protected override void OnBlur( PanelEvent e ) => _owner.CancelInput();
+		public override void OnMouseWheel( Vector2 value ) => _owner.Zoom( value.y * -12 );
 	}
 
 	/// <summary>
@@ -229,7 +230,7 @@ public class PreviewSceneWidget : Widget
 	/// </summary>
 	protected Vector2 ToViewportPixels( Vector3 worldPosition, out bool isBehind )
 	{
-		return Camera.PointToScreenNormal( worldPosition, out isBehind ) * _renderView.Size * _renderView.DpiScale;
+		return Camera.PointToScreenNormal( worldPosition, out isBehind ) * _renderView.Box.RectInner.Size;
 	}
 
 	protected void DrawOverlayText( string text, Vector2 position, Color color, TextFlag alignment = TextFlag.LeftTop )
@@ -257,7 +258,10 @@ public class PreviewSceneWidget : Widget
 				bounds = bounds.AddPoint( bone.Transform.Position );
 
 		_center = bounds.Center;
-		_distance = MathX.SphereCameraDistance( bounds.Size.Length * 0.5f, FieldOfView ) * 1.2f;
+		var size = _renderView.Box.RectInner.Size;
+		_framedSize = size;
+		var aspect = size.y > 0 ? MathF.Max( 1f, size.x / size.y ) : 1f;
+		_distance = MathX.SphereCameraDistance( bounds.Size.Length * 0.5f, FieldOfView ) * aspect;
 		_origin = Vector3.Zero;
 
 		UpdateCamera();
@@ -307,18 +311,29 @@ public class PreviewSceneWidget : Widget
 		}
 	}
 
-	private void PreFrame()
+	public override void Tick()
 	{
-		if ( !Scene.IsValid() || Camera is null )
-			return;
+		base.Tick();
+		if ( !ActiveDocument || !IsVisible || !Scene.IsValid() || !Camera.IsValid() ) return;
 
-		Camera.CustomSize = _renderView.Size * _renderView.DpiScale;
+		var size = _renderView.Box.RectInner.Size;
+		if ( size.x <= 0 || size.y <= 0 ) return;
 
-		var hasMouse = ViewIsHovered && !CameraDragging;
-		_renderView.GizmoInstance.Input.IsHovered = hasMouse;
-		_renderView.UpdateGizmoInputs( hasMouse );
+		if ( _framedSize is { } framed && framed != size ) FrameCamera();
+		Camera.CustomSize = size;
+		_gizmoCamera.Position = Camera.WorldPosition;
+		_gizmoCamera.Rotation = Camera.WorldRotation;
+		_gizmoCamera.FieldOfView = Camera.FieldOfView;
+		_gizmoCamera.ZNear = Camera.ZNear;
+		_gizmoCamera.ZFar = Camera.ZFar;
+		_gizmoCamera.Size = size;
+		_gizmo.Input.Camera = _gizmoCamera;
+		_gizmo.Input.CursorPosition = _renderView.MousePosition;
+		_gizmo.Input.CursorRay = CursorRay;
+		_gizmo.Input.IsHovered = ViewIsHovered && !CameraDragging;
 
 		using ( Scene.Push() )
+		using ( _gizmo.Push() )
 		{
 			if ( _stepFrames > 0 )
 			{
@@ -339,8 +354,6 @@ public class PreviewSceneWidget : Widget
 			UpdateGrab();
 			UpdateCamera();
 			OnScenePreFrame();
-
-			Options?.Toolbar.UpdateButtons();
 
 			if ( ShowBones )
 				DrawBones();
@@ -368,7 +381,8 @@ public class PreviewSceneWidget : Widget
 	{
 		var ray = Gizmo.CurrentRay;
 		var picked = _hoveredBones.FirstOrDefault();
-		var hits = new List<(string Name, float Score)>();
+		var hits = _hits;
+		hits.Clear();
 
 		foreach ( var bone in GetPreviewBones() )
 		{
@@ -447,7 +461,7 @@ public class PreviewSceneWidget : Widget
 		var speed = _rootVelocity.Length;
 		var origin = Renderer.WorldPosition + Vector3.Up * 0.5f;
 
-		Scene.DebugOverlay.Line( Circle( origin, 6f ), Theme.Green, overlay: true );
+		Scene.DebugOverlay.Line( Circle( origin, 6f ), GraphColors.Green, overlay: true );
 
 		if ( speed < 5f )
 			return;
@@ -470,13 +484,13 @@ public class PreviewSceneWidget : Widget
 			P( length - 8f, -1.8f ),
 			P( 0f, -1.8f ),
 			P( 0f, 1.8f ),
-		}, Theme.Green, overlay: true );
+		}, GraphColors.Green, overlay: true );
 
 		var pixel = ToViewportPixels( P( length, 0f ) + Vector3.Up * 2f, out var isBehind );
 		if ( isBehind )
 			return;
 
-		Scene.DebugOverlay.ScreenText( pixel - new Vector2( 0f, 16f ), $"{speed:0} u/s", size: 13, color: Theme.Green );
+		Scene.DebugOverlay.ScreenText( pixel - new Vector2( 0f, 16f ), $"{speed:0} u/s", size: 13, color: GraphColors.Green );
 	}
 
 	/// <summary>
@@ -515,8 +529,8 @@ public class PreviewSceneWidget : Widget
 	{
 		Camera.FieldOfView = FieldOfView;
 
-		var cursorPos = Application.UnscaledCursorPosition;
-		var delta = cursorPos - _lastCursorPos;
+		var delta = _mouseDelta;
+		_mouseDelta = default;
 
 		if ( _orbit )
 		{
@@ -529,22 +543,13 @@ public class PreviewSceneWidget : Widget
 		}
 		else if ( _pan )
 		{
+			_framedSize = null;
 			_origin += Camera.WorldRotation.Right * delta.x * 0.2f;
 			_origin += Camera.WorldRotation.Down * delta.y * 0.2f;
 		}
 
-		if ( CameraDragging )
-		{
-			_dragDistance += delta.Length;
-			Application.UnscaledCursorPosition = _lastCursorPos;
-			_renderView.Cursor = CursorShape.Blank;
-		}
-		else
-		{
-			_lastCursorPos = cursorPos;
-			_renderView.Cursor = _mouseJoint.IsValid() ? CursorShape.ClosedHand
-				: IsHoveringDynamicBody() ? CursorShape.OpenHand : CursorShape.None;
-		}
+		_dragDistance += delta.Length;
+		_renderView.Style.Cursor = CameraDragging || _mouseJoint.IsValid() ? "grabbing" : IsHoveringDynamicBody() ? "grab" : "default";
 
 		Camera.WorldRotation = new Angles( _angles.y, -_angles.x, 0 );
 
@@ -555,31 +560,31 @@ public class PreviewSceneWidget : Widget
 		Camera.WorldPosition = center + _origin + Camera.WorldRotation.Backward * _distance;
 	}
 
-	private void ViewMousePress( MouseEvent e )
+	private void ViewMousePress( MousePanelEvent e )
 	{
-		if ( e.LeftMouseButton )
+		if ( e.Button == "mouseleft" )
 		{
 			// Grabbing a dynamic body takes priority over orbiting
 			if ( !TryStartGrab() )
 				_orbit = true;
 		}
-		else if ( e.RightMouseButton ) _zoom = true;
-		else if ( e.MiddleMouseButton ) _pan = true;
+		else if ( e.Button == "mouseright" ) _zoom = true;
+		else if ( e.Button == "mousemiddle" ) _pan = true;
 		else return;
 
 		_dragDistance = 0f;
-		_lastCursorPos = Application.UnscaledCursorPosition;
-		e.Accepted = true;
+		_renderView.SetMouseCapture( true );
+		e.StopPropagation();
 	}
 
-	private void ViewMouseReleased( MouseEvent e )
+	private void ViewMouseReleased( MousePanelEvent e )
 	{
-		if ( e.LeftMouseButton )
+		if ( e.Button == "mouseleft" )
 		{
 			EndGrab();
 			_orbit = false;
 		}
-		else if ( e.RightMouseButton )
+		else if ( e.Button == "mouseright" )
 		{
 			_zoom = false;
 
@@ -587,7 +592,11 @@ public class PreviewSceneWidget : Widget
 			if ( _dragDistance < 5f )
 				OnViewRightClick();
 		}
-		else if ( e.MiddleMouseButton ) _pan = false;
+		else if ( e.Button == "mousemiddle" ) _pan = false;
+
+		if ( !CameraDragging && !_mouseJoint.IsValid() )
+			_renderView.SetMouseCapture( false );
+		e.StopPropagation();
 	}
 
 	/// <summary>
@@ -596,7 +605,7 @@ public class PreviewSceneWidget : Widget
 	/// </summary>
 	protected virtual void OnViewRightClick()
 	{
-		var menu = new Menu( this );
+		var menu = new UI.Menu();
 
 		foreach ( var bone in _hoveredBones.Where( b => b != FocusBone ) )
 			menu.AddOption( $"Focus Camera on {bone}", "center_focus_strong", () => SetFocusBone( bone ) );
@@ -606,28 +615,38 @@ public class PreviewSceneWidget : Widget
 
 		menu.AddOption( "Frame Camera", "fit_screen", FrameCamera );
 
-		menu.OpenAtCursor();
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
 	}
 
 	/// <summary>
 	/// Point the camera at a bone, or at the whole model with null. Overridden where the choice
 	/// is remembered somewhere.
 	/// </summary>
-	public virtual void SetFocusBone( string bone ) => FocusBone = bone;
-
-	private void ViewMouseWheel( WheelEvent e )
+	public virtual void SetFocusBone( string bone )
 	{
-		Zoom( e.Delta * -0.1f );
-		e.Accept();
+		FocusBone = string.IsNullOrEmpty( bone ) ? null : bone;
+		Options?.RefreshFocusBone();
 	}
 
-	private void Zoom( float delta ) => _distance = (_distance + delta).Clamp( 10, 2000 );
+	private void CancelInput()
+	{
+		_orbit = _pan = _zoom = false;
+		_mouseDelta = default;
+		EndGrab();
+		_renderView.SetMouseCapture( false );
+	}
 
-	private Ray CursorRay => _renderView.CursorRay;
+	private void Zoom( float delta )
+	{
+		_framedSize = null;
+		_distance = (_distance + delta).Clamp( 10, 2000 );
+	}
+
+	private Ray CursorRay => _gizmoCamera.GetRay( _renderView.MousePosition, _renderView.Box.RectInner.Size );
 
 	private bool IsHoveringDynamicBody()
 	{
-		if ( !_renderView.IsUnderMouse )
+		if ( !_renderView.HasHovered )
 			return false;
 
 		var tr = Scene.Trace.Ray( CursorRay, 10000 ).Run();
@@ -697,11 +716,10 @@ public class PreviewSceneWidget : Widget
 		if ( graph is null || !Renderer.IsValid() )
 			return;
 
-		Renderer.BodyGroups = graph.PreviewBodyGroups;
-		Renderer.MaterialGroup = graph.PreviewMaterialGroup;
-
 		var hash = new HashCode();
 		hash.Add( Renderer );
+		hash.Add( graph.PreviewBodyGroups );
+		hash.Add( graph.PreviewMaterialGroup );
 
 		foreach ( var a in graph.PreviewAttachments )
 		{
@@ -715,6 +733,8 @@ public class PreviewSceneWidget : Widget
 			return;
 
 		_attireHash = attireHash;
+		Renderer.BodyGroups = graph.PreviewBodyGroups;
+		Renderer.MaterialGroup = graph.PreviewMaterialGroup;
 
 		using ( Scene.Push() )
 		{
@@ -739,13 +759,16 @@ public class PreviewSceneWidget : Widget
 
 	protected void DestroyScene()
 	{
+		EndGrab();
 		Scene?.Destroy();
 		Scene = null;
 	}
 
-	public override void OnDestroyed()
+	public override void OnDeleted()
 	{
-		base.OnDestroyed();
 		DestroyScene();
+		_gizmo.Dispose();
+		_gizmoCamera.Dispose();
+		base.OnDeleted();
 	}
 }

@@ -1,5 +1,4 @@
 using Editor.AnimGraph.Nodes;
-using Editor.NodeEditor;
 using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json;
@@ -41,11 +40,11 @@ public enum GraphKind
 /// </summary>
 public class PreviewAttachment
 {
-	private Model _model;
-	internal ResourceId ModelReference { get; set; }
-	private ulong _bodyGroups = ulong.MaxValue;
+	[Hide] private Model _model;
+	[Hide] internal ResourceId ModelReference { get; set; }
+	[Hide] private ulong _bodyGroups = ulong.MaxValue;
 
-	[KeyProperty]
+	[Hide, Browsable( false )]
 	public Model Model
 	{
 		get
@@ -66,7 +65,8 @@ public class PreviewAttachment
 		}
 	}
 
-	internal string ModelPath
+	[KeyProperty, Title( "Model" ), ResourceType( "vmdl" )]
+	public string ModelPath
 	{
 		get => _model?.Name ?? ModelReference.ResolvePath();
 		set
@@ -77,7 +77,7 @@ public class PreviewAttachment
 		}
 	}
 
-	[Model.BodyGroupMask, ShowIf( nameof( HasBodyGroups ), true )]
+	[Editor( "animgraph.bodygroups" ), ShowIf( nameof( HasBodyGroups ), true )]
 	public ulong BodyGroups
 	{
 		get => _bodyGroups == ulong.MaxValue ? Model?.Parts.DefaultMask ?? ulong.MaxValue : _bodyGroups;
@@ -87,9 +87,9 @@ public class PreviewAttachment
 	/// <summary>
 	/// Raw mask - <see cref="ulong.MaxValue"/> means "whatever the model defaults to", so it isn't saved.
 	/// </summary>
-	internal ulong RawBodyGroups => _bodyGroups;
+	[Hide] internal ulong RawBodyGroups => _bodyGroups;
 
-	[Model.MaterialGroup, ShowIf( nameof( HasMaterialGroups ), true )]
+	[Editor( "animgraph.materials" ), ShowIf( nameof( HasMaterialGroups ), true )]
 	public string MaterialGroup { get; set; }
 
 	/// <summary>
@@ -103,19 +103,18 @@ public class PreviewAttachment
 	};
 
 	[Hide, JsonIgnore]
-	public bool HasBodyGroups => Model?.Parts.All.Sum( x => x.Choices.Count ) > 1;
+	public bool HasBodyGroups => Model?.Parts.All.Any( x => x.Choices.Count > 1 ) == true;
 
 	[Hide, JsonIgnore]
 	public bool HasMaterialGroups => Model?.MaterialGroupCount > 0;
 }
 
 /// <summary>
-/// The AnimGraph data model. Implements IGraph for the node editor framework
-/// and handles JSON serialization to .ag files. Also used for nested graphs
+/// The AnimGraph data model and JSON serialization for .ag files. Also used for nested graphs
 /// owned by nodes (state pose graphs, transition condition graphs).
 /// </summary>
 [JsonConverter( typeof( DataConverter ) )]
-public class Data : IGraph
+public class Data
 {
 	private const string DefaultTargetModel = "models/citizen/citizen.vmdl";
 	private readonly VariationHierarchy _variations = CreateVariationHierarchy();
@@ -247,7 +246,14 @@ public class Data : IGraph
 	/// The target model this animation graph is built for, for the variation being edited.
 	/// This is what the graph's poses are shown on.
 	/// </summary>
-	[Property, Title( "Target Model" )]
+	[Property, Title( "Target Model" ), ResourceType( "vmdl" )]
+	public string TargetModelPath
+	{
+		get => SelectedVariation.TargetModelPath;
+		set => SelectedVariation.TargetModelPath = value;
+	}
+
+	[Hide, Browsable( false )]
 	public Model TargetModel
 	{
 		get => SelectedVariation.TargetModel;
@@ -269,7 +275,7 @@ public class Data : IGraph
 	/// Body groups shown on the preview model in the editor, for the variation being edited.
 	/// Defaults to the model's own body groups, same as a ModelRenderer would.
 	/// </summary>
-	[Property, Group( "Preview" ), Model.BodyGroupMask( ModelParameter = nameof( TargetModel ) ), ShowIf( nameof( HasBodyGroups ), true )]
+	[Property, Group( "Preview" ), Title( "Body Groups" ), Editor( "animgraph.bodygroups" ), ShowIf( nameof( HasBodyGroups ), true )]
 	public ulong PreviewBodyGroups
 	{
 		get => SelectedVariation.PreviewBodyGroups;
@@ -279,7 +285,7 @@ public class Data : IGraph
 	/// <summary>
 	/// Material group (skin) shown on the preview model in the editor, for the variation being edited.
 	/// </summary>
-	[Property, Group( "Preview" ), Model.MaterialGroup( ModelParameter = nameof( TargetModel ) ), ShowIf( nameof( HasMaterialGroups ), true )]
+	[Property, Group( "Preview" ), Title( "Material Group" ), Editor( "animgraph.materials" ), ShowIf( nameof( HasMaterialGroups ), true )]
 	public string PreviewMaterialGroup
 	{
 		get => SelectedVariation.PreviewMaterialGroup;
@@ -308,7 +314,7 @@ public class Data : IGraph
 	}
 
 	[Hide, JsonIgnore]
-	public bool HasBodyGroups => TargetModel?.Parts.All.Sum( x => x.Choices.Count ) > 1;
+	public bool HasBodyGroups => TargetModel?.Parts.All.Any( x => x.Choices.Count > 1 ) == true;
 
 	[Hide, JsonIgnore]
 	public bool HasMaterialGroups => TargetModel?.MaterialGroupCount > 0;
@@ -464,7 +470,7 @@ public class Data : IGraph
 	private readonly Dictionary<string, Node> _nodes = new();
 
 	[Hide, Browsable( false )]
-	public IEnumerable<INode> Nodes => _nodes.Values;
+	public IEnumerable<Node> Nodes => _nodes.Values;
 
 	/// <summary>
 	/// The graph that owns the model and parameters - this graph, or the root
@@ -530,18 +536,18 @@ public class Data : IGraph
 	public static Data CreateSubGraph( GraphKind kind )
 		=> new() { IsSubGraph = true, Kind = kind };
 
-	public void AddNode( INode node )
+	public void AddNode( Node node )
 	{
-		if ( node is not Node agNode )
+		if ( node is null )
 			return;
 
-		agNode.Graph = this;
-		_nodes[agNode.Identifier] = agNode;
+		node.Graph = this;
+		_nodes[node.Identifier] = node;
 	}
 
-	public void RemoveNode( INode node )
+	public void RemoveNode( Node node )
 	{
-		if ( node is not Node agNode )
+		if ( node is null )
 			return;
 
 		// Disconnect all inputs pointing to this node
@@ -554,7 +560,7 @@ public class Data : IGraph
 			}
 		}
 
-		_nodes.Remove( agNode.Identifier );
+		_nodes.Remove( node.Identifier );
 	}
 
 	internal void DetachNode( Node node ) => _nodes.Remove( node.Identifier );
@@ -564,7 +570,7 @@ public class Data : IGraph
 		return _nodes.TryGetValue( identifier, out var node ) ? node : null;
 	}
 
-	public IEnumerable<INodeType> GetRelevantNodes( IGraph graph, IEnumerable<IPlugOut> fromOutputs = null )
+	public IEnumerable<NodeType> GetRelevantNodes()
 	{
 		return EditorTypeLibrary.GetTypes<Node>()
 			.Where( x => !x.IsAbstract && !x.HasAttribute<HideAttribute>() )
@@ -809,9 +815,9 @@ public class Data : IGraph
 	}
 
 	/// <summary>
-	/// Copies a subset of nodes - the GraphView clipboard format.
+	/// Copies a subset of nodes to the clipboard format.
 	/// </summary>
-	public string SerializeNodes( IEnumerable<INode> nodes )
+	public string SerializeNodes( IEnumerable<Node> nodes )
 	{
 		var doc = new JsonObject
 		{
@@ -826,7 +832,7 @@ public class Data : IGraph
 	/// Pastes nodes copied with <see cref="SerializeNodes"/>, giving them fresh
 	/// identifiers and rewiring connections within the pasted set.
 	/// </summary>
-	public IEnumerable<INode> DeserializeNodes( string json )
+	public IEnumerable<Node> DeserializeNodes( string json )
 	{
 		using var doc = JsonDocument.Parse( json, new() { CommentHandling = JsonCommentHandling.Skip } );
 
@@ -895,11 +901,11 @@ public class Data : IGraph
 		return identifiers;
 	}
 
-	private JsonArray WriteNodes( IEnumerable<INode> nodes )
+	private JsonArray WriteNodes( IEnumerable<Node> nodes )
 	{
 		var array = new JsonArray();
 
-		foreach ( var node in nodes.OfType<Node>() )
+		foreach ( var node in nodes )
 		{
 			array.Add( JsonSerializer.SerializeToNode( node, typeof( Node ), _options ) );
 		}
@@ -928,9 +934,8 @@ public class Data : IGraph
 
 			foreach ( var input in node.Inputs )
 			{
-				if ( input is AnimPlugIn animInput
-					&& animInput.Info.GetInput( node ) is { IsValid: true } connection )
-					connections.Add( (animInput, connection) );
+				if ( input.Info.GetInput( node ) is { IsValid: true } connection )
+					connections.Add( (input, connection) );
 			}
 		}
 
@@ -943,7 +948,7 @@ public class Data : IGraph
 			var output = source?.Outputs.FirstOrDefault( o => o.Identifier == connection.Output );
 
 			// Pasting a consumer mustn't take a pose or layer away from the original node.
-			if ( freshIdentifiers && !copied && output is AnimPlugOut { AllowMultipleConnections: false } )
+			if ( freshIdentifiers && !copied && output is { AllowMultipleConnections: false } )
 				output = null;
 
 			plug.SetConnection( output, replaceExisting: false );
@@ -963,7 +968,7 @@ public class Data : IGraph
 	/// Ensures every parameter node references a defined parameter, so pasted
 	/// graphs self-heal into the parameter list.
 	/// </summary>
-	internal void RegisterParametersFromNodes( IEnumerable<INode> nodes )
+	internal void RegisterParametersFromNodes( IEnumerable<Node> nodes )
 	{
 		var parameters = Root.Parameters;
 

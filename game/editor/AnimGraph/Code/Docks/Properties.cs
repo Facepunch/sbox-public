@@ -1,26 +1,30 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 /// <summary>
 /// Properties panel that shows editable properties for the selected node,
 /// or the graph settings when nothing is selected.
 /// </summary>
-public class Properties : Widget
+public class Properties : Panel
 {
 	private const string DocumentationExpandedCookie = "AnimGraph.DocumentationExpanded";
 	private const string DebugExpandedCookie = "AnimGraph.DebugExpanded";
 
 	private readonly Window _window;
-	private readonly Layout _editor;
+	private readonly UI.Toolbar _header;
+	private readonly UI.IconPanel _icon;
+	private readonly UI.Label _heading;
+	private readonly UI.Button _rename, _open;
+	private readonly Panel _sheet;
+	private PropertiesPreview _miniPreview;
+	private Panel _debugBody;
 	private object _target;
-	private ScrollArea _scroller;
-	private Widget _sheetCanvas;
-	private readonly Widget _sheetPanel;
-	private readonly PropertiesPreview _miniPreview;
-	private Widget _debugBody;
+	private string _detail;
 
-	internal Node LiveDebugNode => _debugBody?.Visible == true ? _target as Node : null;
-
-	private const float PreviewHeight = 250;
+	internal Node LiveDebugNode => _debugBody?.IsVisible == true ? _target as Node : null;
 
 	private string _currentAnim;
 	private Nodes.AnimationPoseNode _poseNode;
@@ -36,62 +40,53 @@ public class Properties : Widget
 			if ( value == _target )
 				return;
 
-			_header.CancelRename();
 			_target = value;
 			Rebuild();
 			TargetChanged?.Invoke();
 		}
 	}
 
-	private PropertiesHeader _header;
-
-	public Properties( Window window ) : base( window )
+	public Properties( Window window )
 	{
 		_window = window;
-
-		Name = "Properties";
-		WindowTitle = "Properties";
-		SetWindowIcon( "edit" );
-		MinimumWidth = 200;
-
-		Layout = Layout.Column();
-		Layout.Margin = 0;
-
-		_header = Layout.Add( new PropertiesHeader() );
-
-		// Fixed-height clip preview between the header and the properties,
-		// which scroll in the remaining dock space.
-		_miniPreview = new PropertiesPreview( this, window.Graph );
-		_miniPreview.FixedHeight = PreviewHeight;
-
-		// Start with preview hidden
-		_miniPreview.Visible = false;
-
-		_sheetPanel = new Widget( this ) { Layout = Layout.Column() };
-		_sheetPanel.Layout.Margin = 0;
-		_sheetPanel.OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.WidgetBackground );
-			Paint.DrawRect( _sheetPanel.LocalRect, Theme.ControlRadius );
-			return true;
-		};
-
-		_scroller = _sheetPanel.Layout.Add( CreateScroller( _sheetPanel ), 1 );
-
-		_editor = Layout.AddColumn( 1 );
-		_editor.Add( _miniPreview );
-		_editor.Add( _sheetPanel, 1 );
+		Style.FlexDirection = FlexDirection.Column;
+		Style.MinHeight = 0;
+		_header = AddChild<UI.Toolbar>();
+		_icon = _header.Add.Icon( "settings" );
+		_heading = _header.Add.Label( "Graph Settings" );
+		_heading.AddEventListener( "ondoubleclick", () => StartRename() );
+		_header.AddSpacer();
+		_rename = _header.AddButton( "", "edit", () => StartRename() );
+		_rename.Tooltip = "Rename node (F2)";
+		_open = _header.AddButton( "", "open_in_full", () => _window.GetNavigationAction( Target )?.Action() );
+		_sheet = Add.Panel();
+		_sheet.Style.FlexDirection = FlexDirection.Column;
+		_sheet.Style.FlexGrow = 1;
+		_sheet.Style.MinHeight = 0;
+		_sheet.Style.Padding = 6;
+		_sheet.Style.RowGap = 4;
+		_sheet.Style.Overflow = OverflowMode.Scroll;
 	}
 
 	private void Rebuild()
 	{
-		bool wantsPreview = _target is AnimationClipInfo or Nodes.AnimationClipNode or Nodes.AnimationPoseNode;
-
 		UpdateHeader();
-
-		if ( _miniPreview is not null )
-			_miniPreview.Visible = wantsPreview;
+		if ( _target is AnimationClipInfo or AnimationClipNode or AnimationPoseNode )
+		{
+			if ( _miniPreview == null )
+			{
+				_miniPreview = AddChild( new PropertiesPreview( _window.Graph ) );
+				_miniPreview.Style.Height = 250;
+				_miniPreview.Style.FlexGrow = 0;
+				_miniPreview.Style.FlexShrink = 0;
+				SetChildIndex( _miniPreview, 1 );
+			}
+			_miniPreview.Style.Display = DisplayMode.Flex;
+		}
+		else if ( _miniPreview != null )
+		{
+			_miniPreview.Style.Display = DisplayMode.None;
+		}
 
 		SyncPreview();
 		RebuildSheet();
@@ -119,7 +114,7 @@ public class Properties : Widget
 		_currentAnim = name;
 		_poseNode = null;
 
-		_miniPreview.SetAnimation( name );
+		_miniPreview?.SetAnimation( name );
 	}
 
 	/// <summary>
@@ -129,7 +124,7 @@ public class Properties : Widget
 	{
 		PlayAnimation( pose.AnimationName );
 		_poseNode = pose;
-		_miniPreview.Pose = pose;
+		if ( _miniPreview != null ) _miniPreview.Pose = pose;
 	}
 
 	/// <summary>
@@ -138,6 +133,7 @@ public class Properties : Widget
 	/// </summary>
 	private void SyncPreview()
 	{
+		if ( _miniPreview == null ) return;
 		_miniPreview.Graph = _window.Graph;
 		_miniPreview.PlaybackRate = _target is Nodes.AnimationClipNode animationClip ? animationClip.SpeedMultiplier : 1f;
 
@@ -163,131 +159,75 @@ public class Properties : Widget
 		UpdateHeader();
 	}
 
-	private static ScrollArea CreateScroller( Widget parent )
-	{
-		var scroller = new ScrollArea( parent );
-		scroller.VerticalScrollbarMode = ScrollbarMode.Auto;
-		scroller.HorizontalScrollbarMode = ScrollbarMode.Auto;
-		scroller.TranslucentBackground = true;
-		scroller.NoSystemBackground = true;
-		// Scope to the scroll area itself, otherwise the rules cascade into every
-		// descendant - including the QToolTip popups shown for the rows inside it.
-		scroller.Name = "AnimGraphPropertiesScroll";
-		scroller.SetStyles( "#AnimGraphPropertiesScroll { border: none; background: transparent; }" );
-		scroller.Canvas = CreateSheetCanvas( scroller );
-		return scroller;
-	}
-
-	private static Widget CreateSheetCanvas( Widget parent )
-	{
-		return new Widget( parent )
-		{
-			Layout = Layout.Column(),
-			HorizontalSizeMode = SizeMode.Flexible,
-			VerticalSizeMode = SizeMode.CanGrow,
-			TranslucentBackground = true,
-			NoSystemBackground = true,
-		};
-	}
-
 	private void RebuildSheet()
 	{
-		if ( _scroller is null || _target is null )
-			return;
-
-		var previousCanvas = _sheetCanvas;
-		var previousDebugBody = _debugBody;
+		_sheet.DeleteChildren( true );
 		_debugBody = null;
-		var nextCanvas = CreateSheetCanvas( _scroller.Canvas );
-		nextCanvas.Visible = false;
-		var content = CreateSheetCanvas( nextCanvas );
-		content.Layout.Margin = 4;
-		nextCanvas.Layout.Add( content );
-		_sheetCanvas = content;
+		if ( _target == null ) return;
 
-		try
+		var so = _target.GetSerialized();
+		var editing = false;
+		void Commit( SerializedProperty property ) => _window.CommitChange(
+			property == null ? "Edit Properties" : $"Edit {property.Name}", _window.GetPropertyChangeScope( property ) );
+
+		so.OnPropertyStartEdit += _ => editing = true;
+		so.OnPropertyChanged += property =>
 		{
-			var so = _target.GetSerialized();
-			so.OnPropertyChanged += property =>
+			PropertyUpdated?.Invoke( property );
+			UpdateHeader();
+			SyncPreview();
+			if ( !editing ) Commit( property );
+		};
+		so.OnPropertyFinishEdit += property =>
+		{
+			editing = false;
+			Commit( property );
+		};
+
+		var variation = _target as VariationDataNode;
+		if ( variation != null )
+		{
+			var id = _window.SelectedVariationID;
+			var inherited = id != Variation.DefaultVariationID && !variation.HasVariationOverride( id );
+			if ( id != Variation.DefaultVariationID )
 			{
-				PropertyUpdated?.Invoke( property );
-				UpdateHeader();
-				SyncPreview();
-			};
-			so.OnPropertyFinishEdit += p => _window.CommitChange(
-				p is null ? "Edit Properties" : $"Edit {p.Name}", _window.GetPropertyChangeScope( p ) );
-
-			var hideAnimName = _target is AnimationClipInfo;
-
-			// Variation data is edited in the inspector, above the properties every variation shares
-			var variationNode = _target as VariationDataNode;
-			var variationID = _window.SelectedVariationID;
-			var inherited = variationNode is not null
-				&& variationID != Variation.DefaultVariationID
-				&& !variationNode.HasVariationOverride( variationID );
-
-			if ( variationNode is not null )
-			{
-				if ( variationID != Variation.DefaultVariationID )
-					AddVariationBanner( variationNode, variationID, inherited );
-
-				AddVariationData( so, inherited );
+				var source = _window.GetVariationDataSource( variation, id );
+				var banner = _sheet.AddChild<UI.Toolbar>();
+				banner.Add.Label( inherited ? $"Inherits from {source}" : $"Overrides for {id}" );
+				banner.AddSpacer();
+				banner.AddButton( inherited ? "Override" : "Revert", inherited ? "edit_note" : "undo",
+					() => _window.SetVariationOverride( variation, id, inherited ) );
 			}
 
-			var sheet = new ControlSheet();
-			sheet.AddObject( so, p => FilterProperty( p, hideAnimName )
-				&& !(variationNode is not null && p.Name == VariationDataNode.SelectedDataProperty) );
-
-			if ( _target is Nodes.StateMachineNode.Conduit conduit )
-				AddConduitRow( conduit );
-
-			_sheetCanvas.Layout.Add( sheet );
-
-			if ( _target is Nodes.StateMachineNode.State selectedState && _window.SelectedStateMachine is { } machine )
-				AddTransitionPriority( machine, selectedState );
-
-			switch ( _target )
+			if ( so.TryGetProperty( VariationDataNode.SelectedDataProperty, out var data ) )
 			{
-				case Nodes.StateMachineNode.State { Type: not Nodes.StateMachineNode.StateType.Off } state:
-					AddConvertButton( state );
-					break;
+				var sheet = _sheet.AddChild( new UI.ControlSheet { Target = new List<SerializedProperty> { data } } );
+				if ( inherited )
+				{
+					sheet.Style.Opacity = 0.6f;
+					sheet.Style.PointerEvents = PointerEvents.None;
+				}
 			}
-
-			nextCanvas.Layout.AddStretchCell();
-
-			_sheetCanvas = nextCanvas;
-
-			if ( _target is Node debugNode )
-				AddDebugSection( debugNode );
-
-			AddDocumentation( _target );
 		}
-		catch
+
+		if ( _target is StateMachineNode.Conduit conduit ) AddConduitRow( conduit );
+
+		var properties = so.Where( p => FilterProperty( p, _target is AnimationClipInfo )
+			&& (variation == null || p.Name != VariationDataNode.SelectedDataProperty) ).Select( ListEditor.Prepare ).ToList();
+		if ( properties.Count > 0 ) _sheet.AddChild( new UI.ControlSheet { Target = properties } );
+
+		if ( _target is StateMachineNode.State state && _window.SelectedStateMachine is { } machine )
 		{
-			_sheetCanvas = previousCanvas;
-			_debugBody = previousDebugBody;
-			nextCanvas.Destroy();
-			throw;
+			AddTransitionPriority( machine, state );
+			AddConvertButton( state );
 		}
 
-		_scroller.UpdatesEnabled = false;
-		try
+		if ( _target is Node { HasDebugContent: true } node )
 		{
-			// Replacing the scroll area's canvas immediately deletes the widget handling the click.
-			// Swap its contents instead so Qt can finish dispatching the event.
-			if ( previousCanvas is not null )
-			{
-				previousCanvas.Visible = false;
-				previousCanvas.Destroy();
-			}
-			_scroller.Canvas.Layout.Add( nextCanvas );
-			nextCanvas.Visible = true;
+			_debugBody = Section( "Debug", "bug_report", DebugExpandedCookie );
+			node.BuildDebugPanel( _debugBody );
 		}
-		finally
-		{
-			_scroller.UpdatesEnabled = true;
-			_scroller.Update();
-		}
+		AddDocumentation( _target );
 	}
 
 	private void AddDocumentation( object target )
@@ -308,184 +248,73 @@ public class Properties : Widget
 		if ( string.IsNullOrWhiteSpace( description ) )
 			return;
 
-		AddCollapsibleSection( "Documentation", "help", Theme.Blue, DocumentationExpandedCookie, body =>
-		{
-			var label = new Label( description, body )
-			{
-				WordWrap = true,
-				MinimumHeight = 1,
-				VerticalSizeMode = SizeMode.CanGrow,
-				Color = Theme.Text.WithAlpha( 0.75f )
-			};
-
-			body.Layout.Add( label );
-		} );
+		var body = Section( "Documentation", "help", DocumentationExpandedCookie );
+		var label = body.AddChild( View.DocumentationLabel( description ) );
+		label.Style.WhiteSpace = WhiteSpace.Normal;
+		label.Style.Opacity = 0.8f;
 	}
 
-	private void AddDebugSection( Node node )
+	private Panel Section( string title, string icon, string cookie = null )
 	{
-		if ( !node.HasDebugContent )
-			return;
-
-		AddCollapsibleSection( "Debug", "bug_report", Theme.Green, DebugExpandedCookie, body =>
+		var bar = _sheet.AddChild<UI.Toolbar>();
+		var body = _sheet.Add.Panel();
+		body.Style.FlexDirection = FlexDirection.Column;
+		body.Style.FlexShrink = 0;
+		body.Style.RowGap = 2;
+		if ( cookie == null )
 		{
-			_debugBody = body;
-			body.Layout.Spacing = 2;
-			node.BuildDebugWidgets( body );
-		} );
-	}
+			bar.Add.Icon( icon );
+			bar.Add.Label( title );
+			return body;
+		}
 
-	/// <summary>
-	/// Adds a collapsible section (header + body) to the sheet, persisting its expanded
-	/// state under <paramref name="cookie"/>. Body content is supplied by <paramref name="buildBody"/>.
-	/// </summary>
-	private void AddCollapsibleSection( string title, string icon, Color color, string cookie, Action<Widget> buildBody )
-	{
-		var group = new Widget( _sheetCanvas ) { Layout = Layout.Column() };
 		var expanded = ProjectCookie.Get( cookie, false );
-		var header = group.Layout.Add( new SectionHeader
+		body.Style.Display = expanded ? DisplayMode.Flex : DisplayMode.None;
+		bar.AddToggle( title, icon, expanded, value =>
 		{
-			Title = title,
-			Icon = icon,
-			Color = color,
-			IsExpanded = expanded
-		} );
-		var body = group.Layout.Add( new Widget( group ) { Layout = Layout.Column(), Visible = expanded } );
-		body.Layout.Margin = new Sandbox.UI.Margin( 12, 4, 12, 8 );
-
-		header.ExpandedChanged = value =>
-		{
-			using var updates = SuspendUpdates.For( _sheetCanvas );
-
-			if ( value )
-				body.Show();
-			else
-				body.Hide();
-
-			group.UpdateGeometry();
-			_sheetCanvas.UpdateGeometry();
+			body.Style.Display = value ? DisplayMode.Flex : DisplayMode.None;
 			ProjectCookie.Set( cookie, value );
-		};
-		header.BuildUI();
-
-		buildBody( body );
-		_sheetCanvas.Layout.Add( group );
+		} );
+		return body;
 	}
 
-	private sealed class SectionHeader : InspectorHeader
+	private void AddConduitRow( StateMachineNode.Conduit conduit )
 	{
-		public Action<bool> ExpandedChanged { get; set; }
-
-		protected override void BuildRightIcons( Layout layout ) { }
-
-		protected override void OnExpandChanged()
-		{
-			ExpandedChanged?.Invoke( IsExpanded );
-		}
+		var list = Section( "Transition Rules", "route" );
+		var index = 0;
+		foreach ( var transition in conduit.Transitions )
+			AddRoute( list, new StateMachineNode.TransitionRoute( transition, conduit.To, false ), index++ );
+		if ( index == 0 )
+			list.Add.Label( $"No rules for {conduit.From} → {conduit.To}" ).Style.FontColor = GraphColors.Red;
 	}
 
-	private void AddConduitRow( Nodes.StateMachineNode.Conduit conduit )
-	{
-		var transitions = conduit.Transitions.ToArray();
-		var count = transitions.Length;
-		var card = new Widget( _sheetCanvas ) { Layout = Layout.Column() };
-		card.Layout.Margin = 12;
-		card.Layout.Spacing = 6;
-		card.OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( card.LocalRect, Theme.ControlRadius );
-			return true;
-		};
-
-		var heading = card.Layout.AddRow();
-		heading.Spacing = 8;
-		heading.Add( new Label.Header( "Transition Rules", card ), 1 );
-
-		var status = heading.Add( new Label( count == 1 ? "1 rule" : $"{count} rules", card ) );
-		status.Alignment = TextFlag.RightCenter;
-		status.Color = count > 0 ? Theme.TextControl : Theme.Red;
-
-		var description = count > 0
-			? $"Rules for {conduit.From} → {conduit.To}. Select a rule to edit its condition and blend settings."
-			: $"No rules are defined, so {conduit.From} cannot transition to {conduit.To}.";
-		var details = card.Layout.Add( new Label.Body( description, card ) );
-		details.Color = count > 0 ? Theme.TextControl : Theme.Red;
-		details.WordWrap = true;
-
-		for ( var i = 0; i < transitions.Length; ++i )
-		{
-			card.Layout.Add( new TransitionRow( card, null,
-				new Nodes.StateMachineNode.TransitionRoute( transitions[i], conduit.To, false ),
-				i, _window.SelectTransition ) );
-		}
-
-		_sheetCanvas.Layout.Add( card );
-	}
-
-	private void AddTransitionPriority( Nodes.StateMachineNode machine, Nodes.StateMachineNode.State state )
+	private void AddTransitionPriority( StateMachineNode machine, StateMachineNode.State state )
 	{
 		var routes = machine.GetOrderedTransitions( state );
-		var card = new Widget( _sheetCanvas ) { Layout = Layout.Column() };
-		card.Layout.Margin = 8;
-		card.Layout.Spacing = 4;
-		card.OnPaintOverride = () =>
+		var list = Section( "Transition Priority", "low_priority" );
+		if ( routes.Count == 0 ) list.Add.Label( "No outgoing transitions" ).Style.Opacity = 0.6f;
+		for ( var i = 0; i < routes.Count; ++i )
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( card.LocalRect, Theme.ControlRadius );
-			return true;
-		};
-
-		var heading = card.Layout.AddRow();
-		heading.Margin = new Sandbox.UI.Margin( 2, 0 );
-		var title = heading.Add( new Label.Header( "Transition Priority", card ), 1 );
-		title.Color = Theme.Text.WithAlpha( 0.88f );
-
-		var count = heading.Add( new Label.Small( routes.Count == 1 ? "1 transition" : $"{routes.Count} transitions", card ) );
-		count.Alignment = TextFlag.RightCenter;
-		count.Color = Theme.TextControl;
-
-		var description = card.Layout.Add( new Label.Small(
-			routes.Count == 0 ? "This state has no outgoing transitions." : "The first transition with a true condition wins.",
-			card ) );
-		description.Indent = 2;
-		description.Color = Theme.TextControl;
-
-		var list = card.Layout.Add( new Widget( card ) { Layout = Layout.Column() } );
-		list.Layout.Margin = new Sandbox.UI.Margin( 0, 2, 0, 0 );
-		list.Layout.Spacing = 4;
-
-		var rows = new List<TransitionRow>();
-
-		void RefreshRows()
-		{
-			var ordered = machine.GetOrderedTransitions( state );
-			for ( var i = 0; i < rows.Count; i++ )
-				rows[i].Bind( ordered[i], i );
+			var route = routes[i];
+			AddRoute( list, route, i, index =>
+			{
+				if ( MoveTransition( machine, state, route.Transition, index ) ) RebuildSheet();
+			} );
 		}
+	}
 
-		for ( var i = 0; i < routes.Count; i++ )
-		{
-			var index = i;
-			var row = new TransitionRow(
-				list,
-				state,
-				routes[index],
-				index,
-				_window.SelectTransition,
-				( transition, newIndex ) =>
-				{
-					if ( MoveTransition( machine, state, transition, newIndex ) )
-						RefreshRows();
-				} );
-
-			rows.Add( row );
-			list.Layout.Add( row );
-		}
-
-		_sheetCanvas.Layout.Add( card );
+	private void AddRoute( Panel list, StateMachineNode.TransitionRoute route, int index, Action<int> reorder = null )
+	{
+		var row = list.Add.Panel();
+		row.Style.AlignItems = Align.Center;
+		if ( reorder != null ) row.AddChild( new ReorderHandle( reorder ) );
+		var name = route.Transition.TransitionName;
+		var text = $"{index + 1}. {(string.IsNullOrWhiteSpace( name ) ? "Transition" : name)} → {route.TargetState}";
+		var action = row.AddChild( new UI.Button( text, route.IsGlobal ? "public" : "route", () => _window.SelectTransition( route.Transition ) ) );
+		action.Style.FlexGrow = 1;
+		action.Style.MinWidth = 0;
+		action.Help = ConditionSummary( route.Transition );
+		action.Tooltip = $"{text}\n{action.Help}";
 	}
 
 	private bool MoveTransition( Nodes.StateMachineNode machine, Nodes.StateMachineNode.State state, Nodes.TransitionNode transition, int newIndex )
@@ -571,151 +400,6 @@ public class Properties : Widget
 		_ => "≥",
 	};
 
-	private sealed record TransitionPriorityDrag( Nodes.StateMachineNode.State State, Nodes.TransitionNode Transition, int Index );
-
-	private sealed class TransitionRow : Widget
-	{
-		private readonly Nodes.StateMachineNode.State _state;
-		private Nodes.StateMachineNode.TransitionRoute _route;
-		private int _index;
-		private string _conditionSummary;
-		private readonly Action<Nodes.TransitionNode, int> _moved;
-		private bool _dropAbove;
-		private bool _dropBelow;
-
-		public TransitionRow(
-			Widget parent,
-			Nodes.StateMachineNode.State state,
-			Nodes.StateMachineNode.TransitionRoute route,
-			int index,
-			Action<Nodes.TransitionNode> selected,
-			Action<Nodes.TransitionNode, int> moved = null ) : base( parent )
-		{
-			_state = state;
-			_moved = moved;
-
-			FixedHeight = 46;
-			AcceptDrops = moved is not null;
-			IsDraggable = moved is not null;
-			Cursor = IsDraggable ? CursorShape.OpenHand : CursorShape.Finger;
-			MouseClick = () => selected( _route.Transition );
-
-			Bind( route, index );
-		}
-
-		public void Bind( Nodes.StateMachineNode.TransitionRoute route, int index )
-		{
-			_route = route;
-			_index = index;
-			_conditionSummary = ConditionSummary( route.Transition );
-			ToolTip = $"Click to edit this transition.{(IsDraggable ? " Drag to change priority." : "")}\nCondition: {_conditionSummary}";
-			Update();
-		}
-
-		protected override void OnPaint()
-		{
-			Paint.SetBrush( Paint.HasMouseOver ? Theme.WidgetBackground.Lighten( 0.15f ) : Theme.WidgetBackground );
-			Paint.ClearPen();
-			Paint.DrawRect( LocalRect, Theme.ControlRadius );
-
-			var content = LocalRect.Shrink( 8, 0 );
-			var handle = new Rect( content.Left, content.Top, 18, content.Height );
-			Paint.SetPen( Theme.TextControl );
-			Paint.DrawIcon( handle, IsDraggable ? "drag_indicator" : "route", 15, TextFlag.Center );
-
-			var priority = new Rect( handle.Right + 5, content.Center.y - 10, 20, 20 );
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.14f ) );
-			Paint.ClearPen();
-			Paint.DrawRect( priority, 10 );
-			Paint.SetPen( Theme.Text.WithAlpha( 0.88f ) );
-			Paint.SetDefaultFont( 7, 600 );
-			Paint.DrawText( priority, (_index + 1).ToString(), TextFlag.Center );
-
-			var right = content.Right;
-			if ( _route.IsGlobal )
-			{
-				var badge = new Rect( right - 46, content.Top + 3, 46, 18 );
-				Paint.SetBrush( Theme.Blue.WithAlpha( 0.14f ) );
-				Paint.ClearPen();
-				Paint.DrawRect( badge, 9 );
-				Paint.SetPen( Theme.Blue.Lighten( 0.35f ).WithAlpha( 0.9f ) );
-				Paint.DrawText( badge, "global", TextFlag.Center );
-				right = badge.Left - 6;
-			}
-
-			var targetText = $"→ {_route.TargetState}";
-			Paint.SetDefaultFont( 7, 500 );
-			var targetWidth = Math.Clamp( Paint.MeasureText( targetText ).x + 4, 48, 120 );
-			var target = new Rect( right - targetWidth, content.Top, targetWidth, 24 );
-			Paint.SetPen( Theme.TextControl );
-			Paint.DrawText( target, targetText, TextFlag.RightCenter );
-
-			var name = string.IsNullOrWhiteSpace( _route.Transition.TransitionName ) ? "Transition" : _route.Transition.TransitionName;
-			var nameRect = new Rect( priority.Right + 7, content.Top, Math.Max( target.Left - priority.Right - 13, 0 ), 24 );
-			Paint.SetPen( Theme.Text.WithAlpha( 0.88f ) );
-			Paint.SetDefaultFont( 8, 500 );
-			Paint.DrawText( nameRect, name, TextFlag.LeftCenter );
-
-			var summary = new Rect( priority.Right + 7, content.Top + 22, Math.Max( content.Right - priority.Right - 7, 0 ), 20 );
-			Paint.SetPen( Theme.TextControl.WithAlpha( 0.8f ) );
-			Paint.SetDefaultFont( 7, 400 );
-			Paint.DrawText( summary, _conditionSummary, TextFlag.LeftCenter | TextFlag.SingleLine );
-
-			if ( _dropAbove || _dropBelow )
-			{
-				Paint.SetPen( Theme.TextHighlight, 2 );
-				var y = _dropAbove ? LocalRect.Top : LocalRect.Bottom;
-				Paint.DrawLine( new Vector2( LocalRect.Left, y ), new Vector2( LocalRect.Right, y ) );
-			}
-		}
-
-		public override void OnDragHover( DragEvent e )
-		{
-			if ( e.Data.Object is not TransitionPriorityDrag drag
-				|| !ReferenceEquals( drag.State, _state )
-				|| ReferenceEquals( drag.Transition, _route.Transition ) )
-			{
-				e.Action = DropAction.Ignore;
-				SetDropIndicator( false, false );
-				return;
-			}
-
-			e.Action = DropAction.Move;
-			SetDropIndicator( drag.Index > _index, drag.Index < _index );
-		}
-
-		public override void OnDragLeave()
-		{
-			SetDropIndicator( false, false );
-		}
-
-		public override void OnDragDrop( DragEvent e )
-		{
-			SetDropIndicator( false, false );
-
-			if ( e.Data.Object is TransitionPriorityDrag drag && ReferenceEquals( drag.State, _state ) )
-				_moved( drag.Transition, _index );
-		}
-
-		protected override void OnDragStart()
-		{
-			var drag = new Drag( this );
-			drag.Data.Text = _route.Transition.TransitionName;
-			drag.Data.Object = new TransitionPriorityDrag( _state, _route.Transition, _index );
-			drag.Execute();
-		}
-
-		private void SetDropIndicator( bool above, bool below )
-		{
-			if ( _dropAbove == above && _dropBelow == below )
-				return;
-
-			_dropAbove = above;
-			_dropBelow = below;
-			Update();
-		}
-	}
-
 	private void AddConvertButton( Nodes.StateMachineNode.State state )
 	{
 		if ( _window.StateMachineCanvas is not { } canvas )
@@ -740,81 +424,7 @@ public class Properties : Widget
 		}
 	}
 
-	/// <summary>
-	/// Explains where the data of a variation data node comes from, and lets you override or
-	/// revert it without leaving the inspector.
-	/// </summary>
-	private void AddVariationBanner( VariationDataNode node, string variationID, bool inherited )
-	{
-		var source = _window.GetVariationDataSource( node, variationID );
-		var tint = inherited ? Theme.TextControl.WithAlpha( 0.6f ) : Theme.Green;
-
-		var banner = new Widget( _sheetCanvas ) { Layout = Layout.Row() };
-		banner.FixedHeight = Theme.RowHeight;
-		banner.Layout.Margin = new Sandbox.UI.Margin( 26, 0, 6, 0 );
-		banner.Layout.Spacing = 4;
-		banner.OnPaintOverride = () =>
-		{
-			Paint.Antialiasing = true;
-			Paint.ClearPen();
-			Paint.SetBrush( tint.WithAlpha( 0.07f ) );
-			Paint.DrawRect( banner.LocalRect, Theme.ControlRadius );
-
-			Paint.ClearBrush();
-			Paint.SetPen( tint );
-			Paint.DrawIcon( new Rect( 8, 0, 14, banner.LocalRect.Height ), inherited ? "link" : "edit_note", 13, TextFlag.Center );
-
-			return true;
-		};
-
-		var label = banner.Layout.Add( new Label( inherited
-			? $"Inherits from '{source}'"
-			: $"Overrides for '{variationID}'" ), 1 );
-		label.Color = tint;
-		label.Alignment = TextFlag.LeftCenter;
-
-		var button = banner.Layout.Add( new IconButton( inherited ? "edit_note" : "undo" ) );
-		button.IconSize = 14;
-		button.FixedSize = Theme.RowHeight - 2;
-		button.Background = Color.Transparent;
-		button.Foreground = inherited ? Theme.Green : Theme.TextControl.WithAlpha( 0.6f );
-		button.ToolTip = inherited
-			? $"Give '{variationID}' its own copy of this data so it can be edited"
-			: $"Remove this override so '{variationID}' inherits its data again";
-		button.OnClick = () => _window.SetVariationOverride( node, variationID, inherited );
-
-		var row = _sheetCanvas.Layout.AddRow();
-		row.Margin = new Sandbox.UI.Margin( 4, 2, 4, 2 );
-		row.Add( banner, 1 );
-	}
-
-	/// <summary>
-	/// The data of the variation being edited, always in the same place so overriding doesn't move
-	/// anything around. Inherited data is read only - only the variation owning it can edit it.
-	/// </summary>
-	private void AddVariationData( SerializedObject so, bool inherited )
-	{
-		if ( !so.TryGetProperty( VariationDataNode.SelectedDataProperty, out var property ) )
-			return;
-
-		var host = new Widget( _sheetCanvas ) { Layout = Layout.Column(), Enabled = !inherited };
-
-		var sheet = new ControlSheet();
-		sheet.AddRow( property );
-		host.Layout.Add( sheet );
-
-		_sheetCanvas.Layout.Add( host );
-	}
-
-	private void AddButtonRow( string text, string icon, Action clicked )
-	{
-		var row = _sheetCanvas.Layout.AddRow();
-		row.Margin = new Sandbox.UI.Margin( 12, 8, 12, 4 );
-
-		var button = row.Add( new Button( text, icon, _sheetCanvas ), 1 );
-		button.FixedHeight = Theme.RowHeight;
-		button.Clicked = clicked;
-	}
+	private void AddButtonRow( string text, string icon, Action clicked ) => _sheet.AddChild( new UI.Button( text, icon, clicked ) );
 
 	private static bool FilterProperty( SerializedProperty property, bool hideAnimName )
 	{
@@ -826,70 +436,28 @@ public class Properties : Widget
 
 	private void UpdateHeader()
 	{
-		_header.Color = PropertiesHeader.DefaultIconColor;
-
-		switch ( _target )
+		var (title, detail, icon, tint) = _target switch
 		{
-			case AnimationClipInfo clip:
-				SetHeader( "Animation Clip", clip.AnimationName );
-				_header.Icon = "movie";
-				_header.Color = Theme.Green;
-				break;
-			case Node node:
-				var type = DisplayInfo.ForType( node.GetType() );
-				SetHeader( type.Name ?? node.GetType().Name, node.DisplayInfo.Name );
-				if ( !string.IsNullOrWhiteSpace( node.Title ) )
-					_header.Detail = node.Title;
-				_header.Icon = node.DisplayInfo.Icon ?? type.Icon ?? "account_tree";
-				_header.Color = node.PrimaryColor;
-				break;
-			case Parameter parameter:
-				SetHeader( $"{AnimParameterUI.TypeName( parameter.Type )} Parameter", parameter.Name );
-				_header.Icon = AnimParameterUI.Icon( parameter.Type );
-				_header.Color = AnimParameterUI.Color( parameter.Type );
-				break;
-			case VirtualParameter parameter:
-				SetHeader( $"Virtual {AnimParameterUI.TypeName( parameter.Type )} Parameter", parameter.Name );
-				_header.Icon = AnimParameterUI.Icon( parameter.Type );
-				_header.Color = AnimParameterUI.Color( parameter.Type );
-				break;
-			case Nodes.StateMachineNode.State state:
-				SetHeader( "State", state.Name );
-				_header.Icon = "animation";
-				_header.Color = Theme.Red;
-				break;
-			case Nodes.StateMachineNode.Conduit conduit:
-				SetHeader( "Conduit", $"{conduit.From} → {conduit.To}" );
-				_header.Icon = "route";
-				_header.Color = Theme.Pink;
-				break;
-			case StateMachineCanvas.SharedSelection shared:
-				SetHeader( shared.Title );
-				_header.Icon = shared.Icon;
-				break;
-			case Nodes.Blend2DNode.BlendPoint point:
-				SetHeader( "Blend Point", point.Name );
-				_header.Icon = "grain";
-				_header.Color = Theme.Blue;
-				break;
-			case Nodes.Blend1DNode.BlendPoint point:
-				SetHeader( "Blend Point", point.Name );
-				_header.Icon = "linear_scale";
-				_header.Color = Theme.Blue;
-				break;
-			default:
-				SetHeader( "Graph Settings" );
-				_header.Icon = "settings";
-				break;
-		}
-		if ( _target is Node editableNode )
-			_header.SetRenameAction( _header.Detail ?? "", title => RenameNode( editableNode, title ) );
-		else
-			_header.SetRenameAction( null, null );
-
+			AnimationClipInfo clip => ("Animation Clip", clip.AnimationName, "movie", GraphColors.Green),
+			Node node => (DisplayInfo.ForType( node.GetType() ).Name ?? node.GetType().Name,
+				string.IsNullOrWhiteSpace( node.Title ) ? node.DisplayInfo.Name : node.Title, node.DisplayInfo.Icon ?? "account_tree", node.PrimaryColor),
+			Parameter p => ($"{AnimParameterUI.TypeName( p.Type )} Parameter", p.Name, AnimParameterUI.Icon( p.Type ), AnimParameterUI.Color( p.Type )),
+			VirtualParameter p => ($"Virtual {AnimParameterUI.TypeName( p.Type )} Parameter", p.Name, AnimParameterUI.Icon( p.Type ), AnimParameterUI.Color( p.Type )),
+			StateMachineNode.State state => ("State", state.Name, "animation", GraphColors.Red),
+			StateMachineNode.Conduit c => ("Conduit", $"{c.From} → {c.To}", "route", GraphColors.Pink),
+			StateMachineCanvas.SharedSelection shared => (shared.Title, null, shared.Icon, Color.White),
+			Blend2DNode.BlendPoint point => ("Blend Point", point.Name, "grain", GraphColors.Blue),
+			Blend1DNode.BlendPoint point => ("Blend Point", point.Name, "linear_scale", GraphColors.Blue),
+			_ => ("Graph Settings", null, "settings", Color.White)
+		};
+		_detail = string.IsNullOrWhiteSpace( detail ) || detail == title ? null : detail;
+		_heading.Text = _detail == null ? title : $"{title}  ·  {_detail}";
+		_icon.Text = icon;
+		_icon.Style.FontColor = tint;
+		_rename.Style.Display = _target is Node ? DisplayMode.Flex : DisplayMode.None;
 		var navigation = _window.GetNavigationAction( _target );
-		_header.SetOpenAction( navigation?.Text, "open_in_full", navigation?.Action );
-		_header.Update();
+		_open.Style.Display = navigation == null ? DisplayMode.None : DisplayMode.Flex;
+		_open.Tooltip = navigation?.Text;
 	}
 
 	private void RenameNode( Node node, string title )
@@ -905,236 +473,8 @@ public class Properties : Widget
 
 	internal bool StartRename()
 	{
-		if ( _target is not Node )
-			return false;
-
-		_header.StartRename();
+		if ( _target is not Node node ) return false;
+		Prompt.Name( _header, "Node title", "Rename", _detail, title => RenameNode( node, title ) );
 		return true;
-	}
-
-	/// <summary>
-	/// Set the header to the selection's type name plus optional instance detail.
-	/// </summary>
-	private void SetHeader( string type, string detail = null )
-	{
-		_header.Text = type;
-		_header.Detail = string.IsNullOrWhiteSpace( detail ) || detail == type ? null : detail;
-	}
-
-}
-
-class PropertiesHeader : Widget
-{
-	public static readonly Color DefaultIconColor = global::Color.Parse( "#8E9199" ) ?? Theme.TextControl;
-
-	public string Text { get; set; } = "Properties";
-	public string Detail { get; set; }
-	public string Icon { get; set; } = "settings";
-	public Color Color { get; set; } = DefaultIconColor;
-
-	private readonly IconButton _openButton;
-	private readonly LineEdit _renameEdit;
-	private readonly Option _clearTitle;
-	private string _renameText;
-	private Action<string> _renameAction;
-	private Rect _titleRect;
-
-	public PropertiesHeader() : base( null )
-	{
-		FixedHeight = Theme.RowHeight + 2;
-		MouseTracking = true;
-		FocusMode = FocusMode.Click;
-
-		Layout = Layout.Row();
-		Layout.Margin = new Sandbox.UI.Margin( 0, 1, 4, 1 );
-		Layout.AddStretchCell();
-
-		_renameEdit = new TitleEditor( this )
-		{
-			Visible = false,
-			MinimumWidth = 0,
-			ToolTip = "Leave empty to restore the automatic title. Enter to apply, Escape to cancel."
-		};
-		_renameEdit.EditingFinished += FinishRename;
-		_clearTitle = _renameEdit.AddOptionToEnd( new Option( "Clear title", "clear", () =>
-		{
-			_renameEdit.Text = "";
-			FinishRename();
-		} )
-		{
-			Enabled = false,
-			ToolTip = "Clear title"
-		} );
-		_renameEdit.TextChanged += text => _clearTitle.Enabled = !string.IsNullOrEmpty( text );
-
-		_openButton = Layout.Add( new IconButton( "open_in_full", null, this )
-		{
-			Background = global::Color.Transparent,
-			Foreground = Theme.TextControl,
-			IconSize = 14,
-			Visible = false
-		} );
-	}
-
-	public void SetRenameAction( string text, Action<string> action )
-	{
-		CancelRename();
-		_renameText = text;
-		_renameAction = action;
-		ToolTip = action is not null ? "Double-click the title to rename (F2). Clear it to restore the automatic title." : null;
-		Cursor = CursorShape.Arrow;
-	}
-
-	public void StartRename()
-	{
-		if ( _renameAction is null || _renameEdit.Visible )
-			return;
-
-		_renameEdit.Text = _renameText;
-		_renameEdit.Visible = true;
-		DoLayout();
-		_renameEdit.Focus();
-		_renameEdit.SelectAll();
-		Update();
-	}
-
-	private void FinishRename()
-	{
-		if ( !_renameEdit.Visible )
-			return;
-
-		var text = _renameEdit.Text.Trim();
-		var original = _renameText;
-		var action = _renameAction;
-		CancelRename();
-		if ( text != original )
-			action?.Invoke( text );
-	}
-
-	public void CancelRename()
-	{
-		_renameEdit.Visible = false;
-		Update();
-	}
-
-	protected override void OnDoubleClick( MouseEvent e )
-	{
-		if ( e.LeftMouseButton && _renameAction is not null && _titleRect.IsInside( e.LocalPosition ) )
-		{
-			StartRename();
-			e.Accepted = true;
-			return;
-		}
-		base.OnDoubleClick( e );
-	}
-
-	protected override void OnMouseMove( MouseEvent e )
-	{
-		Cursor = _renameAction is not null && _titleRect.IsInside( e.LocalPosition )
-			? CursorShape.IBeam : CursorShape.Arrow;
-		base.OnMouseMove( e );
-	}
-
-	protected override void OnKeyPress( KeyEvent e )
-	{
-		if ( e.Key == KeyCode.F2 && _renameAction is not null )
-		{
-			StartRename();
-			e.Accepted = true;
-			return;
-		}
-		base.OnKeyPress( e );
-	}
-
-	protected override void DoLayout()
-	{
-		base.DoLayout();
-		var left = string.IsNullOrEmpty( Icon ) ? 4f : 30f;
-		var right = _openButton.Visible ? _openButton.Position.x - 4 : Width - 4;
-		Paint.SetHeadingFont( 11, 440, sizeInPixels: true );
-		var typeText = Paint.GetElidedText( Text, MathF.Max( 0, right - left ) * 0.55f );
-		left += Paint.MeasureText( typeText ).x + 12 + Paint.MeasureText( "·" ).x;
-		_renameEdit.Position = new Vector2( left, 1 );
-		_renameEdit.Size = new Vector2( MathF.Max( 0, right - left ), Height - 2 );
-	}
-
-	private sealed class TitleEditor( PropertiesHeader header ) : LineEdit( header )
-	{
-		protected override void OnKeyPress( KeyEvent e )
-		{
-			if ( e.Key == KeyCode.Escape )
-			{
-				header.CancelRename();
-				e.Accepted = true;
-				return;
-			}
-			if ( e.Key == KeyCode.Enter )
-			{
-				header.FinishRename();
-				e.Accepted = true;
-				return;
-			}
-			base.OnKeyPress( e );
-		}
-	}
-
-	/// <summary>
-	/// Show a right-anchored action button (e.g. Open Full Graph), or hide it when action is null.
-	/// </summary>
-	public void SetOpenAction( string tooltip, string icon, Action action )
-	{
-		_openButton.Visible = action is not null;
-		_openButton.ToolTip = tooltip;
-		_openButton.Icon = icon;
-		_openButton.OnClick = action;
-	}
-
-	protected override void OnPaint()
-	{
-		var rect = LocalRect;
-
-		Paint.Antialiasing = true;
-		Paint.TextAntialiasing = true;
-
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.SurfaceBackground );
-		Paint.DrawRect( rect );
-
-		// Icon
-		if ( !string.IsNullOrEmpty( Icon ) )
-		{
-			var iconRect = new Rect( rect.Left + 4, rect.Top, 22, rect.Height );
-			Paint.SetPen( Color );
-			Paint.DrawIcon( iconRect, Icon, 16, TextFlag.Center );
-		}
-
-		// Title: type tinted with the selection color, instance detail in plain text
-		var textLeft = string.IsNullOrEmpty( Icon ) ? 4f : 30f;
-		var textRight = _openButton.Visible ? _openButton.Position.x - 4 : rect.Width - 4;
-		var textRect = new Rect( textLeft, rect.Top, textRight - textLeft, rect.Height );
-		if ( _renameAction is not null )
-			textRect.Width *= 0.55f;
-		Paint.SetHeadingFont( 11, 440, sizeInPixels: true );
-		Paint.SetPen( Color == DefaultIconColor ? Theme.Text : Color );
-		var drawn = Paint.DrawText( textRect, Paint.GetElidedText( Text, MathF.Max( 0, textRect.Width ) ), TextFlag.LeftCenter | TextFlag.SingleLine );
-
-		_titleRect = default;
-		var placeholder = string.IsNullOrEmpty( Detail ) && _renameAction is not null;
-		var detail = placeholder ? "Add title" : Detail;
-		textRect.Right = textRight;
-		if ( !string.IsNullOrEmpty( detail ) && drawn.Right + 18 < textRect.Right )
-		{
-			textRect.Left = drawn.Right + 6;
-			Paint.SetPen( Theme.TextControl.WithAlpha( 0.5f ) );
-			drawn = Paint.DrawText( textRect, "·", TextFlag.LeftCenter );
-
-			textRect.Left = drawn.Right + 6;
-			if ( _renameEdit.Visible )
-				return;
-
-			Paint.SetPen( placeholder ? Theme.TextControl.WithAlpha( 0.4f ) : Theme.Text );
-			drawn = Paint.DrawText( textRect, Paint.GetElidedText( detail, MathF.Max( 0, textRect.Width ) ), TextFlag.LeftCenter | TextFlag.SingleLine );
-			_titleRect = new Rect( textRect.Left, rect.Top, MathF.Max( 0, drawn.Right - textRect.Left ), rect.Height );
-		}
 	}
 }

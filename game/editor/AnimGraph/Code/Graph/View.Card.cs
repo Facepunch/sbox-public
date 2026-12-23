@@ -1,0 +1,203 @@
+using Editor.Graphs;
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
+
+namespace Editor.AnimGraph;
+
+public sealed partial class View
+{
+	// XML documentation expands <br/> into a pair of tags. Rich labels expect HTML void elements.
+	internal static UI.Label DocumentationLabel( string description ) =>
+		new() { IsRich = true, Text = description.Replace( "<br></br>", "<br/>" ) };
+
+	internal static Action<Panel> DocumentationTooltip( string description ) =>
+		string.IsNullOrWhiteSpace( description ) ? null : panel => panel.AddChild( DocumentationLabel( description ) );
+
+	protected override Stroke WireStroke( GraphSocket input, GraphSocket output, bool hovered )
+	{
+		bool Active( Node node ) => IsOverview ? _window.IsNodeActive( node ) : node.IsLive;
+
+		if ( !hovered && output.Node is Card source && input.Node is Card target
+			&& Active( source.Node ) && (target.Node is PoseResultNode || Active( target.Node )) )
+			return Stroke.Solid( GraphColors.Green, 3 * ScaleToScreen );
+
+		return base.WireStroke( input, output, hovered );
+	}
+
+	private sealed class Port( Card owner, AnimPlug plug ) : GraphSocket( owner, plug is AnimPlugOut, LinkColor( plug.Type ) )
+	{
+		internal AnimPlug Plug { get; } = plug;
+		internal UI.Label Label { get; set; }
+		protected override void OnDetached() => Label = null;
+
+		// Existing .ag documents store bend offsets by these keys.
+		internal static string BendKey( WireBend bend ) => bend switch
+		{
+			WireBend.Middle => "x",
+			WireBend.Across => "y",
+			WireBend.Exit => "a",
+			WireBend.Entry => "b",
+			_ => throw new ArgumentOutOfRangeException( nameof( bend ) )
+		};
+
+		public override float? GetBendOffset( WireBend segment ) => (Plug as AnimPlugIn)?.GetHandleOffset( BendKey( segment ) );
+
+		private static Color LinkColor( Type type )
+		{
+			if ( type == typeof( PoseLink ) ) return Color.FromBytes( 79, 195, 247 );
+			if ( type == typeof( FloatLink ) ) return Color.FromBytes( 142, 192, 124 );
+			if ( type == typeof( BoolLink ) ) return Color.FromBytes( 224, 108, 117 );
+			if ( type == typeof( IDLink ) ) return Color.FromBytes( 198, 120, 221 );
+			if ( type == typeof( VectorLink ) ) return Color.FromBytes( 224, 216, 103 );
+			if ( type == typeof( BoneMaskLink ) ) return Color.FromBytes( 209, 154, 102 );
+			if ( type == typeof( LayerLink ) ) return Color.FromBytes( 255, 99, 71 );
+			return Color.White;
+		}
+	}
+
+	private sealed class Card : NodeItem
+	{
+		private readonly View _view;
+		private UI.Label _weight;
+		internal Node Node { get; }
+		internal Port[] Inputs { get; }
+		internal Port[] Outputs { get; }
+
+		internal Card( View view, Node node ) : base( node.DisplayInfo.Name, node.DisplayInfo.Icon, node.PrimaryColor.Darken( 0.4f ) )
+		{
+			_view = view;
+			Node = node;
+			Inputs = node.Inputs.Select( input => new Port( this, input ) ).ToArray();
+			Outputs = node.Outputs.Select( output => new Port( this, output ) ).ToArray();
+			Activated += () => view._window.NavigateInto( node );
+			if ( node is CommentNode comment )
+			{
+				IsBackdrop = true;
+				Size = Vector2.Max( comment.Size, new Vector2( 64 ) );
+			}
+			else if ( node is RerouteNode ) Size = new Vector2( 44, 24 );
+			else Size = new Vector2( 160, 38 + 23 * Math.Max( Inputs.Length, Outputs.Length ) + node.ExpandSize.y );
+		}
+
+		protected override void Build( NodePanel panel )
+		{
+			if ( Node is CommentNode comment )
+			{
+				panel.Tooltip = comment.Description;
+				BuildComment( panel, comment );
+				return;
+			}
+
+			panel.OnTooltip = DocumentationTooltip( Node.DisplayInfo.Description );
+			if ( Node is RerouteNode reroute )
+			{
+				panel.AddClass( "anim-reroute" );
+				panel.Header.Style.BackgroundColor = Color.Transparent;
+				panel.Title.Text = reroute.Comment;
+				if ( string.IsNullOrWhiteSpace( reroute.Comment ) ) panel.Title.Style.Display = DisplayMode.None;
+				panel.Header.SetChildIndex( panel.Header.AddChild( new SocketPanel( Inputs[0] ) ), 0 );
+				panel.Header.AddChild( new SocketPanel( Outputs[0] ) );
+				RefreshDebug();
+				return;
+			}
+			if ( Node is VariationDataNode variation )
+			{
+				var badge = panel.Header.Add.Icon( "call_split" );
+				var overridden = variation.HasVariationOverride( Node.Root.SelectedVariationID );
+				badge.Style.FontColor = overridden ? Color.Green : Color.White.WithAlpha( 0.5f );
+				badge.Tooltip = overridden ? "Overridden in this variation" : "Inherited from the parent variation";
+			}
+			if ( Node is SelectorNode or ParameterizedSelectorNode or IDBasedSelectorNode )
+				panel.Header.Add.Icon( "login" ).Tooltip = "Chooses an option on entry and holds it until the next entry.";
+
+			panel.UseSocketColumns();
+			foreach ( var port in Inputs )
+			{
+				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
+				if ( Node is IReorderableInputNode reorderable && reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) )
+					port.Label.Parent.AddChild( new ReorderGrip( this, port, reorderable ) );
+			}
+			foreach ( var port in Outputs )
+				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
+
+			if ( Node is StateMachineLayerNode ) _weight = panel.Add.Label( "" );
+			RefreshDebug();
+		}
+
+		private void BuildComment( NodePanel panel, CommentNode comment )
+		{
+			var tint = comment.Color switch
+			{
+				CommentColor.White => Color.White,
+				CommentColor.Red => Color.Red,
+				CommentColor.Blue => Color.Blue,
+				CommentColor.Yellow => Color.Yellow,
+				CommentColor.Purple => Color.Magenta,
+				CommentColor.Orange => Color.Orange,
+				_ => Color.Green
+			};
+			panel.ResizeTo( Size );
+			panel.Style.PointerEvents = PointerEvents.None;
+			panel.Header.Style.PointerEvents = PointerEvents.All;
+			panel.Header.Style.BackgroundColor = tint.Darken( 0.55f );
+			panel.Style.BackgroundColor = tint.WithAlpha( 0.15f );
+			panel.Style.ZIndex = Math.Clamp( comment.Layer, 0, 100 ) - 101;
+			if ( !string.IsNullOrEmpty( comment.Description ) )
+				panel.Add.Label( comment.Description ).Style.Margin = 8;
+			_view.AddResizeHandle( this, new Rect( 64, 64, 9936, 9936 ), size =>
+			{
+				comment.Size = size;
+				_view._window.CommitChange( "Resize Comment", GraphChangeScope.EditorOnly );
+			} );
+		}
+
+		internal void RefreshDebug()
+		{
+			if ( Panel == null ) return;
+			var highlight = Node.HighlightOutlineColor;
+			Panel.Style.BorderColor = highlight.a > 0 ? highlight : (Color?)null;
+			if ( Node is StateMachineLayerNode layer && _weight != null )
+				_weight.Text = layer.HasLiveLayerWeight ? layer.LiveLayerWeight.ToString( "0.00" ) : "–";
+			foreach ( var port in Outputs )
+			{
+				if ( port.Label != null && Node.LiveOutputLabel( port.Plug.Identifier ) is {} label )
+					port.Label.Text = label;
+			}
+		}
+
+		private sealed class ReorderGrip : Panel
+		{
+			private readonly Card _card;
+			private readonly Port _source;
+			private readonly IReorderableInputNode _reorderable;
+
+			public override bool WantsDrag => true;
+
+			internal ReorderGrip( Card card, Port source, IReorderableInputNode reorderable )
+			{
+				_card = card;
+				_source = source;
+				_reorderable = reorderable;
+				Add.Icon( "drag_indicator" ).Style.PointerEvents = PointerEvents.None;
+				Tooltip = "Drag to reorder inputs";
+				Style.Cursor = "ns-resize";
+				Style.PointerEvents = PointerEvents.All;
+			}
+
+			protected override void OnDragEnd( UI.DragEvent e )
+			{
+				e.StopPropagation();
+				foreach ( var port in _card.Inputs )
+				{
+					if ( port == _source || port.Label == null || !_reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) ) continue;
+					var bounds = port.Label.Parent.Box.Rect;
+					if ( e.ScreenPosition.y < bounds.Top || e.ScreenPosition.y > bounds.Bottom ) continue;
+					_reorderable.ReorderInput( (AnimPlugIn)_source.Plug, (AnimPlugIn)port.Plug );
+					_card._view.Commit( "Reorder Inputs" );
+					break;
+				}
+			}
+		}
+	}
+}
