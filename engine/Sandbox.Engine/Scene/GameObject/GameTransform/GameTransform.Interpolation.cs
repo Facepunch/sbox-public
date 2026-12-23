@@ -9,6 +9,7 @@ public partial class GameTransform
 	Transform _targetLocal;
 	// Allocated lazily — only created when interpolation is actually used.
 	InterpolationBuffer<TransformState> _networkTransformBuffer;
+	NetworkPoseGaps _networkPoseGaps;
 	InterpolationBuffer<Vector3State> _positionBuffer;
 	InterpolationBuffer<RotationState> _rotationBuffer;
 	InterpolationBuffer<Vector3State> _scaleBuffer;
@@ -295,7 +296,10 @@ public partial class GameTransform
 		if ( hasNetwork )
 		{
 			var interpolationTime = Networking.InterpolationTime;
-			networkState = _networkTransformBuffer.QueryAndCull( now - interpolationTime, now - (interpolationTime * 3f) ).Transform;
+			var extraDelay = _networkPoseGaps?.UpdateDelay( now ) ?? 0;
+			var playback = now - interpolationTime - extraDelay;
+			var history = extraDelay > 0 ? Math.Max( interpolationTime * 2, _networkPoseGaps.LongestMove ) : interpolationTime * 2;
+			networkState = _networkTransformBuffer.QueryAndCull( playback, playback - history ).Transform;
 		}
 
 		var tx = _interpolatedLocal;

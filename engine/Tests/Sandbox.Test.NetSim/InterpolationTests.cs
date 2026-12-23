@@ -74,8 +74,9 @@ public class InterpolationTests
 	/// <summary>
 	/// The owner moves an object at a constant speed. Returns how far behind the viewer sees it on average, in seconds,
 	/// the share of frames it didn't move there, and how much its speed varies between two frames that both moved.
+	/// With <paramref name="movesPerSecond"/> the owner moves it that often instead of every frame.
 	/// </summary>
-	internal static Seen Measure( NetSimulation sim, SimPeer owner, SimPeer viewer, float seconds = 10 )
+	internal static Seen Measure( NetSimulation sim, SimPeer owner, SimPeer viewer, float seconds = 10, float movesPerSecond = 0 )
 	{
 		var id = sim.As( owner, () =>
 		{
@@ -87,10 +88,19 @@ public class InterpolationTests
 		// Compare against continuous motion at the viewer's frame time, even between owner frames.
 		var start = sim.Now;
 		float Position() => (float)((sim.Now - start) * Speed);
-		void Move() => owner.Scene.Directory.FindByGuid( id ).WorldPosition = new Vector3( Position(), 0, 0 );
+		var moves = 0;
+		void Move()
+		{
+			// The half millisecond is for the frame that lands exactly on it
+			if ( movesPerSecond > 0 && (sim.Now - start + 0.0005) * movesPerSecond < moves )
+				return;
+
+			moves++;
+			owner.Scene.Directory.FindByGuid( id ).WorldPosition = new Vector3( Position(), 0, 0 );
+		}
 
 		using var move = owner.Scene.AddHook( GameObjectSystem.Stage.StartUpdate, 0, Move, nameof( InterpolationTests ), nameof( Move ) );
-		sim.RunSeconds( 2 );
+		sim.RunSeconds( movesPerSecond > 0 ? 4 : 2 );
 
 		var delay = 0.0;
 		var stalls = 0;
@@ -241,6 +251,62 @@ public class InterpolationTests
 				Console.WriteLine( $"{perSecond} {seconds * 1000} {(throughHost ? "client" : "host")} " +
 					$"{runs.Average( r => r.DelaySeconds ) * 1000:F1} {runs.Average( r => r.Stalls ):P2} {runs.Average( r => r.SpeedSpread ):P2}" );
 			}
+	}
+
+	/// <summary>
+	/// Something moved every frame, so there's always a packet at the update rate, like in a game.
+	/// </summary>
+	static IDisposable KeepBusy( SimPeer owner )
+	{
+		var busy = owner.Scene.CreateObject();
+		busy.NetworkSpawn();
+
+		var y = 0f;
+		void Move() => busy.WorldPosition = new Vector3( 0, y++, 0 );
+		return owner.Scene.AddHook( GameObjectSystem.Stage.StartUpdate, 0, Move, nameof( InterpolationTests ), nameof( KeepBusy ) );
+	}
+
+	/// <summary>
+	/// Something its owner moves less often than updates go out, like an NPC that is moved 10 times a second. It keeps
+	/// moving between two poses, shown later by as much as they're further apart than updates are.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 15f, 0f, 0f )]
+	[DataRow( 10f, 0f, 0f )]
+	[DataRow( 5f, 0f, 0f )]
+	[DataRow( 3f, 0f, 0f )]
+	[DataRow( 10f, 0.02f, 0.01f )]
+	[DataRow( 5f, 0.02f, 0.01f )]
+	public void SlowlyMovedObjectKeepsMoving( float movesPerSecond, float loss, float jitter )
+	{
+		using var sim = Start( loss, jitter );
+		var viewer = sim.Join();
+		using var busy = sim.As( sim.Host, () => KeepBusy( sim.Host ) );
+
+		var seen = Measure( sim, sim.Host, viewer, 20, movesPerSecond );
+		Console.WriteLine( $"{movesPerSecond} moves/s, {loss:P0} loss, {jitter * 1000} ms jitter: {seen.DelaySeconds * 1000:F0} ms behind, {seen.Stalls:P1} frames stalled, speed varies {seen.SpeedSpread:P0}" );
+
+		// A lost pose only comes again after a round trip
+		Assert.IsTrue( seen.Stalls < (loss > 0 ? 0.08 : 0.01), $"{seen.Stalls:P1} frames stalled" );
+		Assert.IsTrue( seen.DelaySeconds < 0.05 + 0.1 + 1.0 / movesPerSecond, $"{seen.DelaySeconds * 1000:F0} ms behind" );
+	}
+
+	/// <summary>
+	/// An object that is moved less often doesn't make the others on the same connection later.
+	/// </summary>
+	[TestMethod]
+	public void SlowlyMovedObjectDoesNotDelayOthers()
+	{
+		double Behind( bool slow )
+		{
+			using var sim = Start( 0, 0 );
+			var viewer = sim.Join();
+			using var busy = sim.As( sim.Host, () => KeepBusy( sim.Host ) );
+			if ( slow ) Measure( sim, sim.Host, viewer, 4, 5 );
+			return Measure( sim, sim.Host, viewer ).DelaySeconds;
+		}
+
+		Assert.AreEqual( Behind( false ), Behind( true ), 0.002 );
 	}
 
 	/// <summary>
