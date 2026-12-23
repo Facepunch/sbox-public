@@ -120,6 +120,40 @@ public partial class CodeArchiveTest
 		Assert.IsTrue( output.Successful, string.Join( "\n", output.Diagnostics ) );
 	}
 
+	/// <summary>
+	/// Nullable annotations in a .razor file follow the project's nullable setting, like they do in a .cs file.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public async Task RazorNullableAnnotationsFollowProjectSetting( bool nullables )
+	{
+		var archive = LegacyPanelArchive();
+		archive.Configuration = new Compiler.Configuration { Nullables = nullables };
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "global using Microsoft.AspNetCore.Components;", path: "Usings.cs" ) );
+		archive.AdditionalFiles.Add( new( """
+			@using System
+			@using Sandbox.UI
+			@inherits Panel
+			<root>
+				<div class="button" @onclick=@(() => OnKeyPressed( "1" ))>1</div>
+			</root>
+			@code {
+				public Action<string>? KeyPressed { get; set; }
+
+				void OnKeyPressed( string value ) => KeyPressed?.Invoke( value );
+			}
+			""", "Keypad.razor" ) );
+
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ) );
+
+		var diagnostics = string.Join( "\n", output.Diagnostics );
+		Assert.IsTrue( output.Successful, diagnostics );
+
+		// CS8669: nullable annotation used in generated code without a nullable context
+		Assert.AreEqual( !nullables, output.Diagnostics.Any( x => x.Id == "CS8669" ), diagnostics );
+	}
+
 	[TestMethod]
 	public async Task LegacyEngineArchiveResolvesForwardedGraphicsTypes()
 	{
