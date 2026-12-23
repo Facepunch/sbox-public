@@ -14,13 +14,25 @@ public partial class ParticleEffect
 	Action<Particle, float> _checkedStep;
 	bool _callbacksAreEngines = true;
 
+	bool _hasGameListeners;
+
 	/// <summary>
-	/// Whether anything but a picture comes out of simulating this effect: it pushes bodies, spawns prefabs, or runs a game's
-	/// code. A dedicated server only simulates those in full.
+	/// A listener was added to one of our particles. The engine's own only draw.
+	/// </summary>
+	internal void OnListenerAdded( Particle.BaseListener listener )
+	{
+		if ( listener.GetType().Assembly != typeof( ParticleEffect ).Assembly )
+			_hasGameListeners = true;
+	}
+
+	/// <summary>
+	/// Whether anything but a picture comes out of simulating this effect: it pushes bodies, spawns prefabs, runs a game's code,
+	/// or ends earlier when its particles hit something. A dedicated server only simulates those in full.
 	/// </summary>
 	internal bool HasGameplayEffects => GetType() != typeof( ParticleEffect )
 		|| UsePrefabFeature
-		|| (Collision && !PushStrength.IsNearlyZero())
+		|| (Collision && (!PushStrength.IsNearlyZero() || !DieOnCollisionChance.IsNearlyZero()))
+		|| _hasGameListeners
 		|| OnParticleCreated is not null || OnParticleDestroyed is not null
 		|| !CallbacksAreEngines();
 

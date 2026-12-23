@@ -1115,6 +1115,7 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 		var delay = StartDelay.Evaluate( delta, ParticleRandom.Shared.Float() );
 
 		var p = Particle.Create( Scene?.ParticlePool );
+		p.Effect = this;
 
 		p.Position = position;
 		p.StartPosition = position;

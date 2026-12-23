@@ -14,6 +14,13 @@ public class ParticleUnseenTests
 	{
 	}
 
+	sealed class GameListener : Particle.BaseListener
+	{
+		public override void OnEnabled( Particle p ) { }
+		public override void OnUpdate( Particle p, float dt ) { }
+		public override void OnDisabled( Particle p ) { }
+	}
+
 	static ParticleEffect CreateEffect( Scene scene, float lifetime = 1 )
 	{
 		var effect = scene.CreateObject().AddComponent<ParticleEffect>();
@@ -118,6 +125,9 @@ public class ParticleUnseenTests
 		effect.PushStrength = 1;
 		Assert.IsTrue( effect.HasGameplayEffects, "Pushing them isn't" );
 		effect.PushStrength = 0;
+		effect.DieOnCollisionChance = 0.5f;
+		Assert.IsTrue( effect.HasGameplayEffects, "Its particles end when they hit something, so the effect may too" );
+		effect.DieOnCollisionChance = 0;
 
 		effect.UsePrefabFeature = true;
 		Assert.IsTrue( effect.HasGameplayEffects, "Prefabs can be anything" );
@@ -131,5 +141,8 @@ public class ParticleUnseenTests
 		Assert.IsTrue( effect.HasGameplayEffects, "A game's controller" );
 		controller.Enabled = false;
 		Assert.IsFalse( effect.HasGameplayEffects );
+
+		effect.Emit( Vector3.Zero, 0 ).AddListener( new GameListener(), null );
+		Assert.IsTrue( effect.HasGameplayEffects, "A game's listener on one of its particles" );
 	}
 }
