@@ -148,14 +148,6 @@ sealed class PropStaticEntity : HammerEntityDefinition
 	[FGDType( "material" )]
 	public string MaterialOverride { get; set; }
 
-	/// <summary>
-	/// Do not render this prop when using the lowest quality video settings, it is an non-essential detail.
-	/// </summary>
-	[Property( "disableinlowquality", Title = "Disable in low quality mode" )]
-	[Category( "Rendering" )]
-	[DefaultValue( "0" )]
-	public bool DisableInLowQuality { get; set; }
-
 	public enum LightmapScaleBiasChoices
 	{
 		[Title( "Scale down by 256" )]

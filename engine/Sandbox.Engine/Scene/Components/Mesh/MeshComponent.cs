@@ -142,20 +142,6 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		}
 	}
 
-	/// <summary>Hide this surface when rendering in low quality mode.</summary>
-	[Property, Category( "Rendering" )]
-	public bool DisabledInLowQuality
-	{
-		get;
-		set
-		{
-			if ( field == value ) return;
-			field = value;
-			if ( _sceneObject.IsValid() )
-				_sceneObject.Flags.SetFlag( Rendering.SceneObjectFlags.DisabledInLowQuality, value );
-		}
-	}
-
 	[JsonIgnore, Hide]
 	public Model Model { get; private set; }
 
@@ -554,7 +540,6 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		UpdateSceneObjectTags();
 		_sceneObject.ColorTint = Color;
 		if ( RenderOrder != 0 ) _sceneObject.Attributes.Set( "RenderOrder", RenderOrder );
-		if ( DisabledInLowQuality ) _sceneObject.Flags.SetFlag( Rendering.SceneObjectFlags.DisabledInLowQuality, true );
 		UpdateRenderFlags();
 		UpdateLightmap();
 	}
