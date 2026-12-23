@@ -1109,6 +1109,9 @@ public sealed unsafe partial class Device
 			}
 		}
 
+		// The same source always gets the same change, so modules stay shared by the original's hash
+		if ( invariantPositions && SpirvInvariance.MarkPositions( spirv ) is { } invariant ) spirv = invariant;
+
 		// Never hold a lock over a driver call: different modules are made in parallel.
 		ulong module;
 		fixed ( byte* code = spirv )
