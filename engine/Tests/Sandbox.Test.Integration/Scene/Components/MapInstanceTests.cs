@@ -311,6 +311,78 @@ public class MapInstanceTests
 	}
 
 	/// <summary>
+	/// A map instance still loads through OnLoad in an editor scene. Only OnLoad reads the launch map, and there's
+	/// no configured map for OnUpdate to load, so nothing else could have loaded it.
+	/// </summary>
+	[TestMethod]
+	public void EditorSceneMapInstanceStillLoadsThroughOnLoad()
+	{
+		const string launch = "maps/error.vpk";
+
+		var previousMap = LaunchArguments.Map;
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			LaunchArguments.Map = launch;
+
+			var instance = LoadSceneWithLaunchMap( scene, "", "___editor_map_instance_on_load.scene" );
+
+			// The editor has no loading phase to wait for
+			for ( int i = 0; i < 500 && !instance.IsLoaded; i++ )
+			{
+				Sandbox.Tasks.SyncContext.RunBlocking( Task.Delay( 10 ) );
+			}
+
+			Assert.IsTrue( instance.IsLoaded, "The editor map instance never loaded its map" );
+			Assert.AreEqual( launch, instance.LoadedVpkPath );
+		}
+		finally
+		{
+			scene.Destroy();
+			LaunchArguments.Map = previousMap;
+		}
+	}
+
+	/// <summary>
+	/// A realtime envmap probe, like the ones maps create, still loads in an editor scene: it stays loading until it's
+	/// rendered. Without graphics there's nothing to render, so its OnLoad finishes straight away.
+	/// </summary>
+	[TestMethod]
+	public void EditorSceneEnvmapProbeStillLoads()
+	{
+		SceneFile file;
+		var source = new Scene();
+		try
+		{
+			using var sourceScope = source.Push();
+			source.CreateObject().Components.Create<EnvmapProbe>().Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+			file = source.CreateSceneFile();
+		}
+		finally
+		{
+			source.Destroy();
+		}
+
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			Assert.IsTrue( scene.Load( file ) );
+
+			var probe = scene.GetAllComponents<EnvmapProbe>().Single();
+			Assert.IsInstanceOfType( probe, typeof( Component.ExecuteInEditor ) );
+			Assert.AreEqual( Graphics.IsAvailable, probe.Dirty );
+			Assert.AreEqual( Graphics.IsAvailable, probe.GameObject.Flags.Contains( GameObjectFlags.Loading ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// Load a scene holding a map that prefers the launch map, without the loading screen, the way a standalone
 	/// game's loading scene is. Returns while the map's OnLoad is still loading.
 	/// </summary>
