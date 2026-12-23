@@ -47,9 +47,9 @@ public class CloudAssetDirectoryTest
 	/// </summary>
 	static string DbPath( string name ) => Path.Combine( TestDir, $"{name}.db" );
 
-	LocalFileSystem verificationFiles;
+	BaseFileSystem verificationFiles;
 
-	LocalFileSystem CreateVerificationFiles()
+	BaseFileSystem CreateVerificationFiles()
 	{
 		var folder = Path.Combine( TestDir, "files" );
 		Directory.CreateDirectory( folder );
@@ -67,6 +67,13 @@ public class CloudAssetDirectoryTest
 	sealed class ReadCallbackFileSystem : Zio.FileSystems.PhysicalFileSystem
 	{
 		public Action OnRead { get; set; }
+		public Action OnFileExists { get; set; }
+
+		protected override bool FileExistsImpl( Zio.UPath path )
+		{
+			OnFileExists?.Invoke();
+			return base.FileExistsImpl( path );
+		}
 
 		protected override Stream OpenFileImpl( Zio.UPath path, FileMode mode, FileAccess access, FileShare share )
 		{
@@ -82,50 +89,302 @@ public class CloudAssetDirectoryTest
 	}
 
 	[TestMethod]
-	public void Download_SupersededDuringVerification_DoesNotFailOrInvalidateNewRecord()
+	public void InstalledPackageValidation_ChecksDependenciesOffTheMainThread()
+	{
+		using var physical = new ReadCallbackFileSystem();
+		using var rooted = new Zio.FileSystems.SubFileSystem( physical, physical.ConvertPathFromInternal( TestDir ) );
+		var fs = verificationFiles = new BaseFileSystem( rooted );
+		using var directory = new CloudAssetDirectory( DbPath( "drag_validation" ), fs );
+		var package = MakePackage( "clouddirtest", "model", "model", 1 );
+		fs.WriteAllText( "texture", "" );
+		directory.AddFile( "texture", "0", 0, package );
+		directory.AddFile( "model.vmdl_c", "0", 0, package );
+		directory.AddPackage( package );
+		Assert.IsFalse( directory.HasPrimaryFile( "model.vmdl" ) );
+		fs.WriteAllText( "model.vmdl_c", "" );
+		Assert.IsTrue( directory.HasPrimaryFile( "model.vmdl" ) );
+
+		AsyncPump.RunSynchronously( async () =>
+		{
+			var caller = Environment.CurrentManagedThreadId;
+			int worker = 0;
+			physical.OnFileExists = () => worker = Environment.CurrentManagedThreadId;
+			Assert.IsTrue( await directory.ValidatePackageAsync( package ) );
+			Assert.AreNotEqual( 0, worker );
+			Assert.AreNotEqual( caller, worker );
+		} );
+	}
+
+	[TestMethod]
+	public async Task Validation_IgnoresOldLinksToFilesSkippedByTheInstaller()
+	{
+		var fs = CreateVerificationFiles();
+		var path = DbPath( "skipped_links" );
+		var package = MakePackage( "clouddirtest", "glass", "material", 7 );
+		using ( var original = new CloudAssetDirectory( path, fs ) )
+		{
+			original.AddFile( "surfaces/default.surface_c", "0", 0, package );
+			original.AddFile( "clouddirtest.glass/thumb.png", "0", 0, package );
+			original.AddFile( "assembly.dll", "0", 0, package );
+			original.AddPackage( package );
+		}
+
+		using var directory = new CloudAssetDirectory( path, fs );
+		var installed = directory.FindPackage( package.FullIdent );
+		Assert.AreEqual( 3, directory.GetPackageFiles( installed ).Count );
+		Assert.IsTrue( await directory.ValidatePackageAsync( installed ) );
+
+		directory.AddPackageLink( "materials/other/thumb.png", installed );
+		Assert.IsFalse( await directory.ValidatePackageAsync( installed ), "Only the package's own thumbnail is skipped." );
+	}
+
+	[TestMethod]
+	public void ProjectLoad_RestoresInstalledRevisionUnlessPinnedElsewhere()
+	{
+		var fs = CreateVerificationFiles();
+		var path = DbPath( "project_restore" );
+		var package = MakePackage( "clouddirtest", "glass", "material", 7 );
+		using ( var original = new CloudAssetDirectory( path, fs ) )
+		{
+			original.AddFile( "missing.vtex_c", "0", 0, package );
+			original.AddPackage( package );
+		}
+
+		using var directory = new CloudAssetDirectory( path, fs );
+		var previous = AssetSystem.CloudDirectory;
+		AssetSystem.CloudDirectory = directory;
+		try
+		{
+			AsyncPump.RunSynchronously( async () =>
+			{
+				var installed = directory.FindPackage( package.FullIdent );
+				Assert.IsNotNull( installed );
+				Assert.AreEqual( 7L, installed.Revision.VersionId );
+				var repair = (await CloudAsset.GetPendingInstalls( [package.FullIdent] )).Single();
+				Assert.AreSame( installed, await repair.ResolveAsync( false ) );
+				var pinned = (await CloudAsset.GetPendingInstalls( ["clouddirtest.glass#7"] )).Single();
+				Assert.AreSame( installed, await pinned.ResolveAsync( true ) );
+
+				var update = (await CloudAsset.GetPendingInstalls( ["clouddirtest.glass#8"] )).Single();
+				Assert.IsNull( update.Installed );
+				Assert.AreEqual( "clouddirtest.glass#8", update.Ident );
+
+				directory.RemovePackage( installed );
+				Assert.IsNull( await repair.ResolveAsync( false ), "Don't reinstall after removal." );
+			} );
+		}
+		finally
+		{
+			AssetSystem.CloudDirectory = previous;
+		}
+	}
+
+	void RunDownloadTest( Func<ReadCallbackFileSystem, CloudAssetDirectory, BaseFileSystem, List<string>, Task> test )
 	{
 		var folder = Path.Combine( TestDir, "files" );
 		Directory.CreateDirectory( folder );
 		using var physical = new ReadCallbackFileSystem();
 		using var rooted = new Zio.FileSystems.SubFileSystem( physical, physical.ConvertPathFromInternal( folder ) );
 		var fs = new BaseFileSystem( rooted );
-		using var directory = new CloudAssetDirectory( DbPath( "superseded_download" ), fs );
+		using var directory = new CloudAssetDirectory( DbPath( "concurrent_download" ), fs );
 		var previousDirectory = AssetSystem.CloudDirectory;
 		var previousFileSystem = Editor.FileSystem.Cloud;
+		var previousReload = MaterialServices.ReloadTextureFile;
+		var reloads = new List<string>();
+		MaterialServices.ReloadTextureFile = reloads.Add;
 		AssetSystem.CloudDirectory = directory;
 		Editor.FileSystem.Cloud = fs;
 
 		try
 		{
-			AsyncPump.RunSynchronously( async () =>
-			{
-				var package = MakePackage( "clouddirtest", "older", "addon", 1 );
-				var newer = MakePackage( "clouddirtest", "newer", "addon", 2 );
-				((PackageRevision)newer.Revision).Created = Stamp.AddSeconds( 1 );
-				var entry = new ManifestSchema.File { Path = $"crc_test_{Guid.NewGuid():N}/shared", Crc = "0", Size = 0 };
-				// The missing file is written without a network request. Replace its record when
-				// post-download hashing opens it, after the verifier captured the original record.
-				physical.OnRead = () =>
-				{
-					Assert.IsTrue( directory.AddFile( entry.Path, "1", 0, newer ) );
-					Assert.IsTrue( directory.TryGetFile( entry.Path, out var replacement ) );
-					// Simulate verification already recorded by the concurrent install.
-					replacement.VerifiedCrc = "0";
-				};
-
-				var download = typeof( AssetSystem ).GetMethod( "DownloadFile", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic );
-				var written = await (Task<bool>)download.Invoke( null, new object[] { package, entry, CancellationToken.None } );
-				Assert.IsFalse( written, "A superseded download must not be registered by the older install." );
-				Assert.IsTrue( directory.TryGetFile( entry.Path, out var current ) );
-				Assert.AreEqual( "1", current.Crc );
-				Assert.AreEqual( "0", current.VerifiedCrc, "The older install must not invalidate the replacement's verification." );
-			} );
+			AsyncPump.RunSynchronously( () => test( physical, directory, fs, reloads ) );
 		}
 		finally
 		{
 			AssetSystem.CloudDirectory = previousDirectory;
 			Editor.FileSystem.Cloud = previousFileSystem;
+			MaterialServices.ReloadTextureFile = previousReload;
 			fs.Dispose();
+		}
+	}
+
+	[TestMethod]
+	public void Download_SupersededDuringVerification_DoesNotFailOrInvalidateNewRecord()
+	{
+		RunDownloadTest( async ( physical, directory, fs, reloads ) =>
+		{
+			var package = MakePackage( "clouddirtest", "older", "addon", 1 );
+			var newer = MakePackage( "clouddirtest", "newer", "addon", 2 );
+			((PackageRevision)newer.Revision).Created = Stamp.AddSeconds( 1 );
+			var entry = new ManifestSchema.File { Path = $"crc_test_{Guid.NewGuid():N}/shared", Crc = "0", Size = 0 };
+			// The missing file is written without a network request. Replace its record when
+			// post-download hashing opens it, after the verifier captured the original record.
+			physical.OnRead = () =>
+			{
+				Assert.IsTrue( directory.AddFile( entry.Path, "1", 0, newer ) );
+				Assert.IsTrue( directory.TryGetFile( entry.Path, out var replacement ) );
+				// Simulate verification already recorded by the concurrent install.
+				replacement.VerifiedCrc = "0";
+			};
+
+			var download = typeof( AssetSystem ).GetMethod( "DownloadFile", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic );
+			var written = await (Task<bool>)download.Invoke( null, new object[] { package, entry, CancellationToken.None } );
+			Assert.IsFalse( written, "A superseded download must not be registered by the older install." );
+			Assert.IsTrue( directory.TryGetFile( entry.Path, out var current ) );
+			Assert.AreEqual( "1", current.Crc );
+			Assert.AreEqual( "0", current.VerifiedCrc, "The older install must not invalidate the replacement's verification." );
+		} );
+	}
+
+	[TestMethod]
+	public void Download_ConcurrentRetryKeepsVerifiedFileAfterFirstAttemptFails()
+	{
+		RunDownloadTest( async ( physical, directory, fs, reloads ) =>
+		{
+			var package = MakePackage( "clouddirtest", "glass", "material", 1 );
+			((PackageRevision)package.Revision).ManifestUrl = null;
+			await package.Revision.DownloadManifestAsync( default );
+			var path = $"glass_{Guid.NewGuid():N}/color.generated.vtex_c";
+			package.Revision.Manifest.Files = [new() { Path = path, Crc = "0", Size = 0 }];
+
+			Task<HashSet<string>> retry = null;
+			physical.OnRead = () =>
+			{
+				// Start a second restore before the first attempt cleans up its failed write.
+				fs.DeleteFile( path );
+				retry = AssetSystem.DownloadCloudFiles( package, null, default );
+				throw new IOException( "First download lost its file during verification." );
+			};
+
+			await Assert.ThrowsExceptionAsync<AggregateException>( () => AssetSystem.DownloadCloudFiles( package, null, default ) );
+			Assert.IsNotNull( retry );
+			Assert.IsTrue( (await retry).Contains( path ), "The retry must report the texture for reload." );
+			CollectionAssert.AreEqual( new[] { path[..^2] }, reloads );
+			Assert.IsTrue( directory.TryGetFile( path, out var current ) );
+			Assert.AreEqual( "0", current.VerifiedCrc );
+			Assert.IsTrue( await directory.ValidatePackageAsync( package ) );
+		} );
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void Download_RepairsTextureAndRefreshesLoadedMaterials( bool partialFailure )
+	{
+		var fs = CreateVerificationFiles();
+		using var directory = new CloudAssetDirectory( DbPath( "repair_texture" ), fs );
+		var previousDirectory = AssetSystem.CloudDirectory;
+		var previousFileSystem = Editor.FileSystem.Cloud;
+		var previousReload = MaterialServices.ReloadTextureFile;
+		var reloads = new List<string>();
+		AssetSystem.CloudDirectory = directory;
+		Editor.FileSystem.Cloud = fs;
+		MaterialServices.ReloadTextureFile = reloads.Add;
+
+		try
+		{
+			AsyncPump.RunSynchronously( async () =>
+			{
+				var package = MakePackage( "clouddirtest", "glass", "material", 1 );
+				((PackageRevision)package.Revision).ManifestUrl = null;
+				await package.Revision.DownloadManifestAsync( default );
+				// Empty files exercise the install without a network request.
+				var prefix = $"glass_{Guid.NewGuid():N}";
+				var color = $"{prefix}/color.generated.vtex_c";
+				var normal = $"{prefix}/normal.generated.vtex_c";
+				package.Revision.Manifest.Files = [new() { Path = color, Crc = "0", Size = 0 }, new() { Path = normal, Crc = "0", Size = 0 }];
+				directory.AddFile( color, "0", 0, package );
+				directory.AddFile( normal, "0", 0, package );
+				directory.AddPackage( package );
+				fs.CreateDirectory( prefix );
+				fs.WriteAllText( normal, "" );
+				var latest = MakePackage( "clouddirtest", "glass", "material", 2 );
+				((PackageRevision)latest.Revision).Created = Stamp.AddSeconds( 1 );
+				((PackageRevision)latest.Revision).ManifestUrl = null;
+				if ( partialFailure )
+				{
+					// A failed explicit update must not reserve the path against the installed version.
+					await latest.Revision.DownloadManifestAsync( default );
+					latest.Revision.Manifest.Files = [new() { Path = color, Crc = "1", Size = 0 }];
+					await Assert.ThrowsExceptionAsync<AggregateException>( () => AssetSystem.InstallAsync( latest, false ) );
+					Assert.IsFalse( directory.TryGetFile( color, out _ ) );
+					fs.WriteAllText( color, "wrong size" );
+					package.Revision.Manifest.Files = [.. package.Revision.Manifest.Files, new() { Path = $"{prefix}/bad", Crc = "1", Size = 0 }];
+				}
+
+				Assert.IsFalse( await directory.ValidatePackageAsync( package ) );
+				if ( partialFailure )
+				{
+					// A picker can offer a newer version. The failed sibling stops the install
+					// before native editor registration, which isn't available in this host.
+					await Assert.ThrowsExceptionAsync<AggregateException>( () => AssetSystem.InstallAsync( latest ) );
+					Assert.AreSame( package, directory.FindPackage( package.FullIdent ) );
+				}
+				else
+				{
+					await AssetSystem.DownloadCloudFiles( package, null, default );
+				}
+
+				Assert.IsTrue( fs.FileExists( color ) );
+				CollectionAssert.AreEqual( new[] { $"{prefix}/color.generated.vtex" }, reloads );
+
+				if ( partialFailure )
+					package.Revision.Manifest.Files[^1].Crc = "0";
+				await AssetSystem.DownloadCloudFiles( package, null, default );
+				Assert.IsTrue( await directory.ValidatePackageAsync( package ) );
+				Assert.AreEqual( 1, reloads.Count, "Verified textures should stay bound." );
+			} );
+		}
+		finally
+		{
+			MaterialServices.ReloadTextureFile = previousReload;
+			AssetSystem.CloudDirectory = previousDirectory;
+			Editor.FileSystem.Cloud = previousFileSystem;
+		}
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void Install_IncompletePackageWithoutManifest_ReportsDownloadFailure( bool missingFileList )
+	{
+		var fs = CreateVerificationFiles();
+		using var directory = new CloudAssetDirectory( DbPath( "offline_restore" ), fs );
+		var previous = AssetSystem.CloudDirectory;
+		AssetSystem.CloudDirectory = directory;
+		try
+		{
+			AsyncPump.RunSynchronously( async () =>
+			{
+				// A relative URL fails before any network request. Revision zero disables disk fallback.
+				var package = MakePackage( "clouddirtest", "offline", "material", 0, """{"PrimaryAsset":"glass.vmat"}""" );
+				((PackageRevision)package.Revision).ManifestUrl = missingFileList ? null : "invalid-manifest-url";
+				fs.WriteAllText( "glass.vmat_c", "" );
+				directory.AddFile( "glass.vmat_c", "0", 0, package );
+				directory.AddFile( "missing.vtex_c", "0", 0, package );
+				directory.AddPackage( package );
+				var installed = AssetSystem.GetInstalledRevision( package.FullIdent );
+
+				var error = await Assert.ThrowsExceptionAsync<AggregateException>( () => AssetSystem.InstallAsync( package ) );
+				Assert.IsInstanceOfType<InvalidDataException>( error.InnerException );
+				Assert.AreEqual( missingFileList, package.Revision.Manifest is not null );
+				Assert.AreSame( package, directory.FindPackage( package.FullIdent ) );
+				Assert.IsFalse( await directory.ValidatePackageAsync( package ) );
+				Assert.AreEqual( "glass.vmat", AssetSystem.GetInstalledPrimaryPath( package.FullIdent, installed ) );
+
+				fs.WriteAllText( "glass.vmat_c", "wrong size" );
+				Assert.IsNull( AssetSystem.GetInstalledPrimaryPath( package.FullIdent, installed ) );
+				fs.WriteAllText( "glass.vmat_c", "" );
+				var replacement = MakePackage( "clouddirtest", "offline", "material", 1, """{"PrimaryAsset":"glass.vmat"}""" );
+				directory.AddFile( "glass.vmat_c", "0", 0, replacement );
+				directory.AddPackage( replacement );
+				Assert.AreEqual( "glass.vmat", AssetSystem.GetInstalledPrimaryPath( package.FullIdent, replacement.Revision ) );
+				Assert.IsNull( AssetSystem.GetInstalledPrimaryPath( package.FullIdent, installed ) );
+			} );
+		}
+		finally
+		{
+			AssetSystem.CloudDirectory = previous;
 		}
 	}
 

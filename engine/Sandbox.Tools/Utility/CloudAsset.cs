@@ -8,39 +8,40 @@ namespace Editor;
 
 public class CloudAsset
 {
-	/// <summary>
-	/// Checks if a package is installed on disk, including checking the version if it's present in the ident.
-	/// </summary>
-	/// <param name="ident"></param>
-	/// <returns></returns>
-	private static bool IsInstalled( string ident )
+	internal record PendingInstall( string Ident, Package Installed )
 	{
-		// this shouldn't really happen, but I guess just in case someone fudges a file
-		if ( !Package.TryParseIdentParts( ident, out var parts ) )
-			return true;
-
-		if ( Project.FindByIdent( parts.org, parts.package ) is not null )
-			return true;
-
-		var packageIdentNoVersion = $"{parts.org}.{parts.package}";
-
-		// Putting this here while I look into why vmaps are referencing their own game projects 
-		if ( packageIdentNoVersion == Game.Ident )
-			return true;
-
-		// Do we have this package on disk already?
-		var localPackage = AssetSystem.CloudDirectory?.FindPackage( packageIdentNoVersion );
-		if ( localPackage is null )
-			return false;
-
-		// If it's pinned to a version, check we're on that
-		if ( parts.version is not null && localPackage.Revision.VersionId != parts.version )
+		public async Task<Package> ResolveAsync( bool partial )
 		{
-			Log.Info( $"Package '{packageIdentNoVersion}' version mismatch, updating.. (current: {localPackage.Revision.VersionId}, required: {parts.version})" );
-			return false;
-		}
+			if ( Installed is null )
+				return await Package.FetchAsync( Ident, partial );
 
-		return true;
+			// Don't resurrect a package that was removed or replaced while validating the batch.
+			return ReferenceEquals( Installed, AssetSystem.CloudDirectory?.FindPackage( Ident ) ) ? Installed : null;
+		}
+	}
+
+	internal static async Task<PendingInstall[]> GetPendingInstalls( IEnumerable<string> packages, CancellationToken token = default )
+	{
+		var checks = DeduplicateReferences( packages ).Select( async ident =>
+		{
+			token.ThrowIfCancellationRequested();
+			if ( !Package.TryParseIdentParts( ident, out var parts ) || Project.FindByIdent( parts.org, parts.package ) is not null )
+				return null;
+
+			var name = Package.FormatIdent( parts.org, parts.package );
+			if ( name == Game.Ident ) return null;
+
+			var directory = AssetSystem.CloudDirectory;
+			var installed = directory?.FindPackage( name );
+			if ( installed is null || (parts.version is { } pin && installed.Revision.VersionId != pin) )
+				return new PendingInstall( ident, null );
+
+			// A matching or unpinned reference needs the installed manifest, even when files are missing.
+			if ( await directory.ValidatePackageAsync( installed, token ) ) return null;
+			return new PendingInstall( ident, installed );
+		} );
+
+		return (await Task.WhenAll( checks )).Where( x => x is not null ).ToArray();
 	}
 
 	/// <summary>
@@ -105,7 +106,7 @@ public class CloudAsset
 	/// </summary>
 	public static async Task<bool> Install( string windowTitle, IEnumerable<string> packages )
 	{
-		var undownloaded = DeduplicateReferences( packages ).Where( x => !IsInstalled( x ) ).ToArray();
+		var undownloaded = await GetPendingInstalls( packages );
 		if ( undownloaded.Length == 0 ) return true;
 
 		if ( Backend.Package is null )
@@ -121,9 +122,9 @@ public class CloudAsset
 		int total = undownloaded.Length;
 		int i = 0;
 
-		await undownloaded.ForEachTaskAsync( async ident =>
+		await undownloaded.ForEachTaskAsync( async pending =>
 		{
-			Package package = await Package.FetchAsync( ident, true );
+			Package package = await pending.ResolveAsync( true );
 			if ( package?.Revision is null )
 				return;
 
@@ -138,7 +139,7 @@ public class CloudAsset
 			}
 			catch ( AggregateException ex )
 			{
-				Log.Warning( ex, $"Error installing package {ident}" );
+				Log.Warning( ex, $"Error installing package {pending.Ident}" );
 			}
 
 		}, token: cancel, maxRunning: 8 );
@@ -152,7 +153,7 @@ public class CloudAsset
 	/// </summary>
 	public static async Task<bool> Install( IEnumerable<string> packages, CancellationToken token )
 	{
-		var undownloaded = DeduplicateReferences( packages ).Where( x => !IsInstalled( x ) ).ToArray();
+		var undownloaded = await GetPendingInstalls( packages, token );
 		if ( undownloaded.Length == 0 ) return true;
 
 		if ( Backend.Package is null )
@@ -166,21 +167,21 @@ public class CloudAsset
 
 		Log.Info( $"Installing {total:n0} missing cloud assets.." );
 
-		await undownloaded.ForEachTaskAsync( async ident =>
+		await undownloaded.ForEachTaskAsync( async pending =>
 		{
 			try
 			{
-				Package package = await Package.FetchAsync( ident, false );
+				Package package = await pending.ResolveAsync( false );
 				if ( package == null )
 					return;
 
 				await AssetSystem.InstallAsync( package, false, null, token );
 
-				Log.Info( $"[{Interlocked.Increment( ref installed )}/{total}] '{ident}' installed." );
+				Log.Info( $"[{Interlocked.Increment( ref installed )}/{total}] '{pending.Ident}' installed." );
 			}
 			catch ( System.Exception e )
 			{
-				Log.Warning( e, $"Error installing package {ident}" );
+				Log.Warning( e, $"Error installing package {pending.Ident}" );
 			}
 		}, token: token, maxRunning: 8 );
 
