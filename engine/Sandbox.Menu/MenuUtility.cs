@@ -390,6 +390,16 @@ public static partial class MenuUtility
 		return await Networking.QueryServers( game, lan ? null : map, new Dictionary<string, string>(), timeout.Token, lan, includeOutdated: !lan, found );
 	}
 
+	public static void CheckServerPlayers( IEnumerable<Network.LobbyInformation> servers, string game )
+	{
+		// Only check empty servers when browsing a specific game.
+		if ( game is not null ) servers = servers.Where( x => x.Game == game );
+		_ = ServerPlayerChecks.Shared.CheckAsync( servers, includeEmpty: game is not null );
+	}
+
+	public static int PlayerChecksRevision => ServerPlayerChecks.Shared.Revision;
+	public static bool PlayerQueryFailed( Network.LobbyInformation server ) => ServerPlayerChecks.Shared.Failed( server );
+
 	/// <summary>
 	/// The Workshop ids of the addons a server runs, comma separated. A dedicated server is asked for them.
 	/// </summary>

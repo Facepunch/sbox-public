@@ -519,7 +519,8 @@ public static partial class Networking
 		//
 		// try to join most populated with the fewest historic hosts
 		//
-		foreach ( var lobby in lobbies.OrderByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) ) )
+		foreach ( var lobby in lobbies.OrderBy( Services.ServerPlayerChecks.Shared.Failed )
+			.ThenByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) ) )
 		{
 			Log.Info( $"Trying to connect to {lobby.LobbyId} ({lobby.Name}).." );
 			if ( await TryConnectSteamId( lobby.LobbyId ) )

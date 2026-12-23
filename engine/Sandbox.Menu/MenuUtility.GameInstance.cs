@@ -213,7 +213,8 @@ public static partial class MenuUtility
 			report.SetValue( "found", lobbies.Count );
 			report.SetValue( "open", lobbies.Count( x => !x.IsFull ) );
 
-			var orderedLobbies = lobbies.OrderBy( lobby => lobby.ContainsFriends )
+			var orderedLobbies = lobbies.OrderBy( PlayerQueryFailed )
+				.ThenBy( lobby => lobby.ContainsFriends )
 				.ThenByDescending( lobby => lobby.Members );
 
 			foreach ( var lobby in orderedLobbies )

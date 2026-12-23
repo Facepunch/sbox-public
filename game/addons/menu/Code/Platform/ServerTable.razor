@@ -15,7 +15,7 @@
 <root>
 
     <table columns="28px minmax( 172px, 1fr ) @(ShowGame ? "minmax( 132px, 196px ) " : "")minmax( 112px, 212px ) minmax( 84px, 96px ) minmax( 62px, 86px )" align="left left @(ShowGame ? "left " : "")left right right"
-           sortcolumn=@sortBy sortdescending=@sortDescending onsort=@Sort>
+           sortcolumn=@(sortBy ?? (Internet && Servers.Any( MenuUtility.PlayerQueryFailed ) ? "" : "players")) sortdescending=@sortDescending onsort=@Sort>
         <thead>
             <tr>
                 <th></th>
@@ -32,7 +32,7 @@
 
         <tbody @ref="Body">
             @* Only before the first ones are in - they come in as they're found, and the shapes stayed under them *@
-            @if ( Loading && Sorted.Count == 0 )
+            @if ( Loading && Servers.Count == 0 )
             {
                 @* A server row's shape in each column - who's hosting, its name, its game, map, how full and ping *@
                 @for ( var i = 0; i < 12; i++ )
@@ -111,7 +111,7 @@
     </table>
 
     @* Over the whole list, in the middle of it - not a row of the table's, which scrolls *@
-    @if ( !Loading && Sorted.Count == 0 )
+    @if ( !Loading && Servers.Count == 0 )
     {
         <div class="empty">
             <i>dns</i>
@@ -146,8 +146,10 @@
     /// </summary>
     [Parameter] public bool ShowGame { get; set; }
 
+    [Parameter] public bool Internet { get; set; }
+
     Panel Body;
-    string sortBy = "players";
+    string sortBy;
     bool sortDescending = true;
 
     List<LobbyInformation> Sorted
@@ -158,6 +160,7 @@
 
             IEnumerable<LobbyInformation> sorted = sortBy switch
             {
+                null when Internet => servers.OrderBy( MenuUtility.PlayerQueryFailed ).ThenByDescending( x => x.Members ),
                 "game" => sortDescending ? servers.OrderByDescending( x => MenuHelpers.CachedTitle( x.Game ) ) : servers.OrderBy( x => MenuHelpers.CachedTitle( x.Game ) ),
                 "name" => sortDescending ? servers.OrderByDescending( x => x.Name ) : servers.OrderBy( x => x.Name ),
                 "map" => sortDescending ? servers.OrderByDescending( x => MenuHelpers.MapTitle( x.Map ) ) : servers.OrderBy( x => MenuHelpers.MapTitle( x.Map ) ),
@@ -280,5 +283,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( ServersHash, sortBy, sortDescending, MenuHelpers.FriendsPlaying.Key, EmptyText, HashCode.Combine( MenuHelpers.HasAuthority, Loading, ShowGame ) );
+    protected override int BuildHash() => HashCode.Combine( ServersHash, sortBy, sortDescending, MenuHelpers.FriendsPlaying.Key, EmptyText, Internet, MenuUtility.PlayerChecksRevision, HashCode.Combine( MenuHelpers.HasAuthority, Loading, ShowGame ) );
 }
