@@ -406,6 +406,57 @@ public class UploadPageTests : GpuTest
 	}
 
 	/// <summary>
+	/// What a load leaves, hundreds of lists nothing uses, is freed after <see cref="Device.BurstSpareSeconds"/> rather than
+	/// the lists' own seconds, over many frames. A smaller number waits as before
+	/// (<see cref="SpareListsWaitTheirOwnSeconds"/>).
+	/// </summary>
+	[TestMethod]
+	public void ALoadsSpareListsAreFreedSoonAfterIt()
+	{
+		var spareSeconds = Device.Allocator.SpareSeconds;
+		var listSeconds = Device.CommandListSpareSeconds;
+		var burstSeconds = Device.BurstSpareSeconds;
+		try
+		{
+			for ( ulong i = 0; i <= 2 * Device.UploadPageIdleFrames; i++ ) Device.BeginFrame();
+			Device.Allocator.SpareSeconds = 0.01;
+			Device.CommandListSpareSeconds = 600;
+			Device.BurstSpareSeconds = 600;
+
+			var lists = new CommandList[Device.BurstSpareLists + 100];
+			for ( int i = 0; i < lists.Length; i++ ) lists[i] = Device.BeginCommandList( QueueType.Graphics, "Load" );
+			SyncPoint done = default;
+			foreach ( var list in lists ) done = Device.Submit( list );
+			Device.Wait( done );
+			for ( ulong i = 0; i <= 2 * Device.BurstSpareFrames; i++ ) Device.BeginFrame();
+			Assert.IsTrue( Device.FreeCommandLists( QueueType.Graphics ) >= lists.Length, "kept until the burst's seconds are over" );
+
+			Device.BurstSpareSeconds = 0.01;
+			var most = 0;
+			var waiting = 0;
+			for ( ulong i = 0; i <= 3 * Device.BurstSpareFrames; i++ )
+			{
+				// Three windows, the first of which began before the burst
+				if ( i % Device.BurstSpareFrames == 0 ) System.Threading.Thread.Sleep( 20 );
+				Device.BeginFrame();
+				most = Math.Max( most, waiting - Device.ListsWaitingToBeFreed );
+				waiting = Device.ListsWaitingToBeFreed;
+			}
+
+			Assert.AreEqual( Device.KeptFreeCommandLists, Device.FreeCommandLists( QueueType.Graphics ) );
+			Assert.IsTrue( most <= Device.ListsFreedPerFrame + lists.Length / 64, $"{most} destroyed in one frame" );
+			for ( ulong i = 0; i < 2 * Device.BurstSpareFrames; i++ ) Device.BeginFrame();
+			Assert.AreEqual( 0, Device.ListsWaitingToBeFreed );
+		}
+		finally
+		{
+			Device.Allocator.SpareSeconds = spareSeconds;
+			Device.CommandListSpareSeconds = listSeconds;
+			Device.BurstSpareSeconds = burstSeconds;
+		}
+	}
+
+	/// <summary>
 	/// Frames that take a few lists fewer than before (a child view that comes and goes) free the lists they no longer use, but
 	/// the spares kept keep their command memory: the next frames record into them, and each would grow its pool again.
 	/// </summary>
