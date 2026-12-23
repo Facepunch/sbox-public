@@ -155,6 +155,50 @@ public unsafe ref struct ByteStream
 	/// </summary>
 	public void EnsureCanWrite( int size ) => GetWriteBuffer( size );
 
+	/// <summary>
+	/// Backfill a 7-bit length at the reserved byte. Small bodies stay in place.
+	/// </summary>
+	internal void FinishLengthPrefix( int start )
+	{
+		var length = position - start - 1;
+		var extra = System.Numerics.BitOperations.Log2( (uint)length ) / 7;
+		var buffer = GetWriteBuffer( extra );
+		if ( extra > 0 )
+		{
+			Buffer.BlockCopy( buffer, start + 1, buffer, start + 1 + extra, length );
+			position += extra;
+			usedSize = Math.Max( usedSize, position );
+		}
+
+		while ( length >= 128 )
+		{
+			buffer[start++] = (byte)((length & 127) | 128);
+			length >>= 7;
+		}
+		buffer[start] = (byte)length;
+	}
+
+	internal ByteStream ReadLengthPrefixedStream()
+	{
+		int length = 0;
+		for ( int shift = 0; shift <= 28; shift += 7 )
+		{
+			if ( !TryRead<byte>( out var b ) || (shift == 28 && b > 7) )
+				break;
+
+			length |= (b & 127) << shift;
+			if ( b < 128 )
+			{
+				if ( length > ReadRemaining )
+					break;
+
+				return ReadByteStream( length );
+			}
+		}
+
+		throw new InvalidDataException( "Invalid BytePack struct length." );
+	}
+
 	// Validates the stream and returns the backing buffer, growing it first if it can't fit `size` more bytes.
 	byte[] GetWriteBuffer( int size )
 	{
