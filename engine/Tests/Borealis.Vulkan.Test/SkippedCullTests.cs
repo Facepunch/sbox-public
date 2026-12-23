@@ -18,7 +18,11 @@ public class SkippedCullTests : RenderGpuTest
 	const int Width = 480, Height = 300;
 
 	[TestCleanup]
-	public void StopSkipping() => BackendContext.SkipCullsForTests = false;
+	public void StopSkipping()
+	{
+		BackendContext.SkipCullsForTests = false;
+		BackendContext.MaxCullRegionBytes = 1L << 30;
+	}
 
 	static int Different( byte[] a, byte[] b )
 	{
@@ -106,12 +110,13 @@ public class SkippedCullTests : RenderGpuTest
 	/// <summary>
 	/// The resident cull's setup skipped (its expansion and culls): no call draws from what it would have culled, each culls
 	/// its own or draws the CPU-driven way, and the picture is what each call culling its own draws. Its plans' entry records
-	/// are expanded by the next setup that runs.
+	/// are expanded by the next setup that runs. With regions limited, a setup too big for one dispatch splits it, and what
+	/// still doesn't fit culls per call, resident meshes included.
 	/// </summary>
 	[TestMethod]
 	public void SkippedResidentCullsDrawWhatEachCallCulls()
 	{
-		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true, GpuDrivenResidentMeshes = true };
 		GpuDrivenTests.RequireGpuDrivenDepth( backend );
 		GpuDrivenTests.RequireCountedDraws( backend );
 		if ( backend.ResidentCullShader is null ) Missing.Content( "borealis_resident_cull_cs isn't compiled" );
@@ -171,6 +176,52 @@ public class SkippedCullTests : RenderGpuTest
 			var again = Frame( true );
 			Assert.IsTrue( backend.ResidentCullCalls > calls, "the next setup culls again, and calls draw from it" );
 			Assert.AreEqual( 0, Different( own, again ), "what each call culling its own draws" );
+
+			// Regions over the limit: each call culls its own, then goes CPU-driven when that's over it too
+			for ( long limit = 1 << 20; limit > 0; limit /= 2 )
+			{
+				BackendContext.MaxCullRegionBytes = limit;
+				calls = backend.ResidentCullCalls;
+				Assert.AreEqual( 0, Different( own, Frame( true ) ), $"limited to {limit} bytes" );
+			}
+
+			Assert.AreEqual( calls, backend.ResidentCullCalls, "nothing fits one byte: no call drew from the setup" );
+
+			// A static mesh beside the row, drawn resident: unlike the aggregate it has no CPU-driven way, so its calls' culls must run
+			BackendContext.MaxCullRegionBytes = 1L << 30;
+			var meshMaterial = backend.CreateMaterial( "Skipped resident mesh", new Color( 0.9f, 0.2f, 0.2f ) );
+			world.Add( new MeshObject( ObjectAttributeTests.BoxMesh( backend, meshMaterial ), new Transform( new Vector3( 0, 130, 40 ) ) ) { IsStatic = true } );
+
+			var aggregateOnly = own;
+			for ( int i = 0; i < 3; i++ ) Frame( false );
+			own = Frame( false );
+			Assert.IsTrue( Different( aggregateOnly, own ) > 1000, "the mesh is in view" );
+			calls = backend.ResidentCullCalls;
+			for ( int i = 0; i < 4 && backend.ResidentCullCalls == calls; i++ ) Frame( true );
+
+			var dispatches = backend.ResidentCullDispatches;
+			var residentViews = backend.ResidentCullViews;
+			Assert.AreEqual( 0, Different( own, Frame( true ) ), "the resident cull draws both" );
+			dispatches = backend.ResidentCullDispatches - dispatches;
+			residentViews = backend.ResidentCullViews - residentViews;
+			Assert.IsTrue( dispatches > 0, "the resident cull dispatched" );
+
+			// Straight from resident draws to nothing fitting: the first frame already draws both
+			BackendContext.MaxCullRegionBytes = 1;
+			Assert.AreEqual( 0, Different( own, Frame( true ) ), "the first frame limited to one byte" );
+
+			// Small steps, to land where each view's region fits but not all of a dispatch's together
+			var split = false;
+			for ( long limit = 1 << 20; limit > 0; limit = limit * 7 / 8 )
+			{
+				BackendContext.MaxCullRegionBytes = limit;
+				var beforeDispatches = backend.ResidentCullDispatches;
+				var beforeViews = backend.ResidentCullViews;
+				Assert.AreEqual( 0, Different( own, Frame( true ) ), $"with a mesh, limited to {limit} bytes" );
+				split |= backend.ResidentCullViews - beforeViews == residentViews && backend.ResidentCullDispatches - beforeDispatches > dispatches;
+			}
+
+			Assert.IsTrue( split, "a dispatch too big for the limit split, culling every view" );
 			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
 		}
 		finally

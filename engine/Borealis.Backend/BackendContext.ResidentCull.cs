@@ -49,12 +49,12 @@ internal sealed partial class BackendContext
 		public int Slots, Candidates;
 		public int[] Counts = [];
 		public uint[] Words = [];
-		public int HiZSlots;
+		public int HiZSlots, HiZDeferrable;
 		(int First, int Count)[] hiZRuns = [];
 		public ReadOnlySpan<(int First, int Count)> SecondPhase => HiZ && Budgeted ? hiZRuns.AsSpan( 0, Plan.Runs.Length ) : default;
 
-		// Grouped plans have no extra meshlet runs. Each candidate needs at most one command, in its
-		// batch's ordinary run. Count even the batches of groups that span runs and can't be rejected.
+		// Each candidate needs at most one command in its batch's ordinary run, besides its meshlets' (FinishBudget).
+		// Count even the batches of groups that span runs and can't be rejected.
 		static int[] HiZCounts( GpuDrivenPlan plan )
 		{
 			var counts = new int[plan.Runs.Length];
@@ -85,7 +85,7 @@ internal sealed partial class BackendContext
 			Candidates -= count;
 			Counts[group.Run] -= count;
 			if ( HiZ ) hiZRuns[group.Run].Count -= group.HiZCount;
-			if ( group.CompactRun >= 0 ) Counts[group.CompactRun] -= count;
+			if ( group.CompactRun >= 0 ) Counts[group.CompactRun] -= group.CompactCount;
 		}
 
 		public void FinishBudget()
@@ -94,15 +94,20 @@ internal sealed partial class BackendContext
 			// count still tells recording to skip the pipeline bind and indirect draw.
 			Slots = 0;
 			HiZSlots = 0;
+			HiZDeferrable = 0;
 			for ( int i = 0; i < Plan.Runs.Length; i++ )
 			{
 				Words[i * 2] = (uint)Slots;
 				Slots += Math.Max( 1, Counts[i] );
 				if ( !HiZ ) continue;
+				HiZDeferrable += hiZRuns[i].Count;
+
+				// History can leave any entry's meshlets for the second phase
+				if ( Plan.Compacted[i] ) hiZRuns[i].Count = Counts[i];
 				hiZRuns[i].First = HiZSlots;
 				HiZSlots += hiZRuns[i].Count;
 			}
-			if ( HiZSlots == 0 ) HiZ = false;
+			if ( HiZDeferrable == 0 ) HiZ = false;
 		}
 	}
 
@@ -131,34 +136,34 @@ internal sealed partial class BackendContext
 
 	/// <summary>
 	/// The region follows the per-call layout. One word per batch after the view record lets statistics count each
-	/// surviving batch once.
+	/// surviving batch once. The offsets hold only while Bytes is within <see cref="MaxCullRegionBytes"/>.
 	/// </summary>
-	internal static (int Bytes, int Runs, int Listed, int Instances, int FragmentWords, int Commands, int HiZ, int HiZFirstSlot) ResidentRegion( ResidentAssignment work )
+	internal static (long Bytes, int Runs, int Listed, int Instances, int FragmentWords, int Commands, int HiZ, int HiZFirstSlot) ResidentRegion( ResidentAssignment work )
 	{
 		var plan = work.Plan;
 		var ids = plan.Key.Ids;
 		var hiz = work.HiZ;
 		var lists = Listing( work );
-		var fragments = work.Budgeted ? work.Candidates : plan.Fragments;
-		var slots = work.Budgeted ? work.Slots : plan.Written + plan.CompactUsed;
+		long fragments = work.Budgeted ? work.Candidates : plan.Fragments;
+		long slots = work.Budgeted ? work.Slots : plan.Written + plan.CompactUsed;
 		var hizFirstSlot = hiz ? slots : 0;
 		slots += hiz && work.Budgeted ? work.HiZSlots : hizFirstSlot;
 		var runs = CullViewBytes + SeenBytes( plan );
 		var listed = (runs + plan.Runs.Length * MultiDraw.Size + 15) & ~15;
 		var instances = listed + (lists ? ListedArguments.Size + fragments * ListedFragment.Size : 0);
 		var fragmentWords = instances + slots * GpuDrivenTables.InstanceStride;
-		var commands = (fragmentWords + (ids ? slots * 4 : 0) + 15) & ~15;
-		var bytes = (commands + slots * GpuDrivenTables.CommandStride + 15) & ~15;
+		var commands = (fragmentWords + (ids ? slots * 4 : 0) + 15) & ~15L;
+		var bytes = (commands + slots * GpuDrivenTables.CommandStride + 15) & ~15L;
 		var tail = hiz ? bytes : 0;
-		if ( hiz ) bytes += HiZTailBytes( plan.Runs.Length * MultiDraw.Size, work.Budgeted ? work.HiZSlots : fragments );
-		return (bytes, runs, listed, instances, fragmentWords, commands, tail, hizFirstSlot);
+		if ( hiz ) bytes += HiZHeadBytes( plan.Runs.Length * MultiDraw.Size ) + (work.Budgeted ? work.HiZDeferrable : fragments) * HiZCandidate.Size;
+		return (bytes, runs, listed, (int)instances, (int)fragmentWords, (int)commands, (int)tail, (int)hizFirstSlot);
 	}
 
 	/// <summary>
-	/// The 16-byte-aligned Hi-Z tail contains second-phase multi-draws, dispatch arguments, counters and one candidate
-	/// per fragment.
+	/// The 16-byte-aligned Hi-Z tail starts with second-phase multi-draws, dispatch arguments and counters. One candidate
+	/// per fragment follows them.
 	/// </summary>
-	static int HiZTailBytes( int runBytes, int fragments ) => ((runBytes + 15) & ~15) + ListedArguments.Size + HiZCandidates.Size + fragments * HiZCandidate.Size;
+	static int HiZHeadBytes( int runBytes ) => ((runBytes + 15) & ~15) + ListedArguments.Size + HiZCandidates.Size;
 
 	/// <summary>
 	/// Initialize second-phase runs after the first phase's slots, with zero counts and empty dispatch arguments.
@@ -441,7 +446,7 @@ internal sealed partial class BackendContext
 				var found = -1;
 				for ( int g = phaseStart; g < groups && found < 0; g++ )
 				{
-					var other = GroupVisibility( residentGroups[g] );
+					var other = GroupVisibility( CollectionsMarshal.AsSpan( residentGroups[g] ) );
 					var stamps = StampsOf( work );
 					if ( stamps is null || other is null || ReferenceEquals( other, stamps ) ) found = g;
 				}
@@ -512,10 +517,7 @@ internal sealed partial class BackendContext
 				PublishResidentStamps( r.List, MemoryAccess.ShaderRead );
 				if ( levels.IsValid ) ResidentBufferReady( r.List, levels, compute, shaderReadWrite );
 			}
-			if ( !DispatchResident( shader, residentGroups[g], views, frame, defer: deferredFrom >= 0 && g >= deferredFrom ) )
-			{
-				foreach ( var work in residentGroups[g] ) work.Skipped = true;
-			}
+			DispatchResident( shader, residentGroups[g], views, frame, defer: deferredFrom >= 0 && g >= deferredFrom );
 		}
 
 		// The later lists read indirect arguments and instance records, not index data, from these regions.
@@ -617,7 +619,7 @@ internal sealed partial class BackendContext
 	static BackendDevice.VisibilityView StampsOf( ResidentAssignment work ) => work.WritesStamps || ReadsStamps( work ) ? work.Visibility : null;
 
 	/// <summary>The visibility whose stamps a group's dispatch binds.</summary>
-	static BackendDevice.VisibilityView GroupVisibility( List<ResidentAssignment> group )
+	static BackendDevice.VisibilityView GroupVisibility( ReadOnlySpan<ResidentAssignment> group )
 	{
 		foreach ( var work in group )
 		{
@@ -627,15 +629,10 @@ internal sealed partial class BackendContext
 		return null;
 	}
 
-	/// <summary>
-	/// One dispatch over a group's plans: the items, the views, and each view's region, in one allocation. False when it was
-	/// skipped.
-	/// </summary>
-	bool DispatchResident( ShaderFile shader, List<ResidentAssignment> group, ReadOnlySpan<GpuDrivenCull> views, uint frame, bool defer = false )
+	/// <summary>Order a group's views by plan and cull them, in as many dispatches as <see cref="MaxCullRegionBytes"/> needs.</summary>
+	void DispatchResident( ShaderFile shader, List<ResidentAssignment> group, ReadOnlySpan<GpuDrivenCull> views, uint frame, bool defer )
 	{
-		var tables = device.GpuDrivenTables;
-
-		// Items by plan, in order of first appearance; a plan's views after one another
+		// Views by plan, in order of first appearance
 		residentItems.Clear();
 		foreach ( var work in group )
 		{
@@ -654,6 +651,27 @@ internal sealed partial class BackendContext
 		group.Clear();
 		group.AddRange( residentOrdered );
 
+		DispatchResidentSlice( shader, CollectionsMarshal.AsSpan( group ), views, frame, defer );
+	}
+
+	/// <summary>
+	/// One dispatch over a slice's plans: the items, the views, and each view's region, in one allocation. A slice too big
+	/// for one is halved, so its views keep their group budgets; a view too big alone, and a skipped dispatch's views, are
+	/// marked <see cref="ResidentAssignment.Skipped"/>.
+	/// </summary>
+	void DispatchResidentSlice( ShaderFile shader, ReadOnlySpan<ResidentAssignment> group, ReadOnlySpan<GpuDrivenCull> views, uint frame, bool defer )
+	{
+		var tables = device.GpuDrivenTables;
+
+		// An item per plan, or more where it has more views than one takes
+		residentItems.Clear();
+		for ( int w = 0, itemViews = 0; w < group.Length; w++, itemViews++ )
+		{
+			if ( w > 0 && itemViews < ResidentItemViews && ReferenceEquals( group[w].Plan, group[w - 1].Plan ) ) continue;
+			residentItems.Add( group[w].Plan );
+			itemViews = 0;
+		}
+
 		// Listing views go last. Their compaction and meshlet passes allocate slots from the run counts before
 		// squeeze reduces them.
 		var squeezeRuns = 0;
@@ -669,11 +687,11 @@ internal sealed partial class BackendContext
 		}
 
 		var budgeted = BudgetResidentGroups( group, views, ReferenceEquals( shader, residentShader ) && residentSupportsGroups );
-		var groupsAt = residentItems.Count * ResidentItemBytes + group.Count * ResidentViewBytes;
+		var groupsAt = residentItems.Count * ResidentItemBytes + group.Length * ResidentViewBytes;
 		var dispatch = MemoryMarshal.AsBytes( CollectionsMarshal.AsSpan( residentDispatch ) );
 		var squeezeAt = groupsAt + dispatch.Length;
 		var headerBytes = (squeezeAt + squeezeRuns * 8 + 15) & ~15;
-		var bytes = headerBytes;
+		long bytes = headerBytes;
 		var stagedBytes = headerBytes;
 		var deviceRegion = DeviceCullRegions;
 		foreach ( var work in group )
@@ -681,16 +699,35 @@ internal sealed partial class BackendContext
 			var listing = Listing( work );
 			var layout = ResidentRegion( work );
 			bytes += layout.Bytes;
-			stagedBytes += layout.Listed + (listing ? ListedArguments.Size : 0) - (deviceRegion ? SeenBytes( work.Plan ) : 0) + (work.HiZ ? HiZTailBytes( work.Plan.Runs.Length * MultiDraw.Size, 0 ) : 0);
+			stagedBytes += layout.Listed + (listing ? ListedArguments.Size : 0) - (deviceRegion ? SeenBytes( work.Plan ) : 0) + (work.HiZ ? HiZHeadBytes( work.Plan.Runs.Length * MultiDraw.Size ) : 0);
+		}
+
+		if ( bytes > MaxCullRegionBytes )
+		{
+			if ( group.Length > 1 )
+			{
+				var half = group.Length / 2;
+				DispatchResidentSlice( shader, group[..half], views, frame, defer );
+				// The halves can hold one view's prepass and forward, which keep the same LOD levels
+				if ( device.LodStore?.State is { IsValid: true } kept )
+					ResidentBufferReady( recording.List, kept, PipelineStage.ComputeShader, MemoryAccess.ShaderRead | MemoryAccess.ShaderWrite );
+				DispatchResidentSlice( shader, group[half..], views, frame, defer );
+				return;
+			}
+
+			// Its call culls its own instead
+			Gpu.Breadcrumb( $"resident cull region too big for one view, budgeted {budgeted}, MiB asked:", bytes >> 20 );
+			group[0].Skipped = true;
+			return;
 		}
 
 		var list = recording.List;
 		if ( !deviceRegion ) System.Threading.Interlocked.Increment( ref device.HostCullRegions );
-		var (buffer, slot, offset) = deviceRegion ? tables.AllocateDeviceCull( bytes ) : tables.Allocate( bytes );
+		var (buffer, slot, offset) = deviceRegion ? tables.AllocateDeviceCull( (int)bytes ) : tables.Allocate( (int)bytes );
 		var upload = deviceRegion ? list.AllocateUpload( stagedBytes, 16 ) : default;
-		var data = deviceRegion ? upload.Data : Gpu.Map( buffer ).Slice( (int)offset, bytes );
+		var data = deviceRegion ? upload.Data : Gpu.Map( buffer ).Slice( (int)offset, (int)bytes );
 		var items = MemoryMarshal.Cast<byte, ResidentCullItem>( data[..(residentItems.Count * ResidentItemBytes)] );
-		var viewRecords = MemoryMarshal.Cast<byte, ResidentCullView>( data.Slice( residentItems.Count * ResidentItemBytes, group.Count * ResidentViewBytes ) );
+		var viewRecords = MemoryMarshal.Cast<byte, ResidentCullView>( data.Slice( residentItems.Count * ResidentItemBytes, group.Length * ResidentViewBytes ) );
 		dispatch.CopyTo( data[groupsAt..] );
 		var squeezeTable = MemoryMarshal.Cast<byte, uint>( data.Slice( squeezeAt, squeezeRuns * 8 ) );
 		var squeezedNow = 0;
@@ -703,11 +740,11 @@ internal sealed partial class BackendContext
 		// Entries by views submitted (before the cull skips groups of entries no view reaches), for the counters
 		var candidates = 0L;
 		var item = -1;
-		for ( int w = 0; w < group.Count; w++ )
+		for ( int w = 0; w < group.Length; w++ )
 		{
 			var work = group[w];
 			var plan = work.Plan;
-			if ( item < 0 || !ReferenceEquals( residentItems[item], plan ) )
+			if ( item < 0 || items[item].Views == ResidentItemViews || !ReferenceEquals( residentItems[item], plan ) )
 			{
 				item++;
 				entries = (entries + 63) & ~63u;
@@ -726,7 +763,7 @@ internal sealed partial class BackendContext
 			// Staged for a device region without the survivor flags (the GPU clears those), so what follows them sits earlier
 			var shift = deviceRegion ? SeenBytes( plan ) : 0;
 			var inputBytes = layout.Listed + (listing ? ListedArguments.Size : 0) - shift;
-			var region = deviceRegion ? data.Slice( stagedAt, inputBytes ) : data.Slice( at, layout.Bytes );
+			var region = deviceRegion ? data.Slice( stagedAt, inputBytes ) : data.Slice( at, (int)layout.Bytes );
 			var (compacted, compacted16) = meshlets ? MeshletCompacted( work.Visibility ) : work.Visibility is { } own ? (own.Compacted, default) : default;
 			var regionOffset = offset + at;
 
@@ -735,7 +772,7 @@ internal sealed partial class BackendContext
 				: plan.ResidentRunWords ??= ResidentRunWords( plan );
 			runWords.CopyTo( MemoryMarshal.Cast<byte, uint>( region.Slice( layout.Runs - shift, runWords.Length * 4 ) ) );
 			// A device region stages the Hi-Z tail's arguments after the rest of the view's input
-			var hizHeadBytes = work.HiZ ? HiZTailBytes( plan.Runs.Length * MultiDraw.Size, 0 ) : 0;
+			var hizHeadBytes = work.HiZ ? HiZHeadBytes( plan.Runs.Length * MultiDraw.Size ) : 0;
 			var hizRuns = MemoryMarshal.Cast<uint, MultiDraw>( runWords );
 			var hiz = !work.HiZ ? default : deviceRegion
 				? WriteHiZTail( data.Slice( stagedAt + inputBytes, hizHeadBytes ), 0, hizRuns, layout.HiZFirstSlot, layout.HiZ, work.SecondPhase )
@@ -789,7 +826,7 @@ internal sealed partial class BackendContext
 				if ( work.HiZ ) list.CopyBuffer( upload.Buffer, upload.Offset + stagedAt + inputBytes, buffer, regionOffset + layout.HiZ, hizHeadBytes );
 				stagedAt += inputBytes + hizHeadBytes;
 			}
-			at += layout.Bytes;
+			at += (int)layout.Bytes;
 		}
 
 		var slots = tables.Slots;
@@ -821,7 +858,7 @@ internal sealed partial class BackendContext
 			BarrierCullInputs( list );
 		}
 		var threads = budgeted ? Math.Max( 1, residentDispatch.Count * 64 ) : (int)entries;
-		device.CountResidentCull( residentItems.Count, group.Count, budgeted ? residentDispatch.Count * 64 : entries, candidates );
+		device.CountResidentCull( residentItems.Count, group.Length, budgeted ? residentDispatch.Count * 64 : entries, candidates );
 		if ( defer )
 		{
 			// Its inputs are copied in now; the dispatch waits for the receiver masks
@@ -841,16 +878,22 @@ internal sealed partial class BackendContext
 				later.Regions.Add( (work.Region.Buffer, work.Region.Offset, regionBytes, stages, access) );
 				later.Assignments.Add( work );
 			}
-			return true;
+			return;
 		}
 
-		if ( !DispatchResidentShader( shader, buffer, visibility?.Stamps ?? default, threads, fades.States ) ) return false;
-		if ( squeezeNow == 0 ) return true;
+		var culled = DispatchResidentShader( shader, buffer, visibility?.Stamps ?? default, threads, fades.States );
+		if ( culled && squeezeNow > 0 )
+		{
+			// The empty commands the cull's instanced draws left, squeezed out of their multi-draws before anything draws them
+			ResidentBufferReady( list, buffer, PipelineStage.ComputeShader, MemoryAccess.ShaderRead | MemoryAccess.ShaderWrite );
+			MemoryMarshal.Write( residentConstants, new ResidentCullConstants { Squeeze = (uint)(offset + squeezeAt), SqueezeRuns = (uint)squeezeNow, Merge = 1 } );
+			culled = DispatchResidentShader( shader, buffer, default, squeezeNow * 64, default );
+		}
 
-		// The empty commands the cull's instanced draws left, squeezed out of their multi-draws before anything draws them
-		ResidentBufferReady( list, buffer, PipelineStage.ComputeShader, MemoryAccess.ShaderRead | MemoryAccess.ShaderWrite );
-		MemoryMarshal.Write( residentConstants, new ResidentCullConstants { Squeeze = (uint)(offset + squeezeAt), SqueezeRuns = (uint)squeezeNow, Merge = 1 } );
-		return DispatchResidentShader( shader, buffer, default, squeezeNow * 64, default );
+		if ( !culled )
+		{
+			foreach ( var work in group ) work.Skipped = true;
+		}
 	}
 
 	/// <summary>

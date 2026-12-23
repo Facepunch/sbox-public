@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
@@ -14,7 +15,10 @@ internal sealed partial class BackendContext
 	{
 		public Vector3 Low, High;
 		public float MaxRadiusSquared, FadeEnd, MaxLodSwitch;
-		public int Run, CompactRun, HiZCount;
+
+		/// <summary>Its multi-draw, or -1 to keep its reservation in every view; its compacted one, or -1, and the slots it can take there.</summary>
+		public int Run, CompactRun, CompactCount;
+		public int HiZCount;
 		public bool FadesLods;
 
 		// HiZDeferred in gpu_driven_cull.slangh can defer only an ID draw with both visibility ranges.
@@ -112,35 +116,55 @@ internal sealed partial class BackendContext
 		}
 	}
 
+	/// <summary>Entries a plan needs before its views' regions shrink to the groups they can see. Settable for tests.</summary>
+	internal static int ResidentGroupMinimum { get; set; } = 8192;
+
 	/// <summary>
-	/// Make bounds once in exactly the order PlanRecords expands. Meshlet plans with extra output runs and
-	/// aggregate batches keep the original layout. Small plans aren't worth an extra indirection.
+	/// Make bounds once in exactly the order PlanRecords expands. Plans drawn with task shaders keep the original
+	/// layout. Small plans aren't worth an extra indirection.
 	/// </summary>
-	ResidentGroup[] ResidentGroups( ReadOnlySpan<GpuDrivenBatch> batches, uint[] records, int buckets, int written, bool meshlets, int compactUsed )
+	ResidentGroup[] ResidentGroups( ReadOnlySpan<GpuDrivenBatch> batches, uint[] records, int buckets, int written, bool meshTasks, bool shadow )
 	{
-		if ( written < 8192 || meshlets && compactUsed != 0 ) return null;
+		if ( written < ResidentGroupMinimum || meshTasks ) return null;
 		var input = MemoryMarshal.Cast<uint, BatchRecord>( records.AsSpan() );
 		foreach ( ref readonly var record in input )
-			if ( (record.Flags & 8) == 0 ) return null;
+			if ( (record.Flags & 4) != 0 ) return null;
 
 		var groups = new ResidentGroup[(written + 63) / 64];
 		int at = 0, batch = 0;
 		for ( int b = 0; b < buckets; b++ )
 		{
-			foreach ( var (_, index) in gpuDrivenBuckets[b].Batches )
+			var bucket = gpuDrivenBuckets[b];
+			var bucketMeshlets = bucket.PrepassMeshlets || bucket.ShadowMeshlets;
+			foreach ( var (_, index) in bucket.Batches )
 			{
 				ref readonly var record = ref input[batch++];
-				var owner = (ResidentMeshes)batches[index].Owner;
-				var compact = (record.Flags & 2) != 0 ? (int)record.Moved : -1;
-				var fade = owner.FadesByDistance ? owner.Fade.End : float.PositiveInfinity;
+
+				// A map's fragments have no LODs or distance fade for the CPU to test
+				var meshes = batches[index].Owner as ResidentMeshes;
+				var aggregate = batches[index].Owner as AggregateObject;
+				var centers = meshes is not null ? meshes.Centers : aggregate.Centers;
+				var extents = meshes is not null ? meshes.Extents : aggregate.Extents;
+				var count = (int)record.Count;
+
+				// Slots its entries can take in the bucket's compacted multi-draws: 32-bit indices, then 16-bit meshlets
+				var (compact, slots) = (-1, 0);
+				if ( bucketMeshlets )
+				{
+					compact = (int)record.Moved + (cullRuns[(int)record.Run].Format == IndexFormat.UInt16 ? 1 : 0);
+					slots = MeshletSlotsOf( batches[index], shadow );
+				}
+				else if ( (record.Flags & 2) != 0 ) (compact, slots) = ((int)record.Moved, 1);
+
+				var fade = meshes is { FadesByDistance: true } ? meshes.Fade.End : float.PositiveInfinity;
 				var canDefer = ResidentGroup.CanDefer( record );
-				for ( int i = 0; i < owner.Count; )
+				for ( int i = 0; i < count; )
 				{
 					ref var group = ref groups[at / 64];
-					var end = Math.Min( owner.Count, i + 64 - (at & 63) );
-					var low = owner.Centers[i] - owner.Extents[i];
-					var high = owner.Centers[i] + owner.Extents[i];
-					var radius = owner.Extents[i].LengthSquared;
+					var end = Math.Min( count, i + 64 - (at & 63) );
+					var low = centers[i] - extents[i];
+					var high = centers[i] + extents[i];
+					var radius = extents[i].LengthSquared;
 					if ( (at & 63) == 0 )
 					{
 						group.Run = (int)record.Run;
@@ -155,12 +179,14 @@ internal sealed partial class BackendContext
 					}
 
 					if ( canDefer ) group.HiZCount += end - i;
-					group.IncludeLod( batches[index].Lod, owner.LodCount, owner.SwitchDistances, owner.LodScales.AsSpan( i, end - i ), owner.FadesLods );
+					group.CompactCount += (end - i) * slots;
+					if ( meshes is null ) group.MaxLodSwitch = float.PositiveInfinity;
+					else group.IncludeLod( batches[index].Lod, meshes.LodCount, meshes.SwitchDistances, meshes.LodScales.AsSpan( i, end - i ), meshes.FadesLods );
 					at += end - i;
 					for ( i++; i < end; i++ )
 					{
-						var center = owner.Centers[i];
-						var extent = owner.Extents[i];
+						var center = centers[i];
+						var extent = extents[i];
 						low = Vector3.Min( low, center - extent );
 						high = Vector3.Max( high, center + extent );
 						radius = MathF.Max( radius, extent.LengthSquared );
@@ -183,6 +209,12 @@ internal sealed partial class BackendContext
 		return groups;
 	}
 
+	/// <summary>
+	/// Views one item of a dispatch culls: a bit each in the shader's group masks. A plan more views draw takes more items.
+	/// Settable below that for tests.
+	/// </summary>
+	internal static int ResidentItemViews { get; set; } = 32;
+
 	// Reused by this recording context. The upload and draw ranges belong to the frame and its assignments.
 	readonly List<(uint First, uint Views)> residentDispatch = new();
 	bool residentSupportsGroups;
@@ -191,7 +223,7 @@ internal sealed partial class BackendContext
 	/// Build one table shared by the dispatch and the per-view output budgets. Each retained bit reserves the
 	/// group's entries in the ordinary run and (for listing) in its bucket's fallback or compacted run.
 	/// </summary>
-	bool BudgetResidentGroups( List<ResidentAssignment> group, ReadOnlySpan<GpuDrivenCull> views, bool supported )
+	bool BudgetResidentGroups( ReadOnlySpan<ResidentAssignment> group, ReadOnlySpan<GpuDrivenCull> views, bool supported )
 	{
 		residentDispatch.Clear();
 		var filter = false;
@@ -200,17 +232,15 @@ internal sealed partial class BackendContext
 			work.Budgeted = false;
 			filter |= work.Plan.Groups is not null;
 		}
-		if ( !filter || !supported || group.Count > 32 ) return false;
+		if ( !filter || !supported ) return false;
 
-		Span<GroupPlanes> planes = stackalloc GroupPlanes[group.Count];
-		for ( int i = 0; i < group.Count; i++ ) planes[i] = new( views[group[i].ViewIndex] );
-
+		Span<GroupPlanes> planes = stackalloc GroupPlanes[ResidentItemViews];
 		var first = 0u;
-		for ( int start = 0; start < group.Count; )
+		for ( int start = 0; start < group.Length; )
 		{
 			var plan = group[start].Plan;
 			int end = start + 1;
-			while ( end < group.Count && ReferenceEquals( group[end].Plan, plan ) ) end++;
+			while ( end < group.Length && end - start < ResidentItemViews && ReferenceEquals( group[end].Plan, plan ) ) end++;
 			var all = uint.MaxValue >> (32 - (end - start));
 			if ( plan.Groups is null )
 			{
@@ -218,7 +248,11 @@ internal sealed partial class BackendContext
 			}
 			else
 			{
-				for ( int w = start; w < end; w++ ) group[w].BeginBudget();
+				for ( int w = start; w < end; w++ )
+				{
+					planes[w - start] = new( views[group[w].ViewIndex] );
+					group[w].BeginBudget();
+				}
 				for ( int i = 0; i < plan.Groups.Length; i++ )
 				{
 					ref readonly var block = ref plan.Groups[i];
@@ -228,7 +262,7 @@ internal sealed partial class BackendContext
 						for ( int w = start; w < end; w++ )
 						{
 							var work = group[w];
-							if ( !block.Outside( views[work.ViewIndex], planes[w] ) ) continue;
+							if ( !block.Outside( views[work.ViewIndex], planes[w - start] ) ) continue;
 							mask &= ~(1u << (w - start));
 							work.Reject( block, Math.Min( 64, plan.Entries - i * 64 ) );
 						}

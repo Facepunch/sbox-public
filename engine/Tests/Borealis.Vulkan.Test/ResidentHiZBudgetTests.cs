@@ -26,6 +26,7 @@ public class ResidentHiZBudgetTests
 			Written = 195,
 			BatchRecords = MemoryMarshal.Cast<BatchRecord, uint>( batches.AsSpan() ).ToArray(),
 			Runs = [(0, default, default, 0, 128), (1, default, default, 128, 64), (2, default, default, 192, 3)],
+			Compacted = new bool[3],
 		};
 		return new BackendContext.ResidentAssignment { Plan = plan, HiZ = true };
 	}
@@ -93,5 +94,46 @@ public class ResidentHiZBudgetTests
 		Assert.IsTrue( work.SecondPhase.IsEmpty );
 		var full = BackendContext.ResidentRegion( work );
 		Assert.AreEqual( 2 * work.Plan.Written * GpuDrivenTables.InstanceStride, full.FragmentWords - full.Instances );
+	}
+
+	/// <summary>A meshlet run shrinks by the slots a rejected group's meshlets can take, and both phases have room for the rest.</summary>
+	[TestMethod]
+	public void MeshletSlotsShrinkInBothPhases()
+	{
+		// Run 0's 128 entries have two meshlet slots each
+		var work = Assignment();
+		work.Plan.Runs = [.. work.Plan.Runs, (0, default, default, 195, 256)];
+		work.Plan.Compacted = [false, false, false, true];
+		work.Plan.CompactUsed = 256;
+		work.BeginBudget();
+		work.Reject( new() { Run = 0, CompactRun = 3, CompactCount = 128, HiZCount = 24 }, 64 );
+		work.FinishBudget();
+		Assert.AreEqual( 128, work.Counts[3] );
+		Assert.AreEqual( 131u, work.Words[6] );
+		Assert.AreEqual( 131 + 128, work.Slots );
+		Assert.AreEqual( (67, 128), work.SecondPhase[3] );
+		Assert.AreEqual( 67 + 128, work.HiZSlots );
+
+		// Candidates are entries, not their meshlets' slots
+		var layout = BackendContext.ResidentRegion( work );
+		var head = ((4 * MultiDraw.Size + 15) & ~15) + ListedArguments.Size + HiZCandidates.Size;
+		Assert.AreEqual( layout.HiZ + head + 67 * HiZCandidate.Size, layout.Bytes );
+	}
+
+	/// <summary>A region past 2 GiB (and past 4 GiB) says its real size: as an int it wrapped to a small or negative one.</summary>
+	[TestMethod]
+	[DataRow( 8_000_000 )]
+	[DataRow( 20_000_000 )]
+	[DataRow( 40_000_000 )]
+	public void RegionPastTwoGiBKeepsItsSize( int fragments )
+	{
+		var work = Assignment();
+		var small = BackendContext.ResidentRegion( work ).Bytes;
+		var added = fragments - work.Plan.Fragments;
+		work.Plan.Fragments = work.Plan.Written = fragments;
+
+		// Two phases of an instance record, an id word and a command each, and a candidate
+		var each = 2 * (GpuDrivenTables.InstanceStride + 4 + GpuDrivenTables.CommandStride) + HiZCandidate.Size;
+		Assert.AreEqual( small + (long)added * each, BackendContext.ResidentRegion( work ).Bytes, 64 );
 	}
 }
