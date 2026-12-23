@@ -410,6 +410,260 @@ public class NetworkTest
 		}
 	}
 
+	private sealed class FixedStepSpinner : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public float YawPerStep;
+		public int Steps;
+
+		protected override void OnFixedUpdate()
+		{
+			Steps++;
+			LocalRotation *= Rotation.FromYaw( YawPerStep );
+		}
+	}
+
+	/// <summary>
+	/// A proxy that doesn't sync rotation can be turned locally. When each rendered frame turns it by less
+	/// than the tolerance of Rotation's == operator, its children must still follow it every frame.
+	/// </summary>
+	[TestMethod]
+	public void ProxyTinyLocalRotationsReachChildren()
+	{
+		WithFixedSteps( () =>
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			using var clientAndHost = new ClientAndHost( TypeLibrary );
+			clientAndHost.BecomeClient();
+
+			var parent = new GameObject();
+			parent.Network.Flags |= NetworkFlags.NoRotationSync;
+			parent.NetworkSpawn( clientAndHost.Host );
+			Assert.IsTrue( parent.IsProxy );
+
+			// Far enough out that a frame's turn moves it by most of a unit
+			var child = new GameObject( parent );
+			child.LocalPosition = Vector3.Forward * 100000f;
+
+			// A whole step is over the tolerance, but the quarter of it each frame renders is under
+			var spinner = parent.Components.Create<FixedStepSpinner>();
+			spinner.YawPerStep = 0.002f;
+
+			var interpolatedFrames = 0;
+
+			for ( var frame = 0; frame < 256; frame++ )
+			{
+				scene.GameTick( 1.0 / 256.0 );
+
+				if ( !parent.Transform.InterpolatedLocal.Rotation.Equals( parent.Transform.TargetLocal.Rotation ) )
+					interpolatedFrames++;
+
+				var expected = parent.WorldTransform.PointToWorld( child.LocalPosition );
+				Assert.IsTrue( child.WorldPosition.AlmostEqual( expected, 0.1f ), $"Child was left behind on frame {frame}: {child.WorldPosition} vs {expected}" );
+			}
+
+			Assert.IsTrue( interpolatedFrames > 100, $"Only {interpolatedFrames} frames were interpolated" );
+			Assert.AreEqual( spinner.Steps * spinner.YawPerStep, parent.WorldRotation.Yaw(), 0.005f );
+		} );
+	}
+
+	/// <summary>
+	/// Moves in fixed update, and makes many tiny turns in every frame between.
+	/// </summary>
+	private sealed class FrameSpinner : Component, Sandbox.Internal.IUpdateSubscriber, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public const float YawPerTurn = 0.001f;
+		public const int TurnsPerFrame = 100;
+
+		protected override void OnFixedUpdate() => LocalPosition += Vector3.Forward;
+
+		protected override void OnUpdate()
+		{
+			for ( var i = 0; i < TurnsPerFrame; i++ )
+				LocalRotation *= Rotation.FromYaw( YawPerTurn );
+		}
+	}
+
+	/// <summary>
+	/// An object owned by the host in one scene and its proxy on a client in another. Everything the client
+	/// knows of it arrives through the messages the host's scene tick sends.
+	/// </summary>
+	private sealed class OwnerAndClient : IDisposable
+	{
+		private const double FrameDelta = 1.0 / 256.0;
+
+		private readonly ClientAndHost _peers = new( TypeLibrary );
+		private readonly Scene _ownerScene = new();
+		private readonly Scene _clientScene = new();
+
+		public GameObject Owner { get; private set; }
+		public GameObject Proxy => _clientScene.Directory.FindByGuid( Owner.Id );
+
+		public OwnerAndClient( bool interpolation, NetworkFlags flags = NetworkFlags.None )
+		{
+			AsOwner( () =>
+			{
+				Owner = new GameObject();
+				Owner.Network.Flags |= flags;
+				Owner.Network.Interpolation = interpolation;
+				Owner.NetworkSpawn( _peers.Host );
+			} );
+		}
+
+		public void AsOwner( Action action )
+		{
+			using var scope = _ownerScene.Push();
+			_peers.BecomeHost();
+			action();
+		}
+
+		public void Run( int frames, Action onFrame = null )
+		{
+			for ( var i = 0; i < frames; i++ )
+			{
+				AsOwner( () =>
+				{
+					_peers.ProcessMessages();
+					_peers.Host.Messages.Clear();
+
+					// The rate limit is in real time, send every frame instead
+					_ownerScene._nextNetworkUpdate = double.NegativeInfinity;
+					_ownerScene.GameTick( FrameDelta );
+				} );
+
+				using ( _clientScene.Push() )
+				{
+					_peers.BecomeClient();
+					_peers.ProcessMessages();
+					_peers.Client.Messages.Clear();
+
+					// Sends the acknowledgements
+					SceneNetworkSystem.Instance.AfterIncomingMessages();
+
+					_clientScene.GameTick( FrameDelta );
+				}
+
+				onFrame?.Invoke();
+			}
+		}
+
+		public void Dispose() => _peers.Dispose();
+	}
+
+	/// <summary>
+	/// An idle object whose owner only turns it, by less per step than the tolerance of Rotation's == operator,
+	/// must wake up and replicate the accumulated rotation to its proxies.
+	/// </summary>
+	[TestMethod]
+	public void OwnerTinyRotationsReachClient()
+	{
+		WithFixedSteps( () =>
+		{
+			using var peers = new OwnerAndClient( interpolation: true );
+
+			// Let the spawn be acknowledged, so nothing but the rotation can make the owner send
+			peers.Run( 512 );
+			Assert.IsFalse( peers.Owner.IsProxy );
+			Assert.IsTrue( peers.Proxy.IsValid(), "Precondition: the client received the object" );
+			Assert.IsTrue( peers.Proxy.IsProxy );
+			Assert.AreEqual( NetworkFlags.None, peers.Proxy.Network.Flags & NetworkFlags.NoRotationSync );
+			Assert.IsFalse( peers.Owner._net.IsDirty, "Precondition: the owner has settled" );
+
+			// Added after the spawn, so the client doesn't have it and can't turn its proxy by itself
+			FixedStepSpinner spinner = null;
+			peers.AsOwner( () =>
+			{
+				spinner = peers.Owner.Components.Create<FixedStepSpinner>();
+				spinner.YawPerStep = 0.001f;
+			} );
+
+			peers.Run( 1024 );
+
+			// Stop, and let the client play back what it has buffered
+			peers.AsOwner( () => spinner.Enabled = false );
+			peers.Run( 128 );
+
+			Assert.IsTrue( spinner.Steps > 200, $"Only {spinner.Steps} fixed updates ran" );
+
+			var expected = spinner.Steps * spinner.YawPerStep;
+			Assert.AreEqual( expected, peers.Owner.WorldRotation.Yaw(), 0.02f, "Owner" );
+			Assert.AreEqual( expected, peers.Proxy.WorldRotation.Yaw(), 0.02f, "Client" );
+		} );
+	}
+
+	/// <summary>
+	/// Turning in frame updates while fixed updates move the object: the position is sampled between steps, but
+	/// the rotation isn't, so clients must get the owner's current one even when every turn was tiny.
+	/// </summary>
+	[TestMethod]
+	public void OwnerTinyFrameRotationsAreSentCurrentBetweenFixedSteps()
+	{
+		WithFixedSteps( () =>
+		{
+			// Without interpolation the proxy shows exactly what was last sent
+			using var peers = new OwnerAndClient( interpolation: false );
+
+			peers.Run( 16 );
+			Assert.IsTrue( peers.Proxy.IsValid(), "Precondition: the client received the object" );
+
+			peers.AsOwner( () => peers.Owner.Components.Create<FrameSpinner>() );
+
+			const int frames = 64;
+			peers.Run( frames, () =>
+				Assert.AreEqual( peers.Owner.LocalRotation.Yaw(), peers.Proxy.LocalRotation.Yaw(), 0.02f, "The client was sent an outdated rotation" ) );
+
+			Assert.AreEqual( frames * FrameSpinner.TurnsPerFrame * FrameSpinner.YawPerTurn, peers.Owner.LocalRotation.Yaw(), 0.25f );
+			Assert.IsTrue( peers.Proxy.LocalPosition.x > 1f, "Precondition: fixed updates moved the object" );
+		} );
+	}
+
+	/// <summary>
+	/// A proxy that syncs its position but not its rotation can be turned locally in fixed update. Positions
+	/// arriving without network interpolation must not snap that rotation to the end of its step.
+	/// </summary>
+	[TestMethod]
+	public void PositionSnapshotsKeepTinyLocalRotationsInterpolating()
+	{
+		WithFixedSteps( () =>
+		{
+			using var peers = new OwnerAndClient( interpolation: false, NetworkFlags.NoRotationSync );
+
+			peers.Run( 16 );
+
+			var proxy = peers.Proxy;
+			Assert.IsTrue( proxy.IsValid(), "Precondition: the client received the object" );
+			Assert.IsTrue( proxy.IsProxy );
+			Assert.IsFalse( proxy.Network.Interpolation );
+			Assert.AreEqual( NetworkFlags.NoRotationSync, proxy.Network.Flags & NetworkFlags.NoTransformSync );
+
+			// Only the client turns it
+			FixedStepSpinner spinner;
+			using ( proxy.Scene.Push() )
+			{
+				spinner = proxy.Components.Create<FixedStepSpinner>();
+				spinner.YawPerStep = 0.001f;
+			}
+
+			var previousYaw = 0f;
+
+			for ( var frame = 0; frame < 256; frame++ )
+			{
+				peers.AsOwner( () => peers.Owner.LocalPosition += Vector3.Forward );
+				peers.Run( 1 );
+
+				Assert.AreEqual( peers.Owner.LocalPosition.x, proxy.LocalPosition.x, 0.5f, $"Precondition: a position arrived on frame {frame}" );
+
+				// Four frames per step, so each should turn it by a quarter of one
+				var yaw = proxy.Transform.InterpolatedLocal.Rotation.Yaw();
+				Assert.IsTrue( MathF.Abs( yaw - previousYaw ) < spinner.YawPerStep * 0.5f, $"Rotation snapped from {previousYaw} to {yaw} on frame {frame}" );
+				previousYaw = yaw;
+			}
+
+			Assert.IsTrue( spinner.Steps > 50, $"Only {spinner.Steps} fixed updates ran" );
+			Assert.AreEqual( spinner.Steps * spinner.YawPerStep, previousYaw, 0.005f );
+		} );
+	}
+
 	/// <summary>
 	/// The turret from the issue: aims a non-networked child at a world point by converting the
 	/// aim into the tank's local space and smoothing towards it.
