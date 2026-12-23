@@ -14,6 +14,9 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 	readonly Dictionary<string, string> tags = new();
 	string fingerprint;
 
+	/// <summary>The lost device's report. Null when it wasn't sent.</summary>
+	public Engine.SentReport LostDevice { get; private set; }
+
 	BorealisVulkanCrashReports()
 	{
 	}
@@ -57,7 +60,8 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 			var dump = Attachment( report?.AftermathPath, ref remaining );
 			var fault = Attachment( report?.DeviceFaultPath, ref remaining );
 			var json = Attachment( report?.AftermathJsonPath, ref remaining );
-			NativeErrorReporter.CaptureEvent( "borealis_vulkan", message, diagnostics, dump, json, fault );
+			var id = NativeErrorReporter.CaptureEvent( "borealis_vulkan", message, diagnostics, dump, json, fault );
+			if ( report is not null && !string.IsNullOrEmpty( id ) ) LostDevice = new( id, NativeErrorReporter.Dsn() );
 		} );
 
 		// Flush queued reports before process exit.

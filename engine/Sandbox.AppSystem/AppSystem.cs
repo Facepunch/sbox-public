@@ -123,6 +123,7 @@ public class AppSystem
 
 	public void Run()
 	{
+		var quitting = false;
 		try
 		{
 			SetupEnvironment();
@@ -143,6 +144,7 @@ public class AppSystem
 				BlockingLoopPumper.Run( pumpFrame );
 			}
 
+			quitting = true;
 			Shutdown();
 		}
 		catch ( System.Exception e )
@@ -150,8 +152,11 @@ public class AppSystem
 			if ( UsesNativeEngine )
 			{
 				ErrorReporter.Initialize();
-				ErrorReporter.ReportException( e );
+				var sent = ErrorReporter.Report( e );
 				ErrorReporter.Flush();
+
+				// Closed already as far as the user can tell, the same as a native crash then
+				if ( !quitting ) CrashDialog.Show( e, sent );
 			}
 			else log.Error( e, "Panel application failed" );
 

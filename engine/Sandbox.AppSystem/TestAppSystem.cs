@@ -24,6 +24,8 @@ public class TestAppSystem : AppSystem
 			throw new Exception( $"FACEPUNCH_ENGINE ({gameFolder}) doesn't contain {Path.GetRelativePath( gameFolder, engine2 )}" );
 		}
 
+		// InitGame sets this as well, but interop would have installed crash handling by then
+		Application.IsUnitTest = true;
 		NetCore.InitializeInterop( gameFolder );
 
 		//

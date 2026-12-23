@@ -165,7 +165,37 @@ public class CodegenRegressionTests
 		string varGetBody = cpp[varGetStart..varGetEnd];
 		StringAssert.Contains( varGetBody, "CALL_FROM_MANAGED_START();" );
 		StringAssert.Contains( varGetBody, "HThingStrong* __handle = (HThingStrong*)self;" );
-		StringAssert.Contains( varGetBody, "CALL_FROM_MANAGED_END();" );
+		StringAssert.Contains( varGetBody, "CALL_FROM_MANAGED_END_NOGC();" );
+	}
+
+	/// <summary>
+	/// A crash in a function called without a GC transition must not call back into managed code, which ends the process
+	/// before the crash is reported.
+	/// </summary>
+	[TestMethod]
+	public void OnlyFunctionsWithAGcTransitionAskForTheManagedStack()
+	{
+		var def = Parse( """
+			native static class Things as Native.Things
+			{
+				void Ordinary();
+				[nogc]
+				void Quick();
+			}
+			""" );
+
+		var writer = new NativeWriter( def, def.SaveFileCpp );
+		writer.Generate();
+		string cpp = writer.ToString();
+
+		Assert.AreEqual( "CALL_FROM_MANAGED_END();", EndOf( "Things_Ordinary(" ) );
+		Assert.AreEqual( "CALL_FROM_MANAGED_END_NOGC();", EndOf( "Things_Quick(" ) );
+
+		string EndOf( string function )
+		{
+			int start = cpp.IndexOf( "CALL_FROM_MANAGED_END", cpp.IndexOf( function, StringComparison.Ordinal ), StringComparison.Ordinal );
+			return cpp[start..(cpp.IndexOf( ';', start ) + 1)];
+		}
 	}
 
 	/// <summary>

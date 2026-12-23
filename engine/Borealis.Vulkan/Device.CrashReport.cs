@@ -238,7 +238,7 @@ public sealed unsafe partial class Device
 		var conclusion = new StringBuilder( "CONCLUSION: " );
 		if ( memoryFault )
 		{
-			conclusion.Append( "the GPU faulted on a memory address (see above). If no resource is named for it,\n"
+			conclusion.Append( "the GPU faulted on a memory address. If no resource is named for it,\n"
 				+ "relaunch with -borealisvulkan-bufferaddresses so buffers' address ranges are kept too.\n" );
 			if ( lastUnconfirmed > 0 && outcome != BreadcrumbOutcome.StalledInWork )
 			{

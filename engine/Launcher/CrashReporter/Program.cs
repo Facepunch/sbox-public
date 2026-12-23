@@ -1,5 +1,7 @@
+using Sandbox.Crash;
 using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 namespace CrashReporter;
 
@@ -13,6 +15,8 @@ class Program
 			return 1;
 		}
 
+		if ( args is [NativeStack.Switch, var dump] ) return NativeStack.Write( dump );
+
 		using var stream = File.OpenRead( args[0] );
 		var envelope = await Envelope.FromFileStreamAsync( stream );
 
@@ -20,25 +24,95 @@ class Program
 		var eventId = envelope.TryGetEventId();
 
 		var sentryEvent = envelope.TryGetEvent()?.TryParseAsJson();
-		var tags = sentryEvent?["tags"] as System.Text.Json.Nodes.JsonObject;
+		var tags = sentryEvent?["tags"] as JsonObject;
 		if ( GpuDumpFolder( envelope.FilePath, tags?["launch_guid"]?.ToString() ) is { } dumpFolder )
 		{
 			AttachAftermathFiles( envelope, dumpFolder );
 			AttachDeviceFaultFile( envelope, dumpFolder );
 		}
 
+		var shutdownCrash = tags?["shutdown_crash"]?.GetValue<string>() == "true";
+		var isBenchmark = Environment.GetEnvironmentVariable( "SBOX_MODE" ) == "BENCHMARK";
+		var isBuildMachine = Environment.GetEnvironmentVariable( "CI" ) is { Length: > 0 };
+		var isUnattended = tags?["unattended"]?.GetValue<string>() == "yes";
+
+		// Engines we built ourselves have nowhere to send to, and keep their crashes on this computer
+		var sends = !string.IsNullOrEmpty( dsn );
+
+		var gameRoot = FindGameRoot( envelope.FilePath ?? "" );
+		var details = CrashSummary.Describe( sentryEvent, gameRoot );
+		details.Upload = sends ? CrashUpload.Sending : CrashUpload.None;
+
+		// Before anything slow, so the user isn't left looking at a frozen or missing program
+		var showsWindow = !shutdownCrash && !isBenchmark && !isBuildMachine && !isUnattended;
+		using var window = showsWindow && gameRoot is not null ? CrashWindowProcess.Open( gameRoot, details ) : null;
+
 		// Attach the crashing process's log if available
 		AttachLatestLog( envelope );
 
-		// Attach managed stack traces from minidump (ClrMD)
-		AttachManagedStacks( envelope );
+		var minidump = envelope.Items.FirstOrDefault( x => x.TryGetHeader( "attachment_type" ) == "event.minidump" )?.Payload;
+		if ( minidump is not null ) MinidumpException.CorrectThread( minidump );
 
-		// Submit to Sentry
+		var exception = minidump is null ? null : MinidumpException.Read( new MemoryStream( minidump ) );
+		var written = gameRoot is null ? null : WrittenCrash.Find( gameRoot, exception );
+
+		if ( window is not null )
+		{
+			if ( exception is not null ) details.Reason = exception.Describe();
+			details.Frames = CrashSummary.Stack( minidump is null ? [] : await NativeStack.Read( minidump ), written?.ManagedStack ?? [], exception );
+			CrashSummary.AddLog( details, envelope );
+			if ( !sends ) details.DumpPath = written?.DumpPath;
+			window.Update( details );
+		}
+
+		if ( sends )
+		{
+			written?.AttachManagedStack( envelope );
+
+			var sent = await Submit( envelope, dsn!, eventId, sentryEvent, tags, shutdownCrash );
+			details.Upload = sent ? CrashUpload.Sent : CrashUpload.Failed;
+			if ( sent )
+			{
+				details.ReportUrl = $"https://sbox.game/crashes/{eventId}";
+				details.EventId = eventId;
+				details.Dsn = dsn;
+			}
+			else
+			{
+				details.DumpPath = written?.DumpPath;
+			}
+			if ( sent && written is not null && IsRetailBuild( written.DumpPath ) ) written.Delete();
+			window?.Update( details );
+		}
+
+		// The driver may be what crashed, and the window needs it as well. The page doesn't
+		if ( window is not null && !window.WaitUntilShown() )
+		{
+			window.Kill();
+			OpenReportPage( details );
+		}
+		else if ( window is null && showsWindow )
+		{
+			OpenReportPage( details );
+		}
+
+		return 0;
+	}
+
+	static void OpenReportPage( CrashDetails details )
+	{
+		if ( details.ReportUrl is null ) return;
+		Process.Start( new ProcessStartInfo( details.ReportUrl ) { UseShellExecute = true } )?.Dispose();
+	}
+
+	/// <summary>Send the report to Sentry, and tell our own API about it. Returns whether Sentry took it.</summary>
+	static async Task<bool> Submit( Envelope envelope, string dsn, string? eventId, JsonObject? sentryEvent, JsonObject? tags, bool shutdownCrash )
+	{
 		var sentrySubmitted = false;
 		string? sentryError = null;
 		try
 		{
-			await SentryClient.SubmitEnvelopeAsync( dsn!, envelope );
+			await SentryClient.SubmitEnvelopeAsync( dsn, envelope );
 			sentrySubmitted = true;
 		}
 		catch ( Exception ex )
@@ -47,10 +121,8 @@ class Program
 			Console.WriteLine( $"Failed to submit to Sentry: {ex.Message}" );
 		}
 
-		// Submit to our own API
-		var processName = sentryEvent?["contexts"]?["process"]?["name"]?.GetValue<string>();
-
-		var shutdownCrash = tags?["shutdown_crash"]?.GetValue<string>() == "true";
+		// A test of reports, which isn't a crash to count
+		if ( Environment.GetEnvironmentVariable( "SBOX_SENTRY_DSN" ) is { Length: > 0 } ) return sentrySubmitted;
 
 		var payload = new
 		{
@@ -65,7 +137,7 @@ class Program
 			gpu = tags?["gpu"],
 			cpu = tags?["cpu"],
 			mode = tags?["mode"],
-			process_name = processName,
+			process_name = sentryEvent?["contexts"]?["process"]?["name"]?.GetValue<string>(),
 			shutdown_crash = shutdownCrash,
 		};
 
@@ -79,14 +151,7 @@ class Program
 			Console.WriteLine( $"Failed to submit to Facepunch: {ex.Message}" );
 		}
 
-		// Open browser to crash report page (only if Sentry has the data)
-		var isBenchmark = Environment.GetEnvironmentVariable( "SBOX_MODE" ) == "BENCHMARK";
-		if ( sentrySubmitted && !shutdownCrash && !isBenchmark )
-		{
-			Process.Start( new ProcessStartInfo( $"https://sbox.game/crashes/{eventId}" ) { UseShellExecute = true } );
-		}
-
-		return 0;
+		return sentrySubmitted;
 	}
 
 	// A recent dump may belong to another running game or the previous launch.
@@ -341,70 +406,5 @@ class Program
 			return false;
 
 		return File.Exists( Path.Combine( gameRoot, ".version" ) );
-	}
-
-	/// <summary>
-	/// Finds the most recent minidump and extracts managed (.NET) stack traces using ClrMD.
-	/// This provides visibility into C# frames that would otherwise appear as "unknown" in native dumps.
-	/// </summary>
-	static void AttachManagedStacks( Envelope envelope )
-	{
-		try
-		{
-			string? managedStacks = null;
-			string? minidumpPathToDelete = null;
-
-			// First, try to find a minidump file on disk (dev builds write full memory dumps)
-			var envelopePath = envelope.FilePath;
-			if ( !string.IsNullOrEmpty( envelopePath ) )
-			{
-				var gameDir = FindGameRoot( envelopePath );
-				if ( !string.IsNullOrEmpty( gameDir ) )
-				{
-					var minidumpPath = ManagedStackExtractor.FindRecentMinidump( gameDir );
-					if ( !string.IsNullOrEmpty( minidumpPath ) )
-					{
-						Console.WriteLine( $"Processing disk minidump: {minidumpPath}" );
-						managedStacks = ManagedStackExtractor.ExtractManagedStacks( minidumpPath );
-
-						// Mark for deletion after successful extraction
-						if ( !string.IsNullOrEmpty( managedStacks ) )
-						{
-							minidumpPathToDelete = minidumpPath;
-						}
-					}
-				}
-			}
-
-			if ( string.IsNullOrEmpty( managedStacks ) )
-			{
-				Console.WriteLine( "No managed stacks extracted" );
-				return;
-			}
-
-			// Attach as a text file
-			var data = System.Text.Encoding.UTF8.GetBytes( managedStacks );
-			envelope.AddAttachment( "managed_stacks.txt", data, "text/plain" );
-			Console.WriteLine( $"Attached managed stacks: {data.Length:N0} bytes" );
-
-			// Delete the disk minidump after successful processing (retail builds only)
-			// Dev builds (sbox-dev.exe) keep the minidump for debugging
-			if ( !string.IsNullOrEmpty( minidumpPathToDelete ) && IsRetailBuild( minidumpPathToDelete ) )
-			{
-				try
-				{
-					File.Delete( minidumpPathToDelete );
-					Console.WriteLine( $"Deleted processed minidump: {Path.GetFileName( minidumpPathToDelete )}" );
-				}
-				catch ( Exception ex )
-				{
-					Console.WriteLine( $"Failed to delete minidump: {ex.Message}" );
-				}
-			}
-		}
-		catch ( Exception ex )
-		{
-			Console.WriteLine( $"Error attaching managed stacks: {ex.Message}" );
-		}
 	}
 }
