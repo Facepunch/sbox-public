@@ -206,9 +206,10 @@
     [Parameter] public Action OnClose { get; set; }
 
     /// <summary>
-    /// A game being played - how many, on how many servers
+    /// A game being played - how many, on how many servers. It's ranked by those on servers with a token first, as the
+    /// others can say what they like. Servers that don't answer don't count at all.
     /// </summary>
-    record LiveGame( string Ident, int Players, int Servers, int RankedPlayers = 0, int RankedServers = 0 );
+    record LiveGame( string Ident, int Players, int Servers, int TokenPlayers = 0, int RankedPlayers = 0, int RankedServers = 0 );
 
     const string FlatCookie = "platform.multiplayer.flat";
 
@@ -324,6 +325,7 @@
             var games = Shown
                 .GroupBy( x => x.Game )
                 .Select( x => new LiveGame( x.Key, x.Sum( y => y.Members ), x.Count(),
+                    x.Where( y => Ranked( y ) && !y.IsAnonymousServer ).Sum( y => y.Members ),
                     x.Where( Ranked ).Sum( y => y.Members ), x.Count( Ranked ) ) )
                 .ToList();
 
@@ -334,6 +336,7 @@
             return games
                 // The game we're on first, whatever's on it
                 .OrderBy( x => x.Ident != current )
+                .ThenByDescending( x => x.TokenPlayers )
                 .ThenByDescending( x => x.RankedPlayers )
                 .ThenByDescending( x => x.RankedServers )
                 .ToArray();

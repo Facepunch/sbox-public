@@ -216,6 +216,7 @@ public static partial class MenuUtility
 			var orderedLobbies = lobbies.Where( x => !x.IsFull && !x.IsPasswordProtected )
 				.OrderBy( PlayerQueryFailed )
 				.ThenBy( lobby => lobby.ContainsFriends )
+				.ThenBy( lobby => lobby.JoinOrder )
 				.ThenByDescending( lobby => lobby.Members );
 
 			await foreach ( var lobby in Services.ServerPlayerChecks.Shared.QuickPlayCandidates( orderedLobbies, token ) )

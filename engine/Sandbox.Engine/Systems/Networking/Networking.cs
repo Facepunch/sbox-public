@@ -523,6 +523,7 @@ public static partial class Networking
 		//
 		var checks = Services.ServerPlayerChecks.Shared;
 		var ordered = lobbies.OrderBy( checks.Failed )
+			.ThenBy( x => x.JoinOrder )
 			.ThenByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) );
 		await foreach ( var lobby in checks.QuickPlayCandidates( ordered ) )
 		{

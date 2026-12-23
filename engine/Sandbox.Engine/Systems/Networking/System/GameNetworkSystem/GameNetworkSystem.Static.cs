@@ -163,6 +163,18 @@ public struct LobbyInformation
 	public bool IsNewerVersion => NetworkProtocol > Protocol.Network;
 
 	/// <summary>
+	/// True for a dedicated server that isn't using a Steam game server token. Nothing ties it to an owner and its
+	/// Steam ID changes every time it starts, so it's ranked after the others. Never true for a player's lobby.
+	/// </summary>
+	public bool IsAnonymousServer => new SteamId( LobbyId ).AccountType == SteamId.AccountTypes.AnonGameServer;
+
+	/// <summary>
+	/// Which to try first when picking one to join, lowest first: those with players, then those with players but no
+	/// server token, then the empty ones.
+	/// </summary>
+	internal int JoinOrder => Members <= 0 ? 2 : IsAnonymousServer ? 1 : 0;
+
+	/// <summary>
 	/// Return true if this lobby contains a friend.
 	/// </summary>
 	internal bool ContainsFriends => false;
@@ -446,6 +458,9 @@ internal static class DedicatedServer
 
 		try
 		{
+			if ( string.IsNullOrWhiteSpace( Networking.GameServerToken ) )
+				Log.Info( "No Steam game server token, so this server is listed after those with one. Create one at https://steamcommunity.com/dev/managegameservers and start the server with +net_game_server_token <token>." );
+
 			SteamNative.GameServer.LogOn( Networking.GameServerToken );
 			return await completion.Task.WaitAsync( LogOnTimeout );
 		}

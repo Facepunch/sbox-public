@@ -160,13 +160,14 @@
 
             IEnumerable<LobbyInformation> sorted = sortBy switch
             {
-                null when Internet => servers.OrderBy( MenuUtility.PlayerQueryFailed ).ThenByDescending( x => x.Members ),
+                null when Internet => servers.OrderBy( MenuUtility.PlayerQueryFailed ).ThenBy( x => x.IsAnonymousServer ).ThenByDescending( x => x.Members ),
                 "game" => sortDescending ? servers.OrderByDescending( x => MenuHelpers.CachedTitle( x.Game ) ) : servers.OrderBy( x => MenuHelpers.CachedTitle( x.Game ) ),
                 "name" => sortDescending ? servers.OrderByDescending( x => x.Name ) : servers.OrderBy( x => x.Name ),
                 "map" => sortDescending ? servers.OrderByDescending( x => MenuHelpers.MapTitle( x.Map ) ) : servers.OrderBy( x => MenuHelpers.MapTitle( x.Map ) ),
                 // Unknown pings are -1 - last either way
                 "ping" => sortDescending ? servers.OrderBy( x => x.Ping < 0 ).ThenByDescending( x => x.Ping ) : servers.OrderBy( x => x.Ping < 0 ).ThenBy( x => x.Ping ),
-                _ => sortDescending ? servers.OrderByDescending( x => x.Members ) : servers.OrderBy( x => x.Members ),
+                // Anyone can start servers with no token and say they're full - last either way
+                _ => sortDescending ? servers.OrderBy( x => x.IsAnonymousServer ).ThenByDescending( x => x.Members ) : servers.OrderBy( x => x.IsAnonymousServer ).ThenBy( x => x.Members ),
             };
 
             return sorted.ToList();

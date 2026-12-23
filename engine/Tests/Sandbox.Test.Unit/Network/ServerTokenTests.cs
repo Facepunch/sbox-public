@@ -1,0 +1,40 @@
+using System.Linq;
+using Sandbox.Network;
+
+namespace NetworkTests;
+
+[TestClass]
+public class ServerTokenTests
+{
+	// One of each kind of Steam ID, by its account type
+	const ulong WithToken = 85568392937134436;
+	const ulong NoToken = 90300423135554577;
+	const ulong Lobby = 109775240917155882;
+	const ulong Player = 76561197960265770;
+
+	[TestMethod]
+	public void OnlyDedicatedServersWithNoTokenAreAnonymous()
+	{
+		Assert.IsTrue( new LobbyInformation { LobbyId = NoToken, OwnerId = NoToken }.IsAnonymousServer );
+		Assert.IsFalse( new LobbyInformation { LobbyId = WithToken, OwnerId = WithToken }.IsAnonymousServer );
+		Assert.IsFalse( new LobbyInformation { LobbyId = Lobby, OwnerId = Player }.IsAnonymousServer );
+		Assert.IsFalse( default( LobbyInformation ).IsAnonymousServer );
+	}
+
+	[TestMethod]
+	public void JoiningTriesServersWithNoTokenAfterTheOthersButBeforeEmptyOnes()
+	{
+		LobbyInformation[] servers =
+		[
+			new() { Name = "empty", LobbyId = WithToken },
+			new() { Name = "busy, no token", LobbyId = NoToken, Members = 100 },
+			new() { Name = "empty, no token", LobbyId = NoToken },
+			new() { Name = "quiet", LobbyId = WithToken, Members = 1 },
+			new() { Name = "lobby", LobbyId = Lobby, OwnerId = Player, Members = 3 },
+		];
+
+		var names = servers.OrderBy( x => x.JoinOrder ).ThenByDescending( x => x.Members ).Select( x => x.Name ).ToArray();
+
+		CollectionAssert.AreEqual( new[] { "lobby", "quiet", "busy, no token", "empty", "empty, no token" }, names );
+	}
+}
