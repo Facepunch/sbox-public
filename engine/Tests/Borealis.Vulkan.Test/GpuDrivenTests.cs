@@ -151,9 +151,19 @@ public class GpuDrivenTests : RenderGpuTest
 	/// each drawn from its owned triangles alone, the CPU-driven pixels.
 	/// </summary>
 	[TestMethod]
-	public void MostlyHiddenFragmentsCompactTheirOwnedTriangles()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void MostlyHiddenFragmentsCompactTheirOwnedTriangles( bool paged )
 	{
 		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDrivenMeshes = true };
+		var high = new object();
+		if ( paged )
+		{
+			// Give the visible fragments addresses well beyond their physical storage.
+			var tables = backend.GpuDrivenTables;
+			tables.GrowVisibility = false;
+			Assert.AreEqual( 0u, tables.Visibility( high, 1, 1 << 29 ).VertexBase );
+		}
 		RequireGpuDrivenDepth( backend );
 		RequireCountedDraws( backend );
 
@@ -254,6 +264,8 @@ public class GpuDrivenTests : RenderGpuTest
 			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
 			Assert.IsTrue( compacted > 0 && compacted < triangles / 2, $"forward drew compacted triangles, fewer than half of the {triangles:N0}: {kinds}" );
 			Assert.AreEqual( 0, Different( cpuDriven, visible ), "forward over only the triangles that own a sample draws the CPU-driven pixels" );
+			Assert.AreEqual( paged, backend.ExistingVisibility( system.MainPass ).PagedMask );
+			GC.KeepAlive( high );
 			Assert.AreEqual( 0, Different( cpuDriven, visibleAgain ), "and the next frame" );
 		}
 		finally
@@ -818,20 +830,24 @@ public class GpuDrivenTests : RenderGpuTest
 	/// its LOD at once; and a fade turned back within the tick it began is over at once in every decision of the frame.
 	/// </summary>
 	[TestMethod]
-	public void InstancedMeshesCrossFadeTheirLods()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void InstancedMeshesCrossFadeTheirLods( bool displace )
 	{
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is null ) Missing.Content( "No game content" );
 		if ( !File.Exists( Path.Combine( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), EngineFolders.Library( "slang" ) ) ) ) Missing.Content( "The engine's Slang isn't built" );
 
-		var folder = Fixtures.Folder( "lod-fade" );
+		var folder = Fixtures.Folder( displace ? "lod-fade-moving" : "lod-fade" );
 		var previousHost = RenderHost.Current;
 		try
 		{
-			var path = Path.Combine( folder, "clip_tint.shader" );
-			File.WriteAllText( path, "import sbox.surface.v1;\npublic struct ClipTint : ISurface\n{\n"
+			var path = Path.Combine( folder, displace ? "moving_tint.shader" : "clip_tint.shader" );
+			var name = displace ? "MovingTint" : "ClipTint";
+			File.WriteAllText( path, $"import sbox.surface.v1;\npublic struct {name} : ISurface\n{{\n"
 				+ "\t[AlphaTest] bool Clip;\n"
 				+ "\tfloat3 Tint = float3( 1, 1, 1 );\n"
+				+ (displace ? "\tpublic float3 Displace( VertexSurfaceInput v ) { return v.Position + float3( 0, 0, 1 ); }\n" : "")
 				+ "\tpublic void Evaluate( SurfaceInput i, inout SurfaceOutput o )\n\t{\n\t\to.Albedo = Tint;\n"
 				+ "\t\to.Opacity = 1.0;\n\t}\n}\n" );
 
@@ -839,6 +855,7 @@ public class GpuDrivenTests : RenderGpuTest
 			RequireGpuDrivenDepth( backend );
 			RequireCountedDraws( backend );
 			RenderHost.Current = new BackendRenderHost( backend );
+			backend.Surfaces.UseOffline = false; // The fixture writes its own shader above.
 			var materials = new[] { new[] { 0.9f, 0.2f, 0.2f }, new[] { 0.2f, 0.9f, 0.2f } }
 				.Select( tint => (SurfaceMaterial)backend.Surfaces.CreateMaterial( path, null, new Dictionary<string, float[]> { ["Clip"] = [1], ["Tint"] = tint } ) ).ToArray();
 			Assert.IsTrue( materials.All( m => m is { DithersLodFade: true } ), "both LODs' materials dither" );
@@ -939,6 +956,14 @@ public class GpuDrivenTests : RenderGpuTest
 			Assert.IsTrue( Different( near, fading ) > 0, "the same instances also drop pixels" );
 			instances.Fade = default;
 			Assert.AreEqual( 0, Different( near, Settled() ), "removing the fade restores full coverage" );
+			if ( displace )
+			{
+				Assert.IsTrue( backend.ResidentCullListsFromIds > 0, "forward used the matching prepass" );
+				Assert.IsTrue( backend.GpuDrivenTables.VisibilityUse.Bits > 0 );
+				Assert.AreEqual( 0L, backend.GpuDrivenTables.VisibilityUse.Stamps, "the moving draws only reserve vertex bits" );
+				backend.GpuDrivenResidentListsFromIds = false;
+				Assert.AreEqual( 0, Different( near, Settled() ), "an unpaired forward dispatch draws the same pixels without stamps" );
+			}
 			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
 		}
 		finally
@@ -3077,6 +3102,117 @@ public class GpuDrivenTests : RenderGpuTest
 		Device.WaitIdle();
 	}
 
+	/// <summary>Thousands of offscreen instances mustn't reserve a full set of commands per view.
+	/// Include a partial last group, a turn in place and an entirely rejected view.</summary>
+	[TestMethod]
+	public void ResidentGroupsBudgetOnlyVisibleRanges()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
+		RequireGpuDrivenDepth( backend );
+		RequireCountedDraws( backend );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var system = new RenderSystem { ParallelRecording = false };
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Cull ranges" );
+			var world = new RenderWorld();
+			world.Lighting.AmbientColor = Color.White;
+			world.Lighting.SunShadowCascades = 0;
+			var vertices = new List<MeshVertex>();
+			var indices = new List<uint>();
+			Box( vertices, indices, Vector3.Zero, 10 );
+			var material = backend.CreateMaterial( "Group box", Color.Red );
+			var mesh = BackendMesh.Create( backend, vertices.ToArray(), indices.ToArray(), material, "Cull group" );
+			// Both LOD batches share the placements. Their draw records and colour must stay independent.
+			var draw = mesh.Draws[0];
+			var far = draw with { Material = backend.CreateMaterial( "Far group box", Color.Green ) };
+			var model = new RenderMesh( mesh.Geometry, mesh.Bounds, [[draw], [far]], [0, 100] );
+			var instances = new InstancedMeshObject { Mesh = model };
+			var positions = new Transform[16401];
+			for ( int i = 0; i < positions.Length; i++ )
+				positions[i] = new Transform( new Vector3( 50, 10000 + i, 0 ) );
+			positions[0] = new Transform( new Vector3( 80, 15, 0 ) );
+			positions[^1] = new Transform( new Vector3( -120, -15, 0 ) );
+			instances.SetInstances( positions, default );
+			world.Add( instances );
+			var view = new RenderView { Name = "Cull groups", FieldOfView = 70, ZNear = 4, ZFar = 4000, Viewport = new Rect( 0, 0, Width, Height ) };
+
+			byte[] Frame( bool cull )
+			{
+				backend.GpuDrivenResidentCull = cull;
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				system.Render( world, view, target );
+				Device.WaitIdle();
+				var (texture, layout) = BackendDevice.Unwrap( target.Color );
+				var pixels = ReadBack( texture, layout );
+				BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+				return pixels;
+			}
+
+			var seen = new List<byte[]>();
+			foreach ( var direction in new[] { Vector3.Forward, Vector3.Backward, Vector3.Right } )
+			{
+				view.Rotation = Rotation.LookAt( direction );
+				Frame( false );
+				var reference = Frame( false );
+				for ( int i = 0; i < 3; i++ ) Frame( true );
+				var (entries, candidates) = (backend.ResidentCullEntries, backend.ResidentCullCandidates);
+				CollectionAssert.AreEqual( reference, Frame( true ) );
+				Assert.IsTrue( backend.ResidentCullCandidates - candidates >= positions.Length, "a large resident plan ran" );
+				Assert.IsTrue( backend.ResidentCullEntries - entries < 512, "only the few visible groups were dispatched" );
+				seen.Add( reference );
+			}
+
+			Assert.IsTrue( Different( seen[0], seen[2] ) > 0 && Different( seen[1], seen[2] ) > 0, "both ends of the plan draw" );
+			var plans = Device.ListResources().Buffers.Where( b => b.Name == "Borealis resident plan" ).ToArray();
+			Assert.IsTrue( plans.Length > 0 && plans.All( b => b.Size < positions.Length * 48L ),
+				"both LODs together fit in less than one expanded record per placement" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	[TestMethod]
+	public void DeviceCullChunksFollowGpuCompletion()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		const int bytes = (8 << 20) + 1;
+		var first = tables.AllocateDeviceCull( bytes );
+		Assert.IsTrue( Device.SizeOf( first.Buffer ) >= bytes && Device.SizeOf( first.Buffer ) <= bytes + (bytes >> 4) );
+		var tail = tables.AllocateDeviceCull( 16 );
+		Assert.AreEqual( first.Buffer, tail.Buffer );
+		Assert.AreEqual( (long)bytes + 15, tail.Offset );
+
+		// A frame services tick alone doesn't close a device frame. Its live ranges must stay intact.
+		tables.BeginFrame();
+		var second = tables.AllocateDeviceCull( bytes );
+		Assert.AreNotEqual( first.Buffer, second.Buffer );
+		Device.BeginFrame();
+		Device.WaitIdle();
+		tables.BeginFrame();
+		var reused = tables.AllocateDeviceCull( bytes + 256 );
+		Assert.AreEqual( first.Buffer, reused.Buffer );
+		Assert.AreEqual( 0L, reused.Offset );
+		Assert.AreEqual( 2, tables.FrameChunks );
+
+		// A small view shouldn't keep either oversized buffer alive.
+		for ( int i = 0; i < 25; i++ )
+		{
+			Device.BeginFrame();
+			tables.BeginFrame();
+			tables.AllocateDeviceCull( 128 );
+		}
+
+		Assert.AreEqual( 1, tables.FrameChunks );
+		Device.WaitIdle();
+	}
+
 	/// <summary>
 	/// Frame chunks a busy stretch added (a map's frames) are freed once their frame slot has gone a while without taking
 	/// from them. A slot still drawing keeps what it uses. A fully idle slot releases everything.
@@ -3107,6 +3243,31 @@ public class GpuDrivenTests : RenderGpuTest
 		var resumed = tables.Allocate( 1024 );
 		Assert.IsTrue( Device.IsAlive( resumed.Buffer ) );
 		Assert.AreEqual( 1, tables.FrameChunks );
+		Device.WaitIdle();
+	}
+
+	[TestMethod]
+	[DataRow( 4, 4, false )] // Ordinary requests together would fill half the spike buffer.
+	[DataRow( 3, 5, false )] // The oversized request fits in a smaller chunk.
+	[DataRow( 3, 8, true )]  // The oversized request still uses half the buffer.
+	public void CullSpikeBufferLifetime( int firstMiB, int secondMiB, bool keepSpike )
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		tables.BeginFrame();
+		var spike = tables.AllocateDeviceCull( 16 << 20 );
+		for ( int i = 0; i < 30 * tables.FrameSlots; i++ )
+		{
+			// Make the spike available every turn. Otherwise a busy queue can force a smaller
+			// allocation that wins first fit from then on, even for the half-full case.
+			Device.BeginFrame();
+			Device.WaitIdle();
+			tables.BeginFrame();
+			tables.AllocateDeviceCull( firstMiB << 20 );
+			tables.AllocateDeviceCull( secondMiB << 20 );
+		}
+
+		Assert.AreEqual( keepSpike, Device.IsAlive( spike.Buffer ) );
 		Device.WaitIdle();
 	}
 
@@ -3626,9 +3787,133 @@ public class GpuDrivenTests : RenderGpuTest
 		Assert.IsTrue( tables.VisibilityRunsReleased >= 65, "every release counted" );
 	}
 
+	[TestMethod]
+	public void FragmentRunsRoundAndRetireByCapacity()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		uint Place( object owner, int count ) => tables.FragmentsOf( owner, 0, 0, 0, 0, count, count,
+			static ( n, bytes ) => Assert.AreEqual( n * GpuDrivenTables.FragmentStride, bytes.Length ), releasable: true );
+
+		var first = new object();
+		var start = Place( first, 1025 );
+		tables.ReleaseFragments( first );
+		var next = Place( new object(), 1152 );
+		Assert.AreEqual( 1280u, next - start, "the first run is still in flight and reserved only 1280 records" );
+		for ( int i = 0; i <= tables.FrameSlots; i++ ) tables.BeginFrame();
+		Assert.AreNotEqual( start, Place( new object(), 1281 ), "the next size cannot overwrite a neighbour" );
+		Assert.AreEqual( start, Place( new object(), 1280 ), "the same capacity can reuse the released range" );
+	}
+
+	[TestMethod]
+	public void BothVisibilityShadersMustSupportPaging()
+	{
+		using var backend = new BackendDevice( Device );
+		var (_, mark, compact) = backend.GpuDrivenVisibilityShaders;
+		var untagged = backend.GpuDrivenCullShader;
+		Assert.IsNotNull( untagged );
+		Assert.IsTrue( BackendDevice.SupportsPagedVisibility( mark, compact ) );
+		Assert.IsFalse( BackendDevice.SupportsPagedVisibility( untagged, compact ) );
+		Assert.IsFalse( BackendDevice.SupportsPagedVisibility( mark, untagged ) );
+	}
+
+	[TestMethod]
+	public void PagedMaskClearsOnlyReachableEntriesAndTheCursor()
+	{
+		Assert.AreEqual( 128L, BackendDevice.MaskDirectoryClearBytes( 0 ) );
+		Assert.AreEqual( 132L, BackendDevice.MaskDirectoryClearBytes( 1024 ) );
+		Assert.AreEqual( 136L, BackendDevice.MaskDirectoryClearBytes( 1025 ) );
+		Assert.AreEqual( (long)BackendDevice.PagedMaskBytes, BackendDevice.MaskPayloadBytes + BackendDevice.MaskDirectoryClearBytes( GpuDrivenTables.MaxVisibilityBits ) );
+	}
+
+	[TestMethod]
+	public void MaskOnlyRunsGrowAndRetireWithTheStampTableFull()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		var full = new object();
+		var moving = new object();
+		const int count = GpuDrivenTables.FrameVisibilityFragmentBase;
+		const int bits = (int)GpuDrivenTables.FirstOwnerVisibilityBits;
+		Assert.AreEqual( 0u, tables.Visibility( full, count, count ).First );
+		Assert.AreEqual( GpuDrivenTables.NoVisibility, tables.Visibility( moving, count, bits, maskOnly: true ).VertexBase );
+		tables.BeginFrame();
+		var range = tables.Visibility( moving, count, bits, maskOnly: true );
+		Assert.AreEqual( GpuDrivenTables.NoVisibility, range.First );
+		Assert.AreEqual( (uint)count, range.VertexBase );
+		Assert.AreEqual( 0, tables.VisibilityNoRoom );
+		tables.ReleaseFragments( moving );
+		for ( int i = 0; i < tables.FrameSlots; i++ ) tables.BeginFrame();
+		Assert.AreEqual( (long)count + bits, tables.VisibilityUse.Bits );
+		tables.BeginFrame();
+		Assert.AreEqual( (long)count, tables.VisibilityUse.Bits );
+		Assert.AreEqual( (long)count, tables.VisibilityUse.Stamps );
+		GC.KeepAlive( full );
+	}
+
+	[TestMethod]
+	public void InstanceVisibilitySurvivesUntilTheLastViewReleasesIt()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		var mesh = new RenderMesh( null, default, [[default, default], [default]], [0, 30] );
+		var placement = new InstancedMeshObject.Placement();
+		GpuContext.ResidentMeshes Group( int slot ) => new( mesh, [default], [default], [slot], [1] ) { Placement = placement };
+		var main = Group( 0 );
+		var water = Group( 1 );
+		var key = tables.VisibilityKey( main, 0, 0 );
+		Assert.AreSame( key, tables.VisibilityKey( water, 0, 0 ) );
+		Assert.AreNotSame( key, tables.VisibilityKey( water, 0, 1 ) );
+		Assert.AreNotSame( key, tables.VisibilityKey( water, 1, 0 ) );
+		Assert.AreNotSame( main.VisibilityKeys[0][0], water.VisibilityKeys[0][0], "tinted transform records are local" );
+		var range = tables.Visibility( key, 1, 64 );
+		backend.ReleaseResident( main );
+		for ( int i = 0; i <= tables.FrameSlots; i++ ) tables.BeginFrame();
+		Assert.AreEqual( 64L, tables.VisibilityUse.Bits );
+		Assert.AreEqual( range, tables.Visibility( tables.VisibilityKey( water, 0, 0 ), 1, 64 ) );
+		backend.ReleaseResident( water );
+		for ( int i = 0; i <= tables.FrameSlots; i++ ) tables.BeginFrame();
+		Assert.AreEqual( 0L, tables.VisibilityUse.Bits );
+		Assert.AreEqual( 0L, tables.VisibilityUse.Stamps );
+	}
+
+	[TestMethod]
+	public void MaskGrowthCountsEachAvailableStampOnce()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		var first = new object();
+		var next = new object();
+		const int fragments = GpuDrivenTables.FrameVisibilityFragmentBase / 2 + 1;
+		const int bits = 16 * 8 * 1024 * 1024;
+		Assert.AreEqual( GpuDrivenTables.NoVisibility, tables.Visibility( first, fragments, bits ).First );
+		Assert.AreEqual( GpuDrivenTables.NoVisibility, tables.Visibility( next, fragments, bits ).First );
+		tables.BeginFrame();
+		Assert.AreEqual( (long)bits, tables.OwnerVisibilityBits );
+		Assert.AreEqual( 0u, tables.Visibility( first, fragments, bits ).First );
+		Assert.AreEqual( GpuDrivenTables.NoVisibility, tables.Visibility( next, fragments, bits ).First );
+		tables.BeginFrame();
+		Assert.AreEqual( 1, tables.VisibilityGrowths );
+		GC.KeepAlive( first );
+	}
+
+	[TestMethod]
+	public void LargeVisibilityMasksLeaveRoomWithoutDoubling()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		var owner = new object();
+		const int bits = 42 * 8 * 1024 * 1024;
+		Assert.AreEqual( GpuDrivenTables.NoVisibility, tables.Visibility( owner, 1, bits ).VertexBase );
+		tables.BeginFrame();
+		Assert.AreEqual( 44L << 23, tables.OwnerVisibilityBits );
+		Assert.AreEqual( 0u, tables.Visibility( owner, 1, bits ).VertexBase );
+		Assert.AreEqual( tables.OwnerVisibilityBits, tables.FrameBitBase );
+	}
+
 	/// <summary>
 	/// Owners' room starts small and grows: an owner past it finds none this frame and looks again at the next, once the room
-	/// (and with it where the frame's mesh draws' bits start, and every view's mask) has doubled to fit; nothing else moves.
+	/// (and with it where the frame's mesh draws' bits start, and every view's mask) has grown to fit; nothing else moves.
 	/// </summary>
 	[TestMethod]
 	public void VisibilityRoomGrowsAsOwnersNeedIt()
@@ -3649,7 +3934,7 @@ public class GpuDrivenTests : RenderGpuTest
 		tables.BeginFrame();
 
 		Assert.AreEqual( 1, tables.VisibilityGrowths, "grew once" );
-		Assert.AreEqual( GpuDrivenTables.FirstOwnerVisibilityBits * 4, tables.OwnerVisibilityBits, "doubled until it fits" );
+		Assert.AreEqual( GpuDrivenTables.FirstOwnerVisibilityBits * 4, tables.OwnerVisibilityBits, "rounded up to fit" );
 		Assert.AreEqual( tables.OwnerVisibilityBits, tables.FrameBitBase, "mesh draws' bits start past it" );
 		Assert.AreNotEqual( epoch, tables.VisibilityEpoch, "records naming none are made again" );
 		var made = tables.Visibility( big, 1, vertices );

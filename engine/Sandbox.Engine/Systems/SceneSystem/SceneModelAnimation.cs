@@ -54,12 +54,12 @@ internal readonly unsafe struct SceneModelAnimation
 	/// Merge from another scene model's bones. Both animate the same way (the switch is per process); an instance can't merge
 	/// from a native animatable object.
 	/// </summary>
-	internal void MergeFrom( SceneModel parent )
+	internal void MergeFrom( SceneModel parent, bool advance )
 	{
 		if ( !HasInstance ) return;
 
 		var source = parent.animNative.Instance;
-		if ( !source.IsNull ) Instance.MergeFrom( source );
+		if ( !source.IsNull ) Instance.MergeFrom( source, advance );
 	}
 
 	internal void SetWorldSpaceRenderBoneTransform( int bone, Transform tx ) { if ( HasInstance ) Instance.SetWorldSpaceRenderBoneTransform( bone, tx ); }
@@ -138,6 +138,9 @@ internal readonly unsafe struct SceneModelAnimation
 	internal string DirectPlayback_GetSequence() => HasInstance ? Instance.DirectPlayback_GetSequence() : null;
 	internal void DirectPlayback_SetSequenceStartTime( float time ) { if ( HasInstance ) Instance.DirectPlayback_SetSequenceStartTime( time ); }
 	internal float DirectPlayback_GetSequenceDuration() => HasInstance ? Instance.DirectPlayback_GetSequenceDuration() : 0;
+
+	internal bool GetLocalAttachments( int count, IntPtr names, IntPtr transforms ) =>
+		HasInstance && Instance.GetLocalAttachments( count, names, transforms );
 
 	internal bool SBox_GetAttachment( StringToken name, bool worldspace, out Transform tx )
 	{

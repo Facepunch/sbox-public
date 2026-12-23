@@ -21,6 +21,7 @@ internal static partial class Api
 
 		static readonly Lock Lock = new();
 		static readonly Diagnostics.GpuPassTimings gpuPassTimings = new();
+		static readonly Diagnostics.GpuMemorySamples gpuMemory = new();
 		static readonly Diagnostics.GpuTimingSamplingWindow gpuSamplingWindow = new();
 		static bool wasSamplingGpu;
 		static Guid gpuSession;
@@ -31,6 +32,9 @@ internal static partial class Api
 		[ConVar( "gpu_timing_telemetry", ConVarFlags.Protected, Help = "Sample GPU pass timings for performance reports for one second every thirty seconds" )]
 		internal static bool GpuTimingTelemetry { get; set; } = true;
 
+		[ConVar( "gpu_memory_telemetry", ConVarFlags.Protected, Help = "Sample device memory usage once a second for gameplay performance reports" )]
+		internal static bool GpuMemoryTelemetry { get; set; } = true;
+
 		[ConVar( "gpu_timeline_interval", ConVarFlags.Protected, Help = "Seconds between telemetry timeline captures (minimum 60). Uploaded on the next activity heartbeat. 0 disables timeline uploads." )]
 		internal static int GpuTimelineInterval { get; set; } = 300;
 
@@ -38,12 +42,14 @@ internal static partial class Api
 		// with their own exposure count because profiling only runs during sampling windows.
 		static void CollectGpuStats()
 		{
-			var allowed = GpuTimingTelemetry && AccountInformation.UseAnalytics && Activity.IsSessionActive
+			var gameplay = AccountInformation.UseAnalytics && Activity.IsSessionActive
 				&& !Application.IsEditor && !Application.IsHeadless && !Application.IsStandalone;
+			var allowed = gameplay && GpuTimingTelemetry;
 
 			if ( gpuSession != SessionId )
 			{
 				gpuSession = SessionId;
+				gpuMemory.Clear();
 				gpuPassTimings.Clear();
 				gpuTimeline = null;
 				gpuSamplingWindow.Reset();
@@ -51,6 +57,7 @@ internal static partial class Api
 				lastTimelineCapture = double.NegativeInfinity;
 			}
 
+			gpuMemory.Update( RealTime.Now, gameplay && GpuMemoryTelemetry, Application.Map?.WorkshopId ?? 0 );
 			if ( !allowed )
 			{
 				gpuPassTimings.Clear();
@@ -223,7 +230,7 @@ internal static partial class Api
 		/// <summary>
 		/// Take a snapshot of the accumulated samples and start the next reporting interval.
 		/// </summary>
-		public static object Flip()
+		public static object Flip( ulong? mapWorkshopId = null )
 		{
 			lock ( Lock )
 			{
@@ -246,6 +253,7 @@ internal static partial class Api
 					FrameBucket = FrameBucket.ToArray(), // need to copy
 					Stages = Stages.Where( x => x.Value.Calls > 0 ).ToDictionary( x => x.Key, x => x.Value.ToMetric() ), // need to copy
 					Stats = BuildStats(),
+					GpuMemory = gpuMemory.Flip( AccountInformation.UseAnalytics && GpuMemoryTelemetry && gpuSession == SessionId, mapWorkshopId ),
 					GpuPasses = AccountInformation.UseAnalytics && GpuTimingTelemetry ? gpuPasses : null,
 					GpuTimeline = AccountInformation.UseAnalytics && GpuTimingTelemetry && GpuTimelineInterval > 0 ? gpuTimeline?.ToTelemetry() : null,
 				};

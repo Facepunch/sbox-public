@@ -24,12 +24,23 @@ public class SoundNameAliasTests
 		var id = $"alias_{Guid.NewGuid():N}";
 		var first = Tone( $"sounds/{id}.vsnd", 4096 );
 		Assert.IsNotNull( first );
-		Assert.AreEqual( 4096, first.native.GetSampleCount() );
+		Assert.AreEqual( 4096, first.SampleCount );
 
 		var second = Tone( string.Format( alias, id ), 1 );
 
-		Assert.IsTrue( second is null || ReferenceEquals( second, first ) || second.native.GetSampleCount() == 1,
-			$"A 1 sample sound reports {second?.native.GetSampleCount()} samples" );
+		Assert.IsTrue( second is null || ReferenceEquals( second, first ) || second.SampleCount == 1,
+			$"A 1 sample sound reports {second?.SampleCount} samples" );
+	}
+
+	[TestMethod]
+	public void GeneratedSoundUsesTheSamePathAsLoad()
+	{
+		var name = $"sounds/{Guid.NewGuid():N}.vsnd";
+		var sound = Tone( "/" + name, 64 );
+		Assert.IsNotNull( sound );
+		Assert.AreSame( sound, SoundFile.Load( name ) );
+		Assert.AreSame( sound, SoundFile.Load( "/" + name ) );
+		Assert.AreSame( sound, Tone( name, 32 ) );
 	}
 
 	[TestMethod]
@@ -39,7 +50,7 @@ public class SoundNameAliasTests
 		var a = Tone( $"sounds/{id}_a.vsnd", 64 );
 		var b = Tone( $"sounds/{id}_b.vsnd", 32 );
 
-		Assert.AreEqual( 64, a.native.GetSampleCount() );
-		Assert.AreEqual( 32, b.native.GetSampleCount() );
+		Assert.AreEqual( 64, a.SampleCount );
+		Assert.AreEqual( 32, b.SampleCount );
 	}
 }

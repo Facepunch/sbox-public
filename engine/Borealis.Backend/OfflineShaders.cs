@@ -19,7 +19,7 @@ namespace Borealis.Backend;
 public static class OfflineShaders
 {
 	// Raise when cooking metadata changes without changing the binary format.
-	internal const int CookVersion = 1;
+	internal const int CookVersion = 3;
 	static readonly string[] VertexDefines = [PassModules.NoVertexWaves];
 
 	/// <summary>
@@ -49,7 +49,7 @@ public static class OfflineShaders
 			Warning = log,
 			ValidateUniformity = ValidateUniformity,
 			Rebuild = rebuild,
-			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0}, optimize {Ms( t.Phases[(int)CompilePhase.Optimize] ):F0})" ) : null
+			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0})" ) : null
 		};
 		// Each source's compile-thread time, by phase
 		SlangCompiler.Profile = phase => SlangWorkers.Current is { } tally ? new PhaseTimer( tally, phase ) : null;
@@ -63,7 +63,7 @@ public static class OfflineShaders
 			{
 				var p = spent.Phases;
 				log?.Invoke( $"{Path.GetRelativePath( game, s.Source ).Replace( '\\', '/' )}: {result}, {spent.Jobs} compiles, {Ms( spent.Ticks ):F0} ms compiling"
-					+ $" (slang {Ms( p[(int)CompilePhase.Slang] ):F0}, optimize {Ms( p[(int)CompilePhase.Optimize] ):F0}, describe {Ms( p[(int)CompilePhase.Describe] ):F0},"
+					+ $" (slang {Ms( p[(int)CompilePhase.Slang] ):F0}, describe {Ms( p[(int)CompilePhase.Describe] ):F0},"
 					+ $" preprocess {Ms( p[(int)CompilePhase.Preprocess] ):F0}, session {Ms( p[(int)CompilePhase.Session] ):F0}, cache save {Ms( p[(int)CompilePhase.CacheSave] ):F0})" );
 			}
 			return result;

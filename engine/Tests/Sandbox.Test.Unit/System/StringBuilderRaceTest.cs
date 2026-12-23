@@ -14,8 +14,8 @@ public class StringBuilderRaceTest
 	/// that lands between the append's room check and the expansion path's re-read of the chunk made the stock
 	/// runtime copy the whole chunk's room from an 8 char source, past its end into the next object. Each
 	/// source is followed by a 'Z' canary string, so any char that isn't an 'a' or the zero padding is memory
-	/// the builder must not have read. Races a second once every thread runs; the leak shows within milliseconds where it
-	/// exists. Each writer and each resetter must have run often enough for the race to mean something.
+	/// the builder must not have read. Races at least a second, and until each resetter has run often enough for the race
+	/// to mean something.
 	/// </summary>
 	[TestMethod]
 	public void StringBuilderRaceDoesNotReadPastSource()
@@ -25,6 +25,8 @@ public class StringBuilderRaceTest
 		const int pairs = 2;
 		const long minimum = 1000;
 		var budget = TimeSpan.FromSeconds( 1 );
+		var timeout = TimeSpan.FromSeconds( 30 );
+		int pairsBelowMinimum = pairs;
 		var appends = new long[pairs];
 		var resets = new long[pairs];
 		using var start = new ManualResetEventSlim();
@@ -95,7 +97,8 @@ public class StringBuilderRaceTest
 					if ( builder.Capacity == capacity && builder.Length > capacity - 8 )
 					{
 						builder.Length = 0;
-						resets[pair]++;
+						if ( ++resets[pair] == minimum )
+							Interlocked.Decrement( ref pairsBelowMinimum );
 					}
 				}
 			} )
@@ -104,11 +107,15 @@ public class StringBuilderRaceTest
 
 		foreach ( var thread in threads ) thread.Start();
 
-		// The budget runs from when every thread is released, and only a leak ends it early
 		start.Set();
 		var clock = System.Diagnostics.Stopwatch.StartNew();
-		while ( !Volatile.Read( ref stop ) && clock.Elapsed < budget )
+		while ( !Volatile.Read( ref stop ) && clock.Elapsed < timeout )
+		{
+			if ( clock.Elapsed >= budget && Volatile.Read( ref pairsBelowMinimum ) == 0 )
+				break;
+
 			Thread.Sleep( 5 );
+		}
 		Volatile.Write( ref stop, true );
 
 		foreach ( var thread in threads )
@@ -125,7 +132,7 @@ public class StringBuilderRaceTest
 
 		// Both sides of every pair ran, or the race showed nothing
 		for ( int p = 0; p < pairs; p++ )
-			Assert.IsTrue( appends[p] >= minimum && resets[p] >= minimum, $"pair {p}: {appends[p]} appends and {resets[p]} resets in {budget.TotalSeconds} s, too few to race" );
+			Assert.IsTrue( appends[p] >= minimum && resets[p] >= minimum, $"pair {p}: {appends[p]} appends and {resets[p]} resets in {clock.Elapsed.TotalSeconds:F1} s, too few to race" );
 
 		// Single-threaded now, so this must hold whatever the race left
 		foreach ( var builder in builders )

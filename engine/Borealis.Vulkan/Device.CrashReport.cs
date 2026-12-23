@@ -92,10 +92,10 @@ public sealed unsafe partial class Device
 	/// <summary>What the breadcrumbs say happened, for the report's conclusion: native's <c>Outcome_t</c>.</summary>
 	internal enum BreadcrumbOutcome
 	{
-		/// <summary>No markers, or nothing recorded.</summary>
+		/// <summary>The retained markers don't establish queue progress.</summary>
 		Unknown,
 
-		/// <summary>Everything submitted completed, the queues seen to signal it: not a loss in our GPU work.</summary>
+		/// <summary>All flushed work was seen to complete before the loss.</summary>
 		AllWorkDone,
 
 		/// <summary>
@@ -271,9 +271,11 @@ public sealed unsafe partial class Device
 		}
 		else if ( outcome == BreadcrumbOutcome.AllWorkDone )
 		{
-			conclusion.Append( "no memory fault and no incomplete GPU work: everything submitted finished.\n"
-				+ "The device loss did not originate in our GPU work, so look at the presentation path\n"
-				+ "(swapchain, display mode, full screen transitions) or an external GPU reset/TDR.\n" );
+			conclusion.Append( "no memory fault reported. Both queues signalled all flushed work complete before the loss.\n" );
+		}
+		else if ( MarkerWords )
+		{
+			conclusion.Append( "the retained markers don't establish where the GPU stopped. Check the last observed queue values.\n" );
 		}
 		else
 		{
@@ -620,20 +622,22 @@ public sealed unsafe partial class Device
 		// Where each queue's timeline was last read before the loss (a read after it can't be trusted: the driver may signal
 		// everything pending, and those reads aren't kept)
 		Span<ulong> seen = [graphicsQueue.CompletedSeen, computeQueue.CompletedSeen];
+		Span<ulong> flushed = [Volatile.Read( ref graphicsQueue.Flushed ), Volatile.Read( ref computeQueue.Flushed )];
 
 		for ( var id = oldest; id <= highest; id++ )
 		{
 			var slot = (int)(id % MarkerSlots);
 			var trail = markerTrails[slot];
 			if ( Volatile.Read( ref trail.Id ) != id ) continue;
-			if ( !Volatile.Read( ref trail.Submitted ) )
+			var value = Volatile.Read( ref trail.Value );
+			var lane = trail.Queue == QueueType.Compute ? 1 : 0;
+			if ( value == 0 || value > flushed[lane] )
 			{
-				// Still being recorded on the CPU, never handed to the GPU
+				// Recording or held on the CPU. Reserving a timeline value doesn't submit the list.
 				neverSubmitted++;
 				continue;
 			}
 
-			var lane = trail.Queue == QueueType.Compute ? 1 : 0;
 			submittedOn[lane] = true;
 			var count = Volatile.Read( ref trail.Count );
 			var done = Volatile.Read( ref markerWords[slot * 2 + 1] );
@@ -642,7 +646,7 @@ public sealed unsafe partial class Device
 			{
 				// Every marker written proves the list complete only with its queue's signal: on a lost device the markers
 				// alone say the GPU went past its commands, not that they finished
-				if ( seen[lane] >= trail.Value ) completed[lane].Add( (id, trail.List) );
+				if ( seen[lane] >= value ) completed[lane].Add( (id, trail.List) );
 				else
 				{
 					unconfirmedOn[lane] = true;
@@ -667,7 +671,7 @@ public sealed unsafe partial class Device
 				for ( int i = completed[lane].Count - 1; i >= Math.Max( completed[lane].Count - ReportedCompletions, 0 ); i-- )
 					text.Append( $"  {completed[lane][i].Id}  completed  {completed[lane][i].Name ?? "(unnamed)"}  [{name}]\n" );
 			}
-			else if ( !submittedOn[lane] ) text.Append( $"  nothing was ever submitted on {name}\n" );
+			else if ( !submittedOn[lane] ) text.Append( $"  no submitted lists retained on {name}\n" );
 			else if ( unconfirmedOn[lane] ) text.Append( $"  nothing on {name} was seen signalled done before the loss\n" );
 			else text.Append( $"  nothing completed on {name} despite work being submitted\n" );
 		}
@@ -696,8 +700,12 @@ public sealed unsafe partial class Device
 		if ( reachedCount > 0 ) return BreadcrumbOutcome.StalledInWork;
 		if ( total > 0 ) return BreadcrumbOutcome.StoppedDead;
 
-		// Nothing left incomplete: everything finished only when the queues said so too
-		return unconfirmed.Count > 0 ? BreadcrumbOutcome.NotSignalled : BreadcrumbOutcome.AllWorkDone;
+		if ( unconfirmed.Count > 0 ) return BreadcrumbOutcome.NotSignalled;
+
+		// The ring can wrap with only unsubmitted lists left. Check both timelines before claiming completion.
+		if ( !submittedOn[0] && !submittedOn[1] || seen[0] < flushed[0] || seen[1] < flushed[1] )
+			return BreadcrumbOutcome.Unknown;
+		return BreadcrumbOutcome.AllWorkDone;
 	}
 
 	// The slots of the lists the breadcrumbs listed as not proven complete, oldest first, for the pipelines bound in them

@@ -5,7 +5,7 @@ public partial struct Vector3
 	/// <summary>
 	/// This direction randomly deflected within a cone <paramref name="degrees"/> wide, centred on it.
 	/// Use for bullet spread. Pass a <paramref name="random"/> to control the randomness (e.g. a seeded
-	/// one, so peers agree on the deflection) - null uses the shared random.
+	/// one, so peers agree on the deflection) - null uses Game.Random, which follows Game.SetRandomSeed.
 	/// </summary>
 	public readonly Vector3 WithAimCone( float degrees, System.Random random = null ) => WithAimCone( degrees, degrees, random );
 
@@ -13,7 +13,7 @@ public partial struct Vector3
 	/// This direction randomly deflected within a cone <paramref name="horizontalDegrees"/> wide and
 	/// <paramref name="verticalDegrees"/> tall, centred on it. Use for bullet spread. Pass a
 	/// <paramref name="random"/> to control the randomness (e.g. a seeded one, so peers agree on the
-	/// deflection) - null uses the shared random.
+	/// deflection) - null uses Game.Random, which follows Game.SetRandomSeed.
 	/// </summary>
 	public readonly Vector3 WithAimCone( float horizontalDegrees, float verticalDegrees, System.Random random = null )
 	{
@@ -21,7 +21,7 @@ public partial struct Vector3
 		if ( IsNearZeroLength )
 			return this;
 
-		random ??= System.Random.Shared;
+		random ??= SandboxSystem.Random;
 
 		var rotation = Rotation.LookAt( this );
 

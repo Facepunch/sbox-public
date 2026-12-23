@@ -153,6 +153,10 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		// native compiler writes a .shader's): without them a model falls back to the error shader's, position alone
 		if ( compiled.VertexSignature is { } signature ) Context.AddEditData( "VSInputSignature", signature );
 
+		// What only tools read, as the native compiler wrote it: the mapping tools find a material's hotspot rectangles by
+		// its SubrectDefinition
+		foreach ( var (key, value) in material.ToolAttributes ) Context.AddEditData( key, value );
+
 		Context.ResourceVersion = 1; // VMAT_RESOURCE_VERSION_KV3
 		Context.Data.Write( data );
 

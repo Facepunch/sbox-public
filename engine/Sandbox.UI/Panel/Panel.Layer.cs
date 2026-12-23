@@ -9,6 +9,7 @@ public partial class Panel
 
 	internal bool HasPanelLayer => _paintCache.Layer is not null;
 	internal Rect PanelLayerBounds => _paintCache.Layer.Bounds;
+	internal Painter.Mask? PanelLayerMask => _paintCache.Layer?.Mask;
 
 	/// <summary>
 	/// Called by Render after closing a panel's offscreen target to composite it into the parent destination.
@@ -77,7 +78,7 @@ public partial class Panel
 				} ).Rect;
 				var rect = new Rect( panel.Box.RectOuter.Left + tile.x, panel.Box.RectOuter.Top + tile.y, tile.z, tile.w );
 				Mask = new Painter.Mask( image, rect, style.MaskMode ?? MaskMode.MatchSource, style.MaskRepeat ?? BackgroundRepeat.Repeat,
-					(style.MaskAngle?.GetPixels( 1 ) ?? 0) * (180f / MathF.PI), sampling );
+					style.MaskAngle?.GetPixels( 1 ) ?? 0, sampling );
 			}
 
 			MaskScope = style.MaskScope ?? UI.MaskScope.Default;

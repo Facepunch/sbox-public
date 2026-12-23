@@ -20,6 +20,10 @@ internal static class BlobDataSerializer
 	internal readonly record struct RegisteredBlob( BlobData Blob, byte[] Data );
 
 	private static BlobContext _current;
+	[ThreadStatic] private static bool _inline;
+
+	/// <summary>File data or self-contained JSON (including both sides of a prefab diff), not a transient copy.</summary>
+	internal static bool IsPersistent => _current?.ForFile ?? _inline;
 
 	/// <summary>
 	/// Indicates whether a blob context is currently active.
@@ -260,9 +264,11 @@ internal static class BlobDataSerializer
 	/// With <paramref name="referenceMounted"/>, blobs that are in a mounted file are left out and
 	/// the file is listed in <see cref="BlobContext.Sources"/> for the reader to load them from.
 	/// </summary>
-	public static BlobContext Capture( bool referenceMounted = false )
+	/// <param name="referenceMounted">Reference blobs already present in mounted files.</param>
+	/// <param name="forFile">Write persistent data rather than a temporary snapshot.</param>
+	public static BlobContext Capture( bool referenceMounted = false, bool forFile = false )
 	{
-		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null };
+		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null, ForFile = forFile };
 		_current = context;
 		return context;
 	}
@@ -275,9 +281,10 @@ internal static class BlobDataSerializer
 	/// </summary>
 	internal static IDisposable Suppress()
 	{
-		var previous = _current;
+		var previous = (_current, _inline);
 		_current = null;
-		return DisposeAction.Create( () => _current = previous );
+		_inline = true;
+		return DisposeAction.Create( () => (_current, _inline) = previous );
 	}
 
 	/// <summary>
@@ -419,6 +426,7 @@ internal static class BlobDataSerializer
 		private Func<Dictionary<Guid, byte[]>> _resolveBinaryData;
 		private readonly BlobContext _previous;
 
+		internal bool ForFile { get; init; }
 		internal bool FromFile => _resolveBinaryData is not null;
 		internal Dictionary<Guid, byte[]> BinaryData => _binaryData ??= _resolveBinaryData?.Invoke() ?? new();
 

@@ -146,19 +146,25 @@ public class PolygonMeshSerializationTest
 
 	[TestMethod]
 	[DoNotParallelize]
-	public void MountedMeshPreservesEditsAndLegacyOverrides()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void MountedMeshPreservesEditsAndLegacyOverrides( bool deletedFace )
 	{
 		const string path = "tests/mesh.scene";
 		var context = Sandbox.Engine.GlobalContext.Current;
 		var previous = context.FileMount;
 		var files = FileSystem.CreateMemoryFileSystem();
 		var source = Json.Deserialize<PolygonMesh>( LegacyMeshJson );
+		if ( deletedFace ) source.RemoveFaces( [source.FaceHandles.First()] );
 		var material = Material.Load( "materials/dev/primary_red.vmat" );
 		JsonObject node;
 		using ( var saved = BlobDataSerializer.Capture() )
 		{
 			node = Json.ToNode( source ).AsObject();
-			files.WriteAllBytes( path + "_d", saved.ToByteArray() );
+			// A stored id distinct from today's content hash distinguishes reuse from reserializing the mesh.
+			var blob = saved.Detach().Single() with { Id = System.Guid.NewGuid() };
+			node["Data"]["$blob"] = blob.Id.ToString();
+			files.WriteAllBytes( path + "_d", BlobDataSerializer.PackBlobs( [blob] ) );
 		}
 
 		PolygonMesh Load( JsonObject json )
@@ -176,6 +182,12 @@ public class PolygonMeshSerializationTest
 				Json.ToNode( mesh );
 				Assert.AreEqual( 0, capture.Detach().Length );
 				CollectionAssert.AreEqual( new[] { path }, capture.Sources );
+			}
+
+			using ( BlobDataSerializer.Capture( forFile: true ) )
+			{
+				var resaved = Json.Deserialize<PolygonMesh>( Json.Serialize( mesh ) );
+				Assert.AreEqual( source.FaceHandles.Count(), resaved.Topology.FaceCount );
 			}
 
 			// Each edit on its own must invalidate the mounted reference, even after a rebuild.

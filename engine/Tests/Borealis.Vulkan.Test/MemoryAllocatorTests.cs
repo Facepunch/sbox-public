@@ -13,6 +13,77 @@ namespace BorealisVulkanTests;
 public class MemoryAllocatorTests : GpuTest
 {
 	[TestMethod]
+	public void ResidencyPriorityFollowsImageUse()
+	{
+		Assert.IsFalse( Device.PageableMemory && !Device.MemoryPriority );
+		Assert.AreEqual( 0.5f, MemoryAllocator.PriorityFor( image: false, target: false, content: true ) );
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false )
+		{
+			Owner = Device,
+			MakeBlocksAhead = false,
+			ShareLargeBlocks = false,
+			ReuseImageAllocations = true
+		};
+
+		var small = new VkMemoryRequirements { size = 65536, alignment = 256, memoryTypeBits = ~0u };
+		var plain = allocator.Allocate( small, MemoryLocation.Device, image: true );
+		var target = allocator.Allocate( small, MemoryLocation.Device, image: true, target: true );
+		var hints = Device.MemoryPriority && target.Block.DeviceLocal;
+		Assert.AreEqual( 0.5f, plain.Block.Priority );
+		Assert.AreEqual( hints ? 1f : 0.5f, target.Block.Priority );
+		if ( hints ) Assert.AreNotSame( plain.Block, target.Block );
+		allocator.Free( plain );
+		allocator.Free( target );
+
+		var big = new VkMemoryRequirements { size = 8 << 20, alignment = 256, memoryTypeBits = ~0u };
+		var texture = allocator.Allocate( big, MemoryLocation.Device, image: true, content: true );
+		Assert.AreEqual( hints ? 0f : 0.5f, texture.Block.Priority );
+		allocator.Free( texture );
+		var reused = allocator.Allocate( big, MemoryLocation.Device, image: true, target: true );
+		Assert.AreEqual( hints ? 1f : 0.5f, reused.Block.Priority );
+		if ( hints && !Device.PageableMemory ) Assert.AreNotSame( texture.Block, reused.Block );
+		else Assert.AreSame( texture.Block, reused.Block );
+		allocator.Free( reused );
+	}
+
+	[TestMethod]
+	public void DriverBudgetIsAdvisoryUntilDeviceAllocationFails()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { MakeBlocksAhead = false };
+		var heaps = (int)properties.memoryHeapCount;
+		allocator.UpdateBudget( new ulong[heaps], Enumerable.Repeat( 1ul, heaps ).ToArray() );
+		var req = new VkMemoryRequirements { size = 65536, alignment = 256, memoryTypeBits = ~0u };
+		var content = allocator.Allocate( req, MemoryLocation.Device, image: true, content: true );
+		Assert.IsTrue( content.Block.DeviceLocal );
+		allocator.Free( content );
+
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) ) return;
+		allocator.RefuseDeviceLocal = true;
+		var fallback = allocator.Allocate( req, MemoryLocation.Device, image: true, target: true );
+		Assert.IsTrue( fallback.Block.Fallback );
+		Assert.IsFalse( fallback.Block.DeviceLocal );
+		Assert.AreEqual( (long)req.size, allocator.SystemFallbackBytes );
+		allocator.Free( fallback );
+		Assert.AreEqual( 0L, allocator.SystemFallbackBytes );
+	}
+
+	[TestMethod]
+	public void ConcurrentDedicatedImagesShareOneBudget()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) )
+			Assert.Inconclusive( "No system memory type" );
+
+		using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { BudgetLimit = 8 << 20, MakeBlocksAhead = false };
+		var req = new VkMemoryRequirements { size = 8 << 20, alignment = 256, memoryTypeBits = ~0u };
+		var images = new Allocation[8];
+		System.Threading.Tasks.Parallel.For( 0, images.Length, i => images[i] = allocator.Allocate( req, MemoryLocation.Device, image: true, target: true ) );
+		Assert.AreEqual( 1, images.Count( a => a.Block.DeviceLocal ) );
+		foreach ( var image in images ) allocator.Free( image );
+	}
+
+	[TestMethod]
 	public void AllocationsFillTheFullestBlockAndEmptyBlocksGoBack()
 	{
 		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false };
@@ -370,10 +441,19 @@ public class MemoryAllocatorTests : GpuTest
 		Assert.AreEqual( (long)requirements.size, heap.Used );
 		Assert.AreEqual( (long)allocator.BlockSize, heap.Usage, "usage moves with what's reserved between reads" );
 		Assert.AreEqual( (long)(allocator.BlockSize - requirements.size), heap.Stranded );
+		Assert.AreEqual( heap.Stranded, heap.LiveSlack );
+		Assert.AreEqual( 0L, heap.CachedEmpty );
 
 		allocator.Free( allocation );
 		allocator.GetHeaps( heaps );
 		Assert.AreEqual( 0, heaps[heap.Index].Used );
+		Assert.AreEqual( heap.Reserved, heaps[heap.Index].CachedEmpty );
+		Assert.AreEqual( 0L, heaps[heap.Index].LiveSlack );
+
+		var reused = allocator.Allocate( requirements, MemoryLocation.Device, image: true );
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( heap, heaps[heap.Index] );
+		allocator.Free( reused );
 	}
 
 	/// <summary>
@@ -447,6 +527,137 @@ public class MemoryAllocatorTests : GpuTest
 
 		foreach ( var allocation in placed ) allocator.Free( allocation );
 		Assert.AreEqual( 0, allocator.SystemFallbackBytes, "and none once they're freed" );
+	}
+
+	/// <summary>
+	/// Holding to the budget (<see cref="MemoryAllocator.HoldToBudget"/>), the driver's budget less
+	/// <see cref="MemoryAllocator.MinBudgetReserve"/> and up holds render targets as well as content: past it they go to
+	/// system memory rather than make the driver page video memory out. Otherwise they still go past it.
+	/// </summary>
+	[TestMethod]
+	public void HoldingToTheBudgetPutsTargetsInSystemMemory()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		if ( Enumerable.Range( 0, (int)properties.memoryTypeCount ).All( i => (properties.Type( i ).propertyFlags & Vk.MemoryDeviceLocal) != 0 ) )
+			Assert.Inconclusive( "Every memory type is device-local (Lavapipe): there's no system memory to fall back to" );
+
+		foreach ( var hold in (bool[])[true, false] )
+		{
+			using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, HoldToBudget = hold };
+			var heaps = (int)properties.memoryHeapCount;
+			var nothing = new ulong[heaps];
+			var budget = new ulong[heaps];
+			for ( int i = 0; i < heaps; i++ )
+			{
+				var reserve = Math.Clamp( (long)(properties.Heap( i ).size / 100), MemoryAllocator.MinBudgetReserve, MemoryAllocator.MaxBudgetReserve );
+				budget[i] = (ulong)reserve + allocator.BlockSize * 3 / 2;
+			}
+
+			allocator.UpdateBudget( nothing, budget );
+
+			var eighth = new VkMemoryRequirements { size = allocator.BlockSize / 8, alignment = 256, memoryTypeBits = ~0u };
+			var placed = new List<Allocation>();
+			for ( int i = 0; i < 12; i++ ) placed.Add( allocator.Allocate( eighth, MemoryLocation.Device, image: true, target: true ) );
+
+			bool DeviceLocal( Allocation a ) => (properties.Type( a.Block.TypeIndex ).propertyFlags & Vk.MemoryDeviceLocal) != 0;
+			Assert.IsTrue( placed.Take( 8 ).All( DeviceLocal ), $"holding {hold}: the first block fits the budget" );
+			if ( hold ) Assert.IsFalse( placed.Skip( 8 ).Any( DeviceLocal ), "holding to the budget puts them in system memory past it" );
+			else Assert.IsTrue( placed.Skip( 8 ).All( DeviceLocal ), "otherwise targets go past the driver's budget" );
+
+			foreach ( var allocation in placed ) allocator.Free( allocation );
+		}
+	}
+
+	/// <summary>
+	/// A render target made while a frame starts, with no memory left but what a destroyed target the GPU has finished with
+	/// still holds, takes that memory back and succeeds: it failed, in system memory too, as the target was only freed when
+	/// the frame collected it. A target the frame being recorded may still use is left alone.
+	/// </summary>
+	[TestMethod]
+	public void RenderTargetOutOfMemoryTakesBackWhatTheGpuHasFinishedWith() => OutOfMemoryTakesBackWhatTheGpuHasFinishedWith( image: true );
+
+	/// <summary>As <see cref="RenderTargetOutOfMemoryTakesBackWhatTheGpuHasFinishedWith"/>, for a storage buffer.</summary>
+	[TestMethod]
+	public void StorageBufferOutOfMemoryTakesBackWhatTheGpuHasFinishedWith() => OutOfMemoryTakesBackWhatTheGpuHasFinishedWith( image: false );
+
+	void OutOfMemoryTakesBackWhatTheGpuHasFinishedWith( bool image )
+	{
+		const int Size = 8 << 20;
+		var allocator = Device.Allocator;
+
+		TextureHandle Target( string name )
+		{
+			var info = TextureInfo.Texture2D( 2048, 1024, Format.RGBA8Unorm, name: name );
+			info.Usage |= TextureUsage.ColorTarget;
+			return Device.CreateTexture( info );
+		}
+
+		bool Make()
+		{
+			if ( image ) return Device.IsAlive( Target( "Needed" ) );
+			return Device.IsAlive( Device.CreateBuffer( new BufferInfo { Size = Size, Usage = BufferUsage.Storage, Memory = MemoryLocation.Device, Name = "Needed" } ) );
+		}
+
+		var retired = Target( "Retired" );
+		var block = Device.Get( retired ).Memory.Block;
+		Assert.IsTrue( block.Dedicated, "the target has a block of its own" );
+		var list = Device.BeginCommandList( QueueType.Graphics, "Last use" );
+		list.Barrier( TextureBarrier.Transition( retired, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		Device.Submit( list );
+		Device.Destroy( retired );
+
+		// Its frame is still open: more of it may be recorded, so the memory stays and the request fails
+		allocator.RefuseAllForTests = true;
+		Assert.ThrowsException<GpuException>( () => Make() );
+		allocator.RefuseAllForTests = false;
+		Assert.IsTrue( block.Used > 0, "what the open frame may use isn't freed" );
+		var failures = Device.AllocationFailures;
+
+		// The frame has closed and the GPU finished it, but BeginFrame hasn't collected what it destroyed yet
+		var made = false;
+		GpuException failure = null;
+		UploadPageTests.RefuseUntilBlockFreed freed = null;
+		Device.FrameSwitchedForTests = () =>
+		{
+			Device.Wait( Device.LastSubmitted( QueueType.Graphics ) );
+			Device.Wait( Device.LastSubmitted( QueueType.Compute ) );
+
+			// Out of memory until the driver has the target's block back, with driver frees on this thread only
+			allocator.HoldReleasesForTests = true;
+			try
+			{
+				allocator.FinishReleases();
+				freed = new UploadPageTests.RefuseUntilBlockFreed( allocator, block, allocator.DriverFrees, System.Threading.Thread.CurrentThread.ManagedThreadId );
+				Device.Profiler = freed;
+				allocator.RefuseAllForTests = true;
+				made = Make();
+			}
+			catch ( GpuException e )
+			{
+				failure = e;
+			}
+			finally
+			{
+				Device.Profiler = null;
+				allocator.RefuseAllForTests = false;
+				allocator.ReleaseHeldForTests();
+			}
+		};
+
+		try
+		{
+			Device.BeginFrame();
+		}
+		finally
+		{
+			Device.FrameSwitchedForTests = null;
+		}
+
+		Assert.IsNull( failure, $"it failed while a target the GPU had finished with held {Size >> 20} MiB: {failure?.Message}" );
+		Assert.IsTrue( made );
+		Assert.IsTrue( freed.Ended, "the target's block went back to the driver before the retry" );
+		Assert.AreEqual( failures, Device.AllocationFailures, "nothing is reported" );
+		Assert.AreEqual( 0, Device.RetiringBytes, "and it's counted as freed once" );
 	}
 
 	/// <summary>
@@ -1003,6 +1214,26 @@ public class MemoryAllocatorTests : GpuTest
 		foreach ( var allocation in pages.Concat( others ) ) allocator.Free( allocation );
 	}
 
+	/// <summary>Vertex and index pages share small blocks. The last index page mustn't hold a 16 MiB block open.</summary>
+	[TestMethod]
+	public void GeometryPageBlocksStaySmall()
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { MakeBlocksAhead = false };
+		var pages = new List<Allocation>();
+		foreach ( var kib in new ulong[] { 256, 512, 1024, 4096, 2048, 4096, 4096 } )
+		{
+			var requirements = new VkMemoryRequirements { size = kib << 10, alignment = 256, memoryTypeBits = ~0u };
+			var page = allocator.Allocate( requirements, MemoryLocation.Device, image: false, content: true );
+			Assert.IsFalse( page.Block.Dedicated );
+			Assert.IsTrue( page.Block.Size <= MemoryAllocator.PageBlockSize );
+			pages.Add( page );
+		}
+
+		Assert.AreEqual( 18ul << 20, allocator.Reserved );
+		Assert.AreEqual( 5L, allocator.DriverAllocations );
+		foreach ( var page in pages ) allocator.Free( page );
+	}
+
 	/// <summary>
 	/// Spare upload pages leave a block (<see cref="MemoryAllocator.PagesMayMove"/>) when it holds nothing but pages, is at
 	/// most a quarter full, and the kind's other blocks have room for them.
@@ -1169,10 +1400,18 @@ public class MemoryAllocatorTests : GpuTest
 		var block = texture.Block;
 		allocator.Free( texture );
 		Assert.AreEqual( big.size, allocator.Reserved, "kept as a spare" );
+		var heap = (int)allocator.MemoryProperties.Type( block.TypeIndex ).heapIndex;
+		Span<MemoryHeapBudget> heaps = stackalloc MemoryHeapBudget[16];
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( (long)big.size, heaps[heap].CachedEmpty );
+		Assert.AreEqual( 0L, heaps[heap].LiveSlack );
 
 		var made = allocator.DriverAllocations;
 		var again = allocator.Allocate( big with { size = big.size - big.size / 32 }, MemoryLocation.Device, image: true, content: true );
 		Assert.AreSame( block, again.Block, "a slightly smaller image takes it" );
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( 0L, heaps[heap].CachedEmpty );
+		Assert.AreEqual( (long)(big.size / 32), heaps[heap].LiveSlack );
 		Assert.AreEqual( made, allocator.DriverAllocations, "without the driver" );
 		Assert.AreEqual( 1, allocator.ImageAllocationsReused );
 		allocator.Free( again );
@@ -1191,6 +1430,9 @@ public class MemoryAllocatorTests : GpuTest
 		allocator.Trim( 1 );
 		allocator.Trim( 2 + MemoryAllocator.SpareFrames );
 		Assert.AreEqual( 0ul, allocator.Reserved, "trimmed like any spare" );
+		allocator.GetHeaps( heaps );
+		Assert.AreEqual( 0L, heaps[heap].CachedEmpty );
+		Assert.AreEqual( 0L, heaps[heap].LiveSlack );
 	}
 
 	/// <summary>

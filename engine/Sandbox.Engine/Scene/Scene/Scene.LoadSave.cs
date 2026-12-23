@@ -203,6 +203,9 @@ public partial class Scene : GameObject
 				_load = CancellationTokenSource.CreateLinkedTokenSource( token );
 				cancel = _load.Token;
 				_loadingMainTask = default;
+
+				// what the older load was waiting for belongs to the scene we're replacing - this load mustn't wait on it, or fail with it
+				_loadingTasks.Clear();
 			}
 
 			BuildScene( target, options );
@@ -698,7 +701,7 @@ public partial class Scene : GameObject
 
 		using var sceneScope = Push();
 		using var optionsScope = target.PushSerializationScope();
-		using var blobs = BlobDataSerializer.Capture();
+		using var blobs = BlobDataSerializer.Capture( forFile: true );
 
 		target.Id = Id;
 		// SceneFile consumers, including MapInstance, can deserialize these objects directly.

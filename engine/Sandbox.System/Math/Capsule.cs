@@ -50,7 +50,7 @@ public struct Capsule : System.IEquatable<Capsule>
 		get
 		{
 			var diff = CenterB - CenterA;
-			var sphereRand = Random.Shared.VectorInSphere( Radius );
+			var sphereRand = SandboxSystem.Random.VectorInSphere( Radius );
 
 			if ( diff.IsNearZeroLength )
 			{
@@ -65,7 +65,7 @@ public struct Capsule : System.IEquatable<Capsule>
 			var capVolume = 2f / 3f * Radius; // Relative volume of one cap
 			var cylinderVolume = diff.Length; // Relative volume of the cylinder
 			var totalVolume = 2f * capVolume + cylinderVolume;
-			var rand = Random.Shared.Float( 0.0f, totalVolume );
+			var rand = SandboxSystem.Random.Float( 0.0f, totalVolume );
 
 			if ( rand < 2 * capVolume )
 			{
@@ -80,9 +80,9 @@ public struct Capsule : System.IEquatable<Capsule>
 			else
 			{
 				// Point in the connecting cylinder
-				var t = Random.Shared.Float( 0f, 1f );
+				var t = SandboxSystem.Random.Float( 0f, 1f );
 				var pointOnLine = Vector3.Lerp( CenterA, CenterB, t );
-				var pointInCircle = Random.Shared.VectorInCircle( Radius );
+				var pointInCircle = SandboxSystem.Random.VectorInCircle( Radius );
 
 				var norm1 = Vector3.Cross( direction, sphereRand ).Normal;
 				var norm2 = Vector3.Cross( direction, norm1 );
@@ -101,7 +101,7 @@ public struct Capsule : System.IEquatable<Capsule>
 		get
 		{
 			var diff = CenterB - CenterA;
-			var sphereRand = Random.Shared.VectorOnSphere( Radius );
+			var sphereRand = SandboxSystem.Random.VectorOnSphere( Radius );
 
 			if ( diff.IsNearZeroLength )
 			{
@@ -116,7 +116,7 @@ public struct Capsule : System.IEquatable<Capsule>
 			var capArea = Radius; // Relative area of one cap
 			var cylinderArea = diff.Length; // Relative area of the cylinder
 			var totalArea = 2 * capArea + cylinderArea;
-			var rand = Random.Shared.Float( 0.0f, totalArea );
+			var rand = SandboxSystem.Random.Float( 0.0f, totalArea );
 
 			if ( rand < 2 * capArea )
 			{
@@ -131,7 +131,7 @@ public struct Capsule : System.IEquatable<Capsule>
 			else
 			{
 				// Point on the cylindrical surface
-				var t = Random.Shared.Float( 0f, 1f );
+				var t = SandboxSystem.Random.Float( 0f, 1f );
 				var pointOnLine = Vector3.Lerp( CenterA, CenterB, t );
 
 				// Random point on the circle around pointOnLine

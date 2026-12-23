@@ -220,7 +220,7 @@ public class GameShaderArchiveTests
 			var values = new Dictionary<string, int> { ["D_TEST"] = 1 };
 			var stage = SlangCompiler.StageKey( module, kind, values, out _ );
 			var old = PassCache.Place( folder, stage, module, legacy: true );
-			var key = PassCache.KeyForIdentity( "41:slang 2026.14:v2026.3 vulkan1.2 scalar r1:" + SpirvOptimizer.DefaultRecipe, stage, module );
+			var key = PassCache.KeyForIdentity( "41:slang 2026.14:" + PackageCache.ReleaseOptimizer, stage, module );
 			var compiled = new CompiledPassStage { Stage = new CompiledStage { Stage = kind, Entry = "MainCs", Bindings = [], Inputs = [], Spirv = [3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] } };
 			var header = Path.Combine( folder, "lighting.slangh" );
 			File.WriteAllText( header, "changed" );

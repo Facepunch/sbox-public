@@ -436,18 +436,15 @@ internal class PanelInput
 			return found;
 		}
 
-		int topIndex = -10000;
 		panel.SortRenderChildren();
 
+		// Children are in paint order, so the last one hit is the one drawn on top
 		foreach ( var child in CollectionsMarshal.AsSpan( panel._renderChildren ) )
 		{
 			if ( child.IsFixed ) continue;
-			var index = child.GetRenderOrderIndex();
-			if ( index < topIndex ) continue;
 
 			if ( CheckHover( child, pos, ref current ) )
 			{
-				topIndex = index;
 				found = true;
 			}
 		}

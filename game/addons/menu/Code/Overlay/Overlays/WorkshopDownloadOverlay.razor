@@ -1,7 +1,6 @@
 @using System;
 @using Sandbox;
 @using Sandbox.UI;
-@using MenuProject.Platform;
 @namespace MenuProject.Overlay.Overlays
 @inherits Panel
 
@@ -163,11 +162,6 @@
         var hidden = (Game.InGame && !Game.IsOnMenu) || LoadingScreen.IsVisible;
         SetClass( "hidden", hidden );
         if ( hidden ) return;
-
-        // Keep the cards beside the weekly rewards flyout, even when the dock is inset on wide screens.
-        Style.Right = PlatformRoot.Instance?.RewardsBounds is { } rewards
-            ? Length.Pixels( (Parent.Box.Rect.Right - rewards.Left) * ScaleFromScreen + 16 )
-            : null;
 
         // Settles between asks, rather than chasing the last hundredth of a percent forever
         ring = Math.Abs( ringTarget - ring ) < 0.002 ? ringTarget : MathX.Lerp( ring, ringTarget, RealTime.Delta * 8 );

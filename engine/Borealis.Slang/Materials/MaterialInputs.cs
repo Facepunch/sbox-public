@@ -90,6 +90,12 @@ public sealed partial class MaterialInputs
 	public string RepresentativeTexture { get; init; }
 
 	/// <summary>
+	/// Remove feature declarations, material rules, editor visibility conditions and bool attributes (read for the whole
+	/// shader, not a variant) before looking for runtime uses.
+	/// </summary>
+	internal static string WithoutFeatureMetadata( string text ) => FeatureLine().Replace( BoolAttributeCall().Replace( ActiveIf().Replace( text, "" ), "" ), "" );
+
+	/// <summary>
 	/// The material inputs of <paramref name="module"/> for a material with these feature values (<c>F_TEXTURED</c> = 1;
 	/// a feature it doesn't set is its lowest value).
 	/// </summary>
@@ -624,6 +630,9 @@ public sealed partial class MaterialInputs
 
 	[GeneratedRegex( @"\bActiveIf\s*\((?<expression>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)" )]
 	private static partial Regex ActiveIf();
+
+	[GeneratedRegex( @"\bBoolAttribute\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)" )]
+	private static partial Regex BoolAttributeCall();
 
 	[GeneratedRegex( @"\bExpression\s*\(" )]
 	private static partial Regex ExpressionAnnotation();

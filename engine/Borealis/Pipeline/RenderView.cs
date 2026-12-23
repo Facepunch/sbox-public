@@ -154,13 +154,15 @@ public sealed class RenderView
 
 	/// <summary>
 	/// A reflection (<c>ViewSetup.Reflection</c>), drawn as native's pipeline draws one: no contact shadows, volumetric fog or
-	/// bloom objects, and no shadows unless <see cref="ReflectionShadows"/>, then cascades no other view shares. Shaders and
-	/// command lists see <c>IsReflection</c>, <c>ReflectionShadows</c> and <c>NeedsDepthNormals</c> (off).
+	/// bloom objects. The sun shadows it with the cascades of the view it reflects for (<see cref="CascadesFor"/>); shadow maps
+	/// of its own need <see cref="ReflectionShadows"/>. Shaders and command lists see <c>IsReflection</c>,
+	/// <c>ReflectionShadows</c> and <c>NeedsDepthNormals</c> (off).
 	/// </summary>
 	public bool Reflection { get; set; }
 
 	/// <summary>
-	/// Whether a <see cref="Reflection"/> draws shadows (<c>r.reflections.shadows</c>).
+	/// Whether a <see cref="Reflection"/> draws its own shadow maps (<c>r.reflections.shadows</c>): local lights', and the sun's
+	/// cascades when it has no other view's.
 	/// </summary>
 	public bool ReflectionShadows { get; set; }
 
@@ -172,10 +174,16 @@ public sealed class RenderView
 	public bool Capture { get; set; }
 
 	/// <summary>
-	/// Fit this view's sun cascades to a later view, such as the main camera following a texture camera, so both can share them.
-	/// Null fits the cascades to this view.
+	/// Fit this view's sun cascades to a later view, such as the main camera following a texture camera or its own planar
+	/// reflection, so both can share them. Null fits the cascades to this view.
 	/// </summary>
 	public RenderView CascadesFor { get; set; }
+
+	/// <summary>
+	/// The view this one is a copy of, for <see cref="CascadesFor"/>: the sun's cached far cascade is kept for that one, so it's
+	/// the same whichever of them draws it. Null for none.
+	/// </summary>
+	internal RenderView CopyOf { get; set; }
 
 	/// <summary>
 	/// Optional camera and scene attributes, merged before pipeline overrides (<c>CCameraRenderer::CreateView</c>).

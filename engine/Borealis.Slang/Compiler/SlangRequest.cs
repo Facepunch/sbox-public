@@ -8,9 +8,8 @@ namespace Borealis.Slang;
 /// <summary>
 /// One Slang compile: a translation unit and its entry points, with vfx's options (vfx_vulkan's
 /// <c>slang_shader_compiler.cpp</c>: entry point names kept, unscoped enums, scalar layout, column-major matrices, effect
-/// annotations, uniformity validation, the same binding shifts and capabilities, Y inverted in vertex shaders, no
-/// optimization when <see cref="SpirvOptimizer"/> runs vfx's recipe after). Every
-/// file is read through <see cref="SlangFileSystem"/>, which applies the compiler's source rewrites.
+/// annotations, uniformity validation, the same binding shifts and capabilities, Y inverted in vertex shaders).
+/// Every file is read through <see cref="SlangFileSystem"/>, which applies the compiler's source rewrites.
 /// </summary>
 internal sealed unsafe class SlangRequest : IDisposable
 {
@@ -31,7 +30,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 	/// searching <paramref name="searchPaths"/>. <paramref name="load"/> gets each file's full path and returns what Slang
 	/// compiles of it.
 	/// </summary>
-	public SlangRequest( string slangDirectory, IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool optimizeAfter, Func<string, string> load, bool validateUniformity = false )
+	public SlangRequest( string slangDirectory, IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, Func<string, string> load, bool validateUniformity = false )
 	{
 		this.load = load;
 		this.validateUniformity = validateUniformity;
@@ -41,7 +40,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 		SlangApi.SetFileSystem( handle, files.Pointer );
 		try
 		{
-			Options( searchPaths, defines, vertex, optimizeAfter, validateUniformity );
+			Options( searchPaths, defines, vertex, validateUniformity );
 		}
 		catch
 		{
@@ -50,9 +49,9 @@ internal sealed unsafe class SlangRequest : IDisposable
 		}
 	}
 
-	void Options( IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool optimizeAfter, bool validateUniformity )
+	void Options( IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool validateUniformity )
 	{
-		var encoded = Arguments( searchPaths, defines, vertex, optimizeAfter, validateUniformity ).Select( a => Marshal.StringToCoTaskMemUTF8( a ) ).ToArray();
+		var encoded = Arguments( searchPaths, defines, vertex, validateUniformity ).Select( a => Marshal.StringToCoTaskMemUTF8( a ) ).ToArray();
 		try
 		{
 			fixed ( IntPtr* pointers = encoded )
@@ -71,13 +70,15 @@ internal sealed unsafe class SlangRequest : IDisposable
 	/// The command line every request gets: vfx's options, then the search paths and defines. Without
 	/// <paramref name="validateUniformity"/>, Slang's uniformity check is left out (see <see cref="SlangCompiler.ValidateUniformity"/>).
 	/// </summary>
-	internal static List<string> Arguments( IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool optimizeAfter, bool validateUniformity = false )
+	internal static List<string> Arguments( IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool validateUniformity = false )
 	{
 		var args = new List<string>
 		{
 			"-target", "spirv", "-profile", "spirv_1_5",
 			"-fvk-use-entrypoint-name", "-unscoped-enum", "-force-glsl-scalar-layout", "-matrix-layout-column-major",
 			"-enable-effect-annotations", "-validate-uniformity",
+			// Run size passes after Slang's defaults to strip unused resources, especially in depth passes.
+			"-Xspirv-opt", "-Os",
 			// As vfx: implicit global, ?: deprecation, aliased bindless bindings, implicit conversion, unreachable code; and
 			// undefined identifiers in #if, which vfx's own preprocessor accepts silently
 			"-warnings-disable", "39019,30056,39001,30081,41000,15205",
@@ -88,10 +89,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 		foreach ( var capability in new[] { "spvDerivativeControl", "spvImageQuery", "spvImageGatherExtended", "spvSparseResidency", "spvMinLod", "spvGroupNonUniformArithmetic", "spvGroupNonUniformVote" } )
 			args.AddRange( ["-capability", capability] );
 
-		// As vfx: Slang's level picks nothing but the spirv-opt run its backend makes, so it's off when SpirvOptimizer runs
-		// the recipe after
 		if ( !validateUniformity ) args.Remove( "-validate-uniformity" );
-		if ( optimizeAfter ) args.Add( "-O0" );
 		if ( vertex ) args.Add( "-fvk-invert-y" );
 		// A generated GPU-driven form's texture handles read Slang's bindless heap, kept apart from every set used (EmbeddedGpuDriven.MoveHeap)
 		if ( defines.ContainsKey( EmbeddedGpuDriven.Define ) ) args.AddRange( ["-bindless-space-index", EmbeddedGpuDriven.HeapSet.ToString( System.Globalization.CultureInfo.InvariantCulture )] );

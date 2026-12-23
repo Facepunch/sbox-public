@@ -194,7 +194,7 @@ internal static class GpuFontText
 
 			for ( int i = 0; i < glyphs.Length; i++ )
 			{
-				var pos = origin + new Vector2( positions[i].X, positions[i].Y );
+				var pos = GlyphPen( positions[i], origin );
 				var layers = cache.GetLayers( glyphs[i] );
 
 				if ( layers == null )
@@ -215,6 +215,21 @@ internal static class GpuFontText
 					AddGlyph( cache.Get( layer ), pos, fontSize, dilate, sigma, glyphColor, flags & ~FlagGradient );
 				}
 			}
+		}
+
+		/// <summary>
+		/// Where a glyph at layout <paramref name="position"/> is drawn, in layout space. Aliased coverage is thresholded per
+		/// pixel, so a glyph at a fractional pen comes out a different shape each time and the gaps between letters vary.
+		/// Aliased pens go to the nearest whole pixel of their own layout position, like Skia without subpixel positioning,
+		/// so every copy of a letter is the same shape and the drawn text never drifts more than half a pixel from the
+		/// layout that measured, wrapped and aligned it.
+		/// </summary>
+		readonly Vector2 GlyphPen( SKPoint position, Vector2 origin )
+		{
+			var pos = origin + new Vector2( position.X, position.Y );
+			if ( AliasedFlag == 0 ) return pos;
+
+			return new Vector2( MathF.Floor( pos.x + 0.5f ), MathF.Floor( pos.y + 0.5f ) );
 		}
 
 		void AddGlyph( in GpuFontGlyphCache.Glyph glyph, Vector2 pos, float fontSize, float dilate, float sigma, Color color, int flags )
@@ -300,14 +315,16 @@ internal static class GpuFontText
 
 				for ( int i = 0; i < glyphs.Length; i++ )
 				{
+					// Gaps go around the ink where AddGlyphs draws it, which is a whole pixel pen when aliased
+					var pen = GlyphPen( positions[i], origin ) - origin;
 					var glyph = cache.Get( glyphs[i] );
 					if ( glyph.IsEmpty ) continue;
 
-					float baseline = positions[i].Y;
+					float baseline = pen.y;
 					int start = spans.Count;
 					GpuFontGlyphCache.Intercepts( glyph, (y - t / 2 - baseline) / fontSize, (y + t - baseline) / fontSize, spans );
 					for ( int s = start; s < spans.Count; s++ )
-						spans[s] = spans[s] * fontSize + positions[i].X;
+						spans[s] = spans[s] * fontSize + pen.x;
 				}
 
 				spans.Sort( ( a, b ) => a.x.CompareTo( b.x ) );

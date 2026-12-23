@@ -401,8 +401,7 @@ public class TerrainComponentTest
 		Assert.IsNull( terrain.Storage );
 		Assert.IsTrue( terrain.EnableCollision );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.Off, terrain.RenderType, "Terrain defaults to not casting shadows" );
-		Assert.AreEqual( 6, terrain.ClipMapLodLevels );
-		Assert.AreEqual( 256, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 1.0f, terrain.LodPixelError );
 		Assert.AreEqual( 1, terrain.SubdivisionFactor );
 
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size reads zero with no storage" );
@@ -410,15 +409,10 @@ public class TerrainComponentTest
 		terrain.TerrainSize = 5000.0f;
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size writes are ignored with no storage" );
 
-		terrain.ClipMapLodLevels = 0;
-		Assert.AreEqual( 1, terrain.ClipMapLodLevels, "LOD levels clamp to a minimum of 1" );
-		terrain.ClipMapLodLevels = 12;
-		Assert.AreEqual( 8, terrain.ClipMapLodLevels, "LOD levels clamp to a maximum of 8" );
-
-		terrain.ClipMapLodExtentTexels = 8;
-		Assert.AreEqual( 16, terrain.ClipMapLodExtentTexels, "Extent texels clamp to a minimum of 16" );
-		terrain.ClipMapLodExtentTexels = 4096;
-		Assert.AreEqual( 2048, terrain.ClipMapLodExtentTexels, "Extent texels clamp to a maximum of 2048" );
+		terrain.LodPixelError = 0.0f;
+		Assert.AreEqual( 0.25f, terrain.LodPixelError, "LOD pixel error clamps to a minimum of 0.25" );
+		terrain.LodPixelError = 100.0f;
+		Assert.AreEqual( 8.0f, terrain.LodPixelError, "LOD pixel error clamps to a maximum of 8" );
 
 		terrain.SubdivisionFactor = 0;
 		Assert.AreEqual( 1, terrain.SubdivisionFactor, "Subdivision factor clamps to 1..4" );
@@ -458,19 +452,17 @@ public class TerrainComponentTest
 		Assert.IsTrue( terrain.Active );
 		Assert.IsNull( terrain.Storage );
 
-		terrain.ClipMapLodLevels = 4;
-		terrain.ClipMapLodExtentTexels = 128;
+		terrain.LodPixelError = 2.0f;
 		terrain.SubdivisionFactor = 2;
 
-		Assert.AreEqual( 4, terrain.ClipMapLodLevels );
-		Assert.AreEqual( 128, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2.0f, terrain.LodPixelError );
 		Assert.AreEqual( 2, terrain.SubdivisionFactor );
 		Assert.AreEqual( baseline, scene.SceneWorld.SceneObjects.Count(), "no clipmap without storage" );
 
 		terrain.Storage = CreateSmallStorage();
 		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "the clipmap, once there's storage" );
 
-		terrain.ClipMapLodLevels = 5;
+		terrain.SubdivisionFactor = 3;
 		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "a setting rebuilds the one clipmap" );
 
 		go.Destroy();
@@ -496,8 +488,7 @@ public class TerrainComponentTest
 		var terrain = go.Components.Create<Terrain>( false );
 		terrain.Storage = CreateSmallStorage();
 		terrain.EnableCollision = false;
-		terrain.ClipMapLodLevels = 4;
-		terrain.ClipMapLodExtentTexels = 128;
+		terrain.LodPixelError = 2.0f;
 		terrain.SubdivisionFactor = 2;
 		terrain.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 		terrain.MaterialOverride = mat;
@@ -510,8 +501,7 @@ public class TerrainComponentTest
 		Assert.IsFalse( loaded.Enabled, "The disabled state should round trip" );
 		Assert.IsNull( loaded.Storage, "A pathless programmatic storage serializes as null and does not survive" );
 		Assert.IsFalse( loaded.EnableCollision );
-		Assert.AreEqual( 4, loaded.ClipMapLodLevels );
-		Assert.AreEqual( 128, loaded.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2.0f, loaded.LodPixelError );
 		Assert.AreEqual( 2, loaded.SubdivisionFactor );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.ShadowsOnly, loaded.RenderType );
 		Assert.AreEqual( mat.Name, loaded.MaterialOverride?.Name, "Material override should round trip by path" );
@@ -793,6 +783,125 @@ public class TerrainComponentTest
 		scene.ProcessDeletes();
 	}
 
+	static Terrain CreateDrawnTerrain( Scene scene )
+	{
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = CreateSmallStorage();
+		terrain.Enabled = true;
+
+		// Creating the texture maps does this, on a machine with a GPU
+		terrain.BuildHeightData();
+		return terrain;
+	}
+
+	static ushort HighestBound( Terrain terrain )
+	{
+		Assert.IsTrue( terrain._heightBounds.Query( 0, 0, 64, 64, out _, out var high ) );
+		return high;
+	}
+
+	/// <summary>
+	/// Editing heights refreshes what culling and detail go by, however the edit gets to the GPU. Left stale, raised ground is
+	/// culled while it's on screen, and new relief is drawn as the flat ground it was.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void HeightEditsRefreshBoundsAndErrors( bool syncWholeTexture )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+		var region = new RectInt( 40, 40, 8, 8 );
+
+		Assert.IsTrue( HighestBound( terrain ) < ushort.MaxValue );
+		var before = terrain._lodTree.Error( 1, 1, 1 );
+
+		terrain.Storage.HeightMap[44 * 64 + 45] = ushort.MaxValue;
+		if ( syncWholeTexture ) terrain.SyncGPUTexture();
+		else terrain.ApplyStorageChanges( Terrain.SyncFlags.Height, region );
+
+		Assert.AreEqual( ushort.MaxValue, HighestBound( terrain ), "Culling knows the new height at once" );
+		Assert.AreEqual( syncWholeTexture ? new RectInt( 0, 0, 64, 64 ) : region, terrain._staleErrors, "Its errors aren't known yet" );
+
+		terrain._lodTreeBuild.Wait();
+		terrain.ApplyLodTree();
+		Assert.IsNull( terrain._staleErrors );
+		Assert.IsTrue( terrain._lodTree.Error( 1, 1, 1 ) > before, "The spike is an error to draw coarse" );
+
+		var bounds = terrain._heightBounds;
+		terrain.Storage.ControlMap[10 * 64 + 10] = new CompactTerrainMaterial( 0 ) { IsHole = true }.Packed;
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, new RectInt( 10, 10, 1, 1 ) );
+		Assert.AreSame( bounds, terrain._heightBounds, "Painting doesn't change heights" );
+		Assert.AreEqual( 1, terrain._holes.Count );
+		Assert.IsTrue( terrain._holes.HasEdge( 0, 0, 0 ) );
+
+		terrain.GameObject.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// A region sculpted on the GPU stays at full detail until that region is read back, whatever else is read back or built
+	/// meanwhile, and its errors stay unknown until a build that started after it was.
+	/// </summary>
+	[TestMethod]
+	public void SculptedRegionsWaitForTheirOwnReadBack()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+
+		var a = new RectInt( 0, 0, 8, 8 );
+		var b = new RectInt( 30, 30, 8, 8 );
+
+		terrain.HeightsChangedOnGpu( a );
+		terrain.HeightsChangedOnGpu( new RectInt( 4, 0, 8, 8 ) );
+		Assert.AreEqual( 1, terrain._unread.Count, "A stroke's dabs are one region" );
+		terrain.HeightsChangedOnGpu( b );
+
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, a );
+		Assert.AreEqual( 2, terrain._unread.Count, "Only part of the first stroke was read" );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Control, new RectInt( 0, 0, 64, 64 ) );
+		Assert.AreEqual( 2, terrain._unread.Count, "Heights weren't read" );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, new RectInt( 0, 0, 12, 8 ) );
+		Assert.AreEqual( (b, Terrain.SyncFlags.Height), terrain._unread.Single() );
+
+		// The first read back's build finishes having started before the second: its result is used, but not trusted there
+		var first = terrain._lodTreeBuild;
+		first.Wait();
+		if ( terrain._lodTreeBuild == first )
+		{
+			terrain.HeightsChanged( a );
+			terrain._lodTreeBuild = first;
+			terrain.ApplyLodTree();
+		}
+
+		// Builds finish until they've caught up. The unread stroke is still unread
+		while ( terrain._lodTreeBuild is { } build )
+		{
+			Assert.IsNotNull( terrain._staleErrors );
+			build.Wait();
+			terrain.ApplyLodTree();
+		}
+
+		Assert.IsNull( terrain._staleErrors );
+		Assert.AreEqual( 1, terrain._unread.Count, "No build stands in for a read back" );
+
+		// Up to the map's last row and column, though the brush goes past them
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, b );
+		terrain.HeightsChangedOnGpu( new RectInt( 60, 60, 20, 20 ) );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, new RectInt( 60, 60, 4, 4 ) );
+		Assert.AreEqual( 0, terrain._unread.Count );
+
+		terrain.ControlChangedOnGpu( b );
+		terrain.SyncGPUTexture();
+		Assert.AreEqual( 0, terrain._unread.Count, "Uploading the CPU's maps overwrites what wasn't read" );
+
+		terrain.GameObject.Destroy();
+		scene.ProcessDeletes();
+	}
+
 	/// <summary>
 	/// RayIntersects casts against the CPU heightmap without needing the component enabled.
 	/// The heightfield occupies half a cell to (resolution - 0.5) cells on the local X and Y
@@ -981,7 +1090,7 @@ public class TerrainComponentTest
 		var localPlanes = new Plane[6];
 		foreach ( var transform in CullTransforms )
 		{
-			TerrainClipmapCuller.ToLocalPlanes( frustum, transform, localPlanes );
+			TerrainLodSelection.ToLocalPlanes( frustum, transform, localPlanes );
 			var local = new Frustum( localPlanes[1], localPlanes[0], localPlanes[2], localPlanes[3], localPlanes[4], localPlanes[5] );
 
 			for ( int i = 0; i < 4000; i++ )

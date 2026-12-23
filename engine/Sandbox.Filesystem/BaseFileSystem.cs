@@ -109,7 +109,8 @@ public class BaseFileSystem
 	/// </summary>
 	public IEnumerable<string> FindDirectory( string folder, string pattern = "*", bool recursive = false )
 	{
-		folder = FixPath( folder );
+		// Zio hands back normalized paths ("./code" becomes "/code"), so strip the normalized folder off them
+		folder = ((Zio.UPath)FixPath( folder )).FullName;
 
 		List<string> foundDirs = new();
 
@@ -137,7 +138,8 @@ public class BaseFileSystem
 
 	internal List<string> FindFiles( string folder, string pattern, bool recursive )
 	{
-		folder = FixPath( folder );
+		// Zio hands back normalized paths ("./code" becomes "/code"), so strip the normalized folder off them
+		folder = ((Zio.UPath)FixPath( folder )).FullName;
 
 		List<string> foundFiles = new();
 

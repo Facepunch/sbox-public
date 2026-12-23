@@ -113,7 +113,7 @@ public sealed class SceneAnimationSystem : GameObjectSystem<SceneAnimationSystem
 
 			// Now merge what the units didn't, without allocating per-merge delegates
 			if ( _boneMergeRoots.Count > 0 )
-				JobDispatcher.For( _boneMergeRoots.Count, this, static ( system, i ) => system._boneMergeRoots[i].MergeDescendants( system.ChangedTransforms ), itemsPerBatch: 1, maxDegreeOfParallelism: AnimationThreads );
+				JobDispatcher.For( _boneMergeRoots.Count, this, static ( system, i ) => system._boneMergeRoots[i].MergeDescendants( system.ChangedTransforms, advance: true ), itemsPerBatch: 1, maxDegreeOfParallelism: AnimationThreads );
 
 			while ( ChangedTransforms.TryDequeue( out var tx ) )
 			{
@@ -349,7 +349,7 @@ public sealed class SceneAnimationSystem : GameObjectSystem<SceneAnimationSystem
 		head.FirstUnitMerge = null;
 		while ( mergeRoot is not null )
 		{
-			mergeRoot.MergeDescendants( ChangedTransforms );
+			mergeRoot.MergeDescendants( ChangedTransforms, advance: true );
 
 			var next = mergeRoot.NextUnitMerge;
 			mergeRoot.NextUnitMerge = null;

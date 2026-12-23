@@ -50,27 +50,23 @@ internal static class EngineTextureLoader
 
 		const int nameBufferCapacity = 256;
 		Span<byte> utf8 = stackalloc byte[nameBufferCapacity];
-		Guid guid;
-		int state, length;
-		long id;
+		int length;
 		fixed ( byte* buffer = utf8 )
-			length = NativeGlue.Resources.GetMaterialTextureName( material, param, (IntPtr)buffer, utf8.Length, out guid, out state, out id );
+			length = NativeGlue.Resources.GetMaterialTextureName( material, param, (IntPtr)buffer, utf8.Length );
 
-		if ( (uint)length <= (uint)utf8.Length )
+		if ( length < 0 ) return default;
+		if ( length > 0 && length <= utf8.Length )
 		{
-			if ( state == 0 ) return default;
 			// UTF-8 has no more UTF-16 characters than bytes. Look up by the same name, without allocating it on a hit.
 			Span<char> characters = stackalloc char[nameBufferCapacity];
 			var characterCount = System.Text.Encoding.UTF8.GetChars( utf8[..length], characters );
 			var name = characters[..characterCount];
-			if ( !name.IsEmpty && FindNativeHeld( name ) is { } known )
+			if ( FindNativeHeld( name ) is { } known )
 				return known;
-
-			return FromNative( name.ToString(), guid, state, id );
 		}
 
-		// Long names retain the existing path. Use this fresh query's whole description if the material changed meanwhile.
-		var fullName = NativeGlue.Resources.GetMaterialTexture( material, param, out guid, out state, out id );
+		// Miss, unnamed texture or long name. Use one complete description in case the material changed.
+		var fullName = NativeGlue.Resources.GetMaterialTexture( material, param, out var guid, out var state, out var id );
 		return FromNative( fullName, guid, state, id );
 	}
 

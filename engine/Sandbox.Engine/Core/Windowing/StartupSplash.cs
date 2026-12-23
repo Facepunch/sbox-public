@@ -76,6 +76,7 @@ internal sealed class StartupSplash : IDisposable
 		if ( OperatingSystem.IsLinux() ) Sdl.SetHint( "SDL_VIDEO_X11_NET_WM_PING", "0" );
 
 		standalone = Application.IsStandalone;
+		BorealisVulkanWindow.ReadStartupFullScreenExclusive();
 		painter = new StartupSplashPainter( standalone );
 		record = painter.Record;
 

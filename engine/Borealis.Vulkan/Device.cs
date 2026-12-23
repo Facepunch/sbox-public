@@ -255,6 +255,8 @@ public sealed unsafe partial class Device : IDisposable
 			messenger = handle;
 		}
 
+		var surfaceCapabilities2 = extensions.Contains( "VK_KHR_get_surface_capabilities2" );
+
 		try
 		{
 			rejectAdapters = options.RejectAdaptersForTests;
@@ -293,7 +295,7 @@ public sealed unsafe partial class Device : IDisposable
 				if ( aftermath is null && Adapter.VendorId == 0x10DE ) message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Aftermath", $"Aftermath GPU crash dumps are off: {noAftermath}" ) );
 			}
 
-			Vk = CreateLogicalDevice( options, out var features, out var computeFamily );
+			Vk = CreateLogicalDevice( options, surfaceCapabilities2, out var features, out var computeFamily );
 			StageAll = Bindings.Vk.StageVertex | Bindings.Vk.StageFragment | Bindings.Vk.StageCompute | (features.meshShaders ? Bindings.Vk.StageTask | Bindings.Vk.StageMesh : 0);
 			independentSets = pipelineLibraries && Adapter.VendorId != 0x10DE;
 			ComputePushStages = pipelineLibraries ? StageAll : Bindings.Vk.StageCompute;
@@ -314,7 +316,20 @@ public sealed unsafe partial class Device : IDisposable
 
 			using ( Enter( "Create Memory Allocator" ) )
 			{
-				Allocator = new MemoryAllocator( Vk, memory, Adapter.Integrated ) { Owner = this, BudgetLimit = options.MemoryBudgetBytes, SpareSeconds = MemoryAllocator.DeviceSpareSeconds, RelaxedSpareSeconds = MemoryAllocator.DeviceRelaxedSpareSeconds, DeviceAddresses = BufferAddresses, OwnBigContentImages = MemoryAllocator.BigContentImagesOwn, MakeDrainBlocksAhead = MemoryAllocator.DrainBlocksAheadDefault, SparesFreedPerTrim = MemoryAllocator.DeviceSparesFreedPerTrim, PaceFrees = MemoryAllocator.DevicePacesFrees, ReuseImageAllocations = MemoryAllocator.ImageAllocationReuse };
+				Allocator = new MemoryAllocator( Vk, memory, Adapter.Integrated )
+				{
+					Owner = this,
+					BudgetLimit = options.MemoryBudgetBytes,
+					HoldToBudget = MemoryAllocator.ShouldHoldToBudget( Adapter.VendorId, Adapter.Discrete, PageableMemory ),
+					SpareSeconds = MemoryAllocator.DeviceSpareSeconds,
+					RelaxedSpareSeconds = MemoryAllocator.DeviceRelaxedSpareSeconds,
+					DeviceAddresses = BufferAddresses,
+					OwnBigContentImages = MemoryAllocator.BigContentImagesOwn,
+					MakeDrainBlocksAhead = MemoryAllocator.DrainBlocksAheadDefault,
+					SparesFreedPerTrim = MemoryAllocator.DeviceSparesFreedPerTrim,
+					PaceFrees = MemoryAllocator.DevicePacesFrees,
+					ReuseImageAllocations = MemoryAllocator.ImageAllocationReuse
+				};
 				Allocator.Warn = text => message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.MemoryBudget", text ) );
 				RefreshMemoryBudget();
 			}
@@ -677,7 +692,7 @@ public sealed unsafe partial class Device : IDisposable
 		return string.Join( ", ", missing );
 	}
 
-	VkDeviceApi CreateLogicalDevice( DeviceOptions options, out Features enabled, out bool asyncCompute )
+	VkDeviceApi CreateLogicalDevice( DeviceOptions options, bool surfaceCapabilities2, out Features enabled, out bool asyncCompute )
 	{
 		using var timing = Enter( "Create Logical Device" );
 
@@ -698,10 +713,10 @@ public sealed unsafe partial class Device : IDisposable
 		if ( graphics < 0 ) throw new GpuException( $"{Adapter.Name} has no graphics queue" );
 		asyncCompute = compute >= 0;
 
-		var priority = 1.0f;
+		var queuePriority = 1.0f;
 		var queueInfos = stackalloc VkDeviceQueueCreateInfo[2];
-		queueInfos[0] = new VkDeviceQueueCreateInfo { sType = VkStructureType.DeviceQueueCreateInfo, queueFamilyIndex = (uint)graphics, queueCount = 1, pQueuePriorities = &priority };
-		queueInfos[1] = new VkDeviceQueueCreateInfo { sType = VkStructureType.DeviceQueueCreateInfo, queueFamilyIndex = (uint)compute, queueCount = 1, pQueuePriorities = &priority };
+		queueInfos[0] = new VkDeviceQueueCreateInfo { sType = VkStructureType.DeviceQueueCreateInfo, queueFamilyIndex = (uint)graphics, queueCount = 1, pQueuePriorities = &queuePriority };
+		queueInfos[1] = new VkDeviceQueueCreateInfo { sType = VkStructureType.DeviceQueueCreateInfo, queueFamilyIndex = (uint)compute, queueCount = 1, pQueuePriorities = &queuePriority };
 
 		var s13 = new VkPhysicalDeviceVulkan13Features { sType = VkStructureType.PhysicalDeviceVulkan13Features };
 		var s12 = new VkPhysicalDeviceVulkan12Features { sType = VkStructureType.PhysicalDeviceVulkan12Features, pNext = &s13 };
@@ -851,6 +866,8 @@ public sealed unsafe partial class Device : IDisposable
 			}
 		}
 
+		if ( extensions.Contains( "VK_KHR_swapchain" ) && surfaceCapabilities2 && deviceExtensions.Contains( "VK_EXT_full_screen_exclusive" ) ) extensions.Add( "VK_EXT_full_screen_exclusive" );
+
 		var executables = new VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR { sType = VkStructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr };
 		if ( options.ShaderStatistics && deviceExtensions.Contains( "VK_KHR_pipeline_executable_properties" ) )
 		{
@@ -861,6 +878,31 @@ public sealed unsafe partial class Device : IDisposable
 		}
 
 		if ( deviceExtensions.Contains( "VK_EXT_memory_budget" ) ) extensions.Add( "VK_EXT_memory_budget" );
+
+		// As in CRenderDeviceVulkan, opt into OS paging only with the priority hints it depends on.
+		var priority = new VkPhysicalDeviceMemoryPriorityFeaturesEXT { sType = VkStructureType.PhysicalDeviceMemoryPriorityFeaturesExt };
+		var pageable = new VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT { sType = VkStructureType.PhysicalDevicePageableDeviceLocalMemoryFeaturesExt };
+		if ( deviceExtensions.Contains( "VK_EXT_memory_priority" ) )
+		{
+			if ( deviceExtensions.Contains( "VK_EXT_pageable_device_local_memory" ) ) priority.pNext = &pageable;
+			var query = new VkPhysicalDeviceFeatures2 { sType = VkStructureType.PhysicalDeviceFeatures2, pNext = &priority };
+			Instance.vkGetPhysicalDeviceFeatures2( PhysicalDevice, &query );
+			if ( priority.memoryPriority != 0 )
+			{
+				if ( !extensions.Contains( "VK_EXT_memory_priority" ) ) extensions.Add( "VK_EXT_memory_priority" );
+				priority.pNext = e13.pNext;
+				e13.pNext = &priority;
+				MemoryPriority = true;
+
+				if ( pageable.pageableDeviceLocalMemory != 0 )
+				{
+					if ( !extensions.Contains( "VK_EXT_pageable_device_local_memory" ) ) extensions.Add( "VK_EXT_pageable_device_local_memory" );
+					pageable.pNext = e13.pNext;
+					e13.pNext = &pageable;
+					PageableMemory = true;
+				}
+			}
+		}
 
 		var calibrationKhr = deviceExtensions.Contains( "VK_KHR_calibrated_timestamps" );
 		var calibration = calibrationKhr ? "VK_KHR_calibrated_timestamps" : deviceExtensions.Contains( "VK_EXT_calibrated_timestamps" ) ? "VK_EXT_calibrated_timestamps" : null;
@@ -939,6 +981,7 @@ public sealed unsafe partial class Device : IDisposable
 		}
 
 		Presentation = extensions.Contains( "VK_KHR_swapchain" );
+		CanDisallowFullScreenExclusive = extensions.Contains( "VK_EXT_full_screen_exclusive" );
 		faultReports = extensions.Contains( "VK_EXT_device_fault" );
 		AddressReports = extensions.Contains( "VK_EXT_device_address_binding_report" );
 		BufferAddresses = options.BufferAddresses && e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
@@ -963,6 +1006,9 @@ public sealed unsafe partial class Device : IDisposable
 	/// <summary>Whether swap chains can present with <see cref="PresentMode.FifoLatestReady"/> (VK_EXT_present_mode_fifo_latest_ready).</summary>
 	internal bool FifoLatestReady { get; private set; }
 
+	/// <summary>Whether swap chains can ask the driver not to use exclusive fullscreen (VK_EXT_full_screen_exclusive).</summary>
+	internal bool CanDisallowFullScreenExclusive { get; private set; }
+
 	/// <summary>Whether the device supports fault reports through VK_EXT_device_fault.</summary>
 	bool faultReports;
 
@@ -974,6 +1020,12 @@ public sealed unsafe partial class Device : IDisposable
 
 	/// <summary>NVIDIA Aftermath's crash dumps for the process's device, or null.</summary>
 	Aftermath aftermath;
+
+	/// <summary>Whether new device memory can carry a residency priority.</summary>
+	internal bool MemoryPriority { get; private set; }
+
+	/// <summary>Whether the driver can page local memory and change its priority after allocation.</summary>
+	internal bool PageableMemory { get; private set; }
 
 	/// <summary>Whether VK_EXT_memory_budget is enabled.</summary>
 	bool memoryBudget;
@@ -991,12 +1043,13 @@ public sealed unsafe partial class Device : IDisposable
 		foreach ( var heap in budgets[..count] )
 		{
 			var kind = heap.DeviceLocal ? "device local" : "host";
-			var ours = $"; Borealis.Vulkan {heap.Reserved >> 20} MiB reserved, {heap.Used >> 20} used, {heap.Stranded >> 20} stranded, {heap.HostVisible >> 20} host-visible, {heap.Mapped >> 20} mapped";
+			var ours = $"; Borealis.Vulkan {heap.Reserved >> 20} MiB reserved, {heap.Used >> 20} used, {heap.CachedEmpty >> 20} in empty spares, {heap.LiveSlack >> 20} free in live blocks, {heap.HostVisible >> 20} host-visible, {heap.Mapped >> 20} mapped";
 			heaps.Add( memoryBudget
-				? $"{kind}: process {heap.Usage >> 20} MiB, budget {heap.Budget >> 20} of {heap.Size >> 20} MiB ({(heap.Size - heap.Budget) >> 20} MiB elsewhere{(heap.DeviceLocal && Allocator.BudgetLimit > 0 ? " or capped" : "")}){ours}"
+				? $"{kind}: process {heap.Usage >> 20} MiB, budget {heap.Budget >> 20} of {heap.Size >> 20} MiB ({(heap.Size - heap.Budget) >> 20} MiB elsewhere{(heap.DeviceLocal && Allocator.BudgetLimit > 0 ? " or capped" : "")}{(heap.DeviceLocal && Allocator.HoldToBudget ? " or held back" : "")}){ours}"
 				: $"{kind}: heap {heap.Size >> 20} MiB{ours}" );
 		}
 
+		heaps.Add( $"residency: priority {MemoryPriority}, pageable {PageableMemory}, hold to budget {Allocator.HoldToBudget}" );
 		if ( Allocator.OverBudgetAllocations > 0 ) heaps.Add( $"{Allocator.OverBudgetAllocations} allocations refused over budget" );
 
 		if ( Allocator.SystemFallbackBytes > 0 ) heaps.Add( $"{Allocator.SystemFallbackBytes >> 20} MiB of device allocations in system memory" );
@@ -1228,7 +1281,18 @@ public sealed unsafe partial class Device : IDisposable
 		if ( IsLost ) return;
 		Waited( QueueWaitReason.Drain, graphicsQueue.Wait( Volatile.Read( ref graphicsQueue.Flushed ) ) );
 		if ( computeQueue != graphicsQueue ) Waited( QueueWaitReason.Drain, computeQueue.Wait( Volatile.Read( ref computeQueue.Flushed ) ) );
-		if ( !IsLost ) Check( Vk.vkDeviceWaitIdle( Vk.Device ), "vkDeviceWaitIdle" );
+		if ( IsLost ) return;
+
+		// vkDeviceWaitIdle uses every queue, which Vulkan wants externally synchronised: a present or submission on another
+		// thread goes before or after it. Taken in AskDriverIfLost's order; the loss, if any, is handled once they're let go
+		VkResult result;
+		lock ( graphicsQueue.HandleLock )
+		{
+			if ( computeQueue == graphicsQueue ) result = Vk.vkDeviceWaitIdle( Vk.Device );
+			else lock ( computeQueue.HandleLock ) result = Vk.vkDeviceWaitIdle( Vk.Device );
+		}
+
+		Check( result, "vkDeviceWaitIdle" );
 	}
 
 	/// <summary>

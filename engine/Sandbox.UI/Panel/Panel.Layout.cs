@@ -254,6 +254,7 @@ public partial class Panel
 		}
 
 		UpdateOrder();
+		UpdateStackingOrder();
 
 		if ( LayoutCount > 0 && !IsVisibleSelf )
 		{

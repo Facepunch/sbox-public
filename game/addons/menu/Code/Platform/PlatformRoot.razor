@@ -69,7 +69,6 @@
 	<div class="side-area">
 		<div class="inner">
 			<FriendsPanel @ref="FriendsSide" Open=@(FriendsOpen && !PlatformMenu.IsSwitching) />
-			<RewardsPanel @ref="RewardsSide" Open=@(RewardsOpen && !PlatformMenu.IsSwitching) />
 			<ErrorsPanel @ref="ErrorsSide" Open=@(ErrorsOpen && !PlatformMenu.IsSwitching) />
 		</div>
 	</div>
@@ -145,33 +144,23 @@
     Panel SwitchVeil;
     GameFront Front;
     FriendsPanel FriendsSide;
-    RewardsPanel RewardsSide;
     ErrorsPanel ErrorsSide;
 
-    public enum SidePanel { None, Friends, Rewards, Errors }
+    public enum SidePanel { None, Friends, Errors }
 
     public SidePanel Side { get; private set; }
 
     public bool FriendsOpen => Side == SidePanel.Friends;
 
-    public bool RewardsOpen => Side == SidePanel.Rewards;
-
     public bool ErrorsOpen => Side == SidePanel.Errors;
-
-    internal Rect? RewardsBounds => Visible && RewardsOpen && !PlatformMenu.IsSwitching && RewardsSide.IsValid()
-        ? RewardsSide.Box.Rect : null;
 
     Panel SideIn => Side switch
     {
         SidePanel.Friends when FriendsSide.IsValid() => FriendsSide,
-        SidePanel.Rewards when RewardsSide.IsValid() => RewardsSide,
         SidePanel.Errors when ErrorsSide.IsValid() => ErrorsSide,
         _ => null
     };
 
-    /// <summary>
-    /// Your drop's not in a started game: opening one loads its own scene.
-    /// </summary>
     public void ToggleSide( SidePanel side )
     {
         if ( Side == side )
@@ -179,9 +168,6 @@
             CloseSide();
             return;
         }
-
-        // Not while your drop's being opened
-        if ( side == SidePanel.Rewards && Shelf == PlatformShelf.Unbox ) return;
 
         PutAwaySide();
         Side = side;

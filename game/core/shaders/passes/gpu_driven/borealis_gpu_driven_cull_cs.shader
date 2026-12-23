@@ -43,7 +43,7 @@ cbuffer BorealisGpuDrivenCull_t
 	uint g_nCullLodFadeTicks;	// how long a LOD fade lasts, in ticks; 0: LODs switch at once
 	uint g_nCullTransforms;	// bindless slot of the frame's transforms (g_TransformBuffer), for a mesh draw's instances against a receiver mask; else None
 	uint g_nCullRowGroups;		// the dispatch's groups a row: a group per batch, in rows within the device's dispatch limits
-	uint g_nCullPad0;
+	uint g_nCullMaskPages;
 	uint g_nCullPad1;
 	uint g_nCullPad2;
 };

@@ -666,6 +666,8 @@ public sealed partial class RenderSystem : IDisposable
 			skybox?.EndSetupWork( false );
 			recorder.End();
 			context.End();
+			transforms.Abandon();
+			skybox?.transforms.Abandon();
 
 			// The cache mustn't claim maps that were never drawn
 			shadows.Abandon();
@@ -732,6 +734,9 @@ public sealed partial class RenderSystem : IDisposable
 	{
 		var world = frame.World;
 		var view = frame.View;
+
+		// All classifiers have joined. Publish probe indices before recording any draw in this view.
+		foreach ( var volume in world.DrawnLightProbeVolumes ) volume.UploadRequested();
 
 		// Camera attributes precede pipeline overrides.
 		view.CameraAttributes?.MergeTo( context.Attributes );
@@ -1049,14 +1054,23 @@ public sealed partial class RenderSystem : IDisposable
 		}
 	}
 
+	void BeginTransforms( RenderWorld world )
+	{
+		transforms.World = world;
+		TransformBuffer borrow = null;
+		if ( !isSkybox && recordingHere is { } parent && parent != this && parent.Device == Device
+			&& parent.transforms.CanLendTo( transforms ) && parent.recorder.EnsureSetupForChild() )
+			borrow = parent.transforms;
+		transforms.Clear( borrow );
+	}
+
 	/// <summary>
 	/// Prepare main-view runs and transforms, shadow views, then the 3D skybox.
 	/// </summary>
 	internal void Prepare( RenderWorld world, RenderView view )
 	{
 		// Begun by the collect when it left resident objects out
-		transforms.World = world;
-		if ( !collectedResident ) transforms.Clear();
+		if ( !collectedResident ) BeginTransforms( world );
 		collectedResident = false;
 
 		var wanted = occlusionWanted;

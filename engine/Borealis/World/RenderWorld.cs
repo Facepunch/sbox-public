@@ -85,6 +85,82 @@ public sealed class RenderWorld
 	/// </summary>
 	internal StaticCasterChanges SettledChanges { get; } = new();
 
+	// Only worlds with distant maps need to find newly settled casters. Keep one bit per
+	// slot so a continuously moving object costs one bit, regardless of the frame rate.
+	ulong[] pendingSettles;
+	readonly List<int> recentSettles = new();
+	int settleStructure;
+	ulong checkedStamp, checkedRestless, previousStamp, previousRestless, retiredStamp, retiredRestless;
+	float retireAt, checkAt;
+
+	void SetPending( int index, bool value )
+	{
+		var bit = 1ul << (index % 64);
+		ref var word = ref pendingSettles[index / 64];
+		word = value ? word | bit : word & ~bit;
+	}
+
+	/// <summary>
+	/// The same batch serves both levels and all cameras. Keep settled bits for at least
+	/// a cache lifetime so views that skip frames can catch up using their own stamps.
+	/// </summary>
+	internal void TrackDistantSettles()
+	{
+		if ( pendingSettles is not null ) return;
+		pendingSettles = new ulong[_objects.Length / 64];
+		for ( int i = 0; i < Count; ++i )
+			if ( !SettledCasters.Settled( _movedStamps[i] ) && !_objects[i].IsStatic ) SetPending( i, true );
+	}
+
+	internal ReadOnlySpan<int> RecentSettles( ulong since, ulong restlessSince, out ulong stamp, out ulong restless )
+	{
+		if ( RealTime.Now >= checkAt && (checkedStamp != SettledCasters.Stamp || checkedRestless != SettledCasters.RestlessStamp) )
+		{
+			checkAt = RealTime.Now + 1.0f;
+			if ( RealTime.Now >= retireAt )
+			{
+				retiredStamp = previousStamp;
+				retiredRestless = previousRestless;
+				previousStamp = SettledCasters.Stamp;
+				previousRestless = SettledCasters.RestlessStamp;
+				retireAt = RealTime.Now + ShadowMapper.FarCacheEvictionTime;
+			}
+
+			checkedStamp = SettledCasters.Stamp;
+			checkedRestless = SettledCasters.RestlessStamp;
+			CollectSettles();
+		}
+
+		stamp = Math.Max( since, checkedStamp );
+		restless = Math.Max( restlessSince, checkedRestless );
+		if ( stamp == since && restless == restlessSince ) return [];
+
+		// Another camera may consume this batch after a removal compacted the dense arrays.
+		if ( settleStructure != Structure ) CollectSettles();
+		return System.Runtime.InteropServices.CollectionsMarshal.AsSpan( recentSettles );
+	}
+
+	void CollectSettles()
+	{
+		settleStructure = Structure;
+		recentSettles.Clear();
+		for ( int word = 0; word * 64 < Count; ++word )
+		{
+			var bits = pendingSettles[word];
+			while ( bits != 0 )
+			{
+				var i = word * 64 + System.Numerics.BitOperations.TrailingZeroCount( bits );
+				bits &= bits - 1;
+				var moved = _movedStamps[i];
+				if ( !SettledCasters.SettledBy( moved, checkedStamp, checkedRestless ) ) continue;
+				if ( SettledCasters.SettledBy( moved, retiredStamp, retiredRestless ) )
+					SetPending( i, false );
+				else if ( _treeLeaves[i] != NotAdded && !_objects[i].IsStatic && CastsNow( _objects[i] ) )
+					recentSettles.Add( i );
+			}
+		}
+	}
+
 	/// <summary>
 	/// Objects outside the spatial trees, encoded for the candidate lists.
 	/// </summary>
@@ -405,6 +481,7 @@ public sealed class RenderWorld
 			Array.Resize( ref _subWorlds, capacity );
 			Array.Resize( ref _dynamicTreeLeaves, capacity );
 			Array.Resize( ref _movedStamps, capacity );
+			if ( pendingSettles is not null ) Array.Resize( ref pendingSettles, capacity / 64 );
 			Array.Resize( ref _settleMoves, capacity );
 		}
 
@@ -479,6 +556,8 @@ public sealed class RenderWorld
 			_treeLeaves[index] = _treeLeaves[last];
 			_dynamicTreeLeaves[index] = _dynamicTreeLeaves[last];
 			_movedStamps[index] = _movedStamps[last];
+			if ( pendingSettles is not null )
+				SetPending( index, (pendingSettles[last / 64] & (1ul << (last % 64))) != 0 );
 			_settleMoves[index] = _settleMoves[last];
 			_drawVersions[index] = NextDrawVersion();
 			_entryVersions[index] = _entryVersions[last] + 1;
@@ -494,6 +573,7 @@ public sealed class RenderWorld
 			if ( _dynamicTreeLeaves[index] >= 0 ) DynamicTree.SetItem( _dynamicTreeLeaves[index], index );
 		}
 
+		if ( pendingSettles is not null ) SetPending( last, false );
 		_objects[last] = null;
 		if ( obj is MeshObject { AttributesFrom: not null } ) AttributeSources--;
 		if ( obj is InstancedMeshObject ) InstancedObjects--;
@@ -597,10 +677,11 @@ public sealed class RenderWorld
 			return;
 
 		// Invalidate caches at both the old and new bounds of static or settled casters.
-		var logged = obj.IsStatic && CastsShadows( obj );
+		var casts = CastsNow( obj );
+		var logged = obj.IsStatic && casts;
 		if ( logged && _treeLeaves[index] != NotAdded ) StaticChanges.Add( _boundsCenters[index], _boundsExtents[index] );
 
-		var settled = !obj.IsStatic && _treeLeaves[index] != NotAdded && IsSettledCaster( obj, index );
+		var settled = casts && !obj.IsStatic && _treeLeaves[index] != NotAdded && IsSettledCaster( obj, index );
 		if ( settled ) SettledChanges.Add( _boundsCenters[index], _boundsExtents[index] );
 		Moved( index, settled );
 
@@ -673,6 +754,7 @@ public sealed class RenderWorld
 		var index = obj.IndexIn( this );
 		if ( index < 0 ) return;
 		Changed( index );
+		if ( pendingSettles is not null && !obj.IsStatic ) SetPending( index, true );
 		if ( CastsShadows( obj ) ) StaticChanges.Add( _boundsCenters[index], _boundsExtents[index] );
 	}
 
@@ -705,6 +787,7 @@ public sealed class RenderWorld
 		if ( wasSettled && _settleMoves[index] < byte.MaxValue ) _settleMoves[index]++;
 		var restless = _settleMoves[index] >= Shadows.SettledCasters.MaxSettles ? Shadows.SettledCasters.Restless : 0;
 		_movedStamps[index] = Shadows.SettledCasters.Now | restless;
+		if ( pendingSettles is not null ) SetPending( index, !_objects[index].IsStatic );
 		Changed( index );
 	}
 
@@ -717,6 +800,17 @@ public sealed class RenderWorld
 	/// Lights, environment maps and decals never draw into shadow maps.
 	/// </summary>
 	static bool CastsShadows( RenderObject obj ) => obj is not (LightObject or EnvMapObject or DecalObject);
+
+	// Movement and settling only affect current casters. A change to CastShadows itself still has
+	// to invalidate the old shadow through CasterChanged even after the flag has been cleared.
+	internal static bool CastsNow( RenderObject obj ) => obj switch
+	{
+		MeshObject mesh => mesh.CastShadows,
+		InstancedMeshObject instances => instances.CastShadows,
+		AggregateObject aggregate => aggregate.CastShadows,
+		CustomObject custom => custom.CastShadows,
+		_ => CastsShadows( obj ),
+	};
 
 	internal static Matrix ToMatrix( in Transform transform ) => Matrix.FromTransform( transform );
 }

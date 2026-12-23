@@ -12,6 +12,37 @@ public partial class Panel
 
 	/// <inheritdoc cref="Children"/>
 	internal List<Panel> _children;
+	ChildView _childView;
+
+	// Recursive HUD walks can visit every panel each frame. Share the live view, but give
+	// each walk its own list cursor so nested walks and mutation checks still work.
+	sealed class ChildView( List<Panel> children ) : IEnumerable<Panel>
+	{
+		public IEnumerator<Panel> GetEnumerator() => new Cursor( children );
+		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+		sealed class Cursor( List<Panel> children ) : IEnumerator<Panel>
+		{
+			List<Panel>.Enumerator _items = children.GetEnumerator();
+
+			public Panel Current => _items.Current;
+			object System.Collections.IEnumerator.Current => Current;
+
+			public bool MoveNext()
+			{
+				// Deleted panel types can leave holes until OnHotloaded prunes them.
+				while ( _items.MoveNext() )
+				{
+					if ( _items.Current is not null ) return true;
+				}
+
+				return false;
+			}
+
+			public void Reset() => throw new NotSupportedException();
+			public void Dispose() => _items.Dispose();
+		}
+	}
 
 	internal bool _renderChildrenDirty
 	{
@@ -34,7 +65,7 @@ public partial class Panel
 	/// List of panels that are attached/<see cref="Parent">parented</see> directly to this one.
 	/// </summary>
 	[Hide]
-	public IEnumerable<Panel> Children => _children == null ? Enumerable.Empty<Panel>() : _children.Where( x => x is not null );
+	public IEnumerable<Panel> Children => _children is null ? Enumerable.Empty<Panel>() : _childView ??= new( _children );
 
 	/// <summary>
 	/// Whether this panel has any <see cref="Children">child panels</see> at all.

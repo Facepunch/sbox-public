@@ -65,7 +65,8 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		try
 		{
-			swapChain = backend.CreateSwapChain( surface, Math.Max( width, 1 ), Math.Max( height, 1 ), vsyncWanted );
+			startupAllowFullScreenExclusive ??= AllowFullScreenExclusive;
+			swapChain = backend.CreateSwapChain( surface, Math.Max( width, 1 ), Math.Max( height, 1 ), vsyncWanted, startupAllowFullScreenExclusive.Value );
 
 			// Queue presentation separately so the main thread can start the next frame.
 			swapChain.PresentOnThread = true;
@@ -352,6 +353,19 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		presentModeWanted = false;
 		swapChain.SetPresentMode( vsync ? PresentMode.Fifo : BorealisVulkanRenderBackend.NoVSyncMode );
 	}
+
+	[ConVar( "r_fullscreen_exclusive", Saved = true, Help = "Let the graphics driver switch the fullscreen game window to exclusive fullscreen. Off by default, which keeps the window composited by the desktop so alt-tab and screen capture work. Takes effect the next time the game starts." )]
+	internal static bool AllowFullScreenExclusive { get; set; }
+
+	/// <summary>
+	/// <see cref="AllowFullScreenExclusive"/> as the game started, for every swap chain on the game window. The driver decides
+	/// on exclusive fullscreen from the window's first swap chain and ignores later ones, and the startup splash makes that
+	/// before convars are loaded (<see cref="ReadStartupFullScreenExclusive"/>).
+	/// </summary>
+	static bool? startupAllowFullScreenExclusive;
+
+	/// <summary>Read <see cref="AllowFullScreenExclusive"/>'s saved or command line value before convars are loaded. Main thread.</summary>
+	internal static void ReadStartupFullScreenExclusive() => startupAllowFullScreenExclusive = ConVarSystem.GetValueBeforeLoad( "r_fullscreen_exclusive", "engine" )?.ToBool() ?? false;
 
 	/// <summary>
 	/// For comparing presentation across a game's close (<c>BOREALIS_CLOSE_SWAPCHAIN=remake</c>): the game window's swap chain

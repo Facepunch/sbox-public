@@ -1043,7 +1043,7 @@ class LauncherWindow : Panel
 			if ( unexpectedAssemblies.Length > 0 ) throw new Exception( $"Launcher loaded higher-tier assemblies: {string.Join( ", ", unexpectedAssemblies )}." );
 			using ( var process = System.Diagnostics.Process.GetCurrentProcess() )
 				foreach ( System.Diagnostics.ProcessModule module in process.Modules )
-					if ( module.ModuleName.Contains( "slang-compiler", StringComparison.OrdinalIgnoreCase ) || module.ModuleName.Contains( "spirv_optimizer", StringComparison.OrdinalIgnoreCase ) )
+					if ( module.ModuleName.Contains( "slang-compiler", StringComparison.OrdinalIgnoreCase ) || module.ModuleName.Contains( "slang-glslang", StringComparison.OrdinalIgnoreCase ) )
 						throw new Exception( $"Launcher loaded the native shader compiler: {module.ModuleName}." );
 			Log.Info( $"Launcher smoke test passed: {ProjectList.GetAll().Count()} projects, samples, templates, preferences and news." );
 		}

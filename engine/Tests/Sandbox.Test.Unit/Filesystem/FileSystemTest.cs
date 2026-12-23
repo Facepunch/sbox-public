@@ -179,6 +179,25 @@ public class FileSystemTest
 	}
 
 	/// <summary>
+	/// A folder given with "./" or a trailing slash still lists whole names relative to it, the same as the plain folder.
+	/// </summary>
+	[TestMethod]
+	public void FindFileWithUnnormalizedFolderReturnsCompleteNames()
+	{
+		var fs = new MemoryFileSystem();
+		fs.CreateDirectory( "code/sub" );
+		fs.WriteAllText( "code/MyGame.cs", "" );
+		fs.WriteAllText( "code/sub/Player.cs", "" );
+
+		foreach ( var folder in new[] { "./code", "code/", "/./code/", "code/sub/.." } )
+		{
+			CollectionAssert.AreEquivalent( new[] { "MyGame.cs" }, fs.FindFile( folder ).ToArray(), folder );
+			CollectionAssert.AreEquivalent( new[] { "MyGame.cs", "sub/Player.cs" }, fs.FindFile( folder, recursive: true ).ToArray(), folder );
+			CollectionAssert.AreEquivalent( new[] { "sub" }, fs.FindDirectory( folder ).ToArray(), folder );
+		}
+	}
+
+	/// <summary>
 	/// A sub-system should scope all paths beneath its root.
 	/// </summary>
 	[TestMethod]

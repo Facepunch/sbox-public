@@ -439,9 +439,34 @@ public partial class Panel : IPanel, IValid, IComponent
 		return quiet;
 	}
 
-	internal int GetRenderOrderIndex()
+	/// <summary>
+	/// Paint order among siblings, as CSS stacks them: negative z-index first, then static panels, then positioned
+	/// panels, then positive z-index. Ties keep tree order. Sorts the render list that drawing and hit testing walk,
+	/// so a positioned panel and its out-of-flow children draw over later static siblings.
+	/// </summary>
+	internal static int CompareRenderOrder( Panel x, Panel y )
 	{
-		return (SiblingIndex) + (ComputedStyle?.ZIndex ?? 0);
+		var order = (x.ComputedStyle?.ZIndex ?? 0).CompareTo( y.ComputedStyle?.ZIndex ?? 0 );
+		if ( order == 0 ) order = x.IsPositioned.CompareTo( y.IsPositioned );
+		return order != 0 ? order : x.SiblingIndex.CompareTo( y.SiblingIndex );
+	}
+
+	// Computed z-index is always filled with 0, so only the position mode can tell a positioned layer from a static one.
+	bool IsPositioned => ComputedStyle?.Position is not (null or PositionMode.Static);
+
+	(int ZIndex, bool Positioned)? lastStackingKey;
+
+	/// <summary>
+	/// Re-sort the parent's render list when our stacking key changes. A computed value can change without a style
+	/// rebuild, such as <c>position: inherit</c> following a parent's inline style, so it is compared directly.
+	/// </summary>
+	internal void UpdateStackingOrder()
+	{
+		var key = (ComputedStyle?.ZIndex ?? 0, IsPositioned);
+		if ( lastStackingKey == key ) return;
+
+		lastStackingKey = key;
+		if ( Parent is not null ) Parent._renderChildrenDirty = true;
 	}
 
 	/// <summary>

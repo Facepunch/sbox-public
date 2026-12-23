@@ -12,6 +12,9 @@ public partial class EnvmapProbe
 		var mdl = Gizmo.Draw.Model( Model.Sphere );
 		mdl.Transform = mdl.Transform.WithScale( (hovered && !selected) ? 0.3f : 0.25f );
 		mdl.SetMaterialOverride( Material.Load( "materials/dev/dev_metal_rough00.vmat" ) );
+		// The mirror ball previews the environment map. Sampling baked irradiance here also
+		// makes every colocated probe volume resident just by opening a map in the editor.
+		mdl.Flags.NeedsLightProbe = false;
 
 		// TODO - We could probably do this with a sprite. And we could force the current envmap texture onto it.
 

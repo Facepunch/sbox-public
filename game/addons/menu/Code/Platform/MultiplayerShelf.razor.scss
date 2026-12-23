@@ -145,7 +145,7 @@ MultiplayerShelf
 		margin-bottom: 8px;
 	}
 
-	.party
+	.parties .party
 	{
 		height: 64px;
 		align-items: center;
@@ -156,7 +156,7 @@ MultiplayerShelf
 	}
 
 	// Its game's art - a glyph while they're deciding
-	.party .game-art
+	.parties .party .game-art
 	{
 		width: 48px;
 		height: 48px;
@@ -169,13 +169,13 @@ MultiplayerShelf
 		background-position: center;
 	}
 
-	.party .game-art i
+	.parties .party .game-art i
 	{
 		font-size: 24px;
 		color: $platform-faint;
 	}
 
-	.party .about
+	.parties .party .about
 	{
 		flex-grow: 1;
 		flex-shrink: 1;
@@ -185,14 +185,14 @@ MultiplayerShelf
 	}
 
 	// Its line pulled up under it - Poppins' line leaves room under the letters
-	.party .about .party-name
+	.parties .party .about .party-name
 	{
 		margin-bottom: -3px;
 		font-size: 15px;
 		font-weight: 600;
 	}
 
-	.party
+	.parties .party
 	{
 		position: relative;
 

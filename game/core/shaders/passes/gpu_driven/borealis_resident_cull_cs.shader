@@ -40,6 +40,9 @@ cbuffer BorealisResidentCull_t
 	uint g_nResidentSqueezeRuns;	// the table's multi-draws, a group each
 	uint g_nResidentMerge;		// not 0: one-instance draws of the same command share an instanced one (WaveTakeDrawSlot)
 	uint g_nResidentRowGroups;	// the dispatch's groups a row: in rows within the device's dispatch limits
+	uint g_nResidentGroups;		// nonzero: byte offset of (original first entry, possible views) per dispatched group
+	uint g_nResidentGroupCount;
+	uint g_nResidentPacked;		// expansion of a plan with shared mesh records and a one-word entry map
 };
 
 // A batch record (BatchRecord) as the culls read it: first, count, transform and run; then first visibility fragment,
@@ -130,8 +133,15 @@ uint WaveTakeDrawSlot( bool bTake, uint nRuns, uint nRun, uint3 vCommand, ByteAd
 	return nSlot;
 }
 
-// Expand the host tables into 48-byte ResidentCullEntryRecord entries in video memory. The first resident mesh in each
-// batch also copies its group header.
+// Mesh plans with a single draw per batch share a placement across LODs. The map packs element, batch and
+// prepass bit into one word. The batch's count word holds the byte offset of its placements and a writer bit.
+static const uint PackedHeaderBytes = ResidentMeshHeader_Size + 16;
+uint2 UnpackEntry( uint n )
+{
+	return uint2( ( n & 0x80000000u ) | ( ( n >> 16 ) & 0x7fffu ), n & 0xffffu );
+}
+
+// Expand the host tables into video memory. The first resident mesh in each batch copies its group header.
 void ExpandEntry( uint n, out float3 vBoundsMin, out float3 vBoundsMax )
 {
 	vBoundsMin = 1e30;
@@ -140,7 +150,8 @@ void ExpandEntry( uint n, out float3 vBoundsMin, out float3 vBoundsMax )
 		return;
 
 	uint nMapAt = g_nResidentExpandMap + n * ResidentCullEntry_Size;
-	uint2 vMap = uint2( g_Frame.Load( nMapAt + ResidentCullEntry_Batch ), g_Frame.Load( nMapAt + ResidentCullEntry_Element ) );
+	uint2 vMap = g_nResidentPacked != 0 ? UnpackEntry( g_Frame.Load( g_nResidentExpandMap + n * 4 ) )
+		: uint2( g_Frame.Load( nMapAt + ResidentCullEntry_Batch ), g_Frame.Load( nMapAt + ResidentCullEntry_Element ) );
 	uint nBatch = vMap.x & 0x7fffffffu;
 	uint i = vMap.y;
 	uint4 vBatch;
@@ -148,6 +159,29 @@ void ExpandEntry( uint n, out float3 vBoundsMin, out float3 vBoundsMax )
 	LoadBatch( g_Frame, nBatch * BatchRecord_Size, vBatch, vVisibility );
 	ByteAddressBuffer fragments = g_bindless_VertexBuffers[ g_nResidentFragments ];
 	ByteAddressBuffer draws = g_bindless_VertexBuffers[ g_nResidentDraws ];
+
+	if ( g_nResidentPacked != 0 )
+	{
+		uint nSource = ( vBatch.x + 1 + i ) * ResidentMeshRecord_Size;
+		uint4 vLow = fragments.Load4( nSource );
+		uint4 vHigh = fragments.Load4( nSource + 16 );
+		vBoundsMin = asfloat( vLow.xyz ) - asfloat( vHigh.xyz );
+		vBoundsMax = asfloat( vLow.xyz ) + asfloat( vHigh.xyz );
+		if ( ( vBatch.y & 1 ) != 0 )
+		{
+			uint nDest = ( vBatch.y & ~1u ) + i * ResidentMeshRecord_Size;
+			g_Frame.Store4( nDest, vLow );
+			g_Frame.Store4( nDest + 16, vHigh );
+		}
+		if ( i == 0 )
+		{
+			uint nHeader = g_nResidentExpandHeaders + nBatch * PackedHeaderBytes;
+			g_Frame.Store4( nHeader, fragments.Load4( vBatch.x * ResidentMeshHeader_Size ) );
+			g_Frame.Store4( nHeader + 16, fragments.Load4( vBatch.x * ResidentMeshHeader_Size + 16 ) );
+			g_Frame.Store3( nHeader + ResidentMeshHeader_Size, draws.Load3( vBatch.z * DrawRecord_Size + DrawRecord_FirstIndex ) );
+		}
+		return;
+	}
 
 	uint3 vCenter;
 	uint3 vExtents;
@@ -227,7 +261,7 @@ void Expand( uint nGroup, uint nThread )
 	{
 		float3 vLow = g_vGroupMin[0] - abs( g_vGroupMin[0] ) * 1e-5 - 1e-3;
 		float3 vHigh = g_vGroupMax[0] + abs( g_vGroupMax[0] ) * 1e-5 + 1e-3;
-		uint nBoundsAt = g_nResidentExpand + g_nResidentEntries * ResidentCullEntryRecord_Size + nGroup * GroupBoundsBytes;
+		uint nBoundsAt = g_nResidentExpand + ( g_nResidentPacked != 0 ? 0 : g_nResidentEntries * ResidentCullEntryRecord_Size ) + nGroup * GroupBoundsBytes;
 		g_Frame.Store4( nBoundsAt, uint4( asuint( vLow ), 0 ) );
 		g_Frame.Store4( nBoundsAt + 16, uint4( asuint( vHigh ), 0 ) );
 	}
@@ -235,7 +269,7 @@ void Expand( uint nGroup, uint nThread )
 
 // Compact commands in order after culling. Instance records stay in place because each command carries its first
 // instance.
-groupshared uint g_nSqueezeKeep[64];
+groupshared uint g_nSqueezeKeep[2];
 
 void Squeeze( uint nGroup, uint nThread )
 {
@@ -260,19 +294,21 @@ void Squeeze( uint nGroup, uint nThread )
 			bKeep = vCommand.y != 0;
 		}
 
+		// Use group indices, not wave lane order. The two words cover the whole block on any wave size.
+		if ( nThread < 2 )
+			g_nSqueezeKeep[nThread] = 0;
+		GroupMemoryBarrierWithGroupSync();
+		uint nBit = 1u << ( nThread & 31 );
+		if ( bKeep )
+			InterlockedOr( g_nSqueezeKeep[nThread >> 5], nBit );
+
 		// Finish reading every command in the block before any lane overwrites an earlier slot.
-		g_nSqueezeKeep[nThread] = bKeep ? 1 : 0;
 		AllMemoryBarrierWithGroupSync();
-		uint nBefore = 0;
-		uint nTotal = 0;
-		// Keep the loop rolled to avoid holding the entire block in registers.
-		[loop]
-		for ( uint t = 0; t < 64; t++ )
-		{
-			uint nKeep = g_nSqueezeKeep[t];
-			nTotal += nKeep;
-			nBefore += t < nThread ? nKeep : 0;
-		}
+		uint nLow = g_nSqueezeKeep[0];
+		uint nHigh = g_nSqueezeKeep[1];
+		uint nBefore = nThread < 32 ? countbits( nLow & ( nBit - 1 ) )
+			: countbits( nLow ) + countbits( nHigh & ( nBit - 1 ) );
+		uint nTotal = countbits( nLow ) + countbits( nHigh );
 
 		uint nTo = nKept + nBefore;
 		if ( bKeep && nTo != i )
@@ -316,6 +352,15 @@ void Squeeze( uint nGroup, uint nThread )
 	// Its item: the last whose first entry is at or before the group's. An item is one plan's batches and the views that
 	// cull them; items start on a multiple of 64 threads, so a group reads one item
 	uint nGroupEntry = nGroup * 64;
+	uint nPossibleViews = 0xffffffffu;
+	if ( g_nResidentGroups != 0 )
+	{
+		if ( nGroup >= g_nResidentGroupCount )
+			return;
+		uint2 vGroup = frame.Load2( g_nResidentGroups + nGroup * 8 );
+		nGroupEntry = vGroup.x;
+		nPossibleViews = vGroup.y;
+	}
 	uint nItem = 0;
 	uint nHigh = g_nResidentItemCount > 0 ? g_nResidentItemCount - 1 : 0;
 	while ( nItem < nHigh )
@@ -332,6 +377,9 @@ void Squeeze( uint nGroup, uint nThread )
 	uint nItemAt = g_nResidentItems + nItem * ResidentCullItem_Size;
 	uint4 vItem = uint4( frame.Load( nItemAt + ResidentCullItem_FirstEntry ), frame.Load( nItemAt + ResidentCullItem_Entries ), frame.Load( nItemAt + ResidentCullItem_Records ), frame.Load( nItemAt + ResidentCullItem_EntryMap ) );
 	uint4 vItemViews = uint4( frame.Load( nItemAt + ResidentCullItem_FirstView ), frame.Load( nItemAt + ResidentCullItem_Views ), frame.Load( nItemAt + ResidentCullItem_EntryRecords ), frame.Load( nItemAt + ResidentCullItem_Headers ) );
+	// The header offset's high bit selects the shared layout for this item independently of other plans.
+	bool bPacked = ( vItemViews.w & 0x80000000u ) != 0;
+	vItemViews.w &= 0x7fffffffu;
 	uint nLocal = nGroupEntry + nThread - vItem.x;
 	bool bActive = g_nResidentItemCount > 0 && nGroupEntry + nThread < g_nResidentEntries && nLocal < vItem.y;
 
@@ -340,7 +388,7 @@ void Squeeze( uint nGroup, uint nThread )
 	if ( bActive || ( g_nResidentItemCount > 0 && nGroupEntry < g_nResidentEntries && nGroupEntry - vItem.x < vItem.y ) )
 	{
 		ByteAddressBuffer boundsRecords = g_bindless_VertexBuffers[ vItem.z ];
-		uint nBoundsAt = vItemViews.z + vItem.y * ResidentCullEntryRecord_Size + ( ( nGroupEntry - vItem.x ) / 64 ) * GroupBoundsBytes;
+		uint nBoundsAt = vItemViews.z + ( bPacked ? 0 : vItem.y * ResidentCullEntryRecord_Size ) + ( ( nGroupEntry - vItem.x ) / 64 ) * GroupBoundsBytes;
 		float3 vGroupLow = asfloat( boundsRecords.Load3( nBoundsAt ) );
 		float3 vGroupHigh = asfloat( boundsRecords.Load3( nBoundsAt + 16 ) );
 		float3 vGroupCenter = ( vGroupLow + vGroupHigh ) * 0.5;
@@ -358,6 +406,8 @@ void Squeeze( uint nGroup, uint nThread )
 				nGroupViews |= 1u << ( nGroupView & 31 );
 		}
 
+		// Output ranges only have room for the views this group was counted in.
+		nGroupViews &= nPossibleViews;
 		if ( nGroupViews == 0 )
 			return;
 	}
@@ -365,7 +415,10 @@ void Squeeze( uint nGroup, uint nThread )
 	// The entry: its batch and its place in it
 	ByteAddressBuffer records = g_bindless_VertexBuffers[ vItem.z ];
 	uint nMapAt = vItem.w + nLocal * ResidentCullEntry_Size;
-	uint2 vMap = bActive ? uint2( records.Load( nMapAt + ResidentCullEntry_Batch ), records.Load( nMapAt + ResidentCullEntry_Element ) ) : 0;
+	uint2 vMap = 0;
+	if ( bActive )
+		vMap = bPacked ? UnpackEntry( records.Load( vItem.w + nLocal * 4 ) )
+			: uint2( records.Load( nMapAt + ResidentCullEntry_Batch ), records.Load( nMapAt + ResidentCullEntry_Element ) );
 	uint i = vMap.y;
 
 	// Forward: whether the view's prepass draws ids for it (ResidentCullEntry.PrepassIds)
@@ -397,21 +450,36 @@ void Squeeze( uint nGroup, uint nThread )
 	uint4 vDraw = 0;
 	if ( bActive )
 	{
-		uint nAt = vItemViews.z + nLocal * ResidentCullEntryRecord_Size;
-		vCenter = asfloat( records.Load3( nAt + ResidentCullEntryRecord_Center ) );
-		nTransform = records.Load( nAt + ResidentCullEntryRecord_Transform );
-		vExtents = asfloat( records.Load3( nAt + ResidentCullEntryRecord_Extents ) );
-		nDrawRecord = records.Load( nAt + ResidentCullEntryRecord_Draw );
-		vDraw = uint4( records.Load( nAt + ResidentCullEntryRecord_FirstIndex ), records.Load( nAt + ResidentCullEntryRecord_IndexCount ), records.Load( nAt + ResidentCullEntryRecord_BaseVertex ), 0 );
-		uint nLast = records.Load( nAt + ResidentCullEntryRecord_Last );
-		if ( bMeshes )
+		if ( bPacked )
 		{
-			flLodScale = asfloat( nLast );
-			LoadMeshHeader( records, vItemViews.w + vMap.x * ResidentMeshHeader_Size, vHeader0, vHeader1 );
+			uint nMesh = ( vBatch.y & ~1u ) + i * ResidentMeshRecord_Size;
+			vCenter = asfloat( records.Load3( nMesh + ResidentMeshRecord_Center ) );
+			vExtents = asfloat( records.Load3( nMesh + ResidentMeshRecord_Extents ) );
+			flLodScale = asfloat( records.Load( nMesh + ResidentMeshRecord_LodScale ) );
+			nTransform = records.Load( nMesh + ResidentMeshRecord_Transform );
+			nDrawRecord = vBatch.z;
+			uint nHeader = vItemViews.w + vMap.x * PackedHeaderBytes;
+			LoadMeshHeader( records, nHeader, vHeader0, vHeader1 );
+			vDraw = uint4( records.Load3( nHeader + ResidentMeshHeader_Size ), 0 );
 		}
 		else
 		{
-			bNoShadow = nLast != 0;
+			uint nAt = vItemViews.z + nLocal * ResidentCullEntryRecord_Size;
+			vCenter = asfloat( records.Load3( nAt + ResidentCullEntryRecord_Center ) );
+			nTransform = records.Load( nAt + ResidentCullEntryRecord_Transform );
+			vExtents = asfloat( records.Load3( nAt + ResidentCullEntryRecord_Extents ) );
+			nDrawRecord = records.Load( nAt + ResidentCullEntryRecord_Draw );
+			vDraw = uint4( records.Load( nAt + ResidentCullEntryRecord_FirstIndex ), records.Load( nAt + ResidentCullEntryRecord_IndexCount ), records.Load( nAt + ResidentCullEntryRecord_BaseVertex ), 0 );
+			uint nLast = records.Load( nAt + ResidentCullEntryRecord_Last );
+			if ( bMeshes )
+			{
+				flLodScale = asfloat( nLast );
+				LoadMeshHeader( records, vItemViews.w + vMap.x * ResidentMeshHeader_Size, vHeader0, vHeader1 );
+			}
+			else
+			{
+				bNoShadow = nLast != 0;
+			}
 		}
 	}
 
@@ -520,11 +588,13 @@ void Squeeze( uint nGroup, uint nThread )
 
 		// Forward compaction needs IDs from this frame's prepass. Use the plan's prepass-ID flag when available,
 		// otherwise check the stamp from the earlier dispatch.
-		bool bListed = bKept && ( vVisibility.z & 2 ) != 0 && nFragment != None && nVertexBase != None;
+		bool bListed = bKept && ( vVisibility.z & 2 ) != 0 && nVertexBase != None;
 		if ( bListed && ( vViewOut.w & 1 ) != 0 )
 			bListed = bPrepassIds;
-		else if ( bListed )
+		else if ( bListed && nFragment != None )
 			bListed = g_Stamps.Load( nFragment * 4 ) == g_nResidentFrame;
+		else
+			bListed = false;
 
 		// List ID fragments with meshlets for borealis_meshlet_cull_cs and stamp them for forward compaction. Only
 		// aggregate fragments use this list in a depth prepass.
@@ -584,10 +654,10 @@ void Squeeze( uint nGroup, uint nThread )
 			g_Frame.Store( nCommand + 16, vViewOut.x + nSlot );
 
 			// The prepass's ids: this instance's fragment, and its stamp for forward this frame where forward reads it
-			if ( ( vVisibility.z & 1 ) != 0 && nFragment != None )
+			if ( ( vVisibility.z & 1 ) != 0 && nVertexBase != None )
 			{
 				g_Frame.Store( vViewOut.y + ( vViewOut.x + nSlot ) * 4, nVertexBase );
-				if ( ( vViewOut.w & 2 ) != 0 )
+				if ( ( vViewOut.w & 2 ) != 0 && nFragment != None )
 					g_Stamps.Store( nFragment * 4, g_nResidentFrame );
 			}
 		}

@@ -19,7 +19,7 @@ internal static class CompileCache
 	static readonly Dictionary<string, string> identities = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// Use the compiler version, Slang build tag and optimizer identity so offline entries work across platforms and
+	/// Use the compiler version and Slang build tag so offline entries work across platforms and
 	/// assembly rebuilds that produce the same shaders.
 	/// </summary>
 	public static string Identity( string slangDirectory )
@@ -27,7 +27,7 @@ internal static class CompileCache
 		lock ( identities )
 		{
 			if ( identities.TryGetValue( slangDirectory, out var known ) ) return known;
-			return identities[slangDirectory] = $"{SlangCompiler.Version}:slang {Native.SlangApi.BuildTag( slangDirectory ) ?? "none"}:{SpirvOptimizer.Identity( slangDirectory )}";
+			return identities[slangDirectory] = $"{SlangCompiler.Version}:slang {Native.SlangApi.BuildTag( slangDirectory ) ?? "none"}";
 		}
 	}
 

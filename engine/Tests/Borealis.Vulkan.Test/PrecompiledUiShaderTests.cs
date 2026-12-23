@@ -103,6 +103,64 @@ public class PrecompiledUiShaderTests
 	}
 
 	[TestMethod]
+	public async Task MaterialOnlyFeaturesDoNotMultiplyVariants()
+	{
+		var core = ContentFiles.FindGame().Roots.FirstOrDefault( root => File.Exists( Path.Combine( root, "shaders", "sbox", "pass.slangh" ) ) );
+		if ( core is null ) Missing.Content( "No core shader library" );
+		var folder = Directory.CreateTempSubdirectory().FullName;
+		try
+		{
+			var shaderFolder = Path.Combine( core, "shaders" );
+			var compiler = new SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [shaderFolder] ) { CacheFolder = folder, UseOffline = false };
+			var source = Path.Combine( folder, "features.shader" );
+			var output = source + "_c";
+			File.WriteAllText( Path.Combine( folder, "state.slangh" ), "RenderState( CullMode, F_BACK ? NONE : BACK );" );
+			File.WriteAllText( source, """
+				#include "sbox/pass.slangh"
+				Mode( Default );
+				Feature( F_FILTER, 0..1, "Filter" );
+				Feature( F_BACK, 0..1, "Cull" );
+				Feature( F_STYLE, 0..1, "Style" );
+				Feature( F_UNUSED, 0..1, "Unused" );
+				Feature( F_UI, 0..1, "UI" );
+				Feature( F_ATTRIBUTE, 0..1, "Attribute" );
+				Feature( F_ATTRIBUTE_LINES, 0..1, "Attribute over lines" );
+				StaticCombo( S_STYLE, F_STYLE, Sys( ALL ) );
+				#include "state.slangh"
+				BoolAttribute( DoNotCastShadows, ( F_ATTRIBUTE ) ? true : false );
+				BoolAttribute( alphatest,
+					F_ATTRIBUTE_LINES ? true : false );
+				Texture2D g_Texture;
+				float g_fOpacity < Default( 1 ); ActiveIf( (F_UI != 0) ); >;
+				SamplerState g_Filter < Filter( F_FILTER ? POINT : TRILINEAR ); >;
+				[shader( "pixel" )] float4 MainPs() : SV_Target0 { return g_Texture.Sample( g_Filter, float2( 0, 0 ) ) * g_fOpacity + S_STYLE; }
+				""" );
+			Assert.AreEqual( OfflineResult.Compiled, await OfflineShaders.CompileArchive( compiler, source, output, shaderFolder, null ) );
+			var pixel = PrecompiledShaderArchive.Load( output ).Programs.Single( p => p.Type == ShaderProgramType.Pixel );
+			Assert.AreEqual( 8, pixel.Variants.Length, "Only the sampler, render state and static combo multiply variants." );
+
+			var runtime = new PrecompiledShaderModules();
+			var shader = runtime.Describe( output );
+			Assert.IsTrue( shader.FeatureIndex( "F_UNUSED" ) >= 0 && shader.FeatureIndex( "F_UI" ) >= 0 );
+			byte[] Pixel( string feature = null )
+			{
+				var values = new int[shader.Features.StaticCombos.Length];
+				if ( feature is not null ) values[shader.FeatureIndex( feature )] = 1;
+				return StageBytes( runtime.Compile( shader, shader.Modes[0], values, null, null ).Pixel );
+			}
+
+			var baseline = Pixel();
+			CollectionAssert.AreEqual( baseline, Pixel( "F_UNUSED" ) );
+			CollectionAssert.AreEqual( baseline, Pixel( "F_UI" ) );
+			CollectionAssert.AreEqual( baseline, Pixel( "F_ATTRIBUTE" ) );
+			CollectionAssert.AreEqual( baseline, Pixel( "F_ATTRIBUTE_LINES" ) );
+			foreach ( var feature in new[] { "F_FILTER", "F_BACK", "F_STYLE" } )
+				CollectionAssert.AreNotEqual( baseline, Pixel( feature ), $"{feature} must select a different executable pixel variant." );
+		}
+		finally { Directory.Delete( folder, true ); }
+	}
+
+	[TestMethod]
 	public void MissingCookedShaderDoesNotFallBackToSourceCompilation()
 	{
 		var folder = Path.Combine( Path.GetTempPath(), $"borealis-missing-runtime-{Guid.NewGuid():N}" );

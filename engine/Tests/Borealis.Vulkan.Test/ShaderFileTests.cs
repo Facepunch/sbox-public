@@ -150,7 +150,9 @@ public class ShaderFileTests
 
 		// The view's environment: each block where ShaderAbi.ViewEnvironmentBlocks puts it, as the renderers fill it
 		var environment = pixel.ConstantBuffers.Single( c => c.Name == ShaderAbi.ViewEnvironment );
-		Assert.AreEqual( ShaderAbi.ViewEnvironmentSize, environment.Size );
+		// This checked-in shader predates DistantShadowCB. Its last register must still be the lookup indices.
+		Assert.AreEqual( ShaderAbi.ViewEnvironmentLookupsOffset + 16, environment.Size );
+		Assert.AreEqual( ShaderAbi.ViewEnvironmentLookupsOffset, environment.Members.Single( m => m.Name == "g_vViewLookupIndices" ).Offset );
 		var firstMembers = new[] { "g_bFogTypeEnabled", "NumLights", "g_DirectionalLightColor", "ClusterCounts", "FogControl" };
 		for ( int i = 0; i < firstMembers.Length; i++ )
 			Assert.AreEqual( ShaderAbi.ViewEnvironmentBlocks[i].Offset, environment.Members.Single( m => m.Name == firstMembers[i] ).Offset, firstMembers[i] );

@@ -1077,7 +1077,7 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
-	/// The compiler's identity names Slang's and the optimizer's releases, not their libraries' contents: the build compiles
+	/// The compiler's identity uses Slang's release across platforms: the build compiles
 	/// the engine's shaders offline on Windows, and Linux and macOS, which ship those files, read them as current rather than
 	/// compiling every engine shader at run time.
 	/// </summary>
@@ -1086,9 +1086,9 @@ public class SurfaceTests : GpuTest
 	{
 		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
 		var identity = CompileCache.Identity( bin );
-		StringAssert.Contains( identity, $":slang {Borealis.Slang.Native.SlangApi.BuildTag( bin )}:" );
+		Assert.AreEqual( $"{SlangCompiler.Version}:slang {Borealis.Slang.Native.SlangApi.BuildTag( bin )}", identity );
 		StringAssert.Matches( identity, new System.Text.RegularExpressions.Regex( @":slang \d+\.\d+" ) );
-		foreach ( var library in Directory.EnumerateFiles( bin ).Where( f => Path.GetFileName( f ).Contains( "slang", StringComparison.OrdinalIgnoreCase ) || Path.GetFileName( f ).Contains( "spirv_optimizer", StringComparison.OrdinalIgnoreCase ) ) )
+		foreach ( var library in Directory.EnumerateFiles( bin ).Where( f => Path.GetFileName( f ).Contains( "slang", StringComparison.OrdinalIgnoreCase ) ) )
 		{
 			var hash = Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( File.ReadAllBytes( library ) ) );
 			Assert.IsFalse( identity.Contains( hash[..16], StringComparison.OrdinalIgnoreCase ), $"the identity holds {Path.GetFileName( library )}'s contents" );
@@ -1171,16 +1171,29 @@ public class SurfaceTests : GpuTest
 		Assert.IsFalse( unlit.Any( n => System.Text.RegularExpressions.Regex.IsMatch( n, "Shadow|Probe|DDGI|BRDF|BakedLighting|LightModulator" ) ), $"the unlit template binds: {string.Join( ", ", unlit )}" );
 	}
 
-	/// <summary>
-	/// vfx's spirv-opt recipe runs over what Slang emits (SpirvOptimizer): code after a constant return is gone, and so is
-	/// the binding only it read, as a .shader's compile drops it.
-	/// </summary>
+	/// <summary>Slang's size passes strip unused lighting resources from alpha-tested depth shaders.</summary>
+	[TestMethod]
+	public void AlphaTestedDepthStripsLightingBindings()
+	{
+		var standard = FreshCompiler().CompileSurface( Path.Combine( Core, "shaders", "standard.shader" ) );
+		foreach ( var suffix in new[] { "", ShaderPasses.GpuDriven } )
+		{
+			var forward = standard.Pass( ShaderPasses.Forward + suffix ).Pixel;
+			var depth = standard.Pass( ShaderPasses.DepthAlphaTest + suffix ).Pixel;
+			foreach ( var variable in new[] { "BRDFLookup", "BinnedLightBufferV2" } )
+			{
+				Assert.IsTrue( forward.Bindings.Any( b => b.Variable == variable ), $"{forward.Entry} uses {variable}" );
+				Assert.IsFalse( depth.Bindings.Any( b => b.Variable == variable ), $"{depth.Entry} should omit {variable}" );
+			}
+		}
+	}
+
+	/// <summary>Slang strips code after a constant return and the binding read only by that code.</summary>
 	[TestMethod]
 	public void OptimizerStripsDeadCodeAndItsBindings()
 	{
 		Compiler();
 		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
-		if ( !SpirvOptimizer.Available( bin ) ) Missing.Content( "spirv_optimizer isn't built" );
 
 		var folder = Path.Combine( Path.GetTempPath(), "borealis-optimizer-test-" + Guid.NewGuid().ToString( "N" ) );
 		Directory.CreateDirectory( folder );

@@ -20,11 +20,6 @@ public class Time
 	/// </summary>
 	public static double NowDouble { get; set; }
 
-	// Audio.Time , Audio.TimeDelta - if these are needed
-
-	//public static double Sound => g_pSoundSystem.AudioStateHostTime();
-	//public static double SoundDelta => g_pSoundSystem.AudioStateFrameTime();
-
 	internal static void Update( double now, double delta )
 	{
 		Now = (float)now;

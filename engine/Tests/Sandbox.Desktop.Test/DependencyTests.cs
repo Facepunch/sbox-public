@@ -91,7 +91,7 @@ public class DependencyTests
 		foreach ( ProcessModule module in process.Modules )
 		{
 			var name = module.ModuleName;
-			Assert.IsFalse( name.Contains( "slang-compiler", StringComparison.OrdinalIgnoreCase ) || name.Contains( "spirv_optimizer", StringComparison.OrdinalIgnoreCase ), $"Standalone drawing loaded the native shader compiler: {name}" );
+			Assert.IsFalse( name.Contains( "slang-compiler", StringComparison.OrdinalIgnoreCase ) || name.Contains( "slang-glslang", StringComparison.OrdinalIgnoreCase ), $"Standalone drawing loaded the native shader compiler: {name}" );
 		}
 	}
 }

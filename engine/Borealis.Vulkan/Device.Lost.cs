@@ -148,9 +148,11 @@ public sealed partial class Device
 	{
 		var semaphore = queue.Timeline;
 		var info = new VkSemaphoreWaitInfo { sType = VkStructureType.SemaphoreWaitInfo, semaphoreCount = 1, pSemaphores = &semaphore, pValues = &value };
-		var start = Stopwatch.GetTimestamp();
 		var said = false;
 		using var _ = Enter( "vkWaitSemaphores" );
+
+		// Time in the profiler's zone callback isn't time the GPU was waited for
+		var start = Stopwatch.GetTimestamp();
 
 		while ( !IsLost )
 		{

@@ -101,6 +101,7 @@ internal struct ShaderRecord
 
 	/// <summary>Whether it discards (OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation), where that's looked for (<see cref="Device.LinksDiscardsOptimised"/>).</summary>
 	public bool Discards;
+	public bool SampleRateShading;
 }
 
 internal struct LayoutRecord
@@ -295,7 +296,18 @@ public sealed unsafe partial class Device
 			Allocation memory = default;
 			try
 			{
-				using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				try
+				{
+					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				}
+				catch ( GpuException e ) when ( info.Memory == MemoryLocation.Upload && e.Result is (int)VkResult.ErrorOutOfDeviceMemory or (int)VkResult.ErrorOutOfHostMemory )
+				{
+					// Out of upload memory while upload pages no list holds keep theirs: once those are freed, again, before it's reported
+					if ( !ReleaseFreePages() ) throw;
+					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+					MemoryAllocator.LastFailure = null;
+				}
+
 				using ( BindingMemory( VkObjectType.Buffer, info.Name, memory ) ) Vk.vkBindBufferMemory( Vk.Device, buffer, memory.Memory, memory.Offset ).Check( "vkBindBufferMemory" );
 				if ( bufferAddresses ) NoteBufferAddress( buffer, info.Name, info.Size, memory );
 			}
@@ -310,7 +322,7 @@ public sealed unsafe partial class Device
 			SetName( VkObjectType.Buffer, buffer, info.Name );
 			var (index, generation) = Buffers.Add( new BufferRecord { Buffer = buffer, Memory = memory, Size = info.Size, Usage = info.Usage, Location = info.Memory, Name = info.Name, Stride = info.Stride } );
 			var handle = new BufferHandle( index, generation );
-			Allocator.SetOwner( memory, OwnerOf( handle ) );
+			Allocator.SetOwner( memory, OwnerOf( handle ), CategoryOf( info ) );
 			return handle;
 		}
 	}
@@ -470,7 +482,7 @@ public sealed unsafe partial class Device
 
 		var (index, generation) = Textures.Add( record );
 		var handle = new TextureHandle( index, generation );
-		Allocator.SetOwner( memory, OwnerOf( handle ) );
+		Allocator.SetOwner( memory, OwnerOf( handle ), CategoryOf( desc ) );
 		return handle;
 	}
 
@@ -1063,7 +1075,13 @@ public sealed unsafe partial class Device
 		var module = AcquireShaderModule( hash, spirv, name );
 		aftermath?.AddShader( spirv, name );
 
-		var (index, generation) = Shaders.Add( new ShaderRecord { Module = module, Hash = hash, Discards = LinksDiscardsOptimised && Discards( spirv ) } );
+		var (index, generation) = Shaders.Add( new ShaderRecord
+		{
+			Module = module,
+			Hash = hash,
+			Discards = LinksDiscardsOptimised && Discards( spirv ),
+			SampleRateShading = pipelineLibraries && UsesSampleRateShading( spirv )
+		} );
 		var handle = new ShaderHandle( index, generation );
 		if ( pipelineLibraries )
 		{
@@ -1664,21 +1682,63 @@ public sealed unsafe partial class Device
 			foreach ( ref readonly var item in System.Runtime.InteropServices.CollectionsMarshal.AsSpan( due ) )
 			{
 				freed += item.MemoryBytes;
-				switch ( item.Kind )
-				{
-					case GarbageKind.Callback: item.Free(); break;
-					case GarbageKind.Set: FreeSet( item.Set ); break;
-					case GarbageKind.Buffer: FreeBuffer( item.Buffer ); break;
-					case GarbageKind.Texture: FreeTexture( item.Texture ); break;
-					case GarbageKind.View: FreeView( item.View ); break;
-					case GarbageKind.ImageView: Vk.vkDestroyImageView( Vk.Device, item.View.View, null ); break;
-				}
+				FreeGarbage( item );
 			}
 
 			if ( due.Count >= BulkFreeBreadcrumb ) Breadcrumb( "retired resources freed, KiB of video memory:", freed >> 10 );
 			due.Clear();
 			if ( freed > 0 ) Interlocked.Add( ref retiringBytes, -freed );
 		}
+	}
+
+	void FreeGarbage( in Garbage item )
+	{
+		switch ( item.Kind )
+		{
+			case GarbageKind.Callback: item.Free(); break;
+			case GarbageKind.Set: FreeSet( item.Set ); break;
+			case GarbageKind.Buffer: FreeBuffer( item.Buffer ); break;
+			case GarbageKind.Texture: FreeTexture( item.Texture ); break;
+			case GarbageKind.View: FreeView( item.View ); break;
+			case GarbageKind.ImageView: Vk.vkDestroyImageView( Vk.Device, item.View.View, null ); break;
+		}
+	}
+
+	/// <summary>
+	/// Out of memory: free the destroyed buffers and textures the GPU has finished with now, in the driver too, rather than
+	/// when the next frame collects them. Whether there were any. Any thread. Never waits for the GPU.
+	/// </summary>
+	internal bool ReleaseRetired()
+	{
+		var graphics = graphicsQueue.Completed;
+		var compute = computeQueue.Completed;
+		var finished = new List<Garbage>();
+
+		// Callbacks and sets hold no memory, and may take locks the allocating thread's callers hold: left for the frame
+		lock ( garbage )
+		{
+			garbage.RemoveAll( item =>
+			{
+				if ( item.Kind is GarbageKind.Callback or GarbageKind.Set || item.Graphics > graphics || item.Compute > compute ) return false;
+				finished.Add( item );
+				return true;
+			} );
+		}
+
+		long freed = 0;
+		var any = false;
+		foreach ( ref readonly var item in CollectionsMarshal.AsSpan( finished ) )
+		{
+			freed += item.MemoryBytes;
+			any |= item.Kind is GarbageKind.Buffer or GarbageKind.Texture;
+			FreeGarbage( item );
+		}
+
+		if ( freed > 0 ) Interlocked.Add( ref retiringBytes, -freed );
+
+		// Their blocks, kept as spares or queued for a paced free, go back to the driver before the retry
+		if ( any ) Allocator.ReleaseUnused();
+		return any;
 	}
 
 	/// <summary>Destroy a buffer once the GPU is done with it.</summary>

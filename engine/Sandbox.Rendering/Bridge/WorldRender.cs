@@ -609,10 +609,38 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		if ( MirrorContent.Gpu is not { } gpu ) return;
 
 		// Its constants made here, over its textures read by path, once they've loaded
-		var texture = TextureFor( probe.ProbeTexture, probe, SceneObjectChange.Settings );
+		var deferred = DeferredProbePath( probe );
+		var texture = deferred is null ? TextureFor( probe.ProbeTexture, probe, SceneObjectChange.Settings ) : null;
 		var indices = TextureFor( probe.IndicesTexture, probe, SceneObjectChange.Settings );
 		var scalars = TextureFor( probe.ScalarsTexture, probe, SceneObjectChange.Settings );
-		if ( !TexturesWaiting( probe ) ) volume.Attributes = gpu.LightProbeVolumeParameters( texture, indices, scalars, probe.Transform, volume.BoxMins, volume.BoxMaxs, probe.AtlasZScale, probe.AtlasZOffset, probe.AtlasRegion );
+		if ( TexturesWaiting( probe ) ) return;
+		if ( deferred is not null )
+			gpu.DeferProbe( volume, deferred, indices, scalars, probe.AtlasZScale, probe.AtlasZOffset, probe.AtlasRegion );
+		else
+			volume.Attributes = gpu.LightProbeVolumeParameters( texture, indices, scalars, probe.Transform, volume.BoxMins, volume.BoxMaxs, probe.AtlasZScale, probe.AtlasZOffset, probe.AtlasRegion );
+	}
+
+	// One hold per file per world, shared with ordinary texture users. Runtime and mounted atlases
+	// have their own lifetime and map probes already uploaded can be bound directly.
+	string DeferredProbePath( SceneLightProbe probe )
+	{
+		if ( MirrorContent.Gpu is not { AsyncModels: true } gpu
+			|| probe.ProbeTexture is not { MadeAtRunTime: false, ResourcePath: { Length: > 0 } path }
+			|| !path.StartsWith( "maps/", StringComparison.OrdinalIgnoreCase ) ) return null;
+
+		lock ( heldTextures )
+		{
+			if ( heldTextures.Contains( path ) ) return gpu.ProbeDeferred( path ) ? path : null;
+			if ( gpu.HoldProbeAsync( path, out var pending ) )
+			{
+				heldTextures.Add( path );
+				return path;
+			}
+
+			if ( !pending ) return null;
+			WaitForTexture( path, probe, SceneObjectChange.Settings );
+			return path;
+		}
 	}
 
 	/// <summary>
@@ -833,7 +861,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		if ( source.LightProbeHandshake != 0 )
 		{
 			aggregateProbes.Add( aggregate, source.LightProbeHandshake );
-			aggregate.ProbeAttributes = probesByHandshake.GetValueOrDefault( source.LightProbeHandshake );
+			aggregate.ProbeAttributes = probesByHandshake.GetValueOrDefault( source.LightProbeHandshake )?.RequestAttributes();
 		}
 		return aggregate;
 	}
@@ -930,7 +958,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 	}
 
 	readonly Dictionary<AggregateObject, int> aggregateProbes = new();
-	readonly Dictionary<int, ShaderParameters> probesByHandshake = new();
+	readonly Dictionary<int, Borealis.LightProbeVolume> probesByHandshake = new();
 	long probeVersion;
 
 	// Volumes and their textures can arrive after the geometry. Keep one lookup per world
@@ -946,10 +974,10 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		probesByHandshake.Clear();
 		foreach ( var volume in volumes )
 			if ( volume.Enabled && volume.Attributes is not null && volume.Handshake != 0 )
-				probesByHandshake.TryAdd( volume.Handshake, volume.Attributes );
+				probesByHandshake.TryAdd( volume.Handshake, volume );
 
 		foreach ( var (aggregate, handshake) in aggregateProbes )
-			aggregate.ProbeAttributes = probesByHandshake.GetValueOrDefault( handshake );
+			aggregate.ProbeAttributes = probesByHandshake.GetValueOrDefault( handshake )?.RequestAttributes();
 	}
 
 	/// <summary>

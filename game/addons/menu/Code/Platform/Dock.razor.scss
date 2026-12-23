@@ -149,11 +149,6 @@ Dock
 		@include platform-tool( 30px, 16px );
 		@include dock-button;
 		width: 30px;
-
-		&.disabled
-		{
-			pointer-events: none;
-		}
 	}
 
 	.backend-status
@@ -458,7 +453,7 @@ Dock
 
 		&.joining
 		{
-			background-image: linear-gradient( 20deg, rgba( $front-reward, 0.32 ), rgba( $front-reward-deep, 0.12 ) 55%, rgba( $front-reward, 0 ) );
+			background-image: linear-gradient( 20deg, rgba( $front-success, 0.32 ), rgba( $front-success-deep, 0.12 ) 55%, rgba( $front-success, 0 ) );
 		}
 
 		&.failed
@@ -590,63 +585,6 @@ Dock
 			{
 				color: white;
 			}
-		}
-	}
-
-	.square.rewards
-	{
-		position: relative;
-
-		// This week's progress, round the edge of the button
-		.ring, .hole
-		{
-			position: absolute;
-			border-radius: 50%;
-		}
-
-		.ring
-		{
-			left: 0;
-			top: 0;
-			right: 0;
-			bottom: 0;
-		}
-
-		.hole
-		{
-			left: 2px;
-			top: 2px;
-			right: 2px;
-			bottom: 2px;
-			background-color: $dock-button;
-		}
-
-		&:hover .hole
-		{
-			background-color: $dock-hover;
-		}
-
-		&.open .hole
-		{
-			background-color: $dock-selected;
-		}
-
-		> i
-		{
-			position: relative;
-			z-index: 1;
-		}
-
-		.pip
-		{
-			position: absolute;
-			top: 4px;
-			right: 4px;
-			width: 6px;
-			height: 6px;
-			border-radius: 3px;
-			background-color: $front-trophy;
-			box-shadow: 0 0 6px rgba( $front-trophy, 0.8 );
 		}
 	}
 

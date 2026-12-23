@@ -64,7 +64,7 @@ internal static partial class Api
 			try
 			{
 				await ActivityMutex.WaitAsync();
-				var performanceData = Performance.Flip();
+				var performanceData = Performance.Flip( mapWorkshopId );
 
 				if ( Application.IsEditor ) return;
 

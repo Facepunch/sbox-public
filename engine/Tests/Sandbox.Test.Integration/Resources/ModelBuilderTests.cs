@@ -778,6 +778,80 @@ public class ModelBuilderTests
 		}
 	}
 
+	/// <summary>A mesh built again and again with one bone, its models let go but the first and last, keeps one render bone in each
+	/// of those two, which its remap table covers. Edits after, made once the models let go are gone, reach both.</summary>
+	[TestMethod]
+	public void ReusedSkinnedMeshKeepsBoneAndEditsInKeptModels()
+	{
+		var mesh = CreateBoundsMesh();
+		var bounds = new BBox( new Vector3( -8, -6, -4 ), new Vector3( 12, 10, 16 ) );
+		Model Build() => Model.Builder.AddMesh( mesh ).AddBone( "root", Vector3.Zero, Rotation.Identity, bounds ).Create();
+		var first = Build();
+		for ( int i = 0; i < 8; i++ ) Build().Destroy();
+		var last = Build();
+		mesh.SetIndexRange( 1, 2 );
+		Assert.AreEqual( 2, first.MeshInfo.Meshes.Single().DrawCalls.Single().Indices, "The first model's draw missed the edit" );
+		CollectionAssert.AreEqual( Draws( first ), Draws( last ) );
+		// The last first: before, the shared mesh had the bone once a build, which the first model's table didn't cover
+		AssertRenderBone( last, Vector3.Zero, bounds );
+		AssertRenderBone( first, Vector3.Zero, bounds );
+	}
+
+	/// <summary>A mesh built again with another bind pose and bounds gets a render skeleton of its own, and each model keeps its
+	/// bone. Edits to its draws after reach both models, as they did when the two shared one render mesh.</summary>
+	[TestMethod]
+	public void ReusedMeshWithOtherBonesTakesDrawEditsInEveryModel()
+	{
+		var mesh = CreateBoundsMesh();
+		var firstBounds = new BBox( new Vector3( -8, -6, -4 ), new Vector3( 12, 10, 16 ) );
+		var secondBounds = new BBox( new Vector3( -2, -3, -1 ), new Vector3( 4, 5, 30 ) );
+		var first = Model.Builder.AddMesh( mesh ).AddBone( "root", new Vector3( 0, 0, 16 ), Rotation.Identity, firstBounds ).Create();
+		var second = Model.Builder.AddMesh( mesh ).AddBone( "root", new Vector3( 40, 0, 0 ), Rotation.Identity, secondBounds ).Create();
+		var material = Material.Load( "materials/dev/primary_white.vmat" );
+		mesh.SetIndexRange( 1, 2 );
+		mesh.Material = material;
+		var draw = first.MeshInfo.Meshes.Single().DrawCalls.Single();
+		Assert.AreEqual( (1, 2, material.Name), (draw.StartIndex, draw.Indices, draw.Material?.Name), "The first model's draw missed the edits" );
+		CollectionAssert.AreEqual( Draws( first ), Draws( second ) );
+		// The second first: before, its mesh had both builds' bones, which the first model's table didn't cover
+		AssertRenderBone( second, new Vector3( 40, 0, 0 ), secondBounds );
+		AssertRenderBone( first, new Vector3( 0, 0, 16 ), firstBounds );
+	}
+
+	/// <summary>A mesh built without bones keeps that empty render skeleton in its model when it's built again with bones.</summary>
+	[TestMethod]
+	public void UnskinnedMeshReusedWithBonesKeepsNoRenderBones()
+	{
+		var mesh = CreateBoundsMesh();
+		mesh.UvDensity = 2;
+		mesh.AddSubMesh( Material.Load( "materials/default/white.vmat" ), 0, 3 );
+		var bounds = new BBox( new Vector3( -8, -6, -4 ), new Vector3( 12, 10, 16 ) );
+		var unskinned = Model.Builder.AddMesh( mesh ).Create();
+		var skinned = Model.Builder.AddMesh( mesh ).AddBone( "root", new Vector3( 0, 0, 16 ), Rotation.Identity, bounds ).Create();
+		CollectionAssert.AreEqual( new[] { -1, -2 }, unskinned.GetPoseBoxes().Select( b => b.Bone ).ToArray(), "The unskinned model's mesh gained the bone" );
+		AssertRenderBone( skinned, new Vector3( 0, 0, 16 ), bounds );
+		CollectionAssert.AreEqual( Draws( unskinned ), Draws( skinned ) );
+	}
+
+	// The model's one render bone has these bone-space bounds, which its bind pose puts at the bone's origin
+	private static void AssertRenderBone( Model model, Vector3 origin, BBox bounds )
+	{
+		Assert.AreEqual( 1, NativeEngine.ModelAnimationInstance.GetRenderBoneBoxes( model.native, IntPtr.Zero, 0 ), "Native boxes, one per mesh bone with repeats" );
+		CollectionAssert.AreEqual( new[] { (0, bounds.Mins, bounds.Maxs) }, model.GetPoseBoxes().Select( b => (b.Bone, b.Mins, b.Maxs) ).ToArray() );
+		var world = new SceneWorld();
+		try
+		{
+			var sceneModel = new SceneModel( world, model, Transform.Zero );
+			sceneModel.UpdateToBindPose();
+			AssertSceneBounds( sceneModel, bounds.Translate( origin ) );
+		}
+		finally { world.Delete(); }
+	}
+
+	// What each of the model's draws draws, as MeshInfo has it
+	private static object[] Draws( Model model ) => [.. model.MeshInfo.Meshes.SelectMany( m => m.DrawCalls.Select( d => (object)(m.Name, m.BoundsMin, m.BoundsMax,
+		d.Vertices, d.Indices, d.PrimitiveType, d.UvDensity, d.StartIndex, d.BaseVertex, d.Material) ) )];
+
 	[TestMethod]
 	public void EmptyIndexBufferCanBeSizedLater()
 	{

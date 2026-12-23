@@ -29,7 +29,7 @@ internal static class LegacyShaderCache
 			if ( ShaderFile.Compatibility( 4 ) != ShaderLoadAction.Load ) return null;
 
 			// Older caches have no ABI field. Match the complete key of a shipped Borealis build. No
-			// native compiler or optimizer is loaded to query its version, even on a player's first run.
+			// native compiler is loaded to query its version, even on a player's first run.
 			var stage = SlangCompiler.StageKey( module, kind, values, out _ );
 			var old = PassCache.Place( folder, stage, module, legacy: true );
 			if ( !File.Exists( old ) ) return null;
@@ -49,7 +49,12 @@ internal static class LegacyShaderCache
 		return null;
 	}
 
-	static readonly string[] PreviousOptimizers = ["v2026.3 vulkan1.2 scalar r1:" + SpirvOptimizer.DefaultRecipe, "none"];
+	// Part of the on-disk key for versions 39 to 41. Keep the exact text used by those builds.
+	internal const string ReleaseOptimizer = "v2026.3 vulkan1.2 scalar r1:--wrap-opkill --eliminate-dead-branches --merge-return --inline-entry-points-exhaustive --eliminate-dead-functions " +
+		"--eliminate-dead-code-aggressive --private-to-local --scalar-replacement=100 --ccp --simplify-instructions --convert-local-access-chains " +
+		"--eliminate-local-single-block --eliminate-dead-code-aggressive --vector-dce -Os";
+
+	static readonly string[] PreviousOptimizers = [ReleaseOptimizer, "none"];
 
 	static CompiledPassStage Read( byte[] bytes, string key, StageKind kind ) =>
 		ShaderCacheFile.TryRead( bytes, key, null, ( r, dependencies ) => Validate( ShaderBinary.ReadPassStage( r, dependencies, true ) ), out var stage )

@@ -262,6 +262,237 @@ public class NavMeshComponentTest
 	}
 
 	/// <summary>
+	/// Only the owner moves a networked agent, so proxies never saw its velocities and read zero (issue #4733).
+	/// The owner of a walking agent puts Velocity and WishVelocity in the network table, which is what proxies get sent.
+	/// </summary>
+	[TestMethod]
+	public async Task NavMeshAgentVelocityIsNetworkedToProxies()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		Assert.IsTrue( await scene.NavMesh.Generate( scene.PhysicsWorld ), "navmesh should generate from the floor collider" );
+
+		using var clientAndHost = new SceneTests.ClientAndHost( Game.TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var go = scene.CreateObject();
+		go.WorldPosition = scene.NavMesh.GetClosestPoint( new Vector3( -200, 0, 0 ) ).Value;
+		var agent = go.Components.Create<NavMeshAgent>();
+		go.NetworkSpawn();
+		Assert.IsFalse( agent.IsProxy );
+
+		agent.MoveTo( scene.NavMesh.GetClosestPoint( new Vector3( 200, 0, 0 ) ).Value );
+
+		for ( int i = 0; i < 100 && agent.Velocity.Length < 60f; i++ ) scene.GameTick();
+		scene.GameTick();
+
+		Assert.IsTrue( agent.Velocity.Length > 60f, $"the agent should be walking: {agent.Velocity}" );
+		Assert.IsTrue( agent.WishVelocity.Length > 60f, $"the agent should want to walk: {agent.WishVelocity}" );
+
+		Vector3 Networked( string propertyName )
+		{
+			var slot = NetworkObject.GetPropertySlot( $"{typeof( NavMeshAgent ).FullName}.{propertyName}".FastHash(), agent.Id );
+			Assert.IsTrue( go._net.dataTable.IsRegistered( slot ), $"NavMeshAgent.{propertyName} isn't in the network table" );
+			return (Vector3)go._net.dataTable.GetValue( slot );
+		}
+
+		var velocity = Networked( "NetworkedVelocity" );
+		Assert.IsTrue( velocity.Length > 10f && Vector3.Dot( velocity.Normal, agent.Velocity.Normal ) > 0.9f, $"proxies should be sent the velocity {agent.Velocity}: {velocity}" );
+
+		var wish = Networked( "NetworkedWishVelocity" );
+		Assert.IsTrue( wish.Length > 10f && Vector3.Dot( wish.Normal, agent.WishVelocity.Normal ) > 0.9f, $"proxies should be sent the wish velocity {agent.WishVelocity}: {wish}" );
+	}
+
+	/// <summary>
+	/// A client sees an agent the host moves as a proxy, whose own crowd agent nothing moves, so its Velocity and
+	/// WishVelocity stayed zero (issue #4733). Each step the owner's snapshot of the agent is read into the proxy:
+	/// its Velocity and WishVelocity follow the owner's, each on its own, as the agent sets off, walks and stops.
+	/// </summary>
+	[TestMethod]
+	public async Task NavMeshAgentProxyVelocityFollowsOwner()
+	{
+		using var clientAndHost = new SceneTests.ClientAndHost( Game.TypeLibrary );
+		var pair = await NetworkedAgentPair.Create( clientAndHost );
+		var owner = pair.Owner;
+		var proxy = pair.Proxy;
+		var target = pair.Target;
+
+		(Vector3 Velocity, Vector3 Wish) previous = default, current = default;
+
+		void Step()
+		{
+			previous = current;
+			current = pair.Step();
+		}
+
+		// How far a value is from anywhere between the owner's last two: what is sent may be a step behind, and half floats
+		static float OffTrack( Vector3 value, Vector3 from, Vector3 to )
+		{
+			var along = to - from;
+			var t = along.LengthSquared > 0 ? Math.Clamp( Vector3.Dot( value - from, along ) / along.LengthSquared, 0f, 1f ) : 0f;
+			return value.Distance( from + along * t );
+		}
+
+		var sawDistinct = false;
+		void Check( string phase )
+		{
+			var velocity = proxy.Velocity;
+			var wish = proxy.WishVelocity;
+			Assert.IsTrue( OffTrack( velocity, previous.Velocity, current.Velocity ) < 2f, $"{phase}: the proxy's Velocity {velocity} should follow the owner's, {previous.Velocity} then {current.Velocity}" );
+			Assert.IsTrue( OffTrack( wish, previous.Wish, current.Wish ) < 2f, $"{phase}: the proxy's WishVelocity {wish} should follow the owner's, {previous.Wish} then {current.Wish}" );
+
+			// Speeding up, the agent wants to go faster than it goes
+			if ( (previous.Wish - previous.Velocity).Length > 30f && (current.Wish - current.Velocity).Length > 30f )
+			{
+				sawDistinct = true;
+				Assert.IsTrue( (wish - velocity).Length > 20f, $"{phase}: the proxy's WishVelocity {wish} and Velocity {velocity} should differ like the owner's" );
+			}
+		}
+
+		owner.MoveTo( target );
+		for ( int i = 0; i < 200 && current.Velocity.Length < 90f; i++ )
+		{
+			Step();
+			Check( $"walking, step {i}" );
+		}
+
+		Assert.IsTrue( current.Velocity.Length > 90f, $"the owner's agent should be walking: {current.Velocity}" );
+		Assert.IsTrue( sawDistinct, "the owner's agent should have wanted to go faster than it went while speeding up" );
+		Assert.IsTrue( proxy.Velocity.Length > 60f, $"the proxy should be walking like the owner's agent ({current.Velocity}): {proxy.Velocity}" );
+		Assert.IsTrue( proxy.WishVelocity.Length > 60f, $"the proxy should want to walk like the owner's agent ({current.Wish}): {proxy.WishVelocity}" );
+
+		owner.Stop();
+		for ( int i = 0; i < 200 && (previous.Velocity.Length > 0.5f || current.Velocity.Length > 0.5f); i++ )
+		{
+			Step();
+			Check( $"stopping, step {i}" );
+		}
+
+		Assert.IsTrue( current.Velocity.Length < 0.5f, $"the owner's agent should have stopped: {current.Velocity}" );
+		Assert.IsTrue( proxy.Velocity.Length < 2f, $"the proxy should have stopped with the owner's agent: {proxy.Velocity}" );
+		Assert.IsTrue( proxy.WishVelocity.Distance( current.Wish ) < 2f, $"the proxy should want what the stopped owner's agent wants ({current.Wish}): {proxy.WishVelocity}" );
+	}
+
+	/// <summary>
+	/// Disabling an owner's agent mid-walk drops its crowd agent, so the owner's Velocity and WishVelocity read zero.
+	/// Its proxies must read zero too, rather than keep the last velocities they were sent.
+	/// </summary>
+	[TestMethod]
+	public async Task NavMeshAgentProxyVelocityStopsWhenOwnerDisablesAgent()
+	{
+		using var clientAndHost = new SceneTests.ClientAndHost( Game.TypeLibrary );
+		var pair = await NetworkedAgentPair.Create( clientAndHost );
+
+		pair.Owner.MoveTo( pair.Target );
+		for ( int i = 0; i < 200 && pair.Proxy.Velocity.Length < 60f; i++ ) pair.Step();
+
+		Assert.IsTrue( pair.Proxy.Velocity.Length > 60f, $"the proxy should be walking like the owner's agent: {pair.Proxy.Velocity}" );
+		Assert.IsTrue( pair.Proxy.WishVelocity.Length > 60f, $"the proxy should want to walk like the owner's agent: {pair.Proxy.WishVelocity}" );
+
+		using ( pair.OwnerScene.Push() )
+		{
+			clientAndHost.BecomeHost();
+			Assert.IsFalse( pair.Owner.IsProxy );
+			pair.Owner.Enabled = false;
+			Assert.AreEqual( Vector3.Zero, pair.Owner.Velocity, "the disabled owner's agent has no velocity" );
+			Assert.AreEqual( Vector3.Zero, pair.Owner.WishVelocity, "the disabled owner's agent has no wish velocity" );
+		}
+
+		for ( int i = 0; i < 3; i++ ) pair.Step();
+
+		Assert.IsTrue( pair.Proxy.Velocity.Length < 1f, $"the proxy should stop with the disabled owner's agent: {pair.Proxy.Velocity}" );
+		Assert.IsTrue( pair.Proxy.WishVelocity.Length < 1f, $"the proxy should want nothing like the disabled owner's agent: {pair.Proxy.WishVelocity}" );
+	}
+
+	/// <summary>
+	/// An agent the host owns in one scene and its proxy on a client in another, each on its own floor.
+	/// </summary>
+	private sealed class NetworkedAgentPair
+	{
+		public Scene OwnerScene { get; private init; }
+		public Scene ProxyScene { get; private init; }
+		public NavMeshAgent Owner { get; private init; }
+		public NavMeshAgent Proxy { get; private init; }
+		public Vector3 Target { get; private init; }
+		private SceneTests.ClientAndHost Network { get; init; }
+
+		public static async Task<NetworkedAgentPair> Create( SceneTests.ClientAndHost clientAndHost )
+		{
+			var ownerScene = new Scene();
+			var proxyScene = new Scene();
+
+			NavMeshAgent owner;
+			Vector3 target;
+			using ( ownerScene.Push() )
+			{
+				CreateFloor( ownerScene );
+				Assert.IsTrue( await ownerScene.NavMesh.Generate( ownerScene.PhysicsWorld ), "navmesh should generate from the floor collider" );
+
+				clientAndHost.BecomeHost();
+				var go = ownerScene.CreateObject();
+				go.WorldPosition = ownerScene.NavMesh.GetClosestPoint( new Vector3( -200, 0, 0 ) ).Value;
+				owner = go.Components.Create<NavMeshAgent>();
+				go.NetworkSpawn();
+				Assert.IsFalse( owner.IsProxy );
+				target = ownerScene.NavMesh.GetClosestPoint( new Vector3( 200, 0, 0 ) ).Value;
+			}
+
+			NavMeshAgent proxy;
+			using ( proxyScene.Push() )
+			{
+				CreateFloor( proxyScene );
+				Assert.IsTrue( await proxyScene.NavMesh.Generate( proxyScene.PhysicsWorld ), "navmesh should generate from the floor collider" );
+
+				clientAndHost.BecomeClient();
+				var go = proxyScene.CreateObject();
+				go.WorldPosition = proxyScene.NavMesh.GetClosestPoint( new Vector3( -200, 0, 0 ) ).Value;
+				proxy = go.Components.Create<NavMeshAgent>();
+				go.NetworkSpawn( clientAndHost.Host );
+				Assert.IsTrue( proxy.IsProxy );
+				Assert.IsNotNull( proxy.agentInternal, "the proxy has a crowd agent of its own, which nothing moves" );
+			}
+
+			return new NetworkedAgentPair { OwnerScene = ownerScene, ProxyScene = proxyScene, Owner = owner, Proxy = proxy, Target = target, Network = clientAndHost };
+		}
+
+		/// <summary>
+		/// The host steps its scene and sends what it has of the agent; the client steps its scene and reads that into the proxy.
+		/// Returns the owner's velocities after its step.
+		/// </summary>
+		public (Vector3 Velocity, Vector3 Wish) Step()
+		{
+			var syncs = ReflectionQueryCache.SyncProperties( typeof( NavMeshAgent ) );
+			var snapshot = new DeltaSnapshot { Time = Time.NowDouble };
+			(Vector3 Velocity, Vector3 Wish) current;
+
+			using ( OwnerScene.Push() )
+			{
+				Network.BecomeHost();
+				OwnerScene.GameTick();
+				current = (Owner.Velocity, Owner.WishVelocity);
+
+				var sent = ((Sandbox.Network.IDeltaSnapshot)Owner.GameObject._net).WriteSnapshotState();
+				foreach ( var sync in syncs )
+				{
+					if ( sent.Lookup.TryGetValue( NetworkObject.GetPropertySlot( sync.NameHash, Owner.Id ), out var entry ) )
+						snapshot.AddSerialized( NetworkObject.GetPropertySlot( sync.NameHash, Proxy.Id ), (byte[])entry.Value.Clone() );
+				}
+			}
+
+			using ( ProxyScene.Push() )
+			{
+				Network.BecomeClient();
+				ProxyScene.GameTick();
+				Proxy.GameObject._net.dataTable.ReadSnapshot( Network.Host, snapshot );
+			}
+
+			return current;
+		}
+	}
+
+	/// <summary>
 	/// Path plumbing between the navmesh and the agent is deterministic without any
 	/// ticking: CalculatePath produces a complete path across the floor, SetPath makes
 	/// the agent navigate it immediately, GetPath reports the corridor back out, and

@@ -26,7 +26,6 @@ $platform-primary: $front-primary;
 $platform-primary-hover: #4a85f0;
 $platform-good: #3fd17a;
 $platform-danger: #ff5d6a;
-$platform-reward: #3fc76a;
 $platform-warning: #f5a623;
 
 // An open dropdown and its list, as one
@@ -248,8 +247,7 @@ $screen-w-16x9: 1920px;
 	}
 }
 
-// The one to press - blue, its words and glyph white. .reward for a claim's green; .locked when it can't be pressed yet,
-// back to grey
+// The one to press - blue, its words and glyph white. Locked buttons turn grey.
 @mixin platform-button-primary
 {
 	background-color: $platform-selected;
@@ -263,11 +261,6 @@ $screen-w-16x9: 1920px;
 	&:hover
 	{
 		background-color: $platform-selected-hover;
-	}
-
-	&.reward
-	{
-		background-color: $platform-reward;
 	}
 
 	&.locked

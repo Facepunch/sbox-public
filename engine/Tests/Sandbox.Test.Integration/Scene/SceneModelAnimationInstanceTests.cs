@@ -49,6 +49,88 @@ public class SceneModelAnimationInstanceTests
 	}
 
 	/// <summary>
+	/// A negative playback rate rewinds a looping animgraph clip past its start and on from its end, on its own, in a blend
+	/// or playing in reverse. Its float channels decode from the clip's own frames, its root motion runs the other way, and
+	/// only the events it passes fire.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( "clip" )]
+	[DataRow( "blend" )]
+	[DataRow( "reversed" )]
+	public void NegativePlaybackRateRewindsLoopingClip( string kind )
+	{
+		Game.TypeLibrary.AddAssembly( typeof( ResourceTests.ProceduralTestEvent ).Assembly, false );
+
+		using var skeleton = Sandbox.Animation.Skeleton.Builder.AddBone( "root", Transform.Zero ).AddFloatChannelSet( "curve", "frame" ).Create();
+		var clipBuilder = Sandbox.Animation.Clip.Builder;
+		clipBuilder.Skeleton = skeleton;
+
+		// Eleven still frames whose channel holds the frame number, moving 100 units over the clip, with an event halfway.
+		// Sampling decodes only the channel, as in the reported crash: a clip time of -0.1 or below selects frame -1 or earlier.
+		var frames = new float[11];
+		for ( int i = 0; i < frames.Length; i++ )
+		{
+			frames[i] = i;
+			clipBuilder.AddFrame( [Transform.Zero], new Transform( new Vector3( i * 10, 0, 0 ) ) );
+		}
+		using var clip = clipBuilder.AddFloatChannelTrack( "curve", "frame", frames ).AddEvent( 0.5f, new ResourceTests.ProceduralTestEvent() ).Create();
+
+		var reversed = kind == "reversed";
+		var builder = Sandbox.Animation.Graph.Builder.WithSkeleton( skeleton );
+		var settings = new Sandbox.Animation.GraphBuilder.ClipSettings { Looping = true, PlayInReverse = reversed ? builder.Constant( true ) : null };
+		var node = builder.Clip( clip, settings );
+		if ( kind == "blend" ) node = builder.Blend( node, builder.Clip( clip, settings ), 0.5f );
+		using var graph = builder.Create( node );
+
+		var world = new SceneWorld();
+		try
+		{
+			var rig = Model.Builder.AddBone( "root", Vector3.Zero, Rotation.Identity ).Create();
+			var model = new SceneModel( world, rig, Transform.Zero ) { UseAnimGraph = true };
+			model.Animation.Graph = graph;
+
+			void Step( float seconds, float time, float motion, int events )
+			{
+				model.Update( seconds );
+
+				Assert.IsTrue( model.Animation.Debug.TryGetNode( node.Index, out var info ) );
+				Assert.IsTrue( info.IsValid, "the clip plays" );
+				Assert.AreEqual( time, info.NormalizedTime, 0.001f, "clip time" );
+
+				// The graph's output channel against the clip's own sample
+				Assert.IsTrue( model.Animation.Debug.TryGetFloatChannel( "curve", "frame", out var sampled ), "the graph outputs the channel" );
+				Assert.IsTrue( clip.TryGetFloatChannel( reversed ? 1 - time : time, "curve", "frame", out var expected ) );
+				Assert.AreEqual( expected, sampled, 0.02f, $"channel at clip time {time}" );
+
+				Assert.AreEqual( reversed ? -motion : motion, model.RootMotion.Position.x, 0.1f, $"root motion at clip time {time}" );
+				Assert.AreEqual( events, model.animNative.PendingAnimationEvents(), $"events at clip time {time}" );
+			}
+
+			// The clip lasts a third of a second, so 0.04 seconds is 12% of it
+			Step( 0.1f, 0.3f, 30, 0 );
+
+			model.PlaybackRate = -1.0f;
+			Step( 0.04f, 0.18f, -12, 0 );
+			Step( 0.04f, 0.06f, -12, 0 );
+			Step( 0.04f, 0.94f, -12, 0 );
+			Step( 0.04f, 0.82f, -12, 0 );
+			Step( 0.04f, 0.70f, -12, 0 );
+			Step( 0.04f, 0.58f, -12, 0 );
+			Step( 0.04f, 0.46f, -12, 1 );
+			Assert.AreEqual( -1.0f, model.PlaybackRate, "keeps the playback rate" );
+
+			model.PlaybackRate = 1.0f;
+			Step( 0.04f, 0.58f, 12, 1 );
+
+			model.Delete();
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	/// <summary>
 	/// A scene model managed code makes has no native object: the instance animates through updates and a model change, and
 	/// the bounds are the pose's, kept in managed code.
 	/// </summary>
