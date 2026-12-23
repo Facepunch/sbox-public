@@ -1,3 +1,6 @@
+using Sandbox.Engine;
+using Sandbox.Network;
+
 namespace NetSim;
 
 /// <summary>
@@ -8,6 +11,43 @@ public class KeyedTransformTests
 {
 	[TestInitialize]
 	public void Init() => ThreadSafe.MarkMainThread();
+
+	[TestMethod]
+	public void InvalidBodyPoseDoesNotReplacePreviousValue()
+	{
+		var transforms = new NetworkTransforms();
+		var pose = new Transform( Vector3.Up );
+		transforms.Set( 0, pose );
+		transforms.Set( 0, pose.WithScale( float.NaN ) );
+		transforms.Set( 1, pose.WithPosition( new Vector3( float.PositiveInfinity ) ) );
+		Assert.AreEqual( 1, transforms.Entries.Count );
+		Assert.AreEqual( pose, transforms.Get( 0 ) );
+	}
+
+	[TestMethod]
+	public void ValidDeltaRecoversKeyRejectedDuringFullRefresh()
+	{
+		using var sim = new NetSimulation( new NetSimSettings() );
+		sim.As( sim.Host, () =>
+		{
+			var initial = new NetworkTable<Transform>();
+			initial.Set( 3, Transform.Zero.WithScale( float.NaN ) );
+
+			var transforms = new NetworkTransforms();
+			((INetworkProperty)transforms).Init( 1, null );
+			var data = ByteStream.Create( 128 );
+			((INetworkSerializer)initial).WriteAll( ref data );
+			data.Position = 0;
+			((INetworkSerializer)transforms).Read( ref data );
+			data.Dispose();
+			Assert.AreEqual( 0, transforms.Entries.Count );
+
+			var delta = new DeltaSnapshot();
+			delta.AddSerialized( "1.3.scale".FastHash(), GlobalContext.Current.TypeLibrary.ToBytes( new Vector3( 2 ) ) );
+			((INetworkDeltaSnapshot)transforms).ReadSnapshot( 1, delta );
+			Assert.AreEqual( Transform.Zero.WithScale( 2 ), transforms.Get( 3 ) );
+		} );
+	}
 
 	[TestMethod]
 	[DataRow( 0.0f )]
@@ -47,7 +87,9 @@ public class KeyedTransformTests
 
 		sim.RunSeconds( 3 );
 
-		var seen = sim.As( client, () => Find( client ).Transforms.Entries.TryGetValue( 1, out var t ) ? t.Position : (Vector3?)null );
-		Assert.AreEqual( position, seen, $"moved for {movingSeconds}s" );
+		var seen = sim.As( client, () => Find( client ).Transforms.Get( 1 ) );
+		Assert.AreEqual( position, seen.Position, $"moved for {movingSeconds}s" );
+		Assert.AreEqual( Rotation.Identity, seen.Rotation );
+		Assert.AreEqual( Vector3.One, seen.Scale );
 	}
 }
