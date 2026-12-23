@@ -67,15 +67,10 @@ class ModelDropTarget : IMapViewDropTarget
 		// If we already have the package installed, no need to query any remote shit
 		// Set the model immediately and exit
 		//
-		var installedPackage = AssetSystem.CloudDirectory.FindPackage( package.FullIdent );
-		if ( installedPackage != null )
+		if ( AssetSystem.GetCloudDragPath( package.FullIdent ) is { } modelName )
 		{
-			var modelName = installedPackage.PrimaryAsset;
-			if ( FileSystem.Cloud.FileExists( modelName ) )
-			{
-				entity.SetKeyValue( "model", modelName );
-				return entity;
-			}
+			entity.SetKeyValue( "model", modelName );
+			return entity;
 		}
 
 		//

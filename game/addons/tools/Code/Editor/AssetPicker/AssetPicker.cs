@@ -136,50 +136,43 @@ public abstract class AssetPicker : Dialog
 		Window.Close();
 	}
 
+	protected async Task<Asset> ResolvePackageAsset( Package package )
+	{
+		var installed = AssetSystem.GetInstalledRevision( package.FullIdent );
+		try
+		{
+			var asset = await AssetSystem.InstallAsync( package );
+			if ( asset is null && IsValid )
+				Log.Warning( $"Couldn't select {package.FullIdent} because its primary asset is unavailable." );
+
+			return asset;
+		}
+		catch ( AggregateException ex )
+		{
+			if ( !IsValid ) return null;
+			var path = AssetSystem.GetInstalledPrimaryPath( package.FullIdent, installed );
+			var asset = AssetSystem.FindByPath( path );
+			if ( asset is null )
+				Log.Error( ex, $"Failed to install package: {package.FullIdent}" );
+			else
+				Log.Warning( ex, $"Using local {path} because some files for {package.FullIdent} couldn't be restored." );
+
+			return asset;
+		}
+	}
+
 	protected virtual async void Submit( Package package )
 	{
-		package = await Package.FetchAsync( package.FullIdent, false );
-
+		package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
 		OnPackagePicked?.Invoke( package );
 
-		if ( AssetSystem.CanCloudInstall( package ) )
-		{
-			Asset a = null;
-			if ( !AssetSystem.IsCloudInstalled( package ) )
-			{
-				Hide();
-				try
-				{
-					a = await AssetSystem.InstallAsync( package.FullIdent );
-				}
-				catch ( AggregateException ex )
-				{
-					Log.Error( ex, $"Failed to install package: {package.FullIdent}" );
-					if ( IsValid ) Show();
-					return;
-				}
-				if ( a is null )
-				{
-					Log.Error( $"Failed to install package: {package.FullIdent}" );
-				}
-			}
-			else
-			{
-				string assetPath = package.GetMeta<string>( "PrimaryAsset" );
-				a = AssetSystem.FindByPath( assetPath );
+		Hide();
+		if ( !AssetSystem.CanCloudInstall( package ) ) return;
 
-				if ( a is null )
-				{
-					Log.Error( $"Failed to find installed package: {package.FullIdent}" );
-				}
-			}
-
-			Submit( a );
-		}
-		else
-		{
-			Hide();
-		}
+		var asset = await ResolvePackageAsset( package );
+		if ( !IsValid ) return;
+		if ( asset is null ) Show();
+		else Submit( asset );
 	}
 
 
