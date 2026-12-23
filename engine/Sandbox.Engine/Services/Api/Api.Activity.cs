@@ -41,7 +41,7 @@ internal static partial class Api
 		/// <summary>
 		/// Keep main-thread snapshots in order, including a close followed by a fast reload.
 		/// </summary>
-		internal static void QueueUpdate( string game, string gameVersion, string map, string[] addons, object net = null )
+		internal static void QueueUpdate( string game, string gameVersion, string map, string[] addons, Dictionary<string, object> net = null )
 		{
 			var (load, origin) = PeekCompletedLoad( game );
 			var gameWorkshopId = Application.GamePackage?.WorkshopId ?? 0;
@@ -59,7 +59,7 @@ internal static partial class Api
 		/// Heartbeat for the current game. <paramref name="net"/> is the network state sampled on the
 		/// main thread: mode, players, max.
 		/// </summary>
-		static async Task UpdateActivity( string game, string gameVersion, string map, string[] addons, object net, Dictionary<string, object> load, Origin origin, ulong gameWorkshopId, ulong mapWorkshopId, ulong[] addonWorkshopIds, long[] mounts )
+		static async Task UpdateActivity( string game, string gameVersion, string map, string[] addons, Dictionary<string, object> net, Dictionary<string, object> load, Origin origin, ulong gameWorkshopId, ulong mapWorkshopId, ulong[] addonWorkshopIds, long[] mounts )
 		{
 			try
 			{
@@ -127,6 +127,9 @@ internal static partial class Api
 				data.Add( "config", GetConfig() );
 				data.Add( "hardware", Engine.SystemInfo.AsObject() );
 				data.Add( "i", ActivityCount++ );
+
+				// Logging in can turn it off after this was sampled
+				if ( !AccountInformation.UseAnalytics ) net?.Remove( "server" );
 				data.Add( "net", net );
 
 				if ( sessionLoad is not null ) data.Add( "load", sessionLoad );

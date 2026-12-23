@@ -49,7 +49,7 @@ internal static partial class SteamNetwork
 		public override string Address => ConnectedSteamId.ToString();
 		public override bool IsHost => true;
 
-		private ulong ConnectedSteamId { get; set; }
+		internal ulong ConnectedSteamId { get; private set; }
 
 		internal override ulong AuthTicketTarget => ConnectedSteamId;
 
