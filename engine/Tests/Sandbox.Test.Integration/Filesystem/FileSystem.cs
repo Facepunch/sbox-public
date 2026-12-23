@@ -35,6 +35,31 @@ public partial class FileSystemTest
 		Sandbox.EngineFileSystem.Root.WriteAllText( "Addons/Blue/common.txt", "Blue" );
 	}
 
+	/// <summary>A redirected file's folders exist while any file is under them, whatever their case, and no prefix of a name does.</summary>
+	[TestMethod]
+	public void RedirectedFoldersExistWhileTheyHoldFiles()
+	{
+		using var redirects = Sandbox.Internal.RedirectFileSystem.Create( "" );
+		var target = Sandbox.EngineFileSystem.Root.GetFullPath( "root_text_file.txt" );
+		bool Exists( string path ) => ((Zio.IFileSystem)redirects).DirectoryExists( path );
+
+		Assert.IsFalse( Exists( "/" ) );
+		redirects.AddAbsFile( "redirect_test/a/one.shader_c", target );
+		redirects.AddAbsFile( "redirect_test/a/one.shader_c", target );
+		redirects.Repoint( "redirect_test/a/one.shader_c", target );
+		redirects.AddAbsFile( "redirect_test/b/two.txt", target );
+
+		foreach ( var folder in new[] { "/", "/redirect_test", "/redirect_test/a", "/Redirect_Test/B" } ) Assert.IsTrue( Exists( folder ), folder );
+		foreach ( var none in new[] { "/redirect_test/a/one.shader_c", "/redirect_test/a/one.shader", "/redirect", "/redirect_test/c" } ) Assert.IsFalse( Exists( none ), none );
+
+		redirects.RemoveRedirect( "redirect_test/a/one.shader_c" );
+		redirects.RemoveRedirect( "redirect_test/a/one.shader_c" );
+		Assert.IsFalse( Exists( "/redirect_test/a" ), "added twice, it's still one file" );
+		Assert.IsTrue( Exists( "/redirect_test" ) );
+		redirects.RemoveRedirect( "redirect_test/b/two.txt" );
+		Assert.IsFalse( Exists( "/" ) );
+	}
+
 	[TestCleanup]
 	public void TestCleanup()
 	{
