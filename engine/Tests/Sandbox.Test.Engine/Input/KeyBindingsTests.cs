@@ -139,3 +139,60 @@ public class KeyBindingsTests
 		Assert.IsNull( KeyBindings.GetBinding( ButtonCode.BUTTON_CODE_INVALID ) );
 	}
 }
+
+[TestClass, DoNotParallelize]
+public class MouseLookTests
+{
+	/// <summary>
+	/// The same mouse movement turns the view by the same amount whatever size the game window is.
+	/// https://github.com/Facepunch/sbox-public/issues/1647
+	/// </summary>
+	[TestMethod]
+	public void MouseLookIgnoresWindowSize()
+	{
+		var screenSize = Screen.Size;
+		var sensitivity = Preferences.Sensitivity;
+		var invertPitch = Preferences.InvertMousePitch;
+		var invertYaw = Preferences.InvertMouseYaw;
+		var suppressed = Sandbox.Input.Suppressed;
+		var swipe = new Vector2( 96, -48 );
+		var frame = Sandbox.Input.Context.Create( "Test.Look" );
+		using var context = frame.Push();
+		try
+		{
+			Preferences.Sensitivity = 8;
+			Preferences.InvertMousePitch = Preferences.InvertMouseYaw = false;
+			Sandbox.Input.Suppressed = false;
+
+			foreach ( var size in new Vector2[] { new( 1920, 1080 ), new( 640, 360 ), new( 3840, 2160 ), new( 500, 1400 ) } )
+			{
+				Screen.Size = size;
+				Sandbox.Input.AddMouseMovement( swipe );
+				frame.Flip();
+
+				// Other contexts accumulate the movement too, so take it back out of them
+				Sandbox.Input.AddMouseMovement( -swipe );
+
+				Angles look;
+				using ( Sandbox.Input.PlayerScope( Sandbox.Input.PlayerIndex.KeyboardAndMouse ) )
+				{
+					look = Sandbox.Input.AnalogLook;
+				}
+
+				// Leave nothing accumulated for the next size
+				frame.Flip();
+
+				Assert.AreEqual( -4f, look.pitch, 0.001f, $"Pitch at {size}" );
+				Assert.AreEqual( -8f, look.yaw, 0.001f, $"Yaw at {size}" );
+			}
+		}
+		finally
+		{
+			Screen.Size = screenSize;
+			Preferences.Sensitivity = sensitivity;
+			Preferences.InvertMousePitch = invertPitch;
+			Preferences.InvertMouseYaw = invertYaw;
+			Sandbox.Input.Suppressed = suppressed;
+		}
+	}
+}
