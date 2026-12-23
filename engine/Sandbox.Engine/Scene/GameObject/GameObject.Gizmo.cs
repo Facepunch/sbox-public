@@ -124,11 +124,34 @@ public partial class GameObject
 			Gizmo.Transform = Gizmo.Transform.WithScale( 1.0f );
 
 			float size = worldSpace ? 8 : 32;
+			var hitbox = new Vector2( size );
+
+			// Hovering is known from the start of the frame, before this frame's hitbox is added
+			if ( Gizmo.IsHovered && Gizmo.Settings.Selection ) size = worldSpace ? 10 : 40;
+
+			TextRendering.Scope text = default;
+			TextRendering.TextBlock block = null;
+
+			if ( _handle.Texture is null && _handle.Icon is not null )
+			{
+				text = new TextRendering.Scope( _handle.Icon, _handle.EffectiveColor, 64, "Material Symbols Outlined", 400 );
+				text.Shadow = new TextRendering.Shadow { Enabled = true, Color = Color.Black, Offset = 2, Size = 8 };
+
+				// The shadow's offset leaves more room on one side of the text than the other. Its invisible mirror image evens
+				// that out, so the text is in the middle of the sprite, where the hitbox is.
+				text.ShadowUnder = text.Shadow with { Color = Color.Transparent, Offset = -text.Shadow.Offset };
+				block = TextRendering.GetOrCreateTextBlock( text, TextFlag.Center );
+
+				// Text can be bigger than the handle, and grows when it's hovered: all of what's drawn has to be clickable.
+				// The block comes back laid out even when it's new, so its size is right from the first frame.
+				if ( block is not null )
+					hitbox = Vector2.Max( hitbox, block.TextSize * (size / text.FontSize) );
+			}
 
 			if ( !selected )
 			{
 				Gizmo.Hitbox.DepthBias = 0.1f;
-				Gizmo.Hitbox.Sprite( 0, size * Gizmo.Settings.GizmoScale, worldSpace );
+				Gizmo.Hitbox.Sprite( 0, hitbox * Gizmo.Settings.GizmoScale, worldSpace );
 
 				clicked = clicked || Gizmo.WasClicked;
 			}
@@ -137,8 +160,6 @@ public partial class GameObject
 
 			if ( Gizmo.IsHovered ) opacity = 1;
 			if ( isSelected ) opacity = 1;
-
-			if ( Gizmo.IsHovered && Gizmo.Settings.Selection ) size = worldSpace ? 10 : 40;
 
 			Gizmo.Draw.IgnoreDepth = !Gizmo.Settings.GizmoDepthTest;
 
@@ -151,19 +172,20 @@ public partial class GameObject
 				Gizmo.Draw.Color = isSelected ? Color.Yellow : _handle.EffectiveColor;
 				Gizmo.Draw.Sprite( Vector3.Zero, size * Gizmo.Settings.GizmoScale, _handle.Texture, worldSpace );
 			}
-			else if ( _handle.Icon is not null )
+			else if ( block is not null )
 			{
 				//
 				// Icon mode
 				//
 
-				var text = new TextRendering.Scope( _handle.Icon, _handle.EffectiveColor, 64, "Material Symbols Outlined", 400 );
-				text.Shadow = new TextRendering.Shadow { Enabled = true, Color = Color.Black, Offset = 2, Size = 8 };
 				var tex = TextRendering.GetOrCreateTexture( text, flag: TextFlag.Center );
 				if ( tex is not null )
 				{
 					Gizmo.Draw.Color = Color.White.WithAlphaMultiplied( opacity );
-					Gizmo.Draw.Sprite( Vector3.Zero, size * Gizmo.Settings.GizmoScale, tex, worldSpace );
+
+					// The texture is the shaped text plus room for its shadow, so it's rarely square. Scale it by the font size:
+					// the icon keeps its shape and is as big as the handle, with the shadow's padding outside it.
+					Gizmo.Draw.Sprite( Vector3.Zero, block.Size * (size / text.FontSize) * Gizmo.Settings.GizmoScale, tex, worldSpace );
 				}
 			}
 		}
