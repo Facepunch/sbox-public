@@ -254,6 +254,102 @@ public sealed class TextureFile
 		return file;
 	}
 
+	/// <summary>
+	/// The finest mip with no side past <paramref name="maxSide"/> (0 or less for any), as far as the last.
+	/// </summary>
+	internal int TopWithin( int maxSide )
+	{
+		var top = 0;
+		while ( maxSide > 0 && top < Mips - 1 && Math.Max( Width, Height ) >> top > maxSide ) top++;
+		return top;
+	}
+
+	/// <summary>
+	/// As a texture of the mips read alone, <see cref="TopMip"/> its first and its size. Takes this one's mips over.
+	/// </summary>
+	internal TextureFile WithoutFinerMips()
+	{
+		if ( TopMip == 0 ) return this;
+		var reduced = new TextureFile
+		{
+			Width = Math.Max( Width >> TopMip, 1 ),
+			Height = Math.Max( Height >> TopMip, 1 ),
+			Depth = Dimension == TextureDimension.Texture3D ? Math.Max( Depth >> TopMip, 1 ) : Depth,
+			Slices = Slices,
+			Mips = Mips - TopMip,
+			SourceFormat = SourceFormat,
+			Format = Format,
+			Dimension = Dimension,
+			MipData = MipData[TopMip..],
+			TailTop = Math.Max( TailTop - TopMip, 0 ),
+			Source = Source,
+			Pooled = Pooled,
+			pooledMips = pooledMips?[TopMip..],
+			file = file,
+			mipOffsets = mipOffsets?[TopMip..],
+			filePositions = filePositions?[TopMip..],
+			fileStored = fileStored?[TopMip..],
+			compression = compression,
+			DecodedBytes = DecodedBytes,
+		};
+		file = default;
+		Pooled = false;
+		return reduced;
+	}
+
+	/// <summary>
+	/// A half float texture as BC6H, an eighth of the size, <see cref="Release"/>ing this one; this one when it's another
+	/// format, or has alpha, which BC6H doesn't (it reads as 1). Slow enough to want a worker.
+	/// </summary>
+	internal TextureFile CompressHdr()
+	{
+		if ( Format != Format.RGBA16Float || Dimension == TextureDimension.Texture3D || TopMip > 0 ) return this;
+		for ( int mip = Mips - 1; mip >= 0; mip-- )
+		{
+			if ( !Bc6hEncoder.HasNoAlpha( Mip( mip ) ) ) return this;
+		}
+
+		var compressed = new TextureFile
+		{
+			Width = Width,
+			Height = Height,
+			Depth = Depth,
+			Slices = Slices,
+			Mips = Mips,
+			SourceFormat = 19,
+			Format = Format.BC6HUfloat,
+			Dimension = Dimension,
+			MipData = new byte[Mips][],
+			TailTop = TailTop,
+			Source = Source,
+			Pooled = true,
+			pooledMips = new ContentBuffer[Mips],
+			mipOffsets = new int[Mips],
+			DecodedBytes = DecodedBytes,
+		};
+		try
+		{
+			for ( int mip = 0; mip < Mips; mip++ )
+			{
+				var piece = ContentBuffers.Rent( compressed.MipBytes( mip ) );
+				compressed.pooledMips[mip] = piece;
+				compressed.MipData[mip] = piece.Array;
+				compressed.mipOffsets[mip] = piece.Offset;
+				int from = MipBytes( mip ) / Slices, to = piece.Length / Slices;
+				for ( int slice = 0; slice < Slices; slice++ )
+					Bc6hEncoder.Encode( Mip( mip ).Slice( slice * from, from ), Math.Max( Width >> mip, 1 ), Math.Max( Height >> mip, 1 ), piece.Span.Slice( slice * to, to ) );
+			}
+		}
+		catch
+		{
+			compressed.Release();
+			throw;
+		}
+
+		Release();
+		return compressed;
+	}
+
 	internal static TextureFile ReadTail( ReadOnlySpan<byte> prefix ) => Read( prefix, Tail, false, default, int.MaxValue, hash: true );
 
 	/// <summary>Read a texture from its <c>.vtex_c</c> bytes.</summary>

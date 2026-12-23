@@ -1544,6 +1544,21 @@ internal sealed class TextureStreamer
 	}
 
 	/// <summary>
+	/// Read a texture that doesn't stream, whole: <paramref name="tail"/>, if it was read, says it's one and is released. A
+	/// cube map (a sky) is read from the first mip within <paramref name="maxSide"/>, and as BC6H when it was
+	/// compiled to half floats, as skies once were by default.
+	/// </summary>
+	internal static TextureFile ReadUnstreamed( ContentFiles content, string path, TextureFile tail, int maxSide, bool decode = true )
+	{
+		var cube = tail?.Dimension == TextureDimension.TextureCube;
+		var top = cube ? tail.TopWithin( maxSide ) : 0;
+		tail?.Release();
+		var file = top > 0 ? ReadMips( content, path, top )?.WithoutFinerMips() : null;
+		file ??= ReadWhole( content, path, decode );
+		return cube ? file?.CompressHdr() : file;
+	}
+
+	/// <summary>
 	/// Read every mip into pooled storage, or return null for a missing file. Disable decoding to let staging decompress
 	/// directly into the upload buffer.
 	/// </summary>
