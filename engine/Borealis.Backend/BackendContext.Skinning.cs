@@ -198,7 +198,7 @@ internal sealed partial class BackendContext
 	}
 
 	/// <summary>A draw's geometry: its vertex-cache form while one is recorded.</summary>
-	DrawGeometry GeometryFor( IBackendGeometry source, in RenderMesh.Draw draw ) => cacheDraw is { } cache ? cache.Geometry : source.For( draw.Mesh, draw.DrawCall );
+	DrawGeometry GeometryFor( IBackendGeometry source, in RenderMesh.Draw draw ) => cacheDraw is { } cache ? cache.Geometry : source.Bound( draw.Mesh, draw.DrawCall );
 
 	/// <summary>Streams 2 and 3 of a vertex-cache draw: vertex ids from its first vertex and from its place in the cache.</summary>
 	void BindVertexIds( CommandList list )
