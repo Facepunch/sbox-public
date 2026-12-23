@@ -25,31 +25,27 @@ public class ColorPalette : Widget
 		}
 	}
 
-	ListView listView;
+	readonly ListView listView;
 	List<Color> options;
 
 	public ColorPalette( Widget parent = null ) : base( parent )
 	{
 		Layout = Layout.Column();
 
-		listView = Layout.Add( new ListView( this ) );
+		listView = Layout.Add( new SwatchList( this ) );
 		listView.ItemSize = new Vector2( 18, 18 );
 		listView.ItemSpacing = 4;
 		listView.Margin = 0;
 		listView.ItemPaint = PaintColorEntry;
 		listView.ItemSelected = ItemSelected;
-		listView.ItemContextMenu = OpenContextMenu;
 	}
 
 	private void RefreshList()
 	{
-		if ( options == null )
-		{
-			listView.Clear();
-			return;
-		}
+		listView.Clear();
+		if ( options == null ) return;
 
-		listView.SetItems( options.Select( x => (object)x ) );
+		listView.AddItems( Enumerable.Range( 0, options.Count ).Cast<object>() );
 
 		if ( Parent is ColorPicker picker )
 		{
@@ -61,34 +57,46 @@ public class ColorPalette : Widget
 
 	private void ItemSelected( object obj )
 	{
-		if ( obj is ColorPicker picker )
+		if ( obj is int index )
+		{
+			Value = options[index];
+			SignalValuesChanged();
+		}
+		else if ( obj is ColorPicker picker && !options.Contains( picker.Value ) )
 		{
 			options.Add( picker.Value );
-
-			MakeSignal( "save_colorpalette" );
-			RefreshList();
-		}
-
-		if ( obj is Color color )
-		{
-			Value = color;
-			SignalValuesChanged();
+			Save();
 		}
 	}
 
-	private void OpenContextMenu( object obj )
+	private void Save()
 	{
-		if ( obj is not Color color ) return;
+		MakeSignal( "save_colorpalette" );
+		RefreshList();
+	}
 
-		var m = new ContextMenu();
-		m.AddOption( "Remove", "delete", () =>
+	sealed class SwatchList( ColorPalette palette ) : ListView( palette )
+	{
+		protected override string GetTooltip( object obj )
 		{
-			options.Remove( color );
+			if ( obj is ColorPicker picker )
+				return palette.Options.Contains( picker.Value ) ? "Color already saved" : "Save current color";
 
-			MakeSignal( "save_colorpalette" );
-			RefreshList();
-		} );
-		m.OpenAtCursor();
+			return "Click to use · Right-click to remove";
+		}
+
+		protected override void OnMouseRightClick( MouseEvent e )
+		{
+			if ( GetItemAt( e.LocalPosition )?.Object is not int index ) return;
+
+			var menu = new ContextMenu( this );
+			menu.AddOption( "Remove", "delete", () =>
+			{
+				palette.Options.RemoveAt( index );
+				palette.Save();
+			} );
+			menu.OpenAtCursor();
+		}
 	}
 
 	protected override void DoLayout()
@@ -110,22 +118,7 @@ public class ColorPalette : Widget
 
 	private void PaintColorEntry( VirtualWidget w )
 	{
-		Paint.ClearBrush();
-		Paint.ClearPen();
-		Paint.Antialiasing = true;
-
-		var swatchColor = Theme.Pink;
-
-		if ( w.Object is ColorPicker picker )
-		{
-			swatchColor = picker.Value;
-		}
-
-		if ( w.Object is Color c )
-		{
-			swatchColor = c;
-		}
-
+		var swatchColor = w.Object is ColorPicker picker ? picker.Value : options[(int)w.Object];
 		PaintSwatch( swatchColor, w.Rect, w.Hovered || w.Pressed );
 
 		if ( w.Object is ColorPicker )
@@ -133,7 +126,7 @@ public class ColorPalette : Widget
 			var penColor = swatchColor.Luminance > .5f ? Color.Black : Color.White;
 
 			Paint.SetPen( penColor );
-			Paint.DrawIcon( w.Rect, "add", 13, TextFlag.RightTop );
+			Paint.DrawIcon( w.Rect, options.Contains( swatchColor ) ? "check" : "add", 14, TextFlag.Center );
 		}
 	}
 
