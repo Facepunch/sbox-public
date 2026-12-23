@@ -814,6 +814,40 @@ public class RenderComponentTest
 	}
 
 	/// <summary>
+	/// A dedicated server doesn't build trails, but games can still find and set the component.
+	/// </summary>
+	[TestMethod]
+	public void TrailRendererIsNotBuiltOnADedicatedServer()
+	{
+		var dedicated = typeof( Application ).GetProperty( nameof( Application.IsDedicatedServer ) );
+		dedicated.SetValue( null, true );
+
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var go = scene.CreateObject();
+			go.Components.Create<TrailRenderer>();
+			go.WorldPosition = new Vector3( 100, 0, 0 );
+			scene.GameTick();
+
+			Assert.IsFalse( scene.SceneWorld.SceneObjects.OfType<SceneTrailObject>().Any() );
+
+			var trail = go.GetComponent<TrailRenderer>();
+			Assert.IsTrue( trail.IsValid() && trail.Active );
+			trail.Emitting = false;
+
+			go.Destroy();
+			scene.ProcessDeletes();
+		}
+		finally
+		{
+			dedicated.SetValue( null, false );
+		}
+	}
+
+	/// <summary>
 	/// Trail points age out: with a 0.6 second LifeTime and 0.1 second ticks all three
 	/// points are still alive right after being emitted, but a handful of stationary ticks
 	/// later every point has decayed to nothing - and no new points are added while
