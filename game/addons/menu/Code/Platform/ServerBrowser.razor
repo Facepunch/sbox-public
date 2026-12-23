@@ -1,5 +1,6 @@
 @using System;
 @using System.Linq;
+@using System.Threading;
 @using Sandbox;
 @using Sandbox.UI;
 @using Sandbox.Network;
@@ -121,7 +122,7 @@
                                 </div>
 
                                 <div class="sub-line">
-                                    <label class="playing">@(game.Servers == 0 ? (lobbies.Any( x => x.Game == game.Ident ) ? "No servers match" : "No servers right now") : $"{(game.Players == 1 ? "1 player" : $"{game.Players:N0} players")} on {(game.Servers == 1 ? "1 server" : $"{game.Servers:N0} servers")}")</label>
+                                    <label class="playing">@(game.Servers == 0 ? (SourceServers.Any( x => x.Game == game.Ident ) ? "No servers match" : "No servers right now") : $"{(game.Players == 1 ? "1 player" : $"{game.Players:N0} players")} on {(game.Servers == 1 ? "1 server" : $"{game.Servers:N0} servers")}")</label>
 
                                     @if ( FriendsIn( game.Ident ) is { Count: > 0 } friends )
                                     {
@@ -212,7 +213,10 @@
     const string FlatCookie = "platform.multiplayer.flat";
 
     List<LobbyInformation> lobbies = new();
+    List<LobbyInformation> internet = new();
+    int playerChecksRevision;
     (List<LobbyInformation> Servers, string Game) checkedPlayers;
+    CancellationTokenSource playerChecks;
     string loadedFor;
     string askedFor;
     bool refreshing;
@@ -262,6 +266,8 @@
         ("Dedicated only", dedicatedOnly, () => dedicatedOnly = !dedicatedOnly),
     ];
 
+    List<LobbyInformation> SourceServers => source == "internet" ? internet : lobbies;
+
     /// <summary>
     /// The servers that are showing - the table puts them in its order
     /// </summary>
@@ -302,7 +308,7 @@
                 return text.Contains( query, StringComparison.OrdinalIgnoreCase );
             }
 
-            return lobbies.Where( Matches ).ToList();
+            return SourceServers.Where( Matches ).ToList();
         }
     }
 
@@ -393,8 +399,23 @@
         Refresh();
     }
 
+    void StopPlayerChecks()
+    {
+        playerChecks?.Cancel();
+        playerChecks?.Dispose();
+        playerChecks = null;
+        checkedPlayers = default;
+    }
+
+    public override void OnDeleted()
+    {
+        StopPlayerChecks();
+        base.OnDeleted();
+    }
+
     async Task RefreshServers()
     {
+        StopPlayerChecks();
         var wanted = Wanted;
         var (game, map, lan) = (Game, Map, Lan);
 
@@ -426,6 +447,11 @@
 
                 // Steam's LAN query can't be told which map
                 lobbies = [.. players, .. servers.Where( x => !lan || map is null || x.Map == map )];
+                if ( !lan )
+                {
+                    internet = lobbies.Where( x => !MenuUtility.ExcludeServer( x ) ).ToList();
+                    playerChecksRevision = MenuUtility.PlayerChecksRevision;
+                }
                 loadedFor = wanted;
                 error = null;
             }
@@ -478,15 +504,27 @@
         if ( stale && !refreshing )
             _ = RefreshServers();
 
-        if ( source == "internet" && Loaded && !refreshing && checkedPlayers != (lobbies, scoped ?? Game) )
+        if ( playerChecks != null && (source != "internet" || checkedPlayers != (lobbies, scoped ?? Game)) )
+            StopPlayerChecks();
+
+        if ( source == "internet" && Loaded && !refreshing && playerChecks == null )
         {
             checkedPlayers = (lobbies, scoped ?? Game);
-            MenuUtility.CheckServerPlayers( lobbies, checkedPlayers.Game );
+            playerChecks = new();
+            MenuUtility.CheckServerPlayers( lobbies, checkedPlayers.Game, playerChecks.Token );
+        }
+
+        // Keep exclusions for this discovery snapshot even when the shared check cache expires.
+        // Friends and history always use the complete list.
+        if ( playerChecksRevision != MenuUtility.PlayerChecksRevision )
+        {
+            playerChecksRevision = MenuUtility.PlayerChecksRevision;
+            internet.RemoveAll( MenuUtility.ExcludeServer );
         }
     }
 
     protected override int BuildHash() => HashCode.Combine(
         HashCode.Combine( Game, Map, Title, Icon, Art, source, scoped, flat ),
         HashCode.Combine( search, hideEmpty, hideFull, hideLocked, hideOutdated, dedicatedOnly ),
-        HashCode.Combine( loadedFor, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision, PlatformMenu.Ident, MenuUtility.PlayerChecksRevision ) );
+        HashCode.Combine( loadedFor, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision, PlatformMenu.Ident, playerChecksRevision ) );
 }

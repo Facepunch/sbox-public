@@ -1,5 +1,6 @@
 ﻿using Sandbox.Engine;
 using System.Text.Json;
+using System.Threading;
 
 namespace Sandbox.Services;
 
@@ -135,7 +136,7 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	static ulong lastPlayerRequest;
 
 	// Only Steam's explicit failure callback counts against a server. Local failures are inconclusive.
-	internal static async Task<bool?> QueryPlayers( uint address, int queryPort )
+	internal static async Task<bool?> QueryPlayers( uint address, int queryPort, CancellationToken ct )
 	{
 		if ( !SteamApi.SteamClient.IsValid ) return null;
 
@@ -147,7 +148,7 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 			if ( !SteamNative.ServerList.RequestPlayers( address, queryPort, id ) )
 				return null;
 
-			return await request.Task.WaitAsync( TimeSpan.FromSeconds( 10 ) );
+			return await request.Task.WaitAsync( TimeSpan.FromSeconds( 10 ), ct );
 		}
 		catch ( TimeoutException )
 		{
