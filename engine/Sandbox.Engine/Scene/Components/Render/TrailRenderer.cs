@@ -7,7 +7,7 @@ namespace Sandbox;
 [Title( "Trail Renderer" )]
 [Category( "Rendering" )]
 [Icon( "show_chart" )]
-public sealed class TrailRenderer : Renderer, Component.ExecuteInEditor
+public sealed class TrailRenderer : Renderer, Component.ExecuteInEditor, Component.DontExecuteOnServer
 {
 	SceneTrailObject _so;
 
