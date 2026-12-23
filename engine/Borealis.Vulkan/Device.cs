@@ -346,6 +346,7 @@ public sealed unsafe partial class Device : IDisposable
 				AsyncCompute = computeFamily,
 				DrawIndirectCount = features.drawIndirectCount,
 				CountedDrawsUnrolled = features.drawIndirectCount && UnrollsCountedDraws( driver.driverID ),
+				TileBased = Adapter.VendorId == 0x106B, // Apple
 				TextureCompressionBC = features.bc,
 				MaxAnisotropy = features.anisotropy ? Limits.maxSamplerAnisotropy : 1,
 				Timestamps = Limits.timestampComputeAndGraphics != 0,
