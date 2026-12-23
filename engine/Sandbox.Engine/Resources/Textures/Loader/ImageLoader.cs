@@ -26,7 +26,10 @@ internal static class Image
 		return Extensions.Contains( extension );
 	}
 
-	public static Texture Load( System.IO.Stream stream, string debugName )
+	/// <param name="stream">The image file.</param>
+	/// <param name="debugName">Its name, for warnings.</param>
+	/// <param name="compress">Keep a still image to <see cref="MostPixels"/>, and an opaque one as BC7, a quarter of the video memory. For pictures nothing reads back or writes to.</param>
+	public static Texture Load( System.IO.Stream stream, string debugName, bool compress = false )
 	{
 		System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
 
@@ -60,8 +63,11 @@ internal static class Image
 				// Decode straight from the codec asking for straight (unpremultiplied) alpha, the same as
 				// Bitmap.Loading does. Going via SKImage.FromEncodedData / SKBitmap.FromImage silently
 				// gives premultiplied pixels, which nothing downstream expects.
+				var size = compress ? Limited( codec.Info.Size ) : codec.Info.Size;
 				var info = new SKImageInfo( codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul );
-				using var bitmap = SKBitmap.Decode( codec, info );
+				using var decoded = SKBitmap.Decode( codec, info.WithSize( DecodedSize( codec, size ) ) );
+				using var resized = decoded is not null && decoded.Info.Size != size ? decoded.Resize( size, new SKSamplingOptions( SKFilterMode.Linear, SKMipmapMode.Linear ) ) : null;
+				var bitmap = resized ?? decoded;
 
 				if ( bitmap is null )
 				{
@@ -69,8 +75,7 @@ internal static class Image
 					return default;
 				}
 
-				var texture = CreateTexture( bitmap );
-				return texture;
+				return compress && WorthCompressing( bitmap ) && (codec.Info.AlphaType == SKAlphaType.Opaque || IsOpaque( bitmap )) ? CreateCompressed( bitmap ) : CreateTexture( bitmap );
 			}
 		}
 		finally
@@ -133,7 +138,7 @@ internal static class Image
 			_ => throw new System.Exception( $"bitmap.ColorType is {bitmap.ColorType} - unsupported" ),
 		};
 
-		int numMips = (int)Math.Log2( Math.Min( bitmap.Width, bitmap.Height ) ) + 1;
+		int numMips = MipsOf( bitmap );
 
 		var texture = Texture.Create( bitmap.Width, bitmap.Height, format )
 			.WithData( bitmap.GetPixels(), bitmap.ByteCount )
@@ -143,7 +148,54 @@ internal static class Image
 		return texture;
 	}
 
-	public static Texture Load( BaseFileSystem filesystem, string filename, bool warnOnMissing = true )
+	/// <summary>The most a picture that's only drawn keeps: a full screen at 1080p.</summary>
+	const int MostPixels = 1920 * 1080;
+
+	static SKSizeI Limited( SKSizeI size )
+	{
+		var scale = Math.Sqrt( MostPixels / ((double)size.Width * size.Height) );
+		if ( scale >= 1 ) return size;
+
+		return new SKSizeI( Math.Max( 1, (int)Math.Round( size.Width * scale ) ), Math.Max( 1, (int)Math.Round( size.Height * scale ) ) );
+	}
+
+	// JPEG and WebP can decode straight to a smaller size, which is quicker than shrinking the whole picture
+	static SKSizeI DecodedSize( SKCodec codec, SKSizeI wanted )
+	{
+		var full = codec.Info.Size;
+		if ( wanted == full ) return full;
+
+		var scaled = codec.GetScaledDimensions( (float)wanted.Width / full.Width );
+		return scaled.Width >= wanted.Width && scaled.Height >= wanted.Height ? scaled : full;
+	}
+
+	// An icon saves next to nothing, and is mostly hard edges
+	static bool WorthCompressing( SKBitmap bitmap ) => Math.Min( bitmap.Width, bitmap.Height ) >= 64;
+
+	// Many pictures are saved with an alpha channel that holds nothing
+	static bool IsOpaque( SKBitmap bitmap )
+	{
+		foreach ( var pixel in System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>( bitmap.GetPixelSpan() ) )
+		{
+			if ( pixel < 0xFF000000 ) return false;
+		}
+
+		return true;
+	}
+
+	static Texture CreateCompressed( SKBitmap bitmap )
+	{
+		var mips = MipsOf( bitmap );
+		var blocks = Borealis.Source2.Compression.Bc7Encoder.EncodeChain( bitmap.GetPixelSpan(), bitmap.Width, bitmap.Height, mips );
+		return Texture.Create( bitmap.Width, bitmap.Height, ImageFormat.BC7 )
+			.WithData( blocks )
+			.WithMips( mips )
+			.Finish();
+	}
+
+	static int MipsOf( SKBitmap bitmap ) => (int)Math.Log2( Math.Min( bitmap.Width, bitmap.Height ) ) + 1;
+
+	public static Texture Load( BaseFileSystem filesystem, string filename, bool warnOnMissing = true, bool compress = false )
 	{
 		filename = filename.Normalize();
 
@@ -173,7 +225,7 @@ internal static class Image
 			else
 			{
 				using var stream = filesystem.OpenRead( filename );
-				tex = Load( stream, filename );
+				tex = Load( stream, filename, compress );
 			}
 
 			return tex;
