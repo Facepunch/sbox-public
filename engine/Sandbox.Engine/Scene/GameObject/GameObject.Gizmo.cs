@@ -350,6 +350,7 @@ public partial class GameObject
 		get
 		{
 			if ( IsNetworkRoot || IsOutermostPrefabInstanceRoot ) return true;
+			if ( Scene.InstanceState.Instances.ContainsKey( Id ) && Scene.GetInstanceRoot( Parent ) is null ) return true;
 			for ( var i = 0; i < Components.Count; ++i )
 			{
 				var type = GlobalContext.Current.TypeLibrary.GetType( Components[i]?.GetType() );

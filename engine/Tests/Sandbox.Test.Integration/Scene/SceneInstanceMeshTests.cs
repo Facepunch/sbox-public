@@ -64,6 +64,55 @@ public class SceneInstanceMeshTests
 		return _session.CreateInstance();
 	}
 
+	[TestMethod]
+	public void OnlyTheOutermostInstanceCapturesViewportSelection()
+	{
+		var inner = CreateMeshInstance();
+		Assert.IsTrue( inner.IsSelectionBase );
+		Assert.IsFalse( Mesh( inner ).GameObject.IsSelectionBase );
+
+		_session.Selection.Set( inner );
+		_session.Selection.Add( new GameObject( _scene, true, "Holder" ) );
+		var outer = _session.CreateInstance();
+		Assert.IsTrue( outer.IsSelectionBase );
+		Assert.IsFalse( inner.IsSelectionBase );
+	}
+
+	[TestMethod]
+	public void ConvertingSelectionToPrefabTransfersInstanceLinks()
+	{
+		const string path = "__mesh_instances.prefab";
+		var source = CreateMeshInstance();
+		var copy = source.Clone();
+		var outside = source.Clone();
+		var prefab = PrefabScene.CreateForEditing();
+
+		try
+		{
+			var converted = _session.ConvertToPrefab( [new GameObject( _scene, true, "Regular" ), source, copy], path, true );
+			Assert.IsNotNull( converted );
+			Assert.IsFalse( _session.IsInstance( source ) );
+			Assert.IsTrue( _session.IsInstance( outside ) );
+
+			Assert.IsTrue( prefab.Load( ResourceLibrary.Get<PrefabFile>( path ) ) );
+			var links = prefab.InstanceState.Instances;
+			Assert.AreEqual( 2, links.Count );
+			var a = prefab.Children[1];
+			var b = prefab.Children[2];
+			Assert.AreEqual( links[a.Id].Source, links[b.Id].Source );
+			Assert.IsTrue( links[a.Id].Objects.ContainsValue( Mesh( a ).Id ) );
+			Assert.IsTrue( links[b.Id].Objects.ContainsValue( Mesh( b ).Id ) );
+			Assert.IsTrue( _session.UndoSystem.Undo() );
+			Assert.IsTrue( _scene.InstanceState.Instances.ContainsKey( source.Id ) );
+		}
+		finally
+		{
+			prefab.Destroy();
+			if ( ResourceLibrary.Get<PrefabFile>( path ) is { } file )
+				Game.Resources.Unregister( file );
+		}
+	}
+
 	private static MeshComponent Mesh( GameObject root ) =>
 		root.GetAllObjects( false ).SelectMany( x => x.Components.GetAll<MeshComponent>( FindMode.EverythingInSelf ) ).Single();
 

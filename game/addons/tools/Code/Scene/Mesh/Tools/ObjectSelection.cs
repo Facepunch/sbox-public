@@ -423,7 +423,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		Pivot.Update();
 		UpdateMoveMode();
 		UpdateHovered();
-		UpdateSelectionMode();
+		if ( IsAllowedToSelect ) DeselectOnEmptyClick();
 
 		DrawBounds();
 	}
@@ -542,20 +542,6 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			mesh.HalfEdgeHandles.Count() / 2,
 			mesh.FaceHandles.Count()
 		);
-	}
-
-	void UpdateSelectionMode()
-	{
-		if ( !Gizmo.HasMouseFocus ) return;
-		if ( !IsAllowedToSelect ) return;
-
-		if ( Gizmo.WasLeftMouseReleased && !Gizmo.Pressed.Any && !IsBoxSelecting )
-		{
-			using ( Scene.Editor?.UndoScope( "Deselect all" ).Push() )
-			{
-				EditorScene.Selection.Clear();
-			}
-		}
 	}
 
 	void UpdateHovered()

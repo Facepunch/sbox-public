@@ -1,5 +1,4 @@
 using Editor;
-using NativeEngine;
 using Sandbox.Rendering;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -114,15 +113,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			var data = await texture.SaveToVtexAsync( format ?? texture.ImageFormat );
 			ct.ThrowIfCancellationRequested();
 
-			var path = Resource.FixPath( write( $"/lightmaps/{name}.vtex_c", data ) );
-			g_pResourceSystem.ReloadResource( path );
-
-			var saved = Texture.Load( path );
-			if ( !saved.IsValid() || saved.IsError )
-				throw new InvalidOperationException( $"Could not load the saved lightmap '{path}'." );
-
-			saved.RefreshNativeDescription();
-			return saved;
+			return EngineTextureLoader.ReloadBakedTexture( write( $"/lightmaps/{name}.vtex_c", data ) );
 		}
 
 		var live = lightmap.Textures;

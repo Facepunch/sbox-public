@@ -13,6 +13,9 @@ public record struct BevelParameters
 	[Title( "Shape" ), Range( 0.0f, 1.0f ), WideMode]
 	public float Shape { get; set; } = 1.0f;
 
+	[WideMode]
+	public PolygonMesh.BevelWidthType WidthType { get; set; }
+
 	[Title( "Width" ), Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
 	public float Width
 	{
@@ -153,6 +156,7 @@ public partial class BevelTool : EditorTool
 					parameters.SegmentCount,
 					parameters.Width,
 					parameters.Shape,
+					parameters.WidthType,
 					newOuterEdges,
 					newInnerEdges,
 					newFaces,
