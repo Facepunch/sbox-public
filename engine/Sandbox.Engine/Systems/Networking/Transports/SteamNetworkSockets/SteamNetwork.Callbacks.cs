@@ -20,7 +20,7 @@ internal static partial class SteamNetwork
 	internal static bool ShouldAcceptConnection( HSteamListenSocket socketHandle, HSteamNetConnection connection )
 	{
 		// Don't accept any connections to any socket if we have no networking system active.
-		return Networking.System is not null;
+		return Networking.System is not null && ConnectLimit.Take( SteamNative.NetworkingSockets.GetRemoteAddress( connection ) );
 	}
 
 	internal static void OnSessionAccepted( ulong steamId )

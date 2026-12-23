@@ -223,6 +223,7 @@ native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
 	static void BeginAsyncRequestFakeIP();
 	static void CloseListenSocket( HSteamListenSocket socket );
 	static string GetListenSocketAddress( HSteamListenSocket socket );
+	static string GetRemoteAddress( HSteamNetConnection connection );
 	static string GetIdentity();
 	static HSteamNetPollGroup CreatePollGroup();
 	static void DestroyPollGroup( HSteamNetPollGroup group );
