@@ -433,6 +433,31 @@ public class ByteStreamTest
 		}
 	}
 
+	/// <summary>
+	/// A few KB of gzip can unpack to GBs, so what isn't ours is only unpacked up to a size.
+	/// </summary>
+	[TestMethod]
+	public void DecompressStopsAtTheMaximum()
+	{
+		using var payload = new ByteStream( new byte[4 * 1024 * 1024] );
+		using var compressed = payload.Compress();
+		var bytes = compressed.ToArray();
+
+		int Unpack( int maxSize )
+		{
+			using var reader = ByteStream.CreateReader( bytes );
+			using var unpacked = reader.Decompress( maxSize );
+			return unpacked.Length;
+		}
+
+		Assert.AreEqual( 4 * 1024 * 1024, Unpack( 4 * 1024 * 1024 ) );
+		Assert.ThrowsException<System.IO.InvalidDataException>( () => Unpack( 4 * 1024 * 1024 - 1 ) );
+
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		Assert.ThrowsException<System.IO.InvalidDataException>( () => Unpack( 1024 ) );
+		Assert.IsTrue( GC.GetAllocatedBytesForCurrentThread() - before < 1024 * 1024 );
+	}
+
 	[TestMethod]
 	public void WriteOffset()
 	{

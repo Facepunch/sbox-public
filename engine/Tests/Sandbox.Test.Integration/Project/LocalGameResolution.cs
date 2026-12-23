@@ -180,14 +180,16 @@ public class LocalGameResolutionTest
 	}
 
 	/// <summary>
-	/// Joining clients only compile the host's game, even when a local copy is installed.
+	/// Joining clients only compile the host's game, even when a local copy is installed. They leave when its code
+	/// unpacks to more than any game's would.
 	/// </summary>
 	[TestMethod]
-	[DataRow( 20, false, false )]
-	[DataRow( 10, false, false )]
-	[DataRow( 10, true, false )]
-	[DataRow( 10, false, true )]
-	public void JoiningClientRunsLocalHostsGameCode( int clientDamage, bool updateDuringJoin, bool corruptDownload )
+	[DataRow( 20, false, false, false )]
+	[DataRow( 10, false, false, false )]
+	[DataRow( 10, true, false, false )]
+	[DataRow( 10, false, true, false )]
+	[DataRow( 10, false, false, true )]
+	public void JoiningClientRunsLocalHostsGameCode( int clientDamage, bool updateDuringJoin, bool corruptDownload, bool tooMuchCode )
 	{
 		using var scope = GlobalContext.GameScope();
 		var root = Path.Combine( Environment.CurrentDirectory, "core", $"test_archive_{Guid.NewGuid():N}" );
@@ -207,7 +209,8 @@ public class LocalGameResolutionTest
 
 			var hostArchives = new CodeArchiveTable();
 			var name = host.Compiler.AssemblyName;
-			var archive = dll.CodeArchiveTable.Entries[name].Data;
+			var archive = tooMuchCode ? TooMuchCode() : dll.CodeArchiveTable.Entries[name].Data;
+			dll.CodeArchiveTable.Set( name, archive );
 			hostArchives.Set( name, archive );
 			var peer = new TestConnection();
 			dll.CodeArchiveTable.SendSnapshot( peer );
@@ -220,7 +223,7 @@ public class LocalGameResolutionTest
 
 			dll.CloseGame();
 			Project.Remove( host );
-			Networking.System = new NetworkSystem( "joining client", dll.TypeLibrary );
+			var session = Networking.System = new NetworkSystem( "joining client", dll.TypeLibrary );
 			var connection = new TestConnection( Guid.NewGuid(), isHost: true );
 			Networking.System.Connect( connection );
 
@@ -256,8 +259,9 @@ public class LocalGameResolutionTest
 			if ( corruptDownload ) response.Raw[^1] ^= 1;
 			Deliver( response, connection );
 
-			Assert.AreEqual( !corruptDownload, SyncContext.RunBlocking( loading.WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
-			if ( corruptDownload ) return;
+			Assert.AreEqual( !corruptDownload && !tooMuchCode, SyncContext.RunBlocking( loading.WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
+			if ( tooMuchCode ) StringAssert.Contains( session.FailureReason, "Failed to read the server's code" );
+			if ( corruptDownload || tooMuchCode ) return;
 
 			Assert.AreEqual( updateDuringJoin ? 35 : 20, ReadDamage() );
 			Assert.AreEqual( 1, dll.NetworkCompileGroup.BuildResult.Output.Count );
@@ -268,6 +272,17 @@ public class LocalGameResolutionTest
 				SendHotload();
 				Assert.AreEqual( 35, ReadDamage() );
 				Assert.AreEqual( 1, dll.NetworkCompileGroup.BuildResult.Output.Count );
+
+				hotload = TooMuchCode();
+				Assert.ThrowsException<InvalidDataException>( SendHotload );
+				StringAssert.Contains( session.FailureReason, "Failed to read the server's code" );
+			}
+
+			static byte[] TooMuchCode()
+			{
+				using var code = ByteStream.CreateReader( new byte[CodeArchive.MaxUnpackedSize + 1] );
+				using var compressed = code.Compress();
+				return compressed.ToArray();
 			}
 
 			void SendHotload()

@@ -800,13 +800,35 @@ public unsafe ref struct ByteStream
 		return CreateReader( compressedStream.ToArray() );
 	}
 
-	public ByteStream Decompress()
+	public ByteStream Decompress() => Decompress( int.MaxValue );
+
+	/// <summary>
+	/// Throws as soon as it unpacks to more than <paramref name="maxSize"/> bytes. For data that isn't ours: gzip can
+	/// make a thousand times its size of it, and doesn't say how much beforehand.
+	/// </summary>
+	internal ByteStream Decompress( int maxSize )
 	{
 		using var compressedStream = new MemoryStream( ToArray() );
 		using var decompressedStream = new MemoryStream();
 		using var gzipStream = new GZipStream( compressedStream, CompressionMode.Decompress );
 
-		gzipStream.CopyTo( decompressedStream );
+		var buffer = ArrayPool<byte>.Shared.Rent( 80 * 1024 );
+
+		try
+		{
+			int read;
+			while ( (read = gzipStream.Read( buffer )) > 0 )
+			{
+				if ( read > maxSize - decompressedStream.Length )
+					throw new InvalidDataException( $"Compressed data unpacks to more than {maxSize} bytes" );
+
+				decompressedStream.Write( buffer, 0, read );
+			}
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return( buffer );
+		}
 
 		return CreateReader( decompressedStream.ToArray() );
 	}

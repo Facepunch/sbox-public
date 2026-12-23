@@ -236,7 +236,7 @@ partial class Compiler
 					if ( ReadShippedDll( key ) is not { } bytes ) return null;
 					return new CompilerOutput( this, source ) { CacheKey = key, AssemblyData = bytes };
 				}
-				catch ( Exception e ) when ( e is System.IO.IOException or UnauthorizedAccessException or BadImageFormatException )
+				catch ( Exception e ) when ( e is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException or BadImageFormatException )
 				{
 					return null;
 				}

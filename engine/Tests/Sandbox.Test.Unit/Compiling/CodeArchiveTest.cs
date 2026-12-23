@@ -58,6 +58,22 @@ public partial class CodeArchiveTest
 	}
 
 	/// <summary>
+	/// Servers send archives, so how much one unpacks to is limited.
+	/// </summary>
+	[TestMethod]
+	public void ArchiveThatUnpacksToTooMuchIsRefused()
+	{
+		var archive = new CodeArchive { CompilerName = "test", Configuration = new Compiler.Configuration() };
+		archive.AdditionalFiles.Add( new( new string( ' ', 1024 * 1024 ), "Big.razor" ) );
+		var bytes = archive.Serialize();
+
+		var size = new CodeArchive( bytes ).UnpackedSize;
+		Assert.IsTrue( size > 1024 * 1024 );
+		Assert.AreEqual( size, new CodeArchive( bytes, size ).UnpackedSize );
+		Assert.ThrowsException<System.IO.InvalidDataException>( () => new CodeArchive( bytes, size - 1 ) );
+	}
+
+	/// <summary>
 	/// A Razor markup error fails the build with a Razor diagnostic on the .razor file,
 	/// instead of feeding broken generated code to the code generator.
 	/// </summary>

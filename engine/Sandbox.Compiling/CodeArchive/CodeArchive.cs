@@ -114,10 +114,27 @@ public class CodeArchive
 		Version = 1007;
 	}
 
-	public CodeArchive( byte[] data )
+	public CodeArchive( byte[] data ) : this( data, MaxUnpackedSize )
 	{
-		Deserialize( data );
 	}
+
+	/// <summary>
+	/// Throws if the archive unpacks to more than <paramref name="maxUnpackedSize"/> bytes.
+	/// </summary>
+	internal CodeArchive( byte[] data, int maxUnpackedSize )
+	{
+		Deserialize( data, maxUnpackedSize );
+	}
+
+	/// <summary>
+	/// The most an archive can unpack to. They come from servers too, and the code of a big game is a few MB.
+	/// </summary>
+	internal const int MaxUnpackedSize = 64 * 1024 * 1024;
+
+	/// <summary>
+	/// How many bytes this archive unpacked to, 0 if it wasn't read from any.
+	/// </summary>
+	internal int UnpackedSize { get; private set; }
 
 	/// <summary>
 	/// Serialize to a byte array
@@ -207,10 +224,11 @@ public class CodeArchive
 	/// <summary>
 	/// Deserialize from a byte array
 	/// </summary>
-	internal void Deserialize( byte[] data )
+	internal void Deserialize( byte[] data, int maxUnpackedSize = MaxUnpackedSize )
 	{
 		using var compressed = ByteStream.CreateReader( data );
-		using var bs = compressed.Decompress();
+		using var bs = compressed.Decompress( maxUnpackedSize );
+		UnpackedSize = bs.Length;
 
 		var ident = bs.Read<string>();
 		if ( ident != "GMCA" ) throw new Exception( "Invalid archive" );
