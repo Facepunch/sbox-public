@@ -38,8 +38,12 @@ public partial class RootPanel
 
 		lock ( PanelCommandList.SyncRoot )
 		{
-			if ( PanelCommandList.Enabled && _recording.CanReplay( this, key, PanelCommandList.FindResource<Painter.Context>()?.Batcher ) )
+			var batcher = PanelCommandList.FindResource<Painter.Context>()?.Batcher;
+			if ( PanelCommandList.Enabled && _recording.CanReplay( this, key, batcher ) )
+			{
+				batcher.ReleasePreviousTextures();
 				return;
+			}
 
 			// Changes made while recording (a callback restyling a panel) stamp the clock after this, so they record again
 			var recordedAt = Panel.PaintClock++;

@@ -384,6 +384,16 @@ internal partial class PainterBatcher
 		ClearClips();
 	}
 
+	/// <summary>
+	/// Let go of the textures of the recording before this one, once a frame keeps this one: a panel that stops changing
+	/// would hold what it drew before (a loading screen's art) for good. Not as soon as this one is made, when the render
+	/// thread can still be drawing the one before.
+	/// </summary>
+	internal void ReleasePreviousTextures() => _previousTextures.Clear();
+
+	/// <summary>Textures still held for the recording before this one, for tests.</summary>
+	internal int PreviousTextures => _previousTextures.Count;
+
 	internal void ClearClips()
 	{
 		DrawClips.Clear();
