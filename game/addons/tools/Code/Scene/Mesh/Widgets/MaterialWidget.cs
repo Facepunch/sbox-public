@@ -59,7 +59,11 @@ class MaterialWidget : Widget
 		if ( ShowFilename && asset is not null )
 		{
 			Paint.SetDefaultFont( 7 );
-			Theme.DrawFilename( LocalRect, asset.RelativePath, TextFlag.LeftBottom, Color.White );
+			var caption = LocalRect.Shrink( 1 );
+			caption.Top = caption.Bottom - Paint.MeasureText( "Ag" ).y - 6;
+			Paint.SetBrushAndPen( Color.Black.WithAlpha( 0.8f ), Color.Transparent );
+			Paint.DrawRect( caption );
+			Theme.DrawFilename( caption.Shrink( 3 ), asset.RelativePath, TextFlag.LeftBottom, Color.White );
 		}
 	}
 

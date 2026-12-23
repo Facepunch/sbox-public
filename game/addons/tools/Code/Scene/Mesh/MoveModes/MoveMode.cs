@@ -54,6 +54,57 @@ public abstract class MoveMode
 		}
 	}
 
+	protected static Vector3? FindVertexSnapTarget( SelectionTool tool, bool movingPivot = false )
+	{
+		var meshTool = tool.Manager?.CurrentTool as MeshTool;
+		if ( meshTool?.VertexSnappingEnabled != true || !Gizmo.IsLeftMouseDown )
+			return null;
+
+		var gizmoSize = 0.5f * Gizmo.Settings.GizmoScale * Application.DpiScale;
+		var moving = movingPivot ? null : tool;
+		var closestVertex = tool.MeshTrace.GetClosestVertex( 8, out _, moving );
+
+		if ( closestVertex.IsValid() )
+		{
+			DrawVertexIndicator( "VertexSnapTarget", closestVertex.PositionWorld, gizmoSize, Color.Green, drawSprite: true );
+			return closestVertex.PositionWorld;
+		}
+
+		var nearbyVertex = tool.MeshTrace.GetClosestVertex( 50, out _, moving );
+		if ( nearbyVertex.IsValid() && Vector3.DistanceBetween( nearbyVertex.PositionWorld, tool.Pivot.Position ) > 5f )
+			DrawVertexIndicator( "VertexNearby", nearbyVertex.PositionWorld, gizmoSize, Color.Red );
+
+		return null;
+	}
+
+	static void DrawVertexIndicator( string name, Vector3 position, float gizmoSize, Color color, bool drawSprite = false )
+	{
+		var cameraDistance = Gizmo.Camera.Position.Distance( position );
+		var scaledGizmo = Gizmo.Camera.Ortho
+			? SceneEditorExtensions.GetGizmoSize( position, gizmoSize * 8 )
+			: gizmoSize * (cameraDistance / 50.0f).Clamp( 0.1f, 4.0f );
+
+		using ( Gizmo.Scope( name ) )
+		{
+			Gizmo.Draw.IgnoreDepth = true;
+			Gizmo.Draw.Color = color;
+
+			if ( drawSprite )
+				Gizmo.Draw.Sprite( position, 8, null, false );
+
+			Gizmo.Transform = new Transform( position, Rotation.LookAt( Gizmo.LocalCameraTransform.Rotation.Backward ) );
+			Gizmo.Draw.LineThickness = 2;
+			Gizmo.Draw.LineCircle( 0, Vector3.Forward, scaledGizmo );
+		}
+	}
+
+	protected static Vector3 SnapPosition( SelectionTool tool, Vector3 start, Vector3 delta, Rotation basis, Vector3 axes, Vector3? target )
+	{
+		if ( target is not { } vertex ) return tool.SnapTranslation( start, delta, basis );
+		var local = basis.Inverse * (vertex - start);
+		return start + basis * (local * axes);
+	}
+
 	protected void UpdateGizmoFromCursor()
 	{
 		if ( Gizmo.IsLeftMouseDown )

@@ -20,8 +20,9 @@ partial class BevelTool
 
 			var sheet = new ControlSheet();
 			var serialized = _tool.GetSerialized();
-			var property = serialized.GetProperty( nameof( BevelTool.Parameters ) ).GetCustomizable();
-			property.AddAttribute( new DefaultValueAttribute( new BevelParameters() ) );
+			var property = serialized.GetProperty( tool._vertices ? nameof( Width ) : nameof( Parameters ) ).GetCustomizable();
+			if ( !tool._vertices )
+				property.AddAttribute( new DefaultValueAttribute( new BevelParameters() ) );
 			serialized.OnPropertyStartEdit += _ => _tool.BeginParameterEdit();
 			serialized.OnPropertyFinishEdit += OnParametersFinished;
 

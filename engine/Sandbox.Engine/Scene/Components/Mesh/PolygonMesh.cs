@@ -1535,6 +1535,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool MergeEdges( HalfEdgeHandle hEdgeA, HalfEdgeHandle hEdgeB, out HalfEdgeHandle hOutNewEdge )
 	{
+		return MergeEdges( hEdgeA, hEdgeB, 0.5f, out hOutNewEdge );
+	}
+
+	/// <summary>Weld two boundary edges, interpolating their endpoints from A (0) to B (1).</summary>
+	public bool MergeEdges( HalfEdgeHandle hEdgeA, HalfEdgeHandle hEdgeB, float fraction, out HalfEdgeHandle hOutNewEdge )
+	{
 		hOutNewEdge = HalfEdgeHandle.Invalid;
 
 		if ( !Topology.GetEdgeMergeVertexPairs( hEdgeA, hEdgeB, out var hVertexPairA1, out var hVertexPairA2, out var hVertexPairB1, out var hVertexPairB2 ) )
@@ -1561,7 +1567,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		if ( hSharedVertex != VertexHandle.Invalid )
 		{
-			if ( !MergeVertices( hMergeVertexA, hMergeVertexB, 0.5f, out var hNewVertex ) )
+			if ( !MergeVertices( hMergeVertexA, hMergeVertexB, fraction, out var hNewVertex ) )
 				return false;
 
 			hOutNewEdge = FindEdgeConnectingVertices( hNewVertex, hSharedVertex );
@@ -1572,8 +1578,8 @@ public sealed partial class PolygonMesh : IJsonConvert
 		}
 
 		// No vertices are shared between the edges, merge them.
-		var a = Vector3.Lerp( GetVertexPosition( hVertexPairA1 ), GetVertexPosition( hVertexPairA2 ), 0.5f );
-		var b = Vector3.Lerp( GetVertexPosition( hVertexPairB1 ), GetVertexPosition( hVertexPairB2 ), 0.5f );
+		var a = Vector3.Lerp( GetVertexPosition( hVertexPairA1 ), GetVertexPosition( hVertexPairA2 ), fraction );
+		var b = Vector3.Lerp( GetVertexPosition( hVertexPairB1 ), GetVertexPosition( hVertexPairB2 ), fraction );
 
 		using var edit = BeginSubdivisionEdit();
 		_subdivisionEdit?.Capture( hVertexPairA1 );

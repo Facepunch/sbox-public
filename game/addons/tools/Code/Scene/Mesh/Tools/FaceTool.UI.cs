@@ -202,6 +202,7 @@ partial class FaceTool
 				("Grow Selection", "Numpad +"),
 				("Shrink Selection", "Numpad -"),
 				("Hide Faces", EditorShortcuts.GetDisplayKeys( "mesh.hide-faces" )),
+				("Hide Unselected Faces", EditorShortcuts.GetDisplayKeys( "mesh.hide-unselected-faces" )),
 				("Unhide All Faces", EditorShortcuts.GetDisplayKeys( "mesh.unhide-faces" )),
 				("Apply Material", "Shift+T"),
 				("Wrap Material", "Alt+RMB"),
@@ -248,13 +249,32 @@ partial class FaceTool
 		{
 			using var scope = SceneEditorSession.Scope();
 
-			var faces = _faces.Where( x => x.IsValid() ).ToArray();
-			if ( faces.Length == 0 )
-				return;
+			HideWithUndo( _faces.Where( x => x.IsValid() ).ToArray(), "Hide Faces" );
+		}
+
+		[Shortcut( "mesh.hide-unselected-faces", "Shift+H", typeof( SceneViewWidget ) )]
+		private void HideUnselectedFaces()
+		{
+			using var scope = SceneEditorSession.Scope();
+			var selected = _faces.Where( x => x.IsValid() ).ToHashSet();
+			if ( selected.Count == 0 ) return;
+
+			var faces = _components.Where( x => x.IsValid() )
+				.SelectMany( x => x.Mesh.FaceHandles
+					.Where( h => !x.Mesh.IsFaceHidden( h ) )
+					.Select( h => new MeshFace( x, h ) ) )
+				.Where( face => !selected.Contains( face ) )
+				.ToArray();
+
+			HideWithUndo( faces, "Hide Unselected Faces" );
+		}
+
+		private static void HideWithUndo( MeshFace[] faces, string title )
+		{
+			if ( faces.Length == 0 ) return;
 
 			HideFaces( faces );
-
-			SceneEditorSession.Active.UndoSystem.Insert( "Hide Faces",
+			SceneEditorSession.Active.UndoSystem.Insert( title,
 				() => UnhideFaces( faces ),
 				() => HideFaces( faces ) );
 		}
@@ -1019,33 +1039,22 @@ partial class FaceTool
 				.ToArray();
 
 			var loopFaces = faces.ToHashSet();
-			var hasDirection = false;
-
-			foreach ( var group in faces.GroupBy( x => x.Component ) )
+			foreach ( var face in faces )
 			{
-				var component = group.Key;
-				var mesh = component.Mesh;
-				var selectedHandles = group
-					.Select( x => x.Handle )
-					.ToHashSet();
-
-				foreach ( var face in group )
+				var first = face.Handle.Edge;
+				var edge = first;
+				do
 				{
-					foreach ( var edge in mesh.GetFaceEdges( face.Handle ) )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
+					var adjacent = edge.OppositeEdge.Face;
+					if ( adjacent.IsValid && SceneEditorSession.Active.Selection.Contains( new MeshFace( face.Component, adjacent ) ) )
+						ExtendFaceLoop( face.Component, edge, loopFaces );
 
-						var neighbor = faceA == face.Handle ? faceB : faceA;
-						if ( !neighbor.IsValid || !selectedHandles.Contains( neighbor ) )
-							continue;
-
-						hasDirection = true;
-						ExtendFaceLoop( component, face.Handle, neighbor, loopFaces );
-					}
+					edge = edge.NextEdge;
 				}
+				while ( edge != first );
 			}
 
-			if ( !hasDirection )
+			if ( loopFaces.Count == faces.Length )
 				return;
 
 			using var scope = SceneEditorSession.Scope();
@@ -1056,48 +1065,6 @@ partial class FaceTool
 
 			foreach ( var face in loopFaces )
 				selection.Add( face );
-		}
-
-		private static void ExtendFaceLoop( MeshComponent component, FaceHandle current, FaceHandle previous, HashSet<MeshFace> loopFaces )
-		{
-			var mesh = component.Mesh;
-
-			while ( current.IsValid )
-			{
-				var edges = mesh.GetFaceEdges( current );
-				if ( edges.Length != 4 )
-					return;
-
-				var incomingEdgeIndex = -1;
-
-				for ( var i = 0; i < edges.Length; i++ )
-				{
-					mesh.GetFacesConnectedToEdge( edges[i], out var faceA, out var faceB );
-
-					if ( (faceA == current && faceB == previous) ||
-						(faceB == current && faceA == previous) )
-					{
-						incomingEdgeIndex = i;
-						break;
-					}
-				}
-
-				if ( incomingEdgeIndex < 0 )
-					return;
-
-				var oppositeEdge = edges[(incomingEdgeIndex + 2) % edges.Length];
-				mesh.GetFacesConnectedToEdge( oppositeEdge, out var oppositeFaceA, out var oppositeFaceB );
-
-				var next = oppositeFaceA == current ? oppositeFaceB : oppositeFaceA;
-				if ( !next.IsValid || mesh.IsFaceHidden( next ) )
-					return;
-
-				if ( !loopFaces.Add( new MeshFace( component, next ) ) )
-					return;
-
-				previous = current;
-				current = next;
-			}
 		}
 	}
 }

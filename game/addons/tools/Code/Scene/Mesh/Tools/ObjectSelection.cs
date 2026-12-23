@@ -404,6 +404,16 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		SaveCurrentSelection<GameObject>();
 	}
 
+	internal override bool MovesVertex( MeshVertex vertex )
+	{
+		foreach ( var obj in _objects )
+		{
+			if ( vertex.Component.GameObject.IsAncestor( obj ) ) return true;
+		}
+
+		return false;
+	}
+
 	protected override void OnAfterUndoRedo() => RebuildSelectionCache();
 
 	public override void OnUpdate()
@@ -415,8 +425,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		UpdateHovered();
 		UpdateSelectionMode();
 
-		if ( ShowSelectionBounds )
-			DrawBounds();
+		DrawBounds();
 	}
 
 	void UpdateMoveMode()
@@ -578,15 +587,6 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	protected override void OnBoxSelect( Frustum frustum, Rect screenRect, bool isFinal )
 	{
 		SelectObjectsInBox( frustum, isFinal );
-	}
-
-	private void DrawBounds()
-	{
-		using ( Gizmo.Scope( "Bounds" ) )
-		{
-			var box = CalculateSelectionBounds();
-			DimensionDisplay.DrawBounds( box );
-		}
 	}
 
 	public override bool HasBoxSelectionMode() => true;

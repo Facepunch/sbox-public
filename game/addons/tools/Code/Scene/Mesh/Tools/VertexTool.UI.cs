@@ -293,26 +293,7 @@ partial class VertexTool
 			if ( _vertices.Length <= 0 )
 				return;
 
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Bevel Vertices" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var bevelWidth = EditorScene.GizmoSettings.GridSpacing;
-
-				foreach ( var group in _vertexGroups )
-				{
-					if ( !group.Key.Mesh.BevelVertices( group.Select( x => x.Handle ).ToArray(), bevelWidth, out var newVertices ) )
-						continue;
-
-					var selection = SceneEditorSession.Active.Selection;
-					selection.Clear();
-
-					foreach ( var hVertex in newVertices )
-						selection.Add( new MeshVertex( group.Key, hVertex ) );
-				}
-			}
+			_tool.Tool.CurrentTool = new BevelTool( _vertexGroups ) { Manager = _tool.Manager };
 		}
 
 		[Shortcut( "mesh.merge", "M", typeof( SceneViewWidget ) )]

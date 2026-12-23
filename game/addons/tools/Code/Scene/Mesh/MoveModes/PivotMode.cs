@@ -75,14 +75,15 @@ public sealed class PivotMode : MoveMode
 			_moveDelta = default;
 		}
 
+		var snapTarget = FindVertexSnapTarget( tool, movingPivot: true );
 		using ( Gizmo.Scope( "Tool", new Transform( origin ) ) )
 		{
 			Gizmo.Hitbox.DepthBias = 0.01f;
 
-			if ( Gizmo.Control.UpdatePosition( "position", Vector3.Zero, out var delta, _basis ) )
+			if ( Gizmo.Control.UpdatePosition( "position", Vector3.Zero, out var delta, out var axes, _basis ) )
 			{
 				_moveDelta += delta;
-				Install( tool, tool.SnapTranslation( _unsnappedPivot, _moveDelta, _basis ) );
+				Install( tool, SnapPosition( tool, _unsnappedPivot, _moveDelta, _basis, axes, snapTarget ) );
 			}
 			Gizmo.Transform = new Transform( tool.Pivot.Position );
 			DrawPivotMarker( tool.Pivot.Position );

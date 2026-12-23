@@ -75,8 +75,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 
 		DrawFaceOverlays( hoverFace );
 
-		if ( ShowSelectionBounds )
-			DrawBounds();
+		DrawBounds();
 
 		RenderSubdivisionPreview();
 	}
@@ -116,6 +115,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		AddMenuOption( sel, "Invert Selection", "swap_vert", InvertCurrentSelection, "mesh.invert-selection", true );
 		sel.AddOption( "Select All", "select_all", () => InvokeShortcut( "mesh.select-all" ), "mesh.select-all" );
 		AddMenuOption( sel, "Hide Faces", "visibility_off", "mesh.hide-faces", true );
+		AddMenuOption( sel, "Hide Unselected Faces", "filter_center_focus", "mesh.hide-unselected-faces", true );
 
 		var util = menu.AddMenu( "Face Tools", "tune" );
 		AddMenuOption( util, "Invert Mesh", "meshtools/face_tool/flip_all_faces.png", "mesh.flip-all-faces", true );
@@ -370,6 +370,24 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		if ( !startFace.IsValid() )
 			return false;
 
+		// Two adjacent faces specify the direction of a loop. Keep path selection for distant faces.
+		var first = startFace.Handle.Edge;
+		var edge = first;
+		do
+		{
+			if ( edge.OppositeEdge.Face == targetFace.Handle )
+			{
+				var loop = new HashSet<MeshFace> { startFace, targetFace };
+				ExtendFaceLoop( startFace.Component, edge, loop );
+				ExtendFaceLoop( startFace.Component, edge.OppositeEdge, loop );
+				ApplyElementSelection( loop.Cast<IMeshElement>(), Gizmo.KeyboardModifiers, "Select Face Loop" );
+				return true;
+			}
+
+			edge = edge.NextEdge;
+		}
+		while ( edge != first );
+
 		var path = FindShortestFacePath( startFace, targetFace );
 		if ( path == null || path.Count == 0 )
 			return false;
@@ -377,6 +395,19 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		ApplyElementSelection( path.Cast<IMeshElement>(), Gizmo.KeyboardModifiers, "Select Face Path" );
 
 		return true;
+	}
+
+	static void ExtendFaceLoop( MeshComponent component, HalfEdgeHandle incoming, HashSet<MeshFace> loop )
+	{
+		while ( true )
+		{
+			var opposite = incoming.NextEdge.NextEdge;
+			if ( opposite == incoming || opposite.NextEdge.NextEdge != incoming ) return;
+
+			incoming = opposite.OppositeEdge;
+			if ( !incoming.Face.IsValid || component.Mesh.IsFaceHidden( incoming.Face ) ) return;
+			if ( !loop.Add( new MeshFace( component, incoming.Face ) ) ) return;
+		}
 	}
 
 	private List<MeshFace> FindShortestFacePath( MeshFace start, MeshFace end )
@@ -473,15 +504,6 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		}
 
 		return Rotation.Identity;
-	}
-
-	private void DrawBounds()
-	{
-		using ( Gizmo.Scope( "Face Size" ) )
-		{
-			var box = CalculateSelectionBounds();
-			DimensionDisplay.DrawBounds( box );
-		}
 	}
 
 	protected override IEnumerable<MeshFace> GetConnectedSelectionElements()

@@ -106,25 +106,11 @@ public static class SceneEditorMenus
 		// Store selection as array because we are modifying the enumerable before deletion
 		var objects = EditorScene.Selection.OfType<GameObject>().Where( x => x.IsDeletable() ).ToArray();
 
+		if ( objects.Length == 0 ) return;
+
 		using ( SceneEditorSession.Active.UndoScope( "Delete Object(s)" ).WithGameObjectDestructions( objects ).Push() )
 		{
-			var lastSelected = objects.LastOrDefault();
-			if ( lastSelected != null )
-			{
-				var nextSelect = lastSelected.GetNextSibling( false );
-				while ( nextSelect.IsValid() && nextSelect.Flags.Contains( GameObjectFlags.Hidden ) )
-					nextSelect = nextSelect.GetNextSibling( false );
-
-				for ( var p = lastSelected.Parent; !nextSelect.IsValid() && p.IsValid(); p = p.Parent )
-					if ( p is not Scene && !p.Flags.Contains( GameObjectFlags.Hidden ) )
-						nextSelect = p;
-
-				if ( SceneEditorSession.Active.Selection.Contains( lastSelected ) )
-				{
-					SceneEditorSession.Active.Selection.Clear();
-					SceneEditorSession.Active.Selection.Add( nextSelect );
-				}
-			}
+			EditorScene.Selection.Clear();
 
 			foreach ( var go in objects )
 			{

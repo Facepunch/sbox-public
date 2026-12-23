@@ -108,7 +108,7 @@ public sealed record InputFact( string Path, bool Exists, uint Checksum, bool Ga
 public sealed record SpecialDependency( string Compiler, uint Data, string Name, uint Fingerprint )
 {
 	public const string MaterialShader = "SlangMaterialCompiler";
-	public const string MaterialShaderVersion = "2";
+	public const string MaterialShaderVersion = "3";
 
 	// The module is the first field after the version in SlangMaterialCompiler.ShaderDependency.
 	internal string ShaderSource() =>

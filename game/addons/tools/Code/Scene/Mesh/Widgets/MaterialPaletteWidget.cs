@@ -5,7 +5,28 @@ public class MaterialPaletteWidget : Widget
 	const int MaxCells = 12;
 	const int PaletteColumns = 6;
 
-	readonly List<Material> _recentMaterials = new();
+	// A palette may be the only reference to a cloud material. Its local file can
+	// disappear between sessions, so retain the package alongside the asset path.
+	sealed class Entry( string path, string package, Material material )
+	{
+		public string Path { get; } = path;
+		public string Package { get; } = package;
+		public Material Material { get; set; } = material;
+
+		public static Entry From( Material material )
+		{
+			if ( material is null ) return null;
+
+			var path = material.ResourcePath;
+			var asset = string.IsNullOrEmpty( path ) ? null : AssetSystem.FindByPath( path );
+			return new Entry( path, asset?.Package?.FullIdent, material );
+		}
+
+		public string Key => string.IsNullOrEmpty( Package ) ? Path : $"{Path}|{Package}";
+	}
+
+	readonly List<Entry> _recentMaterials = new();
+	readonly HashSet<string> _restoring = new( StringComparer.OrdinalIgnoreCase );
 	readonly PaletteMaterialSlotWidget[] _slots;
 
 	readonly List<string> _paletteNames = new();
@@ -287,11 +308,11 @@ public class MaterialPaletteWidget : Widget
 		var path = material.ResourcePath;
 
 		if ( !string.IsNullOrEmpty( path ) )
-			_recentMaterials.RemoveAll( m => m is not null && m.ResourcePath == path );
+			_recentMaterials.RemoveAll( m => m?.Path == path );
 		else
-			_recentMaterials.RemoveAll( m => m == material );
+			_recentMaterials.RemoveAll( m => m?.Material == material );
 
-		_recentMaterials.Insert( 0, material );
+		_recentMaterials.Insert( 0, Entry.From( material ) );
 
 		if ( _recentMaterials.Count > _slots.Length )
 			_recentMaterials.RemoveAt( _recentMaterials.Count - 1 );
@@ -303,7 +324,7 @@ public class MaterialPaletteWidget : Widget
 	void UpdateSlots()
 	{
 		for ( int i = 0; i < _slots.Length; i++ )
-			_slots[i].Material = i < _recentMaterials.Count ? _recentMaterials[i] : null;
+			_slots[i].Material = i < _recentMaterials.Count ? _recentMaterials[i]?.Material : null;
 	}
 
 	internal void SlotClickedApply( Material material )
@@ -325,7 +346,7 @@ public class MaterialPaletteWidget : Widget
 				_recentMaterials.Add( null );
 		}
 
-		_recentMaterials[index] = mat;
+		_recentMaterials[index] = Entry.From( mat );
 		UpdateSlots();
 		SavePaletteToCookie();
 	}
@@ -363,21 +384,13 @@ public class MaterialPaletteWidget : Widget
 		picker.Show();
 	}
 
+	Entry GetEntry( PaletteMaterialSlotWidget slot ) => _recentMaterials.ElementAtOrDefault( Array.IndexOf( _slots, slot ) );
+
 	private void SlotClear( PaletteMaterialSlotWidget slot ) => SlotSetMaterial( slot, null );
 
 	void SavePaletteToCookie()
 	{
-		if ( _recentMaterials.Count < _slots.Length )
-		{
-			while ( _recentMaterials.Count < _slots.Length )
-				_recentMaterials.Add( null );
-		}
-
-		var parts = _recentMaterials
-			.Take( _slots.Length )
-			.Select( m => m is not null ? m.ResourcePath ?? string.Empty : string.Empty );
-
-		ProjectCookie.Set( $"MeshEditor.MaterialPalette.{_paletteId}", string.Join( ";", parts ) );
+		ProjectCookie.Set( $"MeshEditor.MaterialPalette.{_paletteId}", string.Join( ";", _recentMaterials.Select( entry => entry?.Key ) ) );
 	}
 
 	void LoadPaletteFromCookie()
@@ -404,18 +417,46 @@ public class MaterialPaletteWidget : Widget
 				continue;
 			}
 
-			var path = parts[i].Trim();
-			var asset = AssetSystem.FindByPath( path );
-			if ( asset is null || asset.IsDeleted )
-			{
-				_recentMaterials.Add( null );
-				continue;
-			}
-
-			_recentMaterials.Add( asset.LoadResource( typeof( Material ) ) as Material );
+			var key = parts[i].Trim().Split( '|', 2 );
+			var asset = AssetSystem.FindByPath( key[0] );
+			var material = asset is { IsDeleted: false } ? asset.LoadResource<Material>() : null;
+			_recentMaterials.Add( new Entry( key[0], key.Length == 2 ? key[1] : asset?.Package?.FullIdent, material ) );
 		}
 
 		UpdateSlots();
+
+		foreach ( var entry in _recentMaterials )
+		{
+			if ( entry is { Material: null, Package.Length: > 0 } )
+				_ = RestorePackage( entry.Package );
+		}
+	}
+
+	async Task RestorePackage( string package )
+	{
+		if ( !_restoring.Add( package ) ) return;
+
+		try
+		{
+			await AssetSystem.InstallAsync( package );
+			if ( !this.IsValid() ) return;
+
+			// The user may have changed palettes during the download.
+			foreach ( var entry in _recentMaterials )
+			{
+				if ( entry is { Material: null } && string.Equals( entry.Package, package, StringComparison.OrdinalIgnoreCase ) )
+					entry.Material = AssetSystem.FindByPath( entry.Path )?.LoadResource<Material>();
+			}
+			UpdateSlots();
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, $"Could not restore palette package {package}" );
+		}
+		finally
+		{
+			_restoring.Remove( package );
+		}
 	}
 
 	class PaletteMaterialSlotWidget : MaterialWidget
@@ -438,7 +479,8 @@ public class MaterialPaletteWidget : Widget
 			base.OnMouseClick( e );
 
 			if ( Material.IsValid() ) _strip.SlotClickedApply( Material );
-			else _strip.SlotAssignFromActive( this );
+			else if ( !_strip._restoring.Contains( _strip.GetEntry( this )?.Package ) )
+				_strip.SlotAssignFromActive( this );
 		}
 
 		protected override void OnContextMenu( ContextMenuEvent e )
@@ -449,15 +491,18 @@ public class MaterialPaletteWidget : Widget
 			var text = hasMaterial ? "Change Material" : "Set Material";
 			m.AddOption( text, "format_color_fill", () => _strip.SlotAssignMaterial( this ) );
 
+			if ( !hasMaterial && _strip.GetEntry( this )?.Package is { Length: > 0 } package )
+				m.AddOption( "Retry Download", "refresh", () => _ = _strip.RestorePackage( package ) ).Enabled = !_strip._restoring.Contains( package );
+
 			m.AddSeparator();
 
 			if ( Material.IsValid() )
 			{
 				var asset = AssetSystem.FindByPath( Material.ResourcePath );
-				if ( asset.AbsolutePath != string.Empty )
+				if ( !string.IsNullOrEmpty( asset?.AbsolutePath ) )
 				{
-					m.AddOption( "Open in Editor", "edit", () => asset?.OpenInEditor() ).Enabled = asset != null && !asset.IsProcedural;
-					m.AddOption( "Find in Asset Browser", "search", () => LocalAssetBrowser.OpenTo( asset, true ) ).Enabled = asset is not null;
+					m.AddOption( "Open in Editor", "edit", () => asset.OpenInEditor() ).Enabled = !asset.IsProcedural;
+					m.AddOption( "Find in Asset Browser", "search", () => LocalAssetBrowser.OpenTo( asset, true ) );
 					m.AddSeparator();
 				}
 			}
@@ -465,7 +510,7 @@ public class MaterialPaletteWidget : Widget
 			_strip.AddPaletteMenu( m );
 			m.AddSeparator();
 
-			m.AddOption( "Clear", "backspace", () => _strip.SlotClear( this ) ).Enabled = hasMaterial;
+			m.AddOption( "Clear", "backspace", () => _strip.SlotClear( this ) ).Enabled = _strip.GetEntry( this ) is not null;
 
 			m.OpenAtCursor( false );
 			e.Accepted = true;

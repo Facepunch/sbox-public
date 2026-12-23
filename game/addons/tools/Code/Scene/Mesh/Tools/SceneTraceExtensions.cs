@@ -7,7 +7,7 @@ static class SceneTraceMeshExtensions
 
 	public static MeshVertex GetClosestVertex( this SceneTrace trace, int radius ) => GetClosestVertex( trace, radius, out _ );
 
-	public static MeshVertex GetClosestVertex( this SceneTrace trace, int radius, out MeshFace bestFace )
+	public static MeshVertex GetClosestVertex( this SceneTrace trace, int radius, out MeshFace bestFace, SelectionTool moving = null )
 	{
 		var point = RayScreenPosition;
 		bestFace = default;
@@ -22,7 +22,7 @@ static class SceneTraceMeshExtensions
 			var face = new MeshFace( component, component.Mesh.TriangleToFace( hit.Triangle ) );
 			if ( !bestFace.IsValid ) bestFace = face;
 
-			var vertex = face.GetClosestVertex( point, radius );
+			var vertex = face.GetClosestVertex( point, radius, moving );
 			if ( vertex.IsValid )
 			{
 				bestFace = face;
@@ -38,7 +38,7 @@ static class SceneTraceMeshExtensions
 		{
 			if ( result.Distance >= bestHitDistance ) continue;
 
-			var vertex = result.MeshFace.GetClosestVertex( point, radius );
+			var vertex = result.MeshFace.GetClosestVertex( point, radius, moving );
 			if ( !vertex.IsValid ) continue;
 
 			bestHitDistance = result.Distance;
@@ -143,14 +143,15 @@ static class SceneTraceMeshExtensions
 		{
 			var ray = Gizmo.Camera.GetRay( point + new Vector2( x, y ) );
 			var sample = trace.Ray( ray, Gizmo.RayDepth );
-			var first = sample.Run();
-			if ( !first.Hit ) return;
-			var face = AddFace( first );
-			if ( !throughTranslucent || !IsTranslucent( face ) ) return;
+			if ( !throughTranslucent )
+			{
+				var first = sample.Run();
+				if ( first.Hit ) AddFace( first );
+				return;
+			}
 
 			foreach ( var hit in sample.RunAll() )
 			{
-				if ( hit.Component == first.Component && hit.Triangle == first.Triangle ) continue;
 				if ( !IsTranslucent( AddFace( hit ) ) ) break;
 			}
 		}
