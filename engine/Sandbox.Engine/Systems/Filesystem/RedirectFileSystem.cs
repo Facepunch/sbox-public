@@ -14,6 +14,18 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	readonly ConcurrentDictionary<UPath, UPath> files = new( UPathComparer.OrdinalIgnoreCase );
 	public IReadOnlyDictionary<UPath, UPath> Files => files;
 
+	// How many files are under each folder. A lookup through every newer mount asks whether its path is a folder.
+	readonly ConcurrentDictionary<UPath, int> folders = new( UPathComparer.OrdinalIgnoreCase );
+
+	// Under the mount lock
+	void CountInFolders( UPath file, int change )
+	{
+		for ( var folder = file.GetDirectory(); !folder.IsNull; folder = folder.GetDirectory() )
+		{
+			if ( folders.AddOrUpdate( folder, change, ( _, count ) => count + change ) == 0 ) folders.TryRemove( folder, out _ );
+		}
+	}
+
 	public static RedirectFileSystem Create( string rootPath )
 	{
 		return new RedirectFileSystem();
@@ -55,7 +67,9 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 		//	Log.Info( $"[{localPath}] => [{absoluteTargetFile}]" );
 
 		using var mounts = BaseFileSystem.KeepMountsStable();
-		files[localPath] = ConvertPathFromInternal( absoluteTargetFile );
+		var target = ConvertPathFromInternal( absoluteTargetFile );
+		if ( files.TryAdd( localPath, target ) ) CountInFolders( localPath, 1 );
+		else files[localPath] = target;
 
 		// The engine wants a local path with no initial slash (which we normalize to), and an absolute path to map it to
 		NativeEngine.FullFileSystem.AddSymLink( localPath[1..], "GAME", absoluteTargetFile );
@@ -66,7 +80,10 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 		localPath = localPath.NormalizeFilename( true );
 		using var mounts = BaseFileSystem.KeepMountsStable();
 		if ( files.TryRemove( localPath, out _ ) )
+		{
+			CountInFolders( localPath, -1 );
 			NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
+		}
 	}
 
 	/// <summary>
@@ -107,17 +124,7 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 		throw new NotImplementedException();
 	}
 
-	protected override bool DirectoryExistsImpl( UPath path )
-	{
-		// Enumerated live: Keys would lock every bucket and copy all of them, once per lookup through each newer mount
-		foreach ( var (file, _) in files )
-		{
-			// A file itself is not a directory, nor is a prefix such as shader.shader of shader.shader_c.
-			if ( file.FullName.Length > path.FullName.Length && file.IsInDirectory( path, true, StringComparison.OrdinalIgnoreCase ) ) return true;
-		}
-
-		return false;
-	}
+	protected override bool DirectoryExistsImpl( UPath path ) => folders.ContainsKey( path );
 
 	protected override IEnumerable<UPath> EnumeratePathsImpl( UPath path, string searchPattern, SearchOption searchOption, SearchTarget searchTarget )
 	{
