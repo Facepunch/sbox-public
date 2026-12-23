@@ -48,6 +48,48 @@ public class SceneModelAnimationInstanceTests
 		}
 	}
 
+	[DataTestMethod]
+	[DataRow( false, false )]
+	[DataRow( false, true )]
+	[DataRow( true, false )]
+	[DataRow( true, true )]
+	public void TwoBoneIKOffsetsTransformTarget( bool followRotation, bool useVectorInput )
+	{
+		var skeleton = Sandbox.Animation.Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
+		var hand = skeleton.Bones.First( bone => bone.Name == "hand_R" );
+		var elbow = skeleton.Bones[hand.ParentIndex];
+		var shoulder = skeleton.Bones[elbow.ParentIndex].Transform.Position;
+
+		var builder = Sandbox.Animation.Graph.Builder.WithSkeleton( skeleton );
+		var target = new Transform( shoulder + new Vector3( 12, 0, 0 ), Rotation.FromYaw( 90 ) );
+		var offset = new Vector3( 3, 0, 0 );
+		var rotation = Rotation.FromPitch( 30 );
+		var input = useVectorInput ? builder.VectorParameter( "offset" ) : null;
+		var effector = builder.TargetOffset( builder.ConstantTarget( target ), useVectorInput ? Vector3.Up : offset, rotation,
+			boneSpace: true, translation: input, followTargetRotation: followRotation );
+		using var graph = builder.Create( builder.TwoBoneIK( builder.ReferencePose(), hand.Name, effector, new() { BlendTime = 0 } ) );
+
+		var world = new SceneWorld();
+		try
+		{
+			var model = new SceneModel( world, Human, Transform.Zero ) { UseAnimGraph = true };
+			model.Animation.Graph = graph;
+			if ( useVectorInput )
+				Assert.IsTrue( model.Animation.Parameters.TrySet( "offset", offset ) );
+			model.Update( 1f / 30f );
+
+			var actual = model.GetBoneWorldTransform( hand.Name );
+			var expected = target.Position + (followRotation ? target.Rotation * offset : offset);
+			Assert.AreEqual( 0f, actual.Position.Distance( expected ), 0.01f, $"Hand position {actual.Position}, expected {expected}" );
+			Assert.AreEqual( 0f, actual.Rotation.Distance( target.Rotation * rotation ), 0.1f );
+			model.Delete();
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
 	/// <summary>
 	/// A negative playback rate rewinds a looping animgraph clip past its start and on from its end, on its own, in a blend
 	/// or playing in reverse. Its float channels decode from the clip's own frames, its root motion runs the other way, and
