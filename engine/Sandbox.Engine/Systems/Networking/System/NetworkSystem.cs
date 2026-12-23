@@ -275,6 +275,7 @@ internal partial class NetworkSystem
 
 			Connection?.Tick( this );
 
+			DropStalledJoins();
 			ResendPendingInvites();
 		}
 	}

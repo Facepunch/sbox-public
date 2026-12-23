@@ -11,6 +11,12 @@ public abstract partial class Connection
 	/// </summary>
 	internal RealTimeSince LastPacketReceived { get; private set; } = 0;
 
+	/// <summary>
+	/// Whether anything arrived since <see cref="NetworkSystem"/> last looked, and for how many seconds nothing has.
+	/// </summary>
+	internal bool HeardFrom { get; set; }
+	internal int SilentSeconds { get; set; }
+
 	// Per-connection chunk reassembly buffer, grown on demand to the high-water mark.
 	// _chunkBufferLength == -1 signals "no assembly in progress".
 	byte[] _chunkBuffer;
@@ -30,6 +36,7 @@ public abstract partial class Connection
 	internal void OnRawPacketReceived( ReadOnlySpan<byte> rawPacket, NetworkSystem.MessageHandler handler, double? arrived = null )
 	{
 		LastPacketReceived = 0;
+		HeardFrom = true;
 		_arrived = arrived ?? RealTime.NowDouble;
 
 		if ( rawPacket.Length < 1 || !TakeMessage() ) return;

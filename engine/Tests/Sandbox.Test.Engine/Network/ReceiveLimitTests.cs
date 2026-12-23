@@ -3,6 +3,7 @@ using Sandbox.Internal;
 using Sandbox.Network;
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 
 namespace NetworkTests;
 
@@ -155,6 +156,30 @@ public class ReceiveLimitTests
 
 		Assert.AreEqual( overAMinute ? 60000 : 20000, _delivered );
 		Assert.AreEqual( overAMinute, client.Closed is null );
+	}
+
+	[TestMethod]
+	[DataRow( Connection.ChannelState.Welcome, false, true )]
+	[DataRow( Connection.ChannelState.Snapshot, false, true )]
+	[DataRow( Connection.ChannelState.Snapshot, true, false )]
+	[DataRow( Connection.ChannelState.LoadingServerInformation, false, false )]
+	[DataRow( Connection.ChannelState.Connected, false, false )]
+	public void OnlySilentJoinersLoseTheirPlace( object state, bool answers, bool dropped )
+	{
+		var client = Client( (Connection.ChannelState)state );
+		var connections = (HashSet<Connection>)typeof( NetworkSystem ).GetField( "_connections", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic ).GetValue( client.System );
+		connections.Add( client );
+
+		for ( var second = 0; second < NetworkSystem.JoinTimeout; second++ )
+		{
+			Assert.IsNull( client.Closed );
+			if ( answers ) Send( client, [1] );
+			RealTime.SimulatedNow += 1;
+			client.System.DropStalledJoins();
+		}
+
+		Assert.AreEqual( dropped, client.Closed is not null );
+		Assert.AreEqual( dropped, connections.Count == 0 );
 	}
 
 	[TestMethod]

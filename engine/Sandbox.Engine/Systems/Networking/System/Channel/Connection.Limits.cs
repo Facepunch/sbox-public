@@ -216,7 +216,7 @@ public abstract partial class Connection
 	/// They went over a limit. The host closes their connection, since they'd be missing what we don't take. A client
 	/// can't do that to another client, so it only drops the message.
 	/// </summary>
-	void Refuse( string why )
+	internal void Refuse( string why )
 	{
 		if ( System is not { IsHost: true } system )
 		{
