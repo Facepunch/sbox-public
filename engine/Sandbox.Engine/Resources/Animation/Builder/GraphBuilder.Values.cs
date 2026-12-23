@@ -971,7 +971,7 @@ public sealed partial class GraphBuilder
 	}
 
 	/// <summary>
-	/// A scalar extracted from a target by <see cref="TargetInfo"/>.
+	/// A scalar extracted from a target by <see cref="TargetInfo(Node, TargetInfoType, bool)"/>.
 	/// </summary>
 	[Expose]
 	public enum TargetInfoType
@@ -992,12 +992,18 @@ public sealed partial class GraphBuilder
 	/// Extract a scalar from a target - an angle, distance, or delta orientation.
 	/// </summary>
 	public Node TargetInfo( Node target, TargetInfoType info, bool worldSpace = true )
+		=> TargetInfo( target, info, null, worldSpace );
+
+	/// <summary>Measure a target relative to another target, or to the character if omitted.</summary>
+	public Node TargetInfo( Node target, TargetInfoType info, Node relativeTo, bool worldSpace = true )
 	{
 		Require( target, NodeKind.Target );
+		Optional( relativeTo, NodeKind.Target );
 		return AddNode( NodeKind.Float, native =>
 		{
 			var definition = NativeEngine.GraphTargetInfoNode.Add( native );
 			definition.m_inputValueNodeIdx = (short)Resolve( target );
+			definition.m_relativeToNodeIdx = (short)ResolveOptional( relativeTo );
 			definition.SetInfoType( (int)info );
 			definition.m_isWorldSpaceTarget = worldSpace;
 			return definition;

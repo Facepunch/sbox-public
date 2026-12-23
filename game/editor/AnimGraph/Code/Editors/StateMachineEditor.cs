@@ -749,9 +749,6 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			e.Accepted = true;
 			return;
 		}
-
-		AddState( FromCanvas( e.LocalPosition ) );
-		e.Accepted = true;
 	}
 
 	private void EditState( StateMachineNode.State state )
@@ -808,10 +805,10 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			_hoverButton = hoverButton;
 			ToolTip = (hoverButton, hoverState, hoverConduit) switch
 			{
-				(0, _, _) => DisplayInfo.ForType( typeof( EntryStateOverrideConditionsNode ) ).Description,
-				(1, _, _) => DisplayInfo.ForType( typeof( GlobalTransitionNode ) ).Description,
-				(_, not null, _) => DisplayInfo.ForType( typeof( StateMachineNode.State ) ).Description,
-				(_, _, not null) => $"{hoverConduit.From} → {hoverConduit.To}\nTransition rules: {hoverConduit.Transitions.Count()}. Select to choose a rule; double-click to open their graph.",
+				(0, _, _ ) => DisplayInfo.ForType( typeof( EntryStateOverrideConditionsNode ) ).Description,
+				(1, _, _ ) => DisplayInfo.ForType( typeof( GlobalTransitionNode ) ).Description,
+				(_, not null, _ ) => DisplayInfo.ForType( typeof( StateMachineNode.State ) ).Description,
+				(_, _, not null ) => $"{hoverConduit.From} → {hoverConduit.To}\nTransition rules: {hoverConduit.Transitions.Count()}. Select to choose a rule; double-click to open their graph.",
 				_ => null
 			};
 			Cursor = hoverState is not null || hoverConduit is not null || hoverButton >= 0 ? CursorShape.Finger : CursorShape.Arrow;

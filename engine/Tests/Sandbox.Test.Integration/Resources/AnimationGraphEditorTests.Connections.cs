@@ -143,18 +143,32 @@ public partial class AnimationGraphEditorTests
 	}
 
 	[TestMethod]
-	public void PastingConsumerOfExistingPoseOutputReplacesPreviousConnection()
+	[DataRow( "ReferencePoseNode", "Result", "LayerBlendNode", "Base", false )]
+	[DataRow( "LocalLayerNode", "Layer", "LayerBlendNode", "Layer0", false )]
+	[DataRow( "ConstFloatNode", "Result", "LocalLayerNode", "Weight", true )]
+	public void PasteOnlySharesReusableOutputs( string sourceType, string outputName, string targetType, string inputName, bool shared )
 	{
 		var graph = Activator.CreateInstance( EditorType( "Data" ) );
-		var source = AddGraphNode( graph, "ReferencePoseNode" );
-		var output = Plug( source, "Outputs", "Result" );
-		var first = Plug( AddGraphNode( graph, "LayerBlendNode" ), "Inputs", "Base" );
+		var source = AddGraphNode( graph, sourceType );
+		var target = AddGraphNode( graph, targetType );
+		var output = Plug( source, "Outputs", outputName );
+		var first = Plug( target, "Inputs", inputName );
 		Connect( first, output );
-		var pasted = (IEnumerable)Call( graph, "DeserializeNodes", $$$"""
-			{"nodes":[{"_class":"LayerBlendNode","Identifier":"pasted","Base":{"Identifier":"{{{Get<string>( source, "Identifier" )}}}","Output":"Result"}}]}
-			""" );
-		Assert.IsNull( ConnectedOutput( first ) );
-		Assert.AreEqual( output, ConnectedOutput( Plug( pasted.Cast<object>().Single(), "Inputs", "Base" ) ) );
+
+		object[] Paste( params object[] nodes )
+		{
+			var selection = Array.CreateInstance( source.GetType().GetInterface( "Editor.NodeEditor.INode" ), nodes.Length );
+			nodes.CopyTo( selection, 0 );
+			var clipboard = Call( graph, "SerializeNodes", selection );
+			return ((IEnumerable)Call( graph, "DeserializeNodes", clipboard )).Cast<object>().ToArray();
+		}
+
+		var copy = Paste( target ).Single();
+		Assert.AreEqual( output, ConnectedOutput( first ) );
+		Assert.AreEqual( shared ? output : null, ConnectedOutput( Plug( copy, "Inputs", inputName ) ) );
+
+		var pair = Paste( source, target );
+		Assert.AreEqual( Plug( pair[0], "Outputs", outputName ), ConnectedOutput( Plug( pair[1], "Inputs", inputName ) ) );
 	}
 
 	[TestMethod]

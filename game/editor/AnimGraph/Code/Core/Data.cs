@@ -584,7 +584,7 @@ public class Data : IGraph
 					info.Properties.Remove( property );
 
 				if ( info.Properties.FirstOrDefault( property => property.Name == nameof( Node.Title ) ) is { } title )
-					title.ShouldSerialize = (_, value) => value is string text && !string.IsNullOrWhiteSpace( text );
+					title.ShouldSerialize = ( _, value ) => value is string text && !string.IsNullOrWhiteSpace( text );
 			}
 
 			if ( info.Type != typeof( Node ) )
@@ -938,12 +938,15 @@ public class Data : IGraph
 		// first, falling back to sources already in the graph
 		foreach ( var (plug, connection) in connections )
 		{
-			var source = bySavedId.GetValueOrDefault( connection.Identifier ) ?? FindNode( connection.Identifier );
+			var copied = bySavedId.TryGetValue( connection.Identifier, out var source );
+			source ??= FindNode( connection.Identifier );
+			var output = source?.Outputs.FirstOrDefault( o => o.Identifier == connection.Output );
 
-			if ( source?.Outputs.FirstOrDefault( o => o.Identifier == connection.Output ) is { } output )
-				plug.SetConnection( output, replaceExisting: freshIdentifiers && !bySavedId.ContainsKey( connection.Identifier ) );
-			else
-				plug.SetConnection( null, replaceExisting: false );
+			// Pasting a consumer mustn't take a pose or layer away from the original node.
+			if ( freshIdentifiers && !copied && output is AnimPlugOut { AllowMultipleConnections: false } )
+				output = null;
+
+			plug.SetConnection( output, replaceExisting: false );
 		}
 
 		return created;

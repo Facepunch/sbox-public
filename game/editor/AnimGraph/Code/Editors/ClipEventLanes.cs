@@ -22,6 +22,7 @@ internal sealed class ClipEventLanes : Widget
 	public Action<ClipDocument.Track, float> AddEvent { get; set; }
 	public Action EditEvent { get; set; }
 	public Action DeleteEvent { get; set; }
+	public Action<ClipDocument.Track, int> MoveTrack { get; set; }
 	public Action<ClipDocument.Track, float> ContextMenu { get; set; }
 	public Action Copy { get; set; }
 	public Action Paste { get; set; }
@@ -233,17 +234,18 @@ internal sealed class ClipEventLanes : Widget
 		{
 			var row = Layout.Add( new LinkableSplitter( Orientation.Horizontal, this ) { FixedHeight = ClipEventLayout.LaneHeight } );
 			row.SetStyles( $"QSplitter::handle:horizontal {{ background: {Theme.SurfaceBackground.Hex}; margin: 0px; }}" );
-			var title = new Label( row )
+			var lane = new Lane( this, track );
+			var title = new TrackHeader( row, this, lane )
 			{
 				Size = new Vector2( ClipEventLayout.HeaderWidth - 2, ClipEventLayout.LaneHeight ),
 				MinimumWidth = 120,
 				Margin = 0,
 				Alignment = TextFlag.LeftCenter,
-				ToolTip = "Right-click for track settings"
+				IsDraggable = true,
+				AcceptDrops = true
 			};
 			row.AddWidget( title );
 			_headers.Add( (track, title) );
-			var lane = new Lane( this, track );
 			row.AddWidget( lane );
 			row.SetStretch( 0, 0 );
 			row.SetStretch( 1, 1 );
@@ -262,7 +264,43 @@ internal sealed class ClipEventLanes : Widget
 		UpdateTracks();
 	}
 
-	private void BindHeader( Label title, Lane lane )
+	private sealed class TrackHeader( Widget parent, ClipEventLanes owner, Lane lane ) : Label( parent )
+	{
+		public int DropDirection { get; private set; }
+
+		protected override void OnDragStart()
+		{
+			if ( owner.ReadOnly )
+				return;
+
+			var drag = new Drag( this );
+			drag.Data.Object = lane.Track;
+			drag.Execute();
+		}
+
+		public override void OnDragHover( DragEvent e )
+		{
+			var source = owner.Document.Tracks.IndexOf( e.Data.Object as ClipDocument.Track );
+			DropDirection = owner.ReadOnly || source < 0 ? 0 : owner.Document.Tracks.IndexOf( lane.Track ).CompareTo( source );
+			e.Action = DropDirection == 0 ? DropAction.Ignore : DropAction.Move;
+			Update();
+		}
+
+		public override void OnDragLeave()
+		{
+			DropDirection = 0;
+			Update();
+		}
+
+		public override void OnDragDrop( DragEvent e )
+		{
+			OnDragLeave();
+			if ( e.Data.Object is ClipDocument.Track track )
+				owner.MoveTrack?.Invoke( track, owner.Document.Tracks.IndexOf( lane.Track ) );
+		}
+	}
+
+	private void BindHeader( TrackHeader title, Lane lane )
 	{
 		title.OnPaintOverride = () =>
 		{
@@ -298,6 +336,12 @@ internal sealed class ClipEventLanes : Widget
 			Paint.SetPen( title.Color );
 			var textRect = new Rect( 22, 2, textRight - 22, title.Height - 4 );
 			Paint.DrawText( textRect, Paint.GetElidedText( title.Text, textRect.Width ), TextFlag.LeftCenter );
+			if ( title.DropDirection != 0 )
+			{
+				Paint.SetPen( Theme.Primary, 2 );
+				var y = title.DropDirection < 0 ? 1 : title.Height - 1;
+				Paint.DrawLine( new Vector2( 0, y ), new Vector2( title.Width, y ) );
+			}
 			return true;
 		};
 		title.MouseLeftPress = () => Selected?.Invoke( lane.Track, null );
@@ -319,7 +363,7 @@ internal sealed class ClipEventLanes : Widget
 				if ( matching.Count > 1 )
 					title.Text += $" {matching.IndexOf( track ) + 1}";
 				title.Color = (track == SelectedTrack ? Theme.Text : Theme.TextControl).WithAlpha( track.IsDisabled ? 0.35f : 1 );
-				title.ToolTip = $"{(track.IsDisabled ? "Disabled track. " : "")}{(track.IsSyncTrack ? "Sync track. " : "")}Right-click for track settings";
+				title.ToolTip = $"{(track.IsDisabled ? "Disabled track. " : "")}{(track.IsSyncTrack ? "Sync track. " : "")}Drag to reorder. Right-click for track settings.";
 				title.Update();
 			}
 		}
@@ -677,7 +721,7 @@ internal sealed class ClipEventLanes : Widget
 			}
 			else
 				_drag.StartFrame = frame.Clamp( 0, MathF.Max( layout.LastFrame - (_end - _start), 0 ) );
-			_owner.Scrubbed?.Invoke( _drag.StartFrame / layout.LastFrame );
+			_owner.Scrubbed?.Invoke( (_edge > 0 ? _drag.EndFrame : _drag.StartFrame) / layout.LastFrame );
 			Update();
 			e.Accepted = true;
 		}

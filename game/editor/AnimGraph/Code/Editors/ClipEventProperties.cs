@@ -5,6 +5,7 @@ namespace Editor.AnimGraph;
 internal sealed class ClipEventProperties : Widget
 {
 	public Action Edited { get; set; }
+	public Action<float> Scrubbed { get; set; }
 	public int FrameCount { get; set; }
 
 	private ClipDocument.Event _item;
@@ -107,8 +108,11 @@ internal sealed class ClipEventProperties : Widget
 			if ( readOnly )
 				return;
 
+			var start = item.StartFrame;
 			item.StartFrame = value.x.Clamp( 0, last );
 			item.DurationFrames = value.y.Clamp( item.StartFrame, last ) - item.StartFrame;
+			if ( last > 0 )
+				Scrubbed?.Invoke( (start == item.StartFrame ? item.EndFrame : item.StartFrame) / last );
 		}, [new MinMaxSliderAttribute( 0, last ), new StepAttribute( 1 )], serialized );
 
 		var fields = new List<SerializedProperty>();

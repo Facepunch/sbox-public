@@ -17,7 +17,7 @@ public sealed class ClipAssetEditor : AssetDocumentEditor
 		_clipPreview = center.Layout.Add( new ClipAssetPreview( center, Asset, OnPreviewModelChanged ), 1 );
 		_clipSettings = new ClipProperties( settings ) { Committed = Commit, Enabled = !Session.ReadOnly };
 		settings.Canvas = _clipSettings;
-		_eventProperties = new ClipEventProperties( this ) { MinimumWidth = 320, Edited = OnEventEdited };
+		_eventProperties = new ClipEventProperties( this ) { MinimumWidth = 320, Edited = OnEventEdited, Scrubbed = _clipPreview.ScrubTo };
 	}
 
 	protected override void CreateDocumentDocks()

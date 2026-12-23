@@ -70,6 +70,7 @@ internal sealed class ClipEventTimeline : Widget
 			EditEvent = () => EditRequested?.Invoke(),
 			DeleteEvent = DeleteEvent,
 			ContextMenu = OpenContextMenu,
+			MoveTrack = MoveTrack,
 			Copy = () => CopyEvents( _track, _event ),
 			Paste = () => PasteEvents( Playhead * LastFrame ),
 			Scrubbed = Seek,
@@ -269,6 +270,20 @@ internal sealed class ClipEventTimeline : Widget
 		Commit( "Add Track" );
 	}
 
+	private void MoveTrack( ClipDocument.Track track, int index )
+	{
+		if ( !IsLive( track ) || ReadOnly )
+			return;
+
+		FinishEditing();
+		if ( !_document.MoveTrack( track, index ) )
+			return;
+
+		_lanes.SetClip( _document, _frameCount, _emptyHint );
+		SetSelection( track, track == _track ? _event : null, false );
+		Commit( "Move Track" );
+	}
+
 	private void RemoveTrack( ClipDocument.Track track )
 	{
 		if ( !IsLive( track ) || ReadOnly )
@@ -355,6 +370,10 @@ internal sealed class ClipEventTimeline : Widget
 
 		if ( IsLive( track ) )
 		{
+			menu.AddSeparator();
+			var index = _document.Tracks.IndexOf( track );
+			menu.AddOption( "Move Up", "arrow_upward", () => MoveTrack( track, index - 1 ) ).Enabled = !ReadOnly && index > 0;
+			menu.AddOption( "Move Down", "arrow_downward", () => MoveTrack( track, index + 1 ) ).Enabled = !ReadOnly && index < _document.Tracks.Count - 1;
 			menu.AddSeparator();
 			var sync = menu.AddOption( "Sync Track", "sync", () => ToggleSyncTrack( track ) );
 			sync.Checkable = true;

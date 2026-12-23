@@ -10,6 +10,7 @@ namespace Editor.AnimGraph;
 public partial class Window : DockWindow, IAssetEditor
 {
 	private Session _session;
+	private string _editorKey;
 	private View _graphView;
 	private Properties _properties;
 	private ClipList _clipList;
@@ -30,7 +31,7 @@ public partial class Window : DockWindow, IAssetEditor
 	public Scene PreviewScene => _preview?.PreviewScene;
 	internal SceneModel PreviewModel => _preview?.ModelRenderer?.SceneModel;
 	internal bool IsPreviewPaused => _preview?.IsPaused ?? false;
-	public bool CanOpenMultipleAssets => true;
+	public bool CanOpenMultipleAssets => false;
 
 	internal UndoSystem UndoSystem => _undoSystem;
 
@@ -85,9 +86,25 @@ public partial class Window : DockWindow, IAssetEditor
 		OpenSession( session );
 	}
 
+	// New, Save As and restoring a previous session can all change the asset behind this window.
+	private void RegisterAsset( Asset asset )
+	{
+		var key = asset?.AbsolutePath ?? asset?.Name;
+		if ( key == _editorKey )
+			return;
+
+		if ( _editorKey is not null && IAssetEditor.OpenSingleEditors.GetValueOrDefault( _editorKey ) == this )
+			IAssetEditor.OpenSingleEditors.Remove( _editorKey );
+
+		_editorKey = key;
+		if ( key is not null )
+			IAssetEditor.OpenSingleEditors[key] = this;
+	}
+
 	private void OpenSession( Session session )
 	{
 		_session = session;
+		RegisterAsset( _asset );
 		EditorCookie.Set( LastGraphCookie, _asset.Path );
 		AddRecentFile( _asset.Path );
 		SetGraph( _session.Graph );
@@ -114,6 +131,7 @@ public partial class Window : DockWindow, IAssetEditor
 
 	public override void OnDestroyed()
 	{
+		RegisterAsset( null );
 		_externalChangesDialog?.Destroy();
 		InvalidatePreviewCompile();
 		_preview?.ClearRecording();
@@ -202,6 +220,7 @@ public partial class Window : DockWindow, IAssetEditor
 	[Shortcut( "editor.new", "CTRL+N" )]
 	private void New() => ConfirmUnsavedChanges( () =>
 	{
+		RegisterAsset( null );
 		_session = Session.Create();
 		SetGraph( _session.Graph );
 
@@ -228,7 +247,7 @@ public partial class Window : DockWindow, IAssetEditor
 		SetLastDialogDirectory( "ag", fd.SelectedFile );
 
 		if ( AssetSystem.FindByPath( fd.SelectedFile ) is { } asset )
-			AssetOpen( asset );
+			IAssetEditor.OpenInEditor( asset, out _ );
 	}
 
 	private static string LastDialogDirectory( string extension )
@@ -255,7 +274,8 @@ public partial class Window : DockWindow, IAssetEditor
 
 		if ( AssetSystem.FindByPath( path ) is { HasSourceFile: true } asset )
 		{
-			OpenAsset( asset );
+			if ( IAssetEditor.OpenSingleEditors.GetValueOrDefault( asset.AbsolutePath ?? asset.Name )?.IsValid != true )
+				OpenAsset( asset );
 			return;
 		}
 
@@ -291,7 +311,11 @@ public partial class Window : DockWindow, IAssetEditor
 		foreach ( var path in valid )
 		{
 			var open = path;
-			menu.AddOption( open, "animation", () => AssetOpen( AssetSystem.FindByPath( open ) ) );
+			menu.AddOption( open, "animation", () =>
+			{
+				if ( AssetSystem.FindByPath( open ) is { } asset )
+					IAssetEditor.OpenInEditor( asset, out _ );
+			} );
 		}
 
 		if ( valid.Count == 0 )
@@ -383,6 +407,13 @@ public partial class Window : DockWindow, IAssetEditor
 				return false;
 
 			path = fd.SelectedFile;
+			if ( AssetSystem.FindByPath( path ) is { } destination
+				&& IAssetEditor.OpenSingleEditors.GetValueOrDefault( destination.AbsolutePath ?? destination.Name ) is { IsValid: true } other && other != this )
+			{
+				Log.Warning( "Close the other AnimGraph window before overwriting its graph." );
+				return false;
+			}
+
 			SetLastDialogDirectory( "ag", path );
 		}
 
@@ -401,6 +432,7 @@ public partial class Window : DockWindow, IAssetEditor
 		try
 		{
 			result = _session.Save( path );
+			RegisterAsset( _asset );
 		}
 		finally
 		{

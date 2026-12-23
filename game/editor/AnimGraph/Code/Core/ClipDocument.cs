@@ -987,6 +987,20 @@ public sealed class ClipDocument : IAnimationDocument
 
 	internal string SerializeEvents() => TrackArray().ToJsonString();
 
+	internal bool MoveTrack( Track track, int index )
+	{
+		var from = Tracks.IndexOf( track );
+		if ( from < 0 || from == index || index < 0 || index >= Tracks.Count )
+			return false;
+
+		var array = TrackArray();
+		array.Remove( track.Json );
+		Tracks.RemoveAt( from );
+		Tracks.Insert( index, track );
+		array.Insert( index, track.Json );
+		return true;
+	}
+
 	public void RemoveTrack( Track track )
 	{
 		var array = TrackArray();
