@@ -117,6 +117,11 @@ public static partial class Directory
 					pending = SetMountState( mount.Ident, true );
 
 				await pending;
+
+				// Enabling a mount only transitions it to first-use; it does not index its resources.
+				// Prepare it during game startup so lobby, scene, and mount-prefab loading never race
+				// with mount registration or filesystem preparation.
+				await mount.PrepareAsync();
 			}
 			catch ( System.Exception e )
 			{
@@ -148,6 +153,7 @@ public static partial class Directory
 					pending = SetMountState( mount.Ident, true );
 
 				await pending;
+				await mount.PrepareAsync();
 			}
 			catch ( System.Exception e )
 			{
