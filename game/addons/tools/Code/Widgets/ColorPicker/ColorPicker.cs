@@ -130,21 +130,17 @@ public partial class ColorPicker : Widget
 		{
 			Value = v;
 			SignalValuesChanged();
+			RestorePopup();
+		};
+		ColorSampler.OnCancelled = RestorePopup;
 
-			if ( window.IsValid() )
-			{
-				window.PreventDestruction = false;
-				window.Show();
-			}
-		};
-		ColorSampler.OnCancelled = () =>
+		void RestorePopup()
 		{
-			var window = parent as PopupWidget;
-			if ( window.IsValid() )
-			{
-				window.Show();
-			}
-		};
+			if ( !window.IsValid() ) return;
+
+			window.PreventDestruction = false;
+			window.Show();
+		}
 
 		var so = this.GetSerialized();
 

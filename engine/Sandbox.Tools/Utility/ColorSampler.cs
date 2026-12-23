@@ -20,61 +20,49 @@ public class ColorSampler
 	[Obsolete( PositionPickerObsolete )]
 	public void ShowPositionPicker( Func<Rect> screenRect ) => OnCancelled?.Invoke();
 
-	private List<ColorSamplerOverlay> _overlays;
-
-	public ColorSampler()
-	{
-		_overlays = new List<ColorSamplerOverlay>();
-	}
+	readonly List<ColorSamplerOverlay> _overlays = new();
 
 	public void Show()
 	{
+		if ( _overlays.Count > 0 ) return;
+
 		for ( int i = 0; i < QApp.ScreenCount(); i++ )
 		{
-			var overlay = new ColorSamplerOverlay( i );
-			overlay.OnPicked += _OnPicked;
-			overlay.OnCancelled += _OnCancelled;
-			_overlays.Add( overlay );
+			_overlays.Add( new ColorSamplerOverlay( i ) { OnFinished = Finish } );
 		}
 	}
 
 	public void Hide()
 	{
+		// Destroying a focused window can synchronously blur another overlay.
 		foreach ( var overlay in _overlays )
-		{
+			overlay.OnFinished = null;
+
+		foreach ( var overlay in _overlays )
 			overlay.Destroy();
-		}
+
 		_overlays.Clear();
 	}
 
-	~ColorSampler()
+	void Finish( Color? color )
 	{
 		Hide();
-	}
 
-	private void _OnPicked( Color color )
-	{
-		OnPicked?.Invoke( color );
-		Hide();
-	}
-
-	private void _OnCancelled()
-	{
-		OnCancelled?.Invoke();
-		Hide();
+		if ( color is { } picked )
+			OnPicked?.Invoke( picked );
+		else
+			OnCancelled?.Invoke();
 	}
 }
 
 internal class ColorSamplerOverlay : Widget
 {
-	public Action<Color> OnPicked;
-	public Action OnCancelled;
+	public Action<Color?> OnFinished;
 
-	private Pixmap _pixmap;
+	readonly Pixmap _pixmap;
 
 	public ColorSamplerOverlay( int screenNumber ) : base()
 	{
-		//PixmapCursor = Pixmap.FromFile( "toolimages:cursors/eyedropper.png" );
 		Cursor = CursorShape.Blank;
 
 		IsFramelessWindow = true;
@@ -110,7 +98,7 @@ internal class ColorSamplerOverlay : Widget
 	{
 		base.OnMouseClick( e );
 
-		OnPicked?.Invoke( CurrentColor() );
+		OnFinished?.Invoke( CurrentColor() );
 		e.Accepted = true;
 	}
 
@@ -118,7 +106,7 @@ internal class ColorSamplerOverlay : Widget
 	{
 		base.OnMouseRightClick( e );
 
-		OnCancelled?.Invoke();
+		OnFinished?.Invoke( null );
 		e.Accepted = true;
 	}
 
@@ -187,6 +175,9 @@ internal class ColorSamplerOverlay : Widget
 	protected override void OnBlur( FocusChangeReason reason )
 	{
 		base.OnBlur( reason );
-		OnCancelled?.Invoke();
+
+		// Moving to another monitor is still part of the same pick.
+		if ( Application.FocusWidget is not ColorSamplerOverlay )
+			OnFinished?.Invoke( null );
 	}
 }
