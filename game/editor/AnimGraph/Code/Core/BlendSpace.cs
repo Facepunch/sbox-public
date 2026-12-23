@@ -19,6 +19,14 @@ public static class BlendSpace
 	public static float[] CalculateWeights( IReadOnlyList<Vector2> points, List<int> triangles, List<int> hull, Vector2 point, out Vector2 clamped )
 	{
 		var weights = new float[points.Count];
+		CalculateWeights( points, triangles, hull, point, weights, out clamped );
+		return weights;
+	}
+
+	internal static void CalculateWeights( IReadOnlyList<Vector2> points, List<int> triangles, List<int> hull,
+		Vector2 point, Span<float> weights, out Vector2 clamped )
+	{
+		weights.Clear();
 		clamped = point;
 
 		for ( var i = 0; i < triangles.Count; i += 3 )
@@ -30,7 +38,7 @@ public static class BlendSpace
 				weights[i0] = bcc.x;
 				weights[i1] = bcc.y;
 				weights[i2] = bcc.z;
-				return weights;
+				return;
 			}
 		}
 
@@ -58,11 +66,10 @@ public static class BlendSpace
 		}
 
 		if ( closestEdge < 0 )
-			return weights;
+			return;
 
 		weights[hull[closestEdge]] = 1.0f - closestT;
 		weights[hull[closestEdge + 1]] = closestT;
-		return weights;
 	}
 
 	private static bool Barycentric( Vector2 point, Vector2 a, Vector2 b, Vector2 c, out Vector3 coords )

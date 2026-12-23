@@ -1,5 +1,3 @@
-using Editor.NodeEditor;
-
 namespace Editor.AnimGraph;
 
 /// <summary>
@@ -15,16 +13,14 @@ public sealed class AvailableInAttribute : Attribute
 }
 
 /// <summary>
-/// Node type descriptor for AnimGraph nodes. Used by GraphView for
+/// Node type descriptor for AnimGraph nodes. Used for
 /// node creation and the context menu.
 /// </summary>
-public class NodeType : INodeType
+public class NodeType
 {
 	public string Identifier => TypeDescription.FullName;
 	public TypeDescription TypeDescription { get; }
 	public DisplayInfo DisplayInfo { get; }
-	public Menu.PathElement[] Path => Menu.GetSplitPath( DisplayInfo );
-	public bool IsCommon => true;
 
 	public NodeType( TypeDescription type )
 	{
@@ -34,7 +30,7 @@ public class NodeType : INodeType
 			: new DisplayInfo();
 	}
 
-	public INode CreateNode( IGraph graph )
+	public Node CreateNode( Data graph )
 	{
 		var node = TypeDescription.Create<Node>();
 		node.Graph = graph;

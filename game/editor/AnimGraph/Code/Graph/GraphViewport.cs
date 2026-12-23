@@ -1,3 +1,5 @@
+using Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace Editor.AnimGraph;
 /// looks and feels the same. Derived classes implement <see cref="Fit"/> and
 /// <see cref="PaintCanvas"/> and work in graph units.
 /// </summary>
-internal abstract class CanvasWidget : Widget
+internal abstract class GraphViewport : Panel
 {
 	/// <summary>Selection pink used across all node editors.</summary>
 	protected static readonly Color SelectionColor = Color.Parse( "#ff99c8" ) ?? default;
@@ -37,14 +39,23 @@ internal abstract class CanvasWidget : Widget
 
 	// Limits may adapt to content, so never let a shifting floor shove the
 	// current view — it only stops you zooming further out from where you are.
-	private float ClampZoom( float zoom ) => Math.Clamp( zoom, MathF.Min( MinZoom, _zoomTarget ), MaxZoom );
+	private float ClampZoom( float zoom ) => Math.Clamp( zoom, MathF.Max( 0.000001f, MathF.Min( MinZoom, _zoomTarget ) ), MaxZoom );
 
-	protected CanvasWidget( Widget parent, Window window ) : base( parent )
+	protected GraphViewport( Window window )
 	{
 		Editor = window;
-		MouseTracking = true;
-		FocusMode = FocusMode.Click;
+		AcceptsFocus = true;
+		Style.FlexGrow = 1;
+		Style.MinHeight = 0;
+		Style.MinWidth = 0;
+		Style.PointerEvents = PointerEvents.All;
+		Style.Overflow = OverflowMode.Hidden;
 	}
+
+	protected Rect LocalRect => new( Vector2.Zero, Box.Rect.Size * ScaleFromScreen );
+	protected float Width => LocalRect.Width;
+	protected float Height => LocalRect.Height;
+	protected Vector2 Pointer => MousePosition * ScaleFromScreen;
 
 	protected Vector2 ToCanvas( Vector2 p )
 	{
@@ -65,7 +76,7 @@ internal abstract class CanvasWidget : Widget
 
 	internal void FitView() => Fit();
 
-	protected abstract void PaintCanvas();
+	protected abstract void PaintCanvas( Painter painter );
 
 	/// <summary>Smoothly bring the view to the given centre and zoom.</summary>
 	protected void FrameView( Vector2 center, float zoom )
@@ -79,16 +90,15 @@ internal abstract class CanvasWidget : Widget
 			ViewCenter = _centerTarget;
 			Zoom = _zoomTarget;
 		}
-
-		Update();
 	}
 
 	/// <summary>Snap straight to a remembered view - used when a page reopens.</summary>
 	internal void RestoreView( Vector2 center, float zoom ) => FrameView( center, zoom );
 
-	[EditorEvent.Frame]
-	private void SmoothView()
+	public override void Tick()
 	{
+		base.Tick();
+		if ( _panning && !HasActive ) EndPan();
 		if ( Zoom <= 0 )
 			return;
 
@@ -113,8 +123,6 @@ internal abstract class CanvasWidget : Widget
 		{
 			ViewCenter = Vector2.Lerp( ViewCenter, _centerTarget, t );
 		}
-
-		Update();
 	}
 
 	protected bool IsPanning => _panning;
@@ -123,85 +131,73 @@ internal abstract class CanvasWidget : Widget
 	{
 		_panning = true;
 		_lastMouse = position;
-		Cursor = CursorShape.ClosedHand;
+		Style.Cursor = "grabbing";
 	}
 
-	protected override void OnMousePress( MouseEvent e )
+	private void EndPan()
 	{
-		if ( e.MiddleMouseButton )
-		{
-			StartPan( e.LocalPosition );
-			e.Accepted = true;
-		}
+		_panning = false;
+		Style.Cursor = "default";
 	}
 
-	protected override void OnMouseMove( MouseEvent e )
+	protected override void OnMouseDown( MousePanelEvent e )
 	{
-		if ( !_panning )
-			return;
+		if ( e.Button != "mousemiddle" ) return;
+		Focus();
+		StartPan( Pointer );
+		e.StopPropagation();
+	}
 
-		var delta = (e.LocalPosition - _lastMouse) / Zoom;
-		_lastMouse = e.LocalPosition;
+	protected override void OnMouseMove( MousePanelEvent e )
+	{
+		if ( !_panning || Zoom <= 0 ) return;
 
+		var delta = (Pointer - _lastMouse) / Zoom;
+		_lastMouse = Pointer;
 		if ( FlipY ) delta.y = -delta.y;
 		if ( LockY ) delta.y = 0;
 
-		ViewCenter -= delta;
-		_centerTarget = ViewCenter;
+		_centerTarget = ViewCenter -= delta;
 		_zoomTarget = Zoom;
 		_zoomAnchor = null;
-		Update();
-		e.Accepted = true;
+		e.StopPropagation();
 	}
 
-	protected override void OnMouseReleased( MouseEvent e )
+	protected override void OnMouseUp( MousePanelEvent e )
 	{
-		if ( _panning )
+		if ( _panning ) EndPan();
+	}
+
+	public override void OnMouseWheel( Vector2 value )
+	{
+		if ( Zoom <= 0 || _panning ) return;
+		_zoomTarget = ClampZoom( _zoomTarget * MathF.Pow( 1.15f, Math.Clamp( value.y, -5, 5 ) ) );
+		_zoomAnchor = Pointer;
+		_zoomAnchorGraph = FromCanvas( Pointer );
+	}
+
+	public override void OnButtonTyped( ButtonEvent e )
+	{
+		if ( e.Button != "f" )
 		{
-			_panning = false;
-			Cursor = CursorShape.Arrow;
-		}
-	}
-
-	protected override void OnMouseWheel( WheelEvent e )
-	{
-		_zoomTarget = ClampZoom( _zoomTarget * (e.Delta > 0 ? 1.15f : 1 / 1.15f) );
-		_zoomAnchor = e.Position;
-		_zoomAnchorGraph = FromCanvas( e.Position );
-		Update();
-		e.Accept();
-	}
-
-	protected override void OnKeyPress( KeyEvent e )
-	{
-		if ( e.Key == KeyCode.F )
-			Fit();
-	}
-
-	protected sealed override void OnPaint()
-	{
-		if ( Zoom <= 0 )
-			Fit();
-
-		Paint.Antialiasing = true;
-		Paint.TextAntialiasing = true;
-
-		PaintCanvas();
-	}
-
-	internal Pixmap Capture()
-	{
-		if ( Zoom <= 0 )
-			Fit();
-
-		var pixmap = new Pixmap( (int)Width, (int)Height );
-		using ( Paint.ToPixmap( pixmap ) )
-		{
-			Paint.Antialiasing = true;
-			Paint.TextAntialiasing = true;
-			PaintCanvas();
+			base.OnButtonTyped( e );
+			return;
 		}
 
-		return pixmap;
+		Fit();
+		e.StopPropagation = true;
+	}
+
+	public sealed override void OnDraw( Painter painter )
+	{
+		if ( Width <= 0 || Height <= 0 ) return;
+		if ( Zoom <= 0 ) Fit();
+
+		using var scope = painter.Scope();
+		painter.Scale( ScaleToScreen );
+		painter.Clip( LocalRect );
+		painter.Fill = GraphColors.Background;
+		painter.Rect( LocalRect );
+		PaintCanvas( painter );
 	}
 }

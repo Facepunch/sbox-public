@@ -88,7 +88,7 @@ public class TransitionNode : Node
 	[Property, Title( "Bone Mask Blend In %" ), Range( 0, 1 )]
 	public float BoneMaskBlendInTimePercentage { get; set; } = 0.33f;
 
-	public override Color PrimaryColor => Theme.Pink;
+	public override Color PrimaryColor => GraphColors.Pink;
 
 	protected override DisplayInfo DefaultDisplayInfo
 	{

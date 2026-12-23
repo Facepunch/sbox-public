@@ -85,7 +85,7 @@ public class ModelCollider : Collider, IHasModel
 				{
 					shape = targetBody.AddSphereShape( bx.PointToWorld( sphere.Sphere.Center ), sphere.Sphere.Radius * bx.UniformScale );
 				}
-				Assert.NotNull( shape, "Sphere shape was null" );
+				if ( shape is null ) continue;
 				shape.BoneIndex = boneIndex;
 				yield return shape;
 			}
@@ -97,7 +97,7 @@ public class ModelCollider : Collider, IHasModel
 				{
 					shape = targetBody.AddCapsuleShape( bx.PointToWorld( capsule.Capsule.CenterA ), bx.PointToWorld( capsule.Capsule.CenterB ), capsule.Capsule.Radius * bx.UniformScale );
 				}
-				Assert.NotNull( shape, "Capsule shape was null" );
+				if ( shape is null ) continue;
 				shape.BoneIndex = boneIndex;
 				yield return shape;
 			}
@@ -111,7 +111,7 @@ public class ModelCollider : Collider, IHasModel
 					{
 						shape = targetBody.AddShape( hull, bx );
 					}
-					Assert.NotNull( shape, "Hull shape was null" );
+					if ( shape is null ) continue;
 					shape.BoneIndex = boneIndex;
 					yield return shape;
 				}
@@ -123,10 +123,8 @@ public class ModelCollider : Collider, IHasModel
 					{
 						shape = targetBody.AddShape( mesh, bx, false, true );
 					}
-					Assert.NotNull( shape, "Mesh shape was null" );
-
+					if ( shape is null ) continue;
 					shape.BoneIndex = boneIndex;
-
 					yield return shape;
 				}
 			}

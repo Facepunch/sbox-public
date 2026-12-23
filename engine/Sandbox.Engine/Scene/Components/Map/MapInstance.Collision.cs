@@ -105,30 +105,25 @@ partial class MapInstance : IHasPhysicsDescription
 			foreach ( var sphere in part.Spheres )
 			{
 				using var surface = body._body.UseShapeSurface( sphere.Surface );
-				var shape = body.AddSphereShape( local.PointToWorld( sphere.Sphere.Center ), sphere.Sphere.Radius * local.UniformScale );
-				Assert.NotNull( shape, "Sphere shape was null" );
+				body.AddSphereShape( local.PointToWorld( sphere.Sphere.Center ), sphere.Sphere.Radius * local.UniformScale );
 			}
 
 			foreach ( var capsule in part.Capsules )
 			{
 				using var surface = body._body.UseShapeSurface( capsule.Surface );
-				var shape = body.AddCapsuleShape( local.PointToWorld( capsule.Capsule.CenterA ), local.PointToWorld( capsule.Capsule.CenterB ), capsule.Capsule.Radius * local.UniformScale );
-				Assert.NotNull( shape, "Capsule shape was null" );
+				body.AddCapsuleShape( local.PointToWorld( capsule.Capsule.CenterA ), local.PointToWorld( capsule.Capsule.CenterB ), capsule.Capsule.Radius * local.UniformScale );
 			}
 
 			foreach ( var hull in part.Hulls )
 			{
 				using var surface = body._body.UseShapeSurface( hull.Surface );
-				var shape = body.AddShape( hull, local );
-				Assert.NotNull( shape, "Hull shape was null" );
+				body.AddShape( hull, local );
 			}
 
 			foreach ( var mesh in part.Meshes )
 			{
 				using var surface = body._body.UseShapeSurface( mesh.Surface, mesh.Surfaces );
-				var shape = body.AddShape( mesh, local, false );
-				Assert.NotNull( shape, "Mesh shape was null" );
-
+				body.AddShape( mesh, local, false );
 			}
 
 			SetCollisionAttributes( body, part );

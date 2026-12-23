@@ -15,7 +15,7 @@ public sealed class ClipDocument : IAnimationDocument
 		set => _root[PreviewModelKey] = ResourceReference.Write( ResourceId.FromPath( value ) );
 	}
 
-	[Property, Group( "Import" ), Title( "Animation File" ), FilePath( Extension = "fbx,dmx,smd" ), Description( "Choose a project animation, drag in a file, or browse for an FBX, DMX or SMD file on your computer." ), HideIf( nameof( UseMorphFrame ), true )]
+	[Property, Group( "Import", Order = -8 ), Title( "Animation File" ), Editor( "animgraph.source" ), FilePath( Extension = "fbx,dmx,smd" ), Description( "Choose a project animation, drag in a file, or browse for an FBX, DMX or SMD file on your computer." ), HideIf( nameof( UseMorphFrame ), true )]
 	public string SourceFilename
 	{
 		get => ReadString( SourceFilenameKey );
@@ -29,7 +29,7 @@ public sealed class ClipDocument : IAnimationDocument
 		set => _root[SkeletonKey] = ResourceReference.Write( ResourceId.FromPath( AssetSystem.FindByPath( value )?.Path ?? value ) );
 	}
 
-	[Property, Group( "Import Settings", StartFolded = true ), Editor( "animgraph.take" ), HideIf( nameof( HasSingleTake ), true ), Description( "Which animation to import when the source file contains several takes." )]
+	[Property, Group( "Import Settings", Order = -7, StartFolded = true ), Editor( "animgraph.take" ), HideIf( nameof( HasSingleTake ), true ), Description( "Which animation to import when the source file contains several takes." )]
 	public int Take
 	{
 		get => ReadInt( TakeKey, 0 );
@@ -106,7 +106,7 @@ public sealed class ClipDocument : IAnimationDocument
 		set => _root[DisableInterpolationKey] = value;
 	}
 
-	[Property, Group( "Loop Smoothing", StartFolded = true ), Title( "Enabled" )]
+	[Property, Group( "Loop Smoothing", Order = -6, StartFolded = true ), Title( "Enabled" )]
 	public bool SmoothLoop
 	{
 		get => ReadBool( SmoothLoopKey, false );
@@ -134,7 +134,7 @@ public sealed class ClipDocument : IAnimationDocument
 		set => _root[StartLoopFrameKey] = Math.Max( value, 0 );
 	}
 
-	[Property, Group( "Additive" ), Title( "Linear Delta" )]
+	[Property, Group( "Additive", Order = -5 ), Title( "Linear Delta" )]
 	public bool LinearDelta
 	{
 		get => ReadBool( LinearDeltaKey, false );
@@ -155,7 +155,7 @@ public sealed class ClipDocument : IAnimationDocument
 		public float Weight { get; set; }
 	}
 
-	[Property, Group( "Morph Frame" ), Title( "Use Morph Frame" )]
+	[Property, Group( "Morph Frame", Order = -1 ), Title( "Use Morph Frame" )]
 	public bool UseMorphFrame
 	{
 		get => _root[MorphFrameWeightsKey] is not null;
@@ -207,7 +207,7 @@ public sealed class ClipDocument : IAnimationDocument
 		[Title( "Last Frame" )] LastFrame
 	}
 
-	[Property, Group( "Alignment", StartFolded = true ), Title( "Reference Animation" ), FilePath( Extension = "fbx,dmx,smd" ), Description( "Source animation to align against before extracting motion. Clear this to disable alignment." )]
+	[Property, Group( "Alignment", Order = -4, StartFolded = true ), Title( "Reference Animation" ), Editor( "animgraph.source" ), FilePath( Extension = "fbx,dmx,smd" ), Description( "Source animation to align against before extracting motion. Clear this to disable alignment." )]
 	public string AlignmentReference
 	{
 		get => ReadString( AlignmentReferenceKey );
@@ -278,7 +278,7 @@ public sealed class ClipDocument : IAnimationDocument
 		Specified
 	}
 
-	[Property, Group( "Motion Extraction", StartFolded = true ), Title( "Extract Motion" )]
+	[Property, Group( "Motion Extraction", Order = -2, StartFolded = true ), Title( "Extract Motion" )]
 	public bool ExtractMotion
 	{
 		get => ReadBool( ExtractMotionKey, false );
@@ -334,7 +334,7 @@ public sealed class ClipDocument : IAnimationDocument
 		set => _motionExtractionFrames = value ?? [];
 	}
 
-	[Property, Group( "Animation Offsets", StartFolded = true ), Title( "Pre-Extraction Translation" ), Description( "ModelDoc animation offset in engine units, applied after alignment and before motion extraction." )]
+	[Property, Group( "Animation Offsets", Order = -3, StartFolded = true ), Title( "Pre-Extraction Translation" ), Description( "ModelDoc animation offset in engine units, applied after alignment and before motion extraction." )]
 	public Vector3 PreExtractionTranslation
 	{
 		get => ReadVector( PreExtractionTranslationKey );
@@ -449,7 +449,7 @@ public sealed class ClipDocument : IAnimationDocument
 		RelativeToClip
 	}
 
-	[Property, Group( "Additive" ), WideMode, Title( "Additive Type" )]
+	[Property, Group( "Additive" ), Order( -1 ), Title( "Additive Type" )]
 	public AdditiveMode AdditiveType
 	{
 		get => Enum.TryParse<AdditiveMode>( ReadString( AdditiveTypeKey ), out var mode ) ? mode : AdditiveMode.None;
@@ -466,7 +466,7 @@ public sealed class ClipDocument : IAnimationDocument
 	/// <summary>
 	/// Source animation file to subtract, not a compiled .anim clip.
 	/// </summary>
-	[Property, Group( "Additive" ), WideMode, Title( "Base Animation" ), FilePath( Extension = "fbx,dmx" ), ShowIf( nameof( AdditiveType ), AdditiveMode.RelativeToClip )]
+	[Property, Group( "Additive" ), WideMode, Title( "Base Animation" ), Editor( "animgraph.source" ), FilePath( Extension = "fbx,dmx" ), ShowIf( nameof( AdditiveType ), AdditiveMode.RelativeToClip )]
 	public string AdditiveBaseFile
 	{
 		get => ReadString( AdditiveBaseFileKey );

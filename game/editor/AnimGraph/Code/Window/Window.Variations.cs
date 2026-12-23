@@ -1,3 +1,5 @@
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 public partial class Window
@@ -32,9 +34,10 @@ public partial class Window
 		_clipList?.Rebuild();
 		_variationEditor?.Rebuild();
 		_properties?.Refresh();
-		UpdateVariationOption();
+		_editor.UpdateToolbar( this );
 		(_pageCanvas as INodePage)?.OnGraphEdited();
-		_graphView?.Update();
+		_graphView?.PrepareForRebuild();
+		_workspace?.SecondaryView.PrepareForRebuild();
 
 		if ( !swapped && _autoCompilePreviewEnabled )
 			CompilePreview();
@@ -68,22 +71,16 @@ public partial class Window
 	/// <summary>
 	/// Pick the model a variation animates.
 	/// </summary>
-	internal void PromptSetVariationModel( string variationID )
+	internal async void PromptSetVariationModel( string variationID )
 	{
-		if ( VariationHierarchy?.GetVariation( variationID ) is not { } variation )
+		var graph = Graph;
+		var variation = VariationHierarchy?.GetVariation( variationID );
+		if ( variation == null ) return;
+		var path = await PanelWindow.FromPanel( this ).PickOpenFile( Project.Current.GetAssetsPath(), "Models|vmdl;vmdl_c" );
+		if ( !IsValid || graph != Graph || variation != VariationHierarchy.GetVariation( variationID ) || string.IsNullOrEmpty( path ) )
 			return;
-
-		var picker = AssetPicker.Create( null, AssetType.Model );
-		picker.Title = $"Select the model '{variationID}' animates";
-		picker.OnAssetPicked = assets =>
-		{
-			if ( assets.FirstOrDefault() is { } asset )
-				SetVariationModel( variationID, asset.LoadResource<Model>() );
-		};
-		picker.Show();
-
-		if ( variation.TargetModel?.Name is { Length: > 0 } path )
-			picker.SetSelection( AssetSystem.FindByPath( path ) );
+		if ( AssetSystem.FindByPath( path )?.LoadResource<Model>() is { IsError: false } model )
+			SetVariationModel( variationID, model );
 	}
 
 	internal void CreateVariation( string variationID, string parentVariationID )
@@ -157,7 +154,8 @@ public partial class Window
 
 		CommitChange( hasOverride ? "Add Variation Override" : "Remove Variation Override" );
 		_properties?.Refresh();
-		_graphView?.Update();
+		_graphView?.PrepareForRebuild();
+		_workspace?.SecondaryView.PrepareForRebuild();
 	}
 
 	/// <summary>
@@ -177,7 +175,7 @@ public partial class Window
 	/// The variation tree, as a flat menu - clicking a variation selects it straight away, the
 	/// indentation shows what inherits from what.
 	/// </summary>
-	internal void BuildVariationMenu( Menu menu )
+	internal void BuildVariationMenu( UI.Menu menu )
 	{
 		if ( VariationHierarchy is null )
 			return;
@@ -188,10 +186,9 @@ public partial class Window
 		menu.AddOption( "New Variation...", "add", () => PromptCreateVariation( SelectedVariationID ) );
 	}
 
-	private void AddVariationOptions( Menu menu, string variationID, int depth )
+	private void AddVariationOptions( UI.Menu menu, string variationID, int depth )
 	{
 		var option = menu.AddOption( new string( ' ', depth * 4 ) + variationID, null, () => SetSelectedVariation( variationID ) );
-		option.Checkable = true;
 		option.Checked = SelectedVariationID == variationID;
 
 		foreach ( var child in VariationHierarchy.GetChildVariations( variationID ) )
@@ -201,7 +198,7 @@ public partial class Window
 	/// <summary>
 	/// The right-click menu of a variation in the variation editor.
 	/// </summary>
-	internal void BuildVariationContextMenu( Menu menu, string variationID )
+	internal void BuildVariationContextMenu( UI.Menu menu, string variationID )
 	{
 		if ( SelectedVariationID != variationID )
 			menu.AddOption( "Edit This Variation", "edit_note", () => SetSelectedVariation( variationID ) );
@@ -249,29 +246,14 @@ public partial class Window
 
 	internal void PromptCreateVariation( string parentVariationID )
 	{
-		Dialog.AskString(
-			name => CreateVariation( Variation.SanitizeID( name ), parentVariationID ),
-			$"Name of the new variation, inheriting from '{parentVariationID}':",
-			okay: "Create",
-			initialName: GetUniqueVariationName( parentVariationID ),
-			title: "Create Variation",
-			minLength: 1
-		);
+		Prompt.Name( this, $"New variation inheriting from '{parentVariationID}'", "Create", GetUniqueVariationName( parentVariationID ),
+			name => CreateVariation( Variation.SanitizeID( name ), parentVariationID ) );
 	}
 
 	internal void PromptRenameVariation( string variationID )
 	{
-		if ( variationID == Variation.DefaultVariationID )
-			return;
-
-		Dialog.AskString(
-			name => RenameVariation( variationID, Variation.SanitizeID( name ) ),
-			"Variation name:",
-			okay: "Rename",
-			initialName: variationID,
-			title: "Rename Variation",
-			minLength: 1
-		);
+		if ( variationID == Variation.DefaultVariationID ) return;
+		Prompt.Name( this, "Variation name", "Rename", variationID, name => RenameVariation( variationID, Variation.SanitizeID( name ) ) );
 	}
 
 	internal void PromptDeleteVariation( string variationID )
@@ -292,13 +274,7 @@ public partial class Window
 			? $"Delete '{variationID}'?\n\nThis also deletes {string.Join( " and ", detail )}."
 			: $"Delete '{variationID}'?";
 
-		var confirm = new PopupWindow( "Delete Variation", message, "Cancel",
-			new Dictionary<string, Action>
-			{
-				{ "Delete", () => DeleteVariation( variationID ) }
-			} );
-		confirm.Show();
-		confirm.Window.Position = ScreenRect.Center - confirm.Window.Size * 0.5f;
+		Prompt.Confirm( this, message, "Delete", () => DeleteVariation( variationID ) );
 	}
 
 	/// <summary>

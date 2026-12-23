@@ -20,5 +20,5 @@ public class StateLayerDataNode : Node
 
 	public override bool CanClone => false;
 	public override bool CanRemove => false;
-	public override Color PrimaryColor => Theme.Red;
+	public override Color PrimaryColor => GraphColors.Red;
 }

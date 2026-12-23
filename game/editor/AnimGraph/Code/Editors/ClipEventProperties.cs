@@ -1,8 +1,10 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
 using Sandbox.Internal;
 
 namespace Editor.AnimGraph;
 
-internal sealed class ClipEventProperties : Widget
+internal sealed class ClipEventProperties : Panel
 {
 	public Action Edited { get; set; }
 	public Action<float> Scrubbed { get; set; }
@@ -13,9 +15,12 @@ internal sealed class ClipEventProperties : Widget
 	private bool _readOnly;
 	private Action _commit;
 
-	public ClipEventProperties( Widget parent ) : base( parent )
+	public ClipEventProperties()
 	{
-		Layout = Layout.Column();
+		Style.FlexDirection = FlexDirection.Column;
+		Style.FlexGrow = 1;
+		Style.Overflow = OverflowMode.Scroll;
+		Style.Padding = 6;
 		SetEvent( null, null, true );
 	}
 
@@ -30,20 +35,17 @@ internal sealed class ClipEventProperties : Widget
 
 	public void CommitEdit()
 	{
-		if ( IsValid && Application.FocusWidget is { } focus && GetDescendants<Widget>().Contains( focus ) )
-			focus.Blur();
+		if ( IsValid ) Descendants.FirstOrDefault( child => child.HasFocus )?.Blur();
 		_commit?.Invoke();
 	}
 
 	private void BuildEditor()
 	{
-		Layout.Clear( true );
+		DeleteChildren( true );
 		_commit = null;
 		if ( _item is null )
 		{
-			Layout.Add( new Label( "Select an event in the timeline to edit its properties.", this )
-			{ WordWrap = true, Margin = 8, Color = Theme.TextControl } );
-			Layout.AddStretchCell();
+			Add.Label( "Select an event in the timeline to edit its properties." );
 			return;
 		}
 
@@ -84,24 +86,6 @@ internal sealed class ClipEventProperties : Widget
 				Finish();
 		};
 
-		var scroll = Layout.Add( new ScrollArea( this )
-		{
-			HorizontalScrollbarMode = ScrollbarMode.Off,
-			NoSystemBackground = true,
-			TranslucentBackground = true,
-			MinimumWidth = 300
-		}, 1 );
-		scroll.SetStyles( "QScrollArea { border: 0px; }" );
-		var body = new Widget( scroll )
-		{
-			Layout = Layout.Column(),
-			VerticalSizeMode = SizeMode.CanGrow,
-			Enabled = !readOnly
-		};
-		scroll.Canvas = body;
-		body.Layout.Spacing = 4;
-		var properties = new ControlSheet();
-		body.Layout.Add( properties );
 		var last = MathF.Max( FrameCount - 1, 0 );
 		var frames = EditorTypeLibrary.CreateProperty( "Frames", () => new Vector2( item.StartFrame, item.EndFrame ), value =>
 		{
@@ -113,7 +97,7 @@ internal sealed class ClipEventProperties : Widget
 			item.DurationFrames = value.y.Clamp( item.StartFrame, last ) - item.StartFrame;
 			if ( last > 0 )
 				Scrubbed?.Invoke( (start == item.StartFrame ? item.EndFrame : item.StartFrame) / last );
-		}, [new MinMaxSliderAttribute( 0, last ), new StepAttribute( 1 )], serialized );
+		}, [new EditorAttribute( "animgraph.frame-range" ), new EventFramesAttribute( FrameCount )], serialized );
 
 		var fields = new List<SerializedProperty>();
 		if ( item.IsTypedEvent )
@@ -143,10 +127,9 @@ internal sealed class ClipEventProperties : Widget
 				fields.AddRange( payload );
 			}
 			else
-				body.Layout.Add( new Label( string.IsNullOrEmpty( item.DataTypeName )
+				Add.Label( string.IsNullOrEmpty( item.DataTypeName )
 					? "Select an event type to edit its properties."
-					: $"'{item.DataTypeName}' is unavailable. Its saved payload is preserved." )
-				{ WordWrap = true, Color = Theme.TextControl, Margin = 6 } );
+					: $"'{item.DataTypeName}' is unavailable. Its saved payload is preserved." );
 		}
 		else
 		{
@@ -159,71 +142,21 @@ internal sealed class ClipEventProperties : Widget
 		if ( _eventClass == ClipEventTypes.Generic )
 			fields.Add( serialized.GetProperty( nameof( ClipDocument.Event.FireDuringTransitions ) ) );
 
-		IControlSheet.FilterSortAndAdd( properties, fields );
-		body.Layout.AddStretchCell();
-		foreach ( var group in body.GetDescendants<ControlSheetGroup>() )
-			group.UpdateVisibility();
-		foreach ( var control in body.GetDescendants<ControlWidget>() )
-			control.MinimumWidth = 0;
-	}
-
-	public override void OnDestroyed()
-	{
-		CommitEdit();
-		base.OnDestroyed();
+		AnimationSettings.BuildSheet( this, fields.Select( ListEditor.Prepare ).ToList(), readOnly );
 	}
 }
 
 [CustomEditor( typeof( string ), NamedEditor = "animgraph.event-type" )]
-public sealed class ClipEventTypeControlWidget : ControlWidget
+internal sealed class ClipEventTypeControl : PropertyPicker
 {
-	private readonly ComboBox _types;
-	private readonly List<string> _typeNames = [];
+	protected override string DisplayValue => Property.GetValue<string>() is { Length: > 0 } name
+		? EditorTypeLibrary.GetType<Sandbox.Animation.AnimationEvent>( name )?.Title ?? $"{name} (unavailable)" : "Select event type...";
 
-	public ClipEventTypeControlWidget( SerializedProperty property ) : base( property )
+	protected override void Open()
 	{
-		Layout = Layout.Row();
-		PaintBackground = false;
-		_types = Layout.Add( new ComboBox( this ) { FixedHeight = Theme.RowHeight } );
-
-		foreach ( var type in EditorTypeLibrary.GetTypes( typeof( Sandbox.Animation.AnimationEvent ) )
+		Choose( "Select event type", EditorTypeLibrary.GetTypes( typeof( Sandbox.Animation.AnimationEvent ) )
 			.Where( type => !type.IsAbstract && !type.TargetType.ContainsGenericParameters )
-			.OrderBy( type => type.Title ) )
-		{
-			_typeNames.Add( type.FullName );
-			_types.AddItem( type.Title, type.Icon );
-		}
-
-		OnValueChanged();
-		_types.ItemChanged += () =>
-		{
-			if ( IsControlDisabled || _types.CurrentIndex < 0 )
-				return;
-
-			var name = _typeNames[_types.CurrentIndex];
-			if ( name == SerializedProperty.GetValue<string>() )
-				return;
-
-			PropertyStartEdit();
-			SerializedProperty.SetValue( name );
-			PropertyFinishEdit();
-		};
-	}
-
-	protected override void OnValueChanged()
-	{
-		base.OnValueChanged();
-		if ( !_types.IsValid() )
-			return;
-
-		var name = SerializedProperty.GetValue<string>();
-		var index = _typeNames.IndexOf( name );
-		if ( index < 0 )
-		{
-			index = _typeNames.Count;
-			_typeNames.Add( name );
-			_types.AddItem( string.IsNullOrEmpty( name ) ? "Select event type..." : $"{name} (unavailable)" );
-		}
-		_types.CurrentIndex = index;
+			.OrderBy( type => type.Title )
+			.Select( type => new ChoicePopup.Choice( type.Title, type.Icon, type.FullName, () => Commit( type.FullName ) ) ) );
 	}
 }

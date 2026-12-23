@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -66,9 +65,9 @@ public class TargetSelectorNode : VariationDataNode<TargetSelectorNode.Data>
 
 	public override Color PrimaryColor => Color.Parse( "#e5c07b" ).Value;
 
-	private readonly List<IPlugIn> _optionPlugs = new();
+	private readonly List<AnimPlugIn> _optionPlugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{
@@ -90,9 +89,9 @@ public class TargetSelectorNode : VariationDataNode<TargetSelectorNode.Data>
 		}
 	}
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		var menu = new Menu( "Target Selector" );
+		var menu = new Sandbox.UI.Menu( "Target Selector" );
 		menu.AddOption( "Add Option", "add", () => { Options.Add( new Option() ); Update(); } );
 
 		if ( Options.Count > 0 )

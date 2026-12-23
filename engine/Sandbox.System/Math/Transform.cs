@@ -84,22 +84,11 @@ public struct Transform : System.IEquatable<Transform>, IInterpolator<Transform>
 	}
 
 	/// <summary>
-	/// Returns true if position, scale and rotation are valid
+	/// Returns true if all components are finite and the rotation is nonzero.
 	/// </summary>
 	[JsonIgnore]
-	public readonly bool IsValid
-	{
-		get
-		{
-			if ( Position.IsNaN ) return false;
-			if ( Scale.IsNaN ) return false;
-
-			// todo - how to dertermine if rotation is valid 
-			if ( Rotation.x == 0 && Rotation.y == 0 && Rotation.z == 0 && Rotation.w == 0 ) return false;
-
-			return true;
-		}
-	}
+	public readonly bool IsValid => Position.IsFinite && Scale.IsFinite && Rotation.IsFinite
+		&& (Rotation.x != 0 || Rotation.y != 0 || Rotation.z != 0 || Rotation.w != 0);
 
 	/// <summary>
 	/// Convert a point in world space to a point in this transform's local space

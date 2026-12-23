@@ -1,5 +1,3 @@
-using Editor.NodeEditor;
-
 namespace Editor.AnimGraph.Nodes;
 
 /// <summary>
@@ -19,11 +17,11 @@ public class SelectorConditionNode : Node
 
 	public override bool CanClone => false;
 	public override bool CanRemove => false;
-	public override Color PrimaryColor => Theme.Red;
+	public override Color PrimaryColor => GraphColors.Red;
 
-	private readonly List<IPlugIn> _plugs = new();
+	private readonly List<AnimPlugIn> _plugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{

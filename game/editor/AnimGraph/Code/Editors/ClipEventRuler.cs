@@ -1,8 +1,9 @@
+using Sandbox.UI;
 using Sandbox.MovieMaker;
 
 namespace Editor.AnimGraph;
 
-internal sealed class ClipEventRuler : Widget
+internal sealed class ClipEventRuler : TimelineCanvas
 {
 	private readonly ClipEventLanes _lanes;
 	private readonly bool _top;
@@ -10,70 +11,67 @@ internal sealed class ClipEventRuler : Widget
 	private bool _panning;
 	private Vector2 _lastMouse;
 
-	public ClipEventRuler( Widget parent, ClipEventLanes lanes, bool top ) : base( parent )
+	public ClipEventRuler( ClipEventLanes lanes, bool top )
 	{
 		_lanes = lanes;
 		_top = top;
-		FixedHeight = ClipEventLayout.RulerHeight;
-		MouseTracking = true;
-		FocusMode = FocusMode.Click;
-		Cursor = CursorShape.Finger;
-		ToolTip = "Drag to scrub. Ctrl+wheel to zoom, Shift+wheel to pan, Alt+wheel to step frames.";
+		Style.Height = ClipEventLayout.RulerHeight;
+		Style.FlexShrink = 0;
+		Style.Cursor = "pointer";
+		Tooltip = "Drag to scrub. Ctrl+wheel to zoom, Shift+wheel to pan, Alt+wheel to step frames.";
 	}
 
-	protected override void OnPaint()
+	protected override void RenderTimeline( Painter painter )
 	{
 		var layout = _lanes.Geometry;
 		var header = _lanes.HeaderWidth;
-		Paint.Antialiasing = false;
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.ControlBackground );
-		Paint.DrawRect( LocalRect );
-		Paint.SetBrush( ClipEventLayout.RangeBackground );
-		Paint.DrawRect( new Rect( header + layout.VisibleLeft, 0, layout.VisibleRight - layout.VisibleLeft, Height ) );
+		painter.Stroke = default;
+		painter.Fill = GraphColors.Background;
+		painter.Rect( LocalRect );
+		painter.Fill = ClipEventLayout.RangeBackground;
+		painter.Rect( new Rect( header + layout.VisibleLeft, 0, layout.VisibleRight - layout.VisibleLeft, Height ) );
 
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.02f ), 1 );
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.02f ), 1 );
 		foreach ( var frame in layout.RulerFrames( true ) )
 		{
 			var x = header + MathF.Round( layout.FrameToX( frame ) ) + 0.5f;
 			if ( x < header ) continue;
-			Paint.DrawLine( new Vector2( x, _top ? 16 : 0 ), new Vector2( x, _top ? Height : Height - 16 ) );
+			painter.Line( new Vector2( x, _top ? 16 : 0 ), new Vector2( x, _top ? Height : Height - 16 ) );
 		}
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.02f ), 2 );
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.02f ), 2 );
 		foreach ( var frame in layout.RulerFrames() )
 		{
 			var x = header + MathF.Round( layout.FrameToX( frame ) ) + 0.5f;
 			if ( x < header ) continue;
-			Paint.DrawLine( new Vector2( x, _top ? 8 : 0 ), new Vector2( x, _top ? Height : Height - 8 ) );
+			painter.Line( new Vector2( x, _top ? 8 : 0 ), new Vector2( x, _top ? Height : Height - 8 ) );
 		}
 
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.SurfaceBackground );
-		Paint.DrawRect( new Rect( header, _top ? Height - 2 : 0, Width - header, 2 ) );
-		Paint.DrawRect( new Rect( header - 2, 0, 2, Height ) );
-		Paint.Antialiasing = true;
-		Paint.SetFont( "Roboto", 8, 300 );
-		Paint.SetPen( Theme.Green.WithAlpha( 0.25f ) );
+		painter.Stroke = default;
+		painter.Fill = GraphColors.Surface;
+		painter.Rect( new Rect( header, _top ? Height - 2 : 0, Width - header, 2 ) );
+		painter.Rect( new Rect( header - 2, 0, 2, Height ) );
+		var playhead = header + layout.FrameToX( _lanes.Playhead * layout.LastFrame );
+		var alpha = 1f - Math.Clamp( _lanes.PlayheadChanged * 4f - 3f, 0f, 1f );
+		painter.TextStyle = new() { FontSize = 11, Color = GraphColors.Green.WithAlpha( 0.65f ) };
 		foreach ( var frame in layout.RulerFrames() )
 		{
 			var x = header + layout.FrameToX( frame );
-			if ( x < header ) continue;
+			if ( x < header || x + (_top ? 64 : 38) > Width ) continue;
+			if ( alpha > 0 && MathF.Abs( x - playhead ) < 12 ) continue;
 			var text = _top ? MovieTime.FromSeconds( frame / layout.FrameRate ).ToString() : $"{frame:0000}";
-			Paint.DrawText( new Vector2( x + 6, _top ? 2 : 10 ), text );
+			painter.Text( text, new Rect( x + 6, _top ? 1 : 9, 95, 14 ) );
 		}
 
-		var playhead = header + layout.FrameToX( _lanes.Playhead * layout.LastFrame );
 		if ( playhead < header || playhead > header + _lanes.LaneWidth )
 			return;
 
 		var tip = _top ? Height : 0;
 		var direction = _top ? -1 : 1;
-		Paint.SetBrushAndPen( Theme.Yellow );
-		Paint.DrawPolygon( new Vector2( playhead, tip ), new Vector2( playhead + 4, tip + direction * 4 ),
+		painter.Fill = GraphColors.Yellow;
+		painter.Polygon( [new Vector2( playhead, tip ), new Vector2( playhead + 4, tip + direction * 4 ),
 			new Vector2( playhead + 4, tip + direction * 12 ), new Vector2( playhead - 4, tip + direction * 12 ),
-			new Vector2( playhead - 4, tip + direction * 4 ) );
+			new Vector2( playhead - 4, tip + direction * 4 )] );
 
-		var alpha = 1f - Math.Clamp( _lanes.PlayheadChanged * 4f - 3f, 0f, 1f );
 		if ( alpha <= 0f )
 			return;
 
@@ -81,53 +79,53 @@ internal sealed class ClipEventRuler : Widget
 		var label = _top
 			? MovieTime.FromSeconds( currentFrame / layout.FrameRate ).ToString()
 			: MathF.Round( currentFrame ).ToString( "0000" );
-		Paint.SetDefaultFont();
-		var size = Paint.MeasureText( label );
-		var rect = new Rect( playhead + 8f, (_top ? 12f : Height - 12f) - 10f, size.x + 16f, 20f );
-		Paint.SetBrushAndPen( Theme.ControlBackground.WithAlpha( 0.75f * alpha ) );
-		Paint.DrawRect( rect, 3f );
-		Paint.ClearBrush();
-		Paint.SetPen( Theme.Yellow.WithAlpha( alpha ) );
-		Paint.DrawText( rect.Shrink( 8f, 0f, 0f, 0f ), label, TextFlag.LeftCenter );
-		Update();
+		var size = painter.MeasureText( label );
+		var width = size.x + 16f;
+		var left = playhead + 8f + width <= Width ? playhead + 8f : playhead - 8f - width;
+		var rect = new Rect( Math.Max( header, left ), _top ? 2f : Height - 22f, width, 20f );
+		painter.Fill = GraphColors.Background.WithAlpha( alpha );
+		painter.Rect( rect, 3f );
+		painter.Fill = default;
+		painter.TextStyle = new() { FontSize = 11, Color = GraphColors.Yellow.WithAlpha( alpha ), Alignment = TextFlag.Center };
+		painter.Text( label, rect );
 	}
 
-	protected override void OnMouseWheel( WheelEvent e ) => _lanes.HandleWheel( e, e.Position.x - _lanes.HeaderWidth );
-	protected override void OnKeyPress( KeyEvent e ) => _lanes.HandleKey( e );
+	public override void OnMouseWheel( Vector2 delta ) => _lanes.OnMouseWheel( delta );
+	public override void OnButtonTyped( ButtonEvent e ) => _lanes.HandleKey( e );
 
-	protected override void OnMousePress( MouseEvent e )
+	protected override void OnMouseDown( MousePanelEvent e )
 	{
-		if ( e.LocalPosition.x < _lanes.HeaderWidth )
+		if ( Pointer.x < _lanes.HeaderWidth )
 			return;
 		Focus();
-		_lastMouse = e.LocalPosition;
-		_panning = e.MiddleMouseButton;
-		_scrubbing = e.LeftMouseButton || e.RightMouseButton;
+		_lastMouse = Pointer;
+		_panning = e.Button == "mousemiddle";
+		_scrubbing = e.Button == "mouseleft" || e.Button == "mouseright";
 		if ( _scrubbing )
 			Scrub( e );
 		else if ( _panning )
-			e.Accepted = true;
+			e.StopPropagation();
 	}
 
-	protected override void OnMouseMove( MouseEvent e )
+	protected override void OnMouseMove( MousePanelEvent e )
 	{
 		if ( _panning )
 		{
-			_lanes.Pan( e.LocalPosition.x - _lastMouse.x );
-			e.Accepted = true;
+			_lanes.Pan( Pointer.x - _lastMouse.x );
+			e.StopPropagation();
 		}
 		else if ( _scrubbing )
 		{
 			Scrub( e );
 		}
-		_lastMouse = e.LocalPosition;
+		_lastMouse = Pointer;
 	}
 
-	protected override void OnMouseReleased( MouseEvent e ) => _scrubbing = _panning = false;
+	protected override void OnMouseUp( MousePanelEvent e ) => _scrubbing = _panning = false;
 
-	[EditorEvent.Frame]
-	private void AutoPan()
+	public override void Tick()
 	{
+		base.Tick();
 		if ( !_scrubbing )
 			return;
 		var x = _lastMouse.x - _lanes.HeaderWidth;
@@ -140,9 +138,9 @@ internal sealed class ClipEventRuler : Widget
 		_lanes.ScrubAt( edge );
 	}
 
-	private void Scrub( MouseEvent e )
+	private void Scrub( MousePanelEvent e )
 	{
-		_lanes.ScrubAt( (e.LocalPosition.x - _lanes.HeaderWidth).Clamp( 0, _lanes.LaneWidth ) );
-		e.Accepted = true;
+		_lanes.ScrubAt( (Pointer.x - _lanes.HeaderWidth).Clamp( 0, _lanes.LaneWidth ) );
+		e.StopPropagation();
 	}
 }

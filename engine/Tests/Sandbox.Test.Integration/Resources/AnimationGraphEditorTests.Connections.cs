@@ -20,7 +20,7 @@ public partial class AnimationGraphEditorTests
 		=> Get<IEnumerable>( node, direction ).Cast<object>().Single( plug => Get<string>( plug, "Identifier" ) == name );
 
 	static PropertyInfo ConnectedOutputProperty( object input )
-		=> input.GetType().GetInterface( "Editor.NodeEditor.IPlugIn" ).GetProperty( "ConnectedOutput" );
+		=> input.GetType().GetProperty( "ConnectedOutput" );
 
 	static object ConnectedOutput( object input ) => ConnectedOutputProperty( input ).GetValue( input );
 	static void Connect( object input, object output ) => ConnectedOutputProperty( input ).SetValue( input, output );
@@ -157,7 +157,7 @@ public partial class AnimationGraphEditorTests
 
 		object[] Paste( params object[] nodes )
 		{
-			var selection = Array.CreateInstance( source.GetType().GetInterface( "Editor.NodeEditor.INode" ), nodes.Length );
+			var selection = Array.CreateInstance( EditorType( "Node" ), nodes.Length );
 			nodes.CopyTo( selection, 0 );
 			var clipboard = Call( graph, "SerializeNodes", selection );
 			return ((IEnumerable)Call( graph, "DeserializeNodes", clipboard )).Cast<object>().ToArray();
