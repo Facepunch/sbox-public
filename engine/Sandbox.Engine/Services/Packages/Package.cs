@@ -133,7 +133,12 @@ public partial class Package
 	/// The total size of this package in MB. This only applies to packages from Asset Party, the total file size
 	/// of local packages are not calculated.
 	/// </summary>
-	public float FileSize => (Revision?.TotalSize ?? 0) / MathF.Pow( 1024, 2 );
+	public float FileSize => (Revision?.TotalSize ?? ListedFileSize) / MathF.Pow( 1024, 2 );
+
+	/// <summary>
+	/// Size in bytes reported by a search or listing, used when we don't have the full revision.
+	/// </summary>
+	internal long ListedFileSize { get; set; }
 
 	/// <summary>
 	/// Statistics for user interactions with this package
