@@ -154,6 +154,7 @@ partial class EdgeTool
 			{
 				var group = AddGroup( "Visualization" );
 				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSelectionBounds ) ) ) );
+				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSubdivisionGrid ) ) ) );
 			}
 
 			AddShortcuts(

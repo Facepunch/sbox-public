@@ -259,7 +259,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		}
 		else
 		{
-			// Publishing a paint preview creates a render model. Coalesce fast brush
+			// Publishing a vertex preview creates a render model. Coalesce fast brush
 			// updates without dropping dirty vertices or delaying an explicit rebuild.
 			if ( !immediate && !_nextPaintPreview ) return;
 
@@ -267,6 +267,8 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			{
 				_nextPaintPreview = 1f / 60f;
 				_paintedModel = painted;
+				if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Subdivision ) )
+					_editorEdges?.MarkDirty();
 				if ( _sceneObject.IsValid() )
 					_sceneObject.Model = painted;
 			}

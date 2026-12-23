@@ -213,6 +213,8 @@ public partial class PolygonMesh
 		public Vector2[] TextureCoord { get; set; } = Array.Empty<Vector2>();
 		public int[] MaterialIndex { get; set; } = Array.Empty<int>();
 		public int[] EdgeFlags { get; set; } = Array.Empty<int>();
+		byte[] SubdivisionLevels;
+		Dictionary<int, SubdivisionDetail> Detail;
 
 		const string SectionTopology = "topology";
 		const string SectionPositions = "positions";
@@ -255,6 +257,19 @@ public partial class PolygonMesh
 			hash = Add( hash, mesh.Colors.AsSpan() );
 			hash = Add( hash, mesh.TextureCoord.AsSpan() );
 			hash = Add( hash, mesh.MaterialIndex.AsSpan() );
+			if ( mesh._subdivisionLevels is not null ) hash = Add( hash, mesh._subdivisionLevels.AsSpan() );
+			if ( mesh._detail is not null )
+			{
+				for ( int face = 0; face < mesh.Topology.FaceCount; face++ )
+				{
+					if ( !mesh._detail.TryGetValue( face, out var data ) || !mesh.FaceHandleFromIndex( face ).IsValid ) continue;
+					hash = Add<int>( hash, [face] );
+					hash = Add<byte>( hash, data.Segments );
+					hash = Add<Vector3>( hash, data.Offsets );
+					hash = Add<Color32>( hash, data.Colors );
+					hash = Add<Color32>( hash, data.Blends );
+				}
+			}
 			return Add( hash, mesh.EdgeFlags.AsSpan() );
 		}
 
@@ -280,6 +295,35 @@ public partial class PolygonMesh
 			mesh.TextureCoord.CopyFrom( TextureCoord );
 			mesh.MaterialIndex.CopyFrom( MaterialIndex );
 			mesh.EdgeFlags.CopyFrom( EdgeFlags );
+			if ( SubdivisionLevels is not null )
+			{
+				if ( SubdivisionLevels.Length != mesh.Topology.FaceCount ) throw new JsonException( "Invalid subdivision face count" );
+				mesh.SubdivisionLevels.CopyFrom( SubdivisionLevels );
+			}
+			if ( Detail is not null )
+			{
+				foreach ( var (index, data) in Detail )
+				{
+					var face = mesh.FaceHandleFromIndex( index );
+					int level = mesh.GetSubdivisionLevel( face );
+					if ( level == 0 ) throw new JsonException( "Missing subdivision face" );
+					int sides = mesh.Topology.ComputeNumEdgesInFace( face );
+					if ( data.Segments is { } segments )
+					{
+						if ( segments.Length < 3 || segments.Sum( x => (int)x ) != sides ||
+							segments.Any( x => x == 0 || x > 1 << MaxSubdivisionLevel || (x & (x - 1)) != 0 ) )
+							throw new JsonException( "Invalid subdivision boundary" );
+						sides = segments.Length;
+					}
+					var grid = new SubdivisionGrid( sides, level );
+					if ( grid.VertexCount != data.Count ) throw new JsonException( "Invalid subdivision sample count" );
+					var copy = mesh.EditDetail( face, data.Count );
+					copy.Segments = data.Segments?.ToArray();
+					copy.Offsets = data.Offsets?.ToArray();
+					copy.Colors = data.Colors?.ToArray();
+					copy.Blends = data.Blends?.ToArray();
+				}
+			}
 
 			// Bind a fresh writer to the live mesh. The loaded arrays stay on the reader.
 			if ( !hasOverrides && StoredId is { } id )
@@ -299,7 +343,11 @@ public partial class PolygonMesh
 			var cornerNormals = edges.Count == 0 || mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan();
 			var secondaryBlends = edges.Count == 0 || mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan();
 
-			stream.Write( SectionCount + (secondaryBlends.Length > 0 ? 1 : 0) + (cornerNormals.Length > 0 ? 1 : 0)
+			var levels = mesh._subdivisionLevels is null ? default : mesh._subdivisionLevels.AsSpan();
+			bool subdivided = levels.ContainsAnyExcept( (byte)0 );
+			bool hasDetail = subdivided && mesh._detail is { Count: > 0 };
+			stream.Write( SectionCount + (subdivided ? 1 : 0) + (hasDetail ? 1 : 0)
+				+ (secondaryBlends.Length > 0 ? 1 : 0) + (cornerNormals.Length > 0 ? 1 : 0)
 				+ (mesh.CollisionTolerance > 0 ? 1 : 0) + (mesh.TriangulationTransform.HasValue ? 1 : 0) );
 			if ( mesh.CollisionTolerance > 0 )
 			{
@@ -317,6 +365,32 @@ public partial class PolygonMesh
 			}
 			if ( cornerNormals.Length > 0 ) WriteSection( ref stream, "cornernormals", cornerNormals, edges );
 			if ( secondaryBlends.Length > 0 ) WriteSection( ref stream, "secondaryblends", secondaryBlends, edges );
+
+			if ( subdivided ) WriteSection( ref stream, "subdivisionlevels", levels, faces );
+			if ( hasDetail )
+			{
+				stream.Write( SectionSubdivisionDetail );
+				int start = stream.Position;
+				stream.Write( 0 );
+				// Write in face order so brush order cannot change the saved bytes.
+				for ( int index = 0; index < levels.Length; index++ )
+				{
+					if ( levels[index] == 0 || !mesh._detail.TryGetValue( index, out var data ) ) continue;
+					var face = mesh.FaceHandleFromIndex( index );
+					if ( !face.IsValid || data.Count != mesh.GridFor( face, levels[index] ).VertexCount ) continue;
+					if ( data.Segments is { } segments && segments.Sum( x => (int)x ) != mesh.Topology.ComputeNumEdgesInFace( face ) ) continue;
+
+					int slot = faces[index];
+					WriteChannel( ref stream, slot, data.Count, Channel.Segments, data.Segments );
+					WriteChannel( ref stream, slot, data.Count, Channel.Offsets, data.Offsets );
+					WriteChannel( ref stream, slot, data.Count, Channel.Colors, data.Colors );
+					WriteChannel( ref stream, slot, data.Count, Channel.Blends, data.Blends );
+				}
+				int end = stream.Position;
+				stream.Position = start;
+				stream.Write( end - start - sizeof( int ) );
+				stream.Position = end;
+			}
 
 			stream.Write( SectionTopology );
 			mesh.Topology.Serialize( ref stream, vertices, edges, faces );
@@ -338,7 +412,7 @@ public partial class PolygonMesh
 			for ( int i = 0; i < sectionCount; i++ )
 			{
 				var name = stream.Read<string>();
-				int byteLength = stream.Read<int>();
+				int byteLength = ReadLength( ref stream, stream.Length );
 
 				switch ( name )
 				{
@@ -347,6 +421,17 @@ public partial class PolygonMesh
 						break;
 					case "triangulationtransform" or "hammertriangulationtransform" when byteLength == 10 * sizeof( float ):
 						TriangulationTransform = new Transform( stream.Read<Vector3>(), stream.Read<Rotation>(), stream.Read<Vector3>() );
+						break;
+					case SectionSubdivisionDetail or "subdivisiondetail":
+						ReadDetail( ref stream, stream.Position + byteLength, name == "subdivisiondetail" );
+						break;
+					case string section when section.StartsWith( "subdivisiondetail.", StringComparison.Ordinal ):
+						throw new JsonException( $"Unsupported mesh subdivision format '{section}'" );
+					case "subdivisionlevels":
+						if ( SubdivisionLevels is not null ) throw new JsonException( "Duplicate subdivision levels" );
+						SubdivisionLevels = ReadBytes( ref stream, byteLength );
+						if ( SubdivisionLevels.AsSpan().ContainsAnyExceptInRange( (byte)0, (byte)MaxSubdivisionLevel ) )
+							throw new JsonException( "Invalid mesh subdivision level" );
 						break;
 					case SectionTopology: Topology = ReadBytes( ref stream, byteLength ); break;
 					case SectionPositions: Positions = ReadSection<Vector3>( ref stream, byteLength ); break;
@@ -360,6 +445,81 @@ public partial class PolygonMesh
 					default: stream.Position += byteLength; break;
 				}
 			}
+		}
+
+		// Keep the sample layout version separate from the mesh blob. Channel identifiers
+		// are permanent. New optional channels can be skipped using their byte length.
+		const string SectionSubdivisionDetail = "subdivisiondetail.v1";
+		enum Channel : byte { Offsets = 1, Colors = 2, Blends = 3, Segments = 4 }
+
+		static void WriteChannel<T>( ref ByteStream stream, int face, int count, Channel channel, T[] values ) where T : unmanaged
+		{
+			if ( values is null ) return;
+			stream.Write( face );
+			stream.Write( count );
+			stream.Write( (byte)channel );
+			stream.Write( checked(values.Length * Unsafe.SizeOf<T>()) );
+			stream.Write( values.AsSpan() );
+		}
+
+		void ReadDetail( ref ByteStream stream, int end, bool legacy )
+		{
+			if ( Detail is not null ) throw new JsonException( "Duplicate subdivision detail" );
+			Detail = [];
+			while ( stream.Position < end )
+			{
+				if ( end - stream.Position < 2 * sizeof( int ) + 1 )
+					throw new JsonException( "Truncated subdivision record" );
+
+				int index = stream.Read<int>();
+				int count = stream.Read<int>();
+				byte id = stream.Read<byte>();
+				if ( index < 0 || count <= 0 ) throw new JsonException( "Invalid subdivision record" );
+				if ( !Detail.TryGetValue( index, out var data ) )
+					Detail.Add( index, data = new( count ) );
+				else if ( data.Count != count || legacy )
+					throw new JsonException( "Inconsistent subdivision record" );
+
+				// Early editor saves used a bit mask and a fixed sequence of channels.
+				if ( legacy )
+				{
+					if ( id is 0 or > 15 ) throw new JsonException( "Invalid subdivision channels" );
+					if ( (id & 8) != 0 ) data.Segments = ReadBytes( ref stream, ReadLength( ref stream, end ) );
+					if ( (id & 1) != 0 ) data.Offsets = ReadSamples<Vector3>( ref stream, count, end );
+					if ( (id & 2) != 0 ) data.Colors = ReadSamples<Color32>( ref stream, count, end );
+					if ( (id & 4) != 0 ) data.Blends = ReadSamples<Color32>( ref stream, count, end );
+					continue;
+				}
+
+				int length = ReadLength( ref stream, end );
+				switch ( (Channel)id )
+				{
+					case Channel.Offsets: data.Offsets = ReadSamples( ref stream, count, end, length, data.Offsets ); break;
+					case Channel.Colors: data.Colors = ReadSamples( ref stream, count, end, length, data.Colors ); break;
+					case Channel.Blends: data.Blends = ReadSamples( ref stream, count, end, length, data.Blends ); break;
+					case Channel.Segments:
+						if ( data.Segments is not null ) throw new JsonException( "Duplicate subdivision boundary" );
+						data.Segments = ReadBytes( ref stream, length );
+						break;
+					default: stream.Position += length; break;
+				}
+			}
+		}
+
+		static int ReadLength( ref ByteStream stream, int end )
+		{
+			if ( end - stream.Position < sizeof( int ) ) throw new JsonException( "Missing section length" );
+			int length = stream.Read<int>();
+			if ( (uint)length > end - stream.Position ) throw new JsonException( "Invalid mesh section length" );
+			return length;
+		}
+
+		static T[] ReadSamples<T>( ref ByteStream stream, int count, int end, int? declaredLength = null, T[] previous = null ) where T : unmanaged
+		{
+			long length = (long)count * Unsafe.SizeOf<T>();
+			if ( previous is not null || length > end - stream.Position || (declaredLength.HasValue && declaredLength != length) )
+				throw new JsonException( "Invalid subdivision samples" );
+			return ReadSection<T>( ref stream, (int)length );
 		}
 
 		static void WriteSection<T>( ref ByteStream stream, string name, ReadOnlySpan<T> data, HalfEdgeMesh.Mesh.Slots slots ) where T : unmanaged

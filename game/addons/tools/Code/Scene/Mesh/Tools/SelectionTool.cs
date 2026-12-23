@@ -261,6 +261,12 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 		}
 	}
 
+	public bool ShowSubdivisionGrid
+	{
+		get => EditorCookie.Get( "mesh.show-subdivision-grid", true );
+		set => EditorCookie.Set( "mesh.show-subdivision-grid", value );
+	}
+
 	protected virtual bool ShowSelectionBoundsDefault => false;
 
 	public bool ShowSelectionBounds
@@ -959,6 +965,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 				component.EditorRenderFlags = MeshComponent.MeshRenderFlags.None;
 		}
 		var flags = MeshComponent.MeshRenderFlags.Wireframe;
+		if ( ShowSubdivisionGrid )
+			flags |= MeshComponent.MeshRenderFlags.Subdivision;
 		if ( DrawVertices )
 			flags |= MeshComponent.MeshRenderFlags.Vertices;
 		foreach ( var component in _nextActiveMeshes )

@@ -47,6 +47,11 @@ public partial class PolygonMesh
 
 		FindFacesConnectedToVertices( connectedVertices, connectedVertices.Length, out var connectedFaces, out _ );
 
+		using var edit = BeginSubdivisionEdit();
+		if ( _subdivisionEdit is not null )
+			foreach ( var face in connectedFaces )
+				_subdivisionEdit.Capture( face );
+
 		// Compute the texture parameterization for each of the connected faces
 		ComputeTextureParametersForFaces( connectedFaces, out var connectedFaceTextureParameters );
 
@@ -153,7 +158,7 @@ public partial class PolygonMesh
 
 				// Add the new edge to the face
 				var hEdgeToNewNext = Topology.FindHalfEdgeConnectingVertices( hVertexB, hNewNextVertex );
-				Assert.True( Topology.AddEdgeToFace( hEdgeToNewNext, hPrevEdge, out _ ) );
+				Assert.True( AddEdgeToFace( hEdgeToNewNext, hPrevEdge, out _ ) );
 				Assert.True( Topology.FindHalfEdgeConnectingVertices( hNewNextVertex, hNewPrevVertex ) != HalfEdgeHandle.Invalid );
 
 				// If the previous edge is in the bevel set merge the vertices of the new previous edge
@@ -218,7 +223,7 @@ public partial class PolygonMesh
 						Assert.True( Topology.GetEndVertexConnectedToEdge( hIncomingEdge ) == loopVertices.LastOrDefault() );
 						Assert.True( Topology.GetEndVertexConnectedToEdge( hOutgoingEdge ) == hNewVertex );
 
-						Assert.True( Topology.AddEdgeToFace( hOutgoingEdge, hIncomingEdge, out _ ) );
+						Assert.True( AddEdgeToFace( hOutgoingEdge, hIncomingEdge, out _ ) );
 						Assert.True( Topology.FindHalfEdgeConnectingVertices( loopVertices.LastOrDefault(), hNewVertex ) != HalfEdgeHandle.Invalid );
 					}
 
@@ -250,7 +255,7 @@ public partial class PolygonMesh
 				var hIncomingEdge = FindProceedingHalfEdgeEndingAtVertex( hCurrentEdge, loopVertices.LastOrDefault() );
 				Assert.True( hIncomingEdge != HalfEdgeHandle.Invalid );
 
-				bool bAddedEdge = Topology.AddEdgeToFace( hCurrentEdge, hIncomingEdge, out _ );
+				bool bAddedEdge = AddEdgeToFace( hCurrentEdge, hIncomingEdge, out _ );
 				Assert.True( (!bAddedEdge) || Topology.FindHalfEdgeConnectingVertices( loopVertices[0], loopVertices.LastOrDefault() ) != HalfEdgeHandle.Invalid );
 			}
 
@@ -270,15 +275,6 @@ public partial class PolygonMesh
 				{
 					newOuterEdges.Add( hHalfEdge );
 				}
-			}
-		}
-
-		// Clear any sub-division on the faces connected to the bevel edges
-		{
-			Topology.FindFacesConnectedToHalfEdges( newOuterEdges, newOuterEdges.Count, out var newBevelFaces, out _ );
-			foreach ( var hFace in newBevelFaces )
-			{
-				//SetFaceSubdivisionLevel( hFace, POLYMESH_SUBDIVISION_LEVEL_0 );
 			}
 		}
 

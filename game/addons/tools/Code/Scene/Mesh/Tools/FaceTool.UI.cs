@@ -149,6 +149,7 @@ partial class FaceTool
 				group.Add( row2 );
 			}
 
+			BuildSubdivisionUI();
 			BuildTextureUI( so, target );
 
 			Layout.AddStretchCell();
@@ -156,6 +157,7 @@ partial class FaceTool
 			{
 				var group = AddGroup( "Visualization" );
 				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSelectionBounds ) ) ) );
+				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSubdivisionGrid ) ) ) );
 			}
 
 			{
