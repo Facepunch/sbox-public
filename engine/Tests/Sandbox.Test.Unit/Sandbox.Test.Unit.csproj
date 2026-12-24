@@ -13,6 +13,7 @@
 		<Compile Include="..\..\Tools\SboxBuild\Steps\TreeInstall.cs" Link="Build\TreeInstall.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\Steps\ContentManifest.cs" Link="Build\ContentManifest.cs" />
 		<Compile Include="..\..\Tools\SboxBuild\ParallelZip.cs" Link="Build\ParallelZip.cs" />
+		<Compile Include="..\..\Launcher\SboxServer\ShutdownSignalHandler.cs" Link="SboxServer\ShutdownSignalHandler.cs" />
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
 		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />
