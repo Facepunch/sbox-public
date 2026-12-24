@@ -25,7 +25,7 @@ public class JoinWaitTests
 			var turn = new TaskCompletionSource();
 			var entry = (channel, turn);
 			Waiting.Add( entry );
-			channel.SetJoinStatus( $"You are number {Waiting.Count} in line" );
+			channel.SetJoinStatus( $"You are number {Waiting.Count} in line", "About 6 minutes" );
 
 			using var _ = left.Register( () => turn.TrySetCanceled() );
 
@@ -67,6 +67,9 @@ public class JoinWaitTests
 
 		Assert.AreEqual( 1, queue.Waiting.Count );
 		Assert.AreEqual( "You are number 1 in line", LoadingScreen.Title );
+		Assert.AreEqual( "About 6 minutes", LoadingScreen.Subtitle );
+		Assert.IsTrue( joiner.System.IsHeldByHost );
+		Assert.IsTrue( LoadingScreen.IsWaiting );
 		Assert.IsFalse( joiner.IsConnected );
 		Assert.IsFalse( sim.As( sim.Host, () => Connection.All.Contains( queue.Waiting[0].Channel ) ), "Not a player yet" );
 
@@ -84,6 +87,9 @@ public class JoinWaitTests
 		LetIn( sim, queue );
 		sim.RunSeconds( 2 );
 		Assert.IsTrue( joiner.IsConnected, $"{joiner.Local.State}" );
+		Assert.IsFalse( joiner.System.IsHeldByHost );
+		Assert.IsFalse( LoadingScreen.IsWaiting );
+		Assert.AreEqual( "", LoadingScreen.Subtitle );
 	}
 
 	[TestMethod]

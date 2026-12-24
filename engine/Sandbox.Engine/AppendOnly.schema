@@ -5,6 +5,7 @@ Sandbox.LargeNetworkFiles.RequestFile Name:string Source:string Version:long Off
 Sandbox.LoadSceneBeginMsg Target:string SceneId:System.Guid Id:System.Guid
 Sandbox.LoadSceneSnapshotMsg Snapshot:Sandbox.Network.SnapshotMsg MountedVPKs:System.Collections.Generic.List<string> Map:string SceneId:System.Guid Id:System.Guid
 Sandbox.Network.ChannelInfo Id:System.Guid
+Sandbox.Network.JoinStatusMsg HandshakeId:System.Guid Title:string Detail:string
 Sandbox.Network.RequestInitialSnapshot UserData:System.Collections.Generic.Dictionary<string,string> HandshakeId:System.Guid SceneBaseline:ulong
 Sandbox.Network.ServerInfo ServerData:System.Collections.Generic.Dictionary<string,string> ServerName:string MapName:string Host:Sandbox.Network.ChannelInfo HostSteamId:ulong Assigned:Sandbox.Network.ChannelInfo MaxPlayers:int EngineVersion:int GamePackage:string GameWorkshopId:ulong GameWorkshopVersion:long Map:string HandshakeId:System.Guid IsDeveloperHost:bool HostMigration:bool IsDedicatedServer:bool PasswordRequired:bool ApiVersion:int
 Sandbox.Network.SnapshotMsg Time:double SceneData:string BlobData:byte[] BlobSources:System.Collections.Generic.List<string> NetworkObjects:System.Collections.Generic.List<object> GameObjectSystems:System.Collections.Generic.List<Sandbox.Network.SnapshotMsg.GameObjectSystemData>

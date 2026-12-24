@@ -15,6 +15,7 @@ internal sealed class PartyJoinController : IDisposable
 	readonly Func<string, CancellationToken, Action<LoadingProgress?>, Task> _connect;
 	readonly Action _stopConnecting;
 	readonly Func<string, bool> _isInGame;
+	readonly Func<bool> _isHeldByHost;
 	CancellationTokenSource _attempt;
 	Target _target;
 	bool _hasTarget;
@@ -30,12 +31,13 @@ internal sealed class PartyJoinController : IDisposable
 	internal Task PendingTask { get; private set; } = Task.CompletedTask;
 
 	internal PartyJoinController( Func<string, CancellationToken, Action<LoadingProgress?>, Task> download,
-		Func<string, CancellationToken, Action<LoadingProgress?>, Task> connect, Action stopConnecting, Func<string, bool> isInGame = null )
+		Func<string, CancellationToken, Action<LoadingProgress?>, Task> connect, Action stopConnecting, Func<string, bool> isInGame = null, Func<bool> isHeldByHost = null )
 	{
 		_download = download;
 		_connect = connect;
 		_stopConnecting = stopConnecting;
 		_isInGame = isInGame;
+		_isHeldByHost = isHeldByHost;
 	}
 
 	internal void Update( Target target, double now, LoadingProgress? hostProgress = null )
@@ -74,6 +76,10 @@ internal sealed class PartyJoinController : IDisposable
 		if ( hostProgress is { } host && (_hostProgress is not { } previous || host.Fraction != previous.Fraction || host.Title != previous.Title) )
 			_lastActivity = now;
 		_hostProgress = hostProgress;
+
+		// The server lets us wait, for as long as it takes
+		if ( Stage == PartyRoom.JoinStage.Connecting && _isHeldByHost?.Invoke() == true )
+			_lastActivity = now;
 
 		// A loaded game may have its own menu. Give the leader time to set up a server.
 		var waitingForServer = target.State == PartyRoom.OwnerJoinState.Unavailable && Stage == PartyRoom.JoinStage.WaitingForHost;

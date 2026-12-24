@@ -17,10 +17,12 @@ struct KickMsg
 /// What someone whose join is waiting sees on their loading screen, see <see cref="Connection.SetJoinStatus"/>.
 /// </summary>
 [Expose]
+[BytePack.AppendOnly]
 struct JoinStatusMsg
 {
 	public Guid HandshakeId { get; set; }
-	public string Text { get; set; }
+	public string Title { get; set; }
+	public string Detail { get; set; }
 }
 
 [Expose]

@@ -326,17 +326,19 @@ public abstract partial class Connection : BytePack.ISerializer
 	}
 
 	/// <summary>
-	/// Show a line of text on the loading screen of someone who is waiting to join, such as their place in a queue.
+	/// Tell someone who is waiting to join what they're waiting for, on their loading screen.
 	/// Only works on the host, during <see cref="Component.INetworkListener.OnConnecting"/>.
 	/// </summary>
-	public void SetJoinStatus( string text )
+	/// <param name="title">The line where the loading screen says what it's doing, such as "You are number 4 in line".</param>
+	/// <param name="detail">Smaller, under the title, such as "About 6 minutes".</param>
+	public void SetJoinStatus( string title, string detail = null )
 	{
 		Assert.True( Networking.IsHost );
 
 		if ( JoinWait is null )
 			return;
 
-		SendMessage( new JoinStatusMsg { HandshakeId = HandshakeId, Text = text } );
+		SendMessage( new JoinStatusMsg { HandshakeId = HandshakeId, Title = title, Detail = detail } );
 	}
 
 	/// <summary>

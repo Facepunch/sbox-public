@@ -474,6 +474,7 @@ internal partial class NetworkSystem
 			throw new UnauthorizedAccessException();
 
 		Connection.Local.State = Connection.ChannelState.Welcome;
+		OnLetIn();
 
 		log.Trace( "Welcome!" );
 
@@ -719,7 +720,24 @@ internal partial class NetworkSystem
 		if ( !source.IsHost || Connection.Local is not { State: Connection.ChannelState.LoadingServerInformation } local || msg.HandshakeId != local.HandshakeId )
 			return;
 
-		LoadingScreen.Title = (msg.Text ?? "").Truncate( MaxJoinStatusLength );
+		IsHeldByHost = true;
+		LoadingScreen.IsWaiting = true;
+		LoadingScreen.Title = (msg.Title ?? "").Truncate( MaxJoinStatusLength );
+		LoadingScreen.Subtitle = (msg.Detail ?? "").Truncate( MaxJoinStatusLength );
+	}
+
+	/// <summary>
+	/// The host lets us wait before it decides whether we get in, see <see cref="Component.INetworkListener.OnConnecting"/>.
+	/// </summary>
+	internal bool IsHeldByHost { get; private set; }
+
+	void OnLetIn()
+	{
+		if ( !IsHeldByHost ) return;
+
+		IsHeldByHost = false;
+		LoadingScreen.IsWaiting = false;
+		LoadingScreen.Subtitle = "";
 	}
 
 	const int MaxJoinStatusLength = 200;

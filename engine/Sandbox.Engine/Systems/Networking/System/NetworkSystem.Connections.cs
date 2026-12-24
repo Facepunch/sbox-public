@@ -136,6 +136,7 @@ internal partial class NetworkSystem
 		// Invalidate outstanding work immediately. The next ServerInfo supplies a new ID.
 		ClearEarlyMessages();
 		_joinStage = JoinStage.AwaitingSnapshot;
+		OnLetIn();
 		var local = Connection.Local;
 		local.HandshakeId = Guid.Empty;
 		ClientHandshakeEnded?.Invoke();

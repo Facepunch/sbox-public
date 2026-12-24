@@ -47,6 +47,11 @@ public static class LoadingView
 	public static double? StepFraction => LoadingScreen.StepFraction;
 
 	/// <summary>
+	/// The server lets us wait, like in a queue - the title says for what.
+	/// </summary>
+	public static bool IsWaiting => LoadingScreen.IsWaiting;
+
+	/// <summary>
 	/// How far the whole load is across its stages, 0 to 1. Null when no game is loading.
 	/// </summary>
 	public static double? LoadFraction => LoadingScreen.LoadFraction;
