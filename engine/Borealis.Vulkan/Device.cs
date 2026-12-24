@@ -298,6 +298,9 @@ public sealed unsafe partial class Device : IDisposable
 			Vk = CreateLogicalDevice( options, surfaceCapabilities2, out var features, out var computeFamily );
 			StageAll = Bindings.Vk.StageVertex | Bindings.Vk.StageFragment | Bindings.Vk.StageCompute | (features.meshShaders ? Bindings.Vk.StageTask | Bindings.Vk.StageMesh : 0);
 			independentSets = pipelineLibraries && Adapter.VendorId != 0x10DE;
+			// Intel's Windows Vulkan driver (igvk64.dll) access-violates when vkGetPipelineCacheData runs
+			// concurrently with vkCreateGraphicsPipelines or vkCreateComputePipelines on the same cache.
+			SyncPipelineCache = OperatingSystem.IsWindows() && Adapter.VendorId == 0x8086;
 			ComputePushStages = pipelineLibraries ? StageAll : Bindings.Vk.StageCompute;
 			graphicsQueue = new DeviceQueue( this, Vk, queueFamilies[0], QueueType.Graphics );
 			computeQueue = computeFamily ? new DeviceQueue( this, Vk, queueFamilies[1], QueueType.Compute ) : graphicsQueue;
@@ -418,6 +421,7 @@ public sealed unsafe partial class Device : IDisposable
 				Vk.vkDestroyDevice( Vk.Device, null );
 			}
 
+			pipelineCacheUse.Dispose();
 			DestroyInstance();
 			throw;
 		}
@@ -1366,7 +1370,7 @@ public sealed unsafe partial class Device : IDisposable
 		CollectGarbage( force: true );
 		DestroyAllResources();
 		Bindless.Dispose();
-		SavePipelineCache();
+		SavePipelineCacheOnTeardown();
 		PruneSpirv();
 		DestroyPipelineCache();
 		graphicsQueue.Dispose();

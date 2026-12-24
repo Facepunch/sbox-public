@@ -1308,7 +1308,17 @@ public sealed unsafe partial class Device
 		};
 
 		ulong pipeline;
-		using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name},{DescribeStage( "compute", info.Shader, info.Entry, info.Constants )})" );
+		var sync = SyncPipelineCache;
+		if ( sync ) pipelineCacheUse.EnterReadLock();
+		try
+		{
+			PipelineCacheAccessForTests?.Invoke( false );
+			using ( Enter( "vkCreateComputePipelines" ) ) using ( InCall( "vkCreateComputePipelines"u8, info.Name ) ) Vk.vkCreateComputePipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateComputePipelines ({info.Name},{DescribeStage( "compute", info.Shader, info.Entry, info.Constants )})" );
+		}
+		finally
+		{
+			if ( sync ) pipelineCacheUse.ExitReadLock();
+		}
 		return pipeline;
 	}
 
@@ -1365,10 +1375,10 @@ public sealed unsafe partial class Device
 	void CreatePipelineCache( ReadOnlySpan<byte> data, bool fromFile = false )
 	{
 		using var scope = Enter( "Create Pipeline Cache" );
+		ulong cache;
 		fixed ( byte* initial = data )
 		{
 			var info = new VkPipelineCacheCreateInfo { sType = VkStructureType.PipelineCacheCreateInfo, initialDataSize = (nuint)data.Length, pInitialData = initial };
-			ulong cache;
 
 			// Data from another driver or GPU is rejected; start empty then
 			PipelineCacheLoaded = !data.IsEmpty;
@@ -1382,23 +1392,33 @@ public sealed unsafe partial class Device
 				info.pInitialData = null;
 				Vk.vkCreatePipelineCache( Vk.Device, &info, null, &cache ).Check( "vkCreatePipelineCache" );
 			}
-
-			Volatile.Write( ref pipelineCache, cache );
 		}
 
-		savedSize = CacheSize();
+		savedSize = CacheSize( cache );
+		Volatile.Write( ref pipelineCache, cache );
 	}
 
 	// The cache's size when loaded or last saved: pipelines made from it (the part manifest's at load, say) don't grow it
 	nuint savedSize;
 
-	nuint CacheSize()
+	nuint CacheSize( ulong cache )
 	{
 		nuint size;
-		return Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, null ) == VkResult.Success ? size : 0;
+		return Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, null ) == VkResult.Success ? size : 0;
 	}
 
 	readonly object pipelineCacheGate = new();
+	readonly ReaderWriterLockSlim pipelineCacheUse = new();
+
+	/// <summary>
+	/// Whether pipeline creation and <c>vkGetPipelineCacheData</c> are synchronized with a reader-writer lock.
+	/// Enabled on Intel Windows where <c>igvk64.dll</c> faults on concurrent cache reads and pipeline builds.
+	/// </summary>
+	internal bool SyncPipelineCache { get; set; }
+
+	/// <summary>Test hook invoked while holding the pipeline-cache synchronization region: true for a save, false for a build.</summary>
+	internal Action<bool> PipelineCacheAccessForTests { get; set; }
+
 	string pipelineCachePath;
 	string gameCachePath;
 	ulong menuPipelineCache;
@@ -1449,34 +1469,75 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public bool SavePipelineCache()
 	{
-		lock ( pipelineCacheGate ) return SaveCurrentPipelineCache();
+		if ( !TryLease() ) return false;
+		try
+		{
+			lock ( pipelineCacheGate ) return SaveCurrentPipelineCache();
+		}
+		finally
+		{
+			EndLease();
+		}
+	}
+
+	void SavePipelineCacheOnTeardown()
+	{
+		lock ( pipelineCacheGate ) SaveCurrentPipelineCache();
 	}
 
 	bool SaveCurrentPipelineCache()
 	{
-		if ( pipelineCachePath is null || pipelineCache == 0 ) return false;
+		var path = pipelineCachePath;
+		var cache = Volatile.Read( ref pipelineCache );
+		if ( path is null || cache == 0 ) return false;
 		partManifest?.Save();
 
 		// Parts and optimised links go into the cache too, the latter on background threads after their pipelines were made
 		var made = Volatile.Read( ref pipelinesMade ) + Volatile.Read( ref partsMade ) + Volatile.Read( ref optimisedMade );
 		if ( made == Volatile.Read( ref pipelinesSaved ) ) return false;
 
-		// Made from what the cache had (nothing new), or grown past what a file holds: looked at again once more are made
-		var size = CacheSize();
-		if ( size == savedSize || size == 0 || size > PipelineCacheFile.MaxBytes )
-		{
-			Volatile.Write( ref pipelinesSaved, made );
-			return false;
-		}
-
-		// Read into native memory: a map's cache runs to hundreds of MiB, which as a managed array went to the large object
-		// heap on every save
-		var data = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc( size );
+		byte* data = null;
+		nuint size = 0;
+		var sync = SyncPipelineCache;
+		if ( sync ) pipelineCacheUse.EnterWriteLock();
 		try
 		{
+			PipelineCacheAccessForTests?.Invoke( true );
+
+			// Made from what the cache had (nothing new), or grown past what a file holds: looked at again once more are made
+			size = CacheSize( cache );
+			if ( size == savedSize || size == 0 || size > PipelineCacheFile.MaxBytes )
+			{
+				Volatile.Write( ref pipelinesSaved, made );
+				return false;
+			}
+
+			// Read into native memory: a map's cache runs to hundreds of MiB, which as a managed array went to the large object
+			// heap on every save
+			var capacity = size;
+			data = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc( capacity );
+
 			// Grown since it was sized: the next save takes it whole
-			if ( Vk.vkGetPipelineCacheData( Vk.Device, pipelineCache, &size, data ) != VkResult.Success ) return false;
-			if ( !PipelineCacheFile.Save( pipelineCachePath, new ReadOnlySpan<byte>( data, (int)size ), pipelineCacheGeneration ) ) return false;
+			if ( Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, data ) != VkResult.Success || size == 0 || size > capacity )
+			{
+				System.Runtime.InteropServices.NativeMemory.Free( data );
+				data = null;
+				return false;
+			}
+		}
+		catch
+		{
+			if ( data != null ) System.Runtime.InteropServices.NativeMemory.Free( data );
+			throw;
+		}
+		finally
+		{
+			if ( sync ) pipelineCacheUse.ExitWriteLock();
+		}
+
+		try
+		{
+			if ( !PipelineCacheFile.Save( path, new ReadOnlySpan<byte>( data, (int)size ), pipelineCacheGeneration ) ) return false;
 		}
 		finally
 		{
@@ -1493,23 +1554,49 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public byte[] GetPipelineCacheData()
 	{
-		var cache = Volatile.Read( ref pipelineCache );
-		nuint size;
-		Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, null ).Check( "vkGetPipelineCacheData" );
-		var data = new byte[(int)size];
-		fixed ( byte* p = data ) Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, p ).Check( "vkGetPipelineCacheData" );
-		return data;
+		if ( !TryLease() ) return [];
+		var sync = SyncPipelineCache;
+		try
+		{
+			if ( sync ) pipelineCacheUse.EnterWriteLock();
+			try
+			{
+				var cache = Volatile.Read( ref pipelineCache );
+				if ( cache == 0 ) return [];
+				nuint size;
+				Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, null ).Check( "vkGetPipelineCacheData" );
+				if ( size == 0 ) return [];
+				var data = new byte[(int)size];
+				fixed ( byte* p = data ) Vk.vkGetPipelineCacheData( Vk.Device, cache, &size, p ).Check( "vkGetPipelineCacheData" );
+				return size < (nuint)data.Length ? data[..(int)size] : data;
+			}
+			finally
+			{
+				if ( sync ) pipelineCacheUse.ExitWriteLock();
+			}
+		}
+		finally
+		{
+			EndLease();
+		}
 	}
 
 	void DestroyPipelineCache()
 	{
-		foreach ( var layout in pipelineLayouts.Values ) Vk.vkDestroyPipelineLayout( Vk.Device, layout, null );
-		foreach ( var layout in retiredPipelineLayouts ) Vk.vkDestroyPipelineLayout( Vk.Device, layout, null );
-		pipelineLayouts.Clear();
-		retiredPipelineLayouts.Clear();
-		Vk.vkDestroyDescriptorSetLayout( Vk.Device, emptySetLayout, null );
-		Vk.vkDestroyPipelineCache( Vk.Device, pipelineCache, null );
-		if ( menuPipelineCache != 0 ) Vk.vkDestroyPipelineCache( Vk.Device, menuPipelineCache, null );
+		lock ( pipelineCacheGate )
+		{
+			foreach ( var layout in pipelineLayouts.Values ) Vk.vkDestroyPipelineLayout( Vk.Device, layout, null );
+			foreach ( var layout in retiredPipelineLayouts ) Vk.vkDestroyPipelineLayout( Vk.Device, layout, null );
+			pipelineLayouts.Clear();
+			retiredPipelineLayouts.Clear();
+			Vk.vkDestroyDescriptorSetLayout( Vk.Device, emptySetLayout, null );
+			var cache = Interlocked.Exchange( ref pipelineCache, 0 );
+			if ( cache != 0 ) Vk.vkDestroyPipelineCache( Vk.Device, cache, null );
+			var menu = Interlocked.Exchange( ref menuPipelineCache, 0 );
+			if ( menu != 0 ) Vk.vkDestroyPipelineCache( Vk.Device, menu, null );
+		}
+
+		pipelineCacheUse.Dispose();
 	}
 
 	//
