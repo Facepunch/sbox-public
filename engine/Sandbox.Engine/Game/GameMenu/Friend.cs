@@ -38,10 +38,12 @@ public partial struct Friend : IEquatable<Friend>
 		? Sandbox.Utility.Steam.GetAnonymousName( Id )
 		: (!SteamFriends.IsInstalled ? null : _nameCache.GetOrCreate( Id, ReadPersonaName ));
 
+	const string PlaceholderName = "[unknown]";
+
 	static string ReadPersonaName( ulong id )
 	{
 		var name = SteamNative.Friends.GetFriendPersonaName( id );
-		if ( string.IsNullOrEmpty( name ) || name == "[unknown]" )
+		if ( string.IsNullOrEmpty( name ) || name == PlaceholderName )
 			SteamFriends.RequestUserInformation( id );
 
 		return name;
@@ -62,7 +64,8 @@ public partial struct Friend : IEquatable<Friend>
 			if ( !string.IsNullOrWhiteSpace( Nickname ) )
 				return Nickname;
 
-			return string.IsNullOrWhiteSpace( Name ) ? null : Name;
+			var name = Name;
+			return string.IsNullOrWhiteSpace( name ) || name == PlaceholderName ? null : name;
 		}
 	}
 
