@@ -14,6 +14,7 @@ internal static class WindowInput
 	static IntPtr editorWindow, focusWindow;
 	static IHostInputSurface hostSurface;
 	static bool hostFocused;
+	static string hostCursor;
 	static IntPtr InputWindow => editorWindow != IntPtr.Zero ? editorWindow : GameWindow.Current?.Handle ?? IntPtr.Zero;
 
 	internal static void Initialize()
@@ -22,6 +23,7 @@ internal static class WindowInput
 		initialized = true;
 		active = focused = relative = false;
 		editorWindow = focusWindow = IntPtr.Zero;
+		hostCursor = null;
 		noIme = CommandLine.HasSwitch( "-noime" );
 		imeAllowed = !noIme;
 		Sdl.SetHint( "SDL_TOUCH_MOUSE_EVENTS", "0" );
@@ -48,7 +50,26 @@ internal static class WindowInput
 	/// wraps it. Set it before its focus changes, which come through <see cref="OnEditorGameFocusChange"/> with a zero
 	/// window, and clear it after the surface lost focus.
 	/// </summary>
-	internal static void SetHostSurface( IHostInputSurface surface ) => hostSurface = surface;
+	internal static void SetHostSurface( IHostInputSurface surface )
+	{
+		hostSurface = surface;
+		hostCursor = null;
+	}
+
+	/// <summary>
+	/// Set the cursor for the active game surface, forwarding to the host surface when Qt owns the play widget.
+	/// </summary>
+	internal static void SetCursor( string name )
+	{
+		if ( hostSurface is not null )
+		{
+			hostCursor = name;
+			if ( focused ) hostSurface.SetCursor( name );
+			return;
+		}
+
+		SdlCursors.SetCursor( name );
+	}
 
 	/// <summary>The play widget's <c>SDL_Window*</c> gained or lost focus.</summary>
 	internal static void OnEditorGameFocusChange( IntPtr window, bool value )
@@ -82,11 +103,16 @@ internal static class WindowInput
 	{
 		focused = value;
 		InputRouter.OnWindowActive( focused );
-		if ( focused ) SdlCursors.Restore();
+		if ( focused )
+		{
+			if ( hostSurface is not null ) hostSurface.SetCursor( hostCursor ?? "arrow" );
+			else SdlCursors.Restore();
+		}
 		else
 		{
 			SetRelativeMouseMode( false );
-			SdlCursors.ShowArrow();
+			if ( hostSurface is not null ) hostSurface.SetCursor( "arrow" );
+			else SdlCursors.ShowArrow();
 		}
 	}
 
@@ -178,6 +204,7 @@ internal static class WindowInput
 		editorWindow = focusWindow = IntPtr.Zero;
 		hostSurface = null;
 		hostFocused = false;
+		hostCursor = null;
 		SdlCursors.Shutdown();
 		if ( !Application.IsHeadless ) SdlWindow.WarnIfFailed( Sdl.EnableScreenSaver() );
 	}

@@ -4,6 +4,7 @@ using Sandbox.Engine;
 using Sandbox.UI;
 using UITests.Controls;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
@@ -241,6 +242,51 @@ public unsafe class WindowInputTests
 		Assert.IsFalse( SdlCursors.CreateCursor( "failed", pixels, 2, 2, 0, 0 ) );
 		Assert.AreEqual( 2, surfacesDestroyed );
 		Assert.IsFalse( SdlCursors.HasUserCursor( "failed" ) );
+	} );
+
+	sealed class FakeHostInputSurface : IHostInputSurface
+	{
+		public readonly List<string> Cursors = new();
+		public bool Captured { get; private set; }
+		public Vector2? LastWarp { get; private set; }
+
+		public bool SetMouseCapture( bool capture )
+		{
+			Captured = capture;
+			return Captured;
+		}
+
+		public void WarpCursor( Vector2 position ) => LastWarp = position;
+		public void SetCursor( string name ) => Cursors.Add( name );
+	}
+
+	[TestMethod]
+	public void HostSurfaceReceivesCursorChangesAndRestoresOnFocus() => WithInput( () =>
+	{
+		var surface = new FakeHostInputSurface();
+		WindowInput.SetHostSurface( surface );
+
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		CollectionAssert.AreEqual( new[] { "arrow" }, surface.Cursors );
+
+		var sdlShowsBefore = shows;
+		WindowInput.SetCursor( "pointer" );
+		Assert.AreEqual( sdlShowsBefore, shows, "Host surface cursor updates must not touch SDL cursors." );
+		CollectionAssert.AreEqual( new[] { "arrow", "pointer" }, surface.Cursors );
+
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+		CollectionAssert.AreEqual( new[] { "arrow", "pointer", "arrow" }, surface.Cursors );
+
+		WindowInput.SetCursor( "crosshair" );
+		CollectionAssert.AreEqual( new[] { "arrow", "pointer", "arrow" }, surface.Cursors, "Unfocused host surfaces should defer cursor updates until refocused." );
+
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, true );
+		CollectionAssert.AreEqual( new[] { "arrow", "pointer", "arrow", "crosshair" }, surface.Cursors );
+
+		WindowInput.OnEditorGameFocusChange( IntPtr.Zero, false );
+		WindowInput.SetHostSurface( null );
+		WindowInput.SetCursor( "ibeam" );
+		Assert.AreEqual( (IntPtr)101, selected );
 	} );
 
 	[TestMethod]
