@@ -14,6 +14,7 @@ public partial class BaseCombatWeapon
 	/// One pellet's hit inside a <see cref="ShotClaim"/> - where it was fired from, what it hit and
 	/// where. Pellets that missed, or hit nothing that can take damage or a push, aren't claimed.
 	/// </summary>
+	[BytePack.AppendOnly]
 	public record struct PelletClaim(
 		Vector3 Origin,
 		Vector3 Position,
@@ -31,6 +32,7 @@ public partial class BaseCombatWeapon
 	/// On claimed hits <see cref="DamageInfo.Hitbox"/> is null - hitgroups arrive as tags on each
 	/// pellet (e.g. "head") instead, resolved on the client.
 	/// </summary>
+	[BytePack.AppendOnly]
 	public record struct ShotClaim(
 		int Sequence,
 		float Damage,

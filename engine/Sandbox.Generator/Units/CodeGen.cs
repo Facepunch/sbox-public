@@ -948,17 +948,17 @@ namespace Sandbox.Generator
 				.FirstOrDefault();
 		}
 
-		private static string GetUniqueMethodIdentityString( IMethodSymbol method )
+		private static string GetUniqueMethodIdentityString( IMethodSymbol method, int parameterCount )
 		{
 			// Needs to keep in sync with Sandbox.MethodDescription.GetIdentityHashString()
 
 			var returnTypeName = method.ReturnsVoid ? "Void" : SanitizeTypeName( method.ReturnType );
-			return $"{returnTypeName}.{SanitizeTypeName( method.ContainingType, true )}.{method.Name}.{string.Join( ",", method.Parameters.Select( p => SanitizeTypeName( p.Type ) ) )}";
+			return $"{returnTypeName}.{SanitizeTypeName( method.ContainingType, true )}.{method.Name}.{string.Join( ",", method.Parameters.Take( parameterCount ).Select( p => SanitizeTypeName( p.Type ) ) )}";
 		}
 
-		private static int GetUniqueMethodIdentity( IMethodSymbol method )
+		internal static int GetUniqueMethodIdentity( IMethodSymbol method, int parameterCount = int.MaxValue )
 		{
-			return GetUniqueMethodIdentityString( method ).FastHash();
+			return GetUniqueMethodIdentityString( method, parameterCount ).FastHash();
 		}
 
 		private static string MakeMethodIdentitySafe( int identity )

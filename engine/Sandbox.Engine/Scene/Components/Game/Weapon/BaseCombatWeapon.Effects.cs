@@ -38,6 +38,7 @@ public partial class BaseCombatWeapon
 	/// A resolved shot's presentation data - the muzzle <see cref="Origin"/> (for the tracer, null uses the
 	/// muzzle transform) and the hit result (for the impact). Handed to <see cref="OnShootEffects(ShotEffect)"/>.
 	/// </summary>
+	[BytePack.AppendOnly]
 	public record struct ShotEffect(
 		Vector3 HitPosition,
 		bool Hit,

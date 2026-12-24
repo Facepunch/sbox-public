@@ -1,0 +1,61 @@
+Sandbox.BaseCombatWeapon.PelletClaim Origin:Vector3 Position:Vector3 Direction:Vector3 HitObject:Sandbox.GameObject Tags:Sandbox.TagSet Bone:int?
+Sandbox.BaseCombatWeapon.ShotClaim Sequence:int Damage:float Force:float Pellets:Sandbox.BaseCombatWeapon.PelletClaim[]
+Sandbox.BaseCombatWeapon.ShotEffect HitPosition:Vector3 Hit:bool Normal:Vector3 HitObject:Sandbox.GameObject Surface:Sandbox.Surface Origin:Vector3? NoEvents:bool
+Sandbox.LargeNetworkFiles.RequestFile Name:string Source:string Version:long Offset:long Fingerprint:ulong
+Sandbox.LoadSceneBeginMsg Target:string SceneId:System.Guid Id:System.Guid
+Sandbox.LoadSceneSnapshotMsg Snapshot:Sandbox.Network.SnapshotMsg MountedVPKs:System.Collections.Generic.List<string> Map:string SceneId:System.Guid Id:System.Guid
+Sandbox.Network.ChannelInfo Id:System.Guid
+Sandbox.Network.RequestInitialSnapshot UserData:System.Collections.Generic.Dictionary<string,string> HandshakeId:System.Guid SceneBaseline:ulong
+Sandbox.Network.ServerInfo ServerData:System.Collections.Generic.Dictionary<string,string> ServerName:string MapName:string Host:Sandbox.Network.ChannelInfo HostSteamId:ulong Assigned:Sandbox.Network.ChannelInfo MaxPlayers:int EngineVersion:int GamePackage:string GameWorkshopId:ulong GameWorkshopVersion:long Map:string HandshakeId:System.Guid IsDeveloperHost:bool HostMigration:bool IsDedicatedServer:bool PasswordRequired:bool ApiVersion:int
+Sandbox.Network.SnapshotMsg Time:double SceneData:string BlobData:byte[] BlobSources:System.Collections.Generic.List<string> NetworkObjects:System.Collections.Generic.List<object> GameObjectSystems:System.Collections.Generic.List<Sandbox.Network.SnapshotMsg.GameObjectSystemData>
+Sandbox.Network.SnapshotMsg.GameObjectSystemData SnapshotData:byte[] TableData:byte[] Type:int Id:System.Guid
+Sandbox.Network.Welcome HandshakeId:System.Guid SceneResource:ulong
+Sandbox.UserInfo SteamId:Sandbox.SteamId Name:string ConnectionTime:System.DateTimeOffset UserData:System.Collections.Generic.Dictionary<string,string> EngineVersion:int PartyId:Sandbox.SteamId AuthTicket:byte[] HandshakeId:System.Guid IsVr:bool InventoryBlob:byte[] Password:string ApiVersion:int
+rpc:Sandbox.BaseChair.AskToLeave player:Sandbox.PlayerController
+rpc:Sandbox.BaseChair.Eject player:Sandbox.PlayerController
+rpc:Sandbox.BaseChair.EjectTo player:Sandbox.PlayerController exitPoint:Vector3
+rpc:Sandbox.BaseChair.EnterChair player:Sandbox.PlayerController
+rpc:Sandbox.BaseChair.Sit player:Sandbox.PlayerController
+rpc:static:Sandbox.BaseCombatWeapon.ApplyRemoteBulletHit prop:Sandbox.Prop origin:Vector3 position:Vector3 impulse:Vector3 damage:float attacker:Sandbox.GameObject weapon:Sandbox.GameObject tags:Sandbox.TagSet
+rpc:static:Sandbox.BaseCombatWeapon.ApplyRemoteImpulse body:Sandbox.Rigidbody point:Vector3 linear:Vector3 angular:Vector3
+rpc:Sandbox.BaseCombatWeapon.BroadcastShotEffectVolley volley:Sandbox.BaseCombatWeapon.ShotEffect[]
+rpc:Sandbox.BaseCombatWeapon.CancelReloadHost
+rpc:Sandbox.BaseCombatWeapon.ClaimShot claim:Sandbox.BaseCombatWeapon.ShotClaim
+rpc:Sandbox.BaseCombatWeapon.HostTakeClip1 amount:int
+rpc:Sandbox.BaseCombatWeapon.HostTakeClip2 amount:int
+rpc:Sandbox.BaseCombatWeapon.RelayShotEffectVolley volley:Sandbox.BaseCombatWeapon.ShotEffect[]
+rpc:Sandbox.BaseCombatWeapon.ReloadHost
+rpc:Sandbox.BaseInventoryComponent.HostDrop item:Sandbox.BaseInventoryItem
+rpc:Sandbox.BaseInventoryComponent.HostMoveSlot fromSlot:int toSlot:int
+rpc:Sandbox.BaseInventoryComponent.HostPickupWorldItem item:Sandbox.BaseInventoryItem
+rpc:Sandbox.BaseInventoryComponent.HostRemove item:Sandbox.BaseInventoryItem
+rpc:Sandbox.BaseInventoryComponent.HostTakeAmmo type:string amount:int
+rpc:Sandbox.BaseInventoryComponent.SwitchHost item:Sandbox.BaseInventoryItem allowHolster:bool
+rpc:Sandbox.CollisionSoundSystem.PlayCollisionSound surfaceHash:uint pos:Vector3 speed:float
+rpc:Sandbox.GameObject.Msg_AssignOwnership guid:System.Guid snapshotVersion:ushort
+rpc:Sandbox.GameObject.Msg_DropOwnership snapshotVersion:ushort
+rpc:Sandbox.GameObject.Msg_RequestAssignOwnership guid:System.Guid snapshotVersion:ushort
+rpc:Sandbox.GameObject.Msg_RequestDropOwnership snapshotVersion:ushort
+rpc:Sandbox.GameObject.Msg_RequestTakeOwnership snapshotVersion:ushort
+rpc:Sandbox.GameObject.Msg_SetParent id:System.Guid keepWorldPosition:bool
+rpc:Sandbox.GameObject.Msg_TakeOwnership snapshotVersion:ushort
+rpc:Sandbox.GameObject.Msg_UpdateAlwaysTransmit alwaysTransmit:bool
+rpc:Sandbox.Mapping.Button.PlaySound sound:Sandbox.SoundEvent
+rpc:Sandbox.Mapping.Button.Press presser:Sandbox.GameObject
+rpc:Sandbox.Mapping.Button.Release presser:Sandbox.GameObject
+rpc:Sandbox.Mapping.Button.Toggle presser:Sandbox.GameObject
+rpc:Sandbox.Mapping.Button.TurnOff
+rpc:Sandbox.Mapping.Button.TurnOn presser:Sandbox.GameObject
+rpc:Sandbox.Mapping.Door.Close
+rpc:Sandbox.Mapping.Door.Open presser:Sandbox.GameObject
+rpc:Sandbox.Mapping.Door.PlaySound sound:Sandbox.SoundEvent
+rpc:Sandbox.Mapping.Door.Toggle presser:Sandbox.GameObject
+rpc:Sandbox.Mapping.EnvShake.StartShake
+rpc:Sandbox.Mapping.EnvShake.StopShake
+rpc:Sandbox.Npcs.Layers.AnimationLayer.Trigger name:string
+rpc:Sandbox.Npcs.Layers.SpeechLayer.PlaySound soundFile:Sandbox.SoundFile volume:float pitch:float
+rpc:Sandbox.Npcs.Layers.SpeechLayer.StopSound
+rpc:Sandbox.PlayerController.OnJumped
+rpc:static:Sandbox.Prop.BroadcastExplosion transform:Transform radius:float damage:float force:float attacker:Sandbox.GameObject source:Sandbox.GameObject
+rpc:Sandbox.Prop.CreateScorchDecal
+rpc:Sandbox.Prop.NetworkCreateGibs wasImpact:bool

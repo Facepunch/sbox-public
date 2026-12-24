@@ -62,7 +62,8 @@
 		<ProjectReference Include="../Sandbox.Services/Sandbox.Services.csproj" />
 		<ProjectReference Include="../Sandbox.SolutionGenerator/Sandbox.SolutionGenerator.csproj" />
 		<ProjectReference Include="../Sandbox.System/Sandbox.System.csproj" />
-		<ProjectReference Include="../Sandbox.Generator/Sandbox.Generator.csproj" />
+		<ProjectReference Include="../Sandbox.Generator/Sandbox.Generator.csproj" OutputItemType="Analyzer" />
+		<AdditionalFiles Include="AppendOnly.schema" />
 		<ProjectReference Include="../ThirdParty/Topten.RichTextKit/Topten.RichTextKit.csproj" />
 		<ProjectReference Include="..\Microsoft.AspNetCore.Components\Microsoft.AspNetCore.Components.csproj" />
 	</ItemGroup>
