@@ -45,7 +45,16 @@ public class Logger
 	/// Log an exception as an error.
 	/// </summary>
 	/// <param name="exception">The exception to log.</param>
-	public void Error( Exception exception ) => WriteToTargets( LogLevel.Error, exception, $"{exception.Message}" );
+	public void Error( Exception exception ) => WriteToTargets( LogLevel.Error, exception, $"{GetMessage( exception )}" );
+
+	/// <summary>
+	/// A game's exception can override its message and throw from it, which mustn't throw out of the catch block logging it.
+	/// </summary>
+	static string GetMessage( Exception exception )
+	{
+		try { return exception.Message; }
+		catch { return exception.GetType().FullName; }
+	}
 
 	/// <inheritdoc cref="Warning(Exception, object)"/>
 	public void Warning( Exception exception, FormattableString message ) => WriteToTargets( LogLevel.Warn, exception, message );

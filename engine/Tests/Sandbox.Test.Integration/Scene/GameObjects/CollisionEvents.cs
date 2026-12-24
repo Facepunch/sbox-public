@@ -686,6 +686,148 @@ public class CollisionEventTest
 		Assert.AreEqual( bodyProbe.LastStart.Other.Surface, bodyIntersections[0].Other.Surface );
 	}
 
+	sealed class ThrowingSceneCollisionListener : Component, ISceneCollisionEvents
+	{
+		public const string Message = "scene collision listener failed";
+		public void OnCollisionStart( Collision collision ) => throw new InvalidOperationException( Message );
+	}
+
+	/// <summary>
+	/// A log listener that throws while a failed scene collision listener is being logged doesn't interrupt the contact: the
+	/// rest of it is still dispatched, so the body's own listeners hear about it.
+	/// </summary>
+	[TestMethod]
+	public void ThrowingLogListenerDoesntInterruptContactDispatch()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		scene.CreateObject().Components.Create<ThrowingSceneCollisionListener>();
+		CreateFloor( scene );
+		var (go, _, _) = CreateBody( scene, new Vector3( 0, 0, 20 ) );
+		var probe = go.Components.Create<CollisionProbe>();
+
+		// Only the listener's own failure throws here, not what the physics callback would log after it. Exceptions leaving
+		// the callback itself are covered below.
+		var thrown = 0;
+		void OnMessage( LogEvent e )
+		{
+			if ( e.Message != ThrowingSceneCollisionListener.Message ) return;
+
+			thrown++;
+			throw new InvalidOperationException( "log listener failed" );
+		}
+
+		Sandbox.Diagnostics.Logging.OnMessage += OnMessage;
+		try
+		{
+			for ( int i = 0; i < 60 && thrown == 0; i++ ) scene.GameTick();
+		}
+		finally
+		{
+			Sandbox.Diagnostics.Logging.OnMessage -= OnMessage;
+		}
+
+		Assert.AreEqual( 1, thrown, "the log listener should have thrown for the contact" );
+		Assert.AreEqual( 1, probe.Starts, "the body should still hear about the contact" );
+	}
+
+	sealed class ThrowingCollisionListener : Component, Component.ICollisionListener
+	{
+		public Exception Failure;
+		public int Starts;
+
+		public void OnCollisionStart( Collision collision )
+		{
+			Starts++;
+			if ( Failure is not null ) throw Failure;
+		}
+	}
+
+	sealed class BrokenMessageException : Exception
+	{
+		public override string Message => throw new InvalidOperationException( "message failed" );
+	}
+
+	static Exception Catch( Action action )
+	{
+		try { action(); }
+		catch ( Exception e ) { return e; }
+
+		return null;
+	}
+
+	/// <summary>
+	/// Hands the intersection callback two contacts whose collision listeners both throw. The callback's own catch is the
+	/// first to see each failure: it has to log it and go on to the next contact.
+	/// </summary>
+	static void AssertFailuresStayInTheCallback( Exception failure, Action onFailureLogged )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		var listeners = new List<ThrowingCollisionListener>();
+		foreach ( var y in new[] { -50, 50 } )
+		{
+			var (go, _, _) = CreateBody( scene, new Vector3( 0, y, 20 ) );
+			listeners.Add( go.Components.Create<ThrowingCollisionListener>() );
+		}
+
+		// Nothing fails while they land, which gives the world two good contacts from one step
+		for ( int i = 0; i < 60 && listeners.All( x => x.Starts == 0 ); i++ ) scene.PhysicsWorld.Step( 1f / 60 );
+		Assert.IsTrue( listeners.All( x => x.Starts == 1 ), "both bodies should land in the same step" );
+
+		foreach ( var listener in listeners ) listener.Failure = failure;
+
+		var logged = 0;
+		void OnMessage( LogEvent e )
+		{
+			if ( !ReferenceEquals( e.Exception, failure ) ) return;
+
+			logged++;
+			onFailureLogged?.Invoke();
+		}
+
+		// The world keeps a step's contacts until the next step, so this calls the callback with the same two and does nothing
+		// else. Native's crash reporting ends the game on an exception that leaves the callback. It's not installed in tests,
+		// so here the exception carries on through native and gets caught.
+		var world = (PhysicsWorld3d)scene.PhysicsWorld._world;
+		Exception escaped;
+		Sandbox.Diagnostics.Logging.OnMessage += OnMessage;
+		try
+		{
+			escaped = Catch( world.ProcessIntersections );
+		}
+		finally
+		{
+			Sandbox.Diagnostics.Logging.OnMessage -= OnMessage;
+		}
+
+		Assert.IsNull( escaped, $"nothing should leave the callback: {escaped}" );
+		Assert.IsTrue( listeners.All( x => x.Starts == 2 ), "the contact after the failed one should still be processed" );
+		Assert.AreEqual( 2, logged, "both failures should be logged" );
+	}
+
+	/// <summary>
+	/// A log listener throwing while the physics callback logs a failed collision listener doesn't throw into native.
+	/// </summary>
+	[TestMethod]
+	public void ThrowingLogListenerDoesntEscapeTheIntersectionCallback()
+	{
+		AssertFailuresStayInTheCallback( new InvalidOperationException( "collision listener failed" ),
+			() => throw new InvalidOperationException( "log listener failed" ) );
+	}
+
+	/// <summary>
+	/// A collision listener's exception whose message throws is logged by the physics callback, not thrown into native.
+	/// </summary>
+	[TestMethod]
+	public void ThrowingExceptionMessageDoesntEscapeTheIntersectionCallback()
+	{
+		AssertFailuresStayInTheCallback( new BrokenMessageException(), null );
+	}
+
 	/// <summary>
 	/// A high-speed impact deals damage through IDamageable to both sides, with the
 	/// impacted object taking more than the impacting body, tagged "impact".

@@ -135,6 +135,12 @@ internal static partial class Logging
 				callDepth++;
 				OnMessage?.Invoke( e );
 			}
+			catch ( Exception exception )
+			{
+				// Catch blocks log what they caught, including those in callbacks native code calls, where an exception getting
+				// out takes the process down. So report a failing listener to the sinks, which don't call listeners.
+				WriteToSinks( LogLevel.Error, "Logging", "A log listener threw an exception", exception );
+			}
 			finally
 			{
 				callDepth--;
