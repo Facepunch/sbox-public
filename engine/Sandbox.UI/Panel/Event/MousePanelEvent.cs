@@ -5,6 +5,10 @@ namespace Sandbox.UI;
 /// </summary>
 public class MousePanelEvent : PanelEvent
 {
+	// A queued press and its drag events share the same lifetime.
+	internal NativeEngine.ButtonCode? SourceButton { get; init; }
+	internal bool Cancelled { get; set; }
+
 	/// <summary>
 	/// Position of the cursor relative to the panel's top left corner at the time the event was triggered.
 	/// </summary>

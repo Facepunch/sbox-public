@@ -472,6 +472,9 @@ public partial class Panel
 	{
 		if ( b )
 		{
+			if ( MouseCapture == this ) return;
+			if ( UISystem?.Input is { } input )
+				input.CaptureButton = input.DispatchButton ?? input.MouseStates.FirstOrDefault( x => x.Pressed )?.MouseButton;
 			MouseCapture = this;
 			return;
 		}

@@ -315,6 +315,10 @@ internal sealed class InputContext
 		if ( !_pressed.Remove( scanButtonCode ) )
 			return;
 
+		// Another context took the release. A normal mouse-up here could click or drop behind it.
+		if ( IsMouseButton( scanButtonCode ) )
+			TargetUISystem.Input.CancelPointerInteraction( scanButtonCode );
+
 		TargetUISystem.InputEventQueue.AddButtonEvent( keyButtonCode, false, modifiers );
 
 		var name = Sandbox.Engine.KeyTranslation.CodeToString( scanButtonCode );
@@ -369,6 +373,10 @@ internal sealed class InputContext
 			}
 		}
 
+		// The game still needs releases, but a release without a press here isn't a click.
+		if ( _pressed.Contains( button ) == pressed )
+			return;
+
 		int pressClickCount = 1;
 
 		// Slightly dodgy double/triple click handling
@@ -406,9 +414,6 @@ internal sealed class InputContext
 			//	OnMouseWheel?.Invoke( button == ButtonCode.MouseWheelDown ? 1 : -1 );
 			return;
 		}
-
-		if ( _pressed.Contains( button ) == pressed )
-			return;
 
 		if ( pressed ) _pressed.Add( button );
 		else _pressed.Remove( button );

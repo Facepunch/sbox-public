@@ -65,30 +65,42 @@ internal class PanelInput
 	/// <summary>
 	/// Release pointer capture without clicking or dropping. Keyboard focus and selection stay put.
 	/// </summary>
-	internal void CancelPointerInteraction()
+	internal void CancelPointerInteraction( ButtonCode? button = null )
 	{
-		if ( Panel.MouseCapture is { } captured && captured.UISystem.Input == this )
+		// A release routed elsewhere cancels only its own press. Focus loss cancels all of them.
+		if ( button is { } code )
+		{
+			if ( !mousebuttons.Remove( code ) ) return;
+			unseenPresses.Remove( code );
+			deferredReleases.Remove( code );
+		}
+		else
+		{
+			mousebuttons.Clear();
+			unseenPresses.Clear();
+			deferredReleases.Clear();
+		}
+
+		if ( Panel.MouseCapture is { } captured && captured.UISystem?.Input == this &&
+			(button is null || CaptureButton == button) )
 			captured.SetMouseCapture( false );
 
-		var dropTarget = DropTarget;
+		var cancelLeft = button is null or ButtonCode.MouseLeft;
+		var dropTarget = cancelLeft ? DropTarget : null;
 		var dragSource = MouseStates[0].DragTarget;
 		var cancelled = MouseStates
-			.Where( x => x.Dragged && x.DragTarget is not null )
+			.Where( x => (button is null || x.MouseButton == button) && x.Dragged && x.DragTarget is not null )
 			.DistinctBy( x => x.DragTarget )
 			.Select( x => new DragEvent( "ondragcancel", x.DragTarget, x.StartHoldOffsetLocal, x.StartHoldOffsetScreen ) )
 			.ToList();
 
-		mousebuttons.Clear();
-		unseenPresses.Clear();
-		deferredReleases.Clear();
-		Panel.Switch( PseudoClass.Active, false, Active );
-		Active = null;
-		DropTarget = null;
+		if ( cancelLeft ) DropTarget = null;
 
 		foreach ( var state in MouseStates )
 		{
-			state.Reset();
+			if ( button is null || state.MouseButton == button ) state.Reset();
 		}
+		UpdateActive();
 
 		// Clear capture before notifying user code, which can delete panels or reenter input.
 		if ( dropTarget is { IsValid: true, IsDeleting: false } )
@@ -117,7 +129,7 @@ internal class PanelInput
 	internal virtual void Tick( IReadOnlyList<RootPanel> panels, bool mouseIsActive )
 	{
 		// Deliver pinned movement to its owner before a button release ends the drag.
-		if ( Panel.MouseCapture is { } captured && captured.UISystem.Input == this )
+		if ( Panel.MouseCapture is { } captured && captured.UISystem?.Input == this )
 			captured.UISystem.InputEventQueue.DispatchMouseMove( captured );
 
 		bool hoveredAny = false;
@@ -158,6 +170,8 @@ internal class PanelInput
 	readonly HashSet<ButtonCode> deferredReleases = new();
 
 	internal bool RightMouseDown => mousebuttons.Contains( ButtonCode.MouseRight );
+	internal ButtonCode? CaptureButton { get; set; }
+	internal ButtonCode? DispatchButton { get; set; }
 	Vector2 mouseWheelValue { get; set; }
 
 	/// <summary>
@@ -301,11 +315,10 @@ internal class PanelInput
 		MouseStates[3].Update( data.Mouse3, hovered );
 		MouseStates[4].Update( data.Mouse4, hovered );
 
-		Active = null;
-		if ( MouseStates[2].Active != null ) Active = MouseStates[2].Active;
-		if ( MouseStates[1].Active != null ) Active = MouseStates[1].Active;
-		if ( MouseStates[0].Active != null ) Active = MouseStates[0].Active;
+		UpdateActive();
 	}
+
+	void UpdateActive() => Active = MouseStates[0].Active ?? MouseStates[1].Active ?? MouseStates[2].Active;
 
 	bool UpdateHovered( Panel panel, Vector2 pos )
 	{
@@ -488,6 +501,9 @@ internal class PanelInput
 
 		internal void Reset()
 		{
+			// Queued press and drag handlers could recapture the pointer on the next panel tick.
+			if ( Pressed && MouseDownEvent is not null ) MouseDownEvent.Cancelled = true;
+
 			Panel.Switch( PseudoClass.Active, false, Active );
 			Pressed = false;
 			ClickCount = 1;
@@ -514,7 +530,7 @@ internal class PanelInput
 				if ( delta.Length > 5.0f && !Dragged )
 				{
 					Dragged = true;
-					DragTarget?.CreateEvent( new DragEvent( "ondragstart", DragTarget, StartHoldOffsetLocal, StartHoldOffsetScreen ) );
+					DragTarget?.CreateEvent( new DragEvent( "ondragstart", DragTarget, StartHoldOffsetLocal, StartHoldOffsetScreen ) { Press = MouseDownEvent } );
 
 					// The drag-start handler is user code and may rebuild or delete the
 					// panel that received the mouse-down event. Do not dispatch another
@@ -539,15 +555,23 @@ internal class PanelInput
 
 				if ( Dragged )
 				{
-					DragTarget?.CreateEvent( new DragEvent( "ondrag", DragTarget, StartHoldOffsetLocal, StartHoldOffsetScreen ) { MouseDelta = Input.CursorDelta } );
+					DragTarget?.CreateEvent( new DragEvent( "ondrag", DragTarget, StartHoldOffsetLocal, StartHoldOffsetScreen ) { Press = MouseDownEvent, MouseDelta = Input.CursorDelta } );
 				}
 			}
 
 			if ( Pressed == down ) return;
 			Pressed = down;
 
-			if ( down ) OnPressed( hovered );
-			else OnReleased( hovered );
+			if ( !down )
+			{
+				OnReleased( hovered );
+				return;
+			}
+
+			var previous = Input.DispatchButton;
+			Input.DispatchButton = MouseButton;
+			try { OnPressed( hovered ); }
+			finally { Input.DispatchButton = previous; }
 		}
 
 		string GetMouseButtonName( ButtonCode bc )
@@ -613,7 +637,7 @@ internal class PanelInput
 
 			Active.UISystem.SetFocusFromClick( Active );
 
-			MouseDownEvent = new MousePanelEvent( "onmousedown", Active, GetMouseButtonName( MouseButton ) ) { KeyboardModifiers = Input.MouseModifiers, ClickCount = ClickCount };
+			MouseDownEvent = new MousePanelEvent( "onmousedown", Active, GetMouseButtonName( MouseButton ) ) { SourceButton = MouseButton, KeyboardModifiers = Input.MouseModifiers, ClickCount = ClickCount };
 			ClickCount = 1;
 			Active.CreateEvent( MouseDownEvent );
 

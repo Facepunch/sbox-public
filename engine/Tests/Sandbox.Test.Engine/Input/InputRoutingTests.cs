@@ -3,17 +3,17 @@ using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Modals;
 using Sandbox.UI;
+using System.Collections.Generic;
 using System.Reflection;
 
 namespace EngineTests;
 
 /// <summary>
-/// Where Escape goes once focused UI has had it: UI that takes keys keeps it from the game and the pause menu,
-/// focus that passes keys on to the game doesn't.
+/// Routing between the menu and game while both have an input context.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
-public class EscapeRoutingTests
+public class InputRoutingTests
 {
 	/// <summary>
 	/// A menu or game dll that only has an input context.
@@ -24,6 +24,7 @@ public class EscapeRoutingTests
 
 		protected override object Invoke( MethodInfo method, object[] args )
 		{
+			if ( method.Name == nameof( IMenuDll.ClosePopups ) ) return null;
 			Assert.AreEqual( "get_InputContext", method.Name );
 			return Context;
 		}
@@ -69,6 +70,7 @@ public class EscapeRoutingTests
 	[TestCleanup]
 	public void Cleanup()
 	{
+		InputRouter.OnWindowActive( false );
 		InputRouter.OnKey( ButtonCode.KEY_ESCAPE, ButtonCode.KEY_ESCAPE, false, false );
 		InputRouter.EscapeWasPressed = false;
 
@@ -89,6 +91,153 @@ public class EscapeRoutingTests
 	}
 
 	static Panel Focusable( UISurface surface, PanelInputType input ) => new() { Parent = surface.Root, AcceptsFocus = true, ButtonInput = input };
+
+	Panel ShowGameUI()
+	{
+		var panel = Focusable( gameSurface, PanelInputType.UI );
+		game.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
+		return panel;
+	}
+
+	void ShowMenu()
+	{
+		var panel = Focusable( menuSurface, PanelInputType.UI );
+		menu.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
+	}
+
+	[TestMethod]
+	public void MenuTakesReleaseBeforeGameReadsPress()
+	{
+		ShowGameUI();
+		int releases = 0;
+		game.OnGameButton = ( _, _, down ) =>
+		{
+			if ( !down ) releases++;
+		};
+
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		ShowMenu();
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, false );
+		Assert.AreEqual( 1, releases );
+		Assert.IsFalse( gameSurface.Input.GetInputData().Mouse0 );
+		Assert.IsFalse( gameSurface.Input.GetInputData().Mouse0 );
+
+		menu.UpdateInputFromUI( InputContext.InputState.Ignore, null, InputContext.InputState.Ignore, null );
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, false );
+		Assert.IsTrue( gameSurface.Input.GetInputData().Mouse0, "A fresh quick click still lasts one tick" );
+		Assert.IsFalse( gameSurface.Input.GetInputData().Mouse0 );
+	}
+
+	[TestMethod]
+	public void ForeignReleaseDoesNotCountAsMenuClick()
+	{
+		game.UpdateInputFromUI( InputContext.InputState.UI, null, InputContext.InputState.UI, null );
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		ShowMenu();
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, false );
+		Assert.AreEqual( 0, menu.clickCounter );
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, false );
+		Assert.AreEqual( 1, menu.clickCounter );
+	}
+
+	[TestMethod]
+	public void CancelledPressCannotRecaptureOnTheNextPanelTick()
+	{
+		var panel = ShowGameUI();
+		panel.AddEventListener( "onmousedown", () => panel.SetMouseCapture( true ) );
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		gameSurface.Input.MouseStates[0].Update( gameSurface.Input.GetInputData().Mouse0, panel );
+		ShowMenu();
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, false );
+		panel.RunPendingEvents();
+		Assert.IsFalse( panel.HasMouseCapture );
+	}
+
+	[TestMethod]
+	public void RightButtonCanCaptureWhileLeftIsHeld()
+	{
+		var panel = ShowGameUI();
+		panel.AddEventListener( "onmousedown", e =>
+		{
+			if ( e is MousePanelEvent { MouseButton: MouseButtons.Right } ) panel.SetMouseCapture( true );
+		} );
+
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		gameSurface.Input.MouseStates[0].Update( true, panel );
+		InputRouter.OnMouseButton( ButtonCode.MouseRight, true );
+		gameSurface.Input.MouseStates[1].Update( true, panel );
+		panel.RunPendingEvents();
+		Assert.IsTrue( panel.HasMouseCapture );
+		ShowMenu();
+		InputRouter.OnMouseButton( ButtonCode.MouseRight, false );
+		Assert.IsFalse( panel.HasMouseCapture );
+		Assert.IsTrue( gameSurface.Input.MouseStates[0].Pressed );
+		Assert.AreSame( panel, gameSurface.Input.Active );
+	}
+
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void RightDragCannotKeepOrRegainCaptureAfterHandoff( bool dispatchBeforeRelease )
+	{
+		var panel = ShowGameUI();
+		panel.AddEventListener( "ondragstart", () => panel.SetMouseCapture( true ) );
+		var input = gameSurface.Input;
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		input.MouseStates[0].Update( true, panel );
+		InputRouter.OnMouseButton( ButtonCode.MouseRight, true );
+		var right = input.MouseStates[1];
+		right.Update( true, panel );
+		panel.RunPendingEvents();
+		right.DragTarget = panel;
+		input.MouseMoved( new Vector2( 25, 0 ) );
+		gameSurface.Root.MousePos = input.MousePosition;
+		right.Update( true, panel );
+		Assert.IsTrue( right.Dragged );
+		if ( dispatchBeforeRelease )
+		{
+			panel.RunPendingEvents();
+			Assert.IsTrue( panel.HasMouseCapture );
+		}
+
+		ShowMenu();
+		InputRouter.OnMouseButton( ButtonCode.MouseRight, false );
+		panel.RunPendingEvents();
+		Assert.IsFalse( panel.HasMouseCapture );
+		Assert.IsTrue( input.MouseStates[0].Pressed );
+	}
+
+	[TestMethod]
+	public void MenuCancelsOnlyTheButtonReleasedOverIt()
+	{
+		var panel = ShowGameUI();
+		var events = new List<string>();
+		foreach ( var name in new[] { "ondragcancel", "ondragend", "onmouseup", "onclick", "ondrop" } )
+			panel.AddEventListener( name, () => events.Add( name ) );
+		var left = gameSurface.Input.MouseStates[0];
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+		left.Update( gameSurface.Input.GetInputData().Mouse0, panel );
+		panel.RunPendingEvents();
+		left.DragTarget = panel;
+		left.Dragged = true;
+		panel.SetMouseCapture( true );
+		InputRouter.OnMouseButton( ButtonCode.MouseRight, true );
+		ShowMenu();
+		InputRouter.OnMouseButton( ButtonCode.MouseRight, false );
+		Assert.IsFalse( gameSurface.Input.RightMouseDown );
+		Assert.IsTrue( left.Dragged );
+		Assert.IsTrue( panel.HasMouseCapture );
+
+		InputRouter.OnMouseButton( ButtonCode.MouseLeft, false );
+		Assert.IsFalse( left.Pressed );
+		Assert.IsFalse( left.Dragged );
+		Assert.IsNull( left.DragTarget );
+		Assert.IsFalse( panel.HasMouseCapture );
+		panel.RunPendingEvents();
+		CollectionAssert.AreEqual( new[] { "ondragcancel" }, events );
+	}
 
 	/// <summary>
 	/// With nothing focused, Escape carries on to the game and then the pause menu.

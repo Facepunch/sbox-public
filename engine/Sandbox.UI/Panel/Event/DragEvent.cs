@@ -2,6 +2,8 @@ namespace Sandbox.UI;
 
 public class DragEvent : PanelEvent
 {
+	internal MousePanelEvent Press { get; init; }
+
 	/// <summary>
 	/// For ondrag event - the delta of the mouse movement
 	/// </summary>
