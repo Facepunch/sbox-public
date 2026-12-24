@@ -687,6 +687,85 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// True if adding a heightfield gets as far as asking Box3D for the shape. A destroyed collider has no
+	/// GameObject to read tags from, so describing the shape throws just before Box3D is asked. A moving
+	/// body that isn't turned away is caught there, rather than by the access violation that follows.
+	/// </summary>
+	static bool AsksForHeightfield( PhysicsBody body, Collider destroyed, PhysicsGroupDescription cooked = null )
+	{
+		var body3d = (PhysicsBody3d)body._body;
+		using var creation = body3d.BeginShapeCreation( destroyed );
+
+		try
+		{
+			var shape = cooked is null
+				? body.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 )
+				: body3d.AddHeightFieldShape( cooked, 2, 1, 1, default );
+
+			Assert.IsNull( shape );
+			return false;
+		}
+		catch ( NullReferenceException )
+		{
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Box3D only creates heightfields on static bodies and returns a null shape id for any other,
+	/// which the native shape was built from. A moving body gets no heightfield, from samples or
+	/// cooked, while a static one still does, and a terrain on a Rigidbody builds no collider on it.
+	/// </summary>
+	[TestMethod]
+	public void HeightfieldNeedsStaticBody()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var destroyed = scene.CreateObject().Components.Create<BoxCollider>( false );
+		destroyed.Destroy();
+		Assert.IsNull( destroyed.GameObject );
+
+		// Holds no heightfield, but every call below stops before the cooked data is read
+		var cooked = PhysicsGroupDescription.Create( $"terrain_tests/{Guid.NewGuid():N}.vphys", [new PhysicsBodyBuilder().AddBox( new Vector3( 8 ) )] );
+
+		var ground = new PhysicsBody( scene.PhysicsWorld ) { BodyType = PhysicsBodyType.Static };
+		Assert.IsTrue( AsksForHeightfield( ground, destroyed ), "A static body can hold a heightfield" );
+		Assert.IsTrue( AsksForHeightfield( ground, destroyed, cooked ), "A static body can hold a cooked heightfield" );
+
+		foreach ( var type in new[] { PhysicsBodyType.Dynamic, PhysicsBodyType.Keyframed } )
+		{
+			var moving = new PhysicsBody( scene.PhysicsWorld ) { BodyType = type };
+			Assert.IsFalse( AsksForHeightfield( moving, destroyed ), $"Box3D has no heightfield to give a {type} body" );
+			Assert.IsFalse( AsksForHeightfield( moving, destroyed, cooked ), $"Box3D has no cooked heightfield to give a {type} body" );
+
+			Assert.IsNull( moving.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 ) );
+			Assert.AreEqual( 0, moving.ShapeCount );
+		}
+
+		var shape = ground.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 );
+		Assert.IsTrue( shape.IsValid() );
+		Assert.IsTrue( shape.IsHeightfieldShape );
+		Assert.AreSame( ground, shape.Body );
+		Assert.AreEqual( 1, ground.ShapeCount );
+
+		var go = scene.CreateObject();
+		var rigidbody = go.Components.Create<Rigidbody>();
+		rigidbody.Gravity = false;
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = CreateSmallStorage();
+		terrain.Enabled = true;
+
+		Assert.AreSame( rigidbody, terrain.Rigidbody );
+		Assert.AreNotEqual( PhysicsBodyType.Static, rigidbody.PhysicsBody.BodyType );
+		Assert.AreEqual( 0, terrain.Shapes.Count, "No heightfield on the moving body" );
+		Assert.AreEqual( 0, rigidbody.PhysicsBody.ShapeCount );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// CPU height edits reach the collider in place: UpdateCollision pushes the new heights
 	/// into the live heightfield shape and expands its cached local AABB so raised terrain is
 	/// no longer culled by the broadphase or the height field's narrowphase early-out. The

@@ -212,9 +212,16 @@ partial class PhysicsBody3d
 		return AddMeshShape( vertices, PlaneIndices, rebuildMass );
 	}
 
+	/// <summary>
+	/// Box3D only creates heightfields on static bodies. Any other body gets a null shape id back,
+	/// which the native shape wrapper would read through, so don't ask for one.
+	/// </summary>
+	bool CanHoldHeightField => native.GetType_Native() == PhysicsBodyType.Static;
+
 	internal unsafe PhysicsShape AddHeightFieldShape( PhysicsGroupDescription physics, int resolution, float sizeScale, float heightScale, ReadOnlySpan<int> surfaces )
 	{
 		if ( !float.IsFinite( sizeScale ) || !float.IsFinite( heightScale ) ) return null;
+		if ( !CanHoldHeightField ) return null;
 
 		fixed ( int* indices = surfaces )
 		{
@@ -246,6 +253,12 @@ partial class PhysicsBody3d
 		// A null backing reference means omitted materials; an explicitly supplied empty array is still invalid.
 		if ( !Unsafe.IsNullRef( ref MemoryMarshal.GetReference( materials ) ) && materials.Length != cellCount )
 			throw new ArgumentOutOfRangeException( $"Material data length is {materials.Length}, should be {cellCount}" );
+
+		if ( !CanHoldHeightField )
+		{
+			Log.Warning( "Unable to create heightfield shape, heightfields need a static body" );
+			return null;
+		}
 
 		fixed ( ushort* pHeights = heights )
 		fixed ( byte* pMaterials = materials )

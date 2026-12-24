@@ -126,7 +126,9 @@ public partial class Terrain
 			ArrayPool<byte>.Shared.Return( surfaceMap );
 		}
 
-		yield return _shape;
+		// A body that can't hold a heightfield, such as a parent Rigidbody's, gives no shape
+		if ( _shape.IsValid() )
+			yield return _shape;
 	}
 
 	private unsafe void UpdateColliderHeights( int x, int y, int w, int h )
