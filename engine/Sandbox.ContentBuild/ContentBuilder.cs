@@ -256,6 +256,7 @@ public static class ContentBuilder
 		public State State;
 		public long Started, Committed;
 		public DateTime Launched;
+		public Dictionary<string, (bool Exists, long Size, long Time)> LaunchStamps;
 		public int Misses;
 		public (AssetRecord Record, int Settled, string Reason, List<(int Index, long Size, long Time)> InputRestamp)? Own;
 		public bool Final => State is State.Clean or State.Committed or State.Failed or State.Blocked;
@@ -1097,19 +1098,99 @@ public static class ContentBuilder
 
 		// A file a special dependency stands for (Covered) is read through it alone, so it's no input; a change to it during the
 		// compile still counts, as one to an input does
-		AssetRecord NewRecord( Node node, CompileResult result, List<InputFact> inputs, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites ) => new()
+		AssetRecord NewRecord( Node node, CompileResult result, List<InputFact> inputs, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites )
 		{
-			Source = node.Source,
-			Job = NewJob(),
-			Outputs = outputs,
-			Inputs = inputs.Where( x => !x.Game ).DistinctBy( x => x.Path, StringComparer.OrdinalIgnoreCase ).Select( StampInput ).ToList(),
-			ChangedWhileCompiling = node.Launched != default && inputs.Select( x => x.Path ).Concat( result.Covered ?? [] ).Any( x => File.Exists( x ) && File.GetLastWriteTimeUtc( x ) >= node.Launched ),
-			Special = result.Special.Distinct().ToList(),
-			Arguments = result.Arguments.Distinct().ToDictionary( x => x, x => arguments.GetValueOrDefault( x ) ),
-			Prerequisites = prerequisites,
-			Input = node.Root.Declared.GetValueOrDefault( node.Source )?.Bytes,
-			Fingerprint = node.Root.Declared.GetValueOrDefault( node.Source )?.Fingerprint ?? 0,
-		};
+			var completedUtc = DateTime.UtcNow;
+			var stamped = inputs.Where( x => !x.Game ).DistinctBy( x => x.Path, StringComparer.OrdinalIgnoreCase ).Select( StampInput ).ToList();
+			return new()
+			{
+				Source = node.Source,
+				Job = NewJob(),
+				Outputs = outputs,
+				Inputs = stamped,
+				ChangedWhileCompiling = WasChangedWhileCompiling( node, inputs, stamped, result.Covered, completedUtc ),
+				Special = result.Special.Distinct().ToList(),
+				Arguments = result.Arguments.Distinct().ToDictionary( x => x, x => arguments.GetValueOrDefault( x ) ),
+				Prerequisites = prerequisites,
+				Input = node.Root.Declared.GetValueOrDefault( node.Source )?.Bytes,
+				Fingerprint = node.Root.Declared.GetValueOrDefault( node.Source )?.Fingerprint ?? 0,
+			};
+		}
+
+		/// <summary>
+		/// Captures pre-launch stamps of known inputs so future-dated files can still be checked for genuine edits
+		/// during the compile window without flagging unchanged clock-skewed files forever.
+		/// </summary>
+		static Dictionary<string, (bool Exists, long Size, long Time)> SnapshotLaunchInputs( Node node )
+		{
+			var stamps = new Dictionary<string, (bool Exists, long Size, long Time)>( StringComparer.OrdinalIgnoreCase );
+			void Record( string path )
+			{
+				if ( string.IsNullOrEmpty( path ) ) return;
+				var full = Path.GetFullPath( path );
+				if ( stamps.ContainsKey( full ) ) return;
+
+				var file = new FileInfo( full );
+				stamps[full] = file.Exists ? (true, file.Length, file.LastWriteTimeUtc.Ticks) : (false, -1, -1);
+			}
+
+			if ( !node.Root.Declared.ContainsKey( node.Source ) )
+				Record( Path.Combine( node.Root.Def.Path, node.Source ) );
+
+			if ( node.Record is { } record )
+			{
+				foreach ( var input in record.Inputs ) Record( input.Path );
+				foreach ( var dependency in record.Special )
+					if ( dependency.ShaderSource() is { } shader ) Record( shader );
+			}
+
+			return stamps;
+		}
+
+		static bool WasChangedWhileCompiling( Node node, List<InputFact> inputs, List<InputStamp> stamped, IReadOnlyList<string> covered, DateTime completedUtc )
+		{
+			if ( node.Launched == default ) return false;
+
+			foreach ( var input in stamped )
+			{
+				// StampInput leaves Size = -1 when an existing input went missing or its bytes no longer match what was read.
+				if ( input.Exists && input.Size < 0 ) return true;
+				if ( !input.Exists && File.Exists( input.Path ) ) return true;
+			}
+
+			foreach ( var input in inputs )
+			{
+				if ( input.Game )
+				{
+					var file = new FileInfo( input.Path );
+					if ( file.Exists != input.Exists ) return true;
+					if ( file.Exists && file.LastWriteTimeUtc > completedUtc && Hashing.Checksum( file.FullName ) != input.Checksum ) return true;
+				}
+
+				if ( FileChangedWhileCompiling( node, input.Path, completedUtc ) ) return true;
+			}
+
+			foreach ( var path in covered ?? [] )
+			{
+				if ( FileChangedWhileCompiling( node, path, completedUtc ) ) return true;
+			}
+
+			return false;
+		}
+
+		static bool FileChangedWhileCompiling( Node node, string path, DateTime completedUtc )
+		{
+			var file = new FileInfo( path );
+			if ( node.LaunchStamps is not null && node.LaunchStamps.TryGetValue( Path.GetFullPath( path ), out var before ) )
+			{
+				if ( file.Exists != before.Exists ) return true;
+				if ( file.Exists && (file.Length != before.Size || file.LastWriteTimeUtc.Ticks != before.Time) ) return true;
+			}
+
+			if ( !file.Exists ) return false;
+			var written = file.LastWriteTimeUtc;
+			return written >= node.Launched && written <= completedUtc;
+		}
 
 		/// <summary>
 		/// Report each deletion as it happens, including those completed before a locked file stopped cleanup.
@@ -1293,6 +1374,7 @@ public static class ContentBuilder
 					queue.RemoveAt( 0 );
 					node.State = State.Running;
 					node.Started = ++clock;
+					node.LaunchStamps = SnapshotLaunchInputs( node );
 					node.Launched = DateTime.UtcNow;
 					ReportProgress( starting: node );
 					report.Jobs.Add( node.Name );
@@ -1457,6 +1539,7 @@ public static class ContentBuilder
 
 			var staged = result.Outputs.DistinctBy( x => root.OutputKey( x, staging ), StringComparer.OrdinalIgnoreCase ).ToDictionary( x => root.OutputKey( x, staging ), x => x, StringComparer.OrdinalIgnoreCase );
 			var record = NewRecord( node, result, staged.ToDictionary( x => x.Key, x => Hashing.Stamp( x.Value ), StringComparer.OrdinalIgnoreCase ), reads.Select( x => x.Recorded ).ToList() );
+			node.LaunchStamps = null;
 			record.Seconds = Math.Round( (DateTime.UtcNow - node.Launched).TotalSeconds, 2 );
 
 			var obsolete = node.Record is null ? [] : Unshared( root, node.Record.Outputs.Keys.Where( x => !staged.ContainsKey( x ) ), node.Source );
