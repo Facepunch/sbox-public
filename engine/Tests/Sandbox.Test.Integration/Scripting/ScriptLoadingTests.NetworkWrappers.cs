@@ -60,6 +60,40 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
+	/// The network timeline shows a script RPC's argument values as it's sent and received.
+	/// </summary>
+	[TestMethod]
+	public void ScriptRpcArgumentsAreLogged()
+	{
+		var result = Game.Scripting.LoadFile( "logged.csx", """
+			public class ScriptLoggedRpc : Component
+			{
+				[Rpc.Host] public static void Send( string label, int number ) { }
+			}
+			""" );
+		Assert.IsTrue( result.Success, string.Join( "\n", result.Diagnostics ) );
+		scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = new ClientAndHost( Game.TypeLibrary );
+		peers.BecomeClient();
+		var send = Game.TypeLibrary.GetType( "ScriptLoggedRpc" ).TargetType.GetMethod( "Send" ).CreateDelegate<Action<string, int>>();
+
+		var since = DevTools.NetworkLog.Timestamp;
+		DevTools.CollectFor( "network", 30 );
+		peers.Host.Messages.Clear();
+		send( "remote", -17 );
+		peers.BecomeHost();
+		peers.ProcessMessages();
+
+		var events = new System.Collections.Generic.List<DevTools.NetworkLog.Entry>();
+		DevTools.NetworkLog.CopyTimeline( events, since );
+		var calls = events.Where( e => e.Kind == DevTools.NetworkLog.Kind.Rpc && e.Name == "ScriptLoggedRpc.Send" ).ToArray();
+		CollectionAssert.AreEqual( new[] { true, false }, calls.Select( e => e.Outbound ).ToArray() );
+		foreach ( var call in calls )
+			Assert.AreEqual( "label=\"remote\", number=-17", call.Value );
+	}
+
+	/// <summary>
 	/// Both calls cross the wire. Only an unrestricted RPC may run for the client on the host.
 	/// The rejected call must leave the next call and the host's own permissions intact.
 	/// </summary>
