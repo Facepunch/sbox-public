@@ -174,11 +174,6 @@ public struct LobbyInformation
 	/// </summary>
 	internal int JoinOrder => Members <= 0 ? 2 : IsAnonymousServer ? 1 : 0;
 
-	/// <summary>
-	/// Return true if this lobby contains a friend.
-	/// </summary>
-	internal bool ContainsFriends => false;
-
 	public string Get( string key, string defaultValue = "" )
 	{
 		return Data.GetValueOrDefault( key, defaultValue );

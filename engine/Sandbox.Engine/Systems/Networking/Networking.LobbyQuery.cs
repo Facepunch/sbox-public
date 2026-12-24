@@ -310,6 +310,33 @@ public static partial class Networking
 		return q.WithMaxResults( 1000 );
 	}
 
+	/// <summary>
+	/// The order Quick Play tries them in: where friends are, then the ones that don't answer last, then
+	/// <see cref="LobbyInformation.JoinOrder"/> and the busiest.
+	/// </summary>
+	internal static IEnumerable<LobbyInformation> QuickPlayOrder( IEnumerable<LobbyInformation> lobbies, HashSet<ulong> withFriends, Func<LobbyInformation, bool> failed ) =>
+		lobbies.OrderByDescending( x => withFriends.Contains( x.LobbyId ) )
+			.ThenBy( failed )
+			.ThenBy( x => x.JoinOrder )
+			.ThenByDescending( x => x.Members );
+
+	/// <summary>
+	/// The lobbies and servers friends say they're in. Private ones aren't said.
+	/// </summary>
+	internal static HashSet<ulong> LobbiesWithFriends()
+	{
+		var lobbies = new HashSet<ulong>();
+
+		foreach ( var id in SteamFriends.GetFriendIds() )
+		{
+			var friend = new Friend( id );
+			if ( friend.IsPlayingThisGame && ulong.TryParse( friend.GetRichPresence( "steam_player_group" ), NumberStyles.None, CultureInfo.InvariantCulture, out var lobby ) )
+				lobbies.Add( lobby );
+		}
+
+		return lobbies;
+	}
+
 	// Steam leaves friends-only lobbies out of searches. Only their host advertises a connect string.
 	static Dictionary<ulong, (ulong FriendId, Task<bool> Refresh)> RefreshFriendLobbies()
 	{

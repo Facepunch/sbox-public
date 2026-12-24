@@ -37,4 +37,21 @@ public class ServerTokenTests
 
 		CollectionAssert.AreEqual( new[] { "lobby", "quiet", "busy, no token", "empty", "empty, no token" }, names );
 	}
+
+	[TestMethod]
+	public void QuickPlayTriesWhereFriendsAreFirst()
+	{
+		LobbyInformation[] servers =
+		[
+			new() { Name = "doesn't answer", LobbyId = WithToken + 1, Members = 200 },
+			new() { Name = "busy", LobbyId = WithToken, Members = 100 },
+			new() { Name = "busy, no token", LobbyId = NoToken, Members = 150 },
+			new() { Name = "with a friend", LobbyId = Lobby, OwnerId = Player, Members = 2 },
+			new() { Name = "with a friend, no token", LobbyId = NoToken + 1, Members = 50 },
+		];
+
+		var names = Networking.QuickPlayOrder( servers, [Lobby, NoToken + 1], x => x.LobbyId == WithToken + 1 ).Select( x => x.Name ).ToArray();
+
+		CollectionAssert.AreEqual( new[] { "with a friend", "with a friend, no token", "busy", "busy, no token", "doesn't answer" }, names );
+	}
 }
