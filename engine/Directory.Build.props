@@ -1,0 +1,8 @@
+<Project>
+
+	<!-- Decode BOM-less C# source files as UTF-8 regardless of the host OS ANSI code page. -->
+	<PropertyGroup>
+		<CodePage>65001</CodePage>
+	</PropertyGroup>
+
+</Project>
