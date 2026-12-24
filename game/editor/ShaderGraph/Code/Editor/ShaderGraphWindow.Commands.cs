@@ -78,6 +78,7 @@ public sealed partial class ShaderGraphWindow
 		Command( file, "Copy Shader Source", "content_copy", CopyShader, enabled: p => !p.IsFunction );
 		file.AddSeparator();
 		Command( file, "Close Tab", "close", CloseTab, "Ctrl+W" );
+		Command( file, "Close Window", "close", () => window.RequestClose() );
 
 		var edit = menu.AddMenu( "Edit" );
 		historyActions = null;
