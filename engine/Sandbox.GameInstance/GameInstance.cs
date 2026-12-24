@@ -422,16 +422,26 @@ internal class GameInstance : IGameInstance
 		}
 	}
 
-	protected void SetupFileWatch()
+	internal static FileWatch SetupTextureHotloadWatch( BaseFileSystem fileSystem )
 	{
-		var watcher = FileSystem.Mounted.Watch();
+		if ( Application.IsDedicatedServer || fileSystem is null )
+			return null;
+
+		var watcher = fileSystem.Watch();
 		watcher.OnChanges += x =>
 		{
 			foreach ( var file in x.Changes )
 			{
-				Texture.Hotload( FileSystem.Mounted, file );
+				Texture.Hotload( fileSystem, file );
 			}
 		};
+
+		return watcher;
+	}
+
+	protected void SetupFileWatch()
+	{
+		SetupTextureHotloadWatch( FileSystem.Mounted );
 
 		// Only development clients hotload shader source. Retail clients consume cooked packages.
 		if ( !Application.IsRetail && !Application.IsEditor && !Application.IsHeadless )
