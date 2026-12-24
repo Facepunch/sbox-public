@@ -812,6 +812,7 @@ internal sealed class StateMachineCanvas : GraphViewport, INodePage
 
 			var editState = menu.AddOption( "Edit State", "animation", () => EditState( state ) );
 			editState.Enabled = state.Type != StateMachineNode.StateType.Off;
+			menu.AddOption( "Edit Layer Data", "layers", () => Editor.NavigateInto( state.LayerGraph ) );
 
 			var isDefault = _node.States.IndexOf( state ) == _node.DefaultStateIndex;
 			var setDefault = menu.AddOption( "Set as Default State", "star", () => SetDefaultState( state ) );

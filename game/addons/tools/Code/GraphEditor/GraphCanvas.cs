@@ -15,6 +15,7 @@ public partial class GraphCanvas : CanvasPanel
 {
 	private readonly List<NodeItem> nodes = new();
 	private readonly HashSet<NodeItem> selected = new();
+	private readonly HashSet<GraphSocket> selectedWires = new();
 	private readonly HashSet<NodeItem> beforeBox = new();
 	private readonly List<(NodeItem Node, Vector2 Start)> moving = new();
 	private readonly Dictionary<GraphSocket, GraphSocket> connections = new();
@@ -25,6 +26,8 @@ public partial class GraphCanvas : CanvasPanel
 	private (Color Tint, Color? Background)? snap;
 
 	public IReadOnlyCollection<NodeItem> Selection => selected;
+	/// <summary>Selected connections, identified by their input sockets.</summary>
+	public IReadOnlyCollection<GraphSocket> SelectedWires => selectedWires;
 	public event Action SelectionChanged;
 	/// <summary>Right-clicking a selected node preserves the whole selection.</summary>
 	public event Action<NodeItem> ContextMenuRequested;
@@ -57,6 +60,7 @@ public partial class GraphCanvas : CanvasPanel
 		BoxSelectionEnabled = true;
 		BoxSelectionStarted += shift =>
 		{
+			selectedWires.Clear();
 			additive = shift;
 			beforeBox.UnionWith( selected );
 		};
@@ -130,6 +134,7 @@ public partial class GraphCanvas : CanvasPanel
 	public void SetConnection( GraphSocket input, GraphSocket output )
 	{
 		wires.Clear();
+		selectedWires.Remove( input );
 		if ( output == null ) connections.Remove( input );
 		else connections[input] = output;
 	}
@@ -145,7 +150,11 @@ public partial class GraphCanvas : CanvasPanel
 		if ( origin != null && remove( origin.Node ) ) origin.Panel?.FinishDrag( true );
 		if ( hovered != null && remove( hovered.Node ) ) Hover( hovered, false );
 		foreach ( var (input, output) in connections )
-			if ( remove( input.Node ) || remove( output.Node ) ) connections.Remove( input );
+		{
+			if ( !remove( input.Node ) && !remove( output.Node ) ) continue;
+			connections.Remove( input );
+			selectedWires.Remove( input );
+		}
 
 		nodes.RemoveAll( node =>
 		{
@@ -168,6 +177,7 @@ public partial class GraphCanvas : CanvasPanel
 		foreach ( var node in nodes ) node.Panel?.FinishDrag( true );
 		hovered = null;
 		connections.Clear();
+		selectedWires.Clear();
 		nodes.Clear();
 		selected.Clear();
 		Content.DeleteChildren( true );
@@ -184,6 +194,7 @@ public partial class GraphCanvas : CanvasPanel
 	/// <summary>Restore a selection after a rebuild with one inspector update.</summary>
 	public void SetSelection( IEnumerable<NodeItem> selection )
 	{
+		selectedWires.Clear();
 		ClearSelection();
 		foreach ( var node in selection ) SetSelected( node, true );
 		SelectionChanged?.Invoke();
@@ -195,8 +206,17 @@ public partial class GraphCanvas : CanvasPanel
 		selected.Clear();
 	}
 
+	private void SelectWire( GraphSocket input, bool extend )
+	{
+		ClearSelection();
+		if ( !extend ) selectedWires.Clear();
+		if ( !selectedWires.Add( input ) ) selectedWires.Remove( input );
+		SelectionChanged?.Invoke();
+	}
+
 	public void Select( NodeItem node, bool extend = false )
 	{
+		selectedWires.Clear();
 		if ( !extend )
 		{
 			if ( selected.Count == 1 && selected.Contains( node ) ) return;
@@ -250,6 +270,8 @@ public partial class GraphCanvas : CanvasPanel
 	}
 
 	/// <summary>Call from HoverConnection to highlight a valid target until the pointer leaves or the drag ends.</summary>
+	public void SnapToHoveredSocket() => SnapToHoveredSocket( Color.FromBytes( 78, 242, 191 ) );
+
 	public void SnapToHoveredSocket( Color tint )
 	{
 		if ( snap.HasValue || origin == null || hovered?.Panel == null || origin.IsOutput == hovered.IsOutput ) return;
@@ -328,8 +350,10 @@ public partial class GraphCanvas : CanvasPanel
 			// Returning grid wires can reach the viewport via a user-placed bend.
 			var returning = GridWires && end.x - start.x < Clearance * 2;
 			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
-			var trace = origin == null && (hovered == input || hovered == output);
-			var stroke = WireStroke( input, output, trace );
+			var trace = origin == null && (hovered == input || hovered == output || wires.HoveredWire == input);
+			var stroke = selectedWires.Contains( input )
+				? Stroke.Solid( Color.White, 3 * ScaleToScreen )
+				: WireStroke( input, output, trace );
 			DrawConnection( painter, input, output, start, end, stroke );
 		}
 		if ( IsOverview ) DrawOverview( painter, backdrops: false );

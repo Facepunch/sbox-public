@@ -37,7 +37,10 @@ public sealed partial class View : GraphCanvas
 			_graph = value;
 			_restore = null;
 			_frame = FrameRequest.None;
-			Rebuild( [] );
+			// Undo replaces the graph and its nodes. Keep inspecting any selection that survived.
+			Rebuild( value is null || Selection.Count == 0
+				? []
+				: Selected.Select( node => value.FindNode( node.Identifier ) ).OfType<Node>().ToArray() );
 		}
 	}
 
@@ -48,6 +51,7 @@ public sealed partial class View : GraphCanvas
 		SnapNodes = true;
 		GridWires = EnableGridAlignedWires;
 		SelectionChanged += NotifySelection;
+		HoverConnection += HoverSocket;
 		ConnectRequested += Connect;
 		DisconnectRequested += Disconnect;
 		SocketActivated += Disconnect;
@@ -101,6 +105,9 @@ public sealed partial class View : GraphCanvas
 		}
 		using ( SuppressSelectionForwarding() )
 			SetSelection( selection.Where( _cards.ContainsKey ).Select( node => _cards[node] ) );
+
+		// Undo can run after Tick. Mount the cards before this frame draws their wires.
+		UpdateViews();
 	}
 
 	public override void OnDeleted()
@@ -195,6 +202,14 @@ public sealed partial class View : GraphCanvas
 
 	private Vector2 InsertionPoint => Viewport.IsInside( MousePosition ) ? ScreenToCanvas( MousePosition ) : ViewCenter;
 
+	private void HoverSocket( GraphSocket start, GraphSocket end )
+	{
+		if ( start is not Port a || end is not Port b ) return;
+		if ( !a.IsOutput ) (a, b) = (b, a);
+		if ( a.Plug is AnimPlugOut output && b.Plug is AnimPlugIn input && input.CanConnect( output ) )
+			SnapToHoveredSocket();
+	}
+
 	private void Connect( GraphSocket source, GraphSocket target )
 	{
 		if ( source is not Port { Plug: AnimPlugOut output } || target is not Port { Plug: AnimPlugIn input } ) return;
@@ -237,6 +252,14 @@ public sealed partial class View : GraphCanvas
 	private void DeleteSelection()
 	{
 		if ( IsEditing ) return;
+		if ( SelectedWires.Count > 0 )
+		{
+			foreach ( Port port in SelectedWires )
+				((AnimPlugIn)port.Plug).ConnectedOutput = null;
+			Commit( "Disconnect" );
+			return;
+		}
+
 		var remove = Selected.Where( node => node.CanRemove ).ToArray();
 		if ( remove.Length == 0 ) return;
 		foreach ( var node in remove ) Graph.RemoveNode( node );
@@ -258,7 +281,7 @@ public sealed partial class View : GraphCanvas
 
 	internal void CutSelection()
 	{
-		if ( IsEditing || Selected.Any( node => !node.CanClone || !node.CanRemove ) ) return;
+		if ( IsEditing || Selection.Count == 0 || Selected.Any( node => !node.CanClone || !node.CanRemove ) ) return;
 		CopySelection();
 		DeleteSelection();
 	}

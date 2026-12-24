@@ -194,7 +194,7 @@ public sealed partial class ShaderGraphWindow
 		Command( edit, "Ungroup", "folder_open", () => Current?.ChangeSelection( "Ungroup" ), "Ctrl+Shift+G", p => p.CanUngroup );
 		Command( edit, "Extract Selection to Function...", "call_split", ExtractFunction, enabled: p => p.Document.CanExtract( p.Selection ) );
 		Command( edit, "Duplicate", "content_copy", () => Current?.ChangeSelection( "Duplicate" ), "Ctrl+D", p => p.CanEditSelection );
-		Command( edit, "Delete", "delete", () => Current?.ChangeSelection( "Delete" ), "Delete", p => p.CanEditSelection );
+		Command( edit, "Delete", "delete", () => Current?.ChangeSelection( "Delete" ), "Delete", p => p.CanDeleteSelection );
 	}
 
 	internal void ShowNodeMenu( NodeItem node )

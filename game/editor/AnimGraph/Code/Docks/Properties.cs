@@ -201,7 +201,7 @@ public class Properties : Panel
 
 			if ( so.TryGetProperty( VariationDataNode.SelectedDataProperty, out var data ) )
 			{
-				var sheet = _sheet.AddChild( new UI.ControlSheet { Target = new List<SerializedProperty> { data } } );
+				var sheet = AddProperties( [data] );
 				if ( inherited )
 				{
 					sheet.Style.Opacity = 0.6f;
@@ -214,10 +214,11 @@ public class Properties : Panel
 
 		var properties = so.Where( p => FilterProperty( p, _target is AnimationClipInfo )
 			&& (variation == null || p.Name != VariationDataNode.SelectedDataProperty) ).Select( ListEditor.Prepare ).ToList();
-		if ( properties.Count > 0 ) _sheet.AddChild( new UI.ControlSheet { Target = properties } );
+		if ( properties.Count > 0 ) AddProperties( properties );
 
 		if ( _target is StateMachineNode.State state && _window.SelectedStateMachine is { } machine )
 		{
+			AddButtonRow( "Edit Layer Data", "layers", () => _window.NavigateInto( state.LayerGraph ) );
 			AddTransitionPriority( machine, state );
 			AddConvertButton( state );
 		}
@@ -228,6 +229,13 @@ public class Properties : Panel
 			node.BuildDebugPanel( _debugBody );
 		}
 		AddDocumentation( _target );
+	}
+
+	private UI.ControlSheet AddProperties( List<SerializedProperty> properties )
+	{
+		var sheet = _sheet.AddChild( new UI.ControlSheet { Target = properties } );
+		sheet.Rebuild();
+		return sheet;
 	}
 
 	private void AddDocumentation( object target )

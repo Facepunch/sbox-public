@@ -57,6 +57,7 @@ public class ControlSheet : Panel, IControlSheet
 	/// </summary>
 	public void Rebuild()
 	{
+		_hash = HashCode.Combine( Target );
 		IControlSheet sheet = this;
 		_body?.Delete();
 
@@ -74,6 +75,9 @@ public class ControlSheet : Panel, IControlSheet
 			var so = UIContext.Current.TypeLibrary.GetSerializedObject( Target );
 			IControlSheet.FilterSortAndAdd( sheet, so.ToList() );
 		}
+
+		// The new rows missed the child tick. Populate their controls before the first layout.
+		_body.TickInternal();
 	}
 
 	int _hash;
@@ -82,12 +86,8 @@ public class ControlSheet : Panel, IControlSheet
 	{
 		base.Tick();
 
-		var hash = HashCode.Combine( Target );
-		if ( hash != _hash )
-		{
-			_hash = hash;
+		if ( HashCode.Combine( Target ) != _hash )
 			Rebuild();
-		}
 	}
 
 	/// <summary>

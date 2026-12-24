@@ -60,6 +60,7 @@ internal sealed partial class GraphPage
 	internal bool HasNodes => nodes.Count > 0;
 	internal bool CanSelectAll => SelectionCount < nodes.Count;
 	internal bool CanCommentSelection => !view.IsEditing && view.AnySelected( item => !item.IsBackdrop );
+	internal bool CanDeleteSelection => view.SelectedWires.Count > 0 || CanEditSelection;
 	internal bool CanEditSelection => view.AnySelected( item => item is NodeView { Model.IsOutput: false } );
 	internal bool CanUngroup => CanEditSelection && !view.AnySelected( item =>
 		item is NodeView { Model: { IsOutput: false, Kind: not GraphDocument.GroupType } } );
@@ -207,15 +208,15 @@ internal sealed partial class GraphPage
 			// Exposed group pins are part of the interface, not ordinary input wires.
 			var inputs = view.ConnectedInputs( output ).OfType<ShaderSocket>().ToArray();
 			if ( inputs.Length == 0 ) return;
-			Run( () => Edit( "Disconnect Output", () =>
-			{
-				foreach ( var target in inputs )
-					document.DisconnectInput( level, target.NodeId, target.Port );
-			} ) );
+			DisconnectInputs( inputs );
 		}
 	}
 
-	private static readonly Color ConnectionHighlight = Color.FromBytes( 78, 242, 191 );
+	private void DisconnectInputs( IEnumerable<ShaderSocket> inputs ) => Run( () => Edit( "Disconnect", () =>
+	{
+		foreach ( var input in inputs )
+			document.DisconnectInput( level, input.NodeId, input.Port );
+	} ) );
 
 	private void HoverConnection( GraphSocket origin, GraphSocket hovered )
 	{
@@ -223,7 +224,7 @@ internal sealed partial class GraphPage
 		if ( (origin as InterfaceSocket ?? hovered as InterfaceSocket) is {} pin )
 		{
 			if ( (origin as ShaderSocket ?? hovered as ShaderSocket) is {} child && CanConnectInterface( pin, child ) )
-				view.SnapToHoveredSocket( ConnectionHighlight );
+				view.SnapToHoveredSocket();
 			owner.Hint( pin.Child == null ? pin.Tooltip : pin.IsOutput
 				? "Drag to another input to share this value. Alt+click a child input to disconnect its branch."
 				: "Drag to another output to change this pin. Edit its name in Properties." );
@@ -239,7 +240,7 @@ internal sealed partial class GraphPage
 		var input = start.IsOutput ? end : start;
 		var output = start.IsOutput ? start : end;
 		var error = document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port );
-		if ( error == null ) view.SnapToHoveredSocket( ConnectionHighlight );
+		if ( error == null ) view.SnapToHoveredSocket();
 		owner.Hint( error ?? $"Connect {output.Port} to {input.Port}" );
 	}
 
@@ -830,6 +831,12 @@ internal sealed partial class GraphPage
 
 	internal void ChangeSelection( string operation )
 	{
+		if ( operation == "Delete" && view.SelectedWires.Count > 0 )
+		{
+			DisconnectInputs( view.SelectedWires.OfType<ShaderSocket>() );
+			return;
+		}
+
 		if ( operation == "Ungroup" ? !CanUngroup : !CanEditSelection ) return;
 		var ids = Selection.Where( n => !n.IsOutput ).Select( n => n.Id ).ToArray();
 		Run( () => EditSelection( operation, () =>

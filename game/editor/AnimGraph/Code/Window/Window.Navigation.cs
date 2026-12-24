@@ -92,6 +92,15 @@ public partial class Window
 	/// </summary>
 	internal bool NavigateInto( Node node )
 	{
+		if ( node is InternalReferencedGraphNode reference )
+		{
+			if ( FindReferencedGraph( reference ) is not { } asset )
+				return false;
+
+			AnimGraphWindow.OpenAsset( asset );
+			return true;
+		}
+
 		if ( node is ParameterNode parameterNode && FindVirtualParameter( parameterNode ) is { } virtualParameter )
 		{
 			NavigateInto( virtualParameter );
@@ -145,6 +154,9 @@ public partial class Window
 	/// </summary>
 	internal string GetNavigationActionText( Node node )
 	{
+		if ( node is InternalReferencedGraphNode reference )
+			return FindReferencedGraph( reference ) is null ? null : "Open Referenced Graph";
+
 		if ( node is ParameterNode parameterNode && FindVirtualParameter( parameterNode ) is { } virtualParameter )
 			return _shownPage?.ParameterId == virtualParameter.Identifier ? null : "Open Full Graph";
 
@@ -156,6 +168,9 @@ public partial class Window
 
 		return node.SubGraphs.Count() == 1 ? "Open Full Graph" : null;
 	}
+
+	private static Asset FindReferencedGraph( InternalReferencedGraphNode reference ) =>
+		AssetSystem.FindByPath( reference.GraphPath ) is { HasSourceFile: true } asset ? asset : null;
 
 	internal VirtualParameter FindVirtualParameter( ParameterNode node ) =>
 		_graph.VirtualParameters.FirstOrDefault( p => p.Identifier == node.ParameterIdentifier )

@@ -119,8 +119,16 @@ public partial class GraphCanvas
 			if ( !input.Node.Selectable || !output.Node.Selectable ) continue;
 			var a = CanvasToScreen( output.Center );
 			var b = CanvasToScreen( input.Center );
+			// Only returning wires can bend outside the endpoints.
 			var offset = CurveOffset( a, b );
-			if ( !Rect.FromPoints( a, b ).Grow( offset.x + radius, radius ).IsInside( mouse ) ) continue;
+			var extra = b.x <= a.x ? offset.x : 0;
+			if ( !Rect.FromPoints( a, b ).Grow( extra + radius, radius ).IsInside( mouse ) ) continue;
+			if ( a.y == b.y && a.x <= b.x )
+			{
+				var distance = (mouse - Vector2.Clamp( mouse, a, b )).LengthSquared;
+				if ( distance < best ) (hit, best) = (input, distance);
+				continue;
+			}
 			var start = a;
 			for ( int i = 1; i <= 24; i++ )
 			{
@@ -137,7 +145,7 @@ public partial class GraphCanvas
 	private sealed class WireHandle : Handle
 	{
 		private readonly GraphCanvas graph;
-		private readonly record struct Bend( GraphSocket Input, WireBend Segment, float Start, float Min, float Max );
+		private readonly record struct Bend( GraphSocket Input, WireBend? Segment, float Start, float Min, float Max );
 		private Bend target;
 		private float offset;
 
@@ -153,6 +161,7 @@ public partial class GraphCanvas
 			Style.Left = Style.Top = Style.Right = Style.Bottom = 0;
 		}
 
+		public GraphSocket HoveredWire { get; private set; }
 		public bool IsTarget( GraphSocket input, WireBend segment ) => input == target.Input && segment == target.Segment;
 		public float? Offset( GraphSocket input, WireBend segment ) =>
 			IsDragging && IsTarget( input, segment ) ? offset : input.GetBendOffset( segment );
@@ -160,7 +169,7 @@ public partial class GraphCanvas
 		public void Clear()
 		{
 			FinishDrag( true );
-			Hover( default );
+			UpdateHover( false );
 		}
 
 		// Hit-test the same segments we draw. The grab radius stays constant through zoom.
@@ -213,8 +222,13 @@ public partial class GraphCanvas
 			}
 		}
 
-		private void Hover( Bend bend )
+		private void UpdateHover( bool active )
 		{
+			var bend = active ? Pick( includeEnds: true ) : default;
+			HoveredWire = active && !graph.GridWires ? graph.PickWire() : bend.Input;
+
+			// Straight ends highlight the wire but aren't draggable bends.
+			if ( bend.Segment == null ) bend = default;
 			if ( target == bend ) return;
 			target = bend;
 			Style.Cursor = bend.Input == null ? "default" : bend.Segment == WireBend.Across ? "ns-resize" : "ew-resize";
@@ -227,26 +241,34 @@ public partial class GraphCanvas
 			{
 				var node = graph.PickOverview();
 				Tooltip = node?.Title;
-				Hover( node == null && graph.CanNavigate && !graph.IsPanning ? Pick() : default );
+				UpdateHover( node == null && graph.CanNavigate && !graph.IsPanning );
 			}
 			base.OnMouseMove( e );
 		}
 
 		protected override void OnMouseOut( MousePanelEvent e )
 		{
-			if ( !IsDragging ) Hover( default );
+			if ( !IsDragging ) UpdateHover( false );
 		}
 
 		protected override bool OnDragStart( MousePanelEvent e )
 		{
 			if ( graph.PickOverview() is { } node )
 			{
-				Hover( default );
+				UpdateHover( false );
 				MovementAxis = Axis.Both;
 				return graph.StartMove( node, this, e );
 			}
 			SnapIncrement = Vector2.Zero;
-			Hover( Pick() );
+			UpdateHover( true );
+			// Preserve Shift-drag to extend an existing node selection across wires.
+			if ( HoveredWire is { } input && (!e.HasShift || graph.Selection.Count == 0) )
+			{
+				graph.Focus();
+				graph.SelectWire( input, e.HasShift || e.HasCtrl );
+				// A grid bend can still be dragged. A plain wire must not start a box selection.
+				if ( target.Input == null ) return false;
+			}
 			if ( target.Input == null )
 			{
 				graph.BeginBoxSelection( e.HasShift );
@@ -266,9 +288,9 @@ public partial class GraphCanvas
 		protected override void OnDragFinish( bool cancelled )
 		{
 			if ( graph.moving.Count != 0 ) { graph.EndMove( cancelled ); return; }
-			if ( !cancelled && offset != target.Start )
-				graph.BendMoved?.Invoke( target.Input, target.Segment, offset );
-			Hover( !cancelled && HasHovered ? Pick() : default );
+			if ( !cancelled && offset != target.Start && target.Segment is { } segment )
+				graph.BendMoved?.Invoke( target.Input, segment, offset );
+			UpdateHover( !cancelled && HasHovered );
 		}
 
 		protected override void OnDoubleClick( MousePanelEvent e )
@@ -280,8 +302,8 @@ public partial class GraphCanvas
 				e.StopPropagation();
 				return;
 			}
-			if ( e.Button != "mouseleft" || Pick() is not { Input: not null } bend ) return;
-			graph.BendMoved?.Invoke( bend.Input, bend.Segment, null );
+			if ( e.Button != "mouseleft" || Pick() is not { Segment: { } segment } bend ) return;
+			graph.BendMoved?.Invoke( bend.Input, segment, null );
 			e.StopPropagation();
 		}
 	}
