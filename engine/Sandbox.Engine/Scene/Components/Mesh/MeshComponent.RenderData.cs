@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
-using HalfEdgeMesh;
 
 namespace Sandbox;
 
@@ -43,7 +42,6 @@ public sealed partial class MeshComponent
 	PolygonMesh _editorMesh;
 	Model _editorModel;
 	int _editorTopologyVersion;
-	VertexHandle[] _editorVertexHandles = [];
 	readonly List<Vector3> _editorPositions = [];
 	readonly List<Vector3> _editorVisiblePositions = [];
 	readonly List<int> _editorEdgeIndices = [];
@@ -60,7 +58,6 @@ public sealed partial class MeshComponent
 		_editorVertices = null;
 		_editorMesh = null;
 		_editorModel = null;
-		_editorVertexHandles = [];
 		_editorPositions.Clear();
 		_editorVisiblePositions.Clear();
 		_editorEdgeIndices.Clear();
@@ -76,10 +73,13 @@ public sealed partial class MeshComponent
 		var geometryChanged = positionsChanged || topologyChanged || _editorModel != Model;
 		if ( topologyChanged )
 		{
-			_editorVertexHandles = Mesh.VertexHandles.ToArray();
+			// Position slot of each vertex, in VertexHandles order
 			var vertexIndices = new int[Mesh.Topology.VertexCount];
-			for ( var i = 0; i < _editorVertexHandles.Length; ++i )
-				vertexIndices[_editorVertexHandles[i].Index] = i;
+			var count = 0;
+			foreach ( var vertex in Mesh.VertexHandles )
+				vertexIndices[vertex.Index] = count++;
+
+			CollectionsMarshal.SetCount( _editorPositions, count );
 			_editorEdgeIndices.Clear();
 			foreach ( var edge in Mesh.GetVisibleEdgeHandles() )
 			{
@@ -87,15 +87,15 @@ public sealed partial class MeshComponent
 				_editorEdgeIndices.Add( vertexIndices[a.Index] );
 				_editorEdgeIndices.Add( vertexIndices[b.Index] );
 			}
+			_editorEdgeIndices.TrimExcess();
 		}
 
 		if ( geometryChanged )
 		{
-			CollectionsMarshal.SetCount( _editorPositions, _editorVertexHandles.Length );
 			var positions = CollectionsMarshal.AsSpan( _editorPositions );
-			for ( var i = 0; i < positions.Length; ++i )
-				positions[i] = Mesh.GetVertexPosition( _editorVertexHandles[i] );
-
+			var i = 0;
+			foreach ( var vertex in Mesh.VertexHandles )
+				positions[i++] = Mesh.GetVertexPosition( vertex );
 			_editorWireframe?.MarkDirty();
 			_editorEdges?.MarkDirty();
 			_editorVertices?.MarkDirty();
@@ -117,10 +117,10 @@ public sealed partial class MeshComponent
 			if ( Mesh.HasHiddenFaces && (geometryChanged || _editorVertices is null) )
 			{
 				_editorVisiblePositions.Clear();
-				for ( var i = 0; i < _editorPositions.Count; ++i )
+				foreach ( var vertex in Mesh.VertexHandles )
 				{
-					if ( !Mesh.IsVertexHidden( _editorVertexHandles[i] ) )
-						_editorVisiblePositions.Add( _editorPositions[i] );
+					if ( !Mesh.IsVertexHidden( vertex ) )
+						_editorVisiblePositions.Add( Mesh.GetVertexPosition( vertex ) );
 				}
 			}
 

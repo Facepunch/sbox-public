@@ -937,4 +937,37 @@ public class MeshComponentBuildTests
 		mesh.AppendFaceVertices( other.FaceHandles.First(), Transform.Zero, positions );
 		Assert.AreEqual( 6, positions.Count );
 	}
+
+	[TestMethod]
+	public void VertexDotsLeaveOutHiddenVertices()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			var mesh = CreateBox();
+
+			// Hide the three faces around the corner at ( 0, 0, 16 )
+			var faces = mesh.FaceHandles.ToArray();
+			mesh.SetFaceHidden( faces[1], true );
+			mesh.SetFaceHidden( faces[2], true );
+			mesh.SetFaceHidden( faces[5], true );
+			component.Mesh = mesh;
+
+			List<T> Get<T>( string field ) => (List<T>)typeof( MeshComponent ).GetField( field, BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( component );
+
+			Assert.AreEqual( 8, Get<Vector3>( "_editorPositions" ).Count );
+			Assert.AreEqual( 18, Get<int>( "_editorEdgeIndices" ).Count );
+
+			component.EditorRenderFlags = MeshComponent.MeshRenderFlags.Vertices;
+			var visible = Get<Vector3>( "_editorVisiblePositions" );
+			Assert.AreEqual( 7, visible.Count );
+			Assert.IsFalse( visible.Contains( new Vector3( 0, 0, 16 ) ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 }
