@@ -16,7 +16,12 @@ public sealed class FieldDescription : MemberDescription
 
 	internal FieldInfo FieldInfo => MemberInfo as FieldInfo;
 
-	internal override bool IsInheritable => !IsStatic && FieldInfo is { IsPrivate: false };
+	/// <summary>
+	/// Whether this stores an event that derived types inherit. The field itself is always private.
+	/// </summary>
+	internal bool IsInheritableEvent { get; private set; }
+
+	internal override bool IsInheritable => !IsStatic && (IsInheritableEvent || FieldInfo is { IsPrivate: false });
 
 	internal static FieldDescription Create( FieldInfo i, TypeDescription td, MemberDescription previous, FieldDescription inherited )
 	{
@@ -47,9 +52,11 @@ public sealed class FieldDescription : MemberDescription
 		IsInitOnly = x.IsInitOnly;
 		IsPublic = x.IsPublic;
 		IsFamily = x.IsFamily;
+		IsInheritableEvent = false;
 
 		if ( x.GetEventInfo() is { } eventInfo )
 		{
+			IsInheritableEvent = eventInfo.AddMethod is { IsPrivate: false };
 			CaptureAttributes( eventInfo );
 		}
 	}
@@ -63,6 +70,7 @@ public sealed class FieldDescription : MemberDescription
 		IsInitOnly = inherited.IsInitOnly;
 		IsPublic = inherited.IsPublic;
 		IsFamily = inherited.IsFamily;
+		IsInheritableEvent = inherited.IsInheritableEvent;
 	}
 
 	/// <summary>

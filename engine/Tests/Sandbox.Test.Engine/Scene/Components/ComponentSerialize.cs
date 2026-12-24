@@ -237,6 +237,194 @@ public class ComponentSerializeTest : SceneTest
 		Assert.IsTrue( copy.Flags.HasFlag( ComponentFlags.ShowAdvancedProperties ) );
 		Assert.IsFalse( copy.Flags.HasFlag( ComponentFlags.Hidden ) );
 	}
+
+	/// <summary>
+	/// The inspector lists the [Property] members of a component's serialized object. A derived
+	/// component must offer an inherited event there, just like an inherited field or property.
+	/// </summary>
+	[TestMethod]
+	public void DerivedComponentKeepsInheritedEventProperty()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var library = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary;
+
+		foreach ( var comp in new[] { go.Components.Create<EventPropertyComponent>(), go.Components.Create<DerivedEventPropertyComponent>() } )
+		{
+			var typeName = comp.GetType().Name;
+			var so = library.GetSerializedObject( comp );
+			var shown = so.Where( x => x.HasAttribute<PropertyAttribute>() ).Select( x => x.Name ).ToArray();
+
+			Assert.AreEqual( 1, shown.Count( x => x == "ActionField" ), $"{typeName} field" );
+			Assert.AreEqual( 1, shown.Count( x => x == "ActionProperty" ), $"{typeName} property" );
+			Assert.AreEqual( 1, shown.Count( x => x == "ActionEvent" ), $"{typeName} event" );
+
+			Assert.IsTrue( ((JsonObject)comp.Serialize()).ContainsKey( "ActionEvent" ), $"{typeName} json" );
+
+			int calls = 0;
+			so.GetProperty( "ActionEvent" ).SetValue<Action>( () => calls++ );
+			comp.Raise();
+			Assert.AreEqual( 1, calls, $"{typeName} event set from the inspector" );
+		}
+	}
+
+	/// <summary>
+	/// Handlers subscribed from code can't be saved like an action graph. A component that inherits an event must
+	/// still serialize and clone with them attached, treating the event the same way as the type that declares it.
+	/// </summary>
+	[TestMethod]
+	public void InheritedEventWithCodeHandlersSerializesAndClones()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var library = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary;
+		var inherited = scene.CreateObject().Components.Create<DerivedEventPropertyComponent>();
+		Assert.IsTrue( library.GetSerializedObject( inherited ).Any( x => x.Name == "ActionEvent" ), "derived component is missing the event" );
+
+		// The delegate converter needs a node library, which this assembly doesn't set up by default
+		var oldNodeLibrary = Game.NodeLibrary;
+		Game.NodeLibrary = SharedTypeLibrary.EngineAndTestsNodes;
+
+		try
+		{
+			foreach ( var handlers in new[] { 1, 2 } )
+			{
+				Check( scene.CreateObject().Components.Create<EventPropertyComponent>(), handlers );
+				Check( scene.CreateObject().Components.Create<DerivedEventPropertyComponent>(), handlers );
+			}
+		}
+		finally
+		{
+			Game.NodeLibrary = oldNodeLibrary;
+		}
+
+		static void Check( EventPropertyComponent comp, int handlers )
+		{
+			var name = $"{comp.GetType().Name} with {handlers} handler(s)";
+			int calls = 0;
+
+			for ( int i = 0; i < handlers; i++ )
+			{
+				comp.ActionEvent += () => calls++;
+				comp.ActionField += () => calls++;
+			}
+
+			// The field holds the same kind of delegate, so the event has to be written the same way
+			var json = (JsonObject)comp.Serialize();
+			Assert.AreEqual( comp.Id, (Guid)json["__guid"], name );
+			Assert.AreEqual( json.ContainsKey( "ActionField" ), json.ContainsKey( "ActionEvent" ), $"{name} json key" );
+			Assert.IsTrue( JsonNode.DeepEquals( json["ActionField"], json["ActionEvent"] ), $"{name} json value" );
+
+			var clone = comp.GameObject.Clone().GetComponent<EventPropertyComponent>();
+			Assert.IsNotNull( clone, $"{name} clone" );
+			Assert.AreEqual( comp.GetType(), clone.GetType(), $"{name} clone type" );
+
+			clone.Raise();
+			Assert.AreEqual( 0, calls, $"{name} clone must not call the original's handlers" );
+
+			int cloneCalls = 0;
+			clone.ActionEvent += () => cloneCalls++;
+			clone.Raise();
+			Assert.AreEqual( 1, cloneCalls, $"{name} clone accepts its own handler" );
+
+			comp.Raise();
+			Assert.AreEqual( handlers, calls, $"{name} original keeps its handlers" );
+		}
+	}
+
+	/// <summary>
+	/// Game types expose the events other game types declare, but an engine event's storage stays private to the engine.
+	/// That can't depend on whether the engine type is registered, or was registered under a different private member rule.
+	/// </summary>
+	[TestMethod]
+	public void InheritedEngineEventStaysHiddenFromGameTypes()
+	{
+		foreach ( var engineRegistered in new[] { true, false } )
+		{
+			foreach ( var ruleChanges in new[] { true, false } )
+			{
+				var library = new Sandbox.Internal.TypeLibrary();
+
+				if ( engineRegistered )
+				{
+					library.AddTypes( [typeof( Component ), typeof( BaseInventoryComponent )], false );
+					Assert.AreEqual( 0, Count( typeof( BaseInventoryComponent ), "ActiveItemChanged" ), "engine type" );
+				}
+
+				if ( ruleChanges ) ReplaceRule();
+				library.AddTypes( [typeof( EventInventoryComponent )], true );
+
+				if ( ruleChanges ) ReplaceRule();
+				library.AddTypes( [typeof( DerivedEventInventoryComponent )], true );
+
+				foreach ( var type in new[] { typeof( EventInventoryComponent ), typeof( DerivedEventInventoryComponent ) } )
+				{
+					var name = $"{type.Name}, engine registered: {engineRegistered}, rule changes: {ruleChanges}";
+					Assert.AreEqual( 0, Count( type, "ActiveItemChanged" ), $"{name}, engine event" );
+					Assert.AreEqual( 1, Count( type, "GameEvent" ), $"{name}, game event" );
+				}
+
+				int Count( Type type, string field ) => library.GetType( type ).Fields.Count( x => x.Name == field );
+
+				// Descriptions are only reused under the same delegate. Capturing a local makes a new one each time.
+				void ReplaceRule()
+				{
+					bool expose = false;
+					library.ShouldExposePrivateMember = _ => expose;
+				}
+			}
+		}
+	}
+}
+
+/// <summary>
+/// A game type that declares an event and inherits <see cref="BaseInventoryComponent.ActiveItemChanged"/> from the engine.
+/// </summary>
+public class EventInventoryComponent : BaseInventoryComponent
+{
+	public event Action GameEvent;
+
+	/// <summary>
+	/// Raises the event, which only the declaring type can do.
+	/// </summary>
+	public void Raise() => GameEvent?.Invoke();
+}
+
+/// <summary>
+/// Inherits one event from the game and one from the engine.
+/// </summary>
+public class DerivedEventInventoryComponent : EventInventoryComponent
+{
+}
+
+/// <summary>
+/// Declares the same delegate as an event, a field and a property.
+/// </summary>
+public class EventPropertyComponent : Component
+{
+	[Property]
+	public event Action ActionEvent;
+
+	[Property]
+	public Action ActionField;
+
+	[Property]
+	public Action ActionProperty { get; set; }
+
+	/// <summary>
+	/// Raises the event, which only the declaring type can do.
+	/// </summary>
+	public void Raise() => ActionEvent?.Invoke();
+}
+
+/// <summary>
+/// Inherits every delegate without declaring anything.
+/// </summary>
+public class DerivedEventPropertyComponent : EventPropertyComponent
+{
 }
 
 /// <summary>

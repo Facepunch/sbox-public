@@ -662,12 +662,20 @@ public sealed class TypeDescription : ISourceLineProvider
 				}
 			}
 
+			// An override or a hiding declaration has its own storage
+			bool isEvent = baseMember is FieldDescription { IsInheritableEvent: true };
+			if ( isEvent && ContainsName( declared, baseMember.Name ) )
+			{
+				continue;
+			}
+
 			// Properties also hide by name and signature. Ask reflection only when a declaration could hide this one.
 			bool mayBeHidden = baseMember is PropertyDescription && declaredPropertyNames?.Contains( baseMember.Name ) == true;
 			MemberInfo derivedInfo = null;
 			if ( !baseMember.CanShareDirectly || mayBeHidden )
 			{
-				derivedInfo = FindInheritedMember( type, baseMember );
+				// Reflection doesn't return an event's private field through a derived type
+				derivedInfo = isEvent ? baseMember.MemberInfo : FindInheritedMember( type, baseMember );
 				if ( derivedInfo is null ) continue;
 			}
 
@@ -705,9 +713,67 @@ public sealed class TypeDescription : ISourceLineProvider
 		return null;
 	}
 
+	private static bool ContainsName( MemberInfo[] members, string name )
+	{
+		foreach ( var member in members )
+		{
+			if ( member.Name == name ) return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// Finds the private fields storing events that <paramref name="type"/> inherits. Reflection only returns
+	/// private fields from the type that declares them, even when the event itself is inherited.
+	/// These are only candidates, which can include engine fields. <see cref="ShouldExposeMember"/> decides by the
+	/// declaring type, so a game type can't expose an engine event's field.
+	/// </summary>
+	private static List<MemberInfo> FindInheritedEventFields( Type type )
+	{
+		const BindingFlags declaredOnly = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+		List<MemberInfo> found = null;
+
+		for ( var current = type.BaseType; current is not null; current = current.BaseType )
+		{
+			var declared = current.GetMembers( declaredOnly );
+			foreach ( var member in declared )
+			{
+				if ( member is not EventInfo { AddMethod: { IsPrivate: false, IsStatic: false } } ) continue;
+
+				foreach ( var candidate in declared )
+				{
+					if ( candidate is not FieldInfo field || field.Name != member.Name || field.GetEventInfo() is null ) continue;
+					if ( IsHidden( type, field ) ) continue;
+
+					found ??= new List<MemberInfo>();
+					found.Add( field );
+				}
+			}
+		}
+
+		return found;
+
+		static bool IsHidden( Type type, FieldInfo field )
+		{
+			for ( var current = type; current is not null && current != field.DeclaringType; current = current.BaseType )
+			{
+				if ( ContainsName( current.GetMembers( declaredOnly ), field.Name ) ) return true;
+			}
+
+			return false;
+		}
+	}
+
 	private List<MemberDescription> BuildMembersFullScan( Type type, Dictionary<string, MemberDescription> previousPool, Func<MemberInfo, bool> exposePrivateHook )
 	{
 		var allMembers = type.GetMembers( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static );
+		if ( FindInheritedEventFields( type ) is { } eventFields )
+		{
+			allMembers = [.. allMembers, .. eventFields];
+		}
+
 		Dictionary<Type, TypeDescription> baseDescs = CollectBaseDescriptions( type );
 		var created = new List<MemberDescription>( allMembers.Length );
 		int exposedIndex = 0;
