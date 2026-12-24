@@ -1,36 +1,52 @@
+using UI = Sandbox.UI;
 
 namespace Editor.RectEditor;
 
-public class Properties : Widget
+internal sealed class Properties : Panel
 {
-	private readonly ControlSheet ControlSheet;
+	private readonly UI.ControlSheet sheet;
+	private Document document;
+	private Document.Rectangle[] selection = [];
+	private bool normalized;
 
-	public SerializedObject SerializedObject
+	public Properties()
 	{
-		set
-		{
-			ControlSheet.Clear( true );
-
-			if ( value is not null )
-				ControlSheet.AddObject( value );
-		}
+		AddClass( "asset-properties" );
+		sheet = AddChild<UI.ControlSheet>();
 	}
 
-	public Properties( Widget parent ) : base( parent )
+	internal void Bind( Window window )
 	{
-		Name = "Properties";
-		WindowTitle = "Properties";
-		SetWindowIcon( "edit" );
+		var current = window.Document;
+		var settings = window.Settings;
+		if ( document == current && normalized == settings.ShowNormalizedValues && current.SelectedRectangles.SequenceEqual( selection ) )
+			return;
 
-		MinimumWidth = 200;
+		document = current;
+		normalized = settings.ShowNormalizedValues;
+		selection = current.SelectedRectangles.ToArray();
+		var target = GetTarget( settings );
+		Action before = null;
+		target.OnPropertyPreChange += _ => before = current.Capture( settings );
+		target.OnPropertyChanged += property =>
+		{
+			current.Modified = true;
+			if ( before != null ) window.RecordEdit( $"Edit {property.DisplayName}", before );
+			before = null;
+			current.OnModified();
+		};
+		sheet.Target = target.Where( p => p.Name != nameof( Settings.FastTextureSettings ) ).ToList();
+		sheet.Rebuild();
+	}
 
-		Layout = Layout.Column();
-		Layout.Margin = 5;
-		Layout.Spacing = 5;
+	private SerializedObject GetTarget( Settings settings )
+	{
+		if ( selection.Length == 0 ) return settings.GetSerialized();
+		if ( selection.Length == 1 ) return selection[0].GetSerialized();
 
-		ControlSheet = new ControlSheet();
-		Layout.Add( ControlSheet );
-
-		Layout.AddStretchCell();
+		var multi = new MultiSerializedObject();
+		foreach ( var rectangle in selection ) multi.Add( rectangle.GetSerialized() );
+		multi.Rebuild();
+		return multi;
 	}
 }

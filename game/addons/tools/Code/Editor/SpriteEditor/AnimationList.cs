@@ -1,137 +1,140 @@
-﻿namespace Editor.SpriteEditor;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
 
-public class AnimationList : Widget
+namespace Editor.SpriteEditor;
+
+internal sealed class AnimationList : Panel
 {
-	public Window SpriteEditor { get; private set; }
+	private readonly Window editor;
+	private readonly Panel rows;
 
-	Layout Content;
-	List<AnimationButton> AnimationButtons = new();
-
-	public AnimationList( Window window ) : base( null )
+	internal AnimationList( Window editor )
 	{
-		SpriteEditor = window;
-
-		Name = "Animations";
-		WindowTitle = Name;
-		SetWindowIcon( "directions_walk" );
-
-		Layout = Layout.Column();
-
-		var scrollArea = new ScrollArea( this );
-		scrollArea.Canvas = new Widget();
-		scrollArea.Canvas.Layout = Layout.Column();
-		scrollArea.Canvas.VerticalSizeMode = SizeMode.CanGrow;
-		scrollArea.Canvas.HorizontalSizeMode = SizeMode.Flexible;
-
-		// Empty Content Layout
-		Content = Layout.Column();
-		Content.Margin = 4;
-		Content.AddStretchCell();
-		scrollArea.Canvas.Layout.Add( Content );
-
-		// New Animation button
-		var row = scrollArea.Canvas.Layout.AddRow();
-		row.AddStretchCell();
-		row.Margin = 16;
-		var button = row.Add( new Button.Primary( "Create New Animation", "add" ) );
-		button.MinimumWidth = 300;
-		button.Clicked = CreateAnimationPopup;
-		row.AddStretchCell();
-
-		scrollArea.Canvas.Layout.AddStretchCell();
-		Layout.Add( scrollArea );
-
-		SetSizeMode( SizeMode.Default, SizeMode.Flexible );
-
-		UpdateAnimationList();
-		SpriteEditor.OnAssetLoaded += UpdateAnimationList;
-		SpriteEditor.OnSpriteModified += UpdateAnimationList;
+		this.editor = editor;
+		AddClass( "asset-column" );
+		var bar = AddChild<UI.Toolbar>();
+		bar.AddButton( "Add Animation", "add", () => NameAnimation( null ) ).Tooltip = "Create an empty animation";
+		rows = Add.Panel( "sprite-animations" );
 	}
 
-	public override void OnDestroyed()
+	internal void Refresh()
 	{
-		base.OnDestroyed();
-
-		SpriteEditor.OnAssetLoaded -= UpdateAnimationList;
-		SpriteEditor.OnSpriteModified -= UpdateAnimationList;
-	}
-
-	[EditorEvent.Hotload]
-	private void UpdateAnimationList()
-	{
-		Content?.Clear( true );
-		AnimationButtons.Clear();
-
-		var animations = SpriteEditor.Sprite?.Animations;
-		if ( animations is not null )
+		var animations = editor.Sprite.Animations;
+		if ( !rows.Children.Cast<Row>().Select( row => row.Animation ).SequenceEqual( animations ) )
 		{
-			foreach ( var animation in animations )
-			{
-				var button = Content.Add( new AnimationButton( this, animation ) );
-				button.MouseClick = () => SelectAnimation( button );
-				AnimationButtons.Add( button );
-			}
+			rows.DeleteChildren( true );
+			foreach ( var animation in animations ) rows.AddChild( new Row( this, animation ) );
 		}
-
-		// Re-draw the parent to ensure there is no leftover text when removing the last item
-		Parent?.Update();
-	}
-	private void CreateAnimationPopup()
-	{
-		var popup = new PopupWidget( SpriteEditor );
-		popup.Layout = Layout.Column();
-		popup.Layout.Margin = 16;
-		popup.Layout.Spacing = 8;
-
-		popup.Layout.Add( new Label( $"What would you like to name the animation?" ) );
-
-		var entry = new LineEdit( popup );
-		var button = new Button.Primary( "Create" );
-
-		button.MouseClick = () =>
-		{
-			if ( !string.IsNullOrEmpty( entry.Text ) && !SpriteEditor.Sprite.Animations.Any( a => a.Name.ToLowerInvariant() == entry.Text.ToLowerInvariant() ) )
-			{
-				CreateAnimation( entry.Text );
-				UpdateAnimationList();
-			}
-			else
-			{
-				Window.ShowNamingError( entry.Text );
-			}
-			popup.Visible = false;
-		};
-
-		entry.ReturnPressed += button.MouseClick;
-
-		popup.Layout.Add( entry );
-
-		var bottomBar = popup.Layout.AddRow();
-		bottomBar.AddStretchCell();
-		bottomBar.Add( button );
-
-		popup.Position = Editor.Application.CursorPosition;
-		popup.Visible = true;
-
-		entry.Focus();
+		foreach ( var row in rows.Children.Cast<Row>() ) row.Refresh();
 	}
 
-	private void CreateAnimation( string name )
+	private void NameAnimation( Sprite.Animation source, bool duplicate = false )
 	{
-		if ( SpriteEditor?.Sprite is null )
-			return;
-
-		SpriteEditor.ExecuteUndoableAction( $"Create Animation \"{name}\"", () =>
+		var verb = duplicate ? "Duplicate" : source == null ? "Create" : "Rename";
+		var initial = duplicate ? source.Name + " 2" : source?.Name ?? "";
+		AssetDialog.Ask( this, verb + " Animation", "Animation name", initial, verb, name =>
 		{
-			var animation = new Sprite.Animation();
-			animation.Name = name;
-			SpriteEditor.Sprite.Animations.Add( animation );
+			if ( !duplicate && source?.Name == name ) return;
+			var list = editor.Sprite.Animations;
+			if ( name.Length == 0 || list.Any( a => (duplicate || a != source) && string.Equals( a.Name, name, StringComparison.OrdinalIgnoreCase ) ) )
+			{
+				editor.ShowError( "Each animation needs a unique, non-empty name." );
+				return;
+			}
+			var result = duplicate ? Json.Deserialize<Sprite.Animation>( Json.Serialize( source ) ) : source ?? new Sprite.Animation();
+			editor.Edit( $"{verb} Animation", () =>
+			{
+				result.Name = name;
+				if ( source == null ) list.Add( result );
+				else if ( duplicate ) list.Insert( list.IndexOf( source ) + 1, result );
+			}, result );
 		} );
 	}
 
-	private void SelectAnimation( AnimationButton button )
+	private void Remove( Sprite.Animation animation )
 	{
-		SpriteEditor.SelectedAnimation = button.Animation;
-		SpriteEditor.OnAnimationSelected?.Invoke();
+		var dialog = new AssetDialog( this, "Delete Animation", $"Delete '{animation.Name}' and its frames?" );
+		dialog.Choice( "Cancel" );
+		dialog.Choice( "Delete", () => editor.Edit( "Delete Animation", () => editor.Sprite.Animations.Remove( animation ) ), true );
+	}
+
+	private sealed class Row : AssetDragPanel
+	{
+		private readonly AnimationList owner;
+		private readonly Sprite.Animation animation;
+		internal Sprite.Animation Animation => animation;
+		private readonly UI.Label label;
+		private float start;
+		private Row target;
+		private bool below;
+		private bool moved;
+
+		internal Row( AnimationList owner, Sprite.Animation animation )
+		{
+			this.owner = owner;
+			AcceptsFocus = true;
+			this.animation = animation;
+			AddClass( "sprite-animation" );
+			Add.Icon( "drag_indicator" );
+			label = Add.Label( animation.Name, "animation-name" );
+			AddChild( new UI.Button( "", "content_copy", "iconbutton", () => owner.NameAnimation( animation, true ) ) ).Tooltip = "Duplicate animation";
+			AddChild( new UI.Button( "", "delete", "iconbutton", () => owner.Remove( animation ) ) ).Tooltip = "Delete animation";
+		}
+
+		internal void Refresh()
+		{
+			SetClass( "active", owner.editor.Animation == animation );
+			label.Text = animation.Name;
+			Tooltip = $"{animation.Name} · {animation.Frames.Count} frames. Double-click to rename.";
+		}
+
+		protected override void OnMouseDown( MousePanelEvent e )
+		{
+			if ( e.Button != "mouseleft" || e.Target != this ) return;
+			Focus();
+			start = MousePosition.y;
+			moved = false;
+			TrackPointer( e );
+		}
+
+		protected override void OnMouseMove( MousePanelEvent e )
+		{
+			if ( !Tracking || MathF.Abs( MousePosition.y - start ) < 4 * ScaleToScreen ) return;
+			moved = true;
+			var y = MousePosition.y + Box.Rect.Top;
+			target?.RemoveClass( "before after" );
+			target = Parent.Children.OfType<Row>().FirstOrDefault( row => y >= row.Box.Rect.Top && y < row.Box.Rect.Bottom );
+			if ( target == null ) return;
+			below = y >= target.Box.Rect.Center.y;
+			target.AddClass( below ? "after" : "before" );
+		}
+
+		protected override void PointerCancelled() => target?.RemoveClass( "before after" );
+
+		protected override void PointerReleased( MousePanelEvent e )
+		{
+			target?.RemoveClass( "before after" );
+			if ( !moved )
+			{
+				if ( owner.editor.Animation != animation ) owner.editor.Select( animation );
+				return;
+			}
+			if ( target == null || target == this ) return;
+			var list = owner.editor.Sprite.Animations;
+			owner.editor.Edit( "Reorder Animations", () =>
+			{
+				list.Remove( animation );
+				list.Insert( list.IndexOf( target.animation ) + (below ? 1 : 0), animation );
+			} );
+		}
+
+		protected override void OnDoubleClick( MousePanelEvent e ) => owner.NameAnimation( animation );
+
+		protected override void OnRightClick( MousePanelEvent e ) => PanelAssetEditor.ContextMenu( this, menu =>
+		{
+			menu.AddOption( "Rename...", "edit", () => owner.NameAnimation( animation ) );
+			menu.AddOption( "Duplicate...", "content_copy", () => owner.NameAnimation( animation, true ) );
+			menu.AddOption( "Delete...", "delete", () => owner.Remove( animation ) );
+		} );
 	}
 }

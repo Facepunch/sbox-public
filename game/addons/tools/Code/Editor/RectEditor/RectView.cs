@@ -1,4 +1,4 @@
-﻿namespace Editor.RectEditor;
+namespace Editor.RectEditor;
 
 public enum DragState
 {
@@ -7,15 +7,16 @@ public enum DragState
 	Dragging,
 }
 
-public class RectView : Widget
+public class RectView : AssetCanvas
 {
 	private readonly Window Session;
 	private Document Document => Session.Document;
 
 	private Rect DrawRect;
 	internal Vector2 ImageSize { get; private set; } = new Vector2( 512 );
-	private Pixmap SourceImage;
-	private Pixmap ScaledImage;
+	private Texture SourceImage;
+	internal Texture PreviewTexture => SourceImage;
+	private bool bypassGrid;
 	private DragState DragState;
 	private Action BeforeDrag;
 	private bool WorldScale => Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale;
@@ -45,39 +46,26 @@ public class RectView : Widget
 	private Vector2 VertexDragStartUV;
 	private Dictionary<int, Vector2> VertexDragOriginals = new();
 
-	public RectView( Window session ) : base( session )
+	public RectView( Window session )
 	{
 		Session = session;
-
-		Name = "Rect View";
-		WindowTitle = "Rect View";
-		SetWindowIcon( "space_dashboard" );
-
-		MouseTracking = true;
-		FocusMode = FocusMode.Click;
-
 		DrawRect = GetDrawRect();
 		ResetView();
 	}
 
-	protected override void OnKeyPress( KeyEvent e )
+	public override void OnButtonTyped( ButtonEvent e )
 	{
-		base.OnKeyPress( e );
-
-		if ( e.Accepted ) return;
-
-		var direction = Vector2.Zero;
-
-		if ( e.Key == KeyCode.Left ) direction = new Vector2( -1, 0 );
-		if ( e.Key == KeyCode.Right ) direction = new Vector2( 1, 0 );
-		if ( e.Key == KeyCode.Up ) direction = new Vector2( 0, -1 );
-		if ( e.Key == KeyCode.Down ) direction = new Vector2( 0, 1 );
-
-		if ( direction != Vector2.Zero )
+		var direction = e.Button switch
 		{
-			Nudge( direction );
-			e.Accepted = true;
-		}
+			"left" => Vector2.Left,
+			"right" => Vector2.Right,
+			"up" => Vector2.Up,
+			"down" => Vector2.Down,
+			_ => Vector2.Zero
+		};
+		if ( direction == Vector2.Zero ) { base.OnButtonTyped( e ); return; }
+		Nudge( direction );
+		e.StopPropagation = true;
 	}
 
 	private void Nudge( Vector2 direction )
@@ -99,7 +87,6 @@ public class RectView : Widget
 					Document.Modified = true;
 					Document.OnModified?.Invoke();
 				} );
-				Update();
 			}
 		}
 		else if ( Document.SelectedRectangles.Count > 0 )
@@ -123,7 +110,7 @@ public class RectView : Widget
 
 	private Vector2 UVOnGrid( Vector2 uv )
 	{
-		if ( Session.GridEnabled && !Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Ctrl ) ) return SnapUVToGrid( uv );
+		if ( Session.GridEnabled && !bypassGrid ) return SnapUVToGrid( uv );
 		return uv;
 	}
 
@@ -148,9 +135,9 @@ public class RectView : Widget
 		if ( Session.Settings.IsFastTextureTool )
 		{
 			var meshRect = Document.Rectangles.OfType<Document.MeshRectangle>().FirstOrDefault();
-			if ( meshRect != null )
+			if ( meshRect != null && NewRect.Width > 0 && NewRect.Height > 0 )
 			{
-
+				BeginRectangleEdit();
 				meshRect.Min = NewRect.TopLeft;
 				meshRect.Max = NewRect.BottomRight;
 
@@ -161,8 +148,6 @@ public class RectView : Widget
 				Document.OnModified?.Invoke();
 			}
 		}
-
-		Update();
 	}
 
 	private static Vector2 ClampMovement( IEnumerable<Document.Rectangle> rectangles, Vector2 delta )
@@ -187,15 +172,14 @@ public class RectView : Widget
 
 		Document.Modified = true;
 		Document.OnModified?.Invoke();
-		Update();
 	}
 
 	private void BeginRectangleEdit()
 	{
-		if ( Session.Settings.IsFastTextureTool || BeforeDrag is not null ) return;
+		if ( BeforeDrag is not null ) return;
 
 		BeforeDrag = Document.Capture( Session.Settings );
-		if ( DraggingRectangles.Count == 1 )
+		if ( DraggingRectangles.Count == 1 && !Session.Settings.IsFastTextureTool )
 			Document.SelectRectangle( DraggingRectangles.First(), SelectionOperation.Set );
 	}
 
@@ -242,14 +226,21 @@ public class RectView : Widget
 
 		Document.Modified = true;
 		Document.OnModified?.Invoke();
-		Update();
 	}
 
-	[EditorEvent.Frame]
-	protected void OnFrame()
+	public override void Tick()
 	{
-		if ( !Visible ) return;
-		var mousePos = FromScreen( Application.CursorPosition );
+		base.Tick();
+		DrawRect = GetDrawRect();
+		if ( !HasHovered && !Tracking )
+		{
+			if ( HoveredRectangle is Document.MeshRectangle mesh ) mesh.HoveredEdge = (-1, -1);
+			HoveredRectangle = null;
+			HoveredCorner = default;
+			HoveredVertexIndex = -1;
+			return;
+		}
+		var mousePos = Pointer;
 		UpdateHover( mousePos );
 		FindHoveredEdgeInPickMode( mousePos );
 		FindHoveredVertex( mousePos );
@@ -267,7 +258,6 @@ public class RectView : Widget
 		{
 			var mouseUV = PixelToUV( mousePos );
 			meshRect.FindHoveredEdge( mouseUV );
-			Update();
 		}
 		else
 		{
@@ -340,24 +330,24 @@ public class RectView : Widget
 		}
 	}
 
-	protected override void OnMouseMove( MouseEvent e )
+	protected override void OnMouseMove( MousePanelEvent e )
 	{
-		base.OnMouseMove( e );
+		if ( !Tracking ) return;
 
 		if ( IsBoxSelecting )
 		{
-			BoxSelectEnd = e.LocalPosition;
-			Update();
+			BoxSelectEnd = Pointer;
+
 			return;
 		}
 
 		if ( IsPanning )
 		{
-			var delta = e.LocalPosition - PanStartPos;
+			var delta = Pointer - PanStartPos;
 			var uvDelta = new Vector2( delta.x / DrawRect.Width, delta.y / DrawRect.Height ) * ViewRect.Size;
 			PanOffset = PanStartOffset - uvDelta;
 			UpdateViewRect();
-			Update();
+
 			return;
 		}
 
@@ -367,7 +357,8 @@ public class RectView : Widget
 			var meshRect = Document.Rectangles.OfType<Document.MeshRectangle>().FirstOrDefault();
 			if ( meshRect != null )
 			{
-				var targetUV = PixelToUV_OnGrid( e.LocalPosition );
+				BeginRectangleEdit();
+				var targetUV = PixelToUV_OnGrid( Pointer );
 
 				// Move the primary vertex to the exact grid-snapped position
 				meshRect.MoveVertexTo( DraggingVertexIndex, targetUV );
@@ -383,17 +374,16 @@ public class RectView : Widget
 
 				Document.Modified = true;
 				Document.OnModified?.Invoke();
-				Update();
 			}
 			return;
 		}
 
-		DragTo( e.LocalPosition );
+		DragTo( Pointer );
 	}
 
 	private void DragTo( Vector2 mousePos )
 	{
-		if ( DragState == DragState.WaitingForMovement && !Session.Settings.IsFastTextureTool )
+		if ( DragState == DragState.WaitingForMovement )
 		{
 			if ( mousePos.Distance( UVToPixel( DragStartUV ) ) < 2 ) return;
 			DragState = DragState.Dragging;
@@ -419,42 +409,46 @@ public class RectView : Widget
 		}
 	}
 
-	protected override void OnMousePress( MouseEvent e )
+	protected override void OnMouseDown( MousePanelEvent e )
 	{
-		base.OnMousePress( e );
+		if ( Tracking || e.Button is not ("mouseleft" or "mousemiddle" or "mouseright") ) return;
+		Focus();
+		bypassGrid = e.HasCtrl;
+		if ( e.Button != "mouseright" || (Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.EditVertices) ) TrackPointer( e );
 
 		// The frame hover can still refer to the previous pointer position or document.
-		UpdateHover( e.LocalPosition );
+		UpdateHover( Pointer );
+		FindHoveredVertex( Pointer );
 
-		if ( e.Button == MouseButtons.Middle )
+		if ( e.Button == "mousemiddle" )
 		{
 			IsPanning = true;
-			PanStartPos = e.LocalPosition;
+			PanStartPos = Pointer;
 			PanStartOffset = PanOffset;
-			Cursor = CursorShape.ClosedHand;
+			Style.Cursor = "grabbing";
 			return;
 		}
 
-		if ( e.Button == MouseButtons.Left )
+		if ( e.Button == "mouseleft" )
 		{
 			if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.EditVertices && HoveredVertexIndex >= 0 )
 			{
 				if ( e.HasShift )
 				{
 					SelectedVertices.Add( HoveredVertexIndex );
-					Update();
+
 					return;
 				}
 				else if ( e.HasCtrl )
 				{
 					SelectedVertices.Remove( HoveredVertexIndex );
-					Update();
+
 					return;
 				}
 
 				DraggingVertexIndex = HoveredVertexIndex;
 				DragState = DragState.Dragging;
-				VertexDragStartUV = PixelToUV_OnGrid( e.LocalPosition );
+				VertexDragStartUV = PixelToUV_OnGrid( Pointer );
 
 				if ( !SelectedVertices.Contains( HoveredVertexIndex ) )
 				{
@@ -480,26 +474,25 @@ public class RectView : Widget
 				var meshRect = GetFirstRectangleUnderCursor() as Document.MeshRectangle;
 				if ( meshRect != null )
 				{
-					var clickUV = PixelToUV( e.LocalPosition );
+					var clickUV = PixelToUV( Pointer );
 					if ( meshRect.PickAlignmentEdge( clickUV, 0.02f ) )
 					{
 						Session.Settings.FastTextureSettings.IsPickingEdge = false;
 						Session.Settings.FastTextureSettings.OnSettingsChanged?.Invoke();
-						Update();
 					}
 				}
 				return;
 			}
 
-			BeginDrag( e.LocalPosition );
+			BeginDrag( Pointer );
 		}
-		else if ( e.Button == MouseButtons.Right )
+		else if ( e.Button == "mouseright" )
 		{
 			if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.EditVertices )
 			{
 				IsBoxSelecting = true;
-				BoxSelectStart = e.LocalPosition;
-				BoxSelectEnd = e.LocalPosition;
+				BoxSelectStart = Pointer;
+				BoxSelectEnd = Pointer;
 				return;
 			}
 
@@ -542,74 +535,93 @@ public class RectView : Widget
 		}
 	}
 
-	protected override void OnMouseReleased( MouseEvent e )
+	protected override void PointerReleased( MousePanelEvent e )
 	{
-		base.OnMouseReleased( e );
+		bypassGrid = e.HasCtrl;
 
-		if ( e.Button == MouseButtons.Middle )
+		if ( e.Button == "mousemiddle" )
 		{
 			IsPanning = false;
 			return;
 		}
 
 		// Finish box select
-		if ( e.Button == MouseButtons.Right && IsBoxSelecting )
+		if ( e.Button == "mouseright" && IsBoxSelecting )
 		{
 			IsBoxSelecting = false;
 			FinishBoxSelect( e.HasShift, e.HasCtrl );
-			Update();
+
 			return;
 		}
 
-		if ( e.Button == MouseButtons.Left )
+		if ( e.Button == "mouseleft" )
 		{
 			// End vertex drag
 			if ( DraggingVertexIndex >= 0 )
 			{
 				DraggingVertexIndex = -1;
-				DragState = DragState.None;
+				if ( BeforeDrag != null ) Session.RecordEdit( "Move UV Vertices", BeforeDrag );
+				ClearDrag();
 				return;
 			}
 
-			EndDrag( e.LocalPosition, (e.HasShift || e.HasCtrl) ? SelectionOperation.Add : SelectionOperation.Set );
+			EndDrag( Pointer, (e.HasShift || e.HasCtrl) ? SelectionOperation.Add : SelectionOperation.Set );
 		}
+	}
+
+	protected override void PointerCancelled()
+	{
+		if ( IsPanning )
+		{
+			PanOffset = PanStartOffset;
+			UpdateViewRect();
+		}
+		IsPanning = IsBoxSelecting = false;
+		DraggingVertexIndex = -1;
+		BeforeDrag?.Invoke();
+		ClearDrag();
 	}
 
 	private void EndDrag( Vector2 position, SelectionOperation operation )
 	{
 		if ( DragState == DragState.None ) return;
 
-		if ( !Session.Settings.IsFastTextureTool )
-			DragTo( position );
+		DragTo( position );
 
 		if ( BeforeDrag is not null )
 			Session.RecordEdit( "Move or Resize Rectangles", BeforeDrag );
-		else if ( DragState == DragState.Dragging && NewRect.Width > 0 && NewRect.Height > 0 && DraggingRectangles.Count == 0 )
+		else if ( !Session.Settings.IsFastTextureTool && DragState == DragState.Dragging && NewRect.Width > 0 && NewRect.Height > 0 && DraggingRectangles.Count == 0 )
 			Session.ExecuteUndoableAction( "Create Rectangle", () => Document.SelectRectangle( Document.AddRectangle( Session, NewRect ), operation ) );
 		else if ( DragState == DragState.WaitingForMovement )
 			Session.ExecuteUndoableAction( "Select Rectangle", () => Document.SelectRectangle( GetFirstRectangleUnderCursor(), operation ) );
 
+		ClearDrag();
+	}
+
+	private void ClearDrag()
+	{
 		BeforeDrag = null;
 		DraggingRectangles.Clear();
 		DragState = DragState.None;
 		NewRect = default;
-		Update();
 	}
 
 	private void CreateContextMenu( Document.Rectangle rectangle )
 	{
-		var m = new ContextMenu( this );
+		if ( Session.Settings.IsFastTextureTool ) return;
+		PanelAssetEditor.ContextMenu( this, menu =>
+			menu.AddOption( "Delete Rectangle", "delete", () => Session.ExecuteUndoableAction( "Delete Rectangle", () => Document.DeleteRectangles( [rectangle] ) ) ) );
+	}
 
-		if ( Session.Settings.IsFastTextureTool )
-			return;
-
-		m.AddOption( "Delete Rectangle", "delete", () => Session.ExecuteUndoableAction( "Delete Rectangle", () => Document.DeleteRectangles( [rectangle] ) ) );
-
-		m.OpenAtCursor();
+	public override void OnDeleted()
+	{
+		SourceImage?.Dispose();
+		base.OnDeleted();
 	}
 
 	public void SetMaterial( Material material )
 	{
+		SourceImage?.Dispose();
 		SourceImage = null;
 		var texture = material?.FirstTexture ?? material?.GetTexture( "g_tColor" );
 		ImageSize = texture?.Size ?? new Vector2( 512 );
@@ -620,68 +632,54 @@ public class RectView : Widget
 		}
 
 		DrawRect = GetDrawRect();
-		UpdateScaledBackgroundImage();
 
 		if ( Session.Settings.IsFastTextureTool )
 			DrawRectUv();
-
-		Update();
 	}
 
-	void RenderMaterial( Material material, Vector2 size )
+	// A single capture must include the material even when its pipeline hasn't been used yet.
+	private void RenderMaterial( Material material, Vector2 size )
 	{
-		var world = new SceneWorld();
-
-		var camera = new SceneCamera
+		var scene = Scene.CreateEditorScene();
+		try
 		{
-			BackgroundColor = Color.Black,
-			Ortho = true,
-			Rotation = Rotation.FromPitch( 90 ),
-			Position = Vector3.Up * 200,
-			OrthoHeight = 100,
-			World = world
-		};
+			using var scope = scene.Push();
+			var camera = new GameObject( true, "Camera" ).AddComponent<CameraComponent>();
+			camera.BackgroundColor = Color.Black;
+			camera.Orthographic = true;
+			camera.OrthographicHeight = 100;
+			camera.WorldRotation = Rotation.FromPitch( 90 );
+			camera.WorldPosition = Vector3.Up * 200;
+			camera.DebugMode = Session.Settings.FastTextureSettings.DebugMode switch
+			{
+				DebugMode.Roughness => SceneCameraDebugMode.Roughness,
+				DebugMode.Normals => SceneCameraDebugMode.NormalMap,
+				_ => SceneCameraDebugMode.Normal
+			};
 
-		var light = new SceneSpotLight( world )
+			_ = new SceneSpotLight( scene.SceneWorld )
+			{
+				Radius = 4000,
+				LightColor = Color.White * 0.7f,
+				Position = Vector3.Up * 100,
+				Rotation = Rotation.FromPitch( 90 ),
+				ConeOuter = 89,
+				ConeInner = 75,
+				QuadraticAttenuation = 5f
+			};
+
+			var plane = new SceneObject( scene.SceneWorld, Model.Load( "models/dev/plane_blend.vmdl" ) );
+			plane.Transform = new Transform( Vector3.Zero, Rotation.FromYaw( 180 ), new Vector3( 1, size.x / size.y, 1 ) );
+			plane.SetMaterialOverride( material );
+
+			using var bitmap = new Bitmap( (int)size.x, (int)size.y );
+			camera.RenderToBitmap( bitmap, false );
+			SourceImage = bitmap.ToTexture();
+		}
+		finally
 		{
-			Radius = 4000,
-			LightColor = Color.White * 0.7f,
-			Position = new Vector3( 0, 0, 100 ),
-			ConeOuter = 89,
-			ConeInner = 75,
-			QuadraticAttenuation = 5f,
-			ShadowsEnabled = true
-		};
-
-		light.Rotation = Rotation.From( 90, 0, 0 );
-
-		var debugMode = Session.Settings.FastTextureSettings.DebugMode;
-
-		camera.DebugMode = debugMode switch
-		{
-			DebugMode.Default => SceneCameraDebugMode.Normal,
-			DebugMode.Roughness => SceneCameraDebugMode.Roughness,
-			DebugMode.Normals => SceneCameraDebugMode.NormalMap,
-			_ => SceneCameraDebugMode.Normal,
-		};
-
-		var model = Model.Load( "models/dev/plane_blend.vmdl" );
-		var obj = new SceneObject( world, model );
-		obj.Transform = new Transform
-		{
-			Position = Vector3.Zero,
-			Rotation = Rotation.From( 0, 180, 0 ),
-			Scale = new Vector3( 1, size.x / size.y, 1 )
-		};
-
-		obj.SetMaterialOverride( material );
-
-		SourceImage = new Pixmap( size );
-		if ( !camera.RenderToPixmap( SourceImage ) )
-			SourceImage = null;
-
-		world.Delete();
-		camera.Dispose();
+			scene.Destroy();
+		}
 	}
 
 	private void DrawRectUv()
@@ -703,28 +701,12 @@ public class RectView : Widget
 			UvAssetRects.Add( Rect.FromPoints( r.Lower, r.Upper ) );
 	}
 
-	private void UpdateScaledBackgroundImage()
+	public override void OnMouseWheel( Vector2 delta )
 	{
-		ScaledImage = SourceImage?.Resize( DrawRect.Size );
-	}
-
-	protected override void OnResize()
-	{
-		base.OnResize();
-
-		DrawRect = GetDrawRect();
-
-		UpdateScaledBackgroundImage();
-	}
-
-	protected override void OnMouseWheel( WheelEvent e )
-	{
-		base.OnMouseWheel( e );
-
-		var mouseUV = PixelToUV( e.Position );
+		var mouseUV = PixelToUV( Pointer );
 
 		// Zoom in/out
-		var zoomFactor = e.Delta > 0 ? 1.1f : 0.9f;
+		var zoomFactor = delta.y < 0 ? 1.1f : 0.9f;
 		var newZoom = System.Math.Clamp( ZoomLevel * zoomFactor, 0.1f, 10.0f );
 
 		if ( newZoom != ZoomLevel )
@@ -734,28 +716,22 @@ public class RectView : Widget
 			PanOffset = mouseUV - (mouseUV - PanOffset) / zoomRatio;
 			ZoomLevel = newZoom;
 			UpdateViewRect();
-			Update();
 		}
 	}
 
-	protected override void OnPaint()
+	protected override void DrawCanvas( Painter painter )
 	{
-		Paint.ClearPen();
-
-		Paint.SetBrush( Theme.ControlBackground );
-		Paint.DrawRect( LocalRect );
-
 		var topLeft = UVToPixel( 0 );
 		var bottomRight = UVToPixel( 1 );
 		var uvRect = Rect.FromPoints( topLeft, bottomRight );
 
-		if ( ScaledImage is not null )
+		if ( SourceImage is not null )
 		{
 			if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.IsTileView )
 			{
 				// Tiled View
 				var tileSize = uvRect.Size;
-				var viewBounds = LocalRect;
+				var viewBounds = Bounds;
 
 				var startX = MathF.Floor( (viewBounds.Left - uvRect.Left) / tileSize.x ) * tileSize.x + uvRect.Left;
 				var startY = MathF.Floor( (viewBounds.Top - uvRect.Top) / tileSize.y ) * tileSize.y + uvRect.Top;
@@ -765,53 +741,43 @@ public class RectView : Widget
 					for ( float x = startX; x < viewBounds.Right; x += tileSize.x )
 					{
 						var tileRect = new Rect( x, y, tileSize.x, tileSize.y );
-						Paint.Draw( tileRect, ScaledImage );
+						painter.Texture( SourceImage, tileRect );
 					}
 				}
 			}
 			else
 			{
 				// Normal View
-				Paint.Draw( uvRect, ScaledImage );
+				painter.Texture( SourceImage, uvRect );
 			}
 		}
 
-		if ( Session.GridEnabled )
-		{
-			if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.IsTileView )
-			{
-				DrawTiledGrid( uvRect );
-			}
-			else
-			{
-				DrawGrid( uvRect );
-			}
-		}
+		if ( Session.GridEnabled ) DrawGrid( painter, uvRect );
 
 		if ( Session.Settings.FastTextureSettings.ShowRects )
 		{
-			DrawUvAssetRectangles();
+			DrawUvAssetRectangles( painter );
 		}
 
-		DrawRectangleSet( Document?.Rectangles );
+		DrawRectangleSet( painter, Document?.Rectangles );
 
-		if ( DragState == DragState.Dragging )
+		if ( DragState == DragState.Dragging && NewRect.Width > 0 && NewRect.Height > 0 )
 		{
 			var newTopLeft = UVToPixel( NewRect.TopLeft );
 			var newBottomRight = UVToPixel( NewRect.BottomRight );
 			var newRect = new Rect( newTopLeft, newBottomRight - newTopLeft );
-			Paint.ClearBrush();
-			Paint.SetPen( Color.Yellow, 3 );
-			Paint.DrawRect( newRect );
+			painter.Fill = default;
+			painter.Stroke = Stroke.Solid( Color.Yellow, 3 );
+			painter.Rect( newRect );
 		}
 
 		// Draw box selection rectangle
 		if ( IsBoxSelecting )
 		{
 			var selRect = Rect.FromPoints( BoxSelectStart, BoxSelectEnd );
-			Paint.SetBrush( Color.Cyan.WithAlpha( 0.1f ) );
-			Paint.SetPen( Color.Cyan.WithAlpha( 0.6f ), 1, PenStyle.Dash );
-			Paint.DrawRect( selRect );
+			painter.Fill = Color.Cyan.WithAlpha( 0.1f );
+			painter.Stroke = Stroke.Solid( Color.Cyan.WithAlpha( 0.6f ), 1 );
+			painter.Rect( selRect );
 		}
 	}
 
@@ -862,7 +828,6 @@ public class RectView : Widget
 
 		HoveredRectangle = closest;
 		HoveredCorner = corner;
-		Update();
 	}
 
 	void SetCursorFromState()
@@ -870,25 +835,25 @@ public class RectView : Widget
 		// Show crosshair cursor when picking edge
 		if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.IsPickingEdge )
 		{
-			Cursor = CursorShape.Cross;
+			Style.Cursor = "crosshair";
 			return;
 		}
 
 		if ( DraggingVertexIndex >= 0 )
 		{
-			Cursor = CursorShape.ClosedHand;
+			Style.Cursor = "grabbing";
 			return;
 		}
 
 		if ( HoveredVertexIndex >= 0 )
 		{
-			Cursor = CursorShape.Finger;
+			Style.Cursor = "pointer";
 			return;
 		}
 
 		if ( IsPanning )
 		{
-			Cursor = CursorShape.ClosedHand;
+			Style.Cursor = "grabbing";
 			return;
 		}
 
@@ -899,35 +864,35 @@ public class RectView : Widget
 		{
 			if ( HoveredCorner.x != 0 && HoveredCorner.y != 0 )
 			{
-				Cursor = (HoveredCorner.x == HoveredCorner.y) ? CursorShape.SizeFDiag : CursorShape.SizeBDiag;
+				Style.Cursor = (HoveredCorner.x == HoveredCorner.y) ? "nwse-resize" : "nesw-resize";
 			}
 			else if ( HoveredCorner.x != 0 )
 			{
-				Cursor = CursorShape.SizeH;
+				Style.Cursor = "ew-resize";
 			}
 			else if ( HoveredCorner.y != 0 )
 			{
-				Cursor = CursorShape.SizeV;
+				Style.Cursor = "ns-resize";
 			}
 		}
 		else if ( DragState == DragState.Dragging && DraggingRectangles.Count > 0 )
 		{
-			Cursor = CursorShape.ClosedHand;
+			Style.Cursor = "grabbing";
 		}
 		else if ( DragState != DragState.Dragging )
 		{
 			if ( rectUnderCursor is not null )
 			{
-				Cursor = Document.SelectedRectangles.Contains( rectUnderCursor ) ? CursorShape.OpenHand : CursorShape.Finger;
+				Style.Cursor = Document.SelectedRectangles.Contains( rectUnderCursor ) ? "grab" : "pointer";
 			}
 			else
 			{
-				Cursor = CursorShape.Cross;
+				Style.Cursor = "crosshair";
 			}
 		}
 		else
 		{
-			Cursor = CursorShape.Cross;
+			Style.Cursor = "crosshair";
 		}
 	}
 
@@ -944,48 +909,49 @@ public class RectView : Widget
 			fromMin.y <= tolerance.y ? -1 : fromMax.y <= tolerance.y ? 1 : 0 );
 	}
 
-	private void DrawRectangleSet( IEnumerable<Document.Rectangle> rectangles )
+	private void DrawRectangleSet( Painter painter, IEnumerable<Document.Rectangle> rectangles )
 	{
 		if ( rectangles is null )
 			return;
 
 		foreach ( var rectanglesItem in rectangles )
 		{
-			rectanglesItem?.OnPaint( this );
+			rectanglesItem?.OnPaint( this, painter );
 		}
 
 		if ( !Session.Settings.IsFastTextureTool || Session.Settings.FastTextureSettings.ScaleMode != ScaleMode.WorldScale )
 		{
 			var rectangleUnderCursor = GetFirstRectangleUnderCursor();
-			foreach ( var rectangle in rectangles.Where( x => !Document.IsRectangleSelected( x ) && x != rectangleUnderCursor ) )
+			foreach ( var rectangle in rectangles )
 			{
-				Paint.SetBrush( rectangle.Color.WithAlpha( 0.2f ) );
-				Paint.SetPen( Color.Black.WithAlpha( 192 / 255.0f ), 2 );
-				DrawRectangle( rectangle );
+				if ( rectangle == rectangleUnderCursor || Document.IsRectangleSelected( rectangle ) ) continue;
+				painter.Fill = rectangle.Color.WithAlpha( 0.2f );
+				painter.Stroke = Stroke.Solid( Color.Black.WithAlpha( 192 / 255.0f ), 2 );
+				DrawRectangle( painter, rectangle );
 			}
 
 			foreach ( var rectangle in Document.SelectedRectangles )
 			{
-				Paint.SetBrush( Color.White.WithAlpha( 0.1f ) );
-				Paint.SetPen( new Color32( 255, 255, 0 ), 3 );
-				DrawRectangle( rectangle, corner: (rectangle == rectangleUnderCursor && Document.SelectedRectangles.Count < 2) ? HoveredCorner : 0 );
+				painter.Fill = Color.White.WithAlpha( 0.1f );
+				painter.Stroke = Stroke.Solid( Color.Yellow, 3 );
+				DrawRectangle( painter, rectangle, corner: (rectangle == rectangleUnderCursor && Document.SelectedRectangles.Count < 2) ? HoveredCorner : 0 );
 			}
 
 			if ( rectangleUnderCursor is not null && !Document.IsRectangleSelected( rectangleUnderCursor ) )
 			{
-				Paint.SetBrush( Color.Yellow.WithAlpha( 0.1f ) );
-				Paint.SetPen( Color.Yellow, 2 );
-				DrawRectangle( rectangleUnderCursor, corner: HoveredCorner );
+				painter.Fill = Color.Yellow.WithAlpha( 0.1f );
+				painter.Stroke = Stroke.Solid( Color.Yellow, 2 );
+				DrawRectangle( painter, rectangleUnderCursor, corner: HoveredCorner );
 			}
 		}
 
 		if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
 		{
-			DrawWorldScaleIndicators();
+			DrawWorldScaleIndicators( painter );
 		}
 	}
 
-	private void DrawRectangle( Document.Rectangle rectangle, int nMinInset = 0, int nMaxInset = 0, Vector2 corner = default )
+	private void DrawRectangle( Painter painter, Document.Rectangle rectangle, int nMinInset = 0, int nMaxInset = 0, Vector2 corner = default )
 	{
 		if ( rectangle is null )
 			return;
@@ -995,145 +961,60 @@ public class RectView : Widget
 		minPoint += new Vector2( nMinInset, nMinInset );
 		maxPoint -= new Vector2( nMaxInset + 1, nMaxInset + 1 );
 
-		Paint.DrawRect( new Rect( minPoint, maxPoint - minPoint ) );
+		painter.Rect( new Rect( minPoint, maxPoint - minPoint ) );
 
 		// Draw anchor lines if needed
 		if ( corner != 0 )
 		{
-			var penColor = Paint.Pen;
-			Paint.SetPen( Color.Orange, 2 );
+			var penColor = painter.Stroke;
+			painter.Stroke = Stroke.Solid( Color.Orange, 2 );
 			if ( corner.x < 0 )
 			{
-				Paint.DrawLine( minPoint + Vector2.Right + Vector2.Down, minPoint.WithY( maxPoint.y ) + Vector2.Right );
+				painter.Line( minPoint + Vector2.Right + Vector2.Down, minPoint.WithY( maxPoint.y ) + Vector2.Right );
 			}
 			else if ( corner.x > 0 )
 			{
-				Paint.DrawLine( maxPoint.WithY( minPoint.y ) + Vector2.Down, maxPoint );
+				painter.Line( maxPoint.WithY( minPoint.y ) + Vector2.Down, maxPoint );
 			}
 			if ( corner.y < 0 )
 			{
-				Paint.DrawLine( minPoint + Vector2.Down + Vector2.Right * 2, minPoint.WithX( maxPoint.x ) + Vector2.Down );
+				painter.Line( minPoint + Vector2.Down + Vector2.Right * 2, minPoint.WithX( maxPoint.x ) + Vector2.Down );
 			}
 			else if ( corner.y > 0 )
 			{
-				Paint.DrawLine( minPoint.WithY( maxPoint.y ) + Vector2.Right, maxPoint );
+				painter.Line( minPoint.WithY( maxPoint.y ) + Vector2.Right, maxPoint );
 			}
-			Paint.SetPen( penColor );
+			painter.Stroke = penColor;
 		}
 	}
 
-	private void DrawGrid( Rect rect )
+	private void DrawGrid( Painter painter, Rect tile )
 	{
-		const float gridOpacity = 64 / 255.0f;
+		bool tiled = Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.IsTileView;
+		var area = tiled ? Bounds : tile;
+		var step = tile.Size / GetGridCount();
+		using var scope = painter.Scope();
+		painter.Clip( area );
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.25f ) );
+		Lines( painter, -1 );
+		painter.Stroke = Stroke.Solid( Color.Black.WithAlpha( 0.25f ) );
+		Lines( painter, 0 );
 
-		var gridCount = GetGridCount();
-		var gridCountX = gridCount.x;
-		var gridCountY = gridCount.y;
-
-		var stepX = 1.0f / gridCountX;
-		var stepY = 1.0f / gridCountY;
-
-		Paint.ClearBrush();
-
-		for ( int ix = 0; ix <= gridCountX; ++ix )
+		void Lines( Painter painter, int offset )
 		{
-			var u = ix * stepX;
-			var gx = UVToPixel( new Vector2( u, 0 ) ).x;
-
-			if ( gx > rect.Left )
-			{
-				Paint.SetPen( new Color( 1, 1, 1, gridOpacity ) );
-				Paint.DrawLine( new Vector2( gx - 1, rect.Top + 1 ), new Vector2( gx - 1, rect.Height + rect.Top - 2 ) );
-			}
-
-			if ( gx < (rect.Left + rect.Width) )
-			{
-				Paint.SetPen( new Color( 0, 0, 0, gridOpacity ) );
-				Paint.DrawLine( new Vector2( gx, rect.Top + 1 ), new Vector2( gx, rect.Height + rect.Top - 2 ) );
-			}
-		}
-
-		for ( int iy = 0; iy <= gridCountY; ++iy )
-		{
-			var v = iy * stepY;
-			var gy = UVToPixel( new Vector2( 0, v ) ).y;
-
-			if ( gy > rect.Top )
-			{
-				Paint.SetPen( new Color( 1, 1, 1, gridOpacity ) );
-
-				if ( gy == (rect.Top + rect.Height) )
-				{
-					Paint.DrawLine( new Vector2( rect.Left, gy - 1 ), new Vector2( rect.Width + rect.Left - 1, gy - 1 ) );
-				}
-				else
-				{
-					Paint.DrawLine( new Vector2( rect.Left + 1, gy - 1 ), new Vector2( rect.Width + rect.Left - 2, gy - 1 ) );
-				}
-
-			}
-
-			if ( gy < (rect.Top + rect.Height) )
-			{
-				Paint.SetPen( new Color( 0, 0, 0, gridOpacity ) );
-
-				if ( gy == rect.Top )
-				{
-					Paint.DrawLine( new Vector2( rect.Left, gy ), new Vector2( rect.Width + rect.Left - 1, gy ) );
-				}
-				else
-				{
-					Paint.DrawLine( new Vector2( rect.Left + 1, gy ), new Vector2( rect.Width + rect.Left - 2, gy ) );
-				}
-			}
+			// Skip subdivisions finer than a pixel without changing snapping.
+			var dx = step.x * MathF.Ceiling( Math.Max( 1, 2 / step.x ) );
+			var dy = step.y * MathF.Ceiling( Math.Max( 1, 2 / step.y ) );
+			float x0 = tile.Left + MathF.Ceiling( (Math.Max( 0, area.Left ) - tile.Left) / dx ) * dx;
+			float y0 = tile.Top + MathF.Ceiling( (Math.Max( 0, area.Top ) - tile.Top) / dy ) * dy;
+			for ( float x = x0; x <= Math.Min( Size.x, area.Right ); x += dx )
+				painter.Line( new( x + offset, area.Top ), new( x + offset, area.Bottom ) );
+			for ( float y = y0; y <= Math.Min( Size.y, area.Bottom ); y += dy )
+				painter.Line( new( area.Left, y + offset ), new( area.Right, y + offset ) );
 		}
 	}
 
-	private void DrawTiledGrid( Rect baseRect )
-	{
-		const float gridOpacity = 64 / 255.0f;
-
-		var gridCount = GetGridCount();
-		var gridCountX = gridCount.x;
-		var gridCountY = gridCount.y;
-
-		var tileSize = baseRect.Size;
-		var viewBounds = LocalRect;
-
-		var stepPixelsX = tileSize.x / gridCountX;
-		var stepPixelsY = tileSize.y / gridCountY;
-
-		Paint.ClearBrush();
-
-		var offsetX = baseRect.Left % stepPixelsX;
-		var offsetY = baseRect.Top % stepPixelsY;
-
-		for ( float x = viewBounds.Left + offsetX; x <= viewBounds.Right; x += stepPixelsX )
-		{
-			if ( x < viewBounds.Left )
-				continue;
-
-			Paint.SetPen( new Color( 1, 1, 1, gridOpacity ) );
-			Paint.DrawLine( new Vector2( x - 1, viewBounds.Top ), new Vector2( x - 1, viewBounds.Bottom ) );
-
-			Paint.SetPen( new Color( 0, 0, 0, gridOpacity ) );
-			Paint.DrawLine( new Vector2( x, viewBounds.Top ), new Vector2( x, viewBounds.Bottom ) );
-		}
-
-		for ( float y = viewBounds.Top + offsetY; y <= viewBounds.Bottom; y += stepPixelsY )
-		{
-			if ( y < viewBounds.Top )
-				continue;
-
-			Paint.SetPen( new Color( 1, 1, 1, gridOpacity ) );
-			Paint.DrawLine( new Vector2( viewBounds.Left, y - 1 ), new Vector2( viewBounds.Right, y - 1 ) );
-
-			Paint.SetPen( new Color( 0, 0, 0, gridOpacity ) );
-			Paint.DrawLine( new Vector2( viewBounds.Left, y ), new Vector2( viewBounds.Right, y ) );
-		}
-	}
-
-	private void DrawWorldScaleIndicators()
+	private void DrawWorldScaleIndicators( Painter painter )
 	{
 		var meshRect = Document.Rectangles.OfType<Document.MeshRectangle>().FirstOrDefault();
 		if ( meshRect == null || Session.Settings.FastTextureSettings.ScaleMode != ScaleMode.WorldScale )
@@ -1141,19 +1022,19 @@ public class RectView : Widget
 
 		var originPixel = UVToPixel( meshRect.Min );
 
-		Paint.SetPen( Color.Cyan, 2 );
-		Paint.DrawLine( originPixel, originPixel + new Vector2( 16, 0 ) );
-		Paint.DrawLine( originPixel, originPixel + new Vector2( 0, 16 ) );
+		painter.Stroke = Stroke.Solid( Color.Cyan, 2 );
+		painter.Line( originPixel, originPixel + new Vector2( 16, 0 ) );
+		painter.Line( originPixel, originPixel + new Vector2( 0, 16 ) );
 	}
 
-	protected override void OnDoubleClick( MouseEvent e )
+	protected override void OnDoubleClick( MousePanelEvent e )
 	{
 		base.OnDoubleClick( e );
 
-		if ( e.Button != MouseButtons.Left )
+		if ( e.Button != "mouseleft" )
 			return;
 
-		var uv = PixelToUV( e.LocalPosition );
+		var uv = PixelToUV( Pointer );
 		SelectUvAssetRect( uv );
 	}
 
@@ -1218,24 +1099,9 @@ public class RectView : Widget
 
 		var rectCenter = (selectedRect.Max + selectedRect.Min) * 0.5f;
 
-		// Center the rect in the view, GetDrawRect accounts for toolbar offset
+		// Center the rect in the view, respecting the current zoom
 		PanOffset = rectCenter - new Vector2( 0.5f / ZoomLevel, 0.5f / ZoomLevel );
 		UpdateViewRect();
-		Update();
-	}
-
-	private float GetToolbarHeight()
-	{
-		if ( Session is not FastTextureWindow )
-			return 0f;
-
-		foreach ( var child in Children )
-		{
-			if ( child is RectViewToolbar toolbar )
-				return toolbar.Height;
-		}
-
-		return 140f; // Fallback to default height
 	}
 
 	private Rect GetDrawRect()
@@ -1243,12 +1109,11 @@ public class RectView : Widget
 		const int margin = 16;
 		const int drawSnapSize = 4;
 
-		var toolbarHeight = (int)GetToolbarHeight();
-		var topOffset = margin + toolbarHeight;
+		const int topOffset = margin;
 
 		var imageSize = ImageSize;
-		var widgetWidth = Math.Max( (int)Width - margin * 2, 128 );
-		var widgetHeight = Math.Max( (int)Height - margin - topOffset, 128 );
+		var widgetWidth = Math.Max( (int)Size.x - margin * 2, 128 );
+		var widgetHeight = Math.Max( (int)Size.y - margin - topOffset, 128 );
 		var scale = Math.Min( widgetWidth / imageSize.x, widgetHeight / imageSize.y );
 
 		// Snap to the drawing grid, keeping narrow atlas strips visible and pickable.
@@ -1276,19 +1141,19 @@ public class RectView : Widget
 		return -1;
 	}
 
-	private void DrawUvAssetRectangles()
+	private void DrawUvAssetRectangles( Painter painter )
 	{
 		if ( UvAssetRects.Count == 0 )
 			return;
 
-		Paint.ClearBrush();
-		Paint.SetPen( Color.Black.WithAlpha( 0.6f ), 2, style: PenStyle.Dot );
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( Color.Black.WithAlpha( 0.6f ), 2 );
 
 		foreach ( var rect in UvAssetRects )
 		{
 			var p0 = UVToPixel( rect.TopLeft );
 			var p1 = UVToPixel( rect.BottomRight );
-			Paint.DrawRect( new Rect( p0, p1 - p0 ) );
+			painter.Rect( new Rect( p0, p1 - p0 ) );
 		}
 	}
 
@@ -1305,11 +1170,8 @@ public class RectView : Widget
 
 	public void ResetView()
 	{
-		DraggingRectangles.Clear();
-		BeforeDrag = null;
-		DragState = DragState.None;
+		ClearDrag();
 		HoveredRectangle = null;
-		NewRect = default;
 		FitView();
 	}
 
@@ -1318,6 +1180,5 @@ public class RectView : Widget
 		ZoomLevel = 1.0f;
 		PanOffset = Vector2.Zero;
 		UpdateViewRect();
-		Update();
 	}
 }

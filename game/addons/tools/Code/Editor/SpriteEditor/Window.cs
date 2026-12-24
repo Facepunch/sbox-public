@@ -1,512 +1,325 @@
-﻿using Sandbox.Helpers;
+using Sandbox.Helpers;
+using System.IO;
 using System.Text.Json.Nodes;
+using UI = Sandbox.UI;
 
 namespace Editor.SpriteEditor;
 
-[EditorForAssetType( "sprite" )]
-[EditorApp( "Sprite Editor", "emoji_emotions", "Edit 2D Sprites" )]
-public class Window : DockWindow, IAssetEditor
+[EditorApp( "Sprite Editor", "emoji_emotions", "Edit 2D sprites" )]
+public sealed partial class Window : PanelAssetEditor
 {
-	public bool CanOpenMultipleAssets => true;
+	private readonly UndoSystem history = new();
+	private readonly Preview preview;
+	private readonly AnimationList animations;
+	private readonly Inspector inspector;
+	private readonly Timeline timeline;
+	private readonly UI.Button undo, redo;
+	private Asset asset;
+	private JsonObject state, saved;
+	private string mergeKey;
+	private RealTimeSince edited;
+	private AssetDialog confirmation;
+	private bool pickingFile;
 
-	public Sprite Sprite { get; private set; }
-	public Sprite.Animation SelectedAnimation { get; set; }
-	public bool IsPlaying { get; set; } = true;
-	public int Antialiasing { get; set; } = 2;
-	public int CurrentFrameIndex
+	internal Sprite Sprite { get; private set; } = new();
+	internal Sprite.Animation Animation { get; private set; }
+	internal bool Playing { get; private set; } = true;
+	internal int Filter { get; private set; }
+	internal int Frame
 	{
-		get => _preview?.Renderer?.CurrentFrameIndex ?? 0;
-		set
-		{
-			if ( _preview?.Renderer is not null )
-			{
-				_preview.Renderer.CurrentFrameIndex = value;
-			}
-		}
+		get => preview.Renderer.CurrentFrameIndex;
+		set => preview.Renderer.CurrentFrameIndex = Math.Clamp( value, 0, Math.Max( 0, FrameCount - 1 ) );
 	}
+	internal int FrameCount => Animation?.Frames?.Count ?? 0;
+	private bool Dirty => state != saved;
 
-	public Action OnAssetLoaded { get; set; }
-	public Action OnSpriteModified { get; set; }
-	public Action OnAnimationSelected { get; set; }
-	public Action OnFramesChanged { get; set; }
-	public Action OnPlayPause { get; set; }
-	public UndoSystem UndoStack;
+	public override bool CanOpenMultipleAssets => true;
 
-	private Asset Asset;
-	private bool IsModified;
-
-	private string _lastAnimationName;
-	private JsonObject _lastUnsavedState;
-	ToolBar _toolBar;
-	Preview _preview;
-	Option _undoMenuOption;
-	Option _redoMenuOption;
-	Option _undoOption;
-	Option _redoOption;
-
-	public Window()
+	public static void Open()
 	{
-		DeleteOnClose = true;
-
-		Antialiasing = EditorCookie.Get( "SpriteEditor.Antialiasing", 2 );
-
-		Size = new Vector2( 1280, 720 );
-		Sprite = new Sprite();
-
-		UndoStack = new UndoSystem();
-		UndoStack.Initialize();
-		UndoStack.OnUndo += _ => UpdateUndoRedoOptions();
-		UndoStack.OnRedo += _ => UpdateUndoRedoOptions();
-
-		OnSpriteModified += UpdateCurrentAnimation;
-		OnAnimationSelected += () => _lastAnimationName = SelectedAnimation?.Name;
-
-		SetWindowIcon( "emoji_emotions" );
-
-		CreateDocks();
-		RebuildUI();
-		Show();
-		StateCookie = "SpriteEditor";
-	}
-
-	public void AssetOpen( Asset asset )
-	{
-		Raise();
-		Open( null, asset );
-	}
-
-	public void SelectMember( string memberName )
-	{
-		throw new NotImplementedException();
-	}
-
-	private void CreateDocks()
-	{
-		_preview = new Preview( this );
-
-		var preview = DockManager.AddDock( "Preview", "emoji_emotions", _preview, DockArea.Right );
-		var inspector = DockManager.AddDock( "Inspector", "edit", new Inspector( this ), DockArea.Left );
-		DockManager.AddDock( "Animations", "directions_walk", new AnimationList( this ), DockArea.Bottom, relativeTo: inspector );
-		DockManager.AddDock( "Timeline", "view_column", new Timeline( this ), DockArea.Bottom, relativeTo: preview );
-	}
-
-	protected override void BuildDefaultLayout()
-	{
-		var preview = DockManager.OpenDock( "Preview", DockArea.Right );
-		var inspector = DockManager.OpenDock( "Inspector", DockArea.Left );
-		var animations = DockManager.OpenDock( "Animations", DockArea.Bottom, inspector );
-		var timeline = DockManager.OpenDock( "Timeline", DockArea.Bottom, preview );
-
-		DockManager.SetSplitterProportions( preview, 0.25f, 0.75f );
-		DockManager.SetSplitterProportions( animations, 0.68f, 0.32f );
-		DockManager.SetSplitterProportions( timeline, 0.75f, 0.25f );
-	}
-
-	private void RebuildUI()
-	{
-		MenuBar.Clear();
-
-		{
-			var file = MenuBar.AddMenu( "File" );
-			file.AddOption( "New", "common/new.png", () => New(), "editor.new" ).StatusTip = "New Sprite";
-			file.AddOption( "Open", "common/open.png", () => Open(), "editor.open" ).StatusTip = "Open Sprite";
-			file.AddOption( "Save", "common/save.png", () => Save(), "editor.save" ).StatusTip = "Save Sprite";
-			file.AddOption( "Save As...", "common/save.png", () => Save( true ), "editor.save-as" ).StatusTip = "Save Sprite As...";
-			file.AddSeparator();
-			file.AddOption( new Option( "Exit" ) { Triggered = Close } );
-		}
-
-		{
-			var edit = MenuBar.AddMenu( "Edit" );
-			_undoMenuOption = edit.AddOption( "Undo", "undo", () => Undo(), "editor.undo" );
-			_redoMenuOption = edit.AddOption( "Redo", "redo", () => Redo(), "editor.redo" );
-
-			//edit.AddSeparator();
-			//edit.AddOption( "Cut", "common/cut.png", CutSelection, "Ctrl+X" );
-			//edit.AddOption( "Copy", "common/copy.png", CopySelection, "Ctrl+C" );
-			//edit.AddOption( "Paste", "common/paste.png", PasteSelection, "Ctrl+V" );
-			//edit.AddOption( "Select All", "select_all", SelectAll, "Ctrl+A" );
-		}
-
-		{
-			var view = MenuBar.AddMenu( "View" );
-
-			view.AboutToShow += () => OnViewMenu( view );
-		}
-
-		CreateToolBar();
-		UpdateUndoRedoOptions();
-	}
-
-	private void CreateToolBar()
-	{
-		_toolBar?.Destroy();
-		_toolBar = new ToolBar( this, "SpriteEditor.Toolbar" );
-		AddToolBar( _toolBar, ToolbarPosition.Top );
-
-		_toolBar.AddOption( "New", "common/new.png", New ).StatusTip = "New Sprite";
-		_toolBar.AddOption( "Open", "common/open.png", Open ).StatusTip = "Open Sprite";
-		_toolBar.AddOption( "Save", "common/save.png", () => Save() ).StatusTip = "Save Sprite";
-
-		_toolBar.AddSeparator();
-
-		_undoOption = _toolBar.AddOption( "Undo", "undo", () => Undo() );
-		_redoOption = _toolBar.AddOption( "Redo", "redo", () => Redo() );
-
-		_toolBar.AddSeparator();
-	}
-
-	private void OnViewMenu( Menu view )
-	{
-		view.Clear();
-
-		var menuAA = view.AddMenu( "MSAA" );
-		var optionAA0 = menuAA.AddOption( "Off" );
-		menuAA.AddSeparator();
-		var optionAA1 = menuAA.AddOption( "Bilinear" );
-		var optionAA2 = menuAA.AddOption( "Trilinear" );
-		var optionAA3 = menuAA.AddOption( "Anisotropic" );
-
-		void SetAA( int level )
-		{
-			Antialiasing = level;
-			optionAA0.Checked = Antialiasing == 0;
-			optionAA1.Checked = Antialiasing == 1;
-			optionAA2.Checked = Antialiasing == 2;
-			optionAA3.Checked = Antialiasing == 3;
-		}
-
-		optionAA0.Checkable = true;
-		optionAA0.Triggered += () => SetAA( 0 );
-		optionAA1.Checkable = true;
-		optionAA1.Triggered += () => SetAA( 1 );
-		optionAA2.Checkable = true;
-		optionAA2.Triggered += () => SetAA( 2 );
-		optionAA3.Checkable = true;
-		optionAA3.Triggered += () => SetAA( 3 );
-
-		SetAA( Antialiasing );
-
-		view.AddOption( "Restore To Default", "settings_backup_restore", ResetLayout );
-		view.AddSeparator();
-
-		foreach ( var dock in DockManager.DockTypes )
-		{
-			var o = view.AddOption( dock.Title, dock.Icon );
-			o.Checkable = true;
-			o.Checked = DockManager.IsDockOpen( dock.Title );
-			o.Toggled += ( b ) => DockManager.SetDockState( dock.Title, b );
-		}
-	}
-
-	private void UpdateCurrentAnimation()
-	{
-		if ( !string.IsNullOrEmpty( _lastAnimationName ) )
-		{
-			SelectedAnimation = Sprite.Animations.FirstOrDefault( x => x.Name == _lastAnimationName );
-		}
+		if ( IAssetEditor.OpenMultiAssetEditors.GetValueOrDefault( "sprite" ) is Window { IsValid: true } existing )
+			existing.Host.Focus();
 		else
-		{
-			SelectedAnimation = Sprite.Animations.FirstOrDefault();
-		}
-		OnAnimationSelected?.Invoke();
+			new Window().ShowEditor();
 	}
 
-	[Shortcut( "editor.new", "CTRL+N", ShortcutType.Window )]
-	private void New()
+	[EditorForAssetType( "sprite" )]
+	public static void OpenAsset( Asset asset )
 	{
-		PromptSave( () => CreateNew() );
+		var window = new Window();
+		window.AssetOpen( asset );
+		window.ShowEditor();
 	}
 
-	private void CreateNew( string savePath = null )
+	private Window() : base( "Sprite Editor", "emoji_emotions", new( 1280, 760 ) )
 	{
-		if ( string.IsNullOrEmpty( savePath ) )
+		Host.MinSize = new( 940, 600 );
+		Filter = EditorCookie.Get( "SpriteEditor.Antialiasing", 2 );
+		var file = Menus.AddMenu( "File" );
+		file.AddOption( "New...", "note_add", New ).Shortcut = "Ctrl+N";
+		file.AddOption( "Open...", "folder_open", PickSprite ).Shortcut = "Ctrl+O";
+		file.AddOption( "Save", "save", () => _ = Save() ).Shortcut = "Ctrl+S";
+		file.AddOption( "Save As...", "save_as", () => _ = Save( true ) ).Shortcut = "Ctrl+Shift+S";
+		file.AddSeparator();
+		file.AddOption( "Close Window", "close", Host.RequestClose ).Shortcut = "Ctrl+Q";
+
+		Tools.AddButton( "", "note_add", New ).Tooltip = "New sprite (Ctrl+N)";
+		Tools.AddButton( "", "folder_open", PickSprite ).Tooltip = "Open sprite (Ctrl+O)";
+		Tools.AddButton( "", "save", () => _ = Save() ).Tooltip = "Save sprite (Ctrl+S)";
+		Tools.AddSeparator();
+		undo = Tools.AddButton( "", "undo", () => history.Undo() );
+		redo = Tools.AddButton( "", "redo", () => history.Redo() );
+		var edit = Menus.AddMenu( "Edit" );
+		var undoItem = edit.AddOption( "Undo", "undo", () => history.Undo() );
+		var redoItem = edit.AddOption( "Redo", "redo", () => history.Redo() );
+		undoItem.Shortcut = "Ctrl+Z";
+		redoItem.Shortcut = "Ctrl+Y";
+		edit.AboutToShow += _ =>
 		{
-			savePath = GetSavePath( "New Sprite" );
-		}
-
-		Asset = AssetSystem.CreateResource( "sprite", savePath );
-		Sprite = Asset.LoadResource<Sprite>();
-		SelectedAnimation = Sprite.Animations[0];
-		IsModified = false;
-		UndoStack.Initialize();
-
-		OnAssetLoaded?.Invoke();
-		OnAnimationSelected?.Invoke();
-		UpdateWindowTitle();
-	}
-
-	[Shortcut( "editor.open", "CTRL+O", ShortcutType.Window )]
-	private void Open()
-	{
-		var fd = new FileDialog( null )
-		{
-			Title = "Open Sprite",
-			DefaultSuffix = ".sprite"
+			undoItem.Enabled = history.Back.Count > 0;
+			redoItem.Enabled = history.Forward.Count > 0;
 		};
+		history.OnUndo += _ => UpdateCommands();
+		history.OnRedo += _ => UpdateCommands();
 
-		fd.SetNameFilter( "Sprite (*.sprite)" );
-
-		if ( !fd.Execute() ) return;
-
-		PromptSave( () => Open( fd.SelectedFile ) );
+		preview = new Preview( this );
+		inspector = new Inspector( this );
+		animations = new AnimationList( this );
+		timeline = new Timeline( this );
+		AddDock( "Preview", "emoji_emotions", preview );
+		AddDock( "Inspector", "edit", inspector, DockPosition.Left, 0.31f );
+		AddDock( "Animations", "directions_walk", animations, DockPosition.Bottom, 0.42f, "Inspector" );
+		AddDock( "Timeline", "view_column", timeline, DockPosition.Bottom, 0.36f, "Preview" );
+		Status.AddLeft( new UI.Label( "Space to play or pause. Double-click a frame to edit it. Drag the blue handles to set the loop." ) );
+		ResetHistory();
+		IAssetEditor.OpenMultiAssetEditors["sprite"] = this;
 	}
 
-	private void Open( string path, Asset asset = null )
+	public override void OnDeleted()
 	{
-		if ( !string.IsNullOrEmpty( path ) )
-		{
-			asset ??= AssetSystem.FindByPath( path );
-		}
-		if ( asset == null ) return;
-		if ( asset == Asset )
-		{
-			Focus();
-			return;
-		}
-
-		var sprite = asset.LoadResource<Sprite>();
-		if ( sprite is null )
-		{
-			Log.Warning( $"Failed to load sprite resource from asset {asset.Name}" );
-			return;
-		}
-
-		Sprite = sprite;
-		Asset = asset;
-		IsModified = false;
-		OnAssetLoaded?.Invoke();
-		_lastUnsavedState = Sprite.Serialize();
-
-		if ( (Sprite?.Animations?.Count ?? 0) > 0 )
-		{
-			SelectedAnimation = Sprite.Animations[0];
-			OnAnimationSelected?.Invoke();
-		}
-
-		UndoStack.Initialize();
-		UpdateWindowTitle();
+		if ( IAssetEditor.OpenMultiAssetEditors.GetValueOrDefault( "sprite" ) == this )
+			IAssetEditor.OpenMultiAssetEditors.Remove( "sprite" );
+		base.OnDeleted();
 	}
 
-	[Shortcut( "editor.save", "CTRL+S", ShortcutType.Window )]
-	private bool Save( bool saveAs = false )
+	protected override void ExtendViewMenu( UI.Menu menu )
 	{
-		if ( saveAs || Asset is null )
+		var filters = menu.AddMenu( "Texture Filtering", "texture" );
+		string[] names = ["Point", "Bilinear", "Trilinear", "Anisotropic"];
+		for ( int i = 0; i < names.Length; i++ )
 		{
-			var savePath = GetSavePath( "Save Sprite" );
-
-			if ( string.IsNullOrWhiteSpace( savePath ) )
-				return false;
-
-			Asset = AssetSystem.CreateResource( "sprite", savePath );
-		}
-
-		Asset.SaveToDisk( Sprite );
-		IsModified = false;
-		UpdateWindowTitle();
-		return true;
-	}
-
-	[Shortcut( "editor.save-as", "CTRL+SHIFT+S", ShortcutType.Window )]
-	private void SaveAs()
-	{
-		Save( true );
-	}
-
-	private void Restore()
-	{
-		if ( _lastUnsavedState is null )
-		{
-			IsModified = false;
-			return;
-		}
-
-		Sprite.Deserialize( _lastUnsavedState );
-		Asset.SaveToDisk( Sprite );
-		IsModified = false;
-	}
-
-	private void PromptSave( Action action )
-	{
-		if ( !IsModified )
-		{
-			action?.Invoke();
-			return;
-		}
-
-		var confirm = new PopupWindow(
-			"Save Current Sprite", "The open sprite has unsaved changes. Would you like to save before continuing?", "Cancel",
-			new Dictionary<string, Action>
+			int value = i;
+			filters.AddOption( names[i], () =>
 			{
-				{ "No", () => {
-					action?.Invoke();
-				} },
-				{ "Yes", () => {
-					if (Save()) action?.Invoke();
-				}}
-			} );
-		confirm.Show();
+				Filter = value;
+				EditorCookie.Set( "SpriteEditor.Antialiasing", Filter );
+			} ).Checked = Filter == i;
+		}
+		menu.AddSeparator();
 	}
 
-	static string GetSavePath( string title = "Save Sprite" )
+	public override void AssetOpen( Asset next )
 	{
-		var fd = new FileDialog( null )
+		Host.Focus();
+		if ( next == asset ) return;
+		ConfirmChanges( () =>
 		{
-			Title = title,
-			DefaultSuffix = $".sprite"
-		};
-
-		fd.SelectFile( "untitled.sprite" );
-		fd.SetFindFile();
-		fd.SetModeSave();
-		fd.SetNameFilter( "Sprite (*.sprite)" );
-		if ( !fd.Execute() ) return null;
-
-		return fd.SelectedFile;
+			if ( next?.LoadResource<Sprite>() is not { } loaded )
+			{
+				Status.ShowMessage( "Could not load this sprite." );
+				return;
+			}
+			asset = next;
+			TrackAsset( next );
+			Sprite = loaded;
+			ResetHistory();
+		} );
 	}
 
-	private void UpdateWindowTitle()
+	private async void New()
 	{
-		Title = $"Sprite Editor - {(Asset?.Name ?? "untitled")}{(IsModified ? "*" : "")}";
-	}
-
-	private void UpdateUndoRedoOptions()
-	{
-		_undoMenuOption.Enabled = UndoStack.Back.Count > 0;
-		_redoMenuOption.Enabled = UndoStack.Forward.Count > 0;
-		_undoMenuOption.Text = $"Undo {(UndoStack.Back.Count > 0 ? $"\"{UndoStack.Back.Peek().Name}\"" : "")}";
-		_redoMenuOption.Text = $"Redo {(UndoStack.Forward.Count > 0 ? $"\"{UndoStack.Forward.Peek().Name}\"" : "")}";
-
-		_undoOption.Enabled = UndoStack.Back.Count > 0;
-		_redoOption.Enabled = UndoStack.Forward.Count > 0;
-		_undoOption.ToolTip = _undoMenuOption.Text;
-		_redoOption.ToolTip = _redoMenuOption.Text;
-		_undoOption.StatusTip = _undoMenuOption.Text;
-		_redoOption.StatusTip = _redoMenuOption.Text;
-	}
-
-	protected override bool OnClose()
-	{
-		EditorCookie.Set( "SpriteEditor.Antialiasing", Antialiasing );
-
-		if ( IsModified )
+		if ( await PickPath( true ) is not { } path ) return;
+		if ( File.Exists( path ) ) { Status.ShowMessage( "Choose a new filename." ); return; }
+		ConfirmChanges( () =>
 		{
-			var confirm = new PopupWindow(
-				"Save Current Sprite", "The open sprite has unsaved changes. Would you like to save now?", "Cancel",
-				new Dictionary<string, System.Action>()
-				{
-					{ "No", () => { Restore(); Close(); } },
-					{ "Yes", () => { Save(); Close(); } }
-				}
-			);
+			if ( AssetSystem.CreateResource( "sprite", path ) is { } created ) AssetOpen( created );
+		} );
+	}
 
-			confirm.Show();
+	private async void PickSprite()
+	{
+		if ( await PickPath( false ) is not { } path ) return;
+		var next = AssetSystem.FindByPath( path );
+		if ( next != null ) AssetOpen( next );
+		else Status.ShowMessage( "Choose a sprite in a mounted asset folder." );
+	}
 
+	private async Task<string> PickPath( bool save )
+	{
+		if ( pickingFile ) return null;
+		pickingFile = true;
+		try
+		{
+			var root = Project.Current.GetAssetsPath();
+			const string filter = "Sprites (*.sprite)|sprite";
+			var path = save ? await Host.PickSaveFile( Path.Combine( root, "untitled.sprite" ), filter ) : await Host.PickOpenFile( root, filter );
+			if ( !IsValid || string.IsNullOrEmpty( path ) ) return null;
+			if ( !Path.HasExtension( path ) ) path += ".sprite";
+			if ( path.EndsWith( ".sprite", StringComparison.OrdinalIgnoreCase ) ) return path;
+			Status.ShowMessage( "Choose a .sprite file." );
+			return null;
+		}
+		finally { pickingFile = false; }
+	}
+
+	private async Task<bool> Save( bool saveAs = false )
+	{
+		var destination = asset;
+		if ( saveAs || destination == null )
+		{
+			if ( await PickPath( true ) is not { } path ) return false;
+			destination = AssetSystem.CreateResource( "sprite", path );
+		}
+
+		var copy = Sprite;
+		if ( destination != asset )
+		{
+			copy = new Sprite();
+			copy.Deserialize( Sprite.Serialize() );
+		}
+		if ( destination == null || !destination.SaveToDisk( copy ) )
+		{
+			Status.ShowMessage( "Could not save the sprite." );
 			return false;
 		}
-
+		if ( destination != asset )
+		{
+			int index = Sprite.Animations.IndexOf( Animation );
+			Sprite.Deserialize( saved );
+			Sprite = copy;
+			asset = destination;
+			TrackAsset( asset );
+			Select( Sprite.Animations.ElementAtOrDefault( index ) );
+		}
+		saved = state;
+		mergeKey = null;
+		UpdateCommands();
 		return true;
 	}
 
-	[Shortcut( "editor.quit", "CTRL+Q" )]
-	void Quit()
+	protected override bool CanClose()
 	{
-		Close();
+		if ( pickingFile ) return false;
+		if ( !Dirty ) return true;
+		ConfirmChanges( Host.Dispose );
+		return false;
 	}
 
-	[Shortcut( "editor.undo", "CTRL+Z" )]
-	private bool Undo()
+	private void ConfirmChanges( Action next )
 	{
-		return UndoStack.Undo();
-	}
-
-	[Shortcut( "editor.redo", "CTRL+Y" )]
-	private bool Redo()
-	{
-		return UndoStack.Redo();
-	}
-
-	public void ExecuteUndoableAction( string title, Action action )
-	{
-		var preState = Sprite.Serialize();
-		action.Invoke();
-		var postState = Sprite.Serialize();
-
-		UndoStack.Insert( title,
-			() =>
-			{
-				Sprite.Deserialize( preState );
-				OnSpriteModified?.Invoke();
-			},
-			() =>
-			{
-				Sprite.Deserialize( postState );
-				OnSpriteModified?.Invoke();
-			} );
-
-		SetModified();
-	}
-
-	public void SetModified()
-	{
-		IsModified = true;
-		UpdateUndoRedoOptions();
-		UpdateWindowTitle();
-	}
-
-	public void TogglePlayPause()
-	{
-		// When pressing play on the last frame with LoopMode.None, restart from the first frame
-		if ( !IsPlaying && SelectedAnimation is not null && SelectedAnimation.LoopMode == Sprite.LoopMode.None )
+		if ( !Dirty ) { next(); return; }
+		if ( confirmation.IsValid() ) return;
+		confirmation = new AssetDialog( this, "Unsaved Changes", "Save changes to this sprite before continuing?" );
+		confirmation.Choice( "Cancel" );
+		confirmation.Choice( "Discard", () =>
 		{
-			if ( CurrentFrameIndex >= SelectedAnimation.Frames.Count - 1 )
+			Sprite.Deserialize( saved );
+			ResetHistory();
+			next();
+		} );
+		confirmation.Choice( "Save", async () => { if ( await Save() ) next(); }, true );
+	}
+
+	private void ResetHistory()
+	{
+		history.Initialize();
+		saved = state = Sprite.Serialize();
+		Select( Sprite.Animations.FirstOrDefault() );
+		UpdateCommands();
+	}
+
+	internal void Select( Sprite.Animation animation )
+	{
+		Animation = animation;
+		mergeKey = null;
+		animations.Refresh();
+		inspector.Bind();
+		preview.Refresh();
+		timeline.Refresh();
+	}
+
+	internal void Edit( string name, Action edit, Sprite.Animation select = null )
+	{
+		int previous = Sprite.Animations.IndexOf( Animation );
+		edit();
+		Select( select ?? (Sprite.Animations.Contains( Animation ) ? Animation : Sprite.Animations.FirstOrDefault()) );
+		Record( name, previousIndex: previous );
+	}
+
+	// Keep one history entry for a continuous property drag. Snapshots are shared between adjacent edits.
+	internal void Record( string name, bool continuous = false, int? previousIndex = null )
+	{
+		var before = state;
+		var after = Sprite.Serialize();
+		if ( JsonNode.DeepEquals( before, after ) ) return;
+		state = after;
+		var index = Sprite.Animations.IndexOf( Animation );
+		void Apply( JsonObject snapshot, int selected )
+		{
+			Sprite.Deserialize( snapshot );
+			state = snapshot;
+			Select( Sprite.Animations.ElementAtOrDefault( selected ) ?? Sprite.Animations.FirstOrDefault() );
+			UpdateCommands();
+		}
+		if ( continuous && mergeKey == name && edited < 0.5f && history.Back.TryPeek( out var last ) )
+			last.Redo = () => Apply( after, index );
+		else
+			history.Insert( name, () => Apply( before, previousIndex ?? index ), () => Apply( after, index ) );
+		mergeKey = continuous ? name : null;
+		edited = 0;
+		UpdateCommands();
+	}
+
+	private void UpdateCommands()
+	{
+		Host.Title = $"{asset?.Name ?? "Untitled"}{(Dirty ? " *" : "")} - Sprite Editor";
+		undo.Disabled = !history.Back.TryPeek( out var back );
+		redo.Disabled = !history.Forward.TryPeek( out var forward );
+		undo.Tooltip = $"Undo {back?.Name} (Ctrl+Z)";
+		redo.Tooltip = $"Redo {forward?.Name} (Ctrl+Y)";
+	}
+
+	internal void ShowError( string message ) => Status.ShowMessage( message );
+
+	internal void TogglePlay()
+	{
+		if ( FrameCount == 0 ) return;
+		if ( !Playing && Animation.LoopMode == Sprite.LoopMode.None && Frame == FrameCount - 1 ) Frame = 0;
+		Playing = !Playing;
+		preview.Renderer.PlaybackSpeed = Playing ? 1 : 0;
+		timeline.UpdatePlay();
+	}
+
+	public override void OnButtonTyped( ButtonEvent e )
+	{
+		if ( e.StopPropagation ) return;
+		if ( e.HasCtrl )
+		{
+			switch ( e.Button )
 			{
-				CurrentFrameIndex = 0;
+				case "n": New(); break;
+				case "o": PickSprite(); break;
+				case "s": _ = Save( e.HasShift ); break;
+				case "q": Host.RequestClose(); break;
+				case "z": history.Undo(); break;
+				case "y": history.Redo(); break;
+				case "d": timeline.Duplicate(); break;
+				default: base.OnButtonTyped( e ); return;
 			}
 		}
-
-		IsPlaying = !IsPlaying;
-		OnPlayPause?.Invoke();
-	}
-
-	public void GotoFirstFrame()
-	{
-		CurrentFrameIndex = 0;
-	}
-
-	public void GotoLastFrame()
-	{
-		if ( SelectedAnimation is null ) return;
-		CurrentFrameIndex = SelectedAnimation.Frames.Count - 1;
-	}
-
-	public void GotoNextFrame()
-	{
-		var frame = CurrentFrameIndex + 1;
-		if ( frame >= (SelectedAnimation?.Frames.Count ?? 0) )
-			frame = 0;
-		CurrentFrameIndex = frame;
-	}
-
-	public void GotoPreviousFrame()
-	{
-		var frame = CurrentFrameIndex - 1;
-		if ( frame < 0 )
-			frame = (SelectedAnimation?.Frames.Count ?? 0) - 1;
-		CurrentFrameIndex = frame;
-	}
-
-	internal static void ShowNamingError( string name )
-	{
-		if ( string.IsNullOrEmpty( name ) )
-		{
-			var confirm = new PopupWindow( "Invalid name ''", "You cannot give an animation an empty name", "OK" );
-			confirm.Show();
-		}
-		else
-		{
-			var confirm = new PopupWindow( $"Invalid name '{name}'", "You cannot give two animations the same name", "OK" );
-			confirm.Show();
-		}
+		else if ( e.Button == "space" ) TogglePlay();
+		else if ( e.Button == "delete" ) timeline.DeleteSelection();
+		else { base.OnButtonTyped( e ); return; }
+		e.StopPropagation = true;
 	}
 }

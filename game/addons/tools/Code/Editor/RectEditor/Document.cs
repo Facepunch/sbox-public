@@ -1,4 +1,4 @@
-﻿using Editor.MeshEditor;
+using Editor.MeshEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.RectEditor;
@@ -47,7 +47,7 @@ public partial class Document
 
 		public bool AllowRotation { get; set; }
 		public bool AllowTiling { get; set; }
-		public Color Color { get; set; }
+		[WideMode] public Color Color { get; set; }
 
 		[Hide, JsonIgnore]
 		public virtual bool CanDelete => true;
@@ -68,7 +68,7 @@ public partial class Document
 			return point.Distance( (Min + Max) * 0.5f );
 		}
 
-		public virtual void OnPaint( RectView view )
+		public virtual void OnPaint( RectView view, Painter painter )
 		{
 
 		}
@@ -101,6 +101,8 @@ public partial class Document
 	{
 		var values = Rectangles.Select( r => (r, r.Min, r.Max, r.AllowRotation, r.AllowTiling, r.Color) ).ToArray();
 		var selection = SelectedRectangles.ToArray();
+		var mesh = settings.IsFastTextureTool ? Rectangles.OfType<MeshRectangle>().FirstOrDefault() : null;
+		var vertices = mesh?.UnwrappedVertexPositions.ToArray();
 		var capturedRevision = revision;
 		var gridSize = settings.GridSize;
 		return () =>
@@ -116,6 +118,7 @@ public partial class Document
 				Rectangles.Add( rect );
 			}
 
+			if ( mesh != null ) mesh.UnwrappedVertexPositions = [.. vertices];
 			SelectedRectangles = [.. selection];
 			revision = capturedRevision;
 			settings.GridSize = gridSize;
