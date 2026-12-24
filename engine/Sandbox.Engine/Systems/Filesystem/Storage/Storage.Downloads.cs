@@ -15,6 +15,16 @@ public static partial class Storage
 	/// </summary>
 	static readonly Dictionary<ulong, TaskCompletionSource<Failure?>> requested = new();
 
+	internal static bool TryBeginPendingDownload( ulong id, out TaskCompletionSource<Failure?> pending )
+	{
+		if ( requested.TryGetValue( id, out pending ) )
+			return false;
+
+		pending = new( TaskCreationOptions.RunContinuationsAsynchronously );
+		requested.Add( id, pending );
+		return true;
+	}
+
 	/// <summary>
 	/// Ask Steam for the latest of this item, at high priority - Steam holds normal ones back while the game's
 	/// running. All callers waiting for this download receive the same Steam result.
@@ -23,10 +33,7 @@ public static partial class Storage
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( requested.TryGetValue( id, out var pending ) ) return pending.Task;
-
-		pending = new( TaskCreationOptions.RunContinuationsAsynchronously );
-		requested.Add( id, pending );
+		if ( !TryBeginPendingDownload( id, out var pending ) ) return pending.Task;
 
 		if ( !SteamNative.Workshop.DownloadItem( id, true ) )
 		{
