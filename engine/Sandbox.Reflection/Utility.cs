@@ -396,6 +396,8 @@ internal static class ReflectionUtility
 		return false;
 	}
 
+	internal const BindingFlags PreJitBindingFlags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
 	/// <summary>
 	/// Pre-compile all methods in the assembly on a background thread to reduce the risk of
 	/// on-demand JIT stalls during gameplay. Returns immediately. Cancels automatically
@@ -438,8 +440,6 @@ internal static class ReflectionUtility
 					types = e.Types.Where( t => t is not null ).ToArray();
 				}
 
-				const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance;
-
 				foreach ( var t in types )
 				{
 					if ( cts.IsCancellationRequested ) break;
@@ -448,7 +448,7 @@ internal static class ReflectionUtility
 
 					try
 					{
-						foreach ( var method in t.GetMethods( flags ) )
+						foreach ( var method in t.GetMethods( PreJitBindingFlags ) )
 						{
 							if ( method.IsAbstract ) continue;
 							if ( method.ContainsGenericParameters ) continue;
@@ -468,7 +468,7 @@ internal static class ReflectionUtility
 							}
 						}
 
-						foreach ( var ctor in t.GetConstructors( flags ) )
+						foreach ( var ctor in t.GetConstructors( PreJitBindingFlags ) )
 						{
 							if ( ctor.ContainsGenericParameters ) continue;
 
