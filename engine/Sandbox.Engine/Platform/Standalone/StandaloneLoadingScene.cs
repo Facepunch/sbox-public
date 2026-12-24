@@ -69,9 +69,12 @@ internal static class StandaloneLoadingScene
 		var options = new SceneLoadOptions { ShowLoadingScreen = false };
 		if ( options.SetScene( path ) )
 		{
-			// Not pushed: loading the active scene is how a game changes scene, and this one sits beside it.
-			// Without the game's systems: they would run here as well as in the game's scene, and nothing tells them apart
-			scene = new Scene( isEditor: false, includeGameSystems: false ) { WantsSystemScene = false, IsUnlisted = true };
+			// Its Wants System Scene setting decides whether it gets the system scene and the game's systems. Read from
+			// the file: systems are created with the scene, before it loads
+			var wantsSystems = SceneFile.Load( path )?.SceneProperties?["WantsSystemScene"]?.GetValue<bool>() ?? true;
+
+			// Not pushed: loading the active scene is how a game changes scene, and this one sits beside it
+			scene = new Scene( isEditor: false, includeGameSystems: wantsSystems ) { WantsSystemScene = wantsSystems, IsUnlisted = true };
 			if ( scene.Load( options ) ) return true;
 		}
 
