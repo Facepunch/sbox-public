@@ -26,6 +26,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	{
 		if ( !PostProcess.Rebuilt ) return;
 		PostProcess.Rebuilt = false;
+		PostProcess.Sort();
 		var drawn = PostProcess;
 		PostProcess = _drawnPostProcess ?? new PostProcessLayers();
 		_drawnPostProcess = drawn;

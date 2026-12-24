@@ -68,6 +68,30 @@ internal partial class PostProcessLayers
 	}
 
 	/// <summary>
+	/// Sort every stage's layers into draw order (<see cref="PostProcessLayer.CompareTo"/>).
+	/// Called on the main thread when a build finishes and before handing layers to the render thread,
+	/// so render-thread readers never mutate <see cref="Layers"/>.
+	/// </summary>
+	public void Sort()
+	{
+		foreach ( var list in Layers.Values )
+		{
+			if ( list.Count > 1 && !IsSorted( list ) )
+				list.Sort();
+		}
+	}
+
+	static bool IsSorted( List<PostProcessLayer> list )
+	{
+		for ( int i = 1; i < list.Count; i++ )
+		{
+			if ( list[i - 1].CompareTo( list[i] ) > 0 ) return false;
+		}
+
+		return true;
+	}
+
+	/// <summary>
 	/// Called for each stage during this camera's render, with the plan of the view being drawn (<paramref name="plan"/>: what
 	/// its output copy took, which the stage skips). This is called on the render thread.
 	/// </summary>
@@ -75,8 +99,6 @@ internal partial class PostProcessLayers
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) )
 			return;
-
-		list.Sort();
 
 		foreach ( var entry in list )
 		{
@@ -171,8 +193,6 @@ internal partial class PostProcessLayers
 	public void RenderEarlyPostProcess( Stage stage, PostProcessQueue queue )
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) ) return;
-
-		list.Sort();
 
 		foreach ( var entry in list )
 		{
