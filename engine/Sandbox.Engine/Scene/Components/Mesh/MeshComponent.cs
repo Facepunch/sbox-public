@@ -165,7 +165,8 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	PolygonMesh.Preview[] _preview;
 	bool _previewActive;
 
-	internal bool PreviewFinished => !_previewActive && _sceneObject?.RenderObject is Borealis.MeshObject { Mesh: not null };
+	Borealis.GpuMesh _previousGeometry;
+	Borealis.GpuMesh RenderGeometry => (_sceneObject?.RenderObject as Borealis.MeshObject)?.Mesh?.Geometry;
 
 	bool CanPreview => _sceneObject.IsValid() && _sceneObject.World.Render?.OnDevice == true;
 
@@ -182,6 +183,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		foreach ( var part in _preview )
 			part?.Delete();
 		_preview = null;
+		_previousGeometry = null;
 		_previewActive = false;
 	}
 
@@ -247,8 +249,11 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	{
 		base.OnUpdate();
 
-		if ( _preview is not null && PreviewFinished )
+		if ( _preview is not null && !_previewActive && RenderGeometry is { } geometry && geometry != _previousGeometry )
+		{
 			DeletePreview();
+			UpdateRenderFlags();
+		}
 
 		UpdateMesh();
 	}
@@ -521,6 +526,10 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		}
 		else
 		{
+			// The renderer can keep drawing the previous model while it loads this one.
+			if ( _preview is not null && _sceneObject.Model != RenderModel )
+				_previousGeometry = RenderGeometry;
+
 			_sceneObject.Model = RenderModel;
 			_sceneObject.Transform = WorldTransform;
 
@@ -553,7 +562,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	void UpdateRenderFlags()
 	{
 		// RenderingEnabled also controls mesh picking. Keep the committed model traceable.
-		Apply( _sceneObject, _previewActive );
+		Apply( _sceneObject, _preview is not null );
 		if ( _preview is not null )
 		{
 			foreach ( var part in _preview )

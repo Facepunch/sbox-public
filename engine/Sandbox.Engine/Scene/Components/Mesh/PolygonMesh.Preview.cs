@@ -41,8 +41,7 @@ partial class PolygonMesh
 
 		public override void RenderSceneObject()
 		{
-			if ( _source.Component is MeshComponent { PreviewFinished: false } )
-				Graphics.Draw( Vertices, Indices, _material, attributes: _source.CreatedAttributes );
+			Graphics.Draw( Vertices, Indices, _material, attributes: _source.CreatedAttributes );
 		}
 
 		internal override void Destroyed()
