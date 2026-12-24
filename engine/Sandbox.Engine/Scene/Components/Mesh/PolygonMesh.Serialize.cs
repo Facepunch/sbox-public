@@ -9,7 +9,69 @@ namespace Sandbox;
 
 public partial class PolygonMesh
 {
-	MeshBlob _mountedBlob;
+	MeshBlob _blob;
+	internal byte[] PendingData => _blob?.PendingData;
+
+	Geometry LoadGeometry()
+	{
+		_geometry = new Geometry();
+		if ( _blob is { } blob )
+		{
+			_blob = null;
+			blob.ApplyTo( this );
+			ComputeFaceTextureParametersFromCoordinates();
+		}
+
+		return _geometry;
+	}
+
+	object ICloneable.Clone()
+	{
+		// Only the immutable snapshot is shared. Live meshes need a copy with the original slot indices.
+		var blob = _blob;
+		if ( PendingData is null )
+		{
+			using var capture = BlobDataSerializer.IsPersistent ? BlobDataSerializer.Capture() : null;
+			blob = MeshBlob.FromBytes( MeshBlob.FromMesh( this ).ToBytes() );
+		}
+
+		var clone = new PolygonMesh();
+		for ( int i = 0; i < _materialId; i++ )
+			clone.AddMaterial( _materialsById[i] );
+
+		if ( PendingData is not null )
+			clone._blob = blob;
+		else
+			clone.ReadGeometry( blob, false );
+
+		return clone;
+	}
+
+	void ReadGeometry( MeshBlob blob, bool hasTextureCoords )
+	{
+		if ( blob is not null )
+		{
+			if ( blob.CanReuse( _materialId ) )
+			{
+				_blob = blob;
+				return;
+			}
+
+			blob.ApplyTo( this );
+			hasTextureCoords = blob.TextureCoord.Length > 0;
+		}
+
+		if ( !hasTextureCoords )
+		{
+			// Legacy files stored texture axes and offsets in units of the material's first texture.
+			var sizes = Materials.Select( MaterialTextureSize ).ToArray();
+			ComputeFaceTextureCoordinatesFromParameters( FaceHandles, Transform, sizes, 0.25f, MaterialTextureSize( DefaultMaterial ) );
+		}
+		else
+		{
+			ComputeFaceTextureParametersFromCoordinates();
+		}
+	}
 
 	public static object JsonRead( ref Utf8JsonReader reader, Type typeToConvert )
 	{
@@ -17,26 +79,16 @@ public partial class PolygonMesh
 			throw new JsonException();
 
 		var mesh = new PolygonMesh();
-		var topology = mesh.Topology;
+		MeshBlob pending = null;
 		var hasTextureCoords = false;
+		var legacy = false;
 
 		while ( reader.Read() )
 		{
 			if ( reader.TokenType == JsonTokenType.EndObject )
 			{
-				if ( !hasTextureCoords )
-				{
-					// Legacy files stored texture axes and offsets in units of the material's first texture.
-					var sizes = mesh.Materials.Select( MaterialTextureSize ).ToArray();
-					mesh.ComputeFaceTextureCoordinatesFromParameters( mesh.FaceHandles, mesh.Transform, sizes, 0.25f, MaterialTextureSize( mesh.DefaultMaterial ) );
-				}
-				else
-				{
-					mesh.ComputeFaceTextureParametersFromCoordinates();
-				}
-
+				mesh.ReadGeometry( pending, hasTextureCoords );
 				mesh.IsDirty = true;
-
 				return mesh;
 			}
 
@@ -45,13 +97,29 @@ public partial class PolygonMesh
 				var propertyName = reader.GetString();
 				reader.Read();
 
+				// Extra fields can override the blob in either order. Apply those in file order as before.
+				if ( propertyName != "Materials" && (propertyName != "Data" || pending is not null) )
+				{
+					legacy = true;
+					if ( pending is not null )
+					{
+						pending.ApplyTo( mesh );
+						hasTextureCoords = pending.TextureCoord.Length > 0;
+						pending = null;
+					}
+				}
+
 				if ( propertyName == "Data" )
 				{
 					var blob = reader.TokenType == JsonTokenType.String
 						? MeshBlob.FromBytes( reader.GetBytesFromBase64() )
 						: Json.Deserialize<MeshBlob>( ref reader );
 
-					if ( blob is not null )
+					if ( !legacy )
+					{
+						pending = blob;
+					}
+					else if ( blob is not null )
 					{
 						blob.ApplyTo( mesh );
 						hasTextureCoords = blob.TextureCoord.Length > 0;
@@ -139,7 +207,7 @@ public partial class PolygonMesh
 						outStream.Position = 0;
 
 						using var br = new BinaryReader( outStream );
-						topology.Deserialize( br );
+						mesh.Topology.Deserialize( br );
 					}
 					catch
 					{
@@ -169,11 +237,11 @@ public partial class PolygonMesh
 		// triggers ComputeFaceTextureParametersFromCoordinates() to recompute them from TextureCoord.
 		writer.WritePropertyName( "Data" );
 
-		var blob = mesh._mountedBlob ?? MeshBlob.FromMesh( mesh );
+		var blob = mesh._blob ?? MeshBlob.FromMesh( mesh );
 		if ( BlobDataSerializer.IsActive )
 			Json.Serialize( writer, blob );
 		else
-			writer.WriteBase64StringValue( blob.ToBytes() );
+			writer.WriteBase64StringValue( blob.PendingData ?? blob.ToBytes() );
 
 		if ( mesh._materialsById.Count > 0 )
 		{
@@ -198,23 +266,51 @@ public partial class PolygonMesh
 	{
 		public override int Version => 1;
 
-		// Read on first use: a blob written by a context it's read back from carries only its bytes
+		// Keep the bytes for unchanged saves. Index the sections once; only ApplyTo builds editable streams.
 		protected override bool LoadOnDemand => true;
+		protected override void ReadSummary( ref Reader reader ) => Deserialize( ref reader );
+
+		// Nested prefabs can load the same mesh from different files. Share only the bytes,
+		// before indexing sections, so each blob keeps its own mounted id.
+		internal override bool TryDeferLoad( byte[] data ) => base.TryDeferLoad( ShareBytes( data ) );
+
+		static readonly Dictionary<ulong, WeakReference<byte[]>> _payloads = new();
+		static int _nextSweep = 1024;
+
+		static byte[] ShareBytes( byte[] data )
+		{
+			var hash = XxHash3.HashToUInt64( data );
+			byte[] existing;
+			lock ( _payloads )
+			{
+				if ( !_payloads.TryGetValue( hash, out var weak ) || !weak.TryGetTarget( out existing ) )
+				{
+					if ( _payloads.Count >= _nextSweep )
+					{
+						foreach ( var entry in _payloads )
+							if ( !entry.Value.TryGetTarget( out _ ) )
+								_payloads.Remove( entry.Key );
+
+						_nextSweep = Math.Max( 1024, _payloads.Count * 2 );
+					}
+
+					_payloads[hash] = new( data );
+					return data;
+				}
+			}
+
+			return data.AsSpan().SequenceEqual( existing ) ? existing : data;
+		}
 
 		float CollisionTolerance;
 		Transform? TriangulationTransform;
 
-		public byte[] Topology { get; set; } = Array.Empty<byte>();
-		public Vector3[] Positions { get; set; } = Array.Empty<Vector3>();
-		public Vector3[] CornerNormals { get; set; } = [];
-		public Color32[] SecondaryBlends { get; set; } = Array.Empty<Color32>();
-		public Color32[] Blends { get; set; } = Array.Empty<Color32>();
-		public Color32[] Colors { get; set; } = Array.Empty<Color32>();
-		public Vector2[] TextureCoord { get; set; } = Array.Empty<Vector2>();
-		public int[] MaterialIndex { get; set; } = Array.Empty<int>();
-		public int[] EdgeFlags { get; set; } = Array.Empty<int>();
+		ArraySegment<byte> Topology;
+		ReadOnlyMemory<byte> Positions, CornerNormals, SecondaryBlends, Blends, Colors, MaterialIndex, EdgeFlags;
+		public ReadOnlyMemory<byte> TextureCoord { get; private set; }
 		byte[] SubdivisionLevels;
 		Dictionary<int, SubdivisionDetail> Detail;
+		bool _currentLayout;
 
 		const string SectionTopology = "topology";
 		const string SectionPositions = "positions";
@@ -227,10 +323,36 @@ public partial class PolygonMesh
 		const int SectionCount = 7;
 
 		// Set for writing: Serialize reads the mesh's streams in place instead of copies.
-		// The array properties below are only filled by reading.
 		PolygonMesh _source;
 
 		public static MeshBlob FromMesh( PolygonMesh mesh ) => new() { _source = mesh };
+
+		// Older layouts need the normal reader to restore missing streams. Deleted slots and unused
+		// materials change the saved indices, so they must also take the normal serialization path.
+		public bool CanReuse( int materialCount )
+		{
+			if ( !_currentLayout || PendingData is null ||
+				!HalfEdgeMesh.Mesh.IsCompact( Topology, out var vertices, out var edges, out var faces ) )
+				return false;
+
+			if ( Positions.Length != vertices * Unsafe.SizeOf<Vector3>() || TextureCoord.Length != edges * Unsafe.SizeOf<Vector2>() ||
+				Colors.Length != edges * Unsafe.SizeOf<Color32>() || Blends.Length != Colors.Length || EdgeFlags.Length != edges * sizeof( int ) ||
+				(!CornerNormals.IsEmpty && CornerNormals.Length != edges * Unsafe.SizeOf<Vector3>()) ||
+				(!SecondaryBlends.IsEmpty && SecondaryBlends.Length != Colors.Length) ||
+				MaterialIndex.Length != faces * sizeof( int ) || materialCount > faces )
+				return false;
+
+			Span<bool> used = materialCount <= 128 ? stackalloc bool[materialCount] : new bool[materialCount];
+			used.Clear();
+			foreach ( var id in MemoryMarshal.Cast<byte, int>( MaterialIndex.Span ) )
+			{
+				if ( id < 0 ) continue;
+				if ( id >= materialCount ) return false;
+				used[id] = true;
+			}
+
+			return !used.Contains( false );
+		}
 
 		internal override bool ReferenceOnly => true;
 		private protected override bool HashesContent => true;
@@ -277,24 +399,23 @@ public partial class PolygonMesh
 		{
 			// Earlier VMAP imports can supply these settings outside Data, in either order.
 			bool hasOverrides = mesh.CollisionTolerance != 0 || mesh.TriangulationTransform.HasValue;
-			EnsureLoaded();
 
-			using ( var ms = new MemoryStream( Topology ) )
+			using ( var ms = new MemoryStream( Topology.Array, Topology.Offset, Topology.Count, writable: false ) )
 			using ( var br = new BinaryReader( ms ) )
 			{
 				mesh.Topology.Deserialize( br );
 			}
 
-			mesh.Positions.CopyFrom( Positions );
+			mesh.Positions.CopyFrom( MemoryMarshal.Cast<byte, Vector3>( Positions.Span ) );
 			if ( CollisionTolerance > 0 ) mesh.CollisionTolerance = CollisionTolerance;
 			if ( TriangulationTransform.HasValue ) mesh.TriangulationTransform = TriangulationTransform;
-			mesh.Blends.CopyFrom( Blends );
-			if ( CornerNormals.Length > 0 ) mesh.EnsureCornerNormals().CopyFrom( CornerNormals );
-			if ( SecondaryBlends.Length > 0 ) mesh.EnsureSecondaryBlends().CopyFrom( SecondaryBlends );
-			mesh.Colors.CopyFrom( Colors );
-			mesh.TextureCoord.CopyFrom( TextureCoord );
-			mesh.MaterialIndex.CopyFrom( MaterialIndex );
-			mesh.EdgeFlags.CopyFrom( EdgeFlags );
+			mesh.Blends.CopyFrom( MemoryMarshal.Cast<byte, Color32>( Blends.Span ) );
+			if ( !CornerNormals.IsEmpty ) mesh.EnsureCornerNormals().CopyFrom( MemoryMarshal.Cast<byte, Vector3>( CornerNormals.Span ) );
+			if ( !SecondaryBlends.IsEmpty ) mesh.EnsureSecondaryBlends().CopyFrom( MemoryMarshal.Cast<byte, Color32>( SecondaryBlends.Span ) );
+			mesh.Colors.CopyFrom( MemoryMarshal.Cast<byte, Color32>( Colors.Span ) );
+			mesh.TextureCoord.CopyFrom( MemoryMarshal.Cast<byte, Vector2>( TextureCoord.Span ) );
+			mesh.MaterialIndex.CopyFrom( MemoryMarshal.Cast<byte, int>( MaterialIndex.Span ) );
+			mesh.EdgeFlags.CopyFrom( MemoryMarshal.Cast<byte, int>( EdgeFlags.Span ) );
 			if ( SubdivisionLevels is not null )
 			{
 				if ( SubdivisionLevels.Length != mesh.Topology.FaceCount ) throw new JsonException( "Invalid subdivision face count" );
@@ -325,11 +446,11 @@ public partial class PolygonMesh
 				}
 			}
 
-			// Bind a fresh writer to the live mesh. The loaded arrays stay on the reader.
+			// Bind a fresh writer to the live mesh without retaining the original bytes.
 			if ( !hasOverrides && StoredId is { } id )
 			{
-				mesh._mountedBlob = FromMesh( mesh );
-				mesh._mountedBlob.Keep( id, null );
+				mesh._blob = FromMesh( mesh );
+				mesh._blob.Keep( id, null );
 			}
 		}
 
@@ -408,43 +529,65 @@ public partial class PolygonMesh
 			ref var stream = ref reader.Stream;
 
 			int sectionCount = stream.Read<int>();
-
+			_currentLayout = true;
+			int previous = -1, required = 0;
 			for ( int i = 0; i < sectionCount; i++ )
 			{
 				var name = stream.Read<string>();
-				int byteLength = ReadLength( ref stream, stream.Length );
+				int length = ReadLength( ref stream, stream.Length );
 
+				var section = new ArraySegment<byte>( reader.Data, stream.Position, length );
+				int order;
 				switch ( name )
 				{
-					case "collisiontolerance" or "hammercollisionerror" when byteLength == sizeof( float ):
+					case "collisiontolerance" or "hammercollisionerror" when length == sizeof( float ):
 						CollisionTolerance = stream.Read<float>();
+						_currentLayout &= name == "collisiontolerance" && CollisionTolerance > 0;
+						order = 0;
 						break;
-					case "triangulationtransform" or "hammertriangulationtransform" when byteLength == 10 * sizeof( float ):
+					case "triangulationtransform" or "hammertriangulationtransform" when length == 10 * sizeof( float ):
 						TriangulationTransform = new Transform( stream.Read<Vector3>(), stream.Read<Rotation>(), stream.Read<Vector3>() );
+						_currentLayout &= name == "triangulationtransform";
+						order = 1;
 						break;
+					// shortcut: subdivided meshes load right away so bad data is rejected here, not on first use.
+					// Check their levels and detail against the raw topology in CanReuse to defer them too.
 					case SectionSubdivisionDetail or "subdivisiondetail":
-						ReadDetail( ref stream, stream.Position + byteLength, name == "subdivisiondetail" );
+						ReadDetail( ref stream, stream.Position + length, name == "subdivisiondetail" );
+						_currentLayout = false;
+						order = -1;
 						break;
-					case string section when section.StartsWith( "subdivisiondetail.", StringComparison.Ordinal ):
-						throw new JsonException( $"Unsupported mesh subdivision format '{section}'" );
+					case string detail when detail.StartsWith( "subdivisiondetail.", StringComparison.Ordinal ):
+						throw new JsonException( $"Unsupported mesh subdivision format '{detail}'" );
 					case "subdivisionlevels":
 						if ( SubdivisionLevels is not null ) throw new JsonException( "Duplicate subdivision levels" );
-						SubdivisionLevels = ReadBytes( ref stream, byteLength );
+						SubdivisionLevels = section.ToArray();
 						if ( SubdivisionLevels.AsSpan().ContainsAnyExceptInRange( (byte)0, (byte)MaxSubdivisionLevel ) )
 							throw new JsonException( "Invalid mesh subdivision level" );
+						_currentLayout = false;
+						order = -1;
 						break;
-					case SectionTopology: Topology = ReadBytes( ref stream, byteLength ); break;
-					case SectionPositions: Positions = ReadSection<Vector3>( ref stream, byteLength ); break;
-					case "cornernormals": CornerNormals = ReadSection<Vector3>( ref stream, byteLength ); break;
-					case "secondaryblends": SecondaryBlends = ReadSection<Color32>( ref stream, byteLength ); break;
-					case SectionBlends: Blends = ReadSection<Color32>( ref stream, byteLength ); break;
-					case SectionColors: Colors = ReadSection<Color32>( ref stream, byteLength ); break;
-					case SectionTextureCoord: TextureCoord = ReadSection<Vector2>( ref stream, byteLength ); break;
-					case SectionMaterialIndex: MaterialIndex = ReadSection<int>( ref stream, byteLength ); break;
-					case SectionEdgeFlags: EdgeFlags = ReadSection<int>( ref stream, byteLength ); break;
-					default: stream.Position += byteLength; break;
+					case "cornernormals": CornerNormals = ReadSection<Vector3>( section ); order = 2; break;
+					case "secondaryblends": SecondaryBlends = ReadSection<Color32>( section ); order = 3; break;
+					case SectionTopology: Topology = section; order = 4; break;
+					case SectionPositions: Positions = ReadSection<Vector3>( section ); order = 5; break;
+					case SectionBlends: Blends = ReadSection<Color32>( section ); order = 6; break;
+					case SectionColors: Colors = ReadSection<Color32>( section ); order = 7; break;
+					case SectionTextureCoord: TextureCoord = ReadSection<Vector2>( section ); order = 8; break;
+					case SectionMaterialIndex: MaterialIndex = ReadSection<int>( section ); order = 9; break;
+					case SectionEdgeFlags: EdgeFlags = ReadSection<int>( section ); order = 10; break;
+					default: _currentLayout = false; order = -1; break;
 				}
+
+				// Byte reuse requires the writer's section order and every mandatory stream.
+				_currentLayout &= order > previous;
+				if ( order >= 4 ) required++;
+				else if ( length == 0 ) _currentLayout = false;
+				previous = order;
+				stream.Position = section.Offset + length;
 			}
+
+			_currentLayout &= required == SectionCount && stream.ReadRemaining == 0;
 		}
 
 		// Keep the sample layout version separate from the mesh blob. Channel identifiers
@@ -484,7 +627,7 @@ public partial class PolygonMesh
 				if ( legacy )
 				{
 					if ( id is 0 or > 15 ) throw new JsonException( "Invalid subdivision channels" );
-					if ( (id & 8) != 0 ) data.Segments = ReadBytes( ref stream, ReadLength( ref stream, end ) );
+					if ( (id & 8) != 0 ) data.Segments = ReadArray<byte>( ref stream, ReadLength( ref stream, end ) );
 					if ( (id & 1) != 0 ) data.Offsets = ReadSamples<Vector3>( ref stream, count, end );
 					if ( (id & 2) != 0 ) data.Colors = ReadSamples<Color32>( ref stream, count, end );
 					if ( (id & 4) != 0 ) data.Blends = ReadSamples<Color32>( ref stream, count, end );
@@ -499,7 +642,7 @@ public partial class PolygonMesh
 					case Channel.Blends: data.Blends = ReadSamples( ref stream, count, end, length, data.Blends ); break;
 					case Channel.Segments:
 						if ( data.Segments is not null ) throw new JsonException( "Duplicate subdivision boundary" );
-						data.Segments = ReadBytes( ref stream, length );
+						data.Segments = ReadArray<byte>( ref stream, length );
 						break;
 					default: stream.Position += length; break;
 				}
@@ -519,7 +662,14 @@ public partial class PolygonMesh
 			long length = (long)count * Unsafe.SizeOf<T>();
 			if ( previous is not null || length > end - stream.Position || (declaredLength.HasValue && declaredLength != length) )
 				throw new JsonException( "Invalid subdivision samples" );
-			return ReadSection<T>( ref stream, (int)length );
+			return ReadArray<T>( ref stream, count );
+		}
+
+		static T[] ReadArray<T>( ref ByteStream stream, int count ) where T : unmanaged
+		{
+			var values = new T[count];
+			stream.Read( MemoryMarshal.AsBytes( values.AsSpan() ) );
+			return values;
 		}
 
 		static void WriteSection<T>( ref ByteStream stream, string name, ReadOnlySpan<T> data, HalfEdgeMesh.Mesh.Slots slots ) where T : unmanaged
@@ -536,26 +686,12 @@ public partial class PolygonMesh
 				if ( slots.Map[i] >= 0 ) stream.Write( data[i] );
 		}
 
-		static byte[] ReadBytes( ref ByteStream stream, int byteLength )
+		static ReadOnlyMemory<byte> ReadSection<T>( ArraySegment<byte> section ) where T : unmanaged
 		{
-			if ( byteLength <= 0 ) return Array.Empty<byte>();
+			if ( section.Count % Unsafe.SizeOf<T>() != 0 )
+				throw new JsonException( $"Mesh blob section is {section.Count} bytes, not a multiple of {typeof( T ).Name} ({Unsafe.SizeOf<T>()} bytes)" );
 
-			var bytes = new byte[byteLength];
-			stream.Read( bytes, 0, byteLength );
-			return bytes;
-		}
-
-		static T[] ReadSection<T>( ref ByteStream stream, int byteLength ) where T : unmanaged
-		{
-			if ( byteLength <= 0 ) return Array.Empty<T>();
-
-			int size = Unsafe.SizeOf<T>();
-			if ( byteLength % size != 0 )
-				throw new JsonException( $"Mesh blob section is {byteLength} bytes, not a multiple of {typeof( T ).Name} ({size} bytes)" );
-
-			var result = new T[byteLength / size];
-			stream.Read( MemoryMarshal.AsBytes( result.AsSpan() ) );
-			return result;
+			return section;
 		}
 
 		public byte[] ToBytes()
@@ -578,22 +714,8 @@ public partial class PolygonMesh
 		public static MeshBlob FromBytes( byte[] data )
 		{
 			var blob = new MeshBlob();
-			var stream = ByteStream.CreateReader( data );
-			try
-			{
-				int dataVersion = stream.Read<int>();
-				var reader = new Reader { Stream = stream, DataVersion = dataVersion };
-
-				if ( dataVersion < blob.Version )
-					blob.Upgrade( ref reader, dataVersion );
-				else
-					blob.Deserialize( ref reader );
-			}
-			finally
-			{
-				stream.Dispose();
-			}
-
+			if ( !blob.TryDeferLoad( data ) )
+				BlobDataSerializer.LoadInto( blob, data );
 			return blob;
 		}
 	}

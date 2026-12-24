@@ -15,6 +15,33 @@ partial class Mesh
 		return XxHash3.HashToUInt64( MemoryMarshal.AsBytes( FaceList.AsSpan() ), (long)hash );
 	}
 
+	// Deleted slots are removed on persistent saves, so their original bytes can't stand in for the saved mesh.
+	internal static bool IsCompact( ReadOnlySpan<byte> topology, out int vertices, out int edges, out int faces )
+	{
+		var counts = MemoryMarshal.Cast<byte, int>( topology );
+		vertices = counts[0];
+		edges = counts[1];
+		faces = counts[2];
+		if ( vertices < 0 || edges < 0 || faces < 0 ||
+			topology.Length != 3 * sizeof( int ) + (long)vertices * Unsafe.SizeOf<Vertex>()
+				+ (long)edges * Unsafe.SizeOf<HalfEdge>() + (long)faces * Unsafe.SizeOf<Face>() )
+			throw new InvalidDataException( "Invalid mesh topology size" );
+
+		var data = topology[(3 * sizeof( int ))..];
+		foreach ( var vertex in MemoryMarshal.Cast<byte, Vertex>( data )[..vertices] )
+			if ( vertex.Edge < 0 ) return false;
+
+		data = data[(vertices * Unsafe.SizeOf<Vertex>())..];
+		foreach ( var edge in MemoryMarshal.Cast<byte, HalfEdge>( data )[..edges] )
+			if ( edge.Vertex < 0 ) return false;
+
+		data = data[(edges * Unsafe.SizeOf<HalfEdge>())..];
+		foreach ( var face in MemoryMarshal.Cast<byte, Face>( data ) )
+			if ( face.Edge < 0 ) return false;
+
+		return true;
+	}
+
 	// A null map keeps the original indices. Otherwise deleted slots map to -1.
 	internal readonly record struct Slots( int Count, int[] Map )
 	{

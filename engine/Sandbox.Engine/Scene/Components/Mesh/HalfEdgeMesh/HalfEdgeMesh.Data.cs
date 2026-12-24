@@ -59,11 +59,9 @@ internal abstract class ComponentData<T> : IEnumerable<T>, IDataStream where T :
 		}
 	}
 
-	public void CopyFrom( T[] source )
+	public void CopyFrom( ReadOnlySpan<T> source )
 	{
-		int count = Math.Min( _list.Count, source.Length );
-		for ( int i = 0; i < count; i++ )
-			_list[i] = source[i];
+		source[..Math.Min( _list.Count, source.Length )].CopyTo( CollectionsMarshal.AsSpan( _list ) );
 	}
 
 	void IDataStream.Allocate( int sourceIndex )
