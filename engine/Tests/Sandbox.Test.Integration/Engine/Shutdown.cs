@@ -53,4 +53,67 @@ public class ShutdownTest
 		manifest.Dispose();
 		NativeEngine.g_pResourceSystem.UpdateSimple();
 	}
+
+	/// <summary>
+	/// Commands on the command line are run by startup rather than the console, and still need sv_cheats if they're cheats.
+	/// Native doesn't check the flag, so launching with +crash_thread would take the client down without cheats on. A stand-in
+	/// with the native command's name and flag counts what startup runs, so nothing crashes whether the check holds or not.
+	/// </summary>
+	[TestMethod]
+	public void LaunchCheatCommandsNeedCheats()
+	{
+		if ( System.OperatingSystem.IsLinux() )
+			Assert.Inconclusive( "Not on Linux yet: see ShutdownAndReinit" );
+
+		// Only looked at, never run
+		var native = ConVarSystem.Find( "crash_thread" );
+		Assert.IsNotNull( native, "crash_thread should be registered" );
+		Assert.IsFalse( native is ManagedCommand, "crash_thread should be the native command" );
+		Assert.IsTrue( native.IsConCommand, "crash_thread should be a command" );
+		Assert.IsTrue( native.IsCheat, "crash_thread is FCVAR_CHEAT natively" );
+
+		var cheat = new LaunchProbe( native.Name, native.IsCheat );
+		var ordinary = new LaunchProbe( "test_launch_ordinary", isCheat: false );
+		var cheats = Game.CheatsEnabled;
+
+		try
+		{
+			Game.CheatsEnabled = false;
+			TestInit.TestAppSystem.Shutdown();
+
+			// The shutdown dropped the native commands. Registering them again doesn't overwrite a name that's taken, so
+			// startup finds the stand-in as crash_thread
+			ConVarSystem.Members[cheat.Name] = cheat;
+			ConVarSystem.Members[ordinary.Name] = ordinary;
+			Sandbox.Utility.CommandLine.AddSwitches( $"+{cheat.Name} +{ordinary.Name}", cheat.Name, ordinary.Name );
+			Reinit();
+
+			Assert.IsFalse( Game.CheatsEnabled );
+			Assert.AreSame( cheat, ConVarSystem.Find( "crash_thread" ) );
+			Assert.AreEqual( 1, ordinary.Runs, "Startup should run an ordinary command from the command line" );
+			Assert.AreEqual( 0, cheat.Runs, "Startup ran crash_thread with cheats off" );
+		}
+		finally
+		{
+			Sandbox.Utility.CommandLine.GetSwitches().Remove( cheat.Name );
+			Sandbox.Utility.CommandLine.GetSwitches().Remove( ordinary.Name );
+			ConVarSystem.Members[native.Name] = native;
+			ConVarSystem.Members.Remove( ordinary.Name );
+			Game.CheatsEnabled = cheats;
+		}
+	}
+
+	class LaunchProbe : Command
+	{
+		public int Runs { get; private set; }
+
+		public LaunchProbe( string name, bool isCheat )
+		{
+			Name = name;
+			IsConCommand = true;
+			IsCheat = isCheat;
+		}
+
+		public override void Run( string args ) => Runs++;
+	}
 }
