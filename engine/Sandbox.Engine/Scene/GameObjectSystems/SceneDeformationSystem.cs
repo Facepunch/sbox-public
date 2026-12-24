@@ -13,21 +13,35 @@ internal sealed class SceneDeformationSystem : GameObjectSystem<SceneDeformation
 	/// </summary>
 	public SceneDeformationSystem( Scene scene ) : base( scene )
 	{
-		Listen( Stage.UpdateBones, -100, Update, "UpdateDeformations" );
+		if ( !Application.IsDedicatedServer )
+			Listen( Stage.UpdateBones, -100, Update, "UpdateDeformations" );
 	}
 
-	internal void Add( ModelDeformer volume ) => _volumes.Add( volume );
+	internal void Add( ModelDeformer volume )
+	{
+		if ( Application.IsDedicatedServer )
+			return;
+
+		_volumes.Add( volume );
+	}
+
 	internal void Remove( ModelDeformer volume ) => _volumes.Remove( volume );
+
 	internal void Track( ModelRenderer renderer )
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		if ( renderer is not SkinnedModelRenderer )
 		{
 			_renderers.Add( renderer );
 		}
 	}
 
-	private void Update()
+	internal void Update()
 	{
+		if ( Application.IsDedicatedServer )
+			return;
 		foreach ( var volume in _volumes )
 		{
 			volume.UpdateVolume();

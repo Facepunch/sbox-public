@@ -30,6 +30,7 @@ internal static class SdlEvents
 	/// </summary>
 	internal static void Poll()
 	{
+		if ( Application.IsHeadless ) return;
 		ThreadSafe.AssertIsMainThread();
 		// Modal window callbacks can run a nested frame while SDL is pumping OS messages.
 		if ( polling ) return;
