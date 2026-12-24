@@ -194,6 +194,9 @@ static class MixingThread
 	/// <summary>Apply writebacks, build a fresh snapshot, publish, flush disposals.</summary>
 	internal static void UpdateGlobals()
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		ApplyWritebacks();
 		BuildSnapshot( _snapshots[_writableSlot] );
 		_writableSlot = Interlocked.Exchange( ref _readySlot, _writableSlot | FreshSnapshot ) & ~FreshSnapshot;
