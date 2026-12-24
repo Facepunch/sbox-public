@@ -24,6 +24,12 @@ internal partial class NetworkSystem
 	internal long WorkshopGameVersion { get; private set; }
 	internal int ServerProtocol { get; private set; }
 
+	/// <summary>
+	/// Whether what clients send each other through the host is limited. If we took over hosting from an older version,
+	/// our peers can still be on it and don't keep to the limits.
+	/// </summary>
+	internal bool LimitsRelays => ServerProtocol >= Protocol.RelayLimits;
+
 	// NetSim schedules these reads on the peer's frame queue so worker timing can't change the join frame.
 	internal TaskFactory SnapshotReaders { get; init; } = new( TaskScheduler.Default );
 
@@ -284,10 +290,10 @@ internal partial class NetworkSystem
 		}
 
 		// Clients from before the client-side check get here with whatever build they're on
-		if ( msg.EngineVersion != Protocol.Network )
+		if ( msg.EngineVersion != ServerProtocol )
 		{
-			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - network protocol {msg.EngineVersion}, ours is {Protocol.Network}" );
-			source.Kick( msg.EngineVersion > Protocol.Network
+			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - network protocol {msg.EngineVersion}, ours is {ServerProtocol}" );
+			source.Kick( msg.EngineVersion > ServerProtocol
 				? "The server is on an older version of s&box. It can be joined once it's updated."
 				: "Your s&box is out of date. Restart Steam to update, then join again." );
 			return;

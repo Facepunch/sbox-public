@@ -432,7 +432,8 @@ public abstract partial class Connection : BytePack.ISerializer
 		if ( encoded.WireName is not null )
 			NetworkDebugSystem.TrackWire( encoded.WireName, encoded.Length, outbound: true, decoded: encoded.DecodedLength );
 
-		if ( HasPendingSends )
+		// What we hold for the host is only the reliable ones, see PaceRelayed
+		if ( HasPendingSends && (!IsHost || (flags & NetFlags.Reliable) != 0) )
 		{
 			// Keep the complete message so it can be sent through either route when drained.
 			QueueSend( Task.FromResult<byte[][]>( [encoded.Span.ToArray()] ), flags );

@@ -102,7 +102,8 @@ internal partial class NetworkSystem
 			ServerData = Networking.ServerData,
 			MaxPlayers = Networking.MaxPlayers,
 			MapName = Networking.MapName,
-			EngineVersion = Protocol.Network,
+			// What the session started on, when we took over from an older host
+			EngineVersion = ServerProtocol,
 			GamePackage = Application.GamePackage?.GetVersionedIdent() ?? Application.GameIdent ?? "",
 			GameWorkshopId = gameWorkshopId,
 			GameWorkshopVersion = PackageManager.GameAssets?.Version ?? 0,

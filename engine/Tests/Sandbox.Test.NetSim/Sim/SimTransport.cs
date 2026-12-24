@@ -62,6 +62,7 @@ internal sealed class SimTrafficStats
 	/// </summary>
 	public long DroppedBytes;
 	public readonly Dictionary<InternalMessageType, (long Bytes, long Messages, long Uncompressed)> ByType = new();
+	public readonly Dictionary<InternalMessageType, int> Largest = new();
 
 	public void Add( InternalMessageType type, int bytes, int uncompressed )
 	{
@@ -69,12 +70,14 @@ internal sealed class SimTrafficStats
 		Messages++;
 		ByType.TryGetValue( type, out var t );
 		ByType[type] = (t.Bytes + bytes, t.Messages + 1, t.Uncompressed + uncompressed);
+		Largest[type] = Math.Max( Largest.GetValueOrDefault( type ), bytes );
 	}
 
 	public void Clear()
 	{
 		Bytes = Messages = Dropped = DroppedBytes = 0;
 		ByType.Clear();
+		Largest.Clear();
 	}
 }
 

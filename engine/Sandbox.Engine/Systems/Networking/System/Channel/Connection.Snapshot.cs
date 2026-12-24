@@ -58,6 +58,7 @@ public abstract partial class Connection
 	internal void FlushPendingSends()
 	{
 		CheckDirectRouteBarrier();
+		ReleaseRelayHolds();
 
 		while ( pendingSends.TryPeek( out var pending ) && pending.Packets.IsCompleted )
 		{

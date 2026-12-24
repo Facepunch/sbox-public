@@ -174,7 +174,10 @@ internal partial class NetworkSystem
 			Connection?.GetIncomingMessages( _handleIncomingMessage ??= HandleIncomingMessage );
 
 			if ( _incomingDepth == 1 )
+			{
 				DispatchEarlyMessages();
+				SendBundles();
+			}
 		}
 		finally
 		{
@@ -476,7 +479,7 @@ internal partial class NetworkSystem
 			if ( !_untrustedScope.IsActive )
 				_untrustedScope = Json.DisableScriptDeserialization();
 		}
-		else if ( depth == 0 && _incomingDepth == 1 && type != InternalMessageType.Multicast )
+		else if ( depth == 0 && _incomingDepth == 1 && type is not (InternalMessageType.Multicast or InternalMessageType.MulticastParts) )
 		{
 			_untrustedScope.Dispose();
 			_untrustedScope = default;
@@ -535,7 +538,7 @@ internal partial class NetworkSystem
 		var type = msg.Data.Read<InternalMessageType>();
 
 		// RPCs are counted by method, wrapped messages once unwrapped
-		if ( type is not (InternalMessageType.Rpc or InternalMessageType.Request or InternalMessageType.Response or InternalMessageType.Packed or InternalMessageType.Multicast) )
+		if ( type is not (InternalMessageType.Rpc or InternalMessageType.Request or InternalMessageType.Response or InternalMessageType.Packed or InternalMessageType.Multicast or InternalMessageType.MulticastParts) )
 			Profiler.RecordNetwork( Profiler.NetworkKind.Message, MessageName( type ), msg.Data.Length, false );
 
 		// Don't try to deserialize any scripts if we don't trust the sender!
@@ -549,7 +552,7 @@ internal partial class NetworkSystem
 			return;
 
 		// Leaving host: acknowledgements, relayed ones included, and what peers change while we announce
-		if ( IgnoresWhileLeaving( type ) && type is not (InternalMessageType.Packed or InternalMessageType.Multicast) )
+		if ( IgnoresWhileLeaving( type ) && type is not (InternalMessageType.Packed or InternalMessageType.Multicast or InternalMessageType.MulticastParts) )
 			return;
 
 		if ( type == InternalMessageType.Rpc )
@@ -561,6 +564,12 @@ internal partial class NetworkSystem
 		if ( type == InternalMessageType.Multicast )
 		{
 			OnMulticastMessage( msg.Data, msg.Source, msg.Depth );
+			return;
+		}
+
+		if ( type == InternalMessageType.MulticastParts )
+		{
+			OnMulticastPartsMessage( msg.Data, msg.Source, msg.Depth );
 			return;
 		}
 

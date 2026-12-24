@@ -1,3 +1,5 @@
+using Sandbox.Engine;
+
 namespace Sandbox.Network;
 
 internal partial class NetworkSystem
@@ -151,6 +153,15 @@ internal partial class NetworkSystem
 
 			return;
 		}
+
+		// The host would disconnect us for it
+		if ( LimitsRelays && message.Length > Connection.MaxRelayedBytes )
+		{
+			Log.Error( $"Not sending {Connection.SendingName ?? Networking.GetMessageCategory( message )} to other players: it's {message.Length.FormatBytes()} and this server's limit is {Connection.MaxRelayedBytes.FormatBytes()}" );
+			return;
+		}
+
+		if ( !host.PaceRelayed( message.Length, flags ) ) return;
 
 		// Unless it was counted when encoded for a direct send
 		if ( !counted ) Connection.RecordSent( message );

@@ -17,6 +17,14 @@ public abstract partial class Connection
 	[ConVar( "net_client_message_rate", ConVarFlags.Protected, Min = 0, Help = "How many messages a client can send a second. It can send five seconds of them at once. 0 = unlimited." )]
 	internal static int ClientMessageRate { get; set; } = 4000;
 
+	// What the host passes on, it sends to as many as are on the server, and each of them has 64 MB of room and about a
+	// megabyte a second to get it over. Replicated so a client can keep to it, see PaceRelayed.
+	[ConVar( "net_client_relay_size", ConVarFlags.Replicated | ConVarFlags.Protected, Min = 0, Help = "The largest message a client can send to other players through the host, before compression, in KiB. 0 = unlimited." )]
+	internal static int RelayMessageKiB { get; set; } = 4 * 1024;
+
+	[ConVar( "net_client_relay_rate", ConVarFlags.Replicated | ConVarFlags.Protected, Min = 0, Help = "How much a client can send to other players through the host, before compression, in KiB/s. A message counts once however many it's for. 0 = unlimited." )]
+	internal static int RelayDataKiB { get; set; } = 512;
+
 	// Until the host lets them in they only have a handshake to send. The biggest part of it is their inventory
 	const int JoiningMessageKiB = 4 * 1024;
 	const int JoiningDataKiB = 1024;
@@ -33,6 +41,7 @@ public abstract partial class Connection
 	bool _cutOff;
 	RateLimit _messageLimit;
 	RateLimit _dataLimit;
+	RateLimit _relayLimit;
 	RateLimit _malformedLimit;
 	RealTimeUntil _nextRefusalWarning;
 	RealTimeUntil _nextFailureWarning;
@@ -97,6 +106,97 @@ public abstract partial class Connection
 
 		Refuse( "Too much data" );
 		return false;
+	}
+
+	/// <summary>
+	/// The largest message the host passes on from a client to other players, before compression.
+	/// </summary>
+	internal static int MaxRelayedBytes => RelayMessageKiB <= 0 ? MaxDecompressedByteSize : (int)Math.Min( RelayMessageKiB * 1024L, MaxDecompressedByteSize );
+
+	/// <summary>
+	/// Whether to pass a message from them on to other players. It counts once however many it's for. Unreliable ones,
+	/// like where everything they own is, only get half the room and are dropped past it, as if lost on the way: owning
+	/// a lot that moves doesn't get anyone disconnected. There's more room than a client uses, for what a bad connection
+	/// held up and delivers at once.
+	/// </summary>
+	internal bool TakeRelayed( int bytes, NetFlags flags )
+	{
+		if ( System is { LimitsRelays: false } ) return true;
+
+		var max = MaxRelayedBytes;
+		if ( bytes > max )
+		{
+			Refuse( $"Message for other players too big, {bytes.FormatBytes()} and the limit is {max.FormatBytes()}" );
+			return false;
+		}
+
+		var reliable = (flags & NetFlags.Reliable) != 0;
+		var rate = RelayDataKiB * 1024.0;
+		var burst = RelayBurst + rate * BurstSeconds;
+		if ( rate <= 0 || _relayLimit.TryTake( bytes, rate, reliable ? burst : burst / 2, _arrived ) ) return true;
+
+		const string why = "Too much data for other players";
+		if ( reliable ) Refuse( why );
+		else WarnDropped( why );
+
+		return false;
+	}
+
+	/// <summary>
+	/// How much a client sends to other players at once.
+	/// </summary>
+	static double RelayBurst => Math.Max( RelayDataKiB * 1024.0 * BurstSeconds, MaxRelayedBytes );
+
+	RateLimit _relaySent;
+	readonly Queue<(int Bytes, TaskCompletionSource<byte[][]> Release)> _relayHolds = new();
+	long _relayHeldBytes;
+
+	/// <summary>
+	/// We're about to have the host, which this is, pass a message on to other players. It closes our connection when
+	/// that's too much, see <see cref="TakeRelayed"/>. So a reliable one waits until there's room, along with everything
+	/// reliable for the host after it to keep their order. Returns false for an unreliable one to drop.
+	/// </summary>
+	internal bool PaceRelayed( int bytes, NetFlags flags )
+	{
+		if ( System is not { LimitsRelays: true } ) return true;
+
+		// Nothing goes ahead of what's waiting, or a big one might never get its room
+		var reliable = (flags & NetFlags.Reliable) != 0;
+		if ( _relayHolds.Count == 0 && TakeRelaySent( bytes, reliable ? RelayBurst : RelayBurst / 2 ) ) return true;
+		if ( !reliable ) return false;
+
+		var hold = new TaskCompletionSource<byte[][]>();
+		_relayHolds.Enqueue( (bytes, hold) );
+		_relayHeldBytes += bytes;
+		QueueSend( hold.Task, flags );
+
+		var rate = RelayDataKiB * 1024L;
+		if ( _relayHeldBytes > rate * BurstSeconds && _nextRefusalWarning )
+		{
+			_nextRefusalWarning = 1;
+			Log.Warning( $"{_relayHeldBytes.FormatBytes()} for other players is waiting to be sent: this server takes {rate.FormatBytes()} a second" );
+		}
+
+		return true;
+	}
+
+	bool TakeRelaySent( int bytes, double burst )
+	{
+		var rate = RelayDataKiB * 1024.0;
+		return rate <= 0 || _relaySent.TryTake( Math.Min( bytes, burst ), rate, burst, RealTime.NowDouble );
+	}
+
+	/// <summary>
+	/// Room is only taken as each one goes, so what was waiting while we were frozen doesn't all go at once.
+	/// </summary>
+	void ReleaseRelayHolds()
+	{
+		while ( _relayHolds.TryPeek( out var hold ) && TakeRelaySent( hold.Bytes, RelayBurst ) )
+		{
+			_relayHolds.Dequeue();
+			_relayHeldBytes -= hold.Bytes;
+			hold.Release.TrySetResult( [] );
+		}
 	}
 
 	void RefuseSize( long bytes ) => Refuse( $"Message too big, {bytes.FormatBytes()} and the limit is {MaxReceivedBytes.FormatBytes()}" );

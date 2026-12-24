@@ -1,3 +1,4 @@
+using Sandbox.Engine;
 using Sandbox.Hashing;
 using System.Buffers.Binary;
 using System.Numerics;
@@ -1007,27 +1008,82 @@ internal class DeltaSnapshotSystem
 		}
 	}
 
+	const NetFlags AckFlags = NetFlags.Unreliable | NetFlags.DiscardOnDelay;
+
 	/// <summary>
-	/// Send the acknowledgements of the clusters received since the last call, one message per connection.
+	/// Send the acknowledgements of the clusters received since the last call, one message per connection. The ones for
+	/// peers behind the host go up together, on a full server that's everyone for every update.
 	/// </summary>
 	public void FlushAcks()
 	{
+		var together = SendOverride is null && System?.NetworkSystem is { IsHost: false, ServerProtocol: >= Protocol.RelayLimits };
+		var parts = ByteStream.Create( ClusterLimit );
+
 		foreach ( var data in Connections.Values )
 		{
 			if ( data.PendingAckCount == 0 )
 				continue;
 
-			var bs = ByteStream.Create( data.PendingAckLength + 2 );
+			var relayed = together && data.Connection.RelayFor( AckFlags );
+			var bs = ByteStream.Create( data.PendingAckLength + 8 );
+
+			if ( relayed )
+			{
+				bs.Write( InternalMessageType.DeltaSnapshotClusterAck );
+				bs.Write( data.PendingAckLength + 2 );
+			}
+
 			bs.Write( (ushort)data.PendingAckCount );
 			bs.Write( data.PendingAcks.AsSpan( 0, data.PendingAckLength ) );
 
-			SendMessage( data.Connection, InternalMessageType.DeltaSnapshotClusterAck, bs.ToSpan(),
-				NetFlags.Unreliable | NetFlags.DiscardOnDelay );
+			if ( relayed )
+				AddPart( ref parts, data.Connection.Id, bs.ToSpan() );
+			else
+				SendMessage( data.Connection, InternalMessageType.DeltaSnapshotClusterAck, bs.ToSpan(), AckFlags );
 
 			bs.Dispose();
 			data.PendingAckLength = 0;
 			data.PendingAckCount = 0;
 		}
+
+		SendParts( ref parts );
+		parts.Dispose();
+	}
+
+	/// <summary>
+	/// Add an acknowledgement to the <see cref="InternalMessageType.MulticastParts"/> going up, which goes first if it
+	/// wouldn't fit a packet with this in it: losing any packet of a message loses all of it.
+	/// </summary>
+	void AddPart( ref ByteStream parts, Guid target, ReadOnlySpan<byte> message )
+	{
+		// One byte says how it's encoded
+		if ( parts.Position + 16 + 4 + message.Length > ClusterLimit - 1 )
+			SendParts( ref parts );
+
+		if ( parts.Position == 0 )
+		{
+			parts.Write( InternalMessageType.MulticastParts );
+			parts.Write( (byte)AckFlags );
+		}
+
+		parts.Write( target );
+		parts.WriteArray( message );
+	}
+
+	void SendParts( ref ByteStream parts )
+	{
+		if ( parts.Position == 0 )
+			return;
+
+		// Without a host they're lost, and what they were for is sent again
+		if ( Connection.Host is { } host and not MockConnection && host.PaceRelayed( parts.Position - 2, AckFlags ) )
+		{
+			var encoded = Connection.EncodePacket( parts.ToSpan().Slice( 0, parts.Position ) );
+			host.Send( encoded, AckFlags );
+			encoded.Release();
+		}
+
+		parts.Position = 0;
 	}
 
 	/// <summary>
@@ -1727,18 +1783,7 @@ internal class DeltaSnapshotSystem
 	/// </summary>
 	void SendReliably( ConnectionData target, ObjectState state, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
 	{
-		var connection = target.Connection;
-
-		if ( SendsDirect( connection ) )
-		{
-			var shared = ShareReliable( local, entries );
-			connection.Send( shared.Encoded, NetFlags.Reliable, ref shared.Packets );
-		}
-		else
-		{
-			using var writer = WriteSnapshot( local, entries );
-			SendMessage( connection, InternalMessageType.DeltaSnapshot, writer.ToSpan(), NetFlags.Reliable );
-		}
+		SendReliable( target.Connection, local, entries );
 
 		foreach ( var entry in entries )
 		{
@@ -1747,6 +1792,74 @@ internal class DeltaSnapshotSystem
 			if ( entry.Change > state.Acked[entry.Index] )
 				state.Acked[entry.Index] = entry.Change;
 		}
+	}
+
+	/// <summary>
+	/// Several values can come to more than the host takes in one message, so past this they're split over more of them.
+	/// </summary>
+	internal const int ReliableMessageBytes = 3 * 1024 * 1024;
+
+	readonly List<LocalSnapshotState.Entry> _reliablePart = new();
+
+	/// <summary>
+	/// Send these entries of an object reliably. Peers behind the host get theirs with <see cref="FlushReliableShared"/>.
+	/// </summary>
+	void SendReliable( Connection connection, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		long bytes = 0;
+		foreach ( var entry in entries )
+			bytes += entry.Value?.Length ?? 0;
+
+		if ( bytes <= ReliableMessageBytes )
+		{
+			SendReliablePart( connection, local, entries );
+			return;
+		}
+
+		bytes = 0;
+		_reliablePart.Clear();
+
+		// Keys first, the others are read with them
+		foreach ( var keys in (ReadOnlySpan<bool>)[true, false] )
+		{
+			foreach ( var entry in entries )
+			{
+				if ( entry.SendWithChanges != keys )
+					continue;
+
+				var length = entry.Value?.Length ?? 0;
+				if ( bytes + length > ReliableMessageBytes && _reliablePart.Count > 0 )
+				{
+					SendReliablePart( connection, local, _reliablePart );
+					_reliablePart.Clear();
+					bytes = 0;
+				}
+
+				_reliablePart.Add( entry );
+				bytes += length;
+			}
+		}
+
+		SendReliablePart( connection, local, _reliablePart );
+		_reliablePart.Clear();
+	}
+
+	void SendReliablePart( Connection connection, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		if ( !SendsDirect( connection ) )
+		{
+			using var writer = WriteSnapshot( local, entries );
+			SendMessage( connection, InternalMessageType.DeltaSnapshot, writer.ToSpan(), NetFlags.Reliable );
+			return;
+		}
+
+		var shared = ShareReliable( local, entries );
+
+		// One that's waiting on sends of its own gets this after them
+		if ( connection.RelayFor( NetFlags.Reliable ) && !connection.HasPendingSends )
+			shared.RelayTargets.Add( connection );
+		else
+			connection.Send( shared.Encoded, NetFlags.Reliable, ref shared.Packets );
 	}
 
 	/// <summary>
@@ -1765,6 +1878,8 @@ internal class DeltaSnapshotSystem
 
 		// Its chunks, made once for every connection it goes to
 		public byte[][] Packets;
+
+		public readonly List<Connection> RelayTargets = new();
 	}
 
 	readonly List<ReliableMessage> _reliableShared = new();
@@ -1815,10 +1930,18 @@ internal class DeltaSnapshotSystem
 		}
 	}
 
+	/// <summary>
+	/// Send the reliable messages for peers behind the host, each up to it once, and let go of them all.
+	/// </summary>
 	void FlushReliableShared()
 	{
 		foreach ( var shared in _reliableShared )
+		{
+			if ( shared.RelayTargets.Count > 0 )
+				System.NetworkSystem.SendMulticast( shared.RelayTargets, Connection.Decode( shared.Encoded.Span ), NetFlags.Reliable, counted: true );
+
 			shared.Encoded.Release();
+		}
 
 		_reliableShared.Clear();
 	}
@@ -1855,8 +1978,7 @@ internal class DeltaSnapshotSystem
 			if ( _needed.Count == 0 )
 				continue;
 
-			using var writer = WriteSnapshot( local, _needed );
-			SendMessage( connection, InternalMessageType.DeltaSnapshot, writer.ToSpan(), NetFlags.Reliable );
+			SendReliable( connection, local, _needed );
 
 			var packet = SentPacket.Rent( Time, _needed.Count );
 			MarkSent( state, CollectionsMarshal.AsSpan( _needed ), packet.Values );
@@ -1866,6 +1988,9 @@ internal class DeltaSnapshotSystem
 
 			target.SentSnapshots[(local.ObjectId, local.SnapshotId)] = packet;
 		}
+
+		// Before whatever the caller sends next, like who owns it now
+		FlushReliableShared();
 	}
 
 	/// <summary>
