@@ -42,6 +42,9 @@ internal partial class BytePack
 			}
 		}
 
+		// Grows as they're read: an element can take a lot more memory than the byte it has to be read from
+		const int FirstElements = 1024;
+
 		public override object Read( ref ByteStream bs, int depth ) => Read( ref bs, depth, null );
 
 		internal override object Read( ref ByteStream bs, int depth, Type declared )
@@ -52,12 +55,14 @@ internal partial class BytePack
 
 			if ( type == 1 )
 			{
-				var array = new object[len];
+				var array = new object[Math.Min( len, FirstElements )];
 
 				for ( int i = 0; i < len; i++ )
 				{
+					if ( i == array.Length ) Array.Resize( ref array, (int)Math.Min( len, i * 2L ) );
+
 					var position = bs.Position;
-					array.SetValue( Deserialize( ref bs, depth + 1, element ), i );
+					array[i] = Deserialize( ref bs, depth + 1, element );
 					AssertAdvanced( ref bs, position );
 				}
 
@@ -68,10 +73,17 @@ internal partial class BytePack
 			{
 				var handler = GetHandlerFor( ref bs );
 
-				var array = Array.CreateInstance( handler.TargetType, len );
+				var array = Array.CreateInstance( handler.TargetType, Math.Min( len, FirstElements ) );
 
 				for ( int i = 0; i < len; i++ )
 				{
+					if ( i == array.Length )
+					{
+						var bigger = Array.CreateInstance( handler.TargetType, (int)Math.Min( len, i * 2L ) );
+						Array.Copy( array, bigger, i );
+						array = bigger;
+					}
+
 					var position = bs.Position;
 					array.SetValue( handler.Deserialize( ref bs, depth + 1, element ), i );
 					AssertAdvanced( ref bs, position );

@@ -289,6 +289,7 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 		{
 			var key = data.Read<int>();
 			var byteCount = data.Read<int>();
+			data.EnsureCanRead( byteCount );
 
 			var bytes = new byte[byteCount];
 			data.Read( bytes, 0, byteCount );

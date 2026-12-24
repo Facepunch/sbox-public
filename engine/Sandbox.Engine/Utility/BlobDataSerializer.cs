@@ -227,6 +227,9 @@ internal static class BlobDataSerializer
 				if ( version != 1 ) return result;
 
 				int count = stream.Read<int>();
+				if ( count < 0 || count > stream.ReadRemaining / TocEntrySize )
+					throw new InvalidDataException( $"{count} blobs don't fit in {data.Length} bytes" );
+
 				var toc = new List<(Guid guid, long offset, int size)>( count );
 
 				for ( int i = 0; i < count; i++ )
@@ -238,8 +241,16 @@ internal static class BlobDataSerializer
 					toc.Add( (guid, blobOffset, size) );
 				}
 
+				// They're stored one after another, so together they're no bigger than what's left. Entries that share
+				// bytes would each get a copy.
+				var room = stream.ReadRemaining;
+
 				foreach ( var (guid, blobOffset, size) in toc )
 				{
+					if ( size < 0 || size > room || blobOffset < 0 || blobOffset > data.Length - size )
+						throw new InvalidDataException( $"A blob of {size} bytes at {blobOffset} doesn't fit in {data.Length} bytes" );
+
+					room -= size;
 					stream.Position = (int)blobOffset;
 					var buffer = new byte[size];
 					stream.Read( buffer, 0, size );

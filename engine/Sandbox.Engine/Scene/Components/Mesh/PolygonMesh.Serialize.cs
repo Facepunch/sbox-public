@@ -1,6 +1,5 @@
 using Sandbox.Hashing;
 using System.IO;
-using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -10,6 +9,9 @@ namespace Sandbox;
 public partial class PolygonMesh
 {
 	MeshBlob _mountedBlob;
+
+	// More than any mesh's, only so that a few KB from a client can't unpack to gigabytes
+	const int MaxTopologySize = 256 * 1024 * 1024;
 
 	public static object JsonRead( ref Utf8JsonReader reader, Type typeToConvert )
 	{
@@ -132,13 +134,9 @@ public partial class PolygonMesh
 
 					try
 					{
-						using var ms = new MemoryStream( Convert.FromBase64String( reader.GetString() ) );
-						using var zs = new GZipStream( ms, CompressionMode.Decompress );
-						using var outStream = new MemoryStream();
-						zs.CopyTo( outStream );
-						outStream.Position = 0;
-
-						using var br = new BinaryReader( outStream );
+						using var compressed = ByteStream.CreateReader( Convert.FromBase64String( reader.GetString() ) );
+						using var data = compressed.Decompress( MaxTopologySize );
+						using var br = new BinaryReader( new MemoryStream( data.ToArray() ) );
 						topology.Deserialize( br );
 					}
 					catch
