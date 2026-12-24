@@ -21,6 +21,7 @@ public class NetworkDormancyTest
 	private Scene _scene;
 	private IDisposable _scope;
 	private ClientAndHost _peers;
+	private MapInstance _map;
 
 	[TestInitialize]
 	public void TestInitialize()
@@ -44,6 +45,7 @@ public class NetworkDormancyTest
 	[TestCleanup]
 	public void TestCleanup()
 	{
+		_map?.UnloadMap();
 		_peers.Dispose();
 		_scope.Dispose();
 
@@ -208,6 +210,326 @@ public class NetworkDormancyTest
 		Settle();
 
 		Assert.AreEqual( fromHost, go._net.IsDirty, "Only polled entries the host controls should keep it polling" );
+	}
+
+	/// <summary>
+	/// A custom culler saying hidden takes effect on the next tick, not after the cull delay (issue #10982).
+	/// </summary>
+	[TestMethod]
+	public void CustomVisibilityHidesWithoutCullDelay()
+	{
+		var go = new GameObject();
+		var visibility = go.Components.Create<VisibilityController>();
+		visibility.Visible = true;
+		go.NetworkSpawn();
+		go.Network.AlwaysTransmit = false;
+		Settle();
+
+		IDeltaSnapshot net = go._net;
+		Assert.IsTrue( net.ShouldTransmit( _peers.Client ), "Precondition: visible to the client" );
+
+		visibility.Visible = false;
+		UpdateScene();
+
+		Assert.IsFalse( net.ShouldTransmit( _peers.Client ), "A custom culler hiding the object must cull it without waiting for the cull delay" );
+	}
+
+	/// <summary>
+	/// Always transmitting for a while shows a hidden object, and it's hidden again as soon as that ends.
+	/// </summary>
+	[TestMethod]
+	public void HiddenObjectIsHiddenAgainAfterAlwaysTransmit()
+	{
+		var go = new GameObject();
+		var visibility = go.Components.Create<VisibilityController>();
+		visibility.Visible = true;
+		go.NetworkSpawn();
+		go.Network.AlwaysTransmit = false;
+		Settle();
+
+		IDeltaSnapshot net = go._net;
+		visibility.Visible = false;
+		UpdateScene();
+		Assert.IsFalse( net.ShouldTransmit( _peers.Client ), "Precondition: hidden from the client" );
+
+		go.Network.AlwaysTransmit = true;
+		UpdateScene();
+		Assert.IsTrue( net.ShouldTransmit( _peers.Client ), "Precondition: always transmitting shows it" );
+
+		go.Network.AlwaysTransmit = false;
+		_peers.Client.Messages.Clear();
+		UpdateScene();
+
+		Assert.IsFalse( net.ShouldTransmit( _peers.Client ), "Still hidden by its culler, it must be culled again" );
+
+		var cullStates = new List<bool>();
+		_peers.Client.ProcessMessages( InternalMessageType.SetCullState, reader =>
+		{
+			Assert.AreEqual( go.Id, reader.Read<Guid>() );
+			cullStates.Add( reader.Read<bool>() );
+		} );
+		CollectionAssert.AreEqual( new[] { true }, cullStates, "The client must be told to hide it again" );
+	}
+
+	/// <summary>
+	/// Only a custom culler skips the cull delay, an object culled by its bounds still waits it out.
+	/// </summary>
+	[TestMethod]
+	public void BoundsCullingWaitsForCullDelay()
+	{
+		LoadMapWithTwoRooms();
+		var go = SpawnBoundsCulledObject();
+
+		AssertBoundsCullingWaits( go );
+	}
+
+	/// <summary>
+	/// Always transmitting for a while starts bounds culling over: it waits the whole delay again, then still culls.
+	/// </summary>
+	[TestMethod]
+	public void BoundsCullingWaitsForCullDelayAfterAlwaysTransmit()
+	{
+		LoadMapWithTwoRooms();
+		var go = SpawnBoundsCulledObject();
+		IDeltaSnapshot net = go._net;
+
+		_peers.Client.VisibilityOrigins = [OtherRoom];
+		SetTime( Time.Now + 2.1f );
+		UpdateScene();
+		Assert.IsFalse( net.ShouldTransmit( _peers.Client ), "Precondition: culled by its bounds" );
+
+		go.Network.AlwaysTransmit = true;
+		UpdateScene();
+		Assert.IsTrue( net.ShouldTransmit( _peers.Client ), "Precondition: always transmitting shows it" );
+
+		SetTime( Time.Now + 10f );
+		go.Network.AlwaysTransmit = false;
+
+		AssertBoundsCullingWaits( go );
+	}
+
+	/// <summary>
+	/// Hide the object by its bounds, let it back into view within the delay, then hide it until it's culled.
+	/// </summary>
+	private void AssertBoundsCullingWaits( GameObject go )
+	{
+		var client = _peers.Client;
+		IDeltaSnapshot net = go._net;
+		client.Messages.Clear();
+
+		client.VisibilityOrigins = [OtherRoom];
+		UpdateScene();
+		Assert.IsTrue( net.ShouldTransmit( client ), "Bounds culling must not apply at once" );
+
+		SetTime( Time.Now + 1.5f );
+		UpdateScene();
+		Assert.IsTrue( net.ShouldTransmit( client ), "Bounds culling must wait for the cull delay" );
+
+		client.VisibilityOrigins = [ObjectRoom];
+		UpdateScene();
+		client.VisibilityOrigins = [OtherRoom];
+
+		SetTime( Time.Now + 1.5f );
+		UpdateScene();
+		Assert.IsTrue( net.ShouldTransmit( client ), "Coming back into view must restart the cull delay" );
+
+		SetTime( Time.Now + 0.6f );
+		UpdateScene();
+		Assert.IsFalse( net.ShouldTransmit( client ), "Out of view for the whole cull delay, it must be culled" );
+
+		client.VisibilityOrigins = [ObjectRoom];
+		UpdateScene();
+		Assert.IsTrue( net.ShouldTransmit( client ), "Back in view, it must be shown again" );
+
+		// The map can have networked objects of its own
+		var cullStates = new List<bool>();
+		client.ProcessMessages( InternalMessageType.SetCullState, reader =>
+		{
+			var id = reader.Read<Guid>();
+			var culled = reader.Read<bool>();
+			if ( id == go.Id ) cullStates.Add( culled );
+		} );
+		CollectionAssert.AreEqual( new[] { true, false }, cullStates, "The client must only be told once it's culled, and once it's back" );
+	}
+
+	private GameObject SpawnBoundsCulledObject()
+	{
+		_peers.Client.VisibilityOrigins = [ObjectRoom];
+
+		var go = new GameObject();
+		go.WorldPosition = ObjectRoom;
+		go.NetworkSpawn();
+		go.Network.AlwaysTransmit = false;
+		Settle();
+
+		Assert.IsNull( go.NetworkVisibility, "Precondition: only its bounds decide whether it's visible" );
+		Assert.IsTrue( ((IDeltaSnapshot)go._net).ShouldTransmit( _peers.Client ), "Precondition: visible to the client" );
+		return go;
+	}
+
+	/// <summary>
+	/// Bounds are only culled by a map's compiled visibility. This map has none of its own, so it reads ours, in which
+	/// <see cref="ObjectRoom"/> and <see cref="OtherRoom"/> can't see each other.
+	/// </summary>
+	private void LoadMapWithTwoRooms()
+	{
+		const string map = "maps/prefabs/advertising_board";
+
+		_map = new GameObject( "Map" ).Components.Create<MapInstance>();
+		_map.MapName = map + ".vpk";
+
+		using ( CallbackBatch.Batch() )
+		{
+			_map.OnLoadInternal();
+		}
+
+		// Only wait for the map, the scene's own loading would tell the network system it finished
+		for ( var i = 0; i < 1000 && !_map.IsLoaded; i++ )
+			Sandbox.Tasks.SyncContext.RunBlocking( Task.Delay( 10 ) );
+
+		Assert.IsTrue( _map.IsLoaded, "Precondition: the map loads" );
+
+		// The map keeps what it read, so the file is only needed for the first look
+		var files = FileSystem.CreateMemoryFileSystem();
+		files.WriteAllBytes( map + "/world_visibility.vvis_c", TwoRoomVisibility() );
+		FileSystem.Mounted.Mount( files );
+
+		try
+		{
+			var visibility = _map.GetNetworkMap().Visibility;
+			Assert.IsNotNull( visibility, "Precondition: the map has visibility" );
+			Assert.IsFalse( visibility.IsEmpty, "Precondition: the map's visibility has rooms" );
+		}
+		finally
+		{
+			FileSystem.Mounted.UnMount( files );
+			files.Dispose();
+		}
+	}
+
+	private static readonly Vector3 ObjectRoom = new( -512f, 0f, 0f );
+	private static readonly Vector3 OtherRoom = new( 512f, 0f, 0f );
+
+	/// <summary>
+	/// A compiled visibility 2048 units wide around the origin, split into two rooms at x = 0 that only see themselves.
+	/// </summary>
+	private static byte[] TwoRoomVisibility()
+	{
+		byte[] payload =
+		[
+			// One leaf holding two regions, without a list of enclosed clusters
+			.. BitConverter.GetBytes( 1ul | (2ul << 32) | (0xFFFFFFul << 40) ),
+
+			// The regions: clusters 2 and 3 (0 and 1 are reserved), with a mask each
+			.. BitConverter.GetBytes( 2ul ),
+			.. BitConverter.GetBytes( 3ul | (1ul << 40) ),
+
+			// The masks: the lower and upper half of the leaf's 4x4x4 voxels in x
+			.. BitConverter.GetBytes( 0x3333333333333333ul ),
+			.. BitConverter.GetBytes( 0xCCCCCCCCCCCCCCCCul ),
+
+			// What each cluster sees
+			.. BitConverter.GetBytes( 0b1111u ),
+			.. BitConverter.GetBytes( 0b0000u ),
+			.. BitConverter.GetBytes( 0b0100u ),
+			.. BitConverter.GetBytes( 0b1000u )
+		];
+
+		// Binary KeyValues3 version 0: the strings, then each value after its type
+		var names = new List<string>();
+
+		byte[] Member( string name, byte[] value )
+		{
+			names.Add( name );
+			return [.. BitConverter.GetBytes( names.Count - 1 ), .. value];
+		}
+
+		byte[] Int( int value ) => [11, .. BitConverter.GetBytes( value )];
+		byte[] Ints( params int[] values ) => [8, .. BitConverter.GetBytes( values.Length ), .. values.SelectMany( x => Int( x ) )];
+		byte[] Members( params byte[][] members ) => [9, .. BitConverter.GetBytes( members.Length ), .. members.SelectMany( x => x )];
+		byte[] Block( string name, int offset, int count )
+			=> Member( name, Members( Member( "m_nOffset", Int( offset ) ), Member( "m_nElementCount", Int( count ) ) ) );
+
+		var root = Members(
+			Member( "m_nBaseClusterCount", Int( 4 ) ),
+			Member( "m_nPVSBytesPerCluster", Int( 4 ) ),
+			Member( "m_vMinBounds", Ints( -1024, -1024, -1024 ) ),
+			Member( "m_vMaxBounds", Ints( 1024, 1024, 1024 ) ),
+			Member( "m_flGridSize", Int( 512 ) ),
+			Block( "m_NodeBlock", 0, 1 ),
+			Block( "m_RegionBlock", 8, 2 ),
+			Block( "m_EnclosedClusterListBlock", 0, 0 ),
+			Block( "m_EnclosedClustersBlock", 0, 0 ),
+			Block( "m_MasksBlock", 24, 2 ),
+			Block( "m_nVisBlocks", 40, 16 ) );
+
+		byte[] data =
+		[
+			.. "VKV\x03"u8,
+			.. new Guid( "1b860500-f7d8-40c1-ad82-75a48267e714" ).ToByteArray(),
+			.. new byte[16],
+			.. BitConverter.GetBytes( names.Count ),
+			.. names.SelectMany( x => System.Text.Encoding.ASCII.GetBytes( x + "\0" ) ),
+			.. root,
+			.. BitConverter.GetBytes( uint.MaxValue )
+		];
+
+		// The resource: its header, a table of two blocks with offsets from where they're written, then the blocks
+		const int start = 40;
+		return
+		[
+			.. BitConverter.GetBytes( start + data.Length + payload.Length ),
+			.. BitConverter.GetBytes( (ushort)12 ),
+			.. BitConverter.GetBytes( (ushort)7 ),
+			.. BitConverter.GetBytes( 8 ),
+			.. BitConverter.GetBytes( 2 ),
+			.. "DATA"u8,
+			.. BitConverter.GetBytes( start - 20 ),
+			.. BitConverter.GetBytes( data.Length ),
+			.. "VXVS"u8,
+			.. BitConverter.GetBytes( start + data.Length - 32 ),
+			.. BitConverter.GetBytes( payload.Length ),
+			.. data,
+			.. payload
+		];
+	}
+
+	/// <summary>
+	/// The client's side of issue #10982: the network tick that tells it a remote player died also hides that player.
+	/// </summary>
+	[TestMethod]
+	public void ClientHidesDeadPlayerInTheTickItsDeathArrives()
+	{
+		var state = new GameObject( "Player state" ).Components.Create<DeathStateComponent>();
+		state.GameObject.NetworkSpawn();
+
+		var player = new GameObject( "Player" );
+		player.Components.Create<HiddenWhenDeadComponent>().State = state;
+		player.NetworkSpawn( new NetworkSpawnOptions { AlwaysTransmit = false } );
+
+		var clientScene = new Scene();
+		TickClient( clientScene );
+
+		var clientState = clientScene.Directory.FindByGuid( state.GameObject.Id )?.Components.Get<DeathStateComponent>();
+		var clientPlayer = clientScene.Directory.FindByGuid( player.Id );
+		Assert.IsNotNull( clientState, "Precondition: the client has the player's state" );
+		Assert.IsNotNull( clientPlayer, "Precondition: the client has the player" );
+		Assert.IsFalse( clientState.Dead );
+		Assert.IsTrue( clientPlayer.Active, "Precondition: the client sees the living player" );
+
+		SetTime( Time.Now + 0.1f );
+		state.Dead = true;
+		TickClient( clientScene );
+
+		Assert.IsTrue( clientState.Dead, "Precondition: the client knows about the death" );
+		Assert.IsFalse( clientPlayer.Active, "The client must not keep seeing a player it knows is dead" );
+
+		SetTime( Time.Now + 0.1f );
+		state.Dead = false;
+		TickClient( clientScene );
+
+		Assert.IsFalse( clientState.Dead );
+		Assert.IsTrue( clientPlayer.Active, "The respawned player must be visible again" );
 	}
 
 	[TestMethod]
@@ -496,9 +818,12 @@ public class NetworkDormancyTest
 	}
 
 	[TestMethod]
-	[DataRow( false )]
-	[DataRow( true )]
-	public void VisibilityCallbackCanSpawnOrDestroyNetworkObjects( bool spawn )
+	public void VisibilityCallbackCanDestroyNetworkObjects() => ChangeNetworkObjectsInVisibilityCallback( spawn: false );
+
+	[TestMethod]
+	public void VisibilityCallbackCanSpawnNetworkObjects() => ChangeNetworkObjectsInVisibilityCallback( spawn: true );
+
+	private void ChangeNetworkObjectsInVisibilityCallback( bool spawn )
 	{
 		GameObject[] objects = [new GameObject(), new GameObject()];
 		var armed = false;
@@ -529,6 +854,10 @@ public class NetworkDormancyTest
 		}
 
 		Settle();
+
+		// Hidden objects stay pending until they've been culled long enough to go dormant
+		SetTime( Time.Now + 3f );
+		UpdateScene();
 		Assert.IsTrue( objects.All( x => !x._net.IsDirty ), "Precondition: both objects are only visibility probed" );
 
 		armed = true;
@@ -536,6 +865,90 @@ public class NetworkDormancyTest
 
 		Assert.IsTrue( changed );
 		Assert.AreEqual( spawn ? 3 : 1, _scene.networkedObjects.Count );
+	}
+
+	/// <summary>
+	/// A visible object can destroy itself in its own callback while saying it's hidden, there's nothing left to cull.
+	/// </summary>
+	[TestMethod]
+	public void VisibilityCallbackCanDestroyItsOwnObject()
+		=> StopNetworkingInOwnVisibilityCallback<ObjectDestroyMsg>( go => go.DestroyImmediate() );
+
+	/// <summary>
+	/// Same as <see cref="VisibilityCallbackCanDestroyItsOwnObject"/>, for a callback that stops networking the object.
+	/// </summary>
+	[TestMethod]
+	public void VisibilityCallbackCanDetachItsOwnObject()
+		=> StopNetworkingInOwnVisibilityCallback<ObjectDetachMsg>( go => go.NetworkMode = NetworkMode.Snapshot );
+
+	private void StopNetworkingInOwnVisibilityCallback<TMessage>( Action<GameObject> stop )
+	{
+		// With a second client, the first one's check mustn't be followed by another
+		var other = new TestConnection( Guid.NewGuid() );
+		SceneNetworkSystem.Instance.NetworkSystem.OnConnected( other );
+		other.State = Connection.ChannelState.Connected;
+		TestConnection[] clients = [_peers.Client, other];
+
+		var settled = new GameObject();
+		var pending = new GameObject();
+		var containers = pending.Components.Create<DormancyTestComponent>();
+		containers.SyncList = new NetList<int>();
+		containers.SyncDictionary = new NetDictionary<int, int>();
+
+		var armed = false;
+		var checks = 0;
+		GameObject[] objects = [settled, pending];
+		foreach ( var go in objects )
+		{
+			var visibility = go.Components.Create<VisibilityController>();
+			visibility.Visible = true;
+			visibility.OnCheck = () =>
+			{
+				if ( !armed ) return;
+
+				checks++;
+				visibility.Visible = false;
+				stop( go );
+			};
+
+			go.NetworkSpawn();
+			go.Network.AlwaysTransmit = false;
+		}
+
+		Settle( other );
+
+		// One is only visibility probed, the other is checked while sending its changes
+		pending.WorldPosition = Vector3.Up * 128f;
+		containers.SyncList.Add( 1 );
+		Assert.IsFalse( settled._net.IsDirty, "Precondition: the settled object is only visibility probed" );
+		Assert.IsTrue( pending._net.IsDirty, "Precondition: the changed object is waiting to be sent" );
+		Assert.IsTrue( objects.All( x => clients.All( ((IDeltaSnapshot)x._net).ShouldTransmit ) ), "Precondition: both objects are visible to both clients" );
+
+		foreach ( var client in clients )
+			client.Messages.Clear();
+
+		armed = true;
+		NullReferenceException thrown = null;
+		try
+		{
+			UpdateScene();
+		}
+		catch ( NullReferenceException e )
+		{
+			thrown = e;
+		}
+
+		Assert.IsNull( thrown, "An object that's gone must be skipped, not used" );
+		Assert.AreEqual( 2, checks, "Each object must only be checked until it's gone" );
+		Assert.IsTrue( objects.All( x => x._net is null ), "Neither object is networked anymore" );
+		Assert.AreEqual( 0, _scene.networkedObjects.Count );
+		Assert.AreEqual( 0, _scene._dirtyNetworkObjects.Count, "Neither object may stay scheduled" );
+
+		foreach ( var client in clients )
+		{
+			Assert.AreEqual( 2, client.Messages.Count( x => x.Payload is TMessage ), "Every client must be told about both objects" );
+			Assert.IsFalse( client.Messages.Any( x => x.Type == InternalMessageType.SetCullState ), "An object that's gone must not be culled" );
+		}
 	}
 
 	[TestMethod]
@@ -698,6 +1111,23 @@ public class NetworkDormancyTest
 		}
 	}
 
+	/// <summary>
+	/// Run one host network tick and have the client handle everything it was sent, in its own scene.
+	/// </summary>
+	private void TickClient( Scene clientScene )
+	{
+		UpdateScene();
+
+		using ( clientScene.Push() )
+		{
+			_peers.BecomeClient();
+			_peers.ProcessMessages();
+		}
+
+		_peers.BecomeHost();
+		Acknowledge( _peers.Client );
+	}
+
 	private static int ClusterCount( TestConnection connection )
 		=> connection.Messages.Count( x => x.Type == InternalMessageType.DeltaSnapshotCluster );
 
@@ -745,6 +1175,22 @@ public class NetworkDormancyTest
 			OnCheck?.Invoke();
 			return Visible;
 		}
+	}
+
+	private class DeathStateComponent : Component
+	{
+		// Polled, sync setters aren't wrapped in this assembly
+#pragma warning disable CS0618
+		[Sync( SyncFlags.Query )]
+#pragma warning restore CS0618
+		public bool Dead { get; set; }
+	}
+
+	private class HiddenWhenDeadComponent : Component, Component.INetworkVisible
+	{
+		public DeathStateComponent State;
+
+		public bool IsVisibleToConnection( Connection connection, in BBox worldBounds ) => !State.Dead;
 	}
 
 	private class PolledTestComponent : Component

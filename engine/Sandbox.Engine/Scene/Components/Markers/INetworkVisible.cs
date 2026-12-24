@@ -9,7 +9,8 @@ public abstract partial class Component
 	public interface INetworkVisible
 	{
 		/// <summary>
-		/// Whether this networked object is visible for the specified <see cref="Connection"/>.
+		/// Whether this networked object is visible for the specified <see cref="Connection"/>. Checked every
+		/// network update, and a change applies right away.
 		/// </summary>
 		bool IsVisibleToConnection( Connection connection, in BBox worldBounds );
 	}
