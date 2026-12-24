@@ -89,7 +89,7 @@ internal sealed class SimConnection : Connection
 	public SimConnection Remote { get; set; }
 
 	readonly SimTransport _transport;
-	readonly Queue<(byte[] Data, int Length)> _inbox = new();
+	readonly Queue<(byte[] Data, int Length, double Arrived)> _inbox = new();
 
 	public override string Address => $"sim:{RemotePeer.Name}";
 
@@ -101,7 +101,7 @@ internal sealed class SimConnection : Connection
 		Id = id;
 	}
 
-	internal void Deliver( byte[] data, int length ) => _inbox.Enqueue( (data, length) );
+	internal void Deliver( byte[] data, int length, double arrived ) => _inbox.Enqueue( (data, length, arrived) );
 
 	internal override void InternalSend( NetPacket packet, NetFlags flags ) => _transport.Send( this, packet, flags );
 
@@ -109,7 +109,7 @@ internal sealed class SimConnection : Connection
 	{
 		while ( _inbox.TryDequeue( out var packet ) )
 		{
-			OnRawPacketReceived( packet.Data.AsSpan( 0, packet.Length ), handler );
+			OnRawPacketReceived( packet.Data.AsSpan( 0, packet.Length ), handler, packet.Arrived );
 			SimTransport.Pool.Return( packet.Data );
 		}
 	}
@@ -295,7 +295,7 @@ internal sealed class SimTransport
 			// Pooled, the copy is the transport's and shouldn't count as the receiver's allocation
 			var copy = Pool.Rent( packet.Length );
 			packet.Span.CopyTo( copy );
-			_inFlight[due].Target.Deliver( copy, packet.Length );
+			_inFlight[due].Target.Deliver( copy, packet.Length, _inFlight[due].DeliverAt );
 			packet.Release();
 			due++;
 		}

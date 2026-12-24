@@ -517,7 +517,7 @@ internal partial class NetworkSystem
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( e, $"Error processing network message from {msg.Source}" );
+			msg.Source.WarnFailed( e );
 		}
 	}
 

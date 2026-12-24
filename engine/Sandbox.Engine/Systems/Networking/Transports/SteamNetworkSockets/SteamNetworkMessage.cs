@@ -3,7 +3,7 @@ using System.Threading.Channels;
 
 namespace Sandbox.Network;
 
-internal readonly record struct IncomingSteamMessage( HSteamNetConnection Connection, ulong SteamId, NetPacket Packet )
+internal readonly record struct IncomingSteamMessage( HSteamNetConnection Connection, ulong SteamId, NetPacket Packet, double Arrived )
 {
 	/// <summary>
 	/// Reads this tick's batches from a Steam channel, connection or poll group.
@@ -32,6 +32,8 @@ internal readonly record struct IncomingSteamMessage( HSteamNetConnection Connec
 	/// </summary>
 	internal static unsafe void EnqueueBatch( ChannelWriter<IncomingSteamMessage> writer, nint* messages, int count )
 	{
+		var now = RealTime.NowDouble;
+
 		try
 		{
 			for ( int i = 0; i < count; i++ )
@@ -40,7 +42,7 @@ internal readonly record struct IncomingSteamMessage( HSteamNetConnection Connec
 				var packet = NetPacket.Rent( size );
 				new ReadOnlySpan<byte>( (void*)data, size ).CopyTo( packet.Buffer );
 
-				if ( !writer.TryWrite( new( connection, steamId, packet ) ) )
+				if ( !writer.TryWrite( new( connection, steamId, packet, now ) ) )
 					packet.Release();
 			}
 		}
@@ -57,7 +59,7 @@ internal readonly record struct IncomingSteamMessage( HSteamNetConnection Connec
 	{
 		try
 		{
-			connection?.OnRawPacketReceived( Packet.Span, handler );
+			connection?.OnRawPacketReceived( Packet.Span, handler, Arrived );
 		}
 		finally
 		{
