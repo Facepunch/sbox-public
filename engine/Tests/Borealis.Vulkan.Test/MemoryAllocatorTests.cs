@@ -1300,23 +1300,26 @@ public class MemoryAllocatorTests : GpuTest
 	[TestMethod]
 	public void AFailedMapGivesTheMemoryBack()
 	{
-		var allocator = Device.Allocator;
-		var held = allocator.DriverAllocations - allocator.DriverFrees;
-		allocator.FailMapsForTests = Borealis.Vulkan.Bindings.VkResult.ErrorMemoryMapFailed;
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { MakeBlocksAhead = false };
+		var requirements = new VkMemoryRequirements { size = 64 << 20, alignment = 256, memoryTypeBits = ~0u };
+		allocator.FailMapsForTests = VkResult.ErrorMemoryMapFailed;
 		try
 		{
-			var thrown = Assert.ThrowsException<GpuException>( () => Device.CreateBuffer( new BufferInfo { Size = 64 << 20, Memory = MemoryLocation.Upload, Name = "Never mapped" } ) );
+			var thrown = Assert.ThrowsException<GpuException>( () => allocator.Allocate( requirements, MemoryLocation.Upload, image: false ) );
 			StringAssert.Contains( thrown.Message, "vkMapMemory" );
 		}
 		finally
 		{
-			allocator.FailMapsForTests = Borealis.Vulkan.Bindings.VkResult.Success;
+			allocator.FailMapsForTests = VkResult.Success;
 		}
 
-		Assert.AreEqual( held, allocator.DriverAllocations - allocator.DriverFrees, "the block's memory went back" );
-		var buffer = Device.CreateBuffer( new BufferInfo { Size = 64 << 20, Memory = MemoryLocation.Upload, Name = "Mapped" } );
-		Assert.IsFalse( Device.Map( buffer ).IsEmpty );
-		Device.Destroy( buffer );
+		Assert.AreEqual( 1, allocator.DriverAllocations, "the driver allocated the block" );
+		Assert.AreEqual( 1, allocator.DriverFrees, "and got its memory back" );
+		Assert.AreEqual( 0, allocator.LiveDriverAllocations, "nothing left live in the driver" );
+
+		var allocation = allocator.Allocate( requirements, MemoryLocation.Upload, image: false );
+		Assert.AreNotEqual( (nint)0, allocation.Block.Mapped );
+		allocator.Free( allocation );
 	}
 
 	/// <summary>
