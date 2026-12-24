@@ -51,7 +51,7 @@ public sealed unsafe partial class Device : IDisposable
 	/// when pipeline libraries are enabled so push constants read right, and omitted on NVIDIA where R615+ drivers
 	/// mis-rank per-draw sets against task-visible bindless/view sets under that flag.
 	/// </summary>
-	readonly bool independentSets;
+	internal bool IndependentSets { get; }
 
 	/// <summary>
 	/// Use distinct compute push-constant layouts with and without pipeline libraries. AMD's shader cache keys on the layout
@@ -297,7 +297,7 @@ public sealed unsafe partial class Device : IDisposable
 
 			Vk = CreateLogicalDevice( options, surfaceCapabilities2, out var features, out var computeFamily );
 			StageAll = Bindings.Vk.StageVertex | Bindings.Vk.StageFragment | Bindings.Vk.StageCompute | (features.meshShaders ? Bindings.Vk.StageTask | Bindings.Vk.StageMesh : 0);
-			independentSets = pipelineLibraries && Adapter.VendorId != 0x10DE;
+			IndependentSets = pipelineLibraries && Adapter.VendorId != 0x10DE;
 			ComputePushStages = pipelineLibraries ? StageAll : Bindings.Vk.StageCompute;
 			graphicsQueue = new DeviceQueue( this, Vk, queueFamilies[0], QueueType.Graphics );
 			computeQueue = computeFamily ? new DeviceQueue( this, Vk, queueFamilies[1], QueueType.Compute ) : graphicsQueue;
