@@ -98,7 +98,9 @@ public class WantsMouseCacheTest
 		Frame( root );
 		Assert.IsTrue( Frame( root ) );
 
+		Assert.IsTrue( added.WantsMouseInput() );
 		added.Delete( true );
+		Assert.IsFalse( added.WantsMouseInput(), "A retained reference to a deleted panel cannot claim the mouse" );
 		Frame( root );
 		Assert.IsFalse( Frame( root ) );
 	}
