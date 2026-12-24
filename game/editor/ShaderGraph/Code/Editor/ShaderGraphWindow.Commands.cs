@@ -768,7 +768,20 @@ public sealed partial class ShaderGraphWindow
 
 	public override void OnButtonTyped( ButtonEvent e )
 	{
-		if ( e.HasCtrl )
+		if ( ShaderGraphShortcuts.IsTextInputActive( this, e ) )
+		{
+			if ( ShaderGraphShortcuts.AllowDuringTextInput( e ) )
+			{
+				Save( e.HasShift );
+				e.StopPropagation = true;
+				return;
+			}
+
+			base.OnButtonTyped( e );
+			return;
+		}
+
+		if ( e.HasCtrl && !e.HasAlt )
 		{
 			switch ( e.Button )
 			{

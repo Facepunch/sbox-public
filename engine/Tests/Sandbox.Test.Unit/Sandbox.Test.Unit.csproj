@@ -24,6 +24,7 @@
 		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocNodeChanges.cs" Link="ModelDoc\Managed\ModelDocNodeChanges.cs" />
 		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocKv3Read.cs" Link="ModelDoc\Managed\ModelDocKv3Read.cs" />
 		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocListTypes.cs" Link="ModelDoc\Managed\ModelDocListTypes.cs" />
+		<Compile Include="..\..\..\game\editor\ShaderGraph\Code\Editor\ShaderGraphShortcuts.cs" Link="Editor\ShaderGraphShortcuts.cs" />
 	</ItemGroup>
 
 	<ItemGroup>
