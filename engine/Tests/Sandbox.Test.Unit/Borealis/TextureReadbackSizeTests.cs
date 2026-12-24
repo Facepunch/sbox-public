@@ -7,6 +7,24 @@ namespace BorealisTests;
 [TestClass]
 public class TextureReadbackSizeTests
 {
+	[TestMethod]
+	public void ReadbackSizeChecksStrideSliceAndVolume()
+	{
+		Assert.AreEqual( (24, 240), Sandbox.Texture.GetReadbackSize( 3, 5, 2, 8 ) );
+		Assert.AreEqual( (1, int.MaxValue), Sandbox.Texture.GetReadbackSize( 1, int.MaxValue, 1, 1 ) );
+		Assert.ThrowsException<System.ArgumentException>( () => Sandbox.Texture.GetReadbackSize( int.MaxValue, 1, 1, 8 ) );
+		Assert.ThrowsException<System.ArgumentException>( () => Sandbox.Texture.GetReadbackSize( 32769, 16384, 1, 8 ) );
+		Assert.ThrowsException<System.ArgumentException>( () => Sandbox.Texture.GetReadbackSize( 16384, 8192, 2, 8 ) );
+	}
+
+	[TestMethod]
+	public void CompressedReadbackCountsPartialBlocksBeforeCheckingVolume()
+	{
+		Assert.AreEqual( (8, 8), Sandbox.Texture.GetReadbackSize( 1, 1, 1, 8, compressed: true ) );
+		Assert.AreEqual( (32, 192), Sandbox.Texture.GetReadbackSize( 5, 6, 3, 16, compressed: true ) );
+		Assert.ThrowsException<System.ArgumentException>( () => Sandbox.Texture.GetReadbackSize( 32768, 32768, 2, 16, compressed: true ) );
+	}
+
 	/// <summary>
 	/// A readback is what the copy writes: rows of blocks when compressed, a part block rounding up, every slice of a volume.
 	/// It was sized texels times block bytes, sixteen times what a 4x4 BC2 block copies.

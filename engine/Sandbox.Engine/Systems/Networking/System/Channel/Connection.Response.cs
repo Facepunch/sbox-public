@@ -1,5 +1,7 @@
 ﻿
 using Sandbox.Network;
+using System.Diagnostics;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -10,25 +12,45 @@ public abstract partial class Connection
 	/// <summary>
 	/// Send a message to this connection, wait for a response
 	/// </summary>
-	public Task<object> SendRequest<T>( T t )
-	{
-		var requestGuid = Guid.NewGuid();
+	public Task<object> SendRequest<T>( T t ) => SendRequest( t, default );
 
+	internal async Task<object> SendRequest<T>( T t, CancellationToken token )
+	{
+		token.ThrowIfCancellationRequested();
 		Assert.NotNull( System );
 
-		var msg = ByteStream.Create( 256 );
-		msg.Write( InternalMessageType.Request );
-		msg.Write( requestGuid );
-		msg.Write( InternalMessageType.Packed );
+		var requestId = Guid.NewGuid();
+		var response = new TaskCompletionSource<object>();
+		_responseWaiters[requestId] = response.SetResult;
+		try
+		{
+			var msg = ByteStream.Create( 256 );
+			try
+			{
+				msg.Write( InternalMessageType.Request );
+				msg.Write( requestId );
+				msg.Write( InternalMessageType.Packed );
+				System.Serialize( t, ref msg );
+				SendStream( msg );
+			}
+			finally
+			{
+				msg.Dispose();
+			}
 
-		System.Serialize( t, ref msg );
-		SendStream( msg );
+			return await response.Task.WaitAsync( token );
+		}
+		finally
+		{
+			_responseWaiters.Remove( requestId );
+		}
+	}
 
-		msg.Dispose();
-
-		var tcs = new TaskCompletionSource<object>();
-		_responseWaiters[requestGuid] = ( o ) => tcs.SetResult( o );
-		return tcs.Task;
+	static void WriteResponseHeader( ref ByteStream stream, Guid requestId )
+	{
+		stream.Write( InternalMessageType.Response );
+		stream.Write( requestId );
+		stream.Write( InternalMessageType.Packed );
 	}
 
 	/// <summary>
@@ -39,14 +61,69 @@ public abstract partial class Connection
 		Assert.NotNull( System );
 
 		var msg = ByteStream.Create( 256 );
-		msg.Write( InternalMessageType.Response );
-		msg.Write( requestId );
-		msg.Write( InternalMessageType.Packed );
+		WriteResponseHeader( ref msg, requestId );
 
 		System.Serialize( t, ref msg );
 		SendStream( msg );
 
 		msg.Dispose();
+	}
+
+	internal int PendingFileRequests;
+
+	/// <summary>
+	/// Whether file replies to this connection count against net_server_download_rate.
+	/// </summary>
+	internal virtual bool PacesFileUploads => true;
+
+	// Wait before reading the file, outside the reliable send queue.
+	internal async Task<bool> WaitForFileUpload( int bytes )
+	{
+		var handshake = HandshakeId;
+		while ( !sendsClosed && HandshakeId == handshake )
+		{
+			if ( !PacesFileUploads ) return true;
+			var now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
+			var delay = System.FileUploadDelay( now, bytes );
+			if ( delay <= 0 ) return true;
+			var milliseconds = (int)Math.Clamp( Math.Ceiling( delay * 1000 ), 1, 1000 );
+			try { await Task.Delay( milliseconds, (sendCancellation ??= new()).Token ); }
+			catch ( OperationCanceledException ) { return false; }
+		}
+		return false;
+	}
+
+	internal async Task SendFileResponse( Guid requestId, byte[] data )
+	{
+		if ( sendsClosed ) return;
+		var handshake = HandshakeId;
+		NetPacket packet = null;
+		byte[][] chunks = null;
+		try
+		{
+			await Task.Run( () =>
+			{
+				var serializer = new BytePack();
+				var stream = ByteStream.Create( data.Length + 64 );
+				try
+				{
+					WriteResponseHeader( ref stream, requestId );
+					serializer.SerializeTo( ref stream, data );
+					packet = EncodePacket( stream );
+					if ( packet.Length > MaxChunkSize ) chunks = CreatePackets( packet.Span, NetFlags.Reliable );
+				}
+				finally
+				{
+					serializer.Dispose();
+					stream.Dispose();
+				}
+			} );
+			if ( HandshakeId == handshake ) Send( packet, NetFlags.Reliable, ref chunks );
+		}
+		finally
+		{
+			packet?.Release();
+		}
 	}
 
 	internal bool IsAwaitingResponse( Guid requestId ) => _responseWaiters.ContainsKey( requestId );

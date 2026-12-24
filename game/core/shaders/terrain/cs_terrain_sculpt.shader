@@ -21,7 +21,7 @@ Mode( Default );
 #define MODE_NOISE          4
 
     RWTexture2D<float> Heightmap < Attribute( "Heightmap" ); >;
-    RWTexture2D<float> ControlMap < Attribute( "ControlMap" ); >;
+    RWTexture2D<uint> ControlMap < Attribute( "ControlMap" ); >;
     
     struct BrushData
     {
@@ -116,10 +116,10 @@ Mode( Default );
             
             if ( setHole || clearHole )
             {
-                float rawPixel = ControlMap.Load( texel );
-                CompactTerrainMaterial material = CompactTerrainMaterial::DecodeFromFloat( rawPixel );
+                uint rawPixel = ControlMap.Load( texel );
+                CompactTerrainMaterial material = CompactTerrainMaterial::Decode( rawPixel );
                 material.IsHole = setHole;
-                ControlMap[texel] = material.EncodeToFloat();
+                ControlMap[texel] = material.Encode();
             }
         }
 

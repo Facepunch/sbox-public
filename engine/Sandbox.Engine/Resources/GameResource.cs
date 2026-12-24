@@ -27,7 +27,12 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	/// <summary>
 	/// The last saved compiled hash for this file.
 	/// </summary>
-	private int _jsonHash;
+	private int? _jsonHash;
+
+	/// <summary>
+	/// Retry an incomplete load even if only the binary data changes.
+	/// </summary>
+	private protected void InvalidateLoadHash() => _jsonHash = null;
 
 	/// <summary>
 	/// The last saved uncompiled hash for this file. We use this to detect external changes in the editor, it's never serialized.
@@ -149,7 +154,7 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	{
 		if ( id.IsEmpty ) return default;
 
-		var obj = Game.Resources.Get( type, id ) as GameResource;
+		var obj = Game.Resources.Get( type, ref id ) as GameResource;
 		if ( obj != null ) return obj;
 
 		if ( Mounting.MountUtility.IsMountPath( id.Path ) )
@@ -192,8 +197,10 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 #pragma warning restore CS0618 // Type or member is obsolete
 			ResourceIdLong = ResourcePath.FastHash64();
 
-			// Sol: the actual load happens via LoadGameResource, what's this for?
-			Manifest = AsyncResourceLoader.Load( ResourcePath );
+			// LoadGameResource reads the file. A native manifest here would also load and pin
+			// every dependency of every registered prefab, outfit, etc. Tools await it in WaitForLoadAsync.
+			if ( Application.IsEditor )
+				Manifest = AsyncResourceLoader.Load( ResourcePath );
 		}
 
 		if ( id.Guid is Guid guid && guid != default )
@@ -385,6 +392,16 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		}
 	}
 
+	// Embedded data is part of the payload around it, so it keeps that payload's script mode
+	internal void DeserializeEmbedded( JsonObject jso )
+	{
+		using ( ActionGraph.PushSerializationOptions( SerializationOptions with { DeserializeMode = ActionGraph.SerializationOptions.DeserializeMode } ) )
+		{
+			OnJsonDeserialize( jso );
+			Json.DeserializeToObject( this, jso );
+		}
+	}
+
 	/// <summary>
 	/// Called before deserialization, allowing optional state to be reset when its fields are absent.
 	/// </summary>
@@ -440,7 +457,7 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		return false;
 	}
 
-	internal virtual void SaveToDisk( string filename, string jsonString )
+	internal virtual bool SaveToDisk( string filename, string jsonString )
 	{
 		_unsavedChanges = false;
 
@@ -466,6 +483,7 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		}
 
 		IToolsDll.Current?.RunEvent<ResourceLibrary.IEventListener>( i => i.OnSave( this ) );
+		return true;
 	}
 
 	internal virtual bool CanLoadFromJson()

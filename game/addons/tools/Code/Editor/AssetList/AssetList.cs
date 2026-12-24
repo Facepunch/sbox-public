@@ -67,8 +67,8 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 			{
 				var package = pe.Package;
 
-				a = AssetSystem.IsCloudInstalled( package )
-					? AssetSystem.FindByPath( package.GetMeta<string>( "PrimaryAsset" ) )
+				a = AssetSystem.GetCloudDragPath( package.FullIdent ) is { } path
+					? AssetSystem.FindByPath( path )
 					: null;
 
 				if ( a == null )

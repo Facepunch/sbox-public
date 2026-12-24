@@ -5,8 +5,27 @@ using System.Runtime.CompilerServices;
 
 namespace Borealis.Backend;
 
-public sealed partial class ShaderDrawer
+internal sealed class BackendSurfaceDrawer( BackendDevice device, ShaderDrawer drawer ) : IGeometryDrawer
 {
+	public void ReleasePass()
+	{
+		uploadList = null;
+		Array.Clear( stageConstants );
+	}
+
+	Device gpu => device.Gpu;
+	Borealis.Shaders.ShaderDefaults defaults => device.Defaults;
+	(BufferHandle Buffer, long Offset) InstanceIds => drawer.InstanceIds;
+	(int Constant, float Slope) DepthBias => drawer.DepthBias;
+	ToolsPass ToolsPass => (ToolsPass)drawer.ToolsPass;
+	OverlayStencil OverlayStencil => (OverlayStencil)drawer.OverlayStencil;
+
+	bool IGeometryDrawer.Draw( CommandList list, IGeometryShader material, ShaderAttributes attributes, Format color, Format depth, int samples, in GeometryDraw draw, System.Numerics.Vector4 viewport, string mode )
+		=> material is SurfaceMaterial surface && DrawSurface( list, surface, attributes, color, depth, samples, draw, viewport, mode );
+
+	bool IGeometryDrawer.ReadsInstanceIndex( IGeometryShader material, ShaderAttributes attributes, Format color, string mode )
+		=> material is not SurfaceMaterial surface || SurfaceReadsInstanceIndex( surface, attributes, color, mode );
+
 	/// <summary>
 	/// Draws surface geometry with the material's pass for the mode and render state. Resources come from
 	/// <paramref name="attributes"/> and the material record. Returns false without a device, a ready matching pass or
@@ -30,7 +49,7 @@ public sealed partial class ShaderDrawer
 		if ( BackendDevice.DrawMarkers ) list.Marker( $"{material.Name} {pass.Pass.Name} (engine draw)" );
 		list.SetPipeline( pipeline );
 		BackendDevice.SetStencilReference( list, depth, OverlayStencil );
-		SetViewport( list, viewport );
+		drawer.SetViewport( list, viewport );
 
 		var record = device.Surfaces.Records.Offset( material, out var records );
 		var tangent = attributes.Get( TangentFrameId ) is float[] { Length: > 0 } t && t[0] != 0;
@@ -56,7 +75,7 @@ public sealed partial class ShaderDrawer
 		if ( indexed ) list.SetIndexBuffer( draw.Indices, draw.IndexFormat, draw.IndexOffset );
 		var instances = Math.Max( draw.Instances, 1 );
 		var indirect = draw.Arguments.IsValid;
-		DrawGeometry( list, draw, indexed, indirect, instances );
+		ShaderDrawer.DrawGeometry( list, draw, indexed, indirect, instances );
 		return true;
 	}
 
@@ -131,10 +150,10 @@ public sealed partial class ShaderDrawer
 
 	readonly StageConstants[] stageConstants = new StageConstants[4];
 	int stageConstantsNext;
-	static readonly int VertexAnimationId = Borealis.Source2.Shaders.AttributeIds.Of( "D_CS_VERTEX_ANIMATION" );
-	static readonly int LightmapId = Borealis.Source2.Shaders.AttributeIds.Of( "D_BAKED_LIGHTING_FROM_LIGHTMAP" );
-	static readonly int OpaqueFadeId = Borealis.Source2.Shaders.AttributeIds.Of( "D_OPAQUE_FADE" );
-	static readonly int SkyboxComboId = Borealis.Source2.Shaders.AttributeIds.Of( "D_SKYBOX" );
+	static readonly int VertexAnimationId = Borealis.Shaders.AttributeIds.Of( "D_CS_VERTEX_ANIMATION" );
+	static readonly int LightmapId = Borealis.Shaders.AttributeIds.Of( "D_BAKED_LIGHTING_FROM_LIGHTMAP" );
+	static readonly int OpaqueFadeId = Borealis.Shaders.AttributeIds.Of( "D_OPAQUE_FADE" );
+	static readonly int SkyboxComboId = Borealis.Shaders.AttributeIds.Of( "D_SKYBOX" );
 
 	SpecializationConstant[] SurfaceStageConstants( CompiledStage stage, ShaderAttributes attributes )
 	{
@@ -207,7 +226,7 @@ public sealed partial class ShaderDrawer
 		var kept = surfaceNames.GetValue( stage, static s =>
 		{
 			var ids = new int[s.Bindings.Count];
-			for ( int i = 0; i < ids.Length; i++ ) ids[i] = s.Bindings[i].Name is { } name ? Borealis.Source2.Shaders.AttributeIds.Of( name ) : -1;
+			for ( int i = 0; i < ids.Length; i++ ) ids[i] = s.Bindings[i].Name is { } name ? Borealis.Shaders.AttributeIds.Of( name ) : -1;
 			return new StageBindingNames { Ids = ids, Samplers = new Binding?[ids.Length] };
 		} );
 		var names = kept.Ids;
@@ -245,12 +264,12 @@ public sealed partial class ShaderDrawer
 	}
 
 	readonly ConditionalWeakTable<CompiledStage, StageBindingNames> surfaceNames = new();
-	static readonly int TangentFrameId = Borealis.Source2.Shaders.AttributeIds.Of( "UncompressedTangentFrame" );
+	static readonly int TangentFrameId = Borealis.Shaders.AttributeIds.Of( "UncompressedTangentFrame" );
 
 	Binding SurfaceConstantBuffer( CommandList list, ShaderBinding b, byte[] data )
 	{
 		var size = (Math.Max( data?.Length ?? 0, b.Size ) + 15) & ~15;
-		if ( size == 0 ) return Binding.Uniform( b.Binding, defaults.Uniform, 0, Borealis.Source2.Shaders.ShaderDefaults.UniformSize );
+		if ( size == 0 ) return Binding.Uniform( b.Binding, defaults.Uniform, 0, Borealis.Shaders.ShaderDefaults.UniformSize );
 		var bytes = Scratch( size );
 		bytes.Clear();
 		data?.CopyTo( bytes );

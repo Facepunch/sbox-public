@@ -1,19 +1,22 @@
 using Borealis.Backend;
 using Borealis.Backend.Upscalers;
 using Borealis.Gpu;
+using Borealis.Shaders;
 using Borealis.Vulkan;
 using System.Numerics;
 
 namespace BorealisVulkanTests;
 
 /// <summary>
-/// The temporal upscalers on a Borealis.Vulkan device (<see cref="TemporalUpscaler"/>, <c>borealis_upscalers</c>): FSR3 upscales
-/// a flat colour into its output, recorded into a list of the device's, with validation clean. DLSS isn't made on any GPU
+/// The temporal upscalers on a Borealis.Vulkan device (<see cref="TemporalUpscaler"/>, <c>borealis_upscalers</c>): FSR3 and DLSS upscale
+/// a flat colour into their outputs, recorded into a list of the device's, with validation clean. DLSS isn't made on any GPU
 /// but NVIDIA's. Inconclusive where the library isn't built (not Windows).
 /// </summary>
-[TestClass]
+[TestClass, DoNotParallelize]
 public class TemporalUpscalerTests : GpuTest
 {
+	protected override bool DlssExtensions => true;
+
 	const int RenderSize = 32, DisplaySize = 64;
 
 	[TestMethod]
@@ -52,12 +55,49 @@ public class TemporalUpscalerTests : GpuTest
 		Assert.IsNotNull( upscaler, "FSR3 runs on every Vulkan 1.3 GPU: " + string.Join( "; ", messages ) );
 		Assert.AreEqual( 8 * 4, upscaler.JitterPhaseCount, "FidelityFX's 8 * (display / render)^2" );
 
-		var list = Device.BeginCommandList( QueueType.Graphics, "FSR3" );
-		var context = new GraphicsContext( Device, null, list );
-		var color = context.CreateTarget( RenderSize, RenderSize, Format.RGBA16Float, name: "Colour" );
-		var motion = context.CreateTarget( RenderSize, RenderSize, Format.RGBA16Float, name: "Motion vectors" );
-		var output = context.CreateTarget( DisplaySize, DisplaySize, Format.RGBA16Float, name: "Output" );
-		var depthInfo = TextureInfo.RenderTarget( RenderSize, RenderSize, Format.D32Float, name: "Depth" );
+		CheckOutput( upscaler );
+	}
+
+	[TestMethod]
+	[DataRow( TemporalUpscalerKind.Fsr3 )]
+	[DataRow( TemporalUpscalerKind.Dlss )]
+	public void AllQualityPresetsPreserveColour( TemporalUpscalerKind kind )
+	{
+		if ( !TemporalUpscaler.Supports( Device, kind ) ) Assert.Inconclusive( $"{kind} unavailable" );
+
+		var previous = TemporalUpscaler.Message;
+		TemporalUpscaler.Message = ( _, text ) => TestContext.WriteLine( text );
+		try
+		{
+			// Ultra performance through native AA, including the fractional scales rounded down by the renderer.
+			foreach ( var render in new[] { 426, 640, 752, 853, 1280 } )
+				CheckPreset( kind, render );
+		}
+		finally
+		{
+			TemporalUpscaler.Message = previous;
+		}
+	}
+
+	void CheckPreset( TemporalUpscalerKind kind, int render )
+	{
+		using var upscaler = TemporalUpscaler.Create( Device, kind, (render, render), (1280, 1280) );
+		Assert.IsNotNull( upscaler, $"{kind} at {render}" );
+		CheckOutput( upscaler );
+	}
+
+	void CheckOutput( TemporalUpscaler upscaler )
+	{
+		var render = upscaler.RenderSize.Width;
+		var display = upscaler.DisplaySize.Width;
+		var list = Device.BeginCommandList( QueueType.Graphics, upscaler.Kind.ToString() );
+		using var backend = new BackendDevice( Device );
+		using var drawer = new ShaderDrawer( backend );
+		var context = new GraphicsContext( Device, drawer, list );
+		var color = context.CreateTarget( render, render, Format.RGBA16Float, name: "Colour" );
+		var motion = context.CreateTarget( render, render, Format.RGBA16Float, name: "Motion vectors" );
+		var output = context.CreateTarget( display, display, Format.RGBA16Float, name: "Output" );
+		var depthInfo = TextureInfo.RenderTarget( render, render, Format.D32Float, name: "Depth" );
 		depthInfo.Usage |= TextureUsage.Sampled;
 		var depth = Device.CreateTexture( depthInfo );
 		context.Track( depth, ImageLayout.Undefined );
@@ -74,18 +114,18 @@ public class TemporalUpscalerTests : GpuTest
 		for ( var i = 0; i < 3; i++ )
 		{
 			var (x, y) = upscaler.Jitter( i );
-			var frame = new TemporalUpscaler.Frame { JitterX = x, JitterY = y, Sharpness = 0.5f, FrameTimeDeltaMs = 16.6f, CameraNear = 1, CameraFovVertical = 1.2f, Reset = i == 0 };
+			var frame = new TemporalUpscaler.Frame { JitterX = x, JitterY = y, Sharpness = 0.5f, FrameTimeDeltaMs = 16.6f, CameraNear = 1, CameraFar = 1000, CameraFovVertical = 1.2f, Reset = i == 0 };
 			Assert.IsTrue( upscaler.Dispatch( context, color, depth, motion, output, frame ), $"frame {i}" );
 		}
 
-		var readback = Device.CreateBuffer( new BufferInfo { Size = DisplaySize * DisplaySize * 8, Memory = MemoryLocation.Readback, Name = "Readback" } );
+		var readback = Device.CreateBuffer( new BufferInfo { Size = (uint)(display * display * 8), Memory = MemoryLocation.Readback, Name = "Readback" } );
 		context.CopyToBuffer( output, readback );
 		Device.Wait( Device.Submit( context.List ) );
 		var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>( Device.Map( readback ) );
 
-		foreach ( var (px, py) in (ReadOnlySpan<(int, int)>)[(0, 0), (31, 17), (63, 63)] )
+		foreach ( var (px, py) in (ReadOnlySpan<(int, int)>)[(0, 0), (display / 2, display / 3), (display - 1, display - 1)] )
 		{
-			var i = (py * DisplaySize + px) * 4;
+			var i = (py * display + px) * 4;
 			Assert.AreEqual( 0.5f, (float)pixels[i], 0.03f, $"red at {px}, {py}" );
 			Assert.AreEqual( 0.25f, (float)pixels[i + 1], 0.03f, $"green at {px}, {py}" );
 			Assert.AreEqual( 0.125f, (float)pixels[i + 2], 0.03f, $"blue at {px}, {py}" );
@@ -117,7 +157,6 @@ public class TemporalUpscalerTests : GpuTest
 	/// is destroyed while the library is on its own device.
 	/// </summary>
 	[TestMethod]
-	[DoNotParallelize]
 	public void ContextsKeepTheLibraryOnTheirDevice()
 	{
 		if ( !TemporalUpscaler.Available ) Missing.Content( "borealis_upscalers isn't built" );

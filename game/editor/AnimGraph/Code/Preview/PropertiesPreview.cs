@@ -4,7 +4,7 @@ namespace Editor.AnimGraph;
 /// Independent clip or fixed-pose playback in the properties dock, using the same viewport
 /// and display controls as the full-page previews.
 /// </summary>
-internal sealed class PropertiesPreview : PreviewSceneWidget
+internal sealed class PropertiesPreview : ModelViewport
 {
 	private readonly ClipPreview _clip = new();
 	private string _animation;
@@ -18,10 +18,10 @@ internal sealed class PropertiesPreview : PreviewSceneWidget
 		set => _clip.PlaybackRate = value;
 	}
 
-	public PropertiesPreview( Widget parent, Data graph ) : base( parent, "Properties Preview" )
+	public PropertiesPreview( Data graph ) : base( "Properties Preview" )
 	{
 		Graph = graph;
-		Toolbar.Add( new PreviewOptions( this, "properties", PreviewOption.All & ~PreviewOption.RootMotion ).CreateBar( this ), 1 );
+		new PreviewOptions( this, "properties", PreviewOption.All & ~PreviewOption.RootMotion ).Build();
 	}
 
 	public void SetAnimation( string animation )
@@ -34,9 +34,9 @@ internal sealed class PropertiesPreview : PreviewSceneWidget
 	{
 		SetModel( Graph?.TargetModel );
 
-		if ( _lastSize != Size )
+		if ( _lastSize != Box.Rect.Size )
 		{
-			_lastSize = Size;
+			_lastSize = Box.Rect.Size;
 			FrameCamera();
 		}
 
@@ -57,9 +57,9 @@ internal sealed class PropertiesPreview : PreviewSceneWidget
 		}
 	}
 
-	public override void OnDestroyed()
+	public override void OnDeleted()
 	{
 		_clip.Dispose();
-		base.OnDestroyed();
+		base.OnDeleted();
 	}
 }

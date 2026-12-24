@@ -389,7 +389,7 @@ public static partial class AssetSystem
 
 	internal static void OnSoundReload( string filename )
 	{
-		if ( SoundFile.Loaded.TryGetValue( filename, out var soundFile ) )
+		if ( SoundFile.TryGetLoaded( filename, out var soundFile ) )
 		{
 			soundFile.OnReloadInternal();
 		}
@@ -397,7 +397,7 @@ public static partial class AssetSystem
 
 	internal static void OnSoundReloaded( string filename )
 	{
-		if ( SoundFile.Loaded.TryGetValue( filename, out var soundFile ) )
+		if ( SoundFile.TryGetLoaded( filename, out var soundFile ) )
 		{
 			soundFile.OnReloadedInternal();
 		}

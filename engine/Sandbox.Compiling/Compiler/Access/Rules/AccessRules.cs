@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text.RegularExpressions;
 
 namespace Sandbox;
@@ -24,6 +25,7 @@ sealed class AccessRules
 	readonly bool _skipAllowList;
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _allowedCache = new();
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _blockedCache = new();
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _deniedCache = new();
 
 	AccessRules() : this( Rules.All )
 	{
@@ -104,4 +106,66 @@ sealed class AccessRules
 
 	public bool IsBlocked( string signature ) =>
 		_blockedCache.GetOrAdd( signature, s => Matches( _block, s ) && !Matches( _unblock, s ) );
+
+	// Scripts bind framework members by reflection. They meet the hard blocks and denials compiled code meets
+	public bool IsDenied( MemberInfo member ) => member switch
+	{
+		MethodBase method => IsDeniedMethod( method ),
+		PropertyInfo property => property.GetMethod is { } getter && IsDeniedMethod( getter ) || property.SetMethod is { } setter && IsDeniedMethod( setter ),
+		FieldInfo field => FrameworkAssembly( field.DeclaringType ) is { } assembly && IsDenied( assembly, MemberSignature.Field( field ) ),
+		_ => false
+	};
+
+	// A call through an override names the method that introduced the slot
+	bool IsDeniedMethod( MethodBase method )
+	{
+		if ( FrameworkAssembly( method.DeclaringType ) is { } assembly && IsDenied( assembly, MemberSignature.Method( method ) ) )
+			return true;
+
+		return method is MethodInfo { IsVirtual: true } overriding && overriding.GetBaseDefinition() is var root && root != overriding && IsDeniedMethod( root );
+	}
+
+	bool IsDenied( string assembly, string signature ) =>
+		IsBlocked( signature ) || _deniedCache.GetOrAdd( assembly + "/" + signature, s => Matches( _deny, s ) );
+
+	static string FrameworkAssembly( Type type )
+	{
+		var name = type?.Assembly.GetName().Name;
+		return name is "System" or "mscorlib" or "netstandard" || name?.StartsWith( "System.", StringComparison.Ordinal ) == true ? name : null;
+	}
+
+	// The base class check compiled code gets, for a class a script derives from
+	public static bool IsDerivable( Type type )
+	{
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			if ( FrameworkAssembly( current ) is not null && !IsDerivableFramework( current ) )
+				return false;
+		}
+
+		return true;
+	}
+
+	static bool IsDerivableFramework( Type type )
+	{
+		if ( Rules.DerivableFrameworkTypes.Contains( MemberSignature.Type( type ) ) )
+			return true;
+
+		if ( type.Namespace is { } ns && Rules.DerivableFrameworkNamespaces.Contains( ns ) )
+			return true;
+
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			if ( Rules.DerivableFrameworkFamilies.Contains( MemberSignature.Type( current ) ) )
+				return true;
+		}
+
+		return false;
+	}
+
+	public static bool IsNoOverride( MethodInfo method )
+	{
+		var root = method.GetBaseDefinition();
+		return FrameworkAssembly( root.DeclaringType ) is not null && Rules.NoOverride.Contains( MemberSignature.Method( root ) );
+	}
 }

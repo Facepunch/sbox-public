@@ -69,6 +69,7 @@ file class NativeCommand : Command
 		IsConCommand = true;
 		Name = _native.GetName();
 		Help = _native.GetHelpText();
+		IsCheat = _native.GetFlags().Contains( ConVarFlags_t.FCVAR_CHEAT ); // native never checks it, sv_cheats is checked here
 		IsProtected = true; // game code can't run ANY native commands
 	}
 

@@ -432,10 +432,11 @@ public class DeviceLostTests : GpuTest
 	[Timeout( 30_000 )]
 	public void AWatchingWaitTakesALossAsDone()
 	{
-		Assert.IsFalse( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Timeout ) );
+		var point = new SyncPoint( QueueType.Compute, 1 );
+		Assert.IsFalse( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Timeout, point ) );
 		Assert.IsFalse( Device.IsLost );
 
-		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.ErrorDeviceLost ) );
+		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.ErrorDeviceLost, point ) );
 		Assert.IsTrue( Device.IsLost );
 		StringAssert.Contains( Device.LostReport, "vkWaitSemaphores returned VK_ERROR_DEVICE_LOST" );
 
@@ -443,6 +444,155 @@ public class DeviceLostTests : GpuTest
 		// then breaks the rule that it follows a real loss, which a real one doesn't
 		var errors = TakeValidationErrors().Where( e => !e.StartsWith( "VUID-vkGetDeviceFaultInfoEXT-device-", StringComparison.Ordinal ) ).ToArray();
 		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, errors, string.Join( ", ", errors ) );
+	}
+
+	/// <summary>
+	/// The hang time counts from the first Vulkan wait, not from before the wait's profiler zone opens: a thread held in the
+	/// profiler for longer than <see cref="Device.HangSeconds"/> still gives the GPU all of it. The first slice to time out
+	/// after the hold took the device as lost before.
+	/// </summary>
+	[TestMethod]
+	[Timeout( 60_000 )]
+	public void AWaitHeldPastTheHangTimeGoesOnWaiting()
+	{
+		// A value taken as sent, which only the host signals
+		var queue = Device.QueueFor( QueueType.Compute );
+		ulong never;
+		lock ( queue.SubmitLock )
+		{
+			never = queue.Next();
+			System.Threading.Volatile.Write( ref queue.Flushed, never );
+		}
+
+		var point = new SyncPoint( QueueType.Compute, never );
+		Device.HangSeconds = 4;
+		var hold = new HoldsNextZone( TimeSpan.FromSeconds( 4.5 ) );
+
+		// Signalled a few slices after the thread runs again: long after the hold passed the hang time, well before the wait
+		// has had that long itself
+		var signal = System.Threading.Tasks.Task.Run( () =>
+		{
+			hold.Over.Wait( 20_000 );
+			System.Threading.Thread.Sleep( 1500 );
+			return Signal( Device, never, point );
+		} );
+
+		try
+		{
+			Device.Profiler = hold;
+			Device.Wait( point );
+
+			// Before the signalling task is joined, which would hide a wait that returned early
+			Assert.IsTrue( hold.Over.IsSet, "the wait was held" );
+			Assert.IsFalse( Device.IsLost, Device.LostReport );
+			Assert.IsTrue( Device.IsComplete( point ), "the wait returned before the timeline got there" );
+		}
+		finally
+		{
+			Device.Profiler = null;
+			signal.Wait();
+		}
+
+		Assert.IsTrue( signal.Result );
+	}
+
+	/// <summary>
+	/// A wait for a value nothing signals still takes the device as lost once <see cref="Device.HangSeconds"/> has passed, no
+	/// earlier and not much later, and the report gives the host's timeout as the failing call.
+	/// </summary>
+	[TestMethod]
+	[Timeout( 60_000 )]
+	public void AWaitNothingSignalsTimesOutAtTheHangTime()
+	{
+		var queue = Device.QueueFor( QueueType.Compute );
+		ulong never;
+		lock ( queue.SubmitLock )
+		{
+			never = queue.Next();
+			System.Threading.Volatile.Write( ref queue.Flushed, never );
+		}
+
+		var point = new SyncPoint( QueueType.Compute, never );
+		Device.HangSeconds = 2;
+		try
+		{
+			var start = System.Diagnostics.Stopwatch.GetTimestamp();
+			Device.Wait( point );
+			var seconds = System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalSeconds;
+
+			Assert.IsTrue( Device.IsHung, "taken as lost by the host, not the driver" );
+			Assert.IsFalse( Device.IsComplete( point ) );
+			Assert.IsTrue( seconds >= 2 && seconds < 5, $"timed out after {seconds:F2} s" );
+
+			var report = Device.ReportLoss();
+			Assert.AreEqual( "host_timeout", report.Summary.FailingCall );
+			StringAssert.Contains( report.Diagnostics, $"The GPU didn't reach {queue.Type} {never} in " );
+		}
+		finally
+		{
+			Signal( Device, never, point );
+		}
+
+		var errors = TakeValidationErrors();
+		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, errors, string.Join( ", ", errors ) );
+	}
+
+	/// <summary>Holds the thread that made it once, as its next zone begins.</summary>
+	sealed class HoldsNextZone( TimeSpan time ) : IDeviceProfiler
+	{
+		readonly System.Threading.Thread thread = System.Threading.Thread.CurrentThread;
+		public readonly System.Threading.ManualResetEventSlim Over = new();
+
+		public void BeginZone( nint name, uint color )
+		{
+			if ( Over.IsSet || System.Threading.Thread.CurrentThread != thread ) return;
+			System.Threading.Thread.Sleep( time );
+			Over.Set();
+		}
+
+		public void EndZone()
+		{
+		}
+	}
+
+	[TestMethod]
+	[Timeout( 30_000 )]
+	public void DroppedWorkDoesNotCompleteAFrameAfterTimeout()
+	{
+		var frame = Device.FrameNumber;
+		var before = Device.LastFlushed( QueueType.Graphics );
+		Device.SubmitLater( Device.BeginCommandList( QueueType.Graphics, "Held" ) );
+		Device.MarkLost( "Host timeout" );
+		Device.BeginFrame();
+
+		Assert.AreEqual( before, Device.LastFlushed( QueueType.Graphics ) );
+		Assert.IsFalse( Device.IsFrameComplete( frame ) );
+		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, TakeValidationErrors() );
+	}
+
+	[TestMethod]
+	[Timeout( 30_000 )]
+	public void TimelineLossWhileWaitingForTheQueueRejectsTheBatch()
+	{
+		var queue = Device.QueueFor( QueueType.Graphics );
+		var before = Device.LastFlushed( QueueType.Graphics );
+		var held = Device.SubmitLater( Device.BeginCommandList( QueueType.Graphics, "Held" ) );
+		var list = Device.BeginCommandList( QueueType.Graphics, "Direct" );
+		System.Threading.Tasks.Task<SyncPoint> submit;
+		lock ( queue.HandleLock )
+		{
+			submit = System.Threading.Tasks.Task.Run( () => Device.Submit( list ) );
+			// The submitter passed its initial loss check and reserved a signal, but can't enter Vulkan yet.
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => queue.Submitted > held.Value, 5000 ) );
+			Device.TimelinePastSubmitted( queue.Type, ulong.MaxValue, queue.Submitted );
+		}
+
+		Assert.ThrowsException<GpuException>( () => submit.GetAwaiter().GetResult() );
+		Assert.AreEqual( held, Device.LastSubmitted( queue.Type ) );
+		Device.Flush();
+		Assert.AreEqual( before, Device.LastFlushed( queue.Type ) );
+		StringAssert.Contains( Device.LostReport, "UINT64_MAX" );
+		CollectionAssert.Contains( TakeValidationErrors(), "Borealis.Vulkan.DeviceLost" );
 	}
 
 	/// <summary>
@@ -461,8 +611,10 @@ public class DeviceLostTests : GpuTest
 		var info = new Borealis.Vulkan.Bindings.VkSemaphoreSignalInfo { sType = Borealis.Vulkan.Bindings.VkStructureType.SemaphoreSignalInfo, semaphore = queue.Timeline, value = queue.Submitted + 1000 };
 		Assert.AreEqual( 0, (int)Device.Vk.vkSignalSemaphore( Device.Vk.Device, &info ) );
 
-		Assert.IsTrue( Device.IsComplete( held ) );
+		Assert.IsTrue( Device.TryWaitDone( Borealis.Vulkan.Bindings.VkResult.Success, held ) );
 		Assert.IsTrue( Device.IsLost );
+		Assert.IsTrue( Device.IsComplete( held ) );
+		Assert.IsTrue( queue.CompletedSeen < held.Value );
 		StringAssert.Contains( Device.LostReport, "jumped" );
 		Assert.ThrowsException<GpuException>( () => Device.Submit( Device.BeginCommandList( QueueType.Graphics, "After" ) ) );
 

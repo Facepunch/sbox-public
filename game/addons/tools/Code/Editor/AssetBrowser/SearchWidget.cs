@@ -64,6 +64,7 @@ public class SearchWidget : Widget
 		{
 			AssetTypes = new TagPicker();
 			AssetTypes.Icon = "filter_list";
+			AssetTypes.PinCookieKey = "AssetBrowser.PinnedFilters";
 			AssetTypes.OnValueChanged = () =>
 			{
 				ValueChanged?.Invoke();

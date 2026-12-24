@@ -17,6 +17,25 @@ namespace Sandbox.ContentBuild;
 /// <param name="compilers">The compiled tool and project assemblies the workers load (ContentWorkerAppSystem.LoadCompilers), or null.</param>
 public sealed class ResourceCompiler( string executable, AssetTypeTable types, IReadOnlyList<(string Mod, string Path)> mounts, string compilers ) : IAssetCompiler
 {
+	/// <summary>Engine builds own their shader archives. Installed editors and mount builds supply their own.</summary>
+	public string ShaderGame { get; init; }
+	public bool RebuildShaders { get; init; }
+	readonly Dictionary<string, string> shaderModules = new( StringComparer.OrdinalIgnoreCase );
+
+	public IReadOnlySet<string> PrepareShaders()
+	{
+		shaderModules.Clear();
+		if ( ShaderGame is not null )
+		{
+			foreach ( var line in Ask( "shaders", [ShaderGame] ) )
+			{
+				var pair = line.Split( '\t' );
+				shaderModules[Path.GetFullPath( pair[0] )] = pair[1];
+			}
+		}
+		return shaderModules.Keys.ToHashSet( StringComparer.OrdinalIgnoreCase );
+	}
+
 	public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes( 15 );
 
 	/// <summary>
@@ -61,7 +80,7 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 	/// <summary>
 	/// A native compiler's type is classified by what that compiler reads. Managed code that takes part in compiling a
 	/// type (a game resource, a compiler registered for its extension) can read compiled outputs through its context,
-	/// so that type is described first. Types this build leaves to other tools (shaders, maps) stay out.
+	/// so that type is described first. Shader discovery supplies its own list of compilable sources.
 	/// </summary>
 	public AssetKind Classify( string sourceExtension, out string outputExtension )
 	{
@@ -145,7 +164,14 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 		var report = Path.Combine( job.Staging, "report.txt" );
 		var mode = job.Mode switch { JobMode.Describe => "describe", JobMode.Adopt => "adopt", _ => "compile" };
 
-		var answer = Run( job.Mounts, job.CompilerArgs, mode, job.Source, job.Input, job.Staging, report, token );
+		var args = job.CompilerArgs;
+		if ( shaderModules.TryGetValue( Path.GetFullPath( job.Source ), out var module ) )
+		{
+			mode = "shader";
+			var output = Path.Combine( job.Staging, job.Root.Mod, Path.GetRelativePath( job.Root.Path, job.Source ) + "_c" );
+			args = [ShaderGame, module, output, RebuildShaders.ToString()];
+		}
+		var answer = Run( job.Mounts, args, mode, job.Source, job.Input, job.Staging, report, token );
 		if ( answer is null || token.IsCancellationRequested ) return Failed( "cancelled" );
 		if ( answer.Outcome is not (CompilerWorker.Outcome.Succeeded or CompilerWorker.Outcome.Failed) ) return Failed( $"contentworker {answer.Reason}\n{answer.Log}" );
 
@@ -167,7 +193,11 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 		if ( !File.Exists( special ) ) return result;
 		var specialLines = File.ReadAllLines( special );
 		File.Delete( special );
-		return result.Success ? BuildReportParser.WithSpecial( result, specialLines ) : result;
+		if ( !result.Success ) return result;
+		result = BuildReportParser.WithSpecial( result, specialLines );
+		if ( !result.Success || shaderModules.Count == 0 ) return result;
+		var shaders = result.Covered.Where( shaderModules.ContainsKey ).Select( path => new PrerequisiteRead( path, path + "_c", OrderOnly: true ) );
+		return result with { Prerequisites = [.. result.Prerequisites, .. shaders] };
 	}
 
 	/// <summary>

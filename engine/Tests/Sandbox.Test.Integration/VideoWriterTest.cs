@@ -48,6 +48,17 @@ public class VideoWriterTest
 	}
 
 	/// <summary>
+	/// The editor's public writer factory, given no path, throws before creating a native encoder.
+	/// Otherwise the null is marshalled as a null pointer, and native Initialize reads it while copying the filename.
+	/// </summary>
+	[TestMethod]
+	public void CreateVideoWriterRejectsNullPathBeforeNative()
+	{
+		var ex = Assert.ThrowsException<ArgumentNullException>( () => Editor.EditorUtility.CreateVideoWriter( null, Settings ) );
+		Assert.AreEqual( "path", ex.ParamName );
+	}
+
+	/// <summary>
 	/// Failed native initialization throws instead of returning a broken writer.
 	/// </summary>
 	[TestMethod]

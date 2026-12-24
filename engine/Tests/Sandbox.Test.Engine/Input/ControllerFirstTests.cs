@@ -7,7 +7,7 @@ namespace EngineTests;
 [TestClass, DoNotParallelize]
 public class ControllerFirstTests
 {
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	[DataRow( 0 )]
 	[DataRow( 1 )]
 	[DataRow( 3 )]
@@ -15,11 +15,11 @@ public class ControllerFirstTests
 	{
 		Assert.AreSame( Controller.All.FirstOrDefault(), Controller.First );
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
-		for ( int i = 0; i < 100; i++ )
-			_ = Controller.First;
-
-		Assert.AreEqual( 0L, GC.GetAllocatedBytesForCurrentThread() - before );
+		Allocations.AssertSettles( "Controller.First", () =>
+		{
+			for ( int i = 0; i < 100; i++ )
+				_ = Controller.First;
+		} );
 	} );
 
 	[TestMethod]

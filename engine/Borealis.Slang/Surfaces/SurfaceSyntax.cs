@@ -416,7 +416,7 @@ internal sealed partial class SurfaceVocabulary
 
 	// A field's vocabulary
 	static readonly string[] FieldNames = ["Group", "Subgroup", "Order", "Range", "Color", "Srgb", "Opacity", "Specialize", "ParameterKey", "Feature", "Options", "ShowIf", "When",
-		"AlphaTest", "TwoSided", "Translucent", "DepthWrite", "Blend", "BlendMap", "AlphaTestMap", "Pack", "PackWhen", "Channel", "Input", "InputKey", "InputOrder", "Process", "Suffix", "InputDefault", "InputFile", "InputSpace", "TextureAttribute"];
+		"AlphaTest", "TwoSided", "Translucent", "DepthWrite", "DepthBias", "Blend", "BlendMap", "AlphaTestMap", "Pack", "PackWhen", "Channel", "Input", "InputKey", "InputOrder", "Process", "Suffix", "InputDefault", "InputFile", "InputSpace", "TextureAttribute"];
 	static readonly string[] LegacyFieldNames = ["Source", "RenderState", "Rule", "Upgrade", "PackIf", "InputWith"];
 
 	// A field or module global the engine binds
@@ -780,7 +780,7 @@ internal sealed partial class SurfaceVocabulary
 				case "ShowIf" or "When":
 					if ( Count( a, 1, 1, field ) && Condition( a, 0, field ) is { } condition ) attributes.Add( new( a.Name, [condition] ) );
 					break;
-				case "AlphaTest" or "TwoSided" or "Translucent" or "DepthWrite":
+				case "AlphaTest" or "TwoSided" or "Translucent" or "DepthWrite" or "DepthBias":
 					if ( Count( a, 0, 0, field ) )
 					{
 						if ( !isBool && !isInt && fieldType != "float" ) Problem( a.Index, $"{Where( field )}: [{a.Name}] on a field is for a bool: its value is the state" );

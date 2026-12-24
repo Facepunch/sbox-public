@@ -1,3 +1,5 @@
+using Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 public partial class Window
@@ -7,14 +9,12 @@ public partial class Window
 	private readonly List<Page> _nav = new();
 	private readonly List<List<Page>> _navBack = new();
 	private readonly List<List<Page>> _navForward = new();
-	private readonly List<Widget> _navButtons = new();
 	private readonly Dictionary<Page, (Vector2 Center, float Zoom)> _viewMemory = new();
 	private readonly Dictionary<Page, object> _pageStateMemory = new();
 	private Page _shownPage;
-	private Widget _breadcrumb;
 	private BreadcrumbBar _crumbs;
-	private Widget _pageHost;
-	private Widget _pageCanvas;
+	private Panel _pageHost;
+	private Panel _pageCanvas;
 	private Workspace _workspace;
 	private string _breadcrumbShown;
 
@@ -43,6 +43,7 @@ public partial class Window
 
 		if ( _navBack.Count > 64 )
 			_navBack.RemoveAt( 0 );
+		UpdateNavigationButtons();
 	}
 
 	private void GoBack()
@@ -53,6 +54,7 @@ public partial class Window
 		_navForward.Add( _nav.ToList() );
 		RestoreNav( _navBack[^1] );
 		_navBack.RemoveAt( _navBack.Count - 1 );
+		UpdateNavigationButtons();
 	}
 
 	private void GoForward()
@@ -63,6 +65,7 @@ public partial class Window
 		_navBack.Add( _nav.ToList() );
 		RestoreNav( _navForward[^1] );
 		_navForward.RemoveAt( _navForward.Count - 1 );
+		UpdateNavigationButtons();
 	}
 
 	private void GoUp() => NavigateBackTo( _nav.Count - 2 );
@@ -285,7 +288,7 @@ public partial class Window
 			ShowPage();
 		} );
 
-		if ( _graphView.Visible )
+		if ( _graphView.Style.Display == DisplayMode.Flex )
 		{
 			_graphView.SelectNode( target );
 			_graphView.CenterOnSelection();
@@ -322,7 +325,7 @@ public partial class Window
 		NavigateToNode( machine.Identifier );
 		NavigateInto( machine );
 
-		if ( _pageCanvas is StateMachinePage page )
+		if ( _pageCanvas is StateMachineCanvas page )
 			page.FocusSelection( selection );
 	}
 
@@ -334,8 +337,7 @@ public partial class Window
 			return;
 		}
 
-		DockManager.SetDockState( "Parameters", true );
-		DockManager.RaiseDock( "Parameters" );
+		_editor.ShowDock( "Parameters" );
 		OnParameterSelected( parameter );
 		_parameterList.UpdateSelection();
 	}
@@ -449,10 +451,10 @@ public partial class Window
 
 		if ( (_pageCanvas as INodePage)?.ViewCanvas is { } canvas && canvas.Zoom > 0 )
 			_viewMemory[_shownPage] = (canvas.ViewCenter, canvas.Zoom);
-		else if ( _graphView?.Visible ?? false )
-			_viewMemory[_shownPage] = (_graphView.Center, _graphView.Scale.x);
+		else if ( _graphView?.Style.Display == DisplayMode.Flex )
+			_viewMemory[_shownPage] = (_graphView.ViewCenter, _graphView.ViewZoom);
 
-		if ( _pageCanvas is StateMachinePage stateMachinePage )
+		if ( _pageCanvas is StateMachineCanvas stateMachinePage )
 		{
 			if ( stateMachinePage.CaptureSelection() is { } state )
 				_pageStateMemory[_shownPage] = state;
@@ -478,29 +480,28 @@ public partial class Window
 			return;
 		}
 
-		_pageCanvas?.Destroy();
+		_pageCanvas?.Delete( true );
 		_pageCanvas = null;
 
 		if ( content is Data graph )
 		{
 			_graphView.Graph = graph;
-			_graphView.Visible = true;
+			_graphView.Style.Display = DisplayMode.Flex;
 
 			if ( _viewMemory.TryGetValue( page, out var view ) )
-				_graphView.SetView( view.Center, view.Zoom );
+				_graphView.RestoreView( view.Center, view.Zoom );
 			else
 				_graphView.FitView();
 		}
 		else if ( content is Node n && FindPageType( n ) is { } pageType )
 		{
-			_graphView.Visible = false;
-			_pageCanvas = pageType.Create<Widget>( [_pageHost, n, this] );
-			_pageHost.Layout.Add( _pageCanvas, 1 );
+			_graphView.Style.Display = DisplayMode.None;
+			_pageCanvas = _pageHost.AddChild( pageType.Create<Panel>( [n, this] ) );
 
 			if ( (_pageCanvas as INodePage)?.ViewCanvas is { } canvas && _viewMemory.TryGetValue( page, out var view ) )
 				canvas.RestoreView( view.Center, view.Zoom );
 
-			if ( _pageCanvas is StateMachinePage stateMachinePage && _pageStateMemory.TryGetValue( page, out var state ) )
+			if ( _pageCanvas is StateMachineCanvas stateMachinePage && _pageStateMemory.TryGetValue( page, out var state ) )
 				stateMachinePage.RestoreSelection( state );
 		}
 
@@ -509,7 +510,7 @@ public partial class Window
 
 		if ( content is Data )
 			_graphView.NotifySelection();
-		else if ( _pageCanvas is StateMachinePage stateMachinePage )
+		else if ( _pageCanvas is StateMachineCanvas stateMachinePage )
 			stateMachinePage.NotifySelection();
 		else
 			OnCanvasSelection( content, null );
@@ -519,7 +520,7 @@ public partial class Window
 
 	private void FitCurrentView()
 	{
-		if ( _graphView.Visible )
+		if ( _graphView.Style.Display == DisplayMode.Flex )
 		{
 			_graphView.FitView();
 			return;
@@ -528,10 +529,16 @@ public partial class Window
 		(_pageCanvas as INodePage)?.ViewCanvas?.FitView();
 	}
 
+	private void UpdateNavigationButtons()
+	{
+		_back.Disabled = _navBack.Count == 0;
+		_forward.Disabled = _navForward.Count == 0;
+		_up.Disabled = _home.Disabled = _nav.Count <= 1;
+	}
+
 	private void RebuildBreadcrumb()
 	{
-		foreach ( var button in _navButtons )
-			button.Update();
+		UpdateNavigationButtons();
 
 		if ( _crumbs is null )
 			return;
@@ -547,7 +554,6 @@ public partial class Window
 			return;
 
 		_breadcrumbShown = shown;
-		using var _ = SuspendUpdates.For( _breadcrumb );
 		_crumbs.SetItems( _nav.Select( ( page, index ) => new BreadcrumbBar.Item(
 			titles[index], page.Icon, PageColor( page ), index < _nav.Count - 1 ? () => NavigateBackTo( index ) : null ) ) );
 	}

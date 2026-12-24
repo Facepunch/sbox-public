@@ -391,6 +391,16 @@ namespace Editor
 			set => _widget.setObjectName( value );
 		}
 
+		/// <summary>
+		/// Give it a native window of its own. A widget over a native rendering (<see cref="SceneRenderingWidget"/>) needs
+		/// one to be drawn in front of it.
+		/// </summary>
+		public bool NativeWindow
+		{
+			get => HasFlag( Flag.WA_NativeWindow );
+			set => SetFlag( Flag.WA_NativeWindow, value );
+		}
+
 		public bool TranslucentBackground
 		{
 			get => HasFlag( Flag.WA_TranslucentBackground );

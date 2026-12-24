@@ -1,4 +1,5 @@
 ﻿using Azure.Messaging.WebPubSub.Clients;
+using System.Threading;
 
 namespace Sandbox.Services;
 
@@ -8,7 +9,7 @@ public static class Messaging
 	internal static Action<Message> OnMessage { get; set; }
 
 	static WebPubSubClient client;
-	static readonly System.Threading.SemaphoreSlim clientLock = new( 1, 1 );
+	static readonly SemaphoreSlim clientLock = new( 1, 1 );
 
 	/// <summary>
 	/// Store the messages from the other thread so we can process them 
@@ -34,13 +35,29 @@ public static class Messaging
 		if ( string.IsNullOrWhiteSpace( url ) )
 			return;
 
-		var cred = new WebPubSubClientCredential( new Uri( url ) );
+		var cred = CreateCredential( url, Backend.Account );
 
 		var options = new WebPubSubClientOptions();
 		options.AutoReconnect = true;
 		options.AutoRejoinGroups = true;
 
 		await Initialize( new WebPubSubClient( cred, options ) );
+	}
+
+	/// <summary>
+	/// Login already supplied the first URL. Each new connection after that needs a fresh one.
+	/// </summary>
+	internal static WebPubSubClientCredential CreateCredential( string loginUrl, ServiceApi.IAccountApi account )
+	{
+		var initial = new Uri( loginUrl );
+		return new WebPubSubClientCredential( async token =>
+		{
+			token.ThrowIfCancellationRequested();
+			if ( Interlocked.Exchange( ref initial, null ) is { } uri ) return uri;
+
+			var result = await account.RefreshMessagingEndpoint( token ).ConfigureAwait( false );
+			return new Uri( result.MessagingEndpoint );
+		} );
 	}
 
 	/// <summary>

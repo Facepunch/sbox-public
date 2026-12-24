@@ -55,6 +55,25 @@ ChatPanel
 				opacity: 0;
 			}
 
+			// A notice from the engine - a server setting changed, say. Its own colour, so it isn't taken for a player.
+			&.notice
+			{
+				icon
+				{
+					flex-shrink: 0;
+					margin-right: 6px;
+					font-family: "Material Symbols Outlined";
+					font-size: 16px;
+					color: #ffd24a;
+				}
+
+				.text
+				{
+					color: #ffd24a;
+					font-weight: 600;
+				}
+			}
+
 			&.system
 			{
 				opacity: 0.7;

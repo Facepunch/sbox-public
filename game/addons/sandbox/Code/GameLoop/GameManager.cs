@@ -52,10 +52,30 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		return !e.Cancelled;
 	}
 
+	void Component.INetworkListener.OnHostChanged( Connection previousHost, Connection newHost )
+	{
+		// The new host only had our preview. Resend the full copy even if the toolgun is holstered.
+		var tool = Player.FindLocalToolMode<DuplicatorTool>();
+		if ( tool.IsValid() && !string.IsNullOrWhiteSpace( tool.CopiedJson ) )
+			tool.Load( tool.CopiedJson );
+	}
+
+	// Connection IDs change on reconnect. Only reclaim objects still owned by the old ID.
+	private readonly Dictionary<long, Guid> _disconnectedOwners = new();
+
+	private void RestoreOwnership( Connection channel )
+	{
+		if ( !_disconnectedOwners.Remove( (long)channel.SteamId, out var previous ) ) return;
+
+		foreach ( var ownable in Scene.GetComponentsInChildren<Ownable>( true ) )
+			if ( ownable.OwnedBy( previous ) ) ownable.Owner = channel;
+	}
+
 	void Component.INetworkListener.OnActive( Connection channel )
 	{
 		channel.CanSpawnObjects = false;
 
+		RestoreOwnership( channel );
 		var playerData = CreatePlayerInfo( channel );
 		Scene.RunEvent<Global.IConnectionEvents>( x => x.OnPlayerJoined( playerData ) );
 
@@ -69,6 +89,9 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	/// </summary>
 	void Component.INetworkListener.OnDisconnected( Connection channel )
 	{
+		if ( (long)channel.SteamId != 0 && channel.Id != Guid.Empty )
+			_disconnectedOwners[(long)channel.SteamId] = channel.Id;
+
 		var pd = PlayerData.For( channel );
 		if ( pd is not null )
 		{
@@ -224,7 +247,11 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	{
 		var connection = Rpc.Caller;
 
-		var player = SpawnPlayer( connection );
+		// Someone still joining has no PlayerData yet
+		var playerData = PlayerData.For( connection );
+		if ( !playerData.IsValid() ) return;
+
+		var player = SpawnPlayer( playerData );
 		if ( !player.IsValid() )
 			return;
 
@@ -375,6 +402,7 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		var prop = tl.GetProperty( propertyName );
 		if ( prop is null ) return;
 		if ( !prop.HasAttribute<PropertyAttribute>() ) return;
+		if ( !Rpc.Caller.IsHost && !IsClientEditable( c, prop, value ) ) return;
 
 		prop.SetValue( c, value );
 
@@ -384,6 +412,35 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		// c.GameObject.Network.Refresh( c );
 
 		c.GameObject.Network?.Refresh();
+	}
+
+	// Players only get what the context menu offers them, with a value of the property's own type
+	internal static bool IsClientEditable( Component component, PropertyDescription prop, object value )
+	{
+		var offered = prop.HasAttribute<ClientEditableAttribute>() || prop.Name switch
+		{
+			nameof( ModelRenderer.Tint ) => component is ModelRenderer or Prop,
+			nameof( ModelRenderer.RenderType ) => component is ModelRenderer,
+			nameof( Collider.Surface ) => component is Collider,
+			_ => false
+		};
+
+		if ( !offered ) return false;
+		if ( value is null ) return !prop.PropertyType.IsValueType;
+		if ( !value.GetType().IsAssignableTo( prop.PropertyType ) ) return false;
+
+		return value switch
+		{
+			float f => float.IsFinite( f ),
+			double d => double.IsFinite( d ),
+			Vector2 v => !v.IsNaN && !v.IsInfinity,
+			Vector3 v => !v.IsNaN && !v.IsInfinity,
+			Vector4 v => !v.IsNaN && !v.IsInfinity,
+			Color c => float.IsFinite( c.r ) && float.IsFinite( c.g ) && float.IsFinite( c.b ) && float.IsFinite( c.a ),
+			Angles a => float.IsFinite( a.pitch ) && float.IsFinite( a.yaw ) && float.IsFinite( a.roll ),
+			Rotation r => float.IsFinite( r.x ) && float.IsFinite( r.y ) && float.IsFinite( r.z ) && float.IsFinite( r.w ),
+			_ => true
+		};
 	}
 
 	static bool CanEditComponent( Component component, Connection caller )

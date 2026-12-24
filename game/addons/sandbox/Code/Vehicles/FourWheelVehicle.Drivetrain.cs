@@ -24,6 +24,11 @@ public sealed partial class FourWheelVehicle
 	/// </summary>
 	private bool _braking;
 	private bool _handbrakeOn;
+	private bool _burnout;
+
+	// Miles per hour: a burnout starts below the first and keeps going below the second
+	private const float BurnoutStartSpeed = 3f;
+	private const float BurnoutKeepSpeed = 8f;
 	private TireType _tireType = TireType.Normal;
 
 	private float _bodyMass;
@@ -43,6 +48,7 @@ public sealed partial class FourWheelVehicle
 		Normal,
 		Braking,
 		Powerslide,
+		Burnout,
 	}
 
 	private static float MphToIns( float mph ) => mph * MphToMetersPerSecond * InchesPerMeter;
@@ -94,7 +100,12 @@ public sealed partial class FourWheelVehicle
 		var brake = controls.Brake;
 		var powerslide = handbrake && (absSpeed > 18.0f);
 
-		if ( handbrake )
+		// Throttle on the handbrake from a standstill: the rear wheels spin and the front ones only steer, for donuts.
+		// On the move the handbrake locks the rear wheels for a handbrake turn instead.
+		var burnout = handbrake && throttle > 0.0f && absSpeed < (_burnout ? BurnoutKeepSpeed : BurnoutStartSpeed);
+		_burnout = burnout;
+
+		if ( handbrake && !burnout )
 		{
 			throttle = 0.0f;
 		}
@@ -113,9 +124,9 @@ public sealed partial class FourWheelVehicle
 		}
 
 		UpdateSteering( controls.Steering, absSpeed );
-		UpdatePowerslide( controls, powerslide, speed );
+		UpdatePowerslide( controls, powerslide, burnout, speed );
 		UpdateEngine( controls, dt, throttle, brake );
-		UpdateHandbrake( throttle, handbrake, powerslide );
+		UpdateHandbrake( throttle, handbrake, powerslide, burnout );
 		UpdateSkidding( handbrake );
 		LimitSpin();
 	}
@@ -180,8 +191,9 @@ public sealed partial class FourWheelVehicle
 
 	/// <summary>
 	/// On the handbrake at speed the tyres swap for slippier ones, and steering into it pushes the nose and tail apart.
+	/// In a burnout the rear tyres slip, and steering swings the tail round the front wheels.
 	/// </summary>
-	private void UpdatePowerslide( VehicleControlParams controls, bool powerslide, float speed )
+	private void UpdatePowerslide( VehicleControlParams controls, bool powerslide, bool burnout, float speed )
 	{
 		if ( !_hasDriver )
 			return;
@@ -189,7 +201,7 @@ public sealed partial class FourWheelVehicle
 		var powerslideLeft = powerslide && controls.HandbrakeLeft;
 		var powerslideRight = powerslide && controls.HandbrakeRight;
 
-		var newTireType = powerslideLeft || powerslideRight ? TireType.Powerslide : powerslide ? TireType.Braking : TireType.Normal;
+		var newTireType = burnout ? TireType.Burnout : powerslideLeft || powerslideRight ? TireType.Powerslide : powerslide ? TireType.Braking : TireType.Normal;
 		if ( newTireType != _tireType )
 		{
 			_tireType = newTireType;
@@ -209,6 +221,18 @@ public sealed partial class FourWheelVehicle
 
 		_powerslideFrontAccel = frontAccel;
 		_powerslideRearAccel = -frontAccel;
+
+		// steering left swings the tail out to the right
+		if ( burnout && controls.Steering != 0 )
+		{
+			// Only the tail is pushed: the front tyres grip, the rear ones barely do, so it swings round the front
+			// easing off towards the spin rate, so it turns at a steady pace rather than winding up
+			var steer = controls.Steering.Clamp( -1, 1 );
+			var yawRate = _body.AngularVelocity.Dot( WorldRotation.Up ).RadianToDegree() * -MathF.Sign( steer );
+			var ease = (1.0f - yawRate / MathF.Max( Steering.BurnoutSpinRate * MathF.Abs( steer ), 1.0f )).Clamp( 0, 1 );
+			_powerslideRearAccel = Steering.BurnoutSpinAccel * FunctionalScale * MetersPerInch * steer * controls.Throttle.Clamp( 0, 1 ) * ease;
+			_powerslideFrontAccel = 0;
+		}
 	}
 
 	private void SetWheelFriction( int wheelIndex, TireType type )
@@ -217,6 +241,8 @@ public sealed partial class FourWheelVehicle
 		_wheels[wheelIndex].TyreFriction = type switch
 		{
 			TireType.Powerslide => axle.SkidFriction,
+			// the spinning rear tyres barely grip, so they smoke rather than drive the car along
+			TireType.Burnout => wheelIndex >= 2 ? axle.SkidFriction * 0.2f : axle.Friction,
 			TireType.Braking => axle.BrakeFriction,
 			_ => axle.Friction,
 		};
@@ -250,7 +276,7 @@ public sealed partial class FourWheelVehicle
 		}
 	}
 
-	private void UpdateHandbrake( float throttle, bool handbrake, bool powerslide )
+	private void UpdateHandbrake( float throttle, bool handbrake, bool powerslide, bool burnout )
 	{
 		// The hill-start assist holds grounded wheels while throttle opposes a rollback.
 		var hillHold = !powerslide && throttle * _state.Speed < 0 &&
@@ -259,7 +285,10 @@ public sealed partial class FourWheelVehicle
 		_handbrakeOn = handbrake || (hillHold && _wheels.Any( w => w.InContact ));
 		for ( int i = 0; i < WheelCount; i++ )
 		{
-			_wheels[i].Locked = (handbrake && i >= 2) || (hillHold && _wheels[i].InContact);
+			// In a burnout nothing's held: the driven rear wheels spin, and the front ones roll where they're steered,
+			// so the car swings round the inside front wheel
+			var held = !burnout && i >= 2;
+			_wheels[i].Locked = (handbrake && held) || (hillHold && _wheels[i].InContact);
 		}
 	}
 
@@ -367,7 +396,9 @@ public sealed partial class FourWheelVehicle
 
 				var wheel = _wheels[i];
 				var opposingSpin = !wheel.InContact && throttle * wheel.AngularVelocity < 0f;
-				wheel.Torque = _state.EngineRpm < Engine.MaxRpm || opposingSpin
+				// in a burnout only the rear wheels are driven
+				wheel.Torque = _burnout && i < 2 ? 0f
+					: _state.EngineRpm < Engine.MaxRpm || opposingSpin
 					? boostFactor * wheelForceByThrottle * axle.TorqueFactor * _torqueScale * wheel.Radius * MetersPerInch
 					: 0f;
 			}

@@ -7,7 +7,7 @@ namespace Sandbox;
 public sealed partial class BuilderGeometry
 {
 	// Bump when recipes change so hotload cannot reuse old meshes/collision.
-	public const int GeometryVersion = 15;
+	public const int GeometryVersion = 16;
 
 	const float TextureUnit = BuilderCatalog.Unit;
 
@@ -64,6 +64,18 @@ public sealed partial class BuilderGeometry
 		var model = geometry.Finish( key, collision );
 		faces?.AddRange( geometry.fittedFaces );
 		return model;
+	}
+
+	static readonly Dictionary<BuilderShapeKey, Vector3> CatalogSizes = new();
+
+	internal static Vector3 GetSize( BuilderShapeKey key )
+	{
+		if ( key.Fit ) return key.Size;
+		if ( CatalogSizes.TryGetValue( key, out var size ) ) return size;
+
+		Scratch.Clear();
+		Scratch.Build( key.Shape, key.Size, key.Parameter( 0 ) );
+		return CatalogSizes[key] = BBox.FromPoints( Scratch.triangles ).Size;
 	}
 
 	/// <summary>The catalog model for a spawn menu piece, shared and cached for the session.</summary>
@@ -176,8 +188,8 @@ public sealed partial class BuilderGeometry
 			if ( hasSphere ) AddSphereCollision( builder, scale, offset );
 		}
 
-		return builder.WithHullBounds( bounds ).WithViewBounds( bounds )
-			.WithName( $"builder/{key.Shape}_{key.X}x{key.Y}x{key.Z}_{key.P0}_{key.P1}_{key.P2}_{key.P3}_{key.P4}_{key.P5}_{key.P6}_{key.P7}{(key.Fit ? "f" : "")}_v{GeometryVersion}" )
+		return builder.WithMass( 0 ).WithHullBounds( bounds ).WithViewBounds( bounds )
+			.WithName( "" )
 			.WithSurface( "plastic" ).Create();
 	}
 

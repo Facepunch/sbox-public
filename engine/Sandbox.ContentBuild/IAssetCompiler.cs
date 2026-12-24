@@ -7,6 +7,9 @@ namespace Sandbox.ContentBuild;
 /// </summary>
 public interface IAssetCompiler
 {
+	/// <summary>Discover shader sources under the build locks, before inventory and material description.</summary>
+	IReadOnlySet<string> PrepareShaders() => new HashSet<string>();
+
 	/// <summary>
 	/// How sources with this extension (".vmat") are built, and the extension of their primary output (".vmat_c").
 	/// </summary>
@@ -47,6 +50,9 @@ public enum AssetKind
 
 	/// <summary>Audited: reads no other asset's compiled output.</summary>
 	Compiled,
+
+	/// <summary>A shader archive, scheduled before equally ready resource jobs.</summary>
+	Shader,
 
 	/// <summary>Reads other assets' compiled outputs; describing it lists them before it compiles.</summary>
 	Described,
@@ -99,7 +105,16 @@ public sealed record CompileResult(
 /// <param name="Game">Another asset's compiled output that was read, which records keep as a prerequisite.</param>
 public sealed record InputFact( string Path, bool Exists, uint Checksum, bool Game = false );
 
-public sealed record SpecialDependency( string Compiler, uint Data, string Name, uint Fingerprint );
+public sealed record SpecialDependency( string Compiler, uint Data, string Name, uint Fingerprint )
+{
+	public const string MaterialShader = "SlangMaterialCompiler";
+	public const string MaterialShaderVersion = "3";
+
+	// The module is the first field after the version in SlangMaterialCompiler.ShaderDependency.
+	internal string ShaderSource() =>
+		Compiler == MaterialShader && Name.Split( '|', 3 ) is [MaterialShaderVersion, var path, _]
+			? Path.GetFullPath( Uri.UnescapeDataString( path ) ) : null;
+}
 
 /// <param name="Source">Absolute path of the source whose compiled output is read.</param>
 /// <param name="Compiled">Absolute path of the compiled file that was there to read, or null.</param>

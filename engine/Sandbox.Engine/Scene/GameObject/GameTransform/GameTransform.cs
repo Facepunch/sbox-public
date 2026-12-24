@@ -86,6 +86,18 @@ public partial class GameTransform
 		}
 	}
 
+	bool ValidateLocalWrite( in Transform value, string property )
+	{
+		if ( value.IsValid ) return true;
+
+		var reason = !value.Position.IsFinite ? "position must be finite"
+			: !value.Scale.IsFinite ? "scale must be finite"
+			: !value.Rotation.IsFinite ? "rotation must be finite"
+			: "a zero quaternion is invalid. Use Rotation.Identity for no rotation";
+		ExceptionThrottle.WarnInvalidValue( GameObject, property, reason );
+		return false;
+	}
+
 	/// <summary>
 	/// The current local transform.
 	/// </summary>
@@ -108,14 +120,11 @@ public partial class GameTransform
 			if ( value == default )
 				value = Transform.Zero;
 
-			if ( value.Position.IsNaN )
-			{
-				Log.Warning( "Ignoring NaN Position" );
+			if ( !ValidateLocalWrite( value, nameof( GameObject.LocalTransform ) ) )
 				return;
-			}
 
-			if ( !(GameObject?.CanUpdateTransform( Local, ref value ) ?? false) )
-				return;
+			if ( GameObject is null ) return;
+			GameObject.ApplyTransformRestrictions( ref value, worldSpace: false );
 
 			if ( Proxy is not null )
 			{
@@ -159,7 +168,7 @@ public partial class GameTransform
 	/// </summary>
 	internal bool SetLocalTransformFast( in Transform value )
 	{
-		if ( _targetLocal == value )
+		if ( !value.IsValid || _targetLocal == value )
 			return false;
 
 		GameObject._net?.MarkTransformDirty( _targetLocal, value );
@@ -177,6 +186,8 @@ public partial class GameTransform
 	/// </summary>
 	internal void SetLocalTransformExact( in Transform value )
 	{
+		if ( !value.IsValid ) return;
+
 		// Exact bitwise comparison — avoid Vector3/Rotation operator== which use AlmostEqual
 		if ( _targetLocal.Position.Equals( value.Position )
 			&& _targetLocal.Rotation.Equals( value.Rotation )
@@ -248,8 +259,8 @@ public partial class GameTransform
 
 		set
 		{
-			if ( !(GameObject?.CanUpdateTransform( World, ref value ) ?? false) )
-				return;
+			if ( GameObject is null ) return;
+			GameObject.ApplyTransformRestrictions( ref value, worldSpace: true );
 
 			SetWorldInternal( value );
 		}
@@ -264,11 +275,8 @@ public partial class GameTransform
 		if ( value == default )
 			value = Transform.Zero;
 
-		if ( value.Position.IsNaN )
-		{
-			Log.Warning( "Ignoring NaN Position" );
+		if ( !ValidateLocalWrite( value, nameof( GameObject.WorldTransform ) ) )
 			return;
-		}
 
 		if ( Proxy is not null )
 		{
@@ -285,7 +293,8 @@ public partial class GameTransform
 		}
 
 		var localTransform = GameObject.Parent.WorldTransform.ToLocal( value );
-		SetLocalTransform( localTransform, interpolate );
+		if ( ValidateLocalWrite( localTransform, nameof( GameObject.WorldTransform ) ) )
+			SetLocalTransform( localTransform, interpolate );
 	}
 
 	/// <summary>
@@ -394,6 +403,9 @@ public partial class GameTransform
 
 	internal void FromNetwork( Transform transform, bool clearInterpolation, double time )
 	{
+		// Reject the whole sample before it can replace a good target or clear interpolation.
+		if ( !transform.IsValid ) return;
+
 		if ( !Application.IsHeadless && GameObject.Network.Interpolation && !clearInterpolation )
 		{
 			var buffer = _networkTransformBuffer ??= new( TransformState.CreateInterpolator() );

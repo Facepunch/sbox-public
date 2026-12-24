@@ -90,7 +90,7 @@ public static partial class Storage
 
 	internal static void ClientShutdown()
 	{
-		SteamNative.Workshop.ShutdownClientQueries();
+		lock ( installReadLock ) SteamNative.Workshop.ShutdownClientQueries();
 
 		if ( Application.IsDedicatedServer ) return;
 
@@ -213,7 +213,9 @@ public static partial class Storage
 			var result = await QueryFilesAsync( ids, default, 0 );
 			foreach ( var latest in result.Items )
 			{
-				var item = GetInstallInfo( latest.Id );
+				if ( !subscriptionsInitialized ) return;
+				var item = await ReadInstallInfoAsync( latest.Id, default );
+				if ( !subscriptionsInitialized || !subscribed.Contains( latest.Id ) ) continue;
 				if ( item is not { IsInstalled: true, IsDownloading: false } ) continue;
 
 				if ( item.NeedsDownload( latest ) )

@@ -65,6 +65,36 @@ Toast
 		color: $platform-muted;
 	}
 
+	// With a key to press in it - its input glyph, in line with the words
+	.subtitle.keyed
+	{
+		flex-direction: row;
+		align-items: center;
+		gap: 5px;
+
+		.glyph
+		{
+			flex-shrink: 0;
+			height: 22px;
+			aspect-ratio: 1;
+			background-size: contain;
+			background-repeat: no-repeat;
+			background-position: center;
+		}
+
+		.plus
+		{
+			font-weight: 700;
+			color: $platform-faint;
+		}
+	}
+
+	// Something's wrong - its icon in red
+	&.script-errors i
+	{
+		color: $platform-danger;
+	}
+
 	&.loading
 	{
 		i

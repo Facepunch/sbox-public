@@ -29,4 +29,8 @@
     <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Borealis.ShaderRuntime\Borealis.ShaderRuntime.csproj" Private="false" />
+  </ItemGroup>
+
 </Project>

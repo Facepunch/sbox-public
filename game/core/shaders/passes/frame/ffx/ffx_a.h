@@ -1,16 +1,26 @@
 //==============================================================================================================================
 //
-//                                               [A] SHADER PORTABILITY 1.20200914
+//                                               [A] SHADER PORTABILITY 1.20210629
 //
 //==============================================================================================================================
 // FidelityFX Super Resolution Sample
 //
 // Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
-//
-// This file is part of the FidelityFX Super Resolution beta which is 
-// released under the BETA SOFTWARE EVALUATION LICENSE AGREEMENT.
-//
-// See file LICENSE.txt for full license details.
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files(the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and / or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions :
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
 //------------------------------------------------------------------------------------------------------------------------------
 // MIT LICENSE
 // ===========
@@ -40,6 +50,7 @@
 // A_GLSL .... Using GLSL.
 // A_HLSL .... Using HLSL.
 // A_HLSL_6_2  Using HLSL 6.2 with new 'uint16_t' and related types (requires '-enable-16bit-types').
+// A_NO_16_BIT_CAST Don't use instructions that are not availabe in SPIR-V (needed for running A_HLSL_6_2 on Vulkan)
 // A_GCC ..... Using a GCC compatible compiler (else assume MSVC compatible compiler by default).
 // =======
 // A_BYTE .... Support 8-bit integer.
@@ -141,8 +152,7 @@
 //                                                       CPU/GPU PORTING
 //
 //------------------------------------------------------------------------------------------------------------------------------
-// Hackary to get CPU and GPU to share all setup code, without duplicate code paths.
-// Unfortunately this is the level of "ugly" that is required since the languages are very different.
+// Get CPU and GPU to share all setup code, without duplicate code paths.
 // This uses a lower-case prefix for special vector constructs.
 //  - In C restrict pointers are used.
 //  - In the shading language, in/inout/out arguments are used.
@@ -250,7 +260,7 @@
   A_STATIC AD1 AAbsD1(AD1 a){return fabs(a);}
   A_STATIC AF1 AAbsF1(AF1 a){return fabsf(a);}
   A_STATIC AU1 AAbsSU1(AU1 a){return AU1_(abs(ASU1_(a)));}
-  A_STATIC AL1 AAbsSL1(AL1 a){return AL1_(llabs(ASL1_(a)));}
+  A_STATIC AL1 AAbsSL1(AL1 a){return AL1_(labs((long)ASL1_(a)));}
  #endif
 //------------------------------------------------------------------------------------------------------------------------------
  #ifdef A_GCC
@@ -564,7 +574,6 @@
 //------------------------------------------------------------------------------------------------------------------------------
   #ifdef A_LONG
    #extension GL_ARB_gpu_shader_int64:require
-   // TODO: Fixme to more portable extension!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    #extension GL_NV_shader_atomic_int64:require
   #endif
 //------------------------------------------------------------------------------------------------------------------------------
@@ -606,7 +615,6 @@
  #define AU3_AF3(x) floatBitsToUint(AF3(x))
  #define AU4_AF4(x) floatBitsToUint(AF4(x))
 //------------------------------------------------------------------------------------------------------------------------------
- // TODO: How to make sure this is optimal??????????????????????????????????????????????????????????????????????????????????????
  AU1 AU1_AH1_AF1_x(AF1 a){return packHalf2x16(AF2(a,0.0));}
  #define AU1_AH1_AF1(a) AU1_AH1_AF1_x(AF1(a))
 //------------------------------------------------------------------------------------------------------------------------------
@@ -1027,7 +1035,6 @@
 //==============================================================================================================================
 #if defined(A_HLSL) && defined(A_GPU)
  #ifdef A_HLSL_6_2
-  // TODO: Is there anything for these for 6.2??????????????????????????????????????????????????????????????????????????????????
   #define AP1 bool
   #define AP2 bool2
   #define AP3 bool3
@@ -1112,9 +1119,9 @@
  AU3 AAbsSU3(AU3 a){return AU3(abs(ASU3(a)));}
  AU4 AAbsSU4(AU4 a){return AU4(abs(ASU4(a)));}
 //------------------------------------------------------------------------------------------------------------------------------
- AU1 ABfe(AU1 src,AU1 off,AU1 bits){AU1 mask=(1U<<bits)-1;return (src>>off)&mask;}
+ AU1 ABfe(AU1 src,AU1 off,AU1 bits){AU1 mask=(1u<<bits)-1;return (src>>off)&mask;}
  AU1 ABfi(AU1 src,AU1 ins,AU1 mask){return (ins&mask)|(src&(~mask));}
- AU1 ABfiM(AU1 src,AU1 ins,AU1 bits){AU1 mask=(1U<<bits)-1;return (ins&mask)|(src&(~mask));}
+ AU1 ABfiM(AU1 src,AU1 ins,AU1 bits){AU1 mask=(1u<<bits)-1;return (ins&mask)|(src&(~mask));}
 //------------------------------------------------------------------------------------------------------------------------------
  AF1 AClampF1(AF1 x,AF1 n,AF1 m){return max(n,min(x,m));}
  AF2 AClampF2(AF2 x,AF2 n,AF2 m){return max(n,min(x,m));}
@@ -1272,26 +1279,24 @@
   #define AU1_AW2(x) AU1_AW2_x(AW2(x))
   #define AU2_AW4(x) AU2_AW4_x(AW4(x))
 //==============================================================================================================================
-  #ifdef A_HLSL_6_2
+  #if defined(A_HLSL_6_2) && !defined(A_NO_16_BIT_CAST)
    #define AW1_AH1(x) asuint16(x)
    #define AW2_AH2(x) asuint16(x)
    #define AW3_AH3(x) asuint16(x)
    #define AW4_AH4(x) asuint16(x)
   #else
-   // TODO: Does this actually work?????????????????????????????????????????????????????????????????????????????????????????????
    #define AW1_AH1(a) AW1(f32tof16(AF1(a)))
    #define AW2_AH2(a) AW2(AW1_AH1((a).x),AW1_AH1((a).y))
    #define AW3_AH3(a) AW3(AW1_AH1((a).x),AW1_AH1((a).y),AW1_AH1((a).z))
    #define AW4_AH4(a) AW4(AW1_AH1((a).x),AW1_AH1((a).y),AW1_AH1((a).z),AW1_AH1((a).w))
   #endif
 //------------------------------------------------------------------------------------------------------------------------------
-  #ifdef A_HLSL_6_2
+  #if defined(A_HLSL_6_2) && !defined(A_NO_16_BIT_CAST)
    #define AH1_AW1(x) asfloat16(x)
    #define AH2_AW2(x) asfloat16(x)
    #define AH3_AW3(x) asfloat16(x)
    #define AH4_AW4(x) asfloat16(x)
   #else
-   // TODO: Does this actually work?????????????????????????????????????????????????????????????????????????????????????????????
    #define AH1_AW1(a) AH1(f16tof32(AU1(a)))
    #define AH2_AW2(a) AH2(AH1_AW1((a).x),AH1_AW1((a).y))
    #define AH3_AW3(a) AH3(AH1_AW1((a).x),AH1_AW1((a).y),AH1_AW1((a).z))
@@ -1430,18 +1435,6 @@
   AD3 ASatD3(AD3 x){return saturate(x);}
   AD4 ASatD4(AD4 x){return saturate(x);}
  #endif
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//_____________________________________________________________/\_______________________________________________________________
-//==============================================================================================================================
-//                                                         HLSL LONG
-//==============================================================================================================================
- #ifdef A_LONG
-  // TODO!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
- #endif
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//_____________________________________________________________/\_______________________________________________________________
 //==============================================================================================================================
 //                                                         HLSL WAVE
 //==============================================================================================================================
@@ -1509,8 +1502,14 @@
  AF4 AGtZeroF4(AF4 m){return ASatF4(m*AF4_(A_INFP_F));}
 //==============================================================================================================================
  #ifdef A_HALF
-  #define A_INFP_H AH1_AW1(0x7c00u)
-  #define A_INFN_H AH1_AW1(0xfc00u)
+  #ifdef A_HLSL_6_2
+   #define A_INFP_H AH1_AW1((uint16_t)0x7c00u)
+   #define A_INFN_H AH1_AW1((uint16_t)0xfc00u)
+  #else
+   #define A_INFP_H AH1_AW1(0x7c00u)
+   #define A_INFN_H AH1_AW1(0xfc00u)
+  #endif
+
 //------------------------------------------------------------------------------------------------------------------------------
   AH1 ACpySgnH1(AH1 d,AH1 s){return AH1_AW1(AW1_AH1(d)|(AW1_AH1(s)&AW1_(0x8000u)));}
   AH2 ACpySgnH2(AH2 d,AH2 s){return AH2_AW2(AW2_AH2(d)|(AW2_AH2(s)&AW2_(0x8000u)));}
@@ -1650,11 +1649,6 @@
 //   V_PK_FMA_F16 i,i,k0.x,0
 //   V_PERM_B32 r.x,i,i,k1
 //   V_PERM_B32 r.y,i,i,k2
-//------------------------------------------------------------------------------------------------------------------------------
-// TODO
-// ====
-//  - Make sure the compiler does the right thing.
-//  - Define float to byte conversion rules.
 //==============================================================================================================================
  // Peak range for 32-bit and 16-bit operations.
  #define A_BUC_32 (255.0)
@@ -1663,7 +1657,6 @@
  #if 1
   // Designed to be one V_CVT_PKACCUM_U8_F32.
   // The extra min is required to pattern match to V_CVT_PKACCUM_U8_F32.
-  // TODO: Verify associated SWDEV-200428 JIRA has this fixed!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   AU1 ABuc0ToU1(AU1 d,AF1 i){return (d&0xffffff00u)|((min(AU1(i),255u)    )&(0x000000ffu));}
   AU1 ABuc1ToU1(AU1 d,AF1 i){return (d&0xffff00ffu)|((min(AU1(i),255u)<< 8)&(0x0000ff00u));}
   AU1 ABuc2ToU1(AU1 d,AF1 i){return (d&0xff00ffffu)|((min(AU1(i),255u)<<16)&(0x00ff0000u));}
@@ -1726,11 +1719,6 @@
 //     ... 
 //  255 : 127/512
 //      : 1/4 (just outside the encoding range)
-//------------------------------------------------------------------------------------------------------------------------------
-// TODO
-// ====
-//  - Make sure the compiler does the right thing.
-//  - Define float to byte conversion rules.
 //==============================================================================================================================
  // Peak range for 32-bit and 16-bit operations.
  #define A_BSC_32 (127.0)
@@ -1806,12 +1794,6 @@
 //------------------------------------------------------------------------------------------------------------------------------
 // The one Newton Raphson iteration form of rsq() was skipped (requires 6 ops total).
 // Same with sqrt(), as this could be x*rsq() (7 ops).
-//------------------------------------------------------------------------------------------------------------------------------
-// IDEAS
-// =====
-//  - Polaris hardware has 16-bit support, but non-double rate.
-//    Could be possible still get part double rate for some of this logic, 
-//    by clearing out the lower half's sign when necessary and using 32-bit ops...
 //==============================================================================================================================
  #ifdef A_HALF
   // Minimize squared error across full positive range, 2 ops.
@@ -1895,7 +1877,7 @@
  AF4 Quart(AF4 a) { a = a * a; return a * a; }
  AF4 Oct(AF4 a) { a = a * a; a = a * a; return a * a; }
  //------------------------------------------------------------------------------------------------------------------------------
- AF1 APrxPQToGamme2(AF1 a) { return Quart(a); }
+ AF1 APrxPQToGamma2(AF1 a) { return Quart(a); }
  AF1 APrxPQToLinear(AF1 a) { return Oct(a); }
  AF1 APrxLoGamma2ToPQ(AF1 a) { return AF1_AU1((AU1_AF1(a) >> AU1_(2)) + AU1_(0x2F9A4E46)); }
  AF1 APrxMedGamma2ToPQ(AF1 a) { AF1 b = AF1_AU1((AU1_AF1(a) >> AU1_(2)) + AU1_(0x2F9A4E46)); AF1 b4 = Quart(b); return b - b * (b4 - a) / (AF1_(4.0) * b4); }
@@ -1904,7 +1886,7 @@
  AF1 APrxMedLinearToPQ(AF1 a) { AF1 b = AF1_AU1((AU1_AF1(a) >> AU1_(3)) + AU1_(0x378D8723)); AF1 b8 = Oct(b); return b - b * (b8 - a) / (AF1_(8.0) * b8); }
  AF1 APrxHighLinearToPQ(AF1 a) { return sqrt(sqrt(sqrt(a))); }
  //------------------------------------------------------------------------------------------------------------------------------
- AF2 APrxPQToGamme2(AF2 a) { return Quart(a); }
+ AF2 APrxPQToGamma2(AF2 a) { return Quart(a); }
  AF2 APrxPQToLinear(AF2 a) { return Oct(a); }
  AF2 APrxLoGamma2ToPQ(AF2 a) { return AF2_AU2((AU2_AF2(a) >> AU2_(2)) + AU2_(0x2F9A4E46)); }
  AF2 APrxMedGamma2ToPQ(AF2 a) { AF2 b = AF2_AU2((AU2_AF2(a) >> AU2_(2)) + AU2_(0x2F9A4E46)); AF2 b4 = Quart(b); return b - b * (b4 - a) / (AF1_(4.0) * b4); }
@@ -1913,7 +1895,7 @@
  AF2 APrxMedLinearToPQ(AF2 a) { AF2 b = AF2_AU2((AU2_AF2(a) >> AU2_(3)) + AU2_(0x378D8723)); AF2 b8 = Oct(b); return b - b * (b8 - a) / (AF1_(8.0) * b8); }
  AF2 APrxHighLinearToPQ(AF2 a) { return sqrt(sqrt(sqrt(a))); }
  //------------------------------------------------------------------------------------------------------------------------------
- AF3 APrxPQToGamme2(AF3 a) { return Quart(a); }
+ AF3 APrxPQToGamma2(AF3 a) { return Quart(a); }
  AF3 APrxPQToLinear(AF3 a) { return Oct(a); }
  AF3 APrxLoGamma2ToPQ(AF3 a) { return AF3_AU3((AU3_AF3(a) >> AU3_(2)) + AU3_(0x2F9A4E46)); }
  AF3 APrxMedGamma2ToPQ(AF3 a) { AF3 b = AF3_AU3((AU3_AF3(a) >> AU3_(2)) + AU3_(0x2F9A4E46)); AF3 b4 = Quart(b); return b - b * (b4 - a) / (AF1_(4.0) * b4); }
@@ -1922,7 +1904,7 @@
  AF3 APrxMedLinearToPQ(AF3 a) { AF3 b = AF3_AU3((AU3_AF3(a) >> AU3_(3)) + AU3_(0x378D8723)); AF3 b8 = Oct(b); return b - b * (b8 - a) / (AF1_(8.0) * b8); }
  AF3 APrxHighLinearToPQ(AF3 a) { return sqrt(sqrt(sqrt(a))); }
  //------------------------------------------------------------------------------------------------------------------------------
- AF4 APrxPQToGamme2(AF4 a) { return Quart(a); }
+ AF4 APrxPQToGamma2(AF4 a) { return Quart(a); }
  AF4 APrxPQToLinear(AF4 a) { return Oct(a); }
  AF4 APrxLoGamma2ToPQ(AF4 a) { return AF4_AU4((AU4_AF4(a) >> AU4_(2)) + AU4_(0x2F9A4E46)); }
  AF4 APrxMedGamma2ToPQ(AF4 a) { AF4 b = AF4_AU4((AU4_AF4(a) >> AU4_(2)) + AU4_(0x2F9A4E46)); AF4 b4 = Quart(b); return b - b * (b4 - a) / (AF1_(4.0) * b4); }
@@ -1938,9 +1920,6 @@
 //------------------------------------------------------------------------------------------------------------------------------
 // Approximate answers to transcendental questions.
 //------------------------------------------------------------------------------------------------------------------------------
-// TODO
-// ====
-//  - Verify packed math ABS is correctly doing an AND.
 //==============================================================================================================================
  #if 1
   // Valid input range is {-1 to 1} representing {0 to 2 pi}.
@@ -2001,7 +1980,6 @@
   AU3 AZolOrU3(AU3 x,AU3 y){return max(x,y);}
   AU4 AZolOrU4(AU4 x,AU4 y){return max(x,y);}
 //==============================================================================================================================
-  // TODO: Check that these are one conversion op!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   AU1 AZolF1ToU1(AF1 x){return AU1(x);}
   AU2 AZolF2ToU2(AF2 x){return AU2(x);}
   AU3 AZolF3ToU3(AF3 x){return AU3(x);}
@@ -2080,7 +2058,6 @@
   AW3 AZolOrW3(AW3 x,AW3 y){return max(x,y);}
   AW4 AZolOrW4(AW4 x,AW4 y){return max(x,y);}
 //==============================================================================================================================
-  // TODO: Verify this actually works!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   // Uses denormal trick.
   AW1 AZolH1ToW1(AH1 x){return AW1_AH1(x*AH1_AW1(AW1_(1)));}
   AW2 AZolH2ToW2(AH2 x){return AW2_AH2(x*AH2_AW2(AW2_(1)));}
@@ -2259,7 +2236,6 @@
  #endif
 //==============================================================================================================================
  #ifdef A_HALF
-  // TODO: Verify compiler packs constants correctly as specified for 'k' on last MAD/FMA!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   AH1 ATo709H1(AH1 c){AH3 j=AH3(0.018*4.5,4.5,0.45);AH2 k=AH2(1.099,-0.099);
    return clamp(j.x  ,c*j.y  ,pow(c,j.z  )*k.x  +k.y  );}
   AH2 ATo709H2(AH2 c){AH3 j=AH3(0.018*4.5,4.5,0.45);AH2 k=AH2(1.099,-0.099);
@@ -2271,7 +2247,6 @@
   AH2 AToGammaH2(AH2 c,AH1 rcpX){return pow(c,AH2_(rcpX));}
   AH3 AToGammaH3(AH3 c,AH1 rcpX){return pow(c,AH3_(rcpX));}
 //------------------------------------------------------------------------------------------------------------------------------
-  // TODO: Verify compiler packs constants correctly as specified for 'k' on last MAD/FMA!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   AH1 AToSrgbH1(AH1 c){AH3 j=AH3(0.0031308*12.92,12.92,1.0/2.4);AH2 k=AH2(1.055,-0.055);
    return clamp(j.x  ,c*j.y  ,pow(c,j.z  )*k.x  +k.y  );}
   AH2 AToSrgbH2(AH2 c){AH3 j=AH3(0.0031308*12.92,12.92,1.0/2.4);AH2 k=AH2(1.055,-0.055);

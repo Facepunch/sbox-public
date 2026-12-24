@@ -25,6 +25,15 @@ internal static class QualitySettings
 	[ConVar( "r.refraction.blur", Help = "Blur what's seen through rough glass. Off makes the frame copy refraction reads cheaper." )]
 	public static bool RefractionBlur { get; set; } = true;
 
+	[ConVar( "volume_fog_width", Max = 512, Help = "Volumetric fog froxels across the view, in steps of 8." )]
+	public static int VolumetricFogWidth { get; set; } = 240;
+
+	[ConVar( "volume_fog_height", Max = 512, Help = "Volumetric fog froxels down the view, in steps of 8." )]
+	public static int VolumetricFogHeight { get; set; } = 160;
+
+	[ConVar( "volume_fog_depth", Max = 256, Help = "Volumetric fog froxels into the view." )]
+	public static int VolumetricFogDepth { get; set; } = 64;
+
 	/// <summary>
 	/// Whether foliage, and anything else whose vertices sway in its shader, casts shadows. Such casters are drawn into every
 	/// shadow map every frame; off leaves them out.

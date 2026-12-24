@@ -70,7 +70,8 @@ public static class LauncherEnvironment
 
 	public static void Init()
 	{
-		AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
+		if ( System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported )
+			AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
 
 		GamePath = System.IO.Path.TrimEndingDirectorySeparator( AppContext.BaseDirectory );
 
@@ -123,10 +124,12 @@ public static class LauncherEnvironment
 
 	private static void UpdateNativeDllPath( string nativeDllPath )
 	{
-		// WARNING: this calls into Sandbox.Engine.dll - so we need to put it in
-		// this method, which is executed AFTER CurrentDomain_AssemblyResolve is set
-		// so that managed can find the correct dll
+		// Keep this after assembly resolution is installed: the shared runtime is not beside the executable.
+#if SBOX_DESKTOP
+		NativeLibraryPaths.Current = nativeDllPath;
+#else
 		NetCore.NativeDllPath = nativeDllPath;
+#endif
 
 		//
 		// Put our native dll path first so that when looking up native dlls we'll

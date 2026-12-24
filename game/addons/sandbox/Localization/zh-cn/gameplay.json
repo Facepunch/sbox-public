@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "镜头与运动",
     "effects.group.detail_texture": "细节与质感",
     "effects.group.art_styles": "艺术风格",
-    "effects.group.effects": "效果",
-    "freecam.title": "自由镜头",
-    "freecam.timescale": "时间倍率",
-    "freecam.smoothing": "镜头平滑",
-    "freecam.depth_of_field": "景深",
-    "freecam.blur": "模糊强度",
-    "freecam.focal_distance": "对焦距离",
-    "freecam.focal_range": "对焦范围"
+    "effects.group.effects": "效果"
 }

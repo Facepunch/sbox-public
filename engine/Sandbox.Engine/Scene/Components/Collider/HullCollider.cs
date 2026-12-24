@@ -153,7 +153,11 @@ public sealed class HullCollider : Collider
 	internal override void UpdateShape()
 	{
 		if ( !Shape.IsValid() )
+		{
+			if ( Type != PrimitiveType.Points || Points is { Count: > 0 } )
+				TryCreateMissingShape();
 			return;
+		}
 
 		var body = Rigidbody;
 		var world = Transform.TargetWorld;

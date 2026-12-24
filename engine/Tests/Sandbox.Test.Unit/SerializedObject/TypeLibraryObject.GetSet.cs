@@ -6,6 +6,77 @@ namespace SerializedObjectTests;
 
 public partial class SerializedObjectTest
 {
+	class NullArrayFieldHolder
+	{
+		public string[] Strings = null;
+	}
+
+	/// <summary>
+	/// A null array field should be editable as a collection, like a null array property.
+	/// Reproduces <see href="https://github.com/Facepunch/sbox-public/issues/2468">Facepunch/sbox-public#2468</see>.
+	/// </summary>
+	[TestMethod]
+	public void NullArrayFieldTryGetAsObjectCreatesEmptyArray()
+	{
+		var source = new NullArrayFieldHolder();
+
+		var prop = typeLibrary.GetSerializedObject( source ).GetProperty( nameof( NullArrayFieldHolder.Strings ) );
+		Assert.IsNotNull( prop, "Couldn't find field" );
+		Assert.IsTrue( prop.IsField );
+
+		Assert.IsTrue( prop.TryGetAsObject( out var obj ) );
+		Assert.IsInstanceOfType( obj, typeof( SerializedCollection ) );
+		Assert.IsNotNull( source.Strings );
+		Assert.AreEqual( 0, source.Strings.Length );
+	}
+
+	class PrivateNullArrayFieldHolder
+	{
+		[Property]
+		private readonly string[] _a = null;
+
+		[Property]
+		private string[] _b = null;
+
+		public string[] A => _a;
+		public string[] B => _b;
+	}
+
+	static void AssertPrivateArrayFieldIsEmptyCollection( SerializedObject so, string name )
+	{
+		var prop = so.GetProperty( name );
+		Assert.IsNotNull( prop, $"Couldn't find field {name}" );
+		Assert.IsTrue( prop.IsField );
+		Assert.AreEqual( typeof( string[] ), prop.PropertyType );
+
+		Assert.IsTrue( prop.TryGetAsObject( out var obj ), $"TryGetAsObject failed for {name}" );
+		var collection = obj as SerializedCollection;
+		Assert.IsNotNull( collection, $"{name} wasn't a SerializedCollection" );
+		Assert.AreEqual( typeof( string ), collection.ValueType );
+		Assert.AreEqual( 0, collection.Count() );
+		Assert.IsInstanceOfType( collection.TargetObject, typeof( string[] ) );
+		Assert.AreEqual( 0, ((string[])collection.TargetObject).Length );
+	}
+
+	/// <summary>
+	/// Private [Property] array fields, including readonly ones, should be editable as collections when null.
+	/// Reproduces <see href="https://github.com/Facepunch/sbox-public/issues/2468">Facepunch/sbox-public#2468</see>.
+	/// </summary>
+	[TestMethod]
+	public void PrivateNullArrayFieldsTryGetAsObjectCreateEmptyArrays()
+	{
+		var source = new PrivateNullArrayFieldHolder();
+		var so = typeLibrary.GetSerializedObject( source );
+
+		AssertPrivateArrayFieldIsEmptyCollection( so, "_b" );
+		Assert.IsNotNull( source.B );
+		Assert.AreEqual( 0, source.B.Length );
+
+		AssertPrivateArrayFieldIsEmptyCollection( so, "_a" );
+		Assert.IsNotNull( source.A );
+		Assert.AreEqual( 0, source.A.Length );
+	}
+
 	[TestMethod]
 	public void GetSet_String()
 	{

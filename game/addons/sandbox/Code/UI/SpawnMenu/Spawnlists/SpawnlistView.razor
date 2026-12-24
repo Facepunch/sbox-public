@@ -112,16 +112,57 @@
 
     /// <summary>
     /// Search text, only the built-in lists have a box for it since editing can't reorder a filtered list.
+    /// Searching looks through every spawnlist, not just this one.
     /// </summary>
-    string Filter { get; set; }
+    string Filter
+    {
+        get;
+        set
+        {
+            field = value;
+            if ( string.IsNullOrWhiteSpace( value ) ) _searchable = null;
+        }
+    }
+
+    /// <summary>
+    /// What a search looks through, gathered when one starts.
+    /// </summary>
+    List<SpawnlistItem> _searchable;
 
     SpawnMenuIconSize IconSize => SpawnMenuIconSizeExtensions.Current;
     SpawnMenuIconSize _lastIconSize = SpawnMenuIconSizeExtensions.Current;
 
+    /// <summary>
+    /// The content of every spawnlist, this one's first.
+    /// </summary>
+    static List<SpawnlistItem> AllContent( SpawnlistData first )
+    {
+        var lists = new List<SpawnlistData> { first };
+        lists.AddRange( SpawnlistResource.GetAvailable().Select( x => x.ToData() ) );
+
+        foreach ( var entry in SpawnlistData.GetAll() )
+        {
+            try
+            {
+                lists.Add( SpawnlistData.Load( entry ) );
+            }
+            catch ( Exception e )
+            {
+                Log.Warning( e, $"Could not load spawnlist {entry.Id}" );
+            }
+        }
+
+        return lists.SelectMany( x => x.Items )
+            .Where( x => x.IsContent && x.Ident is not null )
+            .DistinctBy( x => x.Ident, StringComparer.OrdinalIgnoreCase )
+            .ToList();
+    }
+
     IReadOnlyList<SpawnlistItem> VisibleItems( SpawnlistData data )
     {
-        var visible = data.Items.Where( SpawnMenuModels.IsVisible );
-        if ( string.IsNullOrWhiteSpace( Filter ) ) return visible.ToList();
+        if ( string.IsNullOrWhiteSpace( Filter ) ) return data.Items.Where( SpawnMenuModels.IsVisible ).ToList();
+
+        var visible = (_searchable ??= AllContent( data )).Where( SpawnMenuModels.IsVisible );
 
         return visible.Where( item => item.IsContent && ((item.Title?.Contains( Filter, StringComparison.CurrentCultureIgnoreCase ) ?? false)
             || item.Ident.Contains( Filter, StringComparison.OrdinalIgnoreCase )) ).ToList();

@@ -1,0 +1,308 @@
+@import "/Platform/_platform.scss";
+
+ErrorsPanel
+{
+	@include platform-side-panel;
+
+	// Up off the dock over the errors button, as tall as what's in it up to the top of the screen. Horizontal position
+	// is set in ErrorsPanel.Tick.
+	top: auto;
+	right: auto;
+	width: 560px;
+	max-height: 70%;
+	transform: translateY( 24px );
+
+	&.open
+	{
+		transform: translateY( 0px );
+	}
+
+	> .panel
+	{
+		flex-grow: 0;
+		flex-shrink: 1;
+		min-height: 0;
+	}
+
+	PanelHead .tile i
+	{
+		color: $platform-danger;
+	}
+
+	.list
+	{
+		flex-direction: column;
+		flex-shrink: 1;
+		min-height: 0;
+		gap: 4px;
+		padding: 0 8px 8px 8px;
+		overflow-y: scroll;
+	}
+
+	.entry
+	{
+		flex-direction: column;
+		flex-shrink: 0;
+	}
+
+	// Its errors open under it
+	.row.has-details
+	{
+		cursor: pointer;
+	}
+
+	.row.open
+	{
+		border-radius: $platform-radius $platform-radius 0 0;
+	}
+
+	.chevron
+	{
+		flex-shrink: 0;
+		font-size: 18px;
+		color: $platform-icon;
+	}
+
+	// Its script errors, one after another
+	.details
+	{
+		flex-direction: column;
+		gap: 8px;
+		padding: 8px;
+		border-radius: 0 0 $platform-radius $platform-radius;
+		background-color: rgba( 0, 0, 0, 0.3 );
+	}
+
+	// Where the addon's from - a link to its Workshop page
+	.origin
+	{
+		align-self: flex-start;
+		align-items: center;
+		gap: 4px;
+		font-size: 11px;
+		color: $platform-muted;
+		cursor: pointer;
+
+		// A thin line a little under the text, rather than the font's own underline hard against it
+		label
+		{
+			font-family: "Roboto Mono";
+			padding-bottom: 2px;
+			border-bottom: 1px solid rgba( $platform-muted, 0.4 );
+		}
+
+		i
+		{
+			font-size: 13px;
+		}
+
+		&:hover
+		{
+			color: $platform-text;
+
+			label
+			{
+				border-bottom-color: $platform-text;
+			}
+		}
+	}
+
+	// One error - where it is, what's wrong, then the line itself
+	.error
+	{
+		flex-direction: column;
+		flex-shrink: 0;
+		gap: 5px;
+		padding: 2px;
+	}
+
+	.where
+	{
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		font-family: "Roboto Mono";
+		font-size: 11px;
+
+		// The compiler's name for it, on a red chip
+		.code
+		{
+			flex-shrink: 0;
+			padding: 1px 6px;
+			border-radius: $platform-radius;
+			background-color: rgba( $platform-danger, 0.18 );
+			font-weight: 700;
+			color: $platform-danger;
+		}
+
+		.file
+		{
+			flex-shrink: 1;
+			min-width: 0;
+			color: $platform-text;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.pos
+		{
+			flex-shrink: 0;
+			color: $platform-faint;
+		}
+	}
+
+	// In full, however long - nothing cut short here
+	.what
+	{
+		font-family: $platform-font;
+		font-size: 12px;
+		color: $platform-muted;
+		white-space: normal;
+		user-select: text;
+	}
+
+	// The line it's about, as in an editor - its number in a gutter, the part at fault marked red
+	.source
+	{
+		flex-direction: row;
+		min-width: 0;
+		border-radius: $platform-radius;
+		background-color: rgba( 0, 0, 0, 0.35 );
+		border: 1px solid rgba( 255, 255, 255, 0.05 );
+		font-family: "Roboto Mono";
+		font-size: 11px;
+		overflow: hidden;
+
+		.gutter
+		{
+			flex-shrink: 0;
+			min-width: 34px;
+			padding: 6px 8px;
+			justify-content: flex-end;
+			text-align: right;
+			background-color: rgba( 255, 255, 255, 0.04 );
+			color: $platform-faint;
+		}
+
+		.line
+		{
+			flex-direction: row;
+			flex-shrink: 1;
+			min-width: 0;
+			padding: 6px 10px;
+			overflow: hidden;
+
+			label
+			{
+				flex-shrink: 0;
+				color: #c9d3e6;
+				white-space: pre;
+			}
+
+			.bad
+			{
+				border-radius: 2px;
+				border-bottom: 2px solid $platform-danger;
+				background-color: rgba( $platform-danger, 0.22 );
+				color: #ffd9dc;
+			}
+		}
+	}
+
+	.row
+	{
+		flex-direction: row;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 10px;
+		padding: 6px 8px;
+		border-radius: $platform-radius;
+		background-color: rgba( 255, 255, 255, 0.03 );
+
+		&:hover
+		{
+			background-color: $platform-hover-wash;
+
+			.dismiss
+			{
+				opacity: 1;
+			}
+		}
+	}
+
+	.thumb
+	{
+		flex-shrink: 0;
+		width: 32px;
+		height: 32px;
+		align-items: center;
+		justify-content: center;
+		border-radius: $platform-radius;
+		background-color: $platform-button;
+		background-size: cover;
+		background-position: center;
+
+		i
+		{
+			font-size: 17px;
+			color: $platform-danger;
+		}
+	}
+
+	.text
+	{
+		flex-direction: column;
+		flex-grow: 1;
+		flex-shrink: 1;
+		min-width: 0;
+		gap: 1px;
+		font-family: $platform-font;
+	}
+
+	// What went wrong, in red in a column of its own beside the name - the row centres it
+	.message
+	{
+		flex-shrink: 0;
+	}
+
+	.title, .message, .help
+	{
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.title
+	{
+		font-size: 13px;
+		font-weight: 600;
+		color: $platform-text;
+	}
+
+	.message
+	{
+		font-size: 11px;
+		font-weight: 600;
+		color: $platform-danger;
+	}
+
+	.help
+	{
+		font-size: 11px;
+		color: $platform-muted;
+	}
+
+	.dismiss
+	{
+		@include platform-tool( 26px, 15px );
+		flex-shrink: 0;
+		opacity: 0.4;
+	}
+}
+
+ErrorsPanel .flyout-arrow
+{
+	@include platform-flyout-arrow( #0d0f16 );
+}

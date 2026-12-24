@@ -259,38 +259,26 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 	}
 
 	/// <summary>
-	/// Can we update the transform to the target value. This takes network authority
-	/// into account.
+	/// Keep network-controlled parts of a proxy transform at their current values.
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	internal bool CanUpdateTransform( Transform currentValue, ref Transform targetValue )
+	internal void ApplyTransformRestrictions( ref Transform targetValue, bool worldSpace )
 	{
-		if ( !IsValid || HasAuthority() )
-			return true;
+		// Avoid resolving the current transform (including its parents) for local writes.
+		if ( !IsValid || !IsNetworkRoot || !IsProxy ) return;
 
-		if ( (NetworkFlags & NetworkFlags.NoPositionSync) == 0 )
+		var flags = NetworkFlags;
+		if ( (flags & NetworkFlags.NoTransformSync) == NetworkFlags.NoTransformSync ) return;
+
+		var currentValue = worldSpace ? Transform.World : Transform.Local;
+		if ( (flags & NetworkFlags.NoPositionSync) == 0 )
 			targetValue.Position = currentValue.Position;
 
-		if ( (NetworkFlags & NetworkFlags.NoRotationSync) == 0 )
+		if ( (flags & NetworkFlags.NoRotationSync) == 0 )
 			targetValue.Rotation = currentValue.Rotation;
 
-		if ( (NetworkFlags & NetworkFlags.NoScaleSync) == 0 )
+		if ( (flags & NetworkFlags.NoScaleSync) == 0 )
 			targetValue.Scale = currentValue.Scale;
-
-		return true;
-	}
-
-	/// <summary>
-	/// Do we have authority over this <see cref="GameObject"/>? If it's networked, we have
-	/// authority if we're the network root, and we're not a proxy.
-	/// </summary>
-	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	private bool HasAuthority()
-	{
-		if ( !IsValid )
-			return false;
-
-		return !IsNetworkRoot || !IsProxy;
 	}
 
 	/// <summary>

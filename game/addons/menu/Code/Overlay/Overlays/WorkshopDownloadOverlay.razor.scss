@@ -4,7 +4,6 @@
 // What's coming down from the Workshop - bottom right, just over the dock (clear of the party chat bottom left and
 // friend news in the middle), a card each as the platform's panels are:
 // dark glass, its art square on the left, what it is and how it's going beside it, a bar along the bottom filling.
-// The one for what's coming down, and one for each that failed above it.
 WorkshopDownloadOverlay
 {
 	position: absolute;
@@ -159,16 +158,6 @@ WorkshopDownloadOverlay
 		text-overflow: ellipsis;
 	}
 
-	// What to do about it, if it failed - a few words, one line
-	.help
-	{
-		font-size: 11px;
-		color: $platform-muted;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
 	// How far it's got - recessed, filling green
 	.bar
 	{
@@ -207,13 +196,7 @@ WorkshopDownloadOverlay
 		color: linear-gradient( 160deg, #ff8f98, $platform-danger );
 	}
 
-	// Down - it says so in green
-	.complete .detail
-	{
-		color: $platform-good;
-	}
-
-	// Didn't work out - edged red, with what it means
+	// Didn't work out - edged red, with what went wrong, and how many more did on its art
 	.failed
 	{
 		border-color: rgba( $platform-danger, 0.5 );
@@ -222,6 +205,17 @@ WorkshopDownloadOverlay
 		{
 			color: $platform-danger;
 		}
+
+		.more
+		{
+			background-color: $platform-danger;
+		}
+	}
+
+	// Down - it says so in green
+	.complete .detail
+	{
+		color: $platform-good;
 	}
 }
 

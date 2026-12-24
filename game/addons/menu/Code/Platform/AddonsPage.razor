@@ -9,7 +9,7 @@
 <root>
     <div class="side">
         <div class="above"></div>
-        <div class="back" onclick=@Back><i>arrow_back</i><label>Back</label></div>
+        <div class="back" onclick=@GoBack><i>arrow_back</i><label>Back</label></div>
         <label class="heading">Addons</label>
         <div class="rail" @ref="rail">
             @foreach ( var (key, title, icon) in Tabs )
@@ -45,6 +45,11 @@
             </Tools>
         </PanelHead>
 
+        @if ( Game.InGame )
+        {
+            <div class="notice"><i>warning</i><label>Addons don't change in a running game. What you change here loads the next time you host.</label></div>
+        }
+
         <div class="body">
             @if ( error is not null )
             {
@@ -64,7 +69,7 @@
                     <Item Context="item">
                         @if ( item is Storage.QueryItem addon )
                         {
-                            <AddonCard Item=@addon GameIdent=@loadedFor OnChanged=@Changed OnAuthor=@ShowAuthor />
+                            <AddonCard Item=@addon GameIdent=@loadedFor OnAddonEnabled=@AddonEnabled OnDisableAddon=@DisableAddon OnAuthor=@ShowAuthor />
                         }
                     </Item>
                 </VirtualGrid>
@@ -167,7 +172,16 @@
         _ => "No addons for this game yet.",
     };
 
-    void Back() => FrontPages.Of( this )?.GoBack();
+    /// <summary>
+    /// Where back goes, on the pause menu - otherwise back a page of the front
+    /// </summary>
+    [Parameter] public Action Back { get; set; }
+
+    void GoBack()
+    {
+        if ( Back is not null ) Back();
+        else FrontPages.Of( this )?.GoBack();
+    }
 
     void OpenWorkshop() => MenuUtility.OpenUrl( $"https://steamcommunity.com/workshop/browse/?appid=590830&requiredtags%5B%5D=addon&requiredtags%5B%5D={Uri.EscapeDataString( $"target_ident:{loadedFor}" )}" );
 
@@ -286,6 +300,12 @@
         found = found.OrderByDescending( x => MenuUtility.IsAddonEnabled( loadedFor, x.Id ) ).ToList();
     }
 
+    void AddonEnabled( Storage.QueryItem item )
+    {
+        Changed();
+        _ = OfferDependencies( loadedFor, [item] );
+    }
+
     void Changed()
     {
         if ( source == "subscribed" )
@@ -364,9 +384,9 @@
     }
 
     /// <summary>
-    /// Every addon for the game that's subscribed to, not just what the page is showing. Null if Steam couldn't say.
+    /// Every addon for the game that's subscribed to, not just what the page is showing. Only dependency checks can use partial results.
     /// </summary>
-    async Task<List<ulong>> SubscribedAddons( string game )
+    async Task<List<Storage.QueryItem>> SubscribedAddons( string game, bool allowPartial = false )
     {
         try
         {
@@ -376,12 +396,14 @@
                 TagsRequired = { "addon", $"target_ident:{game}" }
             }.RunAll();
 
-            if ( !result.Failed ) return result.Items.Select( x => x.Id ).ToList();
+            if ( !result.Failed || allowPartial ) return result.Items.ToList();
         }
         catch ( Exception e )
         {
             Log.Warning( e, "Couldn't list subscribed addons" );
         }
+
+        if ( allowPartial ) return null;
 
         ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
         {
@@ -393,11 +415,162 @@
         return null;
     }
 
+    bool Current( string game ) => IsValid && loadedFor == game && PlatformMenu.Ident == game;
+
+    readonly HashSet<ulong> checkingDependents = new();
+
+    void DisableAddon( Storage.QueryItem item, bool unsubscribe )
+    {
+        _ = CheckDependents( loadedFor, item, unsubscribe );
+    }
+
+    async Task CheckDependents( string game, Storage.QueryItem item, bool unsubscribe )
+    {
+        if ( !checkingDependents.Add( item.Id ) ) return;
+
+        var subscribed = await SubscribedAddons( game, allowPartial: true );
+        checkingDependents.Remove( item.Id );
+
+        bool CanApply() => Current( game ) && Storage.IsSubscribed( item.Id )
+            && (unsubscribe || MenuUtility.IsAddonEnabled( game, item.Id ));
+
+        if ( !CanApply() ) return;
+
+        // Search all subscriptions, including addons outside the current tab, search or loaded pages.
+        var others = subscribed?.Where( x => x.Id != item.Id && Storage.IsSubscribed( x.Id )
+            && MenuUtility.IsAddonEnabled( game, x.Id ) ).ToList() ?? [];
+
+        // Walk the reverse links once, even when addons share a dependency or form a cycle.
+        var requiredBy = others.SelectMany( addon => addon.Children ?? [], (addon, id) => (addon, id) )
+            .ToLookup( link => link.id, link => link.addon );
+        var selected = new HashSet<ulong>();
+        var dependents = new List<Storage.QueryItem>();
+        var pending = new Queue<ulong>();
+        pending.Enqueue( item.Id );
+        while ( pending.TryDequeue( out var id ) )
+        {
+            foreach ( var addon in requiredBy[id] )
+            {
+                if ( !selected.Add( addon.Id ) ) continue;
+                dependents.Add( addon );
+                pending.Enqueue( addon.Id );
+            }
+        }
+
+        void Apply()
+        {
+            if ( !CanApply() ) return;
+            if ( !unsubscribe ) selected.Add( item.Id );
+            if ( selected.Count > 0 ) MenuUtility.SetAddonsEnabled( game, selected, false );
+            if ( unsubscribe ) MenuUtility.Unsubscribe( item.Id );
+            Changed();
+        }
+
+        if ( dependents.Count == 0 )
+        {
+            Apply();
+            return;
+        }
+
+        var message = unsubscribe ? $"Unsubscribe from {item.Title}?" : $"Disable {item.Title}?";
+        message += " These addons depend on it. Uncheck any you want to keep enabled.";
+        if ( others.Any( x => x.Children is null ) ) message += " Steam couldn't check all dependencies.";
+
+        ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
+        {
+            Title = "Addon dependencies",
+            Message = message,
+            ConfirmText = unsubscribe ? "Unsubscribe" : "Disable",
+            ConfirmIcon = unsubscribe ? "remove_circle_outline" : "block",
+            Body = @<AddonDependencies Items=@dependents Selected=@selected Disabling=@true />,
+            OnConfirm = Apply
+        } );
+    }
+
+    async Task OfferDependencies( string game, List<Storage.QueryItem> roots, List<ulong> restored = null, HashSet<ulong> seen = null )
+    {
+        bool Active( ulong id ) => Storage.IsSubscribed( id ) && MenuUtility.IsAddonEnabled( game, id );
+
+        if ( !Current( game ) ) return;
+
+        var choices = new List<Storage.QueryItem>();
+        var incomplete = false;
+        try
+        {
+            if ( restored is { Count: > 0 } )
+            {
+                var result = await new Storage.Query { FileIds = restored }.Run();
+                if ( !Current( game ) ) return;
+                roots.AddRange( result.Items );
+                incomplete = result.Failed || result.Items.Count < restored.Count;
+            }
+
+            // A shared dependency the user unchecked shouldn't be offered again in the next prompt.
+            seen ??= new();
+            IEnumerable<ulong> Required() => roots.Where( x => Active( x.Id ) ).SelectMany( x => x.Children ?? [] );
+            incomplete |= roots.Any( x => x.Children is null );
+            var ids = Required().Where( id => !Active( id ) && seen.Add( id ) ).ToList();
+            if ( ids.Count > 0 )
+            {
+                var result = await new Storage.Query { FileIds = ids }.Run();
+                if ( !Current( game ) ) return;
+                incomplete |= result.Failed || result.Items.Count < ids.Count;
+                var needed = Required().ToHashSet();
+                choices.AddRange( result.Items.Where( x => needed.Contains( x.Id ) && !Active( x.Id ) && !x.Banned
+                    && x.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase )
+                    && x.Tags.Contains( $"target_ident:{game}", StringComparer.OrdinalIgnoreCase ) ) );
+            }
+        }
+        catch ( Exception e )
+        {
+            Log.Warning( e, "Couldn't load Workshop dependencies" );
+            incomplete = true;
+        }
+
+        if ( !Current( game ) || (choices.Count == 0 && !incomplete) ) return;
+
+        var selected = choices.Select( x => x.Id ).ToHashSet();
+        var message = roots.Count == 1 ? $"{roots[0].Title} requires other addons." : "These addons have dependencies.";
+        if ( choices.Count == 0 ) message = "Steam couldn't load addon dependencies.";
+        else if ( incomplete ) message += " Steam couldn't load some dependencies.";
+
+        var modal = new MenuProject.Modals.QuestionModal
+        {
+            Title = "Addon dependencies",
+            Message = message,
+            ConfirmText = choices.Count == 0 ? "OK" : "Enable selected",
+            ConfirmIcon = "extension",
+            CancelText = choices.Count == 0 ? null : "Skip",
+            Body = @<AddonDependencies Items=@choices Selected=@selected />
+        };
+
+        modal.OnConfirm = () =>
+        {
+            if ( !Current( game ) || selected.Count == 0 ) return;
+
+            MenuUtility.SetAddonsEnabled( game, selected, true );
+            foreach ( var id in selected )
+            {
+                if ( !Storage.IsSubscribed( id ) ) MenuUtility.Subscribe( id );
+            }
+
+            if ( source == "subscribed" ) Search();
+            else Changed();
+
+            var enabled = choices.Where( x => selected.Contains( x.Id ) ).ToList();
+            _ = OfferDependencies( game, enabled, seen: seen );
+        };
+
+        ModalSystem.Instance?.Open( modal );
+    }
+
     async Task SetAll( string game, bool enabled )
     {
         if ( await SubscribedAddons( game ) is not { } subscribed ) return;
 
-        MenuUtility.SetAddonsEnabled( game, subscribed, enabled );
+        var changed = subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x.Id ) != enabled ).ToList();
+        MenuUtility.SetAddonsEnabled( game, changed.Select( x => x.Id ), enabled );
+        if ( enabled ) _ = OfferDependencies( game, changed );
         if ( IsValid ) Changed();
     }
 
@@ -405,7 +578,7 @@
     {
         if ( await SubscribedAddons( game ) is not { } subscribed ) return;
 
-        AddonPresets.Save( game, name, subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x ) ) );
+        AddonPresets.Save( game, name, subscribed.Select( x => x.Id ).Where( x => MenuUtility.IsAddonEnabled( game, x ) ) );
         if ( IsValid && loadedFor == game ) ReadPresets();
     }
 
@@ -419,12 +592,18 @@
         if ( await SubscribedAddons( game ) is not { } subscribed ) return;
 
         var wanted = preset.ToHashSet();
-        MenuUtility.SetAddonsEnabled( game, subscribed.Where( x => !wanted.Contains( x ) ), false );
+        var ids = subscribed.Select( x => x.Id ).ToHashSet();
+        var enabled = subscribed.Where( x => wanted.Contains( x.Id ) && !MenuUtility.IsAddonEnabled( game, x.Id ) ).ToList();
+        MenuUtility.SetAddonsEnabled( game, ids.Except( wanted ), false );
         MenuUtility.SetAddonsEnabled( game, wanted, true );
         if ( IsValid ) Changed();
 
-        var missing = wanted.Except( subscribed ).ToList();
-        if ( missing.Count == 0 ) return;
+        var missing = wanted.Except( ids ).ToList();
+        if ( missing.Count == 0 )
+        {
+            await OfferDependencies( game, enabled );
+            return;
+        }
 
         var modal = new MenuProject.Modals.QuestionModal
         {
@@ -439,7 +618,11 @@
 
         modal.OnClosed += confirmed =>
         {
-            if ( !confirmed ) return;
+            if ( !confirmed )
+            {
+                _ = OfferDependencies( game, enabled );
+                return;
+            }
 
             foreach ( var id in missing )
             {
@@ -447,6 +630,7 @@
             }
 
             if ( IsValid && loadedFor == game ) Search();
+            _ = OfferDependencies( game, enabled, missing );
         };
 
         ModalSystem.Instance?.Open( modal );
@@ -475,5 +659,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, HashCode.Combine( error, presetsOpen, presetsVersion, presetSearch ) );
+    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, HashCode.Combine( error, presetsOpen, presetsVersion, presetSearch, Game.InGame ) );
 }

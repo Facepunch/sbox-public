@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 namespace ResourceTests;
 
 [TestClass]
+[TestCategory( ResourceHostMode.ToolsMode )]
 public partial class AnimationGraphEditorTests
 {
 	static PackageLoader _loader;
@@ -22,6 +23,9 @@ public partial class AnimationGraphEditorTests
 	[ClassInitialize]
 	public static async Task InitializeEditor( TestContext context )
 	{
+		// Editor tests need a tools-mode host; don't compile the editor projects for tests that will be skipped
+		if ( !Sandbox.Application.IsEditor ) return;
+
 		_previousEditorTypes = GlobalToolsNamespace.EditorTypeLibrary;
 		ToolsDll.CreateEditorTypeLibrary();
 		_loader = new PackageLoader( "ag2_guid_editor_tests", typeof( AnimationGraphEditorTests ).Assembly ) { ToolsMode = true };
@@ -42,6 +46,8 @@ public partial class AnimationGraphEditorTests
 	[ClassCleanup]
 	public static void CleanupEditor()
 	{
+		if ( !Sandbox.Application.IsEditor ) return;
+
 		_enroller?.Dispose();
 		_loader?.Dispose();
 		GlobalToolsNamespace.EditorTypeLibrary = _previousEditorTypes;
@@ -52,6 +58,7 @@ public partial class AnimationGraphEditorTests
 	[TestInitialize]
 	public void InitializeFiles()
 	{
+		ResourceHostMode.RequireToolsMode();
 		var project = Project.AddFromFile( "unittest/addons/resources/.sbproj" );
 		_assetsPath = project.GetAssetsPath();
 		_folder = $"ag2_editor_guid_{Guid.NewGuid():N}";
@@ -62,6 +69,7 @@ public partial class AnimationGraphEditorTests
 	[TestCleanup]
 	public void CleanupFiles()
 	{
+		if ( _folder is null ) return;
 		foreach ( var resource in _importResources.Distinct() )
 		{
 			Game.Resources.Unregister( resource );
@@ -186,6 +194,30 @@ public partial class AnimationGraphEditorTests
 		var saved = ReadDocument( file );
 		Assert.AreEqual( preview.Guid, Json.FromNode<ResourceId>( saved["m_previewModel"] ).Guid );
 		Assert.AreEqual( 17, saved["future_option"].GetValue<int>() );
+	}
+
+	[TestMethod]
+	[DataRow( "Data", "TargetModel" )]
+	[DataRow( "PreviewAttachment", "Model" )]
+	public void ModelPickersExposePathsWithoutExpandingModelProperties( string type, string name )
+	{
+		var target = Activator.CreateInstance( EditorType( type ) );
+		var properties = GlobalToolsNamespace.EditorTypeLibrary.GetSerializedObject( target );
+		var path = properties.GetProperty( name + "Path" );
+		Assert.AreEqual( typeof( string ), path.PropertyType );
+		Assert.AreEqual( "resource:vmdl", path.GetAttributes<Sandbox.ResourceTypeAttribute>().Single().Type );
+		Assert.IsFalse( properties.Any( p => p.Name == name && !p.HasAttribute<Sandbox.HideAttribute>() ) );
+	}
+
+	[TestMethod]
+	public void PreviewAttachmentOnlyShowsApplicableModelOptions()
+	{
+		var attachment = Activator.CreateInstance( EditorType( "PreviewAttachment" ) );
+		var properties = GlobalToolsNamespace.EditorTypeLibrary.GetSerializedObject( attachment );
+		var options = properties.Where( p => !p.IsMethod && !p.HasAttribute<Sandbox.HideAttribute>() ).ToArray();
+		CollectionAssert.AreEquivalent( new[] { "ModelPath", "BodyGroups", "MaterialGroup" }, options.Select( p => p.Name ).ToArray() );
+		var visible = options.Where( p => !p.GetAttributes<Sandbox.InspectorVisibilityAttribute>().Any( x => x.TestCondition( properties ) ) );
+		CollectionAssert.AreEqual( new[] { "ModelPath" }, visible.Select( p => p.Name ).ToArray() );
 	}
 
 	[TestMethod]

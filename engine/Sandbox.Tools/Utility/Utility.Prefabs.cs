@@ -378,8 +378,20 @@ public static partial class EditorUtility
 				// When overwriting an existing prefab, keep its root id so existing instances stay linked to it
 				var previousRootGuid = prefabFile.RootObject?.GetPropertyValue<Guid?>( "__guid", null );
 
-				prefabFile.RootObject = go.SerializeStandard( new GameObject.SerializeOptions() );
+				using ( BlobDataSerializer.Suppress() )
+					prefabFile.RootObject = go.SerializeStandard( new GameObject.SerializeOptions() );
 				instanceToPrefabGuid = SceneUtility.MakeIdGuidsUnique( prefabFile.RootObject, previousRootGuid );
+
+				// A prefab owns the scene instances inside it, independently of the source scene.
+				if ( !go.Scene.InstanceState.Instances.IsEmpty )
+				{
+					var links = go.Scene.ExportInstanceState( instanceToPrefabGuid.Keys );
+					if ( !links.Instances.IsEmpty )
+					{
+						var properties = prefabFile.RootObject["__properties"] ??= new System.Text.Json.Nodes.JsonObject();
+						properties[Scene.InstancesKey] = Json.ToNode( Scene.ForkInstanceSources( links ).RemapInstances( instanceToPrefabGuid ) );
+					}
+				}
 
 				// Reset transform
 				go.LocalTransform = instanceTransform;
@@ -477,6 +489,10 @@ public static partial class EditorUtility
 				return go;
 
 			// set or change prefab source
+			var scene = go.Scene;
+			if ( !scene.InstanceState.Instances.IsEmpty )
+				scene.InstanceState = scene.InstanceState with { Instances = scene.InstanceState.Instances.RemoveRange( instanceToPrefabGuid.Keys ) };
+
 			go.InitPrefabInstance( ResourceId.Get( prefabFile ), false );
 
 			// Invert lookup

@@ -142,6 +142,7 @@ public abstract class BaseLengthConstraintTool : BaseConstraintToolMode
 		jointGo.Tags.Add( "constraint" );
 		jointGo.AddComponent<ConstraintCleanup>().Attachment = go1;
 
+		SetOwner( go2, go1, jointGo );
 		go2.NetworkSpawn( true, null );
 		go1.NetworkSpawn( true, null );
 		jointGo.NetworkSpawn( true, null );

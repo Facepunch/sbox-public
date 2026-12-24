@@ -1,5 +1,6 @@
 // framecopy_mask_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
-// Use reprojected blurred history where geometry occludes the glass. Copy or resolve the current frame elsewhere.
+// Use reprojected blurred history where geometry occludes the glass. Copy the current frame elsewhere, or resolve it as the
+// frame itself is resolved (msaa_resolve.slangh).
 // HEADER: DevShader = true;
 // HEADER: Description = "The frame buffer copy and its depth-aware mask with temporal reprojection, in one pass";
 
@@ -14,6 +15,7 @@ Mode( Default );
 
 #include "sbox/classes/depth.slangh"
 #include "sbox/classes/motion.slangh"
+#include "passes/frame/msaa_resolve.slangh"
 
     Texture2D DepthMask < Attribute("RefractionDepthTexture"); > ;
     Texture2D Mip < Attribute("Mip"); > ; // Blurred frame history.
@@ -94,18 +96,9 @@ Mode( Default );
 
         const int2 sourcePos = int2( vDispatchId.xy ) + int2( g_vViewportOffset );
 #if ( D_COPY == 3 )
-        // Keep the generic resolve's accumulation order even after unrolling.
-        precise float4 sum = 0;
-        [unroll]
-        for ( int i = 0; i < 4; i++ )
-            sum += Source.Load( sourcePos, i );
-        Output[vDispatchId.xy] = sum / 4;
+        Output[vDispatchId.xy] = MsaaResolve( Source, sourcePos, 4 );
 #elif ( D_COPY == 2 )
-        const int samples = int( SourceSamples );
-        float4 sum = 0;
-        for ( int i = 0; i < samples; i++ )
-            sum += Source.Load( sourcePos, i );
-        Output[vDispatchId.xy] = sum / samples;
+        Output[vDispatchId.xy] = MsaaResolve( Source, sourcePos, int( SourceSamples ) );
 #else
         Output[vDispatchId.xy] = Source.Load( int3( sourcePos, 0 ) );
 #endif

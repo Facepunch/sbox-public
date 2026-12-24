@@ -103,8 +103,8 @@ public sealed class CameraViewSystem : Component, Global.ISaveEvents
 	{
 		if ( Scene != Game.ActiveScene ) return;
 		var player = Player.FindLocalPlayer();
-		// Leave before freecam applies its own render filters later in this frame.
-		if ( !player.IsValid() || player.Health <= 0 || Input.Keyboard.Pressed( "J" ) || Scene.Get<FreeCamGameObjectSystem>().IsActive )
+		// Leave before Photo Mode applies its own render filters later in this frame.
+		if ( !player.IsValid() || player.Health <= 0 || Input.Pressed( "PhotoMode" ) || Scene.Get<PhotoModeSystem>().IsActive )
 		{
 			_viewable.Clear();
 			_sinceRefresh = float.MaxValue;

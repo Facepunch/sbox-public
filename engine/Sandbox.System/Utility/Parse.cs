@@ -253,22 +253,10 @@ namespace Sandbox
 
 		public string ReadUntilOrEnd( string c1, bool acceptNone = false )
 		{
-			var p = this;
+			if ( IsEnd ) return ReadRemaining( acceptNone );
 
-			while ( !p.IsEnd )
-			{
-				if ( p.IsOneOf( c1 ) )
-				{
-					if ( p.Pointer == Pointer )
-						return string.Empty;
-
-					return this.Read( p.Pointer - Pointer );
-				}
-
-				p.Pointer++;
-			}
-
-			return this.ReadRemaining( acceptNone );
+			var length = Text.AsSpan( Pointer ).IndexOfAny( c1.AsSpan() );
+			return length < 0 ? ReadRemaining( acceptNone ) : Read( length );
 		}
 
 		public string ReadUntilOrEnd( string c1, bool respectParens, bool acceptNone = false )

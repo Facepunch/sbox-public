@@ -86,14 +86,16 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 	protected void __rpc_Wrapper<T1, T2, T3, T4, T5, T6>( in WrappedMethod m, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6 ) => Rpc.OnCallInstanceRpc( this, m, new RpcArgs<T1, T2, T3, T4, T5, T6>( a1, a2, a3, a4, a5, a6 ) );
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p )
+	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p ) => WriteNetworkProperty( p );
+
+	internal void WriteNetworkProperty<T>( in WrappedPropertySet<T> p, in ScriptPropertyWrite<T> write = default )
 	{
 		try
 		{
 			// If we aren't valid then just set the property value anyway.
 			if ( !Scene.IsValid() )
 			{
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
@@ -101,7 +103,7 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 
 			if ( !dataTable.IsRegistered( slot ) )
 			{
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
@@ -119,12 +121,12 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 					interpolated?.Update( p.Value );
 				}
 
-				p.Setter?.Invoke( p.Value );
+				write.Apply( p );
 				return;
 			}
 
 			dataTable.UpdateSlotHash( slot, p.Value );
-			p.Setter?.Invoke( p.Value );
+			write.Apply( p );
 		}
 		catch ( Exception e )
 		{
@@ -132,32 +134,32 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 		}
 	}
 
-	/// <summary>
-	/// Reads the original network getter from a script frame containing ordinary values.
-	/// </summary>
-	[EditorBrowsable( EditorBrowsableState.Never )]
-	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
-		string propertyName, int memberIdent, Attribute[] attributes )
-	{
-		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
-	}
-
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	protected T __sync_GetValue<T>( WrappedPropertyGet<T> p )
 	{
 		var attribute = p.GetAttribute<SyncAttribute>();
-		var interpolate = attribute is not null && (attribute.Flags & SyncFlags.Interpolate) != 0;
-		if ( !interpolate ) return p.Value;
-
-		var slot = NetworkObject.GetPropertySlot( p.MemberIdent, Id );
-
-		if ( !dataTable.IsRegistered( slot ) || dataTable.HasControl( slot ) )
+		if ( attribute is null || (attribute.Flags & SyncFlags.Interpolate) == 0 )
+		{
 			return p.Value;
+		}
 
-		if ( InterpolatedVars.TryGetValue( p.PropertyName, out var i ) && !i.IsEmpty )
-			return (T)i.Query( Time.NowDouble );
+		var buffer = GetNetworkInterpolation<T>( p.MemberIdent, p.PropertyName );
+		return buffer is null ? p.Value : buffer.Query( Time.NowDouble );
+	}
 
-		return p.Value;
+	/// <summary>
+	/// Native and script getters use the same typed buffer, and only on a proxy with snapshots.
+	/// </summary>
+	internal InterpolatedSyncVar<T> GetNetworkInterpolation<T>( int identity, string name )
+	{
+		var slot = NetworkObject.GetPropertySlot( identity, Id );
+		if ( !dataTable.IsRegistered( slot ) || dataTable.HasControl( slot ) )
+		{
+			return null;
+		}
+
+		return InterpolatedVars.TryGetValue( name, out var buffer ) && !buffer.IsEmpty
+			? (InterpolatedSyncVar<T>)buffer : null;
 	}
 
 	/// <summary>

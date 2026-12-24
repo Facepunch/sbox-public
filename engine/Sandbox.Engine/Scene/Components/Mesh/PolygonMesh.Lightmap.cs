@@ -32,6 +32,11 @@ partial class PolygonMesh
 		IsLightmapDirty = true;
 	}
 
+	/// <summary>
+	/// It has a place in a lightmap that it was unwrapped for at another scale, which its charts no longer fit.
+	/// </summary>
+	internal bool IsLightmapRescaled( float luxelSize, Vector2 offset, Vector3 scale ) => luxelSize > 0 && _luxelSize == luxelSize && _lightmapOffset == offset && _lightmapScale != scale;
+
 	void UpdateLightmapUvs()
 	{
 		_lightmapUvs.Clear();
@@ -76,8 +81,9 @@ partial class PolygonMesh
 			if ( positions.Length != faceEdges.Length )
 				continue;
 
-			var indices = Mesh.TriangulatePolygon( positions );
-			if ( indices.Length % 3 != 0 )
+			// As the render mesh triangulates it, or a corner it draws can be left without a place in the lightmap
+			var indices = TriangulateLocalFace( positions );
+			if ( indices.Length < 3 || indices.Length % 3 != 0 )
 				continue;
 
 			foreach ( var index in indices )

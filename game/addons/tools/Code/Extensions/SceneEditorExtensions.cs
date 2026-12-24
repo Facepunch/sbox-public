@@ -67,6 +67,38 @@ public static class SceneEditorExtensions
 		return true;
 	}
 
+	internal static void AdjustCameraSpeed( float wheel )
+	{
+		var currentSpeed = EditorPreferences.CameraSpeed;
+
+		// Determine increment/decrement based on current speed
+		var adjustment = (currentSpeed < 5.0f) ? 0.25f :
+						   (currentSpeed < 20.0f) ? 1.0f :
+						   (currentSpeed * 0.1f).SnapToGrid( 2.5f );
+
+		currentSpeed += adjustment * Math.Sign( wheel );
+		currentSpeed = Math.Clamp( currentSpeed, 0.25f, 100.0f );
+
+		EditorPreferences.CameraSpeed = currentSpeed;
+	}
+
+	internal static void SmoothCameraMovement( CameraComponent camera, ref Vector3? cameraTarget, ref Vector3 cameraVelocity )
+	{
+		if ( cameraTarget.HasValue )
+		{
+			Vector3 vel = cameraVelocity;
+			camera.WorldPosition = Vector3.SmoothDamp( camera.WorldPosition, cameraTarget.Value, ref vel, EditorPreferences.CameraMovementSmoothing.Clamp( 0.0f, 1.0f ), RealTime.Delta );
+			cameraVelocity = vel;
+
+			if ( camera.WorldPosition.AlmostEqual( cameraTarget.Value, 0.01f ) )
+			{
+				camera.WorldPosition = cameraTarget.Value;
+				cameraTarget = default;
+				cameraVelocity = default;
+			}
+		}
+	}
+
 	public static bool IsDraggingCamera => Application.MouseButtons.HasFlag( MouseButtons.Middle );
 
 	public static bool IsPilotingCamera => Application.MouseButtons.HasFlag( MouseButtons.Right )
@@ -122,17 +154,7 @@ public static class SceneEditorExtensions
 				// adjust camera speed with scroll wheel
 				if ( Application.MouseWheelDelta.y != 0.0f )
 				{
-					var currentSpeed = EditorPreferences.CameraSpeed;
-
-					// Determine increment/decrement based on current speed
-					var adjustment = (currentSpeed < 5.0f) ? 0.25f :
-									   (currentSpeed < 20.0f) ? 1.0f :
-									   (currentSpeed * 0.1f).SnapToGrid( 2.5f );
-
-					currentSpeed += adjustment * Math.Sign( Application.MouseWheelDelta.y );
-					currentSpeed = Math.Clamp( currentSpeed, 0.25f, 100.0f );
-
-					EditorPreferences.CameraSpeed = currentSpeed;
+					AdjustCameraSpeed( Application.MouseWheelDelta.y );
 					SceneViewWidget.Current?.LastSelectedViewportWidget?.timeSinceCameraSpeedChange = 0;
 				}
 
@@ -235,19 +257,7 @@ public static class SceneEditorExtensions
 			moved = true;
 		}
 
-		if ( cameraTarget.HasValue )
-		{
-			Vector3 vel = cameraVelocity;
-			camera.WorldPosition = Vector3.SmoothDamp( camera.WorldPosition, cameraTarget.Value, ref vel, EditorPreferences.CameraMovementSmoothing.Clamp( 0.0f, 1.0f ), RealTime.Delta );
-			cameraVelocity = vel;
-
-			if ( camera.WorldPosition.AlmostEqual( cameraTarget.Value, 0.01f ) )
-			{
-				camera.WorldPosition = cameraTarget.Value;
-				cameraTarget = default;
-				cameraVelocity = default;
-			}
-		}
+		SmoothCameraMovement( camera, ref cameraTarget, ref cameraVelocity );
 
 		self.SetValue( "CameraTarget", cameraTarget );
 		self.SetValue( "CameraVelocity", cameraVelocity );

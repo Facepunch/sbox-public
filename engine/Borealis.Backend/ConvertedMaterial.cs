@@ -1,6 +1,7 @@
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
+using Borealis.ShaderRuntime;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -17,6 +18,11 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 
 	ConvertedMaterial( string shader, Borealis.Slang.MaterialLayout layout ) : base( shader, layout.Size, Described( layout ).Hash, Described( layout ).States )
 	{
+		ReadLayout( layout );
+	}
+
+	void ReadLayout( Borealis.Slang.MaterialLayout layout )
+	{
 		this.layout = layout;
 
 		stateWords = new bool[(layout.Size + 3) / 4];
@@ -28,8 +34,8 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		}
 	}
 
-	readonly Borealis.Slang.MaterialLayout layout;
-	readonly bool[] stateWords;
+	Borealis.Slang.MaterialLayout layout;
+	bool[] stateWords;
 
 	private protected override bool AffectsState( int offset ) => offset < 0 || offset / 4 >= stateWords.Length || stateWords[offset / 4];
 
@@ -104,7 +110,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		{
 			var field = layout.Fields[f];
 			if ( !field.IsTexture || !Fills( field, variable ) ) continue;
-			var own = File is { } file && Lookup( field, file.Textures, out _ ) is { } path && textureLoader?.Invoke( variable, path ) is { } loaded && Takes( field, loaded ) ? loaded : null;
+			var own = File is { } file && Lookup( layout, field, file.Textures, out _ ) is { } path && textureLoader?.Invoke( variable, path ) is { } loaded && Takes( field, loaded ) ? loaded : null;
 			SetTexture( field.Offset, own ?? (field.Kind == MaterialFieldKind.Texture2D ? unsetFill : null), field.Srgb );
 		}
 	}
@@ -208,17 +214,18 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 
 	/// <summary>All materials using a compiled layout share its hash and render-state fields.</summary>
 	static (uint Hash, SurfaceStateLayout States) Described( Borealis.Slang.MaterialLayout layout ) =>
-		described.GetValue( layout, static l => new Tuple<uint, SurfaceStateLayout>( MaterialClassWriter.Hash( l ), l.States() ) ).ToValueTuple();
+		described.GetValue( layout, static l => new Tuple<uint, SurfaceStateLayout>( l.Hash(), l.States() ) ).ToValueTuple();
 
 	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Borealis.Slang.MaterialLayout, Tuple<uint, SurfaceStateLayout>> described = new();
 
-	Dictionary<string, bool> moduleAttributes;
+	IReadOnlyDictionary<string, bool> moduleAttributes;
+	SurfaceMaterialMetadata metadata;
 
 	/// <summary>Materials with matching features share the boolean attributes declared by the module.</summary>
 	private protected override bool? ModuleAttribute( string name )
 	{
 		var declared = Volatile.Read( ref moduleAttributes );
-		if ( declared is null ) Volatile.Write( ref moduleAttributes, declared = DeclaredAttributes( Shader, File?.Ints ) );
+		if ( declared is null ) Volatile.Write( ref moduleAttributes, declared = metadata?.ResolveAttributes( File?.Ints ) ?? DeclaredAttributes( Shader, File?.Ints ) );
 		return declared.TryGetValue( name, out var value ) ? value : null;
 	}
 
@@ -270,7 +277,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 			return field.Source is null || !IsSource( variable );
 		}
 
-		return field.IsTexture && field.Source is null && Numbered( field, variable );
+		return field.IsTexture && field.Source is null && Numbered( layout, field, variable );
 	}
 
 	/// <summary>Whether a field's <c>[Source]</c> is <paramref name="variable"/>.</summary>
@@ -285,7 +292,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	}
 
 	/// <summary>Matches numbered texture variables such as <c>g_tColor2</c> to the field for <c>g_tColor</c>.</summary>
-	static bool Numbered( MaterialField field, string variable )
+	static bool Numbered( Borealis.Slang.MaterialLayout layout, MaterialField field, string variable )
 	{
 		// g_t + the name, the first of its names
 		var stem = Names( field )[0];
@@ -293,6 +300,15 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		for ( int i = stem.Length; i < variable.Length; i++ )
 		{
 			if ( !char.IsAsciiDigit( variable[i] ) ) return false;
+		}
+
+		// A second texture (WorldVertexTransition's Color2) owns its binding. Only use
+		// the legacy numbered alias when the surface has no field for that name.
+		foreach ( var other in layout.Fields )
+		{
+			if ( other.IsTexture && (string.Equals( other.Source, variable, StringComparison.OrdinalIgnoreCase )
+				|| string.Equals( Names( other )[0], variable, StringComparison.OrdinalIgnoreCase )) )
+				return false;
 		}
 
 		return true;
@@ -343,21 +359,29 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	/// </summary>
 	internal static ConvertedMaterial Create( CompiledShader compiled, MaterialFile file, string name, Func<string, string, GpuTexture> loadTexture )
 	{
-		var material = new ConvertedMaterial( compiled.Path, compiled.Material ) { DisplayName = name, File = file, rules = RulesFor( compiled, file.Shader ), textureLoader = loadTexture };
+		var material = new ConvertedMaterial( compiled.Path, compiled.Material ) { DisplayName = name, File = file, metadata = compiled.Metadata, rules = RulesFor( compiled, file.Shader ), textureLoader = loadTexture };
 		material.Apply( file, loadTexture );
 		return material;
 	}
 
 	/// <summary>Reloads file values and textures in place, then reapplies feature overrides. Call between frames.</summary>
 	public void Reload( CompiledShader compiled, MaterialFile file, Func<string, GpuTexture> loadTexture )
-		=> Reload( file, RulesFor( compiled, file.Shader ), loadTexture );
+		=> Reload( compiled, file, RulesFor( compiled, file.Shader ), loadTexture );
 
-	internal void Reload( MaterialFile file, FeatureRules rules, Func<string, GpuTexture> loadTexture )
+	internal void Reload( CompiledShader compiled, MaterialFile file, FeatureRules rules, Func<string, GpuTexture> loadTexture )
 	{
+		metadata = compiled.Metadata;
+		var described = Described( compiled.Material );
+		if ( Shader != compiled.Path || LayoutHash != described.Hash || RecordSize != compiled.Material.Size )
+		{
+			ReadLayout( compiled.Material );
+			ChangeLayout( compiled.Path, layout.Size, described.Hash, described.States );
+		}
 		File = file;
 		this.rules = rules;
 		textureLoader = ( _, texture ) => loadTexture( texture );
 		Volatile.Write( ref moduleAttributes, null );
+		InvalidateVertexAnimation();
 		Apply( file, ( _, texture ) => loadTexture( texture ), reload: true );
 		if ( featuresSet is { } features ) SetFeatures( features );
 	}
@@ -373,7 +397,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		{
 			if ( field.IsTexture )
 			{
-				if ( Lookup( field, file.Textures, out var variable ) is { } texture && loadTexture( variable, texture ) is { } loaded && Takes( field, loaded ) ) SetTexture( field.Offset, loaded, field.Srgb );
+				if ( Lookup( layout, field, file.Textures, out var variable ) is { } texture && loadTexture( variable, texture ) is { } loaded && Takes( field, loaded ) ) SetTexture( field.Offset, loaded, field.Srgb );
 				else if ( reload && GetTexture( field.Offset ) is not null ) SetTexture( field.Offset, null, field.Srgb );
 				continue;
 			}
@@ -408,17 +432,23 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	internal static FeatureRules RulesFor( CompiledShader compiled, string shader )
 	{
 		var index = compiled.Material.Fields.FirstOrDefault( f => f.ShaderNames is not null ) is { ShaderNames: { } names } ? Math.Max( 0, ShaderIndex( names, shader ) ) : 0;
-		return ModuleOf( compiled.Path ) is { } module ? FeatureRules.Read( module, index ) : FeatureRules.None;
+		if ( compiled.Metadata is { Rules.Length: > 0 } metadata ) return metadata.Rules[Math.Min( index, metadata.Rules.Length - 1 )];
+		return ModuleOf( compiled.Path ) is { } module ? FeatureRuleCompiler.Read( module, index ) : FeatureRules.None;
 	}
 
 	static readonly Dictionary<string, (DateTime Written, PassModule Module)> modules = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Read the module of the surface at <paramref name="path"/> ahead of its first material (<see cref="SurfaceShaders.Warm"/>).</summary>
-	internal static void WarmModule( string path ) => ModuleOf( path );
+	internal static void WarmModule( string path )
+	{
+		if ( PrecompiledShaderArchive.IsCompiled( PrecompiledSurfaceShaders.PathOf( path ) ) ) PrecompiledSurfaceShaders.Load( path );
+		else ModuleOf( path );
+	}
 
 	/// <summary>Whether the module of the surface at <paramref name="path"/> is read and current, for tests.</summary>
 	internal static bool HasModule( string path )
 	{
+		if ( PrecompiledSurfaceShaders.Contains( path ) ) return true;
 		lock ( modules ) return modules.TryGetValue( path, out var known ) && System.IO.File.Exists( path ) && known.Written == System.IO.File.GetLastWriteTimeUtc( path );
 	}
 
@@ -490,17 +520,20 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		return -1;
 	}
 
-	/// <summary>The textures <paramref name="file"/> gives this material's texture fields, by path: what <see cref="Reload(MaterialFile, FeatureRules, Func{string, GpuTexture})"/> loads.</summary>
+	/// <summary>The textures <paramref name="file"/> gives this material's texture fields, by path: what <see cref="Reload(CompiledShader, MaterialFile, FeatureRules, Func{string, GpuTexture})"/> loads.</summary>
 	internal IEnumerable<string> TexturesTaken( MaterialFile file )
+		=> TexturesTaken( layout, file );
+
+	internal static IEnumerable<string> TexturesTaken( Borealis.Slang.MaterialLayout layout, MaterialFile file )
 	{
 		foreach ( var field in layout.Fields )
 		{
-			if ( field.IsTexture && Lookup( field, file.Textures, out _ ) is { } texture ) yield return texture;
+			if ( field.IsTexture && Lookup( layout, field, file.Textures, out _ ) is { } texture ) yield return texture;
 		}
 	}
 
 	// The texture a field takes from a file's textures, with the variable that names it
-	static string Lookup( MaterialField field, IReadOnlyDictionary<string, string> textures, out string variable )
+	static string Lookup( Borealis.Slang.MaterialLayout layout, MaterialField field, IReadOnlyDictionary<string, string> textures, out string variable )
 	{
 		variable = field.Source;
 		if ( variable is not null ) return textures.TryGetValue( variable, out var named ) ? named : null;
@@ -514,7 +547,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		foreach ( var (numbered, texture) in textures )
 		{
 			variable = numbered;
-			if ( Numbered( field, numbered ) ) return texture;
+			if ( Numbered( layout, field, numbered ) ) return texture;
 		}
 
 		variable = null;

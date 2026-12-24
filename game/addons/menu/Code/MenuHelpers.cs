@@ -50,22 +50,16 @@ public static class MenuHelpers
 	/// General-purpose method to play a game package. Handles quickplay, dedicated servers,
 	/// create-game modal, VR-only checks, default map fetching, and direct launch.
 	/// <para>
-	/// Reports the play to <see cref="Discovery"/> when it's given the button that was pressed
-	/// (<paramref name="via"/>, and the tile it was on, <paramref name="source"/>) - as it goes, or for a
-	/// game with something to set up first, once that's started (see GameModal.StartSetup). Not when
-	/// the button's pressed and the setup's only opened: backed out of, it was never played.
-	/// </para>
-	/// <para>
 	/// A game with something to set up first is set up in the game setup modal - or by
 	/// <paramref name="openSetup"/>, where that's somewhere else (the platform menu's own page).
 	/// </para>
 	/// </summary>
-	public static void PlayGame( Package package, string map = null, string via = null, Panel source = null, bool fitChecked = false, Action<Package> openSetup = null )
+	public static void PlayGame( Package package, string map = null, bool fitChecked = false, Action<Package> openSetup = null )
 	{
-		_ = MenuUtility.RunGameLaunch( token => PlayGameAsync( package, map, via, source, fitChecked, openSetup, token ) );
+		_ = MenuUtility.RunGameLaunch( token => PlayGameAsync( package, map, fitChecked, openSetup, token ) );
 	}
 
-	static async Task PlayGameAsync( Package package, string map, string via, Panel source, bool fitChecked, Action<Package> openSetup, CancellationToken token )
+	static async Task PlayGameAsync( Package package, string map, bool fitChecked, Action<Package> openSetup, CancellationToken token )
 	{
 		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers - so get the
 		// full package before deciding how to launch it
@@ -79,7 +73,7 @@ public static class MenuHelpers
 			var id = MenuUtility.KnownWorkshopId( package );
 			var page = id == 0 ? null : await new Storage.Query { FileIds = [id] }.Run( token );
 			var workshop = page?.Items.FirstOrDefault();
-			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, via, source, fitChecked: true, openSetup ), workshop ) )
+			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, fitChecked: true, openSetup ), workshop ) )
 				return;
 		}
 
@@ -92,13 +86,9 @@ public static class MenuHelpers
 		// QuickPlay: try to join an existing lobby first - not for a game played on your own, whatever its launch mode
 		if ( package.Info.IsQuickPlay && !IsSingleplayer( package ) )
 		{
-			// A lobby search is a go at playing it, whether it finds one or makes its own after
-			ReportPlay( package, via, source );
-			via = null;
-
 			await PrepareForLoad( "#menu.games.finding_game", "#menu.games.please_wait_while_we_find_a_game_for_you_to_join", token );
 
-			if ( await MenuUtility.TryJoinLobby( package.FullIdent, token ) )
+			if ( await MenuUtility.TryJoinLobby( package.FullIdent, token, PlatformMenu.SelectionSource ) )
 				return;
 
 			Log.Info( $"Couldn't join a lobby - making a game" );
@@ -124,7 +114,7 @@ public static class MenuHelpers
 			return;
 
 		// Direct launch
-		ReportPlay( package, via, source );
+		Discovery.Launching( package, "play", PlatformMenu.SelectionSource );
 
 		await PrepareForLoad( token: token );
 
@@ -145,6 +135,7 @@ public static class MenuHelpers
 		// Room for the whole party, whoever's in it by now - as far as the game goes
 		var serverSlots = GameSetup.ClampServerSlots( package, Math.Max( settings.MaxPlayers, MenuProject.PlayerModes.PartySize ) );
 
+		Discovery.Launching( package, "setup", PlatformMenu.SelectionSource );
 		LaunchArguments.MaxPlayers = serverSlots;
 
 		if ( !string.IsNullOrEmpty( settings.ServerName ) ) LaunchArguments.ServerName = settings.ServerName;
@@ -187,22 +178,8 @@ public static class MenuHelpers
 		return false;
 	}
 
-	static void ReportPlay( Package package, string via, Panel source )
-	{
-		if ( via is not null )
-			Discovery.Launching( package, via, source );
-	}
-
 	/// <summary>
-	/// How long the screen gets to settle before a load starts - see <see cref="PrepareForLoad"/>.
-	/// </summary>
-	const int LoadWarmUpMilliseconds = 200;
-
-	/// <summary>
-	/// Get the screen ready for a load before starting it - modals closed, the loading screen up,
-	/// then a moment for both to actually draw. The first steps of a load can hold the main thread
-	/// for a while, and anything still animating when it does (a modal halfway through closing)
-	/// freezes on screen until it lets go.
+	/// Close the modals and give the menu a frame to draw the loading screen before starting the load.
 	/// </summary>
 	public static async Task PrepareForLoad( string title = "#menu.common.loading_dots", string subtitle = "", CancellationToken token = default )
 	{
@@ -212,7 +189,7 @@ public static class MenuHelpers
 		LoadingScreen.Title = title;
 		LoadingScreen.Subtitle = subtitle;
 
-		await Task.Delay( LoadWarmUpMilliseconds, token );
+		await MenuUtility.WaitForNextFrame( token );
 		token.ThrowIfCancellationRequested();
 	}
 
@@ -248,23 +225,32 @@ public static class MenuHelpers
 	}
 
 
-	/// <summary>
-	/// A package by ident, if it's been fetched - <see cref="FetchPackages"/> fetches them
-	/// </summary>
-	public static Package CachedPackage( string ident ) => !string.IsNullOrEmpty( ident ) && Package.TryGetCached( ident, out var package ) ? package : null;
+	public record GameDetails( string Title, string Thumb, IEnumerable<string> Tags );
 
-	/// <summary>
-	/// A package's title, or its ident if it hasn't been fetched
-	/// </summary>
-	public static string CachedTitle( string ident ) => CachedPackage( ident )?.Title ?? ident;
+	static readonly Dictionary<string, GameDetails> games = new( StringComparer.OrdinalIgnoreCase );
 
-	/// <summary>
-	/// Fetches these packages for <see cref="CachedPackage"/> - published ones only, not a local project
-	/// </summary>
-	public static Task FetchPackages( IEnumerable<string> idents )
+	public static GameDetails CachedGame( string ident ) => string.IsNullOrEmpty( ident ) ? null : games.GetValueOrDefault( ident );
+	public static string CachedTitle( string ident ) => CachedGame( ident )?.Title ?? ident;
+
+	public static Task FetchGames( IEnumerable<string> idents ) =>
+		FetchAll( idents.Where( x => !string.IsNullOrEmpty( x ) && !games.ContainsKey( x ) ), FetchGame, fetchingGames );
+
+	static async Task FetchGame( string ident )
 	{
-		var published = idents.Where( x => x is not null && x.Contains( '.' ) && !x.Contains( "local." ) );
-		return FetchAll( published, ident => Package.FetchAsync( ident, true ) );
+		if ( Package.TryGetCached( ident, out var package ) )
+		{
+			games[ident] = new( package.Title, package.Thumb, package.Tags );
+			return;
+		}
+
+		if ( ident.StartsWith( "local.", StringComparison.OrdinalIgnoreCase ) ) return;
+
+		var (item, failed) = await MenuUtility.FindServerGameAsync( ident );
+
+		// A miss is kept too, so an ident Workshop doesn't know isn't asked for again on every refresh. One Steam
+		// couldn't be asked about is tried again next time.
+		if ( item is not null || !failed )
+			games[ident] = item is null ? null : new( item.Title, item.Thumbnail, item.Tags );
 	}
 
 	static readonly Dictionary<string, (string Title, string Thumb)> maps = new( StringComparer.OrdinalIgnoreCase );
@@ -275,9 +261,21 @@ public static class MenuHelpers
 	public static string MapTitle( string map ) => CachedMap( map ).Title ?? map;
 
 	/// <summary>
-	/// A map's picture, if it's been fetched and has one
+	/// A map's picture, if it's been fetched and has one. A mount map's comes from its game, so only when that's installed.
 	/// </summary>
-	public static string MapThumb( string map ) => CachedMap( map ).Thumb;
+	public static string MapThumb( string map ) => MapMount( map ) is { Installed: true } ? $"thumb:{map}" : CachedMap( map ).Thumb;
+
+	/// <summary>
+	/// The game a mount map needs, and whether it's installed - null for any other map. One we don't have a mount for
+	/// at all goes by its ident.
+	/// </summary>
+	public static (string Title, bool Installed)? MapMount( string map )
+	{
+		if ( !Sandbox.Mounting.MountUtility.TryParse( map, out var ident ) ) return null;
+
+		var mount = Sandbox.Mounting.Directory.Get( ident );
+		return (mount?.Title ?? ident, mount?.IsInstalled == true);
+	}
 
 	static (string Title, string Thumb) CachedMap( string map ) => !string.IsNullOrEmpty( map ) && maps.TryGetValue( map, out var found ) ? found : default;
 
@@ -285,13 +283,49 @@ public static class MenuHelpers
 	/// Fetches these maps' names and art for <see cref="MapTitle"/> and <see cref="MapThumb"/>
 	/// </summary>
 	public static Task FetchMaps( IEnumerable<string> mapsToFetch ) =>
-		FetchAll( mapsToFetch.Where( x => !string.IsNullOrEmpty( x ) && !maps.ContainsKey( x ) ), FetchMap );
+		FetchAll( mapsToFetch.Where( x => !string.IsNullOrEmpty( x ) && !maps.ContainsKey( x ) ), FetchMap, fetchingMaps );
 
-	static async Task FetchAll( IEnumerable<string> idents, Func<string, Task> fetch )
+	// Server rows use identifiers until their titles and artwork arrive.
+	public static int ServerDetailsRevision { get; private set; }
+
+	// Being fetched now - a server list asks again as more servers come in, before the first answers are back
+	static readonly HashSet<string> fetchingGames = new( StringComparer.OrdinalIgnoreCase );
+	static readonly HashSet<string> fetchingMaps = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// How many Steam's asked about in a frame. Each takes the main thread the best part of a millisecond to start, and
+	/// a server list has dozens at once - all in the one frame is a hitch as it opens.
+	/// </summary>
+	const int FetchesPerFrame = 4;
+
+	static async Task FetchAll( IEnumerable<string> idents, Func<string, Task> fetch, HashSet<string> fetching )
 	{
+		async Task FetchDetail( string ident )
+		{
+			try
+			{
+				await fetch( ident );
+				ServerDetailsRevision++;
+			}
+			finally
+			{
+				fetching.Remove( ident );
+			}
+		}
+
 		try
 		{
-			await Task.WhenAll( idents.Distinct( StringComparer.OrdinalIgnoreCase ).Select( fetch ) );
+			var started = new List<Task>();
+
+			foreach ( var ident in idents.Where( fetching.Add ).ToArray() )
+			{
+				started.Add( FetchDetail( ident ) );
+
+				if ( started.Count % FetchesPerFrame == 0 )
+					await MenuUtility.WaitForNextFrame( default );
+			}
+
+			await Task.WhenAll( started );
 		}
 		catch ( Exception e )
 		{
@@ -356,7 +390,7 @@ public static class MenuHelpers
 	/// </summary>
 	public static void JoinServer( Sandbox.Network.LobbyInformation server )
 	{
-		if ( !MenuProject.Platform.PlatformMenu.CanChangeGame ) return;
+		if ( !PlatformMenu.CanChangeGame || MenuUtility.IsGameLaunchInProgress ) return;
 
 		if ( !string.IsNullOrEmpty( server.Game ) )
 		{
@@ -366,6 +400,7 @@ public static class MenuHelpers
 			Game.Cookies.Set( $"platform.history.{server.Game}", history.Take( 50 ).ToList() );
 		}
 
+		PlatformRoot.Instance?.CloseShelfAndResume();
 		MenuUtility.Connect( server.LobbyId );
 	}
 
@@ -388,16 +423,6 @@ public static class MenuHelpers
 	/// One of ours - published by Facepunch's account, so marked verified wherever its maker's shown
 	/// </summary>
 	public static bool IsVerified( Storage.QueryItem item ) => item?.OwnerId == VerifiedOwner;
-
-	/// <summary>
-	/// A drop's waiting in <paramref name="state"/> - one to open, or this week's earned and not over yet. The rail's
-	/// and the dock's pip.
-	/// </summary>
-	public static bool RewardReady( RewardState state )
-	{
-		var window = state?.Windows.FirstOrDefault();
-		return state?.Pending is not null || (window?.IsEligible == true && (window.EndsAt == default || window.EndsAt > DateTimeOffset.UtcNow));
-	}
 
 	/// <summary>
 	/// How a ping's holding up, for its colour (the platform-ping mixin) - good, okay or bad, or unknown when there isn't
@@ -481,20 +506,4 @@ public static class MenuHelpers
 	/// <see cref="TimeAgo(System.DateTimeOffset)"/> for a UTC <see cref="System.DateTime"/>.
 	/// </summary>
 	public static string TimeAgo( System.DateTime utc ) => TimeAgo( new System.DateTimeOffset( System.DateTime.SpecifyKind( utc, System.DateTimeKind.Utc ) ) );
-
-	/// <summary>
-	/// Opens a game's menu page, or launches it directly in VR.
-	/// </summary>
-	public static void LaunchGame( string gameIdent )
-	{
-		// alex: in VR we don't show modals properly (this needs some thought as to how we're going to do it)
-		// so for the purposes of being able to play tech jam games, we'll just launch games directly
-		if ( Application.IsVR )
-		{
-			MenuUtility.OpenGame( gameIdent, true );
-			return;
-		}
-
-		Game.Overlay.ShowGameModal( gameIdent );
-	}
 }

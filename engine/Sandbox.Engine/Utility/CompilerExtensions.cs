@@ -17,20 +17,4 @@ public static class CompilerExtensions
 	{
 		compiler.AddReference( reference.AssemblyName );
 	}
-
-	/// <summary>
-	/// Add a reference to the given package's assembly.
-	/// </summary>
-	public static void AddReference( this Compiler compiler, Package reference )
-	{
-		compiler.AddReference( reference.AssemblyName );
-	}
-
-	/// <summary>
-	/// Add a reference to the given package's editor assembly.
-	/// </summary>
-	public static void AddEditorReference( this Compiler compiler, Package reference )
-	{
-		compiler.AddReference( reference.EditorAssemblyName );
-	}
 }

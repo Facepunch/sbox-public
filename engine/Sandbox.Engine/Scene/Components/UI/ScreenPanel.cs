@@ -12,12 +12,23 @@ namespace Sandbox;
 [Alias( "PanelRoot" )]
 public sealed class ScreenPanel : Component, IRootPanelComponent
 {
+	/// <summary>
+	/// When false, cameras skip drawing screen panels (the game HUD), e.g. for screenshots and videos.
+	/// </summary>
+	[ConVar( "r_ui", Help = "Draw screen space game UI. Set to 0 to hide the HUD for screenshots and videos." )]
+	internal static bool DrawScreenUI { get; set; } = true;
+
 	[Property, Range( 0, 1 )] public float Opacity { get; set; } = 1.0f;
 	[Property, Range( 0, 5 )] public float Scale { get; set; } = 1.0f;
 	[Property] public bool AutoScreenScale { get; set; } = true;
 	[Property, ShowIf( "AutoScreenScale", true )] public AutoScale ScaleStrategy { get; set; }
 	[Property] public int ZIndex { get; set; } = 100;
 	[Property] public CameraComponent TargetCamera { get; set; }
+
+	/// <summary>
+	/// Omit this panel from normal and high-resolution screenshots, for example camera framing guides.
+	/// </summary>
+	[Property] public bool HideInScreenshots { get; set; }
 
 	/// <summary>
 	/// Where in the render pipeline this panel is drawn.
@@ -120,6 +131,7 @@ public sealed class ScreenPanel : Component, IRootPanelComponent
 	internal void Render()
 	{
 		if ( !rootPanel.IsValid() ) return;
+		if ( HideInScreenshots && ScreenshotService.IsCapturing ) return;
 
 		rootPanel.Render();
 	}

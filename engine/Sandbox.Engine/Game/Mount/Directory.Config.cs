@@ -90,13 +90,21 @@ public static partial class Directory
 	}
 
 	/// <summary>
-	/// Mount installed games at startup unless the user has disabled them.
+	/// Set once <see cref="MountFromConfig"/> has run: mounts registered after it are mounted from the config as they arrive.
+	/// </summary>
+	static bool _mountFromConfig;
+
+	/// <summary>
+	/// Mount installed games at startup unless the user has disabled them. Doesn't wait for the shipped mount assemblies
+	/// still loading in the background (<see cref="WaitForSourcesAsync"/>): each of their mounts is mounted as it registers.
 	/// </summary>
 	internal static async Task MountFromConfig()
 	{
 		if ( _system is null ) return;
 
-		var mounts = _system.All.Where( x => x.IsInstalled && x.Config.Enabled != false ).ToArray();
+		_mountFromConfig = true;
+
+		var mounts = _system.All.Where( ShouldMountFromConfig ).ToArray();
 
 		for ( int i = 0; i < mounts.Length; i++ )
 		{
@@ -117,6 +125,37 @@ public static partial class Directory
 		}
 	}
 
+	static bool ShouldMountFromConfig( BaseGameMount mount ) => mount.IsInstalled && mount.Config.Enabled != false;
+
+	/// <summary>
+	/// Mount what <see cref="MountFromConfig"/> would have, for mounts registered after it ran.
+	/// </summary>
+	static void MountLateFromConfig( IEnumerable<BaseGameMount> mounts )
+	{
+		if ( !_mountFromConfig ) return;
+
+		foreach ( var mount in mounts.Where( ShouldMountFromConfig ) )
+		{
+			_ = MountLate( mount );
+		}
+
+		static async Task MountLate( BaseGameMount mount )
+		{
+			try
+			{
+				Task pending;
+				using ( startConfiguredMount.Start( mount.GetType().Assembly.GetName().Name ) )
+					pending = SetMountState( mount.Ident, true );
+
+				await pending;
+			}
+			catch ( System.Exception e )
+			{
+				Log.Warning( e, $"Couldn't mount '{mount.Ident}' at startup" );
+			}
+		}
+	}
+
 	static void WriteConfig()
 	{
 		if ( EngineFileSystem.Config is null ) return;
@@ -124,7 +163,7 @@ public static partial class Directory
 		// Every registered mount has an entry, only write the ones with something set.
 		// Default values aren't serialized, so an entry with nothing set comes out empty.
 		var root = new JsonObject();
-		foreach ( var (ident, settings) in _system.Settings )
+		foreach ( var (ident, settings) in _system.GetSettingsSnapshot() )
 		{
 			if ( JsonSerializer.SerializeToNode( settings, ConfigJsonOptions ) is JsonObject { Count: > 0 } node )
 				root[ident] = node;

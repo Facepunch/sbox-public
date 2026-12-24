@@ -1127,7 +1127,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 		var lib = new ContentRoot( fx.Mod + "lib", Path.Combine( fx.Parent, "lib" ), Path.Combine( fx.Parent, "libstate" ) );
 		Directory.CreateDirectory( Path.Combine( lib.Path, "sounds" ) );
 		File.Copy( Path.Combine( ContentFixture.Engine, Sources.SoundA ), Path.Combine( lib.Path, "sounds/s.wav" ) );
-		fx.CopyShipped( "addons/menu/Assets/sounds/box_open.mp3", "sounds/s.mp3" );
+		fx.CopyShipped( "addons/sandbox/Assets/sounds/ui/ui.hover.1.mp3", "sounds/s.mp3" );
 
 		var report = ManagedBuilder.Build( new BuildRequest { Roots = [lib, new ContentRoot( fx.Mod, fx.Root, Path.Combine( fx.Parent, "state" ) )], MaxJobs = 4 } );
 

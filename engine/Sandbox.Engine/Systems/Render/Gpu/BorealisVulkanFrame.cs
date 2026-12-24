@@ -20,6 +20,8 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 	static readonly StringToken IdsNormalsOnName = new( "BorealisIdsNormalsOn" );
 	static readonly StringToken ObjectMotionName = new( "BorealisObjectMotion" );
 	static readonly StringToken ObjectMotionOnName = new( "BorealisObjectMotionOn" );
+	static readonly StringToken FrameBufferCopyName = new( "FrameBufferCopyTexture" );
+	static readonly StringToken RefractionTestName = new( "D_REFRACTION_TEST" );
 
 	// What a stage or custom object draws inside the frame, apart from lending the frame to it and taking it back
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings InFrameDrawTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan in-frame draw" );
@@ -326,7 +328,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 	}
 
 	// Cache wrappers by texture and stage slot so borrowing one target preserves the others.
-	enum StageSlot { Color, Depth, Chain, Normals, Fog, FogCube, IdsNormals, ObjectMotion, Bloom }
+	enum StageSlot { Color, Depth, Chain, Normals, Fog, FogCube, IdsNormals, ObjectMotion, Bloom, FrameBufferCopy }
 
 	readonly Dictionary<(StageSlot Slot, BackendTexture Texture), Texture> stageTextures = new();
 
@@ -425,6 +427,10 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 
 		var bloom = Borrow( StageSlot.Bloom, target.BloomObjects, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead );
 
+		// The layer's frame buffer copy, once its first reader made it (BackendContext.CopyFrameBuffer); it's the viewport's size, so
+		// FrameBufferCopyRectangle's default holds
+		var frameBufferCopy = Borrow( StageSlot.FrameBufferCopy, frameAttributes.Get( FrameBufferCopyName ) as GpuTexture, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead );
+
 		view.Target = color.Engine is null ? null : StageTarget( color.Engine, depth.Engine );
 		view.DepthSlice = 0;
 
@@ -434,6 +440,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		view.Viewport = target.Viewport;
 		backend.LendNextBlock( list );
 		backend.DepthRange = target.MaxZ > target.MinZ ? (target.MinZ, target.MaxZ) : (0, 1);
+		backend.WeightResolves( viewConstants );
 		try
 		{
 			using var scope = Graphics.Scope.CreateOnView( backend, view );
@@ -465,6 +472,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 
 			SetViewTextures( attributes );
 			attributes.Set( BloomInputName, bloom.Engine ?? Texture.Black );
+			if ( frameBufferCopy.Engine is not null ) attributes.Set( FrameBufferCopyName, frameBufferCopy.Engine );
 			backend.MarkBlockSetup();
 			using ( InFrameDrawTiming.Scope() )
 				draw();
@@ -475,7 +483,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 			backend.LendNextBlock( null );
 
 			// Return layout tracking to the frame. The engine wrappers keep their backings for the next borrow.
-			foreach ( var (engine, gpu) in (ReadOnlySpan<(Texture, BackendTexture)>)[color, depth, chain, normals, fog, fogCube, idsNormals, motion, bloom] )
+			foreach ( var (engine, gpu) in (ReadOnlySpan<(Texture, BackendTexture)>)[color, depth, chain, normals, fog, fogCube, idsNormals, motion, bloom, frameBufferCopy] )
 			{
 				if ( engine is null ) continue;
 				context.SetLayout( gpu, backend.LayoutOf( engine ) );
@@ -483,6 +491,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 			}
 
 			backend.DepthRange = (0, 1);
+			backend.WeightResolves( null );
 			view.Msaa = MultisampleAmount.MultisampleNone;
 			context.Reclaim();
 		}
@@ -525,6 +534,10 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 				var attributes = Graphics.Attributes;
 				cameraAttributes?.MergeTo( attributes );
 				attributes.SetDataShared( ViewConstantsName, viewConstants );
+
+				// The refraction stencil's pass combo, which glass gets from the backend: refractive sprites draw only their
+				// refracting pixels into the frame copy's mask
+				attributes.SetCombo( RefractionTestName, ((BackendParameters)target.Attributes).GetCombo( RefractionTestName ) ?? 0 );
 				backend.MarkBlockSetup();
 				draw();
 			}

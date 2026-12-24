@@ -41,15 +41,35 @@ public partial class TypeLibrary
 
 	internal ConcurrentQueue<Action> PostAddCallbacks;
 
-	internal TypeLibrary()
+	readonly Type onDemandBaseType;
+	readonly object onDemandLock = new();
+
+	internal TypeLibrary( Type onDemandBaseType = null )
 	{
+		this.onDemandBaseType = onDemandBaseType;
 		log = new Logger( $"TypeLibrary" );
 		log.Trace( "Created" );
 
 		int concurrencyLevel = Environment.ProcessorCount;
 		Types = new HashSet<Type>( 512 );
-		typedata = new ConcurrentDictionary<Type, TypeDescription>( concurrencyLevel, 2048 );
-		members = new ConcurrentDictionary<int, MemberDescription>( concurrencyLevel, 65536 );
+		typedata = new ConcurrentDictionary<Type, TypeDescription>( concurrencyLevel, onDemandBaseType is null ? 2048 : 128 );
+		members = new ConcurrentDictionary<int, MemberDescription>( concurrencyLevel, onDemandBaseType is null ? 65536 : 1024 );
+	}
+
+	/// <summary>Compiled panel apps register controls as they construct them, without scanning the engine's assemblies.</summary>
+	internal void RegisterOnDemand( Type type )
+	{
+		if ( onDemandBaseType is null || !type.IsAssignableTo( onDemandBaseType ) || typedata.ContainsKey( type ) ) return;
+		lock ( onDemandLock )
+		{
+			var missing = new List<Type>();
+			for ( var current = type; current is not null && current.IsAssignableTo( onDemandBaseType ); current = current.BaseType )
+			{
+				if ( !typedata.ContainsKey( current ) ) missing.Add( current );
+			}
+			// These are the host's compiled controls, including internal ones. Their bases are added first by AddTypes.
+			if ( missing.Count > 0 ) AddTypes( missing, true );
+		}
 	}
 
 	/// <summary>
@@ -104,7 +124,11 @@ public partial class TypeLibrary
 		if ( incoming == null ) throw new System.ArgumentNullException( nameof( incoming ) );
 
 		log.Trace( $"Registering {incoming} (dynamic:{isDynamic})" );
-		AddTypes( incoming.GetTypes(), isDynamic );
+		// Engine facades keep forwarding public APIs as their implementation moves into lower tiers.
+		// Forwarded types are still builtin types, never dynamic addon definitions.
+		var types = incoming.GetTypes().AsEnumerable();
+		if ( !isDynamic ) types = types.Concat( incoming.GetForwardedTypes().Where( type => !typedata.ContainsKey( type ) ) );
+		AddTypes( types, isDynamic );
 	}
 
 	/// <summary>
@@ -121,8 +145,23 @@ public partial class TypeLibrary
 		if ( types.Length == 0 )
 			return;
 
-		PostAddCallbacks = new ConcurrentQueue<Action>();
+		// Waiting for parallel reflection can pump the game queue and start another mount
+		// inside this registration. Publish the entire batch before running any callbacks.
+		var callbacks = new ConcurrentQueue<Action>();
+		using ( Sandbox.Tasks.SyncContext.Scope( null ) )
+		{
+			var previous = PostAddCallbacks;
+			PostAddCallbacks = callbacks;
+			try { RegisterBatch( types, isDynamic ); }
+			finally { PostAddCallbacks = previous; }
+		}
 
+		while ( callbacks.TryDequeue( out var callback ) )
+			callback();
+	}
+
+	void RegisterBatch( Type[] types, bool isDynamic )
+	{
 		try
 		{
 			// Bases first, so derived types can share the descriptions of the members they inherit
@@ -138,6 +177,9 @@ public partial class TypeLibrary
 				(waves[depth] ??= new List<Type>()).Add( t );
 			}
 
+			// Siblings walk the same base chain to inherit display attributes. Only share this
+			// reflection work inside the batch, so a hotload always sees the new attributes.
+			var baseDisplays = new ConcurrentDictionary<Type, DisplayInfo>();
 			for ( int i = 0; i < waves.Count; i++ )
 			{
 				var wave = waves[i];
@@ -147,12 +189,12 @@ public partial class TypeLibrary
 				{
 					for ( int j = 0; j < wave.Count; j++ )
 					{
-						AddType( wave[j], isDynamic );
+						AddType( wave[j], isDynamic, baseDisplays );
 					}
 				}
 				else
 				{
-					System.Threading.Tasks.Parallel.ForEach( wave, AddTypeParallelOptions, t => AddType( t, isDynamic ) );
+					System.Threading.Tasks.Parallel.ForEach( wave, AddTypeParallelOptions, t => AddType( t, isDynamic, baseDisplays ) );
 				}
 			}
 		}
@@ -170,16 +212,6 @@ public partial class TypeLibrary
 			InvalidateCache();
 			ResetBytePack();
 		}
-
-		//
-		// Call the callbacks on the main thread
-		//
-		while ( PostAddCallbacks.TryDequeue( out var callback ) )
-		{
-			callback();
-		}
-
-		PostAddCallbacks = null;
 	}
 
 	// These types get sucked in the library
@@ -196,6 +228,8 @@ public partial class TypeLibrary
 		typeof(Guid),
 		typeof(DateTime), typeof(DateTimeKind),
 		typeof(char), typeof(string),
+		// The runtime keeps it memory-safe when calls race; only the members in WhitelistedSystemMembers
+		typeof(System.Text.StringBuilder),
 		typeof(bool),
 		typeof(byte), typeof(sbyte),
 		typeof(ushort), typeof(short),
@@ -240,9 +274,6 @@ public partial class TypeLibrary
 		typeof(Sandbox.SandboxSystemExtensions),
 		typeof(MathX),
 		typeof(StringToken),
-		// Share the addon compiler's safe builder through the normal catalog and its consumer-specific filters.
-		typeof(SafeStringBuilder),
-		typeof(Sandbox.Internal.PublicArrayPool<>),
 		typeof(BaseFileSystem),
 		typeof(Logger),
 		typeof(PropertyAttribute),
@@ -368,6 +399,9 @@ public partial class TypeLibrary
 		{ typeof(System.Threading.Tasks.Task<>), new() },
 		{ typeof(System.Threading.CancellationToken), new() { ConstructorInfo.ConstructorName, "None", "IsCancellationRequested", "CanBeCanceled", "ThrowIfCancellationRequested" } },
 		{ typeof(System.Threading.CancellationTokenSource), new() { ConstructorInfo.ConstructorName, "Token", "Cancel", "Dispose", "IsCancellationRequested" } },
+		// Building and reading text. Chunk enumeration, runes and moving chunks to another builder stay out
+		{ typeof(System.Text.StringBuilder), new() { ConstructorInfo.ConstructorName, "Length", "Capacity", "MaxCapacity", "Chars", "EnsureCapacity",
+			"ToString", "CopyTo", "Clear", "Remove", "Append", "AppendLine", "AppendFormat", "AppendJoin", "Insert", "Replace" } },
 		{ typeof(Exception), new() { ConstructorInfo.ConstructorName, "Message", "InnerException", "GetBaseException" } },
 		{ typeof(AggregateException), new() { ConstructorInfo.ConstructorName, "Message", "InnerExceptions", "GetBaseException" } }
 	};
@@ -435,11 +469,11 @@ public partial class TypeLibrary
 		return depth;
 	}
 
-	private void AddType( Type type, bool dynamicAssembly )
+	private void AddType( Type type, bool dynamicAssembly, ConcurrentDictionary<Type, DisplayInfo> baseDisplays = null )
 	{
 		TypeDescription previous = TakeRemovedType( type );
 
-		var typeData = TypeDescription.Create( this, type, dynamicAssembly, previous );
+		var typeData = TypeDescription.Create( this, type, dynamicAssembly, previous, baseDisplays );
 
 		typedata[type] = typeData;
 
@@ -522,7 +556,7 @@ public partial class TypeLibrary
 				}
 
 				StoreRemovedType( typeDescription );
-				typeDescription?.Dispose();
+				typeDescription?.Dispose( reinitialiseLater: true );
 			}
 		}
 

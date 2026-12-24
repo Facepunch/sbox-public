@@ -144,6 +144,7 @@ public sealed class ThrusterTool : EntityPlacementTool<ThrusterEntity>
 
 		ApplyPhysicsProperties( go );
 
+		SetOwner( go );
 		go.NetworkSpawn( true, null );
 
 		Track( go );

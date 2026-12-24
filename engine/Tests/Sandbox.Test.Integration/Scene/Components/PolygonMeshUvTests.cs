@@ -54,7 +54,7 @@ public class PolygonMeshUvTests
 		}
 	}
 
-	static PolygonMesh CreateBox( Vector3 min, Vector3 max )
+	internal static PolygonMesh CreateBox( Vector3 min, Vector3 max )
 	{
 		var mesh = new PolygonMesh();
 		var vertices = new[]

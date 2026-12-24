@@ -10,6 +10,8 @@ internal sealed class SboxShadowSettings : Borealis.Shadows.ShadowSettings
 	public override int Filter { get => ShadowMapper.ShadowFilter; set => ShadowMapper.ShadowFilter = value; }
 	public override int MaxCascades { get => ShadowMapper.MaxCascades; set => ShadowMapper.MaxCascades = value; }
 	public override int MaxCascadeResolution { get => ShadowMapper.MaxCascadeResolution; set => ShadowMapper.MaxCascadeResolution = value; }
+	public override float DistantShadowDistance { get => ShadowMapper.DistantShadowDistance; set => ShadowMapper.DistantShadowDistance = value; }
+	public override int DistantShadowResolution { get => ShadowMapper.DistantShadowResolution; set => ShadowMapper.DistantShadowResolution = value; }
 	public override float CascadeDistance { get => ShadowMapper.CascadeDistance; set => ShadowMapper.CascadeDistance = value; }
 	public override bool CascadesEnabled { get => ShadowMapper.CSMEnabled; set => ShadowMapper.CSMEnabled = value; }
 	public override bool LocalEnabled { get => ShadowMapper.LocalShadowsEnabled; set => ShadowMapper.LocalShadowsEnabled = value; }

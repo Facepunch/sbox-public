@@ -99,6 +99,7 @@ public sealed class TrailTool : ToolMode
 			};
 		}
 
+		SetOwner( trailObject );
 		trailObject.NetworkSpawn( true, null );
 		Track( trailObject );
 

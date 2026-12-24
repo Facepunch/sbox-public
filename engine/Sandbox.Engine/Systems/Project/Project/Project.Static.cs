@@ -13,7 +13,21 @@ public partial class Project
 	/// The compile group every local project's code builds in. Internal so game code can't see
 	/// it - editor code reaches it through the Sandbox.Tools Project extensions.
 	/// </summary>
-	internal static CompileGroup CompileGroup { get; private set; }
+	internal static CompileGroup CompileGroup => compileGroup ??= CreateCompileGroup();
+	private static CompileGroup compileGroup;
+
+	private static CompileGroup CreateCompileGroup()
+	{
+		if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not compile addon code." );
+		return new( "local" )
+		{
+			IsRuntime = !Application.IsEditor,
+			PrintErrorsInConsole = !Application.IsEditor,
+			OnCompileStarted = OnCompileStarted,
+			OnCompileFinished = OnCompileFinished,
+			OnCompileSuccess = OnCompileSuccess
+		};
+	}
 
 
 	/// <summary>
@@ -21,13 +35,8 @@ public partial class Project
 	/// </summary>
 	public static Project Current { get; internal set; }
 
-	internal static List<Project> All;
-	internal static IEnumerable<Project> Libraries => All.Where( x => x.Active && x.Config.Type == "library" );
-
-	static Project()
-	{
-		Clear();
-	}
+	// Reading project metadata in the launcher does not need a compiler or package mounts.
+	internal static List<Project> All = new();
 
 
 	/// <summary>
@@ -37,24 +46,14 @@ public partial class Project
 	{
 		All = new();
 		PackageManager.UnmountTagged( "local" );
-		CompileGroup?.Dispose();
-
-		CompileGroup = new( "local" );
-		CompileGroup.PrintErrorsInConsole = !Application.IsEditor;
-		CompileGroup.OnCompileStarted = OnCompileStarted;
-		CompileGroup.OnCompileFinished = OnCompileFinished;
-		CompileGroup.OnCompileSuccess = OnCompileSuccess;
+		compileGroup?.Dispose();
+		compileGroup = null;
 	}
 
 	internal static void RebuildCompilers()
 	{
-		CompileGroup?.Dispose();
-
-		CompileGroup = new( "local" );
-		CompileGroup.PrintErrorsInConsole = !Application.IsEditor;
-		CompileGroup.OnCompileStarted = OnCompileStarted;
-		CompileGroup.OnCompileFinished = OnCompileFinished;
-		CompileGroup.OnCompileSuccess = OnCompileSuccess;
+		compileGroup?.Dispose();
+		compileGroup = null;
 
 		foreach ( var proj in All )
 		{
@@ -67,20 +66,6 @@ public partial class Project
 			proj.lastCompilerHash = default;
 
 			proj.UpdateCompiler();
-		}
-	}
-
-	/// <summary>
-	/// Game, addon and mount compilers reference every library, and those references are only added when the
-	/// compiler is created. Call this after a library is added while projects are open so their compilers
-	/// are remade with it. Projects whose library references haven't changed are left alone.
-	/// </summary>
-	internal static void UpdateLibraryReferences()
-	{
-		foreach ( var project in All )
-		{
-			if ( project.Config.Type is "game" or "addon" or "mount" )
-				project.UpdateCompiler();
 		}
 	}
 
@@ -291,8 +276,8 @@ public partial class Project
 	}
 
 	/// <summary>
-	/// Add a game project from its .sbproj - its assets mounted, the libraries in its Libraries folder added
-	/// alongside it - and compile it, so it can be run like a package. Null if it didn't load.
+	/// Add a game project from its .sbproj - its assets mounted - and compile it, so it can be run like a
+	/// package. Null if it didn't load.
 	/// </summary>
 	internal static async Task<Project> AddGameFromFile( string path )
 	{
@@ -339,6 +324,12 @@ public partial class Project
 
 	private void StartCompilation()
 	{
+		MountGamePaths();
+		pendingCompilation = CompileAsync();
+	}
+
+	internal void MountGamePaths()
+	{
 		NativeEngine.FullFileSystem.AddProjectPath( ConfigFilePath, NativeSearchPath( GetAssetsPath() ) );
 
 		// What the editor's put on disk for it - the cloud assets its own use, and generated files - found from there as
@@ -346,25 +337,6 @@ public partial class Project
 		var sbox = Path.Combine( GetRootPath(), ".sbox" );
 		NativeEngine.FullFileSystem.AddCloudPath( "mod_cloud", Path.Combine( sbox, "cloud" ) );
 		NativeEngine.FullFileSystem.AddCloudPath( "mod_transient", Path.Combine( sbox, "transient" ) );
-
-		var libraries = Path.Combine( RootDirectory.FullName, "Libraries" );
-		var dependencies = new List<Project>();
-
-		// We should iterate all available libraries and add their projects
-		foreach ( var folder in Directory.Exists( libraries ) ? Directory.EnumerateDirectories( libraries ) : [] )
-		{
-			var configs = Directory.EnumerateFiles( folder, "*.sbproj" ).ToArray();
-			if ( configs.Length != 1 ) continue;
-			if ( AddFromFile( configs[0] ) is { } library )
-				dependencies.Add( library );
-		}
-
-		// Refresh compiler references now that the game's libraries are registered.
-		UpdateCompiler();
-
-		pendingCompilation = CompileAsync();
-		foreach ( var library in dependencies )
-			library.pendingCompilation = pendingCompilation;
 	}
 
 	internal static Project AddFromFile( string path, bool active = true )

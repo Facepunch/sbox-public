@@ -1,5 +1,4 @@
-﻿
-using NativeEngine;
+
 using Sandbox.Engine;
 
 namespace Sandbox.Audio;
@@ -12,12 +11,12 @@ namespace Sandbox.Audio;
 /// </summary>
 internal static partial class AudioEngine
 {
-	public static bool IsValid => g_pAudioDevice.IsValid();
+	public static bool IsValid => AudioOutput.IsOpen;
 
 	/// <summary>
-	/// How many output channels do we have? Generally 2, but if they have a 7.1 setup it can be more.
+	/// SDL converts the stereo mix to the playback device layout.
 	/// </summary>
-	public static int ChannelCount { get; private set; } = 2;
+	public const int ChannelCount = 2;
 
 	/// <summary>
 	/// How many seconds one sample lasts
@@ -27,12 +26,12 @@ internal static partial class AudioEngine
 	/// <summary>
 	/// The engine's output sampling rate. This doesn't change.
 	/// </summary>
-	public static float SamplingRate => 44100.0f; // MIX_DEFAULT_SAMPLING_RATE
+	public const float SamplingRate = 44100.0f; // MIX_DEFAULT_SAMPLING_RATE
 
 	/// <summary>
-	/// The size of one 
+	/// Frames per mix buffer.
 	/// </summary>
-	public static int MixBufferSize => 512; // MIX_BUFFER_SIZE
+	public const int MixBufferSize = 512; // MIX_BUFFER_SIZE
 
 
 	[ConVar( "voice_loopback", ConVarFlags.Protected )]
@@ -40,36 +39,22 @@ internal static partial class AudioEngine
 
 	static AudioEngine()
 	{
-		if ( Application.IsUnitTest && (!Application.IsInitialized || !IsValid) )
-			return;
-
-		if ( IsValid )
-		{
-			ChannelCount = (int)g_pAudioDevice.ChannelCount();
-		}
-
 		DspFactory.CreateBuiltIn();
 	}
+
+	/// <summary>
+	/// The loading screen is up.
+	/// </summary>
+	internal static bool Loading => loading;
+	static volatile bool loading;
 
 	/// <summary>
 	/// Loading stalls the managed mixer for whole garbage collections, so keep enough mixed ahead to play through them.
 	/// Back to the device's usual lead when loading ends.
 	/// </summary>
-	internal static void SetLoading( bool loading )
-	{
-		if ( Application.IsUnitTest && !Application.IsInitialized ) return;
-		if ( !IsValid ) return;
+	internal static void SetLoading( bool value ) => loading = value;
 
-		g_pAudioDevice.SetMixAhead( loading ? 0.5f : 0f );
-	}
-
-	public static void ClearBuffer()
-	{
-		if ( !IsValid )
-			return;
-
-		g_pAudioDevice.ClearBuffer();
-	}
+	public static void ClearBuffer() => AudioOutput.ClearBuffer();
 
 	[ConVar( "snd_mute", ConVarFlags.Saved )]
 	public static bool Mute { get; set; }
@@ -82,14 +67,7 @@ internal static partial class AudioEngine
 	/// </summary>
 	internal static void Tick()
 	{
-		if ( !g_pAudioDevice.IsValid() )
-			return;
-
-		// calling g_pAudioDevice.MuteDevice actually starts the audio system for the first time.
-		// if we never call it, the audio system will never start.
-
-		var mute = Mute || (MuteLoseFocus && !WindowInput.IsAppActive());
-		g_pAudioDevice.MuteDevice( mute );
+		AudioOutput.Update( Mute || (MuteLoseFocus && !WindowInput.IsAppActive()), RealTime.Delta );
 
 		Game.Music.Tick();
 	}

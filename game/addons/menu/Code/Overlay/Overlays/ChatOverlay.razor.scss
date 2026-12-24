@@ -44,8 +44,7 @@ ChatOverlay
 		}
 	}
 
-	// In the platform's look, as its panels are (the weekly rewards') - Poppins at their sizes, names in Steam's blue
-	// with no shadow behind them, the channel a quiet tag as tall as the field beside it
+	// Match the platform panels' typography and use Steam's blue for names.
 	ChatPanel
 	{
 		flex-grow: 1;

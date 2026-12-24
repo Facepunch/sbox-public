@@ -287,8 +287,8 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( viewport.X != rect.Left || viewport.Y != rect.Top || viewport.Z != rect.Width || viewport.W != rect.Height ) return "game draw: a viewport of its own";
 		var range = target.MaxZ > target.MinZ ? (target.MinZ, target.MaxZ) : (0f, 1f);
 		if ( DepthRange != range ) return "game draw: a depth range of its own";
-		if ( drawer.ToolsPass != Borealis.ToolsPass.None ) return "game draw: a tools view";
-		if ( drawer.OverlayStencil != Borealis.Gpu.OverlayStencil.None ) return "game draw: overlay stencil";
+		if ( drawer.ToolsPass != 0 ) return "game draw: a tools view";
+		if ( drawer.OverlayStencil != 0 ) return "game draw: overlay stencil";
 		if ( DepthBias != (sink.DepthBias, sink.SlopeScaledDepthBias) ) return "game draw: a depth bias of its own";
 		return CullInstances && CullView is not null ? "game draw: instances culled (-instance-cull)" : null;
 	}

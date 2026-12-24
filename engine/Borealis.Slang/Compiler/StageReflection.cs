@@ -15,11 +15,11 @@ internal static class StageReflection
 	/// <summary>The material records' buffer (sbox/material.slang).</summary>
 	public const string MaterialRecords = "g_SurfaceMaterials";
 
-	public static CompiledStage Describe( StageKind stage, string entry, byte[] spirv, string json, IReadOnlyDictionary<string, Annotations> annotations )
+	public static CompiledStage Describe( string path, StageKind stage, string entry, byte[] spirv, string json, IReadOnlyDictionary<string, Annotations> annotations )
 	{
 		using var document = JsonDocument.Parse( json );
 		var root = document.RootElement;
-		var (variables, inputs, _) = Spirv.Read( spirv );
+		var (variables, inputs, _) = Spirv.AssignBindings( spirv, path, entry );
 
 		var bindings = new List<ShaderBinding>();
 		GlobalConstants globals = null;

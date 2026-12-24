@@ -121,7 +121,7 @@ public sealed class RadiusDamage : Component
 	private sealed class DamageWorkspace
 	{
 		public readonly HashSet<GameObject> ObjectsInArea = new();
-		public readonly HashSet<Rigidbody> Rigidbodies = new();
+		public readonly List<Rigidbody> Rigidbodies = new();
 		public readonly HashSet<Component.IDamageable> Damageables = new();
 		public readonly Dictionary<GameObject, int> TargetIndex = new();
 		public readonly List<GameObject> Targets = new();
@@ -155,17 +155,13 @@ public sealed class RadiusDamage : Component
 	private static void AddTarget( DamageWorkspace workspace, GameObject go )
 	{
 		var targetIndex = workspace.TargetIndex;
-		if ( targetIndex.ContainsKey( go ) ) return;
-
 		var target = TargetOf( go );
-		if ( !targetIndex.TryGetValue( target, out var index ) )
-		{
-			index = workspace.Targets.Count;
-			targetIndex.Add( target, index );
+		if ( targetIndex.TryAdd( target, workspace.Targets.Count ) )
 			workspace.Targets.Add( target );
-		}
 
-		targetIndex.TryAdd( go, index );
+		// Children share the visibility test of their highest target.
+		if ( go != target )
+			targetIndex.TryAdd( go, targetIndex[target] );
 	}
 
 	/// <summary>
@@ -221,7 +217,8 @@ public sealed class RadiusDamage : Component
 			{
 				if ( rb.IsProxy || !rb.MotionEnabled ) continue;
 				if ( hasIgnore && ignore.IsDescendant( rb.GameObject ) ) continue;
-				if ( !rigidbodies.Add( rb ) ) continue;
+				// The physics query returned each object once and we only take bodies on the object itself.
+				rigidbodies.Add( rb );
 
 				if ( occlusion )
 					AddTarget( workspace, rb.GameObject );

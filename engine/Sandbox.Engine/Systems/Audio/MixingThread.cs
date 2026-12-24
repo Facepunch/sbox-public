@@ -8,7 +8,7 @@ namespace Sandbox.Audio;
 /// <summary>
 /// Bridges the native audio callback and the managed mixing graph.
 /// Main thread calls UpdateGlobals, ApplyWritebacks, QueueSamplerDisposal, QueueAcousticModelDisposal.
-/// The native feeder thread calls MixOneBuffer to stay ahead of the device, the device callback when it falls behind.
+/// AudioOutput calls MixOneBuffer from its feeder or during a device underrun.
 /// </summary>
 static class MixingThread
 {
@@ -261,8 +261,11 @@ static class MixingThread
 		{
 			var handle = _buildVoiceList[i];
 			var mixer = handle.GetEffectiveMixer();
-			var rank = mixer is null ? int.MaxValue : _voicesPerMixer.GetValueOrDefault( mixer );
-			if ( mixer is not null ) _voicesPerMixer[mixer] = rank + 1;
+
+			// An unheard sound gets no voice: it loses one it held like any other, faded out, and plays on unmixed
+			var ranked = mixer is not null && !handle.Unheard;
+			var rank = ranked ? _voicesPerMixer.GetValueOrDefault( mixer ) : int.MaxValue;
+			if ( ranked ) _voicesPerMixer[mixer] = rank + 1;
 
 			if ( mixer is not null && rank < mixer.MaxVoices )
 			{
@@ -290,7 +293,7 @@ static class MixingThread
 	/// <summary>Exponentially weighted average mix buffer time in milliseconds. Safe to read from any thread.</summary>
 	internal static float AverageMixTimeMs => _avgMixTimeMs;
 
-	internal static void MixOneBuffer()
+	internal static void MixOneBuffer( bool silent = false )
 	{
 		var startTs = System.Diagnostics.Stopwatch.GetTimestamp();
 		try
@@ -301,7 +304,7 @@ static class MixingThread
 				if ( (Volatile.Read( ref _readySlot ) & FreshSnapshot) != 0 )
 					_activeMixSlot = Interlocked.Exchange( ref _readySlot, _activeMixSlot ) & ~FreshSnapshot;
 
-				Mix( _snapshots[_activeMixSlot] );
+				Mix( _snapshots[_activeMixSlot], silent );
 			}
 		}
 		catch ( Exception e )
@@ -321,9 +324,14 @@ static class MixingThread
 	static readonly MultiChannelBuffer _mixOutput = new( AudioEngine.ChannelCount );
 	static readonly MasterLimiter _limiter = new();
 
-	static void Mix( VoiceFrameSnapshot snapshot )
+	static void Mix( VoiceFrameSnapshot snapshot, bool silent )
 	{
-		SampleVoices( snapshot );
+		SampleVoices( snapshot, silent );
+		if ( silent )
+		{
+			FinishVoices( snapshot );
+			return;
+		}
 
 		using ( _mixVoices.Start() )
 		{
@@ -339,21 +347,21 @@ static class MixingThread
 		_mixOutput.MixFrom( Mixer.Master.Output, snapshot.MasterVolume );
 		_limiter.Process( _mixOutput );
 		_mixOutput.HardLimit();
-		_mixOutput.SendToOutput();
+		AudioOutput.Submit( _mixOutput );
 	}
 
 	/// <summary>
 	/// Advance each sampler and fill the buffers used by the mix. This runs on the mix thread
 	/// so it can keep sampling while game workers are busy.
 	/// </summary>
-	static void SampleVoices( VoiceFrameSnapshot snapshot )
+	static void SampleVoices( VoiceFrameSnapshot snapshot, bool silent )
 	{
 		using var _ = _sampleVoices.Start();
 
 		foreach ( ref var v in CollectionsMarshal.AsSpan( snapshot.Voices ) )
 		{
 			if ( v.Sampler is null ) continue;
-			v.Handle.SampleWithSeek( v.Sampler, v.Pitch, v.SourceCount != 0 );
+			v.Handle.SampleWithSeek( v.Sampler, v.Pitch, !silent && v.SourceCount != 0 );
 			v.FadedOut = v.IsFadingOut && v.FadeOutTimer;
 			v.OutputMixed = false;
 

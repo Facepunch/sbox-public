@@ -52,14 +52,14 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	}
 
 	/// <summary>
-	/// The HUD elements the player wants hidden right now: everything in freecam, otherwise whatever the held weapon hides
+	/// The HUD elements the player wants hidden right now: everything in Photo Mode, otherwise whatever the held weapon hides.
 	/// </summary>
 	public HudElement HiddenHud
 	{
 		get
 		{
-			var freeCam = Scene.Get<FreeCamGameObjectSystem>();
-			if ( freeCam.IsActive )
+			var photoMode = Scene.Get<PhotoModeSystem>();
+			if ( photoMode.IsActive )
 				return HudElement.All;
 
 			var weapon = GetComponent<PlayerInventory>()?.ActiveWeapon;
@@ -77,7 +77,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	/// </summary>
 	public bool WantsHideHud => HiddenHud != HudElement.None;
 
-	bool IsSeatBlocked => Controller.Hovered.IsValid() && Controller.Hovered.GetComponent<ISitTarget>() is not null && IsHeld( GameObject );
+	bool IsSeatBlocked => Controller.Hovered.IsValid() && (Controller.Hovered is FourWheelVehicle || Controller.Hovered.GetComponent<ISitTarget>() is not null) && IsHeld( GameObject );
 
 	/// <summary>
 	/// What pressing use would do to the thing the player is looking at, or null if there's nothing to show.
@@ -97,7 +97,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	}
 
 	/// <summary>
-	/// Feeds <see cref="HiddenHud"/> into the HUD visibility event, so the camera weapon and freecam
+	/// Feeds <see cref="HiddenHud"/> into the HUD visibility event, so the camera weapon and Photo Mode
 	/// hide the HUD through the same path addons use. Panels ask through <see cref="Hud.IsVisible"/>.
 	/// </summary>
 	void IHudEvents.OnHudVisibility( ref HudElement hidden )
@@ -594,7 +594,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		if ( !PlayerData.IsValid() ) return;
 		if ( IsSpawnProtected ) return;
 
-		var blamed = DamageBlame.Find( dmg );
+		var blamed = DamageBlame.Find( dmg, GameObject );
 
 		// with PvP off, other players can't hurt us or push us with explosions, unless a damage listener allows it
 		var pvpBlocked = !ServerSettings.AllowPvp && blamed.IsValid() && blamed != this;

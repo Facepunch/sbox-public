@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace Sandbox;
 
 internal class ModelBones : BoneCollection
@@ -11,6 +13,14 @@ internal class ModelBones : BoneCollection
 	List<Bone> _allBones;
 
 	public override IReadOnlyList<Bone> AllBones => _allBones;
+
+	public override Bone GetBone( StringToken name )
+	{
+		// A retained collection owns the old bones. Never index them with the new skeleton's lookup.
+		if ( !Model.IsValid || !Model.IsCurrentBoneCollection( this ) ) return base.GetBone( name );
+		var index = Model.FindBoneIndex( name );
+		return (uint)index < (uint)_allBones.Count ? _allBones[index] : null;
+	}
 
 	public ModelBones( Model model )
 	{
@@ -41,11 +51,13 @@ internal class ModelBones : BoneCollection
 		{
 			Index = i;
 			Name = model.GetBoneName( i );
+			NameToken = new( Name );
 			LocalTransform = model.GetBoneTransform( i );
 		}
 
 		public override int Index { get; }
 		public override string Name { get; }
+		public override StringToken NameToken { get; }
 		public override Transform LocalTransform { get; }
 	}
 
@@ -66,10 +78,14 @@ public partial class Model
 	{
 		get
 		{
-			_bones ??= new ModelBones( this );
-			return _bones;
+			var bones = Volatile.Read( ref _bones );
+			if ( bones is not null ) return bones;
+			var created = new ModelBones( this );
+			return Interlocked.CompareExchange( ref _bones, created, null ) ?? created;
 		}
 	}
+
+	internal bool IsCurrentBoneCollection( BoneCollection bones ) => ReferenceEquals( Volatile.Read( ref _bones ), bones );
 
 	/// <summary>
 	/// Number of bones this model has.
@@ -116,12 +132,33 @@ public partial class Model
 	/// <summary>
 	/// Returns transform of given bone at bind position.
 	/// </summary>
-	public Transform GetBoneTransform( string bone )
-	{
-		var idx = native.FindBoneIndex( bone );
-		if ( idx < 0 ) return Transform.Zero;
+	public Transform GetBoneTransform( [StringToken.Convert] string bone ) => GetBoneTransform( (StringToken)bone );
 
-		return GetBoneTransform( idx );
+	/// <summary>Returns the named bone's bind transform, or identity when the bone is missing.</summary>
+	public Transform GetBoneTransform( StringToken bone )
+	{
+		TryGetBoneTransform( bone, out var tx );
+		return tx;
+	}
+
+	/// <summary>Reads the named bone's bind transform. Missing bones return false and identity.</summary>
+	public bool TryGetBoneTransform( StringToken bone, out Transform tx )
+	{
+		tx = Transform.Zero;
+		var index = FindBoneIndex( bone );
+		if ( index < 0 ) return false;
+		tx = GetBoneTransform( index );
+		return true;
+	}
+
+	// Resolve against the current native skeleton without constructing the managed bone collection.
+	internal int FindBoneIndex( StringToken name ) => name.Value == 0 || native.IsNull ? -1 : native.FindBoneIndexByHash( name.Value );
+
+	internal bool ContainsBone( BoneCollection.Bone bone )
+	{
+		if ( bone is null || !IsValid ) return false;
+		var bones = Bones.AllBones;
+		return (uint)bone.Index < (uint)bones.Count && ReferenceEquals( bones[bone.Index], bone );
 	}
 
 	/// <summary>

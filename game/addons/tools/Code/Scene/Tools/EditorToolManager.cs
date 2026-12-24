@@ -16,6 +16,11 @@ public class EditorToolManager
 
 	public bool IsCurrentViewFocused { get; private set; }
 
+	/// <summary>
+	/// The viewport the tools are updating for this frame.
+	/// </summary>
+	public SceneViewportWidget CurrentViewport { get; private set; }
+
 	Widget _focusedViewport;
 
 	public EditorTool CurrentSubTool => CurrentTool?.CurrentTool;
@@ -37,6 +42,7 @@ public class EditorToolManager
 	internal bool Frame( CameraComponent camera, SceneEditorSession session, bool isFocused, Widget viewport )
 	{
 		CurrentSession = session;
+		CurrentViewport = viewport as SceneViewportWidget;
 		UpdateTool( CurrentModeName );
 		UpdateSubTool( CurrentSubModeName );
 		UpdateSelection();

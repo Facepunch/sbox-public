@@ -33,11 +33,6 @@
 			flex-shrink: 0;
 		}
 
-		.menu-control:not(.active)
-		{
-			@include ui-control-surface;
-		}
-
 		.textentry.menu-input
 		{
 			@include ui-text-entry;
@@ -77,11 +72,6 @@
 		{
 			height: $ui-menu-control-height;
 			border-radius: $ui-menu-radius;
-		}
-
-		UIButton.button.icon-only
-		{
-			width: $ui-menu-control-height;
 		}
 
 		DropDown.menu-control

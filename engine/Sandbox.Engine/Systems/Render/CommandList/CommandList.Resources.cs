@@ -5,26 +5,18 @@ namespace Sandbox.Rendering;
 
 public sealed unsafe partial class CommandList
 {
-	/// <summary>
-	/// Owns reusable command data referenced by this list. Reset releases recorded data for reuse.
-	/// </summary>
-	internal interface IResource
-	{
-		void Reset();
-		void BeginExecute();
-	}
 
 	List<IResource> _resources;
 
-	internal Lock SyncRoot => _lock;
+	internal override Lock SyncRoot => _lock;
 
-	internal int GetCheckpoint()
+	internal override int GetCheckpoint()
 	{
 		lock ( _lock )
 			return _recorded.Entries.Count;
 	}
 
-	internal void Rewind( int checkpoint )
+	internal override void Rewind( int checkpoint )
 	{
 		lock ( _lock )
 		{
@@ -33,7 +25,7 @@ public sealed unsafe partial class CommandList
 		}
 	}
 
-	internal T FindResource<T>() where T : class, IResource
+	internal override T FindResource<T>() where T : class
 	{
 		lock ( _lock )
 		{
@@ -50,16 +42,8 @@ public sealed unsafe partial class CommandList
 		}
 	}
 
-	/// <summary>
-	/// Clear the list and free the GPU buffers its painter draws from.
-	/// </summary>
-	internal void DisposePainter()
-	{
-		Reset();
-		FindResource<Painter.Context>()?.Batcher.Dispose();
-	}
 
-	internal void RegisterResource( IResource resource )
+	internal override void RegisterResource( IResource resource )
 	{
 		lock ( _lock )
 		{
@@ -75,7 +59,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// Executes commands on the current graphics context without requiring a scene view.
 	/// </summary>
-	internal void Execute() => ExecuteEntries();
+	internal override void Execute() => ExecuteEntries();
 
 	/// <summary>
 	/// Held by a replay of this list, so one replays it at a time (its playback state is the list's); recording takes

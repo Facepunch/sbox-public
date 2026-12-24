@@ -232,11 +232,27 @@ public class StringExtensionsTest
 	[DataRow( "Mixed\\Path/File", false, false, '_', "Mixed_Path_File" )]
 	[DataRow( "\\Server\\Share\"Trailing", false, true, '/', "/server/share\"trailing" )]
 	[DataRow( "Assets/Textures/Hero.png", false, false, '/', "Assets/Textures/Hero.png" )]
+	[DataRow( "ui/Icons/item.png", false, true, '/', "ui/icons/item.png" )]
+	[DataRow( "ui\\icons/item.png", false, false, '/', "ui/icons/item.png" )]
 	[DataRow( "relative/path", true, true, '_', "_relative_path" )]
 	[DataRow( "relative/path", true, false, '.', ".relative.path" )]
 	public void NormalizeFilename_Variants( string input, bool enforceInitialSlash, bool enforceLowerCase, char separator, string expected )
 	{
 		var result = input.NormalizeFilename( enforceInitialSlash, enforceLowerCase, separator );
 		Assert.AreEqual( expected, result );
+	}
+
+	/// <summary>
+	/// ConCmd arguments are converted with ToType; Guid parameters must not throw (sbox-public #4367).
+	/// </summary>
+	[TestMethod]
+	public void ToTypeGuid()
+	{
+		var guid = System.Guid.NewGuid();
+		Assert.AreEqual( guid, guid.ToString().ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( guid, guid.ToString( "B" ).ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( System.Guid.Empty, "garbage".ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( System.Guid.Empty, ((string)null).ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( guid, guid.ToString().ToType( typeof( System.Guid? ) ) );
 	}
 }

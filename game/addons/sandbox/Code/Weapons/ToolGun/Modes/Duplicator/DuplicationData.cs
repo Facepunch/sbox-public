@@ -1,4 +1,6 @@
 ﻿using System.Text.Json.Nodes;
+using Sandbox.ActionGraphs;
+using Sandbox.MovieMaker;
 
 /// <summary>
 /// Holds a bunch of GameObject json, a bounding box, and some preview models for a
@@ -34,6 +36,142 @@ public class DuplicationData
 	/// Packages used in this
 	/// </summary>
 	public List<string> Packages { get; set; }
+
+	/// <summary>
+	/// This dupe without its <see cref="Objects"/>, as JSON. It can't be pasted, but it draws the same preview,
+	/// at a fraction of the size.
+	/// </summary>
+	public string SerializePreview() => Json.Serialize( new DuplicationData { Bounds = Bounds, PreviewModels = PreviewModels, Packages = Packages } );
+
+	// Keep scene setup, playback, actions and player state out of contraptions.
+	static readonly Type[] BlockedComponents =
+	[
+		typeof( MeshComponent ), typeof( HammerMesh ), typeof( Terrain ), typeof( MapInstance ), typeof( MapObjectComponent ),
+		typeof( SceneInformation ), typeof( SkyBox2D ), typeof( Skybox3D ), typeof( MapSkybox3D ),
+		typeof( LightProbeVolume ), typeof( IndirectLightVolume ), typeof( VolumetricFogController ),
+#pragma warning disable CS0618 // Older dupes can still reference the legacy fog components.
+		typeof( GradientFog ), typeof( CubemapFog ),
+#pragma warning restore CS0618
+		typeof( PostProcessVolume ), typeof( DefaultTonemapping ),
+		typeof( ScreenPanel ), typeof( WorldInput ), typeof( AudioListener ), typeof( Voice ),
+		typeof( CameraViewSystem ), typeof( DeathCameraTarget ),
+		typeof( MoviePlayer ), typeof( ActionsInvoker ), typeof( IActionComponent ),
+		typeof( NetworkHelper ), typeof( SpawnPoint ), typeof( PlayerController ),
+		typeof( Player ), typeof( PlayerData ), typeof( PlayerInventory ), typeof( PlayerLoadout ), typeof( PlayerStats ),
+		typeof( PlayerObserver ), typeof( PlayerCarry ), typeof( PlayerFlashlight ), typeof( PlayerDamageIndicators ), typeof( PlayerFallDamage )
+	];
+
+	static bool IsBlocked( Type type, HashSet<Type> checkedTypes )
+	{
+		// A required component can be created during deserialization without appearing in the dupe.
+		// Visit each type once per paste, including cycles in addon dependencies.
+		if ( !checkedTypes.Add( type ) ) return false;
+		foreach ( var blocked in BlockedComponents )
+			if ( type.IsAssignableTo( blocked ) ) return true;
+
+		var description = Game.TypeLibrary.GetType( type );
+		if ( description is null ) return false;
+
+		foreach ( var property in description.Properties )
+		{
+			if ( property.HasAttribute<RequireComponentAttribute>() && property.PropertyType.IsAssignableTo( typeof( Component ) )
+				&& IsBlocked( property.PropertyType, checkedTypes ) ) return true;
+		}
+
+		return false;
+	}
+
+	internal static Type ResolveComponent( string name )
+	{
+		// Match GameObject.Deserialize's fallback for renamed namespaces.
+		var type = Game.TypeLibrary.GetType<Component>( name, true );
+		var dot = name.LastIndexOf( '.' );
+		if ( type is null && dot > 0 ) type = Game.TypeLibrary.GetType<Component>( name[(dot + 1)..], true );
+		return type?.TargetType;
+	}
+
+	// The icon preview only needs validation. For a paste, remap the copy first so we can
+	// check components and collect outside references in the same walk.
+	internal static bool PreparePaste( JsonArray objects, Scene scene = null )
+	{
+		if ( objects is null ) return false;
+
+		HashSet<Guid> own = null;
+		if ( scene is not null )
+		{
+			var ids = SceneUtility.MakeIdGuidsUnique( new JsonObject { [nameof( Objects )] = objects } );
+			own = ids.Values.ToHashSet();
+		}
+
+		var allowed = true;
+		var checkedPrefabs = new HashSet<PrefabFile>();
+		var checkedTypes = new HashSet<Type>();
+		var outside = new List<JsonValue>();
+
+		Json.WalkJsonTree( objects, ( key, value ) =>
+		{
+			if ( !allowed ) return value;
+
+			if ( string.Equals( key, "__type", StringComparison.OrdinalIgnoreCase ) && value.TryGetValue<string>( out var name ) )
+				allowed = ResolveComponent( name ) is not { } type || !IsBlocked( type, checkedTypes );
+
+			// A patch can override a field without naming it as a JSON key.
+			if ( string.Equals( key, "Property", StringComparison.OrdinalIgnoreCase ) && value.TryGetValue<string>( out var field ) &&
+				(field.Equals( "__type", StringComparison.OrdinalIgnoreCase ) || field.Equals( "__Prefab", StringComparison.OrdinalIgnoreCase )) &&
+				value.Parent is JsonObject patch && patch.Any( x => x.Key.Equals( "Value", StringComparison.OrdinalIgnoreCase ) ) )
+				allowed = false;
+
+			// IdValue addresses the prefab's own objects. Only clear references into the live scene.
+			if ( own is not null && key != "IdValue" && value.TryGetValue<Guid>( out var id ) && id != Guid.Empty && !own.Contains( id ) &&
+				(scene.Directory.FindByGuid( id )?.Scene == scene || scene.Directory.FindComponentByGuid( id )?.Scene == scene) )
+				outside.Add( value );
+
+			return value;
+		}, ( _, obj ) =>
+		{
+			if ( allowed && obj["__Prefab"] is { } source )
+				allowed = CheckPrefab( source, checkedPrefabs, checkedTypes );
+
+			return obj;
+		} );
+
+		if ( !allowed ) return false;
+
+		// Don't modify the collection while the walker is enumerating it.
+		foreach ( var value in outside )
+			value.ReplaceWith( Guid.Empty );
+
+		return true;
+	}
+
+	internal static PrefabFile ResolvePrefab( JsonNode source )
+	{
+		var id = Json.FromNode<ResourceId>( source );
+		if ( string.IsNullOrWhiteSpace( id.Path ) ) return null;
+		id.Path = id.Path.Replace( ".object", ".prefab", StringComparison.OrdinalIgnoreCase );
+
+		// Preserve the GUID for the resource library. Only pass the parsed reference to the resource converter.
+		return id.Guid.HasValue ? Json.FromNode<PrefabFile>( Json.ToNode( id ) ) : PrefabFile.Load( id.Path );
+	}
+
+	// Inherited components only exist on the host's prefab, not in the patch.
+	static bool CheckPrefab( JsonNode source, HashSet<PrefabFile> checkedPrefabs, HashSet<Type> checkedTypes )
+	{
+		try
+		{
+			var file = ResolvePrefab( source );
+			if ( file?.RootObject is null ) return false;
+			if ( !checkedPrefabs.Add( file ) ) return true;
+
+			var prefab = file.GetScene();
+			return prefab.IsValid() && !prefab.GetComponentsInChildren<Component>( true ).Any( c => IsBlocked( c.GetType(), checkedTypes ) );
+		}
+		catch ( Exception ex )
+		{
+			Log.Warning( $"Couldn't inspect dupe prefab: {ex.Message}" );
+			return false;
+		}
+	}
 
 	/// <summary>
 	/// Create DuplicationData from a bunch of objects.

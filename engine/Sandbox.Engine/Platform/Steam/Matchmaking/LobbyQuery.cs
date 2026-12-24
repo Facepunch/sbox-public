@@ -29,6 +29,22 @@ namespace Sandbox.SteamApi
 		}
 
 		/// <summary>
+		/// Apply the same string filters to metadata fetched outside Steam's lobby list.
+		/// </summary>
+		internal readonly bool Matches( IReadOnlyDictionary<string, string> data )
+		{
+			if ( stringFilters is null ) return true;
+
+			foreach ( var (key, value) in stringFilters )
+			{
+				if ( !data.TryGetValue( key, out var actual ) || !string.Equals( actual, value, StringComparison.OrdinalIgnoreCase ) )
+					return false;
+			}
+
+			return true;
+		}
+
+		/// <summary>
 		/// Require at least this many open slots.
 		/// </summary>
 		internal LobbyQuery WithSlotsAvailable( int minSlots )

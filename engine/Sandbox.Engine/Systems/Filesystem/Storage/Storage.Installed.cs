@@ -94,6 +94,10 @@ public static partial class Storage
 		internal bool IsInstalled => State.HasFlag( ItemState.Installed ) && !string.IsNullOrEmpty( InstallFolder );
 		internal bool IsDownloading => (State & (ItemState.Downloading | ItemState.DownloadPending)) != 0;
 
+		// Zero is an unknown revision, never proof that two installs match.
+		internal bool MatchesHost( long? requiredVersion ) =>
+			requiredVersion is > 0 && Timestamp == requiredVersion && IsInstalled && !State.HasFlag( ItemState.Downloading );
+
 		/// <summary>
 		/// Steam can miss an update flag. When Workshop details are available, also compare the timestamps.
 		/// </summary>
@@ -131,6 +135,37 @@ public static partial class Storage
 		return Json.Deserialize<InstallInfo>( json );
 	}
 
+	// Steam can block on IPC or disk on the first install check. Serialize those reads
+	// with client shutdown, leaving download state and callbacks on the calling thread.
+	static readonly object installReadLock = new();
+
+	static Task<InstallInfo> ReadInstallInfoAsync( ulong id, CancellationToken token ) =>
+		ReadInstallDataAsync( () => GetInstallInfo( id ), token );
+
+	internal static Task<InstallInfo[]> ReadInstallBatchAsync( ulong[] ids, CancellationToken token ) =>
+		ReadInstallDataAsync( () => ids.Select( GetInstallInfo ).ToArray(), token );
+
+	static async Task<T> ReadInstallDataAsync<T>( Func<T> read, CancellationToken token ) where T : class
+	{
+		token.ThrowIfCancellationRequested();
+		if ( Application.IsDedicatedServer || !SteamClient.IsValid || SynchronizationContext.Current is null )
+			return read();
+
+		var session = SteamClient.Session;
+		var item = await Task.Run( () =>
+		{
+			lock ( installReadLock )
+			{
+				token.ThrowIfCancellationRequested();
+				if ( !SteamClient.IsValid || session != SteamClient.Session ) return null;
+				return read();
+			}
+		}, token );
+
+		token.ThrowIfCancellationRequested();
+		return SteamClient.IsValid && session == SteamClient.Session ? item : null;
+	}
+
 	/// <summary>
 	/// Resolves a local installation when Steam has no usable folder. SceneLab uses the game's Steam libraries.
 	/// </summary>
@@ -142,15 +177,38 @@ public static partial class Storage
 	internal static long GetInstalledVersion( ulong id ) => GetInstallInfo( id ) is { IsInstalled: true } item ? item.Timestamp : 0;
 
 	/// <summary>
+	/// Only shared by optional addons in one startup batch. A missing or private item tells us
+	/// nothing about Steam's ability to serve the next one.
+	/// </summary>
+	internal sealed class AddonDownloads
+	{
+		int consecutiveFailures;
+		internal bool LocalOnly => consecutiveFailures >= 2;
+
+		internal void Record( Failure? failure )
+		{
+			if ( failure is null ) consecutiveFailures = 0;
+			if ( failure is not { ServiceFailure: true } ) return;
+			consecutiveFailures++;
+			if ( LocalOnly )
+				Log.Warning( "Steam repeatedly failed to download Workshop addons. Using installed copies for the rest of this load." );
+		}
+
+		// Steam can queue an update without starting the transfer. Don't mount files being rewritten.
+		internal static string LocalFolder( InstallInfo item ) =>
+			item is { IsInstalled: true } && !item.State.HasFlag( ItemState.Downloading ) ? item.InstallFolder : null;
+	}
+
+	/// <summary>
 	/// Returns the installed folder and Steam's download outcome. A failed update may leave a usable older copy.
 	/// </summary>
-	internal static async Task<(string Folder, string Error)> InstallAsync( ulong id, Action<InstallInfo> progress = null, CancellationToken token = default )
+	internal static async Task<(string Folder, string Error)> InstallAsync( ulong id, Action<InstallInfo> progress = null, CancellationToken token = default, AddonDownloads addons = null, long? requiredVersion = null )
 	{
 		// A dedicated server downloads through the game server, which might not be up yet
 		if ( Application.IsDedicatedServer )
 			await Sandbox.Network.DedicatedServer.LogOnToSteamAsync();
 
-		var item = GetInstallInfo( id );
+		var item = await ReadInstallInfoAsync( id, token );
 
 		// Offline, use the local copy. Steam would leave a download pending indefinitely.
 		if ( item is null || !IsSteamOnline() )
@@ -163,8 +221,17 @@ public static partial class Storage
 		if ( item.IsInstalled && WorkshopFileSystem.IsInUse( id ) )
 			return (item.InstallFolder, null);
 
+		// Steam's latest may be newer than the server. Don't start an unnecessary update.
+		if ( item.MatchesHost( requiredVersion ) && !item.IsDownloading && !requested.ContainsKey( id ) )
+			return (item.InstallFolder, null);
+
+		if ( addons?.LocalOnly == true )
+			return AddonDownloads.LocalFolder( item ) is { } local
+				? (local, null)
+				: (null, "Skipped after repeated Steam download failures");
+
 		Failure? failure = null;
-		if ( requested.ContainsKey( id ) || await NeedsDownloadAsync( item, token ) )
+		if ( requested.ContainsKey( id ) || await NeedsDownloadAsync( item, token, addons is not null ) )
 		{
 			var completion = RequestDownload( id );
 			var lastBytes = item.BytesDownloaded;
@@ -192,26 +259,33 @@ public static partial class Storage
 			}
 
 			failure = await completion;
+			addons?.Record( failure );
 			item = GetInstallInfo( id );
 		}
 
-		var folder = item is { IsInstalled: true } ? item.InstallFolder : null;
+		// A background download may already have been in flight. Check what Steam left on disk.
+		if ( failure is { } failed && requiredVersion.HasValue && item?.MatchesHost( requiredVersion ) != true )
+			return (null, $"{failed.Message}: {failed.Help}");
+
+		var folder = addons is not null && failure is not null
+			? AddonDownloads.LocalFolder( item )
+			: item is { IsInstalled: true } ? item.InstallFolder : null;
 		if ( folder is not null ) MarkInstalled( id );
 
 		return (folder ?? InstallFallback?.Invoke( id ), failure is { } reason ? $"{reason.Message}: {reason.Help}" : null);
 	}
 
 	/// <summary>
-	/// Fetch current timestamps together before mounting addons in order. A missing or expired
-	/// response falls back to the regular install check, including after a local edit.
+	/// Fetch current timestamps together before mounting addons in order. If Steam doesn't
+	/// respond, use the last known timestamps and local update flags for this batch.
 	/// </summary>
 	internal static async Task PrefetchInstallDetailsAsync( IReadOnlyList<QueryItem> addons, CancellationToken token )
 	{
-		if ( addons.Count < 2 || !IsSteamOnline() ) return;
+		if ( addons.Count == 0 || !IsSteamOnline() ) return;
 
 		var oldest = WorkshopItemCache.OldestResponse( OutdatedCheckAge );
-		var ids = addons.Where( x => ItemsById.Find( x.Id, oldest ) is null ).Select( x => x.Id ).ToArray();
-		if ( ids.Length < 2 ) return;
+		var ids = addons.Where( x => x.InstalledAddonFolder is null && ItemsById.Find( x.Id, oldest ) is null ).Select( x => x.Id ).ToArray();
+		if ( ids.Length == 0 ) return;
 
 		try
 		{
@@ -227,9 +301,12 @@ public static partial class Storage
 	/// <summary>
 	/// Consults Workshop details only when Steam considers the installed copy current.
 	/// </summary>
-	static async Task<bool> NeedsDownloadAsync( InstallInfo info, CancellationToken token )
+	static async Task<bool> NeedsDownloadAsync( InstallInfo info, CancellationToken token, bool prefetched )
 	{
 		if ( info.IsDownloading || info.NeedsDownload() ) return true;
+
+		// Startup already queried the batch. Don't repeat a timed-out request for every addon.
+		if ( prefetched ) return info.NeedsDownload( ItemsById.Find( info.PublishedFileId ) );
 
 		var latest = ItemsById.Find( info.PublishedFileId, WorkshopItemCache.OldestResponse( OutdatedCheckAge ) )
 			?? await GetItemAsync( info.PublishedFileId, token, OutdatedCheckAge );

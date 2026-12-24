@@ -1,4 +1,4 @@
-﻿namespace Sandbox.Audio;
+namespace Sandbox.Audio;
 
 class BinauralEffect : IDisposable
 {
@@ -37,7 +37,7 @@ class BinauralEffect : IDisposable
 		if ( snd_steamaudio && _native.IsValid )
 		{
 			output.Silence();
-			_native.Apply( direction, spatialBlend, useNearestInterpolation, input._native, output._native );
+			_native.Apply( direction, spatialBlend, useNearestInterpolation, ref input.View, ref output.View );
 		}
 		else
 		{

@@ -15,9 +15,12 @@ public partial class ModelRenderer
 	/// </summary>
 	internal BakedLightmap Lightmap => LightmapOffset is not null && CanLightmap && Scene?.Lightmap is { LuxelSize: > 0 } baked ? baked : null;
 
+	/// <summary>Use the model's existing lightmap UVs instead of generating a new unwrap.</summary>
+	protected virtual bool UsesAuthoredLightmapUVs => false;
+
 	internal void UpdateLightmap()
 	{
-		if ( LightmapOffset is not null ) UpdateObject();
+		if ( UsesAuthoredLightmapUVs || LightmapOffset is not null ) UpdateObject();
 	}
 
 	/// <summary>
@@ -38,6 +41,7 @@ public partial class ModelRenderer
 
 	Model _lightmapModel;
 	(LightmapGeometry.Draw[], Vector2, string) _lightmapKey;
+	(Model, ulong, int, Vector3) _lightmapSource;
 
 	/// <summary>
 	/// The copy of the model with this renderer's lightmap coordinates, null when it isn't lightmapped.
@@ -47,6 +51,17 @@ public partial class ModelRenderer
 	{
 		if ( Lightmap is not { } baked )
 			return _lightmapModel = null;
+
+		// Another model, body, LOD or scale since the bake unwraps to charts that don't fit the place it has, or undo brought
+		// back a place from before it
+		var source = (Model, BodyGroups, LightmapLod, WorldScale);
+		if ( (_lightmapModel is not null && source != _lightmapSource) || !baked.Holds( this, LightmapOffset.Value ) )
+		{
+			LightmapOffset = null;
+			return _lightmapModel = null;
+		}
+
+		_lightmapSource = source;
 
 		// The same unwrap until the model, its body, scale or the luxel size changes, or the model is reloaded
 		var geometry = LightmapGeometry.Unwrap( Model, BodyGroups, LightmapLod, WorldScale, baked.LuxelSize );

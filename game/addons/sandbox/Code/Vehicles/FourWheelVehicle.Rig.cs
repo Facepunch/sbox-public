@@ -186,7 +186,7 @@ public sealed partial class FourWheelVehicle
 		var driver = Seat?.GetOccupant()?.GetComponent<Player>();
 		if ( driver.IsValid() )
 		{
-			if ( driver.IsLocalPlayer )
+			if ( driver.IsLocalPlayer && !Forward.UsesCreator && !Back.UsesCreator )
 			{
 				var forward = Forward.GetAnalog( driver, Connection.Local );
 				var back = Back.GetAnalog( driver, Connection.Local );

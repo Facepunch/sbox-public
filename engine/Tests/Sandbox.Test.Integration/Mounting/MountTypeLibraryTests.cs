@@ -90,6 +90,31 @@ public class MountTypeLibraryTests
 	}
 
 	[TestMethod]
+	public async System.Threading.Tasks.Task DeferredTypesAreAvailableBeforeGameCodeLoads()
+	{
+		var assembly = typeof( TestMountComponent ).Assembly;
+		Sandbox.Mounting.Directory.DeferTypeAssembly( assembly );
+		Assert.IsNull( GlobalContext.Menu.TypeLibrary.GetType( typeof( TestMountComponent ) ) );
+		Assert.IsNull( GlobalContext.Game.TypeLibrary.GetType( typeof( TestMountComponent ) ) );
+		Assert.IsFalse( Upgrades() );
+
+		await Sandbox.Mounting.Directory.PrepareGameTypesAsync();
+		Assert.IsNotNull( GlobalContext.Menu.TypeLibrary.GetType( typeof( TestMountComponent ) ) );
+		Assert.IsNotNull( GlobalContext.Game.TypeLibrary.GetType( typeof( TestMountComponent ) ) );
+		Assert.IsTrue( Upgrades() );
+	}
+
+	[TestMethod]
+	public async System.Threading.Tasks.Task RemovedDeferredTypesDoNotComeBackOnGameLoad()
+	{
+		var assembly = typeof( TestMountComponent ).Assembly;
+		Sandbox.Mounting.Directory.DeferTypeAssembly( assembly );
+		Sandbox.Mounting.Directory.RemoveTypeAssembly( assembly );
+		await Sandbox.Mounting.Directory.PrepareGameTypesAsync();
+		Assert.IsNull( GlobalContext.Game.TypeLibrary.GetType( typeof( TestMountComponent ) ) );
+	}
+
+	[TestMethod]
 	public void MountTypesSurviveRebuildAndRemoval()
 	{
 		var assembly = typeof( TestMountComponent ).Assembly;

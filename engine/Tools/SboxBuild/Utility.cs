@@ -1,5 +1,4 @@
-﻿using System.Collections;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -68,14 +67,10 @@ internal static class Utility
 			process.StartInfo.WorkingDirectory = Path.Combine( Directory.GetCurrentDirectory(), workingDirectory );
 		}
 
-		// Copy environment variables from the current process
-		foreach ( DictionaryEntry entry in Environment.GetEnvironmentVariables() )
-		{
-			if ( entry.Value is null || entry.Value is not string strValue )
-				continue;
-
-			process.StartInfo.EnvironmentVariables[(string)entry.Key] = strValue;
-		}
+		// ProcessStartInfo inherits the parent environment. Only SboxBuild itself
+		// needs the upload credentials, never test hosts or SteamCMD.
+		foreach ( var key in new[] { "SYNC_R2_ACCESS_KEY_ID", "SYNC_R2_SECRET_ACCESS_KEY", "SYNC_R2_ENDPOINT", "SYNC_R2_BUCKET", "SBOX_BUILD_KEY" } )
+			process.StartInfo.Environment.Remove( key );
 
 		if ( environmentVariables != null )
 		{
@@ -228,6 +223,17 @@ internal static class Utility
 		if ( string.IsNullOrEmpty( baseRef ) )
 			return null;
 
+		// Ordinary PRs check out the tested merge and both parents. Compare against
+		// that exact base even if master moves or the runner cannot fetch again.
+		var baseSha = Environment.GetEnvironmentVariable( "SBOX_PR_BASE_SHA" );
+		if ( !string.IsNullOrEmpty( baseSha ) )
+		{
+			string parents = null;
+			if ( RunProcess( "git", "show -s --format=%P HEAD", onDataReceived: ( _, e ) => parents ??= e.Data )
+				&& parents?.Split( ' ' ) is [var first, _] && first == baseSha )
+				return first;
+		}
+
 		// In shallow CI checkouts origin/{baseRef} won't exist until we fetch it.
 		// Fetch enough history to find the merge-base; a depth of 50 is sufficient for
 		// typical PR branch lengths while keeping the fetch fast.
@@ -271,10 +277,11 @@ internal static class Utility
 	public static bool NativeInputsMatch( string commit )
 	{
 		var changed = false;
-		// Include the build tooling and generator as well as the native sources and definitions.
+		// Keep the public fallback as strict as .github/actions/native-cache, including
+		// shader sources embedded in engine2 and the platform's tracked binaries.
 		var success = RunProcess(
 			"git",
-			$"diff --name-only --no-renames --no-ext-diff {commit} HEAD -- src/ engine/Definitions/ engine/Tools/SboxBuild/ engine/Tools/InteropGen/ engine/manifest.def",
+			$"diff --name-only --no-renames --no-ext-diff {commit} HEAD -- src/ engine/Definitions/ engine/Tools/SboxBuild/ engine/Tools/InteropGen/ engine/manifest.def engine/Tools/ShaderProc/ game/core/shaders/legacy/ game/bin/{NativePlatform.Current.DirectoryName}/",
 			onDataReceived: ( _, e ) =>
 			{
 				if ( !string.IsNullOrWhiteSpace( e.Data ) )
@@ -333,11 +340,9 @@ internal static class Utility
 		return $"{size:0.##} {units[unitIndex]}";
 	}
 
-	/// <summary>
-	/// Exports an environment variable to later steps of the same GitHub Actions job by appending it to the
-	/// file referenced by GITHUB_ENV. No-op when not running under Actions (GITHUB_ENV unset), so locally the
-	/// value is simply never seen by subsequent steps.
-	/// </summary>
+	// Steam and R2 can finish concurrently and append to the same job file.
+	private static readonly object GitHubEnvLock = new();
+
 	/// <summary>
 	/// Sets a variable for later steps of the job, and for the rest of this process.
 	/// </summary>
@@ -349,6 +354,7 @@ internal static class Utility
 		if ( string.IsNullOrEmpty( githubEnv ) )
 			return;
 
-		File.AppendAllText( githubEnv, $"{name}={value}{Environment.NewLine}" );
+		lock ( GitHubEnvLock )
+			File.AppendAllText( githubEnv, $"{name}={value}{Environment.NewLine}" );
 	}
 }

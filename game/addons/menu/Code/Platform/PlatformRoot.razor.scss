@@ -45,7 +45,7 @@ PlatformRoot
 		bottom: 0;
 		transition: opacity 0.6s ease-out;
 
-		&:intro
+		&:not(.startup):intro
 		{
 			opacity: 0;
 		}
@@ -167,7 +167,13 @@ PlatformRoot
 	}
 
 	// Over everything but the dock while a switch is going. A quick one's just the front going out and the next game's
-	// coming in - only one that's taking a while dims, and only one that's downloading gets a spinner.
+	// coming in. Longer switches show progress over the incoming game's art.
+	// The Vulkan splash already covers the initial switch. Reveal its laid-out menu immediately.
+	.veil.startup
+	{
+		transition: background-color 0s;
+	}
+
 	.veil
 	{
 		position: absolute;
@@ -178,28 +184,38 @@ PlatformRoot
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 28px;
 		background-color: rgba( 10, 11, 15, 0 );
 		pointer-events: none;
 		transition: background-color 0.4s ease-out;
 
-		Spinner, .download
+		.switch-art
 		{
-			opacity: 0;
-			transition: opacity 0.15s ease-out;
+			position: absolute;
+			left: 0;
+			top: 0;
+			right: 0;
+			bottom: 0;
+			background-size: cover;
+			background-position: center;
+			opacity: 0.34;
+			transition: opacity 0.3s ease-out;
+
+			&:intro, &:outro
+			{
+				opacity: 0;
+			}
 		}
 
-		// What's coming down under the spinner - what it is, a bar, and how much of how much
 		.download
 		{
 			flex-direction: column;
 			align-items: center;
 			gap: 10px;
-			width: 360px;
+			width: 420px;
 
 			.title
 			{
-				font-size: 16px;
+				font-size: 20px;
 				font-weight: 700;
 				color: $platform-text;
 				white-space: nowrap;
@@ -225,13 +241,19 @@ PlatformRoot
 				transition: width 0.3s ease-out;
 			}
 
+			.pending
+			{
+				width: 32%;
+				animation: switch-pending 1.4s ease-in-out infinite;
+			}
+
 			.amount
 			{
 				font-family: Inter;
-				font-size: 13px;
+				font-size: 15px;
 				font-weight: 500;
 				font-variant-numeric: tabular-nums;
-				color: rgba( 255, 255, 255, 0.6 );
+				color: rgba( 255, 255, 255, 0.85 );
 			}
 		}
 
@@ -240,12 +262,6 @@ PlatformRoot
 			background-color: rgba( 10, 11, 15, 0.7 );
 			pointer-events: all;
 			transition: background-color 0.4s ease-out 0.6s;
-
-			Spinner.on, .download.on
-			{
-				opacity: 1;
-				transition: opacity 0.3s ease-out;
-			}
 		}
 
 		// Over a game's own scene - all the way, straight away, in the time the switch waits before it's torn down
@@ -256,6 +272,12 @@ PlatformRoot
 			transition: background-color 0.2s ease-out;
 		}
 	}
+}
+
+@keyframes switch-pending
+{
+	from { transform: translateX( -100% ); }
+	to { transform: translateX( 315% ); }
 }
 
 @keyframes backdrop-drift

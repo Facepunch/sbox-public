@@ -15,6 +15,7 @@ internal sealed partial class PhysicsWorld2d
 	{
 		public PhysicsTrace.Request Request;
 		public Func<PhysicsShape, bool> FilterCallback;
+		public CollisionTagBits TagBits;
 		public List<PhysicsTraceResult> AllResults;
 		public PhysicsTraceResult BestResult;
 		public bool CollectAll;
@@ -28,6 +29,7 @@ internal sealed partial class PhysicsWorld2d
 		{
 			Request = request,
 			FilterCallback = filterCallback,
+			TagBits = RuleTagBits,
 			BestResult = base.TraceSingle( in request, targetBody, filterCallback )
 		};
 
@@ -59,6 +61,7 @@ internal sealed partial class PhysicsWorld2d
 		{
 			Request = request,
 			FilterCallback = filterCallback,
+			TagBits = RuleTagBits,
 			AllResults = results,
 			CollectAll = true
 		};
@@ -154,7 +157,7 @@ internal sealed partial class PhysicsWorld2d
 
 			var shape = PhysicsShape2d.FromUserData( shapeId );
 			if ( shape is null ) return 1f;
-			if ( !PassesCastFilter( shape, in ctx.Request, ctx.FilterCallback ) ) return 1f;
+			if ( !PassesCastFilter( shape, in ctx.Request, ctx.FilterCallback, ctx.TagBits ) ) return 1f;
 
 			ref var req = ref ctx.Request;
 			var startedSolid = fraction == 0f && normal.x == 0f && normal.y == 0f;
@@ -192,7 +195,7 @@ internal sealed partial class PhysicsWorld2d
 		}
 	}
 
-	static bool PassesCastFilter( PhysicsShape2d shape, in PhysicsTrace.Request request, Func<PhysicsShape, bool> filterCallback )
+	static bool PassesCastFilter( PhysicsShape2d shape, in PhysicsTrace.Request request, Func<PhysicsShape, bool> filterCallback, CollisionTagBits tagBits )
 	{
 		if ( filterCallback is not null && !filterCallback( shape.Owner ) )
 			return false;
@@ -226,10 +229,10 @@ internal sealed partial class PhysicsWorld2d
 		var go = shape.Collider?.GameObject ?? shape.Body?.GameObject;
 		if ( go is null ) return false;
 
-		return PassesTagFilter( go, in request );
+		return PassesTagFilter( go, in request, tagBits );
 	}
 
-	static unsafe bool PassesTagFilter( GameObject go, in PhysicsTrace.Request req )
+	static unsafe bool PassesTagFilter( GameObject go, in PhysicsTrace.Request req, CollisionTagBits tagBits )
 	{
 		bool hasRequire = false;
 		bool hasAny = false;
@@ -240,11 +243,18 @@ internal sealed partial class PhysicsWorld2d
 			if ( req.TagAny[i] != 0 ) hasAny = true;
 		}
 
-		if ( !hasRequire && !hasAny && req.TagExclude[0] == 0 )
+		if ( !hasRequire && !hasAny && req.TagExclude[0] == 0 && req.RuleAnyMask == 0 && req.RuleExcludeMask == 0 )
 			return true;
 
 		var tokens = go.Tags.GetTokens();
 		bool HasTag( uint tag ) => tag == SolidTag || tokens.Contains( tag );
+
+		ulong ruleMask = 0;
+		if ( tagBits is not null && (req.RuleAnyMask | req.RuleExcludeMask) != 0 )
+			ruleMask = tagBits.GetMask( tokens ) | tagBits.GetMask( SolidTag );
+
+		if ( (ruleMask & req.RuleExcludeMask) != 0 )
+			return false;
 
 		for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
 		{
@@ -263,10 +273,11 @@ internal sealed partial class PhysicsWorld2d
 			}
 		}
 
-		if ( hasAny )
+		// The any mask and list are one set: a match in either passes
+		if ( hasAny || req.RuleAnyMask != 0 )
 		{
-			bool matched = false;
-			for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
+			bool matched = (ruleMask & req.RuleAnyMask) != 0;
+			for ( int i = 0; !matched && i < PhysicsTrace.Request.NumTagFields; i++ )
 			{
 				uint any = req.TagAny[i];
 				if ( any == 0 ) break;

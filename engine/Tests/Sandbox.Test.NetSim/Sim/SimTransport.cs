@@ -24,6 +24,21 @@ internal record SimLinkSettings
 	/// How long a stall lasts, from half this up to this.
 	/// </summary>
 	public float HiccupSeconds { get; init; }
+
+	/// <summary>
+	/// What one packet carries, Steam's default MTU_DataSize on an encrypted connection.
+	/// </summary>
+	public const int PacketBytes = 1132;
+
+	/// <summary>
+	/// Steam's k_cbMaxSteamNetworkingSocketsMessageSizeSend: it won't send a bigger message.
+	/// </summary>
+	public const int MaxUnreliableBytes = 512 * 1024;
+
+	/// <summary>
+	/// A sender's upload, bytes a second, 0 for unlimited. What it sends queues behind what it's still sending.
+	/// </summary>
+	public float SendRateBytesPerSecond { get; init; }
 }
 
 /// <summary>
@@ -33,6 +48,7 @@ internal sealed class SimTrafficStats
 {
 	public long Bytes;
 	public long Messages;
+	public int SceneDeltas;
 
 	/// <summary>
 	/// Messages whose bytes this peer already sent to someone else in the same frame.
@@ -144,6 +160,7 @@ internal sealed class SimTransport
 	readonly Random _random;
 	readonly List<InFlight> _inFlight = new();
 	readonly Dictionary<SimConnection, double> _lastReliable = new();
+	readonly Dictionary<SimConnection, double> _sendingUntil = new();
 	readonly Dictionary<SimConnection, (double Next, double Until)> _hiccups = new();
 	long _order;
 
@@ -201,13 +218,21 @@ internal sealed class SimTransport
 
 		var stats = from.Owner.Sent;
 		var uncompressed = data.Length;
-		var type = CountByType ? Classify( data, out uncompressed ) : default;
+		var type = CountByType ? Classify( data, from.Remote.JoinBaseline, out uncompressed ) : default;
 
 		var reliable = (flags & NetFlags.Reliable) != 0;
 		var lossRoll = Settings.Loss > 0 ? _random.NextDouble() : 1;
 		var downUntil = DownUntil?.Invoke( from ) ?? 0;
 		var down = downUntil > _sim.Now;
-		if ( !reliable && (down || lossRoll < Settings.Loss) )
+
+		// Steam sends an unreliable message in as many packets as it needs, and loses it with any of them
+		var packets = Math.Max( 1, (data.Length + SimLinkSettings.PacketBytes - 1) / SimLinkSettings.PacketBytes );
+		var messageLoss = packets == 1 ? Settings.Loss : 1 - Math.Pow( 1 - Settings.Loss, packets );
+
+		// and doesn't send one bigger than its limit at all
+		var tooBig = !reliable && data.Length > SimLinkSettings.MaxUnreliableBytes;
+
+		if ( !reliable && (down || tooBig || lossRoll < messageLoss) )
 		{
 			SendLog?.Add( $"{_sim.Frame} {from} {type} {uncompressed} lost" );
 			stats.Dropped++;
@@ -218,10 +243,21 @@ internal sealed class SimTransport
 
 		SendLog?.Add( $"{_sim.Frame} {from} {type} {uncompressed}" );
 		stats.Add( type, data.Length, uncompressed );
+		if ( data[0] == Connection.FlagZstd && System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian( data[5..] ) != 0 )
+			stats.SceneDeltas++;
 		if ( !stats.SentThisFrame.Add( Sandbox.Hashing.XxHash3.HashToUInt64( data ) ) )
 			stats.Repeats++;
 
 		var deliverAt = _sim.Now + Settings.LatencySeconds + _random.NextDouble() * Settings.JitterSeconds;
+
+		if ( Settings.SendRateBytesPerSecond > 0 )
+		{
+			var start = Math.Max( _sim.Now, _sendingUntil.GetValueOrDefault( from ) );
+			var done = start + data.Length / (double)Settings.SendRateBytesPerSecond;
+			_sendingUntil[from] = done;
+			deliverAt += done - _sim.Now;
+		}
+
 		if ( down ) deliverAt = Math.Max( deliverAt, downUntil + Settings.LatencySeconds );
 		deliverAt = Math.Max( deliverAt, Hiccup( from ) + Settings.LatencySeconds );
 
@@ -272,7 +308,7 @@ internal sealed class SimTransport
 	byte[] _classifyBuffer = new byte[1024];
 
 	// Not Connection.Decode: that shares one buffer with the receive path, which may be mid message right now
-	InternalMessageType Classify( ReadOnlySpan<byte> data, out int uncompressed )
+	InternalMessageType Classify( ReadOnlySpan<byte> data, SnapshotBaseline baseline, out int uncompressed )
 	{
 		uncompressed = data.Length;
 
@@ -287,7 +323,7 @@ internal sealed class SimTransport
 		if ( _classifyBuffer.Length < length )
 			_classifyBuffer = new byte[length];
 
-		Sandbox.Compression.LZ4.DecompressBlock( data[5..], _classifyBuffer );
+		Connection.Decompress( data, _classifyBuffer.AsSpan( 0, length ), baseline );
 		return (InternalMessageType)_classifyBuffer[0];
 	}
 }

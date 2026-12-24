@@ -49,7 +49,7 @@ namespace Sandbox
 				if ( _materials.IsDefault )
 				{
 					_materials = Enumerable.Range( 0, native.GetMaterialIndexCount() )
-						.Select( i => Material.FromNative( native.GetMaterialByIndex( i ) ) )
+						.Select( i => EngineMaterialLoader.FromNative( native.GetMaterialByIndex( i ) ) )
 						.ToImmutableArray();
 				}
 
@@ -73,7 +73,7 @@ namespace Sandbox
 
 			for ( int i = 0; i < count; ++i )
 			{
-				yield return Material.FromNative( native.GetMaterialInGroup( groupIndex, i ) );
+				yield return EngineMaterialLoader.FromNative( native.GetMaterialInGroup( groupIndex, i ) );
 			}
 		}
 

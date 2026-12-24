@@ -205,4 +205,43 @@ public class NetListTest
 			list[0] = 1;
 		} );
 	}
+
+	/// <summary>
+	/// Slice returns an independent shallow copy of a range, like List&lt;T&gt;.Slice, without changing or notifying the list.
+	/// </summary>
+	[TestMethod]
+	public void SliceReturnsShallowCopyOfRange()
+	{
+		var items = new[] { new object(), new object(), new object(), new object(), new object() };
+		using var list = new NetList<object>( items );
+		var changes = 0;
+		list.OnChanged = _ => changes++;
+
+		var middle = list.Slice( 1, 2 );
+		Assert.AreEqual( 0, changes, "slicing must not notify" );
+		Assert.AreEqual( 2, middle.Count );
+		Assert.AreSame( items[1], middle[0] );
+		Assert.AreSame( items[2], middle[1] );
+
+		var all = list.Slice( 0, 5 );
+		Assert.AreEqual( 5, all.Count );
+		for ( var i = 0; i < items.Length; i++ )
+			Assert.AreSame( items[i], all[i] );
+		Assert.AreEqual( 0, list.Slice( 5, 0 ).Count );
+		Assert.AreEqual( 0, changes );
+
+		middle[0] = new object();
+		Assert.AreSame( items[1], list[1], "editing the slice leaves the source unchanged" );
+		Assert.AreEqual( 5, list.Count );
+		Assert.AreEqual( 0, changes );
+
+		list[2] = new object();
+		Assert.AreSame( items[2], middle[1], "editing the source leaves the slice unchanged" );
+		Assert.AreEqual( 1, changes );
+
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.Slice( -1, 1 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.Slice( 1, -1 ) );
+		Assert.ThrowsException<ArgumentException>( () => list.Slice( 1, 10 ) );
+		Assert.ThrowsException<ArgumentException>( () => list.Slice( 5, 1 ) );
+	}
 }

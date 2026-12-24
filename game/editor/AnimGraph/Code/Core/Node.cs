@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using Sandbox.Animation;
 using System.Collections.Concurrent;
 using System.ComponentModel;
@@ -9,15 +8,15 @@ namespace Editor.AnimGraph;
 
 internal interface IReorderableInputNode
 {
-	bool CanReorderInput( IPlugIn input );
-	void ReorderInput( IPlugIn input, IPlugIn target );
+	bool CanReorderInput( AnimPlugIn input );
+	void ReorderInput( AnimPlugIn input, AnimPlugIn target );
 }
 
 /// <summary>
 /// Base class for all AnimGraph nodes. Uses [Input]/[Output] attributes
 /// on properties for automatic plug discovery via reflection.
 /// </summary>
-public abstract class Node : INode, INodeHighlight
+public abstract class Node
 {
 	private Vector2 _expandSize;
 
@@ -51,33 +50,33 @@ public abstract class Node : INode, INodeHighlight
 	internal DisplayInfo TypeDisplayInfo => _displayInfo;
 
 	[JsonIgnore, Hide, Browsable( false )]
-	public IGraph Graph { get; set; }
+	public Data Graph { get; set; }
 
 	/// <summary>
 	/// The root graph that owns the model and parameters.
 	/// </summary>
 	[JsonIgnore, Hide, Browsable( false )]
-	public Data Root => (Graph as Data)?.Root;
+	public Data Root => Graph?.Root;
 
 	[JsonIgnore, Hide, Browsable( false )]
-	public IEnumerable<IPlugIn> Inputs => _propertyInputs.Concat( DynamicInputs );
+	public IEnumerable<AnimPlugIn> Inputs => _propertyInputs.Concat( DynamicInputs );
 
 	[JsonIgnore, Hide, Browsable( false )]
-	public IEnumerable<IPlugOut> Outputs => _propertyOutputs.Concat( DynamicOutputs );
+	public IEnumerable<AnimPlugOut> Outputs => _propertyOutputs.Concat( DynamicOutputs );
 
 	/// <summary>
 	/// Extra inputs beyond the reflected [Input] properties, for nodes with a
 	/// variable number of connections (e.g. blend space points).
 	/// </summary>
 	[JsonIgnore, Hide, Browsable( false )]
-	protected virtual IEnumerable<IPlugIn> DynamicInputs => [];
+	protected virtual IEnumerable<AnimPlugIn> DynamicInputs => [];
 
 	/// <summary>
 	/// Extra outputs beyond the reflected [Output] properties, for nodes with a
 	/// variable number of outputs (e.g. groups).
 	/// </summary>
 	[JsonIgnore, Hide, Browsable( false )]
-	protected virtual IEnumerable<IPlugOut> DynamicOutputs => [];
+	protected virtual IEnumerable<AnimPlugOut> DynamicOutputs => [];
 
 	/// <summary>
 	/// Nested graphs owned by this node (e.g. state machine states and conditions).
@@ -93,12 +92,12 @@ public abstract class Node : INode, INodeHighlight
 	/// </summary>
 	public Node GetConnectedNode( NodeInput input )
 	{
-		var graph = Graph as Data;
+		var graph = Graph;
 		var node = input.IsValid ? graph?.FindNode( input.Identifier ) : null;
-		return node is RerouteNode reroute ? reroute.SourceOutput?.Node as Node : node;
+		return node is RerouteNode reroute ? reroute.SourceOutput?.Node : node;
 	}
 
-	public IPlugOut GetConnectedOutput( NodeInput input )
+	public AnimPlugOut GetConnectedOutput( NodeInput input )
 	{
 		if ( !input.IsValid || Graph is not Data graph )
 			return null;
@@ -106,8 +105,8 @@ public abstract class Node : INode, INodeHighlight
 		return graph.FindNode( input.Identifier )?.Outputs.FirstOrDefault( output => output.Identifier == input.Output );
 	}
 
-	private List<IPlugIn> _propertyInputs;
-	private List<IPlugOut> _propertyOutputs;
+	private List<AnimPlugIn> _propertyInputs;
+	private List<AnimPlugOut> _propertyOutputs;
 	private GraphValueKind _outputKind;
 
 	[JsonIgnore, Hide, Browsable( false )]
@@ -130,22 +129,7 @@ public abstract class Node : INode, INodeHighlight
 	}
 
 	[JsonIgnore, Hide, Browsable( false )]
-	public virtual bool AutoSize => true;
-
-	[JsonIgnore, Hide, Browsable( false )]
-	public string ErrorMessage => null;
-
-	[JsonIgnore, Hide, Browsable( false )]
-	public bool IsReachable => true;
-
-	[JsonIgnore, Hide, Browsable( false )]
-	public bool HasTitleBar => true;
-
-	[JsonIgnore, Hide, Browsable( false )]
-	public virtual Pixmap Thumbnail => null;
-
-	[JsonIgnore, Hide, Browsable( false )]
-	public virtual Color PrimaryColor { get; } = Color.Lerp( new Color( 0.7f, 0.7f, 0.7f ), Theme.Blue, 0.1f );
+	public virtual Color PrimaryColor { get; } = Color.Lerp( new Color( 0.7f, 0.7f, 0.7f ), GraphColors.Blue, 0.1f );
 
 	[JsonIgnore, Hide, Browsable( false )]
 	public bool HasLiveDebugInfo { get; private set; }
@@ -177,14 +161,14 @@ public abstract class Node : INode, INodeHighlight
 	/// <summary>
 	/// Adds widgets to the Properties dock's Debug section. The base implementation shows
 	/// the live pose or value readout; override to add node-specific widgets (e.g. a blend
-	/// preview), calling <c>base.BuildDebugWidgets</c> to keep the default readout.
+	/// preview), calling <c>base.BuildDebugPanel</c> to keep the default readout.
 	/// </summary>
-	internal virtual void BuildDebugWidgets( Widget parent )
+	internal virtual void BuildDebugPanel( Sandbox.UI.Panel parent )
 	{
 		if ( HasPoseOutput )
-			PoseDebug.BuildDebugWidgets( parent, this );
+			PoseDebug.BuildReadout( parent, this );
 		else if ( HasValueOutput )
-			ValueDebug.BuildDebugWidgets( parent, this );
+			ValueDebug.BuildReadout( parent, this );
 	}
 
 	/// <summary>
@@ -245,8 +229,6 @@ public abstract class Node : INode, INodeHighlight
 	}
 
 	public void Update() => Changed?.Invoke();
-	public virtual NodeUI CreateUI( GraphView view ) => new GraphNodeUI( view, this );
-	public Color GetPrimaryColor( GraphView view ) => PrimaryColor;
 
 	public bool SetLiveDebugInfo(
 		bool hasInfo,
@@ -278,13 +260,9 @@ public abstract class Node : INode, INodeHighlight
 		return true;
 	}
 
-	public virtual void OnPaint( Rect rect ) { }
+	public virtual Sandbox.UI.Menu CreateContextMenu( Window editor ) => null;
 
-	public virtual void OnDoubleClick( MouseEvent e ) { }
-	public virtual void OnFrame() { }
-	public virtual Menu CreateContextMenu( NodeUI node ) => null;
-
-	protected void ReorderInput<T>( IPlugIn input, IPlugIn target, List<T> values, List<IPlugIn> plugs )
+	protected void ReorderInput<T>( AnimPlugIn input, AnimPlugIn target, List<T> values, List<AnimPlugIn> plugs )
 	{
 		var sourceIndex = plugs.IndexOf( input );
 		var targetIndex = plugs.IndexOf( target );
@@ -300,272 +278,9 @@ public abstract class Node : INode, INodeHighlight
 		plugs.Insert( targetIndex, plug );
 
 		for ( var i = 0; i < plugs.Count; i++ )
-			((AnimPlugIn)plugs[i]).Info.Reindex( i );
+			plugs[i].Info.Reindex( i );
 
 		Update();
-	}
-
-	private sealed class GraphNodeUI : NodeUI
-	{
-		private readonly Node _node;
-		private readonly VariationBadge _variationBadge;
-		private Dictionary<PlugIn, ReorderHandle> _reorderHandles;
-		private PlugIn _reorderSource;
-		private PlugIn _reorderTarget;
-
-		protected override float TitleAccessoryWidth => Node is VariationDataNode ? 20f : 0f;
-
-		public GraphNodeUI( GraphView view, Node node ) : base( view, node )
-		{
-			_node = node;
-
-			if ( node is VariationDataNode variationNode )
-			{
-				_variationBadge = new VariationBadge( this, variationNode )
-				{
-					Position = new Vector2( Size.x - TitleAccessoryWidth - 4f, 0 ),
-					Size = new Vector2( TitleAccessoryWidth, TitleHeight )
-				};
-			}
-		}
-
-		protected override void OnDestroy()
-		{
-			// Native child teardown does not call the managed OnDestroy hook.
-			_variationBadge?.Destroy();
-			base.OnDestroy();
-		}
-
-		protected override void Layout()
-		{
-			base.Layout();
-
-			if ( _variationBadge is not null )
-				_variationBadge.Position = new Vector2( Size.x - TitleAccessoryWidth - 4f, 0 );
-
-			if ( Node is not IReorderableInputNode reorderable )
-				return;
-
-			_reorderHandles ??= new();
-			var orderedInputs = Inputs
-				.Where( input => reorderable.CanReorderInput( input.Inner ) )
-				.ToArray();
-			var addedHeight = 0f;
-
-			while ( orderedInputs.FirstOrDefault( input => Outputs.Any( output =>
-				input.Position.y < output.Position.y + output.Size.y
-				&& output.Position.y < input.Position.y + input.Size.y ) ) is { } overlappingInput )
-			{
-				foreach ( var input in Inputs.Where( input => input.Position.y >= overlappingInput.Position.y ) )
-					input.Position += Vector2.Down * 24f;
-
-				addedHeight += 24f;
-			}
-
-			if ( addedHeight > 0f )
-			{
-				PrepareGeometryChange();
-				Size = Size.WithY( Size.y + addedHeight );
-			}
-
-			foreach ( var input in orderedInputs )
-			{
-				if ( !_reorderHandles.TryGetValue( input, out var handle ) )
-				{
-					handle = new ReorderHandle( this, input );
-					_reorderHandles.Add( input, handle );
-				}
-
-				handle.Position = new Vector2( Size.x - 24f, input.Position.y + 2f );
-				handle.Size = new Vector2( 20f, input.Size.y - 4f );
-			}
-
-			foreach ( var (input, handle) in _reorderHandles.ToArray() )
-			{
-				if ( orderedInputs.Contains( input ) )
-					continue;
-
-				handle.Destroy();
-				_reorderHandles.Remove( input );
-			}
-		}
-
-		protected override void OnPaint()
-		{
-			base.OnPaint();
-
-			if ( _reorderTarget is not null )
-			{
-				Paint.ClearPen();
-				Paint.SetBrush( SelectionOutline.WithAlpha( 0.15f ) );
-				Paint.DrawRect( new Rect( 4f, _reorderTarget.Position.y, Size.x - 8f, _reorderTarget.Size.y ), 2f );
-			}
-		}
-
-		private void BeginInputReorder( PlugIn source )
-		{
-			_reorderSource = source;
-			_reorderTarget = source;
-			Update();
-		}
-
-		private void UpdateInputReorder( Vector2 scenePosition )
-		{
-			if ( _reorderSource is null || Node is not IReorderableInputNode reorderable )
-				return;
-
-			var target = Inputs
-				.Where( x => reorderable.CanReorderInput( x.Inner ) )
-				.MinBy( x => MathF.Abs( x.ConnectionPosition.y - scenePosition.y ) );
-
-			if ( target == _reorderTarget )
-				return;
-
-			_reorderTarget = target;
-			Update();
-		}
-
-		private void EndInputReorder()
-		{
-			var source = _reorderSource;
-			var target = _reorderTarget;
-			_reorderSource = null;
-			_reorderTarget = null;
-
-			if ( source is null || target is null || source == target || Node is not IReorderableInputNode reorderable )
-			{
-				Update();
-				return;
-			}
-
-			Graph.PushUndo( "Reorder Inputs" );
-			reorderable.ReorderInput( source.Inner, target.Inner );
-			Graph.PushRedo();
-			Update();
-		}
-
-		private sealed class VariationBadge : GraphicsItem
-		{
-			private readonly VariationDataNode _node;
-			private readonly Data _root;
-			private bool _hasOverride;
-
-			public VariationBadge( GraphNodeUI owner, VariationDataNode node ) : base( owner )
-			{
-				_node = node;
-				_root = node.Root;
-				HoverEvents = true;
-				ToolTip = "Not overridden in this variation.";
-				_node.OverridesChanged += Refresh;
-				if ( _root is not null )
-					_root.SelectedVariationChanged += Refresh;
-				Refresh();
-			}
-
-			protected override void OnDestroy()
-			{
-				_node.OverridesChanged -= Refresh;
-				if ( _root is not null )
-					_root.SelectedVariationChanged -= Refresh;
-				base.OnDestroy();
-			}
-
-			private void Refresh()
-			{
-				var hasOverride = _root is not null && _node.HasVariationOverride( _root.SelectedVariationID );
-				if ( _hasOverride == hasOverride )
-					return;
-
-				_hasOverride = hasOverride;
-				ToolTip = hasOverride ? "Overridden in this variation." : "Not overridden in this variation.";
-				Update();
-			}
-
-			protected override void OnPaint()
-			{
-				Paint.SetPen( _hasOverride ? Theme.Green : Theme.TextControl.WithAlpha( Paint.HasMouseOver ? 0.9f : 0.5f ) );
-				Paint.DrawIcon( LocalRect, "call_split", 14f, TextFlag.Center );
-
-				if ( _hasOverride )
-				{
-					Paint.ClearPen();
-					Paint.SetBrush( Theme.Green );
-					Paint.DrawRect( new Rect( Size.x - 6f, Size.y - 7f, 4f, 4f ), 2f );
-				}
-			}
-
-			protected override void OnMousePressed( GraphicsMouseEvent e ) => e.Accepted = false;
-		}
-
-		private sealed class ReorderHandle : GraphicsItem
-		{
-			private readonly GraphNodeUI _owner;
-			private readonly PlugIn _plug;
-			private bool _dragging;
-
-			public ReorderHandle( GraphNodeUI owner, PlugIn plug ) : base( owner )
-			{
-				_owner = owner;
-				_plug = plug;
-				ZIndex = 3;
-				HoverEvents = true;
-				Cursor = CursorShape.SizeV;
-				ToolTip = "Drag to reorder";
-			}
-
-			protected override void OnPaint()
-			{
-				if ( Paint.HasMouseOver || _dragging )
-				{
-					Paint.ClearPen();
-					Paint.SetBrush( _owner.SelectionOutline.WithAlpha( 0.2f ) );
-					Paint.DrawRect( LocalRect, 3f );
-				}
-
-				Paint.SetPen( Theme.TextControl.WithAlpha( Paint.HasMouseOver || _dragging ? 1f : 0.55f ) );
-				Paint.DrawIcon( LocalRect, "drag_handle", 14f, TextFlag.Center );
-			}
-
-			protected override void OnMousePressed( GraphicsMouseEvent e )
-			{
-				if ( !e.LeftMouseButton )
-				{
-					base.OnMousePressed( e );
-					return;
-				}
-
-				e.Accepted = true;
-				_dragging = true;
-				_owner.BeginInputReorder( _plug );
-				Update();
-			}
-
-			protected override void OnMouseMove( GraphicsMouseEvent e )
-			{
-				if ( !_dragging )
-				{
-					base.OnMouseMove( e );
-					return;
-				}
-
-				e.Accepted = true;
-				_owner.UpdateInputReorder( e.ScenePosition );
-			}
-
-			protected override void OnMouseReleased( GraphicsMouseEvent e )
-			{
-				if ( !_dragging )
-				{
-					base.OnMouseReleased( e );
-					return;
-				}
-
-				e.Accepted = true;
-				_dragging = false;
-				_owner.EndInputReorder();
-				Update();
-			}
-		}
 	}
 
 	private sealed record PlugDefinition( PropertyInfo Property, Type InputType, Type OutputType );
@@ -587,8 +302,8 @@ public abstract class Node : INode, INodeHighlight
 	/// </summary>
 	private void DiscoverPlugs()
 	{
-		var inputs = new List<IPlugIn>();
-		var outputs = new List<IPlugOut>();
+		var inputs = new List<AnimPlugIn>();
+		var outputs = new List<AnimPlugOut>();
 
 		var definitions = _plugDefinitions.GetOrAdd( GetType(), type => type.GetProperties()
 			.Select( property => new PlugDefinition( property,
@@ -723,37 +438,56 @@ public class AnimPlugInfo
 /// <summary>
 /// Base plug record shared by inputs and outputs.
 /// </summary>
-public record AnimPlug( Node Node, AnimPlugInfo Info, Type ValueType ) : IPlug
+public record AnimPlug( Node Node, AnimPlugInfo Info, Type ValueType )
 {
 	public Type Type => Node is RerouteNode reroute ? reroute.SourceOutput?.Type ?? typeof( object ) : ValueType;
 
-	INode IPlug.Node => Node;
 	public string Identifier => Info.Name;
 	public virtual DisplayInfo DisplayInfo => Info.DisplayInfo;
-	public bool ShowLabel => true;
-	public bool AllowStretch => true;
-	public bool ShowConnection => true;
-	public bool InTitleBar => false;
-	public bool IsReachable => true;
-	public string ErrorMessage => null;
-
-	public ValueEditor CreateEditor( NodeUI node, Plug plug ) => null;
-	public Menu CreateContextMenu( NodeUI node, Plug plug ) => null;
-	public void OnDoubleClick( NodeUI node, Plug plug, MouseEvent e ) { }
 }
 
 /// <summary>
 /// Input plug that reads/writes NodeInput connections from node properties.
 /// </summary>
-public record AnimPlugIn( Node Node, AnimPlugInfo Info, Type ValueType ) : AnimPlug( Node, Info, ValueType ), IPlugIn
+public record AnimPlugIn( Node Node, AnimPlugInfo Info, Type ValueType ) : AnimPlug( Node, Info, ValueType )
 {
-	IPlugOut IPlugIn.ConnectedOutput
+	public AnimPlugOut ConnectedOutput
 	{
 		get => Info.CanConnect ? Node.GetConnectedOutput( Info.GetInput( Node ) ) : null;
 		set => SetConnection( value );
 	}
 
-	internal void SetConnection( IPlugOut value, bool replaceExisting = true )
+	/// <summary>Validate the entire reroute chain, excluding the wire about to be replaced.</summary>
+	internal bool CanConnect( AnimPlugOut output )
+	{
+		if ( output == null || output.Node == Node || Node.Graph != output.Node.Graph ) return false;
+		if ( Node is not RerouteNode && output.Node is not RerouteNode ) return Type == output.Type;
+
+		var consumers = Node.Graph.Nodes.SelectMany( node => node.Inputs )
+			.Where( input => input != this && input.ConnectedOutput?.Node is RerouteNode )
+			.ToLookup( input => input.ConnectedOutput.Node );
+		Type required = null;
+		var visited = new HashSet<Node>();
+		var pending = new Stack<AnimPlug>( [this, output] );
+		while ( pending.TryPop( out var plug ) )
+		{
+			if ( plug == this && visited.Contains( Node ) ) return false;
+			if ( plug.Node is not RerouteNode reroute )
+			{
+				required ??= plug.Type;
+				if ( required != plug.Type ) return false;
+				continue;
+			}
+
+			if ( !visited.Add( reroute ) ) continue;
+			if ( reroute != Node && reroute.GetConnectedOutput( reroute.Input ) is {} source )
+				pending.Push( source );
+			foreach ( var input in consumers[reroute] ) pending.Push( input );
+		}
+		return true;
+	}
+
+	internal void SetConnection( AnimPlugOut value, bool replaceExisting = true )
 	{
 		if ( !Info.CanConnect )
 			return;
@@ -764,21 +498,18 @@ public record AnimPlugIn( Node Node, AnimPlugInfo Info, Type ValueType ) : AnimP
 			return;
 		}
 
-		if ( value is not AnimPlug source )
-			return;
-
 		Info.SetInput( Node, new NodeInput
 		{
-			Identifier = source.Node.Identifier,
-			Output = source.Identifier
+			Identifier = value.Node.Identifier,
+			Output = value.Identifier
 		} );
 
-		if ( !replaceExisting || value is not AnimPlugOut { AllowMultipleConnections: false } || Node.Graph is not Data graph )
+		if ( !replaceExisting || value.AllowMultipleConnections || Node.Graph is not Data graph )
 			return;
 
 		var consumers = graph.Nodes.SelectMany( node => node.Inputs ).ToLookup( input => input.ConnectedOutput );
-		var visited = new HashSet<INode>();
-		IPlugIn keep = this;
+		var visited = new HashSet<Node>();
+		AnimPlugIn keep = this;
 		while ( keep is not null )
 		{
 			foreach ( var input in consumers[value] )
@@ -811,7 +542,7 @@ public record AnimPlugIn( Node Node, AnimPlugInfo Info, Type ValueType ) : AnimP
 /// Output plug. Lets the owning node override its displayed label - parameter nodes
 /// substitute their live value for the pin name.
 /// </summary>
-public record AnimPlugOut( Node Node, AnimPlugInfo Info, Type ValueType ) : AnimPlug( Node, Info, ValueType ), IPlugOut
+public record AnimPlugOut( Node Node, AnimPlugInfo Info, Type ValueType ) : AnimPlug( Node, Info, ValueType )
 {
 	internal bool AllowMultipleConnections => Type != typeof( PoseLink ) && Type != typeof( LayerLink );
 

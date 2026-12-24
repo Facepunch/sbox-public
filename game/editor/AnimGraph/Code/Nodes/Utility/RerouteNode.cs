@@ -1,9 +1,10 @@
 namespace Editor.AnimGraph.Nodes;
 
+/// <summary>Passes the input through unchanged. Drag to route a wire or add a comment to label it.</summary>
 [Hide, Title( "Reroute" ), Icon( "route" )]
-public sealed class RerouteNode : Node, IRerouteNode
+public sealed class RerouteNode : Node
 {
-	public string Comment { get; set; }
+	[Property] public string Comment { get; set; }
 
 	[Input, Hide, Title( "" )]
 	public NodeInput Input { get; set; }
@@ -12,7 +13,7 @@ public sealed class RerouteNode : Node, IRerouteNode
 	public object Result => default;
 
 	[JsonIgnore]
-	internal IPlugOut SourceOutput
+	internal AnimPlugOut SourceOutput
 	{
 		get
 		{
@@ -35,9 +36,8 @@ public sealed class RerouteNode : Node, IRerouteNode
 		}
 	}
 
-	public override GraphValueKind OutputKind => SourceOutput?.Node is Node node ? node.OutputKind : GraphValueKind.Unknown;
+	public override GraphValueKind OutputKind => SourceOutput?.Node.OutputKind ?? GraphValueKind.Unknown;
 
-	public override NodeUI CreateUI( GraphView view ) => new RerouteUI( view, this );
 
 	internal override GraphBuilder.Node Compile( Compiler compiler )
 	{

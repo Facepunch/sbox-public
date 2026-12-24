@@ -530,8 +530,6 @@
             return;
         }
 
-        if ( previewIdent is not null ) Discovery.PreviewClosed( "page", previewIdent );
-
         loadedIdent = Ident;
         requestedPage = show;
         LatestChange = null;
@@ -558,7 +556,6 @@
         if ( Kind != "map" && !IsMap )
         {
             previewIdent = WorkshopItem?.KeyValues.GetValueOrDefault( "package" ) ?? current.Local?.FullIdent;
-            Discovery.PreviewOpened( "page", previewIdent );
         }
         summary = WorkshopItem is null ? Local?.Summary : SummaryOf( WorkshopItem.Description );
         StateHasChanged();
@@ -616,12 +613,6 @@
     {
         bodyFade.Apply( Body );
         FoldTags();
-    }
-
-    public override void OnDeleted()
-    {
-        base.OnDeleted();
-        if ( previewIdent is not null ) Discovery.PreviewClosed( "page", previewIdent );
     }
 
     [Event( "friend.change" )]

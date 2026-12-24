@@ -561,6 +561,9 @@ public class Spline
 		// Source: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/12/Computation-of-rotation-minimizing-frames.pdf
 		Vector3 v1 = posB - posA;
 		float v1DotV1Half = Vector3.Dot( v1, v1 ) / 2f;
+		// A repeated sample has no displacement to reflect across.
+		if ( v1DotV1Half == 0 ) return normalA;
+
 		float r1 = Vector3.Dot( v1, normalA ) / v1DotV1Half;
 		float r2 = Vector3.Dot( v1, tangentA ) / v1DotV1Half;
 		Vector3 nL = normalA - r1 * v1;

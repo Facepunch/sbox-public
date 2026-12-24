@@ -4,82 +4,111 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Folder Name="/Engine/" />
-  <Folder Name="/Engine/Dev/">
-    <Project Path="Definitions/Definitions.csproj" />
+  <Folder Name="/Applications/">
+    <Project Path="Launcher/Sbox/Sbox.csproj" />
+    <Project Path="Launcher/SboxDev/Sbox-Dev.csproj" />
+    <Project Path="Launcher/StandaloneTest/Sbox-Launcher.csproj" />
+    <Project Path="Launcher/SboxServer/Sbox-Server.csproj" />
+    <Project Path="Launcher/SboxStandalone/Sbox-Standalone.csproj" />
+    <Project Path="Launcher/PanelGallery/PanelGallery.csproj" />
+    <Project Path="Launcher/Shared/LaunchShared.shproj" />
+  </Folder>
+  <Folder Name="/Applications/Utilities/">
+    <Project Path="Launcher/SboxCli/Sbox-Cli.csproj" />
+    <Project Path="Launcher/SboxBench/SboxBench.csproj" />
+    <Project Path="Launcher/CrashReporter/CrashReporter.csproj" Id="652c4b4b-7f21-4884-9ad5-6a9032ce4ef9" />
+    <Project Path="Launcher/CrashWindow/CrashWindow.csproj" />
+  </Folder>
+  <Folder Name="/Borealis/">
+    <Project Path="Borealis/Borealis.csproj" />
+    <Project Path="Borealis.Backend/Borealis.Backend.csproj" />
+    <Project Path="Borealis.Drawing/Borealis.Drawing.csproj" />
+    <Project Path="Borealis.Vulkan/Borealis.Vulkan.csproj" />
+    <Project Path="Borealis.Sdl/Borealis.Sdl.csproj" />
+    <Project Path="Borealis.Content/Borealis.Content.csproj" />
+    <Project Path="Borealis.Source2/Borealis.Source2.csproj" />
+    <Project Path="Borealis.Shaders/Borealis.Shaders.csproj" />
+    <Project Path="Borealis.ShaderRuntime/Borealis.ShaderRuntime.csproj" />
+    <Project Path="Borealis.Slang/Borealis.Slang.csproj" />
+  </Folder>
+  <Folder Name="/Borealis/Tools/">
+    <Project Path="Tools/ShaderCompiler/ShaderCompiler.csproj" />
+    <Project Path="Launcher/BorealisLab/BorealisLab.csproj" />
+    <Project Path="Launcher/BorealisVulkanSample/BorealisVulkanSample.csproj" />
+  </Folder>
+  <Folder Name="/Borealis/Tests/">
+    <Project Path="Tests/Borealis.Test/Borealis.Test.csproj" />
+    <Project Path="Tests/Borealis.Vulkan.Test/Borealis.Vulkan.Test.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/">
+    <Project Path="Sandbox.System/Sandbox.System.csproj" />
+    <Project Path="Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
+    <Project Path="Sandbox.Reflection/Sandbox.Reflection.csproj" />
+    <Project Path="Sandbox.Graphics/Sandbox.Graphics.csproj" />
+    <Project Path="Sandbox.Layout/Sandbox.Layout.csproj" />
+    <Project Path="Sandbox.UI/Sandbox.UI.csproj" />
+    <Project Path="Sandbox.Desktop/Sandbox.Desktop.csproj" />
+    <Project Path="Sandbox.Projects/Sandbox.Projects.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/Engine/">
+    <Project Path="Sandbox.Engine/Sandbox.Engine.csproj" DefaultStartup="true" />
+    <Project Path="Sandbox.AppSystem/Sandbox.AppSystem.csproj" />
+    <Project Path="Sandbox.GameInstance/Sandbox.GameInstance.csproj" />
+    <Project Path="Sandbox.Menu/Sandbox.Menu.csproj" />
+    <Project Path="Sandbox.Rendering/Sandbox.Rendering.csproj" />
+    <Project Path="Sandbox.Navigation/Sandbox.Navigation.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/Editor/">
+    <Project Path="Sandbox.Tools/Sandbox.Tools.csproj" />
+    <Project Path="Sandbox.SolutionGenerator/Sandbox.SolutionGenerator.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/Code/">
+    <Project Path="Sandbox.Compiling/Sandbox.Compiling.csproj" />
+    <Project Path="Sandbox.Hotload/Sandbox.Hotload.csproj" />
     <Project Path="Sandbox.CodeUpgrader/Sandbox.CodeUpgrader.csproj" />
+    <Project Path="Sandbox.Razor/Sandbox.Razor.csproj" />
     <Project Path="Sandbox.Generator/Sandbox.Generator.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/Content/">
+    <Project Path="Sandbox.Mounting/Sandbox.Mounting.csproj" />
+    <Project Path="Sandbox.ContentBuild/Sandbox.ContentBuild.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/Services/">
+    <Project Path="Sandbox.Services/Sandbox.Services.csproj" />
+    <Project Path="Sandbox.Services.Public/Sandbox.Services.Public.csproj" />
+  </Folder>
+  <Folder Name="/Sandbox/Interop/">
+    <Project Path="Sandbox.Bind/Sandbox.Bind.csproj" />
+    <Project Path="Sandbox.NetCore/Sandbox.NetCore.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/Sandbox.Test.Unit/Sandbox.Test.Unit.csproj" />
+    <Project Path="Tests/Sandbox.Test.Text/Sandbox.Test.Text.csproj" />
+    <Project Path="Tests/Sandbox.Desktop.Test/Sandbox.Desktop.Test.csproj" />
+    <Project Path="Tests/Sandbox.Test.Engine/Sandbox.Test.Engine.csproj" />
+    <Project Path="Tests/Sandbox.Test.Integration/Sandbox.Test.Integration.csproj" />
+    <Project Path="Tests/Sandbox.Test.NetSim/Sandbox.Test.NetSim.csproj" />
+    <Project Path="Tests/Sandbox.Test.Navigation/Sandbox.Test.Navigation.csproj" />
+    <Project Path="Benchmark/Benchmark.csproj" />
+  </Folder>
+  <Folder Name="/Tests/Fixtures/">
+    <Project Path="Tests/Fixtures/Sandbox.Test.Generate/Sandbox.Test.Generate.csproj" />
+  </Folder>
+  <Folder Name="/Third Party/">
+    <Project Path="Microsoft.AspNetCore.Components/Microsoft.AspNetCore.Components.csproj" />
+    <Project Path="ThirdParty/Topten.RichTextKit/Topten.RichTextKit.csproj" />
+  </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="Definitions/Definitions.csproj" />
     <Project Path="Tools/CodeGen/CodeGen.csproj" />
     <Project Path="Tools/ContentWorker/ContentWorker.csproj" />
     <Project Path="Tools/ProjectBuild/ProjectBuild.csproj" />
     <Project Path="Tools/PackageBuild/PackageBuild.csproj" />
-    <Project Path="Tools/ShaderCompiler/ShaderCompiler.csproj" />
-  </Folder>
-  <Folder Name="/Engine/Exe/">
-    <Project Path="Launcher/BorealisVulkanSample/BorealisVulkanSample.csproj" />
-    <Project Path="Launcher/BorealisLab/BorealisLab.csproj" />
-    <Project Path="Launcher/CrashReporter/CrashReporter.csproj" Id="652c4b4b-7f21-4884-9ad5-6a9032ce4ef9" />
-    <Project Path="Launcher/PanelGallery/PanelGallery.csproj" />
-    <Project Path="Launcher/Sbox/Sbox.csproj" />
-    <Project Path="Launcher/SboxBench/SboxBench.csproj" />
-    <Project Path="Launcher/SboxCli/Sbox-Cli.csproj" />
-    <Project Path="Launcher/SboxDev/Sbox-Dev.csproj" />
-    <Project Path="Launcher/SboxServer/Sbox-Server.csproj" />
-    <Project Path="Launcher/SboxStandalone/Sbox-Standalone.csproj" />
-    <Project Path="Launcher/Shared/LaunchShared.shproj" />
-    <Project Path="Launcher/StandaloneTest/Sbox-Launcher.csproj" />
-  </Folder>
-  <Folder Name="/Engine/Tier0/">
-    <Project Path="Microsoft.AspNetCore.Components/Microsoft.AspNetCore.Components.csproj" />
-    <Project Path="Sandbox.Bind/Sandbox.Bind.csproj" />
-    <Project Path="Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
-    <Project Path="Sandbox.Hotload/Sandbox.Hotload.csproj" />
-    <Project Path="Sandbox.Layout/Sandbox.Layout.csproj" />
-    <Project Path="Sandbox.Navigation/Sandbox.Navigation.csproj" />
-    <Project Path="Sandbox.Mounting/Sandbox.Mounting.csproj" />
-    <Project Path="Sandbox.NetCore/Sandbox.NetCore.csproj" />
-    <Project Path="Sandbox.Razor/Sandbox.Razor.csproj" />
-    <Project Path="Sandbox.Reflection/Sandbox.Reflection.csproj" />
-    <Project Path="Sandbox.Services/Sandbox.Services.csproj" />
-    <Project Path="Sandbox.SolutionGenerator/Sandbox.SolutionGenerator.csproj" />
-    <Project Path="Sandbox.System/Sandbox.System.csproj" />
-    <Project Path="ThirdParty/Topten.RichTextKit/Topten.RichTextKit.csproj" />
-  </Folder>
-  <Folder Name="/Engine/Tier0/Compiling/">
-    <Project Path="Sandbox.Compiling/Sandbox.Compiling.csproj" />
-    <Project Path="Sandbox.ContentBuild/Sandbox.ContentBuild.csproj" />
-  </Folder>
-  <Folder Name="/Engine/Tier1/">
-    <Project Path="Sandbox.Engine/Sandbox.Engine.csproj" DefaultStartup="true" />
-  </Folder>
-  <Folder Name="/Engine/Tier2/">
-    <Project Path="Sandbox.AppSystem/Sandbox.AppSystem.csproj" />
-    <Project Path="Sandbox.GameInstance/Sandbox.GameInstance.csproj" />
-    <Project Path="Sandbox.Menu/Sandbox.Menu.csproj" />
-    <Project Path="Borealis/Borealis.csproj" />
-    <Project Path="Borealis.Backend/Borealis.Backend.csproj" />
-    <Project Path="Borealis.Vulkan/Borealis.Vulkan.csproj" />
-    <Project Path="Borealis.Sdl/Borealis.Sdl.csproj" />
-    <Project Path="Borealis.Source2/Borealis.Source2.csproj" />
-    <Project Path="Borealis.Slang/Borealis.Slang.csproj" />
-    <Project Path="Sandbox.Rendering/Sandbox.Rendering.csproj" />
-    <Project Path="Sandbox.Tools/Sandbox.Tools.csproj" />
+    <File Path="CodeGen.Targets" />
+    <File Path="CompiledUI.Targets" />
+    <File Path="Tools/Sandbox-Tools.slnx" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
-  </Folder>
-  <Folder Name="/Tests/">
-    <Project Path="Benchmark/Benchmark.csproj" />
-    <Project Path="Tests/Borealis.Vulkan.Test/Borealis.Vulkan.Test.csproj" />
-    <Project Path="Tests/Borealis.Test/Borealis.Test.csproj" />
-    <Project Path="Tests/Sandbox.Test.Engine/Sandbox.Test.Engine.csproj" />
-    <Project Path="Tests/Sandbox.Test.NetSim/Sandbox.Test.NetSim.csproj" />
-    <Project Path="Tests/Sandbox.Test.Integration/Sandbox.Test.Integration.csproj" />
-    <Project Path="Tests/Sandbox.Test.Navigation/Sandbox.Test.Navigation.csproj" />
-    <Project Path="Tests/Sandbox.Test.Text/Sandbox.Test.Text.csproj" />
-    <Project Path="Tests/Sandbox.Test.Unit/Sandbox.Test.Unit.csproj" />
-  </Folder>
-  <Folder Name="/Tests/Fixtures/">
-    <Project Path="Tests/Fixtures/Sandbox.Test.Generate/Sandbox.Test.Generate.csproj" />
   </Folder>
 </Solution>

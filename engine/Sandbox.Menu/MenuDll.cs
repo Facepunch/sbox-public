@@ -25,7 +25,6 @@ internal sealed partial class MenuDll : IMenuDll
 
 	private PackageLoader Loader { get; set; }
 	private PackageLoader.Enroller Enroller { get; set; }
-	private Task AccountUpdateTask { get; set; }
 
 	/// <summary>
 	/// Runs menu async tasks, so they execute in the same context as the menu.
@@ -126,6 +125,20 @@ internal sealed partial class MenuDll : IMenuDll
 		Json.Initialize();
 	}
 
+	// Steam and the Workshop can be used while the account service is unavailable.
+	static async Task ConnectAccountAsync()
+	{
+		try
+		{
+			await AccountInformation.Update();
+		}
+		catch ( Exception e )
+		{
+			Log.Error( e );
+			if ( string.IsNullOrEmpty( AccountInformation.Session ) ) Api.StartOffline();
+		}
+	}
+
 	public async Task Initialize()
 	{
 		using var scope = EnterScope();
@@ -143,7 +156,7 @@ internal sealed partial class MenuDll : IMenuDll
 
 		// start log in now we start firing Steam callbacks
 		if ( !Application.IsEditor )
-			AccountUpdateTask = AccountInformation.Update();
+			_ = ConnectAccountAsync();
 
 		// start listening to backend messages
 		Sandbox.Services.Messaging.OnMessage += OnMessageFromBackend;
@@ -166,16 +179,6 @@ internal sealed partial class MenuDll : IMenuDll
 			await LoadResourcesAsync();
 		}
 
-		// The account request has been in flight since the start of Initialize, so loading resources hides most of its latency.
-		if ( AccountUpdateTask is not null )
-		{
-			using var wait = new DisposeAction( Profiler.StartAnalyticWait( "await AccountUpdateTask" ) );
-			await AccountUpdateTask;
-		}
-
-		if ( !string.IsNullOrWhiteSpace( AccountInformation.AvatarJson ) )
-			Avatar.AvatarJson = AccountInformation.AvatarJson;
-
 		using ( ProfileScope.Open( "TypeLibrary.Create<IMenuSystem>" ) )
 		{
 			IMenuSystem.Current = GlobalContext.Menu.TypeLibrary.Create<IMenuSystem>( "MenuSystem", true );
@@ -197,10 +200,7 @@ internal sealed partial class MenuDll : IMenuDll
 
 	public void Exiting()
 	{
-		// Not with a rescan still walking the file system
-		try { resetScan?.Wait(); }
-		catch ( Exception ) { }
-		resetScan = null;
+		resetPending = false;
 		steamCallbacksReady = false;
 
 		using ( EnterScope() )
@@ -243,24 +243,17 @@ internal sealed partial class MenuDll : IMenuDll
 		}
 	}
 
-	// The resource database rescan a game's close started on a worker (Reset), until the menu's resources have loaded after it
-	Task resetScan;
+	// A game has closed (Reset) and the menu's resources haven't been loaded again yet
+	bool resetPending;
 
 	/// <summary>
-	/// The menu's resources again after a close's rescan (<see cref="Reset"/>), waiting for the scan if it's still running:
-	/// from the menu's tick once it's done, or before anything else is mounted or loaded (a game starting).
+	/// The menu's resources again after a game's close (<see cref="Reset"/>): from the menu's next tick, or before anything
+	/// else is mounted or loaded (a game starting).
 	/// </summary>
 	public void FinishReset()
 	{
-		if ( resetScan is not { } scan ) return;
-		resetScan = null;
-
-		try { scan.Wait(); }
-		catch ( Exception e )
-		{
-			Log.Warning( e, "Resource scan failed, scanning again" );
-			g_pResourceSystem.InvalidateDatabase();
-		}
+		if ( !resetPending ) return;
+		resetPending = false;
 
 		using var _ = EnterScope();
 		ResourceLoader.LoadAllGameResource( FileSystem.Mounted );
@@ -275,22 +268,11 @@ internal sealed partial class MenuDll : IMenuDll
 	{
 		using var timing = new DisposeAction( Profiler.StartAnalyticWait( "MenuDll.LoadResourcesAsync" ) );
 
-		// Listing the files doesn't depend on the resource database, so overlap it with the rescan.
 		var fileSystem = FileSystem.Mounted;
 		var files = Task.Run( () => ResourceLoader.ListFiles( fileSystem ) );
 
-		// The scan normally started when the native file system came up, so it is usually already finished.
-		var scan = Sandbox.Engine.Bootstrap.TakeResourceScan();
-		if ( scan is null ) g_pResourceSystem.InvalidateDatabase();
-		else
-		{
-			try { await scan; }
-			catch ( Exception e )
-			{
-				Log.Warning( e, "Resource scan failed, scanning again" );
-				g_pResourceSystem.InvalidateDatabase();
-			}
-		}
+		// Only the editor resolves references by GUID, so only it builds the resource database's GUID index
+		if ( Application.IsEditor ) g_pResourceSystem.InvalidateDatabase();
 
 		await ResourceLoader.LoadAllGameResourceAsync( fileSystem, new() { PreEnumeratedFiles = files, IncludeExtension = e => !IsDeferredResource( e ) } );
 
@@ -337,7 +319,7 @@ internal sealed partial class MenuDll : IMenuDll
 	{
 		using var _ = EnterScope();
 
-		if ( resetScan is { IsCompleted: true } ) FinishReset();
+		FinishReset();
 
 		if ( startDeferredResources is { } startDeferred && Application.FrameCount > 120 )
 		{
@@ -390,9 +372,9 @@ internal sealed partial class MenuDll : IMenuDll
 
 		FinishReset();
 
-		// Rescanning walks every mounted file, half a second after Construct: on a worker, as startup's scan is
-		// (Bootstrap.BeginResourceScan), so closing a game doesn't hold the menu's first frame for it
-		resetScan = Task.Run( () => g_pResourceSystem.InvalidateDatabase() );
+		// References resolve by path outside the editor, so there is no GUID index to rescan: the menu only loads its
+		// resources again, from its next tick
+		resetPending = true;
 	}
 
 

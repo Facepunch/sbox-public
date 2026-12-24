@@ -30,7 +30,9 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		menu.AddSeparator();
 
 		var ops = menu.AddMenu( "Edge Operations", "build" );
-		AddMenuOption( ops, "Merge Edges", "meshtools/edge_tool_button/merge_1.png", "mesh.merge", count > 1 );
+		AddMenuOption( ops, "Merge Edges", "meshtools/edge_tool_button/merge_1.png", "mesh.merge", CanMerge( edges ) );
+		AddMenuOption( ops, "Merge to Last Edge", "last_page", "mesh.merge-to-last", count == 2 && CanMerge( edges ) );
+		AddMenuOption( ops, "Snap Edge to Edge", "meshtools/edge_tool_button/snap_edge_to_edge.png", "mesh.snap-edge-to-edge", count == 2 );
 		AddMenuOption( ops, "Split Edges", "meshtools/edge_tool_button/split.png", "mesh.split", true );
 		AddMenuOption( ops, "Bridge Edges", "meshtools/edge_tool_button/bridge.png", "mesh.bridge-tool", count > 1 );
 		AddMenuOption( ops, "Fill Hole", "meshtools/edge_tool_button/fill_hole.png", "mesh.fill-hole", canFill );
@@ -54,12 +56,13 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 
 		using var scope = Gizmo.Scope( "EdgeTool" );
 
-		var closestEdge = MeshTrace.GetClosestEdge( 8 );
+		var canHover = Manager.IsCurrentViewFocused && Gizmo.HasMouseFocus && !Gizmo.IsRightMouseDown;
+		var closestEdge = canHover ? MeshTrace.GetClosestEdge( 8 ) : default;
 		if ( closestEdge.IsValid() )
 		{
 			Gizmo.Hitbox.TrySetHovered( closestEdge.Transform.PointToWorld( closestEdge.Line.Center ) );
 		}
-		else
+		else if ( canHover )
 		{
 			var result = MeshTrace.Run();
 			if ( result.Hit && result.Component is MeshComponent )
@@ -68,7 +71,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 			}
 		}
 
-		var canSelect = Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting;
+		var canSelect = canHover && Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting;
 		UpdateHoverHashMarks( canSelect ? closestEdge : default );
 		if ( canSelect )
 		{
@@ -81,8 +84,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 
 		DrawSelectedElements();
 
-		if ( ShowSelectionBounds )
-			DrawBounds();
+		DrawBounds();
 
 		if ( edges.Count == 2 )
 			AngleFromEdges( edges[0], edges[1] );
@@ -90,20 +92,12 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 
 	public override void OnDisabled()
 	{
+		EndSlide();
 		_hoverHashRenderable?.Dispose();
 		_hoverHashRenderable = null;
 		_hoverHashMarks = default;
 		_hoverHashWorld = null;
 		base.OnDisabled();
-	}
-
-	private void DrawBounds()
-	{
-		using ( Gizmo.Scope( "Edge Size" ) )
-		{
-			var box = CalculateSelectionBounds();
-			DimensionDisplay.DrawBounds( box );
-		}
 	}
 
 	protected override IEnumerable<MeshEdge> ConvertSelectionToCurrentType()
@@ -245,24 +239,9 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		if ( !targetEdge.IsValid() )
 			return false;
 
-		var modifiers = Gizmo.KeyboardModifiers;
-		var shift = modifiers.HasFlag( KeyboardModifiers.Shift );
-		var ctrl = modifiers.HasFlag( KeyboardModifiers.Ctrl );
-
-		if ( shift && !ctrl )
-		{
-			var start = Selection.OfType<MeshEdge>().LastOrDefault( edge =>
-				IsSelectableElement( edge ) && edge.Component == targetEdge.Component && !edge.Equals( targetEdge ) );
-			if ( start.IsValid() && FindShortestEdgePath( start, targetEdge ) is { Count: > 0 } path )
-			{
-				ApplyElementSelection( path.Cast<IMeshElement>(), modifiers, "Select Edge Path" );
-				return true;
-			}
-		}
-
 		targetEdge.Component.Mesh.FindEdgeLoopForEdges( [targetEdge.Handle], out var loopEdges );
 		ApplyElementSelection( loopEdges.Select( edge => (IMeshElement)new MeshEdge( targetEdge.Component, edge ) ),
-			modifiers, "Select Edge Loop" );
+			Gizmo.KeyboardModifiers, "Select Edge Loop" );
 		return true;
 	}
 
@@ -483,6 +462,8 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		}
 
 		CalculateSelectionVertices();
+		if ( delta != Vector3.Zero )
+			NudgeVertices( delta );
 
 		return connectingFaces;
 	}

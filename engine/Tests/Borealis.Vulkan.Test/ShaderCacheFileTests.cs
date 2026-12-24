@@ -13,6 +13,37 @@ namespace BorealisVulkanTests;
 public class ShaderCacheFileTests
 {
 	[TestMethod]
+	public void CoverageOnlyStandInDoesNotReplaceTheOriginalStageInTheCache()
+	{
+		var core = Borealis.Content.ContentFiles.FindGame().Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		if ( core is null ) Missing.Content( "No core shaders" );
+		var native = Borealis.Backend.EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-coverage-cache-{Guid.NewGuid():N}" );
+		Directory.CreateDirectory( folder );
+		try
+		{
+			const string text = "#include \"sbox/pass.slangh\"\n#if PROGRAM == VFX_PROGRAM_PS\n[shader( \"pixel\" )] float4 MainPs( float4 p : SV_Position ) : SV_Target0 { clip( p.x - 2 ); return 1; }\n#endif\n";
+			var path = Path.Combine( folder, "coverage.shader" );
+			File.WriteAllText( path, text );
+			var module = PassModule.Read( path, [Path.Combine( core, "shaders" )] );
+			var generic = module.Generic( StageKind.Pixel );
+			Assert.IsNotNull( generic );
+			Assert.AreEqual( 0, generic.Value.Runtime.Count, "the forms have the same stage and combo key" );
+			var compiled = 0;
+			SlangCompiler Compiler() => new( native, [Path.Combine( core, "shaders" )] ) { CacheFolder = folder, UseOffline = false, Compiled = _ => compiled++ };
+			var compiler = Compiler();
+			var original = compiler.CompilePass( module, StageKind.Pixel, new Dictionary<string, int>() );
+			var standIn = compiler.CompilePass( generic.Value.Module, StageKind.Pixel, new Dictionary<string, int>() );
+			Assert.AreEqual( 2, compiled );
+			compiler = Compiler();
+			CollectionAssert.AreEqual( original.Stage.Spirv, compiler.CompilePass( module, StageKind.Pixel, new Dictionary<string, int>() ).Stage.Spirv );
+			CollectionAssert.AreEqual( standIn.Stage.Spirv, compiler.CompilePass( generic.Value.Module, StageKind.Pixel, new Dictionary<string, int>() ).Stage.Spirv );
+			Assert.AreEqual( 2, compiled, "both forms survive restarting the compiler; neither compiles again" );
+		}
+		finally { Directory.Delete( folder, true ); }
+	}
+
+	[TestMethod]
 	public void OfflineEntriesKeepMissingDependenciesButNotChangedOnes()
 	{
 		var folder = Path.Combine( Path.GetTempPath(), "borealis-shadercachefile-test" );

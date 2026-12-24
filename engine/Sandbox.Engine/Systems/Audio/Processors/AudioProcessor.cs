@@ -60,16 +60,10 @@ public abstract partial class AudioProcessor
 	/// <summary>
 	/// Called internally to process each channel in a buffer
 	/// </summary>
-	private unsafe void ProcessEachChannel( MultiChannelBuffer buffer )
+	private void ProcessEachChannel( MultiChannelBuffer buffer )
 	{
 		for ( int i = 0; i < buffer.ChannelCount; i++ )
-		{
-			using ( buffer.Get( i ).DataPointer( out var ptr ) )
-			{
-				Span<float> memory = new Span<float>( (float*)ptr, AudioEngine.MixBufferSize );
-				ProcessSingleChannel( new AudioChannel( i ), memory );
-			}
-		}
+			ProcessSingleChannel( new AudioChannel( i ), buffer.Get( i ).Buffer );
 	}
 
 	/// <summary>

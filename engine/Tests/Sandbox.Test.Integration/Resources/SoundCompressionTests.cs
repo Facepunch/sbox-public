@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using Sandbox.Audio;
+using Sandbox.Tasks;
 using NativeEngine;
 
 namespace ResourceTests;
@@ -278,10 +279,7 @@ public class SoundCompressionTests
 		var compiled = ToneOgg();
 		var source = compiled.Payload;
 		source[0] = 0;
-		var native = VorbisSound( source, compiled.Rate, compiled.Channels, compiled.Frames );
-		// Wrap the in-memory sound without the public factory's headless-mode early return.
-		var sound = (SoundFile)Activator.CreateInstance( typeof( SoundFile ), BindingFlags.Instance | BindingFlags.NonPublic,
-			null, new object[] { native }, null );
+		var sound = VorbisSound( source, compiled.Rate, compiled.Channels, compiled.Frames );
 		var timer = Stopwatch.StartNew();
 		var samples = await (interleaved ? sound.GetSamplesInterleavedAsync() : sound.GetSamplesAsync());
 		Assert.IsNull( samples );
@@ -294,17 +292,7 @@ public class SoundCompressionTests
 		// Unsigned 8-bit stereo at 0.75 of full scale goes through the mixer downmix path
 		const int frames = 1024;
 		var source = Enumerable.Repeat( (byte)224, frames * 2 ).ToArray();
-		CSfxTable native;
-		unsafe
-		{
-			fixed ( byte* data = source )
-			{
-				native = g_pSoundSystem.CreateSound( $"pcm8_test_{Guid.NewGuid():N}.vsnd", 2, 44100,
-					(int)SoundFormat.PCM8, frames, frames / 44100.0f, -1, 0, (IntPtr)data, source.Length );
-			}
-		}
-		var sound = (SoundFile)Activator.CreateInstance( typeof( SoundFile ), BindingFlags.Instance | BindingFlags.NonPublic,
-			null, new object[] { native }, null );
+		var sound = SoundFile.FromData( source, 2, 44100, (int)SoundFormat.PCM8, frames, frames / 44100.0f, -1, 0 );
 
 		var samples = await sound.GetSamplesAsync();
 		Assert.AreEqual( frames, samples.Length );
@@ -313,17 +301,83 @@ public class SoundCompressionTests
 	}
 
 	static AudioSampler VorbisSampler( byte[] source, int rate, int channels, int frames )
-		=> new( VorbisSound( source, rate, channels, frames ).CreateMixer() );
-
-	static unsafe CSfxTable VorbisSound( byte[] source, int rate, int channels, int frames )
 	{
-		fixed ( byte* data = source )
+		var file = VorbisSound( source, rate, channels, frames );
+		file.Preload();
+		return new AudioSampler( file.CreateVoice() );
+	}
+
+	[TestMethod]
+	public void VirtualVorbisSeeksToTheAudibleFrame()
+	{
+		var tone = ToneOgg();
+		using var reference = VorbisSampler( tone.Payload, tone.Rate, tone.Channels, tone.Frames );
+		using var voice = VorbisSampler( tone.Payload, tone.Rate, tone.Channels, tone.Frames );
+		for ( int i = 0; i < 7; ++i )
+			Assert.AreEqual( reference.Sample( 1.25f ), voice.Sample( 1.25f, false ) );
+
+		Assert.AreEqual( reference.Sample( 1.25f ), voice.Sample( 1.25f ) );
+		for ( int c = 0; c < voice.ChannelCount; ++c )
 		{
-			// Use an in-memory native sound so decoder lifecycle tests need no device or async file load.
-			var sound = g_pSoundSystem.CreateSound( $"vorbis_test_{Guid.NewGuid():N}.vsnd", channels, rate,
-				(int)SoundFormat.Vorbis, frames, (float)frames / rate, -1, 0, (IntPtr)data, source.Length );
-			Assert.IsFalse( sound.IsNull );
-			return sound;
+			var expected = reference.GetLastReadSamples().Get( c ).Buffer;
+			var actual = voice.GetLastReadSamples().Get( c ).Buffer;
+			Assert.IsTrue( expected.SequenceEqual( actual ) );
+		}
+	}
+
+	static SoundFile VorbisSound( byte[] source, int rate, int channels, int frames )
+	{
+		return SoundFile.FromData( source, channels, (uint)rate, (int)SoundFormat.Vorbis, (uint)frames, (float)frames / rate, -1, 0 );
+	}
+
+	[TestMethod]
+	public void CompiledCodecsPlayAndSeek()
+	{
+		using var files = new Fixtures();
+		using var scope = SyncContext.Scope( SyncContext.MainThread );
+		var compiled = files.Compile( files.Copy( "tone.mp3" ), files.Write( "stereo.wav", Wave( 48123, 2 ) ) );
+		foreach ( var source in compiled )
+		{
+			var name = $"test_{Guid.NewGuid():N}.vsnd";
+			var path = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", name + "_c" );
+			File.WriteAllBytes( path, source.Bytes );
+			try
+			{
+				var sound = SoundFile.Load( name );
+				using var handle = new SoundHandle( sound, null, 0 );
+				handle.Time = 0.125f;
+				var load = sound.LoadAsync();
+				var timer = Stopwatch.StartNew();
+				while ( !load.IsCompleted )
+				{
+					Assert.IsTrue( timer.Elapsed.TotalSeconds < 10, name );
+					g_pResourceSystem.UpdateSimple();
+					SyncContext.MainThread.ProcessQueue();
+					System.Threading.Thread.Sleep( 1 );
+				}
+				Assert.IsTrue( load.GetAwaiter().GetResult(), name );
+				var state = handle.BuildSampleOnlyVoiceState();
+				Assert.IsNotNull( state.Sampler );
+				Assert.AreEqual( 0.125f, handle.Time, 1f / sound.Rate );
+				handle.Time = -1;
+				Assert.AreEqual( 0f, handle.Time );
+
+				using var voice = new AudioSampler( sound.CreateVoice() );
+				Assert.IsTrue( voice.IsReadyToMix, source.Format.ToString() );
+				for ( int i = 0; i < 10; ++i ) voice.Sample( 1, false );
+				Assert.IsTrue( voice.Sample( 1 ) > 0 );
+				Assert.IsTrue( voice.GetLastReadSamples().Get( 0 ).Buffer.ToArray().Any( x => x != 0 ) );
+				voice.SamplePosition = source.Frames - 100;
+				voice.Sample( 1 );
+				Assert.IsFalse( voice.ShouldContinueMixing );
+				Assert.IsTrue( voice.IsReadyToMix );
+				var samples = sound.GetSamplesInterleavedAsync().GetAwaiter().GetResult();
+				Assert.AreEqual( source.Frames * source.Channels, samples.Length );
+			}
+			finally
+			{
+				File.Delete( path );
+			}
 		}
 	}
 

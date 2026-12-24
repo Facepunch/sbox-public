@@ -107,6 +107,124 @@ public class ColliderShapeTest
 		Assert.AreEqual( 95f, TraceX( scene ).EndPosition.x, 0.5f );
 	}
 
+	[TestMethod]
+	public void ColliderKeepsFiniteMaterialAndVelocityBeforeAndAfterCreation()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		go.Enabled = false;
+		var box = go.Components.Create<BoxCollider>();
+		box.Friction = 0.5f;
+		box.SurfaceVelocity = Vector3.Right;
+		box.Friction = float.PositiveInfinity;
+		box.SurfaceVelocity = new Vector3( float.NaN );
+		go.Enabled = true;
+
+		var shape = box.Shapes[0];
+		Assert.AreEqual( 0.5f, shape.Friction );
+		Assert.AreEqual( Vector3.Right, shape.SurfaceVelocity );
+		shape.Friction = float.NaN;
+		shape.SurfaceVelocity = new Vector3( float.NegativeInfinity );
+		Assert.AreEqual( 0.5f, shape.Friction );
+		Assert.AreEqual( Vector3.Right, shape.SurfaceVelocity );
+		scene.Destroy();
+	}
+
+	[TestMethod]
+	public void EmptyHullGainsGeometryWithoutResettingBodyMotion()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		var hull = go.Components.Create<HullCollider>( false );
+		hull.Type = HullCollider.PrimitiveType.Points;
+		hull.Enabled = true;
+		hull.KeyBody.Velocity = Vector3.Up * 10;
+		hull.Center = Vector3.Right;
+		Assert.AreEqual( 0, hull.Shapes.Count );
+		Assert.AreEqual( Vector3.Up * 10, hull.KeyBody.Velocity );
+
+		hull.Points = CubeCorners( 10f );
+		Assert.AreEqual( 1, hull.Shapes.Count );
+		Assert.AreEqual( Vector3.Up * 10, hull.KeyBody.Velocity );
+		scene.Destroy();
+	}
+
+	[TestMethod]
+	public void ColliderRecoversWhenItsInitialGeometryIsInvalid()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		go.Enabled = false;
+		go.WorldPosition = new Vector3( 100, 0, 0 );
+		var box = go.Components.Create<BoxCollider>();
+		box.Scale = new Vector3( float.PositiveInfinity );
+		go.Enabled = true;
+		Assert.IsFalse( TraceX( scene ).Hit );
+
+		box.Scale = new Vector3( 50 );
+		Assert.AreEqual( 75f, TraceX( scene ).EndPosition.x, 0.5f );
+		scene.Destroy();
+	}
+
+	[TestMethod]
+	public void NonFiniteShapeInputsKeepExistingGeometry()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var body = new PhysicsBody( scene.PhysicsWorld );
+		var invalid = new Vector3( 0, float.PositiveInfinity, 0 );
+
+		Assert.IsNull( body.AddSphereShape( invalid, 10 ) );
+		Assert.IsNull( body.AddCapsuleShape( Vector3.Zero, Vector3.Up, float.NaN ) );
+		Assert.IsNull( body.AddBoxShape( Vector3.Zero, Rotation.Identity, invalid ) );
+		Assert.IsNull( body.AddHullShape( Vector3.Zero, Rotation.Identity, new[] { Vector3.Zero, Vector3.Up, Vector3.Right, invalid } ) );
+		Assert.AreEqual( 0, body.ShapeCount );
+
+		var sphere = body.AddSphereShape( Vector3.Zero, 10 );
+		var capsule = body.AddCapsuleShape( Vector3.Zero, Vector3.Up * 20, 5 );
+		sphere.UpdateSphereShape( Vector3.Zero, float.NegativeInfinity );
+		capsule.UpdateCapsuleShape( Vector3.Zero, invalid, 1 );
+		Assert.AreEqual( 10f, sphere.Sphere.Radius, 0.01f );
+		Assert.AreEqual( 5f, capsule.Capsule.Radius, 0.01f );
+
+		sphere.UpdateSphereShape( Vector3.Zero, 4 );
+		capsule.UpdateCapsuleShape( Vector3.Zero, Vector3.Up * 20, 3 );
+		Assert.AreEqual( 4f, sphere.Sphere.Radius, 0.01f );
+		Assert.AreEqual( 3f, capsule.Capsule.Radius, 0.01f );
+		scene.Destroy();
+	}
+
+	/// <summary>
+	/// An infinite size makes the live box's center and extents NaN, which can't give it valid
+	/// broadphase bounds, so the box keeps its last valid geometry, and later valid sizes still apply.
+	/// </summary>
+	[TestMethod]
+	public void BoxKeepsGeometryForNonFiniteSize()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		go.WorldPosition = new Vector3( 100, 0, 0 );
+		var box = go.Components.Create<BoxCollider>();
+		box.Scale = new Vector3( 50 );
+
+		box.Scale = new Vector3( float.PositiveInfinity );
+
+		Assert.IsTrue( box.LocalBounds.Mins.IsFinite && box.LocalBounds.Maxs.IsFinite, $"{box.LocalBounds}" );
+		Assert.IsTrue( box.LocalBounds.Mins.AlmostEqual( new Vector3( -25 ), 0.5f ), $"{box.LocalBounds}" );
+		Assert.IsTrue( box.LocalBounds.Maxs.AlmostEqual( new Vector3( 25 ), 0.5f ), $"{box.LocalBounds}" );
+		var hit = TraceX( scene );
+		Assert.IsTrue( hit.Hit );
+		Assert.AreEqual( 75f, hit.EndPosition.x, 0.5f );
+
+		box.Scale = new Vector3( 100 );
+		Assert.AreEqual( 50f, TraceX( scene ).EndPosition.x, 0.5f );
+	}
+
 	/// <summary>
 	/// The object's world scale applies to the collider geometry.
 	/// </summary>

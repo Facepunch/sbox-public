@@ -6,7 +6,8 @@ namespace Sandbox;
 /// <summary>
 /// Enables video playback and access to the video texture and audio.
 /// </summary>
-public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
+[Expose]
+public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, ITexturePresentation
 {
 	internal CVideoPlayer native;
 
@@ -37,6 +38,13 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public TextureChangedDelegate OnTextureData { get; set; }
 
+	// Play replaces the decoder state that Present and the decoder threads read
+	CVideoPlayer Owned( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		ThreadSafe.AssertIsMainThread( member );
+		return native;
+	}
+
 	/// <summary>
 	/// Sets whether the video should loop when it reaches the end.
 	/// </summary>
@@ -45,7 +53,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		get => native.IsValid && native.GetRepeat();
 		set
 		{
-			if ( native.IsValid ) native.SetRepeat( value );
+			if ( Owned().IsValid ) native.SetRepeat( value );
 		}
 	}
 
@@ -105,6 +113,8 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	bool _tracksPresentation;
 	internal int LastPresented => _tracksPresentation ? (int)Math.Min( Application.FrameCount - _lastPresentedFrame, 1000UL ) : Texture?.LastUsed ?? 0;
 
+	void ITexturePresentation.TrackPresentation( bool presented ) => TrackPresentation( presented );
+
 	internal void TrackPresentation( bool presented )
 	{
 		_tracksPresentation = true;
@@ -113,7 +123,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 	uint IWeakInteropHandle.InteropHandle { get; set; }
 
-	private SoundHandle Sound;
+	internal SoundHandle Sound { get; private set; }
 
 	/// <summary>
 	/// Access audio properties for this video playback.
@@ -253,7 +263,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 		internal ReadOnlySpan<float> GetSpectrum()
 		{
-			if ( !Player.native.IsValid )
+			if ( !Player.Owned().IsValid )
 				return ReadOnlySpan<float>.Empty;
 
 			CUtlVectorFloat spectrumVector = CUtlVectorFloat.Create( 0, 0 );
@@ -270,7 +280,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 		internal float GetAmplitude()
 		{
-			return Player.native.IsValid ? Player.native.GetAmplitude() : 0.0f;
+			return Player.Owned().IsValid ? Player.native.GetAmplitude() : 0.0f;
 		}
 	}
 
@@ -279,9 +289,10 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	internal string GetMeta( string key )
 	{
-		return native.IsValid ? native.GetMetadata( key ) : null;
+		return Owned().IsValid ? native.GetMetadata( key ) : null;
 	}
 
+	[ActionGraphInclude]
 	public VideoPlayer()
 	{
 		Audio = new AudioAccessor( this );
@@ -306,16 +317,28 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		MainThread.QueueDispose( this );
 	}
 
+	PcmStream audioStream;
+
 	internal void OnInitAudioInternal( int sampleRate, int channels )
 	{
-		SampleRate = sampleRate;
-		Channels = channels;
+		if ( channels is < 1 or > 8 || sampleRate <= 0 ) return;
 
-		MainThread.Queue( OnAudioReadyInternal );
+		var decoder = native;
+		var stream = new PcmStream( channels, sampleRate, Read );
+		System.Threading.Interlocked.Exchange( ref audioStream, stream )?.Close();
+		MainThread.Queue( () => OnAudioReadyInternal( stream ) );
+
+		unsafe bool Read( Span<short> destination )
+		{
+			fixed ( short* data = destination )
+				return decoder.ReadAudio( (IntPtr)data, destination.Length * sizeof( short ) );
+		}
 	}
 
 	internal void OnFreeAudioInternal()
 	{
+		// Native frees the decoder after this returns. Wait for any in-flight read here.
+		System.Threading.Interlocked.Exchange( ref audioStream, null )?.Close();
 		MainThread.Queue( FreeAudio );
 	}
 
@@ -325,24 +348,22 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		Sound = null;
 	}
 
-	internal void OnAudioReadyInternal()
+	void OnAudioReadyInternal( PcmStream stream )
 	{
+		if ( !native.IsValid || stream != audioStream ) return;
 		FreeAudio();
 
-		var stream = native.IsValid ? native.GetAudioStream() : null;
-		if ( stream is not null )
+		SampleRate = stream.Rate;
+		Channels = stream.Channels;
+		Sound = Sandbox.Sound.PlayFile( default, Audio.Volume, 1, 0, 0, "Video Stream", stream );
+		if ( Sound is not null )
 		{
-			Sound = stream.Play();
-			if ( Sound is not null )
-			{
-				Sound.Position = Audio.Position;
-				Sound.ListenLocal = Audio.ListenLocal;
-				Sound.TargetMixer = Audio.TargetMixer;
-				Sound.Volume = Audio.Volume;
-				Sound.Distance = Audio.Distance;
-				Sound.Falloff = Audio.Falloff;
-				Sound.LipSync.Enabled = Audio.LipSync;
-			}
+			Sound.Position = Audio.Position;
+			Sound.ListenLocal = Audio.ListenLocal;
+			Sound.TargetMixer = Audio.TargetMixer;
+			Sound.Distance = Audio.Distance;
+			Sound.Falloff = Audio.Falloff;
+			Sound.LipSync.Enabled = Audio.LipSync;
 		}
 
 		OnAudioReady?.Invoke();
@@ -371,7 +392,15 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		var size = new Vector2( width, height );
 		var dataSpan = new ReadOnlySpan<byte>( data.ToPointer(), width * height * 4 );
 
-		OnTextureData?.Invoke( dataSpan, size );
+		_inFrameCallback++;
+		try
+		{
+			OnTextureData?.Invoke( dataSpan, size );
+		}
+		finally
+		{
+			_inFrameCallback--;
+		}
 	}
 
 	internal void OnLoadedInternal()
@@ -382,8 +411,21 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		} );
 	}
 
+	// Frame callbacks run inside native.Update, which still uses the player after they return
+	int _inFrameCallback;
+	int _inPresent;
+	internal CVideoPlayer _destroyAfterPresent;
+
 	public void Dispose()
 	{
+		// The native player and the deferral state belong to the main thread
+		if ( !ThreadSafe.IsMainThread )
+		{
+			MainThread.QueueDispose( this );
+			return;
+		}
+
+		System.Threading.Interlocked.Exchange( ref audioStream, null )?.Close();
 		FreeAudio();
 
 		if ( Texture is not null )
@@ -391,7 +433,9 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 		if ( native.IsValid )
 		{
-			native.Destroy();
+			if ( _inFrameCallback > 0 || _inPresent > 0 ) _destroyAfterPresent = native;
+			else native.Destroy();
+
 			native = IntPtr.Zero;
 		}
 
@@ -406,7 +450,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Play( string url )
 	{
-		if ( !native.IsValid || string.IsNullOrWhiteSpace( url ) )
+		if ( !Owned().IsValid || string.IsNullOrWhiteSpace( url ) )
 			return;
 
 		url = url.Trim();
@@ -434,7 +478,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Play( BaseFileSystem filesystem, string path )
 	{
-		if ( !native.IsValid || string.IsNullOrWhiteSpace( path ) )
+		if ( !Owned().IsValid || string.IsNullOrWhiteSpace( path ) )
 			return;
 
 		// if it looks like a url, play it as a url
@@ -461,7 +505,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Resume()
 	{
-		if ( native.IsValid ) native.Resume();
+		if ( Owned().IsValid ) native.Resume();
 	}
 
 	/// <summary>
@@ -469,7 +513,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Stop()
 	{
-		if ( native.IsValid ) native.Stop();
+		if ( Owned().IsValid ) native.Stop();
 	}
 
 	/// <summary>
@@ -477,7 +521,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Pause()
 	{
-		if ( native.IsValid ) native.Pause();
+		if ( Owned().IsValid ) native.Pause();
 	}
 
 	/// <summary>
@@ -485,7 +529,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void TogglePause()
 	{
-		if ( !native.IsValid ) return;
+		if ( !Owned().IsValid ) return;
 
 		if ( IsPaused ) native.Resume();
 		else native.Pause();
@@ -496,7 +540,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Seek( float time )
 	{
-		if ( native.IsValid ) native.Seek( time );
+		if ( Owned().IsValid ) native.Seek( time );
 	}
 
 	/// <summary>
@@ -504,7 +548,22 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Present()
 	{
-		if ( native.IsValid ) native.Update();
+		ThreadSafe.AssertIsMainThread();
+		_inPresent++;
+		try
+		{
+			if ( native.IsValid ) native.Update();
+		}
+		finally
+		{
+			_inPresent--;
+		}
+
+		if ( _inPresent == 0 && _inFrameCallback == 0 && _destroyAfterPresent.IsValid )
+		{
+			_destroyAfterPresent.Destroy();
+			_destroyAfterPresent = default;
+		}
 	}
 
 	/// <summary>
@@ -515,12 +574,12 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		get => native.IsValid && native.IsMuted();
 		set
 		{
-			if ( native.IsValid ) native.SetMuted( value );
+			if ( Owned().IsValid ) native.SetMuted( value );
 		}
 	}
 
 	internal void SetVideoOnly()
 	{
-		if ( native.IsValid ) native.SetVideoOnly();
+		if ( Owned().IsValid ) native.SetVideoOnly();
 	}
 }

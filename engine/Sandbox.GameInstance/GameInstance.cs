@@ -194,6 +194,7 @@ internal class GameInstance : IGameInstance
 			}
 		}
 
+		var joining = flags.Contains( GameLoadingFlags.Remote );
 		Application.GameIdent = Package?.FullIdent ?? Ident;
 		Application.GamePackage = _package;
 		Application.ExceptionCount = default;
@@ -207,7 +208,7 @@ internal class GameInstance : IGameInstance
 		//
 		if ( Package is null && IsDeveloperHost )
 		{
-			LoadProjectSettings();
+			if ( !joining ) LoadProjectSettings();
 			SetupFileWatch();
 			return true;
 		}
@@ -248,6 +249,9 @@ internal class GameInstance : IGameInstance
 		{
 			PackageIdent = identWithVersion,
 			Package = _package,
+			SkipCode = joining,
+			RequiredWorkshopVersion = joining ? Networking.System?.WorkshopGameVersion ?? 0 : null,
+			ReloadResources = !joining,
 			ContextTag = "gamemenu",
 			CancellationToken = token,
 			Loading = loadingScreen
@@ -273,8 +277,8 @@ internal class GameInstance : IGameInstance
 
 		try
 		{
-			// Developer sessions enroll assemblies received from the host.
-			enroller.LoadPackage( Package.FullIdent, !IsDeveloperHost );
+			// Joining clients load the host's code in LoadNetworkTables.
+			if ( !joining ) enroller.LoadPackage( Package.FullIdent );
 		}
 		catch ( Exception e )
 		{
@@ -309,13 +313,16 @@ internal class GameInstance : IGameInstance
 
 		EngineFileSystem.ProjectSettings.Mount( activePackage.ProjectSettings );
 		Game.Language.FileSystem.Mount( activePackage.Localization );
-		Game.Language.Refresh();
-
-		LoadProjectSettings();
+		// A joining client waits for the session mounts and host settings.
+		if ( !joining )
+		{
+			Game.Language.Refresh();
+			LoadProjectSettings();
+		}
 
 		// Clients wait for the host's scripts before deserializing resources that may use their types.
 		// Developer sessions also receive their resources through the network tables.
-		if ( !IsDeveloperHost && !Networking.IsClient )
+		if ( !IsDeveloperHost && !joining )
 		{
 			Log.Trace( $"Loading GameResources" );
 
@@ -337,7 +344,7 @@ internal class GameInstance : IGameInstance
 				Log.Warning( e, $"Couldn't query Workshop addons: {e.Message}" );
 			}
 
-			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
+			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token, startup: true );
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait
@@ -348,26 +355,28 @@ internal class GameInstance : IGameInstance
 			await Game.Resources.WaitForReferencedPackagesAsync( token );
 		}
 
-		LoadingScreen.Title = $"Loading Fonts";
-		Api.Activity.LoadStage( "fonts" );
-		await Task.Yield(); // make frame
-		token.ThrowIfCancellationRequested();
+		if ( !joining )
+		{
+			LoadingScreen.Title = $"Loading Fonts";
+			Api.Activity.LoadStage( "fonts" );
+			await Task.Yield(); // make frame
+			token.ThrowIfCancellationRequested();
 
-		Log.Trace( $"Loading Fonts" );
-		FontManager.Instance.LoadAll( FileSystem.Mounted );
+			Log.Trace( $"Loading Fonts" );
+			FontManager.Instance.LoadAll( FileSystem.Mounted );
+
+			try
+			{
+				GameInstanceDll.Current.UpdateProjectConfig( Package );
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Exception when loading {Package.FullIdent}: {e.Message}" );
+				return false;
+			}
+		}
 
 		SetupFileWatch();
-
-		try
-		{
-			GameInstanceDll.Current.UpdateProjectConfig( Package );
-		}
-		catch ( Exception e )
-		{
-			Log.Warning( e, $"Exception when loading {Package.FullIdent}: {e.Message}" );
-			return false;
-		}
-
 		_packageAssembly = null;
 
 		if ( Package.TryParseIdentParts( Package.FullIdent, out var ident ) )
@@ -385,7 +394,7 @@ internal class GameInstance : IGameInstance
 		return true;
 	}
 
-	protected void LoadProjectSettings()
+	internal void LoadProjectSettings()
 	{
 		ProjectSettings.ClearCache();
 
@@ -424,8 +433,8 @@ internal class GameInstance : IGameInstance
 			}
 		};
 
-		// The editor's asset system compiles shaders
-		if ( !Application.IsEditor && !Application.IsHeadless )
+		// Only development clients hotload shader source. Retail clients consume cooked packages.
+		if ( !Application.IsRetail && !Application.IsEditor && !Application.IsHeadless )
 		{
 			Sandbox.Engine.Shaders.ShaderHotload.Watch( FileSystem.Mounted );
 		}
@@ -506,7 +515,24 @@ internal class GameInstance : IGameInstance
 	/// <summary>
 	/// The scene it's on is its menu scene. The game's own scene, whoever's asking - the s&amp;box menu has one of its own.
 	/// </summary>
-	public bool IsOnMenu => !Application.IsDedicatedServer && IsMenuScene( GlobalContext.Game.ActiveScene?.Source );
+	public bool IsOnMenu
+	{
+		get
+		{
+			if ( Application.IsDedicatedServer ) return false;
+
+			// The frame limiter asks every frame, so only resolve the menu scene again when the scene changes
+			var scene = GlobalContext.Game.ActiveScene?.Source;
+			var check = _menuCheck;
+			if ( check is null || !ReferenceEquals( check.Scene, scene ) )
+				_menuCheck = check = new MenuCheck( scene, IsMenuScene( scene ) );
+
+			return check.OnMenu;
+		}
+	}
+
+	sealed record MenuCheck( GameResource Scene, bool OnMenu );
+	MenuCheck _menuCheck;
 
 	public bool ReturnToMenu()
 	{

@@ -1,0 +1,198 @@
+@using Sandbox.UI
+@using static PhotoModeSystem
+@inherits PanelComponent
+@namespace Sandbox
+
+@if ( Mode is null ) return;
+
+<root>
+    @if ( Mode.Camera.Thirds )
+    {
+        <div class="guides">
+            <div class="vertical first"></div>
+            <div class="vertical second"></div>
+            <div class="horizontal first"></div>
+            <div class="horizontal second"></div>
+        </div>
+    }
+
+    @if ( ShowingFlightHint )
+    {
+        <div class="flight-hint">
+            <div class="shortcuts">
+                <div><InputHint Action="Score" /><label>#photomode.toggle_controls</label></div>
+                <div><InputHint Action="attack2" /><label>#photomode.zoom_roll</label></div>
+                <div><InputHint Action="attack1" /><label>#photomode.capture</label></div>
+            </div>
+        </div>
+    }
+
+    @if ( _target.HasValue )
+    {
+        <div class="picker" @onclick=@(() => _pickPixel = Mouse.Position)>
+            <div class="prompt">
+                <IconPanel Text="my_location" />
+                <label>@PickPrompt</label>
+            </div>
+        </div>
+    }
+    else if ( Editing )
+    {
+        <div class="window">
+            <div class="heading">
+                <IconPanel Text="photo_camera" />
+                <label>#photomode.title</label>
+                <UIButton Icon="restart_alt" Tooltip="#ui.common.reset" @onclick=@Mode.ResetSettings />
+                <UIButton class="capture" Icon="camera" Text="#photomode.capture" @onclick=@Game.TakeScreenshot />
+            </div>
+            <div class="tabs">
+                @foreach ( var tab in Tabs )
+                {
+                    <div class="tab @(tab.Id == _page ? "active" : "")" @onclick=@(() => _page = tab.Id)>
+                        <IconPanel Text=@tab.Icon />
+                        <label>@tab.Name</label>
+                    </div>
+                }
+            </div>
+            <UISettingsPane Revision=@SettingsHash>
+                <Body>
+                    @if ( _page == Page.Lighting )
+                    {
+                        <div class="rig">
+                            <SwitchControl Label="#photomode.rig" Value=@Mode.Lighting.Enabled OnValueChanged=@ToggleRig />
+                            @if ( Mode.Lighting.Enabled )
+                            {
+                                <UIButton Icon="open_with" Text="#photomode.reposition" @onclick=@(() => BeginPick( PickTarget.Rig )) />
+                            }
+                        </div>
+                        <label class="tip">#photomode.light_hint</label>
+                    }
+
+                    <UISheet @key=@Settings Target=@Settings PropertyFilter=@UISheet.PropertiesAndButtons />
+
+                    @if ( _page == Page.Camera )
+                    {
+                        @if ( !Mode.Camera.CanChangeTime )
+                        {
+                            <label class="tip">#photomode.solo</label>
+                        }
+                        <label class="tip">@ControlHint( "photomode.flight_hint" )</label>
+                    }
+                    else if ( _page == Page.Lens )
+                    {
+                        <div class="actions focus">
+                            <UIButton Icon="center_focus_strong" Text="#photomode.pick" @onclick=@(() => BeginPick( PickTarget.Focus )) />
+                        </div>
+                        <label class="tip">#photomode.lens_hint</label>
+                    }
+                </Body>
+            </UISettingsPane>
+        </div>
+    }
+</root>
+
+@code
+{
+    enum Page { Camera, Lens, Image, Lighting }
+
+    static readonly (Page Id, string Icon, string Name)[] Tabs =
+    [
+        (Page.Camera, "photo_camera", "#photomode.camera"),
+        (Page.Lens, "camera", "#photomode.lens"),
+        (Page.Image, "tune", "#photomode.image"),
+        (Page.Lighting, "lightbulb", "#photomode.lights")
+    ];
+
+    PhotoModeSystem Mode => field ??= Scene.Get<PhotoModeSystem>();
+
+    Page _page;
+    PickTarget? _target;
+    bool _missed;
+    Vector2? _pickPixel;
+    RealTimeUntil _hintUntil;
+
+    bool ShowingFlightHint => _hintUntil > 0 && Hints.ShowHints;
+
+    string PickPrompt => _missed ? ControlHint( "photomode.missed" ) : _target switch
+    {
+        PickTarget.Focus => "#photomode.focus_prompt",
+        _ => "#photomode.place_prompt"
+    };
+
+    object Settings => _page switch
+    {
+        Page.Camera => Mode.Camera,
+        Page.Lens => Mode.Lens,
+        Page.Image => Mode.Image,
+        Page.Lighting => Mode.Lighting,
+        _ => null
+    };
+
+    int SettingsHash => HashCode.Combine( Settings, Mode.Lighting.Enabled, Mode.Camera.CanChangeTime );
+
+    protected override void OnTreeFirstBuilt()
+    {
+        base.OnTreeFirstBuilt();
+        Panel.FindRootPanel()?.StyleSheet.Load( "/UI/Tooltip.scss" );
+    }
+
+    protected override void OnTreeBuilt()
+    {
+        base.OnTreeBuilt();
+        Panel.FindRootPanel()?.SetClass( "sandbox-light", GamePreferences.Theme == InterfaceTheme.Light );
+    }
+
+    internal void ShowFlightHint() => _hintUntil = 5;
+
+    internal bool Editing
+    {
+        get => field;
+        set
+        {
+            field = value;
+            SetClass( "editing", value );
+            _hintUntil = 0;
+            _target = null;
+            _pickPixel = null;
+            _missed = false;
+        }
+    }
+
+    static string ControlHint( string phrase )
+    {
+        return Game.Language.GetPhrase( phrase, new Dictionary<string, object> { ["key"] = Input.GetButtonOrigin( "Score" ) ?? "Score" } );
+    }
+
+    void ToggleRig( bool enabled )
+    {
+        if ( enabled && !Mode.Lighting.Placed )
+        {
+            BeginPick( PickTarget.Rig );
+            return;
+        }
+
+        Mode.Lighting.Enabled = enabled;
+    }
+
+    void BeginPick( PickTarget target )
+    {
+        _target = target;
+        _missed = false;
+    }
+
+    internal void ResolvePick()
+    {
+        if ( _pickPixel is not Vector2 pixel || _target is not PickTarget target ) return;
+
+        _pickPixel = null;
+        _missed = !Mode.Pick( target, pixel );
+        if ( !_missed ) _target = null;
+    }
+
+    protected override int BuildHash()
+    {
+        if ( Mode is null ) return 0;
+
+        return HashCode.Combine( Editing, Mode.Camera.Thirds, Editing ? SettingsHash : 0, _target, _missed, ShowingFlightHint, GamePreferences.Theme );
+    }
+}

@@ -58,6 +58,8 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 		get => native.GetPosition();
 		set
 		{
+			if ( !value.IsFinite ) return;
+
 			native.SetPosition( value );
 			Dirty();
 		}
@@ -71,6 +73,8 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 		get => native.GetOrientation();
 		set
 		{
+			if ( !value.IsFinite ) return;
+
 			native.SetOrientation( value );
 			Dirty();
 		}
@@ -232,7 +236,7 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 		set
 		{
 			var tx = value.WithScale( 1 );
-			if ( tx.AlmostEqual( Transform ) )
+			if ( !tx.IsValid || tx.AlmostEqual( Transform ) )
 				return;
 
 			native.SetTransform( tx.Position, tx.Rotation );
@@ -245,6 +249,8 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 	/// </summary>
 	public override void Move( Transform tx, float delta )
 	{
+		if ( !tx.IsValid || !float.IsFinite( delta ) ) return;
+
 		if ( UseController )
 		{
 			native.SetTargetTransform( tx.Position, tx.Rotation, delta );

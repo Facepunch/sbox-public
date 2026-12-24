@@ -1,7 +1,9 @@
 using Borealis.Source2.Models;
 using Borealis.Source2.Resources;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace Borealis.Source2.Materials;
 
@@ -60,11 +62,13 @@ public sealed class MaterialFile
 	public int ShaderVersion { get; init; }
 
 	/// <summary>Read a material from its <c>.vmat_c</c> bytes.</summary>
-	public static MaterialFile Read( byte[] data )
-	{
-		var resource = ResourceFile.Read( data );
-		if ( Kv3.Read( resource.Block( "DATA" ) ) is not Dictionary<string, object> root ) throw new InvalidDataException( "Material DATA isn't an object" );
+	public static MaterialFile Read( byte[] data ) => FromRoot( ResourceFile.Read( data ).ReadData() );
 
+	/// <summary>Read a material from its <c>DATA</c> block alone, as the material compiler writes it.</summary>
+	public static MaterialFile ReadData( ReadOnlySpan<byte> block ) => FromRoot( ResourceFile.ReadObject( block ) );
+
+	static MaterialFile FromRoot( Dictionary<string, object> root )
+	{
 		var material = new MaterialFile
 		{
 			Name = root.Get( "m_materialName" ) as string,
@@ -145,15 +149,30 @@ public sealed class MaterialFile
 	/// </summary>
 	public float[] Value( string name )
 	{
-		if ( scalars.TryGetValue( name, out var made ) ) return made;
-		if ( Ints.TryGetValue( name, out var i ) ) return scalars.GetOrAdd( name, [i] );
-		if ( Floats.TryGetValue( name, out var f ) ) return scalars.GetOrAdd( name, [f] );
+		if ( scalars is { } cached && cached.TryGetValue( name, out var made ) ) return made;
+		if ( Ints.TryGetValue( name, out var i ) ) return Scalars.GetOrAdd( name, [i] );
+		if ( Floats.TryGetValue( name, out var f ) ) return Scalars.GetOrAdd( name, [f] );
 		if ( Vectors.TryGetValue( name, out var v ) ) return v;
 		return null;
 	}
 
-	// Cache scalar arrays for repeated constant writes. Callers share them like vector arrays.
-	readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> scalars = new( StringComparer.OrdinalIgnoreCase );
+	// Cache scalar arrays for repeated constant writes. Callers share them like vector arrays. Made on first use: a
+	// concurrent dictionary is a few hundred bytes to kilobytes, and most loaded materials never read a scalar this way.
+	ConcurrentDictionary<string, float[]> scalars;
+	ConcurrentDictionary<string, float[]> Scalars
+		=> LazyInitializer.EnsureInitialized( ref scalars, static () => new ConcurrentDictionary<string, float[]>( 1, 4, StringComparer.OrdinalIgnoreCase ) );
+
+	// Parameter and attribute names repeat across every material of a shader; each loaded material keeps its own copy
+	// of them otherwise. Bounded, in case content makes up names without end.
+	static readonly ConcurrentDictionary<string, string> names = new( StringComparer.Ordinal );
+	const int MaxNames = 16384;
+
+	static string Shared( string name )
+	{
+		if ( name.Length > 128 ) return name;
+		if ( names.TryGetValue( name, out var shared ) ) return shared;
+		return names.Count < MaxNames ? names.GetOrAdd( name, name ) : name;
+	}
 
 	/// <summary>The old grime shaders' texture parameters, under the names native loads them with.</summary>
 	static string TextureRename( string name ) => name.ToLowerInvariant() switch
@@ -167,12 +186,12 @@ public sealed class MaterialFile
 	/// <summary>A list of name and value pairs by name: the first of a name (<paramref name="first"/>) or the last.</summary>
 	static Dictionary<string, T> Pairs<T>( Dictionary<string, object> root, string list, string valueKey, Func<object, T> convert, bool first, Func<string, string> rename = null )
 	{
-		var result = new Dictionary<string, T>( StringComparer.OrdinalIgnoreCase );
-		if ( root.Get( list ) is not object[] entries ) return result;
+		if ( root.Get( list ) is not object[] entries ) return new Dictionary<string, T>( StringComparer.OrdinalIgnoreCase );
+		var result = new Dictionary<string, T>( entries.Length, StringComparer.OrdinalIgnoreCase );
 		foreach ( var entry in entries )
 		{
 			if ( entry is not Dictionary<string, object> pair || pair.Get( "m_name" ) is not string name ) continue;
-			if ( rename is not null ) name = rename( name );
+			name = Shared( rename is null ? name : rename( name ) );
 			if ( first ) result.TryAdd( name, convert( pair.Get( valueKey ) ) );
 			else result[name] = convert( pair.Get( valueKey ) );
 		}

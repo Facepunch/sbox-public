@@ -1,5 +1,8 @@
+using Borealis.Backend;
+using Borealis.Content;
 using Borealis.Slang;
 using System.IO;
+using System.Threading.Tasks;
 
 namespace BorealisVulkanTests;
 
@@ -37,6 +40,28 @@ public class OnDiskCasingTests
 		SlangCompiler.CaseInsensitiveFiles = insensitive;
 		SlangCompiler.FolderIgnoresCase = ignoresCase;
 		Directory.Delete( folder, true );
+	}
+
+	[TestMethod]
+	public async Task AssetAndProjectScansReuseTheSameArchive()
+	{
+		var core = ContentFiles.FindGame().Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		var library = Path.Combine( core, "shaders" );
+		var compiler = new SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [library] ) { CacheFolder = Path.Combine( folder, "build" ), UseOffline = false };
+		var source = Path.Combine( shaders, "Sky.shader" );
+		var asset = Path.Combine( lower, "sky.shader" );
+		File.WriteAllText( source, """
+			#include "sbox/pass.slangh"
+			Mode( Default );
+			[shader("pixel")]
+			float4 MainPs() : SV_Target0 { return 1; }
+			""" );
+
+		var log = new List<string>();
+		Task<OfflineResult> Cook( string path ) => OfflineShaders.CompileArchive( compiler, path, null, library, log.Add );
+		Assert.AreEqual( OfflineResult.Compiled, await Cook( source ), string.Join( "\n", log ) );
+		Assert.AreEqual( OfflineResult.UpToDate, await Cook( asset ), "Asset lookup" );
+		Assert.AreEqual( OfflineResult.UpToDate, await Cook( source ), "Project scan" );
 	}
 
 	[TestMethod]

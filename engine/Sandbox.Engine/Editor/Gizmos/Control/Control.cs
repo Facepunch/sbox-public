@@ -11,6 +11,13 @@ public static partial class Gizmo
 
 		public bool UpdatePosition( string name, Vector3 position, out Vector3 newPos, Rotation? axisRotation = null, float squareSize = 3.0f, Func<Vector3?> centerRaycast = null )
 		{
+			return UpdatePosition( name, position, out newPos, out _, axisRotation, squareSize, centerRaycast );
+		}
+
+		/// <summary>Also returns the active handle's local axis mask for constrained snapping.</summary>
+		public bool UpdatePosition( string name, Vector3 position, out Vector3 newPos, out Vector3 axes, Rotation? axisRotation = null, float squareSize = 3.0f, Func<Vector3?> centerRaycast = null )
+		{
+			axes = Vector3.One;
 			newPos = position;
 			if ( position.IsNaN )
 			{
@@ -26,9 +33,21 @@ public static partial class Gizmo
 				Transform = Transform.WithRotation( Rotation.Identity );
 
 			Vector3 movement = Vector3.Zero;
-			if ( UpdateArrow( "up", Vector3.Up, out var up ) ) movement += Vector3.Up * up;
-			if ( UpdateArrow( "left", Vector3.Left, out var left ) ) movement += Vector3.Left * left;
-			if ( UpdateArrow( "forward", Vector3.Forward, out var forward ) ) movement += Vector3.Forward * forward;
+			if ( UpdateArrow( "up", Vector3.Up, out var up ) )
+			{
+				axes = Vector3.Up;
+				movement += Vector3.Up * up;
+			}
+			if ( UpdateArrow( "left", Vector3.Left, out var left ) )
+			{
+				axes = Vector3.Left;
+				movement += Vector3.Left * left;
+			}
+			if ( UpdateArrow( "forward", Vector3.Forward, out var forward ) )
+			{
+				axes = Vector3.Forward;
+				movement += Vector3.Forward * forward;
+			}
 
 			if ( squareSize > 0 )
 			{
@@ -46,17 +65,29 @@ public static partial class Gizmo
 				using ( PushScope() )
 				{
 					Transform = Transform.ToWorld( new Transform( (Vector3.Up + Vector3.Left) * offset ) );
-					if ( UpdateDragSquare( "left-up", Rotation.LookAt( Vector3.Backward, Vector3.Up ), out var delta ) ) movement += delta;
+					if ( UpdateDragSquare( "left-up", Rotation.LookAt( Vector3.Backward, Vector3.Up ), out var delta ) )
+					{
+						axes = Vector3.Left + Vector3.Up;
+						movement += delta;
+					}
 				}
 				using ( PushScope() )
 				{
 					Transform = Transform.ToWorld( new Transform( (Vector3.Forward + Vector3.Left) * offset ) );
-					if ( UpdateDragSquare( "forward-left", Rotation.LookAt( Vector3.Up, Vector3.Forward ), out var delta ) ) movement += delta;
+					if ( UpdateDragSquare( "forward-left", Rotation.LookAt( Vector3.Up, Vector3.Forward ), out var delta ) )
+					{
+						axes = Vector3.Forward + Vector3.Left;
+						movement += delta;
+					}
 				}
 				using ( PushScope() )
 				{
 					Transform = Transform.ToWorld( new Transform( (Vector3.Forward + Vector3.Up) * offset ) );
-					if ( UpdateDragSquare( "forward-up", Rotation.LookAt( Vector3.Left, Vector3.Down ), out var delta ) ) movement += delta;
+					if ( UpdateDragSquare( "forward-up", Rotation.LookAt( Vector3.Left, Vector3.Down ), out var delta ) )
+					{
+						axes = Vector3.Forward + Vector3.Up;
+						movement += delta;
+					}
 				}
 			}
 

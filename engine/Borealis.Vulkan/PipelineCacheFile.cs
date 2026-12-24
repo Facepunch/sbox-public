@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 
 namespace Borealis.Vulkan;
 
@@ -10,8 +11,8 @@ namespace Borealis.Vulkan;
 internal static class PipelineCacheFile
 {
 	const uint Magic = 0x43505242; // "BRPC"
-	const uint Version = 1;
-	const int HeaderSize = 20;
+	const uint Version = 2;
+	const int HeaderSize = 24;
 
 	/// <summary>Maximum cache payload size in bytes.</summary>
 	public const int MaxBytes = 1 << 30;
@@ -20,47 +21,68 @@ internal static class PipelineCacheFile
 	public static string PathFor( string folder, uint vendor, uint device, uint driver, ReadOnlySpan<byte> uuid ) => Path.Combine( folder, $"{vendor:x4}-{device:x4}-{driver:x8}-{Convert.ToHexStringLower( uuid )}.bin" );
 
 	/// <summary>The cache data saved at <paramref name="path"/>, or null when there's none or it's damaged.</summary>
-	public static byte[] Load( string path ) => Load( path, out _ );
+	public static byte[] Load( string path )
+	{
+		byte[] data = null;
+		Load( path, payload => data = payload.ToArray(), out _ );
+		return data;
+	}
 
 	/// <summary>
-	/// The cache data saved at <paramref name="path"/>, or null when there's none or it's damaged; for a damaged or unreadable
+	/// Pass the validated file contents directly to the driver while mapped. For a damaged or unreadable
 	/// one, <paramref name="problem"/> says how (<c>checksum mismatch</c>). A missing file, or one an older version wrote,
 	/// isn't a problem: the cache is made anew.
 	/// </summary>
-	public static byte[] Load( string path, out string problem )
+	public static unsafe bool Load( string path, Action<ReadOnlySpan<byte>> use, out string problem, int generation = 0 )
 	{
 		problem = null;
+		bool invoking = false;
 		try
 		{
-			if ( !File.Exists( path ) ) return null;
+			if ( !File.Exists( path ) ) return false;
 
 			using var stream = File.OpenRead( path );
 			Span<byte> header = stackalloc byte[HeaderSize];
 			if ( stream.ReadAtLeast( header, HeaderSize, throwOnEndOfStream: false ) != HeaderSize ) return Damaged( "truncated header", out problem );
 			if ( BinaryPrimitives.ReadUInt32LittleEndian( header ) != Magic ) return Damaged( "not a pipeline cache file", out problem );
-			if ( BinaryPrimitives.ReadUInt32LittleEndian( header[4..] ) != Version ) return null;
+			if ( BinaryPrimitives.ReadUInt32LittleEndian( header[4..] ) != Version ) return false;
+			if ( BinaryPrimitives.ReadInt32LittleEndian( header[20..] ) != generation ) return false;
 
 			var length = BinaryPrimitives.ReadUInt32LittleEndian( header[8..] );
 			if ( length > MaxBytes || length != stream.Length - HeaderSize ) return Damaged( "size mismatch", out problem );
 
-			var payload = new byte[length];
-			if ( stream.ReadAtLeast( payload, payload.Length, throwOnEndOfStream: false ) != payload.Length ) return Damaged( "short read", out problem );
-			return Checksum( payload ) == BinaryPrimitives.ReadUInt64LittleEndian( header[12..] ) ? payload : Damaged( "checksum mismatch", out problem );
+			using var map = MemoryMappedFile.CreateFromFile( stream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true );
+			using var view = map.CreateViewAccessor( 0, stream.Length, MemoryMappedFileAccess.Read );
+			byte* start = null;
+			view.SafeMemoryMappedViewHandle.AcquirePointer( ref start );
+			try
+			{
+				var payload = new ReadOnlySpan<byte>( start + HeaderSize, (int)length );
+				if ( Checksum( payload ) != BinaryPrimitives.ReadUInt64LittleEndian( header[12..] ) ) return Damaged( "checksum mismatch", out problem );
+
+				invoking = true;
+				use( payload );
+				return true;
+			}
+			finally
+			{
+				view.SafeMemoryMappedViewHandle.ReleasePointer();
+			}
 		}
-		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		catch ( Exception e ) when ( !invoking && e is IOException or UnauthorizedAccessException )
 		{
 			return Damaged( $"unreadable ({e.GetType().Name})", out problem );
 		}
 	}
 
-	static byte[] Damaged( string how, out string problem )
+	static bool Damaged( string how, out string problem )
 	{
 		problem = how;
-		return null;
+		return false;
 	}
 
 	/// <summary>Write <paramref name="data"/> to <paramref name="path"/> through a temporary file; false if it couldn't.</summary>
-	public static bool Save( string path, ReadOnlySpan<byte> data )
+	public static bool Save( string path, ReadOnlySpan<byte> data, int generation = 0 )
 	{
 		if ( data.IsEmpty || data.Length > MaxBytes ) return false;
 
@@ -73,6 +95,7 @@ internal static class PipelineCacheFile
 			BinaryPrimitives.WriteUInt32LittleEndian( header[4..], Version );
 			BinaryPrimitives.WriteUInt32LittleEndian( header[8..], (uint)data.Length );
 			BinaryPrimitives.WriteUInt64LittleEndian( header[12..], Checksum( data ) );
+			BinaryPrimitives.WriteInt32LittleEndian( header[20..], generation );
 
 			// Through the handle, not a stream: a stream's buffer would be a managed allocation on every save
 			using ( var file = File.OpenHandle( temporary, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.None, HeaderSize + (long)data.Length ) )

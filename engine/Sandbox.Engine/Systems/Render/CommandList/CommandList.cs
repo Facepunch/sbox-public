@@ -9,7 +9,7 @@ namespace Sandbox.Rendering;
 /// Records rendering commands for deferred playback on the render thread.
 /// </summary>
 [Expose]
-public sealed unsafe partial class CommandList
+public sealed unsafe partial class CommandList : PaintCommandList
 {
 	readonly Lock _lock = new Lock();
 
@@ -36,7 +36,7 @@ public sealed unsafe partial class CommandList
 	/// Whether the list runs. Kept with what it records: a frame handed to the render thread runs it as it was enabled when
 	/// handed over, whatever the next update sets.
 	/// </summary>
-	public bool Enabled
+	public override bool Enabled
 	{
 		get => Volatile.Read( ref _recorded ).Enabled;
 		set
@@ -56,7 +56,7 @@ public sealed unsafe partial class CommandList
 	{
 		Enabled = true;
 
-		Attributes = new AttributeAccess( this, GetLocalAttributes );
+		_attributeAccess = new AttributeAccess( this, GetLocalAttributes );
 	}
 
 	public CommandList( string debugName ) : this()
@@ -271,6 +271,8 @@ public sealed unsafe partial class CommandList
 		if ( !RenderSync.OnRenderThread ) return recorded;
 		return Volatile.Read( ref _splitEpochPublished ) == RenderSync.Epoch ? Volatile.Read( ref _held ) : recorded;
 	}
+
+	internal bool HasCommands => Playback().Entries.Count != 0;
 
 	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining )]
 	void AddEntry( delegate*< ref Entry, CommandList, void > execute, Entry data, StageInputs reads = StageInputs.Unknown )
@@ -489,7 +491,7 @@ public sealed unsafe partial class CommandList
 
 	State state;
 
-	public void Reset()
+	public override void Reset()
 	{
 		// Serialize against execution: clearing the entry list or the render-target cache while
 		// another thread is mid-execute would corrupt them. The lock makes that safe.
@@ -525,7 +527,7 @@ public sealed unsafe partial class CommandList
 		AddMaterialEntry( &Execute, new Entry { Object1 = material, Object2 = attributes }, material );
 	}
 
-	public void DrawQuad( Rect rect, Material material, Color color )
+	public override void DrawQuad( Rect rect, Material material, Color color )
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -690,7 +692,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// Run this command list
 	/// </summary>
-	internal void ExecuteOnRenderThread()
+	internal override void ExecuteOnRenderThread()
 	{
 		// Enabled as the frame replaying it was handed over
 		if ( !Playback().Enabled )
@@ -1105,7 +1107,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// As above, from the engine's own pool. The UI painter's layers hold menu pixels.
 	/// </summary>
-	internal RenderTargetHandle GetRenderTarget( string name, int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, MultisampleAmount msaa, int numMips, bool engineOwned )
+	internal override RenderTargetHandle GetRenderTarget( string name, int width, int height, ImageFormat colorFormat, ImageFormat depthFormat, MultisampleAmount msaa, int numMips, bool engineOwned )
 		=> RecordTemporaryTarget( name, new TemporaryTarget( width, height, null, colorFormat, depthFormat, msaa, numMips, name, engineOwned ) );
 
 	readonly record struct TemporaryTarget( int Width, int Height, int? SizeFactor, ImageFormat Color, ImageFormat Depth,
@@ -1158,7 +1160,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// We're no longer using this RT, return it to the pool
 	/// </summary>
-	public void ReleaseRenderTarget( RenderTargetHandle handle )
+	public override void ReleaseRenderTarget( RenderTargetHandle handle )
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1174,7 +1176,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// Set the current render target. Setting this will bind the render target and change the viewport to match it.
 	/// </summary>
-	public void SetRenderTarget( RenderTargetHandle handle )
+	public override void SetRenderTarget( RenderTargetHandle handle )
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1206,7 +1208,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// Save the render target and viewport active when this command executes.
 	/// </summary>
-	internal void PushRenderTarget()
+	internal override void PushRenderTarget()
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1219,7 +1221,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// Restore the most recently saved render target and viewport.
 	/// </summary>
-	internal void PopRenderTarget()
+	internal override void PopRenderTarget()
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1391,7 +1393,7 @@ public sealed unsafe partial class CommandList
 	/// <param name="clearColor">Whether to clear the color buffer at all.</param>
 	/// <param name="clearDepth">Whether to clear the depth buffer.</param>
 	/// <param name="clearStencil">Whether to clear the stencil buffer.</param>
-	public void Clear( Color color, bool clearColor = true, bool clearDepth = true, bool clearStencil = true )
+	public override void Clear( Color color, bool clearColor = true, bool clearDepth = true, bool clearStencil = true )
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1707,7 +1709,7 @@ public sealed unsafe partial class CommandList
 	/// <summary>
 	/// Records an action to execute on the render thread. Cache the delegate to avoid allocations when recording.
 	/// </summary>
-	internal void AddAction( Action a )
+	internal override void AddAction( Action a )
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1715,6 +1717,17 @@ public sealed unsafe partial class CommandList
 		}
 
 		AddEntry( &Execute, new Entry { Object1 = a } );
+	}
+
+	/// <summary>Capture the value at recording time without allocating a closure per command.</summary>
+	internal void AddAction( Action<int> action, int value )
+	{
+		static void Execute( ref Entry entry, CommandList commandList )
+		{
+			((Action<int>)entry.Object1)( entry.Count );
+		}
+
+		AddEntry( &Execute, new Entry { Object1 = action, Count = value } );
 	}
 
 	/// <summary>
@@ -1790,7 +1803,7 @@ public sealed unsafe partial class CommandList
 	}
 
 	/// <summary>Draws an already resolved text block, for callers that measured it first.</summary>
-	internal void DrawText( TextRendering.TextBlock block, Rect rect, TextFlag flags, float angleDegrees = 0f )
+	internal override void DrawText( TextRendering.TextBlock block, Rect rect, TextFlag flags, float angleDegrees = 0f )
 	{
 		static void Execute( ref Entry entry, CommandList commandList )
 		{
@@ -1806,4 +1819,13 @@ public sealed unsafe partial class CommandList
 			Data2 = new Vector4( angleDegrees, 0, 0, 0 )
 		} );
 	}
+	public override void InsertList( PaintCommandList list )
+	{
+		if ( list is not CommandList commands ) throw new ArgumentException( "Command lists must use the same renderer.", nameof( list ) );
+		InsertList( commands );
+	}
+
+	internal override void GenerateMipMaps( RenderTargetHandle target, PaintMipmapFilter filter )
+		=> GenerateMipMaps( target, (Graphics.DownsampleMethod)filter );
+
 }

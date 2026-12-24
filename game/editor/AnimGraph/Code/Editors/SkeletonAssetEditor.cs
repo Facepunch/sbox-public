@@ -1,30 +1,31 @@
-using Editor.Assets;
+using Sandbox.UI;
 
 namespace Editor.AnimGraph;
 
-[EditorForAssetType( "skel" )]
 public sealed class SkeletonAssetEditor : AssetDocumentEditor
 {
 	private SkeletonAssetPreview _skeletonPreview;
-	private PreviewSkeleton _skeletonSource;
 	private SkeletonEditor _skeletonSettings;
 	private SkeletonDocument.BoneMask _mask;
 	private SkeletonDocument Document => Session.Document as SkeletonDocument;
-	protected override string EditorName => "Skeleton";
-	protected override string LayoutCookie => "AnimationSkeletonEditor.v2";
+
+	private SkeletonAssetEditor() : base( "Skeleton", "accessibility_new" ) { }
+
+	[EditorForAssetType( "skel" )]
+	public static void OpenAsset( Asset asset ) => new SkeletonAssetEditor().AssetOpen( asset );
+
 	private protected override IAnimationDocument LoadDocument( string path ) => SkeletonDocument.Load( path );
 
-	protected override void CreateEditor( Widget center, ScrollArea settings )
+	protected override void CreateEditor( Panel center, Panel settings )
 	{
-		_skeletonSource = new PreviewSkeleton( Asset );
-		_skeletonPreview = center.Layout.Add( new SkeletonAssetPreview( center, _skeletonSource, OnPreviewModelChanged ), 1 );
-		_skeletonSettings = new SkeletonEditor( settings )
+		_skeletonPreview = center.AddChild( new SkeletonAssetPreview( OnPreviewModelChanged ) );
+		_skeletonSettings = new SkeletonEditor
 		{
 			ReadOnly = Session.ReadOnly,
 			Committed = Commit,
 			MaskPreviewed = OnMaskPreviewed
 		};
-		settings.Canvas = _skeletonSettings;
+		settings.AddChild( _skeletonSettings );
 	}
 
 	private void OnMaskPreviewed( SkeletonDocument.BoneMask mask )
@@ -42,15 +43,14 @@ public sealed class SkeletonAssetEditor : AssetDocumentEditor
 
 	protected override void UpdatePreview()
 	{
-		_skeletonPreview.SetDocument( Document, Session.ReadOnly );
-		var bones = BoneMaskWeights.GetBones( Document?.SourceSkeleton );
-		_skeletonPreview.SetBoneWeights( BoneMaskWeights.Build( bones, _mask ), _mask is not null, Document?.RootBone );
+		_skeletonPreview.SetDocument( Document, Session.ReadOnly, Document is null ? Skeleton.Load( Asset.Path ) : Document.SourceSkeleton );
+		_skeletonPreview.Weights = _mask is null ? null : _skeletonSettings.Weights?.Values;
 	}
 
 	protected override void RefreshCompiledAsset()
 	{
 		FinishEditing();
-		OnDocumentChanged( null );
+		OnDocumentChanged();
 	}
 
 	protected override bool ValidateDocument()
@@ -63,6 +63,4 @@ public sealed class SkeletonAssetEditor : AssetDocumentEditor
 
 		return true;
 	}
-
-	protected override void OnDocumentClosing() => _skeletonSource?.Dispose();
 }

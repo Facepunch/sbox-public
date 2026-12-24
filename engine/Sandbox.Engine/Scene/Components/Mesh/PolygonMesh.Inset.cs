@@ -4,6 +4,8 @@ namespace Sandbox;
 
 public partial class PolygonMesh
 {
+	const float MinInsetEdgeLength = 0.001f;
+
 	public struct InsetResult
 	{
 		public List<FaceHandle> InsetFaces;
@@ -29,41 +31,23 @@ public partial class PolygonMesh
 		if ( ctx.BoundaryEdges.Count == 0 ) return false;
 
 		amount = ClampInsetAmount( ctx, amount );
+		if ( MathF.Abs( amount ) <= MinInsetEdgeLength ) return false;
 
 		var faceInfos = GatherInsetFaceInfos( faces, ctx.FaceVerticesMap );
-		var orphanedPositions = FindInsetOrphanedPositions( ctx );
 
-		RemoveFaces( faces );
+		// Reuse the original boundary and interior vertices. Freeing them here can
+		// recycle the outer ring's handles when insetting a standalone face.
+		foreach ( var face in faces )
+			Topology.RemoveFace( face, bRemoveFreeVerts: false );
 
-		var vertexReplacement = RecreateInsetOrphanedVertices( orphanedPositions );
 		var rings = CreateInsetVertexRings( ctx, amount, steps );
 
 		CreateInsetConnectingQuads( ctx, rings, result.ConnectingFaces );
-		RecreateInsetCenterFaces( faceInfos, rings[^1], vertexReplacement, result.InsetFaces );
-
-		var allNewVertices = CollectInsetVertices( rings, vertexReplacement );
-		if ( allNewVertices.Count > 1 )
-		{
-			MergeVerticesWithinDistance( allNewVertices, 0.001f, bPreConnect: true, bAveragePositions: false, out _ );
-		}
+		RecreateInsetCenterFaces( faceInfos, rings[^1], result.InsetFaces );
 
 		ComputeFaceTextureCoordinatesFromParameters( [.. result.InsetFaces, .. result.ConnectingFaces] );
 
 		return true;
-	}
-
-	List<VertexHandle> CollectInsetVertices( Dictionary<VertexHandle, VertexHandle>[] rings, Dictionary<VertexHandle, VertexHandle> vertexReplacement )
-	{
-		var vertices = new HashSet<VertexHandle>();
-
-		foreach ( var ring in rings )
-			foreach ( var v in ring.Values )
-				vertices.Add( v );
-
-		foreach ( var v in vertexReplacement.Values )
-			vertices.Add( v );
-
-		return vertices.ToList();
 	}
 
 	InsetBoundaryContext BuildInsetBoundary( FaceHandle[] faces )
@@ -146,6 +130,10 @@ public partial class PolygonMesh
 		return new InsetBoundaryContext( faceVerticesMap, boundaryEdges, boundaryVertices, miterDir, miterScale );
 	}
 
+	// Stop just before two neighboring corners coincide and reverse their edge.
+	static float MaxInsetBeforeCollapse( float length, float shrinkRate )
+		=> MathF.Max( 0, length - MinInsetEdgeLength ) / shrinkRate;
+
 	float ClampInsetAmount( InsetBoundaryContext ctx, float amount )
 	{
 		float maxSafe = float.MaxValue;
@@ -154,15 +142,15 @@ public partial class PolygonMesh
 		{
 			var edgeVec = GetVertexPosition( info.VertexB ) - GetVertexPosition( info.VertexA );
 			var edgeLen = edgeVec.Length;
-			if ( edgeLen < 0.001f ) continue;
+			if ( edgeLen < MinInsetEdgeLength ) continue;
 
 			var edgeDir = edgeVec / edgeLen;
 			var moveA = ctx.MiterDir[info.VertexA] * ctx.MiterScale[info.VertexA];
 			var moveB = ctx.MiterDir[info.VertexB] * ctx.MiterScale[info.VertexB];
 
-			var shrinkRate = Vector3.Dot( moveA, edgeDir ) - Vector3.Dot( moveB, edgeDir );
+			var shrinkRate = MathF.Sign( amount ) * Vector3.Dot( moveA - moveB, edgeDir );
 			if ( shrinkRate > 0.001f )
-				maxSafe = MathF.Min( maxSafe, edgeLen / shrinkRate );
+				maxSafe = MathF.Min( maxSafe, MaxInsetBeforeCollapse( edgeLen, shrinkRate ) );
 		}
 
 		if ( maxSafe >= float.MaxValue ) return amount;
@@ -184,28 +172,6 @@ public partial class PolygonMesh
 		}
 
 		return infos;
-	}
-
-	Dictionary<VertexHandle, Vector3> FindInsetOrphanedPositions( InsetBoundaryContext ctx )
-	{
-		var positions = new Dictionary<VertexHandle, Vector3>();
-
-		foreach ( var verts in ctx.FaceVerticesMap.Values )
-			foreach ( var v in verts )
-				if ( !ctx.BoundaryVertices.Contains( v ) && !positions.ContainsKey( v ) )
-					positions[v] = GetVertexPosition( v );
-
-		return positions;
-	}
-
-	Dictionary<VertexHandle, VertexHandle> RecreateInsetOrphanedVertices( Dictionary<VertexHandle, Vector3> orphaned )
-	{
-		var replacements = new Dictionary<VertexHandle, VertexHandle>();
-
-		foreach ( var (vertex, pos) in orphaned )
-			replacements[vertex] = AddVertices( [pos] )[0];
-
-		return replacements;
 	}
 
 	Dictionary<VertexHandle, VertexHandle>[] CreateInsetVertexRings( InsetBoundaryContext ctx, float amount, int steps )
@@ -250,16 +216,11 @@ public partial class PolygonMesh
 		}
 	}
 
-	void RecreateInsetCenterFaces( List<InsetFaceInfo> faceInfos, Dictionary<VertexHandle, VertexHandle> finalRing, Dictionary<VertexHandle, VertexHandle> vertexReplacement, List<FaceHandle> outFaces )
+	void RecreateInsetCenterFaces( List<InsetFaceInfo> faceInfos, Dictionary<VertexHandle, VertexHandle> finalRing, List<FaceHandle> outFaces )
 	{
 		foreach ( var info in faceInfos )
 		{
-			var newVerts = info.Vertices.Select( v =>
-				finalRing.TryGetValue( v, out var inset ) ? inset
-				: vertexReplacement.TryGetValue( v, out var replacement ) ? replacement
-				: v
-			).ToArray();
-
+			var newVerts = info.Vertices.Select( v => finalRing.GetValueOrDefault( v, v ) ).ToArray();
 			var newFace = AddFace( newVerts );
 			if ( !newFace.IsValid ) continue;
 

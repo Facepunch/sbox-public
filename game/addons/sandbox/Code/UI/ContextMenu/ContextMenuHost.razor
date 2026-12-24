@@ -37,7 +37,7 @@
     protected override void OnAfterTreeRender(bool firstTime)
     {
         base.OnAfterTreeRender(firstTime);
-        var host = Scene?.Get<SpawnMenuHost>();
+        var host = this.Scene?.Get<SpawnMenuHost>();
         host?.MoveToolsMenu();
         HoveredOutline = host?.HoverOutline;
 
@@ -55,7 +55,7 @@
     void BuildMenuBar()
     {
         var ev = new IMenuBarEvent.Event();
-        Scene.RunEvent<IMenuBarEvent>( listener => listener.PopulateMenuBar( ev ) );
+        this.Scene.RunEvent<IMenuBarEvent>( listener => listener.PopulateMenuBar( ev ) );
 
         var bar = new MenuBar();
         foreach ( var menu in ev.Menus )
@@ -103,6 +103,8 @@
         }
         else if ( e.MouseButton == MouseButtons.Left )
         {
+            // Pips take their own clicks, so this one landed on nothing
+            if ( !Inspector.Hovered.IsValid() ) Inspector.SelectObject( null );
             InspectCursor.Press();
         }
     }

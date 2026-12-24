@@ -1,3 +1,6 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 /// <summary>
@@ -25,33 +28,15 @@ internal enum PreviewOption
 /// </summary>
 internal sealed class PreviewOptions
 {
-	private readonly PreviewSceneWidget _preview;
+	private readonly ModelViewport _preview;
 	private readonly string _tool;
 	private readonly PreviewOption _options;
 	private readonly List<(string Title, string Icon, Func<bool> Get, Action<bool> Set)> _extra = [];
 
-	private FocusBoneSettings _focusSettings;
+	public Action<Panel> CameraSettings { get; set; }
+	public UI.Button FocusPicker { get; private set; }
 
-	/// <summary>
-	/// The bar's toolbar, so a tool can hang its own buttons off the same strip.
-	/// </summary>
-	public PreviewToolbar Toolbar { get; } = new();
-
-	/// <summary>
-	/// Opens the camera settings, when a preview has more of them than a field of view.
-	/// </summary>
-	public Action<Widget> CameraSettings { get; set; }
-
-	/// <summary>
-	/// The bone picker, so a preview whose camera is locked can hide it.
-	/// </summary>
-	public Widget FocusPicker { get; private set; }
-
-	/// <param name="preview">The preview these options drive.</param>
-	/// <param name="tool">Names the tool's saved settings, so each one remembers its own.</param>
-	/// <param name="options">What this preview can actually show.</param>
-	/// <param name="bonesByDefault">Start with the skeleton drawn, where that's the point of the tool.</param>
-	public PreviewOptions( PreviewSceneWidget preview, string tool, PreviewOption options = PreviewOption.All, bool bonesByDefault = false )
+	public PreviewOptions( ModelViewport preview, string tool, PreviewOption options = PreviewOption.All, bool bonesByDefault = false )
 	{
 		_preview = preview;
 		_tool = tool;
@@ -85,111 +70,64 @@ internal sealed class PreviewOptions
 		_extra.Add( (title, icon, getValue, setValue) );
 	}
 
-	/// <summary>
-	/// The whole bar, for previews with nothing else to put on one. Display options on the left,
-	/// camera controls on the right.
-	/// </summary>
-	public Widget CreateBar( Widget parent )
+	public void Build()
 	{
-		var bar = Toolbar.CreateBar( parent, out var row );
-
-		AddDisplayGroup( row );
-		row.AddStretchCell();
-		AddCameraGroup( row );
-
-		return bar;
-	}
-
-	/// <summary>
-	/// The button that opens what to draw over the model.
-	/// </summary>
-	public void AddDisplayGroup( Layout row )
-	{
-		var group = PreviewToolbar.AddGroup( row );
-
-		var button = Toolbar.AddButton( group, "visibility", "Preview display options", null );
-		button.Action = () => OpenDisplayOptions( button );
-	}
-
-	/// <summary>
-	/// Focusing the camera on a bone, framing it on the model, and the lens it looks through.
-	/// </summary>
-	public void AddCameraGroup( Layout row )
-	{
-		if ( Has( PreviewOption.FocusBone ) )
+		var bar = _preview.Toolbar;
+		var display = new UI.Menu();
+		display.AboutToShow += menu =>
 		{
-			_focusSettings = new FocusBoneSettings { Bone = _preview.FocusBone };
-			var so = _focusSettings.GetSerialized();
-			so.OnPropertyChanged += _ => SetFocusBone( _focusSettings.Bone );
-
-			FocusPicker = row.Add( new FocusBonePicker( so.GetProperty( nameof( FocusBoneSettings.Bone ) ), _preview )
-			{
-				MaximumWidth = 160,
-				ToolTip = "Focus the camera on a bone",
-			} );
-		}
-
-		var view = PreviewToolbar.AddGroup( row );
-		Toolbar.AddButton( view, "center_focus_strong", "Frame camera on model", _preview.FrameCamera );
-
-		if ( !Has( PreviewOption.Camera ) )
-			return;
-
-		var camera = PreviewToolbar.AddGroup( row );
-		var button = Toolbar.AddButton( camera, "video_settings", "Camera settings", null );
-		button.Action = () => OpenCameraSettings( button );
-	}
-
-	/// <summary>
-	/// Show the focus bone the preview ended up with - a saved one that the model doesn't have
-	/// is dropped.
-	/// </summary>
-	public void RefreshFocusBone()
-	{
-		if ( _focusSettings is not null )
-			_focusSettings.Bone = _preview.FocusBone;
-	}
-
-	private void SetFocusBone( string bone )
-	{
-		_preview.SetFocusBone( bone );
-		RefreshFocusBone();
-	}
-
-	private void OpenDisplayOptions( Widget button )
-	{
-		var popup = new PopupWidget( button )
-		{
-			Layout = Layout.Column(),
-			MinimumWidth = 220
+			menu.Clear();
+			if ( Has( PreviewOption.RootMotion ) )
+				AddOption( menu, "Root Motion Velocity", "north_east", _preview.ShowRootMotion, value => SetCookie( "rootmotion", _preview.ShowRootMotion = value ) );
+			foreach ( var option in _extra )
+				AddOption( menu, option.Title, option.Icon, option.Get(), option.Set );
+			if ( Has( PreviewOption.Bones ) )
+				AddOption( menu, "Bones", "device_hub", _preview.ShowBones, value => SetCookie( "bones", _preview.ShowBones = value ) );
+			if ( Has( PreviewOption.Ground ) )
+				AddOption( menu, "Ground", "grid_4x4", _preview.ShowGround, value => SetCookie( "ground", _preview.ShowGround = value ) );
 		};
 
-		popup.Layout.Margin = 8;
-		popup.Layout.Spacing = 4;
+		bar.AddMenu( "", "visibility", display ).Tooltip = "Preview display options";
+		bar.AddSpacer();
+		if ( Has( PreviewOption.FocusBone ) )
+		{
+			FocusPicker = bar.AddButton( "", "my_location", PickBone );
+			RefreshFocusBone();
+		}
 
-		if ( Has( PreviewOption.RootMotion ) )
-			AddCheckbox( popup, "Root Motion Velocity", "north_east", () => _preview.ShowRootMotion, value => SetCookie( "rootmotion", _preview.ShowRootMotion = value ) );
-
-		foreach ( var option in _extra )
-			AddCheckbox( popup, option.Title, option.Icon, option.Get, option.Set );
-
-		if ( Has( PreviewOption.Bones ) )
-			AddCheckbox( popup, "Bones", "device_hub", () => _preview.ShowBones, value => SetCookie( "bones", _preview.ShowBones = value ) );
-
-		if ( Has( PreviewOption.Ground ) )
-			AddCheckbox( popup, "Ground", "grid_4x4", () => _preview.ShowGround, value => SetCookie( "ground", _preview.ShowGround = value ) );
-
-		popup.AdjustSize();
-		popup.OpenAt( button.ScreenRect.BottomLeft, false );
+		bar.AddButton( "", "center_focus_strong", _preview.FrameCamera ).Tooltip = "Frame model";
+		if ( Has( PreviewOption.Camera ) )
+		{
+			UI.Button camera = null;
+			camera = bar.AddButton( "", "video_settings", () => OpenCameraSettings( camera ) );
+			camera.Tooltip = "Camera settings";
+		}
 	}
 
-	private static void AddCheckbox( PopupWidget popup, string title, string icon, Func<bool> getValue, Action<bool> setValue )
+	private static void AddOption( UI.Menu menu, string text, string icon, bool value, Action<bool> changed )
 	{
-		var checkbox = popup.Layout.Add( new Checkbox( title, icon, popup ) { Value = getValue() } );
-		checkbox.Toggled = () => setValue( checkbox.Value );
+		var option = menu.AddOption( text, changed );
+		option.Icon = icon;
+		option.Checked = value;
+		option.StaysOpen = true;
 	}
 
-	private void OpenCameraSettings( Widget button )
+	private void PickBone()
+	{
+		var bones = _preview.PreviewModel is { } model
+			? BoneMaskWeights.GetBones( model )
+			: BoneMaskWeights.GetBones( _preview.PreviewSkeleton );
+		BonePicker.Open( FocusPicker, bones, _preview.FocusBone, _preview.SetFocusBone );
+	}
+
+	public void RefreshFocusBone()
+	{
+		if ( FocusPicker is null ) return;
+		FocusPicker.Active = !string.IsNullOrEmpty( _preview.FocusBone );
+		FocusPicker.Tooltip = FocusPicker.Active ? $"Focus on {_preview.FocusBone}" : "Focus camera on a bone";
+	}
+
+	private void OpenCameraSettings( Panel button )
 	{
 		if ( CameraSettings is not null )
 		{
@@ -208,54 +146,16 @@ internal sealed class PreviewOptions
 	/// The popup camera settings are edited in, so a preview with its own settings object still
 	/// gets the same panel.
 	/// </summary>
-	public static void OpenSettingsPopup( Widget button, SerializedObject settings )
+	public static void OpenSettingsPopup( Panel button, SerializedObject settings )
 	{
-		var popup = new PopupWidget( button )
-		{
-			Layout = Layout.Column(),
-			MinimumWidth = 420
-		};
-
-		popup.Layout.Margin = 4;
-
-		var sheet = new ControlSheet();
-		sheet.AddObject( settings );
-		popup.Layout.Add( sheet );
-
-		popup.Position = button.ScreenRect.BottomLeft;
-		popup.Visible = true;
-		popup.AdjustSize();
-		popup.ConstrainToScreen();
+		var popup = new AnimationPopup( button, 360 );
+		popup.Style.Padding = 8;
+		popup.AddChild( new UI.ControlSheet { Target = settings.ToList() } ).Style.FlexGrow = 1;
 	}
-}
-
-internal class FocusBoneSettings
-{
-	public string Bone { get; set; }
 }
 
 internal class CameraSettings
 {
 	[Range( 10f, 90f ), Step( 1f )]
 	public float FieldOfView { get; set; } = 60f;
-}
-
-/// <summary>
-/// Picks the preview model's camera focus bone.
-/// </summary>
-internal class FocusBonePicker : BonePickerControlWidget
-{
-	private readonly PreviewSceneWidget _preview;
-
-	public FocusBonePicker( SerializedProperty property, PreviewSceneWidget preview ) : base( property )
-	{
-		_preview = preview;
-	}
-
-	// The preview's own model, which the graph's target model isn't while a variation is previewed
-	protected override Model TargetModel => _preview.PreviewModel;
-	protected override Skeleton TargetSkeleton => _preview.PreviewSkeleton;
-
-	// The toolbar control is narrow, the bone names in it aren't
-	protected override float PickerWidth => 380f;
 }

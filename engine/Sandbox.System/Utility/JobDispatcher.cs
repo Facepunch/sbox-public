@@ -424,6 +424,13 @@ internal static class JobDispatcher
 
 		static bool reserved;
 
+		/// <summary>Cap the pool before the first job starts workers. Small standalone apps don't need a worker per core.</summary>
+		internal static void LimitCount( int maximum )
+		{
+			if ( semaphore.IsValueCreated ) throw new InvalidOperationException( "Set the worker limit before starting jobs." );
+			Count = Math.Min( Count, Math.Max( 0, maximum ) );
+		}
+
 		/// <summary>
 		/// Leave a core for a render thread: one worker fewer. Before the workers start (the first job), one fewer starts;
 		/// after, no job is given more than <see cref="Count"/> of them.

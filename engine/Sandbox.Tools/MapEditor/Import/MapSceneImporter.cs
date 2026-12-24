@@ -143,7 +143,7 @@ internal static partial class MapSceneImporter
 				if ( bindings.Count > 0 ) _bindings[world] = bindings;
 			}
 			var prefab = new PrefabFile();
-			using ( var blobs = BlobDataSerializer.Capture() )
+			using ( var blobs = BlobDataSerializer.Capture( forFile: true ) )
 			{
 				prefab.RootObject = scene.Serialize();
 				// Only the temporary scene is inactive. Placements inherit an enabled prefab root.
@@ -275,9 +275,9 @@ internal static partial class MapSceneImporter
 			var system = scene.GetSystem<SelectionSetsSystem>() ?? throw new InvalidOperationException( "The scene selection set system is unavailable." );
 			system.Data ??= new();
 			system.Data.SelectionSets ??= [];
-			foreach ( var (name, members) in source.SelectionSets )
+			foreach ( var (name, depth, members) in source.SelectionSets )
 			{
-				var entry = new SelectionSetsSystem.SelectionSetEntry { Name = name };
+				var entry = new SelectionSetsSystem.SelectionSetEntry { Name = name, Depth = depth };
 				foreach ( var member in members )
 				{
 					if ( !_objects.TryGetValue( member, out var obj ) || !obj.IsValid() ) continue;

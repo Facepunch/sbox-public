@@ -20,7 +20,7 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 		if ( !((Target)e.Victim).IsNpc )
 			return;
 
-		e.Instigator = DamageBlame.Find( e.DamageInfo )?.GameObject ?? e.Instigator;
+		e.Instigator = DamageBlame.Find( e.DamageInfo, e.Victim )?.GameObject ?? e.Instigator;
 
 		if ( e.DamageInfo.Tags.Contains( DamageTags.Headshot ) )
 			e.AcceptedDamage *= 2f;
@@ -202,7 +202,7 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 		if ( definition is null )
 			return;
 
-		var go = new GameObject( true, "blood" );
+		var go = new GameObject( false, "blood" );
 		go.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
 		go.WorldPosition = point + normal;
 		go.WorldRotation = Rotation.LookAt( -normal );
@@ -211,10 +211,12 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 		if ( surface.IsValid() )
 			go.SetParent( surface, true );
 
+		go.AddComponent<TemporaryEffect>();
 		var decal = go.Components.Create<Decal>();
 		decal.Decals = [definition];
 		decal.Scale = scale;
 		decal.Rotation = Game.Random.Float( 0f, 360f );
 		decal.Transient = true;
+		go.Enabled = true;
 	}
 }

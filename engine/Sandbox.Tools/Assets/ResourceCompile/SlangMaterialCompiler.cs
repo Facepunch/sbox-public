@@ -1,4 +1,4 @@
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using NativeEngine;
 using Sandbox.Resources;
 using Borealis.Slang;
@@ -38,7 +38,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 			return true;
 		}
 
-		var roots = Roots();
+		var roots = Roots( Context.AbsolutePath, Context.RelativePath );
 		if ( (ModuleOnly( shader, roots ) ?? VfxSource( shader, roots )) is not var (modulePath, standsFor) )
 		{
 			Context.Fail( $"Cannot find the shader \"{shader}\" (a .shader source) in the game tree" );
@@ -101,10 +101,31 @@ internal class SlangMaterialCompiler : ResourceCompiler
 			return true;
 		}
 
+		// A compile of a material editor's unsaved edits (an in-memory replacement)
+		var inMemory = !inBuildJob && Context is ResourceCompileContextImp imp && imp.TryReadOverrideInput( out _ );
+
 		// Outside a build job, every generated texture, even after one fails: a compile of the material makes them all
 		var texturesCompiled = true;
 		foreach ( var texture in inBuildJob ? [] : compiled.Generated )
 		{
+			// An in-memory compile's go to disk, as a saved one's would: the renderer reads textures from files. One there
+			// already is the same texture (its name is its definition's hash)
+			if ( inMemory )
+			{
+				var stale = OlderThanItsImages( Path.Combine( root, texture.Path + "_c" ), texture.Definition, roots );
+				if ( !stale && FileSystem.Mounted?.FileExists( texture.Path + "_c" ) == true ) continue;
+				if ( AssetSystem.CompileResource( Path.Combine( root, texture.Path ), texture.Definition ) )
+				{
+					// One drawn already under this name is read again
+					if ( stale ) Material.ReloadTextureFile( texture.Path );
+					continue;
+				}
+
+				Context.Fail( $"Couldn't compile {texture.Path} for {shader}" );
+				texturesCompiled = false;
+				continue;
+			}
+
 			var child = Context.CreateChild( Path.Combine( root, texture.Path ) );
 			child.SetInputData( texture.Definition );
 
@@ -132,21 +153,28 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		// native compiler writes a .shader's): without them a model falls back to the error shader's, position alone
 		if ( compiled.VertexSignature is { } signature ) Context.AddEditData( "VSInputSignature", signature );
 
+		// What only tools read, as the native compiler wrote it: the mapping tools find a material's hotspot rectangles by
+		// its SubrectDefinition
+		foreach ( var (key, value) in material.ToolAttributes ) Context.AddEditData( key, value );
+
 		Context.ResourceVersion = 1; // VMAT_RESOURCE_VERSION_KV3
 		Context.Data.Write( data );
+
+		// The renderer reads an in-memory compile's data, not the file on disk, when the material reloads
+		if ( inMemory ) MaterialSession.CompiledInMemory( relative, data );
 		return true;
 	}
 
 	/// <summary>
 	/// The folders a material's files are looked for in: its own content folder first, then the other active projects' (a
-	/// game's material names a library's shader, textures and the like by their content path, as it does at run time), then
+	/// material names another project's shader, textures and the like by their content path, as it does at run time), then
 	/// the engine's core.
 	/// </summary>
-	List<string> Roots()
+	static List<string> Roots( string materialAbsolute, string materialRelative )
 	{
 		var roots = new List<string>();
-		var absolute = Context.AbsolutePath.Replace( '\\', '/' );
-		var relative = Context.RelativePath.Replace( '\\', '/' );
+		var absolute = materialAbsolute.Replace( '\\', '/' );
+		var relative = materialRelative.Replace( '\\', '/' );
 		if ( absolute.EndsWith( relative, StringComparison.OrdinalIgnoreCase ) ) roots.Add( absolute[..^relative.Length] );
 
 		foreach ( var project in Project.All.Where( p => p.Active && p.HasAssetsPath() ) )
@@ -174,7 +202,57 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		}
 	}
 
+	/// <summary>
+	/// Whether a generated texture's compiled file is older than an image it's made from or that image's settings (its
+	/// <c>.meta</c>): its name, a hash of how it's made, follows neither. False when it isn't there.
+	/// </summary>
+	static bool OlderThanItsImages( string compiled, string definition, List<string> roots )
+	{
+		if ( !File.Exists( compiled ) ) return false;
+		var made = File.GetLastWriteTimeUtc( compiled );
+		foreach ( System.Text.RegularExpressions.Match input in InputFileName.Matches( definition ) )
+		{
+			var file = input.Groups[1].Value;
+			if ( file.StartsWith( '[' ) ) continue;
+			var path = roots.Select( r => Path.Combine( r, file ) ).FirstOrDefault( File.Exists );
+			if ( path is null ) continue;
+			if ( File.GetLastWriteTimeUtc( path ) > made || File.GetLastWriteTimeUtc( path + ".meta" ) > made ) return true;
+		}
+
+		return false;
+	}
+
+	static readonly System.Text.RegularExpressions.Regex InputFileName = new( @"""m_fileName"" ""string"" ""([^""]*)""", System.Text.RegularExpressions.RegexOptions.Compiled );
+
 	static bool SameFolder( string a, string b ) => Path.GetFullPath( a ).TrimEnd( '/', '\\' ).Equals( Path.GetFullPath( b ).TrimEnd( '/', '\\' ), StringComparison.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// The module a material's shader is read from, found as a compile finds it (<see cref="Roots"/>), with the shader the
+	/// material compiles for; null when there's none or it can't be read. For editing a material: what its schema is.
+	/// </summary>
+	internal static (PassModule Module, string Shader)? ModuleOf( string shader, string materialAbsolute, string materialRelative )
+	{
+		if ( MaterialCompile.ShaderName( shader ) is not { } name ) return null;
+		var roots = Roots( materialAbsolute, materialRelative );
+		if ( (ModuleOnly( name, roots ) ?? VfxSource( name, roots )) is not var (modulePath, standsFor) ) return null;
+		if ( ShaderFormat.IsVfxSourceFile( modulePath ) && PassConverter.Refuse( File.ReadAllText( modulePath ) ) is not null ) return null;
+		return (Module( modulePath, roots ).Module, standsFor);
+	}
+
+	/// <summary>
+	/// What compiling <paramref name="text"/> as the material at <paramref name="materialAbsolute"/> makes, without compiling
+	/// anything: its data and generated textures, and the folder those textures go under. Null when its shader can't be read.
+	/// For editing a material: the textures its inputs are packed into.
+	/// </summary>
+	internal static (MaterialCompile Compiled, string Root)? Describe( string text, string materialAbsolute, string materialRelative )
+	{
+		var material = VmatSource.Parse( text ?? "" );
+		if ( ModuleOf( material.Shader, materialAbsolute, materialRelative ) is not var (module, shader) ) return null;
+		var roots = Roots( materialAbsolute, materialRelative );
+		var compiled = MaterialCompile.Compile( material, materialRelative.Replace( '\\', '/' ), shader, Inputs( module, material.Features ),
+			file => roots.Exists( r => File.Exists( Path.Combine( r, file ) ) ), file => ImageSize( file, roots ) );
+		return (compiled, roots[0]);
+	}
 
 	/// <summary>
 	/// The module of a shader only a module describes (as materialsystem2's <c>ShaderIsSlangModuleOnly</c> decides it): a
@@ -243,7 +321,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 				}
 			}
 
-			// Every root's folders, there or not yet: a creator's first shaders folder in front of a library's is looked in from then on
+			// Every root's folders, there or not yet: a creator's first shaders folder in front of another root's is looked in from then on
 			var folders = roots.SelectMany( r => new[] { Path.Combine( r, "shaders" ), r } ).ToList();
 			var text = File.ReadAllText( path );
 			PassModule module;
@@ -304,7 +382,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	/// <summary>
 	/// The compiler of the special dependency a material has on its shader (<see cref="ShaderFingerprint"/>).
 	/// </summary>
-	internal const string ShaderSpecial = "SlangMaterialCompiler";
+	internal const string ShaderSpecial = Sandbox.ContentBuild.SpecialDependency.MaterialShader;
 
 	static readonly JsonSerializerOptions fingerprintJson = new() { IncludeFields = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
@@ -321,7 +399,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	/// in its runtime references) reads as unknown, so the build compiles it again. Change it when what a material's compile
 	/// writes changes.
 	/// </summary>
-	const string DependencyVersion = "2";
+	const string DependencyVersion = Sandbox.ContentBuild.SpecialDependency.MaterialShaderVersion;
 
 	/// <summary>
 	/// The name and fingerprint of a material's special dependency on its shader (<see cref="ShaderFingerprint"/>), with the

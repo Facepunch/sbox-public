@@ -319,4 +319,33 @@ public class Vector3Test
 			Assert.AreEqual( Vector3.Zero, zero );
 		}
 	}
+
+	[TestMethod]
+	public void MoveTowards()
+	{
+		// Offset is (3,4,12), distance 13, non-zero on every axis
+		var start = new Vector3( 1, 2, 3 );
+		var target = new Vector3( 4, 6, 15 );
+
+		// Partial move from a non-origin start
+		var moved = Vector3.MoveTowards( start, target, 6.5f );
+		Assert.IsTrue( moved.AlmostEqual( new Vector3( 2.5f, 4f, 9f ) ), $"Partial move gave {moved}" );
+
+		var movedInstance = start.MoveTowards( target, 6.5f );
+		Assert.IsTrue( movedInstance.AlmostEqual( new Vector3( 2.5f, 4f, 9f ) ), $"Instance partial move gave {movedInstance}" );
+
+		// Negative delta moves directly away from the target
+		var away = Vector3.MoveTowards( start, target, -13f );
+		Assert.IsTrue( away.AlmostEqual( new Vector3( -2f, -2f, -9f ) ), $"Negative move gave {away}" );
+
+		// Exact distance and overshoot both land exactly on the target
+		Assert.AreEqual( target, Vector3.MoveTowards( start, target, 13f ) );
+		Assert.AreEqual( target, start.MoveTowards( target, 100f ) );
+
+		// Zero delta stays put
+		Assert.AreEqual( start, Vector3.MoveTowards( start, target, 0f ) );
+
+		// Already at the target
+		Assert.AreEqual( target, Vector3.MoveTowards( target, target, 1f ) );
+	}
 }

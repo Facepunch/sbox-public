@@ -106,7 +106,7 @@ public class SceneSkyTests
 	/// <summary>
 	/// Camera filtering must not allocate enumerators or convert cached tokens back to strings each view.
 	/// </summary>
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void SelectionWithCameraTagsDoesNotAllocate()
 	{
 		var world = new SceneWorld();
@@ -119,15 +119,11 @@ public class SceneSkyTests
 			camera.RenderTags.Add( "skybox" );
 			camera.ExcludeTags.Add( "hidden" );
 
-			for ( int i = 0; i < 10; i++ )
-				world.GetSky( camera.RenderTags, camera.ExcludeTags );
-
-			var before = System.GC.GetAllocatedBytesForCurrentThread();
-			for ( int i = 0; i < 10; i++ )
-				world.GetSky( camera.RenderTags, camera.ExcludeTags );
-			var allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.AreEqual( 0L, allocated );
+			Allocations.AssertSettles( "Selecting a sky by camera tags", () =>
+			{
+				for ( int i = 0; i < 10; i++ )
+					world.GetSky( camera.RenderTags, camera.ExcludeTags );
+			} );
 		}
 		finally
 		{

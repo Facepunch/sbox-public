@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Slang;
 using Borealis.Slang.Native;
 using System.IO;
@@ -18,7 +18,102 @@ namespace BorealisVulkanTests;
 public class SlangWorkerTests
 {
 	[TestMethod]
-	public void IdleCompileThreadsEndWithTheirSessions()
+	[DataRow( 1, 4096, 1 )]
+	[DataRow( 16, -1024, 1 )]
+	[DataRow( 16, 767, 1 )]
+	[DataRow( 16, 768, 2 )]
+	[DataRow( 16, 4096, 10 )]
+	[DataRow( 32, 16384, 31 )]
+	public void EditorLimitsWorkersByCpuAndMemoryAfterReserve( int processors, int mib, int expected )
+	{
+		Assert.AreEqual( expected, SlangWorkers.EditorLimit( processors, (long)mib << 20 ) );
+	}
+
+	[TestMethod]
+	public void EditorResizesWithQueuedJobsAndRetiresSurplusSessions()
+	{
+		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
+		if ( core is null ) Missing.Content( "No game content" );
+		var native = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
+		if ( !File.Exists( Path.Combine( native, EngineFolders.Library( "slang" ) ) ) ) Missing.Content( "The engine's Slang isn't built" );
+
+		var max = SlangCompiler.CompileThreads;
+		var previous = SlangWorkers.EditorMemoryBudget;
+		long budget = 0;
+		using var resume = new ManualResetEventSlim();
+		using var release = new ManualResetEventSlim();
+		var jobs = new List<Task<int>>();
+		try
+		{
+			SlangCompiler.CompileThreads = 4;
+			SlangWorkers.EditorMemoryBudget = () => Interlocked.Read( ref budget );
+			jobs.Add( SlangWorkers.Run( () => resume.Wait( TimeSpan.FromSeconds( 60 ) ) ? 1 : 0, null ) );
+			Assert.IsTrue( Wait( () => SlangWorkers.Running == 1 ) );
+			for ( int i = 0; i < 3; i++ )
+			{
+				jobs.Add( SlangWorkers.Run( () =>
+				{
+					var session = SlangApi.Rent( native );
+					try { return release.Wait( TimeSpan.FromSeconds( 60 ) ) ? 1 : 0; }
+					finally { SlangApi.Return( session ); }
+				}, null ) );
+			}
+
+			Assert.AreEqual( 1, SlangWorkers.Running );
+			// No more submissions. Already queued jobs must use newly available capacity.
+			Interlocked.Exchange( ref budget, 3 * SlangWorkers.BytesPerWorker );
+			resume.Set();
+			Assert.IsTrue( Wait( () => SlangApi.InUse == 3 ), Left() );
+			Interlocked.Exchange( ref budget, 0 );
+			Assert.AreEqual( 1, SlangWorkers.WorkerLimit );
+			Assert.AreEqual( 3, SlangApi.InUse );
+			// The backlog must resume after surplus workers release their native memory.
+			jobs.Add( SlangWorkers.Run( () => SlangApi.Sessions, null ) );
+			release.Set();
+			Assert.IsTrue( Task.WaitAll( jobs.ToArray(), TimeSpan.FromSeconds( 60 ) ), Left() );
+			Assert.AreEqual( 1, SlangWorkers.Threads );
+			Assert.AreEqual( 1, SlangApi.Sessions );
+			Assert.IsTrue( jobs.All( job => job.Result == 1 ) );
+		}
+		finally
+		{
+			resume.Set();
+			release.Set();
+			SlangWorkers.EditorMemoryBudget = previous;
+			SlangCompiler.CompileThreads = max;
+			Task.WaitAll( jobs.ToArray(), TimeSpan.FromSeconds( 60 ) );
+		}
+	}
+
+	[TestMethod]
+	[DataRow( 1, 1 )]
+	[DataRow( 2, 2 )]
+	[DataRow( 8, 2 )]
+	public void GameClientBoundsSessionsAndReleasesTheLastOne( int available, int expected )
+	{
+		var timeout = SlangWorkers.IdleTimeout;
+		var max = SlangCompiler.CompileThreads;
+		var warm = SlangCompiler.KeepCompilerWarm;
+		try
+		{
+			SlangCompiler.CompileThreads = available;
+			SlangCompiler.ConfigureGameClient();
+			Assert.AreEqual( expected, SlangCompiler.CompileThreads );
+			Assert.IsFalse( SlangCompiler.KeepCompilerWarm );
+			Assert.AreEqual( TimeSpan.FromMilliseconds( 750 ), SlangWorkers.IdleTimeout );
+		}
+		finally
+		{
+			SlangWorkers.IdleTimeout = timeout;
+			SlangCompiler.CompileThreads = max;
+			SlangCompiler.KeepCompilerWarm = warm;
+		}
+	}
+
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void IdleCompileThreadsEndWithTheirSessions( bool keepWarm )
 	{
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is null ) Missing.Content( "No game content" );
@@ -27,8 +122,11 @@ public class SlangWorkerTests
 
 		var timeout = SlangWorkers.IdleTimeout;
 		var max = SlangApi.MaxSessions;
+		var wasWarm = SlangCompiler.KeepCompilerWarm;
+		var kept = keepWarm ? 1 : 0;
 		try
 		{
+			SlangCompiler.KeepCompilerWarm = keepWarm;
 			SlangWorkers.IdleTimeout = TimeSpan.FromMilliseconds( 300 );
 			SlangApi.MaxSessions = Math.Max( max, 3 );
 
@@ -50,16 +148,17 @@ public class SlangWorkerTests
 			}
 
 			Assert.IsTrue( Burst() >= 3, "a thread and a session per job at once" );
-			Assert.IsTrue( Wait( () => SlangWorkers.Threads == 1 && SlangApi.Sessions == 1 ), $"down to one thread and session once idle ({Left()})" );
+			Assert.IsTrue( Wait( () => SlangWorkers.Threads == kept && SlangApi.Sessions == kept ), $"down to {kept} threads and sessions once idle ({Left()})" );
 
 			// The next burst makes them again, and works
 			Assert.IsTrue( Burst() >= 3, "made again for the next burst" );
-			Assert.IsTrue( Wait( () => SlangWorkers.Threads == 1 && SlangApi.Sessions == 1 ), $"and given back again ({Left()})" );
+			Assert.IsTrue( Wait( () => SlangWorkers.Threads == kept && SlangApi.Sessions == kept ), $"and given back again ({Left()})" );
 		}
 		finally
 		{
 			SlangWorkers.IdleTimeout = timeout;
 			SlangApi.MaxSessions = max;
+			SlangCompiler.KeepCompilerWarm = wasWarm;
 		}
 	}
 

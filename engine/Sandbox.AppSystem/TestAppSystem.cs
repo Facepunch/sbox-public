@@ -8,6 +8,8 @@ public class TestAppSystem : AppSystem
 {
 	public override void Init()
 	{
+		// The latency mode the game sets (AppSystem.Init). Test hosts don't get the launchers' collector settings
+		// (Launcher/Shared/LaunchShared.projitems), so they collect with the runtime's defaults otherwise.
 		GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
 		var gameFolder = GameFolder();
 
@@ -22,6 +24,8 @@ public class TestAppSystem : AppSystem
 			throw new Exception( $"FACEPUNCH_ENGINE ({gameFolder}) doesn't contain {Path.GetRelativePath( gameFolder, engine2 )}" );
 		}
 
+		// InitGame sets this as well, but interop would have installed crash handling by then
+		Application.IsUnitTest = true;
 		NetCore.InitializeInterop( gameFolder );
 
 		//
@@ -55,7 +59,23 @@ public class TestAppSystem : AppSystem
 				InitGame( createInfo, "" );
 				break;
 		}
+
+		// SBOX_TEST_TOOLS_MODE=1 gives resources the editor's identity: a reference's GUID finds its file and follows renames.
+		// The host boots as the game does and switches after, because booting with IsEditor loads the tool framework, which
+		// creates Qt and calls into Sandbox.Tools before anything here could bind it. Native reads tools mode per lookup and
+		// builds its GUID index on first use. Tests of the editor's behaviour ([TestCategory( "ToolsMode" )]) run in a host of
+		// their own; the default host keeps the game's path-authoritative behaviour.
+		if ( ToolsMode )
+		{
+			_appSystem.SetInToolsMode();
+			Application.EnterToolsModeForTests();
+		}
 	}
+
+	/// <summary>
+	/// True when this test host gives resources the editor's GUID identity (<c>SBOX_TEST_TOOLS_MODE=1</c>).
+	/// </summary>
+	public static bool ToolsMode => Environment.GetEnvironmentVariable( "SBOX_TEST_TOOLS_MODE" ) == "1";
 
 	/// <summary>
 	/// The game folder whose native engine the tests load: the game folder of the checkout the tests were built in, when it has

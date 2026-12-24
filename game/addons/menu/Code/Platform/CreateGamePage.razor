@@ -106,6 +106,13 @@
         </div>
 
         <div class="actions">
+            @if ( !busy && Shown is { HasGameSettings: true } )
+            {
+                <div class="button" onclick=@RestoreDefaults>
+                    <i>restore</i>
+                    <label>#menu.common.restore_defaults</label>
+                </div>
+            }
             <div class="button start @(CanStart ? "" : "disabled")" tooltip="@(WhyNot ?? "")" onclick=@Start>
                 <i>play_arrow</i>
                 <label>@(busy ? "Starting…" : Pages?.OnSetUp is not null ? "Done" : "Start game")</label>
@@ -122,7 +129,7 @@
     GameSetup Setup;
     string Error;
 
-    record Section( string Key, string Title, string Icon, SettingItem[] Items, bool HasMap = false );
+    record Section( string Key, string Title, string Icon, SettingItem[] Items, bool HasMap = false, bool HasGameSettings = true );
 
     Section[] sections = [];
     GameSetup sectionsOf;
@@ -145,11 +152,20 @@
 
     void Show( Section section ) => shownKey = section.Key;
 
+    void RestoreDefaults()
+    {
+        if ( busy || Shown is not { HasGameSettings: true } section ) return;
+
+        Setup.RestoreDefaults( section.Items );
+        sections = SectionsOf( Setup );
+    }
+
     static Section[] SectionsOf( GameSetup setup )
     {
         var sections = new List<Section>();
 
         var game = setup.ItemsIn( null ).ToList();
+        var hasGameSettings = game.Count > 0;
         if ( setup.IsMultiplayer )
         {
             game.Add( setup.ServerNameItem );
@@ -159,7 +175,7 @@
         }
 
         if ( setup.NeedsMap || game.Count > 0 )
-            sections.Add( new( "game", "#menu.games.game", "sports_esports", game.ToArray(), setup.NeedsMap ) );
+            sections.Add( new( "game", "#menu.games.game", "sports_esports", game.ToArray(), setup.NeedsMap, hasGameSettings ) );
 
         foreach ( var group in setup.OtherGroups )
             sections.Add( new( $"group:{group}", group, "tune", setup.ItemsIn( group ).ToArray() ) );
@@ -331,5 +347,5 @@
 
     void Back() => FrontPages.Of( this )?.Leave();
 
-    protected override int BuildHash() => HashCode.Combine( Setup, Error, download, busy, WhyNot, shownKey, Setup?.Map, Setup?.MapTitle );
+    protected override int BuildHash() => HashCode.Combine( Setup, Error, download, busy, WhyNot, Shown, Setup?.Map, Setup?.MapTitle );
 }

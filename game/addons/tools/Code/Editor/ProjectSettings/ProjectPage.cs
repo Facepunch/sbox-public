@@ -197,26 +197,6 @@ internal sealed class ProjectPage : ProjectSettingsWindow.Category
 
 	public override void OnSave()
 	{
-		var type = Project.Config.Type;
-		if ( (type == "game" || type == "library") && CurrentPackageIdent != Project.Config.Ident )
-		{
-			bool sharesIdent = false;
-			// Make sure Libraries don't have the same ident as the game
-			if ( type == "library" ) sharesIdent = CurrentPackageIdent.ToLower() == Project.Current.Package.Ident.ToLower();
-			// Make sure Game/Libraries don't have the same ident as another library
-			if ( !sharesIdent ) sharesIdent = LibrarySystem.All.Any( x => x.Project.Package.Ident.ToLower() == CurrentPackageIdent.ToLower() );
-			if ( sharesIdent )
-			{
-				Dialog.AskConfirm( () =>
-				{
-					CurrentPackageIdent = Project.Config.Ident;
-					base.OnSave();
-				},
-				$"This Package cannot share it's Ident with another Package. Would you like to continue with the ident \"{Project.Config.Ident}\"?", "Error changing Package Ident", "OK", "Cancel" );
-				return;
-			}
-		}
-
 		Project.Config.Title = CurrentPackageTitle;
 		Project.Config.Ident = CurrentPackageIdent;
 		Project.Config.Org = CurrentPackageOrgIdent;

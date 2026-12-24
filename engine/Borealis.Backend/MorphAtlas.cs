@@ -211,13 +211,13 @@ internal sealed class MorphAtlas( BackendDevice device )
 	}
 
 	internal static readonly VertexStreamLayout Layout = new( Marshal.SizeOf<Vertex>(),
-		new VertexField( Source2.Shaders.VertexSemantic.Position, 0, VertexFormat.Float4, 0 ),
-		new VertexField( Source2.Shaders.VertexSemantic.TexCoord, 0, VertexFormat.Float4, 16 ),
-		new VertexField( Source2.Shaders.VertexSemantic.TexCoord, 1, VertexFormat.Float4, 32 ),
-		new VertexField( Source2.Shaders.VertexSemantic.TexCoord, 2, VertexFormat.Float4, 48 ),
-		new VertexField( Source2.Shaders.VertexSemantic.TexCoord, 3, VertexFormat.UInt, 64 ),
-		new VertexField( Source2.Shaders.VertexSemantic.TexCoord, 4, VertexFormat.Float4, 68 ),
-		new VertexField( Source2.Shaders.VertexSemantic.TexCoord, 5, VertexFormat.Float4, 84 ) );
+		new VertexField( Shaders.VertexSemantic.Position, 0, VertexFormat.Float4, 0 ),
+		new VertexField( Shaders.VertexSemantic.TexCoord, 0, VertexFormat.Float4, 16 ),
+		new VertexField( Shaders.VertexSemantic.TexCoord, 1, VertexFormat.Float4, 32 ),
+		new VertexField( Shaders.VertexSemantic.TexCoord, 2, VertexFormat.Float4, 48 ),
+		new VertexField( Shaders.VertexSemantic.TexCoord, 3, VertexFormat.UInt, 64 ),
+		new VertexField( Shaders.VertexSemantic.TexCoord, 4, VertexFormat.Float4, 68 ),
+		new VertexField( Shaders.VertexSemantic.TexCoord, 5, VertexFormat.Float4, 84 ) );
 
 	/// <summary>
 	/// Composite weighted rectangles outside any rendering scope, with the atlas initially in <paramref name="layout"/>.

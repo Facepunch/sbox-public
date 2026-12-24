@@ -13,7 +13,7 @@
     any game - it's the pause menu: Resume, changing its map if it has that, the game's own pause actions, and Leave
     back to its menu.
 *@
-<root class="@(Paused ? "paused" : "") @(OffHome ? "paging" : "")">
+<root class="@(Paused ? "paused" : "") @(OffHome ? "paging" : "") @(startup ? "startup" : "")">
 	<div class="inner" @ref="Inner">
     @if ( ShownTitle is { } title )
     {
@@ -37,6 +37,13 @@
                 <MapsPage class="navigator-body" Selected=@MenuUtility.CurrentMap OnPicked=@ChangeMap Back=@( () => { page = null; } ) />
             </div>
         }
+        else if ( Paused && page == OnAddons )
+        {
+            @* Its addons - subscribed and switched on or off from in the game, loaded the next time it's hosted *@
+            <div class="pages">
+                <AddonsPage class="navigator-body" Back=@( () => { page = null; } ) />
+            </div>
+        }
         else if ( Paused )
         {
             <div class="nav" @ref="PauseNav">
@@ -51,6 +58,11 @@
                     @if ( ShowPlayers )
                     {
                         <label class="item" onclick=@( () => page = OnPlayers )>Players</label>
+                    }
+
+                    @if ( ShowAddons )
+                    {
+                        <label class="item" onclick=@( () => page = OnAddons )>Addons</label>
                     }
                 </div>
 
@@ -80,6 +92,12 @@
 
 @code
 {
+    readonly bool startup = MenuUtility.WaitingForStartupMenu;
+
+    // The dock can finish layout a frame before this newly-created front and its actions.
+    public bool HasStartupLayout => TitleLabel.IsValid() && TitleLabel.Box.Rect.Height > 0
+        && Pages.IsValid() && Pages.Box.Rect.Height > 0;
+
     [Parameter] public bool Paused { get; set; }
 
     [Parameter] public Action OnResume { get; set; }
@@ -87,7 +105,7 @@
     /// <summary>
     /// Paused, the game that's loaded - otherwise the platform's
     /// </summary>
-    static Package Shown => PlatformMenu.Current ?? MenuUtility.GamePackage;
+    Package Shown => Paused ? MenuUtility.GamePackage : PlatformMenu.Current;
 
     /// <summary>
     /// Paused, the loaded game's name - otherwise the platform's (<see cref="PlatformMenu.Title"/>)
@@ -97,7 +115,7 @@
     /// <summary>
     /// In a networked game that doesn't hide its player list - as the old pause menu has it (PauseHome)
     /// </summary>
-    static bool ShowPlayers => MenuProject.Modals.PlayerList.IsMocking || (Networking.IsActive && (Shown?.Info.ShowsPlayerList ?? true));
+    bool ShowPlayers => MenuProject.Modals.PlayerList.IsMocking || (Networking.IsActive && (Shown?.Info.ShowsPlayerList ?? true));
 
     FrontPages Pages;
 
@@ -168,6 +186,12 @@
 
     const string OnPlayers = "players";
     const string OnMaps = "maps";
+    const string OnAddons = "addons";
+
+    /// <summary>
+    /// The loaded game takes addons, and it's the game the platform's on - whose addons the page shows
+    /// </summary>
+    bool ShowAddons => PlatformMenu.AllowsAddons && Shown is { } game && string.Equals( PlatformMenu.Ident?.Split( '#' )[0], game.FullIdent.Split( '#' )[0], StringComparison.OrdinalIgnoreCase );
 
     /// <summary>
     /// Paused, the page it's on rather than the pause menu - null on that
@@ -233,7 +257,7 @@
         if ( PauseNav.IsValid() ) pauseNavFade.Apply( PauseNav );
 
         // Back on the pause menu the next time it's paused - and the page gone if nobody's list is shown any more
-        if ( !Paused || (page == OnPlayers && !ShowPlayers) || (page == OnMaps && !CanChangeMap) ) page = null;
+        if ( !Paused || (page == OnPlayers && !ShowPlayers) || (page == OnMaps && !CanChangeMap) || (page == OnAddons && !ShowAddons) ) page = null;
 
         if ( !Paused ) return;
 
@@ -246,5 +270,5 @@
         actionsHash = hash;
     }
 
-    protected override int BuildHash() => HashCode.Combine( Paused, Shown, ShownTitle, actionsHash, OffHome, ShowPlayers, HashCode.Combine( page, CanChangeMap, titleSize ) );
+    protected override int BuildHash() => HashCode.Combine( Paused, Shown, ShownTitle, actionsHash, OffHome, ShowPlayers, HashCode.Combine( page, CanChangeMap, titleSize, ShowAddons ) );
 }

@@ -9,6 +9,8 @@ internal sealed class PublishSettingsWidget : Widget
 	readonly PublishResourceRulesWidget resourceRules;
 	readonly Widget selection;
 	readonly InformationBox benefits;
+	readonly Widget extraFiles;
+	readonly Editor.ProjectSettingPages.WildcardPathWidget extraRules;
 	readonly PreviewLoading loading;
 	readonly PreviewLoading updating;
 	Widget focusedBeforePreview;
@@ -34,7 +36,9 @@ internal sealed class PublishSettingsWidget : Widget
 		selection = Layout.Add( new Widget( this ) { Layout = Layout.Column() } );
 		selection.Layout.Spacing = 14;
 		selection.Layout.Alignment = TextFlag.Top;
-		var automatic = selection.Layout.Add( new InformationBox( "Choose what ships with your game. Include everything it needs to run while keeping download sizes small.<br>Everything in the Resources/ folder is included automatically. Configured scenes and assets referenced directly or indirectly by those scenes or project settings are included too." )
+		var automatic = selection.Layout.Add( new InformationBox( project.Config.Type == "game"
+			? "Choose what ships with your game. Include everything it needs to run while keeping download sizes small.<br>Everything in the Resources/ folder is included automatically. Configured scenes and assets referenced directly or indirectly by those scenes or project settings are included too."
+			: $"Choose what ships with your {project.Config.Type}. Include everything it needs while keeping download sizes small.<br>Everything in the Resources/ folder is included automatically, along with the files your rules include and every asset those reference." )
 		{
 			BackgroundColor = Theme.Primary,
 			VerticalSizeMode = SizeMode.CanShrink
@@ -60,6 +64,20 @@ internal sealed class PublishSettingsWidget : Widget
 		}, () => resourceRules.Value, value => resourceRules.Value = value, footer ) );
 		resourceRules = Review.RulesEditor.Layout.Add( new PublishResourceRulesWidget( Review.RulesEditor, project, project.Config.Resources, Review.RuleActions, informationText, agentActions ) );
 		agentActions.AddStretchCell();
+		if ( project.Config.Type != "game" )
+		{
+			// A project that publishes every asset still lists the loose files to publish with them.
+			extraFiles = Layout.Add( new Widget( this ) { Layout = Layout.Column() } );
+			extraFiles.Layout.Spacing = 8;
+			extraFiles.Layout.Add( new Label.Subtitle( "Resource Files" ) );
+			extraFiles.Layout.Add( new Label.Body( "Every compiled asset is published. List extra files to publish below, one path per line. You can use wildcards." ) );
+			extraRules = extraFiles.Layout.Add( new Editor.ProjectSettingPages.WildcardPathWidget( extraFiles, showListView: false ) { HideAssets = true, FixedHeight = 204 } );
+			extraRules.Value = project.Config.Resources;
+			extraRules.ValueChanged = () =>
+			{
+				if ( !referencedOnly.Value && (extraRules.Value ?? "") != (resourceRules.Value ?? "") ) resourceRules.Value = extraRules.Value;
+			};
+		}
 		Review.EditRule = exclude => resourceRules.StartRule( exclude );
 		Review.PreviewStateChanged = UpdatePreviewVisibility;
 		resourceRules.ValueChanged = () =>
@@ -80,6 +98,11 @@ internal sealed class PublishSettingsWidget : Widget
 	void UpdateSelectionMode()
 	{
 		benefits.Visible = !referencedOnly.Value;
+		if ( extraFiles is not null )
+		{
+			extraFiles.Visible = !referencedOnly.Value;
+			if ( !referencedOnly.Value && (extraRules.Value ?? "") != (resourceRules.Value ?? "") ) extraRules.Value = resourceRules.Value;
+		}
 		if ( !referencedOnly.Value ) Review.CancelPreview();
 		UpdatePreviewVisibility();
 	}

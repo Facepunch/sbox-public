@@ -23,7 +23,7 @@ internal sealed partial class BorealisVulkanWindow
 			if ( !acquiredAhead )
 			{
 				if ( swapChain.Current.IsValid ) return false;
-				acquiredAhead = swapChain.Acquire( out _ );
+				acquiredAhead = AcquireImage();
 				if ( !acquiredAhead ) return false;
 			}
 
@@ -58,7 +58,7 @@ internal sealed partial class BorealisVulkanWindow
 			swapChain.Present();
 			PresentedAgain++;
 
-			acquiredAhead = swapChain.Acquire( out _ );
+			acquiredAhead = AcquireImage();
 			return true;
 		}
 		catch ( GpuException e ) when ( e.IsDeviceLost )

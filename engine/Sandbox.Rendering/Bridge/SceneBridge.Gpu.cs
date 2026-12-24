@@ -90,7 +90,6 @@ internal sealed partial class SceneBridge
 		warmSamples = window.Samples;
 
 		camera.OnPreRender( renderSize );
-		window.CameraPosition = camera.Position;
 		var viewport = PixelViewport( camera, renderSize );
 		if ( viewport.Width < 1 || viewport.Height < 1 ) return;
 		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
@@ -408,7 +407,7 @@ internal sealed partial class SceneBridge
 		var displayViewport = PixelViewport( camera, size, fullTarget );
 		state = destination is null ? StateFor( camera, setup.ViewHash ) : CaptureStateFor( camera, setup.ViewHash, destination, null, directCapture: false );
 		var upscaler = upscale ? state.GpuUpscaler ??= new BorealisVulkanUpscaler( backend ) : null;
-		var upscaling = upscaler?.Begin( display, allowed: true, temporalAllowed: !camera.DisableAntiAliasing ) ?? false;
+		var upscaling = upscaler?.Begin( display, camera.ClearFlags, temporalAllowed: !camera.DisableAntiAliasing && !camera.Ortho ) ?? false;
 		upscaler?.Track( setup.Transform?.Position ?? camera.Position, setup.Transform?.Rotation ?? camera.Rotation, camera.World );
 		if ( camera.DisableAntiAliasing ) samples = 1;
 		if ( upscaling )
@@ -453,8 +452,8 @@ internal sealed partial class SceneBridge
 		// The frame's bucket is picked now, as native picks it when its pipeline adds the frame's AutoExposure layer
 		var exposureBucket = exposure?.Reserve() ?? -1;
 
-		// Its planar reflection first, with its exposure: it depends on nothing in the frame
-		RenderPlanarReflectionOnGpu( camera, state, setup );
+		// Its planar reflection first, with its exposure: it depends on nothing in the frame, and draws the sun's cascades for it
+		RenderPlanarReflectionOnGpu( camera, state, setup, size, render, fullTarget );
 
 		var targetSize = new Vector2Int( (int)size.x, (int)size.y );
 		samples = Math.Max( samples, 1 );
@@ -611,14 +610,43 @@ internal sealed partial class SceneBridge
 			renderSize = upscaler.RenderSize;
 		}
 
-		FillView( leadView, lead, setup, renderSize, render );
-		leadView.SubWorlds = view.SubWorlds;
-		leadView.HostView = lead.Attributes;
-		leadView.HostViewHash = setup.ViewHash;
-		leadView.HostViewInstance = 0;
-		leadView.HostCubeFace = -1;
+		FillLead( leadView, lead, setup, renderSize, render, view.SubWorlds );
 		leadView.Update();
 		return leadView;
+	}
+
+	/// <summary>
+	/// Fill <paramref name="into"/> as the camera's view will be prepared, for a view drawn before it to draw the sun's cascades
+	/// for (<see cref="Borealis.RenderView.CascadesFor"/>). A copy, since updating the view itself would lose last frame's
+	/// projection, which it keeps for reprojection.
+	/// </summary>
+	static void FillLead( Borealis.RenderView into, SceneCamera camera, in ViewSetup setup, Vector2 size, WorldRender render, ulong subWorlds, bool fullTarget = false )
+	{
+		FillView( into, camera, setup, size, render, fullTarget );
+		into.SubWorlds = subWorlds;
+		into.HostView = camera.Attributes;
+		into.HostViewHash = setup.ViewHash;
+		into.HostViewInstance = 0;
+		into.HostCubeFace = -1;
+	}
+
+	/// <summary>
+	/// The view of <paramref name="state"/>, about to be drawn, for its planar reflection to draw the sun's cascades for. The one
+	/// it takes its own from, when it's a texture camera that draws them for the window's.
+	/// </summary>
+	static Borealis.RenderView ReflectionLead( SceneCamera camera, CameraState state, in ViewSetup setup, Vector2 size, WorldRender render, bool fullTarget )
+	{
+		var view = state.View;
+		if ( view.CascadesFor is { } lead ) return lead;
+
+		var copy = state.ReflectionLead ??= new Borealis.RenderView();
+		FillLead( copy, camera, setup, size, render, view.SubWorlds, fullTarget );
+		copy.HostViewInstance = view.HostViewInstance;
+		copy.CameraAttributes = view.CameraAttributes;
+		copy.Jitter = view.Jitter;
+		copy.CopyOf = view;
+		copy.Update();
+		return copy;
 	}
 
 	/// <summary>
@@ -634,21 +662,22 @@ internal sealed partial class SceneBridge
 		// Native's frustum: a horizontal field of view; the upscalers take the vertical one
 		var aspect = view.Viewport.Height > 0 ? view.Viewport.Width / view.Viewport.Height : 1.0f;
 		var verticalFov = 2.0f * MathF.Atan( MathF.Tan( view.FieldOfView.DegreeToRadian() * 0.5f ) / aspect );
-		upscaler.Upscale( frame, gpuView, displayViewport, constants, view.ZNear, verticalFov );
+		upscaler.Upscale( frame, gpuView, displayViewport, constants, view.ZNear, view.ZFar, verticalFov );
 	}
 
 	readonly record struct CaptureOutput( CameraState State, GpuTexture Color, GpuTexture Depth );
 
 	/// <summary>
-	/// Render a child of the frame being drawn (a command list's <c>DrawView</c>, a water body's <c>DrawRefraction</c>) for
+	/// Render a child of the frame being drawn (a command list's <c>DrawView</c>, a water body's refraction) for
 	/// <see cref="RenderCapture"/>: prepared and recorded now, and submitted before the parent's sampling lists. It draws
 	/// into targets of its own the engine texture's size and format, which
 	/// Borealis's draws then read in place of <paramref name="target"/> (and <paramref name="depthTarget"/>), through
 	/// <see cref="MirrorContent.SetCapture"/>. It takes the parent's exposure and doesn't count into it: native's camera
-	/// histogram counts its child views too, which Borealis leaves out on purpose. The engine draws nothing in it: the graphics
-	/// context is the parent's (custom objects, dynamic objects and command lists aren't drawn, nor the camera's stages).
+	/// histogram counts its child views too, which Borealis leaves out on purpose. The camera's stages aren't drawn, and one
+	/// begun inside an engine block draws no custom objects, dynamic objects or command lists (the graphics context is the
+	/// parent's); one begun before a block opens (<see cref="SceneObject.BeforeCallbacks"/>) does.
 	/// </summary>
-	bool RenderOnGpu( SceneCamera camera, in ViewSetup setup, Texture target, Texture depthTarget, float toneMapScalar, out CaptureOutput output, bool child = false, object destination = null )
+	bool RenderOnGpu( SceneCamera camera, in ViewSetup setup, Texture target, Texture depthTarget, float toneMapScalar, out CaptureOutput output, bool child = false, object destination = null, Borealis.RenderView cascadesFor = null )
 	{
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
 		output = default;
@@ -659,6 +688,7 @@ internal sealed partial class SceneBridge
 		var state = CaptureStateFor( camera, setup.ViewHash, destination ?? target, depthTarget, directCapture: true );
 		var (render, _) = Prepare( camera, setup, target.Size, state, fullTarget: true );
 		state.View.ToneMapScalar = toneMapScalar;
+		state.View.CascadesFor = cascadesFor;
 		state.System.MayFinishLater = child;
 
 		var size = new Vector2Int( target.Width, target.Height );
@@ -694,9 +724,9 @@ internal sealed partial class SceneBridge
 			}
 		}
 
-		state.System.AfterSubmit( makeReadable, color );
+		state.System.AfterSubmit( makeReadable, color, makesReadable: true );
 		var depth = depthTarget is not null ? drawn.Depth : null;
-		if ( depth is not null ) state.System.AfterSubmit( makeReadable, depth );
+		if ( depth is not null ) state.System.AfterSubmit( makeReadable, depth, makesReadable: true );
 		output = new CaptureOutput( state, color, depth );
 		return true;
 	}
@@ -706,10 +736,10 @@ internal sealed partial class SceneBridge
 	/// <summary>
 	/// A top-level view's planar reflection, as native's pipeline renders one for its views (<see cref="PlanarReflections"/>): the
 	/// plane covering the most of its screen, mirrored, as a reflection view of its own, rendered before the view into targets
-	/// of its own that the view's attributes name for the planes' materials, with the view's exposure. Reflections and
-	/// orthographic views have none.
+	/// of its own that the view's attributes name for the planes' materials, with the view's exposure. The sun shadows it with
+	/// the view's own cascades, which it draws and the view then takes. Reflections and orthographic views have none.
 	/// </summary>
-	void RenderPlanarReflectionOnGpu( SceneCamera camera, CameraState state, in ViewSetup setup )
+	void RenderPlanarReflectionOnGpu( SceneCamera camera, CameraState state, in ViewSetup setup, Vector2 size, WorldRender render, bool fullTarget )
 	{
 		var view = state.View;
 		view.ViewAttributes = null;
@@ -725,7 +755,8 @@ internal sealed partial class SceneBridge
 
 		var reflection = CommandList.ReflectionView( eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, planned.Plane, planned.Setup );
 		var target = planned.Target;
-		if ( !RenderOnGpu( camera, reflection, target.ColorTarget, target.DepthTarget, view.ToneMapScalar, out var output ) ) return;
+		var lead = ReflectionLead( camera, state, setup, size, render, fullTarget );
+		if ( !RenderOnGpu( camera, reflection, target.ColorTarget, target.DepthTarget, view.ToneMapScalar, out var output, cascadesFor: lead ) ) return;
 
 		var data = ViewDataFor( output.State, target.ColorTarget );
 		PlanarReflections.RecordRendered( planned );

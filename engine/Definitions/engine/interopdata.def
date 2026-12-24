@@ -8,4 +8,6 @@ native static class globalInteropMemory as NativeEngine.InteropMemory
 	static void Free( void* data );
 
 	static void* Alloc( ulong size );
+
+	static void ReleaseFreedMemory();
 }

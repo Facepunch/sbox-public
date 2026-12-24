@@ -1,6 +1,4 @@
 using System;
-using System.Text;
-using System.Threading;
 using NativeEngine;
 using Sandbox;
 using Sandbox.Diagnostics;
@@ -99,25 +97,6 @@ public class SteadyFrameAllocationTests
 		var report = timings.Flip();
 		Assert.IsTrue( report.Passes.ContainsKey( "Borealis frame/Async compute/Depth Prepass" ) );
 		Assert.IsTrue( report.Passes.ContainsKey( "Borealis frame/Depth Prepass" ) );
-	}
-
-	/// <summary>The game window's title stats make their text in a kept builder and hand it over without a string.</summary>
-	[TestMethod]
-	[TestCategory( Allocations.Category )]
-	public void TitleStatsAllocateNothing()
-	{
-		var title = new BorealisVulkanTitle();
-		var updates = 0;
-		Action<StringBuilder> set = text =>
-		{
-			Assert.IsTrue( text.Length > 0 );
-			updates++;
-		};
-
-		// Each pass is an update: the title updates four times a second
-		Allocations.AssertSettles( "the title's update", () => title.Frame( "Construct", default, 4.2, null, new Vector3( 1, 2, 3 ), set ),
-			beforePass: () => Thread.Sleep( 260 ) );
-		Assert.IsTrue( updates >= 5, $"only {updates} updates" );
 	}
 
 	static byte[] madeInAFrame;

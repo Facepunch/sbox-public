@@ -50,6 +50,52 @@ public class SerializeRobustnessTest : SceneTest
 	}
 
 	/// <summary>
+	/// Opening a prefab with a component type that no longer exists warns with the
+	/// prefab's path, so you can tell which prefab is broken.
+	/// </summary>
+	[TestMethod]
+	public void MissingComponentWarningNamesPrefabFile()
+	{
+		const string prefabPath = "prefabs/tests/missing_component_source.prefab";
+
+		using var registered = Helpers.RegisterPrefabFromJson( prefabPath, $$"""
+			{
+				"__guid": "{{Guid.NewGuid()}}",
+				"Name": "Root",
+				"Children": [
+					{
+						"__guid": "{{Guid.NewGuid()}}",
+						"Name": "Mystery",
+						"Components": [ { "__type": "Totally.Unknown.PrefabComponentType", "__guid": "{{Guid.NewGuid()}}" } ]
+					}
+				]
+			}
+			""" );
+
+		var prefabFile = PrefabFile.Load( prefabPath );
+		Assert.IsNotNull( prefabFile );
+
+		var messages = new System.Collections.Generic.List<string>();
+		void OnMessage( LogEvent e ) => messages.Add( e.Message );
+
+		Sandbox.Diagnostics.Logging.OnMessage += OnMessage;
+
+		try
+		{
+			var prefabScene = PrefabScene.CreateForEditing();
+			prefabScene.Load( prefabFile );
+		}
+		finally
+		{
+			Sandbox.Diagnostics.Logging.OnMessage -= OnMessage;
+		}
+
+		var warning = messages.FirstOrDefault( x => x.Contains( "Totally.Unknown.PrefabComponentType" ) );
+		Assert.IsNotNull( warning, "expected a missing component warning" );
+		StringAssert.Contains( warning, prefabPath );
+	}
+
+	/// <summary>
 	/// When the full type name doesn't resolve, deserialization falls back to the
 	/// short class name - so a component that moved namespaces still loads.
 	/// </summary>

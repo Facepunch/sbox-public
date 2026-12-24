@@ -106,12 +106,6 @@
 			text-align: center;
 		}
 
-		.mute-column
-		{
-			width: $ui-menu-control-height;
-			flex-shrink: 0;
-		}
-
 		.row
 		{
 			@include ui-sidebar-row;
@@ -127,7 +121,23 @@
 
 			.name
 			{
+				align-items: center;
+				gap: 8px;
+			}
+
+			.player-name
+			{
+				@include ui-ellipsis;
+				flex-shrink: 1;
+				min-width: 0;
 				font-weight: 600;
+			}
+
+			.muted
+			{
+				flex-shrink: 0;
+				font-size: 14px;
+				color: $ui-danger;
 			}
 
 			.stat
@@ -145,21 +155,9 @@
 				}
 			}
 
-			&.dead .name
+			&.dead .player-name
 			{
 				opacity: 0.5;
-			}
-
-			.mute-column
-			{
-				align-items: center;
-				justify-content: center;
-
-				.muted
-				{
-					font-size: 18px;
-					color: $ui-danger;
-				}
 			}
 		}
 	}

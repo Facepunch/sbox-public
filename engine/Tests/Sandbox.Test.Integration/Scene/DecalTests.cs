@@ -6,6 +6,111 @@ namespace SceneTests;
 [TestClass]
 public class DecalTests
 {
+	[TestMethod, DoNotParallelize]
+	public void TransientChangesRespectLimitAndClear()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var oldLimit = DecalGameSystem.MaxDecals;
+		try
+		{
+			DecalGameSystem.MaxDecals = 1;
+			var permanent = scene.CreateObject().AddComponent<Decal>();
+			permanent.Transient = true;
+			permanent.Transient = false;
+
+			var first = scene.CreateObject().AddComponent<Decal>();
+			first.Transient = true;
+			first.Transient = true;
+			Assert.IsTrue( permanent.IsValid() );
+			Assert.IsTrue( first.IsValid() );
+
+			var next = scene.CreateObject( false );
+			var decal = next.AddComponent<Decal>();
+			decal.Transient = true;
+			Assert.IsTrue( first.IsValid() );
+			next.Enabled = true;
+			Assert.IsFalse( first.IsValid() );
+			Assert.IsTrue( decal.IsValid() );
+
+			scene.Get<DecalGameSystem>().ClearDecals();
+			Assert.IsFalse( decal.IsValid() );
+			Assert.IsTrue( permanent.IsValid() );
+
+			DecalGameSystem.MaxDecals = -1;
+			permanent.Transient = true;
+			Assert.IsFalse( permanent.IsValid() );
+		}
+		finally
+		{
+			DecalGameSystem.MaxDecals = oldLimit;
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void DecalProjectsOneSequenceAndAnimatesItsFrames()
+	{
+		TestGraphics.Require();
+		ThreadSafe.MarkMainThread();
+
+		var pixels = new Color32[8 * 4];
+		for ( int i = 0; i < pixels.Length; i++ )
+			pixels[i] = i % 8 < 4 ? new Color32( 255, 0, 0, 255 ) : new Color32( 0, 255, 0, 255 );
+
+		var left = new Rect( 0, 0, 0.5f, 1 );
+		var right = new Rect( 0.5f, 0, 0.5f, 1 );
+		using var atlas = Texture.Create( 8, 4, ImageFormat.RGBA8888 ).WithData<Color32>( pixels ).WithStaticUsage()
+			.AddSequence( [left], 1 ).AddSequence( [right], 1, false ).AddSequence( [left, right], 2 ).Finish();
+		var world = new SceneWorld();
+		try
+		{
+			var box = Model.Load( "models/dev/box.vmdl" );
+			var size = box.Bounds.Size.x;
+			_ = new SceneModel( world, box, Transform.Zero );
+			_ = new SceneDirectionalLight( world, Rotation.From( 30, 0, 0 ), Color.White );
+			var decal = new DecalSceneObject( world )
+			{
+				ColorTexture = atlas,
+				Transform = new Transform( box.Bounds.Center, Rotation.Identity, size * 1.1f ),
+				SamplerIndex = SamplerState.GetBindlessIndex( new SamplerState() )
+			};
+			using var camera = new SceneCamera( "decal sheet" ) { World = world, Position = box.Bounds.Center - Vector3.Forward * size * 2, FieldOfView = 60 };
+			using var bitmap = new Bitmap( 64, 64 );
+
+			void Check( uint sequence, float time, bool red )
+			{
+				decal.SequenceIndex = sequence;
+				camera.RenderToBitmap( bitmap, new ViewSetup { Time = time } );
+				// Both sides of the projected decal must show the same frame.
+				foreach ( var x in new[] { 24, 40 } )
+				{
+					var color = bitmap.GetPixel( x, 32 );
+					Assert.IsTrue( red ? color.r > color.g * 2 : color.g > color.r * 2, $"Sequence {sequence} at {time}s, x={x}: {color}" );
+				}
+			}
+
+			camera.RenderToBitmap( bitmap );
+			Check( 0, 0, true );
+			Check( 1, 0, false );
+			Check( 2, 0, true );
+			Check( 2, 0.5f, false );
+
+			// Reuse every row for green frames. The unchanged decal must place its own sheet again.
+			var filler = Texture.Create( 8, 4 ).WithData<Color32>( pixels ).WithStaticUsage();
+			for ( int i = 0; i < SheetCache.Sequences; i++ )
+				filler = filler.AddSequence( [right], 1 );
+			using var full = filler.Finish();
+			Assert.AreEqual( (float)SheetCache.Sequences, full.SequenceData.w );
+			Application.FrameCount++;
+			Check( 2, 0, true );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
 	[TestMethod]
 	public void DefinitionsDefaultToAlphaBlending()
 	{
@@ -137,6 +242,13 @@ public class DecalTests
 			decal.Decals[0].BlendMode = DecalBlendMode.Multiply;
 			PreRender();
 			Assert.AreEqual( DecalBlendMode.Multiply, sceneObject.BlendMode );
+
+			decal.SequenceId = 1;
+			Assert.AreEqual( 0u, sceneObject.SequenceIndex );
+			decal.SheetSequence = true;
+			Assert.AreEqual( 1u, sceneObject.SequenceIndex );
+			decal.SheetSequence = false;
+			Assert.AreEqual( 0u, sceneObject.SequenceIndex );
 		}
 		finally
 		{

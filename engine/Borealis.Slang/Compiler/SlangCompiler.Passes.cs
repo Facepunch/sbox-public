@@ -69,7 +69,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>A stage's cache key (the stage, the module's file name and the values) and the values as defines.</summary>
-	static string StageKey( PassModule module, StageKind stage, IReadOnlyDictionary<string, int> values, out SortedDictionary<string, string> defines )
+	internal static string StageKey( PassModule module, StageKind stage, IReadOnlyDictionary<string, int> values, out SortedDictionary<string, string> defines )
 	{
 		defines = new SortedDictionary<string, string>( StringComparer.Ordinal );
 		foreach ( var (name, value) in values ) defines[name] = value.ToString( System.Globalization.CultureInfo.InvariantCulture );
@@ -183,11 +183,10 @@ public sealed partial class SlangCompiler
 		VfxIncludes.Rewrite( module.ActiveText( stage, active ), request.Annotations, module.Text + "\n" + read.Texts() );
 
 		var spirv = request.Code() ?? throw new ShaderCompileException( module.Path, $"{entry}: Slang returned no code. {request.Diagnostics}" );
-		using ( Zone( CompilePhase.Optimize ) ) spirv = SpirvOptimizer.Optimize( slangDirectory, spirv, out _ );
 		if ( plan is not null ) spirv = EmbeddedGpuDriven.MoveHeap( spirv );
 		if ( stage == StageKind.Pixel ) spirv = Spirv.MoveSet( spirv, 0, 1 );
 		CompiledStage compiled;
-		using ( Zone( CompilePhase.Describe ) ) compiled = StageReflection.Describe( stage, entry, spirv, request.ReflectionJson(), request.Annotations );
+		using ( Zone( CompilePhase.Describe ) ) compiled = StageReflection.Describe( module.Path, stage, entry, spirv, request.ReflectionJson(), request.Annotations );
 		compiled = AppendBuffers( compiled, request.Annotations );
 		if ( plan is not null ) compiled = EmbeddedGpuDriven.Describe( compiled, plan, stage, module.Path );
 		return (compiled, read.Sorted());
@@ -281,28 +280,6 @@ public sealed partial class SlangCompiler
 	}
 }
 
-/// <summary>One stage of a pass module, compiled for some combo values.</summary>
-public sealed class CompiledPassStage
-{
-	/// <summary>The stage: SPIR-V, bindings, <c>$Globals</c>, vertex inputs, specialization constants.</summary>
-	public CompiledStage Stage { get; init; }
-
-	/// <summary>Thread group size of a compute stage; zeros otherwise.</summary>
-	public (int X, int Y, int Z) ThreadGroupSize { get; init; }
-
-	/// <summary>Every file the compile read.</summary>
-	public IReadOnlyList<string> Dependencies { get; init; } = [];
-
-	/// <summary>Compile time, or the cache lookup's.</summary>
-	public double Milliseconds { get; init; }
-
-	/// <summary>Whether it came from the compiler's disk cache.</summary>
-	public bool FromCache { get; init; }
-
-	/// <summary>Whether it came from its module's offline compile (<see cref="SlangOutput"/>), which build-shaders makes.</summary>
-	public bool Offline { get; init; }
-}
-
 /// <summary>
 /// Compiled pass stages on disk, one file per stage and combo values: used while the compiler, the module's text and
 /// every file the compile read are as they were.
@@ -376,10 +353,12 @@ internal static class PassCache
 	}
 
 	/// <summary>An entry's key: the compiler, the stage, module file name and values (<paramref name="key"/>), and the module's text.</summary>
-	internal static string Key( string slangDirectory, string key, PassModule module ) => CompileCache.Hash( $"{Format}|{CompileCache.Identity( slangDirectory )}|{key}|{module.Text}" );
+	internal static string Key( string slangDirectory, string key, PassModule module ) => KeyForIdentity( CompileCache.Identity( slangDirectory ), key, module );
 
-	static string Place( string folder, string key, PassModule module ) =>
-		Path.Combine( folder, $"{Path.GetFileNameWithoutExtension( module.Path )}.{CompileCache.Hash( $"{Path.GetFullPath( module.Path ).ToLowerInvariant()}|{key}" )[..16].ToLowerInvariant()}.bin" );
+	internal static string KeyForIdentity( string identity, string key, PassModule module ) => CompileCache.Hash( $"{Format}|{identity}|{key}|{module.Text}" );
+
+	internal static string Place( string folder, string key, PassModule module, bool legacy = false ) =>
+		Path.Combine( folder, $"{Path.GetFileNameWithoutExtension( module.Path )}.{CompileCache.Hash( $"{Path.GetFullPath( module.Path ).ToLowerInvariant()}|{key}{(!legacy && module.IsGenericForm ? "|generic" : "")}" )[..16].ToLowerInvariant()}.bin" );
 
 	public static CompiledPassStage Load( string folder, IReadOnlyList<SlangOutput> offline, DependencyPaths paths, string slangDirectory, string key, PassModule module )
 	{

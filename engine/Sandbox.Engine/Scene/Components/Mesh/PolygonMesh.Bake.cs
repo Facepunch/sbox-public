@@ -27,13 +27,7 @@ partial class PolygonMesh
 
 		try
 		{
-			// ComputeFaceVertexNormal recomputes the plane of every face it touches, so prime the
-			// same cache Rebuild uses, and leave it as we found it.
-			foreach ( var hFace in Topology.FaceHandles )
-			{
-				PlaneEquation( hFace, out var normal, out _ );
-				_faceNormalCache[hFace] = normal;
-			}
+			CacheFaceNormals();
 
 			foreach ( var hFace in Topology.FaceHandles )
 			{
@@ -120,64 +114,6 @@ partial class PolygonMesh
 			var hash = new HashCode();
 			hash.AddBytes( Bytes( vertex ) );
 			return hash.ToHashCode();
-		}
-	}
-
-	void TriangulateFaceInto( FaceHandle hFace, List<MeshVertex> vertices, List<int> indices )
-	{
-		var positions = Topology.GetFaceVertices( hFace )
-			.Select( x => Positions[x] )
-			.ToArray();
-
-		var faceIndices = TriangulateLocalFace( positions );
-
-		if ( faceIndices.Length < 3 || faceIndices.Length % 3 != 0 )
-			return;
-
-		if ( !GetFaceVerticesConnectedToFace( hFace, out var faceEdges ) || faceEdges.Length != positions.Length )
-			return;
-
-		var startVertex = vertices.Count;
-
-		for ( int i = 0; i < faceEdges.Length; i++ )
-		{
-			var faceEdge = faceEdges[i];
-			var normal = ComputeFaceVertexNormal( faceEdge );
-			ComputeTangentSpaceForFaceVertex( faceEdge, out var u, out var v );
-			CalcTangentAndFlipFromBasis( u, v, normal, out var tangent );
-
-			vertices.Add( new MeshVertex
-			{
-				Position = positions[i],
-				Normal = normal,
-				Tangent = tangent,
-				Texcoord = TextureCoord[faceEdge],
-				LightmapUv = _lightmapUvs.GetValueOrDefault( faceEdge ),
-				Blend = Blends[faceEdge],
-				SecondaryBlend = SecondaryBlends?[faceEdge] ?? default,
-				Color = Colors[faceEdge],
-			} );
-		}
-
-		// Imported faces use the same area cutoff as the Hammer mesh preview.
-		// Existing scene meshes compare the length of the cross product directly.
-		float areaScale = TriangulationTransform.HasValue ? 0.5f : 1f;
-		for ( int i = 0; i < faceIndices.Length; i += 3 )
-		{
-			var a = startVertex + faceIndices[i];
-			var b = startVertex + faceIndices[i + 1];
-			var c = startVertex + faceIndices[i + 2];
-
-			var ab = vertices[b].Position - vertices[a].Position;
-			var ac = vertices[c].Position - vertices[a].Position;
-
-			// Nothing to draw, and they'd only confuse the normals of anything that shares them
-			if ( (Vector3.Cross( ab, ac ).Length * areaScale).AlmostEqual( 0.0f ) )
-				continue;
-
-			indices.Add( a );
-			indices.Add( b );
-			indices.Add( c );
 		}
 	}
 }

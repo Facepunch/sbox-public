@@ -585,8 +585,7 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 
 	private static T ReadValue<T>( ref ByteStream data )
 	{
-		var value = GlobalContext.Current.TypeLibrary.FromBytes<object>( ref data );
-		return (T)value;
+		return GlobalContext.Current.TypeLibrary.FromBytes<T>( ref data );
 	}
 
 	private static void WriteValue<T>( T value, ref ByteStream data )

@@ -154,6 +154,10 @@ internal static partial class InputRouter
 			var escapeTarget = Contexts.FirstOrDefault( x => x.KeyboardState != InputContext.InputState.Ignore && x.KeyboardFocusPanel is not null );
 			if ( escapeTarget is not null && escapeTarget.In_Escape() )
 			{
+				// A text box or other UI took it. Focus that passes keys on to the game leaves it to the game, then the pause menu.
+				if ( escapeTarget.KeyboardState == InputContext.InputState.UI )
+					EscapeWasPressed = false;
+
 				return;
 			}
 
@@ -308,6 +312,9 @@ internal static partial class InputRouter
 		if ( scanButtonCode == ButtonCode.KEY_BACKQUOTE || scanButtonCode == ButtonCode.KEY_TILDE )
 		{
 			if ( !down || repeat ) return;
+
+			// Alt+` is the Windows IME on/off hotkey, not a console toggle
+			if ( modifiers.Contains( KeyboardModifiers.Alt ) ) return;
 
 			if ( Engine.IToolsDll.Current?.ConsoleFocus() ?? false )
 				return;

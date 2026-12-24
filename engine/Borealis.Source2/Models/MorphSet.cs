@@ -26,6 +26,9 @@ public sealed class MorphSet
 	/// <summary>The compiled texture holding every morph's rectangles (<c>m_pTextureAtlas</c>), or null.</summary>
 	public string TextureAtlas { get; init; }
 
+	/// <summary>Decoded mip data shared by this model's draws when the atlas comes from the importer's dependency resolver.</summary>
+	internal Borealis.Source2.Materials.TextureFile AtlasFile { get; init; }
+
 	/// <summary>Flex descs: what a flex rule computes a weight for, named by the morph it weights.</summary>
 	public IReadOnlyList<string> FlexDescs { get; init; } = [];
 
@@ -323,7 +326,11 @@ public sealed class MorphSet
 	public static MorphSet Read( ReadOnlySpan<byte> kv3 )
 	{
 		if ( Kv3.Read( kv3 ) is not Dictionary<string, object> root ) throw new InvalidDataException( "Morph set isn't a KV3 object" );
+		return Read( root );
+	}
 
+	internal static MorphSet Read( Dictionary<string, object> root )
+	{
 		return new MorphSet
 		{
 			Width = (int)Kv.Number( root.Get( "m_nWidth" ) ),

@@ -17,7 +17,7 @@ static partial class MapSceneImporter
 		public static PatchPoint Bilinear( PatchPoint a, PatchPoint b, PatchPoint c, PatchPoint d, float x, float y ) => Lerp( Lerp( a, c, y ), Lerp( b, d, y ), x );
 	}
 
-	static void BakeSubdivision( PolygonMesh mesh, Element data, ReadOnlySpan<N.Vector4> colors, ReadOnlySpan<N.Vector4> blends, ReadOnlySpan<N.Vector4> secondary, Dictionary<HalfEdgeHandle, TileCornerPaint> sourcePaint )
+	internal static void BakeSubdivision( PolygonMesh mesh, Element data, ReadOnlySpan<N.Vector4> colors, ReadOnlySpan<N.Vector4> blends, ReadOnlySpan<N.Vector4> secondary, Dictionary<HalfEdgeHandle, TileCornerPaint> sourcePaint )
 	{
 		if ( data.GetValueOrDefault( "subdivisionData" ) is not Element subdivision || !subdivision.ContainsKey( "subdivisionLevels" ) ) return;
 		var levels = subdivision.Numbers<int>( "subdivisionLevels" );

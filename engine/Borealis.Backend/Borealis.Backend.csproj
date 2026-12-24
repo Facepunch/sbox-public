@@ -29,6 +29,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Borealis.Drawing\Borealis.Drawing.csproj" Private="false" />
+    <ProjectReference Include="..\Borealis.ShaderRuntime\Borealis.ShaderRuntime.csproj" Private="false" />
     <ProjectReference Include="..\Borealis\Borealis.csproj" Private="false" />
     <ProjectReference Include="..\Borealis.Vulkan\Borealis.Vulkan.csproj" Private="false" />
     <ProjectReference Include="..\Borealis.Source2\Borealis.Source2.csproj" Private="false" />

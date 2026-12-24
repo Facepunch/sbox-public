@@ -1,47 +1,17 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
 using Editor.AnimGraph.Nodes;
-using Editor.NodeEditor;
 using Sandbox.Animation;
 
 namespace Editor.AnimGraph;
-
-[NodePage( typeof( StateMachineNode ) )]
-internal sealed class StateMachinePage : Widget, INodePage
-{
-	private readonly StateMachineCanvas _canvas;
-
-	internal StateMachineCanvas Canvas => _canvas;
-	public CanvasWidget ViewCanvas => _canvas;
-	public bool SupportsSecondaryView => true;
-	internal object CaptureSelection() => _canvas.CaptureSelection();
-	internal void RestoreSelection( object state ) => _canvas.RestoreSelection( state );
-	internal void FocusSelection( object state ) => _canvas.FocusSelection( state );
-	internal void NotifySelection() => _canvas.NotifySelection();
-	bool INodePage.CanCutSelection => _canvas.CanCutSelection;
-	bool INodePage.CanCopySelection => _canvas.CanCopySelection;
-	bool INodePage.CanPasteSelection => _canvas.CanPasteSelection;
-	bool INodePage.CutSelection() => _canvas.CutSelection();
-	bool INodePage.CopySelection() => _canvas.CopySelection();
-	bool INodePage.PasteSelection() => _canvas.PasteSelection();
-
-	public StateMachinePage( Widget parent, StateMachineNode node, Window window ) : base( parent )
-	{
-		Layout = Layout.Column();
-		_canvas = new StateMachineCanvas( this, node, window );
-		Layout.Add( _canvas, 1 );
-	}
-
-	public bool Rebind( Node node )
-	{
-		return _canvas.Rebind( node );
-	}
-}
 
 /// <summary>
 /// The pannable, zoomable state machine canvas — states as draggable boxes,
 /// transitions as arrows between them. Alt+drag from a state to create a transition,
 /// double-click a state or transition to step into its graph.
 /// </summary>
-internal sealed class StateMachineCanvas : CanvasWidget
+[NodePage( typeof( StateMachineNode ) )]
+internal sealed class StateMachineCanvas : GraphViewport, INodePage
 {
 	private const string StateClipboardIdent = "animgraph-state";
 	private const string TransitionClipboardIdent = "animgraph-transitions";
@@ -91,10 +61,9 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	private StateMachineNode _node;
 
 	internal StateMachineNode Node => _node;
-	internal static StateMachineCanvas Current { get; private set; }
 
 	public object Selected { get; private set; }
-	public event Action<object> SelectionChanged;
+	public bool SupportsSecondaryView => true;
 
 	private StateMachineNode.State _dragState;
 	private Vector2 _dragOffset;
@@ -120,23 +89,13 @@ internal sealed class StateMachineCanvas : CanvasWidget
 
 	private const float GridStep = 16;
 
-	public StateMachineCanvas( Widget parent, StateMachineNode node, Window window ) : base( parent, window )
+	public StateMachineCanvas( StateMachineNode node, Window window ) : base( window )
 	{
 		_node = node;
-		Current = this;
-
-		MinimumSize = new Vector2( 400, 300 );
 
 		_node.SyncStates();
 		AutoLayout();
-	}
-
-	public override void OnDestroyed()
-	{
-		if ( Current == this )
-			Current = null;
-
-		base.OnDestroyed();
+		GraphClipboard.Bind( this, () => CopySelection(), () => CutSelection(), () => PasteSelection() );
 	}
 
 	/// <summary>
@@ -259,8 +218,6 @@ internal sealed class StateMachineCanvas : CanvasWidget
 
 		Selected = item;
 		NotifySelection();
-		SelectionChanged?.Invoke( item );
-		Update();
 	}
 
 	internal void SelectForTest( object item ) => Select( item );
@@ -307,7 +264,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 
 	/// <summary>
 	/// Points this canvas at the same node in a rebuilt graph, keeping the
-	/// view and selection - no widget churn, no flicker.
+	/// view and selection - no panel churn, no flicker.
 	/// </summary>
 	public bool Rebind( Node node )
 	{
@@ -332,16 +289,8 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		};
 
 		NotifySelection();
-		SelectionChanged?.Invoke( Selected );
-		Update();
-		return true;
-	}
 
-	private void Changed()
-	{
-		_node.Update();
-		Editor.MarkDirty();
-		Update();
+		return true;
 	}
 
 	private bool CanLink( StateMachineNode.State from, StateMachineNode.State to ) =>
@@ -362,7 +311,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 
 		_node.States.Add( state );
 		_node.SyncStates();
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 		Select( state );
 	}
@@ -388,11 +337,11 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	private bool CanPasteState() => GraphClipboard.CanPaste( StateClipboardIdent );
 	private bool CanPasteTransitions() => GraphClipboard.CanPaste( TransitionClipboardIdent );
 
-	internal bool CanCutSelection => CanCopySelection;
-	internal bool CanCopySelection => Selected is StateMachineNode.State or StateMachineNode.Conduit;
-	internal bool CanPasteSelection => CanPasteState() || Selected is StateMachineNode.Conduit && CanPasteTransitions();
+	public bool CanCutSelection => CanCopySelection;
+	public bool CanCopySelection => Selected is StateMachineNode.State or StateMachineNode.Conduit;
+	public bool CanPasteSelection => CanPasteState() || Selected is StateMachineNode.Conduit && CanPasteTransitions();
 
-	internal bool CutSelection()
+	public bool CutSelection()
 	{
 		switch ( Selected )
 		{
@@ -408,7 +357,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		}
 	}
 
-	internal bool CopySelection()
+	public bool CopySelection()
 	{
 		switch ( Selected )
 		{
@@ -423,7 +372,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		}
 	}
 
-	internal bool PasteSelection()
+	public bool PasteSelection()
 	{
 		if ( Selected is StateMachineNode.Conduit conduit && CanPasteTransitions() )
 		{
@@ -477,7 +426,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		}
 		conduit.Graph.RegisterParametersFromNodes( conduit.Graph.AllNodes );
 		Editor.OnTransitionsPasted( conduit, nodes );
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 		Select( conduit );
 	}
@@ -555,7 +504,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		_node.States.Add( state );
 		_node.Conduits.AddRange( outgoingConduits );
 		_node.SyncStates();
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 		Select( state );
 	}
@@ -581,7 +530,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			_node.DefaultState = "";
 
 		_node.SyncStates();
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 		Select( null );
 	}
@@ -592,7 +541,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		var conduit = new StateMachineNode.Conduit { From = from.Name, To = to.Name };
 		conduit.Graph.AddNode( new TransitionNode { Position = new Vector2( 400, 0 ) } );
 		_node.Conduits.Add( conduit );
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 		Select( conduit );
 	}
@@ -601,7 +550,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	{
 		Editor.PushGraphUndo( "Remove Transition" );
 		_node.Conduits.Remove( conduit );
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 		Select( null );
 	}
@@ -610,7 +559,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	{
 		Editor.PushGraphUndo( "Reverse Transition" );
 		(conduit.From, conduit.To) = (conduit.To, conduit.From);
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 	}
 
@@ -618,7 +567,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	{
 		Editor.PushGraphUndo( "Set Exit State" );
 		state.IsExitState = isExitState;
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 	}
 
@@ -632,7 +581,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	{
 		Editor.PushGraphUndo( "Convert State" );
 		state.Type = type;
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 	}
 
@@ -640,7 +589,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	{
 		Editor.PushGraphUndo( "Set Default State" );
 		_node.DefaultState = state.Name;
-		Changed();
+		_node.Update();
 		Editor.PushGraphRedo();
 	}
 
@@ -670,88 +619,85 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		? new Vector2( MathF.Round( p.x / GridStep ) * GridStep, MathF.Round( p.y / GridStep ) * GridStep )
 		: p;
 
-	protected override void OnMousePress( MouseEvent e )
+	protected override void OnMouseDown( MousePanelEvent e )
 	{
 		Focus();
 
-		if ( e.LeftMouseButton && HitButton( e.LocalPosition ) is { } button )
+		if ( e.Button == "mouseleft" && HitButton( Pointer ) is { } button )
 		{
 			Select( button == 0 ? SharedSelection.EntryOverrides : SharedSelection.GlobalTransitions );
 
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
-		if ( e.LeftMouseButton )
+		if ( e.Button == "mouseleft" )
 		{
-			if ( HitState( e.LocalPosition ) is { } state )
+			if ( HitState( Pointer ) is { } state )
 			{
 				Select( state );
 
 				if ( e.HasAlt )
 				{
 					_linkSource = state;
-					_mouse = e.LocalPosition;
+					_mouse = Pointer;
 				}
 				else
 				{
 					_dragState = state;
-					_dragOffset = state.Position - FromCanvas( e.LocalPosition );
+					_dragOffset = state.Position - FromCanvas( Pointer );
 					Editor.PushGraphUndo( "Move State", GraphChangeScope.EditorOnly );
 				}
 			}
 			else
 			{
-				Select( HitTransition( e.LocalPosition ) );
+				Select( HitTransition( Pointer ) );
 
 				if ( Selected is null )
-					StartPan( e.LocalPosition );
+					StartPan( Pointer );
 			}
 
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
-		if ( e.RightMouseButton )
+		if ( e.Button == "mouseright" )
 		{
-			OpenContextMenu( e.LocalPosition );
-			e.Accepted = true;
+			OpenContextMenu( Pointer );
+			e.StopPropagation();
 			return;
 		}
 
-		base.OnMousePress( e );
+		base.OnMouseDown( e );
 	}
 
-	protected override void OnDoubleClick( MouseEvent e )
+	protected override void OnDoubleClick( MousePanelEvent e )
 	{
-		if ( !e.LeftMouseButton )
+		if ( e.Button != "mouseleft" )
 			return;
 
-		if ( HitButton( e.LocalPosition ) is { } button )
+		if ( HitButton( Pointer ) is { } button )
 		{
 			var selection = button == 0 ? SharedSelection.EntryOverrides : SharedSelection.GlobalTransitions;
 			Select( selection );
 			Editor.NavigateInto( selection );
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
-		if ( HitState( e.LocalPosition ) is { } state )
+		if ( HitState( Pointer ) is { } state )
 		{
 			EditState( state );
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
-		if ( HitTransition( e.LocalPosition ) is { } conduit )
+		if ( HitTransition( Pointer ) is { } conduit )
 		{
 			EditConduit( conduit );
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
-
-		AddState( FromCanvas( e.LocalPosition ) );
-		e.Accepted = true;
 	}
 
 	private void EditState( StateMachineNode.State state )
@@ -781,15 +727,15 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		Select( SharedSelection.EntryOverrides );
 	}
 
-	protected override void OnMouseMove( MouseEvent e )
+	protected override void OnMouseMove( MousePanelEvent e )
 	{
-		_mouse = e.LocalPosition;
+		_mouse = Pointer;
 
 		if ( _dragState is not null )
 		{
-			_dragState.Position = Snap( FromCanvas( e.LocalPosition ) + _dragOffset, !e.HasCtrl );
-			Changed();
-			e.Accepted = true;
+			_dragState.Position = Snap( FromCanvas( Pointer ) + _dragOffset, !e.HasCtrl );
+			_node.Update();
+			e.StopPropagation();
 			return;
 		}
 
@@ -797,29 +743,29 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		if ( IsPanning )
 			return;
 
-		var hoverButton = HitButton( e.LocalPosition ) ?? -1;
-		var hoverState = hoverButton >= 0 ? null : HitState( e.LocalPosition );
-		var hoverConduit = hoverState is null && hoverButton < 0 ? HitTransition( e.LocalPosition ) : null;
+		var hoverButton = HitButton( Pointer ) ?? -1;
+		var hoverState = hoverButton >= 0 ? null : HitState( Pointer );
+		var hoverConduit = hoverState is null && hoverButton < 0 ? HitTransition( Pointer ) : null;
 
 		if ( hoverState != _hoverState || hoverConduit != _hoverConduit || hoverButton != _hoverButton || _linkSource is not null )
 		{
 			_hoverState = hoverState;
 			_hoverConduit = hoverConduit;
 			_hoverButton = hoverButton;
-			ToolTip = (hoverButton, hoverState, hoverConduit) switch
+			OnTooltip = View.DocumentationTooltip( hoverButton switch
 			{
-				(0, _, _) => DisplayInfo.ForType( typeof( EntryStateOverrideConditionsNode ) ).Description,
-				(1, _, _) => DisplayInfo.ForType( typeof( GlobalTransitionNode ) ).Description,
-				(_, not null, _) => DisplayInfo.ForType( typeof( StateMachineNode.State ) ).Description,
-				(_, _, not null) => $"{hoverConduit.From} → {hoverConduit.To}\nTransition rules: {hoverConduit.Transitions.Count()}. Select to choose a rule; double-click to open their graph.",
+				0 => DisplayInfo.ForType( typeof( EntryStateOverrideConditionsNode ) ).Description,
+				1 => DisplayInfo.ForType( typeof( GlobalTransitionNode ) ).Description,
+				_ when hoverState != null => DisplayInfo.ForType( typeof( StateMachineNode.State ) ).Description,
 				_ => null
-			};
-			Cursor = hoverState is not null || hoverConduit is not null || hoverButton >= 0 ? CursorShape.Finger : CursorShape.Arrow;
-			Update();
+			} );
+			Tooltip = hoverConduit is null ? null
+				: $"{hoverConduit.From} → {hoverConduit.To}\nTransition rules: {hoverConduit.Transitions.Count()}. Select a rule or double-click to open the graph.";
+			Style.Cursor = hoverState is not null || hoverConduit is not null || hoverButton >= 0 ? "pointer" : "default";
 		}
 	}
 
-	protected override void OnMouseReleased( MouseEvent e )
+	protected override void OnMouseUp( MousePanelEvent e )
 	{
 		if ( _dragState is not null )
 		{
@@ -829,35 +775,36 @@ internal sealed class StateMachineCanvas : CanvasWidget
 
 		if ( _linkSource is not null )
 		{
-			if ( HitState( e.LocalPosition ) is { } target && CanLink( _linkSource, target ) )
+			if ( HitState( Pointer ) is { } target && CanLink( _linkSource, target ) )
 				AddConduit( _linkSource, target );
 
 			_linkSource = null;
-			Update();
 		}
 
-		base.OnMouseReleased( e );
+		base.OnMouseUp( e );
 	}
 
-	protected override void OnKeyPress( KeyEvent e )
+	public override void OnButtonTyped( ButtonEvent e )
 	{
-		switch ( e.Key )
+		switch ( e.Button )
 		{
-			case KeyCode.Delete when Selected is StateMachineNode.State deletedState:
+			case "delete" when Selected is StateMachineNode.State deletedState:
+				e.StopPropagation = true;
 				RemoveState( deletedState );
 				break;
-			case KeyCode.Delete when Selected is StateMachineNode.Conduit conduit:
+			case "delete" when Selected is StateMachineNode.Conduit conduit:
+				e.StopPropagation = true;
 				RemoveConduit( conduit );
 				break;
 			default:
-				base.OnKeyPress( e );
+				base.OnButtonTyped( e );
 				break;
 		}
 	}
 
 	private void OpenContextMenu( Vector2 local )
 	{
-		var menu = new Menu( this );
+		var menu = new UI.Menu();
 
 		if ( HitState( local ) is { } state )
 		{
@@ -878,8 +825,8 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			if ( state.Type == StateMachineNode.StateType.StateMachine )
 				menu.AddOption( "Convert to Blend Tree State", "account_tree", () => ConvertStateType( state, StateMachineNode.StateType.BlendTree ) );
 
-			menu.AddOption( "Cut State", "content_cut", () => CutState( state ), "Ctrl+X" );
-			menu.AddOption( "Copy State", "content_copy", () => CopyState( state ), "Ctrl+C" );
+			menu.AddOption( "Cut State", "content_cut", () => CutState( state ) ).Shortcut = "Ctrl+X";
+			menu.AddOption( "Copy State", "content_copy", () => CopyState( state ) ).Shortcut = "Ctrl+C";
 
 			var transitions = menu.AddMenu( "Add Transition To", "arrow_forward" );
 			foreach ( var to in _node.States.Where( s => s != state ) )
@@ -901,9 +848,10 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			{
 				CopyTransitions( conduit );
 				RemoveConduit( conduit );
-			}, "Ctrl+X" );
-			menu.AddOption( "Copy Transitions", "content_copy", () => CopyTransitions( conduit ), "Ctrl+C" );
-			var paste = menu.AddOption( "Paste Transitions", "content_paste", () => PasteTransitions( conduit ), "Ctrl+V" );
+			} ).Shortcut = "Ctrl+X";
+			menu.AddOption( "Copy Transitions", "content_copy", () => CopyTransitions( conduit ) ).Shortcut = "Ctrl+C";
+			var paste = menu.AddOption( "Paste Transitions", "content_paste", () => PasteTransitions( conduit ) );
+			paste.Shortcut = "Ctrl+V";
 			paste.Enabled = CanPasteTransitions();
 
 			var reverse = menu.AddOption( "Reverse Direction", "swap_horiz", () => ReverseConduit( conduit ) );
@@ -918,7 +866,8 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			menu.AddOption( "Add State", "animation", () => AddState( position ) );
 			menu.AddOption( "Add State Machine State", "hub", () => AddState( position, StateMachineNode.StateType.StateMachine ) );
 			menu.AddOption( "Add Off State", "power_settings_new", () => AddState( position, StateMachineNode.StateType.Off ) );
-			var paste = menu.AddOption( "Paste State", "content_paste", () => PasteState( position ), "Ctrl+V" );
+			var paste = menu.AddOption( "Paste State", "content_paste", () => PasteState( position ) );
+			paste.Shortcut = "Ctrl+V";
 			paste.Enabled = CanPasteState();
 			menu.AddSeparator();
 			menu.AddOption( "Entry Overrides", "login", EditEntryOverrides );
@@ -927,22 +876,20 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			menu.AddOption( "Fit View", "fit_screen", Fit );
 		}
 
-		menu.OpenAtCursor();
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
 	}
 
 	internal void UpdateLiveState()
 	{
-		if ( !Visible )
+		if ( !IsVisible )
 			return;
 
-		var changed = false;
 		if ( _liveStateInfo.Length != _node.States.Count )
 		{
 			_hasLiveStateInfo = new bool[_node.States.Count];
 			_liveStateInfo = new GraphDebug.NodeInfo[_node.States.Count];
 			_liveStateSyncTrackEvents = new GraphDebug.SyncEvent[_node.States.Count][];
 			_liveStateSyncEventIDs = new string[_node.States.Count];
-			changed = true;
 		}
 
 		for ( var i = 0; i < _node.States.Count; i++ )
@@ -957,17 +904,10 @@ internal sealed class StateMachineCanvas : CanvasWidget
 				out var syncTrackEvents,
 				out var syncEventID );
 
-			var eventsChanged = PoseDebug.UpdateEvents( ref _liveStateSyncTrackEvents[i], syncTrackEvents );
-			if ( _hasLiveStateInfo[i] == hasInfo
-				&& _liveStateInfo[i] == info
-				&& !eventsChanged
-				&& _liveStateSyncEventIDs[i] == syncEventID )
-				continue;
-
+			PoseDebug.UpdateEvents( ref _liveStateSyncTrackEvents[i], syncTrackEvents );
 			_hasLiveStateInfo[i] = hasInfo;
 			_liveStateInfo[i] = info;
 			_liveStateSyncEventIDs[i] = syncEventID;
-			changed = true;
 		}
 
 		Editor.TryGetLiveStateMachineState( _node, out var liveState, out var liveFrom, out var liveTransition, out var liveTransitionProgress );
@@ -977,42 +917,26 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		var liveGlobalFrom = liveFrom is not null && liveConduit is null ? liveFrom : null;
 		var liveGlobalTo = liveGlobalFrom is null ? null : liveState;
 
-		if ( !ReferenceEquals( _liveState, liveState )
-			|| !ReferenceEquals( _liveConduit, liveConduit )
-			|| !ReferenceEquals( _liveGlobalFrom, liveGlobalFrom )
-			|| !ReferenceEquals( _liveGlobalTo, liveGlobalTo )
-			|| !ReferenceEquals( _liveTransition, liveTransition )
-			|| _liveTransitionProgress != liveTransitionProgress )
-		{
-			_liveState = liveState;
-			_liveConduit = liveConduit;
-			_liveGlobalFrom = liveGlobalFrom;
-			_liveGlobalTo = liveGlobalTo;
-			_liveTransition = liveTransition;
-			_liveTransitionProgress = liveTransitionProgress;
-			changed = true;
-		}
-
-		if ( changed )
-			Update();
+		_liveState = liveState;
+		_liveConduit = liveConduit;
+		_liveGlobalFrom = liveGlobalFrom;
+		_liveGlobalTo = liveGlobalTo;
+		_liveTransition = liveTransition;
+		_liveTransitionProgress = liveTransitionProgress;
 	}
 
-	protected override void PaintCanvas()
+	protected override void PaintCanvas( Painter painter )
 	{
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WindowBackground );
-		Paint.DrawRect( LocalRect );
-
-		PaintGrid();
+				PaintGrid( painter );
 
 		foreach ( var conduit in _node.Conduits )
-			PaintTransition( conduit );
+			PaintTransition( painter, conduit );
 
-		PaintLiveGlobalTransition();
-		PaintLinkPreview();
+		PaintLiveGlobalTransition( painter );
+		PaintLinkPreview( painter );
 
 		for ( var i = 0; i < _node.States.Count; i++ )
-			PaintState(
+			PaintState( painter,
 				_node.States[i],
 				i == _node.DefaultStateIndex,
 				ReferenceEquals( _liveState, _node.States[i] ),
@@ -1021,8 +945,8 @@ internal sealed class StateMachineCanvas : CanvasWidget
 				_liveStateSyncTrackEvents.ElementAtOrDefault( i ) ?? [],
 				_liveStateSyncEventIDs.ElementAtOrDefault( i ) ?? "" );
 
-		PaintLiveTransitionOverlay();
-		PaintOverlayButtons();
+		PaintLiveTransitionOverlay( painter );
+		PaintOverlayButtons( painter );
 	}
 
 	private int? HitButton( Vector2 local ) =>
@@ -1032,16 +956,16 @@ internal sealed class StateMachineCanvas : CanvasWidget
 	/// Always-visible shortcuts into the machine's shared pages, with a count
 	/// of the transitions / overrides wired up in each.
 	/// </summary>
-	private void PaintOverlayButtons()
+	private void PaintOverlayButtons( Painter painter )
 	{
 		var entries = _node.States.Count( s => _node.EntryConditions?.ConditionFor( s.Name ).IsValid ?? false );
 		var globals = _node.GlobalTransitions.Count( g => g.Condition.IsValid );
 
-		_entriesButton = PaintOverlayButton( new Vector2( 12, 12 ), SharedSelection.EntryOverrides, entries, _hoverButton == 0 );
-		_globalsButton = PaintOverlayButton( new Vector2( _entriesButton.Right + 8, 12 ), SharedSelection.GlobalTransitions, globals, _hoverButton == 1 );
+		_entriesButton = PaintOverlayButton( painter, new Vector2( 12, 12 ), SharedSelection.EntryOverrides, entries, _hoverButton == 0 );
+		_globalsButton = PaintOverlayButton( painter, new Vector2( _entriesButton.Right + 8, 12 ), SharedSelection.GlobalTransitions, globals, _hoverButton == 1 );
 	}
 
-	private Rect PaintOverlayButton( Vector2 position, SharedSelection selection, int count, bool hovered )
+	private Rect PaintOverlayButton( Painter painter, Vector2 position, SharedSelection selection, int count, bool hovered )
 	{
 		var icon = selection.Icon;
 		var label = selection.Title;
@@ -1049,49 +973,60 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		if ( count > 0 )
 			label = $"{label} · {count}";
 
-		Paint.SetDefaultFont( 8, 500 );
-		var rect = new Rect( position, new Vector2( Paint.MeasureText( label ).x + 42, 26 ) );
+		painter.TextStyle = new() { FontSize = 11, FontWeight = 500 };
+		var rect = new Rect( position, new Vector2( painter.MeasureText( label ).x + 42, 26 ) );
 		var active = count > 0;
 
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WindowBackground.Lighten( hovered ? 1.1f : 0.6f ).WithAlpha( 0.95f ) );
-		Paint.DrawRect( rect, 13 );
+		painter.Stroke = default;
+		painter.Fill = GraphColors.Background.Lighten( hovered ? 1.1f : 0.6f ).WithAlpha( 0.95f );
+		painter.Rect( rect, 13 );
 
-		Paint.ClearBrush();
-		Paint.SetPen( selected ? Theme.Red : active ? WireColor.WithAlpha( hovered ? 0.9f : 0.5f ) : Theme.Text.WithAlpha( hovered ? 0.4f : 0.15f ), selected ? 2 : 1.1f );
-		Paint.DrawRect( rect, 13 );
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( selected ? GraphColors.Red : active ? WireColor.WithAlpha( hovered ? 0.9f : 0.5f ) : Color.White.WithAlpha( hovered ? 0.4f : 0.15f ), selected ? 2 : 1.1f );
+		painter.Rect( rect, 13 );
 
-		Paint.SetPen( active ? WireColor : Theme.Text.WithAlpha( hovered ? 0.9f : 0.6f ) );
-		Paint.DrawIcon( rect.Shrink( 12, 0 ), icon, 14, TextFlag.LeftCenter );
-
-		Paint.SetPen( Theme.Text.WithAlpha( hovered || active ? 0.95f : 0.65f ) );
-		Paint.DrawText( rect.Shrink( 12, 0 ), label, TextFlag.RightCenter );
+		var inner = rect.Shrink( 12, 0 );
+		DrawIcon( painter, inner, icon, 14, active ? WireColor : Color.White.WithAlpha( hovered ? 0.9f : 0.6f ) );
+		painter.TextStyle = new() { Color = Color.White.WithAlpha( hovered || active ? 0.95f : 0.65f ), FontSize = 11, FontWeight = 500, Alignment = TextFlag.RightCenter };
+		painter.Text( label, inner );
 
 		return rect;
 	}
 
-	private void PaintGrid()
+	private void PaintGrid( Painter painter )
 	{
 		var step = GridStep * 4 * Zoom;
 		while ( step < 24 ) step *= 2;
 
 		var origin = ToCanvas( Vector2.Zero );
 
-		Paint.ClearBrush();
-		Paint.SetPen( Theme.WindowBackground.Lighten( 0.3f ) );
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( GraphColors.Background.Lighten( 0.3f ) );
 
 		for ( var x = origin.x % step; x < Width; x += step )
-			Paint.DrawLine( new Vector2( x, 0 ), new Vector2( x, Height ) );
+			painter.Line( new Vector2( x, 0 ), new Vector2( x, Height ) );
 
 		for ( var y = origin.y % step; y < Height; y += step )
-			Paint.DrawLine( new Vector2( 0, y ), new Vector2( Width, y ) );
+			painter.Line( new Vector2( 0, y ), new Vector2( Width, y ) );
 	}
 
-	private void PaintArrowLine( Vector2 a, Vector2 b, Color color, float width, bool blocked = false )
+	private static void DrawIcon( Painter painter, Rect rect, string icon, float size, Color tint, TextFlag alignment = TextFlag.LeftCenter )
 	{
-		Paint.ClearBrush();
-		Paint.SetPen( color, width );
-		Paint.DrawLine( a, b );
+		painter.TextStyle = new( "Material Symbols Outlined", size, tint ) { Alignment = alignment };
+		painter.Text( icon, rect );
+	}
+
+	private static void DrawArrow( Painter painter, Vector2 tail, Vector2 tip, float size )
+	{
+		var side = (tip - tail).Normal.Perpendicular * (size * 0.5f);
+		painter.Polygon( [tip, tail - side, tail + side] );
+	}
+
+	private void PaintArrowLine( Painter painter, Vector2 a, Vector2 b, Color color, float width, bool blocked = false )
+	{
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( color, width );
+		painter.Line( a, b );
 
 		var dir = (b - a).Normal;
 		var mid = (a + b) * 0.5f;
@@ -1103,22 +1038,22 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			var d1 = (dir + dir.Perpendicular).Normal * size * 0.5f;
 			var d2 = (dir - dir.Perpendicular).Normal * size * 0.5f;
 
-			Paint.SetPen( color, MathF.Max( width, 2.5f ) );
-			Paint.DrawLine( mid - d1, mid + d1 );
-			Paint.DrawLine( mid - d2, mid + d2 );
+			painter.Stroke = Stroke.Solid( color, MathF.Max( width, 2.5f ) );
+			painter.Line( mid - d1, mid + d1 );
+			painter.Line( mid - d2, mid + d2 );
 			return;
 		}
 
 		// Direction chevron at the midpoint, Mecanim style
-		Paint.ClearPen();
-		Paint.SetBrush( color );
-		Paint.DrawArrow( mid - dir * size * 0.5f, mid + dir * size * 0.5f, size );
+		painter.Stroke = default;
+		painter.Fill = color;
+		DrawArrow( painter, mid - dir * size * 0.5f, mid + dir * size * 0.5f, size );
 	}
 
 	private static readonly Color WireColor = Color.Parse( "#4fc3f7" ) ?? default;
 	private static readonly Color TransitionColor = Color.Parse( "#c0c0c0" ) ?? default;
 
-	private void PaintTransition( StateMachineNode.Conduit conduit )
+	private void PaintTransition( Painter painter, StateMachineNode.Conduit conduit )
 	{
 		if ( !TransitionLine( conduit, out var start, out var end ) )
 			return;
@@ -1135,21 +1070,21 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			: selected ? SelectionColor.Darken( 0.2f )
 			: live ? Color.Cyan
 			: hasTransitions ? TransitionColor
-			: Theme.Red;
+			: GraphColors.Red;
 		var width = (live ? 4 : hovered ? 4.5f : 3) * Zoom;
-		PaintArrowLine( a, b, color, width, blocked: !hasTransitions );
-		PaintTransitionEndpoints( a, b, color, width );
+		PaintArrowLine( painter, a, b, color, width, blocked: !hasTransitions );
+		PaintTransitionEndpoints( painter, a, b, color, width );
 
 		var count = conduit.Transitions.Count();
 		if ( count > 1 )
 		{
 			var scale = MathF.Max( Zoom, 1f );
 			var badge = TransitionBadgeRect( a, b, count );
-			Paint.SetBrush( Theme.WindowBackground );
-			Paint.SetPen( color, scale );
-			Paint.DrawRect( badge, 6 * scale );
-			Paint.SetDefaultFont( 8 * scale, 600 );
-			Paint.DrawText( badge, count.ToString(), TextFlag.Center );
+			painter.Fill = GraphColors.Background;
+			painter.Stroke = Stroke.Solid( color, scale );
+			painter.Rect( badge, 6 * scale );
+			painter.TextStyle = new() { FontSize = 11 * scale, FontWeight = 600, Color = color, Alignment = TextFlag.Center };
+			painter.Text( count.ToString(), badge );
 		}
 	}
 
@@ -1161,7 +1096,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		return new Rect( center - size * 0.5f, size );
 	}
 
-	private void PaintLiveGlobalTransition()
+	private void PaintLiveGlobalTransition( Painter painter )
 	{
 		if ( _liveGlobalFrom is null
 			|| _liveGlobalTo is null
@@ -1170,21 +1105,21 @@ internal sealed class StateMachineCanvas : CanvasWidget
 
 		var a = ToCanvas( start );
 		var b = ToCanvas( end );
-		PaintArrowLine( a, b, Color.Cyan, 4 * Zoom );
-		PaintTransitionEndpoints( a, b, Color.Cyan, 4 * Zoom );
+		PaintArrowLine( painter, a, b, Color.Cyan, 4 * Zoom );
+		PaintTransitionEndpoints( painter, a, b, Color.Cyan, 4 * Zoom );
 	}
 
-	private static void PaintTransitionEndpoints( Vector2 a, Vector2 b, Color color, float width )
+	private static void PaintTransitionEndpoints( Painter painter, Vector2 a, Vector2 b, Color color, float width )
 	{
 		var radius = MathF.Max( width * 2.2f, 6.5f );
 
-		Paint.ClearPen();
-		Paint.SetBrush( color );
-		Paint.DrawCircle( a, radius );
-		Paint.DrawCircle( b, radius );
+		painter.Stroke = default;
+		painter.Fill = color;
+		painter.Circle( a, radius );
+		painter.Circle( b, radius );
 	}
 
-	private void PaintLiveTransitionOverlay()
+	private void PaintLiveTransitionOverlay( Painter painter )
 	{
 		Vector2 start;
 		Vector2 end;
@@ -1204,25 +1139,25 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			return;
 		}
 
-		PaintLiveTransitionFeedback( ToCanvas( start ), ToCanvas( end ) );
+		PaintLiveTransitionFeedback( painter, ToCanvas( start ), ToCanvas( end ) );
 	}
 
-	private void PaintLiveTransitionFeedback( Vector2 a, Vector2 b )
+	private void PaintLiveTransitionFeedback( Painter painter, Vector2 a, Vector2 b )
 	{
 		var progress = _liveTransitionProgress.Clamp( 0.0f, 1.0f );
 		var current = a + (b - a) * progress;
 		var direction = (b - a).Normal;
 		var tracerSize = MathF.Max( 15 * Zoom, 10 );
 
-		Paint.ClearPen();
-		Paint.SetBrush( Color.Cyan.WithAlpha( 0.18f ) );
-		Paint.DrawCircle( current, tracerSize );
-		Paint.SetBrush( Color.Cyan.WithAlpha( 0.35f ) );
-		Paint.DrawCircle( current, tracerSize * 0.7f );
-		Paint.SetBrush( Color.Cyan );
-		Paint.DrawArrow( current - direction * tracerSize * 0.65f, current + direction * tracerSize * 0.35f, tracerSize );
-		Paint.SetBrush( Color.White );
-		Paint.DrawArrow( current - direction * tracerSize * 0.5f, current + direction * tracerSize * 0.25f, tracerSize * 0.65f );
+		painter.Stroke = default;
+		painter.Fill = Color.Cyan.WithAlpha( 0.18f );
+		painter.Circle( current, tracerSize );
+		painter.Fill = Color.Cyan.WithAlpha( 0.35f );
+		painter.Circle( current, tracerSize * 0.7f );
+		painter.Fill = Color.Cyan;
+		DrawArrow( painter, current - direction * tracerSize * 0.65f, current + direction * tracerSize * 0.35f, tracerSize );
+		painter.Fill = Color.White;
+		DrawArrow( painter, current - direction * tracerSize * 0.5f, current + direction * tracerSize * 0.25f, tracerSize * 0.65f );
 
 		if ( Zoom < 0.45f )
 			return;
@@ -1233,22 +1168,21 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		var global = _liveTransition is GlobalTransitionNode ? "Global · " : "";
 		var label = $"{global}{name} · {progress * 100:0}%";
 
-		Paint.SetDefaultFont( 8 * Zoom, 500 );
-		var labelSize = new Vector2( Paint.MeasureText( label ).x + 16 * Zoom, 22 * Zoom );
+		painter.TextStyle = new() { FontSize = 11 * Zoom, FontWeight = 500, Alignment = TextFlag.Center };
+		var labelSize = new Vector2( painter.MeasureText( label ).x + 16 * Zoom, 22 * Zoom );
 		var center = (a + b) * 0.5f + direction.Perpendicular * 18 * Zoom;
 		var rect = new Rect( center - labelSize * 0.5f, labelSize );
 
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WindowBackground.WithAlpha( 0.95f ) );
-		Paint.DrawRect( rect, 11 * Zoom );
-		Paint.ClearBrush();
-		Paint.SetPen( Color.Cyan.WithAlpha( 0.85f ), Zoom );
-		Paint.DrawRect( rect, 11 * Zoom );
-		Paint.SetPen( Theme.Text );
-		Paint.DrawText( rect, label, TextFlag.Center );
+		painter.Stroke = default;
+		painter.Fill = GraphColors.Background.WithAlpha( 0.95f );
+		painter.Rect( rect, 11 * Zoom );
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( Color.Cyan.WithAlpha( 0.85f ), Zoom );
+		painter.Rect( rect, 11 * Zoom );
+		painter.Text( label, rect );
 	}
 
-	private void PaintLinkPreview()
+	private void PaintLinkPreview( Painter painter )
 	{
 		if ( _linkSource is null )
 			return;
@@ -1256,17 +1190,17 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		var target = HitState( _mouse );
 		var valid = target is not null && CanLink( _linkSource, target );
 
-		var color = target is null ? Color.White : valid ? Theme.Green : Theme.Red;
+		var color = target is null ? Color.White : valid ? GraphColors.Green : GraphColors.Red;
 		var a = ToCanvas( ClampToRect( StateRect( _linkSource ), FromCanvas( _mouse ) ) );
 		var b = target is not null && valid ? ToCanvas( ClampToRect( StateRect( target ), _linkSource.Position ) ) : _mouse;
 
 		if ( a.Distance( b ) < 16 )
 			return;
 
-		PaintArrowLine( a, b, color, 2 );
+		PaintArrowLine( painter, a, b, color, 2 );
 	}
 
-	private void PaintState(
+	private void PaintState( Painter painter,
 		StateMachineNode.State state,
 		bool isDefault,
 		bool isLiveState,
@@ -1276,34 +1210,36 @@ internal sealed class StateMachineCanvas : CanvasWidget
 		string syncEventID )
 	{
 		var rect = ToCanvas( StateRect( state ) );
+		if ( !LocalRect.IsInside( rect ) ) return;
+
 		var titleRect = new Rect( rect.Left, rect.Top, rect.Width, 44 * Zoom );
 		var selected = ReferenceEquals( Selected, state );
 		var hovered = state == _hoverState || state == _linkSource;
 		var isOff = state.Type == StateMachineNode.StateType.Off;
-		var primary = isOff ? Color.Gray : isDefault ? Theme.Green : Theme.Blue;
+		var primary = isOff ? Color.Gray : isDefault ? GraphColors.Green : GraphColors.Blue;
 		var radius = 5 * Zoom;
 
 		if ( hasLiveInfo && liveInfo.IsInitialized && !liveInfo.IsValid )
 		{
-			Paint.ClearBrush();
-			Paint.SetPen( Color.Red, 2.0f * Zoom );
-			Paint.DrawRect( rect.Grow( 4 * Zoom ), radius + 4 * Zoom );
+			painter.Fill = default;
+			painter.Stroke = Stroke.Solid( Color.Red, 2.0f * Zoom );
+			painter.Rect( rect.Grow( 4 * Zoom ), radius + 4 * Zoom );
 		}
 
-		Paint.ClearPen();
-		Paint.SetBrush( Color.Black.WithAlpha( 0.3f ) );
-		Paint.DrawRect( rect + new Vector2( 0, 3 * Zoom ), radius );
+		painter.Stroke = default;
+		painter.Fill = Color.Black.WithAlpha( 0.3f );
+		painter.Rect( rect + new Vector2( 0, 3 * Zoom ), radius );
 
-		Paint.SetBrush( primary.Darken( hovered || selected ? 0.5f : 0.6f ) );
-		Paint.DrawRect( rect, radius );
+		painter.Fill = primary.Darken( hovered || selected ? 0.5f : 0.6f );
+		painter.Rect( rect, radius );
 
-		Paint.ClearBrush();
+		painter.Fill = default;
 		var edgeColor = selected ? SelectionColor
 			: isLiveState ? Color.Cyan
 			: primary.WithAlpha( hovered ? 0.9f : 0.5f );
 		var edgeWidth = isLiveState ? 5 : selected ? 2 : 1.2f;
-		Paint.SetPen( edgeColor, edgeWidth * Zoom );
-		Paint.DrawRect( rect, radius );
+		painter.Stroke = Stroke.Solid( edgeColor, edgeWidth * Zoom );
+		painter.Rect( rect, radius );
 
 		var inner = titleRect.Shrink( 9 * Zoom, 0 );
 
@@ -1312,18 +1248,14 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			: state.Type == StateMachineNode.StateType.StateMachine ? "hub"
 			: isDefault ? "play_arrow" : "animation";
 
-		Paint.ClearBrush();
-		Paint.SetPen( primary.Lighten( 0.7f ).WithAlpha( 0.8f ) );
-		Paint.DrawIcon( inner, icon, 15 * Zoom, TextFlag.LeftCenter );
-
-		Paint.SetDefaultFont( 8 * Zoom, 500 );
-		Paint.SetPen( Theme.Text.WithAlpha( hovered || selected ? 1f : 0.9f ) );
-		Paint.DrawText( titleRect, state.Name );
+		DrawIcon( painter, inner, icon, 15 * Zoom, primary.Lighten( 0.7f ).WithAlpha( 0.8f ) );
+		painter.TextStyle = new() { FontSize = 11 * Zoom, FontWeight = 500, Alignment = TextFlag.Center,
+			Color = Color.White.WithAlpha( hovered || selected ? 1f : 0.9f ) };
+		painter.Text( state.Name, titleRect );
 
 		if ( _node.EntryConditions?.ConditionFor( state.Name ).IsValid ?? false )
 		{
-			Paint.SetPen( Theme.Yellow.WithAlpha( 0.9f ) );
-			Paint.DrawIcon( inner, "login", 13 * Zoom, TextFlag.RightCenter );
+			DrawIcon( painter, inner, "login", 13 * Zoom, GraphColors.Yellow.WithAlpha( 0.9f ), TextFlag.RightCenter );
 		}
 
 		var debugRect = new Rect(
@@ -1332,7 +1264,7 @@ internal sealed class StateMachineCanvas : CanvasWidget
 			rect.Width - PoseDebug.Margin * 2.0f * Zoom,
 			PoseDebug.Height * Zoom );
 
-		PoseDebug.PaintDebugInfo(
+		PoseDebug.PaintDebugInfo( painter,
 			debugRect,
 			hasLiveInfo && liveInfo.IsActive && liveInfo.Kind == GraphValueKind.Pose,
 			liveInfo,

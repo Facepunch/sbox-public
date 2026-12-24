@@ -9,7 +9,7 @@ namespace Facepunch.ProjectBuild;
 class Program
 {
 	/// <summary>
-	/// Builds a project for distribution or seeds the shipped assembly cache.
+	/// Builds a project for distribution or builds a bundled addon.
 	/// </summary>
 	[STAThread]
 	public static int Main( string[] args )
@@ -22,25 +22,17 @@ class Program
 			outputPath = Path.GetFullPath( outputPath );
 		}
 
-		var seed = Array.IndexOf( args, "--seed-cache" ) >= 0;
-		Project.SkipEditorCompilation = seed || Array.IndexOf( args, "--runtime-only" ) >= 0;
-		if ( seed && outputPath is null )
-		{
-			Console.Error.WriteLine( "ProjectBuild: supply --out for a seed or run SboxBuild build-addons --seed-only to publish the bundled cache." );
-			return 1;
-		}
+		var bundled = Array.IndexOf( args, "--bundled" ) >= 0;
+		Project.SkipEditorCompilation = bundled || Array.IndexOf( args, "--runtime-only" ) >= 0;
 
 		using var appSystem = new ToolAppSystem();
 		if ( !Application.IsEditor )
 			throw new InvalidOperationException( "ProjectBuild requires tool mode so every dependency compiles from source." );
 
-		projectPath = Path.GetFullPath( projectPath );
-		if ( outputPath is null && Project.IsBundledProjectPath( projectPath ) )
-		{
-			Console.Error.WriteLine( "ProjectBuild: run SboxBuild build-addons --seed-only for bundled projects, or specify an output directory." );
-			return 1;
-		}
-		return BuildProject( projectPath, outputPath, seed );
+		if ( bundled )
+			return BuildProjects( Project.BundledProjects.Select( Path.GetFullPath ).ToArray(), null );
+
+		return BuildProjects( [Path.GetFullPath( projectPath )], outputPath );
 	}
 
 	static string GetArgument( string[] args, string name )
@@ -49,53 +41,45 @@ class Program
 		return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
 	}
 
-	/// <summary>
-	/// Compiles a project in Release and writes its assemblies into <paramref name="outputPath"/>.
-	/// </summary>
-	static int BuildProject( string projectPath, string outputPath, bool seed )
+	// Compile the whole set before writing any project. The existing addon packaging
+	// already includes the .bin directory under each project root.
+	static int BuildProjects( string[] paths, string outputPath )
 	{
-		var project = Project.AddFromFile( projectPath );
-		outputPath ??= Path.Combine( project.GetRootPath(), ".bin" );
-
-		var compiler = project.Compiler;
-		if ( compiler is null )
+		var projects = paths.Select( path => Project.AddFromFile( path ) ).ToArray();
+		foreach ( var project in projects )
 		{
-			Console.Error.WriteLine( $"ProjectBuild: {projectPath} has no code to compile" );
-			return 1;
+			var compiler = project.Compiler;
+			if ( compiler is null )
+			{
+				Console.Error.WriteLine( $"ProjectBuild: {project.ConfigFilePath} has no code to compile" );
+				return 1;
+			}
+
+			compiler.SetConfiguration( compiler.GetConfiguration() with { ReleaseMode = Compiler.ReleaseMode.Release } );
+			if ( Project.BundledProjectPath( project.ConfigFilePath ) is { } bundled )
+			{
+				compiler.PrepareCacheKey = bundled != Project.MenuProject;
+				compiler.DiskCache = null;
+				compiler.UseAbsoluteSourcePaths = false;
+			}
 		}
 
-		var settings = compiler.GetConfiguration() with
-		{
-			ReleaseMode = Compiler.ReleaseMode.Release
-		};
-		compiler.SetConfiguration( settings );
-		compiler.PrepareCacheKey = seed;
-		if ( compiler.PrepareCacheKey )
-			compiler.UseAbsoluteSourcePaths = false;
+		if ( !SyncContext.RunBlocking( Project.CompileAsync() ) ) return 1;
 
-		bool success = SyncContext.RunBlocking( Project.CompileAsync() );
-		if ( !success )
+		foreach ( var project in projects )
 		{
-			Console.Error.WriteLine( $"ProjectBuild: {project.Config.FullIdent} failed to compile" );
-			return 1;
+			var directory = outputPath ?? Path.Combine( project.GetRootPath(), ".bin" );
+			if ( Project.BundledProjectPath( project.ConfigFilePath ) is { } bundled )
+			{
+				Directory.CreateDirectory( directory );
+				project.Compiler.Output.WritePrecompiled( directory, bundled == Project.SandboxProject );
+			}
+			else if ( !CopyCompilerOutput( project, directory ) )
+			{
+				return 1;
+			}
+			Console.WriteLine( $"ProjectBuild: compiled to {directory}" );
 		}
-
-		if ( seed && compiler.Output.CacheKey is null )
-		{
-			Console.Error.WriteLine( $"ProjectBuild: could not identify the build inputs for {compiler.AssemblyName}" );
-			return 1;
-		}
-
-		if ( seed )
-		{
-			AssemblyDiskCache.Write( outputPath, compiler.Output.CacheKey, compiler.Output.AssemblyData );
-		}
-		else if ( !CopyCompilerOutput( project, outputPath ) )
-		{
-			return 1;
-		}
-
-		Console.WriteLine( $"ProjectBuild: compiled to {outputPath}" );
 		return 0;
 	}
 

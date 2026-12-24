@@ -109,6 +109,6 @@ internal sealed partial class MeshRenderFeature
 	{
 		if ( !obj.NeedsLightProbe || volumes.Count == 0 ) return null;
 		var probe = ProbeFor( obj, volumes, volumesKey, center, extents, 0 );
-		return probe >= 0 ? volumes[probe].Attributes : null;
+		return probe >= 0 ? volumes[probe].RequestAttributes() : null;
 	}
 }

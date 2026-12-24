@@ -19,7 +19,7 @@ class FacetGroupNode : TreeNode.SmallHeader
 
 		foreach ( var entry in _facet.Entries )
 		{
-			if ( entry.Name is "game" or "library" ) continue;
+			if ( entry.Name == "game" ) continue;
 			AddItem( new FacetValueNode( entry, _facet.Name ) );
 		}
 	}

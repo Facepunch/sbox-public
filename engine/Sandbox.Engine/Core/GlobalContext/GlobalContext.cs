@@ -1,4 +1,4 @@
-﻿using Facepunch.ActionGraphs;
+using Facepunch.ActionGraphs;
 using Sandbox.Internal;
 using Sandbox.Utility;
 using System.Reflection;
@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace Sandbox.Engine;
 
-internal partial class GlobalContext
+internal partial class GlobalContext : Sandbox.UI.IUIContext
 {
 	/// <summary>
 	/// Sandbox.GameInstance or Sandbox.Menu
@@ -89,6 +89,7 @@ internal partial class GlobalContext
 	{
 		get
 		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not support scene scripting." );
 			_ = TypeLibrary;
 			return scripting ??= new ScriptSystem( this );
 		}
@@ -96,6 +97,7 @@ internal partial class GlobalContext
 
 	private void DisposeScripting()
 	{
+		if ( Application.IsStandalonePanelBuild ) return;
 		scripting?.Dispose();
 		scripting = null;
 	}
@@ -227,11 +229,18 @@ internal partial class GlobalContext
 	public LanguageContainer Language { get; set; }
 
 	/// <summary>
-	/// Per-context lookup of loaded <see cref="Sandbox.Surface"/> instances by their physics index.
+	/// Per-context lookup of loaded surfaces by physics index and name hash.
 	/// Kept here so Menu and Game contexts each maintain their own set, preventing
 	/// game-session teardown from clearing surfaces owned by the persistent menu context.
 	/// </summary>
 	internal Dictionary<int, Sandbox.Surface> Surfaces { get; } = new();
+	internal Dictionary<uint, Sandbox.Surface> SurfacesByNameHash { get; } = new();
+
+	internal void ClearSurfaces()
+	{
+		Surfaces.Clear();
+		SurfacesByNameHash.Clear();
+	}
 
 	/// <summary>
 	/// The global context for the game, which holds references to various systems and libraries used throughout the game.
@@ -283,7 +292,7 @@ internal partial class GlobalContext
 		ResourceSystem?.Clear();
 		ResourceSystem = new ResourceSystem();
 
-		Surfaces.Clear();
+		ClearSurfaces();
 	}
 
 	/// <summary>
@@ -307,7 +316,7 @@ internal partial class GlobalContext
 		ResourceSystem?.Clear();
 		ResourceSystem = null;
 
-		Surfaces.Clear();
+		ClearSurfaces();
 
 		EventSystem?.Dispose();
 		EventSystem = null;

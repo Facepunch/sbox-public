@@ -40,6 +40,7 @@ namespace Sandbox.UI
 		/// texture if the panel changes size, so I wouldn't hold onto this object.
 		/// </summary>
 		public Texture RenderTexture { get; private set; }
+		internal object CaptureOwner { get; set; }
 
 		/// <summary>
 		/// The Scene this panel renders.
@@ -65,6 +66,17 @@ namespace Sandbox.UI
 
 		private Scene _renderScene;
 		private bool _ownsScene;
+
+		/// <summary>
+		/// When false, the panel renders <see cref="RenderScene"/> without ticking it, for an owner that ticks it,
+		/// such as an editor scene.
+		/// </summary>
+		internal bool TickScene { get; set; } = true;
+
+		/// <summary>
+		/// Gizmos drawn into this instance render with the scene.
+		/// </summary>
+		internal Gizmo.Instance GizmoInstance { get; set; }
 
 		public ScenePanel()
 		{
@@ -97,9 +109,12 @@ namespace Sandbox.UI
 			if ( !scene.IsValid() )
 				return;
 
-			using ( scene.PushScope() )
+			if ( TickScene )
 			{
-				scene.GameTick( RealTime.Delta );
+				using ( scene.PushScope() )
+				{
+					scene.GameTick( RealTime.Delta );
+				}
 			}
 
 			// Tick callbacks can delete the panel or replace its scene.
@@ -182,14 +197,19 @@ namespace Sandbox.UI
 				var wantedReflections = sceneCamera.WantsScreenSpaceReflections;
 				sceneCamera.WantsScreenSpaceReflections = false;
 
+				// The camera draws the active instance's world
+				var previousGizmo = Gizmo.Active;
+				if ( GizmoInstance is not null ) Gizmo.Active = GizmoInstance;
+
 				try
 				{
 					RenderScene.PrepareSceneForRendering();
 					camera.InitializeRendering();
-					camera.RenderToTexture( RenderTexture );
+					camera.RenderToTexture( RenderTexture, new Sandbox.Rendering.ViewSetup { CaptureOwner = CaptureOwner } );
 				}
 				finally
 				{
+					Gizmo.Active = previousGizmo;
 					sceneCamera.WantsScreenSpaceReflections = wantedReflections;
 				}
 			}

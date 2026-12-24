@@ -120,7 +120,7 @@ public class BodyGroupsControlWidget : ControlWidget
 			return;
 		}
 
-		var v = SerializedProperty.GetValue<ulong?>() ?? Model?.Parts.DefaultMask ?? 0;
+		var (mask, mixedBits) = GetSelection();
 
 		var grid = Layout as GridLayout;
 		grid.HorizontalSpacing = 8;
@@ -134,11 +134,37 @@ public class BodyGroupsControlWidget : ControlWidget
 
 			grid.AddCell( 0, i, new Label( $"{part.Name}:", this ) );
 			var select = grid.AddCell( 1, i, new ComboBox( this ) );
+			var mixed = (mixedBits & part.Mask) != 0;
 
-			foreach ( var c in part.Choices )
+			// Procedural meshes can share a name. Use the choice index for selection.
+			var choices = part.Choices;
+			var showIndex = choices.DistinctBy( x => x.Name ).Count() != choices.Count;
+			for ( int index = 0; index < choices.Count; index++ )
 			{
-				select.AddItem( $"{c.Name}", onSelected: () => SetModelMask( part, c ), selected: (v & part.Mask) == c.Mask && !SerializedProperty.IsMultipleDifferentValues );
+				var choice = choices[index];
+				var label = choice.Name;
+				if ( string.IsNullOrWhiteSpace( label ) )
+					label = $"Choice {index}";
+				else if ( showIndex )
+					label = $"{label} ({index})";
+
+				select.AddItem( label, selected: !mixed && (mask & part.Mask) == choice.Mask );
 			}
+
+			if ( mixed )
+			{
+				// Keep the real choices at their model indices, including choice zero.
+				select.AddItem( "Multiple Values", enabled: false );
+				select.CurrentIndex = choices.Count;
+			}
+
+			// Populating the combo changes its index too. Refreshing the inspector must never write a mask.
+			select.ItemChanged += () =>
+			{
+				var index = select.CurrentIndex;
+				if ( (uint)index < choices.Count )
+					SetModelMask( part, choices[index] );
+			};
 
 			i++;
 		}
@@ -154,16 +180,27 @@ public class BodyGroupsControlWidget : ControlWidget
 		Rebuild();
 	}
 
-	private void SetModelMask( Model.BodyPart part, Model.BodyPart.Choice c )
+	private ulong GetMask( SerializedProperty property ) => property.GetValue<ulong?>() ?? Model?.Parts.DefaultMask ?? 0;
+
+	private (ulong Mask, ulong MixedBits) GetSelection()
+	{
+		var mask = GetMask( SerializedProperty );
+		ulong mixedBits = 0;
+		if ( SerializedProperty.IsMultipleValues )
+		{
+			foreach ( var property in SerializedProperty.MultipleProperties )
+				mixedBits |= mask ^ GetMask( property );
+		}
+
+		return (mask, mixedBits);
+	}
+
+	private void SetModelMask( Model.BodyPart part, Model.BodyPart.Choice choice )
 	{
 		PropertyStartEdit();
 
-		var v = SerializedProperty.GetValue<ulong?>() ?? Model?.Parts.DefaultMask ?? 0;
-
-		v = v & ~part.Mask;
-		v = v | c.Mask;
-
-		SerializedProperty.SetValue( v );
+		foreach ( var property in SerializedProperty.MultipleProperties )
+			property.SetValue( (GetMask( property ) & ~part.Mask) | choice.Mask );
 
 		PropertyFinishEdit();
 	}
@@ -173,7 +210,7 @@ public class BodyGroupsControlWidget : ControlWidget
 		get
 		{
 			var hc = new HashCode();
-			hc.Add( base.ValueHash );
+			hc.Add( GetSelection() );
 			hc.Add( Model );
 
 			if ( Model is not null )

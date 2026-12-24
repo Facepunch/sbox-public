@@ -29,6 +29,12 @@ PanelHead
 			@include platform-tile;
 			background-size: cover;
 			background-position: center;
+
+			// A picture - a game's or a map's - is a square with its corners rounded, not a glyph's circle
+			&.art
+			{
+				border-radius: $platform-radius;
+			}
 		}
 
 		.title
@@ -45,6 +51,12 @@ PanelHead
 	.spacer
 	{
 		flex-grow: 1;
+	}
+
+	// The search has the room instead
+	&.searching > .spacer
+	{
+		display: none;
 	}
 
 	.tool

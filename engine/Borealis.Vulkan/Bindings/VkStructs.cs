@@ -583,6 +583,30 @@ internal unsafe struct VkDeviceCreateInfo
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkPhysicalDeviceMemoryPriorityFeaturesEXT
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public uint memoryPriority;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public uint pageableDeviceLocalMemory;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkMemoryPriorityAllocateInfoEXT
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public float priority;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct VkMemoryAllocateInfo
 {
 	public VkStructureType sType;
@@ -1573,6 +1597,14 @@ internal unsafe struct VkPhysicalDevicePresentModeFifoLatestReadyFeaturesEXT
 	public VkStructureType sType;
 	public void* pNext;
 	public uint presentModeFifoLatestReady;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkSurfaceFullScreenExclusiveInfoEXT
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public int fullScreenExclusive;
 }
 
 [StructLayout( LayoutKind.Sequential )]

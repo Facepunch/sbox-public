@@ -99,6 +99,7 @@ public abstract partial class ToolMode
 		}
 
 		SnapGrid ??= new SnapGrid();
+		SnapGrid.Snapped = held;
 		SnapGrid.Update( Scene.SceneWorld, preview.GameObject, aimPoint, surface.Forward );
 		if ( !SnapGrid.HasValidSnap ) return;
 

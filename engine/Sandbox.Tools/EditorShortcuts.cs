@@ -114,8 +114,12 @@ public static class EditorShortcuts
 
 	internal static bool Invoke( string keys, bool force = false )
 	{
-		// Don't invoke shortcuts if the focus widget if we're typing in a LineEdit and holding CTRL or ALT (Not SHIFT since it's used for capital letters)
-		if ( (Application.FocusWidget is LineEdit || Application.FocusWidget is TextEdit) && (!keys.Split( "+" ).Any( x => x == "CTRL" || x == "ALT" ) || keys == "CTRL+A" || keys == "CTRL+C" || keys == "CTRL+V" || keys == "CTRL+X") ) return false;
+		// Leave typing, selection and clipboard shortcuts to the focused text field.
+		if ( Application.FocusWidget is LineEdit or TextEdit or PanelSurfaceWidget { Surface.Focus: Sandbox.UI.TextEntry } )
+		{
+			if ( keys is "CTRL+A" or "CTRL+C" or "CTRL+V" or "CTRL+X" || !keys.Split( '+' ).Any( x => x is "CTRL" or "ALT" ) )
+				return false;
+		}
 
 		// widgets first, then work up to app-level
 		bool hasInvoked = false;

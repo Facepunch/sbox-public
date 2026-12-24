@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Sandbox.ContentBuild;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,19 +13,38 @@ namespace ContentBuild;
 [TestClass]
 public class CompilerWorkerTests
 {
-	static string Dotnet => Environment.GetEnvironmentVariable( "DOTNET_HOST_PATH" ) ?? "dotnet";
+	/// <summary>
+	/// The dotnet running these tests when it is one (SboxBuild test runs them on game/bin/dotnet's), so the workers
+	/// run on the same runtime. DOTNET_HOST_PATH is the SDK's, which dotnet test sets for itself.
+	/// </summary>
+	static string Dotnet => Path.GetFileNameWithoutExtension( Environment.ProcessPath ) == "dotnet"
+		? Environment.ProcessPath
+		: Environment.GetEnvironmentVariable( "DOTNET_HOST_PATH" ) ?? "dotnet";
+
+	static readonly Lazy<MetadataReference[]> References = new( () =>
+		((string)AppContext.GetData( "TRUSTED_PLATFORM_ASSEMBLIES" )).Split( Path.PathSeparator )
+			.Select( x => (MetadataReference)MetadataReference.CreateFromFile( x ) ).ToArray() );
+
+	// Share immutable compiler output only; each test still owns its directory, process and protocol state.
+	static readonly ConcurrentDictionary<string, Lazy<byte[]>> Programs = new();
+
+	static byte[] Compile( string source )
+	{
+		var compilation = CSharpCompilation.Create( "worker", [CSharpSyntaxTree.ParseText( source )], References.Value, new CSharpCompilationOptions( OutputKind.ConsoleApplication ) );
+		using var stream = new MemoryStream();
+		var emitted = compilation.Emit( stream );
+		Assert.IsTrue( emitted.Success, string.Join( "\n", emitted.Diagnostics ) );
+		return stream.ToArray();
+	}
 
 	/// <summary>
 	/// A console program compiled from source, to run with dotnet.
 	/// </summary>
 	static string Emit( string directory, string source )
 	{
-		var references = ((string)AppContext.GetData( "TRUSTED_PLATFORM_ASSEMBLIES" )).Split( Path.PathSeparator )
-			.Select( x => MetadataReference.CreateFromFile( x ) );
-		var compilation = CSharpCompilation.Create( "worker", [CSharpSyntaxTree.ParseText( source )], references, new CSharpCompilationOptions( OutputKind.ConsoleApplication ) );
 		var assembly = Path.Combine( directory, "worker.dll" );
-		var emitted = compilation.Emit( assembly );
-		Assert.IsTrue( emitted.Success, string.Join( "\n", emitted.Diagnostics ) );
+		var program = Programs.GetOrAdd( source, text => new Lazy<byte[]>( () => Compile( text ) ) );
+		File.WriteAllBytes( assembly, program.Value );
 		File.WriteAllText( Path.Combine( directory, "worker.runtimeconfig.json" ), System.Text.Json.JsonSerializer.Serialize( new
 		{
 			runtimeOptions = new { tfm = $"net{Environment.Version.Major}.0", framework = new { name = "Microsoft.NETCore.App", version = $"{Environment.Version.Major}.{Environment.Version.Minor}.0" } }
@@ -110,16 +130,34 @@ public class CompilerWorkerTests
 				var root = new ContentRoot( "test", directory, directory );
 				var source = Path.Combine( directory, "a.vtex" );
 				var staging = Directory.CreateDirectory( Path.Combine( directory, "staging" ) ).FullName;
-				var job = Task.Run( () => compiler.Compile( new CompileJob( root, [], source, staging, [] ), default ) );
 				using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) );
-				while ( !File.Exists( $"{source}.waiting" ) ) await Task.Delay( 10, timeout.Token );
+				// Compile blocks while talking to the child process; don't wait for a saturated test-host thread pool.
+				var job = Task.Factory.StartNew( () => compiler.Compile( new CompileJob( root, [], source, staging, [] ), timeout.Token ),
+					CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
+				try
+				{
+					while ( !File.Exists( $"{source}.waiting" ) )
+					{
+						if ( job.IsCompleted )
+						{
+							var early = await job;
+							Assert.Fail( $"The worker exited before accepting the job: {early.Log}" );
+						}
+						await Task.Delay( 10, timeout.Token );
+					}
 
-				compiler.Finished();
-				File.WriteAllText( $"{source}.release", "" );
-				var result = await job;
-				Assert.IsTrue( result.Success, result.Log );
-				Assert.AreEqual( 1, compiler.Launches );
-				Assert.AreEqual( 0, compiler.Ended.Count );
+					compiler.Finished();
+					File.WriteAllText( $"{source}.release", "" );
+					var result = await job;
+					Assert.IsTrue( result.Success, result.Log );
+					Assert.AreEqual( 1, compiler.Launches );
+					Assert.AreEqual( 0, compiler.Ended.Count );
+				}
+				finally
+				{
+					timeout.Cancel();
+					await job; // No worker may still be using the temporary files when cleanup removes them.
+				}
 			}
 			finally { compiler.Finished(); }
 		}

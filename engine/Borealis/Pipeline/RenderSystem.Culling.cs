@@ -52,8 +52,7 @@ public sealed partial class RenderSystem
 		if ( collectedResident )
 		{
 			using var resident = Zones.CollectResident.Start();
-			transforms.World = world;
-			transforms.Clear();
+			BeginTransforms( world );
 			mainPass.ResidentHolds = aggregates.CollectHolds( world, mainPass, transforms );
 			mainPass.TreeKept = aggregates.CollectTreeKept( world, mainPass );
 		}
@@ -341,7 +340,7 @@ public sealed partial class RenderSystem
 			if ( shadow )
 			{
 				if ( !f.DrawsShadows || !f.CastsShadow( obj ) ) continue;
-				// A static caster that animates vertices is drawn live: never in a cache, the sun's settled far cascade included
+				// A static caster that animates vertices is drawn live: never in the cache it draws over
 				if ( filter == StaticFilter.NoStatic && obj.CachesAsStatic ) continue;
 				if ( filter >= StaticFilter.Settled && !TakesCaster( pass, filter, obj, world.MovedStamps[i] ) ) continue;
 			}
@@ -422,6 +421,9 @@ public sealed partial class RenderSystem
 	/// </summary>
 	static bool TakesCaster( ViewPass pass, StaticFilter filter, RenderObject obj, ulong moved )
 	{
+		if ( filter == StaticFilter.Distant )
+			return TakesSettled( pass, StaticFilter.Settled, obj.IsStatic, moved );
+
 		if ( !DrawnLive( pass, obj ) ) return TakesSettled( pass, filter, obj.IsStatic, moved );
 		return filter == StaticFilter.Unsettled || (pass.SplitsLods && obj.AnimatesVertices && !obj.AnimatesAllLods);
 	}

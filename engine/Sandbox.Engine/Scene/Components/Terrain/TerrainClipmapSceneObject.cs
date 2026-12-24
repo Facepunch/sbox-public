@@ -5,13 +5,12 @@ using static Sandbox.TerrainClipmap;
 namespace Sandbox;
 
 /// <summary>
-/// Renders the terrain clipmap as instanced meshlets, frustum culled on the CPU.
+/// Renders the terrain's quadtree nodes (<see cref="TerrainLodSelection"/>) as instanced meshlets, picked per camera by
+/// screen-space error and frustum culled on the CPU.
 /// </summary>
 internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 {
-	public int BlockSize;
-	public float UnitsPerTexel;
-	public float HeightScale;
+	public bool InProbeVolume;
 
 	// A queued normal bake, run on the render thread before we draw so every pass this frame samples fresh data
 	public void QueueBake( CommandList bake )
@@ -54,19 +53,112 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		using ( Borealis.RedrawnEveryFrame.OneOff() ) bake.ExecuteOnRenderThread();
 	}
 
+	/// <summary>What nodes are picked and culled by, besides the view.</summary>
+	public readonly record struct LodInputs()
+	{
+		/// <summary>The heightmap's tile heights, which bound the nodes. Nothing draws without them.</summary>
+		public TerrainHeightBounds Bounds { get; init; }
+
+		/// <summary>The nodes' errors. Without it nodes are judged by their height range.</summary>
+		public TerrainLodTree Tree { get; init; }
+
+		public TerrainHoles Holes { get; init; }
+
+		/// <summary>A texel region edited on the GPU that the CPU doesn't have yet: drawn in full detail, unculled by height.</summary>
+		public RectInt? Dirty { get; init; }
+
+		/// <summary>A texel region whose heights changed since <see cref="Tree"/> was built.</summary>
+		public RectInt? Stale { get; init; }
+
+		public Transform Transform { get; init; } = Transform.Zero;
+		public float UnitsPerTexel { get; init; }
+		public float HeightScale { get; init; }
+
+		/// <summary>How far vertex displacement can move the surface off the heightmap: node bounds grow by it, and nodes within
+		/// <see cref="DisplacementDistance"/> count it as error.</summary>
+		public float HeightMargin { get; init; }
+		public float DisplacementDistance { get; init; }
+
+		/// <summary>The main camera in terrain-local space, which shadow passes pick nodes for. A camera pass uses its own camera.</summary>
+		public Vector3 Camera { get; init; }
+
+		/// <summary>The main camera's (<see cref="TerrainLodSelection.View"/>), for shadow passes too.</summary>
+		public float ProjectionScale { get; init; } = 1000.0f;
+		public bool Orthographic { get; init; }
+
+		/// <summary>How many pixels of error a node may show before it's split.</summary>
+		public float PixelError { get; init; } = 1.0f;
+	}
+
+	// What's set, and what was before the first change since the hand-over in _lodEpoch, which the frame handed over draws with:
+	// the height map and terrain buffer it reads are written once it's drawn, and its passes have to pick the same nodes
+	private LodInputs _lod = new(), _lodBefore = new();
+	private long _lodEpoch = -1;
+
+	public LodInputs Lod
+	{
+		set
+		{
+			lock ( _cullLock )
+			{
+				if ( !RenderSync.Overlapping || RenderSync.OnRenderThread )
+				{
+					_lodEpoch = -1;
+				}
+				else if ( _lodEpoch != RenderSync.Epoch )
+				{
+					_lodBefore = _lod;
+					_lodEpoch = RenderSync.Epoch;
+				}
+
+				_lod = value;
+			}
+		}
+	}
+
+	/// <summary>What the frame drawing on this thread draws with. The caller holds the cull lock.</summary>
+	internal ref readonly LodInputs Drawn =>
+		ref (_lodEpoch >= 0 && _lodEpoch == RenderSync.Epoch && RenderSync.OnRenderThread ? ref _lodBefore : ref _lod);
+
 	// The view's frustum in terrain-local space, refreshed whenever the view is culled
 	private readonly Plane[] _cullPlanes = new Plane[6];
 
-	// The main camera's clipmap centre, which shadow passes draw around. A camera pass uses its own camera's
-	private Vector2 _clipCameraLocal;
+	// The nodes picked for a camera, and those its frustum sees
+	private sealed class CameraNodes
+	{
+		public readonly TerrainLodSelection Selection = new();
+		public (TerrainLodSelection.View View, TerrainHeightBounds Bounds, TerrainLodTree Tree, TerrainHoles Holes)? SelectedFor;
+		public (Frustum Frustum, Transform Transform)? CulledFor;
+		public long LastUsed;
 
-	// What the visible meshlets were culled for, so a view's later passes - its prepass, then its opaque pass - reuse them
-	// Native records a view's passes on job threads at once, so one culls while the others wait for it
-	private (Frustum Frustum, Vector2 Camera, Transform Transform, float UnitsPerTexel, float HeightScale, int BlockSize)? _culledFor;
+		// By tier
+		public readonly Meshlet[][] Visible = [new Meshlet[MinCapacity], new Meshlet[MinCapacity]];
+		public readonly int[] Counts = new int[2];
+	}
+
+	// A view's passes - its prepass, then its opaque pass - reuse its nodes, and so do the next frame's while it's still.
+	// Several, so views drawn in turn (editor viewports, reflections) don't pick again for each other
+	private readonly CameraNodes[] _cameras = [new(), new(), new(), new()];
+	private CameraNodes _camera;
+	private long _cameraUses;
+
+	/// <summary>How many times nodes were picked for a camera, for the tests.</summary>
+	internal int CameraSelections { get; private set; }
+
+	private readonly TerrainLodSelection _shadowSelection = new();
+	private (TerrainLodSelection.View View, TerrainHeightBounds Bounds, TerrainLodTree Tree, TerrainHoles Holes)? _shadowSelectedFor;
+
+	// Held to draw, and to change what drawing reads: the main thread runs the next frame while the render thread draws
 	private readonly System.Threading.Lock _cullLock = new();
 
 	private Material _material;
 	private ShadowFrame[] _shadowFrames;
+
+	// Buffers outgrown on the render thread, disposed on the main thread (ReleaseRetired)
+	private readonly List<GpuBuffer<Meshlet>> _retired = new();
+
+	// Nodes finer than this level draw the subdivided mesh
+	private int _tierLevel, _density;
 
 	private struct ShadowFrame
 	{
@@ -75,91 +167,162 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		public List<GpuBuffer<Meshlet>[]> Views;
 	}
 
+	// Fine (subdivided, null without subdivision), then coarse
 	private Tier[] _tiers = [];
 
 	private struct Tier
 	{
 		public Model Mesh;
-		public TerrainClipmapCuller Culler; // owns the layout, in upload order
-		public GpuBuffer<Meshlet> FullBuffer;    // unchanged layout for fully visible tiers and shaders with unknown bounds
-		public GpuBuffer<Meshlet> VisibleBuffer; // camera culls
-		public Meshlet[] Visible;       // the camera cull, kept for the view's later passes
-		public int VisibleCount;
-		public Meshlet[] ShadowVisible; // a shadow view's cull, uploaded at once
+		public GpuBuffer<Meshlet> VisibleBuffer; // camera culls, grown to fit
+		public GpuBuffer<Meshlet> AllBuffer;     // shadow passes of shaders with unknown bounds, grown to fit
+		public Meshlet[] ShadowVisible;          // a shadow view's cull, uploaded at once
 	}
 
 	public TerrainClipmapSceneObject( SceneWorld world ) : base( world ) { }
 
-	private static Tier GenerateTierMesh( Meshlet[] meshlets, int density, int blockSize, Material material )
-	{
-		var culler = new TerrainClipmapCuller( meshlets, blockSize );
-
-		var fullBuffer = new GpuBuffer<Meshlet>( meshlets.Length, GpuBuffer.UsageFlags.Structured, "TerrainMeshlets" );
-		fullBuffer.SetData( culler.Meshlets );
-
-		return new Tier
-		{
-			Mesh = Model.Builder.AddMesh( BuildBlockMesh( blockSize, density, material ) ).Create(),
-			Culler = culler,
-			FullBuffer = fullBuffer,
-			VisibleBuffer = new GpuBuffer<Meshlet>( meshlets.Length, GpuBuffer.UsageFlags.Structured, "TerrainMeshlets" ),
-			Visible = new Meshlet[meshlets.Length],
-			ShadowVisible = new Meshlet[meshlets.Length],
-		};
-	}
-
 	/// <summary>
-	/// Build the render meshes from a meshlet layout. The first <paramref name="displacedLevels"/> LOD levels
-	/// get a mesh subdivided <paramref name="density"/> times for displacement detail.
+	/// Make the block meshes. Nodes finer than <paramref name="displacedLevels"/> get a mesh subdivided
+	/// <paramref name="density"/> times for displacement detail. Lists and buffers grow to what selections need.
 	/// </summary>
-	public void Build( Meshlet[] meshlets, int blockSize, int density, int displacedLevels, Material material )
+	public void Build( int density, int displacedLevels, Material material )
 	{
 		DisposeBuffers();
 		_material = material;
-		BlockSize = blockSize;
+		_tierLevel = displacedLevels;
+		_density = Math.Max( density, 1 );
 
-		// Two tiers: near is subdivided for displacement, far isn't. Either can be empty,
-		// and a zero-length buffer is invalid, so skip the empty ones.
-		var nearMeshlets = meshlets.Where( m => m.Level < displacedLevels ).ToArray();
-		var farMeshlets = meshlets.Where( m => m.Level >= displacedLevels ).ToArray();
+		Tier Make( int meshDensity ) => new()
+		{
+			Mesh = Model.Builder.AddMesh( BuildBlockMesh( TerrainLodSelection.Cells, meshDensity, material ) ).Create(),
+			ShadowVisible = new Meshlet[MinCapacity],
+		};
 
-		var tiers = new List<Tier>( 2 );
-
-		if ( nearMeshlets.Length > 0 )
-			tiers.Add( GenerateTierMesh( nearMeshlets, density, blockSize, material ) );
-		if ( farMeshlets.Length > 0 )
-			tiers.Add( GenerateTierMesh( farMeshlets, 1, blockSize, material ) );
-
-		_tiers = [.. tiers];
-		lock ( _cullLock ) _culledFor = null;
-	}
-
-	internal void UpdateClipCamera( Vector3 cameraWorld )
-	{
-		var cameraLocal = Transform.PointToLocal( cameraWorld );
-		var clipCamera = new Vector2( cameraLocal.x, cameraLocal.y );
-		lock ( _cullLock ) _clipCameraLocal = clipCamera;
-		Attributes.Set( "ClipCameraLocal", clipCamera );
-	}
-
-	internal Vector2 UpdateView( Frustum frustum, Vector3 cameraWorld, Span<int> counts )
-	{
-		var cameraLocal = Transform.PointToLocal( cameraWorld );
-		var clipCamera = new Vector2( cameraLocal.x, cameraLocal.y );
-
-		// A view's passes all see the same meshlets: cull them once, not per pass
-		var key = (frustum, clipCamera, Transform, UnitsPerTexel, HeightScale, BlockSize);
-
+		_tiers = [displacedLevels > 0 ? Make( density ) : default, Make( 1 )];
 		lock ( _cullLock )
 		{
-			if ( _culledFor != key )
+			_shadowSelectedFor = null;
+			_camera = null;
+			foreach ( var camera in _cameras )
 			{
-				TerrainClipmapCuller.ToLocalPlanes( frustum, Transform, _cullPlanes );
+				camera.SelectedFor = null;
+				camera.CulledFor = null;
+			}
+		}
+	}
 
-				foreach ( ref var tier in _tiers.AsSpan() )
-					Cull( ref tier, clipCamera );
+	// Built-in terrain shaders keep their vertices in the nodes' bounds, and skip displacement in shadow passes. Others may not.
+	private bool HasKnownShader => _material is { anonymousShader: null } material
+		&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader";
 
-				_culledFor = key;
+	private TerrainLodSelection.View ViewFor( in LodInputs lod, Vector3 cameraLocal, float projectionScale, bool orthographic ) =>
+		new( cameraLocal, lod.UnitsPerTexel, lod.HeightScale, lod.HeightMargin, lod.Transform.Scale, projectionScale, lod.PixelError, lod.DisplacementDistance,
+			lod.Dirty, lod.Stale, orthographic, LooseBounds: _material is not null && !HasKnownShader );
+
+	private const int MinCapacity = 256;
+
+	// Make a tier's list hold count nodes. The fine tier has no lists without subdivision: nothing goes to it then.
+	private static void Grow( ref Meshlet[] list, int count )
+	{
+		if ( list is not null && list.Length < count ) list = new Meshlet[System.Numerics.BitOperations.RoundUpToPowerOf2( (uint)count )];
+	}
+
+	// Upload into a buffer, replacing it when it's too small. The caller holds the cull lock.
+	private void Upload( ref GpuBuffer<Meshlet> buffer, ReadOnlySpan<Meshlet> data, string name )
+	{
+		if ( buffer is null || buffer.ElementCount < data.Length )
+		{
+			if ( buffer is not null ) _retired.Add( buffer );
+			int capacity = (int)System.Numerics.BitOperations.RoundUpToPowerOf2( (uint)Math.Max( data.Length, MinCapacity ) );
+			buffer = new GpuBuffer<Meshlet>( capacity, GpuBuffer.UsageFlags.Structured, name );
+		}
+
+		buffer.SetData( data );
+	}
+
+	/// <summary>Dispose the buffers drawing outgrew. Main thread: a frame still drawing with one keeps it until it's done.</summary>
+	public void ReleaseRetired()
+	{
+		lock ( _cullLock )
+		{
+			foreach ( var buffer in _retired ) buffer.Dispose();
+			_retired.Clear();
+		}
+	}
+
+	/// <summary>
+	/// A view's pixels per unit at unit distance (screen height over 2 tan(fov/2)), from its frustum's top and bottom planes
+	/// and its height in pixels. Orthographic (parallel planes): pixels per unit at any distance.
+	/// </summary>
+	internal static (float Scale, bool Orthographic) Projection( in Frustum frustum, float heightPixels )
+	{
+		var top = frustum.TopPlane;
+		var bottom = frustum.BottomPlane;
+		float lt = MathF.Max( top.Normal.Length, 1e-6f ), lb = MathF.Max( bottom.Normal.Length, 1e-6f );
+		float dot = (top.Normal / lt).Dot( bottom.Normal / lb );
+
+		if ( dot < -0.99999f )
+			return (heightPixels / MathF.Max( MathF.Abs( top.Distance / lt + bottom.Distance / lb ), 1e-3f ), true);
+
+		// The planes' inward normals are pi - fov apart
+		float tanHalf = MathF.Sqrt( MathF.Max( 1.0f + dot, 1e-8f ) / MathF.Max( 1.0f - dot, 1e-8f ) );
+		return (heightPixels / (2.0f * tanHalf), false);
+	}
+
+	// The nodes for a view: those picked for it before, else picked now over the ones unused longest. The caller holds the cull lock.
+	private CameraNodes SelectCamera( in LodInputs lod, in TerrainLodSelection.View view )
+	{
+		var key = (view, lod.Bounds, lod.Tree, lod.Holes);
+		var camera = _cameras[0];
+		foreach ( var c in _cameras )
+		{
+			if ( c.SelectedFor == key )
+			{
+				camera = c;
+				break;
+			}
+
+			if ( c.LastUsed < camera.LastUsed ) camera = c;
+		}
+
+		camera.LastUsed = ++_cameraUses;
+		if ( camera.SelectedFor != key )
+		{
+			camera.Selection.Select( lod.Bounds, lod.Tree, view, lod.Holes );
+			camera.SelectedFor = key;
+			camera.CulledFor = null;
+			CameraSelections++;
+		}
+
+		return camera;
+	}
+
+	/// <summary>
+	/// The camera pass's nodes: picked for its camera and culled by its frustum, once for all its passes. Without a
+	/// projection scale, nodes are picked for the main camera's.
+	/// </summary>
+	internal Vector2 UpdateView( Frustum frustum, Vector3 cameraWorld, Span<int> counts, float? projectionScale = null, bool orthographic = false )
+	{
+		lock ( _cullLock )
+		{
+			ref readonly var lod = ref Drawn;
+			var cameraLocal = lod.Transform.PointToLocal( cameraWorld );
+			var clipCamera = new Vector2( cameraLocal.x, cameraLocal.y );
+
+			counts.Clear();
+			if ( lod.Bounds is null || _tiers.Length == 0 ) return clipCamera;
+
+			var camera = _camera = SelectCamera( lod, ViewFor( lod, cameraLocal, projectionScale ?? lod.ProjectionScale, orthographic ) );
+
+			var key = (frustum, lod.Transform);
+			if ( camera.CulledFor != key )
+			{
+				var nodes = camera.Selection.Nodes;
+				Grow( ref camera.Visible[0], nodes.Count );
+				Grow( ref camera.Visible[1], nodes.Count );
+
+				TerrainLodSelection.ToLocalPlanes( frustum, lod.Transform, _cullPlanes );
+				(camera.Counts[0], camera.Counts[1]) = TerrainLodSelection.Cull( nodes, _cullPlanes, _tierLevel, _density, camera.Visible[0], camera.Visible[1] );
+				camera.CulledFor = key;
 			}
 
 			// Every pass uploads the list itself. An upload runs where its pass does on the GPU, so one recorded by a
@@ -167,10 +330,10 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 			for ( int i = 0; i < _tiers.Length; i++ )
 			{
 				ref var tier = ref _tiers[i];
-				counts[i] = tier.VisibleCount;
+				counts[i] = camera.Counts[i];
 
 				if ( counts[i] > 0 )
-					tier.VisibleBuffer.SetData( tier.Visible.AsSpan( 0, counts[i] ) );
+					Upload( ref tier.VisibleBuffer, camera.Visible[i].AsSpan( 0, counts[i] ), "TerrainMeshlets" );
 			}
 
 			return clipCamera;
@@ -187,94 +350,118 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		// Graphics.Attributes belongs to this pass. Use the same clipmap centre for both its cull and its shader.
 		bool shadow = Graphics.LayerType == SceneLayerType.Shadow;
 
-		Span<int> counts = stackalloc int[_tiers.Length];
+		Span<int> counts = stackalloc int[2];
 		Vector2 clipCamera;
+
+		// Until the draws are recorded: another pass's upload may replace the buffers this one's nodes are in
+		using var held = _cullLock.EnterScope();
 		if ( shadow )
 		{
-			lock ( _cullLock ) clipCamera = _clipCameraLocal;
+			clipCamera = new Vector2( Drawn.Camera.x, Drawn.Camera.y );
 		}
 		else
 		{
+			// Nodes are picked for this view's own projection: a zoomed or orthographic view needs other detail than the main camera
+			var frustum = Graphics.Frustum;
+			var (scale, orthographic) = Projection( frustum, Graphics.Viewport.Height );
 			clipCamera = UpdateView(
-				Graphics.Frustum.Scaled( Terrain.MeshletFrustumScale, Graphics.CameraPosition, Graphics.FieldOfView > 0.0f ),
-				Graphics.CameraPosition, counts );
+				frustum.Scaled( Terrain.MeshletFrustumScale, Graphics.CameraPosition, Graphics.FieldOfView > 0.0f ),
+				Graphics.CameraPosition, counts, scale, orthographic );
 		}
 
 		Attributes.MergeTo( Graphics.Attributes );
-		Graphics.Attributes.Set( "ClipCameraLocal", clipCamera );
+		if ( !shadow && InProbeVolume ) Graphics.SetupLighting( this );
+		Graphics.Attributes.Set( "TerrainCameraLocal", clipCamera );
 		Graphics.Attributes.Set( "TerrainShadowPass", shadow );
 
-		// Built-in terrain shaders skip vertex displacement in shadow passes. Other shaders may move vertices
-		// outside the meshlet bounds, so their shadow passes must keep the whole layout.
-		if ( shadow && Graphics.Backend is BorealisVulkanRenderBackend backend && UnitsPerTexel > 0
-			&& _material is { anonymousShader: null } material
-			&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader" )
+		if ( shadow )
 		{
-			DrawCulledShadow( backend.Device, clipCamera );
+			// Shaders that may move vertices outside the node bounds draw every node
+			DrawShadow( HasKnownShader && Graphics.Backend is BorealisVulkanRenderBackend backend ? backend.Device : null );
 			return;
 		}
 
 		for ( int i = 0; i < _tiers.Length; i++ )
 		{
-			ref readonly var tier = ref _tiers[i];
-			int count = shadow ? tier.Culler.Meshlets.Length : counts[i];
-			if ( count <= 0 ) continue;
-
-			DrawTier( tier.Mesh, shadow ? tier.FullBuffer : tier.VisibleBuffer, count );
+			if ( counts[i] > 0 )
+				DrawTier( _tiers[i].Mesh, _tiers[i].VisibleBuffer, counts[i] );
 		}
 	}
 
-	private void DrawCulledShadow( GpuDevice device, Vector2 clipCamera )
+	// A shadow view's nodes: the main camera's, culled by the view's side planes when the device and shader allow.
+	// The caller holds the cull lock.
+	private void DrawShadow( GpuDevice device )
 	{
 		// Shadow depth may be clamped. Only the clip-space side planes can rule out a caster.
 		Span<Plane> planes = stackalloc Plane[4];
-		TerrainClipmapCuller.ToLocalPlanes( Graphics.Frustum, Transform, planes );
+		TerrainLodSelection.ToLocalPlanes( Graphics.Frustum, Drawn.Transform, planes );
 
-		Span<int> counts = stackalloc int[_tiers.Length];
+		Span<int> counts = stackalloc int[2];
 		GpuBuffer<Meshlet>[] buffers = null;
-		lock ( _cullLock )
-		{
-			for ( int i = 0; i < _tiers.Length; ++i )
-			{
-				ref readonly var tier = ref _tiers[i];
-				int count = CullShadow( i, planes, clipCamera );
-				counts[i] = count;
-				if ( count == 0 || count == tier.Culler.Meshlets.Length ) continue;
-
-				buffers ??= AcquireShadowBuffers( device );
-				var buffer = buffers[i] ??= new GpuBuffer<Meshlet>( tier.Culler.Meshlets.Length, GpuBuffer.UsageFlags.Structured, "TerrainShadowMeshlets" );
-				buffer.SetData( tier.ShadowVisible.AsSpan( 0, count ) );
-			}
-		}
+		if ( CullShadow( device is null ? default : planes, counts ) == 0 ) return;
 
 		for ( int i = 0; i < _tiers.Length; ++i )
 		{
-			int count = counts[i];
-			if ( count == 0 ) continue;
+			if ( counts[i] == 0 ) continue;
+			ref var tier = ref _tiers[i];
+			var data = tier.ShadowVisible.AsSpan( 0, counts[i] );
 
-			ref readonly var tier = ref _tiers[i];
-			DrawTier( tier.Mesh, count == tier.Culler.Meshlets.Length ? tier.FullBuffer : buffers[i], count );
+			GpuBuffer<Meshlet> buffer;
+			if ( device is null )
+			{
+				// Every shadow pass draws the same nodes, so they can share one buffer
+				Upload( ref tier.AllBuffer, data, "TerrainShadowMeshlets" );
+				buffer = tier.AllBuffer;
+			}
+			else
+			{
+				// A draw has exclusive buffers until the GPU completes its frame slot. Even identical frusta can't
+				// share a fresh upload: their command lists may execute in a different order than they were recorded.
+				buffers ??= AcquireShadowBuffers( device );
+				Upload( ref buffers[i], data, "TerrainShadowMeshlets" );
+				buffer = buffers[i];
+			}
+
+			DrawTier( tier.Mesh, buffer, counts[i] );
 		}
 	}
 
 	/// <summary>
-	/// A shadow view's cull of one tier, into the tier's shadow scratch list (reused once the upload has copied it). Never into
-	/// the camera's list: a view's later passes upload that again without culling, and a shadow pass recorded between its
-	/// prepass and its opaque pass would leave them the shadow view's meshlets. The caller holds the cull lock.
+	/// A shadow view's cull, of the main camera's nodes by <paramref name="planes"/> (none keeps them all), into each tier's
+	/// shadow scratch list (reused once the upload has copied it). Never into the camera's list: a view's later passes upload
+	/// that again without culling, and a shadow pass recorded between its prepass and its opaque pass would leave them the
+	/// shadow view's nodes. The caller holds the cull lock. Returns how many nodes in all.
 	/// </summary>
-	internal int CullShadow( int tier, ReadOnlySpan<Plane> planes, Vector2 clipCamera )
+	internal int CullShadow( ReadOnlySpan<Plane> planes, Span<int> counts )
 	{
-		ref readonly var t = ref _tiers[tier];
-		return t.Culler.Cull( planes, clipCamera, UnitsPerTexel, HeightScale, t.ShadowVisible );
+		counts.Clear();
+		ref readonly var lod = ref Drawn;
+		if ( lod.Bounds is null || _tiers.Length == 0 ) return 0;
+
+		var key = (ViewFor( lod, lod.Camera, lod.ProjectionScale, lod.Orthographic ), lod.Bounds, lod.Tree, lod.Holes);
+		if ( _shadowSelectedFor != key )
+		{
+			_shadowSelection.Select( lod.Bounds, lod.Tree, key.Item1, lod.Holes );
+			_shadowSelectedFor = key;
+		}
+
+		int nodes = _shadowSelection.Nodes.Count;
+		Grow( ref _tiers[0].ShadowVisible, nodes );
+		Grow( ref _tiers[1].ShadowVisible, nodes );
+		var (fine, coarse) = TerrainLodSelection.Cull( _shadowSelection.Nodes, planes, _tierLevel, _density, _tiers[0].ShadowVisible, _tiers[1].ShadowVisible );
+		counts[0] = fine;
+		counts[1] = coarse;
+		return fine + coarse;
 	}
 
-	/// <summary>The camera cull's meshlets of a tier, as a view's passes upload them.</summary>
-	internal ReadOnlySpan<Meshlet> CameraMeshlets( int tier ) => _tiers[tier].Visible.AsSpan( 0, _tiers[tier].VisibleCount );
+	/// <summary>The last camera cull's nodes of a tier (0 fine, 1 coarse), as a view's passes upload them.</summary>
+	internal ReadOnlySpan<Meshlet> CameraMeshlets( int tier ) => _camera.Visible[tier].AsSpan( 0, _camera.Counts[tier] );
+
+	/// <summary>A tier's shadow scratch list after <see cref="CullShadow"/>.</summary>
+	internal ReadOnlySpan<Meshlet> ShadowMeshlets( int tier, int count ) => _tiers[tier].ShadowVisible.AsSpan( 0, count );
 
 	private GpuBuffer<Meshlet>[] AcquireShadowBuffers( GpuDevice device )
 	{
-		// A draw has exclusive buffers until the GPU completes its frame slot. Even identical frusta can't
-		// share a fresh upload: their command lists may execute in a different order than they were recorded.
 		_shadowFrames ??= new ShadowFrame[device.FramesInFlight];
 		ulong number = device.FrameNumber;
 		ref var frame = ref _shadowFrames[(int)(number % (ulong)_shadowFrames.Length)];
@@ -297,17 +484,14 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		Graphics.DrawModelInstanced( mesh, count );
 	}
 
-	private void Cull( ref Tier tier, Vector2 clipCamera )
-	{
-		tier.VisibleCount = tier.Culler.Cull( _cullPlanes, clipCamera, UnitsPerTexel, HeightScale, tier.Visible );
-	}
-
 	private void DisposeBuffers()
 	{
+		ReleaseRetired();
+
 		foreach ( var tier in _tiers )
 		{
-			tier.FullBuffer?.Dispose();
 			tier.VisibleBuffer?.Dispose();
+			tier.AllBuffer?.Dispose();
 		}
 
 		if ( _shadowFrames is not null )

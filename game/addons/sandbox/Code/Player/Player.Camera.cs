@@ -65,8 +65,8 @@ public sealed partial class Player : ICameraModifier
 		camera.FovAxis = CameraComponent.Axis.Vertical;
 		view.FieldOfView = Screen.CreateVerticalFieldOfView( Preferences.FieldOfView, 9.0f / 16.0f );
 
-		// the free camera looks at us from outside, so it hides the view model like third person does
-		if ( Controller.ThirdPerson || Scene.Get<FreeCamGameObjectSystem>() is { IsActive: true } )
+		// Photo Mode shows the player from outside, so hide the view model as in third person.
+		if ( Controller.ThirdPerson || Scene.Get<PhotoModeSystem>() is { IsActive: true } )
 			camera.RenderExcludeTags.Add( "firstperson" );
 		else
 			camera.RenderExcludeTags.Remove( "firstperson" );
@@ -155,6 +155,93 @@ public sealed partial class Player : ICameraModifier
 		return (vertical, lateral);
 	}
 
+	// Jump and landing response for the viewmodel, as two springs: how far the gun has dropped (positive = lower) and how far
+	// the muzzle has tipped (degrees, positive = down). Taking off and landing both dip the gun and tip the muzzle down,
+	// then it settles. In the air the gun trails the vertical speed.
+	private float _viewModelDrop;
+	private float _viewModelDropVelocity;
+	private float _viewModelTilt;
+	private float _viewModelTiltVelocity;
+	private float _viewModelTiltPush;
+	private float _viewModelFallSpeed;
+	private float _viewModelGrounded = 1f;
+	private bool _viewModelWasOnGround = true;
+	private double _viewModelDropTime;
+
+	/// <summary>
+	/// How far the jump/land springs have pushed the viewmodel down (negative = up) and tipped its muzzle (degrees, positive = down),
+	/// and how grounded the player is (0 in the air, 1 on the ground, eased) so the stride bob can fade out while airborne.
+	/// </summary>
+	internal (float Drop, float Tilt, float Grounded) GetViewModelJumpLand()
+	{
+		if ( !Controller.IsValid() || Controller.ThirdPerson || IsSeated )
+		{
+			_viewModelDrop = _viewModelDropVelocity = 0f;
+			_viewModelTilt = _viewModelTiltVelocity = _viewModelTiltPush = 0f;
+			_viewModelGrounded = 1f;
+			_viewModelWasOnGround = true;
+			return (0f, 0f, 1f);
+		}
+
+		// Several view models can ask in one frame; only step the springs once.
+		var now = Time.NowDouble;
+		if ( now == _viewModelDropTime ) return (_viewModelDrop, _viewModelTilt, _viewModelGrounded);
+		var delta = MathF.Min( (float)(now - _viewModelDropTime), 0.1f );
+		_viewModelDropTime = now;
+
+		// Only move modes that can fall count as airborne (same as the landing roll), so noclip, swimming and ladders
+		// never record a fall speed or fade the stride bob.
+		var allowFalling = Controller.Mode?.AllowFalling == true;
+		var onGround = Controller.IsOnGround || !allowFalling;
+		var verticalSpeed = allowFalling ? Controller.Velocity.z : 0f;
+		if ( !allowFalling ) _viewModelFallSpeed = 0f;
+
+		if ( _viewModelWasOnGround && !onGround && verticalSpeed > 100f )
+		{
+			// Push off: the gun dips behind the body and the muzzle tips forward.
+			_viewModelDropVelocity += 40f;
+			_viewModelTiltPush = MathF.Max( _viewModelTiltPush, 20f );
+		}
+		else if ( !_viewModelWasOnGround && onGround )
+		{
+			// Touch down, sized by how fast we were falling: small for a hop, a thump for a big drop. The gun dips and the
+			// muzzle tips down a beat later, then both settle.
+			var impact = MathF.Min( _viewModelFallSpeed, 900f );
+			_viewModelDropVelocity += impact * 0.22f;
+			_viewModelTiltPush = MathF.Max( _viewModelTiltPush, impact * 0.045f );
+			_viewModelFallSpeed = 0f;
+		}
+
+		// The muzzle is pushed towards a tip that fades quickly; following it through a spring delays the peak.
+		_viewModelTiltPush *= MathF.Exp( -delta / 0.08f );
+
+		if ( !onGround ) _viewModelFallSpeed = MathF.Max( 0f, -verticalSpeed );
+		_viewModelWasOnGround = onGround;
+		_viewModelGrounded = _viewModelGrounded.Approach( onGround ? 1f : 0f, delta / 0.15f );
+
+		// In the air the gun trails the vertical speed: low while rising, floating up while falling.
+		var dropTarget = onGround ? 0f : (verticalSpeed * 0.0015f).Clamp( -0.6f, 0.6f );
+
+		// The tilt is slower than the dip, so the muzzle peaks after the drop, as it does in a hand-made landing.
+		// Falling tips the muzzle back up a little, more the faster we drop, ready for the landing to tip it down.
+		var tiltTarget = _viewModelTiltPush + (onGround ? 0f : (verticalSpeed * 0.02f).Clamp( -6f, 0f ));
+
+		// Both slightly under-damped, so they overshoot once and settle. Stepped in slices of at most 1/60s: one
+		// semi-implicit Euler step goes unstable above ~0.07s, which a low frame rate or a hitch frame would hit.
+		var steps = Math.Max( 1, (int)MathF.Ceiling( delta * 60f ) );
+		var dt = delta / steps;
+		for ( var i = 0; i < steps; i++ )
+		{
+			_viewModelDropVelocity += (250f * (dropTarget - _viewModelDrop) - 19f * _viewModelDropVelocity) * dt;
+			_viewModelDrop = (_viewModelDrop + _viewModelDropVelocity * dt).Clamp( -4f, 4f );
+
+			_viewModelTiltVelocity += (200f * (tiltTarget - _viewModelTilt) - 15f * _viewModelTiltVelocity) * dt;
+			_viewModelTilt = (_viewModelTilt + _viewModelTiltVelocity * dt).Clamp( -15f, 15f );
+		}
+
+		return (_viewModelDrop, _viewModelTilt, _viewModelGrounded);
+	}
+
 	internal void ResetViewModelSway() => _viewModelLookHistory.Clear();
 
 	internal Vector3 GetViewModelSway( Rotation facing )
@@ -223,28 +310,48 @@ public sealed partial class Player : ICameraModifier
 		if ( _cachedSeat is null )
 			return;
 
+		// Until the controller sits its eyes are still in world space, and sitting resets them to the seat's forward
+		if ( Controller.Mode is not SitMoveMode )
+			return;
+
 		var seatGo = (_cachedSeat as Component).GameObject;
 		var seatPos = seatGo.WorldPosition + Vector3.Up * SeatedCameraHeight;
+		var eyeAngles = Controller.EyeTransform.Rotation.Angles().WithRoll( 0 );
 
 		if ( !_seatCameraInitialized )
 		{
 			_seatCameraInitialized = true;
 			_minCameraDistance = MathF.Max( SeatedCameraDistance, RebuildContraptionBounds( seatGo ) );
-			_seatedAngles = view.Rotation.Angles();
+			_seatedAngles = eyeAngles;
 			_lastSeatWorldPos = seatPos;
 			_smoothedDistance = _minCameraDistance;
 		}
 
-		_seatedAngles.yaw += Input.AnalogLook.yaw;
-		_seatedAngles.pitch = (_seatedAngles.pitch + Input.AnalogLook.pitch).Clamp( -89, 89 );
+		// Third person shots go where the camera looks, but the body aims where the eyes look. Only the eyes get the
+		// seat's look limits, recoil and the weapons' look changes, so with a weapon out the camera looks where the
+		// eyes do. Empty-handed it orbits the seat freely.
+		if ( GetComponent<PlayerInventory>()?.ActiveWeapon.IsValid() == true )
+		{
+			_seatedAngles = eyeAngles;
+		}
+		else
+		{
+			_seatedAngles.yaw += Input.AnalogLook.yaw;
+			_seatedAngles.pitch += Input.AnalogLook.pitch;
+		}
 
-		// Derive velocity from position delta and add it to the target distance
-		var speed = (seatPos - _lastSeatWorldPos).Length / Time.Delta;
+		_seatedAngles.pitch = _seatedAngles.pitch.Clamp( -89, 89 );
+
+		// Photo mode can pause time while the camera still updates.
+		var dt = Time.Delta;
+		if ( dt > 0f )
+		{
+			var speed = (seatPos - _lastSeatWorldPos).Length / dt;
+			var targetDistance = _minCameraDistance + speed * SeatedCameraVelocityScale;
+			_smoothedDistance = _smoothedDistance.LerpTo( targetDistance, dt * SeatedCameraPositionSpeed );
+		}
+
 		_lastSeatWorldPos = seatPos;
-		var targetDistance = _minCameraDistance + speed * SeatedCameraVelocityScale;
-
-		// Smooth orbit distance
-		_smoothedDistance = _smoothedDistance.LerpTo( targetDistance, Time.Delta * SeatedCameraPositionSpeed );
 
 		// Compose rotation: yaw around world up, then pitch around local right, no gimbal lock
 		var camRot = Rotation.FromYaw( _seatedAngles.yaw ) * Rotation.FromPitch( _seatedAngles.pitch );

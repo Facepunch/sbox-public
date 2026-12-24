@@ -152,7 +152,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			return;
 
-		int part = Model.native.GetBodyPartForName( name );
+		int part = Model.Parts.IndexForName( name );
 		if ( part < 0 ) return;
 
 		SetBodyGroup( part, value );
@@ -165,7 +165,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 	{
 		if ( Model is null || Model.native.IsNull ) return;
 
-		var partIndex = Model.native.GetBodyPartForName( name );
+		var partIndex = Model.Parts.IndexForName( name );
 		if ( partIndex < 0 ) return;
 
 		var parts = Model.Parts;
@@ -185,14 +185,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			return;
 
-		ulong mask = Model.native.GetBodyPartMask( part );
-		ulong modelMask = Model.native.GetBodyPartMeshMask( part, value );
-
-		var groups = BodyGroups;
-		groups &= ~mask; // remove the whole mask
-		groups |= modelMask; // apply the chosen part flag
-
-		BodyGroups = groups;
+		BodyGroups = Model.Parts.Select( part, value, BodyGroups );
 	}
 
 	/// <summary>
@@ -203,7 +196,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			throw new ArgumentException( "Invalid Model" );
 
-		return GetBodyGroup( Model.native.GetBodyPartForName( name ) );
+		return GetBodyGroup( Model.Parts.IndexForName( name ) );
 	}
 
 	/// <summary>
@@ -214,10 +207,10 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			throw new ArgumentException( "Invalid Model" );
 
-		if ( part < 0 || part >= Model.native.GetNumBodyParts() )
+		if ( part < 0 || part >= Model.Parts.Count )
 			throw new ArgumentOutOfRangeException( nameof( part ) );
 
-		return Model.native.FindMeshIndexForMask( part, BodyGroups );
+		return Model.Parts.ChoiceForMask( part, BodyGroups );
 	}
 
 	internal SceneObject _sceneObject;
@@ -250,7 +243,8 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		var model = Model ?? Model.Load( "models/dev/box.vmdl" );
 
 		// Lightmapped, it draws a copy of its geometry: one LOD of the body and material group it has
-		var lightmapped = LightmapModel();
+		var authored = UsesAuthoredLightmapUVs;
+		var lightmapped = authored ? null : LightmapModel();
 
 		_sceneObject.ColorTint = Tint;
 		_sceneObject.Model = lightmapped ?? model;
@@ -278,7 +272,8 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 			_sceneObject.SetMaterialOverride( MaterialOverride );
 		}
 
-		_sceneObject.SetLightmap( lightmapped is null ? null : Lightmap.VisibleTextures );
+		var bake = authored ? Scene?.Lightmap : lightmapped is null ? null : Lightmap;
+		_sceneObject.SetLightmap( bake?.VisibleTextures );
 	}
 
 	protected override void OnEnabled()
@@ -322,7 +317,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 
 			// The backup would keep pointing at lightmap constants that go with the object
 			_sceneObject?.SetLightmap();
-			BackupRenderAttributes( _sceneObject?.Attributes );
+			BackupRenderAttributes( _sceneObject?.CreatedAttributes );
 			_sceneObject?.Delete();
 			_sceneObject = null;
 			ResetDeformations();
@@ -337,6 +332,9 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		{
 			_sceneObject.Transform = Transform.InterpolatedWorld;
 		}
+
+		if ( _lightmapModel is not null && WorldScale != _lightmapSource.Item4 )
+			UpdateObject();
 	}
 
 	/// <summary>

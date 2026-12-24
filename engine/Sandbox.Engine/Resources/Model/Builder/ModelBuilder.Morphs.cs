@@ -9,14 +9,23 @@ public sealed partial class ModelBuilder
 	{
 		foreach ( var mesh in meshes )
 		{
-			if ( mesh?.MorphTargets is { Count: > 0 } )
+			if ( mesh?.Buffers.CompiledMorphs is { Controllers.Count: > 0 } authored )
+				SetMorphNames( mesh, authored.Controllers.Count, authored.Controllers.Select( c => (c.Name, 0) ) );
+			else if ( mesh?.MorphTargets is { Count: > 0 } )
 				SetMorphTargets( mesh );
 		}
 	}
 
-	private static unsafe void SetMorphTargets( Mesh mesh )
+	private static void SetMorphTargets( Mesh mesh )
 	{
-		var targets = mesh.MorphTargets;
+		IReadOnlyDictionary<string, MorphDelta[]> targets;
+		lock ( mesh.Buffers )
+		{
+			mesh.Buffers.MorphsPublished = true;
+			targets = mesh.MorphTargets;
+		}
+
+		if ( targets is not { Count: > 0 } ) return;
 
 		if ( !Mesh.TryGetMorphAtlasSize( mesh.VertexCount, targets.Count, out _, out _ ) )
 		{
@@ -34,15 +43,19 @@ public sealed partial class ModelBuilder
 			return;
 		}
 
-		// The deltas stay with the mesh (Mesh.MorphTargets); Source 2's morph set gets each morph's name and where its
-		// deltas are, for its flex controllers and rules
+		SetMorphNames( mesh, targets.Count, targets.Select( t => (t.Key, t.Value.Length) ) );
+	}
+
+	// Animation addresses controllers by their native model indices. The render mesh retains the authored rules and atlas.
+	private static unsafe void SetMorphNames( Mesh mesh, int count, IEnumerable<(string Name, int DeltaCount)> targets )
+	{
 		var morphNameBuilder = new StringBuilder();
-		var morphDescs = new Mesh.MorphNativeDesc[targets.Count];
+		var morphDescs = new Mesh.MorphNativeDesc[count];
 
 		var byteOffset = 0;
 		var index = 0;
 		var startDelta = 0;
-		foreach ( var (name, deltas) in targets )
+		foreach ( var (name, deltaCount) in targets )
 		{
 			var byteLength = Encoding.UTF8.GetByteCount( name );
 
@@ -51,12 +64,12 @@ public sealed partial class ModelBuilder
 				NameOffset = byteOffset,
 				NameLength = byteLength,
 				StartDelta = startDelta,
-				NumDeltas = deltas.Length
+				NumDeltas = deltaCount
 			};
 
 			morphNameBuilder.Append( name );
 			byteOffset += byteLength;
-			startDelta += deltas.Length;
+			startDelta += deltaCount;
 		}
 
 		fixed ( Mesh.MorphNativeDesc* morphDescPointer = morphDescs )
@@ -64,7 +77,7 @@ public sealed partial class ModelBuilder
 			MeshGlue.SetMeshMorphData(
 				mesh.native,
 				mesh.VertexCount,
-				(IntPtr)morphDescPointer, targets.Count,
+				(IntPtr)morphDescPointer, count,
 				morphNameBuilder.ToString() );
 		}
 	}

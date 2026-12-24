@@ -85,7 +85,12 @@ public class Inspector : Widget
 
 		if ( !so.IsValid() )
 		{
+			if ( _currentInspector.IsValid() && !_currentInspector.CloseInspector( obj ) )
+				return false;
+
 			Editor.Clear( true );
+			_currentInspector = null;
+			Update();
 			return true;
 		}
 

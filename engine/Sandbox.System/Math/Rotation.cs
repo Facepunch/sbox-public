@@ -325,15 +325,18 @@ public struct Rotation : System.IEquatable<Rotation>, IParsable<Rotation>, IInte
 	{
 		// Adapted from https://www.euclideanspace.com/maths/geometry/rotations/conversions/quaternionToEuler/
 
+		var m11 = 2f * (w * w + x * x) - 1f;
+		var m12 = 2f * (x * y + w * z);
 		var m13 = (2.0f * x * z) - (2.0f * w * y);
+
+		// |cos( pitch )|, atan2 against this stays accurate near the poles where asin doesn't
+		var cp = MathF.Sqrt( m11 * m11 + m12 * m12 );
 
 		Angles a;
 
-		a.pitch = MathF.Asin( Math.Clamp( -m13, -1f, 1f ) ).RadianToDegree();
-
-		if ( Math.Abs( m13 ).AlmostEqual( 1f ) )
+		if ( cp < 1e-6f )
 		{
-			// North / south pole singularities
+			// North / south pole singularities, only once cos( pitch ) is lost in float precision
 
 			var m21 = 2f * (w * z - x * y);
 			var m31 = 2f * (x * z + w * y);
@@ -348,13 +351,26 @@ public struct Rotation : System.IEquatable<Rotation>, IParsable<Rotation>, IInte
 		{
 			// Normal case
 
-			var m11 = 2f * (w * w + x * x) - 1f;
-			var m12 = 2f * (x * y + w * z);
 			var m23 = 2f * (y * z + w * x);
 			var m33 = 2f * (w * w + z * z) - 1f;
 
-			a.yaw = MathF.Atan2( m12, m11 ).RadianToDegree();
-			a.roll = MathF.Atan2( m23, m33 ).RadianToDegree();
+			a.pitch = MathF.Atan2( -m13, cp ).RadianToDegree();
+
+			var roll = MathF.Atan2( m23, m33 );
+			a.roll = roll.RadianToDegree();
+
+			// Derive yaw from the left / up axes given roll, rather than from forward alone.
+			// Near the poles forward's horizontal part is tiny and noisy, this keeps yaw consistent
+			// with roll so the orientation survives the round trip.
+			var sr = MathF.Sin( roll );
+			var cr = MathF.Cos( roll );
+
+			var leftX = 2f * (x * y - w * z);
+			var leftY = 1f - 2f * (x * x + z * z);
+			var upX = 2f * (x * z + w * y);
+			var upY = 2f * (y * z - w * x);
+
+			a.yaw = MathF.Atan2( sr * upX - cr * leftX, cr * leftY - sr * upY ).RadianToDegree();
 		}
 
 		return a;

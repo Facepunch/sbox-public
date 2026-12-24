@@ -182,7 +182,7 @@ public partial class Scene : GameObject
 			//	await Task.DelayRealtime( 100 );
 			//}
 
-			// While the loading screen is still up, give back the free space the load left in the managed heap
+			// The editor compacts here. Game clients collect when the scene is revealed.
 			if ( this is not PrefabScene ) await ClosedGameMemory.CompactAfterLoad( this, contentLoaded: true );
 
 			if ( ShouldStop() ) return;
@@ -220,6 +220,9 @@ public partial class Scene : GameObject
 				var sceneInformation = Components.Get<SceneInformation>();
 				SceneNetworkSystem.OnLoadedScene( sceneInformation?.Title );
 			}
+
+			if ( this == Game.ActiveScene && this is not PrefabScene )
+				LoadingScreen.SceneLoaded( ClosedGameMemory.GameLoadFinished );
 
 			// On Borealis.Vulkan the screen stays up while the game's first frames draw behind it, the spawned player's view among them
 			reveal = this is not PrefabScene && WantsSystemScene && BorealisVulkanRenderBackend.HoldsReveal;

@@ -2,7 +2,6 @@ using Borealis.Source2.Resources;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Text;
 
 namespace Borealis.Source2.Models;
 
@@ -10,7 +9,7 @@ namespace Borealis.Source2.Models;
 /// A compiled model (<c>.vmdl_c</c>) with its meshes, draw calls, LODs, mesh and material groups, bounds and skeleton.
 /// Mesh data can be embedded or stored in external <c>.vmesh_c</c> files.
 /// </summary>
-public sealed class ModelFile
+public sealed partial class ModelFile
 {
 	/// <summary>The model's path, <c>models/dev/box.vmdl</c>.</summary>
 	public string Name { get; init; }
@@ -111,15 +110,20 @@ public sealed class ModelFile
 
 	/// <summary>
 	/// Let go of the CPU copy of every buffer that can be read again from where it came from (a model read with <c>again</c>,
-	/// see <see cref="Read(byte[], Func{string, byte[]}, Func{byte[]})"/>), once they're on the GPU. What reads one later (meshlet
-	/// and level builds, traces, readbacks) decodes it again, and it's freed by the next collection.
+	/// see <see cref="Read(byte[], Func{string, byte[]}, Func{byte[]})"/>), once they're on the GPU, and of its cooked levels'
+	/// indices. What reads one later (meshlet and level builds, traces, readbacks) decodes it again, and it's freed by the next
+	/// collection.
 	/// </summary>
 	public void ReleaseBuffers()
 	{
 		foreach ( var mesh in Meshes )
 		{
 			foreach ( var buffer in mesh.VertexBuffers ) buffer.Release();
-			foreach ( var buffer in mesh.IndexBuffers ) buffer.Release();
+			foreach ( var buffer in mesh.IndexBuffers )
+			{
+				buffer.Release();
+				buffer.Meshlets?.Release();
+			}
 		}
 	}
 
@@ -241,10 +245,10 @@ public sealed class ModelFile
 	const int MostBaseModels = 8;
 
 	static ModelFile Read( byte[] data, Func<string, byte[]> external, Func<byte[]> again, int depth,
-		Func<int, (MeshVertexBuffer[] Vertices, MeshIndexBuffer[] Indices)> meshBuffers = null, Func<int, MorphSet> meshMorphs = null )
+		Func<int, (MeshVertexBuffer[] Vertices, MeshIndexBuffer[] Indices)> meshBuffers = null, Func<int, MorphSet> meshMorphs = null, ImportData import = null )
 	{
 		var resource = ResourceFile.Read( data );
-		if ( Kv3.Read( resource.Block( "DATA" ) ) is not Dictionary<string, object> root ) throw new InvalidDataException( "Model DATA isn't an object" );
+		var root = resource.ReadData();
 		var control = resource.Has( "CTRL" ) ? Kv3.Read( resource.Block( "CTRL" ) ) as Dictionary<string, object> : null;
 		var name = root.Get( "m_name" ) as string;
 		var info2 = root.Get( "m_modelInfo" ) as Dictionary<string, object>;
@@ -255,10 +259,11 @@ public sealed class ModelFile
 		{
 			if ( depth >= MostBaseModels ) throw new InvalidDataException( $"{name}'s base models nest more than {MostBaseModels} deep" );
 			var bytes = external?.Invoke( basePath ) ?? throw new FileNotFoundException( $"{name} is made on {basePath}, which isn't there" );
-			return Read( bytes, external, again is null ? null : () => external( basePath ), depth + 1 ).MadeOn( name, hasAnimation: control?.Get( "embedded_animation" ) is not null );
+			return Read( bytes, external, again is null ? null : () => external( basePath ), depth + 1, import: import ).MadeOn( name, hasAnimation: control?.Get( "embedded_animation" ) is not null );
 		}
 
 		var blocks = BlockTable( resource );
+		import?.ReadPhysics( resource, blocks, root, control, name, external );
 
 		var references = root.Get( "m_refMeshes" ) as object[] ?? [];
 		var meshGroupMasks = root.Get( "m_refMeshGroupMasks" ) as object[] ?? [];
@@ -267,9 +272,18 @@ public sealed class ModelFile
 		// Embedded meshes by their index among m_refMeshes
 		var embedded = new Dictionary<int, Dictionary<string, object>>();
 		foreach ( var mesh in Kv.Objects( control?.Get( "embedded_meshes" ) ) )
-			embedded[(int)Kv.Number( mesh.Get( "mesh_index" ), -1 )] = mesh;
+			embedded[(int)Kv.Number( mesh.Get( "mesh_index" ) ?? mesh.Get( "m_nMeshIndex" ), -1 )] = mesh;
 
-		var meshes = new ModelMesh[references.Length];
+		// Older files omit placeholders for embedded meshes from the external reference list.
+		var meshCount = references.Length;
+		foreach ( var index in embedded.Keys )
+		{
+			if ( index < 0 || index >= (long)references.Length + embedded.Count )
+				throw new InvalidDataException( $"{name} has invalid embedded mesh index {index}" );
+			meshCount = Math.Max( meshCount, index + 1 );
+		}
+
+		var meshes = new ModelMesh[meshCount];
 		var reread = again is null ? null : new Reread( again );
 		for ( int i = 0; i < meshes.Length; i++ )
 		{
@@ -278,30 +292,44 @@ public sealed class ModelFile
 
 			if ( embedded.TryGetValue( i, out var info ) )
 			{
-				var meshName = info.Get( "name" ) as string ?? $"mesh{i}";
-				var dataBlock = Block( resource, blocks, info.Get( "data_block" ), "MDAT", meshName );
-				var vbib = info.Get( "vbib_block" );
-				var vbibBlock = meshBuffers is null ? Block( resource, blocks, vbib, "MBUF", meshName ) : default;
-				var morphBlock = (int)Kv.Number( info.Get( "morph_block" ), -1 );
-				var morphs = morphBlock >= 0 ? ReadMorphs( Block( resource, blocks, info.Get( "morph_block" ), "MRPH", meshName ) ) : meshMorphs?.Invoke( i );
-				var meshlets = Kv.Number( info.Get( "meshlet_block" ), -1 ) >= 0 ? Block( resource, blocks, info.Get( "meshlet_block" ), CookedMeshlets.BlockName, meshName ) : default;
-				Func<ReadOnlyMemory<byte>> againBuffers = reread is null ? null : () => EmbeddedBuffers( reread, vbib, meshName );
-				meshes[i] = ModelMesh.Read( dataBlock, vbibBlock, meshName, i, groups, lods, morphs is not null || morphBlock >= 0, info.Get( "morph_texture" ) as string, morphs, meshlets, againBuffers, meshBuffers?.Invoke( i ) );
+				var meshName = (info.Get( "name" ) ?? info.Get( "m_Name" )) as string ?? $"mesh{i}";
+				var dataBlock = Block( resource, blocks, info.Get( "data_block" ) ?? info.Get( "m_nDataBlock" ), "MDAT", meshName );
+				var supplied = meshBuffers?.Invoke( i );
+				if ( supplied is null && info.ContainsKey( "m_vertexBuffers" ) )
+					supplied = ReadMeshBuffers( resource, blocks, info, meshName, reread );
+				var vbib = info.Get( "vbib_block" ) ?? info.Get( "m_nVBIBBlock" );
+				var vbibBlock = supplied is null ? Block( resource, blocks, vbib, "MBUF", meshName ) : default;
+				var morphBlock = (int)Kv.Number( info.Get( "morph_block" ) ?? info.Get( "m_nMorphBlock" ), -1 );
+				var morphs = morphBlock >= 0 ? ReadMorphs( Block( resource, blocks, morphBlock, "MRPH", meshName ) ) : meshMorphs?.Invoke( i );
+				var meshletBlock = info.Get( "meshlet_block" );
+				var meshlets = Kv.Number( meshletBlock, -1 ) >= 0 ? Block( resource, blocks, meshletBlock, CookedMeshlets.BlockName, meshName ) : default;
+				Func<ReadOnlyMemory<byte>> againBuffers = reread is null ? null : () => EmbeddedBlock( reread, vbib, "MBUF", meshName );
+				Func<ReadOnlyMemory<byte>> againMeshlets = reread is null || meshlets.IsEmpty ? null : () => EmbeddedBlock( reread, meshletBlock, CookedMeshlets.BlockName, meshName );
+				var meshData = ResourceFile.ReadObject( dataBlock );
+				if ( import is not null ) morphs ??= ImportData.ReadExternalMorphs( meshData, external );
+				import?.ReadMeshMetadata( meshData );
+				meshes[i] = ModelMesh.Read( meshData, vbibBlock, meshName, i, groups, lods, morphs is not null || morphBlock >= 0, info.Get( "morph_texture" ) as string, morphs, meshlets, againBuffers, supplied, mergeStreams: import is null, againMeshlets: againMeshlets );
 			}
-			else if ( references[i] is string path && path.Length > 0 )
+			else if ( i < references.Length && references[i] is string path && path.Length > 0 )
 			{
 				var bytes = external?.Invoke( path ) ?? throw new FileNotFoundException( $"{name} uses mesh {path}, which isn't there" );
 				var mesh = ResourceFile.Read( bytes );
 				var buffers = mesh.Has( "VBIB" ) ? mesh.Block( "VBIB" ) : mesh.Block( "MBUF" );
+				var meshData = mesh.ReadData();
+				var inline = !mesh.Has( "VBIB" ) && !mesh.Has( "MBUF" ) && meshData.ContainsKey( "m_vertexBuffers" );
 				var morphs = mesh.Has( "MRPH" ) ? ReadMorphs( mesh.Block( "MRPH" ) ) : null;
-				Func<ReadOnlyMemory<byte>> againBuffers = null;
+				var meshlets = mesh.Block( CookedMeshlets.BlockName );
+				Func<ReadOnlyMemory<byte>> againBuffers = null, againMeshlets = null;
 				if ( again is not null )
 				{
 					var file = new Reread( () => external( path ) );
-					againBuffers = () => ExternalBuffers( file );
+					if ( !inline ) againBuffers = () => ExternalBuffers( file );
+					if ( !meshlets.IsEmpty ) againMeshlets = () => ExternalBlock( file, CookedMeshlets.BlockName );
 				}
 
-				meshes[i] = ModelMesh.Read( mesh.Block( "DATA" ), buffers, Path.GetFileNameWithoutExtension( path ), i, groups, lods, mesh.Has( "MRPH" ), null, morphs, mesh.Block( CookedMeshlets.BlockName ), againBuffers );
+				if ( import is not null ) morphs ??= ImportData.ReadExternalMorphs( meshData, external );
+				import?.ReadMeshMetadata( meshData );
+				meshes[i] = ModelMesh.Read( meshData, buffers, Path.GetFileNameWithoutExtension( path ), i, groups, lods, morphs is not null || mesh.Has( "MRPH" ), null, morphs, meshlets, againBuffers, inline ? ReadMeshBuffers( mesh, [], meshData, path, null ) : null, mergeStreams: import is null, againMeshlets: againMeshlets );
 			}
 			else
 			{
@@ -318,6 +346,8 @@ public sealed class ModelFile
 		}
 
 		if ( meshes.Length == 0 ) mins = maxs = Vector3.Zero;
+
+		import?.ReadBounds( info2, mins, maxs );
 
 		var meshGroups = Kv.Strings( root.Get( "m_meshGroups" ) );
 		var materialGroups = Kv.Objects( root.Get( "m_materialGroups" ) )
@@ -363,45 +393,70 @@ public sealed class ModelFile
 	/// <summary>Read a model from compiled content by its path, with any external meshes it references.</summary>
 	public static ModelFile Load( ContentFiles content, string path ) => Read( content.Read( path ), content.TryRead );
 
-	/// <summary>Blocks in file order, which the control block's block numbers index.</summary>
-	static List<(string Type, int Offset, int Size)> BlockTable( ResourceFile resource )
-	{
-		var data = resource.Data;
-		var entry = 8 + BitConverter.ToInt32( data, 8 );
-		var count = BitConverter.ToInt32( data, 12 );
-		var blocks = new List<(string, int, int)>( count );
-		for ( int i = 0; i < count; i++, entry += 12 )
-			blocks.Add( (Encoding.ASCII.GetString( data, entry, 4 ), entry + 4 + BitConverter.ToInt32( data, entry + 4 ), BitConverter.ToInt32( data, entry + 8 )) );
-		return blocks;
-	}
+	/// <summary>Blocks in file order, which the control block's block numbers index: the resource's own table, already checked.</summary>
+	static IReadOnlyList<(string Type, int Offset, int Size)> BlockTable( ResourceFile resource ) => resource.Entries;
 
-	static ReadOnlySpan<byte> Block( ResourceFile resource, List<(string Type, int Offset, int Size)> blocks, object index, string type, string mesh )
+	static ReadOnlySpan<byte> Block( ResourceFile resource, IReadOnlyList<(string Type, int Offset, int Size)> blocks, object index, string type, string mesh )
 	{
 		var (offset, size) = BlockRange( blocks, index, type, mesh );
 		return resource.Data.AsSpan( offset, size );
 	}
 
-	static (int Offset, int Size) BlockRange( List<(string Type, int Offset, int Size)> blocks, object index, string type, string mesh )
+	static (int Offset, int Size) BlockRange( IReadOnlyList<(string Type, int Offset, int Size)> blocks, object index, string type, string mesh )
 	{
 		var i = (int)Kv.Number( index, -1 );
 		if ( i < 0 || i >= blocks.Count || blocks[i].Type != type ) throw new InvalidDataException( $"Mesh {mesh}'s {type} block {i} isn't one" );
 		return (blocks[i].Offset, blocks[i].Size);
 	}
 
-	/// <summary>The buffer block of an embedded mesh, from the model's file read again.</summary>
-	static ReadOnlyMemory<byte> EmbeddedBuffers( Reread file, object index, string mesh )
+	/// <summary>Block <paramref name="index"/> (a <paramref name="type"/> block) of an embedded mesh, from the model's file read again.</summary>
+	static ReadOnlyMemory<byte> EmbeddedBlock( Reread file, object index, string type, string mesh )
 	{
-		var resource = ResourceFile.Read( file.Bytes() );
-		var (offset, size) = BlockRange( BlockTable( resource ), index, "MBUF", mesh );
-		return resource.Data.AsMemory( offset, size );
+		var bytes = file.Bytes();
+		var (offset, size) = BlockAt( bytes, (int)Kv.Number( index, -1 ), type, mesh );
+		return bytes.AsMemory( offset, size );
 	}
 
 	/// <summary>The buffer block of a mesh file of its own, read again.</summary>
 	static ReadOnlyMemory<byte> ExternalBuffers( Reread file )
 	{
-		var resource = ResourceFile.Read( file.Bytes() );
-		var (offset, size) = resource.Find( resource.Has( "VBIB" ) ? "VBIB" : "MBUF" );
-		return resource.Data.AsMemory( offset, size );
+		var bytes = file.Bytes();
+		var (offset, size) = FindBlock( bytes, "VBIB" ) ?? FindBlock( bytes, "MBUF" ) ?? throw new InvalidDataException( "Resource has no MBUF block" );
+		return bytes.AsMemory( offset, size );
+	}
+
+	/// <summary>A block of a mesh file of its own, read again.</summary>
+	static ReadOnlyMemory<byte> ExternalBlock( Reread file, string type )
+	{
+		var bytes = file.Bytes();
+		var (offset, size) = FindBlock( bytes, type ) ?? throw new InvalidDataException( $"Resource has no {type} block" );
+		return bytes.AsMemory( offset, size );
+	}
+
+	/// <summary>
+	/// Where block <paramref name="index"/> of a resource's bytes is, when it's a <paramref name="type"/> block, checked as
+	/// <see cref="ResourceFile"/> checks it: for buffers decoded again, which read one block and keep nothing of the table.
+	/// </summary>
+	internal static (int Offset, int Size) BlockAt( ReadOnlySpan<byte> data, int index, string type, string mesh )
+	{
+		var (_, _, table, count) = ResourceFile.ReadHeader( data );
+		if ( index < 0 || index >= count || !System.Text.Ascii.Equals( data.Slice( table + index * 12, 4 ), type ) )
+			throw new InvalidDataException( $"Mesh {mesh}'s {type} block {index} isn't one" );
+		var (_, offset, size) = ResourceFile.ReadEntry( data, table, index );
+		return (offset, size);
+	}
+
+	/// <summary>Where the first <paramref name="type"/> block of a resource's bytes is (as <see cref="ResourceFile.Find"/> finds it), or null.</summary>
+	internal static (int Offset, int Size)? FindBlock( ReadOnlySpan<byte> data, string type )
+	{
+		var (_, _, table, count) = ResourceFile.ReadHeader( data );
+		for ( int i = 0; i < count; i++ )
+		{
+			var (entry, offset, size) = ResourceFile.ReadEntry( data, table, i );
+			if ( System.Text.Ascii.Equals( data.Slice( entry, 4 ), type ) ) return (offset, size);
+		}
+
+		return null;
 	}
 
 	/// <summary>
@@ -439,43 +494,40 @@ public sealed class ModelFile
 		return 32 - BitOperations.LeadingZeroCount( (uint)highest );
 	}
 
-	/// <summary>
-	/// Mesh groups named <c>Part_@N</c> are choice N of body group <c>Part</c>; each choice's mask is the union of the
-	/// masks of meshes in it. A <c>Body</c> group holding mesh 0's mask comes first when mesh 0 isn't in any.
-	/// </summary>
-	static BodyGroup[] MakeBodyGroups( IReadOnlyList<string> meshGroups, ModelMesh[] meshes )
+	/// <summary>Each group table entry owns one visibility bit, even if several entries draw the same mesh.</summary>
+	internal static BodyGroup[] MakeBodyGroups( IReadOnlyList<string> meshGroups, ModelMesh[] meshes )
 	{
-		if ( meshes.Length == 0 ) return [];
+		if ( meshGroups.Count == 0 )
+			return meshes.Length == 0 ? [] : [new BodyGroup( "Body", [meshes[0].MeshGroupMask] )];
 
-		var groups = new List<(string Name, List<ulong> Choices)>();
-		var meshZero = false;
-		for ( int g = 0; g < meshGroups.Count; g++ )
+		var groups = new Dictionary<string, List<(string Name, ulong Mask)>>( StringComparer.OrdinalIgnoreCase );
+		for ( int i = 0; i < meshGroups.Count; i++ )
 		{
-			var delimiter = meshGroups[g].IndexOf( "_@", StringComparison.OrdinalIgnoreCase );
-			if ( delimiter < 0 ) continue;
-
-			var part = meshGroups[g][..delimiter];
-			var index = groups.FindIndex( x => string.Equals( x.Name, part, StringComparison.OrdinalIgnoreCase ) );
+			var entry = meshGroups[i];
+			var label = entry.IndexOf( "_#&", StringComparison.Ordinal );
+			var group = label < 0 ? entry : entry[..label];
+			var choice = label < 0 ? null : entry[(label + 3)..];
+			var index = group.LastIndexOf( "_@", StringComparison.Ordinal );
+			// Retail destruction models with more than 64 names repeat the same 64 mask bits.
+			ulong bit = 1UL << (i % 64);
 			if ( index < 0 )
 			{
-				index = groups.Count;
-				groups.Add( (part, new List<ulong>()) );
+				// Older games store independently selectable mesh groups without a choice index.
+				groups[group] = [("Off", 0), (choice ?? group, bit)];
+				continue;
 			}
 
-			ulong choice = 0;
-			for ( int m = 0; m < meshes.Length; m++ )
-			{
-				if ( (meshes[m].MeshGroupMask & (1ul << g)) == 0 ) continue;
-				choice |= meshes[m].MeshGroupMask;
-				if ( m == 0 ) meshZero = true;
-			}
-
-			groups[index].Choices.Add( choice );
+			var part = group[..index];
+			if ( !groups.TryGetValue( part, out var choices ) )
+				groups.Add( part, choices = [] );
+			choice ??= meshes.FirstOrDefault( m => (m.MeshGroupMask & bit) != 0 )?.Name ?? "empty";
+			choices.Add( (choice, bit) );
 		}
 
-		var result = groups.Select( x => new BodyGroup( x.Name, x.Choices ) ).ToList();
-		if ( !meshZero ) result.Insert( 0, new BodyGroup( "Body", [meshes[0].MeshGroupMask] ) );
-		return result.ToArray();
+		return groups.Select( g => new BodyGroup( g.Key, g.Value.Select( c => c.Mask ).ToArray() )
+		{
+			ChoiceNames = g.Value.Select( c => c.Name ).ToArray()
+		} ).ToArray();
 	}
 
 	/// <inheritdoc/>
@@ -485,6 +537,9 @@ public sealed class ModelFile
 /// <summary>A body group: its name and each choice's mesh group mask.</summary>
 public sealed record BodyGroup( string Name, IReadOnlyList<ulong> Choices )
 {
+	/// <summary>Choice labels in the same order as their visibility masks.</summary>
+	internal IReadOnlyList<string> ChoiceNames { get; init; } = [];
+
 	/// <summary>Every mesh group any choice draws.</summary>
 	public ulong Mask => Choices.Aggregate( 0ul, ( a, b ) => a | b );
 }
@@ -609,7 +664,12 @@ internal static class Kv
 		_ => (ulong)Number( value ),
 	};
 
-	public static double[] Numbers( object value ) => value is object[] items ? items.Select( x => Number( x ) ).ToArray() : [];
+	public static double[] Numbers( object value ) => value switch
+	{
+		object[] items => items.Select( x => Number( x ) ).ToArray(),
+		byte[] bytes => Array.ConvertAll( bytes, x => (double)x ),
+		_ => []
+	};
 
 	public static string[] Strings( object value ) => value is object[] items ? items.Select( x => x as string ?? "" ).ToArray() : [];
 

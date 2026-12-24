@@ -41,15 +41,66 @@ public partial class InstancesTest
 		}
 	}
 
+	static GameObject CreateSparseMeshBlock( string name )
+	{
+		var go = CreateMeshBlock( name );
+		var mesh = go.Components.Get<MeshComponent>().Mesh;
+		var vertices = mesh.VertexHandles.ToArray();
+		var extra = mesh.AddFace( vertices[1], vertices[0], mesh.AddVertex( new Vector3( 0, -64, 0 ) ) );
+		mesh.RemoveFaces( [extra] );
+		return go;
+	}
+
 	[TestMethod]
-	[DataRow( false )]
-	[DataRow( true )]
-	public void UnchangedMeshPrefabStaysUnmodifiedAfterRefreshAndRevert( bool binarySource )
+	public void CreatingAndApplyingPrefabKeepsLiveMeshSlotsWithoutOverrides()
+	{
+		const string path = "___prefab_mesh_sparse.prefab";
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var instance = CreateSparseMeshBlock( "SparseMesh" );
+		var component = instance.Components.Get<MeshComponent>();
+		using ( BlobDataSerializer.Capture() )
+			Editor.EditorUtility.Prefabs.ConvertGameObjectToPrefab( instance, path, true );
+		var file = ResourceLibrary.Get<PrefabFile>( path );
+		try
+		{
+			// Read the file, not a clone built from the already compacted diff source.
+			PolygonMesh Stored() => Json.Deserialize<PolygonMesh>( file.RootObject["Components"][0]["Mesh"].ToJsonString() );
+			Assert.AreEqual( 1, Stored().Topology.FaceCount );
+			Assert.AreEqual( 2, component.Mesh.Topology.FaceCount );
+			Assert.IsFalse( instance.PrefabInstance.IsComponentModified( component ) );
+
+			var moved = new Vector3( 5, 6, 7 );
+			component.Mesh.SetVertexPosition( component.Mesh.VertexHandles.First(), moved );
+			instance.PrefabInstance.RefreshPatch( [component] );
+			Assert.IsTrue( instance.PrefabInstance.IsPropertyOverridden( component, nameof( MeshComponent.Mesh ) ) );
+			instance.PrefabInstance.ApplyComponentChangesToPrefab( component );
+
+			var saved = Stored();
+			Assert.AreEqual( moved, saved.GetVertexPosition( saved.VertexHandles.First() ) );
+			Assert.AreEqual( 1, saved.Topology.FaceCount );
+			Assert.AreEqual( 2, component.Mesh.Topology.FaceCount );
+			Assert.IsFalse( instance.PrefabInstance.IsComponentModified( component ) );
+			instance.PrefabInstance.RefreshPatch( [component] );
+			Assert.IsFalse( instance.PrefabInstance.IsComponentModified( component ) );
+		}
+		finally
+		{
+			Game.Resources.Unregister( file );
+		}
+	}
+
+	[TestMethod]
+	[DataRow( false, false )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	[DataRow( true, true )]
+	public void UnchangedMeshPrefabStaysUnmodifiedAfterRefreshAndRevert( bool binarySource, bool sparseSource )
 	{
 		const string path = "___prefab_mesh_unchanged.prefab";
 		var scene = new Scene();
 		using var scope = scene.Push();
-		var source = CreateMeshBlock( "UnchangedMesh" );
+		var source = sparseSource ? CreateSparseMeshBlock( "UnchangedMesh" ) : CreateMeshBlock( "UnchangedMesh" );
 		JsonObject root;
 		byte[] data;
 		using ( var capture = binarySource ? BlobDataSerializer.Capture() : null )

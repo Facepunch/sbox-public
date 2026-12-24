@@ -1,0 +1,8 @@
+{
+  "Prefab": "entities/particles/emitter/fx_water_impact.prefab",
+  "Direction": "Up",
+  "Title": "#asset.fx.water_impact.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

@@ -392,13 +392,16 @@ public class ResourceControlWidget : ControlWidget
 	protected override void OnDragStart()
 	{
 		var resource = SerializedProperty.GetValue<Resource>( null );
-		var asset = FindSourceAsset( resource );
+		StartAssetDrag( this, FindSourceAsset( resource ) );
+	}
 
-		if ( asset == null )
+	internal static void StartAssetDrag( Widget source, Asset asset )
+	{
+		if ( !Uri.TryCreate( asset?.AbsolutePath, UriKind.Absolute, out var url ) || !url.IsFile )
 			return;
 
-		var drag = new Drag( this );
-		drag.Data.Url = new System.Uri( $"file://{asset.AbsolutePath}" );
+		var drag = new Drag( source );
+		drag.Data.Url = url;
 		drag.Execute();
 	}
 

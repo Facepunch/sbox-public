@@ -18,6 +18,16 @@ public readonly record struct BuilderShapeKey( BuilderCatalog.Shape Shape, int X
 	/// <summary>Size in units.</summary>
 	public Vector3 Size => new Vector3( X, Y, Z ) / Precision;
 
+	internal string DisplayName => NameWithSize( BuilderCatalog.TitleOf( Shape ) );
+
+	internal string ObjectName => NameWithSize( Shape.ToString() );
+
+	string NameWithSize( string name )
+	{
+		var size = BuilderGeometry.GetSize( this );
+		return string.Create( System.Globalization.CultureInfo.InvariantCulture, $"{name} {size.x:0.#}x{size.y:0.#}x{size.z:0.#}" );
+	}
+
 	public float Parameter( int slot ) => slot switch
 	{
 		0 => P0,

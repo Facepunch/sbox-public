@@ -59,7 +59,7 @@ public sealed class WorldFile
 	}
 
 	static Dictionary<string, object> Data( byte[] bytes, string path )
-		=> Kv3.Read( ResourceFile.Read( bytes ).Block( "DATA" ) ) as Dictionary<string, object> ?? throw new InvalidDataException( $"{path}: DATA isn't an object" );
+		=> ResourceFile.Read( bytes ).ReadData() ?? throw new InvalidDataException( $"{path}: DATA isn't an object" );
 }
 
 /// <summary>
@@ -94,9 +94,9 @@ public sealed class WorldNode
 			var index = objects.Count;
 			objects.Add( new WorldSceneObject
 			{
-				Model = o.Get( "m_renderableModel" ) as string ?? "",
+				Model = o.Get( "m_renderableModel" ) as string ?? o.Get( "m_renderable" ) as string ?? "",
 				Transform = Transform( o.Get( "m_vTransform" ) ),
-				Tint = Vector4( o.Get( "m_vTintColor" ), System.Numerics.Vector4.One ),
+				Tint = ReadTint( o.Get( "m_vTintColor" ) ),
 				FadeStart = (float)Kv.Number( o.Get( "m_flFadeStartDistance" ), -1 ),
 				FadeEnd = (float)Kv.Number( o.Get( "m_flFadeEndDistance" ) ),
 				LodOverride = (int)Kv.Number( o.Get( "m_nLODOverride" ), -1 ),
@@ -120,16 +120,19 @@ public sealed class WorldNode
 				var b = m.Get( "m_vWorldBounds" ) as object[];
 				return new AggregateMesh(
 					(int)Kv.Number( m.Get( "m_nDrawDescriptorIndex" ) ?? m.Get( "m_nDrawCallIndex" ) ),
-					Vector4( m.Get( "m_vTintColor" ), System.Numerics.Vector4.One ),
+					ReadTint( m.Get( "m_vTintColor" ) ),
 					Kv.Vector3( b?.ElementAtOrDefault( 0 ) ),
 					Kv.Vector3( b?.ElementAtOrDefault( 1 ) ),
 					(uint)Kv.Number( m.Get( "m_objectFlags" ) ),
-					Kv.Number( m.Get( "m_bHasTransform" ) ) != 0 );
+					Kv.Number( m.Get( "m_bHasTransform" ) ) != 0 )
+				{
+					LightProbeVolume = (int)Kv.Number( m.Get( "m_nLightProbeVolumePrecomputedHandshake" ) ),
+				};
 			} ).ToArray();
 
 			aggregates.Add( new WorldAggregate
 			{
-				Model = a.Get( "m_renderableModel" ) as string ?? "",
+				Model = a.Get( "m_renderableModel" ) as string ?? a.Get( "m_renderable" ) as string ?? "",
 				Mins = Kv.Vector3( bounds?.ElementAtOrDefault( 0 ) ),
 				Maxs = Kv.Vector3( bounds?.ElementAtOrDefault( 1 ) ),
 				Flags = (uint)Kv.Number( a.Get( "m_allFlags" ) ),
@@ -155,12 +158,26 @@ public sealed class WorldNode
 		? Kv.Matrix3x4( rows.SelectMany( x => (object[])x ).ToArray() )
 		: Kv.Matrix3x4( value );
 
-	/// <summary>A colour, with all zeroes (what the compiler writes for no tint) as <paramref name="none"/>.</summary>
-	static Vector4 Vector4( object value, Vector4 none )
+	// Packed RGB is sRGB. Floating-point RGB and RGBA are already linear.
+	static readonly float[] LinearChannels = Enumerable.Range( 0, 256 )
+		.Select( value => value <= 10 ? value / (255f * 12.92f) : MathF.Pow( (value / 255f + 0.055f) / 1.055f, 2.4f ) ).ToArray();
+
+	static Vector4 ReadTint( object value )
 	{
-		if ( value is not object[] { Length: >= 4 } v ) return none;
-		var colour = new Vector4( (float)Kv.Number( v[0] ), (float)Kv.Number( v[1] ), (float)Kv.Number( v[2] ), (float)Kv.Number( v[3] ) );
-		return colour == System.Numerics.Vector4.Zero ? none : colour;
+		if ( value is not object[] { Length: >= 3 } v ) return Vector4.One;
+
+		var rgb = Kv.Vector3( v );
+		if ( v.Length == 3 )
+		{
+			if ( v[0] is uint or int or long or ulong )
+				return new Vector4( LinearChannels[(byte)rgb.X], LinearChannels[(byte)rgb.Y], LinearChannels[(byte)rgb.Z], 1 );
+
+			return new Vector4( rgb, 1 );
+		}
+
+		// The compiler writes zero RGBA for an unset tint.
+		var colour = new Vector4( rgb, (float)Kv.Number( v[3] ) );
+		return colour == Vector4.Zero ? Vector4.One : colour;
 	}
 }
 
@@ -250,6 +267,7 @@ public sealed record WorldSceneObject
 				"OBJECT_TYPE_NO_SUN_SHADOWS" => 0x100u,
 				"OBJECT_TYPE_RENDER_WITH_DYNAMIC" => 0x200u,
 				"OBJECT_TYPE_RENDER_TO_CUBEMAPS" => 0x400u,
+				"OBJECT_TYPE_OVERLAY" => (uint)ObjectTypeFlags.Overlay,
 				"OBJECT_TYPE_PRECOMPUTED_VISMEMBERS" => 0x4000u,
 				_ => 0u,
 			};
@@ -276,6 +294,7 @@ public enum ObjectTypeFlags : uint
 	NoSunShadows = 0x100,
 	RenderWithDynamic = 0x200,
 	RenderToCubemaps = 0x400,
+	Overlay = 0x2000,
 	PrecomputedVisMembers = 0x4000,
 #pragma warning restore CS1591
 }
@@ -312,4 +331,8 @@ public sealed record WorldAggregate
 /// One draw of an aggregate: its draw index (<c>m_nDrawDescriptorIndex</c>), which names a draw call of its model by mesh
 /// id (<see cref="Models.ModelFile.AggregateDrawCall"/>), its tint, bounds and flags.
 /// </summary>
-public readonly record struct AggregateMesh( int DrawCall, Vector4 Tint, Vector3 Mins, Vector3 Maxs, uint Flags, bool HasTransform );
+public readonly record struct AggregateMesh( int DrawCall, Vector4 Tint, Vector3 Mins, Vector3 Maxs, uint Flags, bool HasTransform )
+{
+	/// <summary>The baked probe volume assigned to this fragment, or zero if unassigned.</summary>
+	public int LightProbeVolume { get; init; }
+}

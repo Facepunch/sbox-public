@@ -753,13 +753,14 @@
 		},
 		{
 			"Name": "dotnet",
-			"Comment": "s&box relies heavily on .NET and the work of the .NET Foundation and contributors. We use the following .NET components (all MIT licensed): Roslyn, Microsoft.CodeAnalysis.Analyzers, Microsoft.Extensions.Caching.Memory, and the .NET Runtime (Base Class Libraries).",
+			"Comment": "s&box relies heavily on .NET and the work of the .NET Foundation and contributors. We use the following .NET components (all MIT licensed): Roslyn, Microsoft.CodeAnalysis.Analyzers, Microsoft.Extensions.Caching.Memory, and the .NET Runtime (Base Class Libraries). The .NET Runtime ships in bin/dotnet as our own modified build, with its LICENSE.txt and ThirdPartyNotices.txt.",
 			"UsedBy": [
 				"engine2"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/dotnet/",
 			"Linkage": "dynamic",
+			"Modified": true,
 			"Copyright": [
 				".NET Foundation and Contributors"
 			]

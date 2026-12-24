@@ -8,7 +8,7 @@ public partial class ServiceApi
 	public interface IPackageApi
 	{
 		[Get( "/package/get/2/{packageIdent}" )]
-		Task<PackageDto> Get( string packageIdent );
+		Task<PackageDto> Get( string packageIdent, System.Threading.CancellationToken cancellationToken = default );
 
 		[Post( "/package/favourite/2/{packageIdent}" )]
 		Task<PackageFavouriteResult> SetFavourite( string packageIdent, [Query] bool state );
@@ -164,7 +164,7 @@ public class PackageDllResult
 	public string Status { get; set; }
 
 	/// <summary>
-	/// The package's own assembly and any libraries it bundles, when Compiled
+	/// The package's assembly, when Compiled
 	/// </summary>
 	public PackageDllFile[] Dlls { get; set; }
 	public string Error { get; set; }

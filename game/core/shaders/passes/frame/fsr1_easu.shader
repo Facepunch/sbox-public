@@ -1,5 +1,5 @@
 // fsr1_easu: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
-// Input and output dimensions determine the upscale constants for the post-tonemap image.
+// Input and output dimensions determine the upscale constants for the HDR scene.
 // HEADER: DevShader = true;
 // HEADER: Description = "FSR1 EASU upscale pass";
 
@@ -31,6 +31,8 @@ AF4 FsrEasuBF( AF2 p ) { return g_tFsrInput.GatherBlue ( g_sFsrLinearClamp, p );
 
 void FsrEasuFilter( int2 pos, AU4 con0, AU4 con1, AU4 con2, AU4 con3 )
 {
+	if ( any( pos >= int2( g_vFsrOutputSize ) ) ) return;
+
 	AF3 c;
 	FsrEasuF( c, pos, con0, con1, con2, con3 );
 	g_tFsrOutput[ pos ] = float4( c, 1.0 );

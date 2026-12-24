@@ -1,6 +1,3 @@
-using Sandbox.Physics;
-using Sandbox.Rendering;
-
 [Title( "#weapon.name.physgun" )]
 public partial class Physgun : Local.IPlayerEvents
 {
@@ -37,9 +34,8 @@ public partial class Physgun : Local.IPlayerEvents
 
 	bool CanGravityGrabHovered()
 	{
-		if ( !_stateHovered.IsValid() ) return false;
 		var body = _stateHovered.Body;
-		if ( !body.IsValid() || !body.MotionEnabled ) return false;
+		if ( !CanPull( body ) ) return false;
 
 		var eyePosition = CurrentAimTransform.Position;
 		return FindClosestPoint( body, eyePosition ).Distance( eyePosition ) <= PullDistance;
@@ -98,13 +94,6 @@ public partial class Physgun : Local.IPlayerEvents
 	}
 
 	[Rpc.Broadcast]
-	void PlayGravityLaunch( GameObject target, Vector3 localOffset )
-	{
-		GameObject.PlaySound( GravityLaunchSound );
-		PlayPuntEffect( target, localOffset );
-	}
-
-	[Rpc.Broadcast]
 	void PlayGravityDropSound()
 	{
 		_gravityLookCooldown = GravityLookDropCooldown;
@@ -134,7 +123,7 @@ public partial class Physgun : Local.IPlayerEvents
 		// Plays while holding an object, and while pulling one in
 		var state = _state.Active && _state.Pulling ? _state : _stateHovered;
 
-		if ( state.Pulling && state.IsValid() && state.Body.IsValid() && state.Body.MotionEnabled )
+		if ( state.Pulling && state.IsValid() && state.Body.MotionEnabled )
 		{
 			var eye = CurrentAimTransform.Position;
 			var distance = FindClosestPoint( state.Body, eye ).Distance( eye );
@@ -156,7 +145,7 @@ public partial class Physgun : Local.IPlayerEvents
 	{
 		public bool Active { get; set; }
 		public bool Pulling { get; set; }
-		public GameObject GameObject { get; set; }
+		public Rigidbody Body { get; set; }
 		public Vector3 LocalOffset { get; set; }
 		public Vector3 LocalNormal { get; set; }
 		public Rotation GrabOffset { get; set; }
@@ -185,12 +174,12 @@ public partial class Physgun : Local.IPlayerEvents
 			}
 		}
 
-		public readonly bool IsValid() => GameObject.IsValid();
-
-		public readonly Rigidbody Body => GameObject?.GetComponent<Rigidbody>();
+		public readonly GameObject GameObject => Body?.GameObject;
+		public readonly bool IsValid() => Body.IsValid() && Body.PhysicsBody.IsValid();
+		public readonly bool LostTarget => Body is not null && !IsValid();
 	}
 
-	[Sync] public GrabState _state { get; set; } = default;
+	[Sync] public GrabState _state { get; set; }
 
 	/// <summary>
 	/// What we're aiming at. Whoever controls the physgun works it out in full every frame, everyone else
@@ -216,7 +205,7 @@ public partial class Physgun : Local.IPlayerEvents
 
 	static GrabState ToHoveredSync( in GrabState hovered )
 	{
-		var sync = new GrabState { GameObject = hovered.GameObject, Pulling = hovered.Pulling };
+		var sync = new GrabState { Body = hovered.Body, Pulling = hovered.Pulling };
 
 		// The pull force needs to know where it pulls from and to, which stay put while we're locked on.
 		if ( IsPullLock( hovered ) )
@@ -245,7 +234,7 @@ public partial class Physgun : Local.IPlayerEvents
 	Transform? CursorAim => CursorRay is { } ray ? new Transform( ray.Position, Rotation.LookAt( ray.Forward ) ) : null;
 	Transform CurrentAimTransform => CursorAim ?? EyeTransform;
 
-	bool _preventReselect = false;
+	bool _preventReselect;
 
 	void Local.IPlayerEvents.OnMove( ref bool allowMovement )
 	{
@@ -260,27 +249,13 @@ public partial class Physgun : Local.IPlayerEvents
 	bool _isSpinning;
 	readonly HoldRotation _rotation = new();
 
-	bool _launched;
+	// A click can arrive before the host has approved the grab.
+	PhysgunAction? _pendingAction;
+	Rigidbody _launched;
 
-	/// <summary>
-	/// The force applied to pull objects to us.
-	/// </summary>
-	static float PullForce => 1000.0f;
-
-	/// <summary>
-	/// The force applied when launching grabbed objects.
-	/// </summary>
-	static float LaunchForce => 2000.0f;
-
-	/// <summary>
-	/// The distance at which we'll grab an object when pulling it towards us.
-	/// </summary>
-	static float PullDistance => 200.0f;
-
-	/// <summary>
-	/// How quickly W/S moves a held object while rotate mode is active.
-	/// </summary>
-	static float KeyboardMoveSpeed => 240.0f;
+	const float PullForce = 1000.0f;
+	const float LaunchForce = 2000.0f;
+	const float PullDistance = 200.0f;
 
 	public override void OnCameraMove( Player player, ref Angles angles )
 	{
@@ -319,7 +294,7 @@ public partial class Physgun : Local.IPlayerEvents
 
 	void UpdateBeamState()
 	{
-		if ( _state.Active && !_state.Pulling )
+		if ( _state.Active && !_state.Pulling && !_state.LostTarget )
 		{
 			var muzzle = HasOwner ? GetMuzzleTransform() : CurrentAimTransform;
 			var end = _state.EndPoint;
@@ -328,7 +303,7 @@ public partial class Physgun : Local.IPlayerEvents
 			if ( !_state.IsValid() && HasOwner && !IsProxy )
 			{
 				var aim = CurrentAimTransform;
-				var tr = Scene.Trace.Ray( aim.Position, aim.Position + aim.Forward * Range )
+				var tr = Scene.Trace.Ray( aim.Position, aim.Position + aim.Forward * MaxDistance )
 					.IgnoreGameObjectHierarchy( GameObject.Root )
 					.Run();
 
@@ -346,6 +321,7 @@ public partial class Physgun : Local.IPlayerEvents
 
 	protected override void OnControl()
 	{
+		ReleaseInvalidGrab();
 		var player = Owner;
 
 		UpdateViewmodelScreen();
@@ -387,51 +363,32 @@ public partial class Physgun : Local.IPlayerEvents
 
 			if ( Input.Pressed( "reload" ) )
 			{
-				UnfreezeAll( _state.Body );
+				TryUnfreezeAll( _state.Body );
 				Input.Clear( "reload" );
 			}
 
 			if ( _state.Pulling )
 			{
 				if ( Input.Pressed( "attack1" ) )
-				{
-					var force = player.EyeTransform.Rotation.Forward * LaunchForce;
-					Launch( _state.Body, force );
-					PlayGravityLaunch( _state.GameObject, _state.LocalOffset );
-					PostPhysgunEvent( PhysgunAction.Launch, _state.GameObject );
-
-					_state = default;
-					_isSpinning = false;
-					_preventReselect = true;
-				}
+					_pendingAction = PhysgunAction.Launch;
 				else if ( Input.Pressed( "attack2" ) )
-				{
-					PlayGravityDropSound();
-					_state = default;
-					_isSpinning = false;
-					_preventReselect = true;
-				}
+					DropGravityHold();
 			}
 			else
 			{
-				var freeze = primaryDown && (Input.Down( "attack2" ) || cursorFreeze);
-				if ( !primaryDown || freeze )
+				if ( !primaryDown )
 				{
-					if ( freeze )
-					{
-						Freeze( _state.Body );
-						PostPhysgunEvent( PhysgunAction.Freeze, _state.GameObject );
-					}
-
-					_state = default;
-					_preventReselect = true;
+					ReleaseGrab();
 					ViewModel?.PlaySound( ReleasedSound );
 					return;
 				}
 
+				if ( (Input.Down( "attack2" ) || cursorFreeze) && CanFreeze( _state.Body ) )
+					_pendingAction = PhysgunAction.Freeze;
+
 				if ( !Input.MouseWheel.IsNearZeroLength )
 				{
-					_state = _state with { GrabDistance = MathF.Max( 0f, _state.GrabDistance + Input.MouseWheel.y * 20f ) };
+					_state = _state with { GrabDistance = AdjustedGrabDistance( _state.GrabDistance, Input.MouseWheel.y * WheelSpeed ) };
 
 					// stop processing this so inventory doesn't change
 					Sandbox.Inventory.ConsumeMouseWheel();
@@ -442,15 +399,20 @@ public partial class Physgun : Local.IPlayerEvents
 			{
 				var state = _state;
 
-				// Only beam grabs allow W/S to adjust the holding distance.
-				if ( !state.Pulling )
+				if ( state.Pulling )
 				{
-					state.GrabDistance += spinMove.x * KeyboardMoveSpeed * Time.Delta;
-					state.GrabDistance = MathF.Max( 0.0f, state.GrabDistance );
+					state.GrabOffset = _rotation.Rotate( HoldFrame, spinMove );
 				}
+				else
+				{
+					if ( spinMove.x != 0 )
+						state.GrabDistance = AdjustedGrabDistance( state.GrabDistance, MathF.Sign( spinMove.x ) * KeyboardMoveSpeed * Time.Delta );
 
-				// Gravity holds use W/S to pitch around the viewer's right axis.
-				state.GrabOffset = _rotation.Rotate( HoldFrame, spinMove, state.Pulling );
+					// Scale camera motion by the rotation sensitivity, preserving the player's look settings.
+					const float baseLookSensitivity = 0.022f;
+					var look = Input.AnalogLook * (-player.Controller.LookSensitivity * RotationSensitivity / baseLookSensitivity);
+					state.GrabOffset = _rotation.Rotate( HoldFrame, look, -MathF.Sign( spinMove.y ) * SpinSpeed );
+				}
 				_state = state;
 			}
 
@@ -487,7 +449,7 @@ public partial class Physgun : Local.IPlayerEvents
 		}
 		else if ( Input.Pressed( "reload" ) && _stateHovered.IsValid() )
 		{
-			UnfreezeAll( _stateHovered.Body );
+			TryUnfreezeAll( _stateHovered.Body );
 		}
 	}
 
@@ -498,12 +460,7 @@ public partial class Physgun : Local.IPlayerEvents
 	{
 		if ( !_state.IsValid() || !_state.Pulling ) return;
 
-		var force = AimTransform.Rotation.Forward * LaunchForce;
-		Launch( _state.Body, force );
-		PlayGravityLaunch( _state.GameObject, _state.LocalOffset );
-		PostPhysgunEvent( PhysgunAction.Launch, _state.GameObject );
-		_state = default;
-		_preventReselect = true;
+		_pendingAction = PhysgunAction.Launch;
 	}
 
 	protected override void OnPrimaryDown()
@@ -526,7 +483,7 @@ public partial class Physgun : Local.IPlayerEvents
 			if ( !_state.Pulling )
 			{
 				_state = default;
-				_preventReselect = true;
+				_preventReselect = _secondaryControlDown;
 				GameObject.PlaySound( ReleasedSound );
 			}
 
@@ -555,11 +512,7 @@ public partial class Physgun : Local.IPlayerEvents
 			return;
 		}
 
-		if ( !_state.Pulling ) return;
-
-		PlayGravityDropSound();
-		_state = default;
-		_preventReselect = true;
+		if ( _state.Pulling ) DropGravityHold();
 	}
 
 	protected override void OnSecondaryDown()
@@ -592,35 +545,43 @@ public partial class Physgun : Local.IPlayerEvents
 		return true;
 	}
 
-	private void AdjustGrabDistance( float amount )
+	static float AdjustedGrabDistance( float distance, float delta )
+	{
+		// A nearby grab can start inside the minimum. Let it move out without jumping.
+		return (distance + delta).Clamp( MathF.Min( distance, MinDistance ), MaxDistance );
+	}
+
+	void AdjustDistanceFromSignal( float amount )
 	{
 		if ( HasOwner || !Networking.IsHost || !_state.IsValid() || _state.Pulling ) return;
 
-		_state = _state with { GrabDistance = MathF.Max( 0f, _state.GrabDistance + amount ) };
+		_state = _state with { GrabDistance = AdjustedGrabDistance( _state.GrabDistance, amount * 200f * Time.Delta ) };
 	}
 
 	/// <summary>
 	/// Increases the grab distance using a connected signal.
 	/// </summary>
 	[SignalInput( Id = nameof( ExtendInput ) ), Description( "#weapon.setting.extend.description" )]
-	public void ExtendSignal( float amount ) => AdjustGrabDistance( amount * 200f * Time.Delta );
+	public void ExtendSignal( float amount ) => AdjustDistanceFromSignal( amount );
 
 	/// <summary>
 	/// Decreases the grab distance using a connected signal.
 	/// </summary>
 	[SignalInput( Id = nameof( RetractInput ) ), Description( "#weapon.setting.retract.description" )]
-	public void RetractSignal( float amount ) => AdjustGrabDistance( -amount * 200f * Time.Delta );
+	public void RetractSignal( float amount ) => AdjustDistanceFromSignal( -amount );
 
 	protected override void OnContraptionControl()
 	{
 		base.OnContraptionControl();
 
-		if ( ExtendInput.Down() ) AdjustGrabDistance( 200f * Time.Delta );
-		if ( RetractInput.Down() ) AdjustGrabDistance( -200f * Time.Delta );
+		if ( ExtendInput.Down() ) ExtendSignal( 1 );
+		if ( RetractInput.Down() ) RetractSignal( 1 );
 	}
 
 	private void UpdateGrab()
 	{
+		if ( _state.LostTarget ) return;
+
 		var aim = AimTransform;
 		MountedAim = aim;
 
@@ -648,11 +609,7 @@ public partial class Physgun : Local.IPlayerEvents
 		_state = _stateHovered with { Active = true };
 		if ( !_state.IsValid() ) return;
 
-		var go = _state.GameObject;
-		go.Root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunPickup() );
-		PostPhysgunEvent( PhysgunAction.Grab, go );
-
-		if ( _state.IsValid() ) Unfreeze( _state.Body );
+		PostPhysgunEvent( PhysgunAction.Grab, _state.GameObject );
 	}
 
 	void PostPhysgunEvent( PhysgunAction action, GameObject target )
@@ -677,36 +634,36 @@ public partial class Physgun : Local.IPlayerEvents
 		parameters.TrySet( "brake", _state.Active || _state.Pulling || _stateHovered.Pulling ? 1f : 0f );
 	}
 
-	readonly PhysicsHold _hold = new();
+	void ReleaseInvalidGrab()
+	{
+		var rejected = !GripCheck.Approved && _state.Body is not null && RequestedGrip == GripCheck.Request;
+		if ( !_state.LostTarget && !rejected ) return;
 
-	/// <summary>
-	/// The object our joint is moving
-	/// </summary>
-	GameObject _held;
+		ReleaseGrab();
+		_stateHovered = default;
+		_preventReselect = HasOwner || _primaryControlDown || _secondaryControlDown;
+	}
 
-	/// <summary>
-	/// Tells the object we were moving that we let go of it
-	/// </summary>
+	Rigidbody _held;
+
 	void DropHeld()
 	{
-		var held = _held;
+		var body = _held;
 		_held = null;
+		StopCarry( body );
+		if ( !body.IsValid() ) return;
 
-		if ( !held.IsValid() ) return;
-
-		held.Root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunDrop() );
-
-		foreach ( var npc in held.Root.GetComponentsInChildren<Sandbox.Npcs.BaseNpc>() )
-		{
+		var root = body.GameObject.Root;
+		root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunDrop() );
+		foreach ( var npc in root.GetComponentsInChildren<Sandbox.Npcs.BaseNpc>() )
 			npc.StopCarry( GameObject );
-		}
 	}
 
 	protected override void OnDisabled()
 	{
 		base.OnDisabled();
 
-		_hold.Release();
+		if ( Networking.IsHost ) GripCheck = default;
 		DropHeld();
 		CloseBeam();
 		_gravityHoldSound?.Stop( 0.2f );
@@ -721,9 +678,11 @@ public partial class Physgun : Local.IPlayerEvents
 		_clawSoundsSuppressed = false;
 		_gravityLookCooldown = 0;
 		_stateHovered = default;
-		_launched = default;
+		_pendingAction = null;
+		_launched = null;
 		_primaryControlDown = false;
 		_secondaryControlDown = false;
+		_preventReselect = false;
 		_isSpinning = false;
 		CursorRay = null;
 	}
@@ -732,45 +691,65 @@ public partial class Physgun : Local.IPlayerEvents
 	{
 		base.OnFixedUpdate();
 
-		// switched straight to another object, the joint still holds the old one
-		if ( _held.IsValid() && _held != _state.GameObject )
+		if ( Networking.IsHost ) UpdateGrip();
+		if ( !IsProxy ) ReleaseInvalidGrab();
+
+		var body = _state.Body;
+		if ( _launched != body ) _launched = null;
+
+		var approved = _state.Active && RequestedGrip == ApprovedGrip;
+		if ( approved && _pendingAction is { } action && !IsProxy )
 		{
-			_hold.Release();
-			DropHeld();
+			if ( action == PhysgunAction.Launch )
+				Launch( body, HasOwner ? Owner.EyeTransform.Forward : AimRay.Forward );
+			else
+			{
+				Freeze( body );
+				ViewModel?.PlaySound( ReleasedSound );
+			}
+
+			ReleaseGrab();
+			approved = false;
 		}
 
-		if ( !CanMoveFor( _state ) )
-		{
-			_hold.Release();
+		var canHold = approved && CanSimulate( body ) && _state.GrabOffset.IsFinite && float.IsFinite( _state.GrabDistance );
+		if ( _held is not null && (_held != body || !canHold) )
 			DropHeld();
 
-			if ( _stateHovered.Pulling && CanMoveFor( _stateHovered ) )
+		if ( !canHold )
+		{
+			if ( !_state.Active && CanPullForOwner( _stateHovered ) )
 				ApplyPullForce( _stateHovered );
-
-			_launched = false;
 
 			return;
 		}
 
-		// If we just launched, don't add a joint until state has let go.
-		if ( _launched ) return;
+		if ( _launched == body ) return;
 
-		if ( _held != _state.GameObject )
+		var player = body.GetComponent<PlayerController>();
+		if ( _held is null )
 		{
-			_held = _state.GameObject;
-			foreach ( var npc in _held.Root.GetComponentsInChildren<Sandbox.Npcs.BaseNpc>() )
+			_held = body;
+			var root = body.GameObject.Root;
+			root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunPickup() );
+			foreach ( var npc in root.GetComponentsInChildren<Sandbox.Npcs.BaseNpc>() )
 				npc.StartCarry( GameObject );
+
+			if ( !player.IsValid() ) StartCarry( body );
 		}
 
-		DamageBlame.Blame( _held, Owner );
-
-		if ( !_hold.IsHolding )
+		DamageBlame.Blame( body.GameObject, Owner );
+		var target = GetHoldTarget();
+		if ( !target.Position.IsFinite || !target.Rotation.IsFinite ) return;
+		if ( player.IsValid() )
 		{
-			var beam = !_state.Pulling;
-			_hold.Hold( _state.Body, _state.EndPoint, damping: beam ? 1f : 4f, beam: beam );
+			player.PreventGrounding( 0.1f );
+			body.Velocity = ((target.Position - _state.EndPoint) / MathF.Max( TimeToArrive, Time.Delta )).ClampLength( LaunchForce );
 		}
-
-		_hold.Move( GetHoldTarget() );
+		else
+		{
+			MoveBody( body, target );
+		}
 	}
 
 	/// <summary>
@@ -784,9 +763,11 @@ public partial class Physgun : Local.IPlayerEvents
 		var eye = EyeTransform;
 		var aim = CursorAim ?? eye;
 
-		var distance = PhysicsHold.ClampGrabDistance( _state.Body, _state.EndPoint, aim, _state.GrabDistance );
+		var distance = _state.Pulling
+			? PhysicsHold.GetHoldDistance( _state.Body, _state.EndPoint, aim )
+			: _state.GrabDistance.Clamp( 0, MaxDistance );
 		var position = aim.Position + aim.Forward * distance;
-		if ( IsProxy ) position = eye.Position + (position - eye.Position).ClampLength( Range );
+		if ( IsProxy ) position = eye.Position + (position - eye.Position).ClampLength( _state.Pulling ? Range : MaxDistance );
 
 		var frame = _state.Pulling ? aim.Rotation : PhysicsHold.Stabilize( eye.Rotation );
 		return new Transform( position, frame * _state.GrabOffset );
@@ -814,8 +795,12 @@ public partial class Physgun : Local.IPlayerEvents
 	/// </summary>
 	bool AllowsGrab( GameObject go )
 	{
+		if ( go.Tags.Has( "physgun_disabled" ) ) return false;
+		var root = go.Root;
+		if ( root.GetComponentInChildren<IPhysgunEvent>() is null ) return true;
+
 		var grabEvent = new IPhysgunEvent.GrabEvent { Grabber = Network.Owner };
-		go.Root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunGrab( grabEvent ) );
+		root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunGrab( grabEvent ) );
 		return !grabEvent.Cancelled;
 	}
 
@@ -826,27 +811,23 @@ public partial class Physgun : Local.IPlayerEvents
 	{
 		return Grabs( _state ) || (_stateHovered.Pulling && Grabs( _stateHovered ));
 
-		bool Grabs( GrabState state ) => (state.Active || state.Pulling) && state.GameObject?.Root == root;
+		bool Grabs( GrabState state ) => (state.Active || state.Pulling) && state.IsValid() && state.GameObject.Root == root;
 	}
 
-	/// <summary>
-	/// The holder picks what to grab on their machine, so check it again here before moving it for them.
-	/// </summary>
-	bool CanMoveFor( in GrabState state )
+	bool CanPullForOwner( in GrabState state )
 	{
-		if ( !state.IsValid() ) return false;
-
-		var body = state.Body;
-		if ( !body.IsValid() || body.IsProxy || !body.MotionEnabled || !body.PhysicsBody.IsValid() ) return false;
-
+		if ( !state.Pulling || !CanSimulate( state.Body ) || !state.PullApex.IsFinite || !state.LocalOffset.IsFinite ) return false;
 		return !IsProxy || AllowsGrab( state.GameObject );
 	}
+
+	static bool CanSimulate( Rigidbody body ) =>
+		CanPull( body ) && !body.IsProxy;
 
 	GrabState FindGrabbedBody( Transform aim, bool isPulling )
 	{
 		GrabState state = default;
 
-		var tr = Scene.Trace.Ray( aim.Position, aim.Position + aim.Forward * Range )
+		var tr = Scene.Trace.Ray( aim.Position, aim.Position + aim.Forward * (isPulling ? Range : MaxDistance) )
 			.IgnoreGameObjectHierarchy( GameObject.Root )
 			.Run();
 
@@ -854,7 +835,7 @@ public partial class Physgun : Local.IPlayerEvents
 		state.LocalNormal = tr.Normal;
 		state.Pulling = isPulling;
 
-		var rb = tr.Hit && tr.Body is not null ? tr.Component as Rigidbody : null;
+		var rb = tr.Hit ? tr.Body?.Component as Rigidbody : null;
 
 		if ( isPulling )
 		{
@@ -876,7 +857,7 @@ public partial class Physgun : Local.IPlayerEvents
 		// Trace hits physics, convert to local using scaled physics transform.
 		var bodyTransform = physicsBody.Transform.WithScale( go.WorldScale );
 
-		state.GameObject = go;
+		state.Body = rb;
 		state.LocalNormal = bodyTransform.NormalToLocal( tr.Normal );
 
 		if ( isPulling )
@@ -891,7 +872,6 @@ public partial class Physgun : Local.IPlayerEvents
 		{
 			state.LocalOffset = bodyTransform.PointToLocal( tr.HitPosition );
 			state.GrabDistance = Vector3.DistanceBetween( aim.Position, tr.HitPosition );
-			state.GrabDistance = PhysicsHold.ClampGrabDistance( state.Body, tr.HitPosition, aim, state.GrabDistance );
 			state.GrabOffset = PhysicsHold.Stabilize( EyeTransform.Rotation ).Inverse * bodyTransform.Rotation;
 		}
 
@@ -900,49 +880,54 @@ public partial class Physgun : Local.IPlayerEvents
 		return state;
 	}
 
-	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	static bool CanFreeze( Rigidbody body ) =>
+		!body.Tags.Has( "physgun_unfreezable" ) && !body.Tags.Has( "npc" );
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
 	void Freeze( Rigidbody body )
 	{
-		if ( !body.IsValid() ) return;
+		if ( !body.IsValid() || body != ApprovedGrip.Body || ApprovedGrip.Pulling ) return;
+		if ( !CanFreeze( body ) || !AllowsGrab( body.GameObject ) ) return;
 
-		var go = body.GameObject;
-		if ( go.Tags.Has( "npc" ) )
-			return;
+		if ( _held == body ) DropHeld();
+		SetMotion( body, false );
+		PlayFreeze( body.GameObject );
+	}
 
-		FreezeEffect.Play( go, true, IsProxy ? null : [go] );
-
-		if ( body.IsProxy ) return;
-
-		if ( Networking.IsHost && AllowsGrab( go ) )
-		{
-			body.MotionEnabled = false;
-		}
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayFreeze( GameObject go )
+	{
+		if ( !go.IsValid() ) return;
+		FreezeEffect.Play( go, true, BeamColor, IsProxy ? null : [go] );
+		if ( !IsProxy ) PostPhysgunEvent( PhysgunAction.Freeze, go );
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Unfreeze( Rigidbody body ) => UnfreezeBody( body );
-
-	void UnfreezeBody( Rigidbody body )
+	void TryUnfreezeAll( Rigidbody body )
 	{
-		if ( !body.IsValid() ) return;
-		if ( body.IsProxy ) return;
-		if ( !AllowsGrab( body.GameObject ) ) return;
+		if ( !body.IsValid() || !AllowsGrab( body.GameObject ) ) return;
 
-		body.MotionEnabled = true;
+		var bodies = new HashSet<Rigidbody>();
+		PhysicsHold.GetConnectedBodies( body.GameObject, bodies );
+
+		// Nothing is frozen, so there's nothing to unfreeze
+		if ( bodies.All( x => x.MotionEnabled ) ) return;
+
+		UnfreezeAll( body );
 	}
 
-	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void UnfreezeAll( Rigidbody body )
 	{
 		if ( !body.IsValid() ) return;
 
 		var bodies = new HashSet<Rigidbody>();
-		if ( !IsProxy || !body.IsProxy )
+		if ( !IsProxy || Networking.IsHost )
 			PhysicsHold.GetConnectedBodies( body.GameObject, bodies );
 
-		FreezeEffect.Play( body.GameObject, false, IsProxy ? null : bodies.Select( x => x.GameObject ) );
+		FreezeEffect.Play( body.GameObject, false, BeamColor, IsProxy ? null : bodies.Select( x => x.GameObject ) );
 
-		if ( IsProxy && body.IsProxy ) return;
+		if ( IsProxy && !Networking.IsHost ) return;
 
 		if ( !IsProxy )
 		{
@@ -951,11 +936,11 @@ public partial class Physgun : Local.IPlayerEvents
 			Sandbox.UI.Notices.AddNotice( "ac_unit", Color.Cyan, phrase );
 		}
 
-		if ( body.IsProxy || !Networking.IsHost ) return;
+		if ( !Networking.IsHost ) return;
 
 		foreach ( var rb in bodies )
 		{
-			UnfreezeBody( rb );
+			if ( rb.IsValid() && AllowsGrab( rb.GameObject ) ) SetMotion( rb, true );
 		}
 
 		var models = bodies
@@ -971,27 +956,56 @@ public partial class Physgun : Local.IPlayerEvents
 
 	void UnfreezeModelPhysics( ModelPhysics modelPhysics )
 	{
-		if ( !modelPhysics.IsValid() ) return;
-		if ( modelPhysics.IsProxy ) return;
+		if ( !modelPhysics.IsValid() || modelPhysics.MotionEnabled ) return;
 		if ( !AllowsGrab( modelPhysics.GameObject ) ) return;
 
 		modelPhysics.MotionEnabled = true;
+		modelPhysics.Network.Refresh( modelPhysics );
+	}
+
+	void DropGravityHold()
+	{
+		PlayGravityDropSound();
+		ReleaseGrab();
+	}
+
+	void ReleaseGrab()
+	{
+		_pendingAction = null;
+		_state = default;
+		_isSpinning = false;
+		_preventReselect = true;
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Launch( Rigidbody body, Vector3 force )
+	void Launch( Rigidbody body, Vector3 direction )
+	{
+		if ( _launched == body || !CanPull( body ) || body != ApprovedGrip.Body || !ApprovedGrip.Pulling ) return;
+		if ( !direction.IsFinite || !AllowsGrab( body.GameObject ) ) return;
+
+		ApplyLaunch( body, ApprovedGrip.Point, direction.Normal * LaunchForce );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void ApplyLaunch( Rigidbody body, Vector3 localOffset, Vector3 force )
 	{
 		if ( !body.IsValid() ) return;
+
+		GameObject.PlaySound( GravityLaunchSound );
+		PlayPuntEffect( body.GameObject, localOffset );
+		if ( !IsProxy ) PostPhysgunEvent( PhysgunAction.Launch, body.GameObject );
+
+		_launched = body;
 		if ( body.IsProxy ) return;
-		if ( !AllowsGrab( body.GameObject ) ) return;
-
-		// We already launched.
-		if ( _launched ) return;
-
-		_hold.Release();
+		if ( _held == body ) DropHeld();
 		DamageBlame.Blame( body.GameObject, Owner );
 
-		_launched = true;
+		if ( body.GetComponent<PlayerController>() is { } controller )
+		{
+			controller.PreventGrounding( 0.3f );
+			body.Velocity = force;
+			return;
+		}
 
 		// We only hold a ragdoll's root, launch every body or the rest just drags it back.
 		if ( GetRagdoll( body ) is { } ragdoll )
@@ -1001,7 +1015,7 @@ public partial class Physgun : Local.IPlayerEvents
 		}
 
 		var mass = body.Mass;
-		body.ApplyImpulse( force.Normal * (mass * force.Length) );
+		body.ApplyImpulse( force * mass );
 		body.PhysicsBody?.ApplyAngularImpulse( Vector3.Random * (mass * force.Length) );
 	}
 }

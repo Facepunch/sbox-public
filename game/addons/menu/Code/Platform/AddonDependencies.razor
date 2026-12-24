@@ -1,0 +1,32 @@
+@using Sandbox;
+@using Sandbox.UI;
+@namespace MenuProject.Platform
+@inherits Panel
+
+<root>
+    @foreach ( var item in Items )
+    {
+        var picked = Selected.Contains( item.Id );
+        <div @key=@item.Id class="choice @(picked ? "picked" : "")" onclick=@( () => Toggle( item.Id ) )>
+            <i>@(picked ? "check_box" : "check_box_outline_blank")</i>
+            <div class="art" style=@MenuHelpers.BackgroundImage( item.Thumbnail )></div>
+            <div class="details">
+                <label class="title" tooltip=@item.Title>@item.Title</label>
+                <label class="action">@(Disabling ? "Disable" : Storage.IsSubscribed( item.Id ) ? "Enable" : "Subscribe and enable")</label>
+            </div>
+        </div>
+    }
+</root>
+
+@code
+{
+    [Parameter] public List<Storage.QueryItem> Items { get; set; }
+    [Parameter] public HashSet<ulong> Selected { get; set; }
+    [Parameter] public bool Disabling { get; set; }
+
+    void Toggle( ulong id )
+    {
+        if ( !Selected.Remove( id ) ) Selected.Add( id );
+        StateHasChanged();
+    }
+}

@@ -46,9 +46,20 @@ public sealed partial class GraphBuilder
 		} );
 	}
 
+	/// <summary>Coordinate space for Look At inputs. Bone targets always use the input pose.</summary>
+	[Expose]
+	public enum LookAtSpace
+	{
+		/// <summary>World space for transform targets and model space for vector positions.</summary>
+		Auto,
+		Model,
+		World
+	}
+
 	public readonly record struct LookAtBone( string Bone, float Weight );
 	public sealed class LookAtSettings
 	{
+		public LookAtSpace Space { get; init; }
 		public string ReferenceBone { get; init; } = "";
 		public Rotation ReferenceRotation { get; init; } = Rotation.Identity;
 		public IReadOnlyList<LookAtBone> Bones { get; init; } = [];
@@ -59,11 +70,23 @@ public sealed partial class GraphBuilder
 
 	public Node LookAt( Node child, Node pitch, Node yaw, LookAtSettings settings )
 	{
+		Require( pitch, NodeKind.Float );
+		Require( yaw, NodeKind.Float );
+		return AddLookAt( child, pitch, yaw, null, settings );
+	}
+
+	/// <summary>Aim from the reference bone towards a target or a vector position.</summary>
+	public Node LookAt( Node child, Node target, LookAtSettings settings )
+	{
+		Require( target, target?.Kind == NodeKind.Vector ? NodeKind.Vector : NodeKind.Target );
+		return AddLookAt( child, null, null, target, settings );
+	}
+
+	private Node AddLookAt( Node child, Node pitch, Node yaw, Node target, LookAtSettings settings )
+	{
 		ArgumentNullException.ThrowIfNull( settings );
 		ArgumentNullException.ThrowIfNull( settings.Bones );
 		RequirePose( child );
-		Require( pitch, NodeKind.Float );
-		Require( yaw, NodeKind.Float );
 		Optional( settings.Weight, NodeKind.Float );
 		var bones = settings.Bones.Snapshot();
 		if ( string.IsNullOrWhiteSpace( settings.ReferenceBone ) || bones.Length is < 1 or > 255 )
@@ -87,8 +110,14 @@ public sealed partial class GraphBuilder
 		{
 			var definition = NativeEngine.GraphLookAtChainNode.Add( native );
 			definition.m_childNodeIdx = (short)Resolve( child );
-			definition.m_pitchNodeIdx = (short)Resolve( pitch );
-			definition.m_yawNodeIdx = (short)Resolve( yaw );
+			definition.m_pitchNodeIdx = (short)ResolveOptional( pitch );
+			definition.m_yawNodeIdx = (short)ResolveOptional( yaw );
+			if ( target?.Kind == NodeKind.Vector )
+				definition.m_positionNodeIdx = (short)Resolve( target );
+			else
+				definition.m_targetNodeIdx = (short)ResolveOptional( target );
+			definition.m_isWorldSpaceTarget = settings.Space == LookAtSpace.World
+				|| (settings.Space == LookAtSpace.Auto && target?.Kind == NodeKind.Target);
 			definition.m_weightNodeIdx = (short)ResolveOptional( settings.Weight );
 			definition.SetReferenceBoneID( native.InternID( IdString( settings.ReferenceBone ) ) );
 			definition.m_referenceRotation = new Rotation( rotation.x, rotation.y, rotation.z, rotation.w );

@@ -1,3 +1,4 @@
+using Borealis.Content;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
@@ -40,20 +41,37 @@ internal static class Png
 	const uint Ihdr = 0x49484452, Plte = 0x504C5445, Trns = 0x74524E53, Idat = 0x49444154, Iend = 0x49454E44;
 
 	/// <summary>Decode the PNG in <paramref name="data"/>: its size, and its pixels as RGBA8, rows top first.</summary>
-	public static (int Width, int Height, byte[] Rgba) Decode( ReadOnlySpan<byte> data )
+	public static (int Width, int Height, byte[] Rgba) Decode( ReadOnlySpan<byte> data ) => Decode( data, false, out _ );
+
+	/// <summary>Decode into the texture streamer's pool. The caller owns the returned piece.</summary>
+	internal static ContentBuffer DecodePooled( ReadOnlySpan<byte> data, int width, int height )
 	{
-		byte[] filtered = null;
+		var decoded = Decode( data, true, out var pixels );
+		if ( decoded.Width == width && decoded.Height == height ) return pixels;
+		ContentBuffers.Return( pixels );
+		throw new InvalidDataException( $"Texture's PNG is {decoded.Width}x{decoded.Height}, not {width}x{height}" );
+	}
+
+	static (int Width, int Height, byte[] Rgba) Decode( ReadOnlySpan<byte> data, bool pooled, out ContentBuffer pixels )
+	{
+		ContentBuffer filtered = default;
+		pixels = default;
 		try
 		{
-			return Decode( data, ref filtered );
+			return Decode( data, pooled, ref filtered, ref pixels );
+		}
+		catch
+		{
+			ContentBuffers.Return( pixels );
+			throw;
 		}
 		finally
 		{
-			if ( filtered is not null ) ArrayPool<byte>.Shared.Return( filtered );
+			ContentBuffers.Return( filtered );
 		}
 	}
 
-	static (int Width, int Height, byte[] Rgba) Decode( ReadOnlySpan<byte> data, ref byte[] filtered )
+	static (int Width, int Height, byte[] Rgba) Decode( ReadOnlySpan<byte> data, bool pooled, ref ContentBuffer filtered, ref ContentBuffer pixels )
 	{
 		if ( !Is( data ) ) throw new InvalidDataException( "Not a PNG" );
 
@@ -95,16 +113,16 @@ internal static class Png
 
 				// A spare byte, so the stream inflates on to its end and its checksum is checked even when that's in a later
 				// chunk than the image's last byte; a stream holding more than the image stops at the spare
-				filtered = ArrayPool<byte>.Shared.Rent( expected + 1 );
+				filtered = ContentBuffers.Rent( expected + 1 );
 			}
 			else if ( type == Plte ) palette = body.ToArray();
 			else if ( type == Trns ) transparency = body.ToArray();
 			else if ( type == Idat )
 			{
-				if ( filtered is null ) throw new InvalidDataException( "PNG data before its header" );
+				if ( filtered.IsNull ) throw new InvalidDataException( "PNG data before its header" );
 				if ( status == OperationStatus.NeedMoreData )
 				{
-					status = inflater.Decompress( body, filtered.AsSpan( inflated, expected + 1 - inflated ), out _, out var written );
+					status = inflater.Decompress( body, filtered.Span.Slice( inflated, expected + 1 - inflated ), out _, out var written );
 					inflated += written;
 					if ( status == OperationStatus.InvalidData ) throw new InvalidDataException( "PNG data is corrupt" );
 				}
@@ -116,11 +134,25 @@ internal static class Png
 		if ( status == OperationStatus.NeedMoreData || inflated < expected ) throw new InvalidDataException( "PNG data ends early" );
 
 		// Every pixel is written, by one pass or another
-		var rgba = GC.AllocateUninitializedArray<byte>( width * height * 4 );
-		var image = new Image( width, colorType, depth, colorType == 3 ? PaletteColours( palette, transparency ) : null, transparency, rgba );
+		var size = width * height * 4;
+		// Non-interlaced RGBA8 already has the upload layout apart from one filter byte per row.
+		// Compact each row toward the start of the same piece as we undo its filter.
+		var rows = filtered.Span[..expected];
+		if ( pooled && interlace == 0 && colorType == 6 && depth == 8 )
+		{
+			pixels = filtered.WithLength( size );
+			filtered = default;
+		}
+		else if ( pooled )
+		{
+			pixels = ContentBuffers.Rent( size );
+		}
+
+		var rgba = pixels.Array ?? GC.AllocateUninitializedArray<byte>( size );
+		var image = new Image( width, colorType, depth, colorType == 3 ? PaletteColours( palette, transparency ) : null, transparency, rgba.AsSpan( pixels.Offset, size ) );
 		if ( interlace == 0 )
 		{
-			image.Pass( filtered.AsSpan( 0, expected ), 0, 0, 1, 1, width, height, bitsPerPixel );
+			image.Pass( rows, 0, 0, 1, 1, width, height, bitsPerPixel );
 			return (width, height, rgba);
 		}
 
@@ -132,7 +164,7 @@ internal static class Png
 			if ( w <= 0 || h <= 0 ) continue;
 			var bytes = (1 + (w * bitsPerPixel + 7) / 8) * h;
 			if ( offset + bytes > expected ) throw new InvalidDataException( "PNG data ends early" );
-			image.Pass( filtered.AsSpan( offset, bytes ), StartX[pass], StartY[pass], StepX[pass], StepY[pass], w, h, bitsPerPixel );
+			image.Pass( rows.Slice( offset, bytes ), StartX[pass], StartY[pass], StepX[pass], StepY[pass], w, h, bitsPerPixel );
 			offset += bytes;
 		}
 
@@ -184,8 +216,10 @@ internal static class Png
 	/// <summary>Each of eight bytes averaged, rounding down.</summary>
 	static ulong AverageBytes( ulong x, ulong y ) => (x & y) + (((x ^ y) & 0xFEFEFEFEFEFEFEFE) >> 1);
 
-	readonly struct Image( int width, int colorType, int depth, uint[] paletteColours, byte[] transparency, byte[] rgba )
+	readonly ref struct Image( int width, int colorType, int depth, uint[] paletteColours, byte[] transparency, Span<byte> destination )
 	{
+		readonly Span<byte> rgba = destination;
+
 		/// <summary>Unfilter a (reduced) image's rows and write its pixels at their places in the whole.</summary>
 		public void Pass( Span<byte> data, int x0, int y0, int dx, int dy, int w, int h, int bitsPerPixel )
 		{
@@ -204,7 +238,12 @@ internal static class Png
 				var o = ((y0 + y * dy) * width + x0) * 4;
 				if ( direct )
 				{
-					var target = rgba.AsSpan( o, stride );
+					var target = rgba.Slice( o, stride );
+					if ( source.Overlaps( target ) )
+					{
+						source.CopyTo( target );
+						source = target;
+					}
 					Unfilter( filter, source, target, previous, bpp );
 					previous = target;
 					continue;
@@ -212,8 +251,8 @@ internal static class Png
 
 				Unfilter( filter, source, source, previous, bpp );
 				previous = source;
-				if ( dx == 1 && Expand( source, MemoryMarshal.Cast<byte, uint>( rgba.AsSpan( o, w * 4 ) ) ) ) continue;
-				for ( int x = 0; x < w; x++, o += dx * 4 ) Pixel( source, x, rgba.AsSpan( o, 4 ) );
+				if ( dx == 1 && Expand( source, MemoryMarshal.Cast<byte, uint>( rgba.Slice( o, w * 4 ) ) ) ) continue;
+				for ( int x = 0; x < w; x++, o += dx * 4 ) Pixel( source, x, rgba.Slice( o, 4 ) );
 			}
 		}
 

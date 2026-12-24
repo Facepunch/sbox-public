@@ -106,6 +106,27 @@ public class TreeViewTests
 		Assert.AreEqual( Length.Pixels( 40 ), row3.Style.Height );
 	}
 
+	[TestMethod]
+	public void CancellingADragLetsGoOfTheRow()
+	{
+		var root = CreateRoot();
+		var tree = CreateTree( root, MakeTree() );
+		tree.CanDrag = _ => true;
+		root.Layout();
+		root.Layout();
+
+		var row = tree.GetRowPanel( 3 );
+		row.CreateEvent( new DragEvent( "ondragstart", row, default, default ) );
+		root.Layout();
+		Assert.IsTrue( tree.IsDragging );
+		Assert.IsTrue( row.HasClass( "dragging" ) );
+
+		row.CreateEvent( new DragEvent( "ondragcancel", row, default, default ) );
+		root.Layout();
+		Assert.IsFalse( tree.IsDragging );
+		Assert.IsFalse( row.HasClass( "dragging" ) );
+	}
+
 	/// <summary>
 	/// Opening a node splices its children in below it; closing takes them out again. Rows
 	/// carry their depth.

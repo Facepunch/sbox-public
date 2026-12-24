@@ -44,6 +44,7 @@ public partial class MapView : IHandle
 
 	internal virtual void OnNativeDestroy()
 	{
+		GizmoInstance?.Dispose();
 		native = IntPtr.Zero;
 	}
 

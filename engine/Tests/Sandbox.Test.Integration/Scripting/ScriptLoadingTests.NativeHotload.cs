@@ -17,7 +17,7 @@ public partial class ScriptLoadingTests
 	[DataRow( true )]
 	public void NativeBaseHotloadRebuildsScriptTypesAndPreservesState( bool namedFiles )
 	{
-		var originalBase = EmitNativeScriptBase( 1 );
+		var originalBase = EmitNativeScriptBase( 1, portable: namedFiles );
 		using var enroller = EnrollNativeScriptBase( originalBase );
 
 		const string source = """
@@ -70,7 +70,7 @@ public partial class ScriptLoadingTests
 		reloadRoots = [first, second, readGeneration];
 
 		// One new field cannot be initialized on the live objects. The other fields and script types must still migrate.
-		var replacementBase = EmitNativeScriptBase( 2, missingInitializer: true );
+		var replacementBase = EmitNativeScriptBase( 2, missingInitializer: true, portable: namedFiles );
 		var previousFastHotload = HotloadManager.hotload_fast;
 		try
 		{

@@ -55,7 +55,7 @@ public sealed partial class PassModule
 		{
 			try
 			{
-				if ( File.Exists( file ) && JsonSerializer.Deserialize<DerivedFile>( File.ReadAllText( file ) ) is { Format: DerivedFormat } kept && kept.Text == TextHash ) derived = kept;
+				if ( File.Exists( file ) && JsonSerializer.Deserialize( File.ReadAllText( file ), PassCacheJsonContext.Default.DerivedFile ) is { Format: DerivedFormat } kept && kept.Text == TextHash ) derived = kept;
 			}
 			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or JsonException )
 			{
@@ -153,7 +153,7 @@ public sealed partial class PassModule
 		{
 			saveQueued = false;
 			if ( derived is null || DerivedFilePath is null ) return;
-			json = JsonSerializer.Serialize( derived );
+			json = JsonSerializer.Serialize( derived, PassCacheJsonContext.Default.DerivedFile );
 		}
 
 		ShaderCacheFile.Save( DerivedFilePath, System.Text.Encoding.UTF8.GetBytes( json ) );

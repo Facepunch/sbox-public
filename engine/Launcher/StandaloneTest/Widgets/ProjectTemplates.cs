@@ -79,9 +79,6 @@ internal class ProjectTemplatesListView : ListView
 			if ( addon == null )
 				continue;
 
-			if ( addon.Type == "library" )
-				continue;
-
 			Templates.Add( new ProjectTemplate( addon, templateRoot ) );
 		}
 	}

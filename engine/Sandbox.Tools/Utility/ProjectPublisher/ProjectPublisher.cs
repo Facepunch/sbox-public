@@ -87,14 +87,6 @@ public partial class ProjectPublisher
 		if ( !CanPublish( project ) )
 			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
 
-		// library
-		if ( project.IsSourcePublish() )
-		{
-			var p = new ProjectPublisher( project );
-			await p.GenerateSourceManifest();
-			return p;
-		}
-
 		if ( project.ProjectSourceObject is Asset asset )
 		{
 			return await FromAsset( asset );
@@ -132,14 +124,6 @@ public partial class ProjectPublisher
 	async Task GenerateAssetManifest( IProgress progress = null, CancellationToken cancel = default, bool previewOnly = false )
 	{
 		await Manifest.BuildFromAssets( Project, progress, cancel, previewOnly: previewOnly );
-	}
-
-	/// <summary>
-	/// Build a list of files to upload for this version. Return false if errors that would prevent the upload.
-	/// </summary>
-	async Task GenerateSourceManifest( IProgress progress = null, CancellationToken cancel = default )
-	{
-		await Manifest.BuildFromSource( Project, progress, cancel );
 	}
 
 	void FinishAddingFiles()
@@ -203,14 +187,11 @@ public partial class ProjectPublisher
 		}
 
 		//
-		// lowercase all relative paths if we're not a source project
+		// lowercase all relative paths
 		//
-		if ( !Project.IsSourcePublish() )
+		foreach ( var file in Manifest.Assets )
 		{
-			foreach ( var file in Manifest.Assets )
-			{
-				file.Name = file.Name.ToLowerInvariant();
-			}
+			file.Name = file.Name.ToLowerInvariant();
 		}
 
 		// Before the backend gets anything, so a problem with the workshop item shows up first

@@ -37,10 +37,11 @@ public class TestInit
 		{
 			var gameFolder = TestAppSystem.GameFolder();
 			Environment.CurrentDirectory = gameFolder;
+			// First, so interop doesn't install crash handling
+			Application.IsUnitTest = true;
 			NetCore.InitializeInterop( gameFolder );
 			Api.Init();
 			System.IO.Directory.CreateDirectory( ".source2/" );
-			Application.IsUnitTest = true;
 		}
 
 		GlobalContext.Current.TypeLibrary = new TypeLibrary();

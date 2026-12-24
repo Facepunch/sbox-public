@@ -21,15 +21,21 @@ public class SyncContextShutdownTests
 		var thread = new Thread( () =>
 		{
 			SynchronizationContext.SetSynchronizationContext( context );
-			context.Post( _ => ran = true, null );
+			using var completed = new ManualResetEvent( false );
+			context.Post( _ =>
+			{
+				ran = true;
+				completed.Set();
+			}, null );
 			beforeWait?.Invoke();
 
-			using var never = new ManualResetEvent( false );
-			never.WaitOne( 100 );
+			// A busy runner can spend the entire first wait slice descheduled. Let the
+			// continuation end the open wait. A closed context can only time out.
+			completed.WaitOne( context.IsClosed ? 100 : 5000 );
 		} );
 
 		thread.Start();
-		Assert.IsTrue( thread.Join( 5000 ), "The waiting thread didn't finish." );
+		Assert.IsTrue( thread.Join( 10000 ), "The waiting thread didn't finish." );
 		return ran;
 	}
 

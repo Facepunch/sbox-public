@@ -16,44 +16,36 @@ public class NetworkTableAllocationsTest
 		return entry;
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void UpdateSlotHashValueTypeDoesNotAllocate()
 	{
 		using var table = new NetworkTable();
 		var entry = RegisterVector( table, 3 );
 
-		table.UpdateSlotHash( 3, new Vector3( 1, 2, 3 ) );
-
-		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 1000; i++ )
+		Allocations.AssertSettles( "Hashing a changed vector", () =>
 		{
-			table.UpdateSlotHash( 3, new Vector3( i, 0, 0 ) );
-		}
+			for ( var i = 0; i < 1000; i++ )
+			{
+				table.UpdateSlotHash( 3, new Vector3( i, 0, 0 ) );
+			}
+		} );
 
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		Assert.AreEqual( 0, allocated );
 		Assert.IsTrue( entry.IsDirty );
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void NetworkTransformsSetDoesNotAllocate()
 	{
 		var table = new NetworkTransforms();
-		table.Set( 0, Transform.Zero );
-		table.Set( 0, new Transform( Vector3.One ) );
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 1000; i++ )
+		Allocations.AssertSettles( "Setting a transform", () =>
 		{
-			table.Set( 0, new Transform( new Vector3( i, 0, 0 ) ) );
-		}
+			for ( var i = 0; i < 1000; i++ )
+			{
+				table.Set( 0, new Transform( new Vector3( i, 0, 0 ) ) );
+			}
+		} );
 
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		Assert.AreEqual( 0, allocated );
 		Assert.AreEqual( new Vector3( 999, 0, 0 ), table.Get( 0 ).Position );
 	}
 
@@ -94,7 +86,7 @@ public class NetworkTableAllocationsTest
 		Assert.AreEqual( Vector3.One * 3, position );
 	}
 
-	[TestMethod]
+	[TestMethod, TestCategory( Allocations.Category )]
 	public void ValueTypeListHashDoesNotBoxElements()
 	{
 		var list = Enumerable.Range( 0, 32 ).Select( i => new Vector3( i, 0, 0 ) ).ToList();
@@ -108,16 +100,13 @@ public class NetworkTableAllocationsTest
 		table.UpdateSlotHash( 3, boxed );
 		Assert.IsFalse( entry.IsDirty );
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
-
-		for ( var i = 0; i < 100; i++ )
+		Allocations.AssertSettles( "Hashing a list of vectors", () =>
 		{
-			table.UpdateSlotHash( 3, boxed );
-		}
-
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		Assert.AreEqual( 0, allocated );
+			for ( var i = 0; i < 100; i++ )
+			{
+				table.UpdateSlotHash( 3, boxed );
+			}
+		} );
 
 		list[5] = Vector3.One;
 		table.UpdateSlotHash( 3, boxed );

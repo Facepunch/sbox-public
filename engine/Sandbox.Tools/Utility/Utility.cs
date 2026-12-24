@@ -8,6 +8,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Editor;
 
@@ -116,28 +117,36 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Opens a file with its associated application.
+	/// Opens a file or URL with its associated application. Windows can prompt for an application.
 	/// </summary>
 	public static void OpenFile( string path )
 	{
+		if ( string.IsNullOrWhiteSpace( path ) )
+			return;
+
+		var startInfo = new ProcessStartInfo
+		{
+			FileName = path,
+			UseShellExecute = true,
+			Verb = "open",
+		};
+
 		try
 		{
-			System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo()
+			try
 			{
-				FileName = path,
-				UseShellExecute = true,
-				Verb = "open",
-			} );
+				Process.Start( startInfo );
+			}
+			catch ( Win32Exception e ) when ( OperatingSystem.IsWindows() && e.NativeErrorCode == 1155 && File.Exists( path ) ) // ERROR_NO_ASSOCIATION
+			{
+				startInfo.Verb = "openas";
+				Process.Start( startInfo );
+			}
 		}
-		catch
+		catch ( Win32Exception e )
 		{
-			// Show "Open With" dialog
-			System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo()
-			{
-				FileName = path,
-				UseShellExecute = false,
-				Verb = "openas",
-			} );
+			// The path and exception message can contain an account-link URL.
+			Log.Warning( $"Could not open file or URL: {System.Runtime.InteropServices.Marshal.GetPInvokeErrorMessage( e.NativeErrorCode )}" );
 		}
 	}
 
@@ -554,7 +563,7 @@ public static partial class EditorUtility
 		if ( fullPath == null )
 			return false;
 
-		g_pSoundSystem.PlaySoundAtOSLevel( fullPath );
+		AudioNative.PlaySoundAtOSLevel( fullPath );
 		return true;
 	}
 

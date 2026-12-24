@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<Import Project="../CodeGen.Targets" />
+	<Import Project="../CompiledUI.Targets" />
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<AssemblyName>Sandbox.UI</AssemblyName>
+		<OutputPath>../../game/bin/managed</OutputPath>
+		<LangVersion>15</LangVersion>
+		<NoWarn>1701;1702;1591</NoWarn>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../Sandbox.Graphics/Sandbox.Graphics.csproj" />
+		<ProjectReference Include="../Sandbox.Layout/Sandbox.Layout.csproj" />
+		<ProjectReference Include="../Sandbox.Reflection/Sandbox.Reflection.csproj" />
+		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
+		<ProjectReference Include="../Sandbox.System/Sandbox.System.csproj" />
+		<ProjectReference Include="../Borealis.Sdl/Borealis.Sdl.csproj" />
+		<ProjectReference Include="../Microsoft.AspNetCore.Components/Microsoft.AspNetCore.Components.csproj" />
+		<ProjectReference Include="../ThirdParty/Topten.RichTextKit/Topten.RichTextKit.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<Compile Update="Styles\BaseStyles.Generated.cs">
+			<DependentUpon>BaseStyles.Generated.tt</DependentUpon>
+			<DesignTime>True</DesignTime>
+			<AutoGen>True</AutoGen>
+		</Compile>
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Update="Styles\BaseStyles.Generated.tt">
+			<LastGenOutput>BaseStyles.Generated.cs</LastGenOutput>
+			<Generator>TextTemplatingFileGenerator</Generator>
+		</None>
+	</ItemGroup>
+
+</Project>

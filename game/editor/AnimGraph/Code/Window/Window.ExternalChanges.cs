@@ -1,66 +1,64 @@
 using System.IO;
-using System.Text.Json;
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
 
 namespace Editor.AnimGraph;
 
 public partial class Window : AssetSystem.IEventListener
 {
-	private PopupDialogWidget _externalChangesDialog;
+	private Panel _notice;
 
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{
-		if ( asset != _asset || _saving || !asset.HasSourceFile || _externalChangesDialog.IsValid() )
-			return;
+		if ( asset == _asset && !Saving && asset.HasSourceFile )
+			CheckExternalChanges();
+	}
 
+	private void ClearNotice()
+	{
+		_notice?.Delete( true );
+		_notice = null;
+	}
+
+	// Keep a conflict with its document, even if it arrives in a background tab.
+	private bool CheckExternalChanges()
+	{
 		try
 		{
 			if ( !_session.HasExternalChanges() )
-				return;
+			{
+				ClearNotice();
+				return false;
+			}
 		}
 		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
 		{
-			Log.Warning( e, $"AnimGraph: could not check external changes to {asset.Path}" );
-			return;
+			Log.Warning( e, $"AnimGraph: could not check external changes to {GraphPath}" );
+			return false;
 		}
 
-		var popup = new PopupDialogWidget( "published_with_changes" )
-		{
-			WindowTitle = "External Changes Detected",
-			DeleteOnClose = true
-		};
-		_externalChangesDialog = popup;
+		if ( _notice != null ) return true;
+		_notice = Add.Panel( "graph-notice" );
+		_notice.Add.Label( $"{_asset.Name} changed on disk. Reload discards local edits." );
+		_notice.AddChild( new UI.Button( "Reload", "sync", "primarybutton", Reload ) );
+		_notice.AddChild( new UI.Button( "Overwrite", "save", "flatbutton", Overwrite ) );
+		_notice.AddChild( new UI.Button( "Save As...", "save_as", "flatbutton", () => _editor.Save( true ) ) );
+		return true;
+	}
 
-		popup.MessageLabel.Text = $"The asset '{asset.Name}' has been modified outside of the s&box editor.\n\nPress Reload to discard any unsaved changes and load the new version.\nPress Keep My Work to overwrite the external changes with your working copy.";
-		popup.ButtonLayout.Spacing = 4;
-		popup.ButtonLayout.AddStretchCell();
+	private void Reload()
+	{
+		try { OpenSession( Session.Load( _asset ) ); }
+		catch ( Exception e ) { Log.Warning( e, $"AnimGraph: failed to reload {GraphPath}" ); }
+	}
 
-		popup.ButtonLayout.Add( new Button.Primary( "Reload", "sync" )
-		{
-			Clicked = () =>
-			{
-				Session session;
-				try
-				{
-					session = Session.Load( asset );
-				}
-				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException )
-				{
-					Log.Warning( e, $"AnimGraph: failed to reload {asset.Path}" );
-					popup.MessageLabel.Text = $"Could not reload '{asset.Name}'. Your current graph has been kept.\n\n{e.Message}";
-					return;
-				}
-
-				OpenSession( session );
-			}
-		} );
-
-		popup.ButtonLayout.Add( new Button( "Keep My Work", "save" )
-		{
-			Clicked = () => Save( _session.SourceFile )
-		} );
-
-		popup.SetModal( true, true );
-		popup.Hide();
-		popup.Show();
+	private void Overwrite()
+	{
+		if ( Saving ) return;
+		Saving = true;
+		try { Save( FilePath, overwriteChanges: true ); }
+		catch ( Exception e ) { Log.Error( e, $"AnimGraph: failed to overwrite {GraphPath}" ); }
+		finally { Saving = false; }
 	}
 }

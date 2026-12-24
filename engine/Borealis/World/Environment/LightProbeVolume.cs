@@ -52,6 +52,7 @@ public sealed class LightProbeVolume
 		LightGroups = other.LightGroups;
 		Enabled = other.Enabled;
 		Attributes = other.Attributes;
+		upload = other.upload;
 	}
 
 	/// <summary>
@@ -94,7 +95,45 @@ public sealed class LightProbeVolume
 	/// <summary>
 	/// Required probe constants and baked-lighting flags from <c>RenderTools.SetLightProbeVolumeAttributes</c>.
 	/// </summary>
-	internal ShaderParameters Attributes { get; set { field = value; Version++; } }
+	internal ShaderParameters Attributes
+	{
+		get;
+		set
+		{
+			if ( !ReferenceEquals( field, value ) ) upload = null;
+			field = value;
+			Version++;
+		}
+	}
+
+	// Included worlds share the request and the parameter set. Classification can run on workers.
+	// Only Setup (or an explicit Graphics.SetupLighting call) may submit the upload.
+	sealed class Upload( Action make )
+	{
+		internal volatile bool Requested;
+		internal Action Make = make;
+	}
+
+	Upload upload;
+
+	internal void Defer( Action make ) => upload = new Upload( make );
+
+	internal ShaderParameters RequestAttributes()
+	{
+		if ( upload is { Requested: false } held ) held.Requested = true;
+		return Attributes;
+	}
+
+	internal void UploadRequested()
+	{
+		if ( upload is not { Requested: true } held ) return;
+		lock ( held )
+		{
+			held.Make?.Invoke();
+			held.Make = null;
+			upload = null;
+		}
+	}
 
 	/// <summary>
 	/// Select the volume the object is bound to by <paramref name="handshake"/> if there's one, else by origin containment,
@@ -111,6 +150,15 @@ public sealed class LightProbeVolume
 			}
 		}
 
+		return ChooseByPosition( volumes, origin, boundsCenter, boundsExtents, lightGroup, subWorlds, requireAttributes: true );
+	}
+
+	/// <summary>Choose a volume for static geometry before GPU constants are available.</summary>
+	internal static int Choose( List<LightProbeVolume> volumes, BBox bounds ) =>
+		ChooseByPosition( volumes, bounds.Center, bounds.Center, bounds.Extents, 0, ~0UL, requireAttributes: false );
+
+	static int ChooseByPosition( List<LightProbeVolume> volumes, Vector3 origin, Vector3 boundsCenter, Vector3 boundsExtents, uint lightGroup, ulong subWorlds, bool requireAttributes )
+	{
 		var boundsRadiusSq = boundsExtents.LengthSquared;
 
 		var nearestPriority = int.MinValue;
@@ -121,7 +169,7 @@ public sealed class LightProbeVolume
 		for ( int i = 0; i < volumes.Count; i++ )
 		{
 			var volume = volumes[i];
-			if ( !volume.Enabled || volume.Attributes is null || !volume.ShownIn( subWorlds ) ) continue;
+			if ( !volume.Enabled || (requireAttributes && volume.Attributes is null) || !volume.ShownIn( subWorlds ) ) continue;
 			if ( volume.LightGroups.Length > 0 && Array.IndexOf( volume.LightGroups, lightGroup ) < 0 ) continue;
 
 			var mins = volume.BoxMins;

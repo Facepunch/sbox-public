@@ -81,6 +81,21 @@ partial class AvatarShelf
 	}
 
 	/// <summary>
+	/// The shop card warns about restrictions on the model being sold, regardless of the current outfit.
+	/// </summary>
+	static string ClothingWarning( Clothing item )
+	{
+		if ( !item.ReplacesBody ) return null;
+
+		return item.AllowedSlots switch
+		{
+			Clothing.Slots.All => null,
+			Clothing.Slots.None => "Cannot wear clothing",
+			_ => "Limited clothing support"
+		};
+	}
+
+	/// <summary>
 	/// How long a limited one's got, short - "2d 4h", "5h", "40m". Null for one that isn't limited.
 	/// </summary>
 	static string TimeLeft( Sandbox.Services.Inventory.ItemDefinition definition )
@@ -100,7 +115,7 @@ partial class AvatarShelf
 	static long Minute => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute;
 
 	/// <summary>
-	/// The shop item picked, its card up over the list's bottom - worn while it is
+	/// The shop item being previewed while its card is open below the list.
 	/// </summary>
 	Clothing Viewing;
 

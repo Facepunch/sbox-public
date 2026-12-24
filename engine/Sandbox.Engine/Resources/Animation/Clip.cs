@@ -43,7 +43,7 @@ public sealed partial class Clip : Resource, IDisposable
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid && Game.Resources.TryGet<Clip>( guid, out var resource ) )
+		if ( Game.Resources.TryGetNative<Clip>( ref id, out var resource ) )
 			return resource;
 
 		var path = FixPath( id.ResolvePath() );

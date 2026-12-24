@@ -1,6 +1,6 @@
 using Borealis;
 using Borealis.Backend;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using Sandbox;
 using System.Collections.Generic;
@@ -54,8 +54,118 @@ public class MaterialReloadTests : GpuTest
 		Assert.IsFalse( opaque.MaterialsChanged );
 	}
 
+	/// <summary>
+	/// A material editor's in-memory compile: a replaced material loads and reloads from the replacement, not the content,
+	/// features set on the loaded file take over its own, and cleared, it reads the content again.
+	/// </summary>
+	[TestMethod]
+	public void AReplacedMaterialLoadsAndReloadsTheReplacement()
+	{
+		const string path = "materials/test/replaced_for_test.vmat";
+		using var backend = new BackendDevice( Device );
+		backend.ReplaceMaterial( path, Standard( true ) );
+		var material = backend.LoadMaterial( path );
+		if ( material is not ConvertedMaterial ) { Assert.Inconclusive( "standard isn't drawn as a surface here" ); return; }
+		Assert.IsTrue( material.IsTranslucent, "it loads the replacement, not the content (which has no such file)" );
+
+		backend.ReplaceMaterial( path, Standard( false ) );
+		Assert.IsTrue( backend.ReloadMaterial( path ) );
+		Assert.IsFalse( material.IsTranslucent, "a reload reads the new replacement, in place" );
+
+		Assert.IsTrue( backend.SetFeaturesOnLoadedMaterial( path, new Dictionary<string, int> { ["F_TRANSLUCENT"] = 1 } ) );
+		Assert.IsTrue( material.IsTranslucent, "a feature set on the loaded file takes over the file's" );
+		Assert.IsTrue( backend.SetFeaturesOnLoadedMaterial( path, null ) );
+		Assert.IsFalse( material.IsTranslucent, "taken off, the file's own is back" );
+
+		backend.ClearMaterialReplacement( path );
+		Assert.IsFalse( backend.ReloadMaterial( path ), "cleared, it reads the content, which has no file: left as it was" );
+		Assert.IsFalse( backend.SetFeaturesOnLoadedMaterial( "materials/test/not_loaded.vmat", null ) );
+		Device.WaitIdle();
+	}
+
 	const string Held = "materials/test/held_reload_test.vmat";
+
+	[TestMethod]
+	public void ReloadNotificationCanRestoreUnsavedValuesAndFeatures()
+	{
+		const string path = "materials/test/reloaded_for_test.vmat";
+		using var backend = new BackendDevice( Device );
+		backend.ReplaceMaterial( path, Standard( false ) );
+		if ( backend.LoadMaterial( path ) is not ConvertedMaterial material )
+		{
+			Assert.Inconclusive( "standard isn't drawn as a surface here" );
+			return;
+		}
+		var notifications = 0;
+		var twoSided = backend.LoadTwoSidedMaterial( path );
+		backend.MaterialReloaded += reloaded =>
+		{
+			Assert.AreEqual( path, reloaded );
+			notifications++;
+			backend.SetValueOnLoadedMaterial( path, "g_flMetalness", [0.75f, 0, 0, 0] );
+			backend.SetFeaturesOnLoadedMaterial( path, new Dictionary<string, int> { ["F_TRANSLUCENT"] = 0 } );
+		};
+		Assert.IsTrue( backend.ReloadMaterialFrom( path, Standard( true ) ) );
+		Assert.AreEqual( 1, notifications );
+		Assert.AreEqual( 0.75f, material.FloatValue( "g_flMetalness" ) );
+		Assert.IsFalse( material.IsTranslucent );
+		Assert.IsTrue( twoSided.DrawsTwoSided, "editor overrides must preserve the two-sided copy" );
+		backend.SetFeaturesOnLoadedMaterial( path, null );
+		Assert.IsTrue( twoSided.DrawsTwoSided, "clearing editor overrides must preserve the two-sided copy" );
+		Assert.IsFalse( backend.ReloadMaterialFrom( path, null ) );
+		Assert.AreEqual( 1, notifications, "a failed reload must not notify" );
+		Device.WaitIdle();
+	}
 	const string First = "materials/test/held_reload_first.vtex";
+
+	[TestMethod]
+	public void FileAttributesReloadWithTheSurface()
+	{
+		using var backend = new BackendDevice( Device );
+		backend.ReplaceMaterial( Held, Standard( false ) );
+		var material = backend.LoadMaterial( Held );
+		var edited = Standard( false );
+		((Dictionary<string, int>)edited.IntAttributes)["AnimatesVertices"] = 1;
+		Assert.IsTrue( backend.ReloadMaterialFrom( Held, edited ) );
+		Assert.AreEqual( true, material.AnimatesVertices );
+		Assert.IsTrue( backend.ReloadMaterialFrom( Held, Standard( false ) ) );
+		Assert.AreEqual( false, material.AnimatesVertices, "removing an attribute restores the shader default" );
+		Device.WaitIdle();
+	}
+
+	[TestMethod]
+	public void ChangingShaderReplacesTheLayoutInPlace()
+	{
+		using var backend = new BackendDevice( Device );
+		backend.ReplaceMaterial( Held, Standard( false ) );
+		if ( backend.LoadMaterial( Held ) is not ConvertedMaterial material )
+		{
+			Assert.Inconclusive( "standard isn't drawn as a surface here" );
+			return;
+		}
+		var twoSided = (ConvertedMaterial)backend.LoadTwoSidedMaterial( Held );
+		var initialShader = material.Shader;
+		var initialSize = material.RecordSize;
+		var initialHash = material.LayoutHash;
+		var changed = WithTextures( "shaders/water.shader", new() );
+		var layout = backend.Surfaces.Layout( backend.Surfaces.ConversionFor( changed.Shader ) );
+		Assert.AreNotEqual( initialShader, layout.Path, "exercise a different surface layout" );
+		Assert.IsTrue( backend.ReloadMaterialFrom( Held, changed ) );
+		Assert.AreSame( material, backend.LoadMaterial( Held ), "draws keep their material reference" );
+		Assert.AreEqual( layout.Path, material.Shader );
+		Assert.AreEqual( layout.Material.Size, material.RecordSize );
+		Assert.AreEqual( material.Shader, twoSided.Shader );
+		Assert.AreEqual( material.LayoutHash, twoSided.LayoutHash );
+		Assert.IsTrue( twoSided.DrawsTwoSided );
+
+		Assert.IsTrue( backend.ReloadMaterialFrom( Held, Standard( false ) ), "revert returns to the old shader" );
+		Assert.AreEqual( initialShader, material.Shader );
+		Assert.AreEqual( initialSize, material.RecordSize );
+		Assert.AreEqual( initialHash, material.LayoutHash );
+		Assert.IsTrue( backend.SetValueOnLoadedMaterial( Held, "g_flMetalness", [0.5f, 0, 0, 0] ) );
+		Assert.AreEqual( 0.5f, material.FloatValue( "g_flMetalness" ) );
+		Device.WaitIdle();
+	}
 	const string Second = "materials/test/held_reload_second.vtex";
 	const string Unread = "materials/test/held_reload_unread.vtex";
 
@@ -154,6 +264,31 @@ public class MaterialReloadTests : GpuTest
 		Assert.AreEqual( default, backend.TextureLife( First ), "A is gone" );
 		Assert.IsTrue( backend.TexturesFreed > freed, "and its image freed" );
 		Assert.IsNotNull( converted.Texture( "g_tColor" ) );
+		Device.WaitIdle();
+	}
+
+	/// <summary>
+	/// A texture compiled again under the same name (<see cref="BackendDevice.ReloadTexture"/>: an image's settings changed) is
+	/// read again, and a material drawing it takes the new one from the file it has, holding it once as before; the one it
+	/// replaces is let go of. One not loaded isn't read.
+	/// </summary>
+	[TestMethod]
+	public void AReloadedTextureIsTakenByTheMaterialsDrawingIt()
+	{
+		using var backend = new BackendDevice( Device );
+		backend.ReadAhead( Held, Colored( First ) );
+		if ( backend.LoadMaterial( Held ) is not ConvertedMaterial converted ) { Assert.Inconclusive( "standard isn't drawn as a surface here" ); return; }
+		var before = converted.Texture( "g_tColor" );
+		Assert.IsNotNull( before );
+
+		Assert.IsTrue( backend.ReloadTexture( First ) );
+		var after = converted.Texture( "g_tColor" );
+		Assert.IsNotNull( after );
+		Assert.AreNotSame( before, after, "the material takes the texture read again, though its file isn't in the content" );
+		Assert.IsFalse( before.IsValid, "the one it replaces is let go of" );
+		Assert.AreEqual( (1, false), backend.TextureLife( First ), "held once, as before" );
+
+		Assert.IsFalse( backend.ReloadTexture( "materials/test/not_loaded_for_reload.vtex" ) );
 		Device.WaitIdle();
 	}
 
@@ -350,14 +485,14 @@ public class MaterialReloadTests : GpuTest
 	}
 
 	/// <summary>Shader modules that are still compiling every shader until <see cref="Ready"/>, then give opaque render states.</summary>
-	sealed class CompilingModules : Borealis.Source2.Shaders.IShaderModules
+	sealed class CompilingModules : Borealis.Shaders.IShaderModules
 	{
 		public volatile bool Ready;
-		public bool Has( Borealis.Source2.Shaders.ShaderFile shader ) => true;
-		public Borealis.Source2.Shaders.ModuleProgram Compile( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) => Ready ? null : Borealis.Source2.Shaders.ModuleProgram.Pending;
-		public IReadOnlyList<(int State, Borealis.Source2.Shaders.ShaderVariable Variable)> PixelRenderStates( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features ) => Ready ? [] : null;
-		public Borealis.Source2.Shaders.ShaderFile Describe( string compiledPath ) => null;
-		public bool CoveredByStandardSurface( Borealis.Source2.Shaders.ShaderFile shader ) => true;
+		public bool Has( Borealis.Shaders.ShaderFile shader ) => true;
+		public Borealis.Shaders.ModuleProgram Compile( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) => Ready ? null : Borealis.Shaders.ModuleProgram.Pending;
+		public IReadOnlyList<(int State, Borealis.Shaders.ShaderVariable Variable)> PixelRenderStates( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features ) => Ready ? [] : null;
+		public Borealis.Shaders.ShaderFile Describe( string compiledPath ) => null;
+		public bool CoveredByStandardSurface( Borealis.Shaders.ShaderFile shader ) => true;
 	}
 
 	/// <summary>
@@ -371,7 +506,7 @@ public class MaterialReloadTests : GpuTest
 		using var backend = new BackendDevice( Device );
 		if ( Fixtures.WithCompiledShaders().TryRead( "shaders/unlit.shader" ) is not { } compiled ) { Missing.Content( "No compiled vfx test shader" ); return; }
 		if ( !backend.Surfaces.HasConversions ) { Assert.Inconclusive( "no surfaces here" ); return; }
-		var shader = Borealis.Source2.Shaders.ShaderFile.ReadOutdated( EmbeddedSourceTests.Outdated( compiled, null ), "shaders/standin_pending_test.shader" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.ReadOutdated( EmbeddedSourceTests.Outdated( compiled, null ), "shaders/standin_pending_test.shader" );
 		if ( shader.Outdated is null || shader.Modes.Count == 0 ) { Assert.Inconclusive( "the shader isn't read as outdated" ); return; }
 		backend.Shaders.Load( BackendDevice.CompilingStandInShader );
 		var modules = new CompilingModules();

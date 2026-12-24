@@ -16,7 +16,7 @@ public class LookupKeyTests
 	[TestMethod]
 	public void NoLookupIsKeyedByALongTuple()
 	{
-		Assembly[] assemblies = [typeof( Borealis.RenderSystem ).Assembly, typeof( Borealis.Backend.BackendDevice ).Assembly, typeof( Borealis.Vulkan.Device ).Assembly, typeof( Borealis.Source2.ContentFiles ).Assembly];
+		Assembly[] assemblies = [typeof( Borealis.RenderSystem ).Assembly, typeof( Borealis.Backend.BackendDevice ).Assembly, typeof( Borealis.Vulkan.Device ).Assembly, typeof( Borealis.Content.ContentFiles ).Assembly];
 		var found = new List<string>();
 		foreach ( var assembly in assemblies )
 		{

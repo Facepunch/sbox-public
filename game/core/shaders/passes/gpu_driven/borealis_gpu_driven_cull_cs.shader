@@ -43,7 +43,7 @@ cbuffer BorealisGpuDrivenCull_t
 	uint g_nCullLodFadeTicks;	// how long a LOD fade lasts, in ticks; 0: LODs switch at once
 	uint g_nCullTransforms;	// bindless slot of the frame's transforms (g_TransformBuffer), for a mesh draw's instances against a receiver mask; else None
 	uint g_nCullRowGroups;		// the dispatch's groups a row: a group per batch, in rows within the device's dispatch limits
-	uint g_nCullPad0;
+	uint g_nCullMaskPages;
 	uint g_nCullPad1;
 	uint g_nCullPad2;
 };
@@ -124,7 +124,7 @@ uint TakeSlot( uint nRun )
 	uint4 vVisibility = uint4( g_Frame.Load( nBatchAt + BatchRecord_FirstVisibility ), g_Frame.Load( nBatchAt + BatchRecord_Moved ), g_Frame.Load( nBatchAt + BatchRecord_Flags ), g_Frame.Load( nBatchAt + BatchRecord_FirstVertexBit ) );
 	bool bInstances = ( vVisibility.z & 4 ) != 0;
 	bool bMeshes = ( vVisibility.z & 8 ) != 0;
-	// Resident meshes: bit 7 means the draw dithers its LOD cross-fades (then below LOD 8)
+	// Resident meshes: bit 7 means the draw dithers its LOD cross-fades and distance fade (then below LOD 8)
 	bool bBatchDithers = ( vVisibility.z & 0x88u ) == 0x88u;
 	uint nBatchLod = ( vVisibility.z >> 4 ) & ( bBatchDithers ? 7u : 15u );
 	uint nStride = ( vVisibility.z >> 8 ) & BatchStrideMask;
@@ -185,6 +185,7 @@ uint TakeSlot( uint nRun )
 					float flLodScale = asfloat( fragments.Load( nMeshAt + ResidentMeshRecord_LodScale ) );
 					uint nFade;
 					bVisible = MeshLodKept( vHeader0, vHeader1, vCenter, flLodScale, vLodCamera, flLodWidth, bLodTexels, ( vViewFlags.x & 64 ) != 0, nTransform, nBatchLod, bBatchDithers, g_nCullLodFadeNow, g_nCullLodFadeTicks, nFade );
+					bVisible = bVisible && MeshFadeKept( MeshFadeShare( vHeader0, vHeader1, vCenter, vLodCamera ), bBatchDithers, nFade );
 					nTransform |= nFade << 24;
 				}
 				nDrawRecord = ( vBatch.z & 0x80000000u ) != 0 ? fragments.Load( ( vBatch.z & 0x7fffffffu ) * FragmentRecord_Size + i * 4 ) : vBatch.z;

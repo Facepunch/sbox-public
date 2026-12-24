@@ -25,13 +25,17 @@ public abstract partial class Component
 	}
 }
 
+[Expose]
 public readonly record struct Collision( CollisionSource Self, CollisionSource Other, PhysicsContact Contact )
 {
 	// The contact normal from Self toward Other: Contact.Normal keeps the physics engine's direction, the same for both sides
 	internal Vector3 Normal { get; init; } = Contact.Normal;
 }
+
+[Expose]
 public readonly record struct CollisionStop( CollisionSource Self, CollisionSource Other );
 
+[Expose]
 public readonly struct CollisionSource
 {
 	internal CollisionSource( PhysicsContact.Target target )

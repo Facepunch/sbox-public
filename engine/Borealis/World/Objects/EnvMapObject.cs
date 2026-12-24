@@ -10,6 +10,15 @@ internal enum EnvMapProjection : uint
 }
 
 /// <summary>
+/// The switches in an envmap record's flags word, as the shaders' <c>EnvMapFlags</c> number them.
+/// </summary>
+[Flags]
+internal enum EnvMapFlags : uint
+{
+	ContactHardening = 0x100,
+}
+
+/// <summary>
 /// Clustered, box-projected reflection probe (<c>CEnvMapSceneObject</c>).
 /// Overlaps prefer higher priority, then smaller bounds, with feathered edges.
 /// Also supplies ambient light according to <see cref="SceneLighting.AmbientColor"/> alpha.
@@ -133,6 +142,20 @@ public sealed class EnvMapObject : RenderObject
 			packedValid = false;
 		}
 	} = EnvMapProjection.Box;
+
+	/// <summary>
+	/// Sharpen reflections of surfaces close to what reflects them, instead of blurring by roughness alone
+	/// (<c>SceneCubemap.ContactHardening</c>). On by default.
+	/// </summary>
+	public bool ContactHardening
+	{
+		get;
+		set
+		{
+			field = value;
+			packedValid = false;
+		}
+	} = true;
 
 	/// <summary>
 	/// Small projected bounds can still affect visible reflections.

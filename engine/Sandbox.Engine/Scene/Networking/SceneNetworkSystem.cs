@@ -109,6 +109,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		public readonly Connection Local = local;
 		public readonly Guid? HandshakeId = local.HandshakeId;
 		public bool HasSnapshot;
+		public bool OwnBar;
 	}
 
 	private bool IsCurrentSceneLoad( ClientSceneLoad load ) => load is not null
@@ -334,21 +335,48 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		load.HasSnapshot = true;
 		bool IsCurrent() => IsCurrentSceneLoad( load );
 
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
-		Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, connection );
-
-		// The maps sent with LoadSceneBeginMsg can be out of date, because the host's maps were still
-		// loading. Mount the final list before the snapshot creates objects that use files in them.
-		// Mount before releasing the old list, so a VPK in both stays mounted.
-		SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
-
-		// Sync current map info with the host
-		Application.Map = msg.Map is null ? null : new MapReference( msg.Map );
-		if ( Application.Map is { } map )
-			await map.ResolveInfoAsync();
-
+		if ( load.OwnBar ) LoadProgress.Stage( "scene" );
 		try
 		{
+			using var hold = NetworkSystem?.HoldMessages();
+
+			if ( LoadingScreen.IsVisible )
+			{
+				LoadingScreen.Title = "Loading Snapshot";
+				await FrameStartWaiters.Next();
+			}
+
+			if ( !IsCurrent() ) return;
+
+			NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
+			Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, connection );
+
+			// A table update starts the download, but the snapshot can arrive before the map's files are mounted.
+			// Only wait for the host's map requirement. Local projects can also have a Workshop ID.
+			var target = msg.Map is null ? null : new MapReference( msg.Map );
+			if ( target is { WorkshopId: > 0 } && WorkshopItems.Current is { } items
+				&& items.StringTable.Entries.TryGetValue( target.Text, out var entry ) )
+			{
+				var info = entry.Read<WorkshopItems.ItemInfo>();
+				var installed = info.TypeName == "map" && info.ResourcesReady && await items.InstallAsync( entry, loadResources: true );
+				if ( !IsCurrent() ) return;
+				if ( !installed )
+					throw new DisconnectException( $"Couldn't load Workshop map {target.WorkshopId}" );
+			}
+
+			// The maps sent with LoadSceneBeginMsg can be out of date, because the host's maps were still
+			// loading. Mount the final list before the snapshot creates objects that use files in them.
+			// Mount before releasing the old list, so a VPK in both stays mounted.
+			SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
+
+			// Sync current map info with the host
+			if ( !IsCurrent() ) return;
+			Application.Map = target;
+			if ( Application.Map is { } map )
+				await map.ResolveInfoAsync();
+
+			if ( !IsCurrent() ) return;
+
 			await ApplySnapshotAsync( msg.Snapshot, IsCurrent );
 		}
 		catch ( OperationCanceledException ) when ( !IsCurrent() )
@@ -406,6 +434,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		connection.State = Connection.ChannelState.Snapshot;
 
+		// Publish the final Workshop requirements before the snapshot that consumes them.
+		NetworkSystem.SendTableUpdates();
+
 		var maps = GetMapNames();
 		var sceneId = Game.ActiveScene.Id;
 		var map = Application.Map?.Text;
@@ -430,10 +461,15 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		// Always show the loading screen on clients when the host changes scene,
 		// so they see feedback immediately instead of a frozen frame.
+		var titled = Task.CompletedTask;
 		if ( !Game.IsEditor )
 		{
 			LoadingScreen.IsVisible = true;
-			_ = MapReference.ShowLoadingTitleAsync( msg.Target, () => IsCurrentSceneLoad( load ) );
+
+			LoadingScreen.ShowGame();
+			load.OwnBar = LoadProgress.BeginSceneChange();
+
+			titled = MapReference.ShowLoadingTitleAsync( msg.Target, () => IsCurrentSceneLoad( load ) );
 			await LoadingScreen.WaitForIntro();
 		}
 
@@ -452,9 +488,28 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		if ( !IsCurrentSceneLoad( load ) ) return;
 
+		if ( load.OwnBar ) LoadProgress.Stage( "mount" );
 		SetMountedVPKs( await MountMaps( msg.Target is { } target ? [target] : [] ) );
 
 		if ( !IsCurrentSceneLoad( load ) ) return;
+
+		// A Workshop map's already coming down, since the host required it - ours to finish, along with the map's title,
+		// before we're waiting on them
+		try
+		{
+			if ( WorkshopItems.Current is { } items ) await items.WaitForDownloadsAsync();
+		}
+		catch ( OperationCanceledException )
+		{
+			return;
+		}
+
+		await titled;
+		if ( !IsCurrentSceneLoad( load ) ) return;
+
+		// We're ready - the host sends its snapshot once it's loaded the scene itself
+		if ( load.OwnBar ) LoadProgress.Stage( "server" );
+		LoadingScreen.Title = "Waiting for server";
 
 		// Let them know we would like a snapshot now.
 		var loadedMsg = new LoadSceneRequestSnapshotMsg { SceneId = msg.SceneId, Id = msg.Id };
@@ -544,8 +599,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		try
 		{
-			using var blobs = BlobDataSerializer.Capture();
-			scene.Serialize( _snapshotSerializeOptions ).ToJsonString();
+			using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
+			NetworkJson.Serialize( scene, _snapshotSerializeOptions );
 		}
 		catch ( Exception e )
 		{
@@ -561,18 +616,21 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		GetSnapshot( source, ref msg, includeLocalObjects: false );
 	}
 
+	// Match a worker snapshot without changing a peer's visibility or flushing collections.
+	internal SnapshotCapture CaptureForDump()
+	{
+		var capture = new SnapshotCapture();
+		GetSnapshot( null, ref capture.Snapshot, false, capture: capture );
+		return capture;
+	}
+
 	internal override SnapshotCapture CaptureSnapshot( Connection source, bool handoff = false, SnapshotCapture shared = null )
 	{
 		if ( shared is null && Game.ActiveScene.IsValid() )
 			Game.ActiveScene.SendPendingCollectionChanges();
 
-		var capture = new SnapshotCapture();
+		var capture = new SnapshotCapture( shared );
 		GetSnapshot( handoff ? null : source, ref capture.Snapshot, handoff, shared?.Snapshot, capture );
-		if ( shared is not null )
-		{
-			capture.SceneJson = shared.SceneJson;
-			capture.SceneBlobs = shared.SceneBlobs;
-		}
 		return capture;
 	}
 
@@ -606,19 +664,17 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			{
 				// Blobs the receiver already has in a mounted file (eg. the map's scene) are referenced, not sent.
 				using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
-				var json = Game.ActiveScene.Serialize( includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions );
+
+				var json = NetworkJson.Serialize( Game.ActiveScene, includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions, capture );
 				msg.BlobSources = blobs.Sources;
 				if ( capture is null )
 				{
-					msg.SceneData = json.ToJsonString();
+					msg.SceneData = System.Text.Encoding.UTF8.GetString( json );
 					msg.BlobData = blobs.ToByteArray();
 				}
 				else
 				{
-					var detached = SnapshotCapture.Detach( json );
-					capture.SceneJson = new Lazy<string>( () => detached.ToJsonString() );
-					var detachedBlobs = blobs.Detach();
-					capture.SceneBlobs = new Lazy<byte[]>( () => BlobDataSerializer.PackBlobs( detachedBlobs ) );
+					capture.CaptureScene( json, blobs );
 				}
 			}
 
@@ -636,7 +692,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		using ( analytic.ScopeTimer( "NetworkObjectTime" ) )
 		{
+			using var blobs = capture is null ? null : BlobDataSerializer.Capture( referenceMounted: true );
 			Game.ActiveScene.SerializeNetworkObjects( source, msg.NetworkObjects, includeLocalObjects, capture );
+			capture?.CaptureObjectBlobs( blobs );
 		}
 
 		if ( capture is null )
@@ -735,7 +793,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			if ( !Mounting.MountUtility.TryParse( map, out var mountIdent ) )
 				continue;
 
-			var mount = Mounting.Directory.Get( mountIdent );
+			var mount = await Mounting.Directory.GetAsync( mountIdent );
 			if ( mount is null || !mount.IsInstalled )
 				throw new DisconnectException( $"Mount is not available: {mountIdent}" );
 
@@ -768,11 +826,25 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// We have received a snapshot of the world.
 	/// </summary>
-	public override Task SetSnapshotAsync( SnapshotMsg msg ) => ApplySnapshotAsync( msg, static () => true );
+	public override Task SetSnapshotAsync( SnapshotMsg msg ) => ApplySnapshotAsync( msg, static () => true, allowWorker: false );
 
 	internal override Task LoadInitialSnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent ) => ApplySnapshotAsync( msg, isCurrent );
 
-	private async Task ApplySnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent )
+	// Only detached message data is read here. Resolve resources, objects and references
+	// later on the main thread, in the same callback batch as a small synchronous load.
+	static (JsonObject Scene, JsonObject[] Objects) ParseSnapshot( SnapshotMsg msg )
+	{
+		var scene = string.IsNullOrWhiteSpace( msg.SceneData ) ? null : JsonNode.Parse( msg.SceneData ).AsObject();
+		var objects = new JsonObject[msg.NetworkObjects.Count];
+		for ( int i = 0; i < objects.Length; i++ )
+		{
+			if ( msg.NetworkObjects[i] is ObjectCreateMsg oc )
+				objects[i] = JsonNode.Parse( oc.JsonData ).AsObject();
+		}
+		return (scene, objects);
+	}
+
+	private async Task ApplySnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent, bool allowWorker = true )
 	{
 		ThreadSafe.AssertIsMainThread();
 
@@ -780,6 +852,19 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			return;
 
 		var snapshotVPKs = MountedVPKs;
+
+		(JsonObject Scene, JsonObject[] Objects) parsed;
+		// Only yield before replacing the scene when the caller can revalidate its load.
+		if ( allowWorker && (msg.SceneData?.Length >= 65536 || msg.NetworkObjects.Count >= 32 ||
+			msg.NetworkObjects.Any( x => x is ObjectCreateMsg { JsonData.Length: >= 65536 } )) )
+		{
+			parsed = await NetworkSystem.SnapshotReaders.StartNew( () => ParseSnapshot( msg ) );
+			if ( !isCurrent() ) return;
+		}
+		else
+		{
+			parsed = ParseSnapshot( msg );
+		}
 
 		// Nothing we destroy here is news to anyone
 		using ( SuppressDestroyMessages() )
@@ -809,15 +894,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			using var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData, msg.BlobSources );
 			using var batchGroup = CallbackBatch.Batch();
 
-			if ( !string.IsNullOrWhiteSpace( msg.SceneData ) )
-			{
-				var sceneData = JsonNode.Parse( msg.SceneData ).AsObject();
-				scene.Deserialize( sceneData, networkDeserializeOptionsCreate );
-			}
+			if ( parsed.Scene is not null )
+				scene.Deserialize( parsed.Scene, networkDeserializeOptionsCreate );
 
-			foreach ( var nwo in msg.NetworkObjects )
+			for ( int i = 0; i < msg.NetworkObjects.Count; i++ )
 			{
-				if ( nwo is not ObjectCreateMsg oc )
+				if ( msg.NetworkObjects[i] is not ObjectCreateMsg oc )
 					continue;
 
 				// Fold blobs into the shared scope - Deserialize is deferred to the batch flush,
@@ -825,7 +907,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				blobs.Load( oc.BlobData );
 
 				var go = new GameObject();
-				go.Deserialize( JsonNode.Parse( oc.JsonData ).AsObject(), networkDeserializeOptionsCreate );
+				go.Deserialize( parsed.Objects[i], networkDeserializeOptionsCreate );
 				createdNetworkObjects.Add( (go, oc) );
 			}
 
@@ -844,9 +926,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			MountedVPKs = null;
 			snapshotVPKs?.Dispose();
 		}
-
-		if ( isCurrent() )
-			LoadingScreen.Title = null;
 
 		await sceneReady;
 
@@ -1171,12 +1250,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		? no.FollowsHostVersion
 		: no.Owner != Connection.Local.Id && NetworkSystem.FindConnection( no.Owner ) is null;
 
-	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true };
+	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true, FromHost = true };
 
 	/// <summary>
 	/// Host-only objects from a handoff: create the ones we don't have, refresh the ones we share.
 	/// </summary>
-	static void MergeLocalObjects( Scene scene, JsonArray nodes, GameObject parent )
+	internal static void MergeLocalObjects( Scene scene, JsonArray nodes, GameObject parent )
 	{
 		foreach ( var node in nodes )
 		{
@@ -1384,6 +1463,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		var gameObject = scene.Directory.FindByGuid( childId.GetValue<Guid>() );
 
+		var fromHost = source.IsHost;
+
+		// The checked root's control doesn't extend to objects outside it, or to networked objects nested in it
+		if ( !fromHost && gameObject.IsValid() && (gameObject == root || !gameObject.IsAncestor( root ) || gameObject.FindNetworkRoot() != root) )
+			return;
+
 		if ( !gameObject.IsValid() )
 		{
 			gameObject = new GameObject( parentObject, false );
@@ -1405,7 +1490,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			{
 				IsNetworkRefresh = true,
 				IsRefreshing = true,
-				ClearAbsentFields = true
+				ClearAbsentFields = true,
+				FromHost = fromHost
 			} );
 		}
 

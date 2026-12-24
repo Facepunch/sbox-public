@@ -11,7 +11,8 @@ namespace Borealis.Vulkan;
 /// </summary>
 internal sealed class PipelinePartManifest
 {
-	const string Header = "borealis pipeline parts 1";
+	// Version 1 can replay SPIR-V with overlapping sampler bindings and duplicate specialization IDs.
+	const string Header = "borealis pipeline parts 2";
 
 	/// <summary>Lines kept at most: the ones used longest ago go first.</summary>
 	public const int MaxEntries = 20000;
@@ -220,7 +221,7 @@ internal sealed class PipelinePartManifest
 	static string N( int value ) => value.ToString( CultureInfo.InvariantCulture );
 
 	/// <summary>The line for one part of <paramref name="info"/>, its shader's SPIR-V hash given, its sets' slots given.</summary>
-	public static string Write( PipelineParts kind, in GraphicsPipelineInfo info, UInt128 shader, BindingSlot[][] sets )
+	public static string Write( PipelineParts kind, in GraphicsPipelineInfo info, UInt128 shader, BindingSlot[][] sets, bool fragmentMultisampling = false )
 	{
 		var b = new StringBuilder( 256 );
 		switch ( kind )
@@ -239,7 +240,8 @@ internal sealed class PipelinePartManifest
 				Constants( b, info.FragmentConstants );
 				b.Append( '\t' );
 				Sets( b, sets );
-				if ( info.FragmentWave32 ) b.Append( '\t' ).Append( '1' );
+				if ( info.FragmentWave32 || fragmentMultisampling ) b.Append( '\t' ).Append( info.FragmentWave32 ? '1' : '0' );
+				if ( fragmentMultisampling ) b.Append( '\t' ).Append( N( Math.Max( info.Samples, 1 ) ) ).Append( '\t' ).Append( info.AlphaToCoverage ? '1' : '0' );
 				break;
 
 			case PipelineParts.VertexInput:
@@ -338,12 +340,13 @@ internal sealed class PipelinePartManifest
 				info.VertexConstants = computeConstants;
 				return true;
 
-			case "F" when p.Length == 5 || (p.Length == 6 && p[5] == "1"):
+			case "F" when p.Length is 5 or 6 or 8:
 				if ( !Hash( p[1], out shader ) || p[2].Length == 0 || !ReadConstants( p[3], out var fragmentConstants ) || !ReadSets( p[4], out sets ) ) return false;
 				kind = PipelineParts.FragmentShader;
 				info.FragmentEntry = p[2];
 				info.FragmentConstants = fragmentConstants;
-				info.FragmentWave32 = p.Length == 6;
+				if ( p.Length >= 6 && !Flag( p[5], out info.FragmentWave32 ) ) return false;
+				if ( p.Length == 8 && (!Int( p[6], out info.Samples ) || info.Samples is not (1 or 2 or 4 or 8) || !Flag( p[7], out info.AlphaToCoverage )) ) return false;
 				return true;
 
 			case "V" when p.Length == 4:

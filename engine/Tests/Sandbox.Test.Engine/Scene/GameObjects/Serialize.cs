@@ -580,6 +580,112 @@ public class SerializeTest : SceneTest
 		}
 	}
 
+	/// <summary>
+	/// A member hidden with `new` on a generic base shares its name with the member hiding it.
+	/// Only the hiding member should be serialized, so the key isn't written twice and the
+	/// hidden member isn't overwritten on load.
+	/// https://github.com/Facepunch/sbox-public/issues/2581
+	/// </summary>
+	[TestMethod]
+	public void SerializesOnlyTheMemberHidingABaseMember()
+	{
+		AssertTypeLibraryReady( typeof( HiddenMemberDog ), typeof( HiddenMemberAnimal ) );
+
+		var warnings = new List<string>();
+		void OnEmitted( LogEvent e )
+		{
+			if ( e.Level >= LogLevel.Warn ) lock ( warnings ) warnings.Add( e.Message );
+		}
+
+		JsonObject sceneJson;
+		Guid dogId, derivedFriendId;
+
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var dog = scene.CreateObject().Components.Create<HiddenMemberDog>();
+			var derivedFriend = scene.CreateObject().Components.Create<HiddenMemberDog>();
+			var baseFriend = scene.CreateObject().Components.Create<HiddenMemberAnimal>();
+
+			dog.Friends.Add( derivedFriend );
+			((HiddenMemberAnimal)dog).Friends.Add( baseFriend );
+
+			dogId = dog.Id;
+			derivedFriendId = derivedFriend.Id;
+
+			JsonObject dogJson;
+			Sandbox.Diagnostics.Logging.OnEmitted += OnEmitted;
+			try
+			{
+				dogJson = dog.Serialize().AsObject();
+				sceneJson = scene.Serialize();
+			}
+			finally
+			{
+				Sandbox.Diagnostics.Logging.OnEmitted -= OnEmitted;
+			}
+
+			lock ( warnings )
+			{
+				Assert.IsFalse( warnings.Any( x => x.Contains( "same key" ) ), string.Join( " | ", warnings ) );
+				Assert.IsFalse( warnings.Any( x => x.Contains( "Error when serializing" ) ), string.Join( " | ", warnings ) );
+			}
+
+			var friends = dogJson["Friends"].AsArray();
+			Assert.AreEqual( 1, friends.Count );
+			Assert.AreEqual( derivedFriendId, Guid.Parse( friends[0]["component_id"].GetValue<string>() ) );
+		}
+
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			scene.Deserialize( sceneJson );
+
+			var dog = scene.Directory.FindComponentByGuid( dogId ) as HiddenMemberDog;
+			Assert.IsNotNull( dog );
+
+			var friend = dog.Friends.Single();
+			Assert.IsNotNull( friend );
+			Assert.AreEqual( derivedFriendId, friend.Id );
+			Assert.AreSame( scene.Directory.FindComponentByGuid( derivedFriendId ), friend );
+			Assert.AreEqual( 0, ((HiddenMemberAnimal)dog).Friends.Count );
+		}
+	}
+
+	/// <summary>
+	/// Cloning copies members directly rather than through name-keyed JSON, so both the
+	/// hiding member and the member it hides keep their own values on the clone.
+	/// https://github.com/Facepunch/sbox-public/issues/2581
+	/// </summary>
+	[TestMethod]
+	public void ClonesBothTheHidingAndTheHiddenMember()
+	{
+		AssertTypeLibraryReady( typeof( HiddenMemberDog ), typeof( HiddenMemberAnimal ) );
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var dog = scene.CreateObject().Components.Create<HiddenMemberDog>();
+		var derivedFriend = scene.CreateObject().Components.Create<HiddenMemberDog>();
+		var baseFriend = scene.CreateObject().Components.Create<HiddenMemberAnimal>();
+
+		dog.Friends.Add( derivedFriend );
+		((HiddenMemberAnimal)dog).Friends.Add( baseFriend );
+
+		var clone = dog.GameObject.Clone().GetComponent<HiddenMemberDog>();
+		Assert.IsNotNull( clone );
+		Assert.AreNotSame( dog, clone );
+
+		Assert.AreSame( derivedFriend, clone.Friends.Single() );
+		Assert.AreSame( baseFriend, ((HiddenMemberAnimal)clone).Friends.Single() );
+
+		// Original is untouched
+		Assert.AreSame( derivedFriend, dog.Friends.Single() );
+		Assert.AreSame( baseFriend, ((HiddenMemberAnimal)dog).Friends.Single() );
+	}
+
 	[TestMethod]
 	public void SerializesInheritedProperties()
 	{
@@ -619,6 +725,44 @@ public class SerializeTest : SceneTest
 
 		Assert.IsTrue( baseComp1.Flag );
 		Assert.IsTrue( baseComp2.Flag );
+	}
+
+	/// <summary>
+	/// Non-public members declared on a constructed generic base component must deserialize
+	/// with their concrete types, not the open generic ones (sbox-public #1474).
+	/// </summary>
+	[TestMethod]
+	public void DeserializesNonPublicMembersFromConstructedGenericBase()
+	{
+		using var scope = new Scene().Push();
+
+		var go1 = new GameObject();
+		go1.Components.Create<IntGenericBaseComponent>().SetValues( [1, 2, 3], 4 );
+
+		var node = go1.Serialize();
+		SceneUtility.MakeIdGuidsUnique( node );
+
+		// Pretend the generic base is from a dynamic assembly so its non-public setter is allowed,
+		// as it would be for game code.
+		var baseType = Game.TypeLibrary.GetType( typeof( GenericBaseComponent<> ) );
+		Assert.IsNotNull( baseType );
+		var wasDynamic = baseType.IsDynamicAssembly;
+		baseType.IsDynamicAssembly = true;
+
+		try
+		{
+			var go2 = new GameObject();
+			go2.Deserialize( node );
+
+			var comp = go2.GetComponent<IntGenericBaseComponent>();
+			Assert.IsNotNull( comp );
+			CollectionAssert.AreEqual( new[] { 1, 2, 3 }, comp.GetValues() );
+			Assert.AreEqual( 4, comp.GetField() );
+		}
+		finally
+		{
+			baseType.IsDynamicAssembly = wasDynamic;
+		}
 	}
 
 	[TestMethod]
@@ -846,6 +990,25 @@ public sealed class InheritedPropertyComponent : InheritedPropertyComponentBase
 {
 }
 
+public class GenericBaseComponent<T> : Component
+{
+	[Sandbox.Property] protected List<T> Values { get; set; } = new();
+	[Sandbox.Property] protected T Field;
+
+	public void SetValues( List<T> values, T field )
+	{
+		Values = values;
+		Field = field;
+	}
+
+	public List<T> GetValues() => Values;
+	public T GetField() => Field;
+}
+
+public sealed class IntGenericBaseComponent : GenericBaseComponent<int>
+{
+}
+
 public class ComponentIdTest : Component
 {
 	[Sandbox.Property] public ComponentIdTest Other { get; set; }
@@ -935,4 +1098,17 @@ public class ComponentWithPrefabList : Component
 	}
 }
 
+// https://github.com/Facepunch/sbox-public/issues/2581
+public class HiddenMemberAnimal : Component
+{
+	[Sandbox.Property] public List<HiddenMemberAnimal> Friends = new();
+}
 
+public abstract class HiddenMemberAnimal<T> : HiddenMemberAnimal where T : HiddenMemberAnimal<T>
+{
+	[Sandbox.Property] public new List<T> Friends = new();
+}
+
+public class HiddenMemberDog : HiddenMemberAnimal<HiddenMemberDog>
+{
+}

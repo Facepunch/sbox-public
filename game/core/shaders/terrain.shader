@@ -82,7 +82,7 @@ struct PixelInput
             {
                 float2 texSize = TextureDimensions2D( tHeightMap, 0 );
                 float2 uv = o.LocalPosition.xy / ( texSize * Terrain::Get().UnitsPerTexel );
-                CompactTerrainMaterial controlMat = CompactTerrainMaterial::DecodeFromFloat( Terrain::GetControlMap().SampleLevel( g_sPointClamp, uv, 0 ).r );
+                CompactTerrainMaterial controlMat = CompactTerrainMaterial::Decode( Terrain::LoadControl( uv ) );
 
                 TerrainMaterial baseMat = g_TerrainMaterials[controlMat.BaseTextureId];
                 SamplerState materialSampler = Bindless::GetSampler( Terrain::Get().samplerindex );

@@ -85,17 +85,22 @@ ProfileStats
 		gap: 12px;
 		min-height: 44px;
 
-		> icon
+		// The disc centres the glyph - a line height on the icon itself doesn't
+		.lock
 		{
 			flex-shrink: 0;
 			width: 32px;
 			height: 32px;
 			border-radius: 50%;
 			background-color: rgba( 255, 255, 255, 0.06 );
-			text-align: center;
-			line-height: 32px;
-			font-size: 17px;
-			color: $front-secondary;
+			justify-content: center;
+			align-items: center;
+
+			icon
+			{
+				font-size: 17px;
+				color: $front-secondary;
+			}
 		}
 
 		.private-text

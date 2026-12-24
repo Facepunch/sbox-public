@@ -1,5 +1,6 @@
 using Borealis.Source2.Models;
 using Borealis.Source2.World;
+using System.Threading;
 using N3 = System.Numerics.Vector3;
 using NMatrix = System.Numerics.Matrix4x4;
 
@@ -21,7 +22,7 @@ internal sealed class MapTrace
 		public Vector3 Normal;
 		public int Triangle;
 		public Vector2 Uv;
-		public string Material;
+		public TraceMaterial Material;
 		public Transform Transform;
 		public Vector3 V0, V1, V2;
 	}
@@ -35,6 +36,7 @@ internal sealed class MapTrace
 	public MapTrace( MapGeometry map, Func<string, ModelFile> readModel )
 	{
 		var timer = System.Diagnostics.Stopwatch.StartNew();
+		var materials = new Dictionary<string, TraceMaterial>( StringComparer.OrdinalIgnoreCase );
 		var byPath = new Dictionary<string, ModelTriangles>( StringComparer.OrdinalIgnoreCase );
 		var placed = new List<(ModelTriangles Model, NMatrix World)>();
 		var origin = NMatrix.CreateTranslation( map.Origin.x, map.Origin.y, map.Origin.z );
@@ -53,7 +55,7 @@ internal sealed class MapTrace
 				Log.Warning( $"Can't trace {path}: {e.Message}" );
 			}
 
-			made = file is null ? null : ModelTriangles.Read( file );
+			made = file is null ? null : ModelTriangles.Read( file, materials );
 			byPath[path] = made;
 			return made;
 		}
@@ -168,21 +170,58 @@ internal sealed class MapTrace
 		};
 	}
 
+	/// <summary>
+	/// Owned by the trace geometry. A worker can read an already loaded material, but must
+	/// never wait for the main thread (it may itself be waiting for the trace).
+	/// </summary>
+	internal sealed class TraceMaterial( string path )
+	{
+		public string Path { get; } = path;
+		volatile Material material;
+		int queued;
+
+		public Material Get()
+		{
+			if ( material is { } loaded ) return loaded;
+			if ( string.IsNullOrEmpty( Path ) ) return null;
+
+			if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread )
+				return material = Material.Load( Path );
+
+			if ( Interlocked.CompareExchange( ref queued, 1, 0 ) == 0 )
+				MainThread.Queue( LoadQueued );
+
+			return null;
+		}
+
+		void LoadQueued()
+		{
+			try
+			{
+				material ??= Material.Load( Path );
+			}
+			finally
+			{
+				Volatile.Write( ref queued, 0 );
+			}
+		}
+	}
+
 	/// <summary>A model's LOD 0 triangles, as native's <c>CModel::BuildRayTraceObject</c> takes them, in a hierarchy.</summary>
 	internal sealed class ModelTriangles
 	{
 		N3[] corners;
 		int[] materialOf;
-		string[] materials;
+		TraceMaterial[] materials;
 		public Bvh Tree;
 
 		public int Count => corners.Length / 3;
 
 		public (N3, N3, N3) Corners( int triangle ) => (corners[triangle * 3], corners[triangle * 3 + 1], corners[triangle * 3 + 2]);
 
-		public string MaterialOf( int triangle ) => materials[materialOf[triangle]];
+		public TraceMaterial MaterialOf( int triangle ) => materials[materialOf[triangle]];
 
-		public static ModelTriangles Read( ModelFile file )
+		public static ModelTriangles Read( ModelFile file, Dictionary<string, TraceMaterial> shared = null )
 		{
 			var corners = new List<N3>();
 			var materialOf = new List<int>();
@@ -225,7 +264,7 @@ internal sealed class MapTrace
 				}
 			}
 
-			return FromCorners( corners.ToArray(), materialOf.ToArray(), materials.ToArray() );
+			return FromCorners( corners.ToArray(), materialOf.ToArray(), materials.ToArray(), shared );
 		}
 
 		/// <summary>
@@ -247,9 +286,24 @@ internal sealed class MapTrace
 		}
 
 		/// <summary>Triangles from their corners, three each, with each triangle's index into <paramref name="materials"/>.</summary>
-		public static ModelTriangles FromCorners( N3[] corners, int[] materialOf, string[] materials )
+		public static ModelTriangles FromCorners( N3[] corners, int[] materialOf, string[] materials, Dictionary<string, TraceMaterial> shared = null )
 		{
-			var result = new ModelTriangles { corners = corners, materialOf = materialOf, materials = materials };
+			// Deduplicate draw calls within this map or standalone model only.
+			shared ??= new( StringComparer.OrdinalIgnoreCase );
+			TraceMaterial Slot( string path )
+			{
+				var key = path ?? "";
+				if ( !shared.TryGetValue( key, out var slot ) )
+					shared[key] = slot = new TraceMaterial( path );
+				return slot;
+			}
+
+			var result = new ModelTriangles
+			{
+				corners = corners,
+				materialOf = materialOf,
+				materials = Array.ConvertAll( materials, Slot )
+			};
 			var count = result.Count;
 			var mins = new N3[count];
 			var maxs = new N3[count];

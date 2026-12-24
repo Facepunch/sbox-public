@@ -7,7 +7,7 @@ partial class Graphics
 {
 	private static void ValidateMaterial( Material material )
 	{
-		if ( material is null || material.native.IsNull )
+		if ( !material.IsValid() )
 			throw new ArgumentException( $"{nameof( material )} is invalid.", nameof( material ) );
 	}
 

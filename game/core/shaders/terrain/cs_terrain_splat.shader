@@ -12,7 +12,7 @@ Mode( Default );
     
 #include "sbox/terrain/splat_format.slangh"
 
-	RWTexture2D<float> ControlMap < Attribute( "ControlMap" ); >;
+	RWTexture2D<uint> ControlMap < Attribute( "ControlMap" ); >;
 	
     struct BrushData
     {
@@ -57,7 +57,7 @@ Mode( Default );
 
 		if ( brushAmount < 0.001 ) return;
 
-		CompactTerrainMaterial material = CompactTerrainMaterial::DecodeFromFloat( ControlMap.Load( texel ) );
+		CompactTerrainMaterial material = CompactTerrainMaterial::Decode( ControlMap.Load( texel ) );
 
 		uint paintMaterialId = (uint)BrushSettings[0].SplatChannel;
 		float baseWeight = 1.0 - material.GetNormalizedBlend();
@@ -107,6 +107,6 @@ Mode( Default );
 
 		material.BlendFactor = uint( saturate( overlayWeight ) * 255.0 + 0.5 );
 
-		ControlMap[texel] = material.EncodeToFloat();
+		ControlMap[texel] = material.Encode();
     }
 

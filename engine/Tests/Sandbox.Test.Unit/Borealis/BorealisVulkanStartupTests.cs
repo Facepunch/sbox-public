@@ -31,7 +31,7 @@ public class BorealisVulkanStartupTests
 
 		public void SetFingerprint( string part1, string part2 = null, string part3 = null ) => Fingerprint = new[] { part1, part2, part3 }.Where( p => p is not null ).ToArray();
 
-		public void Send( string message, bool exiting = true ) => Sent.Add( (message, exiting, Fingerprint) );
+		public void Send( string message, bool exiting = true, GpuCrashReport report = null ) => Sent.Add( (message, exiting, Fingerprint) );
 
 		public nint ThreadCrashContext() => 0;
 

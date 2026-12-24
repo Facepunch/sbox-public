@@ -1,13 +1,10 @@
-﻿using NLog;
-using System.Web;
+﻿using System.Web;
 
 namespace Sandbox.Diagnostics;
 
 [StackTraceHidden]
 public class Logger
 {
-	private NLog.Logger _log;
-
 	/// <summary>
 	/// Name of this logger.
 	/// </summary>
@@ -15,18 +12,15 @@ public class Logger
 
 	public Logger( string name )
 	{
-		Logging.InitializeConfig();
-
 		Name = name;
-		_log = NLog.LogManager.GetLogger( name );
 
 		Logging.RegisterLogger( Name );
 	}
 
-	internal void DoInfo( FormattableString message ) => WriteToTargets( NLog.LogLevel.Info, null, message );
-	internal void DoTrace( FormattableString message ) => WriteToTargets( NLog.LogLevel.Trace, null, message );
-	internal void DoWarning( FormattableString message ) => WriteToTargets( NLog.LogLevel.Warn, null, message );
-	internal void DoError( FormattableString message ) => WriteToTargets( NLog.LogLevel.Error, null, message );
+	internal void DoInfo( FormattableString message ) => WriteToTargets( LogLevel.Info, null, message );
+	internal void DoTrace( FormattableString message ) => WriteToTargets( LogLevel.Trace, null, message );
+	internal void DoWarning( FormattableString message ) => WriteToTargets( LogLevel.Warn, null, message );
+	internal void DoError( FormattableString message ) => WriteToTargets( LogLevel.Error, null, message );
 
 	/// <inheritdoc cref="Info(object)"/>
 	public void Info( FormattableString message ) => DoInfo( message );
@@ -38,7 +32,7 @@ public class Logger
 	public void Error( FormattableString message ) => DoError( message );
 
 	/// <inheritdoc cref="Error(Exception, object)"/>
-	public void Error( Exception exception, FormattableString message ) => WriteToTargets( NLog.LogLevel.Error, exception, message );
+	public void Error( Exception exception, FormattableString message ) => WriteToTargets( LogLevel.Error, exception, message );
 
 	/// <summary>
 	/// Log an exception as an error, with given message override.
@@ -51,10 +45,10 @@ public class Logger
 	/// Log an exception as an error.
 	/// </summary>
 	/// <param name="exception">The exception to log.</param>
-	public void Error( Exception exception ) => WriteToTargets( NLog.LogLevel.Error, exception, $"{exception.Message}" );
+	public void Error( Exception exception ) => WriteToTargets( LogLevel.Error, exception, $"{exception.Message}" );
 
 	/// <inheritdoc cref="Warning(Exception, object)"/>
-	public void Warning( Exception exception, FormattableString message ) => WriteToTargets( NLog.LogLevel.Warn, exception, message );
+	public void Warning( Exception exception, FormattableString message ) => WriteToTargets( LogLevel.Warn, exception, message );
 
 	/// <summary>
 	/// Log an exception as a warning, with given message override.
@@ -71,7 +65,7 @@ public class Logger
 	{
 		if ( message is Exception ex )
 		{
-			WriteToTargets( NLog.LogLevel.Info, ex, $"{ex.Message}" );
+			WriteToTargets( LogLevel.Info, ex, $"{ex.Message}" );
 			return;
 		}
 
@@ -86,7 +80,7 @@ public class Logger
 	{
 		if ( message is Exception ex )
 		{
-			WriteToTargets( NLog.LogLevel.Trace, ex, $"{ex.Message}" );
+			WriteToTargets( LogLevel.Trace, ex, $"{ex.Message}" );
 			return;
 		}
 
@@ -123,20 +117,9 @@ public class Logger
 		Error( $"{message}" );
 	}
 
-	internal void WriteToTargets( NLog.LogLevel nlogLevel, Exception ex, FormattableString message, string name = null, bool captureStack = true )
+	internal void WriteToTargets( LogLevel level, Exception ex, FormattableString message, string name = null, bool captureStack = true )
 	{
 		name ??= Name;
-
-		LogLevel level = nlogLevel.Ordinal switch
-		{
-			0 => LogLevel.Trace,
-			1 => LogLevel.Trace,
-			2 => LogLevel.Info,
-			3 => LogLevel.Warn,
-			4 => LogLevel.Error,
-			5 => LogLevel.Error,
-			_ => LogLevel.Info,
-		};
 
 		if ( !Logging.ShouldLog( name, level ) )
 			return;
@@ -154,28 +137,21 @@ public class Logger
 			htmlMessage = htmlMessage.Substring( 0, firstLineBreakIndex ).TrimEnd();
 		}
 
-		var logEvent = LogEventInfo.Create( nlogLevel, name, defaultMessage );
 		StackTrace stackTrace = null;
-
-		if ( ex != null )
+		if ( ex is null && captureStack )
 		{
-			logEvent.Exception = ex;
-		}
-		else if ( captureStack )
-		{
-			// Source lines are the slow part: errors get them now, everything else when the stack is first read
+			// Source lines are the slow part: errors get them now, everything else when the stack is first read.
 			stackTrace = new StackTrace( 0, level == LogLevel.Error );
-			logEvent.SetStackTrace( stackTrace, 0 );
 		}
 
-		_log.Log( logEvent );
+		Logging.WriteToSinks( level, name, defaultMessage, ex );
 
 		string stacktrace = null;
 		LoggedStack deferredStack = null;
 
-		if ( logEvent.Exception != null )
+		if ( ex != null )
 		{
-			stacktrace = GameLog.WriteExceptionDetails( logEvent.Exception );
+			stacktrace = GameLog.WriteExceptionDetails( ex );
 		}
 
 		if ( stacktrace == null && stackTrace != null )
@@ -187,7 +163,7 @@ public class Logger
 		var e = new LogEvent
 		{
 			Level = level,
-			Logger = logEvent.LoggerName,
+			Logger = name,
 			Message = defaultMessage,
 			Exception = ex,
 			HtmlMessage = htmlMessage,

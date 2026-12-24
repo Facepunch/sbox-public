@@ -11,7 +11,16 @@ internal partial class NetworkSystem
 	/// <summary>
 	/// The connection we treat as the host. Null when we are the host, or haven't found one yet.
 	/// </summary>
-	internal Connection HostConnection { get; private set; }
+	internal Connection HostConnection
+	{
+		get;
+		private set
+		{
+			if ( ReferenceEquals( field, value ) ) return;
+			field = value;
+			ClientHandshakeEnded?.Invoke();
+		}
+	}
 
 	bool _hostMigrationFromServerInfo;
 
@@ -298,6 +307,13 @@ internal partial class NetworkSystem
 
 		source.SendMessage( new HostHandoffAckMsg(), NetFlags.Reliable | NetFlags.SendImmediate );
 
+		// We can join a 1132 game, but can't take over hosting its existing clients.
+		if ( ServerProtocol == Protocol.LegacyNetwork )
+		{
+			LeaveBecauseHostLeft();
+			return;
+		}
+
 		// Our own Config is the default one we joined with - the game's privacy comes from the old host
 		if ( _handoffAccess is { } access )
 		{
@@ -337,13 +353,13 @@ internal partial class NetworkSystem
 			_pendingHostId = Guid.Empty;
 			Connection.Local.State = Connection.ChannelState.Connected;
 
+			// Whatever we were holding came from before the handoff, which has all of it
+			ClearEarlyMessages();
+
 			// Still joining, the handoff is our snapshot now: we load it as a joiner
 			var joining = _joinStage != JoinStage.None;
 			if ( joining )
-			{
-				ClearEarlyMessages();
 				_joinStage = JoinStage.Loading;
-			}
 
 			IGameInstanceDll.Current?.OnBecameHost();
 

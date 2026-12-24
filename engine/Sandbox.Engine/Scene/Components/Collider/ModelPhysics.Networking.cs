@@ -76,6 +76,7 @@ partial class ModelPhysics
 			return;
 
 		var world = WorldTransform;
+		var now = Time.NowDouble;
 
 		for ( var i = 0; i < Bodies.Count; i++ )
 		{
@@ -91,7 +92,7 @@ partial class ModelPhysics
 				continue;
 
 			// Set transform to lerped physics transform.
-			var bodyTransform = body.GetLerpedTransform( Time.NowDouble ).WithScale( component.WorldScale );
+			var bodyTransform = body.GetLerpedTransform( now ).WithScale( component.WorldScale );
 			component.WorldTransform = bodyTransform;
 
 			// Bone overrides are in modelspace, strip off our world transform from body world transform.
@@ -146,7 +147,10 @@ partial class ModelPhysics
 			if ( !component.IsValid() )
 				continue;
 
-			component.WorldScale = transform.Scale;
+			// Networked ragdoll bones normally keep the same scale across physics steps.
+			var current = component.WorldTransform;
+			if ( !current.Scale.Equals( transform.Scale ) || component.Transform.Proxy is not null )
+				component.WorldTransform = current.WithScale( transform.Scale );
 
 			var body = component.PhysicsBody;
 			if ( !body.IsValid() )

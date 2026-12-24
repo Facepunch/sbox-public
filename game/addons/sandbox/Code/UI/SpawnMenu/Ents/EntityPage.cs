@@ -21,7 +21,7 @@ public class EntityPage : BaseSpawnMenu
 
 	protected override void Rebuild()
 	{
-		AddOption( "apps", "#spawnmenu.entity.all", () => new EntityListLocal { GroupByCategory = true, Where = e => !IsWeaponOrNpc( SpawnMenuCategory.Root( e.Category ) ) } );
+		AddOption( "apps", "#spawnmenu.entity.all", () => new EntityListLocal { GroupByCategory = true, Where = IsEntity } );
 
 		var categories = ResourceLibrary.GetAll<ScriptedEntity>()
 			.Where( e => !e.IsRemote && e.IsMountAvailable && (!e.Developer || ServerSettings.ShowDeveloperEntities) )
@@ -31,11 +31,13 @@ public class EntityPage : BaseSpawnMenu
 
 		foreach ( var category in SpawnMenuCategory.OrderByCategory( categories, c => c ) )
 		{
-			AddOption( CategoryIcon( category ), SpawnMenuCategory.Title( category ), () => new EntityListLocal { Category = category } );
+			AddOption( CategoryIcon( category ), SpawnMenuCategory.Title( category ), () => new EntityListLocal { Where = IsEntity, Category = category } );
 		}
 
-		AddMountedSections( MountedPrefabs.ItemTag, entity => !IsWeaponOrNpc( SpawnMenuCategory.Root( entity.Category ) ) );
+		AddMountedSections( MountedPrefabs.ItemTag, IsEntity );
 	}
 
 	static bool IsWeaponOrNpc( string category ) => string.Equals( category, "Weapon", StringComparison.OrdinalIgnoreCase ) || string.Equals( category, "Npc", StringComparison.OrdinalIgnoreCase );
+
+	static bool IsEntity( ScriptedEntity entity ) => !IsWeaponOrNpc( SpawnMenuCategory.Root( entity.Category ) );
 }

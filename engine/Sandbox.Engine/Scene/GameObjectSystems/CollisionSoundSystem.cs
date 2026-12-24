@@ -1,4 +1,6 @@
-﻿namespace Sandbox;
+﻿using Sandbox.Engine;
+
+namespace Sandbox;
 
 /// <summary>
 /// This system exists to collect pending collision sounds and filter them into a unique set, to avoid
@@ -10,6 +12,17 @@ public sealed partial class CollisionSoundSystem : GameObjectSystem<CollisionSou
 	record struct PendingSound( Surface Surface, Vector3 Position, float Speed, bool Networked );
 
 	private readonly List<PendingSound> Pending = [];
+
+	[ConVar( "net_collision_sounds", ConVarFlags.Replicated | ConVarFlags.Protected | ConVarFlags.GameSetting, Help = "Send impact sounds to other clients and play the ones they send" )]
+	internal static bool Networked { get; set; } = true;
+
+	const int MaxRemoteSoundsPerSecond = 16;
+	const float MaxRemoteSoundDistance = 256.0f;
+
+	/// <summary>
+	/// Per client, when their sound budget is full again. Each sound adds one interval, up to a second ahead.
+	/// </summary>
+	readonly Dictionary<Guid, double> remoteSoundsRefill = [];
 
 	public CollisionSoundSystem( Scene scene ) : base( scene )
 	{
@@ -104,26 +117,101 @@ public sealed partial class CollisionSoundSystem : GameObjectSystem<CollisionSou
 		{
 			if ( pending.Surface is null ) continue;
 
-			if ( pending.Networked )
+			if ( !pending.Networked || !Networked )
+			{
+				pending.Surface.PlayCollisionSound( pending.Position, pending.Speed );
+			}
+			else if ( Networking.System?.ServerProtocol == Protocol.LegacyNetwork )
 			{
 				PlayCollisionSound( (ushort)pending.Surface.Index, pending.Position, pending.Speed );
 			}
 			else
 			{
-				pending.Surface.PlayCollisionSound( pending.Position, pending.Speed );
+				PlayCollisionSound( pending.Surface.NameHash, pending.Position, pending.Speed );
 			}
 		}
 
 		Pending.Clear();
+
+		// A full budget is the same as none, this also forgets clients that left
+		var now = RealTime.NowDouble;
+		foreach ( var (caller, refill) in remoteSoundsRefill )
+		{
+			if ( refill <= now )
+				remoteSoundsRefill.Remove( caller );
+		}
 	}
 
+	// Keep the original method and signature for protocol 1132 peers without surface hashes.
 	[Rpc.Broadcast( NetFlags.Unreliable )]
 	private void PlayCollisionSound( ushort index, Vector3 pos, float speed )
 	{
-		var surface = Surface.FindByIndex( index );
+		if ( !AllowSound( Rpc.Caller, pos, speed ) ) return;
+
+		Surface.FindByIndex( index )?.PlayCollisionSound( pos, speed );
+	}
+
+	[Rpc.Broadcast( NetFlags.Unreliable )]
+	private void PlayCollisionSound( uint surfaceHash, Vector3 pos, float speed )
+	{
+		if ( !AllowSound( Rpc.Caller, pos, speed ) ) return;
+
+		var surface = Surface.FindByNameHash( surfaceHash );
 		if ( surface == null ) return;
 
 		surface.PlayCollisionSound( pos, speed );
+	}
+
+	/// <summary>
+	/// Any client can broadcast these. Other clients are rate limited and must own an object near the sound.
+	/// </summary>
+	internal bool AllowSound( Connection caller, in Vector3 pos, float speed )
+	{
+		// Our own broadcast, already filtered by the queue
+		if ( caller == Connection.Local ) return true;
+
+		if ( !Networked ) return false;
+		if ( !pos.IsFinite || !float.IsFinite( speed ) ) return false;
+		if ( caller.IsHost ) return true;
+
+		return TakeRemoteSound( caller.Id ) && OwnsObjectNear( caller.Id, pos );
+	}
+
+	bool TakeRemoteSound( Guid caller )
+	{
+		const double interval = 1.0 / MaxRemoteSoundsPerSecond;
+
+		var now = RealTime.NowDouble;
+		var refill = Math.Max( now, remoteSoundsRefill.GetValueOrDefault( caller ) );
+
+		// Half an interval of slack so rounding can't cost the last sound of a burst
+		if ( refill - now > 1.0 - interval * 0.5 ) return false;
+
+		remoteSoundsRefill[caller] = refill + interval;
+		return true;
+	}
+
+	/// <summary>
+	/// Clients only send sounds for collisions of objects they own, so the contact is on one of them.
+	/// Our copy trails behind theirs, hence the slack.
+	/// </summary>
+	bool OwnsObjectNear( Guid owner, in Vector3 pos )
+	{
+		var objects = Scene.GetNetworkObjectsOwnedBy( owner );
+		if ( objects is null ) return false;
+
+		foreach ( var obj in objects )
+		{
+			// Rotation keeps distances, so scaling the local offset gives the world one
+			var transform = obj.GameObject.WorldTransform;
+			var local = transform.PointToLocal( pos );
+			var offset = (local - obj.CachedLocalBounds.ClosestPoint( local )) * transform.Scale;
+
+			if ( offset.LengthSquared <= MaxRemoteSoundDistance * MaxRemoteSoundDistance )
+				return true;
+		}
+
+		return false;
 	}
 
 	public override void Dispose()

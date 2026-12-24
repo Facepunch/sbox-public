@@ -43,7 +43,7 @@ To profile something you trigger with other tools, wrap it in `profiler_start` a
 (`spanIndex`: children with self time and % of root), `profiler_scopes` (`query` by name or source
 file: percentiles and slowest instances) and `profiler_timeline` (raw instances by `threadKey`,
 `startMs`/`endMs`, `minMs`). `profiler_network` lists the messages sent and received in a
-`startMs`/`endMs` window by name, count and bytes; `Network.HandleMessage` scopes, labelled by
+`startMs`/`endMs` window by name, count and decoded bytes, plus `Wire` rows: the same messages compressed (RPCs by method, sent ones per connection); `Network.HandleMessage` scopes, labelled by
 type, show what handling them cost. `profiler_save`, `profiler_load` and `profiler_files` manage `.sprof`
 files; `streamToDisk` writes the scopes to one past the in-memory limit, loaded in windows with `startMs`/`durationMs`.
 `profiler_compare` (`baselineId`, `candidateId`) puts two captures side by side, also loaded ones: frame stats, the profile scopes

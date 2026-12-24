@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using Sandbox.Diagnostics;
 using Sandbox.Internal;
 using Sandbox.UI;
@@ -121,49 +121,31 @@ internal static partial class InputRouter
 		}
 	}
 
+	internal static void UpdateMouseCapture( bool requested )
+	{
+		// SDL can reject either transition. Keep motion routing and cursor restoration in sync with the window.
+		WindowInput.SetRelativeMouseMode( requested );
+		MouseCursorVisible = !WindowInput.GetRelativeMouseMode();
+
+		if ( !MouseCursorVisible )
+		{
+			mouseCapturePosition ??= MouseCursorPosition;
+		}
+		else if ( mouseCapturePosition is { } position )
+		{
+			SetCursorPosition( position );
+			mouseCapturePosition = null;
+		}
+	}
+
 	public static void Frame()
 	{
 		var activeMouse = Contexts.FirstOrDefault( x => x.MouseState != InputContext.InputState.Ignore );
 		var activeKeyboard = Contexts.FirstOrDefault( x => x.KeyboardState != InputContext.InputState.Ignore );
 
-		// Capture mode could either come from being in game (in which case input is sent to the game)
-		// or from a Panel.CaptureMode - in which case input is sent to the panel/ui
-		bool mouseCaptureMode = activeMouse is not null && activeMouse.MouseState == InputContext.InputState.Game;
-		mouseCaptureMode = mouseCaptureMode || (activeMouse?.MouseCapture ?? false);
-
-		MouseCursorVisible = !mouseCaptureMode && (activeMouse is not null && activeMouse.MouseState == InputContext.InputState.UI);
-
-		// Dev tools docked in the window keep the cursor out, so they can be reached in a game that captures the mouse
 		var devToolsDock = DevTools.GameDockOpen;
-		if ( devToolsDock )
-		{
-			mouseCaptureMode = false;
-			MouseCursorVisible = true;
-		}
-
-		if ( !WindowInput.HasMouseFocus() ) MouseCursorVisible = true;
-
-		if ( mouseCaptureMode )
-		{
-			// save the cursor position
-			if ( mouseCapturePosition is null )
-			{
-				mouseCapturePosition = MouseCursorPosition;
-			}
-
-			WindowInput.SetRelativeMouseMode( true );
-		}
-		else
-		{
-			WindowInput.SetRelativeMouseMode( false );
-
-			// restore cursor position
-			if ( mouseCapturePosition is not null )
-			{
-				SetCursorPosition( mouseCapturePosition.Value );
-				mouseCapturePosition = null;
-			}
-		}
+		var wantsCapture = activeMouse is { MouseState: InputContext.InputState.Game } or { MouseCapture: true };
+		UpdateMouseCapture( wantsCapture && !devToolsDock );
 
 		var dockHasMouse = devToolsDock && DevTools.GameDockHasMouse( MouseCursorPosition );
 
@@ -171,7 +153,7 @@ internal static partial class InputRouter
 		{
 			if ( dockHasMouse ) SdlCursors.SetCursor( DevTools.GameDockCursor( MouseCursorPosition ) );
 			else if ( devToolsDock && activeMouse?.MouseState != InputContext.InputState.UI ) SdlCursors.SetCursor( "arrow" );
-			else if ( activeMouse is not null ) SdlCursors.SetCursor( MouseCursorVisible ? activeMouse.MouseCursor : "none" );
+			else SdlCursors.SetCursor( MouseCursorVisible ? activeMouse?.MouseCursor : "none" );
 		}
 
 		KeyboardFocusPanel = (IPanel)DevTools.GameDockFocus ?? activeKeyboard?.KeyboardFocusPanel;
@@ -243,7 +225,7 @@ internal static partial class InputRouter
 		if ( !filesystem.FileExists( filepath ) )
 			return;
 
-		SdlCursors.LoadCursorFromFile( filepath, name, hotX, hotY );
+		EngineCursorLoader.LoadCursorFromFile( filepath, name, hotX, hotY );
 	}
 
 	/// <summary>

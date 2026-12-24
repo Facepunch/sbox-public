@@ -28,6 +28,8 @@ public partial class Scene : GameObject
 	private readonly ConcurrentQueue<NetworkObject> _workerThreadNetworkWakes = new();
 
 	private readonly HashSet<NetworkObject> _cullNetworkObjects = new();
+	private readonly Dictionary<Guid, HashSet<NetworkObject>> _networkObjectsByOwner = new();
+	private HashSet<NetworkObject> _spareOwnerSet;
 
 	/// <summary>
 	/// Cumulative counts of the work done to find visibility changes on sleeping network objects.
@@ -96,8 +98,38 @@ public partial class Scene : GameObject
 		}
 
 		networkedObjects.Add( obj );
+		UpdateNetworkObjectOwner( obj );
 		UpdateNetworkCullRegistration( obj );
 		MarkNetworkObjectDirty( obj );
+	}
+
+	/// <summary>
+	/// The registered networked objects owned by this connection, or null if it owns none
+	/// </summary>
+	internal HashSet<NetworkObject> GetNetworkObjectsOwnedBy( Guid owner ) => _networkObjectsByOwner.GetValueOrDefault( owner );
+
+	/// <summary>
+	/// Move a networked object from its previous owner's set to its current one, if it's registered.
+	/// The last emptied set is reused, so handing a lone prop back and forth doesn't allocate.
+	/// </summary>
+	internal void UpdateNetworkObjectOwner( NetworkObject obj, Guid previousOwner = default )
+	{
+		if ( _networkObjectsByOwner.TryGetValue( previousOwner, out var previous ) && previous.Remove( obj ) && previous.Count == 0 )
+		{
+			_networkObjectsByOwner.Remove( previousOwner );
+			_spareOwnerSet = previous;
+		}
+
+		if ( obj.Owner == Guid.Empty || !networkedObjects.Contains( obj ) ) return;
+
+		ref var set = ref CollectionsMarshal.GetValueRefOrAddDefault( _networkObjectsByOwner, obj.Owner, out _ );
+		if ( set is null )
+		{
+			set = _spareOwnerSet ?? new();
+			_spareOwnerSet = null;
+		}
+
+		set.Add( obj );
 	}
 
 	internal void UpdateNetworkCullRegistration( NetworkObject obj )
@@ -145,6 +177,7 @@ public partial class Scene : GameObject
 		}
 
 		networkedObjects.Remove( obj );
+		UpdateNetworkObjectOwner( obj, obj.Owner );
 		_cullNetworkObjects.Remove( obj );
 		obj.IsDirty = false;
 	}

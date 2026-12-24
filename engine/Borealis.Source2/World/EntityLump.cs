@@ -32,14 +32,14 @@ public sealed class EntityLump
 	/// <summary>Read a lump from <paramref name="content"/>.</summary>
 	public static EntityLump Load( ContentFiles content, string path )
 	{
-		var root = Kv3.Read( ResourceFile.Read( content.Read( path ) ).Block( "DATA" ) ) as Dictionary<string, object>
+		var root = ResourceFile.Read( content.Read( path ) ).ReadData()
 			?? throw new InvalidDataException( $"{path}: DATA isn't an object" );
 
 		var entities = new List<MapEntity>();
 		foreach ( var entry in Kv.Objects( root.Get( "m_entityKeyValues" ) ) )
 		{
 			if ( entry.Get( "m_keyValuesData" ) is byte[] { Length: > 0 } data ) entities.Add( MapEntity.Read( data ) );
-			else if ( entry.Get( "m_keyValues3Data" ) is Dictionary<string, object> kv3 ) entities.Add( MapEntity.FromKv3( kv3 ) );
+			else if ( (entry.Get( "keyValues3Data" ) ?? entry.Get( "m_keyValues3Data" )) is Dictionary<string, object> kv3 ) entities.Add( MapEntity.FromKv3( kv3 ) );
 		}
 
 		return new EntityLump { Name = path, Entities = entities, ChildLumps = Kv.Strings( root.Get( "m_childLumps" ) ), LumpName = root.Get( "m_name" ) as string ?? "" };
@@ -253,14 +253,23 @@ public sealed class MapEntity
 
 	internal static MapEntity FromKv3( Dictionary<string, object> kv3 )
 	{
-		var source = kv3.Get( "values" ) as Dictionary<string, object> ?? kv3;
-		return new MapEntity( source.ToDictionary( x => Hash( x.Key ), x => x.Value is object[] a && a.All( v => v is double or float or long or int ) ? Vector3Of( a ) : x.Value ) );
+		var fields = new Dictionary<uint, object>();
+		void Add( Dictionary<string, object> entries )
+		{
+			foreach ( var (name, value) in entries )
+				fields[Hash( name )] = value is object[] { Length: 2 or 3 or 4 } a && a.All( v => v is double or float or long or ulong or int or uint or byte ) ? VectorOf( a ) : value;
+		}
+
+		Add( kv3.Get( "values" ) as Dictionary<string, object> ?? kv3 );
+		if ( kv3.Get( "attributes" ) is Dictionary<string, object> attributes ) Add( attributes );
+		return new MapEntity( fields );
 	}
 
-	static object Vector3Of( object[] a ) => a.Length switch
+	static object VectorOf( object[] a ) => a.Length switch
 	{
-		3 => new Vector3( (float)Kv.Number( a[0] ), (float)Kv.Number( a[1] ), (float)Kv.Number( a[2] ) ),
-		4 => new Vector4( (float)Kv.Number( a[0] ), (float)Kv.Number( a[1] ), (float)Kv.Number( a[2] ), (float)Kv.Number( a[3] ) ),
+		2 => new Vector2( Convert.ToSingle( a[0] ), Convert.ToSingle( a[1] ) ),
+		3 => new Vector3( Convert.ToSingle( a[0] ), Convert.ToSingle( a[1] ), Convert.ToSingle( a[2] ) ),
+		4 => new Vector4( Convert.ToSingle( a[0] ), Convert.ToSingle( a[1] ), Convert.ToSingle( a[2] ), Convert.ToSingle( a[3] ) ),
 		_ => a,
 	};
 

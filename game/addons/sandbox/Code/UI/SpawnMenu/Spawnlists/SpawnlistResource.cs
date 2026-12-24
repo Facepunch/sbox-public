@@ -170,10 +170,18 @@ public class SpawnlistResource : GameResource
 	/// </summary>
 	public static IEnumerable<SpawnlistResource> GetVisible()
 	{
-		return ResourceLibrary.GetAll<SpawnlistResource>()
-			.Where( x => !x.HideInSidebar && x.ShouldShow() )
+		return GetAvailable()
+			.Where( x => !x.HideInSidebar )
 			.OrderBy( x => x.Order )
 			.ThenBy( x => x.DisplayName, StringComparer.OrdinalIgnoreCase );
+	}
+
+	/// <summary>
+	/// Every authored spawnlist the player can use, including the ones a built-in page shows itself.
+	/// </summary>
+	public static IEnumerable<SpawnlistResource> GetAvailable()
+	{
+		return ResourceLibrary.GetAll<SpawnlistResource>().Where( x => x.ShouldShow() );
 	}
 
 	protected override Bitmap CreateAssetTypeIcon( int width, int height )

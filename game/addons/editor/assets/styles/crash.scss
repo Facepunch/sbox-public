@@ -1,0 +1,213 @@
+@import "_palette.scss";
+
+//
+// The crash window (engine/Launcher/CrashWindow)
+//
+$crash: #e2314a;
+$managed: #79c9a0;
+
+@keyframes crash-glow
+{
+	from { opacity: 0.55; }
+	50% { opacity: 1; }
+	to { opacity: 0.55; }
+}
+
+@keyframes crash-badge
+{
+	from { opacity: 0; transform: scale( 0.6 ) rotate( -14deg ); }
+	60% { opacity: 1; transform: scale( 1.08 ) rotate( 4deg ); }
+	to { opacity: 1; transform: scale( 1 ) rotate( 0deg ); }
+}
+
+@keyframes crash-frame
+{
+	from { opacity: 0; transform: translateX( -8px ); }
+	to { opacity: 1; transform: translateX( 0px ); }
+}
+
+@keyframes crash-scan
+{
+	from { left: -40%; }
+	to { left: 100%; }
+}
+
+@keyframes crash-spin
+{
+	from { transform: rotate( 360deg ); }
+	to { transform: rotate( 0deg ); }
+}
+
+.crash
+{
+	flex-direction: column;
+
+	.hidden { display: none; }
+	.grow { flex-grow: 1; }
+
+	.crash-header
+	{
+		position: relative;
+		flex-shrink: 0;
+		flex-direction: row;
+		align-items: center;
+		min-height: 92px;
+		padding: 16px 100px 16px 20px;
+		overflow: hidden;
+		border-bottom: 1px solid $line;
+	}
+
+	.glow
+	{
+		position: absolute;
+		left: -120px;
+		top: -140px;
+		width: 560px;
+		height: 360px;
+		pointer-events: none;
+		background-image: radial-gradient( closest-side, rgba( $crash, 0.34 ), rgba( $crash, 0 ) );
+		animation: crash-glow 4s ease-in-out infinite;
+	}
+
+	.badge
+	{
+		flex-shrink: 0;
+		width: 52px;
+		height: 52px;
+		margin-right: 16px;
+		align-items: center;
+		justify-content: center;
+		border-radius: 8px;
+		background-color: $crash;
+		color: #fff;
+		font-size: 30px;
+		animation: crash-badge 0.45s ease-out;
+		animation-fill-mode: both;
+	}
+
+	.heading-text { flex-direction: column; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+	.title { font-family: Poppins; font-size: 20px; font-weight: 600; }
+	.reason { margin-top: 2px; color: $text-muted; font-size: 13px; pointer-events: all; max-height: 56px; overflow: hidden; }
+
+	.titlebar { position: absolute; right: 0; top: 0; background-color: transparent; }
+
+	.facts
+	{
+		flex-shrink: 0;
+		flex-direction: row;
+		flex-wrap: wrap;
+		padding: 10px 20px;
+		row-gap: 8px;
+		column-gap: 28px;
+		background-color: $surface;
+		border-bottom: 1px solid $ground;
+	}
+
+	.fact { flex-direction: column; min-width: 0; max-width: 320px; }
+	.fact .name { color: $text-faint; font-size: 11px; }
+	.fact .value { pointer-events: all; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 100%; }
+
+	.tabs
+	{
+		flex-shrink: 0;
+		flex-direction: row;
+		align-items: center;
+		height: 36px;
+		padding: 0 12px 0 8px;
+		background-color: $surface;
+	}
+
+	.crash-tab
+	{
+		height: 100%;
+		padding: 0 12px;
+		align-items: center;
+		color: $text-muted;
+		border-bottom: 2px solid transparent;
+		cursor: pointer;
+		pointer-events: all;
+
+		.icon { font-size: 15px; margin-right: 6px; }
+		&:hover { color: $text; }
+		&.active { color: $text; border-bottom-color: $accent; }
+		&.disabled { opacity: 0.4; pointer-events: none; }
+	}
+
+	.crash-body { flex-grow: 1; flex-shrink: 1; min-height: 0; background-color: $ground; }
+
+	.stack
+	{
+		width: 100%;
+		height: 100%;
+		flex-direction: column;
+		overflow-y: scroll;
+		scrollbar-width: thin;
+		pointer-events: all;
+		padding: 4px 0;
+		font-family: Roboto Mono;
+		font-size: 12px;
+	}
+
+	.frame
+	{
+		flex-shrink: 0;
+		flex-direction: row;
+		align-items: flex-start;
+		min-height: 22px;
+		padding: 3px 16px 3px 0;
+		border-left: 2px solid transparent;
+		animation: crash-frame 0.22s ease-out;
+		animation-fill-mode: both;
+		pointer-events: all;
+
+		&:hover { background-color: $raised-hover; }
+
+		.index { flex-shrink: 0; width: 40px; padding-right: 12px; text-align: right; color: $text-faint; }
+		.module { flex-shrink: 0; width: 204px; padding-right: 12px; color: $text-faint; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+		.method { flex-grow: 1; flex-shrink: 1; min-width: 0; color: $text; word-break: break-word; pointer-events: all; }
+		.source { flex-shrink: 0; max-width: 260px; margin-left: 16px; color: $text-faint; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; pointer-events: all; }
+
+		&.managed .module { color: $managed; }
+		&.unknown .method { color: $text-muted; }
+		&.crashed { border-left-color: $crash; background-color: rgba( $crash, 0.14 ); }
+		&.crashed .index { color: $crash; }
+		&.crashed .module, &.crashed .method { color: $text; }
+	}
+
+	.stack > .placeholder
+	{
+		width: 100%;
+		height: 100%;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		color: $text-faint;
+		font-family: Inter;
+	}
+
+	.scan { position: relative; width: 180px; height: 2px; margin-bottom: 12px; overflow: hidden; background-color: $line; }
+	.beam { position: absolute; top: 0; width: 40%; height: 100%; background-color: $crash; animation: crash-scan 1.1s ease-in-out infinite; }
+
+	.log.textentry { width: 100%; height: 100%; padding: 8px 16px; border-radius: 0; border: 0; background-color: $ground; font-family: Roboto Mono; font-size: 11px; overflow-y: scroll; }
+
+	.comment.textentry { flex-shrink: 0; height: 52px; min-height: 52px; margin: 12px 16px 0 16px; padding: 8px 11px; border-color: $line; overflow-y: auto; }
+	.comment.textentry:focus { border-color: $accent; }
+	.comment .content-label.placeholder { width: 100%; height: auto; color: $text-faint; opacity: 1; font-family: Inter; align-items: flex-start; }
+
+	.footer
+	{
+		flex-shrink: 0;
+		flex-direction: row;
+		align-items: center;
+		padding: 12px 16px;
+		gap: 8px;
+
+		.button { height: 28px; padding: 0 14px; }
+	}
+
+	.upload { flex-direction: row; align-items: center; gap: 6px; color: $text-muted; font-size: 12px; min-width: 0; }
+	.upload iconpanel { font-size: 16px; }
+	.upload.sending iconpanel { animation: crash-spin 1.2s linear infinite; }
+	.upload.sent iconpanel { color: $positive; }
+	.upload.failed iconpanel { color: $danger; }
+}

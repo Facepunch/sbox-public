@@ -40,7 +40,26 @@ internal sealed class TransformBuffer : IDisposable
 	/// The frame each of <see cref="buffers"/> was last current for.
 	/// </summary>
 	readonly int[] bufferFrames = new int[FramesInFlight];
+	readonly int[] oversized = new int[FramesInFlight];
 	int ring;
+
+	const int LargeView = 16384;
+
+	// A nested view can read its parent's immutable kept slots. Frame entries (including skinning and
+	// view-specific tints) occupy disjoint tails after the parent's own entries.
+	TransformBuffer parent;
+	int borrowedBase, nextChild, childEntries;
+
+	internal bool Borrowing => parent is not null;
+	// A child's cached instance IDs survive new allocations, but not a different lender or any
+	// reuse of its slots. Generations are unique across views and assigned before the sweep.
+	int slotLayout;
+	internal int BorrowedLayout => parent?.slotLayout ?? 0;
+	internal int SharedUploads { get; private set; }
+
+	internal bool CanLendTo( TransformBuffer child ) => !Borrowing && !TracksSkins && !child.TracksSkins
+		&& World is not null && ReferenceEquals( World, child.World ) && keptCapacity >= LargeView
+		&& Current is not null;
 
 	readonly UploadRing<uint> idRing = new( "Borealis instance ids", GpuBuffer.UsageFlags.Vertex );
 	Entry[] entries = new Entry[256];
@@ -88,7 +107,7 @@ internal sealed class TransformBuffer : IDisposable
 	/// <summary>
 	/// The first frame entry's slot: the kept entries come first, and their number only changes between frames.
 	/// </summary>
-	public int FrameBase => keptCapacity;
+	public int FrameBase => Borrowing ? borrowedBase : keptCapacity;
 
 	/// <summary>
 	/// The world the frame draws, whose indices key its objects' frame entries: an object another world holds as a
@@ -96,15 +115,18 @@ internal sealed class TransformBuffer : IDisposable
 	/// </summary>
 	public RenderWorld World { get; set; }
 
-	public void Clear()
+	public void Clear( TransformBuffer borrow = null )
 	{
+		parent = borrow;
+		borrowedBase = borrow?.nextChild ?? 0;
 		Count = 0;
 		InstanceCount = 0;
 		Generation = Interlocked.Increment( ref lastGeneration );
+		if ( slotLayout == 0 ) slotLayout = Generation;
 
 		frame++;
 		dirty[frame % FramesInFlight].Clear();
-		if ( wanted > 0 ) GrowKept( wanted );
+		if ( wanted > 0 ) MakeSlots( wanted );
 		wanted = 0;
 		if ( wantedRuns.Count > 0 ) MakeRuns();
 		if ( frame % SweepInterval == 0 ) Sweep();
@@ -175,6 +197,12 @@ internal sealed class TransformBuffer : IDisposable
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
 	public int KeptSlotFor( int index, MeshObject obj, in Matrix m, int version )
 	{
+		if ( parent is not null )
+		{
+			var shared = parent.MatchingSlot( index, obj, version, 0 );
+			return shared >= 0 ? shared : SlotFor( obj, m, obj.Tint );
+		}
+
 		if ( (uint)index >= (uint)keptByIndex.Length ) Array.Resize( ref keptByIndex, Math.Max( index + 1, keptByIndex.Length * 2 ) );
 
 		ref var keep = ref keptByIndex[index];
@@ -212,6 +240,12 @@ internal sealed class TransformBuffer : IDisposable
 	/// </summary>
 	public int KeptRunFor( int index, RenderObject obj, int count, int version, out bool write )
 	{
+		if ( parent is not null )
+		{
+			write = false;
+			return parent.MatchingSlot( index, obj, version, count );
+		}
+
 		if ( (uint)index >= (uint)keptByIndex.Length ) Array.Resize( ref keptByIndex, Math.Max( index + 1, keptByIndex.Length * 2 ) );
 
 		ref var keep = ref keptByIndex[index];
@@ -226,13 +260,21 @@ internal sealed class TransformBuffer : IDisposable
 				return slot;
 			}
 
-			// Release resized runs immediately. In-flight frames read their own buffers.
+			// Release resized runs immediately. GPU updates are ordered after earlier reads.
 			ReleaseRun( slot );
 		}
 
 		write = false;
 		if ( count > 0 ) wantedRuns.Add( (obj, index, count) );
 		return -1;
+	}
+
+	// A child never changes the parent's slot assignments. Missing or changed objects use ordinary frame entries.
+	int MatchingSlot( int index, RenderObject obj, int version, int length )
+	{
+		if ( (uint)index >= (uint)keptByIndex.Length ) return -1;
+		var (slot, stored) = keptByIndex[index];
+		return stored == version && (uint)slot < (uint)keptCapacity && owners[slot] == obj && runs[slot] == length ? slot : -1;
 	}
 
 	/// <summary>Write a kept entry of a run from a world transform and a tint.</summary>
@@ -253,7 +295,7 @@ internal sealed class TransformBuffer : IDisposable
 
 	/// <summary>
 	/// The runs asked for last frame, between frames, each in one piece with no entry written yet: the smallest free range
-	/// it fits in, else slots made for runs, by half the kept entries at least. An object's run asked for twice is made once.
+	/// it fits in, else slots made for runs. An object's run asked for twice is made once.
 	/// </summary>
 	void MakeRuns()
 	{
@@ -268,7 +310,7 @@ internal sealed class TransformBuffer : IDisposable
 				// The free range at the end, if any, grows to fit it
 				var tail = freeRanges.Count > 0 && freeRanges[^1] is var last && last.Start + last.Length == keptCapacity ? last.Length : 0;
 				var from = keptCapacity;
-				GrowKept( count - tail, keepFirst: int.MaxValue );
+				GrowKept( count - tail );
 				GiveRange( from, keptCapacity - from );
 				start = TakeRange( count );
 			}
@@ -342,6 +384,7 @@ internal sealed class TransformBuffer : IDisposable
 	/// <summary>Give back the run starting at <paramref name="slot"/>: its slots are no one's, free for another run.</summary>
 	void ReleaseRun( int slot )
 	{
+		slotLayout = Generation;
 		var length = runs[slot];
 		for ( int i = 0; i < length; i++ )
 		{
@@ -353,23 +396,36 @@ internal sealed class TransformBuffer : IDisposable
 	}
 
 	/// <summary>
-	/// Make <paramref name="count"/> or more kept slots, between frames. The kept entries grow by half at least, so growing
-	/// slot by slot doesn't copy them every frame.
+	/// Reuse available space between runs before extending the frame base for individual objects.
 	/// </summary>
-	void GrowKept( int count, int keepFirst = 0 )
+	void MakeSlots( int count )
 	{
-		var capacity = keptCapacity + Math.Max( count, Math.Max( keptCapacity / 2, 64 ) );
+		count = Math.Max( 64, count );
+		var first = TakeRange( count );
+		if ( first < 0 )
+		{
+			first = keptCapacity;
+			GrowKept( count );
+		}
+
+		for ( int slot = first + count - 1; slot >= first; slot-- )
+			free[freeCount++] = slot;
+	}
+
+	/// <summary>
+	/// Keep geometric growth for the CPU arrays. Only slots assigned to the allocator belong in each GPU buffer.
+	/// </summary>
+	void GrowKept( int count )
+	{
+		keptCapacity += count;
+		if ( keptCapacity <= kept.Length ) return;
+
+		var capacity = Math.Max( keptCapacity, kept.Length + Math.Max( kept.Length / 2, 64 ) );
 		Array.Resize( ref kept, capacity );
 		Array.Resize( ref owners, capacity );
 		Array.Resize( ref used, capacity );
 		Array.Resize( ref runs, capacity );
 		Array.Resize( ref free, capacity );
-
-		// Lowest first, but for the first keepFirst new slots, which runs take
-		for ( int slot = capacity - 1; slot >= keptCapacity + (long)keepFirst; slot-- )
-			free[freeCount++] = slot;
-
-		keptCapacity = capacity;
 	}
 
 	/// <summary>
@@ -390,6 +446,7 @@ internal sealed class TransformBuffer : IDisposable
 				continue;
 			}
 
+			slotLayout = Generation;
 			owners[slot] = null;
 			free[freeCount++] = slot;
 		}
@@ -691,7 +748,7 @@ internal sealed class TransformBuffer : IDisposable
 	/// <summary>
 	/// An entry as written - for the tests.
 	/// </summary>
-	internal Entry this[int slot] => slot < keptCapacity ? kept[slot] : entries[slot - FrameBase];
+	internal Entry this[int slot] => slot < FrameBase ? (parent ?? this).kept[slot] : entries[slot - FrameBase];
 
 	/// <summary>
 	/// The entry an instance reads - for the tests.
@@ -706,40 +763,95 @@ internal sealed class TransformBuffer : IDisposable
 	internal int KeptUploaded { get; private set; }
 
 	/// <summary>
-	/// Upload changed persistent slots, then per-frame entries and instance IDs to the next buffers in the ring.
+	/// Upload changed persistent slots, then per-frame entries and instance IDs. A view without motion
+	/// needs only one transform buffer: UploadBuffer orders its transfers after the prior graphics reads,
+	/// and FrameRecorder joins compute back onto graphics before the next frame's setup.
 	/// </summary>
 	public void Upload( GpuContext context )
 	{
-		Previous = bufferFrames[ring] == frame - 1 ? Current : null;
-		ring = (ring + 1) % FramesInFlight;
+		var needed = FrameBase + Count;
+		nextChild = needed;
+		// Include the last frame's child tails in both growth and shrink decisions. Count even a
+		// tail that fell back so the next frame can share without copying the entire kept prefix.
+		if ( parent is not null ) parent.childEntries += Count;
+		else if ( !TracksSkins && keptCapacity >= LargeView ) needed += childEntries;
+		childEntries = 0;
+
+		if ( parent is not null && needed <= parent.Current.ElementCount )
+		{
+			parent.nextChild = needed;
+			SharedUploads++;
+			ReleaseBuffers();
+			Current = parent.Current;
+			Previous = null;
+			KeptUploaded = 0;
+			UploadFrame( context );
+			return;
+		}
+
+		var single = !TracksSkins && FrameBase >= LargeView;
+		Previous = !single && bufferFrames[ring] == frame - 1 ? Current : null;
+		if ( !single ) ring = (ring + 1) % FramesInFlight;
+		else
+		{
+			// Let infrequently toggled motion use its previous buffers without retaining them indefinitely.
+			for ( int i = 0; i < FramesInFlight; i++ )
+				if ( i != ring && buffers[i] is not null && frame - bufferFrames[i] >= 32 ) ReleaseBuffer( i );
+		}
 		ref var buffer = ref buffers[ring];
 
-		var needed = keptCapacity + Count;
 		var full = false;
-		if ( buffer is null || buffer.ElementCount < needed )
+		// A transient burst of frame entries should not set the size of a large view forever. Wait for
+		// 32 uses of this ring member with at least a third unused before paying for a full upload.
+		var capacity = buffer?.ElementCount ?? 0;
+		oversized[ring] = capacity > 16384 && needed < capacity - capacity / 3 ? oversized[ring] + 1 : 0;
+		if ( buffer is null || capacity < needed || oversized[ring] >= 32 )
 		{
-			// The device keeps a buffer in-flight frames use until they're done
-			var size = Math.Max( Math.Max( needed, 256 ), (buffer?.ElementCount ?? 0) * 2 );
+			oversized[ring] = 0;
+			// Round large buffers in sixteenths of a power of two. Keep some room for the next frame's entries.
+			var step = 1 << Math.Max( 8, System.Numerics.BitOperations.Log2( (uint)needed ) - 4 );
+			var size = needed < 16384 ? Math.Max( Math.Max( needed, 256 ), Math.Min( capacity * 2, 16384 ) )
+				: (needed + step + step / 2 - 1) & -step;
 			buffer?.Dispose();
 			buffer = new GpuBuffer<Entry>( size, GpuBuffer.UsageFlags.Structured, "Borealis transforms" );
 			full = true;
 		}
 
 		// A buffer older than the dirty-slot history needs a full upload.
-		full |= frame - bufferFrames[ring] > FramesInFlight;
-		bufferFrames[ring] = frame;
+		var missed = frame - bufferFrames[ring];
+		full |= missed > FramesInFlight;
+		// If a child's tail didn't fit, keep the prepared slot numbers and copy the prefix to its own
+		// buffer. Its contents don't belong to this view's dirty history.
+		bufferFrames[ring] = Borrowing ? frame - FramesInFlight - 1 : frame;
 
 		KeptUploaded = 0;
-		if ( keptCapacity > 0 )
+		if ( parent is not null )
+		{
+			context.UploadBuffer( buffer, parent.kept.AsSpan( 0, parent.keptCapacity ) );
+			KeptUploaded = parent.keptCapacity;
+		}
+		else if ( keptCapacity > 0 )
 		{
 			if ( full ) UploadKept( context, buffer, 0, keptCapacity );
-			else UploadDirty( context, buffer );
+			else UploadDirty( context, buffer, missed );
 		}
 
-		if ( Count > 0 ) context.UploadBuffer( buffer, entries.AsSpan( 0, Count ), keptCapacity * EntrySize );
 		Current = buffer;
+		UploadFrame( context );
+	}
 
+	void UploadFrame( GpuContext context )
+	{
+		if ( Count > 0 ) context.UploadBuffer( Current, entries.AsSpan( 0, Count ), FrameBase * EntrySize );
 		idRing.Upload( context, ids.AsSpan( 0, InstanceCount ), ids.Length );
+	}
+
+	/// <summary>Recorded updates may have been discarded. Refresh the entire affected buffer on reuse.</summary>
+	internal void Abandon()
+	{
+		bufferFrames[ring] = frame - FramesInFlight - 1;
+		Previous = Current = null;
+		parent = null;
 	}
 
 	void UploadKept( GpuContext context, GpuBuffer<Entry> buffer, int start, int count )
@@ -751,9 +863,10 @@ internal sealed class TransformBuffer : IDisposable
 	/// <summary>
 	/// The kept slots written in the frames a buffer missed, sorted, in runs: slots a few apart go up as one copy.
 	/// </summary>
-	void UploadDirty( GpuContext context, GpuBuffer<Entry> buffer )
+	void UploadDirty( GpuContext context, GpuBuffer<Entry> buffer, int missed )
 	{
-		var total = dirty[0].Count + dirty[1].Count + dirty[2].Count;
+		var total = 0;
+		for ( int i = 0; i < missed; i++ ) total += dirty[(frame - i) % FramesInFlight].Count;
 		if ( total == 0 ) return;
 
 		if ( total > keptCapacity / 4 )
@@ -765,8 +878,9 @@ internal sealed class TransformBuffer : IDisposable
 		if ( dirtyScratch.Length < total ) dirtyScratch = new int[Math.Max( total, dirtyScratch.Length * 2 )];
 		var slots = dirtyScratch.AsSpan( 0, total );
 		var at = 0;
-		foreach ( var list in dirty )
+		for ( int i = 0; i < missed; i++ )
 		{
+			var list = dirty[(frame - i) % FramesInFlight];
 			CollectionsMarshal.AsSpan( list ).CopyTo( slots[at..] );
 			at += list.Count;
 		}
@@ -798,14 +912,23 @@ internal sealed class TransformBuffer : IDisposable
 
 	static uint Channel( float value ) => (uint)MathF.Round( Math.Clamp( value, 0, 1 ) * 255.0f );
 
+	void ReleaseBuffer( int i )
+	{
+		buffers[i]?.Dispose();
+		buffers[i] = null;
+		bufferFrames[i] = 0;
+		oversized[i] = 0;
+	}
+
+	void ReleaseBuffers()
+	{
+		for ( int i = 0; i < buffers.Length; i++ ) ReleaseBuffer( i );
+	}
+
 	public void Dispose()
 	{
-		for ( int i = 0; i < buffers.Length; i++ )
-		{
-			buffers[i]?.Dispose();
-			buffers[i] = null;
-		}
-
+		ReleaseBuffers();
+		parent = null;
 		Current = Previous = null;
 		idRing.Dispose();
 	}

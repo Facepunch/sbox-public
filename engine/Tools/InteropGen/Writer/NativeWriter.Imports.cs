@@ -82,7 +82,7 @@ internal partial class NativeWriter
 
 					Write( func );
 
-					Write( $" CALL_FROM_MANAGED_END();" );
+					Write( $" CALL_FROM_MANAGED_END_NOGC();" );
 				}
 				Write( " }" );
 				WriteLine( "" );

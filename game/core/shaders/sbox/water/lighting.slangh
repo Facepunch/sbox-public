@@ -259,18 +259,21 @@ float4 WaterShade( Material m, CombinerInput input, float3 reflection, float3 ca
 	// only to radiance and coverage that do not already contain it; fog is affine (A*C+B).
 	float3 reflectedCapture = capturedReflection * selectedFactor;
 	float3 reflectedCoverage = capturedReflectionWeight * selectedFactor;
-	float3 remote = transmitted + reflectedCapture;
-	float3 remoteCoverage = transmittedCoverage + reflectedCoverage;
-	float3 foggedRemote = (RefractionHasSceneFog ? transmitted : 0) + reflectedCapture;
-	float3 foggedCoverage = (RefractionHasSceneFog ? transmittedCoverage : 0) + reflectedCoverage;
+	// The capture's oblique far plane clips what lies under the farthest water, so it holds no fog there.
+	float captured = saturate( 2 - 4 * distance( m.WorldPosition, g_vCameraPositionWs ) / g_flFarPlane );
+	float3 remote = transmitted * captured + reflectedCapture;
+	float3 remoteCoverage = transmittedCoverage * captured + reflectedCoverage;
+	float3 foggedRemote = (RefractionHasSceneFog ? transmitted * captured : 0) + reflectedCapture;
+	float3 foggedCoverage = (RefractionHasSceneFog ? transmittedCoverage * captured : 0) + reflectedCoverage;
 	float3 scatter = Fog::Apply( m.WorldPosition, 0 );
 	float3 transmission = Fog::Apply( m.WorldPosition, 1 ) - scatter;
 	float3 foggedColor = transmission * (color.rgb - foggedRemote)
 		+ scatter * (1 - foggedCoverage) + foggedRemote;
 
-	// Both captures already contain volumetric fog, independently of their analytic override.
-	float3 volumeRemote = foggedRemote + transmission * (remote - foggedRemote);
-	float3 volumeCoverage = foggedCoverage + transmission * (remoteCoverage - foggedCoverage);
+	// Both captures already contain volumetric fog, independently of their analytic override, except planar reflection views.
+	bool planar = !underwater && ReflectionMode == REFLECTION_MODE_PLANAR && WaterHasPlanarReflection();
+	float3 volumeRemote = foggedRemote + transmission * (remote - foggedRemote) - (planar ? reflectedCapture : 0);
+	float3 volumeCoverage = foggedCoverage + transmission * (remoteCoverage - foggedCoverage) - (planar ? reflectedCoverage : 0);
 	float3 volumeScatter = ApplyVolumetricFog( 0, m.WorldPosition, m.ScreenPosition.xy );
 	float3 volumeLocal = ApplyVolumetricFog( foggedColor - volumeRemote, m.WorldPosition, m.ScreenPosition.xy );
 	return float4( volumeLocal + volumeRemote - volumeScatter * volumeCoverage, 1 );

@@ -8,10 +8,13 @@ namespace Sandbox;
 /// <summary>
 /// Draws window frames into an engine render target and copies the result into the swap-chain image for presentation.
 /// </summary>
-internal sealed partial class BorealisVulkanWindow : IDisposable
+internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindowRenderer
 {
 	readonly BorealisVulkanRenderBackend backend;
 	Texture target;
+
+	// The target as Graphics draws into it, made with it rather than every frame
+	RenderTarget targetAsRenderTarget;
 
 	// A surface without a display may have no supported present mode. Keep drawing offscreen and retry swap-chain creation
 	// in Update.
@@ -29,26 +32,22 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	/// <summary>The texture the last frame was drawn into: what was presented.</summary>
 	public Texture Target => target;
 
-	public BorealisVulkanWindow( BorealisVulkanRenderBackend backend, IntPtr window, bool vsync )
+	public BorealisVulkanWindow( BorealisVulkanRenderBackend backend, IntPtr window, bool vsync ) : this( backend, WindowSurface.Of( window ), vsync )
+	{
+	}
+
+	/// <summary>
+	/// A game window's swap chain from what <see cref="WindowSurface.Of"/> captured on the main thread: this needs no SDL or
+	/// Cocoa calls, so it can be made on another thread (the startup splash's). The window takes over the surface's wrappers.
+	/// </summary>
+	internal BorealisVulkanWindow( BorealisVulkanRenderBackend backend, WindowSurface prepared, bool vsync )
 	{
 		this.backend = backend;
-
-		// The engine's SDL window, wrapped by Borealis.Sdl (the same SDL3); the engine keeps owning it. Its surface is made from
-		// the window system's handles: the splash's window isn't made for Vulkan, which SDL's own surface call requires
-		sdl = Borealis.Sdl.SdlWindow.Wrap( window );
-		var (width, height) = sdl.PixelSize;
-		var native = sdl.NativeWindow;
-		if ( native.Kind == Borealis.Sdl.SdlNativeWindow.Kinds.Cocoa )
-		{
-			metalLayer = CocoaMetalLayer.ForWindow( native.Window );
-			metalLayer.Fit( sdl.PixelDensity );
-			surface = SurfaceSource.Metal( metalLayer.Layer );
-		}
-		else
-		{
-			surface = SurfaceOf( native );
-		}
+		sdl = prepared.Sdl;
+		metalLayer = prepared.MetalLayer;
+		surface = prepared.Surface;
 		vsyncWanted = vsync;
+		var (width, height) = prepared.PixelSize;
 		Size = new Vector2( width, height );
 		TryPresenting( width, height );
 		if ( swapChain is null ) Log.Warning( $"Borealis.Vulkan: the game window can't be presented to ({unpresentable}); its frames are drawn but not shown until it can be" );
@@ -66,7 +65,8 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	{
 		try
 		{
-			swapChain = backend.CreateSwapChain( surface, Math.Max( width, 1 ), Math.Max( height, 1 ), vsyncWanted );
+			startupAllowFullScreenExclusive ??= AllowFullScreenExclusive;
+			swapChain = backend.CreateSwapChain( surface, Math.Max( width, 1 ), Math.Max( height, 1 ), vsyncWanted, startupAllowFullScreenExclusive.Value );
 
 			// Queue presentation separately so the main thread can start the next frame.
 			swapChain.PresentOnThread = true;
@@ -218,9 +218,6 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	/// </summary>
 	public double? GpuFrameMs { get; private set; }
 
-	/// <summary>Where the last camera that drew into the window was, for the title's stats (<see cref="BorealisVulkanTitle"/>).</summary>
-	public Vector3? CameraPosition { get; set; }
-
 	/// <summary>Which frame <see cref="GpuFrameMs"/> was, counting from this window's first.</summary>
 	public ulong GpuFrameNumber { get; private set; }
 
@@ -253,7 +250,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 			{
 				acquiredAhead = false;
 				resizeWanted = true;
-				if ( target is not null ) Draw( backend, target, Color.Black, true, static () => { }, swapChain );
+				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
 				return DrawHidden();
 			}
 
@@ -293,6 +290,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		Size = pixelSize;
 		target?.Dispose();
 		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
+		targetAsRenderTarget = RenderTarget.From( target );
 		return true;
 	}
 
@@ -303,18 +301,19 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	public bool Present( Color background, bool clear, Action draw )
 	{
 		if ( target is null ) return false;
+		targetAsRenderTarget ??= RenderTarget.From( target );
 		if ( swapChain is null )
 		{
-			Draw( backend, target, background, clear, draw, null );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, null );
 			return true;
 		}
 
 		backend.BeforeAcquire( swapChain );
-		if ( !swapChain.Acquire( out _ ) ) return false;
+		if ( !AcquireImage() ) return false;
 
 		try
 		{
-			Draw( backend, target, background, clear, draw, swapChain );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, swapChain );
 		}
 		finally
 		{
@@ -354,6 +353,19 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		presentModeWanted = false;
 		swapChain.SetPresentMode( vsync ? PresentMode.Fifo : BorealisVulkanRenderBackend.NoVSyncMode );
 	}
+
+	[ConVar( "r_fullscreen_exclusive", Saved = true, Help = "Let the graphics driver switch the fullscreen game window to exclusive fullscreen. Off by default, which keeps the window composited by the desktop so alt-tab and screen capture work. Takes effect the next time the game starts." )]
+	internal static bool AllowFullScreenExclusive { get; set; }
+
+	/// <summary>
+	/// <see cref="AllowFullScreenExclusive"/> as the game started, for every swap chain on the game window. The driver decides
+	/// on exclusive fullscreen from the window's first swap chain and ignores later ones, and the startup splash makes that
+	/// before convars are loaded (<see cref="ReadStartupFullScreenExclusive"/>).
+	/// </summary>
+	static bool? startupAllowFullScreenExclusive;
+
+	/// <summary>Read <see cref="AllowFullScreenExclusive"/>'s saved or command line value before convars are loaded. Main thread.</summary>
+	internal static void ReadStartupFullScreenExclusive() => startupAllowFullScreenExclusive = ConVarSystem.GetValueBeforeLoad( "r_fullscreen_exclusive", "engine" )?.ToBool() ?? false;
 
 	/// <summary>
 	/// For comparing presentation across a game's close (<c>BOREALIS_CLOSE_SWAPCHAIN=remake</c>): the game window's swap chain
@@ -399,7 +411,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 			// hidden draws the frame all the same, unshown
 			var ahead = acquiredAhead;
 			acquiredAhead = false;
-			if ( !ahead && swapChain is not null && !hidden && !swapChain.Acquire( out _ ) && !DrawsWhileHidden ) return false;
+			if ( !ahead && swapChain is not null && !hidden && !AcquireImage() && !DrawsWhileHidden ) return false;
 		}
 		catch ( GpuException e ) when ( e.IsDeviceLost )
 		{
@@ -466,7 +478,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		if ( target is null || resizeWanted || presentModeWanted || Size.x < 1 || Size.y < 1 || swapChain is null || swapChain.Current.IsValid ) return;
 		if ( swapChain.PresentMode != PresentMode.Fifo && swapChain.Presenting ) return;
 		using var timing = AcquireAheadTiming.Scope();
-		acquiredAhead = swapChain.Acquire( out _ );
+		acquiredAhead = AcquireImage();
 	}
 
 	/// <summary>Forget an image acquired ahead: the device was lost meanwhile.</summary>
@@ -479,8 +491,18 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	{
 		if ( !acquiredAhead ) return;
 		acquiredAhead = false;
-		if ( target is not null ) Draw( backend, target, Color.Black, true, static () => { }, swapChain );
+		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
 		if ( swapChain is { Current.IsValid: true } ) swapChain.Present();
+	}
+
+	/// <summary>
+	/// Acquires the swap chain's next image, timed as presentation waiting (<see cref="FramePacingWait"/>): with vsync on a
+	/// slow display most of a frame can go here.
+	/// </summary>
+	bool AcquireImage()
+	{
+		using var waiting = FramePacingWait.SwapChainWait();
+		return swapChain.Acquire( out _ );
 	}
 
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings AcquireAheadTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window acquire ahead" );
@@ -616,12 +638,13 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	/// Draws into the window target with optional clearing. UI shaders write gamma-encoded output to a linear 8-bit view so
 	/// blending happens in gamma space.
 	/// </summary>
-	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, target, background, clear, draw, null );
+	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, RenderTarget.From( target ), background, clear, draw, null );
 
-	static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw, SwapChain present )
+	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, SwapChain present )
 	{
+		var target = renderTarget.ColorTarget;
 		using var scope = Graphics.Scope.CreateOn( device );
-		Graphics.RenderTarget = RenderTarget.From( target );
+		Graphics.RenderTarget = renderTarget;
 		if ( clear ) Graphics.Clear( background, true, false, false );
 		scope.Attributes.Set( "UIGammaOutput", true );
 		try
@@ -642,6 +665,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		backend.StopKeepPresenting();
 		target?.Dispose();
 		target = null;
+		targetAsRenderTarget = null;
 	}
 
 	public void Dispose()

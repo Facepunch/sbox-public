@@ -67,10 +67,9 @@ internal sealed class LipSyncContext
 	internal unsafe void Process( Audio.MixBuffer buffer )
 	{
 		if ( _released ) return;
-		if ( buffer is null || buffer._native.IsNull ) return;
+		if ( buffer is null || buffer.IsDisposed ) return;
 
-		var pData = buffer._native.GetDataPointer();
-		if ( pData == IntPtr.Zero ) return;
+		fixed ( float* pData = buffer.Buffer )
 
 		fixed ( float* pVisemes = Visemes )
 		{
@@ -82,7 +81,7 @@ internal sealed class LipSyncContext
 
 			var r = OVRLipSyncGlobal.ovrLipSync_ProcessFrameEx(
 				_handle,
-				pData,
+				(IntPtr)pData,
 				Audio.AudioEngine.MixBufferSize,
 				OVRLipSync.AudioDataType.F32_Mono,
 				ref frame );

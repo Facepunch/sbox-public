@@ -27,6 +27,7 @@
     "input.action.slotprev": "Previous Slot",
     "input.action.slotnext": "Next Slot",
     "input.action.view": "Change View",
+    "input.action.photomode": "Toggle Photo Mode",
     "input.group.other": "Other",
     "input.action.voice": "Voice Chat",
     "input.action.drop": "Drop",

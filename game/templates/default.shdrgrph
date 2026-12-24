@@ -1,23 +1,10 @@
 {
-  "Model": null,
-  "Description": "",
-  "BlendMode": "Opaque",
+  "ShaderGraphVersion": 1,
   "nodes": [
     {
       "_class": "Result",
-      "Albedo": {},
-      "Emission": {},
-      "Opacity": {},
-      "Normal": {},
-      "Roughness": {},
-      "Metalness": {},
-      "AmbientOcclusion": {},
-      "DefaultOpacity": 1,
-      "DefaultRoughness": 1,
-      "DefaultMetalness": 0,
-      "DefaultAmbientOcclusion": 1,
       "Identifier": "0",
-      "Position": "160,-96"
+      "Position": "0,0"
     }
   ]
 }

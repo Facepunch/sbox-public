@@ -16,6 +16,13 @@ public sealed partial class PhysicsShape : IValid
 
 	public bool IsValid => _shape.IsValid();
 
+	PhysicsShapeInternal Owned( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		// Finding the body goes through native, so only look when it matters
+		if ( !ThreadSafe.IsMainThread ) _shape?.Body?._body.World?.AssertThread( member );
+		return _shape;
+	}
+
 	/// <summary>
 	/// The physics body we belong to.
 	/// </summary>
@@ -129,7 +136,7 @@ public sealed partial class PhysicsShape : IValid
 	/// <summary>
 	/// Remove this shape. After calling this the shape should be considered released and not used again.
 	/// </summary>
-	public void Remove() => _shape?.Remove();
+	public void Remove() => Owned()?.Remove();
 
 	/// <summary>
 	/// Is this a MeshShape
@@ -169,22 +176,22 @@ public sealed partial class PhysicsShape : IValid
 	/// <summary>
 	/// Recreate the collision mesh (Only if this physics shape is type Mesh)
 	/// </summary>
-	public void UpdateMesh( List<Vector3> vertices, List<int> indices ) => _shape?.UpdateMesh( vertices, indices );
+	public void UpdateMesh( List<Vector3> vertices, List<int> indices ) => Owned()?.UpdateMesh( vertices, indices );
 
 	/// <summary>
 	/// Recreate the mesh of the shape (Only if this physics shape is type Mesh)
 	/// </summary>
-	public void UpdateMesh( Span<Vector3> vertices, Span<int> indices ) => _shape?.UpdateMesh( vertices, indices );
+	public void UpdateMesh( Span<Vector3> vertices, Span<int> indices ) => Owned()?.UpdateMesh( vertices, indices );
 
 	/// <summary>
 	/// Recreate the hull of the shape (Only if this physics shape is type Hull)
 	/// </summary>
-	public void UpdateHull( Vector3 position, Rotation rotation, Span<Vector3> points ) => _shape?.UpdateHull( position, rotation, points );
+	public void UpdateHull( Vector3 position, Rotation rotation, Span<Vector3> points ) => Owned()?.UpdateHull( position, rotation, points );
 
 	/// <summary>
 	/// Update a plane shape's center, rotation and size.
 	/// </summary>
-	public void UpdatePlane( Vector3 center, Rotation rotation, Vector2 size ) => _shape?.UpdatePlane( center, rotation, size );
+	public void UpdatePlane( Vector3 center, Rotation rotation, Vector2 size ) => Owned()?.UpdatePlane( center, rotation, size );
 
 	/// <summary>
 	/// Triangulate this shape.
@@ -229,10 +236,10 @@ public sealed partial class PhysicsShape : IValid
 		set => _shape?.RollingResistance = value;
 	}
 
-	internal void UpdateSphereShape( Vector3 center, float radius ) => _shape?.UpdateSphereShape( center, radius );
-	internal void UpdateCapsuleShape( Vector3 center1, Vector3 center2, float radius ) => _shape?.UpdateCapsuleShape( center1, center2, radius );
-	internal void UpdateBoxShape( Vector3 center, Rotation rotation, Vector3 extents ) => _shape?.UpdateBoxShape( center, rotation, extents );
-	internal void UpdateSurface() => _shape?.UpdateSurface();
+	internal void UpdateSphereShape( Vector3 center, float radius ) => Owned()?.UpdateSphereShape( center, radius );
+	internal void UpdateCapsuleShape( Vector3 center1, Vector3 center2, float radius ) => Owned()?.UpdateCapsuleShape( center1, center2, radius );
+	internal void UpdateBoxShape( Vector3 center, Rotation rotation, Vector3 extents ) => Owned()?.UpdateBoxShape( center, rotation, extents );
+	internal void UpdateSurface() => Owned()?.UpdateSurface();
 	internal IEnumerable<Line> GetOutline() => _shape?.GetOutline();
 	internal bool IsTouching( PhysicsShape shape, bool triggersOnly ) => _shape?.IsTouching( shape, triggersOnly ) ?? false;
 

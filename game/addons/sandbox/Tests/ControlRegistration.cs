@@ -71,6 +71,20 @@ try
 	ropeProperty.AddAttribute( new Sandbox.UI.RopeMaterialsAttribute() );
 	Check( Create( ropeProperty ) is RopeMaterialControl { IsWideMode: true }, "Rope materials select their registered full-width control" );
 
+	var preview = new Sandbox.UI.RopeMaterialPreview();
+	panels.Add( preview );
+	var cell = preview.AddChild<Sandbox.UI.Panel>();
+	preview.SetSwatches( [(cell, null, false)] );
+	var line = preview.RenderScene.GetAllObjects( true ).Select( o => o.GetComponent<LineRenderer>( true ) ).Single( l => l is not null );
+	Check( !line.Enabled, "A swatch without a material keeps its renderer disabled" );
+	Check( line.Attributes.GetTexture( "BaseTexture" ) is null, "An unloaded swatch has no texture left over from a discarded scene line" );
+	var enables = 0;
+	line.OnComponentEnabled += () => enables++;
+	var path = new Sandbox.UI.RopeMaterialsAttribute().Paths[0];
+	preview.SetSwatches( [(cell, path, false)] );
+	preview.SetSwatches( [(cell, path, false)] );
+	Check( line.Enabled && enables == 1 && line.Texturing.Material.IsValid(), "A loaded swatch enables once and keeps its material across rebuilds" );
+
 	var calls = 0;
 	var action = new UIActionProperty( "Run", "play_arrow", () => calls++, 0 );
 	var method = Create( action );

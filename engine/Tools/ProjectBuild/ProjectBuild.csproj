@@ -18,4 +18,7 @@
 		<ProjectReference Include="..\..\Sandbox.Menu\Sandbox.Menu.csproj" />
 	</ItemGroup>
 
+	<!-- Looks for .NET in game/bin/dotnet first -->
+	<Import Project="..\..\Launcher\GameDotNet.targets" />
+
 </Project>

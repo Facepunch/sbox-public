@@ -455,7 +455,7 @@ public partial class CloudAssetBrowser : Widget, IBrowser
 			//
 			foreach ( var item in found.Packages )
 			{
-				if ( item.TypeName == "game" || item.TypeName == "library" ) continue;
+				if ( item.TypeName == "game" ) continue;
 				AssetList.AddItem( new PackageEntry( item ) );
 			}
 

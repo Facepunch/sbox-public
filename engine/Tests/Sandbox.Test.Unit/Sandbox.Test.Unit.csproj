@@ -8,12 +8,22 @@
 	-->
 
 	<ItemGroup>
-		<Compile Include="..\..\Tools\SboxBuild\Steps\AddonCachePublisher.cs" Link="Compiling\AddonCachePublisher.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\ReadyToRunImages.cs" Link="Build\ReadyToRunImages.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\SignBatches.cs" Link="Build\SignBatches.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\TreeInstall.cs" Link="Build\TreeInstall.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\ContentManifest.cs" Link="Build\ContentManifest.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\ParallelZip.cs" Link="Build\ParallelZip.cs" />
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
 		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />
 		<!-- Exercise the menu's pure party grouping without Steam or the UI runtime. -->
 		<Compile Include="..\..\..\game\addons\menu\Code\MenuUI\Front\FriendPartyGrouping.cs" Link="Menu\FriendPartyGrouping.cs" />
+		<Compile Include="..\..\..\game\addons\sandbox\Code\Weapons\ToolGun\Modes\Duplicator\DupeSelection.cs" Link="Sandbox\DupeSelection.cs" />
+		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocPresenter.cs" Link="ModelDoc\Managed\ModelDocPresenter.cs" />
+		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocSerializedObject.cs" Link="ModelDoc\Managed\ModelDocSerializedObject.cs" />
+		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocNodeChanges.cs" Link="ModelDoc\Managed\ModelDocNodeChanges.cs" />
+		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocKv3Read.cs" Link="ModelDoc\Managed\ModelDocKv3Read.cs" />
+		<Compile Include="..\..\..\game\addons\tools\Code\Editor\ModelDoc\ModelDocListTypes.cs" Link="ModelDoc\Managed\ModelDocListTypes.cs" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -33,6 +43,8 @@
 		<ProjectReference Include="..\..\Sandbox.ContentBuild\Sandbox.ContentBuild.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Compiling\Sandbox.Compiling.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj" />
+		<ProjectReference Include="..\..\Sandbox.Desktop\Sandbox.Desktop.csproj" />
+		<ProjectReference Include="..\..\Sandbox.Projects\Sandbox.Projects.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Hotload\Sandbox.Hotload.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Layout\Sandbox.Layout.csproj" />
@@ -42,6 +54,8 @@
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" />
 		<ProjectReference Include="..\..\Tools\InteropGen\InteropGen.csproj" />
+		<!-- Aliased, because it compiles its own copy of the crash window types that Sandbox.System has. -->
+		<ProjectReference Include="..\..\Launcher\CrashReporter\CrashReporter.csproj" Aliases="crashreporter" />
 	</ItemGroup>
 
 </Project>
