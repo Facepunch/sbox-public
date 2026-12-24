@@ -7,13 +7,6 @@ public enum DragState
 	Dragging,
 }
 
-enum GridSnapMode
-{
-	Nearest,
-	RoundDown,
-	RoundUp,
-}
-
 public class RectView : Widget
 {
 	private readonly Window Session;
@@ -24,6 +17,8 @@ public class RectView : Widget
 	private Pixmap SourceImage;
 	private Pixmap ScaledImage;
 	private DragState DragState;
+	private Action BeforeDrag;
+	private bool WorldScale => Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale;
 	// UV, not pixels, so zooming or panning mid-drag doesn't move it
 	private Vector2 DragStartUV;
 	private bool IsPanning;
@@ -31,14 +26,15 @@ public class RectView : Widget
 	private Vector2 HoveredCorner;
 	private Rect NewRect;
 	private Rect ViewRect;
-	private List<Document.Rectangle> RectanglesUnderCursor;
+	private Document.Rectangle HoveredRectangle;
 	private HashSet<Document.Rectangle> DraggingRectangles = new();
 
 	private float ZoomLevel = 1.0f;
 	private Vector2 PanOffset = Vector2.Zero;
 	private Vector2 PanStartOffset;
 
-	private List<Rect> UvAssetRects = new();
+	private readonly List<Rect> UvAssetRects = new();
+	private bool HasLayout;
 
 	internal int HoveredVertexIndex = -1;
 	internal int DraggingVertexIndex = -1;
@@ -108,17 +104,10 @@ public class RectView : Widget
 		}
 		else if ( Document.SelectedRectangles.Count > 0 )
 		{
-			Session.ExecuteUndoableAction( "Nudge Rectangles", () =>
-			{
-				foreach ( var rect in Document.SelectedRectangles )
-				{
-					rect.Min += delta;
-					rect.Max += delta;
-				}
-				Document.Modified = true;
-				Document.OnModified?.Invoke();
-			} );
-			Update();
+			delta = ClampMovement( Document.SelectedRectangles, delta );
+			if ( delta == Vector2.Zero ) return;
+
+			Session.ExecuteUndoableAction( "Nudge Rectangles", () => MoveRectangles( Document.SelectedRectangles, delta ) );
 		}
 	}
 
@@ -134,7 +123,7 @@ public class RectView : Widget
 
 	private Vector2 UVOnGrid( Vector2 uv )
 	{
-		if ( !Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Ctrl ) ) return SnapUVToGrid( uv );
+		if ( Session.GridEnabled && !Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Ctrl ) ) return SnapUVToGrid( uv );
 		return uv;
 	}
 
@@ -142,11 +131,17 @@ public class RectView : Widget
 
 	private void DragCreateRect( Vector2 mousePos )
 	{
-		if ( Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
+		if ( WorldScale )
 			return;
 
 		var start = UVOnGrid( DragStartUV );
 		var current = PixelToUV_OnGrid( mousePos );
+
+		if ( !Session.Settings.IsFastTextureTool )
+		{
+			start = Vector2.Clamp( start, 0, 1 );
+			current = Vector2.Clamp( current, 0, 1 );
+		}
 
 		NewRect = Rect.FromPoints( start, current );
 
@@ -170,97 +165,80 @@ public class RectView : Widget
 		Update();
 	}
 
-	private void DragMoveRect( Vector2 mousePos )
+	private static Vector2 ClampMovement( IEnumerable<Document.Rectangle> rectangles, Vector2 delta )
 	{
-		var start = UVOnGrid( DragStartUV );
-		var end = PixelToUV_OnGrid( mousePos );
-		var diff = end - start;
-		if ( diff.x == 0 && diff.y == 0 )
-			return;
-
-		foreach ( var rectangle in DraggingRectangles )
+		foreach ( var rect in rectangles )
 		{
-			rectangle.Min += diff;
-			rectangle.Max += diff;
+			var size = rect.Max - rect.Min;
+			if ( size.x > 1 || size.y > 1 ) return Vector2.Zero;
+			delta = delta.Clamp( -rect.Min, Vector2.One - rect.Max );
 		}
-		DragStartUV = PixelToUV( mousePos );
+
+		return delta;
+	}
+
+	private void MoveRectangles( IEnumerable<Document.Rectangle> rectangles, Vector2 delta )
+	{
+		foreach ( var rect in rectangles )
+		{
+			rect.Min += delta;
+			rect.Max += delta;
+		}
 
 		Document.Modified = true;
 		Document.OnModified?.Invoke();
 		Update();
 	}
 
+	private void BeginRectangleEdit()
+	{
+		if ( Session.Settings.IsFastTextureTool || BeforeDrag is not null ) return;
+
+		BeforeDrag = Document.Capture( Session.Settings );
+		if ( DraggingRectangles.Count == 1 )
+			Document.SelectRectangle( DraggingRectangles.First(), SelectionOperation.Set );
+	}
+
+	private void DragMoveRect( Vector2 mousePos )
+	{
+		var diff = PixelToUV_OnGrid( mousePos ) - UVOnGrid( DragStartUV );
+		if ( !Session.Settings.IsFastTextureTool )
+			diff = ClampMovement( DraggingRectangles, diff );
+
+		if ( diff == Vector2.Zero ) return;
+
+		BeginRectangleEdit();
+		DragStartUV = PixelToUV( mousePos );
+		MoveRectangles( DraggingRectangles, diff );
+	}
+
 	private void DragResizeRect( Vector2 mousePos )
 	{
-		if ( Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
+		if ( WorldScale )
 			return;
 
 		var currentUV = PixelToUV_OnGrid( mousePos );
+		if ( !Session.Settings.IsFastTextureTool )
+			currentUV = currentUV.Clamp( 0, 1 );
 
-		foreach ( var rectangle in DraggingRectangles )
+		var rectangle = DraggingRectangles.Single();
+		var a = rectangle.Min;
+		var b = rectangle.Max;
+		for ( int axis = 0; axis < 2; axis++ )
 		{
-			var a = rectangle.Min;
-			var b = rectangle.Max;
+			if ( HoveredCorner[axis] == 0 ) continue;
 
-			// Horizontal
-			if ( HoveredCorner.x < 0 )
-			{
-				if ( currentUV.x > b.x )
-				{
-					a = a.WithX( b.x );
-					b = b.WithX( currentUV.x );
-					HoveredCorner = HoveredCorner.WithX( 1 );
-				}
-				else
-				{
-					a = a.WithX( currentUV.x );
-				}
-			}
-			else if ( HoveredCorner.x > 0 )
-			{
-				if ( currentUV.x < a.x )
-				{
-					b = b.WithX( a.x );
-					a = a.WithX( currentUV.x );
-					HoveredCorner = HoveredCorner.WithX( -1 );
-				}
-				else
-				{
-					b = b.WithX( currentUV.x );
-				}
-			}
-
-			// Vertical
-			if ( HoveredCorner.y < 0 )
-			{
-				if ( currentUV.y > b.y )
-				{
-					a = a.WithY( b.y );
-					b = b.WithY( currentUV.y );
-					HoveredCorner = HoveredCorner.WithY( 1 );
-				}
-				else
-				{
-					a = a.WithY( currentUV.y );
-				}
-			}
-			else if ( HoveredCorner.y > 0 )
-			{
-				if ( currentUV.y < a.y )
-				{
-					b = b.WithY( a.y );
-					a = a.WithY( currentUV.y );
-					HoveredCorner = HoveredCorner.WithY( -1 );
-				}
-				else
-				{
-					b = b.WithY( currentUV.y );
-				}
-			}
-
-			rectangle.Min = a;
-			rectangle.Max = b;
+			var anchor = HoveredCorner[axis] < 0 ? b[axis] : a[axis];
+			if ( currentUV[axis] == anchor ) continue;
+			a[axis] = Math.Min( anchor, currentUV[axis] );
+			b[axis] = Math.Max( anchor, currentUV[axis] );
+			HoveredCorner[axis] = currentUV[axis] < anchor ? -1 : 1;
 		}
+
+		if ( rectangle.Min == a && rectangle.Max == b ) return;
+		BeginRectangleEdit();
+		rectangle.Min = a;
+		rectangle.Max = b;
 
 		Document.Modified = true;
 		Document.OnModified?.Invoke();
@@ -270,9 +248,9 @@ public class RectView : Widget
 	[EditorEvent.Frame]
 	protected void OnFrame()
 	{
+		if ( !Visible ) return;
 		var mousePos = FromScreen( Application.CursorPosition );
-		FindRectanglesUnderCursor( mousePos );
-		FindHoveredCorner( mousePos );
+		UpdateHover( mousePos );
 		FindHoveredEdgeInPickMode( mousePos );
 		FindHoveredVertex( mousePos );
 		SetCursorFromState();
@@ -281,7 +259,7 @@ public class RectView : Widget
 	void FindHoveredEdgeInPickMode( Vector2 mousePos )
 	{
 		// Update hovered edge when in pick edge mode
-		var meshRect = RectanglesUnderCursor.FirstOrDefault( x => x is Document.MeshRectangle ) as Document.MeshRectangle;
+		var meshRect = HoveredRectangle as Document.MeshRectangle;
 		if ( meshRect is null )
 			return;
 
@@ -314,7 +292,7 @@ public class RectView : Widget
 			return;
 		}
 
-		if ( Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
+		if ( WorldScale )
 			return;
 
 		var meshRect = Document.Rectangles.OfType<Document.MeshRectangle>().FirstOrDefault();
@@ -410,12 +388,14 @@ public class RectView : Widget
 			return;
 		}
 
+		DragTo( e.LocalPosition );
+	}
+
+	private void DragTo( Vector2 mousePos )
+	{
 		if ( DragState == DragState.WaitingForMovement && !Session.Settings.IsFastTextureTool )
 		{
-			if ( DraggingRectangles.Count == 1 )
-			{
-				Document.SelectRectangle( DraggingRectangles.First(), SelectionOperation.Set );
-			}
+			if ( mousePos.Distance( UVToPixel( DragStartUV ) ) < 2 ) return;
 			DragState = DragState.Dragging;
 		}
 
@@ -423,18 +403,18 @@ public class RectView : Widget
 		{
 			if ( DraggingRectangles.Count > 0 )
 			{
-				if ( HoveredCorner == 0 || Document.SelectedRectangles.Count > 1 )
+				if ( HoveredCorner == 0 || DraggingRectangles.Count > 1 )
 				{
-					DragMoveRect( e.LocalPosition );
+					DragMoveRect( mousePos );
 				}
 				else
 				{
-					DragResizeRect( e.LocalPosition );
+					DragResizeRect( mousePos );
 				}
 			}
 			else
 			{
-				DragCreateRect( e.LocalPosition );
+				DragCreateRect( mousePos );
 			}
 		}
 	}
@@ -442,6 +422,9 @@ public class RectView : Widget
 	protected override void OnMousePress( MouseEvent e )
 	{
 		base.OnMousePress( e );
+
+		// The frame hover can still refer to the previous pointer position or document.
+		UpdateHover( e.LocalPosition );
 
 		if ( e.Button == MouseButtons.Middle )
 		{
@@ -508,35 +491,7 @@ public class RectView : Widget
 				return;
 			}
 
-			DragState = DragState.WaitingForMovement;
-			DragStartUV = PixelToUV( e.LocalPosition );
-			DraggingRectangles.Clear();
-
-			if ( Session.Settings.IsFastTextureTool && Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
-			{
-				var meshRect = Document.Rectangles.OfType<Document.MeshRectangle>().FirstOrDefault();
-				if ( meshRect != null )
-				{
-					DraggingRectangles = [meshRect];
-					Document.SelectRectangle( meshRect, SelectionOperation.Set );
-				}
-				return;
-			}
-
-			var rectUnderCursor = GetFirstRectangleUnderCursor();
-			if ( rectUnderCursor is not null )
-			{
-				if ( Document.SelectedRectangles.Contains( rectUnderCursor ) )
-				{
-					// Drag all selected rectangles if the rectangle under cursor is selected already
-					DraggingRectangles = Document.SelectedRectangles.ToHashSet();
-				}
-				else
-				{
-					// Just drag the rectangle under cursor if it is not selected, and then we'll select it afterwards
-					DraggingRectangles = [rectUnderCursor];
-				}
-			}
+			BeginDrag( e.LocalPosition );
 		}
 		else if ( e.Button == MouseButtons.Right )
 		{
@@ -548,9 +503,41 @@ public class RectView : Widget
 				return;
 			}
 
-			if ( RectanglesUnderCursor.Count > 0 )
+			if ( HoveredRectangle is not null )
 			{
 				CreateContextMenu( GetFirstRectangleUnderCursor() );
+			}
+		}
+	}
+
+	private void BeginDrag( Vector2 position )
+	{
+		DragState = DragState.WaitingForMovement;
+		DragStartUV = PixelToUV( position );
+		DraggingRectangles.Clear();
+
+		if ( WorldScale )
+		{
+			if ( Document.Rectangles.OfType<Document.MeshRectangle>().FirstOrDefault() is { } meshRect )
+			{
+				DraggingRectangles.Add( meshRect );
+				Document.SelectRectangle( meshRect, SelectionOperation.Set );
+			}
+			return;
+		}
+
+		var rectUnderCursor = GetFirstRectangleUnderCursor();
+		if ( rectUnderCursor is not null )
+		{
+			if ( Document.SelectedRectangles.Contains( rectUnderCursor ) )
+			{
+				// Drag all selected rectangles if the rectangle under cursor is selected already
+				DraggingRectangles = Document.SelectedRectangles.ToHashSet();
+			}
+			else
+			{
+				// Just drag the rectangle under cursor if it is not selected, and then we'll select it afterwards
+				DraggingRectangles = [rectUnderCursor];
 			}
 		}
 	}
@@ -584,22 +571,29 @@ public class RectView : Widget
 				return;
 			}
 
-			var operation = (e.HasShift || e.HasCtrl) ? SelectionOperation.Add : SelectionOperation.Set;
-			if ( DragState == DragState.Dragging )
-			{
-				if ( Document is not null && NewRect.Width > 0.0f && NewRect.Height > 0.0f && DraggingRectangles.Count == 0 )
-				{
-					Session.ExecuteUndoableAction( "Create Rectangle", () => Document.SelectRectangle( Document.AddRectangle( Session, NewRect ), operation ) );
-				}
-			}
-			else if ( DraggingRectangles.Count == 0 || DragState == DragState.WaitingForMovement )
-			{
-				Session.ExecuteUndoableAction( "Select Rectangle", () => Document.SelectRectangle( GetFirstRectangleUnderCursor(), operation ) );
-			}
-
-			DragState = DragState.None;
-			NewRect = default;
+			EndDrag( e.LocalPosition, (e.HasShift || e.HasCtrl) ? SelectionOperation.Add : SelectionOperation.Set );
 		}
+	}
+
+	private void EndDrag( Vector2 position, SelectionOperation operation )
+	{
+		if ( DragState == DragState.None ) return;
+
+		if ( !Session.Settings.IsFastTextureTool )
+			DragTo( position );
+
+		if ( BeforeDrag is not null )
+			Session.RecordEdit( "Move or Resize Rectangles", BeforeDrag );
+		else if ( DragState == DragState.Dragging && NewRect.Width > 0 && NewRect.Height > 0 && DraggingRectangles.Count == 0 )
+			Session.ExecuteUndoableAction( "Create Rectangle", () => Document.SelectRectangle( Document.AddRectangle( Session, NewRect ), operation ) );
+		else if ( DragState == DragState.WaitingForMovement )
+			Session.ExecuteUndoableAction( "Select Rectangle", () => Document.SelectRectangle( GetFirstRectangleUnderCursor(), operation ) );
+
+		BeforeDrag = null;
+		DraggingRectangles.Clear();
+		DragState = DragState.None;
+		NewRect = default;
+		Update();
 	}
 
 	private void CreateContextMenu( Document.Rectangle rectangle )
@@ -693,6 +687,7 @@ public class RectView : Widget
 	private void DrawRectUv()
 	{
 		UvAssetRects.Clear();
+		HasLayout = false;
 
 		var materialPath = Session.Settings.ReferenceMaterial;
 		if ( materialPath is null )
@@ -702,30 +697,10 @@ public class RectView : Widget
 		if ( asset is null )
 			return;
 
-		var data = RectAssetData.Find( asset );
-		if ( data is null || data.RectangleSets == null || data.RectangleSets.Count == 0 )
-			return;
-
-		var set = data.RectangleSets.FirstOrDefault();
-		if ( set is null || set.Rectangles == null )
-			return;
-
-		const float invScale = 1.0f / 32768.0f;
-
-		foreach ( var r in set.Rectangles )
-		{
-			if ( r == null || r.Min == null || r.Max == null || r.Min.Length < 2 || r.Max.Length < 2 )
-				continue;
-
-			var minUv = new Vector2( r.Min[0] * invScale, r.Min[1] * invScale );
-			var maxUv = new Vector2( r.Max[0] * invScale, r.Max[1] * invScale );
-
-			if ( maxUv.x <= minUv.x || maxUv.y <= minUv.y )
-				continue;
-
-			UvAssetRects.Add( new Rect( minUv, maxUv - minUv ) );
-		}
-
+		var data = RectAssetData.Find( asset, out HasLayout );
+		if ( data is null ) return;
+		foreach ( var r in data.Rectangles() )
+			UvAssetRects.Add( Rect.FromPoints( r.Lower, r.Upper ) );
 	}
 
 	private void UpdateScaledBackgroundImage()
@@ -861,34 +836,35 @@ public class RectView : Widget
 			return new Vector2( mappingWidth / spacing, mappingHeight / spacing );
 		}
 
-		var gridSize = Math.Max( 1, Session.Settings.GridSize );
-		return new Vector2( Math.Max( 1, (int)ImageSize.x / gridSize ), Math.Max( 1, (int)ImageSize.y / gridSize ) );
+		return Vector2.Max( Vector2.One, ImageSize / Session.Settings.GridSize );
 	}
 
-	public Document.Rectangle GetFirstRectangleUnderCursor()
-	{
-		return RectanglesUnderCursor?.FirstOrDefault();
-	}
+	public Document.Rectangle GetFirstRectangleUnderCursor() => HoveredRectangle;
 
-	void FindRectanglesUnderCursor( Vector2 mousePos )
+	void UpdateHover( Vector2 mousePos )
 	{
-		RectanglesUnderCursor = FindRectanglesContainingPoint( PixelToUV( mousePos ) );
+		if ( IsPanning || DragState != DragState.None ) return;
 
+		var uv = PixelToUV( mousePos );
+		Document.Rectangle closest = null;
+		var distance = float.MaxValue;
+		foreach ( var rect in Document.Rectangles )
+		{
+			if ( !rect.IsPointInRectangle( uv ) ) continue;
+			var d = rect.DistanceFromPointToCenter( uv );
+			if ( d >= distance ) continue;
+			closest = rect;
+			distance = d;
+		}
+
+		var corner = closest is null ? Vector2.Zero : GetHoveredCornerForRectangle( closest, uv );
+		if ( HoveredRectangle == closest && HoveredCorner == corner ) return;
+
+		HoveredRectangle = closest;
+		HoveredCorner = corner;
 		Update();
 	}
 
-	void FindHoveredCorner( Vector2 mousePos )
-	{
-		if ( IsPanning || DragState != DragState.None )
-			return;
-
-		HoveredCorner = 0;
-		var first = RectanglesUnderCursor.FirstOrDefault();
-		if ( first is not null )
-		{
-			HoveredCorner = GetHoveredCornerForRectangle( first, PixelToUV( mousePos ) );
-		}
-	}
 	void SetCursorFromState()
 	{
 		// Show crosshair cursor when picking edge
@@ -919,7 +895,7 @@ public class RectView : Widget
 		bool canResize = Document.SelectedRectangles.Count < 2 && HoveredCorner != 0;
 		var rectUnderCursor = GetFirstRectangleUnderCursor();
 
-		if ( canResize && Session.Settings.FastTextureSettings.ScaleMode != ScaleMode.WorldScale )
+		if ( canResize && !WorldScale )
 		{
 			if ( HoveredCorner.x != 0 && HoveredCorner.y != 0 )
 			{
@@ -955,45 +931,17 @@ public class RectView : Widget
 		}
 	}
 
-	public List<Document.Rectangle> FindRectanglesContainingPoint( Vector2 vPoint )
-	{
-		return Document.Rectangles
-			 .Where( rectangle => rectangle.IsPointInRectangle( vPoint ) )
-			 .Select( rectangle => new { Rectangle = rectangle, Distance = rectangle.DistanceFromPointToCenter( vPoint ) } )
-			 .OrderBy( item => item.Distance )
-			 .Select( item => item.Rectangle )
-			 .ToList();
-	}
-
 	public Vector2 GetHoveredCornerForRectangle( Document.Rectangle rectangle, Vector2 position )
 	{
-		var vec = Vector2.Zero;
-		var tolerance = 0.02f;
+		if ( WorldScale ) return Vector2.Zero;
 
-		if ( rectangle is Document.MeshRectangle && Session.Settings.FastTextureSettings.ScaleMode == ScaleMode.WorldScale )
-		{
-			return Vector2.Zero;
-		}
-
-		if ( MathF.Abs( position.x - rectangle.Min.x ) < tolerance )
-		{
-			vec += new Vector2( -1, 0 );
-		}
-		else if ( MathF.Abs( position.x - rectangle.Max.x ) < tolerance )
-		{
-			vec += new Vector2( 1, 0 );
-		}
-
-		if ( MathF.Abs( position.y - rectangle.Min.y ) < tolerance )
-		{
-			vec += new Vector2( 0, -1 );
-		}
-		else if ( MathF.Abs( position.y - rectangle.Max.y ) < tolerance )
-		{
-			vec += new Vector2( 0, 1 );
-		}
-
-		return vec;
+		// Keep a usable interior on thin strips, even when zoomed in.
+		var tolerance = Vector2.Min( (rectangle.Max - rectangle.Min) * 0.25f, ViewRect.Size * 6 / DrawRect.Size );
+		var fromMin = position - rectangle.Min;
+		var fromMax = rectangle.Max - position;
+		return new Vector2(
+			fromMin.x <= tolerance.x ? -1 : fromMax.x <= tolerance.x ? 1 : 0,
+			fromMin.y <= tolerance.y ? -1 : fromMax.y <= tolerance.y ? 1 : 0 );
 	}
 
 	private void DrawRectangleSet( IEnumerable<Document.Rectangle> rectangles )
@@ -1216,10 +1164,9 @@ public class RectView : Widget
 
 		if ( UvAssetRects.Count == 0 )
 		{
-			ResetUV();
+			if ( !HasLayout ) ResetUV();
 			return;
 		}
-
 
 		var index = GetAssetRectIndexAtUV( uv );
 		if ( index < 0 )
@@ -1358,10 +1305,12 @@ public class RectView : Widget
 
 	public void ResetView()
 	{
-		ZoomLevel = 1.0f;
-		PanOffset = Vector2.Zero;
-		UpdateViewRect();
-		Update();
+		DraggingRectangles.Clear();
+		BeforeDrag = null;
+		DragState = DragState.None;
+		HoveredRectangle = null;
+		NewRect = default;
+		FitView();
 	}
 
 	public void FitView()

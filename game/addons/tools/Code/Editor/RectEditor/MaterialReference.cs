@@ -5,6 +5,7 @@ public class MaterialReference : Widget
 	private readonly ComboBox ComboBox;
 	private readonly Label Label;
 	private readonly MaterialPicker MaterialPicker;
+	private readonly List<Asset> References = [];
 
 	public Action<Asset> OnReferenceChanged { get; set; }
 
@@ -25,51 +26,40 @@ public class MaterialReference : Widget
 		Label = Layout.Add( new Label.Small( "Referenced Materials:", this ) );
 		ComboBox = Layout.Add( new ComboBox( this ) );
 		MaterialPicker = Layout.Add( new MaterialPicker( this, OnPicked ), 1 );
-	}
-
-	public void Select( Asset materialAsset )
-	{
-		if ( materialAsset is null )
+		ComboBox.ItemChanged += () =>
 		{
-			MaterialPicker.Asset = null;
-			return;
-		}
-		MaterialPicker.Asset = materialAsset;
-		OnPicked();
+			var index = ComboBox.CurrentIndex;
+			if ( index >= 0 && index < References.Count )
+				MaterialPicker.Asset = References[index];
+		};
 	}
 
 	private void OnPicked()
 	{
+		ComboBox.CurrentIndex = References.IndexOf( MaterialPicker.Asset );
 		OnReferenceChanged?.Invoke( MaterialPicker.Asset );
-
-		if ( MaterialPicker.Asset is not null )
-		{
-			var index = ComboBox.FindIndex( MaterialPicker.Asset.Name );
-			ComboBox.CurrentIndex = index ?? -1;
-		}
 	}
 
-	public void SetReferences( IReadOnlyCollection<Asset> assets )
+	public void Select( Asset materialAsset )
 	{
+		// A new document still needs its reference set when the picker hasn't changed.
+		if ( MaterialPicker.Asset == materialAsset )
+			OnPicked();
+		else
+			MaterialPicker.Asset = materialAsset;
+	}
+
+	public void SetReferences( IReadOnlyCollection<Asset> assets, Asset selected = null )
+	{
+		// Adding the first item selects it before the list is complete.
+		References.Clear();
 		ComboBox.Clear();
-		ComboBox.Hidden = true;
-		Label.Hidden = true;
+		ComboBox.Hidden = Label.Hidden = assets is not { Count: > 0 };
+		foreach ( var asset in assets ?? [] )
+			ComboBox.AddItem( asset.Name );
 
-		if ( assets is null )
-		{
-			MaterialPicker.Asset = null;
-
-			return;
-		}
-
-		foreach ( var asset in assets )
-		{
-			ComboBox.AddItem( asset.Name, null, () => MaterialPicker.Asset = asset );
-			ComboBox.Hidden = false;
-			Label.Hidden = false;
-		}
-
-		MaterialPicker.Asset = assets.FirstOrDefault();
+		if ( assets is not null ) References.AddRange( assets );
+		Select( selected ?? References.FirstOrDefault() );
 	}
 }
 
@@ -113,6 +103,24 @@ public class MaterialPicker : Widget
 		}
 	}
 
+	static Asset DroppedMaterial( DragEvent e )
+	{
+		var asset = e.Data.Object as Asset ?? AssetSystem.FindByPath( e.Data.FileOrFolder );
+		return asset?.AssetType == AssetType.Material ? asset : null;
+	}
+
+	public override void OnDragHover( DragEvent e )
+	{
+		if ( DroppedMaterial( e ) is not null ) e.Action = DropAction.Link;
+	}
+
+	public override void OnDragDrop( DragEvent e )
+	{
+		if ( DroppedMaterial( e ) is not { } material ) return;
+		e.Action = DropAction.Link;
+		Asset = material;
+	}
+
 	protected override void OnContextMenu( ContextMenuEvent e )
 	{
 		var m = new ContextMenu( this );
@@ -139,7 +147,8 @@ public class MaterialPicker : Widget
 	private void Paste()
 	{
 		var path = EditorUtility.Clipboard.Paste();
-		Asset = AssetSystem.FindByPath( path );
+		if ( AssetSystem.FindByPath( path ) is { AssetType: var type } asset && type == AssetType.Material )
+			Asset = asset;
 	}
 
 	private void Clear()
@@ -153,8 +162,7 @@ public class MaterialPicker : Widget
 
 		var picker = AssetPicker.Create( this, AssetType.Material );
 		picker.Window.Title = $"Select {AssetType.Material.FriendlyName}";
-		picker.OnAssetHighlighted = x => Asset = x.First();
-		picker.OnAssetPicked = x => Asset = x.First();
+		picker.OnAssetPicked = x => Asset = x.FirstOrDefault();
 		picker.Show();
 
 		picker.SetSelection( Asset );

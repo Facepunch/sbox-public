@@ -374,6 +374,16 @@ public partial class ProjectPublisher
 			await Task.WhenAll( tasks.ToArray() );
 		}
 
+		// Slang materials name their hotspot layout in edit metadata. The layout ships
+		// with the compiled material even when source files are excluded.
+		static Asset HotspotLayout( Asset asset )
+		{
+			if ( asset.AssetType.FileExtension != "vmat" ) return null;
+
+			var path = asset.FindStringEditInfo( "SubrectDefinition" );
+			return AssetSystem.FindByPath( path ) is { AssetType.FileExtension: "rect" } layout ? layout : null;
+		}
+
 		async Task<bool> AddAsset( Asset asset, CancellationToken cancel = default )
 		{
 			if ( !CanCollectAsset( asset ) )
@@ -387,6 +397,9 @@ public partial class ProjectPublisher
 			}
 
 			await asset.CompileIfNeededAsync();
+
+			if ( HotspotLayout( asset ) is { } layout )
+				await AddFile( layout.AbsolutePath, layout.RelativePath );
 
 			if ( IncludeSourceFiles )
 			{

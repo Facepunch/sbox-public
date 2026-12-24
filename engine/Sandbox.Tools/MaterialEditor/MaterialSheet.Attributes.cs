@@ -7,6 +7,11 @@ namespace Editor;
 
 public sealed partial class MaterialSheet
 {
+	sealed class RectAssetPathAttribute : AssetPathAttribute
+	{
+		public override string AssetTypeExtension => "rect";
+	}
+
 	IEnumerable<string> AttributeNames() => VmatText.Parse( Session.Document.Text ).Material.Entries
 		.Where( x => string.Equals( x.Key, "Attributes", StringComparison.OrdinalIgnoreCase ) && x.Block is not null )
 		.SelectMany( x => x.Block.Entries ).Where( x => x.Block is null ).Select( x => x.Key );
@@ -45,7 +50,7 @@ public sealed partial class MaterialSheet
 
 		Row( group, "SubrectDefinition", () => Property<string>( "SubrectDefinition", "Rectangle Definition", "Subrectangle definition file used by mapping tools.",
 			() => Session.Document.Get( "SubrectDefinition", "ToolAttributes" ) ?? "",
-			value => SetAttribute( "SubrectDefinition", string.IsNullOrWhiteSpace( value ) ? null : value, "ToolAttributes" ) ) );
+			value => SetAttribute( "SubrectDefinition", string.IsNullOrWhiteSpace( value ) ? null : value, "ToolAttributes" ), new RectAssetPathAttribute() ) );
 
 		foreach ( var attribute in Session.Schema?.Attributes ?? [] )
 		{

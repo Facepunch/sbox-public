@@ -4,7 +4,7 @@ namespace Editor.RectEditor;
 
 [EditorForAssetType( "rect" )]
 [EditorApp( "Hotspot Editor", "dashboard", "For defining hotspot materials" )]
-public class HotspotEditorWindow : Window
+public class HotspotEditorWindow : Window, AssetSystem.IEventListener
 {
 	// This is separate so that classes that derive from Window don't show up in Editor Apps
 	public HotspotEditorWindow() : base()
@@ -16,6 +16,20 @@ public class HotspotEditorWindow : Window
 	{
 		base.Show();
 		StateCookie = Name;
+	}
+
+	// A closed material can finish compiling after the layout was opened.
+	void AssetSystem.IEventListener.OnAssetChanged( Asset material )
+	{
+		if ( Asset is null || material.AssetType != AssetType.Material ) return;
+
+		var references = !material.IsDeleted && ReferencesLayout( material );
+		if ( references == MaterialReferences.Contains( material ) ) return;
+
+		MaterialReferences = references ? [.. MaterialReferences, material] : [.. MaterialReferences.Where( x => x != material )];
+
+		var selected = AssetSystem.FindByPath( Settings.ReferenceMaterial );
+		MaterialReference.SetReferences( MaterialReferences, !references && selected == material ? null : selected );
 	}
 
 	protected override void BuildDefaultLayout()
@@ -37,7 +51,7 @@ public partial class Window : DockWindow, IAssetEditor
 	public Settings Settings { get; private set; } = new();
 
 	protected Asset Asset;
-	protected Asset[] MaterialReferences;
+	protected Asset[] MaterialReferences = [];
 
 	protected ToolBar ToolBar;
 	protected RectView RectView;
@@ -45,8 +59,8 @@ public partial class Window : DockWindow, IAssetEditor
 	protected MaterialReference MaterialReference;
 
 	private UndoSystem UndoSystem;
+	private Option GridOption, NormalizedOption;
 
-	public int GridPower { get; set; } = 4;
 	public bool GridEnabled { get; set; } = true;
 
 	public Window() : this( false )
@@ -110,25 +124,14 @@ public partial class Window : DockWindow, IAssetEditor
 
 	public void ExecuteUndoableAction( string title, Action action )
 	{
-		var preState = Json.Serialize( Document );
+		var before = Document.Capture( Settings );
+		action();
+		RecordEdit( title, before );
+	}
 
-		action.Invoke();
-
-		var postState = Json.Serialize( Document );
-
-		UndoSystem.Insert( title,
-			() =>
-			{
-				Document = Json.Deserialize<Document>( preState );
-				Document.OnModified = OnDocumentModified;
-				OnDocumentModified();
-			},
-			() =>
-			{
-				Document = Json.Deserialize<Document>( postState );
-				Document.OnModified = OnDocumentModified;
-				OnDocumentModified();
-			} );
+	internal void RecordEdit( string title, Action before )
+	{
+		UndoSystem.Insert( title, before, Document.Capture( Settings ) );
 	}
 
 	[Shortcut( "editor.delete", "DEL" )]
@@ -181,7 +184,7 @@ public partial class Window : DockWindow, IAssetEditor
 
 		ToolBar.AddSeparator();
 
-		ToolBar.AddOption( new Option( "Grid Enabled", "grid_4x4" )
+		ToolBar.AddOption( GridOption = new Option( "Grid Enabled", "grid_4x4" )
 		{
 			ShortcutName = "grid.toggle-grid",
 			Checkable = true,
@@ -194,7 +197,7 @@ public partial class Window : DockWindow, IAssetEditor
 
 		ToolBar.AddSeparator();
 
-		ToolBar.AddOption( new Option( "Normalized Values", "photo_size_select_small" )
+		ToolBar.AddOption( NormalizedOption = new Option( "Normalized Values", "photo_size_select_small" )
 		{
 			Checkable = true,
 			Checked = Settings.ShowNormalizedValues,
@@ -214,7 +217,7 @@ public partial class Window : DockWindow, IAssetEditor
 		var properties = DockManager.AddDock( "Properties", "edit", Properties, DockArea.Left );
 
 		MaterialReference = new MaterialReference( this, OnReferenceChanged );
-		MaterialReference.SetReferences( MaterialReferences );
+		MaterialReference.SetReferences( MaterialReferences, AssetSystem.FindByPath( Settings.ReferenceMaterial ) );
 		DockManager.AddDock( "Material Reference", "texture", MaterialReference, DockArea.Bottom, relativeTo: properties );
 	}
 
@@ -230,11 +233,13 @@ public partial class Window : DockWindow, IAssetEditor
 	}
 
 	[Shortcut( "grid.toggle-grid", "CTRL+ALT+G" )]
+	private void ToggleGrid() => SetGridEnabled( !GridEnabled );
+
 	internal void SetGridEnabled( bool enabled )
 	{
 		GridEnabled = enabled;
-
-		Update();
+		GridOption.Checked = enabled;
+		RectView.Update();
 	}
 
 	[Shortcut( "grid.increase-grid-size", "]" )]
@@ -246,34 +251,36 @@ public partial class Window : DockWindow, IAssetEditor
 		}
 		else
 		{
-			GridPower = Math.Max( GridPower - 1, 1 );
-			UpdateGridSize();
+			var size = GetImageSize();
+			var limit = Math.Min( RectAssetData.Resolution, (int)MathF.Max( size.x, size.y ) );
+			if ( Settings.GridSize >= limit ) return;
+
+			SetGridSize( Math.Min( Settings.GridSize * 2, limit ) );
 		}
 
-		Update();
+		RectView.Update();
 	}
 
 	[Shortcut( "grid.decrease-grid-size", "[" )]
 	internal void SmallerGrid()
 	{
 		if ( Settings.IsFastTextureTool )
-		{
 			EditorScene.GizmoSettings.GridSpacing = Math.Max( EditorScene.GizmoSettings.GridSpacing / 2, 0.125f );
-		}
 		else
-		{
-			GridPower = Math.Min( GridPower + 1, 8 );
-			UpdateGridSize();
-		}
+			SetGridSize( Math.Max( Settings.GridSize / 2, 1 ) );
 
-		Update();
+		RectView.Update();
 	}
 
-	private void UpdateGridSize()
+	private void SetGridSize( int size )
 	{
-		var size = GetImageSize();
-		var imageSize = MathF.Max( size.x, size.y );
-		Settings.GridSize = (int)MathF.Round( imageSize / (1 << GridPower) );
+		if ( size == Settings.GridSize ) return;
+		ExecuteUndoableAction( "Change Grid Size", () =>
+		{
+			Settings.GridSize = size;
+			Document.Modified = true;
+			OnDocumentModified();
+		} );
 	}
 
 	internal Vector2 GetImageSize() => RectView?.ImageSize ?? new Vector2( 512 );
@@ -284,11 +291,6 @@ public partial class Window : DockWindow, IAssetEditor
 		CreateMenu();
 		UpdateTitle();
 		BuildDock();
-
-		if ( MaterialReference.IsValid() && AssetSystem.FindByPath( Settings.ReferenceMaterial ) is { } previousMat )
-		{
-			MaterialReference.Select( previousMat );
-		}
 
 		if ( Visible )
 			RestoreLayout();
@@ -329,16 +331,34 @@ public partial class Window : DockWindow, IAssetEditor
 
 			me.Rebuild();
 
-			Properties.SerializedObject = me;
+			Inspect( me );
 		}
 		else if ( Document.SelectedRectangles.Count > 0 )
 		{
-			Properties.SerializedObject = Document.SelectedRectangles.FirstOrDefault()?.GetSerialized();
+			Inspect( Document.SelectedRectangles[0].GetSerialized() );
 		}
 		else
 		{
-			Properties.SerializedObject = Settings.GetSerialized();
+			Inspect( Settings.GetSerialized() );
 		}
+	}
+
+	void Inspect( SerializedObject target )
+	{
+		Action before = null;
+		target.OnPropertyStartEdit += _ => before = Document.Capture( Settings );
+		target.OnPropertyChanged += _ =>
+		{
+			Document.Modified = true;
+			UpdateTitle();
+			RectView.Update();
+		};
+		target.OnPropertyFinishEdit += p =>
+		{
+			if ( before is not null ) RecordEdit( $"Edit {p.DisplayName}", before );
+			before = null;
+		};
+		Properties.SerializedObject = target;
 	}
 
 	protected virtual void UpdateTitle()
@@ -380,42 +400,47 @@ public partial class Window : DockWindow, IAssetEditor
 		}
 	}
 
+	// Prefer open documents without reading every .vmat on disk.
+	protected bool ReferencesLayout( Asset material ) => AssetSystem.FindByPath( RectAssetData.Definition( material, readSource: false ) ) == Asset;
+
 	public void AssetOpen( Asset asset )
 	{
 		Show();
 
 		var assetData = RectAssetData.Find( asset );
 		if ( assetData is null )
+		{
+			StatusBar.ShowMessage( $"Could not open hotspot layout {asset?.Path}." );
 			return;
+		}
 
 		Asset = asset;
 		Document = new Document( this, assetData, OnDocumentModified );
 		Settings = assetData.Settings ?? new Settings();
+		NormalizedOption.Checked = Settings.ShowNormalizedValues;
 		SetupSettingsCallbacks();
 
-		MaterialReferences = AssetSystem.All.Where( x => x.AssetType == AssetType.Material && x.GetAdditionalContentFiles()
-			.Any( x => x.Contains( asset.Name ) ) )
-			.ToArray();
-		MaterialReference.SetReferences( MaterialReferences );
-
 		var previousMat = AssetSystem.FindByPath( Settings.ReferenceMaterial );
-		if ( previousMat is not null )
-		{
-			MaterialReference.Select( previousMat );
-		}
+		MaterialReferences = AssetSystem.All.Where( x => x.AssetType == AssetType.Material && ReferencesLayout( x ) ).ToArray();
+		MaterialReference.SetReferences( MaterialReferences, previousMat );
+		RectView.ResetView();
 
 		UndoSystem.Initialize();
 		OnDocumentModified();
-	}
 
-	protected override void OnClosed()
-	{
-		base.OnClosed();
+		var skipped = Document.SkippedRectangles;
+		StatusBar.ShowMessage( skipped == 0 ? "" : $"Saving this layout will remove {skipped} invalid {(skipped == 1 ? "rectangle" : "rectangles")}.", 0 );
 	}
 
 	[Shortcut( "editor.new", "CTRL+N" )]
 	private void New()
 	{
+		if ( Settings.IsFastTextureTool ) return;
+
+		Settings = new Settings();
+		SetupSettingsCallbacks();
+		NormalizedOption.Checked = false;
+		StatusBar.ShowMessage( "" );
 		NewDocument();
 	}
 
@@ -424,8 +449,9 @@ public partial class Window : DockWindow, IAssetEditor
 		Document = new Document();
 		Document.OnModified = OnDocumentModified;
 		Asset = null;
-		MaterialReferences = null;
+		MaterialReferences = [];
 		MaterialReference?.SetReferences( null );
+		RectView?.ResetView();
 
 		UndoSystem.Initialize();
 
@@ -491,42 +517,51 @@ public partial class Window : DockWindow, IAssetEditor
 		}
 		else if ( AssetSystem.IsCloudInstalled( Asset.Package ) )
 		{
+			StatusBar.ShowMessage( "Installed cloud layouts are read-only." );
 			return;
 		}
 
 		var assetData = new RectAssetData
 		{
-			RectangleSets = new List<RectAssetData.SubrectSet>(),
+			RectangleSets = Document.SetNames.Select( name => new RectAssetData.SubrectSet { Name = name, Rectangles = [] } ).ToList(),
 			Settings = Settings
 		};
 
-		var subrectSet = new RectAssetData.SubrectSet
-		{
-			Rectangles = new List<RectAssetData.Subrect>()
-		};
-
+		static int Encode( float value ) => (int)MathF.Round( value * RectAssetData.Resolution );
 		foreach ( var rectangle in Document.Rectangles )
 		{
-			subrectSet.Rectangles.Add( new RectAssetData.Subrect
+			var rect = new RectAssetData.Subrect
 			{
-				Min = new int[] { (int)(rectangle.Min.x.Clamp( 0, 1 ) * 32768), (int)(rectangle.Min.y.Clamp( 0, 1 ) * 32768) },
-				Max = new int[] { (int)(rectangle.Max.x.Clamp( 0, 1 ) * 32768), (int)(rectangle.Max.y.Clamp( 0, 1 ) * 32768) },
-				Properties = new RectAssetData.Properties
-				{
-					AllowRotation = rectangle.AllowRotation,
-					AllowTiling = rectangle.AllowTiling,
-				}
-			} );
+				Min = [Encode( rectangle.Min.x ), Encode( rectangle.Min.y )],
+				Max = [Encode( rectangle.Max.x ), Encode( rectangle.Max.y )],
+				Properties = new() { AllowRotation = rectangle.AllowRotation, AllowTiling = rectangle.AllowTiling }
+			};
+			if ( !rect.IsValid )
+			{
+				Document.SelectRectangle( rectangle, SelectionOperation.Set );
+				StatusBar.ShowMessage( "Cannot save. The selected rectangle must have a positive size and fit inside the texture." );
+				return;
+			}
+
+			assetData.RectangleSets[rectangle.SetIndex].Rectangles.Add( rect );
 		}
 
-		assetData.RectangleSets.Add( subrectSet );
-
 		var path = Asset is null ? savePath : Asset.GetSourceFile( true );
-		System.IO.File.WriteAllText( path, Json.Serialize( assetData ) );
+		try
+		{
+			System.IO.File.WriteAllText( path, Json.Serialize( assetData ) );
+		}
+		catch ( Exception e ) when ( e is System.IO.IOException or UnauthorizedAccessException )
+		{
+			StatusBar.ShowMessage( $"Could not save hotspot layout. {e.Message}" );
+			return;
+		}
+
 		Asset ??= AssetSystem.RegisterFile( savePath );
 
 		MainAssetBrowser.Instance?.Local.UpdateAssetList();
 
+		StatusBar.ShowMessage( "" );
 		Document.Modified = false;
 
 		OnDocumentModified();

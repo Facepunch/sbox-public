@@ -15,14 +15,14 @@ public partial class Document
 {
 	public class Rectangle
 	{
-		[ShowIf( nameof( UseNormalizedValues ), true )]
+		[WideMode, ShowIf( nameof( UseNormalizedValues ), true )]
 		public Vector2 Min { get; set; }
 
-		[ShowIf( nameof( UseNormalizedValues ), true )]
+		[WideMode, ShowIf( nameof( UseNormalizedValues ), true )]
 		public Vector2 Max { get; set; }
 
 		[JsonIgnore, Step( 1 )]
-		[ShowIf( nameof( UseNormalizedValues ), false )]
+		[WideMode, ShowIf( nameof( UseNormalizedValues ), false )]
 		public Vector2 Position
 		{
 			get => Min * Session.GetImageSize();
@@ -35,7 +35,7 @@ public partial class Document
 		}
 
 		[JsonIgnore, Step( 1 )]
-		[ShowIf( nameof( UseNormalizedValues ), false )]
+		[WideMode, ShowIf( nameof( UseNormalizedValues ), false )]
 		public Vector2 Size
 		{
 			get => (Max - Min) * Session.GetImageSize();
@@ -51,6 +51,8 @@ public partial class Document
 
 		[Hide, JsonIgnore]
 		public virtual bool CanDelete => true;
+
+		[Hide] internal int SetIndex { get; init; }
 
 		[Hide, JsonIgnore] protected Window Session;
 		[Hide, JsonIgnore] protected bool UseNormalizedValues => Session?.Settings?.ShowNormalizedValues ?? false;
@@ -80,37 +82,80 @@ public partial class Document
 	public List<Rectangle> Rectangles { get; set; } = new();
 	public List<Rectangle> SelectedRectangles { get; set; } = new();
 
-	public bool Modified { get; set; }
+	int revision, savedRevision, nextRevision;
+	public bool Modified
+	{
+		get => revision != savedRevision;
+		set
+		{
+			if ( value ) revision = ++nextRevision;
+			else savedRevision = revision;
+		}
+	}
 
 	[JsonIgnore]
 	public Action OnModified { get; set; }
 
-	Window Session;
+	// Keep the live rectangles (and their window and mesh references) across undo.
+	internal Action Capture( Settings settings )
+	{
+		var values = Rectangles.Select( r => (r, r.Min, r.Max, r.AllowRotation, r.AllowTiling, r.Color) ).ToArray();
+		var selection = SelectedRectangles.ToArray();
+		var capturedRevision = revision;
+		var gridSize = settings.GridSize;
+		return () =>
+		{
+			Rectangles.Clear();
+			foreach ( var (rect, min, max, rotate, tile, color) in values )
+			{
+				rect.Min = min;
+				rect.Max = max;
+				rect.AllowRotation = rotate;
+				rect.AllowTiling = tile;
+				rect.Color = color;
+				Rectangles.Add( rect );
+			}
+
+			SelectedRectangles = [.. selection];
+			revision = capturedRevision;
+			settings.GridSize = gridSize;
+			OnModified?.Invoke();
+		};
+	}
 
 	public Document()
 	{
 	}
 
+	internal string[] SetNames { get; } = [""];
+	internal int SkippedRectangles { get; }
+
 	public Document( Window session, RectAssetData data, Action onModified )
 	{
 		OnModified = onModified;
-		Rectangles = new List<Rectangle>();
-		Session = session;
+		if ( data.RectangleSets is not { Count: > 0 } sets ) return;
 
-		var rectangles = data.RectangleSets?.FirstOrDefault()?.Rectangles;
-		if ( rectangles is null )
-			return;
-
-		foreach ( var rectangle in rectangles )
+		SetNames = sets.Select( set => set?.Name ).ToArray();
+		for ( int i = 0; i < sets.Count; i++ )
 		{
-			Rectangles.Add( new Rectangle( Session )
+			foreach ( var rectangle in sets[i]?.Rectangles ?? [] )
 			{
-				Min = new Vector2( (float)rectangle.Min[0] / 32768, (float)rectangle.Min[1] / 32768 ),
-				Max = new Vector2( (float)rectangle.Max[0] / 32768, (float)rectangle.Max[1] / 32768 ),
-				AllowRotation = rectangle.Properties is not null && rectangle.Properties.AllowRotation,
-				AllowTiling = rectangle.Properties is not null && rectangle.Properties.AllowTiling,
-				Color = RandomColor()
-			} );
+				if ( rectangle?.IsValid != true )
+				{
+					SkippedRectangles++;
+					continue;
+				}
+
+				Rectangles.Add( new Rectangle( session )
+				{
+					SetIndex = i,
+					Min = rectangle.Lower,
+					Max = rectangle.Upper,
+					AllowRotation = rectangle.Properties?.AllowRotation ?? false,
+					AllowTiling = rectangle.Properties?.AllowTiling ?? false,
+					Color = RandomColor()
+				} );
+			}
 		}
 	}
 
@@ -199,7 +244,7 @@ public partial class Document
 			}
 		}
 
-		if ( op == SelectionOperation.Add )
+		if ( op == SelectionOperation.Add && rectangle is not null && !SelectedRectangles.Contains( rectangle ) )
 		{
 			SelectedRectangles.Add( rectangle );
 		}

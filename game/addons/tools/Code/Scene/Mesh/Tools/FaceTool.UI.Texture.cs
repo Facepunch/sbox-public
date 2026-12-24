@@ -219,29 +219,11 @@ partial class FaceTool
 
 		static Vector2 CalculateTextureSize( Material material )
 		{
-			Vector2 textureSize = 512;
-			if ( material is null )
-				return textureSize;
-
 			var width = material.Attributes.GetInt( "WorldMappingWidth" );
 			var height = material.Attributes.GetInt( "WorldMappingHeight" );
-			var texture = material.FirstTexture;
-
-			if ( texture != null )
-			{
-				textureSize.x = width > 0 ? width : (texture.Size.x * 0.25f);
-				textureSize.y = height > 0 ? height : (texture.Size.y * 0.25f);
-			}
-			else
-			{
-				if ( width > 0 ) textureSize.x = width;
-				if ( height > 0 ) textureSize.y = height;
-			}
-
-			return textureSize;
+			var size = material.FirstTexture?.Size * 0.25f ?? new Vector2( 512 );
+			return new Vector2( width > 0 ? width : size.x, height > 0 ? height : size.y );
 		}
-
-		static readonly RectEditor.RectAssetData EmptyRectData = new();
 
 		[Shortcut( "mesh.apply-hotspot", "Alt+H", typeof( SceneViewWidget ) )]
 		void ApplyMaterialByHotspot() => ApplyMaterialByHotspot( _meshTool.ActiveMaterial, false );
@@ -252,46 +234,42 @@ partial class FaceTool
 		void ApplyMaterialByHotspot( Material material, bool perFace )
 		{
 			using var scope = SceneEditorSession.Scope();
-			if ( HotspotUseActiveMaterial && (material is null || !material.IsValid()) ) return;
+			var layouts = new Dictionary<Material, RectEditor.RectAssetData>();
+			var mapped = 0;
 
-			using ( SceneEditorSession.Active.UndoScope( "Apply Material By Hotspot" )
+			using var undo = SceneEditorSession.Active.UndoScope( "Apply Material By Hotspot" )
 				.WithComponentChanges( _components )
-				.Push() )
-			{
-				foreach ( var group in _faceGroups )
-				{
-					var mesh = group.Key.Mesh;
-					if ( HotspotUseActiveMaterial )
-					{
-						var faces = group.Select( x => x.Handle ).ToArray();
-						mesh.AssignMaterialToFaces( faces, material );
+				.Push();
 
-						ApplyHotspotForFaces( mesh, group.Key.WorldTransform, faces, material, perFace );
-					}
-					else
+			foreach ( var group in _faceGroups )
+			{
+				var mesh = group.Key.Mesh;
+				foreach ( var selection in group.GroupBy( face => HotspotUseActiveMaterial ? material : mesh.GetFaceMaterial( face.Handle ) ) )
+				{
+					var target = selection.Key;
+					if ( !target.IsValid() ) continue;
+
+					if ( !layouts.TryGetValue( target, out var layout ) )
 					{
-						foreach ( var materialGroup in group.GroupBy( face => mesh.GetFaceMaterial( face.Handle ) ) )
-						{
-							var faces = materialGroup.Select( x => x.Handle ).ToArray();
-							ApplyHotspotForFaces( mesh, group.Key.WorldTransform, faces, materialGroup.Key, perFace );
-						}
+						layout = RectEditor.RectAssetData.Find( AssetSystem.FindByPath( target.ResourcePath ) );
+						layouts[target] = layout;
 					}
+					if ( layout is null ) continue;
+
+					var faces = selection.Select( x => x.Handle ).ToArray();
+					mapped += ComputeHotspotUVsForFaces( mesh, group.Key.WorldTransform, faces, target, layout,
+						CalculateTextureSize( target ), perFace, HotspotTiling, HotspotConforming, HotspotAllowMirrorHorizontal, HotspotAllowMirrorVertical );
 				}
 			}
+
+			if ( mapped < _faces.Length )
+			{
+				var message = HotspotUseActiveMaterial && mapped == 0
+					? $"Cannot apply hotspot. Check the Rectangle Definition on the active material ({material?.ResourcePath})."
+					: $"Skipped {_faces.Length - mapped} faces without a matching hotspot. Check their material and rectangle definition.";
+				EditorWindow.StatusBar.ShowMessage( message );
+			}
 		}
-
-		private void ApplyHotspotForFaces( PolygonMesh mesh, Transform transform, FaceHandle[] faces, Material material, bool perFace )
-		{
-			if ( faces.Length == 0 ) return;
-
-			var resourcePath = material is not null && material.IsValid() ? material.ResourcePath : null;
-			var data = !string.IsNullOrEmpty( resourcePath )
-				? RectEditor.RectAssetData.Find( AssetSystem.FindByPath( resourcePath ) ) ?? EmptyRectData
-				: EmptyRectData;
-			var size = CalculateTextureSize( material );
-			ComputeHotspotUVsForFaces( mesh, transform, faces, data, (int)size.x, (int)size.y, perFace, HotspotTiling, HotspotConforming, HotspotAllowMirrorHorizontal, HotspotAllowMirrorVertical );
-		}
-
 
 		[Shortcut( "mesh.find-replace-material-tool", "SHIFT+R", typeof( SceneViewWidget ) )]
 		void OpenFindReplaceMaterialTool()

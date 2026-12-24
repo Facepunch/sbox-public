@@ -53,6 +53,7 @@ public partial class ProjectPublisher
 					&& !IsProvidedByBaseContent( asset.GetSourceFile( true ) ) )
 					rootFiles[ReviewPath( source )] = ReadReviewFileSize( asset.GetSourceFile( true ) );
 
+				if ( HotspotLayout( asset ) is { } layout ) AddFileSize( layout.RelativePath, layout.AbsolutePath );
 				foreach ( var file in asset.GetAdditionalGameFiles() ) AddFileSize( file, FileSystem.Mounted.GetFullPath( file ) );
 				foreach ( var file in asset.GetAdditionalContentFiles() )
 					if ( (IncludeSourceFiles || file.EndsWith( ".rect", StringComparison.OrdinalIgnoreCase )) && AssetSystem.FindByPath( file ) is { } extra )

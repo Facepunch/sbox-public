@@ -12,21 +12,13 @@ partial class FaceTool
 		V
 	}
 
-	enum TileUV
+	static int ComputeHotspotUVsForFaces( PolygonMesh mesh, Transform transform, FaceHandle[] faces, Material material, RectEditor.RectAssetData layout, Vector2 mappingSize, bool perFace, bool useTiling, bool conforming, bool allowMirrorHorizontal, bool allowMirrorVertical )
 	{
-		None,
-		RepeatU,
-		RepeatV,
-		MaintainRatioU,
-		MaintainRatioV,
-	}
-
-	static void ComputeHotspotUVsForFaces( PolygonMesh mesh, Transform transform, IReadOnlyList<FaceHandle> faces, RectEditor.RectAssetData subrectInfo, int mappingWidth, int mappingHeight, bool perFace, bool useTiling, bool conforming, bool allowMirrorHorizontal, bool allowMirrorVertical )
-	{
+		var mapped = new List<FaceHandle>( faces.Length );
 		List<List<FaceHandle>> faceIslands = [];
 		if ( perFace )
 		{
-			for ( int iFace = 0; iFace < faces.Count; ++iFace )
+			for ( int iFace = 0; iFace < faces.Length; ++iFace )
 			{
 				faceIslands.Add( [faces[iFace]] );
 			}
@@ -40,68 +32,51 @@ partial class FaceTool
 		{
 			var align = FindBestAlignmentEdge( mesh, transform, island, out var edgeA, out var edgeB );
 
+			if ( align == AlignEdgeUV.None ) continue;
+
 			mesh.GenerateUVsForFaces( CollectionsMarshal.AsSpan( island ), conforming ? 2 : 0, (int)align, edgeA, edgeB, out var faceVertices, out var uvs );
+			if ( uvs is not { Count: > 0 } || uvs.Any( uv => !uv.IsFinite ) ) continue;
 
 			ScaleUVsToWorldSpace( mesh, transform, island, align, edgeA, edgeB, faceVertices, uvs );
-			ScaleUVs( uvs, new Vector2( 1f / mappingWidth, 1f / mappingHeight ) );
-
+			ComputeUVBounds( uvs, out var min, out var max );
 			ComputeCurrentSubrectForVertices( mesh, faceVertices, out var subMin, out var subMax );
+			if ( !layout.TryFindSubrect( max - min, mappingSize, subMin, subMax, useTiling, out var rect ) ) continue;
 
-			var currentSubrect = new RectEditor.RectAssetData.Subrect
+			if ( rect.Rotated )
 			{
-				Min = [(int)(subMin.x.Clamp( 0, 1 ) * 32768), (int)(subMin.y.Clamp( 0, 1 ) * 32768)],
-				Max = [(int)(subMax.x.Clamp( 0, 1 ) * 32768), (int)(subMax.y.Clamp( 0, 1 ) * 32768)],
-			};
+				for ( int i = 0; i < uvs.Count; i++ )
+					uvs[i] = uvs[i].Perpendicular;
 
-			subrectInfo.FindBestSubrectForUVIsland( uvs, currentSubrect, false, RectEditor.RectAssetData.FindSubrectMode.Next, mappingWidth, mappingHeight, out var rectMin, out var rectMax, out var rotated, out var tiling );
-
-			if ( rotated )
-			{
-				var iA = faceVertices.IndexOf( edgeA );
-				var iB = faceVertices.IndexOf( edgeB );
-				AlignUVsToEdge( uvs, iA, iB, align == AlignEdgeUV.U ? AlignEdgeUV.V : AlignEdgeUV.U );
+				ComputeUVBounds( uvs, out min, out max );
 			}
 
-			var tileUV = TileUV.None;
-
-			if ( tiling && useTiling )
+			var scale = (rect.Max - rect.Min) / (max - min);
+			var offset = rect.Min;
+			if ( rect.TileU )
 			{
-				tileUV = TileUV.MaintainRatioU;
+				scale.x = scale.y * mappingSize.y / mappingSize.x;
+				offset.x = Random.Shared.NextSingle();
+			}
+			else if ( rect.TileV )
+			{
+				scale.y = scale.x * mappingSize.x / mappingSize.y;
+				offset.y = Random.Shared.NextSingle();
 			}
 
-			RescaleUVsToRectangle( uvs, rectMin, rectMax, tileUV );
+			for ( int i = 0; i < uvs.Count; i++ )
+				uvs[i] = offset + (uvs[i] - min) * scale;
 
 			if ( allowMirrorHorizontal || allowMirrorVertical )
-			{
 				RandomlyMirrorUVs( uvs, allowMirrorHorizontal, allowMirrorVertical );
-			}
 
-			if ( tiling && useTiling )
-			{
-				var uOffset = Random.Shared.Float( -128.0f, 128.0f );
-
-				for ( int i = 0; i < uvs.Count; ++i )
-				{
-					var uv = uvs[i];
-					uv.x += uOffset;
-
-					if ( uv.x > 1.0f )
-					{
-						uv.x -= 1.0f;
-					}
-					else if ( uv.x < 0.0f )
-					{
-						uv.x += 1.0f;
-					}
-
-					uvs[i] = uv;
-				}
-			}
-
+			foreach ( var face in island )
+				mesh.SetFaceMaterial( face, material );
 			ApplyUVsToFaceVertices( mesh, faceVertices, uvs );
+			mapped.AddRange( island );
 		}
 
-		mesh.ComputeFaceTextureParametersFromCoordinates( faces );
+		if ( mapped.Count > 0 ) mesh.ComputeFaceTextureParametersFromCoordinates( mapped );
+		return mapped.Count;
 	}
 
 	static void RandomlyMirrorUVs( List<Vector2> uvs, bool allowMirrorHorizontal, bool allowMirrorVertical )
@@ -142,30 +117,15 @@ partial class FaceTool
 			uvs[i] *= scale;
 	}
 
-	static void AlignUVsToEdge( List<Vector2> uvs, int a, int b, AlignEdgeUV align )
-	{
-		if ( align == AlignEdgeUV.None || a < 0 || b < 0 ) return;
-
-		var uvA = uvs[a];
-		var dir = (uvs[b] - uvA).Normal;
-
-		var axisU = align == AlignEdgeUV.U ? dir : -dir.Perpendicular;
-		var axisV = align == AlignEdgeUV.U ? dir.Perpendicular : dir;
-
-		for ( var i = 0; i < uvs.Count; ++i )
-		{
-			var d = uvs[i] - uvA;
-			uvs[i] = new Vector2( axisU.Dot( d ), axisV.Dot( d ) );
-		}
-	}
-
 	static void ComputeCurrentSubrectForVertices( PolygonMesh mesh, List<HalfEdgeHandle> faceVertices, out Vector2 min, out Vector2 max )
 	{
-		var uvs = new List<Vector2>( faceVertices.Count );
-		for ( var i = 0; i < faceVertices.Count; ++i )
-			uvs.Add( mesh.GetTextureCoord( faceVertices[i] ) );
-
-		ComputeUVBounds( uvs, out min, out max );
+		min = max = mesh.GetTextureCoord( faceVertices[0] );
+		foreach ( var vertex in faceVertices )
+		{
+			var uv = mesh.GetTextureCoord( vertex );
+			min = Vector2.Min( min, uv );
+			max = Vector2.Max( max, uv );
+		}
 
 		var offset = new Vector2( MathF.Floor( min.x ), MathF.Floor( min.y ) );
 		min -= offset;
@@ -183,26 +143,6 @@ partial class FaceTool
 			min = new( uv.x < min.x ? uv.x : min.x, uv.y < min.y ? uv.y : min.y );
 			max = new( uv.x > max.x ? uv.x : max.x, uv.y > max.y ? uv.y : max.y );
 		}
-	}
-
-	static void RescaleUVsToRectangle( List<Vector2> uvs, Vector2 requestedMin, Vector2 requestedMax, TileUV tileMode, float scale = 1.0f )
-	{
-		ComputeUVBounds( uvs, out var currentMin, out var currentMax );
-
-		var uvScale = (requestedMax - requestedMin) / (currentMax - currentMin);
-
-		switch ( tileMode )
-		{
-			case TileUV.RepeatU: uvScale.x = scale / (currentMax.x - currentMin.x); break;
-			case TileUV.RepeatV: uvScale.y = scale / (currentMax.y - currentMin.y); break;
-			case TileUV.MaintainRatioU: uvScale.x = uvScale.y * scale; break;
-			case TileUV.MaintainRatioV: uvScale.y = uvScale.x * scale; break;
-		}
-
-		var uvOffset = requestedMin - currentMin * uvScale;
-
-		for ( var i = 0; i < uvs.Count; ++i )
-			uvs[i] = uvs[i] * uvScale + uvOffset;
 	}
 
 	static bool ScaleUVsOnAxisToMatchWorldSpace( AlignEdgeUV axis, int a, int b, List<Vector3> positions, List<Vector2> uvs )
@@ -319,6 +259,9 @@ partial class FaceTool
 			bestEdge = edge;
 			bestAxis = axis;
 		}
+
+		faceVertexA = faceVertexB = HalfEdgeHandle.Invalid;
+		if ( bestEdge == HalfEdgeHandle.Invalid ) return AlignEdgeUV.None;
 
 		mesh.GetFacesConnectedToEdge( bestEdge, out var faceA, out var faceB );
 		var face = faces.Contains( faceA ) ? faceA : faceB;

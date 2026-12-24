@@ -40,6 +40,7 @@ public class AssetPathControl : BaseControl
 		AssetPathControl.missing > .icon { color: #ff7b7b; }
 		""";
 
+	readonly AssetPickerEdit _pickerEdit = new();
 	AssetType _assetType;
 	string _shown;
 	Sandbox.UI.Menu _menu;
@@ -129,10 +130,28 @@ public class AssetPathControl : BaseControl
 		var picker = AssetPicker.Create( null, _assetType );
 		picker.Title = $"Select {Property.DisplayName}";
 		picker.SetSelection( Resource );
-		picker.OnAssetHighlighted = assets => SetAsset( assets.FirstOrDefault() );
-		picker.OnAssetPicked = assets => SetAsset( assets.FirstOrDefault() );
+		BindPicker( picker );
 		picker.Show();
 		picker.SetSelection( CurrentAsset );
+	}
+
+	void BindPicker( AssetPicker picker )
+	{
+		// Standalone properties record every write as an edit, including cancelled previews.
+		if ( Property.Parent is null )
+		{
+			picker.OnAssetPicked = assets => SetAsset( assets.FirstOrDefault() );
+			return;
+		}
+
+		_pickerEdit.Bind<string>( picker, Property, ( assets, _ ) =>
+		{
+			var asset = assets.FirstOrDefault();
+			if ( !Accepts( asset ) ) return Task.FromResult( false );
+
+			Property.SetValue( asset.RelativePath );
+			return Task.FromResult( true );
+		} );
 	}
 
 	protected override void OnRightClick( MousePanelEvent e )
@@ -162,7 +181,7 @@ public class AssetPathControl : BaseControl
 	{
 		if ( e is not DropEvent drop ) return;
 
-		var asset = drop.Files.Select( AssetSystem.FindByPath ).FirstOrDefault( x => x is not null && (_assetType is null || x.AssetType == _assetType) );
+		var asset = drop.Files.Select( AssetSystem.FindByPath ).FirstOrDefault( Accepts );
 		SetClass( "drop-target", asset is not null && !drop.IsDrop );
 
 		if ( asset is null ) return;
@@ -178,9 +197,11 @@ public class AssetPathControl : BaseControl
 		SetClass( "drop-target", false );
 	}
 
+	bool Accepts( Asset asset ) => asset is not null && (_assetType is null || asset.AssetType == _assetType);
+
 	void SetAsset( Asset asset )
 	{
-		if ( asset is null ) return;
+		if ( !Accepts( asset ) ) return;
 		SetPath( asset.RelativePath );
 	}
 
