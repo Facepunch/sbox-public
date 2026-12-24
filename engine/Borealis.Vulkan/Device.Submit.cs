@@ -1241,16 +1241,22 @@ public sealed unsafe partial class Device
 		var queue = QueueFor( list.Queue );
 		lock ( queue.SubmitLock )
 		{
-			list.EndForSubmit();
-			PairScopes( queue, list );
-			var value = queue.Next();
-			Remember( queue, value, list, -1 );
-			SetMarkerPoint( list.MarkerSlot, queue.Type, value );
-			queue.Pending.Add( list.Handle );
-			queue.Suspended = list.EndsSuspended ? list : null;
-			using ( Zone( ZoneApplyLayouts ) ) ApplyLayouts( list );
-			list.LeaveGate();
-			return list.Submitted = new SyncPoint( list.Queue, value );
+			try
+			{
+				list.EndForSubmit();
+				PairScopes( queue, list );
+				var value = queue.Next();
+				Remember( queue, value, list, -1 );
+				SetMarkerPoint( list.MarkerSlot, queue.Type, value );
+				queue.Pending.Add( list.Handle );
+				queue.Suspended = list.EndsSuspended ? list : null;
+				using ( Zone( ZoneApplyLayouts ) ) ApplyLayouts( list );
+				return list.Submitted = new SyncPoint( list.Queue, value );
+			}
+			finally
+			{
+				list.LeaveGate();
+			}
 		}
 	}
 
