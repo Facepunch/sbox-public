@@ -348,9 +348,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 			if ( !IsCurrent() ) return;
 
-			NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
-			Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, connection );
-
 			// A table update starts the download, but the snapshot can arrive before the map's files are mounted.
 			// Only wait for the host's map requirement. Local projects can also have a Workshop ID.
 			var target = msg.Map is null ? null : new MapReference( msg.Map );
@@ -1598,9 +1595,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnObjectRefresh( ObjectRefreshMsg message, Connection source )
 	{
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Refresh, message );
-		NetworkDebugSystem.Current?.Track( "OnObjectRefresh", message );
-
 		// Is this a request from someone?
 		if ( source is not null && !source.CanRefreshObjects )
 			return;
@@ -1635,9 +1629,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnObjectCreateBatch( ObjectCreateBatchMsg message, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Spawn, message );
-		NetworkDebugSystem.Current?.Track( "OnObjectCreateBatch", message );
-
 		// If we haven't even loaded a scene yet, this message was not sent in order (we don't even have the snapshot yet.)
 		var scene = Game.ActiveScene;
 		if ( !scene.IsValid() )
@@ -1683,9 +1674,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnObjectCreate( ObjectCreateMsg message, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Spawn, message );
-		NetworkDebugSystem.Current?.Track( "OnObjectCreate", message );
-
 		// If we haven't even loaded a scene yet, this message was not sent in order (we don't even have the snapshot yet.)
 		var scene = Game.ActiveScene;
 		if ( !scene.IsValid() )
@@ -1721,8 +1709,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnNetworkTableChanges( SceneNetworkTableMsg message, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.SyncVars, message );
-
 		var scene = Game.ActiveScene;
 		if ( !scene.IsValid() )
 			return;
@@ -1740,8 +1726,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnNetworkTableChanges( ObjectNetworkTableMsg message, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.SyncVars, message );
-
 		var scene = Game.ActiveScene;
 		if ( !scene.IsValid() )
 			return;
@@ -1765,8 +1749,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnObjectDetach( ObjectDetachMsg message, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Track( "OnObjectDetach", message );
-
 		var scene = Game.ActiveScene;
 		if ( !scene.IsValid() )
 			return;
@@ -1794,8 +1776,6 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnObjectDestroy( ObjectDestroyMsg message, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Track( "OnObjectDestroy", message );
-
 		var scene = Game.ActiveScene;
 		if ( !scene.IsValid() )
 			return;
