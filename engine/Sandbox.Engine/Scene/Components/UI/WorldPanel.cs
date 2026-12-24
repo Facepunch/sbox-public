@@ -10,7 +10,7 @@ namespace Sandbox;
 [Category( "UI" )]
 [Icon( "panorama_horizontal" )]
 [EditorHandle( "materials/gizmo/ui.png" )]
-public sealed class WorldPanel : Renderer, IRootPanelComponent
+public sealed class WorldPanel : Renderer, IRootPanelComponent, Component.DontExecuteOnServer
 {
 	Sandbox.UI.WorldPanel worldPanel;
 
