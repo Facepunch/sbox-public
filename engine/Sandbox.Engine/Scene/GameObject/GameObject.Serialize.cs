@@ -655,10 +655,11 @@ public partial class GameObject
 				}
 			}
 
-			for ( int childIndex = 0; childIndex < childArray.Count; childIndex++ )
-			{
-				var child = childArray[childIndex];
+			// Where the next one goes, some are left out
+			var place = 0;
 
+			foreach ( var child in childArray )
+			{
 				if ( child is not JsonObject jso ) continue;
 
 				// This GameObject is only for the editor. Don't load it!
@@ -673,6 +674,10 @@ public partial class GameObject
 
 					// A network refresh can only move objects around inside the networked object it was sent for
 					if ( options.IsNetworkRefresh && !options.FromHost && go is not null && !IsInRefreshedObject( go ) )
+						continue;
+
+					// One refresh after another could nest them ever deeper
+					if ( options.IsNetworkRefresh && !options.FromHost && go?.Parent != this && !ClientCanNest( this, go ) )
 						continue;
 
 					if ( go is not null )
@@ -690,12 +695,14 @@ public partial class GameObject
 				{
 					// change order of if GOs needed
 					var childActualIndex = Children.IndexOf( go );
-					if ( childActualIndex != childIndex )
+					if ( childActualIndex != place )
 					{
 						// Swap the GameObject in the hierarchy to match the order in the JSON.
-						Children[childActualIndex] = Children[childIndex];
-						Children[childIndex] = go;
+						Children[childActualIndex] = Children[place];
+						Children[place] = go;
 					}
+
+					place++;
 				}
 			}
 		}

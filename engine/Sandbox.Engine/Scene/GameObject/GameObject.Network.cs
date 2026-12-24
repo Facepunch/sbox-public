@@ -182,6 +182,12 @@ public partial class GameObject
 			return false;
 		}
 
+		if ( !Networking.IsHost && !ClientCanNest( Parent, this ) )
+		{
+			Log.Warning( $"Can't spawn {this} on the network: it's more than {MaxClientDepth} deep" );
+			return false;
+		}
+
 		// We may contain other networked children. In which case we want to send
 		// them all in a singular message to keep any references
 		using ( SceneNetworkSystem.Instance?.NetworkSpawnBatch() )
@@ -238,16 +244,16 @@ public partial class GameObject
 	/// <summary>
 	/// Initialize this object from the network
 	/// </summary>
-	internal void NetworkSpawnRemote( ObjectCreateMsg msg )
+	internal void NetworkSpawnRemote( ObjectCreateMsg msg, Connection source = null )
 	{
 		if ( _net is not null )
 		{
-			_net.OnCreateMessage( msg );
+			_net.OnCreateMessage( msg, source );
 			return;
 		}
 
 		_net = new NetworkObject( this );
-		_net.Initialize( msg );
+		_net.Initialize( msg, source );
 
 		NetworkMode = NetworkMode.Object;
 
@@ -405,7 +411,7 @@ public partial class GameObject
 				return;
 		}
 
-		SetParentFromNetwork( parentObject, keepWorldPosition );
+		SetParentFromNetwork( parentObject, keepWorldPosition, caller );
 	}
 
 	/// <summary>

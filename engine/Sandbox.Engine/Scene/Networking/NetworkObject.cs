@@ -199,7 +199,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	/// <summary>
 	/// Initialize this networked object from a create message.
 	/// </summary>
-	internal void Initialize( ObjectCreateMsg msg )
+	internal void Initialize( ObjectCreateMsg msg, Connection source = null )
 	{
 		if ( _initialized )
 			throw new( "NetworkObject already initialized" );
@@ -212,7 +212,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		Owner = msg.Owner;
 
 		CreateDataTable();
-		OnCreateMessage( msg );
+		OnCreateMessage( msg, source );
 
 		GameObject.Scene.RegisterNetworkedObject( this );
 	}
@@ -971,7 +971,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 				GameObject.PreserveFromHostSyncMembers( jsonObj );
 			}
 
-			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ) );
+			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ), source: source );
 			GameObject.NetworkRefresh( jsonObj, source.IsHost );
 		}
 
@@ -1014,14 +1014,14 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		bs.Dispose();
 	}
 
-	internal void OnCreateMessage( ObjectCreateMsg msg )
+	internal void OnCreateMessage( ObjectCreateMsg msg, Connection source = null )
 	{
 		LocalSnapshotState.Version = msg.SnapshotVersion;
 
 		var parent = GameObject.Scene.Directory.FindByGuid( msg.Parent );
 		var oldParent = GameObject.Parent;
 		var moved = GameObject.Transform.SetLocalTransformFast( msg.Transform );
-		GameObject.SetParentFromNetwork( parent );
+		GameObject.SetParentFromNetwork( parent, source: source );
 
 		// Reparenting already notified
 		if ( moved && GameObject.Parent == oldParent )
