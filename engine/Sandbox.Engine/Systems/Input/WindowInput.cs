@@ -62,7 +62,7 @@ internal static class WindowInput
 	/// <summary>
 	/// Reads activation from the host and keeps game focus separate from application activation.
 	/// </summary>
-	internal static void UpdateApplicationState( bool forceFocusUpdate = false )
+	internal static void UpdateApplicationState( bool forceFocusUpdate = false, IntPtr lostFocusWindow = default )
 	{
 		if ( !initialized || Application.IsUnitTest ) return;
 		var tools = IToolsDll.Current;
@@ -72,6 +72,14 @@ internal static class WindowInput
 		var isActive = hostActive || panelFocused;
 		var gameWindow = GameWindow.Current?.Handle ?? IntPtr.Zero;
 		var hasFocus = hostActive && !panelFocused && (tools is not null ? focusWindow != IntPtr.Zero || hostFocused : gameWindow != IntPtr.Zero && window == gameWindow);
+		// SDL can already report the game focused again by the time we read its loss event.
+		// Release held input and restart the activation guard without toggling OS capture.
+		if ( focused && hasFocus && tools is null && lostFocusWindow == gameWindow )
+		{
+			InputRouter.OnWindowActive( false );
+			InputRouter.OnWindowActive( true );
+		}
+
 		if ( !forceFocusUpdate && active == isActive && focused == hasFocus ) return;
 		active = isActive;
 		if ( !active ) Sdl.SetModState( 0 );

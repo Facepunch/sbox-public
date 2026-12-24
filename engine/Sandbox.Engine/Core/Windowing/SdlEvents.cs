@@ -56,10 +56,10 @@ internal static class SdlEvents
 	{
 		if ( IsUserInput( e ) ) lastInput = Stopwatch.GetTimestamp();
 
-		if ( e.Type is Sdl.EventType.WindowFocusGained or Sdl.EventType.WindowFocusLost )
-			WindowInput.UpdateApplicationState();
-
 		var window = Sdl.GetWindowFromEvent( (IntPtr)(&e) );
+		if ( e.Type is Sdl.EventType.WindowFocusGained or Sdl.EventType.WindowFocusLost )
+			WindowInput.UpdateApplicationState( lostFocusWindow: e.Type == Sdl.EventType.WindowFocusLost ? window : IntPtr.Zero );
+
 		if ( window != IntPtr.Zero && PanelWindowInput.IsPanelWindow( window ) )
 		{
 			PanelWindowInput.OnEvent( window, in e );

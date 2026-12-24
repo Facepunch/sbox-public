@@ -60,6 +60,55 @@ public unsafe class WindowInputTests
 	} );
 
 	[TestMethod]
+	public void FocusLossAndRegainInOnePollReleaseHeldButtons() => WithInput( () =>
+	{
+		IToolsDll.Current = null;
+		WindowInput.SetEditorMainWindow( 0 );
+		var current = typeof( GameWindow ).GetProperty( "Current", BindingFlags.Static | BindingFlags.NonPublic );
+		var previous = GameWindow.Current;
+		var getWindow = Sdl.Calls.GetWindowFromEvent;
+		var destroy = Sdl.Calls.DestroyWindow;
+		try
+		{
+			Sdl.Calls.GetWindowFromEvent = &EventWindow;
+			Sdl.Calls.DestroyWindow = &DestroyWindow;
+			using var window = new SdlWindow( 20 );
+			var game = (GameWindow)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject( typeof( GameWindow ) );
+			typeof( GameWindow ).GetField( "window", BindingFlags.Instance | BindingFlags.NonPublic ).SetValue( game, window );
+			current.SetValue( null, game );
+			keyboardFocus = window.Handle;
+			WindowInput.UpdateApplicationState();
+			WindowInput.SetRelativeMouseMode( true );
+			InputRouter.OnKey( ButtonCode.KEY_C, ButtonCode.KEY_C, true, false );
+			InputRouter.OnMouseButton( ButtonCode.MouseLeft, true );
+
+			// SDL already reports the final focus while dispatching both events.
+			eventWindow = 30;
+			SdlEvents.Dispatch( new Sdl.Event { Type = Sdl.EventType.WindowFocusLost } );
+			Assert.IsTrue( InputRouter.IsButtonDown( ButtonCode.KEY_C ) );
+			Assert.IsTrue( InputRouter.IsButtonDown( ButtonCode.MouseLeft ) );
+			eventWindow = window.Handle;
+			SdlEvents.Dispatch( new Sdl.Event { Type = Sdl.EventType.WindowFocusLost } );
+			WindowInput.UpdateApplicationState();
+			Assert.IsTrue( WindowInput.HasMouseFocus() );
+			Assert.IsTrue( WindowInput.GetRelativeMouseMode() );
+			Assert.IsFalse( InputRouter.IsButtonDown( ButtonCode.KEY_C ) );
+			Assert.IsFalse( InputRouter.IsButtonDown( ButtonCode.MouseLeft ) );
+		}
+		finally
+		{
+			current.SetValue( null, previous );
+			Sdl.Calls.GetWindowFromEvent = getWindow;
+			Sdl.Calls.DestroyWindow = destroy;
+			InputRouter.OnWindowActive( false );
+		}
+	} );
+
+	static nint eventWindow;
+	[UnmanagedCallersOnly] static nint EventWindow( nint e ) => eventWindow;
+	[UnmanagedCallersOnly] static void DestroyWindow( nint window ) { }
+
+	[TestMethod]
 	public void StandalonePanelFocusDoesNotCaptureTheGame() => WithInput( () =>
 	{
 		IToolsDll.Current = null;
