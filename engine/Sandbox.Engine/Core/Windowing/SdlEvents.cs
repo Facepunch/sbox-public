@@ -126,6 +126,7 @@ internal static class SdlEvents
 			case Sdl.EventType.AudioDeviceAdded:
 			case Sdl.EventType.AudioDeviceRemoved:
 				VoiceManager.OnAudioDevicesChanged();
+				Sandbox.Audio.AudioOutput.OnAudioDevicesChanged();
 				break;
 			case Sdl.EventType.GamepadButtonDown:
 			case Sdl.EventType.GamepadButtonUp:
