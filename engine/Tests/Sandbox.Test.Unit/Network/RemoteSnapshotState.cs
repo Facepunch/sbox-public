@@ -60,4 +60,46 @@ public class RemoteSnapshotStateTest
 		state.Remove( 1 );
 		Assert.IsTrue( state.Accept( 1, 3 ) );
 	}
+
+	/// <summary>
+	/// A big collection has a slot for each entry.
+	/// </summary>
+	[TestMethod]
+	public void ManySlotsAreEachTracked()
+	{
+		const int slots = 1000;
+		var state = new RemoteSnapshotState { ObjectId = Guid.NewGuid() };
+
+		for ( var i = 0; i < slots; i++ ) Assert.IsTrue( state.Accept( i * 7919, 5 ) );
+		for ( var i = 0; i < slots; i += 3 ) state.Remove( i * 7919 );
+
+		for ( var i = 0; i < slots; i++ )
+		{
+			Assert.AreEqual( i % 3 == 0, state.Accept( i * 7919, 4 ), $"Older, slot {i}" );
+			Assert.IsTrue( state.Accept( i * 7919, 6 ), $"Newer, slot {i}" );
+			Assert.IsFalse( state.Accept( i * 7919, 6 ), $"The same, slot {i}" );
+		}
+
+		for ( var i = 0; i < slots; i++ ) state.Remove( i * 7919 );
+		for ( var i = 0; i < slots; i++ ) Assert.IsTrue( state.Accept( i * 7919, 1 ) );
+	}
+
+	/// <summary>
+	/// The keys of a collection can change for as long as a game runs, and a client can make them up.
+	/// </summary>
+	[TestMethod]
+	public void SlotsAreNotKeptWithoutLimit()
+	{
+		var state = new RemoteSnapshotState { ObjectId = Guid.NewGuid() };
+
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		for ( var i = 0; i < RemoteSnapshotState.MaxSlots * 10; i++ ) Assert.IsTrue( state.Accept( i, 5 ) );
+		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		Assert.IsTrue( allocated < 16 * 1024 * 1024, $"{allocated} bytes" );
+
+		// The ones just now are still known, and new ones still taken
+		Assert.IsFalse( state.Accept( RemoteSnapshotState.MaxSlots * 10 - 1, 4 ) );
+		Assert.IsTrue( state.Accept( 0, 1 ) );
+	}
 }

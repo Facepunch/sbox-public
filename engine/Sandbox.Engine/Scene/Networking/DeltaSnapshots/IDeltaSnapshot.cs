@@ -36,6 +36,11 @@ internal interface IDeltaSnapshot
 	bool OnSnapshot( Connection source, DeltaSnapshot snapshot );
 
 	/// <summary>
+	/// Whether <see cref="OnSnapshot"/> takes any from them. Nothing is remembered of ones it doesn't.
+	/// </summary>
+	bool AcceptsSnapshotFrom( Connection source );
+
+	/// <summary>
 	/// Update the transmit state for the target <see cref="Connection">connections</see>. This method
 	/// should return true if we should transmit to ANY of these connections.
 	/// </summary>

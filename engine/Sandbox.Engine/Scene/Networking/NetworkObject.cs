@@ -12,6 +12,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	Guid IDeltaSnapshot.Id => Id;
 	uint IDeltaSnapshot.DirtyRevision => DirtyRevision;
+	bool IDeltaSnapshot.AcceptsSnapshotFrom( Connection source ) => source.IsHost || HasControl( source );
 
 	/// <summary>
 	/// The unique <see cref="Guid"/> of the underlying <see cref="GameObject"/>.

@@ -41,6 +41,11 @@ internal sealed class SimObject : IDeltaSnapshot
 		_written = new byte[slots.Length][];
 	}
 
+	/// <summary>Not from who controls this.</summary>
+	public bool Distrusting { get; set; }
+
+	public bool AcceptsSnapshotFrom( Connection source ) => !Distrusting;
+
 	public bool OnSnapshot( Connection source, DeltaSnapshot snapshot )
 	{
 		if ( Rejecting )
@@ -276,6 +281,14 @@ internal sealed class DeltaSnapshotSim
 	public void SetRejecting( SimObject obj, int client, bool rejecting )
 	{
 		ClientObjects[client][obj.Id].Rejecting = rejecting;
+	}
+
+	/// <summary>
+	/// Set whether a client takes snapshots of an object from the host at all.
+	/// </summary>
+	public void SetDistrusting( SimObject obj, int client, bool distrusting )
+	{
+		ClientObjects[client][obj.Id].Distrusting = distrusting;
 	}
 
 	// Time spent in the simulated transport, taken out of the host's measured time

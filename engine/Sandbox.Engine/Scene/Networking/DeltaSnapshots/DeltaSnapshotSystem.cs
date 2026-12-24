@@ -1206,7 +1206,7 @@ internal class DeltaSnapshotSystem
 				var snapshotId = SnapshotWire.ReadVarUInt( ref reader );
 
 				var snapshotter = remote is null ? null : FindSnapshotter( scene, objectId );
-				var valid = snapshotter is not null && snapshotter.SnapshotVersion == version;
+				var valid = snapshotter is not null && snapshotter.SnapshotVersion == version && snapshotter.AcceptsSnapshotFrom( source );
 				var unknown = false;
 
 				var snapshot = ReadSnapshot( ref reader, buffer, connectionData, objectId, snapshotId, time, valid, true, remote, ref unknown );
@@ -1265,7 +1265,7 @@ internal class DeltaSnapshotSystem
 			var time = connectionData.Clock.ToLocalTime( reader.Read<long>() );
 
 			var snapshotter = FindSnapshotter( scene, objectId );
-			if ( snapshotter is null || snapshotter.SnapshotVersion != version )
+			if ( snapshotter is null || snapshotter.SnapshotVersion != version || !snapshotter.AcceptsSnapshotFrom( source ) )
 				return;
 
 			var unknown = false;
