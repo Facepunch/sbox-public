@@ -1,3 +1,6 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
+
 using Sandbox.Animation;
 
 namespace Editor.AnimGraph;
@@ -5,20 +8,18 @@ namespace Editor.AnimGraph;
 /// <summary>
 /// 3D preview dock that renders the graph's target model with animation.
 /// </summary>
-public class Preview : PreviewSceneWidget
+public class Preview : ModelViewport
 {
 	private readonly Window _window;
 	private Graph _animationGraph;
 	private bool _isViewModel;
 	private Data _boundGraph;
 	private string _boundVariationID;
-	private Widget _pickerHost;
-	private Layout _pickerRow;
-	private FloatSlider _speedSlider;
-	private ToolbarLabel _speedLabel;
+	private readonly Panel _pickerRow;
+	private UI.SliderControl _speedSlider;
+	private UI.Button _pause;
 	private readonly RecorderToolbar _recorder;
 	private readonly PreviewOptions _options;
-	private readonly PreviewToolbar _toolbar;
 	private bool _ragdollActive;
 	private bool _paused;
 	private bool _reviewingRecording;
@@ -29,7 +30,7 @@ public class Preview : PreviewSceneWidget
 	private float _fovViewModel;
 	private ModelPhysics _ragdoll;
 	private GameObject _ragdollFloor;
-	private PreviewToolButton _ragdollToggle;
+	private UI.Button _ragdollToggle;
 	private readonly float[] _samples = new float[120];
 	private int _sampleCount;
 	private int _sampleHead;
@@ -38,23 +39,12 @@ public class Preview : PreviewSceneWidget
 	public SkinnedModelRenderer ModelRenderer => Renderer;
 	public Scene PreviewScene => Scene;
 	public bool IsPaused => _paused;
-	public bool IsCompiling
-	{
-		set => SetCompiling( value );
-	}
 
-	public Preview( Window window ) : base( null, "AnimGraph Preview" )
+	public Preview( Window window ) : base( "AnimGraph Preview" )
 	{
 		_window = window;
 
-		Name = "Preview";
-		WindowTitle = "Preview";
-		SetWindowIcon( "visibility" );
-		MinimumWidth = 100;
-
 		_options = new PreviewOptions( this, "graph" );
-		_toolbar = _options.Toolbar;
-
 		_paused = _options.Cookie( "paused", false );
 		_showActiveAnimations = _options.Cookie( "activeanimations", false );
 		_fovViewModel = _options.Cookie( "fov.viewmodel", 30f );
@@ -65,13 +55,9 @@ public class Preview : PreviewSceneWidget
 
 		_options.CameraSettings = OpenCameraSettings;
 
-		BuildToolbar();
-		_recorder = new RecorderToolbar( window, this );
-		Layout.Add( _recorder );
-
-		_pickerHost = Layout.Add( new Widget( this ) );
-		_pickerHost.Layout = _pickerRow = Layout.Row();
-		_pickerRow.Margin = new Sandbox.UI.Margin( 0, 2, 0, 0 );
+		_recorder = AddChild( new RecorderToolbar( window, BuildToolbar() ) );
+		_pickerRow = AddChild<Panel>();
+		_pickerRow.AddClass( "model-picker" );
 
 		SetTimeScale( _options.Cookie( "speed", 1f ) );
 		SetPaused( _paused );
@@ -79,59 +65,34 @@ public class Preview : PreviewSceneWidget
 		RebuildModel();
 	}
 
-	private void BuildToolbar()
+	private UI.Toolbar BuildToolbar()
 	{
-		var bar = _toolbar.CreateBar( this, out var row );
-
-		// Playback - pause, single step, speed
-		var playback = PreviewToolbar.AddGroup( row );
-		_toolbar.AddToggle( playback, "pause", "Pause", () => _paused, SetPaused );
-		_toolbar.AddButton( playback, "skip_next", "Step one frame", () => { SetPaused( true ); StepFrame(); } );
-		_toolbar.AddButton( playback, "replay", "Restart the graph from its initial state", RestartGraph );
-
-		var speed = PreviewToolbar.AddGroup( row );
-		_toolbar.AddButton( speed, "speed", "Playback speed - click to reset", () => SetTimeScale( 1f ) );
-
-		_speedSlider = speed.Add( new FloatSlider( this )
+		var playback = AddChild<UI.Toolbar>();
+		SetChildIndex( playback, 1 );
+		_pause = playback.AddToggle( "", "pause", _paused, SetPaused );
+		_pause.Tooltip = "Pause";
+		playback.AddButton( "", "skip_next", () => { SetPaused( true ); StepFrame(); } ).Tooltip = "Step one frame";
+		playback.AddButton( "", "replay", RestartGraph ).Tooltip = "Restart graph";
+		playback.AddButton( "", "speed", () => SetTimeScale( 1 ) ).Tooltip = "Reset playback speed";
+		_speedSlider = playback.AddChild( new UI.SliderControl( 0, 2, 0.05f )
 		{
-			Minimum = 0f,
-			Maximum = 2f,
-			Step = 0.05f,
-			Value = 1f,
-			MinimumWidth = Theme.RowHeight,
-			MaximumWidth = 90,
-			ToolTip = "Playback speed",
-			HighlightColor = Theme.Blue,
+			ShowTextEntry = true,
+			Tooltip = "Playback speed",
+			OnValueChanged = SetTimeScale
 		} );
-		_speedSlider.OnValueEdited = () => SetTimeScale( _speedSlider.Value );
-
-		_speedLabel = speed.Add( new ToolbarLabel( "1.00x" ) );
-
-		PreviewToolbar.AddSeparator( row );
-
-		_options.AddDisplayGroup( row );
-
-		row.AddStretchCell();
-
-		var camRow = row.AddRow();
-		camRow.Spacing = 2;
-
-		var simulation = PreviewToolbar.AddGroup( camRow );
-		_ragdollToggle = _toolbar.AddToggle( simulation, "accessibility_new", "Ragdoll - test the model's physics", () => _ragdollActive, SetRagdollEnabled );
-
-		// Shown by RebuildModel when the model has physics to ragdoll
-		_ragdollToggle.Parent.Visible = false;
-
-		_options.AddCameraGroup( camRow );
-
-		Toolbar.Add( bar, 1 );
+		_speedSlider.Style.FlexGrow = 1;
+		_speedSlider.Style.MinWidth = 60;
+		_ragdollToggle = Toolbar.AddToggle( "", "accessibility_new", false, SetRagdollEnabled );
+		_ragdollToggle.Tooltip = "Simulate ragdoll";
+		_options.Build();
+		return playback;
 	}
 
 	/// <summary>
 	/// The orbit and viewmodel cameras keep separate fields of view - one is looking at a
 	/// character, the other is a weapon held up to the screen.
 	/// </summary>
-	private void OpenCameraSettings( Widget button )
+	private void OpenCameraSettings( Panel button )
 	{
 		var viewModel = _isViewModel;
 		var settings = new CameraSettings { FieldOfView = viewModel ? _fovViewModel : FieldOfView };
@@ -164,7 +125,7 @@ public class Preview : PreviewSceneWidget
 
 	private void SetPaused( bool paused )
 	{
-		_paused = paused;
+		_pause.Active = _paused = paused;
 		Scene.TimeScale = paused ? 0f : _timeScale;
 		_options.SetCookie( "paused", paused );
 	}
@@ -176,7 +137,6 @@ public class Preview : PreviewSceneWidget
 			Scene.TimeScale = scale;
 
 		_speedSlider.Value = scale;
-		_speedLabel.Text = $"{scale:0.00}x";
 		_options.SetCookie( "speed", scale );
 	}
 
@@ -186,11 +146,9 @@ public class Preview : PreviewSceneWidget
 		if ( _window.Graph == _boundGraph && variationID == _boundVariationID )
 			return;
 
-		using var _ = SuspendUpdates.For( _pickerHost );
-
 		_boundGraph = _window.Graph;
 		_boundVariationID = variationID;
-		_pickerRow.Clear( true );
+		_pickerRow.DeleteChildren( true );
 
 		if ( _boundGraph is null )
 			return;
@@ -198,16 +156,13 @@ public class Preview : PreviewSceneWidget
 		var so = _boundGraph.GetSerialized();
 		so.OnPropertyChanged += p =>
 		{
-			if ( p.Name == nameof( Data.TargetModel ) )
+			if ( p.Name == nameof( Data.TargetModelPath ) )
 				RebuildModel();
 		};
 		so.OnPropertyFinishEdit += p => _window.CommitChange( $"Edit {p?.Name ?? "Graph"}" );
 
-		var picker = ControlWidget.Create( so.GetProperty( nameof( Data.TargetModel ) ) );
-		picker.MinimumHeight = 48;
-		picker.MaximumHeight = 48;
-		picker.HorizontalSizeMode = SizeMode.Flexible;
-		_pickerRow.Add( picker, 1 );
+		var picker = _pickerRow.AddChild( UI.BaseControl.CreateFor( so.GetProperty( nameof( Data.TargetModelPath ) ) ) );
+		picker.Style.FlexGrow = 1;
 	}
 
 	private void SetRagdollEnabled( bool enabled )
@@ -219,7 +174,7 @@ public class Preview : PreviewSceneWidget
 			_ragdollFloor?.Destroy();
 			_ragdollFloor = null;
 			TreadmillEnabled = true;
-			_ragdollActive = false;
+			_ragdollToggle.Active = _ragdollActive = false;
 
 			if ( !enabled || !Renderer.IsValid() )
 				return;
@@ -245,7 +200,7 @@ public class Preview : PreviewSceneWidget
 				body.Velocity += rootVelocity;
 
 			TreadmillEnabled = false;
-			_ragdollActive = true;
+			_ragdollToggle.Active = _ragdollActive = true;
 		}
 	}
 
@@ -256,7 +211,7 @@ public class Preview : PreviewSceneWidget
 		if ( _window.Graph is { } graph && graph.PreviewFocusBone != bone )
 		{
 			graph.PreviewFocusBone = bone;
-			_window.MarkDirty( false );
+			_window.CommitChange( "Focus Camera", GraphChangeScope.EditorOnly );
 		}
 	}
 
@@ -271,7 +226,7 @@ public class Preview : PreviewSceneWidget
 		var modelChanged = SetModel( model );
 
 		// Ragdolling needs articulated physics - jointed bodies, not just a collision hull
-		_ragdollToggle.Parent.Visible = model?.Physics is { Parts.Count: > 0, Joints.Count: > 0 };
+		_ragdollToggle.Style.Display = model?.Physics is { Parts.Count: > 0, Joints.Count: > 0 } ? DisplayMode.Flex : DisplayMode.None;
 
 		// Saved focus bone that exists on this model, or nothing
 		var focus = _window.Graph?.PreviewFocusBone;
@@ -293,7 +248,7 @@ public class Preview : PreviewSceneWidget
 		GroundAllowed = !_isViewModel;
 
 		if ( _options.FocusPicker.IsValid() )
-			_options.FocusPicker.Visible = !_isViewModel;
+			_options.FocusPicker.Style.Display = _isViewModel ? DisplayMode.None : DisplayMode.Flex;
 
 		if ( !Renderer.IsValid() )
 			return;
@@ -352,6 +307,7 @@ public class Preview : PreviewSceneWidget
 			SetRagdollEnabled( false );
 		}
 
+		_recorder.UpdateRecording();
 		ApplyPreviewSettings( _window.Graph );
 
 		// Parameters set before the graph's first tick are dropped natively, and a
@@ -416,8 +372,8 @@ public class Preview : PreviewSceneWidget
 			peak = Math.Max( peak, _samples[i] );
 		}
 
-		DrawOverlayText( $"graph {ms:0.00} ms   avg {total / _sampleCount:0.00}   peak {peak:0.00}",
-			new Vector2( 6, 6 ), Color.White.WithAlpha( 0.9f ) );
+		var text = Box.Rect.Width < 300 ? $"graph {ms:0.00} ms" : $"graph {ms:0.00} ms   avg {total / _sampleCount:0.00}   peak {peak:0.00}";
+		DrawOverlayText( text, new Vector2( 6, 6 ), Color.White.WithAlpha( 0.9f ) );
 	}
 
 	private void DrawActiveAnimations()

@@ -23,6 +23,8 @@ public class TestInit
 
 		Environment.CurrentDirectory = gameFolder;
 
+		// First, so interop doesn't install crash handling
+		Application.IsUnitTest = true;
 		NetCore.InitializeInterop( gameFolder );
 
 		// NuGet brings SkiaSharp's native library for Windows only; elsewhere it's the game's own copy in bin/<platform>, which
@@ -34,7 +36,6 @@ public class TestInit
 		// Usually this, is created by native source 2, we have to do it manually here, as we don't init native source2 for this assembly.
 		System.IO.Directory.CreateDirectory( ".source2/" );
 
-		Application.IsUnitTest = true;
 		GlobalContext.Current.TypeLibrary = new TypeLibrary();
 
 		GlobalContext.Current.UISystem = new UISystem();

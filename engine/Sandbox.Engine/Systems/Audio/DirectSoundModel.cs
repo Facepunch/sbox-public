@@ -196,7 +196,7 @@ internal sealed class DirectSoundModel : IDisposable
 		_native = _native.IsNull ? CDirectEffect.Create() : _native;
 		output.Silence();
 		// Smooth the combined gain per sample to avoid clicks.
-		_native.Apply( distAtten * inputGain, airLow, airMid, airHigh, occlusion, txLow, txMid, txHigh, input._native, output._native );
+		_native.Apply( distAtten * inputGain, airLow, airMid, airHigh, occlusion, txLow, txMid, txHigh, ref input.View, ref output.View );
 	}
 
 	static float TransmissionGain( float occlusion, float txLow, float txMid, float txHigh )
@@ -232,6 +232,6 @@ internal sealed class DirectSoundModel : IDisposable
 		_nativeReverb = _nativeReverb.IsNull ? CDirectEffect.Create() : _nativeReverb;
 		output.Silence();
 		// The send level goes in as the gain so it is interpolated per sample, like the direct sound's.
-		_nativeReverb.Apply( gain, 1f, 1f, 1f, occlusion, txLow, txMid, txHigh, input._native, output._native );
+		_nativeReverb.Apply( gain, 1f, 1f, 1f, occlusion, txLow, txMid, txHigh, ref input.View, ref output.View );
 	}
 }

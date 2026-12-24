@@ -260,7 +260,7 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 		get => gravity;
 		set
 		{
-			if ( gravity == value ) return;
+			if ( !value.IsFinite || gravity == value ) return;
 
 			gravity = value;
 			world.SetGravity( gravity );

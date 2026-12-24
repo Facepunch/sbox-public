@@ -95,6 +95,24 @@ internal static class EngineTextureLoader
 		return texture;
 	}
 
+	internal static Texture ReloadBakedTexture( string filename )
+	{
+		var path = Resource.FixPath( filename );
+		g_pResourceSystem.ReloadResource( path );
+
+		// A scene may have referenced this file before its first successful bake.
+		// The native reload doesn't replace a cached managed error texture.
+		var saved = Texture.Load( path );
+		if ( saved is { IsError: true } )
+			saved.TryReload( GlobalContext.Current.FileMount, path );
+
+		if ( !saved.IsValid() || saved.IsError )
+			throw new InvalidOperationException( $"Could not load baked texture '{path}'." );
+
+		saved.RefreshNativeDescription();
+		return saved;
+	}
+
 	/// <summary>
 	/// A compiled texture, as the resource system finds it by <paramref name="path"/> (and <paramref name="guid"/>, if it's
 	/// known): it compiles one in the editor, follows a GUID to a moved file, and says when there's no such texture (an error

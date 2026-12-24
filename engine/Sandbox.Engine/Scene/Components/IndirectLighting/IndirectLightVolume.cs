@@ -540,15 +540,7 @@ public sealed partial class IndirectLightVolume : Component, Component.ExecuteIn
 		var filename = BakeFilename( name );
 
 		var vtexBytes = source.SaveToVtex( format );
-		var path = Resource.FixPath( sceneFolder.WriteFile( filename, vtexBytes ) );
-		NativeEngine.g_pResourceSystem.ReloadResource( path );
-
-		var saved = Texture.Load( path );
-		if ( !saved.IsValid() || saved.IsError )
-			throw new InvalidOperationException( $"Could not load saved {name} probe texture." );
-
-		saved.RefreshNativeDescription();
-		return saved;
+		return EngineTextureLoader.ReloadBakedTexture( sceneFolder.WriteFile( filename, vtexBytes ) );
 	}
 
 	//

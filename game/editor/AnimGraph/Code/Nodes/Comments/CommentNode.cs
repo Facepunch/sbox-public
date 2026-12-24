@@ -1,8 +1,18 @@
-using Editor.NodeEditor;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
+
+public enum CommentColor
+{
+	White,
+	Red,
+	Green,
+	Blue,
+	Yellow,
+	Purple,
+	Orange
+}
 
 /// <summary>
 /// Displays a resizable, colored comment box for organizing and documenting the graph.
@@ -10,7 +20,7 @@ namespace Editor.AnimGraph.Nodes;
 /// <br/><b>Important:</b>&#160;Comment nodes are editor-only and never affect the runtime animation graph.
 /// </summary>
 [Icon( "notes" ), Hide]
-public sealed class CommentNode : Node, ICommentNode
+public sealed class CommentNode : Node
 {
 	[Hide, Browsable( false )]
 	public Vector2 Size { get; set; }
@@ -41,5 +51,4 @@ public sealed class CommentNode : Node, ICommentNode
 		}
 	}
 
-	public override NodeUI CreateUI( GraphView view ) => new CommentUI( view, this );
 }

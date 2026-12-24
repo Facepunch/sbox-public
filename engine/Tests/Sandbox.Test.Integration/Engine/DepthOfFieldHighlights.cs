@@ -72,10 +72,15 @@ public class DepthOfFieldHighlightsTest
 	/// </summary>
 	[TestMethod]
 	[DataRow( 1 )]
+	[DataRow( 2 )]
 	[DataRow( 4 )]
+	[DataRow( 8 )]
 	public void AutomaticHighlightsFollowFocusAndSourceBrightness( int samples )
 	{
 		TestGraphics.Require();
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend backend || (backend.Device.Capabilities.ColorSampleCounts & samples) == 0 )
+			Assert.Inconclusive( $"This test requires Vulkan support for {samples}× sampling." );
+
 		const int size = 129;
 		var scene = new Scene();
 		using var scope = scene.Push();
@@ -93,6 +98,26 @@ public class DepthOfFieldHighlightsTest
 			cam.ClearFlags = ClearFlags.All;
 			cam.BackgroundColor = Color.Black;
 			scene.CreateObject().AddComponent<AmbientLight>().Color = Color.White;
+			// Measure linear light before CMAA2. The display resolve downweights bright samples at edges.
+			using var linear = Texture.CreateRenderTarget().WithSize( size, size ).WithFormat( ImageFormat.RGBA16161616F ).Create();
+			var capture = new CommandList( "DoF linear HDR readback" );
+			capture.AddAction( () =>
+			{
+				var backend = (BorealisVulkanRenderBackend)Graphics.Backend;
+				var context = backend.Context;
+				var weighted = context.WeightedResolve;
+				try
+				{
+					context.WeightedResolve = null;
+					backend.ResolveColor( linear, Graphics.Viewport );
+				}
+				finally
+				{
+					context.WeightedResolve = weighted;
+				}
+			} );
+			cam.AddCommandList( capture, Stage.AfterViewmodel );
+
 			var dof = cam.GameObject.AddComponent<DepthOfField>();
 			dof.FocusRange = 30;
 			dof.BlurSize = 65;
@@ -115,7 +140,7 @@ public class DepthOfFieldHighlightsTest
 				Assert.IsTrue( cam.RenderToTexture( target, new ViewSetup { EnablePostprocessing = true } ) );
 				Graphics.FlushGPU();
 				var rgba = new Half[size * size * 4];
-				target.GetPixels<Half>( (0, 0, size, size), 0, 0, rgba.AsSpan(), ImageFormat.RGBA16161616F );
+				linear.GetPixels<Half>( (0, 0, size, size), 0, 0, rgba.AsSpan(), ImageFormat.RGBA16161616F );
 				return Enumerable.Range( 0, size * size ).Select( i => (float)rgba[i * 4] ).ToArray();
 			}
 

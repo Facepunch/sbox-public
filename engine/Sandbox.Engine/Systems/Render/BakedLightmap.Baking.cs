@@ -1,5 +1,4 @@
 using Editor;
-using NativeEngine;
 using Sandbox.Rendering;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -114,15 +113,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			var data = await texture.SaveToVtexAsync( format ?? texture.ImageFormat );
 			ct.ThrowIfCancellationRequested();
 
-			var path = Resource.FixPath( write( $"/lightmaps/{name}.vtex_c", data ) );
-			g_pResourceSystem.ReloadResource( path );
-
-			var saved = Texture.Load( path );
-			if ( !saved.IsValid() || saved.IsError )
-				throw new InvalidOperationException( $"Could not load the saved lightmap '{path}'." );
-
-			saved.RefreshNativeDescription();
-			return saved;
+			return EngineTextureLoader.ReloadBakedTexture( write( $"/lightmaps/{name}.vtex_c", data ) );
 		}
 
 		var live = lightmap.Textures;
@@ -176,6 +167,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			(light.BakeLightIndex, light.BakeLightIndexScale, light.BakedIntoIrradiance) = (-1, 1.0f, false);
 
 		(Textures, LuxelSize) = (null, 0);
+		placements.Clear();
 
 		foreach ( var mesh in Scene.Components.GetAll<MeshComponent>( FindMode.EverythingInSelfAndDescendants ) )
 			mesh.LightmapOffset = null;
@@ -359,6 +351,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		{
 			var mesh = meshes[m];
 			var transform = mesh.WorldTransform;
+			placements[mesh.Id] = corners[m];
 			mesh.LightmapOffset = corners[m];
 			mesh.Mesh.SetSmoothingAngle( mesh.SmoothingAngle );
 
@@ -375,7 +368,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			if ( draws is null ) continue;
 
 			var offset = l >= 0 ? (Vector2)corners[meshes.Length + l] : default;
-			if ( l >= 0 ) model.LightmapOffset = offset;
+			if ( l >= 0 ) (placements[model.Id], model.LightmapOffset) = (offset, offset);
 
 			var transform = model.WorldTransform;
 			var swap = LightmapGeometry.MaterialSwap( model.Model, model.MaterialGroup );
@@ -384,6 +377,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 				Add( model.MaterialOverride ?? swap( draw.Material ), model.Tint, model.RenderType, l >= 0, draw.Vertices.Select( ( v, i ) =>
 					new BakeVertex( transform.PointToWorld( v.Position ), (transform.Rotation * (v.Normal / transform.Scale)).Normal, WorldTangent( transform, v.Tangent ), (draw.Uvs?[i] ?? default) + offset ) ).ToArray(), draw.Indices );
 		}
+
+		foreach ( var terrain in Scene.GetAll<Terrain>() )
+			AddTerrain( terrain, vertices, bakeTriangles, bakeSurfaces );
 
 		// Placing luxels and building the BVH don't touch each other's data, so they run at once
 		var rasterized = System.Threading.Tasks.Task.Run( () => { foreach ( var (a, b, c) in toRasterize ) Rasterize( a, b, c, size, nearest, slots, luxels, tangents, sources ); }, cancel.Token );
@@ -577,7 +573,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		var previewed = System.Diagnostics.Stopwatch.StartNew();
 
-		// Luxels traced a frame: more while the main thread waits under 16ms on the GPU, fewer when it waits more, and fast past 100ms
+		// Luxels a frame, as many as the GPU traces in about 16ms, timed on the GPU so a slow editor frame can't shrink it to nothing
 		var budget = 1 << 14;
 		var gpu = new System.Diagnostics.Stopwatch();
 		int pass = 0, next = 0;
@@ -588,7 +584,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 			attributes.Set( "Pass", pass );
 			attributes.Set( "LuxelOffset", next );
 			attributes.SetCombo( "D_STAGE", 1 );
-			shader.Dispatch( surfaces, 1, 1 );
+
+			// In rows of 65536, some GPUs dispatch no more than 65535 groups across
+			shader.Dispatch( Math.Min( surfaces, 1 << 16 ), (surfaces + 0xFFFF) >> 16, 1 );
 
 			for ( int i = 0; i < probeSets.Length; i++ )
 			{
@@ -609,7 +607,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 		while ( pass < (int)Quality )
 		{
 			var previousPass = pass;
+			strengthBuffer.GetData( gpuSync.AsSpan() );
 			gpu.Restart();
+
 			for ( var traced = 0; traced < budget && pass < (int)Quality; )
 			{
 				var count = Math.Min( budget - traced, placed.Length - next );
@@ -625,15 +625,16 @@ public sealed partial class BakedLightmap : ISceneCompile
 			}
 
 			strengthBuffer.GetData( gpuSync.AsSpan() );
-			gpu.Stop();
+			var traceTime = Math.Max( gpu.Elapsed.TotalMilliseconds, 0.1 );
+
+			// One dispatch stays under 65535 groups
+			budget = Math.Clamp( (int)(budget * Math.Clamp( 16 / traceTime, 0.5, 2 )), 1 << 10, 1 << 21 ) & ~63;
 
 			if ( pass != previousPass )
 				Report( $"Tracing · {pass:n0} of {(int)Quality:n0} passes", pass );
 
 			// Not Component.Task, which waits on scene time
 			await System.Threading.Tasks.Task.Delay( 1, cancel.Token );
-			var scale = gpu.Elapsed.TotalMilliseconds > 100 ? 0.5f : gpu.Elapsed.TotalMilliseconds > 16 ? 0.7f : 1.25f;
-			budget = Math.Clamp( (int)(budget * scale), 1 << 12, 1 << 22 ) & ~63;
 
 			// Four times a second is live enough
 			if ( previewed.ElapsedMilliseconds < 250 ) continue;
@@ -861,6 +862,14 @@ public sealed partial class BakedLightmap : ISceneCompile
 		{
 			colour = (Average( material.FirstTexture ) ?? colour) * Tint( material, "g_flTintColor" ) * Tint( material, "g_vColorTint" );
 
+			// As standard.shader's self illumination
+			if ( material.GetFeature( "F_SELF_ILLUM" ) != 0 )
+			{
+				float Value( string name, float fallback ) => material.TryValue( name, out var v ) ? v.x : fallback;
+				var tint = material.TryValue( "SelfIllumTint", out var t ) ? new Vector3( MathF.Pow( t.x, 2.2f ), MathF.Pow( t.y, 2.2f ), MathF.Pow( t.z, 2.2f ) ) : Vector3.One;
+				emission = (Average( material.GetTexture( "SelfIllumMask" ) ) ?? Vector3.One) * tint * MathF.Pow( 2, Value( "SelfIllumBrightness", 0 ) ) * Math.Clamp( Value( "SelfIllumScale", 1 ), 0, 1 );
+				emission = Vector3.Lerp( emission, emission * colour, Value( "SelfIllumAlbedoFactor", 1 ) );
+			}
 		}
 		catch ( Exception e )
 		{
@@ -892,6 +901,65 @@ public sealed partial class BakedLightmap : ISceneCompile
 	}
 
 	static Vector4 WorldTangent( Transform transform, Vector4 tangent ) => new( transform.Rotation * (new Vector3( tangent.x, tangent.y, tangent.z ) * transform.Scale), tangent.w );
+
+	/// <summary>
+	/// A terrain's heightmap as triangles that cast shadows and bounce light, each the colour of its base layer, whatever its
+	/// realtime Cast Shadows (off by default). It has no place in the lightmap, the probes light it.
+	/// </summary>
+	static void AddTerrain( Terrain terrain, List<Vector3> vertices, List<BakeTriangle> triangles, List<BakeSurface> surfaces )
+	{
+		if ( terrain.Storage is not { HeightMap: { } heights, ControlMap: { } control, Resolution: > 1 } storage )
+			return;
+
+		var grey = MaterialColours( null ).Albedo;
+		var layers = Math.Max( 1, storage.Materials.Count );
+		var first = (uint)surfaces.Count;
+
+		for ( int i = 0; i < layers; i++ )
+		{
+			var albedo = grey;
+			try { albedo = Average( storage.Materials.ElementAtOrDefault( i )?.BCRTexture ) ?? grey; }
+			catch ( Exception e ) { Log.Warning( $"Lightmap bake couldn't read terrain layer {i}'s colour: {e.Message}" ); }
+			surfaces.Add( new BakeSurface( new Vector4( albedo.Clamp( 0, 1 ), 0 ), default ) );
+		}
+
+		// At most 1024 cells across, two million triangles, skipping texels on a bigger heightmap
+		var res = storage.Resolution;
+		var step = (res + 1023) / 1024;
+		var cells = (res - 1 + step - 1) / step;
+		var (texel, height, transform) = (storage.TerrainSize / res, storage.TerrainHeight / ushort.MaxValue, terrain.WorldTransform);
+
+		int At( int i ) => Math.Min( i * step, res - 1 );
+
+		// Texel centres, as the terrain draws them
+		var points = new Vector3[(cells + 1) * (cells + 1)];
+		for ( int y = 0; y <= cells; y++ )
+			for ( int x = 0; x <= cells; x++ )
+				points[y * (cells + 1) + x] = transform.PointToWorld( new Vector3( (At( x ) + 0.5f) * texel, (At( y ) + 0.5f) * texel, heights[At( y ) * res + At( x )] * height ) );
+
+		void Triangle( int a, int b, int c, uint surface )
+		{
+			vertices.Add( points[a] );
+			vertices.Add( points[b] );
+			vertices.Add( points[c] );
+			triangles.Add( new BakeTriangle( surface, new Vector2( -1 ), default, default ) );
+		}
+
+		for ( int y = 0; y < cells; y++ )
+		{
+			for ( int x = 0; x < cells; x++ )
+			{
+				var material = new CompactTerrainMaterial( control[At( y ) * res + At( x )] );
+				if ( material.IsHole ) continue;
+
+				// Wound to face up, as a surface faces its normals
+				var surface = first + (uint)Math.Min( material.BaseTextureId, layers - 1 );
+				var corner = y * (cells + 1) + x;
+				Triangle( corner, corner + 1, corner + cells + 2, surface );
+				Triangle( corner, corner + cells + 2, corner + cells + 1, surface );
+			}
+		}
+	}
 
 	static readonly float[] blurKernel = [1, 4, 6, 4, 1];
 

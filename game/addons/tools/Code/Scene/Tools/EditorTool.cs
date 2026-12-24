@@ -508,6 +508,17 @@ public class EditorTool : IDisposable
 
 	}
 
+	internal void DeselectOnEmptyClick()
+	{
+		if ( !Gizmo.HasMouseFocus || !Gizmo.WasLeftMouseReleased || Gizmo.Pressed.Any || IsBoxSelecting )
+			return;
+
+		using ( Scene.Editor?.UndoScope( "Deselect all" ).Push() )
+			EditorScene.Selection.Clear();
+
+		EditorUtility.InspectorObject = null;
+	}
+
 	/// <summary>Object selection is committed once on release, like Hammer.</summary>
 	protected void SelectObjectsInBox( Frustum frustum, bool isFinal )
 	{

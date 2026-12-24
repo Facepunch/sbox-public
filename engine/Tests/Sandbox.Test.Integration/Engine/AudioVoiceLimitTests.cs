@@ -1,4 +1,5 @@
 using Sandbox.Audio;
+using Sandbox.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,7 +13,7 @@ namespace EngineTests;
 /// Each run also writes its output to a wav in %TEMP%/sbox-voice-limit to listen to.
 /// </summary>
 [TestClass, DoNotParallelize]
-public unsafe class AudioVoiceLimitTests
+public class AudioVoiceLimitTests
 {
 	const int Rate = 48000;
 	static readonly int[] LoopHz = [110, 138, 165, 196, 220, 247, 262, 294, 330];
@@ -135,8 +136,7 @@ public unsafe class AudioVoiceLimitTests
 		{
 			for ( int ch = 0; ch < 2; ch++ )
 			{
-				using var pin = output.Get( Math.Min( ch, output.ChannelCount - 1 ) ).DataPointer( out var ptr );
-				_channels[ch].AddRange( new Span<float>( (float*)ptr, AudioEngine.MixBufferSize ) );
+				_channels[ch].AddRange( output.Get( Math.Min( ch, output.ChannelCount - 1 ) ).Buffer );
 			}
 		}
 
@@ -527,28 +527,21 @@ public unsafe class AudioVoiceLimitTests
 		Assert.AreEqual( 0, meter.Result().Clicks );
 	}
 
-	static SoundFile LoadOpus( string name, out HResourceManifest manifest )
+	static SoundFile LoadOpus( string name )
 	{
-		manifest = NativeEngine.g_pResourceSystem.LoadResourceInManifest( name );
+		using var scope = SyncContext.Scope( SyncContext.MainThread );
+		var file = SoundFile.Load( name );
+		RequireMixing( file );
 		var timer = Stopwatch.StartNew();
-		while ( !NativeEngine.g_pResourceSystem.IsManifestLoaded( manifest ) )
+		var load = file.LoadAsync();
+		while ( !load.IsCompleted )
 		{
 			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10, name );
 			NativeEngine.g_pResourceSystem.UpdateSimple();
+			SyncContext.MainThread.ProcessQueue();
 			System.Threading.Thread.Sleep( 1 );
 		}
-
-		var file = SoundFile.Load( name );
-		RequireMixing( file );
-		file.Preload();
-		// Hold a reference while the native sound update delivers the async sample data.
-		using var prime = new AudioSampler( file.native.CreateMixer() );
-		while ( !prime.IsReadyToMix )
-		{
-			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10, name );
-			g_pSoundSystem.Update( false );
-			System.Threading.Thread.Sleep( 1 );
-		}
+		Assert.IsTrue( load.GetAwaiter().GetResult(), name );
 		Assert.AreEqual( SoundFormat.Opus, file.Format );
 		return file;
 	}
@@ -560,42 +553,34 @@ public unsafe class AudioVoiceLimitTests
 		if ( !File.Exists( Path.Combine( TestAppSystem.GameFolder(), "core", name + "_c" ) ) )
 			Missing.Content( $"Missing compiled sound {name}" );
 
-		HResourceManifest manifest = default;
-		try
+		var file = LoadOpus( name );
+		using var reference = new AudioSampler( file.CreateVoice() );
+		using var sampled = new AudioSampler( file.CreateVoice() );
+		for ( int i = 0; i < 250; i++ )
 		{
-			var file = LoadOpus( name, out manifest );
-			using var reference = new AudioSampler( file.native.CreateMixer() );
-			using var sampled = new AudioSampler( file.native.CreateMixer() );
-			for ( int i = 0; i < 250; i++ )
-			{
-				var pitch = i % 2 == 0 ? 1.21f : 0.83f;
-				var audible = i is >= 24 and < 37 or >= 66 and < 80;
-				if ( i == 52 )
-					sampled.SamplePosition = reference.SamplePosition = 17000;
+			var pitch = i % 2 == 0 ? 1.21f : 0.83f;
+			var audible = i is >= 24 and < 37 or >= 66 and < 80;
+			if ( i == 52 )
+				sampled.SamplePosition = reference.SamplePosition = 17000;
 
-				Assert.AreEqual( reference.Sample( pitch ), sampled.Sample( pitch, audible ), $"Buffer {i}" );
-				Assert.AreEqual( reference.ShouldContinueMixing, sampled.ShouldContinueMixing );
-				if ( audible )
+			Assert.AreEqual( reference.Sample( pitch ), sampled.Sample( pitch, audible ), $"Buffer {i}" );
+			Assert.AreEqual( reference.ShouldContinueMixing, sampled.ShouldContinueMixing );
+			if ( audible )
+			{
+				// Opus seeks use a bounded preroll, so compare alignment rather than exact PCM.
+				var expected = reference.GetLastReadSamples().Get( 0 ).Buffer;
+				var actual = sampled.GetLastReadSamples().Get( 0 ).Buffer;
+				double dot = 0, energy = 0, other = 0;
+				for ( int j = 0; j < actual.Length; j++ )
 				{
-					// Opus seeks use a bounded preroll, so compare alignment rather than exact PCM.
-					var expected = reference.GetLastReadSamples().Get( 0 ).Buffer;
-					var actual = sampled.GetLastReadSamples().Get( 0 ).Buffer;
-					double dot = 0, energy = 0, other = 0;
-					for ( int j = 0; j < actual.Length; j++ )
-					{
-						dot += actual[j] * expected[j];
-						energy += actual[j] * actual[j];
-						other += expected[j] * expected[j];
-					}
-					Assert.IsTrue( dot > 0.95 * Math.Sqrt( energy * other ), $"Buffer {i}" );
+					dot += actual[j] * expected[j];
+					energy += actual[j] * actual[j];
+					other += expected[j] * expected[j];
 				}
-				if ( !reference.ShouldContinueMixing ) break;
+				Assert.IsTrue( dot > 0.95 * Math.Sqrt( energy * other ), $"Buffer {i}" );
 			}
-			Assert.IsFalse( sampled.ShouldContinueMixing );
+			if ( !reference.ShouldContinueMixing ) break;
 		}
-		finally
-		{
-			NativeEngine.g_pResourceSystem.DestroyResourceManifest( manifest );
-		}
+		Assert.IsFalse( sampled.ShouldContinueMixing );
 	}
 }

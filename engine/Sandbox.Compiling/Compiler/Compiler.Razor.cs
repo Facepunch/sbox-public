@@ -54,9 +54,20 @@ partial class Compiler
 				{
 					// Use the existing RazorProcessor to generate C# code from the Razor file
 					// Pass the root namespace so Razor can auto-generate @namespace directives from folder structure
-					var generatedCode = Sandbox.Razor.RazorProcessor.GenerateFromSource( file.Text, file.LocalPath, archive.Configuration.RootNamespace, !archive.Version_UsesOldRazorNamespaces );
+					var document = Sandbox.Razor.RazorProcessor.GenerateDocument( file.Text, file.LocalPath, archive.Configuration.RootNamespace, !archive.Version_UsesOldRazorNamespaces );
 
-					var sourceText = SourceText.From( generatedCode, Encoding.UTF8 );
+					// Report tags with no name (RZ9984) against the .razor file. Razor recovers from other markup errors,
+					// like unclosed tags, and existing panels build with them, so those can't fail the compile.
+					var razorSource = SourceText.From( file.Text );
+					foreach ( var error in document.Diagnostics.Where( x => x.Id == "RZ9984" ) )
+					{
+						var start = Math.Clamp( error.Span.AbsoluteIndex, 0, razorSource.Length );
+						var range = new TextSpan( start, Math.Clamp( error.Span.Length, 0, razorSource.Length - start ) );
+						var desc = new DiagnosticDescriptor( error.Id, "Razor Error", "{0}", "razor", DiagnosticSeverity.Error, true );
+						diagnostics.Add( Diagnostic.Create( desc, Location.Create( file.LocalPath, range, razorSource.Lines.GetLinePositionSpan( range ) ), error.GetMessage() ) );
+					}
+
+					var sourceText = SourceText.From( document.GeneratedCode, Encoding.UTF8 );
 					if ( tree is not null )
 					{
 						tree = tree.WithChangedText( sourceText );

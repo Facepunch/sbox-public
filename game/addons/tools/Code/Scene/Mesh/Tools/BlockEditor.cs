@@ -16,6 +16,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 	Vector3 _dragStartPos;
 	bool _dragStarted;
+	bool _flipped;
 	SceneObject _previewObject;
 	ToolRenderable _previewWireframe;
 	readonly List<Vector3> _previewPositions = [];
@@ -52,7 +53,9 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 		foreach ( var face in primitive.Faces )
 		{
-			var index = mesh.AddFace( [.. face.Indices.Select( x => vertices[x] )] );
+			var corners = face.Indices.Select( x => vertices[x] ).ToArray();
+			if ( _flipped ) Array.Reverse( corners );
+			var index = mesh.AddFace( corners );
 			mesh.SetFaceMaterial( index, material );
 		}
 
@@ -77,6 +80,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		}
 
 		_box = null;
+		_flipped = false;
 		ConstructionFrame = Transform.Zero;
 	}
 
@@ -222,6 +226,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		PopUndo();
 
 		_box = null;
+		_flipped = false;
 		_dragStarted = false;
 		_resizeDragging = false;
 		ConstructionFrame = Transform.Zero;
@@ -322,6 +327,20 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	public override Widget CreateWidget()
 	{
 		return new BlockEditorWidget( this, BuildPreview );
+	}
+
+	void FlipFaces()
+	{
+		if ( !CanBuild ) return;
+
+		void Flip()
+		{
+			_flipped = !_flipped;
+			BuildPreview();
+		}
+
+		Flip();
+		PushUndo( "Flip Preview Faces", Flip, Flip );
 	}
 
 	void BuildPreview()
@@ -444,9 +463,13 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			BuildControlSheet();
 
 			AddShortcuts(
-				("Align to Surface", "Shift + Drag")
+				("Align to Surface", "Shift + Drag"),
+				("Flip Faces", EditorShortcuts.GetDisplayKeys( "mesh.primitive-flip-faces" ))
 			);
 		}
+
+		[Shortcut( "mesh.primitive-flip-faces", "F", typeof( SceneViewWidget ) )]
+		void FlipFaces() => _editor.FlipFaces();
 
 		void OnPrimitiveSelected( Type type )
 		{

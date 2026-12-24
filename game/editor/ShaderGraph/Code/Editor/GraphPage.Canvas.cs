@@ -215,11 +215,15 @@ internal sealed partial class GraphPage
 		}
 	}
 
+	private static readonly Color ConnectionHighlight = Color.FromBytes( 78, 242, 191 );
+
 	private void HoverConnection( GraphSocket origin, GraphSocket hovered )
 	{
 		if ( !view.IsVisible ) return;
 		if ( (origin as InterfaceSocket ?? hovered as InterfaceSocket) is {} pin )
 		{
+			if ( (origin as ShaderSocket ?? hovered as ShaderSocket) is {} child && CanConnectInterface( pin, child ) )
+				view.SnapToHoveredSocket( ConnectionHighlight );
 			owner.Hint( pin.Child == null ? pin.Tooltip : pin.IsOutput
 				? "Drag to another input to share this value. Alt+click a child input to disconnect its branch."
 				: "Drag to another output to change this pin. Edit its name in Properties." );
@@ -234,7 +238,9 @@ internal sealed partial class GraphPage
 
 		var input = start.IsOutput ? end : start;
 		var output = start.IsOutput ? start : end;
-		owner.Hint( document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port ) ?? $"Connect {output.Port} to {input.Port}" );
+		var error = document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port );
+		if ( error == null ) view.SnapToHoveredSocket( ConnectionHighlight );
+		owner.Hint( error ?? $"Connect {output.Port} to {input.Port}" );
 	}
 
 	internal void Deactivate()

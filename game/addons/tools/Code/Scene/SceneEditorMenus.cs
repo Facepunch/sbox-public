@@ -106,25 +106,11 @@ public static class SceneEditorMenus
 		// Store selection as array because we are modifying the enumerable before deletion
 		var objects = EditorScene.Selection.OfType<GameObject>().Where( x => x.IsDeletable() ).ToArray();
 
+		if ( objects.Length == 0 ) return;
+
 		using ( SceneEditorSession.Active.UndoScope( "Delete Object(s)" ).WithGameObjectDestructions( objects ).Push() )
 		{
-			var lastSelected = objects.LastOrDefault();
-			if ( lastSelected != null )
-			{
-				var nextSelect = lastSelected.GetNextSibling( false );
-				while ( nextSelect.IsValid() && nextSelect.Flags.Contains( GameObjectFlags.Hidden ) )
-					nextSelect = nextSelect.GetNextSibling( false );
-
-				for ( var p = lastSelected.Parent; !nextSelect.IsValid() && p.IsValid(); p = p.Parent )
-					if ( p is not Scene && !p.Flags.Contains( GameObjectFlags.Hidden ) )
-						nextSelect = p;
-
-				if ( SceneEditorSession.Active.Selection.Contains( lastSelected ) )
-				{
-					SceneEditorSession.Active.Selection.Clear();
-					SceneEditorSession.Active.Selection.Add( nextSelect );
-				}
-			}
+			EditorScene.Selection.Clear();
 
 			foreach ( var go in objects )
 			{
@@ -153,6 +139,44 @@ public static class SceneEditorMenus
 		}
 
 		selectedObjects.First().Scene.Editor.FrameTo( bbox );
+	}
+
+	internal static void AddCenterProbeOriginsOption( SceneEditorSession session, Menu menu )
+	{
+		var probes = session.Selection.OfType<GameObject>()
+			.Select( go => go.GetComponent<EnvmapProbe>( true ) )
+			.Where( probe => probe.IsValid() )
+			.ToArray();
+
+		if ( probes.Length == 0 ) return;
+
+		const string title = "Center Probe Origins in Bounds";
+		var option = menu.AddOption( title, "center_focus_strong", () =>
+		{
+			using var undo = session.UndoScope( title )
+				.WithGameObjectChanges( probes.Select( p => p.GameObject ), GameObjectUndoFlags.Components )
+				.WithGameObjectChanges( probes.SelectMany( p => p.GameObject.Children ), GameObjectUndoFlags.Properties )
+				.Push();
+
+			foreach ( var probe in probes )
+			{
+				var center = probe.Bounds.Center;
+				if ( center == Vector3.Zero ) continue;
+
+				probe.WorldPosition = probe.WorldTransform.PointToWorld( center );
+				probe.Bounds = BBox.FromPositionAndSize( Vector3.Zero, probe.Bounds.Size );
+
+				foreach ( var child in probe.GameObject.Children )
+					child.LocalPosition -= center;
+
+				// Combined probes share an origin, but light volume bounds ignore object scale.
+				if ( probe.GetComponent<LightProbeVolume>( true ) is { } volume )
+					volume.Bounds += -center * probe.WorldScale;
+			}
+		} );
+
+		if ( probes.Any( p => p.Mode == EnvmapProbe.EnvmapProbeMode.Baked ) )
+			option.ToolTip = "Rebake the probes after centering to capture reflections from their new origins.";
 	}
 
 	[Menu( "Editor", "Scene/Align To View" )]

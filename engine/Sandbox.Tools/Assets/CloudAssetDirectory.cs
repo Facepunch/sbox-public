@@ -216,20 +216,12 @@ internal class CloudAssetDirectory : IDisposable
 		ValidateFiles();
 		RebuildCaches();
 
-		Log.Info( "Validating cloud packages" );
+		// Keep the revision and its links even if ValidateFiles removed a missing file.
+		// Project loading needs the original manifest to restore unpinned references.
 		foreach ( var cached in packages.FindAll().ToArray() )
 		{
 			var package = FromCached( cached );
-			var ident = package.FullIdent;
-
-			if ( !ValidatePackage( package ) )
-			{
-				Log.Info( $"'{ident}' failed to validate, removing" );
-				RemovePackage( package );
-				continue;
-			}
-
-			packageCache[ident] = package;
+			packageCache[package.FullIdent] = package;
 		}
 
 		PruneOrphanedFiles();
@@ -302,16 +294,6 @@ internal class CloudAssetDirectory : IDisposable
 			files.Delete( path );
 			filesByPath.Remove( path );
 		}
-	}
-
-	IEnumerable<File> GetFilesForPackage( string fullIdent, long revision )
-	{
-		if ( !linksByPackage.TryGetValue( (fullIdent, revision), out var linkList ) )
-			return Enumerable.Empty<File>();
-
-		return linkList
-			.Select( l => filesByPath.TryGetValue( l.Path, out var f ) ? f : null )
-			.Where( f => f != null );
 	}
 
 	/// <summary>
@@ -483,6 +465,19 @@ internal class CloudAssetDirectory : IDisposable
 	}
 
 	/// <summary>
+	/// A failed replacement must not reserve the path against an older installed revision.
+	/// Keep package links so validation still sees the missing file.
+	/// </summary>
+	internal void ForgetFailedDownload( File record )
+	{
+		if ( record is null || !filesByPath.TryGetValue( record.Path, out var current ) || !ReferenceEquals( record, current ) )
+			return;
+
+		files.Delete( record.Path );
+		filesByPath.Remove( record.Path );
+	}
+
+	/// <summary>
 	/// Create an association between an existing file and a package.
 	/// </summary>
 	public void AddPackageLink( string path, Package package )
@@ -588,29 +583,25 @@ internal class CloudAssetDirectory : IDisposable
 		Log.Info( $"..removed {toRemove.Count} entries" );
 	}
 
-	/// <summary>
-	/// Validate that the files in this package are all present and correct.
-	/// </summary>
-	internal bool ValidatePackage( Package package )
+	bool IsPresent( File file ) => file is not null && fileSystem.FileExists( file.Path ) && fileSystem.FileSize( file.Path ) == file.Size;
+
+	internal bool HasPrimaryFile( string path )
 	{
-		if ( !linksByPackage.TryGetValue( (package.FullIdent, package.Revision.VersionId), out var linkList ) )
-			return true;
+		// PrimaryAsset names the resource even when the package ships only its compiled file.
+		return (TryGetFile( path + "_c", out var file ) || TryGetFile( path, out file )) && IsPresent( file );
+	}
 
-		return linkList.AsParallel().All( link =>
-		{
-			if ( !filesByPath.TryGetValue( link.Path, out var f ) )
-				return false; // link to nonexistent file?
+	internal Task<bool> ValidatePackageAsync( Package package, CancellationToken token = default )
+	{
+		token.ThrowIfCancellationRequested();
+		var ident = package.FullIdent;
+		if ( !linksByPackage.TryGetValue( (ident, package.Revision.VersionId), out var links ) )
+			return Task.FromResult( true );
 
-			if ( !fileSystem.FileExists( f.Path ) )
-				return false;
-
-			if ( fileSystem.FileSize( f.Path ) != f.Size )
-				return false;
-
-			// crc?
-
-			return true;
-		} );
+		// Snapshot on the main thread so a worker never reads the dictionaries during an install.
+		var snapshot = links.Select( link => (link.Path, File: filesByPath.GetValueOrDefault( link.Path )) ).ToArray();
+		// Old links can point to files now shipped in core or otherwise skipped by the installer.
+		return Task.Run( () => snapshot.All( x => IsPresent( x.File ) || !AssetSystem.NeedsCloudFile( ident, x.Path ) ), token );
 	}
 
 	/// <summary>

@@ -259,7 +259,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		}
 		else
 		{
-			// Publishing a paint preview creates a render model. Coalesce fast brush
+			// Publishing a vertex preview creates a render model. Coalesce fast brush
 			// updates without dropping dirty vertices or delaying an explicit rebuild.
 			if ( !immediate && !_nextPaintPreview ) return;
 
@@ -267,6 +267,8 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			{
 				_nextPaintPreview = 1f / 60f;
 				_paintedModel = painted;
+				if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Subdivision ) )
+					_editorEdges?.MarkDirty();
 				if ( _sceneObject.IsValid() )
 					_sceneObject.Model = painted;
 			}
@@ -301,6 +303,9 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 				Mesh.IsDirty = false;
 		}
 
+		if ( LightmapOffset is not null )
+			UpdateLightmap();
+
 		base.TransformChanged( root );
 	}
 
@@ -308,12 +313,13 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	{
 		if ( Shapes.Count == 0 ) return;
 
-		// PolygonMesh emits one shape per physics part, in model order.
+		// Shapes follow model order. Creation stops at the first rejected part to preserve this mapping.
 		var index = 0;
 		foreach ( var body in Model.Physics.Parts )
 		{
 			foreach ( var part in body.Parts )
 			{
+				if ( index == Shapes.Count ) return;
 				var shape = Shapes[index++];
 				shape.Surface = Surface ?? part.Surface;
 				if ( part is PhysicsGroupDescription.BodyPart.MeshPart mesh && shape._shape is PhysicsShape3d physics )
@@ -345,8 +351,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 					{
 						shape = targetBody.AddShape( mesh, bx, false, true );
 					}
-					Assert.NotNull( shape, "Mesh shape was null" );
-
+					if ( shape is null ) yield break;
 					yield return shape;
 				}
 			}
@@ -357,6 +362,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 					PhysicsShape shape;
 					using ( targetBody._body.UseShapeSurface( sphere.Surface ) )
 						shape = targetBody.AddSphereShape( bx.PointToWorld( sphere.Sphere.Center ), sphere.Sphere.Radius * MathF.Abs( bx.UniformScale ) );
+					if ( shape is null ) yield break;
 					yield return shape;
 				}
 			}
@@ -367,6 +373,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 					PhysicsShape shape;
 					using ( targetBody._body.UseShapeSurface( capsule.Surface ) )
 						shape = targetBody.AddCapsuleShape( bx.PointToWorld( capsule.Capsule.CenterA ), bx.PointToWorld( capsule.Capsule.CenterB ), capsule.Capsule.Radius * MathF.Abs( bx.UniformScale ) );
+					if ( shape is null ) yield break;
 					yield return shape;
 				}
 			}
@@ -379,7 +386,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 					{
 						shape = targetBody.AddShape( hull, bx );
 					}
-					Assert.NotNull( shape, "Hull shape was null" );
+					if ( shape is null ) yield break;
 					yield return shape;
 				}
 			}

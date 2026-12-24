@@ -1,0 +1,150 @@
+using Editor.Graphs;
+using UI = Sandbox.UI;
+
+namespace Editor.AnimGraph;
+
+public sealed partial class View
+{
+	private void ShowNodeMenu( NodeItem item )
+	{
+		var node = ((Card)item).Node;
+		var menu = new UI.Menu();
+		if ( _window.GetNavigationAction( node ) is {} open )
+			menu.AddOption( open.Text, "open_in_full", open.Action );
+		if ( node is IParameterReference reference && reference.ResolveParameter() is {} parameter )
+			menu.AddOption( "Find Usages", "manage_search", () => _window.FindParameterUsages( parameter ) );
+		if ( node.CreateContextMenu( _window ) is {} commands )
+		{
+			foreach ( var option in commands.Options )
+			{
+				var action = option.Clicked;
+				option.Clicked = () => { action?.Invoke(); Commit( option.Text ); };
+			}
+			menu.AddOption( commands );
+		}
+		if ( menu.HasOptions ) menu.AddSeparator();
+
+		menu.AddOption( "Rename", "edit", () => _window.StartNodeRename( node ) ).Shortcut = "F2";
+		menu.AddOption( "Cut", "content_cut", CutSelection ).Enabled = node.CanClone && node.CanRemove;
+		menu.AddOption( "Copy", "content_copy", CopySelection ).Enabled = node.CanClone;
+		menu.AddOption( "Duplicate", "file_copy", DuplicateSelection ).Enabled = node.CanClone;
+		menu.AddOption( "Delete", "delete", DeleteSelection ).Enabled = node.CanRemove;
+		menu.AddSeparator();
+		menu.AddOption( "Comment Selection", "notes", () => AddComment( node.Position ) );
+		var canExtract = TryCreateExtractionPlan( out var plan, out var reason );
+		var extract = menu.AddOption( "Extract to AnimGraph...", "account_tree", () => ExtractSelection( plan ) );
+		extract.Enabled = canExtract;
+		extract.Tooltip = reason;
+		menu.AddOption( "Fit View", "fit_screen", FitView );
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
+	}
+
+	private void ShowWireMenu( GraphSocket socket, Vector2 point )
+	{
+		if ( socket is not Port { Plug: AnimPlugIn input } || input.ConnectedOutput is not {} output ) return;
+		var menu = new UI.Menu();
+		menu.AddOption( "Insert Reroute", "route", () =>
+		{
+			var node = new RerouteNode { Position = SnapPosition( point ), Graph = Graph };
+			Graph.AddNode( node );
+			input.ConnectedOutput = null;
+			node.Inputs.Single().ConnectedOutput = output;
+			input.ConnectedOutput = node.Outputs.Single();
+			Commit( "Insert Reroute" );
+		} );
+		menu.AddOption( "Disconnect", "link_off", () => Disconnect( socket ) );
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
+	}
+
+	private void AddComment( Vector2 point )
+	{
+		var area = Selection.Count > 0 ? SelectionBounds.Grow( 46 ) : new Rect( point, new Vector2( 320, 180 ) );
+		AddNodes( [new CommentNode { Position = area.TopLeft, Size = area.Size }], "Add Comment" );
+	}
+
+	private void OpenPalette( GraphSocket socket, Vector2 point )
+	{
+		var origin = (socket as Port)?.Plug;
+		var choices = new List<ChoicePopup.Choice>();
+		if ( origin == null )
+		{
+			choices.Add( new( "Comment", "notes", "Organize", () => AddComment( point ) ) );
+			choices.Add( new( "Fit View", "fit_screen", "View", FitView ) );
+			if ( CanPasteSelection() ) choices.Add( new( "Paste", "content_paste", "Edit", () => PasteSelection() ) );
+		}
+
+		choices.Add( new( "Reroute", "route", "Organize", () => Create( new RerouteNode() ) ) );
+		foreach ( var type in Graph.GetRelevantNodes().OrderBy( t => t.DisplayInfo.Group ).ThenBy( t => t.DisplayInfo.Name ) )
+		{
+			if ( origin != null && origin.Type != typeof( object ) )
+			{
+				if ( origin is AnimPlugIn && !type.TryGetOutput( origin.Type, out _ ) ) continue;
+				if ( origin is AnimPlugOut && !type.TryGetInput( origin.Type, out _ ) ) continue;
+			}
+			var info = type.DisplayInfo;
+			choices.Add( new( info.Name, info.Icon, info.Group, () => Create( type.CreateNode( Graph ) ), info.Description ) );
+		}
+
+		if ( origin is not AnimPlugOut )
+		{
+			foreach ( var parameter in Graph.Root.AllParameters )
+			{
+				if ( origin != null && origin.Type != typeof( object ) && ParameterReference( parameter ).Outputs.First().Type != origin.Type ) continue;
+				choices.Add( new( parameter.Name, "tune", "Parameters", () => Create( ParameterReference( parameter ) ) ) );
+			}
+		}
+		new ChoicePopup( this, "Add node", choices );
+
+		void Create( Node node )
+		{
+			node.Position = SnapPosition( point );
+			node.Graph = Graph;
+			if ( origin is AnimPlugIn target )
+			{
+				if ( node.Outputs.FirstOrDefault( target.CanConnect ) is not {} output ) return;
+				target.ConnectedOutput = output;
+			}
+			if ( origin is AnimPlugOut source )
+			{
+				if ( node.Inputs.FirstOrDefault( input => input.CanConnect( source ) ) is not {} targetPlug ) return;
+				targetPlug.ConnectedOutput = source;
+			}
+			AddNodes( [node], "Create Node" );
+		}
+	}
+
+	internal void PlaceParameter( IParameter parameter, Vector2 screen )
+	{
+		if ( !Box.Rect.IsInside( screen ) || !IsVisible ) return;
+		var node = ParameterReference( parameter );
+		node.Position = SnapPosition( ScreenToCanvas( screen - Box.Rect.Position ) );
+		AddNodes( [node], "Add Parameter Reference" );
+	}
+
+	internal void PlaceClips( IReadOnlyList<string> clips, Vector2 screen )
+	{
+		if ( !Box.Rect.IsInside( screen ) || !IsVisible || Graph.IsValueGraph ) return;
+		var point = SnapPosition( ScreenToCanvas( screen - Box.Rect.Position ) );
+		AddNodes( clips.Select( (clip, i) => new AnimationClipNode
+		{
+			AnimationName = clip,
+			Position = point + new Vector2( 0, i * 112 )
+		} ).ToArray(), "Add Animation Clips" );
+	}
+
+	private static ParameterNode ParameterReference( IParameter parameter )
+	{
+		ParameterNode node = parameter.Type switch
+		{
+			AnimParameterType.Float => new FloatParameterReferenceNode(),
+			AnimParameterType.Bool => new BoolParameterReferenceNode(),
+			AnimParameterType.ID => new IDParameterReferenceNode(),
+			AnimParameterType.Target => new TargetParameterReferenceNode(),
+			AnimParameterType.BoneMask => new BoneMaskParameterReferenceNode(),
+			_ => new VectorParameterReferenceNode()
+		};
+		node.ParameterIdentifier = parameter.Identifier;
+		node.ParameterName = parameter.Name;
+		return node;
+	}
+}

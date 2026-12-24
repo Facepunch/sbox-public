@@ -56,17 +56,15 @@ partial class EdgeCutTool
 		selection.Clear();
 
 		foreach ( var vertex in vertices ) selection.Add( vertex );
-		foreach ( var edge in edges ) selection.Add( edge );
-
-		foreach ( var component in components )
+		SelectionTool.ClearPreviousSelections<MeshEdge>();
+		foreach ( var edge in edges )
 		{
-			var mesh = component.Mesh;
-			foreach ( var edge in edges )
-			{
-				mesh.GetFacesConnectedToEdge( edge.Handle, out var faceA, out var faceB );
-				selection.Add( new MeshFace( component, faceA ) );
-				selection.Add( new MeshFace( component, faceB ) );
-			}
+			if ( !edge.IsValid() ) continue;
+			selection.Add( edge );
+			SelectionTool.AddToPreviousSelections( edge );
+			edge.Component.Mesh.GetFacesConnectedToEdge( edge.Handle, out var faceA, out var faceB );
+			if ( faceA.IsValid ) selection.Add( new MeshFace( edge.Component, faceA ) );
+			if ( faceB.IsValid ) selection.Add( new MeshFace( edge.Component, faceB ) );
 		}
 
 		ClearCut();

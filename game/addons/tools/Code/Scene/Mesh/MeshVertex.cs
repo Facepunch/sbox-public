@@ -6,7 +6,7 @@ namespace Editor.MeshEditor;
 /// <summary>
 /// References a vertex handle and the mesh component it belongs to.
 /// </summary>
-public struct MeshVertex : IMeshElement
+public struct MeshVertex : IMeshElement, IEquatable<MeshVertex>
 {
 	[Hide, JsonInclude] public MeshComponent Component { get; private init; }
 	[Hide, JsonIgnore] public readonly VertexHandle Handle => Component.IsValid() ? Component.Mesh.VertexHandleFromIndex( HandleIndex ) : default;
@@ -24,6 +24,8 @@ public struct MeshVertex : IMeshElement
 		HandleIndex = handle.Index;
 	}
 
-	public readonly override int GetHashCode() => HashCode.Combine( Component, nameof( MeshVertex ), Handle );
+	public readonly bool Equals( MeshVertex other ) => Component == other.Component && HandleIndex == other.HandleIndex;
+	public readonly override bool Equals( object obj ) => obj is MeshVertex other && Equals( other );
+	public readonly override int GetHashCode() => HashCode.Combine( Component, HandleIndex );
 	public override readonly string ToString() => IsValid ? $"{Component.GameObject.Name} Vertex {Handle}" : "Invalid Vertex";
 }

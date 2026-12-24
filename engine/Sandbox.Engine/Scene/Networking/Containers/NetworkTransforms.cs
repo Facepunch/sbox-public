@@ -43,6 +43,8 @@ internal class NetworkTransforms : NetworkTable<Transform>
 		}
 	}
 
+	protected override bool IsValidValue( in Transform value ) => value.IsValid;
+
 	protected override void ReadSnapshot( int slot, DeltaSnapshot snapshot )
 	{
 		foreach ( var key in Keys )
@@ -50,7 +52,8 @@ internal class NetworkTransforms : NetworkTable<Transform>
 			UpdateComponentHashes( key );
 
 			var hashes = _componentHashes[key];
-			var transform = Get( key );
+			// A new key can receive a partial update first if its initial packet was lost.
+			var transform = Table.GetValueOrDefault( key, Transform.Zero );
 			var didTransformChange = false;
 
 			if ( snapshot.TryGetBytes( hashes.Position, out var position ) )
@@ -71,7 +74,7 @@ internal class NetworkTransforms : NetworkTable<Transform>
 				didTransformChange = true;
 			}
 
-			if ( !didTransformChange )
+			if ( !didTransformChange || !IsValidValue( transform ) )
 				continue;
 
 			Table[key] = transform;

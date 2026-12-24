@@ -332,6 +332,9 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		{
 			_sceneObject.Transform = Transform.InterpolatedWorld;
 		}
+
+		if ( _lightmapModel is not null && WorldScale != _lightmapSource.Item4 )
+			UpdateObject();
 	}
 
 	/// <summary>

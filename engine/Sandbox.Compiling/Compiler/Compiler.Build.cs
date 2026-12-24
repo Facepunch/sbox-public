@@ -374,6 +374,12 @@ partial class Compiler
 			];
 		}
 
+		// Razor errors leave panels broken or missing, so report those rather than the errors that follow from them
+		if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
+		{
+			return;
+		}
+
 		CSharpCompilation compiler = null;
 		var sourceUpgraded = false;
 		// Published archives need compatibility fixes in memory. Local projects apply the IDE

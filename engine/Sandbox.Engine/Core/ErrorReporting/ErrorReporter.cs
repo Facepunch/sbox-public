@@ -6,15 +6,21 @@ using static Sandbox.Api.Events;
 
 namespace Sandbox.Engine;
 
+/// <summary>A report on its way to Sentry, for attaching what the user writes about it.</summary>
+internal sealed record SentReport( string EventId, string Dsn );
+
 [SkipHotload]
 internal static class ErrorReporter
 {
+	// Sends to another project instead, the same as native's reports
+	static readonly string testDsn = Environment.GetEnvironmentVariable( "SBOX_SENTRY_DSN" ) is { Length: > 0 } dsn ? dsn : null;
+
 #if RETAIL
 	internal static bool IsUsingSentry => !Application.IsStandalone && !Application.IsUnitTest;
-	internal static string ManagedDsn => "https://4f8440da406da20cfc2834a214f2ffad@o13219.ingest.sentry.io/5715364";
+	internal static string ManagedDsn => testDsn ?? "https://4f8440da406da20cfc2834a214f2ffad@o13219.ingest.sentry.io/5715364";
 #else
-	internal static bool IsUsingSentry => false;
-	internal static string ManagedDsn => null;
+	internal static bool IsUsingSentry => testDsn is not null && !Application.IsStandalone && !Application.IsUnitTest;
+	internal static string ManagedDsn => testDsn;
 #endif
 
 	public static void Initialize()
@@ -36,7 +42,7 @@ internal static class ErrorReporter
 			config.DetectStartupTime = StartupTimeDetectionMode.None;
 		} );
 
-		ManagedExceptionReporting.Initialize();
+		if ( testDsn is null ) ManagedExceptionReporting.Initialize();
 		Logging.OnException = ReportException;
 	}
 
@@ -87,11 +93,14 @@ internal static class ErrorReporter
 		errorDeduplicate.Clear();
 	}
 
-	public static void ReportException( Exception exception )
+	public static void ReportException( Exception exception ) => Report( exception );
+
+	/// <summary>Returns null if it didn't go to Sentry.</summary>
+	public static SentReport Report( Exception exception )
 	{
 		Application.ExceptionCount++;
 
-		if ( !IsUsingSentry ) return;
+		if ( !IsUsingSentry ) return null;
 
 		// If the exception is a ?.Invoke() - we're really only interested
 		// in the underlying error, not the invocation error. So report that instead.
@@ -102,7 +111,7 @@ internal static class ErrorReporter
 
 		// A lost Borealis.Vulkan device is reported once, with what the GPU was doing (BorealisVulkanDeviceLost): the exceptions
 		// it throws on the way out aren't reports of their own
-		if ( exception is Borealis.Vulkan.GpuException { IsDeviceLost: true } ) return;
+		if ( exception is Borealis.Vulkan.GpuException { IsDeviceLost: true } ) return null;
 
 		StackTrace stackTrace = new StackTrace( exception, true );
 
@@ -125,7 +134,7 @@ internal static class ErrorReporter
 			if ( errorDeduplicate.Count( x => x == fingerprint ) > 2 )
 			{
 				// todo close game if running, return to menu
-				return;
+				return null;
 			}
 
 			errorDeduplicate.Add( fingerprint );
@@ -136,15 +145,16 @@ internal static class ErrorReporter
 		// rather than to sentry.
 		//
 		if ( TryReportPackageException( exception, stackTrace, out string source ) )
-			return;
+			return null;
 
 		// We should only get engine/menu errors via this now!
 
-		SentrySdk.CaptureException( exception, ( scope ) =>
+		var id = SentrySdk.CaptureException( exception, ( scope ) =>
 		{
 			// The source is a way for us to filter the exceptions by menu, engine, tools or addon
 			scope.SetTag( "source", source );
 		} );
+		return id == SentryId.Empty ? null : new SentReport( id.ToString(), ManagedDsn );
 	}
 
 	private static bool TryReportPackageException( Exception exception, StackTrace stackTrace, out string source )

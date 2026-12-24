@@ -512,6 +512,8 @@ public static partial class Networking
 
 	/// <summary>
 	/// Try to join the best lobby. Return true on success.
+	/// Dedicated servers missing both revision and mapident are tried last and require
+	/// a player query reply. Waiting for these replies can take up to five extra seconds.
 	/// </summary>
 	public static async Task<bool> JoinBestLobby( string ident )
 	{
@@ -520,7 +522,10 @@ public static partial class Networking
 		//
 		// try to join most populated with the fewest historic hosts
 		//
-		foreach ( var lobby in lobbies.OrderByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) ) )
+		var checks = Services.ServerPlayerChecks.Shared;
+		var ordered = lobbies.OrderBy( checks.Failed )
+			.ThenByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) );
+		await foreach ( var lobby in checks.QuickPlayCandidates( ordered ) )
 		{
 			Log.Info( $"Trying to connect to {lobby.LobbyId} ({lobby.Name}).." );
 			if ( await TryConnectSteamId( lobby.LobbyId ) )

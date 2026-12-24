@@ -123,6 +123,7 @@ public class AppSystem
 
 	public void Run()
 	{
+		var quitting = false;
 		try
 		{
 			SetupEnvironment();
@@ -143,6 +144,7 @@ public class AppSystem
 				BlockingLoopPumper.Run( pumpFrame );
 			}
 
+			quitting = true;
 			Shutdown();
 		}
 		catch ( System.Exception e )
@@ -150,8 +152,11 @@ public class AppSystem
 			if ( UsesNativeEngine )
 			{
 				ErrorReporter.Initialize();
-				ErrorReporter.ReportException( e );
+				var sent = ErrorReporter.Report( e );
 				ErrorReporter.Flush();
+
+				// Closed already as far as the user can tell, the same as a native crash then
+				if ( !quitting ) CrashDialog.Show( e, sent );
 			}
 			else log.Error( e, "Panel application failed" );
 
@@ -250,8 +255,10 @@ public class AppSystem
 		// Flush API
 		Api.Shutdown();
 
-		SoundFile.Shutdown();
+		Audio.AudioOutput.Stop();
 		SoundHandle.Shutdown();
+		Audio.MixingThread.DrainDisposals();
+		SoundFile.Shutdown();
 		DedicatedServer.Shutdown();
 
 		if ( SteamApi.SteamClient.IsValid )
@@ -386,6 +393,8 @@ public class AppSystem
 		// wait on this thread, the runtime's own at exit included, after the native dlls are unloaded
 		Tasks.SyncContext.Shutdown();
 
+		Audio.AudioOutput.Shutdown();
+
 		NativeEngine.EngineGlobal.SourceEngineShutdown( _appSystem, false );
 		// Qt window destruction during PreShutdown can enqueue more frame-end cleanup.
 		EngineLoop.DrainFrameEndDisposables();
@@ -432,9 +441,6 @@ public class AppSystem
 
 		commandLine ??= Utility.CommandLine.CommandLineString ?? System.Environment.CommandLine;
 		commandLine = commandLine.Replace( ".dll", ".exe" ); // uck
-
-		// Sound reads wave data from memory-mapped files instead of a 256 MiB arena native commits up front (S_Init)
-		commandLine += " -memory_map_sound";
 
 		_appSystem = CMaterialSystem2AppSystemDict.Create( createInfo.ToMaterialSystem2AppSystemDictCreateInfo() );
 
@@ -511,6 +517,11 @@ public class AppSystem
 		if ( !NativeEngine.EngineGlobal.SourceEngineInit( _appSystem ) )
 		{
 			throw new System.Exception( "SourceEngineInit returned false" );
+		}
+
+		if ( !_appSystem.IsDedicatedServer() && !_appSystem.IsConsoleApp() )
+		{
+			Audio.AudioOutput.Initialize();
 		}
 
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );

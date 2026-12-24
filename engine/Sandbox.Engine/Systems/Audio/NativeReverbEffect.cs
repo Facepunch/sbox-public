@@ -32,6 +32,6 @@ sealed class NativeReverbEffect : IDisposable
 		if ( !IsValid )
 			return;
 
-		_native.Apply( t60Low, t60Mid, t60High, input._native, output._native );
+		_native.Apply( t60Low, t60Mid, t60High, ref input.View, ref output.View );
 	}
 }

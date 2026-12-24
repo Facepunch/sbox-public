@@ -121,8 +121,8 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 	[WideMode, ColorUsage( false, false )]
 	Color Color { get; set; } = new Color32( 255, 0, 0 );
 
-	Dictionary<HalfEdgeHandle, Vector4> _prevColors;
-	Dictionary<HalfEdgeHandle, Vector4> _deltaColors;
+	// Keep unquantized values for just the samples touched by the current stroke.
+	readonly Dictionary<(FaceHandle Face, int Sample), Vector4> _strokeColors = [];
 
 	PolygonMesh _activeMesh;
 
@@ -287,6 +287,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 
 	public override void OnDisabled()
 	{
+		EndStroke();
 		if ( _subscribedUndoSystem is not null )
 		{
 			_subscribedUndoSystem.OnUndo -= OnUndoRedo;
@@ -380,6 +381,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 
 	public override void OnUpdate()
 	{
+		if ( _activeMesh is not null && !Gizmo.IsLeftMouseDown ) EndStroke();
 		DrawPaintableSelection();
 
 		if ( LimitMode != PaintLimitMode.Everything && Gizmo.IsShiftPressed && Gizmo.WasRightMousePressed )
@@ -470,8 +472,6 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		if ( Gizmo.WasLeftMousePressed )
 			BeginStroke( face.Component, hitPosition );
 
-		if ( _prevColors != null && Gizmo.WasLeftMouseReleased )
-			EndStroke();
 
 		if ( _activeMesh != null && mesh != _activeMesh )
 			return;
@@ -496,45 +496,65 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		var worldRadius = GetWorldRadius( hitPosition );
 		var radiusSq = worldRadius * worldRadius;
 
-		foreach ( var edge in mesh.HalfEdgeHandles )
+		var brush = GetBrushColor();
+		var mask = GetVertexMask();
+		bool blend = Mode == PaintMode.Blend;
+		foreach ( var handle in mesh.FaceHandles )
 		{
-			if ( !edge.Face.IsValid )
+			if ( LimitToActiveMaterial && mesh.GetFaceMaterial( handle ) != Tool.ActiveMaterial ) continue;
+			if ( LimitMode == PaintLimitMode.Faces && !_selectedFaceVertices.Contains( handle.Edge ) ) continue;
+			mesh.ComputeFaceNormal( handle, out var normal );
+			if ( !PaintBackfacing && faceNormal.Dot( normal ) <= 0.0f ) continue;
+
+			var points = mesh.GetSubdivisionSurface( handle, new Sphere( hitPosition, worldRadius ) ).Positions;
+			if ( points.IsEmpty && mesh.GetSubdivisionLevel( handle ) > 0 ) continue;
+			if ( !points.IsEmpty && LimitMode is not (PaintLimitMode.Edges or PaintLimitMode.Vertices) )
+			{
+				Span<Color32> paint = default;
+				for ( int i = 0; i < points.Length; i++ )
+				{
+					if ( !InBrush( points[i], out var falloff ) ) continue;
+					if ( paint.IsEmpty ) paint = mesh.EditSubdivisionPaint( handle, blend );
+					paint[i] = Paint( handle, i, paint[i], falloff );
+				}
 				continue;
+			}
 
-			if ( LimitMode != PaintLimitMode.Everything && _selectedMeshes.Count == 0 && !_selectedFaceVertices.Contains( edge ) )
-				continue;
+			var edge = handle.Edge;
+			do
+			{
+				if ( (LimitMode is not (PaintLimitMode.Edges or PaintLimitMode.Vertices) || _selectedFaceVertices.Contains( edge ))
+					&& InBrush( mesh.GetVertexPosition( edge.Vertex ), out var falloff ) )
+				{
+					if ( !points.IsEmpty )
+					{
+						int index = mesh.GetSubdivisionCornerIndex( edge );
+						var channel = mesh.EditSubdivisionPaint( handle, blend );
+						channel[index] = Paint( handle, index, channel[index], falloff );
+					}
+					else if ( blend ) mesh.SetVertexBlend( edge, Paint( handle, edge.Index, mesh.GetVertexBlend( edge ), falloff ) );
+					else mesh.SetVertexColor( edge, Paint( handle, edge.Index, mesh.GetVertexColor( edge ), falloff ) );
+				}
+				edge = edge.NextEdge;
+			}
+			while ( edge != handle.Edge );
+		}
 
-			if ( LimitToActiveMaterial && mesh.GetFaceMaterial( edge.Face ) != Tool.ActiveMaterial )
-				continue;
+		bool InBrush( Vector3 position, out float falloff )
+		{
+			falloff = 0;
+			float distance = (mesh.Transform.PointToWorld( position ) - hitPosition).LengthSquared;
+			if ( distance > radiusSq ) return false;
+			falloff = Hardness >= 1f ? 1f : 1f - (MathF.Sqrt( distance ) / worldRadius).LerpInverse( Hardness, 1f );
+			return true;
+		}
 
-			mesh.GetVertexPosition( edge.Vertex, mesh.Transform, out var p );
-			mesh.ComputeFaceNormal( edge.Face, out var vertexNormal );
-
-			var distSq = (p - hitPosition).LengthSquared;
-			if ( distSq > radiusSq )
-				continue;
-
-			if ( !PaintBackfacing && faceNormal.Dot( vertexNormal ) <= 0.0f )
-				continue;
-
-			var t = MathF.Sqrt( distSq ) / worldRadius;
-			var falloff = Hardness >= 1f ? 1f : 1f - t.LerpInverse( Hardness, 1f );
-
-			var prev = _prevColors[edge];
-			var delta = _deltaColors[edge];
-
-			_deltaColors[edge] = ApplyColorPaint(
-				prev,
-				delta,
-				GetBrushColor(),
-				GetVertexMask(),
-				Strength,
-				falloff );
-
-			var c = prev + _deltaColors[edge];
-
-			if ( Mode == PaintMode.Color ) mesh.SetVertexColor( edge, new Color( c.x, c.y, c.z, 1 ) );
-			else mesh.SetVertexBlend( edge, new Color( c.x, c.y, c.z, c.w ) );
+		Color32 Paint( FaceHandle handle, int index, Color32 original, float falloff )
+		{
+			if ( !_strokeColors.TryGetValue( (handle, index), out var current ) ) current = original.ToColor();
+			var value = ApplyColorPaint( current, brush, mask, Strength, falloff );
+			_strokeColors[(handle, index)] = value;
+			return new Color( value.x, value.y, value.z, blend ? value.w : 1f );
 		}
 
 		DrawBrush( hitPosition, faceNormal, mesh );
@@ -566,7 +586,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		if ( !closest.IsValid )
 			return;
 
-		Color sampled = mesh.GetVertexColor( closest );
+		Color sampled = SampleColor( face, closest, hitPosition, ref cornerPosition );
 
 		if ( Gizmo.WasLeftMousePressed )
 		{
@@ -580,7 +600,13 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		{
 			Gizmo.Draw.IgnoreDepth = true;
 
-			DrawCornerCluster( mesh, closest, cornerPosition, sampled );
+			if ( mesh.GetSubdivisionLevel( face.Handle ) == 0 )
+				DrawCornerCluster( mesh, closest, cornerPosition, sampled );
+			else
+			{
+				Gizmo.Draw.Color = sampled;
+				Gizmo.Draw.Sprite( cornerPosition, 10, null, false );
+			}
 
 			var textHexScope = new TextRendering.Scope
 			{
@@ -611,7 +637,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 			var isPicked = corner == closest;
 			Color c = isPicked ? sampled : mesh.GetVertexColor( corner );
 
-			var dir = GetFaceCenterWorld( mesh, corner.Face ) - cornerPosition;
+			var dir = mesh.Transform.PointToWorld( mesh.GetFaceCenter( corner.Face ) ) - cornerPosition;
 			var offset = cornerPosition + dir.Normal * MathF.Min( dir.Length * 0.3f, nudge );
 
 			Gizmo.Draw.LineThickness = 2;
@@ -621,20 +647,6 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 			Gizmo.Draw.Color = c.WithAlpha( 1 );
 			Gizmo.Draw.Sprite( offset, 16f, null, false );
 		}
-	}
-
-	static Vector3 GetFaceCenterWorld( PolygonMesh mesh, FaceHandle face )
-	{
-		mesh.GetVerticesConnectedToFace( face, out var verts );
-
-		var center = Vector3.Zero;
-		foreach ( var v in verts )
-		{
-			mesh.GetVertexPosition( v, mesh.Transform, out var p );
-			center += p;
-		}
-
-		return center / verts.Length;
 	}
 
 	static HalfEdgeHandle FindClosestFaceVertex( PolygonMesh mesh, FaceHandle face, Vector3 hitPosition, out Vector3 position )
@@ -670,7 +682,29 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		if ( !closest.IsValid )
 			return;
 
-		Color = face.Component.Mesh.GetVertexColor( closest );
+		var position = hitPosition;
+		Color = SampleColor( face, closest, hitPosition, ref position );
+	}
+
+	static Color SampleColor( MeshFace face, HalfEdgeHandle closest, Vector3 hitPosition, ref Vector3 position )
+	{
+		var mesh = face.Component.Mesh;
+		var paint = mesh.GetSubdivisionPaint( face.Handle, false );
+		var points = mesh.GetSubdivisionSurface( face.Handle ).Positions;
+		if ( paint.IsEmpty || paint.Length != points.Length ) return mesh.GetVertexColor( closest );
+
+		float distance = float.MaxValue;
+		int best = 0;
+		for ( int i = 0; i < points.Length; i++ )
+		{
+			var p = mesh.Transform.PointToWorld( points[i] );
+			float d = (p - hitPosition).LengthSquared;
+			if ( d >= distance ) continue;
+			distance = d;
+			position = p;
+			best = i;
+		}
+		return paint[best];
 	}
 
 	Vector4 GetBrushColor()
@@ -702,29 +736,13 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 			.WithComponentChanges( component )
 			.Push();
 
-		_prevColors = [];
-		_deltaColors = [];
-
-		foreach ( var edge in mesh.HalfEdgeHandles )
-		{
-			if ( !edge.Face.IsValid )
-				continue;
-
-			_prevColors[edge] = Mode == PaintMode.Color ?
-				mesh.GetVertexColor( edge ).ToColor() :
-				mesh.GetVertexBlend( edge ).ToColor();
-
-			_deltaColors[edge] = Vector4.Zero;
-		}
-
 		_lastCheckedPos = hitPosition;
 		_distanceSinceLastDrop = 0f;
 	}
 
 	void EndStroke()
 	{
-		_prevColors = null;
-		_deltaColors = null;
+		_strokeColors.Clear();
 		_activeMesh = null;
 
 		_undoScope?.Dispose();
@@ -899,6 +917,24 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 				if ( LimitToActiveMaterial && mesh.GetFaceMaterial( edge.Face ) != Tool.ActiveMaterial )
 					continue;
 
+				if ( mesh.GetSubdivisionLevel( edge.Face ) > 0 && LimitMode is not (PaintLimitMode.Edges or PaintLimitMode.Vertices) )
+				{
+					if ( edge != edge.Face.Edge ) continue;
+					mesh.ComputeFaceNormal( edge.Face, out var normal );
+					if ( !PaintBackfacing && brushNormal.Dot( normal ) <= 0 ) continue;
+					var points = mesh.GetSubdivisionSurface( edge.Face, new Sphere( brushPosition, indicatorRadius ) ).Positions;
+					if ( points.IsEmpty ) continue;
+					var paint = mesh.GetSubdivisionPaint( edge.Face, Mode == PaintMode.Blend );
+					for ( int i = 0; i < points.Length; i++ )
+					{
+						var world = mesh.Transform.PointToWorld( points[i] );
+						if ( (world - brushPosition).LengthSquared > radiusSq ) continue;
+						Gizmo.Draw.Color = i < paint.Length ? paint[i].ToColor().WithAlpha( 1 ) : GetVertexIndicatorColor( mesh, edge );
+						Gizmo.Draw.Sprite( world, 5f, null, false );
+					}
+					continue;
+				}
+
 				mesh.GetVertexPosition( edge.Vertex, mesh.Transform, out var p );
 
 				if ( (p - brushPosition).LengthSquared > radiusSq )
@@ -925,9 +961,8 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		return new Color( blend.r, blend.g, blend.b, 1 );
 	}
 
-	static Vector4 ApplyColorPaint( Vector4 prevColor, Vector4 currentDelta, Vector4 brushColor, Vector4 brushMask, float strength, float falloff )
+	static Vector4 ApplyColorPaint( Vector4 current, Vector4 brushColor, Vector4 brushMask, float strength, float falloff )
 	{
-		var current = prevColor + currentDelta;
 		var desired = current.LerpTo( brushColor, strength * falloff );
 
 		desired.x = MathX.LerpTo( current.x, desired.x, brushMask.x );
@@ -935,7 +970,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		desired.z = MathX.LerpTo( current.z, desired.z, brushMask.z );
 		desired.w = MathX.LerpTo( current.w, desired.w, brushMask.w );
 
-		return desired - prevColor;
+		return desired;
 	}
 
 	MeshFace TraceSelectedFace( out Vector3 hitPosition )
@@ -1041,39 +1076,61 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 		return targets;
 	}
 
-	internal void FillSelection()
+	enum FillAction { Fill, Invert, Reset }
+
+	internal void FillSelection() => Fill( FillAction.Fill );
+	internal void InvertSelection() => Fill( FillAction.Invert );
+	internal void ResetPaintData() => Fill( FillAction.Reset );
+
+	void Fill( FillAction action )
 	{
 		var targets = GatherFillTargets();
-
-		if ( targets.Count == 0 )
-			return;
+		if ( targets.Count == 0 ) return;
 
 		using var undo = SceneEditorSession.Active
-			.UndoScope( "Vertex Paint Fill" )
+			.UndoScope( $"Vertex Paint {action}" )
 			.WithComponentChanges( targets.Keys.ToArray() )
 			.Push();
 
-		var brush = Mode == PaintMode.Color ? (Vector4)Color : (Vector4)Blend;
+		bool blend = Mode == PaintMode.Blend;
+		var brush = blend ? (Vector4)Blend : (Vector4)Color;
 		var mask = GetVertexMask();
-
 		foreach ( var (comp, edges) in targets )
 		{
 			var mesh = comp.Mesh;
 			var falloffCache = new Dictionary<VertexHandle, float>();
-
 			foreach ( var edge in edges.Distinct() )
 			{
-				if ( !edge.Face.IsValid )
+				var face = edge.Face;
+				if ( !face.IsValid || LimitToActiveMaterial && mesh.GetFaceMaterial( face ) != Tool.ActiveMaterial ) continue;
+
+				var surface = mesh.GetSubdivisionSurface( face );
+				var points = surface.Positions;
+				if ( !points.IsEmpty )
+				{
+					bool whole = LimitMode is not (PaintLimitMode.Edges or PaintLimitMode.Vertices);
+					if ( whole && face.Edge != edge ) continue;
+					var channel = mesh.EditSubdivisionPaint( face, blend );
+					int first = whole ? 0 : mesh.GetSubdivisionCornerIndex( edge );
+					int end = whole ? points.Length : first + 1;
+					mesh.ComputeFaceNormal( face, out var normal );
+					var worldNormal = mesh.Transform.NormalToWorld( normal );
+					for ( int i = first; i < end; i++ )
+					{
+						float weight = 1f;
+						if ( action == FillAction.Fill && FillMode != PaintFillMode.Flood )
+						{
+							weight = FillMode == PaintFillMode.Curvature
+								? CurvatureFalloff( surface.Curvature( i ) )
+								: GetFillFalloff( mesh, edge.Vertex, mesh.Transform.PointToWorld( points[i] ), worldNormal );
+						}
+						channel[i] = Value( channel[i], weight );
+					}
 					continue;
+				}
 
-				if ( LimitToActiveMaterial && mesh.GetFaceMaterial( edge.Face ) != Tool.ActiveMaterial )
-					continue;
-
-				Vector4 prev = Mode == PaintMode.Color ?
-					mesh.GetVertexColor( edge ).ToColor() :
-					mesh.GetVertexBlend( edge ).ToColor();
-
-				if ( !falloffCache.TryGetValue( edge.Vertex, out var falloff ) )
+				float falloff = 1f;
+				if ( action == FillAction.Fill && FillMode != PaintFillMode.Flood && !falloffCache.TryGetValue( edge.Vertex, out falloff ) )
 				{
 					mesh.GetVertexPosition( edge.Vertex, mesh.Transform, out var vertexPosition );
 					var vertexNormal = mesh.Transform.NormalToWorld( GetVertexNormal( mesh, edge.Vertex ) );
@@ -1081,12 +1138,17 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 					falloffCache[edge.Vertex] = falloff;
 				}
 
-				var delta = ApplyColorPaint( prev, Vector4.Zero, brush, mask, Strength, falloff );
-				var c = prev + delta;
-
-				if ( Mode == PaintMode.Color ) mesh.SetVertexColor( edge, new Color( c.x, c.y, c.z, 1 ) );
-				else mesh.SetVertexBlend( edge, new Color( c.x, c.y, c.z, c.w ) );
+				if ( blend ) mesh.SetVertexBlend( edge, Value( mesh.GetVertexBlend( edge ), falloff ) );
+				else mesh.SetVertexColor( edge, Value( mesh.GetVertexColor( edge ), falloff ) );
 			}
+		}
+
+		Color32 Value( Color32 value, float weight )
+		{
+			if ( action == FillAction.Reset ) return blend ? Color.Transparent : Color.White;
+			Vector4 prev = value.ToColor();
+			var c = action == FillAction.Invert ? Vector4.One - prev : ApplyColorPaint( prev, brush, mask, Strength, weight );
+			return new Color( c.x, c.y, c.z, blend ? c.w : 1 );
 		}
 	}
 
@@ -1114,7 +1176,7 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 				mesh.ComputeFaceNormal( faceA, out var normalA );
 				mesh.ComputeFaceNormal( faceB, out var normalB );
 
-				if ( normalA.Dot( GetFaceCenter( mesh, faceB ) - GetFaceCenter( mesh, faceA ) ) >= 0f )
+				if ( normalA.Dot( mesh.GetFaceCenter( faceB ) - mesh.GetFaceCenter( faceA ) ) >= 0f )
 					continue;
 
 				var angle = MathF.Acos( normalA.Dot( normalB ).Clamp( -1f, 1f ) ).RadianToDegree();
@@ -1122,83 +1184,8 @@ public partial class VertexPaintTool( MeshTool tool ) : EditorTool
 			}
 		}
 
-		return (maxConvex / MathF.Max( CurvatureAngle, 1f )).Clamp( 0f, 1f );
+		return CurvatureFalloff( maxConvex );
 	}
 
-	static Vector3 GetFaceCenter( PolygonMesh mesh, FaceHandle face )
-	{
-		mesh.GetVerticesConnectedToFace( face, out var verts );
-
-		var center = Vector3.Zero;
-		foreach ( var v in verts )
-			center += mesh.GetVertexPosition( v );
-
-		return center / verts.Length;
-	}
-
-	internal void InvertSelection()
-	{
-		var targets = GatherFillTargets();
-
-		if ( targets.Count == 0 )
-			return;
-
-		using var undo = SceneEditorSession.Active
-			.UndoScope( "Vertex Paint Invert" )
-			.WithComponentChanges( targets.Keys.ToArray() )
-			.Push();
-
-		foreach ( var (comp, edges) in targets )
-		{
-			var mesh = comp.Mesh;
-
-			foreach ( var edge in edges.Distinct() )
-			{
-				if ( !edge.Face.IsValid )
-					continue;
-
-				if ( LimitToActiveMaterial && mesh.GetFaceMaterial( edge.Face ) != Tool.ActiveMaterial )
-					continue;
-
-				Vector4 prev = Mode == PaintMode.Color ?
-					mesh.GetVertexColor( edge ).ToColor() :
-					mesh.GetVertexBlend( edge ).ToColor();
-
-				var c = Vector4.One - prev;
-
-				if ( Mode == PaintMode.Color ) mesh.SetVertexColor( edge, new Color( c.x, c.y, c.z, 1 ) );
-				else mesh.SetVertexBlend( edge, new Color( c.x, c.y, c.z, c.w ) );
-			}
-		}
-	}
-
-	internal void ResetPaintData()
-	{
-		var targets = GatherFillTargets();
-
-		if ( targets.Count == 0 )
-			return;
-
-		using var undo = SceneEditorSession.Active
-			.UndoScope( "Vertex Paint Reset" )
-			.WithComponentChanges( targets.Keys.ToArray() )
-			.Push();
-
-		foreach ( var (comp, edges) in targets )
-		{
-			var mesh = comp.Mesh;
-
-			foreach ( var edge in edges.Distinct() )
-			{
-				if ( !edge.Face.IsValid )
-					continue;
-
-				if ( LimitToActiveMaterial && mesh.GetFaceMaterial( edge.Face ) != Tool.ActiveMaterial )
-					continue;
-
-				if ( Mode == PaintMode.Color ) mesh.SetVertexColor( edge, Color.White );
-				else mesh.SetVertexBlend( edge, Color.Transparent );
-			}
-		}
-	}
+	float CurvatureFalloff( float degrees ) => (degrees / MathF.Max( CurvatureAngle, 1f )).Clamp( 0f, 1f );
 }

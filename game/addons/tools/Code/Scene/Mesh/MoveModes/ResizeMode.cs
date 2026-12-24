@@ -43,49 +43,10 @@ public sealed class ResizeMode : MoveMode
 				}
 			}
 			Gizmo.Draw.BoundingBox( "resize", _box );
-		}
-	}
 
-	static Vector3? FindVertexSnapTarget( SelectionTool tool )
-	{
-		var meshTool = tool.Manager?.CurrentTool as MeshTool;
-		if ( meshTool?.VertexSnappingEnabled != true || !Gizmo.IsLeftMouseDown )
-			return null;
-
-		var gizmoSize = 0.5f * Gizmo.Settings.GizmoScale * Application.DpiScale;
-		var closestVertex = tool.MeshTrace.GetClosestVertex( 8 );
-
-		if ( closestVertex.IsValid() )
-		{
-			DrawVertexIndicator( "VertexSnapTarget", closestVertex.PositionWorld, gizmoSize, Color.Green, drawSprite: true );
-			return closestVertex.PositionWorld;
-		}
-
-		var nearbyVertex = tool.MeshTrace.GetClosestVertex( 50 );
-		if ( nearbyVertex.IsValid() && Vector3.DistanceBetween( nearbyVertex.PositionWorld, tool.Pivot.Position ) > 5f )
-			DrawVertexIndicator( "VertexNearby", nearbyVertex.PositionWorld, gizmoSize, Color.Red );
-
-		return null;
-	}
-
-	static void DrawVertexIndicator( string name, Vector3 position, float gizmoSize, Color color, bool drawSprite = false )
-	{
-		var cameraDistance = Gizmo.Camera.Position.Distance( position );
-		var scaledGizmo = Gizmo.Camera.Ortho
-			? SceneEditorExtensions.GetGizmoSize( position, gizmoSize * 8 )
-			: gizmoSize * (cameraDistance / 50.0f).Clamp( 0.1f, 4.0f );
-
-		using ( Gizmo.Scope( name ) )
-		{
-			Gizmo.Draw.IgnoreDepth = true;
-			Gizmo.Draw.Color = color;
-
-			if ( drawSprite )
-				Gizmo.Draw.Sprite( position, 8, null, false );
-
-			Gizmo.Transform = new Transform( position, Rotation.LookAt( Gizmo.LocalCameraTransform.Rotation.Backward ) );
-			Gizmo.Draw.LineThickness = 2;
-			Gizmo.Draw.LineCircle( 0, Vector3.Forward, scaledGizmo );
+			// Keep dimension lines in the same coordinate system as their handles.
+			if ( tool.ShowSelectionBounds )
+				DimensionDisplay.DrawBounds( _box );
 		}
 	}
 

@@ -72,6 +72,11 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		public PlanarFrustum PlanarFrustum;
 
 		/// <summary>
+		/// A copy of the view its planar reflection draws the sun's cascades for (<see cref="ReflectionLead"/>).
+		/// </summary>
+		public RenderView ReflectionLead;
+
+		/// <summary>
 		/// Whether this view is in its drawing scope, and which view's drawing asked for it, if any.
 		/// </summary>
 		public bool Rendering;
@@ -930,7 +935,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		view.ToolsView = camera.ToolsView;
 		view.ToolsVisMode = ToolsVisModeOf( camera );
 		view.Wireframe = camera.WireframeMode;
-		// A reflection draws a depth-only prepass, and no shadows unless r.reflections.shadows is on (CameraRenderer.Configure)
+		// A reflection draws a depth-only prepass, and no shadow maps of its own unless r.reflections.shadows is on
 		view.Reflection = setup.Reflection;
 		view.ReflectionShadows = setup.Reflection && CommandList.ReflectionShadows;
 

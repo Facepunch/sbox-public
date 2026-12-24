@@ -57,6 +57,53 @@ public partial class CodeArchiveTest
 		Assert.IsNull( group.BuildResult.Output );
 	}
 
+	/// <summary>
+	/// A Razor markup error fails the build with a Razor diagnostic on the .razor file,
+	/// instead of feeding broken generated code to the code generator.
+	/// </summary>
+	[TestMethod]
+	public async Task RazorMarkupErrorIsReportedOnRazorFile()
+	{
+		var archive = LegacyPanelArchive();
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "public class Other { }", path: "Other.cs" ) );
+		archive.AdditionalFiles.Add( new( """
+			@using Sandbox.UI
+			@inherits Panel
+			<root>
+				<div class="indicator"><</div>
+			</root>
+			""", "Indicator.razor" ) );
+
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ) );
+
+		Assert.IsFalse( output.Successful );
+		Assert.IsTrue( output.Diagnostics.Any( x => x.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
+			&& x.Id.StartsWith( "RZ" ) && x.Location.GetLineSpan().Path == "Indicator.razor"
+			&& x.Location.GetLineSpan().StartLinePosition.Line == 3 ), string.Join( "\n", output.Diagnostics ) );
+	}
+
+	/// <summary>
+	/// Razor recovers from an unclosed tag, so panels that already build with one keep building.
+	/// </summary>
+	[TestMethod]
+	public async Task RazorUnclosedTagStillCompiles()
+	{
+		var archive = LegacyPanelArchive();
+		// Game projects generate this using, the AddAttribute extensions Razor calls are in that namespace
+		archive.SyntaxTrees.Add( CSharpSyntaxTree.ParseText( "global using Microsoft.AspNetCore.Components;", path: "Usings.cs" ) );
+		archive.AdditionalFiles.Add( new( """
+			@using Sandbox.UI
+			@inherits Panel
+			<root>
+				<div class="indicator"><label>Hello</label>
+			</root>
+			""", "Unclosed.razor" ) );
+
+		var output = await CompileAndTest( new CodeArchive( archive.Serialize() ) );
+
+		Assert.IsTrue( output.Successful, string.Join( "\n", output.Diagnostics ) );
+	}
+
 	[TestMethod]
 	public async Task LegacyEngineArchiveResolvesForwardedGraphicsTypes()
 	{

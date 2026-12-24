@@ -5,29 +5,51 @@ public class MaterialPaletteWidget : Widget
 	const int MaxCells = 12;
 	const int PaletteColumns = 6;
 
-	readonly List<Material> _recentMaterials = new();
+	// A palette may be the only reference to a cloud material. Its local file can
+	// disappear between sessions, so retain the package alongside the asset path.
+	const string PaletteFile = "Editor/material_palettes.json";
+	const string ActiveKey = "MeshEditor.MaterialPalettes.Active";
+
+	sealed class Palette
+	{
+		public string Name { get; set; }
+		public List<Entry> Slots { get; set; } = [];
+	}
+
+	sealed record Entry( string Path, string Package )
+	{
+		[System.Text.Json.Serialization.JsonIgnore]
+		public Material Material { get; set; }
+
+		public static Entry From( Material material )
+		{
+			if ( material is null ) return null;
+
+			var path = material.ResourcePath;
+			var asset = string.IsNullOrEmpty( path ) ? null : AssetSystem.FindByPath( path );
+			return new Entry( path, asset?.Package?.FullIdent ) { Material = material };
+		}
+	}
+
+	readonly BaseFileSystem _settings = FileSystem.ProjectSettings;
+	List<Palette> _palettes = [];
+	Palette _active;
+	List<Entry> Slots => _active.Slots;
+	readonly HashSet<string> _restoring = new( StringComparer.OrdinalIgnoreCase );
 	readonly PaletteMaterialSlotWidget[] _slots;
 
-	readonly List<string> _paletteNames = new();
-	string _paletteId = "Default";
+	Button _retryLoad;
 
 	public event Action<Material> MaterialClicked;
 	public Func<Material> GetActiveMaterial { get; set; }
 
 	public string PaletteId
 	{
-		get => _paletteId;
+		get => _active.Name;
 		set
 		{
-			if ( string.IsNullOrEmpty( value ) || _paletteId == value )
-				return;
-
-			_paletteId = value;
-
-			SaveActivePalette();
-
-			LoadPaletteFromCookie();
-			Update();
+			if ( _palettes.Find( p => p.Name == value ) is { } palette && palette != _active )
+				Activate( palette );
 		}
 	}
 
@@ -58,53 +80,103 @@ public class MaterialPaletteWidget : Widget
 		}
 
 		LoadPalettes();
-		LoadPaletteFromCookie();
 	}
 
 	void LoadPalettes()
 	{
-		_paletteNames.Clear();
-
-		string rawNames;
-		try { rawNames = ProjectCookie.Get( "MeshEditor.MaterialPalettes.Names", string.Empty ); }
-		catch { rawNames = string.Empty; }
-
-		if ( string.IsNullOrWhiteSpace( rawNames ) )
+		if ( _retryLoad is not null )
 		{
-			_paletteNames.Add( "Default" );
+			_retryLoad.Destroy();
+			_retryLoad = null;
+			foreach ( var slot in _slots ) slot.Visible = true;
+			_palettes.Clear();
 		}
-		else
+
+		try
 		{
-			foreach ( var name in rawNames.Split( ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) )
+			// Before a project is mounted the editor provides an in-memory cookie store.
+			if ( _settings is null )
+				_palettes = ProjectCookie.Get<List<Palette>>( PaletteFile, [] );
+			else if ( _settings.FileExists( PaletteFile ) )
+				_palettes = _settings.ReadJson<List<Palette>>( PaletteFile );
+			else
+				ImportLegacyPalettes();
+
+			if ( _palettes is null || _palettes.Any( p => string.IsNullOrWhiteSpace( p?.Name ) || p.Slots is null ) )
+				throw new System.Text.Json.JsonException( "Invalid material palette" );
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, $"Could not load {PaletteFile}" );
+			_palettes = [];
+			foreach ( var slot in _slots ) slot.Visible = false;
+			_retryLoad = Layout.Add( new Button( "Retry", "warning" ) );
+			_retryLoad.ToolTip = $"Could not read ProjectSettings/{PaletteFile}. Fix the file and retry to enable editing.";
+			_retryLoad.Clicked += LoadPalettes;
+		}
+
+		if ( _palettes.Count == 0 )
+			_palettes.Add( new Palette { Name = "Default" } );
+
+		var active = ProjectCookie.Get( ActiveKey, string.Empty );
+		_active = _palettes.Find( p => p.Name == active ) ?? _palettes[0];
+		LoadMaterials();
+	}
+
+	void ImportLegacyPalettes()
+	{
+		var names = ProjectCookie.Get( "MeshEditor.MaterialPalettes.Names", "Default" ) ?? "Default";
+		foreach ( var name in names.Split( ';', StringSplitOptions.RemoveEmptyEntries ).Distinct() )
+		{
+			var palette = new Palette { Name = name };
+			var data = ProjectCookie.Get( $"MeshEditor.MaterialPalette.{name}", string.Empty );
+			if ( !string.IsNullOrEmpty( data ) )
 			{
-				if ( !_paletteNames.Contains( name ) )
-					_paletteNames.Add( name );
+				foreach ( var slot in data.Split( ';' ).Take( MaxCells ) )
+				{
+					var key = slot.Trim().Split( '|', 2 );
+					palette.Slots.Add( key[0].Length == 0 ? null : new Entry( key[0],
+						key.Length == 2 ? key[1] : AssetSystem.FindByPath( key[0] )?.Package?.FullIdent ) );
+				}
 			}
-
-			if ( _paletteNames.Count == 0 )
-				_paletteNames.Add( "Default" );
+			_palettes.Add( palette );
 		}
 
-		try { _paletteId = ProjectCookie.Get( "MeshEditor.MaterialPalettes.Active", _paletteNames[0] ); }
-		catch { _paletteId = _paletteNames[0]; }
-
-		if ( !_paletteNames.Contains( _paletteId ) )
-			_paletteId = _paletteNames[0];
+		// Opening the mesh tool in a new project shouldn't create a tracked file.
+		if ( _palettes.Any( p => p.Name != "Default" || p.Slots.Count > 0 ) )
+			SavePalettes();
 	}
 
 	void SavePalettes()
 	{
-		ProjectCookie.Set( "MeshEditor.MaterialPalettes.Names", string.Join( ";", _paletteNames ) );
-		SaveActivePalette();
+		if ( _retryLoad is not null ) return;
+		try
+		{
+			if ( _settings is null )
+			{
+				ProjectCookie.Set( PaletteFile, _palettes );
+				return;
+			}
+
+			_settings.CreateDirectory( "Editor" );
+			_settings.WriteJson( PaletteFile, _palettes );
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, $"Could not save {PaletteFile}" );
+		}
 	}
 
-	void SaveActivePalette()
+	void Activate( Palette palette )
 	{
-		ProjectCookie.Set( "MeshEditor.MaterialPalettes.Active", _paletteId ?? string.Empty );
+		_active = palette;
+		ProjectCookie.Set( ActiveKey, palette.Name );
+		LoadMaterials();
 	}
 
 	protected override void OnContextMenu( ContextMenuEvent e )
 	{
+		if ( _retryLoad is not null ) return;
 		base.OnContextMenu( e );
 
 		var m = new ContextMenu();
@@ -117,25 +189,23 @@ public class MaterialPaletteWidget : Widget
 
 	internal void AddPaletteMenu( ContextMenu m )
 	{
-		LoadPalettes();
-
 		var p = m.AddMenu( "Palettes", "palette" );
 
-		foreach ( var name in _paletteNames )
+		foreach ( var palette in _palettes )
 		{
-			var localName = name;
-			var icon = (localName == _paletteId) ? "check" : "palette";
+			var localName = palette.Name;
+			var icon = (localName == PaletteId) ? "check" : "palette";
 			p.AddOption( localName, icon, () => PaletteId = localName );
 		}
 
 		p.AddSeparator();
 
 		p.AddOption( "New Palette…", "add", ShowCreatePalettePopup );
-		p.AddOption( "Rename Palette…", "edit", () => ShowRenamePalettePopup( _paletteId ) ).Enabled = _paletteNames.Count > 0;
-		p.AddOption( "Duplicate Palette", "content_copy", () => DuplicatePalette( _paletteId ) ).Enabled = _paletteNames.Count > 0;
+		p.AddOption( "Rename Palette…", "edit", () => ShowRenamePalettePopup( PaletteId ) ).Enabled = _palettes.Count > 0;
+		p.AddOption( "Duplicate Palette", "content_copy", DuplicatePalette ).Enabled = _palettes.Count > 0;
 
-		var del = p.AddOption( "Delete Palette", "delete", () => DeletePalette( _paletteId ) );
-		del.Enabled = _paletteNames.Count > 1;
+		var del = p.AddOption( "Delete Palette", "delete", DeletePalette );
+		del.Enabled = _palettes.Count > 1;
 	}
 
 	void ShowCreatePalettePopup()
@@ -155,14 +225,9 @@ public class MaterialPaletteWidget : Widget
 		{
 			var name = entry.Value?.Trim();
 			if ( string.IsNullOrEmpty( name ) ) { popup.Destroy(); return; }
-			if ( _paletteNames.Contains( name ) ) { popup.Destroy(); return; }
+			if ( _palettes.Any( p => p.Name == name ) ) { popup.Destroy(); return; }
 
-			_paletteNames.Add( name );
-			_paletteId = name;
-
-			SavePalettes();
-			LoadPaletteFromCookie();
-
+			AddPalette( new Palette { Name = name } );
 			popup.Destroy();
 		}
 
@@ -192,7 +257,7 @@ public class MaterialPaletteWidget : Widget
 		{
 			var newName = entry.Value?.Trim();
 			if ( string.IsNullOrEmpty( newName ) || newName == oldName ) { popup.Destroy(); return; }
-			if ( _paletteNames.Contains( newName ) ) { popup.Destroy(); return; }
+			if ( _palettes.Any( p => p.Name == newName ) ) { popup.Destroy(); return; }
 
 			RenamePalette( oldName, newName );
 			popup.Destroy();
@@ -204,106 +269,69 @@ public class MaterialPaletteWidget : Widget
 		entry.Focus();
 	}
 
+	void AddPalette( Palette palette )
+	{
+		_palettes.Add( palette );
+		SavePalettes();
+		Activate( palette );
+	}
+
 	void RenamePalette( string oldName, string newName )
 	{
-		var idx = _paletteNames.IndexOf( oldName );
-		if ( idx < 0 ) return;
+		var palette = _palettes.Find( p => p.Name == oldName );
+		if ( palette is null ) return;
 
-		_paletteNames[idx] = newName;
-
-		var oldKey = $"MeshEditor.MaterialPalette.{oldName}";
-		var newKey = $"MeshEditor.MaterialPalette.{newName}";
-
-		try
-		{
-			var data = ProjectCookie.Get( oldKey, string.Empty );
-			ProjectCookie.Set( newKey, data );
-			ProjectCookie.Set( oldKey, string.Empty );
-		}
-		catch { }
-
-		if ( _paletteId == oldName )
-			_paletteId = newName;
-
+		palette.Name = newName;
 		SavePalettes();
-		LoadPaletteFromCookie();
+		if ( palette == _active )
+			ProjectCookie.Set( ActiveKey, newName );
 	}
 
-	void DuplicatePalette( string sourceName )
+	void DuplicatePalette()
 	{
-		if ( string.IsNullOrEmpty( sourceName ) )
-			return;
-
-		var baseName = $"{sourceName} Copy";
-		var newName = baseName;
+		var baseName = $"{PaletteId} Copy";
+		var name = baseName;
 		int counter = 2;
+		while ( _palettes.Any( p => p.Name == name ) )
+			name = $"{baseName} {counter++}";
 
-		while ( _paletteNames.Contains( newName ) )
-			newName = $"{baseName} {counter++}";
-
-		_paletteNames.Add( newName );
-
-		var srcKey = $"MeshEditor.MaterialPalette.{sourceName}";
-		var dstKey = $"MeshEditor.MaterialPalette.{newName}";
-
-		try
-		{
-			var data = ProjectCookie.Get( srcKey, string.Empty );
-			ProjectCookie.Set( dstKey, data );
-		}
-		catch { }
-
-		_paletteId = newName;
-
-		SavePalettes();
-		LoadPaletteFromCookie();
+		AddPalette( new Palette { Name = name, Slots = [.. Slots] } );
 	}
 
-	void DeletePalette( string name )
+	void DeletePalette()
 	{
-		if ( _paletteNames.Count <= 1 )
-			return;
+		if ( _palettes.Count <= 1 ) return;
 
-		var idx = _paletteNames.IndexOf( name );
-		if ( idx < 0 )
-			return;
-
-		_paletteNames.RemoveAt( idx );
-
-		var key = $"MeshEditor.MaterialPalette.{name}";
-		try { ProjectCookie.Set( key, string.Empty ); }
-		catch { }
-
-		_paletteId = _paletteNames[Math.Clamp( idx - 1, 0, _paletteNames.Count - 1 )];
-
+		var index = _palettes.IndexOf( _active );
+		_palettes.RemoveAt( index );
 		SavePalettes();
-		LoadPaletteFromCookie();
+		Activate( _palettes[Math.Max( 0, index - 1 )] );
 	}
 
 	public void PushMaterial( Material material )
 	{
-		if ( material is null ) return;
+		if ( _retryLoad is not null || material is null ) return;
 
 		var path = material.ResourcePath;
 
 		if ( !string.IsNullOrEmpty( path ) )
-			_recentMaterials.RemoveAll( m => m is not null && m.ResourcePath == path );
+			Slots.RemoveAll( m => m?.Path == path );
 		else
-			_recentMaterials.RemoveAll( m => m == material );
+			Slots.RemoveAll( m => m?.Material == material );
 
-		_recentMaterials.Insert( 0, material );
+		Slots.Insert( 0, Entry.From( material ) );
 
-		if ( _recentMaterials.Count > _slots.Length )
-			_recentMaterials.RemoveAt( _recentMaterials.Count - 1 );
+		if ( Slots.Count > _slots.Length )
+			Slots.RemoveAt( Slots.Count - 1 );
 
 		UpdateSlots();
-		SavePaletteToCookie();
+		SavePalettes();
 	}
 
 	void UpdateSlots()
 	{
 		for ( int i = 0; i < _slots.Length; i++ )
-			_slots[i].Material = i < _recentMaterials.Count ? _recentMaterials[i] : null;
+			_slots[i].Material = i < Slots.Count ? Slots[i]?.Material : null;
 	}
 
 	internal void SlotClickedApply( Material material )
@@ -319,15 +347,15 @@ public class MaterialPaletteWidget : Widget
 		var index = Array.IndexOf( _slots, slot );
 		if ( index < 0 ) return;
 
-		if ( index >= _recentMaterials.Count )
+		if ( index >= Slots.Count )
 		{
-			while ( _recentMaterials.Count <= index )
-				_recentMaterials.Add( null );
+			while ( Slots.Count <= index )
+				Slots.Add( null );
 		}
 
-		_recentMaterials[index] = mat;
+		Slots[index] = Entry.From( mat );
 		UpdateSlots();
-		SavePaletteToCookie();
+		SavePalettes();
 	}
 
 	private void SlotAssignFromActive( PaletteMaterialSlotWidget slot )
@@ -363,59 +391,54 @@ public class MaterialPaletteWidget : Widget
 		picker.Show();
 	}
 
+	Entry GetEntry( PaletteMaterialSlotWidget slot ) => Slots.ElementAtOrDefault( Array.IndexOf( _slots, slot ) );
+
 	private void SlotClear( PaletteMaterialSlotWidget slot ) => SlotSetMaterial( slot, null );
 
-	void SavePaletteToCookie()
+	void LoadMaterials()
 	{
-		if ( _recentMaterials.Count < _slots.Length )
+		foreach ( var entry in Slots )
 		{
-			while ( _recentMaterials.Count < _slots.Length )
-				_recentMaterials.Add( null );
-		}
-
-		var parts = _recentMaterials
-			.Take( _slots.Length )
-			.Select( m => m is not null ? m.ResourcePath ?? string.Empty : string.Empty );
-
-		ProjectCookie.Set( $"MeshEditor.MaterialPalette.{_paletteId}", string.Join( ";", parts ) );
-	}
-
-	void LoadPaletteFromCookie()
-	{
-		string data;
-		try { data = ProjectCookie.Get( $"MeshEditor.MaterialPalette.{_paletteId}", string.Empty ); }
-		catch { data = string.Empty; }
-
-		_recentMaterials.Clear();
-
-		if ( string.IsNullOrEmpty( data ) )
-		{
-			UpdateSlots();
-			return;
-		}
-
-		var parts = data.Split( ';' );
-
-		for ( int i = 0; i < _slots.Length; i++ )
-		{
-			if ( i >= parts.Length || string.IsNullOrWhiteSpace( parts[i] ) )
-			{
-				_recentMaterials.Add( null );
-				continue;
-			}
-
-			var path = parts[i].Trim();
-			var asset = AssetSystem.FindByPath( path );
-			if ( asset is null || asset.IsDeleted )
-			{
-				_recentMaterials.Add( null );
-				continue;
-			}
-
-			_recentMaterials.Add( asset.LoadResource( typeof( Material ) ) as Material );
+			if ( entry is null || entry.Material.IsValid() ) continue;
+			var asset = AssetSystem.FindByPath( entry.Path );
+			if ( asset is { IsDeleted: false } )
+				entry.Material = asset.LoadResource<Material>();
 		}
 
 		UpdateSlots();
+
+		foreach ( var entry in Slots )
+		{
+			if ( entry is { Material: null, Package.Length: > 0 } )
+				_ = RestorePackage( entry.Package );
+		}
+	}
+
+	async Task RestorePackage( string package )
+	{
+		if ( !_restoring.Add( package ) ) return;
+
+		try
+		{
+			await AssetSystem.InstallAsync( package );
+			if ( !this.IsValid() ) return;
+
+			// The user may have changed palettes during the download.
+			foreach ( var entry in Slots )
+			{
+				if ( entry is { Material: null } && string.Equals( entry.Package, package, StringComparison.OrdinalIgnoreCase ) )
+					entry.Material = AssetSystem.FindByPath( entry.Path )?.LoadResource<Material>();
+			}
+			UpdateSlots();
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, $"Could not restore palette package {package}" );
+		}
+		finally
+		{
+			_restoring.Remove( package );
+		}
 	}
 
 	class PaletteMaterialSlotWidget : MaterialWidget
@@ -438,7 +461,8 @@ public class MaterialPaletteWidget : Widget
 			base.OnMouseClick( e );
 
 			if ( Material.IsValid() ) _strip.SlotClickedApply( Material );
-			else _strip.SlotAssignFromActive( this );
+			else if ( !_strip._restoring.Contains( _strip.GetEntry( this )?.Package ) )
+				_strip.SlotAssignFromActive( this );
 		}
 
 		protected override void OnContextMenu( ContextMenuEvent e )
@@ -449,15 +473,18 @@ public class MaterialPaletteWidget : Widget
 			var text = hasMaterial ? "Change Material" : "Set Material";
 			m.AddOption( text, "format_color_fill", () => _strip.SlotAssignMaterial( this ) );
 
+			if ( !hasMaterial && _strip.GetEntry( this )?.Package is { Length: > 0 } package )
+				m.AddOption( "Retry Download", "refresh", () => _ = _strip.RestorePackage( package ) ).Enabled = !_strip._restoring.Contains( package );
+
 			m.AddSeparator();
 
 			if ( Material.IsValid() )
 			{
 				var asset = AssetSystem.FindByPath( Material.ResourcePath );
-				if ( asset.AbsolutePath != string.Empty )
+				if ( !string.IsNullOrEmpty( asset?.AbsolutePath ) )
 				{
-					m.AddOption( "Open in Editor", "edit", () => asset?.OpenInEditor() ).Enabled = asset != null && !asset.IsProcedural;
-					m.AddOption( "Find in Asset Browser", "search", () => LocalAssetBrowser.OpenTo( asset, true ) ).Enabled = asset is not null;
+					m.AddOption( "Open in Editor", "edit", () => asset.OpenInEditor() ).Enabled = !asset.IsProcedural;
+					m.AddOption( "Find in Asset Browser", "search", () => LocalAssetBrowser.OpenTo( asset, true ) );
 					m.AddSeparator();
 				}
 			}
@@ -465,7 +492,7 @@ public class MaterialPaletteWidget : Widget
 			_strip.AddPaletteMenu( m );
 			m.AddSeparator();
 
-			m.AddOption( "Clear", "backspace", () => _strip.SlotClear( this ) ).Enabled = hasMaterial;
+			m.AddOption( "Clear", "backspace", () => _strip.SlotClear( this ) ).Enabled = _strip.GetEntry( this ) is not null;
 
 			m.OpenAtCursor( false );
 			e.Accepted = true;

@@ -728,6 +728,43 @@ public partial class TreeView : BaseItemWidget
 		ScrollTo( rect.Top, rect.Height );
 	}
 
+	float _dragScrollSpeed;
+	float _dragScrollRemainder;
+
+	public override void OnDragHover( DragEvent ev )
+	{
+		base.OnDragHover( ev );
+		var margin = MathF.Min( Theme.RowHeight, Height * 0.5f );
+		var y = ev.LocalPosition.y;
+		_dragScrollSpeed = MathF.Max( 0, y - Height + margin ) - MathF.Max( 0, margin - y );
+	}
+
+	public override void OnDragLeave()
+	{
+		_dragScrollSpeed = _dragScrollRemainder = 0;
+		base.OnDragLeave();
+	}
+
+	public override void OnDragDrop( DragEvent ev )
+	{
+		_dragScrollSpeed = _dragScrollRemainder = 0;
+		base.OnDragDrop( ev );
+	}
+
+	public override void ScrollingFrame()
+	{
+		// Qt stops sending move events when the pointer is stationary at the edge.
+		if ( _dragScrollSpeed != 0 && IsValid && Visible )
+		{
+			_dragScrollRemainder += _dragScrollSpeed * 20 * RealTime.Delta;
+			int delta = (int)_dragScrollRemainder;
+			_dragScrollRemainder -= delta;
+			VerticalScrollbar.Value += delta;
+		}
+
+		base.ScrollingFrame();
+	}
+
 	protected override bool OnDragItem( VirtualWidget item )
 	{
 		if ( item.Object is TreeNode node )

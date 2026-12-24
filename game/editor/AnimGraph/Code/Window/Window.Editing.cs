@@ -10,7 +10,7 @@ internal enum GraphChangeScope
 
 public partial class Window
 {
-	private bool _dirty;
+	private string _savedState;
 	private string _selectedParameterName;
 	private UndoSystem _undoSystem;
 	private string _pendingUndoName;
@@ -47,7 +47,7 @@ public partial class Window
 
 		_committedState = post;
 		_undoSystem.Insert( name ?? "Edit Graph", () => RestoreGraphState( pre, changeScope ), () => RestoreGraphState( post, changeScope ) );
-		MarkDirty( changeScope == GraphChangeScope.Runtime, post );
+		OnCommitted( changeScope );
 
 		if ( changeScope == GraphChangeScope.Runtime )
 			NotifyGraphEdited();
@@ -62,7 +62,7 @@ public partial class Window
 		_parameterList?.OnGraphEdited();
 		_clipList?.OnGraphEdited();
 		_variationEditor?.OnGraphEdited();
-		UpdateVariationOption();
+		_editor.UpdateToolbar( this );
 		(_pageCanvas as INodePage)?.OnGraphEdited();
 	}
 
@@ -96,24 +96,26 @@ public partial class Window
 		_clipInfo = null;
 		NotifyGraphEdited();
 
-		if ( changeScope == GraphChangeScope.Runtime )
-			_preview?.RebuildModel();
+		_preview?.RebuildModel();
 
 		var stale = _nav.FindIndex( page => ResolvePage( page ) is null );
 		if ( stale > 0 )
 			_nav.RemoveRange( stale, _nav.Count - stale );
 
 		ShowPage();
-		MarkDirty( changeScope == GraphChangeScope.Runtime, state );
+		OnCommitted( changeScope );
 	}
 
-	[Shortcut( "editor.undo", "CTRL+Z" )]
+	internal void ClearHistory()
+	{
+		_undoSystem.Initialize();
+		_editor.UpdateToolbar( this );
+	}
+
 	internal bool Undo() => _undoSystem.Undo();
 
-	[Shortcut( "editor.redo", "CTRL+Y" )]
 	internal bool Redo() => _undoSystem.Redo();
 
-	[Shortcut( "editor.cut", "CTRL+X" )]
 	private void CutSelection()
 	{
 		if ( FocusedNodePage?.CutSelection() == true )
@@ -122,7 +124,6 @@ public partial class Window
 		FocusedGraphView?.CutSelection();
 	}
 
-	[Shortcut( "editor.copy", "CTRL+C" )]
 	private void CopySelection()
 	{
 		if ( FocusedNodePage?.CopySelection() == true )
@@ -131,7 +132,6 @@ public partial class Window
 		FocusedGraphView?.CopySelection();
 	}
 
-	[Shortcut( "editor.paste", "CTRL+V" )]
 	private void PasteSelection()
 	{
 		if ( FocusedNodePage?.PasteSelection() == true )
@@ -140,43 +140,35 @@ public partial class Window
 		FocusedGraphView?.PasteSelection();
 	}
 
-	[Shortcut( "editor.duplicate", "CTRL+D" )]
 	private void DuplicateSelection() => FocusedGraphView?.DuplicateSelection();
 
-	[Shortcut( "editor.select-all", "CTRL+A" )]
 	private void SelectAll() => FocusedGraphView?.SelectAll();
 
-	[Shortcut( "editor.clear-selection", "ESC" )]
 	private void ClearSelection() => FocusedGraphView?.ClearSelection();
 
-	[Shortcut( "gameObject.frame", "F" )]
 	private void CenterOnSelection() => FocusedGraphView?.CenterOnSelection();
 
-	private INodePage FocusedNodePage => (_workspace?.SecondaryView.IsFocused ?? false) ? null : _pageCanvas as INodePage;
+	private INodePage FocusedNodePage => (_workspace?.SecondaryView.HasFocus ?? false) ? null : _pageCanvas as INodePage;
 
-	private View FocusedGraphView => (_workspace?.SecondaryView.IsFocused ?? false) ? _workspace.SecondaryView
+	private View FocusedGraphView => (_workspace?.SecondaryView.HasFocus ?? false) ? _workspace.SecondaryView
 		: (_pageCanvas as INodePage)?.FocusedGraphView
-		?? (_graphView.IsFocused || _graphView.Visible ? _graphView : null);
+		?? (_graphView.HasFocus || _graphView.Style.Display == Sandbox.UI.DisplayMode.Flex ? _graphView : null);
 
-	internal void MarkDirty( bool updatePreview = true, string compileSnapshot = null )
+	private void OnCommitted( GraphChangeScope changeScope )
 	{
-		_dirty = true;
+		Dirty = _session.HasRepairs || _committedState != _savedState;
 		UpdateTitle();
 
-		if ( !updatePreview )
+		if ( changeScope == GraphChangeScope.EditorOnly )
 			return;
 
 		_previewCompileStale = true;
 
-		if ( _autoCompilePreviewEnabled && !_saving )
-			CompilePreview( compileSnapshot );
+		if ( _autoCompilePreviewEnabled && !Saving )
+			CompilePreview( _committedState );
 	}
 
-	private void UpdateTitle()
-	{
-		var name = _asset?.Path ?? "untitled";
-		Title = $"Animgraph Editor - {name}{(_dirty ? "*" : "")}";
-	}
+	private void UpdateTitle() => TitleChanged?.Invoke();
 
 	public void OnNodeSelected( View source, Node node )
 	{
@@ -214,7 +206,7 @@ public partial class Window
 	internal SecondaryGraphInfo? ResolveSecondaryGraph( object context, object selected )
 	{
 		if ( selected is ParameterNode parameter && FindVirtualParameter( parameter ) is { } virtualParameter )
-			return new( virtualParameter.Graph, virtualParameter.Name, "Virtual Parameter", "vibration", Theme.Yellow, $"parameter:{virtualParameter.Identifier}" );
+			return new( virtualParameter.Graph, virtualParameter.Name, "Virtual Parameter", "vibration", GraphColors.Yellow, $"parameter:{virtualParameter.Identifier}" );
 
 		if ( selected is Node node && node.SecondaryGraph is { } graph )
 		{
@@ -239,9 +231,9 @@ public partial class Window
 
 		return selected switch
 		{
-			StateMachineNode.State state => new( state.LayerGraph, state.Name, "State Layer Data", "layers", Theme.Red, $"{machine.Identifier}:state:{state.Name}" ),
-			StateMachineNode.Conduit conduit => new( conduit.Graph, $"{conduit.From} → {conduit.To}", "Transition", "route", Theme.Pink, $"{machine.Identifier}:transition:{conduit.From}:{conduit.To}" ),
-			StateMachineCanvas.SharedSelection shared => new( shared.GetGraph( machine ), shared.Title, "State Machine", shared.Icon, Theme.Pink, $"{machine.Identifier}:{shared.Key}" ),
+			StateMachineNode.State state => new( state.LayerGraph, state.Name, "State Layer Data", "layers", GraphColors.Red, $"{machine.Identifier}:state:{state.Name}" ),
+			StateMachineNode.Conduit conduit => new( conduit.Graph, $"{conduit.From} → {conduit.To}", "Transition", "route", GraphColors.Pink, $"{machine.Identifier}:transition:{conduit.From}:{conduit.To}" ),
+			StateMachineCanvas.SharedSelection shared => new( shared.GetGraph( machine ), shared.Title, "State Machine", shared.Icon, GraphColors.Pink, $"{machine.Identifier}:{shared.Key}" ),
 			_ => null
 		};
 	}
@@ -264,7 +256,7 @@ public partial class Window
 	internal void OnTransitionsPasted( StateMachineNode.Conduit conduit, Node[] nodes )
 	{
 		if ( _workspace?.SecondaryView is { } view && view.Graph == conduit.Graph )
-			view.BuildFromNodes( nodes, insert: true );
+			view.RebuildFromGraph();
 
 		if ( _properties?.Target == conduit )
 			_properties.Refresh();
@@ -363,13 +355,18 @@ public partial class Window
 	internal bool StartNodeRename( Node node )
 	{
 		_properties.Target = node;
-		DockManager.OpenDock( "Properties", DockArea.Right );
+		_editor.ShowDock( "Properties" );
 		return _properties.StartRename();
 	}
 
-	internal GraphChangeScope GetPropertyChangeScope( SerializedProperty property ) =>
-		_properties.Target is Node && property?.Name == nameof( Node.Title )
-			? GraphChangeScope.EditorOnly : GraphChangeScope.Runtime;
+	internal GraphChangeScope GetPropertyChangeScope( SerializedProperty property ) => _properties.Target switch
+	{
+		RerouteNode when property?.Name == nameof( RerouteNode.Comment ) => GraphChangeScope.EditorOnly,
+		Node when property?.Name == nameof( Node.Title ) => GraphChangeScope.EditorOnly,
+		Data when property?.Name is nameof( Data.PreviewBodyGroups ) or nameof( Data.PreviewMaterialGroup )
+			or nameof( Data.PreviewAttachments ) || property?.Parent?.Targets.FirstOrDefault() is PreviewAttachment => GraphChangeScope.EditorOnly,
+		_ => GraphChangeScope.Runtime
+	};
 
 	private void OnPropertyUpdated( SerializedProperty property )
 	{
@@ -423,7 +420,7 @@ public partial class Window
 		var clipsChanged = target switch
 		{
 			AnimationClipNode or AnimationPoseNode => property?.Name is null or nameof( AnimationClipNode.AnimationName ) or VariationDataNode.SelectedDataProperty,
-			Data => property?.Name is null or nameof( Data.TargetModel ) or nameof( Data.TargetSkeleton ),
+			Data => property?.Name is null or nameof( Data.TargetModelPath ) or nameof( Data.TargetSkeleton ),
 			_ => false
 		};
 
@@ -431,15 +428,9 @@ public partial class Window
 			_clipList?.OnGraphEdited();
 
 		_variationEditor?.OnNodeEdited( editedNode );
-		_pageCanvas?.Update();
 		(_pageCanvas as INodePage)?.OnGraphEdited();
 
-		// Dragging a value fires this every frame - the preview compiles once the edit finishes,
-		// on the same signal that pushes the undo entry
-		MarkDirty( updatePreview: false );
-		if ( GetPropertyChangeScope( property ) == GraphChangeScope.Runtime )
-			_previewCompileStale = true;
-		else
+		if ( GetPropertyChangeScope( property ) == GraphChangeScope.EditorOnly )
 			RebuildBreadcrumb();
 	}
 }

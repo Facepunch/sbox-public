@@ -971,7 +971,7 @@ public sealed partial class GraphBuilder
 	}
 
 	/// <summary>
-	/// A scalar extracted from a target by <see cref="TargetInfo"/>.
+	/// A scalar extracted from a target by <see cref="TargetInfo(Node, TargetInfoType, bool)"/>.
 	/// </summary>
 	[Expose]
 	public enum TargetInfoType
@@ -992,12 +992,18 @@ public sealed partial class GraphBuilder
 	/// Extract a scalar from a target - an angle, distance, or delta orientation.
 	/// </summary>
 	public Node TargetInfo( Node target, TargetInfoType info, bool worldSpace = true )
+		=> TargetInfo( target, info, null, worldSpace );
+
+	/// <summary>Measure a target relative to another target, or to the character if omitted.</summary>
+	public Node TargetInfo( Node target, TargetInfoType info, Node relativeTo, bool worldSpace = true )
 	{
 		Require( target, NodeKind.Target );
+		Optional( relativeTo, NodeKind.Target );
 		return AddNode( NodeKind.Float, native =>
 		{
 			var definition = NativeEngine.GraphTargetInfoNode.Add( native );
 			definition.m_inputValueNodeIdx = (short)Resolve( target );
+			definition.m_relativeToNodeIdx = (short)ResolveOptional( relativeTo );
 			definition.SetInfoType( (int)info );
 			definition.m_isWorldSpaceTarget = worldSpace;
 			return definition;
@@ -1020,7 +1026,7 @@ public sealed partial class GraphBuilder
 	}
 
 	/// <summary>
-	/// Apply a rotation and translation offset to a target in the bone's parent space or model space.
+	/// Offset a transform target in its input space, or a bone target in its parent space or model space.
 	/// </summary>
 	public Node TargetOffset( Node target, Vector3 translationOffset, Rotation rotationOffset, bool boneSpace = true, Node translation = null )
 		=> TargetOffset( target, translationOffset, rotationOffset, boneSpace, translation, false );
@@ -1031,9 +1037,9 @@ public sealed partial class GraphBuilder
 	/// <param name="target">The target node to offset.</param>
 	/// <param name="translationOffset">The translation offset to apply.</param>
 	/// <param name="rotationOffset">The rotation offset to apply.</param>
-	/// <param name="boneSpace">When true the offset is applied in the bone's parent space; otherwise in model space. Ignored when followTargetRotation is true.</param>
+	/// <param name="boneSpace">For bone targets, use the bone's parent space when true or model space when false. Ignored when following rotation.</param>
 	/// <param name="translation">Optional vector input overriding the constant translation offset.</param>
-	/// <param name="followTargetRotation">Apply the offset as a child of the target, following its rotation and bone scale. When false, preserves existing offset behavior.</param>
+	/// <param name="followTargetRotation">Rotate the translation with the target and apply its bone scale. When false, the target's rotation does not affect the translation.</param>
 	public Node TargetOffset( Node target, Vector3 translationOffset, Rotation rotationOffset, bool boneSpace, Node translation, bool followTargetRotation )
 	{
 		Require( target, NodeKind.Target );

@@ -45,18 +45,18 @@ public static class ValueDebug
 	public static (string Text, Color Color) Line( int index, GraphValueKind type, bool hasValue, ValueDebugInfo info )
 	{
 		if ( !hasValue )
-			return (index == 0 ? "Value: N/A" : "", Theme.Text);
+			return (index == 0 ? "Value: N/A" : "", Color.White);
 
 		return type switch
 		{
 			GraphValueKind.Bool =>
 				($"Value: {(info.Value.Bool ? "True" : "False")}", info.Value.Bool ? TrueColor : FalseColor),
-			GraphValueKind.Id => ($"Value: {info.IdName}", Theme.Text),
-			GraphValueKind.Float => ($"Value: {info.Value.Float:0.000}", Theme.Text),
+			GraphValueKind.Id => ($"Value: {info.IdName}", Color.White),
+			GraphValueKind.Float => ($"Value: {info.Value.Float:0.000}", Color.White),
 			GraphValueKind.Vector =>
-				($"X: {info.Value.Vector.x:0.00}, Y: {info.Value.Vector.y:0.00}, Z: {info.Value.Vector.z:0.00}", Theme.Text),
-			GraphValueKind.Target => (TargetLine( index, info ), Theme.Text),
-			_ => ("", Theme.Text),
+				($"X: {info.Value.Vector.x:0.00}, Y: {info.Value.Vector.y:0.00}, Z: {info.Value.Vector.z:0.00}", Color.White),
+			GraphValueKind.Target => (TargetLine( index, info ), Color.White),
+			_ => ("", Color.White),
 		};
 	}
 
@@ -82,31 +82,17 @@ public static class ValueDebug
 	/// <summary>Height of one text readout line.</summary>
 	public const float LineHeight = 20.0f;
 
-	/// <summary>Paints every text readout line for a value, stacked top to bottom.</summary>
-	public static void PaintDebugInfo( Rect rect, GraphValueKind type, bool hasValue, ValueDebugInfo info )
+	internal static void BuildReadout( Sandbox.UI.Panel parent, Node node )
 	{
-		Paint.ClearBrush();
-		Paint.SetDefaultFont( 9.0f );
-
-		var lineCount = LineCount( type );
-
-		for ( var i = 0; i < lineCount; i++ )
+		var lines = LineCount( node.OutputKind );
+		parent.AddChild( new DebugPreview( lines * LineHeight, ( painter, rect ) =>
 		{
-			var (text, color) = Line( i, type, hasValue, info );
-
-			Paint.SetPen( color );
-			Paint.DrawText( new Rect( rect.Left, rect.Top + LineHeight * i, rect.Width, LineHeight ), text, TextFlag.LeftCenter );
-		}
-	}
-
-	/// <summary>Adds the live text readout to a node's Debug section.</summary>
-	public static void BuildDebugWidgets( Widget parent, Node node )
-		=> parent.Layout.Add( new InfoCanvas( parent, node ) );
-
-	private sealed class InfoCanvas( Widget parent, Node node )
-		: LiveCanvas( parent, LineCount( node.OutputKind ) * LineHeight )
-	{
-		protected override void PaintContent( Rect rect )
-			=> PaintDebugInfo( rect, node.OutputKind, node.HasLiveDebugValue, node.LiveDebugValue );
+			for ( var i = 0; i < lines; i++ )
+			{
+				var (text, color) = Line( i, node.OutputKind, node.HasLiveDebugValue, node.LiveDebugValue );
+				painter.TextStyle = new() { FontSize = 12, Color = color, Alignment = TextFlag.LeftCenter };
+				painter.Text( text, new Rect( rect.Left, rect.Top + LineHeight * i, rect.Width, LineHeight ) );
+			}
+		} ) );
 	}
 }

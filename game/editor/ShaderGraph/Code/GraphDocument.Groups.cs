@@ -77,13 +77,12 @@ internal sealed partial class GraphDocument
 	/// <summary>Paste a detached selection. Only the outermost nodes move to the new canvas.</summary>
 	internal string[] Paste( string text, string path, string parent, Vector2 position )
 	{
-		if ( string.IsNullOrWhiteSpace( text ) || !text.AsSpan().TrimStart().StartsWith( "[" ) ||
-			JsonNode.Parse( text ) is not JsonArray { Count: > 0 } nodes || nodes.Any( n => n is not JsonObject o || o["_class"] == null ) )
+		var (assets, source) = ReadSelection( text );
+		if ( assets == null )
 			throw new InvalidDataException( "Copy one or more shader nodes before pasting." );
 
-		var assets = nodes.Cast<JsonObject>().ToArray();
-		nodes.Clear();
-		var remapped = PrepareCopies( assets );
+		var shared = source == clipboardId ? SharePastedParameters( assets ) : null;
+		var remapped = PrepareCopies( assets, shared: shared );
 		var copies = Array.ConvertAll( assets, GraphNode.Read );
 		foreach ( var node in copies )
 		{
@@ -114,7 +113,7 @@ internal sealed partial class GraphDocument
 	}
 
 	/// <summary>Reserve names and assign IDs for the whole selection before reconnecting its internal wires.</summary>
-	private Dictionary<string, string> PrepareCopies( IEnumerable<JsonObject> copies, string parentGroup = null )
+	private Dictionary<string, string> PrepareCopies( IEnumerable<JsonObject> copies, string parentGroup = null, HashSet<string> shared = null )
 	{
 		PreparePastedInputs( copies );
 		PreparePastedBindings( copies );
@@ -126,7 +125,7 @@ internal sealed partial class GraphDocument
 			else if ( parentGroup != null ) data["GroupId"] = parentGroup;
 			else data.Remove( "GroupId" );
 			if ( (string)data["_class"] == GroupType ) GraphNode.RemapGroupPorts( data, ids );
-			if ( GraphNode.ReadParameterSource( data ) is {} source )
+			if ( GraphNode.ReadParameterSource( data ) is {} source && shared?.Contains( source ) != true )
 			{
 				if ( ids.TryGetValue( source, out var owner ) ) data["ParameterSource"] = owner;
 				else if ( !Contains( source ) ) throw new InvalidDataException( "Copy the parameter together with its references." );

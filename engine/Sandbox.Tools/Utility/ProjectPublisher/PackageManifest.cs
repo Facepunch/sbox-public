@@ -137,7 +137,7 @@ public partial class ProjectPublisher
 			//
 			if ( project.Config.Type == "game" )
 			{
-				await IncludeFiles( rootFolder, "ProjectSettings/*", cancel );
+				await IncludeFiles( rootFolder, ProjectSettingsRules, cancel );
 				await IncludeCursorImages();
 			}
 
@@ -587,6 +587,8 @@ public partial class ProjectPublisher
 			await Task.Delay( 1, cancel );
 			previewSlice.Restart();
 		}
+
+		internal const string ProjectSettingsRules = "ProjectSettings/*\n!ProjectSettings/Editor/material_palettes.json\n!ProjectSettings/Editor/layout/*.json";
 
 		internal async Task IncludeFiles( string root, string wildcardScript, CancellationToken cancel, bool allowSourceFiles = false, bool matchAssetAliases = false, bool legacyRules = false )
 		{

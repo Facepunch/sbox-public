@@ -13,11 +13,32 @@ public partial class PolygonMesh
 		RemoveClosedEdges,      // Remove all the original edges that are closed, but leave open edges
 	}
 
+	public enum BevelWidthType
+	{
+		/// <summary>Distance to inset each adjacent face.</summary>
+		Offset,
+		/// <summary>Distance between the two sides of the bevel, measured across the original edge.</summary>
+		Width
+	}
+
 	public bool BevelEdges( IReadOnlyList<HalfEdgeHandle> edges,
 		BevelEdgesMode edgeRemoveMode,
 		int numSegments,
 		float distance,
 		float shape,
+		List<HalfEdgeHandle> outNewOuterEdges = null,
+		List<HalfEdgeHandle> outNewInnerEdges = null,
+		List<FaceHandle> outNewFaces = null,
+		List<FaceHandle> outFacesNeedingUVs = null )
+		=> BevelEdges( edges, edgeRemoveMode, numSegments, distance, shape, BevelWidthType.Offset,
+			outNewOuterEdges, outNewInnerEdges, outNewFaces, outFacesNeedingUVs );
+
+	public bool BevelEdges( IReadOnlyList<HalfEdgeHandle> edges,
+		BevelEdgesMode edgeRemoveMode,
+		int numSegments,
+		float distance,
+		float shape,
+		BevelWidthType widthType,
 		List<HalfEdgeHandle> outNewOuterEdges = null,
 		List<HalfEdgeHandle> outNewInnerEdges = null,
 		List<FaceHandle> outNewFaces = null,
@@ -38,7 +59,29 @@ public partial class PolygonMesh
 			edgesToBevel.Add( hHalfEdgeB );
 		}
 
-		distance = LimitBevelWidth( edgesToBevel, distance );
+		var offsets = widthType == BevelWidthType.Width ? new Dictionary<HalfEdgeHandle, (float Distance, Vector3 Direction)>( edgesToBevel.Count ) : null;
+		if ( offsets is not null )
+		{
+			foreach ( var edge in edges )
+			{
+				var other = edge.OppositeEdge;
+				var offset = distance;
+				if ( edge.Face.IsValid && other.Face.IsValid )
+				{
+					ComputeFaceNormal( edge.Face, out var a );
+					ComputeFaceNormal( other.Face, out var b );
+					// Unit insets span the same distance as the sum of the face normals.
+					var span = (a + b).Length;
+					if ( span > 0.0001f ) offset /= span;
+				}
+
+				var line = GetEdgeLine( edge );
+				offsets[edge] = offsets[other] = (offset, (line.End - line.Start).Normal);
+			}
+		}
+
+		distance = LimitBevelWidth( edgesToBevel, offsets is null ? distance : offsets.Values.Max( x => x.Distance ) );
+		float Offset( HalfEdgeHandle edge ) => offsets is null ? distance : MathF.Min( distance, offsets[edge].Distance );
 		if ( distance <= 0 ) return false;
 
 		// Get all of the vertices connected to the edges and then all the faces connected to
@@ -46,6 +89,11 @@ public partial class PolygonMesh
 		FindVerticesConnectedToEdges( edges, out var connectedVertices );
 
 		FindFacesConnectedToVertices( connectedVertices, connectedVertices.Length, out var connectedFaces, out _ );
+
+		using var edit = BeginSubdivisionEdit();
+		if ( _subdivisionEdit is not null )
+			foreach ( var face in connectedFaces )
+				_subdivisionEdit.Capture( face );
 
 		// Compute the texture parameterization for each of the connected faces
 		ComputeTextureParametersForFaces( connectedFaces, out var connectedFaceTextureParameters );
@@ -65,13 +113,26 @@ public partial class PolygonMesh
 		// A bevel needs distinct vertices while cutting the faces. Collapse only the
 		// short edges left by cuts that reached an endpoint, once the bevel is built.
 		var endCuts = new List<(VertexHandle split, VertexHandle end)>();
-		bool SplitBevelEdge( VertexHandle start, VertexHandle end, out VertexHandle split )
+		bool SplitBevelEdge( VertexHandle start, VertexHandle end, HalfEdgeHandle edge, out VertexHandle split )
 		{
-			var length = GetVertexPosition( start ).Distance( GetVertexPosition( end ) );
-			var remaining = MathF.Max( length - distance, MinInsetEdgeLength );
+			var delta = GetVertexPosition( end ) - GetVertexPosition( start );
+			var length = delta.Length;
+			var offset = distance;
+			if ( offsets is not null )
+			{
+				// Measure the inset perpendicular to the original edge, even when
+				// the neighbouring edge we split meets it at an oblique angle.
+				var inset = offsets[edge];
+				var perpendicular = delta.Cross( inset.Direction ).Length;
+				offset = MathF.Min( distance, inset.Distance );
+				if ( perpendicular > MinInsetEdgeLength )
+					offset *= length / perpendicular;
+			}
+
+			var remaining = MathF.Max( length - offset, MinInsetEdgeLength );
 			var fraction = length > MinInsetEdgeLength ? remaining / length : 0.5f;
 			if ( !AddVertexToEdge( end, start, fraction, out split ) ) return false;
-			if ( distance >= length - MinInsetEdgeLength )
+			if ( offset >= length - MinInsetEdgeLength )
 				endCuts.Add( (split, end) );
 			return true;
 		}
@@ -91,7 +152,7 @@ public partial class PolygonMesh
 				ComputeFaceNormal( hFace, out originalEdgeFaceNormals[iEdge] );
 			}
 
-			originalEdgeMaxInsetDistances[iEdge] = BevelComputeMaximumInsetDistanceForEdge( hOriginalEdge, distance );
+			originalEdgeMaxInsetDistances[iEdge] = BevelComputeMaximumInsetDistanceForEdge( hOriginalEdge, Offset( hOriginalEdge ) );
 		}
 
 		// Store the positions and uvs for each of the vertices
@@ -143,23 +204,23 @@ public partial class PolygonMesh
 				var hNextVertex = Topology.GetEndVertexConnectedToEdge( hNextEdge );
 
 				// First add vertex to the previous edge in the face loop
-				Assert.True( SplitBevelEdge( hVertexA, hPrevVertex, out var hNewPrevVertex ) );
+				Assert.True( SplitBevelEdge( hVertexA, hPrevVertex, hFirstBevelEdge, out var hNewPrevVertex ) );
 				Assert.True( Topology.FindHalfEdgeConnectingVertices( hPrevVertex, hNewPrevVertex ) == hPrevEdge );
 
 				// Next add a vertex to the next edge in the face loop
-				Assert.True( SplitBevelEdge( hVertexB, hNextVertex, out var hNewNextVertex ) );
+				Assert.True( SplitBevelEdge( hVertexB, hNextVertex, hFirstBevelEdge, out var hNewNextVertex ) );
 				Assert.True( Topology.FindHalfEdgeConnectingVertices( hNewNextVertex, hNextVertex ) == hNextEdge );
 
 
 				// Add the new edge to the face
 				var hEdgeToNewNext = Topology.FindHalfEdgeConnectingVertices( hVertexB, hNewNextVertex );
-				Assert.True( Topology.AddEdgeToFace( hEdgeToNewNext, hPrevEdge, out _ ) );
+				Assert.True( AddEdgeToFace( hEdgeToNewNext, hPrevEdge, out _ ) );
 				Assert.True( Topology.FindHalfEdgeConnectingVertices( hNewNextVertex, hNewPrevVertex ) != HalfEdgeHandle.Invalid );
 
 				// If the previous edge is in the bevel set merge the vertices of the new previous edge
 				if ( edgesToBevel.Contains( hPrevEdge ) )
 				{
-					Assert.True( SplitBevelEdge( hNewPrevVertex, hNewNextVertex, out var hNewVertex ) );
+					Assert.True( SplitBevelEdge( hNewPrevVertex, hNewNextVertex, hPrevEdge, out var hNewVertex ) );
 					MergeVertices( hVertexA, hNewPrevVertex, 0.0f, out hVertexA );
 					hNewPrevVertex = hNewVertex;
 				}
@@ -167,7 +228,7 @@ public partial class PolygonMesh
 				// If the next edge is in the bevel set merge the vertices of the new next edge
 				if ( edgesToBevel.Contains( hNextEdge ) )
 				{
-					Assert.True( SplitBevelEdge( hNewNextVertex, hNewPrevVertex, out var hNewVertex ) );
+					Assert.True( SplitBevelEdge( hNewNextVertex, hNewPrevVertex, hNextEdge, out var hNewVertex ) );
 					MergeVertices( hVertexB, hNewNextVertex, 0.0f, out hVertexB );
 					hNewNextVertex = hNewVertex;
 				}
@@ -207,7 +268,7 @@ public partial class PolygonMesh
 					var hIncomingEdge = FindProceedingHalfEdgeEndingAtVertex( hCurrentEdge, loopVertices.LastOrDefault() );
 					Assert.True( hIncomingEdge != HalfEdgeHandle.Invalid );
 
-					Assert.True( SplitBevelEdge( hStartVertex, hEndVertex, out var hNewVertex ) );
+					Assert.True( SplitBevelEdge( hStartVertex, hEndVertex, loopEdges[^1], out var hNewVertex ) );
 					Assert.True( Topology.FindHalfEdgeConnectingVertices( hNewVertex, hEndVertex ) == hCurrentEdge );
 
 					if ( hFace != FaceHandle.Invalid )
@@ -218,13 +279,13 @@ public partial class PolygonMesh
 						Assert.True( Topology.GetEndVertexConnectedToEdge( hIncomingEdge ) == loopVertices.LastOrDefault() );
 						Assert.True( Topology.GetEndVertexConnectedToEdge( hOutgoingEdge ) == hNewVertex );
 
-						Assert.True( Topology.AddEdgeToFace( hOutgoingEdge, hIncomingEdge, out _ ) );
+						Assert.True( AddEdgeToFace( hOutgoingEdge, hIncomingEdge, out _ ) );
 						Assert.True( Topology.FindHalfEdgeConnectingVertices( loopVertices.LastOrDefault(), hNewVertex ) != HalfEdgeHandle.Invalid );
 					}
 
 					if ( bEdgeInSet )
 					{
-						Assert.True( SplitBevelEdge( hNewVertex, loopVertices.LastOrDefault(), out var hExtraVertex ) );
+						Assert.True( SplitBevelEdge( hNewVertex, loopVertices.LastOrDefault(), hCurrentEdge, out var hExtraVertex ) );
 						MergeVertices( hStartVertex, hNewVertex, 0.0f, out _ );
 						loopVertices.Add( hExtraVertex );
 						break;
@@ -250,7 +311,7 @@ public partial class PolygonMesh
 				var hIncomingEdge = FindProceedingHalfEdgeEndingAtVertex( hCurrentEdge, loopVertices.LastOrDefault() );
 				Assert.True( hIncomingEdge != HalfEdgeHandle.Invalid );
 
-				bool bAddedEdge = Topology.AddEdgeToFace( hCurrentEdge, hIncomingEdge, out _ );
+				bool bAddedEdge = AddEdgeToFace( hCurrentEdge, hIncomingEdge, out _ );
 				Assert.True( (!bAddedEdge) || Topology.FindHalfEdgeConnectingVertices( loopVertices[0], loopVertices.LastOrDefault() ) != HalfEdgeHandle.Invalid );
 			}
 
@@ -270,15 +331,6 @@ public partial class PolygonMesh
 				{
 					newOuterEdges.Add( hHalfEdge );
 				}
-			}
-		}
-
-		// Clear any sub-division on the faces connected to the bevel edges
-		{
-			Topology.FindFacesConnectedToHalfEdges( newOuterEdges, newOuterEdges.Count, out var newBevelFaces, out _ );
-			foreach ( var hFace in newBevelFaces )
-			{
-				//SetFaceSubdivisionLevel( hFace, POLYMESH_SUBDIVISION_LEVEL_0 );
 			}
 		}
 

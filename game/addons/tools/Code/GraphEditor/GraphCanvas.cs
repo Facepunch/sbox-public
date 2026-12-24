@@ -22,6 +22,7 @@ public partial class GraphCanvas : CanvasPanel
 	private bool resizing;
 	private GraphSocket origin;
 	private GraphSocket hovered;
+	private (Color Tint, Color? Background)? snap;
 
 	public IReadOnlyCollection<NodeItem> Selection => selected;
 	public event Action SelectionChanged;
@@ -142,7 +143,7 @@ public partial class GraphCanvas : CanvasPanel
 	{
 		wires.Clear();
 		if ( origin != null && remove( origin.Node ) ) origin.Panel?.FinishDrag( true );
-		if ( hovered != null && remove( hovered.Node ) ) hovered = null;
+		if ( hovered != null && remove( hovered.Node ) ) Hover( hovered, false );
 		foreach ( var (input, output) in connections )
 			if ( remove( input.Node ) || remove( output.Node ) ) connections.Remove( input );
 
@@ -160,6 +161,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	public void ClearGraph()
 	{
+		ClearSnap();
 		wires.Clear();
 		FinishBoxSelection( true );
 		origin?.Panel?.FinishDrag( true );
@@ -241,13 +243,31 @@ public partial class GraphCanvas : CanvasPanel
 
 	internal void Hover( GraphSocket socket, bool over )
 	{
+		ClearSnap();
 		if ( over ) hovered = socket;
 		else if ( hovered == socket ) hovered = null;
 		HoverConnection?.Invoke( origin, hovered );
 	}
 
+	/// <summary>Call from HoverConnection to highlight a valid target until the pointer leaves or the drag ends.</summary>
+	public void SnapToHoveredSocket( Color tint )
+	{
+		if ( snap.HasValue || origin == null || hovered?.Panel == null || origin.IsOutput == hovered.IsOutput ) return;
+		// Empty group pins use a transparent background even though their wire has a tint.
+		snap = (tint, hovered.Panel.Style.BackgroundColor);
+		hovered.Panel.Style.BackgroundColor = tint;
+	}
+
+	private void ClearSnap()
+	{
+		if ( snap == null ) return;
+		if ( hovered?.Panel != null ) hovered.Panel.Style.BackgroundColor = snap.Value.Background;
+		snap = null;
+	}
+
 	internal void EndWire( bool cancelled )
 	{
+		ClearSnap();
 		var start = origin;
 		origin = null;
 		needsViews = true;
@@ -302,23 +322,40 @@ public partial class GraphCanvas : CanvasPanel
 		var visible = Rect.FromPoints( ScreenToCanvas( clip.TopLeft ), ScreenToCanvas( clip.BottomRight ) );
 		foreach ( var (input, output) in connections )
 		{
-			if ( input == origin ) continue;
+			if ( input == origin || (snap.HasValue && input == hovered) ) continue;
 			var start = output.Center;
 			var end = input.Center;
 			// Returning grid wires can reach the viewport via a user-placed bend.
 			var returning = GridWires && end.x - start.x < Clearance * 2;
 			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
 			var trace = origin == null && (hovered == input || hovered == output);
-			var stroke = Stroke.Solid( trace ? output.Tint.LerpTo( Color.White, 0.65f ) : output.Tint, (trace ? 3 : 2) * ScaleToScreen );
-			if ( returning || (GridWires && start.y != end.y) )
-				DrawGridWire( painter, input, output, start, end, stroke );
-			else DrawWire( painter, CanvasToScreen( start ), CanvasToScreen( end ), stroke );
+			var stroke = WireStroke( input, output, trace );
+			DrawConnection( painter, input, output, start, end, stroke );
 		}
 		if ( IsOverview ) DrawOverview( painter, backdrops: false );
 		if ( origin == null ) return;
+		if ( snap is { } highlight )
+		{
+			var output = origin.IsOutput ? origin : hovered;
+			var input = origin.IsOutput ? hovered : origin;
+			var stroke = Stroke.Solid( highlight.Tint, 3 * ScaleToScreen );
+			DrawConnection( painter, input, output, output.Center, input.Center, stroke );
+			return;
+		}
 		var anchor = CanvasToScreen( origin.Center );
 		DrawWire( painter, origin.IsOutput ? anchor : MousePosition, origin.IsOutput ? MousePosition : anchor, Stroke.Solid( origin.Tint, 2 * ScaleToScreen ) );
 	}
+
+	private void DrawConnection( Painter painter, GraphSocket input, GraphSocket output, Vector2 start, Vector2 end, Stroke stroke )
+	{
+		if ( GridWires && (start.y != end.y || end.x - start.x < Clearance * 2) )
+			DrawGridWire( painter, input, output, start, end, stroke );
+		else DrawWire( painter, CanvasToScreen( start ), CanvasToScreen( end ), stroke );
+	}
+
+	/// <summary>Style a connection for both curved and grid routing.</summary>
+	protected virtual Stroke WireStroke( GraphSocket input, GraphSocket output, bool hovered )
+		=> Stroke.Solid( hovered ? output.Tint.LerpTo( Color.White, 0.65f ) : output.Tint, (hovered ? 3 : 2) * ScaleToScreen );
 
 	protected virtual void DrawWire( Painter painter, Vector2 a, Vector2 b, Stroke stroke )
 	{

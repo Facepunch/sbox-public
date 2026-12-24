@@ -63,6 +63,8 @@ namespace Sandbox
 
 			if ( native.IsNull ) throw new Exception( "RenderMesh pointer cannot be null!" );
 
+			Buffers.Materials.Add( material );
+
 			instanceId = native.GetBindingPtr().ToInt64();
 		}
 
@@ -144,7 +146,11 @@ namespace Sandbox
 		/// </summary>
 		public Material Material
 		{
-			set => EditNative( NativeEdit.Material, n => MeshGlue.SetMeshMaterial( n, value != null ? value.native : IntPtr.Zero ) );
+			set
+			{
+				EditNative( NativeEdit.Material, n => MeshGlue.SetMeshMaterial( n, value != null ? value.native : IntPtr.Zero ) );
+				Buffers.Materials[0] = value;
+			}
 		}
 
 		/// <summary>
@@ -174,6 +180,10 @@ namespace Sandbox
 
 			var primType = renderPrimType;
 			EditNative( NativeEdit.SubMesh, n => MeshGlue.AddMeshDrawCall( n, material != null ? material.native : IntPtr.Zero, primType, startIndex, indexCount, startVertex, vertexCount ) );
+
+			// The first takes the place of a mesh's own draw without a material
+			if ( Buffers.Materials is [null] ) Buffers.Materials[0] = material;
+			else Buffers.Materials.Add( material );
 			return this;
 		}
 
@@ -287,15 +297,17 @@ namespace Sandbox
 			if ( vertices.Length < 3 )
 				return default;
 
-			var vertexCount = vertices.Length;
-			var indexCount = (vertexCount - 2) * 3;
-			var indices = new int[indexCount];
+			var indices = new int[(vertices.Length - 2) * 3];
+			return TriangulatePolygon( vertices, indices );
+		}
 
+		internal static unsafe Span<int> TriangulatePolygon( scoped Span<Vector3> vertices, Span<int> indices )
+		{
 			fixed ( int* pIndices = indices )
 			fixed ( Vector3* pVertices = vertices )
 			{
-				indexCount = MeshGlue.TriangulatePolygon( (IntPtr)pVertices, vertices.Length, (IntPtr)pIndices, indexCount );
-				return indices.AsSpan( 0, indexCount );
+				int count = MeshGlue.TriangulatePolygon( (IntPtr)pVertices, vertices.Length, (IntPtr)pIndices, indices.Length );
+				return indices[..count];
 			}
 		}
 

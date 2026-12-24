@@ -78,6 +78,7 @@ public sealed partial class ShaderGraphWindow
 		Command( file, "Copy Shader Source", "content_copy", CopyShader, enabled: p => !p.IsFunction );
 		file.AddSeparator();
 		Command( file, "Close Tab", "close", CloseTab, "Ctrl+W" );
+		file.AddOption( "Close Window", "close", window.RequestClose );
 
 		var edit = menu.AddMenu( "Edit" );
 		historyActions = null;
@@ -492,6 +493,14 @@ public sealed partial class ShaderGraphWindow
 		catch ( Exception e ) { Report( e ); }
 	}
 
+	private Task<string> PickNewFile( string extension )
+	{
+		var folder = Directory.CreateDirectory( Path.Combine( Project.Current.GetAssetsPath(), "shaders" ) );
+		var initial = Path.Combine( folder.FullName, "untitled" + extension );
+		var type = extension == ".shdrfunc" ? "Shader function" : "Shader graph";
+		return window.PickSaveFile( initial, $"{type} (*{extension})|{extension[1..]}" );
+	}
+
 	private async void Create( string extension, Func<GraphDocument> create )
 	{
 		try
@@ -499,7 +508,7 @@ public sealed partial class ShaderGraphWindow
 			// The engine serializes shader builds. Start only the requested preview while the dialog is open.
 			var document = create();
 			if ( viewport.IsVisible ) _ = viewport.PrepareShader( document.Domain );
-			var path = await window.PickSaveFile( Project.Current.GetAssetsPath(), $"Shader graph|{extension[1..]}" );
+			var path = await PickNewFile( extension );
 			if ( string.IsNullOrEmpty( path ) || closing ) return;
 			if ( !Path.HasExtension( path ) ) path += extension;
 			path = GraphAssets.Resolve( path, projectOnly: false );
@@ -666,7 +675,7 @@ public sealed partial class ShaderGraphWindow
 		}
 		try
 		{
-			var path = await window.PickSaveFile( Project.Current.GetAssetsPath(), "Shader functions|shdrfunc" );
+			var path = await PickNewFile( ".shdrfunc" );
 			if ( page.IsOpen && !string.IsNullOrEmpty( path ) )
 				await page.ExtractAsync( Path.HasExtension( path ) ? path : path + ".shdrfunc" );
 		}
@@ -766,20 +775,38 @@ public sealed partial class ShaderGraphWindow
 		} );
 	}
 
+	// Text entries consume their own undo/redo, but also mark forwarded keys such as Ctrl+S as handled.
+	private bool TryDocumentShortcut( ButtonEvent e )
+	{
+		switch ( e.Button )
+		{
+			case "s": Save( e.HasShift ); break;
+			case "p": FindTab(); break;
+			case "tab": Cycle( e.HasShift ? -1 : 1 ); break;
+			case "o": PickGraph(); break;
+			case "n": NewSurface(); break;
+			case "w": CloseTab(); break;
+			case "z" when !e.StopPropagation: Current?.Replay( e.HasShift ); break;
+			case "y" when !e.StopPropagation: Current?.Replay( true ); break;
+			default: return false;
+		}
+
+		return true;
+	}
+
 	public override void OnButtonTyped( ButtonEvent e )
 	{
+		if ( e.HasCtrl && TryDocumentShortcut( e ) )
+		{
+			e.StopPropagation = true;
+			return;
+		}
+
+		if ( e.StopPropagation || properties.HasFocus ) return;
 		if ( e.HasCtrl )
 		{
 			switch ( e.Button )
 			{
-				case "s": Save( e.HasShift ); break;
-				case "p": FindTab(); break;
-				case "tab": Cycle( e.HasShift ? -1 : 1 ); break;
-				case "o": PickGraph(); break;
-				case "n": NewSurface(); break;
-				case "w": CloseTab(); break;
-				case "z": Current?.Replay( e.HasShift ); break;
-				case "y": Current?.Replay( true ); break;
 				case "g": Current?.ChangeSelection( e.HasShift ? "Ungroup" : "Group" ); break;
 				case "d": Current?.ChangeSelection( "Duplicate" ); break;
 				case "a": Current?.SelectAll(); break;

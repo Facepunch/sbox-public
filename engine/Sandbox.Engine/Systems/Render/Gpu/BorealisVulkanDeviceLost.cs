@@ -64,14 +64,32 @@ internal static class BorealisVulkanDeviceLost
 
 		if ( Utility.CommandLine.HasSwitch( "-borealisvulkan-keeprunning" ) ) return;
 
-		// The text native shows (CRenderThreadVulkan::GPUCrash); headless processes only log it
-		EngineGlobal.Plat_MessageBox( "GPU Crash", "The graphics driver has crashed with an unspecified error.\n"
-			+ "This is probably our fault but just to be sure, please try the following:\n"
-			+ "- Make sure you have the latest graphics drivers installed.\n"
-			+ "- Make sure Windows has all updates installed.\n"
-			+ "- Disable any third party overlays, such as MSI Afterburner, Overwolf, Twitch Studio, etc.\n\n"
-			+ "If the problem persists please make an issue with your Log.txt and vulkaninfo"
-			+ (saved is { Count: > 0 } ? "\n\nUnsaved scenes were saved as copies beside them:\n" + string.Join( "\n", saved ) : "") );
+		// The window draws on the device that was just lost, from another process, so it may not manage to. Headless
+		// processes only log the message box
+		if ( !Engine.CrashDialog.ShowReport( Title, WindowText( report, saved ), BorealisVulkanCrashReports.Instance.LostDevice ) )
+		{
+			EngineGlobal.Plat_MessageBox( Title, SavedScenes( saved ) + Advice
+				+ "If the problem persists please make an issue with your Log.txt and vulkaninfo" );
+		}
 		EngineGlobal.Plat_ExitProcess( 1 );
+	}
+
+	const string Title = "The GPU stopped responding";
+
+	// Broken into lines about as long as the report's own
+	const string Advice = "This is probably our fault. If it keeps happening, these sometimes help: updating your graphics\n"
+		+ "driver, installing Windows updates, or turning off overlays like MSI Afterburner or Overwolf.\n\n";
+
+	static string SavedScenes( List<string> saved ) =>
+		saved is { Count: > 0 } ? "Unsaved scenes were saved as copies beside them:\n" + string.Join( "\n", saved ) + "\n\n" : "";
+
+	/// <summary>What the crash window shows: what matters to the user, what the report concluded, then the rest of it.</summary>
+	internal static string WindowText( GpuCrashReport report, List<string> saved )
+	{
+		var text = SavedScenes( saved ) + Advice;
+		if ( report is null ) return text.TrimEnd();
+
+		// It's part way down the diagnostics, below everything it's drawn from
+		return $"{text}{report.Conclusion}\n{report.Diagnostics.Replace( report.Conclusion, "" )}".TrimEnd();
 	}
 }

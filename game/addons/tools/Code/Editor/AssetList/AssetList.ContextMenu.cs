@@ -376,7 +376,10 @@ public partial class AssetList
 
 	private static void ShowSceneMeshImport( SceneEditorSession session, Asset asset )
 	{
-		var options = new CreateModelFromMeshDialog.ImportOptions();
+		var options = new CreateModelFromMeshDialog.ImportOptions
+		{
+			ImportScale = EditorCookie.Get( "SceneMesh.ImportScale", 1f )
+		};
 		var dialog = new Dialog();
 		dialog.Window.Title = "Create Scene Mesh";
 		dialog.Window.Size = new( 400, 150 );
@@ -414,7 +417,8 @@ public partial class AssetList
 			return;
 		}
 
-		if ( scale > 0 && !scale.AlmostEqual( 1.0f ) )
+		if ( !float.IsFinite( scale ) || scale <= 0 ) scale = 1;
+		if ( !scale.AlmostEqual( 1.0f ) )
 		{
 			mesh.Scale( scale );
 			mesh.ComputeFaceTextureParametersFromCoordinates();
@@ -427,6 +431,7 @@ public partial class AssetList
 		component.SmoothingAngle = 45;
 		component.Mesh = mesh;
 		session.Selection.Set( go );
+		EditorCookie.Set( "SceneMesh.ImportScale", scale );
 	}
 
 	static void RebuildTagMenu( Menu tag_menu, List<AssetEntry> entries )

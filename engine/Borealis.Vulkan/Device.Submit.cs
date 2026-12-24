@@ -1145,6 +1145,7 @@ public sealed unsafe partial class Device
 				// Mark the list submitted immediately after Vulkan accepts it so later failures cannot free in-flight resources.
 				var point = new SyncPoint( list.Queue, value );
 				list.Submitted = point;
+				SetMarkerPoint( list.MarkerSlot, queue.Type, value );
 				queue.Pending.Clear();
 				Volatile.Write( ref queue.Flushed, value );
 				Interlocked.Increment( ref submissions );
@@ -1184,7 +1185,12 @@ public sealed unsafe partial class Device
 		var result = FailSubmitsForTests;
 		if ( result == VkResult.Success )
 		{
-			lock ( queue.HandleLock ) result = Vk.vkQueueSubmit2( queue.Handle, count, submits, 0 );
+			lock ( queue.HandleLock )
+			{
+				// Catch loss reported while we waited for the queue. A watcher can still report loss after this check.
+				ThrowIfLost( "vkQueueSubmit2" );
+				result = Vk.vkQueueSubmit2( queue.Handle, count, submits, 0 );
+			}
 		}
 		if ( result < 0 )
 		{
@@ -1239,6 +1245,7 @@ public sealed unsafe partial class Device
 			PairScopes( queue, list );
 			var value = queue.Next();
 			Remember( queue, value, list, -1 );
+			SetMarkerPoint( list.MarkerSlot, queue.Type, value );
 			queue.Pending.Add( list.Handle );
 			queue.Suspended = list.EndsSuspended ? list : null;
 			using ( Zone( ZoneApplyLayouts ) ) ApplyLayouts( list );
@@ -1316,7 +1323,6 @@ public sealed unsafe partial class Device
 		{
 			queue.Pending.Clear();
 			queue.Suspended = null;
-			Volatile.Write( ref queue.Flushed, queue.Submitted );
 			return;
 		}
 
@@ -1377,7 +1383,6 @@ public sealed unsafe partial class Device
 		lock ( recentSubmissions )
 		{
 			recentSubmissions[recentNext] = (queue.Type, value, list.Name, heldBefore, Stopwatch.GetTimestamp(), list.MarkerSlot);
-			MarkerListSubmitted( list.MarkerSlot, queue.Type, value );
 			recentNext = (recentNext + 1) % recentSubmissions.Length;
 			list.SubmitOrder = ++submitOrder;
 			Tally( list );
@@ -1575,31 +1580,40 @@ public sealed unsafe partial class Device
 
 	/// <summary>
 	/// Wait on the CPU until the GPU reaches <paramref name="point"/>, which must have been sent to it (<see cref="LastFlushed"/>),
-	/// or until <paramref name="timeout"/> passes: true once it has (or the device is lost), false on the timeout. Unlike
-	/// <see cref="Wait(SyncPoint)"/> it never takes the device as lost: for watching the GPU, not for work that needs it.
+	/// or until <paramref name="timeout"/> passes: true once it has (or the device is lost), false on the timeout.
+	/// A timeout here doesn't mark the device lost.
 	/// </summary>
 	public bool TryWait( SyncPoint point, TimeSpan timeout )
 	{
 		var queue = QueueFor( point.Queue );
-		if ( IsLost || queue.HasReached( point.Value ) ) return true;
+		if ( WatchReached( point ) ) return true;
 		if ( point.Value > Volatile.Read( ref queue.Flushed ) ) throw new InvalidOperationException( $"{queue.Type} {point.Value} hasn't been sent to the GPU" );
 
 		var semaphore = queue.Timeline;
 		var value = point.Value;
 		var info = new VkSemaphoreWaitInfo { sType = VkStructureType.SemaphoreWaitInfo, semaphoreCount = 1, pSemaphores = &semaphore, pValues = &value };
-		return TryWaitDone( Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)Math.Max( 0, timeout.Ticks ) * 100 ), queue.Type );
+		return TryWaitDone( Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)Math.Max( 0, timeout.Ticks ) * 100 ), point );
 	}
 
 	/// <summary>
 	/// A host watcher treats device loss as completion so the frame thread can report it. A timeout leaves the wait
 	/// pending.
 	/// </summary>
-	internal bool TryWaitDone( VkResult result, QueueType queue )
+	internal bool TryWaitDone( VkResult result, SyncPoint point )
 	{
 		if ( result == VkResult.Timeout ) return false;
-		if ( DriverSaysLost( result, "vkWaitSemaphores", queue ) ) return true;
+		if ( DriverSaysLost( result, "vkWaitSemaphores", point.Queue ) ) return true;
 		result.Check( "vkWaitSemaphores" );
-		return true;
+
+		// A driver can wake a successful wait by signalling UINT64_MAX. Check it as WaitForTimeline does.
+		return WatchReached( point );
+	}
+
+	bool WatchReached( SyncPoint point )
+	{
+		// The counter query itself can report loss before or after the wait.
+		try { return IsLost || QueueFor( point.Queue ).HasReached( point.Value ); }
+		catch ( GpuException e ) when ( e.Result == (int)VkResult.ErrorDeviceLost ) { return true; }
 	}
 
 	/// <summary>The last point submitted to a queue.</summary>

@@ -26,13 +26,24 @@ static class ExceptionThrottle
 		lock ( _entries ) _entries.Clear();
 	}
 
+	/// <summary>Report a rejected local write without letting a per-frame setter flood the log.</summary>
+	internal static void WarnInvalidValue( GameObject target, string property, string reason = "expected a finite value" )
+	{
+		if ( ShouldLog( property.GetHashCode(), out var suffix ) )
+			Log.Warning( $"Ignoring invalid {property} on {target}, {reason}{suffix}" );
+	}
+
 	/// <summary>
 	/// Whether this exception should be logged. Check before building the message so suppressed repeats don't allocate.
 	/// <paramref name="suffix"/> goes on the end of the message, it's empty unless there is something to say about the repeats.
 	/// </summary>
 	public static bool ShouldLog( Exception e, Type target, string call, out string suffix )
 	{
-		var key = HashCode.Combine( target, call, e.GetType(), e.TargetSite );
+		return ShouldLog( HashCode.Combine( target, call, e.GetType(), e.TargetSite ), out suffix );
+	}
+
+	static bool ShouldLog( int key, out string suffix )
+	{
 		var suppressed = 0;
 		int logged;
 

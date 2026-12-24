@@ -54,6 +54,8 @@
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" />
 		<ProjectReference Include="..\..\Tools\InteropGen\InteropGen.csproj" />
+		<!-- Aliased, because it compiles its own copy of the crash window types that Sandbox.System has. -->
+		<ProjectReference Include="..\..\Launcher\CrashReporter\CrashReporter.csproj" Aliases="crashreporter" />
 	</ItemGroup>
 
 </Project>

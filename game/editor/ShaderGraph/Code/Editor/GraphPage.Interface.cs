@@ -111,6 +111,23 @@ internal sealed partial class GraphPage
 		groupOutput.Place( new Vector2( max.x + gap, y ) );
 	}
 
+	private bool CanConnectInterface( InterfaceSocket port, ShaderSocket child )
+	{
+		if ( port.IsOutput == child.IsOutput || child == port.Child ) return false;
+		var boundary = document.Boundary( level );
+		if ( !boundary.Choices().Any( p => p.Node == child.NodeId && p.Port == child.Port && p.Output == child.IsOutput ) )
+			return false;
+
+		// Moving a pin must also preserve the connections outside the group.
+		if ( port.Child is not {} old ) return true;
+		if ( port.IsOutput )
+			return old.Model.Source( old.Port ) is not {} source ||
+				document.ConnectionError( child.NodeId, child.Port, source.Node, source.Output ) == null;
+
+		return boundary.Outputs.All( wire => wire.Source != old.NodeId || wire.Output != old.Port ||
+			document.ConnectionError( wire.Target, wire.Input, child.NodeId, child.Port ) == null );
+	}
+
 	private void ConnectInterface( InterfaceSocket port, GraphSocket other )
 	{
 		if ( other is not ShaderSocket child || child == port.Child ) return;

@@ -507,15 +507,17 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		{
 			try
 			{
-				if ( RefuseDeviceLocal && location == MemoryLocation.Device ) throw new GpuException( "vkAllocateMemory (refused for a test)", VkResult.ErrorOutOfDeviceMemory );
-				if ( RefuseAllForTests )
+				try
 				{
-					ownAllocation = OwnsAllocation( requirements.size, image, target, content );
-					throw new GpuException( "vkAllocateMemory (refused for a test)", location == MemoryLocation.Device ? VkResult.ErrorOutOfDeviceMemory : VkResult.ErrorOutOfHostMemory );
+					return AllocateIn( location, requirements, image, target, content );
 				}
-
-				var refusable = location == MemoryLocation.Device && SystemFallback && FallbackType( requirements.memoryTypeBits ) is not null;
-				return Allocate( requirements, image, target, FindType( requirements.memoryTypeBits, location ), content, refusable, fallback: false );
+				catch ( GpuException e ) when ( !ExistingBlocksOnly && e.Result is (int)VkResult.ErrorOutOfDeviceMemory or (int)VkResult.ErrorOutOfHostMemory )
+				{
+					// Destroyed resources the GPU has finished with hold their memory until the next frame collects them: once
+					// that's freed, again, before system memory or failing
+					if ( Owner?.ReleaseRetired() != true ) throw;
+					return AllocateIn( location, requirements, image, target, content );
+				}
 			}
 			catch ( GpuException e ) when ( e.Result == (int)VkResult.ErrorOutOfDeviceMemory && location == MemoryLocation.Device && SystemFallback && FallbackType( requirements.memoryTypeBits ) is { } fallback )
 			{
@@ -532,6 +534,20 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			LastFailure = new AllocationFailure( deviceResult ?? (VkResult)failed.Result, deviceResult is null ? null : (VkResult)failed.Result, ownAllocation );
 			throw;
 		}
+	}
+
+	// One try in the memory asked for, without the system memory fallback
+	Allocation AllocateIn( MemoryLocation location, in VkMemoryRequirements requirements, bool image, bool target, bool content )
+	{
+		if ( RefuseDeviceLocal && location == MemoryLocation.Device ) throw new GpuException( "vkAllocateMemory (refused for a test)", VkResult.ErrorOutOfDeviceMemory );
+		if ( RefuseAllForTests )
+		{
+			ownAllocation = OwnsAllocation( requirements.size, image, target, content );
+			throw new GpuException( "vkAllocateMemory (refused for a test)", location == MemoryLocation.Device ? VkResult.ErrorOutOfDeviceMemory : VkResult.ErrorOutOfHostMemory );
+		}
+
+		var refusable = location == MemoryLocation.Device && SystemFallback && FallbackType( requirements.memoryTypeBits ) is not null;
+		return Allocate( requirements, image, target, FindType( requirements.memoryTypeBits, location ), content, refusable, fallback: false );
 	}
 
 	/// <summary>Why the calling thread's last allocation failed for good (out of memory), for its report.</summary>

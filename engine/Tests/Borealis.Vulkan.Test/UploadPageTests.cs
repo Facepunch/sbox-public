@@ -511,7 +511,7 @@ public class UploadPageTests : GpuTest
 	/// had its <c>vkFreeMemory</c> return on the given thread: with none waiting for a free before and none freed elsewhere,
 	/// that includes the block's own.
 	/// </summary>
-	sealed class RefuseUntilBlockFreed( Borealis.Vulkan.Memory.MemoryAllocator allocator, Borealis.Vulkan.Memory.MemoryBlock block, long letGoBefore, int thread ) : IDeviceProfiler
+	internal sealed class RefuseUntilBlockFreed( Borealis.Vulkan.Memory.MemoryAllocator allocator, Borealis.Vulkan.Memory.MemoryBlock block, long letGoBefore, int thread ) : IDeviceProfiler
 	{
 		readonly System.Collections.Generic.Stack<bool> zones = new();
 		public int Completed;

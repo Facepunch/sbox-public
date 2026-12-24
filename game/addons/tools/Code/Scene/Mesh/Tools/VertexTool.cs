@@ -38,13 +38,15 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 
 		using var scope = Gizmo.Scope( "VertexTool" );
 
-		var closestVertex = MeshTrace.GetClosestVertex( 8, out var closestFace );
+		var canHover = Manager.IsCurrentViewFocused && Gizmo.HasMouseFocus && !Gizmo.IsRightMouseDown;
+		MeshFace closestFace = default;
+		var closestVertex = canHover ? MeshTrace.GetClosestVertex( 8, out closestFace ) : default;
 		if ( closestVertex.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( closestVertex.PositionWorld );
 		else if ( Gizmo.IsDoubleClicked && closestFace.IsValid() && MeshTrace.TraceFace( out var hitPosition ).IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
-		if ( Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
+		if ( canHover && Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
 		{
 			SelectVertex( closestVertex );
 		}
@@ -52,17 +54,7 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 		UpdateMoveMode();
 		DrawSelectedElements();
 
-		if ( ShowSelectionBounds )
-			DrawBounds();
-	}
-
-	private void DrawBounds()
-	{
-		using ( Gizmo.Scope( "Vertex Size" ) )
-		{
-			var box = CalculateSelectionBounds();
-			DimensionDisplay.DrawBounds( box );
-		}
+		DrawBounds();
 	}
 
 	protected override IEnumerable<MeshVertex> ConvertSelectionToCurrentType()

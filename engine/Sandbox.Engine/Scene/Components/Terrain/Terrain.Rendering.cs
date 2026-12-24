@@ -273,7 +273,16 @@ public partial class Terrain
 		TerrainBuffer.SetData( MemoryMarshal.CreateReadOnlySpan( ref gpuTerrain, 1 ) );
 
 		if ( _so.IsValid() )
+		{
 			_so.Lod = GetLodInputs();
+
+			// For choosing the light probe volume it's lit from, and culling. Grown by the most a layer displaces it
+			var displacement = Storage.Materials.Select( x => MathF.Abs( x?.DisplacementScale ?? 0 ) ).DefaultIfEmpty().Max();
+			_so.Bounds = new BBox( Vector3.Zero, new Vector3( Storage.TerrainSize, Storage.TerrainSize, Storage.TerrainHeight ) ).Grow( displacement + UnitsPerTexel ).Transform( WorldTransform );
+
+			// Only lit from a light probe volume as big as it
+			_so.InProbeVolume = Scene.GetAllComponents<LightProbeVolume>().Any( v => v.Bounds.Size.x >= Storage.TerrainSize || v.Bounds.Size.y >= Storage.TerrainSize );
+		}
 	}
 
 	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap

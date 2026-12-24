@@ -45,6 +45,7 @@ managed static class Sandbox.SteamApi.Callbacks
 	static void WorkshopSubscriptionsChanged( uint appId );
 	static void WorkshopQueryCompleted( ulong requestId, string json );
 	static void ServerRulesReceived( ulong requestId, string json );
+	static void ServerPlayersReceived( ulong requestId, bool responded );
 	static void BrowserNeedsPaint( uint browser, void* pixels, uint width, uint height );
 	static bool BrowserAllowsNavigation( uint browser, string url );
 	static void BrowserUrlChanged( uint browser, string url );
@@ -353,6 +354,8 @@ native class Steam.Matchmaking.ServerList as SteamNative.ServerList
 	void AddFilter( string key, string value );
 	static void Invalidate();
 	static void RequestRules( uint address, int queryPort, ulong requestId );
+	static bool RequestPlayers( uint address, int queryPort, ulong requestId );
+	static void CancelPlayers( ulong requestId );
 }
 
 managed class Sandbox.Services.ServerList

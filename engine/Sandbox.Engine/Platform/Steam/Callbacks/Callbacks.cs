@@ -85,6 +85,7 @@ internal static class Callbacks
 
 	internal static void WorkshopQueryCompleted( ulong requestId, string json ) => Storage.OnQueryCompleted( requestId, json );
 	internal static void ServerRulesReceived( ulong requestId, string json ) => Sandbox.Services.ServerList.OnRulesReceived( requestId, json );
+	internal static void ServerPlayersReceived( ulong requestId, bool responded ) => Sandbox.Services.ServerList.OnPlayersReceived( requestId, responded );
 
 	internal static void WorkshopSubscriptionsChanged( uint appId )
 	{

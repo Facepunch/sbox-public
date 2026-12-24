@@ -535,6 +535,7 @@ public partial class SceneViewportWidget : Widget
 			menu.AddSeparator();
 			menu.AddOption( "Duplicate", "file_copy", SceneEditorMenus.Duplicate, "editor.duplicate" ).Enabled = HasSelection;
 			menu.AddOption( "Delete", "delete", SceneEditorMenus.Delete, "editor.delete" ).Enabled = HasSelection;
+			SceneEditorMenus.AddCenterProbeOriginsOption( Session, menu );
 
 			menu.AddSeparator();
 
