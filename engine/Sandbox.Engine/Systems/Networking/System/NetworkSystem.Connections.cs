@@ -86,6 +86,7 @@ internal partial class NetworkSystem
 	/// <param name="channel"></param>
 	internal void StartHandshake( Connection channel )
 	{
+		channel.EndJoinWait();
 		RemoveFromJoinBarriers( channel );
 		_pendingResyncs.Remove( channel.Id );
 		_deferredResyncs.Remove( channel.Id );
@@ -192,6 +193,7 @@ internal partial class NetworkSystem
 		if ( !known )
 			return;
 
+		source.EndJoinWait();
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Peer left", source );
 
 		if ( source.State >= Connection.ChannelState.Welcome )

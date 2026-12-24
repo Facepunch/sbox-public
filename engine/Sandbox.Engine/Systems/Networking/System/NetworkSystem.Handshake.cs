@@ -38,6 +38,7 @@ internal partial class NetworkSystem
 		AddHandler<Activate>( On_Handshake_Activate );
 		AddHandler<RestartHandshakeMsg>( On_Handshake_Restart );
 		AddHandler<KickMsg>( On_Kick );
+		AddHandler<JoinStatusMsg>( On_JoinStatus );
 		AddHandler<JoinSeenMsg>( On_JoinSeen );
 	}
 
@@ -281,6 +282,10 @@ internal partial class NetworkSystem
 		if ( msg.HandshakeId != source.HandshakeId )
 			return;
 
+		// Already asked the game about this one, don't let them wait twice
+		if ( source.JoinWait is not null )
+			return;
+
 		if ( source.State != Connection.ChannelState.LoadingServerInformation )
 		{
 			source.Kick( $"Invalid Handshake State {source.State}" );
@@ -357,6 +362,31 @@ internal partial class NetworkSystem
 		{
 			Log.Info( $"Kicked {msg.Name} [{msg.SteamId}] - {(string.IsNullOrEmpty( msg.Password ) ? "no password" : "bad password")}" );
 			source.Kick( JoinAccess.BadPasswordReason );
+			return;
+		}
+
+		if ( GameSystem is not null )
+		{
+			using var wait = new System.Threading.CancellationTokenSource();
+			source.JoinWait = wait;
+			await GameSystem.OnConnecting( source, wait.Token );
+
+			// Not ours any more if they started over while waiting
+			if ( source.JoinWait == wait )
+				source.JoinWait = null;
+
+			if ( !IsCurrentPeerHandshake() )
+			{
+				if ( ReferenceEquals( source.PreInfo, pendingInfo ) )
+					source.PreInfo = null;
+				return;
+			}
+		}
+
+		if ( source.IsServerFull )
+		{
+			source.PreInfo = null;
+			source.Close( (int)SteamApi.NetConnectionEnd.App_Generic, "Server Full" );
 			return;
 		}
 
@@ -680,6 +710,19 @@ internal partial class NetworkSystem
 
 		return Task.CompletedTask;
 	}
+
+	/// <summary>
+	/// The host lets us wait and says for what.
+	/// </summary>
+	void On_JoinStatus( JoinStatusMsg msg, Connection source, Guid msgId )
+	{
+		if ( !source.IsHost || Connection.Local is not { State: Connection.ChannelState.LoadingServerInformation } local || msg.HandshakeId != local.HandshakeId )
+			return;
+
+		LoadingScreen.Title = (msg.Text ?? "").Truncate( MaxJoinStatusLength );
+	}
+
+	const int MaxJoinStatusLength = 200;
 
 	Task On_Kick( KickMsg msg, Connection source, Guid msgId )
 	{
