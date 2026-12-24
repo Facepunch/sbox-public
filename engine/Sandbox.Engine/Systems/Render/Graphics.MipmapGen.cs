@@ -47,6 +47,8 @@ public static partial class Graphics
 	public static void GenerateMipMaps( Texture texture, DownsampleMethod downsampleMethod = DownsampleMethod.Default, int initialMip = 0, int numMips = -1 )
 	{
 		ArgumentNullException.ThrowIfNull( texture );
+		ArgumentOutOfRangeException.ThrowIfNegative( initialMip );
+		ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual( initialMip, Math.Max( texture.Mips, 1 ) );
 
 		AssertRenderBlock();
 		using var perfScope = Performance.Scope( "GenerateMips" );

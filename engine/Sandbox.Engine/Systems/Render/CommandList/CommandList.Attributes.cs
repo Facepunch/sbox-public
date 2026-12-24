@@ -9,7 +9,7 @@ public sealed partial class CommandList
 	AttributeAccess drawAttributeAccess;
 
 	/// <summary>Starts a private attribute set for one draw, inheriting the caller's attributes at playback.</summary>
-	internal unsafe AttributeAccess BeginDrawAttributes()
+	internal override unsafe AttributeAccess BeginDrawAttributes()
 	{
 		drawAttributeAccess ??= new( this, () => drawAttributes );
 		static void Execute( ref Entry entry, CommandList list )
@@ -22,7 +22,7 @@ public sealed partial class CommandList
 		return drawAttributeAccess;
 	}
 
-	internal unsafe void DrawQuad( Rect rect, Material material, Color color, AttributeAccess attributes )
+	internal override unsafe void DrawQuad( Rect rect, Material material, Color color, PaintAttributes attributes )
 	{
 		static void Execute( ref Entry entry, CommandList list )
 		{
@@ -39,7 +39,7 @@ public sealed partial class CommandList
 		}, material );
 	}
 
-	internal unsafe void DrawIndexedInstanced( GpuBuffer indices, Material material, int count, AttributeAccess attributes )
+	internal override unsafe void DrawIndexedInstanced( GpuBuffer indices, Material material, int count, PaintAttributes attributes )
 	{
 		static void Execute( ref Entry entry, CommandList list )
 		{
@@ -49,7 +49,7 @@ public sealed partial class CommandList
 		AddDrawEntry( &Execute, new Entry { Object1 = indices, Object2 = material, Object3 = attributes, Count = count }, material );
 	}
 
-	public unsafe partial class AttributeAccess
+	public unsafe partial class AttributeAccess : PaintAttributes
 	{
 		// Writes (Grab*Texture) and the clear (Reset) happen under the owning CommandList's _lock,
 		// so they're already serialized. GetRenderTarget is the only access not already under that
@@ -77,7 +77,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Object1 = this }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, float f )
+		public override void Set( StringToken token, float f )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -87,9 +87,8 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( f, 0, 0, 0 ) }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, double f ) => Set( token, (float)f );
 
-		public void Set( StringToken token, Vector2 vector2 )
+		public override void Set( StringToken token, Vector2 vector2 )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -99,7 +98,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( vector2.x, vector2.y, 0, 0 ) }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, Vector3 vector3 )
+		public override void Set( StringToken token, Vector3 vector3 )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -109,7 +108,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( vector3.x, vector3.y, vector3.z, 0 ) }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, Vector4 vector4 )
+		public override void Set( StringToken token, Vector4 vector4 )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -119,7 +118,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = vector4 }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, int i )
+		public override void Set( StringToken token, int i )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -129,7 +128,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Count = i }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, bool b )
+		public override void Set( StringToken token, bool b )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -139,7 +138,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( b ? 1 : 0, 0, 0, 0 ) }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, Matrix matrix )
+		public override void Set( StringToken token, Matrix matrix )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -151,7 +150,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, e, StageInputs.None );
 		}
 
-		public void Set( StringToken token, GpuBuffer buffer )
+		public override void Set( StringToken token, GpuBuffer buffer )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -161,7 +160,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object2 = buffer, Object4 = this }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, Texture texture, int mip = -1 )
+		public override void Set( StringToken token, Texture texture, int mip = -1 )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -187,7 +186,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object2 = texture, Object4 = this }, StageInputs.None );
 		}
 
-		public void Set( StringToken token, SamplerState samplerState )
+		public override void Set( StringToken token, SamplerState samplerState )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -197,7 +196,7 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object2 = samplerState, Object4 = this }, StageInputs.None );
 		}
 
-		public void SetCombo( StringToken token, int value )
+		public override void SetCombo( StringToken token, int value )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -207,20 +206,6 @@ public sealed partial class CommandList
 			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Count = value }, StageInputs.None );
 		}
 
-		public void SetCombo( StringToken token, bool value )
-			=> SetCombo( token, value ? 1 : 0 );
-
-		public void SetCombo<T>( StringToken token, T t ) where T : unmanaged, Enum
-		{
-			var intValue = Unsafe.SizeOf<T>() switch
-			{
-				1 => Unsafe.As<T, byte>( ref t ),
-				2 => (int)Unsafe.As<T, short>( ref t ),
-				8 => (int)Unsafe.As<T, long>( ref t ),
-				_ => Unsafe.As<T, int>( ref t )
-			};
-			SetCombo( token, intValue );
-		}
 
 		public void SetData<T>( StringToken token, T data ) where T : unmanaged
 		{
@@ -268,7 +253,7 @@ public sealed partial class CommandList
 		/// <summary>
 		/// Set the color texture from this named render target to this attribute
 		/// </summary>
-		public void Set( StringToken token, RenderTargetHandle.ColorTextureRef buffer, int mip = -1 )
+		public override void Set( StringToken token, RenderTargetHandle.ColorTextureRef buffer, int mip = -1 )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -289,7 +274,7 @@ public sealed partial class CommandList
 		/// <summary>
 		/// Set the depth texture from this named render target to this attribute
 		/// </summary>
-		public void Set( StringToken token, RenderTargetHandle.DepthTextureRef buffer, int mip = -1 )
+		public override void Set( StringToken token, RenderTargetHandle.DepthTextureRef buffer, int mip = -1 )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -309,7 +294,7 @@ public sealed partial class CommandList
 		/// <summary>
 		/// Set the color texture from this named render target to this attribute
 		/// </summary>
-		public void Set( StringToken token, RenderTargetHandle.ColorIndexRef buffer )
+		public override void Set( StringToken token, RenderTargetHandle.ColorIndexRef buffer )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -329,7 +314,7 @@ public sealed partial class CommandList
 		/// <summary>
 		/// Set the size of this named render target to this float2 attribute
 		/// </summary>
-		public void Set( StringToken token, RenderTargetHandle.SizeHandle size, bool inverse = false )
+		public override void Set( StringToken token, RenderTargetHandle.SizeHandle size, bool inverse = false )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
@@ -381,6 +366,9 @@ public sealed partial class CommandList
 		/// Takes a copy of the current viewport's color texture, like <see cref="GrabFrameTexture(string, Graphics.DownsampleMethod, int)"/>,
 		/// and outputs the recorded command for <see cref="RaiseGrabFrameTextureMips"/>.
 		/// </summary>
+		internal override RenderTargetHandle GrabFrameTexture( string token, PaintMipmapFilter filter, int maxMips, out int entry, bool engineOwned = false )
+			=> GrabFrameTexture( token, (Graphics.DownsampleMethod)filter, maxMips, out entry, engineOwned );
+
 		internal RenderTargetHandle GrabFrameTexture( string token, Graphics.DownsampleMethod downsampleMethod, int maxMips, out int entry, bool engineOwned = false )
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
@@ -404,7 +392,7 @@ public sealed partial class CommandList
 		/// Lets a grab recorded by <see cref="GrabFrameTexture(string, Graphics.DownsampleMethod, int, out int, bool)"/> generate at least
 		/// <paramref name="mips"/> mips, for later draws that sample it more deeply.
 		/// </summary>
-		internal void RaiseGrabFrameTextureMips( int entry, int mips )
+		internal override void RaiseGrabFrameTextureMips( int entry, int mips )
 		{
 			lock ( list._lock )
 			{
@@ -465,11 +453,13 @@ public sealed partial class CommandList
 	[Obsolete( "Global/frame attributes are deprecated. Use a local Attributes set or pipeline texture slots instead." )]
 	public AttributeAccess GlobalAttributes => Attributes;
 
+	readonly AttributeAccess _attributeAccess;
+
 	/// <summary>
 	/// Access to the local attributes. What these are depends on where the command list is being called.
 	/// If we're calling from a renderable, these are the attributes for that renderable.
 	/// </summary>
-	public AttributeAccess Attributes { get; private set; }
+	public override AttributeAccess Attributes => _attributeAccess;
 
 	RenderAttributes GetLocalAttributes() => Graphics.Attributes;
 

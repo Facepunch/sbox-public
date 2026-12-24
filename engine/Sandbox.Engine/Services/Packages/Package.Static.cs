@@ -214,7 +214,9 @@ public partial class Package
 	{
 		try
 		{
-			var result = await Backend.Package.Get( packageIdent );
+			// Sizing and installation share this lookup, including authentication and any retry delays.
+			using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) );
+			var result = await Backend.Package.Get( packageIdent, timeout.Token ).WaitAsync( timeout.Token );
 			if ( result is null ) return null;
 
 			var package = new RemotePackage();
@@ -222,7 +224,7 @@ public partial class Package
 			Cache( package, false, version );
 			return package;
 		}
-		catch ( Exception e ) when ( e is HttpRequestException or TaskCanceledException )
+		catch ( Exception e ) when ( e is HttpRequestException or OperationCanceledException or System.IO.IOException )
 		{
 			// Offline, or the backend's timing out
 			if ( FetchOffline( StripVersion( packageIdent ) ) is { } installed )

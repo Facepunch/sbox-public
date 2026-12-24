@@ -12,15 +12,13 @@ partial class StandaloneExporter
 		"Qt5Core.dll",
 		"Qt5Gui.dll",
 		"Qt5Widgets.dll",
-		"rendersystemdx11.dll",
 		"steamdatagram_gamecoordinator.dll",
 		"toolframework2.dll",
 		"qtadvanceddocking.dll",
 		"toolscenenodes.dll",
 		"steamclient64.dll",
 		"propertyeditor.dll",
-		"OpenImageDenoise.dll",
-		"bakedlodbuilder.dll"
+		"OpenImageDenoise.dll"
 	];
 
 	private static IEnumerable<string> GetDllFiles( string engineDir )
@@ -31,6 +29,74 @@ partial class StandaloneExporter
 		var files = nativeDlls.Concat( managedDlls );
 
 		return files.Where( x => x.EndsWith( ".dll" ) );
+	}
+
+	/// <summary>
+	/// The .NET runtime in bin/dotnet, which every engine build restores and every install ships.
+	/// </summary>
+	private static IEnumerable<string> GetRuntimeFiles( string engineDir )
+	{
+		var runtime = Path.Combine( engineDir, "bin", "dotnet" );
+		if ( !Directory.Exists( runtime ) )
+			throw new DirectoryNotFoundException( $"No .NET runtime at {runtime} - build the engine, which restores it" );
+
+		var missing = MissingRuntimeFiles( runtime );
+		if ( missing.Count > 0 )
+			throw new InvalidOperationException( $"The .NET runtime at {runtime} is incomplete - build the engine, which restores it. Missing: {Summarize( missing )}" );
+
+		return Directory.EnumerateFiles( runtime, "*", SearchOption.AllDirectories );
+	}
+
+	/// <summary>
+	/// The files the runtime's restore placed in <paramref name="runtime"/> that aren't there, as the marker beside it lists them
+	/// (<c>bin/.sbox-thirdparty-dotnet-runtime</c>). Without a marker, a runtime put there by hand, nothing can be checked.
+	/// </summary>
+	internal static List<string> MissingRuntimeFiles( string runtime )
+	{
+		var marker = Path.Combine( Path.GetDirectoryName( Path.TrimEndingDirectorySeparator( runtime ) ), ".sbox-thirdparty-dotnet-runtime" );
+		if ( !File.Exists( marker ) )
+			return [];
+
+		const string folder = "bin/dotnet/";
+		return File.ReadLines( marker ).Skip( 1 )
+			.Select( line => line.Trim().Replace( '\\', '/' ) )
+			.Select( line => line.IndexOf( folder, StringComparison.OrdinalIgnoreCase ) is var at and >= 0 ? line[(at + folder.Length)..] : null )
+			.Where( relative => !string.IsNullOrEmpty( relative ) && !File.Exists( Path.Combine( runtime, relative ) ) )
+			.ToList();
+	}
+
+	/// <summary>
+	/// What an export's copy of the runtime, <paramref name="target"/>, lacks of <paramref name="source"/>: files missing or of
+	/// another length. The exported executable looks for .NET in its bin/dotnet alone, so a partial copy doesn't start.
+	/// </summary>
+	internal static List<string> RuntimeCopyProblems( string source, string target )
+	{
+		var problems = new List<string>();
+		foreach ( var file in Directory.EnumerateFiles( source, "*", SearchOption.AllDirectories ) )
+		{
+			var relative = Path.GetRelativePath( source, file );
+			var copy = new FileInfo( Path.Combine( target, relative ) );
+			if ( !copy.Exists )
+				problems.Add( $"{relative} is missing" );
+			else if ( copy.Length != new FileInfo( file ).Length )
+				problems.Add( $"{relative} is {copy.Length} bytes, not {new FileInfo( file ).Length}" );
+		}
+
+		return problems;
+	}
+
+	static string Summarize( List<string> items ) => items.Count <= 5 ? string.Join( ", ", items ) : $"{string.Join( ", ", items.Take( 5 ) )} and {items.Count - 5} more";
+
+	/// <summary>
+	/// Fails the export when its bin/dotnet isn't a complete copy of the engine's runtime.
+	/// </summary>
+	private void ValidateExportedRuntime()
+	{
+		var source = Path.Combine( Environment.CurrentDirectory, "bin", "dotnet" );
+		var target = Path.Combine( _exportConfig.TargetDir, "bin", "dotnet" );
+		var problems = RuntimeCopyProblems( source, target );
+		if ( problems.Count > 0 )
+			throw new InvalidOperationException( $"The export's .NET runtime in {target} is incomplete, so the game wouldn't start: {Summarize( problems )}" );
 	}
 
 	/// <summary>
@@ -81,28 +147,13 @@ partial class StandaloneExporter
 	}
 
 	/// <summary>
-	/// Resources outside core that engine code loads by name, so nothing references them as assets, and what in the
-	/// export means the game needs them.
+	/// Resources outside core referenced by core surfaces, such as impact sounds, decals and prefabs.
 	/// </summary>
-	private static readonly (string UsedBy, string[] Resources)[] ImpliedResources =
-	[
-		// Dressing a human adds default underwear
-		("models/citizen_human/human.vmdl", [Dresser.DefaultUnderwearPath, Dresser.DefaultBraPath]),
-	];
-
-	/// <summary>
-	/// The resources outside core that engine code loads by name for what the export has: what core surfaces reference
-	/// (impact sounds, decals, prefabs), and <see cref="ImpliedResources"/>. Core's own are shipped already.
-	/// </summary>
-	private IEnumerable<CodeResource> GetImpliedResources( string engineDir, IEnumerable<string> coreFiles )
+	private static IEnumerable<CodeResource> GetCoreSurfaceReferences( string engineDir, IEnumerable<string> coreFiles )
 	{
 		var core = Path.GetFullPath( Path.Combine( engineDir, "core" ) ) + Path.DirectorySeparatorChar;
-		var exported = PackageManifest.Assets.Select( x => x.Name.Replace( '\\', '/' ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 
-		var assets = coreFiles.Where( x => x.EndsWith( ".surface_c", StringComparison.OrdinalIgnoreCase ) )
-			.Concat( ImpliedResources.Where( x => exported.Contains( x.UsedBy + "_c" ) ).SelectMany( x => x.Resources ) );
-
-		foreach ( var path in assets )
+		foreach ( var path in coreFiles.Where( x => x.EndsWith( ".surface_c", StringComparison.OrdinalIgnoreCase ) ) )
 		{
 			var asset = AssetSystem.FindByPath( path );
 			if ( asset is null )

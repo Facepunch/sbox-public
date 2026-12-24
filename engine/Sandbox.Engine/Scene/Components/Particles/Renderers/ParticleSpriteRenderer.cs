@@ -100,6 +100,7 @@ public sealed partial class ParticleSpriteRenderer : ParticleRenderer, Component
 	/// Amount of feathering applied to the depth, softening its intersection with geometry.
 	/// </summary>
 	[Group( "Rendering" )]
+	[ShowIf( nameof( Opaque ), false ), ShowIf( nameof( Additive ), true )]
 	[Property, Range( 0, 50 )] public float DepthFeather { get; set; } = 0.0f;
 
 	/// <summary>

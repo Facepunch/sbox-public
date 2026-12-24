@@ -260,6 +260,22 @@
 			flex-shrink: 0;
 		}
 
+		// A custom sheet with the fills-sheet class scrolls its own content. The sheet then takes
+		// the height of its host instead of growing with the content.
+		&.sheet:has(.fills-sheet)
+		{
+			flex-grow: 1;
+			flex-shrink: 1;
+			min-height: 0;
+
+			> .body
+			{
+				flex-grow: 1;
+				flex-shrink: 1;
+				min-height: 0;
+			}
+		}
+
 		.sheet-group
 		{
 			flex-direction: column;

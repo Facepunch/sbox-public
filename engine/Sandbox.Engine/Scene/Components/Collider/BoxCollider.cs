@@ -94,7 +94,10 @@ public sealed class BoxCollider : Collider
 	internal override void UpdateShape()
 	{
 		if ( !Shape.IsValid() )
+		{
+			TryCreateMissingShape();
 			return;
+		}
 
 		var body = Rigidbody;
 		var world = Transform.TargetWorld;

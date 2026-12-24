@@ -99,7 +99,8 @@ struct CullViewRecord
 	uint SettledStamp;
 	/// A resident filter's restless stamp; with Hi-Z, the candidates' byte offset in the region's buffer.
 	uint RestlessStamp;
-	/// The LOD camera's position, and the tangent of half its field of view.
+	/// The LOD camera's position, and the tangent of half its field of view: 0 in a texel view, which keeps the position for
+	/// distance fades.
 	float4 LodCamera;
 	/// The screen width resident meshes pick their LOD by, or texels per unit for a texel view.
 	float LodWidth;
@@ -152,7 +153,8 @@ struct FragmentRecord
 /// A resident mesh batch's group header in the fragment table, before its meshes' records (BackendContext.WriteResidentMeshes).
 struct ResidentMeshHeader
 {
-	/// The model's LOD count; bits 8-15: how many switch distances it has.
+	/// The model's LOD count; bits 8-15: how many switch distances it has; bit 16: its LODs cross-fade; bit 17: a distance
+	/// fade (Borealis.DistanceFade), whose start and end take switch distances 6 and 7, which a model with it doesn't use.
 	uint Lods;
 	/// LOD switch distances 1 to 7.
 	float SwitchDistances[7];

@@ -66,6 +66,68 @@ public class FixedPanelTests
 		Assert.AreSame( a, hover );
 	}
 
+	/// <summary>
+	/// A position: relative panel stacks over a later static sibling, as in CSS, so the absolute dropdown it holds is
+	/// what the pointer hits where it overlaps that sibling. An explicit z-index still lifts the static sibling back over.
+	/// </summary>
+	[TestMethod]
+	public void PositionedPanelStacksAboveLaterStaticSibling()
+	{
+		var root = Root();
+		root.Style.Set( "flex-direction: column; align-items: flex-start;" );
+		var item = Child( root, "position: relative; width: 50px; height: 20px;" );
+		var menu = Child( item, "position: absolute; top: 100%; left: 0; width: 100px; height: 60px; pointer-events: all;" );
+		var other = Child( root, "width: 200px; height: 100px; pointer-events: all;" );
+		root.Layout();
+		var point = menu.Box.Rect.Center;
+		Assert.IsTrue( other.Box.Rect.IsInside( point ) );
+
+		Panel hover = null;
+		Assert.IsTrue( PanelInput.CheckHover( root, point, ref hover ) );
+		Assert.AreSame( menu, hover );
+
+		other.Style.ZIndex = 1;
+		root.Layout();
+		hover = null;
+		Assert.IsTrue( PanelInput.CheckHover( root, point, ref hover ) );
+		Assert.AreSame( other, hover );
+	}
+
+	/// <summary>
+	/// A computed position change after the first layout re-stacks siblings, even when it only arrives through
+	/// <c>position: inherit</c> from the parent's inline style and the child's own rules never rebuild.
+	/// </summary>
+	[TestMethod]
+	public void InheritedPositionChangeRestacksSiblings()
+	{
+		var root = Root();
+		root.Style.Set( "align-items: flex-start;" );
+		var parent = Child( root, "flex-direction: column; align-items: flex-start; width: 200px; height: 100px;" );
+		var inherits = Child( parent, "position: inherit; width: 100px; height: 40px; pointer-events: all;" );
+		var later = Child( parent, "width: 100px; height: 40px; margin-top: -20px; pointer-events: all;" );
+		root.Layout();
+		var point = new Vector2( inherits.Box.Rect.Left + 50, inherits.Box.Rect.Top + 30 );
+		Assert.IsTrue( inherits.Box.Rect.IsInside( point ) );
+		Assert.IsTrue( later.Box.Rect.IsInside( point ) );
+
+		Panel hover = null;
+		Assert.IsTrue( PanelInput.CheckHover( root, point, ref hover ) );
+		Assert.AreSame( later, hover );
+
+		parent.Style.Position = PositionMode.Relative;
+		root.Layout();
+		Assert.AreEqual( PositionMode.Relative, inherits.ComputedStyle.Position );
+		hover = null;
+		Assert.IsTrue( PanelInput.CheckHover( root, point, ref hover ) );
+		Assert.AreSame( inherits, hover );
+
+		parent.Style.Position = PositionMode.Static;
+		root.Layout();
+		hover = null;
+		Assert.IsTrue( PanelInput.CheckHover( root, point, ref hover ) );
+		Assert.AreSame( later, hover );
+	}
+
 	[TestMethod]
 	public void ParserPercentCalcViewportOriginAndResize()
 	{

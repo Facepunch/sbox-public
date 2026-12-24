@@ -24,7 +24,7 @@
                     <Item Context="item">
                         @if ( item is BuilderCatalog.Piece piece )
                         {
-                            <SpawnMenuIcon Ident=@($"builder:{BuilderSpawner.MakeData( piece.Id, MaterialPath )}") Title=@piece.Id PreviewMaterial=@SelectedMaterial />
+                            <SpawnMenuIcon Ident=@($"builder:{BuilderSpawner.MakeData( piece.Id, MaterialPath )}") Title=@piece.DisplayName PreviewMaterial=@SelectedMaterial />
                         }
                     </Item>
                 </VirtualGrid>
@@ -75,7 +75,8 @@
     void Rebuild()
     {
         Entries = BuilderCatalog.All.Where( x => (Category == "All" || x.Category == Category)
-            && (string.IsNullOrWhiteSpace( Filter ) || x.Id.Contains( Filter, StringComparison.OrdinalIgnoreCase )) )
+            && (string.IsNullOrWhiteSpace( Filter ) || x.Id.Contains( Filter, StringComparison.OrdinalIgnoreCase )
+                || x.DisplayName.Contains( Filter, StringComparison.OrdinalIgnoreCase )) )
             .OrderBy( x => Array.IndexOf( BuilderCatalog.Categories, x.Category ) )
             .ThenBy( x => x.Kind )
             .ThenBy( x => x.Size.x )

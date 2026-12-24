@@ -1,0 +1,42 @@
+{
+  "Images": null,
+  "Sequences": [
+    {
+      "Source": "textures/particles/fluid/sludge_color.png",
+      "IsLooping": true,
+      "FlipBook": false,
+      "Columns": 0,
+      "Rows": 0,
+      "Frames": 1
+    },
+    {
+      "Source": "textures/particles/fluid/sludge_color_2.png",
+      "IsLooping": false,
+      "FlipBook": false,
+      "Columns": 0,
+      "Rows": 0,
+      "Frames": 1
+    },
+    {
+      "Source": "textures/particles/fluid/sludge_color_3.png",
+      "IsLooping": false,
+      "FlipBook": false,
+      "Columns": 0,
+      "Rows": 0,
+      "Frames": 1
+    },
+    {
+      "Source": "textures/particles/fluid/sludge_color_1.png",
+      "IsLooping": false,
+      "FlipBook": false,
+      "Columns": 0,
+      "Rows": 0,
+      "Frames": 1
+    }
+  ],
+  "InputColorSpace": "Linear",
+  "OutputFormat": "BC7",
+  "OutputColorSpace": "Linear",
+  "OutputMipAlgorithm": "None",
+  "OutputTypeString": "2D"
+}

@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.Collections.Concurrent;
 using System.Threading;
 
@@ -160,7 +160,6 @@ namespace Sandbox
 			if ( type == Types.PhysicsGenericJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
 			if ( type == Types.PhysicsNullJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
 
-			if ( type == Types.AudioStream ) return New( ptr, ( h ) => new SoundStream( h ) );
 
 			var o = IToolsDll.Current?.RegisterHandle( ptr, type );
 			if ( o != null && o.Value != -1 ) return o.Value;
@@ -212,7 +211,6 @@ namespace Sandbox
 			internal static uint PhysicsGenericJoint { get; } = StringToken.FindOrCreate( "PhysicsGenericJoint" );
 			internal static uint PhysicsNullJoint { get; } = StringToken.FindOrCreate( "PhysicsNullJoint" );
 
-			internal static uint AudioStream { get; } = StringToken.FindOrCreate( "AudioStream" );
 		};
 	}
 }

@@ -340,7 +340,7 @@ public class PropDamageTest
 /// <summary>
 /// Pins the damage-dealing components: TriggerHurt periodic damage with tag filters,
 /// RadiusDamage distance falloff and physics push, and FireDamage's fixed-interval
-/// burn against the root object.
+/// burn against the damageable object it's attached to.
 /// </summary>
 [TestClass]
 public class TriggerDamageTest
@@ -638,7 +638,7 @@ public class TriggerDamageTest
 	}
 
 	/// <summary>
-	/// FireDamage burns every IDamageable under the root object on a fixed interval:
+	/// FireDamage burns the damageable object it's attached to on a fixed interval:
 	/// each event is DamagePerSecond * 0.2 damage, tagged fire and burn.
 	/// </summary>
 	[TestMethod]
@@ -667,6 +667,166 @@ public class TriggerDamageTest
 		Assert.IsTrue( counter.Last.Tags.Has( "fire" ) );
 		Assert.IsTrue( counter.Last.Tags.Has( "burn" ) );
 		Assert.IsTrue( counter.Last.Origin.AlmostEqual( new Vector3( 5, 0, 0 ) ) );
+	}
+
+	/// <summary>
+	/// A fire only burns the damageable object it's attached to, not that object's
+	/// siblings under a shared parent.
+	/// </summary>
+	[TestMethod]
+	public void FireDamageDoesNotBurnSiblingsUnderSharedParent()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var group = scene.CreateObject();
+
+		var burning = scene.CreateObject();
+		burning.Parent = group;
+		var burningCounter = burning.Components.Create<DamageCounter>();
+
+		var sibling = scene.CreateObject();
+		sibling.Parent = group;
+		var siblingCounter = sibling.Components.Create<DamageCounter>();
+
+		var fireGo = scene.CreateObject();
+		fireGo.Parent = burning;
+
+		using ( GameComponentTestUtils.PushSceneClock( scene ) )
+		{
+			fireGo.Components.Create<FireDamage>();
+		}
+
+		for ( int i = 0; i < 20; i++ ) scene.GameTick();
+
+		Assert.IsTrue( burningCounter.Events > 0, "the fire should burn the object it's attached to" );
+		Assert.AreEqual( 0, siblingCounter.Events, "the fire shouldn't burn a sibling under the same parent" );
+	}
+
+	/// <summary>
+	/// A fire on a damageable object burns that object, not a damageable parent.
+	/// </summary>
+	[TestMethod]
+	public void FireDamageOnDamageableObjectDoesNotBurnItsParent()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var parent = scene.CreateObject();
+		var parentCounter = parent.Components.Create<DamageCounter>();
+
+		var burning = scene.CreateObject();
+		burning.Parent = parent;
+		var burningCounter = burning.Components.Create<DamageCounter>();
+
+		using ( GameComponentTestUtils.PushSceneClock( scene ) )
+		{
+			burning.Components.Create<FireDamage>();
+		}
+
+		for ( int i = 0; i < 20; i++ ) scene.GameTick();
+
+		Assert.IsTrue( burningCounter.Events > 0, "the fire should burn the object it's on" );
+		Assert.AreEqual( 0, parentCounter.Events, "the fire shouldn't burn a damageable parent" );
+	}
+
+	/// <summary>
+	/// Registers a minimal in-memory stand-in for an engine prefab when the real one isn't
+	/// loaded. Returns the stand-in so it can be unregistered, or null if the real one exists.
+	/// </summary>
+	static PrefabFile RegisterPrefabIfMissing( string path, string json )
+	{
+		if ( Game.Resources.Get<PrefabFile>( path ) is not null )
+			return null;
+
+		var prefab = new PrefabFile();
+		prefab.LoadFromJson( json );
+		prefab.RegisterWeakResourceId( path );
+		prefab.Register( path );
+		return prefab;
+	}
+
+	/// <summary>
+	/// Two separated explosive props grouped under an empty: shooting one ignites it, and its
+	/// fire burns it until it explodes. The other must stay unignited, undamaged and intact.
+	/// </summary>
+	[TestMethod]
+	public void ShootingOneGroupedExplosivePropLeavesTheOtherIntact()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		PrefabFile fire = null;
+		PrefabFile blast = null;
+
+		try
+		{
+			fire = RegisterPrefabIfMissing( "prefabs/engine/ignite.prefab",
+				"""{"RootObject":{"Name":"ignite","Enabled":true,"Components":[{"__type":"Sandbox.FireDamage","__enabled":true}]}}""" );
+			blast = RegisterPrefabIfMissing( "prefabs/engine/explosion_med.prefab",
+				"""{"RootObject":{"Name":"blast","Enabled":true,"Components":[{"__type":"Sandbox.RadiusDamage","__enabled":true}]}}""" );
+
+			var model = Model.Builder
+				.AddMesh( ResourceTests.CompiledModelBoundsTests.Triangle() )
+				.WithData( new Sandbox.ModelEditor.Nodes.ModelPropData
+				{
+					Health = 10,
+					Flammable = true,
+					Explosive = true,
+					ExplosionRadius = 32,
+					ExplosionDamage = 80
+				} )
+				.Create();
+
+			var group = scene.CreateObject();
+
+			Prop CreateBarrel( Vector3 position )
+			{
+				var go = scene.CreateObject();
+				go.Parent = group;
+				go.WorldPosition = position;
+
+				var prop = go.Components.Create<Prop>();
+				prop.Model = model;
+				return prop;
+			}
+
+			var shotPosition = new Vector3( -1000, 0, 0 );
+			var shot = CreateBarrel( shotPosition );
+			var other = CreateBarrel( new Vector3( 1000, 0, 0 ) );
+			var shotGo = shot.GameObject;
+			var otherGo = other.GameObject;
+
+			// Weapons deliver their hits through OnTraceAttack. An incendiary hit, so igniting
+			// doesn't depend on ordinary damage setting props alight.
+			using ( GameComponentTestUtils.PushSceneClock( scene ) )
+			{
+				var hit = new DamageInfo { Damage = 1, Position = shotPosition, Tags = ["burn"] };
+				var handled = ((Component.IDamageable)shot).OnTraceAttack( hit );
+				Assert.IsTrue( handled, "the prop should take the hit" );
+			}
+
+			Assert.IsTrue( shot.IsOnFire, "the shot prop should ignite" );
+			Assert.AreEqual( 1, shot.GetComponentsInChildren<FireDamage>().Count(), "the shot prop should have a fire attached" );
+			Assert.IsFalse( other.IsOnFire, "the hit itself shouldn't touch the other prop" );
+
+			GameComponentTestUtils.TickUntil( scene, () => !shotGo.IsValid(), 100 );
+
+			Assert.IsFalse( shotGo.IsValid(), "the fire should burn the shot prop until it breaks" );
+			Assert.IsTrue( otherGo.IsValid(), "the other prop should still be intact" );
+			Assert.IsFalse( other.IsOnFire, "the other prop shouldn't catch fire" );
+			Assert.AreEqual( 10f, other.Health, 0.01f, "the other prop shouldn't take any damage" );
+			Assert.AreEqual( 0, other.GetComponentsInChildren<FireDamage>().Count() );
+
+			var blasts = scene.GetAllComponents<RadiusDamage>().ToArray();
+			Assert.AreEqual( 1, blasts.Length, "only the shot prop should explode" );
+			Assert.IsTrue( blasts[0].WorldPosition.AlmostEqual( shotPosition ), "the explosion should be where the shot prop was" );
+		}
+		finally
+		{
+			if ( fire is not null ) Game.Resources.Unregister( fire );
+			if ( blast is not null ) Game.Resources.Unregister( blast );
+		}
 	}
 
 	/// <summary>

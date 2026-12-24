@@ -55,10 +55,8 @@ public class CodeAccessCorpusTest
 		new( "Path.GetFullPath denied", M( "var _ = System.IO.Path.GetFullPath( \"a\" );" ), false, true, "Path.GetFullPath" ),
 		new( "Path.Exists denied", M( "var _ = System.IO.Path.Exists( \"a\" );" ), false, true, "Path.Exists" ),
 		new( "Path.GetTempPath denied", M( "var _ = System.IO.Path.GetTempPath();" ), false, true, "Path.GetTempPath" ),
-		// The generator rewrites ArrayPool<T>.Shared -> Sandbox PublicArrayPool<T>.Shared (a safe wrapper)
-		// before Access runs, so the production path allows it. See ArrayPoolSharedRedirect and
-		// ArrayPoolSharedEscapeTest.
-		new( "ArrayPool<T>.Shared rewritten and allowed", M( "var _ = System.Buffers.ArrayPool<byte>.Shared;" ), false, false ),
+		// The runtime gives package code a Shared pool of its own, see ArrayPoolSandboxTest
+		new( "ArrayPool<T>.Shared allowed", M( "var _ = System.Buffers.ArrayPool<byte>.Shared;" ), false, false ),
 		new( "StreamReader(Stream) allowed",
 			M( "var s = new System.IO.MemoryStream(); var r = new System.IO.StreamReader( s );" ), false, false ),
 		new( "StreamReader(string) denied",
@@ -197,23 +195,6 @@ public class CodeAccessCorpusTest
 		if ( c.DeniedContains is not null )
 			Assert.IsTrue( r.Denied.Any( x => x.Contains( c.DeniedContains ) ),
 				$"[{c.Name}] expected a denial containing '{c.DeniedContains}': {r}" );
-	}
-
-	[TestMethod]
-	public void ArrayPoolShared_RedirectOrDeny()
-	{
-		var source = M( "var pool = System.Buffers.ArrayPool<byte>.Shared;" );
-		var aliasSource = D( "using Pool = System.Buffers.ArrayPool<byte>; public static class Probe { public static object Run() => Pool.Shared; }" );
-
-		var generated = CodeAccessGate.Verify( source );
-		var aliased = CodeAccessGate.Verify( aliasSource );
-		var raw = CodeAccessGate.Verify( source, runGenerator: false );
-		var rawAliased = CodeAccessGate.Verify( aliasSource, runGenerator: false );
-
-		Assert.AreEqual( 0, generated.Denied.Count, $"generated access should use PublicArrayPool: {generated}" );
-		Assert.AreEqual( 0, aliased.Denied.Count, $"aliased access should use PublicArrayPool: {aliased}" );
-		Assert.IsTrue( raw.Denied.Any( x => x.Contains( "get_Shared" ) ), $"raw access must be denied: {raw}" );
-		Assert.IsTrue( rawAliased.Denied.Any( x => x.Contains( "get_Shared" ) ), $"raw aliased access must be denied: {rawAliased}" );
 	}
 
 	[TestMethod]

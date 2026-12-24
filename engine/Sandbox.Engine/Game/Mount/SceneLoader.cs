@@ -39,6 +39,10 @@ public abstract class SceneLoader<T> : ResourceLoader<T>, IThumbnailProvider, IT
 		var scene = new Scene();
 		scene.SetDeterministicId( (Path ?? string.Empty).ToGuid() );
 
+		// temp: generate a navmesh with default agent settings until we work out a better way
+		scene.NavMesh.IsEnabled = true;
+		scene.NavMesh.GenerateLinks = true;
+
 		SceneFile file = null;
 		try
 		{
@@ -94,14 +98,27 @@ public abstract class SceneLoader<T> : ResourceLoader<T>, IThumbnailProvider, IT
 	/// </summary>
 	protected static IEnumerable<Scene> LiveScenes => Scene.AllLive;
 
+	/// <summary>
+	/// Release loader resources when the mount shuts down, even if only a child was requested
+	/// and no scene was built. Use OnSceneUnloaded for resources owned by a single build.
+	/// </summary>
+	protected virtual void OnShutdown() { }
+
 	protected sealed override void Shutdown()
 	{
-		_scene?.DestroyInternal();
-		_scene = null;
+		try
+		{
+			_scene?.DestroyInternal();
+			_scene = null;
 
-		if ( !ReferenceEquals( _thumbnail, Texture.Invalid ) )
-			_thumbnail?.Destroy();
-		_thumbnail = null;
+			if ( !ReferenceEquals( _thumbnail, Texture.Invalid ) )
+				_thumbnail?.Destroy();
+			_thumbnail = null;
+		}
+		finally
+		{
+			OnShutdown();
+		}
 	}
 
 	static SceneFile GetOrRegister( string path )

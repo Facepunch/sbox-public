@@ -58,6 +58,8 @@ internal static class ShaderHotload
 	{
 		var relativePath = path.TrimStart( '/' );
 		var absolutePath = fileSystem.GetFullPath( path );
+		if ( Borealis.Backend.GameShaderArchives.IsShippedMount( EngineFileSystem.Root.GetFullPath( "/" ), absolutePath ) )
+			return;
 
 		try
 		{

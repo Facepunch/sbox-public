@@ -13,6 +13,7 @@ public sealed class SelectionSetsDock : Widget
 	}
 
 	private readonly List<SelectionSetEntry> _sets = new();
+	private readonly HashSet<SelectionSetEntry> _collapsed = [];
 	private SceneEditorSession _session;
 	private Layout _header;
 	private Layout _subHeader;
@@ -28,6 +29,7 @@ public sealed class SelectionSetsDock : Widget
 	private sealed class SetRowStats
 	{
 		public List<GameObject> Objects { get; set; } = [];
+		public bool HasChildren { get; set; }
 		public int EnabledCount { get; set; }
 		public SetEnabledState State { get; set; }
 	}
@@ -110,6 +112,7 @@ public sealed class SelectionSetsDock : Widget
 
 		_session = active;
 		_sets.Clear();
+		_collapsed.Clear();
 		_rowStats.Clear();
 		_selectedSet = null;
 
@@ -128,7 +131,7 @@ public sealed class SelectionSetsDock : Widget
 				continue;
 
 			var set = CloneSet( loadedSet );
-			set.ObjectIds = set.ObjectIds.Distinct().ToList();
+			set.Depth = Math.Clamp( set.Depth, 0, _sets.Count == 0 ? 0 : _sets[^1].Depth + 1 );
 			_sets.Add( set );
 		}
 
@@ -143,8 +146,7 @@ public sealed class SelectionSetsDock : Widget
 
 		_dataDirty = false;
 		var changed = PruneInvalidObjects();
-		changed |= SyncSetEnabledStates();
-		RebuildRowStats();
+		changed |= RebuildRowStats();
 
 		if ( changed )
 		{
@@ -164,39 +166,49 @@ public sealed class SelectionSetsDock : Widget
 		}
 	}
 
-	private void RebuildRowStats()
+	private bool RebuildRowStats()
 	{
+		var changed = false;
 		_rowStats.Clear();
-		foreach ( var set in _sets )
+		var directory = _session?.Scene?.Directory;
+		if ( directory is null ) return false;
+
+		// Each row includes its descendants, but only direct membership is saved.
+		var members = new HashSet<Guid>();
+		for ( int i = 0; i < _sets.Count; i++ )
 		{
-			var objects = GetValidObjects( set );
-			_rowStats[set] = new SetRowStats
+			var set = _sets[i];
+			var stats = new SetRowStats();
+			var end = SubtreeEnd( i );
+			stats.HasChildren = end > i + 1;
+			members.Clear();
+			for ( int j = i; j < end; j++ )
 			{
-				Objects = objects,
-				EnabledCount = objects.Count( x => x.Enabled ),
-				State = GetSetEnabledState( set, objects )
-			};
+				foreach ( var id in _sets[j].ObjectIds )
+				{
+					if ( !members.Add( id ) ) continue;
+					var obj = directory.FindByGuid( id ) as GameObject;
+					if ( !obj.IsValid() ) continue;
+					stats.Objects.Add( obj );
+					if ( obj.Enabled ) stats.EnabledCount++;
+				}
+			}
+
+			if ( stats.Objects.Count > 0 )
+			{
+				var enabled = stats.EnabledCount == stats.Objects.Count;
+				changed |= set.Enabled != enabled;
+				set.Enabled = enabled;
+			}
+
+			stats.State = set.Enabled ? SetEnabledState.Enabled
+				: stats.EnabledCount == 0 ? SetEnabledState.Disabled : SetEnabledState.Mixed;
+			_rowStats[set] = stats;
 		}
+		return changed;
 	}
 
-	private SetRowStats GetRowStats( SelectionSetEntry set )
-	{
-		if ( set is null )
-			return new SetRowStats();
-
-		if ( _rowStats.TryGetValue( set, out var stats ) )
-			return stats;
-
-		var objects = GetValidObjects( set );
-		stats = new SetRowStats
-		{
-			Objects = objects,
-			EnabledCount = objects.Count( x => x.Enabled ),
-			State = GetSetEnabledState( set, objects )
-		};
-		_rowStats[set] = stats;
-		return stats;
-	}
+	private SetRowStats GetRowStats( SelectionSetEntry set ) => _rowStats[set];
 
 	// Made once: passing the method itself would make a delegate each call
 	Func<int> sceneStateHash;
@@ -240,7 +252,7 @@ public sealed class SelectionSetsDock : Widget
 
 	private List<SelectionSetEntry> LoadSceneSets()
 	{
-		return GetSelectionSetsData( createIfMissing: false )?.SelectionSets?.Select( CloneSet ).ToList() ?? [];
+		return GetSelectionSetsData( createIfMissing: false )?.SelectionSets ?? [];
 	}
 
 	private SelectionSetsSystem.SelectionSetsData GetSelectionSetsData( bool createIfMissing = true )
@@ -262,6 +274,7 @@ public sealed class SelectionSetsDock : Widget
 		return new SelectionSetEntry
 		{
 			Name = set.Name ?? string.Empty,
+			Depth = set.Depth,
 			ObjectIds = set.ObjectIds?.Distinct().ToList() ?? [],
 			Enabled = set.Enabled
 		};
@@ -376,7 +389,14 @@ public sealed class SelectionSetsDock : Widget
 		if ( set is null )
 			return;
 
-		_sets.Remove( set );
+		var index = _sets.IndexOf( set );
+		if ( index < 0 ) return;
+		var end = SubtreeEnd( index );
+		for ( var i = index + 1; i < end; i++ )
+			_sets[i].Depth--;
+
+		_collapsed.Remove( set );
+		_sets.RemoveAt( index );
 		if ( ReferenceEquals( _selectedSet, set ) )
 		{
 			_selectedSet = null;
@@ -392,19 +412,14 @@ public sealed class SelectionSetsDock : Widget
 		if ( set is null )
 			return;
 
-		var changed = false;
-		foreach ( var id in GetCurrentSelectionIds() )
-		{
-			if ( set.ObjectIds.Contains( id ) )
-				continue;
+		var ids = GetCurrentSelectionIds();
+		ids.ExceptWith( set.ObjectIds );
+		if ( ids.Count == 0 ) return;
 
-			set.ObjectIds.Add( id );
-			changed = true;
-		}
+		if ( GetRowStats( set ).State == SetEnabledState.Disabled )
+			SetObjectsEnabled( EditorScene.Selection.OfType<GameObject>().Where( go => ids.Contains( go.Id ) ).ToList(), false );
 
-		if ( !changed )
-			return;
-
+		set.ObjectIds.AddRange( ids );
 		SaveSets();
 		RefreshAfterChange();
 	}
@@ -451,10 +466,17 @@ public sealed class SelectionSetsDock : Widget
 		if ( set is null )
 			return;
 
-		var enabledState = GetRowStats( set ).State;
-		var enabled = enabledState != SetEnabledState.Enabled;
-		set.Enabled = enabled;
-		ApplySetEnabledStateToObjects( set, enabled );
+		var index = _sets.IndexOf( set );
+		if ( index < 0 ) return;
+
+		var stats = GetRowStats( set );
+		var enabled = stats.State != SetEnabledState.Enabled;
+		// Empty descendants have no objects from which to infer their new state.
+		var end = SubtreeEnd( index );
+		for ( var i = index; i < end; i++ )
+			_sets[i].Enabled = enabled;
+
+		SetObjectsEnabled( stats.Objects, enabled );
 		SaveSets();
 		RefreshAfterChange();
 	}
@@ -470,37 +492,45 @@ public sealed class SelectionSetsDock : Widget
 		return true;
 	}
 
-	private void MoveSet( SelectionSetEntry draggedSet, SelectionSetEntry targetSet, bool insertAfter )
+	private int SubtreeEnd( int index )
 	{
-		if ( draggedSet is null || targetSet is null || ReferenceEquals( draggedSet, targetSet ) )
-			return;
+		var end = index + 1;
+		while ( end < _sets.Count && _sets[end].Depth > _sets[index].Depth ) end++;
+		return end;
+	}
 
-		var fromIndex = _sets.IndexOf( draggedSet );
-		var targetIndex = _sets.IndexOf( targetSet );
-		if ( fromIndex < 0 || targetIndex < 0 )
-			return;
+	private enum DropPosition { Before, Inside, After }
 
-		var insertIndex = targetIndex + (insertAfter ? 1 : 0);
-		if ( fromIndex < insertIndex )
-			insertIndex--;
+	private void MoveSet( SelectionSetEntry dragged, SelectionSetEntry target, DropPosition position )
+	{
+		var start = _sets.IndexOf( dragged );
+		var destination = _sets.IndexOf( target );
+		if ( start < 0 || destination < 0 ) return;
+		var end = SubtreeEnd( start );
+		if ( destination >= start && destination < end ) return;
 
-		insertIndex = Math.Clamp( insertIndex, 0, _sets.Count - 1 );
-		if ( insertIndex == fromIndex )
-			return;
+		var branch = _sets.GetRange( start, end - start );
+		_sets.RemoveRange( start, branch.Count );
+		destination = _sets.IndexOf( target );
+		if ( position != DropPosition.Before ) destination = SubtreeEnd( destination );
 
-		_sets.RemoveAt( fromIndex );
-		_sets.Insert( insertIndex, draggedSet );
-		_selectedSet = draggedSet;
+		var depth = target.Depth;
+		if ( position == DropPosition.Inside )
+		{
+			depth++;
+			_collapsed.Remove( target );
+		}
+
+		var delta = depth - dragged.Depth;
+		foreach ( var row in branch ) row.Depth += delta;
+		_sets.InsertRange( destination, branch );
+		_selectedSet = dragged;
 		SaveSets();
 		RefreshAfterChange();
 	}
 
-	private void ApplySetEnabledStateToObjects( SelectionSetEntry set, bool enabled )
+	private void SetObjectsEnabled( List<GameObject> objects, bool enabled )
 	{
-		if ( _session is null )
-			return;
-
-		var objects = GetRowStats( set ).Objects;
 		if ( objects.Count == 0 )
 			return;
 
@@ -532,22 +562,14 @@ public sealed class SelectionSetsDock : Widget
 		return ids;
 	}
 
-	private List<GameObject> GetValidObjects( SelectionSetEntry set )
+	private IEnumerable<SelectionSetEntry> VisibleSets()
 	{
-		var objects = new List<GameObject>();
-		if ( _session?.Scene?.Directory is null )
-			return objects;
-
-		foreach ( var id in set.ObjectIds )
+		for ( var i = 0; i < _sets.Count; )
 		{
-			var found = _session.Scene.Directory.FindByGuid( id ) as GameObject;
-			if ( !found.IsValid() )
-				continue;
-
-			objects.Add( found );
+			var set = _sets[i];
+			yield return set;
+			i = _collapsed.Contains( set ) ? SubtreeEnd( i ) : i + 1;
 		}
-
-		return objects;
 	}
 
 	private bool PruneInvalidObjects()
@@ -573,32 +595,13 @@ public sealed class SelectionSetsDock : Widget
 		return changed;
 	}
 
-	private bool SyncSetEnabledStates()
-	{
-		if ( _sets.Count == 0 )
-			return false;
-
-		var changed = false;
-		foreach ( var set in _sets )
-		{
-			var objects = GetValidObjects( set );
-			var actualEnabled = GetSetEnabledState( set, objects ) == SetEnabledState.Enabled;
-			if ( set.Enabled == actualEnabled )
-				continue;
-
-			set.Enabled = actualEnabled;
-			changed = true;
-		}
-
-		return changed;
-	}
-
 	private void RefreshView()
 	{
 		_viewDirty = false;
-		_setList.SetItems( _sets );
+		var visible = VisibleSets().ToList();
+		_setList.SetItems( visible );
 
-		if ( _selectedSet is not null && _sets.Contains( _selectedSet ) )
+		if ( _selectedSet is not null && visible.Contains( _selectedSet ) )
 		{
 			_setList.SelectItem( _selectedSet, skipEvents: true );
 		}
@@ -646,22 +649,25 @@ public sealed class SelectionSetsDock : Widget
 			Paint.DrawRect( fullSpanRect );
 		}
 
-		var nameRect = GetNameColumnRect( item.Rect );
+		var nameRect = GetNameColumnRect( item.Rect, set );
 		var enabledCountRect = GetEnabledCountColumnRect( item.Rect );
 		var objectRect = GetObjectCountColumnRect( item.Rect );
 		var toggleRect = GetToggleButtonRect( item );
 		var selectRect = GetSelectButtonRect( item );
 
-		if ( _setList.TryGetDropPreview( set, out var insertAfter ) )
+		if ( _setList.TryGetDropPreview( set, out var position ) )
 		{
 			var dropRect = item.Rect;
 			dropRect.Left = 0;
 			dropRect.Right = _setList.Width;
-			dropRect.Top = insertAfter ? dropRect.Bottom - 1 : dropRect.Top - 1;
-			dropRect.Height = 2;
+			if ( position != DropPosition.Inside )
+			{
+				dropRect.Top = position == DropPosition.After ? dropRect.Bottom - 1 : dropRect.Top - 1;
+				dropRect.Height = 2;
+			}
 
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue );
+			Paint.SetBrush( position == DropPosition.Inside ? Theme.Blue.WithAlpha( 0.3f ) : Theme.Blue );
 			Paint.DrawRect( dropRect, 2 );
 		}
 
@@ -671,6 +677,8 @@ public sealed class SelectionSetsDock : Widget
 				? (selected ? 0.9f : 0.75f)
 				: (selected ? 0.7f : 0.5f);
 		Paint.SetPen( Theme.TextControl.WithAlpha( textAlpha * opacity ) );
+		if ( stats.HasChildren )
+			Paint.DrawIcon( GetArrowRect( item.Rect, set ), _collapsed.Contains( set ) ? "chevron_right" : "expand_more", 14, TextFlag.Center );
 		Paint.DrawText( nameRect, set.Name, TextFlag.LeftCenter | TextFlag.SingleLine );
 
 		Paint.SetPen( Theme.TextControl.WithAlpha( (selected ? 0.95f : 0.65f) * opacity ) );
@@ -721,10 +729,16 @@ public sealed class SelectionSetsDock : Widget
 		return rect;
 	}
 
-	private static Rect GetNameColumnRect( Rect rowRect )
+	private static Rect GetArrowRect( Rect rowRect, SelectionSetEntry set )
+	{
+		var rect = GetNameColumnRect( rowRect, set );
+		return new Rect( rect.Left - 16, rect.Top, 16, rect.Height );
+	}
+
+	private static Rect GetNameColumnRect( Rect rowRect, SelectionSetEntry set )
 	{
 		var rect = rowRect.Shrink( 6, 0, 14, 0 );
-		rect.Left += 48 + 8;
+		rect.Left += 48 + 8 + 16 * (set.Depth + 1);
 		rect.Right -= 58 + 6 + 58 + 8;
 		return rect;
 	}
@@ -747,21 +761,6 @@ public sealed class SelectionSetsDock : Widget
 			SetEnabledState.Mixed => ("indeterminate_check_box", Theme.TextControl),
 			_ => ("visibility_off", Theme.TextControl)
 		};
-	}
-
-	private static SetEnabledState GetSetEnabledState( SelectionSetEntry set, List<GameObject> objects )
-	{
-		if ( objects.Count == 0 )
-			return set.Enabled ? SetEnabledState.Enabled : SetEnabledState.Disabled;
-
-		var enabledCount = objects.Count( x => x.Enabled );
-		if ( enabledCount == 0 )
-			return SetEnabledState.Disabled;
-
-		if ( enabledCount == objects.Count )
-			return SetEnabledState.Enabled;
-
-		return SetEnabledState.Mixed;
 	}
 
 	private string GetNextDefaultName()
@@ -841,7 +840,7 @@ public sealed class SelectionSetsDock : Widget
 		private readonly SelectionSetsDock _dock;
 		private PopupWidget _renamePopup;
 		private SelectionSetEntry _dropPreviewSet;
-		private bool _dropPreviewAfter;
+		private DropPosition _dropPosition;
 
 		public SelectionSetListView( SelectionSetsDock dock, Widget parent ) : base( parent )
 		{
@@ -863,7 +862,7 @@ public sealed class SelectionSetsDock : Widget
 			_renamePopup = new PopupWidget( this );
 			_renamePopup.Layout = Layout.Column();
 
-			var rect = GetNameColumnRect( item.Rect );
+			var rect = GetNameColumnRect( item.Rect, set );
 			_renamePopup.Position = ToScreen( rect.TopLeft );
 			_renamePopup.Width = rect.Width;
 			_renamePopup.Height = rect.Height;
@@ -893,6 +892,13 @@ public sealed class SelectionSetsDock : Widget
 			if ( pressedItem.Object is not SelectionSetEntry set )
 				return true;
 
+			if ( _dock.GetRowStats( set ).HasChildren && GetArrowRect( pressedItem.Rect, set ).IsInside( e.LocalPosition ) )
+			{
+				if ( !_dock._collapsed.Add( set ) ) _dock._collapsed.Remove( set );
+				_dock.RefreshView();
+				return false;
+			}
+
 			if ( GetToggleButtonRect( pressedItem ).IsInside( e.LocalPosition ) )
 			{
 				_dock.ToggleSetEnabled( set );
@@ -908,19 +914,19 @@ public sealed class SelectionSetsDock : Widget
 			return true;
 		}
 
-		public bool TryGetDropPreview( SelectionSetEntry set, out bool insertAfter )
+		public bool TryGetDropPreview( SelectionSetEntry set, out DropPosition position )
 		{
-			insertAfter = _dropPreviewAfter;
+			position = _dropPosition;
 			return ReferenceEquals( _dropPreviewSet, set );
 		}
 
-		private void SetDropPreview( SelectionSetEntry set, bool insertAfter )
+		private void SetDropPreview( SelectionSetEntry set, DropPosition position )
 		{
-			if ( ReferenceEquals( _dropPreviewSet, set ) && _dropPreviewAfter == insertAfter )
+			if ( ReferenceEquals( _dropPreviewSet, set ) && _dropPosition == position )
 				return;
 
 			_dropPreviewSet = set;
-			_dropPreviewAfter = insertAfter;
+			_dropPosition = position;
 			Update();
 		}
 
@@ -930,8 +936,16 @@ public sealed class SelectionSetsDock : Widget
 				return;
 
 			_dropPreviewSet = null;
-			_dropPreviewAfter = false;
+			_dropPosition = default;
 			Update();
+		}
+
+		private static DropPosition PositionFor( DragEvent ev, VirtualWidget item )
+		{
+			var y = ev.LocalPosition.y - item.Rect.Top;
+			if ( y < item.Rect.Height * 0.25f ) return DropPosition.Before;
+			if ( y > item.Rect.Height * 0.75f ) return DropPosition.After;
+			return DropPosition.Inside;
 		}
 
 		protected override void OnDragHoverItem( DragEvent ev, VirtualWidget item )
@@ -951,7 +965,7 @@ public sealed class SelectionSetsDock : Widget
 				return;
 			}
 
-			SetDropPreview( targetSet, ev.LocalPosition.y > item.Rect.Center.y );
+			SetDropPreview( targetSet, PositionFor( ev, item ) );
 			ev.Action = DropAction.Move;
 		}
 
@@ -964,8 +978,8 @@ public sealed class SelectionSetsDock : Widget
 			if ( item.Object is not SelectionSetEntry targetSet )
 				return;
 
-			var insertAfter = ev.LocalPosition.y > item.Rect.Center.y;
-			_dock.MoveSet( draggedSet, targetSet, insertAfter );
+			var position = PositionFor( ev, item );
+			_dock.MoveSet( draggedSet, targetSet, position );
 			ClearDropPreview();
 			ev.Action = DropAction.Move;
 		}

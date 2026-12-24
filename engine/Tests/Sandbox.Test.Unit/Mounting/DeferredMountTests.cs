@@ -166,7 +166,7 @@ public class DeferredMountTests
 
 	[TestMethod]
 	[Timeout( 10000 )]
-	public async Task IndexRunsDependenciesInlineWhenAllSlotsAreBusy()
+	public async Task FirstSynchronousLookupRunsDependenciesInlineWhenAllSlotsAreBusy()
 	{
 		using var entered = new CountdownEvent( 2 );
 		var release = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
@@ -182,7 +182,8 @@ public class DeferredMountTests
 		try
 		{
 			Assert.IsTrue( entered.Wait( 5000 ) );
-			await Task.Run( indexed.Index ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			var entry = await Task.Run( () => indexed.GetByPath( Path ) ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			Assert.AreSame( indexed.Entry, entry );
 			Assert.IsTrue( indexed.IsIndexed );
 			Assert.IsTrue( dependency.IsIndexed );
 		}

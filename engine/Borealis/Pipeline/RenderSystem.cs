@@ -298,8 +298,10 @@ public sealed partial class RenderSystem : IDisposable
 		flipTarget = null;
 
 		var device = Device;
-		flipColor = device.CreateTexture( TextureDesc.Target( size.x, size.y, format, samples ), "Borealis flipped output" );
-		if ( samples > 1 ) flipResolved = device.CreateTexture( TextureDesc.Target( size.x, size.y, format ), "Borealis flipped output resolved" );
+		// Multisampled HDR colour is sampled by its weighted resolve, which writes the resolved colour by compute (GpuContext.Resolve)
+		var weighted = samples > 1 && format.IsHdrColor();
+		flipColor = device.CreateTexture( TextureDesc.Target( size.x, size.y, format, samples ) with { SampledMultisampled = weighted }, "Borealis flipped output" );
+		if ( samples > 1 ) flipResolved = device.CreateTexture( TextureDesc.Target( size.x, size.y, format ) with { Storage = weighted }, "Borealis flipped output resolved" );
 		return flipColor;
 	}
 
@@ -664,11 +666,13 @@ public sealed partial class RenderSystem : IDisposable
 			skybox?.EndSetupWork( false );
 			recorder.End();
 			context.End();
+			transforms.Abandon();
+			skybox?.transforms.Abandon();
 
 			// The cache mustn't claim maps that were never drawn
 			shadows.Abandon();
 			EndFrame( skyFrame );
-			afterSubmit.Clear();
+			ClearAfterSubmit();
 		}
 	}
 
@@ -730,6 +734,9 @@ public sealed partial class RenderSystem : IDisposable
 	{
 		var world = frame.World;
 		var view = frame.View;
+
+		// All classifiers have joined. Publish probe indices before recording any draw in this view.
+		foreach ( var volume in world.DrawnLightProbeVolumes ) volume.UploadRequested();
 
 		// Camera attributes precede pipeline overrides.
 		view.CameraAttributes?.MergeTo( context.Attributes );
@@ -1047,14 +1054,23 @@ public sealed partial class RenderSystem : IDisposable
 		}
 	}
 
+	void BeginTransforms( RenderWorld world )
+	{
+		transforms.World = world;
+		TransformBuffer borrow = null;
+		if ( !isSkybox && recordingHere is { } parent && parent != this && parent.Device == Device
+			&& parent.transforms.CanLendTo( transforms ) && parent.recorder.EnsureSetupForChild() )
+			borrow = parent.transforms;
+		transforms.Clear( borrow );
+	}
+
 	/// <summary>
 	/// Prepare main-view runs and transforms, shadow views, then the 3D skybox.
 	/// </summary>
 	internal void Prepare( RenderWorld world, RenderView view )
 	{
 		// Begun by the collect when it left resident objects out
-		transforms.World = world;
-		if ( !collectedResident ) transforms.Clear();
+		if ( !collectedResident ) BeginTransforms( world );
 		collectedResident = false;
 
 		var wanted = occlusionWanted;

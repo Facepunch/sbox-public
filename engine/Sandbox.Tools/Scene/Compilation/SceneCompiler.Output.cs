@@ -149,7 +149,7 @@ internal static partial class SceneCompiler
 
 		try
 		{
-			if ( !IResourceCompilerSystem.GenerateResourceFileForced( sourcePath, jsonText ) )
+			if ( !IResourceCompilerSystem.GenerateResourceFileForced( sourcePath, jsonText, forceChildren: false ) )
 				throw new InvalidOperationException( $"Could not write compiled scene '{asset.Path}'." );
 
 			var outputPath = asset.GetCompiledFile( true );
@@ -179,7 +179,7 @@ internal static partial class SceneCompiler
 				throw new InvalidOperationException( "The source scene changed during compilation. Save it and compile again." );
 
 			NativeEngine.g_pResourceSystem.ReloadResource( asset.Path );
-			asset.MetaData.Set( SceneCompilerSettings.MetadataProperty, settings );
+			asset.MetaData?.Set( SceneCompilerSettings.MetadataProperty, settings );
 		}
 		catch
 		{

@@ -1,66 +1,164 @@
 @namespace MenuProject.Modals
 @inherits MenuProject.Modals.BaseModal
+@using System.Linq;
 @using Sandbox;
 @using Sandbox.Network;
 @using MenuProject.Platform;
 @using Sandbox.UI
 
+@*
+    A server, opened from its row in the server browser (ServerTable): its map's art with its name over it, what's
+    worth knowing before joining - a password, another version, who hosts it - how full and how far it is, its game and
+    map, your friends on it, the addons it runs, and the way in.
+*@
 <root>
 	<div class="window">
 
-		<div class="banner" style="background-image: url( @BannerImage )">
-			<div class="banner-gradient">
-				<div class="banner-info">
-					<label class="server-name">@Server.Name</label>
-					<div class="player-badge">
-						<i>people</i>
-						<span>@Server.Members / @Server.MaxMembers</span>
-					</div>
+		<div class="banner">
+			<div class="art" @key=@(BannerImage ?? "") style="@MenuHelpers.BackgroundImage( BannerImage )"></div>
+			<div class="shade"></div>
+
+			<div class="dismiss" tooltip="Close" onclick=@( () => CloseModal( false ) )><i>close</i></div>
+
+			<div class="banner-info">
+				<label class="server-name">@Server.Name</label>
+
+				<div class="chips">
+					@if ( Server.IsPasswordProtected )
+					{
+						<div class="chip" tooltip="You'll be asked for it as you join"><i>lock</i><label>Password</label></div>
+					}
+					@if ( Server.IsOutdated )
+					{
+						<div class="chip warn" tooltip="@ServerTable.OutdatedReason( Server )"><i>update</i><label>@(Server.IsNewerVersion ? "Newer version" : "Outdated")</label></div>
+					}
+					@if ( Server.IsFull )
+					{
+						<div class="chip"><i>block</i><label>Full</label></div>
+					}
+				</div>
+			</div>
+		</div>
+
+		<div class="stats">
+			<div class="stat players">
+				<label class="caption">Players</label>
+				<div class="count">
+					<label>@Server.Members</label><label class="of">@($"/ {Server.MaxMembers}")</label>
+					<div class="fill-track"><div class="fill @(Server.IsFull ? "full" : "")" style="width: @ServerTable.FullPercent( Server )%;"></div></div>
+				</div>
+			</div>
+
+			<div class="stat">
+				<label class="caption">Ping</label>
+				<div class="ping @MenuHelpers.PingClass( Server.Ping )" tooltip="@(Server.IsPingEstimated ? "Estimated from Steam's relays" : "")">
+					<div class="ping-bars">@for ( var i = 0; i < 4; i++ ) { <div class="bar @(i < ServerTable.PingBars( Server ) ? "on" : "")"></div> }</div>
+					<label>@ServerTable.PingText( Server )</label>
+				</div>
+			</div>
+
+			<div class="stat host @(ServerTable.HostIsFriend( Server ) ? "friend" : "")">
+				<label class="caption">Host</label>
+				<div class="who">
+					@if ( ServerTable.HostName( Server ) is { } host )
+					{
+						<div class="avatar" style="background-image: url( avatar:@Server.OwnerId );"></div>
+						<label class="name">@host</label>
+					}
+					else
+					{
+						<div class="avatar glyph"><i>dns</i></div>
+						<label class="name">Dedicated</label>
+					}
 				</div>
 			</div>
 		</div>
 
 		<div class="details">
 
-			<div class="detail-row" onclick=@OpenGameInfo>
-				<div class="thumb">
-					@if ( string.IsNullOrEmpty( GamePackage?.Thumb ) )
-					{
-						<i>sports_esports</i>
-					}
-					else
-					{
-						<div class="thumb-img" style="background-image: url( @GamePackage.Thumb )"></div>
-					}
+			@* Its game and its map, side by side *@
+			<div class="places">
+				<div class="detail-row" onclick=@OpenGameInfo>
+					<div class="thumb">
+						@if ( string.IsNullOrEmpty( GameThumb ) )
+						{
+							<i>sports_esports</i>
+						}
+						else
+						{
+							<div class="thumb-img" style="@MenuHelpers.BackgroundImage( GameThumb )"></div>
+						}
+					</div>
+					<div class="info">
+						<label class="eyebrow">#menu.home.game</label>
+						<label class="title">@MenuHelpers.CachedTitle( Server.Game )</label>
+					</div>
 				</div>
-				<div class="info">
-					<label class="eyebrow">#menu.home.game</label>
-					<label class="title">@(GamePackage?.Title ?? Server.Game)</label>
+
+				<div class="detail-row @(MapOpens ? "" : "unavailable")" onclick=@OpenMapInfo>
+					<div class="thumb">
+						@if ( string.IsNullOrEmpty( MapThumb ) )
+						{
+							<i>map</i>
+						}
+						else
+						{
+							<div class="thumb-img" style="@MenuHelpers.BackgroundImage( MapThumb )"></div>
+						}
+					</div>
+					<div class="info">
+						<label class="eyebrow">#menu.home.map</label>
+						<label class="title">@(string.IsNullOrEmpty( Server.Map ) ? "#menu.home.unknown" : MenuHelpers.MapTitle( Server.Map ))</label>
+					</div>
 				</div>
 			</div>
 
-			<div class="detail-row @(MapUnavailable ? "unavailable" : "")" onclick=@OpenMapInfo>
-				<div class="thumb">
-					@if ( string.IsNullOrEmpty( MapThumb ) )
-					{
-						<i>map</i>
-					}
-					else
-					{
-						<div class="thumb-img" style="background-image: url( @MapThumb )"></div>
-					}
+			@if ( Friends.Count > 0 )
+			{
+				<div class="section">
+					<label class="eyebrow">@(Friends.Count == 1 ? "1 friend playing" : $"{Friends.Count} friends playing")</label>
+					<div class="friends">
+						@foreach ( var friend in Friends )
+						{
+							<div class="friend">
+								<div class="face" style="background-image: url( avatar:@friend.Id );"></div>
+								<label>@friend.Name</label>
+							</div>
+						}
+					</div>
 				</div>
-				<div class="info">
-					<label class="eyebrow">#menu.home.map</label>
-					<label class="title">@(MapTitle ?? (MapUnavailable ? "#menu.home.unknown" : Server.Map))</label>
+			}
+
+			@if ( AddonIds.Length > 0 )
+			{
+				<div class="section">
+					<div class="section-head">
+						<label class="eyebrow">@(AddonIds.Length == 1 ? "1 addon" : $"{AddonIds.Length} addons")</label>
+						@* Three rows of them show - the rest are scrolled to *@
+						@if ( AddonIds.Length > 6 )
+						{
+							<div class="more"><label>Scroll for more</label><i>unfold_more</i></div>
+						}
+					</div>
+					<div class="addon-list" @ref="AddonList">
+						@foreach ( var (id, index) in AddonIds.Select( ( id, index ) => (id, index) ) )
+						{
+							var addon = addons?.FirstOrDefault( x => x.Id == id );
+							<div class="addon @(index % 2 == 0 ? "left" : "")" tooltip="Open its Workshop page" onclick=@( () => MenuUtility.OpenUrl( $"https://steamcommunity.com/sharedfiles/filedetails/?id={id}" ) )>
+								<div class="addon-thumb" style="@MenuHelpers.BackgroundImage( addon?.Thumbnail )"></div>
+								<label>@(addon?.Title ?? $"Workshop {id}")</label>
+								<i>open_in_new</i>
+							</div>
+						}
+					</div>
 				</div>
-			</div>
+			}
 
 		</div>
 
 		<div class="footer">
 			<Button class="clicky" @onclick=@(() => CloseModal( false ))>#menu.common.cancel</Button>
-			<Button class="clicky primary" Disabled=@MenuUtility.IsGameLaunchInProgress Icon="play_circle" onclick=@JoinServer>#menu.home.join_server</Button>
+			<Button class="clicky primary" Disabled=@(WhyNotJoin is not null || MenuUtility.IsGameLaunchInProgress) tooltip="@(WhyNotJoin ?? "")" Icon="@JoinIcon" onclick=@JoinServer>@JoinText</Button>
 		</div>
 
 	</div>
@@ -70,14 +168,37 @@
 {
 	public LobbyInformation Server { get; set; }
 
-	Package GamePackage;
-	GamePageLoad map;
+	// What the host says it runs - in a lobby's data; a dedicated server is asked as this opens
+	ulong[] AddonIds = [];
+	List<Storage.QueryItem> addons;
 
-	string MapThumb => map?.WorkshopItem?.Thumbnail ?? map?.Local?.Thumb;
-	string MapTitle => map?.WorkshopItem?.Title ?? map?.Local?.Title;
+	// Its game's and map's names and art as the server list has them (MenuHelpers), looked up as it opens
+	string GameThumb => MenuHelpers.CachedGame( Server.Game )?.Thumb;
+	string MapThumb => MenuHelpers.MapThumb( Server.Map );
 
-	string BannerImage => GamePackage?.ThumbWide ?? GamePackage?.Thumb;
-	bool MapUnavailable => string.IsNullOrEmpty( Server.Map );
+	// Its map's art - its game's when the map has none
+	string BannerImage => ServerTable.CardArt( Server );
+
+	// Only a Workshop map has a page to open
+	bool MapOpens => MenuUtility.GetMapWorkshopId( Server.Map ) != 0;
+
+	// Your friends on it, other than its host - who's named as that
+	List<Friend> Friends => ServerTable.FriendsOn( Server ).Where( x => x.Id != Server.OwnerId ).ToList();
+
+	string WhyNotJoin => ServerTable.WhyNotJoin( Server );
+	string JoinIcon => Server.IsOutdated ? "update" : Server.IsFull ? "block" : "play_circle";
+	string JoinText => Server.IsOutdated ? (Server.IsNewerVersion ? "Newer version" : "Outdated") : Server.IsFull ? "Full" : "Join";
+
+	Panel AddonList;
+	readonly ScrollFade addonsFade = new( 24 );
+
+	public override void Tick()
+	{
+		base.Tick();
+
+		// Faded off at whichever end has more addons past it
+		addonsFade.Apply( AddonList );
+	}
 
 	protected override void OnAfterTreeRender( bool firstTime )
 	{
@@ -89,35 +210,43 @@
 
 	async void LoadDetails()
 	{
-		if ( Server.Game.Contains( '.' ) && !Server.Game.Contains( "local." ) )
-		{
-			var pkg = await Package.FetchAsync( Server.Game, true );
-			if ( pkg?.Public ?? false )
-			{
-				GamePackage = pkg;
-				StateHasChanged();
-			}
-		}
+		_ = MenuHelpers.FetchGames( [Server.Game] );
+		_ = MenuHelpers.FetchMaps( [Server.Map] );
 
-		map = new GamePageLoad( Server.Map, map: true );
-		await map.Run();
+		AddonIds = (await MenuUtility.QueryServerAddons( Server ) ?? "")
+			.Split( ',', System.StringSplitOptions.RemoveEmptyEntries ).Select( x => ulong.TryParse( x, out var id ) ? id : 0 ).Where( id => id != 0 ).ToArray();
+
+		if ( AddonIds.Length == 0 ) return;
+		StateHasChanged();
+
+		addons = (await new Storage.Query { FileIds = AddonIds.ToList() }.Run()).Items;
 		StateHasChanged();
 	}
 
-	void JoinServer() => MenuUtility.Connect( Server.LobbyId );
+	void JoinServer()
+	{
+		if ( WhyNotJoin is not null ) return;
+
+		CloseModal( true );
+		MenuHelpers.JoinServer( Server );
+	}
 
 	void OpenGameInfo()
 	{
-		if ( GamePackage is null ) return;
-		Discovery.Clicked( new DiscoveryContext { Surface = "server" }, GamePackage );
-		Game.Overlay.ShowGameModal( Server.Game );
+		if ( string.IsNullOrEmpty( Server.Game ) ) return;
+
+		CloseModal( false );
+		PlatformRoot.Instance?.ShowGame( Server.Game );
 	}
 
 	void OpenMapInfo()
 	{
-		if ( map?.WorkshopItem is null && map?.Local is null ) return;
-		Game.Overlay.ShowMapModal( Server.Map );
+		if ( !MapOpens ) return;
+
+		CloseModal( false );
+		PlatformRoot.Instance?.ShowMap( Server.Map );
 	}
 
-	protected override int BuildHash() => System.HashCode.Combine( Server.LobbyId, GamePackage?.Thumb, map?.WorkshopItem, map?.Local, MenuHelpers.HasAuthority );
+	protected override int BuildHash() => System.HashCode.Combine( Server.LobbyId, MenuHelpers.HasAuthority, addons, AddonIds,
+		System.HashCode.Combine( MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision, MenuUtility.IsGameLaunchInProgress ) );
 }

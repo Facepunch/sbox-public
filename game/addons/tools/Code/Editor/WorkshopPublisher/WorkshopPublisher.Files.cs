@@ -28,7 +28,7 @@ public sealed partial class WorkshopPublisher
 			throw new InvalidOperationException( "There are no files to publish. Check the project's publishing settings." );
 
 		prepared.SetWorkshopItem( itemId );
-		prepared.SetWorkshopDetails( title.Text.Trim(), addonTypes.Order().ToArray() );
+		prepared.SetWorkshopDetails( title.Text.Trim(), addonType );
 		if ( thumbnail is not null ) await prepared.SetThumbnail( thumbnail );
 		await prepared.PrePublish( cancel );
 		publisher = prepared;

@@ -9,6 +9,8 @@ Mode( Default );
 
 #include "sbox/system.slangh"
 #include "sbox/classes/bvh.slangh"
+#include "sbox/view.slangh"				// The bindless set cookies are read from
+#include "sbox/classes/bindless.slangh"
 #include "sbox/classes/binned_light.slangh"
 
 // 0 traces a pass and 2 prepares the luxels for it. The rest write what's traced so far into the textures the scene is lit from:
@@ -77,6 +79,12 @@ float g_flOcclusionDistance < Attribute( "OcclusionDistance" ); >;
 int g_nLuxelOffset < Attribute( "LuxelOffset" ); >;
 int g_nLuxelCount < Attribute( "LuxelCount" ); >;
 int g_nLightCount < Attribute( "LightCount" ); >;
+int g_nLightTotal < Attribute( "LightTotal" ); >;	// With the static lights past the indexed ones, baked into the irradiance
+StructuredBuffer<int> LightCells < Attribute( "LightCells" ); >;	// Each grid cell's first entry in LightList, then one past the last
+StructuredBuffer<int> LightList < Attribute( "LightList" ); >;
+float3 g_vLightGridMin < Attribute( "LightGridMin" ); >;
+float g_flLightGridCell < Attribute( "LightGridCell" ); >;
+int3 g_vLightGridSize < Attribute( "LightGridSize" ); >;
 int g_nLightmapWidth < Attribute( "LightmapWidth" ); >;
 int g_nLightmapHeight < Attribute( "LightmapHeight" ); >;
 int g_nPass < Attribute( "Pass" ); >;
@@ -88,6 +96,7 @@ float3 g_vSkyTint < Attribute( "SkyTint" ); >;
 float3 g_vSkyForward < Attribute( "SkyForward" ); >;
 float3 g_vSkyLeft < Attribute( "SkyLeft" ); >;
 float3 g_vSkyUp < Attribute( "SkyUp" ); >;
+float4 g_vSkyAmbient < Attribute( "SkyAmbient" ); >;	// The world's ambient colour, its alpha taking over from the sky as at runtime
 
 // Off the surface, so a ray doesn't hit the triangle it starts on
 #define RAY_BIAS 0.05
@@ -114,7 +123,7 @@ float Random( inout uint nState )
 float3 Sky( float3 vDirection )
 {
 	const float3 vLookup = float3( dot( vDirection, g_vSkyForward ), dot( vDirection, g_vSkyLeft ), dot( vDirection, g_vSkyUp ) );
-	return g_tSky.SampleLevel( g_sSky, vLookup, SKY_MIP ).rgb * g_vSkyTint;
+	return lerp( g_tSky.SampleLevel( g_sSky, vLookup, SKY_MIP ).rgb * g_vSkyTint, g_vSkyAmbient.rgb, saturate( g_vSkyAmbient.a ) );
 }
 
 // Two numbers spread evenly over the passes, starting somewhere else in every luxel
@@ -134,7 +143,18 @@ float3 SpreadDirection( float3 vNormal, float2 vSample )
 	return normalize( vTangent * ( r * cos( a ) ) + vBitangent * ( r * sin( a ) ) + vNormal * sqrt( max( 0.0, 1.0 - vSample.x ) ) );
 }
 
-// Bake distance and cone falloff here. Slack preserves the channel just outside the light's reach so filtering fades
+// A light's cookie where it reaches a point, 1 without one. PackLights gives a cookie its index as the binner does
+float3 Cookie( BinnedLight light, float3 vPosition )
+{
+	if ( !light.HasLightCookie() || light.LightCookieTextureIndex == 0xFFFFFFFFu )
+		return float3( 1.0, 1.0, 1.0 );
+
+	const float4 vSample = light.SampleLightCookie( light.GetCookieUV( vPosition ) );
+	return vSample.rgb * vSample.a;
+}
+
+// Bake distance and cone falloff here. A cookie takes the cone's place but stays out of the strength: luxels would blur
+// it, so the renderer samples it per pixel. Slack preserves the channel just outside the light's reach so filtering fades
 // its strength to zero.
 float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float flDistance, float flSlack = 0.0 )
 {
@@ -161,7 +181,7 @@ float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float
 	// CalculateDistanceFalloff
 	const float flClampedSq = max( flDistSq, 1.0 );
 	const float flFalloff = saturate( 1.0 / dot( float2( sqrt( flClampedSq ), flClampedSq ), float2( light.LinearFalloff, light.QuadraticFalloff ) ) - light.FalloffBias );
-	return flFalloff * flCone * light.SpotLightInnerOuterConeCosines.z + flNear;
+	return flFalloff * ( light.HasLightCookie() ? 1.0 : flCone * light.SpotLightInnerOuterConeCosines.z ) + flNear;
 }
 
 // Whether a point sees a light, towards a point across it, -1 to 1 each way, so shadows soften over passes
@@ -189,24 +209,54 @@ float Visibility( uint nLight, float3 vPosition, float3 vToLight, float flDistan
 	return Bvh::Occluded( vPosition, vRay / flLength, flLength - RAY_BIAS ) ? 0.0 : 1.0;
 }
 
-// What every static light gives a surface, before its albedo
-float3 DirectLight( float3 vPosition, float3 vNormal, inout uint nState )
+// What the static lights from nFirst on give a surface, before its albedo: one picked by what it gives, over its chance, so one shadow ray
+float3 DirectLight( int nFirst, float3 vPosition, float3 vNormal, inout uint nState )
 {
-	float3 vLight = float3( 0.0, 0.0, 0.0 );
+	if ( nFirst >= g_nLightTotal )
+		return float3( 0.0, 0.0, 0.0 );
 
-	for ( int l = 0; l < g_nLightCount; l++ )
+	float flTotal = 0.0;
+	int nChosen = -1;
+	float3 vChosenColour = float3( 0.0, 0.0, 0.0 );
+	float3 vChosenToLight = float3( 0.0, 0.0, 1.0 );
+	float flChosenDistance = 0.0;
+
+	const int3 vCell = int3( floor( ( vPosition - g_vLightGridMin ) / g_flLightGridCell ) );
+	const bool bInGrid = all( vCell >= 0 ) && all( vCell < g_vLightGridSize );
+	const int nCell = ( vCell.z * g_vLightGridSize.y + vCell.y ) * g_vLightGridSize.x + vCell.x;
+	const int nStart = bInGrid ? LightCells[nCell] : 0;
+	const int nCount = bInGrid ? LightCells[nCell + 1] - nStart : g_nLightTotal;
+
+	for ( int i = 0; i < nCount; i++ )
 	{
-		float3 vToLight;
-		float flDistance;
-		const float flStrength = Attenuation( l, vPosition, vToLight, flDistance );
-		const float flNDotL = dot( vNormal, vToLight );
-		if ( flStrength <= 0.0 || flNDotL <= 0.0 )
+		const int l = bInGrid ? LightList[nStart + i] : i;
+		if ( l < nFirst )
 			continue;
 
-		vLight += Lights[l].Color * ( flStrength * flNDotL * Visibility( l, vPosition, vToLight, flDistance, float2( Random( nState ), Random( nState ) ) * 2.0 - 1.0 ) );
+		float3 vToLight;
+		float flDistance;
+		const float flStrength = Attenuation( l, vPosition, vToLight, flDistance ) * max( 0.0, dot( vNormal, vToLight ) );
+		if ( flStrength <= 0.0 )
+			continue;
+
+		const float3 vColour = Lights[l].Color * Cookie( Lights[l], vPosition );
+		const float flWeight = dot( vColour, float3( 0.2126, 0.7152, 0.0722 ) ) * flStrength;
+
+		flTotal += flWeight;
+		if ( Random( nState ) * flTotal < flWeight )
+		{
+			nChosen = l;
+			vChosenColour = vColour;
+			vChosenToLight = vToLight;
+			flChosenDistance = flDistance;
+		}
 	}
 
-	return vLight;
+	if ( nChosen < 0 )
+		return float3( 0.0, 0.0, 0.0 );
+
+	const float flVisible = Visibility( nChosen, vPosition, vChosenToLight, flChosenDistance, float2( Random( nState ), Random( nState ) ) * 2.0 - 1.0 );
+	return vChosenColour * ( flTotal * flVisible / dot( vChosenColour, float3( 0.2126, 0.7152, 0.0722 ) ) );
 }
 
 // Reuse accumulated static-light strengths at lightmapped hits. Trace the lights directly if the hit has no baked luxel
@@ -216,8 +266,9 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 	const float2 vUv = tri.Uv0 + ( tri.Uv1 - tri.Uv0 ) * vBarycentrics.x + ( tri.Uv2 - tri.Uv0 ) * vBarycentrics.y;
 	const int2 vPixel = clamp( int2( vUv ), int2( 0, 0 ), int2( g_nLightmapWidth - 1, g_nLightmapHeight - 1 ) );
 	nSlot = tri.Uv0.x >= 0.0 && !bBack && g_nPass > 0 ? Slots[vPixel.y * g_nLightmapWidth + vPixel.x] : -1;
+	// The back of a surface is lit by nothing
 	if ( nSlot < 0 )
-		return DirectLight( vPosition, vNormal, nState );
+		return bBack ? float3( 0.0, 0.0, 0.0 ) : DirectLight( 0, vPosition, vNormal, nState );
 
 	const float4 vStrengths = OutStrengths[nSlot] / float( g_nPass );
 	const uint nIndices = OutIndices[nSlot];
@@ -231,7 +282,7 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 
 		const BinnedLight light = Lights[nLight];
 		const float3 vToLight = light.Type == LightType::LightTypeDirectional ? BakeLights[nLight].ToSun : normalize( light.GetPosition() - vPosition );
-		vLight += light.Color * ( vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
+		vLight += light.Color * Cookie( light, vPosition ) * ( vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
 	}
 
 	return vLight;
@@ -432,7 +483,7 @@ void ResolveProbe( uint nProbe )
 		{
 			const uint nLight = ( nIndices >> ( c * 8 ) ) & 0xFFu;
 			if ( nLight < (uint)g_nLightCount )
-				vAround += BakeLights[nLight].Fog * vStrengths[c];
+				vAround += BakeLights[nLight].Fog * Cookie( Lights[nLight], Luxels[nFirst].Position ) * vStrengths[c];
 		}
 
 		LiveFog[vCell] = float4( vAround, 1.0 );
@@ -442,15 +493,16 @@ void ResolveProbe( uint nProbe )
 
 // What each thread traced: its ray's glow, the albedo and luxel of what it hit, what the lights give that, and its
 // own lights' strengths. The first's alpha is 1 for a ray that went into the back of a surface
-groupshared float4 g_vTraced[64][4];
+groupshared float4 g_vTraced[64][5];
 
 // For a backface hit, borrow a trace without a backface hit from a lane one or two places away in the workgroup.
-void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float3 vAlbedo, inout int nSlot, inout float3 vLit, inout float4 vStrengths )
+void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float3 vAlbedo, inout int nSlot, inout float3 vLit, inout float4 vStrengths, inout float3 vExtra )
 {
 	g_vTraced[nThread][0] = float4( vGlow, bInside ? 1.0 : 0.0 );
 	g_vTraced[nThread][1] = float4( vAlbedo, asfloat( nSlot ) );
 	g_vTraced[nThread][2] = float4( vLit, 0.0 );
 	g_vTraced[nThread][3] = vStrengths;
+	g_vTraced[nThread][4] = float4( vExtra, 0.0 );
 	GroupMemoryBarrierWithGroupSync();
 
 	for ( int n = 0; n < 4 && bInside; n++ )
@@ -464,6 +516,7 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 		nSlot = asint( g_vTraced[nOther][1].a );
 		vLit = g_vTraced[nOther][2].rgb;
 		vStrengths = g_vTraced[nOther][3];
+		vExtra = g_vTraced[nOther][4].rgb;
 		bInside = false;
 	}
 }
@@ -478,8 +531,10 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 		uint nSurfaces, nStride;
 		Froms.GetDimensions( nSurfaces, nStride );
 		#if D_STAGE == 1
-			if ( vThreadId.x < nSurfaces )
-				Resolve( vThreadId.x );
+			// Dispatched in rows of 65536
+			const uint nResolve = vThreadId.y * 65536u + vThreadId.x;
+			if ( nResolve < nSurfaces )
+				Resolve( nResolve );
 		#elif D_STAGE == 2
 			if ( nLuxel < (uint)g_nLuxelCount )
 				Prepare( nLuxel, nLuxel < nSurfaces );
@@ -554,7 +609,9 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 		vLit = HitLight( tri, hit.Barycentrics, vPosition, vNormal, bBack, nState, nSlot );
 	}
 
-	TakeFromBeside( nThread, bBack && bSurface, vGlow, vAlbedo, nSlot, vLit, vStrengths );
+	// The static lights with no channel light every layer directly, borrowed with the trace from inside geometry
+	float3 vExtra = DirectLight( g_nLightCount, vOrigin, luxel.Normal, nState );
+	TakeFromBeside( nThread, bBack && bSurface, vGlow, vAlbedo, nSlot, vLit, vStrengths, vExtra );
 	float3 vRadiance = vGlow;
 
 	OutStrengths[nLuxel] += vStrengths;
@@ -565,11 +622,11 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 	for ( int b = 0; b < g_nBounces; b++ )
 	{
 		const uint nLayer = (uint)b * (uint)g_nLuxelCount;
-		OutBounces[nLayer + nLuxel] += float4( vRadiance, 0.0 );
+		OutBounces[nLayer + nLuxel] += float4( vRadiance + vExtra, 0.0 );
 		vRadiance = vGlow + vAlbedo * ( vLit + ( nSlot >= 0 ? OutBounces[nLayer + nSlot].rgb / float( g_nPass ) : float3( 0.0, 0.0, 0.0 ) ) );
 	}
 
-	OutIrradiance[nLuxel] += float4( vRadiance, bSurface ? flOpen : float( bBack ) );
+	OutIrradiance[nLuxel] += float4( vRadiance + vExtra, bSurface ? flOpen : float( bBack ) );
 	const float flBrightness = dot( vRadiance, float3( 0.2126, 0.7152, 0.0722 ) );
 	OutDirection[nLuxel] += float4( vFirst * flBrightness, flBrightness * flBrightness );
 }

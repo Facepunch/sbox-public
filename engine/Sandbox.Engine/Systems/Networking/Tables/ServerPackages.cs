@@ -46,6 +46,8 @@ internal class ServerPackages
 		public bool IsErrored;
 		internal float? DownloadFraction;
 		public PackageManager.ActivePackage activePackage;
+		internal PackageManager.ActivePackage MountedPackage => activePackage is { FileSystem: null, Package: { } package }
+			? PackageManager.Find( package.FullIdent, exactName: true ) : activePackage;
 		private bool resourcesLoaded;
 
 		internal async ValueTask<BaseFileSystem> DownloadAndMount( CancellationToken token, bool reloadResources = true )
@@ -65,6 +67,12 @@ internal class ServerPackages
 					return activePackage.FileSystem;
 			}
 
+			// Shared, so it runs until the game's packages are cleared - our token only stops us waiting
+			return await Install( Current._cancellation.Token, reloadResources ).WaitAsync( token );
+		}
+
+		async Task<BaseFileSystem> Install( CancellationToken token, bool reloadResources )
+		{
 			activePackage = null;
 			resourcesLoaded = false;
 			IsMounted = false;
@@ -78,6 +86,8 @@ internal class ServerPackages
 				var o = new PackageLoadOptions
 				{
 					PackageIdent = ident,
+					RequiredWorkshopVersion = Networking.IsClient && Current.StringTable.Entries.TryGetValue( ident, out var entry )
+						? entry.Read<PackageInfo>().WorkshopVersion : null,
 					ContextTag = "game",
 					Loading = loading,
 					CancellationToken = token,
@@ -94,6 +104,11 @@ internal class ServerPackages
 				IsMounted = true;
 
 				return activePackage.FileSystem;
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				IsErrored = true;
+				return null;
 			}
 			catch ( System.Exception e )
 			{
@@ -122,6 +137,11 @@ internal class ServerPackages
 				if ( resourcesLoaded )
 					return;
 
+				// The package may have been mounted for a caller that reloads later, which leaves its files queued.
+				// Reloaded now, that's what was resident before the mount. Left for the next mount of anything, it's
+				// everything that loaded from the package since. Nothing is queued after a mount that reloaded.
+				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
 				LoadingScreen.Title = $"Loading {activePackage.Package.Title ?? ident}";
 				// Addon resources are part of the game's content, not individual cloud assets.
 				var sourcePackage = string.Equals( activePackage.Package.TypeName, "addon", StringComparison.OrdinalIgnoreCase ) ? null : activePackage.Package;
@@ -142,6 +162,8 @@ internal class ServerPackages
 
 	CaseInsensitiveDictionary<int> _refcounts;
 
+	CancellationTokenSource _cancellation = new();
+
 	internal ServerPackages()
 	{
 		Current = this;
@@ -156,6 +178,11 @@ internal class ServerPackages
 		StringTable.Reset();
 		Downloads = new();
 		_refcounts = new();
+
+		var previous = _cancellation;
+		_cancellation = new();
+		previous.Cancel();
+		previous.Dispose();
 	}
 
 	/// <summary>
@@ -168,14 +195,25 @@ internal class ServerPackages
 		// Refcounts are host-local. Keep one reference to each inherited, completed requirement.
 		foreach ( var entry in entries )
 		{
-			if ( entry.Read<PackageInfo>().ResourcesReady )
-				_refcounts.TryAdd( entry.Name, 1 );
+			var info = entry.Read<PackageInfo>();
+			if ( !info.ResourcesReady ) continue;
+			var download = Get( entry.Name );
+			if ( download?.IsDownloading == true )
+			{
+				// The old host was ready, but our revision isn't known until the install finishes.
+				StringTable.Set( entry.Name, new PackageInfo() );
+				continue;
+			}
+			_refcounts.TryAdd( entry.Name, 1 );
+
+			// Content added during play may be a different revision on the new host.
+			if ( download?.MountedPackage?.NetworkAssets is { } mount && mount.Version != info.WorkshopVersion )
+				SetPackageReady( entry.Name, mount.Version );
 		}
 
 		foreach ( var entry in entries )
 		{
-			if ( entry.Read<PackageInfo>().ResourcesReady )
-				continue;
+			if ( entry.Read<PackageInfo>().ResourcesReady ) continue;
 
 			try
 			{
@@ -209,8 +247,11 @@ internal class ServerPackages
 	/// <summary>
 	/// Install required server packages, returning false if any remote package fails to mount.
 	/// </summary>
-	internal async Task<bool> InstallAll()
+	internal async Task<bool> InstallAll( CancellationToken token = default )
 	{
+		using var session = CancellationTokenSource.CreateLinkedTokenSource( token, _cancellation.Token );
+		token = session.Token;
+
 		// Conna: let's make a copy here incase the entries table is modified during
 		// the installation. This could happen if a new package is added from
 		// the host while we're installing.
@@ -220,29 +261,41 @@ internal class ServerPackages
 
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 
-		// What's coming down, all of it sized up before the first byte - so the loading screen can show
-		// it as one bar, room made for each, rather than one download after another
-		if ( entries.Length > 0 )
+		static bool Mounted( StringTable.Entry entry ) =>
+			Get( entry.Name ) is { IsMounted: true, IsErrored: false, activePackage.FileSystem: not null };
+
+		try
 		{
+			if ( entries.Length == 0 ) return !token.IsCancellationRequested;
+
 			LoadingScreen.Title = "Checking Packages";
-			await LoadingScreen.ReserveDownloads( entries.Select( entry => entry.Name ) );
+			await LoadingScreen.ReserveDownloads( entries.Select( entry => entry.Name ), token );
 
 			LoadingScreen.Title = "Installing Packages";
-		}
+			await entries.ForEachTaskAsync( async entry =>
+			{
+				if ( token.IsCancellationRequested ) return;
+				await ClientInstallPackage( entry, reloadResources: false, token );
+				if ( token.IsCancellationRequested || Mounted( entry ) ) return;
 
-		// Install all packages without triggering a resource reload per-package,
-		// then do a single reload at the end.
-		await entries.ForEachTaskAsync( entry => ClientInstallPackage( entry, reloadResources: false ) );
+				Log.Warning( $"Failed to install required server package: {entry.Name}" );
+				session.Cancel();
+			}, token: token );
+		}
+		catch ( OperationCanceledException ) when ( token.IsCancellationRequested ) { return false; }
+		finally
+		{
+			// Stop queued size checks that outlived the loading screen's initial wait.
+			session.Cancel();
+		}
 
 		foreach ( var entry in entries )
 		{
-			if ( Get( entry.Name ) is { IsMounted: true, IsErrored: false, activePackage.FileSystem: not null } ) continue;
+			if ( Mounted( entry ) ) continue;
 
 			Log.Warning( $"Failed to install required server package: {entry.Name}" );
 			return false;
 		}
-
-		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
 		Log.Info( $"Installation Complete ({sw.Elapsed.TotalSeconds:0.00}s)" );
 		return true;
@@ -259,14 +312,14 @@ internal class ServerPackages
 		}
 	}
 
-	internal async Task ClientInstallPackage( StringTable.Entry entry, bool reloadResources = true )
+	internal async Task ClientInstallPackage( StringTable.Entry entry, bool reloadResources = true, CancellationToken token = default )
 	{
 		if ( !IsRequiredOnClient( entry ) )
 			return;
 
 		string ident = entry.Name;
 		Log.Info( $"Installing server package: {ident}" );
-		await DownloadAndMount( ident, reloadResources: reloadResources );
+		await DownloadAndMount( ident, token, reloadResources );
 	}
 
 	/// <summary>
@@ -283,28 +336,15 @@ internal class ServerPackages
 		}
 	}
 
-	/// <summary>
-	/// The workshop items the server has a different version of than we've installed, like Garry's Mod's map check. We
-	/// can't join with those - one of us has an older version, and the workshop only has the latest.
-	/// </summary>
-	internal List<Storage.QueryItem> GetMismatchedWorkshopItems()
+	internal IEnumerable<(NetworkAssetMount Mount, long Version)> WorkshopRequirements()
 	{
-		var mismatched = new List<Storage.QueryItem>();
-
 		foreach ( var entry in ClientRequirements )
 		{
-			if ( Get( entry.Name )?.activePackage?.Package is not { InstallsFromWorkshop: true } package )
-				continue;
-
-			// Each package's entry is the version of its workshop item the server has
-			var server = entry.Read<PackageInfo>().WorkshopVersion;
-			var ours = Storage.GetInstalledVersion( package.WorkshopId );
-
-			if ( server != 0 && ours != 0 && server != ours )
-				mismatched.Add( new Storage.QueryItem { Id = package.WorkshopId, Title = package.Title } );
+			var version = entry.Read<PackageInfo>().WorkshopVersion;
+			if ( version == 0 ) continue;
+			var package = Get( entry.Name )?.MountedPackage;
+			if ( package?.Package is not LocalPackage ) yield return (package?.NetworkAssets, version);
 		}
-
-		return mismatched;
 	}
 
 	/// <inheritdoc cref="AddRequirement(string, bool)"/>
@@ -360,6 +400,10 @@ internal class ServerPackages
 	{
 		ThreadSafe.AssertIsMainThread();
 
+		var cleared = Current._cancellation.Token;
+		using var session = CancellationTokenSource.CreateLinkedTokenSource( token, cleared );
+		token = session.Token;
+
 		// A client download may finish after promotion. Only the host operation that adopted
 		// this requirement can release its resources, after loading and publishing its scripts.
 		var owner = Networking.IsHost ? Current : null;
@@ -390,17 +434,21 @@ internal class ServerPackages
 			// Which version of its workshop item we've got, so clients can tell if theirs is the same
 			if ( owner is not null )
 			{
-				var version = dl.activePackage.Package is { InstallsFromWorkshop: true } package ? Storage.GetInstalledVersion( package.WorkshopId ) : 0;
-				owner.SetPackageReady( packageIdent, version );
+				owner.SetPackageReady( packageIdent, dl.MountedPackage?.NetworkAssets?.Version ?? 0 );
 			}
 
 			completed = true;
 			return fs;
 		}
+		catch ( OperationCanceledException ) when ( cleared.IsCancellationRequested )
+		{
+			return null;
+		}
 		finally
 		{
 			// Release only this caller's reference, including cancellation during a deferred resource scan.
-			if ( !completed )
+			// Clear has already dropped it, and the next session may have added the same ident since.
+			if ( !completed && !cleared.IsCancellationRequested )
 			{
 				owner?.RemoveRequirement( packageIdent );
 			}

@@ -18,6 +18,23 @@ internal sealed record SceneInstanceState(
 	internal static SceneInstanceState Empty { get; } = new(
 		ImmutableDictionary<Guid, SceneInstanceDefinition>.Empty,
 		ImmutableDictionary<Guid, SceneInstance>.Empty );
+
+	/// <summary>Map live object ids to their copies, leaving definition-local ids intact.</summary>
+	internal SceneInstanceState RemapInstances( IReadOnlyDictionary<Guid, Guid> clonedIds )
+	{
+		var instances = ImmutableDictionary.CreateBuilder<Guid, SceneInstance>();
+		foreach ( var (id, instance) in Instances )
+		{
+			if ( !clonedIds.TryGetValue( id, out var clonedId ) ) continue;
+			instances[clonedId] = instance with
+			{
+				Objects = instance.Objects.Where( x => clonedIds.ContainsKey( x.Value ) )
+					.ToImmutableDictionary( x => x.Key, x => clonedIds[x.Value] )
+			};
+		}
+
+		return this with { Instances = instances.ToImmutable() };
+	}
 }
 
 public partial class Scene
@@ -312,28 +329,18 @@ public partial class Scene
 	/// <summary>Attaches authoring links after objects have been cloned or pasted.</summary>
 	internal void ImportInstanceLinks( SceneInstanceState source, IReadOnlyDictionary<Guid, Guid> clonedIds )
 	{
-		var instances = InstanceState.Instances.ToBuilder();
-		foreach ( var (id, instance) in source.Instances )
-		{
-			if ( !clonedIds.TryGetValue( id, out var clonedId ) ) continue;
-			instances[clonedId] = instance with
-			{
-				Objects = instance.Objects.Where( x => clonedIds.ContainsKey( x.Value ) )
-					.ToImmutableDictionary( x => x.Key, x => clonedIds[x.Value] )
-			};
-		}
-
+		var remapped = source.RemapInstances( clonedIds );
 		var definitions = InstanceState.Definitions;
 		foreach ( var (id, definition) in source.Definitions )
 		{
 			if ( !definitions.ContainsKey( id ) )
 				definitions = definitions.Add( id, definition );
 		}
-		InstanceState = new( definitions, instances.ToImmutable() );
+		InstanceState = new( definitions, InstanceState.Instances.SetItems( remapped.Instances ) );
 
-		var imported = source.Instances.Keys.Where( clonedIds.ContainsKey ).Select( x => clonedIds[x] ).ToHashSet();
-		var roots = imported.Select( Directory.FindByGuid ).Where( x =>
-			x.IsValid() && !imported.Contains( GetInstanceRoot( x.Parent )?.Id ?? Guid.Empty ) );
+		var imported = remapped.Instances;
+		var roots = imported.Keys.Select( Directory.FindByGuid ).Where( x =>
+			x.IsValid() && !imported.ContainsKey( GetInstanceRoot( x.Parent )?.Id ?? Guid.Empty ) );
 		RefreshInstanceRoots( roots );
 	}
 

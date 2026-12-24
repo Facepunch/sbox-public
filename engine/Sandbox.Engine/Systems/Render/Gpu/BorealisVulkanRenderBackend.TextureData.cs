@@ -149,10 +149,10 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// <summary>Optional sampling-capability override for tests.</summary>
 	internal Func<GpuFormat, bool> SampledFormats { get; set; }
 
-	bool CanSample( GpuFormat format ) => SampledFormats?.Invoke( format ) ?? gpu.Supports( format, TextureUsage.Sampled );
+	internal bool CanSample( GpuFormat format ) => SampledFormats?.Invoke( format ) ?? gpu.Supports( format, TextureUsage.Sampled );
 
 	/// <summary>The Borealis.Vulkan form of an engine format data can be uploaded in as it is, compressed ones too, or Unknown.</summary>
-	static GpuFormat UploadFormatOf( ImageFormat format ) => format switch
+	internal static GpuFormat UploadFormatOf( ImageFormat format ) => format switch
 	{
 		ImageFormat.DXT1 or ImageFormat.DXT1_ONEBITALPHA => GpuFormat.BC1Unorm,
 		ImageFormat.DXT3 => GpuFormat.BC2Unorm,

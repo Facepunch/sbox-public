@@ -15,6 +15,47 @@ namespace NetworkTests;
 public class LobbyFailureTest
 {
 	[TestMethod]
+	public void NewHostBypassesPeerBackoffButStillSpacesProbes()
+	{
+		var system = new NetworkSystem( "steam-host", new TypeLibrary() );
+		var peer = new SteamLobbyConnection( null, default ) { System = system };
+		peer.BackOffDirectProbe( 0 );
+		peer.BackOffDirectProbe( 10 );
+		system.SetHostConnection( peer );
+		Assert.IsTrue( peer.TryStartDirectProbe( 11 ) );
+		Assert.IsFalse( peer.TryStartDirectProbe( 12 ) );
+		Assert.IsTrue( peer.TryStartDirectProbe( 16 ) );
+	}
+
+	[TestMethod]
+	public void OnlyRoutablePeersWithAnActiveHostHaveFallback()
+	{
+		var previousSystem = Networking.System;
+		try
+		{
+			var system = new NetworkSystem( "steam-relay", new TypeLibrary() );
+			Networking.System = system;
+			var host = new SteamLobbyConnection( null, default ) { System = system };
+			var peer = new SteamLobbyConnection( null, default ) { System = system };
+			host.GenerateConnectionId();
+			system.SetHostConnection( host );
+			host.State = Connection.ChannelState.Connected;
+
+			Assert.IsFalse( host.HasHostFallback );
+			Assert.IsFalse( peer.HasHostFallback );
+			peer.GenerateConnectionId();
+			peer.OnSessionFailed( default );
+			Assert.IsTrue( peer.HasHostFallback );
+			host.State = Connection.ChannelState.Unconnected;
+			Assert.IsFalse( peer.HasHostFallback );
+		}
+		finally
+		{
+			Networking.System = previousSystem;
+		}
+	}
+
+	[TestMethod]
 	public void LobbyFailingDuringALoadDisconnectsOnceTheLoadIsOver()
 	{
 		var previousSystem = Networking.System;

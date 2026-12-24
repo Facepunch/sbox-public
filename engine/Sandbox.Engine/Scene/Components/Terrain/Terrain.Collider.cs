@@ -71,19 +71,25 @@ public partial class Terrain
 		if ( !EnableCollision )
 			yield break;
 
-		if ( Storage is null )
+		// Read once, so the shape and _shapeResolution agree with the arrays the length checks saw
+		var storage = Storage;
+		if ( storage is null )
 			yield break;
 
-		var sizeScale = Storage.TerrainSize / Storage.Resolution;
-		var heightScale = Storage.TerrainHeight / ushort.MaxValue;
+		var resolution = storage.Resolution;
+		var heightMap = storage.HeightMap;
+		var controlMap = storage.ControlMap;
+
+		var sizeScale = storage.TerrainSize / resolution;
+		var heightScale = storage.TerrainHeight / ushort.MaxValue;
 
 		_surfaceIndices = BuildSurfaceIndices();
 
-		_shapeResolution = Storage.Resolution;
+		_shapeResolution = resolution;
 		_shapeSource = CollisionSource;
 		if ( Physics is { IsValid: true } baked && targetBody._body is PhysicsBody3d body )
 		{
-			_shape = body.AddHeightFieldShape( baked, Storage.Resolution, sizeScale, heightScale, _surfaceIndices );
+			_shape = body.AddHeightFieldShape( baked, resolution, sizeScale, heightScale, _surfaceIndices );
 			if ( _shape.IsValid() )
 			{
 				yield return _shape;
@@ -92,14 +98,14 @@ public partial class Terrain
 		}
 
 		// Extract base texture IDs from the compact format
-		var surfaceMap = ArrayPool<byte>.Shared.Rent( Storage.ControlMap.Length );
+		var surfaceMap = ArrayPool<byte>.Shared.Rent( controlMap.Length );
 		try
 		{
 			// The pool can return extra capacity; only initialized entries belong to the heightfield.
-			var materials = surfaceMap.AsSpan( 0, Storage.ControlMap.Length );
+			var materials = surfaceMap.AsSpan( 0, controlMap.Length );
 			for ( int i = 0; i < materials.Length; i++ )
 			{
-				var material = new CompactTerrainMaterial( Storage.ControlMap[i] );
+				var material = new CompactTerrainMaterial( controlMap[i] );
 
 				// If marked as a hole, use 255
 				if ( material.IsHole )
@@ -113,7 +119,7 @@ public partial class Terrain
 				}
 			}
 
-			_shape = targetBody.AddHeightFieldShape( Storage.HeightMap, materials, Storage.Resolution, Storage.Resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
+			_shape = targetBody.AddHeightFieldShape( heightMap, materials, resolution, resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
 		}
 		finally
 		{
@@ -131,21 +137,25 @@ public partial class Terrain
 		if ( _shape?._shape is not PhysicsShape3d shape3d )
 			return;
 
-		if ( !CanUpdateCollider() )
+		var storage = Storage;
+		if ( ColliderHeights( storage ) is not { } heightMap )
 			return;
 
-		fixed ( ushort* heights = &Storage.HeightMap[0] )
+		fixed ( ushort* heights = &heightMap[0] )
 		{
-			var sizeScale = Storage.TerrainSize / Storage.Resolution;
-			var heightScale = Storage.TerrainHeight / ushort.MaxValue;
+			var sizeScale = storage.TerrainSize / _shapeResolution;
+			var heightScale = storage.TerrainHeight / ushort.MaxValue;
 
 			shape3d.native.UpdateHeightShape( (IntPtr)heights, IntPtr.Zero, x, y, w, h, sizeScale, heightScale );
 		}
 	}
 
-	internal bool CanUpdateCollider()
+	internal bool CanUpdateCollider() => ColliderHeights( Storage ) is not null;
+
+	// Read once: the native update trusts the checked length, and a swap between reads would break it
+	ushort[] ColliderHeights( TerrainStorage storage )
 	{
-		return Storage?.HeightMap is { } heights && Storage.Resolution == _shapeResolution && heights.Length >= (long)_shapeResolution * _shapeResolution;
+		return storage?.HeightMap is { } heights && storage.Resolution == _shapeResolution && heights.Length >= (long)_shapeResolution * _shapeResolution ? heights : null;
 	}
 
 	private unsafe void UpdateColliderMaterials( int x, int y, int w, int h )

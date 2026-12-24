@@ -19,6 +19,9 @@ public sealed partial class PassModule
 	/// <summary>Its text.</summary>
 	public string Text { get; }
 
+	internal SlangOutput Archive { get; set; }
+	internal string PackageIdentity { get; set; }
+
 	readonly System.Collections.Concurrent.ConcurrentDictionary<StageKind, string> stageTexts = new();
 
 	/// <summary>
@@ -280,7 +283,7 @@ public sealed partial class PassModule
 		return module.stages;
 	}
 
-	void ReadDeclarations( byte[] bytes )
+	internal void ReadDeclarations( byte[] bytes )
 	{
 		using var r = new BinaryReader( new MemoryStream( bytes, writable: false ) );
 		List<PassCombo> Combos()
@@ -332,6 +335,20 @@ public sealed partial class PassModule
 		var names = new HashSet<string>( StringComparer.Ordinal );
 		for ( int i = r.ReadInt32(); i > 0; i-- ) names.Add( r.ReadString() );
 		bindingNames = names;
+	}
+
+	// Reconstruct material declarations from shipped reflection. Never run Slang to reflect a cooked surface.
+	internal static PassModule FromArchive( string path, string text, IReadOnlyList<string> folders, MaterialLayout layout, bool pass = false )
+	{
+		var paths = SlangCompiler.WithPackage( folders, SlangCompiler.PackageFolders( path ) );
+		if ( layout is not null && ShaderDeclaration.Parse( text ).HasMaterial && !SurfaceDeclarations.HasOwnBlock( path, text ) )
+		{
+			var includes = LegacyShaders.With( paths );
+			var block = SurfaceDeclarations.Generate( layout, System.IO.Path.GetFileNameWithoutExtension( path ),
+				name => SurfaceDeclarations.ReadInclude( name, includes ) );
+			text += "\n#if " + SurfaceDeclarations.BlockDefine + "\n" + block + "#endif\n";
+		}
+		return new PassModule( path, text, paths, generateGpuDriven: pass && !PassConverter.IsFromEmbedded( text ) ) { SurfaceLayout = layout };
 	}
 
 	/// <summary>Read the module at <paramref name="path"/>, finding its includes beside it and in <paramref name="searchPaths"/>.</summary>
@@ -793,6 +810,36 @@ public sealed partial class PassModule
 		_ => $"entry {stage}",
 	};
 
+	/// <summary>
+	/// Features referenced outside declarations and combo mappings. Scan all branches, including headers:
+	/// a conditional sampler or render state can exist only in a non-default variant.
+	/// </summary>
+	internal (HashSet<string> Render, HashSet<string> Other) StateFeatures()
+	{
+		var render = new HashSet<string>( StringComparer.Ordinal );
+		var other = new HashSet<string>( StringComparer.Ordinal );
+		if ( Features.Count == 0 ) return (render, other);
+
+		var names = System.Buffers.SearchValues.Create( Features.Select( f => f.Name ).ToArray(), StringComparison.Ordinal );
+		foreach ( var text in IncludesNow().Select( i => i.Text ).Prepend( Text ) )
+		{
+			if ( !text.AsSpan().ContainsAny( names ) ) continue;
+			var source = MaterialInputs.WithoutFeatureMetadata( ShaderDeclaration.Masked( text ).Bare );
+			foreach ( var line in source.AsSpan().EnumerateLines() )
+			{
+				var code = line.TrimStart();
+				if ( !code.ContainsAny( names ) || ComboLine().IsMatch( code ) ) continue;
+
+				// Conditions can select render states. Keep other references for possible sampler
+				// expressions, including multiline annotations and macro definitions.
+				var pixel = code.StartsWith( "RenderState(" ) || (code[0] == '#' && !code[1..].TrimStart().StartsWith( "define" ));
+				PassPreprocessor.AddIdentifiers( code, pixel ? render : other );
+			}
+		}
+
+		return (render, other);
+	}
+
 	/// <summary>The combos a stage's code declares: those of its own block and the common code.</summary>
 	public IReadOnlyList<PassCombo> Combos( StageKind stage ) => combos.TryGetValue( stage, out var list ) ? list : [];
 
@@ -1120,23 +1167,29 @@ internal static partial class PassPreprocessor
 		{
 			var comment = line.IndexOf( "//", StringComparison.Ordinal );
 			var code = comment >= 0 ? line.AsSpan( 0, comment ) : line.AsSpan();
-			for ( int i = 0; i < code.Length; )
-			{
-				if ( !(char.IsLetter( code[i] ) || code[i] == '_') )
-				{
-					// A number's letters (0x1F, 1.0f) are no name
-					if ( char.IsDigit( code[i] ) ) while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] is '_' or '.') ) i++;
-					else i++;
-					continue;
-				}
-
-				var start = i;
-				while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] == '_') ) i++;
-				found.Add( code[start..i].ToString() );
-			}
+			AddIdentifiers( code, found );
 		}
 
 		return found;
+	}
+
+	internal static void AddIdentifiers( ReadOnlySpan<char> code, HashSet<string> found )
+	{
+		var names = found.GetAlternateLookup<ReadOnlySpan<char>>();
+		for ( int i = 0; i < code.Length; )
+		{
+			if ( !(char.IsLetter( code[i] ) || code[i] == '_') )
+			{
+				// A number's letters (0x1F, 1.0f) are no name
+				if ( char.IsDigit( code[i] ) ) while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] is '_' or '.') ) i++;
+				else i++;
+				continue;
+			}
+
+			var start = i;
+			while ( i < code.Length && (char.IsLetterOrDigit( code[i] ) || code[i] == '_') ) i++;
+			names.Add( code[start..i] );
+		}
 	}
 
 	// With empty (the directives kept), the function-like macros defined now as nothing or an empty statement: a line that only
@@ -1149,14 +1202,19 @@ internal static partial class PassPreprocessor
 		// (this branch is active, some branch of this #if was taken, the enclosing block is active)
 		var stack = new Stack<(bool Active, bool Taken, bool Parent)>();
 		var active = true;
+		// A /* still open: a line that starts in one is text, never a directive, as C takes comments out before directives
+		var comment = false;
 		var all = Split( text );
 		for ( int i = 0; i < all.Length; i++ )
 		{
 			var line = all[i];
 			while ( line.EndsWith( '\\' ) && i + 1 < all.Length ) line = line[..^1] + all[++i];
 
+			var commented = comment;
+			if ( comment || line.Contains( '/' ) ) Code( line, ref comment );
+
 			var trimmed = line.AsSpan().TrimStart();
-			if ( trimmed.IsEmpty || trimmed[0] != '#' )
+			if ( commented || trimmed.IsEmpty || trimmed[0] != '#' )
 			{
 				if ( active && !(directives && CallsEmpty( line, empty )) ) lines.Add( defines.ContainsKey( EntryRenamed ) ? RenameEntries( line, defines ) : line );
 				continue;
@@ -1319,6 +1377,44 @@ internal static partial class PassPreprocessor
 		if ( comment >= 0 ) text = text[..comment];
 		var block = text.IndexOf( "/*" );
 		return block >= 0 ? text[..block] : text;
+	}
+
+	/// <summary>
+	/// A line's code without its comments and strings, appended to <paramref name="code"/> when given, following a block
+	/// comment across lines: <paramref name="comment"/> is whether one is open at the line's start, then at its end.
+	/// </summary>
+	internal static void Code( ReadOnlySpan<char> line, ref bool comment, System.Text.StringBuilder code = null )
+	{
+		for ( int c = 0; c < line.Length; c++ )
+		{
+			if ( comment )
+			{
+				if ( line[c] == '*' && c + 1 < line.Length && line[c + 1] == '/' )
+				{
+					comment = false;
+					c++;
+				}
+
+				continue;
+			}
+
+			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '/' ) break;
+			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '*' )
+			{
+				comment = true;
+				c++;
+				continue;
+			}
+
+			if ( line[c] == '"' )
+			{
+				var close = line[(c + 1)..].IndexOf( '"' );
+				c = close < 0 ? line.Length : c + 1 + close;
+				continue;
+			}
+
+			code?.Append( line[c] );
+		}
 	}
 
 	/// <summary>A directive's word as the string the switch reads, without making one; null for one it doesn't know.</summary>

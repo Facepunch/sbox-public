@@ -433,6 +433,107 @@ public class UploadPageTests : GpuTest
 	}
 
 	/// <summary>
+	/// A recording list's big page request fails as out of memory until the memory of a big page another list retired (no
+	/// list or GPU work holds it) is freed in the driver: that one request then succeeds, with no second request from the
+	/// list, and the recording list's own page keeps what was written to it.
+	/// </summary>
+	[TestMethod]
+	public void OutOfMemoryPageRequestSucceedsOnceIdlePageMemoryIsFreed()
+	{
+		for ( ulong i = 0; i <= 2 * Device.UploadPageIdleFrames; i++ ) Device.BeginFrame();
+
+		var recording = Device.BeginCommandList( QueueType.Graphics, "Recording owner" );
+		var owned = recording.AllocateUpload( 1024 );
+		owned.Data.Fill( 0x5A );
+		var (ownedBuffer, ownedOffset) = (owned.Buffer, (int)owned.Offset);
+
+		var done = Device.BeginCommandList( QueueType.Graphics, "Retired" );
+		var retired = done.AllocateUpload( 5 << 20 ).Buffer;
+		Device.Wait( Device.Submit( done ) );
+		for ( int i = 0; i <= Device.FramesInFlight; i++ ) Device.BeginFrame();
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		while ( Device.MakingUploadPagesAhead && clock.Elapsed.TotalSeconds < 10 ) System.Threading.Thread.Sleep( 5 );
+		Assert.AreEqual( 1, Device.FreeBigPageCount, "the retired big page is kept" );
+
+		// The retired page's memory is a block of its own, in use by it alone
+		var retiredBlock = Device.Get( retired ).Memory.Block;
+		Assert.IsTrue( retiredBlock.Dedicated && retiredBlock.Used > 0 && !retiredBlock.Spare, "the retired page has its own block" );
+		var heap = (int)Device.Allocator.MemoryProperties.Type( retiredBlock.TypeIndex ).heapIndex;
+
+		// Driver frees happen on this thread only, with nothing let go before waiting for one; small free pages kept out
+		var heldPages = new System.Collections.Generic.List<UploadPage>();
+		Device.Allocator.HoldReleasesForTests = true;
+		var profiler = (RefuseUntilBlockFreed)null;
+		var length = 0;
+		long onWorker = 0;
+		try
+		{
+			foreach ( var pages in Device.FreePages )
+			{
+				while ( pages.TryTake( out var page ) ) heldPages.Add( page );
+			}
+
+			Device.Allocator.FinishReleases();
+			Assert.AreEqual( 0, Device.Allocator.PacedFreesWaiting, "no paced free waits" );
+			Assert.AreEqual( 0, Device.Allocator.FreeingBytes( heap ), "no block waits for the driver's free" );
+			onWorker = Device.Allocator.DriverFreesOnWorker;
+			profiler = new RefuseUntilBlockFreed( Device.Allocator, retiredBlock, Device.Allocator.DriverFrees, Environment.CurrentManagedThreadId );
+			Device.Profiler = profiler;
+			Device.Allocator.RefuseAllForTests = true;
+
+			// Bigger than the kept big page: a page of its own
+			length = recording.AllocateUpload( 9 << 20 ).Data.Length;
+		}
+		catch ( GpuException )
+		{
+		}
+		finally
+		{
+			Device.Profiler = null;
+			Device.Allocator.RefuseAllForTests = false;
+			foreach ( var page in heldPages ) Device.FreePages[page.Class].Add( page );
+			Device.Allocator.ReleaseHeldForTests();
+		}
+
+		Assert.IsTrue( profiler.Ended, "the retired page's block was freed in the driver before the retry" );
+		Assert.AreEqual( onWorker, Device.Allocator.DriverFreesOnWorker, "no driver free was made on the worker" );
+		Assert.AreEqual( 9 << 20, length, "the request that ran out of memory succeeded" );
+		Assert.IsFalse( Device.IsAlive( retired ), "the retired big page was freed" );
+		Assert.AreEqual( 0, Device.FreeBigPageCount );
+		Assert.IsTrue( Device.IsAlive( ownedBuffer ), "the recording list's page was kept" );
+		Assert.AreEqual( -1, Device.Map( ownedBuffer ).Slice( ownedOffset, 1024 ).IndexOfAnyExcept( (byte)0x5A ), "and holds what was written" );
+		Device.Wait( Device.Submit( recording ) );
+	}
+
+	/// <summary>
+	/// Ends the allocator's refusal once <paramref name="block"/> has been let go and every block let go since
+	/// <paramref name="letGoBefore"/> (<see cref="Borealis.Vulkan.Memory.MemoryAllocator.DriverFrees"/>), it among them, has
+	/// had its <c>vkFreeMemory</c> return on the given thread: with none waiting for a free before and none freed elsewhere,
+	/// that includes the block's own.
+	/// </summary>
+	internal sealed class RefuseUntilBlockFreed( Borealis.Vulkan.Memory.MemoryAllocator allocator, Borealis.Vulkan.Memory.MemoryBlock block, long letGoBefore, int thread ) : IDeviceProfiler
+	{
+		readonly System.Collections.Generic.Stack<bool> zones = new();
+		public int Completed;
+		public bool Ended;
+
+		public void BeginZone( nint name, uint color )
+		{
+			if ( Environment.CurrentManagedThreadId != thread ) return;
+			zones.Push( System.Runtime.InteropServices.Marshal.PtrToStringUTF8( name ) == "Borealis.Vulkan vkFreeMemory" );
+		}
+
+		public void EndZone()
+		{
+			if ( Environment.CurrentManagedThreadId != thread || zones.Count == 0 || !zones.Pop() ) return;
+			Completed++;
+			if ( Ended || block.Used != 0 || block.Spare || Completed != allocator.DriverFrees - letGoBefore ) return;
+			Ended = true;
+			allocator.RefuseAllForTests = false;
+		}
+	}
+
+	/// <summary>
 	/// A list starts with a small upload page and takes the next size up each time it fills one, so lists that upload a
 	/// little don't each hold 4 MiB.
 	/// </summary>

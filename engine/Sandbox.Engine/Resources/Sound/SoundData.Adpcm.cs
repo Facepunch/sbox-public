@@ -26,7 +26,7 @@ internal partial class SoundData
 		}
 	}
 
-	private static (byte[] Data, uint Samples) DecodeAdpcm( ReadOnlySpan<byte> format, ReadOnlySpan<byte> data, uint? factSamples )
+	internal static (byte[] Data, uint Samples) DecodeAdpcm( ReadOnlySpan<byte> format, ReadOnlySpan<byte> data, uint? factSamples )
 	{
 		if ( format.Length < 22 )
 			throw new InvalidDataException( "Incomplete ADPCM format chunk." );

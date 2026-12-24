@@ -336,6 +336,12 @@ public class EditorTool : IDisposable
 	protected bool IsBoxSelecting { get; private set; }
 	protected bool IsLassoSelecting { get; private set; }
 
+	/// <summary>
+	/// Cancel an operation in progress, such as a box selection, when Escape is pressed. Returns whether
+	/// there was one; if not, Escape clears the selection.
+	/// </summary>
+	public virtual bool CancelOperation() => CurrentTool?.CancelOperation() == true || CancelBoxSelection();
+
 	internal bool CancelBoxSelection()
 	{
 		var canceled = _boxStart.HasValue || IsBoxSelecting;
@@ -500,6 +506,17 @@ public class EditorTool : IDisposable
 	protected virtual void OnBoxSelect( Frustum frustum, Rect screenRect, bool isFinal )
 	{
 
+	}
+
+	internal void DeselectOnEmptyClick()
+	{
+		if ( !Gizmo.HasMouseFocus || !Gizmo.WasLeftMouseReleased || Gizmo.Pressed.Any || IsBoxSelecting )
+			return;
+
+		using ( Scene.Editor?.UndoScope( "Deselect all" ).Push() )
+			EditorScene.Selection.Clear();
+
+		EditorUtility.InspectorObject = null;
 	}
 
 	/// <summary>Object selection is committed once on release, like Hammer.</summary>

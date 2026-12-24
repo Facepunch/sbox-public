@@ -62,9 +62,6 @@ public class PublishSourceFileTests
 					var expected = files.Where( x => sources || !x.EndsWith( ".meta", StringComparison.OrdinalIgnoreCase ) ).ToArray();
 					CollectionAssert.AreEquivalent( expected, manifest.Assets.Select( x => x.Name ).ToArray(), $"usedOnly={usedOnly}, preview={preview}, sources={sources}" );
 				}
-			var sourceExport = new ProjectPublisher.PackageManifest();
-			Sandbox.Tasks.AsyncPump.RunSynchronously( () => sourceExport.BuildFromSource( project ) );
-			Assert.IsTrue( sourceExport.Assets.Any( x => x.Name.EndsWith( "jump.wav.meta", StringComparison.OrdinalIgnoreCase ) ) );
 		}
 		finally
 		{

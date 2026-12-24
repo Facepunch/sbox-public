@@ -81,16 +81,29 @@ public static class TangentFrame
 		return (new Vector3( x * scale * xSign, y * scale * ySign, z * scale * zSign ), tSign);
 	}
 
+	/// <summary>Decode a packed octahedral normal, eleven-bit tangent angle and bitangent sign.</summary>
+	internal static (Vector3 Normal, Vector4 Tangent) UnpackOctAngle( uint packed )
+	{
+		var normal = OctDecode( ((packed >> 12) & 1023) * (2f / 1023) - 1, (packed >> 22) * (2f / 1023) - 1 );
+		var (u, v) = OrthonormalBasis( normal );
+		var (sin, cos) = MathF.SinCos( ((packed >> 1) & 2047) * (MathF.Tau / 2047) );
+		return (normal, new Vector4( cos * u + sin * v, (packed & 1) == 0 ? -1 : 1 ));
+	}
+
 	/// <summary>
 	/// Repack a vertex buffer's 8:8:8:8 normal field as 10:10:10:2 in place, as native does once it knows the draw's
 	/// shader decodes it (<c>ResolvePendingTangentFrameCheck</c>, compatible branch). Returns the field's new format.
 	/// </summary>
 	public static ColorFormat RepackLegacy( byte[] data, int count, int stride, int offset )
+		=> Repack( data, count, stride, offset, ColorFormat.R8G8B8A8_UNORM );
+
+	internal static ColorFormat Repack( byte[] data, int count, int stride, int offset, ColorFormat format )
 	{
 		for ( int v = 0; v < count; v++ )
 		{
 			var at = data.AsSpan( v * stride + offset, 4 );
-			var (normal, tangent) = UnpackLegacy( BinaryPrimitives.ReadUInt32LittleEndian( at ) );
+			var packed = BinaryPrimitives.ReadUInt32LittleEndian( at );
+			var (normal, tangent) = format == ColorFormat.R32_UINT ? UnpackOctAngle( packed ) : UnpackLegacy( packed );
 			BinaryPrimitives.WriteUInt32LittleEndian( at, PackOctDiamond( normal, new Vector3( tangent.X, tangent.Y, tangent.Z ), tangent.W ) );
 		}
 

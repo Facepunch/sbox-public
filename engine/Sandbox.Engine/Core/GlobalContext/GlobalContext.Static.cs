@@ -34,7 +34,14 @@ internal partial class GlobalContext
 		Menu = new GlobalContext();
 
 		_current.Value = Game;
-		Sandbox.Diagnostics.Logging.OnEmitted += Scene.CaptureLogEvent;
+		// Panel-only hosts have no scene listeners. Registering this delegate also makes Scene
+		// reflection-visible to NativeAOT, retaining its game object and prefab dependencies.
+		if ( !Application.IsStandalonePanelBuild )
+		{
+			Sandbox.Diagnostics.Logging.OnEmitted += Scene.CaptureLogEvent;
+			if ( !Application.IsManagedOnly )
+				Sandbox.UI.PanelHost.SceneServices = new EnginePanelSceneServices();
+		}
 	}
 
 	/// <summary>

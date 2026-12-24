@@ -24,6 +24,7 @@ public sealed class ParticleTextRenderer : ParticleRenderer, Component.ExecuteIn
 	[Property, Range( 0, 2 )] public float Scale { get; set; } = 1.0f;
 
 	[Group( "Rendering" ), Order( 1 )]
+	[ShowIf( nameof( Opaque ), false ), ShowIf( nameof( Additive ), true )]
 	[Property, Range( 0, 50 )] public float DepthFeather { get; set; } = 0.0f;
 
 	/// <summary>

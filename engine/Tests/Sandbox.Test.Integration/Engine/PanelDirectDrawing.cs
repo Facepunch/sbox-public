@@ -132,7 +132,7 @@ public class PanelDirectDrawingTest
 			painter.Rect( painter.Bounds );
 		}
 
-		void IPanelDraw.Draw( CommandList commands )
+		void IPanelDraw.Draw( PaintCommandList commands )
 		{
 			using var painter = Painter.Begin( commands, Box.Rect );
 			painter.Fill = Color.Green;
@@ -255,7 +255,7 @@ public class PanelDirectDrawingTest
 			painter.Rect( painter.Bounds );
 		}
 
-		void IPanelDraw.Draw( CommandList commands )
+		void IPanelDraw.Draw( PaintCommandList commands )
 		{
 #pragma warning disable CS0618 // Exercise the legacy command-list drawing path.
 			var hud = commands.Paint;

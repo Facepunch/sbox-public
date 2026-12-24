@@ -473,9 +473,9 @@ internal sealed class WeakHashSet<T> : IEnumerable<T>
 
 		// The cache is invalidated:
 		//   1) Explicitly when items are added / removed
-		//   2) Implicitly when a GC happens
+		//   2) Implicitly when a GC that may have cleared weak references happens (not Satori's thread-local ones)
 
-		var gcCount = GC.CollectionCount( 0 );
+		var gcCount = ManagedHeap.CollectionCount( 0 );
 
 		if ( _lastGcCount == gcCount && _liveItemCache?.TryGetTarget( out var items ) is true )
 		{

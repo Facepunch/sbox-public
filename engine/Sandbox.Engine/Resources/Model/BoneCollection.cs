@@ -22,16 +22,38 @@ public abstract class BoneCollection
 	/// Whether the model or entity has a given bone by name.
 	/// </summary>
 	[Pure]
-	public bool HasBone( string name )
-	{
-		return GetBone( name ) is not null;
-	}
+	public bool HasBone( [StringToken.Convert] string name ) => HasBone( (StringToken)name );
+
+	/// <summary>Whether this skeleton contains the named bone.</summary>
+	[Pure]
+	public bool HasBone( StringToken name ) => GetBone( name ) is not null;
 
 	/// <summary>
 	/// Retrieve a bone by name.
 	/// </summary>
 	[Pure]
-	public Bone GetBone( string name )
+	public Bone GetBone( [StringToken.Convert] string name ) => GetBone( (StringToken)name );
+
+	/// <summary>
+	/// Resolves a bone by its case-insensitive engine token. Model skeletons use their native lookup table.
+	/// A token can be retained across model changes; a returned bone belongs to this skeleton only.
+	/// </summary>
+	[Pure]
+	public virtual Bone GetBone( StringToken name )
+	{
+		if ( name.Value == 0 ) return null;
+		var bones = AllBones;
+		for ( int i = 0; i < bones.Count; i++ )
+		{
+			if ( bones[i].NameToken == name )
+				return bones[i];
+		}
+
+		return null;
+	}
+
+	// Ordinal, case-insensitive matching for movie track names, including Unicode names.
+	internal Bone FindBone( string name )
 	{
 		var bones = AllBones;
 		for ( int i = 0; i < bones.Count; i++ )
@@ -61,6 +83,9 @@ public abstract class BoneCollection
 		/// Name of this bone.
 		/// </summary>
 		public virtual string Name { get; }
+
+		/// <summary>The case-insensitive engine token for this bone's name.</summary>
+		public virtual StringToken NameToken => new( Name );
 
 		/// <summary>
 		/// The parent bone.

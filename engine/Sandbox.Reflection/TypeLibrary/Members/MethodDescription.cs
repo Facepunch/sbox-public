@@ -124,21 +124,19 @@ public sealed partial class MethodDescription : MemberDescription
 		return string.Join( ",", names );
 	}
 
-	private string GetIdentityHashString()
-	{
-		// Needs to keep in sync with Sandbox.Generator.CodeGen.GetUniqueMethodIdentityString()
-
-		// TODO: this will have conflicts for generic types with different numbers of type params
-
-		var declaringTypeName = TypeDescription?.NormalizedFullName;
-		return $"{_returnTypeName}.{declaringTypeName}.{Name}.{_parameterTypeNames}";
-	}
+	/// <summary>
+	/// Computes the wire identity before a script assembly has entered the type library.
+	/// </summary>
+	internal static int GetScriptIdentity( MethodInfo method ) => MethodIdentity( StripGenericArity( method.ReturnType.Name ),
+		TypeDescription.NormalizeTypeFullName( method.DeclaringType.FullName ), method.Name, FormatParameterTypeNames( method.GetParameters() ) );
 
 	/// <inheritdoc />
-	protected override int GetIdentityHash()
-	{
-		return GetIdentityHashString().FastHash();
-	}
+	protected override int GetIdentityHash() => MethodIdentity( _returnTypeName, TypeDescription?.NormalizedFullName, Name, _parameterTypeNames );
+
+	// Keep the order and separators in sync with Sandbox.Generator.CodeGen.GetUniqueMethodIdentityString().
+	// TODO: this will have conflicts for generic types with different numbers of type params.
+	private static int MethodIdentity( string result, string owner, string name, string parameters ) =>
+		FastHashJoined( result, owner, name, parameters );
 
 	/// <summary>
 	/// Invokes this method.

@@ -19,7 +19,7 @@ internal static class CompileCache
 	static readonly Dictionary<string, string> identities = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// Use the compiler version, Slang build tag and optimizer identity so offline entries work across platforms and
+	/// Use the compiler version and Slang build tag so offline entries work across platforms and
 	/// assembly rebuilds that produce the same shaders.
 	/// </summary>
 	public static string Identity( string slangDirectory )
@@ -27,7 +27,7 @@ internal static class CompileCache
 		lock ( identities )
 		{
 			if ( identities.TryGetValue( slangDirectory, out var known ) ) return known;
-			return identities[slangDirectory] = $"{SlangCompiler.Version}:slang {Native.SlangApi.BuildTag( slangDirectory ) ?? "none"}:{SpirvOptimizer.Identity( slangDirectory )}";
+			return identities[slangDirectory] = $"{SlangCompiler.Version}:slang {Native.SlangApi.BuildTag( slangDirectory ) ?? "none"}";
 		}
 	}
 
@@ -38,7 +38,10 @@ internal static class CompileCache
 	/// before; <paramref name="salt"/> when it's known already), the file's name and its text; whether it's the layout entry.
 	/// </summary>
 	public static string Key( string slangDirectory, ShaderTier tier, string path, string text, bool layout, string salt = null ) =>
-		Hash( $"{Format}|{Identity( slangDirectory )}|{tier}{salt ?? ShaderDeclaration.CacheSalt( text )}|{Path.GetFileName( path ).ToLowerInvariant()}|{layout}|{text}" );
+		KeyForIdentity( Identity( slangDirectory ), tier, path, text, layout, salt );
+
+	internal static string KeyForIdentity( string identity, ShaderTier tier, string path, string text, bool layout, string salt = null ) =>
+		Hash( $"{Format}|{identity}|{tier}{salt ?? ShaderDeclaration.CacheSalt( text )}|{Path.GetFileName( path ).ToLowerInvariant()}|{layout}|{text}" );
 
 	/// <summary>The file an entry for <paramref name="path"/> lives in, and the prefix every entry for that file shares.</summary>
 	static (string File, string Prefix) Place( string folder, string path, string key, bool layout )
@@ -57,7 +60,7 @@ internal static class CompileCache
 	public static CompiledShader Load( string folder, IReadOnlyList<SlangOutput> offline, DependencyPaths paths, string slangDirectory, ShaderTier tier, string path, string text, bool layout = false, ShaderDeclaration declaration = null, string salt = null )
 	{
 		var key = Key( slangDirectory, tier, path, text, layout, salt ?? (declaration is null ? null : ShaderDeclaration.CacheSalt( declaration )) );
-		CompiledShader Read( ReadOnlyMemory<byte> bytes, bool fromOffline ) => ShaderCacheFile.TryRead( bytes, fromOffline ? "" : key, paths.Resolve, ( r, dependencies ) => ShaderBinary.ReadShader( r, path, dependencies, fromOffline, null ), out var shader ) ? shader : null;
+		CompiledShader Read( ReadOnlyMemory<byte> bytes, bool fromOffline ) => ShaderCacheFile.TryRead( bytes, fromOffline ? "" : key, paths.Resolve, ( r, dependencies ) => ShaderBinary.ReadShader( r, path, dependencies, fromOffline, SlangCompiler.InstanceHooks ), out var shader ) ? shader : null;
 
 		foreach ( var output in offline )
 		{

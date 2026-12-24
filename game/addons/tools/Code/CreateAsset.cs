@@ -38,18 +38,103 @@ public static class CreateAsset
 
 	}
 
-	internal static void AddOptions( Menu parent, LocalAssetBrowser.Location location )
+	static void CreateFolder( DirectoryInfo folder ) => Dialog.AskStringFolder( ( string foldername ) =>
+	{
+		folder.CreateSubdirectory( foldername );
+		EditorEvent.Run( "assetsystem.newfolder" );
+	}, "New folder name..", "Create Folder" );
+
+	static string NormalizeCategory( string category )
+	{
+		if ( string.IsNullOrWhiteSpace( category ) )
+			return null;
+
+		var segments = category.Split( '/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
+		return segments.Length == 0 ? null : string.Join( '/', segments );
+	}
+
+	const string RecentCookie = "assetbrowser.create.recent";
+	const int MaxRecent = 5;
+
+	static List<string> GetRecent() => EditorCookie.Get( RecentCookie, new List<string>() );
+
+	static void AddRecent( string name )
+	{
+		var recent = GetRecent();
+		recent.Remove( name );
+		recent.Insert( 0, name );
+		EditorCookie.Set( RecentCookie, recent.Take( MaxRecent ).ToList() );
+	}
+
+	/// <summary>Entries don't carry a colour, and other addons may not set an icon, so look up the asset type of the same name.</summary>
+	static AssetType TypeOf( Entry entry ) => AssetType.All.FirstOrDefault( x => string.Equals( x.FriendlyName, entry.Name, StringComparison.OrdinalIgnoreCase ) );
+
+	/// <summary>Opens the create popup below the anchor, or at the cursor without one.</summary>
+	internal static void OpenPopup( Widget parent, LocalAssetBrowser.Location location, Widget anchor = null )
+	{
+		var popup = new PickerPopup( parent, "Create..." );
+		FillPanel( popup.Panel, location, popup.Close );
+		popup.Open( anchor );
+	}
+
+	/// <summary>Adds the create list as a submenu, so it opens on hover.</summary>
+	internal static void AddMenu( Menu parent, LocalAssetBrowser.Location location, Action closeAll )
+	{
+		var menu = parent.AddMenu( "New", "note_add" );
+		var panel = new PickerPanel( "Create..." );
+		FillPanel( panel, location, closeAll );
+		menu.AddWidget( panel );
+	}
+
+	static void FillPanel( PickerPanel panel, LocalAssetBrowser.Location location, Action close )
 	{
 		var folder = new DirectoryInfo( location.Path );
+		var entries = GetEntries( location );
 
-		parent.AddOption( "Folder", "folder", () => Dialog.AskStringFolder( ( string foldername ) =>
+		void AddEntry( Entry entry )
 		{
-			folder.CreateSubdirectory( foldername );
-			EditorEvent.Run( "assetsystem.newfolder" );
-		}, "New folder name..", "Create Folder" ) );
+			var row = panel.AddRow( entry.Name, () =>
+			{
+				close();
+				AddRecent( entry.Name );
+				entry.Execute( folder );
+			} );
 
-		parent.AddSeparator();
+			var type = TypeOf( entry );
+			row.Pixmap = entry.IconImage ?? type?.Icon16;
+			row.Icon = entry.Icon;
+			row.Color = type?.Color ?? Theme.Text.WithAlpha( 0.3f );
+		}
 
+		var newFolder = panel.AddRow( "Folder", () =>
+		{
+			close();
+			CreateFolder( folder );
+		} );
+		newFolder.Icon = "folder";
+
+		var recent = GetRecent()
+			.Select( name => entries.FirstOrDefault( x => x.Name == name ) )
+			.Where( x => x.Name is not null )
+			.ToList();
+
+		if ( recent.Count > 0 )
+		{
+			panel.AddHeader( "Recent" );
+			foreach ( var entry in recent ) AddEntry( entry );
+		}
+
+		foreach ( var (name, items) in PickerPanel.Group( entries, x => NormalizeCategory( x.Category ) ) )
+		{
+			panel.AddHeader( name );
+			foreach ( var entry in items.OrderBy( x => x.Name ) ) AddEntry( entry );
+		}
+
+		panel.Finish();
+	}
+
+	static List<Entry> GetEntries( LocalAssetBrowser.Location location )
+	{
 		var gameResources = EditorTypeLibrary.GetAttributes<AssetTypeAttribute>().Select(
 			x => new Entry()
 			{
@@ -91,43 +176,7 @@ public static class CreateAsset
 			EditorEvent.Run( "asset.createoptions", entries );
 		}
 
-		foreach ( var entry in entries.Where( x => x.Pinned ).OrderBy( x => x.Name ) )
-		{
-			if ( entry.IconImage != null ) parent.AddOptionWithImage( entry.Name, entry.IconImage, () => entry.Execute( folder ) );
-			else parent.AddOption( entry.Name, entry.Icon, () => entry.Execute( folder ) );
-		}
-
-		parent.AddSeparator();
-
-		static string NormalizeCategory( string category )
-		{
-			if ( string.IsNullOrWhiteSpace( category ) )
-				return null;
-
-			var segments = category.Split( '/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
-			return segments.Length == 0 ? null : string.Join( '/', segments );
-		}
-
-		var groups = entries
-			.OrderBy( x => x.Name )
-			.GroupBy( x => NormalizeCategory( x.Category ), StringComparer.OrdinalIgnoreCase )
-			.Where( x => x.Key is not null )
-			.OrderBy( x => x.Key, StringComparer.OrdinalIgnoreCase );
-
-		foreach ( var group in groups )
-		{
-			var menu = parent;
-			foreach ( var segment in group.Key.Split( '/' ) )
-			{
-				menu = menu.FindOrCreateMenu( segment );
-			}
-
-			foreach ( var entry in group )
-			{
-				if ( entry.IconImage != null ) menu.AddOptionWithImage( entry.Name, entry.IconImage, () => entry.Execute( folder ) );
-				else menu.AddOption( entry.Name, entry.Icon, () => entry.Execute( folder ) );
-			}
-		}
+		return entries;
 	}
 
 	static string GetNewFilename( DirectoryInfo folder, string typeName, string extension )

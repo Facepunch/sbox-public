@@ -1,13 +1,17 @@
 using Sandbox.Diagnostics;
 using Sandbox.Engine;
+using Sandbox.Resources;
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
 using Sandbox.ModelEditor.Nodes;
 
 namespace ResourceTests;
 
+/// <summary>
+/// The editor's GUID resolution (tests tagged ToolsMode, run with SBOX_TEST_TOOLS_MODE=1) and resource reloads either host
+/// does. The game's path-authoritative resolution is in <see cref="PathAuthorityTests"/>.
+/// </summary>
 [TestClass]
 public class GuidTests
 {
@@ -65,8 +69,11 @@ public class GuidTests
 	/// Can fetch by GUID only (no path)
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GetByGUIDOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = Guid.Parse( "f8646022-0110-4d96-87a4-540659497d24" );
 
 		var resource = Game.Resources.Get( typeof( Resource ), id );
@@ -78,8 +85,11 @@ public class GuidTests
 	/// Using a combo of a valid GUID but an invalid path should still find the resource by GUID
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void FindByValidGuid()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.Parse( "f8646022-0110-4d96-87a4-540659497d24" ),
@@ -95,8 +105,11 @@ public class GuidTests
 	/// Using a combo of a valid GUID but an invalid path should still find the resource by GUID
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GetByPathOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = "test.scene";
 
 		var resource = Game.Resources.Get( typeof( Resource ), id );
@@ -108,8 +121,11 @@ public class GuidTests
 	/// Using a combo of an invalid Guid but a valid path should still find the resource by path
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void FindByValidPath()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.NewGuid(),
@@ -125,8 +141,11 @@ public class GuidTests
 	/// Can fetch by GUID only (no path)
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByGuidOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = Guid.Parse( "8288cd80-e793-44ba-a9d6-10503d715b7f" );
 
 		var resource = Model.Load( id );
@@ -138,8 +157,11 @@ public class GuidTests
 	/// Using a combo of a valid GUID but an invalid path should still find the resource by GUID
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByValidGuid()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.Parse( "8288cd80-e793-44ba-a9d6-10503d715b7f" ),
@@ -155,8 +177,11 @@ public class GuidTests
 	/// Can fetch by path only (no GUID)
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByPathOnly()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = "model.vmdl";
 
 		var resource = Model.Load( id );
@@ -168,8 +193,11 @@ public class GuidTests
 	/// Using a combo of an invalid Guid but a valid path should still find the resource by path
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void Native_FindByValidPath()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		ResourceId id = new()
 		{
 			Guid = Guid.NewGuid(),
@@ -181,11 +209,82 @@ public class GuidTests
 		Assert.AreEqual( resource.Guid, Guid.Parse( "8288cd80-e793-44ba-a9d6-10503d715b7f" ) );
 	}
 
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void CompiledOnlyModelStaysPathOnlyAcrossScans()
+	{
+		ResourceHostMode.RequireToolsMode();
+
+		var path = $"{Path.GetFileName( _testPath )}/cloud.vmdl";
+		File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CreateAggregateModel( 1 ).SaveToVmdl() );
+		var json = Json.Serialize( new ResourceId { Path = path, Guid = Guid.NewGuid() } );
+
+		string Save( string input )
+		{
+			Assert.AreEqual( Guid.Empty, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+			Assert.IsFalse( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
+
+			var model = Json.Deserialize<Model>( input );
+			Assert.IsFalse( model.IsError );
+			var result = Json.Serialize( model );
+			UnloadModel( model );
+			return result;
+		}
+
+		var saved = Save( json );
+		Assert.AreEqual( path, JsonNode.Parse( saved ).GetValue<string>() );
+		NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		Assert.AreEqual( saved, Save( saved ) );
+	}
+
+	[DataTestMethod]
+	[DataRow( "models/dev/plane.vmdl" )]
+	[DataRow( "models/editor/ground_node.vmdl" )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void CoreModelKeepsStoredGuid( string path )
+	{
+		ResourceHostMode.RequireToolsMode();
+
+		var engine = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
+		var meta = new Editor.MetaData( Path.Combine( engine, "core", path + ".meta" ) );
+		var guid = meta.Get<Guid>( "guid" );
+		Assert.AreNotEqual( Guid.Empty, guid );
+		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+
+		var model = Model.Load( new ResourceId { Path = path, Guid = Guid.NewGuid() } );
+		Assert.IsFalse( model.IsError );
+		Assert.AreEqual( guid, JsonNode.Parse( Json.Serialize( model ) )["Id"].GetValue<Guid>() );
+	}
+
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void SourceModelPersistsGuidForCompiledLookup()
+	{
+		ResourceHostMode.RequireToolsMode();
+
+		var path = $"{Path.GetFileName( _testPath )}/source.vmdl";
+		File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CreateAggregateModel( 1 ).SaveToVmdl() );
+		var meta = new Editor.MetaData( Path.Combine( _assetsPath, path + ".meta" ) );
+		var guid = Editor.NativeAsset.ResolveGuid( path, meta );
+		Assert.AreNotEqual( Guid.Empty, guid );
+		Assert.AreEqual( guid, meta.Get<Guid>( "guid" ) );
+
+		NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path, meta ) );
+		var reference = JsonNode.Parse( Json.Serialize( Model.Load( path ) ) );
+		Assert.AreEqual( guid, reference["Id"].GetValue<Guid>() );
+		Assert.AreEqual( path, reference["Path"].GetValue<string>() );
+	}
+
 	[DataTestMethod]
 	[DataRow( false )]
 	[DataRow( true )]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void BakedModelReferencesRoundTrip( bool unknownGuids )
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var paths = new[] { $"{folder}/aggregate_0.vmdl", $"{folder}/aggregate_1.vmdl" };
 		var guids = new[] { Guid.NewGuid(), Guid.NewGuid() };
@@ -255,46 +354,37 @@ public class GuidTests
 	[TestMethod]
 	public void MaterialAttributesFollowResourceReload()
 	{
-		var engine = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
 		var path = $"{Path.GetFileName( _testPath )}/world_mapping.vmat";
 		var source = Path.Combine( _assetsPath, path );
-		void Compile( int width, int height )
+		var texture = Material.Load( "materials/default/white.vmat" ).FirstTexture;
+		Assert.IsNotNull( texture );
+		void WriteMaterial( int width, int height )
 		{
-			File.WriteAllText( source, $$"""
-				"Layer0"
+			// Reload a compiled fixture directly: compiler startup and texture compilation aren't part of this contract.
+			var kv = NativeEngine.EngineGlue.LoadKeyValues3( $$"""
 				{
-					"shader" "shaders/unlit.shader"
-					"TextureColor" "[1 1 1 1]"
-					"SystemAttributes"
-					{
-						"WorldMappingWidth" "{{width}}"
-						"WorldMappingHeight" "{{height}}"
-					}
+					m_materialName = "{{path}}"
+					m_shaderName = "shaders/unlit.shader"
+					m_textureParams = [ { m_name = "g_tColor" m_pValue = resource:"{{texture.ResourcePath}}" } ]
+					m_textureAttributes = [ { m_name = "RepresentativeTexture" m_pValue = resource:"{{texture.ResourcePath}}" } ]
+					m_intAttributes = [
+						{ m_name = "WorldMappingWidth" m_nValue = {{width}} },
+						{ m_name = "WorldMappingHeight" m_nValue = {{height}} }
+					]
 				}
 				""" );
-			// The content worker compiles one asset as the editor does: unlit is a Slang module alone, which the native
-			// resource compiler can't compile a material of
-			var start = new ProcessStartInfo( Path.Combine( engine, "bin", "managed", OperatingSystem.IsWindows() ? "contentworker.exe" : "contentworker" ) )
+			try
 			{
-				UseShellExecute = false,
-				CreateNoWindow = true,
-				RedirectStandardOutput = true,
-				RedirectStandardError = true
-			};
-			foreach ( var arg in new[] { "-searchpaths", $"core|{_assetsPath}", "-compile", source } )
-				start.ArgumentList.Add( arg );
-			using var process = Process.Start( start );
-			var output = process.StandardOutput.ReadToEndAsync();
-			var error = process.StandardError.ReadToEndAsync();
-			if ( !process.WaitForExit( 60000 ) )
-			{
-				process.Kill( entireProcessTree: true );
-				Assert.Fail( "Material compiler timed out" );
+				Assert.IsFalse( kv.IsNull );
+				var writer = new ResourceWriter { ResourceVersion = 1 };
+				writer.SetDataBlock( kv.Save() );
+				writer.AddExternalReference( texture.ResourcePath );
+				File.WriteAllBytes( source + "_c", writer.ToArray() );
 			}
-			Assert.AreEqual( 0, process.ExitCode, output.Result + error.Result );
+			finally { kv.DeleteThis(); }
 		}
 
-		Compile( 128, 64 );
+		WriteMaterial( 128, 64 );
 		var material = Material.Load( path );
 		Assert.IsNotNull( material );
 		var attributes = material.Attributes;
@@ -315,7 +405,7 @@ public class GuidTests
 		}
 		Assert.IsTrue( AlignToGrid().AlmostEqual( new Vector2( 0.75f, 1.5f ) ) );
 
-		Compile( 96, 96 );
+		WriteMaterial( 96, 96 );
 		NativeEngine.g_pResourceSystem.ReloadResource( path );
 		Assert.AreSame( material, Material.Load( path ) );
 		Assert.AreSame( attributes, material.Attributes );
@@ -323,7 +413,7 @@ public class GuidTests
 		Assert.AreEqual( 96, attributes.GetInt( "WorldMappingHeight" ) );
 		Assert.IsTrue( AlignToGrid().AlmostEqual( Vector2.One ) );
 
-		Compile( 0, 0 );
+		WriteMaterial( 0, 0 );
 		NativeEngine.g_pResourceSystem.ReloadResource( path );
 		Assert.AreEqual( 0, attributes.GetInt( "WorldMappingWidth" ) );
 		Assert.AreEqual( 0, attributes.GetInt( "WorldMappingHeight" ) );
@@ -468,8 +558,11 @@ public class GuidTests
 	/// not the resource that used to live there.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PathReuseAfterRename()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var originalPath = $"{folder}/original.vmdl";
 		var renamedPath = $"{folder}/moved.vmdl";
@@ -519,8 +612,11 @@ public class GuidTests
 	/// A path-only promise must adopt any GUID once it becomes known.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void PathOnlyPromiseAdoptsGuidOnLoad()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var relativePath = $"{folder}/promise_test.scene";
 
@@ -544,8 +640,11 @@ public class GuidTests
 	/// A GUID-only promise must adopt the path on load. It also shouldn't do anything weird because it's not got a path.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void GuidOnlyPromiseResolvesPathOnLoad()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var currentPath = $"{folder}/guid_only.scene";
 
@@ -578,8 +677,11 @@ public class GuidTests
 	/// Make sure that gets corrected on load.
 	/// </summary>
 	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
 	public void StalePathPromiseCorrectedOnLoad()
 	{
+		ResourceHostMode.RequireToolsMode();
+
 		var folder = Path.GetFileName( _testPath );
 		var stalePath = $"{folder}/gp_stale.scene";
 		var currentPath = $"{folder}/gp_current.scene";

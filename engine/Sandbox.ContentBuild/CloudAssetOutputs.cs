@@ -10,7 +10,7 @@ static class CloudAssetOutputs
 {
 	const string Source = "cloud";
 
-	internal static IReadOnlyList<string> Publish( ContentRoot root, Func<string, string> resolve, IReadOnlySet<string> authored, List<string> warnings )
+	internal static IReadOnlyList<string> Publish( ContentRoot root, Func<string, string> resolve, IReadOnlySet<string> authored, BuildReport report, bool required )
 	{
 		if ( !File.Exists( root.CloudRuntimeManifest ) ) return [];
 
@@ -43,6 +43,8 @@ static class CloudAssetOutputs
 				var wasOwned = owned is not null && existing?.Hash == owned.Hash;
 				if ( existing?.Hash == incoming.Hash )
 				{
+					// The manifest requires these bytes even when we can't claim the file for cleanup.
+					report.OutputHashes[target] = incoming.Hash;
 					// Recover ownership of a matching compiled output from a build whose records are gone.
 					// A pre-existing uncompiled file can be authored content.
 					if ( wasOwned || relative.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) )
@@ -55,7 +57,10 @@ static class CloudAssetOutputs
 				}
 				if ( existing is not null && !wasOwned )
 				{
-					warnings.Add( $"Cloud asset {relative} in {root.Mod} differs from the existing file. Kept {target}." );
+					var message = $"Cloud asset {relative} in {root.Mod} differs from the existing file. Kept {target}.";
+					if ( required ) throw new IOException( message );
+					report.HasCloudConflicts = true;
+					report.Warnings.Add( message );
 					continue;
 				}
 
@@ -63,6 +68,7 @@ static class CloudAssetOutputs
 				var copy = Path.Combine( staging, staged.Count.ToString() );
 				File.Copy( source, copy );
 				staged.Add( relative, copy );
+				report.OutputHashes[target] = incoming.Hash;
 				next.Outputs.Add( relative, incoming );
 				next.CloudSources[source] = incoming;
 			}

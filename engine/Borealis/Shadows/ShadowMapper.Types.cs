@@ -54,6 +54,9 @@ internal struct ShadowLight
 	/// </summary>
 	public StaticCasterChanges SettledChanges;
 
+	/// <summary>The sun's world, to find casters that entered the distant levels after the last fill.</summary>
+	public RenderWorld World;
+
 	/// <summary>
 	/// A light that doesn't move keeps its static and settled casters in a cache, and only re-renders the others.
 	/// </summary>
@@ -136,13 +139,13 @@ internal struct ShadowViewInfo
 	public ulong SubWorlds;
 
 	/// <summary>
-	/// A reflection view: no contact shadows, and its cascades fit a mirrored camera, so no other view may reuse them.
+	/// A reflection view: no contact shadows, and cascades fit to its own mirrored camera are reused by no other view.
 	/// </summary>
 	public bool IsReflection;
 
 	/// <summary>
-	/// A reflection without shadows (<c>r.reflections.shadows</c> off): lit but unshadowed, so it never waits on a
-	/// shadow map and can render before every view.
+	/// A reflection that draws no shadow maps of its own (<c>r.reflections.shadows</c> off): only the sun shadows it, with the
+	/// cascades it draws for the view it reflects for (<see cref="ShadowMapper.Lead"/>), and without a lead nothing does.
 	/// </summary>
 	public bool NoShadows;
 

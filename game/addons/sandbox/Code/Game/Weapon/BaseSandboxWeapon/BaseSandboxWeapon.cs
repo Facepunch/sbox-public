@@ -2,6 +2,10 @@ using Sandbox.Rendering;
 
 public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IPlayerControllable
 {
+	protected virtual bool HasCreatorInput => ShootInput.UsesCreator || SecondaryInput.UsesCreator;
+
+	bool IPlayerControllable.HasCreatorInput => HasCreatorInput;
+
 	/// <summary>
 	/// Used for overriding the display icon
 	/// </summary>
@@ -46,8 +50,8 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 	{
 		get
 		{
-			var seated = ControlContext.Player;
-			if ( seated.IsValid() && IsTargetedAim && Scene.Camera.IsValid() )
+			var seated = ControlContext.Driver.Player;
+			if ( seated.IsValid() && seated == ControlContext.Player && IsTargetedAim && Scene.Camera.IsValid() )
 				return Scene.Camera.Transform.World.ForwardRay;
 
 			return base.UnheldAimRay;
@@ -154,10 +158,18 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 		OnContraptionControl();
 	}
 
+	private bool _primaryDown;
+	private bool _secondaryDown;
+
 	protected virtual void OnContraptionControl()
 	{
-		DispatchPrimary( ShootInput.Pressed(), ShootInput.Down(), ShootInput.Released() );
-		DispatchSecondary( SecondaryInput.Pressed(), SecondaryInput.Down(), SecondaryInput.Released() );
+		var primary = ShootInput.Down();
+		using ( ControlContext.PushInstigator( ShootInput.Controller.Player ) )
+			DispatchPrimary( ShootInput.Pressed(), primary, ShootInput.Released( primary, ref _primaryDown ) );
+
+		var secondary = SecondaryInput.Down();
+		using ( ControlContext.PushInstigator( SecondaryInput.Controller.Player ) )
+			DispatchSecondary( SecondaryInput.Pressed(), secondary, SecondaryInput.Released( secondary, ref _secondaryDown ) );
 	}
 
 	private void DispatchPrimary( bool pressed, bool down, bool released )
@@ -263,7 +275,7 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 		WorldPosition = position;
 		Slot = -1;
 
-		Ownable.Set( GameObject, owner );
+		Network.Refresh( Ownable.Set( GameObject, owner ) );
 		GameObject.Tags.Add( "removable" );
 
 		IsDropped = true;

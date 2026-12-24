@@ -11,7 +11,8 @@ public sealed partial class MeshComponent
 	{
 		None = 0,
 		Wireframe = 1,
-		Vertices = 2
+		Vertices = 2,
+		Subdivision = 4
 	}
 
 	[Hide, JsonIgnore]
@@ -24,6 +25,7 @@ public sealed partial class MeshComponent
 				return;
 
 			field = value;
+			_editorEdges?.MarkDirty();
 			UpdateEditorRenderData();
 		}
 	}
@@ -168,6 +170,12 @@ public sealed partial class MeshComponent
 		context.RenderOrder = 1;
 		context.LineThickness = 2;
 		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Subdivision ) )
+		{
+			context.LineThickness = 1;
+			context.Color = context.Color.WithAlpha( 0.55f );
+			Mesh.DrawSubdivisionGrid( context );
+		}
 		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.2f );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 2;

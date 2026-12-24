@@ -110,11 +110,6 @@ internal static class BackendMessageDispatcher
 				events.RunInterface<IBackendListener>( x => x.OnReactionAdded( new IBackendListener.Reaction(
 					reaction.TargetGuid, reaction.SteamId, reaction.Rating, reaction.Name, reaction.Avatar ) ) );
 				break;
-
-			case NewsMsg.Published post:
-				events.RunInterface<IBackendListener>( x => x.OnNewsPublished( new IBackendListener.NewsPost(
-					post.PostId, post.PackageIdent, post.Title, post.Url ) ) );
-				break;
 		}
 	}
 }

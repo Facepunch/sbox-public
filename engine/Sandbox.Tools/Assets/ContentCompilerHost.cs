@@ -47,8 +47,10 @@ internal static class ContentCompilerHost
 		var mounted = new AggregateFileSystem();
 		content.Mount( EngineFileSystem.CoreContent );
 		mounted.Mount( EngineFileSystem.CoreContent );
+		mountedRoots.Clear();
 		foreach ( var (mod, path) in mounts )
 		{
+			mountedRoots.Add( path );
 			var folder = new LocalFileSystem( path );
 			if ( mod == "transient" ) FileSystem.Transient = folder;
 			else content.Mount( folder );
@@ -181,7 +183,10 @@ internal static class ContentCompilerHost
 		// names the shader alone, so a material adopted into a new build would never see a header change. It compiles once
 		if ( mode == "adopt" && !Adoptable( source ) ) return JobOutcome.Failed;
 
-		if ( mode is "types" or "fingerprints" )
+		if ( mode == "shader" )
+			return CookShader( source, report, compilerArgs ) ? JobOutcome.Succeeded : JobOutcome.Failed;
+
+		if ( mode is "types" or "fingerprints" or "shaders" )
 		{
 			var ok = RunOnMainThread( staging, () =>
 			{
@@ -291,7 +296,9 @@ internal static class ContentCompilerHost
 	/// On the main thread, before a job starts: whether this worker may run it. One that has loaded an older one of the
 	/// outputs published since (or is loading it) never runs another, as a job would get that, and the job runs on a new
 	/// worker. A job asked for after an output was published finds it here (<see cref="Serve"/>); one already running
-	/// started before, so the build reruns it if it read it.
+	/// started before, so the build reruns it if it read it. A texture holds nothing of the resource system's, so one an
+	/// earlier job loaded isn't loaded there: it stays known by its path until a collection frees it, and it's read again
+	/// from the published file here, as a hotload reads it, rather than handed to the job as it was.
 	/// </summary>
 	static bool Admit()
 	{
@@ -302,8 +309,36 @@ internal static class ContentCompilerHost
 			published.Clear();
 		}
 		retired |= outputs.Any( IResourceCompilerSystem.HasLoadedCompiledFile );
-		return !retired;
+		if ( retired ) return false;
+
+		foreach ( var output in outputs )
+		{
+			if ( output.EndsWith( ".vtex_c", StringComparison.OrdinalIgnoreCase ) && MountedPath( output ) is { } path )
+				Texture.Hotload( GlobalContext.Current.FileMount, path );
+		}
+		return true;
 	}
+
+	/// <summary>
+	/// A file's path in the mounts (<see cref="InitializeCompilers"/>), from the innermost root it's in, or null for one
+	/// outside them.
+	/// </summary>
+	static string MountedPath( string fullPath )
+	{
+		string path = null;
+		foreach ( var root in mountedRoots )
+		{
+			var relative = System.IO.Path.GetRelativePath( root, fullPath ).Replace( '\\', '/' );
+			if ( System.IO.Path.IsPathRooted( relative ) || relative == ".." || relative.StartsWith( "../", StringComparison.Ordinal ) ) continue;
+			if ( path is null || relative.Length < path.Length ) path = relative;
+		}
+		return path;
+	}
+
+	/// <summary>
+	/// The folders of the build's roots this worker mounts.
+	/// </summary>
+	static readonly List<string> mountedRoots = [];
 
 	/// <summary>
 	/// Outputs published since the last job started (<see cref="Admit"/>).
@@ -584,7 +619,7 @@ internal static class ContentCompilerHost
 	/// <summary>
 	/// A compile's thread gets the stack the main thread has (compilers recurse deeply through a model's nodes).
 	/// </summary>
-	const int JobStackSize = 8 << 20;
+	internal const int JobStackSize = 8 << 20;
 
 	/// <summary>
 	/// How often, in milliseconds, a worker's main thread looks for native work jobs wait for, when nothing else comes.
@@ -596,9 +631,45 @@ internal static class ContentCompilerHost
 	/// "types", each source type managed code takes part in (see <see cref="AssetSystem.ManagedCompilerTypes()"/>), or
 	/// "fingerprints" of the special dependencies given.
 	/// </summary>
-	internal static IReadOnlyList<string> Answer( string mode, IEnumerable<string> input ) => mode == "types"
+	internal static IReadOnlyList<string> Answer( string mode, IEnumerable<string> input ) => mode == "shaders"
+		? Borealis.Backend.OfflineShaders.ContentSources( input.Single() ).Select( x => $"{x.Source}\t{x.Module}" ).ToList()
+		: mode == "types"
 		? (EditorTypeLibrary is not null ? AssetSystem.ManagedCompilerTypes() : AssetSystem.ManagedCompilerTypes( deferredCompilerAssemblies )).ToList()
 		: input.Select( Fingerprint ).ToList();
+
+	static readonly ConcurrentDictionary<(string Game, bool Rebuild), Borealis.Backend.OfflineShaders.ContentCompiler> shaderCompilers = new();
+
+	static Borealis.Backend.OfflineShaders.ContentCompiler Shaders( string game, bool rebuild = false ) =>
+		shaderCompilers.GetOrAdd( (game, rebuild), static key => new( key.Game, key.Rebuild ) );
+
+	static bool CookShader( string source, string report, IReadOnlyList<string> args )
+	{
+		var compiler = Shaders( args[0], bool.Parse( args[3] ) );
+		var log = new ConcurrentQueue<string>();
+		try
+		{
+			var inputs = compiler.Compile( source, args[1], args[2], log.Enqueue ).GetAwaiter().GetResult();
+			if ( inputs is null ) return false;
+			var lines = new List<string> { "buildreport\t1", $"output\t{args[2]}", $"special\tSlangArchive\t0\t{compiler.Fingerprint:x8}\t{args[0]}" };
+			foreach ( var path in inputs )
+			{
+				var checksum = (uint)System.IO.Hashing.XxHash3.HashToUInt64( System.IO.File.ReadAllBytes( path ) );
+				lines.Add( $"input\t2\t{checksum:x8}\t{path}" );
+			}
+			lines.Add( "result\t1" );
+			System.IO.File.WriteAllLines( report, lines );
+			return true;
+		}
+		catch ( Exception e )
+		{
+			log.Enqueue( e.ToString() );
+			return false;
+		}
+		finally
+		{
+			if ( !log.IsEmpty ) System.IO.File.WriteAllLines( report + ".log", log );
+		}
+	}
 
 	/// <summary>
 	/// "compiler \t userdata \t name" to its current fingerprint in hex, or "-" if it can't be calculated here.
@@ -607,6 +678,7 @@ internal static class ContentCompilerHost
 	{
 		var parts = line.Split( '\t' );
 		if ( parts.Length != 3 || !uint.TryParse( parts[1], out var data ) ) return "-";
+		if ( parts[0] == "SlangArchive" ) return Shaders( parts[2] ).Fingerprint.ToString( "x8" );
 		if ( parts[0] == SlangMaterialCompiler.ShaderSpecial ) return SlangMaterialCompiler.ShaderFingerprint( data, parts[2] )?.ToString( "x8" ) ?? "-";
 
 		var fingerprint = IResourceCompilerSystem.SpecialDependencyFingerprint( parts[0], parts[2], data );

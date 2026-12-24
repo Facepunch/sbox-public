@@ -17,15 +17,154 @@ namespace NetworkTests;
 public class ConnectionWireTest
 {
 	[TestMethod]
+	public void UploadRateIsSharedByClients()
+	{
+		var system = new NetworkSystem( "upload-rate-test", new TypeLibrary() );
+		var previous = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 128;
+			Assert.AreEqual( 0.0, system.FileUploadDelay( 1, 128 * 1024 ) );
+			Assert.AreEqual( 1.0, system.FileUploadDelay( 1, 64 * 1024 ) );
+			Assert.AreEqual( 0.0, system.FileUploadDelay( 2, 64 * 1024 ) );
+			Assert.AreEqual( 0.5, system.FileUploadDelay( 2, 64 * 1024 ) );
+			NetworkSystem.FileUploadKiB = 0;
+			Assert.AreEqual( 0.0, system.FileUploadDelay( 2, 1024 ) );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previous;
+		}
+	}
+
+	[TestMethod]
+	public async Task DelayedFileReplyDoesNotBlockMessagesOrSurviveANewHandshake()
+	{
+		var system = new NetworkSystem( "file-upload-test", new TypeLibrary() );
+		var source = new StubConnection { System = system };
+		var sent = 0;
+		source.Sent = _ => sent++;
+		var previous = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 128;
+			var now = (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+			system.FileUploadDelay( now, 32 * 1024 );
+			var ready = source.WaitForFileUpload( 1 );
+			using ( var message = ByteStream.Create( 16 ) )
+			{
+				message.Write( 42 );
+				source.SendStream( message );
+			}
+			Assert.AreEqual( 1, sent );
+			source.HandshakeId = Guid.NewGuid();
+			Assert.IsFalse( await ready.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+			Assert.AreEqual( 1, sent );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previous;
+		}
+	}
+
+	[TestMethod]
+	public async Task LocalInstanceFileReplyIgnoresTheUploadRate()
+	{
+		// Arrange
+		var system = new NetworkSystem( "local-upload-test", new TypeLibrary() );
+		var remote = new StubConnection { System = system };
+		using var socket = new System.Net.Sockets.TcpClient();
+		var local = new TcpChannel( socket ) { System = system };
+		var previous = NetworkSystem.FileUploadKiB;
+		try
+		{
+			NetworkSystem.FileUploadKiB = 1;
+			var now = (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+			system.FileUploadDelay( now, 1024 * 1024 );
+
+			// Act
+			var paced = remote.WaitForFileUpload( 1 );
+			var unpaced = local.WaitForFileUpload( 4 * 1024 * 1024 );
+
+			// Assert
+			Assert.IsTrue( unpaced.IsCompletedSuccessfully && unpaced.Result );
+			Assert.IsFalse( paced.IsCompleted );
+			remote.HandshakeId = Guid.NewGuid();
+			Assert.IsFalse( await paced.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+		}
+		finally
+		{
+			NetworkSystem.FileUploadKiB = previous;
+			local.Close( 0, "test" );
+		}
+	}
+
+	[TestMethod]
+	public async Task FileResponseRoundTripsThroughWorkerAndChunkReceiver()
+	{
+		var source = new StubConnection();
+		var receiver = new StubConnection();
+		var bytes = new byte[400 * 1024];
+		new Random( 42 ).NextBytes( bytes );
+		var id = Guid.NewGuid();
+		byte[] received = null;
+		source.Sent = packet => receiver.OnRawPacketReceived( packet, message => received = message.Data.ToArray() );
+		await source.SendFileResponse( id, bytes ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+
+		using var stream = ByteStream.CreateReader( received );
+		Assert.AreEqual( InternalMessageType.Response, stream.Read<InternalMessageType>() );
+		Assert.AreEqual( id, stream.Read<Guid>() );
+		Assert.AreEqual( InternalMessageType.Packed, stream.Read<InternalMessageType>() );
+		var library = new TypeLibrary();
+		var reader = stream;
+		CollectionAssert.AreEqual( bytes, library.FromBytes<byte[]>( ref reader ) );
+	}
+
+	[TestMethod]
+	public void ConcurrentJoinsCanUseTheSameSceneBytes()
+	{
+		var data = Enumerable.Repeat( (byte)42, 256 * 1024 ).ToArray();
+		var baseline = new SnapshotBaseline( new byte[32768] );
+		var packets = Enumerable.Range( 0, 4 ).Select( _ => Task.Run( () => Connection.EncodeSnapshot( data, baseline, count: false ) ) ).ToArray();
+		foreach ( var packet in Task.WhenAll( packets ).GetAwaiter().GetResult() )
+		{
+			Assert.AreEqual( Connection.FlagZstd, packet[0] );
+			Assert.AreEqual( baseline.Hash, BinaryPrimitives.ReadUInt64LittleEndian( packet.AsSpan( 5 ) ) );
+			Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( packet ) );
+			Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( packet, new SnapshotBaseline( new byte[16384] ) ) );
+			CollectionAssert.AreEqual( data, Connection.Decode( packet, baseline ).ToArray() );
+		}
+	}
+
+	[TestMethod]
+	public void SnapshotCompressionRequiresExactDecodedLength()
+	{
+		var data = Enumerable.Repeat( (byte)42, 256 * 1024 ).ToArray();
+		var bytes = Connection.EncodeSnapshot( data );
+		Assert.AreEqual( Connection.FlagZstd, bytes[0] );
+		Assert.AreEqual( 0UL, BinaryPrimitives.ReadUInt64LittleEndian( bytes.AsSpan( 5 ) ) );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes.AsSpan( 0, 12 ) ) );
+		CollectionAssert.AreEqual( data, Connection.Decode( bytes, new SnapshotBaseline( new byte[32768] ) ).ToArray() );
+		CollectionAssert.AreEqual( data, Connection.Decode( bytes ).ToArray() );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes.AsSpan( 0, bytes.Length - 1 ) ) );
+		BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 1 ), data.Length - 1 );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes ) );
+		BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 1 ), data.Length + 1 );
+		Assert.ThrowsException<InvalidDataException>( () => Connection.Decode( bytes ) );
+	}
+
+	[TestMethod]
 	public void WorkerSnapshotRoundTripsThroughChunkReceiver()
 	{
 		var library = new TypeLibrary();
 		library.AddAssembly( typeof( Scene ).Assembly, false );
-		var capture = new SnapshotCapture { SceneJson = new Lazy<string>( () => "{}" ) };
-		capture.AddObject( System.Text.Json.JsonSerializer.SerializeToUtf8Bytes( new JsonObject { ["Name"] = "Worker snapshot" } ) );
+		var capture = new SnapshotCapture();
+		using ( var blobs = BlobDataSerializer.Capture() )
+			capture.CaptureScene( "{}"u8.ToArray(), blobs );
+		var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes( new JsonObject { ["Name"] = "Worker snapshot" } );
 		var table = new byte[400 * 1024];
 		new Random( 42 ).NextBytes( table );
-		capture.Snapshot.NetworkObjects.Add( new ObjectCreateMsg { TableData = table } );
+		capture.Snapshot.NetworkObjects.Add( new ObjectCreateMsg { JsonData = json, TableData = table } );
 		var serializer = library.CreateDetachedSerializer( typeof( InitialSnapshotResponse ), typeof( SnapshotMsg ),
 			typeof( SnapshotMsg.GameObjectSystemData ), typeof( ObjectCreateMsg ) );
 		var encoded = Task.Run( () => capture.Encode( serializer, s => new InitialSnapshotResponse { Snapshot = s }, NetFlags.Reliable ) ).GetAwaiter().GetResult();
@@ -267,10 +406,11 @@ public class ConnectionWireTest
 	/// <summary>
 	/// Minimal concrete <see cref="Connection"/> for testing receive-side logic without a real transport.
 	/// </summary>
-	private sealed class StubConnection : Connection
+	internal sealed class StubConnection : Connection
 	{
 		public override bool IsHost => false;
-		internal override void InternalSend( NetPacket packet, NetFlags flags ) { }
+		internal Action<byte[]> Sent;
+		internal override void InternalSend( NetPacket packet, NetFlags flags ) => Sent?.Invoke( packet.Span.ToArray() );
 		internal override void InternalRecv( Sandbox.Network.NetworkSystem.MessageHandler handler ) { }
 		internal override void InternalClose( int closeCode, string closeReason ) { }
 	}

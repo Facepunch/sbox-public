@@ -1,0 +1,7 @@
+{
+  "Prefab": "entities/particles/emitter/fx_explosion.prefab",
+  "Title": "#asset.fx.explosion.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

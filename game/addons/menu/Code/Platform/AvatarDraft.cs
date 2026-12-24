@@ -22,8 +22,6 @@ public sealed class AvatarDraft
 
 	public bool HasChanges { get; private set; }
 
-	public bool Saving { get; private set; }
-
 	public AvatarDraft() => Load();
 
 	/// <summary>
@@ -38,7 +36,20 @@ public sealed class AvatarDraft
 		Changed();
 	}
 
-	public bool IsWorn( Clothing clothing ) => Container.Has( clothing );
+	/// <summary>
+	/// The player model selected for the outfit, ignoring hover previews.
+	/// </summary>
+	public Clothing Body => Container.Clothing.LastOrDefault( x => x.Clothing?.ReplacesBody == true )?.Clothing;
+
+	/// <summary>
+	/// Player models can always be swapped. Garments must fit the current model's allowed slots.
+	/// </summary>
+	public bool CanWear( Clothing clothing ) => clothing.ReplacesBody || Body?.CanWear( clothing ) != false;
+
+	/// <summary>
+	/// Clothes hidden by the current model stay in the outfit for when the player switches back.
+	/// </summary>
+	public bool IsWorn( Clothing clothing ) => Container.Has( clothing ) && CanWear( clothing );
 
 	/// <summary>
 	/// What's on that putting <paramref name="clothing"/> on would take off - what shares a slot with it on the same
@@ -59,7 +70,7 @@ public sealed class AvatarDraft
 	/// </summary>
 	public bool Toggle( Clothing clothing )
 	{
-		if ( !AvatarCatalog.IsOwned( clothing ) )
+		if ( !AvatarCatalog.IsOwned( clothing ) || !CanWear( clothing ) )
 			return false;
 
 		Container.Toggle( clothing );
@@ -95,7 +106,7 @@ public sealed class AvatarDraft
 
 	public Color? TintColor( Clothing clothing )
 	{
-		if ( !clothing.AllowTintSelect || Container.FindEntry( clothing )?.Tint is not { } tint ) return null;
+		if ( !clothing.AllowTintSelect || !CanWear( clothing ) || Container.FindEntry( clothing )?.Tint is not { } tint ) return null;
 
 		return clothing.TintSelection.Evaluate( tint );
 	}
@@ -114,7 +125,7 @@ public sealed class AvatarDraft
 
 	public void Preview( Clothing clothing )
 	{
-		if ( clothing is null )
+		if ( clothing is null || !CanWear( clothing ) )
 		{
 			if ( preview is null ) return;
 
@@ -133,22 +144,11 @@ public sealed class AvatarDraft
 		Version++;
 	}
 
-	public async Task Save()
+	public void Save()
 	{
-		if ( Saving ) return;
-
-		Saving = true;
-
-		try
-		{
-			saved = Container.Serialize();
-			HasChanges = false;
-			await MenuUtility.SaveAvatar( Container, true, 0 );
-		}
-		finally
-		{
-			Saving = false;
-		}
+		MenuUtility.SaveAvatar( Container );
+		saved = Container.Serialize();
+		HasChanges = false;
 	}
 
 	public void Revert()

@@ -84,6 +84,8 @@ internal static class Callbacks
 	}
 
 	internal static void WorkshopQueryCompleted( ulong requestId, string json ) => Storage.OnQueryCompleted( requestId, json );
+	internal static void ServerRulesReceived( ulong requestId, string json ) => Sandbox.Services.ServerList.OnRulesReceived( requestId, json );
+	internal static void ServerPlayersReceived( ulong requestId, bool responded ) => Sandbox.Services.ServerList.OnPlayersReceived( requestId, responded );
 
 	internal static void WorkshopSubscriptionsChanged( uint appId )
 	{
@@ -145,9 +147,16 @@ internal static class Callbacks
 
 	internal static void SocketConnected( HSteamListenSocket socket, HSteamNetConnection connection ) => SteamNetwork.OnSocketConnection( socket, connection );
 
-	internal static void NetworkingDebugOutput( int level, string message ) => Log.Info( $"SteamNetwork: {level}: {message}" );
+	// Steam's levels: 1 bug, 2 error, 3 important, 4 warning, then chatter
+	internal static void NetworkingDebugOutput( int level, string message )
+	{
+		if ( level <= 2 ) Log.Error( $"SteamNetwork: {message}" );
+		else if ( level <= 4 ) Log.Warning( $"SteamNetwork: {message}" );
+		else Log.Info( $"SteamNetwork: {message}" );
+	}
 
-	internal static void SocketDisconnected( HSteamListenSocket socket, HSteamNetConnection connection ) => SteamNetwork.OnSocketDisconnection( socket, connection );
+	internal static void SocketDisconnected( HSteamListenSocket socket, HSteamNetConnection connection, int state, int reason, string detail )
+		=> SteamNetwork.OnSocketDisconnection( socket, connection, $"{((ConnectionState)state == ConnectionState.ClosedByPeer ? "closed by them" : "connection lost")}, {detail} ({reason})" );
 
 	internal static bool ShouldAcceptConnection( HSteamListenSocket socket, HSteamNetConnection connection ) => SteamNetwork.ShouldAcceptConnection( socket, connection );
 

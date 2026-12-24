@@ -6,93 +6,63 @@ namespace Editor;
 public class ColorSampler
 {
 	public Action<Color> OnPicked;
-	public Action<Vector2> OnPositionPreview;
-	public Func<Vector2, bool> OnPositionPicked;
-	public Action<Vector2, Rect> OnPositionPaint;
 	public Action OnCancelled;
 
-	private List<ColorSamplerOverlay> _overlays;
+	const string PositionPickerObsolete = "Picking positions moved to ScenePositionPicker.Start";
 
-	public ColorSampler()
-	{
-		_overlays = new List<ColorSamplerOverlay>();
-	}
+	[Obsolete( PositionPickerObsolete )] public Action<Vector2> OnPositionPreview;
+	[Obsolete( PositionPickerObsolete )] public Func<Vector2, bool> OnPositionPicked;
+	[Obsolete( PositionPickerObsolete )] public Action<Vector2, Rect> OnPositionPaint;
+
+	/// <summary>
+	/// No longer supported: cancels straight away.
+	/// </summary>
+	[Obsolete( PositionPickerObsolete )]
+	public void ShowPositionPicker( Func<Rect> screenRect ) => OnCancelled?.Invoke();
+
+	readonly List<ColorSamplerOverlay> _overlays = new();
 
 	public void Show()
 	{
+		if ( _overlays.Count > 0 ) return;
+
 		for ( int i = 0; i < QApp.ScreenCount(); i++ )
 		{
-			var overlay = new ColorSamplerOverlay( i );
-			AddOverlay( overlay );
+			_overlays.Add( new ColorSamplerOverlay( i ) { OnFinished = Finish } );
 		}
-	}
-
-	public void ShowPositionPicker( Func<Rect> screenRect )
-	{
-		AddOverlay( new ColorSamplerOverlay( screenRect )
-		{
-			OnPositionPreview = position => OnPositionPreview?.Invoke( position ),
-			OnPositionPaint = ( position, rect ) => OnPositionPaint?.Invoke( position, rect )
-		} );
 	}
 
 	public void Hide()
 	{
+		// Destroying a focused window can synchronously blur another overlay.
 		foreach ( var overlay in _overlays )
-		{
+			overlay.OnFinished = null;
+
+		foreach ( var overlay in _overlays )
 			overlay.Destroy();
-		}
+
 		_overlays.Clear();
 	}
 
-	~ColorSampler()
+	void Finish( Color? color )
 	{
 		Hide();
-	}
 
-	private void _OnPicked( Color color )
-	{
-		OnPicked?.Invoke( color );
-		Hide();
-	}
-
-	private void _OnCancelled()
-	{
-		OnCancelled?.Invoke();
-		Hide();
-	}
-
-	private void AddOverlay( ColorSamplerOverlay overlay )
-	{
-		overlay.OnPicked += _OnPicked;
-		overlay.OnPositionPicked += _OnPositionPicked;
-		overlay.OnCancelled += _OnCancelled;
-		_overlays.Add( overlay );
-	}
-
-	private void _OnPositionPicked( Vector2 position )
-	{
-		if ( OnPositionPicked?.Invoke( position ) == false )
-			return;
-
-		Hide();
+		if ( color is { } picked )
+			OnPicked?.Invoke( picked );
+		else
+			OnCancelled?.Invoke();
 	}
 }
 
 internal class ColorSamplerOverlay : Widget
 {
-	public Action<Color> OnPicked;
-	public Action<Vector2> OnPositionPreview;
-	public Action<Vector2> OnPositionPicked;
-	public Action<Vector2, Rect> OnPositionPaint;
-	public Action OnCancelled;
+	public Action<Color?> OnFinished;
 
-	private Pixmap _pixmap;
-	private Func<Rect> _screenRect;
+	readonly Pixmap _pixmap;
 
 	public ColorSamplerOverlay( int screenNumber ) : base()
 	{
-		//PixmapCursor = Pixmap.FromFile( "toolimages:cursors/eyedropper.png" );
 		Cursor = CursorShape.Blank;
 
 		IsFramelessWindow = true;
@@ -112,25 +82,6 @@ internal class ColorSamplerOverlay : Widget
 		MouseTracking = true;
 	}
 
-	public ColorSamplerOverlay( Func<Rect> screenRect ) : base()
-	{
-		ArgumentNullException.ThrowIfNull( screenRect );
-
-		_screenRect = screenRect;
-
-		Cursor = CursorShape.Cross;
-		IsFramelessWindow = true;
-		TranslucentBackground = true;
-		NoSystemBackground = true;
-		DeleteOnClose = true;
-		MouseTracking = true;
-
-		SyncPosition();
-		Show();
-		Raise();
-		Focus();
-	}
-
 	public Color CurrentColor()
 	{
 		// The capture is in native pixels, so sample it at the native cursor position like the zoomed grid does
@@ -147,11 +98,7 @@ internal class ColorSamplerOverlay : Widget
 	{
 		base.OnMouseClick( e );
 
-		if ( _screenRect is null )
-			OnPicked?.Invoke( CurrentColor() );
-		else
-			OnPositionPicked?.Invoke( e.ScreenPosition );
-
+		OnFinished?.Invoke( CurrentColor() );
 		e.Accepted = true;
 	}
 
@@ -159,7 +106,7 @@ internal class ColorSamplerOverlay : Widget
 	{
 		base.OnMouseRightClick( e );
 
-		OnCancelled?.Invoke();
+		OnFinished?.Invoke( null );
 		e.Accepted = true;
 	}
 
@@ -172,12 +119,6 @@ internal class ColorSamplerOverlay : Widget
 	protected override void OnPaint()
 	{
 		base.OnPaint();
-
-		if ( _screenRect is not null )
-		{
-			OnPositionPaint?.Invoke( Application.CursorPosition, ScreenRect );
-			return;
-		}
 
 		Paint.Draw( ScreenRect.WithoutPosition, _pixmap );
 
@@ -231,35 +172,12 @@ internal class ColorSamplerOverlay : Widget
 
 	}
 
-	protected override void OnKeyPress( KeyEvent e )
-	{
-		base.OnKeyPress( e );
-
-		if ( _screenRect is not null && e.Key == KeyCode.Escape )
-			OnCancelled?.Invoke();
-	}
-
-	[EditorEvent.Frame]
-	private void Frame()
-	{
-		if ( _screenRect is null )
-			return;
-
-		SyncPosition();
-		OnPositionPreview?.Invoke( Application.CursorPosition );
-		Update();
-	}
-
-	private void SyncPosition()
-	{
-		var rect = _screenRect();
-		Position = rect.Position;
-		Size = rect.Size;
-	}
-
 	protected override void OnBlur( FocusChangeReason reason )
 	{
 		base.OnBlur( reason );
-		OnCancelled?.Invoke();
+
+		// Moving to another monitor is still part of the same pick.
+		if ( Application.FocusWidget is not ColorSamplerOverlay )
+			OnFinished?.Invoke( null );
 	}
 }

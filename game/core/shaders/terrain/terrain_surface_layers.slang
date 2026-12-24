@@ -68,6 +68,12 @@ static const float TerrainTileUnits = 32.0f;
 
 TerrainData TerrainInfo() { return TerrainBuffer[0]; }
 Texture2D TerrainTexture( int slot ) { return BindlessTexture2D( uint( slot ) ).Get(); }
+
+// The bindless table read as unsigned integers (bindless.slangh's g_bindless_Texture2DUint), for the R32_UINT control map: a
+// float view of it isn't valid and can flush its bits
+Texture2D<uint> TerrainBitsTextures[] : register( t16, space4 );
+Texture2D<uint> TerrainControlBits( int slot ) { return TerrainBitsTextures[NonUniformResourceIndex( uint( slot ) )]; }
+int2 TerrainControlSize( Texture2D<uint> control ) { uint w, h; control.GetDimensions( w, h ); return int2( w, h ); }
 SamplerState TerrainLayerSampler() { return BindlessSampler( uint( TerrainInfo().SamplerIndex ) ); }
 
 /// The 0-1 heightmap and control map uv of a terrain-local position.
@@ -107,15 +113,15 @@ float3 TerrainWorldNormal( float2 uv, out float3 tangentU, out float3 tangentV )
 /// Terrain::GatherControlQuad returns raw control bits in bilinear weight order: (0,0), (1,0), (0,1), (1,1).
 uint4 TerrainGatherControlQuad( float2 uv, out float4 weights )
 {
-	Texture2D control = TerrainTexture( TerrainInfo().ControlMapTexture );
-	float2 size = TerrainTextureSize( control, 0 );
+	Texture2D<uint> control = TerrainControlBits( TerrainInfo().ControlMapTexture );
+	float2 size = TerrainControlSize( control );
 	float2 pixel = uv * size - 0.5;
 	float2 f = frac( pixel );
 	weights = float4( ( 1.0 - f.x ) * ( 1.0 - f.y ), f.x * ( 1.0 - f.y ), ( 1.0 - f.x ) * f.y, f.x * f.y );
 
 	// Gather returns w=(0,0) z=(1,0) x=(0,1) y=(1,1); reordered to match the weights
 	float2 gatherUv = ( floor( pixel ) + 1.0 ) / size;
-	return asuint( control.GatherRed( TerrainPointClamp, gatherUv ).wzxy );
+	return control.GatherRed( TerrainPointClamp, gatherUv ).wzxy;
 }
 
 /// Terrain_HeightBlendWeight: the overlay's share of a height-aware blend.
@@ -229,9 +235,13 @@ TerrainSample TerrainSampleLayer( TerrainLayerData layer, float2 tileUv, float2 
 	return o;
 }
 
-/// Terrain_SplatCompact: a control texel's base and overlay layers, blended.
-TerrainSample TerrainSplatCompact( float2 local, float2 localDdx, float2 localDdy, CompactTerrainMaterial material )
+/// Sample a pair of layers once, even if the four texels have different amounts of paint.
+TerrainSample TerrainSplatCompact( float2 local, float2 localDdx, float2 localDdy, uint4 bits, float4 weights )
 {
+	CompactTerrainMaterial material = CompactTerrainMaterial::Decode( bits.x );
+	// Keep the paint weights in one register across the two texture lookups.
+	uint4 paint = ( bits >> 10 ) & 0xffu;
+	uint packed = paint.x | ( paint.y << 8 ) | ( paint.z << 16 ) | ( paint.w << 24 );
 	float2 tileUv = local / TerrainTileUnits;
 	float2 tileDdx = localDdx / TerrainTileUnits;
 	float2 tileDdy = localDdy / TerrainTileUnits;
@@ -244,7 +254,20 @@ TerrainSample TerrainSplatCompact( float2 local, float2 localDdx, float2 localDd
 
 	float overlayHeight;
 	TerrainSample overlay = TerrainSampleLayer( TerrainLayers[material.OverlayTextureId], tileUv, tileDdx, tileDdy, overlayHeight );
-	if ( terrain.HeightBlending ) blend = TerrainHeightBlendWeight( blend, baseHeight, overlayHeight, terrain.HeightBlendSharpness );
+	if ( terrain.HeightBlending )
+	{
+		float s = terrain.HeightBlendSharpness;
+		blend = TerrainHeightBlendWeight( blend, baseHeight, overlayHeight, s );
+		if ( packed != ( packed & 0xffu ) * 0x01010101u )
+		{
+			// Height blending is nonlinear. Interpolate the results, not the inputs.
+			float3 other = float3( ( packed >> uint3( 8, 16, 24 ) ) & 0xffu ) / 255.0;
+			blend = dot( weights, float4( blend,
+				TerrainHeightBlendWeight( other.x, baseHeight, overlayHeight, s ),
+				TerrainHeightBlendWeight( other.y, baseHeight, overlayHeight, s ),
+				TerrainHeightBlendWeight( other.z, baseHeight, overlayHeight, s ) ) );
+		}
+	}
 
 	TerrainSample o = base;
 	o.Albedo = lerp( base.Albedo, overlay.Albedo, blend );
@@ -338,7 +361,9 @@ TerrainSample TerrainSplatControlQuad( float2 local, float2 localDdx, float2 loc
 	CompactTerrainMaterial mat01 = CompactTerrainMaterial::Decode( bits.z );
 	CompactTerrainMaterial mat11 = CompactTerrainMaterial::Decode( bits.w );
 
-	if ( bits.x == bits.y && bits.x == bits.z && bits.x == bits.w ) return TerrainSplatCompact( local, localDdx, localDdy, mat00 );
+	uint changes = ( bits.x ^ bits.y ) | ( bits.x ^ bits.z ) | ( bits.x ^ bits.w );
+	if ( changes == 0 || ( TerrainInfo().HeightBlending && ( changes & 0x3ffu ) == 0 ) )
+		return TerrainSplatCompact( local, localDdx, localDdy, bits, quadWeights );
 
 	if ( TerrainInfo().HeightBlending )
 	{
@@ -357,7 +382,7 @@ TerrainSample TerrainSplatControlQuad( float2 local, float2 localDdx, float2 loc
 		[loop]
 		for ( int c = 0; c < 4; c++, cornerBits = cornerBits.yzwx, cornerWeights = cornerWeights.yzwx )
 		{
-			if ( cornerWeights.x > 0.0 ) o.Add( TerrainSplatCompact( local, localDdx, localDdy, CompactTerrainMaterial::Decode( cornerBits.x ) ), cornerWeights.x );
+			if ( cornerWeights.x > 0.0 ) o.Add( TerrainSplatCompact( local, localDdx, localDdy, cornerBits.xxxx, cornerWeights ), cornerWeights.x );
 		}
 		return o;
 	}
@@ -421,7 +446,9 @@ float3 TerrainDisplacement( float3 local, TerrainData terrain, Texture2D heightM
 
 	float2 size = TerrainTextureSize( heightMap, 0 );
 	float2 uv = local.xy / ( size * terrain.UnitsPerTexel );
-	CompactTerrainMaterial control = CompactTerrainMaterial::DecodeFromFloat( TerrainTexture( terrain.ControlMapTexture ).SampleLevel( TerrainPointClamp, uv, 0 ).r );
+	Texture2D<uint> controlBits = TerrainControlBits( terrain.ControlMapTexture );
+	int2 controlSize = TerrainControlSize( controlBits );
+	CompactTerrainMaterial control = CompactTerrainMaterial::Decode( controlBits.Load( int3( clamp( int2( floor( uv * controlSize ) ), 0, controlSize - 1 ), 0 ) ) );
 
 	TerrainLayerData base = TerrainLayers[control.BaseTextureId];
 	SamplerState filtering = TerrainLayerSampler();

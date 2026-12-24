@@ -83,7 +83,25 @@ static class FrameworkReferences
 			throw new System.Exception( $"Found assembly {name}.dll ({assembly}) - but can't find PortableExecutableReference" );
 		}
 
-		return FromFile( assembly.Location );
+		return FromAssembly( assembly.Location, assembly.ManifestModule.ModuleVersionId );
+	}
+
+	internal static PortableExecutableReference FromAssembly( string path, Guid moduleId )
+	{
+		// The launcher can load bin/<platform>/managed ReadyToRun images. Their metadata
+		// differs from the IL ProjectBuild used, so reference the matching IL for both.
+		if ( new FileInfo( path ).Directory is { Name: "managed", Parent.Parent: { Name: "bin" } bin } )
+		{
+			var il = Path.Combine( bin.FullName, "managed", Path.GetFileName( path ) );
+			if ( File.Exists( il ) )
+			{
+				var reference = FromFile( il );
+				if ( reference.GetMetadata() is AssemblyMetadata metadata && metadata.GetModules()[0].GetModuleVersionId() == moduleId )
+					return reference;
+			}
+		}
+
+		return FromFile( path );
 	}
 
 	/// <summary>

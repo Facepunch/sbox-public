@@ -8,17 +8,5 @@
 	m_nEndFrame = -1
 	m_flImportScale = 1
 	m_additiveType = "None"
-	m_alignToClipFilename = "models/citizen_human/animations/rust@crouch_idle.fbx"
-	m_alignBone = "pelvis"
-	m_alignFrameType = "Number"
-	m_alignToFrameType = "Number"
-	m_nAlignFrameIdx = 0
-	m_nAlignToFrameIdx = 0
-	m_bAlignTX = true
-	m_bAlignTY = true
-	m_bAlignTZ = false
-	m_bAlignRX = false
-	m_bAlignRY = false
-	m_bAlignRZ = false
 	m_flImportFrameRate = -1
 }

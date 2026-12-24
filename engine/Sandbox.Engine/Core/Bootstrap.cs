@@ -50,7 +50,7 @@ internal static class Bootstrap
 	{
 		if ( StartupMenu is not { } menu || !loadingFinished ) return null;
 		var bypassMenu = scene is { IsSuspended: false } && Game.InGame && !Game.IsOnMenu && !LoadingScreen.IsVisible;
-		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupScreen.IsCovering, bypassMenu );
+		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupReadiness.IsCovering, bypassMenu );
 		if ( outcome is null ) return null;
 
 		return timestamp =>
@@ -68,12 +68,17 @@ internal static class Bootstrap
 	internal static void InitApplication( CMaterialSystem2AppSystemDict appDict, string rootFolder = null )
 	{
 		Application.Initialize( appDict.IsDedicatedServer(), appDict.IsConsoleApp(), appDict.IsInToolsMode(), appDict.IsInTestMode(), EngineGlobal.IsRetail() );
+		if ( CrashDialog.IsUnattended ) NativeErrorReporter.SetTag( "unattended", "yes" );
 		InitFileSystem( rootFolder ?? EngineGlobal.GetGameRootFolder() );
 		DLLImportResolver.SetupResolvers();
 		Compiler.Profile = OpenCompilerScope;
 
-		if ( startupTimestamp != 0 && Api.Events.Enabled && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
-			StartupMenu = new StartupMenuTiming();
+		if ( startupTimestamp != 0 && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
+		{
+			var exportPath = StartupMenuTiming.ExportPathFromCommandLine();
+			if ( Api.Events.Enabled || exportPath is not null )
+				StartupMenu = new StartupMenuTiming( exportPath );
+		}
 	}
 
 	static DisposeAction OpenCompilerScope( string name, string file, int line )
@@ -155,40 +160,24 @@ internal static class Bootstrap
 		lock ( preparedContexts ) return preparedContexts.Remove( GlobalContext.Current );
 	}
 
+	/// <summary>
+	/// Block until <see cref="PrepareTypeLibraries"/>' worker is done, so nothing changes the libraries while it builds them.
+	/// Only waits on a worker. A failure is left for <see cref="ConsumePreparedTypeLibrary"/> to report.
+	/// </summary>
+	internal static void WaitForPreparedTypeLibraries()
+	{
+		if ( preparedTypeLibraries is not { IsCompleted: false } prepared ) return;
+
+		using var wait = ProfileScope.Open( "Bootstrap.WaitForTypeLibraries" );
+		try { prepared.Wait(); } catch { }
+	}
+
 	[Conditional( "DEBUG" )]
 	internal static void AssertTypeLibraryReady()
 	{
 		global::System.Diagnostics.Debug.Assert( !ThreadSafe.IsMainThread || preparedTypeLibraries is null || preparedTypeLibraries.IsCompleted,
 			"The main thread accessed shared startup state before the prepared type libraries finished building." );
 	}
-
-	static Task earlyResourceScan;
-
-	/// <summary>
-	/// Scanning the resource database walks every mounted file. Start it as soon as the native file system is
-	/// ready, so it overlaps the rest of startup instead of blocking the menu from loading its resources.
-	/// </summary>
-	internal static void BeginResourceScan()
-	{
-		if ( preparedTypeLibraries is null ) return;
-
-		earlyResourceScan = Task.Run( () =>
-		{
-			using var worker = ProfileScope.Open( "Bootstrap.BeginResourceScan" );
-			g_pResourceSystem.InvalidateDatabase();
-		} );
-	}
-
-	/// <summary>
-	/// The scan started by <see cref="BeginResourceScan"/>, once, or null if the caller needs to scan itself.
-	/// </summary>
-	internal static Task TakeResourceScan()
-	{
-		var scan = earlyResourceScan;
-		earlyResourceScan = null;
-		return scan;
-	}
-
 
 	/// <summary>
 	/// Bootstrap managed services after the startup window has been painted.
@@ -201,9 +190,9 @@ internal static class Bootstrap
 
 			// The shader names standing for another shader (complex for standard), for materialsystem2's lookup of a shader's
 			// module, before any material loads; and the engine's shaders that moved into a folder by role, under their old names
-			foreach ( var (name, standsFor) in Borealis.Source2.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
-			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
-			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
+			foreach ( var (name, standsFor) in Borealis.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
+			foreach ( var (name, now) in Borealis.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
+			Borealis.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
 			InitServices();
 			Graphics.Initialize( Graphics.ProcessDraws );
@@ -266,16 +255,18 @@ internal static class Bootstrap
 		catch ( Exception ex )
 		{
 			// Window creation can fail before services and the exception logger are initialized.
+			SentReport sent = null;
 			try
 			{
 				ErrorReporter.Initialize();
-				ErrorReporter.ReportException( ex );
+				sent = ErrorReporter.Report( ex );
 				ErrorReporter.Flush();
 			}
 			catch { }
 			Log.Error( ex );
-			EngineGlobal.Plat_MessageBox( "Bootstrap::PreInit Error", $"Failed to bootstrap engine: {ex.Message}\n\n{ex.StackTrace}" );
-			try { NLog.LogManager.Shutdown(); } catch { }
+			if ( !CrashDialog.Show( ex, sent ) )
+				EngineGlobal.Plat_MessageBox( "Bootstrap::PreInit Error", $"Failed to bootstrap engine: {ex.Message}\n\n{ex.StackTrace}" );
+			Logging.Shutdown();
 			EngineGlobal.Plat_ExitProcess( 1 );
 		}
 	}
@@ -287,7 +278,7 @@ internal static class Bootstrap
 	{
 		// When we exit the process from C++, make sure we flush the C# Sdk
 		try { ErrorReporter.Flush(); } catch { }
-		try { NLog.LogManager.Shutdown(); } catch { }
+		Logging.Shutdown();
 
 		// Calling Environment.Exit would be ideal but it calls C++ global destructors which fucks everything up
 		// Source 2 depends on the process just being terminated abruptly and doing no cleanup... :)
@@ -319,7 +310,7 @@ internal static class Bootstrap
 		{
 			using var timing = ProfileScope.Open( "Bootstrap.Init" );
 
-			Material.Preload();
+			EngineMaterialServices.Preload();
 			GameWindow.Current?.UpdateStartupProgress( 0.24f, "Starting the engine" );
 
 			if ( IToolsDll.Current is { } tools )
@@ -346,6 +337,8 @@ internal static class Bootstrap
 			using ( ProfileScope.Open( "ReflectionUtility.RunAllStaticConstructors" ) )
 			{
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.System" );
+				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Graphics" );
+				ReflectionUtility.RunAllStaticConstructors( "Sandbox.UI" );
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Engine" );
 			}
 
@@ -372,16 +365,23 @@ internal static class Bootstrap
 				InitEngineConVars();
 			}
 
+			if ( !Application.IsDedicatedServer )
+				Settings.RenderSettings.Instance.ApplyUpscaling();
+
 			using ( ProfileScope.Open( "ConsoleConfig.ExecuteAutoexec" ) )
 			{
 				ConsoleConfig.ExecuteAutoexec();
 			}
 
 			// After registration, or the managed half of every quality profile is dropped on the
-			// floor and shadows and post-processing sit at their code defaults.
-			using ( ProfileScope.Open( "RenderSettings.ApplyQualityProfiles" ) )
+			// floor and shadows and post-processing sit at their code defaults. A dedicated server
+			// draws nothing, so it skips them; some of their convars only exist where there's a renderer.
+			if ( !Application.IsDedicatedServer )
 			{
-				Settings.RenderSettings.Instance.ApplyQualityProfiles();
+				using ( ProfileScope.Open( "RenderSettings.ApplyQualityProfiles" ) )
+				{
+					Settings.RenderSettings.Instance.ApplyQualityProfiles();
+				}
 			}
 
 			if ( IToolsDll.Current is not null )
@@ -536,7 +536,7 @@ internal static class Bootstrap
 				This either means that we've messed something up, or you've edited a base addon - in that case, verify your game files.
 				Take a look at your Log files if you're still having problems.
 				""" );
-			try { NLog.LogManager.Shutdown(); } catch { }
+			Logging.Shutdown();
 			EngineGlobal.Plat_ExitProcess( 1 );
 		}
 	}
@@ -587,5 +587,6 @@ internal static class Bootstrap
 	static void InitEngineConVars()
 	{
 		ConVarSystem.AddAssembly( typeof( Bootstrap ).Assembly, "engine" );
+		ConVarSystem.AddAssembly( typeof( UI.Panel ).Assembly, "engine" );
 	}
 }

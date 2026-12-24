@@ -82,17 +82,7 @@ public partial class EnvmapProbe : ISceneCompile
 		if ( generation != bakeGeneration )
 			return;
 
-		var path = Resource.FixPath( sceneFolder.WriteFile( BakeFilename, vtexBytes ) );
-		NativeEngine.g_pResourceSystem.ReloadResource( path );
-
-		var saved = await Texture.LoadAsync( path );
-		if ( generation != bakeGeneration )
-			return;
-
-		if ( !saved.IsValid() || saved.IsError )
-			throw new InvalidOperationException( $"Could not load baked envmap '{path}'." );
-
-		saved.RefreshNativeDescription();
+		var saved = EngineTextureLoader.ReloadBakedTexture( sceneFolder.WriteFile( BakeFilename, vtexBytes ) );
 		if ( BakedTexture != saved || Mode != EnvmapProbeMode.Baked )
 		{
 			if ( progress is null ) Scene.Editor.HasUnsavedChanges = true;
@@ -103,6 +93,7 @@ public partial class EnvmapProbe : ISceneCompile
 		Mode = EnvmapProbeMode.Baked;
 
 		UpdateSceneObject();
+		_sceneObject?.RenderDirty();
 		if ( progress is not null ) progress.Current = 3;
 	}
 

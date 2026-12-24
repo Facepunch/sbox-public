@@ -1,4 +1,4 @@
-﻿using Facepunch.AssemblySchema;
+using Facepunch.AssemblySchema;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -79,6 +79,10 @@ internal class UploadDocumentation
 		{
 			"game/bin/managed/Sandbox.System.dll",
 			"game/bin/managed/Sandbox.Engine.dll",
+			"game/bin/managed/Sandbox.Graphics.dll",
+			"game/bin/managed/Sandbox.UI.dll",
+			"game/bin/managed/Sandbox.Desktop.dll",
+			"game/bin/managed/Sandbox.Projects.dll",
 			"game/bin/managed/Sandbox.Bind.dll",
 			"game/bin/managed/Sandbox.Reflection.dll",
 			"game/bin/managed/Sandbox.Tools.dll",

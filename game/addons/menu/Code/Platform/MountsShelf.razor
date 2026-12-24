@@ -66,7 +66,8 @@
     List<BaseGameMount> mounts;
 
     /// <summary>
-    /// Every mount, cached - which there are only changes when an assembly loads
+    /// Every mount, cached - which there are only changes when an assembly loads. Mounts load in the background at
+    /// startup, so the shelf can open before they're all here: ShownHash drops the cache when the count changes
     /// </summary>
     List<BaseGameMount> Mounts => mounts ??= BaseGameMount.All.ToList();
 
@@ -132,6 +133,10 @@
     protected override int ShownHash()
     {
         var hash = new HashCode();
+
+        var count = Sandbox.Mounting.Directory.GetAll().Length;
+        if ( mounts is not null && mounts.Count != count ) mounts = null;
+        hash.Add( count );
 
         foreach ( var mount in Mounts )
             hash.Add( mount.IsInstalled );

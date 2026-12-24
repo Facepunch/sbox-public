@@ -96,13 +96,13 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 	bool ShowVerts { get; set; } = true;
 
 	readonly HashSet<MeshComponent> _selectedMeshes = [];
-	readonly HashSet<int> _allowedVertexIndices = [];
-
-	Dictionary<int, Vector3> _prevPositions;
-	Dictionary<int, Vector3> _deltaPositions;
+	readonly HashSet<VertexHandle> _allowedVertices = [];
+	readonly HashSet<FaceHandle> _allowedFaces = [];
 
 	PolygonMesh _activeMesh;
-	MeshComponent _activeComponent;
+	readonly List<VertexHandle> _brushVertices = [];
+	PolygonMesh.DisplacementStroke _stroke;
+	bool _editingGrid;
 
 	Vector3 _lastCheckedPos;
 	float _distanceSinceLastDrop;
@@ -145,7 +145,8 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 	void RebuildSelection()
 	{
 		_selectedMeshes.Clear();
-		_allowedVertexIndices.Clear();
+		_allowedVertices.Clear();
+		_allowedFaces.Clear();
 
 		switch ( LimitMode )
 		{
@@ -172,23 +173,27 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 				foreach ( var face in SelectionTool.GetAllSelected<MeshFace>() )
 				{
 					if ( !face.IsValid() ) continue;
+					_allowedFaces.Add( face.Handle );
 					face.Component.Mesh.GetVerticesConnectedToFace( face.Handle, out var vertices );
 					if ( vertices != null )
 						foreach ( var v in vertices )
-							if ( v.IsValid ) _allowedVertexIndices.Add( v.Index );
+							if ( v.IsValid ) _allowedVertices.Add( v );
 				}
 				break;
 
 			case DisplaceLimitMode.Vertices:
 				foreach ( var vert in SelectionTool.GetAllSelected<MeshVertex>() )
-					if ( vert.IsValid() ) _allowedVertexIndices.Add( vert.Handle.Index );
+					if ( vert.IsValid() ) _allowedVertices.Add( vert.Handle );
 				break;
 		}
 	}
 
 
+	public override void OnDisabled() => EndStroke();
+
 	public override void OnUpdate()
 	{
+		if ( _activeMesh is not null && !Gizmo.IsLeftMouseDown ) EndStroke();
 		if ( LimitMode != DisplaceLimitMode.Everything && Gizmo.IsShiftPressed && Gizmo.WasRightMousePressed )
 		{
 			var addFace = MeshTrace.TraceFace( out _ );
@@ -205,10 +210,11 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 						break;
 
 					case DisplaceLimitMode.Faces:
+						_allowedFaces.Add( addFace.Handle );
 						addMesh.GetVerticesConnectedToFace( addFace.Handle, out var verts );
 						if ( verts != null )
 							foreach ( var v in verts )
-								if ( v.IsValid ) _allowedVertexIndices.Add( v.Index );
+								if ( v.IsValid ) _allowedVertices.Add( v );
 						SelectionTool.AddToPreviousSelections( addFace );
 						break;
 				}
@@ -256,22 +262,10 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		_lastHitPos = hitPosition;
 		_lastHitNormal = faceNormal;
 
-		var strokeNormalSafe = _strokeNormal.LengthSquared > 0.001f ? _strokeNormal : faceNormal;
-		_lastDisplaceNormal = NormalDir switch
-		{
-			NormalMode.Average => ComputeAverageNormalInRadius( mesh, hitPosition ),
-			NormalMode.MouseDown => strokeNormalSafe,
-			NormalMode.X => (mesh.Transform.Rotation.Inverse * Vector3.Right).Normal,
-			NormalMode.Y => (mesh.Transform.Rotation.Inverse * Vector3.Forward).Normal,
-			NormalMode.Z => (mesh.Transform.Rotation.Inverse * Vector3.Up).Normal,
-			_ => faceNormal,
-		};
-
 		if ( Gizmo.WasLeftMousePressed )
-			BeginStroke( face.Component, hitPosition, faceNormal );
+			BeginStroke( face, hitPosition, faceNormal );
 
-		if ( _prevPositions != null && Gizmo.WasLeftMouseReleased )
-			EndStroke();
+		_lastDisplaceNormal = GetDisplacementNormal( mesh, hitPosition, faceNormal );
 
 		if ( _activeMesh != null && mesh != _activeMesh )
 			return;
@@ -332,6 +326,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		{
 			DisplaceLimitMode.Everything => true,
 			DisplaceLimitMode.Objects => _selectedMeshes.Contains( face.Component ),
+			DisplaceLimitMode.Faces => _allowedFaces.Contains( face.Handle ),
 			_ => HasAllowedVertex( face )
 		};
 	}
@@ -339,7 +334,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 	bool HasAllowedVertex( MeshFace face )
 	{
 		face.Component.Mesh.GetVerticesConnectedToFace( face.Handle, out var vertices );
-		return vertices?.Any( v => _allowedVertexIndices.Contains( v.Index ) ) ?? false;
+		return vertices?.Any( _allowedVertices.Contains ) ?? false;
 	}
 
 	bool IsVertexAllowed( VertexHandle vertex )
@@ -348,30 +343,22 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		{
 			DisplaceLimitMode.Everything => true,
 			DisplaceLimitMode.Objects => true,
-			_ => _allowedVertexIndices.Contains( vertex.Index )
+			_ => _allowedVertices.Contains( vertex )
 		};
 	}
 
 
-	void BeginStroke( MeshComponent component, Vector3 hitWorldPos, Vector3 hitLocalNormal )
+	void BeginStroke( MeshFace face, Vector3 hitWorldPos, Vector3 hitLocalNormal )
 	{
-		_activeComponent = component;
+		var component = face.Component;
+		_editingGrid = LimitMode != DisplaceLimitMode.Vertices && component.Mesh.GetSubdivisionLevel( face.Handle ) > 0;
+		_stroke = new( component.Mesh );
 		_activeMesh = component.Mesh;
 
 		_undoScope ??= SceneEditorSession.Active
 		.UndoScope( "Displacement Stroke" )
 		.WithComponentChanges( component )
 		.Push();
-
-		_prevPositions = new Dictionary<int, Vector3>();
-		_deltaPositions = new Dictionary<int, Vector3>();
-
-		foreach ( var vertex in _activeMesh.VertexHandles )
-		{
-			var pos = _activeMesh.GetVertexPosition( vertex );
-			_prevPositions[vertex.Index] = pos;
-			_deltaPositions[vertex.Index] = Vector3.Zero;
-		}
 
 		_flattenPlanePoint = _activeMesh.Transform.PointToLocal( hitWorldPos );
 		_flattenPlaneNormal = hitLocalNormal;
@@ -385,10 +372,9 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 
 	void EndStroke()
 	{
-		_prevPositions = null;
-		_deltaPositions = null;
+		_stroke?.Dispose();
+		_stroke = null;
 		_activeMesh = null;
-		_activeComponent = null;
 
 		_undoScope?.Dispose();
 		_undoScope = null;
@@ -397,7 +383,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 
 	void ApplyDisplacement( Vector3 hitWorldPos, Vector3 hitLocalNormal )
 	{
-		if ( _activeMesh == null || _prevPositions == null )
+		if ( _activeMesh == null )
 			return;
 
 		var mesh = _activeMesh;
@@ -420,9 +406,8 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 			};
 		}
 
-		var displaceNormal = GetDisplacementNormal( mesh, hitWorldPos, hitLocalNormal );
+		var displaceNormal = _lastDisplaceNormal;
 		var localHitPos = mesh.Transform.PointToLocal( hitWorldPos );
-		var boundaryVerts = effectiveMode == DisplaceMode.Smooth ? ComputeBoundaryVertices( mesh ) : null;
 
 		var localMoveDelta = Vector3.Zero;
 		if ( effectiveMode == DisplaceMode.Move )
@@ -435,15 +420,39 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 			}
 		}
 
-		foreach ( var vertex in mesh.VertexHandles )
+		if ( _editingGrid )
+		{
+			foreach ( var face in mesh.SubdividedFaces )
+			{
+				if ( LimitMode == DisplaceLimitMode.Faces && !_allowedFaces.Contains( face ) ) continue;
+				var surface = mesh.GetSubdivisionSurface( face, new Sphere( hitWorldPos, worldRadius ) );
+				var points = surface.Positions;
+				if ( points.IsEmpty ) continue;
+				mesh.ComputeFaceNormal( face, out var normal );
+				if ( !PaintBackfacing && hitLocalNormal.Dot( normal ) < 0 ) continue;
+
+				Span<Vector3> offsets = default;
+				for ( int i = 0; i < points.Length; i++ )
+				{
+					var distSq = ((points[i] - localHitPos) * mesh.Transform.Scale).LengthSquared;
+					if ( distSq > radiusSq ) continue;
+					var target = effectiveMode == DisplaceMode.Smooth ? surface.SmoothTarget( i ) : default;
+					var delta = Displacement( points[i], distSq, target );
+					if ( delta == Vector3.Zero ) continue;
+					if ( offsets.IsEmpty ) offsets = _stroke.EditOffsets( face );
+					offsets[i] += delta;
+				}
+			}
+			return;
+		}
+
+		mesh.GetVerticesInSphere( new Sphere( hitWorldPos, worldRadius ), _brushVertices );
+		foreach ( var vertex in _brushVertices )
 		{
 			if ( !IsVertexAllowed( vertex ) ) continue;
 
 			var localPos = mesh.GetVertexPosition( vertex );
-			var worldPos = mesh.Transform.PointToWorld( localPos );
-			var distSq = (worldPos - hitWorldPos).LengthSquared;
-
-			if ( distSq > radiusSq ) continue;
+			var distSq = ((localPos - localHitPos) * mesh.Transform.Scale).LengthSquared;
 
 			if ( !PaintBackfacing )
 			{
@@ -451,72 +460,39 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 				if ( hitLocalNormal.Dot( vertNormal ) < 0f ) continue;
 			}
 
+			var target = effectiveMode == DisplaceMode.Smooth ? ComputeSmoothTarget( mesh, vertex ) : default;
+			_stroke.SetVertexPosition( vertex, localPos + Displacement( localPos, distSq, target ) );
+		}
+
+		Vector3 Displacement( Vector3 position, float distSq, Vector3 smoothTarget )
+		{
 			var t = MathF.Sqrt( distSq ) / worldRadius;
 			var falloff = Hardness >= 1f ? 1f : 1f - t.LerpInverse( Hardness, 1f );
-
-			var prevLocal = _prevPositions[vertex.Index];
-			var currentLocal = prevLocal + _deltaPositions[vertex.Index];
-
-			Vector3 newDelta;
-
+			float amount = Strength * falloff;
 			switch ( effectiveMode )
 			{
 				case DisplaceMode.Raise:
+					return displaceNormal * (DisplaceAmplitude * amount);
 				case DisplaceMode.Lower:
-					{
-						var dir = effectiveMode == DisplaceMode.Raise ? 1f : -1f;
-						newDelta = _deltaPositions[vertex.Index] + displaceNormal * (dir * DisplaceAmplitude * Strength * falloff);
-						break;
-					}
-
+					return -displaceNormal * (DisplaceAmplitude * amount);
 				case DisplaceMode.Smooth:
-					{
-						var smoothTarget = ComputeSmoothTarget( mesh, vertex, boundaryVerts );
-						var smoothed = Vector3.Lerp( currentLocal, smoothTarget, Strength * falloff );
-						newDelta = smoothed - prevLocal;
-						break;
-					}
-
+					return (smoothTarget - position) * amount;
 				case DisplaceMode.Flatten:
-					{
-						var distToPlane = Vector3.Dot( currentLocal - _flattenPlanePoint, _flattenPlaneNormal );
-
-						if ( FlattenSubMode == FlattenMode.RaiseOnly && distToPlane >= 0f ) continue;
-						if ( FlattenSubMode == FlattenMode.LowerOnly && distToPlane <= 0f ) continue;
-
-						var projected = currentLocal - _flattenPlaneNormal * distToPlane;
-						var flattened = Vector3.Lerp( currentLocal, projected, Strength * falloff );
-						newDelta = flattened - prevLocal;
-						break;
-					}
-
+					float distance = Vector3.Dot( position - _flattenPlanePoint, _flattenPlaneNormal );
+					if ( FlattenSubMode == FlattenMode.RaiseOnly && distance >= 0f ) return default;
+					if ( FlattenSubMode == FlattenMode.LowerOnly && distance <= 0f ) return default;
+					return -_flattenPlaneNormal * (distance * amount);
 				case DisplaceMode.Pinch:
-					{
-						var toCenter = localHitPos - currentLocal;
-						var dist = toCenter.Length;
-						if ( dist < 0.001f ) continue;
-
-						var pinchDir = Gizmo.IsCtrlPressed ? -1f : 1f;
-						var movement = toCenter.Normal * (pinchDir * DisplaceAmplitude * Strength * falloff);
-
-						if ( movement.Length > dist ) movement = toCenter;
-						newDelta = _deltaPositions[vertex.Index] + movement;
-						break;
-					}
-
+					var toCenter = localHitPos - position;
+					float length = toCenter.Length;
+					if ( length < 0.001f ) return default;
+					return toCenter * Math.Min( 1f, DisplaceAmplitude * amount / length ) * (Gizmo.IsCtrlPressed ? -1 : 1);
 				case DisplaceMode.Move:
-					{
-						newDelta = _deltaPositions[vertex.Index] + localMoveDelta * falloff;
-						break;
-					}
-
-				default: continue;
+					return localMoveDelta * falloff;
+				default:
+					return default;
 			}
-
-			_deltaPositions[vertex.Index] = newDelta;
-			mesh.SetVertexPosition( vertex, prevLocal + newDelta );
 		}
-
 	}
 
 	Vector3 GetDisplacementNormal( PolygonMesh mesh, Vector3 hitWorldPos, Vector3 hitLocalNormal )
@@ -524,7 +500,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		return NormalDir switch
 		{
 			NormalMode.Average => ComputeAverageNormalInRadius( mesh, hitWorldPos ),
-			NormalMode.MouseDown => _strokeNormal,
+			NormalMode.MouseDown => _stroke is null ? hitLocalNormal : _strokeNormal,
 			NormalMode.X => (mesh.Transform.Rotation.Inverse * Vector3.Right).Normal,
 			NormalMode.Y => (mesh.Transform.Rotation.Inverse * Vector3.Forward).Normal,
 			NormalMode.Z => (mesh.Transform.Rotation.Inverse * Vector3.Up).Normal,
@@ -535,97 +511,63 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 	Vector3 ComputeAverageNormalInRadius( PolygonMesh mesh, Vector3 hitWorldPos )
 	{
 		var sum = Vector3.Zero;
-		var worldRadius = GetWorldRadius( hitWorldPos );
-		var radiusSq = worldRadius * worldRadius;
-
-		foreach ( var vertex in mesh.VertexHandles )
-		{
-			var worldPos = mesh.Transform.PointToWorld( mesh.GetVertexPosition( vertex ) );
-			if ( (worldPos - hitWorldPos).LengthSquared > radiusSq ) continue;
-
+		mesh.GetVerticesInSphere( new Sphere( hitWorldPos, GetWorldRadius( hitWorldPos ) ), _brushVertices );
+		foreach ( var vertex in _brushVertices )
 			sum += ComputeVertexNormal( mesh, vertex );
-		}
 
 		return sum.LengthSquared > 0.001f ? sum.Normal : Vector3.Up;
 	}
 
 	Vector3 ComputeVertexNormal( PolygonMesh mesh, VertexHandle vertex )
 	{
-		mesh.GetFacesConnectedToVertex( vertex, out var faces );
+		var first = vertex.Edge;
+		if ( !first.IsValid ) return Vector3.Up;
 
 		var sum = Vector3.Zero;
-		var count = 0;
-
-		if ( faces != null )
+		var edge = first;
+		do
 		{
-			foreach ( var face in faces )
+			if ( edge.Face.IsValid )
 			{
-				mesh.ComputeFaceNormal( face, out var n );
-				sum += n;
-				count++;
+				mesh.ComputeFaceNormal( edge.Face, out var normal );
+				sum += normal;
 			}
+			edge = edge.OppositeEdge.NextEdge;
 		}
+		while ( edge != first );
 
-		return count > 0 ? sum.Normal : Vector3.Up;
+		return sum.LengthSquared > 0 ? sum.Normal : Vector3.Up;
 	}
 
-	Vector3 ComputeSmoothTarget( PolygonMesh mesh, VertexHandle vertex, HashSet<int> boundaryVerts )
+	static Vector3 ComputeSmoothTarget( PolygonMesh mesh, VertexHandle vertex )
 	{
-		mesh.GetEdgesConnectedToVertex( vertex, out var edges );
-		if ( edges == null ) return mesh.GetVertexPosition( vertex );
-
-		var onBoundary = boundaryVerts?.Contains( vertex.Index ) ?? false;
 		var sum = Vector3.Zero;
-		var count = 0;
-
-		foreach ( var edge in edges )
+		int count = 0;
+		var first = vertex.Edge;
+		if ( first.IsValid )
 		{
-			mesh.GetEdgeVertices( edge, out var a, out var b );
-			var neighbor = a == vertex ? b : a;
-			if ( !neighbor.IsValid ) continue;
-			if ( onBoundary && !boundaryVerts.Contains( neighbor.Index ) ) continue;
-			sum += mesh.GetVertexPosition( neighbor );
-			count++;
+			var edge = first;
+			bool boundary = false;
+			do
+			{
+				bool open = !edge.Face.IsValid || !edge.OppositeEdge.Face.IsValid;
+				if ( open && !boundary )
+				{
+					sum = default;
+					count = 0;
+					boundary = true;
+				}
+				if ( open == boundary )
+				{
+					sum += mesh.GetVertexPosition( edge.Vertex );
+					count++;
+				}
+				edge = edge.OppositeEdge.NextEdge;
+			}
+			while ( edge != first );
 		}
-
 		return count > 0 ? sum / count : mesh.GetVertexPosition( vertex );
 	}
-
-	HashSet<int> ComputeBoundaryVertices( PolygonMesh mesh )
-	{
-		var edgeFaceCount = new Dictionary<long, int>();
-
-		foreach ( var face in mesh.FaceHandles )
-		{
-			mesh.GetVerticesConnectedToFace( face, out var verts );
-			if ( verts == null ) continue;
-			for ( var i = 0; i < verts.Length; i++ )
-			{
-				var key = EdgeKey( verts[i], verts[(i + 1) % verts.Length] );
-				edgeFaceCount[key] = edgeFaceCount.GetValueOrDefault( key ) + 1;
-			}
-		}
-
-		var boundary = new HashSet<int>();
-
-		foreach ( var face in mesh.FaceHandles )
-		{
-			mesh.GetVerticesConnectedToFace( face, out var verts );
-			if ( verts == null ) continue;
-			for ( var i = 0; i < verts.Length; i++ )
-			{
-				var a = verts[i];
-				var b = verts[(i + 1) % verts.Length];
-				if ( edgeFaceCount[EdgeKey( a, b )] != 1 ) continue;
-				boundary.Add( a.Index );
-				boundary.Add( b.Index );
-			}
-		}
-
-		return boundary;
-	}
-
-	static long EdgeKey( VertexHandle a, VertexHandle b ) => ((long)Math.Min( a.Index, b.Index ) << 32) | (uint)Math.Max( a.Index, b.Index );
 
 	void DrawBrush( Vector3 position, Vector3 normal, PolygonMesh mesh = null )
 	{
@@ -714,17 +656,41 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		using ( Gizmo.Scope( "VertexIndicators" ) )
 		{
 			Gizmo.Draw.IgnoreDepth = true;
+			Gizmo.Draw.Color = Color.White.WithAlpha( 0.7f );
+			var transform = mesh.Transform;
+			var center = transform.PointToLocal( brushWorldPos );
+			Span<Vector3> batch = stackalloc Vector3[256];
+			int count = 0;
+			if ( LimitMode != DisplaceLimitMode.Vertices )
+			{
+				var brush = new Sphere( brushWorldPos, indicatorRadius );
+				foreach ( var face in mesh.SubdividedFaces )
+				{
+					if ( LimitMode == DisplaceLimitMode.Faces && !_allowedFaces.Contains( face ) ) continue;
+					foreach ( var point in mesh.GetSubdivisionSurface( face, brush ).Positions )
+					{
+						if ( ((point - center) * transform.Scale).LengthSquared > radiusSq ) continue;
+						batch[count++] = transform.PointToWorld( point );
+						if ( count < batch.Length ) continue;
+						Gizmo.Draw.Sprites( batch, 4f, null, false );
+						count = 0;
+					}
+				}
+			}
 
-			foreach ( var vertex in mesh.VertexHandles )
+			Gizmo.Draw.Sprites( batch[..count], 4f, null, false );
+			count = 0;
+			mesh.GetVerticesInSphere( new Sphere( brushWorldPos, indicatorRadius ), _brushVertices );
+			foreach ( var vertex in _brushVertices )
 			{
 				if ( !IsVertexAllowed( vertex ) ) continue;
 
-				var worldPos = mesh.Transform.PointToWorld( mesh.GetVertexPosition( vertex ) );
-				if ( (worldPos - brushWorldPos).LengthSquared > radiusSq ) continue;
-
-				Gizmo.Draw.Color = Color.White.WithAlpha( 0.7f );
-				Gizmo.Draw.Sprite( worldPos, 6f, null, false );
+				batch[count++] = transform.PointToWorld( mesh.GetVertexPosition( vertex ) );
+				if ( count < batch.Length ) continue;
+				Gizmo.Draw.Sprites( batch, 6f, null, false );
+				count = 0;
 			}
+			Gizmo.Draw.Sprites( batch[..count], 6f, null, false );
 		}
 	}
 }

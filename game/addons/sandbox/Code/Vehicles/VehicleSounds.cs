@@ -77,6 +77,8 @@ public sealed class VehicleCrashSound
 [Title( "Vehicle Sounds" ), Category( "Vehicles" ), Icon( "volume_up" )]
 public sealed class VehicleSounds : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Horn.UsesCreator;
+
 	[Property] public FourWheelVehicle Vehicle { get; set; }
 
 	/// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Sandbox;
+using Sandbox.Engine;
 using Sandbox.Network;
 
 namespace NetworkTests;
@@ -8,6 +9,48 @@ namespace NetworkTests;
 [TestClass]
 public class GameNetworkSystemCompatibilityTest
 {
+	[DataTestMethod]
+	[DataRow( -1, 0 )]
+	[DataRow( 1, 0 )]
+	[DataRow( 1, -1 )]
+	[DataRow( -1, 1 )]
+	[DataRow( 0, 1 )]
+	public void LobbyCompatibilityUsesOnlyNetworkProtocol( int apiOffset, int protocolOffset )
+	{
+		var lobby = new LobbyInformation
+		{
+			Data = new()
+			{
+				["api"] = (Protocol.Api + apiOffset).ToString(),
+				["protocol"] = (Protocol.Network + protocolOffset).ToString()
+			}
+		};
+
+		Assert.AreEqual( Protocol.Api + apiOffset, lobby.ApiVersion );
+		Assert.AreEqual( protocolOffset != 0, lobby.IsOutdated );
+		Assert.AreEqual( protocolOffset > 0, lobby.IsNewerVersion );
+	}
+
+	[TestMethod]
+	public void ReleasedServerIsJoinableAcrossApiVersions()
+	{
+		var lobby = new LobbyInformation { Data = new() { ["api"] = "39", ["protocol"] = "1132" } };
+		Assert.IsFalse( lobby.IsOutdated );
+		Assert.IsFalse( lobby.IsNewerVersion );
+	}
+
+	[TestMethod]
+	public void UnknownProtocolDefersToHandshakeEvenWithNewerApi()
+	{
+		var lobby = new LobbyInformation { Data = new() { ["api"] = (Protocol.Api + 1).ToString() } };
+		Assert.IsFalse( lobby.IsOutdated );
+		Assert.IsFalse( lobby.IsNewerVersion );
+
+		lobby.Data["protocol"] = "unknown";
+		Assert.IsFalse( lobby.IsOutdated );
+		Assert.IsFalse( lobby.IsNewerVersion );
+	}
+
 	[TestMethod]
 	public async Task SnapshotCallbacksDispatchToLegacyOverrides()
 	{

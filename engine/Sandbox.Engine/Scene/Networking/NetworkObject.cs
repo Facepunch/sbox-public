@@ -515,6 +515,23 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	private BBox _cachedLocalBounds;
 
 	/// <summary>
+	/// <see cref="GameObject.GetLocalBounds"/>, refreshed at most every half a second because it's slow
+	/// </summary>
+	internal BBox CachedLocalBounds
+	{
+		get
+		{
+			if ( _nextUpdateCachedBounds )
+			{
+				_nextUpdateCachedBounds = 0.5f;
+				_cachedLocalBounds = GameObject.GetLocalBounds();
+			}
+
+			return _cachedLocalBounds;
+		}
+	}
+
+	/// <summary>
 	/// Only cull this object if we've been invisible for this long.
 	/// </summary>
 	private const float CullDelay = 2f;
@@ -601,15 +618,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			return false;
 		}
 
-		if ( _nextUpdateCachedBounds )
-		{
-			// Let's update the cached local bounds every half a second.
-			_nextUpdateCachedBounds = 0.5f;
-			_cachedLocalBounds = GameObject.GetLocalBounds();
-		}
-
 		var shouldTransmitToAny = false;
-		var worldBounds = _cachedLocalBounds + GameObject.WorldPosition;
+		var worldBounds = CachedLocalBounds + GameObject.WorldPosition;
 		var timeNow = Time.Now;
 
 		var rootNetworkObject = RootNetworkObject;
@@ -841,21 +851,21 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			throw new( $"GameObject {GameObject.Id} ({GameObject.Name} has invalid parent" );
 		}
 
-		using var blobs = BlobDataSerializer.Capture();
-		var jsonData = NetworkJson.Serialize( GameObject, includeLocalObjects ? _handoffSerializeOptions : _createSerializeOptions );
+		// Snapshot objects share their snapshot's blob context. Standalone creates carry their own.
+		using var blobs = capture is null ? BlobDataSerializer.Capture() : null;
+		var jsonData = NetworkJson.Serialize( GameObject, includeLocalObjects ? _handoffSerializeOptions : _createSerializeOptions, capture );
 		if ( jsonData is null )
 		{
 			throw new( $"Unable to serialize {GameObject.Id} ({GameObject.Name})" );
 		}
 
-		capture?.AddObject( jsonData, blobs );
 		var create = new ObjectCreateMsg
 		{
 			Guid = GameObject.Id,
 			SnapshotVersion = GameObject._net.LocalSnapshotState.Version,
 			Transform = includeLocalObjects ? GameObject.Transform.TargetLocal : SampleLocal( Time.NowDouble ),
-			JsonData = capture is null ? jsonData : null,
-			BlobData = capture is null ? blobs.ToByteArray() : null,
+			JsonData = jsonData,
+			BlobData = blobs?.ToByteArray(),
 			Creator = Creator,
 			Parent = GameObject.Parent.Id,
 			Owner = Owner,
@@ -962,7 +972,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			}
 
 			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ) );
-			GameObject.NetworkRefresh( jsonObj );
+			GameObject.NetworkRefresh( jsonObj, source.IsHost );
 		}
 
 		UpdateFromRefresh( source, message.TableData, message.Snapshot );
@@ -1062,6 +1072,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	void OnOwnerChanged( Guid newOwner, Guid prevOwner )
 	{
+		GameObject.Scene?.UpdateNetworkObjectOwner( this, prevOwner );
+
 		var wasOwner = (prevOwner == Connection.Local.Id) || (prevOwner == Guid.Empty && Networking.IsHost);
 		var isOwner = (newOwner == Connection.Local.Id) || (newOwner == Guid.Empty && Networking.IsHost);
 

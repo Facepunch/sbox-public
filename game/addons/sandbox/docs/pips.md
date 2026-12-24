@@ -2,6 +2,10 @@
 
 The Pips overlay lets players select and edit nearby entities with the Select tool or by holding **C**. Hover a pip and its name fades in. Select it and the pip expands to show its icon while its controls and wires fade in.
 
+## Choose who controls an input
+
+Click the icon beside a key in the Inspector. **Creator** lets the player who spawned or pasted the object control it from anywhere. **Driver** uses the first occupied seat on the contraption. Each input has its own setting. A dash means the selected objects use different sources.
+
 ## Connect a wire
 
 Select a pip and hover an output on its right to reveal inputs on the left of other visible pips. The name appears above the pip, with toggles and other controls below it. Hold primary fire on the output, move to an input, and release to connect them. Releasing in empty space cancels the wire. Use Undo to remove the new connection.

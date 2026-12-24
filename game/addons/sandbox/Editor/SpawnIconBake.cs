@@ -15,9 +15,21 @@ internal sealed class SpawnIconBake( BakeCacheWriter cache )
 	int failed;
 	int empty;
 
+	static bool CanBake()
+	{
+		if ( BakeCacheWriter.IsSupported )
+			return true;
+
+		Log.Warning( "Run the bake in a developer build of the editor." );
+		return false;
+	}
+
 	[ConCmd( "bake_spawnicons_addons", ConVarFlags.Protected, Help = "Bake models from addons/content and addons/sandbox, the prefabs in local spawnlists and the local Sandbox entities into core/bake.cache." )]
 	internal static async Task BakeAddons()
 	{
+		if ( !CanBake() )
+			return;
+
 		try
 		{
 			using var writer = BakeCacheWriter.Open();
@@ -35,6 +47,9 @@ internal sealed class SpawnIconBake( BakeCacheWriter cache )
 	[ConCmd( "bake_spawnicons_mounts", ConVarFlags.Protected, Help = "Bake models and NPC, weapon and item prefabs from the named game mounts, or every installed one, into core/bake.cache. Saves after each mount." )]
 	internal static async Task BakeMounts( params string[] idents )
 	{
+		if ( !CanBake() )
+			return;
+
 		var mounts = MountDirectory.GetAll().ToArray();
 		if ( idents.Length == 0 )
 		{

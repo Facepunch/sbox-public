@@ -214,6 +214,7 @@ public class BakedLightTests
 		outdoor.Enabled = true;
 		outdoor.Attributes = null;
 		Assert.AreEqual( -1, LightProbeVolume.Choose( volumes, At( 0 ), At( 0 ), small, 0 ) );
+		Assert.AreEqual( 0, LightProbeVolume.Choose( volumes, new BBox( -small, small ) ), "static geometry can be grouped before GPU upload" );
 	}
 
 	/// <summary>

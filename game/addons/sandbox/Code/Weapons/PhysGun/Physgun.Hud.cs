@@ -1,5 +1,9 @@
 ﻿public partial class Physgun : ScreenWeapon
 {
+	public override bool WantsHideHud => _state.Active && _state.IsValid();
+
+	public override HudElement HiddenHudElements => HudElement.InteractionHints;
+
 	/// <summary>
 	/// Draws a targeting dot when the physgun is not holding an object.
 	/// </summary>

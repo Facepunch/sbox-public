@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <VersionPrefix>1.0.1</VersionPrefix>
@@ -22,6 +22,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+		<ProjectReference Include="../Sandbox.Desktop/Sandbox.Desktop.csproj" />
     <ProjectReference Include="../Sandbox.Bind/Sandbox.Bind.csproj" />
     <ProjectReference Include="../Sandbox.Compiling/Sandbox.Compiling.csproj" />
     <ProjectReference Include="../Sandbox.ContentBuild/Sandbox.ContentBuild.csproj" />

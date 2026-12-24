@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using NativeEngine;
+using Sandbox;
 using Sandbox.Audio;
+using Sandbox.Tasks;
 
 namespace ResourceTests;
 
@@ -16,7 +18,6 @@ public class AdpcmSoundTests
 
 	static string scratchName;
 	static string scratchPath;
-	static readonly List<HResourceManifest> manifests = new();
 
 	[ClassInitialize]
 	public static void CreateScratch( TestContext context )
@@ -24,15 +25,6 @@ public class AdpcmSoundTests
 		scratchName = $"vsnd_adpcm_{Guid.NewGuid():N}";
 		scratchPath = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", scratchName );
 		Directory.CreateDirectory( scratchPath );
-	}
-
-	// Release manifests in the engine run that created them. Class cleanup runs at the end of the assembly,
-	// after a test may have restarted the engine and freed them.
-	[TestCleanup]
-	public void DestroyManifests()
-	{
-		foreach ( var manifest in manifests ) g_pResourceSystem.DestroyResourceManifest( manifest );
-		manifests.Clear();
 	}
 
 	[ClassCleanup]
@@ -60,14 +52,21 @@ public class AdpcmSoundTests
 		return header.ToArray();
 	}
 
-	static byte[] Compile( int channels, byte[] header, int? headerCount = null )
+	internal static byte[] Compile( int channels, byte[] header, int? headerCount = null, byte format = FormatAdpcm, int size = MaxBlockBytes * 4 )
 	{
-		var stream = new byte[MaxBlockBytes * 4];
+		var stream = new byte[size];
+		if ( format == FormatAdpcm && header.Length >= 14 )
+		{
+			int block = BitConverter.ToUInt16( header, 12 );
+			for ( int i = 0; block >= 7 * channels && i + block <= size; i += block )
+				for ( int c = 0; c < channels; c++ )
+					stream[i + channels + 2 * c] = 16;
+		}
 
 		var data = new MemoryStream();
 		using var w = new BinaryWriter( data );
 		w.Write( (ushort)22050 );
-		w.Write( (byte)FormatAdpcm );
+		w.Write( format );
 		w.Write( (byte)channels );
 		w.Write( -1 );
 		w.Write( stream.Length );
@@ -97,35 +96,105 @@ public class AdpcmSoundTests
 		return file.ToArray();
 	}
 
-	static CSfxTable Load( byte[] file )
+	static SoundFile Load( byte[] file )
 	{
 		var name = $"{scratchName}/{Guid.NewGuid():N}.vsnd";
 		File.WriteAllBytes( Path.Combine( scratchPath, Path.GetFileName( name ) + "_c" ), file );
 
-		var manifest = g_pResourceSystem.LoadResourceInManifest( name );
-		manifests.Add( manifest );
-
-		var timer = Stopwatch.StartNew();
-		while ( !g_pResourceSystem.IsManifestLoaded( manifest ) )
-		{
-			Assert.IsTrue( timer.Elapsed < TimeSpan.FromSeconds( 10 ), "Sound resource did not load" );
-			g_pResourceSystem.UpdateSimple();
-			Thread.Sleep( 1 );
-		}
-
-		var sound = g_pSoundSystem.PrecacheSound( name );
-		if ( sound.IsNull ) Assert.Inconclusive( "Native sound system can't load compiled sounds on this machine (no audio device?)" );
-
-		if ( sound.IsValidForPlayback() ) g_pSoundSystem.PreloadSound( sound );
-		return sound;
+		return SoundFile.Load( name );
 	}
 
-	// The headless host never finishes loading a compiled sound's samples, so these look at whether the mixer takes the header
-	static bool MixerAccepts( CSfxTable sound )
+	[TestMethod]
+	public void CompiledPcmSharesSamplesAcrossVoices()
 	{
-		Assert.IsTrue( sound.IsValidForPlayback() );
-		using var sampler = new AudioSampler( sound.CreateMixer() );
-		return sampler.ShouldContinueMixing;
+		// Reuse the compiled resource layout with a mono PCM8 payload and no ADPCM header.
+		var file = Compile( 1, [], format: (byte)SoundFormat.PCM8 );
+		file[^(MaxBlockBytes * 4)] = 224;
+		var name = $"{scratchName}/{Guid.NewGuid():N}.vsnd";
+		File.WriteAllBytes( Path.Combine( scratchPath, Path.GetFileName( name ) + "_c" ), file );
+
+		using var scope = SyncContext.Scope( SyncContext.MainThread );
+		var sound = SoundFile.Load( name );
+		Assert.IsNotNull( sound );
+		var timer = Stopwatch.StartNew();
+		var load = sound.LoadAsync();
+		Assert.AreSame( load, sound.LoadAsync() );
+		while ( !load.IsCompleted )
+		{
+			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10, "PCM header did not load" );
+			g_pResourceSystem.UpdateSimple();
+			SyncContext.MainThread.ProcessQueue();
+			Thread.Sleep( 1 );
+		}
+		Assert.IsTrue( load.GetAwaiter().GetResult() );
+
+		var clip = sound.CreateVoice() as PcmClip;
+		Assert.IsNotNull( clip );
+		Assert.AreEqual( 0x6060, (int)clip.GetSamples( false )[0] );
+		using var first = new SoundHandle( sound, null, 0 );
+		using var second = new SoundHandle( sound, null, 0 );
+		Assert.IsNotNull( first.sampler );
+		Assert.IsNotNull( second.sampler );
+		first.sampler.SamplePosition = 100;
+		Assert.AreEqual( 0, second.sampler.SamplePosition );
+		var shared = sound.CreateVoice();
+		Assert.AreSame( clip, shared );
+	}
+
+	[TestMethod]
+	public void DecodesWholeAdpcmBlocksOnce()
+	{
+		// 500 frames occupy 256 bytes per mono block.
+		var file = Compile( 1, WaveHeader( 1, 500 ) );
+		BitConverter.GetBytes( (short)1234 ).CopyTo( file, file.Length - MaxBlockBytes * 4 + 5 );
+		var sound = Load( file );
+		using var scope = SyncContext.Scope( SyncContext.MainThread );
+		var samples = sound.GetSamplesAsync();
+		var timer = Stopwatch.StartNew();
+		while ( !samples.IsCompleted )
+		{
+			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10 );
+			SyncContext.MainThread.ProcessQueue();
+			Thread.Sleep( 1 );
+		}
+		var pcm = samples.GetAwaiter().GetResult();
+		Assert.AreEqual( 500 * 64, pcm.Length );
+		Assert.AreEqual( (short)1234, pcm[0] );
+		Assert.AreSame( sound.CreateVoice(), sound.CreateVoice() );
+	}
+
+	static bool DecoderAccepts( SoundFile sound )
+	{
+		using var scope = SyncContext.Scope( SyncContext.MainThread );
+		var task = sound.LoadAsync();
+		var timer = Stopwatch.StartNew();
+		while ( !task.IsCompleted )
+		{
+			Assert.IsTrue( timer.Elapsed.TotalSeconds < 10 );
+			g_pResourceSystem.UpdateSimple();
+			SyncContext.MainThread.ProcessQueue();
+			Thread.Sleep( 1 );
+		}
+		return task.GetAwaiter().GetResult();
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void PreloadRequiresCompleteStream( bool truncated )
+	{
+		var file = Compile( 1, WaveHeader( 1, 500 ) );
+		var sound = Load( truncated ? file[..^1] : file );
+		Assert.AreEqual( !truncated, DecoderAccepts( sound ) );
+		Assert.AreEqual( !truncated, sound.IsValidForPlayback );
+		if ( truncated )
+		{
+			Assert.IsNull( sound.CreateVoice() );
+			return;
+		}
+
+		using var sampler = new AudioSampler( sound.CreateVoice() );
+		Assert.IsTrue( sampler.IsReadyToMix && sampler.ShouldContinueMixing );
 	}
 
 	[TestMethod]
@@ -135,7 +204,7 @@ public class AdpcmSoundTests
 	public void BlockThatFitsTheDecoderIsAccepted( int channels, int samplesPerBlock )
 	{
 		Assert.IsTrue( BlockBytes( channels, samplesPerBlock ) <= MaxBlockBytes );
-		Assert.IsTrue( MixerAccepts( Load( Compile( channels, WaveHeader( channels, samplesPerBlock ) ) ) ) );
+		Assert.IsTrue( DecoderAccepts( Load( Compile( channels, WaveHeader( channels, samplesPerBlock ) ) ) ) );
 	}
 
 	[TestMethod]
@@ -145,7 +214,7 @@ public class AdpcmSoundTests
 	public void BlockLargerThanTheDecoderBufferIsRefused( int channels, int samplesPerBlock )
 	{
 		Assert.IsTrue( BlockBytes( channels, samplesPerBlock ) > MaxBlockBytes );
-		Assert.IsFalse( MixerAccepts( Load( Compile( channels, WaveHeader( channels, samplesPerBlock ) ) ) ) );
+		Assert.IsFalse( DecoderAccepts( Load( Compile( channels, WaveHeader( channels, samplesPerBlock ) ) ) ) );
 	}
 
 	[TestMethod]
@@ -158,26 +227,19 @@ public class AdpcmSoundTests
 	[DataRow( 1, 0, 500, 7 )]
 	public void HeaderTheDecoderCannotUseIsRefused( int channels, int headerChannels, int samplesPerBlock, int coefficients )
 	{
-		Assert.IsFalse( MixerAccepts( Load( Compile( channels, WaveHeader( headerChannels, samplesPerBlock, coefficients ) ) ) ) );
+		Assert.IsFalse( DecoderAccepts( Load( Compile( channels, WaveHeader( headerChannels, samplesPerBlock, coefficients ) ) ) ) );
 	}
 
 	[TestMethod]
-	public unsafe void SoundWithoutAHeaderIsRefused()
+	public void SoundWithoutAHeaderIsRefused()
 	{
-		// What SoundFile.FromPcm creates for 32 bit samples
-		var samples = new byte[1024];
-		fixed ( byte* data = samples )
-		{
-			var sound = g_pSoundSystem.CreateSound( $"adpcm_test_{Guid.NewGuid():N}.vsnd", 1, 22050, FormatAdpcm, samples.Length, 1f, -1, 0, (IntPtr)data, samples.Length );
-			Assert.IsFalse( sound.IsNull );
-			Assert.IsFalse( MixerAccepts( sound ) );
-		}
+		Assert.IsFalse( DecoderAccepts( Load( Compile( 1, [] ) ) ) );
 	}
 
 	[TestMethod]
 	public void HeaderLargerThanTheDataBlockIsRefused()
 	{
 		var sound = Load( Compile( 1, WaveHeader( 1, 500 ), headerCount: 1 << 20 ) );
-		Assert.IsFalse( sound.IsValidForPlayback() );
+		Assert.IsFalse( DecoderAccepts( sound ) );
 	}
 }

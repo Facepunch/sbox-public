@@ -7,7 +7,7 @@ namespace UITests.Controls;
 /// <summary>
 /// Exercises ranged property editors used by Sandbox Mode.
 /// </summary>
-[TestClass]
+[TestClass, DoNotParallelize]
 public class SliderControlTests
 {
 	/// <summary>

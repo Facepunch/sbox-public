@@ -261,8 +261,20 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 			Log.Info( $"Syncing {sourceCommit} to public branch {publicBranch}" );
 		}
 
-		// The build output doesn't come from the clone, so hash it while the clone is made
-		var buildArtifactsTask = Task.Run( () => HashBuildArtifacts( repositoryRoot ) );
+		// Hash the original checkout while the temporary clone is created and filtered.
+		// Report failures here so joining the task cannot mask a filter error.
+		var buildArtifactsTask = Task.Run( () =>
+		{
+			try
+			{
+				return HashBuildArtifacts( repositoryRoot );
+			}
+			catch ( Exception ex )
+			{
+				Log.Error( $"Failed to hash build artifacts: {ex}" );
+				return null;
+			}
+		} );
 
 		var filteredRepoPath = IsMaster ? CreateShallowClone( repositoryRoot ) : CreateBranchClone( repositoryRoot, sourceCommit );
 		if ( string.IsNullOrEmpty( filteredRepoPath ) )
@@ -275,38 +287,17 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		{
 			var relativeFilteredPath = GetRelativeWorkingDirectory( filteredRepoPath );
 
-			var buildArtifacts = buildArtifactsTask.GetAwaiter().GetResult();
-			if ( buildArtifacts is null )
-			{
-				return false;
-			}
-
 			// Make certain we dont have any stray files in our shallow clone
 			if ( !CleanIgnoredFiles( relativeFilteredPath ) )
 			{
 				return false;
 			}
 
-			// LFS tracked files in the HEAD of the shallow clone
-			var shallowLfsPaths = GetCurrentLfsFiles( relativeFilteredPath );
-			if ( shallowLfsPaths is null )
-			{
-				return false;
-			}
-
-			var lfsArtifacts = ReadLfsArtifacts( filteredRepoPath, shallowLfsPaths );
-			if ( lfsArtifacts is null )
-			{
-				return false;
-			}
-
-			var uploadedArtifacts = new List<ArtifactFileInfo>();
-			var uniqueArtifacts = AddToManifest( buildArtifacts.Concat( lfsArtifacts ), uploadedArtifacts );
-
-			if ( !TryUploadArtifacts( uniqueArtifacts, remoteBase, dryRun ) )
-			{
-				return false;
-			}
+			// Read LFS pointers before the filter strips them from the clone.
+			var paths = GetCurrentLfsFiles( relativeFilteredPath );
+			if ( paths is null ) return false;
+			var lfsArtifacts = ReadLfsArtifacts( filteredRepoPath, paths );
+			if ( lfsArtifacts is null ) return false;
 
 			// Run git-filter-repo to filter out unwanted paths.
 			// LFS pointer blobs are detected and stripped inline by the Python
@@ -322,12 +313,25 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 				return false;
 			}
 
-			LogFilteredHistory( relativeFilteredPath );
+			var publicCommitHash = ResolveCommit( "HEAD", relativeFilteredPath );
+			if ( publicCommitHash is null )
+				return false;
 
-			var publicCommitHash = dryRun
-				? "000000"
-				: PushToPublicRepository( relativeFilteredPath );
-			if ( string.IsNullOrEmpty( publicCommitHash ) )
+			LogFilteredHistory( relativeFilteredPath, publicCommitHash );
+
+			var privateCommitHash = sourceCommit ?? ResolveCommit( "HEAD" );
+			if ( privateCommitHash is null ) return false;
+
+			var buildArtifacts = buildArtifactsTask.GetAwaiter().GetResult();
+			if ( buildArtifacts is null )
+			{
+				return false;
+			}
+
+			var uploadedArtifacts = new List<ArtifactFileInfo>();
+			var uniqueArtifacts = AddToManifest( buildArtifacts.Concat( lfsArtifacts ), uploadedArtifacts );
+
+			if ( !TryUploadArtifacts( uniqueArtifacts, remoteBase, dryRun ) )
 			{
 				return false;
 			}
@@ -341,17 +345,10 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 				return true;
 			}
 
-			if ( !UploadManifest( publicCommitHash, uploadedArtifacts, remoteBase ) )
-			{
-				return false;
-			}
-
 			// Also upload a copy of the manifest indexed by the private commit hash.
 			// This lets CI running in the private repo resolve artifacts directly from
 			// its own git history without needing to know the public commit hash.
-			var privateCommitHash = sourceCommit ?? GetPrivateCommitHash();
-			if ( !string.IsNullOrEmpty( privateCommitHash ) &&
-				!string.Equals( privateCommitHash, publicCommitHash, StringComparison.OrdinalIgnoreCase ) )
+			if ( !string.Equals( privateCommitHash, publicCommitHash, StringComparison.OrdinalIgnoreCase ) )
 			{
 				if ( !UploadManifest( privateCommitHash, uploadedArtifacts, remoteBase ) )
 				{
@@ -359,10 +356,17 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 				}
 			}
 
+			if ( !UploadManifest( publicCommitHash, uploadedArtifacts, remoteBase ) )
+			{
+				return false;
+			}
+
 			var manifestTotalBytes = CalculateArtifactTotalSize( uploadedArtifacts );
 			Log.Info( $"Total manifest artifact size: {Utility.FormatSize( manifestTotalBytes )}" );
 
-			return true;
+			// Setup resolves the manifest by commit. Advance the branch only when both
+			// manifest keys and every file they reference are available.
+			return PushToPublicRepository( relativeFilteredPath );
 		}
 		finally
 		{
@@ -383,6 +387,9 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 					Log.Warning( $"Failed to clean up temporary directory: {ex.Message}" );
 				}
 			}
+
+			// The filter can fail before the hash results are consumed.
+			buildArtifactsTask.Wait();
 		}
 	}
 
@@ -393,6 +400,8 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 
 		Log.Info( "Creating clone for filtering..." );
 
+		// Keep the clone isolated. Borrowing the checkout's objects also brings in tags
+		// outside the shallow history, changing the commits produced by the filter.
 		// LFS content is read from this checkout's object store, the clone only needs the pointers
 		var environment = new Dictionary<string, string> { ["GIT_LFS_SKIP_SMUDGE"] = "1" };
 
@@ -461,10 +470,10 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 	}
 
 	/// <summary>The full hash of <paramref name="revision"/> in this repository; null when it doesn't resolve.</summary>
-	private static string ResolveCommit( string revision )
+	private static string ResolveCommit( string revision, string workingDirectory = null )
 	{
 		string hash = null;
-		Utility.RunProcess( "git", $"rev-parse --verify --quiet \"{revision}^{{commit}}\"", onDataReceived: ( _, e ) =>
+		Utility.RunProcess( "git", $"rev-parse --verify --quiet \"{revision}^{{commit}}\"", workingDirectory, onDataReceived: ( _, e ) =>
 		{
 			if ( !string.IsNullOrWhiteSpace( e.Data ) )
 				hash ??= e.Data.Trim().ToLowerInvariant();
@@ -479,11 +488,10 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 	}
 
 	/// <summary>How many commits the filtered history has, and its head.</summary>
-	private static void LogFilteredHistory( string relativeRepoPath )
+	private static void LogFilteredHistory( string relativeRepoPath, string head )
 	{
-		string count = null, head = null;
+		string count = null;
 		Utility.RunProcess( "git", "rev-list --count HEAD", relativeRepoPath, onDataReceived: ( _, e ) => count ??= string.IsNullOrWhiteSpace( e.Data ) ? null : e.Data.Trim() );
-		Utility.RunProcess( "git", "rev-parse HEAD", relativeRepoPath, onDataReceived: ( _, e ) => head ??= string.IsNullOrWhiteSpace( e.Data ) ? null : e.Data.Trim() );
 		Log.Info( $"Filtered history: {count} commit(s), head {head}" );
 	}
 
@@ -547,6 +555,13 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 			files.UnionWith( matcher.GetResultsInFullPath( buildArtifactsRoot ) );
 		}
 
+		// Unlike the other managed hosts, the desktop launcher is a complete native executable.
+		foreach ( var name in new[] { "sbox-launcher.exe", "sbox-launcher" } )
+		{
+			var launcher = Path.Combine( repositoryRoot, "game", name );
+			if ( File.Exists( launcher ) ) files.Add( launcher );
+		}
+
 		var binaries = files.Count;
 		files.UnionWith( GetRuntimeAssetFiles( repositoryRoot ) );
 
@@ -605,7 +620,7 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		return runtimeAssets;
 	}
 
-	private static HashSet<string> GetTrackedGamePaths( string repositoryRoot )
+	internal static HashSet<string> GetTrackedGamePaths( string repositoryRoot )
 	{
 		var info = new ProcessStartInfo( "git", "ls-files --cached -z -- game" )
 		{
@@ -841,7 +856,7 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		return true;
 	}
 
-	private string PushToPublicRepository( string relativeRepoPath )
+	private bool PushToPublicRepository( string relativeRepoPath )
 	{
 		Log.Info( IsMaster ? "Pushing filtered branch and tags to public..." : $"Pushing filtered branch to public {publicBranch}..." );
 
@@ -849,7 +864,7 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		if ( string.IsNullOrEmpty( token ) )
 		{
 			Log.Error( "SYNC_GITHUB_TOKEN environment variable not set" );
-			return null;
+			return false;
 		}
 
 		var publicUrl = $"https://x-access-token:{token}@github.com/{PUBLIC_REPO}.git";
@@ -859,7 +874,7 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 			if ( !Utility.RunProcess( "git", $"remote set-url public \"{publicUrl}\"", relativeRepoPath ) )
 			{
 				Log.Error( "Failed to configure public remote" );
-				return null;
+				return false;
 			}
 		}
 
@@ -871,51 +886,10 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		if ( !Utility.RunProcess( "git", push, relativeRepoPath ) )
 		{
 			Log.Error( "Failed to push to public repository" );
-			return null;
+			return false;
 		}
 
-		string publicCommitHash = null;
-		if ( !Utility.RunProcess( "git", "rev-parse HEAD", relativeRepoPath, onDataReceived: ( _, e ) =>
-		{
-			if ( !string.IsNullOrWhiteSpace( e.Data ) )
-			{
-				publicCommitHash ??= e.Data.Trim();
-			}
-		} ) )
-		{
-			Log.Error( "Failed to retrieve public commit hash" );
-			return null;
-		}
-
-		if ( string.IsNullOrWhiteSpace( publicCommitHash ) )
-		{
-			Log.Error( "Public commit hash was empty" );
-			return null;
-		}
-
-		Log.Info( $"Public repository commit hash: {publicCommitHash}" );
-
-		return publicCommitHash;
-	}
-
-	/// <summary>
-	/// Returns the HEAD commit hash of the private (current) repository.
-	/// </summary>
-	private static string GetPrivateCommitHash()
-	{
-		string hash = null;
-		Utility.RunProcess( "git", "rev-parse HEAD", onDataReceived: ( _, e ) =>
-		{
-			if ( !string.IsNullOrWhiteSpace( e.Data ) )
-				hash ??= e.Data.Trim();
-		} );
-
-		if ( string.IsNullOrEmpty( hash ) )
-		{
-			Log.Warning( "Failed to resolve private commit hash; private-keyed manifest will not be uploaded." );
-		}
-
-		return hash;
+		return true;
 	}
 
 	private static HashSet<string> GetCurrentLfsFiles( string relativeRepoPath )
@@ -1057,6 +1031,8 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 	{
 		var totalBytes = artifacts.Sum( artifact => artifact.Artifact.Size );
 		Log.Info( $"{artifacts.Count} unique artifacts ({Utility.FormatSize( totalBytes )})" );
+
+		if ( artifacts.Count == 0 ) return true;
 
 		var (previousCommit, previousHashes) = GetPreviouslyUploadedHashes();
 		var uploads = artifacts.Where( artifact => !previousHashes.Contains( artifact.Artifact.Sha256 ) ).ToList();

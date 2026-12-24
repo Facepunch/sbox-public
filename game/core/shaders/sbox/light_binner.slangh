@@ -7,11 +7,14 @@
 #include "sbox/samplers.slangh"
 #include "sbox/classes/binned_light.slangh"
 
+// Projection in Attributes.y and independent switches in Attributes.w.
 enum EnvMapFlags
 {
     ProjectionBox,
     ProjectionSphere,
-    ProjectionNoParallax
+    ProjectionNoParallax,
+
+    ContactHardening = 0x100,
 };
 
 // The view's light counts, baked light mapping and ambient light: ViewLightingConfigV2's block of its environment
@@ -29,7 +32,7 @@ struct BinnedEnvMap
     float4 BoxMaxs;
     float4 Color; // w - feathering
     float4 NormalizationSH; // Unused
-    uint4   Attributes; // x = cubemap texture index, y = flags (future), z = unused, w = unused
+    uint4   Attributes; // x = cubemap texture index, y = projection, z = priority, w = flags
 
     uint GetCubemapIndex() { return Attributes.x; }
 };

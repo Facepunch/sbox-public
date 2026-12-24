@@ -46,13 +46,68 @@ public class MouseClickTests
 		Button( false, 3 );
 		Assert.AreEqual( 1, panel.TripleClicks );
 	}
+
+	/// <summary>
+	/// A press can close the UI it lands on, handing the mouse back to the game before the button's let go. The release
+	/// goes to the game, so the UI has to drop the press itself or it's still dragging when it next gets the mouse.
+	/// </summary>
+	[TestMethod]
+	[DataRow( InputContext.InputState.Ignore )]
+	[DataRow( InputContext.InputState.Game )]
+	public void LosingTheMouseLetsGoOfWhatWasPressed( object newState )
+	{
+		using var surface = new UISurface();
+		var panel = new Recorder { Parent = surface.Root };
+		var context = new InputContext { TargetUISystem = surface.System };
+		var mouse = surface.Input.MouseStates[0];
+
+		context.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
+		context.IN_Button( true, ButtonCode.MouseLeft, ButtonCode.MouseLeft, false, default );
+		mouse.Update( true, panel );
+		mouse.DragTarget = panel;
+		mouse.Dragged = true;
+		panel.SetMouseCapture( true );
+
+		context.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
+		Assert.IsTrue( mouse.Dragged, "Keeping the mouse keeps the drag" );
+		Assert.IsTrue( context.MouseCapture );
+
+		context.UpdateInputFromUI( (InputContext.InputState)newState, null, InputContext.InputState.Game, null );
+		Assert.IsFalse( panel.HasMouseCapture );
+		Assert.IsFalse( context.MouseCapture );
+		Assert.IsFalse( mouse.Pressed );
+		Assert.IsFalse( mouse.Dragged );
+		Assert.IsNull( mouse.DragTarget );
+		Assert.IsFalse( surface.Input.GetInputData().Mouse0 );
+	}
+
+	[TestMethod]
+	public void OnlyTheCapturingContextReleasesTheMouseOnFocusLoss()
+	{
+		using var menu = new UISurface();
+		using var game = new UISurface();
+		var panel = new Recorder { Parent = menu.Root };
+		var owner = new InputContext { TargetUISystem = menu.System };
+		var other = new InputContext { TargetUISystem = game.System };
+		owner.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
+		other.UpdateInputFromUI( InputContext.InputState.UI, null, InputContext.InputState.UI, null );
+
+		panel.SetMouseCapture( true );
+		Assert.IsFalse( other.MouseCapture );
+		other.ReleaseAllButtons();
+		Assert.IsTrue( owner.MouseCapture );
+		owner.ReleaseAllButtons();
+		Assert.IsFalse( panel.HasMouseCapture );
+		Assert.IsFalse( owner.MouseCapture );
+	}
+
 	[TestMethod]
 	public void GameInputReportsPressCountButKeepsGestureEventsOnRelease()
 	{
 		using var surface = new UISurface();
 		var panel = new Recorder { Parent = surface.Root };
 		var context = new InputContext { TargetUISystem = surface.System, timeSinceClick = 1 };
-		context.UpdateInputFromUI( InputContext.InputState.UI, panel, false, InputContext.InputState.UI, panel );
+		context.UpdateInputFromUI( InputContext.InputState.UI, panel, InputContext.InputState.UI, panel );
 		void Button( bool down )
 		{
 			context.IN_Button( down, ButtonCode.MouseLeft, ButtonCode.MouseLeft, false, default );

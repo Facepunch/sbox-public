@@ -243,7 +243,7 @@ public sealed partial class PlayerController
 		copy = new FirstPersonBodyCopy( source, Scene.SceneWorld );
 		for ( int i = 0; i < copy.BoneMap.Length; i++ )
 		{
-			var bone = _firstPersonBodyModel.Bones.GetBone( source.Model.Bones.AllBones[i].Name );
+			var bone = _firstPersonBodyModel.Bones.GetBone( source.Model.Bones.AllBones[i].NameToken );
 			copy.BoneMap[i] = (bone?.Index ?? -1, bone is not null && _firstPersonUpperBody[bone.Index]);
 		}
 		_firstPersonBodyCopies.Add( renderer, copy );

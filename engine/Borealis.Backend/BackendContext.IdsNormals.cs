@@ -60,7 +60,9 @@ internal sealed partial class BackendContext
 		var previous = previousTransforms?.Resource as BackendBuffer;
 		if ( motionOutput is not null && previous is null ) motionOutput = null;
 		if ( output is null && motionOutput is null ) return false;
-		if ( !device.ResolvesIds || device.ExistingVisibility( view ) is not { } visibility || !IdsNormalsReady( visibility ) )
+		// With no GPU-driven draws to resize the view, its ids can still match the previous frame's depth target.
+		if ( !device.ResolvesIds || device.ExistingVisibility( view ) is not { } visibility || !IdsNormalsReady( visibility )
+			|| visibility.Width != depthTexture.Width || visibility.Height != depthTexture.Height || visibility.Samples != depthTexture.Samples )
 		{
 			System.Threading.Interlocked.Increment( ref device.IdsNormalsSkipped );
 			return false;

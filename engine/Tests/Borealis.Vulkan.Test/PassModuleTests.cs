@@ -1,8 +1,8 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
-using Borealis.Source2.Shaders;
+using Borealis.Content;
+using Borealis.Shaders;
 using Borealis.Slang;
 using System.IO;
 
@@ -220,7 +220,11 @@ public class PassModuleTests : GpuTest
 	/// steps doesn't read it as zeros (the scene editor's translate gizmo lost an axis line that way).
 	/// </summary>
 	[TestMethod]
-	public void ExpandedLinesInBuffersOfTheirOwnDraw()
+	// At identity projection one pixel spans 2/64 world units. A five-pixel
+	// line should clear one pixel of depth difference but remain hidden behind four.
+	[DataRow( 0.53125f, 5 )]
+	[DataRow( 0.625f, 0 )]
+	public void ExpandedLinesInBuffersOfTheirOwnDraw( float occluder, int expected )
 	{
 		const int Size = 64;
 		using var backend = new BackendDevice( Device );
@@ -233,6 +237,7 @@ public class PassModuleTests : GpuTest
 		// World space is clip space: x and y -1 to 1 across the target, depth 0.5
 		var view = new Borealis.Gpu.ViewConstants { InvViewportSize = new Vector2( 1.0f / Size, 1.0f / Size ), ViewportSize = new Vector2( Size, Size ), CameraDirWs = new Vector3( 0, 0, 1 ), CameraUpDirWs = new Vector3( 0, 1, 0 ) };
 		System.Runtime.CompilerServices.Unsafe.As<Matrix, System.Numerics.Matrix4x4>( ref view.WorldToProjection ) = System.Numerics.Matrix4x4.Identity;
+		view.ViewToProjection = view.WorldToProjection;
 		var viewBytes = new byte[Borealis.Gpu.ViewConstants.NativeSize];
 		System.Runtime.InteropServices.MemoryMarshal.Write( viewBytes, in view );
 
@@ -259,22 +264,25 @@ public class PassModuleTests : GpuTest
 		list.UpdateTexture( white, (ReadOnlySpan<byte>)[255, 255, 255, 255], 0, 0, 1, 1 );
 		list.Barrier( TextureBarrier.Transition( white, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.FragmentShader, MemoryAccess.ShaderRead ) );
 		list.Barrier( TextureBarrier.Transition( color, ImageLayout.Undefined, ImageLayout.ColorTarget, PipelineStage.None, MemoryAccess.None, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
-		list.BeginRendering( [ColorTarget.Of( color, System.Numerics.Vector4.Zero )] );
+		var depth = Device.CreateTexture( TextureInfo.RenderTarget( Size, Size, Format.D32FloatS8Uint, name: "EdgeDepth" ) );
+		list.Barrier( TextureBarrier.Transition( depth, ImageLayout.Undefined, ImageLayout.DepthTarget, PipelineStage.TopOfPipe, MemoryAccess.None,
+			PipelineStage.EarlyFragmentTests | PipelineStage.LateFragmentTests, MemoryAccess.DepthTargetWrite ) );
+		list.BeginRendering( [ColorTarget.Of( color, System.Numerics.Vector4.Zero )], DepthTarget.Of( depth, occluder ) );
 		var viewport = new System.Numerics.Vector4( 0, 0, Size, Size );
-		Assert.IsTrue( drawer.Draw( list, line, attributes, Format.RGBA8Unorm, 1, horizontal, 0, VertexStreamLayout.EngineVertex, 2, PrimitiveTopology.LineList, viewport ) );
-		Assert.IsTrue( drawer.Draw( list, line, attributes, Format.RGBA8Unorm, 1, vertical, 0, VertexStreamLayout.EngineVertex, 2, PrimitiveTopology.LineList, viewport ) );
+		Assert.IsTrue( drawer.Draw( list, line, attributes, Format.RGBA8Unorm, Format.D32FloatS8Uint, 1, horizontal, 0, VertexStreamLayout.EngineVertex, 2, PrimitiveTopology.LineList, viewport ) );
+		Assert.IsTrue( drawer.Draw( list, line, attributes, Format.RGBA8Unorm, Format.D32FloatS8Uint, 1, vertical, 0, VertexStreamLayout.EngineVertex, 2, PrimitiveTopology.LineList, viewport ) );
 		list.EndRendering();
 		Device.Wait( Device.Submit( list ) );
 
 		var pixels = ReadBack( color, ImageLayout.ColorTarget );
-		Save( pixels, Size, Size, "expanded-lines-own-buffers" );
+		Save( pixels, Size, Size, expected > 0 ? "expanded-lines-own-buffers" : "expanded-lines-occluded" );
 		Assert.AreEqual( 0, errors.Count, string.Join( "\n", errors ) );
 
 		// Lines fade over a pixel at their edges: what they cover across a row or down a column adds up to their thickness
 		float Down( int x ) => Enumerable.Range( 0, Size ).Sum( y => Pixel( pixels, Size, x, y ).R / 255f );
 		float Across( int y ) => Enumerable.Range( 0, Size ).Sum( x => Pixel( pixels, Size, x, y ).R / 255f );
-		Assert.AreEqual( 5, Down( 20 ), 0.25f, "the horizontal line crosses x 20" );
-		Assert.AreEqual( 5, Across( 32 ), 0.25f, "the vertical line crosses y 32" );
+		Assert.AreEqual( expected, Down( 20 ), 0.25f, "the horizontal line crosses x 20" );
+		Assert.AreEqual( expected, Across( 32 ), 0.25f, "the vertical line crosses y 32" );
 	}
 
 	/// <summary>

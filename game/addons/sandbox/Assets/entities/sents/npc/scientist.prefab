@@ -229,8 +229,7 @@
               {
                 "Id": "ac691bb6-27ca-4897-9363-1c707b16d34e",
                 "Path": "models/citizen_clothes/shoes/boots/black_boots.clothing"
-              },
-              "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing"
+              }
             ]
           },
           {
@@ -251,8 +250,7 @@
               {
                 "Id": "ac691bb6-27ca-4897-9363-1c707b16d34e",
                 "Path": "models/citizen_clothes/shoes/boots/black_boots.clothing"
-              },
-              "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing"
+              }
             ]
           },
           {
@@ -273,8 +271,7 @@
               {
                 "Id": "ac691bb6-27ca-4897-9363-1c707b16d34e",
                 "Path": "models/citizen_clothes/shoes/boots/black_boots.clothing"
-              },
-              "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing"
+              }
             ]
           },
           {
@@ -295,8 +292,7 @@
               {
                 "Id": "ac691bb6-27ca-4897-9363-1c707b16d34e",
                 "Path": "models/citizen_clothes/shoes/boots/black_boots.clothing"
-              },
-              "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing"
+              }
             ]
           },
           {
@@ -317,8 +313,7 @@
               {
                 "Id": "ac691bb6-27ca-4897-9363-1c707b16d34e",
                 "Path": "models/citizen_clothes/shoes/boots/black_boots.clothing"
-              },
-              "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing"
+              }
             ]
           },
           {
@@ -339,8 +334,7 @@
               {
                 "Id": "ac691bb6-27ca-4897-9363-1c707b16d34e",
                 "Path": "models/citizen_clothes/shoes/boots/black_boots.clothing"
-              },
-              "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing"
+              }
             ]
           }
         ]
@@ -571,10 +565,6 @@
                   "Path": "models/citizen_clothes/hair/moustache/moustache.clothing"
                 },
                 "Tint": 0.05999998
-              },
-              {
-                "Clothing": "models/citizen_clothes/hair/eyebrows_bushy/eyebrows_bushy.clothing",
-                "Tint": 0.1
               },
               {
                 "Clothing": {

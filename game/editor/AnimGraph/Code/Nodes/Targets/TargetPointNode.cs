@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Editor.AnimGraph.Nodes;
 
 /// <summary>
-/// Extracts a target's position as a vector.
+/// Extracts a target's position as a model-space vector.
 /// <br/><br/><b>Use when:</b>&#160;A vector-consuming node needs the positional component of a target.
 /// <br/><b>Important:</b>&#160;<b>Is World Space Target</b> controls how the incoming target is interpreted. The target input is required.
 /// </summary>

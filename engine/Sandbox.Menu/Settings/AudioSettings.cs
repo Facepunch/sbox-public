@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+﻿using Sandbox.Audio;
 
 namespace Sandbox.Internal;
 
@@ -11,12 +11,12 @@ public static partial class AudioSettings
 		public bool IsAvailable { get; private set; }
 		public bool IsDefault { get; private set; }
 
-		internal AudioDevice( string id, string name, AudioDeviceDesc desc )
+		internal AudioDevice( string id, string name )
 		{
 			Id = id;
 			Name = name;
-			IsAvailable = desc.IsAvailable;
-			IsDefault = desc.IsDefault;
+			IsAvailable = true;
+			IsDefault = string.IsNullOrEmpty( id );
 		}
 	}
 
@@ -26,7 +26,7 @@ public static partial class AudioSettings
 	/// <param name="id"></param>
 	public static void SetActiveDevice( string id )
 	{
-		g_pSoundSystem.SetActiveAudioDevice( id );
+		AudioOutput.SetDevice( id );
 	}
 
 	/// <summary>
@@ -35,7 +35,7 @@ public static partial class AudioSettings
 	/// <returns></returns>
 	public static AudioDevice GetActiveDevice()
 	{
-		var activeId = g_pSoundSystem.GetActiveAudioDevice();
+		var activeId = AudioOutput.DeviceId;
 		var devices = GetAudioDevices();
 		var device = devices.FirstOrDefault( d => d.Id == activeId );
 
@@ -86,15 +86,7 @@ public static partial class AudioSettings
 	/// </summary>
 	public static IEnumerable<AudioDevice> GetAudioDevices()
 	{
-		var deviceCount = g_pSoundSystem.GetNumAudioDevices();
-
-		for ( var i = 0; i < deviceCount; i++ )
-		{
-			yield return new AudioDevice(
-				g_pSoundSystem.GetAudioDeviceId( i ),
-				g_pSoundSystem.GetAudioDeviceName( i ),
-				g_pSoundSystem.GetAudioDeviceDesc( i )
-			);
-		}
+		foreach ( var (id, name) in AudioOutput.Devices() )
+			yield return new AudioDevice( id, name );
 	}
 }

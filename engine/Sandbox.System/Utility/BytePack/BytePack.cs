@@ -9,6 +9,9 @@ namespace Sandbox;
 /// </summary>
 internal partial class BytePack
 {
+	[AttributeUsage( AttributeTargets.Class, Inherited = false )]
+	internal sealed class ConstructibleAttribute : Attribute { }
+
 	readonly Dictionary<Type, Packer> types = new();
 	readonly Dictionary<Identifier, Packer> handlers = new();
 	readonly Dictionary<int, Packer> typeHandler = new();
@@ -101,7 +104,7 @@ internal partial class BytePack
 			data.Position = start;
 		}
 
-		return (T)Deserialize( ref data, 0 );
+		return (T)Deserialize( ref data, 0, typeof( T ) );
 	}
 
 	internal T DeserializeValue<T>( ref ByteStream data, int depth )
@@ -121,7 +124,7 @@ internal partial class BytePack
 			data.Position = start;
 		}
 
-		var value = Deserialize( ref data, depth );
+		var value = Deserialize( ref data, depth, typeof( T ) );
 		return value is null ? default : (T)value;
 	}
 
@@ -140,7 +143,7 @@ internal partial class BytePack
 		}
 	}
 
-	internal object Deserialize( ref ByteStream data, int depth )
+	internal object Deserialize( ref ByteStream data, int depth, Type declared = null )
 	{
 		if ( depth > MaxDepth )
 			throw new System.Exception( $"BytePack nesting depth exceeded ({MaxDepth}) - possible malicious payload" );
@@ -154,7 +157,8 @@ internal partial class BytePack
 
 			if ( p is not null )
 			{
-				return p.Read( ref data, depth );
+				p.AssertDeclared( declared );
+				return p.Read( ref data, depth, declared );
 			}
 
 			throw new System.Exception( $"Unhandled runtime ident {typeIdent}" );
@@ -162,7 +166,7 @@ internal partial class BytePack
 
 		if ( handlers.TryGetValue( h, out var typeInfo ) )
 		{
-			return typeInfo.Read( ref data, depth );
+			return typeInfo.Read( ref data, depth, declared );
 		}
 
 
@@ -246,6 +250,20 @@ internal partial class BytePack
 		}
 
 		throw new System.NotSupportedException( $"Unhandled type {t}" );
+	}
+
+	internal Type PeekRuntimeType( ref ByteStream data )
+	{
+		var start = data.Position;
+
+		try
+		{
+			return data.Read<Identifier>() == Identifier.Runtime ? GetOrCreatePacker( data.Read<int>() )?.TargetType : null;
+		}
+		finally
+		{
+			data.Position = start;
+		}
 	}
 
 	private Packer GetOrCreatePacker( Type type )

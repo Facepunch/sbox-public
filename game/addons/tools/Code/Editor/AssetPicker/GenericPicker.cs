@@ -302,35 +302,20 @@ public class GenericPicker : AssetPicker
 	async void HighlightPackage( Package package )
 	{
 		ConfirmButton.Enabled = false;
+		package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
+		if ( !IsValid ) return;
 
 		if ( AssetSystem.CanCloudInstall( package ) )
 		{
-			Asset a;
-			try
-			{
-				a = await AssetSystem.InstallAsync( package.FullIdent );
-			}
-			catch ( AggregateException ex )
-			{
-				Log.Error( ex, $"Failed to install package: {package.FullIdent}" );
-				return;
-			}
+			var a = await ResolvePackageAsset( package );
+			if ( !IsValid || a is null ) return;
 
-			if ( !IsValid ) return;
-
-			if ( a is not null )
-			{
-				EditorUtility.PlayAssetSound( a );
-
-				Assets = new List<Asset>() { a };
-				OnAssetHighlighted?.Invoke( Assets.ToArray() );
-			}
+			EditorUtility.PlayAssetSound( a );
+			Assets = new List<Asset>() { a };
+			OnAssetHighlighted?.Invoke( Assets.ToArray() );
 		}
 
-		package = await Package.FetchAsync( package.FullIdent, false );
-		if ( !IsValid ) return;
-
-		ConfirmButton.Enabled = IsSelectionValid( package );
+		if ( IsValid ) ConfirmButton.Enabled = IsSelectionValid( package );
 	}
 
 	protected override void OnKeyPress( KeyEvent e )

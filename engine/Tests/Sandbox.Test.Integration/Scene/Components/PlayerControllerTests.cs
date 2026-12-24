@@ -10,6 +10,113 @@ namespace SceneTests.Components;
 [TestClass]
 public partial class PlayerControllerTest
 {
+	public sealed class PressingOcclusionButton : Component, Component.IPressable
+	{
+		public int Presses { get; private set; }
+
+		public bool Press( Component.IPressable.Event e )
+		{
+			Presses++;
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// A named static box aligned with the eyes, at a position local to them (x forward, y left).
+	/// </summary>
+	static GameObject CreatePressingBox( Scene scene, string name, Transform eyes, Vector3 local, Vector3 size )
+	{
+		var go = scene.CreateObject();
+		go.Name = name;
+		go.WorldPosition = eyes.Position + eyes.Rotation * local;
+		go.WorldRotation = eyes.Rotation;
+		var collider = go.Components.Create<BoxCollider>( false );
+		collider.Scale = size;
+		collider.Static = true;
+		collider.Enabled = true;
+		return go;
+	}
+
+	/// <summary>
+	/// Every hit of the three look passes swept as the unmodified search sweeps them (full reach less the radius, radius 0, 2
+	/// and 4), for failure messages: what each pass returned, in order.
+	/// </summary>
+	static string DescribeLookPasses( Scene scene, PlayerController pc )
+	{
+		var eyes = pc.EyeTransform;
+		var hits = new List<SceneTraceResult>();
+		var parts = new List<string>();
+		for ( float f = 0.0f; f <= 4.0f; f += 2.0f )
+		{
+			scene.RunTraceAll( scene.Trace.Ray( eyes.Position, eyes.Position + eyes.Forward * (pc.ReachLength - f) )
+				.IgnoreGameObjectHierarchy( pc.GameObject ).Radius( f ).HitTriggers(), hits );
+			foreach ( var hit in hits )
+			{
+				var go = hit.Collider?.GameObject ?? hit.GameObject;
+				var name = go.IsValid() ? go.Name : "invalid";
+				parts.Add( $"radius {f}: {name} hit={hit.Hit} startedSolid={hit.StartedSolid} fraction={hit.Fraction:0.###}" );
+			}
+		}
+		return string.Join( "; ", parts );
+	}
+
+	/// <summary>
+	/// Issue 12276: a solid wall the eye ray stops at must stop the sphere passes too, so a button behind it can't be hovered
+	/// or pressed with Use. Covers the reported wall and a thinner wall with a button flush behind it. The sphere passes still
+	/// find a small button just off the aim in front of the wall, and the blocked button works once the wall is gone.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 4f, 64f, 8f )]
+	[DataRow( 0.5f, 41.25f, 2f )]
+	public void PressingDoesNotReachThroughThinWall( float wallThickness, float buttonDistance, float buttonSize )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		CreateFloor( scene );
+		var pc = CreatePlayer( scene, Vector3.Zero );
+		pc.EnablePressing = true;
+		pc.ReachLength = 130;
+		TickUntilGrounded( scene, pc );
+		scene.GameTick( 1.0 / 60 );
+
+		const float wallDistance = 40;
+		var wallFront = wallDistance - wallThickness * 0.5f;
+		var eyes = pc.EyeTransform;
+		var target = CreatePressingBox( scene, "Button", eyes, new Vector3( buttonDistance, 0, 0 ), new Vector3( buttonSize ) ).Components.Create<PressingOcclusionButton>();
+		// Solid, not a trigger, nothing pressable on it
+		var wall = CreatePressingBox( scene, "Wall", eyes, new Vector3( wallDistance, 0, 0 ), new Vector3( wallThickness, 64, 64 ) );
+		scene.GameTick( 1.0 / 60 );
+
+		var ray = scene.Trace.Ray( eyes.Position, eyes.Position + eyes.Forward * pc.ReachLength ).IgnoreGameObjectHierarchy( pc.GameObject ).Run();
+		Assert.IsTrue( ray.Hit, "Precondition: the eye ray hits something" );
+		Assert.AreEqual( wall, ray.Collider?.GameObject ?? ray.GameObject, "Precondition: the eye ray stops at the wall" );
+		Assert.AreEqual( wallFront, ray.Distance, 0.1f, "Precondition: the eye ray stops at the wall's front face" );
+
+		pc.UpdateLookAt();
+		Assert.IsNull( pc.Hovered, $"The wall should block the button behind it. Look passes: {DescribeLookPasses( scene, pc )}" );
+
+		// Use presses whatever is hovered (UpdateHovered calls StartPressing( Hovered ))
+		pc.StartPressing( pc.Hovered );
+		Assert.IsNull( pc.Pressed, "Use must not start pressing anything through the wall" );
+		Assert.AreEqual( 0, target.Presses, "Use must not press the button through the wall" );
+
+		// A small button flush with the wall's front face, just off the aim: only the radius 4 pass reaches it
+		var nearby = CreatePressingBox( scene, "Nearby Button", eyes, new Vector3( wallFront - 1, 3.5f, 0 ), new Vector3( 2 ) ).Components.Create<PressingOcclusionButton>();
+		scene.GameTick( 1.0 / 60 );
+		pc.UpdateLookAt();
+		Assert.AreSame( nearby, pc.Hovered, $"The sphere passes should still find a small button in front of the wall. Look passes: {DescribeLookPasses( scene, pc )}" );
+
+		wall.Enabled = false;
+		scene.GameTick( 1.0 / 60 );
+		pc.UpdateLookAt();
+		Assert.AreSame( target, pc.Hovered, "The same button should be hoverable with the wall disabled" );
+
+		pc.StartPressing( pc.Hovered );
+		Assert.AreSame( target, pc.Pressed, "Use should press the unobstructed button" );
+		Assert.AreEqual( 1, target.Presses, "Use should press the unobstructed button once" );
+		pc.StopPressing();
+	}
+
 	public sealed class PhysicsMovementRecorder : Component, IScenePhysicsEvents
 	{
 		public PlayerController Controller { get; set; }

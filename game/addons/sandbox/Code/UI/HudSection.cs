@@ -15,7 +15,7 @@ public abstract class HudSection
 	public virtual void Tick() { }
 
 	/// <summary>
-	/// Paint this section
+	/// Paint this section, in canvas pixels. Runs once for each area of the canvas its composite regions are in, see <see cref="IsPainting"/>
 	/// </summary>
 	public abstract void Paint( Painter painter );
 
@@ -30,6 +30,11 @@ public abstract class HudSection
 	protected float ScaleToScreen => Canvas.ScaleToScreen;
 
 	protected Rect CanvasRect => Canvas.Box.Rect;
+
+	/// <summary>
+	/// Whether the area being painted has any of <paramref name="region"/> in it. A section with regions far apart can skip what's in the others.
+	/// </summary>
+	protected bool IsPainting( Rect region ) => Canvas.PaintArea.Overlaps( region );
 
 	protected Color Tint => Canvas.Layer.CurrentTint;
 	protected float DigitGain => Canvas.Layer.DigitGain;

@@ -185,7 +185,7 @@ LoadingOverlay
 	// How it's going - bottom right
 	//
 
-	// Across the bottom - the update at the left end, the card at the right, bottoms level
+	// Across the bottom - the card at the right end
 	.footer
 	{
 		position: absolute;
@@ -200,15 +200,6 @@ LoadingOverlay
 		{
 			flex-grow: 1;
 		}
-	}
-
-	// No card - straight on the art, bottom left. Its look's shared with the pause menu's latest update
-	.news
-	{
-		@include front-headline;
-
-		flex-shrink: 1;
-		max-width: 480px;
 	}
 
 	.progress
@@ -331,7 +322,7 @@ LoadingOverlay
 
 			icon
 			{
-				color: $front-reward;
+				color: $front-success;
 			}
 
 			label
@@ -524,7 +515,6 @@ LoadingOverlay
 			border-radius: 999px;
 			overflow: hidden;
 			background-color: $platform-selected;
-			transition: width 0.3s ease-out;
 
 			// A soft brightening through the whole fill, over and over - it never sits still, even
 			// when the download does
@@ -588,7 +578,7 @@ LoadingOverlay
 		bottom: 0;
 		width: 0%;
 		pointer-events: none;
-		background-image: linear-gradient( 90deg, rgba( $front-reward, 0.1 ) 0%, rgba( $front-reward, 0.28 ) 80%, rgba( 255, 255, 255, 0.45 ) 100% );
+		background-image: linear-gradient( 90deg, rgba( $front-success, 0.1 ) 0%, rgba( $front-success, 0.28 ) 80%, rgba( 255, 255, 255, 0.45 ) 100% );
 		animation-name: loading-wipe;
 		animation-duration: 0.55s;
 		animation-timing-function: ease-out;
@@ -601,14 +591,14 @@ LoadingOverlay
 		// Blue while it works, green once it's done - as the finish's glow and wipe are
 		.track .fill
 		{
-			background-color: $front-reward;
+			background-color: $front-success;
 		}
 
 		// The bar's segments glow, flash bright once, and stop sweeping - it's done working. As specific as
 		// a finished segment's own rule, which stops its pulse, so this flash wins over it
 		.track .segment
 		{
-			box-shadow: 0 0 14px rgba( $front-reward, 0.55 );
+			box-shadow: 0 0 14px rgba( $front-success, 0.55 );
 		}
 
 		.track .segment.done .fill
@@ -633,7 +623,7 @@ LoadingOverlay
 		// All of it's down - lit like the bar
 		.marker-row .stat.done label
 		{
-			color: $front-reward;
+			color: $front-success;
 		}
 	}
 
@@ -653,14 +643,14 @@ LoadingOverlay
 		icon
 		{
 			font-size: 17px;
-			color: $front-reward;
+			color: $front-success;
 		}
 
 		label
 		{
 			font-size: 15px;
 			font-weight: 700;
-			color: $front-reward;
+			color: $front-success;
 		}
 	}
 

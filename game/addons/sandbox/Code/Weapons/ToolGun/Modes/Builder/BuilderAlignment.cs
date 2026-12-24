@@ -12,7 +12,6 @@ public sealed class BuilderAlignment
 	const int PointsPerBlock = 9;
 	const float MinProjectedAxis = 0.2f;
 	const float ParallelSine = 0.26f;
-	const float MinRayDistance = 0.01f;
 
 	public readonly record struct Guide( Vector3 From, Vector3 To, Vector3 Direction, bool Extend );
 
@@ -75,7 +74,7 @@ public sealed class BuilderAlignment
 		return result;
 	}
 
-	public bool TryAlignHeight( Scene scene, CameraComponent camera, Vector3 center, Vector3 normal, out float height )
+	public bool TryAlignHeight( Scene scene, CameraComponent camera, Vector3 center, Vector3 normal, float minHeight, out float height )
 	{
 		height = 0;
 		Collect( scene, center );
@@ -89,7 +88,7 @@ public sealed class BuilderAlignment
 		foreach ( var source in _sources )
 		{
 			var candidate = Vector3.Dot( source.Position - center, normal );
-			if ( MathF.Abs( candidate ) < BuilderShapeKey.MinSize || MathF.Abs( candidate ) > BuilderShapeKey.MaxSize ) continue;
+			if ( MathF.Abs( candidate ) < minHeight || MathF.Abs( candidate ) > BuilderShapeKey.MaxSize ) continue;
 			if ( !projection.TryProject( source.Position, out var screen ) ) continue;
 
 			var pixels = screen.Distance( crosshair );
@@ -135,7 +134,7 @@ public sealed class BuilderAlignment
 		return new Guide( source.Position, end, bestAlong < 0 ? -bestDirection : bestDirection, true );
 	}
 
-	public Vector2 AlignOnRay( Scene scene, CameraComponent camera, in BuilderPlane plane, Vector2 origin, Vector2 direction, Vector2 raw, Vector2 snapped )
+	public Vector2 AlignOnRay( Scene scene, CameraComponent camera, in BuilderPlane plane, Vector2 origin, Vector2 direction, float minDistance, Vector2 raw, Vector2 snapped )
 	{
 		var aim = plane.ToWorld( raw );
 		Collect( scene, aim );
@@ -149,7 +148,7 @@ public sealed class BuilderAlignment
 			if ( MathF.Abs( turn ) <= ParallelSine ) continue;
 
 			var distance = Cross( line.Origin - origin, line.Direction ) / turn;
-			if ( distance <= MinRayDistance ) continue;
+			if ( distance < minDistance ) continue;
 
 			var crossing = origin + direction * distance;
 			if ( !projection.TryProject( plane.ToWorld( crossing ), out var crossingScreen ) || aimScreen.Distance( crossingScreen ) >= PointRelease ) continue;

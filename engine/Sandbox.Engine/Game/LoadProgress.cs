@@ -10,7 +10,7 @@ namespace Sandbox;
 internal static class LoadProgress
 {
 	// Seconds a warm load usually spends in each stage. Only the proportions matter.
-	static readonly Dictionary<string, double> Expected = new()
+	static readonly Dictionary<string, double> GameLoad = new()
 	{
 		["start"] = 0,
 		["teardown"] = 0.1,
@@ -25,6 +25,15 @@ internal static class LoadProgress
 		["scene"] = 2.5,
 	};
 
+	// A client following the host to another scene. The bar holds while it waits on the host, which says nothing of how far it is.
+	static readonly Dictionary<string, double> SceneChange = new()
+	{
+		["start"] = 0,
+		["mount"] = 0.5,
+		["server"] = 0,
+		["scene"] = 2.5,
+	};
+
 	const double UnknownStage = 0.3;
 
 	// Only part of some loads: they count towards the whole once they start, so a load without them still fills the bar.
@@ -33,9 +42,17 @@ internal static class LoadProgress
 	// A stage eased by time gets this close to its end and waits there for the next one.
 	const double TimeCap = 0.9;
 
-	static readonly double Always = Expected.Where( x => !Optional.Contains( x.Key ) ).Sum( x => x.Value );
+	static double Sum( Dictionary<string, double> expected ) => expected.Where( x => !Optional.Contains( x.Key ) ).Sum( x => x.Value );
+
+	static Dictionary<string, double> Expected = GameLoad;
+	static double Always = Sum( GameLoad );
 	static double _extra;
 	static double Total => Always + _extra;
+
+	/// <summary>
+	/// A load's under way: from <see cref="Begin()"/> until it's made it, been given up on, or its loading screen's gone.
+	/// </summary>
+	public static bool Running { get; private set; }
 
 	static readonly Lock _lock = new();
 	static double _done;
@@ -50,7 +67,21 @@ internal static class LoadProgress
 	/// </summary>
 	public static bool Completed { get; private set; }
 
-	public static void Complete() => Completed = true;
+	public static void Complete()
+	{
+		Completed = true;
+		Running = false;
+	}
+
+	/// <summary>
+	/// The load's been given up on, or its loading screen's gone.
+	/// </summary>
+	public static void Stop() => Running = false;
+
+	/// <summary>
+	/// Carry on a load's bar where it was, after its loading screen was hidden for a while.
+	/// </summary>
+	public static void Resume() => Running = true;
 
 	/// <summary>
 	/// A new loading screen's up - the last load having made it isn't this one's, whose bar would otherwise show full
@@ -60,10 +91,27 @@ internal static class LoadProgress
 
 	static double Of( string stage ) => Expected.TryGetValue( stage, out var s ) ? s : UnknownStage;
 
-	public static void Begin()
+	public static void Begin() => Begin( GameLoad );
+
+	/// <summary>
+	/// A scene change's bar, from empty - unless a load's is already going (a game's, or another scene change's), which it
+	/// carries on. True if it started one, whose stages are then its to report.
+	/// </summary>
+	public static bool BeginSceneChange()
+	{
+		if ( Running ) return false;
+
+		Begin( SceneChange );
+		return true;
+	}
+
+	static void Begin( Dictionary<string, double> expected )
 	{
 		lock ( _lock )
 		{
+			Expected = expected;
+			Always = Sum( expected );
+			Running = true;
 			_done = 0;
 			_extra = 0;
 			Completed = false;

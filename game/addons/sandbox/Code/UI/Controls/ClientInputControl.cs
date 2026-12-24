@@ -6,6 +6,7 @@ public partial class ClientInputControl : BaseControl, IKeepsMenuOpen
 	InputHint _inputHint;
 	IconPanel _fallbackIcon;
 	Label _bindLabel;
+	IconPanel _source;
 	bool _capturing;
 	Menu _actionChoice;
 
@@ -24,6 +25,18 @@ public partial class ClientInputControl : BaseControl, IKeepsMenuOpen
 		_fallbackIcon = preview.AddChild<IconPanel>( "fallback" );
 		_fallbackIcon.Text = "keyboard";
 		_bindLabel = AddChild<Label>( "bind-label" );
+		_source = AddChild<IconPanel>( "source" );
+		_source.AddEventListener( "onclick", e =>
+		{
+			e.StopPropagation();
+			if ( _capturing || Property is null ) return;
+
+			_actionChoice = new Menu();
+			_actionChoice.AddOption( "#ui.input.creator", "person", () => SetSource( InputSource.Creator ) );
+			_actionChoice.AddOption( "#ui.input.driver", "airline_seat_recline_normal", () => SetSource( InputSource.Driver ) );
+			SpawnMenuHost.KeepOpen( this );
+			_actionChoice.Open( _source, Popup.PositionMode.UnderMouse );
+		} );
 	}
 
 	/// <inheritdoc/>
@@ -32,6 +45,17 @@ public partial class ClientInputControl : BaseControl, IKeepsMenuOpen
 		if ( Property == null || _capturing ) return;
 
 		var binding = Property.GetValue<ClientInput>();
+
+		// Camera viewing uses its own local rules for switching between owner and seat.
+		_source.SetClass( "hidden", GetTargetComponents().Any( target => target is CameraEntity or CameraTool ) );
+		var mixed = Property.IsMultipleValues && Property.MultipleProperties.Any( p => p.GetValue<ClientInput>().Source != binding.Source );
+		(_source.Text, _source.Tooltip) = binding.Source switch
+		{
+			_ when mixed => ("remove", "#ui.input.mixed_source_hint"),
+			InputSource.Creator => ("person", "#ui.input.creator_hint"),
+			_ => ("airline_seat_recline_normal", "#ui.input.driver_hint")
+		};
+
 		var outputCount = GetLinkedOutputs().Count( link => link.Connected );
 		_inputHint.Action = binding.Action;
 		_inputHint.Key = binding.HasKey ? binding.Keys[^1] : null;
@@ -109,7 +133,8 @@ public partial class ClientInputControl : BaseControl, IKeepsMenuOpen
 
 		if ( matches.Count == 0 )
 		{
-			SetBinding( new ClientInput { Key = string.Join( "+", buttons ).ToLowerInvariant() } );
+			var key = string.Join( "+", buttons ).ToLowerInvariant();
+			SetBinding( current => new ClientInput { Source = current.Source, Key = key } );
 			return;
 		}
 
@@ -206,14 +231,17 @@ public partial class ClientInputControl : BaseControl, IKeepsMenuOpen
 			: title;
 	}
 
-	void OnBindChanged( string value ) => SetBinding( new ClientInput { Action = value } );
+	void OnBindChanged( string value ) => SetBinding( current => new ClientInput { Source = current.Source, Action = value } );
 
-	void SetBinding( ClientInput current )
+	void SetSource( InputSource source ) => SetBinding( current => current with { Source = source } );
+
+	void SetBinding( Func<ClientInput, ClientInput> change )
 	{
-		Property.SetValue( current );
-
-		foreach ( var component in GetTargetComponents() )
-			GameManager.ChangeProperty( component, Property.Name, current );
+		// Edit each binding separately so changing the source keeps each object's key and vice versa.
+		foreach ( var property in Property.MultipleProperties )
+		{
+			property.SetValue( change( property.GetValue<ClientInput>() ) );
+		}
 
 		Rebuild();
 	}

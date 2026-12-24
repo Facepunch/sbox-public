@@ -50,7 +50,7 @@ internal sealed class PipOverlay : Panel
 
 	internal void UpdatePips( ContextMenuHost context )
 	{
-		var camera = Scene.Camera;
+		var camera = this.Scene.Camera;
 		var refresh = _sinceRefresh > 0.2f;
 		if ( refresh )
 		{
@@ -202,7 +202,7 @@ internal sealed class PipOverlay : Panel
 		// With the inspect cursor open the mouse event handles this click.
 		if ( InspectCursor.IsOpen ) return true;
 
-		var crosshair = InspectCursor.ActiveSelectTool?.CrosshairPosition ?? Scene.Camera.ScreenRect.Size * 0.5f;
+		var crosshair = InspectCursor.ActiveSelectTool?.CrosshairPosition ?? this.Scene.Camera.ScreenRect.Size * 0.5f;
 		return PrimaryClick( crosshair, HoveredMarker, HoveredOption );
 	}
 
@@ -309,7 +309,7 @@ internal sealed class PipOverlay : Panel
 		{
 			foreach ( var wire in SignalSystem.GetWires( root ) )
 			{
-				if ( wire.Source.Scene != Scene || wire.Target.Scene != Scene ) continue;
+				if ( wire.Source.Scene != this.Scene || wire.Target.Scene != this.Scene ) continue;
 				var from = FindPipTarget( wire.Source.GameObject );
 				var to = FindPipTarget( wire.Target.GameObject );
 				// A single root can contain several independently selectable pips.
@@ -333,7 +333,7 @@ internal sealed class PipOverlay : Panel
 
 	GameObject FindPipTarget( GameObject target )
 	{
-		while ( !_pips.ContainsKey( target ) && !_selection.Contains( target ) && target.Parent.IsValid() && target.Parent != Scene
+		while ( !_pips.ContainsKey( target ) && !_selection.Contains( target ) && target.Parent.IsValid() && target.Parent != this.Scene
 			&& target.NetworkMode != NetworkMode.Object && target.GetComponent<IPip>() is null )
 		{
 			target = target.Parent;
@@ -462,7 +462,9 @@ internal sealed class PipOverlay : Panel
 		if ( e.MouseButton == MouseButtons.Left && PrimaryClick( MousePosition, marker, option ) ) return;
 		if ( e.MouseButton == MouseButtons.Right && SecondaryClick( marker, option ) ) return;
 
-		FindNearest( MousePosition )?.Inspect( inspector, e.MouseButton );
+		var nearest = FindNearest( MousePosition );
+		if ( nearest is not null ) nearest.Inspect( inspector, e.MouseButton );
+		else if ( e.MouseButton == MouseButtons.Left ) inspector.SelectObject( null );
 	}
 
 	protected override void OnMouseUp( MousePanelEvent e )
@@ -496,7 +498,7 @@ internal sealed class PipOverlay : Panel
 		var player = Player.FindLocalPlayer();
 		if ( player.IsValid() )
 		{
-			foreach ( var hit in Scene.FindInPhysics( area ) )
+			foreach ( var hit in this.Scene.FindInPhysics( area ) )
 			{
 				if ( !hit.IsValid() || hit.Tags.Has( "player" ) ) continue;
 				var root = Inspector.GetSelectableRoot( hit );
@@ -506,7 +508,7 @@ internal sealed class PipOverlay : Panel
 			}
 
 			// A registered component can have no collider, or be a separately editable child.
-			foreach ( var component in PipRegistry.GetVisible( Scene ) )
+			foreach ( var component in PipRegistry.GetVisible( this.Scene ) )
 			{
 				if ( component.WorldPosition.Distance( area.Center ) < area.Radius )
 					_targets[component.GameObject] = component;

@@ -7,6 +7,9 @@ namespace Borealis.Vulkan;
 /// </summary>
 public static class ShaderAbi
 {
+	/// <summary>The globals member prefix for dynamic combos evaluated at run time.</summary>
+	public const string RuntimeComboPrefix = "__combo_";
+
 	/// <summary>Vertex (and compute) shader resources: each stage's resources without an explicit space.</summary>
 	public const int VertexSet = 0;
 
@@ -24,7 +27,7 @@ public static class ShaderAbi
 
 	/// <summary>
 	/// <c>g_viewSet</c> (<c>Slot 2</c>): a view's environment (fog, lighting config, sun, cluster grid), lights, decals,
-	/// shadows, cluster lists, volumes and light modulators, bound once per view (<see cref="ViewSetBindings"/>, <c>scenesystem/viewdescriptorset.h</c>).
+	/// shadows, cluster lists, volumes and light modulators, bound once per view (<see cref="ViewSetBindings"/>).
 	/// </summary>
 	public const int ViewSet = 5;
 
@@ -32,7 +35,7 @@ public static class ShaderAbi
 	public const int SetCount = 6;
 
 	/// <summary>
-	/// The view set's bindings, as <c>g_ViewDescriptorSetEntries</c> (<c>scenesystem/viewdescriptorset.h</c>) lays them out:
+	/// The view set's bindings:
 	/// each binding and the render attribute it's filled from. Constant buffers at <c>b#</c>, read-only buffers at
 	/// <c>t#</c>.
 	/// </summary>
@@ -60,7 +63,7 @@ public static class ShaderAbi
 
 	/// <summary>
 	/// The view environment's one description: each block's attribute and size in order, each starting on a 16-byte
-	/// register, then the lookup indices' <c>uint4</c>. Every offset and size below is worked out from it; the shader's
+	/// register. The null entry reserves the lookup indices at their original offset for existing shaders. The shader's
 	/// cbuffer and the structs that fill each block are checked against it (<c>ViewEnvironmentTests</c>), and development
 	/// builds say when a block is set at another size.
 	/// </summary>
@@ -71,38 +74,42 @@ public static class ShaderAbi
 		("DirectionalLightCB", 416),
 		("ClusteredLightingConstants", 80),
 		("FogConstants", 304),
+		(null, 16),
+		("DistantShadowCB", 96),
 	];
 
 	/// <summary>
 	/// <see cref="ViewEnvironment"/>'s blocks, laid out from <see cref="ViewEnvironmentDescription"/>: the attribute each is
 	/// set as, where it starts and its size.
 	/// </summary>
-	public static readonly (string Attribute, int Offset, int Size)[] ViewEnvironmentBlocks = LayOut( ViewEnvironmentDescription, out ViewEnvironmentLookupsOffset );
+	public static readonly (string Attribute, int Offset, int Size)[] ViewEnvironmentBlocks = LayOut( ViewEnvironmentDescription, out ViewEnvironmentLookupsOffset, out ViewEnvironmentSize );
 
 	/// <summary>
-	/// Where in <see cref="ViewEnvironment"/>, after its blocks, the bindless indices (2D, linear) of the view's lookup
+	/// Where in <see cref="ViewEnvironment"/>, the bindless indices (2D, linear) of the view's lookup
 	/// textures are, one uint each, in the order of <see cref="ViewEnvironmentLookups"/>.
 	/// </summary>
 	public static readonly int ViewEnvironmentLookupsOffset;
 
 	/// <summary>Bytes of <see cref="ViewEnvironment"/>: its blocks and the lookups' <c>uint4</c>.</summary>
-	public static readonly int ViewEnvironmentSize = ViewEnvironmentLookupsOffset + 16;
+	public static readonly int ViewEnvironmentSize;
 
 	/// <summary>The lookup textures <see cref="ViewEnvironment"/> holds the indices of, by attribute name.</summary>
 	public static readonly string[] ViewEnvironmentLookups = ["SheetTexture", "BlueNoise"];
 
-	static (string, int, int)[] LayOut( (string Attribute, int Size)[] description, out int end )
+	static (string, int, int)[] LayOut( (string Attribute, int Size)[] description, out int lookups, out int end )
 	{
-		var blocks = new (string, int, int)[description.Length];
+		var blocks = new List<(string, int, int)>();
+		lookups = 0;
 		var offset = 0;
 		for ( int i = 0; i < description.Length; i++ )
 		{
-			blocks[i] = (description[i].Attribute, offset, description[i].Size);
+			if ( description[i].Attribute is null ) lookups = offset;
+			else blocks.Add( (description[i].Attribute, offset, description[i].Size) );
 			offset += (description[i].Size + 15) & ~15;
 		}
 
 		end = offset;
-		return blocks;
+		return blocks.ToArray();
 	}
 
 	/// <summary>Where <c>b#</c> registers start.</summary>

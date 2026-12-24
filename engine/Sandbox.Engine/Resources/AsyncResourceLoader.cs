@@ -2,7 +2,7 @@
 
 namespace Sandbox;
 
-class AsyncResourceLoader : IDisposable
+class AsyncResourceLoader : IResourceLoader
 {
 	static readonly HashSet<HResourceManifest> liveManifests = new();
 	static int engineGeneration;

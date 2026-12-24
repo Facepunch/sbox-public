@@ -63,8 +63,8 @@ uint4 LodFadeState( uint nSlot, uint nTarget, uint nNear, uint nFar, uint nNow, 
 	return uint4( nCurrent, nPrevious, nElapsed * 2 < nTicks ? nPrevious : nCurrent, clamp( nElapsed * 128 / nTicks, 1u, 127u ) );
 }
 
-// The instance transform's top byte holds the new LOD's coverage out of 128 in bits 0-6 and the old LOD flag in bit 7.
-// Zero disables dithering.
+// The instance transform's top byte holds the new LOD's share of 64 in bits 0-5 and the old LOD flag in bit 7 (bit 6 is a
+// distance fade's, MeshFadeKept). Zero disables dithering.
 bool LodFadeBatch( uint4 vFade, uint nBatchLod, bool bDithers, out uint nFade )
 {
 	nFade = 0;
@@ -72,13 +72,14 @@ bool LodFadeBatch( uint4 vFade, uint nBatchLod, bool bDithers, out uint nFade )
 		return vFade.x == nBatchLod;
 	if ( !bDithers )
 		return vFade.z == nBatchLod;
+	uint nShare = max( vFade.w >> 1, 1u );
 	if ( nBatchLod == vFade.x )
 	{
-		nFade = vFade.w;
+		nFade = nShare;
 		return true;
 	}
 
-	nFade = 0x80 | vFade.w;
+	nFade = 0x80 | nShare;
 	return nBatchLod == vFade.y;
 }
 

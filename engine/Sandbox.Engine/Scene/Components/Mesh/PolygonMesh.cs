@@ -25,6 +25,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	private readonly Dictionary<string, int> _materialIdsByName = new();
 	private int _materialId = 0;
 	private float _smoothingThreshold;
+	private bool FlatShading => _smoothingThreshold > 1.0f - 0.00001f;
 
 	// Editor only face visibility, not serialized. Hidden faces are skipped
 	// when rebuilding the model so they don't render, trace or collide.
@@ -43,6 +44,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 	private struct FaceMesh
 	{
 		public int VertexStart;
+		public int RenderStart;
+		public int RenderIndexStart;
+		public int SubmeshIndex;
 		public int IndexStart;
 		public int VertexCount;
 		public int IndexCount;
@@ -51,12 +55,35 @@ public sealed partial class PolygonMesh : IJsonConvert
 	private class Submesh
 	{
 		public Mesh Mesh { get; set; }
-		public List<MeshVertex> Vertices { get; init; } = new();
-		public List<int> Indices { get; init; } = new();
-		public List<float> UvDensity { get; set; } = new();
+		public BBox Bounds;
+		public List<MeshVertex> Vertices = Diagnostics.ObjectPool<List<MeshVertex>>.Get();
+		public List<int> Indices = Diagnostics.ObjectPool<List<int>>.Get();
+		public List<float> UvDensity = Diagnostics.ObjectPool<List<float>>.Get();
+
+		public void ReleaseBuffers( bool keepVertices = false )
+		{
+			if ( !keepVertices ) Release( ref Vertices );
+			Release( ref Indices );
+			Release( ref UvDensity );
+
+			static void Release<T>( ref List<T> list )
+			{
+				if ( list is null ) return;
+				// Don't pin terrain-sized backing arrays in the shared pool.
+				const int MaxPooledBytes = 1024 * 1024;
+				if ( list.Capacity <= MaxPooledBytes / System.Runtime.CompilerServices.Unsafe.SizeOf<T>() )
+				{
+					list.Clear();
+					Diagnostics.ObjectPool<List<T>>.Return( list );
+				}
+				list = null;
+			}
+		}
+
 		public Material Material { get; set; }
 		public int Index { get; set; }
 		public int VertexCount { get; set; }
+		public int IndexCount { get; set; }
 	}
 
 	private struct FaceData
@@ -130,6 +157,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		foreach ( var pair in newFaces )
 		{
+			if ( sourceMesh.GetSubdivisionLevel( pair.Key ) > 0 )
+				CopySubdivision( sourceMesh, pair.Key, pair.Value, transform );
+
 			TextureUAxis[pair.Value] = sourceMesh.TextureUAxis[pair.Key];
 			TextureVAxis[pair.Value] = sourceMesh.TextureVAxis[pair.Key];
 			TextureScale[pair.Value] = sourceMesh.TextureScale[pair.Key];
@@ -231,9 +261,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 	internal int TopologyVersion { get; private set; }
 
 	/// <summary>
-	/// Whether the current render buffers have pending paint changes. A full rebuild reads paint directly from the corner streams.
+	/// Whether the current render buffers have pending paint or sculpt edits.
 	/// </summary>
-	internal bool IsVertexDataDirty => _dirtyHalfEdges.Count > 0;
+	internal bool IsVertexDataDirty => _dirtyVertexFaces.Count > 0;
 
 	private Transform _transform = Transform.Zero;
 
@@ -349,6 +379,21 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public IEnumerable<VertexHandle> VertexHandles => Topology.VertexHandles;
 
+	/// <summary>Collect control vertices inside a world-space sphere, replacing the previous results.</summary>
+	public void GetVerticesInSphere( Sphere sphere, List<VertexHandle> results )
+	{
+		results.Clear();
+		var center = Transform.PointToLocal( sphere.Center );
+		var scale = Transform.Scale;
+		var radiusSq = sphere.Radius * sphere.Radius;
+		var positions = Positions.AsSpan();
+		for ( int i = 0; i < positions.Length; i++ )
+		{
+			if ( ((positions[i] - center) * scale).LengthSquared > radiusSq ) continue;
+			if ( Topology.IsVertexAllocated( i ) ) results.Add( new VertexHandle( i, Topology ) );
+		}
+	}
+
 	/// <summary>
 	/// All of the face handles being used
 	/// </summary>
@@ -415,15 +460,61 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public BBox CalculateBounds()
 	{
-		return BBox.FromPoints( GetVertexPositions() );
+		return CalculateBounds( null );
 	}
 
 	/// <summary>
 	/// Calculate bounds of all transformed vertices
 	/// </summary>
-	public BBox CalculateBounds( Transform transform )
+	public BBox CalculateBounds( Transform transform ) => CalculateBounds( (Transform?)transform );
+
+	BBox CalculateBounds( Transform? transform )
 	{
-		return BBox.FromPoints( GetVertexPositions().Select( x => transform.PointToWorld( x ) ) );
+		BBox bounds = default;
+		bool empty = true;
+		for ( int i = 0; i < Topology.VertexCount; i++ )
+		{
+			var vertex = VertexHandleFromIndex( i );
+			if ( vertex.IsValid ) Include( Positions[vertex] );
+		}
+
+		// The cage alone can miss a sculpted peak during brush culling.
+		if ( _detail is not null )
+		{
+			foreach ( var (index, detail) in _detail )
+			{
+				if ( detail.Offsets is null ) continue;
+				var face = FaceHandleFromIndex( index );
+				int level = GetSubdivisionLevel( face );
+				if ( level == 0 ) continue;
+				if ( !_isDirty && _meshFaces.ContainsKey( face ) )
+				{
+					if ( transform is null && _subdivisionBounds is not null && _subdivisionBounds.TryGetValue( index, out var gridBounds ) )
+					{
+						Include( gridBounds.Mins );
+						Include( gridBounds.Maxs );
+					}
+					else
+					{
+						foreach ( var point in GetSubdivisionSurface( face ).Positions ) Include( point );
+					}
+					continue;
+				}
+
+				var grid = GridFor( face, level );
+				using var samples = new PooledSpan<MeshVertex>( grid.VertexCount );
+				EvaluateSubdivision( face, grid, samples.Span );
+				foreach ( ref var point in samples.Span ) Include( point.Position );
+			}
+		}
+		return bounds;
+
+		void Include( Vector3 point )
+		{
+			if ( transform is { } t ) point = t.PointToWorld( point );
+			bounds = empty ? new BBox( point, point ) : bounds.AddPoint( point );
+			empty = false;
+		}
 	}
 
 	/// <summary>
@@ -434,6 +525,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 		foreach ( var hVertex in Topology.VertexHandles )
 		{
 			Positions[hVertex] = Positions[hVertex] * scale;
+		}
+		if ( _detail is not null )
+		{
+			foreach ( var data in _detail.Values )
+				if ( data.Offsets is not null )
+					foreach ( ref var offset in data.Offsets.AsSpan() ) offset *= scale;
 		}
 		if ( CornerNormals is not null )
 		{
@@ -713,6 +810,13 @@ public sealed partial class PolygonMesh : IJsonConvert
 			if ( !hNewFace.IsValid )
 				continue;
 
+			if ( _subdivisionLevels is not null )
+			{
+				// BevelFaces copies corners in order, so the cap can take ownership of the original samples.
+				_subdivisionLevels[hNewFace] = _subdivisionLevels[faces[i]];
+				if ( _detail is not null && _detail.Remove( faces[i].Index, out var detail ) )
+					_detail[hNewFace.Index] = detail;
+			}
 			var newFaceData = faceData[i];
 			TextureUAxis[hNewFace] = newFaceData.TextureUAxis;
 			TextureVAxis[hNewFace] = newFaceData.TextureVAxis;
@@ -955,9 +1059,13 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	private bool DissolveEdge( HalfEdgeHandle hFullEdge, out FaceHandle hOutFace )
 	{
-		if ( !Topology.DissolveEdge( hFullEdge, out hOutFace ) )
-			return false;
-
+		using var edit = BeginSubdivisionEdit();
+		var a = hFullEdge.Face;
+		var b = hFullEdge.OppositeEdge.Face;
+		_subdivisionEdit?.Capture( a );
+		_subdivisionEdit?.Capture( b );
+		if ( !Topology.DissolveEdge( hFullEdge, out hOutFace ) ) return false;
+		_subdivisionEdit?.Merge( a, b, hOutFace );
 		return true;
 	}
 
@@ -1011,13 +1119,13 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public void DissolveEdge( HalfEdgeHandle edge )
 	{
-		Topology.DissolveEdge( edge, out _ );
-
-		IsDirty = true;
+		if ( DissolveEdge( edge, out _ ) )
+			IsDirty = true;
 	}
 
 	public void DissolveEdges( IReadOnlyList<HalfEdgeHandle> edges, bool bFaceMustBePlanar, DissolveRemoveVertexCondition removeCondition )
 	{
+		using var edit = BeginSubdivisionEdit();
 		const float flColinearTolerance = 5.0f; // Edges may be at an angle of up to this many degrees and still be considered co-linear
 		const float flPlanarTolerance = 0.01f;
 
@@ -1073,6 +1181,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 		int nNumVerticesToRemove = verticesToRemove.Count;
 		for ( int iVertex = 0; iVertex < nNumVerticesToRemove; ++iVertex )
 		{
+			_subdivisionEdit?.Capture( verticesToRemove[iVertex] );
 			Topology.RemoveVertex( verticesToRemove[iVertex], true );
 		}
 
@@ -1200,6 +1309,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 				var hVertex1 = (hVertexA == hVertex) ? hVertexB : hVertexA;
 
 				// Remove the vertex, combining the two edges into a single edge
+				_subdivisionEdit?.Capture( hVertex );
 				if ( Topology.RemoveVertex( hVertex, true ) )
 				{
 					IsDirty = true;
@@ -1425,6 +1535,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool MergeEdges( HalfEdgeHandle hEdgeA, HalfEdgeHandle hEdgeB, out HalfEdgeHandle hOutNewEdge )
 	{
+		return MergeEdges( hEdgeA, hEdgeB, 0.5f, out hOutNewEdge );
+	}
+
+	/// <summary>Weld two boundary edges, interpolating their endpoints from A (0) to B (1).</summary>
+	public bool MergeEdges( HalfEdgeHandle hEdgeA, HalfEdgeHandle hEdgeB, float fraction, out HalfEdgeHandle hOutNewEdge )
+	{
 		hOutNewEdge = HalfEdgeHandle.Invalid;
 
 		if ( !Topology.GetEdgeMergeVertexPairs( hEdgeA, hEdgeB, out var hVertexPairA1, out var hVertexPairA2, out var hVertexPairB1, out var hVertexPairB2 ) )
@@ -1451,7 +1567,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		if ( hSharedVertex != VertexHandle.Invalid )
 		{
-			if ( !MergeVertices( hMergeVertexA, hMergeVertexB, 0.5f, out var hNewVertex ) )
+			if ( !MergeVertices( hMergeVertexA, hMergeVertexB, fraction, out var hNewVertex ) )
 				return false;
 
 			hOutNewEdge = FindEdgeConnectingVertices( hNewVertex, hSharedVertex );
@@ -1462,9 +1578,14 @@ public sealed partial class PolygonMesh : IJsonConvert
 		}
 
 		// No vertices are shared between the edges, merge them.
-		var a = Vector3.Lerp( GetVertexPosition( hVertexPairA1 ), GetVertexPosition( hVertexPairA2 ), 0.5f );
-		var b = Vector3.Lerp( GetVertexPosition( hVertexPairB1 ), GetVertexPosition( hVertexPairB2 ), 0.5f );
+		var a = Vector3.Lerp( GetVertexPosition( hVertexPairA1 ), GetVertexPosition( hVertexPairA2 ), fraction );
+		var b = Vector3.Lerp( GetVertexPosition( hVertexPairB1 ), GetVertexPosition( hVertexPairB2 ), fraction );
 
+		using var edit = BeginSubdivisionEdit();
+		_subdivisionEdit?.Capture( hVertexPairA1 );
+		_subdivisionEdit?.Capture( hVertexPairA2 );
+		_subdivisionEdit?.Capture( hVertexPairB1 );
+		_subdivisionEdit?.Capture( hVertexPairB2 );
 		if ( Topology.MergeEdges( hEdgeA, hEdgeB, out var hNewVertexA, out var hNewVertexB ) )
 		{
 			SetVertexPosition( hNewVertexA, a );
@@ -1495,6 +1616,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		// Merge the two vertices and create a new one with
 		// the interpolated values of the original vertices.
+		using var edit = BeginSubdivisionEdit();
+		_subdivisionEdit?.Capture( hVertexA );
+		_subdivisionEdit?.Capture( hVertexB );
 		if ( Topology.MergeVertices( hVertexA, hVertexB, out hOutNewVertex ) )
 		{
 			IsDirty = true;
@@ -1530,6 +1654,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 				if ( CornerNormals is not null ) (CornerNormals[edge], normal) = (-normal, CornerNormals[edge]);
 				if ( SecondaryBlends is not null ) (SecondaryBlends[edge], secondary) = (secondary, SecondaryBlends[edge]);
 			} while ( edge != first );
+
+			if ( GetSubdivisionLevel( face ) is > 0 and var level )
+				FlipSubdivision( face, level );
 		}
 		Topology.FlipAllFaces();
 
@@ -1540,6 +1667,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public int MergeVerticesWithinDistance( IReadOnlyList<VertexHandle> originalVertices, float flMaxDistance, bool bPreConnect, bool bAveragePositions, out List<VertexHandle> pOutFinalVertices )
 	{
+		using var edit = BeginSubdivisionEdit();
 		pOutFinalVertices = new();
 		var bUseDistance = (flMaxDistance >= 0.0f);
 		var vDistance = new Vector3( flMaxDistance, flMaxDistance, flMaxDistance );
@@ -1822,6 +1950,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		var newVertex = GetVertexPosition( hVertexA ).LerpTo( GetVertexPosition( hVertexB ), flParam );
 		var hEdge = Topology.GetFullEdgeForHalfEdge( hHalfEdgeA );
+		using var edit = BeginSubdivisionEdit();
+		_subdivisionEdit?.Capture( hVertexA );
+		_subdivisionEdit?.Capture( hVertexB );
 		var bRemoved = Topology.CollapseEdge( hEdge, out pOutNewVertex, out var _ );
 
 		if ( bRemoved )
@@ -2679,6 +2810,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public bool ConnectEdges( IReadOnlyList<HalfEdgeHandle> edges, out List<HalfEdgeHandle> newEdges )
 	{
+		using var edit = BeginSubdivisionEdit();
 		newEdges = null;
 
 		if ( edges is null || edges.Count < 2 )
@@ -2723,12 +2855,19 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool AddVertexToEdge( VertexHandle hVertexA, VertexHandle hVertexB, float flParam, out VertexHandle pOutNewVertex )
 	{
+		var edge = Topology.FindHalfEdgeConnectingVertices( hVertexA, hVertexB );
+		using var edit = BeginSubdivisionEdit();
+		_subdivisionEdit?.Capture( edge.Face );
+		_subdivisionEdit?.Capture( edge.OppositeEdge.Face );
+		return SplitEdge( edge, flParam, out pOutNewVertex );
+	}
+
+	bool SplitEdge( HalfEdgeHandle hEdge, float flParam, out VertexHandle pOutNewVertex )
+	{
 		pOutNewVertex = VertexHandle.Invalid;
-
-		var hEdge = Topology.FindHalfEdgeConnectingVertices( hVertexA, hVertexB );
-		if ( !hEdge.IsValid )
-			return false;
-
+		if ( !hEdge.IsValid ) return false;
+		var hVertexA = hEdge.OppositeEdge.Vertex;
+		var hVertexB = hEdge.Vertex;
 		var hPrevEdge = Topology.FindPreviousEdgeInFaceLoop( hEdge );
 		var hOpposite = Topology.GetOppositeHalfEdge( hEdge );
 		var hOppositePrev = Topology.FindPreviousEdgeInFaceLoop( hOpposite );
@@ -2796,6 +2935,8 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool RemoveVertex( VertexHandle hVertex, bool removeFreeVerts )
 	{
+		using var edit = BeginSubdivisionEdit();
+		_subdivisionEdit?.Capture( hVertex );
 		if ( !Topology.RemoveVertex( hVertex, removeFreeVerts ) )
 			return false;
 
@@ -2824,6 +2965,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	private bool BevelVertex( VertexHandle hVertex, bool replaceVertexWithFace, float distance, out VertexHandle[] hNewVertices, out FaceHandle hNewFace )
 	{
+		using var edit = BeginSubdivisionEdit();
 		Topology.GetVerticesConnectedToVertexByEdge( hVertex, out var connectedVertices );
 		var nNumVertices = connectedVertices.Count;
 
@@ -2863,6 +3005,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool BevelVertices( IReadOnlyList<VertexHandle> vertices, float distance, out List<VertexHandle> newVertices )
 	{
+		using var edit = BeginSubdivisionEdit();
 		var numVertices = vertices.Count;
 		newVertices = new List<VertexHandle>( numVertices * 8 );
 
@@ -3106,8 +3249,17 @@ public sealed partial class PolygonMesh : IJsonConvert
 		if ( !ResolveFaceVerticesForNewEdge( hFace, hVertexA, hVertexB, out var hFaceVertexA, out var hFaceVertexB ) )
 			return false;
 
+		return AddEdgeToFace( hFaceVertexA, hFaceVertexB, out pOutNewEdge );
+	}
+
+	private bool AddEdgeToFace( HalfEdgeHandle hFaceVertexA, HalfEdgeHandle hFaceVertexB, out HalfEdgeHandle pOutNewEdge )
+	{
+		using var edit = BeginSubdivisionEdit();
+		var hFace = hFaceVertexA.Face;
+		_subdivisionEdit?.Capture( hFace );
 		if ( !Topology.AddEdgeToFace( hFaceVertexA, hFaceVertexB, out pOutNewEdge ) )
 			return false;
+		_subdivisionEdit?.Split( hFace, pOutNewEdge );
 
 		IsDirty = true;
 		return true;
@@ -3717,12 +3869,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void SetVertexBlend( HalfEdgeHandle hFaceVertex, Color32 blend )
 	{
-		if ( !hFaceVertex.IsValid )
+		if ( !hFaceVertex.IsValid || Blends[hFaceVertex] == blend )
 			return;
 
 		Blends[hFaceVertex] = blend;
 
-		if ( !_isDirty ) _dirtyHalfEdges.Add( hFaceVertex );
+		if ( !_isDirty ) _dirtyVertexFaces[hFaceVertex.Face] = VertexChange.Corners;
 	}
 
 	/// <summary>
@@ -3732,7 +3884,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	{
 		if ( !corner.IsValid ) return;
 		EnsureSecondaryBlends()[corner] = blend;
-		if ( !_isDirty ) _dirtyHalfEdges.Add( corner );
+		if ( !_isDirty ) _dirtyVertexFaces[corner.Face] = VertexChange.Corners;
 	}
 
 	internal Color32 GetSecondaryVertexBlend( HalfEdgeHandle corner ) => corner.IsValid ? SecondaryBlends?[corner] ?? default : default;
@@ -3742,12 +3894,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void SetVertexColor( HalfEdgeHandle hFaceVertex, Color32 color )
 	{
-		if ( !hFaceVertex.IsValid )
+		if ( !hFaceVertex.IsValid || Colors[hFaceVertex] == color )
 			return;
 
 		Colors[hFaceVertex] = color;
 
-		if ( !_isDirty ) _dirtyHalfEdges.Add( hFaceVertex );
+		if ( !_isDirty ) _dirtyVertexFaces[hFaceVertex.Face] = VertexChange.Corners;
 	}
 
 	/// <summary>
@@ -3785,13 +3937,17 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public Vector3 GetFaceCenter( FaceHandle hFace )
 	{
+		if ( !hFace.IsValid || !hFace.Edge.IsValid ) return default;
 		var centroid = Vector3.Zero;
 		int count = 0;
-		foreach ( var i in Topology.GetFaceVertices( hFace ) )
+		var edge = hFace.Edge;
+		do
 		{
-			centroid += Positions[i];
+			centroid += Positions[edge.Vertex];
 			count++;
+			edge = edge.NextEdge;
 		}
+		while ( edge != hFace.Edge );
 		centroid *= 1f / count;
 		return centroid;
 	}
@@ -4094,6 +4250,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void ApplyTransform( Transform transform )
 	{
+		if ( _detail is not null )
+		{
+			foreach ( var data in _detail.Values )
+				if ( data.Offsets is not null )
+					foreach ( ref var offset in data.Offsets.AsSpan() ) offset = transform.Rotation * (transform.Scale * offset);
+		}
 		foreach ( var hVertex in VertexHandles )
 		{
 			SetVertexPosition( hVertex, transform.PointToWorld( GetVertexPosition( hVertex ) ) );
@@ -4395,7 +4557,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	{
 		foreach ( var hFace in hFaces )
 		{
-			Topology.RemoveFace( hFace, true );
+			if ( Topology.RemoveFace( hFace, true ) ) _detail?.Remove( hFace.Index );
 		}
 
 		IsDirty = true;
@@ -4406,8 +4568,10 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void RemoveVertices( IEnumerable<VertexHandle> hVertices )
 	{
+		using var edit = BeginSubdivisionEdit();
 		foreach ( var hVertex in hVertices )
 		{
+			_subdivisionEdit?.Capture( hVertex );
 			Topology.RemoveVertex( hVertex, true );
 		}
 
@@ -4419,8 +4583,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	public void RemoveEdges( IEnumerable<HalfEdgeHandle> hEdges )
 	{
+		using var edit = BeginSubdivisionEdit();
 		foreach ( var hEdge in hEdges )
 		{
+			if ( !hEdge.IsValid ) continue;
+			_subdivisionEdit?.Capture( hEdge.Face );
+			_subdivisionEdit?.Capture( hEdge.OppositeEdge.Face );
 			Topology.RemoveEdge( hEdge, true );
 		}
 
@@ -4440,6 +4608,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 		var hVertexB = Topology.GetEndVertexConnectedToEdge( hHalfEdgeA );
 		var newVertex = GetVertexPosition( hVertexA ).LerpTo( GetVertexPosition( hVertexB ), flParam );
 		var hEdge = Topology.GetFullEdgeForHalfEdge( hHalfEdgeA );
+		using var edit = BeginSubdivisionEdit();
+		_subdivisionEdit?.Capture( hVertexA );
+		_subdivisionEdit?.Capture( hVertexB );
 		var bRemoved = Topology.CollapseEdge( hEdge, out var hNewVertex, out pOutReplacedEdges );
 
 		if ( hNewVertex.IsValid )
@@ -4490,6 +4661,17 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool SplitEdges( IReadOnlyList<HalfEdgeHandle> edges, out HalfEdgeHandle[] newEdgesA, out HalfEdgeHandle[] pOutNewEdgesB )
 	{
+		// Splitting a seam can change the first corner on either side of it.
+		using var edit = BeginSubdivisionEdit();
+		if ( _subdivisionEdit is not null )
+		{
+			foreach ( var edge in edges )
+			{
+				_subdivisionEdit.Capture( edge.Vertex );
+				_subdivisionEdit.Capture( edge.OppositeEdge.Vertex );
+			}
+		}
+
 		if ( !Topology.SplitEdges( edges, out newEdgesA, out pOutNewEdgesB ) )
 			return false;
 
@@ -4563,65 +4745,113 @@ public sealed partial class PolygonMesh : IJsonConvert
 		IsDirty = true;
 	}
 
-	struct MeshVertexRef
-	{
-		public int SubmeshIndex;
-		public int VertexIndex;
-	}
-
-	readonly Dictionary<HalfEdgeHandle, List<MeshVertexRef>> _halfEdgeToMeshVertices = [];
-	readonly HashSet<HalfEdgeHandle> _dirtyHalfEdges = [];
+	enum VertexChange : byte { Samples, Corners, Surface, Geometry }
+	readonly Dictionary<FaceHandle, VertexChange> _dirtyVertexFaces = [];
 	readonly List<Submesh> _submeshes = [];
 	readonly Dictionary<FaceHandle, Vector3> _faceNormalCache = [];
 
 	/// <summary>
-	/// Set once the mesh has been painted, so <see cref="UpdateVertexData"/> can patch the built buffers in place.
+	/// Set once a mesh is painted, so <see cref="UpdateVertexData"/> can patch the built buffers in place.
 	/// Until then the CPU copy of the render vertices is released after each build.
 	/// </summary>
 	bool _keepVertexData;
 
-	internal void UpdateVertexData()
+	internal Model UpdateVertexData( Model source )
 	{
-		if ( _dirtyHalfEdges.Count == 0 ) return;
+		if ( _dirtyVertexFaces.Count == 0 ) return null;
 
-		// The built buffers no longer match the mesh, fall back to a full rebuild
-		if ( !_keepVertexData && !RestoreVertexData() )
+		// Only paint edits need to read back the unchanged vertex attributes.
+		if ( !_keepVertexData && _dirtyVertexFaces.Values.Any( change => change is VertexChange.Samples or VertexChange.Corners )
+			&& !RestoreVertexData() )
 		{
 			_isDirty = true;
-			return;
+			return null;
 		}
 
-		var dirtySubmeshes = new HashSet<int>();
+		Span<(int Start, int End)> dirty = _submeshes.Count <= 128 ? stackalloc (int, int)[_submeshes.Count] : new (int, int)[_submeshes.Count];
+		dirty.Clear();
 
-		foreach ( var hEdge in _dirtyHalfEdges )
+		bool updated = false;
+		foreach ( var (face, change) in _dirtyVertexFaces )
 		{
-			var blend = Blends[hEdge];
-			var color = Colors[hEdge];
+			if ( !_meshFaces.TryGetValue( face, out var range ) ) continue;
+			var submesh = _submeshes[range.SubmeshIndex];
+			if ( submesh.Mesh is null ) continue;
 
-			if ( _halfEdgeToMeshVertices.TryGetValue( hEdge, out var refs ) )
+			// A displacement rewrites complete faces, so it needs no copy of the rest of the buffer.
+			using var scratch = _keepVertexData ? default : new PooledSpan<MeshVertex>( range.VertexCount );
+			var vertices = _keepVertexData
+				? CollectionsMarshal.AsSpan( submesh.Vertices ).Slice( range.RenderStart, range.VertexCount )
+				: scratch.Span;
+
+			if ( change == VertexChange.Samples )
 			{
-				foreach ( var vertex in refs )
+				// Painting a grid never changes its positions, normals or UVs.
+				var detail = _detail[face.Index];
+				for ( int i = 0; i < vertices.Length; i++ )
 				{
-					var vertices = _submeshes[vertex.SubmeshIndex].Vertices;
-					var v = vertices[vertex.VertexIndex];
-					v.Blend = blend;
-					v.SecondaryBlend = SecondaryBlends?[hEdge] ?? default;
-					v.Color = color;
-					vertices[vertex.VertexIndex] = v;
-
-					dirtySubmeshes.Add( vertex.SubmeshIndex );
+					if ( detail.Colors is not null ) vertices[i].Color = detail.Colors[i];
+					if ( detail.Blends is not null ) vertices[i].Blend = detail.Blends[i];
 				}
 			}
+			else if ( GetSubdivisionLevel( face ) is > 0 and var level )
+			{
+				var grid = GridFor( face, level );
+				EvaluateSubdivision( face, grid, vertices );
+				var positions = CollectionsMarshal.AsSpan( _meshVertices ).Slice( range.VertexStart, range.VertexCount );
+				for ( int i = 0; i < vertices.Length; i++ ) positions[i] = vertices[i].Position;
+				var bounds = UpdateSubdivisionBounds( face, vertices );
+				submesh.Bounds = submesh.Bounds.AddBBox( bounds );
+			}
+			else if ( change >= VertexChange.Surface )
+			{
+				WriteFaceVertices( face, vertices );
+				if ( change == VertexChange.Geometry )
+					UpdateFaceGeometry( range, submesh, vertices );
+			}
+			else
+			{
+				var edge = face.Edge;
+				foreach ( ref var vertex in vertices )
+				{
+					vertex.Blend = Blends[edge];
+					vertex.SecondaryBlend = SecondaryBlends?[edge] ?? default;
+					vertex.Color = Colors[edge];
+					edge = edge.NextEdge;
+				}
+			}
+
+			if ( !_keepVertexData )
+			{
+				submesh.Mesh.SetVertexBufferData( vertices, range.RenderStart );
+				updated = true;
+				continue;
+			}
+
+			ref var span = ref dirty[range.SubmeshIndex];
+			span.Start = span.End == 0 ? range.RenderStart : Math.Min( span.Start, range.RenderStart );
+			span.End = Math.Max( span.End, range.RenderStart + range.VertexCount );
 		}
 
-		foreach ( var submeshIndex in dirtySubmeshes )
+		foreach ( var submesh in _submeshes )
 		{
-			var submesh = _submeshes[submeshIndex];
-			var mesh = submesh.Mesh;
-			mesh?.SetVertexBufferData( submesh.Vertices );
+			var (start, end) = dirty[submesh.Index];
+			if ( submesh.Mesh is null ) continue;
+			submesh.Mesh.Bounds = submesh.Bounds;
+			if ( start == end ) continue;
+			submesh.Mesh.SetVertexBufferData( CollectionsMarshal.AsSpan( submesh.Vertices )[start..end], start );
+			updated = true;
 		}
 
-		_dirtyHalfEdges.Clear();
+		_dirtyVertexFaces.Clear();
+
+		// Renderers snapshot a model's buffers on first use. Publish the edited meshes
+		// under a new model without rebuilding topology, traces or collision.
+		if ( !updated ) return null;
+
+		var model = CreateRenderModelBuilder().Create();
+		model.TraceSource = source;
+		return model;
 	}
 
 	/// <summary>
@@ -4641,18 +4871,21 @@ public sealed partial class PolygonMesh : IJsonConvert
 			matches = built[i].Material == _submeshes[i].Material && built[i].VertexCount == _submeshes[i].Vertices.Count;
 		}
 
+		foreach ( var submesh in _submeshes ) submesh.ReleaseBuffers( matches );
 		if ( !matches )
 		{
+			_keepVertexData = false;
 			_submeshes.Clear();
 			_submeshes.AddRange( built );
-			_halfEdgeToMeshVertices.Clear();
 			return false;
 		}
 
 		for ( int i = 0; i < built.Length; i++ )
 		{
 			_submeshes[i].Mesh = built[i].Mesh;
+			_submeshes[i].Bounds = built[i].Bounds;
 			_submeshes[i].VertexCount = built[i].VertexCount;
+			_submeshes[i].IndexCount = built[i].IndexCount;
 		}
 
 		return true;
@@ -4671,6 +4904,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 			var indices = submesh.Indices;
 
 			submesh.VertexCount = vertices.Count;
+			submesh.IndexCount = indices.Count;
 
 			if ( vertices.Count < 3 )
 				continue;
@@ -4678,12 +4912,14 @@ public sealed partial class PolygonMesh : IJsonConvert
 			if ( indices.Count < 3 )
 				continue;
 
-			var bounds = BBox.FromPoints( vertices.Select( x => x.Position ) );
+			var bounds = new BBox( vertices[0].Position, vertices[0].Position );
+			foreach ( ref readonly var vertex in CollectionsMarshal.AsSpan( vertices ) )
+				bounds = bounds.AddPoint( vertex.Position );
 			var material = submesh.Material ?? DefaultMaterial;
 			var mesh = new Mesh( material );
 			mesh.CreateVertexBuffer( vertices.Count, vertices );
 			mesh.CreateIndexBuffer( indices.Count, indices );
-			mesh.Bounds = bounds;
+			mesh.Bounds = submesh.Bounds = bounds;
 
 			var uvDensity = submesh.UvDensity;
 			if ( uvDensity.Count > 0 )
@@ -4698,23 +4934,13 @@ public sealed partial class PolygonMesh : IJsonConvert
 		IsDirty = false;
 
 		// The new buffers already hold the current blends and colors
-		_dirtyHalfEdges.Clear();
+		_dirtyVertexFaces.Clear();
 
 		var model = CreateModel( collision );
 
-		// Most meshes are never painted, don't keep a copy of their render vertices around
-		if ( !_keepVertexData )
-		{
-			foreach ( var submesh in _submeshes )
-			{
-				submesh.Vertices.Clear();
-				submesh.Vertices.TrimExcess();
-				submesh.Indices.Clear();
-				submesh.Indices.TrimExcess();
-				submesh.UvDensity.Clear();
-				submesh.UvDensity.TrimExcess();
-			}
-		}
+		// Only retain vertex data for paint updates. The GPU has already taken a copy.
+		foreach ( var submesh in _submeshes )
+			submesh.ReleaseBuffers( _keepVertexData );
 
 		return model;
 	}
@@ -4724,26 +4950,26 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	void BuildSubmeshes()
 	{
+		foreach ( var submesh in _submeshes )
+			submesh.ReleaseBuffers();
+
 		var faceCount = Topology.FaceCount;
-		var halfEdgeCount = Topology.HalfEdgeCount;
 
 		_triangleFaces.Clear();
 		_badFaces.Clear();
 		_meshIndices.Clear();
 		_meshVertices.Clear();
 		_meshFaces.Clear();
+		_subdivisionBounds?.Clear();
 		_meshTriangleMaterials.Clear();
-		_halfEdgeToMeshVertices.Clear();
 		_faceNormalCache.Clear();
 
 		// A quad face produces 4 vertices and 6 indices; use that as a rough capacity hint.
 		_meshVertices.EnsureCapacity( faceCount * 4 );
 		_meshIndices.EnsureCapacity( faceCount * 6 );
 		_meshTriangleMaterials.EnsureCapacity( faceCount * 2 );
-		if ( _keepVertexData )
-			_halfEdgeToMeshVertices.EnsureCapacity( halfEdgeCount );
 		_meshFaces.EnsureCapacity( faceCount );
-		_faceNormalCache.EnsureCapacity( faceCount );
+		if ( !FlatShading ) _faceNormalCache.EnsureCapacity( faceCount );
 
 		var submeshes = new Dictionary<int, Submesh>();
 
@@ -4755,7 +4981,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		// Pre-compute every face normal once; ComputeFaceNormal will read from this cache
 		// instead of recomputing (which is otherwise called O(V²) times per face during triangulation).
-		CacheFaceNormals();
+		if ( !FlatShading ) CacheFaceNormals();
 
 		foreach ( var hFace in Topology.FaceHandles )
 		{
@@ -4772,10 +4998,18 @@ public sealed partial class PolygonMesh : IJsonConvert
 					Index = submeshes.Count,
 				};
 
+				// The previous build gives us the exact sizes for a position-only edit.
+				if ( submesh.Index < _submeshes.Count && _submeshes[submesh.Index] is { } old && old.Material == material )
+				{
+					submesh.Vertices.EnsureCapacity( old.VertexCount );
+					submesh.Indices.EnsureCapacity( old.IndexCount );
+					submesh.UvDensity.EnsureCapacity( old.IndexCount / 3 );
+				}
+
 				submeshes.Add( materialId, submesh );
 			}
 
-			TriangulateFace( hFace, submesh );
+			TriangulateFaceInto( hFace, submesh.Vertices, submesh.Indices, submesh );
 		}
 
 		_submeshes.Clear();
@@ -4784,7 +5018,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 		_faceNormalCache.Clear();
 	}
 
-	internal Model CreateModel( MeshComponent.CollisionType collision )
+	ModelBuilder CreateRenderModelBuilder()
 	{
 		var builder = Model.Builder;
 		foreach ( var submesh in _submeshes )
@@ -4793,20 +5027,58 @@ public sealed partial class PolygonMesh : IJsonConvert
 			builder.AddMesh( submesh.Mesh );
 		}
 
-		if ( _meshVertices.Count >= 3 && _meshIndices.Count >= 3 )
-		{
-			AddCollision( builder, collision, _meshVertices, _meshIndices, _meshTriangleMaterials );
-			builder.AddTraceMesh( _meshVertices, _meshIndices );
-		}
-
-		return builder.Create();
+		return builder;
 	}
 
-	ReadOnlySpan<int> TriangulateLocalFace( Vector3[] positions )
+	internal Model CreateModel( MeshComponent.CollisionType collision )
 	{
-		return TriangulationTransform is { } placement
-			? PolygonTriangulation.TriangulateFace( positions, placement )
-			: Mesh.TriangulatePolygon( positions );
+		var builder = CreateRenderModelBuilder();
+		if ( _meshVertices.Count >= 3 && _meshIndices.Count >= 3 )
+			AddCollision( builder, collision, _meshVertices, _meshIndices, _meshTriangleMaterials );
+
+		// The triangulator already emits one indexed mesh. Snapshot it directly
+		// instead of appending the entire terrain to the builder's staging lists.
+		var model = builder.Create();
+		model?.SetTraceMesh( _meshVertices, _meshIndices );
+		return model;
+	}
+
+	// A displaced quad can flip diagonals. Match the final build while keeping
+	// the original picking model alive for the duration of the stroke.
+	void UpdateFaceGeometry( FaceMesh range, Submesh submesh, ReadOnlySpan<MeshVertex> vertices )
+	{
+		var positions = CollectionsMarshal.AsSpan( _meshVertices ).Slice( range.VertexStart, range.VertexCount );
+		for ( int i = 0; i < vertices.Length; i++ )
+		{
+			positions[i] = vertices[i].Position;
+			submesh.Bounds = submesh.Bounds.AddPoint( positions[i] );
+		}
+
+		if ( positions.Length == 3 ) return;
+
+		Span<int> scratch = positions.Length <= 64 ? stackalloc int[(positions.Length - 2) * 3] : default;
+		var indices = TriangulateLocalFace( positions, scratch );
+		// A change in triangle count shifts later faces. Leave that to the rebuild on release.
+		if ( indices.Length != range.IndexCount ) return;
+
+		var current = CollectionsMarshal.AsSpan( _meshIndices ).Slice( range.IndexStart, range.IndexCount );
+		bool changed = false;
+		for ( int i = 0; i < indices.Length; i++ )
+		{
+			int index = range.VertexStart + indices[i];
+			changed |= current[i] != index;
+			current[i] = index;
+			indices[i] += range.RenderStart;
+		}
+		if ( changed ) submesh.Mesh.SetIndexBufferData( indices, range.RenderIndexStart );
+	}
+
+	Span<int> TriangulateLocalFace( Span<Vector3> positions, Span<int> scratch = default )
+	{
+		if ( TriangulationTransform is { } placement )
+			return PolygonTriangulation.TriangulateFace( positions, placement );
+
+		return scratch.IsEmpty ? Mesh.TriangulatePolygon( positions ) : Mesh.TriangulatePolygon( positions, scratch );
 	}
 
 	private int AddMaterial( Material material )
@@ -4868,7 +5140,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		const float epsilon = 0.00001f;
 
-		if ( _smoothingThreshold > (1.0f - epsilon) )
+		if ( FlatShading )
 			return false;
 
 		var mode = GetEdgeSmoothing( hEdge );
@@ -5043,6 +5315,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public void QuadSliceFaces( IReadOnlyList<FaceHandle> faces, int cutsX, int cutsY, float minCornerAngleDegrees, List<FaceHandle> outNewFaceList )
 	{
+		using var edit = BeginSubdivisionEdit();
 		var numFaces = faces.Count;
 		var newFaces = new List<FaceHandle>( numFaces * (cutsX + 1) * (cutsY + 1) );
 
@@ -5218,6 +5491,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 			if ( Topology.RemoveFace( hFace, true ) )
 			{
+				_detail?.Remove( hFace.Index );
 				IsDirty = true;
 			}
 		}
@@ -5696,15 +5970,23 @@ public sealed partial class PolygonMesh : IJsonConvert
 	// Computes the Newell normal directly from face topology without allocating.
 	private void PlaneEquation( FaceHandle hFace, out Vector3 pOutNormal, out float pOutPlaneDistance )
 	{
+		if ( !hFace.IsValid || !hFace.Edge.IsValid )
+		{
+			pOutNormal = default;
+			pOutPlaneDistance = 0;
+			return;
+		}
+
 		var vNormal = Vector3.Zero;
 		var refpt = Vector3.Zero;
 		int count = 0;
 		var first = Vector3.Zero;
 		var prev = Vector3.Zero;
 
-		foreach ( var hVertex in Topology.GetFaceVertices( hFace ) )
+		var edge = hFace.Edge;
+		do
 		{
-			var pos = Positions[hVertex];
+			var pos = Positions[edge.Vertex];
 
 			if ( count == 0 )
 			{
@@ -5718,9 +6000,11 @@ public sealed partial class PolygonMesh : IJsonConvert
 			refpt += pos;
 			prev = pos;
 			count++;
+			edge = edge.NextEdge;
 		}
+		while ( edge != hFace.Edge );
 
-		if ( count > 0 ) AccumulateNewellPair( ref vNormal, prev, first );
+		AccumulateNewellPair( ref vNormal, prev, first );
 
 		FinaliseNewellNormal( vNormal, refpt, count, out pOutNormal, out pOutPlaneDistance );
 	}
@@ -5829,7 +6113,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 		if ( tVect.LengthSquared > 0.0f ) tVect = tVect.Normal;
 	}
 
-	bool ComputeTangentSpaceForFaceVertex( HalfEdgeHandle targetHalfEdge, out Vector3 tangentU, out Vector3 tangentV )
+	bool ComputeTangentSpaceForFaceVertex( HalfEdgeHandle targetHalfEdge, HalfEdgeHandle prevHalfEdge, out Vector3 tangentU, out Vector3 tangentV )
 	{
 		tangentU = Vector3.Zero;
 		tangentV = Vector3.Zero;
@@ -5844,7 +6128,6 @@ public sealed partial class PolygonMesh : IJsonConvert
 		positions[0] = Positions[GetVertexConnectedToFaceVertex( targetHalfEdge )];
 		texcoords[0] = TextureCoord[targetHalfEdge];
 
-		var prevHalfEdge = FindPreviousVertexInFace( targetHalfEdge );
 		positions[1] = Positions[GetVertexConnectedToFaceVertex( prevHalfEdge )];
 		texcoords[1] = TextureCoord[prevHalfEdge];
 
@@ -6173,126 +6456,137 @@ public sealed partial class PolygonMesh : IJsonConvert
 		return numVertices <= maxVertices;
 	}
 
-	private void TriangulateFace( FaceHandle hFace, Submesh submesh )
+	void WriteFaceVertices( FaceHandle face, Span<MeshVertex> vertices )
 	{
-		if ( !hFace.IsValid )
-			return;
-
-		var vertexPositions = Topology.GetFaceVertices( hFace )
-			.Select( x => Positions[x] )
-			.ToArray();
-
-		var faceIndices = TriangulateLocalFace( vertexPositions );
-
-		// Triangulation produced fewer indices than expected, remember the face so it can be highlighted in the editor
-		if ( faceIndices.Length != (vertexPositions.Length - 2) * 3 )
-			_badFaces.Add( hFace );
-
-		if ( faceIndices.Length < 3 )
-			return;
-
-		if ( faceIndices.Length % 3 != 0 )
-			return;
-
-		var triangleCount = faceIndices.Length / 3;
-		var vertices = submesh.Vertices;
-		var triangles = submesh.Indices;
-		var uvDensity = submesh.UvDensity;
-		int startVertex = vertices.Count;
-		int startCollisionVertex = _meshVertices.Count;
-
-		GetFaceVerticesConnectedToFace( hFace, out var faceEdges );
-
-		for ( var i = 0; i < faceEdges.Length; ++i )
+		var flat = FlatShading && CornerNormals is null;
+		var normal = Vector3.Zero;
+		if ( flat )
 		{
-			var faceEdge = faceEdges[i];
-			var normal = ComputeFaceVertexNormal( faceEdge );
-			ComputeTangentSpaceForFaceVertex( faceEdge, out var u, out var v );
-			CalcTangentAndFlipFromBasis( u, v, normal, out var tangent );
+			ComputeFaceNormal( face, out normal );
+			normal = normal.Normal;
+		}
 
-			int vertexIndex = vertices.Count;
+		// Walk the loop once, carrying the previous corner for the tangent basis.
+		var previous = face.Edge;
+		for ( int i = 1; i <= vertices.Length; i++ )
+		{
+			var edge = previous.NextEdge;
+			vertices[i == vertices.Length ? 0 : i] = GetCorner( edge, previous, flat ? normal : ComputeFaceVertexNormal( edge ) );
+			previous = edge;
+		}
+	}
 
-			vertices.Add( new MeshVertex
+	MeshVertex GetCorner( HalfEdgeHandle edge ) => GetCorner( edge, FindPreviousVertexInFace( edge ), ComputeFaceVertexNormal( edge ) );
+
+	MeshVertex GetCorner( HalfEdgeHandle edge, HalfEdgeHandle previous, Vector3 normal )
+	{
+		ComputeTangentSpaceForFaceVertex( edge, previous, out var u, out var v );
+		CalcTangentAndFlipFromBasis( u, v, normal, out var tangent );
+
+		return new MeshVertex( Positions[edge.Vertex], normal, tangent, TextureCoord[edge], Blends[edge], Colors[edge] )
+		{
+			LightmapUv = _lightmapUvs.GetValueOrDefault( edge ),
+			SecondaryBlend = SecondaryBlends?[edge] ?? default
+		};
+	}
+
+	BBox UpdateSubdivisionBounds( FaceHandle face, ReadOnlySpan<MeshVertex> samples )
+	{
+		var bounds = new BBox( samples[0].Position, samples[0].Position );
+		foreach ( ref readonly var sample in samples ) bounds = bounds.AddPoint( sample.Position );
+		_subdivisionBounds ??= [];
+		_subdivisionBounds[face.Index] = bounds;
+		return bounds;
+	}
+
+	// Both the live model and the standalone bake use the same vertices and triangle order.
+	// Only the live model needs picking, collision and paint bookkeeping.
+	void TriangulateFaceInto( FaceHandle face, List<MeshVertex> vertices, List<int> indices, Submesh live = null )
+	{
+		int count = Topology.ComputeNumEdgesInFace( face );
+		if ( count < 3 ) return;
+
+		int start = vertices.Count;
+		int collisionStart = _meshVertices.Count;
+		int indexStart = _meshIndices.Count;
+		int renderIndexStart = indices.Count;
+
+		if ( GetSubdivisionLevel( face ) is > 0 and var level )
+		{
+			var grid = GridFor( face, level );
+			CollectionsMarshal.SetCount( vertices, start + grid.VertexCount );
+			var samples = CollectionsMarshal.AsSpan( vertices )[start..];
+			EvaluateSubdivision( face, grid, samples );
+			if ( live is not null ) UpdateSubdivisionBounds( face, samples );
+			indices.EnsureCapacity( indices.Count + grid.QuadCount * 6 );
+			for ( int i = 0; i < grid.QuadCount; i++ )
 			{
-				Position = vertexPositions[i],
-				Normal = normal,
-				Tangent = tangent,
-				Texcoord = TextureCoord[faceEdge],
-				LightmapUv = _lightmapUvs.GetValueOrDefault( faceEdge ),
-				Blend = Blends[faceEdge],
-				SecondaryBlend = SecondaryBlends?[faceEdge] ?? default,
-				Color = Colors[faceEdge],
-			} );
-
-			if ( !_keepVertexData )
-				continue;
-
-			if ( !_halfEdgeToMeshVertices.TryGetValue( faceEdge, out var list ) )
-			{
-				list = new List<MeshVertexRef>( 1 );
-				_halfEdgeToMeshVertices.Add( faceEdge, list );
+				var (a, b, c, d) = grid.Quad( i );
+				Triangle( a, b, c );
+				Triangle( c, d, a );
 			}
+		}
+		else
+		{
+			Span<Vector3> positions = count <= 128 ? stackalloc Vector3[count] : new Vector3[count];
+			var edge = face.Edge;
+			for ( int i = 0; i < count; i++, edge = edge.NextEdge )
+				positions[i] = Positions[edge.Vertex];
 
-			list.Add( new MeshVertexRef
-			{
-				SubmeshIndex = submesh.Index,
-				VertexIndex = vertexIndex
-			} );
+			Span<int> scratch = count <= 64 ? stackalloc int[(count - 2) * 3] : default;
+			var triangles = TriangulateLocalFace( positions, scratch );
+			if ( live is not null && triangles.Length != (count - 2) * 3 )
+				_badFaces.Add( face );
+
+			if ( triangles.Length < 3 || triangles.Length % 3 != 0 ) return;
+
+			CollectionsMarshal.SetCount( vertices, start + count );
+			WriteFaceVertices( face, CollectionsMarshal.AsSpan( vertices )[start..] );
+
+			for ( int i = 0; i < triangles.Length; i += 3 )
+				Triangle( triangles[i], triangles[i + 1], triangles[i + 2] );
 		}
 
-		_meshVertices.AddRange( vertexPositions );
+		if ( live is null ) return;
 
-		if ( startVertex == vertices.Count )
-			return;
+		_meshVertices.EnsureCapacity( collisionStart + vertices.Count - start );
+		for ( int i = start; i < vertices.Count; i++ )
+			_meshVertices.Add( vertices[i].Position );
 
-		var startIndex = _meshIndices.Count;
-		for ( int index = 0; index < triangleCount; ++index )
+		_meshFaces.Add( face, new FaceMesh
 		{
-			var triangle = index * 3;
-
-			var a = startVertex + faceIndices[triangle];
-			var b = startVertex + faceIndices[triangle + 1];
-			var c = startVertex + faceIndices[triangle + 2];
-
-			if ( a < 0 || a >= vertices.Count )
-				return;
-
-			if ( b < 0 || b >= vertices.Count )
-				return;
-
-			if ( c < 0 || c >= vertices.Count )
-				return;
-
-			var ab = vertices[b].Position - vertices[a].Position;
-			var ac = vertices[c].Position - vertices[a].Position;
-			var area = Vector3.Cross( ab, ac ).Length * 0.5f;
-
-			if ( area.AlmostEqual( 0.0f ) )
-				continue;
-
-			triangles.Add( a );
-			triangles.Add( b );
-			triangles.Add( c );
-
-			_triangleFaces.Add( hFace );
-			_meshTriangleMaterials.Add( (byte)submesh.Index );
-
-			_meshIndices.Add( startCollisionVertex + faceIndices[triangle] );
-			_meshIndices.Add( startCollisionVertex + faceIndices[triangle + 1] );
-			_meshIndices.Add( startCollisionVertex + faceIndices[triangle + 2] );
-
-			var areaUV = CalculateTriangleAreaUV( vertices[a].Texcoord, vertices[b].Texcoord, vertices[c].Texcoord );
-			if ( areaUV > 0.0f )
-				uvDensity.Add( MathF.Sqrt( area / areaUV ) );
-		}
-
-		_meshFaces.Add( hFace, new FaceMesh
-		{
-			VertexCount = _meshVertices.Count - startCollisionVertex,
-			IndexCount = _meshIndices.Count - startIndex,
-			VertexStart = startCollisionVertex,
-			IndexStart = startIndex,
+			VertexCount = vertices.Count - start,
+			IndexCount = _meshIndices.Count - indexStart,
+			VertexStart = collisionStart,
+			RenderStart = start,
+			RenderIndexStart = renderIndexStart,
+			SubmeshIndex = live.Index,
+			IndexStart = indexStart,
 		} );
+
+		void Triangle( int a, int b, int c )
+		{
+			var span = CollectionsMarshal.AsSpan( vertices );
+			ref var va = ref span[start + a];
+			ref var vb = ref span[start + b];
+			ref var vc = ref span[start + c];
+			float area = Vector3.Cross( vb.Position - va.Position, vc.Position - va.Position ).Length * 0.5f;
+			if ( area.AlmostEqual( 0.0f ) ) return;
+
+			indices.Add( start + a );
+			indices.Add( start + b );
+			indices.Add( start + c );
+			if ( live is null ) return;
+
+			_triangleFaces.Add( face );
+			_meshTriangleMaterials.Add( (byte)live.Index );
+			_meshIndices.Add( collisionStart + a );
+			_meshIndices.Add( collisionStart + b );
+			_meshIndices.Add( collisionStart + c );
+
+			float uvArea = CalculateTriangleAreaUV( va.Texcoord, vb.Texcoord, vc.Texcoord );
+			if ( uvArea > 0.0f ) live.UvDensity.Add( MathF.Sqrt( area / uvArea ) );
+		}
 	}
 
 	private static float CalculateTriangleAreaUV( Vector2 a, Vector2 b, Vector2 c )

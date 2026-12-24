@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace Borealis.Backend;
 
@@ -234,6 +234,18 @@ internal sealed partial class BackendContext
 	/// </summary>
 	internal static Binding TextureBinding( Device gpu, ShaderDefaults defaults, BackendTexture texture, ImageLayout layout, in ShaderResource resource )
 	{
+		if ( texture is not { IsValid: true } || !FitsShape( texture, resource ) || layout != ImageLayout.ShaderRead ) return defaults.For( resource );
+
+		var srgb = resource.Variable.RenderStateId == 1 && gpu.InfoOf( texture.Handle ).Format.HasSrgb();
+		return Binding.Sampled( resource.Binding, texture.Handle, srgb );
+	}
+
+	/// <summary>
+	/// Whether <paramref name="texture"/> is the shape <paramref name="resource"/> samples (its dimension and whether it's
+	/// multisampled), such as a missing file's 2D placeholder given to a volume. One that isn't is reported once.
+	/// </summary>
+	internal static bool FitsShape( BackendTexture texture, in ShaderResource resource )
+	{
 		var expected = resource.Dimension switch
 		{
 			SpirvImageDimension.Cube => TextureDimension.TextureCube,
@@ -244,16 +256,10 @@ internal sealed partial class BackendContext
 		};
 
 		var multisampled = resource.Dimension == SpirvImageDimension.Texture2DMS;
-		if ( texture is { IsValid: true } && (texture.Dimension != expected || (texture.Samples > 1) != multisampled) )
-		{
-			BindingChecks.WrongShape( resource.Name, expected, multisampled, texture );
-			return defaults.For( resource );
-		}
+		if ( texture.Dimension == expected && (texture.Samples > 1) == multisampled ) return true;
 
-		if ( texture is not { IsValid: true } || layout != ImageLayout.ShaderRead ) return defaults.For( resource );
-
-		var srgb = resource.Variable.RenderStateId == 1 && gpu.InfoOf( texture.Handle ).Format.HasSrgb();
-		return Binding.Sampled( resource.Binding, texture.Handle, srgb );
+		BindingChecks.WrongShape( resource.Name, expected, multisampled, texture.Name, texture.Dimension, texture.Samples );
+		return false;
 	}
 
 	bool DrawWithMaterialObject( GpuMaterial material, StringToken shaderMode, RenderMesh mesh, in RenderMesh.Draw draw, int firstInstance, int instances, int depthBias, float slopeScaledDepthBias, bool stripPixelShader, in IndirectDraws indirect )
@@ -298,9 +304,9 @@ internal sealed partial class BackendContext
 		var noColor = stripPixelShader || r.Color is null;
 		var depthOnly = StripsPixelShader( m, variant, noColor, stripPixelShader, LookupCombo( OpaqueFadeCombo ) is > 0 );
 		var geometry = GeometryFor( source, draw );
-		var key = new MaterialObjectCache.Key( m, variant, geometry.Layout, noColor ? Format.Unknown : color, depth, (r.Color ?? r.Depth).Samples, depthOnly, geometry.UncompressedTangentFrame, Normals: !noColor && r.Normals is not null, Tools: noColor ? ToolsPass.None : ToolsViewStage.ReadyPass( device.Shaders, ToolsPass ), Stencil: stencil, Waits: waitsForPipelines );
+		var key = new MaterialObjectCache.Key( m, variant, geometry.Layout, noColor ? Format.Unknown : color, depth, (r.Color ?? r.Depth).Samples, depthOnly, geometry.UncompressedTangentFrame, Normals: !noColor && r.Normals is not null, Tools: noColor ? 0 : (int)ToolsViewStage.ReadyPass( device.Shaders, ToolsPass ), Stencil: (int)stencil, Waits: waitsForPipelines );
 
-		var materialObject = lastObject is not null && key.Same( lastKey ) && !lastObject.Stale ? lastObject : cache.Get( key, immediate: false, (device, geometry.Layout, key), static ( s, layout ) => s.device.Pipeline( s.key.Variant, s.Layout, s.key.Color, s.key.Depth, s.key.Samples, s.key.DepthOnly, layout.Sets, normals: s.key.Normals, tools: s.key.Tools, stencil: s.key.Stencil, waits: s.key.Waits ) );
+		var materialObject = lastObject is not null && key.Same( lastKey ) && !lastObject.Stale ? lastObject : cache.Get( key, immediate: false, (device, geometry.Layout, key), static ( s, layout ) => s.device.Pipeline( s.key.Variant, s.Layout, s.key.Color, s.key.Depth, s.key.Samples, s.key.DepthOnly, layout.Sets, normals: s.key.Normals, tools: (ToolsPass)s.key.Tools, stencil: (OverlayStencil)s.key.Stencil, waits: s.key.Waits ) );
 		(lastKey, lastObject) = (key, materialObject);
 
 		// While a package material's pipeline (and its generic fallback) are still compiling on the builders, draw the

@@ -34,6 +34,9 @@ internal sealed unsafe class DeviceQueue : IDisposable
 	/// <summary>The last value a submission made to the GPU signals; <see cref="Submitted"/> is past it while lists are pending.</summary>
 	public ulong Flushed;
 
+	/// <summary>Queue progress at the last reported refusal. Protected by SubmitLock.</summary>
+	public ulong? LastRefusalAt;
+
 	/// <summary>The last pending list, when it ended with its rendering scope suspended (<see cref="CommandList.EndsSuspended"/>).</summary>
 	public CommandList Suspended;
 
@@ -76,11 +79,11 @@ internal sealed unsafe class DeviceQueue : IDisposable
 			var result = vk.vkGetSemaphoreCounterValue( vk.Device, Timeline, &value );
 			if ( result != VkResult.Success && device.IsHung )
 			{
-				if ( device.DriverSaysLost( result, "vkGetSemaphoreCounterValue" ) ) return Submitted;
+				if ( device.DriverSaysLost( result, "vkGetSemaphoreCounterValue", Type ) ) return Submitted;
 				return Volatile.Read( ref completed );
 			}
 
-			device.Check( result, "vkGetSemaphoreCounterValue" );
+			device.Check( result, "vkGetSemaphoreCounterValue", Type );
 
 			// A value past all submissions indicates driver loss. A subsequent submission would signal a value below the timeline.
 			if ( value > Submitted )
@@ -284,6 +287,57 @@ public sealed unsafe partial class Device
 		}
 	}
 
+	/// <summary>Out of upload memory: free every page no list or GPU work holds, small and big, in the driver for a retry; whether there were any.</summary>
+	internal bool ReleaseFreePages()
+	{
+		var any = false;
+		foreach ( var pages in FreePages )
+		{
+			while ( pages.TryTake( out var page ) )
+			{
+				ReleaseIdlePage( page );
+				any = true;
+			}
+		}
+
+		lock ( freeBigPages )
+		{
+			foreach ( var page in freeBigPages ) ReleaseIdlePage( page );
+			any |= freeBigPages.Count > 0;
+			freeBigPages.Clear();
+			freeBigPageBytes = 0;
+		}
+
+		// Their blocks, kept as spares or queued for a paced free, go back to the driver before the retry
+		if ( any ) Allocator.ReleaseUnused();
+		return any;
+	}
+
+	// A page no list or work holds: its memory now. One with a bindless slot is retired the usual way, as the slot's removal expects.
+	void ReleaseIdlePage( UploadPage page )
+	{
+		if ( Volatile.Read( ref Get( page.Buffer ).BindlessSlot ) > 0 )
+		{
+			DestroyPage( page );
+			return;
+		}
+
+		Interlocked.Add( ref UploadPageBytes, -page.Size );
+		CountPage( Get( page.Buffer ).Memory.Block, -page.Size );
+		BufferRecord record;
+		var gated = EnterGate();
+		try
+		{
+			record = Buffers.Remove( page.Buffer.Index, page.Buffer.Generation );
+		}
+		finally
+		{
+			if ( gated ) ExitGate();
+		}
+
+		FreeBuffer( record );
+	}
+
 	internal void DestroyPage( UploadPage page )
 	{
 		Interlocked.Add( ref UploadPageBytes, -page.Size );
@@ -368,6 +422,17 @@ public sealed unsafe partial class Device
 
 	/// <summary>Which of the <see cref="FramesInFlight"/> slots the current frame uses.</summary>
 	public int FrameSlot => (int)(FrameNumber % (ulong)FramesInFlight);
+
+	/// <summary>
+	/// Wait for the previous use of a frame slot before overwriting mapped memory shared across frames.
+	/// Recording can start as soon as <see cref="FrameNumber"/> advances, before <see cref="BeginFrame"/> finishes this wait.
+	/// </summary>
+	public void WaitForFrameSlot( int slot )
+	{
+		var previous = frames[slot];
+		graphicsQueue.Wait( previous.Graphics );
+		computeQueue.Wait( previous.Compute );
+	}
 
 	/// <summary>Wait for all earlier frames without submitting work from the current frame.</summary>
 	public void WaitForEarlierFrames()
@@ -465,8 +530,7 @@ public sealed unsafe partial class Device
 		FrameSwitchedForTests?.Invoke();
 		doing = Enter( "BeginFrame: wait for the frame slot" );
 		var waitStart = Stopwatch.GetTimestamp();
-		graphicsQueue.Wait( frame.Graphics );
-		computeQueue.Wait( frame.Compute );
+		WaitForFrameSlot( FrameSlot );
 		Interlocked.Add( ref frameSlotWaitTicks, Stopwatch.GetTimestamp() - waitStart );
 		doing.Dispose();
 		doing = Enter( "BeginFrame: recycle" );
@@ -1075,12 +1139,13 @@ public sealed unsafe partial class Device
 
 				submits[submitCount++] = submit;
 				using var submitting = Enter( "vkQueueSubmit2" );
-				using ( InCall( "vkQueueSubmit2"u8 ) ) Check( QueueSubmit( queue, submitCount, submits ), "vkQueueSubmit2" );
+				using ( InCall( "vkQueueSubmit2"u8 ) ) QueueSubmit( queue, submitCount, submits );
 				accepted = true;
 
 				// Mark the list submitted immediately after Vulkan accepts it so later failures cannot free in-flight resources.
 				var point = new SyncPoint( list.Queue, value );
 				list.Submitted = point;
+				SetMarkerPoint( list.MarkerSlot, queue.Type, value );
 				queue.Pending.Clear();
 				Volatile.Write( ref queue.Flushed, value );
 				Interlocked.Increment( ref submissions );
@@ -1115,11 +1180,52 @@ public sealed unsafe partial class Device
 	/// <summary>
 	/// <c>vkQueueSubmit2</c>, or the failure <see cref="FailSubmitsForTests"/> gives in its place.
 	/// </summary>
-	VkResult QueueSubmit( DeviceQueue queue, uint count, VkSubmitInfo2* submits )
+	void QueueSubmit( DeviceQueue queue, uint count, VkSubmitInfo2* submits )
 	{
-		var failure = FailSubmitsForTests;
-		if ( failure != VkResult.Success ) return failure;
-		lock ( queue.HandleLock ) return Vk.vkQueueSubmit2( queue.Handle, count, submits, 0 );
+		var result = FailSubmitsForTests;
+		if ( result == VkResult.Success )
+		{
+			lock ( queue.HandleLock )
+			{
+				// Catch loss reported while we waited for the queue. A watcher can still report loss after this check.
+				ThrowIfLost( "vkQueueSubmit2" );
+				result = Vk.vkQueueSubmit2( queue.Handle, count, submits, 0 );
+			}
+		}
+		if ( result < 0 )
+		{
+			if ( result != VkResult.ErrorDeviceLost ) ReportSubmitFailure( queue, result );
+			Check( result, "vkQueueSubmit2", queue.Type );
+		}
+	}
+
+	// A refused batch can be retried many times. Preserve the first caller and the lists before rollback.
+	void ReportSubmitFailure( DeviceQueue queue, VkResult result )
+	{
+		if ( queue.LastRefusalAt == queue.Flushed ) return;
+		queue.LastRefusalAt = queue.Flushed;
+		try
+		{
+			var text = new System.Text.StringBuilder();
+			text.Append( $"vkQueueSubmit2 {result}, frame {FrameNumber}, {queue.Type}: {queue.Pending.Count} held, submitted {queue.Submitted}, flushed {queue.Flushed}, last completed {queue.CompletedSeen}\n" );
+			text.Append( $"Allocator: {Allocator.Used >> 20} MiB used, {Allocator.Reserved >> 20} MiB reserved, {Allocator.SystemFallbackBytes >> 20} MiB fallback\n" );
+			lock ( recentSubmissions )
+			{
+				for ( int i = 1, shown = 0; i <= recentSubmissions.Length && shown < RecentSubmissionsShown; i++ )
+				{
+					var entry = recentSubmissions[(recentNext + recentSubmissions.Length - i) % recentSubmissions.Length];
+					if ( entry.Queue != queue.Type || entry.HeldBefore == -2 ) continue;
+					if ( entry.Value <= queue.Flushed ) break;
+					text.Append( $"  {entry.Value} {entry.Name}\n" );
+					shown++;
+				}
+			}
+			text.Append( new StackTrace( false ) );
+			var detail = text.ToString();
+			crashReporter?.Breadcrumb( "gpu_submit", detail );
+			Warn( "Borealis.Vulkan.SubmitFailed", detail );
+		}
+		catch ( Exception ) { } // Reporting must not mask the Vulkan error or prevent rollback.
 	}
 
 	/// <summary>A result <see cref="Submit"/> takes in place of calling <c>vkQueueSubmit2</c> while it isn't success, for the tests.</summary>
@@ -1139,6 +1245,7 @@ public sealed unsafe partial class Device
 			PairScopes( queue, list );
 			var value = queue.Next();
 			Remember( queue, value, list, -1 );
+			SetMarkerPoint( list.MarkerSlot, queue.Type, value );
 			queue.Pending.Add( list.Handle );
 			queue.Suspended = list.EndsSuspended ? list : null;
 			using ( Zone( ZoneApplyLayouts ) ) ApplyLayouts( list );
@@ -1216,7 +1323,6 @@ public sealed unsafe partial class Device
 		{
 			queue.Pending.Clear();
 			queue.Suspended = null;
-			Volatile.Write( ref queue.Flushed, queue.Submitted );
 			return;
 		}
 
@@ -1245,9 +1351,7 @@ public sealed unsafe partial class Device
 
 		using ( Enter( "vkQueueSubmit2 (held lists)" ) )
 		{
-			VkResult result;
-			using ( InCall( "vkQueueSubmit2"u8 ) ) lock ( queue.HandleLock ) result = Vk.vkQueueSubmit2( queue.Handle, 1, &submit, 0 );
-			Check( result, "vkQueueSubmit2" );
+			using ( InCall( "vkQueueSubmit2"u8 ) ) QueueSubmit( queue, 1, &submit );
 			Interlocked.Increment( ref submissions );
 			queue.Pending.Clear();
 			Volatile.Write( ref queue.Flushed, value );
@@ -1279,7 +1383,6 @@ public sealed unsafe partial class Device
 		lock ( recentSubmissions )
 		{
 			recentSubmissions[recentNext] = (queue.Type, value, list.Name, heldBefore, Stopwatch.GetTimestamp(), list.MarkerSlot);
-			MarkerListSubmitted( list.MarkerSlot, queue.Type, value );
 			recentNext = (recentNext + 1) % recentSubmissions.Length;
 			list.SubmitOrder = ++submitOrder;
 			Tally( list );
@@ -1477,37 +1580,40 @@ public sealed unsafe partial class Device
 
 	/// <summary>
 	/// Wait on the CPU until the GPU reaches <paramref name="point"/>, which must have been sent to it (<see cref="LastFlushed"/>),
-	/// or until <paramref name="timeout"/> passes: true once it has (or the device is lost), false on the timeout. Unlike
-	/// <see cref="Wait(SyncPoint)"/> it never takes the device as lost: for watching the GPU, not for work that needs it.
+	/// or until <paramref name="timeout"/> passes: true once it has (or the device is lost), false on the timeout.
+	/// A timeout here doesn't mark the device lost.
 	/// </summary>
 	public bool TryWait( SyncPoint point, TimeSpan timeout )
 	{
 		var queue = QueueFor( point.Queue );
-		if ( IsLost || queue.HasReached( point.Value ) ) return true;
+		if ( WatchReached( point ) ) return true;
 		if ( point.Value > Volatile.Read( ref queue.Flushed ) ) throw new InvalidOperationException( $"{queue.Type} {point.Value} hasn't been sent to the GPU" );
 
 		var semaphore = queue.Timeline;
 		var value = point.Value;
 		var info = new VkSemaphoreWaitInfo { sType = VkStructureType.SemaphoreWaitInfo, semaphoreCount = 1, pSemaphores = &semaphore, pValues = &value };
-		return TryWaitDone( Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)Math.Max( 0, timeout.Ticks ) * 100 ) );
+		return TryWaitDone( Vk.vkWaitSemaphores( Vk.Device, &info, (ulong)Math.Max( 0, timeout.Ticks ) * 100 ), point );
 	}
 
 	/// <summary>
 	/// A host watcher treats device loss as completion so the frame thread can report it. A timeout leaves the wait
 	/// pending.
 	/// </summary>
-	internal bool TryWaitDone( VkResult result )
+	internal bool TryWaitDone( VkResult result, SyncPoint point )
 	{
 		if ( result == VkResult.Timeout ) return false;
-		if ( result == VkResult.ErrorDeviceLost )
-		{
-			lostReturned = true;
-			MarkLost( "vkWaitSemaphores returned VK_ERROR_DEVICE_LOST", byDriver: true, call: "vkWaitSemaphores" );
-			return true;
-		}
+		if ( DriverSaysLost( result, "vkWaitSemaphores", point.Queue ) ) return true;
+		result.Check( "vkWaitSemaphores" );
 
-		Check( result, "vkWaitSemaphores" );
-		return true;
+		// A driver can wake a successful wait by signalling UINT64_MAX. Check it as WaitForTimeline does.
+		return WatchReached( point );
+	}
+
+	bool WatchReached( SyncPoint point )
+	{
+		// The counter query itself can report loss before or after the wait.
+		try { return IsLost || QueueFor( point.Queue ).HasReached( point.Value ); }
+		catch ( GpuException e ) when ( e.Result == (int)VkResult.ErrorDeviceLost ) { return true; }
 	}
 
 	/// <summary>The last point submitted to a queue.</summary>

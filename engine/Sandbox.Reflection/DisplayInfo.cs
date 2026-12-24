@@ -1,4 +1,5 @@
 ﻿using Sandbox.Internal;
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace Sandbox
@@ -105,6 +106,36 @@ namespace Sandbox
 		/// <returns>The display info. Will contain empty fields on failure.</returns>
 		public static DisplayInfo ForMember( MemberInfo t, bool inherit = true ) => ForMember( t, inherit, null );
 
+		// Member names repeat across types and type libraries, and title-casing one builds a StringBuilder and two strings.
+		// Keyed by culture too, since the title case follows the current culture.
+		static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Culture, string Name), string> TitleCache = new();
+
+		// Past this titles are built each time, so names made in a loop can't grow the cache without limit
+		const int MaxTitleCacheCount = 100_000;
+		static int _titleCacheCount;
+
+		internal static void ClearTitleCache()
+		{
+			TitleCache.Clear();
+			System.Threading.Interlocked.Exchange( ref _titleCacheCount, 0 );
+		}
+
+		static string ToTitleCaseCached( string name )
+		{
+			var key = (System.Globalization.CultureInfo.CurrentCulture.Name, name);
+			if ( TitleCache.TryGetValue( key, out var title ) )
+				return title;
+
+			title = name.ToTitleCase();
+
+			if ( System.Threading.Volatile.Read( ref _titleCacheCount ) < MaxTitleCacheCount && TitleCache.TryAdd( key, title ) )
+			{
+				System.Threading.Interlocked.Increment( ref _titleCacheCount );
+			}
+
+			return title;
+		}
+
 		private static Dictionary<Type, string> SystemTypeAliases { get; } = new()
 		{
 			{ typeof(bool), "bool" },
@@ -130,7 +161,7 @@ namespace Sandbox
 			{ typeof(string), "format_quote" }
 		};
 
-		internal static DisplayInfo ForMember( MemberInfo t, bool inherit, IEnumerable<System.Attribute> cachedAttributes )
+		internal static DisplayInfo ForMember( MemberInfo t, bool inherit, IEnumerable<System.Attribute> cachedAttributes, ConcurrentDictionary<Type, DisplayInfo> baseDisplays = null )
 		{
 			if ( t == null )
 				return default;
@@ -139,7 +170,10 @@ namespace Sandbox
 
 			if ( inherit && t is System.Type type && type.BaseType != null )
 			{
-				info = ForMember( type.BaseType, true );
+				// The library's own display info includes inherited attributes. A base in this
+				// walk must apply just its declared attributes, in order from the root down.
+				info = baseDisplays is null ? ForMember( type.BaseType, true )
+					: baseDisplays.GetOrAdd( type.BaseType, static ( parent, cache ) => ForMember( parent, true, null, cache ), baseDisplays );
 			}
 
 			// Inherit member descriptions from interfaces
@@ -170,7 +204,7 @@ namespace Sandbox
 				info.Icon = "bolt";
 			}
 
-			info.Name = name.ToTitleCase();
+			info.Name = ToTitleCaseCached( name );
 			info.ClassName = t.Name;
 			info.Browsable = true;
 			info.Alias = Array.Empty<string>();

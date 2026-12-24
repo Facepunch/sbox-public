@@ -1,3 +1,4 @@
+using Borealis.Source2.Models;
 using Borealis.Source2.Resources;
 using System.Buffers.Binary;
 using System.IO;
@@ -35,7 +36,7 @@ public enum SoundEncoding : byte
 /// Resource versions 0 to 5. Each version's layout extends the one before: 0 has the packed sound info, loop start,
 /// sample count, duration, a sentence offset nothing reads, the wave header and the streaming data size; 1 adds a seek
 /// table; 2 an offset nothing reads; 4 the loop end, and sound info as rate, format and channels instead of version 3's
-/// bit fields. 5 is 4's layout with Opus and Vorbis.
+/// bit fields. 5 adds Opus and Vorbis, or stores the sound in a KV3 voice container in <c>CTRL</c>.
 /// </remarks>
 public sealed class SoundResource
 {
@@ -104,6 +105,7 @@ public sealed class SoundResource
 		if ( version > MaxVersion ) throw new InvalidDataException( $"Sound resource version {version} isn't supported (0 to {MaxVersion})" );
 
 		var (block, size) = resource.Find( "DATA" );
+		if ( version == 5 && size == 0 && resource.Has( "CTRL" ) ) return ReadControl( resource );
 		if ( size < DiskSizes[version] ) throw new InvalidDataException( $"Sound DATA block of {size} bytes, version {version} needs {DiskSizes[version]}" );
 		var fields = data.AsSpan( block, size );
 
@@ -170,6 +172,46 @@ public sealed class SoundResource
 			SamplesOffset = samplesOffset,
 			SamplesSize = (int)samplesSize,
 			Samples = data.AsMemory( samplesOffset, (int)samplesSize ),
+		};
+	}
+
+	// Valve's version 5 uses a KV3 voice container instead of s&box's binary DATA layout.
+	static SoundResource ReadControl( ResourceFile resource )
+	{
+		var control = ResourceFile.ReadObject( resource.Block( "CTRL" ) );
+		if ( control.Get( "m_vSound" ) is not Dictionary<string, object> sound )
+			throw new InvalidDataException( "Voice container has no embedded sound" );
+
+		int Int( string key ) => (int)Kv.Number( sound.Get( key ) );
+		var size = Int( "m_nStreamingSize" );
+		var count = Int( "m_nSampleCount" );
+		var rate = Int( "m_nRate" );
+		var channels = Int( "m_nChannels" );
+		if ( resource.HeaderSize < 16 || size <= 0 || size > resource.Data.Length - resource.HeaderSize || count <= 0
+			|| rate is <= 0 or > ushort.MaxValue || channels is <= 0 or > byte.MaxValue )
+			throw new InvalidDataException( "Invalid sound stream layout" );
+
+		return new SoundResource
+		{
+			Version = resource.ResourceVersion,
+			Format = sound.Get( "m_nFormat" ) switch
+			{
+				"PCM16" => SoundEncoding.Pcm16,
+				"PCM8" => SoundEncoding.Pcm8,
+				"MP3" => SoundEncoding.Mp3,
+				_ => throw new InvalidDataException( "Unsupported voice container format" )
+			},
+			Rate = rate,
+			Channels = channels,
+			LoopStart = (int)Kv.Number( sound.Get( "m_nLoopStart" ), -1 ),
+			LoopEnd = Int( "m_nLoopEnd" ),
+			SampleCount = count,
+			Duration = (float)Kv.Number( sound.Get( "m_flDuration" ), (double)count / rate ),
+			WaveHeader = sound.Get( "m_encodedHeader" ) as byte[] ?? [],
+			SeekTable = sound.Get( "m_nSeekTable" ) is object[] seek ? System.Array.ConvertAll( seek, x => (uint)Kv.Number( x ) ) : [],
+			SamplesOffset = resource.HeaderSize,
+			SamplesSize = size,
+			Samples = resource.Data.AsMemory( resource.HeaderSize, size ),
 		};
 	}
 

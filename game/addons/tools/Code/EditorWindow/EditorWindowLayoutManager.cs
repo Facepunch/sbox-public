@@ -13,57 +13,24 @@ static class EditorWindowLayoutManager
 	static Menu LoadLayoutMenu;
 	static Menu DeleteLayoutMenu;
 
-	static void TrySaveToName( string name )
+	static void SaveWindowLayout( BaseFileSystem storage, string folder )
 	{
-		// make sure filder exists
-		FileSystem.Config.CreateDirectory( "editor/layout" );
-
-		var filename = name.GetFilenameSafe();
-		filename = $"editor/layout/{filename}.json";
-
-		var layout = new LayoutFile( name, EditorWindow.DockManager.State );
-
-		if ( FileSystem.Config.FileExists( filename ) )
+		Dialog.AskString( name =>
 		{
-			Dialog.AskConfirm( () =>
+			var path = $"{folder}/{name.GetFilenameSafe()}.json";
+			var layout = new LayoutFile( name, EditorWindow.DockManager.State );
+
+			void Save()
 			{
-				SaveToFilename( filename, layout );
+				storage.CreateDirectory( folder );
+				storage.WriteJson( path, layout );
+			}
 
-			}, "Do you want to overwrite existing layout?", "Overwrite Layout" );
-		}
-		else
-		{
-			SaveToFilename( filename, layout );
-		}
-	}
-
-	static void SaveToFilename( string filename, LayoutFile content )
-	{
-		Editor.FileSystem.Config.CreateDirectory( "editor/layout" );
-		Editor.FileSystem.Config.WriteJson( filename, content );
-	}
-
-	/// <summary>
-	/// Opens a dialog to save the current state of the editor as a layout
-	/// </summary>
-	static void SaveWindowLayout()
-	{
-		Dialog.AskString( TrySaveToName, "What do you want to call this layout?", okay: "Save", title: "Save Layout" );
-	}
-
-	/// <summary>
-	/// Opens a dialog to delete a layout.
-	/// </summary>
-	static void DeleteWindowLayout( string name )
-	{
-		var filename = name.GetFilenameSafe();
-		filename = $"editor/layout/{filename}.json";
-
-		Dialog.AskConfirm( () =>
-		{
-			Editor.FileSystem.Config.DeleteFile( filename );
-
-		}, $"Are you sure you want to delete layout '{name}'?", "Delete Layout" );
+			if ( storage.FileExists( path ) )
+				Dialog.AskConfirm( Save, "Do you want to overwrite this layout?", "Overwrite Layout" );
+			else
+				Save();
+		}, "What do you want to call this layout?", okay: "Save", title: "Save Layout" );
 	}
 
 	/// <summary>
@@ -95,7 +62,9 @@ static class EditorWindowLayoutManager
 	{
 		UpgradeFromCookies();
 
-		menu.AddOption( "Save Layout", "playlist_add", SaveWindowLayout );
+		menu.AddOption( "Save Layout", "playlist_add", () => SaveWindowLayout( FileSystem.Config, "editor/layout" ) );
+		menu.AddOption( "Save Project Layout", "folder", () => SaveWindowLayout( FileSystem.ProjectSettings, "Editor/layout" ) )
+			.Enabled = FileSystem.ProjectSettings is not null;
 
 		LoadLayoutMenu = menu.AddMenu( "Load Layout", "playlist_add_check" );
 		LoadLayoutMenu.AboutToShow += FillLoadMenu;
@@ -104,40 +73,32 @@ static class EditorWindowLayoutManager
 		DeleteLayoutMenu.AboutToShow += FillDeleteMenu;
 	}
 
-	private static void FillLoadMenu()
+	static void FillLoadMenu() => FillMenu( LoadLayoutMenu, false );
+	static void FillDeleteMenu() => FillMenu( DeleteLayoutMenu, true );
+
+	static void FillMenu( Menu menu, bool delete )
 	{
-		LoadLayoutMenu.Clear();
+		menu.Clear();
+		AddLayouts( FileSystem.Config, "editor/layout", false );
+		AddLayouts( FileSystem.ProjectSettings, "Editor/layout", true );
 
-		foreach ( var file in Editor.FileSystem.Config.FindFile( "/editor/layout/", "*.json" ) )
+		void AddLayouts( BaseFileSystem storage, string folder, bool project )
 		{
-			var layout = FileSystem.Config.ReadJsonOrDefault<LayoutFile>( $"/editor/layout/{file}", default );
-			if ( layout.Name is null ) continue;
-			if ( layout.Json is null ) continue;
-
-			LoadLayoutMenu.AddOption( layout.Name, "category", () =>
+			if ( storage is null || !storage.DirectoryExists( folder ) ) return;
+			foreach ( var file in storage.FindFile( folder, "*.json" ) )
 			{
-				EditorWindow.DockManager.State = layout.Json;
-			} );
-		}
-	}
+				if ( delete && !project && file == "Default.json" ) continue;
+				var path = $"{folder}/{file}";
+				var layout = storage.ReadJsonOrDefault<LayoutFile>( path );
+				if ( layout.Name is null || layout.Json is null ) continue;
 
-	private static void FillDeleteMenu()
-	{
-		DeleteLayoutMenu.Clear();
-
-		foreach ( var file in Editor.FileSystem.Config.FindFile( "/editor/layout/", "*.json" ) )
-		{
-			if ( file == "Default.json" )
-				continue;
-
-			var layout = FileSystem.Config.ReadJsonOrDefault<LayoutFile>( $"/editor/layout/{file}", default );
-			if ( layout.Name is null ) continue;
-			if ( layout.Json is null ) continue;
-
-			DeleteLayoutMenu.AddOption( layout.Name, "category", () =>
-			{
-				DeleteWindowLayout( layout.Name );
-			} );
+				var title = project ? $"{layout.Name} (Project)" : layout.Name;
+				var icon = project ? "folder" : "category";
+				if ( delete )
+					menu.AddOption( title, icon, () => Dialog.AskConfirm( () => storage.DeleteFile( path ), $"Delete layout '{title}'?", "Delete Layout" ) );
+				else
+					menu.AddOption( title, icon, () => EditorWindow.DockManager.State = layout.Json );
+			}
 		}
 	}
 }

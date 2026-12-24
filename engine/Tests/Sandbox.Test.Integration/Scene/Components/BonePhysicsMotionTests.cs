@@ -7,6 +7,139 @@ namespace SceneTests.Components;
 [TestClass]
 public class BonePhysicsMotionTests
 {
+	static IEnumerable<Sandbox.Physics.PhysicsJoint> GetJoints( SkinnedModelRenderer.BonePhysics physics )
+	{
+		var field = typeof( SkinnedModelRenderer.BonePhysics ).GetField( "_joints", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
+		return (IEnumerable<Sandbox.Physics.PhysicsJoint>)field.GetValue( physics );
+	}
+
+	[TestMethod]
+	public void UnboundPhysicsPartsKeepTheirJointIndices()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var body = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+			body.Model = Model.Load( "models/citizen_human/human.vmdl" );
+
+			var builder = Model.Builder.AddBone( "head", Vector3.Zero, Rotation.Identity );
+			builder.AddBody( 1 ).AddSphere( new Sphere( Vector3.Zero, 1 ) );
+			builder.AddBody( 1, boneName: "head" ).AddSphere( new Sphere( Vector3.Zero, 1 ) );
+			builder.AddFixedJoint( 0, 1 );
+
+			var child = new GameObject( body.GameObject, true ).AddComponent<SkinnedModelRenderer>();
+			child.Model = builder.Create();
+			Assert.IsNull( child.Model.Bones.GetBone( (StringToken)child.Model.Physics.Parts[0].BoneName ) );
+			child.BoneMergeTarget = body;
+			Assert.IsNotNull( child.Physics );
+			var joint = GetJoints( child.Physics ).Single();
+			Assert.AreEqual( PhysicsBodyType.Dynamic, joint.Point1.Body.BodyType );
+			Assert.AreEqual( PhysicsBodyType.Keyframed, joint.Point2.Body.BodyType );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void RigidCosmeticWeldsKeepTheirAuthoredTargetPose()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var body = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+			body.Model = Model.Load( "models/citizen_human/human.vmdl" );
+			body.WorldTransform = new Transform( new Vector3( 400, -200, 100 ), Rotation.From( 15, 80, 25 ) );
+			var hat = new GameObject( body.GameObject, true ).AddComponent<SkinnedModelRenderer>();
+			hat.Model = Model.Load( "models/clothing/seasonal/2026/easter_bunny/easter_bunny_hat/easter_bunny_hat_male.vmdl" );
+			hat.BoneMergeTarget = body;
+
+			var joints = GetJoints( hat.Physics ).ToArray();
+			Assert.AreEqual( hat.Model.Physics.Joints.Count, joints.Length );
+			var point = new Transform( new Vector3( 3, 5, 7 ), Rotation.From( 20, 30, 40 ) );
+			for ( int i = 0; i < joints.Length; ++i )
+			{
+				var authored = hat.Model.Physics.Joints[i];
+				// Moving the anchor preserves the B-to-A pose mapping.
+				var expected = authored.Frame1.ToWorld( authored.Frame2.ToLocal( point ) );
+				var actual = joints[i].Point1.LocalTransform.ToWorld( joints[i].Point2.LocalTransform.ToLocal( point ) );
+				Assert.IsTrue( expected.Position.Distance( actual.Position ) < 0.001f );
+				Assert.IsTrue( expected.Rotation.Distance( actual.Rotation ) < 0.01f );
+			}
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	[DataRow( 25, 1000, false )]
+	[DataRow( 144, 2000, true )]
+	public void BunnyHatSettlesAfterFastCircling( int fps, int speed, bool lowDetail )
+		=> CheckBunnyHatSettlesAfterFastCircling( fps, speed, lowDetail );
+
+	[TestMethod]
+	[TestCategory( "Slow" )]
+	[DataRow( 75, 1000, false )]
+	[DataRow( 144, 1000, false )]
+	[DataRow( 25, 2000, false )]
+	[DataRow( 75, 2000, false )]
+	[DataRow( 144, 2000, false )]
+	[DataRow( 25, 2000, true )]
+	[DataRow( 75, 2000, true )]
+	public void BunnyHatSettlesAfterFastCirclingExtended( int fps, int speed, bool lowDetail )
+		=> CheckBunnyHatSettlesAfterFastCircling( fps, speed, lowDetail );
+
+	static void CheckBunnyHatSettlesAfterFastCircling( int fps, int speed, bool lowDetail )
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var body = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+			body.Model = Model.Load( "models/citizen_human/human.vmdl" );
+			body.LowDetailAnimation = lowDetail;
+			var hat = new GameObject( body.GameObject, true, "hat" ).AddComponent<SkinnedModelRenderer>();
+			hat.Model = Model.Load( "models/clothing/seasonal/2026/easter_bunny/easter_bunny_hat/easter_bunny_hat_male.vmdl" );
+			Assert.IsFalse( hat.Model.IsError );
+			hat.BoneMergeTarget = body;
+			Assert.IsNotNull( hat.Physics );
+
+			var previous = new Dictionary<string, Vector3>();
+			float peak = 0;
+			for ( int frame = 0; frame < 12 * fps; ++frame )
+			{
+				// Circle tightly in noclip for 5s, then stop for 6s.
+				float t = Math.Clamp( (float)frame / fps - 1, 0, 5 );
+				float angle = t * speed / 64;
+				body.WorldPosition = new Vector3( 64 * (MathF.Cos( angle ) - 1), 64 * MathF.Sin( angle ), 0 );
+				body.WorldRotation = Rotation.FromYaw( angle * 180 / MathF.PI );
+				scene.GameTick( 1.0 / fps );
+				Assert.IsTrue( hat.TryGetBoneTransform( (StringToken)"head", out var head ) );
+				foreach ( var name in new[] { "left_ear_04", "right_ear_04" } )
+				{
+					Assert.IsTrue( hat.TryGetBoneTransform( (StringToken)name, out var tip ) );
+					var position = head.PointToLocal( tip.Position );
+					if ( frame >= 11 * fps && previous.TryGetValue( name, out var last ) )
+						peak = Math.Max( peak, position.Distance( last ) );
+					previous[name] = position;
+				}
+			}
+
+			Console.WriteLine( $"Peak settled ear-tip movement at {fps} FPS: {peak:F5} units" );
+			Assert.IsTrue( peak < 0.05f, $"Ears keep flapping after stopping: {peak} units per frame" );
+			Assert.IsTrue( hat.Physics.IsSleeping, "The simulation settles too, not just the rendered bones" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	public void TipMotionAgreesAcrossFrameRates()
 	{
@@ -68,8 +201,8 @@ public class BonePhysicsMotionTests
 				scene.GameTick( 1.0 / 75 );
 				foreach ( var part in physics.Parts )
 				{
-					var bone = hair.Model.Bones.GetBone( part.BoneName );
-					if ( bone.Parent is null || body.Model.Bones.HasBone( bone.Name ) ) continue;
+					var bone = hair.Model.Bones.GetBone( (StringToken)part.BoneName );
+					if ( bone.Parent is null || body.Model.Bones.HasBone( (StringToken)bone.Name ) ) continue;
 
 					Assert.IsTrue( hair.TryGetBoneTransform( bone, out var child ) );
 					Assert.IsTrue( hair.TryGetBoneTransform( bone.Parent, out var parent ) );
@@ -120,8 +253,8 @@ public class BonePhysicsMotionTests
 				scene.GameTick( 1.0 / fps );
 
 				if ( frame < fps || frame % (fps / sampleRate) != 0 ) continue;
-				Assert.IsTrue( hair.TryGetBoneTransform( "left_03", out var tip ) );
-				Assert.IsTrue( hair.TryGetBoneTransform( "head", out var head ) );
+				Assert.IsTrue( hair.TryGetBoneTransform( (StringToken)"left_03", out var tip ) );
+				Assert.IsTrue( hair.TryGetBoneTransform( (StringToken)"head", out var head ) );
 				var length = head.Position.Distance( tip.Position );
 				if ( frame == fps ) restLength = length;
 				else tips.Add( body.WorldTransform.PointToLocal( tip.Position ) );

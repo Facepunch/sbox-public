@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Linq;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Borealis.Backend;

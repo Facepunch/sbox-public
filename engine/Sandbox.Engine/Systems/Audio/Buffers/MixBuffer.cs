@@ -5,114 +5,52 @@
 /// </summary>
 public sealed unsafe class MixBuffer : IDisposable
 {
-	// 512 floats, about 2kb
-	internal CAudioMixBuffer _native;
-	float* _buffer;
-	const int bufferLengthBytes = 512 * sizeof( float );
+	readonly Memory<float> samples;
+	internal readonly MultiChannelBuffer Owner;
+	bool disposed;
 
-	/// <summary>
-	/// If true, this buffer pointer is managed by something else
-	/// </summary>
-	bool _external;
+	public MixBuffer() : this( Allocate( 1 ), null ) { }
 
-	/// <summary>
-	/// This is locked from being disposed
-	/// </summary>
-	bool _locked;
-
-	public MixBuffer()
+	internal MixBuffer( Memory<float> samples, MultiChannelBuffer owner )
 	{
-		_native = CAudioMixBuffer.Create();
-		_buffer = (float*)_native.GetDataPointer();
+		this.samples = samples;
+		Owner = owner;
 	}
 
-	internal MixBuffer( CAudioMixBuffer buffer )
+	// A managed byref keeps the array live even if the buffer is disposed during a mix.
+	// Native SIMD kernels require a stable 16-byte aligned address for each channel.
+	internal static Memory<float> Allocate( int channels )
 	{
-		_native = buffer;
-		_buffer = (float*)_native.GetDataPointer();
-		_external = true;
-	}
-
-	internal void ClearPointer()
-	{
-		_native = default;
-		_buffer = default;
-		GC.SuppressFinalize( this );
-	}
-
-	~MixBuffer()
-	{
-		Dispose();
-	}
-
-	public void Dispose()
-	{
-		if ( _locked )
+		int length = channels * AudioEngine.MixBufferSize;
+		var data = GC.AllocateArray<float>( length + 3, pinned: true );
+		fixed ( float* p = data )
 		{
-			throw new MethodAccessException( "MixBuffer is locked, can't be disposed" );
-		}
-
-		GC.SuppressFinalize( this );
-
-		if ( !_external )
-		{
-			MainThread.QueueDispose( _native );
-		}
-
-		_native = default;
-		_buffer = default;
-	}
-
-	/// <summary>
-	/// Silence this buffer
-	/// </summary>
-	public void Silence()
-	{
-		Buffer.Clear();
-	}
-
-	//
-	// The start of the floats
-	//
-	internal MixBufferLock DataPointer( out IntPtr ptr )
-	{
-		// Already locked - cannot lock twice!
-
-		if ( _locked )
-			throw new ArgumentException();
-
-		_locked = true;
-		ptr = _native.GetDataPointer();
-
-		return new MixBufferLock( this );
-	}
-
-	internal ref struct MixBufferLock
-	{
-		private MixBuffer mixBuffer;
-
-		public MixBufferLock( MixBuffer mixBuffer )
-		{
-			this.mixBuffer = mixBuffer;
-		}
-
-		public void Dispose()
-		{
-			mixBuffer._locked = false;
+			int offset = (int)((16 - ((nuint)p & 15)) & 15) / sizeof( float );
+			return data.AsMemory( offset, length );
 		}
 	}
 
-	/// <summary>
-	/// Get direct access to the memory
-	/// </summary>
-	internal unsafe Span<float> Buffer => new Span<float>( _buffer, 512 );
+	internal bool IsDisposed => disposed;
+
+	public void Dispose() => disposed = true;
+
+	public void Silence() => Buffer.Clear();
+
+	internal Span<float> Buffer
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf( disposed, this );
+			return samples.Span;
+		}
+	}
 
 	/// <summary>
 	/// Set this buffer to this value 
 	/// </summary>
 	public void CopyFrom( MixBuffer other )
 	{
-		NativeLowLevel.Copy( (IntPtr)_buffer, (IntPtr)other._buffer, bufferLengthBytes );
+		other.Buffer.CopyTo( Buffer );
 	}
 
 	/// <summary>
@@ -121,12 +59,9 @@ public sealed unsafe class MixBuffer : IDisposable
 	public void MixFrom( MixBuffer other, float scale )
 	{
 		if ( scale.AlmostEqual( 1.0f, 0.001f ) )
-		{
 			Buffer.AsFloatSpan().Add( other.Buffer );
-			return;
-		}
-
-		Buffer.AsFloatSpan().AddScaled( other.Buffer, scale );
+		else
+			Buffer.AsFloatSpan().AddScaled( other.Buffer, scale );
 	}
 
 	/// <summary>

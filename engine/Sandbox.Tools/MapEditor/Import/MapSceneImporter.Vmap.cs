@@ -82,15 +82,15 @@ static partial class MapSceneImporter
 
 			world.SelectionSets = [];
 			var visited = new HashSet<Element> { container };
-			foreach ( var set in sets ) ReadSet( set, null );
+			foreach ( var set in sets ) ReadSet( set, 0 );
 
-			void ReadSet( Element set, HashSet<SourceNode> parent )
+			void ReadSet( Element set, int depth )
 			{
 				if ( set is null ) return;
 				if ( !visited.Add( set ) ) throw new InvalidDataException( $"Repeated Hammer selection set '{set.Name}'." );
 
 				var members = new HashSet<SourceNode>();
-				world.SelectionSets.Add( (set.Get( "selectionSetName", set.Name ), members) );
+				world.SelectionSets.Add( (set.Get( "selectionSetName", set.Name ), depth, members) );
 				if ( set.GetValueOrDefault( "selectionSetData" ) is Element data )
 				{
 					// Face, edge and vertex selections store one mesh reference per selected component.
@@ -99,9 +99,7 @@ static partial class MapSceneImporter
 						if ( obj is not null && nodes.TryGetValue( obj, out var node ) ) members.Add( node );
 				}
 
-				// Selecting a parent in Hammer also selects every set in its subtree.
-				foreach ( var child in set.Get<Element[]>( "children", [] ) ) ReadSet( child, members );
-				parent?.UnionWith( members );
+				foreach ( var child in set.Get<Element[]>( "children", [] ) ) ReadSet( child, depth + 1 );
 			}
 		}
 

@@ -65,8 +65,14 @@ public sealed partial class ModelBuilder
 	/// Builds the model.
 	/// </summary>
 	/// <returns>The finished model.</returns>
-	public unsafe Model Create()
+	public Model Create() => CreateInternal( null );
+
+	// Importers can supply additional native data once the meshes and bones exist.
+	internal unsafe Model CreateInternal( Action<NativeEngine.ModelBuilder> configure )
 	{
+		// ApplyBones gives each mesh every bone, so a mesh a model has may first move to a native mesh of its own. Before morphs.
+		foreach ( var mesh in meshes.Where( m => m.IsValid() ).Distinct() )
+			mesh.BuildingModel( bones.Any( b => !b.Attachment ) );
 		ApplyMorphTargets();
 
 		var modelBuilder = NativeEngine.ModelBuilder.Create();
@@ -86,6 +92,7 @@ public sealed partial class ModelBuilder
 			AddMaterialGroups( modelBuilder );
 			ApplyBones( modelBuilder );
 			ApplyHitboxes( modelBuilder );
+			configure?.Invoke( modelBuilder );
 
 			physicsBodies = CreatePhysicsBodies();
 			if ( physicsBodies.IsValid )
@@ -103,7 +110,10 @@ public sealed partial class ModelBuilder
 			if ( model is not null )
 			{
 				model.BuilderMeshes = appliedMeshes;
+				model.BuilderGroupMaterials = [.. _materialGroups.SelectMany( g => g.Materials )];
 				model.SetTraceMesh( traceVertices, traceIndices );
+				foreach ( var mesh in meshes.Where( m => m.IsValid() ).Distinct() )
+					mesh.BuiltModel( model );
 			}
 			return model;
 		}

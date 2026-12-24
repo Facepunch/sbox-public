@@ -124,6 +124,9 @@ public struct ViewSetup
 	/// </summary>
 	public int ViewHash;
 
+	// An editor preview can keep the same view history when it replaces its output texture on resize.
+	internal object CaptureOwner;
+
 	/// <summary>
 	/// Render as a reflection, which nobody looks at closely: no planar reflections of its own, a depth-only prepass,
 	/// and no contact shadows, volumetric fog, auto exposure or bloom objects. It's unshadowed unless

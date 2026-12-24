@@ -13,6 +13,9 @@ public abstract class ResourceLoader
 {
 	protected static readonly Logger Log = new Logger( "ResourceLoader" );
 
+	internal static readonly AsyncLocal<MountLifetime> CurrentLifetime = new();
+	MountLifetime lifetime;
+
 	internal BaseGameMount Mount { get; private set; }
 
 	/// <summary>
@@ -20,7 +23,8 @@ public abstract class ResourceLoader
 	/// </summary>
 	public ResourceType Type { get; private set; }
 
-	internal bool IsShutdown { get; private set; }
+	/// <summary>True once the loader is retired, including while shutdown runs.</summary>
+	protected internal bool IsShutdown { get; private set; }
 	internal event Action ShutdownActions;
 
 	static Dictionary<ResourceType, string> extensions = new()
@@ -137,6 +141,7 @@ public abstract class ResourceLoader
 	void Setup( ResourceType type, string path, int relativeStart, BaseGameMount mount )
 	{
 		Mount = mount;
+		lifetime = mount.Lifetime;
 		IsShutdown = false;
 		Path = path;
 		_relativeStart = relativeStart;
@@ -175,6 +180,10 @@ public abstract class ResourceLoader
 		}
 
 		var loadLock = LoadLock;
+		// A synchronous dependency can recurse before LoadAsync returns its task.
+		if ( loadLock.IsHeldByCurrentThread )
+			return null;
+
 		loadLock.Enter();
 
 		object result = _cachedResult;
@@ -186,7 +195,16 @@ public abstract class ResourceLoader
 
 		try
 		{
-			_loadTask = LoadAsync();
+			var previous = CurrentLifetime.Value;
+			CurrentLifetime.Value = lifetime;
+			try
+			{
+				_loadTask = LoadAsync();
+			}
+			finally
+			{
+				CurrentLifetime.Value = previous;
+			}
 
 			if ( _loadTask is not null )
 			{

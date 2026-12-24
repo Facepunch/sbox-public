@@ -1,136 +1,38 @@
-﻿using NLog;
-using System.Threading.Channels;
-using NLog.Targets;
+﻿using System.Threading.Channels;
 
 namespace Sandbox.Diagnostics;
 
 internal static partial class Logging
 {
-	static bool _initialized;
-	static bool _initializing;
-	static readonly object InitializeLock = new();
+	static FileLogSink fileSink;
 
-	/// <summary>
-	/// Set up NLog and the default rule, once. Every <see cref="Logger"/> calls this: one made on another thread while the
-	/// first is still setting up waits for the rules, rather than logging against none (<see cref="ShouldLog"/> said no and
-	/// kept saying it for that logger).
-	/// </summary>
-	internal static void InitializeConfig()
+	static Logging()
 	{
-		if ( System.Threading.Volatile.Read( ref _initialized ) )
-			return;
-
-		lock ( InitializeLock )
-		{
-			// A logger made by the set-up itself (the same thread, the lock being reentrant) carries on
-			if ( _initialized || _initializing )
-				return;
-
-			_initializing = true;
-			try
-			{
-				Configure();
-			}
-			finally
-			{
-				_initializing = false;
-				System.Threading.Volatile.Write( ref _initialized, true );
-			}
-		}
-	}
-
-	static void Configure()
-	{
-		var config = new NLog.Config.LoggingConfiguration();
-
-#pragma warning disable CA2000 // Dispose objects before losing scope
-		// Config takes ownership of targets
-		var game_target = new GameLog();
-#pragma warning restore CA2000 // Dispose objects before losing scope
-
-		NLog.LogManager.Setup().SetupExtensions( s =>
-		{
-			s.RegisterLayoutRenderer( "nicestack", ( logEvent ) =>
-			{
-				var frames = logEvent.StackTrace.GetFrames().Skip( 1 ).Take( 10 ).Where( x => x.GetMethod().DeclaringType.Name != "Logger" );
-				var stack = string.Join( "\n", frames.Select( x => $"\t\t{x.GetMethod()?.DeclaringType?.Name}.{x.GetMethod()?.Name} - {x.GetFileName()}:{x.GetFileLineNumber()}" ) );
-				if ( stack.StartsWith( "\t\tLogging.PrintNative - " ) ) return "";
-
-				return $"\n{stack}\n";
-			} );
-		} );
+		SetRule( "*", LogLevel.Info );
 
 		var appName = Process.GetCurrentProcess().ProcessName.Split( '.' )[0];
+		var gamePath = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" )
+			?? Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User ) ?? AppContext.BaseDirectory;
+		fileSink = new FileLogSink( System.IO.Path.Combine( gamePath, "logs", $"{appName}.log" ) );
+		AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => Shutdown();
+	}
 
-		var gamePath = System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
-		gamePath ??= System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User );
-		gamePath ??= AppContext.BaseDirectory;
+	internal static void Shutdown() => System.Threading.Interlocked.Exchange( ref fileSink, null )?.Dispose();
 
-#pragma warning disable CA2000 // Dispose objects before losing scope
-		// Config takes ownership of targets
-		var file_target = new NLog.Targets.FileTarget
-#pragma warning restore CA2000 // Dispose objects before losing scope
-		{
-			FileName = System.IO.Path.Combine( gamePath, $"logs/{appName}.log" ),
-			ArchiveFileName = System.IO.Path.Combine( gamePath, "logs/" + appName + "-${date:format=yyyy-MM-dd}.log" ),
-			ArchiveOldFileOnStartup = true,
-			ArchiveAboveSize = 512 * 1024 * 1024,
-			ArchiveEvery = FileArchivePeriod.Day,
-			OpenFileCacheSize = 10,
-			MaxArchiveFiles = 10,
-			KeepFileOpen = true,
-			EnableArchiveFileCompression = false,
+	internal static void WriteToSinks( LogLevel level, string name, string message, Exception exception )
+	{
+		var sink = fileSink;
+		if ( sink is null ) return;
 
+		// Another thread can hold the file or console through a flush or an exception report. Waiting for it with the main
+		// thread's sync context would run its queued work inside whatever logged. Native code logs in the middle of resource
+		// updates, where a queued package mount would start another update, which is fatal.
+		using var noContext = Sandbox.Tasks.SyncContext.Scope( null );
 
-			//DeleteOldFileOnStartup = true,
-			//Layout = "${date:format=yyyy/MM/dd HH\\:mm\\:ss.ffff}\t[${logger}] ${message}\t${exception:format=ToString}${nicestack}"
-			Layout = "${date:format=yyyy/MM/dd HH\\:mm\\:ss.ffff}\t[${logger}] ${message}\t${exception:format=ToString}"
-		};
-
-#pragma warning disable CA2000 // Dispose objects before losing scope
-		// Config takes ownership of targets
-		var debugger_target = new NLog.Targets.DebuggerTarget
-		{
-			Layout = "${message:trimWhiteSpace=true}"
-		};
-#pragma warning restore CA2000 // Dispose objects before losing scope
-
-		//
-		// Targets
-		//
-		config.AddTarget( "file", file_target );
-		config.AddTarget( "console", game_target );
-		config.AddTarget( "debugger", debugger_target );
-		//config.AddTarget( "null", new NLog.Targets.NullTarget() );
-
-		config.LoggingRules.Clear();
-
-		//
-		// Create a logging rule that captures everything
-		//
-		{
-			var rule = new NLog.Config.LoggingRule( "global" );
-			rule.LoggerNamePattern = "*";
-			rule.EnableLoggingForLevels( NLog.LogLevel.Trace, NLog.LogLevel.Fatal );
-			rule.Targets.Add( file_target );
-			rule.Targets.Add( game_target );
-			rule.Targets.Add( debugger_target );
-			//rule.Filters.Add( new WhenMethodFilter( TestLogFilter ) );
-
-			config.LoggingRules.Add( rule );
-		}
-
-		NLog.LogManager.Configuration = config;
-
-		//
-		// When we quit, shut nlog down
-		//
-		AppDomain.CurrentDomain.ProcessExit += ( x, y ) =>
-		{
-			NLog.LogManager.Shutdown();
-		};
-
-		SetRule( "*", LogLevel.Info );
+		// A failing exception formatter, console or reporting callback must not prevent event delivery.
+		try { sink.Write( name, message, exception, DateTime.Now ); } catch { }
+		try { GameLog.Write( level, name, message, exception ); } catch { }
+		if ( Debugger.IsLogging() ) Debugger.Log( (int)level, name, message.Trim() + "\n" );
 	}
 
 	// 

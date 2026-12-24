@@ -49,6 +49,30 @@ public class RadiusDamageTests
 	}
 
 	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void MultipleShapesPushOnceAndDamageTheirSharedParentOnce( bool occlusion )
+	{
+		using var scope = new Scene().Push();
+		var scene = Game.ActiveScene;
+		var parent = scene.CreateObject();
+		parent.WorldPosition = new Vector3( 50, 0, 0 );
+		var victim = parent.Components.Create<Victim>();
+		var body = CreateBody( scene, parent.WorldPosition, 75 );
+		body.GameObject.SetParent( parent, true );
+		body.GameObject.Tags.Add( "debris" );
+		body.GameObject.Components.Create<SphereCollider>().Radius = 3;
+		var child = CreateVictim( scene, new Vector3( 60, 0, 0 ) );
+		child.GameObject.SetParent( parent, true );
+
+		RadiusDamage.ApplyDamage( new Sphere( Vector3.Zero, 100 ), new DamageInfo { Damage = 100 }, occlusion: occlusion );
+
+		Assert.AreEqual( 200f, body.Velocity.x, 200f * Variation );
+		Assert.AreEqual( 1, victim.Hits );
+		Assert.AreEqual( 1, child.Hits );
+	}
+
+	[TestMethod]
 	public void PushIsMomentumFromDamageAtDistance()
 	{
 		using var scope = new Scene().Push();

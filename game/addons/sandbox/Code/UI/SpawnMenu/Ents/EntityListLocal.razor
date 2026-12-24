@@ -35,7 +35,8 @@
 @code
 {
     /// <summary>
-    /// The category to list, or null for all categories.
+    /// The category to list, or null for all categories. Searching ignores it and looks through
+    /// everything <see cref="Where"/> accepts.
     /// </summary>
     public string Category { get; set; }
 
@@ -45,7 +46,7 @@
     public bool IncludeSubcategories { get; set; } = true;
 
     /// <summary>
-    /// Only show entities this accepts, on top of <see cref="Category"/>.
+    /// Only show entities this accepts, on top of <see cref="Category"/>. Set it to what the whole tab lists.
     /// </summary>
     public Func<ScriptedEntity, bool> Where { get; set; }
 
@@ -80,13 +81,15 @@
         var all = ResourceLibrary.GetAll<ScriptedEntity>()
             .Where( e => !e.IsRemote && e.IsMountAvailable && ( !e.Developer || ServerSettings.ShowDeveloperEntities ) );
 
-        if ( Category is not null )
+        var searching = !string.IsNullOrWhiteSpace( Filter );
+
+        if ( Category is not null && !searching )
             all = all.Where( e => SpawnMenuCategory.Matches( e.Category, Category, IncludeSubcategories ) );
 
         if ( Where is not null )
             all = all.Where( Where );
 
-        if ( !string.IsNullOrWhiteSpace( Filter ) )
+        if ( searching )
             all = all.Where( e => (LocalizedText.Resolve( e.Title ) ?? "").Contains( Filter, StringComparison.CurrentCultureIgnoreCase )
                 || e.ResourcePath.Contains( Filter, StringComparison.OrdinalIgnoreCase ) );
 

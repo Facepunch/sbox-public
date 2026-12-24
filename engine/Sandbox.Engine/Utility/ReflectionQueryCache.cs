@@ -106,7 +106,7 @@ internal static class ReflectionQueryCache
 	}
 
 	/// <summary>
-	/// Returns all properties and fields that should be (de)serialized.
+	/// Returns all properties and fields that should be (de)serialized to JSON, keyed by name.
 	/// Also sorts the members for historic reasons.
 	/// </summary>
 	public static MemberDescription[] OrderedSerializableMembers( Type t )
@@ -116,24 +116,43 @@ internal static class ReflectionQueryCache
 			return members;
 		}
 
-		var type = GlobalContext.Current.TypeLibrary.GetType( t );
-
-		if ( type is null )
-		{
-			Log.Warning( $"TypeLibrary could not find {t}" );
+		// A member hidden with `new` shows up alongside the member hiding it, under the same name.
+		// JSON is keyed by name, so keep only the most derived one, same as C# lookup does.
+		var all = AllOrderedSerializableMembers( t );
+		if ( all is null )
 			return Array.Empty<MemberDescription>();
-		}
 
-		// It's fucked that we need to order the members for cloning, but some games actually rely on that order.
-		// See https://github.com/Facepunch/sbox/issues/1785
-		var fieldAndPropertyMembers = type.Members.Where( ShouldSerializeMember ).OrderBy( x => x.Name ).ToArray();
+		var fieldAndPropertyMembers = all
+			.GroupBy( x => x.Name, StringComparer.Ordinal )
+			.Select( g => g.MinBy( x => InheritanceDepth( t, x.MemberInfo?.DeclaringType ) ) )
+			.OrderBy( x => x.Name ).ToArray();
 		_orderedMemberCache[t] = fieldAndPropertyMembers;
 
 		return fieldAndPropertyMembers;
 	}
 
 	/// <summary>
-	/// One <see cref="MemberCloner"/> per serializable member, in <see cref="OrderedSerializableMembers"/> order.
+	/// Every serializable property and field, including ones hidden by a derived member with the same name.
+	/// Null if the type isn't in the TypeLibrary.
+	/// </summary>
+	private static MemberDescription[] AllOrderedSerializableMembers( Type t )
+	{
+		var type = GlobalContext.Current.TypeLibrary.GetType( t );
+
+		if ( type is null )
+		{
+			Log.Warning( $"TypeLibrary could not find {t}" );
+			return null;
+		}
+
+		// It's fucked that we need to order the members for cloning, but some games actually rely on that order.
+		// See https://github.com/Facepunch/sbox/issues/1785
+		return type.Members.Where( ShouldSerializeMember ).OrderBy( x => x.Name ).ToArray();
+	}
+
+	/// <summary>
+	/// One <see cref="MemberCloner"/> per serializable member, ordered by name.
+	/// Unlike <see cref="OrderedSerializableMembers"/>, hidden members are kept so their values are cloned too.
 	/// </summary>
 	public static MemberCloner[] ClonePlan( Type t )
 	{
@@ -142,7 +161,7 @@ internal static class ReflectionQueryCache
 			return plan;
 		}
 
-		var members = OrderedSerializableMembers( t );
+		var members = AllOrderedSerializableMembers( t ) ?? Array.Empty<MemberDescription>();
 		plan = new MemberCloner[members.Length];
 		for ( int i = 0; i < members.Length; i++ )
 		{
@@ -159,6 +178,27 @@ internal static class ReflectionQueryCache
 		if ( memberDesc.IsStatic ) return false;
 
 		return memberDesc.HasAttribute<PropertyAttribute>() && !memberDesc.HasAttribute<JsonIgnoreAttribute>();
+	}
+
+	/// <summary>
+	/// How many base types up from <paramref name="t"/> <paramref name="declaringType"/> is. 0 is <paramref name="t"/> itself.
+	/// </summary>
+	private static int InheritanceDepth( Type t, Type declaringType )
+	{
+		if ( declaringType is null )
+			return int.MaxValue;
+
+		var depth = 0;
+		for ( var bt = t; bt is not null; bt = bt.BaseType, depth++ )
+		{
+			if ( bt == declaringType )
+				return depth;
+
+			if ( bt.IsGenericType && declaringType.IsGenericTypeDefinition && bt.GetGenericTypeDefinition() == declaringType )
+				return depth;
+		}
+
+		return int.MaxValue;
 	}
 
 	/// <summary>

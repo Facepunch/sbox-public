@@ -86,7 +86,7 @@ public sealed partial class PlayerController : Component
 
 
 	/// <summary>
-	/// When true we'll move the camera around using the mouse
+	/// When true we'll move the camera around using the mouse. Requires <see cref="UseInputControls"/> to be enabled.
 	/// </summary>
 	[Property, Feature( "Input" ), Category( "Eye Angles" )] public bool UseLookControls { get; set; } = true;
 	[Property, Feature( "Input" ), Category( "Eye Angles" )] public bool RotateWithGround { get; set; } = true;

@@ -145,7 +145,11 @@ public partial class SceneViewportWidget : Widget
 	bool mouseWasPressed = false;
 	int framesAfterRelease = 0;
 	Vector2 initialMousePosition = Vector2.Zero;
-	Vector3 initialCameraPosition = Vector3.Zero;
+	Vector3? initialCameraPosition;
+
+	Vector3? ContextMenuCameraPosition => _activeCamera.IsValid()
+		? cameraTargetPosition ?? GizmoInstance.GetValue<Vector3?>( "CameraTarget" ) ?? _activeCamera.WorldPosition
+		: null;
 
 	/// <summary>
 	/// When the mouse is pressed, don't change the input enabled state
@@ -324,7 +328,7 @@ public partial class SceneViewportWidget : Widget
 		{
 			_activeCamera.ClearFlags = source.ClearFlags;
 			_activeCamera.ZNear = source.ZNear;
-			_activeCamera.ZFar = source.ZFar;
+			_activeCamera.SetEditorFarPlane( source.ZFar );
 			_activeCamera.FieldOfView = source.FieldOfView;
 			_activeCamera.FovAxis = source.FovAxis;
 			_activeCamera.EnablePostProcessing = source.EnablePostProcessing;
@@ -335,7 +339,8 @@ public partial class SceneViewportWidget : Widget
 		{
 			_activeCamera.ClearFlags = ClearFlags.Color | ClearFlags.Depth | ClearFlags.Stencil;
 			_activeCamera.ZNear = EditorPreferences.CameraZNear;
-			_activeCamera.ZFar = wantOrtho ? MASSIVEZFAR : EditorPreferences.CameraZFar;
+			var far = EditorPreferences.CameraInfiniteZFar ? float.PositiveInfinity : EditorPreferences.CameraZFar;
+			_activeCamera.SetEditorFarPlane( wantOrtho ? MASSIVEZFAR : far );
 			_activeCamera.FieldOfView = CurrentFOV;
 			_activeCamera.FovAxis = CameraComponent.Axis.Horizontal;
 			_activeCamera.EnablePostProcessing = State.EnablePostProcessing;
@@ -421,7 +426,7 @@ public partial class SceneViewportWidget : Widget
 		if ( e.Button == MouseButtons.Right )
 		{
 			initialMousePosition = e.LocalPosition;
-			initialCameraPosition = cameraTargetPosition ?? GizmoInstance.GetValue<Vector3?>( "CameraTarget" ) ?? _activeCamera.WorldPosition;
+			initialCameraPosition = ContextMenuCameraPosition;
 		}
 	}
 
@@ -516,7 +521,7 @@ public partial class SceneViewportWidget : Widget
 		// Unity does a 6 pixel deadzone to trigger the context menu
 		if ( e.KeyboardModifiers == KeyboardModifiers.None && e.Button == MouseButtons.Right &&
 			 Vector2.DistanceBetween( initialMousePosition, e.LocalPosition ) < 6 &&
-			 initialCameraPosition == (cameraTargetPosition ?? GizmoInstance.GetValue<Vector3?>( "CameraTarget" ) ?? _activeCamera.WorldPosition) )
+			 initialCameraPosition is { } start && start == ContextMenuCameraPosition )
 		{
 			var menu = new ContextMenu( this ) { Searchable = true };
 			bool HasSelection = Session.Selection.OfType<GameObject>().Any();
@@ -530,6 +535,7 @@ public partial class SceneViewportWidget : Widget
 			menu.AddSeparator();
 			menu.AddOption( "Duplicate", "file_copy", SceneEditorMenus.Duplicate, "editor.duplicate" ).Enabled = HasSelection;
 			menu.AddOption( "Delete", "delete", SceneEditorMenus.Delete, "editor.delete" ).Enabled = HasSelection;
+			SceneEditorMenus.AddCenterProbeOriginsOption( Session, menu );
 
 			menu.AddSeparator();
 

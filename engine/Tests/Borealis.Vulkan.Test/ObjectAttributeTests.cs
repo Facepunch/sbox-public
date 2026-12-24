@@ -2,7 +2,7 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Sandbox;
 
 namespace BorealisVulkanTests;
@@ -1098,24 +1098,24 @@ public class ObjectAttributeTests : RenderGpuTest
 	/// A backend's modules, with one shader's module still compiling while <see cref="Compiling"/>, and once done the module of
 	/// <paramref name="ready"/> (a real one, which draws) in its place.
 	/// </summary>
-	sealed class OneCompiling( Borealis.Source2.Shaders.IShaderModules modules, Borealis.Source2.Shaders.ShaderFile compiling, Borealis.Source2.Shaders.ShaderFile ready ) : Borealis.Source2.Shaders.IShaderModules
+	sealed class OneCompiling( Borealis.Shaders.IShaderModules modules, Borealis.Shaders.ShaderFile compiling, Borealis.Shaders.ShaderFile ready ) : Borealis.Shaders.IShaderModules
 	{
 		public volatile bool Compiling = true;
-		bool Ours( Borealis.Source2.Shaders.ShaderFile shader ) => ReferenceEquals( shader, compiling );
-		Borealis.Source2.Shaders.ShaderMode Ready( Borealis.Source2.Shaders.ShaderMode mode ) => ready.Mode( mode.Name ) ?? ready.Modes[0];
-		public bool Has( Borealis.Source2.Shaders.ShaderFile shader ) => Ours( shader ) || modules.Has( shader );
-		public Borealis.Source2.Shaders.ModuleProgram Compile( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) =>
-			!Ours( shader ) ? modules.Compile( shader, mode, features, dynamicCombos, attributes ) : Compiling ? Borealis.Source2.Shaders.ModuleProgram.Pending : modules.Compile( ready, Ready( mode ), [], dynamicCombos, attributes );
-		public IReadOnlyList<(int State, Borealis.Source2.Shaders.ShaderVariable Variable)> PixelRenderStates( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features ) =>
+		bool Ours( Borealis.Shaders.ShaderFile shader ) => ReferenceEquals( shader, compiling );
+		Borealis.Shaders.ShaderMode Ready( Borealis.Shaders.ShaderMode mode ) => ready.Mode( mode.Name ) ?? ready.Modes[0];
+		public bool Has( Borealis.Shaders.ShaderFile shader ) => Ours( shader ) || modules.Has( shader );
+		public Borealis.Shaders.ModuleProgram Compile( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) =>
+			!Ours( shader ) ? modules.Compile( shader, mode, features, dynamicCombos, attributes ) : Compiling ? Borealis.Shaders.ModuleProgram.Pending : modules.Compile( ready, Ready( mode ), [], dynamicCombos, attributes );
+		public IReadOnlyList<(int State, Borealis.Shaders.ShaderVariable Variable)> PixelRenderStates( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features ) =>
 			Ours( shader ) ? modules.PixelRenderStates( ready, Ready( mode ), [] ) ?? [] : modules.PixelRenderStates( shader, mode, features );
-		public Borealis.Source2.Shaders.ShaderFile Describe( string compiledPath ) => modules.Describe( compiledPath );
-		public Borealis.Source2.Shaders.ShaderFile DescribeStandalone( string compiledPath ) => modules.DescribeStandalone( compiledPath );
+		public Borealis.Shaders.ShaderFile Describe( string compiledPath ) => modules.Describe( compiledPath );
+		public Borealis.Shaders.ShaderFile DescribeStandalone( string compiledPath ) => modules.DescribeStandalone( compiledPath );
 		public bool Skips( string compiledPath ) => modules.Skips( compiledPath );
-		public bool HasGpuDriven( Borealis.Source2.Shaders.ShaderFile shader ) => !Ours( shader ) && modules.HasGpuDriven( shader );
-		public Borealis.Source2.Shaders.ModuleProgram CompileGpuDriven( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) =>
+		public bool HasGpuDriven( Borealis.Shaders.ShaderFile shader ) => !Ours( shader ) && modules.HasGpuDriven( shader );
+		public Borealis.Shaders.ModuleProgram CompileGpuDriven( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) =>
 			Ours( shader ) ? null : modules.CompileGpuDriven( shader, mode, features, dynamicCombos, attributes );
-		public IReadOnlyCollection<string> BindingNames( Borealis.Source2.Shaders.ShaderFile shader ) => modules.BindingNames( Ours( shader ) ? ready : shader );
-		public bool CoveredByStandardSurface( Borealis.Source2.Shaders.ShaderFile shader ) => Ours( shader ) || modules.CoveredByStandardSurface( shader );
+		public IReadOnlyCollection<string> BindingNames( Borealis.Shaders.ShaderFile shader ) => modules.BindingNames( Ours( shader ) ? ready : shader );
+		public bool CoveredByStandardSurface( Borealis.Shaders.ShaderFile shader ) => Ours( shader ) || modules.CoveredByStandardSurface( shader );
 	}
 
 	/// <summary>A model module that draws white, in forward and depth: what the compiling material draws once it's done.</summary>
@@ -1181,7 +1181,7 @@ public class ObjectAttributeTests : RenderGpuTest
 			if ( !backend.Surfaces.HasConversions ) { Assert.Inconclusive( "no surfaces here" ); return; }
 			var white = backend.Shaders.Load( "shaders/draws_white_test.shader" );
 			Assert.IsNotNull( white, "the white module loads" );
-			var shader = Borealis.Source2.Shaders.ShaderFile.ReadOutdated( EmbeddedSourceTests.Outdated( compiled, null ), "shaders/package_compiling_test.shader" );
+			var shader = Borealis.Source2.Shaders.Source2ShaderReader.ReadOutdated( EmbeddedSourceTests.Outdated( compiled, null ), "shaders/package_compiling_test.shader" );
 			if ( shader.Outdated is null ) { Assert.Inconclusive( "not read as outdated" ); return; }
 			backend.Shaders.Load( BackendDevice.CompilingStandInShader );
 			var modules = new OneCompiling( backend.Shaders.Modules, shader, white );
@@ -1313,7 +1313,7 @@ public class ObjectAttributeTests : RenderGpuTest
 			var mode = shader.Modes[0].Name;
 			static int? Three( string name ) => name == "TestSpecialized" ? 3 : null;
 			static int? Unset( string name ) => null;
-			static uint[] Values( Borealis.Source2.Shaders.ShaderVariant variant ) => variant.Compute.Constants.Select( c => c.Value ).ToArray();
+			static uint[] Values( Borealis.Shaders.ShaderVariant variant ) => variant.Compute.Constants.Select( c => c.Value ).ToArray();
 
 			var old = material.Inputs;
 			if ( old.Keys( "TestSpecialized" ) ) { Assert.Inconclusive( "the shader's inputs key the attribute from the start" ); return; }

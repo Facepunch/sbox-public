@@ -24,7 +24,7 @@ internal sealed class InputContext
 	/// <summary>
 	/// Mouse is UI mode but wants to use the mouse capture/delta mode
 	/// </summary>
-	public bool MouseCapture { get; private set; }
+	public bool MouseCapture => MouseState == InputState.UI && Panel.MouseCapture is { } captured && captured.UISystem == TargetUISystem;
 
 	/// <summary>
 	/// What kind of keyboard interaction is this context interested in right now
@@ -242,7 +242,7 @@ internal sealed class InputContext
 
 		if ( MouseState == InputState.Game || MouseCapture )
 		{
-			if ( MouseCapture && Panel.MouseCapture is { } captured && captured.UISystem == TargetUISystem )
+			if ( MouseCapture )
 				TargetUISystem.InputEventQueue.MouseMoved( delta );
 			OnMouseMotion?.Invoke( delta );
 			return;
@@ -289,6 +289,8 @@ internal sealed class InputContext
 
 	internal void ReleaseAllButtons()
 	{
+		TargetUISystem?.Input.CancelPointerInteraction();
+
 		foreach ( var scanButtonCode in _pressed.ToArray() )
 		{
 			IN_ButtonReleased( scanButtonCode, scanButtonCode, KeyboardModifiers.None );
@@ -479,11 +481,14 @@ internal sealed class InputContext
 		}
 	}
 
-	internal void UpdateInputFromUI( InputState mouseState, IPanel mouseFocus, bool mouseCapture, InputState keyboardState, IPanel keyboardFocus )
+	internal void UpdateInputFromUI( InputState mouseState, IPanel mouseFocus, InputState keyboardState, IPanel keyboardFocus )
 	{
+		// The UI won't see the release of anything it has pressed, so it'd still be dragging when it gets the mouse back
+		if ( MouseState == InputState.UI && mouseState != InputState.UI )
+			TargetUISystem?.Input.CancelPointerInteraction();
+
 		MouseFocusPanel = mouseFocus;
 		MouseState = mouseState;
-		MouseCapture = mouseCapture;
 
 		if ( KeyboardFocusPanel != keyboardFocus || KeyboardState != keyboardState )
 		{

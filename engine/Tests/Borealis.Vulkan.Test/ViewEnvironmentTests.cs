@@ -21,6 +21,7 @@ public class ViewEnvironmentTests : GpuTest
 		("DirectionalLightCB", typeof( Borealis.Shadows.GPUDirectionalLight )),
 		("ClusteredLightingConstants", typeof( Borealis.Features.LightBinnerFeature.ClusterConstants )),
 		("FogConstants", typeof( Borealis.FogConstants )),
+		("DistantShadowCB", typeof( Borealis.Shadows.DistantShadowConstants )),
 	];
 
 	[TestMethod]
@@ -34,12 +35,13 @@ public class ViewEnvironmentTests : GpuTest
 		}
 
 		var last = ShaderAbi.ViewEnvironmentBlocks[^1];
-		Assert.IsTrue( ShaderAbi.ViewEnvironmentLookupsOffset >= last.Offset + last.Size );
-		Assert.AreEqual( ShaderAbi.ViewEnvironmentLookupsOffset + 16, ShaderAbi.ViewEnvironmentSize );
+		Assert.AreEqual( 5520, ShaderAbi.ViewEnvironmentLookupsOffset, "keep the lookup offset for existing shaders" );
+		Assert.AreEqual( ShaderAbi.ViewEnvironmentLookupsOffset + 16, last.Offset );
+		Assert.AreEqual( last.Offset + last.Size, ShaderAbi.ViewEnvironmentSize );
 	}
 
 	/// <summary>A read of every member of <c>sbox/view_environment.slangh</c>'s cbuffer, summed as floats: its first element and component.</summary>
-	static string EveryMember( Borealis.Source2.ContentFiles content )
+	static string EveryMember( Borealis.Content.ContentFiles content )
 	{
 		// The header the backend compiles against: the first content root that has it (a game/core checkout's, or an
 		// installation's core folder)
@@ -107,6 +109,7 @@ public class ViewEnvironmentTests : GpuTest
 		["DirectionalLightCB"] = "g_DirectionalLight",
 		["ClusteredLightingConstants"] = "Cluster",
 		["FogConstants"] = "Fog",
+		["DistantShadowCB"] = "g_Distant",
 	};
 
 	/// <summary>
@@ -114,7 +117,7 @@ public class ViewEnvironmentTests : GpuTest
 	/// block's prefix or by name (<see cref="BindingChecks.SameMember"/>), and one that isn't found is a problem too, so
 	/// every field is accounted for.
 	/// </summary>
-	static List<string> Drift( Type type, (string Attribute, int Offset, int Size) block, Borealis.Source2.Shaders.SpirvMember[] members, string producer = null )
+	static List<string> Drift( Type type, (string Attribute, int Offset, int Size) block, Borealis.Shaders.SpirvMember[] members, string producer = null )
 	{
 		producer ??= type.Name;
 		var problems = new List<string>();
@@ -209,7 +212,7 @@ public class ViewEnvironmentTests : GpuTest
 			var end = members.Max( m => m.Offset + m.Size );
 			Assert.AreEqual( ShaderAbi.ViewEnvironmentSize, (end + 15) & ~15, "the cbuffer's size" );
 
-			var firsts = new[] { "g_bFogTypeEnabled", "NumLights", "g_DirectionalLightColor", "ClusterCounts", "FogControl" };
+			var firsts = new[] { "g_bFogTypeEnabled", "NumLights", "g_DirectionalLightColor", "ClusterCounts", "FogControl", "g_DistantRight0" };
 			for ( int i = 0; i < firsts.Length; i++ )
 			{
 				var block = ShaderAbi.ViewEnvironmentBlocks[i];

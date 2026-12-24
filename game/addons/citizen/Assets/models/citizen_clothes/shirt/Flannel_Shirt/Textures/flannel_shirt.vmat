@@ -24,6 +24,7 @@ Layer0
 	g_flMetalness "0.000"
 
 	//---- Normal ----
+	g_flNormalMapScaleFactor "1.000"
 	TextureNormal "models/citizen_clothes/shirt/Flannel_Shirt/Textures/flannel_shirt_normal.png"
 
 	//---- Roughness ----
@@ -31,8 +32,6 @@ Layer0
 	TextureRoughness "models/citizen_clothes/shirt/Flannel_Shirt/Textures/flannel_shirt_rough.png"
 
 	//---- Texture Coordinates ----
-	g_nScaleTexCoordUByModelScaleAxis "0"
-	g_nScaleTexCoordVByModelScaleAxis "0"
 	g_vTexCoordOffset "[0.000 0.000]"
 	g_vTexCoordScale "[1.000 1.000]"
 	g_vTexCoordScrollSpeed "[0.000 0.000]"

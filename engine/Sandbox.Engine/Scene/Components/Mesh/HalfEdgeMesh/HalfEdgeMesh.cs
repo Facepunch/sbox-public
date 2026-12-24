@@ -944,6 +944,38 @@ internal sealed partial class Mesh
 		return hEdgeAB;
 	}
 
+	internal void Reserve( int vertices, int edges, int faces )
+	{
+		VertexList.Reserve( vertices );
+		HalfEdgeList.Reserve( edges );
+		FaceList.Reserve( faces );
+	}
+
+	// The caller supplies a complete tiling of an existing face. The perimeter
+	// already has its opposite edges, so only the new interior pairs need allocating.
+	internal HalfEdgeHandle AddInteriorEdge( VertexHandle a, VertexHandle b )
+	{
+		AllocateHalfEdgePair( out var edge, out var opposite );
+		edge.Vertex = b;
+		opposite.Vertex = a;
+		if ( !a.Edge.IsValid ) a.Edge = edge;
+		if ( !b.Edge.IsValid ) b.Edge = opposite;
+		return edge;
+	}
+
+	internal void AttachQuad( FaceHandle source, bool reuse, HalfEdgeHandle firstAB, HalfEdgeHandle ab, HalfEdgeHandle bc, HalfEdgeHandle cd, HalfEdgeHandle firstDA, HalfEdgeHandle da )
+	{
+		var face = reuse ? source : AllocateFace( Face.Invalid, source.Index );
+		face.Edge = firstAB;
+		for ( var e = firstAB; e != ab; e = e.NextEdge ) e.Face = face;
+		for ( var e = firstDA; e != da; e = e.NextEdge ) e.Face = face;
+		ab.Face = bc.Face = cd.Face = da.Face = face;
+		ab.NextEdge = bc;
+		bc.NextEdge = cd;
+		cd.NextEdge = firstDA;
+		da.NextEdge = firstAB;
+	}
+
 	private bool AllocateHalfEdgePair( out HalfEdgeHandle hHalfEdgeA, out HalfEdgeHandle hHalfEdgeB, int sourceIndexA = -1, int sourceIndexB = -1 )
 	{
 		int halfEdgeCount = HalfEdgeCount;

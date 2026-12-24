@@ -14,6 +14,16 @@ public static class Application
 	/// </summary>
 	internal static bool IsInitialized { get; private set; }
 
+	/// <summary>Panel applications that run directly on Borealis, without the Source 2 engine.</summary>
+	[System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition( "Sandbox.Application.IsManagedOnly" )]
+	internal static bool IsManagedOnly => IsStandalonePanelBuild || isManagedOnly;
+	private static bool isManagedOnly;
+	internal static void SetManagedOnly( bool value ) => isManagedOnly = value;
+
+	/// <summary>Publish-time restriction for apps containing only precompiled panels, without scenes or addon code.</summary>
+	[System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition( "Sandbox.Application.IsStandalonePanelBuild" )]
+	internal static bool IsStandalonePanelBuild => AppContext.TryGetSwitch( "Sandbox.Application.IsStandalonePanelBuild", out var enabled ) && enabled;
+
 	/// <summary>
 	/// True while AppSystem.Shutdown is tearing down static resource references and native subsystems.
 	/// </summary>
@@ -122,14 +132,6 @@ public static class Application
 	/// </summary>
 	public static bool IsVR => VRSystem.IsActive; // garry: I think this is right? But feels like this should be set at startup and never change?
 
-	/// <summary>
-	/// Slang global sessions the editor compiles shaders on at most (the game and the offline shader build keep theirs). Each
-	/// holds its own copy of Slang's core module, about 250 MB, kept while the editor runs: destroying an idle session can crash
-	/// a compile reflecting on another thread (<c>spReflection_ToJson</c>). Once that race is fixed, idle sessions give their
-	/// memory back and this cap can go.
-	/// </summary>
-	internal const int EditorCompileThreads = 4;
-
 	internal static void Initialize( bool dedicated, bool headless, bool toolsMode, bool testMode, bool isRetail )
 	{
 		if ( IsInitialized )
@@ -147,10 +149,24 @@ public static class Application
 		// The game window's render thread takes a core of its own: the job workers leave it one
 		if ( !dedicated && !testMode && !headless && !toolsMode && BorealisVulkanFrameThread.Draws ) JobDispatcher.Workers.ReserveForRenderThread();
 
-		// The editor compiles shaders on at most EditorCompileThreads Slang sessions, before its first compile
-		if ( toolsMode ) Borealis.Slang.SlangCompiler.CompileThreads = Math.Min( Borealis.Slang.SlangCompiler.CompileThreads, EditorCompileThreads );
+		// Retail workers accept explicit game source or a job owned by the current loading screen.
+		if ( isRetail && !toolsMode && !dedicated && !testMode ) Borealis.Backend.OfflineShaders.RestrictClientCompiles = true;
+
+		if ( !toolsMode && !dedicated && !headless && !testMode ) Borealis.Slang.SlangCompiler.ConfigureGameClient();
 		IsBenchmark = Environment.GetEnvironmentVariable( "SBOX_MODE" ) == "BENCHMARK";
 		LocalInstanceId = CommandLine.GetSwitchInt( "+instanceid", 1 );
+	}
+
+	/// <summary>
+	/// Gives a booted unit-test host the editor's resource identity, after a boot as the game's. Only the flag changes: the
+	/// tool framework and editor were never loaded, and what <see cref="Initialize"/> set up for the game stays.
+	/// </summary>
+	internal static void EnterToolsModeForTests()
+	{
+		if ( !IsInitialized || !IsUnitTest )
+			throw new InvalidOperationException( "Only a booted unit-test host can enter tools mode" );
+
+		IsEditor = true;
 	}
 
 	internal static void Shutdown()
@@ -179,7 +195,16 @@ public static class Application
 	/// The currently loaded game package. May be null if no game loaded. 
 	/// Controlled by GameMenuDll.
 	/// </summary>
-	internal static Package GamePackage { get; set; }
+	internal static Package GamePackage
+	{
+		get;
+		set
+		{
+			if ( ReferenceEquals( field, value ) ) return;
+			field = value;
+			GameWindow.Current?.SetGameTitle( value?.Title );
+		}
+	}
 
 	/// <summary>
 	/// The currently loaded game package's ident - if applicable.

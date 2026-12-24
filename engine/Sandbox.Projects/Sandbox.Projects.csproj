@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="../CodeGen.Targets" />
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<OutputPath>../../game/bin/managed</OutputPath>
+		<LangVersion>15</LangVersion>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<NoWarn>1701;1702;1591</NoWarn>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="../Sandbox.System/Sandbox.System.csproj" />
+		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
+	</ItemGroup>
+</Project>

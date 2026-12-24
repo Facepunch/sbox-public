@@ -9,11 +9,18 @@ using System.Text.Json.Nodes;
 public sealed partial class DuplicatorTool : ToolMode
 {
 	/// <summary>
-	/// When we right click, to "copy" something, we create a Duplication object
-	/// and serialize it to Json and store it here.
+	/// The copy, a <see cref="DuplicationData"/> as JSON. Only the host and the player holding the tool have it: the
+	/// host pastes from it, the player saves it. Everyone else has <see cref="CopiedPreview"/>.
 	/// </summary>
-	[Sync( SyncFlags.FromHost ), Change( nameof( JsonChanged ) )]
-	public string CopiedJson { get; set; }
+	public string CopiedJson => _selection.Json;
+	private readonly DupeSelection _selection = new();
+
+	/// <summary>
+	/// The copy without its objects, so every player can draw where it's being placed without being sent the
+	/// whole dupe. The host sets it once it has read the copy.
+	/// </summary>
+	[Sync( SyncFlags.FromHost ), Change( nameof( PreviewChanged ) )]
+	public string CopiedPreview { get; set; }
 
 	/// <summary>
 	/// Breaks ties between identical local saves in favor of the entry last loaded or saved.
@@ -108,6 +115,7 @@ public sealed partial class DuplicatorTool : ToolMode
 				return;
 			}
 
+			if ( !LimitsSystem.CanSpawn( spawner ) ) return;
 			Duplicate( GetPlacement( select ) );
 			ShootEffects( select );
 			return;
@@ -117,7 +125,7 @@ public sealed partial class DuplicatorTool : ToolMode
 		{
 			if ( !IsValidState )
 			{
-				CopiedJson = default;
+				Load( null );
 				return;
 			}
 
@@ -147,12 +155,27 @@ public sealed partial class DuplicatorTool : ToolMode
 		PreferredDupeId = storage.Id;
 	}
 
-	[Rpc.Host]
+	/// <summary>
+	/// Make a dupe this tool's copy, or clear it with null. For the player holding the tool: they keep the dupe
+	/// and draw it from their own copy, the host is sent it to paste from.
+	/// </summary>
 	public void Load( string json )
+	{
+		if ( IsProxy ) return;
+
+		if ( !Networking.IsHost )
+			SetFullCopy( json );
+
+		// The host may have processed a world copy we haven't received yet.
+		SendCopy( json );
+	}
+
+	[Rpc.Host]
+	private void SendCopy( string json )
 	{
 		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
-		CopiedJson = json;
+		SetFullCopy( json );
 	}
 
 	protected override void OnUpdate()
@@ -167,8 +190,19 @@ public sealed partial class DuplicatorTool : ToolMode
 		DrawPreview();
 	}
 
-	[Rpc.Host]
+	/// <summary>
+	/// Copy an object in the world and everything connected to it, or add to the copy. For the player holding the
+	/// tool: the host makes the copy, keeps it to paste from and sends it back.
+	/// </summary>
 	public void Copy( GameObject obj, Transform selectionAngle, bool additive )
+	{
+		if ( IsProxy ) return;
+
+		MakeCopy( obj, selectionAngle, additive, _selection.RequestCopy() );
+	}
+
+	[Rpc.Host]
+	private void MakeCopy( GameObject obj, Transform selectionAngle, bool additive, int request )
 	{
 		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
@@ -181,39 +215,83 @@ public sealed partial class DuplicatorTool : ToolMode
 		var tempDupe = DuplicationData.CreateFromObjects( builder.Objects, selectionAngle );
 
 		var json = Json.Serialize( tempDupe );
-		PublishLocalCopy( tempDupe, json );
+		SetFullCopy( json, tempDupe );
+
+		// The player holding the tool keeps the copy too, to save it
+		if ( Network.Owner is { IsHost: false } )
+			ReceiveCopy( json, request );
 
 		PlayerData.For( Rpc.Caller )?.AddStat( "tool.duplicator.copy" );
 	}
 
-	// Refreshes of the toolgun resend the copy. Parsing it again is the expensive part, so only on a different one.
-	string _parsedJson;
-
-	void JsonChanged()
+	// The host copied this from the world for us
+	[Rpc.Owner( NetFlags.HostOnly )]
+	private void ReceiveCopy( string json, int request )
 	{
-		if ( spawner is not null && string.Equals( _parsedJson, CopiedJson, StringComparison.Ordinal ) )
+		if ( !Networking.IsHost )
+			SetFullCopy( json, request: request );
+	}
+
+	private void SetFullCopy( string json, DuplicationData dupe = null, int? request = null )
+	{
+		if ( !_selection.Select( json, spawner?.Loading, request ) ) return;
+
+		ResetCopy();
+		if ( !string.IsNullOrWhiteSpace( json ) )
+			SetCopy( dupe is null ? DuplicatorSpawner.FromJson( json ) : new DuplicatorSpawner( dupe, json ) );
+
+		if ( Networking.IsHost )
+			PublishPreview( spawner );
+	}
+
+	private async void PublishPreview( DuplicatorSpawner copy )
+	{
+		var preview = copy is null ? null : await copy.Preview;
+
+		// Replaced or cleared while it was being read
+		if ( !this.IsValid() || spawner != copy ) return;
+
+		// Nobody draws it for a mode that isn't in use
+		CopiedPreview = Enabled ? preview : null;
+	}
+
+	protected override void OnEnabled()
+	{
+		base.OnEnabled();
+
+		if ( Networking.IsHost )
+			PublishPreview( spawner );
+	}
+
+	protected override void OnDisabled()
+	{
+		base.OnDisabled();
+
+		// Everything the toolgun syncs goes out again whenever it switches mode, so the preview only stays
+		// while this is the mode. A holstered toolgun keeps its mode, and its preview.
+		if ( Networking.IsHost && !Enabled )
+			CopiedPreview = null;
+	}
+
+	// Refreshes of the toolgun resend the preview. Only a different one is worth reading again.
+	string _drawnPreview;
+
+	void PreviewChanged()
+	{
+		// The host and the player holding the tool draw the copy itself
+		if ( Networking.IsHost || !IsProxy ) return;
+
+		if ( spawner is not null && string.Equals( _drawnPreview, CopiedPreview, StringComparison.Ordinal ) )
 			return;
 
-		ResetCopy( CopiedJson );
-		if ( !string.IsNullOrWhiteSpace( CopiedJson ) )
-			SetCopy( DuplicatorSpawner.FromJson( CopiedJson ) );
+		ResetCopy();
+		_drawnPreview = CopiedPreview;
+		if ( !string.IsNullOrWhiteSpace( CopiedPreview ) )
+			SetCopy( DuplicatorSpawner.FromJson( CopiedPreview ) );
 	}
 
-	private void PublishLocalCopy( DuplicationData dupe, string json )
+	private void ResetCopy()
 	{
-		// The host just built this snapshot. The synced JSON is still needed by clients and storage.
-		if ( spawner is null || !string.Equals( _parsedJson, json, StringComparison.Ordinal ) )
-		{
-			ResetCopy( json );
-			SetCopy( new DuplicatorSpawner( dupe, json ) );
-		}
-
-		CopiedJson = json;
-	}
-
-	private void ResetCopy( string json )
-	{
-		_parsedJson = json;
 		spawner = null;
 		_rotationOffset = Rotation.Identity;
 		_spinRotation = Rotation.Identity;
@@ -275,13 +353,18 @@ public sealed partial class DuplicatorTool : ToolMode
 	{
 		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
-		if ( spawner is not { } currentSpawner )
+		// After taking over as host we may still be drawing another player's preview.
+		if ( CopiedJson is null || spawner is not { } currentSpawner )
 			return;
 
 		var player = Player.FindForConnection( Rpc.Caller );
 		var scene = Scene;
 		var owner = player.IsValid() ? player.Network.Owner : null;
 		if ( !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
+
+		// The host can still be reading a copy its player already has. The limits are checked once it's there, with
+		// nothing to wait for between the check and the paste: requests that queued up here count one after another.
+		if ( !await currentSpawner.Loading || !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{

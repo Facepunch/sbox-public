@@ -398,8 +398,8 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 			if ( material is null ) continue;
 			if ( context.Census ) context.CensusNote = gpuDriven ? "aggregate: the device's GPU-driven path left it" : !context.GpuDriven ? "aggregate: GPU-driven off" : phase != OcclusionPhase.None || culledOnly ? "aggregate: occlusion culled" : "aggregate: no transforms";
 
-			// Lightmaps light every draw or none of them (CAggregateSceneObjectDesc::SetBakedLightingAttributes)
-			context.SetObjectAttributes( null, !depth && aggregate.Lightmapped ? aggregate.LightmapAttributes : null );
+			// Fragments in this batch share baked lighting.
+			context.SetObjectAttributes( null, depth ? null : aggregate.BakedLighting );
 
 			var firstInstance = transforms.AggregateFirstInstance( batch.ObjectIndex );
 			context.TwoSided = shadow && aggregate.ShadowTwoSided;
@@ -522,7 +522,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		var material = draws.Length > 0 ? MaterialFor( draws[0], depth, forceDepthOnly, out strip ) : null;
 		if ( material is null ) return default;
 
-		var attributes = !depth && batch.Aggregate.Lightmapped ? batch.Aggregate.LightmapAttributes : null;
+		var attributes = depth ? null : batch.Aggregate.BakedLighting;
 		return new GpuContext.GpuDrivenBatch( material, batch.Aggregate.Mesh, draws[0], attributes, strip, batch.FirstArg, batch.Count, transforms.AggregateFirstInstance( batch.ObjectIndex ), batch.Triangles, batch.Aggregate, TextureSize: batch.TextureSize, ShadowTwoSided: batch.Aggregate.ShadowTwoSided );
 	}
 
@@ -540,9 +540,10 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		var texels = view.LodTexelsPerUnit > 0;
 		return new GpuContext.GpuDrivenCull
 		{
-			// Resident meshes: culled as the CPU's collect culls them, their LOD picked as Classify picks it
+			// Resident meshes: culled as the CPU's collect culls them, their LOD picked as Classify picks it. A texel view picks
+			// no LOD by distance (a zero tangent), but keeps the root camera for resident meshes' distance fades
 			KeepsSmallMeshes = view.KeepsSmallCasters,
-			LodCamera = texels ? default : new Vector4( root.Position, MathF.Tan( root.FieldOfView.DegreeToRadian() * 0.5f ) ),
+			LodCamera = new Vector4( root.Position, texels ? 0 : MathF.Tan( root.FieldOfView.DegreeToRadian() * 0.5f ) ),
 			LodWidth = texels ? view.LodTexelsPerUnit : root.Viewport.Width * root.LodScale,
 			LodTexels = texels,
 			GeneratedLods = texels || !view.IsShadow && !view.View.Capture && ReferenceEquals( view.View, root ),
@@ -582,7 +583,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 	/// <summary>Which of its resident list's casters a view keeps by when each last moved.</summary>
 	static GpuContext.ResidentFilter ResidentFilterFor( StaticFilter filter ) => filter switch
 	{
-		StaticFilter.Settled => GpuContext.ResidentFilter.Settled,
+		StaticFilter.Settled or StaticFilter.Distant => GpuContext.ResidentFilter.Settled,
 		StaticFilter.SettledNoStatic => GpuContext.ResidentFilter.SettledNoStatic,
 		StaticFilter.Unsettled => GpuContext.ResidentFilter.Unsettled,
 		_ => GpuContext.ResidentFilter.None,

@@ -75,8 +75,8 @@ internal static class BorealisVulkanCustomDraw
 		var mode = depthAlone ? shaderMode : ForwardMode;
 		backend.GameDraws = mode.Value == 0 ? null : new BorealisVulkanRenderBackend.GameDrawSink( backendContext, target, mode, depthAlone, backend.DepthBias.Constant, backend.DepthBias.Slope );
 		var drawer = backend.Context.Drawer;
-		drawer.ToolsPass = depthAlone ? ToolsPass.None : context.ToolsPass;
-		drawer.OverlayStencil = depthAlone ? context.OverlayStencil : OverlayStencil.None;
+		drawer.ToolsPass = depthAlone ? 0 : (int)context.ToolsPass;
+		drawer.OverlayStencil = depthAlone ? (int)context.OverlayStencil : 0;
 		// Shadow views replay the extract for their camera. Other views use their own extracted draw.
 		using var drawing = layerType == SceneLayerType.Shadow
 			? Rendering.GameDrawExtract.DrawingFor( cameraAttributes, 0, overlay: false )
@@ -87,8 +87,8 @@ internal static class BorealisVulkanCustomDraw
 		}
 		finally
 		{
-			drawer.ToolsPass = ToolsPass.None;
-			drawer.OverlayStencil = OverlayStencil.None;
+			drawer.ToolsPass = 0;
+			drawer.OverlayStencil = 0;
 			view.LightingWorld = null;
 			backend.LendInstances( default, default, 0 );
 			backend.CensusContext = null;

@@ -32,7 +32,7 @@ public sealed class ToolsMenu : TabPanel
 		_themeToggle.AddClass( "theme-toggle" );
 		UpdateThemeButton();
 
-		_pinToggle = TabBar.AddChild( new Button( null, "push_pin", () => Scene?.Get<SpawnMenuHost>()?.TogglePin() ) );
+		_pinToggle = TabBar.AddChild( new Button( null, "push_pin", () => this.Scene?.Get<SpawnMenuHost>()?.TogglePin() ) );
 	}
 
 	internal void SetPinned( bool pinned )
@@ -44,7 +44,7 @@ public sealed class ToolsMenu : TabPanel
 	/// <summary>
 	/// Adds the tool and utility tabs registered by the game and addons.
 	/// </summary>
-	public void BuildTabs() => this.PopulateTabs<IUtilityTab>( "spawnmenu.utilitytab" );
+	public void BuildTabs() => this.PopulateTabs<IUtilityTab>();
 
 	/// <summary>
 	/// Keeps the theme button up to date.

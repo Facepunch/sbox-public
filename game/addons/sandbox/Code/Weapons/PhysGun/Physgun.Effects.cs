@@ -19,6 +19,8 @@ public partial class Physgun : ScreenWeapon
 	[Property, ClientEditable, Group( "#entity.group.input" ), Title( "#weapon.setting.retract" ), Description( "#weapon.setting.retract.description" )]
 	public ClientInput RetractInput { get; set; }
 
+	protected override bool HasCreatorInput => base.HasCreatorInput || ExtendInput.UsesCreator || RetractInput.UsesCreator;
+
 	[Property, Group( "Screen" )] public float PowerMinDistance { get; set; } = 64f;
 	[Property, Group( "Screen" )] public float PowerMaxDistance { get; set; } = 512f;
 	[Property, Group( "Screen" )] public float PowerMinFraction { get; set; } = 0.5f;
@@ -65,7 +67,7 @@ public partial class Physgun : ScreenWeapon
 	/// <summary>
 	/// The holder's colour for the beam, its effects, the glow and the outline - the only place they get their colour from
 	/// </summary>
-	public Color BeamColor => (HasOwner ? GamePreferences.ParseColor( Owner.PhysgunColor ) : null) ?? DefaultBeamColor;
+	public Color BeamColor => HasOwner ? Owner.PhysgunColorValue : DefaultBeamColor;
 
 	/// <summary>
 	/// The holder's colour for the glow while gravity pulling

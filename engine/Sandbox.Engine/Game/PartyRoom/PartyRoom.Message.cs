@@ -54,6 +54,9 @@ partial class PartyRoom
 
 		if ( ident == MessageIdentity.ChatMessage )
 		{
+			if ( Platform.Chat.IsMuted( friend.Id ) )
+				return;
+
 			var contents = stream.Read<string>();
 			contents = Utility.Steam.FilterChat( contents, friend.Id );
 

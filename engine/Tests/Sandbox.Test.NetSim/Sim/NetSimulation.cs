@@ -125,7 +125,11 @@ internal sealed class NetSimulation : IDisposable
 
 		using ( peer.Enter() )
 		{
-			peer.System = new NetworkSystem( name, _typeLibrary );
+			peer.System = new NetworkSystem( name, _typeLibrary )
+			{
+				// Queue the read itself. Waiting for a worker's completion races its continuation posting.
+				SnapshotReaders = new TaskFactory( TaskScheduler.FromCurrentSynchronizationContext() )
+			};
 			Networking.System = peer.System;
 
 			peer.SceneSystem = new SceneNetworkSystem( _typeLibrary, peer.System );
@@ -277,6 +281,16 @@ internal sealed class NetSimulation : IDisposable
 		RealTime.Delta = RealTime.FrameDelta( Now - peer.LastFrameTime );
 		peer.LastFrameTime = Now;
 
+		peer.Sent.SentThisFrame.Clear();
+		var transportBefore = Transport.TransportTicks;
+		var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+		var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+
+		// EngineLoop starts each frame like this, and runs tasks (a snapshot waiting behind its loading screen) before the game ticks
+		Application.FrameCount++;
+		FrameStartWaiters.Complete();
+		peer.Sync.Drain();
+
 		// GameInstanceDll.Tick advances the scene clock before timestamping incoming snapshots.
 		// A client changing scene has none until its snapshot comes in
 		var scene = Game.ActiveScene;
@@ -286,13 +300,6 @@ internal sealed class NetSimulation : IDisposable
 			scene.SyncServerTime();
 			Time.Update( scene.TimeNow, scene.TimeDelta );
 		}
-
-		peer.Sent.SentThisFrame.Clear();
-		var transportBefore = Transport.TransportTicks;
-		var allocBefore = GC.GetAllocatedBytesForCurrentThread();
-		var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-
-		peer.Sync.Drain();
 
 		var system = peer.System;
 		WaitForSnapshotEncoding( system );

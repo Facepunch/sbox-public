@@ -13,6 +13,38 @@ namespace UITests.Controls;
 public class DropDownTests
 {
 	/// <summary>
+	/// A row in an open popup still represents its original option after the list refreshes.
+	/// </summary>
+	[TestMethod]
+	public void SelectingAfterOptionsRefreshKeepsClickedValue()
+	{
+		ThreadSafe.MarkMainThread();
+		var root = CreateRoot();
+		try
+		{
+			var dropdown = root.AddChild<DropDown>();
+			var option = new Option( "One", 1 );
+			dropdown.Options = [option];
+			dropdown.Open();
+			var row = root.Children.OfType<Popup>().Single().Children.OfType<Button>().Single();
+
+			dropdown.Options = [new Option( "Two", 2 )];
+			string changed = null;
+			dropdown.ValueChanged = value => changed = value;
+			row.DispatchEventImmediate( new MousePanelEvent( "onclick", row, "mouseleft" ) );
+
+			Assert.AreSame( option, dropdown.Selected );
+			Assert.AreEqual( 1, dropdown.Value );
+			Assert.AreEqual( "One", dropdown.Text );
+			Assert.AreEqual( "1", changed );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
+	}
+
+	/// <summary>
 	/// Clicking the selected preset reapplies it, while assigning Selected remains idempotent.
 	/// </summary>
 	[TestMethod]

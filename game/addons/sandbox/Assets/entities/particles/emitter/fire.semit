@@ -1,0 +1,8 @@
+{
+  "Prefab": "particles/fire.prefab",
+  "Direction": "Up",
+  "Title": "#asset.fx.fire.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Borealis.Backend;
@@ -39,7 +39,7 @@ public static class ShaderCorpus
 		var compiler = new SlangCompiler( native, [shaders] ) { CacheFolder = Path.Combine( work, "cache" ), UseOffline = false };
 		var outputs = Path.Combine( work, "out" );
 		Directory.CreateDirectory( outputs );
-		Task.WhenAll( slang.Select( s => Task.Run( async () => found.Add( await Slang( compiler, s.Id, s.Path, outputs, extracted ).ConfigureAwait( false ) ) ) ) ).GetAwaiter().GetResult();
+		Task.WhenAll( slang.Select( s => Task.Run( async () => found.Add( await Slang( compiler, s.Id, s.Path, outputs, extracted, shaders ).ConfigureAwait( false ) ) ) ) ).GetAwaiter().GetResult();
 
 		var modules = Path.Combine( work, "modules" );
 		Directory.CreateDirectory( modules );
@@ -151,7 +151,7 @@ public static class ShaderCorpus
 				if ( ShaderFormat.Classify( file ) == ShaderFileKind.Slang ) slang.Add( ($"slang/{id}", file) );
 				else if ( compiled && ShaderFormat.IsSlangCompiledPath( file ) )
 				{
-					// A standalone compile supplies embedded source. Prefer the loose source when both exist.
+					// Prefer loose source; recover embedded source when the cooked archive is shipped alone.
 					if ( !File.Exists( file[..^SlangOutput.Suffix.Length] ) ) slang.Add( ($"slang/{id[..^SlangOutput.Suffix.Length]}", file) );
 				}
 				else if ( file.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) ) packages.Add( ($"package/{id}", file, folder) );
@@ -161,8 +161,8 @@ public static class ShaderCorpus
 		return (slang, packages);
 	}
 
-	/// <summary>A Slang source (or a compiled one shipped alone) compiled offline, every pass or combo, into a scratch output.</summary>
-	static async Task<Result> Slang( SlangCompiler compiler, string id, string path, string outputs, string extracted )
+	/// <summary>Compiles loose or embedded Slang source to a scratch runtime archive with the current compiler.</summary>
+	static async Task<Result> Slang( SlangCompiler compiler, string id, string path, string outputs, string extracted, string shaderFolder )
 	{
 		var source = path;
 		if ( path.EndsWith( SlangOutput.Suffix, StringComparison.OrdinalIgnoreCase ) )
@@ -174,8 +174,8 @@ public static class ShaderCorpus
 		var errors = new ConcurrentQueue<string>();
 		try
 		{
-			var output = Path.Combine( outputs, $"{Path.GetFileNameWithoutExtension( source )}.{Hash( id )}.slang_c" );
-			return await compiler.CompileOfflineAsync( source, output, errors.Enqueue ).ConfigureAwait( false ) switch
+			var output = Path.Combine( outputs, $"{Path.GetFileNameWithoutExtension( source )}.{Hash( id )}.shader_c" );
+			return await OfflineShaders.CompileArchive( compiler, source, output, shaderFolder, errors.Enqueue ).ConfigureAwait( false ) switch
 			{
 				OfflineResult.Compiled or OfflineResult.UpToDate => new Result( id, "ok", "" ),
 				OfflineResult.Skipped => new Result( id, "skip", "not a shader (a library module)" ),
@@ -197,7 +197,7 @@ public static class ShaderCorpus
 		ShaderFile shader;
 		try
 		{
-			shader = ShaderFile.LoadOutdated( path );
+			shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( path );
 		}
 		catch ( Exception e )
 		{

@@ -548,12 +548,16 @@ public class ShadowCacheTests
 		Assert.AreEqual( 1, system.ShadowMaps.Passes.Length, "no local map drawn again: only the extra sun's, drawn every frame" );
 		var biased = Depths();
 
+		// A sun's bias is a distance in the world, a fraction of its map's width and 4096 units, however deep its map is
+		var sunView = system.ShadowMaps.Passes[0].View;
+		var sunBias = Bias * (sunView.OrthoSize.x + 4096) / sunView.ZFar;
+
 		// The extra sun carries its bias in w too, which its lookup takes back out for its depth-range test
 		System.Numerics.Matrix4x4 extra = system.ShadowMaps.ProjectedShadows[1].WorldToShadowMatrix;
-		Assert.AreEqual( 1 + Bias, extra.M44, 1e-6f, "the extra sun's w carries the bias" );
+		Assert.AreEqual( 1 + sunBias, extra.M44, 1e-6f, "the extra sun's w carries the bias" );
 
 		string[] names = ["spot", "extra sun", "face 0", "face 1", "face 2", "face 3", "face 4", "face 5"];
-		for ( int i = 0; i < names.Length; i++ ) Assert.AreEqual( unbiased[i] + Bias, biased[i], 1e-4f, names[i] );
+		for ( int i = 0; i < names.Length; i++ ) Assert.AreEqual( unbiased[i] + (i == 1 ? sunBias : Bias), biased[i], 1e-4f, names[i] );
 	}
 
 	/// <summary>
@@ -1109,6 +1113,7 @@ public class ShadowCacheTests
 	[TestMethod]
 	public void CamerasWithOtherTagsKeepTheirOwnShadows() => WithoutUpdates( () =>
 	{
+		using var clock = FreezeTime();
 		var viewer = new StringToken( "viewer" ).Value;
 		var ui = new StringToken( "ui" ).Value;
 		var world = new RenderWorld();

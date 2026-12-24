@@ -3,7 +3,7 @@
 @inherits Panel
 @namespace Sandbox
 
-<root>
+<root class="fills-sheet">
     @if ( Target.IsValid() )
     {
         <FacePosePreview Editor=@this @ref=_preview />
@@ -12,22 +12,24 @@
         <UIButton Text="#ui.common.reset" Icon="restart_alt" onclick=@ClearAll />
         <UIButton Text="#ui.common.randomize" Icon="casino" onclick=@Randomize />
     </div>
-    <div class="morph-columns">
-        <label>Strength</label>
-        <label>Balance (Right ↔ Left)</label>
-    </div>
-    @foreach ( var group in BuildGroups() )
-    {
-        <div class="group-header">@group.Key</div>
-        @foreach ( var row in group )
+    <div class="morph-list">
+        <div class="morph-columns">
+            <label>Strength</label>
+            <label>Balance (Right ↔ Left)</label>
+        </div>
+        @foreach ( var group in BuildGroups() )
         {
-            <FacePoseMorphRow Target=@Target
-                              NameA=@row.NameA
-                              NameB=@row.NameB
-                              Title=@row.Title
-                              OnMorphChanged=@QueueMorphChange />
+            <div class="group-header">@group.Key</div>
+            @foreach ( var row in group )
+            {
+                <FacePoseMorphRow Target=@Target
+                                  NameA=@row.NameA
+                                  NameB=@row.NameB
+                                  Title=@row.Title
+                                  OnMorphChanged=@QueueMorphChange />
+            }
         }
-    }
+    </div>
 </root>
 
 @code

@@ -8,6 +8,21 @@ namespace Editor.MeshEditor;
 public static class DimensionDisplay
 {
 	/// <summary>
+	/// Draw an edge in the current gizmo space using its precomputed world-space length.
+	/// </summary>
+	public static void DrawEdge( Line line, float length )
+	{
+		var textSize = 22 * Gizmo.Settings.GizmoScale * Application.DpiScale;
+
+		Gizmo.Draw.IgnoreDepth = true;
+		Gizmo.Draw.LineThickness = 2;
+		Gizmo.Draw.Color = Gizmo.Colors.Active;
+		Gizmo.Draw.Line( line );
+
+		DrawDimensionLabel( line.Center, $"{length:0.##}", Gizmo.Colors.Active, textSize );
+	}
+
+	/// <summary>
 	/// Draw dimension labels for a bounding box that are always aligned to face the camera
 	/// Positions each label on the edge closest to the camera for that axis
 	/// </summary>

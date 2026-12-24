@@ -13,6 +13,17 @@ public class CaptureReleaseTests
 	static readonly long Now = System.Diagnostics.Stopwatch.GetTimestamp();
 
 	[TestMethod]
+	public void OnlyIdleSingleUseCopiesExpireEarly()
+	{
+		Assert.IsFalse( SceneBridge.Freeable( false, false, false, Frame, Frame + 1, Now, singleUseCopy: true ) );
+		Assert.IsFalse( SceneBridge.Freeable( false, false, false, Frame, Frame, Now, singleUseCopy: true ) );
+		Assert.IsFalse( SceneBridge.Freeable( false, false, false, Frame, Frame - 4, Now, singleUseCopy: true ) );
+		Assert.IsTrue( SceneBridge.Freeable( false, false, false, Frame, Frame - 5, Now, singleUseCopy: true ) );
+		Assert.IsFalse( SceneBridge.Freeable( true, false, false, Frame, Frame - 5, Now, singleUseCopy: true ) );
+		Assert.IsFalse( SceneBridge.Freeable( false, false, false, Frame, Frame - 5, Now ) );
+	}
+
+	[TestMethod]
 	public void ADisposedBitmapIsGone()
 	{
 		var bitmap = new Bitmap( 4, 4 );

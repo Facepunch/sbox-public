@@ -833,23 +833,26 @@ public static class Crc64
 	/// </summary>
 	/// <param name="stream">The input to generate a checksum for.</param>
 	/// <returns>The generated CRC64.</returns>
-	public static ulong FromStream( Stream stream )
+	public static ulong FromStream( Stream stream ) => FromStream( stream, default );
+
+	internal static ulong FromStream( Stream stream, System.Threading.CancellationToken token )
 	{
 		var buffer = ArrayPool<byte>.Shared.Rent( 1024 * 256 );
-
-		ulong crc = 0;
-
-		while ( true )
+		try
 		{
-			var read = stream.Read( buffer, 0, buffer.Length );
-			if ( read == 0 ) break;
-
-			crc = FromBytes( buffer, read, crc );
+			ulong crc = 0;
+			while ( true )
+			{
+				token.ThrowIfCancellationRequested();
+				var read = stream.Read( buffer, 0, buffer.Length );
+				if ( read == 0 ) return crc;
+				crc = FromBytes( buffer, read, crc );
+			}
 		}
-
-		ArrayPool<byte>.Shared.Return( buffer );
-
-		return crc;
+		finally
+		{
+			ArrayPool<byte>.Shared.Return( buffer );
+		}
 	}
 
 	/// <summary>

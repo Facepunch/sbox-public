@@ -1,5 +1,5 @@
 using System;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace BorealisTests;
 

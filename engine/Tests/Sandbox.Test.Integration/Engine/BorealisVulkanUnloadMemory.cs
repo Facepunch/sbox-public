@@ -36,6 +36,8 @@ public class BorealisVulkanUnloadMemory
 			for ( int cycle = 0; cycle < 4; cycle++ )
 			{
 				LoadDrawAndUnload( borealis, cycle );
+				SceneWorld.FlushQueuedDeletes();
+				NativeResourceCache.ClearCache();
 				Idle( borealis );
 				after.Add( Memory( borealis.Device ) );
 			}
@@ -128,12 +130,25 @@ public class BorealisVulkanUnloadMemory
 	/// </summary>
 	static void Idle( BorealisVulkanRenderBackend borealis )
 	{
-		for ( int frame = 0; frame < 24 * 300; frame++ ) EndFrame( borealis );
+		for ( int window = 0; window < 24; window++ )
+		{
+			for ( int frame = 0; frame < 300; frame++ ) EndFrame( borealis );
+
+			// Like the close pass, let the renderer drop idle views before collecting materials.
+			// Their finalizers queue GPU releases which need more frames before the next collection.
+			if ( window >= 4 ) continue;
+			MainThread.RunQueues();
+			System.GC.Collect();
+			System.GC.WaitForPendingFinalizers();
+			borealis.Device.TrimAfterGameClose();
+		}
 		borealis.WaitIdle();
 	}
 
 	static void EndFrame( BorealisVulkanRenderBackend borealis )
 	{
+		Application.FrameCount++;
+		Sandbox.Rendering.SceneRenderer.BeginFrame();
 		EngineLoop.DrainFrameEndDisposables();
 		RenderTarget.EndOfFrame();
 		EngineLoop.RunAsyncTasks();

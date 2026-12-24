@@ -34,7 +34,7 @@ public sealed class BoneAccessor
 	/// <summary>
 	/// Helper to see if the renderer's model has a bone with the given <paramref name="name"/>.
 	/// </summary>
-	public bool HasBone( string name ) => _renderer.Model?.Bones.HasBone( name ) ?? false;
+	public bool HasBone( string name ) => _renderer.Model?.Bones.FindBone( name ) is not null;
 
 	/// <summary>
 	/// Gets the current movie-driven parent-space transform of the given bone. If the bone
@@ -153,7 +153,7 @@ file sealed record BoneProperty( ITrackProperty<BoneAccessor?> Parent, string Na
 		}
 
 		var renderer = Parent.Value?.Renderer;
-		var index = renderer?.Model?.Bones.GetBone( Name )?.Index;
+		var index = renderer?.Model?.Bones.FindBone( Name )?.Index;
 
 		_cached = cached = (renderer, index);
 

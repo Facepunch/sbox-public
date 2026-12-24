@@ -1,0 +1,39 @@
+include "sbox/media/audio_output.h"
+include "soundsystem/mp3_helpers.h"
+
+native static class AudioNative as NativeEngine.AudioNative
+{
+	bool Initialize();
+	void Shutdown();
+	void* Open( uint id, int rate );
+	void Close( void* stream );
+	bool Resume( void* stream );
+	int QueuedFrames( void* stream );
+	void Submit( void* stream, void* samples, int frames );
+	void ClearBuffer( void* stream );
+	void* GetDevices( cref out int count );
+	void FreeDevices( void* devices );
+	string DeviceName( uint id );
+	void PlaySoundAtOSLevel( string filename );
+}
+
+native class CSimplePCMWaveData
+{
+	static CSimplePCMWaveData Create();[new]
+	void Dispose(); [delete]
+
+	void ParseMP3File( CastTo[uint8*] void* pData, CastTo[size_t] int nDataSize );
+	bool ParseOGGFile( CastTo[uint8*] void* pData, CastTo[size_t] int nDataSize );
+
+	inline byte[] TakePCMData()
+	{
+		return InteropBytes::TakeBuffer( self->m_pcmData );
+	}
+
+	uint m_nFormat;
+	uint m_nSampleRate;
+	uint m_nChannels;
+	uint m_nSampleCount;
+	uint m_nBits;
+	float m_flDuration;
+}

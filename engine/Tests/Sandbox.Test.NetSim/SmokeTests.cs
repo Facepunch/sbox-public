@@ -6,6 +6,28 @@ public class SmokeTests
 	[TestInitialize]
 	public void Init() => ThreadSafe.MarkMainThread();
 
+	/// <summary>
+	/// Disconnect resets the local connection without serializing one last table update.
+	/// </summary>
+	[TestMethod]
+	public void HostDisconnectKeepsStateChangeLocal()
+	{
+		using var sim = new NetSimulation();
+
+		sim.As( sim.Host, () =>
+		{
+			var system = sim.Host.System;
+			var entries = system.ConnectionInfo.StringTable.Entries;
+			var key = $"{Connection.Local.Id}:state";
+			var connected = entries[key].Data;
+
+			system.Disconnect();
+
+			Assert.AreEqual( Connection.ChannelState.Unconnected, Connection.Local.State );
+			Assert.AreSame( connected, entries[key].Data );
+		} );
+	}
+
 	[TestMethod]
 	public void ClientsJoinAndSeeHostObjects()
 	{

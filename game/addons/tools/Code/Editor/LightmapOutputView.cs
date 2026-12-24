@@ -193,7 +193,9 @@ sealed class LightmapOutputView : Widget
 				var z = (int)slice.Value;
 				try
 				{
-					var result = await Task.Run( () => ReadPreview( source, z ) );
+					// Texture readback stays on the main thread, only the downsample moves off it
+					var data = ReadPixels( source, z );
+					var result = await Task.Run( () => Downsample( data, source.Width, source.Height ) );
 					if ( !IsValid ) return;
 					if ( texture != source || (int)slice.Value != z ) continue;
 
@@ -218,16 +220,18 @@ sealed class LightmapOutputView : Widget
 		}
 	}
 
-	static (Vector2Int Size, Color32[] Pixels) ReadPreview( Texture source, int z )
+	// GetPixels converts the format but doesn't rescale. Sample the full slice so light indices stay exact.
+	static Color32[] ReadPixels( Texture source, int z )
 	{
-		var width = source.Width;
-		var height = source.Height;
+		var data = new Color32[source.Width * source.Height];
+		source.GetPixels( (0, 0, source.Width, source.Height), z, 0, data.AsSpan(), ImageFormat.RGBA8888 );
+		return data;
+	}
+
+	static (Vector2Int Size, Color32[] Pixels) Downsample( Color32[] data, int width, int height )
+	{
 		var scale = Math.Min( 1f, 512f / Math.Max( width, height ) );
 		var size = new Vector2Int( Math.Max( 1, (int)(width * scale) ), Math.Max( 1, (int)(height * scale) ) );
-
-		// GetPixels converts the format but doesn't rescale. Sample the full slice so light indices stay exact.
-		var data = new Color32[width * height];
-		source.GetPixels( (0, 0, width, height), z, 0, data.AsSpan(), ImageFormat.RGBA8888 );
 		if ( size.x == width && size.y == height ) return (size, data);
 
 		var small = new Color32[size.x * size.y];

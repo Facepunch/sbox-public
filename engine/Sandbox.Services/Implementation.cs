@@ -79,7 +79,7 @@ public static class Backend
 
 class CustomJsonContentSerializer : IHttpContentSerializer
 {
-	static readonly System.Text.Json.JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
+	static readonly System.Text.Json.JsonSerializerOptions ReadOptions = new( Sandbox.Services.ServiceJsonContext.WithFallback ) { PropertyNameCaseInsensitive = true };
 
 	public async Task<T> FromHttpContentAsync<T>( HttpContent content, CancellationToken cancellationToken = default )
 	{

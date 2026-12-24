@@ -16,7 +16,7 @@ public partial class ProjectPublisher
 			if ( !publishingOptions.PublishUsedAssetsOnly ) return assets;
 
 			progress?.SetProgressMessage( "Finding publish roots.." );
-			var configuredPaths = GetConfiguredScenePaths( project.Config ).Where( IsReferencePath ).ToList();
+			var configuredPaths = ScenePaths( project ).Where( IsReferencePath ).ToList();
 			foreach ( var file in Assets.Where( x => x.Name.StartsWith( "ProjectSettings/", StringComparison.OrdinalIgnoreCase )
 				&& (x.Name.EndsWith( ".config", StringComparison.OrdinalIgnoreCase ) || x.Name.EndsWith( ".json", StringComparison.OrdinalIgnoreCase )) ) )
 			{
@@ -71,6 +71,11 @@ public partial class ProjectPublisher
 		}
 
 		static IEnumerable<string> AssetPaths( Asset asset ) => [asset.Path, asset.RelativePath, asset.GetSourceFile(), asset.GetCompiledFile()];
+
+		/// <summary>
+		/// Only a game starts from scenes. An addon's scene settings could name a scene of the game it targets.
+		/// </summary>
+		static IEnumerable<string> ScenePaths( Project project ) => project.Config.Type == "game" ? GetConfiguredScenePaths( project.Config ) : [];
 
 		internal static IEnumerable<string> GetConfiguredScenePaths( ProjectConfig config )
 		{

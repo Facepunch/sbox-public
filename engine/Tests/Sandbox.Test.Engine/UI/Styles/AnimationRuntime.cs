@@ -27,4 +27,30 @@ public class AnimationRuntimeTest
 		// The animation is over - it must report no further change instead of animating forever
 		Assert.IsFalse( styles.ApplyAnimation( r ) );
 	}
+
+	/// <summary>
+	/// Style.StartAnimation on a panel should replay an animation that already finished,
+	/// without first clearing it and waiting a frame (issue #2348).
+	/// </summary>
+	[TestMethod]
+	public void StartAnimationRestartsFinishedAnimation()
+	{
+		var root = UiTesting.CreateRoot();
+		root.StyleSheet.Parse( "@keyframes fade { 0% { opacity: 0; } 100% { opacity: 1; } }" );
+		var child = root.AddChild<Panel>();
+
+		PanelRealTime.TimeNow = 0;
+		child.Style.StartAnimation( "fade", 1 );
+		root.Layout();
+		Assert.IsTrue( child.ComputedStyle.IsAnimationActive );
+
+		PanelRealTime.TimeNow = 1000;
+		root.Layout();
+		Assert.IsFalse( child.ComputedStyle.IsAnimationActive );
+
+		child.Style.StartAnimation( "fade", 1 );
+		root.Layout();
+		Assert.IsTrue( child.ComputedStyle.IsAnimationActive );
+		Assert.AreEqual( 0f, child.ComputedStyle.Opacity ?? 1f, 0.01f );
+	}
 }

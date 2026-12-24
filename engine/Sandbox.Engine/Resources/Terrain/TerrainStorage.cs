@@ -122,7 +122,7 @@ public record struct CompactTerrainMaterial
 [AssetType( Name = "Terrain", Extension = "terrain", Category = "World" )]
 public partial class TerrainStorage : GameResource
 {
-	[JsonInclude, JsonPropertyName( "Maps" )] private TerrainMapBlob Maps { get; set; } = new();
+	[JsonInclude, JsonPropertyName( "Maps" )] private TerrainMapBlob Maps { get; set; }
 
 	/// <summary>
 	/// Bumped whenever the maps change. The editor writes a terrain only when this moved.
@@ -154,6 +154,9 @@ public partial class TerrainStorage : GameResource
 
 	void ReadMapsContentId( JsonObject node, bool reloading = false )
 	{
+		if ( !reloading && Maps?.MissingId is not null )
+			return;
+
 		var contentId = node["Maps"] is JsonObject maps && Guid.TryParse( (string)maps["$blob"], out var id ) ? id : Guid.Empty;
 		if ( MapsContentId != contentId && (reloading || MapsContentId != Guid.Empty) )
 			MapsRevision++;
@@ -245,14 +248,38 @@ public partial class TerrainStorage : GameResource
 
 	protected override void PostLoad()
 	{
-		if ( Maps.HeightMapLength == 0 || Maps.SplatMapLength == 0 )
-		{
-			SetResolution( Resolution > 0 ? Resolution : 512 );
-		}
+		if ( Maps is { HeightMapLength: > 0, SplatMapLength: > 0 } )
+			return;
+
+		var missing = Maps is null ? MapsContentId : Guid.Empty;
+		SetResolution( Resolution > 0 ? Resolution : 512 );
+
+		if ( missing == Guid.Empty )
+			return;
+
+		Maps.MissingId = missing;
+		InvalidateLoadHash();
+		Log.Warning( $"Missing terrain maps {missing} for '{ResourcePath}'. Using empty maps." );
 	}
 
+	protected override void PostReload() => PostLoad();
+
+	internal override bool SaveToDisk( string filename, string jsonString )
+	{
+		if ( Maps?.MissingId is not { } missing )
+			return base.SaveToDisk( filename, jsonString );
+
+		BinaryData = null;
+		Log.Warning( $"Can't save '{filename}' with missing terrain maps {missing}. Restore the terrain data or reset the maps first." );
+		return false;
+	}
+
+	/// <summary>
+	/// Replace both terrain maps with empty maps at the given resolution.
+	/// </summary>
 	public void SetResolution( int resolution )
 	{
+		Maps = new();
 		Resolution = resolution;
 
 		HeightMap = new ushort[Resolution * Resolution];
@@ -263,12 +290,33 @@ public partial class TerrainStorage : GameResource
 		ControlMap.AsSpan().Fill( compactMaterial.Packed );
 	}
 
+	/// <summary>Inflate a stored map directly into its final array. Older assets can have an inaccurate element count.</summary>
+	internal static T[] DecompressMap<T>( byte[] compressed, int count ) where T : unmanaged
+	{
+		// Only trust plausible sizes for the initial allocation. Deflate expands at most 1032 times.
+		var size = (long)count * System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
+		if ( size > 0 && size <= Array.MaxLength && size <= compressed.LongLength * 1032 )
+		{
+			using var source = new MemoryStream( compressed, writable: false );
+			using var inflater = new DeflateStream( source, CompressionMode.Decompress );
+			var map = GC.AllocateUninitializedArray<T>( count );
+			var bytes = MemoryMarshal.AsBytes( map.AsSpan() );
+			if ( inflater.ReadAtLeast( bytes, bytes.Length, throwOnEndOfStream: false ) == bytes.Length && inflater.ReadByte() == -1 )
+				return map;
+		}
+
+		return TerrainMapBlob.Decompress<T>( compressed ).ToArray();
+	}
+
 	/// <summary>
 	/// Stores heightmaps and control maps. Serializes as a binary blob for efficiency,
 	/// with fallback reading of the legacy base64+deflate JSON format for existing files.
 	/// </summary>
 	private class TerrainMapBlob : BlobData
 	{
+		// Only the fallback maps carry this. Reloading real maps or resetting them allows saves again.
+		internal Guid? MissingId { get; set; }
+
 		public override int Version => 1;
 
 		// Every terrain asset loads at startup, but only the ones a scene uses need their maps:
@@ -290,6 +338,16 @@ public partial class TerrainStorage : GameResource
 		{
 			get { EnsureLoaded(); return _splatMap; }
 			set { EnsureLoaded(); _splatMap = value; }
+		}
+
+		// Compressing the maps is most of a join snapshot with a big terrain, hashing them a small part of that. Edits in
+		// place change the hash whether or not they're reported.
+		private protected override bool HashesContent => true;
+
+		private protected override ulong HashContent()
+		{
+			var heights = Sandbox.Hashing.XxHash3.HashToUInt64( MemoryMarshal.AsBytes( _heightMap.AsSpan() ) );
+			return Sandbox.Hashing.XxHash3.HashToUInt64( MemoryMarshal.AsBytes( _splatMap.AsSpan() ), (long)heights );
 		}
 
 		/// <summary>Element counts, without loading the maps.</summary>
@@ -364,7 +422,7 @@ public partial class TerrainStorage : GameResource
 			{
 				var name = reader.Stream.Read<string>();
 				reader.Stream.Read<byte>(); // elementSize (informational)
-				reader.Stream.Read<int>(); // elementCount (informational)
+				var count = reader.Stream.Read<int>();
 				int compressedLength = reader.Stream.Read<int>();
 				var compressed = new byte[compressedLength];
 				reader.Stream.Read( compressed, 0, compressedLength );
@@ -372,10 +430,10 @@ public partial class TerrainStorage : GameResource
 				switch ( name )
 				{
 					case "heightmap":
-						_heightMap = Decompress<ushort>( compressed ).ToArray();
+						_heightMap = DecompressMap<ushort>( compressed, count );
 						break;
 					case "splatmap":
-						_splatMap = Decompress<uint>( compressed ).ToArray();
+						_splatMap = DecompressMap<uint>( compressed, count );
 						break;
 						// Unknown map type: skip (forward compatibility)
 				}
@@ -392,7 +450,7 @@ public partial class TerrainStorage : GameResource
 				deflateStream.CopyTo( decompressedStream );
 			}
 
-			return MemoryMarshal.Cast<byte, T>( decompressedStream.ToArray().AsSpan() );
+			return MemoryMarshal.Cast<byte, T>( decompressedStream.GetBuffer().AsSpan( 0, (int)decompressedStream.Length ) );
 		}
 
 		internal static byte[] Compress<T>( Span<T> data ) where T : struct

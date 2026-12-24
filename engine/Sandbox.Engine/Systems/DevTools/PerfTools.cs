@@ -54,7 +54,7 @@ internal static partial class PerfTools
 				AllocatedMiBPerSecond = MiB( second.ByteAlloc ),
 				RendererAllocatedBytesLastFrame = PerformanceStats.RendererBytesAllocated,
 				GcPauseMsLastSecond = Round( TimeSpan.FromTicks( second.GcPause ).TotalMilliseconds ),
-				GcLastSecond = new { Gen0 = second.Gc0, Gen1 = second.Gc1, Gen2 = second.Gc2 },
+				GcLastSecond = GcCounts( second.Gc0, second.Gc1, second.Gc2, second.GcLocal ),
 			},
 			DrawCalls = f.Managed.Renders > 0 ? f.Managed.TotalDraws : f.DrawCalls,
 			Triangles = f.Managed.Renders > 0 ? f.Managed.Triangles : f.TrianglesRendered,
@@ -170,12 +170,12 @@ internal static partial class PerfTools
 			if ( !DevTools.IsCollecting( "memory" ) ) DebugOverlay.Allocations.Disabled();
 			await CollectFor( "memory", allocationSeconds, linger: 5 );
 
-			var (g0, g1, g2) = DebugOverlay.Allocations.Collections;
+			var (g0, g1, g2, local) = DebugOverlay.Allocations.Collections;
 			allocations = new
 			{
 				Seconds = Round( DebugOverlay.Allocations.WindowSeconds, 1 ),
 				AllocatedMiB = MiB( DebugOverlay.Allocations.AllocatedBytes ),
-				Collections = new { Gen0 = g0, Gen1 = g1, Gen2 = g2 },
+				Collections = GcCounts( g0, g1, g2, local ),
 				PauseTotalMs = Round( DebugOverlay.Allocations.PauseSumMs ),
 				PauseMaxMs = Round( DebugOverlay.Allocations.PauseMaxMs ),
 				FramesWithPauseOver2Ms = DebugOverlay.Allocations.Stutters,
@@ -187,6 +187,8 @@ internal static partial class PerfTools
 		var f = FrameStats.Current;
 		var info = GC.GetGCMemoryInfo();
 		var gens = info.GenerationInfo;
+		// Satori doesn't measure fragmentation or pinned objects, and keeps large objects in their generations: null, not 0
+		var detail = ManagedHeap.ReportsHeapDetail;
 
 		DebugOverlay.Resources.Update();
 		var resources = DebugOverlay.Resources.Stats;
@@ -198,17 +200,18 @@ internal static partial class PerfTools
 			ManagedHeapMiB = MiB( GC.GetTotalMemory( false ) ),
 			AllocatedMiBPerSecond = MiB( second.ByteAlloc ),
 			GcPauseMsLastSecond = Round( TimeSpan.FromTicks( second.GcPause ).TotalMilliseconds ),
-			GcLastSecond = new { Gen0 = second.Gc0, Gen1 = second.Gc1, Gen2 = second.Gc2 },
+			GcLastSecond = GcCounts( second.Gc0, second.Gc1, second.Gc2, second.GcLocal ),
 			HeapAtLastGc = new
 			{
+				Collector = ManagedHeap.Collector,
 				HeapMiB = MiB( info.HeapSizeBytes ),
-				FragmentedPercent = info.HeapSizeBytes > 0 ? Round( (double)info.FragmentedBytes / info.HeapSizeBytes * 100, 1 ) : 0,
+				FragmentedPercent = !detail ? (double?)null : info.HeapSizeBytes > 0 ? Round( (double)info.FragmentedBytes / info.HeapSizeBytes * 100, 1 ) : 0,
 				CommittedMiB = MiB( info.TotalCommittedBytes ),
 				Gen0MiB = gens.Length > 0 ? MiB( gens[0].SizeAfterBytes ) : 0,
 				Gen1MiB = gens.Length > 1 ? MiB( gens[1].SizeAfterBytes ) : 0,
 				Gen2MiB = gens.Length > 2 ? MiB( gens[2].SizeAfterBytes ) : 0,
-				LargeObjectsMiB = gens.Length > 3 ? MiB( gens[3].SizeAfterBytes ) : 0,
-				PinnedObjects = info.PinnedObjectsCount,
+				LargeObjectsMiB = detail && gens.Length > 3 ? MiB( gens[3].SizeAfterBytes ) : (double?)null,
+				PinnedObjects = detail ? info.PinnedObjectsCount : (long?)null,
 				PendingFinalizers = info.FinalizationPendingCount,
 			},
 			VideoMemory = VideoMemory(),
@@ -556,6 +559,14 @@ internal static partial class PerfTools
 	static double Round( double value, int digits = 2 ) => double.IsFinite( value ) ? Math.Round( value, digits ) : 0;
 
 	static double MiB( double bytes ) => Round( bytes / (1024 * 1024), 1 );
+
+	/// <summary>
+	/// Collection counts: Gen0 to Gen2 count collections that stopped every thread, of that generation or older; on Satori they
+	/// are all gen1 or gen2 (Gen0 is Gen1), and ThreadLocal is its collections that stop only the thread that allocates (null on
+	/// the stock collector, which has none).
+	/// </summary>
+	static object GcCounts( long gen0, long gen1, long gen2, long local ) =>
+		new { Gen0 = gen0, Gen1 = gen1, Gen2 = gen2, ThreadLocal = ManagedHeap.IsSatori ? local : (long?)null };
 
 	static double KiB( double bytes ) => Round( bytes / 1024, 1 );
 }

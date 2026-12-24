@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using System.Runtime.InteropServices;
 
 namespace Sandbox;
@@ -28,9 +28,9 @@ internal static class ScreenRecorder
 	[ConVar( "video_Scale", Min = 1, Max = 800, Help = "Scale percentage for video recorder" )]
 	public static float VideoScale { get; set; } = 100f;
 	[ConVar( "video_codec", Help = "Video codec for screen recording" )]
-	public static VideoWriter.Codec VideoCodec { get; set; } = VideoWriter.Codec.AV1;
+	public static VideoWriter.Codec VideoCodec { get; set; } = VideoWriter.Codec.H264;
 	[ConVar( "video_audio_codec", Help = "Audio codec for screen recording" )]
-	public static VideoWriter.AudioCodec AudioCodec { get; set; } = VideoWriter.AudioCodec.Opus;
+	public static VideoWriter.AudioCodec AudioCodec { get; set; } = VideoWriter.AudioCodec.AAC;
 
 	/// <summary>
 	/// Starts recording to the specified file.
@@ -178,7 +178,7 @@ internal static class ScreenRecorder
 	/// <summary>
 	/// Captures an audio frame from the provided audio buffers.
 	/// </summary>
-	public static void RecordAudioSample( CAudioMixDeviceBuffers buffers )
+	public static void RecordAudioSample( Sandbox.Audio.MultiChannelBuffer buffers )
 	{
 		// Drop until video is ready
 		if ( !_isRecording || _videoWriter == null ) return;

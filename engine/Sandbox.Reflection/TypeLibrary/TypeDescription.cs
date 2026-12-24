@@ -183,24 +183,24 @@ public sealed class TypeDescription : ISourceLineProvider
 
 	private bool _useClassNameWhenSerializing;
 	private bool _hasInheritableAttributes;
-	private Dictionary<int, MemberDescription> _declaredByToken;
+	private Dictionary<MemberInfo, MemberDescription> _declaredByDefinition;
 	private MemberDescription[] _inheritableMembers;
 	private Func<MemberInfo, bool> _exposePrivateMemberHook;
 
 	internal string NormalizedFullName { get; private set; }
 
-	internal bool TryGetDeclaredMember( int metadataToken, out MemberDescription member )
+	internal bool TryGetDeclaredMember( MemberInfo definition, out MemberDescription member )
 	{
-		if ( _declaredByToken is not null )
+		if ( _declaredByDefinition is not null )
 		{
-			return _declaredByToken.TryGetValue( metadataToken, out member );
+			return _declaredByDefinition.TryGetValue( definition, out member );
 		}
 
 		member = null;
 		return false;
 	}
 
-	private static string NormalizeTypeFullName( string fullName )
+	internal static string NormalizeTypeFullName( string fullName )
 	{
 		if ( fullName is null )
 		{
@@ -229,6 +229,32 @@ public sealed class TypeDescription : ISourceLineProvider
 		var parameters = method.GetParameters();
 		return parameters.Length == 0
 			|| (parameters.Length == 1 && parameters[0].ParameterType == typeof( string ));
+	}
+
+	/// <summary>
+	/// Pointers and function pointers anywhere in a method's parameters or return type, or a property's indexer.
+	/// </summary>
+	static bool HasPointerSignature( MemberInfo member )
+	{
+		static bool IsPointerLike( Type type )
+		{
+			while ( type.HasElementType )
+			{
+				if ( type.IsPointer ) return true;
+				type = type.GetElementType();
+			}
+
+			return type.IsFunctionPointer;
+		}
+
+		return member switch
+		{
+			MethodInfo method => IsPointerLike( method.ReturnType ) || method.GetParameters().Any( p => IsPointerLike( p.ParameterType ) ),
+			MethodBase method => method.GetParameters().Any( p => IsPointerLike( p.ParameterType ) ),
+			PropertyInfo property => IsPointerLike( property.PropertyType ) || property.GetIndexParameters().Any( p => IsPointerLike( p.ParameterType ) ),
+			FieldInfo field => IsPointerLike( field.FieldType ),
+			_ => false
+		};
 	}
 
 	/// <summary>
@@ -262,14 +288,14 @@ public sealed class TypeDescription : ISourceLineProvider
 			// Very special case, destructors implement this as a virtual that automatically calls base destructors
 			// Some destructors such as ~WeakReference() have unsafe behaviour
 			// And there is no reason to explicitly call Object.Finalize for something
-			if ( methodInfo.Name == Microsoft.CodeAnalysis.WellKnownMemberNames.DestructorName ) return false;
+			if ( methodInfo.Name == "Finalize" ) return false;
 
 			// Operators are callable members. Other special methods (such as accessors) are represented separately.
 			if ( methodInfo.IsSpecialName && MethodDescription.ClassifyOperator( methodInfo ) == OperatorKind.None ) return false;
 			if ( methodInfo.Name == "GetType" && methodInfo.DeclaringType == typeof( object ) ) return false;
 
-			// The safe builder's string conversions are part of its API, including the substring overload.
-			if ( methodInfo.Name == "ToString" && methodInfo.DeclaringType != typeof( SafeStringBuilder ) && !IsPrimitiveToString( methodInfo ) )
+			// A builder's string conversions are part of its API, including the substring overload.
+			if ( methodInfo.Name == "ToString" && methodInfo.DeclaringType != typeof( System.Text.StringBuilder ) && !IsPrimitiveToString( methodInfo ) )
 			{
 				return false;
 			}
@@ -322,6 +348,13 @@ public sealed class TypeDescription : ISourceLineProvider
 			return false;
 		}
 
+		// MethodDescription.Invoke goes through reflection, which takes an IntPtr for a pointer parameter,
+		// so a framework member such as StringBuilder.Append( char*, int ) would read any address
+		if ( isSystemType && HasPointerSignature( member ) )
+		{
+			return false;
+		}
+
 		//
 		// Members with [Expose] or [ActionGraphInclude] are always exposed
 		//
@@ -330,6 +363,10 @@ public sealed class TypeDescription : ISourceLineProvider
 
 		if ( member.HasAttribute( typeof( ActionGraphIncludeAttribute ) ) )
 			return true;
+
+		// An internal engine type can inherit [Expose] from a public base, but its own plain public members aren't API
+		if ( !isSystemType && IsExposedOnlyByInheritance( member.DeclaringType ) && !IsAnnotated( member ) && !IsOverride( member ) )
+			return library.ShouldExposePrivateMember?.Invoke( member ) ?? false;
 
 		//
 		// Sandbox.* and intrinsic types from System.* - allow public and protected (family)
@@ -359,11 +396,24 @@ public sealed class TypeDescription : ISourceLineProvider
 		return library.ShouldExposePrivateMember?.Invoke( member ) ?? false;
 	}
 
-	internal static TypeDescription Create( TypeLibrary typeLibrary, Type type, bool dynamicAssembly, TypeDescription target )
+	static bool IsExposedOnlyByInheritance( Type type ) => !type.IsVisible && !DeclaresExposure( type );
+
+	// Attributes beyond the compiler's and the docs the code generator adds, such as [Property], [Sync] or [Rpc]
+	static bool IsAnnotated( MemberInfo member ) => member.CustomAttributes.Any( x => x.AttributeType.Namespace?.StartsWith( "System" ) != true
+		&& x.AttributeType != typeof( DescriptionAttribute ) && x.AttributeType != typeof( Sandbox.Internal.SourceLocationAttribute ) );
+
+	static bool IsOverride( MemberInfo member ) => (member as MethodInfo ?? (member as PropertyInfo)?.GetMethod ?? (member as PropertyInfo)?.SetMethod) is { } method
+		&& method.GetBaseDefinition().DeclaringType != method.DeclaringType;
+
+	static bool DeclaresExposure( Type type ) => System.Attribute.IsDefined( type, typeof( ExposeAttribute ), false )
+		|| System.Attribute.IsDefined( type, typeof( LibraryAttribute ), false )
+		|| (type.IsNestedPublic && DeclaresExposure( type.DeclaringType ));
+
+	internal static TypeDescription Create( TypeLibrary typeLibrary, Type type, bool dynamicAssembly, TypeDescription target, ConcurrentDictionary<Type, DisplayInfo> baseDisplays = null )
 	{
 		target ??= new TypeDescription( typeLibrary );
 
-		target.Init( type, dynamicAssembly );
+		target.Init( type, dynamicAssembly, baseDisplays );
 
 
 		return target;
@@ -397,12 +447,12 @@ public sealed class TypeDescription : ISourceLineProvider
 	/// <summary>
 	/// This needs to generate a unique string per member on a type.
 	/// </summary>
-	static string GetMemberIdentity( MemberInfo info )
+	internal static string GetMemberIdentity( MemberInfo info )
 	{
 		return $"{info.DeclaringType}/{info}";
 	}
 
-	private void Init( Type type, bool dynamicAssembly )
+	private void Init( Type type, bool dynamicAssembly, ConcurrentDictionary<Type, DisplayInfo> baseDisplays )
 	{
 		IsValid = true;
 		TargetType = type;
@@ -421,10 +471,10 @@ public sealed class TypeDescription : ISourceLineProvider
 		{
 			foreach ( var prev in Members )
 			{
-				if ( ReferenceEquals( prev.TypeDescription, this ) )
+				if ( ReferenceEquals( prev.TypeDescription, this ) && prev.Ident is { } prevIdent )
 				{
 					previousPool ??= new Dictionary<string, MemberDescription>();
-					previousPool[prev.Ident] = prev;
+					previousPool[prevIdent] = prev;
 				}
 			}
 		}
@@ -523,29 +573,29 @@ public sealed class TypeDescription : ISourceLineProvider
 
 		if ( canBeSubclassed )
 		{
-			var declaredByToken = new Dictionary<int, MemberDescription>( DeclaredMembers.Length );
+			var declaredByDefinition = new Dictionary<MemberInfo, MemberDescription>( DeclaredMembers.Length, MetadataDefinitionComparer.Instance );
 			var typeModule = type.Module;
 			foreach ( var m in DeclaredMembers )
 			{
 				if ( m.IsRuntimeMember && m.MemberInfo.Module == typeModule )
 				{
-					declaredByToken.TryAdd( m.MemberInfo.MetadataToken, m );
+					declaredByDefinition.TryAdd( m.MemberInfo, m );
 				}
 			}
 
-			_declaredByToken = declaredByToken;
+			_declaredByDefinition = declaredByDefinition;
 			_inheritableMembers = inheritableMembers;
 		}
 		else
 		{
-			_declaredByToken = null;
+			_declaredByDefinition = null;
 			_inheritableMembers = null;
 		}
 
 		_exposePrivateMemberHook = exposePrivateHook;
 
 		CaptureAttributes();
-		displayInfo = DisplayInfo.ForMember( type, true, Attributes );
+		displayInfo = DisplayInfo.ForMember( type, true, Attributes, baseDisplays );
 		Revision++;
 	}
 
@@ -557,7 +607,7 @@ public sealed class TypeDescription : ISourceLineProvider
 	{
 		var declared = type.GetMembers( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly );
 		var created = new List<MemberDescription>( declared.Length + baseInheritable.Length );
-		HashSet<(Module Module, int Token)> overriddenBaseTokens = null;
+		HashSet<MemberInfo> overriddenBaseDefinitions = null;
 		HashSet<string> declaredPropertyNames = null;
 		int exposedIndex = 0;
 
@@ -572,8 +622,8 @@ public sealed class TypeDescription : ISourceLineProvider
 			if ( x is MethodInfo { IsVirtual: true } vm && (vm.Attributes & MethodAttributes.NewSlot) == 0 )
 			{
 				var baseDef = vm.GetBaseDefinition();
-				overriddenBaseTokens ??= new HashSet<(Module, int)>();
-				overriddenBaseTokens.Add( (baseDef.Module, baseDef.MetadataToken) );
+				overriddenBaseDefinitions ??= new HashSet<MemberInfo>( MetadataDefinitionComparer.Instance );
+				overriddenBaseDefinitions.Add( baseDef );
 			}
 			else if ( x is PropertyInfo property )
 			{
@@ -586,27 +636,26 @@ public sealed class TypeDescription : ISourceLineProvider
 				continue;
 			}
 
-			var ident = StringPool.Get( GetMemberIdentity( x ) );
-			AddReflectedMember( created, x, ident, previousPool, null, exposedIndex++ );
+			AddReflectedMember( created, x, previousPool, null, exposedIndex++ );
 		}
 
 		for ( int i = 0; i < baseInheritable.Length; i++ )
 		{
 			var baseMember = baseInheritable[i];
 
-			if ( overriddenBaseTokens is not null )
+			if ( overriddenBaseDefinitions is not null )
 			{
-				if ( baseMember is MethodDescription { BaseDefinition: { } mDef } && overriddenBaseTokens.Contains( (mDef.Module, mDef.MetadataToken) ) )
+				if ( baseMember is MethodDescription { BaseDefinition: { } mDef } && overriddenBaseDefinitions.Contains( mDef ) )
 				{
 					continue;
 				}
 				if ( baseMember is PropertyDescription pDesc )
 				{
-					if ( pDesc.BaseGetDefinition is { } gDef && overriddenBaseTokens.Contains( (gDef.Module, gDef.MetadataToken) ) )
+					if ( pDesc.BaseGetDefinition is { } gDef && overriddenBaseDefinitions.Contains( gDef ) )
 					{
 						continue;
 					}
-					if ( pDesc.BaseSetDefinition is { } sDef && overriddenBaseTokens.Contains( (sDef.Module, sDef.MetadataToken) ) )
+					if ( pDesc.BaseSetDefinition is { } sDef && overriddenBaseDefinitions.Contains( sDef ) )
 					{
 						continue;
 					}
@@ -629,7 +678,7 @@ public sealed class TypeDescription : ISourceLineProvider
 			}
 
 			var borrowed = baseMember.CanBeSharedWith( derivedInfo ) ? baseMember : null;
-			AddReflectedMember( created, derivedInfo, baseMember.Ident, previousPool, borrowed, exposedIndex++ );
+			AddReflectedMember( created, derivedInfo, previousPool, borrowed, exposedIndex++ );
 		}
 
 		return created;
@@ -644,12 +693,10 @@ public sealed class TypeDescription : ISourceLineProvider
 		}
 
 		var candidates = derivedType.GetMember( baseMember.Name, baseInfo.MemberType, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance );
-		var baseModule = baseInfo.Module;
-		int baseToken = baseInfo.MetadataToken;
 		for ( int i = 0; i < candidates.Length; i++ )
 		{
 			var candidate = candidates[i];
-			if ( candidate.MetadataToken == baseToken && candidate.Module == baseModule )
+			if ( candidate.HasSameMetadataDefinitionAs( baseInfo ) )
 			{
 				return candidate;
 			}
@@ -673,7 +720,6 @@ public sealed class TypeDescription : ISourceLineProvider
 				continue;
 			}
 
-			string ident;
 			MemberDescription inherited = null;
 			var declaringType = x.DeclaringType;
 
@@ -681,7 +727,7 @@ public sealed class TypeDescription : ISourceLineProvider
 				&& !declaringType.IsGenericType && x.Module == baseDesc.TargetType.Module
 				&& ReferenceEquals( baseDesc._exposePrivateMemberHook, exposePrivateHook ) )
 			{
-				if ( !baseDesc.TryGetDeclaredMember( x.MetadataToken, out inherited ) )
+				if ( !baseDesc.TryGetDeclaredMember( x, out inherited ) )
 				{
 					continue;
 				}
@@ -692,7 +738,6 @@ public sealed class TypeDescription : ISourceLineProvider
 					continue;
 				}
 
-				ident = inherited.Ident;
 				if ( !inherited.CanBeSharedWith( x ) )
 				{
 					inherited = null;
@@ -706,7 +751,7 @@ public sealed class TypeDescription : ISourceLineProvider
 				}
 
 				if ( declaringType != type && library.TryGetType( declaringType, out var fallbackBase ) && fallbackBase.IsValid
-					&& fallbackBase.TryGetDeclaredMember( x.MetadataToken, out var candidate ) && candidate.CanBeSharedWith( x ) )
+					&& fallbackBase.TryGetDeclaredMember( x, out var candidate ) && candidate.CanBeSharedWith( x ) )
 				{
 					if ( candidate.CanShareDirectly )
 					{
@@ -716,21 +761,22 @@ public sealed class TypeDescription : ISourceLineProvider
 
 					inherited = candidate;
 				}
-
-				ident = inherited?.Ident ?? StringPool.Get( GetMemberIdentity( x ) );
 			}
 
-			AddReflectedMember( created, x, ident, previousPool, inherited, exposedIndex++ );
+			AddReflectedMember( created, x, previousPool, inherited, exposedIndex++ );
 		}
 
 		return created;
 	}
 
-	private void AddReflectedMember( List<MemberDescription> created, MemberInfo info, string ident,
+	private void AddReflectedMember( List<MemberDescription> created, MemberInfo info,
 		Dictionary<string, MemberDescription> previousPool, MemberDescription inherited, int orderIndex )
 	{
+		// Only re-initialising after hotload matches members by identity. Otherwise the member builds it when first asked.
+		string ident = previousPool is null ? null : StringPool.Get( GetMemberIdentity( info ) );
+
 		MemberDescription previous = null;
-		previousPool?.TryGetValue( ident, out previous );
+		if ( ident is not null ) previousPool.TryGetValue( ident, out previous );
 
 		var member = MemberDescription.Create( this, info, previous, inherited );
 		if ( member is null ) return;
@@ -746,7 +792,7 @@ public sealed class TypeDescription : ISourceLineProvider
 
 	/// <summary>
 	/// Collects already-registered base type descriptions along the inheritance chain so derived types
-	/// can borrow inherited member metadata by token without re-scanning base reflection attributes.
+	/// can borrow inherited member metadata by definition without re-scanning base reflection attributes.
 	/// </summary>
 	Dictionary<Type, TypeDescription> CollectBaseDescriptions( Type type )
 	{
@@ -754,7 +800,7 @@ public sealed class TypeDescription : ISourceLineProvider
 
 		for ( var current = type.BaseType; current is not null; current = current.BaseType )
 		{
-			if ( library.TryGetType( current, out var baseDesc ) && baseDesc.IsValid && baseDesc._declaredByToken is not null )
+			if ( library.TryGetType( current, out var baseDesc ) && baseDesc.IsValid && baseDesc._declaredByDefinition is not null )
 			{
 				bases ??= new Dictionary<Type, TypeDescription>();
 				bases[current] = baseDesc;
@@ -764,7 +810,8 @@ public sealed class TypeDescription : ISourceLineProvider
 		return bases;
 	}
 
-	internal void Dispose()
+	/// <param name="reinitialiseLater">This description is kept to be re-initialised if its type comes back, which matches members by <see cref="MemberDescription.Ident"/>.</param>
+	internal void Dispose( bool reinitialiseLater = false )
 	{
 		foreach ( var attr in Attributes )
 		{
@@ -790,12 +837,13 @@ public sealed class TypeDescription : ISourceLineProvider
 		{
 			if ( ReferenceEquals( member.TypeDescription, this ) )
 			{
+				if ( reinitialiseLater ) member.MaterializeIdent();
 				member.Dispose();
 			}
 		}
 
 		//TargetType = null; // no! HotloadUpgrader needs it!
-		_declaredByToken = null;
+		_declaredByDefinition = null;
 		_inheritableMembers = null;
 		_exposePrivateMemberHook = null;
 		IsValid = false;

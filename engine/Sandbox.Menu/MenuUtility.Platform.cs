@@ -91,8 +91,22 @@ public static partial class MenuUtility
 	/// </summary>
 	public static async Task<(string Title, string Thumb, Texture Thumbnail)> FetchMapDetailsAsync( string map )
 	{
-		var details = await LookupMapAsync( map );
-		return (details.Title, details.Thumb, details.Thumbnail);
+		// Server listings only need display metadata. Never use an unverified match to install content.
+		var reference = await MapReference.ResolveAsync( map, async ident => (await FindServerItem( ident, "map" )).Item?.Id ?? 0 );
+		return await reference.GetInfoAsync();
+	}
+
+	/// <summary>
+	/// Display details for a game advertised by a Steam server.
+	/// </summary>
+	public static Task<(Sandbox.Storage.QueryItem Item, bool Failed)> FindServerGameAsync( string ident ) => FindServerItem( ident, "game" );
+
+	static async Task<(Sandbox.Storage.QueryItem Item, bool Failed)> FindServerItem( string ident, string tag )
+	{
+		if ( !Package.TryParseIdentParts( ident, out var parts ) ) return default;
+		var key = Package.FormatIdent( parts.org, parts.package );
+		var result = await new Sandbox.Storage.Query { TagsRequired = { tag }, KeyValues = { { "package", key } } }.Run();
+		return (result.Items.FirstOrDefault( x => x.PackageIdent == key ), result.Failed);
 	}
 
 	/// <summary>

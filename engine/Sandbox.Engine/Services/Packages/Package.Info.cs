@@ -37,6 +37,11 @@ public readonly struct PackageInfo
 	public bool AllowsAddons => _package?.GetMeta( "AllowAddons", true ) ?? true;
 
 	/// <summary>
+	/// Whether the default main menu offers the avatar editor. Defaults to false.
+	/// </summary>
+	public bool ShowsAvatar => _package?.GetMeta( "ShowAvatar", false ) ?? false;
+
+	/// <summary>
 	/// The kinds of addon this game has, like "Weapons" or "Tools". Addons pick theirs as Workshop tags and the menu
 	/// filters by them. Empty if the game doesn't say.
 	/// </summary>

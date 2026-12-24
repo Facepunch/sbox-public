@@ -16,6 +16,8 @@ public sealed partial class SceneModel
 
 	PoseBox[] _boneBoxes = [];
 	int _boneBoxesVersion = -1;
+	int _modelRevision = -1;
+	internal ReadOnlySpan<PoseBox> RenderBoneBoxes => _boneBoxes;
 
 	/// <summary>
 	/// A render-bone box ready to transform: its centre and half size worked out once, as <see cref="TransformBox"/> did
@@ -123,14 +125,13 @@ public sealed partial class SceneModel
 	{
 		if ( Model is not { } model || model.native.IsNull ) return;
 
-		if ( _boneBoxesVersion != pose->Version )
+		// A reload with a compatible skeleton can change boxes without rebuilding the pose.
+		if ( _boneBoxesVersion != pose->Version || _modelRevision != model.Revision || _boneBoxes.Length == 0 )
 		{
+			_boneBoxes = model.GetPoseBoxes();
 			_boneBoxesVersion = pose->Version;
-			var count = ModelAnimationInstance.GetRenderBoneBoxes( model.native, IntPtr.Zero, 0 );
-			var boxes = count == 0 ? [] : new AnimationBoneBox[count];
-			fixed ( AnimationBoneBox* p = boxes )
-				ModelAnimationInstance.GetRenderBoneBoxes( model.native, (IntPtr)p, count );
-			_boneBoxes = PoseBoxes( boxes );
+			_modelRevision = model.Revision;
+			if ( _boneBoxes.Length == 0 ) return;
 		}
 
 		var rootToWorld = Matrix3x4.From( Transform );
@@ -145,7 +146,7 @@ public sealed partial class SceneModel
 		var localBone = default( Matrix3x4 );
 		var localBoneIndex = int.MinValue;
 
-		foreach ( ref readonly var box in _boneBoxes.AsSpan() )
+		foreach ( ref readonly var box in RenderBoneBoxes )
 		{
 			if ( box.Bone >= 0 )
 			{

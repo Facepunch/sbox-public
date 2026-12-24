@@ -68,7 +68,7 @@ internal partial class StandaloneGameInstance : GameInstance
 		FileSystem.Mounted.Mount( new LocalFileSystem( Standalone.GamePath ) );
 		NativeEngine.FullFileSystem.AddProjectPath( Ident, Standalone.GamePath );
 
-		NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		// Standalone games resolve references by path, so the new mount needs no GUID rescan
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 
 		EngineFileSystem.ProjectSettings = activePackage.ProjectSettings;

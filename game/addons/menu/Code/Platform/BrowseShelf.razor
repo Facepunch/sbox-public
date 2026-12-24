@@ -124,7 +124,11 @@
 
     public string AuthorName { get; set; }
 
-    void Pressed( Storage.QueryItem item ) => PlatformRoot.Instance?.ShowWorkshopItem( item );
+    void Pressed( Storage.QueryItem item )
+    {
+        Discovery.Clicked( new DiscoveryContext { Surface = string.IsNullOrEmpty( Query ) ? "browse" : "search" }, item.KeyValues.GetValueOrDefault( "package" ) );
+        PlatformRoot.Instance?.ShowWorkshopItem( item );
+    }
 
     /// <summary>
     /// One of the list to pick from - an order for everything on the Workshop, or just your own or the ones you're

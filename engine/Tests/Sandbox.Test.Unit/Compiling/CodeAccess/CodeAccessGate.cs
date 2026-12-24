@@ -36,6 +36,9 @@ static class CodeAccessGate
 	[
 		"Sandbox.System",
 		"Sandbox.Engine",
+		"Sandbox.Graphics",
+		"Sandbox.UI",
+		"Sandbox.Projects",
 		"Sandbox.Filesystem",
 		"Sandbox.Reflection",
 		"Sandbox.Mounting",
@@ -46,8 +49,8 @@ static class CodeAccessGate
 	/// Sandbox refs, source generators, whitelist on, unsafe off), then run the analyzer.
 	///
 	/// <paramref name="runGenerator"/> defaults to true (production faithful). Pass false ONLY to
-	/// characterize the rules against raw, un-rewritten source - e.g. before generator redirects (like
-	/// the ArrayPool.Shared -> PublicArrayPool rewrite) kick in.
+	/// characterize the rules against the source as written, without what the generator adds or
+	/// rewrites (code-generation wrappers, string token upgrades and the like).
 	/// </summary>
 	public static Result Verify( string source, bool runGenerator = true, string assemblyName = "package.test", bool allowUnsafe = false, AccessRules rules = null, IEnumerable<MetadataReference> extraReferences = null )
 	{
@@ -71,7 +74,6 @@ static class CodeAccessGate
 		{
 			AddonName = assemblyName,
 			PackageAssetResolver = p => $"/{p}/model_mock.mdl",
-			EnableCorelibPolyfills = true,
 		};
 		if ( runGenerator )
 			processor.Run( compilation );

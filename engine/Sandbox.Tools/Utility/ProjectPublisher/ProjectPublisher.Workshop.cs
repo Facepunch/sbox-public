@@ -31,10 +31,11 @@ public partial class ProjectPublisher
 	/// <summary>
 	/// Supplies the edited addon details for preparation without saving the project on preview.
 	/// </summary>
-	public void SetWorkshopDetails( string title, string[] tags )
+	public void SetWorkshopDetails( string title, string addonType )
 	{
 		WorkshopTitleOverride = title;
-		SetMeta( WorkshopTagsMetaKey, tags );
+		if ( addonType is null ) Meta.Remove( AddonTypeMetaKey );
+		else SetMeta( AddonTypeMetaKey, addonType );
 	}
 
 	/// <summary>
@@ -370,7 +371,7 @@ public partial class ProjectPublisher
 		["map"] = ["PrimaryAsset", "ParentPackage"],
 		["clothing"] = ["PrimaryAsset"],
 		["addon"] = ["ParentPackage"],
-		["game"] = ["LaunchMode", "MaxPlayers", "MinPlayers", "RecommendedMinPlayers", "RecommendedMaxPlayers", "ControlModes", "UsesStreamerFeatures", "AllowAddons", "AddonTypes", "MapSettings"],
+		["game"] = ["LaunchMode", "MaxPlayers", "MinPlayers", "RecommendedMinPlayers", "RecommendedMaxPlayers", "ControlModes", "UsesStreamerFeatures", "AllowAddons", "ShowAvatar", "AddonTypes", "MapSettings"],
 	};
 
 	/// <summary>
@@ -404,6 +405,11 @@ public partial class ProjectPublisher
 	public const string AddonTypesMetaKey = "AddonTypes";
 
 	/// <summary>
+	/// The meta key of the one of its game's addon types an addon's picked - what it is, like a category
+	/// </summary>
+	public const string AddonTypeMetaKey = "AddonType";
+
+	/// <summary>
 	/// The most tags that can be picked for an item - enough to say what it is, and it keeps room for the ones a
 	/// game gets from its player settings (Steam takes 32 at most)
 	/// </summary>
@@ -415,7 +421,7 @@ public partial class ProjectPublisher
 	static readonly string[] PlayerKeyValues = ["MinPlayers", "MaxPlayers", "RecommendedMinPlayers", "RecommendedMaxPlayers"];
 
 	/// <summary>
-	/// The workshop item's tags - its type, the ones picked (an addon's from its target game's addon types), an addon's target game, and a game's player settings
+	/// The workshop item's tags - its type, the ones picked, an addon's target game and the one of that game's addon types it is, and a game's player settings
 	/// </summary>
 	async Task<IEnumerable<string>> BuildWorkshopTags()
 	{
@@ -435,8 +441,10 @@ public partial class ProjectPublisher
 			var targetPackage = await Package.FetchAsync( ident, false, false )
 				?? throw new InvalidOperationException( $"Couldn't resolve target game '{ident}' for the Workshop upload." );
 
-			// An addon's tags are its game's addon types
-			choices = targetPackage.Info.AddonTypes;
+			// What it is, of the types its game offers - one that's been dropped since it was picked doesn't go up
+			var addonType = Project.Config.GetMetaOrDefault<string>( AddonTypeMetaKey, null );
+			if ( targetPackage.Info.AddonTypes.Contains( addonType ) )
+				tags.Add( addonType );
 
 			if ( targetPackage.InstallsFromWorkshop )
 			{

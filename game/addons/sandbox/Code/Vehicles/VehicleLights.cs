@@ -8,6 +8,8 @@
 [Title( "Vehicle Lights" ), Category( "Vehicles" ), Icon( "highlight" )]
 public sealed class VehicleLights : Component, IPlayerControllable, Global.IPlayerEvents
 {
+	bool IPlayerControllable.HasCreatorInput => Switch.UsesCreator;
+
 	public enum HeadlightMode
 	{
 		Off,

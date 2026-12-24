@@ -7,10 +7,14 @@ namespace Sandbox;
 [Title( "Builder Piece" ), Category( "Game" )]
 public sealed class BuilderProp : Component
 {
-	/// <summary>
-	/// Every building block weighs the same, so huge blocks don't make physics work out enormous masses.
-	/// </summary>
-	public const float Mass = 2500f;
+	const float MinMass = 1f;
+
+	const float MaxMass = 2500f;
+
+	const float MassPerArea = 187.5f / (128f * 128f * 6f);
+
+	static float GetMass( Vector3 size )
+		=> Math.Clamp( (size.x * size.y + size.y * size.z + size.z * size.x) * 2f * MassPerArea, MinMass, MaxMass );
 
 	/// <summary>A spawn menu catalog piece. When set, it's used instead of the custom recipe.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public string PieceId { get; set; }
@@ -107,6 +111,8 @@ public sealed class BuilderProp : Component
 
 	protected override void OnUpdate() => Refresh();
 
+	protected override void OnRefresh() => Refresh();
+
 	protected override void OnDestroy()
 	{
 		if ( _leased is { } key ) BuilderModelCache.Release( key, _leaseGeneration );
@@ -201,7 +207,7 @@ public sealed class BuilderProp : Component
 	/// </summary>
 	public static GameObject Create( BuilderShapeKey key, string pieceId, Transform transform, Material material, Surface surface, bool collisions, bool frozen, Connection owner, string pendingMaterial = null, Color? tint = null )
 	{
-		var go = new GameObject( false, pieceId ?? $"Builder {key.Shape}" );
+		var go = new GameObject( false, key.ObjectName );
 		go.Tags.Add( "removable" );
 		if ( !collisions ) go.Tags.Add( GameManager.NoPropCollisionsTag );
 		go.WorldTransform = transform;
@@ -227,7 +233,7 @@ public sealed class BuilderProp : Component
 		prop.Rebuild();
 
 		var body = go.AddComponent<Rigidbody>();
-		body.MassOverride = Mass;
+		body.MassOverride = GetMass( BuilderGeometry.GetSize( key ) );
 		body.MotionEnabled = !frozen;
 
 		if ( owner is not null ) Ownable.Set( go, owner );

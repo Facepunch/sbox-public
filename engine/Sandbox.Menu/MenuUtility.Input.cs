@@ -39,6 +39,15 @@ public static partial class MenuUtility
 			collection.Set( actionName, slot, buttonName );
 		}
 
+		/// <summary>
+		/// Unbind a slot. Clearing the first moves the second up to fill it.
+		/// </summary>
+		public static void ClearBind( string group, string actionName, int slot )
+		{
+			var collection = InputBinds.FindCollection( group );
+			collection.GetBind( actionName ).Clear( slot );
+		}
+
 		public static void SaveBinds( string group )
 		{
 			var collection = InputBinds.FindCollection( group );

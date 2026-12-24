@@ -464,7 +464,7 @@ public partial class SceneEditorSession : Scene.ISceneEditorSession, AssetSystem
 	/// </summary>
 	public static Scene.ISceneEditorSession Resolve( GameObject go )
 	{
-		if ( go is null ) return null;
+		if ( !go.IsValid() ) return null;
 
 		var session = go.Scene.Editor;
 		if ( session is null )

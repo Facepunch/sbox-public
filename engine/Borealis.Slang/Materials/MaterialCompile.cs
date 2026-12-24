@@ -24,6 +24,9 @@ public sealed class MaterialCompile
 	/// <summary>Every texture the material references (<c>.vtex</c>, relative): what it loads with it.</summary>
 	public IReadOnlyList<string> Textures { get; init; }
 
+	/// <summary>Each texture variable the material sets (<c>g_tColor</c>) and the texture it's set to (<c>.vtex</c>, relative).</summary>
+	public IReadOnlyList<(string Name, string Path)> Variables { get; init; } = [];
+
 	/// <summary>Compiled textures the material names directly (<c>g_tColor "x.vtex_c"</c>), by their source (<c>.vtex</c>): read before it compiles.</summary>
 	public IReadOnlyList<string> Prerequisites { get; init; }
 
@@ -223,6 +226,7 @@ public sealed class MaterialCompile
 			Data = kv.ToString(),
 			Generated = generated,
 			Textures = [.. textures.Select( t => t.Path ).Distinct( StringComparer.OrdinalIgnoreCase )],
+			Variables = textures,
 			Prerequisites = prerequisites,
 			VertexSignature = VertexSignatureText( inputs.VertexInputs ),
 		};
@@ -403,6 +407,9 @@ public sealed class VmatSource
 	/// <summary><c>SystemAttributes { }</c>.</summary>
 	public IReadOnlyList<(string Key, string Value)> SystemAttributes { get; init; } = [];
 
+	/// <summary><c>ToolAttributes { }</c>: what only tools read (<c>SubrectDefinition</c>), not part of the material's data.</summary>
+	public IReadOnlyList<(string Key, string Value)> ToolAttributes { get; init; } = [];
+
 	/// <summary>The shader it names, as written.</summary>
 	public string Shader => Value( "shader" );
 
@@ -462,6 +469,7 @@ public sealed class VmatSource
 		var values = new List<(string, string)>();
 		var attributes = new List<(string, string)>();
 		var system = new List<(string, string)>();
+		var tool = new List<(string, string)>();
 		while ( at < tokens.Count && tokens[at] != "}" )
 		{
 			var key = tokens[at++];
@@ -469,7 +477,7 @@ public sealed class VmatSource
 			if ( tokens[at] == "{" )
 			{
 				at++;
-				var block = key.Equals( "Attributes", StringComparison.OrdinalIgnoreCase ) ? attributes : key.Equals( "SystemAttributes", StringComparison.OrdinalIgnoreCase ) ? system : null;
+				var block = key.Equals( "Attributes", StringComparison.OrdinalIgnoreCase ) ? attributes : key.Equals( "SystemAttributes", StringComparison.OrdinalIgnoreCase ) ? system : key.Equals( "ToolAttributes", StringComparison.OrdinalIgnoreCase ) ? tool : null;
 				var depth = 1;
 				while ( at < tokens.Count && depth > 0 )
 				{
@@ -491,7 +499,7 @@ public sealed class VmatSource
 			values.Add( (key, tokens[at++]) );
 		}
 
-		return new VmatSource { Values = values, Attributes = attributes, SystemAttributes = system };
+		return new VmatSource { Values = values, Attributes = attributes, SystemAttributes = system, ToolAttributes = tool };
 	}
 
 	/// <summary>KeyValues tokens: quoted strings, bare words, braces; <c>//</c> comments skipped.</summary>

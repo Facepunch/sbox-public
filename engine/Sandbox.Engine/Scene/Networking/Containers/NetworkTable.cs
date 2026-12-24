@@ -72,7 +72,7 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 		if ( EqualityComparer<T>.Default.Equals( Get( slot ), value ) )
 			return;
 
-		if ( !CanWriteChanges() )
+		if ( !CanWriteChanges() || !IsValidValue( value ) )
 			return;
 
 		Serialized.Remove( slot );
@@ -200,6 +200,8 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 		WriteSnapshot( slot, snapshot );
 	}
 
+	protected virtual bool IsValidValue( in T value ) => true;
+
 	protected virtual void ReadSnapshot( int slot, DeltaSnapshot snapshot )
 	{
 		foreach ( var key in Keys )
@@ -212,7 +214,7 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 				_subSlotHashes[key] = subSlot;
 			}
 
-			if ( !snapshot.TryGetValue<T>( subSlot, out var value ) )
+			if ( !snapshot.TryGetValue<T>( subSlot, out var value ) || !IsValidValue( value ) )
 				continue;
 
 			// Received values only live as long as their message
@@ -293,13 +295,14 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 
 			var value = GlobalContext.Current.TypeLibrary.FromBytes<T>( bytes );
 
+			// A later delta can supply a valid value for this key without sending the key list again.
+			if ( Keys.Add( key ) )
+				UpdateSubSlotHash( key );
+
+			if ( !IsValidValue( value ) ) continue;
+
 			Serialized[key] = bytes;
 			Table[key] = value;
-
-			if ( !Keys.Add( key ) )
-				continue;
-
-			UpdateSubSlotHash( key );
 		}
 
 		WriteSerializedKeys();

@@ -48,9 +48,12 @@ public static partial class Networking
 
 	private static void RunThread()
 	{
-		try
+		RealTimeSince lastError = 60;
+
+		while ( !_isClosing )
 		{
-			while ( !_isClosing )
+			// A pass that throws mustn't end the thread: nothing would be sent or received again, by anyone
+			try
 			{
 				var system = System;
 
@@ -72,11 +75,23 @@ public static partial class Networking
 				}
 
 				Network.SteamLobbySocket.ProcessLobbyMessagesInThread();
-
-				_sendsQueued.Wait( 1 );
-				_sendsQueued.Reset();
+			}
+			catch ( System.Exception e )
+			{
+				// One that throws every pass would otherwise log a thousand times a second
+				if ( lastError > 5 )
+				{
+					lastError = 0;
+					Log.Error( e, "Network Thread Error" );
+				}
 			}
 
+			_sendsQueued.Wait( 1 );
+			_sendsQueued.Reset();
+		}
+
+		try
+		{
 			Network.SteamLobbySocket.ProcessLobbyMessagesInThread();
 		}
 		catch ( System.Exception e )

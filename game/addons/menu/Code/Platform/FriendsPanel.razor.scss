@@ -44,8 +44,7 @@ FriendsPanel
 				display: none;
 			}
 
-			// In off the panel's sides, as the rewards' cards are - its sections each a rounded box within it. Its
-			// scrollbar over the rows, not given room of its own beside them.
+			// Inset each section and let the scrollbar overlap the rows.
 			> .rows
 			{
 				padding-top: 0;

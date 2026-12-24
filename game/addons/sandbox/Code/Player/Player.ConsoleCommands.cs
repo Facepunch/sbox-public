@@ -45,20 +45,6 @@ public sealed partial class Player
 	}
 
 	/// <summary>
-	/// Switch to another map
-	/// </summary>
-	[ConCmd( "map", ConVarFlags.Admin )]
-	public static void ChangeMap( string mapName )
-	{
-		var e = new AdminActionEvent { Action = AdminAction.ChangeMap, Value = mapName };
-		if ( !e.Run() ) return;
-
-		LaunchArguments.Map = e.Value;
-		e.Done();
-		Game.Load( Game.Ident, true );
-	}
-
-	/// <summary>
 	/// Undo the last action for the calling player
 	/// </summary>
 	[ConCmd( "undo", ConVarFlags.Server )]

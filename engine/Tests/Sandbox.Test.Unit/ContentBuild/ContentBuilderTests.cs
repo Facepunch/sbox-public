@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Sandbox.ContentBuild;
+using Facepunch.Steps;
 
 namespace ContentBuild;
 
@@ -51,6 +52,9 @@ public class ContentBuilderTests
 
 		/// <summary>Makes what it declares itself, as an output of its own, as a compile outside a build does.</summary>
 		public bool MakesDeclared { get; set; }
+
+		public HashSet<string> Shaders { get; } = new( StringComparer.OrdinalIgnoreCase );
+		public IReadOnlySet<string> PrepareShaders() => Shaders;
 
 		public AssetKind Classify( string sourceExtension, out string outputExtension )
 		{
@@ -172,6 +176,12 @@ public class ContentBuilderTests
 					case "input": inputs.Add( Input( Resolve( job, f[1] ) ) ); break;
 					case "anycase": inputs.Add( AnyCase( job, Resolve( job, f[1] ) ) ); break;
 					case "version": special.Add( new SpecialDependency( "Script", 0, "version", Versions["version"] ) ); break;
+					case "material":
+						var module = Resolve( job, f[1] );
+						var name = $"{SpecialDependency.MaterialShaderVersion}|{Uri.EscapeDataString( module )}|00000001||root";
+						special.Add( new SpecialDependency( SpecialDependency.MaterialShader, 0, name, Versions.GetOrAdd( name, 1 ) ) );
+						covered.Add( module );
+						break;
 					case "covers":
 						// Reads a file through a version that stands for it, as a material what it reads of its shader: no input
 						var file = Resolve( job, f[1] );
@@ -266,6 +276,194 @@ public class ContentBuilderTests
 
 	static void AssertJobs( BuildReport report, params string[] expected ) =>
 		CollectionAssert.AreEquivalent( expected, report.Jobs.ToArray(), $"Jobs: {string.Join( ", ", report.Jobs )}\n{report.Log}" );
+
+	[TestMethod]
+	public void SelectedMaterialFromEditorPullsInItsShaderWithoutRecompiling()
+	{
+		using var fx = new Fixture();
+		fx.Write( "shaders/lit.shader", "first" );
+		fx.Write( "a.vmat", "material shaders/lit.shader" );
+		AssertJobs( fx.Build( ["a.vmat"] ), "a.vmat" );
+
+		fx.Compiler.Shaders.Add( Path.Combine( fx.Root, "shaders", "lit.shader" ) );
+		var first = fx.Build( ["a.vmat"] );
+		Assert.IsTrue( first.Success, first.Log.ToString() );
+		AssertJobs( first, "shaders/lit.shader" );
+		AssertJobs( fx.Build( ["a.vmat"] ) );
+
+		fx.Write( "shaders/lit.shader", "fail" );
+		var broken = fx.Build( ["a.vmat"] );
+		Assert.IsTrue( broken.Blocked.Contains( "a.vmat" ), broken.Log.ToString() );
+	}
+
+	[TestMethod]
+	public void ShadowedShadersAreBuiltAndStagedInBothRoots()
+	{
+		using var fx = new Fixture();
+		foreach ( var root in new[] { "core", "addon" } )
+		{
+			WriteIn( fx, $"{root}/shaders/ui.shader", root );
+			fx.Compiler.Shaders.Add( Path.Combine( fx.Dir, root, "shaders", "ui.shader" ) );
+		}
+
+		var first = BuildRoots( fx, ["core", "addon"] );
+		Assert.IsTrue( first.Success, first.Error ?? first.Log.ToString() );
+		AssertJobs( first, "core:shaders/ui.shader", "addon:shaders/ui.shader" );
+		var warm = BuildRoots( fx, ["core", "addon"] );
+		AssertJobs( warm );
+		foreach ( var shader in fx.Compiler.Shaders )
+			Assert.AreEqual( Hashing.File( shader + "_c" ), warm.OutputHashes[shader + "_c"] );
+	}
+
+	[TestMethod]
+	public void ShaderSelectionIgnoresUnrelatedOutputCollisionsAndUnsupportedAssets()
+	{
+		using var fx = new Fixture();
+		fx.Write( "sound.wav", "wave" );
+		fx.Write( "sound.mp3", "mpeg" );
+		fx.Write( "level.vmap", "unsupported" );
+		fx.Write( "ui.shader", "shader" );
+		fx.Compiler.Shaders.Add( Path.Combine( fx.Root, "ui.shader" ) );
+		var request = new BuildRequest { Roots = [new ContentRoot( "unit", fx.Root, fx.State )], ShadersOnly = true, Select = [] };
+		var report = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( report.Success, report.Error ?? report.Log.ToString() );
+		AssertJobs( report, "ui.shader" );
+		Assert.IsFalse( fx.Build().Success );
+	}
+
+	[TestMethod]
+	public void ContentUploadUsesOnlyManifestFilesAndReplacesEarlierAttempts()
+	{
+		using var fx = new Fixture();
+		fx.Write( "shaders/ui.shader_c", "original" );
+		fx.Write( "leftover.vmdl_c", "test" );
+		var source = Path.Combine( fx.Root, "shaders", "ui.shader_c" );
+		var run = Path.Combine( fx.Dir, "run" );
+		var large = Path.Combine( fx.Root, "large.vtex_c" );
+		File.WriteAllBytes( large, new byte[512 * 1024] );
+		var uploaded = Path.Combine( run, "content", "loose", "large.vtex_c" );
+		var zip = Path.Combine( run, "content", "small.zip" );
+		string ReadSmall( string name )
+		{
+			using var archive = System.IO.Compression.ZipFile.OpenRead( zip );
+			using var reader = new StreamReader( archive.Entries.Single().Open() );
+			Assert.AreEqual( name, archive.Entries.Single().FullName );
+			return reader.ReadToEnd();
+		}
+		var hashes = new Dictionary<string, string> { [source] = Hashing.File( source ), [large] = Hashing.File( large ) };
+		ContentManifest.Write( fx.Root, hashes );
+		void Upload() => ContentManifest.Upload( fx.Root, run );
+		Upload();
+		Assert.AreEqual( File.ReadAllText( source ), ReadSmall( "shaders/ui.shader_c" ) );
+		Assert.AreEqual( Hashing.File( large ), Hashing.File( uploaded ) );
+		Assert.IsFalse( File.Exists( Path.Combine( run, "content", "loose", "leftover.vmdl_c" ) ) );
+		File.AppendAllText( large, "changed" );
+		Assert.IsInstanceOfType( Assert.ThrowsException<AggregateException>( Upload ).InnerException, typeof( InvalidDataException ) );
+		Assert.AreEqual( hashes[large], Hashing.File( uploaded ) );
+		File.WriteAllText( source, "modified" );
+		Assert.ThrowsException<InvalidDataException>( Upload );
+		Assert.AreEqual( "original", ReadSmall( "shaders/ui.shader_c" ).Trim() );
+
+		fx.Write( "new.vmat_c", "next" );
+		var next = Path.Combine( fx.Root, "new.vmat_c" );
+		ContentManifest.Write( fx.Root, new Dictionary<string, string> { [next] = Hashing.File( next ) } );
+		Upload();
+		Assert.IsFalse( File.Exists( uploaded ) );
+		Assert.AreEqual( "next", ReadSmall( "new.vmat_c" ).Trim() );
+		ContentManifest.Invalidate( fx.Root );
+		Assert.ThrowsException<FileNotFoundException>( Upload );
+	}
+
+	[TestMethod]
+	public void ContentZipPartsAreReadableAndNeverRewritten()
+	{
+		using var fx = new Fixture();
+		var zip = Path.Combine( fx.Dir, "parts.zip" );
+		var source = Path.Combine( fx.Root, "ui.shader_c" );
+		var data = new byte[4096];
+		new Random( 42 ).NextBytes( data );
+		File.WriteAllBytes( source, data );
+
+		var text = Path.Combine( fx.Root, "compressible.vmat_c" );
+		File.WriteAllText( text, new string( 'a', 8192 ) );
+		const int partSize = 64;
+		using var received = new MemoryStream();
+		Facepunch.ParallelZip.CreateInParts( zip, [("game/ui.shader_c", source), ("game/text.vmat_c", text)], null, partSize, ( number, length ) =>
+		{
+			Assert.AreEqual( (number - 1L) * partSize, received.Length );
+			Assert.IsTrue( length > 0 && length <= partSize );
+			using var reader = new FileStream( zip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite );
+			reader.Position = received.Length;
+			var part = new byte[length];
+			reader.ReadExactly( part );
+			received.Write( part );
+		} );
+		CollectionAssert.AreEqual( File.ReadAllBytes( zip ), received.ToArray() );
+	}
+
+	[TestMethod]
+	public void ContentZipChecksStoredAndCompressedBytes()
+	{
+		using var fx = new Fixture();
+		var zip = Path.Combine( fx.Dir, "test.zip" );
+		foreach ( var bytes in new[] { "x", new string( 'x', 8192 ) } )
+		{
+			var source = Path.Combine( fx.Root, "ui.shader_c" );
+			File.WriteAllText( source, bytes );
+			ContentManifest.Write( fx.Root, new Dictionary<string, string> { [source] = Hashing.File( source ) } );
+			void Pack() => Facepunch.ParallelZip.Create( zip, [("game/ui.shader_c", source)], content: ContentManifest.Read( fx.Root ) );
+			Pack();
+			using ( var archive = System.IO.Compression.ZipFile.OpenRead( zip ) )
+			using ( var reader = new StreamReader( archive.Entries.Single().Open() ) )
+				Assert.AreEqual( bytes, reader.ReadToEnd() );
+			File.WriteAllText( source, "changed" );
+			Assert.ThrowsException<InvalidDataException>( Pack );
+		}
+	}
+
+	[TestMethod]
+	public void ShaderGraphSchedulesColdAndIncrementalCompiles()
+	{
+		using var fx = new Fixture();
+		var shader = Path.Combine( fx.Root, "lit.shader" );
+		fx.Compiler.Shaders.Add( shader );
+		fx.Write( "compiled_model_test/unused.vmdl_c", "test fixture" );
+		fx.Write( "unused.shader_c", "unowned" );
+		fx.Write( "common.slangh", "first" );
+		fx.Write( "lit.shader", "input common.slangh" );
+		fx.Write( "p.png", "pixels" );
+		fx.Write( "a.vmat", "orders lit.shader", "covers lit.shader interface", "declares t.generated.vtex input p.png" );
+		fx.Write( "a.vtex", "unrelated" );
+
+		var first = fx.Build( maxJobs: 1 );
+		Assert.IsTrue( first.Success, first.Error ?? first.Log.ToString() );
+		Assert.AreEqual( "lit.shader", first.Jobs.First() );
+		Assert.AreEqual( 0, first.DescribeMisses );
+		Assert.IsTrue( first.OutputHashes.ContainsKey( shader + "_c" ) );
+		Assert.IsTrue( first.OutputHashes.ContainsKey( Path.Combine( fx.Root, "t.generated.vtex_c" ) ) );
+		Assert.IsFalse( first.OutputHashes.Keys.Any( x => x.Contains( "unused" ) ) );
+		var warm = fx.Build();
+		AssertJobs( warm );
+		Assert.IsTrue( warm.OutputHashes.OrderBy( x => x.Key ).SequenceEqual( first.OutputHashes.OrderBy( x => x.Key ) ) );
+
+		fx.Write( "lit.shader", "input common.slangh", "math only" );
+		AssertJobs( fx.Build(), "lit.shader" );
+		fx.Write( "common.slangh", "edited include" );
+		AssertJobs( fx.Build(), "lit.shader" );
+		fx.Compiler.Versions["interface"]++;
+		fx.Write( "lit.shader", "parameter added" );
+		AssertJobs( fx.Build(), "lit.shader", "a.vmat" );
+
+		fx.Write( "lit.shader", "fail" );
+		var failed = fx.Build();
+		Assert.IsFalse( failed.Success );
+		Assert.IsTrue( failed.Blocked.Contains( "a.vmat" ) );
+		StringAssert.Contains( fx.Read( "lit.shader_c" ), "parameter added" );
+		File.Delete( shader );
+		File.Delete( Path.Combine( fx.Root, "a.vmat" ) );
+		Assert.IsTrue( fx.Build().Success );
+		Assert.IsFalse( fx.Exists( "lit.shader_c" ) );
+	}
 
 	/// <summary>
 	/// A generated texture many materials declare compiles once, before them, and only again when what it's made from
@@ -1112,7 +1310,11 @@ public class ContentBuilderTests
 		Assert.AreEqual( "runtime script", File.ReadAllText( Path.Combine( other, "runtime.csx" ) ) );
 		Assert.IsFalse( File.Exists( Path.Combine( other, "editor-only.vmdl_c" ) ) );
 		StringAssert.Contains( File.ReadAllText( Path.Combine( other, "editor-consumer.vmdl_c" ) ), "authoring input" );
-		AssertJobs( ContentBuilder.Build( request, fx.Compiler ) );
+		Assert.IsTrue( first.OutputHashes.ContainsKey( Path.Combine( other, "runtime.csx" ) ) );
+		Assert.IsTrue( first.OutputHashes.ContainsKey( Path.Combine( other, "model.vmdl_c" ) ) );
+		var warm = ContentBuilder.Build( request, fx.Compiler );
+		AssertJobs( warm );
+		Assert.IsTrue( warm.OutputHashes.OrderBy( x => x.Key ).SequenceEqual( first.OutputHashes.OrderBy( x => x.Key ) ) );
 
 		File.WriteAllText( newer, "new downloaded material" );
 		File.Delete( Path.Combine( otherCloud, "model.vmdl_c" ) );
@@ -1121,6 +1323,8 @@ public class ContentBuilderTests
 		Assert.IsTrue( update.Success, update.Log.ToString() );
 		Assert.AreEqual( "new downloaded material", fx.Read( "downloaded.vmat_c" ), string.Join( "\n", update.Warnings ) );
 		AssertJobs( update, "unit:consumer.vmdl" );
+		Assert.IsFalse( update.OutputHashes.ContainsKey( Path.Combine( other, "model.vmdl_c" ) ) );
+		Assert.IsFalse( update.OutputHashes.ContainsKey( Path.Combine( other, "runtime.csx" ) ) );
 		StringAssert.Contains( fx.Read( "consumer.vmdl_c" ), "new downloaded material" );
 		Assert.IsFalse( File.Exists( Path.Combine( other, "model.vmdl_c" ) ) );
 		Assert.IsFalse( File.Exists( Path.Combine( other, "runtime.csx" ) ) );
@@ -1131,6 +1335,41 @@ public class ContentBuilderTests
 			Directory.CreateDirectory( root.StateDirectory );
 			File.WriteAllText( root.CloudRuntimeManifest, JsonSerializer.Serialize( files ) );
 		}
+	}
+
+	[TestMethod]
+	public void CloudManifestShipsMatchingFilesWithoutTakingCleanupOwnership()
+	{
+		using var fx = new Fixture();
+		var cloud = Directory.CreateDirectory( Path.Combine( fx.State, "cloud" ) ).FullName;
+		var root = new ContentRoot( "unit", fx.Root, fx.State ) { CloudAssetsDirectory = cloud };
+		var request = new BuildRequest { Roots = [root], RequireCloudOutputs = true };
+		string[] files = ["runtime.csx", "world.navdata", "textures.vtex_d"];
+		foreach ( var file in files )
+		{
+			fx.Write( file, "same" );
+			File.Copy( Path.Combine( fx.Root, file ), Path.Combine( cloud, file ) );
+		}
+		File.WriteAllText( root.CloudRuntimeManifest, JsonSerializer.Serialize( files ) );
+		var build = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( build.Success, build.Error );
+		foreach ( var file in files )
+			Assert.IsTrue( build.OutputHashes.ContainsKey( Path.Combine( fx.Root, file ) ) );
+
+		fx.Write( "runtime.csx", "local edit" );
+		var edited = fx.Read( "runtime.csx" );
+		var local = ContentBuilder.Build( new BuildRequest { Roots = [root] }, fx.Compiler );
+		Assert.IsTrue( local.Success, local.Error );
+		Assert.IsTrue( local.HasCloudConflicts );
+		Assert.AreEqual( 1, local.Warnings.Count );
+		Assert.AreEqual( edited, fx.Read( "runtime.csx" ) );
+		Assert.IsFalse( ContentBuilder.Build( request, fx.Compiler ).Success );
+		File.WriteAllText( root.CloudRuntimeManifest, "[]" );
+		var removed = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( removed.Success, removed.Error );
+		Assert.IsFalse( removed.HasCloudConflicts );
+		Assert.AreEqual( 0, removed.OutputHashes.Count );
+		Assert.IsTrue( files.All( fx.Exists ) );
 	}
 
 	[TestMethod]
@@ -1288,10 +1527,10 @@ public class ContentBuilderTests
 		CollectionAssert.AreEqual( new[] { "core", "citizen", "content", "menu", "local.game" }, game2.Select( x => x.Mod ).ToArray() );
 		Assert.AreEqual( ContentRoots.ProjectState( other ), game2[4].StateDirectory );
 
-		// An engine root mounted as a library moves to where the library is mounted, before the project
-		var library = ContentRoots.WithProjects( engine, [("local.citizenlib", citizen.Path, Path.GetDirectoryName( citizen.Path )), ("local.game", Path.Combine( other, "Assets" ), other)] );
-		CollectionAssert.AreEqual( new[] { "core", "content", "menu", "local.citizenlib", "local.game" }, library.Select( x => x.Mod ).ToArray() );
-		Assert.AreEqual( citizen.StateDirectory, library[3].StateDirectory );
+		// An engine root opened as the project moves to the end under the project's ident, keeping its own state
+		var engineProject = ContentRoots.WithProjects( engine, [("local.citizen", citizen.Path, Path.GetDirectoryName( citizen.Path ))] );
+		CollectionAssert.AreEqual( new[] { "core", "content", "menu", "local.citizen" }, engineProject.Select( x => x.Mod ).ToArray() );
+		Assert.AreEqual( citizen.StateDirectory, engineProject[3].StateDirectory );
 	}
 
 	[TestMethod]

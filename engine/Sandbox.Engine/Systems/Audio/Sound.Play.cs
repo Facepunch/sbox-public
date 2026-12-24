@@ -141,29 +141,20 @@ public static unsafe partial class Sound
 		if ( Application.IsHeadless )
 			return SoundHandle.Empty;
 
-		var handle = PlayFile( soundFile.native.self, volume, pitch, delay, fadeInTime, soundFile.ResourceName );
-		if ( handle.IsValid() )
-		{
-			handle.SoundFile = soundFile;
-		}
-
-		return handle;
+		if ( !soundFile.IsValid() ) return default;
+		return PlayFile( soundFile, volume, pitch, delay, fadeInTime, soundFile.ResourceName, soundFile.Pcm );
 	}
 
-	internal static SoundHandle PlayFile( CSfxTable soundFile, float volume = 1.0f, float pitch = 1.0f, float delay = 0.0f, float fadeInTime = 0.0f, string debugName = "" )
+	internal static SoundHandle PlayFile( SoundFile soundFile, float volume, float pitch, float delay, float fadeInTime, string debugName, Audio.PcmSource source )
 	{
 		if ( Application.IsHeadless )
 			return SoundHandle.Empty;
 
 		ThreadSafe.AssertIsMainThread();
 
-		if ( soundFile.IsNull )
-			return default;
+		if ( source is null && !soundFile.IsValid() ) return default;
 
-		// make sure it's loaded, or loading
-		g_pSoundSystem.PreloadSound( soundFile );
-
-		SoundHandle handle = new SoundHandle( soundFile );
+		var handle = new SoundHandle( soundFile, source, delay );
 		handle.Name = debugName;
 		handle.Volume = volume;
 		handle.Pitch = pitch;
@@ -172,11 +163,6 @@ public static unsafe partial class Sound
 		{
 			handle.TimeUntilFadedIn = fadeInTime;
 			handle.IsFadingIn = true;
-		}
-
-		if ( handle.sampler is not null )
-		{
-			handle.sampler.DelayOrSkipSamples( (int)(delay * handle.SampleRate) );
 		}
 
 		return handle;

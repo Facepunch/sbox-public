@@ -21,7 +21,6 @@ internal class LoadedAssembly
 
 	public bool IsGame => typeName == "game";
 	public bool IsAddon => typeName == "addon";
-	public bool IsLibrary => typeName == "library";
 	public bool IsTool => typeName == "tool";
 	public bool IsMount => typeName == "mount";
 
@@ -35,7 +34,7 @@ internal class LoadedAssembly
 		get
 		{
 			if ( IsTool ) return true;
-			if ( Name.EndsWith( ".editor" ) && (IsGame || IsLibrary || IsAddon || IsMount) ) return true;
+			if ( Name.EndsWith( ".editor" ) && (IsGame || IsAddon || IsMount) ) return true;
 
 			return false;
 		}

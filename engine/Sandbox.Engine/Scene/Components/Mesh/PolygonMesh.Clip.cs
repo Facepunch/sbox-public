@@ -295,6 +295,7 @@ partial class PolygonMesh
 
 	public void ClipFacesByPlaneAndCap( IReadOnlyList<FaceHandle> faces, Plane planeInMeshSpace, bool removeFacesBehindPlane, bool attemptToCap, List<HalfEdgeHandle> outNewEdges = null, List<FaceHandle> outCapFaces = null )
 	{
+		using var edit = BeginSubdivisionEdit();
 		int faceCount = faces.Count;
 
 		List<FaceCutterEdgeResult> resultEdges = [];

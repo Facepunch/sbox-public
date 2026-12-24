@@ -224,6 +224,15 @@ public class BindCollection
 			IsCommon = false;
 		}
 
+		/// <summary>
+		/// Unbind this slot. The second slot moves up to fill the first.
+		/// </summary>
+		internal void Clear( int slot )
+		{
+			if ( slot == 0 ) Slots[0] = Slots[1];
+			Set( 1, null );
+		}
+
 		internal bool HasButton( string button )
 		{
 			return Slots[0].HasButton( button ) || Slots[1].HasButton( button );
@@ -252,8 +261,10 @@ public class BindCollection
 		{
 			buttonString = buttonString ?? "";
 			FullString = buttonString;
-			ButtonList = FullString.Split( new[] { '+', ' ' }, StringSplitOptions.RemoveEmptyEntries ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			ButtonList = SplitButtons( FullString ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 		}
+
+		internal static string[] SplitButtons( string buttonString ) => buttonString.Split( ['+', ' '], StringSplitOptions.RemoveEmptyEntries );
 
 		internal bool Test( string button, HashSet<string> activeButtons )
 		{

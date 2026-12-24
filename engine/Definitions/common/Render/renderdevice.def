@@ -1,5 +1,6 @@
 ﻿
 #include "rendersystem/sheet.h"
+#include "rendersystem/texturebits.h"
 
 native struct CTextureDesc as NativeEngine.CTextureDesc;
 native enum RenderDeviceAPI_t as NativeEngine.RenderDeviceAPI_t;

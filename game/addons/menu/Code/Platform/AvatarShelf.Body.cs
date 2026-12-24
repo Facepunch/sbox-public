@@ -15,12 +15,22 @@ partial class AvatarShelf
 		BodyOpen = true;
 	}
 
-	static Clothing WornSkin => Draft.Container.Clothing.Select( x => x.Clothing ).FirstOrDefault( x => x?.ReplacesBody == true );
-
 	/// <summary>
 	/// Available player models, shown together in catalog order.
 	/// </summary>
 	static IEnumerable<Clothing> PlayerModels => AvatarCatalog.All.Where( x => x.ReplacesBody );
+
+	void PickModel( Clothing model )
+	{
+		if ( !AvatarCatalog.IsOwned( model ) )
+		{
+			OpenItem( model );
+			return;
+		}
+
+		if ( Viewing is not null ) PutDown();
+		Draft.SetSkin( model );
+	}
 
 	static bool IsEyes( AvatarClothingCategory.Category category ) => category?.Name == "eyes";
 
@@ -60,7 +70,7 @@ partial class AvatarShelf
 
 		return Draft.Container.Clothing
 			.Select( x => x.Clothing )
-			.Where( x => x is { AllowTintSelect: true } && covers.Contains( x.Category ) )
+			.Where( x => x is { AllowTintSelect: true } && covers.Contains( x.Category ) && Draft.CanWear( x ) )
 			.Select( x => new Tint( x ) )
 			.ToList();
 	}

@@ -94,6 +94,9 @@ internal static partial class VoiceManager
 	public static string GetDefaultRecordingDevice() => VoiceGlue.GetDefaultRecordingDeviceName() ?? "";
 
 	static readonly ProfileScope _voiceTick = new( "Audio.VoiceTick" );
+	static readonly ProfileScope _openCapture = new( "Audio.Voice.OpenCapture" );
+	static readonly ProfileScope _closeCapture = new( "Audio.Voice.CloseCapture" );
+	static readonly ProfileScope _readVoice = new( "Audio.Voice.ReadVoice" );
 
 	static RealTimeSince timeSinceLastTick = 0;
 	public static void Tick()
@@ -203,6 +206,7 @@ internal static partial class VoiceManager
 		if ( device == failedDevice )
 			return false;
 
+		using var scope = _openCapture.Start();
 		encoder = VoiceGlue.CreateEncoder( Rate, Bitrate );
 		capture = VoiceGlue.OpenCapture( device, Rate );
 		if ( capture == IntPtr.Zero || encoder == IntPtr.Zero )
@@ -245,8 +249,14 @@ internal static partial class VoiceManager
 
 	static void CloseCapture()
 	{
-		VoiceGlue.DestroyEncoder( encoder );
-		encoder = IntPtr.Zero;
+		if ( capture == IntPtr.Zero && encoder == IntPtr.Zero ) return;
+
+		using var scope = _closeCapture.Start();
+		if ( encoder != IntPtr.Zero )
+		{
+			VoiceGlue.DestroyEncoder( encoder );
+			encoder = IntPtr.Zero;
+		}
 
 		if ( capture == IntPtr.Zero )
 			return;
@@ -282,6 +292,7 @@ internal static partial class VoiceManager
 
 	static unsafe void ReadVoice( bool send )
 	{
+		using var scope = _readVoice.Start();
 		fixed ( float* samples = captureBuffer )
 		{
 			captureCount += VoiceGlue.ReadCapture( capture, (IntPtr)(samples + captureCount), captureBuffer.Length - captureCount );

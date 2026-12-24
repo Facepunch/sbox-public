@@ -1,5 +1,5 @@
 using System;
-using System.Threading.Tasks;
+using System.Threading;
 
 namespace FilesystemTests;
 
@@ -54,8 +54,8 @@ public class FileSystemDisposeTests
 	}
 
 	/// <summary>
-	/// Models a filesystem joining its event worker while a final change callback is in flight.
-	/// The callback must finish during disposal and must not requeue the disposed filesystem.
+	/// Backend disposal may join an event worker. It must run outside the change lock, and a late callback must not
+	/// requeue the disposed filesystem.
 	/// </summary>
 	[TestMethod]
 	public void DisposalDoesNotHoldTheChangeCallbackLock()
@@ -64,24 +64,13 @@ public class FileSystemDisposeTests
 		var filesystem = new BaseFileSystem( backend );
 		filesystem.AddChangedFile( "pending.txt" );
 
-		Task callback = null;
-		var completedDuringDispose = false;
 		backend.BeforeDispose = () =>
 		{
-			callback = Task.Run( () =>
-			{
-				// Model a callback that already passed the initial WatchEnabled check.
-				lock ( FileWatch.WithChanges )
-				{
-					filesystem.AddChangedFile( "late.txt" );
-				}
-			} );
-			completedDuringDispose = callback.Wait( TimeSpan.FromSeconds( 2 ) );
+			Assert.IsFalse( Monitor.IsEntered( FileWatch.WithChanges ), "Backend disposal must not hold the change callback lock." );
+			filesystem.AddChangedFile( "late.txt" );
 		};
 
 		filesystem.Dispose();
-		callback.GetAwaiter().GetResult();
-		Assert.IsTrue( completedDuringDispose, "The event worker must not need a lock held by Dispose." );
 		Assert.IsFalse( filesystem.IsValid );
 
 		lock ( FileWatch.WithChanges )

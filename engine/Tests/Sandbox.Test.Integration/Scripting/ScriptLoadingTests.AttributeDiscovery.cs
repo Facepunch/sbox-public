@@ -1,3 +1,5 @@
+using System.Linq;
+
 namespace ScriptingTests;
 
 public partial class ScriptLoadingTests
@@ -13,40 +15,57 @@ public partial class ScriptLoadingTests
 	[DataRow( "Rpc.Owner" )]
 	public void RecognizedNetworkingAttributeNamesSurviveSourceFilter( string name )
 	{
+		var resolver = new TypeLibraryScriptResolver( Game.TypeLibrary );
 		foreach ( var prefix in new[] { "", "Sandbox.", "global::", "global::Sandbox." } )
 		{
 			foreach ( var suffix in new[] { "", "Attribute" } )
 			{
 				var spelling = prefix + name + suffix;
-				var source = $"[{spelling}] class C {{}}";
-				Assert.IsTrue( TypeLibraryScriptResolver.IsNetworkingAttributeName( spelling ), spelling );
-				Assert.IsTrue( ScriptSystem.ParseOneScriptFile( "attribute.csx", source, default ).HasNetworkingAttributes, source );
+				Assert.IsTrue( TypeLibraryScriptResolver.MayContainNetworkingAttribute( $"[{spelling}]" ), spelling );
 
 				var metadataName = prefix + name.Replace( '.', '+' ) + suffix;
-				Assert.IsTrue( TypeLibraryScriptResolver.IsNetworkingAttributeName( metadataName ), metadataName );
+				var lookup = suffix.Length == 0 ? metadataName + "Attribute" : metadataName;
+				var resolved = resolver.ResolveType( lookup );
+				Assert.IsTrue( TypeLibraryScriptResolver.IsNetworkingAttribute( resolved ), lookup );
 				Assert.IsTrue( TypeLibraryScriptResolver.MayContainNetworkingAttribute( $"[{metadataName}]" ), metadataName );
 			}
 		}
 	}
 
 	/// <summary>
-	/// Networking discovery preserves the meaning of authored syntax, including escaped and
-	/// Unicode identifiers, disabled source, and recovered attribute lists.
+	/// Binding uses resolved metadata. Text in comments and inactive branches never creates wrappers.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "[Sglobal::ync] class C {}", true )]
-	[DataRow( "/* [[ */ [Other, global::Sandbox.Rpc /* [ */ .HostAttribute] class C {}", true )]
-	[DataRow( @"class C { [S\u0079nc] int X; }", true )]
-	[DataRow( "class C { [S\u200Cync] int X; }", true )]
-	[DataRow( "class C { void F(){ [Rpc.Owner] void G(){} } }", true )]
-	[DataRow( "#line 77 \"[Sync].csx\"\n/* [Rpc.Host] */ class C { int[] X = [1]; }", false )]
-	[DataRow( "#if false\n[Sync] class C{}\n#endif\nclass D{}", false )]
-	[DataRow( "class C { string Name = \"[Rpc.Broadcast]\"; [SyncLater] int X; }", false )]
-	[DataRow( "class C { [Other, Sync int X; }", true )]
-	public void ScriptNetworkingAttributeDiscoveryPreservesSyntax( string source, bool expected )
+	public void NetworkingCommentsLeaveOrdinaryPropertiesAlone()
 	{
-		var parsed = ScriptSystem.ParseOneScriptFile( "attribute.csx", source, default );
+		var result = Game.Scripting.LoadFile( "plain.csx", """
+			class Plain : Component
+			{
+				// [Sync]
+				#if false
+				[Sync]
+				#endif
+				public int Value { get; set; }
+			}
+			""" );
+		Assert.IsTrue( result.Success, string.Join( "\n", result.Diagnostics ) );
+		var type = Game.TypeLibrary.GetType( "Plain" ).TargetType;
+		Assert.IsFalse( ReflectionQueryCache.SyncProperties( type ).Any( entry => entry.Property.Name == "Value" ) );
+	}
 
-		Assert.AreEqual( expected, parsed.HasNetworkingAttributes );
+	/// <summary>
+	/// Escaping a letter in Sync must not defer malformed accessor syntax until first use.
+	/// </summary>
+	[TestMethod]
+	public void EscapedSyncValidatesAccessorSyntax()
+	{
+		var result = Game.Scripting.LoadFile( "escaped.csx", """
+			class Escaped : Component
+			{
+				[S\u0079nc] public int Score { get { return 1 + ; } set { } }
+			}
+			""" );
+		Assert.IsFalse( result.Published );
+		Assert.IsTrue( result.Diagnostics.Any( error => error.FilePath == "escaped.csx" && error.Line == 3 ) );
 	}
 }

@@ -10,6 +10,7 @@ public partial class DuplicatorTool
 	{
 		var jsonObject = Json.ParseToJsonObject( duplicatorJson );
 		bitmap.Clear( Color.Transparent );
+		if ( jsonObject?["Objects"] is not JsonArray objects || !DuplicationData.PreparePaste( objects ) ) return;
 
 		Transform dest = new();
 
@@ -17,7 +18,7 @@ public partial class DuplicatorTool
 		using ( scene.Push() )
 		{
 			var root = new GameObject();
-			foreach ( var entry in jsonObject["Objects"] as JsonArray )
+			foreach ( var entry in objects )
 			{
 				if ( entry is JsonObject obj )
 				{
@@ -27,7 +28,7 @@ public partial class DuplicatorTool
 					var world = dest.ToWorld( new Transform( pos, rot ) );
 
 					var go = new GameObject( false );
-					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );
+					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world, DisableScripts = true } );
 					go.NetworkSpawn( true, null );
 
 					go.Parent = root;

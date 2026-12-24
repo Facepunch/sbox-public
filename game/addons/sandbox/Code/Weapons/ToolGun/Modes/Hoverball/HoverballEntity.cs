@@ -6,6 +6,8 @@
 [Pip( PipCategory.Motion ), Icon( "orbit" )]
 public sealed class HoverballEntity : Component, IPlayerControllable
 {
+	bool IPlayerControllable.HasCreatorInput => Up.UsesCreator || Down.UsesCreator || Toggle.UsesCreator;
+
 	/// <summary>
 	/// The world Z position the hoverball is trying to maintain.
 	/// </summary>

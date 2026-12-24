@@ -58,7 +58,7 @@ public partial class Scene : GameObject
 
 		if ( trace.IncludeRenderMeshes && SceneWorld is not null )
 		{
-			var mt = Engine.Utility.RayTrace.MeshTraceRequest.From( trace.PhysicsTrace.request, SceneWorld, trace.CullMode );
+			var mt = Engine.Utility.RayTrace.MeshTraceRequest.From( trace.PhysicsTrace.request, SceneWorld, trace.CullMode, trace.PhysicsTrace.targetWorld?.RuleTagBits );
 			mt.filterCallback = trace.NeedsFilterCallback ? SceneTrace.MeshFilterCallback : default;
 			var meshTraceResults = mt.RunAll();
 
@@ -102,7 +102,7 @@ public partial class Scene : GameObject
 
 		if ( trace.IncludeRenderMeshes && SceneWorld is not null )
 		{
-			var mt = Engine.Utility.RayTrace.MeshTraceRequest.From( trace.PhysicsTrace.request, SceneWorld, trace.CullMode );
+			var mt = Engine.Utility.RayTrace.MeshTraceRequest.From( trace.PhysicsTrace.request, SceneWorld, trace.CullMode, trace.PhysicsTrace.targetWorld?.RuleTagBits );
 			mt.filterCallback = trace.NeedsFilterCallback ? SceneTrace.MeshFilterCallback : default;
 			var meshTraceResult = mt.Run();
 			if ( meshTraceResult.Hit )

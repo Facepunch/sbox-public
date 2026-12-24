@@ -18,6 +18,7 @@ internal class Program
 
 		// Compound commands (handle multiple related steps with flags)
 		AddBuildCommand( rootCommand );
+		AddBuildLauncherCommand( rootCommand );
 		AddBootstrapCommand( rootCommand );
 		AddFormatCommand( rootCommand );
 
@@ -63,6 +64,17 @@ internal class Program
 
 	// ── Compound commands ─────────────────────────────────────────────────────
 
+	private static void AddBuildLauncherCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "build-launcher", "Publish the launcher using the already built managed engine" );
+		var aotOption = new Option<bool>( "--aot", getDefaultValue: () => true, description: "Publish NativeAOT (use --aot false for a managed diagnostic build)" );
+		var outputOption = new Option<string>( "--output", "Install directory (defaults to game)" );
+		cmd.AddOption( aotOption );
+		cmd.AddOption( outputOption );
+		cmd.SetHandler( ( bool aot, string output ) => Environment.ExitCode = (int)new BuildLauncher( aot, output ).Run(), aotOption, outputOption );
+		rootCommand.Add( cmd );
+	}
+
 	private static void AddBuildCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "build", "Build managed & native code" );
@@ -72,6 +84,8 @@ internal class Program
 		var cleanOption = new Option<bool>( "--clean", getDefaultValue: () => false );
 		var skipNativeOption = new Option<bool>( "--skip-native", getDefaultValue: () => false );
 		var skipManagedOption = new Option<bool>( "--skip-managed", getDefaultValue: () => false );
+		var pullRequestOption = new Option<bool>( "--pull-request", "Reuse compatible native artifacts or build Retail native binaries" );
+		var prContentOption = new Option<bool>( "--pr-content", "Build seeded content and check the shader corpus for a Windows PR" );
 		var nvpatchOption = new Option<bool>( "--nvpatch",
 			description: "Apply NvPatch to the game executables once they're built",
 			getDefaultValue: () => false );
@@ -83,21 +97,26 @@ internal class Program
 		cmd.AddOption( cleanOption );
 		cmd.AddOption( skipNativeOption );
 		cmd.AddOption( skipManagedOption );
+		cmd.AddOption( pullRequestOption );
 		cmd.AddOption( nvpatchOption );
 		cmd.AddOption( writeVersionOption );
+		cmd.AddOption( prContentOption );
 
-		cmd.SetHandler( ( BuildConfiguration config, bool clean, bool skipNative, bool skipManaged, bool nvpatch, bool writeVersion ) =>
+		cmd.SetHandler( ( BuildConfiguration config, bool clean, bool skipNative, bool skipManaged, bool nvpatch, bool writeVersion, bool pullRequest, bool prContent ) =>
 		{
+			if ( prContent && (!OperatingSystem.IsWindows() || skipManaged || config != BuildConfiguration.Developer) )
+				throw new ArgumentException( "--pr-content requires a Windows Developer build with managed code." );
+
 			GitHubActions.Title = skipNative == skipManaged ? "Build" : skipNative ? "Managed" : "Native";
 
 			var result = writeVersion ? new WriteVersion().Run() : ExitCode.Success;
 			if ( result == ExitCode.Success )
-				result = Build.Run( config, clean, skipNative, skipManaged );
+				result = Build.Run( config, clean, skipNative, skipManaged, pullRequest, prContent );
 			if ( result == ExitCode.Success && nvpatch )
 				result = new NvPatch().Run();
 
 			Environment.ExitCode = (int)result;
-		}, configOption, cleanOption, skipNativeOption, skipManagedOption, nvpatchOption, writeVersionOption );
+		}, configOption, cleanOption, skipNativeOption, skipManagedOption, nvpatchOption, writeVersionOption, pullRequestOption, prContentOption );
 
 		rootCommand.Add( cmd );
 	}
@@ -132,12 +151,26 @@ internal class Program
 
 	private static void AddBuildContentCommand( RootCommand rootCommand )
 	{
+		var upload = new Command( "upload-content", "Upload the full content build to this CI run's shared storage" );
+		var storage = new Argument<string>( "storage", "Shared build storage root" );
+		upload.AddArgument( storage );
+		upload.SetHandler( ( string folder ) =>
+		{
+			if ( !ulong.TryParse( Environment.GetEnvironmentVariable( "GITHUB_RUN_ID" ), out var run ) || run == 0 )
+				throw new InvalidOperationException( "A GitHub Actions run ID is required." );
+			ContentManifest.Upload( Path.GetFullPath( "game" ), Path.Combine( Path.GetFullPath( folder ), run.ToString() ) );
+		}, storage );
+		rootCommand.Add( upload );
+
 		var cmd = new Command( "build-content", "Build game content" );
 		var rootOption = new Option<string>( "--root", description: "Only build the content root at this path under game/, with whatever it reads from the others", getDefaultValue: () => null );
 		var forceOption = new Option<bool>( "--force", description: "Compile everything again, current or not", getDefaultValue: () => false );
 		cmd.AddOption( rootOption );
 		cmd.AddOption( forceOption );
-		cmd.SetHandler( ( string root, bool force ) => Environment.ExitCode = (int)new BuildContent( root, force ).Run(), rootOption, forceOption );
+		var seed = new Option<bool>( "--seed", "Seed missing shaders from the published build" );
+		cmd.AddOption( seed );
+		cmd.SetHandler( ( string root, bool force, bool seedShaders ) =>
+			Environment.ExitCode = (int)new BuildContent( root, force, seedShaders ).Run(), rootOption, forceOption, seed );
 		rootCommand.Add( cmd );
 	}
 
@@ -174,13 +207,13 @@ internal class Program
 			description: "Kept for scripts: Slang compiles are skipped only when every input is unchanged",
 			getDefaultValue: () => false );
 		var seedOption = new Option<bool>( "--seed",
-			description: "Start from the newest published compiled shaders, so only changed shaders compile",
+			description: "Seed missing core shaders from published artifacts before incremental compilation",
 			getDefaultValue: () => false );
 		cmd.AddOption( forcedOption );
 		cmd.AddOption( seedOption );
 		cmd.SetHandler( ( bool _, bool seed ) =>
 		{
-			Environment.ExitCode = (int)new BuildShaders( seed ).Run();
+			Environment.ExitCode = (int)new BuildContent( seed: seed, shadersOnly: true ).Run();
 		}, forcedOption, seedOption );
 		rootCommand.Add( cmd );
 	}
@@ -216,15 +249,18 @@ internal class Program
 			getDefaultValue: () => false );
 		var requirePackagesOption = new Option<bool>( "--require-packages",
 			description: "Fail without a package inventory: no corpus folders, no package .shader_c in them, or no package entries in the baseline. Default: SBOX_SHADER_CORPUS_REQUIRED=1",
-			getDefaultValue: () => Environment.GetEnvironmentVariable( "SBOX_SHADER_CORPUS_REQUIRED" ) == "1" );
+			getDefaultValue: () => ShaderCorpus.PackagesRequired );
 		cmd.AddOption( corpusOption );
 		cmd.AddOption( updateOption );
 		cmd.AddOption( pullRequestOption );
 		cmd.AddOption( requirePackagesOption );
-		cmd.SetHandler( ( string[] corpus, bool update, bool pullRequest, bool requirePackages ) =>
+		var buildContent = new Option<bool>( "--build-content", "Also run build-content --seed alongside the corpus check" );
+		cmd.AddOption( buildContent );
+		cmd.SetHandler( ( string[] corpus, bool update, bool pullRequest, bool requirePackages, bool withContent ) =>
 		{
-			Environment.ExitCode = (int)new ShaderCorpus( corpus, update, pullRequest, requirePackages ).Run();
-		}, corpusOption, updateOption, pullRequestOption, requirePackagesOption );
+			var check = new ShaderCorpus( corpus, update, pullRequest, requirePackages );
+			Environment.ExitCode = (int)(withContent ? check.RunWithContent() : check.Run());
+		}, corpusOption, updateOption, pullRequestOption, requirePackagesOption, buildContent );
 		rootCommand.Add( cmd );
 	}
 
@@ -341,7 +377,7 @@ internal class Program
 	private static void AddBuildAddonsCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "build-addons", "Build addons and menu" );
-		var seedOnly = new Option<bool>( "--seed-only", "Only rebuild the shipped addon DLL cache." );
+		var seedOnly = new Option<bool>( "--seed-only", "Only rebuild the bundled addon assemblies." );
 		cmd.AddOption( seedOnly );
 		cmd.SetHandler( ( bool onlySeeds ) => { Environment.ExitCode = (int)new BuildAddons().Run( onlySeeds ); }, seedOnly );
 		rootCommand.Add( cmd );
@@ -467,7 +503,22 @@ internal class Program
 	private static void AddUploadBuildArtifactsCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "upload-build-artifacts", "Package a runnable build into a zip and upload it to R2" );
-		cmd.SetHandler( () => { Environment.ExitCode = (int)new UploadBuildArtifacts().Run(); } );
+		var steam = new Option<bool>( "--with-steam-staging", "Publish to Steam staging concurrently with R2" );
+		cmd.AddOption( steam );
+		cmd.SetHandler( ( bool withSteamStaging ) =>
+		{
+			Task<ExitCode> staging = null;
+			if ( withSteamStaging )
+			{
+				GitHubActions.Title = "Upload build and Steam staging";
+				staging = Task.Run( () => new UploadSteam( "staging" ).Run() );
+			}
+
+			var result = new UploadBuildArtifacts().Run();
+			if ( staging is not null && staging.GetAwaiter().GetResult() != ExitCode.Success )
+				result = ExitCode.Failure;
+			Environment.ExitCode = (int)result;
+		}, steam );
 		rootCommand.Add( cmd );
 	}
 
@@ -488,10 +539,15 @@ internal class Program
 
 	private static void AddPublishBuildCommand( RootCommand rootCommand )
 	{
-		var cmd = new Command( "publish-build", "Upload the runnable build zip to R2, then report the build to the backend" );
-		cmd.SetHandler( () =>
+		var cmd = new Command( "publish-build", "Test and publish the Windows PR build once both platforms pass" );
+		var filterOption = new Option<string>( "--test-filter", "Filter for the Windows PR tests" ) { IsRequired = true };
+		cmd.AddOption( filterOption );
+		cmd.SetHandler( ( string filter ) =>
 		{
-			if ( new UploadBuildArtifacts().Run() != ExitCode.Success )
+			GitHubActions.Title = "Tests and publish build";
+			var tests = new Test( noBuild: true, filter: filter, skipBorealis: true );
+			var upload = new UploadBuildArtifacts();
+			if ( upload.Run( useManifest: true, validate: tests.Run, requiredJob: "Linux" ) != ExitCode.Success )
 			{
 				Environment.ExitCode = (int)ExitCode.Failure;
 				return;
@@ -503,7 +559,7 @@ internal class Program
 				Log.Warning( "Couldn't report the build to the backend." );
 				GitHubActions.Note( "not reported to the backend" );
 			}
-		} );
+		}, filterOption );
 		rootCommand.Add( cmd );
 	}
 

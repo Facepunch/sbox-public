@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 
 namespace Sandbox;
 
@@ -8,15 +8,11 @@ namespace Sandbox;
 /// </summary>
 internal static class AsyncGPUReadback
 {
-	internal delegate void TextureReadDelegate( Span<byte> readData, ImageFormat readFormat, int readMipLevel, int readWidth, int readHeight, Action doneWithData );
-
-	internal delegate void BufferReadDelegate( Span<byte> pData );
-
 	/// <summary>
 	/// Reads texture data, handing it to the callback on a worker; the data is valid until the callback returns.
 	/// If srcRect is not specified, the entire texture will be read.
 	/// </summary>
-	internal static void ReadTextureAsync( Texture texture, TextureReadDelegate callback, int slice = 0, int mipLevel = 0, (int X, int Y, int Width, int Height) srcRect = default )
+	internal static void ReadTextureAsync( Texture texture, TextureServices.TextureReadCallback callback, int slice = 0, int mipLevel = 0, (int X, int Y, int Width, int Height) srcRect = default )
 	{
 		if ( texture is null )
 			return;
@@ -28,7 +24,7 @@ internal static class AsyncGPUReadback
 	/// Read a texture on <see cref="RenderBackend.Default"/> now, in its own format where that's uncompressed (else RGBA8, or
 	/// RGBA16F for HDR), and hand it to the callback off this thread.
 	/// </summary>
-	static unsafe void ReadFromDevice( Texture texture, TextureReadDelegate callback, int slice, int mip, (int X, int Y, int Width, int Height) rect )
+	static unsafe void ReadFromDevice( Texture texture, TextureServices.TextureReadCallback callback, int slice, int mip, (int X, int Y, int Width, int Height) rect )
 	{
 		if ( rect.Width <= 0 || rect.Height <= 0 )
 			rect = (0, 0, Math.Max( texture.Width >> mip, 1 ), Math.Max( texture.Height >> mip, 1 ));
@@ -40,7 +36,9 @@ internal static class AsyncGPUReadback
 			var own => own,
 		};
 
-		var data = new byte[rect.Width * rect.Height * Math.Max( ImageLoader.GetMemRequired( 1, 1, 1, 1, format ), 0 )];
+		var pixelSize = ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
+		var size = pixelSize > 0 ? Texture.GetReadbackSize( rect.Width, rect.Height, 1, pixelSize ).Size : 0;
+		var data = new byte[size];
 		bool read = false;
 		if ( data.Length > 0 )
 		{

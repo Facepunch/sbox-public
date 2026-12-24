@@ -23,7 +23,7 @@ internal static class CodeArchiveCacheKey
 		typeof( AdhocWorkspace ).Module.ModuleVersionId
 	];
 
-	internal static string Create( byte[] archive, string assemblyName, bool whitelist, bool allowUnsafe, bool fastHotload, bool upgradeSource, IReadOnlyList<PortableExecutableReference> references, IReadOnlyDictionary<string, string> absolutePaths = null )
+	internal static string Create( byte[] archive, string assemblyName, bool whitelist, bool allowUnsafe, bool fastHotload, bool upgradeSource, IReadOnlyList<PortableExecutableReference> references, IReadOnlyDictionary<string, string> absolutePaths = null, bool optimize = false )
 	{
 		using var inputs = new MemoryStream();
 		using var writer = new BinaryWriter( inputs );
@@ -32,6 +32,7 @@ internal static class CodeArchiveCacheKey
 		writer.Write( allowUnsafe );
 		writer.Write( fastHotload );
 		writer.Write( upgradeSource );
+		writer.Write( optimize );
 		writer.Write( SHA256.HashData( archive ) );
 
 		foreach ( var version in toolchain )
@@ -59,7 +60,16 @@ internal static class CodeArchiveCacheKey
 		}
 
 		var hash = SHA256.HashData( inputs.GetBuffer().AsSpan( 0, (int)inputs.Length ) );
-		return $"{AssemblyCacheLayout.GetShortName( assemblyName )}.{Convert.ToHexStringLower( hash.AsSpan( 0, 16 ) )}";
+		return Convert.ToHexStringLower( hash );
+	}
+
+	// Bind the entire assembly to its inputs, even if a valid DLL is copied over another one.
+	internal static byte[] Checksum( string key, byte[] bytes )
+	{
+		using var digest = IncrementalHash.CreateHash( HashAlgorithmName.SHA256 );
+		digest.AppendData( Convert.FromHexString( key ) );
+		digest.AppendData( bytes );
+		return digest.GetHashAndReset();
 	}
 
 	static unsafe byte[] HashReference( PortableExecutableReference reference )

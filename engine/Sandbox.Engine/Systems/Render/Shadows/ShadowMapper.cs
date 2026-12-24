@@ -35,8 +35,14 @@ internal static class ShadowMapper
 		set => field = Borealis.Shadows.ShadowSettings.SnapCascadeResolution( value );
 	} = 2048;
 
-	[ConVar( "r.shadows.csm.distance", Min = 500, Max = 50000, Help = "Maximum distance from the camera that directional light shadows are rendered." )]
+	[ConVar( "r.shadows.csm.distance", Min = 500, Max = 50000, Help = "Range of the dynamic sun cascades in world units." )]
 	public static float CascadeDistance { get; set; } = 15000;
+
+	[ConVar( "r.shadows.csm.distant_distance", Min = 0, Max = 200000, Help = "Static sun shadow radius in world units. Set to zero to disable distant clipmaps." )]
+	public static float DistantShadowDistance { get; set; } = 70000;
+
+	[ConVar( "r.shadows.csm.distant_resolution", Min = 256, Max = 4096, Help = "Resolution per distant sun shadow clipmap, rounded down to a multiple of 32." )]
+	public static int DistantShadowResolution { get; set; } = 1024;
 
 	[ConVar( "r.shadows.csm.enabled", Help = "Enable directional light (CSM) shadows." )]
 	public static bool CSMEnabled { get; set; } = true;

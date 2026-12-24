@@ -249,10 +249,10 @@ public class EditorStartupContentBuild
 		project.Copy( Sources.ImageB, "textures/t.tga" );
 		project.Write( "textures/t.vtex", Sources.Texture( "textures/t.tga" ) );
 
-		// A library, mounted before the project, whose material a project model uses
-		project.Copy( Sources.ImageA, "materials/libm_color.tga", EditorProject.Library );
-		project.Write( "materials/libm.vmat", Sources.Material( "TextureColor", "materials/libm_color.tga" ), EditorProject.Library );
-		project.Write( "models/libbox.vmdl", Sources.Box( "materials/libm.vmat" ) );
+		// A second material, used by a second model
+		project.Copy( Sources.ImageA, "materials/other_color.tga" );
+		project.Write( "materials/other.vmat", Sources.Material( "TextureColor", "materials/other_color.tga" ) );
+		project.Write( "models/otherbox.vmdl", Sources.Box( "materials/other.vmat" ) );
 
 		// Generated textures: a standalone generator copying another texture's compiled pixels, a copy of a
 		// core decal (so its generated textures are shared with core's), a decal whose color embeds the same
@@ -266,7 +266,7 @@ public class EditorStartupContentBuild
 		project.Write( "decals/later.decal", decal.Replace( BloodColor, "decals/later.png" ) );
 
 		var cold = project.Open();
-		cold.Assert( compiles: 8, failed: 1, library: 1 );
+		cold.Assert( compiles: 9, failed: 1 );
 		cold.AssertCopiedPixels();
 
 		// Unchanged: only the broken texture is tried again, and fails describing
@@ -278,9 +278,9 @@ public class EditorStartupContentBuild
 		edited.Assert( compiles: 3, failed: 1 );
 		edited.AssertCopiedPixels();
 
-		// The library material's shader changes: the project model reads its materials order-only, so only the material builds
-		project.Write( "materials/libm.vmat", Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/libm_color.tga"] ), EditorProject.Library );
-		project.Open().Assert( compiles: 0, failed: 1, library: 1 );
+		// The second material's shader changes: the model reads its materials order-only, so only the material builds
+		project.Write( "materials/other.vmat", Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/other_color.tga"] ) );
+		project.Open().Assert( compiles: 1, failed: 1 );
 
 		// The missing image turns up
 		project.Copy( $"core/{BloodColor}", "decals/later.png" );
@@ -653,8 +653,6 @@ public class EditorStartupContentBuild
 		public readonly string Dir = Directory.CreateTempSubdirectory( "sbox-editor-startup" ).FullName;
 		public const string Ident = "cb_editor_startup";
 
-		public const string Library = "cb_editor_startup_lib";
-
 		public string Assets => Path.Combine( Dir, "Assets" );
 
 		public EditorProject()
@@ -663,31 +661,23 @@ public class EditorStartupContentBuild
 			File.WriteAllText( Path.Combine( Dir, $"{Ident}.sbproj" ), $$"""
 				{ "Title": "Editor Startup Test", "Type": "game", "Org": "local", "Ident": "{{Ident}}", "Schema": 1, "AI": { "EnableMcpCommunication": true } }
 				""" );
-
-			var library = Path.Combine( Dir, "Libraries", Library );
-			Directory.CreateDirectory( Path.Combine( library, "Assets" ) );
-			File.WriteAllText( Path.Combine( library, $"{Library}.sbproj" ), $$"""
-				{ "Title": "Editor Startup Test Library", "Type": "library", "Org": "local", "Ident": "{{Library}}", "Schema": 1 }
-				""" );
 		}
-
-		string Root( string library ) => library is null ? Assets : Path.Combine( Dir, "Libraries", library, "Assets" );
 
 		public void Dispose()
 		{
 			try { Directory.Delete( Dir, true ); } catch ( IOException ) { } catch ( UnauthorizedAccessException ) { }
 		}
 
-		public void Write( string rel, string text, string library = null )
+		public void Write( string rel, string text )
 		{
-			Directory.CreateDirectory( Path.GetDirectoryName( Path.Combine( Root( library ), rel ) ) );
-			File.WriteAllText( Path.Combine( Root( library ), rel ), text.ReplaceLineEndings( "\r\n" ) );
+			Directory.CreateDirectory( Path.GetDirectoryName( Path.Combine( Assets, rel ) ) );
+			File.WriteAllText( Path.Combine( Assets, rel ), text.ReplaceLineEndings( "\r\n" ) );
 		}
 
-		public void Copy( string engineRel, string rel, string library = null )
+		public void Copy( string engineRel, string rel )
 		{
-			Directory.CreateDirectory( Path.GetDirectoryName( Path.Combine( Root( library ), rel ) ) );
-			File.Copy( Path.Combine( ContentFixture.Engine, engineRel ), Path.Combine( Root( library ), rel ), true );
+			Directory.CreateDirectory( Path.GetDirectoryName( Path.Combine( Assets, rel ) ) );
+			File.Copy( Path.Combine( ContentFixture.Engine, engineRel ), Path.Combine( Assets, rel ), true );
 		}
 
 		/// <summary>
@@ -705,7 +695,7 @@ public class EditorStartupContentBuild
 				code = """
 					var model = Model.Load( "models/box.vmdl" );
 					var material = Material.Load( "materials/a.vmat" );
-					var libbox = Model.Load( "models/libbox.vmdl" );
+					var otherbox = Model.Load( "models/otherbox.vmdl" );
 					var copy = ResourceLibrary.Get<DecalDefinition>( "decals/copy.decal" );
 					var core = ResourceLibrary.Get<DecalDefinition>( "decals/blood/blood_splatter_01.decal" );
 					var source = Texture.Load( "textures/t.vtex" );
@@ -715,7 +705,7 @@ public class EditorStartupContentBuild
 					var copied = Same( copy?.ColorTexture ) && Same( standalone );
 					var stale = Editor.AssetSystem.All.Where( x => x.Path.StartsWith( "models/" ) || x.Path.StartsWith( "materials/" ) || x.Path.StartsWith( "decals/" ) )
 						.Where( x => !x.IsTrivialChild && x.CanRecompile && !x.IsCompiledAndUpToDate ).Select( x => x.Path );
-					return $"model error {model?.IsError} material valid {material?.IsValid()} library model error {libbox?.IsError} copied pixels {copied} core decal {core?.ColorTexture?.IsValid() == true} stale [{string.Join( ", ", stale )}]";
+					return $"model error {model?.IsError} material valid {material?.IsValid()} other model error {otherbox?.IsError} copied pixels {copied} core decal {core?.ColorTexture?.IsValid() == true} stale [{string.Join( ", ", stale )}]";
 					"""
 			} );
 			var onDemand = editor.Tool( "read_console", new { limit = 50, minimumLevel = "Trace", filter = "On-demand recompile" } );
@@ -730,18 +720,17 @@ public class EditorStartupContentBuild
 	sealed record Startup( string Summary, string Loads, string OnDemand, string Live )
 	{
 		/// <summary>
-		/// What the project's and the library's roots compiled, failed and removed at startup, with no describe
+		/// What the project's root compiled, failed and removed at startup, with no describe
 		/// misses, nothing compiled on demand afterwards and nothing left stale.
 		/// </summary>
-		public void Assert( int compiles, int failed, int removed = 0, int library = 0 )
+		public void Assert( int compiles, int failed, int removed = 0 )
 		{
 			var project = Regex.Match( Summary, $@"Content local\.{EditorProject.Ident}: (\d+) compiles, (\d+) failed, \d+ blocked, \d+ adopted, \d+ described, (\d+) removed" );
-			var lib = Regex.Match( Summary, $@"Content local\.{EditorProject.Library}: (\d+) compiles" );
 			var misses = Regex.Match( Summary, @"Content build: (\d+) describe misses" );
-			Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue( project.Success && lib.Success && misses.Success, $"No content build at startup:\n{this}" );
-			Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual( (compiles, failed, removed, library, 0), (Count( project, 1 ), Count( project, 2 ), Count( project, 3 ), Count( lib, 1 ), Count( misses, 1 )), $"compiles, failed, removed, library compiles, misses:\n{this}" );
+			Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue( project.Success && misses.Success, $"No content build at startup:\n{this}" );
+			Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual( (compiles, failed, removed, 0), (Count( project, 1 ), Count( project, 2 ), Count( project, 3 ), Count( misses, 1 )), $"compiles, failed, removed, misses:\n{this}" );
 
-			StringAssert.Contains( Loads, "model error False material valid True library model error False", ToString() );
+			StringAssert.Contains( Loads, "model error False material valid True other model error False", ToString() );
 			StringAssert.Contains( Loads, "stale []", ToString() );
 			StringAssert.Contains( OnDemand, "No matching console output", ToString() );
 		}

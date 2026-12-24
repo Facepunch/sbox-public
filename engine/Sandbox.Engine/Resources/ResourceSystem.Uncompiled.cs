@@ -17,7 +17,8 @@ public partial class ResourceSystem
 		var cached = Get( targetType, id );
 		var path = id.Path ?? cached?.ResourcePath;
 
-		// A cached GUID match is authoritative, even when a serialized path is stale.
+		// In the editor a cached GUID match is authoritative, even when a serialized path is stale. Elsewhere the lookup
+		// above only matched by GUID when the reference had no path.
 		if ( cached is not null && cached.Guid != Guid.Empty && id.Guid == cached.Guid )
 			path = cached.ResourcePath;
 
@@ -66,7 +67,8 @@ public partial class ResourceSystem
 			if ( resource is null )
 			{
 				resource = GlobalContext.Current.TypeLibrary.GetType( assetType.TargetType ).Create<Resource>();
-				NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var guid );
+				// Source files carry no GUID of their own: only the editor's .meta index gives them one
+				var guid = Application.IsEditor && NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var known ) ? known : Guid.Empty;
 				resource.SetResourceIdentity( path, guid );
 				Register( resource );
 				RegisterPath( path );

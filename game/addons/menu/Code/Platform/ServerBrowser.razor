@@ -1,0 +1,530 @@
+@using System;
+@using System.Linq;
+@using System.Threading;
+@using Sandbox;
+@using Sandbox.UI;
+@using Sandbox.Network;
+@namespace MenuProject.Platform
+@inherits Panel
+
+@*
+    The server browser - the one everywhere servers are listed: every game's on the Multiplayer shelf, which a game's
+    menu opens on that game's, and a game's or a map's in a modal. A panel (the platform-panel mixin): its bar with a
+    search and refresh, then the servers in a table (ServerTable). Out on the art at its left, down a rail: which
+    servers - the internet's, those your friends are on, those you've joined before, or your network's - then what's
+    filtered out of them, and whether every game's are grouped by game or all in one list.
+*@
+<root class="panel">
+
+    <PanelHead Title=@Title Icon=@Icon Art=@Art Heading=@(scoped is null ? null : ScopedHeading)
+               Search=@(Grouped ? "Search games, servers or maps" : "Search servers or maps") OnSearch=@( ( string text ) => { search = text ?? ""; } )>
+        <Tools>
+            <div class="tool @(refreshing ? "busy" : "")" onclick=@RefreshNow tooltip="Refresh"><i>refresh</i></div>
+
+            @if ( OnClose is not null )
+            {
+                <div class="tool" onclick=@OnClose tooltip="Close"><i>close</i></div>
+            }
+        </Tools>
+    </PanelHead>
+
+    <div class="sources">
+        <label class="heading">Servers</label>
+
+        @foreach ( var (key, title, icon) in Sources )
+        {
+            <div class="source @(key == source ? "on" : "")" onclick=@( () => source = key )>
+                <i>@icon</i>
+                <label>@title</label>
+            </div>
+        }
+
+        @* What's left out of them, and how every game's are laid out - under the sources, apart from them *@
+        <label class="section">Filters</label>
+
+        @foreach ( var (title, on, toggle) in Filters )
+        {
+            <div class="option @(on ? "on" : "")" onclick=@toggle>
+                <label>@title</label>
+                <div class="switch @(on ? "on" : "")"><div class="knob"></div></div>
+            </div>
+        }
+
+        @if ( EveryGame && scoped is null )
+        {
+            <label class="section">View</label>
+
+            <div class="option @(flat ? "" : "on")" onclick=@ToggleFlat>
+                <label>Group by game</label>
+                <div class="switch @(flat ? "" : "on")"><div class="knob"></div></div>
+            </div>
+        }
+    </div>
+
+    <div class="body">
+        @if ( !string.IsNullOrEmpty( error ) )
+        {
+            <div class="empty error"><i>error</i><label>@error</label></div>
+        }
+        else if ( !Grouped )
+        {
+            <ServerTable @ref="Table" @key=@(scoped ?? Game ?? "*") Servers=@Shown ShowGame=@(Game is null && scoped is null) Loading=@(!Loaded)
+                         Internet=@(source == "internet") EmptyText=@EmptyText />
+        }
+        else
+        {
+            // Worked out the once - it's every server gone through
+            var games = Games;
+
+            if ( Loaded && games.Length == 0 )
+            {
+                <div class="empty">
+                    <i>public_off</i>
+                    <label>@EmptyText</label>
+                </div>
+            }
+            else
+            {
+                <div class="rows" @ref="GameRows">
+                    @if ( !Loaded )
+                    {
+                        @* A game row's shape - its art, its name over how many are playing, its kind on the right *@
+                        @for ( var i = 0; i < 6; i++ )
+                        {
+                            <div class="game skeleton @(i % 2 == 1 ? "alt" : "")">
+                                <div class="thumb"></div>
+                                <div class="about">
+                                    <div class="bone name-bone" style="width: @(SkeletonWidths[i % SkeletonWidths.Length] * 3)px;"></div>
+                                    <div class="sub-line"><div class="bone playing-bone"></div></div>
+                                </div>
+                                <div class="type"><div class="bone category-bone"></div></div>
+                            </div>
+                        }
+                    }
+
+                    @foreach ( var (game, row) in games.Select( ( x, i ) => (x, i) ) )
+                    {
+                        <div class="game @(row % 2 == 1 ? "alt" : "") @(game.Ident == PlatformMenu.Ident ? "current" : "")" @key=@game.Ident onclick=@( () => Scope( game.Ident ) )>
+                            <div class="thumb" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( game.Ident )?.Thumb )">
+                                @if ( string.IsNullOrEmpty( MenuHelpers.CachedGame( game.Ident )?.Thumb ) )
+                                {
+                                    <i>sports_esports</i>
+                                }
+                            </div>
+
+                            <div class="about">
+                                <div class="name-line">
+                                    <label class="name">@MenuHelpers.CachedTitle( game.Ident )</label>
+                                    @if ( game.Ident == PlatformMenu.Ident )
+                                    {
+                                        <label class="current-tag">Current game</label>
+                                    }
+                                </div>
+
+                                <div class="sub-line">
+                                    <label class="playing">@(game.Servers == 0 ? (SourceServers.Any( x => x.Game == game.Ident ) ? "No servers match" : "No servers right now") : $"{(game.Players == 1 ? "1 player" : $"{game.Players:N0} players")} on {(game.Servers == 1 ? "1 server" : $"{game.Servers:N0} servers")}")</label>
+
+                                    @if ( FriendsIn( game.Ident ) is { Count: > 0 } friends )
+                                    {
+                                        <div class="friends" tooltip="@string.Join( ", ", friends.Select( x => x.Name ) )">
+                                            @foreach ( var friend in friends.Take( 3 ) )
+                                            {
+                                                <div class="face" style="background-image: url( avatar:@friend.Id );"></div>
+                                            }
+                                            <label>@(friends.Count == 1 ? $"{friends[0].Name} is playing" : $"{friends[0].Name} and {friends.Count - 1} more playing")</label>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+
+                            <div class="type">
+                                @if ( CategoryOf( game.Ident ) is { } category )
+                                {
+                                    <label class="category">@category</label>
+                                }
+                            </div>
+                        </div>
+
+                        @if ( game.Ident == PlatformMenu.Ident && games.Length > 1 )
+                        {
+                            <div class="divider"></div>
+                        }
+                    }
+
+                    @* Only the game we're on, and nobody on it - why there's nothing else *@
+                    @if ( games.Length == 1 && games[0].Servers == 0 )
+                    {
+                        <div class="empty">
+                            <i>public_off</i>
+                            <label>@EmptyText</label>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+</root>
+
+@code
+{
+    /// <summary>
+    /// How long each skeleton row's name is - different down the rows, as the names they stand in for are
+    /// </summary>
+    static readonly int[] SkeletonWidths = [60, 46, 72, 54, 66, 40];
+
+    static readonly (string Key, string Title, string Icon)[] Sources =
+    [
+        ("internet", "Internet", "public"),
+        ("friends", "Friends", "group"),
+        ("history", "History", "history"),
+        ("lan", "LAN", "lan"),
+    ];
+
+    /// <summary>
+    /// The game whose servers these are - every game's without one
+    /// </summary>
+    [Parameter] public string Game { get; set; }
+
+    /// <summary>
+    /// Only the servers on this map
+    /// </summary>
+    [Parameter] public string Map { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Servers";
+
+    [Parameter] public string Icon { get; set; } = "public";
+
+    /// <summary>
+    /// A picture for the bar's tile, in place of its glyph
+    /// </summary>
+    [Parameter] public string Art { get; set; }
+
+    /// <summary>
+    /// A close tool at the end of the bar, when it's somewhere that's closed
+    /// </summary>
+    [Parameter] public Action OnClose { get; set; }
+
+    /// <summary>
+    /// A game being played - how many, on how many servers
+    /// </summary>
+    record LiveGame( string Ident, int Players, int Servers, int RankedPlayers = 0, int RankedServers = 0 );
+
+    const string FlatCookie = "platform.multiplayer.flat";
+
+    List<LobbyInformation> lobbies = new();
+    List<LobbyInformation> internet = new();
+    int playerChecksRevision;
+    (List<LobbyInformation> Servers, string Game) checkedPlayers;
+    CancellationTokenSource playerChecks;
+    string loadedFor;
+    string askedFor;
+    bool refreshing;
+    bool stale;
+    string error;
+
+    string source = "internet";
+    string scoped;
+    string search = "";
+    bool hideEmpty;
+    bool hideFull;
+    bool hideLocked;
+    bool hideOutdated;
+    bool dedicatedOnly;
+    bool flat = Sandbox.Game.Cookies.Get( FlatCookie, false );
+
+    ServerTable Table;
+    Panel GameRows;
+
+    /// <summary>
+    /// On your network rather than the internet - its own query; the rest narrow down the internet's
+    /// </summary>
+    bool Lan => source == "lan";
+
+    /// <summary>
+    /// What's been asked for - what's found is only shown while it's still what's wanted
+    /// </summary>
+    string Wanted => $"{Game}|{Map}|{Lan}";
+
+    bool Loaded => loadedFor == Wanted;
+
+    /// <summary>
+    /// Any game's, any map's - grouped by game, or all in one list
+    /// </summary>
+    bool EveryGame => Game is null && Map is null;
+
+    bool Grouped => EveryGame && !flat && scoped is null;
+
+    int FilterCount => (hideEmpty ? 1 : 0) + (hideFull ? 1 : 0) + (hideLocked ? 1 : 0) + (hideOutdated ? 1 : 0) + (dedicatedOnly ? 1 : 0);
+
+    (string Title, bool On, Action Toggle)[] Filters =>
+    [
+        ("Has players", hideEmpty, () => hideEmpty = !hideEmpty),
+        ("Has room", hideFull, () => hideFull = !hideFull),
+        ("No password", hideLocked, () => hideLocked = !hideLocked),
+        ("On your version", hideOutdated, () => hideOutdated = !hideOutdated),
+        ("Dedicated only", dedicatedOnly, () => dedicatedOnly = !dedicatedOnly),
+    ];
+
+    List<LobbyInformation> SourceServers => source == "internet" ? internet : lobbies;
+
+    /// <summary>
+    /// The servers that are showing - the table puts them in its order
+    /// </summary>
+    List<LobbyInformation> Shown
+    {
+        get
+        {
+            if ( !Loaded ) return [];
+
+            // Each game's history looked up the once
+            var histories = new Dictionary<string, List<ulong>>();
+            var query = search?.Trim();
+
+            bool Matches( LobbyInformation server )
+            {
+                if ( string.IsNullOrEmpty( server.Game ) ) return false;
+                if ( scoped is not null && server.Game != scoped ) return false;
+
+                if ( hideEmpty && server.Members == 0 ) return false;
+                if ( hideFull && server.IsFull ) return false;
+                if ( hideLocked && server.IsPasswordProtected ) return false;
+                if ( hideOutdated && server.IsOutdated ) return false;
+                if ( dedicatedOnly && !ServerTable.IsDedicated( server ) ) return false;
+
+                if ( source == "friends" && !ServerTable.HostIsFriend( server ) && MenuHelpers.FriendsPlaying.ByLobby.GetValueOrDefault( server.LobbyId ) is not { Count: > 0 } ) return false;
+
+                if ( source == "history" )
+                {
+                    if ( !histories.TryGetValue( server.Game, out var history ) )
+                        histories[server.Game] = history = MenuHelpers.ServerHistory( server.Game );
+
+                    if ( !history.Contains( server.LobbyId ) ) return false;
+                }
+
+                if ( string.IsNullOrEmpty( query ) ) return true;
+
+                var text = $"{server.Name} {server.Map} {MenuHelpers.MapTitle( server.Map )} {server.Game} {MenuHelpers.CachedTitle( server.Game )}";
+                return text.Contains( query, StringComparison.OrdinalIgnoreCase );
+            }
+
+            return SourceServers.Where( Matches ).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Every game with servers showing - and the one we're on with nobody on it too, unless they're searching for
+    /// something else
+    /// </summary>
+    LiveGame[] Games
+    {
+        get
+        {
+            bool Ranked( LobbyInformation server ) => source != "internet" || !MenuUtility.PlayerQueryFailed( server );
+            var games = Shown
+                .GroupBy( x => x.Game )
+                .Select( x => new LiveGame( x.Key, x.Sum( y => y.Members ), x.Count(),
+                    x.Where( Ranked ).Sum( y => y.Members ), x.Count( Ranked ) ) )
+                .ToList();
+
+            var current = PlatformMenu.Ident;
+            if ( Loaded && !string.IsNullOrEmpty( current ) && string.IsNullOrWhiteSpace( search ) && !games.Any( x => x.Ident == current ) )
+                games.Add( new LiveGame( current, 0, 0 ) );
+
+            return games
+                // The game we're on first, whatever's on it
+                .OrderBy( x => x.Ident != current )
+                .ThenByDescending( x => x.RankedPlayers )
+                .ThenByDescending( x => x.RankedServers )
+                .ToArray();
+        }
+    }
+
+    string EmptyText
+    {
+        get
+        {
+            if ( !string.IsNullOrWhiteSpace( search ) ) return "Nothing matches that";
+            if ( FilterCount > 0 ) return "No servers that fit your filters";
+
+            return source switch
+            {
+                "friends" => "None of your friends are on a server",
+                "history" => "None of the servers you've joined are up",
+                "lan" => "No servers on your network",
+                _ => "Nobody's on a server right now"
+            };
+        }
+    }
+
+    static string CategoryOf( string ident ) => MenuHelpers.CachedGame( ident )?.Tags?.FirstOrDefault( x => MenuUtility.WorkshopGameTags.Contains( x, StringComparer.OrdinalIgnoreCase ) );
+
+    static List<Friend> FriendsIn( string ident ) => MenuHelpers.FriendsPlaying.ByGame.GetValueOrDefault( ident );
+
+    void Scope( string ident ) => scoped = ident;
+
+    /// <summary>
+    /// The bar's heading on one game's servers - where it is in every game's: the whole list's tile and title, which go
+    /// back out to it, then the game
+    /// </summary>
+    RenderFragment ScopedHeading =>
+        @<div class="heading crumbs">
+            <div class="tile" onclick=@Unscope><i>@Icon</i></div>
+            <label class="all" onclick=@Unscope tooltip="Back to every game's servers">All games</label>
+            <label class="sep">›</label>
+            <div class="game-art" style="@MenuHelpers.BackgroundImage( MenuHelpers.CachedGame( scoped )?.Thumb )"></div>
+            <label class="title">@MenuHelpers.CachedTitle( scoped )</label>
+        </div>;
+
+    void Unscope() => scoped = null;
+
+    void ToggleFlat()
+    {
+        flat = !flat;
+        scoped = null;
+        Sandbox.Game.Cookies.Set( FlatCookie, flat );
+    }
+
+    /// <summary>
+    /// Look them up again - what it's in says when: as it comes up, not on a timer
+    /// </summary>
+    public void Refresh() => stale = true;
+
+    /// <summary>
+    /// They asked, so look for new servers too, not only the ones we already know
+    /// </summary>
+    void RefreshNow()
+    {
+        Sandbox.Services.ServerList.Invalidate();
+        Refresh();
+    }
+
+    void StopPlayerChecks()
+    {
+        playerChecks?.Cancel();
+        playerChecks?.Dispose();
+        playerChecks = null;
+        checkedPlayers = default;
+    }
+
+    public override void OnDeleted()
+    {
+        StopPlayerChecks();
+        base.OnDeleted();
+    }
+
+    async Task RefreshServers()
+    {
+        StopPlayerChecks();
+        var wanted = Wanted;
+        var (game, map, lan) = (Game, Map, Lan);
+
+        refreshing = true;
+        stale = false;
+        askedFor = wanted;
+
+        try
+        {
+            _ = MenuHelpers.FetchGames( [game] );
+            _ = MenuHelpers.FetchMaps( [map] );
+
+            // What's listed is still there on a refresh, until everything's in. The first time there's nothing, so
+            // they're listed as they're found: lobbies answer at once, dedicated servers one by one.
+            var first = loadedFor != wanted;
+            var players = new List<LobbyInformation>();
+            var servers = new List<LobbyInformation>();
+
+            void Fetch( IEnumerable<LobbyInformation> added )
+            {
+                _ = MenuHelpers.FetchGames( added.Select( x => x.Game ) );
+                _ = MenuHelpers.FetchMaps( added.Select( x => x.Map ) );
+            }
+
+            void Show()
+            {
+                // Something else is wanted by now - Tick asks for that
+                if ( !IsValid || wanted != Wanted ) return;
+
+                // Steam's LAN query can't be told which map
+                lobbies = [.. players, .. servers.Where( x => !lan || map is null || x.Map == map )];
+                if ( !lan )
+                {
+                    internet = lobbies.Where( x => !MenuUtility.ExcludeServer( x ) ).ToList();
+                    playerChecksRevision = MenuUtility.PlayerChecksRevision;
+                }
+                loadedFor = wanted;
+                error = null;
+            }
+
+            var dedicated = MenuUtility.QueryServers( game, map, lan, responded =>
+            {
+                Fetch( responded.Skip( servers.Count ) );
+                servers = responded.ToList();
+                if ( first ) Show();
+            } );
+
+            if ( !lan )
+            {
+                // The outdated ones too - listed, but marked and not joined (ServerTable)
+                players = await Networking.QueryLobbies( new Dictionary<string, string> { { "game", game }, { "map", map } }, false, true ) ?? new();
+                Fetch( players );
+                if ( first ) Show();
+            }
+
+            servers = await dedicated ?? new();
+            Show();
+
+            _ = MenuHelpers.FetchGames( [PlatformMenu.Ident] );
+        }
+        catch ( Exception e )
+        {
+            error = $"Couldn't find servers: {e.Message}";
+        }
+        finally
+        {
+            refreshing = false;
+        }
+    }
+
+    readonly ScrollFade gameRowsFade = new();
+
+    public override void Tick()
+    {
+        base.Tick();
+
+        gameRowsFade.Apply( GameRows );
+
+        // Another game's, map's or network's wanted since they were last looked up
+        if ( askedFor is not null && askedFor != Wanted )
+        {
+            stale = true;
+            error = null;
+        }
+
+        if ( stale && !refreshing )
+            _ = RefreshServers();
+
+        if ( playerChecks != null && (source != "internet" || checkedPlayers != (lobbies, scoped ?? Game)) )
+            StopPlayerChecks();
+
+        if ( source == "internet" && Loaded && !refreshing && playerChecks == null )
+        {
+            checkedPlayers = (lobbies, scoped ?? Game);
+            playerChecks = new();
+            MenuUtility.CheckServerPlayers( lobbies, checkedPlayers.Game, playerChecks.Token );
+        }
+
+        // Keep exclusions for this discovery snapshot even when the shared check cache expires.
+        // Friends and history always use the complete list.
+        if ( playerChecksRevision != MenuUtility.PlayerChecksRevision )
+        {
+            playerChecksRevision = MenuUtility.PlayerChecksRevision;
+            internet.RemoveAll( MenuUtility.ExcludeServer );
+        }
+    }
+
+    protected override int BuildHash() => HashCode.Combine(
+        HashCode.Combine( Game, Map, Title, Icon, Art, source, scoped, flat ),
+        HashCode.Combine( search, hideEmpty, hideFull, hideLocked, hideOutdated, dedicatedOnly ),
+        HashCode.Combine( loadedFor, refreshing, error, lobbies, MenuHelpers.FriendsPlaying.Key, MenuHelpers.ServerDetailsRevision, PlatformMenu.Ident, playerChecksRevision ) );
+}

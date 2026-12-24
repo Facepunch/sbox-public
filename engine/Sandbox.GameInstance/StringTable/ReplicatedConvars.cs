@@ -69,6 +69,17 @@ internal class ReplicatedConvars
 		if ( !convar.IsReplicated ) return;
 
 		StringTable.SetString( convar.Name, convar.Value );
+
+		if ( Networking.IsActive && convar.Value != oldValue )
+			Announce( convar.Name, convar.Value );
+	}
+
+	/// <summary>
+	/// Tell the player the host changed a setting, in the chat and the console
+	/// </summary>
+	static void Announce( string name, string value )
+	{
+		Sandbox.Platform.Chat.AddNotice( "tune", $"Server cvar '{name}' changed to {value}" );
 	}
 
 	void OnTableEntryUpdated( StringTable.Entry entry )
@@ -78,12 +89,15 @@ internal class ReplicatedConvars
 		var newValue = entry.ReadAsString();
 
 		// no change
-		if ( _values.GetValueOrDefault( entry.Name ) == newValue )
+		var known = _values.TryGetValue( entry.Name, out var oldValue );
+		if ( known && oldValue == newValue )
 			return;
 
 		_values[entry.Name] = newValue;
 
-		Log.Info( $"Replicated Var Changed: {entry.Name} = {newValue}" );
+		// The first we hear of one is the host's value as we join, not a change
+		if ( known )
+			Announce( entry.Name, newValue );
 
 		// we only ever see sv_cheats through this table, so no change notification fires for it
 		if ( entry.Name.Equals( ConVarSystem.CheatsVariableName, StringComparison.OrdinalIgnoreCase ) && !newValue.ToBool() )
@@ -91,7 +105,6 @@ internal class ReplicatedConvars
 			ConVarSystem.ResetCheatConVars();
 		}
 
-		// TODO - if we have a notice flag, broadcast to the game somehow
 	}
 
 	void OnTableEntryRemoved( StringTable.Entry entry )

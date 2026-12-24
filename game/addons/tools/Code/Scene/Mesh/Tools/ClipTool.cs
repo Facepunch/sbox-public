@@ -362,7 +362,6 @@ public partial class ClipTool : EditorTool
 		_applied = true;
 
 		var components = _targets.Keys.Where( x => x.IsValid() ).ToArray();
-		var selectAllFacesAfterApply = _faceSelection && _targets.Values.Any( x => x.Faces is null );
 
 		_newEdges.Clear();
 
@@ -402,33 +401,23 @@ public partial class ClipTool : EditorTool
 
 			if ( _faceSelection )
 			{
-				if ( selectAllFacesAfterApply )
+				SelectionTool.ClearPreviousSelections<MeshEdge>();
+				foreach ( var (component, data) in _targets )
 				{
-					foreach ( var (component, data) in _targets )
-					{
-						if ( !component.IsValid() || data.Faces is not null )
-							continue;
-
-						foreach ( var face in component.Mesh.FaceHandles )
-							Selection.Add( new MeshFace( component, face ) );
-					}
+					if ( !component.IsValid() || data.Faces is not null ) continue;
+					foreach ( var face in component.Mesh.FaceHandles )
+						Selection.Add( new MeshFace( component, face ) );
 				}
-				else
+
+				foreach ( var edge in _newEdges )
 				{
-					foreach ( var edge in _newEdges )
-					{
-						if ( !edge.IsValid() )
-							continue;
+					if ( !edge.IsValid() ) continue;
+					SelectionTool.AddToPreviousSelections( edge );
 
-						var mesh = edge.Component.Mesh;
-						mesh.GetFacesConnectedToEdge( edge.Handle, out var faceA, out var faceB );
-
-						if ( faceA.IsValid )
-							Selection.Add( new MeshFace( edge.Component, faceA ) );
-
-						if ( faceB.IsValid )
-							Selection.Add( new MeshFace( edge.Component, faceB ) );
-					}
+					if ( _targets[edge.Component].Faces is null ) continue;
+					edge.Component.Mesh.GetFacesConnectedToEdge( edge.Handle, out var faceA, out var faceB );
+					if ( faceA.IsValid ) Selection.Add( new MeshFace( edge.Component, faceA ) );
+					if ( faceB.IsValid ) Selection.Add( new MeshFace( edge.Component, faceB ) );
 				}
 			}
 
@@ -583,6 +572,9 @@ public partial class ClipTool : EditorTool
 
 	void CycleMode()
 	{
+		// Shift+X also activates this tool. Only cycle the sides of an actual cut.
+		if ( !_plane.HasValue ) return;
+
 		KeepMode = KeepMode switch
 		{
 			ClipKeepMode.Front => ClipKeepMode.Back,

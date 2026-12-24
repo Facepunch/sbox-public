@@ -205,30 +205,44 @@ internal static class GameDrawExtract
 	/// in order) and the render thread has drawn the last frame: last frame's recordings are let go, then, when the frame may
 	/// draw on the render thread (<paramref name="record"/>), each game custom object a camera draws is recorded for it, kind
 	/// by kind. Afterwards <see cref="NotCovered"/> says whether the frame
-	/// may draw on the render thread.
+	/// may draw on the render thread. Each camera's drawings run in its own scene's scope, as a camera drawn on the main
+	/// thread runs them (<see cref="CameraComponent.DrawToRenderList"/>): <see cref="Time"/> is that scene's, not the engine's
+	/// real time.
 	/// </summary>
 	internal static void Extract( List<CameraComponent> cameras, bool record )
 	{
 		sceneCameras.Clear();
+		cameraScenes.Clear();
 		foreach ( var camera in cameras )
 		{
-			if ( camera.IsValid() && camera.SceneCamera is { } sceneCamera ) sceneCameras.Add( sceneCamera );
+			if ( !camera.IsValid() || camera.SceneCamera is not { } sceneCamera ) continue;
+			sceneCameras.Add( sceneCamera );
+			cameraScenes.Add( camera.Scene );
 		}
 
 		try
 		{
-			Extract( sceneCameras, record );
+			Extract( sceneCameras, cameraScenes, record );
 		}
 		finally
 		{
 			sceneCameras.Clear();
+			cameraScenes.Clear();
 		}
 	}
 
 	static readonly List<SceneCamera> sceneCameras = new();
 
-	/// <summary><see cref="Extract(List{CameraComponent}, bool)"/> for the scene cameras the frame draws, in order.</summary>
-	internal static void Extract( List<SceneCamera> cameras, bool record )
+	// The scene each of sceneCameras belongs to, by index: its drawings run in that scene's scope
+	static readonly List<Scene> cameraScenes = new();
+
+	/// <summary><see cref="Extract(List{CameraComponent}, bool)"/> for the scene cameras the frame draws, in order, with no scene's scope.</summary>
+	internal static void Extract( List<SceneCamera> cameras, bool record ) => Extract( cameras, null, record );
+
+	// The scene of the camera at index, if known (null: no scope)
+	static Scene SceneOf( List<Scene> scenes, int index ) => scenes is not null && index < scenes.Count ? scenes[index] : null;
+
+	static void Extract( List<SceneCamera> cameras, List<Scene> scenes, bool record )
 	{
 		ThreadSafe.AssertIsMainThread();
 		frame++;
@@ -282,15 +296,20 @@ internal static class GameDrawExtract
 			backend ??= new RecordingRenderBackend();
 			view ??= new RecordingFrameView();
 
-			// Each view's recording, its cost in a zone of its own
-			foreach ( var camera in cameras )
+			// Each view's recording, its cost in a zone of its own, in its camera's scene's scope
+			for ( int i = 0; i < cameras.Count; i++ )
 			{
 				using ( global::Borealis.Zones.CustomExtract.Start() )
-					RecordFor( camera );
+				using ( new ScenePushScope( SceneOf( scenes, i ) ) )
+					RecordFor( cameras[i] );
 			}
 
 			// Views the extract doesn't know (a reflection's, a nested camera's) that asked: recorded from the first camera
-			if ( cameras.Count > 0 ) RecordUnknownViews( cameras[0] );
+			if ( cameras.Count > 0 )
+			{
+				using ( new ScenePushScope( SceneOf( scenes, 0 ) ) )
+					RecordUnknownViews( cameras[0] );
+			}
 			covers = true;
 		}
 		finally
@@ -403,12 +422,15 @@ internal static class GameDrawExtract
 		}
 	}
 
-	// The slots the object's flags say it draws in for a camera's own view, if it has none for it yet
+	// The slots the object's flags say it draws in for a camera's own view, if it has none for it yet: one a frame drew in the
+	// camera's own view counts whatever target that view went into (the window, a capture's texture: its Instance), and is
+	// told by this extract's hash, which the slot only takes after this
 	static void Predict( Slots slots, RenderAttributes key, int mainHash, ObjectFlags flags )
 	{
 		foreach ( var slot in slots.List )
 		{
-			if ( slot.Camera == key && slot.IsMainView ) return;
+			if ( slot.Camera != key ) continue;
+			if ( !slot.ViewKnown || slot.CubeFace < 0 && (slot.ViewHash == 0 || slot.ViewHash == mainHash) ) return;
 		}
 
 		if ( (flags & ObjectFlags.IsOpaque) != 0 ) slots.List.Add( new Slot { Camera = key, Layer = SceneLayerType.Opaque, MainHash = mainHash } );

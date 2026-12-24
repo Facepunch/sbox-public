@@ -43,6 +43,7 @@ public sealed class CameraTool : ToolMode
 	void Place()
 	{
 		var view = Scene.Camera.IsValid() ? Scene.Camera.View.Transform : Player.EyeTransform;
+		if ( !LimitsSystem.CanPlace( this ) ) return;
 		Spawn( view, WriteConfiguration<CameraEntity>() );
 
 		// the usual toolgun shot, without ShootEffects' beam - the camera goes where you're standing, not where you aim

@@ -5,7 +5,7 @@
 		"DotNetRuntime1100"
 		{
 			"Process 1"     "%INSTALLDIR%\\_redist\\dotnet-runtime-11.0.0-win-x64.exe"
-			"Command 1"     "/passive /install"
+			"Command 1"     "/passive /install /norestart"
 			"NoCleanUp"     "1"
 		}
 	}

@@ -1,6 +1,7 @@
 using System;
 using Borealis.Backend;
 using Borealis.Slang;
+using Borealis.Slang.Native;
 using System.IO;
 using System.Threading;
 
@@ -18,16 +19,60 @@ internal static class GameSlangShaders
 	static Task running;
 	static bool again;
 
+	internal static void ConfigureWorkers()
+	{
+		SlangCompiler.CompileThreads = Environment.ProcessorCount;
+		SlangWorkers.EditorMemoryBudget = AvailableShaderMemory;
+	}
+
+	// Called under the worker queue lock. Sample once per half second, including during long builds.
+	static long nextSample;
+	static long budget;
+
+	static long AvailableShaderMemory()
+	{
+		var now = Environment.TickCount64;
+		if ( now < nextSample ) return budget;
+
+		var (physical, commit) = EditorContentBuild.AvailableMemory();
+		var available = Math.Min( physical, commit );
+		if ( OperatingSystem.IsLinux() )
+		{
+			const string prefix = "MemAvailable:";
+			try
+			{
+				foreach ( var line in File.ReadLines( "/proc/meminfo" ) )
+				{
+					if ( !line.StartsWith( prefix, StringComparison.Ordinal ) ) continue;
+					if ( long.TryParse( line.AsSpan( prefix.Length ).TrimEnd( " kB" ), out var kib ) ) available = kib << 10;
+					break;
+				}
+			}
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { }
+		}
+
+		if ( available == long.MaxValue )
+		{
+			// Without a live OS reading, only use the last GC sample to reduce the old eight-worker limit.
+			var memory = GC.GetGCMemoryInfo();
+			available = memory.MemoryLoadBytes > 0 ? memory.TotalAvailableMemoryBytes - memory.MemoryLoadBytes : 0;
+			available = Math.Min( available, EditorContentBuild.MemoryReserve + 8 * SlangWorkers.BytesPerWorker );
+		}
+
+		nextSample = now + 500;
+		return budget = available - EditorContentBuild.MemoryReserve;
+	}
+
 	/// <summary>Whether the project's shaders are compiling.</summary>
 	internal static bool IsCompiling => running is { IsCompleted: false };
 
 	static string GameFolder => Path.GetFullPath( EngineFileSystem.Root.GetFullPath( "/" ) );
 
-	/// <summary>The asset folders of the active projects (the game and its libraries).</summary>
+	/// <summary>The asset folders of the active projects.</summary>
 	static IEnumerable<string> Folders() => Project.All.Where( p => p.Active && p.HasAssetsPath() ).Select( p => Path.GetFullPath( p.GetAssetsPath() ) ).Distinct( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// The game's and its libraries' content as the Slang compiler's content roots: where their shaders' includes are found, as a
+	/// The active projects' content as the Slang compiler's content roots: where their shaders' includes are found, as a
 	/// shader includes a header by its content path, and what a compile names the sources it embeds by. Every compile of a
 	/// project's shaders must see the same roots, or each rewrites the other's compiled file.
 	/// </summary>
@@ -103,7 +148,7 @@ internal static class GameSlangShaders
 			failed = 0;
 			foreach ( var folder in Folders() )
 			{
-				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, message => Report( folder, message ), cancel ), cancel );
+				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, Report, SlangWorkers.WorkerLimit, Finished, cancel ), cancel );
 			}
 		}
 		while ( again && !cancel.IsCancellationRequested );
@@ -111,18 +156,18 @@ internal static class GameSlangShaders
 		return failed;
 	}
 
-	static void Report( string folder, string message )
+	static void Report( string message )
 	{
-		var compiled = message.EndsWith( $": {OfflineResult.Compiled}", StringComparison.Ordinal );
-		if ( compiled ) Log.Info( message );
+		if ( message.EndsWith( $": {OfflineResult.Compiled}", StringComparison.Ordinal ) ) Log.Info( message );
 		else Log.Warning( message );
+	}
 
-		// A shader's result, "path: Compiled" or "path: Failed", goes in the compile status with those the editor compiles
-		var failed = message.EndsWith( $": {OfflineResult.Failed}", StringComparison.Ordinal );
-		if ( !compiled && !failed ) return;
-
-		var path = Path.Combine( folder, message[..message.LastIndexOf( ": ", StringComparison.Ordinal )] );
-		MainThread.Queue( () => AssetCompiles.Finished( path, failed ? "Failed to compile, see the console" : null, shader: true ) );
+	/// <summary>
+	/// A shader's result goes in the compile status with those the editor compiles, with what its compile logged.
+	/// </summary>
+	static void Finished( string path, OfflineResult result, IReadOnlyList<string> log )
+	{
+		MainThread.Queue( () => ShaderCompiles.Finished( path, result != OfflineResult.Failed, log ) );
 	}
 
 	/// <summary>A project folder's Slang files to ship: sources, headers and their offline compiles, as (absolute, relative) paths.</summary>

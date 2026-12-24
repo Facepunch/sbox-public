@@ -13,6 +13,11 @@ internal sealed class TestConnection : Connection
 
 	public List<Message> Messages { get; } = new();
 
+	/// <summary>
+	/// Every packet as it went on the wire, before decoding.
+	/// </summary>
+	public List<byte[]> Wire { get; } = new();
+
 	public override bool IsHost { get; }
 
 	public TestConnection( Guid id, bool isHost = false )
@@ -41,8 +46,10 @@ internal sealed class TestConnection : Connection
 		if ( data[0] == FlagChunk )
 			throw new NotImplementedException( "TestConnection does not support chunked messages" );
 
-		// Decode the wire envelope and dispatch by InternalMessageType.
-		var decoded = Connection.Decode( data );
+		Wire.Add( data.ToArray() );
+
+		// Decode the wire envelope with the scene baseline this peer would have, and dispatch by InternalMessageType.
+		var decoded = Connection.Decode( data, JoinBaseline );
 		var reader = ByteStream.CreateReader( decoded );
 
 		var type = reader.Read<InternalMessageType>();

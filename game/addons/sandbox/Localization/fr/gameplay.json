@@ -50,12 +50,5 @@
     "effects.group.lens_motion": "Objectif et mouvement",
     "effects.group.detail_texture": "Détails et texture",
     "effects.group.art_styles": "Styles artistiques",
-    "effects.group.effects": "Effets",
-    "freecam.title": "Caméra libre",
-    "freecam.timescale": "Échelle de temps",
-    "freecam.smoothing": "Lissage de la caméra",
-    "freecam.depth_of_field": "Profondeur de champ",
-    "freecam.blur": "Intensité du flou",
-    "freecam.focal_distance": "Distance de mise au point",
-    "freecam.focal_range": "Plage de mise au point"
+    "effects.group.effects": "Effets"
 }

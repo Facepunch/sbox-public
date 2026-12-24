@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<Import Project="../CodeGen.Targets" />
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<AssemblyName>Sandbox.Graphics</AssemblyName>
+		<OutputPath>../../game/bin/managed</OutputPath>
+		<LangVersion>15</LangVersion>
+		<NoWarn>1701;1702;1591</NoWarn>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../Borealis.Content/Borealis.Content.csproj" />
+		<ProjectReference Include="../Borealis.Shaders/Borealis.Shaders.csproj" />
+		<ProjectReference Include="../Borealis.Drawing/Borealis.Drawing.csproj" />
+		<ProjectReference Include="../Borealis.ShaderRuntime/Borealis.ShaderRuntime.csproj" />
+		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
+		<ProjectReference Include="../ThirdParty/Topten.RichTextKit/Topten.RichTextKit.csproj" />
+		<ProjectReference Include="../Sandbox.Reflection/Sandbox.Reflection.csproj" />
+		<ProjectReference Include="../Sandbox.System/Sandbox.System.csproj" />
+		<PackageReference Include="SkiaSharp" Version="4.157.2" />
+		<PackageReference Include="Svg.Skia" Version="2.0.0.4" />
+	</ItemGroup>
+
+</Project>

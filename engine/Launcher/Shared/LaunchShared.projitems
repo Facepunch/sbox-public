@@ -14,8 +14,21 @@
     <Compile Include="$(MSBuildThisFileDirectory)LauncherEnvironment.cs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Each gen0 GC scans the multi-GB old heap's cards (12-55 ms), so the 8 MB default budget paused the game every few seconds -->
+    <!--
+      The garbage collector's settings, as runtimeconfig properties. A runtime has one collector, the stock one or Satori, and
+      each reads its own names and ignores the other's, so the same launchers configure whichever they run on.
+    -->
+    <!-- Stock: each gen0 GC scans the multi-GB old heap's cards (12-55 ms), so the 8 MB default budget paused the game every few seconds. Satori doesn't read it. -->
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="67108864" />
+    <!--
+      Satori (System.GC.Satori.<Name>, decimal; a DOTNET_gc<Name> environment variable, in hex, wins over it): a gen1 collection
+      when the young generations have grown to Gen1Target percent of what they kept at the last collection, a gen2 when the
+      heap has grown to Gen2Target percent of what the last gen2 kept. These are lower than its defaults (400 and 200): it
+      collects about twice as often, but its longest stop of every thread is shorter and it holds less memory beyond what's
+      live. The [Runtime] log line shows what the collector read. docs/reference/internals.md lists the rest.
+    -->
+    <RuntimeHostConfigurationOption Include="System.GC.Satori.Gen1Target" Value="200" />
+    <RuntimeHostConfigurationOption Include="System.GC.Satori.Gen2Target" Value="150" />
   </ItemGroup>
   <ItemGroup Condition="'$(ApplicationIcon)' != ''">
     <!-- SdlWindow sets the macOS Dock icon from this; macOS has no exe icon -->

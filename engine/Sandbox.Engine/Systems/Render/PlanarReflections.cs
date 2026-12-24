@@ -4,9 +4,9 @@ namespace Sandbox.Rendering;
 
 /// <summary>
 /// Gives each top-level view the planar reflection it needs from its world's <see cref="SceneReflectionPlane"/>s, as
-/// the view's layers are set up. The reflection is another top-level view that depends on nothing else this frame:
-/// it's unshadowed, so it issues before every view, starting its light setup and recording first, and submits to the
-/// GPU just before its view. That bounds the cost whatever a level places: one reflection per view, for the plane
+/// the view's layers are set up. The reflection is another top-level view that depends on nothing else this frame, so it
+/// issues before its view, starting its light setup and recording first, and submits to the GPU just before it. It
+/// draws the sun's shadow cascades for its view, which takes them, and shades with them too. That bounds the cost whatever a level places: one reflection per view, for the plane
 /// whose reflecting area covers the most of the screen (planes lying on one plane share it), and none for areas
 /// outside the view, behind it, or under <see cref="MinScreenCoverage"/>. The view's attributes publish the reflection
 /// (<c>HasPlanarReflection</c>, <c>PlanarReflectionPlane</c>, ...): materials on that plane sample it, everything
@@ -159,7 +159,7 @@ internal static class PlanarReflections
 		bool unclipped = eyeHeight <= MathF.Max( 0.5f, clipOffset ) + zNear * 2;
 
 		var (width, height) = RenderTarget.ScaleDownSize( viewportSize, downsample );
-		var target = RenderTarget.GetCaptureTemporary( width, height, ImageFormat.RGBA16161616F, ImageFormat.Default, "Planar reflection" );
+		var target = RenderTarget.GetCaptureTemporary( width, height, ImageFormat.RGBA16161616F, ImageFormat.Default, "Planar reflection", camera, viewportSize );
 
 		return new Reflection
 		{

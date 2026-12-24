@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Backend.Upscalers;
 using Borealis.Vulkan;
 using System.IO;
 using System.IO.Compression;
@@ -22,6 +23,8 @@ public abstract class GpuTest
 	/// <summary>With <see cref="GpuAssistedValidation"/>, whether it also checks descriptors in the shader itself (<see cref="DeviceOptions.GpuAssistedDescriptorChecks"/>).</summary>
 	protected virtual bool GpuAssistedDescriptorChecks => true;
 
+	protected virtual bool DlssExtensions => false;
+
 	public TestContext TestContext { get; set; }
 
 	[TestInitialize]
@@ -39,6 +42,8 @@ public abstract class GpuTest
 				GpuAssistedValidation = GpuAssistedValidation,
 				GpuAssistedDescriptorChecks = GpuAssistedDescriptorChecks,
 				Presentation = false,
+				OptionalInstanceExtensions = DlssExtensions ? TemporalUpscaler.DlssInstanceExtensions() : null,
+				OptionalDeviceExtensions = DlssExtensions ? TemporalUpscaler.DlssDeviceExtensions : null,
 				Message = m =>
 				{
 					lock ( messages ) messages.Add( m );

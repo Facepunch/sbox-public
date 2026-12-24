@@ -5,6 +5,7 @@ import sbox.pass.v1;
 // HUD
 [Attribute( "HudTexture" )] Texture2D Hud;
 [Attribute( "HudInvSize" )] float2 HudInvSize;
+[Attribute( "HudOffset" )] float2 HudOffset; // from the screen to where this area is in the HUD texture, in pixels
 
 // frame buffer
 [Engine( EngineResource.FrameBufferCopy ), Srgb] Texture2D Frame;
@@ -44,7 +45,7 @@ float ScanlineMask( float flPixelY )
 float4 MainPs( UiInput i ) : SV_Target0
 {
 	float2 vPixel = i.vPositionPs.xy;
-	float2 vHudUv = vPixel * HudInvSize;
+	float2 vHudUv = ( vPixel + HudOffset ) * HudInvSize;
 
 	float2 vNdc = i.vPositionSs.xy / i.vPositionSs.w;
 	float2 vFrameUv = ( float2( vNdc.x, -vNdc.y ) * 0.5 + 0.5 ) * FrameRect.zw;
