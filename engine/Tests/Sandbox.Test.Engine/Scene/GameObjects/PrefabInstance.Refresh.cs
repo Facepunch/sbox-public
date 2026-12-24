@@ -57,6 +57,31 @@ public partial class PrefabInstanceTest
 		Assert.AreEqual( 42, restoredItem.Components.Get<PrefabInstanceStatComponent>().Number );
 	}
 
+	/// <summary>
+	/// Reloading an unchanged prefab and refreshing its instances must not reorder the id lookup in the saved scene.
+	/// </summary>
+	[TestMethod]
+	public void SavedIdLookupOrderSurvivesPrefabReload()
+	{
+		using var registration = RegisterBasicPrefab( out var prefab );
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var instance = prefab.Clone();
+
+		JsonObject SaveLookup() => scene.CreateSceneFile().GameObjects.Single()["__PrefabIdToInstanceId"].AsObject();
+		var before = SaveLookup();
+
+		// Saving the prefab reloads its cached scene, without changing any content.
+		prefab.ToPrefabFile();
+		instance.UpdateFromPrefab();
+		var after = SaveLookup();
+
+		Assert.AreEqual( before.ToJsonString(), after.ToJsonString() );
+		CollectionAssert.AreEqual(
+			new[] { RootGuid, RootCompGuid, ChildAGuid, ChildACompGuid, ChildBGuid },
+			after.Select( x => x.Key ).ToArray() );
+	}
+
 	[TestMethod]
 	public void PrefabRootGuidReplacementRemovesOldRegistration()
 	{
