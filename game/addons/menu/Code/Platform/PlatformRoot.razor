@@ -59,10 +59,13 @@
 
     <ShelfPanel @ref="Shelves" Hidden=@PlatformMenu.IsSwitching />
 
-    @if ( SettingsPage is not null && !PlatformMenu.IsSwitching )
-    {
-        <PlatformSettings @ref="SettingsPanel" Category=@SettingsPage OnClose=@CloseSettings />
-    }
+    @* Keep settings below the dock and side panels even when Razor moves a fading panel to the end of its parent. *@
+    <div class="settings-slot @(PlatformMenu.IsSwitching ? "hidden" : "")">
+        @if ( SettingsPage is not null && !PlatformMenu.IsSwitching )
+        {
+            <PlatformSettings @ref="SettingsPanel" Category=@SettingsPage OnClose=@CloseSettings />
+        }
+    </div>
 
     <div class="catcher @(ClicksOff ? "on" : "")" onclick=@ClickedOff></div>
 
