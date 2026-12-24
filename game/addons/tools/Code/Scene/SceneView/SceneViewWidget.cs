@@ -295,7 +295,7 @@ public partial class SceneViewWidget : Widget
 
 file class ViewportToolBar : Widget
 {
-	Layout _sidebar;
+	readonly ScrollArea _sidebar;
 	Layout _toolbar;
 	Layout _footer;
 	readonly SceneViewWidget _sceneViewWidget;
@@ -313,7 +313,16 @@ file class ViewportToolBar : Widget
 		_footer = Layout.AddRow();
 
 		_toolbar = middle.AddColumn();
-		_sidebar = middle.AddColumn();
+		_sidebar = middle.Add( new ScrollArea( this )
+		{
+			FixedWidth = 240,
+			FocusMode = FocusMode.None,
+			HorizontalSizeMode = SizeMode.Flexible,
+			VerticalSizeMode = SizeMode.Flexible,
+			HorizontalScrollbarMode = ScrollbarMode.Off,
+			Canvas = new Widget { Layout = Layout.Column() },
+			Visible = false
+		} );
 	}
 
 	void OnToolChanged()
@@ -325,7 +334,7 @@ file class ViewportToolBar : Widget
 		var subTool = _sceneViewWidget?.Tools?.CurrentSubTool;
 
 		_toolbar?.Clear( true );
-		_sidebar?.Clear( true );
+		_sidebar.Canvas.Layout.Clear( true );
 		_footer?.Clear( true );
 
 		// Update toolbar contents
@@ -339,17 +348,11 @@ file class ViewportToolBar : Widget
 		// Update sidebar
 		var toolWidget = subTool?.CreateToolSidebar() ?? rootTool?.CreateToolSidebar();
 
+		_sidebar.Visible = toolWidget.IsValid();
 		if ( toolWidget.IsValid() )
 		{
-			var scroller = new ScrollArea( null );
-			scroller.FixedWidth = 240;
-			scroller.FocusMode = FocusMode.None;
 			toolWidget.FixedWidth = 240;
-			scroller.HorizontalSizeMode = SizeMode.Flexible;
-			scroller.VerticalSizeMode = SizeMode.Flexible;
-			scroller.HorizontalScrollbarMode = ScrollbarMode.Off;
-			scroller.Canvas = toolWidget;
-			_sidebar.Add( scroller );
+			_sidebar.Canvas.Layout.Add( toolWidget );
 		}
 
 		// Update footer
@@ -374,6 +377,9 @@ file class ViewportToolBar : Widget
 
 		if ( _activeTool != tool || (selectionHash != _selectionHash && (tool?.RebuildSidebarOnSelectionChange ?? false)) )
 		{
+			if ( _activeTool != tool )
+				_sidebar.VerticalScrollbar.Value = 0;
+
 			_activeTool = tool;
 			_selectionHash = selectionHash;
 			OnToolChanged();
