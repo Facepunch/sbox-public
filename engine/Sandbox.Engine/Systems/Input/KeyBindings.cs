@@ -23,13 +23,27 @@ internal static partial class KeyBindings
 		config = new();
 	}
 
-	static JsonObject Parse( string json ) => JsonNode.Parse( json, new JsonNodeOptions { PropertyNameCaseInsensitive = true } ).AsObject();
-
+	/// <summary>
+	/// Merge in default bindings, the last one for a key wins. KeyValues files can repeat a key, which
+	/// <see cref="JsonObject"/> throws on, so this reads the elements instead.
+	/// </summary>
 	internal static void LoadDefaults( string json )
 	{
-		if ( Parse( json )["bindings"] is not JsonObject section ) return;
-		foreach ( var (name, value) in section )
-			if ( value is JsonValue ) defaults[name] = value.ToString();
+		using var document = JsonDocument.Parse( json );
+		foreach ( var section in document.RootElement.EnumerateObject() )
+		{
+			if ( section.Value.ValueKind != JsonValueKind.Object ) continue;
+			if ( !section.Name.Equals( "bindings", StringComparison.OrdinalIgnoreCase ) ) continue;
+
+			foreach ( var binding in section.Value.EnumerateObject() )
+			{
+				var value = binding.Value;
+				if ( value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.Null ) continue;
+
+				// Not JsonElement.ToString, that capitalizes true and false
+				defaults[binding.Name] = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
+			}
+		}
 	}
 
 	internal static void SetBinding( ButtonCode code, string command, bool user = true )

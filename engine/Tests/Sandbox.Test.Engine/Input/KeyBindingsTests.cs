@@ -1,5 +1,6 @@
 using NativeEngine;
 using Sandbox.Engine;
+using System;
 using System.Text.Json.Nodes;
 
 namespace EngineTests;
@@ -76,6 +77,46 @@ public class KeyBindingsTests
 		Assert.AreEqual( "", KeyBindings.GetBinding( ButtonCode.KEY_W ) );
 		Assert.AreEqual( "+left", KeyBindings.GetBinding( ButtonCode.KEY_A ) );
 		Assert.AreEqual( "say hello", KeyBindings.GetBinding( ButtonCode.KEY_B ) );
+	}
+
+	/// <summary>
+	/// Native startup aborts when loading the defaults throws, and KeyValues allows a key to be repeated.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "F1" )]
+	[DataRow( "f1" )]
+	public void RepeatedKeyInDefaultsFileUsesTheLastBinding( string repeated )
+	{
+		var text = "\"config\" { \"bindings\" { \"F1\" \"first\" \"F2\" \"other\" \"" + repeated + "\" \"last\" } }";
+		var loaded = false;
+		Exception error = null;
+		try
+		{
+			loaded = KeyBindings.LoadLegacyDefaults( text );
+		}
+		catch ( Exception e )
+		{
+			error = e;
+		}
+
+		Assert.IsNull( error, $"Loading the defaults threw: {error?.Message}" );
+		Assert.IsTrue( loaded );
+		KeyBindings.ResetToDefaults();
+		Assert.AreEqual( "last", KeyBindings.GetBinding( ButtonCode.KEY_F1 ) );
+		Assert.AreEqual( "other", KeyBindings.GetBinding( ButtonCode.KEY_F2 ) );
+	}
+
+	/// <summary>
+	/// Defaults that aren't strings bind their JSON text, so booleans stay lowercase.
+	/// </summary>
+	[TestMethod]
+	public void BooleanAndNumberDefaultsBindTheirJsonText()
+	{
+		KeyBindings.LoadDefaults( """{"bindings":{"F1":true,"F2":false,"F3":5}}""" );
+		KeyBindings.ResetToDefaults();
+		Assert.AreEqual( "true", KeyBindings.GetBinding( ButtonCode.KEY_F1 ) );
+		Assert.AreEqual( "false", KeyBindings.GetBinding( ButtonCode.KEY_F2 ) );
+		Assert.AreEqual( "5", KeyBindings.GetBinding( ButtonCode.KEY_F3 ) );
 	}
 
 	[TestMethod]
