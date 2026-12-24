@@ -73,9 +73,9 @@ internal abstract class ComponentData<T> : IEnumerable<T>, IDataStream where T :
 
 	void IDataStream.AllocateMultiple( int count )
 	{
-		_list.Capacity += count;
-		for ( var i = 0; i < count; i++ )
-			_list.Add( default );
+		var start = _list.Count;
+		CollectionsMarshal.SetCount( _list, start + count );
+		CollectionsMarshal.AsSpan( _list )[start..].Clear();
 	}
 
 	void IDataStream.Reserve( int capacity ) => _list.EnsureCapacity( capacity );
@@ -86,6 +86,17 @@ internal class ComponentList<T> : IEnumerable<T>
 	private readonly List<T> _list = new();
 	private readonly List<bool> _active = new();
 	private readonly Dictionary<string, IDataStream> _streams = new();
+
+	public bool IsPacked => !_active.Contains( false );
+
+	// Connectivity uses list indices, so a packed list can be copied into an empty mesh verbatim.
+	public void CopyPackedTopologyFrom( ComponentList<T> source )
+	{
+		_list.AddRange( source._list );
+		_active.AddRange( source._active );
+		foreach ( var stream in _streams.Values )
+			stream.AllocateMultiple( source.Count );
+	}
 
 	public int Count => _list.Count;
 

@@ -828,7 +828,7 @@ public partial class TreeView : BaseItemWidget
 
 	protected override void OnSelectionAdded( object item )
 	{
-		if ( SelectedItems.Count() > 1 )
+		if ( Selection.Count > 1 )
 		{
 			return;
 		}

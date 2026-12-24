@@ -384,15 +384,8 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 	{
 		foreach ( var component in SelectedMeshes )
 		{
-			var mesh = component.Mesh;
-
-			foreach ( var hEdge in mesh.HalfEdgeHandles )
-			{
-				if ( hEdge.Index > mesh.GetOppositeHalfEdge( hEdge ).Index )
-					continue;
-
-				yield return new MeshEdge( component, hEdge );
-			}
+			foreach ( var edge in component.Mesh.GetVisibleEdgeHandles() )
+				yield return new MeshEdge( component, edge );
 		}
 	}
 

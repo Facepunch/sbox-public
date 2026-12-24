@@ -65,7 +65,7 @@ partial class EdgeTool
 		foreach ( var (vertex, start, left, right) in _slide )
 		{
 			var target = amount < 0 ? left : right;
-			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, Vector3.Lerp( start, target, MathF.Abs( amount ) ) );
+			SetDragPosition( vertex, Vector3.Lerp( start, target, MathF.Abs( amount ) ) );
 		}
 
 		OnUpdateDrag();

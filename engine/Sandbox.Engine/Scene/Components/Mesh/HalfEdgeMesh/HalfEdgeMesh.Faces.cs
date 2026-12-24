@@ -171,8 +171,15 @@ partial class Mesh
 
 	public void FindVerticesConnectedToFaces( IReadOnlyList<FaceHandle> pFaceList, int nNumFaces, out VertexHandle[] outVertices )
 	{
+		var indices = IndexFaceVertices( pFaceList, nNumFaces );
+		outVertices = new VertexHandle[indices.Count];
+		foreach ( var (vertex, index) in indices )
+			outVertices[index] = vertex;
+	}
+
+	Dictionary<VertexHandle, int> IndexFaceVertices( IReadOnlyList<FaceHandle> pFaceList, int nNumFaces )
+	{
 		var uniqueVertices = new Dictionary<VertexHandle, int>();
-		var i = 0;
 		for ( var iFace = 0; iFace < nNumFaces; ++iFace )
 		{
 			var hFace = pFaceList[iFace];
@@ -184,17 +191,14 @@ partial class Mesh
 			var hCurrentEdge = hStartEdge;
 			do
 			{
-				if ( !uniqueVertices.ContainsKey( hCurrentEdge.Vertex ) )
-					uniqueVertices.Add( hCurrentEdge.Vertex, i++ );
+				uniqueVertices.TryAdd( hCurrentEdge.Vertex, uniqueVertices.Count );
 
 				hCurrentEdge = GetNextEdgeInFaceLoop( hCurrentEdge );
 			}
 			while ( hCurrentEdge != hStartEdge );
 		}
 
-		outVertices = new VertexHandle[uniqueVertices.Count];
-		foreach ( var hVertex in uniqueVertices )
-			outVertices[hVertex.Value] = hVertex.Key;
+		return uniqueVertices;
 	}
 
 	public void FindFullEdgesConnectedToFaces( IReadOnlyList<FaceHandle> pFaceList, int nNumFaces, out HalfEdgeHandle[] pOutEdgeList, out int[] pOutEdgeFaceCounts )

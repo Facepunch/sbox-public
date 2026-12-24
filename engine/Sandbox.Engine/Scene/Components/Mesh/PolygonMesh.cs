@@ -4113,26 +4113,28 @@ public sealed partial class PolygonMesh : IJsonConvert
 			scale.x = (scale.x.AlmostEqual( 0.0f ) || float.IsNaN( scale.x )) ? defaultScale : scale.x;
 			scale.y = (scale.y.AlmostEqual( 0.0f ) || float.IsNaN( scale.y )) ? defaultScale : scale.y;
 
-			GetFaceVerticesConnectedToFace( hFace, out var faceVertices );
-			var numVertices = faceVertices.Length;
-
-			for ( var iVertex = 0; iVertex < numVertices; ++iVertex )
+			bool changed = false;
+			var first = hFace.Edge;
+			var edge = first;
+			if ( !first.IsValid ) continue;
+			do
 			{
-				var hFaceVertex = faceVertices[iVertex];
-				var hVertex = GetVertexConnectedToFaceVertex( hFaceVertex );
-
-				var position = Positions[hVertex];
+				var position = Positions[edge.Vertex];
 				var worldPos = transform.PointToWorld( position );
 
 				var u = Vector3.Dot( axisU, worldPos ) / scale.x + offset.x;
 				var v = Vector3.Dot( axisV, worldPos ) / scale.y + offset.y;
 
 				var texCoord = new Vector2( u / MathF.Max( textureSize.x, 1.0f ), v / MathF.Max( textureSize.y, 1.0f ) );
-				TextureCoord[hFaceVertex] = texCoord;
-			}
-		}
+				changed |= !TextureCoord[edge].Equals( texCoord );
+				TextureCoord[edge] = texCoord;
+				edge = edge.NextEdge;
+			} while ( edge != first );
 
-		_isDirty = true;
+			// A moving face already rewrites its UVs along with its positions.
+			if ( changed && _dirtyVertexFaces.GetValueOrDefault( hFace ) < VertexChange.Surface )
+				_isDirty = true;
+		}
 	}
 
 	internal static bool CalcTextureBasisFromUVs( ReadOnlySpan<Vector3> vVertPos, ReadOnlySpan<Vector2> vTexCoord, out Vector3 vOutU, out Vector3 vOutV )
@@ -4756,7 +4758,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	/// </summary>
 	bool _keepVertexData;
 
-	internal Model UpdateVertexData( Model source )
+	internal Model UpdateVertexData( Model source, Preview[] preview = null )
 	{
 		if ( _dirtyVertexFaces.Count == 0 ) return null;
 
@@ -4807,7 +4809,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 			{
 				WriteFaceVertices( face, vertices );
 				if ( change == VertexChange.Geometry )
-					UpdateFaceGeometry( range, submesh, vertices );
+					UpdateFaceGeometry( range, submesh, vertices, preview?[range.SubmeshIndex] );
 			}
 			else
 			{
@@ -4819,6 +4821,13 @@ public sealed partial class PolygonMesh : IJsonConvert
 					vertex.Color = Colors[edge];
 					edge = edge.NextEdge;
 				}
+			}
+
+			if ( preview?[range.SubmeshIndex] is { } part )
+			{
+				part.Vertices.SetData( vertices, range.RenderStart );
+				part.LocalBounds = submesh.Bounds;
+				continue;
 			}
 
 			if ( !_keepVertexData )
@@ -4891,10 +4900,20 @@ public sealed partial class PolygonMesh : IJsonConvert
 		return true;
 	}
 
+	// A topology preview already built the render buffers. Add collision only when the edit is applied.
+	internal bool HasPreviewBuffers { get; set; }
+	internal bool NeedsRenderUpdate => IsDirty || IsLightmapDirty || IsVertexDataDirty;
+
 	/// <summary>
 	/// Triangulate the polygons into a model with the selected collision type.
 	/// </summary>
 	public Model Rebuild( MeshComponent.CollisionType collision = MeshComponent.CollisionType.None )
+	{
+		BuildRenderMeshes();
+		return CreateModel( collision );
+	}
+
+	internal void BuildRenderMeshes()
 	{
 		BuildSubmeshes();
 
@@ -4936,13 +4955,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 		// The new buffers already hold the current blends and colors
 		_dirtyVertexFaces.Clear();
 
-		var model = CreateModel( collision );
-
 		// Only retain vertex data for paint updates. The GPU has already taken a copy.
 		foreach ( var submesh in _submeshes )
 			submesh.ReleaseBuffers( _keepVertexData );
-
-		return model;
 	}
 
 	/// <summary>
@@ -5045,7 +5060,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	// A displaced quad can flip diagonals. Match the final build while keeping
 	// the original picking model alive for the duration of the stroke.
-	void UpdateFaceGeometry( FaceMesh range, Submesh submesh, ReadOnlySpan<MeshVertex> vertices )
+	void UpdateFaceGeometry( FaceMesh range, Submesh submesh, ReadOnlySpan<MeshVertex> vertices, Preview preview )
 	{
 		var positions = CollectionsMarshal.AsSpan( _meshVertices ).Slice( range.VertexStart, range.VertexCount );
 		for ( int i = 0; i < vertices.Length; i++ )
@@ -5070,7 +5085,11 @@ public sealed partial class PolygonMesh : IJsonConvert
 			current[i] = index;
 			indices[i] += range.RenderStart;
 		}
-		if ( changed ) submesh.Mesh.SetIndexBufferData( indices, range.RenderIndexStart );
+		if ( !changed ) return;
+		if ( preview is not null )
+			preview.Indices.SetData( indices, range.RenderIndexStart );
+		else
+			submesh.Mesh.SetIndexBufferData( indices, range.RenderIndexStart );
 	}
 
 	Span<int> TriangulateLocalFace( Span<Vector3> positions, Span<int> scratch = default )

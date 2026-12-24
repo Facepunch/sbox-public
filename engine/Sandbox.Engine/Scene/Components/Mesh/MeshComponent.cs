@@ -59,6 +59,11 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			field = value;
 
 			_sceneObject?.ColorTint = Color;
+			if ( _preview is not null )
+			{
+				foreach ( var part in _preview )
+					if ( part is not null ) part.ColorTint = Color;
+			}
 		}
 	} = Color.White;
 
@@ -119,12 +124,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			if ( field == value ) return;
 
 			field = value;
-			if ( _sceneObject.IsValid() )
-			{
-				_sceneObject.Flags.CastShadows = RenderType != ShadowRenderType.Off;
-				_sceneObject.Flags.CastShadowsTwoSided = RenderType == ShadowRenderType.TwoSided;
-				_sceneObject.Flags.ExcludeGameLayer = RenderType == ShadowRenderType.ShadowsOnly;
-			}
+			if ( _sceneObject.IsValid() ) UpdateRenderFlags();
 		}
 	} = ShadowRenderType.On;
 
@@ -162,6 +162,28 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	Model RenderModel => _paintedModel ?? Model;
 	Model _paintedModel;
 	RealTimeUntil _nextPaintPreview;
+	PolygonMesh.Preview[] _preview;
+	bool _previewActive;
+
+	internal bool PreviewFinished => !_previewActive && _sceneObject?.RenderObject is Borealis.MeshObject { Mesh: not null };
+
+	bool CanPreview => _sceneObject.IsValid() && _sceneObject.World.Render?.OnDevice == true;
+
+	void ShowPreview( PolygonMesh mesh, bool committed = false )
+	{
+		mesh.UpdatePreview( _sceneObject, ref _preview );
+		_previewActive = !committed;
+		UpdateRenderFlags();
+	}
+
+	void DeletePreview()
+	{
+		if ( _preview is null ) return;
+		foreach ( var part in _preview )
+			part?.Delete();
+		_preview = null;
+		_previewActive = false;
+	}
 
 	public override bool IsConcave => Collision == CollisionType.Mesh;
 
@@ -208,6 +230,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 
 	void DeleteSceneObject()
 	{
+		DeletePreview();
 		DeleteEditorRenderData();
 
 		if ( !_sceneObject.IsValid() ) return;
@@ -223,6 +246,9 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+
+		if ( _preview is not null && PreviewFinished )
+			DeletePreview();
 
 		UpdateMesh();
 	}
@@ -241,13 +267,28 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		if ( !editor && (_builtMesh is null || _builtCollision == Collision) ) return;
 
 		var mesh = Mesh;
-		var rebuild = (editor && (_builtMesh != mesh || mesh?.IsDirty == true)) || mesh?.IsLightmapDirty == true;
+		var preview = editor && EditorRenderFlags.HasFlag( MeshRenderFlags.Preview );
+		var current = preview ? _editorMesh : _builtMesh;
+		var rebuild = (editor && (current != mesh || mesh?.IsDirty == true)) || mesh?.IsLightmapDirty == true;
 		var collision = !rebuild && _builtMesh is not null && _builtCollision != Collision;
 		var vertexData = !rebuild && !collision && editor && mesh?.IsVertexDataDirty == true;
 
 		// Nearly every frame there is nothing to do, and the body check below is a cache miss per mesh
 		if ( !rebuild && !collision && !vertexData ) return;
 		if ( !Active || !PhysicsBody.IsValid() ) return;
+
+		if ( preview && mesh is not null && CanPreview )
+		{
+			mesh.SetSmoothingAngle( SmoothingAngle );
+			if ( mesh.NeedsRenderUpdate || (mesh != _builtMesh && !mesh.HasPreviewBuffers) )
+			{
+				mesh.BuildRenderMeshes();
+				mesh.HasPreviewBuffers = true;
+			}
+			ShowPreview( mesh );
+			UpdateEditorRenderData();
+			return;
+		}
 
 		if ( rebuild )
 		{
@@ -259,6 +300,15 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		}
 		else
 		{
+			if ( mesh.HasGeometryEdits && CanPreview )
+			{
+				if ( !_previewActive ) ShowPreview( mesh );
+
+				mesh.UpdateVertexData( Model, _preview );
+				UpdateEditorRenderData( positionsChanged: true );
+				return;
+			}
+
 			// Publishing a vertex preview creates a render model. Coalesce fast brush
 			// updates without dropping dirty vertices or delaying an explicit rebuild.
 			if ( !immediate && !_nextPaintPreview ) return;
@@ -287,6 +337,11 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		if ( _sceneObject.IsValid() )
 		{
 			_sceneObject.Transform = Transform.InterpolatedWorld;
+			if ( _preview is not null )
+			{
+				foreach ( var part in _preview )
+					if ( part is not null ) part.Transform = _sceneObject.Transform;
+			}
 		}
 		if ( Scene.IsEditor )
 		{
@@ -410,7 +465,10 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		}
 
 		var model = Model;
-		if ( _builtMesh != Mesh || Mesh?.IsDirty == true || Mesh?.IsLightmapDirty == true || !model.IsValid() )
+		var fromPreview = Mesh is { HasPreviewBuffers: true, NeedsRenderUpdate: false };
+		if ( fromPreview )
+			model = Mesh.CreateModel( Collision );
+		else if ( _builtMesh != Mesh || Mesh?.IsDirty == true || Mesh?.IsLightmapDirty == true || !model.IsValid() )
 			model = Mesh?.Rebuild( Collision );
 		else
 		{
@@ -422,6 +480,17 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 
 		_builtMesh = Mesh;
 		SetModel( model );
+		if ( Scene.IsEditor && CanPreview && Mesh is not null )
+		{
+			// A mesh created in preview mode has no committed surface to pick yet.
+			var preview = EditorRenderFlags.HasFlag( MeshRenderFlags.Preview );
+			_sceneObject.RenderingEnabled = !preview;
+			Mesh.HasPreviewBuffers = preview;
+			if ( preview )
+				ShowPreview( Mesh );
+			else if ( fromPreview && _preview is null )
+				ShowPreview( Mesh, committed: true );
+		}
 	}
 
 	void SetModel( Model model )
@@ -459,6 +528,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			_sceneObject.UpdateFlagsBasedOnMaterial();
 		}
 
+		_previewActive = false;
 		UpdateSceneObject();
 	}
 
@@ -476,10 +546,26 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		_sceneObject.ColorTint = Color;
 		if ( RenderOrder != 0 ) _sceneObject.Attributes.Set( "RenderOrder", RenderOrder );
 		if ( DisabledInLowQuality ) _sceneObject.Flags.SetFlag( Rendering.SceneObjectFlags.DisabledInLowQuality, true );
-		_sceneObject.Flags.CastShadows = RenderType != ShadowRenderType.Off;
-		_sceneObject.Flags.CastShadowsTwoSided = RenderType == ShadowRenderType.TwoSided;
-		_sceneObject.Flags.ExcludeGameLayer = RenderType == ShadowRenderType.ShadowsOnly;
+		UpdateRenderFlags();
 		UpdateLightmap();
+	}
+
+	void UpdateRenderFlags()
+	{
+		// RenderingEnabled also controls mesh picking. Keep the committed model traceable.
+		Apply( _sceneObject, _previewActive );
+		if ( _preview is not null )
+		{
+			foreach ( var part in _preview )
+				if ( part is not null ) Apply( part, false );
+		}
+
+		void Apply( SceneObject obj, bool hidden )
+		{
+			obj.Flags.CastShadows = !hidden && RenderType != ShadowRenderType.Off;
+			obj.Flags.CastShadowsTwoSided = RenderType == ShadowRenderType.TwoSided;
+			obj.Flags.ExcludeGameLayer = hidden || RenderType == ShadowRenderType.ShadowsOnly;
+		}
 	}
 
 	/// <summary>
@@ -497,6 +583,11 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		if ( Scene.IsEditor )
 		{
 			_sceneObject.Tags.Add( "editor_mesh" );
+			if ( _preview is not null )
+			{
+				foreach ( var part in _preview )
+					part?.Tags.SetFrom( _sceneObject.Tags );
+			}
 			UpdateEditorRenderState();
 		}
 	}

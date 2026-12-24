@@ -26,8 +26,7 @@ partial class BevelTool
 			serialized.OnPropertyStartEdit += _ => _tool.BeginParameterEdit();
 			serialized.OnPropertyFinishEdit += OnParametersFinished;
 
-			var control = sheet.AddRow( property );
-			control.OnChildValuesChanged += _ => _tool.UpdateBevel();
+			sheet.AddRow( property );
 			row.Add( sheet );
 
 			row = group.AddRow();

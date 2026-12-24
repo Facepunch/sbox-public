@@ -192,8 +192,11 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 	{
 		foreach ( var component in SelectedMeshes )
 		{
-			foreach ( var hVertex in component.Mesh.VertexHandles )
-				yield return new MeshVertex( component, hVertex );
+			foreach ( var vertex in component.Mesh.VertexHandles )
+			{
+				if ( !component.Mesh.IsVertexHidden( vertex ) )
+					yield return new MeshVertex( component, vertex );
+			}
 		}
 	}
 

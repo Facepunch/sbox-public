@@ -39,7 +39,7 @@ partial class VertexTool
 
 	public override Widget CreateToolSidebar()
 	{
-		return new VertexSelectionWidget( GetSerializedSelection(), this );
+		return new VertexSelectionWidget( this );
 	}
 
 	public class VertexSelectionWidget : ToolSidebarWidget
@@ -52,7 +52,7 @@ partial class VertexTool
 		IconButton _connectButton;
 		string _connectToolTip;
 
-		public VertexSelectionWidget( SerializedObject so, VertexTool tool ) : base()
+		public VertexSelectionWidget( VertexTool tool ) : base()
 		{
 			_tool = tool;
 
@@ -67,7 +67,7 @@ partial class VertexTool
 				tool.Tool.CreateMoveModeButtons( row );
 			}
 
-			_vertices = [.. so.Targets.OfType<MeshVertex>()];
+			_vertices = [.. tool.Selection.OfType<MeshVertex>()];
 			_vertexGroups = _vertices.GroupBy( x => x.Component ).ToList();
 			_components = _vertexGroups.Select( x => x.Key ).ToList();
 
@@ -366,112 +366,10 @@ partial class VertexTool
 		}
 
 		[Shortcut( "mesh.grow-selection", "KP_ADD", typeof( SceneViewWidget ) )]
-		private void GrowSelection()
-		{
-			if ( _vertices.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Grow Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var newVertices = new HashSet<MeshVertex>();
-
-				foreach ( var vertex in _vertices )
-				{
-					if ( !vertex.IsValid() )
-						continue;
-
-					newVertices.Add( vertex );
-				}
-
-				foreach ( var vertex in _vertices )
-				{
-					if ( !vertex.IsValid() )
-						continue;
-
-					var mesh = vertex.Component.Mesh;
-
-					mesh.GetEdgesConnectedToVertex( vertex.Handle, out var edges );
-
-					foreach ( var edge in edges )
-					{
-						mesh.GetEdgeVertices( edge, out var vertexA, out var vertexB );
-
-						var otherVertex = vertexA == vertex.Handle ? vertexB : vertexA;
-						if ( otherVertex.IsValid )
-							newVertices.Add( new MeshVertex( vertex.Component, otherVertex ) );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var vertex in newVertices )
-				{
-					if ( vertex.IsValid() )
-						selection.Add( vertex );
-				}
-			}
-		}
+		private void GrowSelection() => MeshSelection.Grow( _vertices, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.shrink-selection", "KP_MINUS", typeof( SceneViewWidget ) )]
-		private void ShrinkSelection()
-		{
-			if ( _vertices.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Shrink Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var verticesToKeep = new HashSet<MeshVertex>();
-
-				foreach ( var vertex in _vertices )
-				{
-					if ( !vertex.IsValid() )
-						continue;
-
-					var mesh = vertex.Component.Mesh;
-					mesh.GetEdgesConnectedToVertex( vertex.Handle, out var edges );
-
-					bool isInterior = true;
-
-					foreach ( var edge in edges )
-					{
-						mesh.GetEdgeVertices( edge, out var vertexA, out var vertexB );
-						var otherVertex = vertexA == vertex.Handle ? vertexB : vertexA;
-
-						if ( !otherVertex.IsValid )
-						{
-							isInterior = false;
-							break;
-						}
-
-						var otherMeshVertex = new MeshVertex( vertex.Component, otherVertex );
-						if ( !_vertices.Contains( otherMeshVertex ) )
-						{
-							isInterior = false;
-							break;
-						}
-					}
-
-					if ( isInterior )
-					{
-						verticesToKeep.Add( vertex );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var vertex in verticesToKeep )
-				{
-					if ( vertex.IsValid() )
-						selection.Add( vertex );
-				}
-			}
-		}
+		private void ShrinkSelection() => MeshSelection.Shrink( _vertices, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.select-loop", "L", typeof( SceneViewWidget ) )]
 		private void SelectLoop()

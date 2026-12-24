@@ -63,7 +63,7 @@ public partial class PrimitiveTool( MeshTool tool ) : EditorTool
 			return;
 		}
 
-		var mesh = Editor.Build();
+		var mesh = Editor.BuildCentered();
 		if ( mesh is null ) return;
 
 		var name = Editor.Title;
@@ -73,14 +73,8 @@ public partial class PrimitiveTool( MeshTool tool ) : EditorTool
 			.WithGameObjectCreations()
 			.Push() )
 		{
-			var bounds = mesh.CalculateBounds();
-			mesh.ApplyTransform( new Transform( -bounds.Center ) );
-
-			var transform = Editor.BuildTransform;
-
 			var go = new GameObject( true, name );
-			go.WorldPosition = transform.PointToWorld( bounds.Center );
-			go.WorldRotation = transform.Rotation;
+			go.WorldTransform = mesh.Transform;
 			go.IsStatic = true;
 			var c = go.Components.Create<MeshComponent>( false );
 			c.Mesh = mesh;

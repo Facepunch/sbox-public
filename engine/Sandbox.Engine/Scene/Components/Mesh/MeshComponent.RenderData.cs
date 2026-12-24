@@ -12,7 +12,10 @@ public sealed partial class MeshComponent
 		None = 0,
 		Wireframe = 1,
 		Vertices = 2,
-		Subdivision = 4
+		Subdivision = 4,
+
+		/// <summary>Draw topology edits without replacing the model or its collision until the tool finishes.</summary>
+		Preview = 8
 	}
 
 	[Hide, JsonIgnore]
@@ -24,7 +27,9 @@ public sealed partial class MeshComponent
 			if ( field == value )
 				return;
 
+			var finishPreview = field.HasFlag( MeshRenderFlags.Preview ) && !value.HasFlag( MeshRenderFlags.Preview );
 			field = value;
+			if ( finishPreview ) RebuildRenderMesh();
 			_editorEdges?.MarkDirty();
 			UpdateEditorRenderData();
 		}
@@ -62,25 +67,25 @@ public sealed partial class MeshComponent
 		EditorRenderDataChanged?.Invoke();
 	}
 
-	void UpdateEditorRenderData()
+	void UpdateEditorRenderData( bool positionsChanged = false )
 	{
 		if ( Scene?.IsEditor != true || !Active || Mesh is null || Model is null )
 			return;
 
 		var topologyChanged = _editorMesh != Mesh || _editorTopologyVersion != Mesh.TopologyVersion;
-		var geometryChanged = topologyChanged || _editorModel != Model;
+		var geometryChanged = positionsChanged || topologyChanged || _editorModel != Model;
 		if ( topologyChanged )
 		{
 			_editorVertexHandles = Mesh.VertexHandles.ToArray();
-			var vertexIndices = new Dictionary<VertexHandle, int>( _editorVertexHandles.Length );
+			var vertexIndices = new int[Mesh.Topology.VertexCount];
 			for ( var i = 0; i < _editorVertexHandles.Length; ++i )
-				vertexIndices.Add( _editorVertexHandles[i], i );
+				vertexIndices[_editorVertexHandles[i].Index] = i;
 			_editorEdgeIndices.Clear();
 			foreach ( var edge in Mesh.GetVisibleEdgeHandles() )
 			{
 				Mesh.GetEdgeVertices( edge, out var a, out var b );
-				_editorEdgeIndices.Add( vertexIndices[a] );
-				_editorEdgeIndices.Add( vertexIndices[b] );
+				_editorEdgeIndices.Add( vertexIndices[a.Index] );
+				_editorEdgeIndices.Add( vertexIndices[b.Index] );
 			}
 		}
 
@@ -88,15 +93,9 @@ public sealed partial class MeshComponent
 		{
 			CollectionsMarshal.SetCount( _editorPositions, _editorVertexHandles.Length );
 			var positions = CollectionsMarshal.AsSpan( _editorPositions );
-			_editorVisiblePositions.Clear();
-			for ( var i = 0; i < _editorVertexHandles.Length; ++i )
-			{
-				var vertex = _editorVertexHandles[i];
-				var position = Mesh.GetVertexPosition( vertex );
-				positions[i] = position;
-				if ( !Mesh.IsVertexHidden( vertex ) )
-					_editorVisiblePositions.Add( position );
-			}
+			for ( var i = 0; i < positions.Length; ++i )
+				positions[i] = Mesh.GetVertexPosition( _editorVertexHandles[i] );
+
 			_editorWireframe?.MarkDirty();
 			_editorEdges?.MarkDirty();
 			_editorVertices?.MarkDirty();
@@ -114,7 +113,19 @@ public sealed partial class MeshComponent
 			_editorEdges = null;
 		}
 		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Vertices ) )
+		{
+			if ( Mesh.HasHiddenFaces && (geometryChanged || _editorVertices is null) )
+			{
+				_editorVisiblePositions.Clear();
+				for ( var i = 0; i < _editorPositions.Count; ++i )
+				{
+					if ( !Mesh.IsVertexHidden( _editorVertexHandles[i] ) )
+						_editorVisiblePositions.Add( _editorPositions[i] );
+				}
+			}
+
 			_editorVertices ??= new ToolRenderable( RenderEditorVertices );
+		}
 		else
 		{
 			_editorVertices?.Dispose();
@@ -185,15 +196,16 @@ public sealed partial class MeshComponent
 
 	void RenderEditorVertices( ToolRenderContext context )
 	{
+		var positions = CollectionsMarshal.AsSpan( _editorMesh.HasHiddenFaces ? _editorVisiblePositions : _editorPositions );
 		context.Component = this;
 		context.Tag = "editor_overlay";
 		context.Color = new Color( 1, 1, 0.3f, 1 );
 		context.IgnoreDepth = false;
 		context.RenderOrder = 3;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _editorVisiblePositions ) );
+		context.DrawPoints( positions );
 		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.4f );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 4;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _editorVisiblePositions ) );
+		context.DrawPoints( positions );
 	}
 }

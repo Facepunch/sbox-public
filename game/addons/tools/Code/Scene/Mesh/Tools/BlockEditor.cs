@@ -1,6 +1,4 @@
-﻿using System.Runtime.InteropServices;
-
-namespace Editor.MeshEditor;
+﻿namespace Editor.MeshEditor;
 
 /// <summary>
 /// Draw a primitive by dragging its bounds in the scene.
@@ -17,9 +15,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	Vector3 _dragStartPos;
 	bool _dragStarted;
 	bool _flipped;
-	SceneObject _previewObject;
-	ToolRenderable _previewWireframe;
-	readonly List<Vector3> _previewPositions = [];
+	MeshComponent _preview;
 	bool _resizeDragging;
 	BBox _resizeBefore;
 	int _undoStartCount;
@@ -343,55 +339,38 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		PushUndo( "Flip Preview Faces", Flip, Flip );
 	}
 
+	internal override PolygonMesh BuildCentered() => _preview.IsValid() ? _preview.Mesh : base.BuildCentered();
+
 	void BuildPreview()
 	{
-		var mesh = Build();
-		var model = mesh?.Rebuild();
-		if ( !model.IsValid() || model.IsError )
+		var mesh = base.BuildCentered();
+		if ( mesh is null )
 		{
 			Dispose();
 			return;
 		}
 
-		var world = SceneEditorSession.Active.Scene.DebugSceneWorld;
-		if ( !_previewObject.IsValid() )
+		using var scope = SceneEditorSession.Scope();
+		if ( !_preview.IsValid() )
 		{
-			_previewObject = new SceneObject( world, model );
-			_previewObject.Tags.Add( "editor_mesh" );
-			_previewObject.Tags.Add( "editor_overlay" );
-			_previewObject.Flags.CastShadows = false;
+			var go = new GameObject( true, "Block Preview" ) { Flags = GameObjectFlags.NotSaved | GameObjectFlags.Hidden };
+			_preview = go.Components.Create<MeshComponent>( false );
+			_preview.Collision = MeshComponent.CollisionType.None;
+			_preview.RenderType = ModelRenderer.ShadowRenderType.Off;
+			_preview.SmoothingAngle = 40;
+			_preview.EditorRenderFlags = MeshComponent.MeshRenderFlags.Preview;
 		}
-		else
-		{
-			_previewObject.Model = model;
-		}
-		_previewObject.Transform = ConstructionFrame;
 
-		_previewPositions.Clear();
-		foreach ( var edge in mesh.GetVisibleEdges() )
-		{
-			_previewPositions.Add( ConstructionFrame.PointToWorld( edge.Start ) );
-			_previewPositions.Add( ConstructionFrame.PointToWorld( edge.End ) );
-		}
-		_previewWireframe ??= new ToolRenderable( RenderPreviewWireframe );
-		_previewWireframe.MarkDirty();
-		_previewWireframe.Update( world );
-	}
-
-	void RenderPreviewWireframe( ToolRenderContext context )
-	{
-		context.Tag = "editor_wireframe";
-		context.DrawLines( CollectionsMarshal.AsSpan( _previewPositions ) );
+		_preview.WorldTransform = mesh.Transform;
+		_preview.Mesh = mesh;
+		_preview.Enabled = true;
 	}
 
 	public override void Dispose()
 	{
-		if ( _previewObject.IsValid() )
-			_previewObject.Delete();
-		_previewObject = null;
-		_previewWireframe?.Dispose();
-		_previewWireframe = null;
-		_previewPositions.Clear();
+		if ( _preview.IsValid() )
+			_preview.GameObject.Destroy();
+		_preview = null;
 	}
 
 	/// <summary>

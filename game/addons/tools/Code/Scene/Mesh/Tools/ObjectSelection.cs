@@ -13,7 +13,16 @@ namespace Editor.MeshEditor;
 public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( tool )
 {
 	readonly Dictionary<GameObject, Transform> _startPoints = [];
-	readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
+	MeshResize[] _resize;
+
+	sealed class MeshResize( MeshComponent component )
+	{
+		public readonly MeshComponent Component = component;
+		public readonly PolygonMesh.DisplacementStroke Stroke = new( component.Mesh );
+		public readonly (VertexHandle Handle, Vector3 Position)[] Vertices = component.Mesh.VertexHandles
+			.Select( v => (v, component.WorldTransform.PointToWorld( component.Mesh.GetVertexPosition( v ) )) ).ToArray();
+	}
+
 	IDisposable _undoScope;
 
 	MeshComponent[] _meshes = [];
@@ -106,16 +115,10 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			_startPoints[go] = go.WorldTransform;
 		}
 
-		_startFaceParameters.Clear();
+		if ( Tool?.MoveMode is ResizeMode ) return;
 
 		foreach ( var mesh in _meshes )
 		{
-			foreach ( var vertex in mesh.Mesh.VertexHandles )
-			{
-				var v = new MeshVertex( mesh, vertex );
-				_transformVertices[v] = mesh.WorldTransform.PointToWorld( mesh.Mesh.GetVertexPosition( vertex ) );
-			}
-
 			var parameters = new List<FaceTextureParameters>();
 
 			foreach ( var face in mesh.Mesh.FaceHandles )
@@ -130,6 +133,18 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 	protected override void OnEndDrag()
 	{
+		if ( _resize is not null )
+		{
+			foreach ( var edit in _resize )
+			{
+				edit.Stroke.Dispose();
+				if ( !edit.Component.IsValid() ) continue;
+				if ( ShouldLockTexture() ) edit.Component.Mesh.ComputeFaceTextureParametersFromCoordinates();
+				edit.Component.RebuildMesh();
+			}
+			_resize = null;
+		}
+
 		_startPoints.Clear();
 		_startFaceParameters.Clear();
 		_transformKind = TextureLockTransform.Move;
@@ -197,46 +212,37 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	{
 		_transformKind = TextureLockTransform.Scale;
 
-		var invBasis = basis.Inverse;
+		_resize ??= _meshes.Select( mesh => new MeshResize( mesh ) ).ToArray();
 
-		foreach ( var entry in _startPoints )
+		var inverse = basis.Inverse;
+		Vector3 ResizePoint( Vector3 point ) => origin + basis * ((inverse * (point - origin)) * scale);
+
+		foreach ( var (obj, start) in _startPoints )
 		{
-			var start = entry.Value;
-			var local = invBasis * (start.Position - origin);
-			local *= scale;
-			var position = origin + (basis * local);
-
-			if ( entry.Key.GetComponent<MeshComponent>() is { } mc && mc.IsValid() )
-			{
-				mc.Mesh.SetTransform( mc.WorldTransform.WithPosition( position ) );
-			}
+			var position = ResizePoint( start.Position );
+			if ( obj.GetComponent<MeshComponent>() is { } component && component.IsValid() )
+				component.Mesh.SetTransform( start.WithPosition( position ) );
 			else
-			{
-				entry.Key.WorldTransform = new Transform( position, start.Rotation, start.Scale * scale );
-			}
+				obj.WorldTransform = new Transform( position, start.Rotation, start.Scale * scale );
 		}
 
-		foreach ( var entry in _transformVertices )
+		foreach ( var edit in _resize )
 		{
-			var local = invBasis * (entry.Value - origin);
-			local *= scale;
-			var worldPos = origin + (basis * local);
-			var mesh = entry.Key.Component.Mesh;
-			mesh.SetVertexPosition( entry.Key.Handle, mesh.Transform.PointToLocal( worldPos ) );
-		}
+			var component = edit.Component;
+			var mesh = component.Mesh;
+			component.WorldTransform = mesh.Transform;
 
-		foreach ( var start in _startPoints )
-		{
-			if ( start.Key.GetComponent<MeshComponent>() is not { } mc || !mc.IsValid() ) continue;
+			foreach ( var (vertex, position) in edit.Vertices )
+				edit.Stroke.SetVertexPosition( vertex, mesh.Transform.PointToLocal( ResizePoint( position ) ) );
 
-			mc.WorldTransform = mc.Mesh.Transform;
-			mc.RebuildMesh();
+			if ( !ShouldLockTexture() ) mesh.ComputeFaceTextureCoordinatesFromParameters();
+			component.RebuildMesh();
 		}
 	}
 
 	protected override void OnUpdateDrag()
 	{
-		if ( ShouldLockTexture() )
+		if ( _resize is not null || ShouldLockTexture() )
 			return;
 
 		foreach ( var (mesh, parameters) in _startFaceParameters )
@@ -399,6 +405,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 	public override void OnDisabled()
 	{
+		if ( DragStarted ) EndDrag();
 		UnsubscribeUndo();
 
 		SaveCurrentSelection<GameObject>();
@@ -479,17 +486,6 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			.Select( x => x.GetComponent<MeshComponent>() )
 			.Where( x => x.IsValid() )
 			.ToArray();
-
-		_transformVertices.Clear();
-
-		foreach ( var mesh in _meshes )
-		{
-			foreach ( var vertex in mesh.Mesh.VertexHandles )
-			{
-				var v = new MeshVertex( mesh, vertex );
-				_transformVertices[v] = mesh.WorldTransform.PointToWorld( mesh.Mesh.GetVertexPosition( vertex ) );
-			}
-		}
 	}
 
 	public void SelectSimilar()

@@ -357,7 +357,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 	readonly HashSet<MeshVertex> _vertexSelection = [];
 	readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
 	readonly List<(MeshEdge Edge, float Length)> _dragEdges = [];
-	readonly Dictionary<MeshComponent, HashSet<FaceHandle>> _dragFaces = [];
+	readonly Dictionary<MeshComponent, MeshDrag> _drags = [];
 	readonly List<(MeshFace Side, FaceHandle Cap)> _sides = [];
 	readonly HashSet<FaceHandle> _extruded = [];
 	IDisposable _undoScope;
@@ -520,7 +520,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		{
 			var position = entry.Value + delta;
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 
 		Pivot.Drag( delta );
@@ -538,7 +538,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			position += origin;
 
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 	}
 
@@ -554,7 +554,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			position += origin;
 
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 	}
 
@@ -576,7 +576,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			position = position * basis + origin;
 
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 	}
 
@@ -604,6 +604,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Selection.OnItemAdded -= OnMeshSelectionChanged;
 		Selection.OnItemRemoved -= OnMeshSelectionChanged;
 
+		if ( DragStarted ) EndDrag();
 		EndMoveSelection();
 		EndBoxSelectUndoScope();
 		EndSelection();
@@ -839,7 +840,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			CalculateSelectionVertices();
 	}
 
-	protected void UpdateMoveMode()
+	protected void UpdateMoveMode( MeshFace? hoverFace = null )
 	{
 		if ( Gizmo.WasLeftMousePressed && _pressedElement is null )
 			_lastToggleClickElement = null;
@@ -868,7 +869,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		}
 
 		Pivot.Update();
-		UpdateMeshRenderFlags();
+		UpdateMeshRenderFlags( hoverFace );
 
 		if ( !HasMoveMode ) return;
 		if ( Tool is null ) return;
@@ -953,12 +954,16 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	public override void SelectAll()
 	{
-		ApplyElementSelection( GetAllSelectedElements(), KeyboardModifiers.Shift, "Select All" );
+		ApplySelection( GetAllSelectedElements().ToArray(), KeyboardModifiers.Shift, "Select All" );
 	}
 
 	protected void ApplyElementSelection( IEnumerable<IMeshElement> elements, KeyboardModifiers modifiers, string title )
 	{
-		var candidates = elements.Where( IsSelectableElement ).Distinct().ToArray();
+		ApplySelection( elements.Where( IsSelectableElement ).Distinct().ToArray(), modifiers, title );
+	}
+
+	void ApplySelection( IMeshElement[] candidates, KeyboardModifiers modifiers, string title )
+	{
 		if ( candidates.Length == 0 )
 			return;
 
@@ -987,13 +992,13 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		}
 	}
 
-	void UpdateMeshRenderFlags()
+	void UpdateMeshRenderFlags( MeshFace? hoverFace )
 	{
 		UpdateOverlaySelection();
 		_nextActiveMeshes.Clear();
 		if ( IsAllowedToSelect )
 		{
-			var face = TraceFace();
+			var face = hoverFace ?? TraceFace();
 			if ( face.IsValid() )
 				_hoverMesh = face.Component;
 			if ( _hoverMesh.IsValid() )
@@ -1244,23 +1249,23 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	Vector3 PivotOrigin => PivotSpace == PivotSpace.Local ? Pivot.Position : Vector3.Zero;
 
+	internal bool EditingPosition { get; set; }
+
 	/// <summary>
-	/// Move the selected vertices by a world space delta. The undo scope is held open
-	/// until <see cref="EndMoveSelection"/> so a drag records a single undo entry.
+	/// Group inspector drags into one undo entry. Standalone writes commit immediately.
 	/// </summary>
 	public void MoveSelection( Vector3 delta )
 	{
+		if ( _meshSelectionDirty ) CalculateSelectionVertices();
 		if ( _vertexSelection.Count == 0 || delta.LengthSquared < 0.0001f )
 			return;
 
-		var components = _vertexSelection.Select( v => v.Component ).Distinct();
-
 		using var scope = SceneEditorSession.Scope();
-		_undoScope ??= SceneEditorSession.Active.UndoScope( "Move Selection" ).WithComponentChanges( components ).Push();
-
+		BeginVertexDrag( "Move Selection" );
 		foreach ( var vertex in _vertexSelection )
-			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( vertex.PositionWorld + delta ) );
+			SetDragPosition( vertex, vertex.Transform.PointToLocal( vertex.PositionWorld + delta ) );
 
+		if ( !EditingPosition ) EndMoveSelection();
 		Tool?.MoveMode?.OnBegin( this );
 	}
 
@@ -1285,24 +1290,23 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		if ( _sphere is null ) return;
 
 		using var scope = SceneEditorSession.Scope();
-		_undoScope ??= SceneEditorSession.Active.UndoScope( "To Sphere" )
-			.WithComponentChanges( _sphere.Select( v => v.Vertex.Component ).Distinct() ).Push();
+		BeginVertexDrag( "To Sphere" );
 
 		foreach ( var (vertex, start, end) in _sphere )
 		{
 			var position = Vector3.Lerp( start, end, amount );
-			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( position ) );
+			SetDragPosition( vertex, vertex.Transform.PointToLocal( position ) );
 		}
 
-		UpdateSelectionTextures();
+		OnUpdateDrag();
 		Tool?.MoveMode?.OnBegin( this );
 	}
 
 	public void EndMoveSelection()
 	{
+		EditingPosition = false;
 		_sphere = null;
-		_undoScope?.Dispose();
-		_undoScope = null;
+		if ( !DragStarted && _undoScope is not null ) OnEndDrag();
 	}
 
 	public void CalculateSelectionVertices()
@@ -1344,6 +1348,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	private void OnMeshSelectionChanged( object o )
 	{
+		if ( EditingPosition ) EndMoveSelection();
+
 		_hoverMesh = null;
 		_overlaySelectionDirty = true;
 		_meshSelectionDirty = true;
@@ -1436,6 +1442,15 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	protected override void OnStartDrag() => BeginVertexDrag( Gizmo.IsShiftPressed ? "Extrude Selection" : "Move Selection", Gizmo.IsShiftPressed );
 
+	sealed class MeshDrag( PolygonMesh mesh )
+	{
+		public readonly PolygonMesh.DisplacementStroke Stroke = new( mesh );
+		public readonly HashSet<FaceHandle> Faces = [];
+	}
+
+	protected void SetDragPosition( MeshVertex vertex, Vector3 position )
+		=> _drags[vertex.Component].Stroke.SetVertexPosition( vertex.Handle, position );
+
 	protected void BeginVertexDrag( string title, bool extrude = false )
 	{
 		if ( _transformVertices.Count != 0 ) return;
@@ -1451,8 +1466,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		foreach ( var vertex in _vertexSelection )
 		{
 			_transformVertices[vertex] = vertex.PositionWorld;
-			if ( !_dragFaces.TryGetValue( vertex.Component, out var faces ) )
-				_dragFaces.Add( vertex.Component, faces = [] );
+			if ( !_drags.TryGetValue( vertex.Component, out var drag ) )
+				_drags.Add( vertex.Component, drag = new( vertex.Component.Mesh ) );
 
 			// Connectivity stays fixed for the drag, including the new edges after extrusion.
 			var first = vertex.Handle.Edge;
@@ -1460,7 +1475,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			var edge = first;
 			do
 			{
-				if ( edge.Face.IsValid ) faces.Add( edge.Face );
+				if ( edge.Face.IsValid ) drag.Faces.Add( edge.Face );
 
 				if ( measure )
 				{
@@ -1476,8 +1491,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 		foreach ( var (side, _) in _sides )
 		{
-			if ( _dragFaces.TryGetValue( side.Component, out var faces ) )
-				faces.Remove( side.Handle );
+			if ( _drags.TryGetValue( side.Component, out var drag ) )
+				drag.Faces.Remove( side.Handle );
 		}
 	}
 
@@ -1516,8 +1531,9 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 	protected override void OnUpdateDrag()
 	{
 		var locked = ShouldLockTexture();
-		foreach ( var (component, faces) in _dragFaces )
+		foreach ( var (component, drag) in _drags )
 		{
+			var faces = drag.Faces;
 			if ( faces.Count == 0 ) continue;
 			if ( locked )
 				component.Mesh.ComputeFaceTextureParametersFromCoordinates( faces );
@@ -1542,15 +1558,21 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 				mesh.TextureAlignToGrid( mesh.Transform, side.Handle );
 		}
 
-		foreach ( var component in _dragFaces.Keys )
+		foreach ( var component in _drags.Keys )
 			component.RebuildMesh();
 	}
 
 	protected override void OnEndDrag()
 	{
+		foreach ( var (component, drag) in _drags )
+		{
+			drag.Stroke.Dispose();
+			if ( component.IsValid() ) component.RebuildMesh();
+		}
+
 		_dragEdges.Clear();
 		_transformVertices.Clear();
-		_dragFaces.Clear();
+		_drags.Clear();
 		_sides.Clear();
 		_extruded.Clear();
 		_transformKind = TextureLockTransform.Move;
@@ -1979,9 +2001,15 @@ public static class SelectionToolSidebarExtensions
 		var hasSelection = tool.Selection.OfType<T>().Any();
 
 		var so = tool.GetSerialized();
-		so.OnPropertyFinishEdit += _ => tool.EndMoveSelection();
+		var property = so.GetProperty( nameof( SelectionTool<T>.PivotPosition ) );
+		property.OnStartEdit += _ => tool.EditingPosition = true;
+		property.OnFinishEdit += _ => tool.EndMoveSelection();
 
-		var position = ControlWidget.Create( so.GetProperty( nameof( SelectionTool<T>.PivotPosition ) ) );
+		var position = ControlWidget.Create( property );
+		position.VisibilityChanged += visible =>
+		{
+			if ( !visible && tool.EditingPosition ) tool.EndMoveSelection();
+		};
 		position.FixedHeight = Theme.ControlHeight;
 		position.Enabled = hasSelection;
 		group.Add( position );

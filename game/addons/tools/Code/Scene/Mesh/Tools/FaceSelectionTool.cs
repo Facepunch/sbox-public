@@ -6,9 +6,6 @@ public abstract class FaceSelectionTool( MeshTool tool ) : SelectionTool<MeshFac
 {
 	readonly List<Vector3> _selectedVertices = [];
 	readonly List<Vector3> _hoverFaceVertices = [];
-	MeshFace _cachedHoverFace;
-	Model _cachedHoverModel;
-	Transform _cachedHoverTransform;
 	bool _showSelection;
 	bool _selectBackfaces;
 	static Material FaceMaterial => field ??= Material.Load( "materials/tools/selection_overlay.vmat" );
@@ -33,17 +30,8 @@ public abstract class FaceSelectionTool( MeshTool tool ) : SelectionTool<MeshFac
 
 	void DrawHoveredFace( MeshFace hover )
 	{
-		var model = hover.Component.Model;
-		var transform = hover.Transform;
-		if ( _cachedHoverFace.Component != hover.Component || _cachedHoverFace.HandleIndex != hover.HandleIndex
-			|| _cachedHoverModel != model || _cachedHoverTransform != transform )
-		{
-			_hoverFaceVertices.Clear();
-			hover.Component.Mesh.AppendFaceVertices( hover.Handle, transform, _hoverFaceVertices );
-			_cachedHoverFace = hover;
-			_cachedHoverModel = model;
-			_cachedHoverTransform = transform;
-		}
+		_hoverFaceVertices.Clear();
+		hover.Component.Mesh.AppendFaceVertices( hover.Handle, hover.Transform, _hoverFaceVertices );
 
 		using var scope = Gizmo.Scope( "Face Hover", Transform.Zero );
 		Gizmo.Draw.IgnoreDepth = false;

@@ -39,7 +39,42 @@ partial class FaceTool
 			EditorCookie.Set( nameof( TextureTreatAsOne ), TextureTreatAsOne );
 		}
 
-		private void BuildTextureUI( SerializedObject so, SerializedObject target )
+		sealed class TextureAxis( MeshFace[] faces, Func<MeshFace, Vector2> read, Action<MeshFace, Vector2> write, int axis ) : SerializedProperty
+		{
+			public override SerializedObject Parent { get; } = faces.GetSerialized();
+			public override string Name => axis == 0 ? "X" : "Y";
+			public override Type PropertyType => typeof( float );
+			public override bool IsMultipleValues => faces.Length > 1;
+			public override bool IsMultipleDifferentValues
+			{
+				get
+				{
+					var first = read( faces[0] )[axis];
+					foreach ( var face in faces.AsSpan( 1 ) )
+						if ( read( face )[axis] != first ) return true;
+
+					return false;
+				}
+			}
+
+			public override T GetValue<T>( T defaultValue = default ) => ValueToType<T>( read( faces[0] )[axis], defaultValue );
+
+			public override void SetValue<T>( T value )
+			{
+				var number = ValueToType<float>( value );
+				NotePreChange();
+				foreach ( var face in faces )
+				{
+					if ( !face.IsValid ) continue;
+					var uv = read( face );
+					uv[axis] = number;
+					write( face, uv );
+				}
+				NoteChanged();
+			}
+		}
+
+		private void BuildTextureUI( SerializedObject target )
 		{
 			BuildTextureActions( target );
 
@@ -47,19 +82,17 @@ partial class FaceTool
 			{
 				var group = AddGroup( "Texture Selection", collapsible: true );
 
+				void AddAxes( string icon, Func<MeshFace, Vector2> read, Action<MeshFace, Vector2> write )
 				{
-					var r = group.AddRow();
-					r.Spacing = 4;
-					r.Add( new IconLabel( "swap_horiz" ) );
-					r.Add( ControlWidget.Create( so.GetProperty( nameof( MeshFace.TextureOffset ) ) ) );
+					var row = group.AddRow();
+					row.Spacing = 4;
+					row.Add( new IconLabel( icon ) );
+					row.Add( new FloatControlWidget( new TextureAxis( _faces, read, write, 0 ) ) { Label = "X", HighlightColor = Theme.Red } );
+					row.Add( new FloatControlWidget( new TextureAxis( _faces, read, write, 1 ) ) { Label = "Y", HighlightColor = Theme.Green } );
 				}
 
-				{
-					var r = group.AddRow();
-					r.Spacing = 4;
-					r.Add( new IconLabel( "open_in_full" ) );
-					r.Add( ControlWidget.Create( so.GetProperty( nameof( MeshFace.TextureScale ) ) ) );
-				}
+				AddAxes( "swap_horiz", f => f.TextureOffset, ( f, value ) => f.TextureOffset = value );
+				AddAxes( "open_in_full", f => f.TextureScale, ( f, value ) => f.TextureScale = value );
 
 				{
 					var row = group.AddRow();

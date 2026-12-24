@@ -16,7 +16,7 @@ partial class FaceTool
 
 	public override Widget CreateToolSidebar()
 	{
-		return new FaceSelectionWidget( GetSerializedSelection(), this );
+		return new FaceSelectionWidget( this );
 	}
 
 	public partial class FaceSelectionWidget : ToolSidebarWidget
@@ -33,13 +33,13 @@ partial class FaceTool
 		[Range( 0.1f, 90f, slider: false ), Step( 1 ), Title( "Normal Threshold" )]
 		public float NormalThreshold { get; set; } = 12.0f;
 
-		public FaceSelectionWidget( SerializedObject so, FaceTool tool ) : base()
+		public FaceSelectionWidget( FaceTool tool ) : base()
 		{
 			AddTitle( "Face Mode", "change_history" );
 
 			_faceTool = tool;
 			_meshTool = tool.Tool;
-			_faces = so.Targets
+			_faces = tool.Selection
 				.OfType<MeshFace>()
 				.ToArray();
 
@@ -150,7 +150,7 @@ partial class FaceTool
 			}
 
 			BuildSubdivisionUI();
-			BuildTextureUI( so, target );
+			BuildTextureUI( target );
 
 			Layout.AddStretchCell();
 
@@ -852,113 +852,10 @@ partial class FaceTool
 		}
 
 		[Shortcut( "mesh.grow-selection", "KP_ADD", typeof( SceneViewWidget ) )]
-		private void GrowSelection()
-		{
-			if ( _faces.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Grow Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var newFaces = new HashSet<MeshFace>();
-
-				foreach ( var face in _faces )
-				{
-					if ( !face.IsValid() )
-						continue;
-
-					newFaces.Add( face );
-				}
-
-				foreach ( var face in _faces )
-				{
-					if ( !face.IsValid() )
-						continue;
-
-					var mesh = face.Component.Mesh;
-					var edges = mesh.GetFaceEdges( face.Handle );
-
-					foreach ( var edge in edges )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
-
-						if ( faceA.IsValid && faceA != face.Handle )
-							newFaces.Add( new MeshFace( face.Component, faceA ) );
-
-						if ( faceB.IsValid && faceB != face.Handle )
-							newFaces.Add( new MeshFace( face.Component, faceB ) );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var face in newFaces )
-				{
-					if ( face.IsValid() )
-						selection.Add( face );
-				}
-			}
-		}
+		private void GrowSelection() => MeshSelection.Grow( _faces, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.shrink-selection", "KP_MINUS", typeof( SceneViewWidget ) )]
-		private void ShrinkSelection()
-		{
-			if ( _faces.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Shrink Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var facesToKeep = new HashSet<MeshFace>();
-
-				foreach ( var face in _faces )
-				{
-					if ( !face.IsValid() )
-						continue;
-
-					var mesh = face.Component.Mesh;
-					var edges = mesh.GetFaceEdges( face.Handle );
-					bool isInterior = true;
-
-					foreach ( var edge in edges )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
-
-						var otherFace = faceA == face.Handle ? faceB : faceA;
-
-						if ( !otherFace.IsValid )
-						{
-							isInterior = false;
-							break;
-						}
-
-						var otherMeshFace = new MeshFace( face.Component, otherFace );
-						if ( !_faces.Contains( otherMeshFace ) )
-						{
-							isInterior = false;
-							break;
-						}
-					}
-
-					if ( isInterior )
-					{
-						facesToKeep.Add( face );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var face in facesToKeep )
-				{
-					if ( face.IsValid() )
-						selection.Add( face );
-				}
-			}
-		}
+		private void ShrinkSelection() => MeshSelection.Shrink( _faces, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.snap-to-grid", "CTRL+B", typeof( SceneViewWidget ) )]
 		private void SnapToGrid()

@@ -46,7 +46,10 @@ public record struct BevelParameters
 [Alias( "tools.bevel-tool" )]
 public partial class BevelTool : EditorTool
 {
-	readonly record struct Target( MeshComponent Component, PolygonMesh Mesh, int[] Indices );
+	sealed record Target( MeshComponent Component, PolygonMesh Mesh, int[] Indices )
+	{
+		public MeshComponent.MeshRenderFlags RenderFlags { get; set; }
+	}
 
 	readonly Target[] _targets;
 	readonly bool _vertices;
@@ -76,6 +79,7 @@ public partial class BevelTool : EditorTool
 	private readonly ToolUndoStack _undo = new();
 	private BevelParameters _parametersBeforeEdit;
 	private bool _applied;
+	private BevelParameters? _previewParameters;
 
 	[InlineEditor( Label = false )]
 	public BevelParameters Parameters { get; set; } = EditorCookie.Get( ParametersCookie, DefaultParameters );
@@ -83,6 +87,13 @@ public partial class BevelTool : EditorTool
 	public override void OnEnabled()
 	{
 		_undo.Push( "Activate Bevel Tool", CancelFromUndo );
+		foreach ( var target in _targets )
+		{
+			var component = target.Component;
+			if ( !component.IsValid() ) continue;
+			target.RenderFlags = component.EditorRenderFlags;
+			component.EditorRenderFlags |= MeshComponent.MeshRenderFlags.Wireframe | MeshComponent.MeshRenderFlags.Preview;
+		}
 	}
 
 	public override void OnDisabled()
@@ -90,33 +101,25 @@ public partial class BevelTool : EditorTool
 		if ( !_applied )
 			RestoreOriginals();
 
+		foreach ( var target in _targets )
+		{
+			if ( target.Component.IsValid() )
+				target.Component.EditorRenderFlags = target.RenderFlags;
+		}
+
+		_previewParameters = null;
 		_undo.Clear();
 		_results.Clear();
 	}
 
-	public override void OnUpdate()
-	{
-		var color = new Color( 0.3137f, 0.7843f, 1f, 0.5f );
-
-		foreach ( var group in _targets )
-		{
-			var comp = group.Component;
-			if ( !comp.IsValid() ) continue;
-
-			using ( Gizmo.ObjectScope( comp.GameObject, comp.WorldTransform ) )
-			using ( Gizmo.Scope( "Edges" ) )
-			{
-				Gizmo.Draw.Color = color;
-				Gizmo.Draw.LineThickness = 2;
-				Gizmo.Draw.Lines( comp.Mesh.GetVisibleEdges() );
-			}
-		}
-	}
+	public override void OnUpdate() => UpdateBevel();
 
 	public void UpdateBevel()
 	{
-		_results.Clear();
 		var parameters = Parameters;
+		if ( _previewParameters == parameters ) return;
+		_previewParameters = parameters;
+		_results.Clear();
 
 		foreach ( var target in _targets )
 		{
@@ -213,6 +216,7 @@ public partial class BevelTool : EditorTool
 
 	public void Apply()
 	{
+		UpdateBevel();
 		var components = _targets
 			.Select( x => x.Component )
 			.Where( x => x.IsValid() )

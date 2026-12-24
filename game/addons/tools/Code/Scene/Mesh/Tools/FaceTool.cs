@@ -62,7 +62,8 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 
 		using var scope = Gizmo.Scope( "FaceTool" );
 
-		var hoverFace = MeshTrace.TraceFace( out var hitPosition );
+		var hitPosition = Vector3.Zero;
+		var hoverFace = DragStarted ? default : MeshTrace.TraceFace( out hitPosition );
 		if ( hoverFace.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
@@ -71,7 +72,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 			SelectFace( hoverFace );
 		}
 
-		UpdateMoveMode();
+		UpdateMoveMode( hoverFace );
 
 		DrawFaceOverlays( hoverFace );
 
