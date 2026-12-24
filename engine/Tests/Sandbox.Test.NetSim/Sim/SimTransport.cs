@@ -96,6 +96,9 @@ internal sealed class SimConnection : Connection
 
 	public override string Address => $"sim:{RemotePeer.Name}";
 
+	public bool ServerFull;
+	internal override bool IsServerFull => ServerFull;
+
 	public SimConnection( SimTransport transport, SimPeer owner, SimPeer remote, Guid id = default )
 	{
 		_transport = transport;

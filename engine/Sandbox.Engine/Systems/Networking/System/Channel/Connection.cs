@@ -57,6 +57,11 @@ public abstract partial class Connection : BytePack.ISerializer
 	}
 
 	/// <summary>
+	/// Is there no room for them on the server? Asked after the game had a chance to let them wait.
+	/// </summary>
+	internal virtual bool IsServerFull => false;
+
+	/// <summary>
 	/// Get whether this connection has a specific permission.
 	/// </summary>
 	public virtual bool HasPermission( string permission )
@@ -82,6 +87,30 @@ public abstract partial class Connection : BytePack.ISerializer
 	/// When the host started their handshake, a <see cref="System.Diagnostics.Stopwatch"/> timestamp. 0 for one it hasn't.
 	/// </summary>
 	internal long JoinStarted { get; set; }
+
+	/// <summary>
+	/// Set while the game lets them wait, see <see cref="Component.INetworkListener.OnConnecting"/>. Cancelled when they leave.
+	/// </summary>
+	internal System.Threading.CancellationTokenSource JoinWait { get; set; }
+
+	/// <summary>
+	/// They left or started over, so the game can stop waiting.
+	/// </summary>
+	internal void EndJoinWait()
+	{
+		var wait = JoinWait;
+		JoinWait = null;
+
+		try
+		{
+			wait?.Cancel();
+		}
+		catch ( Exception e )
+		{
+			// Game code that registered on the token
+			Log.Error( e, "Exception when a waiting player left" );
+		}
+	}
 
 	/// <summary>
 	/// Why the connection ended, as the transport knows it. Null when it doesn't say.
@@ -294,6 +323,20 @@ public abstract partial class Connection : BytePack.ISerializer
 		{
 			Reason = reason
 		} );
+	}
+
+	/// <summary>
+	/// Show a line of text on the loading screen of someone who is waiting to join, such as their place in a queue.
+	/// Only works on the host, during <see cref="Component.INetworkListener.OnConnecting"/>.
+	/// </summary>
+	public void SetJoinStatus( string text )
+	{
+		Assert.True( Networking.IsHost );
+
+		if ( JoinWait is null )
+			return;
+
+		SendMessage( new JoinStatusMsg { HandshakeId = HandshakeId, Text = text } );
 	}
 
 	/// <summary>

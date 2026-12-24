@@ -1,4 +1,5 @@
 ﻿using Sandbox.Internal;
+using System.Threading;
 
 namespace Sandbox.Network;
 
@@ -19,6 +20,11 @@ public abstract partial class GameNetworkSystem : IDisposable
 	{
 
 	}
+
+	/// <summary>
+	/// Called on the host before <see cref="AcceptConnection"/>. The join goes on when this is done.
+	/// </summary>
+	internal virtual Task OnConnecting( Connection channel, CancellationToken left ) => Task.CompletedTask;
 
 	/// <summary>
 	/// Called on the host to decide whether to accept a <see cref="Connection"/>.

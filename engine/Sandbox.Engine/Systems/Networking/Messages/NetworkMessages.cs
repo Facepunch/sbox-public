@@ -13,6 +13,16 @@ struct KickMsg
 	public string Reason { get; set; }
 }
 
+/// <summary>
+/// What someone whose join is waiting sees on their loading screen, see <see cref="Connection.SetJoinStatus"/>.
+/// </summary>
+[Expose]
+struct JoinStatusMsg
+{
+	public Guid HandshakeId { get; set; }
+	public string Text { get; set; }
+}
+
 [Expose]
 struct RestartHandshakeMsg
 {

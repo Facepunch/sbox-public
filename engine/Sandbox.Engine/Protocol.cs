@@ -13,7 +13,7 @@ public static class Protocol
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1136;
+	public static int Network => 1137;
 }
 
 // Api Versions
@@ -41,6 +41,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1137. 26 December 2026 - JoinStatusMsg: the host tells someone waiting to join what for
 // 1136. 25 December 2026 - Append-only handshake messages and engine RPCs, matching API required for developer hosts
 // 1135. 23 December 2026 - Clients and the host send each other several relayed messages in one, MulticastParts
 // 1134. 16 December 2026 - Zstandard compression for large snapshots
