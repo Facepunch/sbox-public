@@ -247,6 +247,24 @@ internal static partial class VoiceManager
 			CloseCapture();
 	}
 
+	/// <summary>
+	/// Close any active microphone capture stream and release the shared decoder during engine shutdown,
+	/// before SDL tears down the audio subsystem.
+	/// </summary>
+	internal static void Shutdown()
+	{
+		CloseCapture();
+		captureDevice = null;
+		failedDevice = null;
+
+		lock ( sharedDecoderLock )
+		{
+			if ( sharedDecoder == IntPtr.Zero ) return;
+			VoiceGlue.DestroyDecoder( sharedDecoder );
+			sharedDecoder = IntPtr.Zero;
+		}
+	}
+
 	static void CloseCapture()
 	{
 		if ( capture == IntPtr.Zero && encoder == IntPtr.Zero ) return;

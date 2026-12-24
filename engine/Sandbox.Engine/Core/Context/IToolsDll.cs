@@ -16,6 +16,13 @@ internal unsafe interface IToolsDll
 	public void RunEvent( string name, object arg0, object arg1 );
 	public void RunEvent<T>( Action<T> action );
 	public void Exiting();
+
+	/// <summary>
+	/// Launch any editor restart or launcher process queued during exit, once audio, SDL,
+	/// and native engine handles have been torn down.
+	/// </summary>
+	public void LaunchPendingRestart();
+
 	public bool ConsoleFocus();
 	public void SetPlaying();
 	public void ExitPlaymode();

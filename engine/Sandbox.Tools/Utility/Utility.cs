@@ -613,15 +613,15 @@ public static partial class EditorUtility
 	/// <param name="toLauncher">Open the launcher on exit, if it's not already open.</param>
 	public static void Quit( bool toLauncher = false )
 	{
-		Sandbox.Application.Exit();
-
-		if ( toLauncher )
+		if ( toLauncher && restartOnExit is null )
 		{
 			ProcessStartInfo info = new ProcessStartInfo( NetCore.GetExecutablePath( "sbox-launcher" ) );
 			info.WorkingDirectory = System.Environment.CurrentDirectory;
 
-			Process.Start( info );
+			restartOnExit = info;
 		}
+
+		Sandbox.Application.Exit();
 	}
 
 	/// <summary>
@@ -860,19 +860,31 @@ public static partial class EditorUtility
 
 	static ProcessStartInfo restartOnExit;
 
+	internal static ProcessStartInfo PendingRestart => restartOnExit;
+
 	/// <summary>
 	/// Don't restart when we exit after all, because closing the editor was cancelled.
 	/// </summary>
 	internal static void CancelRestart() => restartOnExit = null;
 
 	/// <summary>
-	/// Start the new editor <see cref="RestartEditor"/> asked for, once we're exiting and have saved everything it loads.
+	/// Take any queued restart process so it can be launched once, or null if none is pending.
+	/// </summary>
+	internal static ProcessStartInfo TakePendingRestart()
+	{
+		var info = restartOnExit;
+		restartOnExit = null;
+		return info;
+	}
+
+	/// <summary>
+	/// Start the new editor or launcher queued by <see cref="RestartEditor"/> or <see cref="Quit"/>,
+	/// once we've finished tearing down audio, SDL, and native engine handles.
 	/// </summary>
 	internal static void RestartIfRequested()
 	{
-		if ( restartOnExit is not { } info ) return;
+		if ( TakePendingRestart() is not { } info ) return;
 
-		restartOnExit = null;
 		Process.Start( info );
 	}
 
