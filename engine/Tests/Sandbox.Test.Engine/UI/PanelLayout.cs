@@ -14,6 +14,184 @@ public partial class PanelLayoutTest
 		GlobalContext.Current.UISystem.Clear();
 	}
 
+	/// <summary>
+	/// A manually rendered root lays out and scales for the bounds it was given, whatever size the screen is.
+	/// </summary>
+	[TestMethod]
+	public void ManualRootKeepsItsBoundsWhenTheScreenResizes()
+	{
+		ThreadSafe.MarkMainThread();
+
+		var system = new UISystem { Size = new Vector2( 1920, 1080 ) };
+		var root = new RootPanel( system ) { RenderedManually = true, PanelBounds = new Rect( 0, 0, 540, 540 ) };
+		var child = root.AddChild<Panel>();
+		child.Style.Set( "position: absolute; width: 50%; height: 100px; background-color: red;" );
+
+		try
+		{
+			foreach ( var screen in new[] { new Vector2( 1920, 1080 ), new Vector2( 3840, 2160 ) } )
+			{
+				system.Size = screen;
+				system.LayoutAndBuild();
+
+				Assert.AreEqual( new Rect( 0, 0, 540, 540 ), root.PanelBounds, $"Screen {screen}" );
+				Assert.AreEqual( 0.5f, root.Scale, 0.001f, $"Screen {screen}" );
+				Assert.AreEqual( 270f, child.Box.Rect.Width, 0.01f, $"Screen {screen}" );
+				Assert.AreEqual( 50f, child.Box.Rect.Height, 0.01f, $"Screen {screen}" );
+			}
+
+			root.PanelBounds = new Rect( 0, 0, 1080, 1080 );
+			system.LayoutAndBuild();
+			Assert.AreEqual( 540f, child.Box.Rect.Width, 0.01f );
+			Assert.AreEqual( 100f, child.Box.Rect.Height, 0.01f );
+		}
+		finally
+		{
+			system.Clear();
+		}
+	}
+
+	sealed class InsetRoot( UISystem system ) : RootPanel( system )
+	{
+		public bool ThrowAfterAdjusting;
+
+		protected override void UpdateBounds( Rect rect )
+		{
+			base.UpdateBounds( rect );
+			PanelBounds = PanelBounds.Shrink( 10 );
+
+			if ( ThrowAfterAdjusting ) throw new InvalidOperationException( "UpdateBounds failed" );
+		}
+	}
+
+	/// <summary>
+	/// Manual roots nobody gave bounds still follow the screen, including ones that adjust it in UpdateBounds.
+	/// </summary>
+	[TestMethod]
+	public void ManualRootWithoutBoundsFollowsTheScreen()
+	{
+		var system = new UISystem();
+		var root = new RootPanel( system ) { RenderedManually = true };
+		var inset = new InsetRoot( system ) { RenderedManually = true };
+
+		try
+		{
+			foreach ( var screen in new[] { new Vector2( 1920, 1080 ), new Vector2( 1920, 1080 ), new Vector2( 1280, 720 ) } )
+			{
+				system.Size = screen;
+				system.PreLayout();
+
+				Assert.AreEqual( new Rect( 0, 0, screen.x, screen.y ), root.PanelBounds );
+				Assert.AreEqual( new Rect( 10, 10, screen.x - 20, screen.y - 20 ), inset.PanelBounds );
+			}
+		}
+		finally
+		{
+			system.Clear();
+		}
+	}
+
+	/// <summary>
+	/// An UpdateBounds override adjusts the bounds a manual root was given afresh each layout, not its last result.
+	/// </summary>
+	[TestMethod]
+	public void ManualRootBoundsAdjustmentDoesNotAccumulate()
+	{
+		var system = new UISystem { Size = new Vector2( 1920, 1080 ) };
+		var root = new InsetRoot( system ) { RenderedManually = true };
+
+		try
+		{
+			foreach ( var size in new[] { 540f, 1080f } )
+			{
+				root.PanelBounds = new Rect( 0, 0, size, size );
+
+				for ( int i = 0; i < 3; i++ )
+				{
+					system.PreLayout();
+					Assert.AreEqual( new Rect( 10, 10, size - 20, size - 20 ), root.PanelBounds, $"Size {size}, layout {i}" );
+				}
+			}
+		}
+		finally
+		{
+			system.Clear();
+		}
+	}
+
+	sealed class InsetBeforeBaseRoot( UISystem system ) : RootPanel( system )
+	{
+		protected override void UpdateBounds( Rect rect ) => base.UpdateBounds( rect.Shrink( 10 ) );
+	}
+
+	/// <summary>
+	/// An UpdateBounds override can adjust the rect before passing it to base, whether the manual root was given
+	/// bounds smaller than the screen, the same size as it, or none at all.
+	/// </summary>
+	[TestMethod]
+	public void ManualRootKeepsAdjustmentsMadeBeforeBaseUpdateBounds()
+	{
+		foreach ( var given in new Rect?[] { new Rect( 0, 0, 540, 540 ), new Rect( 0, 0, 1920, 1080 ), null } )
+		{
+			var system = new UISystem();
+			var root = new InsetBeforeBaseRoot( system ) { RenderedManually = true };
+			if ( given.HasValue ) root.PanelBounds = given.Value;
+
+			try
+			{
+				foreach ( var screen in new[] { new Vector2( 1920, 1080 ), new Vector2( 3840, 2160 ), new Vector2( 1280, 720 ) } )
+				{
+					system.Size = screen;
+					var size = given?.Size ?? screen;
+
+					for ( int i = 0; i < 3; i++ )
+					{
+						system.PreLayout();
+						Assert.AreEqual( new Rect( 10, 10, size.x - 20, size.y - 20 ), root.PanelBounds, $"Given {given}, screen {screen}, layout {i}" );
+					}
+				}
+			}
+			finally
+			{
+				system.Clear();
+			}
+		}
+	}
+
+	/// <summary>
+	/// An UpdateBounds override that throws part way doesn't leave its adjustment behind as the bounds the root was given.
+	/// </summary>
+	[TestMethod]
+	public void ManualRootBoundsRecoverAfterUpdateBoundsThrows()
+	{
+		foreach ( var given in new Rect?[] { new Rect( 0, 0, 540, 540 ), null } )
+		{
+			var system = new UISystem { Size = new Vector2( 1920, 1080 ) };
+			var root = new InsetRoot( system ) { RenderedManually = true };
+			if ( given.HasValue ) root.PanelBounds = given.Value;
+
+			try
+			{
+				root.ThrowAfterAdjusting = true;
+				Assert.ThrowsException<InvalidOperationException>( () => system.PreLayout() );
+				root.ThrowAfterAdjusting = false;
+
+				foreach ( var screen in new[] { new Vector2( 1920, 1080 ), new Vector2( 1280, 720 ) } )
+				{
+					system.Size = screen;
+					system.PreLayout();
+
+					var size = given?.Size ?? screen;
+					Assert.AreEqual( new Rect( 10, 10, size.x - 20, size.y - 20 ), root.PanelBounds, $"Given {given}, screen {screen}" );
+				}
+			}
+			finally
+			{
+				system.Clear();
+			}
+		}
+	}
+
 	[TestMethod]
 	public void LayoutMinimal()
 	{

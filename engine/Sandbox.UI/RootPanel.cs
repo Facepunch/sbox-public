@@ -16,8 +16,25 @@ public partial class RootPanel : Panel
 
 	/// <summary>
 	/// Bounds of the panel, i.e. its size and position on the screen.
+	/// This follows the screen size, unless <see cref="RenderedManually"/> is true and you set it yourself,
+	/// for example to the size of the texture you're rendering to.
 	/// </summary>
-	public Rect PanelBounds { get; set; } = new Rect( 0, 0, 512, 512 );
+	public Rect PanelBounds
+	{
+		get => panelBounds;
+		set
+		{
+			panelBounds = value;
+			customBounds = value;
+		}
+	}
+
+	Rect panelBounds = new( 0, 0, 512, 512 );
+
+	/// <summary>
+	/// The last <see cref="PanelBounds"/> set from outside <see cref="UpdateBounds"/>, before any override adjusts it.
+	/// </summary>
+	Rect? customBounds;
 
 	/// <summary>
 	/// If any of our panels are visible and want mouse input (pointer-events != none) then
@@ -159,15 +176,16 @@ public partial class RootPanel : Panel
 
 	/// <summary>
 	/// Called before layout to lock the bounds of this root panel to the screen size (which is passed).
-	/// Internally this sets PanelBounds to rect and calls UpdateScale.
+	/// A <see cref="RenderedManually"/> panel that was given its own <see cref="PanelBounds"/> is passed those instead.
+	/// Internally this sets PanelBounds to rect.
 	/// </summary>
 	protected virtual void UpdateBounds( Rect rect )
 	{
-		PanelBounds = rect;
+		panelBounds = rect;
 
 		if ( IsVR && IsHighQualityVR )
 		{
-			PanelBounds = new Rect( 0, 0, 3840, 2400 );
+			panelBounds = new Rect( 0, 0, 3840, 2400 );
 			return;
 		}
 	}
@@ -198,7 +216,18 @@ public partial class RootPanel : Panel
 
 	internal void PreLayout( Rect screenSize )
 	{
-		UpdateBounds( screenSize );
+		// Overrides can set PanelBounds too, but that's only this layout's result, not what it starts from next time
+		var givenBounds = customBounds;
+		try
+		{
+			// Passed in rather than applied by the base method, so overrides can adjust them before or after calling it
+			UpdateBounds( RenderedManually && givenBounds.HasValue ? givenBounds.Value : screenSize );
+		}
+		finally
+		{
+			customBounds = givenBounds;
+		}
+
 		UpdateScale( PanelBounds );
 
 		Scale = MathX.Clamp( Scale, 0.1f, 10.0f );
