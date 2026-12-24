@@ -1,6 +1,7 @@
 ﻿using NativeEngine;
 using Sandbox.Engine;
 using Sandbox.SteamApi;
+using System.Diagnostics;
 using System.Threading;
 
 namespace Sandbox.Network;
@@ -209,10 +210,24 @@ internal static class DedicatedServer
 	private static TaskCompletionSource<bool> _steamLogOn;
 
 	/// <summary>
-	/// How long to wait for the game server to log on. A first logon with nothing cached can take over a minute,
-	/// and the server's Workshop items can't be queried or downloaded before it's done.
+	/// How long to wait for the game server to log on in pumped frame time. A first logon with nothing cached
+	/// can take over a minute, and the server's Workshop items can't be queried or downloaded before it's done.
 	/// </summary>
-	private static readonly TimeSpan LogOnTimeout = TimeSpan.FromSeconds( 120 );
+	internal static readonly TimeSpan LogOnTimeout = TimeSpan.FromSeconds( 120 );
+
+	/// <summary>
+	/// Maximum elapsed time credited to a single callback-pump step so a main-thread stall (such as cold JIT
+	/// or synchronous map loading) does not exhaust <see cref="LogOnTimeout"/> while callbacks cannot run.
+	/// </summary>
+	internal static readonly TimeSpan LogOnMaxFrameStep = TimeSpan.FromMilliseconds( 250 );
+
+	/// <summary>
+	/// Hard wall-clock upper bound on waiting for Steam logon even across repeated main-thread stalls.
+	/// Callbacks are always pumped and checked before this cap trips.
+	/// </summary>
+	internal static readonly TimeSpan LogOnMaxWallTime = TimeSpan.FromMinutes( 10 );
+
+	private static readonly TimeSpan LogOnPollInterval = TimeSpan.FromMilliseconds( 50 );
 
 	private static Dictionary<string, string> _data = new();
 	private static string _mapName;
@@ -447,17 +462,85 @@ internal static class DedicatedServer
 		try
 		{
 			SteamNative.GameServer.LogOn( Networking.GameServerToken );
-			return await completion.Task.WaitAsync( LogOnTimeout );
-		}
-		catch ( TimeoutException )
-		{
-			Log.Warning( "Timed out waiting for Steam game server logon." );
-			return false;
+
+			var (connected, timedOut, pumpedSeconds, wallSeconds) = await WaitForLogOnAsync(
+				completion,
+				SteamNative.Runtime.RunCallbacks,
+				SteamNative.GameServer.IsLoggedOn,
+				static () => (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency,
+				static async task =>
+				{
+					await Task.WhenAny( task, Task.Delay( LogOnPollInterval ) );
+					if ( !ThreadSafe.IsMainThread ) await MainThread.Wait();
+				},
+				LogOnTimeout,
+				LogOnMaxFrameStep,
+				LogOnMaxWallTime );
+
+			if ( timedOut )
+				Log.Warning( $"Timed out waiting for Steam game server logon after {pumpedSeconds:0.0}s of pumped time ({wallSeconds:0.0}s elapsed)." );
+
+			return connected;
 		}
 		finally
 		{
 			completion.TrySetResult( false );
 			if ( _steamLogOn == completion ) _steamLogOn = null;
+		}
+	}
+
+	/// <summary>
+	/// Waits for <paramref name="completion"/> or <paramref name="isLoggedOn"/> while pumping Steam callbacks.
+	/// Counts pumped frame time (each step clamped to <paramref name="maxFrameStep"/>) against
+	/// <paramref name="pumpedTimeout"/> with a hard wall-clock ceiling of <paramref name="maxWallTime"/>,
+	/// always pumping callbacks before tripping either timeout.
+	/// </summary>
+	internal static async Task<(bool Connected, bool TimedOut, double PumpedSeconds, double WallSeconds)> WaitForLogOnAsync(
+		TaskCompletionSource<bool> completion,
+		Action runCallbacks,
+		Func<bool> isLoggedOn,
+		Func<double> getTimeSeconds,
+		Func<Task, Task> waitForNextStep,
+		TimeSpan pumpedTimeout,
+		TimeSpan maxFrameStep,
+		TimeSpan maxWallTime )
+	{
+		var startTime = getTimeSeconds();
+		var lastTick = startTime;
+		var pumpedSeconds = 0.0;
+		var timeoutSeconds = pumpedTimeout.TotalSeconds;
+		var maxStepSeconds = maxFrameStep.TotalSeconds;
+		var maxWallSeconds = maxWallTime.TotalSeconds;
+
+		while ( true )
+		{
+			// Pump callbacks before evaluating timeout so an already-completed native logon is observed
+			// even immediately after a long main-thread stall.
+			runCallbacks();
+
+			if ( completion.Task.IsCompleted )
+			{
+				var wall = Math.Max( 0.0, getTimeSeconds() - startTime );
+				return (await completion.Task, false, pumpedSeconds, wall);
+			}
+
+			if ( isLoggedOn() )
+			{
+				completion.TrySetResult( true );
+				var wall = Math.Max( 0.0, getTimeSeconds() - startTime );
+				return (true, false, pumpedSeconds, wall);
+			}
+
+			var now = getTimeSeconds();
+			var delta = Math.Max( 0.0, now - lastTick );
+			lastTick = now;
+			pumpedSeconds += Math.Min( delta, maxStepSeconds );
+			var wallSeconds = Math.Max( 0.0, now - startTime );
+
+			if ( pumpedSeconds >= timeoutSeconds || wallSeconds >= maxWallSeconds )
+				return (false, true, pumpedSeconds, wallSeconds);
+
+			await waitForNextStep( completion.Task );
 		}
 	}
 

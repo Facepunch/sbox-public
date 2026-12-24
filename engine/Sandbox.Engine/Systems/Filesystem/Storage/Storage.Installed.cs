@@ -205,8 +205,12 @@ public static partial class Storage
 	internal static async Task<(string Folder, string Error)> InstallAsync( ulong id, Action<InstallInfo> progress = null, CancellationToken token = default, AddonDownloads addons = null, long? requiredVersion = null )
 	{
 		// A dedicated server downloads through the game server, which might not be up yet
-		if ( Application.IsDedicatedServer )
-			await Sandbox.Network.DedicatedServer.LogOnToSteamAsync();
+		if ( Application.IsDedicatedServer && !await Sandbox.Network.DedicatedServer.LogOnToSteamAsync() )
+		{
+			var cached = await ReadInstallInfoAsync( id, token );
+			var localFolder = cached is { IsInstalled: true } ? cached.InstallFolder : InstallFallback?.Invoke( id );
+			return (localFolder, "Steam game server failed to log on");
+		}
 
 		var item = await ReadInstallInfoAsync( id, token );
 
