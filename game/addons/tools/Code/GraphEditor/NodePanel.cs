@@ -96,6 +96,7 @@ public sealed class NodePanel : CanvasPanel.Handle
 	public Panel Header { get; }
 	public Sandbox.UI.Label Title { get; }
 	public NodeItem Item { get; }
+	public override bool HasTooltip => !IsDragging && base.HasTooltip;
 
 	public override void OnLayout( ref Rect rect )
 	{

@@ -22,8 +22,37 @@ internal sealed partial class GraphDocument
 		Converters = { new NodeWriter( includeLayout: true ) }
 	};
 
+	// Two open graphs can have identical node IDs, for example after copying a graph file.
+	private readonly Guid clipboardId = Guid.NewGuid();
+
 	internal string SerializeSelection( IEnumerable<GraphNode> selection ) =>
-		JsonSerializer.Serialize( WithContents( selection ), ClipboardOptions );
+		JsonSerializer.Serialize( new { ShaderGraph = clipboardId, Nodes = WithContents( selection ) }, ClipboardOptions );
+
+	private static (JsonObject[] Nodes, Guid? Source) ReadSelection( string text )
+	{
+		if ( text.AsSpan().TrimStart() is not ['[' or '{', ..] ) return default;
+
+		JsonNode clipboard;
+		try { clipboard = JsonNode.Parse( text, documentOptions: new() { AllowDuplicateProperties = false } ); }
+		catch ( JsonException ) { return default; }
+
+		// Older selections are bare arrays with no known source document.
+		Guid? source = null;
+		if ( clipboard is JsonObject obj )
+		{
+			if ( obj["ShaderGraph"] is not JsonValue id || !id.TryGetValue<Guid>( out var graph ) ) return default;
+			source = graph;
+			clipboard = obj["Nodes"];
+		}
+
+		if ( clipboard is not JsonArray { Count: > 0 } nodes || nodes.Any( n => n is not JsonObject node ||
+			node["_class"]?.GetValueKind() != JsonValueKind.String || node["Identifier"]?.GetValueKind() != JsonValueKind.String ) )
+			return default;
+
+		var assets = nodes.Cast<JsonObject>().ToArray();
+		nodes.Clear();
+		return (assets, source);
+	}
 
 	// Keep the engine's Gradient format, but round-trip HDR and very small color channels.
 	private sealed class ColorWriter : JsonConverter<Color>

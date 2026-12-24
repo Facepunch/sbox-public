@@ -234,8 +234,45 @@ internal sealed partial class GraphDocument
 			throw GraphCompileException.At( node.Id, "Name", "Choose a texture name with letters, digits or underscores, starting with a letter or underscore." );
 	}
 
-	// Copying a parameter creates an independent material binding. Reserve incoming names too,
-	// so renaming a collision cannot take another pasted node's name.
+	// Pasting a declaration beside its owner creates another use. Wires follow the new node,
+	// but any references copied with it must still point at the original declaration.
+	private HashSet<string> SharePastedParameters( JsonObject[] copies )
+	{
+		HashSet<string> shared = null;
+		for ( int i = 0; i < copies.Length; i++ )
+		{
+			var data = copies[i];
+			var id = Required( data, "Identifier" );
+			if ( !byId.TryGetValue( id, out var owner ) || owner.Kind != (string)data["_class"] ) continue;
+
+			var type = NodeCatalog.Find( owner.Kind );
+			if ( owner.BindingName( type ) == null || GraphNode.Read( data ).BindingName( type ) == null ) continue;
+			var reference = NodeCatalog.Find( owner.Kind + "Reference" );
+			if ( reference?.ReferenceKind != owner.Kind ) continue;
+
+			// Only layout, inputs and sampler settings belong to an individual use.
+			var use = new JsonObject { ["_class"] = reference.Name, ["Identifier"] = id, ["ParameterSource"] = id };
+			void Move( string key )
+			{
+				if ( data.Remove( key, out var value ) ) use[key] = value;
+			}
+			Move( ParentKey );
+			Move( "Position" );
+			Move( "Title" );
+			Move( GraphNode.WireLayoutField );
+			Move( "Sampler" );
+			foreach ( var port in reference.Inputs )
+			{
+				Move( port );
+				Move( reference.Parameter( port )?.StorageKey ?? NodeCatalog.DefaultKey( port ) );
+			}
+			copies[i] = use;
+			(shared ??= new()).Add( id );
+		}
+		return shared;
+	}
+
+	// Reserve incoming names too, so renaming a collision cannot take another pasted node's name.
 	private void PreparePastedBindings( IEnumerable<JsonObject> copies )
 	{
 		static (JsonObject Settings, string Key, string Prefix) Binding( JsonObject node )

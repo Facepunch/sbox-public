@@ -52,7 +52,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	private static ShaderGraphWindow Workspace()
 	{
 		if ( instance is { IsValid: true, closing: false } ) return instance;
-		var host = new PanelWindow( "ShaderGraph", EditorCookie.Get( "ShaderGraph.PanelSize", new Vector2( 1400, 900 ) ) )
+		var host = new PanelWindow( "ShaderGraph", EditorCookie.Get( "ShaderGraph.PanelSize", new Vector2( 1400, 900 ) ), null, borderless: true )
 		{
 			MinSize = new( 800, 500 )
 		};
@@ -68,7 +68,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		AddClass( "editor-window" );
 		Style.FlexDirection = FlexDirection.Column;
 		AcceptsFocus = true;
-		menu = AddChild<UI.MenuBar>();
+		menu = AddChild( new PanelWindowTitleBar( host ) { Icon = "account_tree" } ).MenuBar;
 		bar = AddChild<UI.Toolbar>();
 		var editor = Column();
 		var strip = editor.Add.Panel( "document-strip" );
