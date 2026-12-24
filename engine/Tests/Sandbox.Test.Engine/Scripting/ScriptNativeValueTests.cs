@@ -87,6 +87,32 @@ public class ScriptNativeValueTests
 	}
 
 	/// <summary>
+	/// Scripts create the engine's Plane and Matrix by name and the editor recognises both names as types.
+	/// The System.Numerics types behind or beside them stay unavailable.
+	/// </summary>
+	[TestMethod]
+	[DataRow( typeof( Plane ), "new Plane(Vector3.Up, 64f)", "Distance", 64f, "Plane.GetIntersection", "new System.Numerics.Plane(0f, 0f, 1f, 64f)" )]
+	[DataRow( typeof( Matrix ), "new Matrix(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 5f, 6f, 7f, 1f)", "M42", 6f, "Matrix.Identity", "new System.Numerics.Matrix4x4()" )]
+	public void ScriptsCreateEnginePlaneAndMatrix( Type type, string create, string member, float expected, string staticMember, string blocked )
+	{
+		var script = Game.Scripting.CreateScript( $"return {create};" );
+		var created = script.RunAndReturn<object>();
+		Assert.IsNull( script.LastError, script.LastError?.ToString() );
+		Assert.IsInstanceOfType( created, type );
+
+		var read = Game.Scripting.CreateScript( $"var instance = {create}; return instance.{member};" );
+		Assert.AreEqual( expected, read.RunAndReturn<float>(), read.LastError?.ToString() );
+		Assert.IsNull( read.LastError );
+
+		var symbol = Game.Scripting.Analyze( $"return {staticMember};" ).GetSymbol( "return ".Length );
+		Assert.AreEqual( Script.SymbolKind.Type, symbol?.Kind );
+
+		var denied = Game.Scripting.CreateScript( $"return {blocked};" );
+		Assert.IsFalse( denied.Run(), blocked );
+		Assert.IsNotNull( denied.LastError );
+	}
+
+	/// <summary>
 	/// Common value operations do not expose reflection.
 	/// </summary>
 	[TestMethod]
