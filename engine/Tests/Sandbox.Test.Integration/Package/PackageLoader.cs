@@ -486,6 +486,44 @@ public partial class PackageLoaderTest
 	}
 
 	/// <summary>
+	/// A dedicated server hotloads what its own compiler made. It can't go by the DLL turning up, which the loader
+	/// ignores while a game runs.
+	/// </summary>
+	[TestMethod]
+	public async Task CompilesAreHandedOverWithoutTheFileWatcher()
+	{
+		var (library, packageLoader, enroller) = Preamble();
+		var previous = Project.OnCompiled;
+		var handedOver = 0;
+
+		try
+		{
+			var project = Project.AddFromFile( "unittest/addons/spacewars" );
+			await Project.SyncWithPackageManager();
+			enroller.LoadPackage( project.Package.FullIdent );
+
+			Project.OnCompiled = outputs =>
+			{
+				handedOver++;
+				packageLoader.QueueCompiledAssemblies( outputs );
+			};
+
+			Assert.IsTrue( await Project.CompileAsync(), "Project should compile" );
+			Assert.AreEqual( 1, handedOver );
+
+			packageLoader.Tick();
+			Assert.IsNotNull( library.GetType( "SpaceWarsGameManager" ), "Found game class" );
+		}
+		finally
+		{
+			Project.OnCompiled = previous;
+			enroller.Dispose();
+			packageLoader.Dispose();
+			PackageManager.UnmountAll();
+		}
+	}
+
+	/// <summary>
 	/// Skips late-compiled assemblies when <c>enrollAssemblies</c> is false.
 	/// </summary>
 	[TestMethod]

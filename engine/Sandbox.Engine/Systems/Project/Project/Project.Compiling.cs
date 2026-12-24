@@ -282,6 +282,11 @@ public partial class Project
 		return CompileGroup.BuildResult.Diagnostics;
 	}
 
+	/// <summary>
+	/// Called with what a compile of our projects gave, once it's written to their assembly filesystems.
+	/// </summary>
+	internal static Action<IReadOnlyList<CompilerOutput>> OnCompiled { get; set; }
+
 	private static void OnCompileSuccess()
 	{
 		var grouped = CompileGroup.BuildResult.Output.GroupBy( x => Project.FindByCompiler( x.Compiler ) );
@@ -305,6 +310,8 @@ public partial class Project
 				project.AssemblyFileSystem.WriteAllBytes( $"/.bin/{assembly.Compiler.AssemblyName}.cll", cll );
 			}
 		}
+
+		OnCompiled?.Invoke( CompileGroup.BuildResult.Output );
 	}
 
 	/// <summary>
