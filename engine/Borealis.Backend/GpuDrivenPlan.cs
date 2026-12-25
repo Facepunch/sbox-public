@@ -118,6 +118,9 @@ internal sealed class GpuDrivenPlan
 
 	public uint[] BatchRecords;
 
+	/// <summary>Resident mesh draw identity per batch. A rebased mask address alone no longer identifies a draw.</summary>
+	public object[] VisibilityKeys;
+
 	/// <summary>Coarse bounds in entry-map order for large resident mesh plans.</summary>
 	public BackendContext.ResidentGroup[] Groups;
 

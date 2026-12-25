@@ -1091,16 +1091,20 @@ internal sealed class GpuDrivenTables : IDisposable
 	sealed class PlacementVisibility( GpuContext.ResidentMeshes meshes )
 	{
 		public readonly object[][] Keys = meshes.VisibilityKeys.Select( draws => Array.ConvertAll( draws, _ => new object() ) ).ToArray();
+		public MaskSlot[] Masks;
 		public int Users;
 	}
 
 	readonly ConditionalWeakTable<InstancedMeshObject.Placement, PlacementVisibility> placementVisibility = new();
 	readonly ConditionalWeakTable<GpuContext.ResidentMeshes, PlacementVisibility> visibilityGroups = new();
 
-	internal object VisibilityKey( GpuContext.ResidentMeshes meshes, int lod, int draw )
+	internal object VisibilityKey( GpuContext.ResidentMeshes meshes, int lod, int draw ) =>
+		meshes.Placement is null ? meshes.VisibilityKeys[lod][draw] : PlacementFor( meshes ).Keys[lod][draw];
+
+	PlacementVisibility PlacementFor( GpuContext.ResidentMeshes meshes )
 	{
-		if ( meshes.Placement is not { } placement ) return meshes.VisibilityKeys[lod][draw];
-		if ( visibilityGroups.TryGetValue( meshes, out var group ) ) return group.Keys[lod][draw];
+		if ( visibilityGroups.TryGetValue( meshes, out var group ) ) return group;
+		var placement = meshes.Placement;
 
 		lock ( visibilityOwners )
 		{
@@ -1114,8 +1118,63 @@ internal sealed class GpuDrivenTables : IDisposable
 				group.Users++;
 				visibilityGroups.Add( meshes, group );
 			}
-			return group.Keys[lod][draw];
+			return group;
 		}
+	}
+
+	// Moving instances have no stamps or Hi-Z history. Give each draw slot the largest range it
+	// needs at any LOD, keeping different instances and simultaneous draws within a LOD disjoint.
+	// During a cross-fade the two levels OR into the same mask: as with triangles sharing a first
+	// corner, this can keep extra triangles, never discard an owner. Wide IDs still name the exact draw.
+	sealed class MaskSlot
+	{
+		public uint Stride;
+	}
+
+	static MaskSlot[] MaskSlots( RenderMesh mesh, IBackendGeometry geometry )
+	{
+		int count = 0;
+		for ( int lod = 0; lod < mesh.LodCount; lod++ ) count = Math.Max( count, mesh.DrawsForLod( lod ).Length );
+		var slots = new MaskSlot[count];
+		for ( int lod = 0; lod < mesh.LodCount; lod++ )
+		{
+			var draws = mesh.DrawsForLod( lod );
+			for ( int d = 0; d < draws.Length; d++ )
+			{
+				ref readonly var draw = ref draws[d];
+				var range = geometry.For( draw.Mesh, draw.DrawCall ).VisibilityRange;
+				var slot = slots[d] ??= new MaskSlot();
+				slot.Stride = Math.Max( slot.Stride, range.Stride );
+			}
+		}
+		return slots;
+	}
+
+	internal (uint First, uint VertexBase, uint Stride) ResidentVisibility( GpuContext.ResidentMeshes meshes, RenderMesh mesh, int lod, int draw, in DrawGeometry geometry, bool maskOnly )
+	{
+		var (origin, stride) = geometry.VisibilityRange;
+		object owner;
+		if ( maskOnly && mesh.LodCount > 1 && stride != 0 )
+		{
+			var group = PlacementFor( meshes );
+			var slots = Volatile.Read( ref group.Masks );
+			if ( slots is null )
+			{
+				lock ( group ) slots = group.Masks ??= MaskSlots( mesh, (IBackendGeometry)mesh.Geometry );
+			}
+			owner = slots[draw];
+			stride = slots[draw].Stride;
+		}
+		else
+		{
+			owner = VisibilityKey( meshes, lod, draw );
+			if ( stride == 0 ) stride = (uint)geometry.Pooled.Value.VertexCount;
+		}
+
+		var bits = (long)stride * meshes.Count;
+		if ( stride >= BackendContext.MaxBatchStride || bits > FrameVisibilityBitBase ) return (NoVisibility, NoVisibility, 0);
+		var (first, start) = Visibility( owner, meshes.Count, (int)bits, maskOnly );
+		return (first, start == NoVisibility ? NoVisibility : unchecked(start - origin), stride);
 	}
 
 	internal void ReleasePlacementVisibility( GpuContext.ResidentMeshes meshes )
@@ -1127,6 +1186,10 @@ internal sealed class GpuDrivenTables : IDisposable
 			visibilityGroups.Remove( meshes );
 			if ( --group.Users != 0 ) return;
 			placementVisibility.Remove( meshes.Placement );
+			if ( group.Masks is { } masks )
+			{
+				foreach ( var mask in masks ) ReleaseVisibility( mask );
+			}
 			foreach ( var draws in group.Keys )
 			{
 				foreach ( var key in draws ) ReleaseVisibility( key );
