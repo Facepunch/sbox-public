@@ -64,6 +64,9 @@ public sealed partial class PassModule
 	/// </summary>
 	public const string GpuDrivenCombo = "BOREALIS_GPU_DRIVEN";
 
+	/// <summary>Defined (1) for vertex stages on devices without wave operations there.</summary>
+	internal const string NoVertexWaves = "BOREALIS_NO_VERTEX_WAVES";
+
 	/// <summary>
 	/// Whether its GPU-driven form is generated from its own vertex and pixel stages (<see cref="EmbeddedGpuDriven"/>), where
 	/// it doesn't compile its draws staying CPU-driven: every module but the engine's own that has a form, made from a

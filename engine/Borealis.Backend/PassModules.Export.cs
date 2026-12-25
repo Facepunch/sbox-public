@@ -43,7 +43,7 @@ public sealed partial class PassModules
 			foreach ( var setting in shader.Modes.SelectMany( m => m.Settings ?? [] ).GroupBy( s => s.Combo ) )
 				if ( !lookup.Any( c => c.Name == setting.Key ) ) lookup.Add( new RuntimeLookupCombo { Name = setting.Key, Min = Math.Min( 0, setting.Min( s => s.Value ) ), Max = Math.Max( 0, setting.Max( s => s.Value ) ), Static = true } );
 			if ( genericForm is not null ) lookup.Add( new RuntimeLookupCombo { Name = "BOREALIS_GENERIC", Min = 0, Max = 1, Static = true } );
-			if ( kind == StageKind.Vertex ) lookup.Add( new RuntimeLookupCombo { Name = NoVertexWaves, Min = 0, Max = 1, Static = true } );
+			if ( kind == StageKind.Vertex ) lookup.Add( new RuntimeLookupCombo { Name = PassModule.NoVertexWaves, Min = 0, Max = 1, Static = true } );
 			var dynamics = combos.Where( c => !c.Static && c.Name != PassModule.GpuDrivenCombo ).ToArray();
 			var variants = new List<RuntimeVariant>();
 			var seen = new HashSet<string>( StringComparer.Ordinal );
@@ -60,7 +60,7 @@ public sealed partial class PassModules
 									var settings = Settings( mode );
 									int? Dynamic( string name ) => name == PassModule.GpuDrivenCombo ? gpuDriven : dynamicValues.TryGetValue( name, out var value ) ? value : null;
 									var asked = AskedValues( module, kind, settings, features, Dynamic );
-									var inputs = lookup.Select( c => c.Name == "BOREALIS_GENERIC" ? generic : c.Name == NoVertexWaves ? noWaves
+									var inputs = lookup.Select( c => c.Name == "BOREALIS_GENERIC" ? generic : c.Name == PassModule.NoVertexWaves ? noWaves
 										: asked.TryGetValue( c.Name, out var value ) ? value : features.GetValueOrDefault( c.Feature ?? c.Name, c.Min ) ).ToArray();
 									if ( !seen.Add( string.Join( ',', inputs ) ) ) continue;
 									var values = StageValues( module, kind, settings, features, Dynamic );
@@ -69,7 +69,7 @@ public sealed partial class PassModules
 									var unavailable = gpuDriven != 0 && (!module.GpuDrivenAllows( kind, asked ) || !module.Allows( kind, values ));
 									if ( !unavailable && module.Has( kind, values ) )
 									{
-										if ( noWaves != 0 ) values[NoVertexWaves] = noWaves;
+										if ( noWaves != 0 ) values[PassModule.NoVertexWaves] = noWaves;
 										var compileValues = values;
 										var stageModule = module;
 										if ( generic != 0 && genericForm is { } form )

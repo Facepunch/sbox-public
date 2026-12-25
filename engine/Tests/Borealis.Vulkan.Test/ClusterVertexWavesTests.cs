@@ -7,7 +7,7 @@ namespace BorealisVulkanTests;
 
 /// <summary>
 /// A vertex stage that walks the light clusters (vertex-lit ambient) compiled as a device without wave operations in vertex
-/// shaders asks for it (<see cref="PassModules.NoVertexWaves"/>): no subgroup operations, and the envmap cube it reads at a
+/// shaders asks for it (<see cref="PassModule.NoVertexWaves"/>): no subgroup operations, and the envmap cube it reads at a
 /// cluster item (per lane there, not wave-uniform) is read at a non-uniform index. Compiled as other devices ask, the wave
 /// path keeps its subgroup operations. Compiles only; no device.
 /// </summary>
@@ -54,7 +54,7 @@ public class ClusterVertexWavesTests
 		var module = PassModule.FromText( Path.Combine( Path.GetTempPath(), "cluster_vertex_waves.shader" ), Module.Replace( "CLUSTER_WALK", walk, StringComparison.Ordinal ), [shaders] );
 		var compiler = new SlangCompiler( native, [shaders] );
 
-		var without = Count( compiler.CompilePass( module, StageKind.Vertex, new Dictionary<string, int> { [PassModules.NoVertexWaves] = 1 } ).Stage.Spirv );
+		var without = Count( compiler.CompilePass( module, StageKind.Vertex, new Dictionary<string, int> { [PassModule.NoVertexWaves] = 1 } ).Stage.Spirv );
 		Assert.AreEqual( 0, without.GroupOps, "no subgroup operations in the vertex stage" );
 		Assert.IsTrue( without.NonUniform > 0, "the cube is read at a non-uniform index" );
 

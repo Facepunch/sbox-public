@@ -130,9 +130,6 @@ public sealed partial class PassModules : IShaderModules
 
 	}
 
-	/// <summary>Defined (1) for vertex stages on devices without wave operations there (<see cref="DeviceCapabilities.VertexWaveOps"/>).</summary>
-	internal const string NoVertexWaves = "BOREALIS_NO_VERTEX_WAVES";
-
 	/// <summary>Whether vertex stages may use wave operations: the device's (<see cref="DeviceCapabilities.VertexWaveOps"/>) unless set, for tests.</summary>
 	internal bool VertexWaves
 	{
@@ -899,7 +896,7 @@ public sealed partial class PassModules : IShaderModules
 			if ( !module.Has( kind, values ) ) return kind == StageKind.Pixel ? new ModuleStage { Type = ShaderProgramType.Pixel, Name = $"{Path.GetFileName( module.Path )} pixel (none)" } : null;
 
 			// Some devices lack vertex-stage wave operations. Their vertex variants must compile with the fallback define.
-			if ( kind == StageKind.Vertex && !VertexWaves ) values[NoVertexWaves] = 1;
+			if ( kind == StageKind.Vertex && !VertexWaves ) values[PassModule.NoVertexWaves] = 1;
 
 			// The generic form compiles without the combos it reads at run time; the values stay whole for its render states
 			var compileValues = values;

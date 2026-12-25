@@ -20,7 +20,7 @@ public static class OfflineShaders
 {
 	// Raise when cooking metadata changes without changing the binary format.
 	internal const int CookVersion = 3;
-	static readonly string[] VertexDefines = [PassModules.NoVertexWaves];
+	static readonly string[] VertexDefines = [PassModule.NoVertexWaves];
 
 	/// <summary>
 	/// Compiles missing or stale shaders under <paramref name="game"/> in parallel. Reports progress and errors to

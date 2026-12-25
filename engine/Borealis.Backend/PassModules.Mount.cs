@@ -207,7 +207,7 @@ public sealed partial class PassModules
 
 	/// <summary>
 	/// Each mode's stages of a module with features and dynamic combos at their first values, as a first draw asks for them;
-	/// <paramref name="vertexWaves"/> is whether the device has wave operations in vertex shaders (<see cref="NoVertexWaves"/>).
+	/// <paramref name="vertexWaves"/> is whether the device has wave operations in vertex shaders (<see cref="PassModule.NoVertexWaves"/>).
 	/// </summary>
 	public static IEnumerable<(StageKind Kind, Dictionary<string, int> Values)> FirstStages( PassModule module, ShaderFile shader, bool vertexWaves ) =>
 		MountStages( module, shader, vertexWaves, [] ).Select( s => (s.Kind, s.Values) );
@@ -237,7 +237,7 @@ public sealed partial class PassModules
 					var values = StageValues( module, kind, settings, featureValues, combos );
 					if ( driven && module.HasGpuDriven( kind ) && !module.Allows( kind, values ) ) continue;
 					if ( !module.Has( kind, values ) ) continue;
-					if ( kind == StageKind.Vertex && !vertexWaves ) values[NoVertexWaves] = 1;
+					if ( kind == StageKind.Vertex && !vertexWaves ) values[PassModule.NoVertexWaves] = 1;
 					var key = StageKey( module, kind, values );
 					if ( !at.TryGetValue( key, out var i ) )
 					{

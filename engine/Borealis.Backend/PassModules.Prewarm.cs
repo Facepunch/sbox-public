@@ -84,7 +84,7 @@ public sealed partial class PassModules
 		HashSet<string> modeSettings = null;
 		foreach ( var (name, value) in values )
 		{
-			if ( name == NoVertexWaves )
+			if ( name == PassModule.NoVertexWaves )
 			{
 				if ( kind != StageKind.Vertex || VertexWaves || value != 1 ) return null;
 				continue;

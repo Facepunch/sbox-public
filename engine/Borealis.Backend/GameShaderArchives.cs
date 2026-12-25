@@ -121,13 +121,13 @@ internal static class GameShaderArchives
 		// SLGC 7 enumerated only this stage's combos. Mode settings consumed solely by
 		// another stage were never part of this entry's key.
 		var names = stage.Combos( kind ).Select( c => c.Name ).ToHashSet( StringComparer.Ordinal );
-		names.Add( PassModules.NoVertexWaves );
+		names.Add( PassModule.NoVertexWaves );
 		values = values.Where( v => names.Contains( v.Key ) ).ToDictionary( v => v.Key, v => v.Value );
 		var compiled = stage.Archive.ReadStage( stage, kind, values );
-		if ( compiled is not null || kind != StageKind.Vertex || !values.ContainsKey( PassModules.NoVertexWaves ) ) return compiled;
+		if ( compiled is not null || kind != StageKind.Vertex || !values.ContainsKey( PassModule.NoVertexWaves ) ) return compiled;
 		// The old cooker normally emitted one vertex form. Share it only when it needs no subgroup operations.
 		var normal = new Dictionary<string, int>( values );
-		normal.Remove( PassModules.NoVertexWaves );
+		normal.Remove( PassModule.NoVertexWaves );
 		var vertex = stage.Archive.ReadStage( stage, kind, normal );
 		return vertex is not null && !Spirv.UsesSubgroups( vertex.Stage.Spirv ) ? vertex : null;
 	}

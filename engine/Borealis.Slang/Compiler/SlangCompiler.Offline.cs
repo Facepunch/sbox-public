@@ -29,6 +29,22 @@ public sealed partial class SlangCompiler
 	static string VertexVariants( IReadOnlyList<string> defines ) =>
 		defines.Count == 0 ? "" : $"|vertex {string.Join( ',', defines )}";
 
+	// Only the engine's cluster walk uses the device flag purely as a subgroup fallback. A shader or
+	// another header can choose different code with it even when the ordinary vertex stage uses no waves.
+	bool CanShareVertex( PassModule module )
+	{
+		static bool ReadsFlag( string text ) => text.Contains( PassModule.NoVertexWaves, StringComparison.Ordinal ) || text.Contains( "STAGE_HAS_WAVES", StringComparison.Ordinal );
+		if ( ReadsFlag( module.Text ) ) return false;
+		foreach ( var (path, text) in module.IncludesNow() )
+		{
+			if ( !ReadsFlag( text ) ) continue;
+			if ( !engineFolders.Exists( root => Path.GetRelativePath( root, path ).Replace( '\\', '/' ) is
+				"sbox/classes/bindless.slangh" or "sbox/classes/cluster_culling.slangh" or "sbox/environment_map.slangh" ) ) return false;
+		}
+
+		return true;
+	}
+
 	/// <summary>
 	/// Compile every surface or raw pass, or each pass-module variant with an allowed combination and an entry point.
 	/// The output is a private build-cache record, never a runtime <c>.shader_c</c>.
@@ -94,6 +110,46 @@ public sealed partial class SlangCompiler
 		var module = pass ? PassModule.Read( source, searchPaths ) : null;
 		if ( pass )
 		{
+			var shareVertex = vertexDefines.Contains( PassModule.NoVertexWaves ) && module.MayHave( StageKind.Vertex ) && CanShareVertex( module );
+
+			void Queue( PassModule passModule, StageKind stage, Dictionary<string, int> values, bool optional )
+			{
+				string Describe( Dictionary<string, int> v ) => $"{Path.GetFileName( source )} {stage} {(passModule == module ? "" : "generic ")}{string.Join( ' ', v.Select( p => $"{p.Key}={p.Value}" ) )}";
+				Task<CompiledPassStage> Compile( Dictionary<string, int> v ) => offline.CompilePassAsync( passModule, stage, v, CompilePriority.Background() );
+
+				var normal = Timed( () => Compile( values ) );
+				jobs.Add( Report( normal, Describe( values ), optional ) );
+				if ( stage != StageKind.Vertex ) return;
+
+				foreach ( var define in vertexDefines )
+				{
+					var with = new Dictionary<string, int>( values ) { [define] = 1 };
+					var reuse = shareVertex && define == PassModule.NoVertexWaves;
+					jobs.Add( Report( Timed( () => reuse ? WithoutWaves( with ) : Compile( with ) ), Describe( with ), optional ) );
+				}
+
+				async Task<CompiledPassStage> WithoutWaves( Dictionary<string, int> with )
+				{
+					CompiledPassStage compiled;
+					try
+					{
+						compiled = await normal.Job.ConfigureAwait( false );
+					}
+					catch ( ShaderCompileException )
+					{
+						// Report handles the ordinary variant's error. Its device fallback can still compile.
+						return await Compile( with ).ConfigureAwait( false );
+					}
+
+					// ClusterEnvMapTexture also changes descriptor indexing, even if the wave walk optimized away.
+					if ( Spirv.UsesSubgroups( compiled.Stage.Spirv ) || compiled.Stage.Bindings.Any( b => b.Variable == "BinnedEnvMapBuffer" ) )
+						return await Compile( with ).ConfigureAwait( false );
+
+					var key = StageKey( passModule, stage, with, out _ );
+					return await offline.SharedStage( normal.Job, passModule, stage, with, key, true ).ConfigureAwait( false );
+				}
+			}
+
 			foreach ( var stage in Enum.GetValues<StageKind>() )
 			{
 				if ( !module.MayHave( stage ) ) continue;
@@ -104,13 +160,7 @@ public sealed partial class SlangCompiler
 					if ( !Drawable( module, stage, values ) || !module.AllowsStatic( stage, values ) || !module.Allows( stage, values ) || !module.Has( stage, values ) ) continue;
 					// A GPU-driven form made from embedded source that doesn't compile leaves its draws CPU-driven: the module still compiles
 					var optional = values.GetValueOrDefault( PassModule.GpuDrivenCombo ) == 1 && module.GeneratesGpuDriven;
-					jobs.Add( Report( Timed( () => offline.CompilePassAsync( module, stage, values, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
-					if ( stage != StageKind.Vertex ) continue;
-					foreach ( var define in vertexDefines )
-					{
-						var with = new Dictionary<string, int>( values ) { [define] = 1 };
-						jobs.Add( Report( Timed( () => offline.CompilePassAsync( module, stage, with, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', with.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
-					}
+					Queue( module, stage, values, optional );
 				}
 
 				// Compile each distinct generic variant once. If it fails, draws that need it are skipped for the frame
@@ -122,8 +172,7 @@ public sealed partial class SlangCompiler
 					if ( values.GetValueOrDefault( PassModule.GpuDrivenCombo ) == 1 ) continue;
 					var generic = values.Where( v => !form.Runtime.Contains( v.Key ) ).ToDictionary( v => v.Key, v => v.Value, StringComparer.Ordinal );
 					if ( !asked.Add( string.Join( ';', generic.OrderBy( v => v.Key, StringComparer.Ordinal ).Select( v => $"{v.Key}={v.Value}" ) ) ) ) continue;
-					foreach ( var with in stage == StageKind.Vertex ? vertexDefines.Select( d => new Dictionary<string, int>( generic ) { [d] = 1 } ).Prepend( generic ) : [generic] )
-						jobs.Add( Report( Timed( () => offline.CompilePassAsync( form.Module, stage, with, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} generic {string.Join( ' ', with.Select( v => $"{v.Key}={v.Value}" ) )}", optional: true ) );
+					Queue( form.Module, stage, generic, optional: true );
 				}
 			}
 		}

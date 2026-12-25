@@ -65,7 +65,7 @@ public class GameShaderArchiveTests
 				""" );
 			var messages = new List<string>();
 			var file = source + "_c";
-			Assert.AreEqual( OfflineResult.Compiled, await compiler.CompileCacheAsync( source, file, messages.Add, [PassModules.NoVertexWaves] ), string.Join( "\n", messages ) );
+			Assert.AreEqual( OfflineResult.Compiled, await compiler.CompileCacheAsync( source, file, messages.Add, [PassModule.NoVertexWaves] ), string.Join( "\n", messages ) );
 			var before = surface ? compiler.CompileSurface( source ).Pass( ShaderPasses.Forward ).Pixel.Spirv
 				: compiler.CompilePass( PassModule.Read( source, [shaders] ), StageKind.Compute, new Dictionary<string, int>() ).Stage.Spirv;
 			var original = File.ReadAllBytes( file );
