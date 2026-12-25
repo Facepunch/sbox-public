@@ -159,10 +159,18 @@ internal sealed partial class GraphDocument
 	// The file stores a domain enum. NodeDomain is a mask of supported node contexts.
 	private enum AssetDomain { Surface, PostProcess, Sky }
 
+	// The Add Node menu only needs the category, never the node models or their dependencies.
+	internal static string ReadMenuCategory( ReadOnlyMemory<byte> asset ) =>
+		ReadMenuCategory( JsonNode.Parse( asset.Span ) as JsonObject );
+
+	private static string ReadMenuCategory( JsonObject asset ) =>
+		asset?["MenuCategory"] is JsonValue category && category.TryGetValue<string>( out var name ) ? name : null;
+
 	private static GraphOptions ReadOptions( JsonObject asset ) => new(
 		ReadOption<ShadingModel>( asset["ShadingModel"] ),
 		ReadOption<BlendMode>( asset["BlendMode"] ),
-		asset["Model"]?.ToString() );
+		asset["Model"]?.ToString(),
+		ReadMenuCategory( asset ) );
 
 	// Legacy assets accept both numbers and case-insensitive names. Preserve invalid
 	// options as null so an explicit repair to the default is still a document edit.
@@ -186,6 +194,7 @@ internal sealed partial class GraphDocument
 			var shading = current.Shading != original.Shading ? Enum.GetName( current.Shading.Value ) : null;
 			var blend = current.Blend != original.Blend ? Enum.GetName( current.Blend.Value ) : null;
 			var modelChanged = current.Model != original.Model;
+			var categoryChanged = current.MenuCategory != original.MenuCategory;
 			writer.WriteStartObject();
 			for ( int i = 0; i < settings.Count; i++ )
 			{
@@ -202,9 +211,11 @@ internal sealed partial class GraphDocument
 				{
 					if ( current.Model != null ) writer.WriteString( key, current.Model );
 				}
+				else if ( key == "MenuCategory" && categoryChanged ) continue;
 				else if ( key == "PreviewSettings" ) WriteField( writer, key, preview ?? value );
 				else WriteField( writer, key, value );
 			}
+			if ( categoryChanged && current.MenuCategory != null ) writer.WriteString( "MenuCategory", current.MenuCategory );
 			if ( shading != null && !settings.ContainsKey( "ShadingModel" ) ) writer.WriteString( "ShadingModel", shading );
 			if ( blend != null && !settings.ContainsKey( "BlendMode" ) ) writer.WriteString( "BlendMode", blend );
 			if ( modelChanged && current.Model != null && !settings.ContainsKey( "Model" ) ) writer.WriteString( "Model", current.Model );

@@ -21,9 +21,10 @@ internal static partial class GraphAssets
 		return !Path.IsPathRooted( relative ) && relative != ".." && !relative.StartsWith( ".." + Path.DirectorySeparatorChar );
 	}
 
+	internal static bool IsFunctionFile( string path ) => path?.EndsWith( ".shdrfunc", StringComparison.OrdinalIgnoreCase ) == true;
+
 	internal static bool IsGraphFile( string path ) =>
-		path != null && (path.EndsWith( ".shdrgrph", StringComparison.OrdinalIgnoreCase ) ||
-			path.EndsWith( ".shdrfunc", StringComparison.OrdinalIgnoreCase ));
+		path?.EndsWith( ".shdrgrph", StringComparison.OrdinalIgnoreCase ) == true || IsFunctionFile( path );
 
 	public static string Resolve( string path, bool projectOnly = true )
 	{

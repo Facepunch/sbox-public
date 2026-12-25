@@ -10,6 +10,33 @@ namespace Editor.ShaderGraph;
 
 internal static partial class GraphAssets
 {
+	internal static List<NodeDefinition> FindFunctions( string root )
+	{
+		var functions = new List<NodeDefinition>();
+		var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+		foreach ( var file in Directory.EnumerateFiles( root, "*.shdrfunc", options ) )
+		{
+			var path = Path.GetRelativePath( root, file ).Replace( Path.DirectorySeparatorChar, '/' );
+			try
+			{
+				var category = GraphDocument.ReadMenuCategory( ReadAsset( file ) );
+				if ( string.IsNullOrWhiteSpace( category ) )
+					category = path.Contains( '/' ) ? path[..path.LastIndexOf( '/' )] : "Functions";
+
+				functions.Add( new( path, [], [], Category: category, Title: Path.GetFileNameWithoutExtension( file ).ToTitleCase() )
+				{
+					Icon = "functions", Description = path, Aliases = ["Shader Function"]
+				} );
+			}
+			catch ( Exception e ) when ( e is IOException or JsonException or UnauthorizedAccessException )
+			{
+				// A file being saved or repaired must not hide the other functions.
+			}
+		}
+		functions.Sort( (a, b) => StringComparer.OrdinalIgnoreCase.Compare( a.DisplayName, b.DisplayName ) );
+		return functions;
+	}
+
 	// Workers read snapshots only. A draft can introduce a cycle even if the file on disk is safe.
 	private sealed class FunctionDrafts
 	{

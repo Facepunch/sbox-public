@@ -20,6 +20,11 @@ public sealed partial class ShaderGraphWindow
 	private static void FunctionOutputs( UI.Form form, GraphPage page )
 	{
 		var document = page.Document;
+		form.AddHeader( "Shader function", "functions" );
+		AddRow( form, EditorTypeLibrary.CreateProperty( "Menu Category", () => document.MenuCategory ?? "",
+			value => page.Run( () => page.Edit( "Change Function Category", () => document.MenuCategory = value, layoutOnly: true ) ),
+			[new DescriptionAttribute( "Folder in Add Node. Leave empty to use the asset folder, or Functions for assets at the project root." )] ) );
+
 		if ( document.MaterialOutput is not { Kind: "FunctionResult" } result ) return;
 
 		if ( result.OutputListRepair is {} repair )

@@ -32,7 +32,7 @@ public enum BlendMode
 internal readonly record struct SurfaceSettings( NodeDomain Domain, ShadingModel Shading, BlendMode Blend );
 
 /// <summary>Editable document fields. A null enum denotes an unrecognized import, distinct from an explicit repair to the default.</summary>
-internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? Blend, string Model );
+internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? Blend, string Model, string MenuCategory = null );
 
 internal sealed partial class GraphDocument
 {
@@ -70,6 +70,12 @@ internal sealed partial class GraphDocument
 		var previous = preview;
 		preview = state;
 		PreviewSettingsChanged?.Invoke( state, previous );
+	}
+
+	internal string MenuCategory
+	{
+		get => Options.MenuCategory;
+		set => History.SetOptions( this, Options with { MenuCategory = string.IsNullOrWhiteSpace( value ) ? null : value.Trim() } );
 	}
 
 	internal string PreviewModel

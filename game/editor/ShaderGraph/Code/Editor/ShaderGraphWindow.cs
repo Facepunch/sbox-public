@@ -258,10 +258,21 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	}
 
 
+	private Task<List<NodeDefinition>> functions;
+
+	internal Task<List<NodeDefinition>> FunctionMenu()
+	{
+		var root = Project.Current.GetAssetsPath();
+		return functions ??= System.Threading.Tasks.Task.Run( () => GraphAssets.FindFunctions( root ) );
+	}
+
+	void AssetSystem.IEventListener.OnAssetSystemChanges() => functions = null;
+
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{
-		if ( asset.AbsolutePath?.EndsWith( ".shdrfunc", StringComparison.OrdinalIgnoreCase ) == true )
+		if ( GraphAssets.IsFunctionFile( asset.AbsolutePath ) )
 		{
+			functions = null;
 			++functionRevision;
 			var path = Path.GetFullPath( asset.AbsolutePath );
 			_ = RefreshFunctionSignature( path, shader: true, fileChanged: true );

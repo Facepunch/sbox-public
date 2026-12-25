@@ -70,6 +70,8 @@ internal sealed class GraphSearch : UI.TextEntry
 		row.Tooltip = item.Help;
 	}
 
+	internal void RefreshResults() => Refresh( Text );
+
 	private void Refresh( string query )
 	{
 		matches = filter( query, modes?.Value is true ).ToList();

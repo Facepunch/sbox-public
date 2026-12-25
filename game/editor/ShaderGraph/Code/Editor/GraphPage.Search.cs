@@ -2,6 +2,7 @@ using Sandbox.UI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace Editor.ShaderGraph;
 
@@ -86,7 +87,30 @@ internal sealed partial class GraphPage
 
 		string folder = null;
 		var folders = types.ToLookup( type => type.Category ?? "Other" );
-		_ = new GraphSearch( popup, replace != null ? "Replace with" : source == null ? "Search nodes" : "Search compatible nodes", Search, GraphSearch.Mode.Categories );
+		var search = new GraphSearch( popup, replace != null ? "Replace with" : source == null ? "Search nodes" : "Search compatible nodes", Search, GraphSearch.Mode.Categories );
+		if ( source == null && replace == null ) _ = IncludeFunctions();
+
+		async Task IncludeFunctions()
+		{
+			try
+			{
+				var functions = await owner.FunctionMenu();
+				if ( !popup.IsValid || !IsOpen || functions.Count == 0 ) return;
+				foreach ( var function in functions )
+				{
+					if ( string.Equals( GraphAssets.Resolve( function.Name ), path, StringComparison.OrdinalIgnoreCase ) ) continue;
+					types.Add( function );
+					choices.Add( function.Name, new( function.DisplayName, function.Icon, function.Category, function.Description,
+						() => _ = AddFunctionAsync( function.Name, position ) ) );
+				}
+				folders = types.ToLookup( type => type.Category ?? "Other" );
+				search.RefreshResults();
+			}
+			catch ( Exception error )
+			{
+				if ( IsOpen ) Report( error );
+			}
+		}
 
 		IEnumerable<GraphSearch.Result> Search( string query, bool browse )
 		{

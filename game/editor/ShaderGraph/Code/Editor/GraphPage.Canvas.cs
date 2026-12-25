@@ -120,7 +120,7 @@ internal sealed partial class GraphPage
 		ApplyGridSettings();
 		view.Style.Display = DisplayMode.None;
 		BindClipboard();
-		view.AddEventListener( "ondrop", DropImages );
+		view.AddEventListener( "ondrop", DropAssets );
 		view.OverviewChanged += () => StatusChanged?.Invoke();
 		view.ContextMenuRequested += owner.ShowNodeMenu;
 		view.WireMenuRequested += ShowWireMenu;
@@ -514,17 +514,6 @@ internal sealed partial class GraphPage
 			UI.Clipboard.SetText( document.SerializeSelection( Selection.Where( node => !node.IsOutput ) ) );
 			if ( cut ) ChangeSelection( "Delete" );
 		} );
-	}
-
-	internal async Task AddFunctionAsync( string asset )
-	{
-		var parent = level;
-		var position = (view.ViewMin + view.ViewMax) / 2;
-		var expected = CurrentRevision;
-		var reference = await GraphAssets.LoadFunctionAsync( path, asset );
-		if ( !IsOpen || level != parent ) return;
-		CheckRevision( expected );
-		Insert( "Add Function", () => document.AddFunction( reference, position, parent ) );
 	}
 
 	// Argument sockets are keyed by the calling node, even when exposed on a group.
