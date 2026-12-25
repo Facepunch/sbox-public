@@ -937,6 +937,7 @@ public static class ModelDocPropertyAdapter
 			[("DefaultMaterialGroup", "global_default_material")] = new Kv3StringValue( "" ),
 			[("DefaultMaterialGroup", "remaps")] = new Kv3ArrayValue(),
 			[("MaterialGroup", "remaps")] = new Kv3ArrayValue(),
+			[("BodyGroupChoice", "meshes")] = new Kv3ArrayValue(),
 			[("LODGroup", "meshes")] = new Kv3ArrayValue(),
 			[("LODGroupAll", "meshes")] = new Kv3ArrayValue(),
 			[("PhysicsMeshFile", "import_filter")] = new Kv3ObjectValue(),

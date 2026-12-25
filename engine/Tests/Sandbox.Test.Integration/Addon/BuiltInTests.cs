@@ -1,5 +1,6 @@
 ﻿using Sandbox.Engine;
 using Sandbox.Modals;
+using Sandbox.ModelDoc.Document;
 using Sandbox.UI;
 using System;
 using System.Collections.Generic;
@@ -97,6 +98,73 @@ namespace AddonTests
 				enroller.Dispose();
 				loader.Dispose();
 				PackageManager.UnmountAll();
+			}
+		}
+
+		/// <summary>
+		/// A new body group choice has no saved mesh list. Clicking a mesh in ModelDoc's checklist must save the first one.
+		/// </summary>
+		[TestMethod]
+		public async Task ModelDocChecklistAssignsFirstBodyGroupMesh()
+		{
+			Project.Clear();
+			await Project.InitializeBuiltIn();
+			Assert.IsTrue( await Project.CompileAsync(), "Built-in projects failed to compile" );
+
+			var previousTypes = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary;
+			var loader = new PackageLoader( "ModelDocChecklistTest", GetType().Assembly ) { ToolsMode = true };
+			var enroller = loader.CreateEnroller( "tools" );
+			var root = new RootPanel();
+
+			try
+			{
+				ToolsDll.CreateEditorTypeLibrary();
+				var types = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary;
+				enroller.LoadPackage( "local.toolbase" );
+				foreach ( var loaded in enroller.GetLoadedAssemblies() )
+					types.AddAssembly( loaded.Assembly, true );
+
+				var document = ModelDocDocument.CreateEmpty();
+				var renderMeshes = document.CreateNode( "RenderMeshList", document.RootNode );
+				document.CreateNode( "RenderMeshFile", renderMeshes ).Rename( "helmet" );
+				var groups = document.CreateNode( "BodyGroupList", document.RootNode );
+				var group = document.CreateNode( "BodyGroup", groups );
+				var choice = document.CreateNode( "BodyGroupChoice", group );
+				var before = document.Serialize();
+
+				var presenter = types.Create<object>( "ModelDocPresenter", [document] );
+				var sheet = types.Create<SerializedObject>( "ModelDocSerializedObject", [presenter, choice, null] );
+				var meshes = sheet.GetProperty( "meshes" );
+				Assert.IsNotNull( meshes, "A new body group choice has nowhere to assign meshes." );
+
+				// The property sheet makes each row's control with this
+				var checklist = root.AddChild( BaseControl.CreateFor( meshes ) );
+				var chip = checklist.Descendants.SingleOrDefault( x => x.HasClass( "chip" ) );
+				Assert.IsNotNull( chip, "The render mesh isn't offered in the checklist." );
+				Assert.IsFalse( chip.HasClass( "checked" ) );
+				Assert.AreEqual( before, document.Serialize(), "Showing the checklist changed the document." );
+
+				chip.DispatchEventImmediate( new MousePanelEvent( "onclick", chip, "mouseleft" ) );
+
+				Assert.IsTrue( chip.HasClass( "checked" ) );
+				var saved = ModelDocDocument.Parse( document.Serialize() ).RootNode.SelfAndDescendants()
+					.Single( x => x.ClassName == "BodyGroupChoice" );
+				Assert.IsTrue( saved.TryGetMember( "meshes", out var value ), "Clicking the mesh didn't save it." );
+				Assert.AreEqual( "helmet", ((Kv3StringValue)((Kv3ArrayValue)value).Values.Single()).Value );
+
+				Assert.IsTrue( document.CanUndo, "Clicking the mesh didn't commit an edit." );
+				document.Undo();
+				Assert.AreEqual( before, document.Serialize() );
+				Assert.IsFalse( document.CanUndo, "One click made more than one undo step." );
+			}
+			finally
+			{
+				root.Delete( true );
+				enroller.Dispose();
+				loader.Dispose();
+				Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary = previousTypes;
+				Sandbox.Internal.TypeLibrary.Editor = previousTypes;
+				Project.Clear();
 			}
 		}
 	}

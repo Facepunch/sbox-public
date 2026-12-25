@@ -367,6 +367,35 @@ public class ModelDocSheetPresentationTests
 	}
 
 	[TestMethod]
+	public void NewBodyGroupChoiceOffersMeshChecklist()
+	{
+		var document = Parse( """
+			{ _class = "RenderMeshList" children = [ { _class = "RenderMeshFile" name = "helmet" } ] }
+			""" );
+		var presenter = new ModelDocPresenter( document );
+		presenter.AddNode( "BodyGroupList" );
+		presenter.AddNode( "BodyGroup" );
+		presenter.AddNode( "BodyGroupChoice" );
+		var choice = presenter.SelectedNode;
+		Assert.AreEqual( "BodyGroupChoice", choice.ClassName );
+		var before = document.Serialize();
+
+		var meshes = new ModelDocSerializedObject( presenter, choice ).GetProperty( "meshes" );
+		Assert.IsNotNull( meshes, "A new body group choice has nowhere to assign meshes." );
+		Assert.AreEqual( typeof( ModelDocMeshNameList ), meshes.PropertyType );
+		Assert.IsTrue( meshes.ShouldShow() );
+		Assert.IsTrue( meshes.IsEditable, "An empty mesh list must accept its first mesh." );
+		Assert.AreEqual( before, document.Serialize() );
+
+		presenter.SetNodeProperty( choice, meshes.Name, new Kv3ArrayValue( [new Kv3StringValue( "helmet" )] ) );
+		presenter.FinishContinuousEdit();
+		var saved = (Kv3ArrayValue)Find( ModelDocDocument.Parse( document.Serialize() ), "BodyGroupChoice" ).GetMember( "meshes" );
+		Assert.AreEqual( "helmet", ((Kv3StringValue)saved.Values.Single()).Value );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
+	[TestMethod]
 	public void AddingSecondLodFillsMissingFirstListInTheSameUndoStep()
 	{
 		var document = Parse( """
