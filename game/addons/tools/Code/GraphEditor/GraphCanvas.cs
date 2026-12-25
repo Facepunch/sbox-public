@@ -22,6 +22,7 @@ public partial class GraphCanvas : CanvasPanel
 	private bool additive;
 	private bool resizing;
 	private GraphSocket origin;
+	private GraphSocket[] anchors;
 	private GraphSocket hovered;
 	private (Color Tint, Color? Background)? snap;
 
@@ -44,6 +45,9 @@ public partial class GraphCanvas : CanvasPanel
 
 	/// <summary>A selection, node, connection or bend is still being dragged.</summary>
 	public bool IsEditing => gesture != null || IsBoxSelecting || origin != null || moving.Count > 0 || resizing || wires.IsDragging;
+
+	/// <summary>Dragging an existing set of links to another socket of the same kind.</summary>
+	public bool IsMovingConnections => anchors != null;
 
 	// Wheel zoom preserves the socket's mouse capture. Starting a separate
 	// middle-button drag would move focus away from the socket and cancel it.
@@ -147,7 +151,8 @@ public partial class GraphCanvas : CanvasPanel
 	public void RemoveNodes( Predicate<NodeItem> remove )
 	{
 		wires.Clear();
-		if ( origin != null && remove( origin.Node ) ) origin.Panel?.FinishDrag( true );
+		if ( origin != null && (remove( origin.Node ) || anchors?.Any( socket => remove( socket.Node ) ) == true) )
+			origin.Panel?.FinishDrag( true );
 		if ( hovered != null && remove( hovered.Node ) ) Hover( hovered, false );
 		foreach ( var (input, output) in connections )
 		{
@@ -259,15 +264,47 @@ public partial class GraphCanvas : CanvasPanel
 	}
 
 	internal void ActivateSocket( GraphSocket socket ) => SocketActivated?.Invoke( socket );
-	internal void BeginWire( GraphSocket socket ) => origin = socket;
 	internal void Disconnect( GraphSocket socket ) => DisconnectRequested?.Invoke( socket );
+
+	internal void BeginWire( GraphSocket socket, bool move )
+	{
+		origin = socket;
+		if ( !move ) return;
+
+		// Ctrl moves the grabbed end. The opposite ends stay fixed until the whole edit is accepted.
+		if ( socket.IsOutput )
+		{
+			var inputs = ConnectedInputs( socket ).ToArray();
+			if ( inputs.Length > 0 ) anchors = inputs;
+		}
+		else if ( connections.TryGetValue( socket, out var output ) )
+			anchors = [output];
+
+		if ( IsMovingConnections ) HoverConnection?.Invoke( origin, null );
+	}
+
+	/// <summary>A move always has one resulting output, even when dragging several links together.</summary>
+	protected readonly record struct ConnectionMove( GraphSocket From, GraphSocket To, IReadOnlyList<GraphSocket> Anchors )
+	{
+		public GraphSocket Output => To.IsOutput ? To : Anchors[0];
+		public int Count => Anchors.Count;
+		public GraphSocket Input( int index ) => To.IsOutput ? Anchors[index] : To;
+	}
+
+	/// <summary>Every link must be valid before highlighting the target or committing the move.</summary>
+	protected virtual bool CanMoveConnections( ConnectionMove move ) => false;
+	protected virtual void MoveConnections( ConnectionMove move ) { }
 
 	internal void Hover( GraphSocket socket, bool over )
 	{
 		ClearSnap();
 		if ( over ) hovered = socket;
 		else if ( hovered == socket ) hovered = null;
-		HoverConnection?.Invoke( origin, hovered );
+		if ( anchors == null )
+			HoverConnection?.Invoke( origin, hovered );
+		else if ( hovered != null && hovered != origin && hovered.IsOutput == origin.IsOutput &&
+			!connections.ContainsKey( hovered ) && CanMoveConnections( new( origin, hovered, anchors ) ) )
+			SnapToHoveredSocket();
 	}
 
 	/// <summary>Call from HoverConnection to highlight a valid target until the pointer leaves or the drag ends.</summary>
@@ -275,7 +312,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	public void SnapToHoveredSocket( Color tint )
 	{
-		if ( snap.HasValue || origin == null || hovered?.Panel == null || origin.IsOutput == hovered.IsOutput ) return;
+		if ( snap.HasValue || origin == null || hovered?.Panel == null || (anchors == null && origin.IsOutput == hovered.IsOutput) ) return;
 		// Empty group pins use a transparent background even though their wire has a tint.
 		snap = (tint, hovered.Panel.Style.BackgroundColor);
 		hovered.Panel.Style.BackgroundColor = tint;
@@ -290,13 +327,26 @@ public partial class GraphCanvas : CanvasPanel
 
 	internal void EndWire( bool cancelled )
 	{
-		ClearSnap();
 		var start = origin;
+		var fixedEnds = anchors;
+		var snapped = snap.HasValue;
+		ClearSnap();
 		origin = null;
+		anchors = null;
 		needsViews = true;
 		HoverConnection?.Invoke( null, null );
 		if ( cancelled || start == null ) return;
-		if ( hovered == null ) CreateRequested?.Invoke( start, ScreenToCanvas( MousePosition ) );
+		if ( fixedEnds != null )
+		{
+			if ( !snapped ) return;
+			var move = new ConnectionMove( start, hovered, fixedEnds );
+			if ( !CanMoveConnections( move ) ) return;
+
+			// The edit may replace the focused socket. Keep shortcuts working on the canvas.
+			Focus();
+			MoveConnections( move );
+		}
+		else if ( hovered == null ) CreateRequested?.Invoke( start, ScreenToCanvas( MousePosition ) );
 		else if ( hovered.IsOutput != start.IsOutput )
 			ConnectRequested?.Invoke( start.IsOutput ? start : hovered, start.IsOutput ? hovered : start );
 	}
@@ -350,14 +400,16 @@ public partial class GraphCanvas : CanvasPanel
 		var visible = Rect.FromPoints( ScreenToCanvas( clip.TopLeft ), ScreenToCanvas( clip.BottomRight ) );
 		foreach ( var (input, output) in connections )
 		{
-			if ( input == origin || (snap.HasValue && input == hovered) ) continue;
+			if ( anchors == null && (input == origin || (snap.HasValue && input == hovered)) ) continue;
 			var start = output.Center;
 			var end = input.Center;
 			// Returning grid wires can reach the viewport via a user-placed bend.
 			var returning = GridWires && end.x - start.x < Clearance * 2;
 			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
 			var trace = origin == null && (hovered == input || hovered == output || wires.HoveredWire == input);
-			var stroke = gesture?.Hits.ContainsKey( input ) == true ? Stroke.Solid( gesture.Color, 3 * ScaleToScreen ) : selectedWires.Contains( input )
+			var stroke = anchors != null && (origin == input || origin == output)
+				? Stroke.Dotted( output.Tint, 2 * ScaleToScreen, 4 * ScaleToScreen )
+				: gesture?.Hits.ContainsKey( input ) == true ? Stroke.Solid( gesture.Color, 3 * ScaleToScreen ) : selectedWires.Contains( input )
 				? Stroke.Solid( Color.White, 3 * ScaleToScreen )
 				: WireStroke( input, output, trace );
 			DrawConnection( painter, input, output, start, end, stroke );
@@ -365,16 +417,23 @@ public partial class GraphCanvas : CanvasPanel
 		if ( IsOverview ) DrawOverview( painter, backdrops: false );
 		gesture?.Draw( painter, ScaleToScreen );
 		if ( origin == null ) return;
+		if ( anchors == null ) DrawPendingWire( painter, origin );
+		else
+			foreach ( var socket in anchors ) DrawPendingWire( painter, socket );
+	}
+
+	private void DrawPendingWire( Painter painter, GraphSocket socket )
+	{
 		if ( snap is { } highlight )
 		{
-			var output = origin.IsOutput ? origin : hovered;
-			var input = origin.IsOutput ? hovered : origin;
+			var output = socket.IsOutput ? socket : hovered;
+			var input = socket.IsOutput ? hovered : socket;
 			var stroke = Stroke.Solid( highlight.Tint, 3 * ScaleToScreen );
 			DrawConnection( painter, input, output, output.Center, input.Center, stroke );
 			return;
 		}
-		var anchor = CanvasToScreen( origin.Center );
-		DrawWire( painter, origin.IsOutput ? anchor : MousePosition, origin.IsOutput ? MousePosition : anchor, Stroke.Solid( origin.Tint, 2 * ScaleToScreen ) );
+		var anchor = CanvasToScreen( socket.Center );
+		DrawWire( painter, socket.IsOutput ? anchor : MousePosition, socket.IsOutput ? MousePosition : anchor, Stroke.Solid( socket.Tint, 2 * ScaleToScreen ) );
 	}
 
 	private void DrawConnection( Painter painter, GraphSocket input, GraphSocket output, Vector2 start, Vector2 end, Stroke stroke )

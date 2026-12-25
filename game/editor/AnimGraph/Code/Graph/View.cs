@@ -218,6 +218,27 @@ public sealed partial class View : GraphCanvas
 		Commit( "Connect" );
 	}
 
+	protected override bool CanMoveConnections( ConnectionMove move )
+	{
+		if ( move.Output is not Port { Plug: AnimPlugOut output } ) return false;
+		if ( !output.AllowMultipleConnections && (move.Count > 1 || (move.To.IsOutput && ConnectedInputs( move.To ).Any())) ) return false;
+		for ( int i = 0; i < move.Count; i++ )
+			if ( move.Input( i ) is not Port { Plug: AnimPlugIn input } || !input.CanConnect( output ) ) return false;
+		return true;
+	}
+
+	protected override void MoveConnections( ConnectionMove move )
+	{
+		if ( move.From is Port { Plug: AnimPlugIn old } ) old.ConnectedOutput = null;
+		var output = (AnimPlugOut)((Port)move.Output).Plug;
+		for ( int i = 0; i < move.Count; i++ )
+		{
+			var input = (AnimPlugIn)((Port)move.Input( i )).Plug;
+			input.ConnectedOutput = output;
+		}
+		Commit( "Move Connections" );
+	}
+
 	private void Disconnect( GraphSocket socket )
 	{
 		if ( socket is Port { Plug: AnimPlugIn input } ) input.ConnectedOutput = null;

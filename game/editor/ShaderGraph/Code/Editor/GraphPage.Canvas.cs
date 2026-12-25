@@ -32,6 +32,49 @@ internal sealed partial class GraphPage
 		protected override Rect Viewport => Box.Rect.Width > 0 || Parent == null
 			? base.Viewport : new Rect( Vector2.Zero, Parent.Box.RectInner.Size );
 
+		protected override bool CanMoveConnections( ConnectionMove move )
+		{
+			if ( move.From is not ShaderSocket || move.To is not ShaderSocket target ) return false;
+			for ( int i = 0; i < move.Count; i++ )
+			{
+				if ( move.Anchors[i] is InterfaceSocket pin )
+				{
+					if ( !page.CanConnectInterface( pin, target ) ) return false;
+					continue;
+				}
+
+				var input = (ShaderSocket)move.Input( i );
+				var output = (ShaderSocket)move.Output;
+				if ( page.document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port ) != null ) return false;
+			}
+			return true;
+		}
+
+		protected override void MoveConnections( ConnectionMove move )
+		{
+			page.Run( () => page.Edit( "Move Connections", () => page.document.ApplyBatch( Apply ) ) );
+
+			void Apply( GraphDocument document )
+			{
+				var from = (ShaderSocket)move.From;
+				var to = (ShaderSocket)move.To;
+				for ( int i = 0; i < move.Count; i++ )
+				{
+					// Retarget the group pin and its external wires together, preserving its name and order.
+					if ( move.Anchors[i] is InterfaceSocket )
+					{
+						document.ReplaceGroupPort( page.level, from.NodeId, from.Port, new( to.NodeId, to.Port, to.IsOutput ) );
+						continue;
+					}
+
+					if ( !from.IsOutput ) document.DisconnectInput( page.level, from.NodeId, from.Port );
+					var input = (ShaderSocket)move.Input( i );
+					var output = (ShaderSocket)move.Output;
+					document.Connect( input.NodeId, input.Port, output.NodeId, output.Port );
+				}
+			}
+		}
+
 		internal void RequestLayout() => SetNeedsFinalLayout();
 
 		protected override void FinalLayoutChildren( Vector2 offset )
@@ -248,6 +291,13 @@ internal sealed partial class GraphPage
 	private void HoverConnection( GraphSocket origin, GraphSocket hovered )
 	{
 		if ( !view.IsVisible ) return;
+		if ( view.IsMovingConnections )
+		{
+			owner.Hint( origin is InterfaceSocket ? "Move the link from the node inside the group. Esc to cancel."
+				: origin.IsOutput ? "Drag to another output to move all outgoing links. Esc to cancel."
+				: "Drag to a free input to move this link. Esc to cancel." );
+			return;
+		}
 		if ( (origin as InterfaceSocket ?? hovered as InterfaceSocket) is {} pin )
 		{
 			if ( (origin as ShaderSocket ?? hovered as ShaderSocket) is {} child && CanConnectInterface( pin, child ) )
@@ -361,7 +411,8 @@ internal sealed partial class GraphPage
 		}
 		if ( node.Kind == "SplitVector" && port == "W" ) value += ", fourth component (alpha for RGBA)";
 		var shortcut = socket.IsOutput ? NodeDefinition.PreviewHint : "Double-click to preview. Right-click the wire to insert a reroute. Alt+click to disconnect.";
-		return $"{name} ({value}). {shortcut}";
+		var move = socket.IsOutput ? "Ctrl+drag to move all outgoing links." : "Ctrl+drag to move this link.";
+		return $"{name} ({value}). {move} {shortcut}";
 	}
 
 	internal void ApplyGridSettings()

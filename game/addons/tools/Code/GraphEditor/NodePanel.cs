@@ -224,7 +224,7 @@ public sealed class SocketPanel : CanvasPanel.Handle
 	{
 		var graph = (GraphCanvas)Canvas;
 		if ( e.HasAlt ) graph.Disconnect( Socket );
-		else graph.BeginWire( Socket );
+		else graph.BeginWire( Socket, e.HasCtrl );
 		return !e.HasAlt;
 	}
 
