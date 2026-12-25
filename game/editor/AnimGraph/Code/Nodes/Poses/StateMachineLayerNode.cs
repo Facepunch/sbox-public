@@ -10,8 +10,6 @@ namespace Editor.AnimGraph.Nodes;
 [Title( "State Machine Layer" ), Group( "Layers" ), Icon( "layers" )]
 public class StateMachineLayerNode : Node
 {
-	private const float DebugHeight = 24;
-
 	[Input( typeof( PoseLink ) ), Title( "State Machine" )]
 	public NodeInput StateMachine { get; set; }
 
@@ -38,7 +36,7 @@ public class StateMachineLayerNode : Node
 
 	public StateMachineLayerNode()
 	{
-		ExpandSize = new Vector2( 0, DebugHeight + 8 );
+		ExpandSize = new Vector2( 0, Graphs.GraphCanvas.GridSpacing );
 	}
 
 	public bool SetLiveLayerWeight( bool hasWeight, float weight = 0.0f )

@@ -18,7 +18,7 @@ namespace Editor.AnimGraph;
 	.animgraph-workspace .dockhost .tabbar > .tab { padding: 0 6px; gap: 4px; }
 	.graph-node.anim-reroute { min-width: 44px; border-radius: 12px; }
 	.graph-node.anim-reroute > .heading { height: 20px; padding: 0; margin: 0 -9px; gap: 5px; justify-content: space-between; }
-	.graph-node.anim-reroute > .heading > .iconpanel { color: #abb3bf; }
+	.graph-node.anim-reroute > .heading .iconpanel { color: #abb3bf; }
 	.graph-navigation > .button { width: 28px; padding: 0; }
 	.graph-document { flex-direction: column; flex-grow: 1; min-height: 0; }
 	.graph-notice { padding: 6px 10px; align-items: center; gap: 8px; background-color: #604725; flex-shrink: 0; }

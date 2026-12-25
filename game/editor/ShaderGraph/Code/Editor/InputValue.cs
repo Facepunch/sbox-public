@@ -9,14 +9,14 @@ namespace Editor.ShaderGraph;
 /// <summary>Keep idle sockets lightweight. Only the number being edited needs a text entry.</summary>
 [StyleSheet.Inline( "shadergraph-input", """
 	.shadergraph-input { height: 19px; min-width: 46px; margin-left: auto; gap: 2px; flex-shrink: 0; }
-	.heading.primary > .shadergraph-input { margin: 0 3px 0 0; }
+	.heading.primary > .shadergraph-input { height: 18px; margin: 0 3px 0 0; }
 	.socket-row.output > .shadergraph-input { margin-left: 0; margin-right: auto; }
 	.shadergraph-input > .value { min-width: 32px; max-width: 64px; flex-grow: 1; padding: 0 5px; border-radius: 3px;
 		background-color: #1c1e22; cursor: ew-resize; pointer-events: all; text-align: center;
-		align-items: center; border: 1px solid transparent; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
-	.shadergraph-input > .value:hover { border-color: #82baff; }
+		align-items: center; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+	.shadergraph-input > .value:hover { outline: 1px solid #82baff; }
 	.shadergraph-input > .swatch { min-width: 52px; cursor: pointer; }
-	.shadergraph-input > .textentry { min-width: 0; min-height: 0; height: 19px; padding: 0 4px;
+	.shadergraph-input > .textentry { min-width: 0; min-height: 0; height: 100%; padding: 0 4px;
 		border-radius: 3px; background-color: #171a1b; border: 1px solid #82baff; font-size: 11px; }
 	.shadergraph-input > .textentry > .prefix-label { display: none; }
 	""" )]
@@ -42,6 +42,13 @@ internal sealed class InputValue : Panel
 			part.AddClass( "value" );
 		}
 		Refresh();
+	}
+
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		// Input rows stretch to the snapped edge after flex layout. Header and output values keep their own alignment.
+		if ( field.Input != null ) rect.Position = rect.Position.WithX( Parent.Box.Rect.Right - rect.Width );
 	}
 
 	internal void Refresh()

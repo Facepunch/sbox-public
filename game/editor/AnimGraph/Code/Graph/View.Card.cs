@@ -95,8 +95,8 @@ public sealed partial class View
 					: CommentTint( comment.Color ).Desaturate( 0.5f ).Darken( 0.56f );
 				Size = Vector2.Max( comment.Size, new Vector2( 64 ) );
 			}
-			else if ( node is RerouteNode ) Size = new Vector2( 44, 24 );
-			else Size = new Vector2( 160, 38 + 23 * Math.Max( Inputs.Length, Outputs.Length ) + node.ExpandSize.y );
+			else if ( node is RerouteNode ) Size = new Vector2( 48, 24 );
+			else Size = new Vector2( 168, GraphCanvas.GridSpacing * (1 + Math.Max( Inputs.Length, Outputs.Length )) + node.ExpandSize.y );
 		}
 
 		protected override void Build( NodePanel panel )
@@ -137,7 +137,7 @@ public sealed partial class View
 			foreach ( var port in Outputs )
 				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
 
-			if ( Node is StateMachineLayerNode ) _weight = panel.Add.Label( "" );
+			if ( Node is StateMachineLayerNode ) _weight = panel.AddRow().Add.Label( "" );
 			RefreshDebug();
 		}
 

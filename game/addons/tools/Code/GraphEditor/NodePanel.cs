@@ -27,7 +27,7 @@ public class NodeItem( string title, string icon, Color color )
 	public virtual string CommentText => null;
 	public virtual int CommentLayer => 5;
 	public Vector2 Position { get; private set; }
-	public Vector2 Size { get; protected set; } = new( 144, 80 );
+	public Vector2 Size { get; protected set; } = new( 144, 72 );
 	public NodePanel Panel { get; private set; }
 	public Rect Bounds => new( Position, Size );
 	// Visibility must not depend on whether mounting the card has just changed its width.
@@ -114,14 +114,16 @@ public class NodeItem( string title, string icon, Color color )
 		align-items: center; justify-content: center; cursor: nwse-resize; color: #ffffff99; }
 	.graph-node > .resize-grip:hover { color: white; }
 	.graph-node > .resize-grip > .iconpanel { font-size: 15px; }
-	.graph-node > .heading { height: 26px; align-items: center; gap: 5px; padding: 0 8px; margin-bottom: 4px; border-radius: 4px 4px 0 0; }
+	.graph-node > .heading { height: 20px; align-items: center; gap: 5px; padding: 0 8px; margin-bottom: 2px; border-radius: 4px 4px 0 0; }
 	.graph-node > .heading:only-child { margin-bottom: 0; border-radius: 4px; }
-	.graph-node > .heading > .label { font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-	.graph-node > .heading > .iconpanel { font-size: 15px; }
+	.graph-node > .heading > .reroute-label { align-items: center; gap: 5px; }
+	.graph-node > .heading .label { font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+	.graph-node > .heading .iconpanel { font-size: 15px; }
 	.graph-node > .socket-columns > .inputs { flex-direction: column; flex-grow: 1; }
 	.graph-node > .socket-columns > .outputs { flex-direction: column; flex-shrink: 0; }
-	.graph-node .socket-row { min-height: 23px; align-items: center; gap: 8px; margin-left: -9px; margin-right: 10px; }
-	.graph-node .socket-row:last-child { margin-bottom: 6px; }
+	.graph-node > .content-row { height: 24px; align-items: center; padding: 0 8px; }
+	.graph-node .socket-row { min-height: 24px; align-items: center; gap: 8px; margin-left: -9px; margin-right: 10px; }
+	.graph-node .socket-row:last-child { margin-bottom: -2px; }
 	.graph-node .socket-row.output { margin-left: 10px; margin-right: -9px; justify-content: flex-end; }
 	.graph-node .inputs > .socket-row { margin-right: 6px; }
 	.graph-node .outputs > .socket-row { margin-left: 6px; }
@@ -141,7 +143,56 @@ public sealed class NodePanel : CanvasPanel.Handle
 	public override void OnLayout( ref Rect rect )
 	{
 		base.OnLayout( ref rect );
-		Item.Measure( rect.Floor().Size * ScaleFromScreen );
+		if ( Item.IsBackdrop )
+		{
+			Item.Measure( rect.Floor().Size * ScaleFromScreen );
+			return;
+		}
+
+		// Fit the natural width. Rows already span whole cells, but DPI scaling rounds each border separately.
+		const float grid = GraphCanvas.GridSpacing;
+		var width = MathF.Ceiling( rect.Width / (grid * ScaleToScreen) ) * grid;
+		var size = new Vector2( Math.Min( NodeItem.MaxWidth, width ), SnapRows( rect.Height ) );
+		extraWidth = size.x * ScaleToScreen - rect.Width;
+		rect.Size = size * ScaleToScreen;
+		Item.Measure( size );
+	}
+
+	// CSS rounds each row's min-height up to a physical pixel. Don't accumulate that rounding down the card.
+	private float SnapRows( float pixels )
+	{
+		var step = GraphCanvas.GridSpacing * ScaleToScreen;
+		return MathF.Round( pixels / MathF.Ceiling( step ) ) * GraphCanvas.GridSpacing;
+	}
+
+	private float extraWidth;
+
+	private sealed class GridPanel( NodePanel node, bool row = false, bool right = false ) : Panel
+	{
+		public override void OnLayout( ref Rect rect )
+		{
+			base.OnLayout( ref rect );
+			if ( row )
+			{
+				var top = node.Box.Rect.Top;
+				rect.Position = rect.Position.WithY( top + node.SnapRows( rect.Top - top ) * ScaleToScreen );
+			}
+
+			// Stretch the input column and its rows together. Output rows move with their column.
+			if ( Parent == node.outputs ) return;
+			if ( right ) rect.Position += new Vector2( node.extraWidth, 0 );
+			else rect.Width += node.extraWidth;
+		}
+	}
+
+	// Keep the icon and optional label centred between the sockets after the card widens.
+	private sealed class RerouteLabel : Panel
+	{
+		public override void OnLayout( ref Rect rect )
+		{
+			base.OnLayout( ref rect );
+			rect.Position = rect.Position.WithX( Parent.Box.Rect.Center.x - rect.Width * 0.5f );
+		}
 	}
 
 	public void ResizeTo( Vector2 size )
@@ -159,10 +210,11 @@ public sealed class NodePanel : CanvasPanel.Handle
 		Positioned = false;
 		LockAxisWithShift = false;
 		AddClass( "graph-node" );
-		Header = Add.Panel( "heading" );
+		Header = AddChild( new GridPanel( this ) { Classes = "heading" } );
 		Header.Style.BackgroundColor = item.Color;
-		if ( item.Icon != null ) Header.Add.Icon( item.Icon );
-		Title = Header.Add.Label( item.Title );
+		var caption = item.Reroute.HasValue ? Header.AddChild( new RerouteLabel { Classes = "reroute-label" } ) : Header;
+		if ( item.Icon != null ) caption.Add.Icon( item.Icon );
+		Title = caption.Add.Label( item.Title );
 	}
 
 	/// <summary>The canvas picks frames behind nodes and wires. Only the resize grip needs its own input.</summary>
@@ -192,10 +244,13 @@ public sealed class NodePanel : CanvasPanel.Handle
 	/// <summary>Align inputs and outputs side by side. Call before adding the sockets.</summary>
 	public void UseSocketColumns()
 	{
-		var columns = Add.Panel( "socket-columns" );
-		inputs = columns.Add.Panel( "inputs" );
-		outputs = columns.Add.Panel( "outputs" );
+		var columns = AddChild( new GridPanel( this ) { Classes = "socket-columns" } );
+		inputs = columns.AddChild( new GridPanel( this ) { Classes = "inputs" } );
+		outputs = columns.AddChild( new GridPanel( this, right: true ) { Classes = "outputs" } );
 	}
+
+	/// <summary>Add a grid-aligned row for content below the sockets.</summary>
+	public Panel AddRow() => AddChild( new GridPanel( this, row: true ) { Classes = "content-row" } );
 
 	public Sandbox.UI.Label AddSocket( SocketPanel socket, string text ) => AddSocket( socket, new Sandbox.UI.Label( text ) );
 
@@ -203,7 +258,8 @@ public sealed class NodePanel : CanvasPanel.Handle
 	public T AddSocket<T>( SocketPanel socket, T content ) where T : Panel
 	{
 		var column = socket.IsOutput ? outputs : inputs;
-		var row = (column ?? this).Add.Panel( "socket-row" );
+		var row = (column ?? this).AddChild( new GridPanel( this, row: true, right: socket.IsOutput ) );
+		row.AddClass( "socket-row" );
 		row.SetClass( "output", socket.IsOutput );
 		if ( !socket.IsOutput ) row.AddChild( socket );
 		row.AddChild( content );
@@ -285,7 +341,9 @@ public sealed class SocketPanel : CanvasPanel.Handle
 	public override void OnLayout( ref Rect rect )
 	{
 		base.OnLayout( ref rect );
-		Socket.Offset = (rect.Floor().Center - Socket.Node.Panel.Box.Rect.Position) * ScaleFromScreen;
+		var card = Socket.Node.Panel.Box.Rect;
+		if ( IsOutput ) rect.Position = rect.Position.WithX( card.Right - rect.Width * 0.5f );
+		Socket.Offset = (rect.Floor().Center - card.Position) * ScaleFromScreen;
 	}
 
 	public override void OnDeleted()

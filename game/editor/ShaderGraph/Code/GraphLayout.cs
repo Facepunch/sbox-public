@@ -11,7 +11,7 @@ internal static class GraphLayout
 	// Reserve the widest NodePanel plus a lane for the sockets and wires between columns.
 	private const float MaxNodeWidth = Editor.Graphs.NodeItem.MaxWidth;
 	internal const float ColumnSpacing = MaxNodeWidth + 32;
-	internal static readonly Vector2 RerouteSize = new( 44, 28 );
+	internal static readonly Vector2 RerouteSize = new( 48, 24 );
 	internal static readonly Vector2 DefaultCommentSize = new( 300 );
 
 	internal static JsonValue Encode( Vector2 value ) => GraphNumbers.Encode( [value.x, value.y] );
@@ -159,8 +159,8 @@ internal static class GraphLayout
 		return (primary ? first : null, inputs > 0 && outputs > 0, Math.Max( inputs, outputs ));
 	}
 
-	// Allow for fractional display scaling before native panels have measured the text.
-	internal static Vector2 NodeSize( int rows ) => new( MaxNodeWidth, rows == 0 ? 34 : 44 + 24 * rows );
+	// The header and each socket row occupy one grid cell.
+	internal static Vector2 NodeSize( int rows ) => new( MaxNodeWidth, (rows + 1) * Editor.Graphs.GraphCanvas.GridSpacing );
 
 	internal static Vector2 EstimateSize( GraphDocument doc, GraphNode node, Dictionary<string, GraphDocument.GroupBoundary> groups )
 	{
@@ -169,7 +169,7 @@ internal static class GraphLayout
 		if ( node.Kind == "Reroute" )
 		{
 			bool note = !string.IsNullOrWhiteSpace( node.RerouteComment );
-			return new( note || node.Title != null ? MaxNodeWidth : RerouteSize.x, RerouteSize.y + (note ? 22 : 0) );
+			return new( note || node.Title != null ? MaxNodeWidth : RerouteSize.x, RerouteSize.y + (note ? Editor.Graphs.GraphCanvas.GridSpacing : 0) );
 		}
 		var type = doc.Describe( node );
 		return NodeSize( type == null ? node.SavedInputs().Length : SocketLayout( node, type ).Rows );

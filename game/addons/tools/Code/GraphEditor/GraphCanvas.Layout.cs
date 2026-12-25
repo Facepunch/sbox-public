@@ -7,7 +7,7 @@ namespace Editor.Graphs;
 
 public partial class GraphCanvas
 {
-	private const float GridSpacing = 24;
+	public const float GridSpacing = 24;
 	public bool SnapNodes { get; set; }
 
 	/// <summary>Use the same grid for new placements and drags. Loading a graph preserves exact positions.</summary>

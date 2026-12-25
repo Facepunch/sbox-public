@@ -18,8 +18,8 @@ internal sealed partial class GraphPage
 		.graph-node > .heading.primary > .label { margin-right: 3px; }
 		.graph-node > .heading.primary > .graph-socket { margin-left: auto; margin-right: -9px; }
 		.graph-node.reroute { border-radius: 12px; }
-		.graph-node.reroute > .heading { height: 22px; margin: 0 -9px; padding: 0; gap: 6px; justify-content: space-between; }
-		.graph-node.reroute > .note { margin: 4px 9px 0; font-size: 11px; color: #c9d0da; white-space: nowrap; text-overflow: ellipsis; }
+		.graph-node.reroute > .heading { margin: 0 -9px; padding: 0; gap: 6px; justify-content: space-between; }
+		.graph-node.reroute > .note { height: 20px; margin: 4px 9px 0; font-size: 11px; color: #c9d0da; white-space: nowrap; text-overflow: ellipsis; }
 		.graph-socket.error { outline: 3px solid #ff827a; }
 		.graph-socket.warning { outline: 3px solid #ffc65f; }
 		""" )]
