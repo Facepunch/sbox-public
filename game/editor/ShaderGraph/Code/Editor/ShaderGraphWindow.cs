@@ -38,7 +38,18 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	private GraphPage preparing;
 	private const string LayoutKey = "ShaderGraph.PanelLayout";
 
-	public static void Open() => Workspace().window.Focus();
+	public static void Open()
+	{
+		var workspace = Workspace();
+		workspace.window.Focus();
+		workspace.ShowStartIfEmpty();
+	}
+
+	private void ShowStartIfEmpty()
+	{
+		if ( !closing && documents.Count == 0 && loading.Count == 0 )
+			start ??= ShowStart();
+	}
 
 	[EditorForAssetType( "shdrgrph" )]
 	[EditorForAssetType( "shdrfunc" )]
@@ -397,7 +408,11 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 				return;
 			}
 		}
-		catch ( Exception e ) { Report( e ); }
+		catch ( Exception e )
+		{
+			Report( e );
+			ShowStartIfEmpty();
+		}
 	}
 
 	private GraphPage ActivateOpenDocument( string path, bool select, GraphDiagnostic diagnostic )
@@ -447,11 +462,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		Current?.Deactivate();
 		Current = tab == null ? null : documents.GetValueOrDefault( tab );
 		blackboard.ChangeDocument();
-		if ( Current == null )
-		{
-			viewport.ShowPreview( null );
-			start ??= ShowStart();
-		}
+		if ( Current == null ) viewport.ShowPreview( null );
 		else
 		{
 			start?.Delete( true );
@@ -471,6 +482,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	{
 		if ( !documents.Remove( tab, out var page ) ) return;
 		UpdateTabs();
+		ShowStartIfEmpty();
 		page.Recovery?.Clear();
 		page.Dispose();
 		if ( page.IsFunction && page.Dirty ) FunctionDraftChanged( page.FilePath, true, true );
