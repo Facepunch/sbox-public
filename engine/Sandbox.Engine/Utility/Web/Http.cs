@@ -18,6 +18,7 @@ namespace Sandbox;
 /// Brotli and gzip responses are decoded automatically. Use <see cref="RequestStreamAsync"/>
 /// for compressed responses that expand beyond 128 MiB or for continuous downloads.
 /// </remarks>
+[Expose]
 public static partial class Http
 {
 	internal const string UserAgent = "facepunch-sbox"; // todo: add version?
