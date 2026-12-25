@@ -57,6 +57,12 @@ internal sealed partial class GraphNode
 		SetDeclaration( document, new( Declaration with { Label = label == Declaration.Name ? null : label }, overrides ) );
 	}
 
+	internal void SetInputOrder( GraphDocument document, int order )
+	{
+		if ( Declaration.Order == order ) return;
+		SetDeclaration( document, new( Declaration with { Order = order }, overrides ) );
+	}
+
 	private void SetDeclaration( GraphDocument document, InputState state )
 	{
 		fieldEdits ??= new();
@@ -65,6 +71,7 @@ internal sealed partial class GraphNode
 			edit = new DeclarationEdit( this, Declaration.Type );
 			fieldEdits.Add( "InputType", edit );
 			fieldEdits.Add( "InputLabel", new LabelField( this, Declaration.Label ) );
+			fieldEdits.Add( "PortOrder", new OrderField( this, Declaration.Order ) );
 		}
 		document.History.SetSetting( document, this, (DeclarationEdit)edit, state );
 	}
@@ -78,15 +85,23 @@ internal sealed partial class GraphNode
 		}
 		public void Apply( GraphDocument document, GraphNode target, InputState value )
 		{
-			var previousType = node.Declaration.Type;
+			var previous = node.Declaration;
 			Value = value;
-			document.InputDeclarationChanged( target, previousType );
+			document.InputDeclarationChanged( target, previous );
 		}
 
 		public bool Changed => node.Declaration.Type != original;
 		public bool Removed => false;
 		public JsonNode Encode( JsonNode copy ) => node.Declaration.Type;
 		public void Write( Utf8JsonWriter writer, string key, JsonNode imported ) => writer.WriteString( key, node.Declaration.Type );
+	}
+
+	private sealed class OrderField( GraphNode node, int original ) : IFieldEdit
+	{
+		public bool Changed => node.Declaration.Order != original;
+		public bool Removed => false;
+		public JsonNode Encode( JsonNode copy ) => node.Declaration.Order;
+		public void Write( Utf8JsonWriter writer, string key, JsonNode imported ) => writer.WriteNumber( key, node.Declaration.Order );
 	}
 
 	private sealed class LabelField( GraphNode node, string original ) : IFieldEdit

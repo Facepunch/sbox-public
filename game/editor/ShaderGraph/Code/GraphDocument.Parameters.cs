@@ -86,17 +86,46 @@ internal sealed partial class GraphDocument
 	}
 
 	/// <summary>Change only the requested material editor fields. Keep imported subgroup and sort settings.</summary>
-	public void SetMaterialGroup( GraphNode model, string group = null, int? priority = null )
+	public void SetMaterialGroup( GraphNode model, string group = null, int? priority = null, int? groupOrder = null )
 	{
 		RequireMaterialParameter( model );
 		if ( model.HasInvalidUi )
 			throw GraphCompileException.At( model.Id, "UI", "The parameter's UI settings are unreadable." );
 
 		group = group?.Trim();
-		if ( group != null && group != model.ParameterGroup && (group.IndexOfAny( [',', '/'] ) >= 0 || group.Any( char.IsControl )) )
-			throw GraphCompileException.At( model.Id, "UI", "Use a group name without commas, slashes or control characters." );
+		if ( group != null && group != model.ParameterGroup )
+		{
+			if ( group.IndexOfAny( [',', '/'] ) >= 0 || group.Any( char.IsControl ) )
+				throw GraphCompileException.At( model.Id, "UI", "Use a group name without commas, slashes or control characters." );
 
-		model.SetMaterialDetails( this, group, priority );
+			var type = NodeCatalog.Find( model.Kind );
+			var destination = MaterialSection( model, type, group );
+			if ( !StringComparer.OrdinalIgnoreCase.Equals( destination, MaterialSection( model, type, model.ParameterGroup ) ) )
+				groupOrder ??= FindGroupOrder( destination );
+		}
+
+		model.SetMaterialDetails( this, group, priority, groupOrder: groupOrder );
+	}
+
+	private string MaterialSection( GraphNode node, NodeDefinition type, string group )
+	{
+		if ( Domain == NodeDomain.PostProcess || (type.HasImage ? node.TextureAttribute : node.UsesRenderAttribute) ) return null;
+		if ( group.Length > 0 ) return group;
+		return type.HasImage ? "Textures" : "Parameters";
+	}
+
+	// Use the same first non-zero priority as the Blackboard, including implicit default groups.
+	private int FindGroupOrder( string group )
+	{
+		foreach ( var node in nodes )
+		{
+			if ( node.Kind == null ) continue;
+			var type = NodeCatalog.Find( node.Kind );
+			if ( node.BindingName( type ) == null || (IsSubgraph && !type.HasImage) || node.GroupOrder == 0 ) continue;
+			if ( StringComparer.OrdinalIgnoreCase.Equals( group, MaterialSection( node, type, node.ParameterGroup ) ) )
+				return node.GroupOrder;
+		}
+		return 0;
 	}
 
 	/// <summary>Reference an existing declaration by ID. UVs, switch operands and the sampler belong to each use.</summary>
@@ -135,12 +164,17 @@ internal sealed partial class GraphDocument
 	}
 
 	internal sealed record NamedParameter( string Node, string Kind, string Name, string Key,
-		string Binding, string Group, int Priority );
+		string Binding, string Group, int Priority )
+	{
+		internal bool InSameSection( NamedParameter other ) => Binding == other.Binding &&
+			string.Equals( Group, other.Group, StringComparison.OrdinalIgnoreCase );
+	}
 
 	/// <summary>List declarations in this document, including unconnected nodes. Never load callees or compile to browse parameters.</summary>
 	internal List<NamedParameter> NamedParameters()
 	{
 		var result = new List<NamedParameter>();
+		Dictionary<string, int> groupOrder = null;
 		foreach ( var node in nodes )
 		{
 			if ( node.Kind == "SubgraphInput" )
@@ -153,22 +187,71 @@ internal sealed partial class GraphDocument
 			if ( node.Kind == null ) continue;
 			var type = NodeCatalog.Find( node.Kind );
 			if ( node.BindingName( type ) is not {} name || (IsSubgraph && !type.HasImage) ) continue;
-			var attribute = Domain == NodeDomain.PostProcess || (type.HasImage ? node.TextureAttribute : node.UsesRenderAttribute);
 			var key = type.HasImage ? TextureKey( name ) : MaterialKey( node, name );
-			var group = attribute ? null : node.ParameterGroup;
-			if ( group == "" ) group = type.HasImage ? "Textures" : "Parameters";
-			result.Add( new( node.Id, node.Kind, name, key, attribute ? "Render attribute" : "Material",
-				group, attribute ? 0 : node.ParameterOrder ) );
+			var group = MaterialSection( node, type, node.ParameterGroup );
+			// A newly added parameter may not yet carry its group's priority. Sort the whole section together.
+			if ( group != null && node.GroupOrder != 0 )
+				(groupOrder ??= new( StringComparer.OrdinalIgnoreCase )).TryAdd( group, node.GroupOrder );
+			result.Add( new( node.Id, node.Kind, name, key, group == null ? "Render attribute" : "Material",
+				group, node.ParameterOrder ) );
 		}
 
-		result.Sort( static (a, b) =>
+		result.Sort( (a, b) =>
 		{
 			var order = string.CompareOrdinal( a.Binding, b.Binding );
+			if ( order == 0 && groupOrder != null && a.Group != null )
+				order = groupOrder.GetValueOrDefault( a.Group ).CompareTo( groupOrder.GetValueOrDefault( b.Group ) );
 			if ( order == 0 ) order = StringComparer.OrdinalIgnoreCase.Compare( a.Group, b.Group );
 			if ( order == 0 ) order = a.Priority.CompareTo( b.Priority );
 			return order != 0 ? order : StringComparer.OrdinalIgnoreCase.Compare( a.Name, b.Name );
 		} );
 		return result;
+	}
+
+	/// <summary>Only the destination section needs new priorities. Binding kinds never change on drop.</summary>
+	internal void MoveParameter( List<NamedParameter> parameters, NamedParameter source, NamedParameter target, bool after )
+	{
+		if ( source == target || source.Binding != target.Binding ) return;
+		var section = parameters.Where( target.InSameSection ).ToList();
+		if ( !MoveRelative( section, source, target, after ) ) return;
+
+		for ( int i = 0; i < section.Count; i++ )
+		{
+			var node = FindNode( section[i].Node );
+			if ( node.Kind == "SubgraphInput" ) node.SetInputOrder( this, i );
+			else if ( section[i] == source && !source.InSameSection( target ) )
+				SetMaterialGroup( node, target.Group, i );
+			else if ( section[i].Priority != i ) SetMaterialGroup( node, priority: i );
+		}
+	}
+
+	internal void MoveParameterGroup( List<NamedParameter> parameters, string source, string target, bool after )
+	{
+		var groups = parameters.Where( p => p.Group != null ).GroupBy( p => p.Group, StringComparer.OrdinalIgnoreCase ).ToList();
+		var moving = groups.First( group => StringComparer.OrdinalIgnoreCase.Equals( group.Key, source ) );
+		var destination = groups.First( group => StringComparer.OrdinalIgnoreCase.Equals( group.Key, target ) );
+		if ( !MoveRelative( groups, moving, destination, after ) ) return;
+
+		for ( int i = 0; i < groups.Count; i++ )
+			foreach ( var item in groups[i] )
+			{
+				var node = FindNode( item.Node );
+				if ( node.GroupOrder != i + 1 ) SetMaterialGroup( node, groupOrder: i + 1 );
+			}
+	}
+
+	// The source may come from another section. In that case it isn't in the destination list yet.
+	private static bool MoveRelative<T>( List<T> items, T source, T target, bool after )
+	{
+		var old = items.IndexOf( source );
+		var index = items.IndexOf( target );
+		if ( index < 0 || old == index ) return false;
+		if ( after ) index++;
+		if ( old >= 0 && old < index ) index--;
+		if ( old == index ) return false;
+		if ( old >= 0 ) items.RemoveAt( old );
+		items.Insert( index, source );
+		return true;
 	}
 
 	// Explicit attributes keep their authored names. Post-process graphs also expose ordinary
@@ -352,7 +435,19 @@ internal sealed partial class GraphDocument
 		var previous = History.Recording && useAttribute == node.TextureAttribute && !HasFunctionCalls ? TextureKey( node.TextureName ) : null;
 		CheckUniqueKey( node, key, ValidTextureKey( previous ) ? previous : null, null, batch );
 
+		var joining = key != null && !useAttribute && (node.TextureAttribute || string.IsNullOrWhiteSpace( node.TextureName ));
 		node.SetTextureBinding( this, key, useAttribute );
+		if ( joining ) InheritGroupOrder( node );
+	}
+
+	// Newly named constants, switches and textures join the same group as Blackboard additions.
+	private void InheritGroupOrder( GraphNode node )
+	{
+		if ( node.HasInvalidUi || node.GroupOrder != 0 ) return;
+		var type = NodeCatalog.Find( node.Kind );
+		if ( MaterialSection( node, type, node.ParameterGroup ) is not {} group ) return;
+		var order = FindGroupOrder( group );
+		if ( order != 0 ) SetMaterialGroup( node, groupOrder: order );
 	}
 
 	private void RequireTexture( GraphNode node, string socket )
@@ -399,7 +494,9 @@ internal sealed partial class GraphDocument
 		var key = name == null ? null : ValidateParameterKey( model, ParameterKey( name, prefix ), prefix, attribute );
 		var previous = model.UsesRenderAttribute == attribute && History.Recording ? model.ParameterKey( prefix ) : null;
 		CheckUniqueKey( model, key, ValidParameterKey( previous, prefix, attribute ) ? previous : null, prefix, batch );
+		var joining = name != null && !attribute && (model.UsesRenderAttribute || string.IsNullOrWhiteSpace( model.ParameterName ));
 		model.SetBinding( this, name, name == null ? null : attribute );
+		if ( joining ) InheritGroupOrder( model );
 	}
 
 	private static string ExistingKey( GraphNode node, string prefix )

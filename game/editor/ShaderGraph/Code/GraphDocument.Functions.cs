@@ -59,10 +59,10 @@ internal sealed partial class GraphDocument
 		InterfaceRevision++;
 	}
 
-	internal void InputDeclarationChanged( GraphNode node, string previousType )
+	internal void InputDeclarationChanged( GraphNode node, GraphNode.FunctionPort previous )
 	{
 		node.InvalidateCaption();
-		if ( node.Declaration.Type == previousType )
+		if ( node.Declaration.Type == previous.Type && node.Declaration.Order == previous.Order )
 		{
 			node.SnapshotRevision = ++nextNodeRevision;
 			RefreshFunctionArgument( node );

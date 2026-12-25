@@ -46,7 +46,7 @@ internal sealed partial class GraphNode
 				return (ui, key);
 			}
 			if ( !renamed && group["Name"] is {} name && name.GetValueKind() != JsonValueKind.String ) return (group, "Name");
-			if ( InvalidPriority( group["Priority"] ) ) return (group, "Priority");
+			if ( InvalidPriority( group["Priority"] ) && !(key == "PrimaryGroup" && Details?.GroupOrderChanged == true) ) return (group, "Priority");
 		}
 		return default;
 	}
@@ -85,12 +85,11 @@ internal sealed partial class GraphNode
 		if ( defaults != null ) return defaults.Group;
 		if ( texture?.Metadata is {} metadata ) return metadata.Group;
 		var ui = MaterialSettings;
-		var primary = ui?["PrimaryGroup"] as JsonObject;
 		var secondary = ui?["SecondaryGroup"] as JsonObject;
 		var group = ParameterGroup;
 		if ( string.IsNullOrEmpty( group ) ) group = fallback;
 		var subgroup = ReadName( secondary );
-		var groupOrder = Priority( primary );
+		var groupOrder = GroupOrder;
 		var subgroupOrder = Priority( secondary );
 		var order = ParameterOrder;
 		if ( !string.IsNullOrEmpty( subgroup ) || groupOrder != 0 || subgroupOrder != 0 || order != 0 )
