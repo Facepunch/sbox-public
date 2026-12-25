@@ -411,11 +411,11 @@ internal sealed partial class GraphPage
 		FinishValue( editor, node, port );
 	}
 
-	// Preview every sample, but let UpdateCallers commit the gesture once the pointer is released.
+	// Preview every sample. UpdateCallers commits once the drag or text edit ends.
 	internal void FinishValue( Panel editor, GraphNode node = null, string port = null )
 	{
-		if ( draggingValue is not { IsValid: true, HasActive: true } ) draggingValue = ActiveEditor( editor );
-		if ( draggingValue == null )
+		if ( !EditingValue( valueEditor ) ) valueEditor = ActiveEditor( editor );
+		if ( valueEditor == null )
 		{
 			Commit();
 			return;
@@ -436,7 +436,7 @@ internal sealed partial class GraphPage
 	// back to the form, including a color picker opened from a gradient stop.
 	private static Panel ActiveEditor( Panel editor )
 	{
-		if ( editor == null || editor.HasActive ) return editor;
+		if ( editor == null || EditingValue( editor ) ) return editor;
 		foreach ( var window in PanelWindow.All )
 		{
 			if ( !window.IsPopup || !window.Root.HasActive ) continue;
@@ -447,5 +447,18 @@ internal sealed partial class GraphPage
 		return null;
 	}
 
-	private Panel draggingValue;
+	// Keep typed samples in one undo step, just like a continuous drag.
+	private static bool EditingValue( Panel editor ) => editor is { IsValid: true } &&
+		(editor.HasActive || editor is InputValue && editor.HasFocus);
+
+	internal void CancelNumber( Panel editor )
+	{
+		if ( valueEditor != editor || !document.History.EditingValue ) return;
+		var edit = document.History.PendingEdit;
+		valueEditor = null;
+		document.History.Cancel();
+		RefreshEdit( edit, false );
+	}
+
+	private Panel valueEditor;
 }

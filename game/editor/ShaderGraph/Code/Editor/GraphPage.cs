@@ -147,9 +147,9 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 
 	public void UpdateCallers()
 	{
-		if ( draggingValue != null && (!draggingValue.IsValid || !draggingValue.HasActive) )
+		if ( valueEditor != null && !EditingValue( valueEditor ) )
 		{
-			draggingValue = null;
+			valueEditor = null;
 			if ( document.History.EditingValue ) Commit();
 		}
 		if ( IsFunction && IsOpen )
