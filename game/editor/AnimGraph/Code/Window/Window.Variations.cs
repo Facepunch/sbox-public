@@ -71,16 +71,22 @@ public partial class Window
 	/// <summary>
 	/// Pick the model a variation animates.
 	/// </summary>
-	internal async void PromptSetVariationModel( string variationID )
+	internal void PromptSetVariationModel( string variationID )
 	{
 		var graph = Graph;
 		var variation = VariationHierarchy?.GetVariation( variationID );
 		if ( variation == null ) return;
-		var path = await PanelWindow.FromPanel( this ).PickOpenFile( Project.Current.GetAssetsPath(), "Models|vmdl;vmdl_c" );
-		if ( !IsValid || graph != Graph || variation != VariationHierarchy.GetVariation( variationID ) || string.IsNullOrEmpty( path ) )
-			return;
-		if ( AssetSystem.FindByPath( path )?.LoadResource<Model>() is { IsError: false } model )
-			SetVariationModel( variationID, model );
+
+		var picker = AssetPicker.Create( null, AssetType.Model );
+		picker.Title = "Select Target Model";
+		picker.OnAssetPicked = assets =>
+		{
+			if ( !IsValid || graph != Graph || variation != VariationHierarchy?.GetVariation( variationID ) ) return;
+			if ( assets is [var asset] && asset.LoadResource<Model>() is { IsError: false } model )
+				SetVariationModel( variationID, model );
+		};
+		picker.Show();
+		picker.SetSelection( variation.TargetModelPath );
 	}
 
 	internal void CreateVariation( string variationID, string parentVariationID )

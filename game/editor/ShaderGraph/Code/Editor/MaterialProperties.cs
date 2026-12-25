@@ -50,7 +50,7 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 	public bool HasStep => type.ConstantWidth > 0 && node.ControlType != NumericControl.Color;
 
 	[Property, ShowIf( nameof( HasImage ), true ), ImageAssetPath]
-	[Description( "Choose or drop a texture. Right-click to copy its path or clear it." )]
+	[Description( "Choose or drop a texture. Right-click to enter or copy a path, or clear the image." )]
 	public string Image
 	{
 		get => node.ImagePath ?? "";

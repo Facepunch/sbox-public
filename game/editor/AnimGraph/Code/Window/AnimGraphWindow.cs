@@ -134,12 +134,19 @@ public sealed class AnimGraphWindow : AnimationWindow
 
 	internal void NewGraph() => AddDocument( Session.Create() );
 
-	internal async void PickGraph()
+	internal void PickGraph()
 	{
-		var path = await Host.PickOpenFile( LastDirectory(), "Animation graph|ag" );
-		if ( closing || string.IsNullOrEmpty( path ) ) return;
-		RememberDirectory( path );
-		if ( AssetSystem.FindByPath( path ) is { HasSourceFile: true } asset ) LoadGraph( asset );
+		// Editing requires the source document. Compiled graphs have no editor data.
+		var picker = new AssetPickers.GenericPicker( null, [AssetType.AnimationGraph], new() { EnableCloud = false, EnableMounts = false } );
+		picker.Title = "Open Animation Graph";
+		picker.OnAssetPicked = assets =>
+		{
+			if ( closing || assets is not [{ HasSourceFile: true } asset] ) return;
+			RememberDirectory( asset.GetSourceFile( true ) );
+			LoadGraph( asset );
+		};
+		picker.Show();
+		picker.AssetBrowser.NavigateTo( LastDirectory() );
 	}
 
 	internal bool IsOpenGraph( string path ) => FindTab( path ) != null;

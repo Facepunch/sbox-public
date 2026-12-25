@@ -1,3 +1,4 @@
+using Editor.AssetPickers;
 using Sandbox;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
@@ -8,7 +9,7 @@ using UI = Sandbox.UI;
 
 namespace Editor.ShaderGraph;
 
-/// <summary>Keep the editor's asset thumbnail and drop handling. Browse with panels so no widget dialog is needed.</summary>
+/// <summary>Use the editor's asset picker for images and textures, including paths supplied by packages.</summary>
 [StyleSheet.Inline( "shadergraph-image", """
 	.shadergraph-image { flex-shrink: 1; overflow: hidden; }
 	.shadergraph-image > .name { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -17,7 +18,6 @@ namespace Editor.ShaderGraph;
 	""" )]
 internal sealed class TextureField : AssetPathControl
 {
-	private const string FolderKey = "ShaderGraph.TextureFolder";
 	private static HashSet<string> extensions;
 
 	public TextureField( SerializedProperty property )
@@ -44,18 +44,47 @@ internal sealed class TextureField : AssetPathControl
 	protected override void OnClick( MousePanelEvent e )
 	{
 		e.StopPropagation();
-		Open();
+		if ( !Property.IsEditable ) return;
+
+		// The material compiler needs source files for texture defaults. It cannot bake mount:// resources.
+		var picker = new GenericPicker( null, [AssetType.Texture, AssetType.ImageFile], new() { EnableMounts = false } );
+		picker.Title = "Select Image";
+		// Only a confirmed selection should create an undo step.
+		picker.OnAssetPicked = assets =>
+		{
+			if ( IsValid && !IsDeleting && assets is [var asset] )
+				Property.SetValue( asset.RelativePath );
+		};
+		picker.Show();
+		picker.SetSelection( Property.GetValue<string>() );
 	}
 
 	protected override void OnRightClick( MousePanelEvent e )
 	{
 		e.StopPropagation();
-		var path = Property.GetValue<string>();
-		if ( string.IsNullOrEmpty( path ) ) return;
-		var popup = new GraphPopup( this, 180 );
+		var path = Property.GetValue<string>() ?? "";
+		var editable = Property.IsEditable;
+		if ( !editable && path.Length == 0 ) return;
+
+		var popup = new GraphPopup( this, 320, alignRight: true );
 		popup.AddClass( "dropdown" );
+
+		if ( editable )
+		{
+			// Some package textures have no entry in the asset browser.
+			var entry = popup.AddChild( new UI.TextEntry { Text = path, Placeholder = "Texture path" } );
+			entry.Tooltip = "Enter a texture path and press Enter to apply.";
+			entry.AddEventListener( "onsubmit", () =>
+			{
+				Property.SetValue( entry.Text );
+				popup.Delete();
+			} );
+			entry.Focus();
+		}
+
+		if ( path.Length == 0 ) return;
 		popup.AddOption( "Copy path", "content_copy", () => UI.Clipboard.SetText( path ) ).AddClass( "row" );
-		popup.AddOption( "Clear image", "backspace", () => Property.SetValue( "" ) ).AddClass( "row" );
+		if ( editable ) popup.AddOption( "Clear image", "backspace", () => Property.SetValue( "" ) ).AddClass( "row" );
 	}
 
 	internal static bool IsImage( string path )
@@ -66,72 +95,5 @@ internal sealed class TextureField : AssetPathControl
 		return extensions.Contains( Path.GetExtension( path ).TrimStart( '.' ) ) &&
 			!path.EndsWith( ".generated.vtex", StringComparison.OrdinalIgnoreCase ) &&
 			!path.EndsWith( "_c.t.png", StringComparison.OrdinalIgnoreCase );
-	}
-
-	internal async void Open()
-	{
-		var popup = new GraphPopup( this, 660, alignRight: true );
-		popup.Style.Padding = 10;
-		var browser = popup.AddChild<UI.FileBrowser>();
-		browser.Style.Height = 374;
-		var footer = popup.AddChild<UI.Toolbar>();
-		footer.Style.MarginTop = 8;
-		var path = footer.AddChild<UI.TextEntry>();
-		path.Placeholder = "Mounted texture path";
-		path.Tooltip = "Select an image above or paste a mounted texture path. Press Enter to apply.";
-		path.Style.FlexGrow = 1;
-		path.Style.FlexShrink = 1;
-		var current = Property.GetValue<string>() ?? "";
-		var mixed = Property.IsMultipleDifferentValues;
-		path.Text = current;
-		var clear = footer.AddButton( "", "backspace", () => Choose( "" ) );
-		clear.Tooltip = "Clear the image and use the default color.";
-		clear.Disabled = !mixed && current.Length == 0;
-		var apply = footer.AddButton( "Apply", "check", () => Choose( path.Text ) );
-		apply.Tooltip = "Assign the selected texture.";
-		path.AddEventListener( "onsubmit", () =>
-		{
-			if ( !apply.Disabled ) Choose( path.Text );
-		} );
-		path.OnTextEdited = UpdateApply;
-		UpdateApply( current );
-		var status = browser.Add.Label( "Finding textures..." );
-
-		try
-		{
-			var folder = path.Text.Length > 0 ? Path.GetDirectoryName( path.Text ) : ProjectCookie.GetString( FolderKey );
-			var source = new TextureFolderSource( new FileSystemBrowserSource( FileSystem.Mounted, "Textures" ), IsImage );
-			var location = await System.Threading.Tasks.Task.Run( () =>
-			{
-				source.EnsureIndex();
-				return source.NearestFolder( folder?.Replace( '\\', '/' ) );
-			} );
-			if ( !popup.IsValid ) return;
-			status.Delete( true );
-			browser.Grid.GetThumbnail = file => AssetSystem.FindByPath( file ) == null ? null : Texture.Load( $"thumb:{file}" );
-			browser.Source = source;
-			browser.Navigation.Navigate( location );
-			browser.Grid.SelectedFile = path.Text;
-			browser.OnFolderChanged = folder => ProjectCookie.Set( FolderKey, folder );
-			browser.OnFilePicked = file =>
-			{
-				path.Text = file;
-				UpdateApply( file );
-			};
-			browser.Grid.OnFileActivated = Choose;
-		}
-		catch ( Exception error )
-		{
-			if ( popup.IsValid ) popup.Add.Label( error.Message );
-		}
-
-		void UpdateApply( string file ) => apply.Disabled = !mixed && file == current;
-
-		void Choose( string file )
-		{
-			if ( !popup.IsValid ) return;
-			popup.Delete();
-			Property.SetValue( file );
-		}
 	}
 }

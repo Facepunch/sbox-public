@@ -155,6 +155,8 @@ internal static partial class GraphAssets
 	{
 		image = image?.Trim().Replace( '\\', '/' ) ?? "";
 		if ( image.Length == 0 ) return new( "", "TextureSampler" );
+		if ( Sandbox.Mounting.MountUtility.IsMountPath( image ) )
+			throw new ArgumentException( "Mounted game textures cannot be compiled into a material. Choose a project or package texture." );
 		if ( !IsMountedImagePath( image ) || !ImageExists( image, out var texture ) )
 			throw new ArgumentException( $"Choose an existing mounted image. Could not resolve '{image}'." );
 		if ( texture is not { IsLoaded: true } )
