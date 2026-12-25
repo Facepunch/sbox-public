@@ -210,7 +210,7 @@ internal sealed partial class SurfacePreview
 		foreach ( var (field, data) in ramps )
 		{
 			if ( pendingRamps.ContainsKey( field ) ) continue;
-			previewMesh.Attributes.Set( field, (Texture)null );
+			Attributes.Set( field, (Texture)null );
 			data.Texture.Dispose();
 			ramps.Remove( field );
 		}
@@ -227,7 +227,7 @@ internal sealed partial class SurfacePreview
 			var capacity = (int)System.Numerics.BitOperations.RoundUpToPowerOf2( (uint)Math.Max( 32, size ) );
 			var width = Math.Min( SurfaceCompiler.RampRowWidth, capacity );
 			var texture = Texture.Create( width, capacity / width, ImageFormat.RGBA32323232F ).Finish();
-			previewMesh.Attributes.Set( field, texture );
+			Attributes.Set( field, texture );
 			data.Texture?.Dispose();
 			ramps[field] = data = (texture, new Vector4[capacity]);
 		}

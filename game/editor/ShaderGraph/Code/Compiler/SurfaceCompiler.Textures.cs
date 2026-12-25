@@ -304,7 +304,7 @@ internal sealed partial class SurfaceCompiler
 
 			// Borealis material records hold 2D and cube slots. Volumes and arrays use a native
 			// global resource binding, populated through the draw's render attributes.
-			if ( Sky && !preview )
+			if ( Sky )
 			{
 				WriteSkyTexture( node, slot, name );
 				continue;
@@ -411,7 +411,7 @@ internal sealed partial class SurfaceCompiler
 		if ( Work.Declarations.Add( name ) )
 		{
 			samplerStates++;
-			if ( Sky && !preview )
+			if ( Sky )
 				header.AppendLine( $"SamplerState {name} < Filter( {filter} ); AddressU( {address} ); AddressV( {address} ); AddressW( {address} ); >;" );
 			else
 				header.AppendLine( $"[Sampler( Filter.{filter}, Address.{address} )] SamplerState {name};" );

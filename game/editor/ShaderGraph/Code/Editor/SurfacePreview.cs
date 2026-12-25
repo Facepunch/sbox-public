@@ -16,8 +16,12 @@ namespace Editor.ShaderGraph;
 internal sealed partial class SurfacePreview : IDisposable
 {
 	private ModelRenderer previewMesh;
+	// Sky passes read view attributes. Surface and post-process previews bind per model.
+	private RenderAttributes Attributes => previewMesh?.Attributes ?? Scene.RenderAttributes;
 	private DirectionalLight light;
 	private SkyBox2D sky;
+	// SkyBox2D checks asset metadata that in-memory shaders lack. Use its renderer directly.
+	private SceneSkyBox previewSky;
 	private ModelRenderer ground;
 	public PreviewSceneSettings SceneSettings { get; }
 	private long modelRequest;
@@ -194,20 +198,19 @@ internal sealed partial class SurfacePreview : IDisposable
 		Scene = EditorUtility.CreatePreviewScene();
 		using ( Scene.Push() )
 		{
+			Camera = new GameObject().AddComponent<CameraComponent>();
+			if ( document.Domain == NodeDomain.Sky )
+			{
+				Camera.WorldRotation = Rotation.From( OpeningOrbit?.Pitch ?? -12, OpeningOrbit?.Yaw ?? 0, 0 );
+				zoom = OpeningOrbit?.Zoom is float f and >= 0.25f and <= 1.5f ? f : null;
+				PositionCamera();
+				return;
+			}
+
+			Camera.FieldOfView = 45;
 			previewMesh = new GameObject().AddComponent<ModelRenderer>();
 			// The model's built-in material would show a lit sphere even if the graph fails to compile.
 			previewMesh.RenderOptions.Game = false;
-			Camera = new GameObject().AddComponent<CameraComponent>();
-			Camera.FieldOfView = 45;
-			if ( document.Domain == NodeDomain.Sky )
-			{
-				// View the sky from inside the dome, using the same look direction as the game.
-				var sky = OpeningOrbit;
-				Camera.WorldRotation = Rotation.From( sky?.Pitch ?? -12, sky?.Yaw ?? 0, 0 );
-				zoom = sky?.Zoom is float f and >= 0.25f and <= 1.5f ? f : null;
-				ApplyModel( Model.Sphere );
-				return;
-			}
 			if ( (Flat || viewport.ReleaseThumbnail != null) && document.Domain != NodeDomain.PostProcess )
 			{
 				// Show one complete UV tile, independent of the orbit in the main preview.
@@ -756,7 +759,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		RefreshGraph();
 	}
 
-	private void ApplyChannel( int index ) => previewMesh.Attributes.Set( SurfaceCompiler.ChannelAttribute, (float)index );
+	private void ApplyChannel( int index ) => Attributes.Set( SurfaceCompiler.ChannelAttribute, (float)index );
 
 	public void RefreshTargetLabel()
 	{
@@ -930,7 +933,12 @@ internal sealed partial class SurfacePreview : IDisposable
 					if ( materialTask != null || blendChanged || readsFrameBuffer != compiler.ReadsFrameBuffer )
 					{
 						var material = materialTask == null ? displayed : await materialTask;
-						if ( postProcess == null )
+						if ( document.Domain == NodeDomain.Sky )
+						{
+							if ( previewSky == null ) previewSky = new SceneSkyBox( Scene.SceneWorld, material.Default );
+							else previewSky.SkyMaterial = material.Default;
+						}
+						else if ( postProcess == null )
 						{
 							previewMesh.MaterialOverride = instance ?? material.ForMesh( document.Preview.RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
 							// A material override doesn't request a scene-color copy on its renderer.
@@ -941,7 +949,7 @@ internal sealed partial class SurfacePreview : IDisposable
 						{
 							postProcess.Reset();
 							if ( compiler.ReadsFrameBuffer ) postProcess.Attributes.GrabFrameTexture( "ColorBuffer" );
-							postProcess.Blit( material.Default, previewMesh.Attributes );
+							postProcess.Blit( material.Default, Attributes );
 						}
 						readsFrameBuffer = compiler.ReadsFrameBuffer;
 						displayed = material;
@@ -954,7 +962,7 @@ internal sealed partial class SurfacePreview : IDisposable
 					{
 						program.BindSamplers();
 						instructions ??= Texture.Create( 2, PreviewKernel.Capacity, ImageFormat.RGBA32323232F ).Finish();
-						previewMesh.Attributes.Set( PreviewKernel.Attribute, instructions );
+						Attributes.Set( PreviewKernel.Attribute, instructions );
 						uploadPending = true;
 					}
 					UploadValues();
@@ -962,7 +970,7 @@ internal sealed partial class SurfacePreview : IDisposable
 					lastTime = float.NaN;
 					// Direct channel switches can overtake compilation. A reroute inherits its source's channel.
 					ApplyChannel( inspection.Channel ?? compiler.PreviewChannel );
-					if ( !previewMesh.RenderOptions.Game ) previewMesh.RenderOptions.Game = true;
+					if ( previewMesh != null && !previewMesh.RenderOptions.Game ) previewMesh.RenderOptions.Game = true;
 					hasFunctionError = functionError != null;
 					diagnostic = functionError ?? imageWarning ?? diagnostic;
 					status( diagnostic?.Message ?? "", diagnostic );
@@ -1037,7 +1045,7 @@ internal sealed partial class SurfacePreview : IDisposable
 			uploadPending = true;
 			return;
 		}
-		var attributes = previewMesh.Attributes;
+		var attributes = Attributes;
 		var v = value.Components;
 		switch ( value.AttributeWidth )
 		{
@@ -1057,7 +1065,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		}
 
 		if ( program == null ) return;
-		if ( program.UpdateTextures( previewMesh.Attributes ) || uploadPending )
+		if ( program.UpdateTextures( Attributes ) || uploadPending )
 		{
 			instructions.Update( program.Data, width: 2, height: program.Data.Length );
 			uploadPending = false;
@@ -1080,7 +1088,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		if ( usesClock && seconds != lastTime )
 		{
 			lastTime = seconds;
-			previewMesh.Attributes.Set( SurfaceCompiler.ClockAttribute, seconds );
+			Attributes.Set( SurfaceCompiler.ClockAttribute, seconds );
 		}
 		// Fast and cached updates finish before the toolbar needs to change.
 		if ( showProgressAfter is {} delay && delay )

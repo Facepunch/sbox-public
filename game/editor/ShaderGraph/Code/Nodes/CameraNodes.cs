@@ -107,7 +107,7 @@ internal sealed partial class SurfaceCompiler
 	{
 		// The legacy socket is named UV, but its coordinates are render-target pixels.
 		var pixel = ConnectedInput( node, "UV" )?.As( 2 ) ?? PixelCoordinates;
-		if ( !PostProcess ) Declare( "resource:depth", Sky && !preview
+		if ( !PostProcess ) Declare( "resource:depth", Sky
 			? "Texture2D sg_depth < Attribute( \"DepthChainDownsample\" ); >;"
 			: "[Attribute( \"DepthChainDownsample\" )] Texture2D sg_depth;" );
 		var depth = PostProcess ? $"Depth::Get( {pixel} )" : $"sg_depth.Load( int3( {pixel}, 0 ) ).r";

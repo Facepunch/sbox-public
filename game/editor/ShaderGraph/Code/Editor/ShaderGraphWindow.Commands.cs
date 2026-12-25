@@ -270,8 +270,13 @@ public sealed partial class ShaderGraphWindow
 		UpdateHistory();
 		UpdateSelectionCommands();
 		saveButton.Disabled = addButton.Disabled = findButton.Disabled = blackboardButton.Disabled = page == null;
+		bool sky = page?.Document.Domain == NodeDomain.Sky;
+		viewport.Tooltip = sky
+			? "Drag to look around. Scroll to zoom. Double-click to reset the field of view."
+			: "Drag to orbit. Scroll to zoom. Double-click to frame. Drop a model or a material that uses this shader.";
+		previewFrameButton.Tooltip = sky ? "Reset field of view" : "Frame preview model";
 		foreach ( var button in controls.Children.OfType<UI.Button>() )
-			button.Disabled = page == null || button == modelButton && page.Document.Domain == NodeDomain.Sky;
+			button.Disabled = page == null || button == modelButton && sky;
 	}
 
 	internal void UpdateSelectionCommands()
@@ -334,6 +339,7 @@ public sealed partial class ShaderGraphWindow
 	}
 
 	private UI.Button modelButton;
+	private UI.Button previewFrameButton;
 
 	private void BuildPreviewControls( UI.Toolbar controls )
 	{
@@ -384,7 +390,7 @@ public sealed partial class ShaderGraphWindow
 		var settings = Tool( "tune" );
 		settings.Tooltip = "Preview settings";
 		settings.AddEventListener( "onclick", () => PreviewSettings( settings ) );
-		Tool( "center_focus_strong", () => Current?.Preview.FrameModel() ).Tooltip = "Frame preview model";
+		previewFrameButton = Tool( "center_focus_strong", () => Current?.Preview.FrameModel() );
 	}
 
 	private async Task<string> PickOpenFile( string filters )

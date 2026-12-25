@@ -94,7 +94,6 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		var preview = Column();
 		controls = preview.AddChild<UI.Toolbar>();
 		viewport = preview.AddChild<SurfacePreview.Viewport>();
-		viewport.Tooltip = "Drag to orbit. Scroll to zoom. Double-click to frame. Drop a model or a material that uses this shader.";
 		viewport.AddEventListener( "ondrop", DropPreviewModel );
 		properties = Column();
 		blackboard = new( this );
