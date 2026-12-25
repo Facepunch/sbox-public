@@ -40,6 +40,25 @@ public sealed partial class SurfaceShaders : IDisposable
 	/// </summary>
 	internal SurfacePipelineManifest Manifest { get; }
 
+	string game;
+
+	internal string ManifestKey( string file ) => game is null || string.IsNullOrEmpty( file ) ? file : $"{game}|{file}";
+
+	internal void PrewarmGame( string name )
+	{
+		lock ( programs )
+		{
+			if ( game == name ) return;
+			game = name;
+			foreach ( var (file, program) in programs ) PrewarmRecorded( file, program );
+		}
+	}
+
+	void PrewarmRecorded( string file, SurfaceProgram program )
+	{
+		if ( program is not null && Manifest?.Take( ManifestKey( file ), program ) is { Count: > 0 } requests ) program.Prewarm( requests );
+	}
+
 	/// <summary>
 	/// Prepares pipeline parts for observed material passes once their specialization values are known. Disable with
 	/// <c>-no-prepare-parts</c>.
@@ -611,7 +630,7 @@ public sealed partial class SurfaceShaders : IDisposable
 				layouts.Remove( file );
 				program.Stale = true;
 				retired.Add( program );
-				Manifest?.Rearm( file );
+				Manifest?.Rearm( ManifestKey( file ) );
 			}
 		}
 	}
@@ -997,7 +1016,7 @@ public sealed partial class SurfaceShaders : IDisposable
 						compiled = await (raw ? compiler.CompileRawAsync( path, priority ) : compiler.CompileSurfaceAsync( path, priority )).ConfigureAwait( false );
 					}
 					program = new SurfaceProgram( device, compiled ) { SourceFile = file };
-					if ( Manifest?.Take( file, program ) is { Count: > 0 } requests ) program.Prewarm( requests );
+					PrewarmRecorded( file, program );
 					if ( compiled.GpuDrivenError is { } gpuDrivenError ) Error?.Invoke( $"{file}: no GPU-driven passes, its draws go the CPU-driven way: {gpuDrivenError}" );
 				}
 			}
@@ -1809,7 +1828,7 @@ internal sealed class SurfaceProgram : IDisposable
 		}
 		catch ( Exception e ) when ( e is GpuException or InvalidOperationException or ArgumentException )
 		{
-			device.Surfaces.Manifest?.Drop( r, SourceFile );
+			device.Surfaces.Manifest?.Drop( r, device.Surfaces.ManifestKey( SourceFile ) );
 		}
 
 		lock ( pipelines )
@@ -1874,7 +1893,7 @@ internal sealed class SurfaceProgram : IDisposable
 			}
 			pipelines[key] = pipeline;
 
-			device.Surfaces.Manifest?.Record( SourceFile, new SurfaceManifestRequest( pass, layout, color, depth, samples, vertexConstants, pixelConstants, constantsKey, state, ids, opaqueFade, depthEqual, normals, key.Stencil ) );
+			device.Surfaces.Manifest?.Record( device.Surfaces.ManifestKey( SourceFile ), new SurfaceManifestRequest( pass, layout, color, depth, samples, vertexConstants, pixelConstants, constantsKey, state, ids, opaqueFade, depthEqual, normals, key.Stencil ) );
 			return pipeline;
 		}
 	}
@@ -1954,7 +1973,7 @@ internal sealed class SurfaceProgram : IDisposable
 
 	// A specialised pipeline asked for (never per frame: a miss), kept for the next run to make ahead with its feature values
 	void RecordSpecialized( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, ulong constantsKey, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, SurfaceFeatures specialized, bool normals )
-		=> device.Surfaces.Manifest?.Record( SourceFile, new SurfaceManifestRequest( pass, layout, key.Color, key.Depth, key.Samples, vertexConstants, pixelConstants, constantsKey, state, ids, opaqueFade, depthEqual, normals, key.Stencil, specialized.Values() ) );
+		=> device.Surfaces.Manifest?.Record( device.Surfaces.ManifestKey( SourceFile ), new SurfaceManifestRequest( pass, layout, key.Color, key.Depth, key.Samples, vertexConstants, pixelConstants, constantsKey, state, ids, opaqueFade, depthEqual, normals, key.Stencil, specialized.Values() ) );
 
 	// Hold the specialization slot while waiting for draw-blocking pipelines.
 	async Task Specialize( PipelineKey key, PassObjects pass, GraphicsPipelineInfo info, SurfaceFeatures specialized )

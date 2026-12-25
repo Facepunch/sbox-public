@@ -340,40 +340,62 @@ public sealed unsafe partial class Device
 		spirvFolder = System.IO.Path.Combine( folder, "spirv" );
 		queueingRecordedParts = options.QueueingRecordedParts;
 
-		// Vertex input and fragment output parts can be built before any shader modules exist.
-		foreach ( var entry in partManifest.TakeUnshaded() ) QueueRecorded( entry, default );
-
+		QueueRecordedUnshaded();
 		if ( !options.DeferRecordedShaders ) PrewarmRecordedShaders();
 	}
 
-	/// <summary>Start reading recorded shaders that programs haven't already provided. Runs once per device.</summary>
-	public void PrewarmRecordedShaders()
+	void QueueRecordedUnshaded()
 	{
-		if ( disposed || Interlocked.Exchange( ref replayStarted, 1 ) != 0 ) return;
+		foreach ( var entry in partManifest.Take( 0 ) ?? [] ) QueueRecorded( entry, default );
+	}
+
+	/// <summary>Make the parts recorded for <paramref name="game"/>, once per device, and record what's drawn from now on as its own.</summary>
+	public void PrewarmRecordedShaders( string game = null )
+	{
+		if ( disposed ) return;
 		LoadGamePipelineCache();
 		if ( partManifest is null ) return;
+		if ( partManifest.Game != game )
+		{
+			partManifest.Game = game;
+			RecordingGame++;
+			QueueRecordedUnshaded();
+		}
 
 		// Shader parts from the SPIR-V kept beside the manifest, in the order the last run first needed them, so a first
 		// frame's parts don't wait for its program to compile or its variant to be made: the program's own module finds them
 		// by SPIR-V. On a worker, so making the device doesn't wait for the files
-		var shaders = partManifest.ShadersByRank();
-		if ( shaders.Count > 0 ) spirvLoad = Task.Run( () => LoadRecordedSpirv( shaders ) );
+		spirvLoad = Task.WhenAll( spirvLoad ?? Task.CompletedTask, Task.Run( () => LoadRecordedSpirv( game ) ) );
+	}
+
+	internal int RecordingGame { get; private set; }
+
+	internal void RecordUse( ref PipelineRecord record )
+	{
+		record.RecordedGame = RecordingGame;
+		partManifest.Use( record.ManifestLine );
+		if ( record.Parts is not { } parts ) return;
+		partManifest.Use( parts.VertexInput?.ManifestLine );
+		partManifest.Use( parts.PreRasterization.ManifestLine );
+		partManifest.Use( parts.Fragment.ManifestLine );
+		partManifest.Use( parts.Output.ManifestLine );
 	}
 
 	// SPIR-V of shaders the manifest has parts of, by hash (spirv/<hash>.spv beside it), and the modules made from it
 	string spirvFolder;
-	int replayStarted;
 	Task spirvLoad;
 	Action<UInt128> queueingRecordedParts;
 	readonly HashSet<UInt128> spirvKept = new();
 
 	string SpirvPath( UInt128 hash ) => System.IO.Path.Combine( spirvFolder, $"{hash:x32}.spv" );
 
-	void LoadRecordedSpirv( List<UInt128> shaders )
+	void LoadRecordedSpirv( string game )
 	{
-		foreach ( var hash in shaders )
+		foreach ( var (index, generation, record) in Shaders.AllWithHandles() ) QueueRecordedParts( new ShaderHandle( index, generation ), record.Hash );
+
+		foreach ( var hash in partManifest.ShadersByRank() )
 		{
-			if ( disposed ) return;
+			if ( disposed || partManifest.Game != game ) return;
 			lock ( partLock )
 			{
 				// The program's own module came first

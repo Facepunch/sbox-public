@@ -896,6 +896,44 @@ public class PipelineLibraryTests : GpuTest
 		Assert.AreEqual( 0, errors.Count, string.Join( "\n", errors.Take( 5 ) ) );
 	}
 
+	[TestMethod]
+	public void PartManifestKeepsEachGamesParts()
+	{
+		RequireLibraries();
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-game-manifest-{Environment.ProcessId}-{Guid.NewGuid():n}" );
+		Device Open() => Device.Create( new DeviceOptions { Presentation = false, PipelineCacheFolder = folder, PipelinePartManifest = true, DeferRecordedShaders = true } );
+		int Replayed( string game )
+		{
+			using var device = Open();
+			device.PrewarmRecordedShaders( game );
+			Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 30 ) ) );
+			return device.PartManifest.Queued;
+		}
+
+		try
+		{
+			using ( var device = Open() )
+			{
+				device.PrewarmRecordedShaders( "first" );
+				var graphics = device.CreateGraphicsPipeline( Triangle( device.CreateShader( Load( "triangle.vs.spv" ), "vs" ), device.CreateShader( Load( "triangle.ps.spv" ), "ps" ) ) );
+				device.CreateComputePipeline( new ComputePipelineInfo { Shader = device.CreateShader( Load( "pattern.cs.spv" ), "pattern" ), Entry = "MainCs" } );
+
+				device.PrewarmRecordedShaders( "second" );
+				var list = device.BeginCommandList( QueueType.Graphics, "Second game" );
+				list.SetPipeline( graphics );
+				device.Wait( device.Submit( list ) );
+			}
+
+			Assert.AreEqual( 5, Replayed( "first" ) );
+			Assert.AreEqual( 4, Replayed( "second" ), "not the compute pipeline, which it never used" );
+			Assert.AreEqual( 0, Replayed( "third" ) );
+		}
+		finally
+		{
+			if ( Directory.Exists( folder ) ) Directory.Delete( folder, recursive: true );
+		}
+	}
+
 	/// <summary>
 	/// The module manifest: a run records the modules its variants made; the next run makes them as their compiled file
 	/// loads, before any variant asks, and their recorded parts follow (the part manifest).
@@ -947,19 +985,19 @@ public class PipelineLibraryTests : GpuTest
 		try
 		{
 			var first = new PipelinePartManifest( file );
-			first.Use( a, 0 );
-			first.Use( b, 0 );
-			first.Use( c, 0 );
+			first.Use( a );
+			first.Use( b );
+			first.Use( c );
 			Assert.IsTrue( first.Save() );
 
 			var second = new PipelinePartManifest( file );
-			CollectionAssert.AreEqual( new[] { a, b, c }, second.TakeUnshaded().OrderBy( e => e.Rank ).Select( e => e.Line ).ToArray() );
-			second.Use( c, 0 );
-			second.Use( a, 0 );
+			CollectionAssert.AreEqual( new[] { a, b, c }, second.Take( 0 ).OrderBy( e => e.Rank ).Select( e => e.Line ).ToArray() );
+			second.Use( c );
+			second.Use( a );
 			Assert.IsTrue( second.Save() );
 
 			var third = new PipelinePartManifest( file );
-			CollectionAssert.AreEqual( new[] { c, a, b }, third.TakeUnshaded().OrderBy( e => e.Rank ).Select( e => e.Line ).ToArray(), "this run's first links first, then the rest" );
+			CollectionAssert.AreEqual( new[] { c, a, b }, third.Take( 0 ).OrderBy( e => e.Rank ).Select( e => e.Line ).ToArray(), "this run's first links first, then the rest" );
 		}
 		finally
 		{
