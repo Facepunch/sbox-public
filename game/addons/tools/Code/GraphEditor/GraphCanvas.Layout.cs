@@ -128,6 +128,20 @@ public partial class GraphCanvas
 		UpdateViews();
 	}
 
+	private const string SimplifyNodesKey = "GraphCanvas.SimplifyNodes";
+	private static bool? simplifyNodes;
+
+	/// <summary>Show compact cards at low zoom in all graph editors.</summary>
+	public static bool SimplifyNodes
+	{
+		get => simplifyNodes ??= EditorCookie.Get( SimplifyNodesKey, false );
+		set
+		{
+			simplifyNodes = value;
+			EditorCookie.Set( SimplifyNodesKey, value );
+		}
+	}
+
 	private bool needsViews;
 	public bool IsOverview { get; private set; }
 	public event Action OverviewChanged;
@@ -148,7 +162,7 @@ public partial class GraphCanvas
 		UpdateViews();
 	}
 
-	/// <summary>Keep the full graph selectable. Only create controls for nodes close enough to read.</summary>
+	/// <summary>Keep the full graph selectable. Only create controls near the viewport in detailed mode.</summary>
 	public void UpdateViews( bool force = false )
 	{
 		if ( IsEditing && origin == null ) { needsViews = true; return; }
@@ -156,7 +170,7 @@ public partial class GraphCanvas
 		if ( screen.Width <= 0 || screen.Height <= 0 ) return;
 		var visible = Rect.FromPoints( ScreenToCanvas( screen.TopLeft ), ScreenToCanvas( screen.BottomRight ) );
 		// Resizing can change the scale without changing the visible graph coordinates.
-		bool overview = screen.Width * ScaleFromScreen < visible.Width * 0.38f;
+		bool overview = SimplifyNodes && screen.Width * ScaleFromScreen < visible.Width * 0.38f;
 		if ( !force && !needsViews && lastView == visible && IsOverview == overview ) return;
 		bool refresh = needsViews;
 		needsViews = false;

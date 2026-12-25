@@ -128,6 +128,8 @@ public sealed partial class ShaderGraphWindow
 			EditorCookie.Set( "ShaderGraph.GridWires", enabled );
 			foreach ( var page in documents.Values ) page.ApplyGridSettings();
 		} ).Checked = GridWires;
+		var simplify = view.AddOption( "Simplify Nodes When Zoomed Out", value => GraphCanvas.SimplifyNodes = value );
+		view.AboutToShow += _ => simplify.Checked = GraphCanvas.SimplifyNodes;
 		Command( view, "Shader Statistics", "bar_chart", ShowStatistics, enabled: _ => !statistics.Disabled );
 		Command( view, "Graph Problems", "fact_check", ShowProblems, "Ctrl+Shift+M", _ => !problems.Disabled );
 		Command( view, "Preview", "visibility", () => ShowDock( "preview" ) );
