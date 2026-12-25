@@ -64,6 +64,16 @@ public sealed partial class View
 		internal Port[] Inputs { get; }
 		internal Port[] Outputs { get; }
 
+		public override (GraphSocket Input, string Label)? Reroute
+		{
+			get
+			{
+				if ( Node is not RerouteNode reroute ) return null;
+				// Existing graphs used the comment as the visible label.
+				return (Inputs[0], string.IsNullOrWhiteSpace( reroute.Title ) ? reroute.Comment : reroute.Title);
+			}
+		}
+
 		internal Card( View view, Node node ) : base( node.DisplayInfo.Name, node.DisplayInfo.Icon, node.PrimaryColor.Darken( 0.4f ) )
 		{
 			_view = view;
@@ -90,12 +100,10 @@ public sealed partial class View
 			}
 
 			panel.OnTooltip = DocumentationTooltip( Node.DisplayInfo.Description );
-			if ( Node is RerouteNode reroute )
+			if ( Node is RerouteNode )
 			{
 				panel.AddClass( "anim-reroute" );
 				panel.Header.Style.BackgroundColor = Color.Transparent;
-				panel.Title.Text = reroute.Comment;
-				if ( string.IsNullOrWhiteSpace( reroute.Comment ) ) panel.Title.Style.Display = DisplayMode.None;
 				panel.Header.SetChildIndex( panel.Header.AddChild( new SocketPanel( Inputs[0] ) ), 0 );
 				panel.Header.AddChild( new SocketPanel( Outputs[0] ) );
 				RefreshDebug();

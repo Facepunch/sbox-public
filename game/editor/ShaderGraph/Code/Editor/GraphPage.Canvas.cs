@@ -596,6 +596,7 @@ internal sealed partial class GraphPage
 
 			var size = renamed.Size;
 			var changed = renamed.RefreshTitle( document );
+			if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
 			if ( size != renamed.Size )
 			{
 				view.UpdateViews( force: true );

@@ -165,6 +165,7 @@ public partial class GraphCanvas
 	/// <summary>Keep the full graph selectable. Only create controls near the viewport in detailed mode.</summary>
 	public void UpdateViews( bool force = false )
 	{
+		if ( rerouteLabelsDirty ) RefreshRerouteLabels();
 		if ( IsEditing && origin == null ) { needsViews = true; return; }
 		var screen = Viewport;
 		if ( screen.Width <= 0 || screen.Height <= 0 ) return;

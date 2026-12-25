@@ -139,8 +139,42 @@ public partial class GraphCanvas : CanvasPanel
 	{
 		wires.Clear();
 		selectedWires.Remove( input );
+		if ( input.Node.Reroute != null ) InvalidateRerouteLabels();
 		if ( output == null ) connections.Remove( input );
 		else connections[input] = output;
+	}
+
+	private bool rerouteLabelsDirty;
+	private readonly List<NodeItem> rerouteChain = new();
+
+	/// <summary>Call after renaming a reroute. Connection changes already invalidate the labels.</summary>
+	public void InvalidateRerouteLabels() => rerouteLabelsDirty = true;
+
+	// Resolve each segment once, including branches whose upstream nodes are outside the viewport.
+	private void RefreshRerouteLabels()
+	{
+		rerouteLabelsDirty = false;
+		foreach ( var node in nodes )
+			if ( node.Reroute is { } reroute )
+				node.ResolvedLabel = string.IsNullOrWhiteSpace( reroute.Label ) ? null : reroute.Label;
+
+		foreach ( var node in nodes )
+		{
+			if ( node.Reroute is not { } reroute ) continue;
+
+			var source = node;
+			while ( source?.Reroute is { } link && source.ResolvedLabel == null )
+			{
+				// An unnamed cycle resolves to an empty label.
+				source.ResolvedLabel = "";
+				rerouteChain.Add( source );
+				source = connections.GetValueOrDefault( link.Input )?.Node;
+			}
+
+			foreach ( var item in rerouteChain ) item.ResolvedLabel = source?.ResolvedLabel ?? "";
+			rerouteChain.Clear();
+			node.ShowRerouteLabel( reroute.Label );
+		}
 	}
 
 	/// <summary>Inputs wired to this output on the current canvas.</summary>
@@ -157,6 +191,7 @@ public partial class GraphCanvas : CanvasPanel
 		foreach ( var (input, output) in connections )
 		{
 			if ( !remove( input.Node ) && !remove( output.Node ) ) continue;
+			if ( input.Node.Reroute != null ) InvalidateRerouteLabels();
 			connections.Remove( input );
 			selectedWires.Remove( input );
 		}

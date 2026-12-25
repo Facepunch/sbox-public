@@ -29,6 +29,10 @@ public class NodeItem( string title, string icon, Color color )
 	internal Rect SelectionBounds => IsBackdrop ? new( Position, new Vector2( Size.x, 26 ) ) : Bounds;
 	public event Action Activated;
 
+	/// <summary>A reroute inherits the nearest upstream label when its own label is empty.</summary>
+	public virtual (GraphSocket Input, string Label)? Reroute => null;
+	internal string ResolvedLabel { get; set; }
+
 	public void Place( Vector2 position )
 	{
 		if ( Position == position ) return;
@@ -44,6 +48,16 @@ public class NodeItem( string title, string icon, Color color )
 		Panel.Place( Position );
 		Panel.SetClass( "selected", canvas.IsSelected( this ) );
 		Build( Panel );
+		if ( Reroute is { } reroute ) ShowRerouteLabel( reroute.Label );
+	}
+
+	internal void ShowRerouteLabel( string label )
+	{
+		if ( Panel == null ) return;
+		var inherited = string.IsNullOrWhiteSpace( label );
+		Panel.Title.Text = inherited ? ResolvedLabel : label;
+		Panel.Title.Style.Opacity = inherited ? 0.6f : 1;
+		Panel.Title.Style.Display = string.IsNullOrEmpty( Panel.Title.Text ) ? DisplayMode.None : DisplayMode.Flex;
 	}
 
 	protected virtual void Build( NodePanel panel ) { }

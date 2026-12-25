@@ -39,6 +39,9 @@ internal sealed class NodeView : NodeItem
 	private readonly bool columns;
 	internal readonly List<ShaderSocket> Sockets = new();
 
+	public override (GraphSocket Input, string Label)? Reroute =>
+		Model.Kind == "Reroute" && Sockets.FirstOrDefault( socket => !socket.IsOutput ) is {} input ? (input, Model.Title) : null;
+
 	internal NodeView( GraphNode model, NodeDefinition type, GraphPage page )
 		: this( model, type, page, Describe( model, type, page.Document ) ) { }
 
@@ -141,9 +144,9 @@ internal sealed class NodeView : NodeItem
 		Tooltip = NodeTip( info, type );
 		if ( Panel != null )
 		{
-			Panel.Title.Text = Title;
 			Panel.Tooltip = Tooltip;
 			if ( Model.Kind == "Reroute" ) RefreshReroute();
+			else Panel.Title.Text = Title;
 		}
 		if ( IsBackdrop ) RefreshComment();
 		return oldTitle != Title || oldColor != Color;
@@ -168,7 +171,6 @@ internal sealed class NodeView : NodeItem
 	// A reroute has exactly one input and output. Keep both on the wire, with space to grab the middle.
 	private void RefreshReroute()
 	{
-		Panel.Title.Style.Display = Model.Title == null ? DisplayMode.None : DisplayMode.Flex;
 		var note = Panel.ChildrenOfType<Sandbox.UI.Label>().FirstOrDefault();
 		if ( string.IsNullOrWhiteSpace( Model.RerouteComment ) )
 		{
