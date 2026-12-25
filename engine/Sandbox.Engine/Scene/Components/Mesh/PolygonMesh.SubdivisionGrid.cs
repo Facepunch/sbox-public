@@ -1,4 +1,5 @@
 using HalfEdgeMesh;
+using System.Runtime.InteropServices;
 
 namespace Sandbox;
 
@@ -148,19 +149,26 @@ partial class PolygonMesh
 	{
 		if ( _subdivisionLevels is null ) return;
 
+		// The renderer expands every endpoint into a full tool vertex. Stream large grids
+		// in batches so the shared pool doesn't retain a terrain-sized upload buffer.
+		const int maxIndices = 60 * 1024;
 		int count = 0;
-		foreach ( var (face, _) in _meshFaces )
+		foreach ( var range in _meshFaces )
 		{
+			var face = FaceHandleFromIndex( range.FaceIndex );
 			int level = GetSubdivisionLevel( face );
-			if ( level > 0 ) count += GridFor( face, level ).QuadCount;
+			if ( level > 0 ) count += GridFor( face, level ).QuadCount * 4;
+			if ( count >= maxIndices ) break;
 		}
 
 		if ( count == 0 ) return;
-		using var lines = new PooledSpan<int>( count * 4 );
+		using var lines = new PooledSpan<int>( Math.Min( count, maxIndices ) );
 		var indices = lines.Span;
+		var positions = CollectionsMarshal.AsSpan( _meshVertices );
 		int next = 0;
-		foreach ( var (face, range) in _meshFaces )
+		foreach ( var range in _meshFaces )
 		{
+			var face = FaceHandleFromIndex( range.FaceIndex );
 			int level = GetSubdivisionLevel( face );
 			if ( level == 0 ) continue;
 			var grid = GridFor( face, level );
@@ -169,6 +177,12 @@ partial class PolygonMesh
 			// Emit two edges per cell. The adjacent patch supplies the shared radial edge.
 			for ( int i = 0; i < grid.QuadCount; i++ )
 			{
+				if ( next + 4 > indices.Length )
+				{
+					context.DrawIndexedLines( positions, indices[..next] );
+					next = 0;
+				}
+
 				var (a, b, c, _) = grid.Quad( i );
 				int y = i / grid.Steps % grid.Steps;
 				if ( y != 0 )
@@ -180,7 +194,7 @@ partial class PolygonMesh
 				indices[next++] = range.VertexStart + c;
 			}
 		}
-		context.DrawIndexedLines( System.Runtime.InteropServices.CollectionsMarshal.AsSpan( _meshVertices ), indices[..next] );
+		context.DrawIndexedLines( positions, indices[..next] );
 	}
 
 	// Keep paint in float until the final sample. Byte lerps introduce visible seams

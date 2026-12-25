@@ -1,5 +1,6 @@
 using HalfEdgeMesh;
 using Sandbox.Helpers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Editor.MeshEditor;
@@ -212,11 +213,13 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 	public override Widget CreateShortcutsWidget() => new SelectionToolShortcutsWidget( this );
 
-	/// <summary>
-	/// Stores the previous selection for each tool type so that re-entering the tool restores it.
-	/// </summary>
+	// Selected elements reference their mesh components. Keep them only as long as the
+	// owning document, and never restore a selection from another scene tab.
 	[SkipHotload]
-	protected static readonly Dictionary<Type, SelectionSystem> PreviousSelections = [];
+	static readonly ConditionalWeakTable<SceneEditorSession, Dictionary<Type, SelectionSystem>> SelectionsBySession = new();
+
+	protected static Dictionary<Type, SelectionSystem> PreviousSelections =>
+		SceneEditorSession.Active is { } session ? SelectionsBySession.GetOrCreateValue( session ) : [];
 
 	/// <summary>
 	/// Key used to store/restore previous selections. Tools sharing the same
@@ -243,26 +246,27 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 	public static void ClearPreviousSelections<T>()
 	{
-		if ( PreviousSelections.TryGetValue( typeof( T ), out var stored ) )
-		{
-			stored.Clear();
-		}
+		PreviousSelections.Remove( typeof( T ) );
 	}
 
 	protected void SaveCurrentSelection<T>() where T : IValid
 	{
-		var stored = PreviousSelections.GetOrCreate( PreviousSelectionKey );
+		var selections = SelectionsBySession.GetOrCreateValue( Manager.CurrentSession );
+		var stored = selections.GetOrCreate( PreviousSelectionKey );
 		stored.Clear();
 
 		foreach ( var element in Selection.OfType<T>().Where( x => x.IsValid() ) )
 		{
 			stored.Add( element );
 		}
+
+		if ( stored.Count == 0 ) selections.Remove( PreviousSelectionKey );
 	}
 
 	protected void RestorePreviousSelection<T>() where T : IValid
 	{
-		if ( !PreviousSelections.TryGetValue( PreviousSelectionKey, out var previousSelection ) )
+		var selections = SelectionsBySession.GetOrCreateValue( Manager.CurrentSession );
+		if ( !selections.TryGetValue( PreviousSelectionKey, out var previousSelection ) )
 			return;
 
 		foreach ( var element in previousSelection.OfType<T>().Where( x => x.IsValid() ) )

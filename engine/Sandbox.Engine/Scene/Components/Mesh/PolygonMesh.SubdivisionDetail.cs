@@ -116,7 +116,7 @@ partial class PolygonMesh
 	public SubdivisionSurface GetSubdivisionSurface( FaceHandle face )
 	{
 		int level = GetSubdivisionLevel( face );
-		if ( level == 0 || !_meshFaces.TryGetValue( face, out var range ) ) return default;
+		if ( level == 0 || !TryGetFaceMesh( face, out var range ) ) return default;
 		var grid = GridFor( face, level );
 		if ( range.VertexCount != grid.VertexCount ) return default;
 		return new( grid, CollectionsMarshal.AsSpan( _meshVertices ).Slice( range.VertexStart, range.VertexCount ) );

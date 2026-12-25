@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
-using HalfEdgeMesh;
 
 namespace Sandbox;
 
@@ -43,9 +42,6 @@ public sealed partial class MeshComponent
 	PolygonMesh _editorMesh;
 	Model _editorModel;
 	int _editorTopologyVersion;
-	VertexHandle[] _editorVertexHandles = [];
-	readonly List<Vector3> _editorPositions = [];
-	readonly List<Vector3> _editorVisiblePositions = [];
 	readonly List<int> _editorEdgeIndices = [];
 	Color _editorWireframeColor;
 	bool _editorHidden;
@@ -60,9 +56,6 @@ public sealed partial class MeshComponent
 		_editorVertices = null;
 		_editorMesh = null;
 		_editorModel = null;
-		_editorVertexHandles = [];
-		_editorPositions.Clear();
-		_editorVisiblePositions.Clear();
 		_editorEdgeIndices.Clear();
 		EditorRenderDataChanged?.Invoke();
 	}
@@ -76,26 +69,18 @@ public sealed partial class MeshComponent
 		var geometryChanged = positionsChanged || topologyChanged || _editorModel != Model;
 		if ( topologyChanged )
 		{
-			_editorVertexHandles = Mesh.VertexHandles.ToArray();
-			var vertexIndices = new int[Mesh.Topology.VertexCount];
-			for ( var i = 0; i < _editorVertexHandles.Length; ++i )
-				vertexIndices[_editorVertexHandles[i].Index] = i;
 			_editorEdgeIndices.Clear();
+			_editorEdgeIndices.EnsureCapacity( Mesh.Topology.HalfEdgeCount );
 			foreach ( var edge in Mesh.GetVisibleEdgeHandles() )
 			{
 				Mesh.GetEdgeVertices( edge, out var a, out var b );
-				_editorEdgeIndices.Add( vertexIndices[a.Index] );
-				_editorEdgeIndices.Add( vertexIndices[b.Index] );
+				_editorEdgeIndices.Add( a.Index );
+				_editorEdgeIndices.Add( b.Index );
 			}
 		}
 
 		if ( geometryChanged )
 		{
-			CollectionsMarshal.SetCount( _editorPositions, _editorVertexHandles.Length );
-			var positions = CollectionsMarshal.AsSpan( _editorPositions );
-			for ( var i = 0; i < positions.Length; ++i )
-				positions[i] = Mesh.GetVertexPosition( _editorVertexHandles[i] );
-
 			_editorWireframe?.MarkDirty();
 			_editorEdges?.MarkDirty();
 			_editorVertices?.MarkDirty();
@@ -114,16 +99,6 @@ public sealed partial class MeshComponent
 		}
 		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Vertices ) )
 		{
-			if ( Mesh.HasHiddenFaces && (geometryChanged || _editorVertices is null) )
-			{
-				_editorVisiblePositions.Clear();
-				for ( var i = 0; i < _editorPositions.Count; ++i )
-				{
-					if ( !Mesh.IsVertexHidden( _editorVertexHandles[i] ) )
-						_editorVisiblePositions.Add( _editorPositions[i] );
-				}
-			}
-
 			_editorVertices ??= new ToolRenderable( RenderEditorVertices );
 		}
 		else
@@ -169,7 +144,7 @@ public sealed partial class MeshComponent
 		context.Component = this;
 		context.Tag = "editor_wireframe";
 		context.Color = _editorWireframeColor;
-		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
 	}
 
 	void RenderEditorEdges( ToolRenderContext context )
@@ -180,7 +155,7 @@ public sealed partial class MeshComponent
 		context.IgnoreDepth = false;
 		context.RenderOrder = 1;
 		context.LineThickness = 2;
-		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
 		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Subdivision ) )
 		{
 			context.LineThickness = 1;
@@ -191,12 +166,26 @@ public sealed partial class MeshComponent
 		context.IgnoreDepth = true;
 		context.RenderOrder = 2;
 		context.LineThickness = 1;
-		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
 	}
 
 	void RenderEditorVertices( ToolRenderContext context )
 	{
-		var positions = CollectionsMarshal.AsSpan( _editorMesh.HasHiddenFaces ? _editorVisiblePositions : _editorPositions );
+		// Edges index the topology directly. Only points need a compacted view of sparse or hidden vertices.
+		var positions = _editorMesh.VertexPositions;
+		bool filter = _editorMesh.HasHiddenFaces || !_editorMesh.Topology.VerticesPacked;
+		using var visible = filter ? new PooledSpan<Vector3>( positions.Length ) : default;
+		if ( filter )
+		{
+			int count = 0;
+			foreach ( var vertex in _editorMesh.VertexHandles )
+			{
+				if ( !_editorMesh.IsVertexHidden( vertex ) )
+					visible.Span[count++] = positions[vertex.Index];
+			}
+			positions = visible.Span[..count];
+		}
+
 		context.Component = this;
 		context.Tag = "editor_overlay";
 		context.Color = new Color( 1, 1, 0.3f, 1 );

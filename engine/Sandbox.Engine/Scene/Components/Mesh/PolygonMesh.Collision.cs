@@ -7,24 +7,32 @@ public sealed partial class PolygonMesh
 	internal bool UsesPerMaterialCollision( MeshComponent.CollisionType collision ) => TriangulationTransform.HasValue &&
 		(CollisionTolerance > 0 || collision != MeshComponent.CollisionType.Mesh);
 
-	internal void AddCollision( ModelBuilder builder, MeshComponent.CollisionType collision, List<Vector3> positions, List<int> indices, List<byte> materials )
+	internal void AddCollision( ModelBuilder builder, MeshComponent.CollisionType collision, List<Vector3> positions, List<int> indices, List<byte> materials = null )
 	{
 		if ( collision == MeshComponent.CollisionType.None ) return;
+		var corners = CollectionsMarshal.AsSpan( indices );
 		if ( !UsesPerMaterialCollision( collision ) )
 		{
-			AddCollisionShape( builder, collision, CollectionsMarshal.AsSpan( positions ), CollectionsMarshal.AsSpan( indices ), CollectionsMarshal.AsSpan( materials ) );
+			// The scene compiler supplies its own surface slots. Live meshes derive them from the face runs.
+			using var slots = materials is null && collision == MeshComponent.CollisionType.Mesh ? new PooledSpan<byte>( corners.Length / 3 ) : default;
+			if ( !slots.Span.IsEmpty )
+			{
+				foreach ( var range in _meshFaces )
+					slots.Span.Slice( range.IndexStart / 3, range.IndexCount / 3 ).Fill( (byte)range.SubmeshIndex );
+			}
+			AddCollisionShape( builder, collision, CollectionsMarshal.AsSpan( positions ), corners, materials is null ? slots.Span : CollectionsMarshal.AsSpan( materials ) );
 			return;
 		}
 
 		// Fit each render material independently. Only triangle meshes use byte-sized surface slots.
 		var groups = new Dictionary<int, (byte Slot, List<int> Corners)>();
-		for ( int triangle = 0; triangle < materials.Count; triangle++ )
+		foreach ( var range in _meshFaces )
 		{
-			var material = MaterialIndex[_triangleFaces[triangle]];
+			if ( range.IndexCount == 0 ) continue;
+			var material = MaterialIndex[range.FaceIndex];
 			if ( !groups.TryGetValue( material, out var group ) )
-				groups.Add( material, group = (materials[triangle], []) );
-			for ( int i = 0; i < 3; i++ )
-				group.Corners.Add( indices[triangle * 3 + i] );
+				groups.Add( material, group = ((byte)range.SubmeshIndex, []) );
+			group.Corners.AddRange( corners.Slice( range.IndexStart, range.IndexCount ) );
 		}
 
 		foreach ( var (material, group) in groups )

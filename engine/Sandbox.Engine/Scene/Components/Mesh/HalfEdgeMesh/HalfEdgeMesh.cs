@@ -144,6 +144,7 @@ internal sealed partial class Mesh
 	public Action<HalfEdgeHandle> OnClearFaceVertexData { get; set; }
 
 	internal int VertexCount => VertexList.Count;
+	internal bool VerticesPacked => VertexList.IsPacked;
 	internal int FaceCount => FaceList.Count;
 	internal int HalfEdgeCount => HalfEdgeList.Count;
 

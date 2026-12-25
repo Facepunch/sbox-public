@@ -688,7 +688,7 @@ public class MeshComponentBuildTests
 	}
 
 	[TestMethod]
-	public void FirstPaintRestoresVertexDataInPlace()
+	public void PaintPreservesRenderDataWithoutRetainingBuildBuffers()
 	{
 		var scene = Scene.CreateEditorScene();
 		try
@@ -709,22 +709,26 @@ public class MeshComponentBuildTests
 			Assert.IsFalse( component.Mesh.IsDirty );
 			Assert.AreSame( model, component.Model );
 			Assert.AreNotSame( model, obj.Model );
-			var snapshot = obj.Model.ReadRenderModel( null );
-			var data = snapshot.Meshes.Single().VertexBuffers.Single().Data;
-			var painted = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
-			Assert.IsTrue( painted.ToArray().Any( v => v.Color == (Color32)Color.Red ) );
 			CollectionAssert.AreEqual( meshes, RenderMeshes( component.Mesh ) );
-			Assert.AreEqual( 24, SubmeshVertices( component.Mesh ).Sum( x => x.Count ) );
-			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Red ) );
+			AssertPaint( Color.Red );
 
-			// Painted meshes keep their vertex data through rebuilds
 			component.Mesh.SetVertexColor( vertices[1], Color.Blue );
 			component.Mesh.IsDirty = true;
 			component.RebuildMesh();
 			Assert.AreNotSame( model, component.Model );
 			Assert.AreSame( component.Model, obj.Model );
-			Assert.AreEqual( 24, SubmeshVertices( component.Mesh ).Sum( x => x.Count ) );
-			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Blue ) );
+			AssertPaint( Color.Red, Color.Blue );
+
+			void AssertPaint( params Color32[] colors )
+			{
+				var snapshot = obj.Model.ReadRenderModel( null );
+				var data = snapshot.Meshes.Single().VertexBuffers.Single().Data;
+				var vertices = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() ).ToArray();
+				Assert.AreEqual( 24, vertices.Length );
+				foreach ( var color in colors )
+					Assert.IsTrue( vertices.Any( v => v.Color == color ) );
+				Assert.IsTrue( SubmeshVertices( component.Mesh ).All( x => x is null ) );
+			}
 		}
 		finally
 		{

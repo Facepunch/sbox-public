@@ -25,26 +25,18 @@ partial class PolygonMesh
 
 		UpdateLightmapUvs();
 
-		try
+		using var cache = new FaceNormalCache( this );
+		foreach ( var hFace in Topology.FaceHandles )
 		{
-			CacheFaceNormals();
+			var material = GetFaceMaterial( hFace ) ?? DefaultMaterial;
 
-			foreach ( var hFace in Topology.FaceHandles )
+			if ( !groups.TryGetValue( material, out var group ) )
 			{
-				var material = GetFaceMaterial( hFace ) ?? DefaultMaterial;
-
-				if ( !groups.TryGetValue( material, out var group ) )
-				{
-					group = (new List<MeshVertex>(), new List<int>());
-					groups.Add( material, group );
-				}
-
-				TriangulateFaceInto( hFace, group.Vertices, group.Indices );
+				group = (new List<MeshVertex>(), new List<int>());
+				groups.Add( material, group );
 			}
-		}
-		finally
-		{
-			_faceNormalCache.Clear();
+
+			TriangulateFaceInto( hFace, group.Vertices, group.Indices );
 		}
 
 		var baked = new List<BakedSubmesh>( groups.Count );
