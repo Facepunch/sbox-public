@@ -2,6 +2,7 @@ using Sandbox;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
 using System;
+using System.Collections.Generic;
 
 namespace Editor.Graphs;
 
@@ -12,11 +13,19 @@ public class NodeItem( string title, string icon, Color color )
 	public const float MaxWidth = 336;
 
 	public string Title { get; protected set; } = title;
-	public string Icon { get; } = icon;
+	public string Icon => IsBackdrop ? null : icon;
 	public Color Color { get; protected set; } = color;
 	public string Tooltip { get; set; }
 	public bool Selectable { get; init; } = true;
 	public bool IsBackdrop { get; init; }
+
+	/// <summary>Saved bounds of an automatically sized comment. Null for manual comments and ordinary nodes.</summary>
+	public virtual Rect? ShrinkBounds => null;
+	public virtual string NodeId => null;
+	public virtual HashSet<string> ExcludedNodes => null;
+	internal bool Includes( NodeItem node ) => ExcludedNodes?.Contains( node.NodeId ) != true;
+	public virtual string CommentText => null;
+	public virtual int CommentLayer => 5;
 	public Vector2 Position { get; private set; }
 	public Vector2 Size { get; protected set; } = new( 144, 80 );
 	public NodePanel Panel { get; private set; }
@@ -26,7 +35,9 @@ public class NodeItem( string title, string icon, Color color )
 
 	/// <summary>Hidden cards can be edited before the next layout measures their content.</summary>
 	public Rect PlacementBounds => IsBackdrop || Panel is { Style.Display: not DisplayMode.None, Box.Rect.Width: > 0 } ? Bounds : MaximumBounds;
-	internal Rect SelectionBounds => IsBackdrop ? new( Position, new Vector2( Size.x, 26 ) ) : Bounds;
+	internal const float CommentPadding = 20;
+	internal float HeadingHeight { get; set; } = CommentPadding;
+	internal Rect SelectionBounds => IsBackdrop ? new( Position, new Vector2( Size.x, HeadingHeight ) ) : Bounds;
 	public event Action Activated;
 
 	/// <summary>A reroute inherits the nearest upstream label when its own label is empty.</summary>
@@ -71,6 +82,13 @@ public class NodeItem( string title, string icon, Color color )
 
 	internal void Measure( Vector2 size )
 	{
+		if ( IsBackdrop || size == Size ) return;
+		SetSize( size );
+		if ( Panel?.Canvas is GraphCanvas graph ) graph.InvalidateCommentSizes();
+	}
+
+	internal void SetSize( Vector2 size )
+	{
 		if ( size.x <= 0 || size.y <= 0 ) return;
 		if ( size == Size ) return;
 		Size = size;
@@ -85,6 +103,13 @@ public class NodeItem( string title, string icon, Color color )
 	.graph-node { position: absolute; left: 0; top: 0; flex-direction: column;
 		background-color: #303136; border: 2px solid #484b52; border-radius: 6px; color: #f5f6fa; font-size: 12px; }
 	.graph-node.selected { border-color: #699fff; }
+	.graph-node.comment { border: 1px solid #0009; border-radius: 4px; box-shadow: 0 2px 5px #0005; }
+	.graph-node.comment.selected { border-color: #eee; }
+	.graph-node.comment > .heading { flex-direction: column; height: auto; max-height: 100%; margin: 0; padding: 6px 10px; align-items: stretch; gap: 2px; text-align: center; }
+	.graph-node.comment > .heading > .title { flex-shrink: 0; font-size: 19px; font-weight: 400; color: #f2f2f2; }
+	.graph-node.comment > .heading > .description { font-weight: 400; white-space: pre-wrap; overflow: hidden; text-overflow: ellipsis; color: #dedede; }
+	.graph-node.comment.shrink > .heading > .description { max-height: 32px; }
+	.graph-node.comment.shrink > .resize-grip { display: none; }
 	.graph-node > .resize-grip { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px;
 		align-items: center; justify-content: center; cursor: nwse-resize; color: #ffffff99; }
 	.graph-node > .resize-grip:hover { color: white; }
@@ -107,6 +132,7 @@ public class NodeItem( string title, string icon, Color color )
 public sealed class NodePanel : CanvasPanel.Handle
 {
 	private Panel inputs, outputs;
+	private Sandbox.UI.Label description;
 	public Panel Header { get; }
 	public Sandbox.UI.Label Title { get; }
 	public NodeItem Item { get; }
@@ -139,6 +165,30 @@ public sealed class NodePanel : CanvasPanel.Handle
 		Title = Header.Add.Label( item.Title );
 	}
 
+	/// <summary>The canvas picks frames behind nodes and wires. Only the resize grip needs its own input.</summary>
+	public void SetComment()
+	{
+		if ( description == null )
+		{
+			AddClass( "comment" );
+			Style.PointerEvents = PointerEvents.None;
+			Title.AddClass( "title" );
+			description = Header.Add.Label( "", "description" );
+			var grip = ((GraphCanvas)Canvas).AddResizeHandle( Item, GraphCanvas.CommentLimits );
+			grip.Tooltip = "Drag to resize the comment. Escape cancels.";
+		}
+
+		SetClass( "shrink", Item.ShrinkBounds.HasValue );
+		ResizeTo( Item.Size );
+		Style.ZIndex = Math.Clamp( Item.CommentLayer, 0, 100 ) - 101;
+		Style.BackgroundColor = Color.Transparent;
+		Header.Style.BackgroundColor = Color.Transparent;
+		Title.Text = Item.Title == "Untitled" ? "" : Item.Title;
+		Title.Style.Display = string.IsNullOrWhiteSpace( Title.Text ) ? DisplayMode.None : DisplayMode.Flex;
+		description.Style.Display = string.IsNullOrWhiteSpace( Item.CommentText ) ? DisplayMode.None : DisplayMode.Flex;
+		description.Text = Item.CommentText;
+	}
+
 	/// <summary>Align inputs and outputs side by side. Call before adding the sockets.</summary>
 	public void UseSocketColumns()
 	{
@@ -168,7 +218,17 @@ public sealed class NodePanel : CanvasPanel.Handle
 		SetNeedsFinalLayout();
 	}
 
-	public override void FinalLayout( Vector2 offset ) => base.FinalLayout( offset + Item.Position * ScaleToScreen );
+	public override void FinalLayout( Vector2 offset )
+	{
+		base.FinalLayout( offset + Item.Position * ScaleToScreen );
+		if ( !Item.IsBackdrop || Header.Box.Rect.Height <= 0 ) return;
+
+		// Use the laid-out text, including wrapped descriptions. Empty frames need only the ordinary margin.
+		var height = Math.Max( NodeItem.CommentPadding, Header.Box.Rect.Height * ScaleFromScreen );
+		if ( height == Item.HeadingHeight ) return;
+		Item.HeadingHeight = height;
+		if ( Canvas is GraphCanvas graph ) graph.InvalidateCommentSizes();
+	}
 
 	protected override bool OnDragStart( MousePanelEvent e ) => ((GraphCanvas)Canvas).StartMove( Item, this, e );
 	protected override void OnDragMove( Vector2 delta ) => ((GraphCanvas)Canvas).MoveSelection( delta );

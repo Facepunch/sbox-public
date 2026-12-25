@@ -235,17 +235,31 @@ public partial class GraphCanvas
 			if ( bend.Segment == null ) bend = default;
 			if ( target == bend ) return;
 			target = bend;
-			Style.Cursor = bend.Input == null ? "default" : bend.Segment == WireBend.Across ? "ns-resize" : "ew-resize";
 			graph.BendHovered?.Invoke( bend.Input != null );
+		}
+
+		// Real cards get their own events. On the canvas, overview cards cover wires and wires cover frames.
+		private NodeItem PickNode( MousePanelEvent e )
+		{
+			var node = graph.PickOverview();
+			UpdateHover( node == null && graph.CanNavigate && !graph.IsPanning );
+			// Keep Shift-drag available for box selection inside a frame.
+			if ( node != null || HoveredWire != null || e.HasShift ) return node;
+			return graph.PickComment();
 		}
 
 		protected override void OnMouseMove( MousePanelEvent e )
 		{
 			if ( !IsDragging )
 			{
-				var node = graph.PickOverview();
-				Tooltip = node?.Title;
-				UpdateHover( node == null && graph.CanNavigate && !graph.IsPanning );
+				var node = PickNode( e );
+				Tooltip = node is { IsBackdrop: true } ? node.CommentText : node?.Title;
+				Style.Cursor = target.Segment switch
+				{
+					WireBend.Across => "ns-resize",
+					null => node == null ? "default" : "move",
+					_ => "ew-resize"
+				};
 			}
 			base.OnMouseMove( e );
 		}
@@ -257,14 +271,13 @@ public partial class GraphCanvas
 
 		protected override bool OnDragStart( MousePanelEvent e )
 		{
-			if ( graph.PickOverview() is { } node )
+			if ( PickNode( e ) is { } node )
 			{
-				UpdateHover( false );
+				graph.Focus();
 				MovementAxis = Axis.Both;
 				return graph.StartMove( node, this, e );
 			}
 			SnapIncrement = Vector2.Zero;
-			UpdateHover( true );
 			// Preserve Shift-drag to extend an existing node selection across wires.
 			if ( HoveredWire is { } input && (!e.HasShift || graph.Selection.Count == 0) )
 			{
@@ -309,7 +322,7 @@ public partial class GraphCanvas
 			if ( e.Button != "mouseleft" ) return;
 			if ( Pick() is { Segment: { } segment } bend )
 				graph.BendMoved?.Invoke( bend.Input, segment, null );
-			else if ( graph.PickWire() == null )
+			else if ( graph.PickWire() == null && graph.PickComment( headingOnly: true ) == null )
 				graph.BackgroundDoubleClicked?.Invoke();
 			e.StopPropagation();
 		}

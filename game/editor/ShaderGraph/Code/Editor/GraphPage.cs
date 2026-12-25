@@ -483,6 +483,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 	{
 		if ( forward ? !CanRedo : !CanUndo ) return;
 		if ( document.History.Replay( forward ) is not {} edit ) return;
+		view?.RestoreCommentBounds();
 		RefreshEdit( edit, forward );
 		Changed?.Invoke();
 	}

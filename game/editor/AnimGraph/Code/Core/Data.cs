@@ -861,6 +861,7 @@ public class Data
 
 		foreach ( var node in nodes )
 		{
+			if ( node is CommentNode comment ) comment.RemapExclusions( id => identifiers.GetValueOrDefault( id ) );
 			node.Identifier = identifiers[node.Identifier];
 			_nodes.Add( node.Identifier, node );
 		}
@@ -938,6 +939,10 @@ public class Data
 					connections.Add( (input, connection) );
 			}
 		}
+
+		if ( freshIdentifiers )
+			foreach ( var comment in created.OfType<CommentNode>() )
+				comment.RemapExclusions( id => bySavedId.GetValueOrDefault( id )?.Identifier );
 
 		// Resolve once every node exists - pasted nodes rewire to their copies
 		// first, falling back to sources already in the graph

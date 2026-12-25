@@ -17,7 +17,7 @@ public partial class GraphCanvas : CanvasPanel
 	private readonly HashSet<NodeItem> selected = new();
 	private readonly HashSet<GraphSocket> selectedWires = new();
 	private readonly HashSet<NodeItem> beforeBox = new();
-	private readonly List<(NodeItem Node, Vector2 Start)> moving = new();
+	private readonly Dictionary<NodeItem, Vector2> moving = new();
 	private readonly Dictionary<GraphSocket, GraphSocket> connections = new();
 	private bool additive;
 	private bool resizing;
@@ -92,14 +92,15 @@ public partial class GraphCanvas : CanvasPanel
 	public T AddNode<T>( T node, Vector2 position ) where T : NodeItem
 	{
 		nodes.Add( node );
+		InvalidateComments();
 		node.Place( position );
 		if ( !node.Selectable ) node.Mount( this );
 		needsViews = true;
 		return node;
 	}
 
-	/// <summary>Resize on the canvas. Commit once on release, or restore the starting size on Escape.</summary>
-	public Handle AddResizeHandle( NodeItem node, Rect limits, Action<Vector2> commit )
+	/// <summary>Resize on the canvas. Raise NodesMoved on release unless the host supplies a custom commit.</summary>
+	public Handle AddResizeHandle( NodeItem node, Rect limits, Action<Vector2> commit = null )
 	{
 		var grip = node.Panel.AddChild( new ResizeGrip( this, node, commit ) { Positioned = false, LockAxisWithShift = false, MovementBounds = limits } );
 		grip.AddClass( "resize-grip" );
@@ -123,14 +124,19 @@ public partial class GraphCanvas : CanvasPanel
 		protected override void OnDragMove( Vector2 delta )
 		{
 			Position = DragOrigin + delta;
-			node.Panel.ResizeTo( Position );
+			graph.SetBounds( node, new Rect( node.Position, Position ) );
+			graph.FitComments();
 		}
 
 		protected override void OnDragFinish( bool cancelled )
 		{
 			graph.resizing = false;
-			if ( cancelled ) node.Panel.ResizeTo( DragOrigin );
-			else if ( Position != DragOrigin ) commit( Position );
+			if ( cancelled ) { OnDragMove( Vector2.Zero ); return; }
+			if ( Position == DragOrigin ) return;
+			if ( commit != null ) { commit( Position ); return; }
+
+			graph.moving.Add( node, node.Position );
+			graph.CommitMovement();
 		}
 	}
 
@@ -196,6 +202,7 @@ public partial class GraphCanvas : CanvasPanel
 			selectedWires.Remove( input );
 		}
 
+		InvalidateComments();
 		nodes.RemoveAll( node =>
 		{
 			if ( !remove( node ) ) return false;
@@ -220,6 +227,8 @@ public partial class GraphCanvas : CanvasPanel
 		connections.Clear();
 		selectedWires.Clear();
 		nodes.Clear();
+		backdrops.Clear();
+		comments.Clear();
 		selected.Clear();
 		Content.DeleteChildren( true );
 	}
@@ -280,22 +289,41 @@ public partial class GraphCanvas : CanvasPanel
 		// Snap only the grabbed handle. Its delta preserves the spacing of the whole selection.
 		handle.Position = node.Position;
 		handle.SnapIncrement = SnapNodes ? new Vector2( GridSpacing ) : Vector2.Zero;
-		foreach ( var item in selected ) moving.Add( (item, item.Position) );
+		foreach ( var item in selected )
+		{
+			moving.TryAdd( item, item.Position );
+			if ( !item.IsBackdrop ) continue;
+			foreach ( var child in nodes )
+				if ( child.Selectable && item.Includes( child ) && item.Bounds.IsInside( child.Bounds, fullyInside: true ) )
+					moving.TryAdd( child, child.Position );
+		}
 		return true;
 	}
 
 	internal void MoveSelection( Vector2 delta )
 	{
 		foreach ( var (node, start) in moving ) node.Place( start + delta );
+		FitComments();
 	}
 
 	internal void EndMove( bool cancelled )
 	{
 		if ( cancelled ) MoveSelection( Vector2.Zero );
-		var changed = moving.Count > 0 && moving[0].Start != moving[0].Node.Position;
-		moving.Clear();
-		if ( changed ) NodesMoved?.Invoke( selected );
+		if ( !cancelled && moving.Any( pair => pair.Key.Position != pair.Value ) ) CommitMovement();
+		else moving.Clear();
 		needsViews = true;
+	}
+
+	// Save affected parents with their children, so a single undo restores the whole gesture.
+	private void CommitMovement()
+	{
+		RecordCommentOverlaps();
+
+		var moved = moving.Keys.ToArray();
+		moving.Clear();
+		InvalidateComments();
+		try { NodesMoved?.Invoke( moved ); }
+		finally { overlaps.Clear(); }
 	}
 
 	internal void ActivateSocket( GraphSocket socket ) => SocketActivated?.Invoke( socket );
@@ -402,14 +430,17 @@ public partial class GraphCanvas : CanvasPanel
 	protected override void OnRightClick( MousePanelEvent e )
 	{
 		if ( suppressMenu || IsEditing ) { e.StopPropagation(); return; }
-		if ( ContextMenuRequested != null && (e.Target.AncestorsAndSelf.OfType<NodePanel>().FirstOrDefault()?.Item ?? PickOverview()) is { } node )
+		var node = e.Target.AncestorsAndSelf.OfType<NodePanel>().FirstOrDefault()?.Item ?? PickOverview();
+		if ( node == null && WireMenuRequested != null && PickWire() is { } input )
+		{
+			WireMenuRequested( input, ScreenToCanvas( MousePosition ) );
+		}
+		else if ( ContextMenuRequested != null && (node ??= PickComment( headingOnly: true )) != null )
 		{
 			if ( !node.Selectable ) { e.StopPropagation(); return; }
 			if ( !selected.Contains( node ) ) Select( node );
 			ContextMenuRequested( node );
 		}
-		else if ( WireMenuRequested != null && PickWire() is { } input )
-			WireMenuRequested( input, ScreenToCanvas( MousePosition ) );
 		else CreateRequested?.Invoke( null, ScreenToCanvas( MousePosition ) );
 		e.StopPropagation();
 	}
@@ -427,7 +458,7 @@ public partial class GraphCanvas : CanvasPanel
 		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.035f ), 1 );
 		for ( float x = zero.x % step; x < Viewport.Width; x += step ) painter.Line( new( x, 0 ), new( x, Viewport.Height ) );
 		for ( float y = zero.y % step; y < Viewport.Height; y += step ) painter.Line( new( 0, y ), new( Viewport.Width, y ) );
-		if ( IsOverview ) DrawOverview( painter, backdrops: true );
+		DrawBackdrops( painter );
 		// Painter clips after flattening curves. Reject whole wires in graph space first.
 		// Include the stroke and the furthest possible horizontal control points.
 		var clip = Viewport.Grow( 3 * ScaleToScreen );
@@ -449,7 +480,7 @@ public partial class GraphCanvas : CanvasPanel
 				: WireStroke( input, output, trace );
 			DrawConnection( painter, input, output, start, end, stroke );
 		}
-		if ( IsOverview ) DrawOverview( painter, backdrops: false );
+		if ( IsOverview ) DrawOverview( painter );
 		gesture?.Draw( painter, ScaleToScreen );
 		if ( origin == null ) return;
 		if ( anchors == null ) DrawPendingWire( painter, origin );

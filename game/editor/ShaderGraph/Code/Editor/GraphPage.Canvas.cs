@@ -14,9 +14,6 @@ internal sealed partial class GraphPage
 	[StyleSheet.Inline( "shadergraph-node", """
 		.graph-node > .node-preview { border: 2px solid #484b52; border-radius: 5px; }
 		.graph-node.selected > .node-preview { border-color: #699fff; }
-		.graph-node.comment > .heading { flex-shrink: 0; pointer-events: all; cursor: move; }
-		.graph-node.comment > .body { margin: 3px 10px 12px; white-space: pre-wrap; overflow: hidden; text-overflow: ellipsis; }
-		.graph-node.comment.selected { outline: 2px solid #699fff; }
 		.graph-node > .heading.primary { padding-right: 0; }
 		.graph-node > .heading.primary > .label { margin-right: 3px; }
 		.graph-node > .heading.primary > .graph-socket { margin-left: auto; margin-right: -9px; }
@@ -102,7 +99,7 @@ internal sealed partial class GraphPage
 	internal string Level => level;
 	internal bool HasNodes => nodes.Count > 0;
 	internal bool CanSelectAll => SelectionCount < nodes.Count;
-	internal bool CanCommentSelection => !view.IsEditing && view.AnySelected( item => !item.IsBackdrop );
+	internal bool CanCommentSelection => !view.IsEditing && SelectionCount > 0;
 	internal bool CanDeleteSelection => view.SelectedWires.Count > 0 || CanEditSelection;
 	internal bool CanEditSelection => view.AnySelected( item => item is NodeView { Model.IsOutput: false } );
 	internal bool CanUngroup => CanEditSelection && !view.AnySelected( item =>
@@ -149,28 +146,45 @@ internal sealed partial class GraphPage
 	internal void CommentSelection()
 	{
 		if ( !CanCommentSelection ) return;
-		var bounds = view.SelectionBounds.Grow( 32, 96, 32, 32 );
-		var position = view.SnapPosition( bounds.Position );
-		var size = (bounds.BottomRight - position).SnapToGrid( 1 );
-		if ( GraphNode.CommentLimits.ClosestPoint( size ) != size )
+		var bounds = view.CommentSelectionBounds;
+		if ( GraphNode.CommentLimits.ClosestPoint( bounds.Size ) != bounds.Size )
 		{
 			owner.Hint( "Select a smaller area. A comment can span up to 10,000 canvas units." );
 			return;
 		}
 		Insert( "Comment Selection", () =>
 		{
-			var node = document.AddNode( "CommentNode", level, position );
-			document.History.SetComment( node, node.Comment with { Size = size } );
+			var node = document.AddNode( "CommentNode", level, bounds.Position );
+			document.History.SetComment( node, node.Comment with { Size = bounds.Size, Shrink = true, Layer = view.CommentSelectionLayer } );
 			return node;
 		} );
 	}
 
 	internal void EditComment( GraphNode node, CommentState state ) =>
-		Edit( "Edit Comment", () => document.History.SetComment( node, state ), node.Id, "Comment", layoutOnly: true );
+		Edit( "Edit Comment", () =>
+		{
+			if ( node.Comment.Shrink && !state.Shrink )
+			{
+				var frame = nodes[node.Id];
+				document.History.Move( node, frame.Position );
+				state = state with { Size = frame.Size };
+			}
+			document.History.SetComment( node, state );
+		}, node.Id, "Comment", layoutOnly: true );
 
 	private void MoveNodes( IReadOnlyCollection<NodeItem> items )
 	{
-		if ( items.Count == 1 && items.First() is NodeView item && view.PickWire() is ShaderSocket wire &&
+		void Move()
+		{
+			foreach ( NodeView moved in items )
+			{
+				document.History.Move( moved.Model, moved.Position );
+				if ( moved.IsBackdrop )
+					document.History.SetComment( moved.Model, moved.Model.Comment with { Size = moved.Size, ExcludedNodes = view.CommentExclusions( moved ) } );
+			}
+		}
+
+		if ( SelectionCount == 1 && view.Selection.First() is NodeView { IsBackdrop: false } item && view.PickWire() is ShaderSocket wire &&
 			document.CanInsert( item.Model, document.Describe( item.Model ) ) )
 		{
 			try
@@ -178,21 +192,19 @@ internal sealed partial class GraphPage
 				EditSelection( "Insert on Wire", () =>
 				{
 					document.InsertOnWire( item.Model, wire.Model, wire.Port );
-					document.History.Move( item.Model, item.Position );
+					Move();
 					return [item.Model.Id];
 				} );
 			}
 			catch ( Exception error )
 			{
-				item.Place( item.Model.Position );
+				foreach ( NodeView moved in items ) moved.Place( moved.Model.Position );
+				view.UpdateViews( force: true );
 				Report( error );
 			}
 			return;
 		}
-		Edit( "Move Nodes", () =>
-		{
-			foreach ( NodeView moved in items ) document.History.Move( moved.Model, moved.Position );
-		}, layoutOnly: true );
+		Edit( "Move Nodes", Move, layoutOnly: true );
 	}
 
 	private void OpenPicker( GraphSocket socket, Vector2 point )
@@ -448,7 +460,8 @@ internal sealed partial class GraphPage
 			return $"{view.Selection.Count} selected. Edit shared values in Properties. Ctrl+G to group. Shift+C to add a comment.";
 		return Selection.First() switch
 		{
-			{ Kind: "CommentNode" } => "Drag the header to move the comment or the corner to resize. F2 to rename. Edit the text and color in Properties.",
+			{ Kind: "CommentNode", Comment.Shrink: true } => "Drag the frame to move its contents. Turn off Shrink in Properties to move a node out or resize manually.",
+			{ Kind: "CommentNode" } => "Drag the frame to move its contents or the corner to resize. Enable Shrink in Properties to fit the contents.",
 			{ Kind: GraphDocument.GroupType } => "Double-click to edit the group. F2 to rename. Edit pins in Properties. Ctrl+Shift+G to ungroup.",
 			{ Kind: "SubgraphNode" } => "Double-click to open this function in a tab. Alt+click an input to disconnect it.",
 			{ IsOutput: true } => "Drag to connect. Alt+click an input or output to disconnect.",
@@ -594,6 +607,12 @@ internal sealed partial class GraphPage
 				return;
 			}
 
+			if ( renamed.IsBackdrop )
+			{
+				if ( !renamed.Model.Comment.Shrink ) renamed.Place( renamed.Model.Position );
+				view.InvalidateComments();
+				StatusChanged?.Invoke();
+			}
 			var size = renamed.Size;
 			var changed = renamed.RefreshTitle( document );
 			if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
@@ -618,7 +637,12 @@ internal sealed partial class GraphPage
 		{
 			if ( edit.Port == GraphNode.WireLayoutField ) return;
 			foreach ( var node in nodes.Values )
-				if ( node.Position != node.Model.Position ) node.Place( node.Model.Position );
+			{
+				if ( !node.ShrinkBounds.HasValue && node.Position != node.Model.Position ) node.Place( node.Model.Position );
+				if ( node.IsBackdrop && !node.Model.Comment.Shrink && node.Size != node.Model.Comment.Size )
+					node.RefreshComment();
+			}
+			view.InvalidateComments();
 			view.UpdateViews( force: true );
 			return;
 		}

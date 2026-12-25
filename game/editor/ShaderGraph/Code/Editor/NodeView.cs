@@ -39,6 +39,12 @@ internal sealed class NodeView : NodeItem
 	private readonly bool columns;
 	internal readonly List<ShaderSocket> Sockets = new();
 
+	public override string NodeId => Model.Id;
+	public override HashSet<string> ExcludedNodes => IsBackdrop ? Model.Comment.ExcludedNodes : null;
+	public override int CommentLayer => IsBackdrop ? Model.Comment.Layer : base.CommentLayer;
+	public override string CommentText => IsBackdrop ? Model.Comment.Description : null;
+	public override Rect? ShrinkBounds => IsBackdrop && Model.Comment.Shrink ? new Rect( Model.Position, Model.Comment.Size ) : null;
+
 	public override (GraphSocket Input, string Label)? Reroute =>
 		Model.Kind == "Reroute" && Sockets.FirstOrDefault( socket => !socket.IsOutput ) is {} input ? (input, Model.Title) : null;
 
@@ -90,12 +96,7 @@ internal sealed class NodeView : NodeItem
 		}
 		if ( IsBackdrop )
 		{
-			panel.Style.PointerEvents = PointerEvents.None;
-			panel.AddClass( "comment" );
 			RefreshComment();
-			var grip = ((GraphCanvas)panel.Canvas).AddResizeHandle( this, GraphNode.CommentLimits,
-				size => page.EditComment( Model, Model.Comment with { Size = size } ) );
-			grip.Tooltip = "Drag to resize the comment. Escape cancels.";
 			return;
 		}
 		if ( page.ShowsPreview( Model ) ) page.AddThumbnail( panel, Model, page.Document.Describe( Model ) );
@@ -152,20 +153,12 @@ internal sealed class NodeView : NodeItem
 		return oldTitle != Title || oldColor != Color;
 	}
 
-	private void RefreshComment()
+	internal void RefreshComment()
 	{
 		var comment = Model.Comment;
-		var tint = Accent( Model, null );
-		Color = tint;
-		Size = comment.Size;
-		if ( Panel == null ) return;
-		Panel.Header.Style.BackgroundColor = tint;
-		Panel.Style.BackgroundColor = tint.WithAlpha( 0.22f );
-		Panel.Style.BorderColor = tint;
-		Panel.Style.ZIndex = Math.Clamp( comment.Layer, 0, 100 ) - 101;
-		var body = Panel.ChildrenOfType<Sandbox.UI.Label>().FirstOrDefault() ?? Panel.Add.Label( "", "body" );
-		body.Text = comment.Description;
-		Panel.ResizeTo( Size );
+		Color = Accent( Model, null );
+		if ( !comment.Shrink ) Size = comment.Size;
+		Panel?.SetComment();
 	}
 
 	// A reroute has exactly one input and output. Keep both on the wire, with space to grab the middle.
@@ -201,6 +194,7 @@ internal sealed class NodeView : NodeItem
 	{
 		"CommentNode" => node.Comment.Color switch
 		{
+			CommentColor.Neutral => Color.FromBytes( 52, 52, 52 ),
 			CommentColor.White => Color.FromBytes( 92, 99, 109 ),
 			CommentColor.Red => Color.FromBytes( 143, 63, 66 ),
 			CommentColor.Blue => Color.FromBytes( 49, 92, 144 ),

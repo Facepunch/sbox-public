@@ -272,11 +272,12 @@ public static partial class GraphTools
 	/// <summary>Edit a CommentNode annotation. Omitted fields keep their current values. Size is in canvas coordinates.</summary>
 	[McpTool( "shadergraph_set_comment" )]
 	public static Task<string> SetComment( string path, string revision, string node, string title = null, string description = null,
-		CommentColor? color = null, Vector2? size = null ) =>
+		CommentColor? color = null, Vector2? size = null, bool? shrink = null ) =>
 		EditAsync( path, revision, doc =>
 		{
 			var model = doc.FindNode( node );
 			var current = model.Comment;
+			if ( size.HasValue && (shrink ?? current.Shrink) ) throw new ArgumentException( "Turn off Shrink to set a manual size." );
 			if ( color.HasValue && !Enum.IsDefined( color.Value ) ) throw new ArgumentException( "Choose a comment color from the list." );
 			if ( size is {} s && (!s.IsFinite || GraphNode.CommentLimits.ClosestPoint( s ) != s) )
 				throw new ArgumentException( "Use a comment width and height between 64 and 10000." );
@@ -285,6 +286,7 @@ public static partial class GraphTools
 				Title = title ?? current.Title,
 				Description = description ?? current.Description,
 				Color = color ?? current.Color,
+				Shrink = shrink ?? current.Shrink,
 				Size = size ?? current.Size
 			} );
 		}, node, "Comment" );

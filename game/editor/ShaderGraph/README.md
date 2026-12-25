@@ -56,11 +56,13 @@ Press **Ctrl+F** to find a node by title, type, group path or parameter key. **T
 
 Vector constants show each number beside its output socket. Click a number to edit that channel or select the node to edit the whole vector in Properties. With the Color control selected, click the swatch in the header to open the color picker.
 
-Press **F** to frame the selection or the whole graph when nothing is selected. When you zoom out too far to read the labels, the canvas shows an overview. Hover a card to see its name, drag to move or select cards, or double-click one to zoom in. In the overview, grab a comment by its colored header. Zoom in to read the note or resize its frame.
+Press **F** to frame the selection or the whole graph when nothing is selected. When you zoom out too far to read the labels, the canvas shows an overview. Hover a card to see its name, drag to move or select cards, or double-click one to zoom in. Drag an empty part of a comment to move it and its contents. Zoom in to read the note or resize its frame.
 
 Drag between sockets to connect nodes. The status bar explains incompatible connections. **Alt+click** a connected input to disconnect it.
 
-Select nodes and press **Shift+C** or choose **Edit > Comment Selection** to frame them with a note. Use **Add Node > Comment** to place an empty note. Drag the header to move the comment, press **F2** to rename it and drag the lower-right corner to resize. **Escape** cancels a resize. Edit the color and multiline description in Properties. The nodes inside remain independent. Drag a selection box through the body to select them, or include the header to select the comment too.
+Select nodes and press **Shift+C** or choose **Edit > Comment Selection** to frame them. Drag the frame to move everything inside, including nested comments. Click a node or wire to edit it as usual, or **Shift+drag** inside a frame to box-select nodes. Right-click the heading for the comment menu or an empty area below it to add a node. Press **F2** to rename a comment. Edit its color and multiline description in Properties.
+
+**Shrink** fits a new frame to the selected nodes as you move them. Growing a frame over another node leaves that node independent. To take a node out, turn off **Shrink** in Properties, drag the node outside, then turn **Shrink** back on. With **Shrink** off, drag the lower-right corner to resize manually. **Escape** cancels the drag. Empty notes created with **Add Node > Comment** and older comments without a Shrink setting use manual sizing.
 
 Right-click a wire to preview its source, disconnect it or **Insert Reroute**. Drag the middle of the reroute to guide the wire around other nodes. Press **F2** to name it or add a comment in Properties. Right-click the reroute and choose **Dissolve Reroute** to keep every destination connected to the original source. **Delete** removes the connections too.
 
@@ -255,7 +257,7 @@ Use `shadergraph_set_parameter_control` with `Auto`, `Slider` or `Color`. A slid
 
 Use `shadergraph_set_parameter_step` with the graph path, edit revision, node ID and step. Zero restores the default increment. Drag increments and per-component limits apply in Shader Graph. The generated material exposes color pickers and ranges shared by all components.
 
-To add a comment through MCP, add a `CommentNode` and pass its ID to `shadergraph_set_comment`. Supply any combination of title, description, color and size. Each dimension can range from 64 to 10,000 canvas units. Omitted fields keep their current values.
+To add a comment through MCP, add a `CommentNode` and pass its ID to `shadergraph_set_comment`. Supply any combination of `title`, `description`, `color` and `shrink`. Set `size` only when Shrink is off. You can pass `shrink: false` in the same call. Each dimension can range from 64 to 10,000 canvas units. Omitted fields keep their current values.
 
 1. Call `shadergraph_create` with a project asset path such as `shaders/tint.shdrgrph`. Keep the returned `revision` and `output` node ID. For an existing graph, `shadergraph_inspect` with `includeNodes: false` returns both IDs in a compact response. Pass `output` to `shadergraph_inspect_node` for its sockets.
 2. For socket-aware discovery, call `shadergraph_node_types` with the graph path, node ID and an input or output name. Each match includes the socket to connect on the new node.

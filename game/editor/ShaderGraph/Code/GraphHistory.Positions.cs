@@ -17,6 +17,7 @@ internal sealed partial class GraphHistory
 
 	internal void SetComment( GraphNode node, CommentState state )
 	{
+		if ( !state.Shrink ) state = state with { ExcludedNodes = null };
 		if ( node.Comment == state ) return;
 		if ( pending == null )
 		{

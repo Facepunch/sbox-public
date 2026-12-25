@@ -246,6 +246,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		if ( type == "CustomSlang" ) node[GraphNode.NamedFunctionField] = true;
 		if ( type == "FunctionResult" ) node["FunctionOutputs"] = new JsonArray();
 		if ( type == "Color" ) SetColorDefaults( node );
+		if ( type == "CommentNode" ) node["Color"] = nameof( CommentColor.Neutral );
 		if ( group != null )
 		{
 			FindGroup( group );

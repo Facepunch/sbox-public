@@ -58,8 +58,16 @@ public sealed partial class View
 
 	private void AddComment( Vector2 point )
 	{
-		var area = Selection.Count > 0 ? SelectionBounds.Grow( 46 ) : new Rect( point, new Vector2( 320, 180 ) );
-		AddNodes( [new CommentNode { Position = area.TopLeft, Size = area.Size }], "Add Comment" );
+		var area = Selection.Count > 0 ? CommentSelectionBounds : new Rect( point, new Vector2( 320, 180 ) );
+		var comment = new CommentNode
+		{
+			Position = area.TopLeft,
+			Size = area.Size,
+			Shrink = Selection.Count > 0,
+			Color = CommentColor.Neutral,
+			Layer = CommentSelectionLayer
+		};
+		AddNodes( [comment], "Add Comment" );
 	}
 
 	private void OpenPalette( GraphSocket socket, Vector2 point )

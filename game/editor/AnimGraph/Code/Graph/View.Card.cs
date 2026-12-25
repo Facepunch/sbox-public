@@ -64,6 +64,12 @@ public sealed partial class View
 		internal Port[] Inputs { get; }
 		internal Port[] Outputs { get; }
 
+		public override string NodeId => Node.Identifier;
+		public override HashSet<string> ExcludedNodes => (Node as CommentNode)?.ExcludedNodes;
+		public override int CommentLayer => (Node as CommentNode)?.Layer ?? base.CommentLayer;
+		public override string CommentText => (Node as CommentNode)?.Description;
+		public override Rect? ShrinkBounds => Node is CommentNode { Shrink: true } comment ? new Rect( comment.Position, comment.Size ) : null;
+
 		public override (GraphSocket Input, string Label)? Reroute
 		{
 			get
@@ -84,6 +90,9 @@ public sealed partial class View
 			if ( node is CommentNode comment )
 			{
 				IsBackdrop = true;
+				Color = comment.Color == CommentColor.Neutral
+					? Color.FromBytes( 52, 52, 52 )
+					: CommentTint( comment.Color ).Desaturate( 0.5f ).Darken( 0.56f );
 				Size = Vector2.Max( comment.Size, new Vector2( 64 ) );
 			}
 			else if ( node is RerouteNode ) Size = new Vector2( 44, 24 );
@@ -92,10 +101,9 @@ public sealed partial class View
 
 		protected override void Build( NodePanel panel )
 		{
-			if ( Node is CommentNode comment )
+			if ( IsBackdrop )
 			{
-				panel.Tooltip = comment.Description;
-				BuildComment( panel, comment );
+				panel.SetComment();
 				return;
 			}
 
@@ -133,36 +141,20 @@ public sealed partial class View
 			RefreshDebug();
 		}
 
-		private void BuildComment( NodePanel panel, CommentNode comment )
+		private static Color CommentTint( CommentColor color ) => color switch
 		{
-			var tint = comment.Color switch
-			{
-				CommentColor.White => Color.White,
-				CommentColor.Red => Color.Red,
-				CommentColor.Blue => Color.Blue,
-				CommentColor.Yellow => Color.Yellow,
-				CommentColor.Purple => Color.Magenta,
-				CommentColor.Orange => Color.Orange,
-				_ => Color.Green
-			};
-			panel.ResizeTo( Size );
-			panel.Style.PointerEvents = PointerEvents.None;
-			panel.Header.Style.PointerEvents = PointerEvents.All;
-			panel.Header.Style.BackgroundColor = tint.Darken( 0.55f );
-			panel.Style.BackgroundColor = tint.WithAlpha( 0.15f );
-			panel.Style.ZIndex = Math.Clamp( comment.Layer, 0, 100 ) - 101;
-			if ( !string.IsNullOrEmpty( comment.Description ) )
-				panel.Add.Label( comment.Description ).Style.Margin = 8;
-			_view.AddResizeHandle( this, new Rect( 64, 64, 9936, 9936 ), size =>
-			{
-				comment.Size = size;
-				_view._window.CommitChange( "Resize Comment", GraphChangeScope.EditorOnly );
-			} );
-		}
+			CommentColor.White => Color.White,
+			CommentColor.Red => Color.Red,
+			CommentColor.Blue => Color.Blue,
+			CommentColor.Yellow => Color.Yellow,
+			CommentColor.Purple => Color.Magenta,
+			CommentColor.Orange => Color.Orange,
+			_ => Color.Green
+		};
 
 		internal void RefreshDebug()
 		{
-			if ( Panel == null ) return;
+			if ( Panel == null || IsBackdrop ) return;
 			var highlight = Node.HighlightOutlineColor;
 			Panel.Style.BorderColor = highlight.a > 0 ? highlight : (Color?)null;
 			if ( Node is StateMachineLayerNode layer && _weight != null )

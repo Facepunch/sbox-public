@@ -261,7 +261,10 @@ public sealed partial class ShaderGraphWindow
 		{
 			AddRow( form, EditorTypeLibrary.CreateProperty( "Color", () => model.Comment.Color,
 				color => page.EditComment( model, model.Comment with { Color = color } ),
-				[new DescriptionAttribute( "Tint the comment header and background." )] ) );
+				[new DescriptionAttribute( "Tint the comment frame." )] ) );
+			AddRow( form, EditorTypeLibrary.CreateProperty( "Shrink", () => model.Comment.Shrink,
+				shrink => page.EditComment( model, model.Comment with { Shrink = shrink } ),
+				[new DescriptionAttribute( "Fit the frame to its contents. Turn off to move nodes out or resize manually." )] ) );
 			var text = (UI.TextEntry)AddRow( form, EditorTypeLibrary.CreateProperty( "Description", () => model.Comment.Description,
 				description => page.EditComment( model, model.Comment with { Description = description } ),
 				[new DescriptionAttribute( "Shown below the title. Enter starts a new line. Click away to finish editing." )] ) );

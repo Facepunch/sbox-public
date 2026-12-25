@@ -360,6 +360,7 @@ public partial class Window
 
 	internal GraphChangeScope GetPropertyChangeScope( SerializedProperty property ) => _properties.Target switch
 	{
+		CommentNode => GraphChangeScope.EditorOnly,
 		RerouteNode when property?.Name == nameof( RerouteNode.Comment ) => GraphChangeScope.EditorOnly,
 		Node when property?.Name == nameof( Node.Title ) => GraphChangeScope.EditorOnly,
 		Data when property?.Name is nameof( Data.PreviewBodyGroups ) or nameof( Data.PreviewMaterialGroup )
@@ -405,6 +406,11 @@ public partial class Window
 		}
 
 		var editedNode = target as Node ?? (target == _primarySelectionItem ? _primarySelectionContext as Node : null);
+		if ( editedNode is CommentNode { Shrink: false } comment && property?.Name == nameof( CommentNode.Shrink ) )
+		{
+			var view = _workspace?.SecondaryView is { } secondary && secondary.Graph == comment.Graph ? secondary : FocusedGraphView;
+			view?.FreezeComment( comment );
+		}
 		editedNode?.Update();
 
 		if ( editedNode?.SecondaryGraph is { } secondaryGraph )

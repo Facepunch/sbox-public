@@ -66,7 +66,13 @@ public sealed partial class View : GraphCanvas
 		};
 		NodesMoved += items =>
 		{
-			foreach ( Card card in items ) card.Node.Position = card.Position;
+			foreach ( Card card in items )
+			{
+				card.Node.Position = card.Position;
+				if ( card.Node is not CommentNode comment ) continue;
+				comment.Size = card.Size;
+				comment.ExcludedNodes = CommentExclusions( card );
+			}
 			window.CommitChange( "Move Nodes", GraphChangeScope.EditorOnly );
 		};
 
@@ -139,6 +145,14 @@ public sealed partial class View : GraphCanvas
 	{
 		if ( _suppressSelection || _graph == null ) return;
 		_window.OnNodeSelected( this, Selected.FirstOrDefault( node => node is CommentNode ) ?? Selected.FirstOrDefault() );
+	}
+
+	internal void FreezeComment( CommentNode comment )
+	{
+		if ( !_cards.TryGetValue( comment, out var card ) ) return;
+		comment.ExcludedNodes = null;
+		comment.Position = card.Position;
+		comment.Size = card.Size;
 	}
 
 	internal void SelectNode( Node node )

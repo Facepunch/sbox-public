@@ -11,7 +11,8 @@ public enum CommentColor
 	Blue,
 	Yellow,
 	Purple,
-	Orange
+	Orange,
+	Neutral
 }
 
 /// <summary>
@@ -27,6 +28,20 @@ public sealed class CommentNode : Node
 
 	[Hide, Browsable( false )]
 	public override string Title { get; set; } = "Untitled";
+
+	/// <summary>Fit the frame to its contents. Turn off to move nodes out or resize manually.</summary>
+	[Property]
+	public bool Shrink { get; set; }
+
+	[Hide, Browsable( false )]
+	public HashSet<string> ExcludedNodes { get; set; }
+
+	internal void RemapExclusions( Func<string, string> remap )
+	{
+		if ( ExcludedNodes == null ) return;
+		var copies = ExcludedNodes.Select( remap ).Where( id => id != null ).ToHashSet();
+		ExcludedNodes = copies.Count == 0 ? null : copies;
+	}
 
 	[Property, TextArea]
 	public string Description { get; set; } = "";
