@@ -46,6 +46,7 @@ public sealed partial class ShaderGraphWindow
 
 	private void NewTemplate( string name ) => Create( ".shdrgrph", () => GraphTemplates.Create( name ) );
 	private void NewSurface() => Create( ".shdrgrph", () => GraphDocument.Create() );
+	private void NewSky() => Create( ".shdrgrph", GraphDocument.CreateSky );
 	private void NewPostProcess() => Create( ".shdrgrph", GraphDocument.CreatePostProcess );
 	private void NewFunction() => Create( ".shdrfunc", () => GraphDocument.CreateFunction( "Input", "Result", 1, null, out _ ) );
 
@@ -53,6 +54,7 @@ public sealed partial class ShaderGraphWindow
 	{
 		var file = menu.AddMenu( "File" );
 		file.AddOption( "New Surface Graph...", "add", NewSurface ).Shortcut = "Ctrl+N";
+		file.AddOption( "New Sky Graph...", "wb_twilight", NewSky );
 		file.AddOption( "New Post-Process Graph...", "filter", NewPostProcess );
 		file.AddOption( "New Function...", "functions", NewFunction );
 		var templates = file.AddMenu( "New From Template", "dashboard" );
@@ -70,7 +72,7 @@ public sealed partial class ShaderGraphWindow
 		file.AddMenu( "Recover Unsaved Graph", "restore" ).AboutToShow += RecoveryMenu;
 		file.AddSeparator();
 		Command( file, "Save", "save", () => Save(), "Ctrl+S" );
-		Command( file, "Create Material...", "texture", CreateMaterial, enabled: page => page.Document.HasSurfaceSettings );
+		Command( file, "Create Material...", "texture", CreateMaterial, enabled: page => page.Document.CanCreateMaterial );
 		Command( file, "Save As...", "save_as", () => Save( saveAs: true ), "Ctrl+Shift+S" );
 		Command( file, "Save All Open Graphs", "save", SaveAll, enabled: _ => documents.Values.All( page => page.PendingEdit == null ) );
 		file.AddSeparator();
@@ -269,7 +271,7 @@ public sealed partial class ShaderGraphWindow
 		UpdateSelectionCommands();
 		saveButton.Disabled = addButton.Disabled = findButton.Disabled = blackboardButton.Disabled = page == null;
 		foreach ( var button in controls.Children.OfType<UI.Button>() )
-			button.Disabled = page == null;
+			button.Disabled = page == null || button == modelButton && page.Document.Domain == NodeDomain.Sky;
 	}
 
 	internal void UpdateSelectionCommands()
@@ -331,6 +333,8 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
+	private UI.Button modelButton;
+
 	private void BuildPreviewControls( UI.Toolbar controls )
 	{
 		var targets = new UI.Menu();
@@ -356,6 +360,7 @@ public sealed partial class ShaderGraphWindow
 		var refresh = Tool( "refresh", () => Current?.Preview.Playback.Compile() );
 		refresh.Tooltip = "Compile pending preview changes. Turn off Auto compile in Preview settings for manual updates.";
 		var models = Tool( "view_in_ar" );
+		modelButton = models;
 		models.Tooltip = "Choose a preview shape or a custom model.";
 		models.AddEventListener( "onclick", () =>
 		{
@@ -437,6 +442,7 @@ public sealed partial class ShaderGraphWindow
 		var file = drop.Files[0];
 		var extension = Path.GetExtension( file )?.ToLowerInvariant();
 		bool material = extension is ".vmat" or ".vmat_c";
+		if ( page.Document.Domain == NodeDomain.Sky ) return;
 		if ( material ? !page.Document.HasSurfaceSettings : extension is not (".vmdl" or ".vmdl_c") ) return;
 
 		drop.Action = Sandbox.UI.DropAction.Copy;
@@ -521,7 +527,7 @@ public sealed partial class ShaderGraphWindow
 
 	private async void CreateMaterial()
 	{
-		if ( Current is not {} page || !page.Document.HasSurfaceSettings ) return;
+		if ( Current is not {} page || !page.Document.CanCreateMaterial ) return;
 		try
 		{
 			var destination = await window.PickSaveFile( Path.ChangeExtension( page.FilePath, ".vmat" ), "Material|vmat" );

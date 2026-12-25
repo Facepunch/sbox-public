@@ -53,8 +53,8 @@ public class SkyBox2D : Component, Component.ExecuteInEditor
 			if ( field == value ) return;
 			if ( value.native.IsNull ) return;
 
-			// Only allow sky materials
-			if ( !value.ShaderName.Contains( "sky" ) ) return;
+			// Older sky shaders may only identify themselves by name.
+			if ( !value.Flags.IsSky && !value.ShaderName.Contains( "sky" ) ) return;
 
 			field = value;
 			_skyTextureStale = true;

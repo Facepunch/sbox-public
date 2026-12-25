@@ -12,7 +12,7 @@ using UI = Sandbox.UI;
 namespace Editor.ShaderGraph;
 
 /// <summary>One panel workspace for all open graphs. Only the selected tab renders its scene.</summary>
-[EditorApp( "ShaderGraph", "account_tree", "Create surface shaders, post-processing effects and reusable shader functions." )]
+[EditorApp( "ShaderGraph", "account_tree", "Create surface and sky shaders, post-processing effects and reusable shader functions." )]
 public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListener
 {
 	private static ShaderGraphWindow instance;
@@ -74,14 +74,14 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		var strip = editor.Add.Panel( "document-strip" );
 		tabs = strip.AddChild( new DocumentTabs { AllowReorder = true, AutoHideText = false } );
 		tabs.AddClass( "graph-tabs" );
-		tabList = strip.AddChild( new UI.Button( "", "expand_more", "flatbutton", FindTab ) );
+		tabList = strip.AddChild( new UI.Button( null, "expand_more", "iconbutton", FindTab ) );
 		tabList.Tooltip = "Find an open tab (Ctrl+P). Cycle tabs with Ctrl+Tab or Ctrl+Shift+Tab.";
 		// Reserve the same canvas bounds on the start screen. The first graph uses
 		// these dimensions for its content transform before the first layout pass.
 		tabList.Style.Display = DisplayMode.None;
 		strip.StyleSheet.AddInline( """
 			.document-strip { min-height: 34px; flex-shrink: 0; align-items: center; }
-			.document-strip > .button { width: 28px; height: 26px; margin: 0 4px; padding: 0; flex-shrink: 0; border: none; }
+			.document-strip > .iconbutton { margin: 4px 4px 0; }
 			.tabbar.graph-tabs { flex-shrink: 1; gap: 0; padding: 4px 0 0; }
 			.tabbar.graph-tabs > .tab { flex-shrink: 1; max-width: 224px; padding: 0 8px; gap: 4px; }
 			.tabbar.graph-tabs > .tab > .tab-icon { width: 16px; height: 16px; }

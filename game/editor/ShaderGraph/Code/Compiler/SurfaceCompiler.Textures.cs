@@ -144,7 +144,7 @@ internal sealed partial class SurfaceCompiler
 		texture ??= node;
 		var (field, attribute, processor) = BindTexture( texture );
 		var uv = ConnectedInput( node, "Coords" )?.As( cube ? 3 : 2 ) ??
-			(!cube ? "i.Uv" : PostProcess ? PostViewDirection : ViewDirection().Code);
+			(!cube ? "i.Uv" : Sky ? "(-i.View)" : PostProcess ? PostViewDirection : ViewDirection().Code);
 		var sampler = surface.TextureSampler( node );
 		if ( !cube ) uv = sampler.Coordinates( uv );
 		var sample = vertexStage ? $"{field}.SampleLevel( {sampler}, {uv}, 0 )" :
@@ -224,7 +224,7 @@ internal sealed partial class SurfaceCompiler
 		var processor = PreviewProcessor && node.Kind is not ("Texture3D" or "Texture2DArray")
 			? BindPreview( node, TextureProcessor.Name, [node.TextureAttribute ? NoProcessor : TextureProcessor.Read( node )] )
 			: null;
-		return new( slot.Field, slot.Attribute, processor );
+		return new( slot.Field, slot.Attribute || Sky, processor );
 	}
 
 	private TextureSlot TextureField( GraphNode node, string asset, bool vertex, bool legacyKeys )
@@ -254,7 +254,12 @@ internal sealed partial class SurfaceCompiler
 		{
 			GraphDocument.CheckTextureKey( node, name );
 			textureNames ??= new( StringComparer.OrdinalIgnoreCase );
-			if ( !textureNames.Add( name ) ) throw GraphCompileException.At( node.Id, "Name", $"Another texture uses '{name}'. Give each texture a unique name." );
+			if ( !textureNames.Add( name ) )
+			{
+				foreach ( var (binding, texture) in textures )
+					if ( binding.Item1.SharedId == node.SharedId && texture.Name == name ) return texture;
+				throw GraphCompileException.At( node.Id, "Name", $"Another texture uses '{name}'. Give each texture a unique name." );
+			}
 		}
 
 		var source = ImageInput.From( node, asset );
@@ -299,6 +304,11 @@ internal sealed partial class SurfaceCompiler
 
 			// Borealis material records hold 2D and cube slots. Volumes and arrays use a native
 			// global resource binding, populated through the draw's render attributes.
+			if ( Sky && !preview )
+			{
+				WriteSkyTexture( node, slot, name );
+				continue;
+			}
 			if ( slot.Source.Kind is "Texture3D" or "Texture2DArray" )
 			{
 				header.AppendLine( $"[Attribute( \"{Escape( name )}\" )] {slot.Source.Kind}<float4> {slot.Field};" );
@@ -401,7 +411,10 @@ internal sealed partial class SurfaceCompiler
 		if ( Work.Declarations.Add( name ) )
 		{
 			samplerStates++;
-			header.AppendLine( $"[Sampler( Filter.{filter}, Address.{address} )] SamplerState {name};" );
+			if ( Sky && !preview )
+				header.AppendLine( $"SamplerState {name} < Filter( {filter} ); AddressU( {address} ); AddressV( {address} ); AddressW( {address} ); >;" );
+			else
+				header.AppendLine( $"[Sampler( Filter.{filter}, Address.{address} )] SamplerState {name};" );
 		}
 		return new( name, filter, u, v, w, address );
 	}

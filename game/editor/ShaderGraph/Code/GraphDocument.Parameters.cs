@@ -242,6 +242,7 @@ internal sealed partial class GraphDocument
 		for ( int i = 0; i < copies.Length; i++ )
 		{
 			var data = copies[i];
+			if ( data["SharedId"] != null ) continue;
 			var id = Required( data, "Identifier" );
 			if ( !byId.TryGetValue( id, out var owner ) || owner.Kind != (string)data["_class"] ) continue;
 
@@ -288,7 +289,7 @@ internal sealed partial class GraphDocument
 			return default;
 		}
 
-		var incoming = copies.Select( Binding ).Where( b => b.Settings != null ).ToArray();
+		var incoming = copies.Where( n => n["SharedId"] == null ).Select( Binding ).Where( b => b.Settings != null ).ToArray();
 		if ( incoming.Length == 0 ) return;
 		var used = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var node in nodes )
@@ -445,7 +446,7 @@ internal sealed partial class GraphDocument
 		{
 			foreach ( var other in nodes )
 			{
-				if ( other == model || ExistingKey( other, prefix ) is not {} candidate ) continue;
+				if ( other.SharedId == model.SharedId || ExistingKey( other, prefix ) is not {} candidate ) continue;
 				if ( string.Equals( candidate, key, StringComparison.OrdinalIgnoreCase ) ) throw Duplicate();
 				if ( rename && string.Equals( candidate, previous, StringComparison.OrdinalIgnoreCase ) ) rename = false;
 			}

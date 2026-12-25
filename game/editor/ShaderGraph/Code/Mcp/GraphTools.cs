@@ -11,7 +11,7 @@ namespace Editor.ShaderGraph;
 /// <summary>Headless edits share an open tab's undo history. Each mutation returns the revision for the next edit.</summary>
 public static partial class GraphTools
 {
-	/// <summary>Create a Surface or PostProcess graph and its sibling shader under the project's Assets folder. A new post-process passes scene color through.</summary>
+	/// <summary>Create a Surface, Sky or PostProcess graph and its sibling shader under the project's Assets folder. A new post-process passes scene color through.</summary>
 	[McpTool( "shadergraph_create" )]
 	public static async Task<object> CreateAsync( string path, string domain = "Surface" )
 	{
@@ -32,13 +32,14 @@ public static partial class GraphTools
 		return domain?.ToLowerInvariant() switch
 		{
 			"surface" => GraphDocument.Create(),
+			"sky" => GraphDocument.CreateSky(),
 			"postprocess" => GraphDocument.CreatePostProcess(),
-			_ => throw new ArgumentException( "Choose Surface or PostProcess." )
+			_ => throw new ArgumentException( "Choose Surface, Sky or PostProcess." )
 		};
 	}
 
 	/// <summary>Inspect a graph, including unsaved tab edits. Use includeNodes=false to get its revision and output ID without reading every node.
-	/// Domain identifies Surface, PostProcess or Function. Undo and redo name the available actions.
+	/// Domain identifies Surface, Sky, PostProcess or Function. Undo and redo name the available actions.
 	/// If output is null, outputNodes lists the candidates for repair. Inspect the output ID with shadergraph_inspect_node for its sockets.
 	/// When pendingEdit has a message, inspect again after the editor finishes its change.</summary>
 	[McpTool.ReadOnly( "shadergraph_inspect" )]
@@ -55,7 +56,7 @@ public static partial class GraphTools
 		return new
 		{
 			revision, unsaved, pendingEdit, settings, output = doc.MaterialOutput?.Id,
-			domain = doc.IsSubgraph ? "Function" : doc.Domain == NodeDomain.PostProcess ? "PostProcess" : "Surface",
+			domain = doc.DomainName,
 			undo = graph.Actions.Undo, redo = graph.Actions.Redo,
 			availablePreviewChannels = doc.MaterialOutput?.Kind == "FunctionResult" ? doc.PreviewMaterial.Inputs : null,
 			outputNodes = doc.OutputNodes.Select( n => n.Id ).ToArray(),

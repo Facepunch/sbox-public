@@ -206,9 +206,15 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 			Aliases: display.Alias, InputWidths: Inputs.Select( p => p.Width ).ToArray(), OutputWidths: widths, Toggle: Toggle )
 		{
 			Choices = Choice == null ? [] : [Choice], ComponentSource = Channels == null ? null : Output,
-			Reads = reads, WritesOutputs = OutParameters != null
+			Reads = reads, WritesOutputs = OutParameters != null,
+			Slang = CustomSignature == null ? null : (CustomSignature, declaration)
 		};
 	}
+
+	internal string CustomSignature { get; init; }
+	internal string[] Includes { get; init; }
+	// Keep authored names and overloads out of the global scope of engine and included shaders.
+	internal const string CustomNamespace = "ShaderGraph";
 
 	internal string Declaration( string name )
 	{
@@ -219,7 +225,9 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 		if ( Choice is {} choice ) parameters = parameters.Append( $"int {choice.Name}" );
 		var body = Body.ReplaceLineEndings( "\n    " );
 		var result = OutParameters == null ? SurfaceCompiler.FloatType( Width ) : "void";
-		return $"{result} sg_{name}( {string.Join( ", ", parameters )} )\n{{\n    {body}\n}}";
+		var symbol = CustomSignature == null ? $"sg_{name}" : name;
+		var declaration = $"{result} {symbol}( {string.Join( ", ", parameters )} )\n{{\n    {body}\n}}";
+		return CustomSignature == null ? declaration : $"namespace {CustomNamespace}\n{{\n{declaration}\n}}";
 	}
 
 	/// <summary>An optional boolean argument, editable live in previews and constant in the saved shader.</summary>

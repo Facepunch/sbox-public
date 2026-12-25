@@ -36,6 +36,7 @@ public sealed partial class ShaderGraphWindow
 		actions.Add.Label( "Get started", "heading" );
 		actions.AddChild( new UI.Button( "Open Graph...", "folder_open", "primarybutton", PickGraph ) ).Tooltip = "Open a shader graph or function (Ctrl+O).";
 		ActionButton( actions, "New Surface Graph...", "layers", NewSurface, "Create a lit or unlit material (Ctrl+N)." );
+		ActionButton( actions, "New Sky Graph...", "wb_twilight", NewSky, "Create a sky material for a 2D Skybox." );
 		ActionButton( actions, "New Post-Process Graph...", "filter", NewPostProcess, "Create an effect that processes the camera image." );
 		ActionButton( actions, "New Function...", "functions", NewFunction, "Create reusable logic with named inputs and outputs." );
 

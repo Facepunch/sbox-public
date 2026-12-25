@@ -199,6 +199,15 @@ internal sealed partial class SurfacePreview : IDisposable
 			previewMesh.RenderOptions.Game = false;
 			Camera = new GameObject().AddComponent<CameraComponent>();
 			Camera.FieldOfView = 45;
+			if ( document.Domain == NodeDomain.Sky )
+			{
+				// View the sky from inside the dome, using the same look direction as the game.
+				var sky = OpeningOrbit;
+				Camera.WorldRotation = Rotation.From( sky?.Pitch ?? -12, sky?.Yaw ?? 0, 0 );
+				zoom = sky?.Zoom is float f and >= 0.25f and <= 1.5f ? f : null;
+				ApplyModel( Model.Sphere );
+				return;
+			}
 			if ( (Flat || viewport.ReleaseThumbnail != null) && document.Domain != NodeDomain.PostProcess )
 			{
 				// Show one complete UV tile, independent of the orbit in the main preview.
@@ -336,6 +345,11 @@ internal sealed partial class SurfacePreview : IDisposable
 
 	private void PositionCamera()
 	{
+		if ( document.Domain == NodeDomain.Sky )
+		{
+			Camera.FieldOfView = 80 * (zoom ?? 1);
+			return;
+		}
 		cameraDistance = zoom is {} factor ? factor * FramingSize :
 			MathX.SphereCameraDistance( FramingSize * 0.5f, Camera.FieldOfView );
 		Camera.WorldPosition = previewMesh.Bounds.Center + Camera.WorldRotation.Backward * cameraDistance;
@@ -388,6 +402,9 @@ internal sealed partial class SurfacePreview : IDisposable
 		// Share the pending shader with the tab when the user finishes choosing a filename.
 		internal async Task PrepareShader( NodeDomain domain )
 		{
+			// Skies compile their own shader and never use the shared preview kernel.
+			if ( domain == NodeDomain.Sky ) return;
+
 			try
 			{
 				var kernel = await System.Threading.Tasks.Task.Run( () => NodeCatalog.Preview( domain == NodeDomain.PostProcess ).Value );
@@ -605,7 +622,10 @@ internal sealed partial class SurfacePreview : IDisposable
 		public override void OnMouseWheel( Vector2 value )
 		{
 			if ( Current?.Camera == null || Comparing ) return;
-			Current.zoom = Math.Clamp( Current.cameraDistance / Current.FramingSize * MathF.Pow( 0.85f, -value.y ), 0.02f, 20 );
+			var factor = MathF.Pow( 0.85f, -value.y );
+			Current.zoom = Current.document.Domain == NodeDomain.Sky
+				? Math.Clamp( (Current.zoom ?? 1) * factor, 0.25f, 1.5f )
+				: Math.Clamp( Current.cameraDistance / Current.FramingSize * factor, 0.02f, 20 );
 			Current.PositionCamera();
 		}
 	}

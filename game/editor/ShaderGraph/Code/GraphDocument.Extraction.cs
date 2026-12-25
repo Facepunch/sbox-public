@@ -32,7 +32,7 @@ internal sealed partial class GraphDocument
 		var parent = roots[0].GroupId;
 		if ( roots.Any( n => n.GroupId != parent ) ) throw new ArgumentException( "Select nodes from one graph level." );
 		var selected = WithContents( roots ).ToDictionary( n => n.Id );
-		var function = CreateDocument( function: true, postProcess: postProcess );
+		var function = CreateDocument( true, assetDomain );
 		function.Options = new( ShadingModel, BlendMode, null );
 		foreach ( var node in selected.Values )
 		{

@@ -14,7 +14,7 @@ public partial class GraphCanvas
 	public Vector2 SnapPosition( Vector2 point ) => SnapNodes ? point.SnapToGrid( GridSpacing ) : point;
 
 	/// <summary>Prefer the pointer. Near an endpoint, leave room for the sockets on both nodes.</summary>
-	public Vector2? FindSpace( Vector2 center, Vector2 size )
+	public Vector2? FindSpace( Vector2 center, Vector2 size, IReadOnlyList<Rect> reserved = null )
 	{
 		var position = SnapPosition( center - size * 0.5f );
 		if ( Fits( position ) ) return position;
@@ -32,6 +32,9 @@ public partial class GraphCanvas
 		bool Fits( Vector2 point )
 		{
 			var area = new Rect( point, size ).Grow( 18, 6 );
+			if ( reserved != null )
+				foreach ( var other in reserved )
+					if ( area.Overlaps( other ) ) return false;
 			foreach ( var node in nodes )
 				if ( !node.IsBackdrop && node.PlacementBounds.Overlaps( area ) ) return false;
 			return true;

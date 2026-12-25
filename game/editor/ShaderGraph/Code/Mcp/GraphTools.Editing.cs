@@ -20,13 +20,13 @@ public static partial class GraphTools
 	public static async Task<object> CreateMaterial( string path, string revision, string destination = null )
 	{
 		var graph = GraphAssets.Resolve( path );
-		if ( !Read( graph, false ).Document.HasSurfaceSettings ) throw new ArgumentException( "Choose a surface graph." );
+		if ( !Read( graph, false ).Document.CanCreateMaterial ) throw new ArgumentException( "Choose a surface or sky graph." );
 		var next = await SaveAsync( graph, revision );
 		var file = await GraphAssets.CreateMaterial( graph, destination );
 		return new { revision = next, file };
 	}
 
-	/// <summary>Supply one Slang function for a CustomSlang node. Return float through float4 or use void with named out parameters of those types. Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray.</summary>
+	/// <summary>Supply one Slang function for a CustomSlang node. Surface and sky graphs allow quoted #include directives above it. Return float through float4 or use void with named out parameters of those types. Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray.</summary>
 	[McpTool( "shadergraph_set_slang" )]
 	public static Task<string> SetSlang( string path, string revision, string node, string source ) =>
 		EditAsync( path, revision, doc => doc.FindNode( node ).SetSlang( doc, source ), node, "Slang" );

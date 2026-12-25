@@ -98,7 +98,11 @@ public partial class GraphCanvas
 
 	protected override void OnBlur( PanelEvent e )
 	{
-		if ( e.Target == this ) wires?.FinishDrag( true );
+		if ( e.Target == this )
+		{
+			gesture = null;
+			wires?.FinishDrag( true );
+		}
 		base.OnBlur( e );
 	}
 
@@ -302,8 +306,11 @@ public partial class GraphCanvas
 				e.StopPropagation();
 				return;
 			}
-			if ( e.Button != "mouseleft" || Pick() is not { Segment: { } segment } bend ) return;
-			graph.BendMoved?.Invoke( bend.Input, segment, null );
+			if ( e.Button != "mouseleft" ) return;
+			if ( Pick() is { Segment: { } segment } bend )
+				graph.BendMoved?.Invoke( bend.Input, segment, null );
+			else if ( graph.PickWire() == null )
+				graph.BackgroundDoubleClicked?.Invoke();
 			e.StopPropagation();
 		}
 	}

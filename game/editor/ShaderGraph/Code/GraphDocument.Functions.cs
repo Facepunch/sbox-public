@@ -100,7 +100,7 @@ internal sealed partial class GraphDocument
 		? result : throw new InvalidDataException( "Open a function graph to edit its interface." );
 
 	// Legacy ports store their wires on the node, alongside these structural properties.
-	internal static bool ReservedPortName( string name ) => name is "_class" or "Identifier" or "Position" or "Title" or "GroupId"
+	internal static bool ReservedPortName( string name ) => name is "_class" or "Identifier" or "Position" or "Title" or "GroupId" or "SharedId"
 		or GraphNode.WireLayoutField or "SubgraphPath" or "DefaultValues" or "FunctionOutputs";
 
 	private static void CheckPort( string name, int width )

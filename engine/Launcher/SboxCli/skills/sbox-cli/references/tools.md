@@ -91,6 +91,11 @@ operations in one `animgraph_edit`. The same type and reroute-cycle checks apply
 **`editor`** — `editor_status`, `compile_status` (every compiler's errors and warnings with file
 and line), `console_command`.
 
+**`graph`** — use `shadergraph_create` with `domain` set to `Surface`, `Sky` or `PostProcess`.
+Use `shadergraph_inspect` for the current revision. Duplicating a local group links its contents.
+`shadergraph_set_slang` accepts a named function with optional quoted includes above it.
+Use `shadergraph_create_material` for saved surface and sky graphs.
+
 **`ui`** — live Razor/CSS UI inspection: `ui_panel_dump`, `ui_matched_rules`, `ui_hit_test`,
 `ui_screenshot`, `ui_pixels`, `ui_probe`, `ui_probe_batch`, `ui_set_style`, `ui_set_pseudo`,
 `text_measure`, `ui_batch_stats`.

@@ -10,12 +10,17 @@ internal sealed partial class GraphNode
 {
 	internal const string DefaultSlang = "float3 Pattern( float2 UV, float Scale )\n{\n    return float3( frac( UV * Scale ), 0 );\n}";
 	internal string Slang => ReadText( "Slang" ) ?? DefaultSlang;
+
+	// Older nodes allowed unrelated functions to share the same name, even across
+	// graph assets. Keep their private symbols on edit, copy and save.
+	internal const string NamedFunctionField = "$named";
+	private bool PrivateSlang => data[NamedFunctionField] == null;
 	private NodeDefinition custom;
 	internal NodeDefinition CustomOperation => custom ??= ReadOperation();
 
 	private NodeDefinition ReadOperation()
 	{
-		try { return DefineSlang( Slang ); }
+		try { return DefineSlang( Slang, privateSymbol: PrivateSlang ); }
 		catch ( ArgumentException error )
 		{
 			// Keep malformed imports editable without advertising a fictitious preview output.
@@ -28,7 +33,8 @@ internal sealed partial class GraphNode
 	internal void SetSlang( GraphDocument document, string code )
 	{
 		if ( Kind != "CustomSlang" ) throw new ArgumentException( "Choose a Custom Slang node." );
-		var next = DefineSlang( code );
+		var next = DefineSlang( code, privateSymbol: PrivateSlang );
+		if ( !next.Supports( document.Domain ) ) throw GraphCompileException.At( Id, "Slang", next.DomainError );
 		foreach ( var port in Inputs.Keys )
 		{
 			if ( !next.Inputs.Contains( port ) ) throw new ArgumentException( $"Disconnect '{port}' before removing it." );
@@ -43,13 +49,26 @@ internal sealed partial class GraphNode
 	}
 
 	// Parse the interface once per edit. ShaderFunction handles declaration and call order.
-	internal static NodeDefinition DefineSlang( string source, string title = null )
+	internal static NodeDefinition DefineSlang( string source, string title = null, bool privateSymbol = false )
 	{
 		var code = Regex.Replace( source ?? "", @"//[^\r\n]*|/\*.*?\*/", " ", RegexOptions.Singleline | RegexOptions.NonBacktracking );
+		var includes = new List<string>();
+		code = code.TrimStart();
+		while ( code.StartsWith( '#' ) )
+		{
+			var end = code.IndexOf( '\n' );
+			var include = Regex.Match( end < 0 ? code : code[..end], @"^#\s*include\s+""([^""\r\n]+)""\s*$" );
+			var path = include.Groups[1].Value;
+			if ( !include.Success || path.StartsWith( '/' ) || path.Contains( '\\' ) || path.Contains( ':' ) ||
+				path.Split( '/' ).Any( part => part is "" or "." or ".." ) )
+				throw new ArgumentException( "Use #include \"includes/file.slangh\" above the function with a relative asset path." );
+			includes.Add( path );
+			code = end < 0 ? "" : code[(end + 1)..].TrimStart();
+		}
 		var match = Regex.Match( code, @"^\s*(void|float[234]?)\s+([a-zA-Z_]\w*)\s*\(([^()]*)\)\s*\{(.*)\}\s*$",
 			RegexOptions.Singleline | RegexOptions.NonBacktracking );
 		if ( !match.Success || code.Contains( '#' ) )
-			throw new ArgumentException( "Supply one Slang function returning void or float through float4 without preprocessor directives." );
+			throw new ArgumentException( "Supply one Slang function returning void or float through float4. Only #include directives above the function are supported." );
 		var body = match.Groups[4].Value.Trim();
 		int depth = 0;
 		foreach ( var c in body )
@@ -82,14 +101,20 @@ internal sealed partial class GraphNode
 			outputs.Add( (name, Width( type )) );
 		}
 		if ( outputs.Count > 0 ) CheckOutputWrites( body, outputs );
+		var nameOfFunction = match.Groups[2].Value;
+		var symbol = privateSymbol ? "Custom_" + GraphAssets.Revision( source )[..16] : nameOfFunction;
+		var types = inputs.Select( input => input.SlangType ).Concat( outputs.Select( output => SurfaceCompiler.FloatType( output.Width ) ) );
 		var fn = new ShaderFunction( result == "void" ? 0 : Width( result ), inputs.ToArray(), body )
 		{
+			CustomSignature = privateSymbol ? null : $"{symbol}({string.Join( ", ", types )})",
+			Includes = includes.ToArray(),
 			OutParameters = result == "void" ? outputs.ToArray() : null
 		};
-		var id = "Custom_" + GraphAssets.Revision( source )[..16];
-		return fn.Define( id, new DisplayInfo { Name = title ?? match.Groups[2].Value, Group = "Utility" } ) with
+		return fn.Define( symbol, new DisplayInfo { Name = title ?? nameOfFunction, Group = "Utility" } ) with
 		{
-			Name = "CustomSlang", Icon = "code", Description = "Edit a typed Slang function in Properties. A float2 UV input defaults to mesh UVs.",
+			Name = "CustomSlang", Icon = "code",
+			Domain = includes.Count == 0 ? NodeDomain.Any : NodeDomain.Surface | NodeDomain.Sky,
+			Description = "Define a named Slang function in Properties. Surface and sky graphs also accept #include directives above it. A float2 UV input defaults to the graph UVs.",
 			UsesScreenDerivatives = Regex.IsMatch( body, @"\b(ddx|ddy|fwidth)\w*\s*\(" )
 		};
 

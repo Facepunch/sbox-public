@@ -9,6 +9,12 @@ internal sealed partial class GraphNode
 {
 	public string Id { get; }
 	public string Kind { get; }
+	// Copies keep a common member identity but own distinct sockets in the flat graph.
+	internal string SharedId => sharedId ?? Id;
+	private string sharedId;
+	// Two instances of the same group can be distinct members of a larger group.
+	internal string GroupSource => groupSource ?? SharedId;
+	private string groupSource;
 	internal string ParameterSource { get; private set; }
 
 	// Old graphs can contain arbitrary extension fields, including a port named ParameterSource.
@@ -75,6 +81,8 @@ internal sealed partial class GraphNode
 		var group = data["GroupId"] is JsonValue field && field.TryGetValue<string>( out var id ) ? id : null;
 		return new( GraphDocument.Required( data, "Identifier" ), (string)data["_class"], data )
 		{
+			sharedId = FunctionFields.Text( data["SharedId"] ),
+			groupSource = FunctionFields.Text( data["GroupSource"] ),
 			ParameterSource = ReadParameterSource( data ),
 			GroupId = group,
 			importedGroup = group,
@@ -150,6 +158,7 @@ internal sealed partial class GraphNode
 			ParameterSource = ParameterSource,
 			bypass = Bypass,
 			custom = custom,
+			sharedId = sharedId,
 			defaults = metadata,
 			components = editing ? (float[])components?.Clone() : components,
 			ramp = ramp,

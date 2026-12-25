@@ -50,6 +50,8 @@ internal sealed partial class GraphNode
 	private string bypass;
 	internal void SetBypass( GraphDocument document, string port ) => SetText( document, "BypassInput", port );
 
+	internal void ResetMemberId( GraphDocument document ) => SetText( document, "SharedId", sharedId == null ? System.Guid.NewGuid().ToString( "N" ) : null );
+
 	internal void SetTitle( GraphDocument document, string title ) => SetText( document, "Title", title );
 	internal void SetFunctionPath( GraphDocument document, string path ) => SetText( document, "SubgraphPath", path );
 
@@ -82,7 +84,12 @@ internal sealed partial class GraphNode
 		{
 			Value = value;
 			node.InvalidateCaption();
-			if ( key == "Slang" )
+			if ( key == "SharedId" )
+			{
+				node.sharedId = value;
+				document.NotifyShaderNodeChanged( node );
+			}
+			else if ( key == "Slang" )
 			{
 				node.custom = null;
 				node.importedInputs = null;

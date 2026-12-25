@@ -71,6 +71,15 @@ internal sealed class GraphCheck( string path, bool projectOnly = true )
 		catch ( Exception e ) { errors.Add( GraphDiagnostic.From( e ) ); }
 
 		var nodes = socket ? compiler.ReferencedNodes.Select( graph.FindNodeOrDefault ).OfType<GraphNode>() : graph.WarningNodes;
+		// Compilation only sees reachable functions. Check disconnected declarations too.
+		if ( !socket && errors.Count == 0 )
+		{
+			foreach ( var item in nodes )
+			{
+				if ( item.Kind != "CustomSlang" || item.CustomOperation.Slang is not {} slang ) continue;
+				if ( compiler.CheckSlang( item.Id, slang.Signature, slang.Declaration ) is {} conflict ) errors.Add( conflict );
+			}
+		}
 		var dependencies = compiler.DependencyWarnings();
 		if ( preview != null ) dependencies = dependencies.Union( preview.DependencyWarnings() );
 		warnings = nodes.SelectMany( input.Warnings ).Concat( dependencies ).ToArray();

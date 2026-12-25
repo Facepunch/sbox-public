@@ -12,8 +12,9 @@ internal sealed partial class GraphHistory
 		void Undo();
 		void Redo();
 	}
-	private sealed class StructuralChange( Action undo, Action redo ) : IChange
+	private sealed class StructuralChange( Action undo, Action redo, GraphNode node ) : IChange
 	{
+		public GraphNode Node => node;
 		public void Undo() => undo();
 		public void Redo() => redo();
 	}
@@ -29,6 +30,7 @@ internal sealed partial class GraphHistory
 		public bool AffectsShader { get; set; }
 		// Grouping can replace an entire canvas selection while leaving every shader wire intact.
 		public bool CanReuseShader => !AffectsShader && (LayoutOnly || VisibleNodes.HasValue);
+		public bool InstancesChanged { get; set; }
 		public bool IsParameterRename { get; set; }
 		public bool RepairsValue { get; set; }
 		// A shared drag looks up its existing changes here. Replay only needs the keys.
@@ -45,6 +47,7 @@ internal sealed partial class GraphHistory
 		public List<IChange> Changes { get; } = new();
 		public Dictionary<(GraphNode Node, string Port), WireChange> Wires;
 		public Dictionary<GraphNode, CommentChange> Comments;
+		public bool InstancesUpdated;
 		public bool HasStructuralChanges;
 		public bool OnlyPreviewBindings = true;
 		public bool RevisitedField;
@@ -123,12 +126,12 @@ internal sealed partial class GraphHistory
 		return pending.Edit;
 	}
 
-	public void Record( Action undo, Action redo )
+	public void Record( Action undo, Action redo, GraphNode node = null )
 	{
 		if ( pending == null ) return;
 		pending.HasStructuralChanges = true;
 		pending.Version = ++nextVersion;
-		pending.Changes.Add( new StructuralChange( undo, redo ) );
+		pending.Changes.Add( new StructuralChange( undo, redo, node ) );
 	}
 
 	public void BeginValue( string name, string level, string node, string port = null, int count = 1 )
@@ -146,6 +149,7 @@ internal sealed partial class GraphHistory
 	// Keep one pair of endpoints per destination. A drag may detach and reconnect several times.
 	private sealed class WireChange( GraphDocument document, GraphNode node, string port, OutputSocket? start ) : IValueChange
 	{
+		public GraphNode Target => node;
 		public OutputSocket? End;
 		public bool Changed => start != End;
 		public bool Disconnected => start.HasValue && !End.HasValue;
@@ -205,8 +209,27 @@ internal sealed partial class GraphHistory
 		document.NotifyShaderNodeChanged( node );
 	}
 
+	internal Action<HashSet<GraphNode>> UpdateInstances;
+
+	// MCP validates before it saves. An ordinary editor transaction reaches this point on commit.
+	internal void FlushInstances()
+	{
+		if ( pending == null || pending.InstancesUpdated || UpdateInstances == null || !HasPendingChanges ) return;
+		pending.InstancesUpdated = true;
+		var changed = pending.Changes.Select( change => change switch
+		{
+			StructuralChange structure => structure.Node,
+			MoveChange move => move.Node,
+			IValueChange value => value.Target,
+			_ => null
+		} ).Where( node => node != null ).ToHashSet();
+		try { UpdateInstances( changed ); }
+		catch { Cancel(); throw; }
+	}
+
 	public Edit Commit( (string[] Before, string[] After)? selection = null )
 	{
+		FlushInstances();
 		Edit committed = null;
 		if ( HasPendingChanges )
 		{

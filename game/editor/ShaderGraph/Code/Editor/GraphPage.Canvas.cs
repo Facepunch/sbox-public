@@ -81,6 +81,8 @@ internal sealed partial class GraphPage
 		view.OverviewChanged += () => StatusChanged?.Invoke();
 		view.ContextMenuRequested += owner.ShowNodeMenu;
 		view.WireMenuRequested += ShowWireMenu;
+		view.BackgroundDoubleClicked += Leave;
+		view.WiresCrossed += EditCrossedWires;
 		view.NodesMoved += MoveNodes;
 		view.CreateRequested += OpenPicker;
 		view.ConnectRequested += Connect;
@@ -182,6 +184,31 @@ internal sealed partial class GraphPage
 		menu.AddSeparator();
 		menu.AddOption( "Disconnect", "link_off", () => Disconnect( input ) ).Tooltip = $"Remove the connection to {destination}.";
 		menu.Open( view, UI.Popup.PositionMode.UnderMouse );
+	}
+
+	private void EditCrossedWires( IReadOnlyDictionary<GraphSocket, Vector2> hits, bool reroute )
+	{
+		if ( !reroute )
+		{
+			DisconnectInputs( hits.Keys.OfType<ShaderSocket>() );
+			return;
+		}
+
+		Run( () => EditSelection( "Insert Reroutes", () =>
+		{
+			var reserved = new List<Rect>();
+			var ids = new List<string>();
+			foreach ( var (socket, point) in hits )
+			{
+				if ( socket is not ShaderSocket input || document.BrokenSource( input.Model, input.Port ) != null ) continue;
+				if ( view.FindSpace( point, GraphLayout.RerouteSize, reserved ) is not {} space ) continue;
+				reserved.Add( new( space, GraphLayout.RerouteSize ) );
+				ids.Add( document.InsertReroute( input.Model, input.Port, space ).Id );
+			}
+			var inserted = ids.ToArray();
+			document.History.PendingEdit.VisibleNodes = (level, [], inserted);
+			return inserted;
+		} ) );
 	}
 
 	private void InsertReroute( ShaderSocket input, Vector2 position )
@@ -364,8 +391,8 @@ internal sealed partial class GraphPage
 			return "Double-click a node to focus it. Drag to select nodes. Zoom in to edit sockets.";
 		if ( view.Selection.Count == 0 )
 			return level == null
-				? "Right-click or Shift+A to add a node. Drag between sockets to connect. Double-click an output to preview."
-				: "Drag to Add Input or Add Output to expose a pin. Edit names in Properties. Alt+Up to leave.";
+				? "Right-click to add a node. Drag between sockets to connect. Right-drag across wires with Shift to reroute or Ctrl to cut."
+				: "Drag to Add Input or Add Output to expose a pin. Double-click empty space or press Alt+Up to leave.";
 		if ( view.Selection.Count > 1 )
 			return $"{view.Selection.Count} selected. Edit shared values in Properties. Ctrl+G to group. Shift+C to add a comment.";
 		return Selection.First() switch
@@ -473,9 +500,11 @@ internal sealed partial class GraphPage
 		// Background edits can change the controls or make their bindings obsolete.
 		if ( Inspector.Parent == null && Inspector.HasChildren ) Inspector.Refresh();
 		ClearHighlight();
-		if ( edit.Selection is {} change && edit.Level != level )
+		var selection = forward ? edit.Selection?.After : edit.Selection?.Before;
+		if ( edit.Level != level && (selection != null || edit.InstancesChanged) )
 		{
-			Navigate( edit.Level, forward ? change.After : change.Before );
+			if ( edit.Level != null && !document.Contains( edit.Level ) ) Enter( null );
+			else Navigate( edit.Level, selection );
 			return;
 		}
 		if ( level != null && !document.Contains( level ) )
@@ -483,8 +512,17 @@ internal sealed partial class GraphPage
 			Enter( null );
 			return;
 		}
+		var refreshPins = level != null && edit.Port is ("Title" or "Name" or "Image" or "InputLabel" or "UI");
+		// Propagation can replace entire nodes. SyncNodes also refreshes the open group's interface.
+		if ( edit.InstancesChanged )
+		{
+			SyncNodes( selection ?? SelectedIds(), item => true );
+			if ( refreshPins && view.Selection.Count == 0 )
+				Inspector.Refresh();
+			return;
+		}
 		// A shared pin can mention any of its child nodes in the tooltip.
-		if ( level != null && edit.Port is ("Title" or "Name" or "Image" or "InputLabel" or "UI") )
+		if ( refreshPins )
 		{
 			if ( edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
 			{
@@ -586,7 +624,7 @@ internal sealed partial class GraphPage
 			return;
 		}
 
-		var selected = edit.Selection is {} s ? (forward ? s.After : s.Before) : SelectedIds();
+		var selected = selection ?? SelectedIds();
 		if ( edit.InsertedRoots is { Length: > 0 } roots && level == edit.Level )
 			SyncInsertion( roots, selected, forward );
 		else if ( edit.VisibleNodes != null || edit.InsertedRoots != null || edit.Wire != null )

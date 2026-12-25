@@ -17,10 +17,15 @@ internal sealed partial class SurfaceCompiler
 		parameters ??= new( StringComparer.OrdinalIgnoreCase );
 		if ( !parameters.TryAdd( key, model ) )
 		{
-			if ( parameters[key] != model ) throw GraphCompileException.At( model.Id, "Name", $"Another parameter already uses '{key}'." );
+			if ( parameters[key].SharedId != model.SharedId ) throw GraphCompileException.At( model.Id, "Name", $"Another parameter already uses '{key}'." );
 			return key;
 		}
 		if ( preview ) return key;
+		if ( Sky )
+		{
+			WriteSkyParameter( model, name, key, width, literal, boolean );
+			return key;
+		}
 
 		fields.Append( "    [" );
 		if ( attribute || PostProcess )
@@ -50,8 +55,20 @@ internal sealed partial class SurfaceCompiler
 		var max = range[width..];
 		if ( !model.ReadParameterRange( min, max ) ) return;
 
-		// A material range applies to the whole vector. Component limits stay in the graph.
-		if ( min[0] < max[0] && !min.ContainsAnyExcept( min[0] ) && !max.ContainsAnyExcept( max[0] ) )
-			fields.Append( $", Range( {Number( min[0] )}, {Number( max[0] )} )" );
+		for ( int i = 0; i < width; i++ )
+			if ( min[i] >= max[i] ) return;
+
+		// Pass annotations store every minimum followed by every maximum. Surface
+		// attributes only support a single range shared by the whole vector.
+		if ( Sky )
+		{
+			fields.Append( "Range" );
+			if ( width > 1 ) fields.Append( width );
+			fields.Append( "( " ).Append( Number( range[0] ) );
+			foreach ( var value in range[1..] ) fields.Append( ", " ).Append( Number( value ) );
+			fields.Append( " ); " );
+		}
+		else if ( !min.ContainsAnyExcept( min[0] ) && !max.ContainsAnyExcept( max[0] ) )
+			fields.Append( ", Range( " ).Append( Number( min[0] ) ).Append( ", " ).Append( Number( max[0] ) ).Append( " )" );
 	}
 }

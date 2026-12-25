@@ -44,6 +44,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		model.DependencyVisit = 0;
 		dependencySource = null;
 		childrenByParent = null;
+		if ( kind == GroupType && model.GroupSource != model.Id ) History.UpdateInstances = UpdateInstances;
 		if ( kind == "SubgraphNode" ) hasFunctionCalls = true;
 		if ( kind == ChannelNodes.Append.Name ) (appends ??= new()).Add( model );
 		if ( model.IsOutput ) outputs.Add( model );
@@ -79,7 +80,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		Settings = asset;
 		importedOptions = Options = ReadOptions( asset );
-		postProcess = ReadOption<AssetDomain>( asset["Domain"] ) == AssetDomain.PostProcess;
+		assetDomain = ReadOption<AssetDomain>( asset["Domain"] ) ?? AssetDomain.Surface;
 		IsSubgraph = asset["IsSubgraph"]?.GetValue<bool>() == true;
 		UsesLegacyTextureKeys = asset["LegacyTextureKeys"]?.GetValue<bool>() == true;
 		var entries = asset["nodes"] as JsonArray ?? throw new InvalidDataException( "Graph has no node list." );
@@ -184,13 +185,13 @@ internal sealed partial class GraphDocument : IShaderGraph
 		return new( asset, prepareLayout, originals );
 	}
 
-	public static GraphDocument Create( bool function = false ) => CreateDocument( function, postProcess: false );
+	public static GraphDocument Create( bool function = false ) => CreateDocument( function, AssetDomain.Surface );
 
-	private static GraphDocument CreateDocument( bool function, bool postProcess )
+	private static GraphDocument CreateDocument( bool function, AssetDomain domain )
 	{
 		var asset = new JsonObject { [VersionKey] = CurrentVersion, ["nodes"] = new JsonArray() };
 		if ( function ) asset["IsSubgraph"] = true;
-		if ( postProcess ) asset["Domain"] = "PostProcess";
+		if ( domain != AssetDomain.Surface ) asset["Domain"] = domain.ToString();
 		var document = new GraphDocument( asset );
 		document.AddNode( function ? "FunctionResult" : "Result" );
 		return document;
@@ -203,9 +204,19 @@ internal sealed partial class GraphDocument : IShaderGraph
 		return AddNode( function ? "FunctionResult" : "Result", position: position ).Id;
 	}
 
+	public static GraphDocument CreateSky()
+	{
+		var doc = CreateDocument( false, AssetDomain.Sky );
+		var direction = doc.AddNode( "SkyDirection", position: new( -600, 0 ) );
+		var gradient = doc.AddNode( "SkyGradient", position: new( -300, 0 ) );
+		doc.Connect( gradient.Id, "Direction", direction.Id, "Result" );
+		doc.Connect( doc.MaterialOutput.Id, "Albedo", gradient.Id, "Result" );
+		return doc;
+	}
+
 	public static GraphDocument CreatePostProcess()
 	{
-		var doc = CreateDocument( function: false, postProcess: true );
+		var doc = CreateDocument( false, AssetDomain.PostProcess );
 		var scene = doc.AddNode( "SceneColor", position: new( -240, 0 ) );
 		doc.Connect( doc.MaterialOutput.Id, "Albedo", scene.Id, "Result" );
 		return doc;
@@ -232,6 +243,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		var model = GraphNode.Create( type );
 		var node = model.Data;
 		model.Position = position;
+		if ( type == "CustomSlang" ) node[GraphNode.NamedFunctionField] = true;
 		if ( type == "FunctionResult" ) node["FunctionOutputs"] = new JsonArray();
 		if ( type == "Color" ) SetColorDefaults( node );
 		if ( group != null )
@@ -260,7 +272,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		{
 			// Undo runs in reverse insertion order, including when a batch fails.
 			var index = nodes.Count - 1;
-			History.Record( () => Detach( model, index ), () => InsertNode( model ) );
+			History.Record( () => Detach( model, index ), () => InsertNode( model ), model );
 		}
 	}
 
@@ -280,13 +292,14 @@ internal sealed partial class GraphDocument : IShaderGraph
 			nodes.Insert( index, model );
 			Register( model, prepareLayout: false );
 			NotifyShaderNodeChanged( model );
-		}, () => Detach( model, index ) );
+		}, () => Detach( model, index ), model );
 	}
 
 	/// <summary>Validate the result of a command that can replace several connections at once.</summary>
 	internal void ApplyBatch( Action<GraphDocument> change )
 	{
 		change( this );
+		History.FlushInstances();
 		if ( DisconnectionError() is {} issue ) throw new InvalidDataException( $"{issue.Message} Affected node '{issue.Node}'." );
 	}
 
@@ -363,7 +376,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 	internal bool CanEditChoice( GraphNode node, ShaderChoice choice )
 	{
 		if ( choice == SurfaceCompiler.SourceChoice ) return IsSubgraph && TextureKey( node.TextureName ) != null;
-		if ( choice == SurfaceCompiler.Switch ) return !IsSubgraph && Domain != NodeDomain.PostProcess && !node.UsesRenderAttribute && !string.IsNullOrWhiteSpace( node.ParameterName );
+		if ( choice == SurfaceCompiler.Switch ) return HasSurfaceSettings && !node.UsesRenderAttribute && !string.IsNullOrWhiteSpace( node.ParameterName );
 		return true;
 	}
 

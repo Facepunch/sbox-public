@@ -21,9 +21,12 @@ internal sealed class PreviewKernel
 	// Register zero is always zero. A scalar broadcasts, shorter vectors pad with zeros.
 	internal PreviewKernel( bool post, NodeDefinition[] nodes )
 	{
-		var header = new StringBuilder( post ? "" : "import sbox.surface;\n#include \"sbox/system.slangh\"\n" );
-		header.AppendLine( "import sbox.material;" );
+		var header = new StringBuilder();
+		var includes = new StringBuilder();
 		var imports = new HashSet<string>();
+		if ( !post ) Include( "sbox.surface" );
+		Include( "sbox.material" );
+		if ( !post ) Include( "sbox/system.slangh" );
 		var functions = new StringBuilder();
 		var sceneFunctions = post ? new StringBuilder() : null;
 		var cases = new StringBuilder();
@@ -40,8 +43,9 @@ internal sealed class PreviewKernel
 
 		void Include( string module )
 		{
-			if ( post || module == null || !imports.Add( module ) ) return;
-			header.AppendLine( module.EndsWith( ".slangh", StringComparison.Ordinal ) ? $"#include \"{module}\"" : $"import {module};" );
+			if ( module == null || !imports.Add( module ) ) return;
+			if ( module.EndsWith( ".slangh", StringComparison.Ordinal ) ) includes.AppendLine( $"#include \"{module}\"" );
+			else header.AppendLine( $"import {module};" );
 		}
 
 		Add( "UV0", "float4( i.Uv, 0, 0 )" );
@@ -166,7 +170,7 @@ internal sealed class PreviewKernel
 		Add( "Cast", "a" );
 
 		var common = $$"""
-			{{header}}
+			{{header}}{{includes}}
 			{{functions}}
 
 			float addressUV( float x, uint mode )

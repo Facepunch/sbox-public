@@ -189,7 +189,7 @@ internal sealed partial class GraphDocument
 		{
 			dependencySource = source;
 			upstreamHasPixelNode = false;
-			upstreamDomains = NodeDomain.Surface | NodeDomain.PostProcess;
+			upstreamDomains = NodeDomain.Surface | NodeDomain.PostProcess | NodeDomain.Sky;
 			pendingNodes.Clear();
 			source.DependencyVisit = ++dependencyVisit;
 			pendingNodes.Push( source );
@@ -227,7 +227,7 @@ internal sealed partial class GraphDocument
 	// invalidates the parsed functions before the preview can take ownership.
 	private void PrepareFunctionChecks( IEnumerable<GraphNode> calls )
 	{
-		var surface = Domain != NodeDomain.PostProcess && MaterialOutput?.Kind == "Result";
+		var surface = HasSurfaceSettings;
 		foreach ( var call in calls )
 		{
 			if ( surface ) stageDocuments ??= new( System.StringComparer.OrdinalIgnoreCase );
@@ -293,7 +293,7 @@ internal sealed partial class GraphDocument
 		if ( vertexInputs == null )
 		{
 			vertexInputs = new();
-			if ( Domain != NodeDomain.PostProcess && MaterialOutput is {} result )
+			if ( HasSurfaceSettings && MaterialOutput is {} result )
 			{
 				void Add( string input )
 				{

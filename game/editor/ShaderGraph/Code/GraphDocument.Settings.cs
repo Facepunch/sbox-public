@@ -37,13 +37,18 @@ internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? 
 internal sealed partial class GraphDocument
 {
 	private readonly GraphOptions importedOptions;
-	private readonly bool postProcess;
+	private readonly AssetDomain assetDomain;
 	internal GraphOptions Options { get; private set; }
 	public bool IsSubgraph { get; }
 	public bool UsesLegacyTextureKeys { get; }
-	public NodeDomain Domain => postProcess ? NodeDomain.PostProcess :
-		BlendMode == BlendMode.Translucent ? NodeDomain.Translucent : NodeDomain.OpaqueOrMasked;
-	public SurfaceSettings Surface => new( Domain, ShadingModel, BlendMode );
+	public NodeDomain Domain => assetDomain switch
+	{
+		AssetDomain.Sky => NodeDomain.Sky,
+		AssetDomain.PostProcess => NodeDomain.PostProcess,
+		_ => BlendMode == BlendMode.Translucent ? NodeDomain.Translucent : NodeDomain.OpaqueOrMasked
+	};
+	internal string DomainName => IsSubgraph ? "Function" : assetDomain.ToString();
+	public SurfaceSettings Surface => new( Domain, Domain == NodeDomain.Sky ? ShadingModel.Unlit : ShadingModel, BlendMode );
 
 	// Only a viewport needs the theme and imported scene colors. Headless compiles skip both.
 	private PreviewState? preview;
@@ -73,7 +78,8 @@ internal sealed partial class GraphDocument
 		set => History.SetOptions( this, Options with { Model = value } );
 	}
 
-	internal bool HasSurfaceSettings => MaterialOutput?.Kind == "Result" && Domain != NodeDomain.PostProcess;
+	internal bool CanCreateMaterial => MaterialOutput?.Kind == "Result" && Domain != NodeDomain.PostProcess;
+	internal bool HasSurfaceSettings => CanCreateMaterial && Domain != NodeDomain.Sky;
 
 	public ShadingModel ShadingModel => Options.Shading ?? ShadingModel.Lit;
 	public BlendMode BlendMode => Options.Blend ?? BlendMode.Opaque;

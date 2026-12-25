@@ -157,7 +157,7 @@ internal sealed partial class GraphDocument
 	}
 
 	// The file stores a domain enum. NodeDomain is a mask of supported node contexts.
-	private enum AssetDomain { Surface, PostProcess }
+	private enum AssetDomain { Surface, PostProcess, Sky }
 
 	private static GraphOptions ReadOptions( JsonObject asset ) => new(
 		ReadOption<ShadingModel>( asset["ShadingModel"] ),
@@ -247,7 +247,7 @@ internal sealed partial class GraphNode
 		var original = data[key];
 		if ( JsonNode.DeepEquals( original, replacement ) ) return;
 		var index = data.IndexOf( key );
-		document.History.Record( () => Apply( original ), () => Apply( replacement ) );
+		document.History.Record( () => Apply( original ), () => Apply( replacement ), this );
 		Apply( replacement );
 
 		void Apply( JsonNode value )

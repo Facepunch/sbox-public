@@ -81,6 +81,8 @@ internal sealed partial class GraphDocument
 		if ( assets == null )
 			throw new InvalidDataException( "Copy one or more shader nodes before pasting." );
 
+		if ( source == clipboardId ) assets = RefreshGroups( assets );
+		LinkGroupCopies( assets, parent, source == clipboardId );
 		var shared = source == clipboardId ? SharePastedParameters( assets ) : null;
 		var remapped = PrepareCopies( assets, shared: shared );
 		var copies = Array.ConvertAll( assets, GraphNode.Read );
@@ -152,6 +154,7 @@ internal sealed partial class GraphDocument
 
 		var originals = WithContents( roots ).ToArray();
 		var copies = Array.ConvertAll( originals, n => n.Export( copy: true ) );
+		LinkGroupCopies( copies, parent, true );
 		var ids = PrepareCopies( copies, parent );
 		for ( int i = 0; i < copies.Length; i++ )
 		{
@@ -203,6 +206,7 @@ internal sealed partial class GraphDocument
 			}
 			members.Add( model );
 		}
+		if ( History.UpdateInstances != null ) UnlinkMembers( groups.Values, members );
 		Reparent( members, parent );
 		foreach ( var group in groups.Values ) Detach( group );
 		var memberIds = members.Select( n => n.Id ).ToList();

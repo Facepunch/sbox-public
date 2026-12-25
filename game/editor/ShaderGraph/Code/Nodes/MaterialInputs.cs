@@ -36,6 +36,8 @@ internal static class MaterialInputs
 		InputWidths = [.. Lit.InputWidths, .. extra.Select( p => p.Width )]
 	};
 	internal static readonly NodeDefinition Unlit = new( "Result", ["Albedo", "Opacity", "PositionOffset"], [], InputWidths: [3, 1, 3], Parameters: [Albedo, Opacity, Offset] );
+	internal static readonly NodeDefinition Sky = new( "Result", ["Albedo"], [], InputWidths: [3],
+		Parameters: [Albedo with { Label = "Color", Description = "Linear HDR sky color. Values above 1 can bloom." }] );
 	internal static readonly NodeDefinition PostProcess = new( "Result", ["Albedo", "Opacity"], [], InputWidths: [3, 1],
 		Parameters: [
 			Albedo with { Label = "Color", Description = "The final RGB color written by the screen effect." },
@@ -43,7 +45,7 @@ internal static class MaterialInputs
 		] );
 
 	internal static NodeDefinition For( NodeDomain domain, ShadingModel shadingModel ) =>
-		domain == NodeDomain.PostProcess ? PostProcess : shadingModel switch
+		domain == NodeDomain.Sky ? Sky : domain == NodeDomain.PostProcess ? PostProcess : shadingModel switch
 		{
 			ShadingModel.Unlit => Unlit,
 			ShadingModel.Advanced => Advanced,

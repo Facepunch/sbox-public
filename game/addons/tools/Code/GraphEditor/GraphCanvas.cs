@@ -43,7 +43,7 @@ public partial class GraphCanvas : CanvasPanel
 	public event Action<GraphSocket, GraphSocket> HoverConnection;
 
 	/// <summary>A selection, node, connection or bend is still being dragged.</summary>
-	public bool IsEditing => IsBoxSelecting || origin != null || moving.Count > 0 || resizing || wires.IsDragging;
+	public bool IsEditing => gesture != null || IsBoxSelecting || origin != null || moving.Count > 0 || resizing || wires.IsDragging;
 
 	// Wheel zoom preserves the socket's mouse capture. Starting a separate
 	// middle-button drag would move focus away from the socket and cancel it.
@@ -170,6 +170,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	public void ClearGraph()
 	{
+		gesture = null;
 		ClearSnap();
 		wires.Clear();
 		FinishBoxSelection( true );
@@ -303,14 +304,19 @@ public partial class GraphCanvas : CanvasPanel
 	// A drag owns its selection until release. Shortcuts must not replace it mid-move.
 	public override void OnButtonTyped( ButtonEvent e )
 	{
-		if ( IsEditing && e.Button != "escape" ) e.StopPropagation = true;
+		if ( gesture != null && e.Button == "escape" )
+		{
+			gesture = null;
+			e.StopPropagation = true;
+		}
+		else if ( IsEditing && e.Button != "escape" ) e.StopPropagation = true;
 		else if ( wires.IsDragging ) wires.OnButtonTyped( e );
 		else base.OnButtonTyped( e );
 	}
 
 	protected override void OnRightClick( MousePanelEvent e )
 	{
-		if ( IsEditing ) { e.StopPropagation(); return; }
+		if ( suppressMenu || IsEditing ) { e.StopPropagation(); return; }
 		if ( ContextMenuRequested != null && (e.Target.AncestorsAndSelf.OfType<NodePanel>().FirstOrDefault()?.Item ?? PickOverview()) is { } node )
 		{
 			if ( !node.Selectable ) { e.StopPropagation(); return; }
@@ -351,12 +357,13 @@ public partial class GraphCanvas : CanvasPanel
 			var returning = GridWires && end.x - start.x < Clearance * 2;
 			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
 			var trace = origin == null && (hovered == input || hovered == output || wires.HoveredWire == input);
-			var stroke = selectedWires.Contains( input )
+			var stroke = gesture?.Hits.ContainsKey( input ) == true ? Stroke.Solid( gesture.Color, 3 * ScaleToScreen ) : selectedWires.Contains( input )
 				? Stroke.Solid( Color.White, 3 * ScaleToScreen )
 				: WireStroke( input, output, trace );
 			DrawConnection( painter, input, output, start, end, stroke );
 		}
 		if ( IsOverview ) DrawOverview( painter, backdrops: false );
+		gesture?.Draw( painter, ScaleToScreen );
 		if ( origin == null ) return;
 		if ( snap is { } highlight )
 		{

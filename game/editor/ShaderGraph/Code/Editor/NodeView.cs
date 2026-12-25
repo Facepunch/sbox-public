@@ -256,6 +256,8 @@ internal sealed class NodeView : NodeItem
 				return new() { Name = model.Comment.Title, Description = string.IsNullOrWhiteSpace( model.Comment.Description ) ? definition?.Description : model.Comment.Description, Icon = "notes" };
 			case "FunctionResult":
 				return new() { Name = title ?? "Function Output", Description = "Connect the values this function returns to other graphs.", Icon = "output" };
+			case "Result" when document.Domain == NodeDomain.Sky:
+				return new() { Name = title ?? "Sky Output", Description = "Set the sky color for each viewing direction.", Icon = "wb_twilight" };
 			case "Result":
 				return document.Domain == NodeDomain.PostProcess
 					? new() { Name = title ?? "Post-process Output", Description = "Set the final color and alpha of the screen effect.", Icon = "output" }

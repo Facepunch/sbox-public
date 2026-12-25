@@ -17,6 +17,8 @@ internal sealed partial class SurfaceCompiler
 		private const int MaxChars = 512 * 1024; // At most 1 MiB per UTF-16 buffer.
 
 		// Only the outer compiler emits top-level declarations.
+		public StringBuilder Imports => field ??= new();
+		public StringBuilder Includes => field ??= new();
 		public StringBuilder Header => field ??= new();
 		public HashSet<string> Declarations => field ??= new();
 		public readonly StringBuilder Body = new();
@@ -36,6 +38,8 @@ internal sealed partial class SurfaceCompiler
 
 			// Clearing a multi-chunk builder can allocate a contiguous buffer. Only pay
 			// that cost when another graph will use the space.
+			buffers.Imports.Clear();
+			buffers.Includes.Clear();
 			buffers.Header.Clear();
 			buffers.Body.Clear();
 			buffers.Fields.Clear();
@@ -54,6 +58,7 @@ internal sealed partial class SurfaceCompiler
 		{
 			if ( Values.Capacity > MaxEntries || SharedLocals?.Capacity > MaxEntries ) return;
 			if ( Pending?.Capacity > MaxEntries || Routes?.Capacity > MaxEntries ) return;
+			if ( Imports.Capacity > MaxChars || Includes.Capacity > MaxChars ) return;
 			if ( Header.Capacity > MaxChars || Declarations.Capacity > MaxEntries ) return;
 			if ( Body.Capacity > MaxChars || Fields.Capacity > MaxChars || expression?.Capacity > MaxChars ) return;
 

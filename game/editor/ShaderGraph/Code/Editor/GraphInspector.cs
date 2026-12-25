@@ -20,11 +20,12 @@ public sealed partial class ShaderGraphWindow
 		form.AddHeader( "Playback", "schedule" );
 		foreach ( var property in EditorTypeLibrary.GetSerializedObject( page.Preview.Playback ) )
 			if ( property.HasAttribute<PropertyAttribute>() ) AddRow( form, property );
+		if ( page.Document.Domain == NodeDomain.Sky ) return;
 		form.AddHeader( "Preview scene", "tune" );
 		foreach ( var property in EditorTypeLibrary.GetSerializedObject( page.Preview.SceneSettings ) )
 		{
 			if ( !property.HasAttribute<PropertyAttribute>() ) continue;
-			if ( property.Name == nameof( PreviewSceneSettings.RenderBackfaces ) && page.Document.Domain == NodeDomain.PostProcess ) continue;
+			if ( property.Name == nameof( PreviewSceneSettings.RenderBackfaces ) && !page.Document.HasSurfaceSettings ) continue;
 			property.OnPreChange += _ => page.Document.History.Begin( "Change " + property.DisplayName, page.Level, layoutOnly: true );
 			property.OnChanged += _ => page.Commit();
 			AddRow( form, property );
@@ -215,10 +216,10 @@ public sealed partial class ShaderGraphWindow
 	{
 		var document = page.Document;
 		// Post-process graphs have no surface settings. Show the final color and alpha instead.
-		bool showOutput = model == null && document.Domain == NodeDomain.PostProcess;
+		bool showOutput = model == null && document.Domain is NodeDomain.PostProcess or NodeDomain.Sky;
 		if ( showOutput )
 		{
-			form.AddHeader( "Post-process output", "output" );
+			form.AddHeader( document.Domain == NodeDomain.Sky ? "Sky output" : "Post-process output", "output" );
 			model = document.MaterialOutput;
 		}
 
@@ -249,7 +250,7 @@ public sealed partial class ShaderGraphWindow
 			code.Multiline = true;
 			code.Property = EditorTypeLibrary.CreateProperty( "Slang", () => model.Slang,
 				source => page.Run( () => page.Edit( "Edit Slang", () => model.SetSlang( document, source ), model.Id, "Slang" ) ) );
-			code.Tooltip = "Return float through float4 or use void with named outputs, e.g. void Split(float3 Color, out float R, out float2 GB). Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.";
+			code.Tooltip = "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return float through float4 or use void with named outputs, e.g. void Split(float3 Color, out float R, out float2 GB). Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.";
 			code.Style.FontFamily = "Cascadia Mono";
 			code.Style.FontSize = 12;
 			code.Style.Width = Length.Percent( 100 );

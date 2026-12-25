@@ -511,7 +511,8 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 
 	private void RefreshPreview( SurfacePreview preview, GraphHistory.Edit edit )
 	{
-		if ( edit.Port == "Title" ) preview.RefreshTargetLabel();
+		if ( edit.InstancesChanged && edit.AffectsShader ) preview.RefreshGraph();
+		else if ( edit.Port == "Title" ) preview.RefreshTargetLabel();
 		else if ( !edit.LayoutOnly )
 		{
 			if ( edit.PreviewBindings != null )

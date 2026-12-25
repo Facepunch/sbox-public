@@ -76,7 +76,7 @@ internal sealed partial class GraphPage
 	internal void BuildGroupPath( Sandbox.UI.Toolbar breadcrumbs )
 	{
 		if ( level == null ) return;
-		breadcrumbs.AddButton( "", "arrow_upward", Leave ).Tooltip = "Leave group (Alt+Up)";
+		breadcrumbs.AddButton( "", "arrow_upward", Leave ).Tooltip = "Leave group (Alt+Up or double-click empty space)";
 		breadcrumbs.AddSeparator();
 		breadcrumbs.AddButton( "Graph", "account_tree", () => Enter( null ) ).Tooltip = "Return to the main graph";
 		foreach ( var group in GroupPath( level ) )

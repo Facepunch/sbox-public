@@ -12,7 +12,7 @@ internal readonly record struct SocketReads( ReadOnlyMemory<string> Inputs, stri
 internal enum WidthRule { Widest, FirstPair, Append }
 
 [Flags]
-public enum NodeDomain { Any = 0, OpaqueOrMasked = 1, Translucent = 2, PostProcess = 4, Surface = OpaqueOrMasked | Translucent, SceneColor = Translucent | PostProcess }
+public enum NodeDomain { Any = 0, OpaqueOrMasked = 1, Translucent = 2, PostProcess = 4, Sky = 8, Surface = OpaqueOrMasked | Translucent, SceneColor = Translucent | PostProcess }
 
 /// <summary>
 /// One node's asset name, socket signature and shader expression. A node can emit a different
@@ -23,6 +23,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	int InputWidth = 0, int ResultWidth = 0, ShaderInput[] Parameters = null, string Category = "Math", string Title = null, int[] InputWidths = null, int[] OutputWidths = null, string[] Aliases = null, ShaderToggle Toggle = null )
 {
 	internal ShaderOperation Operation { get; init; }
+	internal (string Signature, string Declaration)? Slang { get; init; }
 	internal string[] UnaryOperations { get; init; }
 	public string Description { get; init; }
 	// Built-ins with implicit shader inputs can supply help without creating editable parameters.
@@ -129,6 +130,8 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	public bool Supports( NodeDomain domain ) => Domain == NodeDomain.Any || (Domain & domain) != 0;
 	public string DomainError => Domain switch
 	{
+		NodeDomain.Surface | NodeDomain.Sky when Name == "CustomSlang" => "Post-process shaders cannot use #include. Put the calculation in the function body.",
+		NodeDomain.Sky => $"{DisplayName} requires a sky graph.",
 		NodeDomain.PostProcess => $"{DisplayName} requires a post-process graph.",
 		NodeDomain.SceneColor => $"{DisplayName} requires a translucent surface or post-process graph.",
 		_ => $"{DisplayName} requires a surface graph."
@@ -162,6 +165,8 @@ internal static class NodeCatalog
 		MaterialInputs.Advanced,
 		GraphNode.DefineSlang( GraphNode.DefaultSlang, "Custom Slang" ) with { Aliases = ["Code", "Expression"] },
 		CameraNodes.Camera,
+		new( "SkyDirection", [], Result, (_, _, _) => new( "(-i.View)", 3 ), ResultWidth: 3, Category: "Input" )
+		{ Domain = NodeDomain.Sky, Description = "Unit direction from the camera into the sky. Z is 1 overhead and 0 at the horizon." },
 		new( "Sun", [], ["Direction", "Color"], (c, _, socket) => c.Sun( socket ), ResultWidth: 3, Category: "Input", Aliases: ["Directional Light"] )
 		{
 			PixelOnly = true, Description = "Read the direction and color of the scene's directional light.",

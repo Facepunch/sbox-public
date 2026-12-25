@@ -17,6 +17,7 @@ internal sealed partial class SurfaceCompiler
 	/// fits the shared shader, only its input data changes between edits.</summary>
 	internal GraphShader BuildLivePreview( string node, string port )
 	{
+		if ( Sky ) return BuildPreview( node, port );
 		Program = new( NodeCatalog.Preview( PostProcess ).Value, node == null ? settings.Blend : BlendMode.Opaque );
 		return BuildPreview( node, port );
 	}
