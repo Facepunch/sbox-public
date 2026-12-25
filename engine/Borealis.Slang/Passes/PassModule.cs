@@ -1040,14 +1040,17 @@ public sealed partial class PassModule
 	/// or calls of macros defined empty, such as <c>RenderState</c>) and each value one of those lines names. Values that give the same key compile to the same code: a combo only a render state or an <c>#if</c> that picks
 	/// the same lines reads changes nothing. Null when a condition doesn't evaluate here, which only the compile can tell.
 	/// </summary>
-	internal string CodeKey( StageKind stage, IReadOnlyDictionary<string, int> values )
+	internal string CodeKey( StageKind stage, IReadOnlyDictionary<string, int> values ) => CodeKeyWithLayout( stage, values, out _ );
+
+	internal string CodeKeyWithLayout( StageKind stage, IReadOnlyDictionary<string, int> values, out string cpu )
 	{
+		cpu = null;
 		var own = LinesKey( stage, values );
 		if ( own is null || !GeneratesForm( stage, values ) ) return own;
 
-		// The generated entry also depends on the CPU stage's record layout and whether Depth writes ids.
-		var cpu = LinesKey( stage, new Dictionary<string, int>( values, StringComparer.Ordinal ) { [GpuDrivenCombo] = 0 } );
-		return cpu is null ? null : $"{cpu}|{own}|{values.GetValueOrDefault( "S_MODE_DEPTH" ) != 0}";
+		// The generated entry also depends on the CPU stage's record layout and whether the pixel stage writes ids.
+		cpu = LinesKey( stage, new Dictionary<string, int>( values, StringComparer.Ordinal ) { [GpuDrivenCombo] = 0 } );
+		return cpu is null ? null : $"{cpu}|{own}|{stage == StageKind.Pixel && values.GetValueOrDefault( "S_MODE_DEPTH" ) != 0}";
 	}
 
 	internal bool GeneratesForm( StageKind stage, IReadOnlyDictionary<string, int> values ) =>

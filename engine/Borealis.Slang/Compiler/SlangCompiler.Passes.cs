@@ -45,11 +45,21 @@ public sealed partial class SlangCompiler
 		Compiling?.Invoke( what );
 		var cause = Compiled is null ? default : MissCause( module.Path, module.Text, PassCache.Key( slangDirectory, key, module ) );
 
-		var code = SameCode is null ? null : module.CodeKey( stage, values );
-		Task<CompiledPassStage> Compile() => SlangWorkers.Run( () => Reported( what, module.Path, cause, () => CompilePassStage( module, stage, values, defines, code is null ? key : null ) ), priority );
+		string cpu = null;
+		var code = SameCode is null ? null : module.CodeKeyWithLayout( stage, values, out cpu );
+		Task<CompiledPassStage> Compile( CompiledStage layout ) => SlangWorkers.Run( () => Reported( what, module.Path, cause, () => CompilePassStage( module, stage, values, defines, code is null ? key : null, layout ) ), priority );
 
-		if ( code is null ) return Compile();
-		var mine = new Lazy<Task<CompiledPassStage>>( Compile );
+		if ( code is null ) return Compile( null );
+
+		// The CPU form is usually queued just before its generated one. Await it outside the worker pool:
+		// a worker waiting for another compile can deadlock, and a cache lookup races the first compile's save.
+		async Task<CompiledPassStage> WithLayout( Task<CompiledPassStage> pending )
+		{
+			var layout = await pending.ConfigureAwait( false );
+			return await Compile( layout.Stage ).ConfigureAwait( false );
+		}
+
+		var mine = new Lazy<Task<CompiledPassStage>>( () => cpu is not null && SameCode.TryGetValue( cpu, out var pending ) ? WithLayout( pending.Value ) : Compile( null ) );
 		var first = SameCode.GetOrAdd( code, mine );
 		return SharedStage( first.Value, module, stage, values, key, !ReferenceEquals( first, mine ) );
 	}
@@ -117,11 +127,11 @@ public sealed partial class SlangCompiler
 	/// <summary>Modules whose includes were checked (<see cref="CheckIncludes"/>): once each, not per variant.</summary>
 	readonly System.Runtime.CompilerServices.ConditionalWeakTable<PassModule, object> includesChecked = new();
 
-	CompiledPassStage CompilePassStage( PassModule module, StageKind stage, IReadOnlyDictionary<string, int> values, IReadOnlyDictionary<string, string> defines, string key )
+	CompiledPassStage CompilePassStage( PassModule module, StageKind stage, IReadOnlyDictionary<string, int> values, IReadOnlyDictionary<string, string> defines, string key, CompiledStage layout = null )
 	{
 		using var zone = Zone( CompilePhase.PassStage );
 		var clock = Stopwatch.StartNew();
-		var (compiled, dependencies) = CompilePassNow( module, stage, values, defines );
+		var (compiled, dependencies) = CompilePassNow( module, stage, values, defines, layout );
 		var result = new CompiledPassStage
 		{
 			Stage = compiled,
@@ -144,7 +154,7 @@ public sealed partial class SlangCompiler
 		return result;
 	}
 
-	(CompiledStage, List<string>) CompilePassNow( PassModule module, StageKind stage, IReadOnlyDictionary<string, int> values, IReadOnlyDictionary<string, string> defines )
+	(CompiledStage, List<string>) CompilePassNow( PassModule module, StageKind stage, IReadOnlyDictionary<string, int> values, IReadOnlyDictionary<string, string> defines, CompiledStage layout )
 	{
 		using var zone = Zone( CompilePhase.Stage );
 		System.Threading.Interlocked.Increment( ref stages );
@@ -157,7 +167,7 @@ public sealed partial class SlangCompiler
 		EmbeddedGpuDriven.Plan plan = null;
 		if ( module.GeneratesForm( stage, values ) )
 		{
-			plan = EmbeddedGpuDriven.For( CpuDrivenStage( module, stage, values ) );
+			plan = EmbeddedGpuDriven.For( layout ?? CpuDrivenStage( module, stage, values ) );
 			defines = new Dictionary<string, string>( defines ) { ["SURFACE_GPU_DRIVEN"] = "1", [EmbeddedGpuDriven.Define] = "1" };
 		}
 
