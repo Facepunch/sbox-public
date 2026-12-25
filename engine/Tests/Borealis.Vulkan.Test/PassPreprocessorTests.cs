@@ -81,7 +81,11 @@ public class PassPreprocessorTests
 
 		string Key( string combo, int value ) => module.CodeKey( StageKind.Pixel, new Dictionary<string, int>
 		{
-			[PassModule.GpuDrivenCombo] = 1, ["D_OWN"] = 0, ["D_CPU"] = 0, ["S_MODE_DEPTH"] = 0, [combo] = value,
+			[PassModule.GpuDrivenCombo] = 1,
+			["D_OWN"] = 0,
+			["D_CPU"] = 0,
+			["S_MODE_DEPTH"] = 0,
+			[combo] = value,
 		} );
 		Assert.AreNotEqual( Key( "D_OWN", 0 ), Key( "D_OWN", 1 ), "the GPU-driven code" );
 		Assert.AreNotEqual( Key( "D_CPU", 0 ), Key( "D_CPU", 1 ), "the CPU-driven layout" );
