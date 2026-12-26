@@ -38,6 +38,11 @@ public sealed class LoadingDownload
 	internal bool IsDownloading { get; set; }
 
 	/// <summary>
+	/// The game's load or the join it's part of, which takes it along if it's abandoned.
+	/// </summary>
+	internal LoadingScreen.DownloadOwner Owner { get; init; }
+
+	/// <summary>
 	/// How far through it is, 0 to 1.
 	/// </summary>
 	public double Fraction => IsComplete ? 1 : TotalSize > 0 ? Math.Clamp( (double)Downloaded / TotalSize, 0, 1 ) : 0;
