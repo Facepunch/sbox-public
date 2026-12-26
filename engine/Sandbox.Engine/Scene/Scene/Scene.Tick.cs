@@ -1,9 +1,10 @@
-﻿using Sandbox.Utility;
+﻿using Sandbox.Tasks;
+using Sandbox.Utility;
 using static Sandbox.Component;
 
 namespace Sandbox;
 
-public partial class Scene : GameObject
+public partial class Scene : GameObject, IFrameStageSource
 {
 	FixedUpdate fixedUpdate = new FixedUpdate();
 	public bool IsFixedUpdate { get; private set; }
@@ -70,6 +71,17 @@ public partial class Scene : GameObject
 
 		using var timeScope = Time.PushScope( TimeNow, TimeDelta );
 		using var gizmoScope = gizmoInstance.PushScope();
+
+		_hasTicked = true;
+
+		using ( PerformanceStats.Timings.Async.Scope() )
+		{
+			SyncContext.FrameStage.Update.Trigger( this, ownOnly: true );
+		}
+
+		// A frame continuation can destroy the scene we're ticking.
+		if ( !IsValid )
+			return;
 
 		SharedTick();
 
@@ -312,14 +324,10 @@ public partial class Scene : GameObject
 
 		using ( CpuStageEnd.Start() ) Scene.RunEvent<ISceneStage>( x => x.End() );
 
-		if ( !IsEditor )
+		using ( PerformanceStats.Timings.Async.Scope() )
 		{
-			using ( PerformanceStats.Timings.Async.Scope() )
-			{
-				SyncContext.FrameStage.PreRender.Trigger();
-			}
+			SyncContext.FrameStage.PreRender.Trigger( this, ownOnly: IsEditor );
 		}
-
 	}
 
 	internal void SyncServerTime()
@@ -359,10 +367,44 @@ public partial class Scene : GameObject
 		TimeNow += TimeDelta;
 	}
 
+	bool _hasTicked;
+
+	/// <summary>
+	/// Scenes nobody ticks never trigger the frame stages: their waits resume with another scene's.
+	/// </summary>
+	bool IFrameStageSource.TriggersFrameStages => _hasTicked && IsValid && !IsSuspended;
+
+	bool _isNestedTick;
+
+	/// <summary>
+	/// Tick a scene that's shown inside the game's frame, such as a 3D skybox or a scene panel. The player and the network
+	/// session belong to the game's scene, so this sends no client tick or snapshots and leaves players' input for the game.
+	/// </summary>
+	internal void NestedTick( double timeDelta )
+	{
+		using var scope = PushScope();
+		var wasNested = _isNestedTick;
+		_isNestedTick = true;
+
+		// GameTick takes 0 as time that's already advanced and keeps the last delta, here it's a parent that stands still
+		if ( timeDelta <= 0.0 ) TimeDelta = 0;
+
+		try
+		{
+			GameTick( timeDelta );
+		}
+		finally
+		{
+			_isNestedTick = wasNested;
+		}
+	}
+
 	public void GameTick( double timeDelta = 0.1 )
 	{
 		using var cpu = CpuGameTick.Start();
 		if ( !IsValid || IsSuspended ) return;
+
+		_hasTicked = true;
 
 		UpdateTime( timeDelta );
 
@@ -378,7 +420,7 @@ public partial class Scene : GameObject
 
 		using ( PerformanceStats.Timings.Async.Scope() )
 		{
-			SyncContext.FrameStage.Update.Trigger();
+			SyncContext.FrameStage.Update.Trigger( this );
 		}
 
 		// A frame continuation can close a ScenePanel and destroy the scene we're ticking.
@@ -456,14 +498,16 @@ public partial class Scene : GameObject
 
 			using ( PerformanceStats.Timings.Async.Scope() )
 			{
-				SyncContext.FrameStage.FixedUpdate.Trigger();
+				SyncContext.FrameStage.FixedUpdate.Trigger( this );
 			}
 
 			using ( CpuSignalFinishFixedUpdate.Start() ) Signal( GameObjectSystem.Stage.FinishFixedUpdate );
 		}
 		finally
 		{
-			Connection.ClearFixedUpdateContextInput();
+			// Players' input is for the game's fixed update, it's still waiting if another scene's comes first
+			if ( !IsEditor && !_isNestedTick )
+				Connection.ClearFixedUpdateContextInput();
 		}
 	}
 }

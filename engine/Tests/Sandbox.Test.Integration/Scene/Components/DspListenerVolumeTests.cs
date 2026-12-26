@@ -35,7 +35,7 @@ public class DspListenerVolumeTests
 			var other = CreateVolume( scene, mixer, above );
 			scene.GameTick( 1.0 / 50 );
 			Assert.AreEqual( 2, mixer.ProcessorCount, "A targeted water group must stack with the global room group." );
-			Assert.IsTrue( DspVolumeGameSystem.IsActive, "A global volume retains the room reverb override." );
+			Assert.IsTrue( DspVolumeGameSystem.Get( scene ).IsActive, "A global volume retains the room reverb override." );
 			Assert.AreEqual( 1, mixer.GetProcessors().OfType<DspProcessor>().Count( x => x.TargetListener is null ) );
 			Assert.AreEqual( 1, mixer.GetProcessors().OfType<DspProcessor>().Count( x => x.TargetListener == submerged ) );
 			Assert.AreEqual( 0, mixer.GetProcessors().OfType<DspProcessor>().Count( x => x.TargetListener == above ) );
@@ -96,7 +96,7 @@ public class DspListenerVolumeTests
 			var volume = CreateVolume( scene, mixer, submerged );
 			volume.Dsp = "lowpass.facing_away";
 			scene.GameTick( 1.0 / 50 );
-			Assert.IsFalse( DspVolumeGameSystem.IsActive, "A targeted effect must not disable room reverb for other listeners." );
+			Assert.IsFalse( DspVolumeGameSystem.Get( scene ).IsActive, "A targeted effect must not disable room reverb for other listeners." );
 			var dsp = mixer.GetProcessors().OfType<DspProcessor>().Single();
 			dsp.Mix = 1;
 			Assert.AreSame( submerged, dsp.TargetListener );

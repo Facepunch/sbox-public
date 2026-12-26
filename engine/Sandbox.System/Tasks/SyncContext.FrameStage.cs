@@ -6,6 +6,17 @@ using System.Threading;
 
 namespace Sandbox.Tasks;
 
+/// <summary>
+/// Something with frames of its own for tasks to wait on, such as a scene.
+/// </summary>
+internal interface IFrameStageSource
+{
+	/// <summary>
+	/// Whether this triggers the frame stages itself. If not, its waits resume with anyone's trigger.
+	/// </summary>
+	bool TriggersFrameStages { get; }
+}
+
 internal static partial class SyncContext
 {
 	public static class FrameStage
@@ -33,27 +44,50 @@ internal static partial class SyncContext
 			public ulong Value { get; private set; }
 
 			// Swapped out before running, so waiting again from a continuation lands in the next trigger. Each wait keeps the
-			// token of the task source it came from (none for a bare wait), for ReleaseCancelled
-			List<(Action Continuation, CancellationToken Token)> _queue = new();
-			List<(Action Continuation, CancellationToken Token)> _spare;
+			// token of the task source it came from (none for a bare wait), for ReleaseCancelled, and whose frames it waits on
+			List<Wait> _queue = new();
+			List<Wait> _spare;
 
-			public void Trigger()
+			record struct Wait( Action Continuation, CancellationToken Token, IFrameStageSource Source )
+			{
+				public readonly bool ResumesWith( IFrameStageSource triggeredBy ) => Source is null
+					|| triggeredBy is null
+					|| Source == triggeredBy
+					|| Token.IsCancellationRequested
+					|| !Source.TriggersFrameStages;
+			}
+
+			/// <summary>
+			/// Resume what's waiting on this stage. Scenes tick inside each other's frames (a 3D skybox, a scene panel), so
+			/// waits on another source's frames stay queued for that source to trigger. With <paramref name="ownOnly"/> so do
+			/// waits that nobody triggers, for frames that aren't the game's.
+			/// </summary>
+			public void Trigger( IFrameStageSource source = null, bool ownOnly = false )
 			{
 				Value++;
 
-				List<(Action Continuation, CancellationToken Token)> running;
+				List<Wait> running;
 				lock ( this )
 				{
 					running = _queue;
 					_queue = _spare ?? new();
 					_spare = null;
+
+					var count = 0;
+					for ( int i = 0; i < running.Count; i++ )
+					{
+						if ( ownOnly ? running[i].Source == source : running[i].ResumesWith( source ) ) running[count++] = running[i];
+						else _queue.Add( running[i] );
+					}
+
+					running.RemoveRange( count, running.Count - count );
 				}
 
 				try
 				{
-					foreach ( var (continuation, _) in running )
+					foreach ( var wait in running )
 					{
-						continuation();
+						wait.Continuation();
 					}
 				}
 				finally
@@ -63,11 +97,11 @@ internal static partial class SyncContext
 				}
 			}
 
-			internal void Enqueue( Action continuation, CancellationToken token = default )
+			internal void Enqueue( Action continuation, CancellationToken token = default, IFrameStageSource source = null )
 			{
 				lock ( this )
 				{
-					_queue.Add( (continuation, token) );
+					_queue.Add( new Wait( continuation, token, source ) );
 				}
 			}
 
@@ -115,10 +149,13 @@ internal static partial class SyncContext
 				}
 			}
 
-			internal UpdateAwaiter Await() => new UpdateAwaiter( this, Value, default );
+			internal UpdateAwaiter Await() => new UpdateAwaiter( this, Value, default, null );
 
-			/// <summary>Wait for the next trigger, or for <see cref="ReleaseCancelled"/> once <paramref name="token"/> is cancelled.</summary>
-			internal UpdateAwaiter Await( CancellationToken token ) => new UpdateAwaiter( this, Value, token );
+			/// <summary>
+			/// Wait for the next trigger (by <paramref name="source"/>, if given), or for <see cref="ReleaseCancelled"/> once
+			/// <paramref name="token"/> is cancelled.
+			/// </summary>
+			internal UpdateAwaiter Await( CancellationToken token, IFrameStageSource source = null ) => new UpdateAwaiter( this, Value, token, source );
 		}
 
 		internal struct UpdateAwaiter : INotifyCompletion
@@ -126,17 +163,19 @@ internal static partial class SyncContext
 			ulong startValue;
 			FrameStageAwaiter source;
 			CancellationToken token;
+			IFrameStageSource frames;
 
-			internal UpdateAwaiter( FrameStageAwaiter source, ulong startValue, CancellationToken token )
+			internal UpdateAwaiter( FrameStageAwaiter source, ulong startValue, CancellationToken token, IFrameStageSource frames )
 			{
 				this.source = source;
 				this.startValue = startValue;
 				this.token = token;
+				this.frames = frames;
 			}
 
 			public void OnCompleted( Action continuation )
 			{
-				source.Enqueue( continuation, token );
+				source.Enqueue( continuation, token, frames );
 			}
 
 			public bool IsCompleted => startValue != source.Value;

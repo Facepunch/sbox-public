@@ -94,6 +94,40 @@ public class ScenePanelTest
 		}
 	}
 
+	/// <summary>
+	/// A panel's scene ticks in the game's frame. That isn't the game scene's next frame, so it leaves its waits alone.
+	/// </summary>
+	[TestMethod]
+	public void TickingAPreviewLeavesTheGamesWaits()
+	{
+		var game = new Scene();
+		var panel = new ScenePanel();
+
+		try
+		{
+			using var scope = game.Push();
+			var gameObject = game.CreateObject();
+			var previewObject = panel.RenderScene.CreateObject();
+			game.GameTick();
+			panel.Tick();
+
+			var frame = gameObject.Task.Frame();
+			var previewFrame = previewObject.Task.Frame();
+
+			panel.Tick();
+			Assert.IsFalse( frame.IsCompleted, "The preview's tick ended the game's wait" );
+			Assert.IsTrue( previewFrame.IsCompleted );
+
+			game.GameTick();
+			Assert.IsTrue( frame.IsCompletedSuccessfully );
+		}
+		finally
+		{
+			panel.Delete( true );
+			game.Destroy();
+		}
+	}
+
 	[TestMethod]
 	public void OwnedSceneIsNotInAll()
 	{

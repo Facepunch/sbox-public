@@ -772,12 +772,12 @@ public class AudioComponentTest
 		dsp.Enabled = true;
 
 		scene.GameTick();
-		Assert.IsTrue( DspVolumeGameSystem.IsActive );
+		Assert.IsTrue( DspVolumeGameSystem.Get( scene ).IsActive );
 
 		dsp.Enabled = false;
 
 		scene.GameTick();
-		Assert.IsFalse( DspVolumeGameSystem.IsActive );
+		Assert.IsFalse( DspVolumeGameSystem.Get( scene ).IsActive );
 	}
 
 	/// <summary>

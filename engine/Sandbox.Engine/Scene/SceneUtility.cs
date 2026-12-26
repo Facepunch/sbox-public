@@ -216,7 +216,7 @@ public static class SceneUtility
 			// tick tick
 			for ( int i = 0; i < 8; i++ )
 			{
-				scene.GameTick( 0.1f );
+				scene.NestedTick( 0.1f );
 			}
 
 			void FrameCamera() => FrameThumbnailCamera( camera, GetThumbnailBounds( scene.SceneWorld ), renderSize );
@@ -225,7 +225,7 @@ public static class SceneUtility
 			// Reset the non-blocking probe before the actual capture so a warmup-only skip doesn't force an extra retry.
 			FrameCamera();
 			camera.WarmupBitmapRender( bitmap, renderSize );
-			scene.GameTick( 0.1f );
+			scene.NestedTick( 0.1f );
 			if ( Rendering.SceneRenderer.CurrentBitmapScope is { } scope ) scope.Incomplete = false;
 			FrameCamera();
 			var result = capture( camera, renderSize );
