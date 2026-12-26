@@ -8,6 +8,39 @@ internal partial class SurfaceWindow
 {
 	bool _inFrame;
 
+	internal enum FirstShowTiming
+	{
+		None,
+		BeforeLayout,
+		BeforePresent,
+		AfterPresent
+	}
+
+	/// <summary>
+	/// Wayland compositors do not map an xdg_surface until a buffer is committed after xdg_surface.configure,
+	/// and SDL's Wayland_ShowWindow detaches any prior buffer (wl_surface_attach(NULL)) when creating the role.
+	/// </summary>
+	internal static bool ShouldShowBeforePresent( bool isLinux, string videoDriver ) =>
+		isLinux && string.Equals( videoDriver, "wayland", StringComparison.OrdinalIgnoreCase );
+
+	static bool IsWayland => ShouldShowBeforePresent( OperatingSystem.IsLinux(), Sdl.GetCurrentVideoDriver() );
+
+	/// <summary>
+	/// Decide when a hidden window performs its first <see cref="Show"/> relative to layout and present.
+	/// </summary>
+	internal static FirstShowTiming GetFirstShowTiming( bool isShown, bool sizeToContents, bool showBeforePresent )
+	{
+		if ( isShown ) return FirstShowTiming.None;
+		if ( !showBeforePresent ) return FirstShowTiming.AfterPresent;
+		return sizeToContents ? FirstShowTiming.BeforePresent : FirstShowTiming.BeforeLayout;
+	}
+
+	/// <summary>
+	/// Skip frames while minimized, or after the window has already been shown and was later hidden.
+	/// </summary>
+	internal static bool ShouldSkipFrame( bool isMinimized, bool isShown, bool isVisible ) =>
+		isMinimized || (isShown && !isVisible);
+
 	/// <summary>
 	/// Whether the OS window is on screen. A window is born hidden and appears once it has drawn
 	/// its contents, so this is false for its first frame or two.
@@ -61,7 +94,7 @@ internal partial class SurfaceWindow
 			}
 		}
 
-		if ( IsMinimized ) return false;
+		if ( ShouldSkipFrame( IsMinimized, IsShown, IsVisible ) ) return false;
 
 		if ( MaxFramesPerSecond > 0 && IsShown && !_inFrame && _sinceFrame < 1f / MaxFramesPerSecond ) return false;
 		_sinceFrame = 0;
@@ -70,17 +103,18 @@ internal partial class SurfaceWindow
 		if ( _inFrame && !AllowNestedFrame ) return false;
 
 		var wasInFrame = _inFrame;
+		var firstFrame = !IsShown;
 		_inFrame = true;
 
 		try
 		{
-			if ( SimulateFrame() )
+			if ( SimulateFrame( firstFrame ) )
 			{
 				// Scene panels queue their render during simulate - fill them in before we draw,
 				// otherwise a panel that just resized draws a texture with nothing in it yet.
 				PanelHost.SceneServices?.BeforeRender();
 
-				DrawFrame();
+				DrawFrame( firstFrame );
 				return true;
 			}
 		}
@@ -122,9 +156,17 @@ internal partial class SurfaceWindow
 	/// <summary>
 	/// Tick, input and layout. Returns false if there is nothing to draw afterwards.
 	/// </summary>
-	bool SimulateFrame()
+	bool SimulateFrame( bool firstFrame )
 	{
 		if ( !ApplyFullscreen() || Window is null ) return false;
+
+		// On Wayland, create and configure the xdg_surface before the first Vulkan present so SDL does not
+		// detach the presented buffer and FIFO presentation cannot deadlock on an unmapped wl_surface.
+		if ( GetFirstShowTiming( IsShown, SizeToContents, IsWayland ) == FirstShowTiming.BeforeLayout )
+		{
+			if ( !ShowAndSync() ) return false;
+		}
+
 		if ( _borealis is not null ? !_borealis.Update( Window.PixelSize ) : Window.PixelSize is { x: < 1 } or { y: < 1 } ) return false;
 
 		UpdateMouseCapture();
@@ -153,7 +195,7 @@ internal partial class SurfaceWindow
 		Surface.MouseInside = _mouseInside;
 		Surface.MouseMoved( _mousePosition );
 
-		using ( StartupProfile.Measure( "First UI simulation and layout", !IsShown ) ) Surface.Simulate();
+		using ( StartupProfile.Measure( "First UI simulation and layout", firstFrame ) ) Surface.Simulate();
 
 		// Panels can close the window from an event - if that happened there's nothing to draw
 		if ( Handle == IntPtr.Zero )
@@ -189,15 +231,32 @@ internal partial class SurfaceWindow
 		Sdl.SetTextInputArea( Handle, ref area, 0 );
 	}
 
-	void DrawFrame()
+	bool ShowAndSync()
 	{
+		OnFirstShow();
+		IsShown = Window.Show();
+		if ( !IsShown ) return false;
+		Window.Sync();
+		return true;
+	}
+
+	void DrawFrame( bool firstFrame )
+	{
+		// SizeToContents popups stay hidden until FitToContents finishes, then configure on Wayland before presenting.
+		if ( GetFirstShowTiming( IsShown, SizeToContents, IsWayland ) == FirstShowTiming.BeforePresent )
+		{
+			if ( !ShowAndSync() ) return;
+			if ( _borealis is not null && !_borealis.Update( Window.PixelSize ) )
+				return;
+		}
+
 		// The whole frame on Borealis.Vulkan; without it there's nothing to draw on
-		using ( StartupProfile.Measure( "First render and present", !IsShown ) ) _borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
+		using ( StartupProfile.Measure( "First render and present", firstFrame ) ) _borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
 
 		// A window is created hidden so the user never sees it blank at the wrong size - the
 		// first drawn frame is when it appears. Anything asked of it before now, like being
 		// maximized, is applied by SDL as it's shown.
-		if ( !IsShown )
+		if ( GetFirstShowTiming( IsShown, SizeToContents, IsWayland ) == FirstShowTiming.AfterPresent )
 		{
 			OnFirstShow();
 			IsShown = Window.Show();
