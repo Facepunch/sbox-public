@@ -82,8 +82,8 @@ internal class GameInstance : IGameInstance
 			}
 		}
 
-		// Show review modal - not from its menu, there's been nothing to review
-		if ( Application.GamePackage is not null && !IsOnMenu )
+		// Return to the platform menu - not from its menu, we're already there
+		if ( !IsOnMenu )
 		{
 			using ( IMenuDll.Current?.PushScope() )
 			{

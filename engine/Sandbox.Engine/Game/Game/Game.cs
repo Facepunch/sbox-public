@@ -1,5 +1,6 @@
 ﻿using NativeEngine;
 using Sandbox.Engine;
+using Sandbox.Internal;
 using Sandbox.Network;
 using Sandbox.VR;
 
@@ -176,11 +177,21 @@ public static partial class Game
 		}
 		else
 		{
+			var closingPackage = Application.GamePackage;
+
 			// Conna: game instance will call disconnect. If we don't have a game instance then we
 			// need to call it ourselves.
 			Networking.Disconnect();
 
 			Application.ClearGame();
+
+			if ( IMenuSystem.Current is not null )
+			{
+				using ( IMenuDll.Current?.PushScope() )
+				{
+					IMenuSystem.Current.OnPackageClosed( closingPackage );
+				}
+			}
 		}
 
 		LaunchArguments.Reset();
