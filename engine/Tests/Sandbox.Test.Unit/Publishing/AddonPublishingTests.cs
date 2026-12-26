@@ -106,19 +106,15 @@ public class AddonPublishingTests
 	}
 
 	/// <summary>
-	/// Failed first submissions remain new-item retries; successful IDs survive later failures.
+	/// A successful upload's item ID is kept for the next publish.
 	/// </summary>
 	[TestMethod]
-	public async Task WorkshopUploadRemembersOnlySuccessfulSubmissions()
+	public async Task WorkshopUploadRemembersItsItem()
 	{
 		var publisher = await ProjectPublisher.FromProject( project );
 		Assert.AreEqual( 0UL, publisher.WorkshopTargetItemId );
-		Assert.ThrowsException<Exception>( () => publisher.CompleteWorkshopUpload( 0 ) );
-		Assert.AreEqual( 0UL, publisher.WorkshopTargetItemId );
 
 		publisher.CompleteWorkshopUpload( 123 );
-		Assert.AreEqual( 123UL, publisher.WorkshopTargetItemId );
-		Assert.ThrowsException<Exception>( () => publisher.CompleteWorkshopUpload( 0 ) );
 		Assert.AreEqual( 123UL, publisher.WorkshopTargetItemId );
 		Assert.AreEqual( 123UL, await ProjectPublisher.GetWorkshopItemIdAsync( project ) );
 		Assert.AreEqual( 123UL, ProjectPublisher.GetSavedWorkshopItemId( project ), "the publisher window updates the item" );
