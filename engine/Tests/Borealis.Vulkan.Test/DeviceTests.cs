@@ -649,8 +649,10 @@ public class DeviceTests : GpuTest
 			Shader = Device.CreateShader( LoadShader( "pattern.cs.spv" ), "pattern" ),
 			Entry = "MainCs",
 		} );
-		if ( Device.Capabilities.PipelineLibraries )
+		if ( Device.IndependentSets )
 			Assert.AreNotEqual( Device.Get( triangle ).Layout, Device.Get( compute ).Layout, "identical sets still need different layout flags" );
+		else if ( Device.Capabilities.PipelineLibraries )
+			Assert.AreEqual( Device.Get( triangle ).Layout, Device.Get( compute ).Layout, "without independent sets, identical graphics and compute sets share a layout" );
 
 		var list = Device.BeginCommandList();
 		list.Barrier( TextureBarrier.Transition( pattern, ImageLayout.Undefined, ImageLayout.General, PipelineStage.TopOfPipe, MemoryAccess.None,
