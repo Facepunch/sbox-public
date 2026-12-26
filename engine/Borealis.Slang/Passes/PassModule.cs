@@ -1036,7 +1036,7 @@ public sealed partial class PassModule
 
 	/// <summary>
 	/// What decides a stage's code for these values: the module, the stage, the lines its compile sees with them (each active
-	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no <c>//</c> comments, blank lines
+	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no inline comments, blank lines
 	/// or calls of macros defined empty, such as <c>RenderState</c>) and each value one of those lines names. Values that give the same key compile to the same code: a combo only a render state or an <c>#if</c> that picks
 	/// the same lines reads changes nothing. Null when a condition doesn't evaluate here, which only the compile can tell.
 	/// </summary>
@@ -1064,8 +1064,7 @@ public sealed partial class PassModule
 		// A comment's no code: a block of render states keeps its own (// Multiply) without changing what compiles
 		foreach ( var line in lines )
 		{
-			var comment = line.IndexOf( "//", StringComparison.Ordinal );
-			var code = (comment >= 0 ? line.AsSpan( 0, comment ) : line.AsSpan()).Trim();
+			var code = PassPreprocessor.StripComment( line ).Trim();
 			if ( !code.IsEmpty ) key.Append( '\n' ).Append( code );
 		}
 
@@ -1159,16 +1158,11 @@ internal static partial class PassPreprocessor
 		return false;
 	}
 
-	/// <summary>Every identifier in the lines, outside <c>//</c> comments.</summary>
+	/// <summary>Every identifier in the lines, outside inline comments.</summary>
 	public static HashSet<string> Identifiers( IEnumerable<string> lines )
 	{
 		var found = new HashSet<string>( StringComparer.Ordinal );
-		foreach ( var line in lines )
-		{
-			var comment = line.IndexOf( "//", StringComparison.Ordinal );
-			var code = comment >= 0 ? line.AsSpan( 0, comment ) : line.AsSpan();
-			AddIdentifiers( code, found );
-		}
+		foreach ( var line in lines ) AddIdentifiers( StripComment( line ), found );
 
 		return found;
 	}
@@ -1371,19 +1365,23 @@ internal static partial class PassPreprocessor
 
 	static string[] Split( string text ) => splits.GetValue( text, static t => t.Replace( "\r\n", "\n" ).Split( '\n' ) );
 
-	static ReadOnlySpan<char> StripComment( ReadOnlySpan<char> text )
+	internal static ReadOnlySpan<char> StripComment( ReadOnlySpan<char> text )
 	{
 		var comment = text.IndexOf( "//" );
-		if ( comment >= 0 ) text = text[..comment];
-		var block = text.IndexOf( "/*" );
-		return block >= 0 ? text[..block] : text;
+		if ( text.IndexOf( "/*" ) < 0 && (comment < 0 || !text[..comment].Contains( '"' )) )
+			return comment < 0 ? text : text[..comment];
+
+		var code = new System.Text.StringBuilder( text.Length );
+		var block = false;
+		Code( text, ref block, code, keepStrings: true );
+		return code.ToString();
 	}
 
 	/// <summary>
 	/// A line's code without its comments and strings, appended to <paramref name="code"/> when given, following a block
 	/// comment across lines: <paramref name="comment"/> is whether one is open at the line's start, then at its end.
 	/// </summary>
-	internal static void Code( ReadOnlySpan<char> line, ref bool comment, System.Text.StringBuilder code = null )
+	internal static void Code( ReadOnlySpan<char> line, ref bool comment, System.Text.StringBuilder code = null, bool keepStrings = false )
 	{
 		for ( int c = 0; c < line.Length; c++ )
 		{
@@ -1401,6 +1399,7 @@ internal static partial class PassPreprocessor
 			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '/' ) break;
 			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '*' )
 			{
+				code?.Append( ' ' );
 				comment = true;
 				c++;
 				continue;
@@ -1408,8 +1407,13 @@ internal static partial class PassPreprocessor
 
 			if ( line[c] == '"' )
 			{
-				var close = line[(c + 1)..].IndexOf( '"' );
-				c = close < 0 ? line.Length : c + 1 + close;
+				var start = c;
+				while ( ++c < line.Length && line[c] != '"' )
+				{
+					if ( line[c] == '\\' ) c++;
+				}
+
+				if ( keepStrings ) code.Append( line[start..Math.Min( c + 1, line.Length )] );
 				continue;
 			}
 
