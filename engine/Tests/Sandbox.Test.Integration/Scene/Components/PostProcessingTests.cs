@@ -1225,6 +1225,11 @@ public class PostProcessingComponentTest
 			Assert.AreEqual( 2.0f, cam.AutoExposure.Rate, 0.001f, "lerp( 1, 5, 0.25 ) = 2" );
 			Assert.IsTrue( cam.AutoExposure.Enabled, "The enable flag is taken from the first (camera) effect, not blended" );
 
+			cam.EnablePostProcessVolumes = false;
+			scene.GameTick();
+			Assert.AreEqual( 1.0f, cam.AutoExposure.Compensation, 0.001f, "The camera keeps its own effects when it ignores volumes" );
+			cam.EnablePostProcessVolumes = true;
+
 			// Shrink the volume to the default box at the origin and move the camera away
 			sv.Type = SceneVolume.VolumeTypes.Box;
 			volume.SceneVolume = sv;
