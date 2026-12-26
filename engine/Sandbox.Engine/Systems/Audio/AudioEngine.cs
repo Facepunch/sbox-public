@@ -59,15 +59,24 @@ internal static partial class AudioEngine
 	[ConVar( "snd_mute", ConVarFlags.Saved )]
 	public static bool Mute { get; set; }
 
+	[ConVar( "snd_mute_editor", ConVarFlags.Saved | ConVarFlags.Protected, Help = "Mute audio while running in the editor" )]
+	public static bool EditorMute { get; set; }
+
 	[ConVar( "snd_mute_losefocus", ConVarFlags.Saved )]
 	public static bool MuteLoseFocus { get; set; }
+
+	/// <summary>
+	/// Whether audio output should be muted for the current process and focus state.
+	/// </summary>
+	internal static bool ShouldMute( bool isEditor, bool isAppActive )
+		=> Mute || (isEditor && EditorMute) || (MuteLoseFocus && !isAppActive);
 
 	/// <summary>
 	/// Called every frame. 
 	/// </summary>
 	internal static void Tick()
 	{
-		AudioOutput.Update( Mute || (MuteLoseFocus && !WindowInput.IsAppActive()), RealTime.Delta );
+		AudioOutput.Update( ShouldMute( Application.IsEditor, WindowInput.IsAppActive() ), RealTime.Delta );
 
 		Game.Music.Tick();
 	}
