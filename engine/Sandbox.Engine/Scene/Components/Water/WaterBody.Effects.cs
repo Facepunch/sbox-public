@@ -64,7 +64,7 @@ public sealed partial class WaterBody
 				return false;
 
 			position = Vector3.Lerp( start, end, fraction );
-			return InFootprint( position );
+			return InFootprint( position ) && !IsCutOut( position );
 		}
 
 		float distance = (end - start).Length;
@@ -119,7 +119,8 @@ public sealed partial class WaterBody
 				}
 				fraction = (low + high) * 0.5f;
 				position = Vector3.Lerp( start, end, fraction );
-				return true;
+				if ( !IsCutOut( position ) )
+					return true;
 			}
 			t = next;
 			previous = depth;

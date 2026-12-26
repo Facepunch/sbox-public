@@ -1,0 +1,47 @@
+#ifndef WATER_CUTOUTS_HLSL
+#define WATER_CUTOUTS_HLSL
+
+// 3D dry cutout volumes (WaterCutout.Data) carved out of overlapping water bodies.
+struct WaterCutoutData
+{
+	float4 RowX;
+	float4 RowY;
+	float4 RowZ;
+	float4 Settings;    // x: 0 = Box, 1 = Cylinder, 2 = Sphere
+};
+
+StructuredBuffer<WaterCutoutData> WaterCutouts < Attribute( "WaterCutouts" ); >;
+int WaterCutoutCount < Attribute( "WaterCutoutCount" ); Default( 0 ); >;
+
+bool WaterIsCutOut( float3 worldPosition )
+{
+	for ( int index = 0; index < WaterCutoutCount; index++ )
+	{
+		WaterCutoutData cutout = WaterCutouts[index];
+		float3 q = float3(
+			dot( cutout.RowX.xyz, worldPosition ) + cutout.RowX.w,
+			dot( cutout.RowY.xyz, worldPosition ) + cutout.RowY.w,
+			dot( cutout.RowZ.xyz, worldPosition ) + cutout.RowZ.w
+		);
+		int shape = (int)(cutout.Settings.x + 0.5);
+		if ( shape == 1 )
+		{
+			if ( dot( q.xy, q.xy ) <= 1.0 && abs( q.z ) <= 1.0 )
+				return true;
+		}
+		else if ( shape == 2 )
+		{
+			if ( dot( q, q ) <= 1.0 )
+				return true;
+		}
+		else
+		{
+			if ( all( abs( q ) <= 1.0 ) )
+				return true;
+		}
+	}
+
+	return false;
+}
+
+#endif

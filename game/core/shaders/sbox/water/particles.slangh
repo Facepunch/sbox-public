@@ -8,6 +8,7 @@ float3 AxisY < Attribute( "AxisY" ); Default3( 0, 1, 0 ); >;
 float3 SurfaceNormal < Attribute( "SurfaceNormal" ); Default3( 0, 0, 1 ); >;
 float2 HalfSize < Attribute( "HalfSize" ); >;
 #include "sbox/water/waves.slangh"
+#include "sbox/water/cutouts.slangh"
 
 float ParticleDensity < Attribute( "ParticleDensity" ); Default( 0 ); >;
 float2 ParticleSizeRange < Attribute( "ParticleSizeRange" ); Default2( 0.325, 0.975 ); >;
@@ -82,6 +83,7 @@ float SedimentLayer( float3 worldEye, float3 worldRay, float sceneDistance, floa
 				float3 local = WaterLocal( worldCenter );
 				bool inside = local.z >= -ParticleWaterDepth && local.z <= WaveHeight;
 				inside = inside && (ParticleInfinite || all( abs( local.xy ) <= HalfSize ));
+				inside = inside && !WaterIsCutOut( worldCenter );
 				// Only the rare pixels hitting a speck near the surface need a wave query.
 				if ( inside && local.z > -WaveHeight )
 					inside = local.z <= WaterHeightLowerBound( local.xy );

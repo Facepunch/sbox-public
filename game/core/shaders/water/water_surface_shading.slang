@@ -66,6 +66,46 @@ struct WaterOverlayData
 [Attribute( "WaterOverlays" )] StructuredBuffer<WaterOverlayData> WaterOverlays;
 [Attribute( "WaterOverlayCount" )] int WaterOverlayCount = 0;
 
+// 3D dry cutout volumes carved out of this water body (WaterCutout.Data)
+struct WaterCutoutData
+{
+	float4 RowX;
+	float4 RowY;
+	float4 RowZ;
+	float4 Settings;    // x: 0 = Box, 1 = Cylinder, 2 = Sphere
+};
+
+[Attribute( "WaterCutouts" )] StructuredBuffer<WaterCutoutData> WaterCutouts;
+[Attribute( "WaterCutoutCount" )] int WaterCutoutCount = 0;
+
+bool WaterIsCutOut( float3 worldPosition )
+{
+	for ( int index = 0; index < WaterCutoutCount; index++ )
+	{
+		WaterCutoutData cutout = WaterCutouts[index];
+		float3 q = float3(
+			dot( cutout.RowX.xyz, worldPosition ) + cutout.RowX.w,
+			dot( cutout.RowY.xyz, worldPosition ) + cutout.RowY.w,
+			dot( cutout.RowZ.xyz, worldPosition ) + cutout.RowZ.w
+		);
+		int shape = (int)( cutout.Settings.x + 0.5 );
+		if ( shape == 1 )
+		{
+			if ( dot( q.xy, q.xy ) <= 1.0 && abs( q.z ) <= 1.0 ) return true;
+		}
+		else if ( shape == 2 )
+		{
+			if ( dot( q, q ) <= 1.0 ) return true;
+		}
+		else
+		{
+			if ( all( abs( q ) <= 1.0 ) ) return true;
+		}
+	}
+
+	return false;
+}
+
 // The detail normals' clock (the body's own, keeping the phase when the speed changes)
 [Attribute( "DetailTime" )] float DetailTime = 0;
 
@@ -250,6 +290,7 @@ float WaterPlanarVisibility<L : ISurfaceLighting>( L lighting, float3 camera, fl
 
 	float3 mirrored = camera + lighting.ViewToWorld( point * float3( -1, 1, 1 ) );
 	float3 world = mirrored - 2 * dot( mirrored - Origin, SurfaceNormal ) * SurfaceNormal;
+	if ( WaterIsCutOut( world ) ) return 1;
 	float3 local = WaterLocal( world );
 	if ( !ReflectionWaterInfinite && any( abs( local.xy ) > ReflectionWaterHalfSize ) ) return 1;
 
