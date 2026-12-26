@@ -650,6 +650,15 @@ internal sealed class LodStore : IDisposable
 	/// <summary>Tests: the levels' draw records, and whether their levels were cooked.</summary>
 	internal readonly List<(uint Draw, bool Cooked)> LevelDrawsForTest = new();
 
+	internal void ForgetDraw( uint draw, in Range range )
+	{
+		lock ( gate )
+		{
+			if ( entries.TryGetValue( range, out var entry ) ) entry.Draws.Remove( draw );
+			else if ( waitingDraws.TryGetValue( range, out var waiting ) ) waiting.Remove( draw );
+		}
+	}
+
 	internal void ForgetDraws( HashSet<uint> draws )
 	{
 		lock ( gate )
