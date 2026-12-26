@@ -238,7 +238,7 @@ public static class OfflineShaders
 			{
 				var compiled = declaration.Kind == ShaderModuleKind.Raw
 					? await compiler.CompileRawAsync( source ).ConfigureAwait( false )
-					: await compiler.CompileSurfaceAsync( source ).ConfigureAwait( false );
+					: await compiler.OfflineSurfaces.CompileSurfaceAsync( source ).ConfigureAwait( false );
 				var surface = SurfaceShaders.ExportPrecompiled( compiled, source, compiler.IncludeFolders );
 				WriteAtomic( output, PrecompiledShaderArchive.Write( new RuntimeShader { Name = Path.GetFileName( output ), Surface = surface }, sources ) );
 			}
@@ -415,7 +415,8 @@ public static class OfflineShaders
 			try
 			{
 				// Reflect the same source revision used for the cache key.
-				var shader = compiler.ReflectAsync( source, declaration ).GetAwaiter().GetResult();
+				var reflector = declaration.Kind == ShaderModuleKind.Raw ? compiler : compiler.OfflineSurfaces;
+				var shader = reflector.ReflectAsync( source, declaration ).GetAwaiter().GetResult();
 				dependencies = shader.Dependencies.Count > 0 ? shader.Dependencies : dependencies;
 				if ( shader.Material is not null ) description = MaterialClassWriter.Describe( shader, Path.ChangeExtension( relative, ".shader" ) );
 			}
@@ -532,7 +533,7 @@ public static class OfflineShaders
 			CompiledShader shader;
 			try
 			{
-				shader = compiler.CompileSurface( source );
+				shader = compiler.OfflineSurfaces.CompileSurface( source );
 			}
 			catch ( ShaderCompileException e )
 			{

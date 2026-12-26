@@ -85,9 +85,8 @@ public sealed partial class SlangCompiler
 			foreach ( var dependency in dependencies ) read[dependency] = true;
 		} );
 
-		// Surface entry keys omit the pass set, so give each set its own cache directory.
 		// Checked builds bypass the stage cache because stage keys omit validation.
-		var cache = CacheFolder is null || pass || raw ? CacheFolder : Path.Combine( CacheFolder, SurfaceStages.Replace( ';', '-' ).Replace( ' ', '-' ) );
+		var cache = pass || raw ? CacheFolder : SurfaceCacheFolder;
 		var offline = new SlangCompiler( slangDirectory, engineFolders ) { CacheFolder = cache, UseOffline = false, Warning = Warning, ValidateUniformity = ValidateUniformity, Unvalidated = Unvalidated, ReadsCache = !validates && !Rebuild, SameCode = new( StringComparer.Ordinal ) };
 		offline.saved = collector;
 		var jobs = new List<Task>();
@@ -257,6 +256,15 @@ public sealed partial class SlangCompiler
 	/// Bump this archive identity when the set of compiled surface passes changes.
 	/// </summary>
 	internal const string SurfaceStages = "surface;stages 2";
+
+	// Surface entry keys omit the pass set, so give each set its own cache directory.
+	string SurfaceCacheFolder => CacheFolder is null ? null : Path.Combine( CacheFolder, SurfaceStages.Replace( ';', '-' ).Replace( ' ', '-' ) );
+
+	/// <summary>
+	/// This compiler over the cache <see cref="CompileCacheAsync"/> keeps surfaces in, to read one back without compiling it again.
+	/// </summary>
+	internal SlangCompiler OfflineSurfaces => offlineSurfaces ??= new SlangCompiler( slangDirectory, engineFolders ) { CacheFolder = SurfaceCacheFolder, UseOffline = false, Warning = Warning, ValidateUniformity = ValidateUniformity, Unvalidated = Unvalidated };
+	SlangCompiler offlineSurfaces;
 
 	/// <summary>
 	/// Embed the module first, followed by the package files it reads, using paths relative to the package root.
