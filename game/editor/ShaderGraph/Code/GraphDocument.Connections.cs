@@ -139,11 +139,17 @@ internal sealed partial class GraphDocument
 		bool vertex = model != null && upstreamHasPixelNode && FeedsVertex( model.Id, input );
 		var branch = upstreamHasLightingInput && model != null ? LightingBranch( model, input ) : Branch.None;
 		if ( !vertex && branch == Branch.None && (upstreamDomains & Domain) != 0 ) return null;
-		// Hovering another socket in the same stage doesn't change the source dependencies.
-		if ( checkedSource != (source, output, vertex, branch) )
+		// Surface inputs in a given stage share restrictions. Function inputs also
+		// depend on the other wires feeding each return that reads this socket.
+		var wire = branch == Branch.Function && model != MaterialOutput
+			? new GraphWire( source, output, model.Id, input )
+			: new GraphWire( source, output, null, null );
+		if ( checkedSource != (wire, vertex, branch) )
 		{
 			sourceErrorMessage = TraceSockets( new OutputSocket( source, output ), Domain, vertex, branch: branch )?.Message;
-			checkedSource = (source, output, vertex, branch);
+			if ( wire.Target != null && sourceErrorMessage == null )
+				sourceErrorMessage = FunctionLightingError( wire );
+			checkedSource = (wire, vertex, branch);
 		}
 		return sourceErrorMessage;
 	}
@@ -220,9 +226,9 @@ internal sealed partial class GraphDocument
 	}
 
 	private HashSet<(string Node, string Port)> vertexInputs;
-	private (string Node, string Port, bool Vertex, Branch Branch) checkedSource;
+	private (GraphWire Wire, bool Vertex, Branch Branch) checkedSource;
 	private string sourceErrorMessage;
-	private readonly record struct FunctionCheck( string[] Inputs, string VertexError, string OpaqueError, NodeDefinition UniformInput );
+	private readonly record struct FunctionCheck( SurfaceCompiler.FunctionUsage Usage, string VertexError, string OpaqueError );
 	private readonly Dictionary<(string Asset, string Output), FunctionCheck> functionChecks = new();
 	private Dictionary<string, IShaderGraph> stageDocuments;
 	private HashSet<string> stagePaths;
@@ -266,19 +272,19 @@ internal sealed partial class GraphDocument
 		if ( functionChecks.TryGetValue( key, out var result ) ) return result;
 
 		stageDocuments ??= new( System.StringComparer.OrdinalIgnoreCase );
-		NodeDefinition uniformInput = null;
-		string[] Probe( NodeDomain domain, bool vertex, out string error )
+		SurfaceCompiler.FunctionUsage Probe( NodeDomain domain, bool vertex, out string error )
 		{
 			error = null;
 			var compiler = new SurfaceCompiler( this ) { ReadFunction = ReadStageDocument };
-			try { return compiler.FunctionInputs( call, output, stageDocuments, domain, vertex, out uniformInput ); }
-			catch ( GraphCompileException e ) { error = e.Message; return null; }
+			try { return compiler.FunctionInputs( call, output, stageDocuments, domain, vertex ); }
+			catch ( GraphCompileException e ) { error = e.Message; return default; }
 		}
 
-		var inputs = Probe( NodeDomain.Translucent, true, out var vertexError );
+		var usage = Probe( NodeDomain.Translucent, true, out var vertexError );
 		string opaqueError = null;
-		if ( vertexError != null ) inputs = Probe( NodeDomain.OpaqueOrMasked, false, out opaqueError );
-		result = new( inputs, vertexError, opaqueError, uniformInput );
+		if ( vertexError != null ) usage = Probe( NodeDomain.OpaqueOrMasked, false, out opaqueError );
+		if ( opaqueError != null ) usage = Probe( NodeDomain.Translucent, false, out _ );
+		result = new( usage, vertexError, opaqueError );
 		return functionChecks[key] = result;
 	}
 
@@ -318,7 +324,7 @@ internal sealed partial class GraphDocument
 	// A loose branch has no stage yet. Once connected, every consumer must be
 	// in the same lighting hook, even when the user wires the graph backwards.
 	[System.Flags]
-	private enum Branch { None = 0, Surface = 1, Light = 2, Composite = 4 }
+	private enum Branch { None = 0, Surface = 1, Light = 2, Composite = 4, Function = 8 }
 
 	private static Branch BranchFor( string port ) => port switch
 	{
@@ -330,7 +336,8 @@ internal sealed partial class GraphDocument
 	private Dictionary<(string Node, string Port), Branch> lightingBranches;
 	private Branch LightingBranch( GraphNode target, string input )
 	{
-		if ( IsSubgraph || ShadingModel != ShadingModel.Advanced ) return Branch.Surface;
+		if ( IsSubgraph ) return Branch.Function;
+		if ( ShadingModel != ShadingModel.Advanced ) return Branch.Surface;
 		if ( target.Kind == "Result" ) return BranchFor( input );
 		if ( MaterialOutput is not {} result ) return Branch.None;
 
@@ -350,6 +357,19 @@ internal sealed partial class GraphDocument
 		return lightingBranches.GetValueOrDefault( (target.Id, input) );
 	}
 
+	// Test the proposed wire in place of the old one, without changing the document.
+	private string FunctionLightingError( GraphWire candidate )
+	{
+		if ( MaterialOutput is not {} result ) return null;
+		foreach ( var port in result.Returns.Declared )
+		{
+			if ( port.Name == null || result.Source( port.Name ) is not {} source ) continue;
+			if ( TraceSockets( source, Domain, false, branch: Branch.Function, candidate: candidate ) is {} error )
+				return error.Message;
+		}
+		return null;
+	}
+
 	// Seed all inputs together so shared subgraphs are checked once per edit.
 	private Stack<OutputSocket> pendingSockets;
 	private HashSet<OutputSocket> visitedSockets;
@@ -366,31 +386,32 @@ internal sealed partial class GraphDocument
 	}
 
 	private GraphDiagnostic TraceSockets( OutputSocket source, NodeDomain domain, bool vertex,
-		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None )
+		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None, GraphWire candidate = default )
 	{
 		var pending = pendingSockets ??= new();
 		pending.Clear();
 		pending.Push( source );
-		return TraceSockets( pending, domain, vertex, inputs, branch );
+		return TraceSockets( pending, domain, vertex, inputs, branch, candidate );
 	}
 
 	// Follow only inputs read by this output. Hidden branch inputs and unused channels
 	// must not prevent a valid connection or a change of surface settings.
 	private GraphDiagnostic TraceSockets( Stack<OutputSocket> pending, NodeDomain domain, bool vertex,
-		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None )
+		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None, GraphWire candidate = default )
 	{
+		bool checkingSource = inputs == null && candidate.Target == null;
+		bool readsCandidate = candidate.Target == null;
+		ShaderInput pass = null;
+		NodeDefinition uniform = null;
+		string conflict = null;
 		var visited = visitedSockets ??= new();
 		visited.Clear();
 		while ( pending.TryPop( out var step ) )
 		{
 			if ( !visited.Add( step ) || FindNodeOrDefault( step.Node ) is not {} model || Describe( model ) is not {} definition ) continue;
 			if ( !definition.Outputs.Contains( step.Output ) ) continue;
-			if ( inputs == null && !definition.Supports( domain ) )
+			if ( checkingSource && !definition.Supports( domain ) )
 				return new( "Warning", $"{definition.DomainError} Disconnect it or change the surface settings.", step.Node, step.Output );
-			if ( (branch & Branch.Light) != 0 && definition.RequiresUniformFlow )
-				return new( "Warning", definition.LightRestriction, step.Node, step.Output );
-			if ( branch != Branch.None && definition.LightingInput is {} required && BranchFor( required.Name ) != branch )
-				return new( "Warning", definition.LightingError, step.Node, step.Output );
 			if ( vertex && inputs == null && definition.RequiresPixel( step.Output ) )
 				return new( "Warning", $"{definition.DisplayName}.{step.Output} is available in the pixel stage and cannot feed Position Offset.", step.Node, step.Output );
 			if ( vertex && definition.Toggle is { VertexRestriction: {} restriction } toggle )
@@ -398,24 +419,44 @@ internal sealed partial class GraphDocument
 				if ( inputs == null && model.Selected( toggle ) == true ) return new( "Warning", restriction, step.Node, toggle.Name );
 				inputs?.Add( (step.Node, toggle.Name) );
 			}
+			var lighting = definition.LightingInput == null ? null : definition;
+			var derivative = definition.RequiresUniformFlow ? definition : null;
 			var reads = definition.ReadsFor( step.Output );
-			if ( definition.Name == "SubgraphNode" && (vertex || domain == NodeDomain.OpaqueOrMasked || (branch & Branch.Light) != 0) )
+			if ( definition.Name == "SubgraphNode" && (vertex || domain == NodeDomain.OpaqueOrMasked || branch != Branch.None) )
 			{
 				var function = CheckFunction( model, step.Output );
-				if ( (branch & Branch.Light) != 0 && function.UniformInput is {} dependency )
-					return new( "Warning", dependency.LightRestriction, step.Node, step.Output );
-				var error = vertex ? function.VertexError : function.OpaqueError;
-				if ( inputs == null && error != null ) return new( "Warning", error, step.Node, step.Output );
-				if ( function.Inputs != null ) reads = new( function.Inputs );
+				lighting = function.Usage.Lighting;
+				derivative = function.Usage.Uniform;
+				var error = vertex ? function.VertexError : domain == NodeDomain.OpaqueOrMasked ? function.OpaqueError : null;
+				if ( checkingSource && error != null ) return new( "Warning", error, step.Node, step.Output );
+				if ( function.Usage.Inputs != null ) reads = new( function.Usage.Inputs );
 			}
+			if ( branch == Branch.Function )
+			{
+				pass ??= lighting?.LightingInput;
+				uniform ??= derivative;
+				if ( lighting != null && lighting.LightingInput != pass ) conflict = LightingNodes.MixedPasses;
+			}
+			else if ( (branch & Branch.Light) != 0 && derivative != null )
+				return new( "Warning", derivative.LightRestriction, step.Node, step.Output );
+			else if ( branch != Branch.None && lighting != null && BranchFor( lighting.LightingInput.Name ) != branch )
+				return new( "Warning", lighting.LightingError, step.Node, step.Output );
+
 			if ( reads.SourceOutput is {} sibling ) pending.Push( new( step.Node, sibling ) );
 			foreach ( var port in reads.Inputs.Span )
 			{
 				inputs?.Add( (step.Node, port) );
-				if ( model.Source( port ) is { Output: not null } endpoint )
+				if ( candidate.Target == step.Node && candidate.Input == port )
+				{
+					readsCandidate = true;
+					pending.Push( new( candidate.Source, candidate.Output ) );
+				}
+				else if ( model.Source( port ) is { Output: not null } endpoint )
 					pending.Push( endpoint );
 			}
 		}
+		if ( readsCandidate && conflict != null ) return new( "Warning", conflict );
+		if ( readsCandidate && pass == MaterialInputs.Light && uniform != null ) return new( "Warning", uniform.LightRestriction );
 		return null;
 	}
 

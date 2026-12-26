@@ -189,7 +189,7 @@ Choose **Advanced** under Shading Model for subsurface masking, RGB transmission
 
 Light runs once per light affecting the pixel. Sharing a node with Albedo does not cache its result across passes. A shared texture is sampled again for every light, so keep expensive work in the surface or composite branch. Light uses the surface UV gradients for 2D samples and mip zero for cubemaps. Nodes that need screen derivatives, including Bump, triplanar, volume, array and Scene Color samples, cannot feed Light.
 
-Use Graph output in the Preview dock to see these branches. Light Info and Shaded Color depend on their respective lighting passes. To reuse a calculation in a shader function, pass those values in as inputs.
+Use Graph output in the Preview dock to see these branches. You can use **Light Info** and **Shaded Color** inside shader functions, including nested calls. Connect a return that reads Light Info to **Light** and one that reads Shaded Color to **Composite Lighting**. Use separate returns if a function needs both passes.
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 

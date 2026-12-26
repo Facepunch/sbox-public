@@ -433,5 +433,5 @@ internal static class NodeCatalog
 	internal static Lazy<PreviewKernel> Preview( bool post ) => post ? catalog.Value.PostPreview : catalog.Value.SurfacePreview;
 	public static IEnumerable<NodeDefinition> Creatable => catalog.Value.Creatable;
 	public static IEnumerable<NodeDefinition> ForGraph( GraphDocument document ) =>
-		Creatable.Where( n => n.Supports( document.Domain ) && (n.LightingInput == null || !document.IsSubgraph) );
+		Creatable.Where( n => n.Supports( document.Domain ) );
 }

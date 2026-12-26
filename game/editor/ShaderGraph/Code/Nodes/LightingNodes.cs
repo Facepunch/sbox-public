@@ -2,6 +2,8 @@ namespace Editor.ShaderGraph;
 
 internal static class LightingNodes
 {
+	internal const string MixedPasses = "Light Info and Shaded Color run in different passes. Use separate function outputs for Light and Composite Lighting.";
+
 	internal static NodeDefinition LightInfo => new( "LightInfo", [], ["Direction", "Color", "Attenuation", "Visibility", "Sun"],
 		(_, _, output) => output switch
 		{

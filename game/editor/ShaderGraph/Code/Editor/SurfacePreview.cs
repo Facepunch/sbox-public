@@ -878,15 +878,16 @@ internal sealed partial class SurfacePreview : IDisposable
 						workerGraph.Apply( surface, changes );
 						// Keep every edit in the worker snapshot even if a newer request superseded this compile.
 						request.Token.ThrowIfCancellationRequested();
+						SurfaceCompiler validator = null;
 						if ( functionPath != null )
 						{
-							var validator = new SurfaceCompiler( workerGraph ) { ReadFunction = ReadFunction, Cancellation = request.Token };
+							validator = new SurfaceCompiler( workerGraph ) { ReadFunction = ReadFunction, Cancellation = request.Token };
 							try { validator.ValidateFunction( functionPath ); }
 							catch ( Exception e ) when ( e is not OperationCanceledException ) { functionError = GraphDiagnostic.From( e ); }
 						}
 						compiler = new SurfaceCompiler( workerGraph, preview: true )
 						{
-							ReadFunction = ReadFunction, Cancellation = request.Token,
+							PreviewLighting = validator?.PreviewLighting, ReadFunction = ReadFunction, Cancellation = request.Token,
 							ReferencedNodes = functionPath == null ? new() : null
 						};
 						var generated = compileDirectly ? compiler.BuildPreview( output.Node, output.Port ) :

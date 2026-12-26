@@ -22,7 +22,8 @@ internal sealed partial class SurfaceCompiler
 	// Function bodies own their locals. Their material resources belong to the enclosing surface.
 	private readonly SurfaceCompiler surface;
 	private readonly bool preview;
-	private readonly SurfaceSettings settings;
+	private SurfaceSettings settings;
+	internal ShaderInput PreviewLighting { get; set; }
 	private readonly bool legacyTextureKeys;
 	internal CancellationToken Cancellation { get; init; }
 	internal HashSet<string> ReferencedNodes { get; init; }
@@ -150,7 +151,19 @@ internal sealed partial class SurfaceCompiler
 			?? throw new InvalidDataException( "Graph needs a Material output." );
 		ReferencedNodes?.Add( material.Id );
 		if ( material.Kind == "FunctionResult" )
+		{
 			previewReturns = material.PreviewChannels( MaterialInputs.For( domain, settings.Shading ) );
+			// Route the Albedo preview through its required hook without changing other assignments.
+			if ( PreviewLighting != null && previewReturns.TryGetValue( "Albedo", out var albedo ) )
+			{
+				if ( previewReturns.ContainsKey( PreviewLighting.Name ) )
+					throw GraphCompileException.At( material.Id, albedo.Name, $"Clear the Albedo preview for '{albedo.DisplayName}'. Another output already previews {PreviewLighting.Label}." );
+				settings = settings with { Shading = ShadingModel.Advanced };
+				var channels = new Dictionary<string, FunctionOutput>( previewReturns ) { [PreviewLighting.Name] = albedo };
+				channels.Remove( "Albedo" );
+				previewReturns = channels;
+			}
+		}
 
 		return Emit( surfaceName, material );
 	}
@@ -326,6 +339,23 @@ internal sealed partial class SurfaceCompiler
 		graph.MaterialOutput is {} output && HasMaterialWire( output, MaterialInputs.Light.Name );
 	private ShaderInput lightingInput;
 	private NodeDefinition uniformDependency;
+	private NodeDefinition lightingDependency;
+
+	// Each function return requests its own implicit argument. Only the surface knows
+	// which hook will call it, so carry that requirement through nested functions.
+	private void RequireLighting( GraphNode node, string output, NodeDefinition dependency )
+	{
+		if ( arguments != null && lightingDependency == null )
+		{
+			lightingDependency = dependency;
+			lightingInput = dependency.LightingInput;
+			if ( lightingInput == MaterialInputs.Light && uniformDependency != null )
+				throw GraphCompileException.At( node.Id, output, uniformDependency.LightRestriction );
+		}
+		if ( dependency.LightingInput != lightingInput )
+			throw GraphCompileException.At( node.Id, output, arguments == null ? dependency.LightingError
+				: LightingNodes.MixedPasses );
+	}
 
 	// A function can be shared by Evaluate and Light. Keep the restriction on
 	// the compiled return so it also applies to cached and nested calls.
@@ -830,6 +860,7 @@ internal sealed partial class SurfaceCompiler
 					if ( !TryGetFunction( model, socket.Output, out function ) )
 						throw item.Wire.MissingOutput( model.CustomTitle ?? "Function" );
 				}
+				if ( function.Body.lightingDependency is {} lighting ) RequireLighting( model, socket.Output, lighting );
 				if ( function.Body.uniformDependency is {} dependency ) RequireUniformFlow( model, socket.Output, dependency );
 				pending.Push( (item.Wire, model, null, function) );
 				if ( function.Output != socket.Output )
@@ -846,8 +877,7 @@ internal sealed partial class SurfaceCompiler
 				continue;
 			}
 			var op = FunctionGraph.Describe( model, kind ) ?? throw GraphCompileException.At( model.Id, socket.Output, $"ShaderGraph cannot generate {kind}. Replace it with a supported node." );
-			if ( op.LightingInput != null && op.LightingInput != lightingInput )
-				throw GraphCompileException.At( model.Id, socket.Output, op.LightingError );
+			if ( op.LightingInput != null ) RequireLighting( model, socket.Output, op );
 			if ( !op.Supports( domain ) ) throw GraphCompileException.At( model.Id, socket.Output, op.DomainError );
 			if ( vertexStage && op.RequiresPixel( socket.Output ) ) throw GraphCompileException.At( model.Id, socket.Output, $"{op.DisplayName}.{socket.Output} is available in the pixel stage. Disconnect it from Position Offset." );
 			if ( vertexStage && op.Toggle is { VertexRestriction: {} restriction } toggle )

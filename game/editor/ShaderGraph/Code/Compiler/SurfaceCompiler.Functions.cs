@@ -81,8 +81,11 @@ internal sealed partial class SurfaceCompiler
 	private readonly string functionAsset;
 	internal Func<string, IShaderGraph> ReadFunction { get; init; } = GraphAssets.ReadShaderGraph;
 	private bool vertexStage;
+
+	internal readonly record struct FunctionUsage( string[] Inputs, NodeDefinition Uniform, NodeDefinition Lighting );
+
 	// A fresh compiler checks one return using the same stage and argument traversal as final emission.
-	internal string[] FunctionInputs( GraphNode call, string output, Dictionary<string, IShaderGraph> documents, NodeDomain target, bool vertex, out NodeDefinition uniformInput )
+	internal FunctionUsage FunctionInputs( GraphNode call, string output, Dictionary<string, IShaderGraph> documents, NodeDomain target, bool vertex )
 	{
 		domain = target;
 		vertexStage = vertex;
@@ -91,8 +94,7 @@ internal sealed partial class SurfaceCompiler
 		ResolveFunction( call, output );
 		if ( !TryGetFunction( call, output, out var function ) )
 			throw GraphCompileException.At( call.Id, output, $"Missing output '{output}'." );
-		uniformInput = function.Body.uniformDependency;
-		return function.Arguments.Keys.ToArray();
+		return new( function.Arguments.Keys.ToArray(), function.Body.uniformDependency, function.Body.lightingDependency );
 	}
 	private readonly OrderedDictionary<string, ShaderInput> arguments;
 
@@ -202,6 +204,8 @@ internal sealed partial class SurfaceCompiler
 				var varyings = vertexStage ? ", Varyings varyings" : "";
 				var methods = library.Methods;
 				methods.Append( $"    {FloatType( width )} {name}( {context} i{varyings}" );
+				if ( compiler.lightingInput == MaterialInputs.Light ) methods.Append( ", LightSample light" );
+				if ( compiler.lightingInput == MaterialInputs.Composite ) methods.Append( ", float4 shaded" );
 				int index = 0;
 				foreach ( var argument in compiler.arguments.Values )
 				{
@@ -229,9 +233,24 @@ internal sealed partial class SurfaceCompiler
 		library = new();
 		library.Documents.Add( path, graph );
 		library.Active.Add( graph );
-		var compiler = new SurfaceCompiler( graph, this );
-		foreach ( var port in result.Returns.Declared )
-			compiler.FunctionReturn( result, port );
+
+		// Resolve the preview pass first so a broken sibling cannot hide a valid preview.
+		var channels = result.PreviewChannels( MaterialInputs.For( domain, settings.Shading ) );
+		if ( channels.TryGetValue( "Albedo", out var albedo ) )
+			PreviewLighting = ValidateReturn( albedo );
+
+		var outputs = result.Returns;
+		for ( int i = 0; i < outputs.Count; i++ )
+		{
+			if ( outputs[i].Name != albedo.Name ) ValidateReturn( outputs[i] );
+		}
+
+		ShaderInput ValidateReturn( FunctionOutput output )
+		{
+			var compiler = new SurfaceCompiler( graph, this );
+			compiler.FunctionReturn( result, output );
+			return compiler.lightingInput;
+		}
 	}
 
 	private Value FunctionReturn( GraphNode result, FunctionOutput port )
@@ -323,6 +342,8 @@ internal sealed partial class SurfaceCompiler
 		// Dependencies have already been emitted. Reuse the buffer for each call in this body.
 		var expression = Work.BeginExpression().Append( function.Name ).Append( "( i" );
 		if ( vertexStage ) expression.Append( ", varyings" );
+		if ( function.Body.lightingInput == MaterialInputs.Light ) expression.Append( ", light" );
+		if ( function.Body.lightingInput == MaterialInputs.Composite ) expression.Append( ", shaded" );
 		foreach ( var (name, argument) in function.Arguments ) expression.Append( ", " ).Append( Bind( name, argument ) );
 		return new( expression.Append( " )" ).ToString(), function.Width );
 	}
