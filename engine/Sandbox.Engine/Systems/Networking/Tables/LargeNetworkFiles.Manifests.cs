@@ -32,17 +32,18 @@ internal partial class LargeNetworkFiles
 
 	sealed class DownloadPlan( HostAssetCache cache )
 	{
-		internal readonly Dictionary<LargeFileInfo, Download> Pending = new();
+		internal readonly Dictionary<(LargeFileInfo Info, string Extension), Download> Pending = new();
 		internal readonly Dictionary<NetworkAssetMount, Patch> Patches = new();
 
 		internal void Add( AdvertisedFile file, Patch target = null )
 		{
-			if ( !Pending.TryGetValue( file.Info, out var download ) )
+			var key = (file.Info, HostAssetCache.ExtensionOf( file.Name ));
+			if ( !Pending.TryGetValue( key, out var download ) )
 			{
 				if ( file.Info.Size < 0 )
 					throw new InvalidDataException( "Invalid network asset size." );
 
-				Pending.Add( file.Info, download = new( file.Info ) );
+				Pending.Add( key, download = new( file.Info ) );
 			}
 
 			download.Targets.Add( (file.Name, target) );
@@ -57,7 +58,7 @@ internal partial class LargeNetworkFiles
 				token.ThrowIfCancellationRequested();
 				if ( installed.Files.TryGetValue( name, out var ours ) && info == ours ) continue;
 
-				var cached = cache.Resolve( info, token ) ?? AssetDownloadCache.ResolveCached( name, info.CRC, info.Size );
+				var cached = cache.Resolve( info, name, token ) ?? AssetDownloadCache.ResolveCached( name, info.CRC, info.Size );
 				if ( ReferenceEquals( cached, AssetDownloadCache.CoreContent ) ) cached = EngineFileSystem.CoreContent.GetFullPath( name );
 				if ( cached is not null )
 				{
