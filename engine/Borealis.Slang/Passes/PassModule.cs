@@ -1036,14 +1036,42 @@ public sealed partial class PassModule
 
 	/// <summary>
 	/// What decides a stage's code for these values: the module, the stage, the lines its compile sees with them (each active
-	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no <c>//</c> comments, blank lines
+	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no inline comments, blank lines
 	/// or calls of macros defined empty, such as <c>RenderState</c>) and each value one of those lines names. Values that give the same key compile to the same code: a combo only a render state or an <c>#if</c> that picks
 	/// the same lines reads changes nothing. Null when a condition doesn't evaluate here, which only the compile can tell.
 	/// </summary>
 	internal string CodeKey( StageKind stage, IReadOnlyDictionary<string, int> values )
 	{
+		var own = LinesKey( stage, values );
+		if ( own is null || !GeneratesForm( stage, values ) ) return own;
+
+		// The generated entry also depends on the CPU stage's record layout and whether the pixel stage writes ids.
+		var cpu = LinesKey( stage, new Dictionary<string, int>( values, StringComparer.Ordinal ) { [GpuDrivenCombo] = 0 } );
+		var writesIds = stage == StageKind.Pixel && values.GetValueOrDefault( "S_MODE_DEPTH" ) != 0;
+		return cpu is null ? null : $"{cpu}|{own}|{writesIds}";
+	}
+
+	internal bool GeneratesForm( StageKind stage, IReadOnlyDictionary<string, int> values ) =>
+		values.GetValueOrDefault( GpuDrivenCombo ) == 1 && stage is StageKind.Vertex or StageKind.Pixel && GeneratesGpuDriven;
+
+	// Select the same branches for stage sharing and annotation lookup as for the Slang request.
+	Dictionary<string, int> CompileValues( StageKind stage, IReadOnlyDictionary<string, int> values )
+	{
 		var all = ProgramValues( stage );
+		all["__SLANG__"] = 1;
+		foreach ( var (name, value) in SlangCompiler.Defines( stage ) )
+		{
+			if ( int.TryParse( value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number ) ) all[name] = number;
+		}
+
 		foreach ( var (name, value) in values ) all[name] = value;
+		if ( GeneratesForm( stage, values ) ) all["SURFACE_GPU_DRIVEN"] = all[EmbeddedGpuDriven.Define] = 1;
+		return all;
+	}
+
+	string LinesKey( StageKind stage, IReadOnlyDictionary<string, int> values )
+	{
+		var all = CompileValues( stage, values );
 		List<string> lines;
 		try
 		{
@@ -1058,14 +1086,13 @@ public sealed partial class PassModule
 		var key = new System.Text.StringBuilder( Path ).Append( '|' ).Append( stage ).Append( '|' );
 		foreach ( var (name, value) in all.OrderBy( v => v.Key, StringComparer.Ordinal ) )
 		{
-			if ( named.Contains( name ) ) key.Append( name ).Append( '=' ).Append( value ).Append( ';' );
+			if ( name == GpuDrivenCombo || named.Contains( name ) ) key.Append( name ).Append( '=' ).Append( value ).Append( ';' );
 		}
 
 		// A comment's no code: a block of render states keeps its own (// Multiply) without changing what compiles
 		foreach ( var line in lines )
 		{
-			var comment = line.IndexOf( "//", StringComparison.Ordinal );
-			var code = (comment >= 0 ? line.AsSpan( 0, comment ) : line.AsSpan()).Trim();
+			var code = PassPreprocessor.StripComment( line ).Trim();
 			if ( !code.IsEmpty ) key.Append( '\n' ).Append( code );
 		}
 
@@ -1077,12 +1104,8 @@ public sealed partial class PassModule
 	/// them: what its globals' annotations are read from, so a global declared in two <c>#if</c> branches, of the module or of
 	/// an include, takes the active one's.
 	/// </summary>
-	public string ActiveText( StageKind stage, IReadOnlyDictionary<string, int> values )
-	{
-		var all = ProgramValues( stage );
-		foreach ( var (name, value) in values ) all[name] = value;
-		return string.Join( '\n', PassPreprocessor.ActiveLines( Path, StageText( stage ), all, Include ) );
-	}
+	public string ActiveText( StageKind stage, IReadOnlyDictionary<string, int> values ) =>
+		string.Join( '\n', PassPreprocessor.ActiveLines( Path, StageText( stage ), CompileValues( stage, values ), Include ) );
 
 	/// <summary>
 	/// The lines a stage's compile sees with these values, its includes' with them: what a material's texture inputs and
@@ -1159,16 +1182,11 @@ internal static partial class PassPreprocessor
 		return false;
 	}
 
-	/// <summary>Every identifier in the lines, outside <c>//</c> comments.</summary>
+	/// <summary>Every identifier in the lines, outside inline comments.</summary>
 	public static HashSet<string> Identifiers( IEnumerable<string> lines )
 	{
 		var found = new HashSet<string>( StringComparer.Ordinal );
-		foreach ( var line in lines )
-		{
-			var comment = line.IndexOf( "//", StringComparison.Ordinal );
-			var code = comment >= 0 ? line.AsSpan( 0, comment ) : line.AsSpan();
-			AddIdentifiers( code, found );
-		}
+		foreach ( var line in lines ) AddIdentifiers( StripComment( line ), found );
 
 		return found;
 	}
@@ -1371,19 +1389,23 @@ internal static partial class PassPreprocessor
 
 	static string[] Split( string text ) => splits.GetValue( text, static t => t.Replace( "\r\n", "\n" ).Split( '\n' ) );
 
-	static ReadOnlySpan<char> StripComment( ReadOnlySpan<char> text )
+	internal static ReadOnlySpan<char> StripComment( ReadOnlySpan<char> text )
 	{
 		var comment = text.IndexOf( "//" );
-		if ( comment >= 0 ) text = text[..comment];
-		var block = text.IndexOf( "/*" );
-		return block >= 0 ? text[..block] : text;
+		if ( text.IndexOf( "/*" ) < 0 && (comment < 0 || !text[..comment].Contains( '"' )) )
+			return comment < 0 ? text : text[..comment];
+
+		var code = new System.Text.StringBuilder( text.Length );
+		var block = false;
+		Code( text, ref block, code, keepStrings: true );
+		return code.ToString();
 	}
 
 	/// <summary>
 	/// A line's code without its comments and strings, appended to <paramref name="code"/> when given, following a block
 	/// comment across lines: <paramref name="comment"/> is whether one is open at the line's start, then at its end.
 	/// </summary>
-	internal static void Code( ReadOnlySpan<char> line, ref bool comment, System.Text.StringBuilder code = null )
+	internal static void Code( ReadOnlySpan<char> line, ref bool comment, System.Text.StringBuilder code = null, bool keepStrings = false )
 	{
 		for ( int c = 0; c < line.Length; c++ )
 		{
@@ -1401,6 +1423,7 @@ internal static partial class PassPreprocessor
 			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '/' ) break;
 			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '*' )
 			{
+				code?.Append( ' ' );
 				comment = true;
 				c++;
 				continue;
@@ -1408,8 +1431,13 @@ internal static partial class PassPreprocessor
 
 			if ( line[c] == '"' )
 			{
-				var close = line[(c + 1)..].IndexOf( '"' );
-				c = close < 0 ? line.Length : c + 1 + close;
+				var start = c;
+				while ( ++c < line.Length && line[c] != '"' )
+				{
+					if ( line[c] == '\\' ) c++;
+				}
+
+				if ( keepStrings ) code.Append( line[start..Math.Min( c + 1, line.Length )] );
 				continue;
 			}
 
