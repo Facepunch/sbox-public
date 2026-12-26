@@ -71,7 +71,14 @@ void VS_SboxWorldFrame( const VS_INPUT i, ExtraShaderData_t extra, out float3 vP
 	vNormalWs = TransformNormalInverseTranspose( vNormalOs, (float3x3)matObjectToWorld, flMirrorSign );
 
 	float3 vTangentWs = mul( matObjectToWorld, float4( vTangentOs.xyz, 0.0 ) );
-	vTangentUWs = normalize( vTangentWs - ( vNormalWs * dot( vTangentWs, vNormalWs ) ) );
+	float flMinLengthSq = 1e-10 * dot( vTangentWs, vTangentWs );
+	vTangentWs -= vNormalWs * dot( vTangentWs, vNormalWs );
+	if ( dot( vTangentWs, vTangentWs ) <= flMinLengthSq )
+	{
+		float3 vBitangentWs;
+		MakeOrthonormalBasis( vNormalWs, vTangentWs, vBitangentWs );
+	}
+	vTangentUWs = normalize( vTangentWs );
 	vTangentVWs = cross( vNormalWs, vTangentUWs ) * vTangentOs.w * flMirrorSign;
 }
 
