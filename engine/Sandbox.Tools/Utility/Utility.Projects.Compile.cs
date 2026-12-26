@@ -38,6 +38,9 @@ public static partial class EditorUtility
 			var compiler = compileGroup.CreateCompiler( project.Package.CompilerName, codePath, compilerSettings );
 			compiler.UseAbsoluteSourcePaths = false;
 
+			// The project's Slang surfaces, so code that uses their classes compiles here like it does in the editor
+			compiler.AdditionalFilesProvider = project.Compiler?.AdditionalFilesProvider;
+
 			//Log.Info( $"Code Path: {addon.GetCodePath()}" );
 
 			//
