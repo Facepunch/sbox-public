@@ -485,6 +485,7 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 				Position = transform.Position,
 				Rotation = transform.Rotation,
 				TransformVersion = light.TransformVersion,
+				MovedStamp = world.MovedStamps[light.IndexIn( world )],
 				Radius = light.Radius,
 				ConeOuter = light.ConeOuter,
 				Hardness = light.ShadowHardness,

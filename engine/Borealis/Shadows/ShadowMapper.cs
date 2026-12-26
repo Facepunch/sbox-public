@@ -248,8 +248,8 @@ internal partial class ShadowMapper
 		public int CachedTransformVersion;
 
 		/// <summary>
-		/// The <see cref="SettledCasters"/> stamp the light last moved or changed shape at, or was first seen: once it's old
-		/// enough to count as settled, the light keeps a static cache like a static one (<see cref="CachesStatic"/>).
+		/// The <see cref="SettledCasters"/> stamp the light last moved or changed shape at: once it's old enough to count as
+		/// settled, the light keeps a static cache like a static one (<see cref="CachesStatic"/>).
 		/// </summary>
 		public ulong MovedStamp;
 
@@ -424,7 +424,8 @@ internal partial class ShadowMapper
 				SubWorlds = View.SubWorlds,
 				WorldChanges = light.StaticChanges,
 				Capture = ForCapture,
-				MovedStamp = SettledCasters.Now,
+				CachedTransformVersion = light.TransformVersion,
+				MovedStamp = light.MovedStamp,
 			};
 
 			if ( first is null )

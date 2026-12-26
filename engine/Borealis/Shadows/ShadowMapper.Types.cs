@@ -29,6 +29,11 @@ internal struct ShadowLight
 	/// </summary>
 	public int TransformVersion;
 
+	/// <summary>
+	/// When the light last moved in its world (<see cref="RenderWorld.MovedStamps"/>), seen or not.
+	/// </summary>
+	public ulong MovedStamp;
+
 	public float Radius;
 
 	/// <summary>
