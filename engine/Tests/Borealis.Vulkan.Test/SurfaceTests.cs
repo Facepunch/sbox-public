@@ -1809,6 +1809,69 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
+	/// Materials of a shader ask for its source once between them, not each on disk, and again when a mount or a shader
+	/// file changes, a lookup failed or the file has gone.
+	/// </summary>
+	[TestMethod]
+	public void AShadersSourceIsFoundOnceUntilFilesChange()
+	{
+		var folder = Directory.CreateTempSubdirectory( "borealis-found-source-" ).FullName;
+		try
+		{
+			const string name = "shaders/mygame/found.shader";
+			string Write( string file )
+			{
+				var path = Path.Combine( folder, file );
+				File.WriteAllText( path, Plain( "Found" ) );
+				return Path.GetFullPath( path );
+			}
+
+			var (first, second) = (Write( "first.shader" ), Write( "second.shader" ));
+			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
+			var (mounted, version, asked, fail) = (first, 1L, 0, true);
+			backend.Content.SourcesVersion = () => version;
+			backend.Content.ResolveSource = path =>
+			{
+				if ( path != name ) return null;
+				asked++;
+				if ( fail ) backend.Content.ResolveFailed();
+				return mounted;
+			};
+
+			Assert.AreEqual( first, backend.Surfaces.ConversionFor( name ) );
+			fail = false;
+			Assert.AreEqual( first, backend.Surfaces.ConversionFor( name ) );
+			Assert.AreEqual( 2, asked, "found while a mount couldn't be read: asked again" );
+			for ( int i = 0; i < 5; i++ ) Assert.AreEqual( first, backend.Surfaces.ConversionFor( name + "_c" ) );
+			Assert.AreEqual( 2, asked, "then found once" );
+
+			mounted = second;
+			version++;
+			Assert.AreEqual( second, backend.Surfaces.ConversionFor( name ), "a mount changed" );
+
+			mounted = first;
+			backend.Shaders.FileWritten( first );
+			Assert.AreEqual( first, backend.Surfaces.ConversionFor( name ), "a shader file was written" );
+
+			File.Delete( first );
+			mounted = null;
+			Assert.IsNull( backend.Surfaces.ConversionFor( name ), "its file has gone" );
+			asked = 0;
+			Assert.IsNull( backend.Surfaces.ConversionFor( name ) );
+			Assert.AreEqual( 0, asked, "a missing one is remembered too" );
+
+			mounted = second;
+			backend.Shaders.FileWritten( second );
+			Assert.AreEqual( second, backend.Surfaces.ConversionFor( name ), "until it's written" );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
 	/// A package's surface shipped only compiled (its Slang <c>.shader_c</c>, no <c>.shader</c>) is the one its materials
 	/// select: <see cref="SurfaceShaders.ConversionFor"/> names it by the key its mount compiles it under, and that's the
 	/// program the mount made, the same surface as its loose source's. Before, a material found it only by a loose source.
