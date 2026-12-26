@@ -9,15 +9,19 @@ internal static class AudioOutput
 	static IntPtr stream;
 	static bool initialized;
 	static long nextDeviceCheck;
+	static bool deviceListDirty;
 	static double silentFrames;
 	const int DeviceCheckIntervalMs = 2000;
 	internal static bool IsOpen => stream != IntPtr.Zero;
 	internal static string DeviceId { get; private set; } = "";
 	internal static int QueuedFrames => AudioNative.QueuedFrames( stream );
+	internal static bool DeviceListDirty => deviceListDirty;
+	internal static long NextDeviceCheck => nextDeviceCheck;
 
 	internal static void Initialize()
 	{
 		initialized = AudioNative.Initialize();
+		deviceListDirty = false;
 		if ( initialized ) SetDevice( "" );
 	}
 
@@ -26,6 +30,8 @@ internal static class AudioOutput
 		if ( !initialized ) return;
 		Disconnect();
 		initialized = false;
+		deviceListDirty = false;
+		nextDeviceCheck = 0;
 		AudioNative.Shutdown();
 	}
 
@@ -34,16 +40,27 @@ internal static class AudioOutput
 		ThreadSafe.AssertIsMainThread();
 		if ( !initialized ) return;
 		uint.TryParse( id, out var device );
+
+		// Close the existing stream first so exclusive ALSA devices do not fail with EBUSY
+		// or briefly hold two open PCM handles and playback threads.
+		Disconnect();
+
 		var next = AudioNative.Open( device, (int)AudioEngine.SamplingRate );
+		if ( next == IntPtr.Zero && device != 0 )
+		{
+			device = 0;
+			next = AudioNative.Open( 0, (int)AudioEngine.SamplingRate );
+		}
+
 		if ( next == IntPtr.Zero )
 		{
 			nextDeviceCheck = Environment.TickCount64 + DeviceCheckIntervalMs;
 			return;
 		}
 
-		Disconnect();
 		stream = next;
 		DeviceId = device == 0 ? "" : device.ToString();
+		deviceListDirty = false;
 	}
 
 	// Only the main thread may close a stream, after both mixing paths have stopped.
@@ -56,6 +73,16 @@ internal static class AudioOutput
 		silentFrames = 0;
 		DeviceId = "";
 		nextDeviceCheck = Environment.TickCount64 + DeviceCheckIntervalMs;
+	}
+
+	/// <summary>
+	/// SDL reported an audio device arrival or removal. Check the active device on the next
+	/// update and allow immediate reconnection if output is currently disconnected.
+	/// </summary>
+	internal static void OnAudioDevicesChanged()
+	{
+		deviceListDirty = true;
+		nextDeviceCheck = 0;
 	}
 
 	internal static unsafe List<(string Id, string Name)> Devices()
@@ -94,9 +121,9 @@ internal static class AudioOutput
 		if ( running )
 		{
 			// SDL follows the default device, but a selected device can disappear while its stream still drains.
-			if ( DeviceId.Length == 0 || Environment.TickCount64 < nextDeviceCheck ) return;
-			nextDeviceCheck = Environment.TickCount64 + DeviceCheckIntervalMs;
-			if ( Devices().Exists( device => device.Id == DeviceId ) ) return;
+			if ( !deviceListDirty ) return;
+			deviceListDirty = false;
+			if ( DeviceId.Length == 0 || Devices().Exists( device => device.Id == DeviceId ) ) return;
 			Disconnect();
 		}
 
