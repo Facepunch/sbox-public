@@ -49,6 +49,26 @@ public sealed class PrecompiledShaderModules : IShaderModules
 		}
 	}
 
+	/// <inheritdoc/>
+	public ShaderFile Describe( string name, byte[] compiled )
+	{
+		var archive = PrecompiledShaderArchive.Read( compiled, name );
+		if ( archive.Surface is not null ) return null;
+		var identity = Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( compiled ) );
+		var shader = ShaderFile.FromModule( name, archive.Modes, archive.Features,
+			archive.Programs.Where( p => p.Type is not (ShaderProgramType.Task or ShaderProgramType.Mesh) ).Select( p => (p.Type, p.StaticCombos, p.DynamicCombos) ), () => archive.BoolAttributes );
+		loaded.Add( shader, new LoadedShader( archive, identity ) );
+		return shader;
+	}
+
+	/// <inheritdoc/>
+	public void Invalidate( string compiledPath )
+	{
+		if ( string.IsNullOrEmpty( compiledPath ) ) return;
+		var path = Path.GetFullPath( compiledPath );
+		lock ( gate ) files.Remove( path );
+	}
+
 	/// <summary>Reads cached executable bytes while preserving the mounted resource's identity.</summary>
 	internal ShaderFile Describe( string compiledPath, string resourceName )
 	{

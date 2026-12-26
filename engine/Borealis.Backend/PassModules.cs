@@ -415,10 +415,41 @@ public sealed partial class PassModules : IShaderModules
 		return DescribeModule( module, compiledPath );
 	}
 
+	/// <inheritdoc/>
+	public ShaderFile Describe( string name, byte[] compiled )
+	{
+		try
+		{
+			return Precompiled.Describe( name, compiled );
+		}
+		catch ( ShaderVersionException e )
+		{
+			throw new InvalidDataException( e.Message, e );
+		}
+	}
+
+	/// <inheritdoc/>
+	public void Invalidate( string compiledPath )
+	{
+		if ( string.IsNullOrEmpty( compiledPath ) ) return;
+		var full = Path.GetFullPath( compiledPath );
+		precompiled?.Invalidate( full );
+		slangPaths.TryRemove( compiledPath, out _ );
+		slangPaths.TryRemove( full, out _ );
+		var source = full.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ? full[..^2] : full;
+		lock ( modules )
+		{
+			modules.Remove( full );
+			modules.Remove( source );
+		}
+	}
+
 	readonly ConditionalWeakTable<ShaderFile, PassModule> archivedModules = new();
 	readonly ConditionalWeakTable<PassModule, ShaderFile> archivedShaders = new();
 
-	bool UsesRuntimeTables( ShaderFile shader ) => UseOffline && shader?.Outdated is null && (shader is null || !archivedModules.TryGetValue( shader, out _ ));
+	bool UsesRuntimeTables( ShaderFile shader ) =>
+		(shader is not null && precompiled?.Has( shader ) == true)
+		|| (UseOffline && shader?.Outdated is null && (shader is null || !archivedModules.TryGetValue( shader, out _ )));
 
 	ShaderFile DescribePrecompiled( string compiledPath )
 	{

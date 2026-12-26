@@ -1,4 +1,4 @@
-﻿using Facepunch.ActionGraphs;
+using Facepunch.ActionGraphs;
 using NativeEngine;
 using Sandbox.Engine.Settings;
 using Sandbox.Engine.Shaders;
@@ -995,9 +995,13 @@ public static partial class EditorUtility
 		ShaderUpgrade.WarnIfLegacy( path, localPath );
 		var result = await ShaderCompile.Compile( path, localPath, options, token );
 
-		// A Slang .shader compiles with the project's Slang, into its SLGC .shader_c: never handed over as vfx's
+		// A Slang .shader compiles with the project's Slang, into its SLGC .shader_c: hand the compiled bytes to running
+		// render backends rather than native's legacy mat_reloadshaders, then kick off project-wide Slang compilation/describe
 		if ( result.Slang )
 		{
+			if ( result.Success && !result.Skipped && RenderBackend.TakesCompiledShaders && result.CompiledShader is { } slangCompiled )
+				RenderBackend.ShaderCompiledEverywhere( localPath, slangCompiled );
+
 			GameSlangShaders.Changed( localPath );
 			return result;
 		}
