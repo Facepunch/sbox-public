@@ -301,6 +301,10 @@ internal static class MirrorContent
 		}
 	}
 
+	/// <summary>Whether <see cref="Material(Sandbox.Material)"/> has made a material changed in code, as it is now (its shader).</summary>
+	public static bool MadeFromCode( Material material ) =>
+		setMaterials.TryGetValue( material, out var made ) && made.Material is not null && made.ShaderVersion == material.ShaderVersion;
+
 	/// <summary>A shader as a material names it (<c>complex.shader</c>, or with its folder), as its compiled file's path.</summary>
 	static string ShaderPath( string shader )
 	{

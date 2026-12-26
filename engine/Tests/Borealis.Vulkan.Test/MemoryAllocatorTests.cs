@@ -698,6 +698,40 @@ public class MemoryAllocatorTests : GpuTest
 	}
 
 	/// <summary>
+	/// With <see cref="MemoryAllocator.DefragmentAbove"/>, a sparse block drains only once a video memory heap uses that share
+	/// of its budget.
+	/// </summary>
+	[TestMethod]
+	public void SparseBlocksDrainOnlyWhenRoomIsWanted()
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, DefragmentAbove = 0.5 };
+		var eighth = new VkMemoryRequirements { size = allocator.BlockSize / 8, alignment = 256, memoryTypeBits = ~0u };
+		var first = new List<Allocation>();
+		for ( int i = 0; i < 8; i++ ) first.Add( allocator.Allocate( eighth, MemoryLocation.Device, image: true, content: true ) );
+		var second = new List<Allocation>();
+		for ( int i = 0; i < 8; i++ ) second.Add( allocator.Allocate( eighth, MemoryLocation.Device, image: true, content: true ) );
+		for ( int i = 0; i < 6; i++ ) allocator.Free( first[i] );
+		for ( int i = 0; i < 2; i++ ) allocator.Free( second[i] );
+
+		// The driver says nothing is used of a budget as large as each heap
+		var heaps = (int)Device.Allocator.MemoryProperties.memoryHeapCount;
+		var budget = new ulong[heaps];
+		var usage = new ulong[heaps];
+		for ( int i = 0; i < heaps; i++ ) budget[i] = ulong.MaxValue;
+		allocator.UpdateBudget( usage, budget );
+		allocator.Trim( MemoryAllocator.QuietFrames + 30 );
+		Assert.IsFalse( allocator.AnyDraining, "under half the budget used, nothing drains" );
+
+		// Most of each heap used: room is wanted, and the sparse block drains
+		for ( int i = 0; i < heaps; i++ ) usage[i] = Device.Allocator.MemoryProperties.Heap( i ).size * 3 / 4;
+		allocator.UpdateBudget( usage, budget );
+		allocator.Trim( MemoryAllocator.QuietFrames + 60 );
+		Assert.IsTrue( allocator.Draining( first[6] ), "the sparse block drains" );
+
+		foreach ( var allocation in first.Skip( 6 ).Concat( second.Skip( 2 ) ) ) allocator.Free( allocation );
+	}
+
+	/// <summary>
 	/// Content blocks three quarters full, each with two holes too small for what they hold, are compacted once their kind has
 	/// a block and a quarter free: each drain moves into the room there is and one block of its own size (an emptied one it
 	/// finds kept as a spare), until the textures are packed tight and a block has gone back.

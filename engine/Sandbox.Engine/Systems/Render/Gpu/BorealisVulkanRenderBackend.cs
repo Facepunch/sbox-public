@@ -181,6 +181,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		// Streamed textures' new images swapped in at most once a second, as each swap waits for the GPU
 		gpu.ReplaceAfterSeconds = 1;
+
+		// Blocks drained to give video memory back once half the budget is used, not before: on dxrp, 4 GB used of a 15 GB
+		// budget, a relocation about every second and a half held the frame 5 to 7 ms while the GPU went idle
+		gpu.DefragmentAbove = 0.5;
 		try
 		{
 			return new BorealisVulkanRenderBackend( gpu, ownsDevice: true ) { followsFrames = frames };
@@ -3721,8 +3725,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	public override unsafe void SetBufferData( GpuBuffer buffer, IntPtr data, int size, int offset )
 	{
 		// The main thread's write while the render thread draws doesn't wait for it (it may hold a lock the frame's drawing
-		// takes): its bytes are kept and written, in order, once the frame is drawn
-		if ( drawing && ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread )
+		// takes), nor while it then starts the next device frame (SwitchingFrame): its bytes are kept and written, in order,
+		// once the frame is drawn or joined
+		if ( (drawing || SwitchingFrame) && ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread )
 		{
 			StageBufferData( buffer, new ReadOnlySpan<byte>( (void*)data, size ), offset );
 			return;

@@ -1268,6 +1268,27 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// </summary>
 	public bool Defragment { get; set; } = Environment.GetEnvironmentVariable( "BOREALIS_DEFRAGMENT" ) != "0";
 
+	/// <summary>
+	/// The share of its budget a video memory heap must use before blocks begin to drain (<see cref="Defragment"/>), or 0 to
+	/// drain whatever is used. Below it, what a drain gives back isn't needed, and a block that isn't content moves out in a
+	/// relocation, which waits for the GPU to finish what it was sent. A heap whose budget isn't known yet counts as using it.
+	/// </summary>
+	public double DefragmentAbove { get; set; }
+
+	// Under the lock: whether a video memory heap uses DefragmentAbove of its budget
+	bool WantsRoom()
+	{
+		if ( DefragmentAbove <= 0 ) return true;
+		for ( int i = 0; i < heapReserved.Length; i++ )
+		{
+			if ( !DeviceLocalHeap( i ) ) continue;
+			var budget = HeapBudget( i );
+			if ( budget <= 0 || HeapUsage( i ) > budget * DefragmentAbove ) return true;
+		}
+
+		return false;
+	}
+
 	/// <summary>How full a content block may be to be drained into the room its kind has.</summary>
 	public const double DrainBelow = 0.5;
 
@@ -1314,7 +1335,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	// Under the lock; allocates nothing
 	void ChooseDraining()
 	{
-		var mayBegin = DrainMayBegin();
+		var mayBegin = DrainMayBegin() && WantsRoom();
 		foreach ( var (key, kind) in kinds )
 		{
 			if ( kind.Draining is { } draining )
