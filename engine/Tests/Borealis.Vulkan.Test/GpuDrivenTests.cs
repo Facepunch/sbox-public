@@ -20,6 +20,9 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class GpuDrivenTests : RenderGpuTest
 {
+	[TestCleanup]
+	public void ResetResidentGroups() => (BackendContext.ResidentGroupMinimum, BackendContext.ResidentItemViews) = (8192, 32);
+
 	/// <summary>
 	/// A view's whole-mask clear stays inside its mask: one left at its first size by a failed growth (8 MiB, owners' and
 	/// this frame's meshes' 4 MiB each) clears its owners' words up to its end and none of the meshes' run, which the grown
@@ -3103,9 +3106,11 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>Thousands of offscreen instances mustn't reserve a full set of commands per view.
-	/// Include a partial last group, a turn in place and an entirely rejected view.</summary>
+	/// Include a partial last group, a turn in place and an entirely rejected view, and a map's fragments in the same plan.</summary>
 	[TestMethod]
-	public void ResidentGroupsBudgetOnlyVisibleRanges()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ResidentGroupsBudgetOnlyVisibleRanges( bool mapFragments )
 	{
 		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDriven = true, GpuDrivenVisibility = true };
 		RequireGpuDrivenDepth( backend );
@@ -3136,6 +3141,11 @@ public class GpuDrivenTests : RenderGpuTest
 			positions[^1] = new Transform( new Vector3( -120, -15, 0 ) );
 			instances.SetInstances( positions, default );
 			world.Add( instances );
+			if ( mapFragments )
+			{
+				var (mapMesh, fragments) = Boxes( backend, backend.CreateMaterial( "Cull group map", Color.Blue ), 0 );
+				world.Add( new AggregateObject( mapMesh, fragments ) { IsStatic = true } );
+			}
 			var view = new RenderView { Name = "Cull groups", FieldOfView = 70, ZNear = 4, ZFar = 4000, Viewport = new Rect( 0, 0, Width, Height ) };
 
 			byte[] Frame( bool cull )
@@ -3166,6 +3176,7 @@ public class GpuDrivenTests : RenderGpuTest
 			}
 
 			Assert.IsTrue( Different( seen[0], seen[2] ) > 0 && Different( seen[1], seen[2] ) > 0, "both ends of the plan draw" );
+			if ( mapFragments ) return; // its plans need a full record per entry
 			var plans = Device.ListResources().Buffers.Where( b => b.Name == "Borealis resident plan" ).ToArray();
 			Assert.IsTrue( plans.Length > 0 && plans.All( b => b.Size < positions.Length * 48L ),
 				"both LODs together fit in less than one expanded record per placement" );
@@ -3210,6 +3221,21 @@ public class GpuDrivenTests : RenderGpuTest
 		}
 
 		Assert.AreEqual( 1, tables.FrameChunks );
+		Device.WaitIdle();
+	}
+
+	/// <summary>A size that wrapped negative is refused, and the chunk's live ranges aren't handed out again.</summary>
+	[TestMethod]
+	public void NegativeChunkSizesAreRefused()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		tables.AllocateDeviceCull( 1024 );
+		tables.Allocate( 1024 );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => tables.AllocateDeviceCull( -512 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => tables.Allocate( int.MinValue ) );
+		Assert.AreEqual( 1024L, tables.AllocateDeviceCull( 16 ).Offset );
+		Assert.AreEqual( 1024L, tables.Allocate( 16 ).Offset );
 		Device.WaitIdle();
 	}
 
@@ -5277,13 +5303,17 @@ public class GpuDrivenTests : RenderGpuTest
 	/// Shadow views cull meshlets (<see cref="BackendDevice.ShadowMeshlets"/>): static models' largest draws as aggregates (a
 	/// large plane, trashcans scaled up on it) and static meshes (resident trashcans), under the sun's two cascades and, apart, round a point light's cube, draw the
 	/// pixels they do without, each call culling its own, from plans and from the resident cull, while the shadow views
-	/// rasterise fewer triangles.
+	/// rasterise fewer triangles. With <paramref name="grouped"/> each view's region holds only the groups it can see, and
+	/// the light's six views take two items.
 	/// </summary>
 	[TestMethod]
-	[DataRow( false )]
-	[DataRow( true )]
-	public void ShadowViewsDrawOnlyTheMeshletsInside( bool pointLight )
+	[DataRow( false, false )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	[DataRow( true, true )]
+	public void ShadowViewsDrawOnlyTheMeshletsInside( bool pointLight, bool grouped )
 	{
+		if ( grouped ) (BackendContext.ResidentGroupMinimum, BackendContext.ResidentItemViews) = (1, 4);
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is not null ) Borealis.Backend.Meshlets.MeshOptimizer.Directory = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
 
@@ -5429,12 +5459,15 @@ public class GpuDrivenTests : RenderGpuTest
 	/// goes two-phase only on test frames until a test occludes enough to pay, then every frame.
 	/// </summary>
 	[TestMethod]
-	[DataRow( false, false )]
-	[DataRow( true, false )]
-	[DataRow( false, true )]
-	[DataRow( true, true )]
-	public void HiZCullsHiddenFragmentsAndDrawsShownOnes( bool residentCull, bool meshlets )
+	[DataRow( false, false, false )]
+	[DataRow( true, false, false )]
+	[DataRow( false, true, false )]
+	[DataRow( true, true, false )]
+	[DataRow( true, false, true )]
+	[DataRow( true, true, true )]
+	public void HiZCullsHiddenFragmentsAndDrawsShownOnes( bool residentCull, bool meshlets, bool grouped )
 	{
+		if ( grouped ) BackendContext.ResidentGroupMinimum = 1;
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
 		if ( core is not null ) Borealis.Backend.Meshlets.MeshOptimizer.Directory = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
 
@@ -6197,6 +6230,8 @@ public class GpuDrivenTests : RenderGpuTest
 				AggregateObject Aggregate( RenderMesh model, Color colour, (Vector3 Position, float Scale)[] placed )
 				{
 					var draw = model.DrawsForLod( 0 ).ToArray().MaxBy( d => d.IndexCount ) with { Material = backend.CreateMaterial( $"Cooked {colour}", colour ), ShadowFastPath = true };
+					// Mix placed meshes into both depth buckets. Only the aggregates can take task slots.
+					if ( meshTasks && model == plane ) backend.SetFeaturesOnMaterial( draw.Material, new Dictionary<string, int> { ["F_RENDER_BACKFACES"] = 1 } );
 					var baseVertex = ((IBackendGeometry)model.Geometry).For( draw.Mesh, draw.DrawCall ).BaseVertex;
 					var fragments = placed.Select( ( p, i ) =>
 					{
@@ -6211,7 +6246,13 @@ public class GpuDrivenTests : RenderGpuTest
 							Args = new GpuBuffer.IndirectDrawIndexedArguments { IndexCount = (uint)draw.IndexCount, InstanceCount = 1, FirstIndex = (uint)draw.StartIndex, BaseVertex = baseVertex, FirstInstance = (uint)i },
 						};
 					} ).ToArray();
-					return new AggregateObject( new RenderMesh( model.Geometry, model.Bounds, [[draw]] ), fragments ) { IsStatic = true };
+					var mesh = new RenderMesh( model.Geometry, model.Bounds, [[draw]] );
+					if ( meshTasks )
+					{
+						for ( int i = 0; i < 32; i++ )
+							world.Add( new MeshObject( mesh, new Transform( new Vector3( -20000, i * 100, 0 ) ) ) { IsStatic = true } );
+					}
+					return new AggregateObject( mesh, fragments ) { IsStatic = true };
 				}
 
 				// Cooked trashcans on the left, built ones on the right, on a ground plane
@@ -6250,6 +6291,16 @@ public class GpuDrivenTests : RenderGpuTest
 				store = backend.MeshletStore;
 				lodStore = backend.LodStore;
 				var kept = Render();
+
+				if ( meshlets && meshTasks )
+				{
+					var list = system.GetFeature<Borealis.Features.AggregateRenderFeature>().ResidentFor( system.MainPass );
+					var keys = new List<GpuDrivenPlan.CallKey>();
+					backend.ResidentCulls.Keys( system.MainPass, list, backend.GpuDrivenFrame, keys );
+					var plan = backend.PlansFor( list ).Find( keys.Single( k => k.MeshTasks ), list.Version, list.DeviceCount, backend.GpuDrivenTables );
+					Assert.IsTrue( plan.Buckets.Count( b => b.MeshTasks ) >= 2, "the second task run follows a mixed bucket" );
+					Assert.IsTrue( plan.CompactUsed <= list.Batches.Sum( b => b.Count ), "task runs fit the aggregate fragments" );
+				}
 
 				// Each generated level's draw record's meshlet run, read while the device is alive
 				if ( meshlets && cookedTaken && store is not null && lodStore is not null )

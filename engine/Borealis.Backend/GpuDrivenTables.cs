@@ -2117,6 +2117,8 @@ internal sealed class GpuDrivenTables : IDisposable
 
 	(BufferHandle Buffer, int Slot, long Offset) Allocate( int bytes, FrameChunksByMemory chunksByMemory, MemoryLocation memory )
 	{
+		// A size that wrapped would lower the chunk's used count and hand out live ranges again
+		ArgumentOutOfRangeException.ThrowIfNegative( bytes );
 		var aligned = (bytes + 15L) & ~15L;
 		long offset;
 		if ( Volatile.Read( ref chunksByMemory.Current ) is { } chunk && Take( chunk, aligned, out offset ) ) return (chunk.Buffer, chunk.Slot, offset);
