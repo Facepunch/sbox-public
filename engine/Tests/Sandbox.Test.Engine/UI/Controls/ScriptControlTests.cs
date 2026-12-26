@@ -76,6 +76,58 @@ public class ScriptControlTests
 		} );
 	}
 
+	[TestMethod]
+	public void StatusBarShowsErrorLineSeparatelyFromCaret()
+	{
+		WithEditor( ( control, surface ) =>
+		{
+			control.DiagnosticDelay = 0;
+			control.Source = "var a = 1;\nvar b = 2;\nvar c = (;\nreturn a + b;";
+			control.CaretOffset = 0;
+			UiTesting.Frame( surface );
+
+			var status = control.Descendants.Single( p => p.HasClass( "editor-status" ) );
+			var message = control.Descendants.OfType<Label>().Single( l => l.HasClass( "status-message" ) );
+			var position = control.Descendants.OfType<Label>().Single( l => l.HasClass( "status-position" ) );
+
+			var error = control.Diagnostics.First( d => d.Severity == Script.DiagnosticSeverity.Error );
+			var expected = $"Ln 3: {error.Message.Replace( '\r', ' ' ).Replace( '\n', ' ' )}";
+			Assert.IsTrue( status.HasClass( "has-error" ) );
+			Assert.AreEqual( expected, message.Text );
+			Assert.AreEqual( "Ln 1, Col 1", position.Text );
+
+			control.CaretOffset = control.Source.IndexOf( "return", StringComparison.Ordinal );
+			UiTesting.Frame( surface );
+			Assert.AreEqual( "Ln 4, Col 1", position.Text );
+			Assert.AreEqual( expected, message.Text );
+
+			control.Source = "var a = 1;\nvar b = 2;\nreturn a + b;";
+			UiTesting.Frame( surface );
+			Assert.IsFalse( status.HasClass( "has-error" ) );
+			Assert.AreEqual( "No errors", message.Text );
+		} );
+	}
+
+	[TestMethod]
+	public void StatusBarFormatsErrorLineAtEndOfDocument()
+	{
+		WithEditor( ( control, surface ) =>
+		{
+			control.DiagnosticDelay = 0;
+			control.Source = "var a = 1;\nvar b = 2;\nreturn a +";
+			control.CaretOffset = 0;
+			UiTesting.Frame( surface );
+
+			var status = control.Descendants.Single( p => p.HasClass( "editor-status" ) );
+			var message = control.Descendants.OfType<Label>().Single( l => l.HasClass( "status-message" ) );
+			var position = control.Descendants.OfType<Label>().Single( l => l.HasClass( "status-position" ) );
+
+			Assert.IsTrue( status.HasClass( "has-error" ) );
+			Assert.IsTrue( message.Text.StartsWith( "Ln 3: ", StringComparison.Ordinal ), $"Unexpected status text: {message.Text}" );
+			Assert.AreEqual( "Ln 1, Col 1", position.Text );
+		} );
+	}
+
 	static void WithEditor( Action<ScriptControl, UISurface> check )
 	{
 		var previous = GlobalContext.Current;
