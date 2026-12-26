@@ -41,6 +41,19 @@ class TypeSerializedField : SerializedProperty
 		}
 	}
 
+	public override void SetValue<T>( T value, SerializedProperty source )
+	{
+		try
+		{
+			field.SetValue( typeSerializedObject.GetTargetObject(), value );
+		}
+		catch ( System.Exception e )
+		{
+			var l = new Logger( "TypeSerializedProperty" );
+			l.Warning( e, $"Error setting {PropertyType} to {value} ({value?.GetType()})" );
+		}
+	}
+
 	public override T GetValue<T>( T defaultValue )
 	{
 		try
