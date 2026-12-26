@@ -16,8 +16,11 @@ public static class RemoteDeps
 		/// <summary>For a release with more than one asset per platform: this one is "name-version-platform-suffix".</summary>
 		public string AssetSuffix { get; init; }
 
-		/// <summary>What this restores, for its marker and the log: the name, and the asset's suffix when it has one.</summary>
-		public string Key => AssetSuffix is null ? Name : $"{Name}-{AssetSuffix}";
+		/// <summary>For a build that needs another platform's asset: the platform in the asset's name. Null for the one being built.</summary>
+		public string AssetPlatform { get; init; }
+
+		/// <summary>What this restores, for its marker and the log: the name, and the asset's platform and suffix when it has one.</summary>
+		public string Key => string.Join( "-", new[] { Name, AssetPlatform, AssetSuffix }.Where( x => x is not null ) );
 
 		/// <summary>The release and, for a suffixed asset, which of its assets.</summary>
 		public string Label => AssetSuffix is null ? Tag : $"{Tag} {AssetSuffix}";
@@ -73,6 +76,13 @@ public static class RemoteDeps
 	public static readonly Dep DotnetCrossgen2 = DotnetRuntime with
 	{ Dir = "../engine/Tools/thirdparty/crossgen2", Platforms = WIN, ExactTree = "crossgen2", AssetSuffix = "crossgen2" };
 
+	/// <summary>
+	/// That runtime's Linux build. The Windows Retail build compiles the Linux ReadyToRun images against its framework, which is
+	/// the one they run on. Like the compiler, it stays out of game/.
+	/// </summary>
+	public static readonly Dep DotnetRuntimeLinux = DotnetRuntime with
+	{ Dir = "../engine/Tools/thirdparty/dotnet-linuxsteamrt64", Platforms = WIN, AssetPlatform = "linuxsteamrt64" };
+
 	public static readonly Dep[] All =
 	[
 		// schemacompiler and the other devtools link tier0, which needs SDL3 beside them.
@@ -104,5 +114,6 @@ public static class RemoteDeps
 			{ Platforms = WIN, RuntimeExecutables = true },
 		DotnetRuntime,
 		DotnetCrossgen2,
+		DotnetRuntimeLinux,
 	];
 }

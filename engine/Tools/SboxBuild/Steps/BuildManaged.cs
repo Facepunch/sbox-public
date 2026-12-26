@@ -4,6 +4,18 @@ namespace Facepunch.Steps;
 
 internal class BuildManaged( bool clean, BuildConfiguration configuration, Func<ExitCode> alongsideLaunchers = null )
 {
+	/// <summary>
+	/// The platforms a Windows Retail build makes ReadyToRun images for, and the runtime build each one's run on.
+	/// </summary>
+	static readonly (string Rid, string Platform, RemoteDeps.Dep Runtime)[] ReadyToRunTargets =
+	[
+		("win-x64", "win64", RemoteDeps.DotnetRuntime),
+		("linux-x64", "linuxsteamrt64", RemoteDeps.DotnetRuntimeLinux),
+	];
+
+	/// <summary>Where the launchers look for a platform's images (LauncherEnvironment.ReadyToRunDllPath).</summary>
+	static string ReadyToRunDir( string rootDir, string platform ) => Path.Combine( rootDir, "game", "bin", platform, "managed" );
+
 	internal ExitCode Run() => BuildDisplay.Run( "Build managed code", () =>
 	{
 		string engineDir = Path.Combine( Directory.GetCurrentDirectory(), "engine" );
@@ -49,9 +61,12 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration, Func<
 
 			// ReadyToRun images of the bin/managed IL; only a Windows Retail build makes them again.
 			// The launchers check an image matches its IL, this keeps them from piling up.
-			string readyToRunDir = Path.Combine( rootDir, "game", "bin", "win64", "managed" );
-			if ( Directory.Exists( readyToRunDir ) )
-				Directory.Delete( readyToRunDir, true );
+			foreach ( var (_, platform, _) in ReadyToRunTargets )
+			{
+				var readyToRunDir = ReadyToRunDir( rootDir, platform );
+				if ( Directory.Exists( readyToRunDir ) )
+					Directory.Delete( readyToRunDir, true );
+			}
 
 			// dotnet build restores the solution with the same configuration it compiles.
 			Log.Info( "Step 3: Build Managed" );
@@ -132,30 +147,36 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration, Func<
 
 				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
 				{
-					// With the runtime build's crossgen2, which the build's restore put in place: the SDK's has the stock JIT
-					BuildDisplay.Status( "Publish ReadyToRun assemblies" );
+					// With the runtime build's crossgen2, which the build's restore put in place: the SDK's has the stock JIT.
+					// The Linux images are made here too, as bin/managed is this build's on every platform and an image only
+					// loads in place of the IL it was made from.
 					var crossgen2Dir = DownloadThirdParty.InstalledDir( RemoteDeps.DotnetCrossgen2 );
-					var dotnetDir = DownloadThirdParty.InstalledDir( RemoteDeps.DotnetRuntime );
-					var artifacts = Path.Combine( publishRoot, "script-runtime" );
-					if ( !Utility.RunDotnetCommand( engineDir,
-						$"publish Tools/ScriptRuntimeImages/ScriptRuntimeImages.csproj -c Release -r {launcherRid} --artifacts-path \"{artifacts}\" " +
-						$"-p:EngineCrossgen2Dir=\"{crossgen2Dir}\" -p:EngineDotnetDir=\"{dotnetDir}\"" ) )
+					foreach ( var (rid, platform, runtime) in ReadyToRunTargets )
 					{
-						return ExitCode.Failure;
-					}
+						BuildDisplay.Status( $"Publish {rid} ReadyToRun assemblies" );
+						var readyToRunDir = ReadyToRunDir( rootDir, platform );
+						var dotnetDir = DownloadThirdParty.InstalledDir( runtime );
+						var artifacts = Path.Combine( publishRoot, $"script-runtime-{rid}" );
+						if ( !Utility.RunDotnetCommand( engineDir,
+							$"publish Tools/ScriptRuntimeImages/ScriptRuntimeImages.csproj -c Release -r {rid} --artifacts-path \"{artifacts}\" " +
+							$"-p:EngineCrossgen2Dir=\"{crossgen2Dir}\" -p:EngineDotnetDir=\"{dotnetDir}\" -p:ReadyToRunDir=\"{readyToRunDir}\"" ) )
+						{
+							return ExitCode.Failure;
+						}
 
-					BuildDisplay.Status( "Check the ReadyToRun images' compiler" );
-					var problems = ReadyToRunImages.Verify( readyToRunDir, managedDir, crossgen2Dir, dotnetDir );
-					foreach ( var problem in problems )
-						Log.Error( problem );
-					if ( problems.Count > 0 )
-					{
-						// Nothing left for a launcher to load
-						if ( Directory.Exists( readyToRunDir ) )
-							Directory.Delete( readyToRunDir, true );
-						return ExitCode.Failure;
+						BuildDisplay.Status( $"Check the {rid} ReadyToRun images' compiler" );
+						var problems = ReadyToRunImages.Verify( readyToRunDir, managedDir, crossgen2Dir, dotnetDir );
+						foreach ( var problem in problems )
+							Log.Error( problem );
+						if ( problems.Count > 0 )
+						{
+							// Nothing left for a launcher to load
+							if ( Directory.Exists( readyToRunDir ) )
+								Directory.Delete( readyToRunDir, true );
+							return ExitCode.Failure;
+						}
+						Log.Info( $"ReadyToRun images in {readyToRunDir} are {ReadyToRunImages.IdentifierOf( Path.Combine( crossgen2Dir, "tools", "crossgen2.exe" ) )}'s, of runtime commit {ReadyToRunImages.CommitOf( Path.Combine( crossgen2Dir, "tools", "crossgen2.exe" ) )}" );
 					}
-					Log.Info( $"ReadyToRun images in {readyToRunDir} are {ReadyToRunImages.IdentifierOf( Path.Combine( crossgen2Dir, "tools", "crossgen2.exe" ) )}'s, of runtime commit {ReadyToRunImages.CommitOf( Path.Combine( crossgen2Dir, "tools", "crossgen2.exe" ) )}" );
 				}
 
 				if ( OperatingSystem.IsLinux() && !StageLinuxRuntime( rootDir ) )
