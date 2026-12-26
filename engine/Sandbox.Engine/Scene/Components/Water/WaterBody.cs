@@ -109,6 +109,7 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		attributes.Set( "SurfaceNormal", WorldRotation.Up );
 		UpdateReflectionPlane( attributes );
 		SetOverlayAttributes( attributes );
+		SetCutoutAttributes( attributes );
 	}
 
 	/// <summary>
@@ -296,6 +297,7 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		_surfaceAttributes.Forget();
 		_reflectionSkies.Clear();
 		DestroyOverlays();
+		DestroyCutouts();
 		_boundsUndoScope?.Dispose();
 		_boundsUndoScope = null;
 		_boundsDragFrame = null;

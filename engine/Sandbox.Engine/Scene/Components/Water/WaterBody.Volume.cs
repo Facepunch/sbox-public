@@ -47,7 +47,7 @@ public sealed partial class WaterBody
 			return false;
 
 		var point = ToSurface( worldPosition );
-		return InFootprint( worldPosition ) && point.z <= SampleHeight( point ) && point.z >= -WorldDepth;
+		return InFootprint( worldPosition ) && point.z <= SampleHeight( point ) && point.z >= -WorldDepth && !IsCutOut( worldPosition );
 	}
 
 	/// <summary>
@@ -98,7 +98,7 @@ public sealed partial class WaterBody
 		if ( !Clip( SampleHeight( start ) - start.z, SampleHeight( end ) - end.z )
 			|| !Clip( start.z + WorldDepth, end.z + WorldDepth ) )
 			return 0;
-		return MathF.Max( 0, to - from );
+		return SubtractCutouts( foot, head, from, to );
 
 		bool Clip( float a, float b )
 		{

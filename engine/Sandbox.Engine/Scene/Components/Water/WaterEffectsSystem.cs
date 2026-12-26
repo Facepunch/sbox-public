@@ -137,7 +137,7 @@ internal sealed class WaterEffectsSystem : GameObjectSystem<WaterEffectsSystem>
 		WaterBody surface = null;
 		foreach ( var water in _waters )
 		{
-			if ( !water.InFootprint( current.Position ) || water.WaveDistance( current.Position ) > 0 || water.WaveDistance( head ) < 0 )
+			if ( !water.InFootprint( current.Position ) || water.IsCutOut( current.Position ) || water.WaveDistance( current.Position ) > 0 || water.WaveDistance( head ) < 0 )
 				continue;
 
 			if ( !surface.IsValid() || (surface.Ocean && !water.Ocean) )

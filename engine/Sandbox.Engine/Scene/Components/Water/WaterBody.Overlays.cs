@@ -22,7 +22,7 @@ public sealed partial class WaterBody
 		for ( int i = _surfaceQueries.Count - 1; i >= 0; i-- )
 		{
 			var water = _surfaceQueries[i];
-			if ( !water.Active || !water.InFootprint( position ) || water.SurfaceDistance( position ) < -water.WorldDepth )
+			if ( !water.Active || !water.InFootprint( position ) || water.SurfaceDistance( position ) < -water.WorldDepth || water.IsCutOut( position ) )
 				_surfaceQueries.RemoveAt( i );
 		}
 

@@ -193,6 +193,7 @@ struct PixelInput
 #include "sbox/pixel.slangh"
 #include "sbox/water/detail.slangh"
 #include "sbox/water/overlays.slangh"
+#include "sbox/water/cutouts.slangh"
 
 // A WaterBody draws the surface twice, the underside with flipped winding, so each draw shows one side.
 RenderState( CullMode, BACK );
@@ -267,6 +268,9 @@ float WaterFresnel( float cosine )
 	m.Normal = underwater ? -normal : normal;
 	m.Roughness = max( 0.001, g_fRoughness );
 	float4 overlay = SampleWaterOverlays( point, normal, m.Roughness );
+	// Discard cutout holes after screen derivatives above have run in uniform control flow.
+	if ( WaterIsCutOut( m.WorldPosition ) )
+		discard;
 
 	// Keep colour-pass bindings out of the depth variant.
 #if ( S_MODE_DEPTH )
