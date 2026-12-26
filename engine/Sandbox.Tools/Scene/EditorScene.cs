@@ -422,6 +422,8 @@ public static class EditorScene
 			Game.ActiveScene = null;
 		}
 
+		Sandbox.Platform.Chat.Reset();
+
 		Game.IsClosing = false;
 
 		Sound.StopAll( 0.5f );

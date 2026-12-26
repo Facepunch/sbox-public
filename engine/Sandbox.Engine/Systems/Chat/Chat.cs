@@ -20,8 +20,22 @@ public static partial class Chat
 
 	/// <summary>
 	/// Whether the built-in chat UI overlay should be shown.
+	/// Defaults to <see cref="PlatformSettings.ChatShowUI"/> and can be overridden at runtime
+	/// for the active game session (for example by an addon implementing a custom chat UI).
 	/// </summary>
-	public static bool ShowUI => ProjectSettings.Platform.ChatShowUI;
+	public static bool ShowUI
+	{
+		get => GlobalContext.Game.ChatShowUIOverride ?? ProjectSettings.Platform.ChatShowUI;
+		set => GlobalContext.Game.ChatShowUIOverride = value;
+	}
+
+	/// <summary>
+	/// Reset any runtime <see cref="ShowUI"/> override back to <see cref="PlatformSettings.ChatShowUI"/>.
+	/// </summary>
+	internal static void Reset()
+	{
+		GlobalContext.Game.ChatShowUIOverride = null;
+	}
 
 	/// <summary>
 	/// Maximum length of a single chat message.
