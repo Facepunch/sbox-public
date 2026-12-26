@@ -57,6 +57,8 @@ public class LargeNetworkFilesDownloadTests
 	public void Cleanup()
 	{
 		Networking.System = previousSystem;
+		Networking.IsDedicatedServer = false;
+		Networking.DownloadUrl = "";
 		Connection.Local = previousLocal;
 		downloads.Reset();
 		downloads.Files.Dispose();
@@ -651,6 +653,143 @@ public class LargeNetworkFilesDownloadTests
 		Assert.IsTrue( downloads.AddFile( hostFiles, path ) );
 		downloads.StringTable.OnChangeOrAdd( downloads.StringTable.Entries[path] );
 		CollectionAssert.AreEqual( original, downloads.Files.ReadAllBytes( path ).ToArray() );
+	}
+
+	const string WebAddress = "https://files.example.com/game/";
+	readonly List<string> webRequests = new();
+
+	/// <summary>
+	/// The host is a dedicated server that has a web address for its files.
+	/// </summary>
+	void ServeFromUrl( Func<string, Stream> open )
+	{
+		Networking.IsDedicatedServer = true;
+		Networking.DownloadUrl = WebAddress;
+		downloads.OpenUrl = async ( url, token ) =>
+		{
+			webRequests.Add( url );
+			await Task.Yield();
+			return open( new Uri( url ).AbsolutePath["/game/".Length..] );
+		};
+	}
+
+	void AssertDownloaded( IEnumerable<string> names )
+	{
+		foreach ( var name in names )
+			CollectionAssert.AreEqual( hostFiles.ReadAllBytes( name ).ToArray(), downloads.Files.ReadAllBytes( name ).ToArray(), name );
+	}
+
+	static Exception NotFound() => new System.Net.Http.HttpRequestException( "Not found", null, System.Net.HttpStatusCode.NotFound );
+
+	[TestMethod]
+	public void DownloadUrlServesFilesInsteadOfTheHost()
+	{
+		var names = Advertise( count: 40, size: 4096 );
+		names.AddRange( Advertise( count: 2, size: 5 * 1024 * 1024 + 1, prefix: "huge" ) );
+		ServeFromUrl( name => new MemoryStream( hostFiles.ReadAllBytes( name ).ToArray() ) );
+
+		RunDownloadQueue();
+
+		Assert.AreEqual( 0, host.Requests.Count );
+		Assert.AreEqual( names.Count, webRequests.Count );
+		AssertDownloaded( names );
+	}
+
+	[TestMethod]
+	public void DownloadUrlMissingAndOutdatedFilesComeFromTheHost()
+	{
+		var names = Advertise( count: 20, size: 4096 );
+		ServeFromUrl( name =>
+		{
+			var index = names.IndexOf( name );
+			var data = hostFiles.ReadAllBytes( name ).ToArray();
+			if ( index < 8 ) throw NotFound();
+			if ( index == 8 ) data[0] ^= 0xFF;
+			if ( index == 9 ) data = data[..100];
+			return new MemoryStream( data );
+		} );
+
+		RunDownloadQueue();
+
+		CollectionAssert.AreEquivalent( names.Take( 10 ).ToArray(), host.Requests );
+		Assert.AreEqual( 20, webRequests.Count, "missing files don't count as an unreachable address" );
+		AssertDownloaded( names );
+	}
+
+	[TestMethod]
+	public void DownloadUrlThatDoesNotAnswerIsGivenUp()
+	{
+		var names = Advertise( count: 100, size: 512 );
+		ServeFromUrl( _ => throw new System.Net.Http.HttpRequestException( "Connection refused" ) );
+
+		RunDownloadQueue();
+
+		Assert.IsTrue( webRequests.Count < 30, $"asked {webRequests.Count} times" );
+		Assert.AreEqual( 100, host.Requests.Count );
+		AssertDownloaded( names );
+	}
+
+	sealed class SilentStream : MemoryStream
+	{
+		public override async ValueTask<int> ReadAsync( Memory<byte> buffer, CancellationToken token = default )
+		{
+			await Task.Delay( Timeout.Infinite, token );
+			return 0;
+		}
+	}
+
+	[TestMethod]
+	public void DownloadUrlStallFallsBackToTheHost()
+	{
+		var names = Advertise( count: 2, size: 4096 );
+		ServeFromUrl( _ => new SilentStream() );
+		downloads.UrlStallTimeout = TimeSpan.FromMilliseconds( 100 );
+
+		RunDownloadQueue();
+
+		CollectionAssert.AreEquivalent( names, host.Requests );
+		AssertDownloaded( names );
+	}
+
+	[TestMethod]
+	public void DownloadUrlStopsWithTheJoin()
+	{
+		var path = Advertise( count: 1, size: 4096 ).Single();
+		ServeFromUrl( name =>
+		{
+			downloads.Reset();
+			return new SilentStream();
+		} );
+
+		Assert.ThrowsException<TaskCanceledException>( RunDownloadQueue );
+		Assert.AreEqual( 0, host.Requests.Count );
+		Assert.IsFalse( downloads.Files.FileExists( path ) );
+	}
+
+	[TestMethod]
+	public void DownloadUrlIsOnlyUsedForDedicatedServers()
+	{
+		var names = Advertise( count: 2, size: 4096 );
+		ServeFromUrl( _ => throw new InvalidOperationException() );
+		Networking.IsDedicatedServer = false;
+
+		RunDownloadQueue();
+
+		Assert.AreEqual( 0, webRequests.Count );
+		AssertDownloaded( names );
+	}
+
+	[TestMethod]
+	[DataRow( "https://files.example.com/game", "https://files.example.com/game/models/a%20b%23.vmdl_c?crc=000000000000002a" )]
+	[DataRow( "https://files.example.com/game/?key=1", "https://files.example.com/game/models/a%20b%23.vmdl_c?crc=000000000000002a" )]
+	[DataRow( "http://localhost:8080", "http://localhost:8080/models/a%20b%23.vmdl_c?crc=000000000000002a" )]
+	[DataRow( "http://files.example.com", null )]
+	[DataRow( "file:///c:/files", null )]
+	[DataRow( "files.example.com", null )]
+	[DataRow( "", null )]
+	public void DownloadUrlHasToBeHttps( string address, string expected )
+	{
+		Assert.AreEqual( expected, LargeNetworkFiles.GetDownloadUrl( address, "models/a b#.vmdl_c", new( 1, 42 ) ) );
 	}
 
 	/// <summary>

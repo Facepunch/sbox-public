@@ -355,6 +355,12 @@ internal partial class LargeNetworkFiles
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource( owner.Token );
 		try
 		{
+			files = await DownloadFromUrl( files, owner, item =>
+			{
+				LoadingScreen.Title = $"Downloading Files ({++completed}/{total})";
+				LoadingScreen.Subtitle = item.Targets[0].Name;
+			} );
+
 			foreach ( var item in files )
 			{
 				var info = item.Info;
@@ -420,14 +426,12 @@ internal partial class LargeNetworkFiles
 	{
 		owner.Check();
 		var info = download.Info;
-		bool StillNeeded( string path ) => StringTable.Entries.TryGetValue( path, out var entry )
-			&& entry.Read<LargeFileInfo>() == info && !owner.Files.FileExists( path.NormalizeFilename( true ) );
 
 		// Prefer a pinned revision. A live entry can be replaced during the transfer.
 		var (name, source) = download.Targets.FirstOrDefault( t => t.Patch is not null );
 		for ( int attempt = 0; attempt < MaxAttempts; attempt++ )
 		{
-			if ( source is null ) name = download.Targets.FirstOrDefault( t => StillNeeded( t.Name ) ).Name;
+			if ( source is null ) name = download.Targets.FirstOrDefault( t => StillNeeded( t.Name, info, owner ) ).Name;
 			if ( name is null ) return;
 			if ( AssetDownloadCache.DebugNetworkFiles ) Log.Info( $"Download file {name}" );
 			if ( attempt > 0 ) Log.Info( $"Retrying download of {name} ({attempt + 1}/{MaxAttempts})" );
@@ -436,27 +440,36 @@ internal partial class LargeNetworkFiles
 				var request = new RequestFile( name, source?.Mount.Key, source?.Version ?? 0, offset );
 				var reply = await owner.Host.SendRequest( request, token );
 				owner.Check();
-				if ( source is null && !StillNeeded( name ) ) return null;
+				if ( source is null && !StillNeeded( name, info, owner ) ) return null;
 				return reply is byte[] part && part.Length == Math.Min( PartSize, info.Size - offset ) ? part : null;
 			}, token );
 			owner.Check();
 			if ( path is null ) continue;
 
-			foreach ( var (target, patch) in download.Targets )
-			{
-				if ( patch is not null ) patch.Changes[target] = path;
-				else if ( StillNeeded( target ) )
-				{
-					owner.Files.AddAbsFile( target, path );
-					downloadQueue.Remove( target );
-				}
-			}
+			UseDownload( download, path, owner );
 			return;
 		}
 
 		// Live files can change while a client is joining. A pinned revision must match exactly.
 		if ( source is not null ) throw new InvalidDataException( $"Failed to download asset {name}." );
 		Log.Warning( $"Failed to download file {name}!" );
+	}
+
+	// Live files can change or disappear while we're downloading them.
+	bool StillNeeded( string path, LargeFileInfo info, Join owner ) => StringTable.Entries.TryGetValue( path, out var entry )
+		&& entry.Read<LargeFileInfo>() == info && !owner.Files.FileExists( path.NormalizeFilename( true ) );
+
+	void UseDownload( Download download, string path, Join owner )
+	{
+		foreach ( var (target, patch) in download.Targets )
+		{
+			if ( patch is not null ) patch.Changes[target] = path;
+			else if ( StillNeeded( target, download.Info, owner ) )
+			{
+				owner.Files.AddAbsFile( target, path );
+				downloadQueue.Remove( target );
+			}
+		}
 	}
 
 	internal void NetworkInitialize( GameNetworkSystem instance )
