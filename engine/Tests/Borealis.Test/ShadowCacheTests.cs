@@ -147,6 +147,48 @@ public class ShadowCacheTests
 	}
 
 	/// <summary>
+	/// A light that kept still while no view saw it caches on the first frame it's seen, instead of drawing everything until it
+	/// has been in view for as long as a caster takes to settle. One that has just moved doesn't.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ALightThatComesIntoViewCachesAtOnceUnlessItJustMoved( bool moved )
+	{
+		var world = new RenderWorld();
+		world.Lighting.SunColor = Color.Black;
+		StaticBox( world, new Vector3( 100, 0, -20 ) );
+		var light = new LightObject( LightObject.LightKind.Point, new Transform( new Vector3( 100, 0, 0 ) ) ) { Radius = 50 };
+		world.Add( light );
+
+		var view = LookingDownX();
+		var ahead = view.Rotation;
+		using var system = new RenderSystem();
+		try
+		{
+			view.Rotation = Rotation.FromYaw( 180 );
+			view.Update();
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( 0, system.ShadowMaps.Passes.Length, "out of view" );
+
+			Borealis.Shadows.SettledCasters.Reset( settled: true );
+			if ( moved ) light.Transform = new Transform( new Vector3( 100, 5, 0 ) );
+			view.Rotation = ahead;
+			view.Update();
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( moved ? 0 : 6, StaticCacheViews( system ), "the first frame it's seen" );
+
+			CollectAndPrepare( system, world, view );
+			Assert.AreEqual( 0, StaticCacheViews( system ), "drawn once at most" );
+			Assert.AreEqual( !moved, system.ShadowMaps.Passes.ToArray().All( p => p.CachedStatic is not null ), "the map copies the cache" );
+		}
+		finally
+		{
+			Borealis.Shadows.SettledCasters.Reset();
+		}
+	}
+
+	/// <summary>
 	/// A cached light's cache holds the casters that aren't static but have settled too, and its updates draw only the rest. A
 	/// settled caster that moves within its reach draws the cache again without it, and it's drawn live while it moves; one
 	/// out of its reach leaves the cache alone. Once the caster has settled again, and the cache is as old as a caster takes
