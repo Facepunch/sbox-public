@@ -109,14 +109,67 @@ public static partial class Storage
 	}
 
 	/// <summary>
-	/// How long a download can go without moving before we give up on it
+	/// How long a download can go without transferring bytes before we give up on it
 	/// </summary>
-	const double StallTimeout = 60.0;
+	internal const double StallTimeout = 60.0;
+
+	/// <summary>
+	/// How long Steam can spend verifying, unpacking, or committing an item once all bytes have arrived
+	/// </summary>
+	internal const double VerifyTimeout = 300.0;
+
+	/// <summary>
+	/// How long an unattended dedicated server tolerates a paused transfer before giving up on it
+	/// </summary>
+	internal const double DedicatedServerStallTimeout = 180.0;
 
 	/// <summary>
 	/// How long after we ask for a download we wait for Steam to start on it
 	/// </summary>
-	const double StartGrace = 15.0;
+	internal const double StartGrace = 15.0;
+
+	/// <summary>
+	/// Tracks byte and state progress during a Workshop download so Steam's post-transfer
+	/// verify/unpack/commit phase is not misclassified as a network stall.
+	/// </summary>
+	internal struct DownloadStallTracker
+	{
+		ulong lastBytes;
+		ItemState lastState;
+		double lastMoved;
+		readonly double asked;
+
+		internal DownloadStallTracker( InstallInfo initial, double now )
+		{
+			lastBytes = initial?.BytesDownloaded ?? 0;
+			lastState = initial?.State ?? ItemState.None;
+			lastMoved = now;
+			asked = now;
+		}
+
+		internal bool CheckStalled( InstallInfo item, double now, bool isDedicatedServer )
+		{
+			if ( item is not null && (item.BytesDownloaded != lastBytes || item.State != lastState) )
+			{
+				lastBytes = item.BytesDownloaded;
+				lastState = item.State;
+				lastMoved = now;
+				return false;
+			}
+
+			// Once all bytes are received, Steam stops advancing BytesDownloaded while verifying,
+			// unpacking, and committing files on disk.
+			var isVerifying = item is { BytesTotal: > 0 } && item.BytesDownloaded >= item.BytesTotal;
+			var timeout = isVerifying
+				? VerifyTimeout
+				: (isDedicatedServer ? DedicatedServerStallTimeout : StallTimeout);
+
+			if ( now - lastMoved > timeout )
+				return true;
+
+			return !isVerifying && item is { IsDownloading: false } && item.NeedsDownload() && now - asked >= StartGrace;
+		}
+	}
 
 	/// <summary>
 	/// How old an answer Steam can give when checking an installed item is the latest. A load asks twice in a few
@@ -234,9 +287,7 @@ public static partial class Storage
 		if ( requested.ContainsKey( id ) || await NeedsDownloadAsync( item, token, addons is not null ) )
 		{
 			var completion = RequestDownload( id );
-			var lastBytes = item.BytesDownloaded;
-			var lastMoved = RealTime.NowDouble;
-			var asked = RealTime.NowDouble;
+			var stallTracker = new DownloadStallTracker( item, RealTime.NowDouble );
 
 			while ( !completion.IsCompleted )
 			{
@@ -246,13 +297,7 @@ public static partial class Storage
 				item = GetInstallInfo( id );
 				if ( item is not null ) progress?.Invoke( item );
 
-				if ( item is not null && item.BytesDownloaded != lastBytes )
-				{
-					lastBytes = item.BytesDownloaded;
-					lastMoved = RealTime.NowDouble;
-				}
-				else if ( RealTime.NowDouble - lastMoved > StallTimeout ||
-					(item is { IsDownloading: false } && item.NeedsDownload() && RealTime.NowDouble - asked >= StartGrace) )
+				if ( stallTracker.CheckStalled( item, RealTime.NowDouble, Application.IsDedicatedServer ) )
 				{
 					FailDownload( id, Stalled );
 				}
