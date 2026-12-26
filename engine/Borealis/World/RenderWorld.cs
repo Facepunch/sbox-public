@@ -518,6 +518,9 @@ public sealed class RenderWorld
 		Delete( obj );
 		obj.World = null;
 		obj.Index = -1;
+
+		// Out of every world: the device frees its records
+		if ( obj is AggregateObject aggregate ) aggregate.Release();
 	}
 
 	/// <summary>

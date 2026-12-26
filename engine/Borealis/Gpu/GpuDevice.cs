@@ -192,6 +192,14 @@ public abstract class GpuDevice
 	}
 
 	/// <summary>
+	/// An aggregate taken out of its last world (<see cref="AggregateObject.Releases"/>): the device frees its records once the
+	/// frames that could read them are done.
+	/// </summary>
+	internal virtual void ReleaseAggregate( AggregateObject aggregate )
+	{
+	}
+
+	/// <summary>
 	/// A view (<see cref="GpuContext.GpuDrivenCull.View"/>) that won't draw again, from its owner as it disposes it: the device
 	/// forgets what it kept of the view's draws, which otherwise holds the view and what it last drew.
 	/// </summary>
