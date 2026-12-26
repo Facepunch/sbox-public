@@ -343,6 +343,7 @@ internal sealed partial class SceneBridge
 			var viewport = gpuView.Viewport;
 			var targetSize = output is null ? viewport.Size : new Vector2( output.Width, output.Height );
 			frame.SetOutputConstants( viewport, targetSize );
+			frame.BindDepthChain( Graphics.Attributes );
 		}
 
 		// Each step writes the colour its plan says: the UI (and the copy, into an 8-bit target bound linear) gamma-encoded;
