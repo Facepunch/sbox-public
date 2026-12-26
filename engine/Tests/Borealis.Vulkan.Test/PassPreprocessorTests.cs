@@ -64,6 +64,38 @@ public class PassPreprocessorTests
 	}
 
 	[TestMethod]
+	public void GeneratedGpuDrivenCodeKeysCoverBothForms()
+	{
+		var module = PassModule.FromText( "/m.shader", """
+			#include "sbox/pass.slangh"
+			Mode( Forward );
+			[shader( "vertex" )] float4 MainVs( float3 p : POSITION ) : SV_Position { return float4( p, 1 ); }
+			#if BOREALIS_EMBEDDED_GPU_DRIVEN
+			static const float g_flForm = D_OWN;
+			#else
+			static const float g_flForm = D_CPU;
+			#endif
+			[shader( "pixel" )] float4 MainPs() : SV_Target0 { return g_flForm; }
+			""" );
+		Assert.IsTrue( module.GeneratesGpuDriven );
+
+		string Key( StageKind stage, string combo, int value ) => module.CodeKey( stage, new Dictionary<string, int>
+		{
+			[PassModule.GpuDrivenCombo] = 1,
+			["D_OWN"] = 0,
+			["D_CPU"] = 0,
+			["S_MODE_DEPTH"] = 0,
+			[combo] = value,
+		} );
+		Assert.AreNotEqual( Key( StageKind.Pixel, "D_OWN", 0 ), Key( StageKind.Pixel, "D_OWN", 1 ), "the GPU-driven code" );
+		Assert.AreNotEqual( Key( StageKind.Pixel, "D_CPU", 0 ), Key( StageKind.Pixel, "D_CPU", 1 ), "the CPU-driven layout" );
+		Assert.AreNotEqual( Key( StageKind.Pixel, "S_MODE_DEPTH", 0 ), Key( StageKind.Pixel, "S_MODE_DEPTH", 1 ), "Depth writes ids in the pixel stage" );
+		var vertex = Key( StageKind.Vertex, "S_MODE_DEPTH", 0 );
+		Assert.IsNotNull( vertex );
+		Assert.AreEqual( vertex, Key( StageKind.Vertex, "S_MODE_DEPTH", 1 ), "the generated vertex entry ignores Depth" );
+	}
+
+	[TestMethod]
 	public void ChainsUpToTheDepthExpand()
 	{
 		Assert.AreEqual( true, PassPreprocessor.Holds( "D0 == 7", Chain( 32 ) ), "32 defines deep" );

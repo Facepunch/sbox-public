@@ -573,7 +573,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>Defines vfx gives every program, which the core includes test.</summary>
-	static Dictionary<string, string> Defines( StageKind stage ) => new()
+	internal static Dictionary<string, string> Defines( StageKind stage ) => new()
 	{
 		["SHADER_MODEL"] = "60",
 		["PROGRAM"] = stage switch { StageKind.Vertex => "1", StageKind.Compute => "6", StageKind.Task => "9", StageKind.Mesh => "10", _ => "2" },

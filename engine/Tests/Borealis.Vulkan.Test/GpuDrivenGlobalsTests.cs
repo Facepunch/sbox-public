@@ -16,14 +16,14 @@ namespace BorealisVulkanTests;
 [TestClass]
 public class GpuDrivenGlobalsTests
 {
-	static (SlangCompiler Compiler, string Shaders) Compiler()
+	static (SlangCompiler Compiler, string Shaders) Compiler( bool useOffline = true, bool share = false )
 	{
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "sbox", "gpu_driven.slangh" ) ) );
 		if ( core is null ) Missing.Content( "No core shaders" );
 		var native = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
 		if ( !File.Exists( Path.Combine( native, EngineFolders.Library( "slang" ) ) ) ) Missing.Content( "The engine's Slang isn't built" );
 		var shaders = Path.Combine( core, "shaders" );
-		return (new SlangCompiler( native, [shaders] ), shaders);
+		return (new SlangCompiler( native, [shaders] ) { UseOffline = useOffline, SameCode = share ? new( StringComparer.Ordinal ) : null }, shaders);
 	}
 
 	// A graphics pass module (game/templates/graphics_pass.shader) with a GPU-driven vertex stage that calls ProcessVertex; READS_GLOBALS
@@ -575,6 +575,106 @@ public class GpuDrivenGlobalsTests
 		Assert.IsNotNull( compiler.CompilePass( module, StageKind.Pixel, GpuDrivenValues( module, StageKind.Pixel, 0 ) ).Stage.Spirv, "the CPU-driven stage compiles" );
 		var error = Assert.ThrowsException<ShaderCompileException>( () => compiler.CompilePass( module, StageKind.Pixel, GpuDrivenValues( module, StageKind.Pixel, 1 ) ) );
 		StringAssert.Contains( error.Errors, "g_tLayers[2] is an array" );
+	}
+
+	// D_DETAIL and D_SCALE are read only by conditions with block comments, the first also needing the compiler's own defines
+	// (VULKAN and the generated form's); D_UNUSED is read by nothing
+	const string SharedCombosPixelProgram = """
+		#include "system.fxc"
+		#include "common/shared.hlsl"
+		struct PixelInput
+		{
+			#include "common/pixelinput.hlsl"
+		};
+		#include "common/pixel.hlsl"
+		DynamicCombo( D_DETAIL, 0..1, Sys( ALL ) );
+		DynamicCombo( D_SCALE, 0..1, Sys( ALL ) );
+		DynamicCombo( D_UNUSED, 0..1, Sys( ALL ) );
+		float g_flTestTint;
+		float4 MainPs( PixelInput i ) : SV_Target0
+		{
+			float flTint = g_flTestTint;
+		#if defined( VULKAN ) /* a comment */ && defined( BOREALIS_EMBEDDED_GPU_DRIVEN ) && D_DETAIL
+			flTint += 1.0;
+		#endif
+		#if /* a leading comment */ D_SCALE
+			flTint *= 3.0;
+		#endif
+			return flTint;
+		}
+		""";
+
+	/// <summary>
+	/// Sharing stages of the same code (<see cref="SlangCompiler.SameCode"/>) gives GPU-driven forms the same bytes as compiling
+	/// each, while those differing only in an unused combo aren't compiled twice.
+	/// </summary>
+	[TestMethod]
+	public void GpuDrivenFormsDifferingInUnusedCombosAreSharedUnchanged()
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var (sharing, _) = Compiler( useOffline: false, share: true );
+		var module = Converted( shaders, "embedded_shared_combos_test", PlainVertexProgram, SharedCombosPixelProgram );
+
+		static byte[] Bytes( CompiledPassStage stage )
+		{
+			var stream = new MemoryStream();
+			using var writer = new BinaryWriter( stream );
+			ShaderBinary.WritePassStage( writer, stage );
+			return stream.ToArray();
+		}
+
+		for ( var i = 0; i < 8; i++ )
+		{
+			var values = GpuDrivenValues( module, StageKind.Pixel, 1 );
+			values["D_DETAIL"] = i & 1;
+			values["D_SCALE"] = (i >> 1) & 1;
+			values["D_UNUSED"] = i >> 2;
+			CollectionAssert.AreEqual( Bytes( separate.CompilePass( module, StageKind.Pixel, values ) ), Bytes( sharing.CompilePass( module, StageKind.Pixel, values ) ),
+				string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) ) );
+		}
+
+		Assert.AreEqual( 0, separate.SharedStages );
+		Assert.AreEqual( 4, sharing.SharedStages, "the D_UNUSED=1 half is taken from the other" );
+	}
+
+	// An engine module whose pixel code is the same in both forms, so only the form's define tells them apart
+	const string SharedGlobalsModule = """
+		#include "sbox/pass.slangh"
+		Mode( Forward );
+		#if ( PROGRAM == VFX_PROGRAM_VS )
+		[shader( "vertex" )] float4 MainVs() : SV_Position { return 0; }
+		#endif
+		#if ( PROGRAM == VFX_PROGRAM_PS )
+		GpuDrivenVariant( 1 );
+		DynamicCombo( D_UNUSED, 0..1, Sys( ALL ) );
+		float g_flTestTint < Default( 2.0 ); >;
+		[shader( "pixel" )] float4 MainPs() : SV_Target0 { return g_flTestTint; }
+		#endif
+		""";
+
+	/// <summary>
+	/// Sharing stages doesn't give a GPU-driven form the CPU-driven one's compile, which reads <c>$Globals</c>: each fails as
+	/// it does alone, naming its own combos.
+	/// </summary>
+	[TestMethod]
+	public void SharedStagesKeepTheGlobalsError()
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var (sharing, _) = Compiler( useOffline: false, share: true );
+		var module = PassModule.FromText( Path.Combine( shaders, "gpu_driven_shared_globals_test.shader" ), SharedGlobalsModule, [shaders] );
+
+		foreach ( var unused in new[] { 0, 1 } )
+		{
+			var cpuDriven = GpuDrivenValues( module, StageKind.Pixel, 0 );
+			var gpuDriven = GpuDrivenValues( module, StageKind.Pixel, 1 );
+			cpuDriven["D_UNUSED"] = gpuDriven["D_UNUSED"] = unused;
+			Assert.IsNotNull( sharing.CompilePass( module, StageKind.Pixel, cpuDriven ).Stage.Spirv, "the CPU-driven stage compiles first" );
+
+			var expected = Assert.ThrowsException<ShaderCompileException>( () => separate.CompilePass( module, StageKind.Pixel, gpuDriven ) );
+			var error = Assert.ThrowsException<ShaderCompileException>( () => sharing.CompilePass( module, StageKind.Pixel, gpuDriven ) );
+			StringAssert.Contains( expected.Errors, "reads $Globals (g_flTestTint)" );
+			Assert.AreEqual( expected.Errors, error.Errors );
+		}
 	}
 
 	/// <summary>A folder outside the engine's shaders, where an author's modules are.</summary>
