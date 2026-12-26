@@ -58,9 +58,16 @@ public partial class ScriptControl
 		var hasError = error.HasValue;
 		_status.SetClass( "has-error", hasError );
 		_statusMessage.Text = hasError
-			? error.Value.Message.Replace( '\r', ' ' ).Replace( '\n', ' ' )
+			? FormatStatusError( error.Value )
 			: _diagnosticsPending ? "Editing…" : "No errors";
 		UpdateStatusPosition();
+	}
+
+	string FormatStatusError( Script.Diagnostic error )
+	{
+		var line = Document.LineAt( error.Span.Start ) + 1;
+		var message = (error.Message ?? "").Replace( '\r', ' ' ).Replace( '\n', ' ' );
+		return $"Ln {line}: {message}";
 	}
 
 	void UpdateStatusPosition()
