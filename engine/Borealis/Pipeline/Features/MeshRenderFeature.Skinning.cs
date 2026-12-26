@@ -23,7 +23,7 @@ internal sealed partial class MeshRenderFeature
 		foreach ( var m in mesh.MeshesForLod( lod ) )
 		{
 			foreach ( var member in CollectionsMarshal.AsSpan( skinMembers ) )
-				transforms.AddInstance( member.SkinSlots[m] );
+				transforms.AddInstance( transforms.SkinSlotsOf( member )[m] );
 		}
 
 		return first;
@@ -63,7 +63,7 @@ internal sealed partial class MeshRenderFeature
 	/// </summary>
 	public const string SkinningShader = "materials/dev/skinning_cs.vmat";
 
-	/// <summary>A model mesh's <see cref="MeshObject.SkinSlots"/> entry when the vertex cache had no room for it this frame.</summary>
+	/// <summary>A model mesh's skinning slot when the vertex cache had no room for it this frame.</summary>
 	const int NoCacheRoom = -2;
 
 	/// <summary>
@@ -81,13 +81,7 @@ internal sealed partial class MeshRenderFeature
 		}
 
 		var mesh = obj.Mesh;
-		if ( obj.SkinGeneration != transforms.Generation )
-		{
-			obj.SkinGeneration = transforms.Generation;
-			if ( obj.SkinSlots.Length != mesh.ModelMeshCount ) obj.SkinSlots = new int[mesh.ModelMeshCount];
-			obj.SkinSlots.AsSpan().Fill( -1 );
-		}
-
+		var slots = transforms.SkinSlotsFor( obj );
 		var worldBones = obj.BoneMatrices;
 		var bindPose = mesh.BindPose;
 		var objectMatrix = Matrix3x4.From( objectToWorld );
@@ -95,9 +89,9 @@ internal sealed partial class MeshRenderFeature
 		var drawn = true;
 		foreach ( var m in mesh.MeshesForLod( lod ) )
 		{
-			if ( obj.SkinSlots[m] != -1 )
+			if ( slots[m] != -1 )
 			{
-				drawn &= obj.SkinSlots[m] != NoCacheRoom;
+				drawn &= slots[m] != NoCacheRoom;
 				continue;
 			}
 
@@ -107,14 +101,14 @@ internal sealed partial class MeshRenderFeature
 			var computed = skin is not null && ((skin.BoneCount > 0 && skin.UsesVertexCache) || obj.IsDeformed || (skin.Morphs && obj.MorphSource is not null));
 			if ( skin is null || (skin.BoneCount == 0 && !skin.Morphs && !computed) )
 			{
-				obj.SkinSlots[m] = transforms.Add( objectToWorld, tint );
+				slots[m] = transforms.Add( objectToWorld, tint );
 				continue;
 			}
 
 			var cacheOffset = computed ? GpuContext.AllocateVertexCache( skin.VertexCount ) : -1;
 			if ( computed && cacheOffset < 0 )
 			{
-				obj.SkinSlots[m] = NoCacheRoom;
+				slots[m] = NoCacheRoom;
 				drawn = false;
 				continue;
 			}
@@ -122,7 +116,7 @@ internal sealed partial class MeshRenderFeature
 			// A rigid mesh that morphs or is deformed: its transform and morph entry
 			if ( skin.BoneCount == 0 )
 			{
-				var rigid = obj.SkinSlots[m] = transforms.AddMorphable( objectToWorld, tint );
+				var rigid = slots[m] = transforms.AddMorphable( objectToWorld, tint );
 				if ( computed ) AddSkinJob( obj, m, rigid, cacheOffset, transforms );
 				continue;
 			}
@@ -138,7 +132,7 @@ internal sealed partial class MeshRenderFeature
 			}
 
 			var slot = transforms.AddSkinned( obj, m, tint, skin.BlendWeightCount, skinScratch.AsSpan( 0, skin.BoneCount ) );
-			obj.SkinSlots[m] = slot;
+			slots[m] = slot;
 			if ( computed ) AddSkinJob( obj, m, slot, cacheOffset, transforms );
 		}
 
