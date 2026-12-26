@@ -43,6 +43,11 @@ public partial class Particle : IDynamicFloatContext
 	internal bool IsReleased;
 	internal uint Generation;
 
+	/// <summary>
+	/// The effect that emitted us.
+	/// </summary>
+	internal ParticleEffect Effect;
+
 	[System.Obsolete]
 	public float Random01;
 
@@ -148,6 +153,7 @@ public partial class Particle : IDynamicFloatContext
 		p.Generation++;
 		p.AttachBoneIndex = -1;
 		p.AttachTarget = null;
+		p.Effect = null;
 
 		return p;
 	}
