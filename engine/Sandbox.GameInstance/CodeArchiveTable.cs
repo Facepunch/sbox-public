@@ -15,15 +15,20 @@ internal sealed class CodeArchiveTable() : StringTable( "CodeArchive", true )
 		internal readonly ulong Checksum = checksum;
 	}
 
-	protected override void WriteSnapshotEntry( Entry entry, ref ByteStream bs ) => bs.Write( Crc64.FromBytes( entry.Data ) );
+	protected override void WriteSnapshotEntry( Connection client, Entry entry, ref ByteStream bs )
+	{
+		bs.Write( Crc64.FromBytes( entry.Data ) );
+	}
 
-	internal override void ReadSnapshot( ByteStream bs )
+	internal override void ReadSnapshot( ByteStream bs, Connection host = null )
 	{
 		Reset();
-		while ( bs.Read<string>() is { } name )
-		{
-			Entries.Add( name, new AdvertisedArchive( bs.Read<ulong>() ) { Name = name } );
-		}
+		base.ReadSnapshot( bs, host );
+	}
+
+	protected override void ReadSnapshotEntry( Connection host, string name, ref ByteStream bs )
+	{
+		Entries.Add( name, new AdvertisedArchive( bs.Read<ulong>() ) { Name = name } );
 	}
 
 	internal async Task<bool> ResolveAsync( Connection host, LoadedAssembly[] loaded, CancellationToken token )

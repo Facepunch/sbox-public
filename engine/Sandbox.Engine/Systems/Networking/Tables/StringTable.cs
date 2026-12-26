@@ -10,11 +10,15 @@ internal class StringTable
 	/// </summary>
 	private const int MaxSnapshotEntrySize = 8;
 
+	internal const int MaxEntryBytes = MaxSnapshotEntrySize * 1024 * 1024;
+
 	public readonly Dictionary<string, Entry> Entries = new();
 
 	public string Name { get; }
 	public bool Compressed { get; }
 	public bool HasChanged => changed.Count > 0 || removed.Count > 0;
+
+	internal virtual bool CachedForRejoin => false;
 
 	/// <summary>
 	/// Called when a table entry is changed or added from the network
@@ -87,7 +91,10 @@ internal class StringTable
 		}
 		else
 		{
-			entry = new Entry { Name = name, Data = assemblyBytes };
+			entry = CreateEntry();
+			entry.Name = name;
+			entry.Data = assemblyBytes;
+
 			Entries[name] = entry;
 			Log.Trace( $"Added {name} [{assemblyBytes.Length}]" );
 		}
@@ -98,10 +105,12 @@ internal class StringTable
 		return entry;
 	}
 
+	protected virtual Entry CreateEntry() => new();
+
 	public class Entry
 	{
 		public string Name { get; set; }
-		public byte[] Data { get; set; }
+		public virtual byte[] Data { get; set; }
 
 		/// <summary>
 		/// Read an unmanaged struct from the data
@@ -131,36 +140,41 @@ internal class StringTable
 		bs.Write( InternalMessageType.TableSnapshot );
 		bs.Write( Name );
 
-		BuildSnapshotMessage( ref bs );
+		BuildSnapshotMessage( ref bs, source );
 		source.SendStream( bs );
 
 		bs.Dispose();
 	}
 
-	internal virtual void ReadSnapshot( ByteStream bs )
+	internal virtual void ReadSnapshot( ByteStream bs, Connection host = null )
 	{
-		while ( true )
+		while ( bs.Read<string>() is { } name )
 		{
-			var key = bs.Read<string>();
-			if ( key == null ) break;
-			var data = bs.ReadArraySpan<byte>( 1024 * 1024 * MaxSnapshotEntrySize );
-			Set( key, data.ToArray() );
+			ReadSnapshotEntry( host, name, ref bs );
 		}
 
 		OnSnapshot?.Invoke();
 	}
 
+	protected virtual void ReadSnapshotEntry( Connection host, string name, ref ByteStream bs )
+	{
+		Set( name, bs.ReadArray<byte>( MaxEntryBytes ) );
+	}
+
 	/// <summary>
 	/// Writes the join payload for one entry. Live updates always carry the entry's data.
 	/// </summary>
-	protected virtual void WriteSnapshotEntry( Entry entry, ref ByteStream bs ) => bs.WriteArray( entry.Data );
-
-	internal void BuildSnapshotMessage( ref ByteStream bs )
+	protected virtual void WriteSnapshotEntry( Connection client, Entry entry, ref ByteStream bs )
 	{
-		foreach ( var entry in Entries )
+		bs.WriteArray( entry.Data );
+	}
+
+	internal void BuildSnapshotMessage( ref ByteStream bs, Connection client = null )
+	{
+		foreach ( var entry in Entries.Values )
 		{
-			bs.Write( entry.Value.Name );
-			WriteSnapshotEntry( entry.Value, ref bs );
+			bs.Write( entry.Name );
+			WriteSnapshotEntry( client, entry, ref bs );
 		}
 
 		bs.Write( (string)null );

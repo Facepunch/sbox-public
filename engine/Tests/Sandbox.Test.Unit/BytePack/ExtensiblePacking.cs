@@ -149,11 +149,13 @@ public class ExtensiblePackingTest
 			EngineVersion = Protocol.Network,
 			ApiVersion = Protocol.Api,
 			UserData = new() { ["avatar"] = "1" },
-			HandshakeId = Guid.NewGuid()
+			HandshakeId = Guid.NewGuid(),
+			TableManifest = System.Security.Cryptography.SHA256.HashData( "cached file"u8 )
 		};
 		var userCopy = tl.FromBytes<UserInfo>( tl.ToBytes( userInfo ) );
 		Assert.AreEqual( userInfo.Name, userCopy.Name );
 		Assert.AreEqual( userInfo.ApiVersion, userCopy.ApiVersion );
+		CollectionAssert.AreEqual( userInfo.TableManifest, userCopy.TableManifest );
 
 		var welcome = new Welcome { HandshakeId = Guid.NewGuid(), SceneResource = 123456UL };
 		Assert.AreEqual( welcome, tl.FromBytes<Welcome>( tl.ToBytes( welcome ) ) );

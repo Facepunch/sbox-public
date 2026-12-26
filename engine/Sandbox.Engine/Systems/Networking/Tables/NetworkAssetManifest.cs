@@ -75,7 +75,7 @@ internal sealed record NetworkAssetManifest( Dictionary<string, FileInfo> Files,
 		return new( entries, bytes );
 	}
 
-	static bool IsAsset( string path ) =>
+	internal static bool IsAsset( string path ) =>
 		WorkshopFileSystem.IsContentFile( path ) && path == path.NormalizeFilename( true ).TrimStart( '/' )
 		&& Zio.UPath.TryParse( "/" + path, out var key ) && key.FullName == "/" + path
 		&& !path.StartsWith( ".bin/", StringComparison.Ordinal )

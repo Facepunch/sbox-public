@@ -43,6 +43,7 @@ internal partial class LargeNetworkFiles
 	/// </summary>
 	public void Reset()
 	{
+		CancelPrecheck();
 		Resetting?.Invoke();
 		var reads = Task.WhenAll( patched.Select( mount => mount.PendingReads ).Concat( liveReads ) );
 		RestoreMounts();
@@ -141,6 +142,30 @@ internal partial class LargeNetworkFiles
 		RedirectFileSystem?.RemoveRedirect( entry.Name );
 	}
 
+	LargeFilePrecheck activePrecheck;
+
+	bool CanCheckInitialFiles =>
+		!Application.IsEditor
+		&& downloadQueue.Count == 0
+		&& RedirectFileSystem is { Files.Count: 0 };
+
+	internal void BeginPrecheck( NetworkAssetManifest previous )
+	{
+		CancelPrecheck();
+
+		if ( !CanCheckInitialFiles )
+			return;
+
+		activePrecheck = new();
+		activePrecheck.Start( EngineFileSystem.Mounted, previous );
+	}
+
+	internal void CancelPrecheck()
+	{
+		activePrecheck?.Cancel();
+		activePrecheck = null;
+	}
+
 	static readonly ProfileScope CpuReadInitialFiles = new( "Join.CheckInitialLargeFiles" );
 	static readonly ProfileScope CpuParallelInitialFiles = new( "Join.ParallelInitialLargeFiles" );
 
@@ -149,24 +174,30 @@ internal partial class LargeNetworkFiles
 		Log.Info( "Checking for network files.." );
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 
+		var precheck = activePrecheck;
+		CancelPrecheck();
+
 		using ( CpuReadInitialFiles.Start() )
 		{
-			if ( !TryRefreshInitialFiles() )
+			if ( !TryRefreshInitialFiles( precheck ) )
 				Refresh();
 		}
 
-		Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
+		Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s ({precheck?.Hits ?? 0}/{StringTable.Entries.Count} prechecked)" );
 	}
 
 	readonly record struct AdvertisedFile( string Name, LargeFileInfo Info );
 	readonly record struct LocalCopy( bool MatchesMounted, string CachePath );
 
-	bool TryRefreshInitialFiles()
+	bool TryRefreshInitialFiles( LargeFilePrecheck precheck )
 	{
-		if ( Application.IsEditor || StringTable.Entries.Count <= 1 ) return false;
+		if ( StringTable.Entries.Count <= 1 )
+			return false;
 
 		using var mounts = BaseFileSystem.KeepMountsStable();
-		if ( RedirectFileSystem?.Files.Count != 0 || downloadQueue.Count != 0 ) return false;
+
+		if ( !CanCheckInitialFiles )
+			return false;
 
 		var files = new AdvertisedFile[StringTable.Entries.Count];
 		var names = new HashSet<string>( files.Length, StringComparer.OrdinalIgnoreCase );
@@ -186,8 +217,15 @@ internal partial class LargeNetworkFiles
 		try
 		{
 			using var parallel = CpuParallelInitialFiles.Start();
-			JobDispatcher.For( files.Length, (mounted, files, copies), static ( input, i ) =>
-				input.copies[i] = FindLocalCopy( input.mounted, input.files[i].Name, input.files[i].Info ), itemsPerBatch: 1, maxDegreeOfParallelism: 8 );
+
+			JobDispatcher.For( files.Length, (mounted, files, copies, precheck), static ( input, i ) =>
+			{
+				var file = input.files[i];
+
+				input.copies[i] = input.precheck?.Matches( input.mounted, file.Name, file.Info ) == true
+					? new LocalCopy( true, null )
+					: FindLocalCopy( input.mounted, file.Name, file.Info );
+			}, itemsPerBatch: 1, maxDegreeOfParallelism: 8 );
 		}
 		catch ( IOException )
 		{

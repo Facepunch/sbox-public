@@ -17,7 +17,7 @@ internal partial class GameInstanceDll
 	public readonly CodeArchiveTable CodeArchiveTable = new();
 
 	// Keep the table across scripting resets: a restarted handshake reuses the network system's registrations.
-	readonly StringTable ScriptTable = new( "Scripts", true );
+	readonly JoinFileTable ScriptTable = new( "Scripts" );
 
 	/// <summary>
 	/// Live script updates can execute once the initial assemblies, packages and script snapshot are ready.
@@ -290,8 +290,10 @@ internal partial class GameInstanceDll
 		system.InstallTable( NetworkedConfigFiles.StringTable );
 		system.InstallTable( NetworkedLangFiles.StringTable );
 		system.InstallTable( NetworkedLargeFiles.StringTable );
-		NetworkedLargeFiles.Sources = NetworkSources;
 		system.InstallTable( ReplicatedConvars.StringTable );
+
+		system.LargeFiles = NetworkedLargeFiles;
+		NetworkedLargeFiles.Sources = NetworkSources;
 
 		//
 		// Config

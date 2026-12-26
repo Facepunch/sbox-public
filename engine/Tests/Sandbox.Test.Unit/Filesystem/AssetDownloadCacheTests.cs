@@ -29,7 +29,7 @@ public class AssetDownloadCacheTests
 			File.SetLastWriteTimeUtc( abandoned, DateTime.UtcNow.AddDays( -2 ) );
 
 			// Act
-			cache.RemoveAbandonedWrites();
+			HostAssetCache.RemoveAbandonedWrites( folder );
 
 			// Assert
 			Assert.IsTrue( File.Exists( older ) );
