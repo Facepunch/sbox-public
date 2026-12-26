@@ -14,6 +14,20 @@ public sealed partial class Device
 	/// </summary>
 	static bool UnrollsCountedDraws( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp;
 
+	/// <summary>
+	/// On KosmicKrisp the same vertex can land at a slightly different depth in the prepass and the forward pass, so animated
+	/// cutouts (foliage in wind) fail the forward pass's equal depth test and leave holes. Marking vertex positions
+	/// (<see cref="SpirvInvariance"/>) stops it. <c>BOREALIS_INVARIANT_POSITIONS=0</c> or <c>=1</c> overrides it.
+	/// </summary>
+	static bool WantsInvariantPositions( uint driverId ) => Environment.GetEnvironmentVariable( "BOREALIS_INVARIANT_POSITIONS" ) switch
+	{
+		"0" => false,
+		"1" => true,
+		_ => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp
+	};
+
+	bool invariantPositions;
+
 	/// <summary>Number of entries in <see cref="IndirectCounts"/>.</summary>
 	internal const int IndirectCountWords = 1 << 16;
 
