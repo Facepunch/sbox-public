@@ -1042,8 +1042,36 @@ public sealed partial class PassModule
 	/// </summary>
 	internal string CodeKey( StageKind stage, IReadOnlyDictionary<string, int> values )
 	{
+		var own = LinesKey( stage, values );
+		if ( own is null || !GeneratesForm( stage, values ) ) return own;
+
+		// The generated entry also depends on the CPU stage's record layout and whether the pixel stage writes ids.
+		var cpu = LinesKey( stage, new Dictionary<string, int>( values, StringComparer.Ordinal ) { [GpuDrivenCombo] = 0 } );
+		var writesIds = stage == StageKind.Pixel && values.GetValueOrDefault( "S_MODE_DEPTH" ) != 0;
+		return cpu is null ? null : $"{cpu}|{own}|{writesIds}";
+	}
+
+	internal bool GeneratesForm( StageKind stage, IReadOnlyDictionary<string, int> values ) =>
+		values.GetValueOrDefault( GpuDrivenCombo ) == 1 && stage is StageKind.Vertex or StageKind.Pixel && GeneratesGpuDriven;
+
+	// Select the same branches for stage sharing and annotation lookup as for the Slang request.
+	Dictionary<string, int> CompileValues( StageKind stage, IReadOnlyDictionary<string, int> values )
+	{
 		var all = ProgramValues( stage );
+		all["__SLANG__"] = 1;
+		foreach ( var (name, value) in SlangCompiler.Defines( stage ) )
+		{
+			if ( int.TryParse( value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number ) ) all[name] = number;
+		}
+
 		foreach ( var (name, value) in values ) all[name] = value;
+		if ( GeneratesForm( stage, values ) ) all["SURFACE_GPU_DRIVEN"] = all[EmbeddedGpuDriven.Define] = 1;
+		return all;
+	}
+
+	string LinesKey( StageKind stage, IReadOnlyDictionary<string, int> values )
+	{
+		var all = CompileValues( stage, values );
 		List<string> lines;
 		try
 		{
@@ -1058,7 +1086,7 @@ public sealed partial class PassModule
 		var key = new System.Text.StringBuilder( Path ).Append( '|' ).Append( stage ).Append( '|' );
 		foreach ( var (name, value) in all.OrderBy( v => v.Key, StringComparer.Ordinal ) )
 		{
-			if ( named.Contains( name ) ) key.Append( name ).Append( '=' ).Append( value ).Append( ';' );
+			if ( name == GpuDrivenCombo || named.Contains( name ) ) key.Append( name ).Append( '=' ).Append( value ).Append( ';' );
 		}
 
 		// A comment's no code: a block of render states keeps its own (// Multiply) without changing what compiles
@@ -1076,12 +1104,8 @@ public sealed partial class PassModule
 	/// them: what its globals' annotations are read from, so a global declared in two <c>#if</c> branches, of the module or of
 	/// an include, takes the active one's.
 	/// </summary>
-	public string ActiveText( StageKind stage, IReadOnlyDictionary<string, int> values )
-	{
-		var all = ProgramValues( stage );
-		foreach ( var (name, value) in values ) all[name] = value;
-		return string.Join( '\n', PassPreprocessor.ActiveLines( Path, StageText( stage ), all, Include ) );
-	}
+	public string ActiveText( StageKind stage, IReadOnlyDictionary<string, int> values ) =>
+		string.Join( '\n', PassPreprocessor.ActiveLines( Path, StageText( stage ), CompileValues( stage, values ), Include ) );
 
 	/// <summary>
 	/// The lines a stage's compile sees with these values, its includes' with them: what a material's texture inputs and
