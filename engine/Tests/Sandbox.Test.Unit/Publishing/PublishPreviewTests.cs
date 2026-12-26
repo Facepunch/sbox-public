@@ -14,7 +14,7 @@ public class PublishPreviewTests
 		{
 			await File.WriteAllBytesAsync( path, new byte[1024] );
 			using var locked = new FileStream( path, FileMode.Open, FileAccess.ReadWrite, FileShare.None );
-			var preview = await ReadPublishFile( path, "asset.bin", previewOnly: true );
+			var preview = await ReadPublishFile( new FileInfo( path ), "asset.bin", previewOnly: true );
 			Assert.AreEqual( 1024, preview.Size );
 			Assert.AreEqual( 1024L, ReadReviewFileSize( path ) );
 			Assert.AreEqual( "asset.bin", preview.Name );
@@ -44,9 +44,9 @@ public class PublishPreviewTests
 		try
 		{
 			await File.WriteAllTextAsync( path, "first" );
-			var before = await ReadPublishFile( path, "asset.bin", previewOnly: false );
+			var before = await ReadPublishFile( new FileInfo( path ), "asset.bin", previewOnly: false );
 			await File.WriteAllTextAsync( path, "other" );
-			var after = await ReadPublishFile( path, "asset.bin", previewOnly: false );
+			var after = await ReadPublishFile( new FileInfo( path ), "asset.bin", previewOnly: false );
 			Assert.AreEqual( before.Size, after.Size );
 			Assert.IsFalse( string.IsNullOrEmpty( before.Hash ) );
 			Assert.AreNotEqual( before.Hash, after.Hash );

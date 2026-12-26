@@ -52,20 +52,30 @@ public partial class ProjectPublisher
 		internal bool WorkshopOnly { get; init; }
 
 		bool NeedsHashes => !IsPreview && !WorkshopOnly;
-		bool collectingWorkshopFiles;
-		bool IndexFileNames => IsPreview || collectingWorkshopFiles;
-		readonly HashSet<string> collectedFileNames = new( StringComparer.OrdinalIgnoreCase );
+		HashSet<string> collectedFileNames;
+		Dictionary<string, HashSet<string>> shippedFilesByDirectory;
+
+		// Callers can edit the public Assets list after preparation. Index it only while collecting.
+		Sandbox.Utility.DisposeAction BeginCollection()
+		{
+			collectedFileNames = new( Assets.Count, StringComparer.OrdinalIgnoreCase );
+			foreach ( var file in Assets )
+				collectedFileNames.Add( FileKey( file.Name ) );
+
+			return new( () =>
+			{
+				collectedFileNames = null;
+				shippedFilesByDirectory = null;
+			} );
+		}
+
+		string FileKey( string path ) => IsPreview || WorkshopOnly ? path.Trim().NormalizeFilename( false, false ).TrimStart( '/' ) : path;
 
 		bool ContainsPublishedFile( string path )
 		{
-			if ( !IndexFileNames ) return Assets.Any( x => string.Equals( x.Name, path, StringComparison.OrdinalIgnoreCase ) );
 			// Publisher customization can add/remove entries through the public manifest list.
-			if ( collectedFileNames.Count != Assets.Count )
-			{
-				collectedFileNames.Clear();
-				collectedFileNames.UnionWith( Assets.Select( x => ReviewPath( x.Name ) ) );
-			}
-			return collectedFileNames.Contains( ReviewPath( path ) );
+			if ( collectedFileNames is null ) return FindAsset( path ) is not null;
+			return collectedFileNames.Contains( FileKey( path ) );
 		}
 
 		public ProjectFile FindAsset( string relativePath )
@@ -82,7 +92,6 @@ public partial class ProjectPublisher
 			Assets.Clear();
 			shippedContentRoot = null;
 			shippedCopies.Clear();
-			collectedFileNames.Clear();
 			SceneWarnings.Clear();
 			ExcludedAssets.Clear();
 			ExcludedAssetSizes.Clear();
@@ -112,6 +121,7 @@ public partial class ProjectPublisher
 			this.progress = progress;
 			IsPreview = previewOnly;
 			publishingOptions = options ?? new( project.Config.PublishUsedAssetsOnly, project.Config.Resources );
+			using var collection = BeginCollection();
 
 			//
 			// Collect localization files
@@ -162,16 +172,7 @@ public partial class ProjectPublisher
 			//
 			{
 				progress?.SetProgressMessage( "Collecting assets" );
-				// Callers can edit the public Assets list after preparation. Index it only while collecting.
-				collectingWorkshopFiles = WorkshopOnly;
-				try
-				{
-					await CollectAssets( project, cancel );
-				}
-				finally
-				{
-					collectingWorkshopFiles = false;
-				}
+				await CollectAssets( project, cancel );
 			}
 
 			//
@@ -222,6 +223,7 @@ public partial class ProjectPublisher
 				singleAsset
 			};
 
+			using var collection = BeginCollection();
 			await CollectAssets( assetList, cancel );
 
 			progress = null;
@@ -431,13 +433,13 @@ public partial class ProjectPublisher
 
 				// Add this file
 				if ( await AddFile( abs, rel ) )
-					await TryAddThumbnail( asset, cancel );
+					await TryAddThumbnail( asset, rel, cancel );
 			}
 
 			return true;
 		}
 
-		async Task TryAddThumbnail( Asset asset, CancellationToken cancel )
+		async Task TryAddThumbnail( Asset asset, string compiledPath, CancellationToken cancel )
 		{
 			if ( asset.AssetType == null ) return;
 
@@ -449,9 +451,7 @@ public partial class ProjectPublisher
 			if ( asset.AssetType.IsGameResource && !asset.AssetType.Flags.Contains( AssetTypeFlags.IncludeThumbnails ) )
 				return;
 
-			var rel = asset.GetCompiledFile( false );
-
-			var thumbName = $"{rel}.t.png";
+			var thumbName = $"{compiledPath}.t.png";
 
 			//
 			// already added
@@ -486,14 +486,38 @@ public partial class ProjectPublisher
 			return false;
 		}
 
+		bool MayHaveShippedFile( string relativePath )
+		{
+			// Most project files have no counterpart. List each directory once, but let the mounts resolve hits.
+			var split = relativePath.LastIndexOf( '/' ) + 1;
+			shippedFilesByDirectory ??= new( StringComparer.OrdinalIgnoreCase );
+			var directories = shippedFilesByDirectory.GetAlternateLookup<ReadOnlySpan<char>>();
+			if ( !directories.TryGetValue( relativePath.AsSpan( 0, split ), out var names ) )
+			{
+				var directory = relativePath[..split];
+				try
+				{
+					names = EngineFileSystem.CoreContent.FindFile( directory ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+				}
+				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+				{
+					// A directory may not be listable even when individual files are readable.
+					names = null;
+				}
+				shippedFilesByDirectory.Add( directory, names );
+			}
+
+			return names is null || names.GetAlternateLookup<ReadOnlySpan<char>>().Contains( relativePath.AsSpan( split ) );
+		}
+
 		async Task<bool> MatchesShippedFile( string absolutePath, string relativePath )
 		{
-			if ( shippedContentRoot is null ) return false;
+			if ( shippedContentRoot is null || EngineFileSystem.CoreContent is null || !MayHaveShippedFile( relativePath ) ) return false;
 
 			// A project can override a built-in file at the same virtual path. Compare the contents
 			// before skipping a file outside the shipped roots.
-			var shippedPath = EngineFileSystem.CoreContent?.GetFullPath( relativePath );
-			if ( !IsShippedContent( shippedContentRoot, shippedPath ) || !File.Exists( shippedPath ) ) return false;
+			var shippedPath = EngineFileSystem.CoreContent.GetFullPath( relativePath );
+			if ( !IsShippedContent( shippedContentRoot, shippedPath ) ) return false;
 
 			try
 			{
@@ -517,7 +541,8 @@ public partial class ProjectPublisher
 			if ( IsShippedContent( shippedContentRoot, absPath ) ) return false;
 
 			await YieldPreview();
-			if ( !System.IO.File.Exists( absPath ) )
+			var info = string.IsNullOrEmpty( absPath ) ? null : new FileInfo( absPath );
+			if ( info?.Exists != true )
 			{
 				Errors.Add( $"File not found \"{absPath}\" ({relativePath})" );
 				return false;
@@ -537,24 +562,23 @@ public partial class ProjectPublisher
 				return false;
 			}
 
-			var e = await ReadPublishFile( absPath, relativePath, !NeedsHashes );
+			var e = await ReadPublishFile( info, relativePath, !NeedsHashes );
 
 			if ( ContainsPublishedFile( relativePath ) )
 				return true;
 
 
 			Assets.Add( e );
-			if ( IndexFileNames ) collectedFileNames.Add( ReviewPath( e.Name ) );
+			collectedFileNames?.Add( FileKey( e.Name ) );
 			return true;
 		}
 
 		/// <summary>
 		/// Reads the file length and optionally its backend upload checksum.
 		/// </summary>
-		internal static async Task<ProjectFile> ReadPublishFile( string absolutePath, string relativePath, bool previewOnly )
+		internal static async Task<ProjectFile> ReadPublishFile( FileInfo info, string relativePath, bool previewOnly )
 		{
-			var info = new FileInfo( absolutePath );
-			var file = new ProjectFile { Name = relativePath, Size = (int)info.Length, AbsolutePath = absolutePath };
+			var file = new ProjectFile { Name = relativePath, Size = (int)info.Length, AbsolutePath = info.ToString() };
 			if ( !previewOnly )
 			{
 				file.Hash = await Task.Run( async () =>
@@ -707,7 +731,7 @@ public partial class ProjectPublisher
 				return;
 
 			Assets.Add( e );
-			if ( IndexFileNames ) collectedFileNames.Add( ReviewPath( e.Name ) );
+			collectedFileNames?.Add( FileKey( e.Name ) );
 		}
 
 		/// <summary>
@@ -725,6 +749,7 @@ public partial class ProjectPublisher
 
 			CodePackageReferences.Add( package.ToLower() );
 
+			using var collection = BeginCollection();
 			await AddAsset( asset );
 
 			foreach ( var a in asset.GetReferences( true ) )
