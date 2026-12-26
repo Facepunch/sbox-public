@@ -16,7 +16,9 @@ partial class StandaloneExporter
 	/// <summary>
 	/// Where, relative to the exported executable, the launcher assembly ends up.
 	/// </summary>
-	private const string LauncherAssemblyPath = "bin\\managed\\" + LauncherName + ".dll";
+	private string LauncherAssemblyPath => IsWindowsTarget
+		? "bin\\managed\\" + LauncherName + ".dll"
+		: "bin/managed/" + LauncherName + ".dll";
 
 	/// <summary>
 	/// Size of the assembly path buffer in an apphost (EMBED_MAX in the runtime's corehost).
@@ -25,16 +27,15 @@ partial class StandaloneExporter
 
 	/// <summary>
 	/// The game's executable is the standalone launcher's apphost: copied, pointed at the launcher
-	/// assembly in bin/managed, and given the game's manifest, project config, version info and
-	/// icon as PE resources. Nothing is compiled or bundled per game, and nothing loose in assets/
-	/// says what game this is - the runtime reads it back in <see cref="Standalone.LoadFromExecutable"/>.
+	/// assembly in bin/managed, and given the game's manifest and project config - as PE resources on
+	/// Windows, with version info and icon, and appended to it elsewhere. Nothing is compiled or
+	/// bundled per game, and nothing loose in assets/ says what game this is - the runtime reads it
+	/// back in <see cref="Standalone.LoadFromExecutable"/>.
 	/// </summary>
 	private void WriteExecutable()
 	{
 		var launcherDir = Path.Combine( Environment.CurrentDirectory, "bin", "managed" );
-		var template = Path.Combine( launcherDir, LauncherName + ".exe" );
-		if ( !File.Exists( template ) )
-			throw new FileNotFoundException( $"No standalone launcher at {template} - build Sandbox-Engine.slnx (it's the Sbox-Standalone project's output)" );
+		var template = LauncherTemplate( Environment.CurrentDirectory );
 
 		// The launcher assembly and its runtime config live with the rest of the engine's managed code
 		var managedDir = Path.Combine( _exportConfig.TargetDir, "bin", "managed" );
@@ -45,20 +46,42 @@ partial class StandaloneExporter
 		}
 
 		// The executable is that apphost, told where its assembly went
-		var executablePath = Path.Combine( _exportConfig.TargetDir, $"{_exportConfig.ExecutableName}.exe" );
+		var executablePath = Path.Combine( _exportConfig.TargetDir, ExecutableFileName );
 		var image = File.ReadAllBytes( template );
 		SetAppHostAssemblyPath( image, LauncherName + ".dll", LauncherAssemblyPath );
+		if ( !IsWindowsTarget )
+			ElfImage.MakePortable( image );
 		File.WriteAllBytes( executablePath, image );
 
-		// And the game is whatever its resources say
-		var title = Project.Config.Title ?? _exportConfig.ExecutableName;
-		var data = new Dictionary<string, byte[]>
-		{
-			[Standalone.ManifestResourceName] = Encoding.UTF8.GetBytes( JsonSerializer.Serialize( StandaloneManifest ) ),
-			[Standalone.ProjectConfigResourceName] = Encoding.UTF8.GetBytes( Project.Config.ToJson() ),
-		};
+		// And the game is whatever its data says
+		var manifest = JsonSerializer.Serialize( StandaloneManifest );
+		var projectConfig = Project.Config.ToJson();
 
-		PeResources.Write( executablePath, data, new PeResources.VersionInfo( title, Project.Config.Org, $"Built {_exportConfig.BuildDate:u} with s&box" ), _exportConfig.TargetIcon );
+		if ( IsWindowsTarget )
+		{
+			var title = Project.Config.Title ?? _exportConfig.ExecutableName;
+			var data = new Dictionary<string, byte[]>
+			{
+				[Standalone.ManifestResourceName] = Encoding.UTF8.GetBytes( manifest ),
+				[Standalone.ProjectConfigResourceName] = Encoding.UTF8.GetBytes( projectConfig ),
+			};
+
+			PeResources.Write( executablePath, data, new PeResources.VersionInfo( title, Project.Config.Org, $"Built {_exportConfig.BuildDate:u} with s&box" ), _exportConfig.TargetIcon );
+		}
+		else
+		{
+			StandaloneData.Append( executablePath, new Dictionary<string, string>
+			{
+				[Standalone.ManifestResourceName] = manifest,
+				[Standalone.ProjectConfigResourceName] = projectConfig,
+			} );
+
+			// Windows has no executable bit to set: whoever exports from there has to set it on the target
+			if ( OperatingSystem.IsWindows() )
+				Logger.Warning( $"Windows can't mark {ExecutableFileName} as executable. Run 'chmod +x {ExecutableFileName}' on Linux, or set its executable flag in your Steam depot, before launching it." );
+			else
+				File.SetUnixFileMode( executablePath, File.GetUnixFileMode( template ) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute );
+		}
 
 		Logger.Info( $"Wrote {executablePath}" );
 	}

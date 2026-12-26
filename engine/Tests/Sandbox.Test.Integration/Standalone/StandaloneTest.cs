@@ -27,11 +27,17 @@ public class StandaloneTest
 	// Slow: full export plus booting a second engine. PR runs skip it, master runs it.
 	[TestMethod]
 	[TestCategory( "Slow" )]
-	public async Task ExportAndRun()
+	[DataRow( ExportPlatform.Windows )]
+	[DataRow( ExportPlatform.Linux )]
+	public async Task ExportAndRun( ExportPlatform platform )
 	{
-		Missing.Windows( "a standalone export is the launcher's Windows apphost with the game in its PE resources" );
+		var windows = platform == ExportPlatform.Windows;
+		var host = windows ? OperatingSystem.IsWindows() : OperatingSystem.IsLinux();
+		var folder = windows ? "win64" : "linuxsteamrt64";
+		if ( !host && !File.Exists( Path.Combine( Environment.CurrentDirectory, "bin", "export", folder, windows ? "sbox-standalone.exe" : "sbox-standalone" ) ) )
+			Assert.Inconclusive( $"Exporting for {platform} needs its files: SboxBuild export-platform {folder}" );
 
-		var config = new ExportConfig();
+		var config = new ExportConfig { Platform = platform };
 		var tempFolderName = Guid.NewGuid().ToString();
 		config.TargetDir = Path.Combine( Path.GetTempPath(), tempFolderName, "sboxexportest" );
 		config.AppId = 480; // SpaceWar AppID
@@ -63,7 +69,7 @@ public class StandaloneTest
 			// Nothing about the game's identity is a loose file in assets/.
 			//
 			{
-				var executable = Path.Combine( config.TargetDir, $"{config.ExecutableName}.exe" );
+				var executable = Path.Combine( config.TargetDir, windows ? $"{config.ExecutableName}.exe" : config.ExecutableName );
 				Assert.IsTrue( File.Exists( executable ), "Export is missing its executable" );
 
 				foreach ( var file in new[] { "sbox-standalone.dll", "sbox-standalone.runtimeconfig.json" } )
@@ -72,7 +78,8 @@ public class StandaloneTest
 				}
 
 				// The engine's .NET runtime, which the executable looks for first, all of it
-				var runtime = Path.Combine( Environment.CurrentDirectory, "bin", "dotnet" );
+				var runtime = host ? Path.Combine( Environment.CurrentDirectory, "bin", "dotnet" )
+					: Path.Combine( Environment.CurrentDirectory, "bin", "export", folder, "dotnet" );
 				foreach ( var file in Directory.EnumerateFiles( runtime, "*", SearchOption.AllDirectories ) )
 				{
 					var relative = Path.GetRelativePath( runtime, file );
@@ -90,19 +97,36 @@ public class StandaloneTest
 				Assert.IsTrue( binFiles.Length > 0, ".bin should contain the game's assemblies" );
 				CollectionAssert.AreEquivalent( binFiles.Where( f => f.EndsWith( ".dll" ) ).ToArray(), binFiles, $".bin should only contain assemblies, has: {string.Join( ", ", binFiles )}" );
 
-				// What Windows shows for the exe (Explorer, Defender, SmartScreen) is the game, not the template it was made from
-				var versionInfo = FileVersionInfo.GetVersionInfo( executable );
-				Assert.AreEqual( project.Config.Title, versionInfo.ProductName, "Executable's version info should name the game" );
-				Assert.AreEqual( project.Config.Title, versionInfo.FileDescription, "Executable's version info should name the game" );
-				Assert.IsFalse( (versionInfo.OriginalFilename ?? "").Contains( "sbox-standalone" ), "Executable still carries the template's version info" );
-
-				// Resource names are UTF-16 in the PE resource directory, RCDATA contents are our UTF-8 JSON
 				var image = File.ReadAllBytes( executable );
-				foreach ( var resource in new[] { Standalone.ManifestResourceName, Standalone.ProjectConfigResourceName } )
+				if ( windows )
 				{
-					Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.Unicode.GetBytes( resource ) ) >= 0, $"Executable has no {resource} resource" );
+					// What Windows shows for the exe (Explorer, Defender, SmartScreen) is the game, not the template it was made from
+					if ( host )
+					{
+						var versionInfo = FileVersionInfo.GetVersionInfo( executable );
+						Assert.AreEqual( project.Config.Title, versionInfo.ProductName, "Executable's version info should name the game" );
+						Assert.AreEqual( project.Config.Title, versionInfo.FileDescription, "Executable's version info should name the game" );
+						Assert.IsFalse( (versionInfo.OriginalFilename ?? "").Contains( "sbox-standalone" ), "Executable still carries the template's version info" );
+					}
+
+					// Resource names are UTF-16 in the PE resource directory, RCDATA contents are our UTF-8 JSON
+					foreach ( var resource in new[] { Standalone.ManifestResourceName, Standalone.ProjectConfigResourceName } )
+					{
+						Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.Unicode.GetBytes( resource ) ) >= 0, $"Executable has no {resource} resource" );
+					}
+					Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.UTF8.GetBytes( $"\"Ident\":\"{project.Config.Ident}\"" ) ) >= 0, "Executable's manifest doesn't name the game" );
 				}
-				Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.UTF8.GetBytes( $"\"Ident\":\"{project.Config.Ident}\"" ) ) >= 0, "Executable's manifest doesn't name the game" );
+				else
+				{
+					// Whatever .NET SDK built the launcher, the game asks for nothing of the machine that exported it
+					Assert.IsTrue( image.AsSpan().IndexOf( "/lib64/ld-linux-x86-64.so.2\0"u8 ) >= 0, "Executable doesn't use the standard loader" );
+					Assert.IsTrue( image.AsSpan().IndexOf( "linuxbrew/.linuxbrew/lib/ld.so"u8 ) < 0, "Executable still asks for Homebrew's loader" );
+
+					var data = StandaloneData.Read( executable );
+					Assert.IsNotNull( data, "Executable carries no game data" );
+					StringAssert.Contains( data[Standalone.ManifestResourceName], $"\"Ident\":\"{project.Config.Ident}\"" );
+					Assert.IsTrue( data.ContainsKey( Standalone.ProjectConfigResourceName ), "Executable has no project config" );
+				}
 
 				// Nothing references surfaces as assets, without them every MeshComponent fails to build
 				Assert.IsTrue( File.Exists( Path.Combine( config.TargetDir, "core", "surfaces", "default.surface_c" ) ), "Export is missing core/surfaces/default.surface_c" );
@@ -111,12 +135,13 @@ public class StandaloneTest
 			//
 			// Run the exported project, make sure it launches and exits cleanly
 			//
+			if ( host )
 			{
 				using var process = new Process
 				{
 					StartInfo = new ProcessStartInfo
 					{
-						FileName = Path.Combine( config.TargetDir, $"{config.ExecutableName}.exe" ),
+						FileName = Path.Combine( config.TargetDir, windows ? $"{config.ExecutableName}.exe" : config.ExecutableName ),
 						WorkingDirectory = config.TargetDir,
 						Arguments = "-headless -test-standalone",
 						RedirectStandardError = true,

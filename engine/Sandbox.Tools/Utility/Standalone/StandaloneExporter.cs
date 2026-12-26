@@ -21,6 +21,7 @@ public partial class StandaloneExporter
 	private List<QueuedFile> _files = new();
 	private readonly List<string> _temporarySources = new();
 	private readonly Dictionary<string, int> _destinations = new( StringComparer.OrdinalIgnoreCase );
+	private readonly Dictionary<string, string> _folders = new( StringComparer.OrdinalIgnoreCase );
 	private ExportConfig _exportConfig;
 
 	StandaloneExporter( ExportConfig config )
@@ -47,16 +48,11 @@ public partial class StandaloneExporter
 		var fileName = file.Name;
 		var targetPath = Path.Combine( targetDir, fileName );
 
-		//
-		// Create directory if it doesn't exist
-		//
-		{
-			var targetSubDir = Path.GetDirectoryName( targetPath );
-			Directory.CreateDirectory( targetSubDir );
-		}
-
 		if ( file.Contents is not null )
 		{
+			targetPath = WithOneFolderCasing( Path.GetFullPath( targetPath ) );
+			Directory.CreateDirectory( Path.GetDirectoryName( targetPath ) );
+
 			if ( File.Exists( targetPath ) ) File.Delete( targetPath );
 			File.WriteAllBytes( targetPath, file.Contents );
 		}
@@ -78,6 +74,7 @@ public partial class StandaloneExporter
 		Logger.Info( $"Exporting {Project.Config.Title} to {_exportConfig.TargetDir}" );
 
 		ValidateExecutableName( _exportConfig.ExecutableName );
+		ValidatePlatformFiles();
 
 		Logger.Info( $"Compiling assemblies.." );
 		await Compile();
@@ -211,9 +208,10 @@ public partial class StandaloneExporter
 
 			// And the .NET runtime they run on, which the executable looks for in bin/dotnet before an installed one: the
 			// engine's own build, with its licence and notices
-			foreach ( var file in GetRuntimeFiles( engineDir ) )
+			var runtime = RuntimeDirectory( engineDir );
+			foreach ( var file in GetRuntimeFiles( runtime ) )
 			{
-				QueueCopy( file, Path.Combine( baseDir, Path.GetRelativePath( engineDir, file ) ), BuildStep.CopyRuntime );
+				QueueCopy( file, Path.Combine( baseDir, "bin", "dotnet", Path.GetRelativePath( runtime, file ) ), BuildStep.CopyRuntime );
 			}
 		}
 
@@ -315,8 +313,8 @@ public partial class StandaloneExporter
 	/// </summary>
 	private void QueueCopy( string source, string dest, BuildStep type )
 	{
-		var file = new QueuedFile( source, dest, type );
-		var destination = Path.GetFullPath( dest );
+		var destination = WithOneFolderCasing( Path.GetFullPath( dest ) );
+		var file = new QueuedFile( source, destination, type );
 
 		if ( _destinations.TryGetValue( destination, out var index ) )
 		{
@@ -326,6 +324,29 @@ public partial class StandaloneExporter
 
 		_destinations[destination] = _files.Count;
 		_files.Add( file );
+	}
+
+	/// <summary>
+	/// <paramref name="path"/> with each folder in the export spelled as the first file to use it did. Paths that differ
+	/// only by case are one folder to the game, and to Windows, but several on a file system that tells them apart, where
+	/// the game would only find the files in one of them.
+	/// </summary>
+	private string WithOneFolderCasing( string path )
+	{
+		var root = Path.GetFullPath( _exportConfig.TargetDir );
+		var parts = Path.GetRelativePath( root, path ).Split( Path.DirectorySeparatorChar );
+
+		var folder = root;
+		for ( int i = 0; i < parts.Length - 1; i++ )
+		{
+			var next = Path.Combine( folder, parts[i] );
+			if ( !_folders.TryGetValue( next, out var spelled ) )
+				_folders[next] = spelled = next;
+
+			folder = spelled;
+		}
+
+		return Path.Combine( folder, parts[^1] );
 	}
 
 	private async Task CopyFileAsync( QueuedFile file )
