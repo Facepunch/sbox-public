@@ -26,6 +26,11 @@ internal struct UserInfo
 	public int ApiVersion { get; internal set; }
 
 	/// <summary>
+	/// xxHash values of cached join files, in slot order.
+	/// </summary>
+	public byte[] TableManifest { get; set; }
+
+	/// <summary>
 	/// Build info for the local user, which will then get sent to the server and possibly shared between all clients
 	/// </summary>
 	internal static UserInfo Local

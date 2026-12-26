@@ -6,15 +6,17 @@ namespace Sandbox.Network;
 internal class StringTable
 {
 	/// <summary>
-	/// The maximum size of a snapshot entry in megabytes.
+	/// The maximum size of a snapshot entry in bytes.
 	/// </summary>
-	private const int MaxSnapshotEntrySize = 8;
+	internal const int MaxEntryBytes = 8 * 1024 * 1024;
 
 	public readonly Dictionary<string, Entry> Entries = new();
 
 	public string Name { get; }
 	public bool Compressed { get; }
 	public bool HasChanged => changed.Count > 0 || removed.Count > 0;
+
+	internal virtual bool CachedForRejoin => false;
 
 	/// <summary>
 	/// Called when a table entry is changed or added from the network
@@ -100,8 +102,20 @@ internal class StringTable
 
 	public class Entry
 	{
+		ulong? hash;
+
 		public string Name { get; set; }
-		public byte[] Data { get; set; }
+		public byte[] Data
+		{
+			get;
+			set
+			{
+				field = value;
+				hash = null;
+			}
+		}
+
+		internal ulong Hash => hash ??= Hashing.XxHash3.HashToUInt64( Data );
 
 		/// <summary>
 		/// Read an unmanaged struct from the data
@@ -131,36 +145,41 @@ internal class StringTable
 		bs.Write( InternalMessageType.TableSnapshot );
 		bs.Write( Name );
 
-		BuildSnapshotMessage( ref bs );
+		BuildSnapshotMessage( ref bs, source );
 		source.SendStream( bs );
 
 		bs.Dispose();
 	}
 
-	internal virtual void ReadSnapshot( ByteStream bs )
+	internal virtual void ReadSnapshot( ByteStream bs, Connection host = null )
 	{
 		while ( true )
 		{
 			var key = bs.Read<string>();
 			if ( key == null ) break;
-			var data = bs.ReadArraySpan<byte>( 1024 * 1024 * MaxSnapshotEntrySize );
-			Set( key, data.ToArray() );
+			ReadSnapshotEntry( host, key, ref bs );
 		}
 
 		OnSnapshot?.Invoke();
 	}
 
+	protected virtual void ReadSnapshotEntry( Connection host, string name, ref ByteStream bs )
+	{
+		var data = bs.ReadArraySpan<byte>( MaxEntryBytes );
+		Set( name, data.ToArray() );
+	}
+
 	/// <summary>
 	/// Writes the join payload for one entry. Live updates always carry the entry's data.
 	/// </summary>
-	protected virtual void WriteSnapshotEntry( Entry entry, ref ByteStream bs ) => bs.WriteArray( entry.Data );
+	protected virtual void WriteSnapshotEntry( Connection client, Entry entry, ref ByteStream bs ) => bs.WriteArray( entry.Data );
 
-	internal void BuildSnapshotMessage( ref ByteStream bs )
+	internal void BuildSnapshotMessage( ref ByteStream bs, Connection client = null )
 	{
 		foreach ( var entry in Entries )
 		{
 			bs.Write( entry.Value.Name );
-			WriteSnapshotEntry( entry.Value, ref bs );
+			WriteSnapshotEntry( client, entry.Value, ref bs );
 		}
 
 		bs.Write( (string)null );
