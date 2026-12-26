@@ -255,7 +255,10 @@ public class AppSystem
 		// Flush API
 		Api.Shutdown();
 
-		Audio.AudioOutput.Stop();
+		// Close capture and playback streams early so native SDL/ALSA audio threads
+		// and PCM handles are released before GC, engine teardown, and any restarted process.
+		VoiceManager.Shutdown();
+		Audio.AudioOutput.Disconnect();
 		SoundHandle.Shutdown();
 		Audio.MixingThread.DrainDisposals();
 		SoundFile.Shutdown();
@@ -432,6 +435,9 @@ public class AppSystem
 
 		EngineFileSystem.Shutdown();
 		Application.Shutdown();
+
+		// Launch any queued editor restart or launcher only after audio, SDL, and native engine handles are closed.
+		IToolsDll.Current?.LaunchPendingRestart();
 	}
 
 	protected void InitGame( AppSystemCreateInfo createInfo, string commandLine = null )

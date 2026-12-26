@@ -107,7 +107,10 @@ internal class ToolsDll : IToolsDll
 		EditorScene.SaveState();
 		EditorCookie?.Save();
 		ProjectCookie?.Save();
+	}
 
+	public void LaunchPendingRestart()
+	{
 		EditorUtility.RestartIfRequested();
 	}
 
