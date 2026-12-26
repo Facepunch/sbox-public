@@ -162,6 +162,7 @@ public sealed partial class WaterBody
 		_underwaterVolume.EditorPreview = true;
 		_underwaterFog = _underwaterObject.Components.Create<Fog>();
 		_underwaterFog.Mode = FogMode.Exponential;
+		_underwaterFog.ColorSource = FogColorSource.Constant;
 		_underwaterFog.SunLightingEnabled = false;
 		_underwaterVignette = _underwaterObject.Components.Create<Vignette>();
 		_underwaterVignette.Smoothness = 1;
