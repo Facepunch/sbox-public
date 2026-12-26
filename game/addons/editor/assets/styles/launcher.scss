@@ -48,6 +48,8 @@ LauncherWindow .switchcontrol.active .switch-inner { background-color: $on-accen
 	top: 0px;
 	width: 100%;
 	height: 100%;
+	// Positioned panels paint over later static siblings, which would put the artwork over the whole UI
+	z-index: -1;
 	pointer-events: none;
 	background-size: cover;
 	background-position: center;
