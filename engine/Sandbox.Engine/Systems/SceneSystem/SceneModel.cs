@@ -60,6 +60,8 @@ public sealed partial class SceneModel : SceneObject
 		AnimationInstanceModelChanged();
 	}
 
+	internal override void OnModelReloaded() => AnimationInstanceModelReloaded();
+
 	internal override void OnTransformChanged( in Transform tx )
 	{
 		base.OnTransformChanged( tx );
