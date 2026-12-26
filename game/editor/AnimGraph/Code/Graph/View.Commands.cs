@@ -31,6 +31,9 @@ public sealed partial class View
 		menu.AddOption( "Delete", "delete", DeleteSelection ).Enabled = node.CanRemove;
 		menu.AddSeparator();
 		menu.AddOption( "Comment Selection", "notes", () => AddComment( node.Position ) );
+		var remove = menu.AddOption( "Remove from Comment", "link_off", RemoveFromComment );
+		remove.Shortcut = "Alt+P";
+		remove.Enabled = GetCommentRemovals().Any();
 		var canExtract = TryCreateExtractionPlan( out var plan, out var reason );
 		var extract = menu.AddOption( "Extract to AnimGraph...", "account_tree", () => ExtractSelection( plan ) );
 		extract.Enabled = canExtract;
@@ -54,6 +57,20 @@ public sealed partial class View
 		} );
 		menu.AddOption( "Disconnect", "link_off", () => Disconnect( socket ) );
 		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
+	}
+
+	private void RemoveFromComment()
+	{
+		var changes = GetCommentRemovals().ToArray();
+		if ( changes.Length == 0 ) return;
+		foreach ( var (frame, excluded) in changes )
+		{
+			if ( frame is not Card { Node: CommentNode comment } ) continue;
+			FreezeComment( comment );
+			comment.ExcludedNodes = excluded;
+		}
+		InvalidateComments();
+		_window.CommitChange( "Remove from Comment", GraphChangeScope.EditorOnly );
 	}
 
 	private void AddComment( Vector2 point )

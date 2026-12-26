@@ -194,6 +194,7 @@ public sealed partial class ShaderGraphWindow
 		Add( "Straighten Wires", "horizontal_rule", Arrangement.Straighten );
 		Command( edit, "Rename", "edit", Rename, "F2", CanRename );
 		Command( edit, "Comment Selection", "notes", () => Current?.CommentSelection(), "Shift+C", p => p.CanCommentSelection );
+		Command( edit, "Remove from Comment", "link_off", () => Current?.RemoveFromComment(), "Alt+P", p => p.CanRemoveFromComment );
 		Command( edit, "Group", "folder", () => Current?.ChangeSelection( "Group" ), "Ctrl+G", p => p.CanEditSelection );
 		Command( edit, "Ungroup", "folder_open", () => Current?.ChangeSelection( "Ungroup" ), "Ctrl+Shift+G", p => p.CanUngroup );
 		Command( edit, "Extract Selection to Function...", "call_split", ExtractFunction, enabled: p => p.Document.CanExtract( p.Selection ) );
@@ -872,6 +873,7 @@ public sealed partial class ShaderGraphWindow
 				default: base.OnButtonTyped( e ); return;
 			}
 		}
+		else if ( e.HasAlt && e.Button == "p" ) Current?.RemoveFromComment();
 		else if ( e.HasAlt && e.Button == "up" ) Current?.Leave();
 		else if ( e.HasAlt && e.Button == "down" ) Current?.EnterSelection();
 		else if ( e.Button == "delete" ) Current?.ChangeSelection( "Delete" );

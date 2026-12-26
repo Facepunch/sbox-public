@@ -160,6 +160,19 @@ internal sealed partial class GraphPage
 		} );
 	}
 
+	internal bool CanRemoveFromComment => view.GetCommentRemovals().Any();
+
+	internal void RemoveFromComment()
+	{
+		var changes = view.GetCommentRemovals().ToArray();
+		if ( changes.Length == 0 ) return;
+		Edit( "Remove from Comment", () =>
+		{
+			foreach ( var (frame, excluded) in changes )
+				SaveComment( (NodeView)frame, excluded );
+		}, layoutOnly: true );
+	}
+
 	internal void EditComment( GraphNode node, CommentState state ) =>
 		Edit( "Edit Comment", () =>
 		{
@@ -172,15 +185,21 @@ internal sealed partial class GraphPage
 			document.History.SetComment( node, state );
 		}, node.Id, "Comment", layoutOnly: true );
 
+	// Keep the last fitted rectangle when the final member leaves a frame.
+	private void SaveComment( NodeView frame, HashSet<string> excluded )
+	{
+		document.History.Move( frame.Model, frame.Position );
+		document.History.SetComment( frame.Model, frame.Model.Comment with { Size = frame.Size, ExcludedNodes = excluded } );
+	}
+
 	private void MoveNodes( IReadOnlyCollection<NodeItem> items )
 	{
 		void Move()
 		{
 			foreach ( NodeView moved in items )
 			{
-				document.History.Move( moved.Model, moved.Position );
-				if ( moved.IsBackdrop )
-					document.History.SetComment( moved.Model, moved.Model.Comment with { Size = moved.Size, ExcludedNodes = view.CommentExclusions( moved ) } );
+				if ( moved.IsBackdrop ) SaveComment( moved, view.CommentExclusions( moved ) );
+				else document.History.Move( moved.Model, moved.Position );
 			}
 		}
 
@@ -462,7 +481,7 @@ internal sealed partial class GraphPage
 			return $"{view.Selection.Count} selected. Right-click for selection actions. Shift+A to add a node. Ctrl+G to group.";
 		return Selection.First() switch
 		{
-			{ Kind: "CommentNode", Comment.Shrink: true } => "Drag the frame to move its contents. Turn off Shrink in Properties to move a node out or resize manually.",
+			{ Kind: "CommentNode", Comment.Shrink: true } => "Drag the frame to move its contents. Select nodes and press Alt+P to detach them. Turn off Shrink to resize manually.",
 			{ Kind: "CommentNode" } => "Drag the frame to move its contents or the corner to resize. Enable Shrink in Properties to fit the contents.",
 			{ Kind: GraphDocument.GroupType } => "Double-click to edit the group. F2 to rename. Edit pins in Properties. Ctrl+Shift+G to ungroup.",
 			{ Kind: "SubgraphNode" } => "Double-click to open this function in a tab. Alt+click an input to disconnect it.",

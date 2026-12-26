@@ -150,7 +150,6 @@ public sealed partial class View : GraphCanvas
 	internal void FreezeComment( CommentNode comment )
 	{
 		if ( !_cards.TryGetValue( comment, out var card ) ) return;
-		comment.ExcludedNodes = null;
 		comment.Position = card.Position;
 		comment.Size = card.Size;
 	}
@@ -210,6 +209,7 @@ public sealed partial class View : GraphCanvas
 		else if ( e.Button == "f2" && Selection.Count == 1 ) _window.StartNodeRename( Selected.First() );
 		else if ( e.Button == "a" && e.HasShift ) OpenPalette( null, InsertionPoint );
 		else if ( e.Button == "c" && e.HasShift ) AddComment( InsertionPoint );
+		else if ( e.Button == "p" && e.HasAlt ) RemoveFromComment();
 		else { base.OnButtonTyped( e ); return; }
 		e.StopPropagation = true;
 	}

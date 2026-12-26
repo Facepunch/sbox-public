@@ -2,6 +2,7 @@ using Sandbox;
 using Sandbox.UI;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Editor.Graphs;
 
@@ -113,6 +114,40 @@ public partial class GraphCanvas
 		}
 	}
 
+	private IEnumerable<NodeItem> SelectionWithContents()
+	{
+		foreach ( var item in selected )
+		{
+			yield return item;
+			if ( !item.IsBackdrop ) continue;
+			foreach ( var child in nodes )
+				if ( child.Selectable && item.Includes( child ) && item.Bounds.IsInside( child.Bounds, fullyInside: true ) )
+					yield return child;
+		}
+	}
+
+	/// <summary>Exclusions to save in one undo step. A selected frame keeps its own contents.</summary>
+	public IEnumerable<(NodeItem Frame, HashSet<string> Excluded)> GetCommentRemovals()
+	{
+		if ( IsEditing || selected.Count == 0 ) yield break;
+		if ( commentsDirty ) RefreshComments();
+		if ( backdrops.Count == 0 ) yield break;
+
+		var detached = SelectionWithContents().ToHashSet();
+		foreach ( var frame in backdrops )
+		{
+			if ( detached.Contains( frame ) ) continue;
+			HashSet<string> excluded = null;
+			foreach ( var node in detached )
+			{
+				if ( node.NodeId == null || !frame.Includes( node ) || !Encloses( frame, node ) ) continue;
+				excluded ??= frame.ExcludedNodes == null ? new() : new( frame.ExcludedNodes );
+				excluded.Add( node.NodeId );
+			}
+			if ( excluded != null ) yield return (frame, excluded);
+		}
+	}
+
 	/// <summary>Put a new frame behind the comments it wraps.</summary>
 	public int CommentSelectionLayer
 	{
@@ -149,12 +184,16 @@ public partial class GraphCanvas
 		{
 			if ( !frame.IsBackdrop ) continue;
 			backdrops.Add( frame );
-			if ( !frame.ShrinkBounds.HasValue ) continue;
+			if ( !frame.ShrinkBounds.HasValue && frame.ExcludedNodes == null ) continue;
 			var children = new List<NodeItem>();
-			foreach ( var node in nodes )
-				if ( Encloses( frame, node ) && frame.Includes( node ) ) children.Add( node );
+			if ( frame.ShrinkBounds.HasValue )
+			{
+				foreach ( var node in nodes )
+					if ( Encloses( frame, node ) && frame.Includes( node ) ) children.Add( node );
+			}
 
-			if ( children.Count > 0 ) comments.Add( (frame, children) );
+			// Empty Shrink frames still need to exclude nodes they are dragged over.
+			comments.Add( (frame, children) );
 		}
 
 		backdrops.Sort( static ( a, b ) => a.CommentLayer != b.CommentLayer
@@ -194,14 +233,14 @@ public partial class GraphCanvas
 		foreach ( var (frame, children) in comments )
 		{
 			// Persist any outstanding refit, but only the gesture above determines which nodes moved.
-			if ( frame.Bounds != frame.ShrinkBounds ) moving.TryAdd( frame, frame.Position );
+			if ( frame.ShrinkBounds is { } saved && frame.Bounds != saved ) moving.TryAdd( frame, frame.Position );
 			members.Clear();
 			members.UnionWith( children );
 			HashSet<string> excluded = null;
 			foreach ( var node in nodes )
 			{
 				if ( members.Contains( node ) || !Encloses( frame, node ) || node.NodeId == null ) continue;
-				if ( !carried.Contains( frame ) && !carried.Contains( node ) && frame.Includes( node ) ) continue;
+				if ( frame.Includes( node ) && (!frame.ShrinkBounds.HasValue || !carried.Contains( frame ) && !carried.Contains( node )) ) continue;
 				(excluded ??= new()).Add( node.NodeId );
 			}
 			if ( excluded == null ? frame.ExcludedNodes == null : frame.ExcludedNodes?.SetEquals( excluded ) == true ) continue;
@@ -215,6 +254,7 @@ public partial class GraphCanvas
 		commentSizesDirty = false;
 		foreach ( var (frame, children) in comments )
 		{
+			if ( children.Count == 0 ) continue;
 			var bounds = children[0].Bounds;
 			for ( int i = 1; i < children.Count; i++ ) bounds.Add( children[i].Bounds );
 			var area = WrapComment( bounds, frame.HeadingHeight );

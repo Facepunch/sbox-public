@@ -289,14 +289,8 @@ public partial class GraphCanvas : CanvasPanel
 		// Snap only the grabbed handle. Its delta preserves the spacing of the whole selection.
 		handle.Position = node.Position;
 		handle.SnapIncrement = SnapNodes ? new Vector2( GridSpacing ) : Vector2.Zero;
-		foreach ( var item in selected )
-		{
+		foreach ( var item in SelectionWithContents() )
 			moving.TryAdd( item, item.Position );
-			if ( !item.IsBackdrop ) continue;
-			foreach ( var child in nodes )
-				if ( child.Selectable && item.Includes( child ) && item.Bounds.IsInside( child.Bounds, fullyInside: true ) )
-					moving.TryAdd( child, child.Position );
-		}
 		return true;
 	}
 
