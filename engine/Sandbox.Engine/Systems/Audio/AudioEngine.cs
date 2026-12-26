@@ -67,6 +67,9 @@ internal static partial class AudioEngine
 	/// </summary>
 	internal static void Tick()
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		AudioOutput.Update( Mute || (MuteLoseFocus && !WindowInput.IsAppActive()), RealTime.Delta );
 
 		Game.Music.Tick();

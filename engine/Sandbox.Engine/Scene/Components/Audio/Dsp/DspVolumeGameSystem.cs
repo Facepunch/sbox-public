@@ -10,7 +10,8 @@ sealed class DspVolumeGameSystem : GameObjectSystem<DspVolumeGameSystem>
 {
 	public DspVolumeGameSystem( Scene scene ) : base( scene )
 	{
-		Listen( Stage.FinishUpdate, 0, Update, "Dsp Update" );
+		if ( !Application.IsDedicatedServer )
+			Listen( Stage.FinishUpdate, 0, Update, "Dsp Update" );
 	}
 
 	public override void Dispose()
@@ -34,12 +35,12 @@ sealed class DspVolumeGameSystem : GameObjectSystem<DspVolumeGameSystem>
 
 	internal static bool IsActive { get; private set; }
 
-	void Update()
+	internal void Update()
 	{
-		using var _ = PerformanceStats.Timings.Audio.Scope();
-
-		if ( Scene.IsEditor )
+		if ( Application.IsDedicatedServer || Scene.IsEditor )
 			return;
+
+		using var _ = PerformanceStats.Timings.Audio.Scope();
 
 		DspVolume global = null;
 		_listenerVolumes.Clear();

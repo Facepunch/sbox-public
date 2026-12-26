@@ -13,7 +13,8 @@ internal sealed partial class SoundSimulationSystem : GameObjectSystem<SoundSimu
 
 	public SoundSimulationSystem( Scene scene ) : base( scene )
 	{
-		Listen( Stage.StartFixedUpdate, -50, Update, "SoundSimulation" );
+		if ( !Application.IsDedicatedServer )
+			Listen( Stage.StartFixedUpdate, -50, Update, "SoundSimulation" );
 	}
 
 	int _tick;
@@ -115,8 +116,11 @@ internal sealed partial class SoundSimulationSystem : GameObjectSystem<SoundSimu
 
 	internal static float LastSimUpdateMs { get; private set; }
 
-	void Update()
+	internal void Update()
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		using var _ = PerformanceStats.Timings.Audio.Scope();
 		var sw = Diagnostics.DevTools.IsShowing( "audio" ) ? System.Diagnostics.Stopwatch.StartNew() : null;
 

@@ -328,9 +328,12 @@ internal static class EngineLoop
 		using ( CpuDevTools.Start() ) DevTools.Simulate();
 
 		// Give each sound handle an opportunity to for a frame think
-		using ( PerformanceStats.Timings.Audio.Scope() )
+		if ( !Application.IsDedicatedServer )
 		{
-			MixingThread.UpdateGlobals();
+			using ( PerformanceStats.Timings.Audio.Scope() )
+			{
+				MixingThread.UpdateGlobals();
+			}
 		}
 
 		//
@@ -344,7 +347,10 @@ internal static class EngineLoop
 		// Keep room up to date
 		using ( CpuParty.Start() ) PartyRoom.Current?.Tick();
 
-		using ( CpuAudioEngine.Start() ) Audio.AudioEngine.Tick();
+		if ( !Application.IsDedicatedServer )
+		{
+			using ( CpuAudioEngine.Start() ) Audio.AudioEngine.Tick();
+		}
 	}
 
 	public static void RunAsyncTasks()
