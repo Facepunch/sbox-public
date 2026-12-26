@@ -39,12 +39,25 @@ public sealed partial class CollisionSoundSystem : GameObjectSystem<CollisionSou
 		if ( !self.Body.EnableCollisionSounds ) return;
 		if ( !other.Body.EnableCollisionSounds ) return;
 
-		// Assume networked if colliding with an object replicated to clients
-		var networkRoot = other.GameObject?.NetworkRoot;
-		var networked = networkRoot is { NetworkMode: NetworkMode.Object } && networkRoot.Network?.IsProxy == false;
+		var networked = IsNetworked( collision );
 
 		AddShapeCollision( other.Shape, other.Surface, collision.Contact, networked );
 		AddShapeCollision( self.Shape, self.Surface, collision.Contact, networked );
+	}
+
+	/// <summary>
+	/// Assume networked if either side is an object replicated to clients that we simulate. Self and Other
+	/// come in the physics engine's pair order, so the object we simulate can be on either side.
+	/// </summary>
+	internal static bool IsNetworked( in Collision collision )
+	{
+		return IsSimulatedNetworkObject( collision.Self.GameObject ) || IsSimulatedNetworkObject( collision.Other.GameObject );
+	}
+
+	static bool IsSimulatedNetworkObject( GameObject gameObject )
+	{
+		var networkRoot = gameObject?.NetworkRoot;
+		return networkRoot is { NetworkMode: NetworkMode.Object } && networkRoot.Network?.IsProxy == false;
 	}
 
 	void ISceneCollisionEvents.OnCollisionHit( Collision collision )
