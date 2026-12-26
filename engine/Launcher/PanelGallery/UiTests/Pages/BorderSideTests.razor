@@ -1,0 +1,39 @@
+@using Sandbox.PanelGallery;
+@namespace PanelGallery.UiTests
+@inherits UiTestPage
+
+@attribute [Group( "Borders" )]
+@attribute [Title( "border sides" )]
+@attribute [Description( "Partial and full borders on rotated panels" )]
+@attribute [Icon( "border_bottom" )]
+
+<root>
+    <h2>Partial borders</h2>
+    <p>Only the specified sides should be visible. Look for a faint outline on the other sides or a tick at the end of a border.</p>
+    <div class="cases">
+        <UiTestCase Caption="Bottom" Setup="@Sample" Css="border-bottom: 1px solid red" />
+        <UiTestCase Caption="Rounded bottom" Setup="@Rounded" Css="border-bottom: 3px solid red" />
+        <UiTestCase Caption="Adjacent sides" Setup="@Sample" Css="@Adjacent" />
+        <UiTestCase Caption="Rounded join" Setup="@Rounded" Css="@Adjacent" />
+        <UiTestCase Caption="Opposite sides" Setup="@Sample" Css="border-left: 3px solid cyan; border-right: 3px solid red" />
+        <UiTestCase Caption="Dashed top" Setup="@Rounded" Css="border-top: 4px dashed cyan" />
+    </div>
+
+    <h2>Full borders</h2>
+    <p>These borders should look the same before and after the fix.</p>
+    <div class="cases">
+        <UiTestCase Caption="All sides" Setup="@Sample" Css="border: 2px solid red" />
+        <UiTestCase Caption="Rounded all sides" Setup="@Rounded" Css="border: 2px solid red" />
+        <UiTestCase Caption="Mixed sides" Setup="@Sample" Css="@Mixed" />
+        <UiTestCase Caption="Rounded mixed sides" Setup="@Rounded" Css="@Mixed" />
+        <UiTestCase Caption="Dashed all sides" Setup="@Rounded" Css="border: 4px dashed cyan" />
+    </div>
+</root>
+
+@code
+{
+    const string Sample = "width: 160px; height: 80px; transform: rotate( 7deg )";
+    const string Rounded = Sample + "; border-radius: 20px";
+    const string Adjacent = "border-left: 8px solid cyan; border-bottom: 4px solid red";
+    const string Mixed = "border-left: 8px solid cyan; border-top: 2px solid red; border-right: 4px solid yellow; border-bottom: 6px solid lime";
+}

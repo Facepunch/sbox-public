@@ -77,6 +77,32 @@ float SdfBandCoverage( float dOuter, float dInner )
 	return saturate( SdfCoverage( dOuter ) - SdfCoverage( dInner ) );
 }
 
+// The outer box clips the result after blending. Only inset sides need another antialiased edge.
+float BoxBorderCoverage( float2 p, float2 size, float4 radiiH, float4 radiiV, float4 widths, float dOuter, float dInner )
+{
+	bool4 has = widths > 0.0;
+	float inner = SdfCoverage( dInner );
+	if ( all( has ) )
+		return 1.0 - inner;
+
+	float4 distances = size.xyxy * 0.5 + float4( p, -p );
+	float4 inset = widths - distances;
+	bool2 joined = select( inset.xy > inset.zw, has.xy, has.zw );
+	float4 sides = select( has, inset, -1e20 );
+	float dSide = max( max( sides.x, sides.y ), max( sides.z, sides.w ) );
+	float straight = 1.0 - SdfCoverage( dSide );
+
+	// At a rounded end the border tapers to the bare side. Divide out the outer coverage applied later.
+	bool4 corner = ( distances.xzxz < radiiH ) & ( distances.yyww < radiiV );
+	float band = SdfBandCoverage( dOuter, dInner ) / max( SdfCoverage( dOuter ), 0.0001 );
+	if ( all( joined ) || any( corner & has.xzxz & has.yyww ) )
+		return 1.0 - inner;
+	if ( any( corner & ( has.xzxz | has.yyww ) ) )
+		return max( straight, band );
+
+	return straight;
+}
+
 // The box-shadow shape: a rounded rect blurred by a gaussian of the given sigma (CSS: half the blur radius), evaluated
 // analytically. Along x each row of the box is a segment, whose blur is a difference of error functions; those are
 // then integrated along y with a few gaussian-weighted samples. After Evan Wallace's "Fast Rounded Rectangle Shadows",
