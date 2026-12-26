@@ -53,6 +53,7 @@ internal class PanelInput
 	{
 		Hovered = null;
 		Active = null;
+		Selection.EndSelection();
 		Selection = new Selection();
 
 		foreach ( var state in MouseStates )
@@ -86,6 +87,8 @@ internal class PanelInput
 			captured.SetMouseCapture( false );
 
 		var cancelLeft = button is null or ButtonCode.MouseLeft;
+		if ( cancelLeft ) Selection.EndSelection();
+
 		var dropTarget = cancelLeft ? DropTarget : null;
 		var dragSource = MouseStates[0].DragTarget;
 		var cancelled = MouseStates
