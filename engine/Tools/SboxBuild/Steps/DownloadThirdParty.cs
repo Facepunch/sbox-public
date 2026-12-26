@@ -274,7 +274,7 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 
 			// All of it, root files and file modes included, and nothing of the release before. What the Linux launchers need
 			// from it besides the release goes in with it, so a restore alone leaves a runtime they start on.
-			Action<string, List<string>> complete = dep == RemoteDeps.DotnetRuntime && OperatingSystem.IsLinux() ? AddLinuxIcu : null;
+			Action<string, List<string>> complete = dep.Name == RemoteDeps.DotnetRuntime.Name && dep.AssetSuffix is null && platform.StartsWith( "linux" ) ? AddLinuxIcu : null;
 			written.AddRange( TreeInstall.Install( tree, targetDir, complete,
 				error => new IOException( $"{dep.Tag} can't replace {targetDir}, which is in use: close the editor, the game and anything else " +
 					$"running from game/, then build again. The release there before is unchanged. ({error.Message})", error ),

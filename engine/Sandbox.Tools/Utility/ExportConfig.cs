@@ -2,6 +2,15 @@
 
 namespace Editor;
 
+/// <summary>
+/// The platform an exported game runs on.
+/// </summary>
+public enum ExportPlatform
+{
+	Windows,
+	Linux
+}
+
 public class ExportConfig
 {
 	public Project Project { get; set; }
@@ -24,7 +33,14 @@ public class ExportConfig
 	public string TargetDir { get; set; }
 
 	/// <summary>
-	/// The target .exe name for this export
+	/// The platform to export for. Exporting for one other than the editor's needs its files first:
+	/// <c>SboxBuild export-platform</c>.
+	/// </summary>
+	[Title( "Platform" )]
+	public ExportPlatform Platform { get; set; } = ExportPlatform.Windows;
+
+	/// <summary>
+	/// The executable's name for this export, without extension
 	/// </summary>
 	[Title( "Executable Name" )]
 	public string ExecutableName { get; set; }

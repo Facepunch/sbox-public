@@ -29,6 +29,14 @@
 		<DefineConstants>$(DefineConstants);SBOX_STANDALONE</DefineConstants>
 	</PropertyGroup>
 
+	<!-- SboxBuild export-platform builds the apphost of another platform in a folder of its own, outputs and intermediates
+	     both: sharing this one's, each build would clean away what the other platform's made -->
+	<PropertyGroup Condition="'$(ExportPlatformOutput)' != ''">
+		<OutputPath>$(ExportPlatformOutput)bin/</OutputPath>
+		<IntermediateOutputPath>$(ExportPlatformOutput)obj/</IntermediateOutputPath>
+		<AppHostRelativeDotNet>../dotnet</AppHostRelativeDotNet>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<ProjectReference Include="..\..\Sandbox.AppSystem\Sandbox.AppSystem.csproj" Private="false"/>
 		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj"  Private="false"/>

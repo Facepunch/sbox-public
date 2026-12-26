@@ -43,6 +43,7 @@ internal class Program
 		AddSentryReleaseCommand( rootCommand );
 		AddUploadSteamCommand( rootCommand );
 		AddDiscordPostCommand( rootCommand );
+		AddExportPlatformCommand( rootCommand );
 		AddDownloadPublicArtifactsCommand( rootCommand );
 		AddInstallGitHooksCommand( rootCommand );
 		AddDownloadThirdPartyCommand( rootCommand );
@@ -458,6 +459,15 @@ internal class Program
 			var message = $"New build ({version}) ready for {target}:\n\n{commitMessage}";
 			Environment.ExitCode = (int)new DiscordPostStep( message, "Build" ).Run();
 		}, targetOption );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddExportPlatformCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "export-platform", "Fetch what exporting a game for another platform needs: win64 or linuxsteamrt64" );
+		var platformArgument = new Argument<string>( "platform", "win64 or linuxsteamrt64" );
+		cmd.AddArgument( platformArgument );
+		cmd.SetHandler( ( string platform ) => { Environment.ExitCode = (int)new ExportPlatform( platform ).Run(); }, platformArgument );
 		rootCommand.Add( cmd );
 	}
 

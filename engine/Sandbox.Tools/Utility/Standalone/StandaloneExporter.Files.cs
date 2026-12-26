@@ -21,28 +21,48 @@ partial class StandaloneExporter
 		"OpenImageDenoise.dll"
 	];
 
-	private static IEnumerable<string> GetDllFiles( string engineDir )
+	/// <summary>
+	/// Native libraries only the editor loads on Linux, by the start of their names, which go on to carry versions.
+	/// </summary>
+	private static readonly string[] LinuxLibraryBlacklist =
+	[
+		"libassetsystem.",
+		"libQt5",
+		"libtoolframework2.",
+		"libqtadvanceddocking.",
+		"libtoolscenenodes.",
+		"libpropertyeditor.",
+		"libOpenImageDenoise.",
+		"steamclient."
+	];
+
+	private IEnumerable<string> GetDllFiles( string engineDir )
 	{
-		var nativeDlls = GetBlacklistedFiles( DllBlacklist, Path.Combine( engineDir, "bin", "win64" ) );
-		var managedDlls = GetBlacklistedFiles( [], Path.Combine( engineDir, "bin", "managed" ) );
+		var nativeDir = Path.Combine( engineDir, "bin", PlatformFolder );
+		var nativeDlls = IsWindowsTarget
+			? GetBlacklistedFiles( DllBlacklist, nativeDir ).Where( x => x.EndsWith( ".dll" ) )
+			: Directory.GetFiles( nativeDir ).Where( x => IsLinuxLibrary( Path.GetFileName( x ) ) );
 
-		var files = nativeDlls.Concat( managedDlls );
+		var managedDlls = GetBlacklistedFiles( [], Path.Combine( engineDir, "bin", "managed" ) ).Where( x => x.EndsWith( ".dll" ) );
 
-		return files.Where( x => x.EndsWith( ".dll" ) );
+		return nativeDlls.Concat( managedDlls );
 	}
 
+	private static bool IsLinuxLibrary( string name ) =>
+		(name.EndsWith( ".so" ) || name.Contains( ".so." ))
+		&& !LinuxLibraryBlacklist.Any( x => name.StartsWith( x, StringComparison.Ordinal ) );
+
 	/// <summary>
-	/// The .NET runtime in bin/dotnet, which every engine build restores and every install ships.
+	/// The target's .NET runtime, which every engine build restores for its own platform and every install ships.
 	/// </summary>
-	private static IEnumerable<string> GetRuntimeFiles( string engineDir )
+	private IEnumerable<string> GetRuntimeFiles( string runtime )
 	{
-		var runtime = Path.Combine( engineDir, "bin", "dotnet" );
 		if ( !Directory.Exists( runtime ) )
-			throw new DirectoryNotFoundException( $"No .NET runtime at {runtime} - build the engine, which restores it" );
+			throw new DirectoryNotFoundException( $"No .NET runtime at {runtime} - {MissingPlatformHint}" );
 
 		var missing = MissingRuntimeFiles( runtime );
 		if ( missing.Count > 0 )
-			throw new InvalidOperationException( $"The .NET runtime at {runtime} is incomplete - build the engine, which restores it. Missing: {Summarize( missing )}" );
+			throw new InvalidOperationException( $"The .NET runtime at {runtime} is incomplete - {MissingPlatformHint}. Missing: {Summarize( missing )}" );
 
 		return Directory.EnumerateFiles( runtime, "*", SearchOption.AllDirectories );
 	}
@@ -57,7 +77,8 @@ partial class StandaloneExporter
 		if ( !File.Exists( marker ) )
 			return [];
 
-		const string folder = "bin/dotnet/";
+		// The marker's paths lead to the runtime's folder by whichever way it was installed
+		const string folder = "/dotnet/";
 		return File.ReadLines( marker ).Skip( 1 )
 			.Select( line => line.Trim().Replace( '\\', '/' ) )
 			.Select( line => line.IndexOf( folder, StringComparison.OrdinalIgnoreCase ) is var at and >= 0 ? line[(at + folder.Length)..] : null )
@@ -92,7 +113,7 @@ partial class StandaloneExporter
 	/// </summary>
 	private void ValidateExportedRuntime()
 	{
-		var source = Path.Combine( Environment.CurrentDirectory, "bin", "dotnet" );
+		var source = RuntimeDirectory( Environment.CurrentDirectory );
 		var target = Path.Combine( _exportConfig.TargetDir, "bin", "dotnet" );
 		var problems = RuntimeCopyProblems( source, target );
 		if ( problems.Count > 0 )

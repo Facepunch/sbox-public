@@ -9,7 +9,8 @@ namespace Editor;
 partial class StandaloneExporter
 {
 	/// <summary>
-	/// Writes Win32 resources into the exported executable in one UpdateResource session: the raw
+	/// Writes Win32 resources into the exported executable, in one UpdateResource session on Windows
+	/// and with <see cref="PeImage"/> elsewhere: the raw
 	/// data blobs the game is identified by, the version info Explorer, Defender and SmartScreen
 	/// show for it, and its icon. Everything is written as language 0 (neutral), which is what the
 	/// SDK gave the launcher's own resources, so ours replace the template's rather than sit beside them.
@@ -44,27 +45,44 @@ partial class StandaloneExporter
 		/// </summary>
 		public static void Write( string exePath, IReadOnlyDictionary<string, byte[]> data, VersionInfo version, string icoPath )
 		{
+			var resources = new List<PeImage.Resource>();
+			foreach ( var (name, bytes) in data )
+			{
+				resources.Add( new( (int)RT_RCDATA, name, 0, bytes ) );
+			}
+
+			resources.Add( new( (int)RT_VERSION, null, 1, BuildVersionInfo( version ) ) );
+
+			if ( !string.IsNullOrEmpty( icoPath ) )
+			{
+				var (group, images) = ParseIcoFile( File.ReadAllBytes( icoPath ) );
+				resources.Add( new( (int)RT_GROUP_ICON, null, 1, group ) );
+				for ( int i = 0; i < images.Length; i++ )
+				{
+					resources.Add( new( (int)RT_ICON, null, i + 1, images[i] ) );
+				}
+			}
+
+			if ( OperatingSystem.IsWindows() )
+				WriteWithWindows( exePath, resources );
+			else
+				File.WriteAllBytes( exePath, PeImage.WithResources( File.ReadAllBytes( exePath ), resources ) );
+		}
+
+		private static void WriteWithWindows( string exePath, IReadOnlyList<PeImage.Resource> resources )
+		{
 			var update = BeginUpdateResource( exePath, false );
 			if ( update == IntPtr.Zero )
 				throw new Win32Exception();
 
 			try
 			{
-				foreach ( var (name, bytes) in data )
+				foreach ( var resource in resources )
 				{
-					Update( update, RT_RCDATA, name, bytes );
-				}
-
-				Update( update, RT_VERSION, new IntPtr( 1 ), BuildVersionInfo( version ) );
-
-				if ( !string.IsNullOrEmpty( icoPath ) )
-				{
-					var (group, images) = ParseIcoFile( File.ReadAllBytes( icoPath ) );
-					Update( update, RT_GROUP_ICON, new IntPtr( 1 ), group );
-					for ( int i = 0; i < images.Length; i++ )
-					{
-						Update( update, RT_ICON, new IntPtr( i + 1 ), images[i] );
-					}
+					if ( resource.Name is not null )
+						Update( update, resource.Type, resource.Name, resource.Data );
+					else
+						Update( update, resource.Type, new IntPtr( resource.Id ), resource.Data );
 				}
 
 				if ( !EndUpdateResource( update, false ) )

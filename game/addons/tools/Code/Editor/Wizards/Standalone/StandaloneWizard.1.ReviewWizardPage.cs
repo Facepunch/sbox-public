@@ -92,6 +92,7 @@ partial class StandaloneWizard
 							menu.AddOption( preset.Name, action: () =>
 							{
 								// Every wizard page shares the one config, so copy the preset into it
+								PublishConfig.Platform = preset.Config.Platform;
 								PublishConfig.ExecutableName = preset.Config.ExecutableName;
 								PublishConfig.TargetDir = preset.Config.TargetDir;
 								PublishConfig.TargetIcon = preset.Config.TargetIcon;
@@ -220,6 +221,7 @@ partial class StandaloneWizard
 							var sheet = new ControlSheet();
 							sheet.Margin = new Margin( 0 );
 
+							sheet.AddProperty( PublishConfig, x => x.Platform );
 							sheet.AddProperty( PublishConfig, x => x.ExecutableName );
 							sheet.AddProperty( PublishConfig, x => x.TargetDir );
 

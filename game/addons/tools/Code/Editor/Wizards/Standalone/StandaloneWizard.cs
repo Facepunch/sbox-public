@@ -24,6 +24,7 @@ partial class StandaloneWizard : BaseWizard
 
 		Config = new();
 		Config.Project = project;
+		Config.Platform = OperatingSystem.IsLinux() ? ExportPlatform.Linux : ExportPlatform.Windows;
 		Config.TargetDir = Path.Combine( project.GetRootPath(), "Exports", dateString );
 		Config.ExecutableName = project.Package.Ident;
 		Config.AppId = 480; // SpaceWar AppID
