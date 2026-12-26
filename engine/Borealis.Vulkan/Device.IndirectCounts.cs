@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Borealis.Vulkan;
 
 public sealed partial class Device
@@ -9,10 +11,12 @@ public sealed partial class Device
 	const uint MesaKosmicKrisp = 28;
 
 	/// <summary>
-	/// KosmicKrisp encodes one Metal indirect draw per possible draw. Recording and execution costs scale with
-	/// maxDrawCount.
+	/// KosmicKrisp advertises Metal indirect command buffers in driverInfo only when they're active.
+	/// Otherwise it encodes maxDrawCount draws, including the empty ones.
 	/// </summary>
-	static bool UnrollsCountedDraws( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp;
+	static unsafe bool UnrollsCountedDraws( uint driverId, byte* driverInfo ) =>
+		OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp
+		&& MemoryMarshal.CreateReadOnlySpanFromNullTerminated( driverInfo ).IndexOf( "(counted draws: icb)"u8 ) < 0;
 
 	/// <summary>Number of entries in <see cref="IndirectCounts"/>.</summary>
 	internal const int IndirectCountWords = 1 << 16;

@@ -12,7 +12,11 @@ namespace Borealis.Backend;
 /// What a draw binds: its vertex and index buffers, where in them, and how its vertices are laid out; and where the
 /// same geometry is in <see cref="GpuDrivenTables"/>' pages, when it's there.
 /// </summary>
-internal readonly record struct DrawGeometry( BufferHandle Vertices, long VertexOffset, BufferHandle Indices, long IndexOffset, IndexFormat IndexFormat, int BaseVertex, VertexLayout Layout, bool UncompressedTangentFrame, PooledGeometry? Pooled = null );
+internal readonly record struct DrawGeometry( BufferHandle Vertices, long VertexOffset, BufferHandle Indices, long IndexOffset, IndexFormat IndexFormat, int BaseVertex, VertexLayout Layout, bool UncompressedTangentFrame, PooledGeometry? Pooled = null )
+{
+	/// <summary>Vertex IDs reached by the model draw, including BaseVertex. Other geometry uses the whole buffer.</summary>
+	public (uint First, uint Stride) VisibilityRange { get; init; }
+}
 
 /// <summary>
 /// Geometry a <see cref="BackendContext"/> can draw: buffers per model mesh and draw call.
@@ -481,7 +485,10 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 					pooled = new PooledGeometry( record, indices.Buffer, indices.PageSlot, first, indices.Format, VertexCount: vertexCount, PositionPage: positionPage, PositionOffset: positionOffset );
 				}
 
-				draws[m][d] = new DrawGeometry( vertices.Buffer, vertices.Offset + vertexOffset, indices.Buffer, first * indexSize, indices.Format, call.BaseVertex, vertices.Layout, !vertices.Compressed, pooled );
+				draws[m][d] = new DrawGeometry( vertices.Buffer, vertices.Offset + vertexOffset, indices.Buffer, first * indexSize, indices.Format, call.BaseVertex, vertices.Layout, !vertices.Compressed, pooled )
+				{
+					VisibilityRange = pooled.HasValue ? VisibilityRange( mesh.IndexBuffers[indexIndex], call, vertexCount ) : default,
+				};
 
 				if ( skinned && cacheIds is not null )
 					vertexCacheDraws[m][d] = VertexCacheDrawOf( mesh, m, d, firstVertexId, skinnedBuffers[m][vertexIndex].CacheOffset, cacheIds[d].IdReach, vertices.PageSlot, vertexCount, indexTables );
@@ -489,6 +496,30 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 				firstVertexId += call.VertexCount;
 			}
 		}
+	}
+
+	// Read the original indices once, before upload releases their bytes. Draws sharing a stream can start
+	// anywhere in it, and VertexCount alone doesn't give the range (indices need not be dense).
+	static (uint First, uint Stride) VisibilityRange( MeshIndexBuffer indices, MeshDrawCall call, int vertices )
+	{
+		var start = call.IndexBuffer.Offset / indices.Size + call.StartIndex;
+		if ( start < 0 || start > indices.Count - call.IndexCount ) return default;
+		var reader = indices.GetReader();
+		uint min = uint.MaxValue, max = 0;
+		for ( int i = 0; i < call.IndexCount; i++ )
+		{
+			var index = reader[start + i];
+			min = Math.Min( min, index );
+			max = Math.Max( max, index );
+		}
+
+		long first = min + (long)call.BaseVertex, last = max + (long)call.BaseVertex;
+		if ( first < 0 || last >= vertices ) return default;
+
+		// Subtracting First from a word-aligned mask base can wrap. Keep every instance's base even
+		// so it can never equal the shader's 0xffffffff sentinel, even when the allocation starts at zero.
+		var origin = (uint)first & ~1u;
+		return (origin, ((uint)last - origin + 2) & ~1u);
 	}
 
 	/// <summary>
