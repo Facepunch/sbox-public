@@ -44,6 +44,7 @@ public partial class SceneViewportWidget : Widget
 	public SceneViewportWidget( SceneViewWidget sceneView, int id ) : base( sceneView )
 	{
 		SceneView = sceneView;
+		Cursor = CursorShape.Arrow;
 		Session.OnFrameTo += FrameOn;
 
 		Id = id;
@@ -89,6 +90,16 @@ public partial class SceneViewportWidget : Widget
 		Overlay.Show();
 
 		FocusMode = FocusMode.None;
+	}
+
+	/// <summary>
+	/// Never unset the viewport cursor to inherit from the frameless main window, which leaks
+	/// diagonal resize cursors onto the viewport under XWayland. Editor tools can still override it.
+	/// </summary>
+	public override CursorShape Cursor
+	{
+		get => base.Cursor;
+		set => base.Cursor = value == CursorShape.None ? CursorShape.Arrow : value;
 	}
 
 	Vector3? cameraTargetPosition;

@@ -20,6 +20,11 @@ internal interface IHostInputSurface
 	/// Move the cursor to a position on the surface.
 	/// </summary>
 	void WarpCursor( Vector2 position );
+
+	/// <summary>
+	/// Set the cursor shown over the surface from a CSS or engine cursor name (<c>"arrow"</c>, <c>"pointer"</c>, <c>"none"</c>, ...).
+	/// </summary>
+	void SetCursor( string name );
 }
 
 /// <summary>
