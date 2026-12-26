@@ -191,6 +191,9 @@ static class AssetThumbnail
 			return asset.thumbnailOverride;
 		}
 
+		// A material's textures load when it's first drawn, and the thumbnail is saved right after
+		using var wholeTextures = EditorUtility.DisableTextureStreaming();
+
 		var methods = EditorTypeLibrary.GetMethodsWithAttribute<Asset.ThumbnailRendererAttribute>();
 
 		foreach ( var t in methods.OrderByDescending( x => x.Attribute.Priority ) )
