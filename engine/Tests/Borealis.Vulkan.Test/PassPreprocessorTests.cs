@@ -47,7 +47,7 @@ public class PassPreprocessorTests
 				// On
 				RenderState( DepthEnable, true );
 			#endif
-			#if D_PICK
+			#if 1 /* keep the rest of the condition */ && D_PICK
 			static const float g_flPicked = 1;
 			#else
 			static const float g_flPicked = 0;
