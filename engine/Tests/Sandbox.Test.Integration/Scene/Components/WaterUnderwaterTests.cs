@@ -82,6 +82,58 @@ public class WaterUnderwaterTests
 	}
 
 	/// <summary>
+	/// Underwater fog uses constant colour even when the scene has a skybox, so the sky is not projected onto submerged geometry.
+	/// </summary>
+	[TestMethod]
+	public void UnderwaterFogUsesConstantColorWithSceneSky()
+	{
+		if ( !Graphics.IsAvailable )
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
+
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var cube = Texture.CreateCube( 1, 1 ).WithData( new byte[24] ).Finish();
+			Assert.IsTrue( cube.Desc.IsCube );
+			var skyMaterial = Material.Create( "underwater_test_sky", "shaders/sky.shader" );
+			skyMaterial.Set( "g_tSkyTexture", cube );
+			var sky = new SceneSkyBox( scene.SceneWorld, skyMaterial ) { SkyTint = Color.Blue };
+			sky.Tags.Add( "skybox" );
+
+			var below = scene.CreateObject().Components.Create<CameraComponent>();
+			below.WorldPosition = Vector3.Down * 32;
+
+			var sceneSkyFog = scene.CreateObject().Components.Create<Fog>();
+			sceneSkyFog.Enabled = false;
+			var resolvedSceneSky = sceneSkyFog.GetSettings( below );
+			Assert.AreEqual( 1f, resolvedSceneSky.SkyContribution, "Test fixture must provide a scene sky that default Fog samples." );
+			Assert.AreSame( cube, resolvedSceneSky.SkyTexture );
+
+			var water = scene.CreateObject().Components.Create<WaterBody>();
+			water.OverrideUnderwaterFogColor = true;
+			water.UnderwaterFogColor = Color.Red;
+			water.Effects = false;
+
+			Tick( scene );
+			below.CopyPostProcessing( below.SceneCamera );
+
+			var fogComponent = water.GetComponentsInChildren<Fog>( true ).Single();
+			Assert.AreEqual( FogColorSource.Constant, fogComponent.ColorSource );
+
+			Assert.IsNotNull( below.SceneCamera.Fog );
+			var fog = below.SceneCamera.Fog.Value;
+			Assert.AreEqual( Color.Red, fog.Color );
+			Assert.AreEqual( 0f, fog.SkyContribution );
+			Assert.IsNull( fog.SkyTexture );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// Refresh owned effects through the ordinary scene lifecycle.
 	/// </summary>
 	static void Tick( Scene scene )
