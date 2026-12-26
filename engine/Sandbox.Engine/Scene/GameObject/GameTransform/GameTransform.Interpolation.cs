@@ -64,6 +64,14 @@ public partial class GameTransform
 		}
 	}
 
+	// The fixed step that first placed us, NaN if it wasn't in one or the placing is over
+	double _placedStep = double.NaN;
+
+	/// <summary>
+	/// Whatever moves us from here on is movement to interpolate, even in the step that placed us.
+	/// </summary>
+	internal void FinishPlacing() => _placedStep = double.NaN;
+
 	/// <summary>
 	/// This will be true if the GameObject is enabled, we're in a Fixed Update context, and interpolation
 	/// is not disabled for this GameObject.
@@ -80,6 +88,10 @@ public partial class GameTransform
 	/// </summary>
 	bool WouldInterpolate()
 	{
+		// Position and rotation are often set one after the other, so the rest of the fixed step
+		// that first places us is still placing us, not moving us.
+		if ( _placedStep == Time.NowDouble ) return false;
+
 		var isEnabled = GameObject?.Enabled ?? false;
 		var isFixedUpdate = GameObject?.Scene?.IsFixedUpdate ?? false;
 		var isStatic = GameObject?.IsStatic ?? false;
@@ -135,7 +147,13 @@ public partial class GameTransform
 
 	void UpdateLocal( in Transform value )
 	{
-		_hasPositionSet = true;
+		if ( !_hasPositionSet )
+		{
+			_hasPositionSet = true;
+
+			if ( GameObject?.Scene?.IsFixedUpdate ?? false )
+				_placedStep = Time.NowDouble;
+		}
 
 		var didTransformChange = false;
 

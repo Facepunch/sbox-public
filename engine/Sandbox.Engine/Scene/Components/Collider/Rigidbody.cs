@@ -657,6 +657,9 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 
 		if ( target == tx ) return;
 
+		// A body spawned this step has already been simulated, show it moving from where it was placed
+		Transform.FinishPlacing();
+
 		isUpdatingFromPhysics = true;
 		WorldTransform = target;
 		isUpdatingFromPhysics = false;

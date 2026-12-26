@@ -546,6 +546,107 @@ public class ParticleEffectTest
 	}
 
 	/// <summary>
+	/// Clones a prefab, then sets its world position and rotation one after the other, from either callback.
+	/// </summary>
+	public sealed class ParticlePrefabSpawner : Component, Sandbox.Internal.IUpdateSubscriber, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public GameObject Prefab;
+		public bool InFixedUpdate;
+		public GameObject Spawned;
+
+		protected override void OnUpdate()
+		{
+			if ( !InFixedUpdate ) Spawn();
+		}
+
+		protected override void OnFixedUpdate()
+		{
+			if ( InFixedUpdate ) Spawn();
+		}
+
+		void Spawn()
+		{
+			if ( Spawned.IsValid() ) return;
+
+			Spawned = Prefab.Clone();
+			Spawned.WorldPosition = new Vector3( 100, 200, 300 );
+			Spawned.WorldRotation = Rotation.LookAt( Vector3.Up );
+		}
+	}
+
+	/// <summary>
+	/// Issue #2352. A text particle prefab is cloned and then turned to emit upwards. Spawned by one component every
+	/// emission went up, spawned by another the first went out horizontally and only the later ones went up. The report
+	/// doesn't say which callbacks they spawn from, so both are covered. Particles emit at the end of the frame, after
+	/// every OnUpdate, so that one is a control and passes without the fix. Only a rotation set in a fixed step can
+	/// still be interpolating when the first particle goes out.
+	/// </summary>
+	[TestMethod]
+	public void ClonedPrefab_FirstEmissionUsesRotationSetAfterClone()
+	{
+		var useFixedUpdate = ProjectSettings.Physics.UseFixedUpdate;
+		var frequency = ProjectSettings.Physics.FixedUpdateFrequency;
+
+		// Binary exact steps, four render frames per fixed step
+		ProjectSettings.Physics.UseFixedUpdate = true;
+		ProjectSettings.Physics.FixedUpdateFrequency = 64f;
+
+		try
+		{
+			AssertClonedPrefabEmitsUpwards( inFixedUpdate: false );
+			AssertClonedPrefabEmitsUpwards( inFixedUpdate: true );
+		}
+		finally
+		{
+			ProjectSettings.Physics.UseFixedUpdate = useFixedUpdate;
+			ProjectSettings.Physics.FixedUpdateFrequency = frequency;
+		}
+	}
+
+	static void AssertClonedPrefabEmitsUpwards( bool inFixedUpdate )
+	{
+		var context = inFixedUpdate ? "OnFixedUpdate" : "OnUpdate";
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		// Emits one particle along its forward axis, again each time the emitter loops
+		var prefab = new GameObject( false );
+		var prefabEffect = prefab.Components.Create<ParticleEffect>();
+		prefabEffect.Lifetime = 10.0f;
+		prefabEffect.StartVelocity = 100.0f;
+
+		var emitter = prefab.Components.Create<ParticleConeEmitter>();
+		emitter.ConeAngle = 0.0f;
+		emitter.Burst = 1.0f;
+		emitter.Rate = 0.0f;
+		emitter.Duration = 0.02f;
+		emitter.Loop = true;
+
+		prefab.Components.Create<ParticleTextRenderer>();
+
+		var spawner = scene.CreateObject().Components.Create<ParticlePrefabSpawner>();
+		spawner.Prefab = prefab;
+		spawner.InFixedUpdate = inFixedUpdate;
+
+		ParticleEffect effect = null;
+		for ( int i = 0; i < 64 && (effect is null || effect.Particles.Count < 2); i++ )
+		{
+			scene.GameTick( 1.0 / 256.0 );
+			effect ??= spawner.Spawned?.GetComponent<ParticleEffect>();
+		}
+
+		Assert.IsNotNull( effect, $"{context}: the prefab should have been spawned" );
+		Assert.AreEqual( 2, effect.Particles.Count, $"{context}: the emitter should have looped" );
+
+		var first = effect.Particles[0].Velocity.Normal;
+		var second = effect.Particles[1].Velocity.Normal;
+
+		Assert.AreEqual( 1.0f, second.Dot( Vector3.Up ), 0.01f, $"{context}: the second emission went {second}" );
+		Assert.AreEqual( 1.0f, first.Dot( Vector3.Up ), 0.01f, $"{context}: the first emission went {first}, the second {second}" );
+	}
+
+	/// <summary>
 	/// A sphere emitter with OnEdge enabled spawns every particle exactly on the surface of
 	/// the sphere, so all start positions sit at the configured radius from the emitter.
 	/// </summary>
