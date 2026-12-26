@@ -83,6 +83,25 @@ public sealed partial class ModelFile
 	/// <summary>A model of just these meshes, nothing else read: a test's fixture, made in code.</summary>
 	internal static ModelFile OfMeshes( IReadOnlyList<ModelMesh> meshes ) => new( [], [] ) { Name = "fixture", Meshes = meshes, MeshGroups = [], BodyGroups = [], MaterialGroups = [], LodSwitchDistances = [] };
 
+	/// <summary>
+	/// A static model made in code: these meshes in one mesh group, one LOD (so a device generates its levels), no skeleton.
+	/// </summary>
+	public static ModelFile Static( string name, IReadOnlyList<ModelMesh> meshes, Vector3 mins, Vector3 maxs ) => new( [], [] )
+	{
+		Name = name,
+		Meshes = meshes,
+		MeshGroups = ["default"],
+		DefaultMeshGroupMask = 1,
+		BodyGroups = [],
+		MaterialGroups = [],
+		LodSwitchDistances = [],
+		LodCount = 1,
+		Skeleton = new ModelSkeleton(),
+		Mins = mins,
+		Maxs = maxs,
+		KeyValues = "",
+	};
+
 	/// <summary>The same model with other meshes (as many, in the same order): a copy with its meshes cooked (<see cref="MeshletCooker.Cook"/>).</summary>
 	internal ModelFile WithMeshes( IReadOnlyList<ModelMesh> meshes ) => Copy( Name, meshes, HasAnimation );
 
