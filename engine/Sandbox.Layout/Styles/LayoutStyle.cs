@@ -176,7 +176,7 @@ internal sealed class LayoutStyle
 	{
 		return _percentLengths > 0
 			|| _display == Display.Grid
-			|| _display == Display.Block
+			|| IsBlockContainer
 			|| _flexWrap != Wrap.NoWrap
 			|| Num.IsDefined( _aspectRatio )
 			|| _maxDimensions[0].IsDefined
@@ -269,6 +269,12 @@ internal sealed class LayoutStyle
 			Dirty();
 		}
 	}
+
+	/// <summary>Lays its children out in block flow, or as an inline paragraph.</summary>
+	public bool IsBlockContainer => _display is Display.Block or Display.InlineBlock;
+
+	/// <summary>Margins don't collapse between this box and its children.</summary>
+	public bool EstablishesFormattingContext => _display == Display.InlineBlock || Overflow != Overflow.Visible;
 
 	private BoxSizing _boxSizing = BoxSizing.BorderBox;
 	public BoxSizing BoxSizing

@@ -111,12 +111,27 @@ namespace Sandbox.UI
 		{
 			AddClass( "label" );
 			LayoutTree.SetMeasureFunction( MeasureText );
+			LayoutTree.Node.TextBaselineFunc = TextBaseline;
 		}
 
 		public Label( string text, string classname = null ) : this()
 		{
 			Text = text;
 			AddClass( classname );
+		}
+
+		// Where an inline-block containing us lines up with the text around it
+		float TextBaseline( Sandbox.Layout.LayoutNode node, float width, float height )
+		{
+			if ( _textBlock is null ) return float.NaN;
+
+			float Inset( Sandbox.Layout.PhysicalEdge edge ) => node.LayoutPadding( edge ) + node.LayoutBorder( edge );
+
+			var top = Inset( Sandbox.Layout.PhysicalEdge.Top );
+			width -= Inset( Sandbox.Layout.PhysicalEdge.Left ) + Inset( Sandbox.Layout.PhysicalEdge.Right );
+			height -= top + Inset( Sandbox.Layout.PhysicalEdge.Bottom );
+
+			return top + _textBlock.LastBaseline( ComputedStyle, width, height );
 		}
 
 		Vector2 MeasureText( float width, Sandbox.Layout.MeasureMode widthMode, float height, Sandbox.Layout.MeasureMode heightMode )

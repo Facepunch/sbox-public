@@ -151,7 +151,7 @@ internal static partial class LayoutAlgorithm
 			return false;
 		}
 
-		if ( node.Style.Display == Display.Grid || node.Style.Display == Display.Block )
+		if ( node.Style.Display == Display.Grid || node.Style.IsBlockContainer )
 		{
 			return false;
 		}

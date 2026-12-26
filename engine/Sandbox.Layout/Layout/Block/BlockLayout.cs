@@ -24,7 +24,7 @@ internal static class BlockLayout
 		if ( node.InlineContent is not null )
 		{
 			InlineLayout.Compute( node, availableWidth - marginAxisRow, availableHeight - marginAxisColumn,
-				direction, widthSizingMode, heightSizingMode, ownerWidth, ownerHeight, performLayout );
+				direction, widthSizingMode, heightSizingMode, ownerWidth, ownerHeight, performLayout, depth, generationCount );
 			return;
 		}
 
@@ -93,8 +93,8 @@ internal static class BlockLayout
 		// ---------------------------------------------------------------------------------------------
 
 		var isRoot = depth <= 1;
-		var parentIsBlock = node.Owner is not null && node.Owner.Style.Display == Display.Block;
-		var establishesNewBlockFormattingContext = style.Overflow != Overflow.Visible;
+		var parentIsBlock = node.Owner is not null && node.Owner.Style.IsBlockContainer;
+		var establishesNewBlockFormattingContext = style.EstablishesFormattingContext;
 		var hasDefiniteHeight = node.HasDefiniteLength( Dimension.Height, ownerHeight );
 		var resolvedHeight = hasDefiniteHeight
 			? node.GetResolvedDimension( direction, Dimension.Height, ownerHeight, ownerWidth )
@@ -497,13 +497,13 @@ internal static class BlockLayout
 		out bool canCollapseThrough )
 	{
 		var style = child.Style;
-		var isBlockContainer = style.Display == Display.Block && !child.HasMeasureFunc && child.LayoutChildCount > 0;
+		var isBlockContainer = style.IsBlockContainer && !child.HasMeasureFunc && child.LayoutChildCount > 0;
 
 		if ( isBlockContainer )
 		{
 			var paddingAndBorderTop = child.Layout.Padding( PhysicalEdge.Top ) + child.Layout.Border( PhysicalEdge.Top );
 			var paddingAndBorderBottom = child.Layout.Padding( PhysicalEdge.Bottom ) + child.Layout.Border( PhysicalEdge.Bottom );
-			var collapsible = style.Overflow == Overflow.Visible && !style.IsOutOfFlow;
+			var collapsible = !style.EstablishesFormattingContext && !style.IsOutOfFlow;
 
 			// Only the escaped children's margins; the child's own margins are added by the caller.
 			topSet = collapsible && paddingAndBorderTop == 0 ? child.Layout.MarginTopSet : default;

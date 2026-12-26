@@ -1484,6 +1484,8 @@ namespace Topten.RichTextKit
 			public readonly bool CanShapeWith( in UnshapedRun next )
 			{
 				return typeface == next.typeface &&
+					   style is not Topten.RichTextKit.Style { InlineBox: not null } &&
+					   next.style is not Topten.RichTextKit.Style { InlineBox: not null } &&
 					   style.FontSize == next.style.FontSize &&
 						asFallbackFor == next.asFallbackFor &&
 						direction == next.direction &&
@@ -1530,6 +1532,17 @@ namespace Topten.RichTextKit
 			fontRun.Leading = shaped.Leading;
 			fontRun.Width = shaped.EndXCoord.X;
 			fontRun.SpaceWidth = shaper.GetSpaceWidth( style.FontSize );
+
+			if ( style is Topten.RichTextKit.Style { InlineBox: { } box } )
+			{
+				fontRun.Glyphs = fontRun.Glyphs.SubSlice( 0, 0 );
+				fontRun.GlyphPositions = fontRun.GlyphPositions.SubSlice( 0, 0 );
+				fontRun.RelativeCodePointXCoords[0] = direction == TextDirection.RTL ? box.Width : 0;
+				fontRun.Width = box.Width;
+				fontRun.Ascent = box.Top;
+				fontRun.Descent = box.Bottom;
+				fontRun.Leading = 0;
+			}
 
 			return fontRun;
 		}

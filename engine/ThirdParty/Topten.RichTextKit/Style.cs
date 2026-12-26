@@ -51,9 +51,17 @@ namespace Topten.RichTextKit
 			s.FontOpticalSizing = FontOpticalSizing;
 			s.TextDirection = TextDirection;
 			s.ReplacementCharacter = ReplacementCharacter;
+			s.InlineBox = InlineBox;
 			s._textEffects = _textEffects?.ToList();
 			return s;
 		}
+
+		/// <summary>
+		/// Reserves a box instead of drawing the run's text, placed relative to where the run starts on the
+		/// baseline, so a negative top is above it. The run must be a single code point, normally U+FFFC so
+		/// that lines can break either side of it.
+		/// </summary>
+		public SKRect? InlineBox { get; set; }
 
 		/// <summary>
 		/// The font family for text this text run (defaults to "Arial").

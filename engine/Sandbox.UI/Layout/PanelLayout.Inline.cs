@@ -4,6 +4,8 @@ internal sealed partial class PanelLayout
 {
 	// Shared with our inline descendants, or borrowed from an ancestor.
 	private InlineFormattingContext _inlineContext;
+	// The ancestor's paragraph we're an atomic box in. Separate, as a box can have a paragraph of its own.
+	private InlineFormattingContext _inlineBoxContext;
 
 	internal InlineFormattingContext InlineContext => _inlineContext;
 	internal bool HasInlineContent => _inlineContext?.Root == this;
@@ -28,8 +30,21 @@ internal sealed partial class PanelLayout
 		Node.InlineContent = _inlineContext;
 	}
 
+	internal void JoinInlineBox( InlineFormattingContext context )
+	{
+		// We may have been an inline span of this paragraph until now
+		if ( _inlineContext == context )
+		{
+			_inlineContext = null;
+			_panel?.MarkPaintChanged();
+		}
+
+		_inlineBoxContext = context;
+	}
+
 	internal void JoinInlineContext( InlineFormattingContext context )
 	{
+		_inlineBoxContext = null;
 		if ( _inlineContext == context ) return;
 
 		ReleaseInlineContext();
@@ -39,6 +54,12 @@ internal sealed partial class PanelLayout
 
 	internal void LeaveInlineContext( InlineFormattingContext context )
 	{
+		if ( _inlineBoxContext == context )
+		{
+			_inlineBoxContext = null;
+			_node?.MarkDirty();
+		}
+
 		// Reparenting may have already moved us to another context.
 		if ( _inlineContext != context ) return;
 

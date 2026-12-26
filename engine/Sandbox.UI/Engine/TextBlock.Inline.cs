@@ -9,6 +9,8 @@ internal sealed partial class TextBlock
 	private float? _inlineWidth;
 	private float? _inlineLayoutWidth;
 	private InlineContentLayout _inlineLayout;
+	private IReadOnlyList<InlineFormattingContext.Run> _inlineRuns;
+	private InlineBoxSize[] _inlineBoxes = [];
 	internal float InlineFinalWidth { get; private set; }
 	internal void FinalizeInlineWidth( float width )
 	{
@@ -24,7 +26,8 @@ internal sealed partial class TextBlock
 		// Hit testing and painting both use shaped carets, not StringInfo graphemes (e.g. ffi).
 		var from = Block.CodePointToCharacterIndex( CaretToCodePointIndex( start ) );
 		var to = Block.CodePointToCharacterIndex( CaretToCodePointIndex( end ) );
-		return Text[from..to];
+		// Boxes have no text of their own
+		return Text[from..to].Replace( "\uFFFC", "" );
 	}
 
 	internal void SetInlineRuns( Styles style, IReadOnlyList<InlineFormattingContext.Run> runs )
@@ -36,17 +39,48 @@ internal sealed partial class TextBlock
 		UpdateStyles( style );
 		Block.Clear();
 		// Whitespace and source mapping have already been resolved across owners.
-		Block.Alignment = TextAlignment.Left;
+		Block.Alignment = (TextAlignment)style.TextAlign;
 		Block.Overflow = Topten.RichTextKit.TextOverflow.None;
 		TextOverflow = UI.TextOverflow.None;
 		Block.NoWrap = style.WhiteSpace == UI.WhiteSpace.NoWrap;
+		_inlineRuns = runs;
+		AddInlineRuns();
+	}
+
+	internal void SetInlineBoxes( InlineBoxSize[] sizes )
+	{
+		if ( _inlineBoxes.AsSpan().SequenceEqual( sizes ) ) return;
+
+		_inlineBoxes = sizes;
+		_inlineLayout = null;
+		Invalidate();
+		AddInlineRuns();
+	}
+
+	private void AddInlineRuns()
+	{
+		var runs = _inlineRuns;
+		var box = 0;
+		Block.Clear();
 		// Owner boundaries must not split shaping when the actual text style is identical (kerning and
 		// ligatures can cross spans). Source/owner ranges remain separate from these shaping runs.
 		for ( int i = 0; i < runs.Count; )
 		{
 			var first = runs[i++];
+			if ( first.Style is null )
+			{
+				var size = box < _inlineBoxes.Length ? _inlineBoxes[box++] : default;
+				var boxStyle = InlineStyle;
+				boxStyle.InlineBox = new SkiaSharp.SKRect( 0, -size.Baseline, size.Width, size.Height - size.Baseline );
+				boxStyle.LineHeight = 1;
+				boxStyle.Underline = UnderlineStyle.None;
+				boxStyle.StrikeThrough = StrikeThroughStyle.None;
+				Block.AddText( first.Text, boxStyle );
+				continue;
+			}
+
 			var text = new System.Text.StringBuilder( first.Text );
-			while ( i < runs.Count && InlineStyleKey( runs[i].Style ).Equals( InlineStyleKey( first.Style ) ) )
+			while ( i < runs.Count && runs[i].Style is not null && InlineStyleKey( runs[i].Style ).Equals( InlineStyleKey( first.Style ) ) )
 				text.Append( runs[i++].Text );
 			Block.AddText( text.ToString(), first.Style );
 		}
@@ -87,13 +121,17 @@ internal sealed partial class TextBlock
 					var b = fontRun.GetXCoordOfCodePointIndex( end );
 					var sourceStart = run.Sources[start - run.Start].Start;
 					var sourceEnd = run.Sources[end - run.Start - 1].End;
+					// A box covers its own margin box, text covers the height of its line
+					var isBox = run.Style is null;
 					fragments.Add( new InlineFragment( run.Owner.LayoutTree.Node, sourceStart, sourceEnd - sourceStart,
-						MathF.Min( a, b ), line.YCoord, MathF.Abs( b - a ), line.Height ) );
+						MathF.Min( a, b ), isBox ? line.YCoord + line.BaseLine + fontRun.Ascent : line.YCoord,
+						MathF.Abs( b - a ), isBox ? fontRun.Descent - fontRun.Ascent : line.Height ) );
 				}
 			}
 		}
 		_inlineLayoutWidth = _inlineWidth;
 		return _inlineLayout = new InlineContentLayout( size,
-			Block.Lines.Count == 0 ? 0 : Block.Lines[0].BaseLine, fragments );
+			Block.Lines.Count == 0 ? 0 : Block.Lines[0].BaseLine, fragments,
+			Block.Lines.Count == 0 ? float.NaN : Block.Lines[^1].YCoord + Block.Lines[^1].BaseLine );
 	}
 }
