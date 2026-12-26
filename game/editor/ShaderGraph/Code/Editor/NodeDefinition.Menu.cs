@@ -19,7 +19,7 @@ internal sealed partial record NodeDefinition
 		outputTips ??= new string[Outputs.Length];
 		if ( outputTips[index] != null ) return outputTips[index];
 
-		var hint = RequiresPixel( port ) ? "Pixel stage only. " + PreviewHint : PreviewHint;
+		var hint = LightingInput != null ? LightingError : RequiresPixel( port ) ? "Pixel stage only. " + PreviewHint : PreviewHint;
 		var help = PortDescription( port, true );
 		return outputTips[index] = help == null ? hint : $"{help}\n{hint}";
 	}

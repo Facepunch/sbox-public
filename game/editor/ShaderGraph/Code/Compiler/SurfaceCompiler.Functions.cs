@@ -82,7 +82,7 @@ internal sealed partial class SurfaceCompiler
 	internal Func<string, IShaderGraph> ReadFunction { get; init; } = GraphAssets.ReadShaderGraph;
 	private bool vertexStage;
 	// A fresh compiler checks one return using the same stage and argument traversal as final emission.
-	internal string[] FunctionInputs( GraphNode call, string output, Dictionary<string, IShaderGraph> documents, NodeDomain target, bool vertex )
+	internal string[] FunctionInputs( GraphNode call, string output, Dictionary<string, IShaderGraph> documents, NodeDomain target, bool vertex, out NodeDefinition uniformInput )
 	{
 		domain = target;
 		vertexStage = vertex;
@@ -91,6 +91,7 @@ internal sealed partial class SurfaceCompiler
 		ResolveFunction( call, output );
 		if ( !TryGetFunction( call, output, out var function ) )
 			throw GraphCompileException.At( call.Id, output, $"Missing output '{output}'." );
+		uniformInput = function.Body.uniformDependency;
 		return function.Arguments.Keys.ToArray();
 	}
 	private readonly OrderedDictionary<string, ShaderInput> arguments;

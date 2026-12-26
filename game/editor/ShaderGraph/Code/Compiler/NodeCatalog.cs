@@ -101,6 +101,11 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 		? [] : WidthRule == WidthRule.FirstPair ? Inputs.AsSpan( 0, 2 ) : Inputs;
 
 	public bool UsesScreenDerivatives { get; init; }
+	// Pixels can visit different lights, so the light loop cannot take screen derivatives.
+	internal bool RequiresUniformFlow { get => field || UsesScreenDerivatives || ReadsSceneColor; init; }
+	internal string LightRestriction => $"{DisplayName} needs screen derivatives. Use it outside Light, for example in Composite Lighting.";
+	internal ShaderInput LightingInput { get; init; }
+	internal string LightingError => $"{DisplayName} is only available in the {LightingInput.Label} branch of an Advanced surface. Preview the graph output to see it.";
 	public bool PixelOnly { get => field || UsesScreenDerivatives; init; }
 	public string[] PixelOutputs { get; init; }
 	public bool RequiresPixel( string output ) => PixelOnly || (PixelOutputs != null && Array.IndexOf( PixelOutputs, output ) >= 0);
@@ -165,6 +170,8 @@ internal static class NodeCatalog
 		MaterialInputs.Advanced,
 		GraphNode.DefineSlang( GraphNode.DefaultSlang, "Custom Slang" ) with { Aliases = ["Code", "Expression"] },
 		CameraNodes.Camera,
+		LightingNodes.LightInfo,
+		LightingNodes.ShadedColor,
 		new( "SkyDirection", [], Result, (_, _, _) => new( "(-i.View)", 3 ), ResultWidth: 3, Category: "Input" )
 		{ Domain = NodeDomain.Sky, Description = "Unit direction from the camera into the sky. Z is 1 overhead and 0 at the horizon." },
 		new( "Sun", [], ["Direction", "Color"], (c, _, socket) => c.Sun( socket ), ResultWidth: 3, Category: "Input", Aliases: ["Directional Light"] )
@@ -257,7 +264,7 @@ internal static class NodeCatalog
 		new( "Texture3D", TextureInputs, ["Result", "R", "G", "B", "A", "Texture"], (c, n, _) => c.SampleVolume( n ),
 			InputWidth: 3, OutputWidths: [4, 1, 1, 1, 1, 0], Category: "Texture", Title: "Volume Texture", Aliases: ["Texture3D", "UVW"] )
 		{
-			HasImage = true, ComponentSource = "Result", Choices = SurfaceCompiler.VolumeChoices,
+			HasImage = true, RequiresUniformFlow = true, ComponentSource = "Result", Choices = SurfaceCompiler.VolumeChoices,
 			Description = "Sample a 3D texture at UVW. Choose a volume for preview and set the named render attribute on the draw.",
 			InputDescriptions = new() { ["Coords"] = "Normalized XYZ coordinates. Defaults to the middle slice." }
 		},
@@ -265,7 +272,7 @@ internal static class NodeCatalog
 			InputWidths: [2, 1], OutputWidths: [4, 1, 1, 1, 1, 0], Category: "Texture", Title: "Texture Array",
 			Parameters: [ShaderInput.Uv(), SurfaceCompiler.ArraySlice] )
 		{
-			HasImage = true, ComponentSource = "Result", Choices = SurfaceCompiler.SamplerChoices,
+			HasImage = true, RequiresUniformFlow = true, ComponentSource = "Result", Choices = SurfaceCompiler.SamplerChoices,
 			Description = "Sample a slice of a 2D array. Supply the array by render attribute at runtime."
 		},
 		SurfaceCompiler.TriplanarColor,
@@ -425,5 +432,6 @@ internal static class NodeCatalog
 	public static NodeDefinition Find( string name ) => catalog.Value.ByName.GetValueOrDefault( name );
 	internal static Lazy<PreviewKernel> Preview( bool post ) => post ? catalog.Value.PostPreview : catalog.Value.SurfacePreview;
 	public static IEnumerable<NodeDefinition> Creatable => catalog.Value.Creatable;
-	public static IEnumerable<NodeDefinition> ForGraph( NodeDomain domain ) => Creatable.Where( n => n.Supports( domain ) );
+	public static IEnumerable<NodeDefinition> ForGraph( GraphDocument document ) =>
+		Creatable.Where( n => n.Supports( document.Domain ) && (n.LightingInput == null || !document.IsSubgraph) );
 }

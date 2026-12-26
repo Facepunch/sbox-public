@@ -65,7 +65,7 @@ internal sealed partial class GraphPage
 		var choices = new Dictionary<string, GraphSearch.Result>();
 		var types = new List<NodeDefinition>();
 		var outputs = replace == null ? null : document.ConnectedOutputs( replace );
-		foreach ( var type in NodeCatalog.ForGraph( document.Domain ) )
+		foreach ( var type in NodeCatalog.ForGraph( document ) )
 		{
 			if ( replace != null && !document.CanReplaceWith( replace, type, outputs ) ) continue;
 			string port = null;

@@ -60,6 +60,8 @@ internal sealed partial class SurfaceCompiler
 		if ( !socket && settings.Shading == ShadingModel.Advanced )
 		{
 			var output = graph.MaterialOutput;
+			if ( HasMaterialWire( output, "Light" ) ) defines.AppendLine( "#define SURFACE_LIGHT_HOOK 1" );
+			if ( HasMaterialWire( output, "Composite" ) ) defines.AppendLine( "#define SURFACE_COMPOSITE 1" );
 			if ( HasMaterialWire( output, "SssMask" ) ) defines.AppendLine( "#define S_SUBSURFACE_SCATTERING SUBSURFACE_SCATTERING_WRAP" );
 			if ( HasMaterialWire( output, "Transmission" ) ) defines.AppendLine( "#define S_TRANSMISSIVE 1" );
 			if ( HasMaterialWire( output, "TwoLobeSpecularRatio" ) || HasMaterialWire( output, "SecondLobeRoughness" ) )

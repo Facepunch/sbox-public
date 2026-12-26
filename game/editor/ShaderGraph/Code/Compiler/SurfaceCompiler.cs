@@ -284,6 +284,11 @@ internal sealed partial class SurfaceCompiler
 			body.AppendLine( "        o.AlphaTestReference = sg_alphaTestReference;" );
 		}
 		body.Append( "    }\n" );
+		if ( lit && settings.Shading == ShadingModel.Advanced )
+		{
+			WriteLightingHook( material, MaterialInputs.Light, "float3 Light( SurfaceOutput o, SurfaceInput<Varyings> i, LightSample light )" );
+			WriteLightingHook( material, MaterialInputs.Composite, "float4 Composite( float4 shaded, SurfaceOutput o, SurfaceInput<Varyings> i )" );
+		}
 		if ( Program != null && !Program.Finish( lit ) ) Program = null;
 		WriteVertex( material );
 		body.Append( '}' );
@@ -315,6 +320,35 @@ internal sealed partial class SurfaceCompiler
 		header.AppendLine( $"public struct {surfaceName} : ISurface" ).AppendLine( "{" );
 		header.AppendLine( $"    typealias Varyings = {varyings};" );
 		return Finish();
+	}
+
+	private bool HasLightHook => settings.Shading == ShadingModel.Advanced && previewSocket == null &&
+		graph.MaterialOutput is {} output && HasMaterialWire( output, MaterialInputs.Light.Name );
+	private ShaderInput lightingInput;
+	private NodeDefinition uniformDependency;
+
+	// A function can be shared by Evaluate and Light. Keep the restriction on
+	// the compiled return so it also applies to cached and nested calls.
+	private void RequireUniformFlow( GraphNode node, string output, NodeDefinition dependency )
+	{
+		if ( lightingInput == MaterialInputs.Light )
+			throw GraphCompileException.At( node.Id, output, dependency.LightRestriction );
+		uniformDependency ??= dependency;
+	}
+
+	private void WriteLightingHook( GraphNode material, ShaderInput port, string signature )
+	{
+		if ( !HasMaterialWire( material, port.Name ) ) return;
+		Program = null;
+		BeginStage();
+		lightingInput = port;
+		body.Append( "\n    public " ).Append( signature ).Append( "\n    {\n" );
+		var value = ReadMaterialWire( material, port.Name );
+		var result = port == MaterialInputs.Composite && value.Width < 4
+			? $"float4( {value.As( 3 )}, shaded.a )"
+			: value.As( port.Width );
+		body.AppendLine( $"        return {result};" ).AppendLine( "    }" );
+		lightingInput = null;
 	}
 
 	private void WriteLighting( GraphNode node )
@@ -381,13 +415,18 @@ internal sealed partial class SurfaceCompiler
 	}
 
 	// Locals belong to a shader stage. Preview attributes belong to the whole material.
+	private void BeginStage()
+	{
+		Work.ClearStage();
+		localCount = 0;
+	}
+
 	private void WriteVertex( GraphNode material )
 	{
 		var displaced = previewSocket == null && HasMaterialWire( material, "PositionOffset" );
 		if ( !displaced && objectSpaceVaryings == null ) return;
 		vertexStage = true;
-		Work.ClearStage();
-		localCount = 0;
+		BeginStage();
 		body.AppendLine( "    public void Vertex( inout WorldVertexInput i, inout Varyings varyings )" );
 		body.AppendLine( "    {" );
 		if ( objectSpaceVaryings != null )
@@ -791,6 +830,7 @@ internal sealed partial class SurfaceCompiler
 					if ( !TryGetFunction( model, socket.Output, out function ) )
 						throw item.Wire.MissingOutput( model.CustomTitle ?? "Function" );
 				}
+				if ( function.Body.uniformDependency is {} dependency ) RequireUniformFlow( model, socket.Output, dependency );
 				pending.Push( (item.Wire, model, null, function) );
 				if ( function.Output != socket.Output )
 				{
@@ -806,6 +846,8 @@ internal sealed partial class SurfaceCompiler
 				continue;
 			}
 			var op = FunctionGraph.Describe( model, kind ) ?? throw GraphCompileException.At( model.Id, socket.Output, $"ShaderGraph cannot generate {kind}. Replace it with a supported node." );
+			if ( op.LightingInput != null && op.LightingInput != lightingInput )
+				throw GraphCompileException.At( model.Id, socket.Output, op.LightingError );
 			if ( !op.Supports( domain ) ) throw GraphCompileException.At( model.Id, socket.Output, op.DomainError );
 			if ( vertexStage && op.RequiresPixel( socket.Output ) ) throw GraphCompileException.At( model.Id, socket.Output, $"{op.DisplayName}.{socket.Output} is available in the pixel stage. Disconnect it from Position Offset." );
 			if ( vertexStage && op.Toggle is { VertexRestriction: {} restriction } toggle )
@@ -831,6 +873,7 @@ internal sealed partial class SurfaceCompiler
 				continue;
 			}
 			if ( legacyTextureKeys && op.HasImage ) BindTexture( model );
+			if ( op.RequiresUniformFlow ) RequireUniformFlow( model, socket.Output, op );
 			surface.usesDerivatives |= op.UsesScreenDerivatives;
 			if ( op.ReadsSceneColor && PostProcess ) surface.ReadsFrameBuffer = true;
 			pending.Push( (item.Wire, model, op, null) );

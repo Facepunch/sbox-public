@@ -13,10 +13,10 @@ internal sealed partial class SurfaceCompiler
 	internal static readonly NodeDefinition TriplanarColor = new( "TextureTriplanar", ProjectionInputs, ["Result", "R", "G", "B", "A"],
 		(c, n, _) => c.Triplanar( n, false ),
 		InputWidth: 3, OutputWidths: [4, 1, 1, 1, 1], Category: "Texture", Title: "Triplanar Texture" )
-		{ HasImage = true, Domain = NodeDomain.Surface, InputDescriptions = ProjectionHelp, ComponentSource = "Result", Description = "Project a texture along three axes and blend by surface orientation. Useful for meshes without UVs." };
+		{ HasImage = true, RequiresUniformFlow = true, Domain = NodeDomain.Surface, InputDescriptions = ProjectionHelp, ComponentSource = "Result", Description = "Project a texture along three axes and blend by surface orientation. Useful for meshes without UVs." };
 	internal static readonly NodeDefinition TriplanarNormal = new( "NormapMapTriplanar", ProjectionInputs, ["Result"],
 		(c, n, _) => c.Triplanar( n, true ), InputWidth: 3, ResultWidth: 3, Category: "Texture", Title: "Triplanar Normal Map" )
-		{ HasImage = true, Domain = NodeDomain.Surface, InputDescriptions = ProjectionHelp, Description = "Project a normal map along three axes and blend the normals across projection seams." };
+		{ HasImage = true, RequiresUniformFlow = true, Domain = NodeDomain.Surface, InputDescriptions = ProjectionHelp, Description = "Project a normal map along three axes and blend the normals across projection seams." };
 
 	private Value Triplanar( GraphNode node, bool normalMap )
 	{

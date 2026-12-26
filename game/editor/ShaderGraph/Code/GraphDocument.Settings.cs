@@ -12,7 +12,7 @@ public enum ShadingModel
 	[Icon( "dark_mode" ), Description( "Show the Albedo color without scene lighting or fog. Use this for displays and flat graphics." )]
 	Unlit,
 
-	[Icon( "auto_awesome" ), Description( "Expose subsurface, transmission, bent normals and a second specular lobe. Connect a socket to enable its feature." )]
+	[Icon( "auto_awesome" ), Description( "Expose custom lighting, compositing, subsurface, transmission, bent normals and a second specular lobe. Connect a socket to enable its feature." )]
 	Advanced
 }
 

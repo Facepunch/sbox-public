@@ -137,12 +137,13 @@ internal sealed partial class GraphDocument
 			return $"Connecting {sourceNode.Kind}.{output} to {model.Kind}.{input} would create a cycle. Choose a source that does not depend on this node.";
 		var source = sourceNode.Id;
 		bool vertex = model != null && upstreamHasPixelNode && FeedsVertex( model.Id, input );
-		if ( !vertex && (upstreamDomains & Domain) != 0 ) return null;
+		var branch = upstreamHasLightingInput && model != null ? LightingBranch( model, input ) : Branch.None;
+		if ( !vertex && branch == Branch.None && (upstreamDomains & Domain) != 0 ) return null;
 		// Hovering another socket in the same stage doesn't change the source dependencies.
-		if ( checkedSource != (source, output, vertex) )
+		if ( checkedSource != (source, output, vertex, branch) )
 		{
-			sourceErrorMessage = TraceSockets( new OutputSocket( source, output ), Domain, vertex )?.Message;
-			checkedSource = (source, output, vertex);
+			sourceErrorMessage = TraceSockets( new OutputSocket( source, output ), Domain, vertex, branch: branch )?.Message;
+			checkedSource = (source, output, vertex, branch);
 		}
 		return sourceErrorMessage;
 	}
@@ -163,6 +164,7 @@ internal sealed partial class GraphDocument
 	{
 		if ( widthsChanged && constraints != null ) constraints.Dirty = true;
 		vertexInputs = null;
+		lightingBranches = null;
 		checkedSource = default;
 	}
 
@@ -176,7 +178,7 @@ internal sealed partial class GraphDocument
 	}
 
 	private GraphNode dependencySource;
-	private bool upstreamHasPixelNode;
+	private bool upstreamHasPixelNode, upstreamHasLightingInput;
 	private NodeDomain upstreamDomains;
 	private long dependencyVisit;
 	private readonly Stack<GraphNode> pendingNodes = new();
@@ -188,7 +190,7 @@ internal sealed partial class GraphDocument
 		if ( dependencySource != source )
 		{
 			dependencySource = source;
-			upstreamHasPixelNode = false;
+			upstreamHasPixelNode = upstreamHasLightingInput = false;
 			upstreamDomains = NodeDomain.Surface | NodeDomain.PostProcess | NodeDomain.Sky;
 			pendingNodes.Clear();
 			source.DependencyVisit = ++dependencyVisit;
@@ -199,10 +201,12 @@ internal sealed partial class GraphDocument
 			if ( node.Kind == "SubgraphNode" )
 			{
 				upstreamHasPixelNode = true;
+				upstreamHasLightingInput = true;
 				upstreamDomains &= ~NodeDomain.OpaqueOrMasked;
 			}
 			else if ( node.Kind != null && FunctionGraph.Describe( node, node.Kind ) is {} type )
 			{
+				upstreamHasLightingInput |= type.LightingInput != null || type.RequiresUniformFlow;
 				upstreamHasPixelNode |= type.PixelOnly || type.PixelOutputs != null || type.Toggle?.VertexRestriction != null;
 				if ( type.Domain != NodeDomain.Any ) upstreamDomains &= type.Domain;
 			}
@@ -216,9 +220,9 @@ internal sealed partial class GraphDocument
 	}
 
 	private HashSet<(string Node, string Port)> vertexInputs;
-	private (string Node, string Port, bool Vertex) checkedSource;
+	private (string Node, string Port, bool Vertex, Branch Branch) checkedSource;
 	private string sourceErrorMessage;
-	private readonly record struct FunctionCheck( string[] Inputs, string VertexError = null, string OpaqueError = null );
+	private readonly record struct FunctionCheck( string[] Inputs, string VertexError, string OpaqueError, NodeDefinition UniformInput );
 	private readonly Dictionary<(string Asset, string Output), FunctionCheck> functionChecks = new();
 	private Dictionary<string, IShaderGraph> stageDocuments;
 	private HashSet<string> stagePaths;
@@ -250,6 +254,7 @@ internal sealed partial class GraphDocument
 		stagePaths = null;
 		stageDocuments = null;
 		vertexInputs = null;
+		lightingBranches = null;
 		checkedSource = default;
 	}
 
@@ -261,18 +266,19 @@ internal sealed partial class GraphDocument
 		if ( functionChecks.TryGetValue( key, out var result ) ) return result;
 
 		stageDocuments ??= new( System.StringComparer.OrdinalIgnoreCase );
+		NodeDefinition uniformInput = null;
 		string[] Probe( NodeDomain domain, bool vertex, out string error )
 		{
 			error = null;
 			var compiler = new SurfaceCompiler( this ) { ReadFunction = ReadStageDocument };
-			try { return compiler.FunctionInputs( call, output, stageDocuments, domain, vertex ); }
+			try { return compiler.FunctionInputs( call, output, stageDocuments, domain, vertex, out uniformInput ); }
 			catch ( GraphCompileException e ) { error = e.Message; return null; }
 		}
 
 		var inputs = Probe( NodeDomain.Translucent, true, out var vertexError );
 		string opaqueError = null;
 		if ( vertexError != null ) inputs = Probe( NodeDomain.OpaqueOrMasked, false, out opaqueError );
-		result = new( inputs, vertexError, opaqueError );
+		result = new( inputs, vertexError, opaqueError, uniformInput );
 		return functionChecks[key] = result;
 	}
 
@@ -309,6 +315,41 @@ internal sealed partial class GraphDocument
 		return vertexInputs.Contains( (node, port) );
 	}
 
+	// A loose branch has no stage yet. Once connected, every consumer must be
+	// in the same lighting hook, even when the user wires the graph backwards.
+	[System.Flags]
+	private enum Branch { None = 0, Surface = 1, Light = 2, Composite = 4 }
+
+	private static Branch BranchFor( string port ) => port switch
+	{
+		"Light" => Branch.Light,
+		"Composite" => Branch.Composite,
+		_ => Branch.Surface
+	};
+
+	private Dictionary<(string Node, string Port), Branch> lightingBranches;
+	private Branch LightingBranch( GraphNode target, string input )
+	{
+		if ( IsSubgraph || ShadingModel != ShadingModel.Advanced ) return Branch.Surface;
+		if ( target.Kind == "Result" ) return BranchFor( input );
+		if ( MaterialOutput is not {} result ) return Branch.None;
+
+		if ( lightingBranches == null )
+		{
+			lightingBranches = new();
+			var inputs = new HashSet<(string Node, string Port)>();
+			foreach ( var port in PreviewMaterial.Inputs )
+			{
+				if ( result.Source( port ) is not {} source ) continue;
+				inputs.Clear();
+				TraceSockets( source, Domain, false, inputs );
+				foreach ( var socket in inputs )
+					lightingBranches[socket] = lightingBranches.GetValueOrDefault( socket ) | BranchFor( port );
+			}
+		}
+		return lightingBranches.GetValueOrDefault( (target.Id, input) );
+	}
+
 	// Seed all inputs together so shared subgraphs are checked once per edit.
 	private Stack<OutputSocket> pendingSockets;
 	private HashSet<OutputSocket> visitedSockets;
@@ -325,18 +366,18 @@ internal sealed partial class GraphDocument
 	}
 
 	private GraphDiagnostic TraceSockets( OutputSocket source, NodeDomain domain, bool vertex,
-		HashSet<(string Node, string Port)> inputs = null )
+		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None )
 	{
 		var pending = pendingSockets ??= new();
 		pending.Clear();
 		pending.Push( source );
-		return TraceSockets( pending, domain, vertex, inputs );
+		return TraceSockets( pending, domain, vertex, inputs, branch );
 	}
 
 	// Follow only inputs read by this output. Hidden branch inputs and unused channels
 	// must not prevent a valid connection or a change of surface settings.
 	private GraphDiagnostic TraceSockets( Stack<OutputSocket> pending, NodeDomain domain, bool vertex,
-		HashSet<(string Node, string Port)> inputs = null )
+		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None )
 	{
 		var visited = visitedSockets ??= new();
 		visited.Clear();
@@ -346,6 +387,10 @@ internal sealed partial class GraphDocument
 			if ( !definition.Outputs.Contains( step.Output ) ) continue;
 			if ( inputs == null && !definition.Supports( domain ) )
 				return new( "Warning", $"{definition.DomainError} Disconnect it or change the surface settings.", step.Node, step.Output );
+			if ( (branch & Branch.Light) != 0 && definition.RequiresUniformFlow )
+				return new( "Warning", definition.LightRestriction, step.Node, step.Output );
+			if ( branch != Branch.None && definition.LightingInput is {} required && BranchFor( required.Name ) != branch )
+				return new( "Warning", definition.LightingError, step.Node, step.Output );
 			if ( vertex && inputs == null && definition.RequiresPixel( step.Output ) )
 				return new( "Warning", $"{definition.DisplayName}.{step.Output} is available in the pixel stage and cannot feed Position Offset.", step.Node, step.Output );
 			if ( vertex && definition.Toggle is { VertexRestriction: {} restriction } toggle )
@@ -354,9 +399,11 @@ internal sealed partial class GraphDocument
 				inputs?.Add( (step.Node, toggle.Name) );
 			}
 			var reads = definition.ReadsFor( step.Output );
-			if ( definition.Name == "SubgraphNode" && (vertex || domain == NodeDomain.OpaqueOrMasked) )
+			if ( definition.Name == "SubgraphNode" && (vertex || domain == NodeDomain.OpaqueOrMasked || (branch & Branch.Light) != 0) )
 			{
 				var function = CheckFunction( model, step.Output );
+				if ( (branch & Branch.Light) != 0 && function.UniformInput is {} dependency )
+					return new( "Warning", dependency.LightRestriction, step.Node, step.Output );
 				var error = vertex ? function.VertexError : function.OpaqueError;
 				if ( inputs == null && error != null ) return new( "Warning", error, step.Node, step.Output );
 				if ( function.Inputs != null ) reads = new( function.Inputs );

@@ -15,6 +15,7 @@ internal sealed partial class SurfaceCompiler
 			(c, node, _) => c.Reference( node, type ), InputWidth: layout.InputWidth, ResultWidth: layout.ResultWidth,
 			InputWidths: layout.InputWidths, OutputWidths: layout.OutputWidths, Parameters: resource ? type.Parameters : null, Category: type.Category, Title: title )
 		{
+			RequiresUniformFlow = layout.RequiresUniformFlow,
 			ReferenceKind = type.Name, IsPure = type.IsPure, Choices = resource ? type.Choices : sample ? SamplerChoices : [],
 			ComponentSource = layout.ComponentSource, InputDescriptions = layout.InputDescriptions, OutputDescriptions = layout.OutputDescriptions,
 			Description = "Uses a shared parameter. Double-click to edit its declaration."

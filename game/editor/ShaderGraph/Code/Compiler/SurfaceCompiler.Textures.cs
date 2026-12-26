@@ -149,6 +149,15 @@ internal sealed partial class SurfaceCompiler
 		if ( !cube ) uv = sampler.Coordinates( uv );
 		var sample = vertexStage ? $"{field}.SampleLevel( {sampler}, {uv}, 0 )" :
 			attribute || PostProcess ? $"{field}.Sample( {sampler}, {uv} )" : $"i.Sample( {field}, {uv}, {sampler} )";
+		// Native texture attributes (including preview bindings) bypass i.Sample.
+		// Match its explicit gradients and cube mip in the non-uniform light loop.
+		if ( attribute && !vertexStage && !Sky && !PostProcess &&
+			(lightingInput == MaterialInputs.Light || arguments != null && surface.HasLightHook) )
+		{
+			var direct = cube ? $"{field}.SampleLevel( {sampler}, {uv}, 0 )"
+				: $"{field}.SampleGrad( {sampler}, {uv}, i.UvDdx, i.UvDdy )";
+			sample = arguments == null ? direct : $"(i.Gradients ? {direct} : {sample})";
+		}
 		return new( ProcessPreviewSample( processor, sample ), 4 );
 	}
 

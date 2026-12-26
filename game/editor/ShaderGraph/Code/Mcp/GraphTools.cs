@@ -173,7 +173,7 @@ public static partial class GraphTools
 
 	private static object DescribeTypes( GraphRead graph, string filter, string node, string input, string output )
 	{
-		var nodes = graph == null ? NodeCatalog.Creatable : NodeCatalog.ForGraph( graph.Document.Domain );
+		var nodes = graph == null ? NodeCatalog.Creatable : NodeCatalog.ForGraph( graph.Document );
 		var socket = input ?? output;
 		int width = 0;
 		if ( node != null || socket != null )

@@ -115,6 +115,7 @@ internal sealed partial class GraphNode
 			Name = "CustomSlang", Icon = "code",
 			Domain = includes.Count == 0 ? NodeDomain.Any : NodeDomain.Surface | NodeDomain.Sky,
 			Description = "Define a named Slang function in Properties. Surface and sky graphs also accept #include directives above it. A float2 UV input defaults to the graph UVs.",
+			RequiresUniformFlow = Regex.IsMatch( body, @"\.\s*Sample(Bias|Cmp)?\s*\(" ),
 			UsesScreenDerivatives = Regex.IsMatch( body, @"\b(ddx|ddy|fwidth)\w*\s*\(" )
 		};
 
