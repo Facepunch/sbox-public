@@ -22,6 +22,9 @@ public partial class SkinnedModelRenderer
 		get => _voice;
 		set
 		{
+			if ( Application.IsHeadless )
+				value = null;
+
 			if ( _voice == value )
 				return;
 
@@ -44,6 +47,9 @@ public partial class SkinnedModelRenderer
 	/// <param name="mouth">Optional object to play the sound from, like a mouth bone. Defaults to our GameObject.</param>
 	public SoundHandle SpeakSound( SoundEvent sound, GameObject mouth = null )
 	{
+		if ( Application.IsHeadless )
+			return SoundHandle.Empty;
+
 		var handle = Sound.Play( sound, out var soundFile );
 
 		if ( handle.IsValid() )
@@ -71,6 +77,9 @@ public partial class SkinnedModelRenderer
 	/// <param name="mouth">Optional object to play the sound from, like a mouth bone. Defaults to our GameObject.</param>
 	public SoundHandle SpeakSound( SoundFile sound, float volume = 1.0f, float pitch = 1.0f, GameObject mouth = null )
 	{
+		if ( Application.IsHeadless )
+			return default;
+
 		if ( !sound.IsValid() )
 			return default;
 
@@ -121,6 +130,9 @@ public partial class SkinnedModelRenderer
 	/// </summary>
 	internal void UpdateVoice()
 	{
+		if ( Application.IsHeadless )
+			return;
+
 		// Voice stopped - ease the mouth back to the animation and let go
 		if ( !_voice.IsValid() || _voice.Finished )
 		{

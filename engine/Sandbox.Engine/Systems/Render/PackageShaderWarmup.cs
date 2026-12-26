@@ -22,6 +22,8 @@ internal static class PackageShaderWarmup
 	internal static bool Start( RedirectFileSystem files, string package )
 	{
 		if ( files is null ) return false;
+		if ( Handler == RenderBackend.CompilePackageShadersOnDefault && (Application.IsHeadless || !RenderBackend.TakesCompiledShaders) )
+			return false;
 
 		var shaders = 0;
 		var paths = new List<string>();

@@ -27,7 +27,7 @@ partial class ModelRenderer
 
 	internal void UpdateDeformations()
 	{
-		if ( !Active || !_sceneObject.IsValid() )
+		if ( Application.IsDedicatedServer || !Active || !_sceneObject.IsValid() )
 		{
 			return;
 		}
