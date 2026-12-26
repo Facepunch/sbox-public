@@ -2,8 +2,41 @@
 {
 	public partial struct PhysicsTraceBuilder
 	{
+		[Flags]
+		enum TagListOverflow
+		{
+			None = 0,
+			Any = 1 << 0,
+			Require = 1 << 1,
+			Exclude = 1 << 2,
+		}
+
+		static int _warnedTagListOverflow;
+
+		static void WarnTagListOverflow( TagListOverflow list, StringToken tag )
+		{
+			var bit = (int)list;
+			if ( (System.Threading.Interlocked.Or( ref _warnedTagListOverflow, bit ) & bit) != 0 )
+				return;
+
+			var listName = list switch
+			{
+				TagListOverflow.Any => nameof( PhysicsTrace.Request.TagAny ),
+				TagListOverflow.Require => nameof( PhysicsTrace.Request.TagRequire ),
+				_ => nameof( PhysicsTrace.Request.TagExclude ),
+			};
+
+			var tagName = StringToken.GetValue( tag.Value );
+			var dropped = string.IsNullOrEmpty( tagName ) ? $"token {tag.Value}" : $"'{tagName}'";
+			Log.Warning( $"PhysicsTraceBuilder: {listName} exceeded {PhysicsTrace.Request.NumTagFields} entries, ignoring {dropped} and any further overflow" );
+		}
+
+		internal static void ResetOverflowWarnings() => System.Threading.Interlocked.Exchange( ref _warnedTagListOverflow, 0 );
+
 		internal unsafe PhysicsTraceBuilder WithOptionalTag( StringToken tag )
 		{
+			if ( tag.Value == 0 ) return this;
+
 			for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
 			{
 				if ( request.TagAny[i] == tag.Value ) return this;
@@ -15,6 +48,7 @@
 				}
 			}
 
+			WarnTagListOverflow( TagListOverflow.Any, tag );
 			return this;
 		}
 
@@ -24,6 +58,8 @@
 		/// </summary>
 		public unsafe PhysicsTraceBuilder WithTag( StringToken ident )
 		{
+			if ( ident.Value == 0 ) return this;
+
 			for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
 			{
 				if ( request.TagRequire[i] == ident.Value ) return this;
@@ -35,6 +71,7 @@
 				}
 			}
 
+			WarnTagListOverflow( TagListOverflow.Require, ident );
 			return this;
 		}
 
@@ -90,33 +127,19 @@
 		/// </summary>
 		internal unsafe PhysicsTraceBuilder WithAnyTags( IReadOnlySet<uint> tags )
 		{
+			if ( tags is null ) return this;
+
 			var t = this;
 
-			// fast path, can just copy over
-			if ( request.TagAny[0] == 0 )
+			if ( tags is HashSet<uint> tokenSet )
 			{
-				var c = Math.Min( PhysicsTrace.Request.NumTagFields, tags.Count );
-
-				int i = 0;
-				foreach ( var tag in tags.Take( PhysicsTrace.Request.NumTagFields ) )
-				{
-					t.request.TagAny[i++] = tag;
-				}
-
+				foreach ( var token in tokenSet ) t = t.WithOptionalTag( new StringToken( token ) );
 				return t;
 			}
 
-			foreach ( var te in tags )
+			foreach ( var token in tags )
 			{
-				for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
-				{
-					if ( t.request.TagAny[i] == te ) return this;
-
-					if ( t.request.TagAny[i] == 0 )
-					{
-						t.request.TagAny[i] = te;
-					}
-				}
+				t = t.WithOptionalTag( new StringToken( token ) );
 			}
 
 			return t;
@@ -150,6 +173,8 @@
 		/// </summary>
 		public unsafe PhysicsTraceBuilder WithoutTag( StringToken tag )
 		{
+			if ( tag.Value == 0 ) return this;
+
 			for ( int i = 0; i < PhysicsTrace.Request.NumTagFields; i++ )
 			{
 				if ( request.TagExclude[i] == tag.Value ) return this;
@@ -161,6 +186,7 @@
 				}
 			}
 
+			WarnTagListOverflow( TagListOverflow.Exclude, tag );
 			return this;
 		}
 
@@ -268,7 +294,7 @@
 
 			if ( asTrigger )
 			{
-				t.HitTriggers();
+				t = t.HitTriggers();
 			}
 
 			return t;
@@ -330,7 +356,7 @@
 
 			if ( asTrigger )
 			{
-				t.HitTriggers();
+				t = t.HitTriggers();
 			}
 
 			return t;
