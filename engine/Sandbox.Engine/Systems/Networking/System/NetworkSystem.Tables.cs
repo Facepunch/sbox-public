@@ -27,6 +27,30 @@ internal partial class NetworkSystem
 	// Registration order is transmission order: package requirements must precede scripts that use them.
 	readonly List<StringTable> tables = new();
 
+	internal LargeNetworkFiles LargeFiles { get; set; }
+	internal JoinTableCache JoinCache { get; private set; }
+
+	void BeginJoinCache( JoinTableCache cache )
+	{
+		ReleaseJoinCache();
+
+		JoinCache = cache;
+		ClientHandshakeEnded += ReleaseJoinCache;
+
+		if ( cache.LargeFiles is { } previousManifest )
+			LargeFiles?.BeginPrecheck( previousManifest );
+	}
+
+	void ReleaseJoinCache()
+	{
+		if ( JoinCache is null )
+			return;
+
+		ClientHandshakeEnded -= ReleaseJoinCache;
+		LargeFiles?.CancelPrecheck();
+		JoinCache = null;
+	}
+
 	/// <summary>
 	/// String tables should all get installed at this point.
 	/// </summary>
@@ -68,7 +92,16 @@ internal partial class NetworkSystem
 
 		if ( type == InternalMessageType.TableSnapshot )
 		{
-			table.ReadSnapshot( msg.Data );
+			try
+			{
+				table.ReadSnapshot( msg.Data, msg.Source );
+			}
+			catch ( DisconnectException e )
+			{
+				IGameInstanceDll.Current?.Disconnect( e.Message );
+				Networking.Disconnect();
+				return;
+			}
 		}
 
 		if ( type == InternalMessageType.TableUpdated )

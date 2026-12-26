@@ -130,6 +130,10 @@ internal partial class NetworkSystem
 			output.Password = password;
 		}
 
+		var cacheTask = IGameInstanceDll.Current is not null
+			? JoinTableCache.OpenAsync( source )
+			: null;
+
 		log.Trace( $"Server Id is {source.Id}" );
 		log.Trace( $"Map is {msg.MapName} ({msg.Map})" );
 		log.Trace( $"Server Name is {msg.ServerName}" );
@@ -208,9 +212,21 @@ internal partial class NetworkSystem
 		InstallStringTables();
 		log.Trace( $"Fetching Server Data.." );
 
+		if ( cacheTask is not null )
+		{
+			var cache = await cacheTask;
+
+			if ( !IsLoadingServerInfo() )
+				return;
+
+			if ( cache is not null )
+				BeginJoinCache( cache );
+		}
+
 		source.SendMessage( output with
 		{
-			HandshakeId = msg.HandshakeId
+			HandshakeId = msg.HandshakeId,
+			TableManifest = JoinCache?.Manifest
 		} );
 	}
 
@@ -397,9 +413,18 @@ internal partial class NetworkSystem
 		if ( Game.ActiveScene?.Source is SceneFile scene )
 			output.SceneResource = scene.ResourceIdLong;
 
-		foreach ( var table in tables )
+		source.JoinFiles = JoinTableIndex.From( msg.TableManifest );
+
+		try
 		{
-			table.SendSnapshot( source );
+			foreach ( var table in tables )
+			{
+				table.SendSnapshot( source );
+			}
+		}
+		finally
+		{
+			source.JoinFiles = null;
 		}
 
 		//
@@ -450,7 +475,12 @@ internal partial class NetworkSystem
 		bool IsWaitingForTables() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
 			&& local.State == Connection.ChannelState.Welcome;
 
-		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
+		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance )
+			return;
+
+		JoinCache?.Save( tables, LargeFiles?.StringTable );
+		ReleaseJoinCache();
+
 		LoadingScreen.Title = "Loading Network Tables";
 		var tablesLoaded = await instance.LoadNetworkTables( this );
 		if ( !IsWaitingForTables() ) return;

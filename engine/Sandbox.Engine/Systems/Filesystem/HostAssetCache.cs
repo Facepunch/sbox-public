@@ -13,15 +13,19 @@ namespace Sandbox;
 internal sealed class HostAssetCache( string root, string server ) : IDisposable
 {
 	// Use the peer we connected to. The server can choose the IDs in its handshake.
-	internal HostAssetCache( Connection host ) : this( AssetDownloadCache.HostFolder, host switch
+	internal HostAssetCache( Connection host )
+		: this( AssetDownloadCache.HostFolder, ServerKey( host ) ?? Guid.NewGuid().ToString( "N" ) )
+	{
+	}
+
+	internal static string ServerKey( Connection host ) => host switch
 	{
 		SteamLobbyConnection lobby => $"lobby-{lobby.Friend.Id}",
 		SteamNetwork.IdConnection => $"steam-{host.Address}",
 		SteamNetwork.IpConnection => $"ip-{Utility.Crc64.FromBytes( System.Text.Encoding.UTF8.GetBytes( host.Address.ToLowerInvariant() ) ):X16}",
 		_ when IPEndPoint.TryParse( host.Address, out var endpoint ) => $"{host.GetType().Name}-{endpoint}".Replace( ':', '_' ),
-		_ => Guid.NewGuid().ToString( "N" )
-	} )
-	{ }
+		_ => null
+	};
 
 	readonly string folder = root is null ? null : Path.GetFullPath( root );
 	readonly HashSet<string> used = new( StringComparer.OrdinalIgnoreCase );
@@ -105,7 +109,7 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 	}
 
 	// Partial writes abandoned by a crash. An active write holds its file open exclusively.
-	internal void RemoveAbandonedWrites()
+	internal static void RemoveAbandonedWrites( string folder )
 	{
 		if ( folder is null || !Directory.Exists( folder ) ) return;
 		try
@@ -131,6 +135,8 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 			if ( disposed ) return;
 			disposed = true;
 		}
-		if ( used.Count > 0 ) _ = Task.Run( RemoveAbandonedWrites );
+
+		if ( used.Count > 0 )
+			_ = Task.Run( () => RemoveAbandonedWrites( folder ) );
 	}
 }
