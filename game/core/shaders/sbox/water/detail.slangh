@@ -37,8 +37,13 @@ float2 WaterBumpSlope( float2 point )
 	if ( !( strength > 0 ) )
 		return 0;
 
-	float2 dx = ddx( point );
-	float2 dy = ddy( point );
+	float3 worldX, worldY;
+	WaterWorldPlaneAxes( worldX, worldY );
+	float2 origin2D = float2( dot( Origin, worldX ), dot( Origin, worldY ) );
+	float3 localWorld = AxisX * point.x + AxisY * point.y;
+	float2 local2D = float2( dot( localWorld, worldX ), dot( localWorld, worldY ) );
+	float2 dx = ddx( local2D );
+	float2 dy = ddy( local2D );
 	float scale = clamp( DetailScale, 1, 4096 );
 	float2 phaseOffset = 0;
 	float2 slope = 0;
@@ -48,7 +53,7 @@ float2 WaterBumpSlope( float2 point )
 	for ( int layer = 0; layer < DetailLayers; layer++ )
 	{
 		float weight = DetailWeights[layer];
-		float2 uv = (point + phaseOffset) / scale;
+		float2 uv = frac( origin2D / scale ) + (local2D + phaseOffset) / scale;
 		float2 travel = DetailDirections[layer] * DetailTime / sqrt( scale );
 		float2 first = WaterNormalTexel( uv + travel, dx / scale, dy / scale );
 		// Keep distortion small enough to avoid folding the dense texture features.
@@ -61,7 +66,9 @@ float2 WaterBumpSlope( float2 point )
 		scale *= DetailPhaseScale;
 	}
 
-	return slope * (strength * 0.3) / max( totalWeight, 0.001 );
+	float2 worldSlope = slope * (strength * 0.3) / max( totalWeight, 0.001 );
+	float3 slopeWorld = worldX * worldSlope.x + worldY * worldSlope.y;
+	return float2( dot( slopeWorld, AxisX ), dot( slopeWorld, AxisY ) );
 }
 
 #endif

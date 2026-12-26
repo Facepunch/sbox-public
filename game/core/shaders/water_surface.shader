@@ -54,13 +54,8 @@ public struct Water : ISurface
 			float2 center = WaterClipmapCenter( cell, camera );
 			float2 p = center + v.Cell * cell;
 
-			// Merge odd vertices with even neighbours and match the coarser wave footprint to prevent cracks.
-			float morph = WaterClipmapMorph( p, camera, cell, level );
-			float2 index = round( center / cell ) + v.Cell;
-			p -= ( index - 2 * floor( index * 0.5 ) ) * cell * morph;
-			float footprint = cell * ( 1 + morph );
-
-			// Collapse excess cells onto the coarser hole boundary or the walls of a finite body.
+			// Collapse excess cells onto the coarser hole boundary or the walls of a finite body first so both
+			// sides of a shared boundary between adjacent bodies evaluate the same morph and wave footprint.
 			float2 lower = -1e30;
 			float2 upper = 1e30;
 			if ( level < ClipmapLevels - 1 )
@@ -79,6 +74,15 @@ public struct Water : ISurface
 
 			// Collapse unused levels and levels outside a finite pool to a point.
 			p = level >= ClipmapLevels || any( lower > upper ) ? clamp( camera, -HalfSize, HalfSize ) : clamp( p, lower, upper );
+
+			// Merge odd vertices with even neighbours and match the coarser wave footprint to prevent cracks.
+			// Keep finite boundary vertices pinned to their wall while morphing identically along the wall.
+			float morph = WaterClipmapMorph( p, camera, cell, level );
+			float2 index = round( ( p + WaterClipmapOriginOffset() ) / cell );
+			float2 onWall = WaterOcean ? 0 : step( HalfSize, abs( p ) );
+			p -= ( 1 - onWall ) * ( index - 2 * floor( index * 0.5 ) ) * cell * morph;
+			p = clamp( p, lower, upper );
+			float footprint = cell * ( 1 + morph );
 
 			float3 offset;
 			float2 slope;
@@ -125,6 +129,16 @@ public struct Water : ISurface
 		float strength = clamp( DetailStrength, 0, 4 );
 		if ( !( strength > 0 ) ) return 0;
 
+		float3 worldX, worldY;
+		WaterWorldPlaneAxes( worldX, worldY );
+		float2 origin2D = float2( dot( Origin, worldX ), dot( Origin, worldY ) );
+		float3 localWorld = AxisX * point.x + AxisY * point.y;
+		float2 local2D = float2( dot( localWorld, worldX ), dot( localWorld, worldY ) );
+		float3 dxWorld = AxisX * dx.x + AxisY * dx.y;
+		float3 dyWorld = AxisX * dy.x + AxisY * dy.y;
+		float2 dx2D = float2( dot( dxWorld, worldX ), dot( dxWorld, worldY ) );
+		float2 dy2D = float2( dot( dyWorld, worldX ), dot( dyWorld, worldY ) );
+
 		float scale = clamp( DetailScale, 1, 4096 );
 		float2 phaseOffset = 0;
 		float2 slope = 0;
@@ -134,15 +148,15 @@ public struct Water : ISurface
 		for ( int layer = 0; layer < DetailLayers; layer++ )
 		{
 			float weight = DetailWeights[layer];
-			float2 uv = ( point + phaseOffset ) / scale;
+			float2 uv = frac( origin2D / scale ) + ( local2D + phaseOffset ) / scale;
 			float2 travel = DetailDirections[layer] * DetailTime / sqrt( scale );
-			float3 firstTexel = DetailNormal.SampleGrad( WaterDetailFiltering, uv + travel, dx / scale, dy / scale ).rgb;
+			float3 firstTexel = DetailNormal.SampleGrad( WaterDetailFiltering, uv + travel, dx2D / scale, dy2D / scale ).rgb;
 			float2 first = firstTexel.rg - 0.5;
 
 			// Limit warp to avoid folding the texture. Offset the phases so the samples differ even at time
 			// zero.
 			float2 warp = first * ( DetailWarp * 0.1 * weight );
-			float3 secondTexel = DetailNormal.SampleGrad( WaterDetailFiltering, uv - travel + float2( 0.37, 0.61 ) + warp, dx / scale, dy / scale ).rgb;
+			float3 secondTexel = DetailNormal.SampleGrad( WaterDetailFiltering, uv - travel + float2( 0.37, 0.61 ) + warp, dx2D / scale, dy2D / scale ).rgb;
 			float2 second = secondTexel.rg - 0.5;
 			slope += ( first + second ) * weight;
 			lost += ( Toksvig( firstTexel ) + Toksvig( secondTexel ) ) * weight * weight;
@@ -154,7 +168,9 @@ public struct Water : ISurface
 		// The texel's slope is half its normal's xy
 		float factor = strength * 0.3 / max( totalWeight, 0.001 );
 		variance += lost * factor * factor * 0.25;
-		return slope * factor;
+		float2 worldSlope = slope * factor;
+		float3 slopeWorld = worldX * worldSlope.x + worldY * worldSlope.y;
+		return float2( dot( slopeWorld, AxisX ), dot( slopeWorld, AxisY ) );
 	}
 
 	/// The wave normal, and the roughness widened by the wave and detail slopes too small for the pixel to resolve

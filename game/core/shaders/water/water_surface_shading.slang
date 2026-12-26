@@ -83,14 +83,16 @@ static const float3 DetailWeights = { 0.6, 0.35, 0.15 };
 static const int DetailLayers = 3;
 static const float2 DetailDirections[3] = { float2( 1, 0 ), float2( -0.5, 0.8660254 ), float2( -0.5, -0.8660254 ) };
 
-// Snap each clipmap level to twice its cell size so alternate vertices align with the coarser grid.
+// Snap each clipmap level to twice its cell size in world-aligned surface coordinates so adjacent bodies share grid lines.
 float2 WaterClipmapCamera() { return WaterLocal( GridCamera ).xy; }
 float WaterClipmapCell( int level ) { return ClipmapBaseCell * exp2( level ); }
+float2 WaterClipmapOriginOffset() { return float2( dot( Origin, AxisX ), dot( Origin, AxisY ) ); }
 
 float2 WaterClipmapCenter( float cell, float2 camera )
 {
 	float snap = cell * 2;
-	return round( camera / snap ) * snap;
+	float2 offset = WaterClipmapOriginOffset();
+	return round( ( camera + offset ) / snap ) * snap - offset;
 }
 
 // Each inner level morphs across its outer eighth, measured from the camera. The outermost level never morphs.
