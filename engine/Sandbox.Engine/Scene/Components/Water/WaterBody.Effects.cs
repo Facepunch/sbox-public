@@ -139,6 +139,53 @@ public sealed partial class WaterBody
 		}
 	}
 
+	static readonly List<WaterBody> _editorTraceQueries = [];
+
+	/// <summary>
+	/// Trace finite water surfaces in the scene for editor viewport picking.
+	/// Infinite oceans are skipped so they do not swallow clicks on props or empty space.
+	/// </summary>
+	internal static bool TryTraceEditorSurface( Scene scene, Ray ray, float maxDistance, out WaterBody hit, out float distance )
+	{
+		hit = null;
+		distance = maxDistance;
+		if ( !scene.IsValid() || maxDistance <= 0 || !float.IsFinite( maxDistance ) )
+			return false;
+
+		var start = ray.Position;
+		var end = ray.Project( maxDistance );
+
+		try
+		{
+			scene.GetAll( _editorTraceQueries );
+			foreach ( var water in _editorTraceQueries )
+			{
+				if ( !water.IsValid() || !water.Active || water.Ocean )
+					continue;
+				if ( water.Flags.Contains( ComponentFlags.Hidden ) || !water.GameObject.IsGizmoVisible )
+					continue;
+				if ( water.WorldScale.x == 0 || water.WorldScale.y == 0 || water.WorldScale.z == 0 )
+					continue;
+				if ( !water.TraceSurface( start, end, out var position, out _ ) )
+					continue;
+
+				float hitDistance = start.Distance( position );
+				if ( hitDistance < distance )
+				{
+					hit = water;
+					distance = hitDistance;
+					end = position;
+				}
+			}
+		}
+		finally
+		{
+			_editorTraceQueries.Clear();
+		}
+
+		return hit is not null;
+	}
+
 	internal static void CreateBulletSplash( Scene scene, Vector3 start, Vector3 end )
 	{
 		WaterBody hit = null;

@@ -6,8 +6,8 @@ namespace Sandbox;
 /// Renders a water surface with scene lighting, reflections and refraction.
 /// The surface lies in the object's local XY plane, with a fluid volume below it.
 /// </summary>
-[Expose, Title( "Water Body" ), Category( "Rendering" ), Icon( "water" )]
-public sealed partial class WaterBody : Component, Component.ExecuteInEditor
+[Expose, Title( "Water Body" ), Category( "Rendering" ), Icon( "water" ), EditorHandle( Icon = "water" )]
+public sealed partial class WaterBody : Component, Component.ExecuteInEditor, Component.IHasBounds
 {
 	/// <summary>
 	/// Extend the surface to the horizon without a boundary. The visible patch follows the viewing camera
@@ -313,7 +313,8 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 			_boundsDragFrame = null;
 		}
 
-		if ( !Gizmo.IsSelected && !Gizmo.IsHovered )
+		bool isHovered = Gizmo.IsHovered || ReferenceEquals( Gizmo.Active.current.HoveredObject, GameObject );
+		if ( !Gizmo.IsSelected && !isHovered )
 			return;
 
 		// The bounds control accumulates its drag from the box captured at the press, so the box
