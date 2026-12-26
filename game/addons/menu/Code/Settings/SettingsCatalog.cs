@@ -144,6 +144,7 @@ public class SettingsCatalog
 				break;
 
 			case "developer":
+				MenuUtility.SetConsoleVariable( "console_enabled", true );
 				MenuUtility.SetConsoleVariable( "consoleoverlay", false );
 				break;
 		}
@@ -1138,7 +1139,10 @@ public class SettingsCatalog
 
 	void AddDeveloper()
 	{
-		AddConVarToggle( "dev.consoleoverlay", "developer", "#menu.settings.console", "#menu.settings.dev.consoleoverlay.title", "#menu.settings.dev.consoleoverlay.description", "consoleoverlay" );
+		AddConVarToggle( "dev.console", "developer", "#menu.settings.console", "#menu.settings.dev.console.title", "#menu.settings.dev.console.description", "console_enabled" );
+
+		AddConVarToggle( "dev.consoleoverlay", "developer", "#menu.settings.console", "#menu.settings.dev.consoleoverlay.title", "#menu.settings.dev.consoleoverlay.description", "consoleoverlay",
+			() => Find( "dev.console" )?.As<bool>() == false ? "#menu.settings.dev.consoleoverlay.locked" : null );
 
 		Items.Add( new SettingItem
 		{
@@ -1157,7 +1161,7 @@ public class SettingsCatalog
 		} );
 	}
 
-	void AddConVarToggle( string id, string category, string section, string title, string description, string convar )
+	void AddConVarToggle( string id, string category, string section, string title, string description, string convar, Func<string> disabledReason = null )
 	{
 		Items.Add( new SettingItem
 		{
@@ -1167,6 +1171,7 @@ public class SettingsCatalog
 			Title = title,
 			Description = description,
 			Options = OffOn,
+			DisabledReason = disabledReason,
 			Read = () => MenuUtility.GetConsoleVariable( convar ).ToBool(),
 			Write = value => MenuUtility.SetConsoleVariable( convar, ToBool( value ) )
 		} );
