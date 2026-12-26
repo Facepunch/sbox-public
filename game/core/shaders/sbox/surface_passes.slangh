@@ -720,9 +720,23 @@ struct SurfaceLighting : ISurfaceLighting
 	{
 		CombinerInput f = ShadingModelStandard::MaterialToCombinerInput( ToClassicMaterial( Pixel, s ) );
 		if ( ownSpecular ) f.vSpecularColor = specularColor;
+		bool prevBackfaceTransmission = s_SurfaceBackfaceTransmission;
+		bool prevSpecularDropped = s_bSpecularDropped;
+		bool prevScreenReflectionsDropped = s_bScreenReflectionsDropped;
+		s_SurfaceBackfaceTransmission = s.BackfaceTransmission;
+		s_bSpecularDropped = !s.Specular;
+		s_bScreenReflectionsDropped = !s.ScreenReflections;
 		LightingTerms_t terms = InitLightingTerms();
 		ComputeDirectLighting( terms, f );
 		CalculateIndirectLighting( terms, f );
+		s_SurfaceBackfaceTransmission = prevBackfaceTransmission;
+		s_bSpecularDropped = prevSpecularDropped;
+		s_bScreenReflectionsDropped = prevScreenReflectionsDropped;
+		if ( !s.Specular )
+		{
+			terms.vSpecular = 0;
+			terms.vIndirectSpecular = 0;
+		}
 
 		SurfaceLight o;
 		o.Diffuse = terms.vDiffuse.rgb;
