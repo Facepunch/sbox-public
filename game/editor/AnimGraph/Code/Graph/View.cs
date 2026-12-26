@@ -181,6 +181,25 @@ public sealed partial class View : GraphCanvas
 		_restore = (center, zoom);
 	}
 
+	private Vector2 _lastSize;
+
+	// Showing the secondary graph changes the available height. Preserve the top
+	// edge and zoom instead of fitting the previous bounds into a shorter view.
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		var size = rect.Size * ScaleFromScreen;
+		if ( size.x <= 0 || size.y <= 0 || size == _lastSize ) return;
+		if ( _lastSize.x == size.x && _restore == null && _frame == FrameRequest.None )
+		{
+			var span = ViewMax - ViewMin;
+			var unitsPerPixel = Math.Max( span.x / _lastSize.x, span.y / _lastSize.y );
+			var topLeft = ViewCenter - _lastSize * (unitsPerPixel * 0.5f);
+			SetView( topLeft, topLeft + size * unitsPerPixel );
+		}
+		_lastSize = size;
+	}
+
 	public override void Tick()
 	{
 		if ( GridWires != EnableGridAlignedWires ) GridWires = EnableGridAlignedWires;

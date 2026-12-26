@@ -95,6 +95,24 @@ internal abstract class GraphViewport : Panel
 	/// <summary>Snap straight to a remembered view - used when a page reopens.</summary>
 	internal void RestoreView( Vector2 center, float zoom ) => FrameView( center, zoom );
 
+	private float _lastHeight;
+
+	// The secondary pane takes space from the bottom. Keep the top edge fixed
+	// when a selection opens or closes it, including during a smooth zoom.
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		var height = rect.Height * ScaleFromScreen;
+		if ( height <= 0 || height == _lastHeight ) return;
+		if ( _lastHeight > 0 && Zoom > 0 && !LockY )
+		{
+			var delta = (height - _lastHeight) * (FlipY ? -0.5f : 0.5f);
+			ViewCenter += new Vector2( 0, delta / Zoom );
+			_centerTarget += new Vector2( 0, delta / _zoomTarget );
+		}
+		_lastHeight = height;
+	}
+
 	public override void Tick()
 	{
 		base.Tick();
