@@ -658,20 +658,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 			attributes.SetDataShared( ViewConstantsName, constants );
 
 			// The previous-depth binding aliases the current chain. Reuse a matching frame chain or build it on first use.
-			if ( Depth is not null )
-			{
-				if ( adoptedChain is { IsValid: true } chain && chain.Width == Depth.Width && chain.Height == Depth.Height )
-				{
-					sceneChain = adoptedChainTexture = FrameTexture( null, chain, new Vector2Int( chain.Width, chain.Height ), ImageFormat.RG3232F, depth: false );
-				}
-				else
-				{
-					backend.DeferDepthChain( Depth, builtChain = Chain( builtChain, Depth.Width, Depth.Height ) );
-					sceneChain = builtChain;
-				}
-				attributes.Set( DepthChainName, sceneChain );
-				attributes.Set( DepthChainPrevFrameName, sceneChain );
-			}
+			BindDepthChain( attributes );
 
 			SetViewTextures( attributes );
 			attributes.Set( BloomInputName, BloomObjects ?? Texture.Black );
@@ -683,6 +670,40 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 			scope.Dispose();
 			throw;
 		}
+	}
+
+	/// <summary>
+	/// Binds the frame's depth chain (<c>DepthChainDownsample</c> and <c>DepthChainDownsamplePrevFrame</c>) onto
+	/// <paramref name="attributes"/>. Reuses the upscaled or prepass chain when available, or defers building it
+	/// from <see cref="Depth"/> on first use.
+	/// </summary>
+	public void BindDepthChain( RenderAttributes attributes )
+	{
+		Texture chain;
+		if ( upscaled && upscaledChain is not null )
+		{
+			chain = upscaledChain;
+		}
+		else if ( adoptedChainTexture is not null )
+		{
+			chain = adoptedChainTexture;
+		}
+		else if ( adoptedChain is { IsValid: true } adopted && Depth is not null && adopted.Width == Depth.Width && adopted.Height == Depth.Height )
+		{
+			chain = sceneChain = adoptedChainTexture = FrameTexture( null, adopted, new Vector2Int( adopted.Width, adopted.Height ), ImageFormat.RG3232F, depth: false );
+		}
+		else if ( Depth is not null )
+		{
+			backend.DeferDepthChain( Depth, builtChain = Chain( builtChain, Depth.Width, Depth.Height ) );
+			chain = sceneChain = builtChain;
+		}
+		else
+		{
+			return;
+		}
+
+		attributes.Set( DepthChainName, chain );
+		attributes.Set( DepthChainPrevFrameName, chain );
 	}
 
 	/// <summary>Resolves and binds depth when a stage first needs it in a block that deferred the resolve.</summary>
