@@ -204,6 +204,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		}
 		foreach ( var page in documents.Values ) page.UpdateCallers();
 		Current?.FrameIfReady();
+		resetRotationButton.Disabled = Current?.Preview.HasModelRotation != true;
 	}
 
 	public override void OnDeleted()

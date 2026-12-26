@@ -275,10 +275,11 @@ public sealed partial class ShaderGraphWindow
 		bool sky = page?.Document.Domain == NodeDomain.Sky;
 		viewport.Tooltip = sky
 			? "Drag to look around. Scroll to zoom. Double-click to reset the field of view."
-			: "Drag to orbit. Scroll to zoom. Double-click to frame. Drop a model or a material that uses this shader.";
+			: "Drag to orbit. Ctrl-drag horizontally to rotate the model under the lights. Scroll to zoom. Double-click to frame. Drop a model or a material that uses this shader.";
 		previewFrameButton.Tooltip = sky ? "Reset field of view" : "Frame preview model";
 		foreach ( var button in controls.Children.OfType<UI.Button>() )
 			button.Disabled = page == null || button == modelButton && sky;
+		resetRotationButton.Style.Display = sky ? DisplayMode.None : DisplayMode.Flex;
 	}
 
 	internal void UpdateSelectionCommands()
@@ -342,6 +343,7 @@ public sealed partial class ShaderGraphWindow
 
 	private UI.Button modelButton;
 	private UI.Button previewFrameButton;
+	private UI.Button resetRotationButton;
 
 	private void BuildPreviewControls( UI.Toolbar controls )
 	{
@@ -392,6 +394,8 @@ public sealed partial class ShaderGraphWindow
 		var settings = Tool( "tune" );
 		settings.Tooltip = "Preview settings";
 		settings.AddEventListener( "onclick", () => PreviewSettings( settings ) );
+		resetRotationButton = Tool( "rotate_left", () => Current?.Preview.SetModelYaw( 0 ) );
+		resetRotationButton.Tooltip = "Reset model rotation. Ctrl-drag horizontally in the preview to rotate the model.";
 		previewFrameButton = Tool( "center_focus_strong", () => Current?.Preview.FrameModel() );
 	}
 

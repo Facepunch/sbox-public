@@ -28,7 +28,9 @@ internal sealed partial class SurfacePreview : IDisposable
 	private bool showingPrimitive;
 	private readonly Action<string> modelError;
 	// Distance is relative to the model, so an asynchronous model load keeps the chosen zoom.
-	internal readonly record struct Orbit( float Pitch, float Yaw, float? Zoom );
+	internal readonly record struct Orbit( float Pitch, float Yaw, float? Zoom, float ModelYaw = 0 );
+	private float modelYaw;
+	internal bool HasModelRotation => modelYaw != 0;
 	internal Orbit? OpeningOrbit { get; set; }
 	private float? zoom;
 	private float cameraDistance;
@@ -230,6 +232,7 @@ internal sealed partial class SurfacePreview : IDisposable
 			{
 				Camera.WorldRotation = Rotation.From( orbit.Pitch, orbit.Yaw, 0 );
 				zoom = orbit.Zoom is >= 0.02f and <= 20 ? orbit.Zoom : null;
+				if ( float.IsFinite( orbit.ModelYaw ) ) modelYaw = orbit.ModelYaw.NormalizeDegrees();
 			}
 			if ( document.Domain == NodeDomain.PostProcess )
 			{
@@ -308,13 +311,14 @@ internal sealed partial class SurfacePreview : IDisposable
 		}
 	}
 
-	private float FramingSize => showingPrimitive ? PreviewPrimitive.FramingSize : Math.Max( 1, previewMesh.Bounds.Size.Length );
+	private float FramingSize => showingPrimitive ? PreviewPrimitive.FramingSize : Math.Max( 1, previewMesh.LocalBounds.Size.Length );
 
 	private void ApplyModel( Model model, bool primitive = true )
 	{
 		// Keep preset silhouettes and normals identical from the first frame to the last.
 		previewMesh.LodOverride = primitive ? 0 : null;
 		previewMesh.Model = model;
+		if ( HasModelRotation ) ApplyModelRotation();
 
 		// Presets share a frame, including the fallback sphere if a custom model fails.
 		if ( showingPrimitive && primitive ) return;
@@ -337,7 +341,24 @@ internal sealed partial class SurfacePreview : IDisposable
 	{
 		if ( Camera == null ) return OpeningOrbit;
 		var angles = Camera.WorldRotation.Angles();
-		return new( angles.pitch, angles.yaw, zoom );
+		return new( angles.pitch, angles.yaw, zoom, modelYaw );
+	}
+
+	// Turn the model and camera together so the same face stays in view under the scene lights.
+	internal void SetModelYaw( float yaw )
+	{
+		if ( previewMesh == null ) return;
+		yaw = yaw.NormalizeDegrees();
+		if ( modelYaw == yaw ) return;
+		Camera.WorldRotation = Rotation.FromYaw( yaw - modelYaw ) * Camera.WorldRotation;
+		modelYaw = yaw;
+		ApplyModelRotation();
+		PositionCamera();
+	}
+
+	private void ApplyModelRotation()
+	{
+		previewMesh.WorldTransform = Transform.Zero.RotateAround( previewMesh.LocalBounds.Center, Rotation.FromYaw( modelYaw ) );
 	}
 
 	internal void FrameModel()
@@ -462,6 +483,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		{
 			if ( Current == preview ) return;
 			EndInspection();
+			rotateModel = false;
 			Current = preview;
 			RenderScene = preview?.Scene;
 			Style.Cursor = preview == null ? "default" : "grab";
@@ -598,6 +620,13 @@ internal sealed partial class SurfacePreview : IDisposable
 		}
 
 		public override bool WantsDrag => Current?.Camera != null;
+		private bool rotateModel;
+
+		protected override void OnMouseDown( MousePanelEvent e )
+		{
+			rotateModel = e.Button == "mouseleft" && e.HasCtrl && Current?.previewMesh != null;
+			base.OnMouseDown( e );
+		}
 
 		protected override void OnDrag( DragEvent e )
 		{
@@ -605,6 +634,12 @@ internal sealed partial class SurfacePreview : IDisposable
 			if ( Comparing )
 			{
 				SetSplit( split + e.MouseDelta.x / Box.RectInner.Width );
+				e.StopPropagation();
+				return;
+			}
+			if ( rotateModel )
+			{
+				Current.SetModelYaw( Current.modelYaw - e.MouseDelta.x * ScaleFromScreen * 0.2f );
 				e.StopPropagation();
 				return;
 			}
