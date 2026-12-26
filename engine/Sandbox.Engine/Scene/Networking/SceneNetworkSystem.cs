@@ -3,6 +3,7 @@ using Sandbox.Network;
 using Sandbox.Utility;
 using System.IO;
 using System.Text.Json.Nodes;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -997,6 +998,28 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		}
 
 		bs.Dispose();
+	}
+
+	internal override async Task OnConnecting( Connection channel, CancellationToken left )
+	{
+		var scene = Game.ActiveScene;
+		if ( !scene.IsValid() ) return;
+
+		foreach ( var listener in scene.GetAll<Component.INetworkListener>().ToArray() )
+		{
+			try
+			{
+				await listener.OnConnecting( channel, left );
+			}
+			catch ( OperationCanceledException ) when ( left.IsCancellationRequested )
+			{
+				return;
+			}
+			catch ( Exception e )
+			{
+				Log.Error( e, $"Exception when calling INetworkListener.{nameof( Component.INetworkListener.OnConnecting )}" );
+			}
+		}
 	}
 
 	/// <summary>

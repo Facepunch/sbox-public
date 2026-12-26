@@ -119,20 +119,13 @@ internal static partial class SteamNetwork
 			return AuthenticatedSteamId > 0 && UserPermission.Has( AuthenticatedSteamId, permission );
 		}
 
+		internal override bool IsServerFull => All.Count( c => c.State >= ChannelState.Welcome ) >= System.Config.MaxPlayers;
+
 		internal override async Task<bool> OnReceiveUserInfo( UserInfo info )
 		{
 			if ( info.AuthTicket == null || info.AuthTicket.Length == 0 )
 			{
 				Close( (int)NetConnectionEnd.Misc_SteamConnectivity, "Invalid Auth Ticket" );
-				return false;
-			}
-
-			var currentPlayerCount = All.Count( c => c.State >= ChannelState.Welcome );
-			var maxPlayers = System.Config.MaxPlayers;
-
-			if ( currentPlayerCount >= maxPlayers )
-			{
-				Close( (int)NetConnectionEnd.App_Generic, "Server Full" );
 				return false;
 			}
 

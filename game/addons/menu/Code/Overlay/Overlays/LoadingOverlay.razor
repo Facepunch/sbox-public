@@ -76,6 +76,11 @@
 				   filling as its own download goes. Always there: empty with nothing coming down. A shine
 				   sweeping along and a pulse through what's filling, so it always looks hard at work *@
 				<div class="track @(ShowBar || Stepping || Loading ? "busy" : "idle")">
+					@if ( Waiting )
+					{
+						@* Waiting for the server, there's no saying how far that is - a light going along an empty bar *@
+						<div class="sweep"></div>
+					}
 					@if ( Stepping || Loading )
 					{
 						@* A step that isn't a download, like updating shaders, or the load as a whole once the downloads
@@ -197,6 +202,11 @@
     }
 
     bool Loading => !ShowBar && !Stepping && Load is not null;
+
+    /// <summary>
+    /// Standing in the server's queue, with nothing else to show.
+    /// </summary>
+    bool Waiting => LoadingView.IsWaiting && !ShowBar && !Stepping;
 
     /// <summary>
     /// When the step got going - timed afresh when one starts, or when the fraction goes back down
@@ -643,7 +653,7 @@
         var step = Step is { } fraction ? (int)(fraction * 1000) : -1;
         var load = _builtLoad = Load is { } loaded ? (int)(loaded * 1000) : -1;
 
-        return _hash = HashCode.Combine( StatusText, HeadDetail, Background, Package?.FullIdent, batch, Batch.Count, HashCode.Combine( LoadingView.TaskCount, Completing, Eta, step, load ) );
+        return _hash = HashCode.Combine( StatusText, HeadDetail, Background, Package?.FullIdent, batch, Batch.Count, HashCode.Combine( LoadingView.TaskCount, Completing, Eta, step, load, Waiting ) );
     }
 
     public override void Tick()

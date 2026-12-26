@@ -446,6 +446,21 @@ LoadingOverlay
 			border-radius: 0;
 		}
 
+		// Waiting for the server - nothing to fill, just a light going along it
+		.sweep
+		{
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			width: 35%;
+			left: -35%;
+			background-image: linear-gradient( 90deg, rgba( $platform-selected, 0 ) 0%, rgba( $platform-selected, 0.9 ) 50%, rgba( $platform-selected, 0 ) 100% );
+			animation-name: loading-shine;
+			animation-duration: 2.4s;
+			animation-timing-function: ease-in-out;
+			animation-iteration-count: infinite;
+		}
+
 		// One download's share of the bar - as wide as its share of the bytes (flex-grow, set inline).
 		// Square-ish, not pills: a small one's only a few pixels wide, and rounded right off it's a dot.
 		// The bar's own ends are still round - the first segment's left, the last's right
@@ -660,7 +675,8 @@ LoadingOverlay
 	{
 		flex-shrink: 0;
 		min-width: 0;
-		height: 16px;
+		// A line of it is this tall, anything less and the ellipsis leaves nothing of it
+		height: 18px;
 		font-size: 12px;
 		font-weight: 500;
 		color: $front-secondary;
