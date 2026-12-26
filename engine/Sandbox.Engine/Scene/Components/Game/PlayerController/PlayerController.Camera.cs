@@ -48,6 +48,17 @@ public sealed partial class PlayerController : ICameraModifier
 	float _eyez;
 	float _lastCameraDuckFraction;
 
+	// After teleporting, start step smoothing at the destination height.
+	void OnInterpolationReset( GameObject source )
+	{
+		for ( var go = GameObject; go != source; go = go.Parent )
+		{
+			if ( !go.Transform.IsFollowingParent() ) return;
+		}
+
+		_eyez = 0;
+	}
+
 	// Input is read in the update loop - the view itself is composed in the camera's modifier chain.
 	void UpdateCameraInput()
 	{
