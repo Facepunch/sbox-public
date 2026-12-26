@@ -668,14 +668,14 @@ internal sealed partial class SceneBridge
 	readonly record struct CaptureOutput( CameraState State, GpuTexture Color, GpuTexture Depth );
 
 	/// <summary>
-	/// Render a child of the frame being drawn (a command list's <c>DrawView</c>, a water body's refraction) for
+	/// Render a child of the frame being drawn (a command list's <c>DrawView</c>) for
 	/// <see cref="RenderCapture"/>: prepared and recorded now, and submitted before the parent's sampling lists. It draws
 	/// into targets of its own the engine texture's size and format, which
 	/// Borealis's draws then read in place of <paramref name="target"/> (and <paramref name="depthTarget"/>), through
 	/// <see cref="MirrorContent.SetCapture"/>. It takes the parent's exposure and doesn't count into it: native's camera
 	/// histogram counts its child views too, which Borealis leaves out on purpose. The camera's stages aren't drawn, and one
 	/// begun inside an engine block draws no custom objects, dynamic objects or command lists (the graphics context is the
-	/// parent's); one begun before a block opens (<see cref="SceneObject.BeforeCallbacks"/>) does.
+	/// parent's).
 	/// </summary>
 	bool RenderOnGpu( SceneCamera camera, in ViewSetup setup, Texture target, Texture depthTarget, float toneMapScalar, out CaptureOutput output, bool child = false, object destination = null, Borealis.RenderView cascadesFor = null )
 	{
