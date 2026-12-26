@@ -54,10 +54,11 @@ internal partial class PostProcessLayers
 	/// </summary>
 	public void FoldUberLayers()
 	{
+		Sort();
+
 		foreach ( var list in Layers.Values )
 		{
 			if ( list.Count == 0 ) continue;
-			list.Sort();
 
 			for ( int i = 0; i < list.Count; )
 			{
@@ -126,7 +127,6 @@ internal partial class PostProcessLayers
 	{
 		if ( !allowed || !Layers.TryGetValue( Stage.Tonemapping, out var list ) ) return null;
 
-		list.Sort();
 		PostProcessLayer last = null;
 		foreach ( var layer in list )
 		{
@@ -172,7 +172,6 @@ internal partial class PostProcessLayers
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) ) return null;
 
-		list.Sort();
 		foreach ( var layer in list )
 		{
 			if ( layer.CommandList is null ) continue;
