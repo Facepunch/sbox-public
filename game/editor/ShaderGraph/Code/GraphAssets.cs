@@ -281,10 +281,10 @@ internal static partial class GraphAssets
 	}
 
 	/// <summary>A new graph has no live edits. Generate off-thread and register the files on the editor thread.</summary>
-	internal static async Task<string> CreateAsync( string path, GraphDocument graph )
+	internal static async Task<string> CreateAsync( string path, GraphDocument graph, FileRevision expected = null )
 	{
 		SavedOutput output = null;
-		await PublishAsync( path, () => SaveFiles( path, graph, null, out output ) );
+		await PublishAsync( path, () => SaveFiles( path, graph, expected, out output ) );
 		return output.Revision;
 	}
 
@@ -308,7 +308,8 @@ internal static partial class GraphAssets
 		CheckCopyPath( page.FilePath, destination );
 		var (asset, output) = await PrepareAsync( page, destination, 0 );
 		if ( !page.IsOpen ) return null;
-		if ( ShaderGraphWindow.FindOpenGraph( destination ) != null ) throw new IOException( "Close the destination graph before replacing it." );
+		if ( expected != null ) ShaderGraphWindow.CheckDestination( destination );
+		else if ( ShaderGraphWindow.FindOpenGraph( destination ) != null ) throw new IOException( "Close the destination graph before replacing it." );
 		await PublishAsync( destination, expected, asset, output );
 		return output.Files;
 	}

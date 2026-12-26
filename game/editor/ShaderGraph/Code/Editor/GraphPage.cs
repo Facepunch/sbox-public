@@ -260,6 +260,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 		var recovered = IsRecovered;
 		var saved = await GraphAssets.SaveAs( this, destination, expected );
 		if ( saved == null || !IsOpen ) return false;
+		owner.CloseDestination( destination );
 		if ( !recovered ) return true;
 		if ( !IsRecovered || ShaderGraphWindow.FindOpenGraph( destination ) != null )
 			throw new IOException( "The copy was saved, but the destination is already open. Review both tabs before closing." );

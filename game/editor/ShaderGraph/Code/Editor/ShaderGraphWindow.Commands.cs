@@ -524,11 +524,14 @@ public sealed partial class ShaderGraphWindow
 			if ( viewport.IsVisible ) _ = viewport.PrepareShader( document.Domain );
 			var path = await PickNewFile( extension );
 			if ( string.IsNullOrEmpty( path ) || closing ) return;
-			if ( !Path.HasExtension( path ) ) path += extension;
-			path = GraphAssets.Resolve( path, projectOnly: false );
-			if ( !path.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) ) throw new ArgumentException( $"Choose a {extension} file." );
-			await GraphAssets.CreateAsync( path, document );
-			if ( !closing ) await OpenGraph( path );
+			var destination = ResolveDestination( path, extension );
+			var expected = await GraphAssets.DestinationRevision( destination );
+			if ( closing ) return;
+			CheckDestination( destination );
+			await GraphAssets.CreateAsync( destination, document, expected );
+			if ( closing ) return;
+			CloseDestination( destination );
+			await OpenGraph( destination );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}
@@ -600,6 +603,34 @@ public sealed partial class ShaderGraphWindow
 		tabs.SelectTab( headers[(tabs.SelectedTab.SiblingIndex + delta + headers.Count) % headers.Count] );
 	}
 
+	// The native picker confirms replacement only for the exact name it returns.
+	private static string ResolveDestination( string path, string extension )
+	{
+		var append = !Path.HasExtension( path );
+		var destination = GraphAssets.Resolve( append ? path + extension : path, projectOnly: false );
+		if ( !destination.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) ) throw new ArgumentException( $"Choose a {extension} file." );
+		if ( append && File.Exists( destination ) ) throw new IOException( $"Select '{Path.GetFileName( destination )}' to confirm replacement." );
+		return destination;
+	}
+
+	internal static GraphPage CheckDestination( string path, bool published = false )
+	{
+		var page = FindOpenGraph( path );
+		page?.Inspector.PendingText?.Commit();
+		if ( page?.Dirty == true )
+			throw new IOException( published
+				? $"The file was saved, but '{page.Title}' was edited during the save. Its tab is still open."
+				: $"Save or discard changes to '{page.Title}' before replacing it." );
+		return page;
+	}
+
+	// Keep the tab and its history until publication succeeds. The user can still edit during the write.
+	internal void CloseDestination( string path )
+	{
+		if ( CheckDestination( path, published: true ) is not {} page ) return;
+		tabs.RemoveTab( documents.First( x => x.Value == page ).Key );
+	}
+
 	// All save commands, including closing a dirty tab, need a real destination for a recovered graph.
 	private async Task<string> SavePage( GraphPage page, bool saveAs = false )
 	{
@@ -612,13 +643,13 @@ public sealed partial class ShaderGraphWindow
 		var initial = recovered ? Path.Combine( Project.Current.GetAssetsPath(), GraphRecovery.Name( path ) + extension ) : path;
 		var destination = await window.PickSaveFile( initial, $"Shader graph|{extension[1..]}" );
 		if ( !page.IsOpen || string.IsNullOrEmpty( destination ) ) return null;
-		if ( !Path.HasExtension( destination ) ) destination += extension;
-		destination = GraphAssets.Resolve( destination, projectOnly: false );
+		destination = ResolveDestination( destination, extension );
 		if ( string.Equals( path, destination, StringComparison.OrdinalIgnoreCase ) )
 			return await page.SaveAsync() == null ? null : path;
 
 		var expected = await GraphAssets.DestinationRevision( destination );
-		if ( !page.IsOpen || page.FilePath != path || !await page.SaveAsAsync( destination, expected ) ) return null;
+		if ( !page.IsOpen || page.FilePath != path ) return null;
+		if ( !await page.SaveAsAsync( destination, expected ) ) return null;
 		if ( recovered )
 		{
 			RememberFile( destination );
