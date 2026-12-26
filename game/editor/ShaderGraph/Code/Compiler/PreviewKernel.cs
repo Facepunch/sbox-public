@@ -26,7 +26,7 @@ internal sealed class PreviewKernel
 		var imports = new HashSet<string>();
 		if ( !post ) Include( "sbox.surface" );
 		Include( "sbox.material" );
-		if ( !post ) Include( "sbox/system.slangh" );
+		if ( !post ) Include( "sbox/view_environment.slangh" );
 		var functions = new StringBuilder();
 		var sceneFunctions = post ? new StringBuilder() : null;
 		var cases = new StringBuilder();
@@ -56,11 +56,11 @@ internal sealed class PreviewKernel
 		var inputsCompiler = SurfaceCompiler.ForInputs( domain );
 		foreach ( var node in nodes )
 		{
-			if ( !node.Supports( domain ) || node.Name is not ("Camera" or "WorldTangent" or "ViewportNode" or "Sun") ) continue;
+			if ( !node.IsContextInput || !node.Supports( domain ) ) continue;
 			foreach ( var port in node.Outputs )
 			{
 				var value = node.Emit( inputsCompiler, null, port ).As( 4 );
-				Add( node.Name + port, value, node.PixelOnly || node.PixelOutputs?.Contains( port ) == true ? "" : value );
+				Add( node.Name + port, value, node.RequiresPixel( port ) ? "" : value );
 			}
 		}
 		if ( !post )

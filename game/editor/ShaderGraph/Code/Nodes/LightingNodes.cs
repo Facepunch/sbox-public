@@ -4,6 +4,22 @@ internal static class LightingNodes
 {
 	internal const string MixedPasses = "Light Info and Shaded Color run in different passes. Use separate function outputs for Light and Composite Lighting.";
 
+	internal static NodeDefinition AmbientLightColor => new( "AmbientLightColor", [], ["Color", "Blend"],
+		(compiler, _, output) =>
+		{
+			if ( !compiler.PostProcess ) compiler.Import( "sbox/view_environment.slangh" );
+			return output == "Color" ? new( "AmbientLightColor.rgb", 3 ) : new( "AmbientLightColor.a" );
+		}, OutputWidths: [3, 1], Category: "Input", Title: "Ambient Light Color", Aliases: ["Sky Color", "Color Ambient Light"] )
+		{
+			IsContextInput = true, Icon = "wb_twilight",
+			Description = "Read the view's ambient light from Color Ambient Light and the Sun's legacy Sky Color.",
+			OutputDescriptions = new()
+			{
+				["Color"] = "Combined linear RGB before blending with light probes.",
+				["Blend"] = "Ambient light weight from 0 (light probes) to 1 (flat ambient color)."
+			}
+		};
+
 	internal static NodeDefinition LightInfo => new( "LightInfo", [], ["Direction", "Color", "Attenuation", "Visibility", "Sun"],
 		(_, _, output) => output switch
 		{

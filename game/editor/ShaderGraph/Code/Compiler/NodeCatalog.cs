@@ -104,6 +104,8 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	// Pixels can visit different lights, so the light loop cannot take screen derivatives.
 	internal bool RequiresUniformFlow { get => field || UsesScreenDerivatives || ReadsSceneColor; init; }
 	internal string LightRestriction => $"{DisplayName} needs screen derivatives. Use it outside Light, for example in Composite Lighting.";
+	// The preview can emit these inputs once per output without a graph node.
+	internal bool IsContextInput { get; init; }
 	internal ShaderInput LightingInput { get; init; }
 	internal string LightingError => $"{DisplayName} is only available in the {LightingInput.Label} branch of an Advanced surface. Preview the graph output to see it.";
 	public bool PixelOnly { get => field || UsesScreenDerivatives; init; }
@@ -170,13 +172,14 @@ internal static class NodeCatalog
 		MaterialInputs.Advanced,
 		GraphNode.DefineSlang( GraphNode.DefaultSlang, "Custom Slang" ) with { Aliases = ["Code", "Expression"] },
 		CameraNodes.Camera,
+		LightingNodes.AmbientLightColor,
 		LightingNodes.LightInfo,
 		LightingNodes.ShadedColor,
 		new( "SkyDirection", [], Result, (_, _, _) => new( "(-i.View)", 3 ), ResultWidth: 3, Category: "Input" )
 		{ Domain = NodeDomain.Sky, Description = "Unit direction from the camera into the sky. Z is 1 overhead and 0 at the horizon." },
 		new( "Sun", [], ["Direction", "Color"], (c, _, socket) => c.Sun( socket ), ResultWidth: 3, Category: "Input", Aliases: ["Directional Light"] )
 		{
-			PixelOnly = true, Description = "Read the direction and color of the scene's directional light.",
+			IsContextInput = true, PixelOnly = true, Description = "Read the direction and color of the scene's directional light.",
 			OutputDescriptions = new()
 			{
 				["Direction"] = "Direction of the scene's directional light in world space.",
@@ -202,7 +205,7 @@ internal static class NodeCatalog
 				_ => new( c.PostProcess ? "g_flViewportMaxZ" : "i.DepthRange.y" )
 			}, OutputWidths: [2, 2, 2, 1, 1], Category: "Input", Title: "Viewport" )
 		{
-			PixelOnly = true, Description = "Read the viewport size, inverse size, pixel offset and depth range. Use inverse size for one-pixel UV steps.",
+			IsContextInput = true, PixelOnly = true, Description = "Read the viewport size, inverse size, pixel offset and depth range. Use inverse size for one-pixel UV steps.",
 			PortLabels = new()
 			{
 				[("ViewportSize", true)] = "Size", [("ViewportInverseSize", true)] = "Inverse Size",
@@ -240,7 +243,7 @@ internal static class NodeCatalog
 		new( "Tint", [], ["RGBA"], (_, _, _) => new( "i.VertexTint", 4 ), ResultWidth: 4, Category: "Input" )
 		{ Domain = NodeDomain.Surface, PixelOnly = true, Description = "Read the model tint, including alpha. Multiply it into the surface color to apply the tint." },
 		new( "WorldTangent", [], ["U", "V"], (_, _, axis) => new( axis == "U" ? "i.TangentU" : "i.TangentV", 3 ), ResultWidth: 3, Category: "Input" )
-		{ Domain = NodeDomain.Surface, Description = "Get the world-space directions of increasing U and V on the surface." },
+		{ IsContextInput = true, Domain = NodeDomain.Surface, Description = "Get the world-space directions of increasing U and V on the surface." },
 		new( "WorldPosition", [], Result, (c, _, _) => new( c.PostProcess ? "i.WorldPosition( i.Uv )" : "i.Position", 3 ), ResultWidth: 3, Category: "Input" )
 		{ Description = "Get the world-space position at this point. Use it to align a pattern across objects." },
 		new( "ViewDirection", [], Result, (c, _, _) => c.ViewDirection(), ResultWidth: 3, Category: "Input" )

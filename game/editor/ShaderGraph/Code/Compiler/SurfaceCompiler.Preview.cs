@@ -266,13 +266,12 @@ internal sealed partial class SurfaceCompiler
 			public int Write( string output, int width )
 			{
 				var key = type.Name;
+				if ( type.IsContextInput ) return Emit( key + output, width );
 				if ( type.Operation != null || type.UnaryOperations != null ) return Call( width );
 				switch ( key )
 				{
 					case "CombineVector" or "TextureCoord" or "RemapValue" or "TileAndOffset" or "Compare" or "Blend" or "ScreenCoordinate" or "SwizzleVector":
 						return Call( width );
-					case "Camera" or "WorldTangent" or "ViewportNode" or "Sun":
-						return Emit( key + output, width );
 					case "VertexColor":
 						return Emit( width == 1 ? "VertexAlpha" : key, width );
 					case "Depth":

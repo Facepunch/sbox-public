@@ -180,6 +180,8 @@ MCP offers `shadergraph_mute`, `shadergraph_insert_on_wire`, `shadergraph_replac
 
 ## Surface materials
 
+**Ambient Light Color** reads the current view's flat ambient light, including **Color Ambient Light** and the Sun's legacy **Sky Color**. **Color** is linear RGB before probe lighting. **Blend** ranges from 0 for probes to 1 for flat ambient light. The Preview dock uses its own scene lighting.
+
 Choose **File > Create Material** to save the graph and create a new `.vmat` using its shader defaults. Existing materials keep their overrides. MCP provides `shadergraph_create_material`.
 
 Use **Boolean** for a material checkbox or constant mask. Connect it to **Select** to choose between two values. A zero condition selects False. **Blend Material Layers** instead fades multiple surface channels together using one mask. Connect only the channels you need.
