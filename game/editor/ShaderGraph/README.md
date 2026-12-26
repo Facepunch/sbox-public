@@ -4,6 +4,8 @@ Double-click a graph or function in the Asset Browser, or choose **Tools > Shade
 
 **File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
 
+Right-click empty space to open the node picker. With nodes selected, right-click empty space to see actions for the selection. **Shift+A** opens the picker either way.
+
 Right-click a node to add its type to **Favourites**. Open the node picker with an empty search to see favourites and the five most recent types. **Edit > Arrange Selection** lays out, aligns or distributes selected cards in one undo step. **Straighten Wires** aligns the sockets along the first selected incoming wire of each visible card.
 
 Use **Ctrl+O** to open another file or choose **File > Recent Files** for the full list. Use **Ctrl+P** to search open tabs by filename or folder. An asterisk before a tab name marks unsaved changes. Hover over a shortened name to see the full path.
@@ -60,7 +62,7 @@ Press **F** to frame the selection or the whole graph when nothing is selected. 
 
 Drag between sockets to connect nodes. The status bar explains incompatible connections. **Alt+click** a connected input to disconnect it.
 
-Select nodes and press **Shift+C** or choose **Edit > Comment Selection** to frame them. Drag the frame to move everything inside, including nested comments. Click a node or wire to edit it as usual, or **Shift+drag** inside a frame to box-select nodes. Right-click the heading for the comment menu or an empty area below it to add a node. Press **F2** to rename a comment. Edit its color and multiline description in Properties.
+Select nodes and press **Shift+C** or choose **Edit > Comment Selection** to frame them. Drag the frame to move everything inside, including nested comments. Click a node or wire to edit it as usual, or **Shift+drag** inside a frame to box-select nodes. Right-click the heading for the comment menu. Press **Shift+A** inside a frame to add a node. Press **F2** to rename a comment. Edit its color and multiline description in Properties.
 
 **Shrink** fits a new frame to the selected nodes as you move them. Growing a frame over another node leaves that node independent. To take a node out, turn off **Shrink** in Properties, drag the node outside, then turn **Shrink** back on. With **Shrink** off, drag the lower-right corner to resize manually. **Escape** cancels the drag. Empty notes created with **Add Node > Comment** and older comments without a Shrink setting use manual sizing.
 

@@ -124,7 +124,7 @@ internal sealed partial class GraphPage
 		view.BackgroundDoubleClicked += Leave;
 		view.WiresCrossed += EditCrossedWires;
 		view.NodesMoved += MoveNodes;
-		view.CreateRequested += OpenPicker;
+		view.CreateRequested += OpenCanvasMenu;
 		view.ConnectRequested += Connect;
 		view.DisconnectRequested += Disconnect;
 		view.SocketActivated += PreviewSocket;
@@ -207,9 +207,11 @@ internal sealed partial class GraphPage
 		Edit( "Move Nodes", Move, layoutOnly: true );
 	}
 
-	private void OpenPicker( GraphSocket socket, Vector2 point )
+	private void OpenCanvasMenu( GraphSocket socket, Vector2 point )
 	{
-		if ( socket is InterfaceSocket ) owner.Hint( "Drop on a socket inside this group." );
+		if ( socket == null && view.Selection.FirstOrDefault() is NodeView selected )
+			owner.ShowNodeMenu( selected );
+		else if ( socket is InterfaceSocket ) owner.Hint( "Drop on a socket inside this group." );
 		else Picker( point, socket as ShaderSocket );
 	}
 
@@ -457,7 +459,7 @@ internal sealed partial class GraphPage
 				? "Right-click to add a node. Drag between sockets to connect. Right-drag across wires with Shift to reroute or Ctrl to cut."
 				: "Drag to Add Input or Add Output to expose a pin. Double-click empty space or press Alt+Up to leave.";
 		if ( view.Selection.Count > 1 )
-			return $"{view.Selection.Count} selected. Edit shared values in Properties. Ctrl+G to group. Shift+C to add a comment.";
+			return $"{view.Selection.Count} selected. Right-click for selection actions. Shift+A to add a node. Ctrl+G to group.";
 		return Selection.First() switch
 		{
 			{ Kind: "CommentNode", Comment.Shrink: true } => "Drag the frame to move its contents. Turn off Shrink in Properties to move a node out or resize manually.",
