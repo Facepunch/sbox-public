@@ -5,8 +5,8 @@ internal static class AudioMenu
 	[Menu( "Editor", "Settings/Mute" )]
 	public static bool MuteSound
 	{
-		get => ConsoleSystem.GetValue( "snd_mute" ).ToBool();
-		set => ConsoleSystem.SetValue( "snd_mute", value ? 1 : 0 );
+		get => ConsoleSystem.GetValue( "snd_mute_editor" ).ToBool();
+		set => ConsoleSystem.SetValue( "snd_mute_editor", value ? 1 : 0 );
 	}
 
 	[Menu( "Editor", "Settings/Mute when unfocused" )]
