@@ -38,6 +38,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 	float[] _cachedNodeRadiusScales = [];
 	float[] _cachedNodeRolls = [];
 	bool _isEditingNodes;
+	bool _nodesCached;
 	RealTimeSince _timeSinceNodeChange;
 	RealTimeSince _timeSincePreviewRebuild;
 	readonly List<CablePathSample> _nodeData = new();
@@ -209,6 +210,22 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 			return;
 
 		RebuildMesh();
+	}
+
+	/// <summary>
+	/// The mesh is saved, but it's made from the nodes: build it from them once loaded, in any scene. A mesh saved
+	/// mid-edit (a preview) or by an older version then never reaches the game, a compile or a prefab's diff, where
+	/// it would differ from its instances' and be saved again as an override of each.
+	/// </summary>
+	protected override void OnValidate()
+	{
+		if ( _nodesCached ) return;
+		if ( GameObject.Components.Get<MeshComponent>( true ) is not { } meshComponent || BuildMesh() is not { } mesh ) return;
+
+		CacheNodeState( GetNodeData() );
+		_nodesCached = true;
+		_needsRebuild = false;
+		meshComponent.Mesh = mesh;
 	}
 
 	void MarkDirty() => _needsRebuild = true;
@@ -570,6 +587,15 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 			return;
 
 		CacheNodeState( GetNodeData() );
+
+		// The first look at the nodes after loading isn't an edit: build at full detail at once, not a preview a save could catch
+		if ( !_nodesCached )
+		{
+			_nodesCached = true;
+			MarkDirty();
+			return;
+		}
+
 		OnNodeDataChanged();
 	}
 

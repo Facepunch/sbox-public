@@ -89,10 +89,9 @@ public class CableComponentTest
 
 	/// <summary>
 	/// A cable with two node children generates its mesh on the first update: it creates
-	/// a MeshComponent sibling tagged "world" holding a fast-preview PolygonMesh - the
-	/// first build always runs in editing mode, so path detail is capped at 1, giving
-	/// 3 rings of 8 vertices and 16 quad faces with no end caps - whose bounds span the
-	/// node positions plus the default 8 unit radius. Because the MeshComponent was
+	/// a MeshComponent sibling tagged "world" holding a full-detail PolygonMesh - the first
+	/// look at the nodes isn't an edit, so a save right after loading never catches a preview -
+	/// whose bounds span the node positions plus the default 8 unit radius. Because the MeshComponent was
 	/// created (and thus enabled) before the mesh was assigned, and the render mesh only
 	/// builds inside OnEnabled outside the editor, the runtime-generated cable is pure
 	/// data: no render Model, no scene object and no physics shapes exist.
@@ -119,8 +118,8 @@ public class CableComponentTest
 
 		var mesh = meshComponent.Mesh;
 		Assert.IsNotNull( mesh, "The generated PolygonMesh should be assigned" );
-		Assert.AreEqual( 24, mesh.VertexHandles.Count(), "Fast preview: 3 path rings x 8 sides" );
-		Assert.AreEqual( 16, mesh.FaceHandles.Count(), "Fast preview: 2 segments x 8 sides, no caps" );
+		Assert.AreEqual( 80, mesh.VertexHandles.Count(), "Full detail: 8 rings x 8 sides plus 2 caps x 8 vertices" );
+		Assert.AreEqual( 58, mesh.FaceHandles.Count(), "Full detail: 7 segments x 8 sides plus 2 cap faces" );
 
 		var bounds = mesh.CalculateBounds();
 		Assert.IsTrue( bounds.Mins.Distance( new Vector3( 0, -8, -8 ) ) < 0.01f, $"Bounds mins should be the start node minus the radius, got {bounds.Mins}" );
@@ -135,7 +134,41 @@ public class CableComponentTest
 	}
 
 	/// <summary>
-	/// Once the 0.08 second edit-settle window passes the cable rebuilds at full detail:
+	/// A loaded cable builds its mesh from its nodes, whatever mesh was saved with it: a preview a save caught, or an
+	/// older version's. It's at full detail before any update, so the game, a compile and a prefab's diff see that one.
+	/// </summary>
+	[TestMethod]
+	public void LoadingRebuildsTheSavedMeshFromTheNodes()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		go.Components.Create<CableComponent>();
+		CreateNode( scene, go, new Vector3( 0, 0, 0 ) );
+		CreateNode( scene, go, new Vector3( 100, 0, 0 ) );
+		scene.GameTick();
+
+		var stale = new PolygonMesh();
+		stale.AddFace( stale.AddVertex( Vector3.Zero ), stale.AddVertex( Vector3.Forward ), stale.AddVertex( Vector3.Left ) );
+		go.Components.Get<MeshComponent>( true ).Mesh = stale;
+
+		var loaded = SerializeRoundTrip( scene, go );
+
+		var mesh = loaded.Components.Get<MeshComponent>( true ).Mesh;
+		Assert.AreEqual( 80, mesh.VertexHandles.Count(), "Full detail: 8 rings x 8 sides plus 2 caps x 8 vertices" );
+		Assert.AreEqual( 58, mesh.FaceHandles.Count() );
+
+		scene.GameTick();
+		Assert.AreSame( mesh, loaded.Components.Get<MeshComponent>( true ).Mesh, "Built once: the first update sees no change" );
+
+		loaded.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// Moving a node rebuilds as a fast preview (path detail capped at 1: 3 rings of 8
+	/// vertices, no caps), and once the 0.08 second edit-settle window passes at full detail:
 	/// the default path detail of 6 gives 8 rings of 8 vertices plus two 8-vertex end
 	/// caps (80 vertices, 58 faces). Turning CapEnds off marks the mesh dirty and the
 	/// next rebuild drops the caps (64 vertices, 56 faces), and setting Slack regenerates
@@ -150,13 +183,15 @@ public class CableComponentTest
 		var go = scene.CreateObject();
 		var cable = go.Components.Create<CableComponent>();
 		CreateNode( scene, go, new Vector3( 0, 0, 0 ) );
-		CreateNode( scene, go, new Vector3( 100, 0, 0 ) );
+		var end = CreateNode( scene, go, new Vector3( 100, 0, 0 ) );
 
 		scene.GameTick();
 
 		var meshComponent = go.Components.Get<MeshComponent>( true );
-		var preview = meshComponent.Mesh;
-		Assert.AreEqual( 24, preview.VertexHandles.Count(), "The first build is a fast preview" );
+		end.LocalPosition = new Vector3( 100, 0, 0.5f );
+		var preview = TickUntilRebuilt( scene, meshComponent, meshComponent.Mesh );
+		Assert.AreEqual( 24, preview.VertexHandles.Count(), "A node edit rebuilds as a fast preview" );
+		Assert.AreEqual( 16, preview.FaceHandles.Count(), "Fast preview: 2 segments x 8 sides, no caps" );
 
 		var settled = TickUntilRebuilt( scene, meshComponent, preview );
 		Assert.AreEqual( 80, settled.VertexHandles.Count(), "Full detail: 8 rings x 8 sides plus 2 caps x 8 vertices" );
@@ -318,7 +353,7 @@ public class CableComponentTest
 	/// A cable carrying only legacy ControlPoints migrates them on its first update:
 	/// one child GameObject named "Cable Node N" with a CableNodeComponent is created
 	/// per point at that local position, the ControlPoints array is emptied, and the
-	/// mesh generates from the new nodes (3 nodes -> 5 fast-preview rings of 8 vertices).
+	/// mesh generates from the new nodes (3 nodes -> 15 full-detail rings of 8 vertices plus 2 caps).
 	/// </summary>
 	[TestMethod]
 	public void LegacyControlPointsMigrateToNodeChildren()
@@ -345,7 +380,7 @@ public class CableComponentTest
 
 		var meshComponent = go.Components.Get<MeshComponent>( true );
 		Assert.IsNotNull( meshComponent, "The migrated nodes generate a mesh in the same update" );
-		Assert.AreEqual( 40, meshComponent.Mesh.VertexHandles.Count(), "Fast preview: 5 path rings x 8 sides for 3 nodes" );
+		Assert.AreEqual( 136, meshComponent.Mesh.VertexHandles.Count(), "Full detail: 15 path rings x 8 sides plus 2 caps x 8 for 3 nodes" );
 
 		go.Destroy();
 		scene.ProcessDeletes();
