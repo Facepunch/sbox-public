@@ -1,4 +1,4 @@
-﻿using Borealis.Gpu;
+using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Content;
 using Borealis.Source2.Materials;
@@ -2226,18 +2226,40 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// </summary>
 	internal override GpuMaterial LoadTwoSidedMaterial( string path )
 	{
+		var version = Content.Version;
+		List<string> release = null;
+		GpuMaterial material;
 		lock ( sharedMaterials )
 		{
-			if ( twoSidedMaterials.TryGetValue( path, out var material ) ) return material;
 			var life = LifeOf( path );
 			life.Pinned = true;
-
-			// Its textures held by it, as its reloads' are, so a reload that replaces them lets them go
-			material = LoadHolding( path, out var holds );
-			if ( material is not null ) (life.Holds ??= new())[material] = holds;
-			SetFeaturesOnMaterial( material, new Dictionary<string, int> { [BackendMaterial.RenderBackfaces] = 1 } );
-			return twoSidedMaterials[path] = material;
+			if ( twoSidedMaterials.TryGetValue( path, out material ) )
+			{
+				if ( !life.MountDependent || life.ContentVersion == version ) return material;
+				RefreshFileMaterial( path, version, life, ref release );
+				material = twoSidedMaterials.GetValueOrDefault( path );
+			}
+			else
+			{
+				// Its textures held by it, as its reloads' are, so a reload that replaces them lets them go
+				material = LoadHolding( path, out var holds, out var mountDependent );
+				if ( !sharedMaterials.ContainsKey( path ) )
+				{
+					life.ContentVersion = version;
+					life.MountDependent = mountDependent;
+				}
+				else
+				{
+					life.MountDependent |= mountDependent;
+				}
+				if ( material is not null ) (life.Holds ??= new())[material] = holds;
+				SetFeaturesOnMaterial( material, new Dictionary<string, int> { [BackendMaterial.RenderBackfaces] = 1 } );
+				twoSidedMaterials[path] = material;
+			}
 		}
+
+		if ( release is not null ) ReleaseTextures( release );
+		return material;
 	}
 
 	/// <summary>
@@ -2247,17 +2269,32 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	public override GpuMaterial LoadMaterial( string path )
 	{
 		path ??= "";
+		var version = Content.Version;
+		List<string> release = null;
+		GpuMaterial material;
 		lock ( sharedMaterials )
 		{
 			// Asked for by something other than a model's draws: kept for good, and the textures it reads held by it (not
 			// pinned), so a reload that replaces them lets them go
 			var life = LifeOf( path );
 			life.Pinned = true;
-			if ( sharedMaterials.TryGetValue( path, out var material ) ) return material;
-			material = LoadHolding( path, out var holds );
-			(life.Textures ??= new List<string>()).AddRange( holds );
-			return sharedMaterials[path] = material;
+			if ( sharedMaterials.TryGetValue( path, out material ) )
+			{
+				if ( !life.MountDependent || life.ContentVersion == version ) return material;
+				material = RefreshFileMaterial( path, version, life, ref release );
+			}
+			else
+			{
+				material = LoadHolding( path, out var holds, out var mountDependent );
+				life.ContentVersion = version;
+				life.MountDependent = mountDependent;
+				(life.Textures ??= new List<string>()).AddRange( holds );
+				sharedMaterials[path] = material;
+			}
 		}
+
+		if ( release is not null ) ReleaseTextures( release );
+		return material;
 	}
 
 	/// <summary>
@@ -2265,14 +2302,22 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// owner. Under sharedMaterials' lock. When a texture can't be read (thrown), those it held are let go before the throw
 	/// goes on, so a load that failed holds nothing and one tried again holds its textures once.
 	/// </summary>
-	GpuMaterial LoadHolding( string path, out List<string> holds )
+	GpuMaterial LoadHolding( string path, out List<string> holds, out bool mountDependent )
+	{
+		var (file, found) = ReadMaterialFile( path );
+		return LoadHolding( path, file, found, out holds, out mountDependent );
+	}
+
+	GpuMaterial LoadHolding( string path, MaterialFile file, bool found, out List<string> holds, out bool mountDependent )
 	{
 		var held = holds = new List<string>();
 		var outer = collectingTextures;
 		collectingTextures = held;
 		try
 		{
-			return LoadFileMaterial( path );
+			var material = LoadFileMaterial( path, file, found );
+			mountDependent = IsMountDependentMaterial( path, file, found, material );
+			return material;
 		}
 		catch
 		{
@@ -2285,6 +2330,219 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 		}
 	}
 
+	bool IsMountDependentMaterial( string path, MaterialFile file, bool found, GpuMaterial material )
+	{
+		if ( string.IsNullOrEmpty( path ) ) return false;
+		if ( !found || file is null || material is null ) return true;
+		if ( material is BackendMaterial { FellBack: not null } or BackendMaterial { Shader: null } ) return true;
+		if ( Content.Find( path, out var fileFromRoot ) is null || !fileFromRoot ) return true;
+		if ( string.IsNullOrEmpty( file.Shader ) ) return false;
+		if ( material is ConvertedMaterial ) return !SurfaceShaders.IsCoreSurface( file.Shader );
+		Shaders.Load( file.Shader, out var shaderMountDependent );
+		return shaderMountDependent;
+	}
+
+	bool CanConvert( string path, MaterialFile file )
+	{
+		if ( file is null || !Surfaces.HasConversions ) return false;
+		var tier = Surfaces;
+		if ( tier.ConversionFor( file.Shader ) is not { } surface || tier.Layout( surface ) is not { } compiled ) return false;
+		var shader = Shaders.Load( file.Shader );
+		return (shader is null || ConvertedMaterial.Accepts( compiled, file, shader )) && tier.ConvertMaterial?.Invoke( path ) != false;
+	}
+
+	/// <summary>
+	/// Refresh a mount-dependent cached material after <see cref="Content"/> changes. Reloads in place when the material
+	/// kind stays the same, or replaces and retires the old entry when switching between error fallback and Slang surface.
+	/// Caller holds <see cref="sharedMaterials"/> and releases <paramref name="release"/> after releasing the lock.
+	/// </summary>
+	GpuMaterial RefreshFileMaterial( string path, (int Lists, long Sources) version, ContentLife life, ref List<string> release )
+	{
+		var hasLoaded = sharedMaterials.TryGetValue( path, out var loaded );
+		var hasTwoSided = twoSidedMaterials.TryGetValue( path, out var twoSided );
+		var (file, found) = ReadMaterialFile( path );
+		var canConvert = CanConvert( path, file );
+
+		if ( hasLoaded && loaded is BackendMaterial backend && !canConvert && (!hasTwoSided || twoSided is BackendMaterial) )
+		{
+			var reloadFile = file;
+			string why = null;
+			if ( !found )
+			{
+				reloadFile = MissingMaterial( path );
+				why = reloadFile is not null ? "isn't built, so it draws as the error material" : "isn't built, so it draws nothing";
+				if ( reloadFile is not null ) FellBack( path, why );
+			}
+			else if ( reloadFile is null )
+			{
+				FellBack( path, why = "can't be read here, so it draws nothing" );
+			}
+
+			var asked = reloadFile is null ? null : new AskedFor( path, reloadFile );
+			ShaderFile shader = null;
+			var drawn = reloadFile is null ? null : WithShader( path, reloadFile, out shader, ref why );
+			var holds = new List<string>();
+			var twoSidedHolds = hasTwoSided ? new List<string>() : null;
+			Dictionary<string, BackendTexture> textures;
+			Dictionary<string, BackendTexture> copyTextures;
+			try
+			{
+				textures = drawn is null ? null : HeldTextures( drawn, holds );
+				copyTextures = drawn is null || !hasTwoSided ? null : HeldTextures( drawn, twoSidedHolds );
+			}
+			catch
+			{
+				ReleaseTextures( [.. holds, .. twoSidedHolds ?? []] );
+				throw;
+			}
+
+			backend.Reload( shader, drawn, textures );
+			backend.FellBack = why;
+			lock ( tracked ) tracked.AddOrUpdate( backend, asked );
+			if ( why is null ) MaterialFallbacks.TryRemove( path, out _ );
+
+			if ( life.Textures is not null ) (release ??= new()).AddRange( life.Textures );
+			life.Textures = holds;
+
+			if ( twoSided is BackendMaterial copy )
+			{
+				copy.Reload( shader, drawn, copyTextures );
+				copy.FellBack = why;
+				lock ( tracked ) tracked.AddOrUpdate( copy, asked );
+				Retire( life, copy, ref release );
+				(life.Holds ??= new())[copy] = twoSidedHolds;
+			}
+
+			life.ContentVersion = version;
+			life.MountDependent = IsMountDependentMaterial( path, file, found, backend );
+			return backend;
+		}
+
+		if ( hasLoaded && loaded is ConvertedMaterial converted && canConvert && (!hasTwoSided || twoSided is ConvertedMaterial) )
+		{
+			var holds = new List<string>();
+			var twoSidedHolds = hasTwoSided ? new List<string>() : null;
+			Reloaded reloaded;
+			try
+			{
+				reloaded = ReloadConverted( path, file, converted, twoSided as ConvertedMaterial, holds, twoSidedHolds );
+			}
+			catch
+			{
+				ReleaseTextures( [.. holds, .. twoSidedHolds ?? []] );
+				throw;
+			}
+
+			if ( reloaded != Reloaded.None )
+			{
+				if ( life.Textures is not null ) (release ??= new()).AddRange( life.Textures );
+				life.Textures = holds;
+				Retire( life, converted.Fallback, ref release );
+				if ( reloaded == Reloaded.Both && twoSided is not null )
+				{
+					Retire( life, twoSided, ref release );
+					Retire( life, (twoSided as SurfaceMaterial)?.Fallback, ref release );
+					(life.Holds ??= new())[twoSided] = twoSidedHolds;
+				}
+				MaterialFallbacks.TryRemove( path, out _ );
+				life.ContentVersion = version;
+				life.MountDependent = IsMountDependentMaterial( path, file, found, converted );
+				return converted;
+			}
+
+			if ( holds.Count > 0 || twoSidedHolds?.Count > 0 ) (release ??= new()).AddRange( [.. holds, .. twoSidedHolds ?? []] );
+		}
+
+		var mountDependent = false;
+		GpuMaterial result = null;
+		if ( hasLoaded )
+		{
+#pragma warning disable CA2000 // Owned by sharedMaterials
+			result = LoadHolding( path, file, found, out var holds, out var loadedDependent );
+#pragma warning restore CA2000
+			mountDependent |= loadedDependent;
+			if ( loaded is not null ) lock ( freedMaterials ) freedMaterials.Add( loaded );
+			if ( life.Textures is not null ) (release ??= new()).AddRange( life.Textures );
+			Retire( life, (loaded as SurfaceMaterial)?.Fallback, ref release );
+			life.Textures = holds;
+			sharedMaterials[path] = result;
+			if ( result is not BackendMaterial { FellBack: not null } ) MaterialFallbacks.TryRemove( path, out _ );
+		}
+
+		if ( hasTwoSided )
+		{
+#pragma warning disable CA2000 // Owned by twoSidedMaterials
+			var freshTwoSided = LoadHolding( path, file, found, out var twoSidedHolds, out var twoSidedDependent );
+#pragma warning restore CA2000
+			mountDependent |= twoSidedDependent;
+			SetFeaturesOnMaterial( freshTwoSided, new Dictionary<string, int> { [BackendMaterial.RenderBackfaces] = 1 } );
+			if ( twoSided is not null ) lock ( freedMaterials ) freedMaterials.Add( twoSided );
+			Retire( life, twoSided, ref release );
+			Retire( life, (twoSided as SurfaceMaterial)?.Fallback, ref release );
+			if ( freshTwoSided is not null ) (life.Holds ??= new())[freshTwoSided] = twoSidedHolds;
+			twoSidedMaterials[path] = freshTwoSided;
+		}
+
+		life.ContentVersion = version;
+		life.MountDependent = mountDependent;
+		return result;
+	}
+
+	GpuMaterial RefreshMaterialFromShader( string shaderPath, (int Lists, long Sources) version, ContentLife life )
+	{
+		var shader = Shaders.Load( shaderPath, out var mountDependent );
+		sharedMaterials.TryGetValue( shaderPath, out var existing );
+#pragma warning disable CA2000 // Kept: the shared materials own it
+		if ( shader is null && Surfaces.HasConversions && Converted( shaderPath, EmptyMaterial( shaderPath ) ) is { } converted )
+		{
+			if ( existing is not null ) lock ( freedMaterials ) freedMaterials.Add( existing );
+			life.ContentVersion = version;
+			life.MountDependent = !SurfaceShaders.IsCoreSurface( shaderPath );
+			life.FromShader = true;
+			return sharedMaterials[shaderPath] = converted;
+		}
+
+		mountDependent |= shader is null;
+		if ( existing is BackendMaterial backend )
+		{
+			if ( !ReferenceEquals( backend.Shader, shader ) ) backend.Reload( shader, null, null );
+			life.ContentVersion = version;
+			life.MountDependent = mountDependent;
+			life.FromShader = true;
+			return backend;
+		}
+
+		if ( existing is not null ) lock ( freedMaterials ) freedMaterials.Add( existing );
+		var fresh = Track( new BackendMaterial( shaderPath, shader, null, null ) );
+		life.ContentVersion = version;
+		life.MountDependent = mountDependent;
+		life.FromShader = true;
+		return sharedMaterials[shaderPath] = fresh;
+#pragma warning restore CA2000
+	}
+
+	void ReloadMountDependentMaterials( (int Lists, long Sources) version )
+	{
+		List<string> release = null;
+		lock ( sharedMaterials )
+		{
+			foreach ( var (path, life) in materialLives.ToArray() )
+			{
+				if ( !life.MountDependent || life.ContentVersion == version ) continue;
+				if ( life.FromShader )
+				{
+					if ( sharedMaterials.ContainsKey( path ) ) RefreshMaterialFromShader( path, version, life );
+				}
+				else if ( sharedMaterials.ContainsKey( path ) || twoSidedMaterials.ContainsKey( path ) )
+				{
+					RefreshFileMaterial( path, version, life, ref release );
+				}
+			}
+		}
+
+		if ( release is not null ) ReleaseTextures( release );
+	}
+
 	//
 	// Material and texture lifetimes: a model's draws hold their materials (ModelMaterial), and a material made for them holds
 	// the textures it read by path; once a freed model's materials are held by nothing they go, and textures nothing holds
@@ -2295,6 +2553,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	{
 		public int Holders;
 		public bool Pinned;
+		public (int Lists, long Sources) ContentVersion;
+		public bool MountDependent;
+		public bool FromShader;
 
 		// A material's: the textures it and its .shader material read, as made or last reloaded from the file
 		public List<string> Textures;
@@ -2343,21 +2604,32 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	public GpuMaterial ModelMaterial( string path )
 	{
 		if ( string.IsNullOrEmpty( path ) ) return LoadMaterial( path );
+		var version = Content.Version;
+		List<string> release = null;
+		GpuMaterial material;
 		lock ( sharedMaterials )
 		{
 			var life = LifeOf( path );
-			if ( sharedMaterials.TryGetValue( path, out var material ) )
+			if ( sharedMaterials.TryGetValue( path, out material ) )
 			{
+				if ( life.MountDependent && life.ContentVersion != version )
+					material = RefreshFileMaterial( path, version, life, ref release );
 				life.Holders++;
-				return material;
 			}
-
-			// The textures it reads by path are held by it; a load that throws holds nothing, nor is it held
-			material = LoadHolding( path, out var holds );
-			life.Holders++;
-			(life.Textures ??= new List<string>()).AddRange( holds );
-			return sharedMaterials[path] = material;
+			else
+			{
+				// The textures it reads by path are held by it; a load that throws holds nothing, nor is it held
+				material = LoadHolding( path, out var holds, out var mountDependent );
+				life.ContentVersion = version;
+				life.MountDependent = mountDependent;
+				life.Holders++;
+				(life.Textures ??= new List<string>()).AddRange( holds );
+				sharedMaterials[path] = material;
+			}
 		}
+
+		if ( release is not null ) ReleaseTextures( release );
+		return material;
 	}
 
 	/// <summary>A material a holder already holds (<see cref="ModelMaterial"/>), found again without counting it twice.</summary>
@@ -2544,9 +2816,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	}
 
 	// Conversion and the CPU-driven fallback draw the same file. Resolve it once, even when the path doesn't exist.
-	GpuMaterial LoadFileMaterial( string path )
+	GpuMaterial LoadFileMaterial( string path, MaterialFile file, bool found )
 	{
-		var (file, found) = ReadMaterialFile( path );
 #pragma warning disable CA2000 // Returned to the shared material cache, which owns it
 		if ( file is not null && Surfaces.HasConversions && Converted( path, file, cpuDrivenFallback: true ) is { } converted ) return converted;
 #pragma warning restore CA2000
@@ -2614,14 +2885,14 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// </summary>
 	public override GpuMaterial MaterialFromShader( string shaderPath )
 	{
+		var version = Content.Version;
 		lock ( sharedMaterials )
 		{
-			if ( sharedMaterials.TryGetValue( shaderPath, out var material ) ) return material;
-			var shader = Shaders.Load( shaderPath );
-#pragma warning disable CA2000 // Kept: the shared materials own it
-			if ( shader is null && Surfaces.HasConversions && Converted( shaderPath, EmptyMaterial( shaderPath ) ) is { } converted ) return sharedMaterials[shaderPath] = converted;
-			return sharedMaterials[shaderPath] = Track( new BackendMaterial( shaderPath, shader, null, null ) );
-#pragma warning restore CA2000
+			var life = LifeOf( shaderPath );
+			life.Pinned = true;
+			life.FromShader = true;
+			if ( sharedMaterials.TryGetValue( shaderPath, out var material ) && (!life.MountDependent || life.ContentVersion == version) ) return material;
+			return RefreshMaterialFromShader( shaderPath, version, life );
 		}
 	}
 
@@ -6063,10 +6334,18 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// runs without the caller's synchronization context (<see cref="NoSyncContext"/>): the game's main thread's context
 	/// would have each wait for one of those locks allocate. Readbacks' callbacks (<see cref="Poll"/>) keep it.
 	/// </summary>
+	(int Lists, long Sources) lastContentVersion;
+
 	void FrameStartDeviceWork()
 	{
 		using ( NoSyncContext.Enter() )
 		{
+			var contentVersion = Content.Version;
+			if ( contentVersion != lastContentVersion )
+			{
+				lastContentVersion = contentVersion;
+				ReloadMountDependentMaterials( contentVersion );
+			}
 			FreeRetiredVisibility();
 			if ( GpuDrivenFrame % 60 == 0 ) FreeIdleVisibility();
 			FreeUnheldModels();

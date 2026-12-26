@@ -1,4 +1,4 @@
-﻿using Sandbox.Internal;
+using Sandbox.Internal;
 using Sandbox.Network;
 using Sandbox.Diagnostics;
 using System.IO;
@@ -320,7 +320,7 @@ internal partial class LargeNetworkFiles
 			{
 				// Verify a snapshot on a worker. Replaced and newly advertised files stay queued.
 				var queued = downloadQueue.ToArray();
-				var paths = await Task.Run( () => Array.ConvertAll( queued, file => owner.Cache.Resolve( file.Value, token ) ), token );
+				var paths = await Task.Run( () => Array.ConvertAll( queued, file => owner.Cache.Resolve( file.Value, file.Key, token ) ), token );
 				owner.Check();
 				for ( var i = 0; i < queued.Length; i++ )
 				{
@@ -438,7 +438,7 @@ internal partial class LargeNetworkFiles
 				owner.Check();
 				if ( source is null && !StillNeeded( name ) ) return null;
 				return reply is byte[] part && part.Length == Math.Min( PartSize, info.Size - offset ) ? part : null;
-			}, token );
+			}, name, token );
 			owner.Check();
 			if ( path is null ) continue;
 

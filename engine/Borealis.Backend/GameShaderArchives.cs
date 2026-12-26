@@ -142,7 +142,7 @@ internal static class GameShaderArchives
 		{
 			Name = shader.Name,
 			Tier = shader.Tier,
-			Path = original[..^2],
+			Path = original.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ? original[..^2] : original,
 			Material = shader.Material,
 			Passes = shader.Passes,
 			Hooks = shader.Hooks,

@@ -9,7 +9,11 @@ public static class PrecompiledSurfaceShaders
 	static readonly Dictionary<string, (long Length, DateTime Written, CompiledShader Shader)> shaders = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>The compiled path corresponding to a source or compiled resource path.</summary>
-	public static string PathOf( string path ) => path.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ? path : path + "_c";
+	public static string PathOf( string path ) =>
+		path.EndsWith( "_c", StringComparison.OrdinalIgnoreCase )
+		|| (!string.IsNullOrEmpty( path ) && !File.Exists( path + "_c" ) && PrecompiledShaderArchive.IsCompiled( path ))
+			? path
+			: path + "_c";
 
 	/// <summary>Loads a surface or raw shader; null for a compiled pass module.</summary>
 	public static CompiledShader Load( string path )

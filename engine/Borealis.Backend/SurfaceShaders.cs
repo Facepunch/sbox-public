@@ -183,6 +183,7 @@ public sealed partial class SurfaceShaders : IDisposable
 	}
 
 	readonly Dictionary<string, string> gameSurfaces = new( StringComparer.OrdinalIgnoreCase );
+	(int Lists, long Sources) gameSurfacesVersion;
 
 	/// <summary>
 	/// Looks up a game's Slang surface or raw module by resource path, keeping it beside its offline compile. Pass
@@ -197,14 +198,40 @@ public sealed partial class SurfaceShaders : IDisposable
 		// A package's surface shipped compiled alone (its Slang .shader_c, no .shader) is kept by the source path its mount
 		// compiles it under (Mount), and declared by the module its compile embeds
 		var content = device.Content;
+		var contentVersion = content.Version;
 		string path;
+		string compiledFile = null;
 		var compiledAlone = false;
-		if ( content.FindSource( name ) is { } found ) path = Path.GetFullPath( found );
-		else if ( content.FindSource( name + SlangOutput.Suffix ) is { } compiled ) (path, compiledAlone) = (Path.GetFullPath( compiled )[..^SlangOutput.Suffix.Length], true);
+		if ( UseOffline && (content.Find( name, out _ ) ?? content.FindSource( name + SlangOutput.Suffix )) is { } offlineCompiled )
+		{
+			compiledFile = Path.GetFullPath( offlineCompiled );
+			path = compiledFile.EndsWith( SlangOutput.Suffix, StringComparison.OrdinalIgnoreCase )
+				? compiledFile[..^SlangOutput.Suffix.Length]
+				: compiledFile;
+			compiledAlone = true;
+		}
+		else if ( content.FindSource( name ) is { } found )
+		{
+			path = Path.GetFullPath( found );
+		}
+		else if ( (content.FindSource( name + SlangOutput.Suffix ) ?? content.Find( name, out _ )) is { } compiled )
+		{
+			compiledFile = Path.GetFullPath( compiled );
+			path = compiledFile.EndsWith( SlangOutput.Suffix, StringComparison.OrdinalIgnoreCase )
+				? compiledFile[..^SlangOutput.Suffix.Length]
+				: compiledFile;
+			compiledAlone = true;
+		}
 		else return null;
 
 		lock ( gameSurfaces )
 		{
+			if ( gameSurfacesVersion != contentVersion )
+			{
+				gameSurfaces.Clear();
+				gameSurfacesVersion = contentVersion;
+			}
+
 			// Kept by the file found, a surface or not: a pass module's materials ask again on every load
 			if ( gameSurfaces.TryGetValue( path, out var known ) ) return known;
 		}
@@ -214,26 +241,33 @@ public sealed partial class SurfaceShaders : IDisposable
 		{
 			if ( UseOffline )
 			{
-				var output = PrecompiledSurfaceShaders.PathOf( path );
+				var output = compiledFile ?? PrecompiledSurfaceShaders.PathOf( path );
 				if ( !File.Exists( output ) ) throw new InvalidDataException( $"{shader}: compiled shader is missing. Rebuild its shader_c." );
 				if ( PrecompiledShaderArchive.IsCompiled( output ) && LoadSurfaceArchive( output )?.Material is not null ) surface = path;
 			}
 			else
 			{
+				var output = compiledFile ?? SlangOutput.PathOf( path );
 				var text = !compiledAlone ? File.ReadAllText( path )
-					: ShaderFormat.IsSlangCompiledFile( SlangOutput.PathOf( path ) ) && SlangOutput.At( SlangOutput.PathOf( path ) ) is { Sources: [var module, ..] } ? module.Text : null;
+					: ShaderFormat.IsSlangCompiledFile( output ) && SlangOutput.At( output ) is { Sources: [var module, ..] } ? module.Text : null;
 				if ( text is not null && !ShaderFormat.IsVfxSource( text ) && ShaderDeclaration.Parse( text ) is { Kind: not ShaderModuleKind.Pass, HasMaterial: true } ) surface = path;
 			}
 		}
 		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or InvalidDataException )
 		{
 			if ( UseOffline ) Error?.Invoke( $"{shader}: {e.Message}" );
-			lock ( gameSurfaces ) gameSurfaces[path] = null;
+			lock ( gameSurfaces )
+			{
+				if ( gameSurfacesVersion == contentVersion ) gameSurfaces[path] = null;
+			}
 			return null;
 		}
 
 		if ( surface is not null ) Watch( Path.GetDirectoryName( surface ) );
-		lock ( gameSurfaces ) gameSurfaces[path] = surface;
+		lock ( gameSurfaces )
+		{
+			if ( gameSurfacesVersion == contentVersion ) gameSurfaces[path] = surface;
+		}
 		return surface;
 	}
 
@@ -889,6 +923,8 @@ public sealed partial class SurfaceShaders : IDisposable
 			return (Path.IsPathRooted( file ) ? new[] { file } : new[] { file }.Concat( roots.Select( f => Path.Combine( f, file ) ) ))
 				.FirstOrDefault( f => File.Exists( PrecompiledSurfaceShaders.PathOf( f ) ) );
 		}
+		if ( ShaderFormat.IsSlangCompiledFile( file ) )
+			return CompiledAlone.SourceFor( file, Path.GetDirectoryName( Path.GetDirectoryName( CoreShaders() ) ), Error );
 		if ( File.Exists( file ) ) return file;
 		string[] searched;
 		lock ( programs ) searched = folders.ToArray();
@@ -905,6 +941,7 @@ public sealed partial class SurfaceShaders : IDisposable
 	/// <summary>Whether a shader has only its compiled file (<c>.slang_c</c>) where <see cref="Find"/> looks.</summary>
 	bool CompiledOnly( string file )
 	{
+		if ( ShaderFormat.IsSlangCompiledFile( file ) ) return true;
 		string[] searched;
 		lock ( programs ) searched = folders.ToArray();
 		return (Path.IsPathRooted( file ) ? new[] { file } : searched.Select( f => Path.Combine( f, file ) )).Any( c => File.Exists( SlangOutput.PathOf( c ) ) );
