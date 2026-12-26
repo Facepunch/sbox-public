@@ -409,6 +409,7 @@ public partial class GameTransform
 		if ( !Application.IsHeadless && GameObject.Network.Interpolation && !clearInterpolation )
 		{
 			var buffer = _networkTransformBuffer ??= new( TransformState.CreateInterpolator() );
+			var gaps = _networkPoseGaps ??= new();
 			var interval = 1.0 / Networking.UpdateRate;
 
 			// Switching between step and frame timing can put a correction before the
@@ -416,8 +417,10 @@ public partial class GameTransform
 			if ( !buffer.IsEmpty )
 				time = Math.Max( time, buffer.Last.Time );
 
+			gaps.Add( time, Time.NowDouble );
+
 			// After a pause, rest until one update before this one instead of jumping to it
-			if ( buffer.IsEmpty || time - buffer.Last.Time > interval * 2 + 0.1 )
+			if ( buffer.IsEmpty || time - buffer.Last.Time > gaps.LongestMove )
 				buffer.Add( buffer.IsEmpty ? new TransformState( _interpolatedLocal ) : buffer.Last.State, time - interval );
 
 			buffer.Add( new TransformState( transform ), time );
