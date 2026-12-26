@@ -2677,6 +2677,26 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				// What other paths had stays known, so their own replacements still move their materials
 				var file = ShaderPath( path );
 				shaders.Clear( named => string.Equals( ShaderPath( named ), file, StringComparison.OrdinalIgnoreCase ) );
+				// Materials whose shader wasn't ready when they first drew cached a null backing: drop those so they bind the new compile.
+				List<Material> unbacked = null;
+				foreach ( var (material, backing) in materialFiles )
+				{
+					if ( backing.File is null ) (unbacked ??= new()).Add( material );
+				}
+
+				if ( unbacked is not null )
+				{
+					foreach ( var material in unbacked )
+					{
+						for ( int i = 0; i < backingKeys.Length; i++ )
+						{
+							if ( ReferenceEquals( backingKeys[i], material ) ) (backingKeys[i], backingValues[i]) = (null, null);
+						}
+
+						materialFiles.Remove( material );
+					}
+				}
+
 				services.ReloadMaterialsOfShader( path );
 			}
 		}

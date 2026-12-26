@@ -5,6 +5,7 @@ using Borealis.Shaders;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace BorealisVulkanTests;
 
@@ -1206,6 +1207,179 @@ public class ShaderDrawTests : GpuTest
 			Assert.IsNull( backend.Shaders.GpuDriven( shader ), "not looked for again before it's told" );
 			backend.Shaders.FileWritten( sibling );
 			Assert.IsNotNull( backend.Shaders.GpuDriven( shader ), "found once told" );
+		}
+		finally
+		{
+			System.IO.Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
+	/// Recompiled SLGC pass archives passed to <see cref="ShaderLibrary.Add"/> must load without throwing a VFX header
+	/// mismatch, advance <see cref="ShaderLibrary.FilesGeneration"/>, deduplicate unchanged bytes, and update live
+	/// materials even in editor/authoring mode (<c>UseOffline == false</c>).
+	/// </summary>
+	[TestMethod]
+	public async Task AddSlangCompiledPassUpdatesLoadedShaderAndReloadsMaterials()
+	{
+		var gameContent = ContentFiles.FindGame();
+		var core = gameContent.Roots.FirstOrDefault( r => System.IO.File.Exists( System.IO.Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		if ( core is null ) Missing.Content( "No core shader library" );
+		var game = System.IO.Path.GetDirectoryName( core );
+		var shaderFolder = System.IO.Path.Combine( core, "shaders" );
+
+		var folder = System.IO.Directory.CreateTempSubdirectory( "borealis-slang-add-pass-" ).FullName;
+		try
+		{
+			var src = System.IO.Path.Combine( folder, "hotload_pass_test.shader" );
+			var compiler = new Borealis.Slang.SlangCompiler( Borealis.Backend.EngineFolders.NativeIn( game ), [shaderFolder] )
+			{
+				CacheFolder = System.IO.Path.Combine( folder, "build" ),
+				UseOffline = false,
+			};
+
+			async Task<byte[]> CompilePass( uint value )
+			{
+				System.IO.File.WriteAllText( src, $$"""
+					#include "sbox/pass.slangh"
+					Mode( Default );
+					RWStructuredBuffer<uint> g_Output : register(u0);
+					[shader("compute")]
+					[numthreads(1,1,1)]
+					void MainCs() { g_Output[0] = {{value}}; }
+					""" );
+				var log = new List<string>();
+				Assert.AreEqual( Borealis.Slang.OfflineResult.Compiled,
+					await Borealis.Backend.OfflineShaders.CompileArchive( compiler, src, null, shaderFolder, log.Add ),
+					string.Join( "\n", log ) );
+				return System.IO.File.ReadAllBytes( src + "_c" );
+			}
+
+			var v1Bytes = await CompilePass( 11 );
+			var v2Bytes = await CompilePass( 22 );
+			Assert.IsTrue( CompiledShaderFormat.IsSlang( v1Bytes ) );
+
+			using var backend = new Borealis.Backend.BackendDevice( Device );
+			backend.Passes.UseOffline = false;
+
+			var gen0 = backend.Shaders.FilesGeneration;
+			Assert.IsTrue( backend.Shaders.Add( "shaders/hotload_pass_test.shader", v1Bytes ), "First SLGC add should succeed." );
+			Assert.IsFalse( backend.Shaders.Add( "shaders/hotload_pass_test.shader", v1Bytes ), "Identical SLGC bytes should deduplicate." );
+			Assert.IsTrue( backend.Shaders.FilesGeneration > gen0, "SLGC add must advance FilesGeneration." );
+
+			var first = backend.Shaders.Load( "shaders/hotload_pass_test.shader" );
+			Assert.IsNotNull( first );
+			Assert.IsTrue( backend.Passes.Has( first ), "Added SLGC pass must be backed by precompiled tables even when UseOffline is false." );
+			var material = (Borealis.Backend.BackendMaterial)backend.MaterialFromShader( "shaders/hotload_pass_test.shader" );
+			Assert.AreSame( first, material.Shader );
+			var firstVariant = backend.Shaders.Variant( first, "Default", [] );
+			Assert.IsNotNull( firstVariant?.Compute );
+
+			var gen1 = backend.Shaders.FilesGeneration;
+			Assert.IsTrue( backend.Shaders.Add( "shaders/hotload_pass_test.shader", v2Bytes ), "Updated SLGC add should succeed." );
+			Assert.IsTrue( backend.Shaders.FilesGeneration > gen1 );
+			Assert.AreEqual( 1, backend.ReloadMaterialsOfShader( "shaders/hotload_pass_test.shader" ) );
+
+			var second = backend.Shaders.Load( "shaders/hotload_pass_test.shader" );
+			Assert.IsNotNull( second );
+			Assert.AreNotSame( first, second );
+			Assert.AreSame( second, material.Shader, "Material must rebind to the newly added SLGC shader." );
+			var secondVariant = backend.Shaders.Variant( second, "Default", [] );
+			Assert.IsNotNull( secondVariant?.Compute );
+			Assert.IsFalse( firstVariant.Compute.Bytecode.Shared.Spirv.AsSpan().SequenceEqual( secondVariant.Compute.Bytecode.Shared.Spirv ),
+				"Recompiled SLGC pass must execute the updated SPIR-V." );
+		}
+		finally
+		{
+			System.IO.Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
+	/// Recompiled SLGC surface archives passed to <see cref="ShaderLibrary.Add"/> must not throw a VFX header mismatch
+	/// and must invalidate cached surface programs and reload surface materials.
+	/// </summary>
+	[TestMethod]
+	public async Task AddSlangCompiledSurfaceInvalidatesAndReloadsSurfaceMaterials()
+	{
+		var gameContent = ContentFiles.FindGame();
+		var core = gameContent.Roots.FirstOrDefault( r => System.IO.File.Exists( System.IO.Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		if ( core is null ) Missing.Content( "No core shader library" );
+		var game = System.IO.Path.GetDirectoryName( core );
+		var shaderFolder = System.IO.Path.Combine( core, "shaders" );
+
+		var folder = System.IO.Directory.CreateTempSubdirectory( "borealis-slang-add-surface-" ).FullName;
+		try
+		{
+			var shadersDir = System.IO.Directory.CreateDirectory( System.IO.Path.Combine( folder, "shaders" ) ).FullName;
+			var src = System.IO.Path.Combine( shadersDir, "hotload_surface_test.shader" );
+			var compiler = new Borealis.Slang.SlangCompiler( Borealis.Backend.EngineFolders.NativeIn( game ), [shaderFolder] )
+			{
+				CacheFolder = System.IO.Path.Combine( folder, "build" ),
+				UseOffline = false,
+			};
+
+			async Task<byte[]> CompileSurface( float red )
+			{
+				System.IO.File.WriteAllText( src, $$"""
+					import sbox.surface.v1;
+
+					public struct HotloadSurface : ISurface
+					{
+						public float4 Tint = float4( {{red.ToString( System.Globalization.CultureInfo.InvariantCulture )}}, 0, 0, 1 );
+
+						public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+						{
+							o.Albedo = Tint.rgb;
+							o.Roughness = 0.5;
+						}
+					}
+					""" );
+				var log = new List<string>();
+				Assert.AreEqual( Borealis.Slang.OfflineResult.Compiled,
+					await Borealis.Backend.OfflineShaders.CompileArchive( compiler, src, null, shaderFolder, log.Add ),
+					string.Join( "\n", log ) );
+				return System.IO.File.ReadAllBytes( src + "_c" );
+			}
+
+			var v1Bytes = await CompileSurface( 1.0f );
+
+			var content = ContentFiles.FindGame();
+			content.Resolve = path => path.Equals( "shaders/hotload_surface_test.shader_c", StringComparison.OrdinalIgnoreCase ) ? src + "_c" : null;
+			content.ResolveSource = path => path switch
+			{
+				var p when p.Equals( "shaders/hotload_surface_test.shader", StringComparison.OrdinalIgnoreCase ) => src,
+				var p when p.Equals( "shaders/hotload_surface_test.shader_c", StringComparison.OrdinalIgnoreCase ) => src + "_c",
+				_ => null,
+			};
+
+			using var backend = new Borealis.Backend.BackendDevice( Device, content );
+			backend.Surfaces.UseOffline = true;
+			backend.Surfaces.CompileInBackground = false;
+
+			const string matPath = "materials/test/hotload_surface.vmat";
+			backend.ReplaceMaterial( matPath, new Borealis.Source2.Materials.MaterialFile
+			{
+				Name = matPath,
+				Shader = "shaders/hotload_surface_test.shader",
+				Ints = new Dictionary<string, int>(),
+				Floats = new Dictionary<string, float>(),
+				Vectors = new Dictionary<string, float[]>(),
+				Textures = new Dictionary<string, string>(),
+				IntAttributes = new Dictionary<string, int>(),
+			} );
+
+			var loaded = backend.LoadMaterial( matPath ) as Borealis.Backend.ConvertedMaterial;
+			Assert.IsNotNull( loaded );
+			Assert.IsNotNull( backend.Surfaces.Compile( backend.Surfaces.ConversionFor( "shaders/hotload_surface_test.shader" ) ) );
+			var hotloadsBefore = backend.Surfaces.Hotloads;
+
+			var v2Bytes = await CompileSurface( 0.25f );
+			Assert.IsTrue( backend.Shaders.Add( "shaders/hotload_surface_test.shader", v2Bytes ), "Surface SLGC add must succeed without throwing." );
+			Assert.IsFalse( backend.Shaders.Add( "shaders/hotload_surface_test.shader", v2Bytes ), "Duplicate surface SLGC bytes must deduplicate." );
+			Assert.IsTrue( backend.ReloadMaterialsOfShader( "shaders/hotload_surface_test.shader" ) >= 1 );
+			Assert.IsTrue( backend.Surfaces.Hotloads > hotloadsBefore, "Surface program must be invalidated on recompile." );
+			Device.WaitIdle();
 		}
 		finally
 		{

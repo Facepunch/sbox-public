@@ -148,7 +148,8 @@ internal static class GameSlangShaders
 			failed = 0;
 			foreach ( var folder in Folders() )
 			{
-				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, Report, SlangWorkers.WorkerLimit, Finished, cancel ), cancel );
+				var root = folder;
+				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, root, Report, SlangWorkers.WorkerLimit, ( p, r, l ) => Finished( root, p, r, l ), cancel ), cancel );
 			}
 		}
 		while ( again && !cancel.IsCancellationRequested );
@@ -163,10 +164,28 @@ internal static class GameSlangShaders
 	}
 
 	/// <summary>
-	/// A shader's result goes in the compile status with those the editor compiles, with what its compile logged.
+	/// A shader's result goes in the compile status with those the editor compiles, with what its compile logged,
+	/// and any newly compiled archive is handed to running render backends.
 	/// </summary>
-	static void Finished( string path, OfflineResult result, IReadOnlyList<string> log )
+	static void Finished( string folder, string path, OfflineResult result, IReadOnlyList<string> log )
 	{
+		if ( result == OfflineResult.Compiled && RenderBackend.TakesCompiledShaders )
+		{
+			var compiledPath = SlangOutput.PathOf( path );
+			try
+			{
+				if ( File.Exists( compiledPath ) )
+				{
+					var relative = Path.GetRelativePath( folder, path ).Replace( '\\', '/' );
+					RenderBackend.ShaderCompiledEverywhere( relative, File.ReadAllBytes( compiledPath ) );
+				}
+			}
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+			{
+				Log.Warning( $"Could not hand compiled shader '{compiledPath}' to the render backend: {e.Message}" );
+			}
+		}
+
 		MainThread.Queue( () => ShaderCompiles.Finished( path, result != OfflineResult.Failed, log ) );
 	}
 
