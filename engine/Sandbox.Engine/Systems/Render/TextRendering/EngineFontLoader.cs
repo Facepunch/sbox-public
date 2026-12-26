@@ -9,6 +9,9 @@ internal static class EngineFontLoader
 
 	internal static void LoadAll( this FontManager fonts, BaseFileSystem fileSystem )
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		using var scope = LoadAllScope.Start();
 		fonts.LoadAll( fileSystem, GlobalContext.Current == GlobalContext.Menu );
 	}
