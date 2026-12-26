@@ -67,9 +67,15 @@ internal static class ServiceCache
 		return TryReadDisk<T>( cacheKey, out var diskValue ) ? diskValue : default;
 	}
 
-	internal static bool TryReadDisk<T>( string cacheKey, out T value )
+	internal static bool TryReadDisk<T>( string cacheKey, out T value ) => TryReadDisk( cacheKey, out value, out _ );
+
+	/// <summary>
+	/// Like <see cref="TryReadDisk{T}(string, out T)"/>, and how long ago the disk copy was written.
+	/// </summary>
+	internal static bool TryReadDisk<T>( string cacheKey, out T value, out TimeSpan age )
 	{
 		value = default;
+		age = TimeSpan.MaxValue;
 
 		try
 		{
@@ -78,6 +84,9 @@ internal static class ServiceCache
 
 			var path = GetPath( cacheKey );
 			if ( !fs.FileExists( path ) ) return false;
+
+			var written = fs.GetLastWriteTime( path );
+			age = DateTime.UtcNow - (written.Kind == DateTimeKind.Utc ? written : written.ToUniversalTime());
 
 			var json = fs.ReadAllText( path );
 			if ( string.IsNullOrEmpty( json ) ) return false;
