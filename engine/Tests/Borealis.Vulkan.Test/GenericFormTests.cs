@@ -170,4 +170,59 @@ public class GenericFormTests
 		form = GenericCombos.Transform( initialized, ["D_A"], [] );
 		Assert.IsTrue( form is null || !form.Value.Runtime.Contains( "D_A" ) );
 	}
+
+	/// <summary>
+	/// When the pixel entry sits inside a conditional branch (such as <c>#if ( D_QUAD_OVERDRAW ) ... #else MainPs #endif</c>),
+	/// the coverage wrapper stays inside that same branch rather than being appended unconditionally after <c>#endif</c>, so
+	/// compiling the other branch never sees a dangling call to <c>MainPsStandIn</c>.
+	/// </summary>
+	[TestMethod]
+	public void CoverageWrapperStaysInsideConditionalBranch()
+	{
+		const string text = "#if ( D_QUAD_OVERDRAW )\n#include \"sbox/quad_overdraw.slangh\"\n#else\n[shader( \"pixel\" )] float4 MainPs( float4 p : SV_Position ) : SV_Target0\n{\n\t// } ignored in comment\n#if ( D_INNER )\n\tif ( p.x < 1 ) { discard; }\n#else\n\tif ( p.y < 1 ) { clip( p.y - 1 ); }\n#endif\n\treturn 1;\n}\n#endif\n";
+		var form = GenericCombos.Transform( text, ["D_QUAD_OVERDRAW"], [], coverage: true );
+		Assert.IsNotNull( form );
+		Assert.AreEqual( 0, form.Value.Runtime.Count, "file-scope #if/#else keeps D_QUAD_OVERDRAW keyed" );
+
+		var lines = form.Value.Text.Split( '\n' );
+		var first = Array.IndexOf( lines, "#line 1" ) + 1;
+		StringAssert.Contains( lines[first + 3], "float4 MainPsStandIn( float4 p : SV_Position ) : SV_Target0", "the entry keeps its line" );
+		StringAssert.Contains( lines[first + 12], "[shader( \"pixel\" )] float4 MainPs( float4 p : SV_Position, out uint standInCoverage : SV_Coverage ) : SV_Target0", "wrapper follows the closing brace" );
+		StringAssert.Contains( lines[first + 12], "MainPsStandIn( p )" );
+		Assert.AreEqual( "#endif", lines[first + 13], "closing #endif keeps its line and stays after the wrapper" );
+
+		// An entry whose body is split by an enclosing conditional cannot be wrapped safely
+		const string split = "#if ( D_A )\n[shader( \"pixel\" )] float4 MainPs( float4 p : SV_Position ) : SV_Target0\n{\n\treturn 1;\n#endif\n}\n";
+		Assert.IsNull( GenericCombos.Transform( split, [], [], coverage: true ) );
+	}
+
+	/// <summary>
+	/// Shaders that swap <c>MainPs</c> for <c>sbox/quad_overdraw.slangh</c> under <c>#if ( D_QUAD_OVERDRAW )</c> compile their
+	/// generic pixel stage cleanly for both <c>D_QUAD_OVERDRAW=0</c> and <c>D_QUAD_OVERDRAW=1</c>.
+	/// </summary>
+	[TestMethod]
+	public void QuadOverdrawGenericFormsCompile()
+	{
+		foreach ( var (shader, extra) in new (string, Dictionary<string, int>)[]
+		{
+			("tools_shading_complexity.shader", new()),
+			("sky.shader", new() { ["S_MODE_TOOLS_SHADING_COMPLEXITY"] = 1 }),
+		} )
+		{
+			var (module, compiler) = Read( shader );
+			var form = module.Generic( StageKind.Pixel );
+			Assert.IsNotNull( form, $"{shader}: expected a generic pixel form" );
+
+			foreach ( var quadOverdraw in new[] { 0, 1 } )
+			{
+				var values = module.Combos( StageKind.Pixel ).Where( c => !form.Value.Runtime.Contains( c.Name ) ).ToDictionary( c => c.Name, c => c.Min );
+				foreach ( var (k, v) in extra ) values[k] = v;
+				values["D_QUAD_OVERDRAW"] = quadOverdraw;
+
+				var compiled = compiler.CompilePass( form.Value.Module, StageKind.Pixel, values ).Stage;
+				Assert.IsTrue( compiled.Spirv.Length > 0, $"{shader} generic D_QUAD_OVERDRAW={quadOverdraw}" );
+				Assert.AreEqual( 0, Scan( compiled.Spirv ).Kills, $"{shader} generic D_QUAD_OVERDRAW={quadOverdraw} has no kills" );
+			}
+		}
+	}
 }
