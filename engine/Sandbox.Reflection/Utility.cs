@@ -11,8 +11,11 @@ internal static class ReflectionUtility
 	public static void RunAllStaticConstructors( Assembly asm )
 	{
 		List<Exception> exceptions = null;
+		var types = asm.GetTypes();
 
-		foreach ( var t in asm.GetTypes() )
+		PrepareStaticConstructors( types );
+
+		foreach ( var t in types )
 		{
 			try
 			{
@@ -28,6 +31,30 @@ internal static class ReflectionUtility
 		if ( exceptions is not { Count: > 0 } ) return;
 
 		throw exceptions.Count == 1 ? exceptions[0] : new AggregateException( exceptions );
+	}
+
+	/// <summary>
+	/// Compiles the static constructors of <paramref name="types"/> side by side on worker threads, without running them.
+	/// Running a game assembly's one after another was mostly compiling them (Rust Legacy's took 230 ms of the main thread);
+	/// they still run in order after.
+	/// </summary>
+	static void PrepareStaticConstructors( Type[] types )
+	{
+		var constructors = new List<RuntimeMethodHandle>();
+		foreach ( var t in types )
+		{
+			if ( t.ContainsGenericParameters ) continue;
+			if ( t.TypeInitializer is { } constructor ) constructors.Add( constructor.MethodHandle );
+		}
+
+		if ( constructors.Count < 8 ) return;
+
+		System.Threading.Tasks.Parallel.ForEach( constructors, static handle =>
+		{
+			// Only compiles: a constructor that can't be compiled ahead fails when it runs, as it would have
+			try { System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod( handle ); }
+			catch ( Exception ) { }
+		} );
 	}
 
 	/// <summary>

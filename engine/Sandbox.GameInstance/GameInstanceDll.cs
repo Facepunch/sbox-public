@@ -267,11 +267,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				return;
 
 			typeLibraryEngineOnly = false;
-			Game.TypeLibrary.AddAssembly( a.Assembly, true );
-			GlobalContext.Current.AddNodeAssemblyLater( a.Assembly, logErrors: false );
-			ConVarSystem.AddAssembly( a.Assembly, "game" );
-			Cloud.UpdateTypes( a.Assembly );
-			JsonUpgrader.UpdateUpgraders( TypeLibrary );
+			using ( GameAddAssemblyScope.Start( "TypeLibrary" ) ) Game.TypeLibrary.AddAssembly( a.Assembly, true );
+			using ( GameAddAssemblyScope.Start( "Nodes" ) ) GlobalContext.Current.AddNodeAssemblyLater( a.Assembly, logErrors: false );
+			using ( GameAddAssemblyScope.Start( "ConVars" ) ) ConVarSystem.AddAssembly( a.Assembly, "game" );
+			using ( GameAddAssemblyScope.Start( "Cloud" ) ) Cloud.UpdateTypes( a.Assembly );
+			using ( GameAddAssemblyScope.Start( "Upgraders" ) ) JsonUpgrader.UpdateUpgraders( TypeLibrary );
 
 			if ( !a.IsEditorAssembly && a.CodeArchiveBytes is not null )
 			{
@@ -696,6 +696,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// The previous load hid the loading screen on its way out, it's ours now
 		LoadingScreen.IsVisible = true;
 
+		menuWarmCancel.Cancel();
 		var launch = Api.Activity.LoadBegin( ident, flags.Contains( GameLoadingFlags.Remote ), flags.Contains( GameLoadingFlags.Menu ) );
 
 		try
@@ -1041,7 +1042,57 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		var game = new GameInstanceDll();
 		IGameInstanceDll.Current = game;
 		if ( !deferPreJit ) game.PreJitEngine();
+		else if ( !Application.IsEditor && !Application.IsDedicatedServer && !Application.IsStandalone ) _ = game.WarmOnMenuAsync();
 	}
+
+	/// <summary>
+	/// Cancelled when a game starts loading: from there, the load does what <see cref="WarmOnMenuAsync"/> hadn't got to.
+	/// </summary>
+	readonly CancellationTokenSource menuWarmCancel = new();
+
+	/// <summary>
+	/// Once the menu's up and has had a few seconds to itself, does what the first game load would otherwise do: compiles
+	/// the engine ahead on worker threads, and registers the mount assemblies whose types start-up put off (in the menu's and
+	/// the game's type libraries, one assembly a frame on the main thread). That was about 0.3 s of the first load.
+	/// </summary>
+	async Task WarmOnMenuAsync()
+	{
+		var token = menuWarmCancel.Token;
+
+		try
+		{
+			while ( !StartupMilestones.All.ContainsKey( "ShellRevealed" ) )
+				await Task.Delay( 250, token );
+
+			await Task.Delay( MenuWarmDelayMs, token );
+			await MainThread.Wait();
+
+			while ( LoadingScreen.IsVisible )
+			{
+				await Task.Delay( 250, token );
+				await MainThread.Wait();
+			}
+
+			token.ThrowIfCancellationRequested();
+			PreJitEngine();
+			PreJitRenderer();
+			await Mounting.Directory.PrepareGameTypesAsync( token );
+		}
+		catch ( OperationCanceledException )
+		{
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, "Warming up on the menu failed; the first game load does it instead" );
+		}
+	}
+
+	/// <summary>
+	/// How long after the shell shows <see cref="WarmOnMenuAsync"/> starts, so the menu's own first seconds go first.
+	/// </summary>
+	const int MenuWarmDelayMs = 3000;
+
+	static readonly ProfileScope GameAddAssemblyScope = new( "Game.AddAssembly" );
 
 	bool preJitStarted;
 
@@ -1055,6 +1106,23 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( GameInstanceDll ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Vector3 ).Assembly );
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( Bootstrap ).Assembly );
+	}
+
+	/// <summary>
+	/// Compiles the renderer's assemblies ahead on worker threads. The menu draws only UI, so a game's first frames used to
+	/// compile everything a 3D scene draws with (shadows, meshes, the GPU-driven passes): about 0.3 s over its first two frames.
+	/// </summary>
+	static void PreJitRenderer()
+	{
+		foreach ( var assembly in AppDomain.CurrentDomain.GetAssemblies() )
+		{
+			if ( assembly.IsDynamic ) continue;
+
+			var name = assembly.GetName().Name;
+			if ( name is null || !(name == "Borealis" || name.StartsWith( "Borealis.", StringComparison.Ordinal )) ) continue;
+
+			_ = Sandbox.ReflectionUtility.PreJITAsync( assembly );
+		}
 	}
 
 	/// <summary>
