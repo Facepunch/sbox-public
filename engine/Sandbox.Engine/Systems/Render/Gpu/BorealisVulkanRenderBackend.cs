@@ -3786,13 +3786,22 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		// Waiting for the frame switch or a relocation can pump game continuations. A texture update
 		// there would start a second list, which this assignment would orphan when the wait ends.
 		using var noContext = NoSyncContext.Enter();
-		uploads = gpu.BeginCommandList( QueueType.Graphics, "Engine uploads" );
-		uploadsFrame = uploads.BeganInFrame;
-		written.Clear();
+		var started = gpu.BeginCommandList( QueueType.Graphics, "Engine uploads" );
+		try
+		{
+			// Its writes wait for what was submitted before it: a buffer the game writes every update is still being read by the
+			// last frame's draws, or written by its dispatches
+			started.Barrier( PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferWrite );
+		}
+		catch
+		{
+			started.Discard();
+			throw;
+		}
 
-		// Its writes wait for what was submitted before it: a buffer the game writes every update is still being read by the
-		// last frame's draws, or written by its dispatches
-		uploads.Barrier( PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferWrite );
+		uploads = started;
+		uploadsFrame = started.BeganInFrame;
+		written.Clear();
 	}
 
 	// The device frame the list of uploads began in: a list the device recycled and began again for someone else began later
@@ -3800,6 +3809,21 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	/// <summary>Lists of uploads given up for the device having recycled them unsubmitted (<see cref="DropStaleUploads"/>), for tests.</summary>
 	internal int StaleUploadLists { get; private set; }
+
+	/// <summary>
+	/// Drops pending readbacks recorded in an upload list that was discarded or lost, notifying drop callbacks and returning
+	/// their buffers to their pools.
+	/// </summary>
+	void DropUploadReadbacks()
+	{
+		foreach ( var readback in uploadReadbacks )
+		{
+			readback.OnDrop?.Invoke();
+			readback.ReturnTo.Enqueue( readback.Buffer );
+		}
+
+		uploadReadbacks.Clear();
+	}
 
 	/// <summary>
 	/// Discards uploads if the device recycled their slot before submission. The list may already belong to another recorder.
@@ -3818,8 +3842,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 
 		// Its readbacks' copies went with it: their callbacks never come, and their buffers go back as a read one's do
-		foreach ( var readback in uploadReadbacks ) readback.ReturnTo.Enqueue( readback.Buffer );
-		uploadReadbacks.Clear();
+		DropUploadReadbacks();
 
 		if ( ReferenceEquals( lendNext, uploads ) )
 		{
@@ -3839,18 +3862,34 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		DropStaleUploads();
 		if ( uploads is null ) return;
+
+		// A wait on the submit lock can run queued continuations; keep them from starting a new upload list
+		// or appending readbacks while this one is being submitted.
+		using var noContext = NoSyncContext.Enter();
 		var list = uploads;
 		uploads = null;
+		SyncPoint submitted;
 		try
 		{
 			list.Barrier( PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.AllCommands, MemoryAccess.MemoryRead | MemoryAccess.MemoryWrite );
+			submitted = later ? gpu.SubmitLater( list ) : gpu.Submit( list );
 		}
 		catch
 		{
 			list.Discard();
+			if ( ReferenceEquals( lendNext, list ) )
+			{
+				lendNext = null;
+				inUploads = false;
+			}
+
+			DropUploadReadbacks();
+			written.Clear();
 			throw;
 		}
-		SubmittedReadbacks( uploadReadbacks, later ? gpu.SubmitLater( list ) : gpu.Submit( list ) );
+
+		written.Clear();
+		SubmittedReadbacks( uploadReadbacks, submitted );
 	}
 
 	/// <summary>Read a buffer's backing, after everything submitted so far. Not inside a block, which hasn't been submitted.</summary>
