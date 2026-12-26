@@ -178,12 +178,18 @@ public partial class PolygonMesh
 			writer.WritePropertyName( "Materials" );
 			writer.WriteStartArray();
 			for ( int i = 0; i < mesh._materialsById.Count; i++ )
-				writer.WriteStringValue( mesh._materialsById[i].Name );
+				writer.WriteStringValue( SavedName( mesh._materialsById[i] ) );
 			writer.WriteEndArray();
 		}
 
 		writer.WriteEndObject();
 	}
+
+	/// <summary>
+	/// A material as a mesh saves it: its resource path, which doesn't depend on the casing it was first loaded with
+	/// (its name does, so a prefab and its instance could save the same mesh differently).
+	/// </summary>
+	static string SavedName( Material material ) => material.ResourcePath is { Length: > 0 } path ? path : material.Name;
 
 	/// <summary>
 	/// Heavy <see cref="PolygonMesh"/> data (topology + per-element streams) serialized as a

@@ -357,4 +357,30 @@ public class PolygonMeshSerializationTest
 			Assert.AreEqual( s1, s2, $"Face {i} TextureScale drifted after round-trip" );
 		}
 	}
+
+	/// <summary>
+	/// A material's name is the casing it was first loaded with, which changes when it's loaded again by another path.
+	/// A mesh saves its resource path, so a prefab and its instance save it the same whatever loaded it first.
+	/// </summary>
+	[TestMethod]
+	public void MaterialsSaveUnderTheirResourcePath()
+	{
+		var material = Material.Load( "materials/default/white.vmat" );
+		var name = material.Name;
+		try
+		{
+			material.Name = "materials/default/White.vmat";
+
+			var mesh = new PolygonMesh();
+			var face = mesh.AddFace( mesh.AddVertex( Vector3.Zero ), mesh.AddVertex( Vector3.Forward ), mesh.AddVertex( Vector3.Left ) );
+			mesh.SetFaceMaterial( face, material );
+
+			var json = Json.ParseToJsonObject( Json.Serialize( mesh ) );
+			Assert.AreEqual( material.ResourcePath, json["Materials"].AsArray().Single().GetValue<string>() );
+		}
+		finally
+		{
+			material.Name = name;
+		}
+	}
 }
