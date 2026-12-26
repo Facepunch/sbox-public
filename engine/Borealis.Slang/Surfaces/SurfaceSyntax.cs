@@ -392,6 +392,9 @@ internal sealed partial class SurfaceVocabulary
 
 	void Problem( int index, string message ) => problems.Add( $"({Line( index )}): error: {message}" );
 
+	/// <summary>The prefix a field's <c>[ParameterKey]</c> name is saved under in a .vmat, from the field's type.</summary>
+	static string KeyPrefix( string fieldType, bool isTexture ) => isTexture ? "g_t" : fieldType switch { "float" => "g_fl", "bool" => "g_b", "int" or "uint" => "g_n", _ when fieldType.StartsWith( "float", StringComparison.Ordinal ) => "g_v", _ => "g_n" };
+
 	/// <summary>A use of the engine-internal vocabulary: an error in an author's module, with the author form where there is one.</summary>
 	void Legacy( int index, string written, string instead ) => legacyUses.Add( $"({Line( index )}): error: {written} is engine-internal material vocabulary{(instead is null ? "" : $"; {instead}")}" );
 
@@ -748,6 +751,12 @@ internal sealed partial class SurfaceVocabulary
 					if ( Count( a, 1, 1, field ) && Text( a, 0, field ) is { } k )
 					{
 						if ( !Regex.IsMatch( k, @"^[A-Za-z_]\w*$" ) ) Problem( a.Index, $"{Where( field )}: [ParameterKey] takes a name, not \"{k}\"" );
+						else if ( Regex.Match( k, @"^g_(?:fl|v|b|n|t)(?=[A-Z_])" ) is { Success: true } prefixed )
+						{
+							// The prefix is added from the field's type, so g_flX would be saved as g_flg_flX and never get the .vmat's value
+							var name = k[prefixed.Length..];
+							Problem( a.Index, $"{Where( field )}: [ParameterKey] takes the name without a g_ prefix, which the engine adds from the field's type: [ParameterKey( \"{name}\" )] keeps a .vmat value saved as {KeyPrefix( fieldType, isTexture )}{name}" );
+						}
 						else key = k;
 					}
 
@@ -911,7 +920,7 @@ internal sealed partial class SurfaceVocabulary
 		}
 		else if ( key is not null )
 		{
-			var prefix = isTexture ? "g_t" : fieldType switch { "float" => "g_fl", "bool" => "g_b", "int" or "uint" => "g_n", _ when fieldType.StartsWith( "float", StringComparison.Ordinal ) => "g_v", _ => "g_n" };
+			var prefix = KeyPrefix( fieldType, isTexture );
 			attributes.Add( new( "Source", [prefix + key] ) );
 			attributes.Add( new( "ParameterKey", [key] ) );
 		}
