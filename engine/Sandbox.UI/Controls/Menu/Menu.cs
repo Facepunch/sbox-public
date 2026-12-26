@@ -176,10 +176,24 @@ public partial class Menu : Panel
 		}
 	}
 
+	Action<Menu> _aboutToShow;
+
 	/// <summary>
 	/// Fires every time this menu's options are about to be shown. Rebuild or enable things here.
 	/// </summary>
-	public event Action<Menu> AboutToShow;
+	public event Action<Menu> AboutToShow
+	{
+		add
+		{
+			_aboutToShow += value;
+			SetClass( "has-submenu", HasSubmenu );
+		}
+		remove
+		{
+			_aboutToShow -= value;
+			SetClass( "has-submenu", HasSubmenu );
+		}
+	}
 
 	/// <summary>
 	/// Fires when this menu's options are hidden, however that happened.
@@ -207,9 +221,13 @@ public partial class Menu : Panel
 	public IReadOnlyList<Panel> Rows => _rows;
 
 	/// <summary>
-	/// Does this row open a submenu?
+	/// Whether the menu currently contains any rows.
 	/// </summary>
 	public bool HasOptions => _rows.Count > 0;
+
+	// A submenu may create its first row in AboutToShow. Its handler still needs
+	// HasOptions to report whether it added anything, e.g. to show an empty state.
+	bool HasSubmenu => HasOptions || _aboutToShow != null;
 
 	/// <summary>
 	/// Add a row. Returns it so you can keep configuring it or add options to it.
@@ -297,7 +315,7 @@ public partial class Menu : Panel
 		if ( row.Parent == _list ) row.Parent = null;
 		row.RemoveClass( "menu-row" );
 
-		SetClass( "has-submenu", HasOptions );
+		SetClass( "has-submenu", HasSubmenu );
 	}
 
 	/// <summary>

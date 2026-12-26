@@ -22,7 +22,7 @@ public partial class Menu
 	internal static float SubmenuCloseDelay = 0.2f;
 
 	Menu _hoverRow;
-	float _hoverSince;
+	float? _hoverSince;
 
 	/// <summary>
 	/// The row with the keyboard or hover highlight, in this menu's list.
@@ -80,7 +80,7 @@ public partial class Menu
 
 		if ( ParentMenu is null ) return;
 
-		if ( HasOptions )
+		if ( HasSubmenu )
 		{
 			ParentMenu.SetHighlighted( this );
 			Open();
@@ -126,16 +126,18 @@ public partial class Menu
 	/// </summary>
 	void TickHover()
 	{
-		if ( _hoverRow is null ) return;
+		if ( _hoverRow is null || _hoverSince is not float since ) return;
 
 		var openChild = _options.FirstOrDefault( x => x.IsOpen );
-		var waited = RealTime.Now - _hoverSince;
+		var waited = RealTime.Now - since;
 
-		if ( _hoverRow.HasOptions && _hoverRow.Enabled && !_hoverRow.IsOpen )
+		if ( _hoverRow.HasSubmenu && _hoverRow.Enabled && !_hoverRow.IsOpen )
 		{
 			if ( waited < SubmenuOpenDelay ) return;
 
 			openChild?.Close();
+			// An empty dynamic menu must not run its callback again every frame.
+			_hoverSince = null;
 			_hoverRow.Open();
 			return;
 		}
@@ -180,7 +182,8 @@ public partial class Menu
 			case "enter":
 			case "pad_enter":
 			case "space":
-				if ( !OpenHighlightedSubmenu() ) Highlighted?.Activate();
+				if ( Highlighted is { HasSubmenu: true } ) OpenHighlightedSubmenu();
+				else Highlighted?.Activate();
 				return true;
 
 			case "escape":
@@ -199,13 +202,14 @@ public partial class Menu
 
 	/// <summary>
 	/// Open the highlighted row's submenu with its first row highlighted, the way the keyboard
-	/// enters one. False if the highlighted row isn't an open-able submenu.
+	/// enters one. Let Right move to the next heading if the menu produced no rows.
 	/// </summary>
 	bool OpenHighlightedSubmenu()
 	{
-		if ( Highlighted is not { HasOptions: true, Enabled: true } submenu ) return false;
+		if ( Highlighted is not { HasSubmenu: true, Enabled: true } submenu ) return false;
 
 		submenu.Open();
+		if ( !submenu.IsOpen ) return false;
 		submenu.MoveHighlight( 1 );
 		return true;
 	}
