@@ -1,0 +1,44 @@
+﻿PartyLobbyMenu {
+	position: absolute;
+	width: 100%;
+	height: 100%;
+	flex-direction: column;
+	align-items: center;
+	padding: 60px 40px 130px 40px;
+	font-family: Poppins;
+	color: white;
+	background-image: linear-gradient( to bottom, rgb( 10, 11, 15 ), rgb( 38, 28, 64 ) );
+
+	.game { font-size: 56px; font-weight: 800; }
+
+	.lineup {
+		flex-grow: 1;
+		width: 100%;
+		justify-content: center;
+		align-items: flex-end;
+
+		.member {
+			width: 280px;
+			height: 100%;
+			flex-direction: column;
+			align-items: center;
+
+			.model { width: 100%; flex-grow: 1; }
+			.name { font-size: 20px; font-weight: 600; }
+		}
+	}
+
+	.play {
+		margin-top: 20px;
+		padding: 16px 80px;
+		font-size: 28px;
+		font-weight: 700;
+		text-transform: uppercase;
+		background-color: #3273eb;
+		border-radius: 40px;
+		pointer-events: all;
+		cursor: pointer;
+
+		&:hover { background-color: #4a85f0; }
+	}
+}

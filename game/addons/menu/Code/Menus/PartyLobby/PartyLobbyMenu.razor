@@ -1,0 +1,88 @@
+﻿@using System;
+@using System.Collections.Generic;
+@using System.Linq;
+@using Sandbox;
+@using Sandbox.UI;
+@using MenuProject.Platform;
+@using MenuProject.MenuUI.Front;
+@namespace MenuProject.Menus
+@inherits Panel
+@attribute [AlternativeMenu( "party_lobby", "#menu.menus.party_lobby", CustomBackground = true )]
+
+<root>
+	<label class="game">@PlatformMenu.Title</label>
+
+	<div class="lineup">
+		@foreach ( var m in Members() )
+		{
+			<div class="member" @key=@m.Id>
+				<CitizenPreview class="model" AvatarJson=@Avatar( m.Id ) PlayIntro=@false />
+				<label class="name">@m.Name</label>
+			</div>
+		}
+	</div>
+
+	<div class="play" onclick=@Play>#menu.common.play</div>
+</root>
+
+@code
+{
+	readonly Dictionary<ulong, string> avatars = new();
+	readonly Dictionary<ulong, RealTimeSince> fetched = new();
+	RealTimeSince sinceLocal = 10;
+
+	IEnumerable<(ulong Id, string Name)> Members()
+	{
+		ulong me = Game.SteamId.ValueUnsigned;
+		yield return (me, Sandbox.Utility.Steam.PersonaName);
+
+		if ( PartyRoom.Current is not { } party ) yield break;
+
+		foreach ( var f in party.Members.Where( x => x.Id != me ).Take( 5 ) )
+			yield return (f.Id, f.Name);
+	}
+
+	string Avatar( ulong id ) => avatars.GetValueOrDefault( id );
+
+	public override void Tick()
+	{
+		base.Tick();
+		ulong me = Game.SteamId.ValueUnsigned;
+
+		if ( sinceLocal > 0.5f )
+		{
+			sinceLocal = 0;
+			avatars[me] = ClothingContainer.CreateFromLocalUser().Serialize();
+		}
+
+		foreach ( var (id, _) in Members().ToList() )
+		{
+			if ( id == me || (fetched.TryGetValue( id, out var since ) && since < 10) ) continue;
+			fetched[id] = 0;
+			_ = Fetch( id );
+		}
+	}
+
+	async System.Threading.Tasks.Task Fetch( ulong id )
+	{
+		try
+		{
+			var overview = await Sandbox.Services.Players.Overview.Get( id );
+			if ( overview?.AvatarJson is { } json ) avatars[id] = json;
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( $"Couldn't fetch avatar for {id}: {e.Message}" );
+		}
+	}
+
+	void Play()
+	{
+		if ( PlatformMenu.WhyCantStart() is not null || PlatformMenu.Current is not { } game ) return;
+		MenuHelpers.PlayGame( game );
+	}
+
+	protected override int BuildHash() => HashCode.Combine(
+		PlatformMenu.Title,
+		string.Join( "|", Members().Select( m => $"{m.Id}{m.Name}{Avatar( m.Id )}" ) ) );
+}
