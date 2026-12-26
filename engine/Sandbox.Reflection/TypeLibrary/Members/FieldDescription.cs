@@ -51,6 +51,7 @@ public sealed class FieldDescription : MemberDescription
 		if ( x.GetEventInfo() is { } eventInfo )
 		{
 			CaptureAttributes( eventInfo );
+			displayInfo = DisplayInfo.ForMember( x, false, Attributes );
 		}
 	}
 
