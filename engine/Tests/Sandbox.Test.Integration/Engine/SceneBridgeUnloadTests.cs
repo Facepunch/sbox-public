@@ -69,5 +69,62 @@ public class SceneBridgeUnloadTests
 		Assert.IsFalse( bridge.Holds( world ), "a destroyed scene's world goes" );
 	}
 
+	[TestMethod]
+	[DataRow( false, false )]
+	[DataRow( false, true )]
+	[DataRow( true, false )]
+	[DataRow( true, true )]
+	public void ACameraGoneDuringItsOwnFrameLeavesTheBridgeAfterIt( bool wholeScene, bool toBitmap )
+	{
+		TestGraphics.Require();
+		var bridge = (SceneBridge)Sandbox.Rendering.SceneRenderer.Borealis;
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().Components.Create<CameraComponent>();
+			component.ClearFlags = ClearFlags.All;
+			component.BackgroundColor = Color.Green;
+			var world = scene.SceneWorld;
+			var camera = component.SceneCamera;
+
+			var draws = 0;
+			var heldInDraw = false;
+			_ = new SceneCustomObject( world )
+			{
+				Bounds = new BBox( new Vector3( -1000 ), new Vector3( 1000 ) ),
+				RenderOverride = _ =>
+				{
+					if ( draws++ > 0 ) return;
+					if ( wholeScene ) scene.Destroy();
+					else camera.Dispose();
+					heldInDraw = bridge.HoldsViewsOf( camera ) && bridge.Holds( world );
+				}
+			};
+
+			if ( toBitmap )
+			{
+				using var bitmap = new Bitmap( 32, 32 );
+				component.RenderToBitmap( bitmap );
+			}
+			else
+			{
+				using var color = Texture.CreateRenderTarget().WithSize( 32, 32 ).WithFormat( ImageFormat.RGBA8888 ).Create();
+				Assert.IsTrue( Graphics.RenderToTexture( camera, color ) );
+			}
+
+			Assert.IsTrue( draws > 0, "the custom object drew" );
+			Assert.IsTrue( heldInDraw, "the frame keeps the view and world it draws" );
+			Application.FrameCount += 61;
+			Sandbox.Rendering.SceneRenderer.BeginFrame();
+			Assert.IsFalse( bridge.HoldsViewsOf( camera ), "the camera's views go after its frame" );
+			Assert.AreEqual( !wholeScene, bridge.Holds( world ), "the world goes with its scene" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 #pragma warning restore CS0618
 }
