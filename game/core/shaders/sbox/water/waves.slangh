@@ -12,6 +12,15 @@ float4 Wave0 < Attribute( "Wave0" ); >;
 float4 Wave1 < Attribute( "Wave1" ); >;
 float4 Wave2 < Attribute( "Wave2" ); >;
 float4 Wave3 < Attribute( "Wave3" ); >;
+float4 WavePhaseOffsets < Attribute( "WavePhaseOffsets" ); Default4( 0, 0, 0, 0 ); >;
+
+// Canonical world-aligned tangent axes on the water plane, matching WaterWaveMath.WorldPlaneAxes.
+void WaterWorldPlaneAxes( out float3 worldX, out float3 worldY )
+{
+	float3 refAxis = abs( SurfaceNormal.x ) < 0.99 ? float3( 1, 0, 0 ) : float3( 0, 1, 0 );
+	worldX = normalize( refAxis - SurfaceNormal * dot( refAxis, SurfaceNormal ) );
+	worldY = normalize( cross( SurfaceNormal, worldX ) );
+}
 
 float3 WaterLocal( float3 position )
 {
@@ -36,6 +45,7 @@ float3 WaterWorld( float3 position )
 void WaterWaves( float2 rest, float footprint, float2 fade, out float3 offset, out float2 slope, out float3 jacobian )
 {
 	float4 waves[4] = { Wave0, Wave1, Wave2, Wave3 };
+	float phaseOffsets[4] = { WavePhaseOffsets.x, WavePhaseOffsets.y, WavePhaseOffsets.z, WavePhaseOffsets.w };
 	float weights[4] = { 0.5, 0.27, 0.15, 0.08 };
 	offset = 0;
 	slope = 0;
@@ -58,7 +68,7 @@ void WaterWaves( float2 rest, float footprint, float2 fade, out float3 offset, o
 		float baseAmplitude = WaveHeight * weights[i];
 		float amplitude = baseAmplitude * resolved;
 		float horizontal = steepness * compressionLimit * weights[i] / max( w.z, 0.0001 ) * resolved;
-		float phase = w.z * dot( w.xy, rest ) - w.w * WaveTime + i * 1.7;
+		float phase = w.z * dot( w.xy, rest ) - w.w * WaveTime + i * 1.7 + phaseOffsets[i];
 		float s = sin( phase );
 		float c = cos( phase );
 		offset.xy += w.xy * (horizontal * c);

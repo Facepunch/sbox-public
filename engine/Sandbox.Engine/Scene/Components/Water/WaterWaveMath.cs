@@ -28,10 +28,64 @@ internal static class WaterWaveMath
 	}
 
 	/// <summary>
+	/// Canonical world-aligned tangent axes on a water plane, derived solely from the surface normal so coplanar
+	/// water bodies share the same wave heading and phase origin regardless of position or yaw.
+	/// On horizontal water (+Z normal), returns world +X and +Y.
+	/// </summary>
+	internal static void WorldPlaneAxes( Vector3 normal, out Vector3 axisX, out Vector3 axisY )
+	{
+		var reference = MathF.Abs( normal.x ) < 0.99f ? Vector3.Forward : Vector3.Left;
+		axisX = (reference - normal * Vector3.Dot( reference, normal )).Normal;
+		axisY = Vector3.Cross( normal, axisX ).Normal;
+	}
+
+	/// <summary>
+	/// Build four Gerstner bands in the water body's local XY frame whose directions and wrapped phase offsets
+	/// match a world-aligned wave field on the water plane. Wrapping the origin phase in double precision keeps
+	/// distant water bodies aligned without float32 phase drift.
+	/// </summary>
+	internal static void BuildWorldAlignedBands( Vector3 origin, Rotation rotation, float length, float width,
+		float heading, ReadOnlySpan<float> ratios, ReadOnlySpan<float> angles, Span<Vector4> bands, out Vector4 phaseOffsets )
+	{
+		var localX = rotation.Forward;
+		WorldPlaneAxes( rotation.Up, out var worldX, out var worldY );
+
+		float cosYaw = Vector3.Dot( localX, worldX );
+		float sinYaw = Vector3.Dot( localX, worldY );
+
+		double originX = (double)origin.x * worldX.x + (double)origin.y * worldX.y + (double)origin.z * worldX.z;
+		double originY = (double)origin.x * worldY.x + (double)origin.y * worldY.y + (double)origin.z * worldY.z;
+
+		Span<float> offsets = stackalloc float[4];
+		for ( int i = 0; i < 4; i++ )
+		{
+			// Build each band in canonical world-plane axes first so rotated coplanar bodies share bit-identical
+			// world wave vectors before rotating into local XY and computing double-precision origin phases.
+			var worldBand = BuildBand( length, width, heading, ratios[i], angles[i] );
+			float localBandX = worldBand.x * cosYaw + worldBand.y * sinYaw;
+			float localBandY = -worldBand.x * sinYaw + worldBand.y * cosYaw;
+			bands[i] = new Vector4( localBandX, localBandY, worldBand.z, worldBand.w );
+
+			double phase = (double)worldBand.z * ((double)worldBand.x * originX + (double)worldBand.y * originY);
+			offsets[i] = (float)Math.IEEERemainder( phase, Math.Tau );
+		}
+
+		phaseOffsets = new Vector4( offsets[0], offsets[1], offsets[2], offsets[3] );
+	}
+
+	static float BandPhaseOffset( Vector4 phaseOffsets, int index ) => index switch
+	{
+		0 => phaseOffsets.x,
+		1 => phaseOffsets.y,
+		2 => phaseOffsets.z,
+		_ => phaseOffsets.w
+	};
+
+	/// <summary>
 	/// Evaluate the unfiltered rendered surface and its horizontal Jacobian at a rest point.
 	/// </summary>
 	internal static Vector3 Evaluate( Vector2 rest, Vector4[] waves, float height, float steepness,
-		float time, out Vector2 derivative, out Vector3 jacobian )
+		float time, out Vector2 derivative, out Vector3 jacobian, Vector4 phaseOffsets = default )
 	{
 		var offset = Vector3.Zero;
 		derivative = Vector2.Zero;
@@ -47,7 +101,7 @@ internal static class WaterWaveMath
 			float amplitude = height * Weights[i];
 			// Allocate compression by band weight so chop remains visible on low, long waves.
 			float horizontal = compressionBudget * Weights[i] / MathF.Max( w.z, 0.0001f );
-			float phase = w.z * (w.x * rest.x + w.y * rest.y) - w.w * time + i * 1.7f;
+			float phase = w.z * (w.x * rest.x + w.y * rest.y) - w.w * time + i * 1.7f + BandPhaseOffset( phaseOffsets, i );
 			var (s, c) = MathF.SinCos( phase );
 			offset += new Vector3( w.x * horizontal * c, w.y * horizontal * c, amplitude * s );
 			derivative += new Vector2( w.x, w.y ) * (w.z * amplitude * c);
@@ -64,7 +118,7 @@ internal static class WaterWaveMath
 	/// Position error widens the intervals for rounding when interpolating and transforming world coordinates.
 	/// </summary>
 	internal static bool MayIntersectEnvelope( Vector3 start, Vector3 end, float first, float last,
-		Vector4[] waves, float height, float steepness, float time, Vector3 positionError = default )
+		Vector4[] waves, float height, float steepness, float time, Vector3 positionError = default, Vector4 phaseOffsets = default )
 	{
 		float z0 = start.z + (end.z - start.z) * first;
 		float z1 = start.z + (end.z - start.z) * last;
@@ -114,12 +168,13 @@ internal static class WaterWaveMath
 				radius[i] += w.z * compression * Weights[j] / Math.Max( v.z, 0.0001 )
 					* Math.Abs( w.x * v.x + w.y * v.y ) * cosineBound[j];
 			}
+			double phaseOffset = BandPhaseOffset( phaseOffsets, i );
 			phase[i] = w.z * ((double)w.x * start.x + (double)w.y * start.y)
-				- w.w * (double)time + i * 1.7 - sign * Math.PI / 2;
+				- w.w * (double)time + i * 1.7 + phaseOffset - sign * Math.PI / 2;
 			frequency[i] = w.z * ((double)w.x * (end.x - start.x) + (double)w.y * (end.y - start.y));
 			// Bound float rounding before cancellation between spatial and temporal phase terms.
 			double magnitude = w.z * (Math.Abs( w.x ) * Math.Max( Math.Abs( start.x ), Math.Abs( end.x ) )
-				+ Math.Abs( w.y ) * Math.Max( Math.Abs( start.y ), Math.Abs( end.y ) )) + Math.Abs( w.w * (double)time );
+				+ Math.Abs( w.y ) * Math.Max( Math.Abs( start.y ), Math.Abs( end.y ) )) + Math.Abs( w.w * (double)time ) + Math.Abs( phaseOffset );
 			radius[i] += (magnitude + 1) * 0.000001
 				+ w.z * (Math.Abs( w.x ) * positionError.x + Math.Abs( w.y ) * positionError.y);
 			if ( !double.IsFinite( radius[i] ) )
@@ -176,10 +231,10 @@ internal static class WaterWaveMath
 	/// Camera-dependent mesh filtering is deliberately excluded.
 	/// </summary>
 	internal static float Sample( Vector2 point, Vector4[] waves, float height, float steepness,
-		float time, out Vector2 slope )
+		float time, out Vector2 slope, Vector4 phaseOffsets = default )
 	{
 		var rest = point;
-		var surface = Evaluate( rest, waves, height, steepness, time, out var derivative, out var jacobian );
+		var surface = Evaluate( rest, waves, height, steepness, time, out var derivative, out var jacobian, phaseOffsets );
 
 		for ( int iteration = 0; iteration < 16; iteration++ )
 		{
@@ -194,7 +249,7 @@ internal static class WaterWaveMath
 			{
 				var candidate = rest - step;
 				var candidateOffset = Evaluate( candidate, waves, height, steepness, time,
-					out var candidateDerivative, out var candidateJacobian );
+					out var candidateDerivative, out var candidateJacobian, phaseOffsets );
 				var candidateError = candidate + new Vector2( candidateOffset.x, candidateOffset.y ) - point;
 				if ( candidateError.LengthSquared < errorSquared )
 				{
