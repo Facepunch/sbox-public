@@ -244,7 +244,7 @@ public sealed partial class MaterialSheet : Panel
 	int _seenVersion = -1;
 
 	// The features shown, and the groups that have theirs, while a build places them
-	List<MaterialSchema.Feature> _features;
+	List<MaterialSchema.ListedFeature> _features;
 	HashSet<string> _featuresPlaced;
 	IReadOnlyDictionary<string, int[]> _ruledOut;
 
@@ -361,13 +361,14 @@ public sealed partial class MaterialSheet : Panel
 				return;
 			}
 
-			// The features' groups first, as the shader declares them, each with its features on top and then the properties
-			// of that heading: a group stays where it is when a feature shows or hides its properties
-			_features = [.. schema.Features.Where( f => !f.Hidden && f.Max > f.Min )];
+			// The features' groups first, ordered by any UiGroup heading order then declaration order, each with its
+			// features on top and then the properties of that heading: a group stays where it is when a feature shows
+			// or hides its properties
+			_features = [.. schema.EditorFeatureOrder()];
 			_featuresPlaced = new( StringComparer.OrdinalIgnoreCase );
 			_ruledOut = schema.RuledOut( Session.Features );
 
-			foreach ( var name in _features.Select( FeatureGroup ).Distinct( StringComparer.OrdinalIgnoreCase ).ToList() )
+			foreach ( var name in _features.Select( f => f.Heading ).Distinct( StringComparer.OrdinalIgnoreCase ).ToList() )
 				AddFeatures( Group( name, false ), name );
 
 			AddProperties( schema );
@@ -448,16 +449,15 @@ public sealed partial class MaterialSheet : Panel
 		return box;
 	}
 
-	static string FeatureGroup( MaterialSchema.Feature feature ) => feature.Group.Length > 0 ? feature.Group : "Features";
-
 	/// <summary>The features of group <paramref name="name"/> in <paramref name="group"/>, once a build.</summary>
 	void AddFeatures( ControlSheetGroup group, string name )
 	{
 		if ( _features is null || !_featuresPlaced.Add( name ) ) return;
 
 		var schema = Session.Schema;
-		foreach ( var feature in _features.Where( f => string.Equals( FeatureGroup( f ), name, StringComparison.OrdinalIgnoreCase ) ) )
+		foreach ( var listed in _features.Where( f => string.Equals( f.Heading, name, StringComparison.OrdinalIgnoreCase ) ) )
 		{
+			var feature = listed.Feature;
 			var ruled = _ruledOut.GetValueOrDefault( feature.Name ) ?? [];
 			var value = Session.GetFeature( feature );
 			var title = FeatureTitle( feature );
@@ -643,14 +643,18 @@ public sealed partial class MaterialSheet : Panel
 	}
 
 	/// <summary>The group headed <paramref name="title"/>: this build's, last build's or a new one.</summary>
-	ControlSheetGroup Group( string title, bool folded ) => _built.GetValueOrDefault( $"group|{title}" ) as ControlSheetGroup ?? Take( $"group|{title}", _body, () =>
+	ControlSheetGroup Group( string title, bool folded )
 	{
-		var group = _body.AddChild<ControlSheetGroup>();
-		group.Header.Title = title;
-		group.SetClass( "titled", true );
-		group.SetFoldable( $"materialsheet2.{title}", folded );
-		return group;
-	} );
+		var key = $"group|{title.ToLowerInvariant()}";
+		return _built.GetValueOrDefault( key ) as ControlSheetGroup ?? Take( key, _body, () =>
+		{
+			var group = _body.AddChild<ControlSheetGroup>();
+			group.Header.Title = title;
+			group.SetClass( "titled", true );
+			group.SetFoldable( $"materialsheet2.{title}", folded );
+			return group;
+		} );
+	}
 
 	static ControlSheetRow Row( ControlSheetGroup group, SerializedProperty property )
 	{
