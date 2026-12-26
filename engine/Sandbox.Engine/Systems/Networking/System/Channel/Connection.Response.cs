@@ -76,6 +76,28 @@ public abstract partial class Connection
 	/// </summary>
 	internal virtual bool PacesFileUploads => true;
 
+	/// <summary>
+	/// Per-connection upload rate limit in bytes/s, or 0 when only the server-wide limit applies.
+	/// </summary>
+	internal virtual int FileUploadRateBytes => 0;
+
+	NetworkSystem.FileUploadPacer fileUploadPacer;
+
+	// Pace against both the combined server limit and this connection's applied send rate.
+	// Neither budget is charged while either still has pending debt.
+	internal double FileUploadDelay( double now, int bytes )
+	{
+		var globalWait = System?.FileUploadWait( now ) ?? 0;
+		var connectionRate = FileUploadRateBytes;
+		var connectionWait = fileUploadPacer.WaitTime( now, connectionRate );
+		var wait = Math.Max( globalWait, connectionWait );
+		if ( wait > 0 ) return wait;
+
+		System?.ChargeFileUpload( now, bytes );
+		fileUploadPacer.Charge( now, bytes, connectionRate );
+		return 0;
+	}
+
 	// Wait before reading the file, outside the reliable send queue.
 	internal async Task<bool> WaitForFileUpload( int bytes )
 	{
@@ -84,7 +106,7 @@ public abstract partial class Connection
 		{
 			if ( !PacesFileUploads ) return true;
 			var now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
-			var delay = System.FileUploadDelay( now, bytes );
+			var delay = FileUploadDelay( now, bytes );
 			if ( delay <= 0 ) return true;
 			var milliseconds = (int)Math.Clamp( Math.Ceiling( delay * 1000 ), 1, 1000 );
 			try { await Task.Delay( milliseconds, (sendCancellation ??= new()).Token ); }

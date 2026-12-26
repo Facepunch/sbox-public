@@ -7,20 +7,47 @@ internal partial class NetworkSystem
 	[ConVar( "net_server_download_rate", ConVarFlags.Protected, Min = 0, Help = "Combined upload rate for network assets in KiB/s. 0 = unlimited." )]
 	internal static int FileUploadKiB { get; set; } = 8192;
 
-	double nextFileUpload;
-	int uploadRate;
+	internal struct FileUploadPacer
+	{
+		double nextUpload;
+		long rateBytes;
+
+		internal double WaitTime( double now, long currentRateBytes )
+		{
+			if ( rateBytes != currentRateBytes )
+			{
+				// Keep existing debt when a rate tightens; clear it if unlimited or raised.
+				if ( currentRateBytes <= 0 || currentRateBytes > rateBytes )
+					nextUpload = now;
+				rateBytes = currentRateBytes;
+			}
+
+			if ( rateBytes <= 0 ) return 0;
+			return nextUpload > now ? nextUpload - now : 0;
+		}
+
+		internal void Charge( double now, int bytes, long currentRateBytes )
+		{
+			rateBytes = currentRateBytes;
+			if ( rateBytes <= 0 ) return;
+			nextUpload = now + bytes / (double)rateBytes;
+		}
+	}
+
+	FileUploadPacer fileUploadPacer;
+
+	internal static long GlobalFileUploadRateBytes => FileUploadKiB > 0 ? FileUploadKiB * 1024L : 0;
+
+	internal double FileUploadWait( double now ) => fileUploadPacer.WaitTime( now, GlobalFileUploadRateBytes );
+
+	internal void ChargeFileUpload( double now, int bytes ) => fileUploadPacer.Charge( now, bytes, GlobalFileUploadRateBytes );
 
 	// Only charge a part when its read starts. A departing client leaves no queued reservations.
 	internal double FileUploadDelay( double now, int bytes )
 	{
-		if ( uploadRate != FileUploadKiB )
-		{
-			uploadRate = FileUploadKiB;
-			nextFileUpload = now;
-		}
-		if ( uploadRate <= 0 ) return 0;
-		if ( nextFileUpload > now ) return nextFileUpload - now;
-		nextFileUpload = now + bytes / (1024.0 * uploadRate);
+		var wait = FileUploadWait( now );
+		if ( wait > 0 ) return wait;
+		ChargeFileUpload( now, bytes );
 		return 0;
 	}
 
