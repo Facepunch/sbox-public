@@ -146,6 +146,7 @@ static class NetworkMenu
 		p.StartInfo.FileName = DedicatedServerPath;
 		p.StartInfo.WorkingDirectory = Environment.CurrentDirectory;
 
+		p.StartInfo.ArgumentList.Add( "-useprojectsettings" );
 		p.StartInfo.ArgumentList.Add( "+game" );
 		p.StartInfo.ArgumentList.Add( Project.Current.GetProjectPath() );
 
