@@ -542,6 +542,21 @@ public static partial class Networking
 	/// </summary>
 	internal static LobbyPrivacy EditorLobbyPrivacy { get; set; } = LobbyPrivacy.Private;
 
+	/// <summary>
+	/// Resolves the effective lobby privacy, applying the editor's lobby privacy setting when running in the editor.
+	/// </summary>
+	internal static LobbyPrivacy ResolveEditorLobbyPrivacy( LobbyPrivacy requested, LobbyPrivacy editorPrivacy, bool isEditor, out bool overridden )
+	{
+		if ( isEditor )
+		{
+			overridden = requested != editorPrivacy;
+			return editorPrivacy;
+		}
+
+		overridden = false;
+		return requested;
+	}
+
 	private static CancellationTokenSource lobbyCts;
 
 	/// <summary>
@@ -677,9 +692,11 @@ public static partial class Networking
 		if ( IsActive )
 			return false;
 
-		if ( Application.IsEditor )
+		var requestedPrivacy = config.Privacy;
+		config.Privacy = ResolveEditorLobbyPrivacy( requestedPrivacy, EditorLobbyPrivacy, Application.IsEditor, out var privacyOverridden );
+		if ( privacyOverridden )
 		{
-			config.Privacy = EditorLobbyPrivacy;
+			Log.Warning( $"Editor lobby privacy override replaced requested {requestedPrivacy} with {config.Privacy}. Change Lobby Privacy in the editor viewport Network toolbar to adjust this." );
 		}
 
 		if ( Application.IsDedicatedServer )
