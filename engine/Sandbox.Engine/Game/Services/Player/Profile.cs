@@ -7,12 +7,19 @@ namespace Sandbox.Services.Players;
 /// </summary>
 public sealed class Profile
 {
+	string _name;
+
 	public SteamId Id { get; init; }
 	public string Name
 	{
-		get => Preferences.StreamerMode ? Steam.GetAnonymousName( Id ) : field;
-		init;
+		get => Preferences.StreamerMode ? Steam.GetAnonymousName( Id ) : _name;
+		init => _name = value;
 	}
+
+	/// <summary>
+	/// Unmasked profile name without Streamer Mode anonymization, for internal public metadata attribution.
+	/// </summary>
+	internal string RawName => _name;
 	public string Url { get; init; }
 	public bool Online { get; init; }
 	public bool Private { get; init; }

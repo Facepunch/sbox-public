@@ -36,7 +36,12 @@ public partial struct Friend : IEquatable<Friend>
 	/// </summary>
 	public readonly string Name => Sandbox.Preferences.StreamerMode
 		? Sandbox.Utility.Steam.GetAnonymousName( Id )
-		: (!SteamFriends.IsInstalled ? null : _nameCache.GetOrCreate( Id, ReadPersonaName ));
+		: PersonaName;
+
+	/// <summary>
+	/// The friend's Steam persona name without Streamer Mode anonymization.
+	/// </summary>
+	internal readonly string PersonaName => !SteamFriends.IsInstalled ? null : _nameCache.GetOrCreate( Id, ReadPersonaName );
 
 	static string ReadPersonaName( ulong id )
 	{

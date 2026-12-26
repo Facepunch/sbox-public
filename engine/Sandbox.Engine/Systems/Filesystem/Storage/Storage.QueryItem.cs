@@ -146,11 +146,24 @@ public static partial class Storage
 				if ( Owner is null ) return null;
 
 				// The friends cache receives persona changes while the query result is on screen.
-				if ( ThreadSafe.IsMainThread && SteamFriends.IsInstalled && new Friend( Owner.Id.ValueUnsigned ).Name is { Length: > 0 } current && current != "[unknown]" )
-					return current;
+				// Publisher credits reflect public Workshop metadata rather than live player/social UI,
+				// so use the unmasked persona name even when Streamer Mode is enabled.
+				var livePersonaName = ThreadSafe.IsMainThread && SteamFriends.IsInstalled
+					? new Friend( Owner.Id.ValueUnsigned ).PersonaName
+					: null;
 
-				return Owner.Name is { Length: > 0 } name && name != "[unknown]" ? name : null;
+				return ResolveOwnerName( Owner, livePersonaName );
 			}
+		}
+
+		internal static string ResolveOwnerName( Profile owner, string livePersonaName )
+		{
+			if ( owner is null ) return null;
+
+			if ( livePersonaName is { Length: > 0 } current && current != "[unknown]" )
+				return current;
+
+			return owner.RawName is { Length: > 0 } name && name != "[unknown]" ? name : null;
 		}
 
 		/// <summary>
