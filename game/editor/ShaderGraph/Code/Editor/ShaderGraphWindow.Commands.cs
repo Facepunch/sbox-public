@@ -730,7 +730,7 @@ public sealed partial class ShaderGraphWindow
 		{
 			var path = await PickNewFile( ".shdrfunc" );
 			if ( page.IsOpen && !string.IsNullOrEmpty( path ) )
-				await page.ExtractAsync( Path.HasExtension( path ) ? path : path + ".shdrfunc" );
+				await page.ExtractAsync( ResolveDestination( path, ".shdrfunc" ) );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}

@@ -469,14 +469,19 @@ internal sealed partial class GraphPage
 		};
 	}
 
-	internal Task ExtractAsync( string destination )
+	internal async Task ExtractAsync( string destination )
 	{
 		var selected = SelectedIds();
 		var parent = level;
-		return GraphAssets.ExtractFunctionAsync( path, this, CurrentRevision, selected, destination, Replace, CheckSelection );
+		var revision = CurrentRevision;
+		var expected = await GraphAssets.DestinationRevision( destination );
+		if ( !IsOpen ) return;
+		await GraphAssets.ExtractFunctionAsync( path, this, revision, selected, destination, Replace, CheckSelection, expected );
+		if ( IsOpen ) owner.CloseDestination( destination );
 
 		void CheckSelection()
 		{
+			ShaderGraphWindow.CheckDestination( destination );
 			if ( level != parent || !Selection.Select( n => n.Id ).SequenceEqual( selected ) )
 				throw new InvalidOperationException( "The selection changed during extraction. Select the nodes to extract and try again." );
 		}
