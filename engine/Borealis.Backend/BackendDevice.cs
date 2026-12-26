@@ -1045,6 +1045,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			GpuDrivenGeometry = true;
 			GpuDriven = true;
 		}
+
+		// Such a driver (KosmicKrisp) issues every copy of a mesh as an indirect draw of its own: thousands of small draws, which
+		// cost an Apple GPU more than the CPU-driven path's instanced ones
+		if ( gpu.Capabilities.CountedDrawsUnrolled ) GpuDrivenMeshes = false;
 	}
 
 	/// <summary>
@@ -3777,7 +3781,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 	internal override bool DrawsOverlaysGpuDriven => GpuDrivenOverlays && DrawsAggregatesGpuDriven;
 
-	/// <summary>Include opaque static meshes in the GPU-driven aggregate call. Disable with <c>-no-gpudriven-meshes</c>.</summary>
+	/// <summary>
+	/// Include opaque static meshes in the GPU-driven aggregate call. Disable with <c>-no-gpudriven-meshes</c>. Off by default
+	/// where the driver unrolls multi-draws (<see cref="DeviceCapabilities.CountedDrawsUnrolled"/>).
+	/// </summary>
 	public bool GpuDrivenMeshes { get; set; } = !HasSwitch( "-no-gpudriven-meshes" );
 
 	/// <summary>
@@ -5657,6 +5664,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 	/// <inheritdoc/>
 	public override bool SupportsDrawIndirectCount => CountedDraws && Gpu.Capabilities.DrawIndirectCount && !Gpu.Capabilities.CountedDrawsUnrolled;
+
+	internal override bool SplitsViews => !Gpu.Capabilities.TileBased;
 
 	/// <summary>
 	/// Off draws as a device whose counted draws cost their maximum count does (<see cref="DeviceCapabilities.CountedDrawsUnrolled"/>:

@@ -311,6 +311,12 @@ public sealed class DeviceCapabilities
 	/// </summary>
 	public bool CountedDrawsUnrolled { get; init; }
 
+	/// <summary>
+	/// Whether the GPU renders in tiles, in fast memory of its own: every rendering scope loads its targets from video memory
+	/// and stores them back, whatever it draws.
+	/// </summary>
+	public bool TileBased { get; init; }
+
 	/// <summary>Whether BC compressed textures can be sampled.</summary>
 	public bool TextureCompressionBC { get; init; }
 

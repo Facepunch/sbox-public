@@ -25,6 +25,13 @@ internal sealed class HeadlessDevice : GpuDevice
 	/// </summary>
 	public bool DrawIndirectCount { get; set; } = true;
 
+	/// <summary>
+	/// Whether it has one view's draws split to record in parallel; a tile-based GPU doesn't.
+	/// </summary>
+	public bool SplitViews { get; set; } = true;
+
+	internal override bool SplitsViews => SplitViews;
+
 	/// <summary>Dispatches <see cref="GpuContext.TryDispatch"/> reports skipped (a shader not there, its variant not made), for tests of what falls back.</summary>
 	public Func<GpuMaterial, bool> DispatchFails { get; set; }
 

@@ -21,6 +21,20 @@ namespace BorealisVulkanTests;
 public class GpuDrivenTests : RenderGpuTest
 {
 	/// <summary>
+	/// Where the driver unrolls multi-draws, each copy of a mesh would be an indirect draw of its own, so meshes default to
+	/// the CPU-driven path's instanced draws there. Asking for GPU-driven ones still turns them on.
+	/// </summary>
+	[TestMethod]
+	public void MeshesDefaultToInstancedDrawsWhereMultiDrawsAreUnrolled()
+	{
+		using var backend = new BackendDevice( Device );
+		Assert.AreEqual( !Device.Capabilities.CountedDrawsUnrolled, backend.GpuDrivenMeshes );
+
+		backend.GpuDrivenMeshes = true;
+		Assert.IsTrue( backend.GpuDrivenMeshes );
+	}
+
+	/// <summary>
 	/// A view's whole-mask clear stays inside its mask: one left at its first size by a failed growth (8 MiB, owners' and
 	/// this frame's meshes' 4 MiB each) clears its owners' words up to its end and none of the meshes' run, which the grown
 	/// tables put past it.
