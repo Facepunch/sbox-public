@@ -207,14 +207,21 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		resetRotationButton.Disabled = Current?.Preview.HasModelRotation != true;
 	}
 
-	public override void OnDeleted()
+	// On app exit, save the views before project cookies are flushed and preview scenes are destroyed.
+	[Event( "app.exit" )]
+	private void CloseDocuments()
 	{
 		closing = true;
-		EditorEvent.Unregister( this );
-		if ( instance == this ) instance = null;
 		foreach ( var page in documents.Values ) page.Dispose();
 		documents.Clear();
 		Current = null;
+	}
+
+	public override void OnDeleted()
+	{
+		EditorEvent.Unregister( this );
+		if ( instance == this ) instance = null;
+		CloseDocuments();
 		PreviewPrimitive.ReleaseGeometry();
 		desktop.Dispose();
 		base.OnDeleted();
