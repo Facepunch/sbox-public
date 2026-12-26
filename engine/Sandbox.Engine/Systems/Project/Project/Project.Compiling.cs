@@ -59,8 +59,8 @@ public partial class Project
 		if ( HasCodePath() )
 		{
 			var compilerSettings = Config.GetCompileSettings();
-			if ( IsRetailGameClient && Config.Type is ("game" or "menu" or "addon" or "mount") )
-				compilerSettings.ReleaseMode = Compiler.ReleaseMode.Release;
+			if ( Config.Type is ("game" or "menu" or "addon" or "mount") && GameCompileMode is { } mode )
+				compilerSettings.ReleaseMode = mode;
 
 			if ( Config.Type == "tool" )
 			{
@@ -103,6 +103,9 @@ public partial class Project
 			if ( compilerName == "local.toolbase" ) compilerName = "toolbase";
 
 			Log.Trace( $"Create Compiler `{compilerName}`" );
+
+			if ( Application.IsDedicatedServer && Config.Type == "game" )
+				Log.Info( $"Compiling local game '{compilerName}' in {compilerSettings.ReleaseMode} mode." );
 
 			Compiler = CompileGroup.CreateCompiler( compilerName, codePath, compilerSettings );
 			ConfigureAssemblyCache( Compiler );
@@ -372,8 +375,28 @@ public partial class Project
 			.Select( d => new CodeArchive.AdditionalFile( d.Description, "surfaces/" + System.IO.Path.ChangeExtension( d.Path, Generator.SurfaceClassWriter.Extension ) ) );
 	}
 
-	internal static bool IsRetailGameClient => Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest &&
-		!Application.IsHeadless && !Application.IsStandalone;
+	static bool IsRetailGameRuntime => Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest &&
+		!Application.IsStandalone && (!Application.IsHeadless || Application.IsDedicatedServer);
+
+	static Compiler.ReleaseMode? GameCompileMode
+	{
+		get
+		{
+			if ( Application.IsDedicatedServer )
+			{
+				var debugCode = Utility.CommandLine.GetSwitch( "-debugcode", null );
+				if ( debugCode is "" or "1" )
+					return Compiler.ReleaseMode.Debug;
+
+				if ( debugCode is null && Utility.CommandLine.HasSwitch( "-useprojectsettings" ) )
+					return null;
+			}
+
+			return IsRetailGameRuntime ? Compiler.ReleaseMode.Release : null;
+		}
+	}
+
+	internal static bool IsRetailGameClient => IsRetailGameRuntime && !Application.IsHeadless;
 
 	internal const string MenuProject = "addons/menu/.sbproj";
 	internal const string SandboxProject = "addons/sandbox/sandbox.sbproj";
