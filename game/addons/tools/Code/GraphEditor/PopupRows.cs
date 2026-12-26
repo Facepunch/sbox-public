@@ -4,14 +4,14 @@ using System;
 using System.Collections.Generic;
 using UI = Sandbox.UI;
 
-namespace Editor.ShaderGraph;
+namespace Editor.Graphs;
 
 /// <summary>
 /// Native popup windows stretch their last frame during a resize. Size the list once using the
 /// unfiltered results. VirtualList waits for layout before creating cells, so bind the first
 /// screen of buttons immediately and reuse them as the panel scrolls.
 /// </summary>
-internal sealed class PopupRows<T> : Panel
+public sealed class PopupRows<T> : Panel
 {
 	private readonly Panel content;
 	private readonly UI.Button[] rows;
@@ -20,7 +20,7 @@ internal sealed class PopupRows<T> : Panel
 	private IReadOnlyList<T> items;
 	private int first, selected = -1;
 
-	internal PopupRows( IReadOnlyList<T> items, int limit, int height, string style, Action<UI.Button, T> bind, Action<T> choose )
+	public PopupRows( IReadOnlyList<T> items, int limit, int height, string style, Action<UI.Button, T> bind, Action<T> choose )
 	{
 		this.bind = bind;
 		rowHeight = height;
@@ -33,7 +33,7 @@ internal sealed class PopupRows<T> : Panel
 		content.Style.FlexShrink = 0;
 
 		// Allow a partially visible row at both edges.
-		rows = new UI.Button[Math.Min( items.Count, visible + 1 )];
+		rows = new UI.Button[visible + 1];
 		for ( int i = 0; i < rows.Length; i++ )
 		{
 			var row = content.AddChild<UI.Button>();

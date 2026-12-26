@@ -11,14 +11,6 @@ namespace Editor.ShaderGraph;
 	.shadergraph-popup .textentry { flex-shrink: 0; }
 	.shadergraph-popup .colorpickercontrol .buttongroup > .button.active { color: white; }
 	.shadergraph-popup.dropdown { background-color: #292d2e; transition: none; }
-	.graph-search .buttongroup .button { flex-grow: 1; flex-basis: 0; transition: none; }
-	.graph-search .empty { flex-grow: 1; align-items: center; text-align: center; color: #b3bab7; }
-	.graph-search .row { overflow: hidden; transition: none; }
-	.graph-search .row.chosen:not(:hover) { background-color: #304c69; }
-	.graph-search .button-right-column { flex-shrink: 1; min-width: 0; }
-	.graph-search .row .button-right-column { flex-direction: row; flex-grow: 1; align-items: center; }
-	.graph-search .button-text, .graph-search .button-help { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-	.graph-search .button-help { margin-left: auto; padding-left: 8px; font-size: 10px; opacity: 0.72; max-width: 44%; }
 	.shadergraph-popup.embedded { border-radius: 7px; background-color: #292d2e; box-shadow: 0 5px 16px #0008; }
 	""" )]
 internal sealed class GraphPopup : UI.Popup

@@ -90,15 +90,15 @@ public sealed partial class View
 	private void OpenPalette( GraphSocket socket, Vector2 point )
 	{
 		var origin = (socket as Port)?.Plug;
-		var choices = new List<ChoicePopup.Choice>();
+		var choices = new List<GraphSearch.Result>();
 		if ( origin == null )
 		{
-			choices.Add( new( "Comment", "notes", "Organize", () => AddComment( point ) ) );
-			choices.Add( new( "Fit View", "fit_screen", "View", FitView ) );
-			if ( CanPasteSelection() ) choices.Add( new( "Paste", "content_paste", "Edit", () => PasteSelection() ) );
+			choices.Add( new( "Comment", "notes", "Organize", null, () => AddComment( point ), Pinned: true ) );
+			choices.Add( new( "Fit View", "fit_screen", "View", null, FitView, Pinned: true ) );
+			if ( CanPasteSelection() ) choices.Add( new( "Paste", "content_paste", "Edit", null, () => PasteSelection(), Pinned: true ) );
 		}
 
-		choices.Add( new( "Reroute", "route", "Organize", () => Create( new RerouteNode() ) ) );
+		choices.Add( new( "Reroute", "route", "Organize", null, () => Create( new RerouteNode() ), Pinned: true ) );
 		foreach ( var type in Graph.GetRelevantNodes().OrderBy( t => t.DisplayInfo.Group ).ThenBy( t => t.DisplayInfo.Name ) )
 		{
 			if ( origin != null && origin.Type != typeof( object ) )
@@ -107,7 +107,10 @@ public sealed partial class View
 				if ( origin is AnimPlugOut && !type.TryGetInput( origin.Type, out _ ) ) continue;
 			}
 			var info = type.DisplayInfo;
-			choices.Add( new( info.Name, info.Icon, info.Group, () => Create( type.CreateNode( Graph ) ), info.Description ) );
+			choices.Add( new( info.Name, info.Icon, info.Group, null, () => Create( type.CreateNode( Graph ) ) )
+			{
+				OnTooltip = DocumentationTooltip( info.Description )
+			} );
 		}
 
 		if ( origin is not AnimPlugOut )
@@ -115,10 +118,20 @@ public sealed partial class View
 			foreach ( var parameter in Graph.Root.AllParameters )
 			{
 				if ( origin != null && origin.Type != typeof( object ) && ParameterReference( parameter ).Outputs.First().Type != origin.Type ) continue;
-				choices.Add( new( parameter.Name, "tune", "Parameters", () => Create( ParameterReference( parameter ) ) ) );
+				choices.Add( new( parameter.Name, "tune", "Parameters", null, () => Create( ParameterReference( parameter ) ) ) );
 			}
 		}
-		new ChoicePopup( this, "Add node", choices );
+
+		var cursor = PanelPositionToScreenPosition( CanvasToScreen( point ) );
+		var popup = new AnimationPopup( this, 360, UI.Popup.PositionMode.BelowLeft, new Rect( cursor, Vector2.Zero ) );
+		_ = new GraphSearch( popup, origin == null ? "Search nodes" : "Search compatible nodes", Search, folderCookie: "AnimGraph.BrowseFolders" );
+
+		IEnumerable<GraphSearch.Result> Search( string query, bool _ )
+		{
+			query = query.Trim();
+			return choices.Where( item => item.Title.Contains( query, StringComparison.OrdinalIgnoreCase ) ||
+				item.Detail?.Contains( query, StringComparison.OrdinalIgnoreCase ) == true );
+		}
 
 		void Create( Node node )
 		{

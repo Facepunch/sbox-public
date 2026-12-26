@@ -1,3 +1,4 @@
+using Editor.Graphs;
 using Sandbox.UI;
 using System;
 using System.Collections.Generic;
@@ -71,7 +72,7 @@ internal sealed partial class GraphPage
 			string port = null;
 			if ( source != null && !type.TryGetConnectingPort( document, source.NodeId, source.Port, source.Width, !source.IsOutput, out port ) ) continue;
 			types.Add( type );
-			choices.Add( type.Name, new( type.DisplayName, type.Icon, type.Category == type.DisplayName ? null : type.Category, type.Description, Create ) );
+			choices.Add( type.Name, new( type.DisplayName, type.Icon, type.Category, type.Description, Create ) );
 
 			void Create() => Run( () =>
 			{
@@ -85,9 +86,7 @@ internal sealed partial class GraphPage
 			} );
 		}
 
-		string folder = null;
-		var folders = types.ToLookup( type => type.Category ?? "Other" );
-		var search = new GraphSearch( popup, replace != null ? "Replace with" : source == null ? "Search nodes" : "Search compatible nodes", Search, GraphSearch.Mode.Categories );
+		var search = new GraphSearch( popup, replace != null ? "Replace with" : source == null ? "Search nodes" : "Search compatible nodes", Search, folderCookie: "ShaderGraph.BrowseFolders" );
 		if ( source == null && replace == null ) _ = IncludeFunctions();
 
 		async Task IncludeFunctions()
@@ -103,7 +102,6 @@ internal sealed partial class GraphPage
 					choices.Add( function.Name, new( function.DisplayName, function.Icon, function.Category, function.Description,
 						() => _ = AddFunctionAsync( function.Name, position ) ) );
 				}
-				folders = types.ToLookup( type => type.Category ?? "Other" );
 				search.RefreshResults();
 			}
 			catch ( Exception error )
@@ -112,17 +110,9 @@ internal sealed partial class GraphPage
 			}
 		}
 
-		IEnumerable<GraphSearch.Result> Search( string query, bool browse )
+		IEnumerable<GraphSearch.Result> Search( string query, bool _ )
 		{
 			var all = string.IsNullOrWhiteSpace( query );
-			if ( !browse || !all ) folder = null;
-			if ( folder != null )
-			{
-				yield return new( folder, "arrow_back", "Back", "Return to all folders.", () => folder = null, Navigate: true );
-				foreach ( var type in folders[folder] ) yield return choices[type.Name] with { Detail = null };
-				yield break;
-			}
-
 			if ( replace == null && IsFunction && level == null && document.MaterialOutput is { Kind: "FunctionResult" } )
 			{
 				var output = source?.IsOutput == true;
@@ -130,20 +120,14 @@ internal sealed partial class GraphPage
 				if ( title.Contains( query.Trim(), StringComparison.OrdinalIgnoreCase ) )
 					yield return new( title, output ? "output" : "input", "Function",
 						output ? "Return this value to callers." : "Expose an input to callers.",
-						() => Run( () => AddPort( position, source ) ) );
+						() => Run( () => AddPort( position, source ) ), Pinned: true );
 			}
 			if ( all )
 			{
 				foreach ( var name in favourites )
-					if ( choices.TryGetValue( name, out var item ) ) yield return item with { Icon = "star", Detail = "Favourite" };
+					if ( choices.TryGetValue( name, out var item ) ) yield return item with { Icon = "star", Detail = "Favourite", Pinned = true };
 				foreach ( var name in recent )
-					if ( !favourites.Contains( name ) && choices.TryGetValue( name, out var item ) ) yield return item with { Detail = "Recent" };
-				if ( browse )
-				{
-					foreach ( var group in folders.OrderBy( g => g.Key ) )
-						yield return new( group.Key, "folder", group.Count().ToString(), $"Browse {group.Key} nodes.", () => folder = group.Key, Navigate: true );
-					yield break;
-				}
+					if ( !favourites.Contains( name ) && choices.TryGetValue( name, out var item ) ) yield return item with { Detail = "Recent", Pinned = true };
 			}
 			foreach ( var type in NodeDefinition.Search( types, query ) )
 				yield return choices[type.Name];
@@ -216,6 +200,6 @@ internal sealed partial class GraphPage
 			}
 		}
 
-		_ = new GraphSearch( new GraphPopup( anchor, 346, alignRight: true ), "Find in graph", Filter, GraphSearch.Mode.Parameters );
+		_ = new GraphSearch( new GraphPopup( anchor, 346, alignRight: true ), "Find in graph", Filter, parameters: true );
 	}
 }
