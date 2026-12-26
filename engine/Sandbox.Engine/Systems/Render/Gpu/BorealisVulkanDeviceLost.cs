@@ -76,9 +76,9 @@ internal static class BorealisVulkanDeviceLost
 
 	const string Title = "The GPU stopped responding";
 
-	// Broken into lines about as long as the report's own
+	// Broken into lines about as long as the report's own. Shown on every platform, so it can't name one's own software
 	const string Advice = "This is probably our fault. If it keeps happening, these sometimes help: updating your graphics\n"
-		+ "driver, installing Windows updates, or turning off overlays like MSI Afterburner or Overwolf.\n\n";
+		+ "driver, updating your operating system, or turning off any overlays.\n\n";
 
 	static string SavedScenes( List<string> saved ) =>
 		saved is { Count: > 0 } ? "Unsaved scenes were saved as copies beside them:\n" + string.Join( "\n", saved ) + "\n\n" : "";
