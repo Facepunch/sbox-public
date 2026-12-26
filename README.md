@@ -28,7 +28,7 @@ You can download and install the s&box editor directly from [Steam](https://stor
 ### Compiling from source
 
 This repository contains the C# engine, editor, tooling and game content. The native Source 2 core is
-distributed as prebuilt binaries that setup downloads for your platform, so no C++ toolchain is needed.
+distributed as prebuilt binaries that setup downloads for your platform, so there's no C++ to compile.
 
 | Platform | Setup | Notes |
 |----------|-------|-------|
@@ -40,6 +40,7 @@ distributed as prebuilt binaries that setup downloads for your platform, so no C
 
 * [Git](https://git-scm.com/downloads)
 * [.NET 11 SDK](https://dotnet.microsoft.com/en-us/download)
+* On macOS, the Xcode Command Line Tools (`xcode-select --install`), which link the launcher
 * An IDE for the C# code is recommended: [Visual Studio 2026](https://visualstudio.microsoft.com/) or
   [Rider](https://www.jetbrains.com/rider/) on Windows, Rider or [VS Code](https://code.visualstudio.com/) on Linux and macOS.
 
