@@ -93,6 +93,9 @@ internal abstract class GpuContext : IDisposable
 	/// </summary>
 	public abstract bool TwoSided { get; set; }
 
+	/// <summary>Draw meshes with the opposite front face; reset for each recording and pass.</summary>
+	public abstract bool Mirrored { get; set; }
+
 	/// <summary>The frame's instance ids, which draws bind at their first instance.</summary>
 	public abstract GpuBuffer<uint> InstanceIds { get; set; }
 
