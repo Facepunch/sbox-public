@@ -394,9 +394,9 @@ internal class ServerPackages
 
 	/// <summary>
 	/// Install a package if it's not already installed.
-	/// If we're the host of a game, we'll register it as a requirement so clients will also install it.
+	/// If we're the host of a game and <paramref name="addRequirement"/> is true, we'll register it as a requirement so clients will also install it.
 	/// </summary>
-	internal static async ValueTask<BaseFileSystem> DownloadAndMount( string packageIdent, CancellationToken token = default, bool reloadResources = true )
+	internal static async ValueTask<BaseFileSystem> DownloadAndMount( string packageIdent, CancellationToken token = default, bool reloadResources = true, bool addRequirement = true )
 	{
 		ThreadSafe.AssertIsMainThread();
 
@@ -406,7 +406,7 @@ internal class ServerPackages
 
 		// A client download may finish after promotion. Only the host operation that adopted
 		// this requirement can release its resources, after loading and publishing its scripts.
-		var owner = Networking.IsHost ? Current : null;
+		var owner = addRequirement && Networking.IsHost ? Current : null;
 		owner?.AddRequirement( packageIdent, resourcesReady: false );
 
 		bool completed = false;
