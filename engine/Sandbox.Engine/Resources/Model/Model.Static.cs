@@ -19,7 +19,7 @@ public partial class Model
 		{
 			// If we're using a cached one we don't need this handle, we'll leak
 			native.DestroyStrongHandle();
-			Game.Resources.RegisterWeak( model );
+			ResourceServices.RegisterWeak( model );
 
 			return model;
 		}
