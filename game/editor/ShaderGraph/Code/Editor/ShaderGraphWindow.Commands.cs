@@ -387,7 +387,7 @@ public sealed partial class ShaderGraphWindow
 			}
 			var custom = popup.AddOption( "Custom Model...", current == null ? "check" : "folder_open", () => PickPreviewModel( page ) );
 			custom.AddClass( "row" );
-			custom.Tooltip = current == null ? page.Document.PreviewModel : "Preview the shader on a model from your project.";
+			custom.Tooltip = current == null ? page.Document.PreviewModel : "Choose a model from your project, mounted games or the cloud.";
 		} );
 		var settings = Tool( "tune" );
 		settings.Tooltip = "Preview settings";
@@ -406,10 +406,18 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
-	private async void PickPreviewModel( GraphPage page )
+	private void PickPreviewModel( GraphPage page )
 	{
-		var path = await PickOpenFile( "Models|vmdl;vmdl_c" );
-		if ( !closing && Current == page && !string.IsNullOrEmpty( path ) ) page.UseModelAsset( path );
+		var picker = AssetPicker.Create( null, AssetType.Model );
+		picker.Title = "Select Preview Model";
+		picker.OnAssetPicked = assets =>
+		{
+			if ( !closing && Current == page && assets is [var asset] )
+				page.SetPreviewModel( asset.Path );
+		};
+		picker.Show();
+		if ( PreviewPrimitive.Find( page.Document.PreviewModel ) == null )
+			picker.SetSelection( page.Document.PreviewModel );
 	}
 
 	private async void Compare()
