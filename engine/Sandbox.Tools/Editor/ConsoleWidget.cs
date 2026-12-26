@@ -701,8 +701,6 @@ internal class ConsoleWidget : Widget
 			var ev = Events[LastCursor.BlockNumber];
 
 			Console.SetLogEvent( ev );
-
-			e.Accepted = true;
 		}
 
 		private bool OpenAnchor( Vector2 localPosition )
