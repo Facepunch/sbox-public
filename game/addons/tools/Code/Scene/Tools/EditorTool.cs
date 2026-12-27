@@ -212,6 +212,12 @@ public class EditorTool : IDisposable
 
 		overlayWidgets.Clear();
 
+		// Operations such as Bevel and Clip run as temporary tools outside the toolbar.
+		if ( _currentTool is not null && !_tools.Contains( _currentTool ) )
+			_currentTool.Dispose();
+
+		_currentTool = null;
+
 		foreach ( var tool in _tools )
 		{
 			tool?.Dispose();
