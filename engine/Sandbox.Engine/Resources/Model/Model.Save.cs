@@ -1,6 +1,7 @@
-﻿using NativeEngine;
+using NativeEngine;
 using Sandbox.Resources;
 using Borealis.Source2.Models;
+using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Sandbox;
 
@@ -138,7 +139,7 @@ sealed class VmdlWriter
 		if ( _model.BuilderMeshes is { } built )
 		{
 			if ( (uint)meshIndex >= (uint)built.Length ) return -1;
-			return _resource.RegisterAdditionalBlock( RESOURCE_BLOCK_ID_MBUF, MeshBuffersBlock( built[meshIndex] ) );
+			return RegisterMeshBuffers( _resource, built[meshIndex] );
 		}
 
 		var bytes = MeshGlue.SerializeMeshBuffers( _native, meshIndex );
@@ -154,88 +155,78 @@ sealed class VmdlWriter
 	/// (<c>CResourceStream</c>: each array aligned to its element, offsets relative to where they're stored, empty arrays
 	/// at offset 0): the header, the vertex then index buffers' descriptions, then each one's layout fields and bytes.
 	/// </summary>
-	internal static byte[] MeshBuffersBlock( MeshBuffers mesh )
+	internal static int RegisterMeshBuffers( ResourceWriter resource, MeshBuffers mesh )
 	{
-		var (vbs, ibs) = mesh.SnapshotRenderBuffers();
-		var ib = ibs.Length > 0 ? ibs[0] : null;
-		var vbCount = vbs.Length;
-		var ibCount = ib is null ? 0 : 1;
+		// Keep the same handles for sizing and writing, even if the mesh replaces a buffer.
+		var primary = mesh.Vertices;
+		var ib = mesh.Indices;
+		int vbCount = primary.IsValid ? 1 + (mesh.AdditionalStreams?.Count ?? 0) : 0;
+		int ibCount = ib.IsValid ? 1 : 0;
 
-		static int Align4( int at ) => (at + 3) & ~3;
-
-		var at = 16;
-		var vbArray = at;
-		at += vbCount * BufferDataSize;
-		var ibArray = at;
-		at += ibCount * BufferDataSize;
-
-		var offsets = new (int Fields, int Data)[vbCount];
+		const int vbArray = 16;
+		int ibArray = checked(vbArray + vbCount * BufferDataSize);
+		int size = checked(ibArray + ibCount * BufferDataSize);
+		var streams = new (VertexBufferHandle Buffer, int Fields, int Data)[vbCount];
 		for ( int i = 0; i < vbCount; i++ )
 		{
-			var vb = vbs[i];
-			offsets[i].Fields = at = Align4( at );
-			at += vb.Fields.Length * LayoutFieldSize;
-			offsets[i].Data = at;
-			at += vb.Data.Length;
+			var vb = i == 0 ? primary : mesh.AdditionalStreams[i - 1];
+			int fields = Align4( size );
+			int data = checked(fields + vb.Fields.Length * LayoutFieldSize);
+			streams[i] = (vb, fields, data);
+			size = checked(data + vb.Data.Length);
 		}
 
-		var ibData = 0;
-		if ( ib is not null )
-		{
-			at = Align4( at ); // its empty layout array is still aligned
-			ibData = at;
-			at += ib.Data.Length;
-		}
+		int ibData = ib.IsValid ? Align4( size ) : 0;
+		if ( ib.IsValid )
+			size = checked(ibData + ib.Data.Length);
 
-		var block = new byte[at];
-		var span = block.AsSpan();
+		return resource.RegisterAdditionalBlock( RESOURCE_BLOCK_ID_MBUF, size, Write );
+
+		static int Align4( int at ) => checked(at + 3) & ~3;
 
 		static void Array( Span<byte> block, int at, int target, int count )
 		{
-			System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( block[at..], count > 0 ? target - at : 0 );
-			System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian( block[(at + 4)..], (uint)count );
+			WriteInt32LittleEndian( block[at..], count > 0 ? target - at : 0 );
+			WriteInt32LittleEndian( block[(at + 4)..], count );
 		}
 
-		static void Buffer( Span<byte> block, int at, int count, int size, int fieldsAt, int fieldCount, int dataAt, int dataLength )
+		static void Buffer( Span<byte> block, int at, int count, int size, int fieldsAt, int fieldCount, int dataAt, NativeBytes data )
 		{
-			System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( block[at..], count );
-			System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( block[(at + 4)..], size );
+			WriteInt32LittleEndian( block[at..], count );
+			WriteInt32LittleEndian( block[(at + 4)..], size );
 			Array( block, at + 8, fieldsAt, fieldCount );
-			Array( block, at + 16, dataAt, dataLength );
+			Array( block, at + 16, dataAt, data.Length );
+			data.Span.CopyTo( block[dataAt..] );
+			GC.KeepAlive( data );
 		}
 
-		Array( span, 0, vbArray, vbCount );
-		Array( span, 8, ibArray, ibCount );
-
-		for ( int i = 0; i < vbCount; i++ )
+		void Write( Span<byte> span )
 		{
-			var vb = vbs[i];
-			var (vbFields, vbData) = offsets[i];
-			Buffer( span, vbArray + i * BufferDataSize, vb.Count, vb.Stride, vbFields, vb.Fields.Length, vbData, vb.Data.Length );
-			for ( int f = 0; f < vb.Fields.Length; f++ )
+			Array( span, 0, vbArray, vbCount );
+			Array( span, 8, ibArray, ibCount );
+
+			for ( int i = 0; i < streams.Length; i++ )
 			{
-				var field = vb.Fields[f];
-				var to = span.Slice( vbFields + f * LayoutFieldSize, LayoutFieldSize );
-				var name = System.Text.Encoding.ASCII.GetBytes( field.Semantic );
-				name.AsSpan( 0, Math.Min( name.Length, SemanticNameSize - 1 ) ).CopyTo( to );
-				System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( to[32..], field.SemanticIndex );
-				System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian( to[36..], (uint)field.Format );
-				System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( to[40..], field.Offset );
-				System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( to[44..], field.Slot );
-				System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( to[48..], field.PerInstance ? 1 : 0 );
-				System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian( to[52..], field.InstanceStepRate );
+				var (vb, fields, data) = streams[i];
+				Buffer( span, vbArray + i * BufferDataSize, vb.ElementCount, vb.ElementSize, fields, vb.Fields.Length, data, vb.Data );
+				for ( int f = 0; f < vb.Fields.Length; f++ )
+				{
+					var field = vb.Fields[f];
+					var to = span.Slice( fields + f * LayoutFieldSize, LayoutFieldSize );
+					var name = field.Semantic.AsSpan();
+					System.Text.Encoding.ASCII.GetBytes( name[..Math.Min( name.Length, SemanticNameSize - 1 )], to );
+					WriteInt32LittleEndian( to[32..], field.SemanticIndex );
+					WriteUInt32LittleEndian( to[36..], (uint)field.Format );
+					WriteInt32LittleEndian( to[40..], field.Offset );
+					WriteInt32LittleEndian( to[44..], field.Slot );
+					WriteInt32LittleEndian( to[48..], field.PerInstance ? 1 : 0 );
+					WriteInt32LittleEndian( to[52..], field.InstanceStepRate );
+				}
 			}
 
-			vb.Data.CopyTo( span[vbData..] );
+			if ( ib.IsValid )
+				Buffer( span, ibArray, ib.ElementCount, sizeof( int ), 0, 0, ibData, ib.Data );
 		}
-
-		if ( ib is not null )
-		{
-			Buffer( span, ibArray, ib.Count, sizeof( int ), 0, 0, ibData, ib.Data.Length );
-			ib.Data.CopyTo( span[ibData..] );
-		}
-
-		return block;
 	}
 
 	unsafe int WriteMDATBlock( int meshIndex )
