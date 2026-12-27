@@ -44,7 +44,7 @@ public partial class ScriptLoadingTests
 
 			AsyncPump.RunSynchronously( async () =>
 			{
-				var addons = await WorkshopAddons.SelectAddonsAsync( result, "org.game", id => id != 4, ReadInstall, default );
+				var addons = await WorkshopAddons.SelectAddonsAsync( result, "org.game", ( id, _ ) => id != 4, ReadInstall, default );
 				Assert.AreEqual( 2, addons.Length );
 				Assert.AreEqual( 2UL, addons[0].Id );
 				Assert.AreEqual( "Installed", addons[0].Title );
@@ -53,8 +53,16 @@ public partial class ScriptLoadingTests
 				using var mount = await WorkshopFileSystem.OpenAddonAsync( addons[0], new Storage.AddonDownloads(), default );
 				Assert.IsTrue( WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, "org.game" ) );
 
-				var other = await WorkshopAddons.SelectAddonsAsync( result, "org.other", id => id != 4, ReadInstall, default );
+				var other = await WorkshopAddons.SelectAddonsAsync( result, "org.other", ( id, _ ) => id != 4, ReadInstall, default );
 				Assert.AreEqual( 0, other.Length );
+
+				var defaults = await WorkshopAddons.SelectAddonsAsync( result, "org.other", ( id, own ) => id != 4 && own, ReadInstall, default, ["org.game"] );
+				Assert.AreEqual( 0, defaults.Length );
+
+				var enabled = await WorkshopAddons.SelectAddonsAsync( result, "org.other", ( id, _ ) => id != 4, ReadInstall, default, ["org.game"] );
+				Assert.AreEqual( 2, enabled.Length );
+				Assert.AreEqual( 2UL, enabled[0].Id );
+				Assert.AreEqual( 6UL, enabled[1].Id );
 			} );
 		}
 		finally
@@ -76,7 +84,7 @@ public partial class ScriptLoadingTests
 		var sizes = new List<int>();
 		AsyncPump.RunSynchronously( async () =>
 		{
-			await WorkshopAddons.SelectAddonsAsync( result, "org.game", _ => true, ( ids, token ) =>
+			await WorkshopAddons.SelectAddonsAsync( result, "org.game", ( _, _ ) => true, ( ids, token ) =>
 			{
 				sizes.Add( ids.Length );
 				return Task.FromResult( new Storage.InstallInfo[ids.Length] );

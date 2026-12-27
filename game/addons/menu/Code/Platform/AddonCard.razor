@@ -76,7 +76,7 @@
     }
 
     bool Subscribed => Storage.IsSubscribed( Item.Id );
-    bool Enabled => MenuUtility.IsAddonEnabled( GameIdent, Item.Id );
+    bool Enabled => MenuUtility.IsAddonEnabled( GameIdent, Item );
 
     void OpenMenu()
     {

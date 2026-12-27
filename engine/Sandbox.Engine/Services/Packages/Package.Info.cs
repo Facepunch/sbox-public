@@ -48,6 +48,12 @@ public readonly struct PackageInfo
 	public string[] AddonTypes => _package?.GetMeta<string[]>( "AddonTypes", null ) ?? [];
 
 	/// <summary>
+	/// Other games whose Workshop addons this game accepts. Use explicit org.package
+	/// identifiers. These addons are disabled by default when hosting locally.
+	/// </summary>
+	public string[] CompatibleAddonTargets => _package?.GetMeta<string[]>( "CompatibleAddonTargets", null ) ?? [];
+
+	/// <summary>
 	/// Should the pause menu show the player list button? Defaults to true.
 	/// </summary>
 	public bool ShowsPlayerList => _package?.GetValue( "ShowPlayerList", true ) ?? true;

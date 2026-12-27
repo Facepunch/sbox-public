@@ -18,33 +18,37 @@ internal static class WorkshopAddons
 	{
 		// Filter tags after the query so IDs from failed pages keep their subscription order.
 		var result = await new Storage.Query { SubscribedOnly = true }.Run( token );
-		var addons = await SelectAddonsAsync( result, gameIdent, id => Storage.IsSubscribed( id ) && IsAddonEnabled( gameIdent, id ),
-			Storage.ReadInstallBatchAsync, token );
+
+		// Dedicated server subscriptions are already an explicit choice by the operator.
+		var addons = await SelectAddonsAsync( result, gameIdent,
+			( id, own ) => Storage.IsSubscribed( id ) && (Application.IsDedicatedServer || IsAddonEnabled( gameIdent, id, own )),
+			Storage.ReadInstallBatchAsync, token, Application.GamePackage?.Info.CompatibleAddonTargets );
 		await Storage.PrefetchInstallDetailsAsync( addons, token );
 		return addons;
 	}
 
 	internal static async Task<Storage.QueryItem[]> SelectAddonsAsync( Storage.QueryResult result, string gameIdent,
-		Func<ulong, bool> enabled, Func<ulong[], CancellationToken, Task<Storage.InstallInfo[]>> readBatch, CancellationToken token )
+		Func<ulong, bool, bool> enabled, Func<ulong[], CancellationToken, Task<Storage.InstallInfo[]>> readBatch, CancellationToken token,
+		string[] compatibleTargets = null )
 	{
 		Dictionary<ulong, Storage.QueryItem> recovered = null;
 		if ( result.Failed )
 		{
 			Log.Warning( "Steam couldn't return all Workshop subscriptions. Checking installed addon metadata for missing details." );
+			// Only skip explicitly disabled items until the installed metadata tells us which default applies.
 			var missing = result.Items.Where( item => !item.Banned && string.IsNullOrEmpty( item.Title )
-				&& result.FailedIds?.Contains( item.Id ) == true && enabled( item.Id ) ).Select( item => item.Id );
+				&& result.FailedIds?.Contains( item.Id ) == true && enabled( item.Id, true ) ).Select( item => item.Id );
 			recovered = new();
 			// Limit time under the Steam shutdown lock. File reads run outside it, off the game thread.
 			foreach ( var ids in missing.Chunk( 32 ) )
 			{
 				var installs = await readBatch( ids, token );
 				if ( installs is null ) break;
-				var local = await Task.Run( () => ReadInstalledAddons( installs, gameIdent, token ), token );
+				var local = await Task.Run( () => ReadInstalledAddons( installs, gameIdent, compatibleTargets, token ), token );
 				foreach ( var addon in local ) recovered[addon.Id] = addon;
 			}
 		}
 
-		var target = $"target_ident:{gameIdent}";
 		var addons = new List<Storage.QueryItem>();
 		foreach ( var item in result.Items )
 		{
@@ -52,15 +56,16 @@ internal static class WorkshopAddons
 			if ( item.Banned ) continue;
 			if ( recovered is not null && recovered.TryGetValue( item.Id, out var addon ) )
 			{
-				if ( enabled( item.Id ) ) addons.Add( addon );
+				if ( enabled( item.Id, TargetsGame( addon, gameIdent ) ) ) addons.Add( addon );
 				continue;
 			}
 
-			if ( !item.Tags.Contains( target, StringComparer.OrdinalIgnoreCase ) ||
-				!item.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase ) || !enabled( item.Id ) ) continue;
+			var own = TargetsGame( item, gameIdent );
+			if ( !own && compatibleTargets?.Any( target => TargetsGame( item, target ) ) != true ) continue;
+			if ( !item.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase ) || !enabled( item.Id, own ) ) continue;
 
 			// Validate the item itself; addons have no backend package to look up.
-			if ( !IsAddonForGame( item, gameIdent ) )
+			if ( !IsAddonForGame( item, gameIdent, compatibleTargets, requireTargetTag: true ) )
 			{
 				Log.Warning( $"Skipping Workshop item {item.Id}: its metadata does not describe an addon for '{gameIdent}'." );
 				continue;
@@ -72,7 +77,10 @@ internal static class WorkshopAddons
 		return addons.ToArray();
 	}
 
-	static List<Storage.QueryItem> ReadInstalledAddons( Storage.InstallInfo[] installs, string gameIdent, CancellationToken token )
+	internal static bool TargetsGame( Storage.QueryItem item, string gameIdent )
+		=> item.Tags.Contains( $"target_ident:{gameIdent}", StringComparer.OrdinalIgnoreCase );
+
+	static List<Storage.QueryItem> ReadInstalledAddons( Storage.InstallInfo[] installs, string gameIdent, string[] compatibleTargets, CancellationToken token )
 	{
 		var addons = new List<Storage.QueryItem>();
 		foreach ( var item in installs )
@@ -81,8 +89,14 @@ internal static class WorkshopAddons
 			var folder = Storage.AddonDownloads.LocalFolder( item );
 			if ( folder is null || WorkshopItemMetaData.Read( folder ) is not { } local ) continue;
 			if ( local.WorkshopId != 0 && local.WorkshopId != item.PublishedFileId ) continue;
-			if ( !IsAddonMetadataForGame( local, gameIdent ) ) continue;
-			addons.Add( new Storage.QueryItem { Id = item.PublishedFileId, Title = local.Title ?? $"Workshop item {item.PublishedFileId}", InstalledAddonFolder = folder } );
+			if ( GetAddonTarget( local, gameIdent, compatibleTargets ) is not { } target ) continue;
+			addons.Add( new Storage.QueryItem
+			{
+				Id = item.PublishedFileId,
+				Title = local.Title ?? $"Workshop item {item.PublishedFileId}",
+				InstalledAddonFolder = folder,
+				Tags = [$"target_ident:{target}"]
+			} );
 		}
 		return addons;
 	}
@@ -90,13 +104,15 @@ internal static class WorkshopAddons
 	/// <summary>
 	/// Verifies the Workshop item's own metadata, without resolving a backend package.
 	/// </summary>
-	internal static bool IsAddonForGame( Storage.QueryItem item, string gameIdent )
+	internal static bool IsAddonForGame( Storage.QueryItem item, string gameIdent, string[] compatibleTargets = null, bool requireTargetTag = false )
 	{
 		if ( item is null || item.Id == 0 || item.Banned || !item.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase ) ) return false;
 
 		try
 		{
-			return IsAddonMetadataForGame( JsonSerializer.Deserialize<WorkshopItemMetaData>( item.Metadata ?? "" ), gameIdent );
+			var metadata = JsonSerializer.Deserialize<WorkshopItemMetaData>( item.Metadata ?? "" );
+			if ( GetAddonTarget( metadata, gameIdent, compatibleTargets ) is not { } target ) return false;
+			return !requireTargetTag || MatchesTargetTag( item, gameIdent, target );
 		}
 		catch ( JsonException )
 		{
@@ -105,11 +121,24 @@ internal static class WorkshopAddons
 	}
 
 	/// <summary>
-	/// Checks that addon metadata targets the current game.
+	/// Checks that the game accepts the target. At startup the installed target must also match the subscription.
 	/// </summary>
-	internal static bool IsAddonMetadataForGame( WorkshopItemMetaData? metadata, string gameIdent )
+	internal static bool IsAddonMetadataForGame( WorkshopItemMetaData? metadata, string gameIdent, string[] compatibleTargets = null, Storage.QueryItem subscription = null )
 	{
-		if ( metadata is not { } value || !string.Equals( value.TypeName, "addon", StringComparison.OrdinalIgnoreCase ) ) return false;
+		if ( GetAddonTarget( metadata, gameIdent, compatibleTargets ) is not { } target ) return false;
+		return subscription is null || target == gameIdent || MatchesTargetTag( subscription, gameIdent, target );
+	}
+
+	static bool MatchesTargetTag( Storage.QueryItem item, string gameIdent, string target )
+	{
+		// An extra tag for this game mustn't turn an inherited addon on by default.
+		if ( TargetsGame( item, gameIdent ) ) return target == gameIdent;
+		return TargetsGame( item, target );
+	}
+
+	static string GetAddonTarget( WorkshopItemMetaData? metadata, string gameIdent, string[] compatibleTargets )
+	{
+		if ( metadata is not { } value || !string.Equals( value.TypeName, "addon", StringComparison.OrdinalIgnoreCase ) ) return null;
 
 		string parent;
 		try
@@ -117,25 +146,27 @@ internal static class WorkshopAddons
 			using var meta = JsonDocument.Parse( value.Meta ?? "{}" );
 			if ( meta.RootElement.ValueKind != JsonValueKind.Object
 				|| !meta.RootElement.TryGetProperty( "ParentPackage", out var targetProperty )
-				|| targetProperty.ValueKind != JsonValueKind.String ) return false;
+				|| targetProperty.ValueKind != JsonValueKind.String ) return null;
 			parent = targetProperty.GetString();
 		}
 		catch ( JsonException )
 		{
-			return false;
+			return null;
 		}
 
-		return Package.TryParseIdentParts( parent, out var target )
-			&& Package.TryParseIdentParts( gameIdent, out var game )
-			&& string.Equals( target.org, game.org, StringComparison.OrdinalIgnoreCase )
-			&& string.Equals( target.package, game.package, StringComparison.OrdinalIgnoreCase );
+		if ( !Package.TryParseIdentParts( parent, out var target ) || !Package.TryParseIdentParts( gameIdent, out var game ) ) return null;
+		if ( string.Equals( target.org, game.org, StringComparison.OrdinalIgnoreCase )
+			&& string.Equals( target.package, game.package, StringComparison.OrdinalIgnoreCase ) ) return gameIdent;
+
+		var ident = $"{target.org}.{target.package}";
+		return !ident.Contains( '*' ) && compatibleTargets?.Contains( ident, StringComparer.OrdinalIgnoreCase ) == true ? ident : null;
 	}
 
 	/// <summary>
-	/// Whether a subscribed addon should load when hosting this game. Enabled by default.
+	/// Whether a subscribed addon should load when hosting this game. Only the game's own addons default on.
 	/// </summary>
-	internal static bool IsAddonEnabled( string gameIdent, ulong id )
-		=> AddonSettings.Get( $"{gameIdent.ToLowerInvariant()}.{id}", true );
+	internal static bool IsAddonEnabled( string gameIdent, ulong id, bool defaultEnabled = true )
+		=> AddonSettings.Get( $"{gameIdent.ToLowerInvariant()}.{id}", defaultEnabled );
 
 	/// <summary>
 	/// Remember an addon's enabled state for the next launch without changing its subscription.

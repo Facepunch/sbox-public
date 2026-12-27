@@ -467,7 +467,8 @@ internal sealed class WorkshopItems
 				mount = await OpenAsync( id, token, requiredVersion: Networking.IsClient ? requirement.Version : null );
 			token.ThrowIfCancellationRequested();
 			var validContent = item.TypeName == "addon"
-				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )
+				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent,
+					Application.GamePackage?.Info.CompatibleAddonTargets, addons is null ? null : addon )
 				: mount.Metadata is { } metadata && string.Equals( metadata.TypeName, item.TypeName, StringComparison.OrdinalIgnoreCase );
 			if ( !validContent )
 				throw new InvalidDataException( $"Workshop item {id} is not valid {item.TypeName} content for this game." );
