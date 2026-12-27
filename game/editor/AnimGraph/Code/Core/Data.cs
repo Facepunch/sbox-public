@@ -116,7 +116,7 @@ public class PreviewAttachment
 [JsonConverter( typeof( DataConverter ) )]
 public class Data
 {
-	private const string DefaultTargetModel = "models/citizen/citizen.vmdl";
+	private const string DefaultTargetModel = "models/citizen_human/human.vmdl";
 	private readonly VariationHierarchy _variations = CreateVariationHierarchy();
 	private string _selectedVariationID = Variation.DefaultVariationID;
 
