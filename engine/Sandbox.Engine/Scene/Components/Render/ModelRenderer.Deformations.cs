@@ -66,7 +66,7 @@ partial class ModelRenderer
 		{
 			model.SetDeformationVolumes( CollectionsMarshal.AsSpan( _effectiveVolumes ) );
 			model.SetDeformationAnchors( _hasActiveDeformations ? DeformationAnchors : [] );
-			_sceneObject.Flags.IsStatic = GameObject.IsStatic && !_hasActiveDeformations;
+			_sceneObject.Flags.IsStatic = KeepsShape;
 			if ( this is not SkinnedModelRenderer )
 			{
 				// The same compute path also supports rigid meshes, without inventing bones.

@@ -24,9 +24,15 @@ public partial class ModelRenderer
 	}
 
 	/// <summary>
+	/// Whether this stays put and keeps its shape. A skinned model never counts, even under a static parent: each new pose
+	/// would redraw every shadow cache it's in.
+	/// </summary>
+	private bool KeepsShape => this is not SkinnedModelRenderer && GameObject.IsStatic && !_hasActiveDeformations;
+
+	/// <summary>
 	/// Only a model that stays put and keeps its shape is in a bake.
 	/// </summary>
-	internal bool IsBaked => this is not SkinnedModelRenderer && GameObject.IsStatic && !_hasActiveDeformations && Model is not null && Model.HasRenderMeshes();
+	internal bool IsBaked => KeepsShape && Model is not null && Model.HasRenderMeshes();
 
 	/// <summary>
 	/// A baked model whose materials can all sample a lightmap. Any other only casts shadows into it.
