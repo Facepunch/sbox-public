@@ -185,7 +185,6 @@ namespace Sandbox.UI
 				if ( !p.TryReadFloat( out var component ) )
 					return 0;
 
-				p = p.SkipWhitespaceAndNewlines();
 				float actual = StyleHelpers.RotationDegrees( component, p.ReadUntilWhitespaceOrNewlineOrEnd() );
 
 				angles[i] = actual;
