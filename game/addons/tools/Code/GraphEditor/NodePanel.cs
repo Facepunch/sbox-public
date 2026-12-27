@@ -410,6 +410,17 @@ public sealed class NodePanel : CanvasPanel.Handle
 	}
 }
 
+/// <summary>Shared socket and wire colors for graph value types.</summary>
+public static class GraphPortColors
+{
+	public static readonly Color Bool = Color.FromBytes( 204, 166, 214 );
+	public static readonly Color Int = Color.FromBytes( 89, 140, 92 );
+	public static readonly Color Float = Color.FromBytes( 181, 189, 201 );
+	public static readonly Color Vector2 = Color.FromBytes( 206, 103, 224 );
+	public static readonly Color Vector3 = Color.FromBytes( 113, 119, 225 );
+	public static readonly Color Vector4 = Color.FromBytes( 250, 197, 95 );
+}
+
 /// <summary>A connection endpoint. The owning tool decides which pairs are legal.</summary>
 public class GraphSocket( NodeItem node, bool output, Color tint )
 {

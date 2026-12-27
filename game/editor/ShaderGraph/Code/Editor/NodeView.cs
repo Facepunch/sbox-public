@@ -9,13 +9,13 @@ using System.Linq;
 namespace Editor.ShaderGraph;
 
 internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port, int width, bool output ) :
-	GraphSocket( owner, output, FunctionGraph.Describe( node, node.Kind )?.IsBoolean( port, output ) == true ? Color.FromBytes( 225, 128, 167 ) : width switch
+	GraphSocket( owner, output, FunctionGraph.Describe( node, node.Kind )?.IsBoolean( port, output ) == true ? GraphPortColors.Bool : width switch
 	{
-		1 => Color.FromBytes( 181, 189, 201 ),
-		2 => Color.FromBytes( 110, 187, 240 ),
-		3 => Color.FromBytes( 148, 210, 142 ),
-		4 => Color.FromBytes( 250, 197, 95 ),
-		_ => Color.FromBytes( 185, 150, 245 )
+		1 => GraphPortColors.Float,
+		2 => GraphPortColors.Vector2,
+		3 => GraphPortColors.Vector3,
+		4 => GraphPortColors.Vector4,
+		_ => Color.FromBytes( 86, 182, 194 )
 	} )
 {
 	internal readonly GraphNode Model = node;

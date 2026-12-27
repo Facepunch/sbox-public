@@ -46,10 +46,10 @@ public sealed partial class View
 		private static Color LinkColor( Type type )
 		{
 			if ( type == typeof( PoseLink ) ) return Color.FromBytes( 79, 195, 247 );
-			if ( type == typeof( FloatLink ) ) return Color.FromBytes( 142, 192, 124 );
-			if ( type == typeof( BoolLink ) ) return Color.FromBytes( 224, 108, 117 );
-			if ( type == typeof( IDLink ) ) return Color.FromBytes( 198, 120, 221 );
-			if ( type == typeof( VectorLink ) ) return Color.FromBytes( 224, 216, 103 );
+			if ( type == typeof( FloatLink ) ) return GraphPortColors.Float;
+			if ( type == typeof( BoolLink ) ) return GraphPortColors.Bool;
+			if ( type == typeof( IDLink ) ) return GraphColors.Yellow;
+			if ( type == typeof( VectorLink ) ) return GraphPortColors.Vector3;
 			if ( type == typeof( BoneMaskLink ) ) return Color.FromBytes( 209, 154, 102 );
 			if ( type == typeof( LayerLink ) ) return Color.FromBytes( 255, 99, 71 );
 			return Color.White;
