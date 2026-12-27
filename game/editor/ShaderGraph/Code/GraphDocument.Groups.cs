@@ -69,7 +69,7 @@ internal sealed partial class GraphDocument
 		var groupId = model.Id;
 		Reparent( members, groupId );
 		// Remember the initial interface even after the last external wire is removed.
-		model.SetGroupPorts( this, InitialPorts( groupId ) );
+		model.SetGroupPorts( this, InitialPorts( groupId, members.Length == 1 ) );
 		if ( History.PendingEdit is {} edit ) edit.VisibleNodes = (parent, ids, [groupId]);
 		return groupId;
 	}
