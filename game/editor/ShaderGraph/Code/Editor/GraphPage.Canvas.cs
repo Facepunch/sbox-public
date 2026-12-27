@@ -25,6 +25,8 @@ internal sealed partial class GraphPage
 		""" )]
 	private sealed class ShaderCanvas( GraphPage page ) : GraphCanvas
 	{
+		public override string DocumentPath => page.FilePath;
+
 		// Every tab fills the same slot. Its size is known before a new canvas has a layout.
 		protected override Rect Viewport => Box.Rect.Width > 0 || Parent == null
 			? base.Viewport : new Rect( Vector2.Zero, Parent.Box.RectInner.Size );
@@ -857,12 +859,12 @@ internal sealed partial class GraphPage
 			foreach ( var name in type?.Outputs ?? [] )
 				Socket( model, name, type.PortLabel( name, true ), type.PortWidth( name, true ), true, type.OutputTip( name ) );
 			foreach ( var name in type?.Inputs ?? model.SavedInputs() )
-				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ) );
+				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ), type?.Parameter( name )?.Section );
 			if ( type == null ) item.EstimateRows( item.Sockets.Count );
 
-			void Socket( GraphNode node, string port, string label, int width, bool output, string help )
+			void Socket( GraphNode node, string port, string label, int width, bool output, string help, string section = null )
 			{
-				var socket = new ShaderSocket( item, node, port, width, output ) { Label = label, Tooltip = help };
+				var socket = new ShaderSocket( item, node, port, width, output ) { Label = label, Tooltip = help, InputSection = section };
 				item.Sockets.Add( socket );
 				(output ? outputs : inputSockets)[(node.Id, port)] = socket;
 				if ( !output ) added?.Add( socket );

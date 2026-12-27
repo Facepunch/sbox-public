@@ -177,6 +177,14 @@ internal sealed partial class GraphDocument
 		node.RenameInput( this, label );
 	}
 
+	/// <summary>Group inputs on the call node without changing their connection keys or argument order.</summary>
+	public void SetFunctionInputSection( GraphNode node, string section )
+	{
+		FunctionResult();
+		if ( node.Kind != "SubgraphInput" ) throw new ArgumentException( "Choose a function input." );
+		node.SetInputSection( this, string.IsNullOrWhiteSpace( section ) ? null : section.Trim() );
+	}
+
 	/// <summary>Append copied ports to the interface, keeping names and relative order where possible.</summary>
 	private void PreparePastedInputs( IEnumerable<JsonObject> copies )
 	{
@@ -404,7 +412,7 @@ internal sealed partial class GraphDocument
 			var a = previous.Parameters[i];
 			var b = next.Parameters[i];
 			if ( a.TextureInput?.Kind != b.TextureInput?.Kind ) return SignatureChange.Ports;
-			if ( a.Label != b.Label || a.IsRequired != b.IsRequired || a.DefaultError != b.DefaultError )
+			if ( a.Label != b.Label || a.Section != b.Section || a.IsRequired != b.IsRequired || a.DefaultError != b.DefaultError )
 				return SignatureChange.Properties;
 			defaults |= a.Default != b.Default || !GraphNumbers.SameBits( a.DefaultComponents.Span, b.DefaultComponents.Span );
 		}

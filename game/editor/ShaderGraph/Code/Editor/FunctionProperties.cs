@@ -14,6 +14,9 @@ public sealed partial class ShaderGraphWindow
 		PortFields( form, () => node.Declaration.DisplayName, () => node.FunctionSockets.ResultWidth,
 			label => page.Run( () => page.Edit( "Rename Input", () => document.RenameFunctionInput( node, label ), node.Id, "InputLabel" ) ),
 			width => page.Run( () => page.Edit( "Resize Input", () => document.SetFunctionInputWidth( node, width ), node.Id, "InputType" ) ) );
+		AddRow( form, EditorTypeLibrary.CreateProperty( "Section", () => node.Declaration.Section ?? "",
+			value => page.Run( () => page.Edit( "Change Input Section", () => document.SetFunctionInputSection( node, value ), node.Id, "InputSection" ) ),
+			[new DescriptionAttribute( "Inputs with the same section fold together on the function node. Leave empty to keep this input visible." )] ) );
 	}
 
 	// Capture only the stable key. Renames, undo and redo replace the immutable return declarations.

@@ -26,6 +26,9 @@ public partial class GraphCanvas : CanvasPanel
 	private GraphSocket hovered;
 	private (Color Tint, Color? Background)? snap;
 
+	/// <summary>Scopes view preferences to the current file. Leave null for unsaved graphs.</summary>
+	public virtual string DocumentPath => null;
+
 	public IReadOnlyCollection<NodeItem> Selection => selected;
 	/// <summary>Selected connections, identified by their input sockets.</summary>
 	public IReadOnlyCollection<GraphSocket> SelectedWires => selectedWires;
@@ -340,6 +343,9 @@ public partial class GraphCanvas : CanvasPanel
 
 	internal void ActivateSocket( GraphSocket socket ) => SocketActivated?.Invoke( socket );
 	internal void Disconnect( GraphSocket socket ) => DisconnectRequested?.Invoke( socket );
+
+	// Moving connections targets the same end of the wire. A new wire targets the opposite end.
+	internal bool SeekingInput => origin != null && origin.IsOutput != IsMovingConnections;
 
 	internal void BeginWire( GraphSocket socket, bool move )
 	{

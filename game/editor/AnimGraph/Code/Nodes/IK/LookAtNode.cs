@@ -26,10 +26,10 @@ public class LookAtNode : Node
 	[Input( typeof( VectorLink ) ), Title( "Position" )]
 	public NodeInput TargetPosition { get; set; }
 
-	[Input( typeof( FloatLink ) )]
+	[Input( typeof( FloatLink ) ), Group( "Angles" )]
 	public NodeInput Pitch { get; set; }
 
-	[Input( typeof( FloatLink ) )]
+	[Input( typeof( FloatLink ) ), Group( "Angles" )]
 	public NodeInput Yaw { get; set; }
 
 	/// <summary>Overall influence from 0 to 1. Defaults to full influence.</summary>

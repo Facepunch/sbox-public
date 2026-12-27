@@ -84,7 +84,7 @@ public sealed partial class View
 		{
 			_view = view;
 			Node = node;
-			Inputs = node.Inputs.Select( input => new Port( this, input ) ).ToArray();
+			Inputs = node.Inputs.Select( input => new Port( this, input ) { InputSection = input.Info.InputSection } ).ToArray();
 			Outputs = node.Outputs.Select( output => new Port( this, output ) ).ToArray();
 			Activated += () => view._window.NavigateInto( node );
 			if ( node is CommentNode comment )
