@@ -259,9 +259,9 @@ internal sealed class NodeView : NodeItem
 					? new() { Name = title ?? "Post-process Output", Description = "Set the final color and alpha of the screen effect.", Icon = "output" }
 					: new() { Name = title ?? "Surface Output", Description = "Connect material channels here. Set shading and blending in Properties.", Icon = "output" };
 			case GraphDocument.GroupType:
-				return new() { Name = title ?? "Group", Description = "Double-click to edit the nodes inside this group.", Icon = "folder" };
+				return new() { Name = title ?? "Group", Description = model.GroupDescription ?? "Double-click to edit the nodes inside this group.", Icon = "folder" };
 			case "SubgraphNode":
-				return new() { Name = title ?? "Function", Description = "Double-click to open the shared function. Saving changes affects every graph that uses it.", Icon = "functions" };
+				return new() { Name = title ?? "Function", Description = definition?.Description ?? "Double-click to open the shared function. Saving changes affects every graph that uses it.", Icon = "functions" };
 		}
 
 		return new() { Name = title ?? definition?.DisplayName ?? model.Kind, Description = definition?.Description, Icon = definition?.Icon ?? "account_tree" };

@@ -27,6 +27,9 @@ public sealed partial class ShaderGraphWindow
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Name", () => document.FunctionName ?? "",
 			value => page.Run( () => page.Edit( "Rename Function", () => document.FunctionName = value, layoutOnly: true ) ),
 			[new DescriptionAttribute( "Display name in Add Node and on function nodes. Leave empty to use the filename." )] ) );
+		AddDescription( form, () => document.FunctionDescription ?? "",
+			value => page.Run( () => page.Edit( "Edit Function Description", () => document.FunctionDescription = value, layoutOnly: true ) ),
+			"Shown when hovering over a function node or its entry in Add Node." );
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Menu Category", () => document.MenuCategory ?? "",
 			value => page.Run( () => page.Edit( "Change Function Category", () => document.MenuCategory = value, layoutOnly: true ) ),
 			[new DescriptionAttribute( "Folder in Add Node. Leave empty to use the asset folder, or Functions for assets at the project root." )] ) );

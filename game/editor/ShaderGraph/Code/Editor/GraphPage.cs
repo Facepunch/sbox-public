@@ -386,7 +386,8 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 
 	private GraphSnapshot CaptureSnapshot()
 	{
-		if ( compilerSnapshot == null || snapshotNodeRevision != document.NodeRevision || compilerSnapshot.Surface != document.Surface )
+		if ( compilerSnapshot == null || snapshotNodeRevision != document.NodeRevision ||
+			compilerSnapshot.Surface != document.Surface || compilerSnapshot.FunctionInfo != document.FunctionInfo )
 		{
 			compilerSnapshot = new GraphSnapshot( document, compilerSnapshot );
 			snapshotNodeRevision = document.NodeRevision;

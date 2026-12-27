@@ -230,6 +230,10 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		title = string.IsNullOrWhiteSpace( title ) ? null : title.Trim();
 		if ( node.Kind == "CommentNode" ) History.SetComment( node, node.Comment with { Title = title ?? "Untitled" } );
+		else if ( node.Kind == GroupType )
+		{
+			foreach ( var group in GroupInstances( node ) ) group.SetTitle( this, title );
+		}
 		else node.SetTitle( this, title );
 	}
 

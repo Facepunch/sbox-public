@@ -54,6 +54,7 @@ internal sealed partial class GraphNode
 	// are legal socket names and can contain connections.
 	private static string NonBlank( string text ) => string.IsNullOrWhiteSpace( text ) ? null : text;
 
+	internal string GroupDescription => NonBlank( ReadText( nameof( GroupDescription ) ) );
 	internal string Title => NonBlank( ReadText( "Title" ) );
 
 	internal string BindingName( NodeDefinition type ) => type switch
@@ -93,6 +94,7 @@ internal sealed partial class GraphNode
 
 	internal void ResetMemberId( GraphDocument document ) => SetText( document, "SharedId", sharedId == null ? System.Guid.NewGuid().ToString( "N" ) : null );
 
+	internal void SetGroupDescription( GraphDocument document, string value ) => SetText( document, nameof( GroupDescription ), value );
 	internal void SetTitle( GraphDocument document, string title ) => SetText( document, "Title", title );
 	internal void SetFunctionPath( GraphDocument document, string path ) => RepairField( document, "SubgraphPath", FunctionAsset( path ) );
 

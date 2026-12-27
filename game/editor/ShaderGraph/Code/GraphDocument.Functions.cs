@@ -418,9 +418,9 @@ internal sealed partial class GraphDocument
 		}
 		foreach ( var key in previous.Outputs )
 			if ( previous.PortLabel( key, true ) != next.PortLabel( key, true ) ) return SignatureChange.Properties;
-		if ( !defaults ) return SignatureChange.None;
-		FunctionDefaultsRevision++;
-		return SignatureChange.Defaults;
+		if ( defaults ) FunctionDefaultsRevision++;
+		if ( previous.Description != next.Description ) return SignatureChange.Properties;
+		return defaults ? SignatureChange.Defaults : SignatureChange.None;
 	}
 
 	internal static bool IsFunctionReadError( Exception e ) =>

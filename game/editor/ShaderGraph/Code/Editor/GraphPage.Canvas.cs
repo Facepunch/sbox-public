@@ -603,23 +603,13 @@ internal sealed partial class GraphPage
 			return;
 		}
 		// A shared pin can mention any of its child nodes in the tooltip.
-		if ( refreshPins )
+		if ( refreshPins && edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
 		{
-			if ( edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
+			var group = document.Boundary( level );
+			if ( group.Ports().Any( pin => pin.Node == edit.ValueNode ) )
 			{
-				var group = document.Boundary( level );
-				if ( group.Ports().Any( pin => pin.Node == edit.ValueNode ) )
-				{
-					ShowInterface( group );
-					if ( view.Selection.Count == 0 ) Inspector.Refresh();
-				}
-			}
-			else if ( edit.Port == "Title" && GroupPath( level ).Any( group => group.Id == edit.ValueNode ) )
-			{
-				if ( Inspector.Parent != null ) owner.ShowGroupPath();
-				if ( level == edit.ValueNode && view.Selection.Count == 0 )
-					Inspector.Heading?.SetTitle( document.FindGroup( level ).CustomTitle ?? "Group" );
-				return;
+				ShowInterface( group );
+				if ( view.Selection.Count == 0 ) Inspector.Refresh();
 			}
 		}
 		if ( edit.ValueNode != null && edit.Port is "Name" or "UI" )
@@ -627,32 +617,50 @@ internal sealed partial class GraphPage
 			foreach ( var use in nodes.Values )
 				if ( use.Model.ParameterSource == edit.ValueNode ) use.RefreshTitle( document );
 		}
-		if ( edit.Port == "Title" || edit is { Port: "Comment", LayoutOnly: true } )
+		if ( edit.Port is "Title" or nameof( GraphNode.GroupDescription ) || edit is { Port: "Comment", LayoutOnly: true } )
 		{
-			if ( edit.ValueNode == null || !nodes.TryGetValue( edit.ValueNode, out var renamed ) )
+			bool layoutChanged = false;
+			if ( edit.ValueNode != null && document.FindNodeOrDefault( edit.ValueNode ) is { Kind: GraphDocument.GroupType } group )
 			{
-				SyncNodes( SelectedIds() );
-				return;
-			}
+				foreach ( var peer in nodes.Values )
+				{
+					if ( !peer.Model.IsInstanceOf( group ) ) continue;
+					var size = peer.Size;
+					// Auto-sized group cards measure their new title during the next layout.
+					layoutChanged |= peer.RefreshTitle( document ) || peer.Size != size;
+				}
 
-			if ( renamed.IsBackdrop )
-			{
-				if ( !renamed.Model.Comment.Shrink ) renamed.Place( renamed.Model.Position );
-				view.InvalidateComments();
-				StatusChanged?.Invoke();
+				if ( Inspector.Parent != null )
+				{
+					Inspector.Heading?.RefreshGroup( group );
+					if ( edit.Port == "Title" && level != null && GroupPath( level ).Any( g => g.IsInstanceOf( group ) ) )
+						owner.ShowGroupPath();
+				}
 			}
-			var size = renamed.Size;
-			var changed = renamed.RefreshTitle( document );
-			if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
-			if ( size != renamed.Size )
+			else if ( edit.ValueNode != null && nodes.TryGetValue( edit.ValueNode, out var renamed ) )
+			{
+				if ( renamed.IsBackdrop )
+				{
+					if ( !renamed.Model.Comment.Shrink ) renamed.Place( renamed.Model.Position );
+					view.InvalidateComments();
+					StatusChanged?.Invoke();
+				}
+				var size = renamed.Size;
+				var changed = renamed.RefreshTitle( document );
+				layoutChanged = renamed.Size != size;
+				if ( changed && Inspector.Parent != null && view.Selection.Contains( renamed ) )
+				{
+					if ( edit.Port == "Title" ) Inspector.Heading?.SetTitle( renamed.Title );
+					else Inspector.Refresh();
+				}
+				if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
+			}
+			else SyncNodes( SelectedIds() );
+
+			if ( layoutChanged )
 			{
 				view.UpdateViews( force: true );
 				InvalidateInterface();
-			}
-			if ( changed && Inspector.Parent != null && view.Selection.Contains( renamed ) )
-			{
-				if ( edit.Port == "Title" ) Inspector.Heading?.SetTitle( renamed.Title );
-				else Inspector.Refresh();
 			}
 			return;
 		}

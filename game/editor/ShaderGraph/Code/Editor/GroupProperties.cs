@@ -21,6 +21,9 @@ public sealed partial class ShaderGraphWindow
 			HeaderButton( heading, "Edit Group", "folder_open", () => page.Enter( group.Id ) )
 				.Tooltip = "Edit the nodes inside this group (Alt+Down).";
 
+		AddDescription( form, () => group.GroupDescription ?? "",
+			value => page.Run( () => page.Edit( "Edit Group Description", () => document.SetGroupDescription( group, value ), group.Id, nameof( GraphNode.GroupDescription ), layoutOnly: true ) ),
+			"Shown when hovering over this group and its shared instances." );
 		Repairs( form, page, group );
 		AddPins( false );
 		AddPins( true );

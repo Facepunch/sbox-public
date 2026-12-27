@@ -169,7 +169,8 @@ internal sealed partial class GraphDocument
 		asset["Model"]?.ToString(),
 		FunctionFields.Text( asset["MenuCategory"] ),
 		FunctionFields.Text( asset["FunctionName"] ),
-		ReadOption<RenderFace>( asset["RenderFace"] ) );
+		ReadOption<RenderFace>( asset["RenderFace"] ),
+		FunctionFields.Text( asset["FunctionDescription"] ) );
 
 	// Legacy assets accept both numbers and case-insensitive names. Preserve invalid
 	// options as null so an explicit repair to the default is still a document edit.
@@ -195,6 +196,7 @@ internal sealed partial class GraphDocument
 			var faces = current.Faces != original.Faces ? Enum.GetName( current.Faces.Value ) : null;
 			var modelChanged = current.Model != original.Model;
 			var nameChanged = current.FunctionName != original.FunctionName;
+			var descriptionChanged = current.FunctionDescription != original.FunctionDescription;
 			var categoryChanged = current.MenuCategory != original.MenuCategory;
 			writer.WriteStartObject();
 			for ( int i = 0; i < settings.Count; i++ )
@@ -214,11 +216,13 @@ internal sealed partial class GraphDocument
 					if ( current.Model != null ) writer.WriteString( key, current.Model );
 				}
 				else if ( key == "FunctionName" && nameChanged ) continue;
+				else if ( key == "FunctionDescription" && descriptionChanged ) continue;
 				else if ( key == "MenuCategory" && categoryChanged ) continue;
 				else if ( key == "PreviewSettings" ) WriteField( writer, key, preview ?? value );
 				else WriteField( writer, key, value );
 			}
 			if ( nameChanged && current.FunctionName != null ) writer.WriteString( "FunctionName", current.FunctionName );
+			if ( descriptionChanged && current.FunctionDescription != null ) writer.WriteString( "FunctionDescription", current.FunctionDescription );
 			if ( categoryChanged && current.MenuCategory != null ) writer.WriteString( "MenuCategory", current.MenuCategory );
 			if ( shading != null && !settings.ContainsKey( "ShadingModel" ) ) writer.WriteString( "ShadingModel", shading );
 			if ( blend != null && !settings.ContainsKey( "BlendMode" ) ) writer.WriteString( "BlendMode", blend );

@@ -32,6 +32,8 @@ Open [Weathered Copper](Examples/weathered-copper.shdrgrph) and adjust **Weather
 
 Double-click the title in Properties or press **F2** to rename a node. Press **Enter** to accept or **Escape** to cancel. Saving or switching tabs also accepts the edit. The colored badge beside a custom name identifies the underlying operation. Clear the title to restore automatic naming. A title never renames a material parameter. For example, **Break up the edges** is the Lerp node that mixes the two scales of noise. MCP clients can use `shadergraph_set_title`.
 
+Local groups share their name and **Description** across all linked instances. Edit either field in Properties on any instance. Hover over a group or shader function to read its description. For a shader function, click empty space in its graph to edit **Description**. The Add Node tooltip shows it below the function name.
+
 Nodes grow and shrink with their titles, sockets and values. Hover over a shortened title to read the full name and operation. Hover over an inline value to see the full precision. Click to open the control, then drag a number or click it to type.
 
 The Edit menu and toolbar tooltips name the next **Undo** or **Redo** action in the active tab. A continuous drag creates one history step.

@@ -170,10 +170,19 @@ internal sealed partial class GraphDocument
 		return ids;
 	}
 
+	private IEnumerable<GraphNode> GroupInstances( GraphNode group ) =>
+		History.UpdateInstances == null ? [group] : nodes.Where( n => n.IsInstanceOf( group ) );
+
+	internal void SetGroupDescription( GraphNode group, string value )
+	{
+		if ( string.IsNullOrWhiteSpace( value ) ) value = null;
+		foreach ( var peer in GroupInstances( group ) ) peer.SetGroupDescription( this, value );
+	}
+
 	public void RenameGroup( string id, string name )
 	{
 		if ( string.IsNullOrWhiteSpace( name ) ) throw new ArgumentException( "Enter a group name." );
-		FindGroup( id ).SetTitle( this, name );
+		SetTitle( FindGroup( id ), name );
 	}
 
 	/// <summary>Dissolve sibling groups together. Return their direct children for canvas selection.</summary>

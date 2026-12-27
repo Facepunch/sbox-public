@@ -14,6 +14,7 @@ internal sealed partial class GraphNode
 	private string sharedId;
 	// Two instances of the same group can be distinct members of a larger group.
 	internal string GroupSource => groupSource ?? SharedId;
+	internal bool IsInstanceOf( GraphNode group ) => Kind == GraphDocument.GroupType && GroupSource == group.GroupSource;
 	private string groupSource;
 	internal string ParameterSource { get; private set; }
 

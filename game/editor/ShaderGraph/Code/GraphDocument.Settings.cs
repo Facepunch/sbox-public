@@ -44,13 +44,14 @@ public enum RenderFace
 internal readonly record struct SurfaceSettings( NodeDomain Domain, ShadingModel Shading, BlendMode Blend, RenderFace Faces = RenderFace.Dynamic );
 
 /// <summary>Editable document fields. A null enum denotes an unrecognized import, distinct from an explicit repair to the default.</summary>
-internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? Blend, string Model, string MenuCategory = null, string FunctionName = null, RenderFace? Faces = null );
+internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? Blend, string Model, string MenuCategory = null, string FunctionName = null, RenderFace? Faces = null, string FunctionDescription = null );
 
 internal sealed partial class GraphDocument
 {
 	private readonly GraphOptions importedOptions;
 	private readonly AssetDomain assetDomain;
 	internal GraphOptions Options { get; private set; }
+	public (string Name, string Description) FunctionInfo => (FunctionName, FunctionDescription);
 	public bool IsSubgraph { get; }
 	public bool UsesLegacyTextureKeys { get; }
 	public NodeDomain Domain => assetDomain switch
@@ -84,10 +85,16 @@ internal sealed partial class GraphDocument
 		PreviewSettingsChanged?.Invoke( state, previous );
 	}
 
-	public string FunctionName
+	internal string FunctionName
 	{
 		get => Options.FunctionName;
 		set => History.SetOptions( this, Options with { FunctionName = string.IsNullOrWhiteSpace( value ) ? null : value.Trim() } );
+	}
+
+	internal string FunctionDescription
+	{
+		get => Options.FunctionDescription;
+		set => History.SetOptions( this, Options with { FunctionDescription = string.IsNullOrWhiteSpace( value ) ? null : value } );
 	}
 
 	internal string MenuCategory
@@ -143,7 +150,7 @@ internal sealed partial class GraphDocument
 			History.MarkShaderChanged();
 		}
 		if ( value.Faces != previous.Faces ) History.MarkShaderChanged();
-		if ( value.FunctionName != previous.FunctionName )
+		if ( value.FunctionName != previous.FunctionName || value.FunctionDescription != previous.FunctionDescription )
 		{
 			ownInterface = null;
 			InterfaceRevision++;

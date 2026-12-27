@@ -10,6 +10,19 @@ namespace Editor.ShaderGraph;
 
 internal static partial class GraphAssets
 {
+	internal static NodeDefinition FunctionEntry( string path, GraphOptions metadata )
+	{
+		var category = metadata.MenuCategory;
+		if ( string.IsNullOrWhiteSpace( category ) )
+			category = path.Contains( '/' ) ? path[..path.LastIndexOf( '/' )] : "Functions";
+
+		var title = string.IsNullOrWhiteSpace( metadata.FunctionName ) ? Path.GetFileNameWithoutExtension( path ).ToTitleCase() : metadata.FunctionName;
+		return new( path, [], [], Category: category, Title: title )
+		{
+			Icon = "functions", Description = metadata.FunctionDescription, Aliases = ["Shader Function"]
+		};
+	}
+
 	internal static List<NodeDefinition> FindFunctions( string root )
 	{
 		var functions = new List<NodeDefinition>();
@@ -19,15 +32,7 @@ internal static partial class GraphAssets
 			var path = Path.GetRelativePath( root, file ).Replace( Path.DirectorySeparatorChar, '/' );
 			try
 			{
-				var metadata = GraphDocument.ReadOptions( ReadAsset( file ) );
-				var category = metadata.MenuCategory;
-				if ( string.IsNullOrWhiteSpace( category ) )
-					category = path.Contains( '/' ) ? path[..path.LastIndexOf( '/' )] : "Functions";
-
-				functions.Add( new( path, [], [], Category: category, Title: metadata.FunctionName ?? Path.GetFileNameWithoutExtension( file ).ToTitleCase() )
-				{
-					Icon = "functions", Description = path, Aliases = ["Shader Function"]
-				} );
+				functions.Add( FunctionEntry( path, GraphDocument.ReadOptions( ReadAsset( file ) ) ) );
 			}
 			catch ( Exception e ) when ( e is IOException or JsonException or UnauthorizedAccessException )
 			{
