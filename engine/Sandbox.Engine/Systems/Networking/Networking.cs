@@ -374,6 +374,7 @@ public static partial class Networking
 			Log.Info( "Bootstrap Networking..." );
 			_appliedNetworkConditions = null;
 			_appliedSendRate = null;
+			_appliedDebug = null;
 		}
 	}
 
@@ -427,6 +428,17 @@ public static partial class Networking
 			_appliedSendRate = rate;
 	}
 
+	private static bool? _appliedDebug;
+
+	private static void UpdateDebugOutput()
+	{
+		if ( _appliedDebug == Debug || !SteamNative.NetworkingSockets.IsAvailable() )
+			return;
+
+		SteamNative.NetworkingUtils.SetDebugOutputEnabled( Debug );
+		_appliedDebug = Debug;
+	}
+
 	/// <summary>
 	/// Aggregate wire stats across all active non-local connections, expose them via
 	/// <see cref="LocalStats"/>, and feed them into the performance telemetry pipeline
@@ -473,6 +485,7 @@ public static partial class Networking
 	{
 		UpdateFakeLag();
 		UpdateSendRate();
+		UpdateDebugOutput();
 
 		try
 		{
