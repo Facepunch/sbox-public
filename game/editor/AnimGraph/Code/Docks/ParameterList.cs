@@ -97,11 +97,6 @@ public class ParameterList : Panel
 			row.Content.Style.PaddingRight = 8;
 			preview.Style.MinWidth = 0;
 			row.UserData = preview;
-			row.AddEventListener( "ondragend", e =>
-			{
-				if ( e is UI.DragEvent drag && row.RowIndex >= 0 && _tree.GetRowItem( row.RowIndex ) is IParameter parameter )
-					_window.GraphAt( drag.ScreenPosition )?.PlaceParameter( parameter, drag.ScreenPosition );
-			} );
 		}
 
 		if ( item is string group )

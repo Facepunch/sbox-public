@@ -1,3 +1,4 @@
+using Editor.Graphs;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
 using UI = Sandbox.UI;
@@ -6,7 +7,7 @@ namespace Editor.AnimGraph;
 
 /// <summary>
 /// Dock panel listing the animation clips compiled against the graph's target skeleton.
-/// Items can be dragged onto the graph to create AnimationClip nodes.
+/// Items can be dragged onto the graph to create animation clip or pose nodes.
 /// </summary>
 public class ClipList : Panel, AssetSystem.IEventListener
 {
@@ -19,7 +20,6 @@ public class ClipList : Panel, AssetSystem.IEventListener
 	private readonly UI.Button _used;
 	private ClipFilter _typeFilter;
 	private bool _usedOnly;
-	internal Action<IReadOnlyList<string>, Vector2> ClipsDropped { get; set; }
 	private readonly bool _editing;
 	private readonly Dictionary<string, ClipMetadata> _metadata = new( StringComparer.OrdinalIgnoreCase );
 	private string _lastSkeleton;
@@ -80,14 +80,25 @@ public class ClipList : Panel, AssetSystem.IEventListener
 			details.Style.Opacity = 0.65f;
 			details.Style.MarginRight = 8;
 			row.UserData = details;
-			row.AddEventListener( "ondragend", e =>
-			{
-				if ( e is not UI.DragEvent drag || row.RowIndex < 0 ) return;
-				var clipPath = _listView.GetRowItem( row.RowIndex );
-				ClipsDropped?.Invoke( _listView.IsSelected( clipPath ) ? _listView.Selection.ToArray() : [clipPath], drag.ScreenPosition );
-			} );
 		}
 		details.Text = clip.Timing;
+	}
+
+	internal Node[] CreateNodes( int row, Vector2 position )
+	{
+		var path = _listView.GetRowItem( row );
+		// The tree retains selections hidden by the search filter.
+		IEnumerable<string> paths = _listView.Selection.Count > 1 && _listView.IsSelected( path )
+			? _listView.Roots.Where( _listView.IsSelected )
+			: [path];
+		return paths.Select( (clip, index) =>
+		{
+			Node node = GetMetadata( clip ).FrameCount == 1
+				? new Nodes.AnimationPoseNode { AnimationName = clip }
+				: new Nodes.AnimationClipNode { AnimationName = clip };
+			node.Position = position + new Vector2( 0, index * 5 * GraphCanvas.GridSpacing );
+			return node;
+		} ).ToArray();
 	}
 
 	internal void SetGraph( Data graph )
