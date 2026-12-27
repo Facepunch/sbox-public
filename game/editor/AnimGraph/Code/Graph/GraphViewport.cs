@@ -189,7 +189,7 @@ internal abstract class GraphViewport : Panel
 	public override void OnMouseWheel( Vector2 value )
 	{
 		if ( Zoom <= 0 || _panning ) return;
-		_zoomTarget = ClampZoom( _zoomTarget * MathF.Pow( 1.15f, Math.Clamp( value.y, -5, 5 ) ) );
+		_zoomTarget = ClampZoom( _zoomTarget * MathF.Pow( 1.15f, Math.Clamp( -value.y, -5, 5 ) ) );
 		_zoomAnchor = Pointer;
 		_zoomAnchorGraph = FromCanvas( Pointer );
 	}

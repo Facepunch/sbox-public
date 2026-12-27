@@ -94,7 +94,7 @@ internal sealed class ClipEventLanes : TimelineCanvas
 	public override void OnMouseWheel( Vector2 delta )
 	{
 		if ( delta.x != 0 ) Pan( -delta.x * 60 );
-		else if ( WheelModifiers.Contains( KeyboardModifiers.Ctrl ) ) Zoom( delta.y * 0.5f, Pointer.x - HeaderWidth );
+		else if ( WheelModifiers.Contains( KeyboardModifiers.Ctrl ) ) Zoom( -delta.y * 0.5f, Pointer.x - HeaderWidth );
 		else if ( WheelModifiers.Contains( KeyboardModifiers.Alt ) )
 		{
 			Scrubbed?.Invoke( (MathF.Round( Playhead * Geometry.LastFrame ) + MathF.Sign( delta.y )).Clamp( 0, Geometry.LastFrame ) / Geometry.LastFrame );
