@@ -25,8 +25,7 @@ internal sealed partial class GraphDocument
 
 	private static void UpgradeLegacyNodes( JsonObject asset, JsonArray nodes )
 	{
-		// The old preview started with a sky and a black clear color. New documents
-		// use a flat background, so make the old defaults explicit on import.
+		// Preserve the original sky and black clear color on import.
 		if ( asset["PreviewSettings"] == null ) asset["PreviewSettings"] = new JsonObject();
 		if ( asset["PreviewSettings"] is JsonObject scene )
 		{

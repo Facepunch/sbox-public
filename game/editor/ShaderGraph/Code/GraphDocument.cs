@@ -193,6 +193,8 @@ internal sealed partial class GraphDocument : IShaderGraph
 		var asset = new JsonObject { [VersionKey] = CurrentVersion, ["nodes"] = new JsonArray() };
 		if ( function ) asset["IsSubgraph"] = true;
 		if ( domain != AssetDomain.Surface ) asset["Domain"] = domain.ToString();
+		if ( domain != AssetDomain.Sky )
+			asset["PreviewSettings"] = new JsonObject { [nameof(PreviewState.ShowGround)] = true, [nameof(PreviewState.ShowSkybox)] = true };
 		var document = new GraphDocument( asset );
 		document.AddNode( function ? "FunctionResult" : "Result" );
 		return document;
