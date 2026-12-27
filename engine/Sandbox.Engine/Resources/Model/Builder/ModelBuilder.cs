@@ -70,9 +70,9 @@ public sealed partial class ModelBuilder
 	// Importers can supply additional native data once the meshes and bones exist.
 	internal unsafe Model CreateInternal( Action<NativeEngine.ModelBuilder> configure )
 	{
-		// ApplyBones gives each mesh every bone, so a mesh a model has may first move to a native mesh of its own. Before morphs.
+		// ApplyBones gives each mesh every bone and attachment, so a mesh a model has may first move to a native mesh of its own. Before morphs.
 		foreach ( var mesh in meshes.Where( m => m.IsValid() ).Distinct() )
-			mesh.BuildingModel( bones.Any( b => !b.Attachment ) );
+			mesh.BuildingModel( bones.Count > 0 );
 		ApplyMorphTargets();
 
 		var modelBuilder = NativeEngine.ModelBuilder.Create();
