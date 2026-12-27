@@ -54,6 +54,24 @@ public partial class GraphCanvas : CanvasPanel
 	protected override bool CanNavigate => origin != null || !IsEditing;
 	protected override bool IsPanButton( string button ) => origin == null && base.IsPanButton( button );
 
+	// Match the Qt graph editors. Frame All can go wider for a large graph.
+	private const float MinZoom = 0.1f;
+	private const float MaxZoom = 5f;
+
+	public override void OnMouseWheel( Vector2 value )
+	{
+		if ( !CanNavigate || IsPanning || IsBoxSelecting || !Viewport.IsInside( MousePosition ) ) return;
+
+		var scale = Viewport.Size * ScaleFromScreen / (ViewMax - ViewMin);
+		var zoom = Math.Min( scale.x, scale.y );
+		var steps = Math.Clamp( value.y != 0 ? value.y : value.x, -5, 5 );
+		var target = zoom / MathF.Pow( 1.15f, steps );
+
+		// If framing or resizing put us outside the limits, allow a smooth return without jumping.
+		target = Math.Clamp( target, Math.Min( zoom, MinZoom ), Math.Max( zoom, MaxZoom ) );
+		if ( target != zoom ) ZoomAt( MousePosition, zoom / target );
+	}
+
 	public GraphCanvas()
 	{
 		Style.FlexGrow = 1;
