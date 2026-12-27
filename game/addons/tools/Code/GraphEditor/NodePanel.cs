@@ -307,11 +307,11 @@ public sealed class NodePanel : CanvasPanel.Handle
 			AddClass( "input-heading" );
 			arrow = Add.Icon( "chevron_right" );
 			Add.Label( name );
-			SetExpanded( CookieKey is {} key && ProjectCookie.Get( key, false ) );
+			SetExpanded( CookieKey is { } key && ProjectCookie.Get( key, false ) );
 		}
 
 		// Save As can give the same canvas a new path while this heading is mounted.
-		private string CookieKey => node.Canvas is GraphCanvas { DocumentPath: { Length: > 0 } path } && node.Item.NodeId is {} id
+		private string CookieKey => node.Canvas is GraphCanvas { DocumentPath: { Length: > 0 } path } && node.Item.NodeId is { } id
 			? $"GraphCanvas.Inputs.{path}.{id}.{name}" : null;
 
 		private void SetExpanded( bool open )
@@ -345,7 +345,7 @@ public sealed class NodePanel : CanvasPanel.Handle
 		{
 			e.StopPropagation();
 			SetExpanded( !expanded );
-			if ( CookieKey is {} key ) ProjectCookie.Set( key, expanded );
+			if ( CookieKey is { } key ) ProjectCookie.Set( key, expanded );
 		}
 
 		public override void OnLayout( ref Rect rect )

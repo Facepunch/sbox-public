@@ -1,3 +1,4 @@
+using Borealis.Source2.Materials;
 using Editor;
 using NativeEngine;
 using Sandbox.Internal;
@@ -195,6 +196,11 @@ public class BarkMaterialUpgraderTests
 
 				return null;
 			}
+
+			// The standalone reader must apply the same upgrade to the original compiled data.
+			var material = MaterialFile.ReadData( data.Save() );
+			int? flag = material.IntAttributes.TryGetValue( "VertexNeedsPropOrigin", out var propOrigin ) ? propOrigin : null;
+			Assert.AreEqual( expectedFlag, flag, scenario );
 
 			var original = data.FindMember( "m_intAttributes" ).Save();
 			CompiledAssetUpgrader.UpgradeCompiled( "materials/plant.vmat_c", data );
