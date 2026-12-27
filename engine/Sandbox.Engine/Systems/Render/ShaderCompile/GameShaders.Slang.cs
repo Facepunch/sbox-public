@@ -44,10 +44,12 @@ internal static partial class GameShaders
 		var resourceName = (ResourcePrefix + relativePath.WithExtension( "shader" )).ToLowerInvariant();
 		var slangPath = Path.Combine( CacheFolder, resourceName );
 
-		var compiled = await Gated( token, async cancel =>
+		var folder = Path.GetDirectoryName( slangPath );
+		var files = siblings.Select( s => Path.GetFullPath( s.Name, folder ) ).Append( Path.GetFullPath( slangPath ) ).ToList();
+
+		var compiled = await Gated( files, token, async cancel =>
 		{
 			// A compiled file of another kind from an older engine goes, so the Slang compile is what the name finds
-			var folder = Path.GetDirectoryName( slangPath );
 			Directory.CreateDirectory( folder );
 			if ( File.Exists( slangPath + "_c" ) && !ShaderFormat.IsSlangCompiledFile( slangPath + "_c" ) ) File.Delete( slangPath + "_c" );
 			var wrote = await WriteSlangSources( slangPath, source, siblings, cancel );

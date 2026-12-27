@@ -19,6 +19,12 @@ internal static partial class GameShaders
 	const string ResourcePrefix = "compiled/";
 
 	static readonly SemaphoreSlim gate = new( 1, 1 );
+	static readonly int maxCompiles = SlangCompiler.CompileThreads;
+	static readonly SemaphoreSlim compiles = new( maxCompiles, maxCompiles );
+
+	/// <summary>The files compiled since the game started, a compile that writes one again runs alone.</summary>
+	static readonly HashSet<string> compiledFiles = new( StringComparer.OrdinalIgnoreCase );
+
 	static CancellationTokenSource session = new();
 	static bool clearedCache;
 	static int anonymousCount;
@@ -129,15 +135,31 @@ internal static partial class GameShaders
 	}
 
 	/// <summary>
-	/// One compile at a time, a compile already uses half the cores. Stops when the game closes.
+	/// As many compiles at a time as Slang has threads, a compile only uses one for each of its stages. One that writes
+	/// <paramref name="files"/> another could be reading runs alone. So does a game's first, the last game's can still be
+	/// running. Stops when the game closes.
 	/// </summary>
-	static async Task<T> Gated<T>( CancellationToken token, Func<CancellationToken, Task<T>> run )
+	static async Task<T> Gated<T>( IReadOnlyList<string> files, CancellationToken token, Func<CancellationToken, Task<T>> run )
 	{
 		using var cancel = CancellationTokenSource.CreateLinkedTokenSource( token, session.Token );
-		await gate.WaitAsync( cancel.Token );
+		var taken = 0;
 
 		try
 		{
+			await gate.WaitAsync( cancel.Token );
+
+			try
+			{
+				var first = compiledFiles.Count == 0;
+				var written = files.Count( compiledFiles.Add );
+				var wanted = first || written < files.Count ? maxCompiles : 1;
+				for ( ; taken < wanted; taken++ ) await compiles.WaitAsync( cancel.Token );
+			}
+			finally
+			{
+				gate.Release();
+			}
+
 			// Whatever is left from the last run would load before it's compiled again
 			if ( !clearedCache )
 			{
@@ -149,7 +171,7 @@ internal static partial class GameShaders
 		}
 		finally
 		{
-			gate.Release();
+			if ( taken > 0 ) compiles.Release( taken );
 		}
 	}
 
@@ -161,6 +183,7 @@ internal static partial class GameShaders
 		session.Cancel();
 		session.Dispose();
 		session = new();
+		compiledFiles.Clear();
 
 		RemoveSlangLinks();
 
