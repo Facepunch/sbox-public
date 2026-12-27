@@ -485,7 +485,7 @@ namespace Sandbox
 			if ( !float.TryParse( w, NumberStyles.Float, CultureInfo.InvariantCulture, out outval ) )
 				return false;
 
-			Pointer += w.Length;
+			Pointer = p.Pointer;
 
 			// if it ends in f, skip it
 			if ( Current == 'f' )
