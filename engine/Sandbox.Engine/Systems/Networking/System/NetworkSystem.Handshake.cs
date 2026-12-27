@@ -461,15 +461,14 @@ internal partial class NetworkSystem
 			return;
 		}
 
-		// Only read a scene already registered locally. The peer never supplies a path.
-		var file = msg.SceneResource == 0 ? null : Game.Resources.GetByIdLong<SceneFile>( msg.SceneResource );
-		var read = SnapshotBaseline.Reader( file );
-		var baseline = read is null ? null : SnapshotReaders.StartNew( read );
-
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
 		if ( !IsWaitingForTables() ) return;
-		var prepared = baseline is null ? null : await baseline;
+
+		// Only read a scene already registered locally. The peer never supplies a path.
+		var file = msg.SceneResource == 0 ? null : Game.Resources.GetByIdLong<SceneFile>( msg.SceneResource );
+		var read = SnapshotBaseline.Reader( file );
+		var prepared = read is null ? null : await SnapshotReaders.StartNew( read );
 		if ( !IsWaitingForTables() ) return;
 
 		log.Trace( $"Game Network System: {GameSystem}" );
