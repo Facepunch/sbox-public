@@ -726,9 +726,10 @@ public sealed class ShaderStage
 
 	static AddressMode Address( int value ) => value switch
 	{
-		1 or 4 => AddressMode.Mirror,
+		1 => AddressMode.Mirror,
 		2 => AddressMode.Clamp,
 		3 => AddressMode.Border,
+		4 => AddressMode.MirrorOnce,
 		_ => AddressMode.Wrap,
 	};
 

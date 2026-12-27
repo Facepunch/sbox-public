@@ -1406,7 +1406,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	static AddressMode Address( TextureAddressMode mode ) => mode switch
 	{
-		TextureAddressMode.Mirror or TextureAddressMode.MirrorOnce => AddressMode.Mirror,
+		TextureAddressMode.Mirror => AddressMode.Mirror,
+		TextureAddressMode.MirrorOnce => AddressMode.MirrorOnce,
 		TextureAddressMode.Clamp => AddressMode.Clamp,
 		TextureAddressMode.Border => AddressMode.Border,
 		_ => AddressMode.Wrap,

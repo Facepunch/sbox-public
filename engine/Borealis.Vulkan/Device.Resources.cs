@@ -1020,7 +1020,7 @@ public sealed unsafe partial class Device
 
 	ulong MakeSampler( in SamplerInfo info, out float anisotropy, out float mipBias )
 	{
-		static int Address( AddressMode mode ) => mode switch { AddressMode.Mirror => 1, AddressMode.Clamp => 2, AddressMode.Border => 3, _ => 0 };
+		int Address( AddressMode mode ) => mode switch { AddressMode.Mirror => 1, AddressMode.Clamp => 2, AddressMode.Border => 3, AddressMode.MirrorOnce => Capabilities.MirrorOnce ? 4 : 1, _ => 0 };
 
 		anisotropy = Math.Max( Math.Min( Math.Min( info.MaxAnisotropy, Capabilities.MaxAnisotropy ), AnisotropyLimit ), 1 );
 		mipBias = info.MipBias + (TakesGlobalMipBias( info ) ? GlobalMipBias : 0);

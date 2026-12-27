@@ -135,6 +135,9 @@ public enum AddressMode
 
 	/// <summary>The border colour (transparent black).</summary>
 	Border,
+
+	/// <summary>Mirrored once, then the edge texel.</summary>
+	MirrorOnce,
 }
 
 /// <summary>

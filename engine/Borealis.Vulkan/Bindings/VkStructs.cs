@@ -394,6 +394,7 @@ internal unsafe struct VkPhysicalDeviceVulkan12Features
 	public void* pNext;
 	public fixed uint values[47];
 
+	public const int SamplerMirrorClampToEdge = 0;
 	public const int DrawIndirectCount = 1;
 	public const int ShaderFloat16 = 7;
 	public const int ShaderInt8 = 8;
