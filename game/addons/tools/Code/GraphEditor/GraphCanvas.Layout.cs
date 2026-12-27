@@ -308,6 +308,20 @@ public partial class GraphCanvas
 		UpdateViews();
 	}
 
+	private const string DotGridKey = "GraphCanvas.DotGrid";
+	private static bool? dotGrid;
+
+	/// <summary>Draw dots in place of grid lines in all graph editors.</summary>
+	public static bool DotGrid
+	{
+		get => dotGrid ??= EditorCookie.Get( DotGridKey, false );
+		set
+		{
+			dotGrid = value;
+			EditorCookie.Set( DotGridKey, value );
+		}
+	}
+
 	private const string SimplifyNodesKey = "GraphCanvas.SimplifyNodes";
 	private static bool? simplifyNodes;
 

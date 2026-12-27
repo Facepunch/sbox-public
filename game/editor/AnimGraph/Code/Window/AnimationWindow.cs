@@ -172,10 +172,20 @@ public abstract class AnimationWindow : AnimationPanel
 		}
 	}
 
+	private sealed class SavePrompt( AnimationWindow window, Panel owner ) : AnimationPopup( owner, 350, PositionMode.BelowLeft )
+	{
+		public override void OnLayout( ref Rect rect )
+		{
+			base.OnLayout( ref rect );
+			AnchorRect = new Rect( window.Box.Rect.Center - rect.Size * 0.5f, Vector2.Zero );
+			PopupSourceOffset = 0;
+		}
+	}
+
 	protected bool AskSave( Panel owner, string name, Func<Task<bool>> save, Action finish )
 	{
 		if ( _confirmation is { IsValid: true, IsDeleting: false } ) return false;
-		var popup = _confirmation = new AnimationPopup( owner, 350, UI.Popup.PositionMode.BelowLeft );
+		var popup = _confirmation = new SavePrompt( this, owner );
 		popup.Style.Padding = 14;
 		popup.Add.Label( $"Save changes to {name}?" );
 		var actions = popup.Add.Panel();

@@ -156,7 +156,7 @@ public sealed partial class View
 		{
 			if ( Panel == null || IsBackdrop ) return;
 			var highlight = Node.HighlightOutlineColor;
-			Panel.Style.BorderColor = highlight.a > 0 ? highlight : (Color?)null;
+			Panel.Outline = highlight.a > 0 ? highlight : (Color?)null;
 			if ( Node is StateMachineLayerNode layer && _weight != null )
 				_weight.Text = layer.HasLiveLayerWeight ? layer.LiveLayerWeight.ToString( "0.00" ) : "–";
 			foreach ( var port in Outputs )

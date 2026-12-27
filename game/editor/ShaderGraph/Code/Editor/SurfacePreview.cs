@@ -18,6 +18,7 @@ internal sealed partial class SurfacePreview : IDisposable
 	private ModelRenderer previewMesh;
 	// Sky passes read view attributes. Surface and post-process previews bind per model.
 	private RenderAttributes Attributes => previewMesh?.Attributes ?? Scene.RenderAttributes;
+	private AmbientLight ambient;
 	private DirectionalLight light;
 	private SkyBox2D sky;
 	// SkyBox2D checks asset metadata that in-memory shaders lack. Use its renderer directly.
@@ -240,7 +241,7 @@ internal sealed partial class SurfacePreview : IDisposable
 				Camera.AddCommandList( postProcess, Stage.AfterPostProcess, 1000 );
 			}
 			// Keep the shadow side readable while leaving highlight detail on white materials.
-			new GameObject().AddComponent<AmbientLight>().Color = new Color( 0.18f, 0.18f, 0.18f );
+			ambient = new GameObject().AddComponent<AmbientLight>();
 			light = new GameObject().AddComponent<DirectionalLight>();
 			light.Intensity = 0.6f;
 			light.WorldRotation = Rotation.From( 30, 20, 0 );
@@ -262,6 +263,8 @@ internal sealed partial class SurfacePreview : IDisposable
 	{
 		if ( state.BackgroundColor != previous?.BackgroundColor ) Camera.BackgroundColor = state.BackgroundColor;
 		if ( state.Tint != previous?.Tint ) previewMesh.Tint = state.Tint;
+		if ( state.AmbientColor != previous?.AmbientColor ) ambient.Color = state.AmbientColor;
+		if ( state.SunColor != previous?.SunColor ) light.LightColor = state.SunColor;
 		if ( state.EnableShadows != previous?.EnableShadows ) light.Shadows = state.EnableShadows;
 		if ( state.ShowGround != previous?.ShowGround ) ShowGround( state.ShowGround );
 		if ( state.ShowSkybox != previous?.ShowSkybox ) ShowSkybox( state.ShowSkybox );

@@ -57,7 +57,7 @@ public class NodeItem( string title, string icon, Color color )
 	{
 		Panel = canvas.Content.AddChild( new NodePanel( this ) );
 		Panel.Place( Position );
-		Panel.SetClass( "selected", canvas.IsSelected( this ) );
+		Panel.SetSelected( canvas.IsSelected( this ) );
 		Build( Panel );
 		if ( Reroute is { } reroute ) ShowRerouteLabel( reroute.Label );
 	}
@@ -274,6 +274,26 @@ public sealed class NodePanel : CanvasPanel.Handle
 		SetNeedsFinalLayout();
 	}
 
+	private Color? outline;
+
+	/// <summary>Selection takes precedence over the node's runtime outline.</summary>
+	public Color? Outline
+	{
+		get => outline;
+		set
+		{
+			if ( outline == value ) return;
+			outline = value;
+			if ( !HasClass( "selected" ) ) Style.BorderColor = value;
+		}
+	}
+
+	internal void SetSelected( bool selected )
+	{
+		SetClass( "selected", selected );
+		Style.BorderColor = selected ? null : outline;
+	}
+
 	public override void FinalLayout( Vector2 offset )
 	{
 		base.FinalLayout( offset + Item.Position * ScaleToScreen );
@@ -293,6 +313,8 @@ public sealed class NodePanel : CanvasPanel.Handle
 	protected override void OnDoubleClick( MousePanelEvent e )
 	{
 		if ( e.Button != "mouseleft" ) return;
+		// Navigation can hide this handle before it receives mouse-up.
+		FinishDrag( cancelled: true );
 		Item.Activate();
 		e.StopPropagation();
 	}

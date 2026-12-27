@@ -145,6 +145,7 @@ public partial class Window
 		BuildVariationMenu( menu.AddMenu( "Variation", "call_split" ) );
 		menu.AddSeparator();
 		menu.AddOption( "Grid-Aligned Wires", value => View.EnableGridAlignedWires = value ).Checked = View.EnableGridAlignedWires;
+		menu.AddOption( "Dot Grid", value => GraphCanvas.DotGrid = value ).Checked = GraphCanvas.DotGrid;
 		menu.AddOption( "Simplify Nodes When Zoomed Out", value => GraphCanvas.SimplifyNodes = value ).Checked = GraphCanvas.SimplifyNodes;
 		menu.AddOption( "Frame Selection", "center_focus_strong", CenterOnSelection ).Shortcut = "F";
 		menu.AddOption( "Fit All", "fit_screen", FitCurrentView );

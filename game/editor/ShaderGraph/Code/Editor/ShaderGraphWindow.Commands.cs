@@ -67,7 +67,20 @@ public sealed partial class ShaderGraphWindow
 			m.Clear();
 			foreach ( var path in RecentFiles )
 				m.AddOption( path, () => _ = OpenGraph( path ) );
-			if ( !m.HasOptions ) m.AddOption( "No recent files" ).Enabled = false;
+			if ( !m.HasOptions )
+			{
+				m.AddOption( "No recent files" ).Enabled = false;
+				return;
+			}
+
+			m.AddSeparator();
+			m.AddOption( "Clear Recent Files...", "delete_sweep", () =>
+			{
+				ProjectCookie.Set( RecentFilesKey, new List<string>() );
+				start?.Delete( true );
+				start = null;
+				ShowStartIfEmpty();
+			} );
 		};
 		file.AddMenu( "Recover Unsaved Graph", "restore" ).AboutToShow += RecoveryMenu;
 		file.AddSeparator();
@@ -128,6 +141,8 @@ public sealed partial class ShaderGraphWindow
 			EditorCookie.Set( "ShaderGraph.GridWires", enabled );
 			foreach ( var page in documents.Values ) page.ApplyGridSettings();
 		} ).Checked = GridWires;
+		var dotGrid = view.AddOption( "Dot Grid", value => GraphCanvas.DotGrid = value );
+		view.AboutToShow += _ => dotGrid.Checked = GraphCanvas.DotGrid;
 		var simplify = view.AddOption( "Simplify Nodes When Zoomed Out", value => GraphCanvas.SimplifyNodes = value );
 		view.AboutToShow += _ => simplify.Checked = GraphCanvas.SimplifyNodes;
 		Command( view, "Shader Statistics", "bar_chart", ShowStatistics, enabled: _ => !statistics.Disabled );
@@ -420,7 +435,7 @@ public sealed partial class ShaderGraphWindow
 			if ( !closing && Current == page && assets is [var asset] )
 				page.SetPreviewModel( asset.Path );
 		};
-		picker.Show();
+		picker.ShowFor( this );
 		if ( PreviewPrimitive.Find( page.Document.PreviewModel ) == null )
 			picker.SetSelection( page.Document.PreviewModel );
 	}

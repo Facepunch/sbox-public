@@ -127,7 +127,7 @@ internal sealed partial class GraphDocument
 
 /// <summary>Imported preview fields are left intact until a changed value needs to be saved.</summary>
 internal readonly record struct PreviewState( bool ShowGround, bool ShowSkybox, bool EnableShadows,
-	bool RenderBackfaces, Color BackgroundColor, Color Tint )
+	bool RenderBackfaces, Color BackgroundColor, Color Tint, Color SunColor, Color AmbientColor )
 {
 	internal static PreviewState Read( JsonObject asset, Color background )
 	{
@@ -137,7 +137,9 @@ internal readonly record struct PreviewState( bool ShowGround, bool ShowSkybox, 
 
 		return new( Flag( nameof(ShowGround) ), Flag( nameof(ShowSkybox) ),
 			Flag( nameof(EnableShadows), true ), Flag( nameof(RenderBackfaces) ),
-			GraphNumbers.ReadColor( data?[nameof(BackgroundColor)] ) ?? background, GraphNumbers.ReadColor( data?[nameof(Tint)] ) ?? Color.White );
+			GraphNumbers.ReadColor( data?[nameof(BackgroundColor)] ) ?? background, GraphNumbers.ReadColor( data?[nameof(Tint)] ) ?? Color.White,
+			GraphNumbers.ReadColor( data?[nameof(SunColor)] ) ?? Color.White,
+			GraphNumbers.ReadColor( data?[nameof(AmbientColor)] ) ?? new Color( 0.18f, 0.18f, 0.18f ) );
 	}
 
 	internal JsonObject Write( JsonNode source, PreviewState original )
@@ -148,6 +150,8 @@ internal readonly record struct PreviewState( bool ShowGround, bool ShowSkybox, 
 		if ( EnableShadows != original.EnableShadows ) data[nameof(EnableShadows)] = EnableShadows;
 		if ( RenderBackfaces != original.RenderBackfaces ) data[nameof(RenderBackfaces)] = RenderBackfaces;
 		if ( BackgroundColor != original.BackgroundColor ) data[nameof(BackgroundColor)] = GraphNumbers.FormatColor( BackgroundColor );
+		if ( SunColor != original.SunColor ) data[nameof(SunColor)] = GraphNumbers.FormatColor( SunColor );
+		if ( AmbientColor != original.AmbientColor ) data[nameof(AmbientColor)] = GraphNumbers.FormatColor( AmbientColor );
 		if ( Tint != original.Tint ) data[nameof(Tint)] = GraphNumbers.FormatColor( Tint );
 		return data;
 	}
