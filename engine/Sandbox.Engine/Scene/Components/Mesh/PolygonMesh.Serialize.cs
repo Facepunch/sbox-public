@@ -178,7 +178,10 @@ public partial class PolygonMesh
 			writer.WritePropertyName( "Materials" );
 			writer.WriteStartArray();
 			for ( int i = 0; i < mesh._materialsById.Count; i++ )
-				writer.WriteStringValue( mesh._materialsById[i].Name );
+			{
+				var material = mesh._materialsById[i];
+				writer.WriteStringValue( material.IsRuntime ? material.Name : material.ResourcePath );
+			}
 			writer.WriteEndArray();
 		}
 
