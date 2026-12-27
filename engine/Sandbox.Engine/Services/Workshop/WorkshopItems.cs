@@ -170,6 +170,12 @@ internal sealed class WorkshopItems
 					updated.ResourcesReady = true;
 					StringTable.Set( updated.Id.ToString( CultureInfo.InvariantCulture ), updated );
 				}
+
+				// Announce the compatibility list so developer-session clients without the package can
+				// validate required addons. Empty list is sent when nothing is accepted, so clients don't
+				// fall back to a permissive default.
+				var targets = Application.GamePackage?.Info.CompatibleAddonTargets ?? [];
+				WorkshopAddons.CompatibleTargetsTable.SetJson( "targets", targets );
 			}
 
 			committed = true;
@@ -468,7 +474,7 @@ internal sealed class WorkshopItems
 			token.ThrowIfCancellationRequested();
 			var validContent = item.TypeName == "addon"
 				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent,
-					Application.GamePackage?.Info.CompatibleAddonTargets, addons is null ? null : addon )
+					Application.GamePackage?.Info.CompatibleAddonTargets ?? WorkshopAddons.GetNetworkCompatibleTargets(), addons is null ? null : addon )
 				: mount.Metadata is { } metadata && string.Equals( metadata.TypeName, item.TypeName, StringComparison.OrdinalIgnoreCase );
 			if ( !validContent )
 				throw new InvalidDataException( $"Workshop item {id} is not valid {item.TypeName} content for this game." );

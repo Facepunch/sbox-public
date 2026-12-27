@@ -72,6 +72,26 @@ public partial class ScriptLoadingTests
 	}
 
 	[TestMethod]
+	public void WorkshopNetworkCompatibilityListIsAcceptedWithoutLocalPackage()
+	{
+		WorkshopAddons.CompatibleTargetsTable.SetJson( "targets", new[] { "org.game" } );
+
+		try
+		{
+			var published = WorkshopAddons.GetNetworkCompatibleTargets();
+			CollectionAssert.AreEqual( new[] { "org.game" }, published );
+
+			var metadata = new WorkshopItemMetaData { TypeName = "addon", Meta = "{\"ParentPackage\":\"org.game\"}" };
+			var item = new Storage.QueryItem { Id = 6, Tags = ["addon", "target_ident:org.game"] };
+			Assert.IsTrue( WorkshopAddons.IsAddonMetadataForGame( metadata, "org.other", published, item ) );
+		}
+		finally
+		{
+			WorkshopAddons.CompatibleTargetsTable.Reset();
+		}
+	}
+
+	[TestMethod]
 	public void WorkshopStartupBatchesFailedSubscriptionPages()
 	{
 		var result = new Storage.QueryResult { Failed = true, FailedIds = [] };

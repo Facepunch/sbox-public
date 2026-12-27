@@ -258,25 +258,33 @@
     async Task More()
     {
         var search = activeQuery;
-        if ( loading || search is null || page?.HasMoreResults() == false ) return;
+        if ( loading || search is null ) return;
         loading = true;
         error = null;
 
         try
         {
-            var next = await (page is null ? search.Run() : page.GetNextResults());
-            if ( search != activeQuery || !IsValid ) return;
-            if ( next.Failed )
+            while ( true )
             {
-                error = "Couldn't load addons. Please try again.";
-                return;
+                var next = await (page is null ? search.Run() : page.GetNextResults());
+                if ( search != activeQuery || !IsValid ) return;
+                if ( next.Failed )
+                {
+                    error = "Couldn't load addons. Please try again.";
+                    return;
+                }
+
+                page = next;
+
+                var ids = found.Select( x => x.Id ).ToHashSet();
+                var kept = next.Items.Where( x => ids.Add( x.Id ) && (compatibleTargets.Length == 0 || MenuUtility.IsAddonForGame( x, loadedFor, compatibleTargets )) ).ToList();
+                found.AddRange( kept );
+                EnabledFirst();
+
+                // A page may have items but yield none that pass our filter. Keep fetching while Steam
+                // has more results so valid addons on later pages aren't hidden behind an empty grid.
+                if ( found.Count > 0 || !page.HasMoreResults() ) break;
             }
-
-            page = next;
-
-            var ids = found.Select( x => x.Id ).ToHashSet();
-            found.AddRange( next.Items.Where( x => ids.Add( x.Id ) && (compatibleTargets.Length == 0 || MenuUtility.IsAddonForGame( x, loadedFor, compatibleTargets )) ) );
-            EnabledFirst();
         }
         catch ( Exception e )
         {

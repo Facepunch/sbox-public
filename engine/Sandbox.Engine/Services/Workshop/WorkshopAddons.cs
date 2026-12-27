@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Text.Json;
+using Sandbox.Network;
 
 namespace Sandbox;
 
@@ -10,6 +11,22 @@ internal static class WorkshopAddons
 {
 	static CookieContainer addonSettings;
 	static CookieContainer AddonSettings => addonSettings ??= new( "workshop-addons", true );
+
+	/// <summary>
+	/// Host-published compatibility list. Sent to clients before required Workshop items are validated so
+	/// developer-session clients without the game's package can still accept inherited addons.
+	/// </summary>
+	internal static readonly StringTable CompatibleTargetsTable = new( "CompatibleAddonTargets", false );
+
+	/// <summary>
+	/// The list published by the host. Null if no host has announced one (clients fall back to their own
+	/// package; a server with no compatible targets sends an empty list to ensure consistent behaviour).
+	/// </summary>
+	internal static string[] GetNetworkCompatibleTargets()
+	{
+		if ( !CompatibleTargetsTable.Entries.TryGetValue( "targets", out var entry ) ) return null;
+		return entry.ReadJson<string[]>();
+	}
 
 	/// <summary>
 	/// Subscribed addons targeting this game that the user has left enabled.

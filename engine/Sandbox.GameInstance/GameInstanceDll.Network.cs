@@ -298,6 +298,7 @@ internal partial class GameInstanceDll
 		//
 		system.InstallTable( ConfigTable );
 		ConfigTable.PostNetworkUpdate = UpdateConfigFromNetworkTable;
+		system.InstallTable( WorkshopAddons.CompatibleTargetsTable );
 	}
 
 	IEnumerable<(NetworkAssetMount Mount, long Version)> NetworkSources()
