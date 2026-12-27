@@ -94,6 +94,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 			var node = entry?.AsObject() ?? throw new InvalidDataException( "Empty node." );
 			var model = GraphNode.Read( node );
 			if ( hasOriginals && source.MoveNext() ) model.FrozenFields = source.Current;
+			if ( model.Kind == "SubgraphNode" ) model.ResolveFunction();
 			Register( model, prepareLayout );
 			nodes.Add( model );
 			if ( prepareLayout && node[ParentKey] != null ) hasParents = true;

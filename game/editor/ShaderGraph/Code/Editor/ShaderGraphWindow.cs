@@ -274,7 +274,11 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		return functions ??= System.Threading.Tasks.Task.Run( () => GraphAssets.FindFunctions( root ) );
 	}
 
-	void AssetSystem.IEventListener.OnAssetSystemChanges() => functions = null;
+	void AssetSystem.IEventListener.OnAssetSystemChanges()
+	{
+		functions = null;
+		foreach ( var page in documents.Values ) page.RefreshFunctionPaths();
+	}
 
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{

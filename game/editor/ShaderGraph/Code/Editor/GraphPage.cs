@@ -223,6 +223,23 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 		catch ( Exception e ) when ( GraphDocument.IsFunctionReadError( e ) ) { return null; }
 	}
 
+	internal void RefreshFunctionPaths()
+	{
+		if ( !document.HasFunctionCalls ) return;
+		bool moved = false;
+		foreach ( var node in document.NodeModels )
+		{
+			if ( node.Kind != "SubgraphNode" || !node.ResolveFunction() ) continue;
+			document.NotifyShaderNodeChanged( node );
+			moved = true;
+		}
+		if ( !moved ) return;
+
+		if ( initialized ) SyncNodes( SelectedIds(), node => node.Kind == "SubgraphNode" );
+		else ClearNodes();
+		preview.RefreshGraph();
+	}
+
 	internal void RefreshFunction( string path, GraphDocument.Signature? signature, bool shader, List<FunctionValue> values )
 	{
 		if ( signature is {} value )

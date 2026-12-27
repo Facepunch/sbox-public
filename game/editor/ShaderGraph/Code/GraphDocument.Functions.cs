@@ -393,7 +393,7 @@ internal sealed partial class GraphDocument
 		// Unresolved calls show the import error on the canvas and in the inspector.
 		if ( next == null || previous == null )
 			return next != previous || cached.Error != signature.Error ? SignatureChange.Ports : SignatureChange.None;
-		if ( !previous.Inputs.SequenceEqual( next.Inputs ) || !previous.Outputs.SequenceEqual( next.Outputs ) )
+		if ( previous.Title != next.Title || !previous.Inputs.SequenceEqual( next.Inputs ) || !previous.Outputs.SequenceEqual( next.Outputs ) )
 			return SignatureChange.Ports;
 		if ( !previous.InputWidths.SequenceEqual( next.InputWidths ) || !previous.OutputWidths.SequenceEqual( next.OutputWidths ) )
 			return SignatureChange.Widths;
@@ -448,7 +448,7 @@ internal sealed partial class GraphDocument
 	public GraphNode AddFunction( FunctionReference function, Vector2 position, string group = null )
 	{
 		var node = CreateNode( "SubgraphNode", group, position );
-		node.Data["SubgraphPath"] = BindFunction( function );
+		node.Data["SubgraphPath"] = GraphNode.FunctionAsset( BindFunction( function ) );
 		InsertNode( node );
 		return node;
 	}

@@ -25,7 +25,8 @@ public sealed partial class ShaderGraphWindow
 		foreach ( var property in EditorTypeLibrary.GetSerializedObject( page.Preview.SceneSettings ) )
 		{
 			if ( !property.HasAttribute<PropertyAttribute>() ) continue;
-			if ( property.Name == nameof( PreviewSceneSettings.RenderBackfaces ) && !page.Document.HasSurfaceSettings ) continue;
+			if ( property.Name == nameof( PreviewSceneSettings.RenderBackfaces ) &&
+				(!page.Document.HasSurfaceSettings || page.Document.RenderFace != RenderFace.Dynamic) ) continue;
 			property.OnPreChange += _ => page.Document.History.Begin( "Change " + property.DisplayName, page.Level, layoutOnly: true );
 			property.OnChanged += _ => page.Commit();
 			AddRow( form, property );

@@ -311,7 +311,8 @@ internal sealed partial class SurfaceCompiler
 		if ( hasVaryings ) DeclareVaryings( varyings );
 		if ( !preview )
 		{
-			fields.AppendLine( "    [Group( \"Rendering\" ), Feature, TwoSided] bool RenderBackfaces;" );
+			if ( settings.Faces == RenderFace.Dynamic )
+				fields.AppendLine( "    [Group( \"Rendering\" ), Feature, TwoSided] bool RenderBackfaces;" );
 			if ( blendMode == BlendMode.Translucent )
 				fields.AppendLine( "    [Group( \"Blending\" ), Feature, Blend( BlendMode.Additive )] bool AdditiveBlend;" );
 		}
@@ -328,6 +329,7 @@ internal sealed partial class SurfaceCompiler
 		if ( SecondaryUvStream is {} uv ) header.AppendLine( uv );
 		if ( ReadsFrameBuffer ) header.AppendLine( "[ShaderFlag( \"bWantsFBCopyTexture\" )]" );
 		if ( usesDerivatives ) header.AppendLine( "[ShaderFlag( \"ScreenDerivatives\" )]" );
+		if ( !preview && settings.Faces == RenderFace.Both ) header.AppendLine( "[TwoSided]" );
 		if ( blendMode == BlendMode.Masked ) header.AppendLine( "[AlphaTest]" );
 		if ( blendMode == BlendMode.Translucent ) header.AppendLine( "[Blend( BlendMode.Alpha )]" );
 		header.AppendLine( $"public struct {surfaceName} : ISurface" ).AppendLine( "{" );

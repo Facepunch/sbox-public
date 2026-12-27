@@ -674,7 +674,7 @@ internal sealed partial class GraphPage
 		}
 		// Lighting switches the output sockets and can hide wires crossing a group.
 		// Blend changes only affect the shader and the bound surface settings.
-		if ( edit.ValueNode == null && edit.Port is nameof( GraphDocument.ShadingModel ) or nameof( GraphDocument.BlendMode ) )
+		if ( edit.ValueNode == null && edit.Port is nameof( GraphDocument.ShadingModel ) or nameof( GraphDocument.BlendMode ) or nameof( GraphDocument.RenderFace ) )
 		{
 			if ( edit.Port == nameof( GraphDocument.ShadingModel ) ) RefreshSockets( document.MaterialOutput );
 			return;

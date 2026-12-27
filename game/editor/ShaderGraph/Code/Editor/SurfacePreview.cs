@@ -127,7 +127,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		if ( ShowingMaterial )
 		{
 			instance = null;
-			if ( previewMesh != null ) previewMesh.MaterialOverride = displayed?.ForMesh( document.Preview.RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
+			if ( previewMesh != null ) previewMesh.MaterialOverride = displayed?.ForMesh( RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
 			SetTargetLabel( null );
 		}
 		if ( target == (node, port) ) return;
@@ -259,6 +259,9 @@ internal sealed partial class SurfacePreview : IDisposable
 		document.PreviewSettingsChanged += RefreshSceneSettings;
 	}
 
+	private bool RenderBackfaces => document.RenderFace == RenderFace.Both ||
+		(document.RenderFace == RenderFace.Dynamic && document.Preview.RenderBackfaces);
+
 	private void RefreshSceneSettings( PreviewState state, PreviewState? previous )
 	{
 		if ( state.BackgroundColor != previous?.BackgroundColor ) Camera.BackgroundColor = state.BackgroundColor;
@@ -268,8 +271,13 @@ internal sealed partial class SurfacePreview : IDisposable
 		if ( state.EnableShadows != previous?.EnableShadows ) light.Shadows = state.EnableShadows;
 		if ( state.ShowGround != previous?.ShowGround ) ShowGround( state.ShowGround );
 		if ( state.ShowSkybox != previous?.ShowSkybox ) ShowSkybox( state.ShowSkybox );
-		if ( state.RenderBackfaces != previous?.RenderBackfaces && displayed != null && postProcess == null )
-			previewMesh.MaterialOverride = instance ?? displayed.ForMesh( state.RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
+		if ( state.RenderBackfaces != previous?.RenderBackfaces ) RefreshFaces();
+	}
+
+	private void RefreshFaces()
+	{
+		if ( displayed != null && previewMesh != null )
+			previewMesh.MaterialOverride = instance ?? displayed.ForMesh( RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
 	}
 
 	private void ShowGround( bool showGround )
@@ -778,6 +786,12 @@ internal sealed partial class SurfacePreview : IDisposable
 	public void RefreshAfterEdit( GraphHistory.Edit edit )
 	{
 		if ( edit == null || edit.LayoutOnly || !edit.AffectsShader ) return;
+		// The preview already supports both culling modes as material variants.
+		if ( edit.ValueNode == null && edit.Port is nameof( RenderFace ) or nameof( BlendMode ) or nameof( ShadingModel ) )
+		{
+			RefreshFaces();
+			if ( edit.Port == nameof( RenderFace ) ) return;
+		}
 		if ( edit.InsertedRoots is {} inserted && FunctionPath == null && !document.HasFunctionCalls && document.MaterialOutput is {} output &&
 			!inserted.Contains( output.Id ) && (target.Node == null || document.Contains( target.Node )) ) return;
 		// A wire changes its destination. Edits outside this traversal stay in changedNodes for the next target.
@@ -979,7 +993,7 @@ internal sealed partial class SurfacePreview : IDisposable
 						}
 						else if ( postProcess == null )
 						{
-							previewMesh.MaterialOverride = instance ?? material.ForMesh( document.Preview.RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
+							previewMesh.MaterialOverride = instance ?? material.ForMesh( RenderBackfaces, program?.Blend ?? BlendMode.Opaque );
 							// A material override doesn't request a scene-color copy on its renderer.
 							if ( previewMesh.SceneObject is { } sceneObject )
 								sceneObject.Flags.WantsFrameBufferCopy = compiler.ReadsFrameBuffer;

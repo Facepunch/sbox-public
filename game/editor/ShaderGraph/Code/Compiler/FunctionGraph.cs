@@ -37,7 +37,7 @@ internal static class FunctionGraph
 			throw new InvalidDataException( "The shader function needs a Function Result node." );
 		var parameters = ValidateInterface( graph, result, allowEmptyOutputs: false );
 		var (names, widths, labels) = ReturnSockets( result.Returns, output: true );
-		return new( "SubgraphNode", parameters.Select( p => p.Name ).ToArray(), names, Parameters: parameters,
+		return new( "SubgraphNode", parameters.Select( p => p.Name ).ToArray(), names, Parameters: parameters, Title: graph.FunctionName,
 			InputWidths: parameters.Select( p => p.Width ).ToArray(), OutputWidths: widths ) { PortLabels = labels };
 	}
 

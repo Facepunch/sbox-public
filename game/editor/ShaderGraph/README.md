@@ -222,7 +222,7 @@ For post-process effects such as lens distortion, use **Decode Normal** to unpac
 
 **Position Offset** moves vertices in world space. To animate a flag along its local axes, connect the displacement through **Transform Direction** with **Object** as the input space and **World** as the output space. The offset rotates with the model and follows skinning. Its length is in world units. Use **Tangent** to work along the mesh's UV axes and normal.
 
-Each material using the generated surface shader can enable **Render Backfaces**. Masked materials expose **Alpha Test Reference** (default 0.5), and translucent materials can enable **Additive Blend**. The viewport's **Render backfaces** toggle controls the editor preview independently.
+**Render Face** defaults to **Dynamic**, so each material can enable **Render Backfaces**. Choose **Front** or **Both** to fix the setting for every material using this shader. Masked materials expose **Alpha Test Reference** (default 0.5), and translucent materials can enable **Additive Blend**. In **Dynamic** mode the preview has its own **Backfaces** toggle.
 
 Enter a **Name** on a numeric constant or Branch to expose it. A named Branch becomes a switch. Clear its name to restore the comparison. Enable **Render attribute** to supply the value from code. Through MCP, read `material.name` and `material.attribute` with `shadergraph_inspect_node` and set both with `shadergraph_set_material_parameter`. Names must remain unique after shader prefixes are applied and spaces and punctuation are removed.
 

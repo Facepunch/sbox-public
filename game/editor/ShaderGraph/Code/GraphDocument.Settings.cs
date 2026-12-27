@@ -28,11 +28,23 @@ public enum BlendMode
 	Translucent
 }
 
+public enum RenderFace
+{
+	[Icon( "tune" ), Description( "Let each material choose whether to render backfaces." )]
+	Dynamic,
+
+	[Icon( "crop_square" ), Description( "Draw only front-facing triangles." )]
+	Front,
+
+	[Icon( "layers" ), Description( "Draw both sides of every triangle. Useful for leaves, cloth and thin surfaces." )]
+	Both
+}
+
 /// <summary>Rendering options captured together before a preview or final compile starts.</summary>
-internal readonly record struct SurfaceSettings( NodeDomain Domain, ShadingModel Shading, BlendMode Blend );
+internal readonly record struct SurfaceSettings( NodeDomain Domain, ShadingModel Shading, BlendMode Blend, RenderFace Faces = RenderFace.Dynamic );
 
 /// <summary>Editable document fields. A null enum denotes an unrecognized import, distinct from an explicit repair to the default.</summary>
-internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? Blend, string Model, string MenuCategory = null );
+internal readonly record struct GraphOptions( ShadingModel? Shading, BlendMode? Blend, string Model, string MenuCategory = null, string FunctionName = null, RenderFace? Faces = null );
 
 internal sealed partial class GraphDocument
 {
@@ -48,7 +60,7 @@ internal sealed partial class GraphDocument
 		_ => BlendMode == BlendMode.Translucent ? NodeDomain.Translucent : NodeDomain.OpaqueOrMasked
 	};
 	internal string DomainName => IsSubgraph ? "Function" : assetDomain.ToString();
-	public SurfaceSettings Surface => new( Domain, Domain == NodeDomain.Sky ? ShadingModel.Unlit : ShadingModel, BlendMode );
+	public SurfaceSettings Surface => new( Domain, Domain == NodeDomain.Sky ? ShadingModel.Unlit : ShadingModel, BlendMode, RenderFace );
 
 	// Only a viewport needs the theme and imported scene colors. Headless compiles skip both.
 	private PreviewState? preview;
@@ -72,6 +84,12 @@ internal sealed partial class GraphDocument
 		PreviewSettingsChanged?.Invoke( state, previous );
 	}
 
+	public string FunctionName
+	{
+		get => Options.FunctionName;
+		set => History.SetOptions( this, Options with { FunctionName = string.IsNullOrWhiteSpace( value ) ? null : value.Trim() } );
+	}
+
 	internal string MenuCategory
 	{
 		get => Options.MenuCategory;
@@ -90,13 +108,16 @@ internal sealed partial class GraphDocument
 	public ShadingModel ShadingModel => Options.Shading ?? ShadingModel.Lit;
 	public BlendMode BlendMode => Options.Blend ?? BlendMode.Opaque;
 
-	internal void SetSurface( ShadingModel? shading = null, BlendMode? blend = null )
+	public RenderFace RenderFace => Options.Faces ?? RenderFace.Dynamic;
+
+	internal void SetSurface( ShadingModel? shading = null, BlendMode? blend = null, RenderFace? faces = null )
 	{
-		if ( shading == null && blend == null ) return;
+		if ( shading == null && blend == null && faces == null ) return;
 		if ( !HasSurfaceSettings )
 			throw new InvalidOperationException( "Choose a surface graph to change its material settings." );
 		if ( shading.HasValue && !Enum.IsDefined( shading.Value ) ) throw new ArgumentOutOfRangeException( nameof(shading) );
 		if ( blend.HasValue && !Enum.IsDefined( blend.Value ) ) throw new ArgumentOutOfRangeException( nameof(blend) );
+		if ( faces.HasValue && !Enum.IsDefined( faces.Value ) ) throw new ArgumentOutOfRangeException( nameof(faces) );
 		var nextShading = shading ?? ShadingModel;
 		var nextBlend = blend ?? BlendMode;
 		var enablesLighting = nextShading != ShadingModel.Unlit && nextShading != ShadingModel;
@@ -109,7 +130,7 @@ internal sealed partial class GraphDocument
 				CheckInputs( MaterialOutput, material.Inputs, NodeDomain.OpaqueOrMasked, vertex: false );
 			}
 		}
-		History.SetOptions( this, Options with { Shading = shading ?? Options.Shading, Blend = blend ?? Options.Blend } );
+		History.SetOptions( this, Options with { Shading = shading ?? Options.Shading, Blend = blend ?? Options.Blend, Faces = faces ?? Options.Faces } );
 	}
 
 	internal void ApplyOptions( GraphOptions value )
@@ -120,6 +141,12 @@ internal sealed partial class GraphDocument
 		{
 			InvalidateConnectionTypes();
 			History.MarkShaderChanged();
+		}
+		if ( value.Faces != previous.Faces ) History.MarkShaderChanged();
+		if ( value.FunctionName != previous.FunctionName )
+		{
+			ownInterface = null;
+			InterfaceRevision++;
 		}
 		if ( value.Model != previous.Model ) PreviewModelChanged?.Invoke( value.Model );
 	}
