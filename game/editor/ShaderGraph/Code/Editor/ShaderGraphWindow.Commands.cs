@@ -250,8 +250,13 @@ public sealed partial class ShaderGraphWindow
 				dissolve.Enabled = item.Model.Source( "Input" ) != null && page.Document.BrokenSource( item.Model, "Input" ) == null;
 				dissolve.Tooltip = "Remove this point and reconnect every destination to its source.";
 			}
-			else if ( item.Model.Kind == "SubgraphNode" )
-				context.AddOption( "Open Function", "functions", () => _ = OpenGraph( item.Model.FunctionPath ) );
+		}
+		if ( item.Model.Kind == "SubgraphNode" )
+		{
+			var broken = GraphPage.MissingFunctionFile( item.Model );
+			if ( page.SelectionCount == 1 )
+				context.AddOption( "Open Function", "functions", () => _ = OpenGraph( item.Model.FunctionPath ) ).Enabled = !broken;
+			if ( broken ) context.AddOption( "Relocate Function...", "drive_file_move", page.RelocateFunctions );
 		}
 		Command( context, "Frame Selection", "center_focus_strong", page.Frame, "F" );
 		context.AddSeparator();

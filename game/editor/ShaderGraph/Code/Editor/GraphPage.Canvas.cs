@@ -847,7 +847,12 @@ internal sealed partial class GraphPage
 				continue;
 			}
 			if ( model.ParameterSource is {} parameter ) item.Activated += () => FocusNode( parameter );
-			if ( model.Kind == "SubgraphNode" ) item.Activated += () => _ = owner.OpenGraph( model.FunctionPath );
+			if ( model.Kind == "SubgraphNode" )
+				item.Activated += () =>
+				{
+					if ( MissingFunctionFile( model ) ) RelocateFunctions();
+					else _ = owner.OpenGraph( model.FunctionPath );
+				};
 			if ( error != null ) item.Tooltip = error;
 			foreach ( var name in type?.Outputs ?? [] )
 				Socket( model, name, type.PortLabel( name, true ), type.PortWidth( name, true ), true, type.OutputTip( name ) );
