@@ -188,12 +188,12 @@ Use **Boolean** for a material checkbox or constant mask. Connect it to **Select
 
 Choose **Advanced** under Shading Model for subsurface masking, RGB transmission, a tangent-space bent normal and a second specular lobe. Connect the channels you need. Unconnected extensions do not add lighting code.
 
-- **Light** adds RGB for each light to the standard shading. For example, multiply **Light Info → Color** by **Attenuation** and **Visibility** to include falloff and shadows. Use **Direction** for a world-space lighting calculation and **Sun** to distinguish the directional light from local lights.
+- **Lighting** adds RGB for each light to the standard shading. For example, multiply **Light Info → Color** by **Attenuation** and **Visibility** to include falloff and shadows. Use **Direction** for a world-space lighting calculation and **Sun** to distinguish the directional light from local lights.
 - **Composite Lighting** sets the final color after lighting. Start with **Shaded Color** to keep the lit result. An RGB wire preserves the shaded alpha. Connect RGBA to replace it too.
 
-Light runs once per light affecting the pixel. Sharing a node with Albedo does not cache its result across passes. A shared texture is sampled again for every light, so keep expensive work in the surface or composite branch. Light uses the surface UV gradients for 2D samples and mip zero for cubemaps. Nodes that need screen derivatives, including Bump, triplanar, volume, array and Scene Color samples, cannot feed Light.
+The **Lighting** branch runs once per light affecting the pixel. Sharing a node with Albedo does not cache its result across passes. A shared texture is sampled again for every light, so keep expensive work in the surface or composite branch. This branch uses the surface UV gradients for 2D samples and mip zero for cubemaps. Nodes that need screen derivatives, including Bump, triplanar, volume, array and Scene Color samples, cannot feed **Lighting**.
 
-Use Graph output in the Preview dock to see these branches. You can use **Light Info** and **Shaded Color** inside shader functions, including nested calls. Connect a return that reads Light Info to **Light** and one that reads Shaded Color to **Composite Lighting**. Use separate returns if a function needs both passes.
+Use Graph output in the Preview dock to see these branches. You can use **Light Info** and **Shaded Color** inside shader functions, including nested calls. Connect a return that reads Light Info to **Lighting** and one that reads Shaded Color to **Composite Lighting**. Use separate returns if a function needs both passes.
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 

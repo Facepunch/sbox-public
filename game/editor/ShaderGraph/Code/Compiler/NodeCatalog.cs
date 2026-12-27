@@ -103,7 +103,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	public bool UsesScreenDerivatives { get; init; }
 	// Pixels can visit different lights, so the light loop cannot take screen derivatives.
 	internal bool RequiresUniformFlow { get => field || UsesScreenDerivatives || ReadsSceneColor; init; }
-	internal string LightRestriction => $"{DisplayName} needs screen derivatives. Use it outside Light, for example in Composite Lighting.";
+	internal string LightRestriction => $"{DisplayName} needs screen derivatives. Use it outside the Lighting branch, for example in Composite Lighting.";
 	// The preview can emit these inputs once per output without a graph node.
 	internal bool IsContextInput { get; init; }
 	internal ShaderInput LightingInput { get; init; }

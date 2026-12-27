@@ -17,7 +17,7 @@ internal static class MaterialInputs
 	private static readonly ShaderInput Offset = new( "PositionOffset", 3, "float3( 0, 0, 0 )" )
 		{ Label = "Position Offset", Description = "Move each vertex by a world-space offset. Pixel-only nodes cannot drive this input." };
 
-	internal static readonly ShaderInput Light = new( "Light", 3, "" ) { Description = "Add RGB to the standard lighting for each light. Use Light Info for its direction, color, falloff and shadows." };
+	internal static readonly ShaderInput Light = new( "Light", 3, "" ) { Label = "Lighting", Description = "Add RGB to the standard lighting for each light. Use Light Info for its direction, color, falloff and shadows." };
 	internal static readonly ShaderInput Composite = new( "Composite", 4, "" ) { Label = "Composite Lighting", Description = "Return the final RGBA color after lighting. Use Shaded Color to read the lit surface. RGB keeps the shaded alpha." };
 
 	internal static readonly NodeDefinition Lit = new( "Result",
