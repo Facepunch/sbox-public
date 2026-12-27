@@ -62,6 +62,41 @@ public class SkinnedRendererTest
 		return smr;
 	}
 
+	/// <summary>
+	/// An animated model under a static parent isn't a static caster, whose every new pose would redraw the shadow caches.
+	/// A plain model there still is.
+	/// </summary>
+	[TestMethod]
+	public void AnimatedModelUnderAStaticParentIsNotStatic()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var parent = scene.CreateObject();
+			parent.IsStatic = true;
+
+			// The flag is worked out when the renderer is enabled, so it's enabled again under the parent
+			var skinned = CreateHumanRenderer( scene, out var go );
+			skinned.Enabled = false;
+			go.Parent = parent;
+			skinned.Enabled = true;
+
+			var plainObject = scene.CreateObject();
+			plainObject.Parent = parent;
+			var plain = plainObject.Components.Create<ModelRenderer>();
+			plain.Model = HumanModel;
+
+			Assert.IsTrue( go.IsStatic, "the parent makes it static" );
+			Assert.IsFalse( skinned.SceneObject.Flags.IsStatic, "skinned" );
+			Assert.IsTrue( plain.SceneObject.Flags.IsStatic, "plain" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	public void ExternalPoseFollowsItsOwnParentParameters()
 	{

@@ -251,7 +251,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		_sceneObject.MeshGroupMask = lightmapped is null ? BodyGroups : ulong.MaxValue;
 		_sceneObject.Flags.CastShadows = RenderType != ShadowRenderType.Off;
 		_sceneObject.Flags.CastShadowsTwoSided = RenderType == ShadowRenderType.TwoSided;
-		_sceneObject.Flags.IsStatic = GameObject.IsStatic && !_hasActiveDeformations;
+		_sceneObject.Flags.IsStatic = KeepsShape;
 		_sceneObject.RenderingEnabled = model.HasRenderMeshes();
 
 		if ( _lodOverride.HasValue )
