@@ -378,7 +378,9 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 		if ( !SceneModel.IsValid() )
 			return;
 		SceneModel.RunPendingEvents();
-		SceneModel.DispatchTagEvents();
+
+		// An event's handler can have destroyed this renderer, and its model with it
+		SceneModel?.DispatchTagEvents();
 	}
 
 	/// <summary>
