@@ -194,7 +194,15 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 			// Make sure only one of the skinned renderers contains children
 			foreach ( var parentSibling in otherPotentialParents.Where( x => x != potentialNewParent ) )
 			{
-				potentialNewParent._skinnedChildren.UnionWith( parentSibling._skinnedChildren );
+				// Point the children at their new parent too. They leave its set through _skinnedParent, so a stale one
+				// stays behind when it's moved elsewhere. Both hierarchies then animate it, possibly on two threads at
+				// once, and the old one can write its pose while the new one is bone merging it
+				foreach ( var child in parentSibling._skinnedChildren )
+				{
+					child._skinnedParent = potentialNewParent;
+					potentialNewParent._skinnedChildren.Add( child );
+				}
+
 				parentSibling._skinnedChildren.Clear();
 			}
 		}
