@@ -36,6 +36,19 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 	}
 
 	/// <summary>
+	/// Pick a random fraction from CenterA to CenterB, with a density relative to the radius there raised to <paramref name="power"/>.
+	/// </summary>
+	readonly float RandomFraction( int power )
+	{
+		var t = SandboxSystem.Random.Float( 0f, 1f );
+		if ( RadiusA == RadiusB ) return t;
+
+		var n = power + 1.0;
+		var r = Math.Pow( double.Lerp( Math.Pow( RadiusA, n ), Math.Pow( RadiusB, n ), t ), 1 / n );
+		return (float)((r - RadiusA) / ((double)RadiusB - RadiusA));
+	}
+
+	/// <summary>
 	/// Get a random point inside.
 	/// </summary>
 	[JsonIgnore, Hide]
@@ -52,7 +65,8 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			var dir = axis / length;
 			BuildBasis( dir, out var right, out var forward );
 
-			var t = SandboxSystem.Random.Float( 0f, 1f );
+			// The area of a slice is relative to its radius squared
+			var t = RandomFraction( 2 );
 			var r = RadiusA.LerpTo( RadiusB, t );
 
 			var p = Vector3.Lerp( CenterA, CenterB, t );
@@ -79,13 +93,18 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			var dir = axis / length;
 			BuildBasis( dir, out var right, out var forward );
 
-			var side = length;
-			var caps = RadiusA + RadiusB;
-			var total = side + caps;
+			// Randomly decide whether the point will be on the side or on one of the flat ends
+			// Common factor is PI, so areas are relative to that
+			var slant = MathF.Sqrt( length * length + (RadiusA - RadiusB) * (RadiusA - RadiusB) );
+			var side = (RadiusA + RadiusB) * slant;
+			var capA = RadiusA * RadiusA;
+			var capB = RadiusB * RadiusB;
+			var rand = SandboxSystem.Random.Float( 0, side + capA + capB );
 
-			if ( SandboxSystem.Random.Float( 0, total ) < side )
+			if ( rand <= side )
 			{
-				var t = SandboxSystem.Random.Float( 0f, 1f );
+				// The circumference of a slice is relative to its radius
+				var t = RandomFraction( 1 );
 				var r = RadiusA.LerpTo( RadiusB, t );
 
 				var p = Vector3.Lerp( CenterA, CenterB, t );
@@ -98,7 +117,7 @@ public struct Cone( Vector3 a, Vector3 b, float ra, float rb ) : IEquatable<Cone
 			}
 			else
 			{
-				var a = SandboxSystem.Random.Float( 0, 1 ) < 0.5f;
+				var a = rand < side + capA;
 				var center = a ? CenterA : CenterB;
 				var r = a ? RadiusA : RadiusB;
 
