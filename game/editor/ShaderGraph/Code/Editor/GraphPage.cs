@@ -540,7 +540,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 				foreach ( var (node, port) in edit.PreviewBindings.Keys ) RefreshBinding( preview, node, port );
 			}
 			else if ( edit.IsParameterRename || edit.Port is "InputLabel" or "OutputLabel" ) preview.RefreshTargetLabel();
-			else if ( edit.RepairsValue || edit.Port is "Slang" or "Name" or "IsAttribute" or "InputType" or "FunctionOutputs" or "OutputType" or "PreviewChannel" ) preview.RefreshGraph();
+			else if ( edit.RepairsValue || edit.Port is "Slang" or "Name" or "IsAttribute" or "InputType" or "InputNames" or "FunctionOutputs" or "OutputType" or "PreviewChannel" ) preview.RefreshGraph();
 			else if ( edit.ValueNode != null && document.FindNodeOrDefault( edit.ValueNode ) is {} model )
 				RefreshBinding( preview, model, edit.Port );
 			else preview.RefreshAfterEdit( edit );

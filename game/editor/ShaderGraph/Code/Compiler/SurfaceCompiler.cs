@@ -312,9 +312,9 @@ internal sealed partial class SurfaceCompiler
 		if ( !preview )
 		{
 			if ( settings.Faces == RenderFace.Dynamic )
-				fields.AppendLine( "    [Group( \"Rendering\" ), Feature, TwoSided] bool RenderBackfaces;" );
+				WriteSurfaceFeature( "RenderBackfaces", "Rendering", "TwoSided" );
 			if ( blendMode == BlendMode.Translucent )
-				fields.AppendLine( "    [Group( \"Blending\" ), Feature, Blend( BlendMode.Additive )] bool AdditiveBlend;" );
+				WriteSurfaceFeature( "AdditiveBlend", "Blending", "Blend( BlendMode.Additive )" );
 		}
 
 		header.AppendLine();
@@ -335,6 +335,14 @@ internal sealed partial class SurfaceCompiler
 		header.AppendLine( $"public struct {surfaceName} : ISurface" ).AppendLine( "{" );
 		header.AppendLine( $"    typealias Varyings = {varyings};" );
 		return Finish();
+	}
+
+	private void WriteSurfaceFeature( string name, string group, string state )
+	{
+		if ( parameters != null && parameters.TryGetValue( FeatureKey( name ), out var node ) )
+			throw GraphCompileException.At( node.Id, "Name", $"The surface already uses '{name}'." );
+
+		fields.AppendLine( $"    [Group( \"{group}\" ), Feature, {state}] bool {name};" );
 	}
 
 	private bool HasLightHook => settings.Shading == ShadingModel.Advanced && previewSocket == null &&

@@ -434,6 +434,8 @@ internal sealed partial class GraphDocument
 		var kind = node.RequireKind();
 		if ( kind == "Result" )
 			return MaterialInputs.For( Domain, ShadingModel );
+		if ( kind == "MultiSwitchReference" && node.ParameterSource is {} id && FindNodeOrDefault( id ) is { Kind: "MultiSwitch" } owner )
+			return owner.SwitchReference;
 		if ( kind != "SubgraphNode" ) return FunctionGraph.Describe( node, kind );
 		// A missing or broken dependency must still allow its caller to open for repair.
 		try

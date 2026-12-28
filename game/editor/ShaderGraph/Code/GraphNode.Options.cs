@@ -47,12 +47,12 @@ internal sealed partial class GraphNode
 
 		public bool Changed => Index != original;
 		public bool Removed => Index == defaultIndex;
-		public JsonNode Encode( JsonNode copy ) => Choice == null ? JsonValue.Create( Index != 0 ) : JsonValue.Create( Choice.Options[Index] );
+		public JsonNode Encode( JsonNode copy ) => Choice == null ? JsonValue.Create( Index != 0 ) : JsonValue.Create( Choice.SerializedOptions[Index] );
 
 		public void Write( Utf8JsonWriter writer, string key, JsonNode imported )
 		{
 			if ( Choice == null ) writer.WriteBoolean( key, Index != 0 );
-			else writer.WriteString( key, Choice.Options[Index] );
+			else writer.WriteString( key, Choice.SerializedOptions[Index] );
 		}
 	}
 

@@ -61,6 +61,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 		error = ports.Count == 0 ? $"{title} has no output sockets." : $"Choose an output on {title}: {string.Join( ", ", ports )}.";
 		return null;
 	}
+	internal bool IsParameter => ConstantWidth > 0 || Name is "Branch" or "Boolean" or "MultiSwitch";
 	internal string ReferenceKind { get; init; }
 	internal bool CanCreate => ReferenceKind == null && (Emit != null || Name == "CommentNode");
 	internal Dictionary<(string Key, bool Output), string> PortLabels { get; init; }
@@ -336,6 +337,7 @@ internal static class NodeCatalog
 		SurfaceCompiler.ComparisonBranch,
 		SurfaceCompiler.BooleanNode,
 		SurfaceCompiler.SelectNode,
+		GraphNode.DescribeSwitch( null ),
 		SurfaceCompiler.LayerBlend(),
 		Math( "Length", "length", "Measure the length of a vector or the absolute value of a number.", Unary, Scalar: true ),
 		Math( "Distance", "distance", "Measure the straight-line distance between A and B.", Binary, Scalar: true, DefaultB: "0" ),
@@ -399,8 +401,10 @@ internal static class NodeCatalog
 		// Only the blackboard can create references. Their source determines the socket layout.
 		foreach ( var type in nodes.Values.ToArray() )
 		{
-			if ( type.ConstantWidth == 0 && !type.HasImage && type.Name is not ("Branch" or "Boolean") ) continue;
+			if ( !type.IsParameter && !type.HasImage ) continue;
 			var reference = SurfaceCompiler.ReferenceType( type );
+			// Imports and copies can see the reference before its owner. Keep all legal slots.
+			if ( type.Name == "MultiSwitch" ) reference = reference with { Inputs = SwitchChoice.Slots };
 			nodes.Add( reference.Name, reference );
 		}
 		foreach ( var (method, attribute) in EditorTypeLibrary.GetMethodsWithAttribute<ShaderNodeAttribute>() )

@@ -701,7 +701,14 @@ internal sealed partial class GraphPage
 		}
 		if ( edit.ValueNode is {} id && nodes.TryGetValue( id, out var item ) )
 		{
-			if ( edit.Port == "Channels" && item.Model.Kind == "ComponentMask" )
+			if ( edit.Port == "InputNames" && item.Model.Kind == "MultiSwitch" )
+				SyncNodes( SelectedIds(), node => node == item.Model || node.ParameterSource == id );
+			else if ( edit.Port == "Default" && item.Model.Kind == "MultiSwitch" )
+			{
+				item.RefreshChoice( edit.Port );
+				if ( IsInspected( item ) ) Inspector.Refresh();
+			}
+			else if ( edit.Port == "Channels" && item.Model.Kind == "ComponentMask" )
 			{
 				outputs[(id, "Result")].RefreshWidth( document.Describe( item.Model ) );
 				item.Panel?.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );

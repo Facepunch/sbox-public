@@ -96,6 +96,7 @@ internal static class FunctionGraph
 	public static NodeDefinition Describe( GraphNode node, string kind )
 	{
 		if ( kind == "CustomSlang" ) return node.CustomOperation;
+		if ( kind == "MultiSwitch" ) return node.MultiSwitch;
 		if ( kind == "ComponentMask" ) return ChannelNodes.DescribeMask( node );
 		if ( kind == "Branch" && !string.IsNullOrWhiteSpace( node.ParameterName ) ) return SurfaceCompiler.ParameterBranch;
 		return kind is "FunctionResult" or "SubgraphInput" ? node.FunctionSockets : NodeCatalog.Find( kind );

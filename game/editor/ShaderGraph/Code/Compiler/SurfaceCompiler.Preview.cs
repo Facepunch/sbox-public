@@ -298,6 +298,18 @@ internal sealed partial class SurfaceCompiler
 						if ( compiler.vertexStage ) return -1;
 						if ( node.Source( "Input" ) == null ) return Emit( "DefaultNormal", 3, [Option( NormalTo.Name )] );
 						return Emit( key, 3, [Read( "Input" ), Option( Decode.Name ), Option( NormalFrom.Name ), Option( NormalTo.Name )] );
+					case "MultiSwitch" or "MultiSwitchReference":
+						var owner = node.ParameterSource == null ? node : compiler.graph.FindNodeOrDefault( node.ParameterSource );
+						var ports = owner.MultiSwitch.Inputs;
+						var selector = Option( "Default", owner.Id );
+						int selected = program.Convert( compiler.Input( node, ports[0] ), width );
+						for ( int i = 1; i < ports.Length; i++ )
+						{
+							int matches = Emit( "Compare", 1, [selector, program.Register( new( Number( i ) ) ), 0] );
+							int value = program.Convert( compiler.Input( node, ports[i] ), width );
+							selected = Emit( "Select", width, [value, selected, matches] );
+						}
+						return selected;
 					case "Branch" or "BranchReference" or "Select":
 						return Emit( "Select", width, [Read( "True" ), Read( "False" ), Predicate()] );
 					case "Fresnel":

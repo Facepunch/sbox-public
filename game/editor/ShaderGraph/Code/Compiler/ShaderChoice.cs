@@ -15,6 +15,7 @@ public abstract class ShaderChoice( string name, string[] options, int defaultIn
 	public string Description { get; init; }
 	internal string Label { get; } = name.ToTitleCase();
 	public string[] Options { get; } = options;
+	internal virtual string[] SerializedOptions => Options;
 	public string Default => Options[defaultIndex];
 	internal string SettingsKey { get; init; }
 	internal ChoicePreview Preview { get; init; }
@@ -39,7 +40,7 @@ public abstract class ShaderChoice( string name, string[] options, int defaultIn
 		field ??= Array.ConvertAll( Options, name => (Encoding.UTF8.GetBytes( name ), Index( name )) );
 
 	internal abstract int Index( string value );
-	internal abstract SerializedProperty Property( GraphNode node, Action<int> set );
+	internal virtual SerializedProperty Property( GraphNode node, Action<int> set ) => null;
 }
 
 public sealed class ShaderChoice<T>( string name, Func<string, string> import = null, T defaultValue = default ) :
