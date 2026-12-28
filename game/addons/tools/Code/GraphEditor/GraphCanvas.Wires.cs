@@ -90,7 +90,7 @@ public partial class GraphCanvas
 		{
 			if ( from == to ) return;
 			var highlight = wires.IsTarget( input, segment );
-			if ( highlight ) brush.Stroke = Stroke.Solid( Color.White, 3 * ScaleToScreen );
+			if ( highlight ) brush.Stroke = Stroke.Solid( Color.White, HighlightWidth );
 			brush.Line( from, to );
 			if ( highlight ) brush.Stroke = stroke;
 		}

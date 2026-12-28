@@ -295,12 +295,6 @@ internal sealed partial class GraphPage
 			[document.InsertReroute( input.Model, input.Port, position ).Id] ) );
 	}
 
-	internal void DissolveReroute( GraphNode node ) => Run( () => EditSelection( "Dissolve Reroute", () =>
-	{
-		document.DissolveReroute( node );
-		return [];
-	} ) );
-
 	private void Disconnect( GraphSocket socket )
 	{
 		if ( socket is InterfaceSocket { Child: {} child } )
@@ -373,6 +367,7 @@ internal sealed partial class GraphPage
 			view.EnsureCapacity( nodes.Count + (level == null ? 0 : 2), nodes.Values.Sum( item => item.Model.Inputs.Count ) );
 			foreach ( var item in nodes.Values ) view.AddNode( item, item.Model.Position );
 			foreach ( var input in inputSockets.Values ) UpdateInput( input );
+			RefreshReroutes();
 			if ( openingGroup != null ) ShowInterface( openingGroup );
 			RestoreSelection( [] );
 		}
@@ -721,6 +716,11 @@ internal sealed partial class GraphPage
 			inputSockets.TryGetValue( (wire.Node, wire.Port), out var socket ) )
 		{
 			UpdateInput( socket );
+			if ( socket.Model.Kind == "Reroute" )
+			{
+				RefreshReroutes();
+				if ( level != null ) ShowInterface( document.Boundary( level ) );
+			}
 			if ( IsInspected( socket.Node ) ) Inspector.Refresh();
 			return;
 		}
@@ -776,6 +776,7 @@ internal sealed partial class GraphPage
 			var added = new List<ShaderSocket>();
 			AddNodes( Array.ConvertAll( roots, document.FindNode ), null, added );
 			foreach ( var input in added ) UpdateInput( input );
+			RefreshReroutes();
 		}
 		else
 		{
@@ -816,6 +817,7 @@ internal sealed partial class GraphPage
 	{
 		var group = SyncLevel( level, replace );
 		foreach ( var input in inputSockets.Values ) UpdateInput( input );
+		RefreshReroutes();
 		if ( group != null ) ShowInterface( group );
 		RestoreSelection( selected );
 	}
@@ -872,7 +874,8 @@ internal sealed partial class GraphPage
 
 			void Socket( GraphNode node, string port, string label, int width, bool output, string help, string section = null )
 			{
-				var socket = new ShaderSocket( item, node, port, width, output ) { Label = label, Tooltip = help, InputSection = section };
+				var definition = node == model ? type : document.Describe( node );
+				var socket = new ShaderSocket( item, node, port, width, output, definition ) { Label = label, Tooltip = help, InputSection = section };
 				item.Sockets.Add( socket );
 				(output ? outputs : inputSockets)[(node.Id, port)] = socket;
 				if ( !output ) added?.Add( socket );
@@ -884,6 +887,48 @@ internal sealed partial class GraphPage
 	{
 		if ( port is null or "Control" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
 		else inputSockets.GetValueOrDefault( (id, port) )?.Value?.Refresh();
+	}
+
+	// Follow the document rather than just the visible wires so group boundaries are transparent.
+	private void RefreshReroutes()
+	{
+		Dictionary<GraphNode, (string, Color)> resolved = null;
+		Stack<GraphNode> chain = null;
+		foreach ( var item in nodes.Values )
+		{
+			if ( item.Model.Kind is not ("Reroute" or GraphDocument.GroupType) ) continue;
+			foreach ( var socket in item.Sockets )
+			{
+				if ( socket.Model.Kind != "Reroute" ) continue;
+				socket.SetType( Resolve( socket.Model ) );
+			}
+		}
+
+		(string, Color) Resolve( GraphNode node )
+		{
+			resolved ??= new();
+			chain ??= new();
+			var type = ("float", GraphPortColors.Float);
+
+			// Cache the fallback on entry so even a damaged cycle terminates.
+			while ( node.Source( "Input" ) is { Output.Length: > 0 } wire )
+			{
+				if ( !resolved.TryAdd( node, type ) )
+				{
+					type = resolved[node];
+					break;
+				}
+				chain.Push( node );
+				node = document.FindNodeOrDefault( wire.Node );
+				if ( node?.Kind == null ) break;
+				if ( node.Kind == "Reroute" ) continue;
+				if ( document.Describe( node ) is {} def && def.Outputs.Contains( wire.Output ) )
+					type = ShaderSocket.PortType( def, wire.Output, def.PortWidth( wire.Output, true ), true );
+				break;
+			}
+			while ( chain.TryPop( out var point ) ) resolved[point] = type;
+			return type;
+		}
 	}
 
 	private void UpdateInput( ShaderSocket input )
@@ -995,8 +1040,9 @@ internal sealed partial class GraphPage
 					var copies = document.Duplicate( ids, 0, 0 );
 					for ( int i = 0; i < ids.Length; i++ ) ids[i] = copies[ids[i]];
 					return PlaceAdded( ids );
+				case "Dissolve":
 				case "Delete":
-					document.ApplyBatch( d => d.RemoveSelection( ids ) );
+					document.ApplyBatch( d => d.RemoveSelection( ids, dissolve: operation == "Dissolve" ) );
 					return [];
 				default: throw new ArgumentException( $"Unknown selection command {operation}." );
 			}

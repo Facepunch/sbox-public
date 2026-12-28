@@ -214,6 +214,7 @@ public sealed partial class ShaderGraphWindow
 		Command( edit, "Ungroup", "folder_open", () => Current?.ChangeSelection( "Ungroup" ), "Ctrl+Shift+G", p => p.CanUngroup );
 		Command( edit, "Extract Selection to Function...", "call_split", ExtractFunction, enabled: p => p.Document.CanExtract( p.Selection ) );
 		Command( edit, "Duplicate", "content_copy", () => Current?.ChangeSelection( "Duplicate" ), "Ctrl+D", p => p.CanEditSelection );
+		Command( edit, "Dissolve", "linear_scale", () => Current?.ChangeSelection( "Dissolve" ), "Shift+X", p => p.CanEditSelection );
 		Command( edit, "Delete", "delete", () => Current?.ChangeSelection( "Delete" ), "Delete", p => p.CanDeleteSelection );
 	}
 
@@ -244,12 +245,6 @@ public sealed partial class ShaderGraphWindow
 			}
 			if ( item.Model.Kind == GraphDocument.GroupType )
 				Command( context, "Edit Group", "folder_open", page.EnterSelection, "Alt+Down" );
-			else if ( item.Model.Kind == "Reroute" )
-			{
-				var dissolve = context.AddOption( "Dissolve Reroute", "linear_scale", () => page.DissolveReroute( item.Model ) );
-				dissolve.Enabled = item.Model.Source( "Input" ) != null && page.Document.BrokenSource( item.Model, "Input" ) == null;
-				dissolve.Tooltip = "Remove this point and reconnect every destination to its source.";
-			}
 		}
 		if ( item.Model.Kind == "SubgraphNode" )
 		{
@@ -504,10 +499,19 @@ public sealed partial class ShaderGraphWindow
 		if ( host != docks ) PanelWindow.FromPanel( host )?.Focus();
 	}
 
-	private async void PickGraph()
+	private void PickGraph()
 	{
-		var path = await PickOpenFile( "Shader graphs|shdrgrph;shdrfunc" );
-		if ( !closing && !string.IsNullOrEmpty( path ) ) await OpenGraph( path );
+		var picker = new AssetPickers.GenericPicker( null,
+			[AssetType.FromExtension( "shdrgrph" ), AssetType.FromExtension( "shdrfunc" )],
+			new() { EnableCloud = false, EnableMounts = false } );
+		picker.Title = "Open Shader Graph or Function";
+		picker.OnAssetPicked = assets =>
+		{
+			if ( !closing && assets is [{ HasSourceFile: true } asset] )
+				_ = OpenGraph( asset.GetSourceFile( true ) );
+		};
+		picker.ShowFor( this );
+		picker.SetSelection( (Asset)null );
 	}
 
 	// Scan before this window writes its own checkpoints. Opening the menu never touches disk.
@@ -896,6 +900,7 @@ public sealed partial class ShaderGraphWindow
 		else if ( e.HasAlt && e.Button == "p" ) Current?.RemoveFromComment();
 		else if ( e.HasAlt && e.Button == "up" ) Current?.Leave();
 		else if ( e.HasAlt && e.Button == "down" ) Current?.EnterSelection();
+		else if ( e.Button == "x" && e.HasShift && !e.HasAlt ) Current?.ChangeSelection( "Dissolve" );
 		else if ( e.Button == "delete" ) Current?.ChangeSelection( "Delete" );
 		else if ( e.Button == "m" ) Current?.ToggleMute();
 		else if ( e.Button == "f2" ) Rename();

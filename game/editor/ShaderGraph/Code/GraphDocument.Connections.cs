@@ -495,14 +495,31 @@ internal sealed partial class GraphDocument
 	/// <summary>Reconnect every destination, including hidden inputs, before removing the relay.</summary>
 	internal void DissolveReroute( GraphNode node )
 	{
-		if ( node.Kind != "Reroute" || node.Source( "Input" ) is not {} source )
+		if ( node.Kind != "Reroute" || node.Source( "Input" ) == null )
 			throw new InvalidDataException( "Choose a reroute with a connected input." );
-		foreach ( var wire in Wires( node.Id ) )
-			RestoreConnection( wire.Target, wire.Input, source.Node, source.Output );
-		RemoveSelection( [node.Id] );
+		RemoveSelection( [node.Id], dissolve: true );
 	}
 
-	// The caller already enumerated each destination, including temporarily inactive sockets.
+	// Follow the selected chain before removing anything, independent of selection order.
+	private OutputSocket? DissolveSource( GraphNode node, string output, HashSet<GraphNode> removed )
+	{
+		for ( int i = 0; i < removed.Count; i++ )
+		{
+			if ( Describe( node ) is not {} type || !type.Outputs.Contains( output ) ) return null;
+			var reads = type.ReadsFor( output );
+			if ( reads.SourceOutput is {} sibling ) reads = type.ReadsFor( sibling );
+			var next = node.Bypass.Length > 0 ? node.Source( node.Bypass ) : null;
+			foreach ( var port in reads.Inputs.Span )
+				next ??= node.Source( port );
+			if ( next == null ) return null;
+
+			node = FindNode( next.Value.Node );
+			if ( !removed.Contains( node ) ) return next;
+			output = next.Value.Output;
+		}
+		throw new InvalidDataException( "Cannot dissolve a cycle." );
+	}
+
 	private void RestoreConnection( string target, string input, string source, string output )
 	{
 		if ( CheckConnection( target, input, source, ref output, restoreExisting: true ) is {} reason ) throw new InvalidDataException( reason );

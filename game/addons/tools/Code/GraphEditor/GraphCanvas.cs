@@ -497,8 +497,13 @@ public partial class GraphCanvas : CanvasPanel
 			painter.Line( new( x, y ), new( Viewport.Width + step, y ) );
 	}
 
+	private float WireWidth { get; set; }
+	protected float HighlightWidth => WireWidth * 1.5f;
+
 	public override void OnDraw( Painter painter )
 	{
+		// Match the card scale, keeping distant wires legible and close ones within the pick radius.
+		WireWidth = Math.Clamp( 4 * Viewport.Width / (ViewMax.x - ViewMin.x), ScaleToScreen, 6 * ScaleToScreen );
 		base.OnDraw( painter );
 		using var scope = painter.Scope();
 		painter.Clip( Viewport );
@@ -506,7 +511,7 @@ public partial class GraphCanvas : CanvasPanel
 		DrawBackdrops( painter );
 		// Painter clips after flattening curves. Reject whole wires in graph space first.
 		// Include the stroke and the furthest possible horizontal control points.
-		var clip = Viewport.Grow( 3 * ScaleToScreen );
+		var clip = Viewport.Grow( HighlightWidth );
 		if ( !GridWires ) clip = clip.Grow( MaxCurveOffset, 0 );
 		var visible = Rect.FromPoints( ScreenToCanvas( clip.TopLeft ), ScreenToCanvas( clip.BottomRight ) );
 		foreach ( var (input, output) in connections )
@@ -519,9 +524,9 @@ public partial class GraphCanvas : CanvasPanel
 			if ( !returning && !visible.Overlaps( Rect.FromPoints( start, end ) ) ) continue;
 			var trace = origin == null && (hovered == input || hovered == output || wires.HoveredWire == input);
 			var stroke = anchors != null && (origin == input || origin == output)
-				? Stroke.Dotted( output.Tint, 2 * ScaleToScreen, 4 * ScaleToScreen )
-				: gesture?.Hits.ContainsKey( input ) == true ? Stroke.Solid( gesture.Color, 3 * ScaleToScreen ) : selectedWires.Contains( input )
-				? Stroke.Solid( Color.White, 3 * ScaleToScreen )
+				? Stroke.Dotted( output.Tint, WireWidth, WireWidth )
+				: gesture?.Hits.ContainsKey( input ) == true ? Stroke.Solid( gesture.Color, HighlightWidth ) : selectedWires.Contains( input )
+				? Stroke.Solid( Color.White, trace ? HighlightWidth : WireWidth )
 				: WireStroke( input, output, trace );
 			DrawConnection( painter, input, output, start, end, stroke );
 		}
@@ -539,12 +544,12 @@ public partial class GraphCanvas : CanvasPanel
 		{
 			var output = socket.IsOutput ? socket : hovered;
 			var input = socket.IsOutput ? hovered : socket;
-			var stroke = Stroke.Solid( highlight.Tint, 3 * ScaleToScreen );
+			var stroke = Stroke.Solid( highlight.Tint, HighlightWidth );
 			DrawConnection( painter, input, output, output.Center, input.Center, stroke );
 			return;
 		}
 		var anchor = CanvasToScreen( socket.Center );
-		DrawWire( painter, socket.IsOutput ? anchor : MousePosition, socket.IsOutput ? MousePosition : anchor, Stroke.Solid( socket.Tint, 2 * ScaleToScreen ) );
+		DrawWire( painter, socket.IsOutput ? anchor : MousePosition, socket.IsOutput ? MousePosition : anchor, Stroke.Solid( socket.Tint, WireWidth ) );
 	}
 
 	private void DrawConnection( Painter painter, GraphSocket input, GraphSocket output, Vector2 start, Vector2 end, Stroke stroke )
@@ -556,7 +561,14 @@ public partial class GraphCanvas : CanvasPanel
 
 	/// <summary>Style a connection for both curved and grid routing.</summary>
 	protected virtual Stroke WireStroke( GraphSocket input, GraphSocket output, bool hovered )
-		=> Stroke.Solid( hovered ? output.Tint.LerpTo( Color.White, 0.65f ) : output.Tint, (hovered ? 3 : 2) * ScaleToScreen );
+	{
+		if ( hovered ) return Stroke.Solid( output.Tint.LerpTo( Color.White, 0.65f ), HighlightWidth );
+		if ( input.Tint == output.Tint ) return Stroke.Solid( output.Tint, WireWidth );
+
+		var start = CanvasToScreen( output.Center );
+		var end = CanvasToScreen( input.Center );
+		return Stroke.Solid( input.WireFill( start, end, output.Tint ), WireWidth );
+	}
 
 	protected virtual void DrawWire( Painter painter, Vector2 a, Vector2 b, Stroke stroke )
 	{

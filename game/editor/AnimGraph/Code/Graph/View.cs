@@ -227,6 +227,7 @@ public sealed partial class View : GraphCanvas
 	{
 		if ( IsEditing ) { base.OnButtonTyped( e ); return; }
 		if ( e.Button == "delete" ) DeleteSelection();
+		else if ( e.Button == "x" && e.HasShift && !e.HasCtrl && !e.HasAlt ) DeleteSelection( dissolve: true );
 		else if ( e.Button == "f2" && Selection.Count == 1 ) _window.StartNodeRename( Selected.First() );
 		else if ( e.Button == "a" && e.HasShift ) OpenPalette( null, InsertionPoint );
 		else if ( e.Button == "c" && e.HasShift ) AddComment( InsertionPoint );
@@ -305,10 +306,10 @@ public sealed partial class View : GraphCanvas
 		Focus();
 	}
 
-	private void DeleteSelection()
+	private void DeleteSelection( bool dissolve = false )
 	{
 		if ( IsEditing ) return;
-		if ( SelectedWires.Count > 0 )
+		if ( !dissolve && SelectedWires.Count > 0 )
 		{
 			foreach ( Port port in SelectedWires )
 				((AnimPlugIn)port.Plug).ConnectedOutput = null;
@@ -316,10 +317,10 @@ public sealed partial class View : GraphCanvas
 			return;
 		}
 
-		var remove = Selected.Where( node => node.CanRemove ).ToArray();
-		if ( remove.Length == 0 ) return;
-		foreach ( var node in remove ) Graph.RemoveNode( node );
-		_window.CommitChange( "Delete Nodes" );
+		var remove = Selected.Where( node => node.CanRemove ).ToHashSet();
+		if ( remove.Count == 0 ) return;
+		Graph.RemoveNodes( remove, dissolve );
+		_window.CommitChange( dissolve ? "Dissolve Nodes" : "Delete Nodes" );
 		Rebuild( [] );
 		NotifySelection();
 	}

@@ -24,7 +24,7 @@ internal sealed partial class GraphPage
 	}
 
 	private sealed class InterfaceSocket( NodeItem node, bool output, ShaderSocket child ) :
-		GraphSocket( node, output, child?.Tint ?? Color.White )
+		GraphSocket( node, output, (child?.TypeName, child?.Tint ?? Color.White) )
 	{
 		public ShaderSocket Child { get; } = child;
 	}

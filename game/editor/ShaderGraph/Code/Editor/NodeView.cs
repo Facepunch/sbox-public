@@ -8,16 +8,26 @@ using System.Linq;
 
 namespace Editor.ShaderGraph;
 
-internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port, int width, bool output ) :
-	GraphSocket( owner, output, FunctionGraph.Describe( node, node.Kind )?.IsBoolean( port, output ) == true ? GraphPortColors.Bool : width switch
-	{
-		1 => GraphPortColors.Float,
-		2 => GraphPortColors.Vector2,
-		3 => GraphPortColors.Vector3,
-		4 => GraphPortColors.Vector4,
-		_ => Color.FromBytes( 86, 182, 194 )
-	} )
+internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port, int width, bool output, NodeDefinition definition ) :
+	GraphSocket( owner, output, PortType( definition, port, width, output ) )
 {
+	private static readonly Color GenericColor = Color.FromBytes( 86, 182, 194 );
+
+	internal static (string, Color) PortType( NodeDefinition type, string port, int width, bool output )
+	{
+		if ( type?.IsBoolean( port, output ) == true ) return ("bool", GraphPortColors.Bool);
+		var texture = output ? type?.TextureOutput( port ) : type?.Parameter( port )?.TextureKind;
+		if ( texture != null ) return (texture == "TextureSampler" ? "Texture2D" : texture, GenericColor);
+		return width switch
+		{
+			1 => ("float", GraphPortColors.Float),
+			2 => ("float2", GraphPortColors.Vector2),
+			3 => ("float3", GraphPortColors.Vector3),
+			4 => ("float4", GraphPortColors.Vector4),
+			_ => ("Scalar or vector", GenericColor)
+		};
+	}
+
 	internal readonly GraphNode Model = node;
 	internal string NodeId => Model.Id;
 	public override float? GetBendOffset( WireBend segment ) => Model.HandleOffset( Port, segment );

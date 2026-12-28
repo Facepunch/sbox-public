@@ -20,14 +20,21 @@ public sealed partial class View
 
 		if ( !hovered && output.Node is Card source && input.Node is Card target
 			&& Active( source.Node ) && (target.Node is PoseResultNode || Active( target.Node )) )
-			return Stroke.Solid( GraphColors.Green, 3 * ScaleToScreen );
+			return Stroke.Solid( GraphColors.Green, HighlightWidth );
 
 		return base.WireStroke( input, output, hovered );
 	}
 
-	private sealed class Port( Card owner, AnimPlug plug ) : GraphSocket( owner, plug is AnimPlugOut, LinkColor( plug.Type ) )
+	private sealed class Port : GraphSocket
 	{
-		internal AnimPlug Plug { get; } = plug;
+		internal Port( Card owner, AnimPlug plug ) : base( owner, plug is AnimPlugOut, LinkType( plug.Type ) )
+		{
+			Plug = plug;
+			InputSection = plug.Info.InputSection;
+			if ( plug.Info.Property is {} property ) Tooltip = DisplayInfo.ForMember( property ).Description;
+		}
+
+		internal AnimPlug Plug { get; }
 		internal UI.Label Label { get; set; }
 		protected override void OnDetached() => Label = null;
 
@@ -43,16 +50,17 @@ public sealed partial class View
 
 		public override float? GetBendOffset( WireBend segment ) => (Plug as AnimPlugIn)?.GetHandleOffset( BendKey( segment ) );
 
-		private static Color LinkColor( Type type )
+		private static (string, Color) LinkType( Type type )
 		{
-			if ( type == typeof( PoseLink ) ) return Color.FromBytes( 79, 195, 247 );
-			if ( type == typeof( FloatLink ) ) return GraphPortColors.Float;
-			if ( type == typeof( BoolLink ) ) return GraphPortColors.Bool;
-			if ( type == typeof( IDLink ) ) return GraphColors.Yellow;
-			if ( type == typeof( VectorLink ) ) return GraphPortColors.Vector3;
-			if ( type == typeof( BoneMaskLink ) ) return Color.FromBytes( 209, 154, 102 );
-			if ( type == typeof( LayerLink ) ) return Color.FromBytes( 255, 99, 71 );
-			return Color.White;
+			if ( type == typeof( PoseLink ) ) return ("Pose", Color.FromBytes( 79, 195, 247 ));
+			if ( type == typeof( FloatLink ) ) return ("Float", GraphPortColors.Float);
+			if ( type == typeof( BoolLink ) ) return ("Bool", GraphPortColors.Bool);
+			if ( type == typeof( IDLink ) ) return ("ID", GraphColors.Yellow);
+			if ( type == typeof( VectorLink ) ) return ("Vector", GraphPortColors.Vector3);
+			if ( type == typeof( BoneMaskLink ) ) return ("Bone Mask", Color.FromBytes( 209, 154, 102 ));
+			if ( type == typeof( LayerLink ) ) return ("Layer", Color.FromBytes( 255, 99, 71 ));
+			if ( type == typeof( TargetLink ) ) return ("Target", Color.White);
+			return ("Any", Color.White);
 		}
 	}
 
@@ -84,7 +92,7 @@ public sealed partial class View
 		{
 			_view = view;
 			Node = node;
-			Inputs = node.Inputs.Select( input => new Port( this, input ) { InputSection = input.Info.InputSection } ).ToArray();
+			Inputs = node.Inputs.Select( input => new Port( this, input ) ).ToArray();
 			Outputs = node.Outputs.Select( output => new Port( this, output ) ).ToArray();
 			Activated += () => view._window.NavigateInto( node );
 			if ( node is CommentNode comment )

@@ -430,9 +430,37 @@ public class GraphSocket( NodeItem node, bool output, Color tint )
 	public string InputSection { get; init; }
 
 	public bool IsOutput => output;
-	public Color Tint { get; } = tint;
+	public Color Tint { get; private set; } = tint;
+	public string TypeName { get; private set; }
+
+	public GraphSocket( NodeItem node, bool output, (string Name, Color Tint) type ) : this( node, output, type.Tint )
+	{
+		TypeName = type.Name;
+	}
+
+	/// <summary>Update a socket whose type follows another connection.</summary>
+	public void SetType( (string Name, Color Tint) type )
+	{
+		if ( TypeName == type.Name && Tint == type.Tint ) return;
+		(TypeName, Tint) = type;
+		Panel?.RefreshType();
+	}
+
 	public string Tooltip { get; set; }
 	public SocketPanel Panel { get; internal set; }
+
+	// Only mixed-type wires need gradient stops. Keep them across unchanged frames.
+	private sealed record WireGradient( Vector2 Start, Vector2 End, Color From, Color To, Fill Fill );
+	private WireGradient gradient;
+
+	internal Fill WireFill( Vector2 start, Vector2 end, Color from )
+	{
+		if ( start == end ) return Fill.Solid( from );
+		if ( gradient == null || gradient.Start != start || gradient.End != end || gradient.From != from || gradient.To != Tint )
+			gradient = new( start, end, from, Tint, Fill.LinearGradient( start, end, from, Tint ) );
+		return gradient.Fill;
+	}
+
 	internal void Detach()
 	{
 		Panel = null;
@@ -459,10 +487,16 @@ public sealed class SocketPanel : CanvasPanel.Handle
 	{
 		Socket = socket;
 		socket.Panel = this;
-		Tooltip = socket.Tooltip;
 		Positioned = false;
-		Style.BackgroundColor = socket.Tint;
+		RefreshType();
 		AddClass( "graph-socket" );
+	}
+
+	internal void RefreshType()
+	{
+		Style.BackgroundColor = Socket.Tint;
+		Tooltip = string.IsNullOrWhiteSpace( Socket.TypeName ) ? Socket.Tooltip
+			: string.IsNullOrWhiteSpace( Socket.Tooltip ) ? Socket.TypeName : $"{Socket.TypeName}\n{Socket.Tooltip}";
 	}
 
 	public override void OnLayout( ref Rect rect )

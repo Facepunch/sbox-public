@@ -312,14 +312,14 @@ internal sealed partial class GraphDocument : IShaderGraph
 	}
 
 	// A single-level removal can replay against the existing native canvas.
-	internal void RemoveSelection( string[] ids )
+	internal void RemoveSelection( string[] ids, bool dissolve = false )
 	{
 		if ( History.PendingEdit is {} edit && ids.All( id => FindNode( id ).GroupId == edit.Level ) )
 			edit.VisibleNodes = (edit.Level, ids, []);
-		Remove( ids.Select( FindNode ) );
+		Remove( ids.Select( FindNode ), dissolve );
 	}
 
-	public void Remove( IEnumerable<GraphNode> selection )
+	public void Remove( IEnumerable<GraphNode> selection, bool dissolve = false )
 	{
 		var removed = WithContents( selection ).ToHashSet();
 		if ( removed.Count == 0 ) throw new ArgumentException( "Select at least one node." );
@@ -333,8 +333,13 @@ internal sealed partial class GraphDocument : IShaderGraph
 			if ( model.ParameterSource is {} id && byId.TryGetValue( id, out var parameter ) && removed.Contains( parameter ) )
 				throw GraphCompileException.At( model.Id, null, "Remove this reference first or delete it with its parameter." );
 			foreach ( var (port, wire) in model.Inputs )
-				if ( wire.Output != null && byId.TryGetValue( wire.Node, out var source ) && removed.Contains( source ) )
+			{
+				if ( wire.Output == null || !byId.TryGetValue( wire.Node, out var source ) || !removed.Contains( source ) ) continue;
+				if ( dissolve && DissolveSource( source, wire.Output, removed ) is {} upstream )
+					RestoreConnection( model.Id, port, upstream.Node, upstream.Output );
+				else
 					SetWire( model, port, null );
+			}
 		}
 		for ( int i = nodes.Count - 1; i >= 0; i-- )
 			if ( removed.Contains( nodes[i] ) ) Detach( nodes[i], i );

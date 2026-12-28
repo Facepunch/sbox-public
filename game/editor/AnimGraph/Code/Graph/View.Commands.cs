@@ -28,7 +28,10 @@ public sealed partial class View
 		menu.AddOption( "Cut", "content_cut", CutSelection ).Enabled = node.CanClone && node.CanRemove;
 		menu.AddOption( "Copy", "content_copy", CopySelection ).Enabled = node.CanClone;
 		menu.AddOption( "Duplicate", "file_copy", DuplicateSelection ).Enabled = node.CanClone;
-		menu.AddOption( "Delete", "delete", DeleteSelection ).Enabled = node.CanRemove;
+		var dissolve = menu.AddOption( "Dissolve", "linear_scale", () => DeleteSelection( dissolve: true ) );
+		dissolve.Shortcut = "Shift+X";
+		dissolve.Enabled = node.CanRemove;
+		menu.AddOption( "Delete", "delete", () => DeleteSelection() ).Enabled = node.CanRemove;
 		menu.AddSeparator();
 		menu.AddOption( "Comment Selection", "notes", () => AddComment( node.Position ) );
 		var remove = menu.AddOption( "Remove from Comment", "link_off", RemoveFromComment );
