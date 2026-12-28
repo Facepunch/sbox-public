@@ -1808,6 +1808,67 @@ public class NetworkTest
 		Assert.AreEqual( expectedFaces, clientMesh.Mesh.FaceHandles.Count(), "Mesh geometry did not survive the snapshot" );
 	}
 
+	/// <summary>
+	/// Nearly every fragment of a compiled scene has an identity transform, and writing them all out made up much of
+	/// a large scene's join snapshot. They're left out, and the client still gets the same fragments in the same
+	/// order, from this snapshot or from one with every transform written.
+	/// </summary>
+	[TestMethod]
+	public async Task JoinSnapshotLeavesOutIdentityFragmentTransforms()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+
+		var fragments = Enumerable.Range( 0, 64 )
+			.Select( i => new AggregateFragmentInfo( new BBox( new Vector3( i, 0, 0 ), new Vector3( i + 32, 32, 32 ) ) ) )
+			.ToList();
+
+		// Moved, turned and scaled, close enough to identity for == to say it is, and zero scale
+		var transforms = new Dictionary<int, Transform>
+		{
+			[5] = new Transform( new Vector3( 100, -20, 3.5f ) ),
+			[20] = new Transform( Vector3.Zero, new Rotation( 0, 0, 1, 0 ), new Vector3( 1, 2, 3 ) ),
+			[41] = new Transform( new Vector3( 0.00001f, 0, 0 ) ),
+			[63] = default,
+		};
+		foreach ( var (i, transform) in transforms )
+			fragments[i] = fragments[i] with { LocalTransform = transform };
+
+		var go = new GameObject( "Compiled geometry" );
+		go.Components.Create<AggregateRenderer>().Fragments = fragments;
+		var id = go.Id;
+
+		var snapshot = SnapshotMsg.Create();
+		SceneNetworkSystem.Instance.GetSnapshot( peers.Client, ref snapshot );
+
+		var sceneJson = JsonNode.Parse( snapshot.SceneData );
+		var written = sceneJson["GameObjects"].AsArray().Single( x => (Guid)x["__guid"] == id )["Components"].AsArray().Single()["Fragments"].AsArray();
+		Assert.AreEqual( fragments.Count, written.Count );
+		for ( int i = 0; i < written.Count; i++ )
+			Assert.AreEqual( transforms.ContainsKey( i ), written[i].AsObject().ContainsKey( "LocalTransform" ), $"Fragment {i} has its transform written: {written[i].ToJsonString()}" );
+
+		// The same scene as it used to be written, and still is in scenes already compiled
+		foreach ( var fragment in written )
+		{
+			if ( !fragment.AsObject().ContainsKey( "LocalTransform" ) )
+				fragment["LocalTransform"] = JsonNode.Parse( """{"Position":"0,0,0","Scale":"1,1,1","Rotation":"0,0,0,1"}""" );
+		}
+		var oldSnapshot = snapshot;
+		oldSnapshot.SceneData = sceneJson.ToJsonString();
+		Assert.IsTrue( snapshot.SceneData.Length < oldSnapshot.SceneData.Length, $"{snapshot.SceneData.Length} characters, {oldSnapshot.SceneData.Length} with every transform" );
+
+		peers.BecomeClient();
+		foreach ( var received in new[] { snapshot, oldSnapshot } )
+		{
+			await SceneNetworkSystem.Instance.SetSnapshotAsync( received );
+
+			var renderer = Game.ActiveScene.Directory.FindByGuid( id )?.Components.Get<AggregateRenderer>();
+			Assert.IsNotNull( renderer, "The client has the compiled geometry" );
+			CollectionAssert.AreEqual( fragments, renderer.Fragments, "The client has the host's fragments" );
+		}
+	}
+
 	private static PolygonMesh CreateQuadMesh()
 	{
 		var mesh = new PolygonMesh();
