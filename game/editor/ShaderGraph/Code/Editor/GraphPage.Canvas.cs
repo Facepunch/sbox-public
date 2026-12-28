@@ -886,7 +886,8 @@ internal sealed partial class GraphPage
 	private void RefreshInlineValue( string id, string port )
 	{
 		if ( port is null or "Control" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
-		else inputSockets.GetValueOrDefault( (id, port) )?.Value?.Refresh();
+		else if ( inputSockets.TryGetValue( (id, port), out var socket ) ) socket.Value?.Refresh();
+		else nodes.GetValueOrDefault( id )?.RefreshChoice( port );
 	}
 
 	// Follow the document rather than just the visible wires so group boundaries are transparent.

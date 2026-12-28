@@ -315,7 +315,7 @@ public sealed partial class ShaderGraphWindow
 		foreach ( var choice in definition.Choices )
 		{
 			if ( !document.CanEditChoice( model, choice ) ) continue;
-			AddRow( form, choice.Property( model, index => Change( choice.Name, () => document.SetChoice( model, choice.Name, choice.Options[index] ) ) ), compact: true );
+			AddRow( form, choice.Property( model, index => page.SetChoice( model, choice, index ) ), compact: true );
 		}
 		if ( definition.Toggle is {} toggle )
 			Field( toggle.Name, () => model.Selected( toggle ) ?? false, value => document.SetToggle( model, toggle.Name, value ) );
@@ -388,6 +388,12 @@ public sealed partial class ShaderGraphWindow
 
 internal sealed partial class GraphPage
 {
+	internal void SetChoice( GraphNode model, ShaderChoice choice, int index )
+	{
+		if ( model.SelectedIndex( choice ) == index ) return;
+		Run( () => Edit( "Change " + choice.Label, () => document.SetChoice( model, choice.Name, choice.Options[index] ), model.Id, choice.Name ) );
+	}
+
 	// Action-backed properties call their setter directly. Both the inline editor and inspector
 	// write the typed field inside the same history gesture, including child vector components.
 	internal SerializedProperty ValueProperty( GraphNumericField field, string port, Panel editor = null )

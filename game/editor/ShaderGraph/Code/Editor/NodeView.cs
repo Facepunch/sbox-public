@@ -44,7 +44,7 @@ internal sealed class NodeView : NodeItem
 {
 	internal GraphNode Model { get; }
 	private readonly string headerOutput;
-	private readonly NodeDefinition constant;
+	private readonly NodeDefinition definition;
 	private readonly GraphPage page;
 	private readonly bool columns;
 	internal readonly List<ShaderSocket> Sockets = new();
@@ -76,7 +76,7 @@ internal sealed class NodeView : NodeItem
 		if ( type == null || model.Kind == GraphDocument.GroupType ) return;
 		var layout = GraphLayout.SocketLayout( model, type );
 		headerOutput = layout.HeaderOutput;
-		if ( type.ConstantWidth > 0 ) constant = type;
+		definition = type;
 		columns = layout.Columns;
 		if ( model.Kind == "Reroute" ) Size = GraphLayout.RerouteSize;
 		else EstimateRows( layout.Rows );
@@ -97,6 +97,12 @@ internal sealed class NodeView : NodeItem
 			panel.Style.Opacity = 0.55f;
 			panel.Tooltip = $"Muted. Passing through {Model.Bypass}. Press M to enable.";
 		}
+		if ( definition != null )
+		{
+			foreach ( var choice in definition.Choices )
+				if ( choice.ShowOnNode )
+					panel.AddRow().AddChild( new NodeChoice( page, Model, choice, definition.Choices.Length > 1 ) );
+		}
 		if ( columns ) panel.UseSocketColumns();
 		if ( Model.Kind == "Reroute" )
 		{
@@ -114,10 +120,16 @@ internal sealed class NodeView : NodeItem
 		RefreshConstant();
 	}
 
+	internal void RefreshChoice( string port )
+	{
+		if ( Panel == null || definition?.FindChoice( port )?.ShowOnNode != true ) return;
+		foreach ( var field in Panel.Descendants.OfType<NodeChoice>() ) field.Refresh();
+	}
+
 	// Use the existing channel rows for vector components. All rows edit one property.
 	internal void RefreshConstant()
 	{
-		if ( constant == null || Panel == null ) return;
+		if ( definition is not { ConstantWidth: > 0 } constant || Panel == null ) return;
 		bool inHeader = constant.ConstantWidth == 1 || Model.ControlType == NumericControl.Color;
 		GraphNumericField field = null;
 		foreach ( var socket in Sockets )
