@@ -200,7 +200,7 @@ public partial class FindReplaceMaterialTool : FaceSelectionTool
 		if ( hoverFace.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
-		if ( Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
+		if ( CanSelectHoveredElement( hoverFace ) )
 			UpdateSelection( hoverFace );
 
 		UpdateMoveMode();

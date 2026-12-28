@@ -71,7 +71,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 			}
 		}
 
-		var canSelect = canHover && Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting;
+		var canSelect = CanSelectHoveredElement( closestEdge, canHover );
 		UpdateHoverHashMarks( canSelect ? closestEdge : default );
 		if ( canSelect )
 		{
@@ -467,9 +467,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 	{
 		var unique = new HashSet<MeshEdge>();
 
-		foreach ( var component in Selection.OfType<GameObject>()
-			.Select( x => x.GetComponent<MeshComponent>() )
-			.Where( x => x.IsValid() ) )
+		foreach ( var component in SelectedMeshObjects() )
 		{
 			foreach ( var edge in component.Mesh.HalfEdgeHandles )
 			{

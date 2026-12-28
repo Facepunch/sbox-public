@@ -67,7 +67,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		if ( hoverFace.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
-		if ( Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
+		if ( CanSelectHoveredElement( hoverFace ) )
 		{
 			SelectFace( hoverFace );
 		}
@@ -495,9 +495,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 	{
 		var unique = new HashSet<MeshFace>();
 
-		foreach ( var component in Selection.OfType<GameObject>()
-			.Select( x => x.GetComponent<MeshComponent>() )
-			.Where( x => x.IsValid() ) )
+		foreach ( var component in SelectedMeshObjects() )
 		{
 			foreach ( var face in component.Mesh.FaceHandles )
 			{

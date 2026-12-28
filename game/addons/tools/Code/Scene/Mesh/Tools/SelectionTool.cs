@@ -859,7 +859,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 	protected void UpdateMoveMode( MeshFace? hoverFace = null )
 	{
-		if ( Gizmo.WasLeftMousePressed && _pressedElement is null )
+		if ( Gizmo.WasLeftMousePressed && _pressedElement is null && !Gizmo.IsDoubleClicked )
 			_lastToggleClickElement = null;
 
 		if ( IsAllowedToSelect && Gizmo.WasLeftMouseReleased && !Gizmo.Pressed.Any &&
@@ -923,7 +923,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		IEnumerable<T> elements;
 		if ( modifiers.Contains( KeyboardModifiers.Alt ) )
 			elements = ConvertSelectionToCurrentType();
-		else if ( modifiers.Contains( KeyboardModifiers.Shift ) )
+		else if ( modifiers.Contains( KeyboardModifiers.Shift ) || (modifiers == KeyboardModifiers.None && ShouldAutoConvertSelection()) )
 			elements = GetConnectedSelectionElements();
 		else if ( modifiers.Contains( KeyboardModifiers.Ctrl ) && typeof( T ) != typeof( MeshFace ) && Selection.OfType<MeshFace>().Any() )
 			elements = GetBoundaryElements();
@@ -937,6 +937,19 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		Selection.Clear();
 		foreach ( var element in selected ) Selection.Add( element );
 	}
+
+	bool ShouldAutoConvertSelection()
+	{
+		if ( !Tool.AutoConvertSelection || this is not (VertexTool or EdgeTool or FaceTool) )
+			return false;
+
+		return Selection.Any( x => x is IMeshElement and not T ) || SelectedMeshObjects().Any();
+	}
+
+	protected IEnumerable<MeshComponent> SelectedMeshObjects() => Selection.OfType<GameObject>()
+		.Where( go => go.IsValid() )
+		.Select( go => go.GetComponent<MeshComponent>() )
+		.Where( component => component.IsValid() && component.Mesh is not null );
 
 	protected IEnumerable<MeshEdge> BoundaryEdges()
 	{
@@ -1009,7 +1022,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 		foreach ( var element in candidates )
 		{
-			if ( add && remove && Gizmo.IsDoubleClicked && Equals( element, _lastToggleClickElement ) )
+			if ( add && remove && IsDoubleClick && Equals( element, _lastToggleClickElement ) )
 				continue;
 
 			if ( remove && (!add || Selection.Contains( element )) )
@@ -1334,12 +1347,36 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		_paintedElements.Clear();
 	}
 
+	bool _handleClick;
+	bool _handleDoubleClick;
+	bool IsHandleClick => _handleClick && Gizmo.WasLeftMouseReleased && Gizmo.Pressed.IsChild;
+	bool IsDoubleClick => Gizmo.IsDoubleClicked || (IsHandleClick && _handleDoubleClick);
+
+	protected bool CanSelectHoveredElement( T element, bool canHover = true )
+	{
+		var canSelect = canHover && IsAllowedToSelect && !IsLassoSelecting;
+		if ( !Gizmo.Pressed.IsChild )
+			return canSelect && Gizmo.IsHovered;
+
+		// A drag can return to its start or stay on the same grid point. Only pass through a stationary click.
+		if ( Gizmo.WasLeftMousePressed )
+		{
+			_handleClick = true;
+			_handleDoubleClick = Gizmo.IsDoubleClicked;
+		}
+
+		if ( !canSelect || !Gizmo.HasMouseFocus || DragStarted || Gizmo.Pressed.CursorDelta != Vector2.Zero )
+			_handleClick = false;
+
+		return IsHandleClick && element.IsValid;
+	}
+
 	public void UpdateSelection( IMeshElement element )
 	{
 		if ( Tool?.MoveMode?.AllowSceneSelection == false )
 			return;
 
-		if ( Gizmo.IsDoubleClicked && OnDoubleClick( element ) )
+		if ( IsDoubleClick && OnDoubleClick( element ) )
 		{
 			_lastToggleClickElement = null;
 			_pressedElement = element;
@@ -1347,7 +1384,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 			return;
 		}
 
-		if ( Gizmo.WasLeftMousePressed )
+		if ( Gizmo.WasLeftMousePressed || IsHandleClick )
 		{
 			EndSelection();
 			_pressedElement = element;

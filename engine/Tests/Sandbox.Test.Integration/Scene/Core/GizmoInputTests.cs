@@ -107,6 +107,28 @@ public class GizmoInputTests
 	}
 
 	[TestMethod]
+	public void PressedChildBelongsOnlyToItsParentScopeThroughRelease()
+	{
+		using var view = new View();
+		view.Frame( 0, false );
+		view.Pointer( 0, true );
+		view.Pointer( 0, false );
+		view.Gizmo.Input = view.Input( 200, false );
+		using var instance = view.Gizmo.PushScope();
+		using ( Gizmo.Scope( "too" ) )
+			Assert.IsFalse( Gizmo.Pressed.IsChild );
+		using var tool = Gizmo.Scope( "tool" );
+		Assert.IsTrue( Gizmo.Pressed.IsChild );
+		using ( Gizmo.Scope( "handle" ) )
+		{
+			Assert.IsTrue( Gizmo.Pressed.This );
+			Assert.IsFalse( Gizmo.Pressed.IsChild );
+		}
+		Gizmo.Pressed.ClearPath();
+		Assert.IsFalse( Gizmo.Pressed.IsChild );
+	}
+
+	[TestMethod]
 	public void RelinquishingAClickCancelsItsPendingReleaseAction()
 	{
 		using var view = new View();

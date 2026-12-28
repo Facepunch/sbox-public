@@ -46,7 +46,7 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 		else if ( Gizmo.IsDoubleClicked && closestFace.IsValid() && MeshTrace.TraceFace( out var hitPosition ).IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
-		if ( canHover && Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
+		if ( CanSelectHoveredElement( closestVertex, canHover ) )
 		{
 			SelectVertex( closestVertex );
 		}
@@ -214,9 +214,7 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 	{
 		var unique = new HashSet<MeshVertex>();
 
-		foreach ( var component in Selection.OfType<GameObject>()
-			.Select( x => x.GetComponent<MeshComponent>() )
-			.Where( x => x.IsValid() ) )
+		foreach ( var component in SelectedMeshObjects() )
 		{
 			foreach ( var vertex in component.Mesh.VertexHandles )
 			{

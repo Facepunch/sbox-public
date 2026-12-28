@@ -11,6 +11,12 @@ partial class MeshTool
 	public bool LassoPartialSelection { get; set; } = true;
 	public bool SelectionThrough { get; set; } = true;
 
+	internal bool AutoConvertSelection
+	{
+		get => EditorCookie.Get( "MeshTool.AutoConvertSelection", false );
+		set => EditorCookie.Set( "MeshTool.AutoConvertSelection", value );
+	}
+
 	public bool TextureLock { get; set; } = true;
 	public bool TextureLockScale { get; set; } = false;
 	public bool TextureLockComponent { get; set; } = false;
@@ -104,6 +110,9 @@ partial class MeshTool
 		AddCheckboxOption( menu, "Selection Overlay", "blur_on", "Highlight selected elements with an overlay",
 			OverlaySelection, ( v ) => { OverlaySelection = v; SaveOverlaySelection(); } );
 
+		AddCheckboxOption( menu, "Auto Convert Selection", "swap_horiz", "Select connected elements when switching to vertex, edge or face mode, as if holding Shift",
+			AutoConvertSelection, v => AutoConvertSelection = v );
+
 		AddCheckboxOption( menu, "Lasso Partial Selection", "photo_size_select_small", "Allow lasso to select elements that are partially contained",
 			LassoPartialSelection, ( v ) => { LassoPartialSelection = v; SaveLassoPartialSelection(); } );
 
@@ -174,11 +183,6 @@ partial class MeshTool
 			return true;
 		};
 
-		row.MouseClick = () =>
-		{
-			onChanged( !currentValue );
-		};
-
 		var iconWidget = row.Layout.Add( new IconLabel( icon )
 		{
 			FixedSize = 16
@@ -187,11 +191,9 @@ partial class MeshTool
 		row.Layout.Add( new Label( title ) { ToolTip = tooltip } );
 		row.Layout.AddStretchCell();
 
-		var checkbox = row.Layout.Add( new Checkbox
-		{
-			State = currentValue ? CheckState.On : CheckState.Off
-		} );
-		checkbox.Clicked = () => onChanged( checkbox.State == CheckState.On );
+		var checkbox = row.Layout.Add( new Checkbox { Value = currentValue } );
+		checkbox.Toggled = () => onChanged( checkbox.Value );
+		row.MouseClick = () => checkbox.Value = !checkbox.Value;
 
 		menu.AddWidget( row );
 	}
