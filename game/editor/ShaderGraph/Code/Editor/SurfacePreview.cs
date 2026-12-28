@@ -285,7 +285,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		if ( showGround && ground == null )
 		{
 			using ( Scene.Push() ) ground = new GameObject().AddComponent<ModelRenderer>();
-			ground.Model = Model.Plane;
+			ground.Model = BuildGround( Material.Load( "materials/dev/simple/simple_tile.vmat" ) );
 			PlaceGround();
 		}
 		if ( ground != null ) ground.Enabled = showGround;
@@ -336,6 +336,29 @@ internal sealed partial class SurfacePreview : IDisposable
 		showingPrimitive = primitive;
 		PlaceGround();
 		PositionCamera();
+	}
+
+	private Model BuildGround( Material material, float size = 256f )
+	{
+		var polygonMesh = new Editor.MeshEditor.PrimitiveBuilder.PolygonMesh();
+		var primitive = new Editor.MeshEditor.QuadPrimitive();
+		primitive.SetFromBox( BBox.FromPositionAndSize( Vector3.Zero, size ) );
+		primitive.Build( polygonMesh );
+
+		var mesh = new PolygonMesh();
+		var vertices = mesh.AddVertices( [.. polygonMesh.Vertices] );
+
+		foreach ( var face in polygonMesh.Faces )
+		{
+			var corners = face.Indices.Select( x => vertices[x] ).ToArray();
+			var index = mesh.AddFace( corners );
+			mesh.SetFaceMaterial( index, material );
+		}
+
+		mesh.TextureAlignToGrid( Transform.Zero );
+		mesh.SetSmoothingAngle( 40.0f );
+
+		return mesh.Rebuild();
 	}
 
 	private void PlaceGround()
