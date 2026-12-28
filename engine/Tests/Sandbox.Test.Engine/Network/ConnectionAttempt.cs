@@ -2,6 +2,7 @@ using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Network;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 
@@ -118,6 +119,49 @@ public class ConnectionAttemptTest
 			Assert.AreEqual( "Steam reason 5003", system.FailureReason );
 		}
 		finally { Networking.System = previous; }
+	}
+
+	public class JoiningGame : DispatchProxy
+	{
+		protected override object Invoke( MethodInfo method, object[] args ) => new TypeLibrary();
+	}
+
+	sealed class UnansweredConnection() : EmptyConnection( Guid.NewGuid() )
+	{
+		public TaskCompletionSource Closed { get; } = new( TaskCreationOptions.RunContinuationsAsynchronously );
+		internal override void InternalClose( int closeCode, string closeReason ) => Closed.TrySetResult();
+	}
+
+	[TestMethod]
+	public async Task LeavingBetweenAttemptsEndsTheJoin()
+	{
+		var previousSystem = Networking.System;
+		var previousLocal = Connection.Local;
+		var previousGame = IGameInstanceDll.Current;
+		try
+		{
+			Connection.Local = new LocalConnection( Guid.NewGuid() );
+			IGameInstanceDll.Current = DispatchProxy.Create<IGameInstanceDll, JoiningGame>();
+			var opened = new List<UnansweredConnection>();
+			Connection Open()
+			{
+				opened.Add( new() );
+				return opened[^1];
+			}
+
+			var method = typeof( Networking ).GetMethod( "ConnectWithRetries", BindingFlags.NonPublic | BindingFlags.Static );
+			var joining = (Task<Networking.ConnectResult>)method.Invoke( null, [(Func<Connection>)Open, 30, CancellationToken.None, false] );
+			Networking.System.FailureReason = "Refused";
+
+			await opened[0].Closed.Task.WaitAsync( TimeSpan.FromSeconds( 10 ) );
+			Assert.IsFalse( joining.IsCompleted );
+
+			Networking.Disconnect();
+			Assert.AreEqual( Networking.ConnectStatus.Interrupted, (await joining).Status );
+			Assert.AreEqual( 1, opened.Count );
+			Assert.IsNull( Networking.System );
+		}
+		finally { Connection.Local = previousLocal; Networking.System = previousSystem; IGameInstanceDll.Current = previousGame; }
 	}
 
 	[TestMethod]

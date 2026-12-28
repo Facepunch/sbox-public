@@ -961,58 +961,71 @@ public static partial class Networking
 		OnTryConnect( target );
 		token.ThrowIfCancellationRequested();
 
-		string failureReason = null;
-
-		var count = 0;
-		while ( count < retries )
+		if ( target == "local" )
 		{
-			lock ( NetworkThreadLock )
-			{
-				if ( target == "local" )
-				{
-					Log.Info( $"Connecting to local client.." );
-
-					System = new( "localclient", IGameInstanceDll.Current.TypeLibrary );
-					System.Connect( new TcpChannel( "127.0.0.1", LocalPort ) );
-				}
-				else
-				{
-					// replace localhost
-					target = target.Replace( "localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase );
-
-					// append port if needed
-					if ( !target.Contains( ':' ) )
-						target = $"{target}:{Port}";
-
-					Log.Info( $"Connecting to {target}.." );
-					System = new( "client", IGameInstanceDll.Current.TypeLibrary );
-					System.Connect( new SteamNetwork.IpConnection( target ) );
-				}
-
-				LastConnectionString = target;
-			}
-
-			var attemptSystem = System;
-			var success = await AwaitSuccessfulConnection( token );
-			if ( success ) return ConnectResult.Ok;
-
-			if ( !ReferenceEquals( System, attemptSystem ) )
-				return ConnectResult.Interrupted;
-
-			Log.Info( $"Couldn't connect, retrying ({count}/{retries})" );
-			count++;
-
-			failureReason = attemptSystem?.FailureReason;
-			Disconnect();
+			LastConnectionString = target;
+			return await ConnectWithRetries( () => new TcpChannel( "127.0.0.1", LocalPort ), retries, token, local: true );
 		}
 
-		failureReason ??= "No initial game handshake was received.";
-		return ConnectResult.Fail( $"Could not establish a connection to {target} after {retries} attempts. {failureReason}" );
+		// replace localhost
+		target = target.Replace( "localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase );
+
+		// append port if needed
+		if ( !target.Contains( ':' ) )
+			target = $"{target}:{Port}";
+
+		LastConnectionString = target;
+		return await ConnectWithRetries( () => new SteamNetwork.IpConnection( target ), retries, token );
+	}
+
+	static async Task<ConnectResult> ConnectWithRetries( Func<Connection> open, int retries, CancellationToken token, bool local = false )
+	{
+		const double maxTime = 90;
+		var timeout = local ? 3 : 15;
+		var timer = Stopwatch.StartNew();
+
+		for ( var attempt = 1; ; attempt++ )
+		{
+			Log.Info( $"Connecting to {LastConnectionString}.." );
+			lock ( NetworkThreadLock )
+			{
+				System = new( "client", IGameInstanceDll.Current.TypeLibrary );
+				System.Connect( open() );
+			}
+
+			var system = System;
+			if ( await AwaitSuccessfulConnection( token, timeout ) ) return ConnectResult.Ok;
+			if ( !ReferenceEquals( System, system ) ) return ConnectResult.Interrupted;
+
+			var wait = local ? 0 : 1 + 4 * Random.Shared.NextDouble();
+			var retryAt = timer.Elapsed.TotalSeconds + wait;
+
+			if ( attempt >= retries || retryAt > maxTime )
+			{
+				Disconnect();
+				return ConnectResult.Fail( $"Could not establish a connection to {LastConnectionString} after {attempt} attempts. {system.FailureReason ?? "No initial game handshake was received."}" );
+			}
+
+			Log.Info( $"Couldn't connect, retrying in {wait:0.0}s" );
+
+			lock ( NetworkThreadLock )
+			{
+				system.Connection?.Close( 0, "Retrying" );
+			}
+
+			while ( timer.Elapsed.TotalSeconds < retryAt && ReferenceEquals( System, system ) && !token.IsCancellationRequested )
+				await Task.Delay( 100 );
+
+			if ( !ReferenceEquals( System, system ) ) return ConnectResult.Interrupted;
+
+			Disconnect();
+			token.ThrowIfCancellationRequested();
+		}
 	}
 
 	internal const double InitialConnectionTimeout = 30;
 
-	static async Task<bool> AwaitSuccessfulConnection( CancellationToken token = default, double timeout = 3 )
+	static async Task<bool> AwaitSuccessfulConnection( CancellationToken token, double timeout )
 	{
 		var system = System;
 		var timer = global::System.Diagnostics.Stopwatch.StartNew();
@@ -1089,34 +1102,7 @@ public static partial class Networking
 			return await JoinSteamLobbyServer( steamId, retries, lobbyCts.Token );
 		}
 
-		string failureReason = null;
-
-		var count = 0;
-		while ( count < retries )
-		{
-			Log.Info( $"Connecting to {steamId}.." );
-			lock ( NetworkThreadLock )
-			{
-				System = new( "steamclient", IGameInstanceDll.Current.TypeLibrary );
-				System.Connect( new SteamNetwork.IdConnection( steamId, 77 ) );
-			}
-
-			var attemptSystem = System;
-			var success = await AwaitSuccessfulConnection( token );
-			if ( success ) return ConnectResult.Ok;
-
-			if ( !ReferenceEquals( System, attemptSystem ) )
-				return ConnectResult.Interrupted;
-
-			Log.Info( $"Couldn't connect, retrying ({count}/{retries})" );
-			count++;
-
-			failureReason = attemptSystem?.FailureReason;
-			Disconnect();
-		}
-
-		failureReason ??= "No initial game handshake was received.";
-		return ConnectResult.Fail( $"Could not establish a Steam connection after {retries} attempts. {failureReason}" );
+		return await ConnectWithRetries( () => new SteamNetwork.IdConnection( steamId, 77 ), retries, token );
 	}
 
 	static readonly SemaphoreSlim _lobbyJoinLock = new( 1, 1 );
