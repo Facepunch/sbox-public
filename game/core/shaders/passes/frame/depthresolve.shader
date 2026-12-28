@@ -50,7 +50,6 @@ struct VS_OUTPUT
 		DynamicCombo( D_MSAA, 0..1, Sys( ALL ) );
 		DynamicCombo( D_UPSCALE, 0..1, Sys( ALL ) );
 
-		#if D_UPSCALE
 		uint sourceWidth, sourceHeight;
 		#if D_MSAA
 		uint sampleCount;
@@ -58,11 +57,45 @@ struct VS_OUTPUT
 		#else
 		g_tSourceDepth.GetDimensions( sourceWidth, sourceHeight );
 		#endif
-		uint2 sourceCoord = min( uint2( (vPositionPs.xy - g_vViewportOffset.xy) * OutputToSourceScale ), uint2( sourceWidth - 1, sourceHeight - 1 ) );
+
+		uint2 maxSourceCoord = uint2( sourceWidth - 1, sourceHeight - 1 );
+
+		#if !D_UPSCALE
+		if ( QuarterDepthSourceViewport.z > 0.0f && QuarterDepthSourceViewport.w > 0.0f )
+		{
+			uint2 destCoord = uint2( max( vPositionPs.xy - g_vViewportOffset.xy, float2( 0.0f, 0.0f ) ) );
+			uint2 destSize = max( uint2( g_vViewportSize.xy ), uint2( 1, 1 ) );
+			int2 sourceOffset = int2( max( QuarterDepthSourceViewport.xy, float2( 0.0f, 0.0f ) ) );
+			int2 sourceViewportSize = max( int2( QuarterDepthSourceViewport.zw ), int2( 1, 1 ) );
+			int2 minViewportCoord = min( sourceOffset, int2( maxSourceCoord ) );
+			int2 maxViewportCoord = clamp( sourceOffset + sourceViewportSize - int2( 1, 1 ), minViewportCoord, int2( maxSourceCoord ) );
+			int2 baseCoord = sourceOffset + int2( ( ( destCoord * 2 + 1 ) * uint2( sourceViewportSize ) + destSize ) / ( destSize * 2 ) ) - int2( 2, 2 );
+
+			floatx quarterResult = 1.0f;
+			[unroll]
+			for ( int y = 0; y < 4; y++ )
+			{
+				[unroll]
+				for ( int x = 0; x < 4; x++ )
+				{
+					uint2 tapCoord = uint2( clamp( baseCoord + int2( x, y ), minViewportCoord, maxViewportCoord ) );
+					#if D_MSAA
+					for ( uint sample = 0; sample < sampleCount; sample++ )
+						quarterResult = min( quarterResult, g_tSourceDepth.Load( tapCoord, sample ).r );
+					#else
+					quarterResult = min( quarterResult, g_tSourceDepth.Load( int3( tapCoord, 0 ) ).r );
+					#endif
+				}
+			}
+
+			return quarterResult;
+		}
+		#endif
+
+		#if D_UPSCALE
+		uint2 sourceCoord = min( uint2( max( vPositionPs.xy - g_vViewportOffset.xy, float2( 0.0f, 0.0f ) ) * OutputToSourceScale ), maxSourceCoord );
 		#else
-		uint2 sourceCoord = QuarterDepthSourceViewport.z > 0
-			? uint2( QuarterDepthSourceViewport.xy + vPositionPs.xy * g_vInvViewportSize * QuarterDepthSourceViewport.zw )
-			: uint2( vPositionPs.xy );
+		uint2 sourceCoord = min( uint2( vPositionPs.xy ), maxSourceCoord );
 		#endif
 
 		floatx result;
