@@ -249,4 +249,64 @@ public class ProceduralPhysicsTests
 		Assert.AreEqual( physics.Name, physics.ResourcePath );
 		Assert.AreSame( physics, model.Physics );
 	}
+
+	[TestMethod]
+	public void HeldMeshPartCreatesAShapeAfterItsDescriptionIsDropped()
+	{
+		var held = CreateHeldPart( body => body.Meshes.Single() );
+		CollectDescriptions();
+
+		// Checked before the part reaches native, which reads straight through a null mesh
+		Assert.IsFalse( held.mesh.IsNull, "Collecting the description dropped the mesh of a part that is still held." );
+
+		var world = new PhysicsWorld();
+		try
+		{
+			var body = new PhysicsBody( world );
+			var shape = body.AddShape( held, Transform.Zero, false );
+			Assert.AreEqual( PhysicsShapeType.SHAPE_MESH, shape.ShapeType );
+			Assert.AreEqual( 1, body.ShapeCount );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
+	public void HeldHullPartCreatesAShapeAfterItsDescriptionIsDropped()
+	{
+		var held = CreateHeldPart( body => body.Hulls.Single() );
+		CollectDescriptions();
+
+		Assert.IsFalse( held.hull.IsNull, "Collecting the description dropped the hull of a part that is still held." );
+
+		var world = new PhysicsWorld();
+		try
+		{
+			var body = new PhysicsBody( world );
+			Assert.IsTrue( body.AddShape( held, Transform.Zero ).IsHullShape );
+			Assert.AreEqual( 1, body.ShapeCount );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	static void CollectDescriptions()
+	{
+		// Skip the normal short retention window without waiting for the cache timer.
+		NativeResourceCache.ClearCache();
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.NoInlining )]
+	static T CreateHeldPart<T>( Func<PhysicsGroupDescription.BodyPart, T> select ) where T : PhysicsGroupDescription.BodyPart.Part
+	{
+		var physics = PhysicsGroupDescription.Create( NewPath(), [BoxAndMesh()] );
+		return select( physics.Parts[0] );
+	}
 }

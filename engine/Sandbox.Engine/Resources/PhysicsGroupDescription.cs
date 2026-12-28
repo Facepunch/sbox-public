@@ -343,19 +343,19 @@ public sealed class PhysicsGroupDescription : Resource
 			for ( int i = 0; i < native.GetSphereCount(); i++ )
 			{
 				var p = native.GetSphere( i );
-				All.Add( new SpherePart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ) ) );
+				All.Add( new SpherePart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ) ) { Owner = parent } );
 			}
 
 			for ( int i = 0; i < native.GetCapsuleCount(); i++ )
 			{
 				var p = native.GetCapsule( i );
-				All.Add( new CapsulePart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ) ) );
+				All.Add( new CapsulePart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ) ) { Owner = parent } );
 			}
 
 			for ( int i = 0; i < native.GetHullCount(); i++ )
 			{
 				var p = native.GetHull( i );
-				All.Add( new HullPart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ) ) );
+				All.Add( new HullPart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ) ) { Owner = parent } );
 			}
 
 			var meshCount = native.GetMeshCount();
@@ -367,7 +367,7 @@ public sealed class PhysicsGroupDescription : Resource
 				for ( int i = 0; i < meshCount; i++ )
 				{
 					var p = native.GetMesh( i );
-					All.Add( new MeshPart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ), surfaces ) );
+					All.Add( new MeshPart( p, parent.GetSurface( p.m_nSurfacePropertyIndex ), surfaces ) { Owner = parent } );
 				}
 			}
 		}
@@ -388,6 +388,11 @@ public sealed class PhysicsGroupDescription : Resource
 
 		public abstract class Part
 		{
+			/// <summary>
+			/// Holding a part has to keep its description alive, finalizing that drops the native geometry this points at.
+			/// </summary>
+			internal PhysicsGroupDescription Owner { get; init; }
+
 			public Surface Surface { get; protected set; }
 
 			internal virtual void Dispose()
